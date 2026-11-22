@@ -2482,6 +2482,7 @@ pub fn run() {
             aria::aria_arnet_source_edit,
             aria::aria_arnet_source_restore,
             aria::aria_arnet_source_backups,
+            aria::aria_arnet_source_test,
             teams::account_options,
             teams::account_sign_up,
             teams::account_resend,

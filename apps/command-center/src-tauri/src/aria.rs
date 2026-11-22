@@ -586,3 +586,18 @@ pub fn aria_arnet_source_backups() -> Result<Vec<arnet_core::arnet_broncode::Bac
     aria_acties::check(&p, &store::load_settings(&p)?, "navigeren")?;
     Ok(arnet_core::arnet_broncode::list_backups(&p))
 }
+
+/// Vaste tests op de lokale ArnetOS-broncode draaien (`core`, `ui` of `tauri`; alleen na bevestiging).
+#[tauri::command]
+pub async fn aria_arnet_source_test(target: String) -> Result<String, String> {
+    crate::blocking_task(move || {
+        let p = paths()?;
+        let settings = store::load_settings(&p)?;
+        aria_acties::check(&p, &settings, "beheren")?;
+        let root = arnet_core::arnet_broncode::resolve_root(&settings)?;
+        let r = arnet_core::arnet_broncode::run_tests(&root, &target);
+        let _ = aria_acties::record(&p, "bestand", &format!("ArnetOS tests ({target})"), if r.is_ok() { "gelukt" } else { "mislukt" }, r.as_ref().err().map(String::as_str).unwrap_or("ok"));
+        r
+    })
+    .await
+}

@@ -81,11 +81,15 @@ export type AriaStep =
   | { type: "arnetSourceEdit"; path: string; oldText: string; newText: string; reason: string }
   | { type: "arnetSourceBackups" }
   | { type: "arnetSourceRestore"; backupId: string }
-  /** B246: interactief browsen (link volgen vanaf gelezen pagina, terug/vooruit/herladen). */
+  | { type: "arnetSourceTest"; target: "core" | "ui" | "tauri" }
+  /** B246: interactief browsen (link volgen vanaf gelezen pagina, terug/vooruit/herladen, bladwijzers). */
   | { type: "followLink"; index: number; url: string; text: string }
   | { type: "browserNav"; action: "terug" | "vooruit" | "herladen" }
-  /** B246: webshop voorraad- en aanvuladvies opvragen (alleen lezen). */
+  | { type: "bookmarkSave" }
+  | { type: "bookmarkList" }
+  /** B246: webshop voorraad- en aanvuladvies (alleen lezen) en prijs/voorraad/status voorstellen (altijd met bevestiging). */
   | { type: "shopRestock" }
+  | { type: "shopChange"; shop: ShopId; kind: "prijs" | "voorraad" | "status"; product: string; value: string }
   /** B134 (v4 fase E): een groter doel ("ga verder met mijn 3D-avatar") wordt eerst een plan dat de gebruiker ziet. */
   | { type: "plan"; goal: string; query: string; apps: { id: string; name: string; project: string[] }[]; agent: { id: string; name: string } | null };
 
@@ -99,7 +103,9 @@ export type AriaConfirm =
   | { kind: "submit"; label: string; form: number }
   | { kind: "createFile"; folder: string; name: string; content: string; overwrite: boolean }
   | { kind: "arnetEdit"; path: string; oldText: string | null; newText: string; reason: string }
-  | { kind: "arnetRestore"; backupId: string };
+  | { kind: "arnetRestore"; backupId: string }
+  | { kind: "arnetTest"; target: "core" | "ui" | "tauri" }
+  | { kind: "shopChange"; shop: ShopId; changeKind: "prijs" | "voorraad" | "status"; product: string; value: string };
 
 export type AriaOutcome = "gelukt" | "geblokkeerd" | "mislukt" | "onbekend" | "inloggen" | "gestopt";
 
@@ -439,6 +445,65 @@ const BROWSER_NAV_RE: [RegExp, "terug" | "vooruit" | "herladen"][] = [
 const SHOP_RESTOCK_RE =
   /^(?:welke\s+(?:producten|artikelen)\s+(?:zijn|raken)\s+(?:bijna\s+)?op|wat\s+moet\s+ik\s+bijbestellen|aanvuladvies|aanvulvoorstel|controleer\s+(?:de\s+)?(?:lage\s+)?voorraad|what\s+products\s+are\s+low\s+on\s+stock|restock\s+(?:suggestions|advice))\??$/;
 
+const ARNET_SRC_TEST_RE =
+  /^(?:(?:draai|start|voer|run)\s+(?:(?:de|the)\s+)?(?:arnetos|arnet\s*os)\s+tests?(?:\s+(?:voor|for)\s+)?(core|kern|rust|ui|frontend|tauri)?|test\s+(?:arnetos|arnet\s*os)(?:\s+(core|kern|rust|ui|frontend|tauri))?)$/;
+
+const BOOKMARK_SAVE_RE =
+  /^(?:(?:bewaar|sla)\s+(?:(?:deze|de)\s+)?(?:web)?pagina(?:\s+op)?(?:\s+als\s+bladwijzer)?|voeg\s+(?:(?:deze|de)\s+)?(?:web)?pagina\s+toe\s+aan\s+(?:mijn\s+)?bladwijzers|bookmark\s+(?:this|the)\s+page|save\s+(?:this|the)\s+page\s+as\s+(?:a\s+)?bookmark)$/;
+
+const BOOKMARK_LIST_RE =
+  /^(?:(?:toon|laat(?:\s+me)?\s+zien|open|welke|show|list)\s+(?:(?:mijn|de|my|the)\s+)?bladwijzers(?:\s+heb\s+ik)?|(?:show|list)\s+(?:my\s+)?bookmarks|mijn\s+bladwijzers)\??$/;
+
+function shopChangeStep(rawText: string): AriaStep | null {
+  const cleaned = rawText.trim().replace(RAW_LEAD, "").replace(/[.!?]+$/, "").trim();
+  const detectShop = (s: string): { shop: ShopId; rest: string } => {
+    if (/\b(?:woocommerce|woo)\b/i.test(s)) {
+      return { shop: "woo", rest: s.replace(/\s*(?:in|op|voor|on|for)?\s*\b(?:woocommerce|woo)\b\s*/gi, " ").replace(/\s+/g, " ").trim() };
+    }
+    if (/\bbol(?:\.com)?\b/i.test(s)) {
+      return { shop: "bol", rest: s.replace(/\s*(?:in|op|voor|on|for)?\s*\bbol(?:\.com)?\b\s*/gi, " ").replace(/\s+/g, " ").trim() };
+    }
+    return { shop: "shopify", rest: s.replace(/\s*(?:in|op|voor|on|for)?\s*\bshopify\b\s*/gi, " ").replace(/\s+/g, " ").trim() };
+  };
+  const { shop, rest } = detectShop(cleaned);
+
+  // Prijs: "zet prijs van Bamboe hoes op €24,95", "verander prijs van HOES-1 naar 19,95", "set price of Mug to 14.95"
+  const priceM =
+    /^(?:zet|verander|wijzig|pas|set|change|update)\s+(?:de\s+|the\s+)?(?:prijs|price)\s+(?:van|of)\s+(.+?)\s+(?:op|naar|aan\s+naar|to)\s+€?\s*(\d{1,6}(?:[.,]\d{1,2})?)$/i.exec(rest);
+  if (priceM) {
+    const product = priceM[1].trim().replace(/^["'“”‘’]+|["'“”‘’]+$/g, "");
+    if (product.length >= 1 && product.length <= 120) {
+      return { type: "shopChange", shop, kind: "prijs", product, value: priceM[2].trim() };
+    }
+  }
+
+  // Voorraad: "zet voorraad van HOES-1 op 12", "pas voorraad van Bamboe hoes aan naar 8", "set stock of Mug to 10"
+  const stockM =
+    /^(?:zet|verander|wijzig|pas|set|change|update)\s+(?:de\s+|the\s+)?(?:voorraad|stock|inventory)\s+(?:van|of)\s+(.+?)\s+(?:op|naar|aan\s+naar|to)\s+(\d{1,6})(?:\s+stuks?)?$/i.exec(rest);
+  if (stockM) {
+    const product = stockM[1].trim().replace(/^["'“”‘’]+|["'“”‘’]+$/g, "");
+    if (product.length >= 1 && product.length <= 120) {
+      return { type: "shopChange", shop, kind: "voorraad", product, value: stockM[2].trim() };
+    }
+  }
+
+  // Publiceren / terug naar concept: "publiceer product Bamboe hoes", "zet product Bamboe hoes terug naar concept"
+  const pubM = /^(?:publiceer|publish)\s+(?:(?:het\s+|the\s+)?product\s+)?(.{2,120})$/i.exec(rest);
+  if (pubM) {
+    const product = pubM[1].trim().replace(/^["'“”‘’]+|["'“”‘’]+$/g, "");
+    const value = shop === "woo" ? "publish" : "ACTIVE";
+    return { type: "shopChange", shop, kind: "status", product, value };
+  }
+  const draftM =
+    /^(?:(?:zet|haal)\s+(?:(?:het\s+)?product\s+)?(.{2,120})\s+(?:terug\s+naar\s+concept|op\s+concept|offline)|unpublish\s+(?:product\s+)?(.{2,120}))$/i.exec(rest);
+  if (draftM) {
+    const product = (draftM[1] ?? draftM[2] ?? "").trim().replace(/^["'“”‘’]+|["'“”‘’]+$/g, "");
+    const value = shop === "woo" ? "draft" : "DRAFT";
+    return { type: "shopChange", shop, kind: "status", product, value };
+  }
+  return null;
+}
+
 function followLinkStep(body: string, ctx: AriaContext | null | undefined): AriaStep | null {
   const links = ctx?.links;
   if (!links?.length) return null;
@@ -580,6 +645,16 @@ function manage(body: string, text: string, targets: AriaTargets, ctx: AriaConte
   if (ARNET_SRC_DIFF_RE.test(body)) return { type: "arnetSourceDiff" };
   if (ARNET_SRC_BACKUPS_RE.test(body)) return { type: "arnetSourceBackups" };
   if (SHOP_RESTOCK_RE.test(body)) return { type: "shopRestock" };
+  if (BOOKMARK_SAVE_RE.test(body)) return { type: "bookmarkSave" };
+  if (BOOKMARK_LIST_RE.test(body)) return { type: "bookmarkList" };
+  const srcTest = ARNET_SRC_TEST_RE.exec(body);
+  if (srcTest) {
+    const rawT = (srcTest[1] ?? srcTest[2] ?? "core").toLowerCase();
+    const target: "core" | "ui" | "tauri" = rawT === "ui" || rawT === "frontend" ? "ui" : rawT === "tauri" ? "tauri" : "core";
+    return { type: "arnetSourceTest", target };
+  }
+  const sc = shopChangeStep(text);
+  if (sc) return sc;
   for (const [re, action] of BROWSER_NAV_RE) {
     if (re.test(body)) return { type: "browserNav", action };
   }
@@ -842,7 +917,7 @@ export async function runAriaSteps(steps: AriaStep[], d: AriaDeps): Promise<Aria
   const log = (kind: Parameters<Backend["ariaLog"]>[0], target: string, outcome: AriaOutcome, detail = "") =>
     d.backend.ariaLog(kind, target, outcome === "gestopt" ? "geblokkeerd" : outcome, detail).catch(() => undefined);
   const kindOf = (s: AriaStep): Parameters<Backend["ariaLog"]>[0] =>
-    s.type === "folder" ? "map" : s.type === "site" || s.type === "openUrl" || s.type === "followLink" || s.type === "browserNav" ? "website" : s.type === "theme" ? "weergave" : s.type === "page" ? "scherm" : s.type === "app" || s.type === "program" || s.type === "openLatest" ? "app" : s.type === "latest" ? "zoeken" : s.type === "openFound" || s.type === "readDoc" || s.type === "summarizeDoc" || s.type === "createFile" || s.type === "arnetSourceEdit" || s.type === "arnetSourceRestore" ? "bestand" : s.type === "delegate" || s.type === "workStatus" || s.type === "today" || s.type === "hardware" || s.type === "arnetSourceStatus" || s.type === "arnetSourceRead" || s.type === "arnetSourceDiff" || s.type === "arnetSourceBackups" || s.type === "shopRestock" ? "lezen" : s.type === "search" || s.type === "webSearch" || s.type === "arnetSourceSearch" ? "zoeken" : s.type === "project" || s.type === "rename" ? "bestand" : s.type === "close" || s.type === "focus" ? "app" : s.type === "fill" || s.type === "submitForm" ? "website" : "lezen";
+    s.type === "folder" ? "map" : s.type === "site" || s.type === "openUrl" || s.type === "followLink" || s.type === "browserNav" || s.type === "bookmarkSave" || s.type === "bookmarkList" ? "website" : s.type === "theme" ? "weergave" : s.type === "page" ? "scherm" : s.type === "app" || s.type === "program" || s.type === "openLatest" ? "app" : s.type === "latest" ? "zoeken" : s.type === "openFound" || s.type === "readDoc" || s.type === "summarizeDoc" || s.type === "createFile" || s.type === "arnetSourceEdit" || s.type === "arnetSourceRestore" || s.type === "arnetSourceTest" ? "bestand" : s.type === "delegate" || s.type === "workStatus" || s.type === "today" || s.type === "hardware" || s.type === "arnetSourceStatus" || s.type === "arnetSourceRead" || s.type === "arnetSourceDiff" || s.type === "arnetSourceBackups" || s.type === "shopRestock" || s.type === "shopChange" ? "lezen" : s.type === "search" || s.type === "webSearch" || s.type === "arnetSourceSearch" ? "zoeken" : s.type === "project" || s.type === "rename" ? "bestand" : s.type === "close" || s.type === "focus" ? "app" : s.type === "fill" || s.type === "submitForm" ? "website" : "lezen";
 
   // Welke pagina: die ARIA in deze opdracht opende, anders het laatst geopende tabblad.
   const activeTab = async () => {
@@ -933,6 +1008,56 @@ export async function runAriaSteps(steps: AriaStep[], d: AriaDeps): Promise<Aria
           message: `Ik zet ArnetOS-back-up "${step.backupId}" terug op schijf. Bevestig dit eerst.`,
           confirm: { kind: "arnetRestore", backupId: step.backupId },
         };
+      } else if (step.type === "arnetSourceTest") {
+        await d.backend.ariaCheck("beheren");
+        r = {
+          step,
+          outcome: "onbekend",
+          message: `Ik draai de vaste ArnetOS-tests (${step.target}) op je lokale broncode. Bevestig dit eerst.`,
+          confirm: { kind: "arnetTest", target: step.target },
+        };
+      } else if (step.type === "bookmarkSave") {
+        const tab = await activeTab();
+        if (!tab) {
+          r = { step, outcome: "mislukt", message: t("aria.readNoTab") };
+        } else {
+          const b = await d.backend.browserAddBookmark(tab.title || tab.url, tab.url);
+          r = { step, outcome: "gelukt", message: `Bladwijzer opgeslagen: "${b.title}" (${b.url}).` };
+          await log("website", `bladwijzer: ${b.title}`, "gelukt", b.url);
+        }
+      } else if (step.type === "bookmarkList") {
+        const list = await d.backend.browserBookmarks();
+        const links = list.slice(0, 10).map((b) => ({ text: b.title, url: b.url }));
+        r = list.length
+          ? {
+              step,
+              outcome: "gelukt",
+              message: `Jouw bladwijzers (${list.length}, zeg "open link 1"):\n${links.map((l, idx) => `${idx + 1}. ${l.text} (${l.url})`).join("\n")}`,
+              links,
+            }
+          : { step, outcome: "gelukt", message: 'Je hebt nog geen bladwijzers. Open een pagina en zeg "bewaar deze pagina".' };
+        await log("website", "bladwijzers", "gelukt", `${list.length} bladwijzer(s)`);
+      } else if (step.type === "shopChange") {
+        if (step.shop === "bol" && step.kind === "status") {
+          r = { step, outcome: "geblokkeerd", message: "Op bol.com ondersteunt ARNET alleen prijs- en voorraadwijzigingen (niet publiceren/concept)." };
+        } else {
+          const shopName = step.shop === "shopify" ? "Shopify" : step.shop === "woo" ? "WooCommerce" : "bol.com";
+          const actionText =
+            step.kind === "prijs"
+              ? `de prijs van "${step.product}" op € ${step.value} zetten`
+              : step.kind === "voorraad"
+                ? `de voorraad van "${step.product}" op ${step.value} zetten`
+                : step.value === "ACTIVE" || step.value === "publish"
+                  ? `"${step.product}" publiceren`
+                  : `"${step.product}" terugzetten naar concept`;
+          r = {
+            step,
+            outcome: "onbekend",
+            message: `Ik zet een winkelactie klaar in ${shopName}: ${actionText}. Bevestig dit eerst (gaat daarna via Goedkeuringen of jouw toegestane routineregels).`,
+            confirm: { kind: "shopChange", shop: step.shop, changeKind: step.kind, product: step.product, value: step.value },
+            next: { label: "Open Goedkeuringen", page: "approvals" },
+          };
+        }
       } else if (step.type === "shopRestock") {
         await d.backend.ariaCheck("lezen");
         const items = await d.backend.restockSuggestions();
@@ -1404,6 +1529,20 @@ export async function confirmAction(backend: Backend, c: AriaConfirm): Promise<{
       const msg = await backend.ariaArnetSourceRestore(c.backupId);
       return { ok: true, message: msg };
     }
+    if (c.kind === "arnetTest") {
+      const out = await backend.ariaArnetSourceTest(c.target);
+      return { ok: true, message: out };
+    }
+    if (c.kind === "shopChange") {
+      const prop =
+        c.shop === "shopify"
+          ? await backend.shopifyChange(c.changeKind, c.product, c.value)
+          : c.shop === "woo"
+            ? await backend.wooChange(c.changeKind, c.product, c.value)
+            : await backend.bolChange(c.changeKind === "voorraad" ? "voorraad" : "prijs", c.product, c.value);
+      const waitNote = prop.waits_because ? `Wacht op jouw goedkeuring (${prop.waits_because}).` : "Klaargezet als toegestane routine (wordt gecontroleerd uitgevoerd).";
+      return { ok: true, message: `Winkelactie #${prop.action.id} aangemaakt: ${prop.action.title}. ${waitNote}` };
+    }
     const rep = c.kind === "move" ? await backend.ariaOrganize(c.name, c.files, "move", true) : await backend.ariaRename(c.path, c.name, true);
     const moved = rep.items.filter((i) => i.state === "verplaatst");
     return { ok: rep.state === "klaar" && rep.verified, message: rep.message, ...(moved.length ? { undo: moved } : {}) };
@@ -1548,6 +1687,7 @@ export function ariaAnnounce(steps: AriaStep[], lang: "nl" | "en" | "ar"): strin
       case "arnetSourceDiff":
       case "arnetSourceBackups":
       case "shopRestock":
+      case "bookmarkList":
         return t("aria.say.check");
       case "arnetSourceSearch":
         return t("aria.say.search");
@@ -1556,7 +1696,10 @@ export function ariaAnnounce(steps: AriaStep[], lang: "nl" | "en" | "ar"): strin
       case "createFile":
       case "arnetSourceEdit":
       case "arnetSourceRestore":
+      case "arnetSourceTest":
       case "browserNav":
+      case "bookmarkSave":
+      case "shopChange":
         return t("aria.say.ok");
       case "page":
         return t("aria.say.go");

@@ -2908,6 +2908,11 @@ export function createMockBackend(
       await api.ariaCheck("navigeren");
       return [...demoCodeBackups];
     },
+    async ariaArnetSourceTest(target) {
+      await api.ariaCheck("beheren");
+      append("ArnetOS tests", target, "ARIA");
+      return `ArnetOS tests (${target}): GESLAAGD (demo-verificatie).`;
+    },
     async ariaNews(topic) {
       if (!settings.aria_lezen) throw "Dit staat uit bij Instellingen → AI & Agents → ARIA-acties (lezen)";
       append("ARIA: lezen", `nieuws: ${topic}`, "ARIA");

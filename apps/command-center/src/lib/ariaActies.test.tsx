@@ -1061,5 +1061,49 @@ describe("ARIA-acties (B102)", () => {
     expect(p("welke producten zijn bijna op?")).toEqual([{ type: "shopRestock" }]);
     const [restock] = await runAriaSteps(p("welke producten zijn bijna op?")!, d);
     expect(restock.outcome).toBe("gelukt");
+
+    // 8. Webshop prijs/voorraad/publiceren via ARIA-chat (altijd eerst Bevestigen)
+    expect(p("zet prijs van Bamboe telefoonhoes op €29,95")).toEqual([
+      { type: "shopChange", shop: "shopify", kind: "prijs", product: "Bamboe telefoonhoes", value: "29,95" },
+    ]);
+    expect(p("zet voorraad van HOES-1 op 15 in woocommerce")).toEqual([
+      { type: "shopChange", shop: "woo", kind: "voorraad", product: "HOES-1", value: "15" },
+    ]);
+    expect(p("publiceer product Bamboe telefoonhoes")).toEqual([
+      { type: "shopChange", shop: "shopify", kind: "status", product: "Bamboe telefoonhoes", value: "ACTIVE" },
+    ]);
+    const s2 = await backend.getSettings();
+    await backend.patchSettings({ revision: s2.revision ?? "", shopify_shop: "testwinkel" });
+    await backend.shopifySyncNow();
+    const [priceAsk] = await runAriaSteps(p("zet prijs van Bamboe telefoonhoes op €29,95")!, d);
+    expect(priceAsk.outcome).toBe("onbekend");
+    expect(priceAsk.confirm).toMatchObject({ kind: "shopChange", shop: "shopify", changeKind: "prijs", value: "29,95" });
+    const priceDone = await confirmAction(backend, priceAsk.confirm!);
+    expect(priceDone.ok).toBe(true);
+    expect(priceDone.message).toContain("Winkelactie #");
+
+    // bol.com ondersteunt geen publiceren -> eerlijk geblokkeerd
+    const [bolPub] = await runAriaSteps(p("publiceer product Test op bol.com")!, d);
+    expect(bolPub.outcome).toBe("geblokkeerd");
+
+    // 9. ArnetOS vaste tests draaien via ARIA-chat (altijd eerst Bevestigen)
+    expect(p("draai arnetos tests")).toEqual([{ type: "arnetSourceTest", target: "core" }]);
+    expect(p("test arnetos ui")).toEqual([{ type: "arnetSourceTest", target: "ui" }]);
+    const [testAsk] = await runAriaSteps(p("test arnetos ui")!, d);
+    expect(testAsk.outcome).toBe("onbekend");
+    expect(testAsk.confirm).toEqual({ kind: "arnetTest", target: "ui" });
+    const testDone = await confirmAction(backend, testAsk.confirm!);
+    expect(testDone.ok).toBe(true);
+    expect(testDone.message).toContain("GESLAAGD");
+
+    // 10. Bladwijzer opslaan en opvragen (+ direct openen met "open link 1")
+    const [bmSaved] = await runAriaSteps(p("bewaar deze pagina")!, d);
+    expect(bmSaved.outcome).toBe("gelukt");
+    expect(bmSaved.message).toContain("Bladwijzer opgeslagen");
+    const bmListRes = await runAriaSteps(p("toon mijn bladwijzers")!, d);
+    expect(bmListRes[0].outcome).toBe("gelukt");
+    expect(bmListRes[0].links?.length).toBeGreaterThan(0);
+    const bmCtx = contextFrom(bmListRes);
+    expect(parseAriaCommand("open link 1", PAGES_ALL, t, bmCtx)?.[0]).toMatchObject({ type: "followLink", index: 0 });
   });
 });

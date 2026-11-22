@@ -514,6 +514,7 @@ export interface Backend {
   ariaArnetSourceEdit(path: string, oldText: string | null, newText: string, reason: string, confirmed: boolean): Promise<ArnetCodeEditReport>;
   ariaArnetSourceRestore(backupId: string): Promise<string>;
   ariaArnetSourceBackups(): Promise<ArnetCodeBackup[]>;
+  ariaArnetSourceTest(target: "core" | "ui" | "tauri"): Promise<string>;
   ariaLog(kind: "scherm" | "map" | "website" | "weergave" | "lezen" | "zoeken" | "bestand" | "app", target: string, outcome: "gelukt" | "geblokkeerd" | "mislukt" | "onbekend" | "inloggen", detail: string): Promise<void>;
   /** B100: welke aanmeldmethoden het ARNET-account (Supabase) echt aanbiedt. */
   accountOptions(): Promise<AuthOptions>;
@@ -1180,6 +1181,7 @@ export const tauriBackend: Backend = {
   ariaArnetSourceEdit: (path, oldText, newText, reason, confirmed) => invoke("aria_arnet_source_edit", { path, oldText, newText, reason, confirmed }),
   ariaArnetSourceRestore: (backupId) => invoke("aria_arnet_source_restore", { backupId }),
   ariaArnetSourceBackups: () => invoke("aria_arnet_source_backups"),
+  ariaArnetSourceTest: (target) => invoke("aria_arnet_source_test", { target }),
   ariaLog: (kind, target, outcome, detail) => invoke("aria_log", { kind, target, outcome, detail }),
   accountSignUp: (email, password) => invoke("account_sign_up", { email, password }),
   accountResend: (email) => invoke("account_resend", { email }),
