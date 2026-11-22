@@ -2,7 +2,8 @@ import { afterEach, describe, expect, it } from "vitest";
 import { cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import { App } from "../App";
 import { createMockBackend } from "../lib/api";
-import { ariaActivity, ariaPresentatie, mouthLevel } from "./AriaAvatar";
+import { ARIA_3D_MODEL_ID, ariaActivity, ariaPresentatie, mouthLevel } from "./AriaAvatar";
+import { pickClipForStatus } from "./visual3d/Aria3DModelView";
 import { ariaWorkState } from "../lib/agentState";
 import type { WorkItem } from "../lib/types";
 
@@ -53,6 +54,8 @@ describe("avatar van ARIA (B108)", () => {
     expect(ariaPresentatie({ aria_weergave: "2d", aria_avatar: "maya" })).toBe("2d");
     expect(ariaPresentatie({ aria_weergave: "3d", aria_avatar: "" })).toBe("2d");
     expect(ariaPresentatie({ aria_weergave: "3d", aria_avatar: "bestaat-niet" })).toBe("2d");
+    expect(ariaPresentatie({ aria_weergave: "3d", aria_avatar: ARIA_3D_MODEL_ID })).toBe("3d");
+    expect(ariaPresentatie({ aria_weergave: "", aria_avatar: ARIA_3D_MODEL_ID })).toBe("3d");
   });
 
   it("ARIA volgt haar echte werk; het gesprek gaat voor en er is altijd precies één toestand (B228)", () => {
@@ -132,5 +135,30 @@ describe("avatar van ARIA (B108)", () => {
       expect(rail.querySelectorAll(".aria-avatar")).toHaveLength(1);
     }
     expect(rails[0].querySelector(".aria-avatar")).not.toBe(rails[1].querySelector(".aria-avatar"));
+  });
+
+  it("ARIA 3D-model (GLB) kiezen bij Instellingen bewaart de keuze en plaatst het 3D-model in de kop van de rechterbalk", async () => {
+    const backend = createMockBackend();
+    render(<App backend={backend} />);
+    await screen.findByText("Systeemstatus");
+    fireEvent.click(within(document.querySelector(".topbar") as HTMLElement).getByRole("button", { name: "Instellingen" }));
+    fireEvent.click(await screen.findByRole("button", { name: /^Algemeen/ }));
+    fireEvent.click(await screen.findByRole("button", { name: "ARIA 3D-model (GLB)" }));
+    await waitFor(async () => expect(await backend.weergaveGet()).toMatchObject({ aria_weergave: "3d", aria_avatar: ARIA_3D_MODEL_ID }));
+    expect(await screen.findByRole("region", { name: "Voorbeeld van ARIA in 3D" })).toBeTruthy();
+    const rail = screen.getByRole("complementary", { name: "Agents, stem en gesprek" });
+    await waitFor(() => expect(rail.querySelector(`.rail-aria-slot .aria-avatar[data-model="${ARIA_3D_MODEL_ID}"]`)).not.toBeNull());
+  });
+
+  it("pickClipForStatus kiest de passende Meshy-animatie bij elke echte ARIA-toestand", () => {
+    const clips = ["klaar_blij", "luisteren_oplettend", "nadenken", "praten", "rust_houding"];
+    expect(pickClipForStatus("rust", clips)).toBe("rust_houding");
+    expect(pickClipForStatus("luistert", clips)).toBe("luisteren_oplettend");
+    expect(pickClipForStatus("denkt", clips)).toBe("nadenken");
+    expect(pickClipForStatus("bezig", clips)).toBe("nadenken");
+    expect(pickClipForStatus("spreekt", clips)).toBe("praten");
+    expect(pickClipForStatus("voltooid", clips)).toBe("klaar_blij");
+    expect(pickClipForStatus("wacht", clips)).toBe("rust_houding");
+    expect(pickClipForStatus("rust", [])).toBeNull();
   });
 });

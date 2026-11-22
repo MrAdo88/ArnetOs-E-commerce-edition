@@ -16,8 +16,9 @@ import { AvatarPicker } from "../components/AvatarPicker";
 import { AvatarStudio } from "../components/AvatarStudio";
 import { AvatarPortrait } from "../components/AvatarPortrait";
 import { getAvatarPreset } from "../lib/avatarCatalog";
-import { ariaPresentatie, type AriaPresentatie } from "../components/AriaAvatar";
+import { ARIA_3D_MODEL_ID, ariaPresentatie, type AriaPresentatie } from "../components/AriaAvatar";
 import { Aria2D5Preview } from "../components/Aria2D5Preview";
+import { Aria3DPreview } from "../components/Aria3DPreview";
 import { detectGpu } from "../lib/visual3d/capability";
 import { QUALITY_LABEL, resolveQuality, type VisualQualityChoice } from "../lib/visual3d/quality";
 
@@ -1184,6 +1185,7 @@ function AriaAvatarChoice() {
   const [open, setOpen] = useState(false);
   const [studio, setStudio] = useState(false);
   const preset = getAvatarPreset(weergave.aria_avatar);
+  const isAria3D = weergave.aria_avatar === ARIA_3D_MODEL_ID;
   const custom = weergave.avatar_custom?.aria;
   const name = weergave.assistant_name || "ARIA";
   const mode = ariaPresentatie(weergave);
@@ -1196,17 +1198,27 @@ function AriaAvatarChoice() {
         options={[["2d", "2D · vast portret"], ["2.5d", "2.5D · levend, met diepte"], ["3d", "3D · personage"]]}
         onChange={(v) => {
           // 3D heeft een personage nodig: nog geen gekozen, dan eerst kiezen.
-          if (v === "3d" && !preset) setOpen(true);
+          if (v === "3d" && !preset && !isAria3D) setOpen(true);
           else setWeergave({ aria_weergave: v });
         }}
       />
     </div>
     {mode === "2.5d" && <Aria2D5Preview name={name} animated={weergave.avatar_motion && weergave.motion} />}
+    {mode === "3d" && isAria3D && (
+      <Aria3DPreview name={name} animated={weergave.avatar_motion && weergave.motion} qualityChoice={weergave.visual_kwaliteit ?? "auto"} />
+    )}
     <div className="aria-avatar-row">
       {preset ? <AvatarPortrait avatarId={preset.id} size={48} custom={custom} /> : null}
       <span>
-        Avatar van {name}: <b>{preset ? preset.name : "vast portret"}</b>
+        Avatar van {name}: <b>{isAria3D ? `${name} 3D-model (GLB)` : preset ? preset.name : "vast portret"}</b>
       </span>
+      <button
+        className={`btn${isAria3D && mode === "3d" ? " primary" : ""}`}
+        aria-pressed={isAria3D && mode === "3d"}
+        onClick={() => setWeergave({ aria_avatar: ARIA_3D_MODEL_ID, aria_weergave: "3d" })}
+      >
+        {name} 3D-model (GLB)
+      </button>
       <button className="btn" onClick={() => setOpen(true)}>
         Avatar van {name} kiezen
       </button>
