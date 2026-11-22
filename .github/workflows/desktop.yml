@@ -750,6 +750,14 @@ jobs:
             Linux; de stem alleen met nagebootste geluidsniveaus, nog niet met een echte microfoon, en niet op
             Windows of Mac.
 
+            v0.24.28: de stem loopt niet meer vast na een lang gesprek. Twee oorzaken aangepakt: de stemmotor
+            kon eindeloos blijven wachten op één zin en hield dan alle volgende zinnen tegen (nu een tijdslimiet
+            per zin, daarna start hij opnieuw), en ARNET opende voor elke zin een nieuw geluidskanaal (nu één vast
+            kanaal voor praten en één voor luisteren). Ook: het 3D-model van ARIA heeft de juiste grootte, en een
+            taak zonder gekoppelde AI is meteen geblokkeerd met uitleg in plaats van drie pogingen. De stem is
+            getest met tests en een nagebootste geluidskaart, nog niet met de echte stemmotor of een echte
+            microfoon, en niet op Windows of Mac.
+
             **Let op:** de app is nog niet ondertekend. Windows toont "Onbekende uitgever"
             (kies *Meer info* → *Toch uitvoeren*); macOS zegt "onbekende ontwikkelaar"
             (klik met rechts op de app → *Open*). Linux: `.deb` (Ubuntu/Debian) of `.AppImage`.

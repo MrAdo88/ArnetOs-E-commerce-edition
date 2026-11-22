@@ -1728,7 +1728,9 @@ fn process(conn: &Connection, paths: &Paths, settings: &Settings, endpoints: &En
                 a
             }
             // Budget, rechten of een betaalde AI zonder toestemming (B78): wachten op de gebruiker, niet blijven proberen.
-            Err(e) if e.contains("budget") || e.contains("mag geen AI") || e.contains("prijs van het model") || e.contains("niet automatisch gebruikt") => {
+            // B250 (klantsimulatie AUTO-002): geen enkele bruikbare AI (niets gekoppeld, of de gekozen AI is niet
+            // gekoppeld): opnieuw proberen helpt niet, dus meteen eerlijk geblokkeerd met wat je moet doen.
+            Err(e) if e.contains("budget") || e.contains("mag geen AI") || e.contains("prijs van het model") || e.contains("niet automatisch gebruikt") || e.contains(crate::modelregister::NO_AI) || e.contains("Wel gekoppeld:") => {
                 add_step(conn, item.id, "fout", None, None, &e, false)?;
                 set_state(conn, &current, BLOCKED, &e)?;
                 return Ok(());
@@ -3912,6 +3914,20 @@ mod tests {
         let h = unknown_tool_hint(&conn, "winkel.korting");
         assert!(h.contains("winkel.prijs") && h.contains("winkel.voorraad"), "{h}");
         assert_eq!(unknown_tool_hint(&conn, "iets.raars"), "Onbekend gereedschap; kies een naam uit de lijst Gereedschap");
+    }
+
+    #[test]
+    fn b250_zonder_gekoppelde_ai_meteen_geblokkeerd_in_plaats_van_drie_pogingen() {
+        let (_d, p, conn) = setup();
+        crate::modelregister::TEST_KEYS.with(|k| *k.borrow_mut() = Some(vec![]));
+        let none = Settings { ai_provider: "compatibel".into(), ai_compat_url: String::new(), ..Settings::default() };
+        let item = create(&conn, &p, &work("ceo", "Weekoverzicht", "")).unwrap();
+        step(&conn, &p, &none, &Endpoints::default()).unwrap();
+        let after = get(&conn, item.id).unwrap();
+        assert_eq!((after.state.as_str(), after.attempts), (BLOCKED, 0), "{}", after.next_action);
+        assert!(after.next_action.contains(crate::modelregister::NO_AI), "{}", after.next_action);
+        // Een volgende ronde probeert het niet opnieuw
+        assert_eq!(step(&conn, &p, &none, &Endpoints::default()).unwrap(), 0);
     }
 
     #[test]

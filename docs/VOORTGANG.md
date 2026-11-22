@@ -25,7 +25,7 @@ Legenda: ✅ klaar · 🔄 bezig · ⏳ nog niet gestart · ⛔ geblokkeerd
 - ✅ Witte snelknoppen en zoekbalk in de donkere huisstijl.
 - ⏳ Founder: met een echte microfoon testen (alleen getest met een nagebootste microfoon).
 
-## Stem liep nog vast na lange gesprekken (B250) (22-11)
+## Stem liep nog vast na lange gesprekken (B251) (22-11)
 
 ⏳ Gebouwd op de werktak, nog niet samengevoegd of uitgebracht. Gemeld door de founder in 0.24.26: korte gesprekken
 gaan nu goed, maar na een lang gesprek loopt de stem nog vast. Vermoedelijke oorzaak: ARNET opende voor elke zin een
