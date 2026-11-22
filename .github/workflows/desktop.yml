@@ -737,6 +737,19 @@ jobs:
             bol.com- of Meta-koppeling. Spraak en gesprek zijn getest met een nagebootste microfoon,
             nog niet met een echte microfoon.
 
+            v0.24.26: herstel van de stem en verbeteringen uit de klanttest. Opgelost: na een gesprek deed de
+            microfoonknop soms niets meer en luisterde en praatte ARIA niet (ze bleef hangen op "denkt" of "praat",
+            bijvoorbeeld als ze niets had verstaan); ARIA komt daar nu vanzelf uit, en Stop maakt alles leeg. In het
+            gesprek zonder knop volgt ARIA jouw stem in plaats van het achtergrondgeluid: een ventilator, muziek of tv
+            die zachter is dan jij houdt je vraag niet meer open en wordt niet meegetypt (geen stemherkenning: iemand
+            die even hard en dichtbij praat, hoort ze nog steeds). ARIA voert zelf uit wat zij zegt: "haal mijn
+            bestellingen op" haalt de winkelgegevens echt op en meldt per winkel de uitkomst, en bij een bestand dat
+            niet bestaat zegt ze dat eerlijk. Een taak zonder gekoppelde AI is meteen geblokkeerd met uitleg. Op een
+            laptopscherm is het gesprek met ARIA ongeveer twee keer zo hoog en blijft de Praat-knop zichtbaar. Na de
+            welkomstwizard komt er geen voorbeeldwerk meer tussen je eigen werk. Getest met tests en in de app op
+            Linux; de stem alleen met nagebootste geluidsniveaus, nog niet met een echte microfoon, en niet op
+            Windows of Mac.
+
             **Let op:** de app is nog niet ondertekend. Windows toont "Onbekende uitgever"
             (kies *Meer info* → *Toch uitvoeren*); macOS zegt "onbekende ontwikkelaar"
             (klik met rechts op de app → *Open*). Linux: `.deb` (Ubuntu/Debian) of `.AppImage`.

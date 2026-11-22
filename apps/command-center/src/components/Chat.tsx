@@ -428,7 +428,12 @@ export function Chat({
 
   const send = async (raw: string, spoken = false) => {
     const t = raw.trim();
-    if (!t) return;
+    if (!t) {
+      // Lege gesproken tekst (niets verstaan): de stembalk wacht op "klaar". Zonder dit bleef hij op
+      // "denkt" staan en deed de microfoon niets meer.
+      if (spoken) speechDone(newTurn());
+      return;
+    }
     // Synchrone lock: voorkomt dubbele berichten bij snel Enter + klik of dubbele spraaktriggers.
     if (sendingRef.current) {
       if (spoken) queuedRef.current = { text: t, voice: true };

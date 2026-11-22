@@ -91,3 +91,18 @@ describe("voice: audio resources on startup failures", () => {
   });
 
 });
+
+describe("withTimeout: een stap van de stem blijft nooit eindeloos hangen", () => {
+  it("geeft het antwoord door als het op tijd komt, en een fout als de stap zelf faalt", async () => {
+    const { withTimeout } = await import("./voice");
+    await expect(withTimeout(Promise.resolve(7), 1000, "te laat")).resolves.toBe(7);
+    await expect(withTimeout(Promise.reject(new Error("kapot")), 1000, "te laat")).rejects.toThrow("kapot");
+  });
+  it("stopt met wachten na de limiet en ruimt op", async () => {
+    const { withTimeout } = await import("./voice");
+    let cleaned = false;
+    const never = new Promise<number>(() => undefined);
+    await expect(withTimeout(never, 20, "bleef hangen", () => { cleaned = true; })).rejects.toThrow("bleef hangen");
+    expect(cleaned).toBe(true);
+  });
+});

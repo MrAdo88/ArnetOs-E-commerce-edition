@@ -9,12 +9,12 @@ import { useApp } from "../App";
 import { errorText } from "../lib/api";
 import { AI_PROVIDERS } from "../lib/rules";
 import type { SpeechStatus } from "../lib/types";
-import { fromBase64, MicError, micChoice, micHelp, playWav, QUIET_PEAK, SILENT, startRecording, toBase64, type Levels, type Playback, type Recording } from "../lib/voice";
+import { fromBase64, MicError, micChoice, micHelp, playWav, QUIET_PEAK, SILENT, startRecording, toBase64, withTimeout, type Levels, type Playback, type Recording } from "../lib/voice";
 import { publishAria } from "../lib/ariaSignal";
 import type { AgentState } from "../lib/agentState";
 import * as metrics from "../lib/voiceMetrics";
 import { createPcmPlayer, type PcmPlayer } from "../lib/pcmPlayer";
-import { done as speechDone, interrupt as speechInterrupt, isLive, newTurn, onSpeech, say as speechSay } from "../lib/ariaSpeech";
+import { currentTurn, done as speechDone, interrupt as speechInterrupt, isLive, newTurn, onSpeech, say as speechSay } from "../lib/ariaSpeech";
 import { KittMeter, VOICE_STATE_TEXT, type VoiceState } from "./KittMeter";
 import { createBargeIn } from "../lib/bargeIn";
 import { createLiveTranscriber, createPauseCutter, type LiveTranscriber, type PauseCutter } from "../lib/liveStt";
@@ -26,6 +26,13 @@ const MB = (b: number) => `${Math.round(b / 1_000_000)} MB`;
 const ENGINE: Record<string, string> = { "whisper-server": "blijvend geladen", "whisper-server-gpu": "blijvend geladen, videokaart", "whisper-cli": "per vraag gestart", demo: "demo" };
 /** Langer dan 2 minuten neemt de app niet op (zelfde grens als de kern). */
 const MAX_SECONDS = 115;
+/** Langste tijd (ms) voor het maken van de stem van één zin; daarna gaat ARIA door zonder die zin. */
+const SPEAK_LIMIT_MS = 45_000;
+/** Langste tijd (ms) voor het afspelen van één zin. */
+const PLAY_LIMIT_MS = 120_000;
+/** Vangnet: zo vaak (om de zoveel ms) "antwoord af en er speelt niets" voordat de balk terug naar stil gaat. */
+const STUCK_CHECKS = 3;
+const STUCK_CHECK_MS = 2000;
 /** Gesprek (B239): na zoveel stilte (ms) is een vraag af. Ruimer dan bij "Hey ARIA": in een gesprek denk je soms even na. */
 const GESPREK_SILENCE_MS = 1200;
 /** Gesprek: zo lang (ms) niets gehoord na het openen van de microfoon = gesprek pauzeert. */
@@ -264,6 +271,10 @@ export function VoicePanel({
   };
 
   // ---- Gesprek (B239): doorpraten zonder knop. Alleen na een klik; ARIA praat altijd uit. ----
+  /** Gesprek: van waar tot waar (seconden in de opname) de spreker praatte; alleen dat stuk wordt herkend. */
+  const spoke = useRef<{ from: number; to: number | null } | null>(null);
+  /** De spraakherkenning van een opname loopt nog (de balk staat dan terecht op "denkt"). */
+  const sttBusy = useRef(false);
   const [gesprek, setGesprek] = useState(false);
   const gesprekRef = useRef(false);
   gesprekRef.current = gesprek;
@@ -297,8 +308,10 @@ export function VoicePanel({
     setError(null);
     setLiveText("");
     live.current = null;
-    const seg = auto ? createSegmenter({ silenceMs: GESPREK_SILENCE_MS, maxMs: MAX_SECONDS * 1000 }) : null;
+    // focus: alleen de stem van de spreker volgen; een tv of muziek op de achtergrond houdt de vraag niet open.
+    const seg = auto ? createSegmenter({ silenceMs: GESPREK_SILENCE_MS, maxMs: MAX_SECONDS * 1000, focus: true }) : null;
     let heard = false;
+    spoke.current = null;
     const opened = performance.now();
     try {
       rec.current = await startRecording((l) => {
@@ -307,7 +320,13 @@ export function VoicePanel({
         if (!seg) return;
         const now = performance.now();
         const ev = seg.feed(Math.max(l[0], l[1], l[2]), now);
-        if (ev === "start") heard = true;
+        if (ev === "start") {
+          heard = true;
+          // Alleen het stuk waarin de spreker praat gaat naar de spraakherkenning: een seconde ervoor erbij,
+          // zodat een zacht begin niet wegvalt, maar niet de tv van de seconden daarvoor.
+          spoke.current = { from: Math.max(0, (rec.current?.seconds() ?? 0) - 1), to: null };
+        }
+        if (ev === "end" && spoke.current) spoke.current.to = (rec.current?.seconds() ?? 0) - GESPREK_SILENCE_MS / 1000 + 0.4;
         if (ev === "end") void finishRef.current();
         else if (!heard && now - opened > GESPREK_IDLE_MS) quietStop();
       });
@@ -332,7 +351,11 @@ export function VoicePanel({
     if (!r) return;
     const lv = live.current;
     live.current = null;
-    const wav = r.stop();
+    const whole = r.stop();
+    // Gesprek: alleen het gesproken stuk (zie `spoke`); anders de hele opname.
+    const part = spoke.current;
+    spoke.current = null;
+    const wav = part ? r.slice(part.from, part.to !== null && part.to > part.from + 0.3 ? part.to : undefined) : whole;
     const ended = performance.now();
     // Bijna niets binnengekomen (verkeerde of gedempte microfoon): meteen zeggen welke microfoon het
     // was en wat je kunt doen, in plaats van een stille opname te versturen.
@@ -345,6 +368,8 @@ export function VoicePanel({
     }
     setMicHint(false);
     setState("verwerkt");
+    // Zolang de spraakherkenning loopt, is "denkt" terecht: het vangnet hieronder blijft dan af.
+    sttBusy.current = true;
     const gen = ++sttGen.current;
     metrics.beginTurn({ ai: `${settings?.ai_provider ?? "?"}${settings?.ai_model ? ` · ${settings.ai_model}` : ""}` }, ended);
     metrics.mark("sttStart");
@@ -366,6 +391,12 @@ export function VoicePanel({
       }
       setLiveText("");
       metrics.mark("sttKlaar");
+      if (!text.trim()) {
+        // Niets verstaan (bijv. alleen achtergrondgeluid): terug naar stil, zodat de microfoon weer werkt.
+        setError("Ik heb niets verstaan. Praat iets dichter bij de microfoon en probeer het opnieuw.");
+        setState("stil");
+        return;
+      }
       // Blijft "verwerkt" (ARIA denkt) tot het eerste geluid of tot het antwoord klaar is.
       onSpoken(text);
     } catch (e) {
@@ -373,6 +404,8 @@ export function VoicePanel({
       setError(errorText(e));
       metrics.fail(errorText(e));
       setState("stil");
+    } finally {
+      sttBusy.current = false;
     }
   };
 
@@ -447,8 +480,12 @@ export function VoicePanel({
       }
       play.current = p;
       metrics.mark("eersteGeluid");
-      await p.done;
-      if (play.current === p) play.current = null;
+      try {
+        // Eén zin duurt nooit minuten: blijft het afspelen hangen, dan stopt deze zin en gaat ARIA door.
+        await withTimeout(p.done, PLAY_LIMIT_MS, "Het afspelen van de stem bleef hangen", () => p.stop());
+      } finally {
+        if (play.current === p) play.current = null;
+      }
     };
     /** ElevenLabs: streamen en meteen afspelen. Fout = Piper neemt deze zin over (gratis). */
     const streamEleven = async (text: string, gen: number, turn: number, L: typeof latest.current) => {
@@ -491,6 +528,9 @@ export function VoicePanel({
         play.current = null;
         stream.current?.stop();
         stream.current = null;
+        // Ook de wachtrijen leeg: een zin die bleef hangen mag de volgende beurt niet tegenhouden.
+        synthChain.current = Promise.resolve(null);
+        playChain.current = Promise.resolve();
         if (latest.current.eleven) void backend.voiceSpeakCancel().catch(() => undefined);
         setLevels(SILENT);
         setState((s) => (s === "spreekt" || s === "verwerkt" ? "stil" : s));
@@ -512,7 +552,7 @@ export function VoicePanel({
         : synthChain.current.then(async () => {
             if (gen !== speakGen.current || !isLive(e.turn)) return null;
             metrics.note({ tts: "Piper (lokaal)" });
-            const b64 = await backend.voiceSpeak(e.text, L.voice, L.speed);
+            const b64 = await withTimeout(backend.voiceSpeak(e.text, L.voice, L.speed), SPEAK_LIMIT_MS, "De stem reageerde niet op tijd");
             metrics.mark("ttsKlaar");
             return b64;
           });
@@ -542,6 +582,25 @@ export function VoicePanel({
         });
     });
   }, [backend, settle]);
+  // Vangnet (22-11): het antwoord is af, er speelt niets, en toch staat de balk nog op "denkt" of
+  // "praat" (bijv. omdat het maken van een zin bleef hangen). In die stand doet de microfoonknop bewust
+  // niets, dus zonder vangnet leek ARIA dood tot een herstart. Na een paar tellen: terug naar stil.
+  useEffect(() => {
+    if (state !== "verwerkt" && state !== "spreekt") return;
+    let idle = 0;
+    const id = setInterval(() => {
+      const finished = doneTurn.current >= currentTurn() && !sttBusy.current;
+      idle = finished && !play.current && !stream.current ? idle + 1 : 0;
+      if (idle < STUCK_CHECKS) return;
+      speakGen.current++;
+      outstanding.current = 0;
+      synthChain.current = Promise.resolve(null);
+      playChain.current = Promise.resolve();
+      setLevels(SILENT);
+      setState("stil");
+    }, STUCK_CHECK_MS);
+    return () => clearInterval(id);
+  }, [state]);
   /** Losse zin uitspreken buiten een gesprek om (bijv. "Ja?" na Hey ARIA). */
   const say = useCallback((text: string) => {
     const t = newTurn();
@@ -603,7 +662,7 @@ export function VoicePanel({
         sttGen.current++;
         // Het begin van wat je zei (de detector wacht ±0,2 s) hoort bij de vraag; de echo daarvoor niet.
         mine.trim(0.6);
-        seg = createSegmenter({ maxMs: MAX_SECONDS * 1000 });
+        seg = createSegmenter({ maxMs: MAX_SECONDS * 1000, focus: true });
         // Je praatte al minstens de wachttijd van de detector: dat telt als begonnen spraak.
         seg.feed(1, now - 300);
         seg.feed(1, now);

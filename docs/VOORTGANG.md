@@ -25,6 +25,23 @@ Legenda: ✅ klaar · 🔄 bezig · ⏳ nog niet gestart · ⛔ geblokkeerd
 - ✅ Witte snelknoppen en zoekbalk in de donkere huisstijl.
 - ⏳ Founder: met een echte microfoon testen (alleen getest met een nagebootste microfoon).
 
+## Stem van ARIA bleef hangen: microfoon deed niets meer (B244) (22-11)
+
+✅ Samengevoegd en klaargezet voor versie 0.24.26. Gemeld door de founder in 0.24.25: na
+een gesprek deed de microfoonknop niets meer en luisterde en praatte ARIA niet. Vier plekken hersteld waar de stand
+"denkt of praat nog" kon blijven hangen, plus een vangnet dat hem na 6 seconden terugzet. Getest met tests. ⏳ Open:
+- jouw test met een echte microfoon: de precieze oorzaak bij jou is niet vastgesteld (niet na te bootsen zonder geluid);
+- tot de volgende versie: de knop **Stop** in het stempaneel, of ARNET opnieuw starten, haalt ARIA uit die stand.
+
+## Gesprek met ARIA volgt alleen jouw stem (B243) (22-11)
+
+✅ Samengevoegd en klaargezet voor versie 0.24.26. In het gesprek zonder knop past ARIA
+haar luistergrens aan de omgeving en aan jouw stem aan: een ventilator, muziek of een tv die zachter is dan jij houdt
+je vraag niet meer open en wordt niet meegetypt. Getest met tests op nagebootste geluidsniveaus. ⏳ Open:
+- jouw test met een echte microfoon en echt achtergrondgeluid (dat kan in de bouwomgeving niet);
+- Windows en Mac;
+- geen stemherkenning: iemand die even hard en even dichtbij praat als jij, hoort ARIA nog steeds.
+
 ## Klantsimulatie ronde 1 tot en met 3 (B236, B237) (21-11)
 
 ✅ **Gespreksvak op laptops en geen voorbeeldwerk na de wizard (B242)**, samengevoegd (PR #435); nog niet in een
