@@ -4,7 +4,7 @@
 // geluidssterkte van de voorgelezen stem; zonder geluid blijft hij dicht.
 // Drie weergaven: 2D (het vaste portret, dit onderdeel toont dan niets), 2.5D (het levende personage
 // in haar kamer) en 3D (het personage uit de Avatar Collection).
-import { useEffect, useRef, useState } from "react";
+import { lazy, Suspense, useEffect, useRef, useState } from "react";
 import { createPortal } from "react-dom";
 import { useApp } from "../App";
 import { getAvatarPreset } from "../lib/avatarCatalog";
@@ -16,11 +16,17 @@ import { Aria2D5View } from "./Aria2D5View";
 import { currentViseme } from "../lib/viseme";
 import type { VoiceState } from "./KittMeter";
 
+const Aria3DModelView = lazy(() => import("./visual3d/Aria3DModelView"));
+
+/** Gereseveerd avatar-id voor het echte 3D GLB-model van ARIA (public/aria3d/aria.glb). */
+export const ARIA_3D_MODEL_ID = "aria_model";
+
 export type AriaPresentatie = "2d" | "2.5d" | "3d";
 
-/** Welke weergave geldt. 3D kan alleen met een gekozen personage; zonder keuze blijft alles zoals voorheen. */
+/** Welke weergave geldt. 3D kan alleen met het 3D-model van ARIA of een gekozen personage; zonder keuze blijft alles zoals voorheen. */
 export function ariaPresentatie(w: Pick<Weergave, "aria_weergave" | "aria_avatar">): AriaPresentatie {
   if (w.aria_weergave === "2d" || w.aria_weergave === "2.5d") return w.aria_weergave;
+  if (w.aria_avatar === ARIA_3D_MODEL_ID) return "3d";
   return getAvatarPreset(w.aria_avatar) ? "3d" : "2d";
 }
 
@@ -72,14 +78,16 @@ export function AriaAvatar({ state, levels, size = 168, work = null }: { state: 
   const live = useRef({ state, levels });
   live.current = { state, levels };
   const mode = ariaPresentatie(weergave);
-  // 2.5D staat in de kop van de rechterbalk, op de plaats van het vaste portret (zo blijven de stemmeter
-  // en de knoppen eronder op hun plek). Bestaat die plek niet, dan staat het personage gewoon hier.
-  // De plek wordt gezocht binnen de EIGEN balk (er kunnen er twee bestaan: de vaste balk en de uitklapbare),
-  // en opnieuw als die plek intussen vervangen is.
+  const isAria3D = mode === "3d" && weergave.aria_avatar === ARIA_3D_MODEL_ID;
+  const usesHeaderSlot = mode === "2.5d" || isAria3D;
+  // 2.5D en het 3D-model van ARIA staan in de kop van de rechterbalk, op de plaats van het vaste portret
+  // (zo blijven de stemmeter en de knoppen eronder op hun plek). Bestaat die plek niet, dan staat het
+  // personage gewoon hier. De plek wordt gezocht binnen de EIGEN balk (er kunnen er twee bestaan: de vaste
+  // balk en de uitklapbare), en opnieuw als die plek intussen vervangen is.
   const marker = useRef<HTMLSpanElement>(null);
   const [slot, setSlot] = useState<HTMLElement | null | undefined>(undefined);
   useEffect(() => {
-    if (mode !== "2.5d") {
+    if (!usesHeaderSlot) {
       if (slot !== undefined) setSlot(undefined);
       return;
     }
@@ -96,11 +104,26 @@ export function AriaAvatar({ state, levels, size = 168, work = null }: { state: 
   const three = preset ? (
     <Avatar3DView avatarId={preset.id} custom={weergave.avatar_custom?.aria} size={size} status={activity} animated={moving} audioLevel={audioLevel} audioViseme={audioViseme} />
   ) : null;
-  if (mode === "2.5d") {
+  if (usesHeaderSlot) {
     if (slot === undefined) return <span ref={marker} hidden />; // de plek wordt nog opgezocht
     const view = (
-      <div className="aria-avatar" data-activity={activity} data-presentatie={mode}>
-        <Aria2D5View status={activity} animated={moving} audioLevel={audioLevel} audioViseme={audioViseme} width={slot ? 140 : 220} name={weergave.assistant_name || "ARIA"} />
+      <div className="aria-avatar" data-activity={activity} data-presentatie={mode} data-model={isAria3D ? ARIA_3D_MODEL_ID : undefined}>
+        {isAria3D ? (
+          <Suspense fallback={null}>
+            <Aria3DModelView
+              status={activity}
+              animated={moving}
+              audioLevel={audioLevel}
+              audioViseme={audioViseme}
+              framing="portrait"
+              interactive
+              qualityChoice={weergave.visual_kwaliteit ?? "auto"}
+              name={weergave.assistant_name || "ARIA"}
+            />
+          </Suspense>
+        ) : (
+          <Aria2D5View status={activity} animated={moving} audioLevel={audioLevel} audioViseme={audioViseme} width={slot ? 140 : 220} name={weergave.assistant_name || "ARIA"} />
+        )}
       </div>
     );
     return (

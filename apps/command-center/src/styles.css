@@ -3212,7 +3212,16 @@ html[dir="rtl"] .section-title, html[dir="rtl"] .nav-label { letter-spacing: 0; 
 .rail-aria-slot:empty { display: none; }
 .rail-aria-slot .aria-avatar { margin: 0; height: 100%; }
 .rail-aria-slot .aria-2d5 { height: 100%; width: auto !important; max-width: none !important; border-radius: 0; background: transparent; -webkit-mask-image: radial-gradient(70% 78% at 50% 45%, #000 62%, transparent 100%); mask-image: radial-gradient(70% 78% at 50% 45%, #000 62%, transparent 100%); }
-.rail-profile:has(.rail-aria-slot .aria-2d5) .rail-portrait { display: none; }
+.rail-aria-slot .aria-3d-stage { height: 100%; width: 146px; max-width: none; border-radius: 0; background: transparent; -webkit-mask-image: radial-gradient(76% 84% at 50% 46%, #000 66%, transparent 100%); mask-image: radial-gradient(76% 84% at 50% 46%, #000 66%, transparent 100%); }
+.rail-profile:has(.rail-aria-slot .aria-2d5) .rail-portrait,
+.rail-profile:has(.rail-aria-slot .aria-3d-stage) .rail-portrait { display: none; }
+.aria-3d-stage { position: relative; width: 240px; max-width: 100%; aspect-ratio: 3 / 4; border-radius: 16px; overflow: hidden; background: radial-gradient(75% 75% at 50% 38%, rgba(86, 48, 168, 0.35), #090e20); flex: none; }
+.aria-3d-stage.is-full { width: 260px; aspect-ratio: 3 / 4; }
+.aria-3d-stage.is-interactive { cursor: grab; touch-action: none; }
+.aria-3d-stage.is-interactive:active { cursor: grabbing; }
+.aria-3d-stage .v3d, .aria-3d-stage .v3d canvas { width: 100% !important; height: 100% !important; display: block; }
+.aria-3d-fallback { display: flex; align-items: center; justify-content: center; }
+.aria-3d-fallback img { width: 100%; height: 100%; object-fit: cover; }
 .aria-2d5-meter { position: absolute; left: 8px; top: 8px; padding: 2px 8px; border-radius: 999px; background: rgba(4, 8, 20, 0.72); color: #dbeafe; font-size: 11.5px; font-variant-numeric: tabular-nums; }
 .aria-2d5-preview { display: flex; gap: 14px; flex-wrap: wrap; align-items: flex-start; margin: 8px 0 12px; }
 .aria-2d5-preview-side { flex: 1 1 220px; min-width: 0; }
