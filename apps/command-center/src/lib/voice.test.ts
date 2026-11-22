@@ -106,3 +106,62 @@ describe("withTimeout: een stap van de stem blijft nooit eindeloos hangen", () =
     expect(cleaned).toBe(true);
   });
 });
+
+describe("gedeeld geluidskanaal: een lang gesprek opent niet steeds nieuwe kanalen", () => {
+  afterEach(() => vi.unstubAllGlobals());
+
+  it("twintig zinnen afspelen gebruikt één kanaal en sluit het niet", async () => {
+    let made = 0;
+    const close = vi.fn().mockResolvedValue(undefined);
+    class Ctx {
+      state = "running";
+      sampleRate = 48000;
+      destination = {};
+      close = close;
+      constructor() {
+        made++;
+      }
+      resume = vi.fn().mockResolvedValue(undefined);
+      decodeAudioData = vi.fn().mockResolvedValue({});
+      createAnalyser = () => ({ fftSize: 0, smoothingTimeConstant: 0, frequencyBinCount: 8, connect: vi.fn(), disconnect: vi.fn(), getByteFrequencyData: vi.fn() });
+      createBufferSource = () => {
+        const src: { buffer: unknown; onended: (() => void) | null; connect: () => void; disconnect: () => void; start: () => void; stop: () => void } = {
+          buffer: null,
+          onended: null,
+          connect: vi.fn(),
+          disconnect: vi.fn(),
+          start: () => setTimeout(() => src.onended?.(), 0),
+          stop: vi.fn(),
+        };
+        return src;
+      };
+    }
+    vi.stubGlobal("AudioContext", Ctx);
+    for (let i = 0; i < 20; i++) {
+      const p = await playWav(new Uint8Array([0, 1]), () => undefined);
+      await p.done;
+    }
+    expect(made).toBe(1);
+    expect(close).not.toHaveBeenCalled();
+  });
+
+  it("een kanaal dat niet wil starten houdt ARIA niet eindeloos vast en wordt weggegooid", async () => {
+    vi.useFakeTimers();
+    const close = vi.fn().mockResolvedValue(undefined);
+    class Stuck {
+      state = "suspended";
+      close = close;
+      resume = () => new Promise<void>(() => undefined);
+    }
+    vi.stubGlobal("AudioContext", Stuck);
+    // Vers geladen: het gedeelde kanaal van de vorige test telt hier niet mee.
+    vi.resetModules();
+    const fresh = await import("./voice");
+    const attempt = fresh.playWav(new Uint8Array([0, 1]), () => undefined);
+    const outcome = expect(attempt).rejects.toThrow("Geluid kan niet worden gestart");
+    await vi.advanceTimersByTimeAsync(9000);
+    await outcome;
+    expect(close).toHaveBeenCalledOnce();
+    vi.useRealTimers();
+  });
+});

@@ -4,7 +4,7 @@ import { App } from "./App";
 import { BotText, RichText } from "./components/Chat";
 import { unreadFor } from "./components/RightRail";
 import { litSegments } from "./components/KittMeter";
-import { bandLevels, encodeWav16k, smooth, fromBase64, toBase64 } from "./lib/voice";
+import { bandLevels, closeAudio, encodeWav16k, smooth, fromBase64, toBase64 } from "./lib/voice";
 import { resetTracked, trackDownload } from "./lib/downloads";
 import { INTEGRATIONS } from "./lib/integraties";
 import { GROUPS, groupOf, PAGES, type Page } from "./lib/navigatie";
@@ -17,6 +17,7 @@ import { budgetPercent, centsToInput, formatEuro, formatMoney, parseEuroInput } 
 
 afterEach(() => {
   cleanup();
+  closeAudio();
   localStorage.clear();
 });
 
@@ -2004,6 +2005,7 @@ describe("Command Center", () => {
     const procs: { onaudioprocess: ((e: unknown) => void) | null }[] = [];
     const sources: { onended: (() => void) | null; started: boolean }[] = [];
     class FakeCtx {
+      state = "running";
       sampleRate = 48000;
       destination = {};
       createMediaStreamSource() {
@@ -2128,6 +2130,7 @@ describe("Command Center", () => {
   it("Spraak: stille of verkeerde microfoon → naam van de microfoon en hulp; kiezen en testen in Voice Studio (B94)", async () => {
     const procs: { onaudioprocess: ((e: unknown) => void) | null }[] = [];
     class FakeCtx {
+      state = "running";
       sampleRate = 48000;
       destination = {};
       createMediaStreamSource() {
