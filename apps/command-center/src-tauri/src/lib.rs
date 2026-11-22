@@ -948,7 +948,7 @@ fn connector_permission(id: i64, tool: String, permission: String) -> Result<arn
 async fn commander_propose(text: String) -> Result<arnet_core::commander::Plan, String> {
     let p = paths()?;
     let settings = store::load_settings(&p)?;
-    blocking(move || arnet_core::commander::propose(&db::open(&p)?, &settings, &Endpoints::default(), &text)).await
+    blocking(move || arnet_core::commander::propose(&db::open(&p)?, &p, &settings, &Endpoints::default(), &text)).await
 }
 
 /// Een door de gebruiker goedgekeurd plan starten als werk (hoofdopdracht met deelstappen).

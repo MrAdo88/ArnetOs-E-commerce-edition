@@ -335,6 +335,34 @@ pub fn asks_who_does_what(text: &str) -> bool {
     crate::intentie::route(text) == crate::intentie::Route::WieDoetWat
 }
 
+/// B245: de echte stand van de verkoopkanalen (zonder AI). Nooit "werkt" zonder dat er iets gelezen is.
+pub(crate) fn shop_status(conn: &Connection, settings: &Settings) -> String {
+    let shopify = match crate::shopify::summary(conn) {
+        Ok(s) => channel_fact(!settings.shopify_shop.trim().is_empty(), s.last_sync.as_deref(), s.last_error.as_deref(), usize::try_from(s.product_count).unwrap_or(0), "product(en)"),
+        Err(e) => format!("niet beschikbaar ({e})"),
+    };
+    let woo = match crate::woo::status(conn) {
+        Ok(s) => channel_fact(s.configured, s.last_sync.as_deref(), s.last_error.as_deref(), s.items, "product(en)"),
+        Err(e) => format!("niet beschikbaar ({e})"),
+    };
+    let bol = match crate::bol::status(conn) {
+        Ok(s) => channel_fact(s.configured, s.last_sync.as_deref(), s.last_error.as_deref(), s.offers, "aanbieding(en)"),
+        Err(e) => format!("niet beschikbaar ({e})"),
+    };
+    format!("De stand van je winkels (uit ARNET zelf):\n- Shopify: {shopify}\n- WooCommerce: {woo}\n- bol.com: {bol}")
+}
+
+/// B245 (klantsimulatie ARIA-001): een antwoord uit ARNET zelf als de AI niet kan antwoorden.
+/// Alleen voor vragen die de gedeelde wegwijzer zonder twijfel herkent; anders `None`.
+fn own_answer(conn: &Connection, paths: &Paths, settings: &Settings, text: &str) -> Option<String> {
+    match crate::intentie::route(text) {
+        crate::intentie::Route::DataVraag { onderwerp, periode } => opdracht::answer_question(conn, paths, settings, onderwerp, periode).ok(),
+        crate::intentie::Route::WinkelStatus => Some(shop_status(conn, settings)),
+        crate::intentie::Route::WieDoetWat => who_does_what(conn, Lang::Nl).ok(),
+        crate::intentie::Route::Overig => None,
+    }
+}
+
 /// B240: "wie doet wat" in het Nederlands, voor de opdrachtbalk (zelfde antwoord als in de chat).
 pub(crate) fn who_does_what_nl(conn: &Connection) -> Result<String, String> {
     who_does_what(conn, Lang::Nl)
@@ -1030,7 +1058,14 @@ fn respond(
         Ok(raw) => raw,
         Err(e) => {
             // Ook een fout is een eerlijk bericht in het gesprek; het bericht van de gebruiker blijft staan.
-            let msg = lang.failed(&e);
+            // B245: staat het antwoord in ARNET zelf, dan krijgt de gebruiker dat, ook zonder (werkende) AI.
+            let msg = match own_answer(conn, paths, settings, text).filter(|_| lang == Lang::Nl) {
+                Some(answer) if e.contains(crate::modelregister::NO_AI) => {
+                    format!("{answer}\n\n(Dit komt uit ARNET zelf. Voor andere vragen heb ik een AI nodig: kies er een bij Instellingen → AI.)")
+                }
+                Some(answer) => format!("{answer}\n\n(Dit komt uit ARNET zelf; de AI antwoordde nu niet: {e})"),
+                None => lang.failed(&e),
+            };
             // B210: alleen om te tonen. Ging de fout mee naar de AI, dan dacht die later dat er
             // "een technisch probleem met Shopify" was en zei dat bij elke vraag.
             insert_message(conn, id, "assistent", &msg, true)?;
@@ -1707,6 +1742,24 @@ mod tests {
         assert!(requests.iter().all(|r| r.contains(r#""format":"json""#)), "JSON-modus (B79)");
         assert_eq!(list(&conn, None).unwrap().len(), 1);
         assert!(crate::store::read_log(&p, 10).unwrap().iter().any(|l| l.action == "Vraag beantwoord"));
+    }
+
+    /// Klanttest ARIA-001 (B245): vragen waarvan het antwoord in ARNET zelf staat, werken ook zonder AI.
+    #[test]
+    fn b245_zonder_ai_beantwoordt_aria_statusvragen_uit_arnet_zelf() {
+        let (_d, p, conn) = setup();
+        let (base, _) = ai(vec![]);
+        let none = Settings { ai_provider: "compatibel".into(), ai_compat_url: String::new(), ..base };
+        crate::modelregister::TEST_KEYS.with(|k| *k.borrow_mut() = Some(vec![]));
+        let last = |text: &str| ask(&conn, &p, &none, &Endpoints::default(), None, text).unwrap().messages.last().unwrap().content.clone();
+        let a = last("Wat wacht op mij?");
+        assert!(a.starts_with("Er wacht niets op je goedkeuring.") && a.contains("Dit komt uit ARNET zelf") && a.contains("Instellingen → AI"), "{a}");
+        let t = last("Welke taken lopen nog?");
+        assert!(t.contains("taken") && !t.starts_with("Ik kan nog niet antwoorden"), "{t}");
+        let w = last("Is mijn winkel gekoppeld?");
+        assert!(w.contains("- Shopify: niet gekoppeld") && w.contains("- WooCommerce:") && w.contains("- bol.com:"), "{w}");
+        // Een gewone vraag heeft nog steeds een AI nodig: eerlijk gemeld.
+        assert!(last("Schrijf een slogan voor mijn winkel").starts_with("Ik kan nog niet antwoorden"));
     }
 
     /// Klanttest ARIA-002: een nieuwe gebruiker zonder AI krijgt uitleg en een werkende volgende stap,

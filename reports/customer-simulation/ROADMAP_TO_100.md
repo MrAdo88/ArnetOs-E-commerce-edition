@@ -17,7 +17,7 @@ Zonder 1.2 blijven de vier verkoopkanalen grotendeels ongetest.
 
 | # | Fout | Wat te doen | Klaar als | Afhankelijk van |
 |---|---|---|---|---|
-| 2.1 | ARIA-001 | ARIA beantwoordt status- en hulpvragen zonder AI ("Welke taken lopen nog?", "Wat wacht op mij?", "Is mijn winkel gekoppeld?", "Hoe koppel ik Shopify?") uit de gegevens van ARNET zelf, met een knop naar het juiste scherm | Deze vier vragen geven zonder AI een juist antwoord; test in de kern en in de echte app | **Jouw besluit** over de opzet (binnen het ene brein) |
+| 2.1 | ARIA-001 | ARIA beantwoordt status- en hulpvragen zonder AI ("Welke taken lopen nog?", "Wat wacht op mij?", "Is mijn winkel gekoppeld?", "Hoe koppel ik Shopify?") uit de gegevens van ARNET zelf, met een knop naar het juiste scherm | Deze vier vragen geven zonder AI een juist antwoord; test in de kern en in de echte app | ✅ grotendeels gedaan (B245): drie van de vier vragen; "Hoe koppel ik Shopify?" nog open |
 | 2.2 | SHOPIFY-001 | Stap 1: stappenhulp met plaatjes in de app. Stap 2: "Inloggen met Shopify" | Een niet-technische tester koppelt een testwinkel zonder hulp | Stap 2: Shopify Partner-account **(jouw actie)** |
 | 2.3 | AI instellen | Ollama vanuit ARNET installeren of een duidelijke stappenhulp; nu moet de klant het buiten ARNET doen | Van "geen AI" naar een eerste antwoord zonder de app te verlaten | 1.1 |
 | 2.4 | UX-006 | Gespreksvak leesbaar op een laptop: tweede personage inklappen op lage schermen, of het bovenste deel laten scrollen met de Praat-knop vast | Minstens vier regels gesprek zichtbaar op 1366×768 en 1440×900, Praat-knop blijft in beeld | **Jouw besluit** (raakt je keuze van 19-11) |

@@ -150,6 +150,8 @@ pub enum Route {
     WieDoetWat,
     /// Een vraag over de eigen gegevens: ARNET rekent het antwoord zelf uit (`opdracht::answer_question`).
     DataVraag { onderwerp: &'static str, periode: &'static str },
+    /// B245: "Is mijn winkel gekoppeld?": de echte stand van Shopify, WooCommerce en bol.com.
+    WinkelStatus,
     Overig,
 }
 
@@ -163,6 +165,15 @@ pub fn route(text: &str) -> Route {
     let t = text.to_lowercase();
     if WIE_DOET_WAT.iter().any(|p| t.contains(p)) {
         return Route::WieDoetWat;
+    }
+    // B245 (klantsimulatie ARIA-001): statusvragen waarvan het antwoord in ARNET zelf staat.
+    if ["wat wacht op mij", "wat wacht er op mij", "wat moet ik goedkeuren", "what is waiting for me", "what's waiting for me"].iter().any(|p| t.contains(p)) {
+        return Route::DataVraag { onderwerp: "goedkeuringen", periode: "week" };
+    }
+    let shop = ["winkel", "webshop", "shopify", "woocommerce", "bol.com", "store", "shop"].iter().any(|w| t.contains(w));
+    let linked = ["gekoppeld", "verbonden", "aangesloten", "connected", "linked"].iter().any(|w| t.contains(w));
+    if shop && linked && (text.trim_end().ends_with('?') || t.starts_with("is ") || t.starts_with("zijn ") || t.starts_with("are ")) {
+        return Route::WinkelStatus;
     }
     let words: Vec<&str> = t.split(|c: char| !c.is_alphanumeric()).filter(|w| !w.is_empty()).collect();
     // Alleen echte vragen (geen opdrachten als "maak een factuur"): vraagwoord vooraan of een vraagteken.
@@ -228,6 +239,12 @@ mod tests {
         assert_eq!(route("Wat staat er vandaag in het logboek?"), DataVraag { onderwerp: "logboek", periode: "vandaag" });
         assert_eq!(route("How were sales this month?"), DataVraag { onderwerp: "verkoop", periode: "maand" });
         assert_eq!(route("Hoeveel goedkeuringen wachten er?"), DataVraag { onderwerp: "goedkeuringen", periode: "week" });
+        // B245: statusvragen uit de klantsimulatie
+        assert_eq!(route("Wat wacht op mij?"), DataVraag { onderwerp: "goedkeuringen", periode: "week" });
+        assert_eq!(route("Welke taken lopen nog?"), DataVraag { onderwerp: "taken", periode: "week" });
+        assert_eq!(route("Is mijn winkel gekoppeld?"), WinkelStatus);
+        assert_eq!(route("Is Shopify connected?"), WinkelStatus);
+        assert_eq!(route("Koppel mijn winkel"), Overig);
         // Opdrachten en gewone gesprekken gaan zoals voorheen naar de AI
         for t in ["Maak een factuur voor Jansen van 50 euro", "Schrijf een post over de zomeractie", "Wat is het weer in Utrecht?", "Hoi", "Ja", "Verkoop meer!"] {
             assert_eq!(route(t), Overig, "{t}");
