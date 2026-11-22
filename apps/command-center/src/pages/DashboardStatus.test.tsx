@@ -4,7 +4,7 @@ import { LOAD_TIMEOUT_MS } from "../lib/hooks";
 
 const context = vi.hoisted(() => ({ current: { backend: {} as Record<string, unknown>, settings: { ai_provider: "ollama" } } }));
 vi.mock("../App", () => ({ useApp: () => context.current }));
-import { useAiStatus } from "./Dashboard";
+import { runtimeCard, useAiStatus } from "./Dashboard";
 
 beforeEach(() => {
   context.current = { backend: { checkOllama: vi.fn().mockResolvedValue({ ok: true, message: "Ollama bereikbaar", models: [] }), secretStatus: vi.fn().mockResolvedValue([]) }, settings: { ai_provider: "ollama" } };
@@ -74,4 +74,24 @@ it("een geweigerde sleutel telt niet als klaar (B252, klantsimulatie CORE-003)",
   await act(async () => { announceSecretsChanged(); await Promise.resolve(); await Promise.resolve(); await Promise.resolve(); });
   expect(result.current.aiReady).toBe(true);
   expect(result.current.aiNote).toBe("API-sleutel staat in de keyring");
+});
+
+it("agentdienst: zegt wat er hapert en wat je moet doen (B254, klantsimulatie CORE-001 vervolg)", () => {
+  const status = { version: "1", pid: 1, started_at: "2026-11-22T08:00:00Z", last_tick: "2026-11-22T09:00:00Z", tick_seconds: 30, paused: false, demo_mode: false, last_error: null as string | null };
+  expect(runtimeCard({ alive: true, status })).toMatchObject({ value: "Actief", tone: "ok" });
+  // Draait, maar de sleutelkluis antwoordt niet: de fout plus wat je moet doen
+  const keyring = runtimeCard({ alive: true, status: { ...status, last_error: "Keyring niet bereikbaar: geen antwoord" } });
+  expect(keyring.value).toBe("Draait, met fout");
+  expect(keyring.note).toContain("Keyring niet bereikbaar");
+  expect(keyring.note).toContain("Ontgrendel hem");
+  // Een onbekende fout krijgt geen verzonnen advies
+  expect(runtimeCard({ alive: true, status: { ...status, last_error: "Onverwachte fout 42" } }).note).toBe("Onverwachte fout 42");
+  // Staat stil: laatste tik, laatste fout, advies en de herstartregel
+  const dead = runtimeCard({ alive: false, status: { ...status, last_error: "Keyring niet bereikbaar: geen antwoord" } });
+  expect(dead.value).toBe("Draait niet");
+  expect(dead.note).toContain("Laatst actief");
+  expect(dead.note).toContain("Laatste fout: Keyring niet bereikbaar");
+  expect(dead.note).toContain("Ontgrendel hem");
+  expect(dead.note).toContain("Start ARNET opnieuw als dit zo blijft.");
+  expect(runtimeCard({ alive: false, status: null }).note).toBe("Nog nooit gestart");
 });
