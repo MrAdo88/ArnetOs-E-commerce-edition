@@ -3024,6 +3024,31 @@ describe("Command Center", () => {
     expect(rules.getByRole("listitem", { name: /Routineregel Voorraad van een aanbieding aanpassen \(bol.com\)/ })).toBeTruthy();
   });
 
+  it("B255: WooCommerce koppelen met één knop 'Opslaan en testen' (klantsimulatie WOO-002)", async () => {
+    const backend = createMockBackend();
+    render(<App backend={backend} />);
+    await screen.findByText("Systeemstatus");
+    nav("Webshop");
+    fireEvent.click(await screen.findByRole("button", { name: /Koppel je winkel bij Instellingen/ }));
+    const woo = within(await screen.findByRole("region", { name: "WooCommerce koppelen" }));
+    // Eén knop, geen drie losse Opslaan-knoppen
+    expect(woo.queryAllByRole("button", { name: "Opslaan" })).toHaveLength(0);
+    fireEvent.change(woo.getByLabelText("WooCommerce: Adres van je winkel"), { target: { value: "https://winkel.nl" } });
+    fireEvent.change(woo.getByLabelText("WooCommerce: Consumer key"), { target: { value: "ck_test" } });
+    // Secret vergeten: opgeslagen wat er is, en de test zegt eerlijk wat ontbreekt
+    fireEvent.click(woo.getByRole("button", { name: /Opslaan en testen/ }));
+    expect(await woo.findByText(/Vul eerst je WooCommerce Consumer secret in/)).toBeTruthy();
+    fireEvent.change(woo.getByLabelText("WooCommerce: Consumer secret"), { target: { value: "cs_test" } });
+    fireEvent.click(woo.getByRole("button", { name: /Opslaan en testen/ }));
+    expect(await woo.findByText(/Opgeslagen en verbonden met WooCommerce/)).toBeTruthy();
+    const stored = (await backend.secretStatus()).filter((x) => x.name.startsWith("woo_") && x.stored);
+    expect(stored).toHaveLength(3);
+    // Alles in één keer weer weg
+    fireEvent.click(await woo.findByRole("button", { name: /Koppeling verwijderen/ }));
+    expect(await woo.findByText("WooCommerce-koppeling verwijderd")).toBeTruthy();
+    expect((await backend.secretStatus()).filter((x) => x.name.startsWith("woo_") && x.stored)).toHaveLength(0);
+  });
+
   it("B207: WooCommerce koppelen, producten ophalen, prijs/voorraad/publiceren via dezelfde regels", async () => {
     const backend = createMockBackend("e-commerce");
     render(<App backend={backend} />);
