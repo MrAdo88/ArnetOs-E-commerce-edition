@@ -94,6 +94,9 @@ pub fn interpret(conn: &Connection, paths: &Paths, settings: &Settings, endpoint
             append_log(paths, ACTOR, "Vraag beantwoord", &format!("\"{}\" → stand van de winkels (alleen gelezen, zonder AI)", shorten(text, 200)))?;
             return Ok(Proposal { summary: crate::assistent::shop_status(conn, settings), plan: None });
         }
+        crate::intentie::Route::KoppelHulp { kanaal } => {
+            return Ok(Proposal { summary: crate::assistent::connect_help(kanaal), plan: None });
+        }
         crate::intentie::Route::Overig => {}
     }
     let customers: Vec<relaties::Relation> = relaties::list(conn, false)?.into_iter().filter(|r| r.is_customer()).collect();

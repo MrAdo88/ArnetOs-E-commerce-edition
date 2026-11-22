@@ -352,12 +352,46 @@ pub(crate) fn shop_status(conn: &Connection, settings: &Settings) -> String {
     format!("De stand van je winkels (uit ARNET zelf):\n- Shopify: {shopify}\n- WooCommerce: {woo}\n- bol.com: {bol}")
 }
 
+/// B247 (klantsimulatie SHOPIFY-001): hoe je een verkoopkanaal koppelt, in vaste stappen. De Shopify-stappen
+/// zijn dezelfde als in `docs/FASE-4-TESTEN.md` (getest met een echte dev-store) en in Instellingen → Webshop.
+pub fn connect_help(kanaal: &str) -> String {
+    match kanaal {
+        "woocommerce" => "WooCommerce koppelen:\n\
+1. Open WordPress en ga naar WooCommerce → Instellingen → Geavanceerd → REST API.\n\
+2. Maak een sleutel met de rechten Lezen/Schrijven.\n\
+3. Ga in ARNET naar Instellingen → Webshop → WooCommerce.\n\
+4. Vul het adres van je winkel (met https://), de Consumer key en het Consumer secret in en sla op.\n\
+5. Klik op Verbinding testen.\n\
+Deel de sleutels nooit in een chat; je vult ze alleen in ARNET in. Typ \"Open instellingen\" en ik breng je erheen."
+            .into(),
+        "bol" => "bol.com koppelen:\n\
+1. Open het bol.com Seller Dashboard en ga naar Instellingen → API-instellingen.\n\
+2. Maak een sleutel voor de Retailer API.\n\
+3. Ga in ARNET naar Instellingen → Webshop → bol.com.\n\
+4. Vul de Client ID en het Client secret in en sla op.\n\
+5. Klik op Verbinding testen.\n\
+Deel de sleutels nooit in een chat; je vult ze alleen in ARNET in. Typ \"Open instellingen\" en ik breng je erheen."
+            .into(),
+        _ => "Shopify koppelen (eenmalig, ongeveer 10 minuten):\n\
+1. Ga naar dev.shopify.com/dashboard en log in met het account van je winkel.\n\
+2. Kies Apps → Create app → Start from Dev Dashboard en noem de app ARNET OS.\n\
+3. Kies Versions → Create version. Zet bij de toegangsrechten: read_products, read_orders, read_inventory, write_products en write_inventory. Klik op Release.\n\
+4. Kies Home → Install app en installeer de app op je winkel.\n\
+5. Open Settings van de app. Daar staan de Client ID en het Client secret.\n\
+6. Ga in ARNET naar Instellingen → Webshop. Vul de winkelnaam (het deel vóór .myshopify.com), de Client-ID en het Client-secret in en sla op.\n\
+7. Klik op Verbinding testen.\n\
+Let op: de app en de winkel moeten in dezelfde organisatie staan, anders weigert Shopify. Deel de sleutels nooit in een chat; je vult ze alleen in ARNET in. Typ \"Open instellingen\" en ik breng je erheen."
+            .into(),
+    }
+}
+
 /// B245 (klantsimulatie ARIA-001): een antwoord uit ARNET zelf als de AI niet kan antwoorden.
 /// Alleen voor vragen die de gedeelde wegwijzer zonder twijfel herkent; anders `None`.
 fn own_answer(conn: &Connection, paths: &Paths, settings: &Settings, text: &str) -> Option<String> {
     match crate::intentie::route(text) {
         crate::intentie::Route::DataVraag { onderwerp, periode } => opdracht::answer_question(conn, paths, settings, onderwerp, periode).ok(),
         crate::intentie::Route::WinkelStatus => Some(shop_status(conn, settings)),
+        crate::intentie::Route::KoppelHulp { kanaal } => Some(connect_help(kanaal)),
         crate::intentie::Route::WieDoetWat => who_does_what(conn, Lang::Nl).ok(),
         crate::intentie::Route::Overig => None,
     }
@@ -1756,6 +1790,10 @@ mod tests {
         assert!(a.starts_with("Er wacht niets op je goedkeuring.") && a.contains("Dit komt uit ARNET zelf") && a.contains("Instellingen → AI"), "{a}");
         let t = last("Welke taken lopen nog?");
         assert!(t.contains("taken") && !t.starts_with("Ik kan nog niet antwoorden"), "{t}");
+        // B247: uitleg hoe je koppelt, ook zonder AI
+        let h = last("Hoe koppel ik Shopify?");
+        assert!(h.starts_with("Shopify koppelen") && h.contains("dev.shopify.com/dashboard") && h.contains("write_inventory") && h.contains("Verbinding testen"), "{h}");
+        assert!(last("Hoe koppel ik WooCommerce?").contains("REST API"));
         let w = last("Is mijn winkel gekoppeld?");
         assert!(w.contains("- Shopify: niet gekoppeld") && w.contains("- WooCommerce:") && w.contains("- bol.com:"), "{w}");
         // Een gewone vraag heeft nog steeds een AI nodig: eerlijk gemeld.

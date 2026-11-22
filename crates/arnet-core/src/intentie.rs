@@ -152,6 +152,8 @@ pub enum Route {
     DataVraag { onderwerp: &'static str, periode: &'static str },
     /// B245: "Is mijn winkel gekoppeld?": de echte stand van Shopify, WooCommerce en bol.com.
     WinkelStatus,
+    /// B247: "Hoe koppel ik Shopify?": vaste stappen per kanaal ("shopify", "woocommerce", "bol").
+    KoppelHulp { kanaal: &'static str },
     Overig,
 }
 
@@ -169,6 +171,21 @@ pub fn route(text: &str) -> Route {
     // B245 (klantsimulatie ARIA-001): statusvragen waarvan het antwoord in ARNET zelf staat.
     if ["wat wacht op mij", "wat wacht er op mij", "wat moet ik goedkeuren", "what is waiting for me", "what's waiting for me"].iter().any(|p| t.contains(p)) {
         return Route::DataVraag { onderwerp: "goedkeuringen", periode: "week" };
+    }
+    // B247 (klantsimulatie SHOPIFY-001): uitleg hoe je een winkel koppelt.
+    if ["hoe koppel", "hoe verbind", "hoe sluit ik", "how do i connect", "how to connect", "how do i link"].iter().any(|p| t.contains(p)) {
+        let kanaal = if t.contains("woo") || t.contains("wordpress") {
+            Some("woocommerce")
+        } else if t.contains("bol") {
+            Some("bol")
+        } else if t.contains("shopify") || t.contains("winkel") || t.contains("webshop") || t.contains("store") || t.contains("shop") {
+            Some("shopify")
+        } else {
+            None
+        };
+        if let Some(kanaal) = kanaal {
+            return Route::KoppelHulp { kanaal };
+        }
     }
     let shop = ["winkel", "webshop", "shopify", "woocommerce", "bol.com", "store", "shop"].iter().any(|w| t.contains(w));
     let linked = ["gekoppeld", "verbonden", "aangesloten", "connected", "linked"].iter().any(|w| t.contains(w));
@@ -245,6 +262,11 @@ mod tests {
         assert_eq!(route("Is mijn winkel gekoppeld?"), WinkelStatus);
         assert_eq!(route("Is Shopify connected?"), WinkelStatus);
         assert_eq!(route("Koppel mijn winkel"), Overig);
+        // B247: uitleg per kanaal
+        assert_eq!(route("Hoe koppel ik Shopify?"), KoppelHulp { kanaal: "shopify" });
+        assert_eq!(route("hoe koppel ik mijn WooCommerce winkel"), KoppelHulp { kanaal: "woocommerce" });
+        assert_eq!(route("How do I connect bol.com?"), KoppelHulp { kanaal: "bol" });
+        assert_eq!(route("Hoe koppel ik Gmail?"), Overig);
         // Opdrachten en gewone gesprekken gaan zoals voorheen naar de AI
         for t in ["Maak een factuur voor Jansen van 50 euro", "Schrijf een post over de zomeractie", "Wat is het weer in Utrecht?", "Hoi", "Ja", "Verkoop meer!"] {
             assert_eq!(route(t), Overig, "{t}");

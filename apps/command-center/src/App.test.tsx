@@ -3514,6 +3514,11 @@ describe("Command Center", () => {
     fireEvent.click(await screen.findByRole("button", { name: /Koppel je winkel bij Instellingen/ }));
     expect((await screen.findAllByText("Webshop (Shopify)")).length).toBeGreaterThan(0); // B220: blokkop + kop in het blok
     expect(screen.getByRole("heading", { name: "Apps & Accounts" })).toBeTruthy();
+    // B247: zonder gekoppelde winkel staan de zeven stappen open, met een knop naar het Dev Dashboard
+    const steps = within(screen.getByRole("list", { name: "Shopify koppelen in stappen" }));
+    expect(steps.getAllByRole("listitem")).toHaveLength(7);
+    expect(steps.getByRole("button", { name: "Dev Dashboard openen" })).toBeTruthy();
+    expect((steps.getByText(/Verbinding testen/).closest("details") as HTMLDetailsElement).open).toBe(true);
   });
 
   it("Klantenservice: mail lezen, concept aanpassen, versturen na goedkeuring", async () => {
