@@ -9,7 +9,7 @@ import { aiProvider } from "../lib/rules";
 import { demoKpis } from "../lib/demo";
 import { budgetPercent, formatCents, formatDateTime, formatEuro, formatMoney } from "../lib/format";
 import { usePolled, withLoadDeadline } from "../lib/hooks";
-import type { CheckResult, DesignFile, LessonFile, MediaFile, RuntimeInfo, SecretStatus, ShopSummary } from "../lib/types";
+import type { AiRegisterEntry, CheckResult, DesignFile, LessonFile, MediaFile, RuntimeInfo, SecretStatus, ShopSummary } from "../lib/types";
 import { PLATFORMS } from "./Stream";
 import { CodeerHulp } from "../components/CodeerHulp";
 
@@ -738,6 +738,8 @@ export function useAiStatus() {
   const [secrets, setSecrets] = useState<SecretStatus[] | null>(null);
   const [keyringError, setKeyringError] = useState(false);
   const [error, setError] = useState<string | null>(null);
+  // B252 (klantsimulatie CORE-003): wat het modelregister echt weet (bijv. sleutel geweigerd).
+  const [register, setRegister] = useState<AiRegisterEntry[]>([]);
 
   useEffect(() => {
     let cancelled = false;
@@ -763,26 +765,43 @@ export function useAiStatus() {
   // statusbalk en het ARIA-paneel niet "Nog geen API-sleutel ingesteld" blijven tonen.
   useEffect(() => {
     let cancelled = false;
+    const loadRegister = () => {
+      Promise.resolve()
+        .then(() => backend.aiRegisterOverview())
+        .then((r) => { if (!cancelled) setRegister(r); })
+        .catch(() => undefined);
+    };
     const reload = () => {
       withLoadDeadline(Promise.resolve().then(() => backend.secretStatus()))
         .then((result) => { if (!cancelled) { setSecrets(result); setKeyringError(false); } })
         .catch(() => { if (!cancelled) setKeyringError(true); });
+      loadRegister();
     };
+    loadRegister();
+    // Ook na "Verbinding testen" (geen sleutelwijziging) moet de balk de uitkomst kennen.
+    const timer = window.setInterval(loadRegister, 15000);
     window.addEventListener(SECRETS_CHANGED, reload);
-    return () => { cancelled = true; window.removeEventListener(SECRETS_CHANGED, reload); };
+    return () => { cancelled = true; window.clearInterval(timer); window.removeEventListener(SECRETS_CHANGED, reload); };
   }, [backend]);
 
   const provider = settings?.ai_provider ?? "ollama";
   const keyStored = (name: string) => secrets?.find((s) => s.name === name)?.stored ?? false;
   const known = provider === "ollama" ? ollama !== null : secrets !== null || keyringError;
+  // Een sleutel die de dienst geweigerd heeft (of een dienst die de gebruiker uitzette) is niet "klaar".
+  const refused = provider === "ollama" ? undefined : register.find((e) => e.provider === provider && (e.status === "AUTH_FAILED" || e.status === "DISABLED"));
   const aiReady =
-    provider === "ollama" ? ollama?.ok ?? false : provider === "compatibel" ? (settings?.ai_compat_url ?? "") !== "" : keyStored(aiProvider(provider)?.secret ?? "");
+    !refused &&
+    (provider === "ollama" ? ollama?.ok ?? false : provider === "compatibel" ? (settings?.ai_compat_url ?? "") !== "" : keyStored(aiProvider(provider)?.secret ?? ""));
   const aiNote =
     provider === "ollama"
       ? ollama?.message ?? "Controleren…"
       : keyringError
         ? "Systeem-keyring niet bereikbaar"
-        : aiReady
+        : refused
+          ? refused.status === "AUTH_FAILED"
+            ? "Sleutel geweigerd door de AI-dienst: vul een geldige sleutel in bij Instellingen → AI"
+            : "Deze AI-dienst heb je uitgezet"
+          : aiReady
           ? provider === "compatibel"
             ? "Eigen AI-adres ingesteld"
             : "API-sleutel staat in de keyring"

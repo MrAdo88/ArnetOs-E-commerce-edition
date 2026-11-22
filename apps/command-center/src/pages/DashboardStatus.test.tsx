@@ -58,3 +58,20 @@ it("werkt de AI-status bij zodra een sleutel is opgeslagen (geen verouderde 'nog
   expect(result.current.aiReady).toBe(true);
   expect(result.current.aiNote).toBe("API-sleutel staat in de keyring");
 });
+
+it("een geweigerde sleutel telt niet als klaar (B252, klantsimulatie CORE-003)", async () => {
+  const secretStatus = vi.fn().mockResolvedValue([{ name: "openai_api_key", label: "OpenAI API-sleutel", stored: true }]);
+  const entry = (status: string) => [{ provider: "openai", label: "OpenAI", status, message: "", models: [], checked_at: "2026-11-22T10:00:00Z" }];
+  const aiRegisterOverview = vi.fn().mockResolvedValue(entry("AUTH_FAILED"));
+  context.current = { backend: { ...context.current.backend, secretStatus, aiRegisterOverview }, settings: { ai_provider: "openai" } };
+  const { result } = renderHook(() => useAiStatus());
+  await act(async () => { await Promise.resolve(); await Promise.resolve(); await Promise.resolve(); });
+  expect(result.current.aiReady).toBe(false);
+  expect(result.current.aiNote).toContain("Sleutel geweigerd door de AI-dienst");
+  // Na een nieuwe, werkende sleutel is de balk weer groen.
+  const { announceSecretsChanged } = await import("../lib/events");
+  aiRegisterOverview.mockResolvedValue(entry("AVAILABLE"));
+  await act(async () => { announceSecretsChanged(); await Promise.resolve(); await Promise.resolve(); await Promise.resolve(); });
+  expect(result.current.aiReady).toBe(true);
+  expect(result.current.aiNote).toBe("API-sleutel staat in de keyring");
+});
