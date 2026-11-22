@@ -580,14 +580,17 @@ pub fn speak_once(paths: &Paths, voice_id: &str, text: &str, speed: f32) -> Resu
 pub mod piper_worker {
     use super::*;
     use std::io::{BufRead, BufReader};
-    use std::process::{Child, ChildStdin, ChildStdout};
+    use std::process::{Child, ChildStdin};
+    use std::sync::mpsc::{Receiver, RecvTimeoutError};
     use std::sync::Mutex;
     use std::time::{Duration, Instant};
 
     struct Worker {
         child: Child,
         stdin: ChildStdin,
-        stdout: BufReader<ChildStdout>,
+        /// Regels die de stemmotor teruggeeft (pad van het geluidsbestand), gelezen door een eigen draad
+        /// zodat wachten een tijdslimiet kan hebben.
+        lines: Receiver<String>,
         dir: tempfile::TempDir,
         voice: String,
         speed_milli: i32,
@@ -597,6 +600,23 @@ pub mod piper_worker {
     static WORKER: Mutex<Option<Worker>> = Mutex::new(None);
     static REAPER: std::sync::Once = std::sync::Once::new();
     const IDLE: Duration = Duration::from_secs(10 * 60);
+
+    /// Langste wachttijd op één zin. Zonder limiet bleef een stemmotor die niets teruggaf (vastgelopen, of
+    /// een regel waar hij geen geluid van maakt) eeuwig wachten mét het slot erop: daarna kon ARIA geen
+    /// enkele zin meer uitspreken tot ARNET opnieuw was gestart (founder, 22-11: "het blijft vastlopen na
+    /// grote gesprekken"). Ruim genoeg voor een lange zin op een trage computer.
+    pub fn answer_limit(chars: usize) -> Duration {
+        Duration::from_millis(20_000 + 100 * chars.min(2_000) as u64)
+    }
+
+    /// Wacht op één regel van de stemmotor, hooguit `limit`.
+    pub fn next_line(lines: &Receiver<String>, limit: Duration) -> Result<String, String> {
+        match lines.recv_timeout(limit) {
+            Ok(line) => Ok(line),
+            Err(RecvTimeoutError::Timeout) => Err("de stemmotor antwoordt niet".to_string()),
+            Err(RecvTimeoutError::Disconnected) => Err("de stemmotor stopte".to_string()),
+        }
+    }
 
     fn start(paths: &Paths, voice_id: &str, speed: f32) -> Result<Worker, String> {
         let model = voice_model_path(paths, voice_id)?;
@@ -618,7 +638,20 @@ pub mod piper_worker {
         }
         let mut child = cmd.spawn().map_err(|e| format!("De stemmotor kon niet starten: {e}"))?;
         let stdin = child.stdin.take().ok_or("Geen invoer")?;
-        let stdout = BufReader::new(child.stdout.take().ok_or("Geen uitvoer")?);
+        let mut stdout = BufReader::new(child.stdout.take().ok_or("Geen uitvoer")?);
+        let (tx, lines) = std::sync::mpsc::channel();
+        // Stopt vanzelf zodra de stemmotor stopt (einde van de uitvoer) of de ontvanger weg is.
+        std::thread::spawn(move || loop {
+            let mut line = String::new();
+            match stdout.read_line(&mut line) {
+                Ok(n) if n > 0 => {
+                    if tx.send(line).is_err() {
+                        break;
+                    }
+                }
+                _ => break,
+            }
+        });
         REAPER.call_once(|| {
             std::thread::spawn(|| loop {
                 std::thread::sleep(Duration::from_secs(30));
@@ -632,7 +665,7 @@ pub mod piper_worker {
                 }
             });
         });
-        Ok(Worker { child, stdin, stdout, dir, voice: voice_id.to_string(), speed_milli: (speed * 1000.0).round() as i32, last_used: Instant::now() })
+        Ok(Worker { child, stdin, lines, dir, voice: voice_id.to_string(), speed_milli: (speed * 1000.0).round() as i32, last_used: Instant::now() })
     }
 
     /// Eén zin (of kort antwoord) uitspreken met de blijvende Piper. `text` is al opgeschoond.
@@ -652,10 +685,7 @@ pub mod piper_worker {
         let result = (|| {
             writeln!(w.stdin, "{line}").map_err(|e| e.to_string())?;
             w.stdin.flush().map_err(|e| e.to_string())?;
-            let mut path = String::new();
-            if w.stdout.read_line(&mut path).map_err(|e| e.to_string())? == 0 {
-                return Err("de stemmotor stopte".to_string());
-            }
+            let path = next_line(&w.lines, answer_limit(line.chars().count()))?;
             let path = PathBuf::from(path.trim());
             // Alleen bestanden uit de eigen map lezen.
             if path.parent() != Some(w.dir.path()) {
@@ -1154,6 +1184,25 @@ mod tests {
         // Een half gedownload bestand telt niet.
         std::fs::File::create(dir.join("ggml-small.bin")).unwrap().set_len(10).unwrap();
         assert!(stt_model(&p, &s).unwrap().ends_with("ggml-large-v3-turbo-q5_0.bin"));
+    }
+
+    #[test]
+    fn stemmotor_die_niet_antwoordt_houdt_aria_niet_eeuwig_vast() {
+        use std::time::{Duration, Instant};
+        // Een stemmotor die leeft maar niets teruggeeft: na de limiet een fout, niet eeuwig wachten.
+        let (tx, rx) = std::sync::mpsc::channel::<String>();
+        let t = Instant::now();
+        assert_eq!(piper_worker::next_line(&rx, Duration::from_millis(80)).unwrap_err(), "de stemmotor antwoordt niet");
+        assert!(t.elapsed() < Duration::from_secs(5));
+        // Antwoord binnen de limiet komt gewoon door; een gestopte motor wordt als gestopt gemeld.
+        tx.send("/tmp/x/1.wav\n".into()).unwrap();
+        assert_eq!(piper_worker::next_line(&rx, Duration::from_secs(5)).unwrap(), "/tmp/x/1.wav\n");
+        drop(tx);
+        assert_eq!(piper_worker::next_line(&rx, Duration::from_secs(5)).unwrap_err(), "de stemmotor stopte");
+        // De limiet groeit met de lengte, maar blijft begrensd.
+        assert_eq!(piper_worker::answer_limit(0), Duration::from_secs(20));
+        assert_eq!(piper_worker::answer_limit(100), Duration::from_secs(30));
+        assert_eq!(piper_worker::answer_limit(1_000_000), Duration::from_secs(220));
     }
 
     #[test]

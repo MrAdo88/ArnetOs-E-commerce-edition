@@ -33,6 +33,7 @@ nieuw geluidskanaal; na honderden keren weigert de computer er nog een. Nu gebru
 praten en één voor luisteren, met een tijdslimiet van 8 seconden. Getest met tests (nagebootste geluidskaart). ⏳ Open:
 - jouw test met een echte microfoon en een lang gesprek (minstens 10 minuten); de oorzaak is een aanname;
 - de stem via ElevenLabs gebruikt nog een eigen kanaal per antwoord.
+- ook hersteld: de stemmotor (Piper) kon eindeloos blijven wachten en hield dan alle volgende zinnen tegen; hij krijgt nu een tijdslimiet per zin en start daarna opnieuw. Niet getest met de echte stemmotor.
 
 ## Stem van ARIA bleef hangen: microfoon deed niets meer (B244) (22-11)
 
