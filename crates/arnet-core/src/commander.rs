@@ -218,6 +218,7 @@ pub fn propose(conn: &Connection, paths: &crate::store::Paths, settings: &Settin
         crate::intentie::Route::WieDoetWat => Some(crate::assistent::who_does_what_nl(conn)?),
         crate::intentie::Route::DataVraag { onderwerp, periode } => Some(crate::opdracht::answer_question(conn, paths, settings, onderwerp, periode)?),
         crate::intentie::Route::WinkelStatus => Some(crate::assistent::shop_status(conn, settings)),
+        crate::intentie::Route::KoppelHulp { kanaal } => Some(crate::assistent::connect_help(kanaal)),
         crate::intentie::Route::Overig => None,
     };
     if let Some(a) = answer {

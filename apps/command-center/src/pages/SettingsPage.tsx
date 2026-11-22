@@ -1934,11 +1934,40 @@ export function SettingsPage() {
         <h2>Webshop (Shopify)</h2>
         <p className="muted">
           De Shopify-agent leest producten, voorraad en bestellingen. Iets veranderen (prijs, voorraad, publiceren, nieuw
-          concept) gebeurt alleen na jouw goedkeuring of als routine die jij zelf aanzet (Webshop → Winkelacties). Maak in
-          het Shopify Dev Dashboard een app met de rechten <code>read_products</code> en <code>read_orders</code> (en voor
-          wijzigen <code>write_products</code>, <code>read_inventory</code> en <code>write_inventory</code>), installeer die
-          op je winkel en vul hieronder de Client-ID en het Client-secret in.
+          concept) gebeurt alleen na jouw goedkeuring of als routine die jij zelf aanzet (Webshop → Winkelacties).
         </p>
+        {/* B247 (klantsimulatie SHOPIFY-001): stap voor stap in plaats van één dichte alinea. */}
+        <details className="mk-adv" open={!form.shopify_shop}>
+          <summary>Zo koppel je Shopify (eenmalig, ongeveer 10 minuten)</summary>
+          <ol aria-label="Shopify koppelen in stappen">
+            <li>
+              Ga naar <code>dev.shopify.com/dashboard</code> en log in met het account van je winkel.{" "}
+              <button type="button" className="btn ghost small" onClick={() => void backend.openLink("https://dev.shopify.com/dashboard").catch(() => undefined)}>
+                Dev Dashboard openen
+              </button>
+            </li>
+            <li>
+              Kies <strong>Apps → Create app → Start from Dev Dashboard</strong> en noem de app ARNET OS.
+            </li>
+            <li>
+              Kies <strong>Versions → Create version</strong>. Zet bij de toegangsrechten: <code>read_products</code>, <code>read_orders</code>,{" "}
+              <code>read_inventory</code>, <code>write_products</code> en <code>write_inventory</code>. Klik op <strong>Release</strong>.
+            </li>
+            <li>
+              Kies <strong>Home → Install app</strong> en installeer de app op je winkel.
+            </li>
+            <li>
+              Open <strong>Settings</strong> van de app. Daar staan de Client ID en het Client secret.
+            </li>
+            <li>Vul hieronder de winkelnaam, de Client-ID en het Client-secret in en sla op.</li>
+            <li>
+              Klik op <strong>Verbinding testen</strong>.
+            </li>
+          </ol>
+          <p className="muted small-text">
+            Let op: de app en de winkel moeten in dezelfde organisatie staan, anders weigert Shopify. Deel de sleutels nooit in een chat of e-mail.
+          </p>
+        </details>
         <label className="field">
           <span>Winkelnaam</span>
           <input
