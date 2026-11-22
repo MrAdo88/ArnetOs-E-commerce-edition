@@ -64,6 +64,7 @@ pub mod desktop_apps;
 pub mod aria_beheer;
 pub mod aria_web;
 pub mod aria_form;
+pub mod arnet_broncode;
 pub mod capabilities;
 pub mod injectie;
 pub mod intentie;

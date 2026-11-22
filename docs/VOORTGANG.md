@@ -16,6 +16,15 @@ Legenda: ✅ klaar · 🔄 bezig · ⏳ nog niet gestart · ⛔ geblokkeerd
 | 9 | Software per editie | 🔄 software-inventaris ✅ (`docs/SOFTWARE-INVENTARIS.md`) · 9A gratis extra programma's + aanbevolen apps ✅ (Education installatie-getest; Media gebouwd) |
 | 10 | Growth Commander (zichtbaarheid en groei) | 🔄 10.1 MVP, adviseursstand ✅ (`docs/GROWTH-COMMANDER.md`) · 10.2 content en plaatsen (YouTube) ✅ code, echte plaatsing wacht op Google Cloud-project · 10.3 meten (GA4, Search Console) en Meta pauzeren met stop-loss ✅ code, echte koppeling wacht op sleutels · 10.4 experimenten, trendradar, geplande analyses en Adviseur/Geassisteerd/Autopilot ✅ code, autopilot-upload wacht op YouTube-koppeling · 10.5 TikTok en Pinterest plaatsen, groeigeheugen, playbooks ✅ code (echte plaatsing wacht op de apps van de founder; Google Ads uitgesteld) |
 
+## ARIA: ArnetOS-broncode, bestanden aanmaken, hardware-detectie en vrij browsen (B246) (22-11)
+
+- ✅ **ArnetOS eigen broncode (`arnet_broncode.rs`):** automatische herkenning (of instelbaar bij Instellingen → AI & Agents → ARIA-acties → ArnetOS-broncodemap). ARIA krijgt automatisch software-awareness mee in het gesprek en ondersteunt status, bestandenlijst, lezen, zoeken, git-diff, direct aanpassen na goedkeuring (`vervang in arnetos bestand <pad> "<oud>" door "<nieuw>"` met exacte diff, automatische back-up en 1-klik **Ongedaan maken** in de chat), back-ups bekijken/terugzetten en vaste tests (`arnet.*` in `werk.rs` en direct in ARIA-chat). Sleutelbestanden en `.github/workflows` blijven geblokkeerd.
+- ✅ **Nieuwe bestanden aanmaken (`aria_beheer.rs`, `bestand.aanmaken`):** in alle bekende mappen (Bureaublad, Documenten, Downloads, ARNET-map), nooit uitvoerbare scripts/programma's en nooit stilzwijgend overschrijven (vraagt Bevestigen als een bestand al bestaat).
+- ✅ **Hardware-detectie (`studio_engine::detect_report`, `systeem.hardware`):** ARIA toont OS, processor + rekenkernen, RAM, videokaart(en) + VRAM, vrije schijfruimte en AI-klasse (`welke hardware heb ik?`).
+- ✅ **Vrijer interactief browsen (`aria_acties::open_url`, `aria_web.rs`, `Chat.tsx`):** ARIA opent naast de 20 vaste sites ook vrije openbare webadressen (`open nu.nl`, `ga naar https://tweakers.net/nieuws`) met SSRF-/privé-netwerkcontrole, toont veilige klikbare links op gelezen pagina's (`open link 1`), en ondersteunt browser-navigatie (`vorige pagina`, `volgende pagina`, `herlaad deze pagina`).
+- ✅ **Webshop voorraad- en aanvuladvies in ARIA-chat:** `"welke producten zijn bijna op?"` / `"aanvuladvies"` haalt direct het echte aanvulvoorstel op via `restockSuggestions()`.
+- ⏳ Open: testen in de draaiende desktop-app op Windows/macOS/Linux met een echt AI-model (nu geverifieerd met Rust-kerntests, TypeScript-controle, Vitest en productiebouw).
+
 ## ARIA praat uit en gesprek zonder knop (B239) (21-11)
 
 - ✅ Op Praat drukken terwijl ARIA praat onderbreekt haar niet meer (stoppen kan met **Stop**).

@@ -809,10 +809,29 @@ function AriaActionsCard() {
       <label className="row">
         <input type="checkbox" checked={settings.aria_beheren} onChange={(e) => void toggle("aria_beheren", e.target.checked)} aria-label="ARIA mag bestanden beheren en programma's sluiten" />
         <span>
-          <b>Niveau 4 – bestanden beheren en programma's sluiten</b> (standaard uit): projectmappen maken in de ARNET-map, bestanden kopiëren, verplaatsen (na jouw
-          bevestiging, met Ongedaan maken) en hernoemen, toegestane programma's netjes sluiten, en velden invullen op een webpagina in de ARNET
-          Browser (nooit wachtwoorden of betaalgegevens; versturen alleen na Bevestigen). Verwijderen kan ARIA niet.
+          <b>Niveau 4 – bestanden beheren, aanmaken en broncode</b> (standaard uit): nieuwe bestanden aanmaken in bekende mappen (nooit stilzwijgend overschrijven), projectmappen maken in de ARNET-map, bestanden kopiëren, verplaatsen (na jouw
+          bevestiging, met Ongedaan maken) en hernoemen, toegestane programma's netjes sluiten, velden invullen op een webpagina in de ARNET
+          Browser (nooit wachtwoorden of betaalgegevens; versturen alleen na Bevestigen), en na jouw goedkeuring de lokale ArnetOS-broncode aanpassen (altijd met automatische back-up en diff). Verwijderen kan ARIA niet.
         </span>
+      </label>
+      <label className="field">
+        <span>ArnetOS-broncodemap (optioneel, leeg = automatisch herkennen)</span>
+        <input
+          aria-label="ArnetOS-broncodemap"
+          defaultValue={settings.arnet_source_dir ?? ""}
+          placeholder="bijv. C:\Users\Noah\Downloads\Arnetos Gemini"
+          onBlur={async (e) => {
+            const v = e.target.value.trim();
+            if (v === (settings.arnet_source_dir ?? "")) return;
+            setError(null);
+            try {
+              await backend.patchSettings({ arnet_source_dir: v, revision: settings.revision ?? "" });
+              await reloadSettings();
+            } catch (err) {
+              setError(errorText(err));
+            }
+          }}
+        />
       </label>
       <label className="field">
         <span>Plaats voor het weer</span>

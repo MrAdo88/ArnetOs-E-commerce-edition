@@ -67,6 +67,25 @@ export type AriaStep =
   | { type: "openNamed"; query: string }
   | { type: "news"; topic: "algemeen" | "tech" }
   | { type: "webSearch"; query: string }
+  /** B245: hardware-detectie opvragen via ARIA. */
+  | { type: "hardware" }
+  /** B245: nieuw tekst-/codebestand aanmaken in een bekende map (nooit stilzwijgend overschrijven). */
+  | { type: "createFile"; folder: string; name: string; content: string }
+  /** B245: vrij openbaar webadres openen in de ARNET Browser (geen lokale/privé-adressen). */
+  | { type: "openUrl"; url: string; host: string }
+  /** B245: ArnetOS eigen broncode inspecteren, doorzoeken, lezen, diff, direct aanpassen en back-ups beheren. */
+  | { type: "arnetSourceStatus" }
+  | { type: "arnetSourceSearch"; query: string }
+  | { type: "arnetSourceRead"; path: string }
+  | { type: "arnetSourceDiff" }
+  | { type: "arnetSourceEdit"; path: string; oldText: string; newText: string; reason: string }
+  | { type: "arnetSourceBackups" }
+  | { type: "arnetSourceRestore"; backupId: string }
+  /** B246: interactief browsen (link volgen vanaf gelezen pagina, terug/vooruit/herladen). */
+  | { type: "followLink"; index: number; url: string; text: string }
+  | { type: "browserNav"; action: "terug" | "vooruit" | "herladen" }
+  /** B246: webshop voorraad- en aanvuladvies opvragen (alleen lezen). */
+  | { type: "shopRestock" }
   /** B134 (v4 fase E): een groter doel ("ga verder met mijn 3D-avatar") wordt eerst een plan dat de gebruiker ziet. */
   | { type: "plan"; goal: string; query: string; apps: { id: string; name: string; project: string[] }[]; agent: { id: string; name: string } | null };
 
@@ -77,7 +96,10 @@ export type AriaConfirm =
   | { kind: "move"; name: string; files: string[] }
   | { kind: "rename"; path: string; name: string }
   | { kind: "close"; id: string; name: string }
-  | { kind: "submit"; label: string; form: number };
+  | { kind: "submit"; label: string; form: number }
+  | { kind: "createFile"; folder: string; name: string; content: string; overwrite: boolean }
+  | { kind: "arnetEdit"; path: string; oldText: string | null; newText: string; reason: string }
+  | { kind: "arnetRestore"; backupId: string };
 
 export type AriaOutcome = "gelukt" | "geblokkeerd" | "mislukt" | "onbekend" | "inloggen" | "gestopt";
 
@@ -99,6 +121,10 @@ export interface AriaResult {
   confirm?: AriaConfirm;
   /** B129: verplaatste bestanden, voor de knop "Ongedaan maken". */
   undo?: AriaItem[];
+  /** B246: automatische back-up van een ArnetOS-codewijziging, voor 1-klik "Ongedaan maken". */
+  codeBackupId?: string;
+  /** B246: veilige openbare links op een gelezen webpagina, om aan te klikken of per stem te volgen. */
+  links?: { text: string; url: string }[];
   /** B129: taaknummer in het actielogboek. */
   taskId?: string;
   /** B132: het formulier waarin ARIA net iets invulde (voor "verstuur het formulier"). */
@@ -213,6 +239,8 @@ export interface AriaContext {
   last?: number | null;
   /** B225: pad van dat bestand (om het terug te vinden in de lijst van een eerdere beurt). */
   usedPath?: string | null;
+  /** B246: veilige links van de laatst gelezen webpagina (voor "open link 1"). */
+  links?: { text: string; url: string }[];
 }
 
 // B126: "laat Marketing drie posts bedenken", "vraag Finance om de cashflow te checken", "ask Marketing to …".
@@ -368,10 +396,128 @@ function shopSyncStep(clause: string): AriaStep | null {
 
 // "open het bestand verkooprapport-2025.xlsx", "open verkooprapport.xlsx", "open the file notes.txt".
 const OPEN_NAMED = /^(?:open|toon|laat\s+zien|show)\s+(?:(?:het|de|mijn|m'n|the|my)\s+)?(?:(?:bestand|document|file)\s+(.+)|(\S+\.[a-z0-9]{2,5}))$/;
+const WEB_TLD = /\.(?:nl|com|org|net|io|dev|eu|be|de|co|ai|app|gg|tv|shop|store|info|gov|edu|uk|fr|me)$/i;
 function openNamedStep(body: string): AriaStep | null {
   const m = OPEN_NAMED.exec(body);
   const query = (m?.[1] ?? m?.[2] ?? "").trim();
+  // Een domeinnaam zoals "nu.nl" of "tweakers.net" zonder het woord "bestand" is een website, geen lokaal bestand.
+  if (!m?.[1] && WEB_TLD.test(query)) return null;
   return query && query.length <= 120 ? { type: "openNamed", query } : null;
+}
+
+// B245: hardware-detectie, nieuw bestand aanmaken, vrije URL's en ArnetOS broncode.
+const HARDWARE_RE =
+  /^(?:welke\s+(?:hardware|videokaart|gpu|processor|cpu)(?:\s+(?:heb\s+ik|heeft\s+(?:deze|mijn)\s+(?:computer|pc|laptop)|zit(?:ten)?\s+er\s+in))?|hoeveel\s+(?:ram|werkgeheugen|vram|schijfruimte)(?:\s+heb\s+ik)?|(?:toon|laat(?:\s+me)?\s+zien|wat\s+(?:zijn|is))(?:\s+(?:mijn|de))?\s+(?:hardware|systeemspecificaties|specificaties|specs|hardware\s+detectie)|hardware(?:\s+detectie|\s+info|\s+status)?|what\s+hardware\s+do\s+i\s+have|(?:show|check)\s+(?:my\s+)?(?:hardware|system\s+specs)|system\s+specs)\??$/;
+
+const ARNET_SRC_STATUS_RE =
+  /^(?:(?:toon|laat(?:\s+me)?\s+zien|wat\s+is\s+de\s+status\s+van|inspecteer|check|show)\s+(?:(?:de|mijn|the)\s+)?(?:arnetos|arnet\s*os)\s+(?:eigen\s+)?(?:broncode|source(?:\s+code)?|code)|(?:arnetos|arnet\s*os)\s+(?:eigen\s+)?(?:broncode|source(?:\s+code)?)(?:\s+status)?)$/;
+
+const ARNET_SRC_DIFF_RE =
+  /^(?:(?:toon|laat(?:\s+me)?\s+zien|show|check)\s+(?:(?:de|the)\s+)?(?:arnetos|arnet\s*os)\s+(?:git\s+)?(?:diff|wijzigingen)|welke\s+wijzigingen\s+(?:zijn|staan)\s+er\s+in\s+(?:de\s+)?(?:arnetos|arnet\s*os)\s+(?:bron)?code|(?:arnetos|arnet\s*os)\s+(?:git\s+)?diff)\??$/;
+
+const ARNET_SRC_SEARCH_RE =
+  /^(?:zoek\s+in\s+(?:(?:de|mijn)\s+)?(?:(?:arnetos|arnet\s*os)\s+(?:bron)?code|eigen\s+broncode)\s+(?:naar\s+)?(.{2,120})|search\s+(?:the\s+)?(?:arnetos|arnet\s*os)\s+(?:source(?:\s+code)?|code)\s+(?:for\s+)?(.{2,120}))$/i;
+
+const ARNET_SRC_READ_RE =
+  /^(?:(?:lees|toon|open|read|show)\s+(?:(?:het|de|the)\s+)?(?:arnetos|arnet\s*os)\s+(?:broncode\s+)?(?:bestand|file)\s+([a-z0-9_./\\-]{3,160}))$/i;
+
+const ARNET_SRC_BACKUPS_RE =
+  /^(?:(?:toon|laat(?:\s+me)?\s+zien|welke|show|list)\s+(?:(?:de|mijn|the)\s+)?(?:arnetos|arnet\s*os)\s+(?:code\s+)?back-?ups?(?:\s+zijn\s+er)?|(?:arnetos|arnet\s*os)\s+(?:code\s+)?back-?ups?)\??$/;
+
+const ARNET_SRC_RESTORE_RE =
+  /^(?:(?:zet|herstel|restore)\s+(?:(?:de|the)\s+)?(?:arnetos|arnet\s*os)\s+(?:code\s+)?back-?up\s+([a-z0-9_-]{4,80})(?:\s+terug)?)$/i;
+
+const ARNET_SRC_EDIT_RE =
+  /^(?:vervang|pas|wijzig|replace)\s+(?:in\s+)?(?:(?:het|the)\s+)?(?:arnetos|arnet\s*os)\s+(?:broncode\s+)?(?:bestand|file)\s+([a-z0-9_./\\-]{3,160})\s+"([^"]{1,500})"\s+(?:door|aan\s+naar|naar|with|to)\s+"([^"]{0,500})"$/i;
+
+const BROWSER_NAV_RE: [RegExp, "terug" | "vooruit" | "herladen"][] = [
+  [/^(?:ga\s+terug(?:\s+in\s+(?:de\s+)?browser)?|vorige\s+(?:web)?pagina|go\s+back(?:\s+in\s+(?:the\s+)?browser)?|previous\s+page)$/, "terug"],
+  [/^(?:ga\s+vooruit(?:\s+in\s+(?:de\s+)?browser)?|volgende\s+(?:web)?pagina|go\s+forward(?:\s+in\s+(?:the\s+)?browser)?|next\s+page)$/, "vooruit"],
+  [/^(?:herlaad|ververs|reload|refresh)\s+(?:(?:deze|de|this|the)\s+)?(?:web)?(?:pagina|page|tab|tabblad)$/, "herladen"],
+];
+
+const SHOP_RESTOCK_RE =
+  /^(?:welke\s+(?:producten|artikelen)\s+(?:zijn|raken)\s+(?:bijna\s+)?op|wat\s+moet\s+ik\s+bijbestellen|aanvuladvies|aanvulvoorstel|controleer\s+(?:de\s+)?(?:lage\s+)?voorraad|what\s+products\s+are\s+low\s+on\s+stock|restock\s+(?:suggestions|advice))\??$/;
+
+function followLinkStep(body: string, ctx: AriaContext | null | undefined): AriaStep | null {
+  const links = ctx?.links;
+  if (!links?.length) return null;
+  const m =
+    /^(?:open|volg|klik(?:\s+op)?|ga\s+naar|follow|click|go\s+to)\s+(?:(?:de|het|the)\s+)?(?:link\s+(?:nummer\s+|nr\.?\s*)?(\d+)|(eerste|tweede|derde|vierde|vijfde|first|second|third|fourth|fifth)\s+link)$/.exec(
+      body,
+    );
+  if (!m) return null;
+  const wordIdx: Record<string, number> = {
+    eerste: 0, first: 0, tweede: 1, second: 1, derde: 2, third: 2, vierde: 3, fourth: 3, vijfde: 4, fifth: 4,
+  };
+  const idx = m[1] ? Number(m[1]) - 1 : (wordIdx[m[2]] ?? -1);
+  if (idx < 0 || idx >= links.length) return null;
+  return { type: "followLink", index: idx, url: links[idx].url, text: links[idx].text };
+}
+
+const FOLDER_MAP: [RegExp, string][] = [
+  [/\b(?:bureaublad|desktop)\b/i, "bureaublad"],
+  [/\b(?:documenten|documents|mijn documenten)\b/i, "documenten"],
+  [/\b(?:downloads?)\b/i, "downloads"],
+  [/\b(?:afbeeldingen|pictures|fotos|foto's)\b/i, "afbeeldingen"],
+  [/\b(?:videos|video's|films)\b/i, "videos"],
+  [/\b(?:muziek|music)\b/i, "muziek"],
+  [/\b(?:arnet-?map|arnet\s+map|arnet)\b/i, "arnet"],
+];
+
+function createFileStep(rawText: string): AriaStep | null {
+  const cleaned = rawText.trim().replace(RAW_LEAD, "").replace(/[.!?]+$/, "").trim();
+  const m =
+    /^(?:maak|creeer|creëer|schrijf|create|make)\s+(?:een\s+|a\s+)?(?:nieuw\s+|nieuwe\s+|new\s+)?(?:tekst)?(?:bestand|file|document)\s+(.+)$/i.exec(cleaned);
+  if (!m) return null;
+  let rest = m[1].trim();
+  let content = "";
+  const contentMatch = /\s+(?:met(?:\s+als)?\s+(?:inhoud|tekst)|with(?:\s+the)?\s+(?:content|text))[:\s]+([\s\S]+)$/i.exec(rest);
+  if (contentMatch) {
+    content = contentMatch[1].trim().replace(/^["'“”‘’]|["'“”‘’]$/g, "");
+    rest = rest.slice(0, contentMatch.index).trim();
+  }
+  let folder = "documenten";
+  const folderMatch = /\s+(?:in|op|on)\s+(?:(?:mijn|m'n|de|het|the|my)\s+)?(bureaublad|desktop|documenten|documents|downloads?|afbeeldingen|pictures|videos|video's|muziek|music|arnet-?map|arnet\s+map|arnet)\b(?:\s+aan)?$/i.exec(rest);
+  if (folderMatch) {
+    const f = FOLDER_MAP.find(([re]) => re.test(folderMatch[1]));
+    if (f) folder = f[1];
+    rest = rest.slice(0, folderMatch.index).trim();
+  }
+  const name = rest
+    .replace(/\s+aan$/i, "")
+    .replace(/^(?:genaamd|met\s+de\s+naam|called|named)\s+/i, "")
+    .replace(/^["'“”‘’]+|["'“”‘’]+$/g, "")
+    .trim();
+  if (!name || name.length > 80 || /[/\\]/.test(name)) return null;
+  return { type: "createFile", folder, name, content };
+}
+
+const BLOCKED_TLD = /\.(?:example|invalid|localhost|test|local|internal|lan|home|arpa)$/i;
+
+function openUrlStep(rawText: string, targets: AriaTargets): AriaStep | null {
+  const cleaned = rawText.trim().replace(RAW_LEAD, "").replace(/[.!?]+$/, "").trim();
+  const m =
+    /^(?:open(?:en)?|ga\s+naar|navigeer\s+naar|bezoek|surf\s+naar|browse(?:\s+to)?|go\s+to|visit)\s+(?:(?:de|het|the)\s+)?(?:(?:website|site|pagina|url)\s+)?(\S+)$/i.exec(cleaned);
+  if (!m) return null;
+  const candidate = m[1].replace(/^["'“”‘’<]+|["'“”‘’>.,;]+$/g, "");
+  const explicitHttp = /^https?:\/\//i.test(candidate);
+  if (!explicitHttp) {
+    // Alleen domeinnamen met bekende TLD of pad (bijv. nu.nl of tweakers.net/nieuws)
+    const hostPart = candidate.split("/")[0];
+    if (!WEB_TLD.test(hostPart)) return null;
+    if (targets.destinations.some((d) => d.aliases.some((a) => norm(a) === norm(candidate)))) return null;
+  }
+  try {
+    const full = explicitHttp ? candidate : `https://${candidate}`;
+    const parsed = new URL(full);
+    if (parsed.protocol !== "http:" && parsed.protocol !== "https:") return null;
+    if (!parsed.hostname.includes(".") || BLOCKED_TLD.test(parsed.hostname)) return null;
+    if (/^(?:localhost|127\.|10\.|192\.168\.|169\.254\.|172\.(?:1[6-9]|2\d|3[01])\.)/.test(parsed.hostname)) return null;
+    return { type: "openUrl", url: full, host: parsed.hostname };
+  } catch {
+    return null;
+  }
 }
 
 function weatherStep(clause: string): AriaStep | null {
@@ -429,6 +575,31 @@ function today(): string {
 /** B129: bestandsbeheer en sluiten (alleen hele zin, niet gesplitst op "en": namen kunnen "en" bevatten). */
 function manage(body: string, text: string, targets: AriaTargets, ctx: AriaContext | null | undefined): AriaStep | null {
   if (STOP_ALL.test(body)) return { type: "stopAll" };
+  if (HARDWARE_RE.test(body)) return { type: "hardware" };
+  if (ARNET_SRC_STATUS_RE.test(body)) return { type: "arnetSourceStatus" };
+  if (ARNET_SRC_DIFF_RE.test(body)) return { type: "arnetSourceDiff" };
+  if (ARNET_SRC_BACKUPS_RE.test(body)) return { type: "arnetSourceBackups" };
+  if (SHOP_RESTOCK_RE.test(body)) return { type: "shopRestock" };
+  for (const [re, action] of BROWSER_NAV_RE) {
+    if (re.test(body)) return { type: "browserNav", action };
+  }
+  const fl = followLinkStep(body, ctx);
+  if (fl) return fl;
+  const rawBody = text.trim().replace(RAW_LEAD, "").replace(/[.!?]+$/, "").trim();
+  const srcEdit = ARNET_SRC_EDIT_RE.exec(rawBody);
+  if (srcEdit) {
+    return { type: "arnetSourceEdit", path: srcEdit[1].trim(), oldText: srcEdit[2], newText: srcEdit[3], reason: "Aangevraagd via ARIA-chat" };
+  }
+  const srcRestore = ARNET_SRC_RESTORE_RE.exec(rawBody);
+  if (srcRestore) return { type: "arnetSourceRestore", backupId: srcRestore[1].trim() };
+  const srcSearch = ARNET_SRC_SEARCH_RE.exec(rawBody);
+  if (srcSearch) return { type: "arnetSourceSearch", query: (srcSearch[1] ?? srcSearch[2] ?? "").trim() };
+  const srcRead = ARNET_SRC_READ_RE.exec(rawBody);
+  if (srcRead) return { type: "arnetSourceRead", path: srcRead[1].trim() };
+  const created = createFileStep(text);
+  if (created) return created;
+  const freeUrl = openUrlStep(text, targets);
+  if (freeUrl) return freeUrl;
   if (RUNNING_APPS.test(body)) return { type: "runningApps" };
   if (SUBMIT_FORM.test(body)) return { type: "submitForm" };
   if (CAPABILITIES.test(body)) return { type: "capabilities" };
@@ -671,7 +842,7 @@ export async function runAriaSteps(steps: AriaStep[], d: AriaDeps): Promise<Aria
   const log = (kind: Parameters<Backend["ariaLog"]>[0], target: string, outcome: AriaOutcome, detail = "") =>
     d.backend.ariaLog(kind, target, outcome === "gestopt" ? "geblokkeerd" : outcome, detail).catch(() => undefined);
   const kindOf = (s: AriaStep): Parameters<Backend["ariaLog"]>[0] =>
-    s.type === "folder" ? "map" : s.type === "site" ? "website" : s.type === "theme" ? "weergave" : s.type === "page" ? "scherm" : s.type === "app" || s.type === "program" || s.type === "openLatest" ? "app" : s.type === "latest" ? "zoeken" : s.type === "openFound" || s.type === "readDoc" || s.type === "summarizeDoc" ? "bestand" : s.type === "delegate" || s.type === "workStatus" || s.type === "today" ? "lezen" : s.type === "search" || s.type === "webSearch" ? "zoeken" : s.type === "project" || s.type === "rename" ? "bestand" : s.type === "close" || s.type === "focus" ? "app" : s.type === "fill" || s.type === "submitForm" ? "website" : "lezen";
+    s.type === "folder" ? "map" : s.type === "site" || s.type === "openUrl" || s.type === "followLink" || s.type === "browserNav" ? "website" : s.type === "theme" ? "weergave" : s.type === "page" ? "scherm" : s.type === "app" || s.type === "program" || s.type === "openLatest" ? "app" : s.type === "latest" ? "zoeken" : s.type === "openFound" || s.type === "readDoc" || s.type === "summarizeDoc" || s.type === "createFile" || s.type === "arnetSourceEdit" || s.type === "arnetSourceRestore" ? "bestand" : s.type === "delegate" || s.type === "workStatus" || s.type === "today" || s.type === "hardware" || s.type === "arnetSourceStatus" || s.type === "arnetSourceRead" || s.type === "arnetSourceDiff" || s.type === "arnetSourceBackups" || s.type === "shopRestock" ? "lezen" : s.type === "search" || s.type === "webSearch" || s.type === "arnetSourceSearch" ? "zoeken" : s.type === "project" || s.type === "rename" ? "bestand" : s.type === "close" || s.type === "focus" ? "app" : s.type === "fill" || s.type === "submitForm" ? "website" : "lezen";
 
   // Welke pagina: die ARIA in deze opdracht opende, anders het laatst geopende tabblad.
   const activeTab = async () => {
@@ -713,6 +884,139 @@ export async function runAriaSteps(steps: AriaStep[], d: AriaDeps): Promise<Aria
         d.onStopAll?.(now);
         r = now.active ? { step, outcome: "gelukt", message: t("aria.stopAllOk") } : { step, outcome: "mislukt", message: t("aria.stopAllFail") };
         await log("scherm", "noodstop", r.outcome, "stop alles (ARIA)");
+      } else if (step.type === "hardware") {
+        const hw = await d.backend.ariaHardware();
+        r = { step, outcome: "gelukt", message: hw.summary };
+      } else if (step.type === "createFile") {
+        const rep = await d.backend.ariaCreateFile(step.folder, step.name, step.content, true, false);
+        r = reportResult(step, rep);
+        if (rep.permission === "bevestigen") {
+          r = { ...r, confirm: { kind: "createFile", folder: step.folder, name: step.name, content: step.content, overwrite: true } };
+        }
+      } else if (step.type === "arnetSourceStatus") {
+        const st = await d.backend.ariaArnetSourceStatus();
+        r = { step, outcome: st.found ? "gelukt" : "mislukt", message: st.summary };
+      } else if (step.type === "arnetSourceSearch") {
+        const hits = await d.backend.ariaArnetSourceSearch(step.query);
+        r = { step, outcome: "gelukt", message: hits };
+      } else if (step.type === "arnetSourceRead") {
+        const body = await d.backend.ariaArnetSourceRead(step.path);
+        const clipped = body.length > 3_500 ? `${body.slice(0, 3_500)}\n(… ingekort)` : body;
+        r = { step, outcome: "gelukt", message: `${step.path}:\n${clipped}` };
+      } else if (step.type === "arnetSourceDiff") {
+        const diff = await d.backend.ariaArnetSourceDiff();
+        r = { step, outcome: "gelukt", message: diff };
+      } else if (step.type === "arnetSourceEdit") {
+        const rep = await d.backend.ariaArnetSourceEdit(step.path, step.oldText, step.newText, step.reason, false);
+        const outcome: AriaOutcome = rep.permission === "bevestigen" ? "onbekend" : rep.permission !== "toegestaan" ? "geblokkeerd" : "mislukt";
+        r = {
+          step,
+          outcome,
+          message: rep.message,
+          taskId: rep.task_id,
+          ...(rep.permission === "bevestigen" ? { confirm: { kind: "arnetEdit" as const, path: step.path, oldText: step.oldText, newText: step.newText, reason: step.reason } } : {}),
+        };
+      } else if (step.type === "arnetSourceBackups") {
+        const list = await d.backend.ariaArnetSourceBackups();
+        r = list.length
+          ? {
+              step,
+              outcome: "gelukt",
+              message: `Automatische ArnetOS-back-ups (${list.length}):\n${list.slice(0, 8).map((b) => `• ${b.backup_id} — ${b.path} (${b.created_at})${b.reason ? ` · ${b.reason}` : ""}`).join("\n")}\nZeg "zet arnetos backup <id> terug" om een bestand te herstellen.`,
+            }
+          : { step, outcome: "gelukt", message: "Er zijn nog geen automatische ArnetOS-codeback-ups." };
+      } else if (step.type === "arnetSourceRestore") {
+        await d.backend.ariaCheck("beheren");
+        r = {
+          step,
+          outcome: "onbekend",
+          message: `Ik zet ArnetOS-back-up "${step.backupId}" terug op schijf. Bevestig dit eerst.`,
+          confirm: { kind: "arnetRestore", backupId: step.backupId },
+        };
+      } else if (step.type === "shopRestock") {
+        await d.backend.ariaCheck("lezen");
+        const items = await d.backend.restockSuggestions();
+        r = items.length
+          ? {
+              step,
+              outcome: "gelukt",
+              message: `Aanvuladvies (${items.length} product(en) met lage voorraad):\n${items
+                .slice(0, 8)
+                .map((x) => `• ${x.name}: nog ${x.stock} op voorraad${x.days_left !== null ? ` (~${x.days_left} dagen)` : ""} → advies: ${x.order_qty} bijbestellen`)
+                .join("\n")}`,
+              next: { label: "Open Webshop", page: "webshop" },
+            }
+          : { step, outcome: "gelukt", message: "Geen producten met lage voorraad gevonden (op basis van de huidige winkelgegevens)." };
+        await log("lezen", "aanvuladvies", "gelukt", `${items.length} product(en)`);
+      } else if (step.type === "browserNav") {
+        const tab = await activeTab();
+        if (!tab) {
+          r = { step, outcome: "mislukt", message: t("aria.readNoTab") };
+        } else {
+          if (tab.label.startsWith("embed-")) await d.backend.browserEmbedAction(tab.label, step.action);
+          else await d.backend.browserAction(tab.label, step.action);
+          const labels = { terug: "teruggegaan naar de vorige pagina", vooruit: "vooruitgegaan naar de volgende pagina", herladen: "de pagina herladen" };
+          r = { step, outcome: "gelukt", message: `In de ARNET Browser ${labels[step.action]}.` };
+          await log("website", `browser ${step.action}`, "gelukt", tab.url);
+        }
+      } else if (step.type === "followLink") {
+        const [url, host] = await d.backend.ariaOpenUrl(step.url);
+        const existing = await activeTab();
+        let label = "";
+        if (existing && existing.label.startsWith("web-")) {
+          await d.backend.browserGo(existing.label, url);
+          label = existing.label;
+        } else {
+          const tab = await d.backend.browserOpen(url, false, "standaard");
+          label = tab.label;
+        }
+        const seen = await waitFor(
+          async () => {
+            const tabs = await d.backend.browserTabs();
+            const now = tabs.find((x) => x.label === label);
+            if (!now) return { closed: true as const, url: "" };
+            return now.url && now.url !== "about:blank" && !now.loading ? { closed: false as const, url: now.url } : null;
+          },
+          12,
+          500,
+          wait,
+        );
+        if (!seen) {
+          r = { step, outcome: "onbekend", message: t("aria.siteSlow", { name: host }) };
+        } else if (seen.closed) {
+          r = { step, outcome: "mislukt", message: t("aria.siteClosed", { name: host }) };
+        } else {
+          const state = await d.backend.ariaPageState(seen.url);
+          if (state.login_required) r = { step, outcome: "inloggen", message: t("aria.siteLogin", { name: host }) };
+          else r = { step, outcome: "gelukt", message: `Link "${step.text}" geopend (${host}).` };
+        }
+        await log("website", `link: ${host}`, r.outcome, url);
+      } else if (step.type === "openUrl") {
+        const [url, host] = await d.backend.ariaOpenUrl(step.url);
+        const tab = await d.backend.browserOpen(url, false, "standaard");
+        const seen = await waitFor(
+          async () => {
+            const tabs = await d.backend.browserTabs();
+            const now = tabs.find((x) => x.label === tab.label);
+            if (!now) return { closed: true as const, url: "" };
+            return now.url && now.url !== "about:blank" && !now.loading ? { closed: false as const, url: now.url } : null;
+          },
+          12,
+          500,
+          wait,
+        );
+        if (!seen) {
+          r = { step, outcome: "onbekend", message: t("aria.siteSlow", { name: host }) };
+        } else if (seen.closed) {
+          r = { step, outcome: "mislukt", message: t("aria.siteClosed", { name: host }) };
+        } else {
+          const state = await d.backend.ariaPageState(seen.url);
+          const sameSite = state.host === host || state.host.endsWith(`.${host.split(".").slice(-2).join(".")}`);
+          if (state.login_required) r = { step, outcome: "inloggen", message: t("aria.siteLogin", { name: host }) };
+          else if (sameSite) r = { step, outcome: "gelukt", message: t("aria.siteOk", { name: host }) };
+          else r = { step, outcome: "onbekend", message: t("aria.siteElsewhere", { name: host, host: state.host }) };
+        }
+        await log("website", host, r.outcome, url);
       } else if (step.type === "project") {
         const rep = await d.backend.ariaOrganize(step.name, step.files.map((f) => f.path), step.mode, false);
         r = reportResult(step, rep);
@@ -887,10 +1191,11 @@ export async function runAriaSteps(steps: AriaStep[], d: AriaDeps): Promise<Aria
           const parts = [t("aria.readTitle", { title: page.title || tab.title || tab.url })];
           if (page.headings.length) parts.push(`${t("aria.readHeadings")}\n${page.headings.map((h) => `• ${h}`).join("\n")}`);
           if (page.text) parts.push(page.text.length > 500 ? `${page.text.slice(0, 500)}…` : page.text);
+          if (page.links?.length) parts.push(`Links (zeg "open link 1"):\n${page.links.slice(0, 5).map((l, idx) => `${idx + 1}. ${l.text} (${l.url})`).join("\n")}`);
           parts.push(...page.warnings.map((w) => `⚠ ${w}`));
           parts.push(page.note);
           // Paginatekst wordt alleen getoond/voorgelezen, nooit als opdracht uitgevoerd.
-          r = { step, outcome: page.login_required ? "inloggen" : "gelukt", message: parts.join("\n") };
+          r = { step, outcome: page.login_required ? "inloggen" : "gelukt", message: parts.join("\n"), ...(page.links?.length ? { links: page.links.slice(0, 10) } : {}) };
         }
         await log("lezen", tab?.url ? `pagina: ${tab.url.slice(0, 100)}` : "pagina", r.outcome);
       } else if (step.type === "runningApps") {
@@ -1077,7 +1382,7 @@ function reportResult(step: AriaStep, rep: AriaActionReport): AriaResult {
 }
 
 /** B129: na "Bevestigen" de actie echt uitvoeren. */
-export async function confirmAction(backend: Backend, c: AriaConfirm): Promise<{ ok: boolean; message: string; undo?: AriaItem[] }> {
+export async function confirmAction(backend: Backend, c: AriaConfirm): Promise<{ ok: boolean; message: string; undo?: AriaItem[]; codeBackupId?: string }> {
   try {
     if (c.kind === "submit") {
       const res = await backend.ariaFormSubmit(c.label, c.form, true);
@@ -1087,9 +1392,31 @@ export async function confirmAction(backend: Backend, c: AriaConfirm): Promise<{
       const res = await backend.ariaCloseApp(c.id, true);
       return { ok: res.status === "gesloten" || res.status === "draaide_niet", message: res.message };
     }
+    if (c.kind === "createFile") {
+      const rep = await backend.ariaCreateFile(c.folder, c.name, c.content, c.overwrite, true);
+      return { ok: rep.state === "klaar" && rep.verified, message: rep.message };
+    }
+    if (c.kind === "arnetEdit") {
+      const rep = await backend.ariaArnetSourceEdit(c.path, c.oldText, c.newText, c.reason, true);
+      return { ok: rep.state === "klaar" && rep.verified, message: rep.message, ...(rep.backup_id ? { codeBackupId: rep.backup_id } : {}) };
+    }
+    if (c.kind === "arnetRestore") {
+      const msg = await backend.ariaArnetSourceRestore(c.backupId);
+      return { ok: true, message: msg };
+    }
     const rep = c.kind === "move" ? await backend.ariaOrganize(c.name, c.files, "move", true) : await backend.ariaRename(c.path, c.name, true);
     const moved = rep.items.filter((i) => i.state === "verplaatst");
     return { ok: rep.state === "klaar" && rep.verified, message: rep.message, ...(moved.length ? { undo: moved } : {}) };
+  } catch (e) {
+    return { ok: false, message: typeof e === "string" ? e : e instanceof Error ? e.message : String(e) };
+  }
+}
+
+/** B246: een directe ArnetOS-codewijziging met 1 klik ongedaan maken vanuit de automatische back-up. */
+export async function undoCodeEdit(backend: Backend, backupId: string): Promise<{ ok: boolean; message: string }> {
+  try {
+    const msg = await backend.ariaArnetSourceRestore(backupId);
+    return { ok: true, message: msg };
   } catch (e) {
     return { ok: false, message: typeof e === "string" ? e : e instanceof Error ? e.message : String(e) };
   }
@@ -1116,14 +1443,15 @@ export function resumeIndex(steps: AriaStep[], results: AriaResult[]): number | 
 /** Fase C: wat ARIA onthoudt voor een vervolgzin ("open het"). */
 export function contextFrom(results: AriaResult[]): AriaContext | null {
   const withFiles = [...results].reverse().find((r) => r.files?.length);
+  const withLinks = [...results].reverse().find((r) => r.links?.length);
   const work = [...results].reverse().find((r) => r.work)?.work ?? null;
   const form = [...results].reverse().find((r) => r.form)?.form ?? null;
   // B225: het bestand dat het laatst gebruikt werd ("open die andere", "lees het voor").
   const used = [...results].reverse().find((r) => r.step.type === "openFound" || r.step.type === "readDoc" || r.step.type === "summarizeDoc")?.step;
   const usedPath = used && "file" in used ? used.file.path : null;
   const idx = usedPath && withFiles?.files ? withFiles.files.findIndex((f) => f.path === usedPath) : -1;
-  if (!withFiles && !work && !form && !usedPath) return null;
-  return { files: withFiles?.files ?? [], openWith: withFiles?.openWith ?? null, work, form, last: idx >= 0 ? idx : null, usedPath };
+  if (!withFiles && !withLinks && !work && !form && !usedPath) return null;
+  return { files: withFiles?.files ?? [], openWith: withFiles?.openWith ?? null, work, form, last: idx >= 0 ? idx : null, usedPath, ...(withLinks?.links ? { links: withLinks.links } : {}) };
 }
 
 /** B225: de context van de vorige beurten aanvullen met wat er net gebeurde. */
@@ -1132,6 +1460,7 @@ export function mergeContext(prev: AriaContext | null, next: AriaContext | null)
   const files = next.files.length ? next.files : (prev?.files ?? []);
   const path = next.usedPath ?? null;
   const found = path ? files.findIndex((f) => f.path === path) : -1;
+  const links = next.links?.length ? next.links : prev?.links;
   return {
     files,
     openWith: next.files.length ? next.openWith : (prev?.openWith ?? null),
@@ -1139,6 +1468,7 @@ export function mergeContext(prev: AriaContext | null, next: AriaContext | null)
     form: next.form ?? prev?.form ?? null,
     last: found >= 0 ? found : next.files.length ? null : (prev?.last ?? null),
     usedPath: path ?? (next.files.length ? null : (prev?.usedPath ?? null)),
+    ...(links?.length ? { links } : {}),
   };
 }
 
@@ -1209,6 +1539,25 @@ export function ariaAnnounce(steps: AriaStep[], lang: "nl" | "en" | "ar"): strin
       case "folder":
       case "site":
         return t("aria.say.open", { name: first.name });
+      case "openUrl":
+        return t("aria.say.open", { name: first.host });
+      case "followLink":
+        return t("aria.say.open", { name: first.text });
+      case "hardware":
+      case "arnetSourceStatus":
+      case "arnetSourceDiff":
+      case "arnetSourceBackups":
+      case "shopRestock":
+        return t("aria.say.check");
+      case "arnetSourceSearch":
+        return t("aria.say.search");
+      case "arnetSourceRead":
+        return t("aria.say.read");
+      case "createFile":
+      case "arnetSourceEdit":
+      case "arnetSourceRestore":
+      case "browserNav":
+        return t("aria.say.ok");
       case "page":
         return t("aria.say.go");
       case "latest":

@@ -17,6 +17,8 @@ export interface Settings {
   proxy_url: string;
   /** Map met softwareprojecten voor het engineering-team (leeg = ~/Projecten). */
   projects_dir: string;
+  /** Lokale broncodemap van ArnetOS zelf (B245); leeg = automatisch herkennen. */
+  arnet_source_dir?: string;
   /** Map voor de AI-modellen van de Creative Studio (leeg = gegevensmap van ARNET). */
   studio_models_dir: string;
   studio_output_dir: string;
@@ -3449,9 +3451,61 @@ export interface AriaPageRead {
   title: string;
   headings: string[];
   text: string;
+  /** Veilige openbare links op de pagina (B245). */
+  links?: { text: string; url: string }[];
   /** Zinnen die de pagina gebruikt om een AI te sturen: alleen gemeld, nooit uitgevoerd. */
   warnings: string[];
   note: string;
+}
+
+/** B245: hardware-detectie voor ARIA. */
+export interface AriaHardwareReport {
+  os: string;
+  arch: string;
+  cpu_name: string | null;
+  cpu_cores: number;
+  gpus: { name: string; vendor: string; vram_mb: number | null }[];
+  ram_mb: number | null;
+  free_disk_mb: number | null;
+  unified_memory: boolean;
+  usable_vram_mb: number | null;
+  tier: "processor" | "laag" | "midden" | "hoog";
+  summary: string;
+}
+
+/** B245: status van de lokale ArnetOS-broncode (software-awareness). */
+export interface ArnetSourceStatus {
+  found: boolean;
+  root: string;
+  version: string;
+  branch: string;
+  core_modules: number;
+  ui_pages: number;
+  dirty_files: number;
+  summary: string;
+  error: string;
+}
+
+/** B245: resultaat van een directe codewijziging in ArnetOS (met diff + automatische back-up). */
+export interface ArnetCodeEditReport {
+  task_id: string;
+  path: string;
+  permission: "toegestaan" | "bevestigen" | "noodstop" | "geblokkeerd" | string;
+  state: "klaar" | "niet_uitgevoerd" | "mislukt" | string;
+  verified: boolean;
+  sensitive_warning: string;
+  diff: string;
+  backup_id: string;
+  message: string;
+  error: string;
+}
+
+export interface ArnetCodeBackup {
+  backup_id: string;
+  path: string;
+  existed: boolean;
+  reason: string;
+  created_at: string;
 }
 /** B132: uitkomst van invullen of versturen in de ARNET Browser. */
 export interface AriaFormResult {
