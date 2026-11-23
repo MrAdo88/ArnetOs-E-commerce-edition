@@ -142,12 +142,30 @@ pub fn grant(paths: &Paths, raw: &str, schrijven: bool) -> Result<Vec<Grant>, St
 pub fn revoke(paths: &Paths, path: &str) -> Result<Vec<Grant>, String> {
     let mut s = load_settings(paths)?;
     let before = s.computer_folders.len();
-    s.computer_folders.retain(|g| g.path != path);
+    // Hetzelfde echte pad telt, ook als het anders geschreven is (Windows: korte namen zoals RUNNER~1,
+    // hoofd-/kleine letters, of het voorvoegsel \\?\). Anders bleef een map stilletjes vrijgegeven.
+    let real = Path::new(path.trim()).canonicalize().ok();
+    let same = |g: &Grant| {
+        g.path == path
+            || same_path(&g.path, path)
+            || real.as_ref().is_some_and(|r| Path::new(&g.path).canonicalize().ok().as_ref() == Some(r))
+    };
+    s.computer_folders.retain(|g| !same(g));
     if s.computer_folders.len() != before {
         save_settings(paths, &s)?;
         append_log(paths, "gebruiker", "Map niet meer vrijgegeven voor agents", path)?;
     }
     Ok(s.computer_folders)
+}
+
+/// Twee geschreven paden die hetzelfde zijn (Windows: hoofdletters tellen niet).
+fn same_path(a: &str, b: &str) -> bool {
+    let norm = |x: &str| x.trim().trim_end_matches(['/', '\\']).to_string();
+    if cfg!(windows) {
+        norm(a).eq_ignore_ascii_case(&norm(b))
+    } else {
+        norm(a) == norm(b)
+    }
 }
 
 /// Bediening met muis en toetsenbord aan- of uitzetten (B268). Alleen de gebruiker, vanuit ARNET zelf.
@@ -1174,6 +1192,27 @@ mod tests {
                 assert!(!aanwezig && err.contains("kon niet starten"), "python3 aanwezig: {aanwezig}; {err}");
             }
         }
+    }
+
+    /// Intrekken werkt ook als het pad anders geschreven is dan bij het vrijgeven (fout gevonden op Windows,
+    /// release 0.24.33: korte namen als RUNNER~1). Hier met een schuine streep erachter en via een snelkoppeling.
+    #[test]
+    fn intrekken_werkt_ook_bij_een_andere_schrijfwijze() {
+        let e = env();
+        grant(&e.paths, &s(e.outside.clone()), false).unwrap();
+        assert_eq!(revoke(&e.paths, &format!("{}/", s(e.outside.clone()))).unwrap().len(), 0, "met schuine streep erachter");
+        grant(&e.paths, &s(e.outside.clone()), false).unwrap();
+        #[cfg(unix)]
+        {
+            let link = e.open.join("snelkoppeling");
+            std::os::unix::fs::symlink(&e.outside, &link).unwrap();
+            assert_eq!(revoke(&e.paths, &s(link)).unwrap().len(), 0, "via een snelkoppeling naar dezelfde map");
+        }
+        #[cfg(not(unix))]
+        assert_eq!(revoke(&e.paths, &s(e.outside.clone()).to_uppercase()).unwrap().len(), 0, "hoofdletters tellen niet op Windows");
+        // Een andere map blijft gewoon staan.
+        grant(&e.paths, &s(e.outside.clone()), false).unwrap();
+        assert_eq!(revoke(&e.paths, &s(e.ro.clone())).unwrap().len(), 1);
     }
 
     #[test]
