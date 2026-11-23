@@ -163,6 +163,51 @@ pub fn suggestions() -> Vec<(String, String)> {
     list.into_iter().filter_map(|(n, p)| p.filter(|p| p.is_dir()).map(|p| (n.to_string(), show(&p)))).collect()
 }
 
+/// Wat een agent doet als hij ergens niet bij kan (B263): toegang vragen; de gebruiker beslist in het gesprek.
+const ASK: &str = "Vraag toegang met computer.toegang; de gebruiker keurt dat goed of af in het gesprek";
+
+/// De actuele toestemmingen, vers van schijf: intrekken of toestaan werkt meteen, ook midden in een ronde.
+pub fn live(paths: &Paths, fallback: &crate::store::Settings) -> (Vec<Grant>, Vec<String>) {
+    match load_settings(paths) {
+        Ok(s) => (s.computer_folders, s.computer_programs),
+        Err(_) => (fallback.computer_folders.clone(), fallback.computer_programs.clone()),
+    }
+}
+
+/// Titel en uitleg van de goedkeuring waarmee een agent toegang tot een map vraagt (B263): wat, welke map,
+/// wat het gevolg is en hoe je het terugdraait.
+pub fn access_request_text(who: &str, map: &str, schrijven: bool) -> (String, String) {
+    let level = if schrijven { "lezen en wijzigen" } else { "alleen lezen" };
+    let consequence = if schrijven {
+        "bestanden in deze map lezen en wijzigingen voorstellen. Elke wijziging en elke opdracht vraagt daarna nog apart je goedkeuring, en van elk bestand dat verandert of verdwijnt bewaart ARNET een reservekopie"
+    } else {
+        "bestanden in deze map lezen en doorzoeken, maar niets wijzigen"
+    };
+    (
+        format!("Toegang tot map {map}: {level}"),
+        format!("{who} vraagt toegang tot de map {map} op deze computer ({level}). Na jouw akkoord mogen je agents {consequence}. Sleutel- en wachtwoordbestanden worden nooit gelezen. Terugdraaien kan altijd: Instellingen → Computertoegang → Intrekken."),
+    )
+}
+
+/// De map vrijgeven nadat de gebruiker de aanvraag heeft goedgekeurd (aangeroepen door de takenmotor na
+/// goedkeuring, nooit rechtstreeks door een agent). Dezelfde grenzen als bij vrijgeven in Instellingen;
+/// een map die al wijzigen toestaat wordt door een lees-aanvraag niet teruggezet.
+pub fn grant_after_approval(paths: &Paths, who: &str, raw: &str, schrijven: bool) -> Result<String, String> {
+    let real = show(&check_root(paths, raw)?);
+    let mut s = load_settings(paths)?;
+    let had_write = s.computer_folders.iter().any(|g| g.path == real && g.schrijven);
+    s.computer_folders.retain(|g| g.path != real);
+    if s.computer_folders.len() >= MAX_GRANTS {
+        return Err(format!("Er zijn al {MAX_GRANTS} mappen vrijgegeven; trek er eerst een in bij Instellingen → Computertoegang"));
+    }
+    let write = schrijven || had_write;
+    s.computer_folders.push(Grant { path: real.clone(), schrijven: write });
+    save_settings(paths, &s)?;
+    let level = if write { "lezen en wijzigen met goedkeuring per actie" } else { "alleen lezen" };
+    append_log(paths, "gebruiker", "Map vrijgegeven na goedkeuring in het gesprek", &format!("{real} ({level}), gevraagd door {who}"))?;
+    Ok(format!("De gebruiker heeft toegang gegeven tot {real}: {level}."))
+}
+
 fn roots(grants: &[Grant]) -> Vec<(PathBuf, bool)> {
     grants.iter().filter_map(|g| Path::new(&g.path).canonicalize().ok().map(|p| (p, g.schrijven))).collect()
 }
@@ -190,13 +235,13 @@ fn resolve(grants: &[Grant], raw: &str, write: bool) -> Result<(PathBuf, PathBuf
         .max_by_key(|(r, _)| r.components().count())
         .ok_or_else(|| {
             if grants.is_empty() {
-                "Er is nog geen map vrijgegeven. De gebruiker doet dat bij Instellingen → Computertoegang".to_string()
+                format!("Er is nog geen map vrijgegeven. {ASK}")
             } else {
-                "Dit pad ligt buiten de mappen die de gebruiker heeft vrijgegeven (zie computer.mappen)".to_string()
+                format!("Dit pad ligt buiten de mappen die de gebruiker heeft vrijgegeven (zie computer.mappen). {ASK}")
             }
         })?;
     if write && !may_write {
-        return Err(format!("De map {} is alleen om te lezen vrijgegeven. Schrijven zet de gebruiker aan bij Instellingen → Computertoegang", show(&root)));
+        return Err(format!("De map {} is alleen om te lezen vrijgegeven. Vraag met computer.toegang (\"wijzigen\": true) of de gebruiker wijzigen wil toestaan", show(&root)));
     }
     let rel = real.strip_prefix(&root).unwrap_or(Path::new(""));
     if is_secret_file(rel) || sensitive(rel) {
@@ -1118,6 +1163,11 @@ mod tests {
         // Opnieuw vrijgeven wijzigt het niveau, geen dubbele regel.
         let g = grant(&e.paths, &s(e.outside.clone()), true).unwrap();
         assert_eq!((g.len(), g[0].schrijven), (1, true));
+        // Het niveau moet ook echt bewaard zijn, niet alleen in het antwoord staan (fout gevonden bij B263),
+        // en terugzetten naar alleen-lezen moet net zo goed blijven staan.
+        assert!(load_settings(&e.paths).unwrap().computer_folders[0].schrijven, "wijzigen aan is bewaard");
+        grant(&e.paths, &s(e.outside.clone()), false).unwrap();
+        assert!(!load_settings(&e.paths).unwrap().computer_folders[0].schrijven, "wijzigen uit is bewaard");
         assert!(std::fs::read_to_string(e.paths.log_file()).unwrap().contains("Map vrijgegeven voor agents"));
         if let Some(home) = dirs::home_dir().filter(|h| h.is_dir()) {
             assert!(check_root(&e.paths, &show(&home)).unwrap_err().contains("persoonlijke map"));
