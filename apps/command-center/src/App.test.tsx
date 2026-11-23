@@ -1070,6 +1070,21 @@ describe("Command Center", () => {
     expect((await backend.getSettings()).computer_folders).toEqual([]);
   });
 
+  it("B266: 'Bestanden' is een eigen recht van de AI-koppeling en staat standaard uit", async () => {
+    const backend = createMockBackend();
+    render(<App backend={backend} />);
+    await screen.findByText("Systeemstatus");
+    expect((await backend.getSettings()).mcp_scopes).toEqual(["lezen"]);
+    nav("AI Connect");
+    const connect = within(await screen.findByRole("region", { name: "AI Connect" }));
+    const files = (await connect.findByText("Bestanden")).closest("label") as HTMLElement;
+    expect(within(files).getByText(/alleen lezen; de inhoud gaat dan naar de verbonden AI-dienst/)).toBeTruthy();
+    const box = within(files).getByRole("checkbox") as HTMLInputElement;
+    expect(box.checked).toBe(false);
+    fireEvent.click(box);
+    await waitFor(async () => expect((await backend.getSettings()).mcp_scopes).toContain("bestanden"));
+  });
+
   it("B258: Computertoegang — mappen vrijgeven, wijzigen apart aanzetten, intrekken", async () => {
     const backend = createMockBackend();
     render(<App backend={backend} />);
