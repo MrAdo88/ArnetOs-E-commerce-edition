@@ -78,8 +78,7 @@ bouwt op wat er al is. Beslissing: B263.
   inklapbaar en los van het antwoord. Wij verzinnen nooit een redenering.
 - **Opmaak in Sessies**: antwoord als gewone tekst over de volle breedte (koppen, lijsten, codeblokken), je
   eigen vraag in een rustige ballon, een groot afgerond invoervak met paperclip en ronde verstuurknop.
-- Niet gebouwd in stap 6: de werkstappen
-  worden nog niet bewaard na herstart (alleen zolang het venster open is).
+- Sinds B274 blijven de werkstappen en de redenering bewaard na een herstart (database V70 `conversation_turns`).
 
 ## Gebouwd in B273: afbeeldingen maken in het gesprek
 

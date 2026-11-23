@@ -46,6 +46,7 @@ import {
   arnetLlmFit,
 } from "./rules";
 import type {
+  AssistantTurn,
   ComputerBackup,
   AiModelUsage,
   AriaPageState,
@@ -1849,6 +1850,7 @@ export function createMockBackend(
   };
   // B273: Studio-opdrachten uit een gesprek (opdracht → werk), zoals `studio_jobs.work_id` in de kern.
   const chatJobs = new Map<number, number>();
+  const convTurns = new Map<number, AssistantTurn>();
   const chatImages = (conversationId: number) =>
     [...chatJobs].flatMap(([jobId, workId]) => {
       const link = convWork.find((x) => x.conversation_id === conversationId && x.work_id === workId);
@@ -7058,6 +7060,14 @@ export function createMockBackend(
       const userMsg = add("gebruiker", t);
       for (const a of staged) Object.assign(a!, { conversation_id: conv.id, message_id: userMsg });
       // Werkstappen zoals de kern ze meldt (B263); de demo zegt eerlijk dat er geen echte AI draait.
+      // B274: de kern bewaart de werkstappen bij het antwoord; de demo doet hetzelfde.
+      const turnStart = Date.now();
+      const recorded: { kind: string; detail: string; at: number }[] = [];
+      const shownStage = onStage;
+      onStage = (kind, detail) => {
+        recorded.push({ kind, detail, at: Date.now() - turnStart });
+        shownStage?.(kind, detail);
+      };
       if (staged.length) onStage?.("bijlagen", `${staged.length} bijlage(n) gelezen`);
       onStage?.("gegevens", "Cijfers en stand uit ARNET erbij gepakt");
       onStage?.("verbinden", "Demo · geen echte AI");
@@ -7100,6 +7110,7 @@ export function createMockBackend(
         if (item) onStage?.("team", `${item.agent_name} aan het werk gezet`);
       }
       const mid = add("assistent", answer);
+      convTurns.set(mid, { message_id: mid, stages: recorded.filter((r) => r.kind !== "redenering"), thinking: "", ms: Date.now() - turnStart });
       for (const w of started) convWork.push({ conversation_id: conv.id, message_id: mid, work_id: w, reported: 0 });
       append("Vraag beantwoord", `gesprek #${conv.id}: "${t.slice(0, 120)}"`, "assistent");
       return api.assistantView(conv.id);
@@ -7119,6 +7130,7 @@ export function createMockBackend(
         }),
         attachments: convAttachments.filter((a) => a.conversation_id === id).map(({ text: _t, conversation_id: _c, ...a }) => ({ ...a })),
         images: chatImages(id),
+        turns: convMessages.filter((m) => m.conversation_id === id && convTurns.has(m.id)).map((m) => ({ ...convTurns.get(m.id)! })),
       };
     },
     async assistantDelete(id) {

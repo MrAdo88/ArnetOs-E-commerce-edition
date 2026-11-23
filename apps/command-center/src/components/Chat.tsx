@@ -715,6 +715,12 @@ export function Chat({
   const shown = compact ? messages.slice(-4) : found ?? messages.slice(-limit);
   const hiddenOlder = !compact && !found ? Math.max(0, messages.length - limit) : 0;
   const teamFor = (messageId: number) => (view?.team ?? []).filter((t) => t.message_id === messageId);
+  // B274: wat net in dit venster gebeurde, of anders wat de kern bij het antwoord bewaarde (na een herstart).
+  const turnFor = (messageId: number): TurnRecord | undefined => {
+    if (turnLog[messageId]) return turnLog[messageId];
+    const saved = view?.turns?.find((t) => t.message_id === messageId);
+    return saved && (saved.stages.length || saved.thinking) ? { stages: saved.stages, thinking: saved.thinking, ms: saved.ms } : undefined;
+  };
   const imagesFor = (messageId: number) => (view?.images ?? []).filter((im) => im.message_id === messageId);
   const conversationReports = useMemo(() => collectConversationReports(messages, name), [messages, name]);
   const openFilesPage = useCallback(() => navigate("files"), [navigate]);
@@ -801,7 +807,7 @@ export function Chat({
         )}
         {shown.map((m) => (
           <div key={m.id} className={`chat-msg ${m.role === "gebruiker" ? "user" : "bot"}`}>
-            {m.role === "assistent" && turnLog[m.id] && <TurnActivity record={turnLog[m.id]} />}
+            {m.role === "assistent" && turnFor(m.id) && <TurnActivity record={turnFor(m.id)!} />}
             <div className="chat-bubble" aria-label={m.role === "gebruiker" ? "Jij" : name}>
               {editing?.id === m.id ? (
                 <form

@@ -3421,6 +3421,13 @@ export interface AssistantImage {
   message: string;
   outputs: string[];
 }
+/** Bewaarde werkstappen en redenering bij één antwoord (B274); blijft na een herstart. */
+export interface AssistantTurn {
+  message_id: number;
+  stages: { kind: string; detail: string; at: number }[];
+  thinking: string;
+  ms: number;
+}
 export interface AssistantView {
   conversation: AssistantConversation;
   messages: AssistantMessage[];
@@ -3429,6 +3436,8 @@ export interface AssistantView {
   attachments?: AssistantAttachment[];
   /** Beelden die het team vanuit dit gesprek maakt (B273). */
   images?: AssistantImage[];
+  /** Bewaarde werkstappen per antwoord (B274). */
+  turns?: AssistantTurn[];
   /** Handeling uit de vaste lijst die de AI in deze beurt aanvroeg (opdrachtzin voor de ARIA-router). */
   action?: string | null;
 }

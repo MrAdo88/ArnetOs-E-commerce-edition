@@ -17,7 +17,7 @@ use crate::store::{append_log, emergency_active, now, Paths, Settings};
 use crate::werk::{self, NewWork, APPROVAL_REQUIRED, BLOCKED, CANCELLED, COMPLETED, FAILED};
 use crate::{agentconfig, agents, opdracht};
 use rusqlite::{params, Connection, OptionalExtension};
-use serde::Serialize;
+use serde::{Deserialize, Serialize};
 
 pub const ACTOR: &str = "assistent";
 pub const MAX_TEXT: usize = 4_000;
@@ -106,6 +106,23 @@ pub struct ChatImage {
     pub outputs: Vec<String>,
 }
 
+/// Eén werkstap bij een antwoord (B274), milliseconden sinds het begin van de beurt.
+#[derive(Clone, Debug, Serialize, Deserialize, PartialEq)]
+pub struct TurnStage {
+    pub kind: String,
+    pub detail: String,
+    pub at: i64,
+}
+
+/// De bewaarde werkstappen en redenering bij één antwoord (B274).
+#[derive(Clone, Debug, Serialize, PartialEq)]
+pub struct TurnLog {
+    pub message_id: i64,
+    pub stages: Vec<TurnStage>,
+    pub thinking: String,
+    pub ms: i64,
+}
+
 #[derive(Clone, Debug, Serialize, PartialEq)]
 pub struct ConversationView {
     pub conversation: Conversation,
@@ -117,6 +134,9 @@ pub struct ConversationView {
     /// Beelden die het team vanuit dit gesprek maakt (B273), met hun echte voortgang.
     #[serde(default)]
     pub images: Vec<ChatImage>,
+    /// Bewaarde werkstappen per antwoord (B274).
+    #[serde(default)]
+    pub turns: Vec<TurnLog>,
     /// Een handeling uit de vaste lijst die de AI in deze beurt aanvroeg (`read_action`), als gewone
     /// opdrachtzin. De interface voert hem uit via dezelfde route als een getypte ARIA-opdracht en
     /// toont de echte uitkomst. Leeg in elke andere beurt.
@@ -201,6 +221,7 @@ pub fn view(conn: &Connection, id: i64) -> Result<ConversationView, String> {
         team: team(conn, id)?,
         attachments: attachments(conn, id)?,
         images: images(conn, id)?,
+        turns: turns(conn, id)?,
         action: None,
     })
 }
@@ -1403,8 +1424,61 @@ Laat \"taken\" leeg als je het zelf beantwoordt.",
     }
 }
 
+/// Langste bewaarde redenering per antwoord (tekens).
+const MAX_THINKING: usize = 20_000;
+
+/// Een antwoord geven en de echte werkstappen ervan bewaren (B274), zodat ze na een herstart nog te zien zijn.
 #[allow(clippy::too_many_arguments)]
 fn respond(
+    conn: &Connection, paths: &Paths, settings: &Settings, endpoints: &Endpoints, speaker: &str, conversation_id: Option<i64>, text: &str, attachment_ids: &[i64],
+    on_text: Option<OnText>,
+) -> Result<ConversationView, String> {
+    let started = std::time::Instant::now();
+    let (result, recorded) = crate::ai::record_stages(|| respond_inner(conn, paths, settings, endpoints, speaker, conversation_id, text, attachment_ids, on_text));
+    let mut view = result?;
+    if let Some(answer) = view.messages.iter().rev().find(|m| m.role == "assistent").map(|m| m.id) {
+        let ms = started.elapsed().as_millis() as i64;
+        save_turn(conn, view.conversation.id, answer, &recorded, ms)?;
+        view.turns = turns(conn, view.conversation.id)?;
+    }
+    Ok(view)
+}
+
+/// De werkstappen (zonder redenering) en de redenering bij één antwoord vastleggen. Niets gemeld = niets bewaard.
+fn save_turn(conn: &Connection, conversation_id: i64, message_id: i64, recorded: &[crate::ai::RecordedStage], ms: i64) -> Result<(), String> {
+    let stages: Vec<TurnStage> = recorded
+        .iter()
+        .filter(|(k, _, _)| k != "redenering")
+        .map(|(k, d, at)| TurnStage { kind: k.clone(), detail: d.clone(), at: *at as i64 })
+        .collect();
+    let thinking: String = recorded.iter().filter(|(k, _, _)| k == "redenering").map(|(_, d, _)| d.as_str()).collect::<String>().chars().take(MAX_THINKING).collect();
+    if stages.is_empty() && thinking.is_empty() {
+        return Ok(());
+    }
+    conn.execute(
+        "INSERT OR REPLACE INTO conversation_turns (message_id, conversation_id, stages, thinking, ms) VALUES (?1, ?2, ?3, ?4, ?5)",
+        params![message_id, conversation_id, serde_json::to_string(&stages).map_err(|e| e.to_string())?, thinking, ms],
+    )
+    .map_err(err)?;
+    Ok(())
+}
+
+/// De bewaarde werkstappen van de antwoorden in een gesprek (B274).
+fn turns(conn: &Connection, id: i64) -> Result<Vec<TurnLog>, String> {
+    let mut stmt = conn.prepare("SELECT message_id, stages, thinking, ms FROM conversation_turns WHERE conversation_id = ?1 ORDER BY message_id").map_err(err)?;
+    let rows = stmt
+        .query_map([id], |r| {
+            let stages: String = r.get(1)?;
+            Ok(TurnLog { message_id: r.get(0)?, stages: serde_json::from_str(&stages).unwrap_or_default(), thinking: r.get(2)?, ms: r.get(3)? })
+        })
+        .map_err(err)?
+        .collect::<Result<_, _>>()
+        .map_err(err)?;
+    Ok(rows)
+}
+
+#[allow(clippy::too_many_arguments)]
+fn respond_inner(
     conn: &Connection, paths: &Paths, settings: &Settings, endpoints: &Endpoints, speaker: &str, conversation_id: Option<i64>, text: &str, attachment_ids: &[i64],
     on_text: Option<OnText>,
 ) -> Result<ConversationView, String> {
@@ -2148,6 +2222,36 @@ mod tests {
         assert!(thought.contains("De gebruiker vraagt naar voorraad.") && thought.contains("Eerst de voorraad bekijken."), "{thought}");
         assert!(!thought.contains("</think>") && !thought.contains("antwoord"), "{thought}");
         assert_eq!(v.messages[1].content, "Je hebt genoeg voorraad.", "redenering staat niet in het antwoord");
+
+        // B274: dezelfde stappen en redenering zijn bewaard bij het antwoord, ook bij later opnieuw openen.
+        let saved = view(&conn, v.conversation.id).unwrap().turns;
+        assert_eq!(saved.len(), 1);
+        assert_eq!(saved[0].message_id, v.messages[1].id);
+        assert_eq!(saved[0].stages.iter().map(|s| s.kind.as_str()).collect::<Vec<_>>(), kinds);
+        assert!(saved[0].stages.windows(2).all(|w| w[0].at <= w[1].at), "tijden lopen op");
+        assert_eq!(saved[0].thinking, thought);
+        assert_eq!(v.turns, saved, "het antwoord geeft de bewaarde stappen meteen mee");
+        // Het bericht weg (terugzetten naar de vraag) = de stappen weg.
+        rewind(&conn, &p, v.conversation.id, v.messages[0].id).unwrap();
+        assert!(view(&conn, v.conversation.id).unwrap().turns.is_empty());
+    }
+
+    #[test]
+    fn stappen_vastleggen_laat_het_scherm_gewoon_meekijken() {
+        let seen = std::rc::Rc::new(std::cell::RefCell::new(Vec::<String>::new()));
+        let sink = seen.clone();
+        let ((), recorded) = crate::ai::with_stages(move |k, _| sink.borrow_mut().push(k.to_string()), || {
+            crate::ai::record_stages(|| {
+                crate::ai::stage("verbinden", "Ollama");
+                crate::ai::stage("schrijven", "");
+            })
+        });
+        assert_eq!(*seen.borrow(), vec!["verbinden", "schrijven"], "het scherm krijgt de stappen nog steeds");
+        assert_eq!(recorded.iter().map(|r| r.0.as_str()).collect::<Vec<_>>(), vec!["verbinden", "schrijven"]);
+        // Zonder scherm: alleen vastleggen, en daarna niets meer.
+        let ((), alone) = crate::ai::record_stages(|| crate::ai::stage("gegevens", ""));
+        assert_eq!(alone.len(), 1);
+        crate::ai::stage("na afloop", "");
     }
 
     #[test]
