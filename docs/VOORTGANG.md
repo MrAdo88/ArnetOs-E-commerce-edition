@@ -16,6 +16,13 @@ Legenda: ✅ klaar · 🔄 bezig · ⏳ nog niet gestart · ⛔ geblokkeerd
 | 9 | Software per editie | 🔄 software-inventaris ✅ (`docs/SOFTWARE-INVENTARIS.md`) · 9A gratis extra programma's + aanbevolen apps ✅ (Education installatie-getest; Media gebouwd) |
 | 10 | Growth Commander (zichtbaarheid en groei) | 🔄 10.1 MVP, adviseursstand ✅ (`docs/GROWTH-COMMANDER.md`) · 10.2 content en plaatsen (YouTube) ✅ code, echte plaatsing wacht op Google Cloud-project · 10.3 meten (GA4, Search Console) en Meta pauzeren met stop-loss ✅ code, echte koppeling wacht op sleutels · 10.4 experimenten, trendradar, geplande analyses en Adviseur/Geassisteerd/Autopilot ✅ code, autopilot-upload wacht op YouTube-koppeling · 10.5 TikTok en Pinterest plaatsen, groeigeheugen, playbooks ✅ code (echte plaatsing wacht op de apps van de founder; Google Ads uitgesteld) |
 
+## Dashboard opnieuw ingedeeld (B265) (23-11)
+
+- ✅ De grote chat (Sessies) staat op het dashboard waar het neurale web stond.
+- ✅ Rechterbalk rustig: compacte ARIA-kop, nieuwe stem-visualizer (groen/paars), het neurale web en het team; geen tweede chat op het dashboard.
+- ✅ Spraak en Live-Shell-opdrachten gaan op het dashboard naar de grote chat; op andere pagina's naar het ingeklapte gesprek in de balk.
+- ⏳ Founder: testen met een echte microfoon (de visualizer is alleen met nagebootst geluid getest).
+
 ## Universal Agent Workspace: sessies (B263) (23-11)
 
 - ✅ Audit: het meeste van de UAW-opdracht bestond al (Harness 2.0); zie `docs/UAW.md`.

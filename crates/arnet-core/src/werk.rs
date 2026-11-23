@@ -125,7 +125,14 @@ pub fn tool_profiles() -> Vec<ToolProfile> {
     TOOLS.iter().map(profile).collect()
 }
 
-pub const TOOLS: [Tool; 78] = [
+pub const TOOLS: [Tool; 79] = [
+    Tool {
+        id: "computer.toegang",
+        category: "bestanden",
+        op: "lezen",
+        description: "De gebruiker om toegang vragen tot een map op deze computer (altijd met goedkeuring in het gesprek; gebruik dit als een map nog niet is vrijgegeven of alleen-lezen is)",
+        input: r#"{"map": "/volledig/pad/naar/map", "wijzigen": false}"#,
+    },
     Tool {
         id: "computer.opdracht",
         category: "bestanden",
@@ -725,7 +732,7 @@ pub fn tool(id: &str) -> Option<&'static Tool> {
 /// B258: een wijziging aan echte bestanden op de computer wacht altijd op goedkeuring van precies die
 /// actie, ook bij een agent met hoge autonomie. Een algemene toestemming is geen vrijbrief.
 pub fn always_approval(t: &Tool) -> bool {
-    t.id.starts_with("computer.") && t.op != "lezen"
+    t.id == "computer.toegang" || t.id.starts_with("computer.") && t.op != "lezen"
 }
 
 /// Mag dit zonder goedkeuring op dit autonomieniveau?
@@ -1868,6 +1875,18 @@ fn process(conn: &Connection, paths: &Paths, settings: &Settings, endpoints: &En
                     }
                     continue;
                 }
+                // B264: een aanvraag voor een map die nooit vrijgegeven kan worden (systeemmap, hele persoonlijke
+                // map, sleutels) komt niet eens bij de gebruiker terecht.
+                if t.id == "computer.toegang" {
+                    if let Err(e) = crate::computer::check_root(paths, text(&input, "map")) {
+                        add_step(conn, item.id, "gereedschap", Some(&name), Some(&input.to_string()), &format!("Fout: {e}"), false)?;
+                        errors += 1;
+                        if errors >= 3 {
+                            return bump_attempt(conn, paths, &current, &e);
+                        }
+                        continue;
+                    }
+                }
                 if !without_approval(cfg.autonomy, t.op) || always_approval(t) {
                     return ask_approval(conn, paths, &current, t, &input, v["waarom"].as_str().unwrap_or(""));
                 }
@@ -1985,6 +2004,14 @@ fn process(conn: &Connection, paths: &Paths, settings: &Settings, endpoints: &En
 
 fn ask_approval(conn: &Connection, paths: &Paths, item: &WorkItem, t: &Tool, input: &Value, why: &str) -> Result<(), String> {
     let task_id = item.task_id.ok_or("Werkstroom zonder taak")?;
+    let (title, detail) = if t.id == "computer.toegang" {
+        crate::computer::access_request_text(&item.agent_name, text(input, "map"), input["wijzigen"].as_bool().unwrap_or(false))
+    } else {
+        (
+            format!("{}: {}", t.description.split(" (").next().unwrap_or(t.id), item.title),
+            format!("Werkstroom #{} wil {} gebruiken met {}.{}", item.id, t.id, shorten(&input.to_string(), 500), if why.is_empty() { String::new() } else { format!(" Waarom: {why}") }),
+        )
+    };
     let a = approvals::request(
         conn,
         paths,
@@ -1992,8 +2019,8 @@ fn ask_approval(conn: &Connection, paths: &Paths, item: &WorkItem, t: &Tool, inp
             task_id,
             agent_id: &item.agent_id,
             kind: ACTIE,
-            title: &format!("{}: {}", t.description.split(" (").next().unwrap_or(t.id), item.title),
-            detail: &format!("Werkstroom #{} wil {} gebruiken met {}.{}", item.id, t.id, shorten(&input.to_string(), 500), if why.is_empty() { String::new() } else { format!(" Waarom: {why}") }),
+            title: &title,
+            detail: &detail,
             amount_cents: None,
             platform: None,
         },
@@ -2607,24 +2634,25 @@ fn run_tool_inner(conn: &Connection, paths: &Paths, settings: &Settings, endpoin
         "github.pr_maken" => crate::gitwerk::pull_request(&endpoints.github, &engineering::projects_dir(settings), text(input, "project"), text(input, "branch"), text(input, "titel"), text(input, "tekst"), text(input, "basis")),
         "kopie.toepassen" => crate::werkkopie::apply_branch(&engineering::projects_dir(settings), &crate::werkkopie::base(paths), text(input, "project"), item.root_id, text(input, "titel")),
         "kopie.testen" => crate::werkkopie::test(&crate::werkkopie::base(paths), text(input, "project"), item.root_id),
-        "computer.mappen" => Ok(crate::computer::list_grants(&settings.computer_folders)),
+        "computer.toegang" => crate::computer::grant_after_approval(paths, &item.agent_name, text(input, "map"), input["wijzigen"].as_bool().unwrap_or(false)),
+        "computer.mappen" => Ok(crate::computer::list_grants(&crate::computer::live(paths, settings).0)),
         "computer.opdracht" => {
             let args: Vec<String> = input["argumenten"].as_array().map(|a| a.iter().filter_map(|x| x.as_str().map(str::to_string)).collect()).unwrap_or_default();
             if input["argumenten"].as_array().is_some_and(|a| a.len() != args.len()) {
                 return Err("Elk argument moet tekst zijn".into());
             }
-            crate::computer::run(&settings.computer_folders, &settings.computer_programs, paths, &item.agent_name, text(input, "map"), text(input, "programma"), &args)
+            crate::computer::run(&crate::computer::live(paths, settings).0, &crate::computer::live(paths, settings).1, paths, &item.agent_name, text(input, "map"), text(input, "programma"), &args)
         }
-        "computer.lijst" => crate::computer::list(&settings.computer_folders, text(input, "pad")),
-        "computer.lezen" => crate::computer::read(&settings.computer_folders, text(input, "pad"), input["vanaf"].as_u64().unwrap_or(1) as usize, input["regels"].as_u64().unwrap_or(0) as usize),
-        "computer.zoeken" => crate::computer::search(&settings.computer_folders, text(input, "pad"), text(input, "tekst")),
-        "computer.info" => crate::computer::info(&settings.computer_folders, text(input, "pad")),
-        "computer.maken" => crate::computer::create_file(&settings.computer_folders, paths, &item.agent_name, text(input, "pad"), text(input, "inhoud")),
-        "computer.schrijven" => crate::computer::write_file(&settings.computer_folders, paths, &item.agent_name, text(input, "pad"), text(input, "inhoud")),
-        "computer.map" => crate::computer::make_dir(&settings.computer_folders, paths, &item.agent_name, text(input, "pad")),
-        "computer.verplaatsen" => crate::computer::move_to(&settings.computer_folders, paths, &item.agent_name, text(input, "van"), text(input, "naar")),
-        "computer.kopieren" => crate::computer::copy_to(&settings.computer_folders, paths, &item.agent_name, text(input, "van"), text(input, "naar")),
-        "computer.verwijderen" => crate::computer::delete(&settings.computer_folders, paths, &item.agent_name, text(input, "pad")),
+        "computer.lijst" => crate::computer::list(&crate::computer::live(paths, settings).0, text(input, "pad")),
+        "computer.lezen" => crate::computer::read(&crate::computer::live(paths, settings).0, text(input, "pad"), input["vanaf"].as_u64().unwrap_or(1) as usize, input["regels"].as_u64().unwrap_or(0) as usize),
+        "computer.zoeken" => crate::computer::search(&crate::computer::live(paths, settings).0, text(input, "pad"), text(input, "tekst")),
+        "computer.info" => crate::computer::info(&crate::computer::live(paths, settings).0, text(input, "pad")),
+        "computer.maken" => crate::computer::create_file(&crate::computer::live(paths, settings).0, paths, &item.agent_name, text(input, "pad"), text(input, "inhoud")),
+        "computer.schrijven" => crate::computer::write_file(&crate::computer::live(paths, settings).0, paths, &item.agent_name, text(input, "pad"), text(input, "inhoud")),
+        "computer.map" => crate::computer::make_dir(&crate::computer::live(paths, settings).0, paths, &item.agent_name, text(input, "pad")),
+        "computer.verplaatsen" => crate::computer::move_to(&crate::computer::live(paths, settings).0, paths, &item.agent_name, text(input, "van"), text(input, "naar")),
+        "computer.kopieren" => crate::computer::copy_to(&crate::computer::live(paths, settings).0, paths, &item.agent_name, text(input, "van"), text(input, "naar")),
+        "computer.verwijderen" => crate::computer::delete(&crate::computer::live(paths, settings).0, paths, &item.agent_name, text(input, "pad")),
         "project.lijst" => engineering::list_projects(&engineering::projects_dir(settings)),
         "project.bestanden" => engineering::list_files(&engineering::projects_dir(settings), text(input, "project"), text(input, "map")),
         "project.lezen" => engineering::read_file(&engineering::projects_dir(settings), text(input, "project"), text(input, "pad")),
@@ -3306,8 +3334,12 @@ mod tests {
         let pad = map.join("plan.txt").to_string_lossy().into_owned();
         // Hoogste autonomie: gewone schrijfacties mogen dan zonder vragen, maar bestanden op de computer niet.
         give(&conn, &p, "eng_backend", |c| c.autonomy = 4);
+        // De toestemmingen worden vers van schijf gelezen (B264): de test bewaart ze dus zoals de app dat doet.
         let with_map = |mut s: Settings, schrijven: bool| {
             s.computer_folders = vec![crate::computer::Grant { path: map.to_string_lossy().into_owned(), schrijven }];
+            let mut disk = crate::store::load_settings(&p).unwrap();
+            disk.computer_folders = s.computer_folders.clone();
+            crate::store::save_settings(&p, &disk).unwrap();
             s
         };
         // Zonder vrijgave: de agent komt er niet in.
@@ -3349,6 +3381,58 @@ mod tests {
     }
 
     #[test]
+    fn b264_agent_vraagt_toegang_en_de_gebruiker_beslist_in_het_gesprek() {
+        let (d, p, conn) = setup();
+        let map = d.path().canonicalize().unwrap().join("Documenten");
+        std::fs::create_dir_all(&map).unwrap();
+        std::fs::write(map.join("plan.txt"), "het plan\n").unwrap();
+        let (dir, pad) = (map.to_string_lossy().into_owned(), map.join("plan.txt").to_string_lossy().into_owned());
+        give(&conn, &p, "eng_backend", |c| c.autonomy = 4);
+        // De agent kan er niet bij, krijgt te horen hoe hij toegang vraagt, en vraagt het.
+        let item = create(&conn, &p, &work("eng_backend", "Plan lezen", "")).unwrap();
+        step(&conn, &p, &ai(vec![
+            json!({"actie": "gereedschap", "naam": "computer.lezen", "invoer": {"pad": pad}}),
+            json!({"actie": "gereedschap", "naam": "computer.toegang", "invoer": {"map": dir, "wijzigen": false}}),
+        ]), &Endpoints::default()).unwrap();
+        assert!(steps(&conn, item.id).unwrap().iter().any(|s| s.output.contains("Vraag toegang met computer.toegang")));
+        let waiting = get(&conn, item.id).unwrap();
+        assert_eq!(waiting.state, APPROVAL_REQUIRED);
+        // De goedkeuring zegt welke map, welk niveau, wat het gevolg is en hoe je het terugdraait.
+        let a = approvals::get(&conn, waiting.approval_id.unwrap()).unwrap();
+        assert_eq!(a.title, format!("Toegang tot map {dir}: alleen lezen"));
+        assert!(a.detail.contains("maar niets wijzigen") && a.detail.contains("Intrekken"), "{}", a.detail);
+        // Vóór de goedkeuring is er niets vrijgegeven.
+        assert!(crate::store::load_settings(&p).unwrap().computer_folders.is_empty());
+        approvals::decide(&conn, &p, a.id, true, "gebruiker").unwrap();
+        // Na de goedkeuring: vrijgegeven (alleen lezen) en in dezelfde ronde meteen te lezen.
+        step(&conn, &p, &ai(vec![
+            json!({"actie": "gereedschap", "naam": "computer.lezen", "invoer": {"pad": pad}}),
+            json!({"actie": "klaar", "resultaat": "Plan gelezen", "bewijs": ["computer.lezen"]}),
+        ]), &Endpoints::default()).unwrap();
+        let grants = crate::store::load_settings(&p).unwrap().computer_folders;
+        assert_eq!((grants.len(), grants[0].schrijven), (1, false));
+        assert!(steps(&conn, item.id).unwrap().iter().any(|s| s.output.contains("het plan")));
+        assert!(std::fs::read_to_string(p.log_file()).unwrap().contains("Map vrijgegeven na goedkeuring in het gesprek"));
+        // Afgewezen: er wordt niets vrijgegeven.
+        let ander = d.path().canonicalize().unwrap().join("Geheim");
+        std::fs::create_dir_all(&ander).unwrap();
+        let nee = create(&conn, &p, &work("eng_backend", "Geheim lezen", "")).unwrap();
+        step(&conn, &p, &ai(vec![json!({"actie": "gereedschap", "naam": "computer.toegang", "invoer": {"map": ander.to_string_lossy(), "wijzigen": true}})]), &Endpoints::default()).unwrap();
+        approvals::decide(&conn, &p, get(&conn, nee.id).unwrap().approval_id.unwrap(), false, "gebruiker").unwrap();
+        step(&conn, &p, &ai(vec![json!({"actie": "blokkeren", "reden": "afgewezen"})]), &Endpoints::default()).unwrap();
+        assert_eq!(crate::store::load_settings(&p).unwrap().computer_folders.len(), 1);
+        // Een map die nooit vrijgegeven kan worden komt niet eens bij de gebruiker.
+        let voor = approvals::pending_count(&conn).unwrap();
+        let fout = create(&conn, &p, &work("eng_backend", "Alles lezen", "")).unwrap();
+        step(&conn, &p, &ai(vec![
+            json!({"actie": "gereedschap", "naam": "computer.toegang", "invoer": {"map": p.data_dir.to_string_lossy(), "wijzigen": true}}),
+            json!({"actie": "blokkeren", "reden": "mag niet"}),
+        ]), &Endpoints::default()).unwrap();
+        assert_eq!(approvals::pending_count(&conn).unwrap(), voor, "geen aanvraag voor de mappen van ARNET zelf");
+        assert!(steps(&conn, fout.id).unwrap().iter().any(|s| s.output.contains("eigen mappen van ARNET")));
+    }
+
+    #[test]
     fn b261_opdracht_op_de_computer_wacht_altijd_op_goedkeuring_en_weigert_vrije_opdrachten() {
         let (d, p, conn) = setup();
         let map = d.path().canonicalize().unwrap().join("project");
@@ -3358,6 +3442,9 @@ mod tests {
         let with = |mut s: Settings, programs: &[&str]| {
             s.computer_folders = vec![crate::computer::Grant { path: pad.clone(), schrijven: true }];
             s.computer_programs = programs.iter().map(|x| x.to_string()).collect();
+            let mut disk = crate::store::load_settings(&p).unwrap();
+            (disk.computer_folders, disk.computer_programs) = (s.computer_folders.clone(), s.computer_programs.clone());
+            crate::store::save_settings(&p, &disk).unwrap();
             s
         };
         // Ook een toegestaan programma start niet zonder goedkeuring; de goedkeuring noemt de opdracht en de map.

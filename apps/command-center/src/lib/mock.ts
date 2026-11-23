@@ -847,7 +847,18 @@ const REVOKE: Record<string, { app?: string; keys: string[] }> = {
 
 export function createMockBackend(
   editionId = "e-commerce",
-  { newUser = false, authProviders = [], mcpPendingDemo = false }: { newUser?: boolean; authProviders?: AuthOptions["providers"]; mcpPendingDemo?: boolean } = {},
+  {
+    newUser = false,
+    authProviders = [],
+    mcpPendingDemo = false,
+    accessRequest,
+  }: {
+    newUser?: boolean;
+    authProviders?: AuthOptions["providers"];
+    mcpPendingDemo?: boolean;
+    /** B264: alsof een agent via computer.toegang om een map vraagt (wacht op goedkeuring in het gesprek). */
+    accessRequest?: { path: string; schrijven: boolean };
+  } = {},
 ): Backend {
   let edition = mockEdition(editionId);
   let mockFinops = { cents_per_request: null as number | null, cents_per_day: null as number | null, cents_per_month: null as number | null };
@@ -1947,6 +1958,32 @@ export function createMockBackend(
       demo: true,
     },
   ];
+  if (accessRequest) {
+    // Zoals computer::access_request_text in de kern.
+    const level = accessRequest.schrijven ? "lezen en wijzigen" : "alleen lezen";
+    const consequence = accessRequest.schrijven
+      ? "bestanden in deze map lezen en wijzigingen voorstellen. Elke wijziging en elke opdracht vraagt daarna nog apart je goedkeuring, en van elk bestand dat verandert of verdwijnt bewaart ARNET een reservekopie"
+      : "bestanden in deze map lezen en doorzoeken, maar niets wijzigen";
+    approvals.push({
+      id: 2,
+      task_id: 2,
+      agent_id: "ceo",
+      agent_name: "CEO-agent",
+      kind: "actie",
+      title: `Toegang tot map ${accessRequest.path}: ${level}`,
+      detail: `CEO-agent vraagt toegang tot de map ${accessRequest.path} op deze computer (${level}). Na jouw akkoord mogen je agents ${consequence}. Sleutel- en wachtwoordbestanden worden nooit gelezen. Terugdraaien kan altijd: Instellingen → Computertoegang → Intrekken.`,
+      amount_cents: null,
+      platform: null,
+      platform_label: null,
+      status: "wacht",
+      reason: null,
+      created_at: now(),
+      decided_at: null,
+      decided_by: null,
+      executed_at: null,
+      demo: false,
+    });
+  }
 
   let weergave: Weergave = { ...DEFAULT_WEERGAVE };
   const api: Backend = {
@@ -4587,6 +4624,15 @@ export function createMockBackend(
       const t = tasks.find((x) => x.id === a.task_id);
       if (t) t.status = approve ? "bezig" : "afgewezen";
       append(approve ? "Goedgekeurd" : "Afgewezen", `${a.agent_name} — ${a.title}`);
+      // B264, zoals computer::grant_after_approval: na goedkeuring wordt de map vrijgegeven; een map die al
+      // wijzigen toestaat, zet een lees-aanvraag niet terug.
+      const ask = /^Toegang tot map (.+): (alleen lezen|lezen en wijzigen)$/.exec(a.title);
+      if (ask && approve) {
+        const had = settings.computer_folders.some((f) => f.path === ask[1] && f.schrijven);
+        const schrijven = ask[2] === "lezen en wijzigen" || had;
+        settings = { ...settings, computer_folders: [...settings.computer_folders.filter((f) => f.path !== ask[1]), { path: ask[1], schrijven }] };
+        append("Map vrijgegeven na goedkeuring in het gesprek", `${ask[1]} (${schrijven ? "lezen en wijzigen met goedkeuring per actie" : "alleen lezen"}), gevraagd door ${a.agent_name}`, "gebruiker");
+      }
       const sm = support.find((x) => x.id === supportApprovals.get(a.id));
       if (sm && approve && settings.smtp_host === "timeout.test") {
         // Nagebootst (alleen voor tests): de mailserver antwoordt niet op tijd → onzeker, nooit "beantwoord".
