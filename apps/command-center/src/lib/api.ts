@@ -5,6 +5,8 @@ import { Channel, invoke } from "@tauri-apps/api/core";
 import { createMockBackend } from "./mock";
 import { announceSecretsChanged } from "./events";
 import type {
+  ComputerFolder,
+  ComputerOverview,
   AnalysisPreview,
   Agent,
   AgentBulkResult,
@@ -452,6 +454,10 @@ export interface Backend {
   ariaLaunchApp(id: string): Promise<AriaLaunchResult>;
   /** Toestaan of intrekken dat ARIA dit programma mag starten. */
   ariaAllowApp(id: string, allow: boolean): Promise<string[]>;
+  /** Computertoegang (B258): mappen vrijgeven kan alleen de gebruiker, hier. */
+  computerOverview(): Promise<ComputerOverview>;
+  computerGrant(path: string, schrijven: boolean): Promise<ComputerFolder[]>;
+  computerRevoke(path: string): Promise<ComputerFolder[]>;
   /** Nieuwste bestanden van een soort in de bekende mappen (B124). */
   ariaLatestFiles(exts: string[], query: string, folder: string | null): Promise<AriaFoundFile[]>;
   /** Een gevonden bestand openen in een toegestaan programma, met controle (B124). */
@@ -1140,6 +1146,9 @@ export const tauriBackend: Backend = {
   ariaOpenApp: (id) => invoke("aria_open_app", { id }),
   ariaLaunchApp: (id) => invoke("aria_launch_app", { id }),
   ariaAllowApp: (id, allow) => invoke("aria_allow_app", { id, allow }),
+  computerOverview: () => invoke("computer_overview"),
+  computerGrant: (path, schrijven) => invoke("computer_grant", { path, schrijven }),
+  computerRevoke: (path) => invoke("computer_revoke", { path }),
   ariaLatestFiles: (exts, query, folder) => invoke("aria_latest_files", { exts, query, folder }),
   ariaOpenWith: (appId, path) => invoke("aria_open_with", { appId, path }),
   ariaOrganize: (name, files, mode, confirmed) => invoke("aria_organize", { name, files, mode, confirmed }),

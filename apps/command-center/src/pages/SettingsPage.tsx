@@ -10,7 +10,7 @@ import { Segmented } from "../components/ProfileMenu";
 import { ModelPicker } from "../components/ModelPicker";
 import { AiRegister } from "../components/AiRegister";
 import { Sec, SECTIONS, sectionFor, SettingsHeader, SettingsNav, type SettingsCat } from "../components/SettingsHome";
-import type { AccountStatus, AriaCapability, AriaHistoryItem, Licenses, MemoryCount, AiProvider, BackgroundChoices, BackgroundStatus, CheckResult, AdAccountChoice, MetaTokenCheck, McpInfo, McpOAuthClient, McpPending, McpSelfTest, TunnelStatus, EditionOptions, ProxyStatus, SecretName, SecretStatus, Settings, ThemeChoice, UiLang, UpdateInfo, Weergave } from "../lib/types";
+import type { AccountStatus, ComputerFolder, ComputerOverview, AriaCapability, AriaHistoryItem, Licenses, MemoryCount, AiProvider, BackgroundChoices, BackgroundStatus, CheckResult, AdAccountChoice, MetaTokenCheck, McpInfo, McpOAuthClient, McpPending, McpSelfTest, TunnelStatus, EditionOptions, ProxyStatus, SecretName, SecretStatus, Settings, ThemeChoice, UiLang, UpdateInfo, Weergave } from "../lib/types";
 import { AccountPanel } from "../components/AccountPanel";
 import { AvatarPicker } from "../components/AvatarPicker";
 import { AvatarStudio } from "../components/AvatarStudio";
@@ -845,6 +845,96 @@ function AriaActionsCard() {
       <AriaProgramsList />
       <p className="card-note">Alles wat ARIA doet staat in het actielogboek.</p>
       {error && <Message feedback={{ ok: false, text: error }} />}
+    </section>
+  );
+}
+
+/**
+ * Computertoegang (B258): mappen die agents mogen gebruiken. Alleen de gebruiker geeft hier een map vrij;
+ * lezen mag dan meteen, wijzigen alleen als "schrijven" aan staat en dan nog per actie met goedkeuring.
+ */
+function ComputerAccessCard() {
+  const { backend, reloadSettings } = useApp();
+  const [overview, setOverview] = useState<ComputerOverview | null>(null);
+  const [path, setPath] = useState("");
+  const [busy, setBusy] = useState(false);
+  const [note, setNote] = useState<{ ok: boolean; text: string } | null>(null);
+  useEffect(() => {
+    backend.computerOverview().then(setOverview).catch((e) => setNote({ ok: false, text: errorText(e) }));
+  }, [backend]);
+  const run = async (f: () => Promise<ComputerFolder[]>, done: string) => {
+    setBusy(true);
+    setNote(null);
+    try {
+      const folders = await f();
+      setOverview((o) => ({ suggestions: o?.suggestions ?? [], folders }));
+      setNote({ ok: true, text: done });
+      await reloadSettings();
+    } catch (e) {
+      setNote({ ok: false, text: errorText(e) });
+    } finally {
+      setBusy(false);
+    }
+  };
+  const folders = overview?.folders ?? [];
+  const open = (overview?.suggestions ?? []).filter(([, p]) => !folders.some((f) => f.path === p));
+  const add = (p: string) => run(() => backend.computerGrant(p, false), `Vrijgegeven om te lezen: ${p}`).then(() => setPath(""));
+  return (
+    <section className="card stack" role="region" aria-label="Computertoegang">
+      <h3>Computertoegang</h3>
+      <p>
+        Hier kies je in welke mappen op deze computer je agents mogen werken. Zonder vrijgegeven map komen ze nergens. <b>Lezen</b> mag meteen in een vrijgegeven map. <b>Wijzigen</b> kan alleen
+        als je dat per map aanzet, en dan vraagt ARNET je nog steeds om goedkeuring voor elke wijziging. Er wordt niets stil overschreven of gewist: van een bestand dat verandert of verdwijnt
+        bewaart ARNET een reservekopie.
+      </p>
+      {folders.length === 0 ? (
+        <p className="muted">Er is nog geen map vrijgegeven.</p>
+      ) : (
+        <ul aria-label="Vrijgegeven mappen">
+          {folders.map((f) => (
+            <li key={f.path} className="row">
+              <code>{f.path}</code>
+              <label className="check">
+                <input
+                  type="checkbox"
+                  checked={f.schrijven}
+                  disabled={busy}
+                  aria-label={`Wijzigen toestaan in ${f.path}`}
+                  onChange={(e) => void run(() => backend.computerGrant(f.path, e.target.checked), e.target.checked ? `Wijzigen mag nu in ${f.path}, met goedkeuring per actie` : `Alleen lezen in ${f.path}`)}
+                />
+                <span>Wijzigen toestaan (met goedkeuring per actie)</span>
+              </label>
+              <button type="button" className="ghost" disabled={busy} aria-label={`Niet meer vrijgeven: ${f.path}`} onClick={() => void run(() => backend.computerRevoke(f.path), `Niet meer vrijgegeven: ${f.path}`)}>
+                Intrekken
+              </button>
+            </li>
+          ))}
+        </ul>
+      )}
+      {open.length > 0 && (
+        <div className="row" role="group" aria-label="Bekende mappen vrijgeven">
+          {open.map(([name, p]) => (
+            <button key={p} type="button" className="ghost" disabled={busy} title={p} onClick={() => void add(p)}>
+              {name} vrijgeven
+            </button>
+          ))}
+        </div>
+      )}
+      <div className="row">
+        <input aria-label="Pad van een andere map" placeholder="Volledig pad van een andere map" value={path} onChange={(e) => setPath(e.target.value)} />
+        <button type="button" disabled={busy || !path.trim()} onClick={() => void add(path)}>
+          Map vrijgeven
+        </button>
+      </div>
+      <p className="muted">
+        Niet vrij te geven: je hele persoonlijke map, systeemmappen, de mappen van ARNET zelf en mappen met sleutels of browsergegevens. Sleutelbestanden worden nooit gelezen. Opdrachten
+        uitvoeren, software installeren en muis of toetsenbord bedienen zitten hier niet in.
+      </p>
+      {note && (
+        <p role="status" aria-label="Uitkomst computertoegang" className={note.ok ? "ok-text" : "error-text"}>
+          {note.text}
+        </p>
+      )}
     </section>
   );
 }
@@ -2440,6 +2530,7 @@ export function SettingsPage() {
       </Sec>
       <Sec id="aria">
         <AriaActionsCard />
+        <ComputerAccessCard />
         <AriaCapabilitiesCard />
         <AriaHistoryCard />
       </Sec>

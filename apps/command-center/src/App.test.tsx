@@ -1036,6 +1036,40 @@ describe("Command Center", () => {
     expect(JSON.stringify(log)).not.toContain("sk-ant-geheim");
   });
 
+  it("B258: Computertoegang — mappen vrijgeven, wijzigen apart aanzetten, intrekken", async () => {
+    const backend = createMockBackend();
+    render(<App backend={backend} />);
+    await screen.findByText("Systeemstatus");
+    settingsTile("AI & Agents");
+    const card = within(await screen.findByRole("region", { name: "Computertoegang" }));
+    expect(await card.findByText("Er is nog geen map vrijgegeven.")).toBeTruthy();
+    // Een bekende map met één klik: eerst alleen lezen.
+    fireEvent.click(await card.findByRole("button", { name: "Documenten vrijgeven" }));
+    expect(await card.findByText("Vrijgegeven om te lezen: /home/demo/Documenten")).toBeTruthy();
+    const write = (await card.findByLabelText("Wijzigen toestaan in /home/demo/Documenten")) as HTMLInputElement;
+    expect(write.checked).toBe(false);
+    expect((await backend.getSettings()).computer_folders).toEqual([{ path: "/home/demo/Documenten", schrijven: false }]);
+    // Wijzigen is een aparte, bewuste keuze per map.
+    fireEvent.click(write);
+    expect(await card.findByText(/Wijzigen mag nu in \/home\/demo\/Documenten, met goedkeuring per actie/)).toBeTruthy();
+    expect((await backend.getSettings()).computer_folders[0].schrijven).toBe(true);
+    // Te brede of gevaarlijke mappen worden geweigerd, met uitleg.
+    fireEvent.change(card.getByLabelText("Pad van een andere map"), { target: { value: "/home/demo" } });
+    fireEvent.click(card.getByRole("button", { name: "Map vrijgeven" }));
+    expect(await card.findByText(/Je hele persoonlijke map .* kun je niet vrijgeven/)).toBeTruthy();
+    fireEvent.change(card.getByLabelText("Pad van een andere map"), { target: { value: "/etc" } });
+    fireEvent.click(card.getByRole("button", { name: "Map vrijgeven" }));
+    expect(await card.findByText("Systeemmappen kun je niet vrijgeven")).toBeTruthy();
+    expect((await backend.getSettings()).computer_folders).toHaveLength(1);
+    // Intrekken haalt de toegang weg en staat in het logboek.
+    fireEvent.click(card.getByRole("button", { name: "Niet meer vrijgeven: /home/demo/Documenten" }));
+    expect(await card.findByText("Er is nog geen map vrijgegeven.")).toBeTruthy();
+    expect((await backend.getSettings()).computer_folders).toHaveLength(0);
+    const log = await backend.readLog(20);
+    expect(log.some((l) => l.action === "Map vrijgegeven voor agents")).toBe(true);
+    expect(log.some((l) => l.action === "Map niet meer vrijgegeven voor agents")).toBe(true);
+  });
+
   it("Wat ARIA kan per app (B133): echte stand in Instellingen, met wat je moet doen", async () => {
     const backend = createMockBackend();
     await backend.setSecret("meta_access_token", "demo-sleutel");

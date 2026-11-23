@@ -113,6 +113,29 @@ pub fn aria_allow_app(id: String, allow: bool) -> Result<Vec<String>, String> {
     desktop_apps::set_allowed(&paths()?, &id, allow)
 }
 
+/// Computertoegang (B258): welke mappen zijn vrijgegeven voor agents, en bekende mappen als voorstel.
+#[derive(serde::Serialize)]
+pub struct ComputerOverview {
+    pub folders: Vec<arnet_core::computer::Grant>,
+    pub suggestions: Vec<(String, String)>,
+}
+
+#[tauri::command]
+pub fn computer_overview() -> Result<ComputerOverview, String> {
+    Ok(ComputerOverview { folders: arnet_core::store::load_settings(&paths()?)?.computer_folders, suggestions: arnet_core::computer::suggestions() })
+}
+
+/// Een map vrijgeven (of het niveau wijzigen). Alleen vanuit ARNET zelf; er is geen agent-gereedschap voor.
+#[tauri::command]
+pub fn computer_grant(path: String, schrijven: bool) -> Result<Vec<arnet_core::computer::Grant>, String> {
+    arnet_core::computer::grant(&paths()?, &path, schrijven)
+}
+
+#[tauri::command]
+pub fn computer_revoke(path: String) -> Result<Vec<arnet_core::computer::Grant>, String> {
+    arnet_core::computer::revoke(&paths()?, &path)
+}
+
 /// Nieuwste bestanden van een soort in de bekende mappen (B124, alleen lezen).
 #[tauri::command]
 pub async fn aria_latest_files(exts: Vec<String>, query: String, folder: Option<String>) -> Result<Vec<FoundFile>, String> {

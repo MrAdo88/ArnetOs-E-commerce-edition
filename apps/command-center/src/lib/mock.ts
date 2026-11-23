@@ -1050,6 +1050,7 @@ export function createMockBackend(
     aria_navigeren: true,
     aria_lezen: true,
     aria_apps_allowed: [],
+    computer_folders: [],
     aria_opdrachten: true,
     aria_beheren: false,
     weer_plaats: "",
@@ -1326,6 +1327,7 @@ export function createMockBackend(
     return n;
   };
   // Demo: geïnstalleerde programma's en welke er "draaien" (B123).
+  const DEMO_COMPUTER_FOLDERS: [string, string][] = [["Documenten", "/home/demo/Documenten"], ["Bureaublad", "/home/demo/Bureaublad"], ["Downloads", "/home/demo/Downloads"], ["Projecten", "/home/demo/Projecten"]];
   const DEMO_INSTALLED = [
     { id: "linux:blender", name: "Blender", aliases: ["blender"], project: ["blend"] },
     { id: "linux:gimp", name: "GIMP 2.10", aliases: ["gimp 2.10", "gimp"], project: ["xcf"] },
@@ -2808,6 +2810,31 @@ export function createMockBackend(
     async ariaRunningApps() {
       await api.ariaCheck("navigeren");
       return DEMO_INSTALLED.filter((a) => demoRunning.has(a.id)).map((a) => ({ id: a.id, name: a.name, aliases: [...a.aliases] }));
+    },
+    // Computertoegang (B258), zoals computer.rs: alleen volledige paden, niet de persoonlijke map zelf,
+    // geen systeem- of sleutelmappen; opnieuw vrijgeven wijzigt het niveau.
+    async computerOverview() {
+      return { folders: settings.computer_folders.map((f) => ({ ...f })), suggestions: DEMO_COMPUTER_FOLDERS.map(([n, p]) => [n, p] as [string, string]) };
+    },
+    async computerGrant(path, schrijven) {
+      const p = path.trim().replace(/\/+$/, "");
+      if (!p.startsWith("/") && !/^[A-Za-z]:[\\/]/.test(p)) throw "Geef het volledige pad van een map (bijv. de map Documenten)";
+      if (p === "/home/demo" || p === "/home" || p === "") throw "Je hele persoonlijke map (of een map daarboven) kun je niet vrijgeven: daar staan ook sleutels en browsergegevens. Kies een map daarbinnen, zoals Documenten of Projecten";
+      if (/^\/(etc|usr|bin|var|sys|proc)(\/|$)/.test(p)) throw "Systeemmappen kun je niet vrijgeven";
+      if (/\/\.(ssh|gnupg|aws)(\/|$)/.test(p)) throw "Mappen met sleutels, wachtwoorden of browsergegevens kun je niet vrijgeven";
+      if (!DEMO_COMPUTER_FOLDERS.some(([, known]) => p === known || p.startsWith(`${known}/`))) throw "Deze map bestaat niet op deze computer";
+      const list = settings.computer_folders.filter((f) => f.path !== p);
+      if (list.length >= 20) throw "Je kunt hooguit 20 mappen vrijgeven";
+      list.push({ path: p, schrijven });
+      settings = { ...settings, computer_folders: list };
+      append("Map vrijgegeven voor agents", `${p} (${schrijven ? "lezen en schrijven met goedkeuring" : "alleen lezen"})`, "gebruiker");
+      return list.map((f) => ({ ...f }));
+    },
+    async computerRevoke(path) {
+      const list = settings.computer_folders.filter((f) => f.path !== path);
+      if (list.length !== settings.computer_folders.length) append("Map niet meer vrijgegeven voor agents", path, "gebruiker");
+      settings = { ...settings, computer_folders: list };
+      return list.map((f) => ({ ...f }));
     },
     async ariaAllowApp(id, allow) {
       const app = DEMO_INSTALLED.find((a) => a.id === id);
