@@ -1065,8 +1065,26 @@ describe("Command Center", () => {
     fireEvent.click(card.getByRole("button", { name: "Niet meer vrijgeven: /home/demo/Documenten" }));
     expect(await card.findByText("Er is nog geen map vrijgegeven.")).toBeTruthy();
     expect((await backend.getSettings()).computer_folders).toHaveLength(0);
+    // B261: programma's staan standaard uit; toestaan is een bewuste keuze per programma.
+    const git = (await card.findByLabelText("Git (versiebeheer) toestaan")) as HTMLInputElement;
+    expect(git.checked).toBe(false);
+    expect((await backend.getSettings()).computer_programs).toEqual([]);
+    await waitFor(() => expect(git.disabled).toBe(false));
+    fireEvent.click(git);
+    expect(await card.findByText("Git (versiebeheer) mag nu, met goedkeuring per opdracht")).toBeTruthy();
+    expect((await backend.getSettings()).computer_programs).toEqual(["git"]);
+    expect(card.getByText(/status, diff, log, show/)).toBeTruthy();
+    await waitFor(() => expect((card.getByLabelText("Git (versiebeheer) toestaan") as HTMLInputElement).disabled).toBe(false));
+    fireEvent.click(card.getByLabelText("Git (versiebeheer) toestaan"));
+    expect(await card.findByText("Git (versiebeheer) mag niet meer")).toBeTruthy();
+    expect((await backend.getSettings()).computer_programs).toEqual([]);
+    // B259: een bewaarde oude versie terugzetten.
+    fireEvent.click(await card.findByText(/Reservekopieën \(1\)/));
+    fireEvent.click(await card.findByRole("button", { name: /Terugzetten: \/home\/demo\/Documenten\/plan.txt/ }));
+    expect(await card.findByText("Teruggezet en gecontroleerd: /home/demo/Documenten/plan.txt")).toBeTruthy();
     const log = await backend.readLog(20);
     expect(log.some((l) => l.action === "Map vrijgegeven voor agents")).toBe(true);
+    expect(log.some((l) => l.action === "Reservekopie teruggezet op de computer")).toBe(true);
     expect(log.some((l) => l.action === "Map niet meer vrijgegeven voor agents")).toBe(true);
   });
 

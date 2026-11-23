@@ -120,6 +120,8 @@ export interface Settings {
   aria_apps_allowed: string[];
   /** Mappen die de gebruiker voor agents heeft vrijgegeven (B258). */
   computer_folders: ComputerFolder[];
+  /** Programma's die agents in een vrijgegeven map mogen draaien (B261). */
+  computer_programs: string[];
   /** Niveau 3 (B126): ARIA mag opdrachten aan je agents geven. */
   aria_opdrachten: boolean;
   /** B129: projectmappen, kopiëren/verplaatsen/hernoemen, programma's sluiten (standaard uit). */
@@ -3827,4 +3829,22 @@ export interface ComputerOverview {
   folders: ComputerFolder[];
   /** Bekende mappen op deze computer als voorstel: [naam, pad]. */
   suggestions: [string, string][];
+  programs: ComputerProgram[];
+}
+
+/** Een programma dat agents mogen draaien als de gebruiker het toestaat (B261). */
+export interface ComputerProgram {
+  id: string;
+  name: string;
+  /** De toegestane opdrachten, in gewone taal. */
+  commands: string;
+  allowed: boolean;
+}
+
+/** Een bewaarde oude versie of een "verwijderd" bestand (B259). */
+export interface ComputerBackup {
+  name: string;
+  original: string;
+  made_at: string;
+  size: number;
 }

@@ -736,8 +736,15 @@ pub fn sandbox_prefix() -> Result<Vec<String>, String> {
 /// Tests draaien in een map. `zonder_sleutels`: omgevingsvariabelen die op een sleutel lijken worden
 /// niet doorgegeven (voor werkkopieën en code van buiten).
 pub fn run_checks_at(root: &Path, zonder_sleutels: bool) -> Result<String, String> {
+    let (prog, args) = check_command(root).ok_or("Geen bekende testopdracht gevonden (Cargo.toml, package.json met test, go.mod of pytest)")?;
+    run_at(root, prog, args, zonder_sleutels)
+}
+
+/// Eén programma met een vaste lijst argumenten draaien in een map (geen shell), met dezelfde afscherming,
+/// tijdslimiet en eerlijke uitslag als de tests. Wie dit aanroept, bepaalt welk programma en welke
+/// argumenten mogen (`check_command` voor tests, `computer::run` voor toegestane opdrachten, B261).
+pub fn run_at(root: &Path, prog: String, args: Vec<String>, zonder_sleutels: bool) -> Result<String, String> {
     let root = root.to_path_buf();
-    let (prog, args) = check_command(&root).ok_or("Geen bekende testopdracht gevonden (Cargo.toml, package.json met test, go.mod of pytest)")?;
     let shown = format!("{prog} {}", args.join(" "));
     // Code van buiten / werkkopieën (B173): afgeschermd waar het systeem dat kan, anders eerlijk gemeld.
     let (mut cmd, afscherming) = if zonder_sleutels {
