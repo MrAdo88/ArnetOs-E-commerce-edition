@@ -27,6 +27,7 @@ export function Sessions() {
   const [confirmDelete, setConfirmDelete] = useState<number | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [panel, setPanel] = useState(true);
+  const [find, setFind] = useState("");
   const agents = usePolled(useCallback(() => backend.listAgents(), [backend]), 30_000);
   const register = usePolled(useCallback(() => backend.aiRegisterOverview(), [backend]), 60_000);
 
@@ -65,6 +66,8 @@ export function Sessions() {
       setError(errorText(e));
     }
   };
+
+  useEffect(() => setFind(""), [selected]);
 
   const startNew = (agentId: string) => {
     setNewAgent(agentId);
@@ -250,12 +253,15 @@ export function Sessions() {
               ))}
             </select>
           )}
+          {current && (
+            <input type="search" className="ses-find" placeholder="Zoek in deze sessie…" aria-label="Zoek in deze sessie" value={find} onChange={(e) => setFind(e.target.value)} />
+          )}
           <button type="button" className="icon-btn small ses-panel-toggle" onClick={() => setPanel((p) => !p)} aria-label={panel ? "Activiteit verbergen" : "Activiteit tonen"} title={panel ? "Activiteit verbergen" : "Activiteit tonen"}>
             {panel ? <PanelRightClose size={15} aria-hidden /> : <PanelRightOpen size={15} aria-hidden />}
           </button>
         </div>
         {/* Per agent een eigen Chat (key), zodat sessies van verschillende agents nooit door elkaar lopen. */}
-        <Chat key={agent} agent={agent} agentName={agentName(agent)} conversationId={selected} onConversation={onConversation} hideBar />
+        <Chat key={agent} agent={agent} agentName={agentName(agent)} conversationId={selected} onConversation={onConversation} hideBar filter={find} />
       </section>
 
       {panel && (

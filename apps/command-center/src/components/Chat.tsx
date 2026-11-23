@@ -32,6 +32,9 @@ const STATE_TEXT: Record<string, string> = {
 };
 const DONE = ["COMPLETED", "FAILED", "CANCELLED"];
 
+/** Zoveel berichten toont een lang gesprek eerst (B259); oudere op verzoek. */
+const PAGE_SIZE = 60;
+
 /** Kop van een volledig resultaat (zelfde als assistent::FULL_RESULT in de kern). */
 const FULL_RESULT = "**Volledig resultaat**";
 
@@ -159,7 +162,10 @@ export function Chat({
   conversationId,
   onConversation,
   hideBar = false,
+  filter = "",
 }: {
+  /** Alleen berichten tonen waarin deze tekst staat (zoeken in één sessie, B259). */
+  filter?: string;
   /** Sessie van buitenaf gekozen (B259, werkplek): `null` = nieuwe sessie, weglaten = zelf het laatste gesprek openen. */
   conversationId?: number | null;
   /** Meldt de getoonde sessie (na openen, versturen of verversen); `null` bij een nieuwe, nog lege sessie. */
@@ -662,7 +668,13 @@ export function Chat({
     }
   };
 
-  const shown = compact ? messages.slice(-4) : messages;
+  // Lange gesprekken (B259): eerst de laatste berichten; oudere op verzoek. Zoeken toont alle treffers.
+  const [limit, setLimit] = useState(PAGE_SIZE);
+  useEffect(() => setLimit(PAGE_SIZE), [view?.conversation.id]);
+  const needle = filter.trim().toLowerCase();
+  const found = needle ? messages.filter((m) => m.content.toLowerCase().includes(needle)) : null;
+  const shown = compact ? messages.slice(-4) : found ?? messages.slice(-limit);
+  const hiddenOlder = !compact && !found ? Math.max(0, messages.length - limit) : 0;
   const teamFor = (messageId: number) => (view?.team ?? []).filter((t) => t.message_id === messageId);
   const conversationReports = useMemo(() => collectConversationReports(messages, name), [messages, name]);
   const openFilesPage = useCallback(() => navigate("files"), [navigate]);
@@ -731,6 +743,16 @@ export function Chat({
               </div>
             )}
           </>
+        )}
+        {found && (
+          <p className="muted small-text" role="status">
+            {found.length === 0 ? "Niets gevonden in deze sessie." : found.length === 1 ? "1 bericht gevonden." : `${found.length} berichten gevonden.`}
+          </p>
+        )}
+        {hiddenOlder > 0 && (
+          <button type="button" className="btn ghost small chat-older" onClick={() => setLimit((l) => l + PAGE_SIZE)}>
+            Eerdere berichten tonen ({hiddenOlder})
+          </button>
         )}
         {compact && messages.length > shown.length && (
           <button className="btn ghost small" onClick={() => navigate("workspace")}>

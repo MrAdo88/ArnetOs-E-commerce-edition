@@ -174,4 +174,25 @@ describe("Sessies (B259)", () => {
     await waitFor(async () => expect((await backend.assistantSearch(null, "", false))[0].model_provider).toBe("ollama"));
     expect(conv.id).toBeGreaterThan(0);
   });
+
+  it("lange sessies: eerst de laatste berichten, oudere op verzoek; zoeken binnen één sessie (B259)", async () => {
+    const { backend, side, main, say } = await openSessions();
+    await say("Vraag 0");
+    const [conv] = await backend.assistantSearch(null, "", false);
+    for (let i = 1; i < 40; i++) await backend.assistantAsk("aria", conv.id, `Vraag ${i}`);
+    // Opnieuw openen: 80 berichten, er staan er 60 in beeld.
+    fireEvent.click(side.getByRole("button", { name: /Nieuwe sessie/ }));
+    fireEvent.click(await side.findByRole("button", { name: /Vraag 0/ }));
+    const older = await main.findByRole("button", { name: /Eerdere berichten tonen/ }).catch((e) => { console.log("KNOPPEN", main.getAllByRole("button").map((b) => b.getAttribute("aria-label") ?? b.textContent).join(" | ")); throw e; });
+    expect(older.textContent).toContain("(20)");
+    expect(main.queryAllByText("Vraag 1").filter((e) => e.closest(".chat-msg"))).toHaveLength(0);
+    fireEvent.click(older);
+    await waitFor(() => expect(main.getAllByText("Vraag 1").some((e) => e.closest(".chat-msg"))).toBe(true));
+    expect(main.queryByRole("button", { name: /Eerdere berichten tonen/ })).toBeNull();
+    // Zoeken binnen de sessie toont alle treffers, ook oude.
+    fireEvent.change(main.getByLabelText("Zoek in deze sessie"), { target: { value: "Vraag 3" } });
+    await main.findByText("11 berichten gevonden.");
+    fireEvent.change(main.getByLabelText("Zoek in deze sessie"), { target: { value: "bestaat niet" } });
+    await main.findByText("Niets gevonden in deze sessie.");
+  }, 20000);
 });

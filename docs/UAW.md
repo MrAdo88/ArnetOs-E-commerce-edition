@@ -22,7 +22,7 @@ bouwt op wat er al is. Beslissing: B259.
 | Bijlagen (bestanden, afbeeldingen) in het gesprek | — | ✅ tekst, PDF, Word, Excel, CSV (B259, stap 2); afbeeldingen ❌ (geen beeld-AI in de keten) |
 | Een lopend antwoord stoppen | — | ✅ B259 stap 3: Stop-knop tijdens het schrijven; meeschrijvende lokale AI (Ollama) stopt meteen, bij andere diensten wordt het antwoord niet meer gebruikt |
 | Model per sessie kiezen | per agent en "één model voor alle" | ✅ B259 stap 4 (alleen gekoppelde AI; nooit een stille vervanger) |
-| Zoeken binnen één gesprek, heel lange gesprekken | zoeken over alle sessies ✅; virtualisatie niet | ⚠️ deels |
+| Zoeken binnen één gesprek, heel lange gesprekken | — | ✅ B259 stap 5: zoeken binnen een sessie; lange sessies tonen eerst de laatste 60 berichten (oudere op verzoek) |
 
 ## Gebouwd in B259 (fase 1 en 2, eerste stap)
 
@@ -94,4 +94,5 @@ bouwt op wat er al is. Beslissing: B259.
 1. ~~Bijlagen~~ (gedaan, B259 stap 2; afbeeldingen pas als er een beeld-AI in de keten zit).
 2. ~~Een lopend antwoord stoppen~~ (gedaan, B259 stap 3).
 3. ~~Model per sessie~~ (gedaan, B259 stap 4).
-4. Zoeken binnen een sessie en vlot scrollen bij heel lange gesprekken.
+4. ~~Zoeken binnen een sessie en lange gesprekken~~ (gedaan, B259 stap 5; echte virtualisatie pas als 60-per-keer te traag blijkt).
+5. Afbeeldingen als bijlage zodra er een beeld-AI in de keten zit.
