@@ -4012,3 +4012,6 @@ html[data-kleur="licht"] .rt-code { background: rgba(15, 23, 42, 0.06); }
 .ses-model { max-width: 260px; font-size: 0.8rem; margin-left: 6px; align-self: center; }
 .ses-find { max-width: 200px; font-size: 0.8rem; align-self: center; }
 .chat-older { align-self: center; }
+.ses-main-head { flex-wrap: wrap; row-gap: 6px; }
+.ses-main-head strong { flex: 1 1 160px; min-width: 120px; }
+.ses-main-head .muted { white-space: nowrap; }
