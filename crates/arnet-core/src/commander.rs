@@ -640,6 +640,28 @@ mod tests {
             let ids: Vec<String> = crate::edition::ALL_AGENTS.iter().map(|s| s.to_string()).collect();
             validate_with(&p, &ids).unwrap_or_else(|e| panic!("{id}: {e}"));
         }
+        // ARNET-modellen fase 2 (B266): de productketen. Elke stap gaat naar een agent die het gereedschap
+        // van die stap met zijn standaardrechten mag gebruiken; de keten geeft niemand extra rechten.
+        let keten = all.iter().find(|w| w.id == "ingebouwd:product-naar-concept").unwrap();
+        assert!(keten.available);
+        assert_eq!(keten.fields, vec!["product", "foto", "kenmerken", "prijs"]);
+        for (agent, tool) in [("creative", "studio.foto_bewerken"), ("creative", "studio.opdracht"), ("assistent", "shopify.product_concept")] {
+            let t = werk::TOOLS.iter().find(|t| t.id == tool).unwrap();
+            assert!(crate::agentconfig::permits(&conn, agent, t.category, t.op).unwrap(), "{agent} mag {tool} niet");
+            assert!(keten.plan.steps.iter().any(|s| s.agent == agent && s.description.contains(tool)), "{tool} staat niet bij {agent}");
+        }
+        let mut kv = BTreeMap::new();
+        for (k, v) in [("product", "Winterjas"), ("foto", "/home/ik/Fotos/jas.jpg"), ("kenmerken", "blauw, capuchon"), ("prijs", "79,95")] {
+            kv.insert(k.to_string(), v.to_string());
+        }
+        let gestart = start_workflow(&conn, &paths, &keten.id, &kv).unwrap();
+        assert_eq!(gestart.steps.len(), 3);
+        let stap = |agent: &str| gestart.steps.iter().find(|w| w.agent_id == agent).unwrap_or_else(|| panic!("geen stap voor {agent}: {:?}", gestart.steps.iter().map(|w| (&w.agent_id, &w.title)).collect::<Vec<_>>()));
+        assert!(stap("creative").description.contains("/home/ik/Fotos/jas.jpg") && stap("assistent").description.contains("79,95"));
+        // Het concept wacht tot de foto en de beschrijving klaar zijn; die twee kunnen meteen beginnen.
+        assert_eq!(werk::get(&conn, stap("assistent").id).unwrap().state, werk::BLOCKED);
+        assert_eq!(werk::get(&conn, stap("creative").id).unwrap().state, werk::QUEUED);
+        assert_eq!(werk::get(&conn, stap("marketing").id).unwrap().state, werk::QUEUED);
         let launch = all.iter().find(|w| w.id == "ingebouwd:product-lanceren").unwrap();
         assert!(launch.available);
         assert_eq!(launch.fields, vec!["product"]);

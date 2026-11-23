@@ -297,6 +297,16 @@ pub fn list(grants: &[Grant], raw: &str) -> Result<String, String> {
     Ok(if out.is_empty() { "Lege map".into() } else { out.join("\n") })
 }
 
+/// Het echte pad van een bestaand bestand binnen een vrijgegeven map (alleen lezen). Zelfde controles als
+/// `info` en `read`: volledig pad, geen `..`, binnen een vrijgegeven map, geen sleutel- of wachtwoordbestand.
+pub fn readable_file(grants: &[Grant], raw: &str) -> Result<PathBuf, String> {
+    let (real, _) = resolve(grants, raw, false)?;
+    if !std::fs::metadata(&real).map(|m| m.is_file()).unwrap_or(false) {
+        return Err("Bestand bestaat niet".into());
+    }
+    Ok(real)
+}
+
 pub fn info(grants: &[Grant], raw: &str) -> Result<String, String> {
     let (real, root) = resolve(grants, raw, false)?;
     let meta = std::fs::metadata(&real).map_err(|_| "Bestand of map bestaat niet".to_string())?;
