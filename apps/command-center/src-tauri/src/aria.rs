@@ -140,9 +140,14 @@ pub fn computer_control_support() -> Result<(), String> {
         arnet_core::bediening::sluit_aan(Some(Box::new(crate::bediening_linux::X11)));
         Ok(())
     }
-    #[cfg(not(target_os = "linux"))]
+    #[cfg(target_os = "windows")]
     {
-        Err("Bediening met muis en toetsenbord is nu alleen gebouwd voor Linux (X11); Windows en macOS volgen".into())
+        arnet_core::bediening::sluit_aan(Some(Box::new(crate::bediening_windows::Windows)));
+        Ok(())
+    }
+    #[cfg(not(any(target_os = "linux", target_os = "windows")))]
+    {
+        Err("Bediening met muis en toetsenbord is nu gebouwd voor Windows en Linux (X11); macOS volgt".into())
     }
 }
 

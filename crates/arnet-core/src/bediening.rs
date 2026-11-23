@@ -168,7 +168,7 @@ fn verboden_venster(v: &Venster) -> Option<&'static str> {
     if app.contains("arnet") || titel.contains("arnet") {
         return Some("ARNET zelf wordt nooit door een agent bediend");
     }
-    let gevoelig = ["wachtwoord", "password", "authenticat", "verificatie vereist", "polkit", "sudo", "beheerder", "administrator", "gebruikersaccountbeheer", "user account control", "sleutelhanger", "keychain", "keyring", "aanmelden", "sign in", "log in", "inloggen"];
+    let gevoelig = ["wachtwoord", "password", "authenticat", "verificatie vereist", "polkit", "sudo", "beheerder", "administrator", "gebruikersaccountbeheer", "user account control", "windows-beveiliging", "windows security", "credential", "sleutelhanger", "keychain", "keyring", "aanmelden", "sign in", "log in", "inloggen"];
     if gevoelig.iter().any(|w| app.contains(w) || titel.contains(w)) {
         return Some("Een venster dat om een wachtwoord, inlog of beheerdersrechten vraagt wordt nooit door een agent bediend");
     }

@@ -100,8 +100,8 @@ name = "arnet-command-center"
 version = "1.0.0"
 dependencies = [
  "arnet-core",
+ "arnet-scherm",
  "base64 0.22.1",
- "enigo",
  "png 0.17.16",
  "rusqlite",
  "serde",
@@ -154,6 +154,15 @@ dependencies = [
  "webpki-roots 1.0.10",
  "windows-sys 0.59.0",
  "zip",
+]
+
+[[package]]
+name = "arnet-scherm"
+version = "1.0.0"
+dependencies = [
+ "enigo",
+ "png 0.17.16",
+ "windows-sys 0.61.2",
 ]
 
 [[package]]
