@@ -1,4 +1,4 @@
-//! ARNET-modellen fase 1 (B264): de rollen klein/midden/groot met ECHTE lokale modellen (Ollama).
+//! ARNET-modellen fase 1 (B265): de rollen klein/midden/groot met ECHTE lokale modellen (Ollama).
 //!
 //! Draaien (gratis, lokaal; er wordt niets betaald en niets naar buiten verstuurd):
 //!

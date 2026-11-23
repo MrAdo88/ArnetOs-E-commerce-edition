@@ -897,16 +897,17 @@ function ComputerAccessCard() {
     <section className="card stack" role="region" aria-label="Computertoegang">
       <h3>Computertoegang</h3>
       <p>
-        Hier kies je in welke mappen op deze computer je agents mogen werken. Zonder vrijgegeven map komen ze nergens. <b>Lezen</b> mag meteen in een vrijgegeven map. <b>Wijzigen</b> kan alleen
+        Hier zie en beheer je in welke mappen op deze computer je agents mogen werken. Zonder vrijgegeven map komen ze nergens. Heeft een agent een map nodig, dan vraagt hij dat in het
+        gesprek met ARIA en keur jij het daar goed of af; je kunt een map ook hier zelf vrijgeven. <b>Lezen</b> mag meteen in een vrijgegeven map. <b>Wijzigen</b> kan alleen
         als je dat per map aanzet, en dan vraagt ARNET je nog steeds om goedkeuring voor elke wijziging. Er wordt niets stil overschreven of gewist: van een bestand dat verandert of verdwijnt
         bewaart ARNET een reservekopie.
       </p>
       {folders.length === 0 ? (
         <p className="muted">Er is nog geen map vrijgegeven.</p>
       ) : (
-        <ul aria-label="Vrijgegeven mappen">
+        <ul aria-label="Vrijgegeven mappen" className="ca-rows">
           {folders.map((f) => (
-            <li key={f.path} className="row">
+            <li key={f.path}>
               <code>{f.path}</code>
               <label className="check">
                 <input
@@ -984,9 +985,9 @@ function ComputerAccessCard() {
         {backups.length === 0 ? (
           <p className="muted">Er zijn nog geen reservekopieën. Die komen er zodra een agent, met jouw goedkeuring, een bestand wijzigt of verwijdert.</p>
         ) : (
-          <ul aria-label="Reservekopieën">
+          <ul aria-label="Reservekopieën" className="ca-rows two">
             {backups.map((b) => (
-              <li key={b.name} className="row">
+              <li key={b.name}>
                 <span>
                   <code>{b.original}</code> <span className="muted">({b.made_at})</span>
                 </span>
@@ -2612,6 +2613,8 @@ export function SettingsPage() {
       </Sec>
       <Sec id="aria">
         <AriaActionsCard />
+      </Sec>
+      <Sec id="computer">
         <ComputerAccessCard />
         <AriaCapabilitiesCard />
         <AriaHistoryCard />

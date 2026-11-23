@@ -1,6 +1,6 @@
 # ARNET-modellen: voortgang
 
-**Eerst lezen bij elke sessie over de eigen modellen.** Bijgewerkt: 2026-11-23 (B264).
+**Eerst lezen bij elke sessie over de eigen modellen.** Bijgewerkt: 2026-11-23 (B265).
 
 ## Wat het is (eerlijke definitie)
 
@@ -56,7 +56,7 @@ De rollen worden nu gevuld met **bestaande open modellen** die de gebruiker zelf
   redeneerlus (`reasoning_loop.rs`).
 - **In de echte app geverifieerd:** niets (zie `docs/harness/PROGRESS.md`).
 
-## Fase 1: wat is gebouwd (B264)
+## Fase 1: wat is gebouwd (B265)
 
 - `modelkeuze.rs`: `Rol` (klein/midden/groot), `rol()` (zelfde grenzen als de bestaande keuze), `Rollen` en
   `kies_met_rollen`. Voor een agent met Ollama-model "auto" gaat het model dat de gebruiker voor de rol heeft
