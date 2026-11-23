@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
-import { ArrowDown, FileText, MessageSquarePlus, SendHorizontal, Trash2 } from "lucide-react";
+import { ArrowDown, Check, Copy, FileText, MessageSquarePlus, Pencil, RotateCcw, SendHorizontal, Trash2 } from "lucide-react";
 import { useApp } from "../App";
 import { errorText, type Backend } from "../lib/api";
 import type { AriaTargets, AssistantConversation, AssistantMessage, AssistantTeamTask, AssistantView } from "../lib/types";
@@ -9,6 +9,7 @@ import type { AriaItem } from "../lib/types";
 import { parseN8nDraftRequest } from "../lib/n8nDraft";
 import { PAGES } from "../lib/navigatie";
 import { useT } from "../i18n";
+import { formatDateTime } from "../lib/format";
 import { WorkProgress } from "./WorkProgress";
 import { AgentAvatar } from "./AgentAvatar";
 import { SentenceStream } from "../lib/sentences";
@@ -155,7 +156,16 @@ export function Chat({
   rail = false,
   injected,
   onAnswer,
+  conversationId,
+  onConversation,
+  hideBar = false,
 }: {
+  /** Sessie van buitenaf gekozen (B257, werkplek): `null` = nieuwe sessie, weglaten = zelf het laatste gesprek openen. */
+  conversationId?: number | null;
+  /** Meldt de getoonde sessie (na openen, versturen of verversen); `null` bij een nieuwe, nog lege sessie. */
+  onConversation?: (view: AssistantView | null) => void;
+  /** De werkplek beheert de sessies zelf: de keuzebalk boven het gesprek niet tonen. */
+  hideBar?: boolean;
   /** Gesproken vraag (B83): wordt meteen verstuurd; nonce maakt elke vraag uniek. */
   /** Tekst van buiten het invoervak: gesproken (voice, antwoord wordt voorgelezen) of getypt in de Live Shell. */
   injected?: { text: string; nonce: number; voice?: boolean } | null;
@@ -236,6 +246,10 @@ export function Chat({
   useEffect(() => {
     if (loaded.current) return;
     loaded.current = true;
+    if (conversationId !== undefined) {
+      void refreshList().catch(() => undefined);
+      return;
+    }
     const req = ++viewReqRef.current;
     refreshList()
       .then((l) => {
@@ -539,6 +553,51 @@ export function Chat({
     }
   };
 
+  // Werkplek (B257): de gekozen sessie volgen. Een sessie die hier net is aangemaakt, is al open.
+  useEffect(() => {
+    if (conversationId === undefined) return;
+    if (conversationId === null) {
+      if (activeConvIdRef.current !== null) startNew();
+    } else if (conversationId !== activeConvIdRef.current || !view) {
+      void open(conversationId);
+    }
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [conversationId]);
+  const onConversationRef = useRef(onConversation);
+  onConversationRef.current = onConversation;
+  useEffect(() => onConversationRef.current?.(view), [view]);
+
+  // Berichtacties (B257): kopiëren, bewerken en opnieuw sturen, opnieuw genereren.
+  const [copied, setCopied] = useState<number | null>(null);
+  const [editing, setEditing] = useState<{ id: number; text: string } | null>(null);
+  const copy = async (id: number, content: string) => {
+    try {
+      await navigator.clipboard.writeText(content);
+      setCopied(id);
+      setTimeout(() => setCopied((c) => (c === id ? null : c)), 1500);
+    } catch {
+      setError("Kopiëren lukt hier niet (geen toegang tot het klembord)");
+    }
+  };
+  /** Terug naar je eigen bericht en (aangepast) opnieuw sturen; antwoorden daarna verdwijnen uit de sessie. */
+  const resend = async (messageId: number, newText: string) => {
+    if (!view || pending !== null || sendingRef.current) return;
+    const t = newText.trim();
+    if (!t) return;
+    const id = view.conversation.id;
+    try {
+      await backend.assistantRewind(id, messageId);
+      const v = await backend.assistantView(id);
+      if (activeConvIdRef.current === id) setView(v);
+      setEditing(null);
+      await sendRef.current(t);
+    } catch (e) {
+      setError(errorText(e));
+    }
+  };
+  const lastUser = [...(view?.messages ?? [])].reverse().find((m) => m.role === "gebruiker");
+  const lastMessage = view?.messages[view.messages.length - 1];
+
   const remove = async () => {
     if (!view) return;
     const targetId = view.conversation.id;
@@ -562,7 +621,7 @@ export function Chat({
 
   return (
     <div className={`chat${compact ? " compact" : ""}${rail ? " in-rail" : ""}`} role="region" aria-label={`Gesprek met ${name}`}>
-      {!compact && (
+      {!compact && !hideBar && (
         <div className="chat-bar">
           <select aria-label="Eerdere gesprekken" value={view?.conversation.id ?? ""} onChange={(e) => (e.target.value ? void open(Number(e.target.value)) : startNew())}>
             <option value="">Nieuw gesprek</option>
@@ -629,8 +688,52 @@ export function Chat({
         {shown.map((m) => (
           <div key={m.id} className={`chat-msg ${m.role === "gebruiker" ? "user" : "bot"}`}>
             <div className="chat-bubble" aria-label={m.role === "gebruiker" ? "Jij" : name}>
-              {m.role === "gebruiker" ? <p>{m.content}</p> : <BotText text={m.content} backend={backend} onOpenFiles={openFilesPage} />}
+              {editing?.id === m.id ? (
+                <form
+                  className="chat-edit"
+                  onSubmit={(e) => {
+                    e.preventDefault();
+                    void resend(m.id, editing.text);
+                  }}
+                >
+                  <textarea aria-label="Bericht bewerken" value={editing.text} rows={3} onChange={(e) => setEditing({ id: m.id, text: e.target.value })} />
+                  <div className="chat-edit-actions">
+                    <button type="button" className="btn ghost small" onClick={() => setEditing(null)}>
+                      Annuleren
+                    </button>
+                    <button type="submit" className="btn small" disabled={!editing.text.trim() || pending !== null}>
+                      Opnieuw sturen
+                    </button>
+                  </div>
+                </form>
+              ) : m.role === "gebruiker" ? (
+                <p>{m.content}</p>
+              ) : (
+                <BotText text={m.content} backend={backend} onOpenFiles={openFilesPage} />
+              )}
+              {m.created_at && !compact && !rail && (
+                <time className="chat-time" dateTime={m.created_at}>
+                  {formatDateTime(m.created_at)}
+                </time>
+              )}
             </div>
+            {!compact && editing?.id !== m.id && (
+              <div className="chat-msg-actions" role="group" aria-label="Berichtacties">
+                <button type="button" className="icon-btn small" onClick={() => void copy(m.id, m.content)} aria-label="Bericht kopiëren" title="Kopiëren">
+                  {copied === m.id ? <Check size={13} aria-hidden /> : <Copy size={13} aria-hidden />}
+                </button>
+                {m.role === "gebruiker" && (
+                  <button type="button" className="icon-btn small" disabled={pending !== null} onClick={() => setEditing({ id: m.id, text: m.content })} aria-label="Bewerken en opnieuw sturen" title="Bewerken">
+                    <Pencil size={13} aria-hidden />
+                  </button>
+                )}
+                {m.role === "assistent" && lastMessage?.id === m.id && lastUser && (
+                  <button type="button" className="icon-btn small" disabled={pending !== null} onClick={() => void resend(lastUser.id, lastUser.content)} aria-label="Opnieuw genereren" title="Opnieuw genereren">
+                    <RotateCcw size={13} aria-hidden />
+                  </button>
+                )}
+              </div>
+            )}
             {m.role === "assistent" && teamFor(m.id).length > 0 && <TeamCard tasks={teamFor(m.id)} />}
           </div>
         ))}

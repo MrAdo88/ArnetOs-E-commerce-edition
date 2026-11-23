@@ -50,6 +50,7 @@ import { Stream } from "./pages/Stream";
 import { Launcher } from "./pages/Launcher";
 import { Projects } from "./pages/Projects";
 import { Workspace } from "./pages/Workspace";
+import { Sessions } from "./pages/Sessions";
 import { Automations } from "./pages/Automations";
 import { Files } from "./pages/Files";
 import { Downloads } from "./pages/Downloads";
@@ -439,6 +440,7 @@ export function App({ backend = defaultBackend }: { backend?: Backend }) {
               {page === "dashboard" && <Dashboard />}
             {page === "team" && <MyTeam />}
             {page === "workspace" && <Workspace />}
+            {page === "sessies" && <Sessions />}
             {page === "automations" && <Automations />}
             {page === "files" && <Files />}
             {page === "downloads" && <Downloads />}

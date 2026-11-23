@@ -3357,6 +3357,10 @@ export interface AssistantConversation {
   title: string;
   created_at: string;
   updated_at: string;
+  /** Vastgepind bovenaan de sessielijst (B257). */
+  pinned?: boolean;
+  /** Gearchiveerd: niet in de gewone lijst, wel te zoeken (B257). */
+  archived?: boolean;
 }
 export interface AssistantMessage {
   id: number;

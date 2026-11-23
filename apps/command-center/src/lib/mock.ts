@@ -1305,7 +1305,8 @@ export function createMockBackend(
   const mockOrganizations = (): AccountOrganization[] => [{ id: "demo-org", name: "Voorbeeld Winkel", role: "owner" }];
   let stop: EmergencyStop = { active: false, since: null, reason: null };
   // Assistent (B80): gesprekken in het geheugen van de demo.
-  const conversations: { id: number; agent_id: string; title: string; created_at: string; updated_at: string }[] = [];
+  const conversations: { id: number; agent_id: string; title: string; created_at: string; updated_at: string; pinned: boolean; archived: boolean }[] = [];
+  let conversationSeq = 0;
   const convMessages: { id: number; conversation_id: number; role: "gebruiker" | "assistent"; content: string; created_at: string }[] = [];
   const convWork: { conversation_id: number; message_id: number; work_id: number; reported?: number }[] = [];
   const savedReports: { path: string; name: string; folder: string; size: number; modified: string }[] = [];
@@ -6867,13 +6868,14 @@ export function createMockBackend(
       const speaker = agent === "aria" ? null : agents.find((a) => a.id === agent);
       if (agent !== "aria" && !speaker) throw `Onbekende agent: ${agent}`;
       if (!conv) {
-        conv = { id: conversations.length + 1, agent_id: agent, title: t.length > 60 ? `${t.slice(0, 60)}…` : t, created_at: now(), updated_at: now() };
+        conv = { id: ++conversationSeq, agent_id: agent, title: t.length > 60 ? `${t.slice(0, 60)}…` : t, created_at: now(), updated_at: now(), pinned: false, archived: false };
         conversations.push(conv);
       }
       const add = (role: "gebruiker" | "assistent", content: string) => {
         const m = { id: ++messageSeq, conversation_id: conv!.id, role, content, created_at: now() };
         convMessages.push(m);
         conv!.updated_at = m.created_at;
+        conv!.archived = false;
         return m.id;
       };
       add("gebruiker", t);
@@ -6904,7 +6906,7 @@ export function createMockBackend(
       return api.assistantView(conv.id);
     },
     async assistantConversations(agent) {
-      return conversations.filter((c) => !agent || c.agent_id === agent).sort((a, b) => b.updated_at.localeCompare(a.updated_at) || b.id - a.id).map((c) => ({ ...c }));
+      return conversations.filter((c) => (!agent || c.agent_id === agent) && !c.archived).sort((a, b) => b.updated_at.localeCompare(a.updated_at) || b.id - a.id).map((c) => ({ ...c }));
     },
     async assistantView(id) {
       const conv = conversations.find((c) => c.id === id);
@@ -6925,6 +6927,59 @@ export function createMockBackend(
       for (let i = convMessages.length - 1; i >= 0; i--) if (convMessages[i].conversation_id === id) convMessages.splice(i, 1);
       for (let i = convWork.length - 1; i >= 0; i--) if (convWork[i].conversation_id === id) convWork.splice(i, 1);
       append("Gesprek gewist", `#${id} ${conv.title}`);
+    },
+    // Sessiebeheer (B257): dezelfde regels als assistent.rs (search/rename/set_pinned/set_archived/duplicate/rewind).
+    async assistantSearch(agent, query, archived) {
+      const q = query.trim().toLowerCase();
+      return conversations
+        .filter((c) => (!agent || c.agent_id === agent) && c.archived === archived)
+        .filter((c) => !q || c.title.toLowerCase().includes(q) || convMessages.some((m) => m.conversation_id === c.id && m.content.toLowerCase().includes(q)))
+        .sort((a, b) => Number(b.pinned) - Number(a.pinned) || b.updated_at.localeCompare(a.updated_at) || b.id - a.id)
+        .map((c) => ({ ...c }));
+    },
+    async assistantRename(id, title) {
+      const conv = conversations.find((c) => c.id === id);
+      if (!conv) throw "Dit gesprek bestaat niet (meer)";
+      const t = title.split(/\s+/).filter(Boolean).join(" ");
+      if (!t) throw "Geef de sessie een naam";
+      append("Sessie hernoemd", `#${id} ${conv.title} → ${t.slice(0, 120)}`);
+      conv.title = [...t].slice(0, 120).join("");
+      return { ...conv };
+    },
+    async assistantSetPinned(id, pinned) {
+      const conv = conversations.find((c) => c.id === id);
+      if (!conv) throw "Dit gesprek bestaat niet (meer)";
+      conv.pinned = pinned;
+      return { ...conv };
+    },
+    async assistantSetArchived(id, archived) {
+      const conv = conversations.find((c) => c.id === id);
+      if (!conv) throw "Dit gesprek bestaat niet (meer)";
+      conv.archived = archived;
+      if (archived) conv.pinned = false;
+      append(archived ? "Sessie gearchiveerd" : "Sessie teruggehaald", `#${id} ${conv.title}`);
+      return { ...conv };
+    },
+    async assistantDuplicate(id) {
+      const conv = conversations.find((c) => c.id === id);
+      if (!conv) throw "Dit gesprek bestaat niet (meer)";
+      const copy = { ...conv, id: ++conversationSeq, title: [...`Kopie van ${conv.title}`].slice(0, 120).join(""), created_at: now(), updated_at: now(), pinned: false, archived: false };
+      conversations.push(copy);
+      for (const m of convMessages.filter((x) => x.conversation_id === id)) convMessages.push({ ...m, id: ++messageSeq, conversation_id: copy.id });
+      append("Sessie gekopieerd", `#${id} → #${copy.id} ${copy.title}`);
+      return api.assistantView(copy.id);
+    },
+    async assistantRewind(id, messageId) {
+      const conv = conversations.find((c) => c.id === id);
+      if (!conv) throw "Dit gesprek bestaat niet (meer)";
+      const msg = convMessages.find((m) => m.id === messageId && m.conversation_id === id);
+      if (!msg) throw "Dit bericht staat niet (meer) in deze sessie";
+      if (msg.role !== "gebruiker") throw "Alleen je eigen bericht kun je bewerken of opnieuw sturen";
+      for (let i = convMessages.length - 1; i >= 0; i--) if (convMessages[i].conversation_id === id && convMessages[i].id >= messageId) convMessages.splice(i, 1);
+      for (let i = convWork.length - 1; i >= 0; i--) if (convWork[i].conversation_id === id && convWork[i].message_id >= messageId) convWork.splice(i, 1);
+      conv.updated_at = now();
+      append("Sessie teruggezet", `#${id} vanaf bericht #${messageId}`);
+      return msg.content;
     },
     async commandInterpret(text) {
       if (stop.active) throw "Noodstop actief: de opdrachtbalk is gepauzeerd";

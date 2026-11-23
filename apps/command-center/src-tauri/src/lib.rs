@@ -1959,6 +1959,43 @@ async fn assistant_delete(id: i64) -> Result<(), String> {
     blocking(move || arnet_core::assistent::delete(&db::open(&p)?, &p, id)).await
 }
 
+// Sessiebeheer (B257, Universal Agent Workspace): bestaande gesprekken als sessies.
+#[tauri::command]
+async fn assistant_search(agent: Option<String>, query: String, archived: bool) -> Result<Vec<arnet_core::assistent::Conversation>, String> {
+    let p = paths()?;
+    blocking(move || arnet_core::assistent::search(&db::open(&p)?, agent.as_deref(), &query, archived)).await
+}
+
+#[tauri::command]
+async fn assistant_rename(id: i64, title: String) -> Result<arnet_core::assistent::Conversation, String> {
+    let p = paths()?;
+    blocking(move || arnet_core::assistent::rename(&db::open(&p)?, &p, id, &title)).await
+}
+
+#[tauri::command]
+async fn assistant_set_pinned(id: i64, pinned: bool) -> Result<arnet_core::assistent::Conversation, String> {
+    let p = paths()?;
+    blocking(move || arnet_core::assistent::set_pinned(&db::open(&p)?, id, pinned)).await
+}
+
+#[tauri::command]
+async fn assistant_set_archived(id: i64, archived: bool) -> Result<arnet_core::assistent::Conversation, String> {
+    let p = paths()?;
+    blocking(move || arnet_core::assistent::set_archived(&db::open(&p)?, &p, id, archived)).await
+}
+
+#[tauri::command]
+async fn assistant_duplicate(id: i64) -> Result<arnet_core::assistent::ConversationView, String> {
+    let p = paths()?;
+    blocking(move || arnet_core::assistent::duplicate(&db::open(&p)?, &p, id)).await
+}
+
+#[tauri::command]
+async fn assistant_rewind(id: i64, message_id: i64) -> Result<String, String> {
+    let p = paths()?;
+    blocking(move || arnet_core::assistent::rewind(&db::open(&p)?, &p, id, message_id)).await
+}
+
 /// Opdrachtbalk, stap 1: de AI laten begrijpen wat er moet gebeuren (verandert niets).
 #[tauri::command]
 async fn command_interpret(text: String) -> Result<CommandProposal, String> {
@@ -2955,6 +2992,12 @@ pub fn run() {
             assistant_conversations,
             assistant_view,
             assistant_delete,
+            assistant_search,
+            assistant_rename,
+            assistant_set_pinned,
+            assistant_set_archived,
+            assistant_duplicate,
+            assistant_rewind,
             command_execute,
             dropship_products,
             dropship_orders,

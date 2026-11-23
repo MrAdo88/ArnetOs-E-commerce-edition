@@ -1,0 +1,123 @@
+// Sessies (B257, Universal Agent Workspace) tegen de demo-backend: dezelfde regels als assistent.rs.
+import { afterEach, describe, expect, it, vi } from "vitest";
+import { cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
+import { App } from "../App";
+import { createMockBackend } from "../lib/api";
+
+afterEach(() => {
+  cleanup();
+  vi.unstubAllGlobals();
+});
+
+async function openSessions() {
+  const backend = createMockBackend();
+  render(<App backend={backend} />);
+  await screen.findByText("Systeemstatus");
+  const menu = screen.getByRole("navigation", { name: "Hoofdmenu" });
+  fireEvent.click(within(menu).getAllByRole("button", { name: /^Agents/ })[0]);
+  fireEvent.click(within(menu).getAllByRole("button", { name: /^Sessies/ }).at(-1)!);
+  const side = within(await screen.findByRole("complementary", { name: "Sessies" }));
+  const main = within(screen.getByRole("region", { name: "Gesprek" }));
+  const say = async (text: string) => {
+    fireEvent.change(main.getByLabelText(/^Bericht aan/), { target: { value: text } });
+    fireEvent.click(main.getByRole("button", { name: "Bericht versturen" }));
+    await waitFor(() => expect(main.getAllByText(text).some((e) => e.closest(".chat-msg"))).toBe(true));
+    await waitFor(() => expect((main.getByLabelText(/^Bericht aan/) as HTMLTextAreaElement).disabled).toBe(false));
+  };
+  return { backend, side, main, say };
+}
+
+describe("Sessies (B257)", () => {
+  it("nieuwe sessies, wisselen zonder menging, hernoemen, vastpinnen, zoeken, archiveren, kopiëren en wissen", async () => {
+    const { backend, side, main, say } = await openSessions();
+    await say("Hoe staat de voorraad?");
+    await side.findByRole("button", { name: /Hoe staat de voorraad\?/ });
+    // Tweede sessie: het eerste gesprek is niet zichtbaar.
+    fireEvent.click(side.getByRole("button", { name: /Nieuwe sessie/ }));
+    await waitFor(() => expect(main.queryByText("Hoe staat de voorraad?")).toBeNull());
+    await say("Bedenk een slogan");
+    await side.findByRole("button", { name: /Bedenk een slogan/ });
+    // Terug naar de eerste: alleen die berichten.
+    fireEvent.click(side.getByRole("button", { name: /Hoe staat de voorraad\?/ }));
+    await main.findByText("Hoe staat de voorraad?");
+    expect(main.queryByText("Bedenk een slogan")).toBeNull();
+
+    // Hernoemen.
+    const first = (await backend.assistantSearch(null, "voorraad", false))[0];
+    const item = () => within(side.getByRole("group", { name: `Acties voor ${first.title}` }).closest("li") as HTMLElement);
+    fireEvent.click(item().getByRole("button", { name: "Hernoemen" }));
+    fireEvent.change(side.getByLabelText("Nieuwe naam"), { target: { value: "Voorraad juni" } });
+    fireEvent.click(side.getByRole("button", { name: "Opslaan" }));
+    await side.findByRole("button", { name: /Voorraad juni/ });
+    first.title = "Voorraad juni";
+
+    // Vastpinnen: komt bovenaan onder "Vastgepind".
+    fireEvent.click(item().getByRole("button", { name: "Vastpinnen" }));
+    await side.findByText("Vastgepind");
+    expect((await backend.assistantSearch(null, "", false))[0].pinned).toBe(true);
+
+    // Zoeken op berichttekst.
+    fireEvent.change(side.getByLabelText("Zoek in sessies"), { target: { value: "slogan" } });
+    await waitFor(() => expect(side.queryByRole("button", { name: /Voorraad juni/ })).toBeNull());
+    side.getByRole("button", { name: /Bedenk een slogan/ });
+    fireEvent.change(side.getByLabelText("Zoek in sessies"), { target: { value: "" } });
+    await side.findByRole("button", { name: /Voorraad juni/ });
+
+    // Archiveren: weg uit Actief, wel in Archief, en terug te halen.
+    fireEvent.click(item().getByRole("button", { name: "Archiveren" }));
+    await waitFor(() => expect(side.queryByRole("button", { name: /Voorraad juni/ })).toBeNull());
+    fireEvent.click(side.getByRole("tab", { name: "Archief" }));
+    await side.findByRole("button", { name: /Voorraad juni/ });
+    fireEvent.click(item().getByRole("button", { name: "Terughalen" }));
+    await waitFor(() => expect(side.queryByRole("button", { name: /Voorraad juni/ })).toBeNull());
+    fireEvent.click(side.getByRole("tab", { name: "Actief" }));
+    await side.findByRole("button", { name: /Voorraad juni/ });
+
+    // Kopiëren: een nieuwe sessie met dezelfde berichten.
+    fireEvent.click(item().getByRole("button", { name: "Sessie kopiëren" }));
+    await side.findByRole("button", { name: /Kopie van Voorraad juni/ });
+    await main.findByText("Hoe staat de voorraad?");
+
+    // Wissen vraagt eerst bevestiging.
+    fireEvent.click(item().getByRole("button", { name: "Sessie wissen" }));
+    expect(await backend.assistantSearch(null, "Voorraad juni", false)).not.toHaveLength(0);
+    fireEvent.click(side.getByRole("button", { name: "Ja, wissen" }));
+    await waitFor(() => expect(side.queryByRole("button", { name: /^📌? ?Voorraad juni/ })).toBeNull());
+    const left = await backend.assistantSearch(null, "", false);
+    expect(left.map((c) => c.title).sort()).toEqual(["Bedenk een slogan", "Kopie van Voorraad juni"]);
+  });
+
+  it("berichtacties: kopiëren, bewerken en opnieuw sturen, opnieuw genereren", async () => {
+    const writeText = vi.fn(async () => undefined);
+    vi.stubGlobal("navigator", { ...navigator, clipboard: { writeText } });
+    const { backend, main, say } = await openSessions();
+    await say("Eerste vraag");
+    const user = () => main.getAllByText("Eerste vraag").map((e) => e.closest(".chat-msg")).find(Boolean) as HTMLElement;
+    fireEvent.click(within(user()).getByRole("button", { name: "Bericht kopiëren" }));
+    await waitFor(() => expect(writeText).toHaveBeenCalledWith("Eerste vraag"));
+
+    // Bewerken: oude vraag en antwoord verdwijnen, de nieuwe vraag krijgt een nieuw antwoord.
+    fireEvent.click(within(user()).getByRole("button", { name: "Bewerken en opnieuw sturen" }));
+    fireEvent.change(main.getByLabelText("Bericht bewerken"), { target: { value: "Aangepaste vraag" } });
+    fireEvent.click(main.getByRole("button", { name: "Opnieuw sturen" }));
+    await main.findByText("Aangepaste vraag");
+    await waitFor(() => expect(main.queryAllByText("Eerste vraag").filter((e) => e.closest(".chat-msg"))).toHaveLength(0));
+    const [conv] = await backend.assistantSearch(null, "", false);
+    await waitFor(async () => {
+      const v = await backend.assistantView(conv.id);
+      expect(v.messages.map((m) => m.role)).toEqual(["gebruiker", "assistent"]);
+      expect(v.messages[0].content).toBe("Aangepaste vraag");
+    });
+
+    // Opnieuw genereren: dezelfde vraag, één nieuw antwoord (geen dubbel).
+    const before = (await backend.assistantView(conv.id)).messages.at(-1)!.id;
+    await waitFor(() => expect(main.getByRole("button", { name: "Opnieuw genereren" }).hasAttribute("disabled")).toBe(false));
+    fireEvent.click(main.getByRole("button", { name: "Opnieuw genereren" }));
+    await waitFor(async () => {
+      const v = await backend.assistantView(conv.id);
+      expect(v.messages.map((m) => m.role)).toEqual(["gebruiker", "assistent"]);
+      expect(v.messages.at(-1)!.id).not.toBe(before);
+    });
+    expect(main.getAllByText("Aangepaste vraag").filter((e) => e.closest(".chat-msg"))).toHaveLength(1);
+  });
+});

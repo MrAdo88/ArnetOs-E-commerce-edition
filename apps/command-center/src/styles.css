@@ -3948,3 +3948,58 @@ html[data-kleur="licht"] .rt-code { background: rgba(15, 23, 42, 0.06); }
   .rail-voice .kitt-house { height: 24px; min-height: 0; }
   .shell.with-rail > .rail .rail-scroll, .rail.drawer .rail-scroll { min-height: 252px; }
 }
+
+/* B257 (Universal Agent Workspace): berichtacties en de pagina Sessies. */
+.chat-time { display: block; margin-top: 4px; font-size: 0.72rem; opacity: 0.65; }
+.chat-msg-actions { display: flex; gap: 2px; opacity: 0; transition: opacity 0.15s; }
+.chat-msg:hover .chat-msg-actions, .chat-msg-actions:focus-within { opacity: 1; }
+@media (hover: none) { .chat-msg-actions { opacity: 1; } }
+.chat-edit { display: flex; flex-direction: column; gap: 6px; min-width: min(420px, 70vw); }
+.chat-edit textarea { width: 100%; resize: vertical; font: inherit; border-radius: 10px; padding: 8px; border: 1px solid var(--border); background: var(--surface); color: var(--text); }
+.chat-edit-actions { display: flex; gap: 6px; justify-content: flex-end; }
+
+.sessions-wrap { container-type: inline-size; }
+.sessions { display: grid; grid-template-columns: 250px minmax(0, 1fr) 300px; gap: 12px; height: calc(100vh - 300px); min-height: 440px; }
+.sessions.no-panel { grid-template-columns: 250px minmax(0, 1fr); }
+.ses-side, .ses-main, .ses-panel { background: var(--surface); border: 1px solid var(--border); border-radius: var(--radius); min-height: 0; }
+.ses-side, .ses-panel { padding: 12px; overflow-y: auto; display: flex; flex-direction: column; gap: 8px; }
+.ses-main { display: flex; flex-direction: column; overflow: hidden; }
+.ses-main > .chat { flex: 1; min-height: 0; }
+.ses-main-head { display: flex; align-items: baseline; gap: 8px; padding: 10px 14px; border-bottom: 1px solid var(--border); }
+.ses-main-head strong { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.ses-panel-toggle { margin-left: auto; align-self: center; }
+.ses-new { display: flex; flex-direction: column; gap: 6px; }
+.ses-new select { width: 100%; }
+.ses-search { display: flex; align-items: center; gap: 6px; border: 1px solid var(--border); border-radius: 10px; padding: 4px 8px; color: var(--muted); }
+.ses-search input { flex: 1; border: 0; background: transparent; color: var(--text); outline: none; min-width: 0; }
+.ses-tabs { display: flex; gap: 4px; }
+.ses-tabs button { flex: 1; border: 1px solid var(--border); background: transparent; color: var(--muted); border-radius: 8px; padding: 4px; cursor: pointer; }
+.ses-tabs button.on { color: var(--text); border-color: rgba(var(--violet-rgb), 0.6); background: rgba(var(--violet-rgb), 0.12); }
+.ses-head { font-size: 0.72rem; text-transform: uppercase; letter-spacing: 0.06em; color: var(--muted); margin: 6px 0 0; }
+.ses-list, .ses-work { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: 4px; }
+.ses-item { border-radius: 10px; padding: 6px 8px; border: 1px solid transparent; }
+.ses-item:hover { background: var(--surface-2); }
+.ses-item.on { border-color: rgba(var(--violet-rgb), 0.55); background: rgba(var(--violet-rgb), 0.1); }
+.ses-open { display: flex; flex-direction: column; align-items: flex-start; gap: 2px; width: 100%; background: none; border: 0; color: var(--text); text-align: left; cursor: pointer; padding: 0; }
+.ses-title { font-weight: 600; font-size: 0.88rem; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; max-width: 100%; }
+.ses-meta { font-size: 0.72rem; color: var(--muted); }
+.ses-actions { display: flex; gap: 2px; margin-top: 2px; opacity: 0; transition: opacity 0.15s; }
+.ses-item:hover .ses-actions, .ses-item.on .ses-actions, .ses-actions:focus-within { opacity: 1; }
+@media (hover: none) { .ses-actions { opacity: 1; } }
+.ses-confirm { display: flex; align-items: center; gap: 6px; font-size: 0.8rem; margin-top: 4px; }
+.ses-rename { display: flex; gap: 6px; }
+.ses-rename input { flex: 1; min-width: 0; }
+.ses-approval { display: flex; align-items: center; gap: 6px; border: 1px solid var(--warn); color: var(--warn); background: transparent; border-radius: 10px; padding: 6px 8px; cursor: pointer; text-align: left; }
+.ses-work li { border-top: 1px solid var(--border); padding-top: 8px; }
+.ses-work-who { font-size: 0.78rem; font-weight: 600; color: var(--muted); }
+/* Breedte van de pagina zelf (de app heeft al zijbalken): eerst Activiteit onder het gesprek, dan alles onder elkaar. */
+@container (max-width: 1050px) {
+  .sessions, .sessions.no-panel { grid-template-columns: 220px minmax(0, 1fr); grid-template-rows: minmax(0, 1fr) auto; height: auto; }
+  .ses-side, .ses-main { height: calc(100vh - 300px); min-height: 440px; }
+  .ses-panel { grid-column: 2; max-height: 320px; }
+}
+@container (max-width: 620px) {
+  .sessions, .sessions.no-panel { grid-template-columns: 1fr; }
+  .ses-side { height: auto; max-height: 260px; }
+  .ses-panel { grid-column: 1; }
+}

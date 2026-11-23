@@ -38,6 +38,26 @@ pub struct Conversation {
     pub title: String,
     pub created_at: String,
     pub updated_at: String,
+    /// Vastgepind bovenaan de sessielijst (B257).
+    #[serde(default)]
+    pub pinned: bool,
+    /// Gearchiveerd: niet in de gewone lijst, wel te zoeken en terug te halen (B257).
+    #[serde(default)]
+    pub archived: bool,
+}
+
+const CONV_COLS: &str = "id, agent_id, title, created_at, updated_at, pinned, archived";
+
+fn conv_row(r: &rusqlite::Row) -> rusqlite::Result<Conversation> {
+    Ok(Conversation {
+        id: r.get(0)?,
+        agent_id: r.get(1)?,
+        title: r.get(2)?,
+        created_at: r.get(3)?,
+        updated_at: r.get(4)?,
+        pinned: r.get::<_, i64>(5)? != 0,
+        archived: r.get::<_, i64>(6)? != 0,
+    })
 }
 
 #[derive(Clone, Debug, Serialize, PartialEq)]
@@ -76,12 +96,32 @@ pub struct ConversationView {
 }
 
 /// Gesprekken, nieuwste eerst; met `agent` alleen die van ARIA ("aria") of van één agent.
+/// Gearchiveerde gesprekken staan hier niet in (zie `search`).
 pub fn list(conn: &Connection, agent: Option<&str>) -> Result<Vec<Conversation>, String> {
     let mut stmt = conn
-        .prepare("SELECT id, agent_id, title, created_at, updated_at FROM conversations WHERE ?1 IS NULL OR agent_id = ?1 ORDER BY updated_at DESC, id DESC LIMIT 100")
+        .prepare(&format!("SELECT {CONV_COLS} FROM conversations WHERE (?1 IS NULL OR agent_id = ?1) AND archived = 0 ORDER BY updated_at DESC, id DESC LIMIT 100"))
+        .map_err(err)?;
+    let rows = stmt.query_map([agent], conv_row).map_err(err)?.collect::<Result<_, _>>().map_err(err)?;
+    Ok(rows)
+}
+
+/// Sessies zoeken (B257): op titel en op de tekst van de berichten, gewone of gearchiveerde.
+/// Een lege zoekterm geeft alle sessies van die soort. Vastgepinde sessies eerst.
+pub fn search(conn: &Connection, agent: Option<&str>, query: &str, archived: bool) -> Result<Vec<Conversation>, String> {
+    let q = query.trim();
+    // LIKE met eigen escape, zodat % en _ in de zoekterm gewone tekens blijven.
+    let pattern = format!("%{}%", q.replace('\\', "\\\\").replace('%', "\\%").replace('_', "\\_"));
+    let mut stmt = conn
+        .prepare(&format!(
+            "SELECT {CONV_COLS} FROM conversations c
+             WHERE (?1 IS NULL OR c.agent_id = ?1) AND c.archived = ?2
+               AND (?3 = '' OR c.title LIKE ?4 ESCAPE '\\'
+                    OR EXISTS (SELECT 1 FROM conversation_messages m WHERE m.conversation_id = c.id AND m.content LIKE ?4 ESCAPE '\\'))
+             ORDER BY c.pinned DESC, c.updated_at DESC, c.id DESC LIMIT 200"
+        ))
         .map_err(err)?;
     let rows = stmt
-        .query_map([agent], |r| Ok(Conversation { id: r.get(0)?, agent_id: r.get(1)?, title: r.get(2)?, created_at: r.get(3)?, updated_at: r.get(4)? }))
+        .query_map(params![agent, archived as i64, q, pattern], conv_row)
         .map_err(err)?
         .collect::<Result<_, _>>()
         .map_err(err)?;
@@ -89,12 +129,10 @@ pub fn list(conn: &Connection, agent: Option<&str>) -> Result<Vec<Conversation>,
 }
 
 fn conversation(conn: &Connection, id: i64) -> Result<Conversation, String> {
-    conn.query_row("SELECT id, agent_id, title, created_at, updated_at FROM conversations WHERE id = ?1", [id], |r| {
-        Ok(Conversation { id: r.get(0)?, agent_id: r.get(1)?, title: r.get(2)?, created_at: r.get(3)?, updated_at: r.get(4)? })
-    })
-    .optional()
-    .map_err(err)?
-    .ok_or_else(|| "Dit gesprek bestaat niet (meer)".to_string())
+    conn.query_row(&format!("SELECT {CONV_COLS} FROM conversations WHERE id = ?1"), [id], conv_row)
+        .optional()
+        .map_err(err)?
+        .ok_or_else(|| "Dit gesprek bestaat niet (meer)".to_string())
 }
 
 fn messages(conn: &Connection, id: i64, include_display_only: bool) -> Result<Vec<Message>, String> {
@@ -141,6 +179,88 @@ pub fn delete(conn: &Connection, paths: &Paths, id: i64) -> Result<(), String> {
     Ok(())
 }
 
+/// Langste sessietitel (tekens).
+const MAX_TITLE: usize = 120;
+
+/// Een sessie een andere naam geven (B257). Leeg mag niet; te lang wordt ingekort.
+pub fn rename(conn: &Connection, paths: &Paths, id: i64, title: &str) -> Result<Conversation, String> {
+    let old = conversation(conn, id)?;
+    let t: String = title.split_whitespace().collect::<Vec<_>>().join(" ");
+    if t.is_empty() {
+        return Err("Geef de sessie een naam".into());
+    }
+    let t: String = t.chars().take(MAX_TITLE).collect();
+    conn.execute("UPDATE conversations SET title = ?1 WHERE id = ?2", params![t, id]).map_err(err)?;
+    append_log(paths, agentconfig::USER, "Sessie hernoemd", &format!("#{id} {} → {t}", old.title))?;
+    conversation(conn, id)
+}
+
+/// Sessie vastpinnen of losmaken (B257).
+pub fn set_pinned(conn: &Connection, id: i64, pinned: bool) -> Result<Conversation, String> {
+    conversation(conn, id)?;
+    conn.execute("UPDATE conversations SET pinned = ?1 WHERE id = ?2", params![pinned as i64, id]).map_err(err)?;
+    conversation(conn, id)
+}
+
+/// Sessie archiveren of terughalen (B257). Er gaat niets verloren; lopend werk loopt gewoon door.
+pub fn set_archived(conn: &Connection, paths: &Paths, id: i64, archived: bool) -> Result<Conversation, String> {
+    let c = conversation(conn, id)?;
+    conn.execute("UPDATE conversations SET archived = ?1, pinned = CASE WHEN ?1 = 1 THEN 0 ELSE pinned END WHERE id = ?2", params![archived as i64, id])
+        .map_err(err)?;
+    append_log(paths, agentconfig::USER, if archived { "Sessie gearchiveerd" } else { "Sessie teruggehaald" }, &format!("#{id} {}", c.title))?;
+    conversation(conn, id)
+}
+
+/// Een sessie kopiëren (B257): titel en berichten, niet het werk van de specialisten
+/// (dat hoort bij de oorspronkelijke sessie en wordt nooit dubbel uitgevoerd).
+pub fn duplicate(conn: &Connection, paths: &Paths, id: i64) -> Result<ConversationView, String> {
+    let c = conversation(conn, id)?;
+    let t = now();
+    let title: String = format!("Kopie van {}", c.title).chars().take(MAX_TITLE).collect();
+    let tx = conn.unchecked_transaction().map_err(err)?;
+    tx.execute("INSERT INTO conversations (title, created_at, updated_at, agent_id) VALUES (?1, ?2, ?2, ?3)", params![title, t, c.agent_id])
+        .map_err(err)?;
+    let new_id = tx.last_insert_rowid();
+    tx.execute(
+        "INSERT INTO conversation_messages (conversation_id, role, content, created_at, display_only)
+         SELECT ?1, role, content, created_at, display_only FROM conversation_messages WHERE conversation_id = ?2 ORDER BY id",
+        params![new_id, id],
+    )
+    .map_err(err)?;
+    tx.commit().map_err(err)?;
+    append_log(paths, agentconfig::USER, "Sessie gekopieerd", &format!("#{id} → #{new_id} {title}"))?;
+    view(conn, new_id)
+}
+
+/// Terug naar een eigen bericht (B257), voor "bewerken en opnieuw sturen" en "opnieuw genereren":
+/// dat bericht en alles erna verdwijnen uit de sessie; de tekst komt terug om opnieuw te sturen.
+/// Werk dat de specialisten al deden blijft in Werkstromen staan (alleen de koppeling verdwijnt),
+/// zodat een schrijfactie naar buiten nooit stilletjes ongedaan lijkt.
+pub fn rewind(conn: &Connection, paths: &Paths, conversation_id: i64, message_id: i64) -> Result<String, String> {
+    conversation(conn, conversation_id)?;
+    let (role, content): (String, String) = conn
+        .query_row(
+            "SELECT role, content FROM conversation_messages WHERE id = ?1 AND conversation_id = ?2",
+            params![message_id, conversation_id],
+            |r| Ok((r.get(0)?, r.get(1)?)),
+        )
+        .optional()
+        .map_err(err)?
+        .ok_or_else(|| "Dit bericht staat niet (meer) in deze sessie".to_string())?;
+    if role != "gebruiker" {
+        return Err("Alleen je eigen bericht kun je bewerken of opnieuw sturen".into());
+    }
+    let tx = conn.unchecked_transaction().map_err(err)?;
+    tx.execute("DELETE FROM conversation_work WHERE conversation_id = ?1 AND message_id >= ?2", params![conversation_id, message_id]).map_err(err)?;
+    let removed = tx
+        .execute("DELETE FROM conversation_messages WHERE conversation_id = ?1 AND id >= ?2", params![conversation_id, message_id])
+        .map_err(err)?;
+    tx.execute("UPDATE conversations SET updated_at = ?1 WHERE id = ?2", params![now(), conversation_id]).map_err(err)?;
+    tx.commit().map_err(err)?;
+    append_log(paths, agentconfig::USER, "Sessie teruggezet", &format!("#{conversation_id}: {removed} bericht(en) vanaf #{message_id}"))?;
+    Ok(content)
+}
+
 fn add_message(conn: &Connection, conversation_id: i64, role: &str, content: &str) -> Result<i64, String> {
     insert_message(conn, conversation_id, role, content, false)
 }
@@ -153,7 +273,7 @@ fn insert_message(conn: &Connection, conversation_id: i64, role: &str, content: 
     )
     .map_err(err)?;
     let id = conn.last_insert_rowid();
-    conn.execute("UPDATE conversations SET updated_at = ?1 WHERE id = ?2", params![t, conversation_id]).map_err(err)?;
+    conn.execute("UPDATE conversations SET updated_at = ?1, archived = 0 WHERE id = ?2", params![t, conversation_id]).map_err(err)?;
     Ok(id)
 }
 
@@ -1895,6 +2015,82 @@ mod tests {
         delete(&conn, &p, v.conversation.id).unwrap();
         assert!(view(&conn, v.conversation.id).is_err());
         assert!(werk::get(&conn, a).is_ok());
+    }
+
+    fn sessie(conn: &Connection, agent: &str, title: &str, berichten: &[(&str, &str)]) -> i64 {
+        conn.execute("INSERT INTO conversations (agent_id, title, created_at, updated_at) VALUES (?1, ?2, ?3, ?3)", params![agent, title, now()]).unwrap();
+        let id = conn.last_insert_rowid();
+        for (role, text) in berichten {
+            add_message(conn, id, role, text).unwrap();
+        }
+        id
+    }
+
+    /// B257 (UAW): sessies hernoemen, vastpinnen, archiveren, zoeken en kopiëren; elke sessie
+    /// houdt haar eigen berichten (geen menging) en dat blijft zo na opnieuw openen van de database.
+    #[test]
+    fn sessies_beheren_zonder_menging_en_blijvend() {
+        let d = tempfile::tempdir().unwrap();
+        let p = Paths { config_dir: d.path().join("c"), data_dir: d.path().join("d") };
+        let (a, b);
+        {
+            let conn = crate::db::open(&p).unwrap();
+            a = sessie(&conn, "aria", "Webshop", &[("gebruiker", "Hoe staat de voorraad van 50% korting_artikel?"), ("assistent", "12 stuks.")]);
+            b = sessie(&conn, "marketing", "Campagne", &[("gebruiker", "Bedenk drie posts"), ("assistent", "Hier zijn drie posts.")]);
+            // Hernoemen: spaties netjes, leeg geweigerd, te lang ingekort.
+            assert_eq!(rename(&conn, &p, a, "  Voorraad   juni ").unwrap().title, "Voorraad juni");
+            assert!(rename(&conn, &p, a, "   ").is_err());
+            assert_eq!(rename(&conn, &p, b, &"x".repeat(300)).unwrap().title.chars().count(), MAX_TITLE);
+            rename(&conn, &p, b, "Campagne").unwrap();
+            assert!(set_pinned(&conn, b, true).unwrap().pinned);
+        }
+        // Na een herstart (database opnieuw geopend) is alles er nog.
+        let conn = crate::db::open(&p).unwrap();
+        let alles = search(&conn, None, "", false).unwrap();
+        assert_eq!(alles.iter().map(|c| c.id).collect::<Vec<_>>(), vec![b, a], "vastgepind eerst");
+        // Zoeken op titel en op berichttekst; % en _ zijn gewone tekens.
+        assert_eq!(search(&conn, None, "voorraad", false).unwrap().iter().map(|c| c.id).collect::<Vec<_>>(), vec![a]);
+        assert_eq!(search(&conn, None, "drie posts", false).unwrap().iter().map(|c| c.id).collect::<Vec<_>>(), vec![b]);
+        assert_eq!(search(&conn, None, "50%", false).unwrap().len(), 1);
+        assert_eq!(search(&conn, None, "%", false).unwrap().len(), 1);
+        assert_eq!(search(&conn, None, "korting_", false).unwrap().len(), 1);
+        assert_eq!(search(&conn, Some("marketing"), "", false).unwrap().len(), 1, "per agent");
+        // Archiveren: uit de gewone lijst, wel terug te vinden; losgemaakt; een nieuw bericht haalt hem terug.
+        let gearchiveerd = set_archived(&conn, &p, b, true).unwrap();
+        assert!(gearchiveerd.archived && !gearchiveerd.pinned);
+        assert!(list(&conn, None).unwrap().iter().all(|c| c.id != b));
+        assert_eq!(search(&conn, None, "", true).unwrap()[0].id, b);
+        add_message(&conn, b, "gebruiker", "Nog één post").unwrap();
+        assert!(!conversation(&conn, b).unwrap().archived);
+        // Kopiëren: eigen id, zelfde berichten, geen gedeelde rijen.
+        let kopie = duplicate(&conn, &p, a).unwrap();
+        assert_ne!(kopie.conversation.id, a);
+        assert_eq!(kopie.conversation.title, "Kopie van Voorraad juni");
+        assert_eq!(kopie.messages.iter().map(|m| m.content.clone()).collect::<Vec<_>>(), view(&conn, a).unwrap().messages.iter().map(|m| m.content.clone()).collect::<Vec<_>>());
+        add_message(&conn, kopie.conversation.id, "gebruiker", "alleen in de kopie").unwrap();
+        assert!(view(&conn, a).unwrap().messages.iter().all(|m| m.content != "alleen in de kopie"), "geen menging");
+        assert!(view(&conn, b).unwrap().messages.iter().all(|m| !m.content.contains("voorraad")), "sessies los van elkaar");
+        assert!(rename(&conn, &p, 9999, "x").is_err() && set_pinned(&conn, 9999, true).is_err());
+    }
+
+    /// B257: bewerken en opnieuw sturen / opnieuw genereren zet de sessie terug tot vóór je bericht.
+    #[test]
+    fn terugzetten_naar_een_eigen_bericht() {
+        let (_d, p, conn) = setup();
+        let a = sessie(&conn, "aria", "S", &[("gebruiker", "vraag 1"), ("assistent", "antwoord 1"), ("gebruiker", "vraag 2"), ("assistent", "antwoord 2")]);
+        let other = sessie(&conn, "aria", "Ander", &[("gebruiker", "andere vraag")]);
+        let msgs = view(&conn, a).unwrap().messages;
+        // Alleen je eigen bericht, en alleen in deze sessie.
+        assert!(rewind(&conn, &p, a, msgs[1].id).is_err());
+        let other_msg = view(&conn, other).unwrap().messages[0].id;
+        assert!(rewind(&conn, &p, a, other_msg).is_err());
+        conn.execute("INSERT INTO conversation_work (conversation_id, message_id, work_id) VALUES (?1, ?2, 77)", params![a, msgs[3].id]).unwrap();
+        assert_eq!(rewind(&conn, &p, a, msgs[2].id).unwrap(), "vraag 2");
+        let left = view(&conn, a).unwrap().messages;
+        assert_eq!(left.iter().map(|m| m.content.as_str()).collect::<Vec<_>>(), vec!["vraag 1", "antwoord 1"]);
+        let links: i64 = conn.query_row("SELECT COUNT(*) FROM conversation_work WHERE conversation_id = ?1", [a], |r| r.get(0)).unwrap();
+        assert_eq!(links, 0);
+        assert_eq!(view(&conn, other).unwrap().messages.len(), 1, "andere sessie onaangeroerd");
     }
 
     /// Acceptatie B (B93, nagebootste AI): een campagnevraag gaat naar de juiste specialisten
