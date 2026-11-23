@@ -99,7 +99,7 @@ jobs:
       - name: Codekwaliteit (clippy)
         working-directory: .
         run: |
-          for d in crates/arnet-core runtime apps/command-center/src-tauri; do
+          for d in crates/arnet-core crates/arnet-scherm runtime apps/command-center/src-tauri; do
             (cd "$d" && cargo clippy --locked --all-targets -- -D warnings)
           done
 

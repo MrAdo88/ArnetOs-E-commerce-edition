@@ -6,7 +6,6 @@
 use std::hash::{Hash, Hasher};
 
 use arnet_core::bediening::{Beeld, Bureaublad, Stap, Venster};
-use enigo::{Axis, Button, Coordinate, Direction, Enigo, Key, Keyboard, Mouse, Settings};
 use x11rb::connection::Connection;
 use x11rb::protocol::xproto::{AtomEnum, ConnectionExt, ImageFormat, Window};
 
@@ -107,52 +106,9 @@ impl Bureaublad for X11 {
     }
 
     fn doe(&self, stap: &Stap) -> Result<(), String> {
-        let mut e = Enigo::new(&Settings::default()).map_err(|e| fout("Muis en toetsenbord gebruiken", e))?;
-        match stap {
-            Stap::Klik { x, y, rechts } => {
-                e.move_mouse(*x, *y, Coordinate::Abs).map_err(|e| fout("De muis verplaatsen", e))?;
-                e.button(if *rechts { Button::Right } else { Button::Left }, Direction::Click).map_err(|e| fout("Klikken", e))
-            }
-            Stap::Typ { tekst } => e.text(tekst).map_err(|e| fout("Typen", e)),
-            Stap::Scroll { regels } => e.scroll(*regels, Axis::Vertical).map_err(|e| fout("Scrollen", e)),
-            Stap::Toets { combinatie } => {
-                let delen: Vec<&str> = combinatie.split('+').collect();
-                let (hulp, laatste) = delen.split_at(delen.len() - 1);
-                let hulptoets = |h: &str| match h {
-                    "ctrl" => Ok(Key::Control),
-                    "shift" => Ok(Key::Shift),
-                    anders => Err(format!("Onbekende hulptoets {anders}")),
-                };
-                let toets = match laatste[0] {
-                    "enter" => Key::Return,
-                    "tab" => Key::Tab,
-                    "escape" => Key::Escape,
-                    "backspace" => Key::Backspace,
-                    "delete" => Key::Delete,
-                    "spatie" => Key::Space,
-                    "omhoog" => Key::UpArrow,
-                    "omlaag" => Key::DownArrow,
-                    "links" => Key::LeftArrow,
-                    "rechts" => Key::RightArrow,
-                    "home" => Key::Home,
-                    "end" => Key::End,
-                    "pageup" => Key::PageUp,
-                    "pagedown" => Key::PageDown,
-                    c if c.chars().count() == 1 => Key::Unicode(c.chars().next().unwrap_or(' ')),
-                    anders => return Err(format!("Onbekende toets {anders}")),
-                };
-                let hulp: Vec<Key> = hulp.iter().map(|h| hulptoets(h)).collect::<Result<_, _>>()?;
-                for h in &hulp {
-                    e.key(*h, Direction::Press).map_err(|e| fout("Een toets indrukken", e))?;
-                }
-                let r = e.key(toets, Direction::Click).map_err(|e| fout("Een toets indrukken", e));
-                // Hulptoetsen altijd weer loslaten, ook als de toets zelf mislukte.
-                for h in hulp.iter().rev() {
-                    let _ = e.key(*h, Direction::Release);
-                }
-                r
-            }
-            Stap::Wacht { .. } => Ok(()),
+        match crate::bediening_invoer::invoer(stap) {
+            Some(i) => arnet_scherm::doe(&i),
+            None => Ok(()),
         }
     }
 }
