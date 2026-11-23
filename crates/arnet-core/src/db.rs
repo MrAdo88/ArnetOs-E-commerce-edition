@@ -1730,7 +1730,7 @@ CREATE TABLE IF NOT EXISTS tool_timings (
 CREATE INDEX IF NOT EXISTS tool_timings_tool ON tool_timings (tool, id);
 ";
 
-/// B262 (Universal Agent Workspace): gesprekken als sessies vastpinnen en archiveren.
+/// B263 (Universal Agent Workspace): gesprekken als sessies vastpinnen en archiveren.
 /// De kolommen komen erbij via `add_column_once` (opnieuw migreren, bijv. na een herstelde back-up, mag).
 pub const SCHEMA_V66: &str = "
 CREATE INDEX IF NOT EXISTS conversation_messages_conv ON conversation_messages (conversation_id, id);
@@ -1748,7 +1748,7 @@ fn add_column_once(conn: &Connection, table: &str, column: &str, definition: &st
     Ok(())
 }
 
-/// B262 (UAW): bijlagen in een sessie. Eerst klaargezet (`conversation_id` leeg), daarna gekoppeld aan
+/// B263 (UAW): bijlagen in een sessie. Eerst klaargezet (`conversation_id` leeg), daarna gekoppeld aan
 /// het bericht waarmee je ze stuurt. Alleen de gelezen tekst wordt bewaard, nooit het bestand zelf.
 pub const SCHEMA_V67: &str = "
 CREATE TABLE IF NOT EXISTS conversation_attachments (
@@ -1765,7 +1765,7 @@ CREATE TABLE IF NOT EXISTS conversation_attachments (
 CREATE INDEX IF NOT EXISTS conversation_attachments_conv ON conversation_attachments (conversation_id, message_id);
 ";
 
-/// B262 (UAW): een eigen AI-model per sessie (leeg = het model van de agent). Kolommen via `add_column_once`.
+/// B263 (UAW): een eigen AI-model per sessie (leeg = het model van de agent). Kolommen via `add_column_once`.
 pub const SCHEMA_V68: &str = "";
 
 /// Nieuwste databaseversie.
@@ -2325,11 +2325,11 @@ mod tests {
         let (pinned, archived): (i64, i64) = conn
             .query_row("SELECT COUNT(*) FILTER (WHERE pinned = 1), COUNT(*) FILTER (WHERE archived = 1) FROM conversations", [], |r| Ok((r.get(0)?, r.get(1)?)))
             .unwrap();
-        assert_eq!((pinned, archived), (0, 0), "V66 (B262): sessies vastpinnen en archiveren");
+        assert_eq!((pinned, archived), (0, 0), "V66 (B263): sessies vastpinnen en archiveren");
         let attachments: i64 = conn.query_row("SELECT COUNT(*) FROM conversation_attachments", [], |r| r.get(0)).unwrap();
-        assert_eq!(attachments, 0, "V67 (B262): bijlagen in sessies");
+        assert_eq!(attachments, 0, "V67 (B263): bijlagen in sessies");
         let own_model: i64 = conn.query_row("SELECT COUNT(*) FROM conversations WHERE model_provider <> ''", [], |r| r.get(0)).unwrap();
-        assert_eq!(own_model, 0, "V68 (B262): model per sessie");
+        assert_eq!(own_model, 0, "V68 (B263): model per sessie");
         let conversations: i64 = conn.query_row("SELECT COUNT(*) FROM conversations", [], |r| r.get(0)).unwrap();
         assert_eq!(conversations, 0, "V42: gesprekken-tabel bestaat na upgrade");
         // V44 (B87): bestaande agents zijn actieve instanties van hun eigen template; niets weg.

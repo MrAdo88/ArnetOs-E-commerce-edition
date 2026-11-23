@@ -1312,7 +1312,7 @@ export function createMockBackend(
   let conversationSeq = 0;
   const convMessages: { id: number; conversation_id: number; role: "gebruiker" | "assistent"; content: string; created_at: string }[] = [];
   const convWork: { conversation_id: number; message_id: number; work_id: number; reported?: number }[] = [];
-  // Bijlagen (B262), zoals conversation_attachments in de kern: alleen tekst, eerst klaargezet.
+  // Bijlagen (B263), zoals conversation_attachments in de kern: alleen tekst, eerst klaargezet.
   const convAttachments: { id: number; conversation_id: number | null; message_id: number | null; name: string; kind: string; text: string; chars: number; truncated: boolean }[] = [];
   let attachmentSeq = 0;
   const stoppedTurns = new Set<number>();
@@ -6961,7 +6961,7 @@ export function createMockBackend(
       };
       const userMsg = add("gebruiker", t);
       for (const a of staged) Object.assign(a!, { conversation_id: conv.id, message_id: userMsg });
-      // De "AI" denkt even na; een stop in die tijd (B262): geen antwoord, geen werk, een eerlijke melding.
+      // De "AI" denkt even na; een stop in die tijd (B263): geen antwoord, geen werk, een eerlijke melding.
       if (turn !== undefined) await new Promise((r) => setTimeout(r, 40));
       if (turn !== undefined && stoppedTurns.delete(turn)) {
         add("assistent", "Gestopt. Je kunt je vraag aanpassen en opnieuw sturen.");
@@ -7019,7 +7019,7 @@ export function createMockBackend(
       for (let i = convAttachments.length - 1; i >= 0; i--) if (convAttachments[i].conversation_id === id) convAttachments.splice(i, 1);
       append("Gesprek gewist", `#${id} ${conv.title}`);
     },
-    // Sessiebeheer (B262): dezelfde regels als assistent.rs (search/rename/set_pinned/set_archived/duplicate/rewind).
+    // Sessiebeheer (B263): dezelfde regels als assistent.rs (search/rename/set_pinned/set_archived/duplicate/rewind).
     async assistantSearch(agent, query, archived) {
       const q = query.trim().toLowerCase();
       return conversations
@@ -7064,7 +7064,7 @@ export function createMockBackend(
       append("Sessie gekopieerd", `#${id} → #${copy.id} ${copy.title}`);
       return api.assistantView(copy.id);
     },
-    // Bijlagen (B262): de demo leest alleen tekstbestanden; PDF, Word en Excel leest de echte app.
+    // Bijlagen (B263): de demo leest alleen tekstbestanden; PDF, Word en Excel leest de echte app.
     async assistantAttach(name, data) {
       const ext = (name.split(".").pop() ?? "").toLowerCase();
       if (["png", "jpg", "jpeg", "gif", "webp", "bmp", "heic"].includes(ext)) throw "Afbeeldingen kan ARNET nog niet aan de AI geven. Voeg tekst, PDF, Word (.docx), Excel (.xlsx) of CSV toe";

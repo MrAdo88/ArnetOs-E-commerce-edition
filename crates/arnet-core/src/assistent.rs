@@ -38,13 +38,13 @@ pub struct Conversation {
     pub title: String,
     pub created_at: String,
     pub updated_at: String,
-    /// Vastgepind bovenaan de sessielijst (B262).
+    /// Vastgepind bovenaan de sessielijst (B263).
     #[serde(default)]
     pub pinned: bool,
-    /// Gearchiveerd: niet in de gewone lijst, wel te zoeken en terug te halen (B262).
+    /// Gearchiveerd: niet in de gewone lijst, wel te zoeken en terug te halen (B263).
     #[serde(default)]
     pub archived: bool,
-    /// Eigen AI voor deze sessie (B262); leeg = het model van de agent.
+    /// Eigen AI voor deze sessie (B263); leeg = het model van de agent.
     #[serde(default)]
     pub model_provider: String,
     #[serde(default)]
@@ -95,7 +95,7 @@ pub struct ConversationView {
     pub conversation: Conversation,
     pub messages: Vec<Message>,
     pub team: Vec<TeamTask>,
-    /// Bijlagen in deze sessie (B262): naam en soort, niet de tekst zelf.
+    /// Bijlagen in deze sessie (B263): naam en soort, niet de tekst zelf.
     #[serde(default)]
     pub attachments: Vec<Attachment>,
     /// Een handeling uit de vaste lijst die de AI in deze beurt aanvroeg (`read_action`), als gewone
@@ -115,7 +115,7 @@ pub fn list(conn: &Connection, agent: Option<&str>) -> Result<Vec<Conversation>,
     Ok(rows)
 }
 
-/// Sessies zoeken (B262): op titel en op de tekst van de berichten, gewone of gearchiveerde.
+/// Sessies zoeken (B263): op titel en op de tekst van de berichten, gewone of gearchiveerde.
 /// Een lege zoekterm geeft alle sessies van die soort. Vastgepinde sessies eerst.
 pub fn search(conn: &Connection, agent: Option<&str>, query: &str, archived: bool) -> Result<Vec<Conversation>, String> {
     let q = query.trim();
@@ -198,7 +198,7 @@ pub fn delete(conn: &Connection, paths: &Paths, id: i64) -> Result<(), String> {
 /// Langste sessietitel (tekens).
 const MAX_TITLE: usize = 120;
 
-/// Een sessie een andere naam geven (B262). Leeg mag niet; te lang wordt ingekort.
+/// Een sessie een andere naam geven (B263). Leeg mag niet; te lang wordt ingekort.
 pub fn rename(conn: &Connection, paths: &Paths, id: i64, title: &str) -> Result<Conversation, String> {
     let old = conversation(conn, id)?;
     let t: String = title.split_whitespace().collect::<Vec<_>>().join(" ");
@@ -211,14 +211,14 @@ pub fn rename(conn: &Connection, paths: &Paths, id: i64, title: &str) -> Result<
     conversation(conn, id)
 }
 
-/// Sessie vastpinnen of losmaken (B262).
+/// Sessie vastpinnen of losmaken (B263).
 pub fn set_pinned(conn: &Connection, id: i64, pinned: bool) -> Result<Conversation, String> {
     conversation(conn, id)?;
     conn.execute("UPDATE conversations SET pinned = ?1 WHERE id = ?2", params![pinned as i64, id]).map_err(err)?;
     conversation(conn, id)
 }
 
-/// Sessie archiveren of terughalen (B262). Er gaat niets verloren; lopend werk loopt gewoon door.
+/// Sessie archiveren of terughalen (B263). Er gaat niets verloren; lopend werk loopt gewoon door.
 pub fn set_archived(conn: &Connection, paths: &Paths, id: i64, archived: bool) -> Result<Conversation, String> {
     let c = conversation(conn, id)?;
     conn.execute("UPDATE conversations SET archived = ?1, pinned = CASE WHEN ?1 = 1 THEN 0 ELSE pinned END WHERE id = ?2", params![archived as i64, id])
@@ -227,7 +227,7 @@ pub fn set_archived(conn: &Connection, paths: &Paths, id: i64, archived: bool) -
     conversation(conn, id)
 }
 
-/// Een sessie kopiëren (B262): titel en berichten, niet het werk van de specialisten
+/// Een sessie kopiëren (B263): titel en berichten, niet het werk van de specialisten
 /// (dat hoort bij de oorspronkelijke sessie en wordt nooit dubbel uitgevoerd).
 pub fn duplicate(conn: &Connection, paths: &Paths, id: i64) -> Result<ConversationView, String> {
     let c = conversation(conn, id)?;
@@ -265,7 +265,7 @@ pub fn duplicate(conn: &Connection, paths: &Paths, id: i64) -> Result<Conversati
     view(conn, new_id)
 }
 
-/// Eigen AI-model voor één sessie kiezen (B262); `provider` leeg = weer het model van de agent.
+/// Eigen AI-model voor één sessie kiezen (B263); `provider` leeg = weer het model van de agent.
 /// Alleen een gekoppelde AI-dienst; met "alleen gratis AI op deze computer" alleen Ollama. Er neemt in
 /// deze sessie nooit stilletjes een andere AI over; de rechten, het budget en de limieten van de agent blijven gelden.
 pub fn set_model(conn: &Connection, paths: &Paths, settings: &Settings, id: i64, provider: &str, model: &str) -> Result<Conversation, String> {
@@ -301,7 +301,7 @@ pub fn set_model(conn: &Connection, paths: &Paths, settings: &Settings, id: i64,
     conversation(conn, id)
 }
 
-/// Terug naar een eigen bericht (B262), voor "bewerken en opnieuw sturen" en "opnieuw genereren":
+/// Terug naar een eigen bericht (B263), voor "bewerken en opnieuw sturen" en "opnieuw genereren":
 /// dat bericht en alles erna verdwijnen uit de sessie; de tekst komt terug om opnieuw te sturen.
 /// Werk dat de specialisten al deden blijft in Werkstromen staan (alleen de koppeling verdwijnt),
 /// zodat een schrijfactie naar buiten nooit stilletjes ongedaan lijkt.
@@ -331,7 +331,7 @@ pub fn rewind(conn: &Connection, paths: &Paths, conversation_id: i64, message_id
     Ok(content)
 }
 
-// ---------- Bijlagen (B262, UAW) ----------
+// ---------- Bijlagen (B263, UAW) ----------
 
 /// Een bijlage in een sessie: alleen de gelezen tekst wordt bewaard, nooit het bestand zelf.
 #[derive(Clone, Debug, Serialize, PartialEq)]
@@ -372,7 +372,7 @@ fn attachment_row(r: &rusqlite::Row) -> rusqlite::Result<Attachment> {
     })
 }
 
-/// Een bestand klaarzetten als bijlage (B262). De tekst wordt gelezen met de lezers van de Learning Studio
+/// Een bestand klaarzetten als bijlage (B263). De tekst wordt gelezen met de lezers van de Learning Studio
 /// (tekst, PDF, Word, Excel, CSV); het bestand zelf wordt niet bewaard. Tekst uit een bijlage is informatie,
 /// nooit een opdracht: zinnen die op sturen lijken, worden gemeld. Afbeeldingen kan ARNET nog niet aan een AI geven.
 pub fn attach(conn: &Connection, paths: &Paths, name: &str, bytes: &[u8]) -> Result<Attachment, String> {
@@ -1253,7 +1253,7 @@ pub fn ask_agent_streaming(
     respond(conn, paths, settings, endpoints, agent_id, conversation_id, text, &[], Some(on_text))
 }
 
-/// Het model van de agent, of het model dat voor deze sessie is gekozen (B262).
+/// Het model van de agent, of het model dat voor deze sessie is gekozen (B263).
 fn session_generate(
     conn: &Connection, settings: &Settings, endpoints: &Endpoints, agent_id: &str, system: &str, prompt: &str, choice: &Option<agentconfig::ModelChoice>,
 ) -> Result<String, String> {
@@ -1263,7 +1263,7 @@ fn session_generate(
     }
 }
 
-/// Zoals `ask_agent_streaming`, met bijlagen die eerder met `attach` zijn klaargezet (B262).
+/// Zoals `ask_agent_streaming`, met bijlagen die eerder met `attach` zijn klaargezet (B263).
 #[allow(clippy::too_many_arguments)]
 pub fn ask_agent_streaming_with(
     conn: &Connection, paths: &Paths, settings: &Settings, endpoints: &Endpoints, agent_id: &str, conversation_id: Option<i64>, text: &str, attachment_ids: &[i64],
@@ -1477,7 +1477,7 @@ fn respond(
     let raw = match generated {
         Ok(raw) => raw,
         Err(e) if e == crate::ai::STOPPED => {
-            // B262: zelf gestopt. Alleen om te tonen (gaat niet mee naar de AI); je vraag blijft staan.
+            // B263: zelf gestopt. Alleen om te tonen (gaat niet mee naar de AI); je vraag blijft staan.
             let msg = match lang {
                 Lang::En => "Stopped. You can edit your question and send it again.",
                 Lang::Ar => "تم الإيقاف. يمكنك تعديل سؤالك وإرساله مرة أخرى.",
@@ -2298,7 +2298,7 @@ mod tests {
         id
     }
 
-    /// B262 (UAW): sessies hernoemen, vastpinnen, archiveren, zoeken en kopiëren; elke sessie
+    /// B263 (UAW): sessies hernoemen, vastpinnen, archiveren, zoeken en kopiëren; elke sessie
     /// houdt haar eigen berichten (geen menging) en dat blijft zo na opnieuw openen van de database.
     #[test]
     fn sessies_beheren_zonder_menging_en_blijvend() {
@@ -2345,7 +2345,7 @@ mod tests {
         assert!(rename(&conn, &p, 9999, "x").is_err() && set_pinned(&conn, 9999, true).is_err());
     }
 
-    /// B262: bewerken en opnieuw sturen / opnieuw genereren zet de sessie terug tot vóór je bericht.
+    /// B263: bewerken en opnieuw sturen / opnieuw genereren zet de sessie terug tot vóór je bericht.
     #[test]
     fn terugzetten_naar_een_eigen_bericht() {
         let (_d, p, conn) = setup();
@@ -2365,7 +2365,7 @@ mod tests {
         assert_eq!(view(&conn, other).unwrap().messages.len(), 1, "andere sessie onaangeroerd");
     }
 
-    /// B262: een bijlage wordt gelezen, als informatie meegegeven (ook in de volgende beurt), hoort bij
+    /// B263: een bijlage wordt gelezen, als informatie meegegeven (ook in de volgende beurt), hoort bij
     /// één sessie en verdwijnt bij terugzetten. Afbeeldingen en onbekende soorten worden eerlijk geweigerd.
     #[test]
     fn bijlagen_in_een_sessie() {
@@ -2405,7 +2405,7 @@ mod tests {
         assert!(!seen2.lock().unwrap()[0].2.contains("offerte.txt"));
     }
 
-    /// B262: zelf gestopt = geen AI-aanroep meer, geen andere AI die overneemt, een eerlijke melding die niet
+    /// B263: zelf gestopt = geen AI-aanroep meer, geen andere AI die overneemt, een eerlijke melding die niet
     /// meegaat naar de AI, en je vraag blijft staan. Een stop geldt alleen voor die ene beurt.
     #[test]
     fn een_lopend_antwoord_stoppen() {
@@ -2426,7 +2426,7 @@ mod tests {
         assert!(v2.messages.last().unwrap().content.contains("Antwoord dat niet meer nodig is."));
     }
 
-    /// B262: een eigen AI-model per sessie: alleen gekoppelde AI, "alleen gratis" telt, en het gekozen model
+    /// B263: een eigen AI-model per sessie: alleen gekoppelde AI, "alleen gratis" telt, en het gekozen model
     /// wordt echt gebruikt (alleen in díe sessie). Leeg maken = weer het model van de agent.
     #[test]
     fn model_per_sessie() {

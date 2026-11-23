@@ -865,7 +865,7 @@ pub(crate) fn run_metered_format(
         }
         return first;
     };
-    // Zelf gestopt (B262): nooit een andere AI laten overnemen.
+    // Zelf gestopt (B263): nooit een andere AI laten overnemen.
     if error == crate::ai::STOPPED {
         return first;
     }
@@ -1155,7 +1155,7 @@ fn run_with(
     Err(last)
 }
 
-/// B262 (UAW): zoals `generate_json`, maar met het AI-model dat de gebruiker voor één sessie koos.
+/// B263 (UAW): zoals `generate_json`, maar met het AI-model dat de gebruiker voor één sessie koos.
 /// Zelfde rechten, budget, kennis en kostenregels als de agent; alleen het hoofdmodel is anders.
 /// Er neemt **nooit** een andere AI over (geen lokaal-eerst, geen reserve, geen overname): wie een model
 /// kiest, krijgt dat model of een eerlijke fout.
