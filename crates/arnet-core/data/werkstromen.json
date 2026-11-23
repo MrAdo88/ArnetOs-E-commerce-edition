@@ -185,7 +185,7 @@
           },
           {
             "key": "3",
-            "agent": "assistent",
+            "agent": "shopify",
             "title": "Concept van [product] in Shopify klaarzetten",
             "description": "Maak met het gereedschap shopify.product_concept één voorstel voor [product]: titel, beschrijving en labels uit stap 2, prijs [prijs], en als foto het pad dat stap 1 meldt. Het voorstel wacht op goedkeuring van de gebruiker; publiceer niets. Lukt het voorstel niet (bijvoorbeeld Shopify niet gekoppeld of de foto niet toegestaan), meld dan de foutmelding letterlijk en zeg niet dat het gelukt is.",
             "criteria": "",

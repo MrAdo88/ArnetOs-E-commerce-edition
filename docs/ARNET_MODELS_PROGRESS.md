@@ -91,13 +91,16 @@ Je vult in: product, foto (volledig pad), kenmerken, prijs.
 |---|---|---|---|
 | 1 | Creative Director | Foto bewerken (opschalen), origineel blijft staan | `studio.foto_bewerken`, `studio.opdracht` (nieuw) |
 | 2 | Marketing | Titel, beschrijving, labels; alleen uit de opgegeven kenmerken | AI |
-| 3 | Assistent | Voorstel "product als concept"; wacht op goedkeuring | `shopify.product_concept` (uitgebreid) |
+| 3 | Shopify-agent | Voorstel "product als concept"; wacht op goedkeuring | `shopify.product_concept` (uitgebreid) |
 
 - **Foto bewerken** vraagt altijd goedkeuring (zoals elk Studio-werk) en vraagt een geïnstalleerde Studio-motor
   met model. "Productfoto" (nette achtergrond) kan details van het product veranderen: altijd laten nakijken.
 - **Foto vanaf de computer naar Shopify:** alleen uit een vrijgegeven map of de Studio-map, hooguit 20 MB. De
   goedkeuring noemt het bestand. Pas na "ja" gaat het bestand naar Shopify; mislukt de upload, dan komt er geen product.
-- **Geen extra rechten:** elke stap gaat naar een agent die het gereedschap al mocht gebruiken.
+- **Eén recht erbij (keuze founder, 23-11):** de Shopify-agent heeft standaard nu ook "apps: schrijven", zodat hij
+  zelf het concept kan klaarzetten. Dat recht geeft alleen voorstellen die op goedkeuring wachten (ook een bericht
+  naar een webhook). Heb je de rechten van de Shopify-agent ooit zelf aangepast en opgeslagen, zet dit recht dan
+  aan bij Agents → Instellingen → Rechten.
 
 **Actieniveaus (L0–L4) in deze keten:** beschrijving schrijven = L2 (concept); foto bewerken = L3 (lokaal, met
 goedkeuring); concept naar Shopify = L4 (schrijft buiten ARNET, alleen na goedkeuring, hooguit één keer).
@@ -106,8 +109,6 @@ Publiceren zit niet in de keten.
 **Bekende beperkingen**
 - Een Studio-opdracht loopt op de achtergrond. Is de bewerkte foto nog niet klaar als stap 1 de stand opvraagt,
   dan gaat de keten verder met de originele foto en zegt dat erbij. Wachten op de Studio is nog niet gebouwd.
-- De Shopify-agent mag `shopify.product_concept` standaard niet gebruiken (recht "apps: schrijven" ontbreekt);
-  daarom doet de Assistent stap 3. Rechten verruimen is een keuze van de founder.
 - Of een taalmodel de drie stappen goed uitvoert, hangt van het model af; dat meten we in fase 4.
 
 **Getest (nagebootste diensten):** padcontrole en goedkeuring van `studio.foto_bewerken`; upload naar Shopify

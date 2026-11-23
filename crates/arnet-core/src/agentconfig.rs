@@ -170,7 +170,10 @@ pub fn default_for(agent: &Agent) -> AgentConfig {
         "ceo" => &[("agents", &["lezen", "uitvoeren"]), ("administratie", &["lezen"]), ("winkel", &["lezen"]), ("apps", &["lezen"])],
         // B204: de Shopify-agent mag wijzigingen klaarzetten; uitvoeren gebeurt pas na goedkeuring of
         // als routine die de gebruiker zelf heeft aangezet (autonomie 3 + routineregel).
-        "shopify" => &[("winkel", &["lezen", "schrijven"]), ("administratie", &["lezen"])],
+        // B268 (keuze founder, 23-11): ook "apps schrijven", zodat de Shopify-agent zelf een product als
+        // concept kan klaarzetten (`shopify.product_concept`). Dat recht geeft alleen voorstellen die op
+        // goedkeuring wachten (ook `apps.webhook`); er gaat niets naar buiten zonder de gebruiker.
+        "shopify" => &[("winkel", &["lezen", "schrijven"]), ("administratie", &["lezen"]), ("apps", &["schrijven"])],
         "finance" => &[("winkel", &["lezen"]), ("administratie", &["lezen"])],
         "assistent" => &[("berichten", &["extern"]), ("administratie", &["lezen"]), ("apps", &["lezen", "schrijven"])],
         "marketing" => &[("winkel", &["lezen"]), ("web", &["lezen"]), ("berichten", &["schrijven"])],
