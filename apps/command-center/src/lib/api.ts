@@ -7,6 +7,7 @@ import { announceSecretsChanged } from "./events";
 import type {
   ComputerBackup,
   ComputerFolder,
+  ComputerProgram,
   ComputerOverview,
   AnalysisPreview,
   Agent,
@@ -459,6 +460,7 @@ export interface Backend {
   computerGrant(path: string, schrijven: boolean): Promise<ComputerFolder[]>;
   computerRevoke(path: string): Promise<ComputerFolder[]>;
   /** Reservekopieën van wat agents wijzigden of verwijderden (B259), en één terugzetten. */
+  computerProgram(id: string, allow: boolean): Promise<ComputerProgram[]>;
   computerBackups(): Promise<ComputerBackup[]>;
   computerRestore(name: string): Promise<string>;
   /** Nieuwste bestanden van een soort in de bekende mappen (B124). */
@@ -1140,6 +1142,7 @@ export const tauriBackend: Backend = {
   computerOverview: () => invoke("computer_overview"),
   computerGrant: (path, schrijven) => invoke("computer_grant", { path, schrijven }),
   computerRevoke: (path) => invoke("computer_revoke", { path }),
+  computerProgram: (id, allow) => invoke("computer_program", { id, allow }),
   computerBackups: () => invoke("computer_backups"),
   computerRestore: (name) => invoke("computer_restore", { name }),
   ariaLatestFiles: (exts, query, folder) => invoke("aria_latest_files", { exts, query, folder }),

@@ -620,6 +620,147 @@ pub fn delete(grants: &[Grant], paths: &Paths, who: &str, raw: &str) -> Result<S
     Ok(format!("Verwijderd en gecontroleerd: {}. Niet gewist maar bewaard als {} (terug te zetten).", show(&real), show(&backup)))
 }
 
+// --- Opdrachten uitvoeren (B261, niveau 2): alleen toegestane programma's, in vaste vorm ---
+
+/// De programma's die de gebruiker kan toestaan: (id, naam, toegestane opdrachten in gewone taal).
+pub const PROGRAMS: [(&str, &str, &str); 5] = [
+    ("git", "Git (versiebeheer)", "status, diff, log, show, branch, add, commit, checkout, switch, restore, stash, tag, init, merge, rebase, mv, blame"),
+    ("npm", "npm (JavaScript)", "test, run <script>, ls"),
+    ("node", "Node.js", "een script uit de map draaien, --test"),
+    ("python", "Python", "een script uit de map draaien, -m pytest, -m unittest"),
+    ("cargo", "Cargo (Rust)", "build, check, test, clippy, fmt, run, tree"),
+];
+
+const GIT_OK: [&str; 19] = ["status", "diff", "log", "show", "branch", "add", "commit", "checkout", "switch", "restore", "stash", "tag", "init", "merge", "rebase", "mv", "blame", "rev-parse", "ls-files"];
+const NPM_OK: [&str; 4] = ["test", "run", "run-script", "ls"];
+const CARGO_OK: [&str; 8] = ["build", "check", "test", "clippy", "fmt", "run", "tree", "metadata"];
+
+pub fn valid_programs(list: &[String]) -> bool {
+    list.len() <= PROGRAMS.len() && list.iter().all(|p| PROGRAMS.iter().any(|(id, _, _)| id == p))
+}
+
+/// Een programma toestaan of intrekken. Alleen de gebruiker, vanuit ARNET zelf.
+pub fn set_program(paths: &Paths, id: &str, allow: bool) -> Result<Vec<String>, String> {
+    let name = PROGRAMS.iter().find(|(p, _, _)| *p == id).map(|(_, n, _)| *n).ok_or("Dit programma staat niet op de lijst")?;
+    let mut s = load_settings(paths)?;
+    s.computer_programs.retain(|p| p != id);
+    if allow {
+        s.computer_programs.push(id.to_string());
+    }
+    save_settings(paths, &s)?;
+    append_log(paths, "gebruiker", if allow { "Agents mogen programma draaien" } else { "Agents mogen programma niet meer draaien" }, name)?;
+    Ok(s.computer_programs)
+}
+
+/// Mag deze vorm van de opdracht? Geen vrije opdrachten: per programma een vaste lijst.
+fn check_args(grants: &[Grant], dir: &Path, program: &str, args: &[String]) -> Result<(), String> {
+    if args.is_empty() || args.len() > 40 {
+        return Err("Geef 1 tot 40 argumenten".into());
+    }
+    for a in args {
+        if a.is_empty() || a.len() > 500 || a.chars().any(char::is_control) {
+            return Err("Een argument is leeg, te lang of bevat stuurtekens".into());
+        }
+        // Paden: niets met .. of ~, en een volledig pad alleen binnen een vrijgegeven map.
+        for part in a.split('=') {
+            let p = Path::new(part);
+            if part.starts_with('~') || p.components().any(|c| matches!(c, Component::ParentDir)) {
+                return Err(format!("Paden met .. of ~ zijn niet toegestaan ({a})"));
+            }
+            if p.is_absolute() {
+                resolve(grants, part, false).map_err(|_| format!("Het pad {part} ligt buiten de vrijgegeven mappen"))?;
+            }
+        }
+    }
+    let first = args[0].as_str();
+    let no_flag_first = || if first.starts_with('-') { Err(format!("Begin met de opdracht zelf, niet met een optie ({first})")) } else { Ok(()) };
+    let listed = |ok: &[&str], hint: &str| if ok.contains(&first) { Ok(()) } else { Err(format!("{program} {first} staat niet op de lijst van toegestane opdrachten. {hint}")) };
+    match program {
+        "git" => {
+            no_flag_first()?;
+            if ["push", "pull", "fetch", "clone", "remote", "submodule"].contains(&first) {
+                return Err(format!("git {first} gebruikt het netwerk en mag hier niet. Een branch pushen gaat met git.pushen (eigen goedkeuring)"));
+            }
+            listed(&GIT_OK, "Wel: status, diff, log, add, commit, checkout, branch en dergelijke")?;
+            if args.iter().any(|a| a == "--no-verify" || a.starts_with("--exec") || a.starts_with("--upload-pack") || a.starts_with("--receive-pack") || a == "-c" && first != "commit") {
+                return Err("Deze optie van git is niet toegestaan".into());
+            }
+        }
+        "npm" => {
+            no_flag_first()?;
+            listed(&NPM_OK, "Wel: test, run <script>, ls. Pakketten installeren of publiceren kan hier niet")?;
+            if args.iter().any(|a| a == "-g" || a == "--global" || a.starts_with("--prefix") || a.starts_with("--registry")) {
+                return Err("Deze optie van npm is niet toegestaan".into());
+            }
+        }
+        "cargo" => {
+            no_flag_first()?;
+            listed(&CARGO_OK, "Wel: build, check, test, clippy, fmt, run, tree. Installeren of publiceren kan hier niet")?;
+        }
+        "node" => {
+            if first != "--test" {
+                script_in(dir, first, "node")?;
+            }
+            if args.iter().any(|a| ["-e", "--eval", "-p", "--print", "-r", "--require", "--import", "--loader"].contains(&a.as_str()) || a.starts_with("--inspect")) {
+                return Err("Losse code meegeven aan node mag niet; draai een script uit de map".into());
+            }
+        }
+        "python" => {
+            if first == "-m" {
+                if !args.get(1).is_some_and(|m| m == "pytest" || m == "unittest") {
+                    return Err("Met python -m mag alleen pytest of unittest".into());
+                }
+            } else {
+                script_in(dir, first, "python")?;
+            }
+            if args.iter().any(|a| a == "-c") {
+                return Err("Losse code meegeven aan python mag niet; draai een script uit de map".into());
+            }
+        }
+        _ => return Err("Dit programma staat niet op de lijst".into()),
+    }
+    Ok(())
+}
+
+/// Het eerste argument van node/python moet een bestaand script binnen de werkmap zijn (geen optie, geen sleutelbestand).
+fn script_in(dir: &Path, arg: &str, program: &str) -> Result<(), String> {
+    if arg.starts_with('-') {
+        return Err(format!("Geef {program} eerst het script uit de map (geen optie: {arg})"));
+    }
+    let real = dir.join(arg).canonicalize().map_err(|_| format!("Het script {arg} bestaat niet in deze map"))?;
+    if !real.starts_with(dir) || !real.is_file() || is_secret_file(real.strip_prefix(dir).unwrap_or(Path::new(""))) {
+        return Err(format!("Het script {arg} moet een bestand binnen deze map zijn"));
+    }
+    Ok(())
+}
+
+/// Een toegestaan programma draaien in een vrijgegeven map. Geen shell; afgeschermd waar het systeem dat
+/// kan (geen netwerk, limieten) en zonder sleutels in de omgeving. Altijd pas na goedkeuring (werk.rs).
+pub fn run(grants: &[Grant], allowed: &[String], paths: &Paths, who: &str, map: &str, program: &str, args: &[String]) -> Result<String, String> {
+    let program = program.trim();
+    if !PROGRAMS.iter().any(|(id, _, _)| *id == program) {
+        return Err(format!("{program} staat niet op de lijst. Kies uit: {}", PROGRAMS.iter().map(|p| p.0).collect::<Vec<_>>().join(", ")));
+    }
+    if !allowed.iter().any(|p| p == program) {
+        return Err(format!("De gebruiker heeft {program} nog niet toegestaan. Dat kan bij Instellingen → Computertoegang"));
+    }
+    let (dir, _) = resolve(grants, map, true)?;
+    if !dir.is_dir() {
+        return Err("Geef de map waarin de opdracht moet draaien".into());
+    }
+    check_args(grants, &dir, program, args)?;
+    let exe = match program {
+        "npm" if cfg!(windows) => "npm.cmd",
+        "python" if !cfg!(windows) => "python3",
+        other => other,
+    };
+    let shown = format!("{program} {}", args.join(" "));
+    append_log(paths, who, "Opdracht gestart op de computer", &format!("{shown} in {}", show(&dir)))?;
+    let out = crate::engineering::run_at(&dir, exe.to_string(), args.to_vec(), true);
+    append_log(paths, who, "Opdracht afgelopen op de computer", &format!("{shown}: {}", match &out { Ok(o) => o.lines().next().unwrap_or("").to_string(), Err(e) => format!("niet gestart: {e}") }))?;
+    out
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -822,6 +963,80 @@ mod tests {
         let orphan = backups(&e.paths).into_iter().find(|b| b.original.ends_with("a.txt")).unwrap().name;
         assert!(restore(&e.paths, &orphan).unwrap_err().contains("bestaat niet meer"));
         assert!(std::fs::read_to_string(e.paths.log_file()).unwrap().contains("Reservekopie teruggezet op de computer"));
+    }
+
+    #[test]
+    fn b261_opdrachten_alleen_toegestaan_programma_in_vaste_vorm() {
+        let e = env();
+        let all = vec!["git".to_string(), "npm".into(), "node".into(), "python".into(), "cargo".into()];
+        let args = |a: &[&str]| a.iter().map(|x| x.to_string()).collect::<Vec<_>>();
+        let dir = s(e.open.clone());
+        let run_ = |allowed: &[String], map: &str, prog: &str, a: &[&str]| run(&e.grants, allowed, &e.paths, "test", map, prog, &args(a));
+        // Niet toegestaan door de gebruiker, of niet op de lijst: er start niets.
+        assert!(run_(&[], &dir, "git", &["status"]).unwrap_err().contains("nog niet toegestaan"));
+        assert!(run_(&all, &dir, "bash", &["-c", "echo hoi"]).unwrap_err().contains("staat niet op de lijst"));
+        assert!(run_(&all, &dir, "rm", &["-rf", "."]).is_err());
+        // Alleen in een map waar schrijven mag, nooit erbuiten.
+        assert!(run_(&all, &s(e.ro.clone()), "git", &["status"]).unwrap_err().contains("alleen om te lezen"));
+        assert!(run_(&all, &s(e.outside.clone()), "git", &["status"]).unwrap_err().contains("buiten de mappen"));
+        // Vaste vorm per programma.
+        for bad in [&["push"][..], &["clone", "https://example.org/x.git"], &["-c", "core.pager=cat", "status"], &["config", "--global", "x", "y"], &["commit", "--no-verify", "-m", "x"], &["rm", "-r", "."]] {
+            assert!(run_(&all, &dir, "git", bad).is_err(), "git {bad:?}");
+        }
+        assert!(run_(&all, &dir, "git", &["push"]).unwrap_err().contains("git.pushen"));
+        for bad in [&["install"][..], &["publish"], &["test", "--global"], &["--version"]] {
+            assert!(run_(&all, &dir, "npm", bad).is_err(), "npm {bad:?}");
+        }
+        assert!(run_(&all, &dir, "cargo", &["install", "ripgrep"]).is_err());
+        assert!(run_(&all, &dir, "cargo", &["publish"]).is_err());
+        std::fs::write(e.open.join("script.js"), "console.log('hoi')\n").unwrap();
+        std::fs::write(e.open.join("script.py"), "print('hoi uit python')\n").unwrap();
+        assert!(run_(&all, &dir, "node", &["-e", "process.exit(0)"]).is_err());
+        assert!(run_(&all, &dir, "node", &["script.js", "--eval", "1"]).is_err());
+        assert!(run_(&all, &dir, "node", &["bestaat-niet.js"]).unwrap_err().contains("bestaat niet"));
+        assert!(run_(&all, &dir, "python", &["-c", "print(1)"]).is_err());
+        assert!(run_(&all, &dir, "python", &["-m", "http.server"]).unwrap_err().contains("pytest of unittest"));
+        // Paden in argumenten: geen .., geen ~, en niets buiten de vrijgegeven mappen.
+        assert!(run_(&all, &dir, "git", &["add", "../buiten/geheim.txt"]).unwrap_err().contains(".."));
+        assert!(run_(&all, &dir, "git", &["add", "~/.ssh/id_rsa"]).is_err());
+        assert!(run_(&all, &dir, "git", &["add", &s(e.outside.join("geheim.txt"))]).unwrap_err().contains("buiten de vrijgegeven mappen"));
+        assert!(run_(&all, &dir, "git", &["diff", &format!("--output={}", s(e.outside.join("x.txt")))]).is_err());
+        assert!(run_(&all, &dir, "git", &["status", "a\nb"]).unwrap_err().contains("stuurtekens"));
+        assert!(run_(&all, &dir, "git", &[]).is_err());
+        assert!(!e.outside.join("x.txt").exists());
+        // Geen van de geweigerde opdrachten is gestart.
+        assert!(!std::fs::read_to_string(e.paths.log_file()).unwrap_or_default().contains("Opdracht gestart"));
+        // Instellen door de gebruiker: alleen programma's van de lijst.
+        assert_eq!(set_program(&e.paths, "git", true).unwrap(), vec!["git".to_string()]);
+        assert!(set_program(&e.paths, "bash", true).is_err());
+        assert!(set_program(&e.paths, "git", false).unwrap().is_empty());
+        assert!(valid_programs(&all) && !valid_programs(&["bash".to_string()]));
+    }
+
+    /// Echt draaien: python3 staat op vrijwel elke Linux/macOS-computer; ontbreekt het, dan is de eerlijke
+    /// uitkomst "kon niet starten" en geen verzonnen succes.
+    #[cfg(unix)]
+    #[test]
+    fn b261_een_toegestane_opdracht_draait_echt_en_geeft_uitvoer_en_uitslag() {
+        let e = env();
+        std::fs::write(e.open.join("ok.py"), "print('hoi uit python')\n").unwrap();
+        std::fs::write(e.open.join("fout.py"), "import sys\nprint('mis')\nsys.exit(3)\n").unwrap();
+        let allowed = vec!["python".to_string()];
+        let dir = s(e.open.clone());
+        match run(&e.grants, &allowed, &e.paths, "test", &dir, "python", &["ok.py".to_string()]) {
+            Ok(out) => {
+                assert!(out.contains("GESLAAGD") && out.contains("hoi uit python"), "{out}");
+                let bad = run(&e.grants, &allowed, &e.paths, "test", &dir, "python", &["fout.py".to_string()]).unwrap();
+                assert!(bad.contains("MISLUKT (code 3)") && bad.contains("mis"), "{bad}");
+                let log = std::fs::read_to_string(e.paths.log_file()).unwrap();
+                assert!(log.contains("Opdracht gestart op de computer") && log.contains("Opdracht afgelopen op de computer"), "{log}");
+            }
+            Err(err) => {
+                // Alleen als python3 hier echt ontbreekt mag "niet gestart" de uitkomst zijn.
+                let aanwezig = std::process::Command::new("python3").arg("--version").output().is_ok_and(|o| o.status.success());
+                assert!(!aanwezig && err.contains("kon niet starten"), "python3 aanwezig: {aanwezig}; {err}");
+            }
+        }
     }
 
     #[test]

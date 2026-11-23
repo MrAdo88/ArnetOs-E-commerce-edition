@@ -881,7 +881,7 @@ function ComputerAccessCard() {
     setNote(null);
     try {
       const folders = await f();
-      setOverview((o) => ({ suggestions: o?.suggestions ?? [], folders }));
+      setOverview((o) => ({ suggestions: o?.suggestions ?? [], programs: o?.programs ?? [], folders }));
       setNote({ ok: true, text: done });
       await reloadSettings();
     } catch (e) {
@@ -941,9 +941,44 @@ function ComputerAccessCard() {
         </button>
       </div>
       <p className="muted">
-        Niet vrij te geven: je hele persoonlijke map, systeemmappen, de mappen van ARNET zelf en mappen met sleutels of browsergegevens. Sleutelbestanden worden nooit gelezen. Opdrachten
-        uitvoeren, software installeren en muis of toetsenbord bedienen zitten hier niet in.
+        Niet vrij te geven: je hele persoonlijke map, systeemmappen, de mappen van ARNET zelf en mappen met sleutels of browsergegevens. Sleutelbestanden worden nooit gelezen. Software
+        installeren en muis of toetsenbord bedienen zitten hier niet in.
       </p>
+      <div className="stack" role="group" aria-label="Programma's die agents mogen draaien">
+        <p>
+          <b>Opdrachten uitvoeren</b>: vink aan welke programma's je agents mogen draaien. Dat kan alleen in een map waar wijzigen aan staat, alleen in de vaste vormen hieronder (geen vrije
+          opdrachten), zonder internet waar je computer dat kan afschermen, en ARNET vraagt je goedkeuring voor elke opdracht.
+        </p>
+        {(overview?.programs ?? []).map((p) => (
+          <label key={p.id} className="check">
+            <input
+              type="checkbox"
+              checked={p.allowed}
+              disabled={busy}
+              aria-label={`${p.name} toestaan`}
+              onChange={async (e) => {
+                // Vooraf uitlezen: na het wachten staat het vinkje weer op de oude stand.
+                const on = e.target.checked;
+                setBusy(true);
+                setNote(null);
+                try {
+                  const programs = await backend.computerProgram(p.id, on);
+                  setOverview((o) => (o ? { ...o, programs } : o));
+                  setNote({ ok: true, text: on ? `${p.name} mag nu, met goedkeuring per opdracht` : `${p.name} mag niet meer` });
+                  await reloadSettings();
+                } catch (err) {
+                  setNote({ ok: false, text: errorText(err) });
+                } finally {
+                  setBusy(false);
+                }
+              }}
+            />
+            <span>
+              {p.name} <span className="muted">— {p.commands}</span>
+            </span>
+          </label>
+        ))}
+      </div>
       <details className="mk-adv">
         <summary>Reservekopieën ({backups.length})</summary>
         {backups.length === 0 ? (

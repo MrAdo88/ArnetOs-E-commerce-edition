@@ -118,11 +118,35 @@ pub fn aria_allow_app(id: String, allow: bool) -> Result<Vec<String>, String> {
 pub struct ComputerOverview {
     pub folders: Vec<arnet_core::computer::Grant>,
     pub suggestions: Vec<(String, String)>,
+    /// Programma's die agents mogen draaien (B261): id, naam, toegestane opdrachten, en of het aan staat.
+    pub programs: Vec<ComputerProgram>,
+}
+
+#[derive(serde::Serialize)]
+pub struct ComputerProgram {
+    pub id: String,
+    pub name: String,
+    pub commands: String,
+    pub allowed: bool,
+}
+
+fn computer_programs(allowed: &[String]) -> Vec<ComputerProgram> {
+    arnet_core::computer::PROGRAMS
+        .iter()
+        .map(|(id, name, commands)| ComputerProgram { id: id.to_string(), name: name.to_string(), commands: commands.to_string(), allowed: allowed.iter().any(|a| a == id) })
+        .collect()
+}
+
+/// Een programma toestaan of intrekken (B261). Alleen vanuit ARNET zelf.
+#[tauri::command]
+pub fn computer_program(id: String, allow: bool) -> Result<Vec<ComputerProgram>, String> {
+    Ok(computer_programs(&arnet_core::computer::set_program(&paths()?, &id, allow)?))
 }
 
 #[tauri::command]
 pub fn computer_overview() -> Result<ComputerOverview, String> {
-    Ok(ComputerOverview { folders: arnet_core::store::load_settings(&paths()?)?.computer_folders, suggestions: arnet_core::computer::suggestions() })
+    let s = arnet_core::store::load_settings(&paths()?)?;
+    Ok(ComputerOverview { programs: computer_programs(&s.computer_programs), folders: s.computer_folders, suggestions: arnet_core::computer::suggestions() })
 }
 
 /// Een map vrijgeven (of het niveau wijzigen). Alleen vanuit ARNET zelf; er is geen agent-gereedschap voor.
