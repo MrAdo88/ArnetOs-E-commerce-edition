@@ -3836,6 +3836,8 @@ export interface ComputerOverview {
   /** Bekende mappen op deze computer als voorstel: [naam, pad]. */
   suggestions: [string, string][];
   programs: ComputerProgram[];
+  /** Bediening met muis en toetsenbord (B267). */
+  control: { enabled: boolean; supported: boolean; reason: string };
 }
 
 /** Een programma dat agents mogen draaien als de gebruiker het toestaat (B261). */

@@ -2875,7 +2875,7 @@ export function createMockBackend(
     // Computertoegang (B258), zoals computer.rs: alleen volledige paden, niet de persoonlijke map zelf,
     // geen systeem- of sleutelmappen; opnieuw vrijgeven wijzigt het niveau.
     async computerOverview() {
-      return { folders: settings.computer_folders.map((f) => ({ ...f })), suggestions: DEMO_COMPUTER_FOLDERS.map(([n, p]) => [n, p] as [string, string]), programs: demoPrograms() };
+      return { folders: settings.computer_folders.map((f) => ({ ...f })), suggestions: DEMO_COMPUTER_FOLDERS.map(([n, p]) => [n, p] as [string, string]), programs: demoPrograms(), control: { enabled: settings.computer_control, supported: true, reason: "" } };
     },
     async computerGrant(path, schrijven) {
       const p = path.trim().replace(/\/+$/, "");
@@ -2905,6 +2905,11 @@ export function createMockBackend(
       settings = { ...settings, computer_programs: list };
       append(allow ? "Agents mogen programma draaien" : "Agents mogen programma niet meer draaien", p[1], "gebruiker");
       return demoPrograms();
+    },
+    async computerControl(on) {
+      if (settings.computer_control !== on) append("Instelling gewijzigd", `Bediening met muis en toetsenbord: ${on ? "uit → aan" : "aan → uit"}`, "gebruiker");
+      settings = { ...settings, computer_control: on };
+      return { enabled: on, supported: true, reason: "" };
     },
     async computerBackups() {
       return demoBackups.map((b) => ({ ...b }));
