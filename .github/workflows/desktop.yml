@@ -802,6 +802,19 @@ jobs:
             wachtwoordvensters worden nooit bediend. Op Windows en Mac kan dat nog niet. Getest met tests en in de
             demo; nog niet met een echte microfoon, op Windows of op Mac.
 
+            v0.24.34: agents kunnen meekijken naar een programma, en bediening werkt nu ook op Windows. Meekijken: een
+            agent mag je vragen om één beeld van het venster van een toegestaan programma aan zijn AI-model te laten
+            zien, bijvoorbeeld om een knop te vinden. Dat vraagt hij elke keer opnieuw, en in de vraag staat of het
+            beeld op je computer blijft of naar een online AI-dienst gaat; alles wat op dat moment in het venster staat
+            is op het beeld te zien. Kan het gekozen AI-model geen beelden zien, dan krijg je een eerlijke melding en
+            wordt er niets verstuurd. Bedienen met muis en toetsenbord en meekijken werken nu op Windows en op Linux
+            (X11); op Mac nog niet. Het staat standaard uit (Instellingen → Computertoegang), ARNET zelf en
+            wachtwoordvensters worden nooit bediend of bekeken, en vragen om mee te kijken of te bedienen staan nu ook
+            in het gesprek. Verder: je kunt in de chat om een afbeelding vragen; de Creative Studio maakt die op je
+            eigen computer en het gesprek toont de echte voortgang. En de werkstappen bij een antwoord blijven bewaard
+            na een herstart. Getest met tests, op een virtueel Linux-scherm en op een Windows-testmachine (Kladblok);
+            nog niet met een echt AI-model dat meekijkt, en nog niet door een mens op een echte Windows-computer.
+
             **Let op:** de app is nog niet ondertekend. Windows toont "Onbekende uitgever"
             (kies *Meer info* → *Toch uitvoeren*); macOS zegt "onbekende ontwikkelaar"
             (klik met rechts op de app → *Open*). Linux: `.deb` (Ubuntu/Debian) of `.AppImage`.
