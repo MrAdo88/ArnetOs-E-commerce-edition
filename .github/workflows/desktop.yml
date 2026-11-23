@@ -802,6 +802,17 @@ jobs:
             wachtwoordvensters worden nooit bediend. Op Windows en Mac kan dat nog niet. Getest met tests en in de
             demo; nog niet met een echte microfoon, op Windows of op Mac.
 
+            v0.24.34: afbeeldingen maken vanuit de chat, en de werkstappen blijven bewaard. Vraag ARIA om een
+            afbeelding, poster, logo of tekening: de Creative Director maakt hem in de Creative Studio (op je eigen
+            computer, gratis) en in het gesprek zie je de echte voortgang en daarna het beeld zelf; mislukt het, dan
+            staat de reden erbij. Daarvoor moeten de AI-motor en een beeldmodel in Studio → Modellen staan. Bij elk
+            antwoord blijven de werkstappen en de redenering van het model bewaard, ook na het herstarten van de app.
+            Verder: een agent kan, alleen met jouw goedkeuring per keer, een beeld van het venster van een toegestaan
+            programma aan zijn AI laten zien (meekijken; nooit ARNET zelf of een wachtwoordvenster); er is een
+            werkverslag per opdracht om te bewaren of te delen (gevoelige gegevens afgeschermd), en een vaste set
+            e-commercetaken om AI-modellen eerlijk te vergelijken. Getest met tests en in de demo; nog niet met een
+            echt beeldmodel of op Windows en Mac.
+
             **Let op:** de app is nog niet ondertekend. Windows toont "Onbekende uitgever"
             (kies *Meer info* → *Toch uitvoeren*); macOS zegt "onbekende ontwikkelaar"
             (klik met rechts op de app → *Open*). Linux: `.deb` (Ubuntu/Debian) of `.AppImage`.
