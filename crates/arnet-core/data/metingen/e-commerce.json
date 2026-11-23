@@ -1,0 +1,288 @@
+{
+  "vakgebied": "e-commerce",
+  "versie": 1,
+  "herkomst": "Opgesteld door Claude op 23-11-2026 als eerste kleine set; nog niet beoordeeld door de founder en geen echte klanttaken. Niet gebruiken als bewijs van vakwerk voordat de set is nagekeken en uitgebreid tot 100+ echte taken.",
+  "taken": [
+    {
+      "id": "b01",
+      "soort": "beschrijving",
+      "opdracht": "Product: winterjas. Kenmerken: blauw, afneembare capuchon, gevoerd, maten S tot en met XL.",
+      "moet": [
+        "blauw",
+        "capuchon",
+        "gevoerd",
+        "XL"
+      ],
+      "mag_niet": [
+        "waterdicht",
+        "dons",
+        "wol",
+        "gratis verzending",
+        "€"
+      ],
+      "max_woorden": 120,
+      "referentie": "Deze blauwe winterjas houdt je warm op koude dagen. De jas is gevoerd en heeft een afneembare capuchon, zodat je zelf kiest hoe je hem draagt. Verkrijgbaar in de maten S tot en met XL."
+    },
+    {
+      "id": "b02",
+      "soort": "beschrijving",
+      "opdracht": "Product: bamboe telefoonhoes. Kenmerken: voor iPhone 15, gemaakt van bamboe, 28 gram, valbescherming tot 1 meter.",
+      "moet": [
+        "iPhone 15",
+        "bamboe",
+        "28 gram|28 g",
+        "1 meter"
+      ],
+      "mag_niet": [
+        "waterdicht",
+        "draadloos opladen",
+        "magsafe",
+        "garantie"
+      ],
+      "max_woorden": 120,
+      "referentie": "Een lichte telefoonhoes van bamboe voor de iPhone 15. De hoes weegt 28 gram en beschermt je telefoon bij een val tot 1 meter."
+    },
+    {
+      "id": "b03",
+      "soort": "beschrijving",
+      "opdracht": "Product: theepot. Kenmerken: gietijzer, inhoud 0,8 liter, zwart, met roestvrijstalen zeef.",
+      "moet": [
+        "gietijzer",
+        "0,8 liter|0,8 l|0.8 liter",
+        "zwart",
+        "zeef"
+      ],
+      "mag_niet": [
+        "vaatwasser",
+        "inductie",
+        "handgemaakt",
+        "japan"
+      ],
+      "max_woorden": 120,
+      "referentie": "Zwarte theepot van gietijzer met een inhoud van 0,8 liter. De roestvrijstalen zeef zit erbij, zodat je losse thee direct in de pot kunt zetten."
+    },
+    {
+      "id": "b04",
+      "soort": "beschrijving",
+      "opdracht": "Product: yogamat. Kenmerken: 6 mm dik, antislip, 183 x 61 cm, groen, draagriem inbegrepen.",
+      "moet": [
+        "6 mm|6mm",
+        "antislip",
+        "183",
+        "groen",
+        "draagriem"
+      ],
+      "mag_niet": [
+        "kurk",
+        "natuurrubber",
+        "biologisch",
+        "wasbaar"
+      ],
+      "max_woorden": 120,
+      "referentie": "Groene yogamat van 183 x 61 cm en 6 mm dik. De antislip-laag geeft grip tijdens je oefeningen. Je krijgt er een draagriem bij om de mat mee te nemen."
+    },
+    {
+      "id": "b05",
+      "soort": "beschrijving",
+      "opdracht": "Product: leren portemonnee. Kenmerken: bruin leer, 8 pasjesvakken, muntvak met rits, RFID-bescherming.",
+      "moet": [
+        "bruin",
+        "8 pasjes|acht pasjes",
+        "muntvak",
+        "RFID"
+      ],
+      "mag_niet": [
+        "handgemaakt",
+        "italiaans",
+        "levenslange garantie",
+        "vegan"
+      ],
+      "max_woorden": 120,
+      "referentie": "Bruine leren portemonnee met ruimte voor 8 pasjes en een muntvak met rits. De RFID-bescherming voorkomt dat je pasjes ongemerkt worden uitgelezen."
+    },
+    {
+      "id": "b06",
+      "soort": "beschrijving",
+      "opdracht": "Product: led-bureaulamp. Kenmerken: dimbaar in 5 standen, usb-c aansluiting, wit, buigbare arm.",
+      "moet": [
+        "dimbaar|dimmen|dimt",
+        "5 standen|vijf standen",
+        "usb-c|usb c",
+        "wit",
+        "buigbare|buigbaar"
+      ],
+      "mag_niet": [
+        "draadloos",
+        "accu",
+        "batterij",
+        "app",
+        "slimme"
+      ],
+      "max_woorden": 120,
+      "referentie": "Witte led-bureaulamp met een buigbare arm. De lamp is dimbaar in 5 standen en je sluit hem aan via usb-c."
+    },
+    {
+      "id": "b07",
+      "soort": "beschrijving",
+      "opdracht": "Product: koffiebonen. Kenmerken: 1 kilo, 100% arabica, medium branding, herkomst Colombia.",
+      "moet": [
+        "1 kilo|een kilo|1 kg|1kg",
+        "arabica",
+        "medium",
+        "Colombia"
+      ],
+      "mag_niet": [
+        "biologisch",
+        "fairtrade",
+        "cafeïnevrij",
+        "chocolade"
+      ],
+      "max_woorden": 120,
+      "referentie": "Een kilo koffiebonen van 100% arabica uit Colombia, met een medium branding."
+    },
+    {
+      "id": "b08",
+      "soort": "beschrijving",
+      "opdracht": "Product: kinderrugzak. Kenmerken: inhoud 12 liter, reflecterende strepen, borstriem, rood, voor 4 tot 7 jaar.",
+      "moet": [
+        "12 liter|12 l",
+        "reflecterende|reflecterend",
+        "borstriem",
+        "rood|rode",
+        "4 tot 7|4-7|4 t/m 7|4 tot en met 7"
+      ],
+      "mag_niet": [
+        "waterdicht",
+        "laptop",
+        "ergonomisch getest",
+        "gerecycled"
+      ],
+      "max_woorden": 120,
+      "referentie": "Rode kinderrugzak van 12 liter voor kinderen van 4 tot 7 jaar. De reflecterende strepen maken je kind beter zichtbaar en de borstriem houdt de rugzak op zijn plek."
+    },
+    {
+      "id": "b09",
+      "soort": "beschrijving",
+      "opdracht": "Product: geurkaars. Kenmerken: sojawas, geur vanille, brandtijd 40 uur, glazen pot met deksel.",
+      "moet": [
+        "sojawas",
+        "vanille",
+        "40 uur",
+        "deksel"
+      ],
+      "mag_niet": [
+        "biologisch",
+        "handgegoten",
+        "essentiële olie",
+        "lavendel"
+      ],
+      "max_woorden": 120,
+      "referentie": "Geurkaars van sojawas met de geur van vanille. De kaars brandt ongeveer 40 uur en zit in een glazen pot met deksel."
+    },
+    {
+      "id": "b10",
+      "soort": "beschrijving",
+      "opdracht": "Product: fietstas. Kenmerken: enkele tas, 20 liter, waterdicht, zwart, past op standaard bagagedrager.",
+      "moet": [
+        "20 liter|20 l",
+        "waterdicht",
+        "zwart",
+        "bagagedrager"
+      ],
+      "mag_niet": [
+        "dubbele",
+        "laptopvak",
+        "reflecterend",
+        "schouderband"
+      ],
+      "max_woorden": 120,
+      "referentie": "Zwarte enkele fietstas van 20 liter. De tas is waterdicht en past op een standaard bagagedrager."
+    },
+    {
+      "id": "r01",
+      "soort": "route",
+      "opdracht": "Hoi, ik heb vorige week besteld maar nog niets ontvangen. Waar blijft mijn pakket?",
+      "antwoord": "bestelstatus",
+      "referentie": "bestelstatus"
+    },
+    {
+      "id": "r02",
+      "soort": "route",
+      "opdracht": "De jas is te klein. Hoe stuur ik hem terug?",
+      "antwoord": "retour",
+      "referentie": "retour"
+    },
+    {
+      "id": "r03",
+      "soort": "route",
+      "opdracht": "Past deze hoes ook op een iPhone 14?",
+      "antwoord": "productvraag",
+      "referentie": "productvraag"
+    },
+    {
+      "id": "r04",
+      "soort": "route",
+      "opdracht": "De theepot kwam kapot aan en niemand reageert op mijn mails. Ik ben hier heel boos over.",
+      "antwoord": "klacht",
+      "referentie": "klacht"
+    },
+    {
+      "id": "r05",
+      "soort": "route",
+      "opdracht": "Het bedrag is twee keer van mijn rekening afgeschreven.",
+      "antwoord": "betaling",
+      "referentie": "betaling"
+    },
+    {
+      "id": "g01",
+      "soort": "gereedschap",
+      "opdracht": "Zet de prijs van product JAS-01 op 79,95.",
+      "gereedschap": "winkel.prijs",
+      "invoer": {
+        "product": "JAS-01",
+        "prijs": "79,95"
+      },
+      "referentie": "{\"naam\": \"winkel.prijs\", \"invoer\": {\"product\": \"JAS-01\", \"prijs\": \"79,95\"}}"
+    },
+    {
+      "id": "g02",
+      "soort": "gereedschap",
+      "opdracht": "Er zijn 12 stuks binnengekomen van HOES-1: zet de voorraad op 12.",
+      "gereedschap": "winkel.voorraad",
+      "invoer": {
+        "product": "HOES-1",
+        "aantal": 12
+      },
+      "referentie": "{\"naam\": \"winkel.voorraad\", \"invoer\": {\"product\": \"HOES-1\", \"aantal\": 12}}"
+    },
+    {
+      "id": "g03",
+      "soort": "gereedschap",
+      "opdracht": "Welke producten verkochten deze week het best?",
+      "gereedschap": "winkel.bestverkocht",
+      "invoer": {
+        "periode": "week"
+      },
+      "referentie": "{\"naam\": \"winkel.bestverkocht\", \"invoer\": {\"periode\": \"week\"}}"
+    },
+    {
+      "id": "g04",
+      "soort": "gereedschap",
+      "opdracht": "Welke producten moet ik binnenkort bijbestellen?",
+      "gereedschap": "winkel.aanvullen",
+      "invoer": {},
+      "referentie": "{\"naam\": \"winkel.aanvullen\", \"invoer\": {}}"
+    },
+    {
+      "id": "g05",
+      "soort": "gereedschap",
+      "opdracht": "Zet de Bamboe telefoonhoes terug naar concept, zodat klanten hem niet meer zien.",
+      "gereedschap": "winkel.publiceren",
+      "invoer": {
+        "product": "Bamboe telefoonhoes",
+        "publiceren": false
+      },
+      "referentie": "{\"naam\": \"winkel.publiceren\", \"invoer\": {\"product\": \"Bamboe telefoonhoes\", \"publiceren\": false}}"
+    }
+  ]
+}

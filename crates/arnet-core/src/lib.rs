@@ -111,6 +111,7 @@ pub mod inkoop;
 pub mod klantenservice;
 pub mod marketing;
 pub mod measure;
+pub mod meting;
 pub mod mediatools;
 pub mod notify;
 pub mod offertes;
