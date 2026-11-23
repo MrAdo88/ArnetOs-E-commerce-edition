@@ -126,6 +126,8 @@ export interface Settings {
   computer_folders: ComputerFolder[];
   /** Programma's die agents in een vrijgegeven map mogen draaien (B261). */
   computer_programs: string[];
+  /** Bediening met muis en toetsenbord (B268); standaard uit. */
+  computer_control: boolean;
   /** Niveau 3 (B126): ARIA mag opdrachten aan je agents geven. */
   aria_opdrachten: boolean;
   /** B129: projectmappen, kopiëren/verplaatsen/hernoemen, programma's sluiten (standaard uit). */
@@ -3834,6 +3836,8 @@ export interface ComputerOverview {
   /** Bekende mappen op deze computer als voorstel: [naam, pad]. */
   suggestions: [string, string][];
   programs: ComputerProgram[];
+  /** Bediening met muis en toetsenbord (B268). */
+  control: { enabled: boolean; supported: boolean; reason: string };
 }
 
 /** Een programma dat agents mogen draaien als de gebruiker het toestaat (B261). */

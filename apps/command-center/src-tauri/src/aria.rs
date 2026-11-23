@@ -120,6 +120,44 @@ pub struct ComputerOverview {
     pub suggestions: Vec<(String, String)>,
     /// Programma's die agents mogen draaien (B261): id, naam, toegestane opdrachten, en of het aan staat.
     pub programs: Vec<ComputerProgram>,
+    /// Bediening met muis en toetsenbord (B268): staat het aan, en kan het op deze computer?
+    pub control: ComputerControl,
+}
+
+#[derive(serde::Serialize)]
+pub struct ComputerControl {
+    pub enabled: bool,
+    pub supported: bool,
+    /// Waarom het hier (nog) niet kan, in gewone taal; leeg als het kan.
+    pub reason: String,
+}
+
+/// Kan ARNET op deze computer muis en toetsenbord bedienen? Sluit het echte bureaublad aan als dat kan.
+pub fn computer_control_support() -> Result<(), String> {
+    #[cfg(target_os = "linux")]
+    {
+        crate::bediening_linux::beschikbaar()?;
+        arnet_core::bediening::sluit_aan(Some(Box::new(crate::bediening_linux::X11)));
+        Ok(())
+    }
+    #[cfg(not(target_os = "linux"))]
+    {
+        Err("Bediening met muis en toetsenbord is nu alleen gebouwd voor Linux (X11); Windows en macOS volgen".into())
+    }
+}
+
+fn computer_control_state(enabled: bool) -> ComputerControl {
+    let support = computer_control_support();
+    ComputerControl { enabled, supported: support.is_ok(), reason: support.err().unwrap_or_default() }
+}
+
+/// Bediening aan- of uitzetten (B268). Aanzetten kan alleen waar het ook echt werkt.
+#[tauri::command]
+pub fn computer_control(on: bool) -> Result<ComputerControl, String> {
+    if on {
+        computer_control_support()?;
+    }
+    Ok(computer_control_state(arnet_core::computer::set_control(&paths()?, on)?))
 }
 
 #[derive(serde::Serialize)]
@@ -146,7 +184,7 @@ pub fn computer_program(id: String, allow: bool) -> Result<Vec<ComputerProgram>,
 #[tauri::command]
 pub fn computer_overview() -> Result<ComputerOverview, String> {
     let s = arnet_core::store::load_settings(&paths()?)?;
-    Ok(ComputerOverview { programs: computer_programs(&s.computer_programs), folders: s.computer_folders, suggestions: arnet_core::computer::suggestions() })
+    Ok(ComputerOverview { control: computer_control_state(s.computer_control), programs: computer_programs(&s.computer_programs), folders: s.computer_folders, suggestions: arnet_core::computer::suggestions() })
 }
 
 /// Een map vrijgeven (of het niveau wijzigen). Alleen vanuit ARNET zelf; er is geen agent-gereedschap voor.

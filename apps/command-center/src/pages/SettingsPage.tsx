@@ -882,7 +882,7 @@ function ComputerAccessCard() {
     setNote(null);
     try {
       const folders = await f();
-      setOverview((o) => ({ suggestions: o?.suggestions ?? [], programs: o?.programs ?? [], folders }));
+      setOverview((o) => ({ suggestions: o?.suggestions ?? [], programs: o?.programs ?? [], control: o?.control ?? { enabled: false, supported: false, reason: "" }, folders }));
       setNote({ ok: true, text: done });
       await reloadSettings();
     } catch (e) {
@@ -944,7 +944,7 @@ function ComputerAccessCard() {
       </div>
       <p className="muted">
         Niet vrij te geven: je hele persoonlijke map, systeemmappen, de mappen van ARNET zelf en mappen met sleutels of browsergegevens. Sleutelbestanden worden nooit gelezen. Software
-        installeren en muis of toetsenbord bedienen zitten hier niet in.
+        installeren zit hier niet in.
       </p>
       <div className="stack" role="group" aria-label="Programma's die agents mogen draaien">
         <p>
@@ -980,6 +980,38 @@ function ComputerAccessCard() {
             </span>
           </label>
         ))}
+      </div>
+      <div className="stack" role="group" aria-label="Bediening met muis en toetsenbord">
+        <p>
+          <b>Bediening met muis en toetsenbord</b>: staat dit aan, dan mag een agent een programma bedienen dat je bij ARIA-acties hebt toegestaan. Hij laat je eerst de precieze stappen zien
+          (klikken, typen, toetsen) en doet ze pas na jouw goedkeuring. ARNET zelf en vensters die om een wachtwoord of inlog vragen worden nooit bediend, en de noodstop stopt het meteen. Wat
+          een klik in een ander programma verandert, kan ARNET niet terugdraaien.
+        </p>
+        <label className="check">
+          <input
+            type="checkbox"
+            checked={overview?.control.enabled ?? false}
+            disabled={busy || !(overview?.control.supported ?? false)}
+            aria-label="Bediening met muis en toetsenbord toestaan"
+            onChange={async (e) => {
+              const on = e.target.checked;
+              setBusy(true);
+              setNote(null);
+              try {
+                const control = await backend.computerControl(on);
+                setOverview((o) => (o ? { ...o, control } : o));
+                setNote({ ok: true, text: on ? "Bediening staat aan: elke reeks stappen vraagt eerst je goedkeuring" : "Bediening staat uit" });
+                await reloadSettings();
+              } catch (err) {
+                setNote({ ok: false, text: errorText(err) });
+              } finally {
+                setBusy(false);
+              }
+            }}
+          />
+          <span>Bediening toestaan (met goedkeuring per reeks stappen)</span>
+        </label>
+        {overview && !overview.control.supported && <p className="muted">Op deze computer kan dit nog niet: {overview.control.reason}</p>}
       </div>
       <details className="mk-adv">
         <summary>Reservekopieën ({backups.length})</summary>

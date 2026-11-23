@@ -60,6 +60,7 @@ pub mod n8n;
 pub mod meta_posts;
 pub mod apps_gebruik;
 pub mod mcp;
+pub mod bediening;
 pub mod computer;
 pub mod desktop_apps;
 pub mod aria_beheer;

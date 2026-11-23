@@ -1,6 +1,8 @@
 //! ARNET Command Center — Tauri-opdrachten die de interface mag aanroepen.
 
 mod achtergrond;
+#[cfg(target_os = "linux")]
+mod bediening_linux;
 mod creative;
 mod aria;
 mod teams;
@@ -2501,6 +2503,9 @@ pub fn run() {
         // Starten bij inloggen (B91): alleen aan als de gebruiker het aanzet; dan zonder venster.
         .plugin(tauri_plugin_autostart::init(tauri_plugin_autostart::MacosLauncher::LaunchAgent, Some(vec![achtergrond::HIDDEN_ARG])))
         .setup(|app| {
+            // Bediening met muis en toetsenbord (B268): het echte bureaublad aansluiten waar dat kan. Of het
+            // gebruikt mag worden bepalen de instellingen en de goedkeuringen, niet deze regel.
+            let _ = aria::computer_control_support();
             // Meegeleverde whisper.cpp (ARNET Desktop): spraak, ondertitels en Learning Studio.
             if let Ok(dir) = tauri::Manager::path(app).resource_dir() {
                 arnet_core::subtitles::set_bundled_dir(dir.join("whisper"));
@@ -2534,6 +2539,7 @@ pub fn run() {
             aria::computer_grant,
             aria::computer_revoke,
             aria::computer_program,
+            aria::computer_control,
             aria::computer_backups,
             aria::computer_restore,
             aria::aria_latest_files,
