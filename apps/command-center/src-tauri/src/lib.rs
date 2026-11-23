@@ -1926,7 +1926,10 @@ async fn assistant_ask(
     agent: Option<String>,
     conversation_id: Option<i64>,
     text: String,
+    attachments: Option<Vec<i64>>,
+    turn: Option<u64>,
     on_text: tauri::ipc::Channel<String>,
+    on_stage: tauri::ipc::Channel<(String, String)>,
 ) -> Result<arnet_core::assistent::ConversationView, String> {
     let p = paths()?;
     let settings = store::load_settings(&p)?;
@@ -1934,9 +1937,21 @@ async fn assistant_ask(
     blocking(move || {
         let conn = db::open(&p)?;
         // Streaming (B90): alleen hele, gecontroleerde zinnen gaan naar het scherm.
-        arnet_core::assistent::ask_agent_streaming(&conn, &p, &settings, &Endpoints::default(), &agent, conversation_id, &text, Box::new(move |t| {
-            let _ = on_text.send(t.to_string());
-        }))
+        let attachments = attachments.unwrap_or_default();
+        // B263: met een beurtnummer kan de app dit antwoord stoppen (`assistant_stop`).
+        // B263: echte werkstappen (verbinden, schrijven, redenering, …) naar het scherm.
+        arnet_core::ai::with_stages(
+            move |kind, detail| {
+                let _ = on_stage.send((kind.to_string(), detail.to_string()));
+            },
+            || {
+                arnet_core::ai::with_turn(turn.unwrap_or(0), || {
+                    arnet_core::assistent::ask_agent_streaming_with(&conn, &p, &settings, &Endpoints::default(), &agent, conversation_id, &text, &attachments, Box::new(move |t| {
+                        let _ = on_text.send(t.to_string());
+                    }))
+                })
+            },
+        )
     })
     .await
 }
@@ -1957,6 +1972,66 @@ async fn assistant_view(id: i64) -> Result<arnet_core::assistent::ConversationVi
 async fn assistant_delete(id: i64) -> Result<(), String> {
     let p = paths()?;
     blocking(move || arnet_core::assistent::delete(&db::open(&p)?, &p, id)).await
+}
+
+// Sessiebeheer (B263, Universal Agent Workspace): bestaande gesprekken als sessies.
+#[tauri::command]
+async fn assistant_search(agent: Option<String>, query: String, archived: bool) -> Result<Vec<arnet_core::assistent::Conversation>, String> {
+    let p = paths()?;
+    blocking(move || arnet_core::assistent::search(&db::open(&p)?, agent.as_deref(), &query, archived)).await
+}
+
+#[tauri::command]
+async fn assistant_rename(id: i64, title: String) -> Result<arnet_core::assistent::Conversation, String> {
+    let p = paths()?;
+    blocking(move || arnet_core::assistent::rename(&db::open(&p)?, &p, id, &title)).await
+}
+
+#[tauri::command]
+async fn assistant_set_pinned(id: i64, pinned: bool) -> Result<arnet_core::assistent::Conversation, String> {
+    let p = paths()?;
+    blocking(move || arnet_core::assistent::set_pinned(&db::open(&p)?, id, pinned)).await
+}
+
+#[tauri::command]
+async fn assistant_set_archived(id: i64, archived: bool) -> Result<arnet_core::assistent::Conversation, String> {
+    let p = paths()?;
+    blocking(move || arnet_core::assistent::set_archived(&db::open(&p)?, &p, id, archived)).await
+}
+
+#[tauri::command]
+async fn assistant_duplicate(id: i64) -> Result<arnet_core::assistent::ConversationView, String> {
+    let p = paths()?;
+    blocking(move || arnet_core::assistent::duplicate(&db::open(&p)?, &p, id)).await
+}
+
+/// Eigen AI-model voor één sessie (B263); leeg = het model van de agent.
+#[tauri::command]
+async fn assistant_set_model(id: i64, provider: String, model: String) -> Result<arnet_core::assistent::Conversation, String> {
+    let p = paths()?;
+    let settings = store::load_settings(&p)?;
+    blocking(move || arnet_core::assistent::set_model(&db::open(&p)?, &p, &settings, id, &provider, &model)).await
+}
+
+/// Een lopend antwoord stoppen (B263).
+#[tauri::command]
+fn assistant_stop(turn: u64) {
+    arnet_core::ai::request_stop(turn);
+}
+
+/// Een bestand als bijlage klaarzetten (B263): de app stuurt de inhoud (base64), de kern leest de tekst.
+#[tauri::command]
+async fn assistant_attach(name: String, data: String) -> Result<arnet_core::assistent::Attachment, String> {
+    use base64::Engine as _;
+    let bytes = base64::engine::general_purpose::STANDARD.decode(data.as_bytes()).map_err(|_| "Bijlage kon niet worden gelezen".to_string())?;
+    let p = paths()?;
+    blocking(move || arnet_core::assistent::attach(&db::open(&p)?, &p, &name, &bytes)).await
+}
+
+#[tauri::command]
+async fn assistant_rewind(id: i64, message_id: i64) -> Result<String, String> {
+    let p = paths()?;
+    blocking(move || arnet_core::assistent::rewind(&db::open(&p)?, &p, id, message_id)).await
 }
 
 /// Opdrachtbalk, stap 1: de AI laten begrijpen wat er moet gebeuren (verandert niets).
@@ -2961,6 +3036,15 @@ pub fn run() {
             assistant_conversations,
             assistant_view,
             assistant_delete,
+            assistant_search,
+            assistant_rename,
+            assistant_set_pinned,
+            assistant_set_archived,
+            assistant_duplicate,
+            assistant_rewind,
+            assistant_attach,
+            assistant_stop,
+            assistant_set_model,
             command_execute,
             dropship_products,
             dropship_orders,

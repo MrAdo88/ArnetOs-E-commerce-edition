@@ -1,15 +1,17 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
-import { ArrowDown, FileText, MessageSquarePlus, SendHorizontal, Trash2 } from "lucide-react";
+import { ArrowDown, Check, Copy, FileText, MessageSquarePlus, Paperclip, Pencil, RotateCcw, SendHorizontal, Square, Trash2, X } from "lucide-react";
 import { useApp } from "../App";
 import { errorText, type Backend } from "../lib/api";
-import type { AriaTargets, AssistantConversation, AssistantMessage, AssistantTeamTask, AssistantView } from "../lib/types";
+import type { AriaTargets, AssistantAttachment, AssistantConversation, AssistantMessage, AssistantTeamTask, AssistantView } from "../lib/types";
 import { classifyReply } from "../lib/ariaIntent";
 import { allowAndLaunch, ariaAnnounce, ariaSummary, confirmAction, contextFrom, mergeContext, openFoundFile, openWithProgram, parseAriaCommand, resumeIndex, runAriaSteps, undoMove, type AriaContext, type AriaResult, type AriaStep } from "../lib/ariaActies";
 import type { AriaItem } from "../lib/types";
 import { parseN8nDraftRequest } from "../lib/n8nDraft";
 import { PAGES } from "../lib/navigatie";
 import { useT } from "../i18n";
+import { formatDateTime } from "../lib/format";
 import { WorkProgress } from "./WorkProgress";
+import { TurnActivity, type TurnRecord } from "./TurnActivity";
 import { AgentAvatar } from "./AgentAvatar";
 import { SentenceStream } from "../lib/sentences";
 import * as metrics from "../lib/voiceMetrics";
@@ -30,6 +32,9 @@ const STATE_TEXT: Record<string, string> = {
   CANCELLED: "is gestopt",
 };
 const DONE = ["COMPLETED", "FAILED", "CANCELLED"];
+
+/** Zoveel berichten toont een lang gesprek eerst (B263); oudere op verzoek. */
+const PAGE_SIZE = 60;
 
 /** Kop van een volledig resultaat (zelfde als assistent::FULL_RESULT in de kern). */
 const FULL_RESULT = "**Volledig resultaat**";
@@ -155,7 +160,22 @@ export function Chat({
   rail = false,
   injected,
   onAnswer,
+  conversationId,
+  onConversation,
+  hideBar = false,
+  filter = "",
+  reloadKey = 0,
 }: {
+  /** Verandert dit getal, dan wordt de gekozen sessie opnieuw opgehaald (ook als hij al open was). */
+  reloadKey?: number;
+  /** Alleen berichten tonen waarin deze tekst staat (zoeken in één sessie, B263). */
+  filter?: string;
+  /** Sessie van buitenaf gekozen (B263, werkplek): `null` = nieuwe sessie, weglaten = zelf het laatste gesprek openen. */
+  conversationId?: number | null;
+  /** Meldt de getoonde sessie (na openen, versturen of verversen); `null` bij een nieuwe, nog lege sessie. */
+  onConversation?: (view: AssistantView | null) => void;
+  /** De werkplek beheert de sessies zelf: de keuzebalk boven het gesprek niet tonen. */
+  hideBar?: boolean;
   /** Gesproken vraag (B83): wordt meteen verstuurd; nonce maakt elke vraag uniek. */
   /** Tekst van buiten het invoervak: gesproken (voice, antwoord wordt voorgelezen) of getypt in de Live Shell. */
   injected?: { text: string; nonce: number; voice?: boolean } | null;
@@ -236,6 +256,10 @@ export function Chat({
   useEffect(() => {
     if (loaded.current) return;
     loaded.current = true;
+    if (conversationId !== undefined) {
+      void refreshList().catch(() => undefined);
+      return;
+    }
     const req = ++viewReqRef.current;
     refreshList()
       .then((l) => {
@@ -426,8 +450,68 @@ export function Chat({
     return all;
   };
 
+  // Bijlagen (B263): klaargezet in de kern, verstuurd met het volgende bericht.
+  const [attached, setAttached] = useState<AssistantAttachment[]>([]);
+  const attachedRef = useRef(attached);
+  attachedRef.current = attached;
+  const [attaching, setAttaching] = useState(false);
+  const fileInput = useRef<HTMLInputElement>(null);
+  const addFiles = async (files: FileList | File[] | null) => {
+    const list = Array.from(files ?? []);
+    if (list.length === 0) return;
+    setError(null);
+    setAttaching(true);
+    try {
+      for (const f of list) {
+        if (attachedRef.current.length >= 3) {
+          setError("Hooguit 3 bijlagen per bericht");
+          break;
+        }
+        const bytes = new Uint8Array(await f.arrayBuffer());
+        let bin = "";
+        for (let i = 0; i < bytes.length; i += 0x8000) bin += String.fromCharCode(...bytes.subarray(i, i + 0x8000));
+        try {
+          const a = await backend.assistantAttach(f.name, btoa(bin));
+          setAttached((cur) => [...cur, a]);
+          attachedRef.current = [...attachedRef.current, a];
+        } catch (e) {
+          setError(`${f.name}: ${errorText(e)}`);
+        }
+      }
+    } finally {
+      setAttaching(false);
+    }
+  };
+
+  // Werkstappen en redenering (B263): live tijdens het antwoorden, daarna bewaard bij dat antwoord (in dit venster).
+  const [liveTurn, setLiveTurn] = useState<TurnRecord>({ stages: [], thinking: "", ms: 0 });
+  const turnStart = useRef(0);
+  const [turnLog, setTurnLog] = useState<Record<number, TurnRecord>>({});
+  const onStage = (kind: string, detail: string) => {
+    const at = Date.now() - turnStart.current;
+    setLiveTurn((t) =>
+      kind === "redenering"
+        ? { ...t, thinking: t.thinking + detail }
+        : t.stages.some((x) => x.kind === kind && x.detail === detail)
+          ? t
+          : { ...t, stages: [...t.stages, { kind, detail, at }] },
+    );
+  };
+
+  // Stoppen (B263): het beurtnummer van het antwoord dat nu geschreven wordt.
+  const turnRef = useRef<number | null>(null);
+  const [stopping, setStopping] = useState(false);
+  const [stoppable, setStoppable] = useState(false);
+  const stopAnswer = () => {
+    const t = turnRef.current;
+    if (t === null) return;
+    setStopping(true);
+    void backend.assistantStop(t).catch((e) => setError(errorText(e)));
+  };
+
   const send = async (raw: string, spoken = false) => {
-    const t = raw.trim();
+    const files = attachedRef.current;
+    const t = raw.trim() || (files.length > 0 && !spoken ? "Wat staat er in de bijlage?" : "");
     if (!t) {
       // Lege gesproken tekst (niets verstaan): de stembalk wacht op "klaar". Zonder dit bleef hij op
       // "denkt" staan en deed de microfoon niets meer.
@@ -465,8 +549,24 @@ export function Chat({
     const req = ++viewReqRef.current;
     const convId = activeConvIdRef.current;
     try {
-      if (!/^\/brain(?:\s|$)/.test(t) && await tryAction(t, spoken)) return;
-      const v = await backend.assistantAsk(agent, convId, t, onText);
+      if (files.length === 0 && !/^\/brain(?:\s|$)/.test(t) && await tryAction(t, spoken)) return;
+      const turnId = Date.now() * 1000 + Math.floor(Math.random() * 1000);
+      turnRef.current = turnId;
+      setStoppable(true);
+      turnStart.current = Date.now();
+      setLiveTurn({ stages: [], thinking: "", ms: 0 });
+      let record: TurnRecord = { stages: [], thinking: "", ms: 0 };
+      const v = await backend.assistantAsk(agent, convId, t, onText, files.map((a) => a.id), turnId, (k, d) => {
+        onStage(k, d);
+        const at = Date.now() - turnStart.current;
+        record = k === "redenering" ? { ...record, thinking: record.thinking + d } : { ...record, stages: [...record.stages, { kind: k, detail: d, at }] };
+      });
+      const answered = [...v.messages].reverse().find((m) => m.role === "assistent");
+      if (answered && (record.stages.length || record.thinking)) {
+        const done = { ...record, ms: Date.now() - turnStart.current };
+        setTurnLog((log) => ({ ...log, [answered.id]: done }));
+      }
+      if (files.length > 0) setAttached((cur) => cur.filter((a) => !files.some((f) => f.id === a.id)));
       // B239: het antwoord staat nu in het gesprek. Meteen de voorlopige vraag en "schrijft…" weghalen,
       // anders stonden vraag en antwoord even dubbel in beeld (tot de lijst ververst was).
       if (req === viewReqRef.current) {
@@ -490,6 +590,9 @@ export function Chat({
       setText(t);
     } finally {
       if (spoken) speechDone(turn);
+      turnRef.current = null;
+      setStopping(false);
+      setStoppable(false);
       sendingRef.current = false;
       setPending(null);
       setStreamed("");
@@ -539,6 +642,53 @@ export function Chat({
     }
   };
 
+  const lastReload = useRef(reloadKey);
+  // Werkplek (B263): de gekozen sessie volgen. Een sessie die hier net is aangemaakt, is al open.
+  useEffect(() => {
+    if (conversationId === undefined) return;
+    if (conversationId === null) {
+      if (activeConvIdRef.current !== null) startNew();
+    } else if (conversationId !== activeConvIdRef.current || !view || reloadKey !== lastReload.current) {
+      void open(conversationId);
+    }
+    lastReload.current = reloadKey;
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [conversationId, reloadKey]);
+  const onConversationRef = useRef(onConversation);
+  onConversationRef.current = onConversation;
+  useEffect(() => onConversationRef.current?.(view), [view]);
+
+  // Berichtacties (B263): kopiëren, bewerken en opnieuw sturen, opnieuw genereren.
+  const [copied, setCopied] = useState<number | null>(null);
+  const [editing, setEditing] = useState<{ id: number; text: string } | null>(null);
+  const copy = async (id: number, content: string) => {
+    try {
+      await navigator.clipboard.writeText(content);
+      setCopied(id);
+      setTimeout(() => setCopied((c) => (c === id ? null : c)), 1500);
+    } catch {
+      setError("Kopiëren lukt hier niet (geen toegang tot het klembord)");
+    }
+  };
+  /** Terug naar je eigen bericht en (aangepast) opnieuw sturen; antwoorden daarna verdwijnen uit de sessie. */
+  const resend = async (messageId: number, newText: string) => {
+    if (!view || pending !== null || sendingRef.current) return;
+    const t = newText.trim();
+    if (!t) return;
+    const id = view.conversation.id;
+    try {
+      await backend.assistantRewind(id, messageId);
+      const v = await backend.assistantView(id);
+      if (activeConvIdRef.current === id) setView(v);
+      setEditing(null);
+      await sendRef.current(t);
+    } catch (e) {
+      setError(errorText(e));
+    }
+  };
+  const lastUser = [...(view?.messages ?? [])].reverse().find((m) => m.role === "gebruiker");
+  const lastMessage = view?.messages[view.messages.length - 1];
+
   const remove = async () => {
     if (!view) return;
     const targetId = view.conversation.id;
@@ -551,7 +701,13 @@ export function Chat({
     }
   };
 
-  const shown = compact ? messages.slice(-4) : messages;
+  // Lange gesprekken (B263): eerst de laatste berichten; oudere op verzoek. Zoeken toont alle treffers.
+  const [limit, setLimit] = useState(PAGE_SIZE);
+  useEffect(() => setLimit(PAGE_SIZE), [view?.conversation.id]);
+  const needle = filter.trim().toLowerCase();
+  const found = needle ? messages.filter((m) => m.content.toLowerCase().includes(needle)) : null;
+  const shown = compact ? messages.slice(-4) : found ?? messages.slice(-limit);
+  const hiddenOlder = !compact && !found ? Math.max(0, messages.length - limit) : 0;
   const teamFor = (messageId: number) => (view?.team ?? []).filter((t) => t.message_id === messageId);
   const conversationReports = useMemo(() => collectConversationReports(messages, name), [messages, name]);
   const openFilesPage = useCallback(() => navigate("files"), [navigate]);
@@ -562,7 +718,7 @@ export function Chat({
 
   return (
     <div className={`chat${compact ? " compact" : ""}${rail ? " in-rail" : ""}`} role="region" aria-label={`Gesprek met ${name}`}>
-      {!compact && (
+      {!compact && !hideBar && (
         <div className="chat-bar">
           <select aria-label="Eerdere gesprekken" value={view?.conversation.id ?? ""} onChange={(e) => (e.target.value ? void open(Number(e.target.value)) : startNew())}>
             <option value="">Nieuw gesprek</option>
@@ -621,6 +777,16 @@ export function Chat({
             )}
           </>
         )}
+        {found && (
+          <p className="muted small-text" role="status">
+            {found.length === 0 ? "Niets gevonden in deze sessie." : found.length === 1 ? "1 bericht gevonden." : `${found.length} berichten gevonden.`}
+          </p>
+        )}
+        {hiddenOlder > 0 && (
+          <button type="button" className="btn ghost small chat-older" onClick={() => setLimit((l) => l + PAGE_SIZE)}>
+            Eerdere berichten tonen ({hiddenOlder})
+          </button>
+        )}
         {compact && messages.length > shown.length && (
           <button className="btn ghost small" onClick={() => navigate("workspace")}>
             Eerdere berichten bekijken
@@ -628,9 +794,66 @@ export function Chat({
         )}
         {shown.map((m) => (
           <div key={m.id} className={`chat-msg ${m.role === "gebruiker" ? "user" : "bot"}`}>
+            {m.role === "assistent" && turnLog[m.id] && <TurnActivity record={turnLog[m.id]} />}
             <div className="chat-bubble" aria-label={m.role === "gebruiker" ? "Jij" : name}>
-              {m.role === "gebruiker" ? <p>{m.content}</p> : <BotText text={m.content} backend={backend} onOpenFiles={openFilesPage} />}
+              {editing?.id === m.id ? (
+                <form
+                  className="chat-edit"
+                  onSubmit={(e) => {
+                    e.preventDefault();
+                    void resend(m.id, editing.text);
+                  }}
+                >
+                  <textarea aria-label="Bericht bewerken" value={editing.text} rows={3} onChange={(e) => setEditing({ id: m.id, text: e.target.value })} />
+                  <div className="chat-edit-actions">
+                    <button type="button" className="btn ghost small" onClick={() => setEditing(null)}>
+                      Annuleren
+                    </button>
+                    <button type="submit" className="btn small" disabled={!editing.text.trim() || pending !== null}>
+                      Opnieuw sturen
+                    </button>
+                  </div>
+                </form>
+              ) : m.role === "gebruiker" ? (
+                <>
+                  <p>{m.content}</p>
+                  {(view?.attachments ?? []).some((a) => a.message_id === m.id) && (
+                    <ul className="chat-attached" aria-label="Bijlagen bij dit bericht">
+                      {(view?.attachments ?? []).filter((a) => a.message_id === m.id).map((a) => (
+                        <li key={a.id}>
+                          <Paperclip size={11} aria-hidden /> {a.name}
+                          {a.truncated ? " (alleen het begin gelezen)" : ""}
+                        </li>
+                      ))}
+                    </ul>
+                  )}
+                </>
+              ) : (
+                <BotText text={m.content} backend={backend} onOpenFiles={openFilesPage} />
+              )}
+              {m.created_at && !compact && !rail && (
+                <time className="chat-time" dateTime={m.created_at}>
+                  {formatDateTime(m.created_at)}
+                </time>
+              )}
             </div>
+            {!compact && editing?.id !== m.id && (
+              <div className="chat-msg-actions" role="group" aria-label="Berichtacties">
+                <button type="button" className="icon-btn small" onClick={() => void copy(m.id, m.content)} aria-label="Bericht kopiëren" title="Kopiëren">
+                  {copied === m.id ? <Check size={13} aria-hidden /> : <Copy size={13} aria-hidden />}
+                </button>
+                {m.role === "gebruiker" && (
+                  <button type="button" className="icon-btn small" disabled={pending !== null} onClick={() => setEditing({ id: m.id, text: m.content })} aria-label="Bewerken en opnieuw sturen" title="Bewerken">
+                    <Pencil size={13} aria-hidden />
+                  </button>
+                )}
+                {m.role === "assistent" && lastMessage?.id === m.id && lastUser && (
+                  <button type="button" className="icon-btn small" disabled={pending !== null} onClick={() => void resend(lastUser.id, lastUser.content)} aria-label="Opnieuw genereren" title="Opnieuw genereren">
+                    <RotateCcw size={13} aria-hidden />
+                  </button>
+                )}
+              </div>
+            )}
             {m.role === "assistent" && teamFor(m.id).length > 0 && <TeamCard tasks={teamFor(m.id)} />}
           </div>
         ))}
@@ -769,17 +992,18 @@ export function Chat({
               </div>
             )}
             <div className="chat-msg bot">
+              {(liveTurn.stages.length > 0 || liveTurn.thinking) && <TurnActivity record={liveTurn} live startedAt={turnStart.current} />}
               {streamed ? (
                 <div className="chat-bubble streaming" role="status" aria-live="polite" aria-label={`${name} schrijft`}>
                   <BotText text={streamed} streaming />
                 </div>
-              ) : (
+              ) : liveTurn.stages.length === 0 && !liveTurn.thinking ? (
                 <div className="chat-bubble typing" role="status" aria-label={`${name} denkt na`}>
                   <span />
                   <span />
                   <span />
                 </div>
-              )}
+              ) : null}
             </div>
           </>
         )}
@@ -809,13 +1033,54 @@ export function Chat({
         onClick={() => setText((current) => /^\/brain(?:\s|$)/.test(current) ? current : `/brain ${current}`)}>
         Algemene vraag aan Brain
       </button>
+      {attached.length > 0 && (
+        <ul className="chat-attach-list" aria-label="Klaargezette bijlagen">
+          {attached.map((a) => (
+            <li key={a.id} title={a.warnings?.join(" ")}>
+              <Paperclip size={12} aria-hidden /> {a.name}
+              {a.truncated && <span className="muted"> (alleen het begin)</span>}
+              {(a.warnings?.length ?? 0) > 0 && <span className="warn-text"> · bevat een zin die op een opdracht lijkt (wordt niet uitgevoerd)</span>}
+              <button type="button" className="icon-btn small" aria-label={`Bijlage ${a.name} weghalen`} onClick={() => setAttached((cur) => cur.filter((x) => x.id !== a.id))}>
+                <X size={12} aria-hidden />
+              </button>
+            </li>
+          ))}
+        </ul>
+      )}
       <form
         className="chat-input"
         onSubmit={(e) => {
           e.preventDefault();
           void send(text);
         }}
+        onDragOver={(e) => {
+          if (!compact && e.dataTransfer?.types?.includes("Files")) e.preventDefault();
+        }}
+        onDrop={(e) => {
+          if (compact || !e.dataTransfer?.files?.length) return;
+          e.preventDefault();
+          void addFiles(e.dataTransfer.files);
+        }}
       >
+        {!compact && (
+          <>
+            <input
+              ref={fileInput}
+              type="file"
+              hidden
+              multiple
+              accept=".txt,.md,.csv,.tsv,.pdf,.docx,.xlsx"
+              aria-label="Bijlage kiezen"
+              onChange={(e) => {
+                void addFiles(e.target.files);
+                e.target.value = "";
+              }}
+            />
+            <button type="button" className="icon-btn" aria-label="Bijlage toevoegen" title="Bijlage toevoegen (tekst, PDF, Word, Excel, CSV) of sleep een bestand hierheen" disabled={!!pending || attaching || attached.length >= 3} onClick={() => fileInput.current?.click()}>
+              <Paperclip size={16} aria-hidden />
+            </button>
+          </>
+        )}
         <textarea
           id={rail ? "rail-chat-input" : undefined}
           rows={compact || rail ? 1 : 2}
@@ -831,9 +1096,15 @@ export function Chat({
             }
           }}
         />
-        <button className="icon-btn" type="submit" disabled={!!pending || !text.trim()} aria-label="Bericht versturen">
-          <SendHorizontal size={17} aria-hidden />
-        </button>
+        {pending !== null && stoppable ? (
+          <button className="icon-btn" type="button" onClick={stopAnswer} disabled={stopping} aria-label="Antwoord stoppen" title="Stoppen">
+            <Square size={15} aria-hidden />
+          </button>
+        ) : (
+          <button className="icon-btn" type="submit" disabled={!!pending || attaching || (!text.trim() && attached.length === 0)} aria-label="Bericht versturen">
+            <SendHorizontal size={17} aria-hidden />
+          </button>
+        )}
       </form>
     </div>
   );
