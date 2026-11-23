@@ -9,7 +9,7 @@
 //! 3. vóór elke stap: noodstop, staat bediening nog aan, en staat het **juiste venster** voor;
 //! 4. na afloop: is het scherm veranderd? Zo niet, dan zegt de uitkomst dat eerlijk.
 //!
-//! Kijken (B271): `computer.kijken` maakt een beeld van **alleen het venster** van een toegestaan
+//! Kijken (B272): `computer.kijken` maakt een beeld van **alleen het venster** van een toegestaan
 //! programma en legt dat met een vraag voor aan het AI-model van de agent. Zelfde grenzen als bedienen
 //! (aan, toegestaan programma, juiste venster voor, nooit ARNET of een wachtwoordvenster), en altijd met
 //! goedkeuring: het beeld kan naar een online AI-dienst gaan en kan alles tonen wat in dat venster staat.
@@ -57,7 +57,7 @@ pub struct Venster {
     pub titel: String,
 }
 
-/// Een beeld van het venster dat voor staat (B271).
+/// Een beeld van het venster dat voor staat (B272).
 #[derive(Clone, Debug, PartialEq)]
 pub struct Beeld {
     pub png: Vec<u8>,
@@ -347,7 +347,7 @@ pub(crate) mod tests {
     }
 
     #[test]
-    fn b271_kijken_alleen_naar_het_juiste_venster_van_een_toegestaan_programma() {
+    fn b272_kijken_alleen_naar_het_juiste_venster_van_een_toegestaan_programma() {
         let _g = SLOT.lock().unwrap_or_else(|e| e.into_inner());
         let (_d, p) = paden();
         let met = |nep: Nep| {

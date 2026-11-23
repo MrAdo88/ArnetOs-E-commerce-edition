@@ -118,7 +118,7 @@ pub fn with_stream<T>(sink: impl FnMut(&str) + 'static, f: impl FnOnce() -> T) -
     f()
 }
 
-// ---------- Beeld meesturen (B271) ----------
+// ---------- Beeld meesturen (B272) ----------
 // Een agent die naar het scherm kijkt, stuurt één of meer PNG-beelden mee met zijn vraag. Dat loopt via
 // dezelfde route als elke andere AI-aanroep (rechten, budget, meting, "alleen lokaal"), dus zonder tweede
 // weg naar de aanbieders: wie beelden wil meesturen, zet ze voor deze thread klaar.
@@ -1057,7 +1057,7 @@ pub mod tests {
     }
 
     #[test]
-    fn b271_beeld_gaat_mee_naar_elke_aanbieder_en_alleen_binnen_de_aanroep() {
+    fn b272_beeld_gaat_mee_naar_elke_aanbieder_en_alleen_binnen_de_aanroep() {
         let claude = json!({"stop_reason": "end_turn", "content": [{"type": "text", "text": "Een knop Opslaan."}]}).to_string();
         let chat = json!({"choices": [{"message": {"content": "Een knop Opslaan."}}]}).to_string();
         let (url, h) = serve(vec![("200 OK", claude.clone()), ("200 OK", chat.clone()), ("200 OK", chat), ("200 OK", claude)]);
@@ -1082,7 +1082,7 @@ pub mod tests {
     }
 
     #[test]
-    fn b271_ollama_stuurt_alleen_beeld_naar_een_model_dat_beelden_kan_zien() {
+    fn b272_ollama_stuurt_alleen_beeld_naar_een_model_dat_beelden_kan_zien() {
         let ja = json!({"capabilities": ["completion", "vision"]}).to_string();
         let nee = json!({"capabilities": ["completion"]}).to_string();
         let oud = json!({"details": {}}).to_string();

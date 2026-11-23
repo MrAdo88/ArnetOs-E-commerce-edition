@@ -1036,7 +1036,7 @@ describe("Command Center", () => {
     expect(JSON.stringify(log)).not.toContain("sk-ant-geheim");
   });
 
-  it("B271: vragen om mee te kijken of te bedienen horen in het gesprek, andere goedkeuringen niet", () => {
+  it("B272: vragen om mee te kijken of te bedienen horen in het gesprek, andere goedkeuringen niet", () => {
     const vraag = (title: string, status = "wacht") => ({ title, detail: "", status }) as Approval;
     expect(isComputerRequest(vraag("Meekijken naar het venster van Kladblok"))).toBe(true);
     expect(isComputerRequest(vraag("Kladblok bedienen met muis en toetsenbord (2 stappen)"))).toBe(true);

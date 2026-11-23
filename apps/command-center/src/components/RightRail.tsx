@@ -134,7 +134,7 @@ function LookPopover({ onClose }: { onClose: () => void }) {
  */
 export function isComputerRequest(a: Approval): boolean {
   if (a.status !== "wacht") return false;
-  // B271: ook meekijken naar een venster en bedienen met muis en toetsenbord horen in het gesprek.
+  // B272: ook meekijken naar een venster en bedienen met muis en toetsenbord horen in het gesprek.
   return a.title.startsWith("Toegang tot map ") || a.title.startsWith("Meekijken naar het venster van ") || a.title.includes(" bedienen met muis en toetsenbord (") || / computer\.[a-z]+ /.test(a.detail);
 }
 

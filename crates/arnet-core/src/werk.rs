@@ -1909,7 +1909,7 @@ fn process(conn: &Connection, paths: &Paths, settings: &Settings, endpoints: &En
                 // B264: een aanvraag voor een map die nooit vrijgegeven kan worden (systeemmap, hele persoonlijke
                 // map, sleutels) komt niet eens bij de gebruiker terecht.
                 // B268: een reeks stappen die niet mag (onbekende toets, sleutel typen) komt niet bij de gebruiker.
-                // B271: kijken zonder vraag heeft geen zin en komt niet bij de gebruiker.
+                // B272: kijken zonder vraag heeft geen zin en komt niet bij de gebruiker.
                 let kijk_fout = (t.id == "computer.kijken" && text(&input, "vraag").trim().is_empty()).then(|| "Geef een vraag mee: wat wil je over het venster weten?".to_string());
                 if t.id == "computer.bedienen" || kijk_fout.is_some() {
                     if let Err(e) = kijk_fout.map_or_else(|| crate::bediening::lees_stappen(&input).map(|_| ()), Err) {
@@ -3605,7 +3605,7 @@ mod tests {
     }
 
     #[test]
-    fn b271_kijken_wacht_altijd_op_goedkeuring_en_stuurt_dan_een_beeld_van_het_venster_mee() {
+    fn b272_kijken_wacht_altijd_op_goedkeuring_en_stuurt_dan_een_beeld_van_het_venster_mee() {
         use crate::bediening::tests::{proefbeeld, Deel, Nep, SLOT};
         let _g = SLOT.lock().unwrap_or_else(|e| e.into_inner());
         let (_d, p, conn) = setup();

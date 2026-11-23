@@ -60,7 +60,7 @@ impl Bureaublad for X11 {
         Ok(Venster { app, titel })
     }
 
-    /// Alleen het stuk van het scherm waar het venster staat (B271). Ligt er iets anders overheen, dan
+    /// Alleen het stuk van het scherm waar het venster staat (B272). Ligt er iets anders overheen, dan
     /// staat dat ook op het beeld: het is wat de gebruiker op die plek ziet.
     fn beeld(&self) -> Result<Beeld, String> {
         let (conn, nr) = x11rb::connect(None).map_err(|e| fout("Het scherm bereiken", e))?;
@@ -180,7 +180,7 @@ mod tests {
         // Twee keer kijken zonder iets te doen geeft dezelfde vingerafdruk.
         let a = desk.schermafdruk().unwrap();
         assert_eq!(a, desk.schermafdruk().unwrap());
-        // B271: een echt beeld van het venster: een leesbare PNG van de gemeten grootte, en niet één egale kleur.
+        // B272: een echt beeld van het venster: een leesbare PNG van de gemeten grootte, en niet één egale kleur.
         let b = desk.beeld().unwrap();
         let mut lezer = png::Decoder::new(std::io::Cursor::new(&b.png)).read_info().unwrap();
         let mut punten = vec![0; lezer.output_buffer_size()];
