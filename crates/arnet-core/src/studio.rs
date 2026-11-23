@@ -416,7 +416,7 @@ pub fn create(conn: &Connection, paths: &Paths, settings: &Settings, kind: &str,
 }
 
 /// Download van de motor of een model aanvragen (de gebruiker heeft op de knop gedrukt).
-/// Koppel een opdracht aan het specialistenwerk dat hem maakte (B271): zo verschijnt het resultaat in het gesprek
+/// Koppel een opdracht aan het specialistenwerk dat hem maakte (B272): zo verschijnt het resultaat in het gesprek
 /// waaruit de opdracht kwam. Alleen een verwijzing; de opdracht zelf verandert niet.
 pub fn link_work(conn: &Connection, job_id: i64, work_id: i64) -> Result<(), String> {
     conn.execute("UPDATE studio_jobs SET work_id = ?1 WHERE id = ?2", params![work_id, job_id]).map_err(|e| e.to_string())?;

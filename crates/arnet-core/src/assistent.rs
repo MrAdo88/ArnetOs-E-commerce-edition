@@ -90,7 +90,7 @@ pub struct TeamTask {
     pub reported: i64,
 }
 
-/// Een beeld dat het team vanuit dit gesprek in de Studio maakt (B271): de echte stand van de Studio-opdracht,
+/// Een beeld dat het team vanuit dit gesprek in de Studio maakt (B272): de echte stand van de Studio-opdracht,
 /// nooit een voorbeeld dat doet alsof. `progress` 0–1; `outputs` zijn de bestanden als hij klaar is.
 #[derive(Clone, Debug, Serialize, PartialEq)]
 pub struct ChatImage {
@@ -114,7 +114,7 @@ pub struct ConversationView {
     /// Bijlagen in deze sessie (B263): naam en soort, niet de tekst zelf.
     #[serde(default)]
     pub attachments: Vec<Attachment>,
-    /// Beelden die het team vanuit dit gesprek maakt (B271), met hun echte voortgang.
+    /// Beelden die het team vanuit dit gesprek maakt (B272), met hun echte voortgang.
     #[serde(default)]
     pub images: Vec<ChatImage>,
     /// Een handeling uit de vaste lijst die de AI in deze beurt aanvroeg (`read_action`), als gewone
@@ -205,7 +205,7 @@ pub fn view(conn: &Connection, id: i64) -> Result<ConversationView, String> {
     })
 }
 
-/// Studio-opdrachten die specialisten vanuit dit gesprek maakten (B271): via het werk (of het hoofdwerk
+/// Studio-opdrachten die specialisten vanuit dit gesprek maakten (B272): via het werk (of het hoofdwerk
 /// daarboven) dat aan een bericht in dit gesprek hangt.
 fn images(conn: &Connection, id: i64) -> Result<Vec<ChatImage>, String> {
     let mut stmt = conn

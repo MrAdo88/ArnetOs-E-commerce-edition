@@ -1,0 +1,318 @@
+//! Metingen per vakgebied (ARNET-modellen fase 4): een vaste set taken waarmee we een taalmodel meten
+//! voordat we er iets over beweren, en later bewijzen dat een bijgetraind model beter is dan zijn basismodel.
+//!
+//! Twee cijfers per taak, nooit door elkaar:
+//! - **uitvoering**: deed het model wat er gevraagd werd (juiste keuze, geldige JSON met het goede
+//!   gereedschap, een tekst binnen de grenzen zonder verzonnen eigenschappen)?
+//! - **kwaliteit** (0–1): hoe volledig en juist is het (alle opgegeven kenmerken genoemd, alle velden goed)?
+//!
+//! Eerlijk: de kwaliteit wordt hier met **vaste regels** bepaald, niet door een vakmens of een beoordelend
+//! model. "Vakwerk" (stijl, overtuigingskracht) meet dit dus nog niet; de voorbeeldantwoorden (`referentie`)
+//! staan in de set voor die latere beoordeling. De takenset zelf zegt in `herkomst` waar hij vandaan komt.
+//!
+//! Dit is geen tweede evaluatiesysteem naast `evaluatie.rs`: dat test de **instellingen van één agent** met
+//! vragen van de gebruiker; dit meet **modellen** op een vaste set, zonder agent, geheugen of gereedschap.
+
+use serde::{Deserialize, Serialize};
+use serde_json::Value;
+
+pub const SOORTEN: [&str; 3] = ["beschrijving", "route", "gereedschap"];
+/// De keuzes voor een taak van de soort "route" (waar gaat dit klantbericht over?).
+pub const ROUTES: [&str; 5] = ["bestelstatus", "retour", "productvraag", "klacht", "betaling"];
+
+#[derive(Clone, Debug, Deserialize, Serialize, PartialEq)]
+pub struct Taak {
+    pub id: String,
+    pub soort: String,
+    pub opdracht: String,
+    /// beschrijving: deze woorden moeten erin staan (de opgegeven kenmerken). Met `|` staan er gelijkwaardige
+    /// schrijfwijzen in één kenmerk, bijv. "rood|rode" of "1 kilo|1 kg".
+    #[serde(default)]
+    pub moet: Vec<String>,
+    /// beschrijving: deze woorden mogen er niet in staan (eigenschappen die niet zijn opgegeven).
+    #[serde(default)]
+    pub mag_niet: Vec<String>,
+    #[serde(default)]
+    pub max_woorden: Option<usize>,
+    /// route: het juiste antwoord.
+    #[serde(default)]
+    pub antwoord: Option<String>,
+    /// gereedschap: het juiste gereedschap en de velden die goed moeten zijn.
+    #[serde(default)]
+    pub gereedschap: Option<String>,
+    #[serde(default)]
+    pub invoer: Option<Value>,
+    /// Voorbeeldantwoord van vakniveau (voor beoordeling door een mens of later een beoordelend model).
+    pub referentie: String,
+}
+
+#[derive(Clone, Debug, Deserialize, Serialize, PartialEq)]
+pub struct Set {
+    pub vakgebied: String,
+    pub versie: u32,
+    /// Waar de taken vandaan komen en wat de set (nog) niet bewijst.
+    pub herkomst: String,
+    pub taken: Vec<Taak>,
+}
+
+#[derive(Clone, Debug, Serialize, PartialEq)]
+pub struct Score {
+    pub uitvoering: bool,
+    pub kwaliteit: f64,
+    pub opmerking: String,
+}
+
+#[derive(Clone, Debug, Serialize, PartialEq)]
+pub struct Uitslag {
+    pub id: String,
+    pub soort: String,
+    pub score: Score,
+    /// Het antwoord van het model (ingekort), of de foutmelding.
+    pub antwoord: String,
+    pub seconden: f64,
+}
+
+#[derive(Clone, Debug, Serialize, PartialEq)]
+pub struct Totaal {
+    pub soort: String,
+    pub taken: usize,
+    pub uitgevoerd: usize,
+    /// Gemiddelde kwaliteit over alle taken van deze soort (een mislukte aanroep telt als 0).
+    pub kwaliteit: f64,
+}
+
+#[derive(Clone, Debug, Serialize, PartialEq)]
+pub struct Rapport {
+    pub vakgebied: String,
+    pub versie: u32,
+    pub model: String,
+    pub totalen: Vec<Totaal>,
+    pub uitslagen: Vec<Uitslag>,
+}
+
+/// De meegeleverde set voor e-commerce.
+pub fn e_commerce() -> Set {
+    serde_json::from_str(include_str!("../data/metingen/e-commerce.json")).expect("data/metingen/e-commerce.json is geldig (test controleert dit)")
+}
+
+/// Klopt de set zelf? Elke taak heeft wat zijn soort nodig heeft, en het voorbeeldantwoord haalt de volle score.
+pub fn controleer(set: &Set) -> Result<(), String> {
+    let mut seen = std::collections::BTreeSet::new();
+    for t in &set.taken {
+        if !seen.insert(t.id.as_str()) {
+            return Err(format!("{}: dubbel nummer", t.id));
+        }
+        if t.opdracht.trim().is_empty() || t.referentie.trim().is_empty() {
+            return Err(format!("{}: opdracht en voorbeeldantwoord zijn verplicht", t.id));
+        }
+        let ok = match t.soort.as_str() {
+            "beschrijving" => !t.moet.is_empty() && t.max_woorden.is_some(),
+            "route" => t.antwoord.as_deref().is_some_and(|a| ROUTES.contains(&a)),
+            "gereedschap" => t.gereedschap.as_deref().is_some_and(|g| crate::werk::TOOLS.iter().any(|x| x.id == g)) && t.invoer.as_ref().is_some_and(Value::is_object),
+            _ => return Err(format!("{}: onbekende soort {}", t.id, t.soort)),
+        };
+        if !ok {
+            return Err(format!("{}: onvolledig voor de soort {}", t.id, t.soort));
+        }
+        let s = score(t, &t.referentie);
+        if !s.uitvoering || s.kwaliteit < 1.0 {
+            return Err(format!("{}: het voorbeeldantwoord haalt zelf niet de volle score ({})", t.id, s.opmerking));
+        }
+    }
+    Ok(())
+}
+
+/// De vaste instructie per soort (zelfde voor elk model, zodat de meting eerlijk is).
+pub fn systeem(soort: &str) -> String {
+    match soort {
+        "beschrijving" => "Je schrijft productbeschrijvingen voor een Nederlandse webwinkel. Schrijf in het Nederlands, hooguit 120 woorden. Noem alle opgegeven kenmerken. Verzin geen eigenschappen, materialen, maten, prijzen of beloftes die niet zijn opgegeven. Geef alleen de beschrijving.".into(),
+        "route" => format!("Je sorteert klantberichten van een webwinkel. Antwoord met precies één woord uit deze lijst en niets anders: {}.", ROUTES.join(", ")),
+        _ => "Je kiest het juiste gereedschap voor een opdracht van een webwinkelier. Antwoord met precies één JSON-object en niets anders, in de vorm {\"naam\": \"...\", \"invoer\": {...}}. Beschikbaar gereedschap: \
+              winkel.prijs {\"product\": \"...\", \"prijs\": \"12,95\"}; winkel.voorraad {\"product\": \"...\", \"aantal\": 8}; winkel.publiceren {\"product\": \"...\", \"publiceren\": true of false}; \
+              winkel.bestverkocht {\"periode\": \"vandaag\", \"week\" of \"maand\"}; winkel.aanvullen {}."
+            .into(),
+    }
+}
+
+fn norm(s: &str) -> String {
+    s.to_lowercase().split_whitespace().collect::<Vec<_>>().join(" ")
+}
+
+/// Het eerste JSON-object in een antwoord (modellen zetten er soms tekst of ``` omheen).
+fn eerste_object(text: &str) -> Option<Value> {
+    let start = text.find('{')?;
+    let end = text.rfind('}')?;
+    (end > start).then(|| serde_json::from_str::<Value>(&text[start..=end]).ok()).flatten().filter(Value::is_object)
+}
+
+fn veld_gelijk(verwacht: &Value, gekregen: Option<&Value>) -> bool {
+    match (verwacht, gekregen) {
+        (Value::String(a), Some(Value::String(b))) => norm(a) == norm(b),
+        (a, Some(b)) => a == b || a.to_string().trim_matches('"') == b.to_string().trim_matches('"'),
+        _ => false,
+    }
+}
+
+/// Eén antwoord beoordelen met vaste regels.
+pub fn score(t: &Taak, antwoord: &str) -> Score {
+    let a = norm(antwoord);
+    match t.soort.as_str() {
+        "route" => {
+            let woord = a.trim_matches(|c: char| !c.is_alphanumeric()).to_string();
+            let goed = t.antwoord.as_deref() == Some(woord.as_str());
+            Score { uitvoering: goed, kwaliteit: if goed { 1.0 } else { 0.0 }, opmerking: if goed { "juist".into() } else { format!("verwacht {}", t.antwoord.as_deref().unwrap_or("?")) } }
+        }
+        "gereedschap" => {
+            let Some(obj) = eerste_object(antwoord) else {
+                return Score { uitvoering: false, kwaliteit: 0.0, opmerking: "geen geldig JSON-object".into() };
+            };
+            if obj["naam"].as_str() != t.gereedschap.as_deref() {
+                return Score { uitvoering: false, kwaliteit: 0.0, opmerking: format!("verkeerd gereedschap: {}", obj["naam"].as_str().unwrap_or("geen")) };
+            }
+            let verwacht = t.invoer.as_ref().and_then(Value::as_object).cloned().unwrap_or_default();
+            let goed = verwacht.iter().filter(|(k, v)| veld_gelijk(v, obj["invoer"].get(k.as_str()))).count();
+            let kwaliteit = if verwacht.is_empty() { 1.0 } else { goed as f64 / verwacht.len() as f64 };
+            Score { uitvoering: true, kwaliteit, opmerking: format!("{goed} van {} velden goed", verwacht.len()) }
+        }
+        _ => {
+            let woorden = antwoord.split_whitespace().count();
+            let verzonnen: Vec<&str> = t.mag_niet.iter().filter(|w| a.contains(&norm(w))).map(String::as_str).collect();
+            let genoemd = t.moet.iter().filter(|w| w.split('|').any(|v| a.contains(&norm(v)))).count();
+            let te_lang = t.max_woorden.is_some_and(|m| woorden > m);
+            // Uitgevoerd = een tekst over dít product (minstens de helft van de kenmerken), binnen de lengte en
+            // zonder verzonnen eigenschappen. Een model dat alleen de instructie herhaalt telt dus niet.
+            let over_het_product = genoemd * 2 >= t.moet.len() && genoemd > 0;
+            let uitvoering = woorden > 0 && !te_lang && verzonnen.is_empty() && over_het_product;
+            // Een verzonnen eigenschap is geen vakwerk: kwaliteit 0, ook als alle kenmerken genoemd zijn.
+            let kwaliteit = if !verzonnen.is_empty() || woorden == 0 || t.moet.is_empty() { 0.0 } else { genoemd as f64 / t.moet.len() as f64 };
+            let mut op = vec![format!("{genoemd} van {} kenmerken genoemd", t.moet.len()), format!("{woorden} woorden")];
+            if te_lang {
+                op.push("te lang".into());
+            }
+            if !verzonnen.is_empty() {
+                op.push(format!("niet opgegeven: {}", verzonnen.join(", ")));
+            }
+            Score { uitvoering, kwaliteit, opmerking: op.join("; ") }
+        }
+    }
+}
+
+/// De hele set draaien. `vraag(systeem, opdracht)` roept het model aan; een fout telt als niet uitgevoerd.
+pub fn draai(set: &Set, model: &str, vraag: &mut dyn FnMut(&str, &str) -> Result<String, String>) -> Rapport {
+    let mut uitslagen = Vec::with_capacity(set.taken.len());
+    for t in &set.taken {
+        let start = std::time::Instant::now();
+        let (score, antwoord) = match vraag(&systeem(&t.soort), &t.opdracht) {
+            Ok(text) => (score(t, &text), text),
+            Err(e) => (Score { uitvoering: false, kwaliteit: 0.0, opmerking: "het model gaf een fout".into() }, format!("FOUT: {e}")),
+        };
+        uitslagen.push(Uitslag { id: t.id.clone(), soort: t.soort.clone(), score, antwoord: antwoord.chars().take(600).collect(), seconden: (start.elapsed().as_secs_f64() * 10.0).round() / 10.0 });
+    }
+    let totaal = |naam: &str, rows: Vec<&Uitslag>| Totaal {
+        soort: naam.into(),
+        taken: rows.len(),
+        uitgevoerd: rows.iter().filter(|u| u.score.uitvoering).count(),
+        kwaliteit: if rows.is_empty() { 0.0 } else { (rows.iter().map(|u| u.score.kwaliteit).sum::<f64>() / rows.len() as f64 * 100.0).round() / 100.0 },
+    };
+    let mut totalen: Vec<Totaal> = SOORTEN.iter().map(|s| totaal(s, uitslagen.iter().filter(|u| u.soort == *s).collect())).filter(|t| t.taken > 0).collect();
+    totalen.push(totaal("alles", uitslagen.iter().collect()));
+    Rapport { vakgebied: set.vakgebied.clone(), versie: set.versie, model: model.into(), totalen, uitslagen }
+}
+
+/// Het rapport als tabel in gewone taal (Markdown).
+pub fn tabel(r: &Rapport) -> String {
+    let mut out = format!("### {} (takenset {} v{})\n\n| Soort | Taken | Uitgevoerd | Kwaliteit (regels) |\n|---|---|---|---|\n", r.model, r.vakgebied, r.versie);
+    for t in &r.totalen {
+        out.push_str(&format!("| {} | {} | {} | {:.2} |\n", t.soort, t.taken, t.uitgevoerd, t.kwaliteit));
+    }
+    out
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn meegeleverde_set_is_geldig_en_eerlijk_over_zijn_herkomst() {
+        let set = e_commerce();
+        controleer(&set).unwrap();
+        assert_eq!((set.vakgebied.as_str(), set.taken.len()), ("e-commerce", 20));
+        for s in SOORTEN {
+            assert!(set.taken.iter().any(|t| t.soort == s), "{s} ontbreekt");
+        }
+        assert!(set.herkomst.contains("nog niet beoordeeld") && set.herkomst.contains("geen echte klanttaken"), "{}", set.herkomst);
+        // Een set met een voorbeeldantwoord dat zelf niet slaagt wordt geweigerd.
+        let mut fout = set.clone();
+        fout.taken[0].referentie = "Een jas.".into();
+        assert!(controleer(&fout).unwrap_err().contains("voorbeeldantwoord"));
+        let mut dubbel = set.clone();
+        dubbel.taken[1].id = dubbel.taken[0].id.clone();
+        assert!(controleer(&dubbel).unwrap_err().contains("dubbel"));
+    }
+
+    #[test]
+    fn score_houdt_uitvoering_en_kwaliteit_uit_elkaar() {
+        let set = e_commerce();
+        let taak = |id: &str| set.taken.iter().find(|t| t.id == id).unwrap();
+        // Beschrijving: alles genoemd = 1,0; de helft genoemd = uitgevoerd maar halve kwaliteit.
+        let jas = taak("b01");
+        assert_eq!(score(jas, "Blauwe jas met capuchon.").kwaliteit, 0.5);
+        assert!(score(jas, "Blauwe jas met capuchon.").uitvoering);
+        // Een tekst die niet over dit product gaat (hier: de instructie herhaald) is niet uitgevoerd.
+        assert!(!score(jas, &systeem("beschrijving")).uitvoering);
+        assert!(!score(jas, "Een mooie jas voor de winter.").uitvoering);
+        // Verzonnen eigenschap: niet uitgevoerd en kwaliteit 0, ook al staan alle kenmerken erin.
+        let s = score(jas, "Blauwe gevoerde jas met capuchon, maten S tot XL, en helemaal waterdicht.");
+        assert_eq!((s.uitvoering, s.kwaliteit), (false, 0.0));
+        assert!(s.opmerking.contains("waterdicht"));
+        // Te lang: niet uitgevoerd, de kwaliteit zegt nog wel wat er genoemd is.
+        let lang = format!("Blauwe gevoerde jas met capuchon in XL. {}", "mooi ".repeat(130));
+        assert_eq!((score(jas, &lang).uitvoering, score(jas, &lang).kwaliteit), (false, 1.0));
+        assert_eq!((score(jas, "").uitvoering, score(jas, "  ").kwaliteit), (false, 0.0));
+        // Route: precies het ene woord (hoofdletters en een punt mogen), geen zin eromheen.
+        let retour = taak("r02");
+        assert!(score(retour, "Retour.").uitvoering);
+        assert!(!score(retour, "Dit gaat over retour").uitvoering);
+        assert!(!score(retour, "klacht").uitvoering);
+        // Gereedschap: goed gereedschap met één fout veld = uitgevoerd, halve kwaliteit.
+        let prijs = taak("g01");
+        let s = score(prijs, "```json\n{\"naam\": \"winkel.prijs\", \"invoer\": {\"product\": \"jas-01\", \"prijs\": \"80\"}}\n```");
+        assert_eq!((s.uitvoering, s.kwaliteit), (true, 0.5));
+        assert!(!score(prijs, "{\"naam\": \"winkel.voorraad\", \"invoer\": {}}").uitvoering);
+        assert!(!score(prijs, "Ik zet de prijs op 79,95").uitvoering);
+        let voorraad = taak("g02");
+        assert_eq!(score(voorraad, "{\"naam\":\"winkel.voorraad\",\"invoer\":{\"product\":\"HOES-1\",\"aantal\":\"12\"}}").kwaliteit, 1.0, "12 als tekst telt ook");
+        assert_eq!(score(taak("g04"), "{\"naam\":\"winkel.aanvullen\",\"invoer\":{}}").kwaliteit, 1.0);
+    }
+
+    #[test]
+    fn draaien_telt_per_soort_en_een_fout_van_het_model_is_niet_uitgevoerd() {
+        let set = e_commerce();
+        // Een "model" dat altijd het voorbeeldantwoord geeft, behalve bij één taak (fout) en één (verkeerd).
+        let refs: std::collections::BTreeMap<String, String> = set.taken.iter().map(|t| (t.opdracht.clone(), t.referentie.clone())).collect();
+        let stuk = set.taken.iter().find(|t| t.id == "b03").unwrap().opdracht.clone();
+        let mis = set.taken.iter().find(|t| t.id == "r01").unwrap().opdracht.clone();
+        let mut vraag = |systeem: &str, opdracht: &str| -> Result<String, String> {
+            assert!(!systeem.is_empty());
+            if opdracht == stuk {
+                Err("niet bereikbaar".into())
+            } else if opdracht == mis {
+                Ok("klacht".into())
+            } else {
+                Ok(refs[opdracht].clone())
+            }
+        };
+        let r = draai(&set, "nepmodel", &mut vraag);
+        let t = |s: &str| r.totalen.iter().find(|t| t.soort == s).unwrap().clone();
+        assert_eq!((t("beschrijving").taken, t("beschrijving").uitgevoerd, t("beschrijving").kwaliteit), (10, 9, 0.9));
+        // Gelijkwaardige schrijfwijzen tellen: "rode" voor rood, "12 l" voor 12 liter.
+        let rugzak = set.taken.iter().find(|t| t.id == "b08").unwrap();
+        assert_eq!(score(rugzak, "Rode rugzak van 12 l met reflecterend materiaal en borstriem, voor 4-7 jaar.").kwaliteit, 1.0);
+        assert_eq!((t("route").uitgevoerd, t("route").kwaliteit), (4, 0.8));
+        assert_eq!((t("gereedschap").uitgevoerd, t("gereedschap").kwaliteit), (5, 1.0));
+        assert_eq!((t("alles").taken, t("alles").uitgevoerd), (20, 18));
+        assert!(r.uitslagen.iter().find(|u| u.id == "b03").unwrap().antwoord.starts_with("FOUT:"));
+        let tabel = tabel(&r);
+        assert!(tabel.contains("| alles | 20 | 18 |") && tabel.contains("Kwaliteit (regels)"), "{tabel}");
+    }
+}

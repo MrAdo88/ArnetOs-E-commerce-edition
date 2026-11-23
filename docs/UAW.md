@@ -81,7 +81,7 @@ bouwt op wat er al is. Beslissing: B263.
 - Niet gebouwd in stap 6: de werkstappen
   worden nog niet bewaard na herstart (alleen zolang het venster open is).
 
-## Gebouwd in B271: afbeeldingen maken in het gesprek
+## Gebouwd in B272: afbeeldingen maken in het gesprek
 
 - ARIA → Creative Director → `studio.afbeelding` (bestaand). Nieuw: `studio_jobs.work_id` (V69) en `images` in de
   gespreksweergave. Het gesprek toont wachtrij, voortgang, het beeld zelf of een eerlijke mislukking.
