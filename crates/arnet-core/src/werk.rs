@@ -675,7 +675,7 @@ pub const TOOLS: [Tool; 81] = [
         description: "Een afbeelding laten maken in de Creative Studio (lokaal; alleen met een geïnstalleerd model)",
         input: r#"{"model": "z_image_turbo", "prompt": "Engelse beschrijving", "stijl": "product", "project": "optioneel"}"#,
     },
-    // ARNET-modellen fase 2 (B266): een bestaande foto bewerken (schakel "foto bewerkt" van de productketen).
+    // ARNET-modellen fase 2 (B268): een bestaande foto bewerken (schakel "foto bewerkt" van de productketen).
     Tool {
         id: "studio.foto_bewerken",
         category: "bestanden",

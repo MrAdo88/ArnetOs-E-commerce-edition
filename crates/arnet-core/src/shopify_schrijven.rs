@@ -27,7 +27,7 @@ const MAX_TAGS: usize = 20;
 const CREATE: &str = "mutation ArnetProductConcept($product: ProductCreateInput!, $media: [CreateMediaInput!]) { \
 productCreate(product: $product, media: $media) { product { id legacyResourceId title variants(first: 1) { nodes { id } } } \
 userErrors { field message } } }";
-// Foto vanaf de computer (B266): Shopify geeft een tijdelijk uploadadres; daarna gaat het bestand er met PUT
+// Foto vanaf de computer (B268): Shopify geeft een tijdelijk uploadadres; daarna gaat het bestand er met PUT
 // heen en hoort `resourceUrl` bij het product. Bron: shopify.dev "Manage media for products" (afbeeldingen:
 // PUT met de parameters als kopregels) en de mutatie stagedUploadsCreate.
 const STAGE: &str = "mutation ArnetStageImage($input: [StagedUploadInput!]!) { \
@@ -94,7 +94,7 @@ pub fn propose_product(conn: &Connection, paths: &Paths, settings: &Settings, ag
         return Err(format!("Hooguit {MAX_IMAGES} foto's per product"));
     }
     // Een foto is een https-adres, of een bestand op deze computer in een vrijgegeven map of de Studio-map
-    // (B266). Een lokaal bestand wordt hier gecontroleerd en pas na de goedkeuring naar Shopify gestuurd.
+    // (B268). Een lokaal bestand wordt hier gecontroleerd en pas na de goedkeuring naar Shopify gestuurd.
     let mut local = Vec::new();
     let images = images
         .into_iter()

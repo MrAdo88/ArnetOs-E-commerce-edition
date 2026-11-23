@@ -56,7 +56,7 @@ Bestandstoegang in mappen die de gebruiker vrijgeeft (`crates/arnet-core/src/com
 | 4 | Toestemming | niveau 0, 1 en 2 gebouwd; niveau 3–4 niet |
 | 5 | Scherm, muis, toetsenbord | niet gebouwd |
 | 6 | Programma's en browser bedienen | starten/sluiten bestaat; bedienen niet |
-| 7 | ARIA en SKYTZO | werkt voor agents in ARNET. Nog niet beschikbaar via de MCP-koppeling. SKYTZO staat niet in deze repository |
+| 7 | ARIA en SKYTZO | werkt voor agents in ARNET. Lezen via de MCP-koppeling voor andere AI's: gebouwd als eigen recht dat standaard uit staat (B266). SKYTZO staat niet in deze repository |
 | 8 | Zelfstandig meerstappenwerk | bestaande takenmotor; gebruikt het nieuwe gereedschap |
 | 9 | Aanvalstests | padtrucs, symlinks, sleutels, omzeilen van goedkeuring: getest. Geen onafhankelijke beveiligingstoets |
 | 10 | Echte tests per systeem | alleen Linux (tests). Windows en macOS: niet getest |
