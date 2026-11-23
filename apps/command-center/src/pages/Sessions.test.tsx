@@ -120,4 +120,29 @@ describe("Sessies (B259)", () => {
     });
     expect(main.getAllByText("Aangepaste vraag").filter((e) => e.closest(".chat-msg"))).toHaveLength(1);
   });
+
+  it("bijlagen: tekstbestand toevoegen en met de vraag sturen; afbeelding eerlijk geweigerd (B259)", async () => {
+    const { backend, main } = await openSessions();
+    const input = main.getByLabelText("Bijlage kiezen") as HTMLInputElement;
+    const file = (name: string, text: string, type = "text/plain") => {
+      const f = new File([text], name, { type });
+      // jsdom heeft geen File.arrayBuffer in elke versie: de inhoud zelf teruggeven.
+      Object.defineProperty(f, "arrayBuffer", { value: async () => new TextEncoder().encode(text).buffer });
+      return f;
+    };
+    fireEvent.change(input, { target: { files: [file("foto.png", "x", "image/png")] } });
+    await main.findByText(/Afbeeldingen kan ARNET nog niet/);
+    fireEvent.change(input, { target: { files: [file("offerte.txt", "Totaal: EUR 1.250,00")] } });
+    const staged = within(await main.findByRole("list", { name: "Klaargezette bijlagen" }));
+    staged.getByText(/offerte\.txt/);
+    // Zonder tekst versturen mag met een bijlage: ARNET vraagt wat erin staat.
+    fireEvent.click(main.getByRole("button", { name: "Bericht versturen" }));
+    const sent = within(await main.findByRole("list", { name: "Bijlagen bij dit bericht" }));
+    sent.getByText(/offerte\.txt/);
+    expect(main.queryByRole("list", { name: "Klaargezette bijlagen" })).toBeNull();
+    const [conv] = await backend.assistantSearch(null, "", false);
+    const v = await backend.assistantView(conv.id);
+    expect(v.messages[0].content).toBe("Wat staat er in de bijlage?");
+    expect(v.attachments?.map((a) => [a.name, a.message_id])).toEqual([["offerte.txt", v.messages[0].id]]);
+  });
 });

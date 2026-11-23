@@ -1748,8 +1748,25 @@ fn add_column_once(conn: &Connection, table: &str, column: &str, definition: &st
     Ok(())
 }
 
+/// B259 (UAW): bijlagen in een sessie. Eerst klaargezet (`conversation_id` leeg), daarna gekoppeld aan
+/// het bericht waarmee je ze stuurt. Alleen de gelezen tekst wordt bewaard, nooit het bestand zelf.
+pub const SCHEMA_V67: &str = "
+CREATE TABLE IF NOT EXISTS conversation_attachments (
+    id              INTEGER PRIMARY KEY,
+    conversation_id INTEGER REFERENCES conversations(id) ON DELETE CASCADE,
+    message_id      INTEGER,
+    name            TEXT NOT NULL,
+    kind            TEXT NOT NULL,
+    text            TEXT NOT NULL,
+    chars           INTEGER NOT NULL,
+    truncated       INTEGER NOT NULL DEFAULT 0,
+    created_at      TEXT NOT NULL
+);
+CREATE INDEX IF NOT EXISTS conversation_attachments_conv ON conversation_attachments (conversation_id, message_id);
+";
+
 /// Nieuwste databaseversie.
-pub const LATEST: i64 = 66;
+pub const LATEST: i64 = 67;
 
 const SCHEMA_V46: &str = "
 CREATE TABLE IF NOT EXISTS todos (
@@ -2078,6 +2095,9 @@ fn migrate_locked(conn: &Connection) -> Result<(), String> {
         add_column_once(conn, "conversations", "archived", "INTEGER NOT NULL DEFAULT 0 CHECK(archived IN (0, 1))")?;
         conn.execute_batch(&format!("{SCHEMA_V66} PRAGMA user_version = 66;")).map_err(err)?;
     }
+    if version < 67 {
+        conn.execute_batch(&format!("{SCHEMA_V67} PRAGMA user_version = 67;")).map_err(err)?;
+    }
     Ok(())
 }
 
@@ -2298,6 +2318,8 @@ mod tests {
             .query_row("SELECT COUNT(*) FILTER (WHERE pinned = 1), COUNT(*) FILTER (WHERE archived = 1) FROM conversations", [], |r| Ok((r.get(0)?, r.get(1)?)))
             .unwrap();
         assert_eq!((pinned, archived), (0, 0), "V66 (B259): sessies vastpinnen en archiveren");
+        let attachments: i64 = conn.query_row("SELECT COUNT(*) FROM conversation_attachments", [], |r| r.get(0)).unwrap();
+        assert_eq!(attachments, 0, "V67 (B259): bijlagen in sessies");
         let conversations: i64 = conn.query_row("SELECT COUNT(*) FROM conversations", [], |r| r.get(0)).unwrap();
         assert_eq!(conversations, 0, "V42: gesprekken-tabel bestaat na upgrade");
         // V44 (B87): bestaande agents zijn actieve instanties van hun eigen template; niets weg.

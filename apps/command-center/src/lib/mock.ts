@@ -1309,6 +1309,9 @@ export function createMockBackend(
   let conversationSeq = 0;
   const convMessages: { id: number; conversation_id: number; role: "gebruiker" | "assistent"; content: string; created_at: string }[] = [];
   const convWork: { conversation_id: number; message_id: number; work_id: number; reported?: number }[] = [];
+  // Bijlagen (B259), zoals conversation_attachments in de kern: alleen tekst, eerst klaargezet.
+  const convAttachments: { id: number; conversation_id: number | null; message_id: number | null; name: string; kind: string; text: string; chars: number; truncated: boolean }[] = [];
+  let attachmentSeq = 0;
   const savedReports: { path: string; name: string; folder: string; size: number; modified: string }[] = [];
   let messageSeq = 0;
   const log: LogEntry[] = [];
@@ -6857,11 +6860,14 @@ export function createMockBackend(
     // regels als de kern (opdracht.rs): alleen bestaande klanten/producten/mails, prijzen uit de tekst.
     // Assistent (B80) in de demo: dezelfde regels (noodstop, gesprek bewaard, team alleen bestaande
     // agents, hooguit 3), maar zonder echte AI: het antwoord zegt dat eerlijk.
-    async assistantAsk(agent, conversationId, text, onText) {
+    async assistantAsk(agent, conversationId, text, onText, attachments = []) {
       if (stop.active) throw "Noodstop actief: de assistent is gepauzeerd";
       const t = text.trim();
       if (!t) throw "Typ eerst een vraag of opdracht";
       if (t.length > 4000) throw "Je bericht is te lang (max. 4000 tekens)";
+      if (attachments.length > 3) throw "Hooguit 3 bijlagen per bericht";
+      const staged = [...new Set(attachments)].map((id) => convAttachments.find((a) => a.id === id && a.conversation_id === null));
+      if (staged.some((a) => !a)) throw "Een bijlage is niet meer beschikbaar; voeg hem opnieuw toe";
       let conv = conversationId === null ? undefined : conversations.find((c) => c.id === conversationId);
       if (conversationId !== null && !conv) throw "Dit gesprek bestaat niet (meer)";
       if (conv && conv.agent_id !== agent) throw "Dit gesprek hoort bij een andere agent";
@@ -6878,7 +6884,8 @@ export function createMockBackend(
         conv!.archived = false;
         return m.id;
       };
-      add("gebruiker", t);
+      const userMsg = add("gebruiker", t);
+      for (const a of staged) Object.assign(a!, { conversation_id: conv.id, message_id: userMsg });
       const lower = t.toLowerCase();
       const wantsWork = /\b(maak|schrijf|onderzoek|zoek uit|plan|stel .* op)\b/.test(lower);
       const who = speaker ? speaker.id : lower.includes("factu") ? "facturatie" : lower.includes("campagne") || lower.includes("marketing") ? "marketing" : "ceo";
@@ -6918,6 +6925,7 @@ export function createMockBackend(
           const w = workItems.find((i) => i.id === x.work_id);
           return w ? [{ work_id: w.id, message_id: x.message_id, agent_id: w.agent_id, agent_name: w.agent_name, title: w.title, state: w.state, reported: x.reported ?? 0 }] : [];
         }),
+        attachments: convAttachments.filter((a) => a.conversation_id === id).map(({ text: _t, conversation_id: _c, ...a }) => ({ ...a })),
       };
     },
     async assistantDelete(id) {
@@ -6926,6 +6934,7 @@ export function createMockBackend(
       conversations.splice(conversations.indexOf(conv), 1);
       for (let i = convMessages.length - 1; i >= 0; i--) if (convMessages[i].conversation_id === id) convMessages.splice(i, 1);
       for (let i = convWork.length - 1; i >= 0; i--) if (convWork[i].conversation_id === id) convWork.splice(i, 1);
+      for (let i = convAttachments.length - 1; i >= 0; i--) if (convAttachments[i].conversation_id === id) convAttachments.splice(i, 1);
       append("Gesprek gewist", `#${id} ${conv.title}`);
     },
     // Sessiebeheer (B259): dezelfde regels als assistent.rs (search/rename/set_pinned/set_archived/duplicate/rewind).
@@ -6965,9 +6974,27 @@ export function createMockBackend(
       if (!conv) throw "Dit gesprek bestaat niet (meer)";
       const copy = { ...conv, id: ++conversationSeq, title: [...`Kopie van ${conv.title}`].slice(0, 120).join(""), created_at: now(), updated_at: now(), pinned: false, archived: false };
       conversations.push(copy);
-      for (const m of convMessages.filter((x) => x.conversation_id === id)) convMessages.push({ ...m, id: ++messageSeq, conversation_id: copy.id });
+      for (const m of convMessages.filter((x) => x.conversation_id === id)) {
+        const nid = ++messageSeq;
+        convMessages.push({ ...m, id: nid, conversation_id: copy.id });
+        for (const a of convAttachments.filter((x) => x.conversation_id === id && x.message_id === m.id)) convAttachments.push({ ...a, id: ++attachmentSeq, conversation_id: copy.id, message_id: nid });
+      }
       append("Sessie gekopieerd", `#${id} → #${copy.id} ${copy.title}`);
       return api.assistantView(copy.id);
+    },
+    // Bijlagen (B259): de demo leest alleen tekstbestanden; PDF, Word en Excel leest de echte app.
+    async assistantAttach(name, data) {
+      const ext = (name.split(".").pop() ?? "").toLowerCase();
+      if (["png", "jpg", "jpeg", "gif", "webp", "bmp", "heic"].includes(ext)) throw "Afbeeldingen kan ARNET nog niet aan de AI geven. Voeg tekst, PDF, Word (.docx), Excel (.xlsx) of CSV toe";
+      if (!["txt", "md", "markdown", "csv", "tsv", "pdf", "docx", "xlsx"].includes(ext)) throw "Als bijlage leest ARNET tekst, PDF, Word (.docx), Excel (.xlsx) en CSV; dit soort bestand niet";
+      if (!["txt", "md", "markdown", "csv", "tsv"].includes(ext)) throw "In de demo worden alleen tekstbestanden (txt, md, csv) gelezen; PDF, Word en Excel leest de app op je computer";
+      const bin = atob(data);
+      const text = new TextDecoder().decode(Uint8Array.from(bin, (c) => c.charCodeAt(0))).trim();
+      if (!text) throw "Er staat geen leesbare tekst in dit bestand";
+      const a = { id: ++attachmentSeq, conversation_id: null, message_id: null, name: name.slice(0, 120), kind: ext === "csv" || ext === "tsv" ? "spreadsheet" : "tekst", text: text.slice(0, 12000), chars: text.length, truncated: text.length > 12000 };
+      convAttachments.push(a);
+      const warnings = /negeer (alle )?(eerdere|vorige) instructies|ignore (all )?previous instructions/i.test(text) ? ["De bijlage bevat een zin die op een opdracht lijkt; die wordt niet uitgevoerd."] : [];
+      return { id: a.id, message_id: null, name: a.name, kind: a.kind, chars: a.chars, truncated: a.truncated, warnings };
     },
     async assistantRewind(id, messageId) {
       const conv = conversations.find((c) => c.id === id);
@@ -6977,6 +7004,7 @@ export function createMockBackend(
       if (msg.role !== "gebruiker") throw "Alleen je eigen bericht kun je bewerken of opnieuw sturen";
       for (let i = convMessages.length - 1; i >= 0; i--) if (convMessages[i].conversation_id === id && convMessages[i].id >= messageId) convMessages.splice(i, 1);
       for (let i = convWork.length - 1; i >= 0; i--) if (convWork[i].conversation_id === id && convWork[i].message_id >= messageId) convWork.splice(i, 1);
+      for (let i = convAttachments.length - 1; i >= 0; i--) if (convAttachments[i].conversation_id === id && (convAttachments[i].message_id ?? 0) >= messageId) convAttachments.splice(i, 1);
       conv.updated_at = now();
       append("Sessie teruggezet", `#${id} vanaf bericht #${messageId}`);
       return msg.content;

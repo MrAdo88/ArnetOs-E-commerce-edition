@@ -21,7 +21,8 @@ Legenda: ✅ klaar · 🔄 bezig · ⏳ nog niet gestart · ⛔ geblokkeerd
 - ✅ Audit: het meeste van de UAW-opdracht bestond al (Harness 2.0); zie `docs/UAW.md`.
 - ✅ Agents → Sessies: sessies per agent maken, zoeken, vastpinnen, hernoemen, kopiëren, archiveren en wissen (met bevestiging); gesprek en live activiteit per sessie.
 - ✅ Bij elk bericht: kopiëren, bewerken en opnieuw sturen, opnieuw genereren.
-- ⏳ Volgende stappen: bijlagen, lopend antwoord stoppen, model per sessie, heel lange gesprekken.
+- ✅ Bijlagen: tekst, PDF, Word, Excel en CSV toevoegen met de paperclip of door te slepen; ARIA leest ze als informatie (nooit als opdracht). Afbeeldingen nog niet.
+- ⏳ Volgende stappen: lopend antwoord stoppen, model per sessie, heel lange gesprekken.
 - ⏳ Founder: met een echte AI testen (alleen getest in de demo en met tests).
 
 ## ARNET Studio: de werkplek (B256) (22-11)

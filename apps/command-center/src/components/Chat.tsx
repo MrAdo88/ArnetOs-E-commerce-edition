@@ -1,8 +1,8 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
-import { ArrowDown, Check, Copy, FileText, MessageSquarePlus, Pencil, RotateCcw, SendHorizontal, Trash2 } from "lucide-react";
+import { ArrowDown, Check, Copy, FileText, MessageSquarePlus, Paperclip, Pencil, RotateCcw, SendHorizontal, Trash2, X } from "lucide-react";
 import { useApp } from "../App";
 import { errorText, type Backend } from "../lib/api";
-import type { AriaTargets, AssistantConversation, AssistantMessage, AssistantTeamTask, AssistantView } from "../lib/types";
+import type { AriaTargets, AssistantAttachment, AssistantConversation, AssistantMessage, AssistantTeamTask, AssistantView } from "../lib/types";
 import { classifyReply } from "../lib/ariaIntent";
 import { allowAndLaunch, ariaAnnounce, ariaSummary, confirmAction, contextFrom, mergeContext, openFoundFile, openWithProgram, parseAriaCommand, resumeIndex, runAriaSteps, undoMove, type AriaContext, type AriaResult, type AriaStep } from "../lib/ariaActies";
 import type { AriaItem } from "../lib/types";
@@ -440,8 +440,42 @@ export function Chat({
     return all;
   };
 
+  // Bijlagen (B259): klaargezet in de kern, verstuurd met het volgende bericht.
+  const [attached, setAttached] = useState<AssistantAttachment[]>([]);
+  const attachedRef = useRef(attached);
+  attachedRef.current = attached;
+  const [attaching, setAttaching] = useState(false);
+  const fileInput = useRef<HTMLInputElement>(null);
+  const addFiles = async (files: FileList | File[] | null) => {
+    const list = Array.from(files ?? []);
+    if (list.length === 0) return;
+    setError(null);
+    setAttaching(true);
+    try {
+      for (const f of list) {
+        if (attachedRef.current.length >= 3) {
+          setError("Hooguit 3 bijlagen per bericht");
+          break;
+        }
+        const bytes = new Uint8Array(await f.arrayBuffer());
+        let bin = "";
+        for (let i = 0; i < bytes.length; i += 0x8000) bin += String.fromCharCode(...bytes.subarray(i, i + 0x8000));
+        try {
+          const a = await backend.assistantAttach(f.name, btoa(bin));
+          setAttached((cur) => [...cur, a]);
+          attachedRef.current = [...attachedRef.current, a];
+        } catch (e) {
+          setError(`${f.name}: ${errorText(e)}`);
+        }
+      }
+    } finally {
+      setAttaching(false);
+    }
+  };
+
   const send = async (raw: string, spoken = false) => {
-    const t = raw.trim();
+    const files = attachedRef.current;
+    const t = raw.trim() || (files.length > 0 && !spoken ? "Wat staat er in de bijlage?" : "");
     if (!t) {
       // Lege gesproken tekst (niets verstaan): de stembalk wacht op "klaar". Zonder dit bleef hij op
       // "denkt" staan en deed de microfoon niets meer.
@@ -479,8 +513,9 @@ export function Chat({
     const req = ++viewReqRef.current;
     const convId = activeConvIdRef.current;
     try {
-      if (!/^\/brain(?:\s|$)/.test(t) && await tryAction(t, spoken)) return;
-      const v = await backend.assistantAsk(agent, convId, t, onText);
+      if (files.length === 0 && !/^\/brain(?:\s|$)/.test(t) && await tryAction(t, spoken)) return;
+      const v = await backend.assistantAsk(agent, convId, t, onText, files.map((a) => a.id));
+      if (files.length > 0) setAttached((cur) => cur.filter((a) => !files.some((f) => f.id === a.id)));
       // B239: het antwoord staat nu in het gesprek. Meteen de voorlopige vraag en "schrijft…" weghalen,
       // anders stonden vraag en antwoord even dubbel in beeld (tot de lijst ververst was).
       if (req === viewReqRef.current) {
@@ -707,7 +742,19 @@ export function Chat({
                   </div>
                 </form>
               ) : m.role === "gebruiker" ? (
-                <p>{m.content}</p>
+                <>
+                  <p>{m.content}</p>
+                  {(view?.attachments ?? []).some((a) => a.message_id === m.id) && (
+                    <ul className="chat-attached" aria-label="Bijlagen bij dit bericht">
+                      {(view?.attachments ?? []).filter((a) => a.message_id === m.id).map((a) => (
+                        <li key={a.id}>
+                          <Paperclip size={11} aria-hidden /> {a.name}
+                          {a.truncated ? " (alleen het begin gelezen)" : ""}
+                        </li>
+                      ))}
+                    </ul>
+                  )}
+                </>
               ) : (
                 <BotText text={m.content} backend={backend} onOpenFiles={openFilesPage} />
               )}
@@ -912,13 +959,54 @@ export function Chat({
         onClick={() => setText((current) => /^\/brain(?:\s|$)/.test(current) ? current : `/brain ${current}`)}>
         Algemene vraag aan Brain
       </button>
+      {attached.length > 0 && (
+        <ul className="chat-attach-list" aria-label="Klaargezette bijlagen">
+          {attached.map((a) => (
+            <li key={a.id} title={a.warnings?.join(" ")}>
+              <Paperclip size={12} aria-hidden /> {a.name}
+              {a.truncated && <span className="muted"> (alleen het begin)</span>}
+              {(a.warnings?.length ?? 0) > 0 && <span className="warn-text"> · bevat een zin die op een opdracht lijkt (wordt niet uitgevoerd)</span>}
+              <button type="button" className="icon-btn small" aria-label={`Bijlage ${a.name} weghalen`} onClick={() => setAttached((cur) => cur.filter((x) => x.id !== a.id))}>
+                <X size={12} aria-hidden />
+              </button>
+            </li>
+          ))}
+        </ul>
+      )}
       <form
         className="chat-input"
         onSubmit={(e) => {
           e.preventDefault();
           void send(text);
         }}
+        onDragOver={(e) => {
+          if (!compact && e.dataTransfer?.types?.includes("Files")) e.preventDefault();
+        }}
+        onDrop={(e) => {
+          if (compact || !e.dataTransfer?.files?.length) return;
+          e.preventDefault();
+          void addFiles(e.dataTransfer.files);
+        }}
       >
+        {!compact && (
+          <>
+            <input
+              ref={fileInput}
+              type="file"
+              hidden
+              multiple
+              accept=".txt,.md,.csv,.tsv,.pdf,.docx,.xlsx"
+              aria-label="Bijlage kiezen"
+              onChange={(e) => {
+                void addFiles(e.target.files);
+                e.target.value = "";
+              }}
+            />
+            <button type="button" className="icon-btn" aria-label="Bijlage toevoegen" title="Bijlage toevoegen (tekst, PDF, Word, Excel, CSV) of sleep een bestand hierheen" disabled={!!pending || attaching || attached.length >= 3} onClick={() => fileInput.current?.click()}>
+              <Paperclip size={16} aria-hidden />
+            </button>
+          </>
+        )}
         <textarea
           id={rail ? "rail-chat-input" : undefined}
           rows={compact || rail ? 1 : 2}
@@ -934,7 +1022,7 @@ export function Chat({
             }
           }}
         />
-        <button className="icon-btn" type="submit" disabled={!!pending || !text.trim()} aria-label="Bericht versturen">
+        <button className="icon-btn" type="submit" disabled={!!pending || attaching || (!text.trim() && attached.length === 0)} aria-label="Bericht versturen">
           <SendHorizontal size={17} aria-hidden />
         </button>
       </form>

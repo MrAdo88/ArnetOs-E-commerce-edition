@@ -19,7 +19,7 @@ bouwt op wat er al is. Beslissing: B259.
 | Sessies hernoemen, vastpinnen, archiveren, zoeken, kopiëren | — | ❌ → **gebouwd in B259** |
 | Bericht kopiëren, bewerken en opnieuw sturen, opnieuw genereren | — | ❌ → **gebouwd in B259** |
 | Werkplek met sessielijst, gesprek en activiteit naast elkaar | losse onderdelen (Chat in de rechterbalk, Werk-scherm) | ❌ → **pagina Sessies (B259)** |
-| Bijlagen (bestanden, afbeeldingen) in het gesprek | — | ❌ open |
+| Bijlagen (bestanden, afbeeldingen) in het gesprek | — | ✅ tekst, PDF, Word, Excel, CSV (B259, stap 2); afbeeldingen ❌ (geen beeld-AI in de keten) |
 | Een lopend antwoord stoppen | alleen werk (Stoppen) en de noodstop | ❌ open (de AI-aanroep is niet af te breken) |
 | Model per sessie kiezen | per agent en "één model voor alle" | ❌ open |
 | Zoeken binnen één gesprek, heel lange gesprekken | zoeken over alle sessies ✅; virtualisatie niet | ⚠️ deels |
@@ -36,6 +36,18 @@ bouwt op wat er al is. Beslissing: B259.
   en regels), rechts de activiteit van deze sessie (werk van specialisten live, met Stoppen/Opnieuw, en
   wat op jouw akkoord wacht). Bij elk bericht: kopiëren, bewerken en opnieuw sturen, opnieuw genereren,
   tijd.
+
+## Gebouwd in B259, stap 2: bijlagen
+
+- **Database V67**: `conversation_attachments` (alleen de gelezen tekst, max. 12.000 tekens per bijlage; nooit het bestand).
+- **Kern**: `attach` leest het bestand met de lezers van de Learning Studio (tekst, PDF, Word, Excel, CSV) en zet
+  het klaar; met het volgende bericht wordt het aan die sessie gekoppeld. Elke beurt gaan de bijlagen van díe
+  sessie mee naar de AI (nieuwste eerst, max. 16.000 tekens), gemarkeerd als informatie en door de
+  injectiebewaking (`injectie::guard`); sturingszinnen worden vooraf gemeld. Hooguit 3 per bericht; een
+  bijlage hoort bij één sessie; kopiëren neemt hem mee, terugzetten haalt hem weg. Afbeeldingen worden eerlijk
+  geweigerd. Klaargezette maar nooit gestuurde bijlagen verdwijnen na een dag.
+- **App**: paperclipknop en bestand slepen naar het invoervak; klaargezette bijlagen als labels (weg te halen),
+  na versturen zichtbaar onder je bericht.
 
 ## Acceptatiecriteria (alleen meetellen met een slagende test)
 
@@ -59,7 +71,7 @@ bouwt op wat er al is. Beslissing: B259.
 
 ## Volgende stappen (in deze volgorde)
 
-1. Bijlagen in het gesprek (bestand of afbeelding kiezen; tekst/PDF via de bestaande documentlezer, nooit als opdracht).
+1. ~~Bijlagen~~ (gedaan, B259 stap 2; afbeeldingen pas als er een beeld-AI in de keten zit).
 2. Een lopend antwoord stoppen (afbreekbare AI-aanroep in `ai.rs`, met eerlijke melding).
 3. Model per sessie (bovenop `modelkeuze.rs`, met dezelfde regels voor betaalde AI).
 4. Zoeken binnen een sessie en vlot scrollen bij heel lange gesprekken.

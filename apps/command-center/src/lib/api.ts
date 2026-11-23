@@ -86,6 +86,7 @@ import type {
   AiConnectOverview,
   ArnetLlmModel,
   ArnetLlmCatalogEntry,
+  AssistantAttachment,
   AssistantConversation,
   AssistantView,
   ArnetLlmCatalogProgress,
@@ -801,7 +802,9 @@ export interface Backend {
    * Geeft een functie terug om af te melden.
    */
   onDataChange(fn: () => void): () => void;
-  assistantAsk(agent: string, conversationId: number | null, text: string, onText?: (text: string) => void): Promise<AssistantView>;
+  assistantAsk(agent: string, conversationId: number | null, text: string, onText?: (text: string) => void, attachments?: number[]): Promise<AssistantView>;
+  /** Bijlage klaarzetten (B259): de kern leest de tekst (tekst, PDF, Word, Excel, CSV); `data` is base64. */
+  assistantAttach(name: string, data: string): Promise<AssistantAttachment>;
   assistantConversations(agent?: string): Promise<AssistantConversation[]>;
   assistantView(id: number): Promise<AssistantView>;
   assistantDelete(id: number): Promise<void>;
@@ -1404,11 +1407,12 @@ export const tauriBackend: Backend = {
   updateCheck: () => invoke("update_check"),
   updateInstall: () => invoke("update_install"),
   commandInterpret: (text) => invoke("command_interpret", { text }),
-  assistantAsk: (agent, conversationId, text, onText) => {
+  assistantAsk: (agent, conversationId, text, onText, attachments) => {
     const channel = new Channel<string>();
     channel.onmessage = onText ?? (() => {});
-    return invoke("assistant_ask", { agent, conversationId, text, onText: channel });
+    return invoke("assistant_ask", { agent, conversationId, text, attachments: attachments ?? [], onText: channel });
   },
+  assistantAttach: (name, data) => invoke("assistant_attach", { name, data }),
   assistantConversations: (agent) => invoke("assistant_conversations", { agent: agent ?? null }),
   assistantView: (id) => invoke("assistant_view", { id }),
   assistantDelete: (id) => invoke("assistant_delete", { id }),

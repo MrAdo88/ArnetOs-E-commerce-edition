@@ -1926,6 +1926,7 @@ async fn assistant_ask(
     agent: Option<String>,
     conversation_id: Option<i64>,
     text: String,
+    attachments: Option<Vec<i64>>,
     on_text: tauri::ipc::Channel<String>,
 ) -> Result<arnet_core::assistent::ConversationView, String> {
     let p = paths()?;
@@ -1934,7 +1935,8 @@ async fn assistant_ask(
     blocking(move || {
         let conn = db::open(&p)?;
         // Streaming (B90): alleen hele, gecontroleerde zinnen gaan naar het scherm.
-        arnet_core::assistent::ask_agent_streaming(&conn, &p, &settings, &Endpoints::default(), &agent, conversation_id, &text, Box::new(move |t| {
+        let attachments = attachments.unwrap_or_default();
+        arnet_core::assistent::ask_agent_streaming_with(&conn, &p, &settings, &Endpoints::default(), &agent, conversation_id, &text, &attachments, Box::new(move |t| {
             let _ = on_text.send(t.to_string());
         }))
     })
@@ -1988,6 +1990,15 @@ async fn assistant_set_archived(id: i64, archived: bool) -> Result<arnet_core::a
 async fn assistant_duplicate(id: i64) -> Result<arnet_core::assistent::ConversationView, String> {
     let p = paths()?;
     blocking(move || arnet_core::assistent::duplicate(&db::open(&p)?, &p, id)).await
+}
+
+/// Een bestand als bijlage klaarzetten (B259): de app stuurt de inhoud (base64), de kern leest de tekst.
+#[tauri::command]
+async fn assistant_attach(name: String, data: String) -> Result<arnet_core::assistent::Attachment, String> {
+    use base64::Engine as _;
+    let bytes = base64::engine::general_purpose::STANDARD.decode(data.as_bytes()).map_err(|_| "Bijlage kon niet worden gelezen".to_string())?;
+    let p = paths()?;
+    blocking(move || arnet_core::assistent::attach(&db::open(&p)?, &p, &name, &bytes)).await
 }
 
 #[tauri::command]
@@ -2998,6 +3009,7 @@ pub fn run() {
             assistant_set_archived,
             assistant_duplicate,
             assistant_rewind,
+            assistant_attach,
             command_execute,
             dropship_products,
             dropship_orders,
