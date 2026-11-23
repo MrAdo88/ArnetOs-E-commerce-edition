@@ -36,6 +36,7 @@ Legenda: ✅ klaar · 🔄 bezig · ⏳ nog niet gestart · ⛔ geblokkeerd
 - Fase 4, eerste stap (B271): vaste takenset e-commerce (nu 50 taken) en een meetfunctie met twee cijfers per taak.
   Nulmeting met twee mini-modellen staat in `docs/metingen/e-commerce-v2-20261123.md`. De set is nog niet door de
   founder beoordeeld; nakijken kan in `docs/metingen/e-commerce-taken.md`.
+  Ook gemeten met `qwen2.5:1.5b` (33 van 50) en `qwen2.5:3b` (40 van 50): het gat zit bij gereedschap kiezen.
 
 ## Universal Agent Workspace: sessies (B263) (23-11)
 
