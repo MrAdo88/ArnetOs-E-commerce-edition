@@ -183,7 +183,8 @@ describe("Sessies (B259)", () => {
     // Opnieuw openen: 80 berichten, er staan er 60 in beeld.
     fireEvent.click(side.getByRole("button", { name: /Nieuwe sessie/ }));
     fireEvent.click(await side.findByRole("button", { name: /Vraag 0/ }));
-    const older = await main.findByRole("button", { name: /Eerdere berichten tonen/ }).catch((e) => { console.log("KNOPPEN", main.getAllByRole("button").map((b) => b.getAttribute("aria-label") ?? b.textContent).join(" | ")); throw e; });
+    // Een sessie met 80 berichten opbouwen kost onder volle testbelasting meer dan de standaard 1 s.
+    const older = await main.findByRole("button", { name: /Eerdere berichten tonen/ }, { timeout: 5000 });
     expect(older.textContent).toContain("(20)");
     expect(main.queryAllByText("Vraag 1").filter((e) => e.closest(".chat-msg"))).toHaveLength(0);
     fireEvent.click(older);
