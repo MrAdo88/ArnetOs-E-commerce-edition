@@ -788,6 +788,17 @@ jobs:
             Getest met tests op Linux; nog niet op Windows of Mac, en het vragen van toegang is nog niet getest met
             een echt AI-model.
 
+            v0.24.33: een rustiger Dashboard en antwoorden zoals bij ChatGPT en Claude. Op het Dashboard staat nu de
+            grote chat met je sessies, waar eerst het neurale web stond. De rechterbalk is opgeruimd: een kleine kop
+            met ARIA, een nieuwe stem-visualizer in de huisstijl (groen als jij praat, paars als ARIA spreekt; hij beweegt
+            alleen op echt geluid), het neurale web (Vergroten toont alles) en je team. Op het Dashboard gaat wat je zegt
+            naar de grote chat; op andere pagina's staat het gesprek ingeklapt onderaan de balk. Toegangsverzoeken van
+            agents staan altijd bovenaan de balk. Bij een antwoord zie je de echte werkstappen (verbinden, schrijven,
+            controleren, team inzetten) en, als het model die meestuurt, de redenering. Verder: andere AI's (via de
+            AI-koppeling) mogen alleen lezen in mappen die je hebt vrijgegeven, als eigen recht dat standaard uit staat,
+            en voor gratis lokale AI kies je per rol (klein, midden, groot) een model. Getest met tests en in de demo;
+            nog niet met een echte microfoon, op Windows of op Mac.
+
             **Let op:** de app is nog niet ondertekend. Windows toont "Onbekende uitgever"
             (kies *Meer info* → *Toch uitvoeren*); macOS zegt "onbekende ontwikkelaar"
             (klik met rechts op de app → *Open*). Linux: `.deb` (Ubuntu/Debian) of `.AppImage`.
