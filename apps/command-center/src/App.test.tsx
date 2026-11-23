@@ -2655,6 +2655,43 @@ describe("Command Center", () => {
     expect((await backend.workList()).find((w) => w.id === 2)?.state).toBe("CANCELLED");
   });
 
+  it("Werkverslag (ARNET-modellen fase 3): exporteren per opdracht; trainingsbestand alleen met toestemming", async () => {
+    const backend = createMockBackend();
+    render(<App backend={backend} />);
+    await screen.findByText("Systeemstatus");
+    nav("Agents");
+    fireEvent.change(await screen.findByLabelText("Agent voor werkstroom"), { target: { value: "finance" } });
+    fireEvent.change(screen.getByLabelText("Titel werkstroom"), { target: { value: "Weekcijfers" } });
+    fireEvent.change(screen.getByLabelText("Omschrijving werkstroom"), { target: { value: "Zoek de verkoop van deze week op" } });
+    fireEvent.click(screen.getByRole("button", { name: "Werkstroom starten" }));
+    await screen.findByText(/Werkstroom #1 staat in de wachtrij bij Finance/);
+    fireEvent.click(await screen.findByRole("button", { name: "Werkverslag" }));
+    expect(await screen.findByText(/Werkverslag opgeslagen: .*opdracht-1\.json/)).toBeTruthy();
+    expect((await backend.readLog(20)).some((l) => l.action === "Werkverslag geëxporteerd")).toBe(true);
+    await expect(backend.workReportExport(999)).rejects.toMatch(/bestaat niet/);
+    // Trainingsbestand: standaard geen toestemming; daarna alleen afgeronde opdrachten.
+    expect((await backend.getSettings()).training_toestemming).toBe(false);
+    await expect(backend.workTrainingExport()).rejects.toMatch(/Geen toestemming/);
+    await backend.saveSettings({ ...(await backend.getSettings()), training_toestemming: true });
+    await expect(backend.workTrainingExport()).rejects.toMatch(/nog geen afgeronde/);
+    await backend.workCancel(1);
+    expect((await backend.workTrainingExport())[1]).toBe(1);
+  });
+
+  it("Toestemming voor training staat standaard uit en is een bewuste keuze bij AI & Agents", async () => {
+    const backend = createMockBackend();
+    render(<App backend={backend} />);
+    await screen.findByText("Systeemstatus");
+    settingsTile("AI & Agents");
+    const label = (await screen.findByText("Mijn opdrachten mogen gebruikt worden om ARNET-modellen te trainen")).closest("label")!;
+    expect(label.textContent).toContain("namen en adressen van mensen niet");
+    expect(label.textContent).toContain("Er wordt niets verstuurd");
+    const toggle = label.querySelector("input") as HTMLInputElement;
+    expect(toggle.checked).toBe(false);
+    fireEvent.click(toggle);
+    await waitFor(async () => expect((await backend.getSettings()).training_toestemming).toBe(true));
+  });
+
   it("Teambord (B111): gedeelde notities en gecontroleerde deelresultaten bij een werkstroom", async () => {
     const base = createMockBackend();
     await base.workCreate({ agent_id: "ceo", title: "Weekoverzicht", description: "Maak het weekoverzicht", required_outputs: "", acceptance_criteria: "", priority: 2 });

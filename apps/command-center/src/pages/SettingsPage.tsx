@@ -2073,6 +2073,12 @@ export function SettingsPage() {
           </span>
         </label>
 
+        <label className="toggle">
+          <input type="checkbox" checked={!!form.training_toestemming} onChange={(e) => choose("training_toestemming", e.target.checked)} />
+          <span><strong>Mijn opdrachten mogen gebruikt worden om ARNET-modellen te trainen</strong>
+            <span className="muted block">Standaard uit. Aan = ARNET mag van afgeronde opdrachten een trainingsbestand maken op deze computer. Sleutels, e-mailadressen, telefoonnummers, rekening- en kaartnummers worden afgeschermd; namen en adressen van mensen niet. Er wordt niets verstuurd en er is nog geen model getraind.</span>
+          </span>
+        </label>
         <details className="mk-adv">
           <summary>Meer opties</summary>
         <fieldset className="mk-rollen" aria-label="Lokaal model per rol">
