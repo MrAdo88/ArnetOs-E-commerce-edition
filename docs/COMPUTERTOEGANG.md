@@ -54,7 +54,7 @@ Bestandstoegang in mappen die de gebruiker vrijgeeft (`crates/arnet-core/src/com
 | 2 | Bestanden | lezen, zoeken en wijzigen van tekst: gebouwd en getest op Linux. Reservekopieën terugzetten met één knop: gebouwd (B259). PDF, Word en Excel lezen als tekst: gebouwd (B262; PDF alleen waar `pdftotext` staat) |
 | 3 | Opdrachten uitvoeren | toegestane programma's (git, npm, node, python, cargo) in vaste vorm, in een vrijgegeven map, met goedkeuring per opdracht: gebouwd en getest op Linux (B261). Niet: vrije opdrachten, netwerk, installeren, achtergrondprocessen, afbreken door de gebruiker |
 | 4 | Toestemming | niveau 0, 1 en 2 gebouwd; niveau 3–4 niet |
-| 5 | Scherm, muis, toetsenbord | niet gebouwd |
+| 5 | Scherm, muis, toetsenbord | muis en toetsenbord met goedkeuring per reeks stappen: gebouwd voor Linux met X11 en daar getest op een virtueel scherm (B268). Niet: Windows, macOS, Wayland; de agent ziet het scherm nog niet zelf |
 | 6 | Programma's en browser bedienen | starten/sluiten bestaat; bedienen niet |
 | 7 | ARIA en SKYTZO | werkt voor agents in ARNET. Lezen via de MCP-koppeling voor andere AI's: gebouwd als eigen recht dat standaard uit staat (B266). SKYTZO staat niet in deze repository |
 | 8 | Zelfstandig meerstappenwerk | bestaande takenmotor; gebruikt het nieuwe gereedschap |

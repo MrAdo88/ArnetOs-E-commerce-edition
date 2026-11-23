@@ -1,6 +1,6 @@
 # ARNET-modellen: voortgang
 
-**Eerst lezen bij elke sessie over de eigen modellen.** Bijgewerkt: 2026-11-23 (B265, B268).
+**Eerst lezen bij elke sessie over de eigen modellen.** Bijgewerkt: 2026-11-23 (B265, B269).
 
 ## Wat het is (eerlijke definitie)
 
@@ -34,7 +34,7 @@ De rollen worden nu gevuld met **bestaande open modellen** die de gebruiker zelf
 |---|---|---|
 | 0 | Audit (alleen lezen) | ✅ 23-11 |
 | 1 | Router: rollen klein/midden/groot, lokaal eerst, nooit stil naar betaald | ✅ gebouwd, getest tegen nagebootste diensten én met echte lokale modellen in de cloudomgeving (23-11); nog niet in de echte app |
-| 2 | Eén keten: product → beeld bewerkt → beschrijving → concept in Shopify dev-store | ✅ gebouwd en getest tegen nagebootste diensten (23-11, B268); echte proef (Studio-motor, dev-store) staat open |
+| 2 | Eén keten: product → beeld bewerkt → beschrijving → concept in Shopify dev-store | ✅ gebouwd en getest tegen nagebootste diensten (23-11, B269); echte proef (Studio-motor, dev-store) staat open |
 | 3 | Elke opdracht vastleggen (doel, plan, gereedschap, rechten, uitkomst, controle), zonder geheimen of persoonsgegevens | open |
 | 4 | Metingen per vakgebied (100+ echte taken; werkt het én is het vakwerk) | open |
 | 5 | Kennisbibliotheek voor feiten die veranderen (regels van platforms, advertenties, belasting) | open |
@@ -82,7 +82,7 @@ een model dat er wel staat, met eerlijke reden; "alleen gratis AI op deze comput
 
 **Niet getest:** in de echte app op Windows/macOS; met modellen van bruikbare grootte (7B) op de pc van de founder.
 
-## Fase 2: wat is gebouwd (B268)
+## Fase 2: wat is gebouwd (B269)
 
 De keten als ingebouwde werkstroom **"Product als concept in Shopify"** (Taken → Task Commander → werkstromen).
 Je vult in: product, foto (volledig pad), kenmerken, prijs.

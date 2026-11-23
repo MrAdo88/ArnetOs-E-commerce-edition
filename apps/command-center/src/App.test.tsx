@@ -1127,6 +1127,19 @@ describe("Command Center", () => {
     fireEvent.click(card.getByLabelText("Git (versiebeheer) toestaan"));
     expect(await card.findByText("Git (versiebeheer) mag niet meer")).toBeTruthy();
     expect((await backend.getSettings()).computer_programs).toEqual([]);
+    // B268: bediening met muis en toetsenbord staat standaard uit en is een bewuste keuze.
+    const control = card.getByLabelText("Bediening met muis en toetsenbord toestaan") as HTMLInputElement;
+    expect(control.checked).toBe(false);
+    expect((await backend.getSettings()).computer_control).toBe(false);
+    expect(card.getByText(/ARNET zelf en vensters die om een wachtwoord of inlog vragen worden nooit bediend/)).toBeTruthy();
+    await waitFor(() => expect(control.disabled).toBe(false));
+    fireEvent.click(control);
+    expect(await card.findByText("Bediening staat aan: elke reeks stappen vraagt eerst je goedkeuring")).toBeTruthy();
+    expect((await backend.getSettings()).computer_control).toBe(true);
+    await waitFor(() => expect((card.getByLabelText("Bediening met muis en toetsenbord toestaan") as HTMLInputElement).disabled).toBe(false));
+    fireEvent.click(card.getByLabelText("Bediening met muis en toetsenbord toestaan"));
+    expect(await card.findByText("Bediening staat uit")).toBeTruthy();
+    expect((await backend.getSettings()).computer_control).toBe(false);
     // B259: een bewaarde oude versie terugzetten.
     fireEvent.click(await card.findByText(/Reservekopieën \(1\)/));
     fireEvent.click(await card.findByRole("button", { name: /Terugzetten: \/home\/demo\/Documenten\/plan.txt/ }));

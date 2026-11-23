@@ -150,6 +150,16 @@ pub fn revoke(paths: &Paths, path: &str) -> Result<Vec<Grant>, String> {
     Ok(s.computer_folders)
 }
 
+/// Bediening met muis en toetsenbord aan- of uitzetten (B268). Alleen de gebruiker, vanuit ARNET zelf.
+pub fn set_control(paths: &Paths, on: bool) -> Result<bool, String> {
+    let mut s = load_settings(paths)?;
+    if s.computer_control != on {
+        s.computer_control = on;
+        save_settings(paths, &s)?;
+    }
+    Ok(on)
+}
+
 /// Bekende mappen als voorstel in het scherm (pad van het besturingssysteem, alleen als de map bestaat).
 pub fn suggestions() -> Vec<(String, String)> {
     let home = dirs::home_dir();

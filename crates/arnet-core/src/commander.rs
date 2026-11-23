@@ -640,7 +640,7 @@ mod tests {
             let ids: Vec<String> = crate::edition::ALL_AGENTS.iter().map(|s| s.to_string()).collect();
             validate_with(&p, &ids).unwrap_or_else(|e| panic!("{id}: {e}"));
         }
-        // ARNET-modellen fase 2 (B268): de productketen. Elke stap gaat naar een agent die het gereedschap
+        // ARNET-modellen fase 2: de productketen. Elke stap gaat naar een agent die het gereedschap
         // van die stap met zijn standaardrechten mag gebruiken; de keten geeft niemand extra rechten.
         let keten = all.iter().find(|w| w.id == "ingebouwd:product-naar-concept").unwrap();
         assert!(keten.available);
