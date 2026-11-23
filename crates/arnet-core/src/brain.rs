@@ -59,8 +59,12 @@ fn model_messages(question: &str, notes: &str) -> (&'static str, String) {
 
 pub fn answer(conn: &Connection, paths: &Paths, settings: &Settings, endpoints: &Endpoints,
               agent_id: &str, input: &str) -> Result<String, String> {
-    if emergency_active(paths) || settings.demo_mode {
-        return Err("ARNET Brain is gepauzeerd of staat in demomodus".into());
+    // Zeg wat er aan de hand is én wat de gebruiker kan doen (klantsimulatie ARIA-003).
+    if emergency_active(paths) {
+        return Err("De noodstop staat aan, daarom antwoordt ARNET Brain nu niet. Zet de noodstop uit (knop bovenaan) en stel je vraag opnieuw.".into());
+    }
+    if settings.demo_mode {
+        return Err("ARNET staat in de demomodus, daarom antwoordt ARNET Brain nu niet. Zet de demomodus uit bij Instellingen en stel je vraag opnieuw.".into());
     }
     let mut cfg = agentconfig::get(conn, agent_id)?.config;
     if !agentconfig::permits(conn, agent_id, "ai", "uitvoeren")? {
@@ -127,6 +131,18 @@ mod tests {
         assert!(answer_public_question(&conn, "   ", "nl").is_err());
         assert!(answer_public_question(&conn, "fotosynthese", "fr").is_err());
         assert!(answer_public_question(&conn, "x".repeat(201).as_str(), "nl").is_err());
+    }
+
+    #[test]
+    fn b257_gepauzeerd_zegt_wat_je_moet_doen() {
+        // Klantsimulatie ARIA-003: niet "gepauzeerd of demomodus", maar welke van de twee en wat nu.
+        let dir = tempfile::tempdir().unwrap();
+        let paths = Paths { config_dir: dir.path().join("config"), data_dir: dir.path().join("data") };
+        let conn = crate::db::open_in_memory().unwrap();
+        let demo = Settings { demo_mode: true, ..Settings::default() };
+        let error = answer(&conn, &paths, &demo, &Endpoints::default(), "ceo", "Wat is een percentage?").unwrap_err();
+        assert!(error.contains("demomodus") && error.contains("Zet de demomodus uit bij Instellingen"), "{error}");
+        assert!(!error.contains("noodstop"), "{error}");
     }
 
     #[test]

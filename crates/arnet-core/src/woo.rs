@@ -132,13 +132,13 @@ impl Woo {
                     std::thread::sleep(crate::shopify::retry_delay(attempt, r.header("Retry-After")));
                     continue;
                 }
-                Err(e) => return Err(http_err("Lezen", e)),
+                Err(e) => return Err(http_err("Ophalen uit je winkel lukt niet", e)),
             };
             let pages = r.header("X-WP-TotalPages").and_then(|v| v.trim().parse().ok()).unwrap_or(1);
             let v = r.into_json().map_err(|_| "Je winkel gaf een onverwacht antwoord (is dit een WooCommerce-winkel?)".to_string())?;
             return Ok((v, pages));
         }
-        Err("Lezen: te veel verzoeken bij je winkel; probeer later opnieuw".into())
+        Err("Ophalen uit je winkel lukt niet: te veel verzoeken bij je winkel; probeer later opnieuw".into())
     }
 
     fn put(&self, path: &str, body: Value) -> Result<Value, String> {
@@ -154,11 +154,11 @@ impl Woo {
                     std::thread::sleep(crate::shopify::retry_delay(attempt, r.header("Retry-After")));
                     continue;
                 }
-                Err(e) => return Err(http_err("Aanpassen", e)),
+                Err(e) => return Err(http_err("Aanpassen in je winkel lukt niet", e)),
             };
             return r.into_json().map_err(|_| "Je winkel gaf een onverwacht antwoord".to_string());
         }
-        Err("Aanpassen: te veel verzoeken bij je winkel; probeer later opnieuw".into())
+        Err("Aanpassen in je winkel lukt niet: te veel verzoeken bij je winkel; probeer later opnieuw".into())
     }
 
     fn path_of(product: i64, variation: Option<i64>) -> String {
