@@ -956,7 +956,7 @@ describe("ARIA-acties (B102)", () => {
     expect(missing[0].message).toContain("Er is niets geopend");
   });
 
-  it("B246: hardware-detectie, bestanden aanmaken, vrije URL's en ArnetOS broncode via ARIA", async () => {
+  it("B258: hardware-detectie, bestanden aanmaken, vrije URL's en ArnetOS broncode via ARIA", async () => {
     const backend = createMockBackend();
     const s = await backend.getSettings();
     await backend.patchSettings({ revision: s.revision ?? "", aria_beheren: true });

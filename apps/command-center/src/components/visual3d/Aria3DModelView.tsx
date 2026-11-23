@@ -148,6 +148,7 @@ function AriaScene({
           return;
         }
         sceneRoot = res.scene;
+        res.scene.updateMatrixWorld(true);
         const box = new THREE.Box3().setFromObject(res.scene);
         const size = new THREE.Vector3();
         const center = new THREE.Vector3();

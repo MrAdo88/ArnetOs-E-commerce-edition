@@ -102,6 +102,49 @@ function audioContext(): AudioContext {
   return new C();
 }
 
+/**
+ * Eén gedeeld geluidskanaal voor afspelen en één voor de microfoon, voor de hele looptijd van de app.
+ *
+ * Eerder kreeg elke gesproken zin en elke keer luisteren een eigen kanaal dat daarna weer werd gesloten: in
+ * een lang gesprek honderden keren. Webweergaven staan maar een handvol kanalen toe en sluiten ze traag;
+ * na een lang gesprek kon een nieuw kanaal niet meer starten en bleef ARIA eindeloos wachten (founder,
+ * 22-11: "het blijft vastlopen na grote gesprekken"). Nu wordt het kanaal hergebruikt en heeft het starten
+ * een tijdslimiet; lukt het niet, dan wordt het kanaal weggegooid zodat de volgende poging schoon begint.
+ */
+const shared: { play: AudioContext | null; mic: AudioContext | null } = { play: null, mic: null };
+/** Langste tijd (ms) om een geluidskanaal te starten. */
+const CONTEXT_START_MS = 8000;
+
+function dropContext(kind: "play" | "mic") {
+  const ctx = shared[kind];
+  shared[kind] = null;
+  if (ctx) void ctx.close().catch(() => undefined);
+}
+
+/** Sluit beide gedeelde kanalen (bij afsluiten, en in tests die elk een eigen nagebootste geluidskaart gebruiken). */
+export function closeAudio() {
+  dropContext("play");
+  dropContext("mic");
+}
+
+async function sharedContext(kind: "play" | "mic"): Promise<AudioContext> {
+  let ctx = shared[kind];
+  if (!ctx || ctx.state === "closed") {
+    ctx = audioContext();
+    shared[kind] = ctx;
+  }
+  // "suspended" (nog niet gestart) of "interrupted" (door het systeem onderbroken, WebKit): opnieuw starten.
+  if (ctx.state !== "running") {
+    try {
+      await withTimeout(ctx.resume(), CONTEXT_START_MS, "Geluid kan niet worden gestart");
+    } catch (e) {
+      dropContext(kind);
+      throw e;
+    }
+  }
+  return ctx;
+}
+
 /** Meter laten meelopen met een AnalyserNode zolang `active()` waar is; stopt vanzelf als het venster verborgen is (requestAnimationFrame). */
 function meter(analyser: AnalyserNode, rate: number, onLevels: (l: Levels) => void, speech = false) {
   const data = new Uint8Array(analyser.frequencyBinCount);
@@ -234,15 +277,13 @@ export async function startRecording(onLevels: (l: Levels) => void, deviceId: st
     if (name === "NotAllowedError" || name === "SecurityError") throw new MicError("geen_toestemming", "Geen toestemming voor de microfoon");
     throw new MicError("geen_microfoon", "Geen microfoon gevonden");
   }
-  let ctx: AudioContext | undefined;
+  let ctx: AudioContext;
   try {
-    ctx = audioContext();
     // Als de webweergave de audio niet kan starten, mag de microfoon niet open blijven.
     // Een mislukte resume mag ook niet als stille, geslaagde opname worden behandeld.
-    if (ctx.state === "suspended") await ctx.resume();
+    ctx = await sharedContext("mic");
   } catch (e) {
     stream.getTracks().forEach((t) => t.stop());
-    if (ctx) void ctx.close().catch(() => undefined);
     if (e instanceof MicError) throw e;
     throw new MicError("geen_microfoon", "Geluid kan niet worden gestart");
   }
@@ -277,7 +318,14 @@ export async function startRecording(onLevels: (l: Levels) => void, deviceId: st
       stopMeter();
       proc.onaudioprocess = null;
       stream.getTracks().forEach((t) => t.stop());
-      void ctx.close().catch(() => undefined);
+      // Het kanaal blijft bestaan (gedeeld); alleen deze opname wordt losgekoppeld.
+      for (const node of [source, analyser, proc]) {
+        try {
+          node.disconnect();
+        } catch {
+          /* al los */
+        }
+      }
     };
     return {
       stop() {
@@ -309,7 +357,7 @@ export async function startRecording(onLevels: (l: Levels) => void, deviceId: st
   } catch (e) {
     // Fout tijdens het opbouwen van de audiografiek: geef de microfoon altijd vrij.
     stream.getTracks().forEach((t) => t.stop());
-    void ctx.close().catch(() => undefined);
+    dropContext("mic");
     if (e instanceof MicError) throw e;
     throw new MicError("geen_microfoon", "Geluid kan niet worden gestart");
   }
@@ -322,14 +370,13 @@ export interface Playback {
 
 /** WAV-geluid afspelen, met de meter op de echte uitvoer. */
 export async function playWav(bytes: Uint8Array, onLevels: (l: Levels) => void): Promise<Playback> {
-  const ctx = audioContext();
+  const ctx = await sharedContext("play");
   let buffer: AudioBuffer;
   try {
-    if (ctx.state === "suspended") await ctx.resume();
-    buffer = await ctx.decodeAudioData(bytes.slice().buffer);
+    buffer = await withTimeout(ctx.decodeAudioData(bytes.slice().buffer), CONTEXT_START_MS, "Het geluid van de stem kan niet worden gelezen");
   } catch (e) {
-    // Ongeldige WAV of geblokkeerde audio: geen AudioContext achterlaten.
-    void ctx.close().catch(() => undefined);
+    // Ongeldige WAV of geblokkeerde audio: het kanaal weggooien, de volgende zin begint schoon.
+    dropContext("play");
     throw e;
   }
   const src = ctx.createBufferSource();
@@ -347,7 +394,14 @@ export async function playWav(bytes: Uint8Array, onLevels: (l: Levels) => void):
     if (closed) return;
     closed = true;
     stopMeter();
-    void ctx.close().catch(() => undefined);
+    // Het kanaal blijft bestaan (gedeeld); alleen deze zin wordt losgekoppeld.
+    for (const node of [src, analyser]) {
+      try {
+        node.disconnect();
+      } catch {
+        /* al los */
+      }
+    }
     finish();
   };
   src.onended = close;

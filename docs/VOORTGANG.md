@@ -16,14 +16,24 @@ Legenda: ✅ klaar · 🔄 bezig · ⏳ nog niet gestart · ⛔ geblokkeerd
 | 9 | Software per editie | 🔄 software-inventaris ✅ (`docs/SOFTWARE-INVENTARIS.md`) · 9A gratis extra programma's + aanbevolen apps ✅ (Education installatie-getest; Media gebouwd) |
 | 10 | Growth Commander (zichtbaarheid en groei) | 🔄 10.1 MVP, adviseursstand ✅ (`docs/GROWTH-COMMANDER.md`) · 10.2 content en plaatsen (YouTube) ✅ code, echte plaatsing wacht op Google Cloud-project · 10.3 meten (GA4, Search Console) en Meta pauzeren met stop-loss ✅ code, echte koppeling wacht op sleutels · 10.4 experimenten, trendradar, geplande analyses en Adviseur/Geassisteerd/Autopilot ✅ code, autopilot-upload wacht op YouTube-koppeling · 10.5 TikTok en Pinterest plaatsen, groeigeheugen, playbooks ✅ code (echte plaatsing wacht op de apps van de founder; Google Ads uitgesteld) |
 
-## ARIA: ArnetOS-broncode, bestanden aanmaken, hardware-detectie en vrij browsen (B246) (22-11)
+## ARIA: ArnetOS-broncode, bestanden aanmaken, hardware-detectie, browsen en webshop (B258) (22-11)
 
 - ✅ **ArnetOS eigen broncode (`arnet_broncode.rs`):** automatische herkenning (of instelbaar bij Instellingen → AI & Agents → ARIA-acties → ArnetOS-broncodemap). ARIA krijgt automatisch software-awareness mee in het gesprek en ondersteunt status, bestandenlijst, lezen, zoeken, git-diff, direct aanpassen na goedkeuring (`vervang in arnetos bestand <pad> "<oud>" door "<nieuw>"` met exacte diff, automatische back-up en 1-klik **Ongedaan maken** in de chat), back-ups bekijken/terugzetten en vaste tests draaien (`draai arnetos tests`, `test arnetos ui`, met bevestiging; ook als `arnet.*` tools in `werk.rs`). Sleutelbestanden en `.github/workflows` blijven geblokkeerd.
-- ✅ **Nieuwe bestanden aanmaken (`aria_beheer.rs`, `bestand.aanmaken`):** in alle bekende mappen (Bureaublad, Documenten, Downloads, ARNET-map), nooit uitvoerbare scripts/programma's en nooit stilzwijgend overschrijven (vraagt Bevestigen als een bestand al bestaat).
+- ✅ **Nieuwe bestanden aanmaken (`aria_beheer.rs`, `bestand.aanmaken`):** in alle bekende mappen (Bureaublad, Documenten, Downloads, Afbeeldingen, Video's, Muziek, ARNET-map), nooit uitvoerbare scripts/programma's en nooit stilzwijgend overschrijven (vraagt Bevestigen als een bestand al bestaat).
 - ✅ **Hardware-detectie (`studio_engine::detect_report`, `systeem.hardware`):** ARIA toont OS, processor + rekenkernen, RAM, videokaart(en) + VRAM, vrije schijfruimte en AI-klasse (`welke hardware heb ik?`).
 - ✅ **Vrijer interactief browsen (`aria_acties::open_url`, `aria_web.rs`, `Chat.tsx`):** ARIA opent naast de 20 vaste sites ook vrije openbare webadressen (`open nu.nl`, `ga naar https://tweakers.net/nieuws`) met SSRF-/privé-netwerkcontrole, toont veilige klikbare links op gelezen pagina's (`open link 1`), ondersteunt browser-navigatie (`vorige pagina`, `volgende pagina`, `herlaad deze pagina`), en kan bladwijzers opslaan en openen (`bewaar deze pagina`, `toon mijn bladwijzers`).
 - ✅ **Webshop bijhouden direct in ARIA-chat:** `"welke producten zijn bijna op?"` (aanvuladvies) én prijs-, voorraad- en publicatiestatus-wijzigingen voor Shopify, WooCommerce en bol.com (`zet prijs van ... op ...`, `zet voorraad van ... op ...`, `publiceer product ...`, altijd eerst met **Bevestigen** en via Goedkeuringen/routineregels).
-- ⏳ Open: testen in de draaiende desktop-app op Windows/macOS/Linux met een echt AI-model (nu geverifieerd met Rust-kerntests, TypeScript-controle, Vitest en productiebouw).
+- ⏳ Open: testen in de draaiende desktop-app op Windows/macOS/Linux met een echt AI-model en echte webshopkoppelingen (nu geverifieerd met Rust-kerntests, TypeScript-controle, Vitest en productiebouw).
+
+## ARNET Studio: de werkplek (B256) (22-11)
+
+🔄 Op de werktak `claude/aria-2d5-animation-engine-hlxsnj`, nog niet samengevoegd (uitleg: `docs/STUDIO.md`).
+ARNET ziet eruit als een professioneel desktopprogramma: titelbalk van 36 px met eigen vensterknoppen, vaste
+zijbalk links, ARIA rechts, een randloos donker werkvlak en een startscherm bij elke start (uit te zetten).
+Getest met tests, in de browser en in de echte app op Linux; niet op Windows of Mac. ⏳ Open:
+- jouw oordeel over het uiterlijk (schermafbeeldingen in `docs/studio/`);
+- openingswizard inkorten tot 3 stappen (keuze: taal en account apart of weg?);
+- Windows: scherpte bij 125%/150% en de vensterknoppen; macOS: knoppen over de titelbalk.
 
 ## ARIA praat uit en gesprek zonder knop (B239) (21-11)
 
@@ -33,6 +43,16 @@ Legenda: ✅ klaar · 🔄 bezig · ⏳ nog niet gestart · ⛔ geblokkeerd
 - ✅ Chat: geen dubbele vraag/antwoord meer, geen valse foutmelding als alleen de gesprekkenlijst niet bijgewerkt kon worden, acties blijven niet op "bezig" hangen.
 - ✅ Witte snelknoppen en zoekbalk in de donkere huisstijl.
 - ⏳ Founder: met een echte microfoon testen (alleen getest met een nagebootste microfoon).
+
+## Stem liep nog vast na lange gesprekken (B251) (22-11)
+
+⏳ Gebouwd op de werktak, nog niet samengevoegd of uitgebracht. Gemeld door de founder in 0.24.26: korte gesprekken
+gaan nu goed, maar na een lang gesprek loopt de stem nog vast. Vermoedelijke oorzaak: ARNET opende voor elke zin een
+nieuw geluidskanaal; na honderden keren weigert de computer er nog een. Nu gebruikt ARNET één vast kanaal voor
+praten en één voor luisteren, met een tijdslimiet van 8 seconden. Getest met tests (nagebootste geluidskaart). ⏳ Open:
+- jouw test met een echte microfoon en een lang gesprek (minstens 10 minuten); de oorzaak is een aanname;
+- de stem via ElevenLabs gebruikt nog een eigen kanaal per antwoord.
+- ook hersteld: de stemmotor (Piper) kon eindeloos blijven wachten en hield dan alle volgende zinnen tegen; hij krijgt nu een tijdslimiet per zin en start daarna opnieuw. Niet getest met de echte stemmotor.
 
 ## Stem van ARIA bleef hangen: microfoon deed niets meer (B244) (22-11)
 

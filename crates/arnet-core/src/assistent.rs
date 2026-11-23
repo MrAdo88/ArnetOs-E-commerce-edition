@@ -335,6 +335,68 @@ pub fn asks_who_does_what(text: &str) -> bool {
     crate::intentie::route(text) == crate::intentie::Route::WieDoetWat
 }
 
+/// B245: de echte stand van de verkoopkanalen (zonder AI). Nooit "werkt" zonder dat er iets gelezen is.
+pub(crate) fn shop_status(conn: &Connection, settings: &Settings) -> String {
+    let shopify = match crate::shopify::summary(conn) {
+        Ok(s) => channel_fact(!settings.shopify_shop.trim().is_empty(), s.last_sync.as_deref(), s.last_error.as_deref(), usize::try_from(s.product_count).unwrap_or(0), "product(en)"),
+        Err(e) => format!("niet beschikbaar ({e})"),
+    };
+    let woo = match crate::woo::status(conn) {
+        Ok(s) => channel_fact(s.configured, s.last_sync.as_deref(), s.last_error.as_deref(), s.items, "product(en)"),
+        Err(e) => format!("niet beschikbaar ({e})"),
+    };
+    let bol = match crate::bol::status(conn) {
+        Ok(s) => channel_fact(s.configured, s.last_sync.as_deref(), s.last_error.as_deref(), s.offers, "aanbieding(en)"),
+        Err(e) => format!("niet beschikbaar ({e})"),
+    };
+    format!("De stand van je winkels (uit ARNET zelf):\n- Shopify: {shopify}\n- WooCommerce: {woo}\n- bol.com: {bol}")
+}
+
+/// B247 (klantsimulatie SHOPIFY-001): hoe je een verkoopkanaal koppelt, in vaste stappen. De Shopify-stappen
+/// zijn dezelfde als in `docs/FASE-4-TESTEN.md` (getest met een echte dev-store) en in Instellingen → Webshop.
+pub fn connect_help(kanaal: &str) -> String {
+    match kanaal {
+        "woocommerce" => "WooCommerce koppelen:\n\
+1. Open WordPress en ga naar WooCommerce → Instellingen → Geavanceerd → REST API.\n\
+2. Maak een sleutel met de rechten Lezen/Schrijven.\n\
+3. Ga in ARNET naar Instellingen → Webshop → WooCommerce.\n\
+4. Vul het adres van je winkel (met https://), de Consumer key en het Consumer secret in en sla op.\n\
+5. Klik op Verbinding testen.\n\
+Deel de sleutels nooit in een chat; je vult ze alleen in ARNET in. Typ \"Open instellingen\" en ik breng je erheen."
+            .into(),
+        "bol" => "bol.com koppelen:\n\
+1. Open het bol.com Seller Dashboard en ga naar Instellingen → API-instellingen.\n\
+2. Maak een sleutel voor de Retailer API.\n\
+3. Ga in ARNET naar Instellingen → Webshop → bol.com.\n\
+4. Vul de Client ID en het Client secret in en sla op.\n\
+5. Klik op Verbinding testen.\n\
+Deel de sleutels nooit in een chat; je vult ze alleen in ARNET in. Typ \"Open instellingen\" en ik breng je erheen."
+            .into(),
+        _ => "Shopify koppelen (eenmalig, ongeveer 10 minuten):\n\
+1. Ga naar dev.shopify.com/dashboard en log in met het account van je winkel.\n\
+2. Kies Apps → Create app → Start from Dev Dashboard en noem de app ARNET OS.\n\
+3. Kies Versions → Create version. Zet bij de toegangsrechten: read_products, read_orders, read_inventory, write_products en write_inventory. Klik op Release.\n\
+4. Kies Home → Install app en installeer de app op je winkel.\n\
+5. Open Settings van de app. Daar staan de Client ID en het Client secret.\n\
+6. Ga in ARNET naar Instellingen → Webshop. Vul de winkelnaam (het deel vóór .myshopify.com), de Client-ID en het Client-secret in en sla op.\n\
+7. Klik op Verbinding testen.\n\
+Let op: de app en de winkel moeten in dezelfde organisatie staan, anders weigert Shopify. Deel de sleutels nooit in een chat; je vult ze alleen in ARNET in. Typ \"Open instellingen\" en ik breng je erheen."
+            .into(),
+    }
+}
+
+/// B245 (klantsimulatie ARIA-001): een antwoord uit ARNET zelf als de AI niet kan antwoorden.
+/// Alleen voor vragen die de gedeelde wegwijzer zonder twijfel herkent; anders `None`.
+fn own_answer(conn: &Connection, paths: &Paths, settings: &Settings, text: &str) -> Option<String> {
+    match crate::intentie::route(text) {
+        crate::intentie::Route::DataVraag { onderwerp, periode } => opdracht::answer_question(conn, paths, settings, onderwerp, periode).ok(),
+        crate::intentie::Route::WinkelStatus => Some(shop_status(conn, settings)),
+        crate::intentie::Route::KoppelHulp { kanaal } => Some(connect_help(kanaal)),
+        crate::intentie::Route::WieDoetWat => who_does_what(conn, Lang::Nl).ok(),
+        crate::intentie::Route::Overig => None,
+    }
+}
+
 /// B240: "wie doet wat" in het Nederlands, voor de opdrachtbalk (zelfde antwoord als in de chat).
 pub(crate) fn who_does_what_nl(conn: &Connection) -> Result<String, String> {
     who_does_what(conn, Lang::Nl)
@@ -534,6 +596,10 @@ fn facts(conn: &Connection, paths: &Paths, settings: &Settings, context: &str) -
             Ok(s) => format!("- bol.com: {}", channel_fact(s.configured, s.last_sync.as_deref(), s.last_error.as_deref(), s.offers, "aanbieding(en)")),
             Err(e) => format!("- bol.com: niet beschikbaar ({e})"),
         });
+    }
+    // B248: bij een doel als "verhoog de verkoop van mijn best verkopende product" krijgt ARIA de echte top 5.
+    if has_any(context, &["best verkop", "bestverkop", "best verkocht", "meest verkocht", "bestseller", "best selling", "best-selling", "top product", "topproduct"]) {
+        out.push(fact("Best verkopende producten", "bestverkocht", "maand"));
     }
     if sales {
         out.push(fact("Verkoop vandaag", "verkoop", "vandaag"));
@@ -1079,7 +1145,14 @@ fn respond(
         Ok(raw) => raw,
         Err(e) => {
             // Ook een fout is een eerlijk bericht in het gesprek; het bericht van de gebruiker blijft staan.
-            let msg = lang.failed(&e);
+            // B245: staat het antwoord in ARNET zelf, dan krijgt de gebruiker dat, ook zonder (werkende) AI.
+            let msg = match own_answer(conn, paths, settings, text).filter(|_| lang == Lang::Nl) {
+                Some(answer) if e.contains(crate::modelregister::NO_AI) => {
+                    format!("{answer}\n\n(Dit komt uit ARNET zelf. Voor andere vragen heb ik een AI nodig: kies er een bij Instellingen → AI.)")
+                }
+                Some(answer) => format!("{answer}\n\n(Dit komt uit ARNET zelf; de AI antwoordde nu niet: {e})"),
+                None => lang.failed(&e),
+            };
             // B210: alleen om te tonen. Ging de fout mee naar de AI, dan dacht die later dat er
             // "een technisch probleem met Shopify" was en zei dat bij elke vraag.
             insert_message(conn, id, "assistent", &msg, true)?;
@@ -1756,6 +1829,28 @@ mod tests {
         assert!(requests.iter().all(|r| r.contains(r#""format":"json""#)), "JSON-modus (B79)");
         assert_eq!(list(&conn, None).unwrap().len(), 1);
         assert!(crate::store::read_log(&p, 10).unwrap().iter().any(|l| l.action == "Vraag beantwoord"));
+    }
+
+    /// Klanttest ARIA-001 (B245): vragen waarvan het antwoord in ARNET zelf staat, werken ook zonder AI.
+    #[test]
+    fn b245_zonder_ai_beantwoordt_aria_statusvragen_uit_arnet_zelf() {
+        let (_d, p, conn) = setup();
+        let (base, _) = ai(vec![]);
+        let none = Settings { ai_provider: "compatibel".into(), ai_compat_url: String::new(), ..base };
+        crate::modelregister::TEST_KEYS.with(|k| *k.borrow_mut() = Some(vec![]));
+        let last = |text: &str| ask(&conn, &p, &none, &Endpoints::default(), None, text).unwrap().messages.last().unwrap().content.clone();
+        let a = last("Wat wacht op mij?");
+        assert!(a.starts_with("Er wacht niets op je goedkeuring.") && a.contains("Dit komt uit ARNET zelf") && a.contains("Instellingen → AI"), "{a}");
+        let t = last("Welke taken lopen nog?");
+        assert!(t.contains("taken") && !t.starts_with("Ik kan nog niet antwoorden"), "{t}");
+        // B247: uitleg hoe je koppelt, ook zonder AI
+        let h = last("Hoe koppel ik Shopify?");
+        assert!(h.starts_with("Shopify koppelen") && h.contains("dev.shopify.com/dashboard") && h.contains("write_inventory") && h.contains("Verbinding testen"), "{h}");
+        assert!(last("Hoe koppel ik WooCommerce?").contains("REST API"));
+        let w = last("Is mijn winkel gekoppeld?");
+        assert!(w.contains("- Shopify: niet gekoppeld") && w.contains("- WooCommerce:") && w.contains("- bol.com:"), "{w}");
+        // Een gewone vraag heeft nog steeds een AI nodig: eerlijk gemeld.
+        assert!(last("Schrijf een slogan voor mijn winkel").starts_with("Ik kan nog niet antwoorden"));
     }
 
     /// Klanttest ARIA-002: een nieuwe gebruiker zonder AI krijgt uitleg en een werkende volgende stap,

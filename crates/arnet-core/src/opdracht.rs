@@ -90,6 +90,13 @@ pub fn interpret(conn: &Connection, paths: &Paths, settings: &Settings, endpoint
             append_log(paths, ACTOR, "Vraag beantwoord", &format!("\"{}\" → {onderwerp} (alleen gelezen, zonder AI)", shorten(text, 200)))?;
             return Ok(Proposal { summary: text_answer, plan: None });
         }
+        crate::intentie::Route::WinkelStatus => {
+            append_log(paths, ACTOR, "Vraag beantwoord", &format!("\"{}\" → stand van de winkels (alleen gelezen, zonder AI)", shorten(text, 200)))?;
+            return Ok(Proposal { summary: crate::assistent::shop_status(conn, settings), plan: None });
+        }
+        crate::intentie::Route::KoppelHulp { kanaal } => {
+            return Ok(Proposal { summary: crate::assistent::connect_help(kanaal), plan: None });
+        }
         crate::intentie::Route::Overig => {}
     }
     let customers: Vec<relaties::Relation> = relaties::list(conn, false)?.into_iter().filter(|r| r.is_customer()).collect();
@@ -195,6 +202,7 @@ pub(crate) fn answer_question(conn: &Connection, paths: &Paths, settings: &Setti
     };
     match topic {
         "verkoop" | "omzet" | "bestellingen" => sales_answer(conn, settings, period),
+        "bestverkocht" => bestsellers_answer(conn, settings, period),
         "facturen" | "factuur" => invoices_answer(conn),
         "goedkeuringen" | "goedkeuring" => {
             let open = approvals::list(conn, Some(approvals::WACHT), 50)?;
@@ -237,7 +245,7 @@ pub(crate) fn answer_question(conn: &Connection, paths: &Paths, settings: &Setti
 }
 
 /// De onderwerpen waar `answer_question` antwoord op heeft (de eerste naam per groep).
-const TOPICS: [&str; 5] = ["verkoop", "facturen", "goedkeuringen", "taken", "logboek"];
+const TOPICS: [&str; 6] = ["verkoop", "bestverkocht", "facturen", "goedkeuringen", "taken", "logboek"];
 
 /// Het onderwerp zoals een mens of een (klein) AI-model het schrijft, terug naar één bekend onderwerp:
 /// "Facturen", "open facturen" of "aantal open facturen" → "facturen". Alleen als precies één soort
@@ -248,6 +256,7 @@ fn canonical_topic(raw: &str) -> Option<&'static str> {
     let group = |w: &str| -> Option<&'static str> {
         Some(match w {
             "verkoop" | "verkopen" | "omzet" | "bestellingen" => "verkoop",
+            "bestverkocht" | "bestseller" | "bestsellers" | "topproducten" => "bestverkocht",
             "facturen" | "factuur" => "facturen",
             "goedkeuringen" | "goedkeuring" => "goedkeuringen",
             "taken" | "taak" => "taken",
@@ -292,6 +301,40 @@ fn sales_answer(conn: &Connection, settings: &Settings, period: &str) -> Result<
     let amount = if currency == "EUR" { euro(cents) } else { format!("{currency} {:.2}", cents as f64 / 100.0) };
     Ok(format!(
         "Verkoop {label}: {count} bestelling(en), samen {amount} (geannuleerde niet meegeteld). Bron: Shopify, laatst opgehaald {}.",
+        local_time(&last_sync)
+    ))
+}
+
+/// B248: de best verkopende producten uit de echte bestelregels van Shopify (geannuleerde bestellingen niet
+/// meegeteld). Zonder winkel of zonder opgehaalde bestellingen: eerlijk zeggen dat er geen gegevens zijn.
+pub(crate) fn bestsellers_answer(conn: &Connection, settings: &Settings, period: &str) -> Result<String, String> {
+    if !shopify::is_configured(settings) {
+        return Ok("Er is geen webshop gekoppeld, dus ARNET weet niet wat je best verkopende product is. Koppel Shopify bij Instellingen.".into());
+    }
+    let s = shopify::summary(conn)?;
+    let Some(last_sync) = s.last_sync else {
+        return Ok("De webshop is ingesteld, maar de bestellingen zijn nog niet opgehaald. Er zijn dus nog geen verkoopgegevens per product.".into());
+    };
+    let (back, label) = match period {
+        "vandaag" => (0, "vandaag"),
+        "week" => (6, "de afgelopen 7 dagen"),
+        _ => (29, "de afgelopen 30 dagen"),
+    };
+    let start = (chrono::Local::now() - chrono::Duration::days(back)).format("%Y-%m-%d").to_string();
+    let mut stmt = conn
+        .prepare(
+            "SELECT l.title, SUM(l.quantity), SUM(l.total_cents) FROM shopify_order_lines l JOIN shopify_orders o ON o.id = l.order_id \
+             WHERE o.day >= ?1 AND o.cancelled = 0 GROUP BY COALESCE(l.product_id, l.title) ORDER BY SUM(l.quantity) DESC, SUM(l.total_cents) DESC LIMIT 5",
+        )
+        .map_err(err)?;
+    let rows: Vec<(String, i64, Cents)> = stmt.query_map([&start], |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?))).map_err(err)?.collect::<Result<_, _>>().map_err(err)?;
+    if rows.is_empty() {
+        return Ok(format!("In {label} is er volgens Shopify niets verkocht, dus er is geen best verkopend product. Bron: Shopify, laatst opgehaald {}.", local_time(&last_sync)));
+    }
+    let lines: Vec<String> = rows.iter().enumerate().map(|(i, (title, qty, cents))| format!("{}. {title}: {qty} stuks, {}", i + 1, euro(*cents))).collect();
+    Ok(format!(
+        "Best verkopend in {label} (op aantal stuks; geannuleerde bestellingen niet meegeteld):\n{}\nBron: Shopify, laatst opgehaald {}.",
+        lines.join("\n"),
         local_time(&last_sync)
     ))
 }
@@ -581,6 +624,39 @@ mod tests {
     }
 
     #[test]
+    fn b248_best_verkopende_producten_uit_echte_bestelregels() {
+        let (_d, p, conn) = setup();
+        let none = Settings::default();
+        assert!(bestsellers_answer(&conn, &none, "maand").unwrap().contains("geen webshop gekoppeld"));
+        let shop = Settings { shopify_shop: "mijnwinkel".into(), ..Settings::default() };
+        assert!(bestsellers_answer(&conn, &shop, "maand").unwrap().contains("nog niet opgehaald"));
+        conn.execute("INSERT INTO shopify_sync (id, shop_name, currency, last_sync) VALUES (1, 'Winkel', 'EUR', '2026-11-06T08:00:00Z')", []).unwrap();
+        assert!(bestsellers_answer(&conn, &shop, "maand").unwrap().contains("niets verkocht"));
+        let today = chrono::Local::now().format("%Y-%m-%d").to_string();
+        let order = |id: &str, cancelled: i64| {
+            conn.execute("INSERT INTO shopify_orders (id, name, created_at, day, financial_status, cancelled, total_cents) VALUES (?1, ?1, '', ?2, 'paid', ?3, 1000)", rusqlite::params![id, today, cancelled]).unwrap();
+        };
+        let line = |order: &str, product: &str, title: &str, qty: i64, cents: i64| {
+            conn.execute("INSERT INTO shopify_order_lines (order_id, product_id, title, quantity, total_cents) VALUES (?1, ?2, ?3, ?4, ?5)", rusqlite::params![order, product, title, qty, cents]).unwrap();
+        };
+        order("o1", 0);
+        order("o2", 0);
+        order("o3", 1); // geannuleerd: telt niet mee
+        line("o1", "p1", "Bamboe telefoonhoes", 3, 7485);
+        line("o2", "p1", "Bamboe telefoonhoes", 2, 4990);
+        line("o2", "p2", "Kurken onderzetter", 4, 2000);
+        line("o3", "p3", "Geannuleerd product", 50, 99900);
+        let a = bestsellers_answer(&conn, &shop, "maand").unwrap();
+        let first = a.lines().nth(1).unwrap();
+        assert!(first.starts_with("1. Bamboe telefoonhoes: 5 stuks, €124,75"), "{a}");
+        assert!(a.contains("2. Kurken onderzetter: 4 stuks") && !a.contains("Geannuleerd product") && a.contains("Bron: Shopify"), "{a}");
+        // Via de opdrachtbalk, zonder AI
+        let dead = Settings { ollama_url: "http://127.0.0.1:9".into(), ..shop.clone() };
+        let v = interpret(&conn, &p, &dead, &Endpoints::default(), "Wat is mijn best verkopende product?").unwrap();
+        assert!(v.summary.contains("1. Bamboe telefoonhoes"), "{}", v.summary);
+    }
+
+    #[test]
     fn b240_wegwijzer_beantwoordt_vragen_zonder_ai() {
         let (_d, p, conn) = setup();
         // Geen AI bereikbaar: een vraag over de eigen gegevens moet toch een antwoord geven.
@@ -641,7 +717,8 @@ mod tests {
         let p = Paths { config_dir: d.path().join("c"), data_dir: d.path().join("d") };
         let conn = crate::db::open_in_memory().unwrap();
         let e = answer_question(&conn, &p, &Settings::default(), "klanten", "").unwrap_err();
-        assert!(e.contains("verkoop, facturen, goedkeuringen, taken, logboek"), "{e}");
+        assert!(e.contains("verkoop, bestverkocht, facturen, goedkeuringen, taken, logboek"), "{e}");
+        assert_eq!(canonical_topic("bestsellers"), Some("bestverkocht"));
         assert!(answer_question(&conn, &p, &Settings::default(), "open facturen", "").unwrap().contains("facturen"));
     }
 

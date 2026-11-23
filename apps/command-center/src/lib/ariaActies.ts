@@ -82,12 +82,12 @@ export type AriaStep =
   | { type: "arnetSourceBackups" }
   | { type: "arnetSourceRestore"; backupId: string }
   | { type: "arnetSourceTest"; target: "core" | "ui" | "tauri" }
-  /** B246: interactief browsen (link volgen vanaf gelezen pagina, terug/vooruit/herladen, bladwijzers). */
+  /** B258: interactief browsen (link volgen vanaf gelezen pagina, terug/vooruit/herladen, bladwijzers). */
   | { type: "followLink"; index: number; url: string; text: string }
   | { type: "browserNav"; action: "terug" | "vooruit" | "herladen" }
   | { type: "bookmarkSave" }
   | { type: "bookmarkList" }
-  /** B246: webshop voorraad- en aanvuladvies (alleen lezen) en prijs/voorraad/status voorstellen (altijd met bevestiging). */
+  /** B258: webshop voorraad- en aanvuladvies (alleen lezen) en prijs/voorraad/status voorstellen (altijd met bevestiging). */
   | { type: "shopRestock" }
   | { type: "shopChange"; shop: ShopId; kind: "prijs" | "voorraad" | "status"; product: string; value: string }
   /** B134 (v4 fase E): een groter doel ("ga verder met mijn 3D-avatar") wordt eerst een plan dat de gebruiker ziet. */
@@ -127,9 +127,9 @@ export interface AriaResult {
   confirm?: AriaConfirm;
   /** B129: verplaatste bestanden, voor de knop "Ongedaan maken". */
   undo?: AriaItem[];
-  /** B246: automatische back-up van een ArnetOS-codewijziging, voor 1-klik "Ongedaan maken". */
+  /** B258: automatische back-up van een ArnetOS-codewijziging, voor 1-klik "Ongedaan maken". */
   codeBackupId?: string;
-  /** B246: veilige openbare links op een gelezen webpagina, om aan te klikken of per stem te volgen. */
+  /** B258: veilige openbare links op een gelezen webpagina, om aan te klikken of per stem te volgen. */
   links?: { text: string; url: string }[];
   /** B129: taaknummer in het actielogboek. */
   taskId?: string;
@@ -245,7 +245,7 @@ export interface AriaContext {
   last?: number | null;
   /** B225: pad van dat bestand (om het terug te vinden in de lijst van een eerdere beurt). */
   usedPath?: string | null;
-  /** B246: veilige links van de laatst gelezen webpagina (voor "open link 1"). */
+  /** B258: veilige links van de laatst gelezen webpagina (voor "open link 1"). */
   links?: { text: string; url: string }[];
 }
 
@@ -1551,7 +1551,7 @@ export async function confirmAction(backend: Backend, c: AriaConfirm): Promise<{
   }
 }
 
-/** B246: een directe ArnetOS-codewijziging met 1 klik ongedaan maken vanuit de automatische back-up. */
+/** B258: een directe ArnetOS-codewijziging met 1 klik ongedaan maken vanuit de automatische back-up. */
 export async function undoCodeEdit(backend: Backend, backupId: string): Promise<{ ok: boolean; message: string }> {
   try {
     const msg = await backend.ariaArnetSourceRestore(backupId);

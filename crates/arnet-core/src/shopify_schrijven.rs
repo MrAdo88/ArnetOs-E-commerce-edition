@@ -674,6 +674,59 @@ mod tests {
         .unwrap();
     }
 
+    /// B249 (masterdirectief, hoofdstuk 6): de hele keten "verhoog de verkoop van mijn best verkopende product"
+    /// met een nagebootste AI en een nagebootste Shopify: doel → echte verkoopcijfers → voorstel → jouw
+    /// akkoord → uitvoeren → teruglezen ter controle → niet nog eens.
+    #[test]
+    fn b249_keten_van_doel_tot_gecontroleerde_wijziging() {
+        let (_d, p, conn) = setup();
+        seed_variant(&conn);
+        conn.execute("INSERT INTO shopify_sync (id, shop_name, currency, last_sync) VALUES (1, 'Winkel', 'EUR', '2026-11-06T08:00:00Z')", []).unwrap();
+        let today = chrono::Local::now().format("%Y-%m-%d").to_string();
+        conn.execute("INSERT INTO shopify_orders (id, name, created_at, day, financial_status, cancelled, total_cents) VALUES ('o1', 'o1', '', ?1, 'paid', 0, 12475)", [&today]).unwrap();
+        conn.execute("INSERT INTO shopify_order_lines (order_id, product_id, title, quantity, total_cents) VALUES ('o1', 'gid://shopify/Product/1', 'Bamboe telefoonhoes', 5, 12475)", []).unwrap();
+        // De AI (nagebootst) kiest drie stappen; ARNET voert ze uit.
+        let step = |v: Value| json!({ "response": v.to_string(), "prompt_eval_count": 10, "eval_count": 5 }).to_string();
+        let (ollama, asked) = server(vec![
+            step(json!({"actie": "gereedschap", "naam": "winkel.bestverkocht", "invoer": {"periode": "maand"}})),
+            step(json!({"actie": "gereedschap", "naam": "winkel.prijs", "invoer": {"product": "HOES-1", "prijs": "26,95"}, "waarom": "best verkopend product; kleine prijsverhoging"})),
+            step(json!({"actie": "klaar", "resultaat": "Prijsvoorstel voor de Bamboe telefoonhoes klaargezet; wacht op akkoord.", "bewijs": ["winkel.bestverkocht", "winkel.prijs"]})),
+        ]);
+        let s = Settings { shopify_shop: "mijnwinkel".into(), ai_provider: "ollama".into(), ai_model: "test".into(), ollama_url: ollama, ..Settings::default() };
+        let work = crate::werk::create(&conn, &p, &crate::werk::NewWork {
+            agent_id: AGENT_ID.into(), title: "Verkoop best verkopende product verhogen".into(),
+            description: "Ik wil de verkoop van mijn best verkopende product verhogen".into(), required_outputs: String::new(), acceptance_criteria: String::new(), priority: 2,
+        }).unwrap();
+        crate::werk::step(&conn, &p, &s, &crate::ai::Endpoints::default()).unwrap();
+        let steps = crate::werk::steps(&conn, work.id).unwrap();
+        // 1. Echte cijfers: het best verkopende product komt uit de bestelregels
+        let best = steps.iter().find(|x| x.tool.as_deref() == Some("winkel.bestverkocht")).expect("bestverkocht gebruikt");
+        assert!(best.ok && best.output.contains("1. Bamboe telefoonhoes: 5 stuks"), "{}", best.output);
+        // 2. Voorstel klaargezet, nog niets in de winkel veranderd, wacht op de gebruiker
+        let price = steps.iter().find(|x| x.kind == "gereedschap" && x.tool.as_deref() == Some("winkel.prijs")).unwrap_or_else(|| panic!("{steps:#?}"));
+        assert!(price.ok && price.output.contains("wacht op goedkeuring") && price.output.contains("nog niets in de winkel veranderd"), "{}", price.output);
+        assert_eq!(crate::werk::get(&conn, work.id).unwrap().state, crate::werk::COMPLETED);
+        assert_eq!(asked.lock().unwrap().len(), 3, "drie AI-stappen, geen extra aanroepen");
+        assert!(crate::approvals::to_execute(&conn).unwrap().is_empty(), "zonder akkoord gebeurt er niets");
+        // 3. De gebruiker keurt goed; ARNET voert uit en leest terug ter controle
+        let waiting = crate::approvals::list(&conn, Some(crate::approvals::WACHT), 10).unwrap();
+        assert_eq!(waiting.len(), 1);
+        crate::approvals::decide(&conn, &p, waiting[0].id, true, "gebruiker").unwrap();
+        let (base, shop) = server(vec![variant("24.95"), OK_BULK.into(), variant("26.95")]);
+        let make = |_: &str| -> Result<Box<dyn Performer>, String> { Ok(Box::new(ShopifyWriter { base: base.clone(), token: "t".into() })) };
+        let todo = crate::approvals::to_execute(&conn).unwrap();
+        assert_eq!(todo.len(), 1);
+        assert!(apps::execute(&conn, &p, &todo[0], &make).unwrap());
+        let action = apps::actions(&conn, 10).unwrap().into_iter().find(|a| a.kind == KIND_PRIJS).unwrap();
+        assert_eq!(action.status, "gedaan", "{:?}", action.error);
+        assert!(action.result.unwrap().contains("aangepast en gecontroleerd in Shopify: € 24,95 → € 26,95"));
+        assert_eq!(shop.lock().unwrap().len(), 3, "lezen, wijzigen, teruglezen");
+        // 4. Niet nog eens, en alles staat in het logboek
+        assert!(crate::approvals::to_execute(&conn).unwrap().is_empty());
+        let log = crate::store::read_log(&p, 50).unwrap();
+        assert!(log.iter().any(|e| e.action == "Werkstroom afgerond"), "{log:#?}");
+    }
+
     #[test]
     fn product_met_meerdere_varianten_publiceren_op_naam() {
         let (_d, p, conn) = setup();

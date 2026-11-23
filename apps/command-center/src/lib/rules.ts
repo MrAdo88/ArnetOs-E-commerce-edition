@@ -443,6 +443,7 @@ export const DEFAULT_WEERGAVE: Weergave = {
   aria_avatar: "",
   aria_weergave: "",
   visual_kwaliteit: "auto",
+  startup_hub: true,
   hidden_blocks: [],
   block_order: [...HOME_BLOCKS],
   display_name: "",

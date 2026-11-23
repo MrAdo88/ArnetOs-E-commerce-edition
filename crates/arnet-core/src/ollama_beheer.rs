@@ -165,6 +165,21 @@ fn accelerated(hw: &crate::studio_engine::Hardware) -> bool {
     hw.unified_memory || hw.gpus.iter().filter(|g| g.vendor == "nvidia" || g.vendor == "amd").filter_map(|g| g.vram_mb).any(|v| v >= 4_000)
 }
 
+/// B253 (klantsimulatie ARIA-009): eerlijk zeggen wat je van de snelheid mag verwachten, vóór je een lokaal
+/// model kiest. Zonder bruikbare videokaart rekent de processor; in de klanttest duurde een antwoord dan
+/// ruim drie minuten. `None` = er is een videokaart (of Apple-chip) die meerekent.
+pub fn speed_note(hw: &crate::studio_engine::Hardware) -> Option<String> {
+    if accelerated(hw) {
+        return None;
+    }
+    Some(
+        "Let op: deze computer heeft geen videokaart die kan meerekenen. Een lokale AI rekent dan op de processor en is traag: \
+reken op één tot enkele minuten per antwoord, en gesprekken met de stem voelen daardoor stroef. Meet het na het installeren \
+met de Snelheidstest. Wil je snelle antwoorden, kies dan bij Instellingen → AI een AI-dienst met je eigen sleutel (betaald per gebruik)."
+            .into(),
+    )
+}
+
 pub fn recommend(hw: &crate::studio_engine::Hardware, installed: &[String]) -> Vec<Recommendation> {
     let usable = usable_mb(hw);
     let disk = hw.free_disk_mb;
@@ -369,6 +384,13 @@ mod tests {
         assert!(r.iter().find(|x| x.name == "llama3.2:3b").unwrap().installed);
         let gamer = Hardware { ram_mb: Some(32_000), free_disk_mb: Some(500_000), gpus: vec![Gpu { name: "RTX".into(), vendor: "nvidia".into(), vram_mb: Some(12_000) }], ..Hardware::default() };
         assert_eq!(recommend(&gamer, &[]).iter().find(|x| x.fit == "aanrader").unwrap().name, "qwen2.5:14b");
+        // B253 (klanttest ARIA-009): met een videokaart geen waarschuwing, zonder wel (ook met veel geheugen).
+        assert!(speed_note(&gamer).is_none());
+        let apple = Hardware { ram_mb: Some(16_000), unified_memory: true, ..Hardware::default() };
+        assert!(speed_note(&apple).is_none());
+        let traag = Hardware { ram_mb: Some(64_000), gpus: vec![Gpu { name: "Intel UHD".into(), vendor: "intel".into(), vram_mb: None }], ..Hardware::default() };
+        let note = speed_note(&traag).unwrap();
+        assert!(note.contains("minuten per antwoord") && note.contains("Snelheidstest") && note.contains("betaald per gebruik"), "{note}");
         // Klanttest ARIA-004: 16 GB zonder videokaart kreeg het 14b-model aangeraden (onwerkbaar traag op de processor).
         let kantoor = Hardware { ram_mb: Some(16_000), free_disk_mb: Some(22_000), ..Hardware::default() };
         let r16 = recommend(&kantoor, &[]);

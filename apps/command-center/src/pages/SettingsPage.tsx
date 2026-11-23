@@ -1124,6 +1124,93 @@ export function SecretField({ status, onChanged, plain }: { status: SecretStatus
   );
 }
 
+/**
+ * B255 (klantsimulatie WOO-002): WooCommerce koppelen met één knop. Leeg veld = wat er al staat blijft
+ * staan; daarna wordt de verbinding meteen echt getest (zelfde handeling als "Nu ophalen").
+ */
+function WooConnect({ secret, onChanged }: { secret: (name: SecretName) => SecretStatus | undefined; onChanged: () => void }) {
+  const { backend } = useApp();
+  const fields: [SecretName, string, string, boolean][] = [
+    ["woo_url", "Adres van je winkel", "https://mijn-webwinkel.nl", true],
+    ["woo_consumer_key", "Consumer key", "ck_…", false],
+    ["woo_consumer_secret", "Consumer secret", "cs_…", false],
+  ];
+  const [values, setValues] = useState<Record<string, string>>({});
+  const [busy, setBusy] = useState(false);
+  const [note, setNote] = useState<Feedback>(null);
+  const anyStored = fields.some(([n]) => secret(n)?.stored);
+  const anyTyped = fields.some(([n]) => (values[n] ?? "").trim());
+  const run = async (work: () => Promise<string>) => {
+    setBusy(true);
+    setNote(null);
+    try {
+      setNote({ ok: true, text: await work() });
+    } catch (e) {
+      setNote({ ok: false, text: errorText(e) });
+    } finally {
+      setBusy(false);
+      onChanged();
+    }
+  };
+  return (
+    <div className="stack">
+      {fields.map(([name, label, example, plain]) => {
+        const st = secret(name);
+        return (
+          <label className="field" key={name}>
+            <span className="row between">
+              <span>{label}</span>
+              <span className={`badge ${st?.stored ? "ok" : "off"}`}>{st?.stored ? "Opgeslagen" : "Niet ingesteld"}</span>
+            </span>
+            <input
+              type={plain ? "text" : "password"}
+              autoComplete="off"
+              aria-label={`WooCommerce: ${label}`}
+              placeholder={st?.stored ? "Leeg laten = niet wijzigen" : example}
+              value={values[name] ?? ""}
+              onChange={(e) => setValues((v) => ({ ...v, [name]: e.target.value }))}
+            />
+          </label>
+        );
+      })}
+      <div className="row">
+        <button
+          className="btn primary"
+          disabled={busy || (!anyTyped && !anyStored)}
+          onClick={() =>
+            void run(async () => {
+              for (const [name] of fields) {
+                const v = (values[name] ?? "").trim();
+                if (v) await backend.setSecret(name, v);
+              }
+              setValues({});
+              const st = await backend.wooSyncNow();
+              return `Opgeslagen en verbonden met WooCommerce: ${st.items} product(en) en variant(en) gelezen`;
+            })
+          }
+        >
+          <PlugZap size={16} aria-hidden /> {anyTyped ? "Opslaan en testen" : "Verbinding testen"}
+        </button>
+        {anyStored && (
+          <button
+            className="btn ghost"
+            disabled={busy}
+            onClick={() =>
+              void run(async () => {
+                for (const [name] of fields) if (secret(name)?.stored) await backend.deleteSecret(name);
+                return "WooCommerce-koppeling verwijderd";
+              })
+            }
+          >
+            <Trash2 size={16} aria-hidden /> Koppeling verwijderen
+          </button>
+        )}
+      </div>
+      <Message feedback={note} />
+    </div>
+  );
+}
+
 /** Taal en tijdzone blijven bij "weergave herstellen" (B100): dat is geen uiterlijk. */
 function keepLanguage(w: Weergave): Pick<Weergave, "ui_language" | "chat_language" | "content_language" | "timezone"> {
   return { ui_language: w.ui_language, chat_language: w.chat_language, content_language: w.content_language, timezone: w.timezone };
@@ -1462,7 +1549,6 @@ export function SettingsPage() {
   const [supabase, setSupabase] = useState<CheckResult | null>(null);
   const [shop, setShop] = useState<Feedback>(null);
   const [bolNote, setBolNote] = useState<Feedback>(null);
-  const [wooNote, setWooNote] = useState<Feedback>(null);
   const [notifyResult, setNotifyResult] = useState<Feedback>(null);
   const [mailResult, setMailResult] = useState<Feedback>(null);
   const [busy, setBusy] = useState(false);
@@ -1953,11 +2039,40 @@ export function SettingsPage() {
         <h2>Webshop (Shopify)</h2>
         <p className="muted">
           De Shopify-agent leest producten, voorraad en bestellingen. Iets veranderen (prijs, voorraad, publiceren, nieuw
-          concept) gebeurt alleen na jouw goedkeuring of als routine die jij zelf aanzet (Webshop → Winkelacties). Maak in
-          het Shopify Dev Dashboard een app met de rechten <code>read_products</code> en <code>read_orders</code> (en voor
-          wijzigen <code>write_products</code>, <code>read_inventory</code> en <code>write_inventory</code>), installeer die
-          op je winkel en vul hieronder de Client-ID en het Client-secret in.
+          concept) gebeurt alleen na jouw goedkeuring of als routine die jij zelf aanzet (Webshop → Winkelacties).
         </p>
+        {/* B247 (klantsimulatie SHOPIFY-001): stap voor stap in plaats van één dichte alinea. */}
+        <details className="mk-adv" open={!form.shopify_shop}>
+          <summary>Zo koppel je Shopify (eenmalig, ongeveer 10 minuten)</summary>
+          <ol aria-label="Shopify koppelen in stappen">
+            <li>
+              Ga naar <code>dev.shopify.com/dashboard</code> en log in met het account van je winkel.{" "}
+              <button type="button" className="btn ghost small" onClick={() => void backend.openLink("https://dev.shopify.com/dashboard").catch(() => undefined)}>
+                Dev Dashboard openen
+              </button>
+            </li>
+            <li>
+              Kies <strong>Apps → Create app → Start from Dev Dashboard</strong> en noem de app ARNET OS.
+            </li>
+            <li>
+              Kies <strong>Versions → Create version</strong>. Zet bij de toegangsrechten: <code>read_products</code>, <code>read_orders</code>,{" "}
+              <code>read_inventory</code>, <code>write_products</code> en <code>write_inventory</code>. Klik op <strong>Release</strong>.
+            </li>
+            <li>
+              Kies <strong>Home → Install app</strong> en installeer de app op je winkel.
+            </li>
+            <li>
+              Open <strong>Settings</strong> van de app. Daar staan de Client ID en het Client secret.
+            </li>
+            <li>Vul hieronder de winkelnaam, de Client-ID en het Client-secret in en sla op.</li>
+            <li>
+              Klik op <strong>Verbinding testen</strong>.
+            </li>
+          </ol>
+          <p className="muted small-text">
+            Let op: de app en de winkel moeten in dezelfde organisatie staan, anders weigert Shopify. Deel de sleutels nooit in een chat of e-mail.
+          </p>
+        </details>
         <label className="field">
           <span>Winkelnaam</span>
           <input
@@ -2024,28 +2139,8 @@ export function SettingsPage() {
           hieronder het adres van je winkel (met https://), de Consumer key en het Consumer secret in. Alles wordt alleen in de beveiligde sleutelopslag van
           je computer bewaard. Aanpassen gebeurt alleen na jouw goedkeuring of als routine die jij zelf aanzet.
         </p>
-        {secret("woo_url") && <SecretField status={secret("woo_url")!} onChanged={loadSecrets} plain="https://jouwwinkel.nl" />}
-        {secret("woo_consumer_key") && <SecretField status={secret("woo_consumer_key")!} onChanged={loadSecrets} />}
-        {secret("woo_consumer_secret") && <SecretField status={secret("woo_consumer_secret")!} onChanged={loadSecrets} />}
-        <button
-          className="btn ghost"
-          disabled={busy}
-          onClick={async () => {
-            setBusy(true);
-            setWooNote(null);
-            try {
-              const st = await backend.wooSyncNow();
-              setWooNote({ ok: true, text: `Verbonden met WooCommerce: ${st.items} product(en) en variant(en) gelezen` });
-            } catch (e) {
-              setWooNote({ ok: false, text: errorText(e) });
-            } finally {
-              setBusy(false);
-            }
-          }}
-        >
-          <PlugZap size={16} aria-hidden /> Verbinding testen
-        </button>
-        <Message feedback={wooNote} />
+        {/* B255 (klantsimulatie WOO-002): drie velden, één knop "Opslaan en testen". */}
+        <WooConnect secret={secret} onChanged={loadSecrets} />
       </section>
       </Sec>
 

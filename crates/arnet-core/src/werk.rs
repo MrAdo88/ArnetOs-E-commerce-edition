@@ -126,7 +126,7 @@ pub fn tool_profiles() -> Vec<ToolProfile> {
     TOOLS.iter().map(profile).collect()
 }
 
-pub const TOOLS: [Tool; 75] = [
+pub const TOOLS: [Tool; 76] = [
     Tool {
         id: "gegevens.vraag",
         category: "administratie",
@@ -229,6 +229,13 @@ pub const TOOLS: [Tool; 75] = [
         op: "lezen",
         description: "Aanvulvoorstel: welke Shopify-producten binnenkort op raken en hoeveel je ongeveer moet bijbestellen (op basis van de verkoop van 30 dagen en de levertijd). Alleen advies; ARNET bestelt en betaalt niets",
         input: r#"{}"#,
+    },
+    Tool {
+        id: "winkel.bestverkocht",
+        category: "winkel",
+        op: "lezen",
+        description: "De best verkopende producten van de Shopify-winkel met aantal stuks en omzet (echte bestelregels; periode vandaag, week of maand). Gebruik dit vóór je een groei- of marketingplan maakt",
+        input: r#"{"periode": "maand"}"#,
     },
     // Universal Software Connector (B165): MCP-tools die de gebruiker per tool heeft opengezet.
     Tool {
@@ -1795,7 +1802,9 @@ fn process(conn: &Connection, paths: &Paths, settings: &Settings, endpoints: &En
                 a
             }
             // Budget, rechten of een betaalde AI zonder toestemming (B78): wachten op de gebruiker, niet blijven proberen.
-            Err(e) if e.contains("budget") || e.contains("mag geen AI") || e.contains("prijs van het model") || e.contains("niet automatisch gebruikt") => {
+            // B250 (klantsimulatie AUTO-002): geen enkele bruikbare AI (niets gekoppeld, of de gekozen AI is niet
+            // gekoppeld): opnieuw proberen helpt niet, dus meteen eerlijk geblokkeerd met wat je moet doen.
+            Err(e) if e.contains("budget") || e.contains("mag geen AI") || e.contains("prijs van het model") || e.contains("niet automatisch gebruikt") || e.contains(crate::modelregister::NO_AI) || e.contains("Wel gekoppeld:") => {
                 add_step(conn, item.id, "fout", None, None, &e, false)?;
                 set_state(conn, &current, BLOCKED, &e)?;
                 return Ok(());
@@ -2455,6 +2464,7 @@ fn run_tool_inner(conn: &Connection, paths: &Paths, settings: &Settings, endpoin
             Ok(format!("Voorstel \"{}\" wacht op goedkeuring (goedkeuring #{}); er is nog niets naar Shopify gegaan", a.title, a.approval_id))
         }
         "winkel.aanvullen" => crate::aanvullen::text(conn),
+        "winkel.bestverkocht" => crate::opdracht::bestsellers_answer(conn, settings, input["periode"].as_str().unwrap_or("maand")),
         "winkel.prijs" | "winkel.voorraad" | "winkel.publiceren" => {
             let product = input["product"].as_str().map(str::to_string).or_else(|| input["product"].as_i64().map(|n| n.to_string())).unwrap_or_default();
             let bol = input["winkel"].as_str().is_some_and(|w| w.to_lowercase().contains("bol"));
@@ -4023,6 +4033,20 @@ mod tests {
         let h = unknown_tool_hint(&conn, "winkel.korting");
         assert!(h.contains("winkel.prijs") && h.contains("winkel.voorraad"), "{h}");
         assert_eq!(unknown_tool_hint(&conn, "iets.raars"), "Onbekend gereedschap; kies een naam uit de lijst Gereedschap");
+    }
+
+    #[test]
+    fn b250_zonder_gekoppelde_ai_meteen_geblokkeerd_in_plaats_van_drie_pogingen() {
+        let (_d, p, conn) = setup();
+        crate::modelregister::TEST_KEYS.with(|k| *k.borrow_mut() = Some(vec![]));
+        let none = Settings { ai_provider: "compatibel".into(), ai_compat_url: String::new(), ..Settings::default() };
+        let item = create(&conn, &p, &work("ceo", "Weekoverzicht", "")).unwrap();
+        step(&conn, &p, &none, &Endpoints::default()).unwrap();
+        let after = get(&conn, item.id).unwrap();
+        assert_eq!((after.state.as_str(), after.attempts), (BLOCKED, 0), "{}", after.next_action);
+        assert!(after.next_action.contains(crate::modelregister::NO_AI), "{}", after.next_action);
+        // Een volgende ronde probeert het niet opnieuw
+        assert_eq!(step(&conn, &p, &none, &Endpoints::default()).unwrap(), 0);
     }
 
     #[test]

@@ -243,7 +243,7 @@ impl Watch {
                 rx.recv().unwrap_or_else(|_| Err(NO_ANSWER.into()))
             }
             Err(mpsc::RecvTimeoutError::Disconnected) => {
-                Err("Lezen uit de keyring is mislukt: de aanroep is onverwacht gestopt".into())
+                Err(read_failed("de aanroep is onverwacht gestopt"))
             }
         }
     }
@@ -262,6 +262,12 @@ pub fn set(name: &str, value: &str) -> Result<(), String> {
     })
 }
 
+/// Eén gewone-taalmelding als de sleutelopslag niet te lezen is (klantsimulatie UX-011): eerst wat
+/// er aan de hand is en wat je kunt doen, de technische tekst (bijv. "DBus error") erachter.
+fn read_failed(detail: &str) -> String {
+    format!("De beveiligde sleutelopslag van je computer is niet te lezen. Meld je af en weer aan (of herstart je computer) en probeer het opnieuw. Technische melding: {detail}")
+}
+
 pub fn get(name: &str) -> Result<Option<String>, String> {
     let entry = entry(name)?;
     WATCH.run(READ_LIMIT, move || {
@@ -271,7 +277,7 @@ pub fn get(name: &str) -> Result<Option<String>, String> {
         match entry.get_password() {
             Ok(v) => Ok(Some(v)),
             Err(keyring::Error::NoEntry) => Ok(None),
-            Err(e) => Err(format!("Lezen uit de keyring is mislukt: {e}")),
+            Err(e) => Err(read_failed(&e.to_string())),
         }
     })
 }
@@ -351,6 +357,11 @@ mod tests {
         let err: Result<(), String> =
             WATCH.run(std::time::Duration::from_secs(5), || Err("Lezen uit de keyring is mislukt: test".into()));
         assert_eq!(err.unwrap_err(), "Lezen uit de keyring is mislukt: test");
+        // UX-011: gewone taal vooraan, de technische tekst erachter; het woord "sleutelopslag"
+        // is waar het scherm Systeem zijn advies op baseert.
+        let plain = read_failed("DBus error: timeout");
+        assert!(plain.starts_with("De beveiligde sleutelopslag van je computer is niet te lezen"), "{plain}");
+        assert!(plain.ends_with("Technische melding: DBus error: timeout"), "{plain}");
     }
 
     use super::*;

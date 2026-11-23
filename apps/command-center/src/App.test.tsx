@@ -4,7 +4,7 @@ import { App } from "./App";
 import { BotText, RichText } from "./components/Chat";
 import { unreadFor } from "./components/RightRail";
 import { litSegments } from "./components/KittMeter";
-import { bandLevels, encodeWav16k, smooth, fromBase64, toBase64 } from "./lib/voice";
+import { bandLevels, closeAudio, encodeWav16k, smooth, fromBase64, toBase64 } from "./lib/voice";
 import { resetTracked, trackDownload } from "./lib/downloads";
 import { INTEGRATIONS } from "./lib/integraties";
 import { GROUPS, groupOf, PAGES, type Page } from "./lib/navigatie";
@@ -17,6 +17,7 @@ import { budgetPercent, centsToInput, formatEuro, formatMoney, parseEuroInput } 
 
 afterEach(() => {
   cleanup();
+  closeAudio();
   localStorage.clear();
 });
 
@@ -1050,6 +1051,22 @@ describe("Command Center", () => {
     expect(document.body.textContent).not.toContain("demo-sleutel");
   });
 
+  it("Computercheck waarschuwt vooraf voor trage lokale AI zonder videokaart (B253)", async () => {
+    render(<App backend={createMockBackend()} />);
+    await screen.findByText("Systeemstatus");
+    nav("AI Connect");
+    const check = within(await screen.findByRole("region", { name: "Computercheck" }));
+    expect(check.queryByRole("note", { name: "Verwachte snelheid" })).toBeNull(); // demo heeft een videokaart
+    cleanup();
+    const base = createMockBackend();
+    const backend = { ...base, aiconnectOverview: async () => ({ ...(await base.aiconnectOverview()), speed_note: "Let op: deze computer heeft geen videokaart die kan meerekenen. Reken op één tot enkele minuten per antwoord." }) };
+    render(<App backend={backend} />);
+    await screen.findByText("Systeemstatus");
+    nav("AI Connect");
+    const note = await within(await screen.findByRole("region", { name: "Computercheck" })).findByRole("note", { name: "Verwachte snelheid" });
+    expect(note.textContent).toContain("minuten per antwoord");
+  });
+
   it("Al het gereedschap (B234): één register met bron, risico, recht en stand", async () => {
     render(<App backend={createMockBackend()} />);
     await screen.findByText("Systeemstatus");
@@ -2004,6 +2021,7 @@ describe("Command Center", () => {
     const procs: { onaudioprocess: ((e: unknown) => void) | null }[] = [];
     const sources: { onended: (() => void) | null; started: boolean }[] = [];
     class FakeCtx {
+      state = "running";
       sampleRate = 48000;
       destination = {};
       createMediaStreamSource() {
@@ -2128,6 +2146,7 @@ describe("Command Center", () => {
   it("Spraak: stille of verkeerde microfoon → naam van de microfoon en hulp; kiezen en testen in Voice Studio (B94)", async () => {
     const procs: { onaudioprocess: ((e: unknown) => void) | null }[] = [];
     class FakeCtx {
+      state = "running";
       sampleRate = 48000;
       destination = {};
       createMediaStreamSource() {
@@ -3005,6 +3024,31 @@ describe("Command Center", () => {
     expect(rules.getByRole("listitem", { name: /Routineregel Voorraad van een aanbieding aanpassen \(bol.com\)/ })).toBeTruthy();
   });
 
+  it("B255: WooCommerce koppelen met één knop 'Opslaan en testen' (klantsimulatie WOO-002)", async () => {
+    const backend = createMockBackend();
+    render(<App backend={backend} />);
+    await screen.findByText("Systeemstatus");
+    nav("Webshop");
+    fireEvent.click(await screen.findByRole("button", { name: /Koppel je winkel bij Instellingen/ }));
+    const woo = within(await screen.findByRole("region", { name: "WooCommerce koppelen" }));
+    // Eén knop, geen drie losse Opslaan-knoppen
+    expect(woo.queryAllByRole("button", { name: "Opslaan" })).toHaveLength(0);
+    fireEvent.change(woo.getByLabelText("WooCommerce: Adres van je winkel"), { target: { value: "https://winkel.nl" } });
+    fireEvent.change(woo.getByLabelText("WooCommerce: Consumer key"), { target: { value: "ck_test" } });
+    // Secret vergeten: opgeslagen wat er is, en de test zegt eerlijk wat ontbreekt
+    fireEvent.click(woo.getByRole("button", { name: /Opslaan en testen/ }));
+    expect(await woo.findByText(/Vul eerst je WooCommerce Consumer secret in/)).toBeTruthy();
+    fireEvent.change(woo.getByLabelText("WooCommerce: Consumer secret"), { target: { value: "cs_test" } });
+    fireEvent.click(woo.getByRole("button", { name: /Opslaan en testen/ }));
+    expect(await woo.findByText(/Opgeslagen en verbonden met WooCommerce/)).toBeTruthy();
+    const stored = (await backend.secretStatus()).filter((x) => x.name.startsWith("woo_") && x.stored);
+    expect(stored).toHaveLength(3);
+    // Alles in één keer weer weg
+    fireEvent.click(await woo.findByRole("button", { name: /Koppeling verwijderen/ }));
+    expect(await woo.findByText("WooCommerce-koppeling verwijderd")).toBeTruthy();
+    expect((await backend.secretStatus()).filter((x) => x.name.startsWith("woo_") && x.stored)).toHaveLength(0);
+  });
+
   it("B207: WooCommerce koppelen, producten ophalen, prijs/voorraad/publiceren via dezelfde regels", async () => {
     const backend = createMockBackend("e-commerce");
     render(<App backend={backend} />);
@@ -3514,6 +3558,11 @@ describe("Command Center", () => {
     fireEvent.click(await screen.findByRole("button", { name: /Koppel je winkel bij Instellingen/ }));
     expect((await screen.findAllByText("Webshop (Shopify)")).length).toBeGreaterThan(0); // B220: blokkop + kop in het blok
     expect(screen.getByRole("heading", { name: "Apps & Accounts" })).toBeTruthy();
+    // B247: zonder gekoppelde winkel staan de zeven stappen open, met een knop naar het Dev Dashboard
+    const steps = within(screen.getByRole("list", { name: "Shopify koppelen in stappen" }));
+    expect(steps.getAllByRole("listitem")).toHaveLength(7);
+    expect(steps.getByRole("button", { name: "Dev Dashboard openen" })).toBeTruthy();
+    expect((steps.getByText(/Verbinding testen/).closest("details") as HTMLDetailsElement).open).toBe(true);
   });
 
   it("Klantenservice: mail lezen, concept aanpassen, versturen na goedkeuring", async () => {

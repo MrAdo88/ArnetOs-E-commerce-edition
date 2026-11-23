@@ -32,6 +32,8 @@ const SPEAK_LIMIT_MS = 45_000;
 const PLAY_LIMIT_MS = 120_000;
 /** Vangnet: zo vaak (om de zoveel ms) "antwoord af en er speelt niets" voordat de balk terug naar stil gaat. */
 const STUCK_CHECKS = 3;
+/** Idem, maar terwijl er nog een zin wordt gemaakt: ruim boven de limiet van één zin (45 s). */
+const STUCK_CHECKS_BUSY = 30;
 const STUCK_CHECK_MS = 2000;
 /** Gesprek (B239): na zoveel stilte (ms) is een vraag af. Ruimer dan bij "Hey ARIA": in een gesprek denk je soms even na. */
 const GESPREK_SILENCE_MS = 1200;
@@ -591,7 +593,9 @@ export function VoicePanel({
     const id = setInterval(() => {
       const finished = doneTurn.current >= currentTurn() && !sttBusy.current;
       idle = finished && !play.current && !stream.current ? idle + 1 : 0;
-      if (idle < STUCK_CHECKS) return;
+      // Wordt er nog een zin gemaakt (lang antwoord, trage computer), dan is even niets horen normaal: pas
+      // ingrijpen als dat langer duurt dan de tijdslimiet van één zin.
+      if (idle < (outstanding.current > 0 ? STUCK_CHECKS_BUSY : STUCK_CHECKS)) return;
       speakGen.current++;
       outstanding.current = 0;
       synthChain.current = Promise.resolve(null);
