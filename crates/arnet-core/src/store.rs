@@ -188,7 +188,7 @@ pub struct Settings {
     /// Programma's die agents in een vrijgegeven map mogen draaien (B261), uit de vaste lijst
     /// `computer::PROGRAMS`. Leeg = geen opdrachten. Elke opdracht wacht op goedkeuring.
     pub computer_programs: Vec<String>,
-    /// Bediening met muis en toetsenbord (B266): standaard uit. Aan = agents mogen, na goedkeuring per
+    /// Bediening met muis en toetsenbord (B267): standaard uit. Aan = agents mogen, na goedkeuring per
     /// reeks stappen, een programma bedienen dat de gebruiker voor ARIA heeft toegestaan.
     pub computer_control: bool,
     /// Niveau 3 (B126): ARIA mag op jouw verzoek opdrachten aan je agents geven. De agent werkt met
