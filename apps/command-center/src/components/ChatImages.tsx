@@ -33,7 +33,7 @@ function Preview({ backend, path, alt }: { backend: Backend; path: string; alt: 
 }
 
 /**
- * Beelden die het team vanuit dit gesprek in de Studio maakt (B272), zoals "afbeelding maken" bij ChatGPT of Grok,
+ * Beelden die het team vanuit dit gesprek in de Studio maakt (B273), zoals "afbeelding maken" bij ChatGPT of Grok,
  * maar alleen met de echte stand van de Studio-opdracht: wachtrij, voortgang, klaar of mislukt. Nooit een
  * voorbeeldplaatje dat doet alsof; het beeld verschijnt pas als het bestand er echt is.
  */

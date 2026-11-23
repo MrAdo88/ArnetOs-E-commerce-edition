@@ -2437,7 +2437,7 @@ html[data-verborgen] .agent-avatar * {
 .chat-team { display: flex; flex-direction: column; gap: 4px; padding: 8px 10px; border: 1px dashed var(--border); border-radius: var(--radius); max-width: min(680px, 92%); }
 .chat-team-row { display: flex; align-items: center; gap: 8px; background: none; border: 0; color: inherit; text-align: left; padding: 2px 0; cursor: pointer; font: inherit; }
 .chat-team-row:hover b { text-decoration: underline; }
-/* Beelden uit het gesprek (B272): echte Studio-voortgang, daarna het beeld zelf. */
+/* Beelden uit het gesprek (B273): echte Studio-voortgang, daarna het beeld zelf. */
 .chat-images { display: flex; flex-direction: column; gap: 8px; max-width: min(680px, 92%); }
 .chat-image.busy { display: flex; gap: 12px; align-items: center; padding: 10px; border: 1px solid var(--border); border-radius: var(--radius); background: var(--surface); }
 .chat-image-canvas { width: 72px; height: 72px; flex: none; border-radius: 10px; display: grid; place-items: center; color: var(--text); background: linear-gradient(135deg, rgba(var(--act-rgb), 0.35), var(--violet)); background-size: 220% 220%; animation: chat-image-glow 3s ease-in-out infinite; }

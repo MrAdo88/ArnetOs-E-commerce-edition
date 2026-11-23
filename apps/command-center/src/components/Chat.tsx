@@ -285,7 +285,7 @@ export function Chat({
           ? t.reported < 2
           : !view.messages.some((m) => m.role === "assistent" && m.id > t.message_id)),
     ) ||
-      // Een beeld uit de Studio kan nog lopen als de specialist al klaar is (B272).
+      // Een beeld uit de Studio kan nog lopen als de specialist al klaar is (B273).
       (view.images ?? []).some((im) => !IMAGE_DONE.includes(im.state)));
   const prevMsgCountRef = useRef(0);
   useEffect(() => {

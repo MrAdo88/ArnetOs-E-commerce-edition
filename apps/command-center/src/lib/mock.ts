@@ -1847,7 +1847,7 @@ export function createMockBackend(
     creative.jobs.push(job);
     return job;
   };
-  // B272: Studio-opdrachten uit een gesprek (opdracht → werk), zoals `studio_jobs.work_id` in de kern.
+  // B273: Studio-opdrachten uit een gesprek (opdracht → werk), zoals `studio_jobs.work_id` in de kern.
   const chatJobs = new Map<number, number>();
   const chatImages = (conversationId: number) =>
     [...chatJobs].flatMap(([jobId, workId]) => {
@@ -7078,7 +7078,7 @@ export function createMockBackend(
         const item = workItems.find((x) => x.id === w.id)!;
         item.created_by = "assistent";
         started.push(w.id);
-        // B272: de Creative Director zet een beeld in de Studio-wachtrij; het gesprek toont de voortgang.
+        // B273: de Creative Director zet een beeld in de Studio-wachtrij; het gesprek toont de voortgang.
         if (who === "creative") chatJobs.set(creativeJob({ kind: "afbeelding", model_id: "z_image_turbo", params: { prompt: t, count: 1 }, state: "bezig", progress: 0.1, created_by: "creative" }).id, w.id);
         answer = `Ik heb ${w.agent_name} aan het werk gezet. Zodra er een uitkomst is, meld ik me hier.\n\n(Demo: hier draait geen echte AI.)`;
       } else if (lower.includes("verkoop") || lower.includes("omzet")) {

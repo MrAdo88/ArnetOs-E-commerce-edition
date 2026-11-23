@@ -1768,7 +1768,7 @@ CREATE INDEX IF NOT EXISTS conversation_attachments_conv ON conversation_attachm
 /// B263 (UAW): een eigen AI-model per sessie (leeg = het model van de agent). Kolommen via `add_column_once`.
 pub const SCHEMA_V68: &str = "";
 
-/// B272: een Studio-opdracht onthoudt welk specialistenwerk hem maakte (`studio_jobs.work_id`), zodat een
+/// B273: een Studio-opdracht onthoudt welk specialistenwerk hem maakte (`studio_jobs.work_id`), zodat een
 /// afbeelding uit een chatopdracht in dát gesprek verschijnt. Kolom via `add_column_once`.
 pub const SCHEMA_V69: &str = "";
 
@@ -2339,7 +2339,7 @@ mod tests {
         let own_model: i64 = conn.query_row("SELECT COUNT(*) FROM conversations WHERE model_provider <> ''", [], |r| r.get(0)).unwrap();
         assert_eq!(own_model, 0, "V68 (B263): model per sessie");
         let linked: i64 = conn.query_row("SELECT COUNT(*) FROM studio_jobs WHERE work_id IS NOT NULL", [], |r| r.get(0)).unwrap();
-        assert_eq!(linked, 0, "V69 (B272): Studio-opdracht onthoudt het werk uit het gesprek");
+        assert_eq!(linked, 0, "V69 (B273): Studio-opdracht onthoudt het werk uit het gesprek");
         let conversations: i64 = conn.query_row("SELECT COUNT(*) FROM conversations", [], |r| r.get(0)).unwrap();
         assert_eq!(conversations, 0, "V42: gesprekken-tabel bestaat na upgrade");
         // V44 (B87): bestaande agents zijn actieve instanties van hun eigen template; niets weg.

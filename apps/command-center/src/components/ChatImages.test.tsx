@@ -1,4 +1,4 @@
-// Afbeeldingen in het gesprek (B272): echte Studio-voortgang, daarna het beeld zelf; nooit een nepvoorbeeld.
+// Afbeeldingen in het gesprek (B273): echte Studio-voortgang, daarna het beeld zelf; nooit een nepvoorbeeld.
 import { afterEach, describe, expect, it } from "vitest";
 import { cleanup, fireEvent, render, screen, within } from "@testing-library/react";
 import { App } from "../App";
@@ -7,7 +7,7 @@ import type { AssistantImage, AssistantView } from "../lib/types";
 
 afterEach(() => cleanup());
 
-describe("Afbeeldingen in de chat (B272)", () => {
+describe("Afbeeldingen in de chat (B273)", () => {
   it("toont de voortgang van de Studio en daarna het beeld, en meldt een mislukking eerlijk", async () => {
     const backend = createMockBackend();
     let image: AssistantImage | null = null;
