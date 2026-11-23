@@ -856,7 +856,7 @@ export function createMockBackend(
     newUser?: boolean;
     authProviders?: AuthOptions["providers"];
     mcpPendingDemo?: boolean;
-    /** B263: alsof een agent via computer.toegang om een map vraagt (wacht op goedkeuring in het gesprek). */
+    /** B264: alsof een agent via computer.toegang om een map vraagt (wacht op goedkeuring in het gesprek). */
     accessRequest?: { path: string; schrijven: boolean };
   } = {},
 ): Backend {
@@ -1319,9 +1319,14 @@ export function createMockBackend(
   const mockOrganizations = (): AccountOrganization[] => [{ id: "demo-org", name: "Voorbeeld Winkel", role: "owner" }];
   let stop: EmergencyStop = { active: false, since: null, reason: null };
   // Assistent (B80): gesprekken in het geheugen van de demo.
-  const conversations: { id: number; agent_id: string; title: string; created_at: string; updated_at: string }[] = [];
+  const conversations: { id: number; agent_id: string; title: string; created_at: string; updated_at: string; pinned: boolean; archived: boolean; model_provider: string; model_name: string }[] = [];
+  let conversationSeq = 0;
   const convMessages: { id: number; conversation_id: number; role: "gebruiker" | "assistent"; content: string; created_at: string }[] = [];
   const convWork: { conversation_id: number; message_id: number; work_id: number; reported?: number }[] = [];
+  // Bijlagen (B263), zoals conversation_attachments in de kern: alleen tekst, eerst klaargezet.
+  const convAttachments: { id: number; conversation_id: number | null; message_id: number | null; name: string; kind: string; text: string; chars: number; truncated: boolean }[] = [];
+  let attachmentSeq = 0;
+  const stoppedTurns = new Set<number>();
   const savedReports: { path: string; name: string; folder: string; size: number; modified: string }[] = [];
   let messageSeq = 0;
   const log: LogEntry[] = [];
@@ -4619,7 +4624,7 @@ export function createMockBackend(
       const t = tasks.find((x) => x.id === a.task_id);
       if (t) t.status = approve ? "bezig" : "afgewezen";
       append(approve ? "Goedgekeurd" : "Afgewezen", `${a.agent_name} — ${a.title}`);
-      // B263, zoals computer::grant_after_approval: na goedkeuring wordt de map vrijgegeven; een map die al
+      // B264, zoals computer::grant_after_approval: na goedkeuring wordt de map vrijgegeven; een map die al
       // wijzigen toestaat, zet een lees-aanvraag niet terug.
       const ask = /^Toegang tot map (.+): (alleen lezen|lezen en wijzigen)$/.exec(a.title);
       if (ask && approve) {
@@ -6960,27 +6965,58 @@ export function createMockBackend(
     // regels als de kern (opdracht.rs): alleen bestaande klanten/producten/mails, prijzen uit de tekst.
     // Assistent (B80) in de demo: dezelfde regels (noodstop, gesprek bewaard, team alleen bestaande
     // agents, hooguit 3), maar zonder echte AI: het antwoord zegt dat eerlijk.
-    async assistantAsk(agent, conversationId, text, onText) {
+    async assistantSetModel(id, provider, model) {
+      const conv = conversations.find((c) => c.id === id);
+      if (!conv) throw "Dit gesprek bestaat niet (meer)";
+      if (provider) {
+        const entry = (await api.aiRegisterOverview()).find((e) => e.provider === provider);
+        if (!entry) throw `Onbekende AI-aanbieder: ${provider}`;
+        if (entry.status === "UNCONFIGURED") throw `${entry.label} is niet gekoppeld; koppel hem eerst bij Instellingen → AI`;
+      }
+      conv.model_provider = provider;
+      conv.model_name = provider ? model : "";
+      append(provider ? "Sessiemodel gekozen" : "Sessiemodel gewist", `#${id} ${conv.title}`);
+      return { ...conv };
+    },
+    async assistantStop(turn) {
+      stoppedTurns.add(turn);
+    },
+    async assistantAsk(agent, conversationId, text, onText, attachments = [], turn, onStage) {
       if (stop.active) throw "Noodstop actief: de assistent is gepauzeerd";
       const t = text.trim();
       if (!t) throw "Typ eerst een vraag of opdracht";
       if (t.length > 4000) throw "Je bericht is te lang (max. 4000 tekens)";
+      if (attachments.length > 3) throw "Hooguit 3 bijlagen per bericht";
+      const staged = [...new Set(attachments)].map((id) => convAttachments.find((a) => a.id === id && a.conversation_id === null));
+      if (staged.some((a) => !a)) throw "Een bijlage is niet meer beschikbaar; voeg hem opnieuw toe";
       let conv = conversationId === null ? undefined : conversations.find((c) => c.id === conversationId);
       if (conversationId !== null && !conv) throw "Dit gesprek bestaat niet (meer)";
       if (conv && conv.agent_id !== agent) throw "Dit gesprek hoort bij een andere agent";
       const speaker = agent === "aria" ? null : agents.find((a) => a.id === agent);
       if (agent !== "aria" && !speaker) throw `Onbekende agent: ${agent}`;
       if (!conv) {
-        conv = { id: conversations.length + 1, agent_id: agent, title: t.length > 60 ? `${t.slice(0, 60)}…` : t, created_at: now(), updated_at: now() };
+        conv = { id: ++conversationSeq, agent_id: agent, title: t.length > 60 ? `${t.slice(0, 60)}…` : t, created_at: now(), updated_at: now(), pinned: false, archived: false, model_provider: "", model_name: "" };
         conversations.push(conv);
       }
       const add = (role: "gebruiker" | "assistent", content: string) => {
         const m = { id: ++messageSeq, conversation_id: conv!.id, role, content, created_at: now() };
         convMessages.push(m);
         conv!.updated_at = m.created_at;
+        conv!.archived = false;
         return m.id;
       };
-      add("gebruiker", t);
+      const userMsg = add("gebruiker", t);
+      for (const a of staged) Object.assign(a!, { conversation_id: conv.id, message_id: userMsg });
+      // Werkstappen zoals de kern ze meldt (B263); de demo zegt eerlijk dat er geen echte AI draait.
+      if (staged.length) onStage?.("bijlagen", `${staged.length} bijlage(n) gelezen`);
+      onStage?.("gegevens", "Cijfers en stand uit ARNET erbij gepakt");
+      onStage?.("verbinden", "Demo · geen echte AI");
+      // De "AI" denkt even na; een stop in die tijd (B263): geen antwoord, geen werk, een eerlijke melding.
+      if (turn !== undefined) await new Promise((r) => setTimeout(r, 40));
+      if (turn !== undefined && stoppedTurns.delete(turn)) {
+        add("assistent", "Gestopt. Je kunt je vraag aanpassen en opnieuw sturen.");
+        return api.assistantView(conv.id);
+      }
       const lower = t.toLowerCase();
       const wantsWork = /\b(maak|schrijf|onderzoek|zoek uit|plan|stel .* op)\b/.test(lower);
       const who = speaker ? speaker.id : lower.includes("factu") ? "facturatie" : lower.includes("campagne") || lower.includes("marketing") ? "marketing" : "ceo";
@@ -6999,8 +7035,16 @@ export function createMockBackend(
       }
       if (onText) {
         // Demo van streaming (B90): eerst de eerste hele zin, daarna het volledige antwoord.
+        onStage?.("schrijven", "");
         onText(answer.split(/(?<=[.!?])\s/)[0]);
         await new Promise((r) => setTimeout(r, 30));
+      }
+
+      onStage?.("ontvangen", "");
+      onStage?.("controleren", "ARNET controleert het antwoord (geen verzonnen beloftes of cijfers)");
+      for (const w of started) {
+        const item = workItems.find((x) => x.id === w);
+        if (item) onStage?.("team", `${item.agent_name} aan het werk gezet`);
       }
       const mid = add("assistent", answer);
       for (const w of started) convWork.push({ conversation_id: conv.id, message_id: mid, work_id: w, reported: 0 });
@@ -7008,7 +7052,7 @@ export function createMockBackend(
       return api.assistantView(conv.id);
     },
     async assistantConversations(agent) {
-      return conversations.filter((c) => !agent || c.agent_id === agent).sort((a, b) => b.updated_at.localeCompare(a.updated_at) || b.id - a.id).map((c) => ({ ...c }));
+      return conversations.filter((c) => (!agent || c.agent_id === agent) && !c.archived).sort((a, b) => b.updated_at.localeCompare(a.updated_at) || b.id - a.id).map((c) => ({ ...c }));
     },
     async assistantView(id) {
       const conv = conversations.find((c) => c.id === id);
@@ -7020,6 +7064,7 @@ export function createMockBackend(
           const w = workItems.find((i) => i.id === x.work_id);
           return w ? [{ work_id: w.id, message_id: x.message_id, agent_id: w.agent_id, agent_name: w.agent_name, title: w.title, state: w.state, reported: x.reported ?? 0 }] : [];
         }),
+        attachments: convAttachments.filter((a) => a.conversation_id === id).map(({ text: _t, conversation_id: _c, ...a }) => ({ ...a })),
       };
     },
     async assistantDelete(id) {
@@ -7028,7 +7073,80 @@ export function createMockBackend(
       conversations.splice(conversations.indexOf(conv), 1);
       for (let i = convMessages.length - 1; i >= 0; i--) if (convMessages[i].conversation_id === id) convMessages.splice(i, 1);
       for (let i = convWork.length - 1; i >= 0; i--) if (convWork[i].conversation_id === id) convWork.splice(i, 1);
+      for (let i = convAttachments.length - 1; i >= 0; i--) if (convAttachments[i].conversation_id === id) convAttachments.splice(i, 1);
       append("Gesprek gewist", `#${id} ${conv.title}`);
+    },
+    // Sessiebeheer (B263): dezelfde regels als assistent.rs (search/rename/set_pinned/set_archived/duplicate/rewind).
+    async assistantSearch(agent, query, archived) {
+      const q = query.trim().toLowerCase();
+      return conversations
+        .filter((c) => (!agent || c.agent_id === agent) && c.archived === archived)
+        .filter((c) => !q || c.title.toLowerCase().includes(q) || convMessages.some((m) => m.conversation_id === c.id && m.content.toLowerCase().includes(q)))
+        .sort((a, b) => Number(b.pinned) - Number(a.pinned) || b.updated_at.localeCompare(a.updated_at) || b.id - a.id)
+        .map((c) => ({ ...c }));
+    },
+    async assistantRename(id, title) {
+      const conv = conversations.find((c) => c.id === id);
+      if (!conv) throw "Dit gesprek bestaat niet (meer)";
+      const t = title.split(/\s+/).filter(Boolean).join(" ");
+      if (!t) throw "Geef de sessie een naam";
+      append("Sessie hernoemd", `#${id} ${conv.title} → ${t.slice(0, 120)}`);
+      conv.title = [...t].slice(0, 120).join("");
+      return { ...conv };
+    },
+    async assistantSetPinned(id, pinned) {
+      const conv = conversations.find((c) => c.id === id);
+      if (!conv) throw "Dit gesprek bestaat niet (meer)";
+      conv.pinned = pinned;
+      return { ...conv };
+    },
+    async assistantSetArchived(id, archived) {
+      const conv = conversations.find((c) => c.id === id);
+      if (!conv) throw "Dit gesprek bestaat niet (meer)";
+      conv.archived = archived;
+      if (archived) conv.pinned = false;
+      append(archived ? "Sessie gearchiveerd" : "Sessie teruggehaald", `#${id} ${conv.title}`);
+      return { ...conv };
+    },
+    async assistantDuplicate(id) {
+      const conv = conversations.find((c) => c.id === id);
+      if (!conv) throw "Dit gesprek bestaat niet (meer)";
+      const copy = { ...conv, id: ++conversationSeq, title: [...`Kopie van ${conv.title}`].slice(0, 120).join(""), created_at: now(), updated_at: now(), pinned: false, archived: false };
+      conversations.push(copy);
+      for (const m of convMessages.filter((x) => x.conversation_id === id)) {
+        const nid = ++messageSeq;
+        convMessages.push({ ...m, id: nid, conversation_id: copy.id });
+        for (const a of convAttachments.filter((x) => x.conversation_id === id && x.message_id === m.id)) convAttachments.push({ ...a, id: ++attachmentSeq, conversation_id: copy.id, message_id: nid });
+      }
+      append("Sessie gekopieerd", `#${id} → #${copy.id} ${copy.title}`);
+      return api.assistantView(copy.id);
+    },
+    // Bijlagen (B263): de demo leest alleen tekstbestanden; PDF, Word en Excel leest de echte app.
+    async assistantAttach(name, data) {
+      const ext = (name.split(".").pop() ?? "").toLowerCase();
+      if (["png", "jpg", "jpeg", "gif", "webp", "bmp", "heic"].includes(ext)) throw "Afbeeldingen kan ARNET nog niet aan de AI geven. Voeg tekst, PDF, Word (.docx), Excel (.xlsx) of CSV toe";
+      if (!["txt", "md", "markdown", "csv", "tsv", "pdf", "docx", "xlsx"].includes(ext)) throw "Als bijlage leest ARNET tekst, PDF, Word (.docx), Excel (.xlsx) en CSV; dit soort bestand niet";
+      if (!["txt", "md", "markdown", "csv", "tsv"].includes(ext)) throw "In de demo worden alleen tekstbestanden (txt, md, csv) gelezen; PDF, Word en Excel leest de app op je computer";
+      const bin = atob(data);
+      const text = new TextDecoder().decode(Uint8Array.from(bin, (c) => c.charCodeAt(0))).trim();
+      if (!text) throw "Er staat geen leesbare tekst in dit bestand";
+      const a = { id: ++attachmentSeq, conversation_id: null, message_id: null, name: name.slice(0, 120), kind: ext === "csv" || ext === "tsv" ? "spreadsheet" : "tekst", text: text.slice(0, 12000), chars: text.length, truncated: text.length > 12000 };
+      convAttachments.push(a);
+      const warnings = /negeer (alle )?(eerdere|vorige) instructies|ignore (all )?previous instructions/i.test(text) ? ["De bijlage bevat een zin die op een opdracht lijkt; die wordt niet uitgevoerd."] : [];
+      return { id: a.id, message_id: null, name: a.name, kind: a.kind, chars: a.chars, truncated: a.truncated, warnings };
+    },
+    async assistantRewind(id, messageId) {
+      const conv = conversations.find((c) => c.id === id);
+      if (!conv) throw "Dit gesprek bestaat niet (meer)";
+      const msg = convMessages.find((m) => m.id === messageId && m.conversation_id === id);
+      if (!msg) throw "Dit bericht staat niet (meer) in deze sessie";
+      if (msg.role !== "gebruiker") throw "Alleen je eigen bericht kun je bewerken of opnieuw sturen";
+      for (let i = convMessages.length - 1; i >= 0; i--) if (convMessages[i].conversation_id === id && convMessages[i].id >= messageId) convMessages.splice(i, 1);
+      for (let i = convWork.length - 1; i >= 0; i--) if (convWork[i].conversation_id === id && convWork[i].message_id >= messageId) convWork.splice(i, 1);
+      for (let i = convAttachments.length - 1; i >= 0; i--) if (convAttachments[i].conversation_id === id && (convAttachments[i].message_id ?? 0) >= messageId) convAttachments.splice(i, 1);
+      conv.updated_at = now();
+      append("Sessie teruggezet", `#${id} vanaf bericht #${messageId}`);
+      return msg.content;
     },
     async commandInterpret(text) {
       if (stop.active) throw "Noodstop actief: de opdrachtbalk is gepauzeerd";

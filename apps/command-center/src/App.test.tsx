@@ -1036,7 +1036,7 @@ describe("Command Center", () => {
     expect(JSON.stringify(log)).not.toContain("sk-ant-geheim");
   });
 
-  it("B263: een agent vraagt toegang tot een map; jij beslist in het gesprek met ARIA", async () => {
+  it("B264: een agent vraagt toegang tot een map; jij beslist in het gesprek met ARIA", async () => {
     const backend = createMockBackend("e-commerce", { accessRequest: { path: "/home/demo/Documenten", schrijven: false } });
     render(<App backend={backend} />);
     await screen.findByText("Systeemstatus");
@@ -1058,7 +1058,7 @@ describe("Command Center", () => {
     expect(await card.findByRole("button", { name: "Niet meer vrijgeven: /home/demo/Documenten" })).toBeTruthy();
   });
 
-  it("B263: afwijzen in het gesprek geeft geen toegang", async () => {
+  it("B264: afwijzen in het gesprek geeft geen toegang", async () => {
     const backend = createMockBackend("e-commerce", { accessRequest: { path: "/home/demo/Projecten", schrijven: true } });
     render(<App backend={backend} />);
     await screen.findByText("Systeemstatus");

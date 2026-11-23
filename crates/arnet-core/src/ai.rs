@@ -118,6 +118,83 @@ pub fn with_stream<T>(sink: impl FnMut(&str) + 'static, f: impl FnOnce() -> T) -
     f()
 }
 
+// ---------- Werkstappen voor het scherm (B263, UAW) ----------
+// Wat ARNET echt doet terwijl een antwoord ontstaat (verbinden, nadenken, schrijven, team inzetten),
+// en de redenering als het model die zelf meestuurt. Alleen echte gebeurtenissen, nooit een animatie.
+
+type StageSink = Box<dyn FnMut(&str, &str)>;
+
+thread_local! {
+    static STAGE: std::cell::RefCell<Option<StageSink>> = const { std::cell::RefCell::new(None) };
+}
+
+/// `f` uitvoeren terwijl elke werkstap (soort, uitleg) naar `sink` gaat (alleen op deze thread).
+pub fn with_stages<T>(sink: impl FnMut(&str, &str) + 'static, f: impl FnOnce() -> T) -> T {
+    STAGE.with(|s| *s.borrow_mut() = Some(Box::new(sink)));
+    struct Reset;
+    impl Drop for Reset {
+        fn drop(&mut self) {
+            STAGE.with(|s| *s.borrow_mut() = None);
+        }
+    }
+    let _reset = Reset;
+    f()
+}
+
+/// Een werkstap melden ("verbinden", "schrijven", "redenering", …). Zonder ontvanger gebeurt er niets.
+pub fn stage(kind: &str, detail: &str) {
+    STAGE.with(|s| {
+        if let Some(sink) = s.borrow_mut().as_mut() {
+            sink(kind, detail);
+        }
+    });
+}
+
+/// B263: foutmelding als de gebruiker een lopend antwoord stopt (nooit een reden om een andere AI te proberen).
+pub const STOPPED: &str = "Gestopt: je hebt dit antwoord zelf gestopt";
+
+static STOPS: std::sync::Mutex<Vec<u64>> = std::sync::Mutex::new(Vec::new());
+
+thread_local! {
+    static TURN: std::cell::Cell<u64> = const { std::cell::Cell::new(0) };
+}
+
+/// Vraag om een lopende beurt te stoppen (vanaf een andere thread; `turn` komt van de app).
+pub fn request_stop(turn: u64) {
+    if turn == 0 {
+        return;
+    }
+    let mut s = STOPS.lock().unwrap_or_else(|e| e.into_inner());
+    if !s.contains(&turn) {
+        s.push(turn);
+    }
+    // Nooit onbeperkt groeien (een stop voor een beurt die al klaar was, blijft anders staan).
+    let len = s.len();
+    if len > 64 {
+        s.drain(..len - 64);
+    }
+}
+
+/// `f` uitvoeren als beurt `turn` (op deze thread), zodat `request_stop(turn)` hem kan stoppen.
+pub fn with_turn<T>(turn: u64, f: impl FnOnce() -> T) -> T {
+    TURN.with(|t| t.set(turn));
+    struct Reset(u64);
+    impl Drop for Reset {
+        fn drop(&mut self) {
+            TURN.with(|t| t.set(0));
+            STOPS.lock().unwrap_or_else(|e| e.into_inner()).retain(|x| *x != self.0);
+        }
+    }
+    let _reset = Reset(turn);
+    f()
+}
+
+/// Is de beurt op deze thread gestopt door de gebruiker?
+pub fn stop_requested() -> bool {
+    let turn = TURN.with(|t| t.get());
+    turn != 0 && STOPS.lock().unwrap_or_else(|e| e.into_inner()).contains(&turn)
+}
+
 fn streaming() -> bool {
     STREAM.with(|s| s.borrow().is_some())
 }
@@ -311,6 +388,24 @@ pub fn complete(settings: &Settings, endpoints: &Endpoints, req: &Request) -> Re
 }
 
 pub(crate) fn complete_with_schema(settings: &Settings, endpoints: &Endpoints, req: &Request, schema: Option<&Value>) -> Result<Completion, String> {
+    // B263: door de gebruiker gestopt? Dan geen (nieuwe) aanroep, en een antwoord dat toch nog binnenkwam
+    // wordt niet gebruikt. Een betaalde dienst kan het al gemaakte antwoord wel in rekening brengen.
+    if stop_requested() {
+        return Err(STOPPED.into());
+    }
+    // B263: welke AI er echt wordt aangesproken (geen sleutel, alleen naam en model).
+    stage("verbinden", &format!("{} · {}", crate::modelregister::label(req.provider), if req.model.is_empty() { "standaardmodel" } else { req.model }));
+    let out = complete_inner(settings, endpoints, req, schema);
+    if out.is_ok() {
+        stage("ontvangen", "");
+    }
+    if stop_requested() {
+        return Err(STOPPED.into());
+    }
+    out
+}
+
+fn complete_inner(settings: &Settings, endpoints: &Endpoints, req: &Request, schema: Option<&Value>) -> Result<Completion, String> {
     // B230: laatste poort voor "alleen gratis AI op deze computer"; hier komt elke tekst-AI langs.
     if settings.ai_local_only && req.provider != "ollama" {
         return Err(local_only_refusal(req.provider));
@@ -533,6 +628,10 @@ pub fn ollama_with(base_url: &str, req: &Request) -> Result<Completion, String> 
             .into_reader();
         let (mut text, mut last) = (String::new(), Value::Null);
         for line in std::io::BufReader::new(reader).lines() {
+            // B263: gestopt door de gebruiker: meteen ophouden met lezen (de verbinding gaat dicht).
+            if stop_requested() {
+                return Err(STOPPED.into());
+            }
             let line = line.map_err(|_| "Ollama brak de verbinding af")?;
             if line.trim().is_empty() {
                 continue;
@@ -541,7 +640,14 @@ pub fn ollama_with(base_url: &str, req: &Request) -> Result<Completion, String> 
             if let Some(e) = v["error"].as_str() {
                 return Err(format!("Ollama: {e}"));
             }
+            // B263: denkende modellen sturen hun redenering apart mee; die tonen we (inklapbaar).
+            if let Some(t) = v["thinking"].as_str().filter(|t| !t.is_empty()) {
+                stage("redenering", t);
+            }
             if let Some(d) = v["response"].as_str().filter(|d| !d.is_empty()) {
+                if text.is_empty() {
+                    stage("schrijven", "");
+                }
                 text.push_str(d);
                 emit(d);
             }

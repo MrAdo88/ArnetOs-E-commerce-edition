@@ -580,7 +580,7 @@ impl Settings {
         cmp("ARIA mag bestanden beheren en programma's sluiten", onoff(self.aria_beheren), onoff(new.aria_beheren));
         cmp("Programma's die ARIA mag starten", self.aria_apps_allowed.len().to_string(), new.aria_apps_allowed.len().to_string());
         // Pad én niveau vergelijken: anders wordt "wijzigen aan/uit" bij een bestaande map niet opgeslagen
-        // (gevonden met de test van B263; alleen het aantal mappen vergelijken was fout).
+        // (gevonden met de test van B264; alleen het aantal mappen vergelijken was fout).
         let folders = |s: &Settings| s.computer_folders.iter().map(|g| format!("{} ({})", g.path, if g.schrijven { "lezen en wijzigen" } else { "alleen lezen" })).collect::<Vec<_>>().join(", ");
         cmp("Mappen vrijgegeven voor agents", folders(self), folders(new));
         cmp("Programma's die agents mogen draaien", self.computer_programs.join(", "), new.computer_programs.join(", "));

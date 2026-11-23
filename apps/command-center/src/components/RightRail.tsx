@@ -127,7 +127,7 @@ function LookPopover({ onClose }: { onClose: () => void }) {
 }
 
 /**
- * Aanvragen voor computertoegang in het gesprek (B263): vraagt een agent toegang tot een map, of wil hij
+ * Aanvragen voor computertoegang in het gesprek (B264): vraagt een agent toegang tot een map, of wil hij
  * een bestand wijzigen of een programma draaien, dan staat de vraag hier, met wat het betekent, en beslist
  * de gebruiker met één tik. Niets gebeurt vóór die tik; afwijzen laat alles zoals het was.
  */

@@ -3361,6 +3361,13 @@ export interface AssistantConversation {
   title: string;
   created_at: string;
   updated_at: string;
+  /** Vastgepind bovenaan de sessielijst (B263). */
+  pinned?: boolean;
+  /** Gearchiveerd: niet in de gewone lijst, wel te zoeken (B263). */
+  archived?: boolean;
+  /** Eigen AI voor deze sessie (B263); leeg = het model van de agent. */
+  model_provider?: string;
+  model_name?: string;
 }
 export interface AssistantMessage {
   id: number;
@@ -3379,10 +3386,24 @@ export interface AssistantTeamTask {
   /** 0 = nog niet gemeld, 1 = wachtstatus gemeld, 2 = eindresultaat in het gesprek geplaatst. */
   reported?: number;
 }
+/** Bijlage in een sessie (B263): ARNET bewaart alleen de gelezen tekst, nooit het bestand. */
+export interface AssistantAttachment {
+  id: number;
+  /** Het bericht waarmee hij is gestuurd; leeg zolang hij alleen klaarstaat. */
+  message_id: number | null;
+  name: string;
+  kind: string;
+  chars: number;
+  truncated: boolean;
+  /** Zinnen die op een poging tot sturen lijken (gemeld, nooit uitgevoerd). */
+  warnings?: string[];
+}
 export interface AssistantView {
   conversation: AssistantConversation;
   messages: AssistantMessage[];
   team: AssistantTeamTask[];
+  /** Bijlagen in deze sessie (B263): naam en soort, niet de tekst. */
+  attachments?: AssistantAttachment[];
   /** Handeling uit de vaste lijst die de AI in deze beurt aanvroeg (opdrachtzin voor de ARIA-router). */
   action?: string | null;
 }

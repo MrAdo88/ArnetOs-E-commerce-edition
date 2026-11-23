@@ -1,0 +1,301 @@
+import { useCallback, useEffect, useState } from "react";
+import { Archive, ArchiveRestore, Copy, Hand, MessageSquarePlus, PanelRightClose, PanelRightOpen, Pencil, Pin, PinOff, Search, Trash2 } from "lucide-react";
+import { useApp } from "../App";
+import { Chat } from "../components/Chat";
+import { WorkProgress } from "../components/WorkProgress";
+import { errorText } from "../lib/api";
+import { formatDateTime } from "../lib/format";
+import { usePolled } from "../lib/hooks";
+import type { AssistantConversation, AssistantView } from "../lib/types";
+
+/**
+ * Sessies (B263, Universal Agent Workspace): de bestaande gesprekken als losse werksessies.
+ * Links de sessies (zoeken, vastpinnen, archiveren, kopiëren, hernoemen, wissen), in het midden het
+ * gesprek (dezelfde Chat met dezelfde regels), rechts wat er in deze sessie echt gebeurt: het werk van
+ * de specialisten (live, met stoppen en opnieuw proberen) en wat op jouw akkoord wacht.
+ * Geen tweede brein of tweede opslag (B208): alles loopt via assistent.rs en werk.rs.
+ */
+export function Sessions() {
+  const { backend, weergave, navigate } = useApp();
+  const [query, setQuery] = useState("");
+  const [archived, setArchived] = useState(false);
+  const [list, setList] = useState<AssistantConversation[]>([]);
+  const [selected, setSelected] = useState<number | null>(null);
+  const [newAgent, setNewAgent] = useState("aria");
+  const [view, setView] = useState<AssistantView | null>(null);
+  const [renaming, setRenaming] = useState<{ id: number; title: string } | null>(null);
+  const [confirmDelete, setConfirmDelete] = useState<number | null>(null);
+  const [error, setError] = useState<string | null>(null);
+  const [panel, setPanel] = useState(true);
+  const [find, setFind] = useState("");
+  // Elke klik op een sessie haalt hem vers op, ook als hij al open was.
+  const [reloadKey, setReloadKey] = useState(0);
+  const openSession = (id: number) => {
+    setSelected(id);
+    setReloadKey((k) => k + 1);
+  };
+  const agents = usePolled(useCallback(() => backend.listAgents(), [backend]), 30_000);
+  const register = usePolled(useCallback(() => backend.aiRegisterOverview(), [backend]), 60_000);
+
+  const reload = useCallback(async () => {
+    try {
+      setList(await backend.assistantSearch(null, query, archived));
+    } catch (e) {
+      setError(errorText(e));
+    }
+  }, [backend, query, archived]);
+  useEffect(() => {
+    const id = setTimeout(() => void reload(), 150);
+    return () => clearTimeout(id);
+  }, [reload]);
+
+  const current = list.find((c) => c.id === selected) ?? (view && view.conversation.id === selected ? view.conversation : null);
+  const agent = current?.agent_id ?? newAgent;
+  const agentName = (id: string) => (id === "aria" ? weergave.assistant_name : agents.data?.find((a) => a.id === id)?.name ?? id);
+
+  // De Chat meldt welke sessie open is; een nieuw aangemaakte sessie wordt zo vanzelf geselecteerd.
+  const onConversation = useCallback(
+    (v: AssistantView | null) => {
+      setView(v);
+      if (v && v.conversation.id !== selected) setSelected(v.conversation.id);
+      if (v) void reload();
+    },
+    [selected, reload],
+  );
+
+  const act = async (fn: () => Promise<unknown>) => {
+    setError(null);
+    try {
+      await fn();
+      await reload();
+    } catch (e) {
+      setError(errorText(e));
+    }
+  };
+
+  useEffect(() => setFind(""), [selected]);
+
+  const startNew = (agentId: string) => {
+    setNewAgent(agentId);
+    setSelected(null);
+    setView(null);
+  };
+
+  // Alleen gekoppelde AI-diensten; betaald staat er altijd bij (B263).
+  const modelOptions = (register.data ?? [])
+    .filter((e) => e.status !== "UNCONFIGURED")
+    .flatMap((e) => {
+      const paid = e.provider === "ollama" ? " (gratis, op deze computer)" : " (betaald)";
+      return e.models.length ? e.models.map((m) => ({ value: `${e.provider}|${m}`, label: `${e.label} · ${m}${paid}` })) : [{ value: `${e.provider}|`, label: `${e.label} (standaardmodel)${paid}` }];
+    });
+  if (current?.model_provider && !modelOptions.some((o) => o.value === `${current.model_provider}|${current.model_name ?? ""}`)) {
+    modelOptions.push({ value: `${current.model_provider}|${current.model_name ?? ""}`, label: `${current.model_provider} · ${current.model_name || "standaardmodel"}` });
+  }
+  const pinned = list.filter((c) => c.pinned);
+  const rest = list.filter((c) => !c.pinned);
+  const team = view?.team ?? [];
+  const running = team.filter((t) => !["COMPLETED", "FAILED", "CANCELLED"].includes(t.state));
+  // Werk dat op jouw akkoord wacht (echte status uit werk.rs, via de sessie).
+  const waiting = team.filter((t) => t.state === "APPROVAL_REQUIRED");
+
+  const row = (c: AssistantConversation) => (
+    <li key={c.id} className={`ses-item${c.id === selected ? " on" : ""}`}>
+      {renaming?.id === c.id ? (
+        <form
+          className="ses-rename"
+          onSubmit={(e) => {
+            e.preventDefault();
+            void act(() => backend.assistantRename(c.id, renaming.title)).then(() => setRenaming(null));
+          }}
+        >
+          <input aria-label="Nieuwe naam" autoFocus value={renaming.title} maxLength={120} onChange={(e) => setRenaming({ id: c.id, title: e.target.value })} onKeyDown={(e) => e.key === "Escape" && setRenaming(null)} />
+          <button type="submit" className="btn small">
+            Opslaan
+          </button>
+        </form>
+      ) : (
+        <button type="button" className="ses-open" onClick={() => openSession(c.id)} aria-current={c.id === selected ? "true" : undefined}>
+          <span className="ses-title">
+            {c.pinned && <Pin size={11} aria-label="Vastgepind" />} {c.title}
+          </span>
+          <span className="ses-meta">
+            {agentName(c.agent_id)} · {formatDateTime(c.updated_at)}
+          </span>
+        </button>
+      )}
+      {confirmDelete === c.id ? (
+        <span className="ses-confirm" role="group" aria-label="Wissen bevestigen">
+          <span>Wissen?</span>
+          <button
+            type="button"
+            className="btn small danger"
+            onClick={() =>
+              void act(async () => {
+                await backend.assistantDelete(c.id);
+                if (selected === c.id) startNew(newAgent);
+              }).then(() => setConfirmDelete(null))
+            }
+          >
+            Ja, wissen
+          </button>
+          <button type="button" className="btn ghost small" onClick={() => setConfirmDelete(null)}>
+            Nee
+          </button>
+        </span>
+      ) : (
+        <span className="ses-actions" role="group" aria-label={`Acties voor ${c.title}`}>
+          <button type="button" className="icon-btn small" title="Hernoemen" aria-label="Hernoemen" onClick={() => setRenaming({ id: c.id, title: c.title })}>
+            <Pencil size={13} aria-hidden />
+          </button>
+          {!c.archived && (
+            <button type="button" className="icon-btn small" title={c.pinned ? "Losmaken" : "Vastpinnen"} aria-label={c.pinned ? "Losmaken" : "Vastpinnen"} onClick={() => void act(() => backend.assistantSetPinned(c.id, !c.pinned))}>
+              {c.pinned ? <PinOff size={13} aria-hidden /> : <Pin size={13} aria-hidden />}
+            </button>
+          )}
+          <button
+            type="button"
+            className="icon-btn small"
+            title="Kopiëren"
+            aria-label="Sessie kopiëren"
+            onClick={() =>
+              void act(async () => {
+                const v = await backend.assistantDuplicate(c.id);
+                setArchived(false);
+                setSelected(v.conversation.id);
+              })
+            }
+          >
+            <Copy size={13} aria-hidden />
+          </button>
+          <button
+            type="button"
+            className="icon-btn small"
+            title={c.archived ? "Terughalen" : "Archiveren"}
+            aria-label={c.archived ? "Terughalen" : "Archiveren"}
+            onClick={() => void act(() => backend.assistantSetArchived(c.id, !c.archived))}
+          >
+            {c.archived ? <ArchiveRestore size={13} aria-hidden /> : <Archive size={13} aria-hidden />}
+          </button>
+          <button type="button" className="icon-btn small" title="Wissen" aria-label="Sessie wissen" onClick={() => setConfirmDelete(c.id)}>
+            <Trash2 size={13} aria-hidden />
+          </button>
+        </span>
+      )}
+    </li>
+  );
+
+  return (
+    <div className="sessions-wrap">
+    <div className={`sessions${panel ? "" : " no-panel"}`}>
+      <aside className="ses-side" aria-label="Sessies">
+        <div className="ses-new">
+          <label className="sr-only" htmlFor="ses-agent">
+            Agent voor een nieuwe sessie
+          </label>
+          <select id="ses-agent" value={newAgent} onChange={(e) => setNewAgent(e.target.value)}>
+            <option value="aria">{weergave.assistant_name} (met het team)</option>
+            {(agents.data ?? []).map((a) => (
+              <option key={a.id} value={a.id}>
+                {a.name}
+              </option>
+            ))}
+          </select>
+          <button type="button" className="btn small" onClick={() => startNew(newAgent)}>
+            <MessageSquarePlus size={14} aria-hidden /> Nieuwe sessie
+          </button>
+        </div>
+        <label className="ses-search">
+          <Search size={13} aria-hidden />
+          <input type="search" placeholder="Zoek in sessies…" aria-label="Zoek in sessies" value={query} onChange={(e) => setQuery(e.target.value)} />
+        </label>
+        <div className="ses-tabs" role="tablist" aria-label="Soort sessies">
+          <button type="button" role="tab" aria-selected={!archived} className={!archived ? "on" : ""} onClick={() => setArchived(false)}>
+            Actief
+          </button>
+          <button type="button" role="tab" aria-selected={archived} className={archived ? "on" : ""} onClick={() => setArchived(true)}>
+            Archief
+          </button>
+        </div>
+        {error && (
+          <p className="error-text" role="alert">
+            {error}
+          </p>
+        )}
+        {list.length === 0 && <p className="muted small-text">{query ? "Niets gevonden." : archived ? "Nog niets gearchiveerd." : "Nog geen sessies. Begin hiernaast een gesprek."}</p>}
+        {pinned.length > 0 && (
+          <>
+            <h3 className="ses-head">Vastgepind</h3>
+            <ul className="ses-list">{pinned.map(row)}</ul>
+          </>
+        )}
+        {rest.length > 0 && (
+          <>
+            {pinned.length > 0 && <h3 className="ses-head">Recent</h3>}
+            <ul className="ses-list">{rest.map(row)}</ul>
+          </>
+        )}
+      </aside>
+
+      <section className="ses-main" aria-label="Gesprek">
+        <div className="ses-main-head">
+          <strong>{current?.title ?? "Nieuwe sessie"}</strong>
+          <span className="muted small-text">met {agentName(agent)}</span>
+          {current && (
+            <select
+              className="ses-model"
+              aria-label="AI voor deze sessie"
+              title="Welke AI deze sessie gebruikt. Rechten, budget en limieten van de agent blijven gelden; er neemt nooit stilletjes een andere AI over."
+              value={current.model_provider ? `${current.model_provider}|${current.model_name ?? ""}` : ""}
+              onChange={(e) => {
+                const [provider, ...rest] = e.target.value.split("|");
+                void act(() => backend.assistantSetModel(current.id, provider ?? "", rest.join("|")));
+              }}
+            >
+              <option value="">AI: zoals de agent</option>
+              {modelOptions.map((o) => (
+                <option key={o.value} value={o.value}>
+                  {o.label}
+                </option>
+              ))}
+            </select>
+          )}
+          {current && (
+            <input type="search" className="ses-find" placeholder="Zoek in deze sessie…" aria-label="Zoek in deze sessie" value={find} onChange={(e) => setFind(e.target.value)} />
+          )}
+          <button type="button" className="icon-btn small ses-panel-toggle" onClick={() => setPanel((p) => !p)} aria-label={panel ? "Activiteit verbergen" : "Activiteit tonen"} title={panel ? "Activiteit verbergen" : "Activiteit tonen"}>
+            {panel ? <PanelRightClose size={15} aria-hidden /> : <PanelRightOpen size={15} aria-hidden />}
+          </button>
+        </div>
+        {/* Per agent een eigen Chat (key), zodat sessies van verschillende agents nooit door elkaar lopen. */}
+        <Chat key={agent} agent={agent} agentName={agentName(agent)} conversationId={selected} onConversation={onConversation} hideBar filter={find} reloadKey={reloadKey} />
+      </section>
+
+      {panel && (
+        <aside className="ses-panel" aria-label="Activiteit in deze sessie">
+          <h3 className="ses-head">Activiteit</h3>
+          {waiting.length > 0 && (
+            <button type="button" className="ses-approval" onClick={() => navigate("approvals")}>
+              <Hand size={14} aria-hidden /> {waiting.length === 1 ? "1 stap wacht op jouw akkoord" : `${waiting.length} stappen wachten op jouw akkoord`}
+            </button>
+          )}
+          {team.length === 0 ? (
+            <p className="muted small-text">In deze sessie is nog geen werk uitgezet. Vraag je iets te maken, schrijven of onderzoeken, dan zie je hier live wie wat doet.</p>
+          ) : (
+            <>
+              <p className="muted small-text">{running.length > 0 ? `${running.length} van ${team.length} opdrachten lopen nog` : `Alle ${team.length} opdrachten zijn afgerond`}</p>
+              <ul className="ses-work">
+                {team.map((t) => (
+                  <li key={t.work_id}>
+                    <span className="ses-work-who">{t.agent_name}</span>
+                    <WorkProgress backend={backend} id={t.work_id} />
+                  </li>
+                ))}
+              </ul>
+            </>
+          )}
+        </aside>
+      )}
+    </div>
+    </div>
+  );
+}

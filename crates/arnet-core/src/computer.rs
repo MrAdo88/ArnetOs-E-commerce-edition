@@ -163,7 +163,7 @@ pub fn suggestions() -> Vec<(String, String)> {
     list.into_iter().filter_map(|(n, p)| p.filter(|p| p.is_dir()).map(|p| (n.to_string(), show(&p)))).collect()
 }
 
-/// Wat een agent doet als hij ergens niet bij kan (B263): toegang vragen; de gebruiker beslist in het gesprek.
+/// Wat een agent doet als hij ergens niet bij kan (B264): toegang vragen; de gebruiker beslist in het gesprek.
 const ASK: &str = "Vraag toegang met computer.toegang; de gebruiker keurt dat goed of af in het gesprek";
 
 /// De actuele toestemmingen, vers van schijf: intrekken of toestaan werkt meteen, ook midden in een ronde.
@@ -174,7 +174,7 @@ pub fn live(paths: &Paths, fallback: &crate::store::Settings) -> (Vec<Grant>, Ve
     }
 }
 
-/// Titel en uitleg van de goedkeuring waarmee een agent toegang tot een map vraagt (B263): wat, welke map,
+/// Titel en uitleg van de goedkeuring waarmee een agent toegang tot een map vraagt (B264): wat, welke map,
 /// wat het gevolg is en hoe je het terugdraait.
 pub fn access_request_text(who: &str, map: &str, schrijven: bool) -> (String, String) {
     let level = if schrijven { "lezen en wijzigen" } else { "alleen lezen" };
@@ -1163,7 +1163,7 @@ mod tests {
         // Opnieuw vrijgeven wijzigt het niveau, geen dubbele regel.
         let g = grant(&e.paths, &s(e.outside.clone()), true).unwrap();
         assert_eq!((g.len(), g[0].schrijven), (1, true));
-        // Het niveau moet ook echt bewaard zijn, niet alleen in het antwoord staan (fout gevonden bij B263),
+        // Het niveau moet ook echt bewaard zijn, niet alleen in het antwoord staan (fout gevonden bij B264),
         // en terugzetten naar alleen-lezen moet net zo goed blijven staan.
         assert!(load_settings(&e.paths).unwrap().computer_folders[0].schrijven, "wijzigen aan is bewaard");
         grant(&e.paths, &s(e.outside.clone()), false).unwrap();

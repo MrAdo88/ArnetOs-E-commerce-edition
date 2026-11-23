@@ -1875,7 +1875,7 @@ fn process(conn: &Connection, paths: &Paths, settings: &Settings, endpoints: &En
                     }
                     continue;
                 }
-                // B263: een aanvraag voor een map die nooit vrijgegeven kan worden (systeemmap, hele persoonlijke
+                // B264: een aanvraag voor een map die nooit vrijgegeven kan worden (systeemmap, hele persoonlijke
                 // map, sleutels) komt niet eens bij de gebruiker terecht.
                 if t.id == "computer.toegang" {
                     if let Err(e) = crate::computer::check_root(paths, text(&input, "map")) {
@@ -3334,7 +3334,7 @@ mod tests {
         let pad = map.join("plan.txt").to_string_lossy().into_owned();
         // Hoogste autonomie: gewone schrijfacties mogen dan zonder vragen, maar bestanden op de computer niet.
         give(&conn, &p, "eng_backend", |c| c.autonomy = 4);
-        // De toestemmingen worden vers van schijf gelezen (B263): de test bewaart ze dus zoals de app dat doet.
+        // De toestemmingen worden vers van schijf gelezen (B264): de test bewaart ze dus zoals de app dat doet.
         let with_map = |mut s: Settings, schrijven: bool| {
             s.computer_folders = vec![crate::computer::Grant { path: map.to_string_lossy().into_owned(), schrijven }];
             let mut disk = crate::store::load_settings(&p).unwrap();
@@ -3381,7 +3381,7 @@ mod tests {
     }
 
     #[test]
-    fn b263_agent_vraagt_toegang_en_de_gebruiker_beslist_in_het_gesprek() {
+    fn b264_agent_vraagt_toegang_en_de_gebruiker_beslist_in_het_gesprek() {
         let (d, p, conn) = setup();
         let map = d.path().canonicalize().unwrap().join("Documenten");
         std::fs::create_dir_all(&map).unwrap();

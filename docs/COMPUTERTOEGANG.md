@@ -29,7 +29,7 @@ Wat ontbrak: toegang tot **zelfgekozen mappen**, vrije opdrachten, en bediening 
 Bestandstoegang in mappen die de gebruiker vrijgeeft (`crates/arnet-core/src/computer.rs`).
 
 - **Vrijgeven** kan alleen de gebruiker. Een agent die een map nodig heeft, vraagt dat met `computer.toegang`;
-  de vraag verschijnt in het gesprek met ARIA en pas na "Goedkeuren" wordt de map vrijgegeven (B263). Zelf
+  de vraag verschijnt in het gesprek met ARIA en pas na "Goedkeuren" wordt de map vrijgegeven (B264). Zelf
   vrijgeven en intrekken kan bij Instellingen → AI & Agents → Computertoegang. Er is geen gereedschap
   waarmee een agent zichzelf toegang geeft.
 - **Lezen** (niveau 0): `computer.mappen`, `computer.lijst`, `computer.lezen` (in stukken), `computer.zoeken`

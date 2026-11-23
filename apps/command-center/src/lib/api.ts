@@ -90,6 +90,7 @@ import type {
   AiConnectOverview,
   ArnetLlmModel,
   ArnetLlmCatalogEntry,
+  AssistantAttachment,
   AssistantConversation,
   AssistantView,
   ArnetLlmCatalogProgress,
@@ -813,10 +814,32 @@ export interface Backend {
    * Geeft een functie terug om af te melden.
    */
   onDataChange(fn: () => void): () => void;
-  assistantAsk(agent: string, conversationId: number | null, text: string, onText?: (text: string) => void): Promise<AssistantView>;
+  assistantAsk(
+    agent: string,
+    conversationId: number | null,
+    text: string,
+    onText?: (text: string) => void,
+    attachments?: number[],
+    turn?: number,
+    onStage?: (kind: string, detail: string) => void,
+  ): Promise<AssistantView>;
+  /** Een lopend antwoord stoppen (B263); `turn` is het beurtnummer dat met `assistantAsk` meeging. */
+  assistantStop(turn: number): Promise<void>;
+  /** Eigen AI-model voor één sessie (B263); `provider` leeg = weer het model van de agent. */
+  assistantSetModel(id: number, provider: string, model: string): Promise<AssistantConversation>;
+  /** Bijlage klaarzetten (B263): de kern leest de tekst (tekst, PDF, Word, Excel, CSV); `data` is base64. */
+  assistantAttach(name: string, data: string): Promise<AssistantAttachment>;
   assistantConversations(agent?: string): Promise<AssistantConversation[]>;
   assistantView(id: number): Promise<AssistantView>;
   assistantDelete(id: number): Promise<void>;
+  /** Sessies (B263): zoeken op titel en berichttekst, gewone of gearchiveerde; vastgepind eerst. */
+  assistantSearch(agent: string | null, query: string, archived: boolean): Promise<AssistantConversation[]>;
+  assistantRename(id: number, title: string): Promise<AssistantConversation>;
+  assistantSetPinned(id: number, pinned: boolean): Promise<AssistantConversation>;
+  assistantSetArchived(id: number, archived: boolean): Promise<AssistantConversation>;
+  assistantDuplicate(id: number): Promise<AssistantView>;
+  /** Terug naar een eigen bericht: dat bericht en alles erna weg; geeft de tekst terug om opnieuw te sturen. */
+  assistantRewind(id: number, messageId: number): Promise<string>;
   commandExecute(plan: CommandPlan): Promise<CommandOutcome>;
   dropshipProducts(): Promise<ProductCheck[]>;
   dropshipOrders(): Promise<DropshipOrders>;
@@ -1414,14 +1437,26 @@ export const tauriBackend: Backend = {
   updateCheck: () => invoke("update_check"),
   updateInstall: () => invoke("update_install"),
   commandInterpret: (text) => invoke("command_interpret", { text }),
-  assistantAsk: (agent, conversationId, text, onText) => {
+  assistantAsk: (agent, conversationId, text, onText, attachments, turn, onStage) => {
     const channel = new Channel<string>();
     channel.onmessage = onText ?? (() => {});
-    return invoke("assistant_ask", { agent, conversationId, text, onText: channel });
+    // B263: echte werkstappen (soort, uitleg) terwijl het antwoord ontstaat.
+    const stages = new Channel<[string, string]>();
+    stages.onmessage = ([kind, detail]) => onStage?.(kind, detail);
+    return invoke("assistant_ask", { agent, conversationId, text, attachments: attachments ?? [], turn: turn ?? null, onText: channel, onStage: stages });
   },
+  assistantStop: (turn) => invoke("assistant_stop", { turn }),
+  assistantSetModel: (id, provider, model) => invoke("assistant_set_model", { id, provider, model }),
+  assistantAttach: (name, data) => invoke("assistant_attach", { name, data }),
   assistantConversations: (agent) => invoke("assistant_conversations", { agent: agent ?? null }),
   assistantView: (id) => invoke("assistant_view", { id }),
   assistantDelete: (id) => invoke("assistant_delete", { id }),
+  assistantSearch: (agent, query, archived) => invoke("assistant_search", { agent, query, archived }),
+  assistantRename: (id, title) => invoke("assistant_rename", { id, title }),
+  assistantSetPinned: (id, pinned) => invoke("assistant_set_pinned", { id, pinned }),
+  assistantSetArchived: (id, archived) => invoke("assistant_set_archived", { id, archived }),
+  assistantDuplicate: (id) => invoke("assistant_duplicate", { id }),
+  assistantRewind: (id, messageId) => invoke("assistant_rewind", { id, messageId }),
   commandExecute: (plan) => invoke("command_execute", { plan }),
   dropshipProducts: () => invoke("dropship_products"),
   dropshipOrders: () => invoke("dropship_orders"),
