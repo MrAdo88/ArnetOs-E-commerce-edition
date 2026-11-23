@@ -10,7 +10,7 @@ import { Segmented } from "../components/ProfileMenu";
 import { ModelPicker } from "../components/ModelPicker";
 import { AiRegister } from "../components/AiRegister";
 import { Sec, SECTIONS, sectionFor, SettingsHeader, SettingsNav, type SettingsCat } from "../components/SettingsHome";
-import type { AccountStatus, ComputerFolder, ComputerOverview, AriaCapability, AriaHistoryItem, Licenses, MemoryCount, AiProvider, BackgroundChoices, BackgroundStatus, CheckResult, AdAccountChoice, MetaTokenCheck, McpInfo, McpOAuthClient, McpPending, McpSelfTest, TunnelStatus, EditionOptions, ProxyStatus, SecretName, SecretStatus, Settings, ThemeChoice, UiLang, UpdateInfo, Weergave } from "../lib/types";
+import type { AccountStatus, ComputerBackup, ComputerFolder, ComputerOverview, AriaCapability, AriaHistoryItem, Licenses, MemoryCount, AiProvider, BackgroundChoices, BackgroundStatus, CheckResult, AdAccountChoice, MetaTokenCheck, McpInfo, McpOAuthClient, McpPending, McpSelfTest, TunnelStatus, EditionOptions, ProxyStatus, SecretName, SecretStatus, Settings, ThemeChoice, UiLang, UpdateInfo, Weergave } from "../lib/types";
 import { AccountPanel } from "../components/AccountPanel";
 import { AvatarPicker } from "../components/AvatarPicker";
 import { AvatarStudio } from "../components/AvatarStudio";
@@ -859,9 +859,23 @@ function ComputerAccessCard() {
   const [path, setPath] = useState("");
   const [busy, setBusy] = useState(false);
   const [note, setNote] = useState<{ ok: boolean; text: string } | null>(null);
+  const [backups, setBackups] = useState<ComputerBackup[]>([]);
   useEffect(() => {
     backend.computerOverview().then(setOverview).catch((e) => setNote({ ok: false, text: errorText(e) }));
+    backend.computerBackups().then(setBackups).catch(() => setBackups([]));
   }, [backend]);
+  const restore = async (b: ComputerBackup) => {
+    setBusy(true);
+    setNote(null);
+    try {
+      setNote({ ok: true, text: await backend.computerRestore(b.name) });
+      setBackups(await backend.computerBackups());
+    } catch (e) {
+      setNote({ ok: false, text: errorText(e) });
+    } finally {
+      setBusy(false);
+    }
+  };
   const run = async (f: () => Promise<ComputerFolder[]>, done: string) => {
     setBusy(true);
     setNote(null);
@@ -930,6 +944,26 @@ function ComputerAccessCard() {
         Niet vrij te geven: je hele persoonlijke map, systeemmappen, de mappen van ARNET zelf en mappen met sleutels of browsergegevens. Sleutelbestanden worden nooit gelezen. Opdrachten
         uitvoeren, software installeren en muis of toetsenbord bedienen zitten hier niet in.
       </p>
+      <details className="mk-adv">
+        <summary>Reservekopieën ({backups.length})</summary>
+        {backups.length === 0 ? (
+          <p className="muted">Er zijn nog geen reservekopieën. Die komen er zodra een agent, met jouw goedkeuring, een bestand wijzigt of verwijdert.</p>
+        ) : (
+          <ul aria-label="Reservekopieën">
+            {backups.map((b) => (
+              <li key={b.name} className="row">
+                <span>
+                  <code>{b.original}</code> <span className="muted">({b.made_at})</span>
+                </span>
+                <button type="button" className="ghost" disabled={busy} aria-label={`Terugzetten: ${b.original} van ${b.made_at}`} onClick={() => void restore(b)}>
+                  Terugzetten
+                </button>
+              </li>
+            ))}
+          </ul>
+        )}
+        <p className="muted">Terugzetten overschrijft niets stil: staat er intussen een andere versie, dan bewaart ARNET die eerst.</p>
+      </details>
       {note && (
         <p role="status" aria-label="Uitkomst computertoegang" className={note.ok ? "ok-text" : "error-text"}>
           {note.text}

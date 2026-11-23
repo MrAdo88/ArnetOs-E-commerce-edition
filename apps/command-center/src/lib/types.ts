@@ -3807,3 +3807,11 @@ export interface ComputerOverview {
   /** Bekende mappen op deze computer als voorstel: [naam, pad]. */
   suggestions: [string, string][];
 }
+
+/** Een bewaarde oude versie of een "verwijderd" bestand (B259). */
+export interface ComputerBackup {
+  name: string;
+  original: string;
+  made_at: string;
+  size: number;
+}

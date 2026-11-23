@@ -2458,6 +2458,8 @@ pub fn run() {
             aria::computer_overview,
             aria::computer_grant,
             aria::computer_revoke,
+            aria::computer_backups,
+            aria::computer_restore,
             aria::aria_latest_files,
             aria::aria_open_with,
             aria::aria_organize,

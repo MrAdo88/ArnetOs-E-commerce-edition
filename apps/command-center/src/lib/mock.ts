@@ -46,6 +46,7 @@ import {
   arnetLlmFit,
 } from "./rules";
 import type {
+  ComputerBackup,
   AiModelUsage,
   AriaPageState,
   AriaFoundFile,
@@ -1323,6 +1324,8 @@ export function createMockBackend(
   };
   // Demo: geïnstalleerde programma's en welke er "draaien" (B123).
   const DEMO_COMPUTER_FOLDERS: [string, string][] = [["Documenten", "/home/demo/Documenten"], ["Bureaublad", "/home/demo/Bureaublad"], ["Downloads", "/home/demo/Downloads"], ["Projecten", "/home/demo/Projecten"]];
+  // Demo: één bewaarde oude versie, zodat het scherm Computertoegang iets terug te zetten heeft.
+  const demoBackups: ComputerBackup[] = [{ name: "20261123-091500000-0-plan.txt", original: "/home/demo/Documenten/plan.txt", made_at: "2026-11-23 09:15 UTC", size: 412 }];
   const DEMO_INSTALLED = [
     { id: "linux:blender", name: "Blender", aliases: ["blender"], project: ["blend"] },
     { id: "linux:gimp", name: "GIMP 2.10", aliases: ["gimp 2.10", "gimp"], project: ["xcf"] },
@@ -2830,6 +2833,15 @@ export function createMockBackend(
       if (list.length !== settings.computer_folders.length) append("Map niet meer vrijgegeven voor agents", path, "gebruiker");
       settings = { ...settings, computer_folders: list };
       return list.map((f) => ({ ...f }));
+    },
+    async computerBackups() {
+      return demoBackups.map((b) => ({ ...b }));
+    },
+    async computerRestore(name) {
+      const b = demoBackups.find((x) => x.name === name);
+      if (!b) throw "Deze reservekopie bestaat niet (meer)";
+      append("Reservekopie teruggezet op de computer", `${name} → ${b.original}`, "gebruiker");
+      return `Teruggezet en gecontroleerd: ${b.original}`;
     },
     async ariaAllowApp(id, allow) {
       const app = DEMO_INSTALLED.find((a) => a.id === id);

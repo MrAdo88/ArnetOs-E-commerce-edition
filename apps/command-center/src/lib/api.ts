@@ -5,6 +5,7 @@ import { Channel, invoke } from "@tauri-apps/api/core";
 import { createMockBackend } from "./mock";
 import { announceSecretsChanged } from "./events";
 import type {
+  ComputerBackup,
   ComputerFolder,
   ComputerOverview,
   AnalysisPreview,
@@ -457,6 +458,9 @@ export interface Backend {
   computerOverview(): Promise<ComputerOverview>;
   computerGrant(path: string, schrijven: boolean): Promise<ComputerFolder[]>;
   computerRevoke(path: string): Promise<ComputerFolder[]>;
+  /** Reservekopieën van wat agents wijzigden of verwijderden (B259), en één terugzetten. */
+  computerBackups(): Promise<ComputerBackup[]>;
+  computerRestore(name: string): Promise<string>;
   /** Nieuwste bestanden van een soort in de bekende mappen (B124). */
   ariaLatestFiles(exts: string[], query: string, folder: string | null): Promise<AriaFoundFile[]>;
   /** Een gevonden bestand openen in een toegestaan programma, met controle (B124). */
@@ -1136,6 +1140,8 @@ export const tauriBackend: Backend = {
   computerOverview: () => invoke("computer_overview"),
   computerGrant: (path, schrijven) => invoke("computer_grant", { path, schrijven }),
   computerRevoke: (path) => invoke("computer_revoke", { path }),
+  computerBackups: () => invoke("computer_backups"),
+  computerRestore: (name) => invoke("computer_restore", { name }),
   ariaLatestFiles: (exts, query, folder) => invoke("aria_latest_files", { exts, query, folder }),
   ariaOpenWith: (appId, path) => invoke("aria_open_with", { appId, path }),
   ariaOrganize: (name, files, mode, confirmed) => invoke("aria_organize", { name, files, mode, confirmed }),

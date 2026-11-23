@@ -136,6 +136,17 @@ pub fn computer_revoke(path: String) -> Result<Vec<arnet_core::computer::Grant>,
     arnet_core::computer::revoke(&paths()?, &path)
 }
 
+/// Reservekopieën van gewijzigde en verwijderde bestanden (B259), en één terugzetten. Alleen de gebruiker.
+#[tauri::command]
+pub fn computer_backups() -> Result<Vec<arnet_core::computer::Backup>, String> {
+    Ok(arnet_core::computer::backups(&paths()?))
+}
+
+#[tauri::command]
+pub fn computer_restore(name: String) -> Result<String, String> {
+    arnet_core::computer::restore(&paths()?, &name)
+}
+
 /// Nieuwste bestanden van een soort in de bekende mappen (B124, alleen lezen).
 #[tauri::command]
 pub async fn aria_latest_files(exts: Vec<String>, query: String, folder: Option<String>) -> Result<Vec<FoundFile>, String> {

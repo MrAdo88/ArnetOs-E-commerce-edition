@@ -49,7 +49,7 @@ Bestandstoegang in mappen die de gebruiker vrijgeeft (`crates/arnet-core/src/com
 |---|---|---|
 | 0 | Inventarisatie | gedaan (dit document) |
 | 1 | Lokale dienst, koppeling, sleutel | bestaat al (`arnet-agentd`, MCP met sleutel); niet opnieuw gebouwd |
-| 2 | Bestanden | lezen, zoeken en wijzigen van tekst: gebouwd en getest op Linux. Nog niet: PDF/DOCX/XLSX lezen via dit gereedschap, reservekopie terugzetten met één knop |
+| 2 | Bestanden | lezen, zoeken en wijzigen van tekst: gebouwd en getest op Linux. Reservekopieën terugzetten met één knop: gebouwd (B259). Nog niet: PDF/DOCX/XLSX lezen via dit gereedschap |
 | 3 | Opdrachten uitvoeren | alleen de bestaande vaste testopdrachten. Vrije opdrachten: niet gebouwd |
 | 4 | Toestemming | niveau 0 en 1 gebouwd; niveau 2–4 niet |
 | 5 | Scherm, muis, toetsenbord | niet gebouwd |

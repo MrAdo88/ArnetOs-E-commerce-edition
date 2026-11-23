@@ -396,10 +396,84 @@ fn backup_target(paths: &Paths, real: &Path) -> Result<PathBuf, String> {
     for n in 0..1000 {
         let target = dir.join(format!("{stamp}-{n}-{name}"));
         if !target.exists() {
+            // Waar het bestand vandaan kwam, zodat de gebruiker het kan terugzetten (B259).
+            std::fs::write(origin_file(&target), show(real)).map_err(|e| format!("Kan de herkomst van de reservekopie niet bewaren: {e}"))?;
             return Ok(target);
         }
     }
     Err("Kan geen naam voor de reservekopie vinden".into())
+}
+
+const ORIGIN_EXT: &str = "herkomst";
+
+fn origin_file(backup: &Path) -> PathBuf {
+    let mut name = backup.file_name().unwrap_or_default().to_os_string();
+    name.push(format!(".{ORIGIN_EXT}"));
+    backup.with_file_name(name)
+}
+
+/// Een bewaarde oude versie of een "verwijderd" bestand.
+#[derive(Clone, Debug, PartialEq, Serialize)]
+pub struct Backup {
+    /// Naam van de reservekopie (in de map van ARNET).
+    pub name: String,
+    /// Waar het bestand stond.
+    pub original: String,
+    /// Wanneer de reservekopie is gemaakt (UTC).
+    pub made_at: String,
+    pub size: u64,
+}
+
+/// De reservekopieën, nieuwste eerst (hooguit 100).
+pub fn backups(paths: &Paths) -> Vec<Backup> {
+    let Ok(entries) = std::fs::read_dir(backup_dir(paths)) else { return Vec::new() };
+    let mut list: Vec<Backup> = entries
+        .flatten()
+        .filter(|e| e.path().extension().is_none_or(|x| x != ORIGIN_EXT) && e.file_type().is_ok_and(|t| t.is_file()))
+        .filter_map(|e| {
+            let original = std::fs::read_to_string(origin_file(&e.path())).ok()?;
+            let meta = e.metadata().ok()?;
+            Some(Backup { name: e.file_name().to_string_lossy().into_owned(), original, made_at: modified(&meta), size: meta.len() })
+        })
+        .collect();
+    list.sort_by(|a, b| b.name.cmp(&a.name));
+    list.truncate(100);
+    list
+}
+
+/// Een reservekopie terugzetten op de oude plek. Alleen de gebruiker, vanuit ARNET zelf. Staat er intussen
+/// een ander bestand, dan krijgt dat eerst zelf een reservekopie: ook terugzetten overschrijft niets stil.
+pub fn restore(paths: &Paths, name: &str) -> Result<String, String> {
+    if name.is_empty() || name.contains(['/', '\\']) || name.contains("..") || name.ends_with(&format!(".{ORIGIN_EXT}")) {
+        return Err("Kies een reservekopie uit de lijst".into());
+    }
+    let backup = backup_dir(paths).join(name);
+    if !backup.is_file() {
+        return Err("Deze reservekopie bestaat niet (meer)".into());
+    }
+    let original = PathBuf::from(std::fs::read_to_string(origin_file(&backup)).map_err(|_| "Van deze reservekopie is niet bekend waar het bestand stond".to_string())?);
+    if !original.is_absolute() || !original.parent().is_some_and(Path::is_dir) {
+        return Err(format!("De map waar het bestand stond bestaat niet meer: {}", show(&original)));
+    }
+    if std::fs::symlink_metadata(&original).is_ok_and(|m| !m.is_file()) {
+        return Err("Op de oude plek staat nu een map of koppeling; daar zet ARNET niets overheen".into());
+    }
+    let kept = if original.is_file() {
+        let current = backup_target(paths, &original)?;
+        std::fs::copy(&original, &current).map_err(|e| format!("Reservekopie van de huidige versie mislukt, er is niets teruggezet: {e}"))?;
+        Some(current)
+    } else {
+        None
+    };
+    std::fs::copy(&backup, &original).map_err(|e| format!("Terugzetten mislukt: {e}"))?;
+    if std::fs::read(&backup).ok() != std::fs::read(&original).ok() {
+        return Err("Teruggezet, maar het bestand is niet gelijk aan de reservekopie; controleer het".into());
+    }
+    append_log(paths, "gebruiker", "Reservekopie teruggezet op de computer", &format!("{name} → {}", show(&original)))?;
+    Ok(match kept {
+        Some(k) => format!("Teruggezet en gecontroleerd: {}. De versie die er stond is bewaard als {}", show(&original), k.file_name().unwrap_or_default().to_string_lossy()),
+        None => format!("Teruggezet en gecontroleerd: {}", show(&original)),
+    })
 }
 
 fn check_content(content: &str) -> Result<(), String> {
@@ -665,9 +739,10 @@ mod tests {
         let out = write_file(&e.grants, &e.paths, "test", &s(note.clone()), "nieuwe inhoud\n").unwrap();
         assert!(out.contains("Reservekopie"), "{out}");
         assert_eq!(std::fs::read_to_string(&note).unwrap(), "nieuwe inhoud\n");
-        let backups: Vec<_> = std::fs::read_dir(backup_dir(&e.paths)).unwrap().flatten().collect();
-        assert_eq!(backups.len(), 1);
-        assert!(std::fs::read_to_string(backups[0].path()).unwrap().contains("regel 2 met Bamboe"));
+        let kept = backups(&e.paths);
+        assert_eq!(kept.len(), 1);
+        assert_eq!(kept[0].original, s(note.clone()));
+        assert!(std::fs::read_to_string(backup_dir(&e.paths).join(&kept[0].name)).unwrap().contains("regel 2 met Bamboe"));
         // Geen achtergebleven tijdelijk bestand.
         assert!(!e.open.join(".notitie.txt.arnet-tmp").exists());
         // Het logboek noemt wie, wat en de reservekopie.
@@ -712,8 +787,41 @@ mod tests {
         let out = delete(&e.grants, &e.paths, "test", &s(sub.join("hernoemd.txt"))).unwrap();
         assert!(out.contains("bewaard als"), "{out}");
         assert!(!sub.join("hernoemd.txt").exists());
-        let kept: Vec<_> = std::fs::read_dir(backup_dir(&e.paths)).unwrap().flatten().collect();
-        assert!(kept.iter().any(|k| std::fs::read_to_string(k.path()).unwrap().contains("Bamboe")));
+        let kept = backups(&e.paths);
+        assert!(kept.iter().any(|k| std::fs::read_to_string(backup_dir(&e.paths).join(&k.name)).unwrap().contains("Bamboe")));
+    }
+
+    #[test]
+    fn b259_reservekopie_terugzetten_zonder_iets_stil_te_overschrijven() {
+        let e = env();
+        let note = e.open.join("notitie.txt");
+        // Gewijzigd → terugzetten: de oude tekst is terug en de tussenversie is zelf bewaard.
+        write_file(&e.grants, &e.paths, "test", &s(note.clone()), "tussenversie\n").unwrap();
+        let first = backups(&e.paths)[0].name.clone();
+        let out = restore(&e.paths, &first).unwrap();
+        assert!(out.contains("De versie die er stond is bewaard"), "{out}");
+        assert!(std::fs::read_to_string(&note).unwrap().contains("regel 2 met Bamboe"));
+        let all = backups(&e.paths);
+        assert_eq!(all.len(), 2);
+        assert!(all.iter().any(|b| std::fs::read_to_string(backup_dir(&e.paths).join(&b.name)).unwrap() == "tussenversie\n"));
+        // Verwijderd → terugzetten: het bestand staat er weer.
+        delete(&e.grants, &e.paths, "test", &s(note.clone())).unwrap();
+        assert!(!note.exists());
+        let gone = backups(&e.paths)[0].name.clone();
+        assert_eq!(restore(&e.paths, &gone).unwrap(), format!("Teruggezet en gecontroleerd: {}", s(note.clone())));
+        assert!(note.is_file());
+        // Geen paden of herkomstbestanden als naam; een verdwenen map wordt eerlijk gemeld.
+        assert!(restore(&e.paths, "../arnet.db").is_err());
+        assert!(restore(&e.paths, &format!("{gone}.herkomst")).is_err());
+        assert!(restore(&e.paths, "bestaat-niet").unwrap_err().contains("bestaat niet"));
+        let sub = e.open.join("tijdelijk");
+        std::fs::create_dir(&sub).unwrap();
+        std::fs::write(sub.join("a.txt"), "a").unwrap();
+        delete(&e.grants, &e.paths, "test", &s(sub.join("a.txt"))).unwrap();
+        std::fs::remove_dir(&sub).unwrap();
+        let orphan = backups(&e.paths).into_iter().find(|b| b.original.ends_with("a.txt")).unwrap().name;
+        assert!(restore(&e.paths, &orphan).unwrap_err().contains("bestaat niet meer"));
+        assert!(std::fs::read_to_string(e.paths.log_file()).unwrap().contains("Reservekopie teruggezet op de computer"));
     }
 
     #[test]

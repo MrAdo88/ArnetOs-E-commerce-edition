@@ -3317,7 +3317,7 @@ mod tests {
         step(&conn, &p, &with_map(ai(vec![json!({"actie": "klaar", "resultaat": "Plan bijgewerkt", "bewijs": ["computer.schrijven"]})]), true), &Endpoints::default()).unwrap();
         assert_eq!(std::fs::read_to_string(map.join("plan.txt")).unwrap(), "nieuwe tekst\n");
         assert!(steps(&conn, item.id).unwrap().iter().any(|s| s.output.contains("Reservekopie van de oude versie")));
-        assert_eq!(std::fs::read_dir(crate::computer::backup_dir(&p)).unwrap().count(), 1);
+        assert_eq!(crate::computer::backups(&p).len(), 1);
         // Afgewezen: er gebeurt niets.
         let nee = create(&conn, &p, &work("eng_backend", "Plan weggooien", "")).unwrap();
         step(&conn, &p, &with_map(ai(vec![json!({"actie": "gereedschap", "naam": "computer.verwijderen", "invoer": {"pad": pad}})]), true), &Endpoints::default()).unwrap();
