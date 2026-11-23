@@ -118,6 +118,8 @@ export interface Settings {
   aria_lezen: boolean;
   /** Programma's die ARIA mag starten (B123). */
   aria_apps_allowed: string[];
+  /** Mappen die de gebruiker voor agents heeft vrijgegeven (B258). */
+  computer_folders: ComputerFolder[];
   /** Niveau 3 (B126): ARIA mag opdrachten aan je agents geven. */
   aria_opdrachten: boolean;
   /** B129: projectmappen, kopiëren/verplaatsen/hernoemen, programma's sluiten (standaard uit). */
@@ -3792,4 +3794,16 @@ export interface ModelReassignment {
   to_label: string;
   paid: boolean;
   skipped: string;
+}
+
+/** Een map die voor agents is vrijgegeven (B258): lezen, en met `schrijven` ook wijzigen na goedkeuring per actie. */
+export interface ComputerFolder {
+  path: string;
+  schrijven: boolean;
+}
+
+export interface ComputerOverview {
+  folders: ComputerFolder[];
+  /** Bekende mappen op deze computer als voorstel: [naam, pad]. */
+  suggestions: [string, string][];
 }
