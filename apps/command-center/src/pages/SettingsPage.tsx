@@ -987,6 +987,11 @@ function ComputerAccessCard() {
           (klikken, typen, toetsen) en doet ze pas na jouw goedkeuring. ARNET zelf en vensters die om een wachtwoord of inlog vragen worden nooit bediend, en de noodstop stopt het meteen. Wat
           een klik in een ander programma verandert, kan ARNET niet terugdraaien.
         </p>
+        <p className="muted">
+          Hoort hierbij: <b>meekijken</b>. Een agent mag je vragen om één beeld van het venster van zo'n programma aan zijn AI-model te laten zien, bijvoorbeeld om een knop te vinden. Dat
+          vraagt hij elke keer opnieuw, en in de vraag staat of het beeld op deze computer blijft of naar een online AI-dienst gaat. Alles wat op dat moment in het venster staat, is op het
+          beeld te zien.
+        </p>
         <label className="check">
           <input
             type="checkbox"

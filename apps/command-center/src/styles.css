@@ -2437,6 +2437,22 @@ html[data-verborgen] .agent-avatar * {
 .chat-team { display: flex; flex-direction: column; gap: 4px; padding: 8px 10px; border: 1px dashed var(--border); border-radius: var(--radius); max-width: min(680px, 92%); }
 .chat-team-row { display: flex; align-items: center; gap: 8px; background: none; border: 0; color: inherit; text-align: left; padding: 2px 0; cursor: pointer; font: inherit; }
 .chat-team-row:hover b { text-decoration: underline; }
+/* Beelden uit het gesprek (B273): echte Studio-voortgang, daarna het beeld zelf. */
+.chat-images { display: flex; flex-direction: column; gap: 8px; max-width: min(680px, 92%); }
+.chat-image.busy { display: flex; gap: 12px; align-items: center; padding: 10px; border: 1px solid var(--border); border-radius: var(--radius); background: var(--surface); }
+.chat-image-canvas { width: 72px; height: 72px; flex: none; border-radius: 10px; display: grid; place-items: center; color: var(--text); background: linear-gradient(135deg, rgba(var(--act-rgb), 0.35), var(--violet)); background-size: 220% 220%; animation: chat-image-glow 3s ease-in-out infinite; }
+@keyframes chat-image-glow { 0%, 100% { background-position: 0% 0%; } 50% { background-position: 100% 100%; } }
+.chat-image-meta { display: flex; flex-direction: column; gap: 4px; min-width: 0; flex: 1; }
+.chat-image-meta .muted { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.chat-image-bar { height: 4px; border-radius: 2px; background: var(--border); overflow: hidden; }
+.chat-image-bar span { display: block; height: 100%; background: linear-gradient(90deg, var(--act), var(--violet)); transition: width 0.4s ease; }
+.chat-image.done { margin: 0; display: flex; flex-direction: column; gap: 4px; }
+.chat-image-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(180px, 1fr)); gap: 8px; }
+.chat-image-frame { padding: 0; border: 1px solid var(--border); border-radius: var(--radius); overflow: hidden; background: var(--surface); cursor: pointer; aspect-ratio: 1; }
+.chat-image-frame.loading { cursor: default; background: linear-gradient(90deg, var(--surface), var(--border), var(--surface)); background-size: 200% 100%; animation: turn-shine 1.6s linear infinite; }
+.chat-image-frame img { width: 100%; height: 100%; object-fit: cover; display: block; }
+.chat-image.failed { display: flex; gap: 6px; align-items: center; color: var(--muted); font-size: 0.9em; }
+@media (prefers-reduced-motion: reduce) { .chat-image-canvas, .chat-image-frame.loading { animation: none; } }
 .chat-input { display: flex; gap: 8px; align-items: flex-end; }
 .chat-input textarea { flex: 1; min-width: 0; resize: vertical; max-height: 200px; border-radius: var(--radius); border: 1px solid var(--border); background: var(--surface); color: var(--text); padding: 10px 12px; font: inherit; }
 

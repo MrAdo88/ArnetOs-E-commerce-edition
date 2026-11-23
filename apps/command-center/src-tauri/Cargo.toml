@@ -28,6 +28,8 @@ serde_json = "1"
 base64 = "0.22"
 # Gedeelde kern: opslag, noodstop, logboek, keyring, database, agents, goedkeuringen
 arnet-core = { path = "../../../crates/arnet-core" }
+# Scherm, muis en toetsenbord per besturingssysteem (B275); de regels staan in arnet-core.
+arnet-scherm = { path = "../../../crates/arnet-scherm" }
 # Zelfde versie als in arnet-core (databaseverbinding per opdracht)
 rusqlite = "0.41.1"
 # HTTP voor verbindingstests (Ollama, Supabase), met rustls i.p.v. OpenSSL
@@ -37,7 +39,8 @@ ureq = { version = "2", default-features = false, features = ["tls", "json"] }
 # Linux: microfoontoegang in de eigen webweergave aanzetten (B83). Zelfde versie als Tauri/wry.
 [target.'cfg(target_os = "linux")'.dependencies]
 webkit2gtk = "2.0"
-# Bediening met muis en toetsenbord op Linux/X11 (B268): enigo voor invoer, x11rb (zit al in enigo) om
-# te zien welk venster voor staat en of het scherm veranderde. Geen Wayland.
-enigo = { version = "0.6.1", default-features = false, features = ["x11rb"] }
+# Bediening op Linux/X11 (B268): x11rb om te zien welk venster voor staat en of het scherm veranderde.
+# Muis en toetsenbord zelf zitten in arnet-scherm. Geen Wayland.
 x11rb = "0.13"
+# Een beeld van een venster als PNG (B272, meekijken). Zit al in de boom via Tauri.
+png = "0.17"

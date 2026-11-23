@@ -9,6 +9,11 @@
 //! 3. vóór elke stap: noodstop, staat bediening nog aan, en staat het **juiste venster** voor;
 //! 4. na afloop: is het scherm veranderd? Zo niet, dan zegt de uitkomst dat eerlijk.
 //!
+//! Kijken (B272): `computer.kijken` maakt een beeld van **alleen het venster** van een toegestaan
+//! programma en legt dat met een vraag voor aan het AI-model van de agent. Zelfde grenzen als bedienen
+//! (aan, toegestaan programma, juiste venster voor, nooit ARNET of een wachtwoordvenster), en altijd met
+//! goedkeuring: het beeld kan naar een online AI-dienst gaan en kan alles tonen wat in dat venster staat.
+//!
 //! Grenzen (bewust streng):
 //! - **Standaard uit**: de gebruiker zet "Bediening" zelf aan, en alleen programma's die hij voor ARIA
 //!   heeft toegestaan (`aria_apps_allowed`) mogen bediend worden.
@@ -52,9 +57,27 @@ pub struct Venster {
     pub titel: String,
 }
 
+/// Een beeld van het venster dat voor staat (B272).
+#[derive(Clone, Debug, PartialEq)]
+pub struct Beeld {
+    pub png: Vec<u8>,
+    pub breedte: u32,
+    pub hoogte: u32,
+    /// Waar de linkerbovenhoek van het beeld op het scherm staat (voor klikken op een plek uit het beeld).
+    pub x: i32,
+    pub y: i32,
+}
+
+/// Grootste beeld dat naar een AI-model gaat.
+pub const MAX_BEELD_BYTES: usize = 4 * 1024 * 1024;
+
 /// Wat de app per besturingssysteem levert. Elke aanroep is echt: geen nagebootste uitkomst.
 pub trait Bureaublad: Send + Sync {
     fn venster_voor(&self) -> Result<Venster, String>;
+    /// Een PNG van alleen het venster dat voor staat. Standaard: kan hier (nog) niet.
+    fn beeld(&self) -> Result<Beeld, String> {
+        Err("Een beeld van een venster maken kan op dit systeem nog niet".into())
+    }
     /// Een vingerafdruk van wat er nu op het scherm staat (om "veranderd" te kunnen vaststellen).
     fn schermafdruk(&self) -> Result<u64, String>;
     fn doe(&self, stap: &Stap) -> Result<(), String>;
@@ -145,7 +168,7 @@ fn verboden_venster(v: &Venster) -> Option<&'static str> {
     if app.contains("arnet") || titel.contains("arnet") {
         return Some("ARNET zelf wordt nooit door een agent bediend");
     }
-    let gevoelig = ["wachtwoord", "password", "authenticat", "verificatie vereist", "polkit", "sudo", "beheerder", "administrator", "gebruikersaccountbeheer", "user account control", "sleutelhanger", "keychain", "keyring", "aanmelden", "sign in", "log in", "inloggen"];
+    let gevoelig = ["wachtwoord", "password", "authenticat", "verificatie vereist", "polkit", "sudo", "beheerder", "administrator", "gebruikersaccountbeheer", "user account control", "windows-beveiliging", "windows security", "credential", "sleutelhanger", "keychain", "keyring", "aanmelden", "sign in", "log in", "inloggen"];
     if gevoelig.iter().any(|w| app.contains(w) || titel.contains(w)) {
         return Some("Een venster dat om een wachtwoord, inlog of beheerdersrechten vraagt wordt nooit door een agent bediend");
     }
@@ -155,6 +178,60 @@ fn verboden_venster(v: &Venster) -> Option<&'static str> {
 fn hoort_bij(v: &Venster, app: &str) -> bool {
     let naam = app.to_lowercase();
     !naam.is_empty() && (v.app.to_lowercase().contains(&naam) || v.titel.to_lowercase().contains(&naam))
+}
+
+/// Titel en uitleg van de goedkeuring om te kijken: welk programma, en waar het beeld heen gaat.
+/// `waarheen`: per AI-keuze van de agent (naam, blijft het op deze computer?).
+pub fn kijk_aanvraag_tekst(wie: &str, app: &str, vraag: &str, waarheen: &[(String, bool)]) -> (String, String) {
+    let online: Vec<&str> = waarheen.iter().filter(|(_, lokaal)| !lokaal).map(|(n, _)| n.as_str()).collect();
+    let bestemming = if online.is_empty() {
+        "Het beeld gaat naar het AI-model op deze computer en verlaat de computer niet.".to_string()
+    } else {
+        format!("Het beeld kan naar een online AI-dienst gaan ({}) en verlaat dan deze computer.", online.join(", "))
+    };
+    (
+        format!("Meekijken naar het venster van {app}"),
+        format!(
+            "{wie} wil één beeld maken van het venster van {app} en dat voorleggen aan zijn AI-model, met de vraag: \"{vraag}\". {bestemming} Alles wat op dat moment in het venster staat is op het beeld te zien, dus ook persoonlijke gegevens. Sluit of verberg eerst wat je niet wilt delen. ARNET kijkt alleen als {app} voor staat, nooit naar ARNET zelf of naar een wachtwoordvenster."
+        ),
+    )
+}
+
+/// Eén beeld maken van het venster van een toegestaan programma (na goedkeuring). Zelfde poorten als
+/// bedienen; het venster wordt vóór en ná het maken gecontroleerd, zodat er nooit een beeld van een
+/// ander venster wordt gebruikt.
+pub fn kijk(paths: &Paths, settings: &Settings, wie: &str, app_id: &str, app_naam: &str) -> Result<Beeld, String> {
+    if emergency_active(paths) {
+        return Err("Noodstop actief: er wordt niet gekeken".into());
+    }
+    if !settings.computer_control {
+        return Err("Bediening met muis en toetsenbord staat uit, en daarmee ook meekijken. De gebruiker zet dat aan bij Instellingen → Computertoegang".into());
+    }
+    if !settings.aria_apps_allowed.iter().any(|a| a == app_id) {
+        return Err(format!("{app_naam} staat niet op de lijst van programma's die bediend mogen worden (Instellingen → ARIA-acties)"));
+    }
+    let slot = BUREAUBLAD.get_or_init(|| Mutex::new(None)).lock().unwrap_or_else(|e| e.into_inner());
+    let desk = slot.as_ref().ok_or("Meekijken kan alleen terwijl ARNET zelf open staat op een computer met een scherm (niet in de achtergronddienst)")?;
+    let mag = |v: &Venster| -> Result<(), String> {
+        if let Some(waarom) = verboden_venster(v) {
+            return Err(format!("{} (voor stond: {}). Er is geen beeld gebruikt", waarom.replace("bediend", "bekeken"), v.titel));
+        }
+        if !hoort_bij(v, app_naam) {
+            return Err(format!("{app_naam} staat niet voor; voor staat \"{}\". Er is geen beeld gebruikt", v.titel));
+        }
+        Ok(())
+    };
+    mag(&desk.venster_voor()?)?;
+    let beeld = desk.beeld()?;
+    mag(&desk.venster_voor()?)?;
+    if beeld.png.is_empty() || beeld.breedte == 0 || beeld.hoogte == 0 {
+        return Err("Het beeld van het venster is leeg; er is niets verstuurd".into());
+    }
+    if beeld.png.len() > MAX_BEELD_BYTES {
+        return Err(format!("Het beeld van het venster is te groot ({} MB, hooguit {} MB); er is niets verstuurd", beeld.png.len() / 1_048_576, MAX_BEELD_BYTES / 1_048_576));
+    }
+    append_log(paths, wie, "Scherm bekeken", &format!("{app_naam}: één beeld van het venster ({}×{})", beeld.breedte, beeld.hoogte))?;
+    Ok(beeld)
 }
 
 /// De goedgekeurde stappen uitvoeren op het aangesloten bureaublad. `app_id` komt uit de lijst van
@@ -227,6 +304,12 @@ pub(crate) mod tests {
         /// Na zoveel stappen staat er een ander venster voor.
         pub wissel_na: Option<(usize, Venster)>,
         pub scherm_verandert: bool,
+        /// Het beeld dat `beeld()` geeft (leeg: kan hier niet).
+        pub beeld: Mutex<Option<Beeld>>,
+        /// Hoe vaak er echt een beeld is gemaakt.
+        pub beelden: Mutex<usize>,
+        /// Na het maken van een beeld staat er dit venster voor.
+        pub wissel_na_beeld: Option<Venster>,
     }
     impl Default for Venster {
         fn default() -> Self {
@@ -237,6 +320,9 @@ pub(crate) mod tests {
     impl Bureaublad for Deel {
         fn venster_voor(&self) -> Result<Venster, String> {
             let n = self.0.gedaan.lock().unwrap().len();
+            if let Some(v) = self.0.wissel_na_beeld.as_ref().filter(|_| *self.0.beelden.lock().unwrap() > 0) {
+                return Ok(v.clone());
+            }
             Ok(match &self.0.wissel_na {
                 Some((na, v)) if n >= *na => v.clone(),
                 _ => self.0.venster.lock().unwrap().clone(),
@@ -249,6 +335,58 @@ pub(crate) mod tests {
             self.0.gedaan.lock().unwrap().push(stap.clone());
             Ok(())
         }
+        fn beeld(&self) -> Result<Beeld, String> {
+            let b = self.0.beeld.lock().unwrap().clone().ok_or("kan hier niet")?;
+            *self.0.beelden.lock().unwrap() += 1;
+            Ok(b)
+        }
+    }
+
+    pub(crate) fn proefbeeld() -> Beeld {
+        Beeld { png: vec![137, 80, 78, 71], breedte: 800, hoogte: 600, x: 100, y: 50 }
+    }
+
+    #[test]
+    fn b272_kijken_alleen_naar_het_juiste_venster_van_een_toegestaan_programma() {
+        let _g = SLOT.lock().unwrap_or_else(|e| e.into_inner());
+        let (_d, p) = paden();
+        let met = |nep: Nep| {
+            let nep = Arc::new(nep);
+            sluit_aan(Some(Box::new(Deel(nep.clone()))));
+            nep
+        };
+        let nep = met(Nep { beeld: Mutex::new(Some(proefbeeld())), ..Nep::default() });
+        assert_eq!(kijk(&p, &aan(), "Assistent", "linux:kladblok", "Kladblok").unwrap(), proefbeeld());
+        assert!(crate::store::read_log(&p, 10).unwrap().iter().any(|l| l.action == "Scherm bekeken"));
+        // Uit, niet-toegestaan programma, noodstop: er wordt niet eens een beeld gemaakt.
+        let voor = *nep.beelden.lock().unwrap();
+        assert!(kijk(&p, &Settings { computer_control: false, ..aan() }, "A", "linux:kladblok", "Kladblok").unwrap_err().contains("staat uit"));
+        assert!(kijk(&p, &aan(), "A", "linux:bank", "Bank").unwrap_err().contains("niet op de lijst"));
+        assert_eq!(*nep.beelden.lock().unwrap(), voor);
+        // Ander venster voor, ARNET zelf of een wachtwoordvenster: geen beeld.
+        let nep = met(Nep { beeld: Mutex::new(Some(proefbeeld())), venster: Mutex::new(Venster { app: "Firefox".into(), titel: "Mijn bank".into() }), ..Nep::default() });
+        assert!(kijk(&p, &aan(), "A", "linux:kladblok", "Kladblok").unwrap_err().contains("staat niet voor"));
+        assert_eq!(*nep.beelden.lock().unwrap(), 0);
+        for v in [Venster { app: "ARNET Desktop".into(), titel: "Kladblok".into() }, Venster { app: "Kladblok".into(), titel: "Wachtwoord vereist - Kladblok".into() }] {
+            let nep = met(Nep { beeld: Mutex::new(Some(proefbeeld())), venster: Mutex::new(v), ..Nep::default() });
+            assert!(kijk(&p, &aan(), "A", "linux:kladblok", "Kladblok").unwrap_err().contains("geen beeld gebruikt"));
+            assert_eq!(*nep.beelden.lock().unwrap(), 0);
+        }
+        // Wisselt het venster tijdens het maken, dan wordt het beeld weggegooid.
+        met(Nep { beeld: Mutex::new(Some(proefbeeld())), wissel_na_beeld: Some(Venster { app: "Firefox".into(), titel: "Mijn bank".into() }), ..Nep::default() });
+        assert!(kijk(&p, &aan(), "A", "linux:kladblok", "Kladblok").unwrap_err().contains("geen beeld gebruikt"));
+        // Te groot, leeg of niet mogelijk op dit systeem: eerlijke fout.
+        met(Nep { beeld: Mutex::new(Some(Beeld { png: vec![0; MAX_BEELD_BYTES + 1], ..proefbeeld() })), ..Nep::default() });
+        assert!(kijk(&p, &aan(), "A", "linux:kladblok", "Kladblok").unwrap_err().contains("te groot"));
+        met(Nep::default());
+        assert!(kijk(&p, &aan(), "A", "linux:kladblok", "Kladblok").is_err());
+        sluit_aan(None);
+        assert!(kijk(&p, &aan(), "A", "linux:kladblok", "Kladblok").unwrap_err().contains("ARNET zelf open staat"));
+        // De aanvraag zegt eerlijk of het beeld de computer verlaat.
+        let (_, lokaal) = kijk_aanvraag_tekst("Assistent", "Kladblok", "Waar staat Opslaan?", &[("Ollama".into(), true)]);
+        assert!(lokaal.contains("verlaat de computer niet"));
+        let (_, online) = kijk_aanvraag_tekst("Assistent", "Kladblok", "Waar staat Opslaan?", &[("Ollama".into(), true), ("Claude".into(), false)]);
+        assert!(online.contains("online AI-dienst gaan (Claude)") && online.contains("persoonlijke gegevens"));
     }
 
     /// De tests delen één aansluiting; daarom na elkaar.

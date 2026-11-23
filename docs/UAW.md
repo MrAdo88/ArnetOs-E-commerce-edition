@@ -78,8 +78,13 @@ bouwt op wat er al is. Beslissing: B263.
   inklapbaar en los van het antwoord. Wij verzinnen nooit een redenering.
 - **Opmaak in Sessies**: antwoord als gewone tekst over de volle breedte (koppen, lijsten, codeblokken), je
   eigen vraag in een rustige ballon, een groot afgerond invoervak met paperclip en ronde verstuurknop.
-- Niet gebouwd: "afbeelding maken" in het gesprek (de Creative Studio maakt beelden apart); de werkstappen
-  worden nog niet bewaard na herstart (alleen zolang het venster open is).
+- Sinds B274 blijven de werkstappen en de redenering bewaard na een herstart (database V70 `conversation_turns`).
+
+## Gebouwd in B273: afbeeldingen maken in het gesprek
+
+- ARIA → Creative Director → `studio.afbeelding` (bestaand). Nieuw: `studio_jobs.work_id` (V69) en `images` in de
+  gespreksweergave. Het gesprek toont wachtrij, voortgang, het beeld zelf of een eerlijke mislukking.
+- Test: `beelden_van_het_team_verschijnen_in_het_eigen_gesprek` (kern), `ChatImages.test.tsx` (scherm).
 
 ## Acceptatiecriteria (alleen meetellen met een slagende test)
 

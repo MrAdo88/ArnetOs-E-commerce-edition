@@ -16,6 +16,17 @@ Legenda: ✅ klaar · 🔄 bezig · ⏳ nog niet gestart · ⛔ geblokkeerd
 | 9 | Software per editie | 🔄 software-inventaris ✅ (`docs/SOFTWARE-INVENTARIS.md`) · 9A gratis extra programma's + aanbevolen apps ✅ (Education installatie-getest; Media gebouwd) |
 | 10 | Growth Commander (zichtbaarheid en groei) | 🔄 10.1 MVP, adviseursstand ✅ (`docs/GROWTH-COMMANDER.md`) · 10.2 content en plaatsen (YouTube) ✅ code, echte plaatsing wacht op Google Cloud-project · 10.3 meten (GA4, Search Console) en Meta pauzeren met stop-loss ✅ code, echte koppeling wacht op sleutels · 10.4 experimenten, trendradar, geplande analyses en Adviseur/Geassisteerd/Autopilot ✅ code, autopilot-upload wacht op YouTube-koppeling · 10.5 TikTok en Pinterest plaatsen, groeigeheugen, playbooks ✅ code (echte plaatsing wacht op de apps van de founder; Google Ads uitgesteld) |
 
+## Werkstappen blijven bewaard (B274) (23-11)
+
+- ✅ Bij elk antwoord blijven de stappen ("Klaar in 6 s · 5 stappen") en de redenering van het model bewaard, ook na het herstarten van de app.
+- ✅ Een antwoord terugzetten of het gesprek wissen haalt de bewaarde stappen mee weg.
+
+## Afbeeldingen maken in de chat (B273) (23-11)
+
+- ✅ Vraag ARIA om een afbeelding, poster, logo of tekening: de Creative Director maakt hem in de Creative Studio.
+- ✅ In het gesprek zie je de echte voortgang (wachtrij, "Afbeelding maken… 40%") en daarna het beeld zelf; mislukt staat er eerlijk met de reden.
+- ⏳ Founder: testen op eigen pc; daarvoor moeten de AI-motor en een beeldmodel in Studio → Modellen gedownload zijn (grote download, eigen keuze).
+
 ## Dashboard opnieuw ingedeeld (B267) (23-11)
 
 - ✅ De grote chat (Sessies) staat op het dashboard waar het neurale web stond.

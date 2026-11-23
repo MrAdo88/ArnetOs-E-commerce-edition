@@ -46,6 +46,7 @@ import {
   arnetLlmFit,
 } from "./rules";
 import type {
+  AssistantTurn,
   ComputerBackup,
   AiModelUsage,
   AriaPageState,
@@ -1847,6 +1848,24 @@ export function createMockBackend(
     creative.jobs.push(job);
     return job;
   };
+  // B273: Studio-opdrachten uit een gesprek (opdracht → werk), zoals `studio_jobs.work_id` in de kern.
+  const chatJobs = new Map<number, number>();
+  const convTurns = new Map<number, AssistantTurn>();
+  const chatImages = (conversationId: number) =>
+    [...chatJobs].flatMap(([jobId, workId]) => {
+      const link = convWork.find((x) => x.conversation_id === conversationId && x.work_id === workId);
+      const j = creative.jobs.find((x) => x.id === jobId);
+      if (!link || !j) return [];
+      // Demo-"werker": elke keer kijken schiet hij een stuk op; daarna een voorbeeldresultaat (geen echt beeld).
+      if (j.state === "bezig") {
+        j.progress = Math.min(1, j.progress + 0.3);
+        if (j.progress >= 1) {
+          j.state = "wachtrij";
+          creativeTick();
+        }
+      }
+      return [{ job_id: j.id, work_id: workId, message_id: link.message_id, kind: j.kind, prompt: String(j.params.prompt ?? ""), state: j.state, progress: j.progress, message: j.message, outputs: [...j.outputs] }];
+    });
   // Demo-"werker": rondt wachtende opdrachten af bij het opvragen van de lijst.
   const creativeTick = () => {
     for (const j of creative.jobs.filter((x) => x.state === "wachtrij")) {
@@ -7041,6 +7060,14 @@ export function createMockBackend(
       const userMsg = add("gebruiker", t);
       for (const a of staged) Object.assign(a!, { conversation_id: conv.id, message_id: userMsg });
       // Werkstappen zoals de kern ze meldt (B263); de demo zegt eerlijk dat er geen echte AI draait.
+      // B274: de kern bewaart de werkstappen bij het antwoord; de demo doet hetzelfde.
+      const turnStart = Date.now();
+      const recorded: { kind: string; detail: string; at: number }[] = [];
+      const shownStage = onStage;
+      onStage = (kind, detail) => {
+        recorded.push({ kind, detail, at: Date.now() - turnStart });
+        shownStage?.(kind, detail);
+      };
       if (staged.length) onStage?.("bijlagen", `${staged.length} bijlage(n) gelezen`);
       onStage?.("gegevens", "Cijfers en stand uit ARNET erbij gepakt");
       onStage?.("verbinden", "Demo · geen echte AI");
@@ -7052,7 +7079,8 @@ export function createMockBackend(
       }
       const lower = t.toLowerCase();
       const wantsWork = /\b(maak|schrijf|onderzoek|zoek uit|plan|stel .* op)\b/.test(lower);
-      const who = speaker ? speaker.id : lower.includes("factu") ? "facturatie" : lower.includes("campagne") || lower.includes("marketing") ? "marketing" : "ceo";
+      const wantsImage = /afbeelding|poster|logo|plaatje|tekening|illustratie/.test(lower);
+      const who = speaker ? speaker.id : wantsImage ? "creative" : lower.includes("factu") ? "facturatie" : lower.includes("campagne") || lower.includes("marketing") ? "marketing" : "ceo";
       let answer: string;
       const started: number[] = [];
       if (wantsWork && who !== "ceo") {
@@ -7060,6 +7088,8 @@ export function createMockBackend(
         const item = workItems.find((x) => x.id === w.id)!;
         item.created_by = "assistent";
         started.push(w.id);
+        // B273: de Creative Director zet een beeld in de Studio-wachtrij; het gesprek toont de voortgang.
+        if (who === "creative") chatJobs.set(creativeJob({ kind: "afbeelding", model_id: "z_image_turbo", params: { prompt: t, count: 1 }, state: "bezig", progress: 0.1, created_by: "creative" }).id, w.id);
         answer = `Ik heb ${w.agent_name} aan het werk gezet. Zodra er een uitkomst is, meld ik me hier.\n\n(Demo: hier draait geen echte AI.)`;
       } else if (lower.includes("verkoop") || lower.includes("omzet")) {
         answer = "In de demo staan alleen voorbeeldbestellingen, dus ik geef je geen echte cijfers.\n\nIn de app reken ik je verkoop uit met je eigen gegevens en leg ik in gewone taal uit wat opvalt.";
@@ -7080,6 +7110,7 @@ export function createMockBackend(
         if (item) onStage?.("team", `${item.agent_name} aan het werk gezet`);
       }
       const mid = add("assistent", answer);
+      convTurns.set(mid, { message_id: mid, stages: recorded.filter((r) => r.kind !== "redenering"), thinking: "", ms: Date.now() - turnStart });
       for (const w of started) convWork.push({ conversation_id: conv.id, message_id: mid, work_id: w, reported: 0 });
       append("Vraag beantwoord", `gesprek #${conv.id}: "${t.slice(0, 120)}"`, "assistent");
       return api.assistantView(conv.id);
@@ -7098,6 +7129,8 @@ export function createMockBackend(
           return w ? [{ work_id: w.id, message_id: x.message_id, agent_id: w.agent_id, agent_name: w.agent_name, title: w.title, state: w.state, reported: x.reported ?? 0 }] : [];
         }),
         attachments: convAttachments.filter((a) => a.conversation_id === id).map(({ text: _t, conversation_id: _c, ...a }) => ({ ...a })),
+        images: chatImages(id),
+        turns: convMessages.filter((m) => m.conversation_id === id && convTurns.has(m.id)).map((m) => ({ ...convTurns.get(m.id)! })),
       };
     },
     async assistantDelete(id) {
