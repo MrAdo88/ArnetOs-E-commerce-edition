@@ -1,6 +1,6 @@
 # ARNET-modellen: voortgang
 
-**Eerst lezen bij elke sessie over de eigen modellen.** Bijgewerkt: 2026-11-23 (B265, B269, B270).
+**Eerst lezen bij elke sessie over de eigen modellen.** Bijgewerkt: 2026-11-23 (B265, B269, B270, B271).
 
 ## Wat het is (eerlijke definitie)
 
@@ -36,7 +36,7 @@ De rollen worden nu gevuld met **bestaande open modellen** die de gebruiker zelf
 | 1 | Router: rollen klein/midden/groot, lokaal eerst, nooit stil naar betaald | ✅ gebouwd, getest tegen nagebootste diensten én met echte lokale modellen in de cloudomgeving (23-11); nog niet in de echte app |
 | 2 | Eén keten: product → beeld bewerkt → beschrijving → concept in Shopify dev-store | ✅ gebouwd en getest tegen nagebootste diensten (23-11, B269); echte proef (Studio-motor, dev-store) staat open |
 | 3 | Elke opdracht vastleggen (doel, plan, gereedschap, rechten, uitkomst, controle), zonder geheimen of persoonsgegevens | ✅ gebouwd en getest (23-11, B270); nog niet in de echte app |
-| 4 | Metingen per vakgebied (100+ echte taken; werkt het én is het vakwerk) | open |
+| 4 | Metingen per vakgebied (100+ echte taken; werkt het én is het vakwerk) | 🔄 eerste stap gebouwd (23-11, B271): 20 zelf opgestelde taken voor e-commerce, meetfunctie, nulmeting. Open: beoordeling door de founder, uitbreiden naar 100+ echte taken, oordeel over vakwerk, andere vakgebieden |
 | 5 | Kennisbibliotheek voor feiten die veranderen (regels van platforms, advertenties, belasting) | open |
 | 6 | Dunky v0.1: basismodellen vergelijken, winnaar bijtrainen op gratis GPU, alleen uitbrengen als hij beter is | open |
 | 7 | The Mule en Dark Horse | open; pas na akkoord op budget |
@@ -151,6 +151,36 @@ de keten met een echt taalmodel; in de echte app.
 training geweigerd zonder toestemming, alleen afgeronde opdrachten) en schermtests (knop, vinkje).
 **Niet getest:** in de echte app; met verslagen van echte opdrachten met een echt taalmodel.
 
+## Fase 4: eerste stap (B271)
+
+- **Takenset** `crates/arnet-core/data/metingen/e-commerce.json`: 20 taken met een voorbeeldantwoord.
+  10 × productbeschrijving uit opgegeven kenmerken, 5 × klantbericht doorsturen (bestelstatus, retour,
+  productvraag, klacht, betaling), 5 × het juiste winkelgereedschap kiezen met de juiste invoer.
+- **Meetfunctie** `meting.rs`, twee cijfers per taak:
+  - *uitvoering*: juiste keuze / geldige JSON met het goede gereedschap / een tekst over dit product, binnen
+    120 woorden, zonder eigenschappen die niet zijn opgegeven;
+  - *kwaliteit (regels)*, 0–1: aandeel genoemde kenmerken of goede velden. Verzonnen eigenschap = 0.
+- De set controleert zichzelf: elk voorbeeldantwoord moet de volle score halen (dat ving bij het opstellen
+  drie fouten in mijn eigen voorbeeldantwoorden).
+- **Draaien met echte modellen:** `ARNET_METING_MODELLEN=model1,model2 cargo test --test arnet_meting -- --ignored --nocapture`.
+
+**Nulmeting 23-11** (cloudomgeving, alleen processor; volledig in `docs/metingen/e-commerce-20261123.md`):
+
+| Model | Beschrijving: uitgevoerd / kwaliteit | Doorsturen | Gereedschap | Alles uitgevoerd |
+|---|---|---|---|---|
+| `smollm2:135m` | 0 van 10 / 0,12 | 0 van 5 | 0 van 5 | 0 van 20 |
+| `qwen2.5:0.5b` | 10 van 10 / 0,89 | 0 van 5 | 0 van 5 | 10 van 20 |
+
+Wat dit zegt: deze mini-modellen kunnen kenmerken naschrijven, maar niet doorsturen of gereedschap kiezen, en
+dat is precies het werk van Dunky. Wat dit **niet** zegt: iets over modellen van 1,5B–7B (niet gemeten).
+
+**Wat de meting nog niet kan (eerlijk)**
+- De taken zijn door Claude opgesteld, niet uit echte klantvragen, en nog niet door de founder beoordeeld.
+- 20 taken is geen 100+. Eén goed of fout antwoord verschuift een cijfer met 10–20 procentpunt.
+- "Kwaliteit" is volledigheid. Het 0,5B-model haalt 0,89 met zinnen als "Deep pot is een zwart, inhoud 0,8
+  liter, gietijzer": compleet, maar geen vakwerk. Een oordeel over stijl (mens of beoordelend model) ontbreekt.
+- Alleen losse modelvragen; de keten met gereedschap en goedkeuringen wordt hier niet gemeten.
+
 ## Hardware
 
 - Computer van de founder: 16 GB geheugen, 8 GB videogeheugen. Genoeg om modellen tot ±7–8 miljard parameters
@@ -168,5 +198,6 @@ training geweigerd zonder toestemming, alleen afgeronde opdrachten) en schermtes
 ## Volgende stap
 
 1. Echte proef van fase 2 en 3 op de eigen pc met de dev-store `arnet-test`, na een release.
-2. Fase 4 (wacht op akkoord): metingen per vakgebied. Eerst klein: één vakgebied (e-commerce), een vaste set
-   taken met voorbeeldantwoorden, en twee scores per taak: werkte het, en is het vakwerk.
+2. Fase 4 vervolg: de founder beoordeelt de 20 taken en voorbeeldantwoorden; daarna de meting draaien op de pc
+   van de founder met modellen van 1,5B, 3B en 7B (kandidaten voor Dunky), en de set uitbreiden.
+3. Een oordeel over vakwerk toevoegen (beoordelend model of mens) naast de vaste regels.
