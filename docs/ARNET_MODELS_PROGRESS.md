@@ -1,6 +1,6 @@
 # ARNET-modellen: voortgang
 
-**Eerst lezen bij elke sessie over de eigen modellen.** Bijgewerkt: 2026-11-23 (B265).
+**Eerst lezen bij elke sessie over de eigen modellen.** Bijgewerkt: 2026-11-23 (B265, B269).
 
 ## Wat het is (eerlijke definitie)
 
@@ -34,7 +34,7 @@ De rollen worden nu gevuld met **bestaande open modellen** die de gebruiker zelf
 |---|---|---|
 | 0 | Audit (alleen lezen) | ✅ 23-11 |
 | 1 | Router: rollen klein/midden/groot, lokaal eerst, nooit stil naar betaald | ✅ gebouwd, getest tegen nagebootste diensten én met echte lokale modellen in de cloudomgeving (23-11); nog niet in de echte app |
-| 2 | Eén keten: product → beeld bewerkt → beschrijving → concept in Shopify dev-store | open |
+| 2 | Eén keten: product → beeld bewerkt → beschrijving → concept in Shopify dev-store | ✅ gebouwd en getest tegen nagebootste diensten (23-11, B269); echte proef (Studio-motor, dev-store) staat open |
 | 3 | Elke opdracht vastleggen (doel, plan, gereedschap, rechten, uitkomst, controle), zonder geheimen of persoonsgegevens | open |
 | 4 | Metingen per vakgebied (100+ echte taken; werkt het én is het vakwerk) | open |
 | 5 | Kennisbibliotheek voor feiten die veranderen (regels van platforms, advertenties, belasting) | open |
@@ -82,6 +82,41 @@ een model dat er wel staat, met eerlijke reden; "alleen gratis AI op deze comput
 
 **Niet getest:** in de echte app op Windows/macOS; met modellen van bruikbare grootte (7B) op de pc van de founder.
 
+## Fase 2: wat is gebouwd (B269)
+
+De keten als ingebouwde werkstroom **"Product als concept in Shopify"** (Taken → Task Commander → werkstromen).
+Je vult in: product, foto (volledig pad), kenmerken, prijs.
+
+| Stap | Agent | Wat | Gereedschap |
+|---|---|---|---|
+| 1 | Creative Director | Foto bewerken (opschalen), origineel blijft staan | `studio.foto_bewerken`, `studio.opdracht` (nieuw) |
+| 2 | Marketing | Titel, beschrijving, labels; alleen uit de opgegeven kenmerken | AI |
+| 3 | Shopify-agent | Voorstel "product als concept"; wacht op goedkeuring | `shopify.product_concept` (uitgebreid) |
+
+- **Foto bewerken** vraagt altijd goedkeuring (zoals elk Studio-werk) en vraagt een geïnstalleerde Studio-motor
+  met model. "Productfoto" (nette achtergrond) kan details van het product veranderen: altijd laten nakijken.
+- **Foto vanaf de computer naar Shopify:** alleen uit een vrijgegeven map of de Studio-map, hooguit 20 MB. De
+  goedkeuring noemt het bestand. Pas na "ja" gaat het bestand naar Shopify; mislukt de upload, dan komt er geen product.
+- **Eén recht erbij (keuze founder, 23-11):** de Shopify-agent heeft standaard nu ook "apps: schrijven", zodat hij
+  zelf het concept kan klaarzetten. Dat recht geeft alleen voorstellen die op goedkeuring wachten (ook een bericht
+  naar een webhook). Heb je de rechten van de Shopify-agent ooit zelf aangepast en opgeslagen, zet dit recht dan
+  aan bij Agents → Instellingen → Rechten.
+
+**Actieniveaus (L0–L4) in deze keten:** beschrijving schrijven = L2 (concept); foto bewerken = L3 (lokaal, met
+goedkeuring); concept naar Shopify = L4 (schrijft buiten ARNET, alleen na goedkeuring, hooguit één keer).
+Publiceren zit niet in de keten.
+
+**Bekende beperkingen**
+- Een Studio-opdracht loopt op de achtergrond. Is de bewerkte foto nog niet klaar als stap 1 de stand opvraagt,
+  dan gaat de keten verder met de originele foto en zegt dat erbij. Wachten op de Studio is nog niet gebouwd.
+- Of een taalmodel de drie stappen goed uitvoert, hangt van het model af; dat meten we in fase 4.
+
+**Getest (nagebootste diensten):** padcontrole en goedkeuring van `studio.foto_bewerken`; upload naar Shopify
+(volgorde, kopregels, geen winkelsleutel naar het uploadadres, mislukte upload = geen product, onveilig
+uploadadres geweigerd); de werkstroom (velden, rechten per stap, volgorde).
+**Niet getest:** een echte fotobewerking (vraagt Studio-motor en grafische kaart); de echte Shopify dev-store;
+de keten met een echt taalmodel; in de echte app.
+
 ## Hardware
 
 - Computer van de founder: 16 GB geheugen, 8 GB videogeheugen. Genoeg om modellen tot ±7–8 miljard parameters
@@ -94,9 +129,10 @@ een model dat er wel staat, met eerlijke reden; "alleen gratis AI op deze comput
 |---|---|---|
 | GitHub Actions draait niet (betaling) | Controles alleen lokaal; samenvoegen met akkoord | Founder |
 | Geen gratis GPU-account (Kaggle/Colab) | Nodig vanaf fase 6 | Founder, later |
-| Geen echte winkel in de testomgeving | Fase 2 eerst tegen nagebootste Shopify | Founder: testproducten in dev-store `arnet-test` |
+| Geen echte winkel en geen Studio-motor in de testomgeving | Fase 2 alleen bewezen tegen nagebootste diensten | Founder: proef op de eigen pc met dev-store `arnet-test` |
 
 ## Volgende stap
 
-Fase 2 (wacht op akkoord): één keten product → beeld → beschrijving → concept in de Shopify dev-store, als
-vaardigheid op de bestaande takenmotor. Eerst uitzoeken: productfoto bewerken en een lokale foto bij Shopify krijgen.
+1. Echte proef van fase 2 op de dev-store `arnet-test` (founder keurt elke actie goed), na een release.
+2. Fase 3 (wacht op akkoord): elke opdracht vastleggen als één exporteerbaar verslag, zonder geheimen of
+   persoonsgegevens, met een toestemmingsvinkje "mag voor training gebruikt worden".

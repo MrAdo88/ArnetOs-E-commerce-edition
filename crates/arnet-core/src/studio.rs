@@ -170,6 +170,24 @@ fn check_input_file(path: &str, what: &str) -> Result<PathBuf, String> {
     Ok(p)
 }
 
+/// Een foto die een agent mag gebruiken (bewerken, of meesturen naar een winkel): het bestand staat in een
+/// map die de gebruiker heeft vrijgegeven (`computer.rs`) of in de Studio-map (eigen resultaten), en is een
+/// PNG, JPG of WebP van hooguit 50 MB. Zo kan een agent nooit een willekeurig bestand van de computer pakken.
+pub fn allowed_image(paths: &Paths, settings: &Settings, raw: &str) -> Result<PathBuf, String> {
+    let real = match crate::computer::readable_file(&crate::computer::live(paths, settings).0, raw) {
+        Ok(f) => f,
+        Err(e) => {
+            let own = output_dir(settings).canonicalize().ok();
+            let real = std::path::Path::new(raw.trim()).canonicalize().ok().filter(|r| r.is_file() && !raw.contains(".."));
+            match (own, real) {
+                (Some(dir), Some(r)) if r.starts_with(&dir) => r,
+                _ => return Err(format!("Foto: {e}")),
+            }
+        }
+    };
+    check_input_file(&real.to_string_lossy(), "Foto")
+}
+
 /// Controleert een opdracht voordat hij in de wachtrij komt.
 pub fn validate(kind: &str, m: &Model, p: &GenParams) -> Result<(), String> {
     let needs_prompt = kind != "opschalen";

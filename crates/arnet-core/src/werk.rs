@@ -126,7 +126,7 @@ pub fn tool_profiles() -> Vec<ToolProfile> {
     TOOLS.iter().map(profile).collect()
 }
 
-pub const TOOLS: [Tool; 80] = [
+pub const TOOLS: [Tool; 82] = [
     Tool {
         id: "computer.bedienen",
         category: "bestanden",
@@ -295,7 +295,7 @@ pub const TOOLS: [Tool; 80] = [
         category: "apps",
         op: "schrijven",
         description: "Een voorstel maken om een product als CONCEPT in de Shopify-winkel te zetten (pas na goedkeuring; klanten zien het niet tot de gebruiker het zelf publiceert)",
-        input: r#"{"titel": "Zomershirt", "beschrijving": "korte productbeschrijving", "prijs": "19,95", "fotos": ["https://..."], "labels": ["zomer"]}"#,
+        input: r#"{"titel": "Zomershirt", "beschrijving": "korte productbeschrijving", "prijs": "19,95", "fotos": ["https://... of /volledig/pad/foto.jpg in een vrijgegeven map of de Studio-map"], "labels": ["zomer"]}"#,
     },
     // B204: bestaande producten aanpassen via de Business Action Orchestrator. Gecontroleerd vooraf en
     // achteraf; zonder routineregel van de gebruiker wacht het op goedkeuring.
@@ -682,6 +682,21 @@ pub const TOOLS: [Tool; 80] = [
         op: "uitvoeren",
         description: "Een afbeelding laten maken in de Creative Studio (lokaal; alleen met een geïnstalleerd model)",
         input: r#"{"model": "z_image_turbo", "prompt": "Engelse beschrijving", "stijl": "product", "project": "optioneel"}"#,
+    },
+    // ARNET-modellen fase 2: een bestaande foto bewerken (schakel "foto bewerkt" van de productketen).
+    Tool {
+        id: "studio.foto_bewerken",
+        category: "bestanden",
+        op: "uitvoeren",
+        description: "Een bestaande foto bewerken in de Creative Studio (lokaal; alleen met een geïnstalleerd model): \"opschalen\" (groter en scherper, zelfde beeld) of \"productfoto\" (nette studio-achtergrond; kan details van het product veranderen, dus altijd laten nakijken). De foto staat in een vrijgegeven map of in de Studio-map; het origineel blijft ongewijzigd",
+        input: r#"{"foto": "/volledig/pad/naar/foto.jpg", "bewerking": "opschalen", "project": "optioneel"}"#,
+    },
+    Tool {
+        id: "studio.opdracht",
+        category: "bestanden",
+        op: "lezen",
+        description: "De stand van een Studio-opdracht (wachtrij, bezig, klaar, mislukt) en, als hij klaar is, het volledige pad van het resultaat",
+        input: r#"{"opdracht": 12}"#,
     },
     Tool {
         id: "studio.video",
@@ -2708,11 +2723,45 @@ fn run_tool_inner(conn: &Connection, paths: &Paths, settings: &Settings, endpoin
             crate::studio::create(conn, paths, settings, kind, text(input, "model"), &p, project, None, &item.agent_id)
                 .map(|j| format!("Studio-opdracht #{} staat in de wachtrij ({kind}); het resultaat verschijnt in Studio → Bibliotheek. Nog niet klaar.", j.id))
         }
+        "studio.opdracht" => {
+            let id = input["opdracht"].as_i64().or_else(|| input["opdracht"].as_str().and_then(|t| t.trim().trim_start_matches('#').parse().ok())).ok_or("Geef het nummer van de Studio-opdracht")?;
+            let j = crate::studio::get(conn, id).map_err(|_| format!("Studio-opdracht #{id} bestaat niet"))?;
+            Ok(match (j.state.as_str(), j.outputs.is_empty()) {
+                ("klaar", false) => format!("Studio-opdracht #{id} is klaar. Resultaat: {}", j.outputs.join(", ")),
+                ("klaar", true) => format!("Studio-opdracht #{id} is klaar, maar er is geen bestand: gebruik het niet"),
+                ("mislukt", _) => format!("Studio-opdracht #{id} is mislukt: {}. Er is geen resultaat", j.message),
+                (state, _) => format!("Studio-opdracht #{id} is nog niet klaar ({state}). Er is nog geen resultaat"),
+            })
+        }
+        "studio.foto_bewerken" => {
+            let (kind, model, p) = photo_edit(paths, settings, input)?;
+            let project = if text(input, "project").is_empty() { None } else { Some(studio_project(conn, paths, text(input, "project"), &item.agent_id)?) };
+            let note = if kind == "opschalen" { "" } else { " Let op: deze bewerking kan details van het product veranderen; laat de gebruiker het resultaat nakijken voordat het in een winkel komt." };
+            crate::studio::create(conn, paths, settings, kind, &model, &p, project, None, &item.agent_id)
+                .map(|j| format!("Studio-opdracht #{} staat in de wachtrij ({}); het resultaat verschijnt in Studio → Bibliotheek, het origineel blijft ongewijzigd. Nog niet klaar.{note}", j.id, text(input, "bewerking")))
+        }
         _ => Err("Onbekend gereedschap".into()),
     }?;
     append_log(paths, &item.agent_name, "Gereedschap gebruikt", &format!("#{} {name}: {}", item.id, shorten(&out, 200)))?;
     let _ = klantenservice::AGENT_ID; // (klantmail-concepten lopen via de klantenservice-agent)
     Ok(out)
+}
+
+/// `studio.foto_bewerken`: van de invoer van een agent naar een Studio-opdracht (soort, model, instellingen).
+/// De foto moet in een vrijgegeven map of in de Studio-map staan (`studio::allowed_image`).
+pub(crate) fn photo_edit(paths: &Paths, settings: &Settings, input: &Value) -> Result<(&'static str, String, crate::studio::GenParams), String> {
+    let foto = crate::studio::allowed_image(paths, settings, text(input, "foto"))?;
+    let init_image = Some(foto.to_string_lossy().into_owned());
+    match text(input, "bewerking") {
+        "opschalen" => Ok(("opschalen", "realesrgan_x4".into(), crate::studio::GenParams { init_image, preset: "midden".into(), count: 1, ..Default::default() })),
+        "productfoto" => {
+            let model = if text(input, "model").is_empty() { "sdxl" } else { text(input, "model") };
+            let prompt = if text(input, "prompt").is_empty() { "the same product, unchanged shape, colors and details" } else { text(input, "prompt") };
+            // Lage sterkte: het product zelf zo veel mogelijk laten staan.
+            Ok(("afbeelding", model.into(), crate::studio::GenParams { prompt: prompt.into(), style: "product".into(), init_image, strength: Some(0.35), preset: "midden".into(), count: 1, ..Default::default() }))
+        }
+        _ => Err("Bewerking: kies \"opschalen\" of \"productfoto\"".into()),
+    }
 }
 
 /// Studio-project op naam (of nieuw, als het nog niet bestaat).
@@ -4098,6 +4147,55 @@ mod tests {
         println!("Tests in de werkkopie geslaagd: {geslaagd}; origineel ongewijzigd: {}", std::fs::read_to_string(proj.join("src/lib.rs")).unwrap() == buggy);
         assert_eq!(std::fs::read_to_string(proj.join("src/lib.rs")).unwrap(), buggy, "origineel blijft altijd ongewijzigd");
         assert!(geslaagd, "het echte model kreeg de reparatie niet getest-groen (zie de stappen hierboven)");
+    }
+
+    #[test]
+    fn foto_bewerken_alleen_uit_vrijgegeven_map_of_studio_en_altijd_met_goedkeuring() {
+        let (_d, p, conn) = setup();
+        let dir = tempfile::tempdir().unwrap();
+        let (vrij, studio, elders) = (dir.path().join("vrij"), dir.path().join("studio"), dir.path().join("elders"));
+        for d in [&vrij, &studio, &elders] {
+            std::fs::create_dir_all(d).unwrap();
+            std::fs::write(d.join("jas.jpg"), b"jpg").unwrap();
+        }
+        std::fs::write(vrij.join("notitie.txt"), b"tekst").unwrap();
+        let pad = |d: &std::path::Path, n: &str| d.join(n).to_string_lossy().into_owned();
+        // De vrijgegeven mappen komen altijd uit de opgeslagen instellingen (`computer::live`).
+        crate::computer::grant(&p, &vrij.to_string_lossy(), false).unwrap();
+        let s = Settings { studio_output_dir: studio.to_string_lossy().into_owned(), ..Settings::default() };
+        // Opschalen: het opschaalmodel, de foto als invoer, geen beschrijving nodig.
+        let (kind, model, gp) = photo_edit(&p, &s, &json!({"foto": pad(&vrij, "jas.jpg"), "bewerking": "opschalen"})).unwrap();
+        assert_eq!((kind, model.as_str()), ("opschalen", "realesrgan_x4"));
+        assert!(gp.init_image.as_deref().unwrap().ends_with("jas.jpg") && gp.strength.is_none());
+        crate::studio::validate(kind, crate::studio_models::model(&model).unwrap(), &gp).unwrap();
+        // Productfoto: beeld-naar-beeld met lage sterkte en de stijl "product"; ook uit de Studio-map.
+        let (kind, model, gp) = photo_edit(&p, &s, &json!({"foto": pad(&studio, "jas.jpg"), "bewerking": "productfoto"})).unwrap();
+        assert_eq!((kind, model.as_str(), gp.style.as_str(), gp.strength), ("afbeelding", "sdxl", "product", Some(0.35)));
+        crate::studio::validate(kind, crate::studio_models::model(&model).unwrap(), &gp).unwrap();
+        // Een eigen modelkeuze wordt doorgegeven; een onbekend model weigert de Studio zelf (`studio::create`).
+        let (_, model, _) = photo_edit(&p, &s, &json!({"foto": pad(&vrij, "jas.jpg"), "bewerking": "productfoto", "model": "bestaat_niet"})).unwrap();
+        assert!(crate::studio_models::model(&model).is_none());
+        // Buiten de vrijgegeven map en de Studio-map: geweigerd, ook via "..".
+        for foto in [pad(&elders, "jas.jpg"), format!("{}/../elders/jas.jpg", vrij.display()), "jas.jpg".to_string(), pad(&vrij, "bestaat-niet.jpg")] {
+            let e = photo_edit(&p, &s, &json!({"foto": foto, "bewerking": "opschalen"})).unwrap_err();
+            assert!(e.starts_with("Foto:"), "{e}");
+        }
+        // Geen afbeelding: geweigerd.
+        assert!(photo_edit(&p, &s, &json!({"foto": pad(&vrij, "notitie.txt"), "bewerking": "opschalen"})).unwrap_err().contains("PNG, JPG of WebP"));
+        assert!(photo_edit(&p, &s, &json!({"foto": pad(&vrij, "jas.jpg"), "bewerking": "achtergrond_weg"})).unwrap_err().contains("opschalen"));
+        // In een werkstroom: uitvoeren vraagt altijd goedkeuring; er komt niets in de wachtrij.
+        give(&conn, &p, "creative", |c| c.autonomy = 4);
+        let item = create(&conn, &p, &work("creative", "Productfoto", "")).unwrap();
+        let ai_s = ai(vec![json!({"actie": "gereedschap", "naam": "studio.foto_bewerken", "invoer": {"foto": pad(&vrij, "jas.jpg"), "bewerking": "opschalen"}})]);
+        step(&conn, &p, &ai_s, &Endpoints::default()).unwrap();
+        assert_eq!(get(&conn, item.id).unwrap().state, APPROVAL_REQUIRED, "{:?}", steps(&conn, item.id).unwrap().iter().map(|s| s.output.clone()).collect::<Vec<_>>());
+        assert!(crate::studio::list(&conn, 10).unwrap().is_empty(), "nog niets in de wachtrij");
+        // De stand opvragen: een onbekende opdracht is een fout, geen verzonnen resultaat.
+        let lees = WorkItem { ..get(&conn, item.id).unwrap() };
+        let e = run_tool(&conn, &p, &ai_s, &Endpoints::default(), &lees, "studio.opdracht", &json!({"opdracht": 999})).unwrap_err();
+        assert!(e.contains("bestaat niet"), "{e}");
+        let pr = profile(TOOLS.iter().find(|t| t.id == "studio.foto_bewerken").unwrap());
+        assert_eq!((pr.risk, pr.external_write), ("midden", false));
     }
 
     #[test]

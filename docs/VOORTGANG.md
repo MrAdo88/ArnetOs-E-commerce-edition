@@ -27,6 +27,9 @@ Legenda: ✅ klaar · 🔄 bezig · ⏳ nog niet gestart · ⛔ geblokkeerd
 - Fase 0 (audit, alleen lezen) en fase 1 (rollen klein/midden/groot in de bestaande modelkeuze) gedaan.
   Stand, wat getest is en wat niet, blokkades en de volgende stap: [`ARNET_MODELS_PROGRESS.md`](ARNET_MODELS_PROGRESS.md).
 - Er is nog **geen** eigen model getraind; de rollen worden gevuld met bestaande open modellen.
+- Fase 2 (B269): de productketen is gebouwd en getest tegen een nagebootste Shopify: foto bewerken, foto vanaf de
+  computer naar Shopify (na goedkeuring) en de werkstroom "Product als concept in Shopify". Nog niet getest met
+  een echte Studio-motor of de echte dev-store.
 
 ## Universal Agent Workspace: sessies (B263) (23-11)
 
