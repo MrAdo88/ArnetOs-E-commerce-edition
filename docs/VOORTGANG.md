@@ -22,6 +22,11 @@ Legenda: ✅ klaar · 🔄 bezig · ⏳ nog niet gestart · ⛔ geblokkeerd
 - ✅ Rechterbalk rustig: compacte ARIA-kop, nieuwe stem-visualizer (groen/paars), het neurale web en het team; geen tweede chat op het dashboard.
 - ✅ Spraak en Live-Shell-opdrachten gaan op het dashboard naar de grote chat; op andere pagina's naar het ingeklapte gesprek in de balk.
 - ⏳ Founder: testen met een echte microfoon (de visualizer is alleen met nagebootst geluid getest).
+## ARNET-modellen: audit en rollen in de modelkeuze (B265) (23-11)
+
+- Fase 0 (audit, alleen lezen) en fase 1 (rollen klein/midden/groot in de bestaande modelkeuze) gedaan.
+  Stand, wat getest is en wat niet, blokkades en de volgende stap: [`ARNET_MODELS_PROGRESS.md`](ARNET_MODELS_PROGRESS.md).
+- Er is nog **geen** eigen model getraind; de rollen worden gevuld met bestaande open modellen.
 
 ## Universal Agent Workspace: sessies (B263) (23-11)
 

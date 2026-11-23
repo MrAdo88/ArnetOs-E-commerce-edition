@@ -983,6 +983,9 @@ export function createMockBackend(
     ollama_url: "http://localhost:11434",
     autonomous_reasoning_local: false,
     ai_local_only: false,
+    ai_rol_klein: "",
+    ai_rol_midden: "",
+    ai_rol_groot: "",
     ai_compat_url: "",
     supabase_url: "",
     proxy_url: "",
@@ -2084,6 +2087,10 @@ export function createMockBackend(
       if (next.whatsapp_phone && !/^\+\d{8,15}$/.test(next.whatsapp_phone.replace(/[\s()-]/g, ""))) {
         throw "WhatsApp-nummer moet beginnen met + en de landcode, bijv. +31612345678";
       }
+      // Zelfde regel als Settings::validate (modelkeuze::geldige_rolnaam).
+      if ([next.ai_rol_klein, next.ai_rol_midden, next.ai_rol_groot].some((m) => (m ?? "").length > 100 || /\s/.test(m ?? ""))) {
+        throw "Een model voor een rol (klein, midden, groot) heeft geen spaties en is hooguit 100 tekens";
+      }
       // Zelfde regel als store::save_settings_locked: een model hoort bij één aanbieder (CORE-004).
       if (next.ai_provider !== settings.ai_provider && next.ai_model === settings.ai_model && next.ai_model.trim()) next = { ...next, ai_model: "" };
       const changes: string[] = [];
@@ -2091,6 +2098,9 @@ export function createMockBackend(
         changes.push(`AI-aanbieder: ${settings.ai_provider} → ${next.ai_provider}`);
       if (next.ai_model !== settings.ai_model)
         changes.push(`AI-model: ${settings.ai_model || "(leeg)"} → ${next.ai_model || "(leeg)"}`);
+      for (const [key, label] of [["ai_rol_klein", "klein"], ["ai_rol_midden", "midden"], ["ai_rol_groot", "groot"]] as const) {
+        if ((next[key] ?? "") !== (settings[key] ?? "")) changes.push(`Model voor rol ${label}: ${settings[key] || "(leeg)"} → ${next[key] || "(leeg)"}`);
+      }
       if (next.demo_mode !== settings.demo_mode)
         changes.push(`Demo-modus: ${settings.demo_mode ? "aan" : "uit"} → ${next.demo_mode ? "aan" : "uit"}`);
       if (next.ollama_url !== settings.ollama_url)
