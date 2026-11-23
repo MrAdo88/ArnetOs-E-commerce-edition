@@ -776,6 +776,18 @@ jobs:
             de startwizard slaat de lege stap "Account" over en zet een foutmelding bij het veld. Getest met tests op
             Linux; de computertoegang is nog niet getest op Windows of Mac en nog niet met een echt AI-model.
 
+            v0.24.32: herstel en uitbreiding van de computertoegang, en de nieuwe pagina Sessies. Hersteld: in
+            0.24.31 werd "Wijzigen toestaan" aan- of uitzetten bij een map die al was vrijgegeven niet bewaard (het
+            scherm toonde de nieuwe stand, ARNET hield de oude). Nieuw: heeft een agent een map nodig, dan vraagt hij
+            dat zelf en verschijnt de vraag boven het gesprek met ARIA, met de map, het niveau, wat het betekent en
+            hoe je het terugdraait; jij tikt op Goedkeuren of Afwijzen. Ook de goedkeuringen voor het wijzigen van een
+            bestand en het draaien van een programma staan daar. Computertoegang is een eigen blok bij Instellingen →
+            AI & Agents. Agents kunnen via de computertoegang ook de tekst uit PDF, Word en Excel lezen (PDF alleen
+            waar pdftotext staat). Verder de pagina Sessies: gesprekken als losse sessies met zoeken, vastpinnen,
+            archiveren, bijlagen, een eigen AI-model per sessie, stoppen, en de echte werkstappen bij een antwoord.
+            Getest met tests op Linux; nog niet op Windows of Mac, en het vragen van toegang is nog niet getest met
+            een echt AI-model.
+
             **Let op:** de app is nog niet ondertekend. Windows toont "Onbekende uitgever"
             (kies *Meer info* → *Toch uitvoeren*); macOS zegt "onbekende ontwikkelaar"
             (klik met rechts op de app → *Open*). Linux: `.deb` (Ubuntu/Debian) of `.AppImage`.
