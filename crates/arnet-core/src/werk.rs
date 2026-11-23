@@ -110,6 +110,7 @@ pub fn profile(t: &Tool) -> ToolProfile {
         "winkel.prijs" | "winkel.voorraad" | "winkel.publiceren" => "Na de wijziging opnieuw ophalen uit Shopify, bol.com of WooCommerce en vergelijken",
         "kopie.schrijven" | "kopie.vervangen" => "Verschil van de werkkopie (kopie.verschil) en de tests (kopie.testen)",
         "project.testen" | "kopie.testen" | "vaardigheid.testen" => "De testuitslag zelf (geslaagd of mislukt, met uitvoer)",
+        "computer.opdracht" => "De uitslag van het programma zelf (geslaagd of mislukt met code, en de uitvoer)",
         "kopie.toepassen" => "Nieuwe branch en commit in het project",
         "computer.maken" | "computer.schrijven" | "computer.map" | "computer.verplaatsen" | "computer.kopieren" | "computer.verwijderen" => "Meteen na de wijziging van schijf teruggelezen en vergeleken (inhoud, grootte of aanwezigheid)",
         "git.pushen" => "Branch op origin na het pushen",
@@ -124,7 +125,14 @@ pub fn tool_profiles() -> Vec<ToolProfile> {
     TOOLS.iter().map(profile).collect()
 }
 
-pub const TOOLS: [Tool; 77] = [
+pub const TOOLS: [Tool; 78] = [
+    Tool {
+        id: "computer.opdracht",
+        category: "bestanden",
+        op: "uitvoeren",
+        description: "Een toegestaan programma draaien in een vrijgegeven map (altijd met goedkeuring; alleen git, npm, node, python of cargo in vaste vorm, zonder netwerk; geen vrije opdrachten)",
+        input: r#"{"map": "/volledig/pad/naar/project", "programma": "git", "argumenten": ["status"]}"#,
+    },
     Tool {
         id: "computer.mappen",
         category: "bestanden",
@@ -2600,6 +2608,13 @@ fn run_tool_inner(conn: &Connection, paths: &Paths, settings: &Settings, endpoin
         "kopie.toepassen" => crate::werkkopie::apply_branch(&engineering::projects_dir(settings), &crate::werkkopie::base(paths), text(input, "project"), item.root_id, text(input, "titel")),
         "kopie.testen" => crate::werkkopie::test(&crate::werkkopie::base(paths), text(input, "project"), item.root_id),
         "computer.mappen" => Ok(crate::computer::list_grants(&settings.computer_folders)),
+        "computer.opdracht" => {
+            let args: Vec<String> = input["argumenten"].as_array().map(|a| a.iter().filter_map(|x| x.as_str().map(str::to_string)).collect()).unwrap_or_default();
+            if input["argumenten"].as_array().is_some_and(|a| a.len() != args.len()) {
+                return Err("Elk argument moet tekst zijn".into());
+            }
+            crate::computer::run(&settings.computer_folders, &settings.computer_programs, paths, &item.agent_name, text(input, "map"), text(input, "programma"), &args)
+        }
         "computer.lijst" => crate::computer::list(&settings.computer_folders, text(input, "pad")),
         "computer.lezen" => crate::computer::read(&settings.computer_folders, text(input, "pad"), input["vanaf"].as_u64().unwrap_or(1) as usize, input["regels"].as_u64().unwrap_or(0) as usize),
         "computer.zoeken" => crate::computer::search(&settings.computer_folders, text(input, "pad"), text(input, "tekst")),
@@ -3317,7 +3332,7 @@ mod tests {
         step(&conn, &p, &with_map(ai(vec![json!({"actie": "klaar", "resultaat": "Plan bijgewerkt", "bewijs": ["computer.schrijven"]})]), true), &Endpoints::default()).unwrap();
         assert_eq!(std::fs::read_to_string(map.join("plan.txt")).unwrap(), "nieuwe tekst\n");
         assert!(steps(&conn, item.id).unwrap().iter().any(|s| s.output.contains("Reservekopie van de oude versie")));
-        assert_eq!(std::fs::read_dir(crate::computer::backup_dir(&p)).unwrap().count(), 1);
+        assert_eq!(crate::computer::backups(&p).len(), 1);
         // Afgewezen: er gebeurt niets.
         let nee = create(&conn, &p, &work("eng_backend", "Plan weggooien", "")).unwrap();
         step(&conn, &p, &with_map(ai(vec![json!({"actie": "gereedschap", "naam": "computer.verwijderen", "invoer": {"pad": pad}})]), true), &Endpoints::default()).unwrap();
@@ -3331,6 +3346,42 @@ mod tests {
         step(&conn, &p, &with_map(ai(vec![json!({"actie": "blokkeren", "reden": "mag niet"})]), false), &Endpoints::default()).unwrap();
         assert_eq!(std::fs::read_to_string(map.join("plan.txt")).unwrap(), "nieuwe tekst\n");
         assert!(steps(&conn, ro.id).unwrap().iter().any(|s| s.output.contains("alleen om te lezen")));
+    }
+
+    #[test]
+    fn b261_opdracht_op_de_computer_wacht_altijd_op_goedkeuring_en_weigert_vrije_opdrachten() {
+        let (d, p, conn) = setup();
+        let map = d.path().canonicalize().unwrap().join("project");
+        std::fs::create_dir_all(&map).unwrap();
+        let pad = map.to_string_lossy().into_owned();
+        give(&conn, &p, "eng_qa", |c| c.autonomy = 4);
+        let with = |mut s: Settings, programs: &[&str]| {
+            s.computer_folders = vec![crate::computer::Grant { path: pad.clone(), schrijven: true }];
+            s.computer_programs = programs.iter().map(|x| x.to_string()).collect();
+            s
+        };
+        // Ook een toegestaan programma start niet zonder goedkeuring; de goedkeuring noemt de opdracht en de map.
+        let item = create(&conn, &p, &work("eng_qa", "Stand bekijken", "")).unwrap();
+        step(&conn, &p, &with(ai(vec![json!({"actie": "gereedschap", "naam": "computer.opdracht", "invoer": {"map": pad, "programma": "git", "argumenten": ["status"]}})]), &["git"]), &Endpoints::default()).unwrap();
+        let waiting = get(&conn, item.id).unwrap();
+        assert_eq!(waiting.state, APPROVAL_REQUIRED);
+        let a = approvals::get(&conn, waiting.approval_id.unwrap()).unwrap();
+        assert!(a.detail.contains("computer.opdracht") && a.detail.contains("status") && a.detail.contains("project"), "{}", a.detail);
+        assert!(!std::fs::read_to_string(p.log_file()).unwrap_or_default().contains("Opdracht gestart"));
+        // Een vrije opdracht wordt ook ná goedkeuring geweigerd: de goedkeuring is geen vrijbrief.
+        let vrij = create(&conn, &p, &work("eng_qa", "Opruimen", "")).unwrap();
+        step(&conn, &p, &with(ai(vec![json!({"actie": "gereedschap", "naam": "computer.opdracht", "invoer": {"map": pad, "programma": "bash", "argumenten": ["-c", "rm -rf ."]}})]), &["git"]), &Endpoints::default()).unwrap();
+        approvals::decide(&conn, &p, get(&conn, vrij.id).unwrap().approval_id.unwrap(), true, "gebruiker").unwrap();
+        step(&conn, &p, &with(ai(vec![json!({"actie": "blokkeren", "reden": "mag niet"})]), &["git"]), &Endpoints::default()).unwrap();
+        assert!(steps(&conn, vrij.id).unwrap().iter().any(|s| s.output.contains("staat niet op de lijst")));
+        assert!(map.is_dir());
+        // Niet door de gebruiker toegestaan: ook na goedkeuring start er niets.
+        let uit = create(&conn, &p, &work("eng_qa", "Bouwen", "")).unwrap();
+        step(&conn, &p, &with(ai(vec![json!({"actie": "gereedschap", "naam": "computer.opdracht", "invoer": {"map": pad, "programma": "cargo", "argumenten": ["build"]}})]), &["git"]), &Endpoints::default()).unwrap();
+        approvals::decide(&conn, &p, get(&conn, uit.id).unwrap().approval_id.unwrap(), true, "gebruiker").unwrap();
+        step(&conn, &p, &with(ai(vec![json!({"actie": "blokkeren", "reden": "mag niet"})]), &["git"]), &Endpoints::default()).unwrap();
+        assert!(steps(&conn, uit.id).unwrap().iter().any(|s| s.output.contains("nog niet toegestaan")));
+        assert!(!std::fs::read_to_string(p.log_file()).unwrap_or_default().contains("Opdracht gestart"));
     }
 
     #[test]

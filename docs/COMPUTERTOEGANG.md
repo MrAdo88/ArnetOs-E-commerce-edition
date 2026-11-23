@@ -49,9 +49,9 @@ Bestandstoegang in mappen die de gebruiker vrijgeeft (`crates/arnet-core/src/com
 |---|---|---|
 | 0 | Inventarisatie | gedaan (dit document) |
 | 1 | Lokale dienst, koppeling, sleutel | bestaat al (`arnet-agentd`, MCP met sleutel); niet opnieuw gebouwd |
-| 2 | Bestanden | lezen, zoeken en wijzigen van tekst: gebouwd en getest op Linux. Nog niet: PDF/DOCX/XLSX lezen via dit gereedschap, reservekopie terugzetten met één knop |
-| 3 | Opdrachten uitvoeren | alleen de bestaande vaste testopdrachten. Vrije opdrachten: niet gebouwd |
-| 4 | Toestemming | niveau 0 en 1 gebouwd; niveau 2–4 niet |
+| 2 | Bestanden | lezen, zoeken en wijzigen van tekst: gebouwd en getest op Linux. Reservekopieën terugzetten met één knop: gebouwd (B259). Nog niet: PDF/DOCX/XLSX lezen via dit gereedschap |
+| 3 | Opdrachten uitvoeren | toegestane programma's (git, npm, node, python, cargo) in vaste vorm, in een vrijgegeven map, met goedkeuring per opdracht: gebouwd en getest op Linux (B261). Niet: vrije opdrachten, netwerk, installeren, achtergrondprocessen, afbreken door de gebruiker |
+| 4 | Toestemming | niveau 0, 1 en 2 gebouwd; niveau 3–4 niet |
 | 5 | Scherm, muis, toetsenbord | niet gebouwd |
 | 6 | Programma's en browser bedienen | starten/sluiten bestaat; bedienen niet |
 | 7 | ARIA en SKYTZO | werkt voor agents in ARNET. Nog niet beschikbaar via de MCP-koppeling. SKYTZO staat niet in deze repository |

@@ -46,6 +46,7 @@ import {
   arnetLlmFit,
 } from "./rules";
 import type {
+  ComputerBackup,
   AiModelUsage,
   AriaPageState,
   AriaFoundFile,
@@ -1051,6 +1052,7 @@ export function createMockBackend(
     aria_lezen: true,
     aria_apps_allowed: [],
     computer_folders: [],
+    computer_programs: [],
     aria_opdrachten: true,
     aria_beheren: false,
     weer_plaats: "",
@@ -1322,7 +1324,18 @@ export function createMockBackend(
     return n;
   };
   // Demo: geïnstalleerde programma's en welke er "draaien" (B123).
+  // Zoals computer::PROGRAMS in de kern (B261).
+  const COMPUTER_PROGRAMS: [string, string, string][] = [
+    ["git", "Git (versiebeheer)", "status, diff, log, show, branch, add, commit, checkout, switch, restore, stash, tag, init, merge, rebase, mv, blame"],
+    ["npm", "npm (JavaScript)", "test, run <script>, ls"],
+    ["node", "Node.js", "een script uit de map draaien, --test"],
+    ["python", "Python", "een script uit de map draaien, -m pytest, -m unittest"],
+    ["cargo", "Cargo (Rust)", "build, check, test, clippy, fmt, run, tree"],
+  ];
+  const demoPrograms = () => COMPUTER_PROGRAMS.map(([id, name, commands]) => ({ id, name, commands, allowed: settings.computer_programs.includes(id) }));
   const DEMO_COMPUTER_FOLDERS: [string, string][] = [["Documenten", "/home/demo/Documenten"], ["Bureaublad", "/home/demo/Bureaublad"], ["Downloads", "/home/demo/Downloads"], ["Projecten", "/home/demo/Projecten"]];
+  // Demo: één bewaarde oude versie, zodat het scherm Computertoegang iets terug te zetten heeft.
+  const demoBackups: ComputerBackup[] = [{ name: "20261123-091500000-0-plan.txt", original: "/home/demo/Documenten/plan.txt", made_at: "2026-11-23 09:15 UTC", size: 412 }];
   const DEMO_INSTALLED = [
     { id: "linux:blender", name: "Blender", aliases: ["blender"], project: ["blend"] },
     { id: "linux:gimp", name: "GIMP 2.10", aliases: ["gimp 2.10", "gimp"], project: ["xcf"] },
@@ -2809,7 +2822,7 @@ export function createMockBackend(
     // Computertoegang (B258), zoals computer.rs: alleen volledige paden, niet de persoonlijke map zelf,
     // geen systeem- of sleutelmappen; opnieuw vrijgeven wijzigt het niveau.
     async computerOverview() {
-      return { folders: settings.computer_folders.map((f) => ({ ...f })), suggestions: DEMO_COMPUTER_FOLDERS.map(([n, p]) => [n, p] as [string, string]) };
+      return { folders: settings.computer_folders.map((f) => ({ ...f })), suggestions: DEMO_COMPUTER_FOLDERS.map(([n, p]) => [n, p] as [string, string]), programs: demoPrograms() };
     },
     async computerGrant(path, schrijven) {
       const p = path.trim().replace(/\/+$/, "");
@@ -2830,6 +2843,24 @@ export function createMockBackend(
       if (list.length !== settings.computer_folders.length) append("Map niet meer vrijgegeven voor agents", path, "gebruiker");
       settings = { ...settings, computer_folders: list };
       return list.map((f) => ({ ...f }));
+    },
+    async computerProgram(id, allow) {
+      const p = COMPUTER_PROGRAMS.find(([x]) => x === id);
+      if (!p) throw "Dit programma staat niet op de lijst";
+      const list = settings.computer_programs.filter((x) => x !== id);
+      if (allow) list.push(id);
+      settings = { ...settings, computer_programs: list };
+      append(allow ? "Agents mogen programma draaien" : "Agents mogen programma niet meer draaien", p[1], "gebruiker");
+      return demoPrograms();
+    },
+    async computerBackups() {
+      return demoBackups.map((b) => ({ ...b }));
+    },
+    async computerRestore(name) {
+      const b = demoBackups.find((x) => x.name === name);
+      if (!b) throw "Deze reservekopie bestaat niet (meer)";
+      append("Reservekopie teruggezet op de computer", `${name} → ${b.original}`, "gebruiker");
+      return `Teruggezet en gecontroleerd: ${b.original}`;
     },
     async ariaAllowApp(id, allow) {
       const app = DEMO_INSTALLED.find((a) => a.id === id);

@@ -180,6 +180,9 @@ pub struct Settings {
     /// Mappen die de gebruiker voor agents heeft vrijgegeven (B258, `computer.rs`). Leeg = agents komen
     /// nergens buiten de eigen mappen van ARNET en de map Projecten.
     pub computer_folders: Vec<crate::computer::Grant>,
+    /// Programma's die agents in een vrijgegeven map mogen draaien (B261), uit de vaste lijst
+    /// `computer::PROGRAMS`. Leeg = geen opdrachten. Elke opdracht wacht op goedkeuring.
+    pub computer_programs: Vec<String>,
     /// Niveau 3 (B126): ARIA mag op jouw verzoek opdrachten aan je agents geven. De agent werkt met
     /// zijn eigen rechten, budget en goedkeuringen.
     pub aria_opdrachten: bool,
@@ -344,6 +347,7 @@ impl Default for Settings {
             aria_lezen: true,
             aria_apps_allowed: Vec::new(),
             computer_folders: Vec::new(),
+            computer_programs: Vec::new(),
             aria_opdrachten: true,
             aria_beheren: false,
             weer_plaats: String::new(),
@@ -393,6 +397,9 @@ impl Settings {
         }
         if !crate::computer::valid_grants(&self.computer_folders) {
             return Err("Ongeldige lijst met vrijgegeven mappen".into());
+        }
+        if !crate::computer::valid_programs(&self.computer_programs) {
+            return Err("Ongeldige lijst met toegestane programma's".into());
         }
         if !self.mcp_public_url.is_empty() && !valid_public_url(&self.mcp_public_url) {
             return Err("Het online adres moet https://<naam> zijn, zonder pad (bijv. https://pc.voorbeeld.ts.net)".into());
@@ -573,6 +580,7 @@ impl Settings {
         cmp("ARIA mag bestanden beheren en programma's sluiten", onoff(self.aria_beheren), onoff(new.aria_beheren));
         cmp("Programma's die ARIA mag starten", self.aria_apps_allowed.len().to_string(), new.aria_apps_allowed.len().to_string());
         cmp("Mappen vrijgegeven voor agents", self.computer_folders.len().to_string(), new.computer_folders.len().to_string());
+        cmp("Programma's die agents mogen draaien", self.computer_programs.join(", "), new.computer_programs.join(", "));
         cmp("Shopify-winkel", self.shopify_shop.clone(), new.shopify_shop.clone());
         cmp("Shopify Client-ID", self.shopify_client_id.clone(), new.shopify_client_id.clone());
         let (old, new_phone) = redacted_change(
