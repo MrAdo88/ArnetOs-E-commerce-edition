@@ -2124,7 +2124,7 @@ export function createMockBackend(
       if (next.company_name !== settings.company_name) changes.push(`Bedrijfsnaam: ${settings.company_name || "(leeg)"} → ${next.company_name || "(leeg)"}`);
       if (next.welcome_done !== settings.welcome_done) changes.push(`Welkomstwizard afgerond: ${onoff(settings.welcome_done)} → ${onoff(next.welcome_done)}`);
       if (next.simple_view !== settings.simple_view) changes.push(`Eenvoudige weergave: ${onoff(settings.simple_view)} → ${onoff(next.simple_view)}`);
-      if (next.mcp_scopes.some((x) => !["lezen", "taken", "voorstellen"].includes(x))) throw "Onbekend recht voor de AI-koppeling";
+      if (next.mcp_scopes.some((x) => !["lezen", "taken", "voorstellen", "bestanden"].includes(x))) throw "Onbekend recht voor de AI-koppeling";
       if (!["duckduckgo", "google", "bing", "startpage", "ecosia"].includes(next.browser_engine)) throw "Onbekende zoekmachine";
       if (next.mcp_http_port < 1024) throw "Kies voor de AI-koppeling een poort van 1024 of hoger";
       if (!["snel", "nauwkeurig"].includes(next.voice_stt_mode)) throw "Spraakherkenning: kies snel of nauwkeurig";
