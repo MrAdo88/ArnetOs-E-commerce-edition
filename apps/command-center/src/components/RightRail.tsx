@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useState } from "react";
 import { ArrowRight, AudioLines, Bell, Bot, ClipboardCheck, Image, Layers, MessageCircle, Mic, Palette, PanelRightClose, Settings, Users, Video, X } from "lucide-react";
 import { useApp } from "../App";
+import { errorText } from "../lib/api";
 import { usePolled } from "../lib/hooks";
 import { aiProvider } from "../lib/rules";
 import { formatDateTime } from "../lib/format";
@@ -121,6 +122,65 @@ function LookPopover({ onClose }: { onClose: () => void }) {
           Sluiten
         </button>
       </div>
+    </div>
+  );
+}
+
+/**
+ * Aanvragen voor computertoegang in het gesprek (B264): vraagt een agent toegang tot een map, of wil hij
+ * een bestand wijzigen of een programma draaien, dan staat de vraag hier, met wat het betekent, en beslist
+ * de gebruiker met één tik. Niets gebeurt vóór die tik; afwijzen laat alles zoals het was.
+ */
+export function isComputerRequest(a: Approval): boolean {
+  return a.status === "wacht" && (a.title.startsWith("Toegang tot map ") || / computer\.[a-z]+ /.test(a.detail));
+}
+
+function AccessRequests({ approvals, onDecided }: { approvals: Approval[]; onDecided: () => void }) {
+  const { backend, navigate } = useApp();
+  const [busy, setBusy] = useState<number | null>(null);
+  const [note, setNote] = useState<{ ok: boolean; text: string } | null>(null);
+  const asks = approvals.filter(isComputerRequest);
+  const decide = async (a: Approval, approve: boolean) => {
+    setBusy(a.id);
+    setNote(null);
+    try {
+      await backend.decideApproval(a.id, approve);
+      setNote({ ok: true, text: approve ? `Goedgekeurd: ${a.title}` : `Afgewezen: ${a.title}. Er is niets veranderd.` });
+      onDecided();
+    } catch (e) {
+      setNote({ ok: false, text: errorText(e) });
+    } finally {
+      setBusy(null);
+    }
+  };
+  if (asks.length === 0 && !note) return null;
+  return (
+    <div role="region" aria-label="Toestemming voor je computer">
+      {asks.map((a) => (
+        <div key={a.id} className="access-ask">
+          <p>
+            <b>{a.agent_name} vraagt je toestemming</b>
+          </p>
+          <p>{a.title}</p>
+          <p className="muted small-text">{a.detail}</p>
+          <div className="row">
+            <button className="btn primary small" disabled={busy !== null} onClick={() => void decide(a, true)} aria-label={`Goedkeuren: ${a.title}`}>
+              Goedkeuren
+            </button>
+            <button className="btn ghost small" disabled={busy !== null} onClick={() => void decide(a, false)} aria-label={`Afwijzen: ${a.title}`}>
+              Afwijzen
+            </button>
+            <button className="cw-more" onClick={() => navigate("approvals")}>
+              Alle goedkeuringen
+            </button>
+          </div>
+        </div>
+      ))}
+      {note && (
+        <p role="status" className={note.ok ? "ok-text small-text" : "error-text small-text"}>
+          {note.text}
+        </p>
+      )}
     </div>
   );
 }
@@ -418,6 +478,7 @@ export function RightRail({ onClose, drawer = false }: { onClose?: () => void; d
             </button>
           )}
         </h3>
+        <AccessRequests approvals={ap} onDecided={() => void approvals.reload()} />
         <Chat
           key={selected}
           rail

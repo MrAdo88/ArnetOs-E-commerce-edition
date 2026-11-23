@@ -1036,6 +1036,40 @@ describe("Command Center", () => {
     expect(JSON.stringify(log)).not.toContain("sk-ant-geheim");
   });
 
+  it("B264: een agent vraagt toegang tot een map; jij beslist in het gesprek met ARIA", async () => {
+    const backend = createMockBackend("e-commerce", { accessRequest: { path: "/home/demo/Documenten", schrijven: false } });
+    render(<App backend={backend} />);
+    await screen.findByText("Systeemstatus");
+    const ask = within(await screen.findByRole("region", { name: "Toestemming voor je computer" }));
+    // De vraag zegt wie, welke map, welk niveau, wat het gevolg is en hoe je het terugdraait.
+    expect(await ask.findByText("CEO-agent vraagt je toestemming")).toBeTruthy();
+    expect(ask.getByText("Toegang tot map /home/demo/Documenten: alleen lezen")).toBeTruthy();
+    expect(ask.getByText(/maar niets wijzigen.*Intrekken/)).toBeTruthy();
+    // Vóór jouw tik is er niets vrijgegeven.
+    expect((await backend.getSettings()).computer_folders).toEqual([]);
+    fireEvent.click(ask.getByRole("button", { name: "Goedkeuren: Toegang tot map /home/demo/Documenten: alleen lezen" }));
+    expect(await ask.findByText("Goedgekeurd: Toegang tot map /home/demo/Documenten: alleen lezen")).toBeTruthy();
+    expect((await backend.getSettings()).computer_folders).toEqual([{ path: "/home/demo/Documenten", schrijven: false }]);
+    await waitFor(() => expect(ask.queryByRole("button", { name: /^Goedkeuren/ })).toBeNull());
+    expect((await backend.readLog(20)).some((l) => l.action === "Map vrijgegeven na goedkeuring in het gesprek")).toBe(true);
+    // De map staat daarna ook bij Instellingen, waar je hem weer kunt intrekken.
+    settingsTile("AI & Agents");
+    const card = within(await screen.findByRole("region", { name: "Computertoegang" }));
+    expect(await card.findByRole("button", { name: "Niet meer vrijgeven: /home/demo/Documenten" })).toBeTruthy();
+  });
+
+  it("B264: afwijzen in het gesprek geeft geen toegang", async () => {
+    const backend = createMockBackend("e-commerce", { accessRequest: { path: "/home/demo/Projecten", schrijven: true } });
+    render(<App backend={backend} />);
+    await screen.findByText("Systeemstatus");
+    const ask = within(await screen.findByRole("region", { name: "Toestemming voor je computer" }));
+    expect(await ask.findByText("Toegang tot map /home/demo/Projecten: lezen en wijzigen")).toBeTruthy();
+    expect(ask.getByText(/Elke wijziging en elke opdracht vraagt daarna nog apart je goedkeuring/)).toBeTruthy();
+    fireEvent.click(ask.getByRole("button", { name: /^Afwijzen/ }));
+    expect(await ask.findByText(/Afgewezen: Toegang tot map .* Er is niets veranderd\./)).toBeTruthy();
+    expect((await backend.getSettings()).computer_folders).toEqual([]);
+  });
+
   it("B258: Computertoegang — mappen vrijgeven, wijzigen apart aanzetten, intrekken", async () => {
     const backend = createMockBackend();
     render(<App backend={backend} />);

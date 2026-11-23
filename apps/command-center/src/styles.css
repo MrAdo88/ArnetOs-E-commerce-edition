@@ -3949,6 +3949,48 @@ html[data-kleur="licht"] .rt-code { background: rgba(15, 23, 42, 0.06); }
   .shell.with-rail > .rail .rail-scroll, .rail.drawer .rail-scroll { min-height: 252px; }
 }
 
+/* Computertoegang (B264): nette rijen — pad, keuze, knop — die op een smal scherm onder elkaar komen. */
+.ca-rows {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  display: grid;
+  gap: 8px;
+}
+.ca-rows > li {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto auto;
+  gap: 12px;
+  align-items: center;
+  padding: 8px 12px;
+  border: 1px solid var(--border, rgba(255, 255, 255, 0.08));
+  border-radius: 10px;
+}
+.ca-rows.two > li {
+  grid-template-columns: minmax(0, 1fr) auto;
+}
+.ca-rows code {
+  overflow-wrap: anywhere;
+}
+@media (max-width: 720px) {
+  .ca-rows > li,
+  .ca-rows.two > li {
+    grid-template-columns: 1fr;
+  }
+}
+/* Aanvraag in het gesprek met ARIA (B264). */
+.access-ask {
+  border: 1px solid var(--accent, #b6f23c);
+  border-radius: 12px;
+  padding: 10px 12px;
+  margin: 8px 0;
+  display: grid;
+  gap: 8px;
+}
+.access-ask p {
+  margin: 0;
+}
+
 /* B263 (Universal Agent Workspace): berichtacties en de pagina Sessies. */
 .chat-time { display: block; margin-top: 4px; font-size: 0.72rem; opacity: 0.65; }
 .chat-msg-actions { display: flex; gap: 2px; opacity: 0; transition: opacity 0.15s; }
