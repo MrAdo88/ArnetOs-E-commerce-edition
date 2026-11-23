@@ -796,8 +796,11 @@ jobs:
             agents staan altijd bovenaan de balk. Bij een antwoord zie je de echte werkstappen (verbinden, schrijven,
             controleren, team inzetten) en, als het model die meestuurt, de redenering. Verder: andere AI's (via de
             AI-koppeling) mogen alleen lezen in mappen die je hebt vrijgegeven, als eigen recht dat standaard uit staat,
-            en voor gratis lokale AI kies je per rol (klein, midden, groot) een model. Getest met tests en in de demo;
-            nog niet met een echte microfoon, op Windows of op Mac.
+            en voor gratis lokale AI kies je per rol (klein, midden, groot) een model. Op Linux (X11) kan een agent
+            nu ook een programma bedienen met muis en toetsenbord: hij laat je eerst de precieze stappen zien en doet
+            ze pas na jouw goedkeuring; het staat standaard uit (Instellingen → Computertoegang) en ARNET zelf en
+            wachtwoordvensters worden nooit bediend. Op Windows en Mac kan dat nog niet. Getest met tests en in de
+            demo; nog niet met een echte microfoon, op Windows of op Mac.
 
             **Let op:** de app is nog niet ondertekend. Windows toont "Onbekende uitgever"
             (kies *Meer info* → *Toch uitvoeren*); macOS zegt "onbekende ontwikkelaar"
