@@ -195,4 +195,13 @@ describe("Sessies (B263)", () => {
     fireEvent.change(main.getByLabelText("Zoek in deze sessie"), { target: { value: "bestaat niet" } });
     await main.findByText("Niets gevonden in deze sessie.");
   }, 20000);
+
+  it("werkstappen: live tijdens het antwoorden, daarna ingeklapt bij het antwoord, met de echte stappen (B263)", async () => {
+    const { main, say } = await openSessions();
+    await say("Maak een campagne voor de zomer");
+    const summary = await main.findByRole("button", { name: /^Klaar in .* · \d+ stappen/ });
+    fireEvent.click(summary);
+    for (const t of ["Gegevens uit ARNET erbij gepakt", "Verbonden met Demo · geen echte AI", "Antwoord gecontroleerd"]) main.getByText(t);
+    main.getByText("Marketing aan het werk gezet");
+  });
 });

@@ -25,7 +25,8 @@ Legenda: ✅ klaar · 🔄 bezig · ⏳ nog niet gestart · ⛔ geblokkeerd
 - ✅ Stoppen: tijdens het schrijven wordt de verstuurknop een Stop-knop; er neemt nooit een andere AI over.
 - ✅ AI per sessie: kies in de kop van een sessie een gekoppelde AI (gratis of betaald staat erbij); er neemt nooit stilletjes een andere AI over.
 - ✅ Lange sessies: eerst de laatste 60 berichten ("Eerdere berichten tonen"), en zoeken binnen één sessie.
-- ⏳ Afbeeldingen als bijlage (later, vraagt een AI die beelden kan lezen).
+- ✅ Antwoorden zoals ChatGPT/Claude: live de echte stappen (verbinden, nadenken, schrijven, controleren, team), redenering als het model die meestuurt, en een Claude-achtige opmaak.
+- ⏳ Afbeeldingen als bijlage of maken in het gesprek (later).
 - ⏳ Founder: met een echte AI testen (alleen getest in de demo en met tests).
 
 ## ARNET Studio: de werkplek (B256) (22-11)

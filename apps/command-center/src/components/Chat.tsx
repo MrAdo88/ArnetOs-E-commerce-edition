@@ -11,6 +11,7 @@ import { PAGES } from "../lib/navigatie";
 import { useT } from "../i18n";
 import { formatDateTime } from "../lib/format";
 import { WorkProgress } from "./WorkProgress";
+import { TurnActivity, type TurnRecord } from "./TurnActivity";
 import { AgentAvatar } from "./AgentAvatar";
 import { SentenceStream } from "../lib/sentences";
 import * as metrics from "../lib/voiceMetrics";
@@ -482,6 +483,21 @@ export function Chat({
     }
   };
 
+  // Werkstappen en redenering (B263): live tijdens het antwoorden, daarna bewaard bij dat antwoord (in dit venster).
+  const [liveTurn, setLiveTurn] = useState<TurnRecord>({ stages: [], thinking: "", ms: 0 });
+  const turnStart = useRef(0);
+  const [turnLog, setTurnLog] = useState<Record<number, TurnRecord>>({});
+  const onStage = (kind: string, detail: string) => {
+    const at = Date.now() - turnStart.current;
+    setLiveTurn((t) =>
+      kind === "redenering"
+        ? { ...t, thinking: t.thinking + detail }
+        : t.stages.some((x) => x.kind === kind && x.detail === detail)
+          ? t
+          : { ...t, stages: [...t.stages, { kind, detail, at }] },
+    );
+  };
+
   // Stoppen (B263): het beurtnummer van het antwoord dat nu geschreven wordt.
   const turnRef = useRef<number | null>(null);
   const [stopping, setStopping] = useState(false);
@@ -537,7 +553,19 @@ export function Chat({
       const turnId = Date.now() * 1000 + Math.floor(Math.random() * 1000);
       turnRef.current = turnId;
       setStoppable(true);
-      const v = await backend.assistantAsk(agent, convId, t, onText, files.map((a) => a.id), turnId);
+      turnStart.current = Date.now();
+      setLiveTurn({ stages: [], thinking: "", ms: 0 });
+      let record: TurnRecord = { stages: [], thinking: "", ms: 0 };
+      const v = await backend.assistantAsk(agent, convId, t, onText, files.map((a) => a.id), turnId, (k, d) => {
+        onStage(k, d);
+        const at = Date.now() - turnStart.current;
+        record = k === "redenering" ? { ...record, thinking: record.thinking + d } : { ...record, stages: [...record.stages, { kind: k, detail: d, at }] };
+      });
+      const answered = [...v.messages].reverse().find((m) => m.role === "assistent");
+      if (answered && (record.stages.length || record.thinking)) {
+        const done = { ...record, ms: Date.now() - turnStart.current };
+        setTurnLog((log) => ({ ...log, [answered.id]: done }));
+      }
       if (files.length > 0) setAttached((cur) => cur.filter((a) => !files.some((f) => f.id === a.id)));
       // B239: het antwoord staat nu in het gesprek. Meteen de voorlopige vraag en "schrijft…" weghalen,
       // anders stonden vraag en antwoord even dubbel in beeld (tot de lijst ververst was).
@@ -766,6 +794,7 @@ export function Chat({
         )}
         {shown.map((m) => (
           <div key={m.id} className={`chat-msg ${m.role === "gebruiker" ? "user" : "bot"}`}>
+            {m.role === "assistent" && turnLog[m.id] && <TurnActivity record={turnLog[m.id]} />}
             <div className="chat-bubble" aria-label={m.role === "gebruiker" ? "Jij" : name}>
               {editing?.id === m.id ? (
                 <form
@@ -963,17 +992,18 @@ export function Chat({
               </div>
             )}
             <div className="chat-msg bot">
+              {(liveTurn.stages.length > 0 || liveTurn.thinking) && <TurnActivity record={liveTurn} live startedAt={turnStart.current} />}
               {streamed ? (
                 <div className="chat-bubble streaming" role="status" aria-live="polite" aria-label={`${name} schrijft`}>
                   <BotText text={streamed} streaming />
                 </div>
-              ) : (
+              ) : liveTurn.stages.length === 0 && !liveTurn.thinking ? (
                 <div className="chat-bubble typing" role="status" aria-label={`${name} denkt na`}>
                   <span />
                   <span />
                   <span />
                 </div>
-              )}
+              ) : null}
             </div>
           </>
         )}

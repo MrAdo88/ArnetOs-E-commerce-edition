@@ -6935,7 +6935,7 @@ export function createMockBackend(
     async assistantStop(turn) {
       stoppedTurns.add(turn);
     },
-    async assistantAsk(agent, conversationId, text, onText, attachments = [], turn) {
+    async assistantAsk(agent, conversationId, text, onText, attachments = [], turn, onStage) {
       if (stop.active) throw "Noodstop actief: de assistent is gepauzeerd";
       const t = text.trim();
       if (!t) throw "Typ eerst een vraag of opdracht";
@@ -6961,6 +6961,10 @@ export function createMockBackend(
       };
       const userMsg = add("gebruiker", t);
       for (const a of staged) Object.assign(a!, { conversation_id: conv.id, message_id: userMsg });
+      // Werkstappen zoals de kern ze meldt (B263); de demo zegt eerlijk dat er geen echte AI draait.
+      if (staged.length) onStage?.("bijlagen", `${staged.length} bijlage(n) gelezen`);
+      onStage?.("gegevens", "Cijfers en stand uit ARNET erbij gepakt");
+      onStage?.("verbinden", "Demo · geen echte AI");
       // De "AI" denkt even na; een stop in die tijd (B263): geen antwoord, geen werk, een eerlijke melding.
       if (turn !== undefined) await new Promise((r) => setTimeout(r, 40));
       if (turn !== undefined && stoppedTurns.delete(turn)) {
@@ -6985,10 +6989,17 @@ export function createMockBackend(
       }
       if (onText) {
         // Demo van streaming (B90): eerst de eerste hele zin, daarna het volledige antwoord.
+        onStage?.("schrijven", "");
         onText(answer.split(/(?<=[.!?])\s/)[0]);
         await new Promise((r) => setTimeout(r, 30));
       }
 
+      onStage?.("ontvangen", "");
+      onStage?.("controleren", "ARNET controleert het antwoord (geen verzonnen beloftes of cijfers)");
+      for (const w of started) {
+        const item = workItems.find((x) => x.id === w);
+        if (item) onStage?.("team", `${item.agent_name} aan het werk gezet`);
+      }
       const mid = add("assistent", answer);
       for (const w of started) convWork.push({ conversation_id: conv.id, message_id: mid, work_id: w, reported: 0 });
       append("Vraag beantwoord", `gesprek #${conv.id}: "${t.slice(0, 120)}"`, "assistent");

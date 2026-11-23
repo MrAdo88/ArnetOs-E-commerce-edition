@@ -1929,6 +1929,7 @@ async fn assistant_ask(
     attachments: Option<Vec<i64>>,
     turn: Option<u64>,
     on_text: tauri::ipc::Channel<String>,
+    on_stage: tauri::ipc::Channel<(String, String)>,
 ) -> Result<arnet_core::assistent::ConversationView, String> {
     let p = paths()?;
     let settings = store::load_settings(&p)?;
@@ -1938,11 +1939,19 @@ async fn assistant_ask(
         // Streaming (B90): alleen hele, gecontroleerde zinnen gaan naar het scherm.
         let attachments = attachments.unwrap_or_default();
         // B263: met een beurtnummer kan de app dit antwoord stoppen (`assistant_stop`).
-        arnet_core::ai::with_turn(turn.unwrap_or(0), || {
-            arnet_core::assistent::ask_agent_streaming_with(&conn, &p, &settings, &Endpoints::default(), &agent, conversation_id, &text, &attachments, Box::new(move |t| {
-                let _ = on_text.send(t.to_string());
-            }))
-        })
+        // B263: echte werkstappen (verbinden, schrijven, redenering, …) naar het scherm.
+        arnet_core::ai::with_stages(
+            move |kind, detail| {
+                let _ = on_stage.send((kind.to_string(), detail.to_string()));
+            },
+            || {
+                arnet_core::ai::with_turn(turn.unwrap_or(0), || {
+                    arnet_core::assistent::ask_agent_streaming_with(&conn, &p, &settings, &Endpoints::default(), &agent, conversation_id, &text, &attachments, Box::new(move |t| {
+                        let _ = on_text.send(t.to_string());
+                    }))
+                })
+            },
+        )
     })
     .await
 }

@@ -69,6 +69,18 @@ bouwt op wat er al is. Beslissing: B263.
 - **App**: keuzelijst "AI voor deze sessie" in de kop van Sessies; alleen gekoppelde diensten, met
   "(gratis, op deze computer)" of "(betaald)" erbij. Kopiëren neemt de keuze mee.
 
+## Gebouwd in B263, stap 6: antwoorden zoals ChatGPT/Claude/Grok
+
+- **Echte werkstappen** (`ai::with_stages`/`ai::stage`): gegevens uit ARNET, bijlagen gelezen, verbinden met
+  welke AI en welk model, schrijven, ontvangen, controleren, team ingezet. Alleen wat de kern echt doet;
+  geen animatie die doet alsof. Live met lopende tijd; daarna ingeklapt boven het antwoord ("Klaar in 6 s · 5 stappen").
+- **Redenering** alleen als het model die zelf meestuurt (Ollama-veld `thinking` of `<think>…</think>`),
+  inklapbaar en los van het antwoord. Wij verzinnen nooit een redenering.
+- **Opmaak in Sessies**: antwoord als gewone tekst over de volle breedte (koppen, lijsten, codeblokken), je
+  eigen vraag in een rustige ballon, een groot afgerond invoervak met paperclip en ronde verstuurknop.
+- Niet gebouwd: "afbeelding maken" in het gesprek (de Creative Studio maakt beelden apart); de werkstappen
+  worden nog niet bewaard na herstart (alleen zolang het venster open is).
+
 ## Acceptatiecriteria (alleen meetellen met een slagende test)
 
 | # | Criterium | Stand |

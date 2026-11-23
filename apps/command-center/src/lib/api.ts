@@ -814,7 +814,15 @@ export interface Backend {
    * Geeft een functie terug om af te melden.
    */
   onDataChange(fn: () => void): () => void;
-  assistantAsk(agent: string, conversationId: number | null, text: string, onText?: (text: string) => void, attachments?: number[], turn?: number): Promise<AssistantView>;
+  assistantAsk(
+    agent: string,
+    conversationId: number | null,
+    text: string,
+    onText?: (text: string) => void,
+    attachments?: number[],
+    turn?: number,
+    onStage?: (kind: string, detail: string) => void,
+  ): Promise<AssistantView>;
   /** Een lopend antwoord stoppen (B263); `turn` is het beurtnummer dat met `assistantAsk` meeging. */
   assistantStop(turn: number): Promise<void>;
   /** Eigen AI-model voor één sessie (B263); `provider` leeg = weer het model van de agent. */
@@ -1429,10 +1437,13 @@ export const tauriBackend: Backend = {
   updateCheck: () => invoke("update_check"),
   updateInstall: () => invoke("update_install"),
   commandInterpret: (text) => invoke("command_interpret", { text }),
-  assistantAsk: (agent, conversationId, text, onText, attachments, turn) => {
+  assistantAsk: (agent, conversationId, text, onText, attachments, turn, onStage) => {
     const channel = new Channel<string>();
     channel.onmessage = onText ?? (() => {});
-    return invoke("assistant_ask", { agent, conversationId, text, attachments: attachments ?? [], turn: turn ?? null, onText: channel });
+    // B263: echte werkstappen (soort, uitleg) terwijl het antwoord ontstaat.
+    const stages = new Channel<[string, string]>();
+    stages.onmessage = ([kind, detail]) => onStage?.(kind, detail);
+    return invoke("assistant_ask", { agent, conversationId, text, attachments: attachments ?? [], turn: turn ?? null, onText: channel, onStage: stages });
   },
   assistantStop: (turn) => invoke("assistant_stop", { turn }),
   assistantSetModel: (id, provider, model) => invoke("assistant_set_model", { id, provider, model }),
