@@ -90,6 +90,22 @@ pub struct TeamTask {
     pub reported: i64,
 }
 
+/// Een beeld dat het team vanuit dit gesprek in de Studio maakt (B271): de echte stand van de Studio-opdracht,
+/// nooit een voorbeeld dat doet alsof. `progress` 0–1; `outputs` zijn de bestanden als hij klaar is.
+#[derive(Clone, Debug, Serialize, PartialEq)]
+pub struct ChatImage {
+    pub job_id: i64,
+    pub work_id: i64,
+    /// Het assistentbericht waarin het werk is uitgezet.
+    pub message_id: i64,
+    pub kind: String,
+    pub prompt: String,
+    pub state: String,
+    pub progress: f64,
+    pub message: String,
+    pub outputs: Vec<String>,
+}
+
 #[derive(Clone, Debug, Serialize, PartialEq)]
 pub struct ConversationView {
     pub conversation: Conversation,
@@ -98,6 +114,9 @@ pub struct ConversationView {
     /// Bijlagen in deze sessie (B263): naam en soort, niet de tekst zelf.
     #[serde(default)]
     pub attachments: Vec<Attachment>,
+    /// Beelden die het team vanuit dit gesprek maakt (B271), met hun echte voortgang.
+    #[serde(default)]
+    pub images: Vec<ChatImage>,
     /// Een handeling uit de vaste lijst die de AI in deze beurt aanvroeg (`read_action`), als gewone
     /// opdrachtzin. De interface voert hem uit via dezelfde route als een getypte ARIA-opdracht en
     /// toont de echte uitkomst. Leeg in elke andere beurt.
@@ -181,8 +200,44 @@ pub fn view(conn: &Connection, id: i64) -> Result<ConversationView, String> {
         messages: messages(conn, id, true)?,
         team: team(conn, id)?,
         attachments: attachments(conn, id)?,
+        images: images(conn, id)?,
         action: None,
     })
+}
+
+/// Studio-opdrachten die specialisten vanuit dit gesprek maakten (B271): via het werk (of het hoofdwerk
+/// daarboven) dat aan een bericht in dit gesprek hangt.
+fn images(conn: &Connection, id: i64) -> Result<Vec<ChatImage>, String> {
+    let mut stmt = conn
+        .prepare(
+            "SELECT j.id, w.id, MIN(cw.message_id), j.kind, j.params, j.state, j.progress, j.message, j.outputs
+             FROM studio_jobs j JOIN work_items w ON w.id = j.work_id
+             JOIN conversation_work cw ON cw.conversation_id = ?1 AND (cw.work_id = w.id OR cw.work_id = w.root_id)
+             WHERE j.kind IN ('afbeelding', 'opschalen', 'video')
+             GROUP BY j.id ORDER BY j.id",
+        )
+        .map_err(err)?;
+    let rows = stmt
+        .query_map([id], |r| {
+            let params: String = r.get(4)?;
+            let outputs: String = r.get(8)?;
+            let params: serde_json::Value = serde_json::from_str(&params).unwrap_or_default();
+            Ok(ChatImage {
+                job_id: r.get(0)?,
+                work_id: r.get(1)?,
+                message_id: r.get(2)?,
+                kind: r.get(3)?,
+                prompt: params["prompt"].as_str().unwrap_or_default().to_string(),
+                state: r.get(5)?,
+                progress: r.get(6)?,
+                message: r.get(7)?,
+                outputs: serde_json::from_str(&outputs).unwrap_or_default(),
+            })
+        })
+        .map_err(err)?
+        .collect::<Result<_, _>>()
+        .map_err(err)?;
+    Ok(rows)
 }
 
 /// Een gesprek wissen (berichten en koppelingen; de werkstromen zelf blijven in Werkstromen staan).
@@ -2347,6 +2402,43 @@ mod tests {
 
     /// B263 (UAW): sessies hernoemen, vastpinnen, archiveren, zoeken en kopiëren; elke sessie
     /// houdt haar eigen berichten (geen menging) en dat blijft zo na opnieuw openen van de database.
+    #[test]
+    fn beelden_van_het_team_verschijnen_in_het_eigen_gesprek() {
+        let (_d, p, conn) = setup();
+        let a = sessie(&conn, "aria", "Poster", &[("gebruiker", "Maak een poster van de zomeractie"), ("assistent", "Ik zet de ontwerper aan het werk.")]);
+        let b = sessie(&conn, "aria", "Anders", &[("gebruiker", "Hoi"), ("assistent", "Hallo")]);
+        let msg = messages(&conn, a, false).unwrap()[1].id;
+        let new = |title: &str| crate::werk::NewWork { agent_id: "marketing".into(), title: title.into(), description: title.into(), required_outputs: String::new(), acceptance_criteria: String::new(), priority: 2 };
+        let root = crate::werk::create(&conn, &p, &new("Poster maken")).unwrap();
+        conn.execute("INSERT INTO conversation_work (conversation_id, message_id, work_id) VALUES (?1, ?2, ?3)", params![a, msg, root.id]).unwrap();
+        // Een deeltaak onder het hoofdwerk maakt het beeld; de Studio-opdracht onthoudt welk werk dat was.
+        let child = crate::werk::create(&conn, &p, &new("Beeld")).unwrap();
+        conn.execute("UPDATE work_items SET root_id = ?1, parent_id = ?1 WHERE id = ?2", params![root.id, child.id]).unwrap();
+        let job = |state: &str, progress: f64, outputs: &str| {
+            conn.execute(
+                "INSERT INTO studio_jobs (kind, model_id, params, state, progress, outputs, created_by, created_at) VALUES ('afbeelding', 'sdxl', '{\"prompt\":\"zomerposter\"}', ?1, ?2, ?3, 'marketing', ?4)",
+                params![state, progress, outputs, crate::store::now()],
+            )
+            .unwrap();
+            conn.last_insert_rowid()
+        };
+        let j = job("bezig", 0.4, "[]");
+        crate::studio::link_work(&conn, j, child.id).unwrap();
+        let los = job("klaar", 1.0, "[\"/x/los.png\"]"); // niet uit een gesprek: hoort nergens bij
+        let _ = los;
+
+        let v = view(&conn, a).unwrap();
+        assert_eq!(v.images.len(), 1);
+        let im = &v.images[0];
+        assert_eq!((im.job_id, im.message_id, im.state.as_str(), im.progress, im.prompt.as_str()), (j, msg, "bezig", 0.4, "zomerposter"));
+        assert!(im.outputs.is_empty(), "nog geen bestand: niets tonen alsof het klaar is");
+        assert!(view(&conn, b).unwrap().images.is_empty(), "geen menging tussen gesprekken");
+
+        conn.execute("UPDATE studio_jobs SET state = 'klaar', progress = 1, outputs = '[\"/x/poster.png\"]' WHERE id = ?1", [j]).unwrap();
+        let im = view(&conn, a).unwrap().images.remove(0);
+        assert_eq!((im.state.as_str(), im.outputs), ("klaar", vec!["/x/poster.png".to_string()]));
+    }
+
     #[test]
     fn sessies_beheren_zonder_menging_en_blijvend() {
         let d = tempfile::tempdir().unwrap();

@@ -3406,12 +3406,29 @@ export interface AssistantAttachment {
   /** Zinnen die op een poging tot sturen lijken (gemeld, nooit uitgevoerd). */
   warnings?: string[];
 }
+/** Beeld dat het team vanuit een gesprek in de Studio maakt (B271): de echte stand van de Studio-opdracht. */
+export interface AssistantImage {
+  job_id: number;
+  work_id: number;
+  /** Het assistentbericht waarin het werk is uitgezet. */
+  message_id: number;
+  kind: string;
+  prompt: string;
+  /** wachtrij, bezig, klaar, mislukt of geannuleerd */
+  state: string;
+  /** 0–1 */
+  progress: number;
+  message: string;
+  outputs: string[];
+}
 export interface AssistantView {
   conversation: AssistantConversation;
   messages: AssistantMessage[];
   team: AssistantTeamTask[];
   /** Bijlagen in deze sessie (B263): naam en soort, niet de tekst. */
   attachments?: AssistantAttachment[];
+  /** Beelden die het team vanuit dit gesprek maakt (B271). */
+  images?: AssistantImage[];
   /** Handeling uit de vaste lijst die de AI in deze beurt aanvroeg (opdrachtzin voor de ARIA-router). */
   action?: string | null;
 }
