@@ -28,6 +28,7 @@ export function Sessions() {
   const [error, setError] = useState<string | null>(null);
   const [panel, setPanel] = useState(true);
   const agents = usePolled(useCallback(() => backend.listAgents(), [backend]), 30_000);
+  const register = usePolled(useCallback(() => backend.aiRegisterOverview(), [backend]), 60_000);
 
   const reload = useCallback(async () => {
     try {
@@ -71,6 +72,16 @@ export function Sessions() {
     setView(null);
   };
 
+  // Alleen gekoppelde AI-diensten; betaald staat er altijd bij (B259).
+  const modelOptions = (register.data ?? [])
+    .filter((e) => e.status !== "UNCONFIGURED")
+    .flatMap((e) => {
+      const paid = e.provider === "ollama" ? " (gratis, op deze computer)" : " (betaald)";
+      return e.models.length ? e.models.map((m) => ({ value: `${e.provider}|${m}`, label: `${e.label} · ${m}${paid}` })) : [{ value: `${e.provider}|`, label: `${e.label} (standaardmodel)${paid}` }];
+    });
+  if (current?.model_provider && !modelOptions.some((o) => o.value === `${current.model_provider}|${current.model_name ?? ""}`)) {
+    modelOptions.push({ value: `${current.model_provider}|${current.model_name ?? ""}`, label: `${current.model_provider} · ${current.model_name || "standaardmodel"}` });
+  }
   const pinned = list.filter((c) => c.pinned);
   const rest = list.filter((c) => !c.pinned);
   const team = view?.team ?? [];
@@ -220,6 +231,25 @@ export function Sessions() {
         <div className="ses-main-head">
           <strong>{current?.title ?? "Nieuwe sessie"}</strong>
           <span className="muted small-text">met {agentName(agent)}</span>
+          {current && (
+            <select
+              className="ses-model"
+              aria-label="AI voor deze sessie"
+              title="Welke AI deze sessie gebruikt. Rechten, budget en limieten van de agent blijven gelden; er neemt nooit stilletjes een andere AI over."
+              value={current.model_provider ? `${current.model_provider}|${current.model_name ?? ""}` : ""}
+              onChange={(e) => {
+                const [provider, ...rest] = e.target.value.split("|");
+                void act(() => backend.assistantSetModel(current.id, provider ?? "", rest.join("|")));
+              }}
+            >
+              <option value="">AI: zoals de agent</option>
+              {modelOptions.map((o) => (
+                <option key={o.value} value={o.value}>
+                  {o.label}
+                </option>
+              ))}
+            </select>
+          )}
           <button type="button" className="icon-btn small ses-panel-toggle" onClick={() => setPanel((p) => !p)} aria-label={panel ? "Activiteit verbergen" : "Activiteit tonen"} title={panel ? "Activiteit verbergen" : "Activiteit tonen"}>
             {panel ? <PanelRightClose size={15} aria-hidden /> : <PanelRightOpen size={15} aria-hidden />}
           </button>

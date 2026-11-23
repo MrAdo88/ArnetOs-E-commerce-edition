@@ -1765,8 +1765,11 @@ CREATE TABLE IF NOT EXISTS conversation_attachments (
 CREATE INDEX IF NOT EXISTS conversation_attachments_conv ON conversation_attachments (conversation_id, message_id);
 ";
 
+/// B259 (UAW): een eigen AI-model per sessie (leeg = het model van de agent). Kolommen via `add_column_once`.
+pub const SCHEMA_V68: &str = "";
+
 /// Nieuwste databaseversie.
-pub const LATEST: i64 = 67;
+pub const LATEST: i64 = 68;
 
 const SCHEMA_V46: &str = "
 CREATE TABLE IF NOT EXISTS todos (
@@ -2098,6 +2101,11 @@ fn migrate_locked(conn: &Connection) -> Result<(), String> {
     if version < 67 {
         conn.execute_batch(&format!("{SCHEMA_V67} PRAGMA user_version = 67;")).map_err(err)?;
     }
+    if version < 68 {
+        add_column_once(conn, "conversations", "model_provider", "TEXT NOT NULL DEFAULT ''")?;
+        add_column_once(conn, "conversations", "model_name", "TEXT NOT NULL DEFAULT ''")?;
+        conn.execute_batch(&format!("{SCHEMA_V68} PRAGMA user_version = 68;")).map_err(err)?;
+    }
     Ok(())
 }
 
@@ -2320,6 +2328,8 @@ mod tests {
         assert_eq!((pinned, archived), (0, 0), "V66 (B259): sessies vastpinnen en archiveren");
         let attachments: i64 = conn.query_row("SELECT COUNT(*) FROM conversation_attachments", [], |r| r.get(0)).unwrap();
         assert_eq!(attachments, 0, "V67 (B259): bijlagen in sessies");
+        let own_model: i64 = conn.query_row("SELECT COUNT(*) FROM conversations WHERE model_provider <> ''", [], |r| r.get(0)).unwrap();
+        assert_eq!(own_model, 0, "V68 (B259): model per sessie");
         let conversations: i64 = conn.query_row("SELECT COUNT(*) FROM conversations", [], |r| r.get(0)).unwrap();
         assert_eq!(conversations, 0, "V42: gesprekken-tabel bestaat na upgrade");
         // V44 (B87): bestaande agents zijn actieve instanties van hun eigen template; niets weg.

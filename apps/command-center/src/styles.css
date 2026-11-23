@@ -4009,3 +4009,4 @@ html[data-kleur="licht"] .rt-code { background: rgba(15, 23, 42, 0.06); }
 .chat-attach-list li { display: inline-flex; align-items: center; gap: 4px; font-size: 0.8rem; border: 1px solid var(--border); border-radius: 999px; padding: 2px 4px 2px 10px; background: var(--surface-2); }
 .chat-attached { margin-top: 6px; }
 .chat-attached li { display: inline-flex; align-items: center; gap: 4px; font-size: 0.75rem; opacity: 0.85; }
+.ses-model { max-width: 260px; font-size: 0.8rem; margin-left: 6px; align-self: center; }

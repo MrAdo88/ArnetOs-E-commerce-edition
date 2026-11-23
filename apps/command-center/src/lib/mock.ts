@@ -1306,7 +1306,7 @@ export function createMockBackend(
   const mockOrganizations = (): AccountOrganization[] => [{ id: "demo-org", name: "Voorbeeld Winkel", role: "owner" }];
   let stop: EmergencyStop = { active: false, since: null, reason: null };
   // Assistent (B80): gesprekken in het geheugen van de demo.
-  const conversations: { id: number; agent_id: string; title: string; created_at: string; updated_at: string; pinned: boolean; archived: boolean }[] = [];
+  const conversations: { id: number; agent_id: string; title: string; created_at: string; updated_at: string; pinned: boolean; archived: boolean; model_provider: string; model_name: string }[] = [];
   let conversationSeq = 0;
   const convMessages: { id: number; conversation_id: number; role: "gebruiker" | "assistent"; content: string; created_at: string }[] = [];
   const convWork: { conversation_id: number; message_id: number; work_id: number; reported?: number }[] = [];
@@ -6888,6 +6888,19 @@ export function createMockBackend(
     // regels als de kern (opdracht.rs): alleen bestaande klanten/producten/mails, prijzen uit de tekst.
     // Assistent (B80) in de demo: dezelfde regels (noodstop, gesprek bewaard, team alleen bestaande
     // agents, hooguit 3), maar zonder echte AI: het antwoord zegt dat eerlijk.
+    async assistantSetModel(id, provider, model) {
+      const conv = conversations.find((c) => c.id === id);
+      if (!conv) throw "Dit gesprek bestaat niet (meer)";
+      if (provider) {
+        const entry = (await api.aiRegisterOverview()).find((e) => e.provider === provider);
+        if (!entry) throw `Onbekende AI-aanbieder: ${provider}`;
+        if (entry.status === "UNCONFIGURED") throw `${entry.label} is niet gekoppeld; koppel hem eerst bij Instellingen → AI`;
+      }
+      conv.model_provider = provider;
+      conv.model_name = provider ? model : "";
+      append(provider ? "Sessiemodel gekozen" : "Sessiemodel gewist", `#${id} ${conv.title}`);
+      return { ...conv };
+    },
     async assistantStop(turn) {
       stoppedTurns.add(turn);
     },
@@ -6905,7 +6918,7 @@ export function createMockBackend(
       const speaker = agent === "aria" ? null : agents.find((a) => a.id === agent);
       if (agent !== "aria" && !speaker) throw `Onbekende agent: ${agent}`;
       if (!conv) {
-        conv = { id: ++conversationSeq, agent_id: agent, title: t.length > 60 ? `${t.slice(0, 60)}…` : t, created_at: now(), updated_at: now(), pinned: false, archived: false };
+        conv = { id: ++conversationSeq, agent_id: agent, title: t.length > 60 ? `${t.slice(0, 60)}…` : t, created_at: now(), updated_at: now(), pinned: false, archived: false, model_provider: "", model_name: "" };
         conversations.push(conv);
       }
       const add = (role: "gebruiker" | "assistent", content: string) => {

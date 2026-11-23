@@ -21,7 +21,7 @@ bouwt op wat er al is. Beslissing: B259.
 | Werkplek met sessielijst, gesprek en activiteit naast elkaar | losse onderdelen (Chat in de rechterbalk, Werk-scherm) | ❌ → **pagina Sessies (B259)** |
 | Bijlagen (bestanden, afbeeldingen) in het gesprek | — | ✅ tekst, PDF, Word, Excel, CSV (B259, stap 2); afbeeldingen ❌ (geen beeld-AI in de keten) |
 | Een lopend antwoord stoppen | — | ✅ B259 stap 3: Stop-knop tijdens het schrijven; meeschrijvende lokale AI (Ollama) stopt meteen, bij andere diensten wordt het antwoord niet meer gebruikt |
-| Model per sessie kiezen | per agent en "één model voor alle" | ❌ open |
+| Model per sessie kiezen | per agent en "één model voor alle" | ✅ B259 stap 4 (alleen gekoppelde AI; nooit een stille vervanger) |
 | Zoeken binnen één gesprek, heel lange gesprekken | zoeken over alle sessies ✅; virtualisatie niet | ⚠️ deels |
 
 ## Gebouwd in B259 (fase 1 en 2, eerste stap)
@@ -59,6 +59,16 @@ bouwt op wat er al is. Beslissing: B259.
 - Eerlijk: een betaalde online dienst kan een antwoord dat al gemaakt werd, wel in rekening brengen.
 - **App**: tijdens het schrijven wordt de verstuurknop een Stop-knop.
 
+## Gebouwd in B259, stap 4: AI-model per sessie
+
+- **Database V68**: `conversations.model_provider`, `model_name` (leeg = het model van de agent).
+- **Kern**: `set_model` accepteert alleen een gekoppelde AI-dienst uit het modelregister (B208) en met "alleen
+  gratis AI op deze computer" alleen Ollama; alles in het actielogboek, met gratis/betaald erbij.
+  `agentconfig::generate_json_with_model` gebruikt dezelfde rechten, budgetcontrole, kennis en kostenmeting als
+  de agent, maar **zonder** lokaal-eerst, reservemodel of overname: je krijgt het gekozen model of een eerlijke fout.
+- **App**: keuzelijst "AI voor deze sessie" in de kop van Sessies; alleen gekoppelde diensten, met
+  "(gratis, op deze computer)" of "(betaald)" erbij. Kopiëren neemt de keuze mee.
+
 ## Acceptatiecriteria (alleen meetellen met een slagende test)
 
 | # | Criterium | Stand |
@@ -83,5 +93,5 @@ bouwt op wat er al is. Beslissing: B259.
 
 1. ~~Bijlagen~~ (gedaan, B259 stap 2; afbeeldingen pas als er een beeld-AI in de keten zit).
 2. ~~Een lopend antwoord stoppen~~ (gedaan, B259 stap 3).
-3. Model per sessie (bovenop `modelkeuze.rs`, met dezelfde regels voor betaalde AI).
+3. ~~Model per sessie~~ (gedaan, B259 stap 4).
 4. Zoeken binnen een sessie en vlot scrollen bij heel lange gesprekken.

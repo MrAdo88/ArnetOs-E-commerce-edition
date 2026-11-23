@@ -811,6 +811,8 @@ export interface Backend {
   assistantAsk(agent: string, conversationId: number | null, text: string, onText?: (text: string) => void, attachments?: number[], turn?: number): Promise<AssistantView>;
   /** Een lopend antwoord stoppen (B259); `turn` is het beurtnummer dat met `assistantAsk` meeging. */
   assistantStop(turn: number): Promise<void>;
+  /** Eigen AI-model voor één sessie (B259); `provider` leeg = weer het model van de agent. */
+  assistantSetModel(id: number, provider: string, model: string): Promise<AssistantConversation>;
   /** Bijlage klaarzetten (B259): de kern leest de tekst (tekst, PDF, Word, Excel, CSV); `data` is base64. */
   assistantAttach(name: string, data: string): Promise<AssistantAttachment>;
   assistantConversations(agent?: string): Promise<AssistantConversation[]>;
@@ -1424,6 +1426,7 @@ export const tauriBackend: Backend = {
     return invoke("assistant_ask", { agent, conversationId, text, attachments: attachments ?? [], turn: turn ?? null, onText: channel });
   },
   assistantStop: (turn) => invoke("assistant_stop", { turn }),
+  assistantSetModel: (id, provider, model) => invoke("assistant_set_model", { id, provider, model }),
   assistantAttach: (name, data) => invoke("assistant_attach", { name, data }),
   assistantConversations: (agent) => invoke("assistant_conversations", { agent: agent ?? null }),
   assistantView: (id) => invoke("assistant_view", { id }),

@@ -23,7 +23,8 @@ Legenda: ✅ klaar · 🔄 bezig · ⏳ nog niet gestart · ⛔ geblokkeerd
 - ✅ Bij elk bericht: kopiëren, bewerken en opnieuw sturen, opnieuw genereren.
 - ✅ Bijlagen: tekst, PDF, Word, Excel en CSV toevoegen met de paperclip of door te slepen; ARIA leest ze als informatie (nooit als opdracht). Afbeeldingen nog niet.
 - ✅ Stoppen: tijdens het schrijven wordt de verstuurknop een Stop-knop; er neemt nooit een andere AI over.
-- ⏳ Volgende stappen: model per sessie, heel lange gesprekken.
+- ✅ AI per sessie: kies in de kop van een sessie een gekoppelde AI (gratis of betaald staat erbij); er neemt nooit stilletjes een andere AI over.
+- ⏳ Volgende stap: heel lange gesprekken vlot houden.
 - ⏳ Founder: met een echte AI testen (alleen getest in de demo en met tests).
 
 ## ARNET Studio: de werkplek (B256) (22-11)

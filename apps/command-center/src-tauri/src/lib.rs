@@ -1996,6 +1996,14 @@ async fn assistant_duplicate(id: i64) -> Result<arnet_core::assistent::Conversat
     blocking(move || arnet_core::assistent::duplicate(&db::open(&p)?, &p, id)).await
 }
 
+/// Eigen AI-model voor één sessie (B259); leeg = het model van de agent.
+#[tauri::command]
+async fn assistant_set_model(id: i64, provider: String, model: String) -> Result<arnet_core::assistent::Conversation, String> {
+    let p = paths()?;
+    let settings = store::load_settings(&p)?;
+    blocking(move || arnet_core::assistent::set_model(&db::open(&p)?, &p, &settings, id, &provider, &model)).await
+}
+
 /// Een lopend antwoord stoppen (B259).
 #[tauri::command]
 fn assistant_stop(turn: u64) {
@@ -3024,6 +3032,7 @@ pub fn run() {
             assistant_rewind,
             assistant_attach,
             assistant_stop,
+            assistant_set_model,
             command_execute,
             dropship_products,
             dropship_orders,

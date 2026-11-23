@@ -1155,6 +1155,32 @@ fn run_with(
     Err(last)
 }
 
+/// B259 (UAW): zoals `generate_json`, maar met het AI-model dat de gebruiker voor één sessie koos.
+/// Zelfde rechten, budget, kennis en kostenregels als de agent; alleen het hoofdmodel is anders.
+/// Er neemt **nooit** een andere AI over (geen lokaal-eerst, geen reserve, geen overname): wie een model
+/// kiest, krijgt dat model of een eerlijke fout.
+pub fn generate_json_with_model(
+    conn: &Connection, settings: &Settings, endpoints: &Endpoints, agent_id: &str, task_system: &str, prompt: &str, choice: &ModelChoice,
+) -> Result<String, String> {
+    let agent = agents::get(conn, agent_id)?;
+    let mut cfg = get(conn, agent_id)?.config;
+    if !cfg.tools.get("ai").is_some_and(|o| o.iter().any(|x| x == "uitvoeren")) {
+        return Err(format!("{} mag geen AI gebruiken (Agents → Instellingen → Rechten)", agent.name));
+    }
+    check_budget(conn, &agent, &cfg.budget)?;
+    cfg.model.primary = choice.clone();
+    cfg.model.local_first = None;
+    cfg.model.fallback = None;
+    let mut system = system_prompt(task_system, &cfg.prompts);
+    let knowledge = crate::leren::context(conn, settings, agent_id, prompt)?;
+    if !knowledge.is_empty() {
+        system = format!("{system}\n\n{knowledge}");
+    }
+    let (provider, c) = run_metered_once(conn, agent_id, settings, endpoints, &cfg, &system, prompt, 1000, "taak", true, None)?;
+    crate::modelregister::note_choice(conn, agent_id, &provider, &c.model, "Gekozen voor deze sessie");
+    Ok(c.text)
+}
+
 /// Tekst laten schrijven door een agent, met zijn eigen model, instructies en budget.
 pub fn generate(conn: &Connection, settings: &Settings, endpoints: &Endpoints, agent_id: &str, task_system: &str, prompt: &str) -> Result<String, String> {
     generate_with(conn, settings, endpoints, agent_id, task_system, prompt, false)

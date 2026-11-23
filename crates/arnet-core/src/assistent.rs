@@ -44,9 +44,14 @@ pub struct Conversation {
     /// Gearchiveerd: niet in de gewone lijst, wel te zoeken en terug te halen (B259).
     #[serde(default)]
     pub archived: bool,
+    /// Eigen AI voor deze sessie (B259); leeg = het model van de agent.
+    #[serde(default)]
+    pub model_provider: String,
+    #[serde(default)]
+    pub model_name: String,
 }
 
-const CONV_COLS: &str = "id, agent_id, title, created_at, updated_at, pinned, archived";
+const CONV_COLS: &str = "id, agent_id, title, created_at, updated_at, pinned, archived, model_provider, model_name";
 
 fn conv_row(r: &rusqlite::Row) -> rusqlite::Result<Conversation> {
     Ok(Conversation {
@@ -57,6 +62,8 @@ fn conv_row(r: &rusqlite::Row) -> rusqlite::Result<Conversation> {
         updated_at: r.get(4)?,
         pinned: r.get::<_, i64>(5)? != 0,
         archived: r.get::<_, i64>(6)? != 0,
+        model_provider: r.get(7)?,
+        model_name: r.get(8)?,
     })
 }
 
@@ -227,8 +234,11 @@ pub fn duplicate(conn: &Connection, paths: &Paths, id: i64) -> Result<Conversati
     let t = now();
     let title: String = format!("Kopie van {}", c.title).chars().take(MAX_TITLE).collect();
     let tx = conn.unchecked_transaction().map_err(err)?;
-    tx.execute("INSERT INTO conversations (title, created_at, updated_at, agent_id) VALUES (?1, ?2, ?2, ?3)", params![title, t, c.agent_id])
-        .map_err(err)?;
+    tx.execute(
+        "INSERT INTO conversations (title, created_at, updated_at, agent_id, model_provider, model_name) VALUES (?1, ?2, ?2, ?3, ?4, ?5)",
+        params![title, t, c.agent_id, c.model_provider, c.model_name],
+    )
+    .map_err(err)?;
     let new_id = tx.last_insert_rowid();
     tx.execute(
         "INSERT INTO conversation_messages (conversation_id, role, content, created_at, display_only)
@@ -253,6 +263,42 @@ pub fn duplicate(conn: &Connection, paths: &Paths, id: i64) -> Result<Conversati
     tx.commit().map_err(err)?;
     append_log(paths, agentconfig::USER, "Sessie gekopieerd", &format!("#{id} → #{new_id} {title}"))?;
     view(conn, new_id)
+}
+
+/// Eigen AI-model voor één sessie kiezen (B259); `provider` leeg = weer het model van de agent.
+/// Alleen een gekoppelde AI-dienst; met "alleen gratis AI op deze computer" alleen Ollama. Er neemt in
+/// deze sessie nooit stilletjes een andere AI over; de rechten, het budget en de limieten van de agent blijven gelden.
+pub fn set_model(conn: &Connection, paths: &Paths, settings: &Settings, id: i64, provider: &str, model: &str) -> Result<Conversation, String> {
+    let c = conversation(conn, id)?;
+    let provider = provider.trim();
+    let model = model.trim();
+    if provider.is_empty() {
+        conn.execute("UPDATE conversations SET model_provider = '', model_name = '' WHERE id = ?1", [id]).map_err(err)?;
+        append_log(paths, agentconfig::USER, "Sessiemodel gewist", &format!("#{id} {}: weer het model van de agent", c.title))?;
+        return conversation(conn, id);
+    }
+    if !crate::modelregister::PROVIDERS.contains(&provider) {
+        return Err(format!("Onbekende AI-aanbieder: {provider}"));
+    }
+    if settings.ai_local_only && provider != "ollama" {
+        return Err("Je hebt \"alleen gratis AI op deze computer\" aangezet: kies Ollama of zet die stand eerst uit".into());
+    }
+    let entry = crate::modelregister::overview(conn, settings).into_iter().find(|e| e.provider == provider);
+    if entry.as_ref().is_none_or(|e| e.status == crate::modelregister::Status::Unconfigured) {
+        return Err(format!("{} is niet gekoppeld; koppel hem eerst bij Instellingen → AI", crate::modelregister::label(provider)));
+    }
+    if model.chars().count() > 120 || model.chars().any(|ch| ch.is_control()) {
+        return Err("Ongeldige modelnaam".into());
+    }
+    conn.execute("UPDATE conversations SET model_provider = ?1, model_name = ?2 WHERE id = ?3", params![provider, model, id]).map_err(err)?;
+    let paid = if crate::agentconfig::free_provider(provider) { "gratis, op deze computer" } else { "betaald, met je eigen sleutel" };
+    append_log(
+        paths,
+        agentconfig::USER,
+        "Sessiemodel gekozen",
+        &format!("#{id} {}: {} {} ({paid})", c.title, crate::modelregister::label(provider), if model.is_empty() { "(standaardmodel)" } else { model }),
+    )?;
+    conversation(conn, id)
 }
 
 /// Terug naar een eigen bericht (B259), voor "bewerken en opnieuw sturen" en "opnieuw genereren":
@@ -1207,6 +1253,16 @@ pub fn ask_agent_streaming(
     respond(conn, paths, settings, endpoints, agent_id, conversation_id, text, &[], Some(on_text))
 }
 
+/// Het model van de agent, of het model dat voor deze sessie is gekozen (B259).
+fn session_generate(
+    conn: &Connection, settings: &Settings, endpoints: &Endpoints, agent_id: &str, system: &str, prompt: &str, choice: &Option<agentconfig::ModelChoice>,
+) -> Result<String, String> {
+    match choice {
+        Some(c) => agentconfig::generate_json_with_model(conn, settings, endpoints, agent_id, system, prompt, c),
+        None => agentconfig::generate_json(conn, settings, endpoints, agent_id, system, prompt),
+    }
+}
+
 /// Zoals `ask_agent_streaming`, met bijlagen die eerder met `attach` zijn klaargezet (B259).
 #[allow(clippy::too_many_arguments)]
 pub fn ask_agent_streaming_with(
@@ -1378,6 +1434,10 @@ fn respond(
         return view(conn, id);
     }
     let context = format!("{} {text}", earlier.iter().rev().take(3).cloned().collect::<Vec<_>>().join(" "));
+    let session_model = {
+        let c = conversation(conn, id)?;
+        (!c.model_provider.is_empty()).then_some(agentconfig::ModelChoice { provider: c.model_provider, model: c.model_name })
+    };
     let user_message = add_message(conn, id, "gebruiker", text)?;
     link_attachments(conn, id, user_message, &staged)?;
     let prompt = format!(
@@ -1409,10 +1469,10 @@ fn respond(
                         cb(&shown);
                     }
                 },
-                || agentconfig::generate_json(conn, settings, endpoints, &model_agent, &system_text, &prompt),
+                || session_generate(conn, settings, endpoints, &model_agent, &system_text, &prompt, &session_model),
             )
         }
-        None => agentconfig::generate_json(conn, settings, endpoints, &model_agent, &system_text, &prompt),
+        None => session_generate(conn, settings, endpoints, &model_agent, &system_text, &prompt, &session_model),
     };
     let raw = match generated {
         Ok(raw) => raw,
@@ -2364,6 +2424,30 @@ mod tests {
         let v2 = crate::ai::with_turn(4243, || respond(&conn, &p, &s, &Endpoints::default(), ARIA, Some(v.conversation.id), "Kort dan", &[], None).unwrap());
         assert_eq!(seen.lock().unwrap().len(), 1);
         assert!(v2.messages.last().unwrap().content.contains("Antwoord dat niet meer nodig is."));
+    }
+
+    /// B259: een eigen AI-model per sessie: alleen gekoppelde AI, "alleen gratis" telt, en het gekozen model
+    /// wordt echt gebruikt (alleen in díe sessie). Leeg maken = weer het model van de agent.
+    #[test]
+    fn model_per_sessie() {
+        let (_d, p, conn) = setup();
+        let (s, seen) = ai(vec!["Eerste.".into(), "Tweede.".into(), "Derde.".into(), "Vierde.".into()]);
+        let a = respond(&conn, &p, &s, &Endpoints::default(), ARIA, None, "Hallo", &[], None).unwrap().conversation.id;
+        let b = respond(&conn, &p, &s, &Endpoints::default(), ARIA, None, "Andere sessie", &[], None).unwrap().conversation.id;
+        assert!(set_model(&conn, &p, &s, a, "compatibel", "eigen").unwrap_err().contains("niet gekoppeld"));
+        assert!(set_model(&conn, &p, &s, a, "onbekend", "").is_err());
+        let local_only = Settings { ai_local_only: true, ..s.clone() };
+        assert!(set_model(&conn, &p, &local_only, a, "openai", "gpt-x").unwrap_err().contains("alleen gratis"));
+        let c = set_model(&conn, &p, &s, a, "ollama", "klein-model").unwrap();
+        assert_eq!((c.model_provider.as_str(), c.model_name.as_str()), ("ollama", "klein-model"));
+        respond(&conn, &p, &s, &Endpoints::default(), ARIA, Some(a), "Met het sessiemodel", &[], None).unwrap();
+        assert!(seen.lock().unwrap()[2].2.contains("\"model\":\"klein-model\""), "gekozen model gebruikt");
+        // De andere sessie houdt het model van de agent.
+        respond(&conn, &p, &s, &Endpoints::default(), ARIA, Some(b), "Zonder", &[], None).unwrap();
+        assert!(!seen.lock().unwrap()[3].2.contains("klein-model"));
+        assert_eq!(duplicate(&conn, &p, a).unwrap().conversation.model_name, "klein-model", "kopie neemt de keuze mee");
+        let cleared = set_model(&conn, &p, &s, a, "", "").unwrap();
+        assert!(cleared.model_provider.is_empty() && cleared.model_name.is_empty());
     }
 
     /// Acceptatie B (B93, nagebootste AI): een campagnevraag gaat naar de juiste specialisten

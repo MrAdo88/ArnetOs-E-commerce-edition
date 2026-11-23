@@ -3363,6 +3363,9 @@ export interface AssistantConversation {
   pinned?: boolean;
   /** Gearchiveerd: niet in de gewone lijst, wel te zoeken (B259). */
   archived?: boolean;
+  /** Eigen AI voor deze sessie (B259); leeg = het model van de agent. */
+  model_provider?: string;
+  model_name?: string;
 }
 export interface AssistantMessage {
   id: number;

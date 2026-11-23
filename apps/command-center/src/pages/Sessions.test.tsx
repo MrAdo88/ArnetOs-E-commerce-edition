@@ -158,4 +158,20 @@ describe("Sessies (B259)", () => {
     // Daarna gewoon verder: de verstuurknop is terug.
     await main.findByRole("button", { name: "Bericht versturen" });
   });
+
+  it("AI per sessie: alleen gekoppelde AI, betaald staat erbij, en de keuze blijft bij die sessie (B259)", async () => {
+    const { backend, main, say } = await openSessions();
+    await say("Eerste vraag");
+    const select = (await main.findByLabelText("AI voor deze sessie")) as HTMLSelectElement;
+    const labels = Array.from(select.options).map((o) => o.textContent ?? "");
+    expect(labels[0]).toBe("AI: zoals de agent");
+    const unlinked = (await backend.aiRegisterOverview()).filter((e) => e.status === "UNCONFIGURED").map((e) => e.label);
+    for (const l of unlinked) expect(labels.some((x) => x.startsWith(l))).toBe(false);
+    expect(labels.filter((x) => x !== labels[0]).every((x) => /\((gratis, op deze computer|betaald)\)$/.test(x))).toBe(true);
+    const ollama = Array.from(select.options).find((o) => o.value.startsWith("ollama|"))!;
+    fireEvent.change(select, { target: { value: ollama.value } });
+    const [conv] = await backend.assistantSearch(null, "", false);
+    await waitFor(async () => expect((await backend.assistantSearch(null, "", false))[0].model_provider).toBe("ollama"));
+    expect(conv.id).toBeGreaterThan(0);
+  });
 });
