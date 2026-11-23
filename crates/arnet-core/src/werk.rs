@@ -111,6 +111,7 @@ pub fn profile(t: &Tool) -> ToolProfile {
         "kopie.schrijven" | "kopie.vervangen" => "Verschil van de werkkopie (kopie.verschil) en de tests (kopie.testen)",
         "project.testen" | "kopie.testen" | "vaardigheid.testen" => "De testuitslag zelf (geslaagd of mislukt, met uitvoer)",
         "kopie.toepassen" => "Nieuwe branch en commit in het project",
+        "computer.maken" | "computer.schrijven" | "computer.map" | "computer.verplaatsen" | "computer.kopieren" | "computer.verwijderen" => "Meteen na de wijziging van schijf teruggelezen en vergeleken (inhoud, grootte of aanwezigheid)",
         "git.pushen" => "Branch op origin na het pushen",
         "team.bord_schrijven" => "Versienummer van de notitie (geen bewijs dat het werk af is)",
         _ if t.op == "lezen" => "De gelezen uitkomst is het resultaat; de eindcontrole toetst die aan de criteria",
@@ -123,7 +124,84 @@ pub fn tool_profiles() -> Vec<ToolProfile> {
     TOOLS.iter().map(profile).collect()
 }
 
-pub const TOOLS: [Tool; 66] = [
+pub const TOOLS: [Tool; 77] = [
+    Tool {
+        id: "computer.mappen",
+        category: "bestanden",
+        op: "lezen",
+        description: "Welke mappen op deze computer de gebruiker heeft vrijgegeven, en of je er mag schrijven",
+        input: "{}",
+    },
+    Tool {
+        id: "computer.lijst",
+        category: "bestanden",
+        op: "lezen",
+        description: "Wat er in een map staat (alleen binnen een vrijgegeven map; volledig pad)",
+        input: r#"{"pad": "/volledig/pad/naar/map"}"#,
+    },
+    Tool {
+        id: "computer.lezen",
+        category: "bestanden",
+        op: "lezen",
+        description: "Een tekstbestand lezen in een vrijgegeven map, in stukken (geen sleutelbestanden)",
+        input: r#"{"pad": "/volledig/pad/bestand.txt", "vanaf": 1, "regels": 200}"#,
+    },
+    Tool {
+        id: "computer.zoeken",
+        category: "bestanden",
+        op: "lezen",
+        description: "Zoeken op bestandsnaam en in tekst, onder een vrijgegeven map",
+        input: r#"{"pad": "/volledig/pad/naar/map", "tekst": "zoekwoord"}"#,
+    },
+    Tool {
+        id: "computer.info",
+        category: "bestanden",
+        op: "lezen",
+        description: "Eigenschappen van een bestand of map (soort, grootte, laatst gewijzigd)",
+        input: r#"{"pad": "/volledig/pad"}"#,
+    },
+    Tool {
+        id: "computer.maken",
+        category: "bestanden",
+        op: "schrijven",
+        description: "Een nieuw tekstbestand maken op de computer (altijd met goedkeuring; weigert als het al bestaat; terug te draaien door het te verwijderen)",
+        input: r#"{"pad": "/volledig/pad/nieuw.txt", "inhoud": "tekst"}"#,
+    },
+    Tool {
+        id: "computer.schrijven",
+        category: "bestanden",
+        op: "schrijven",
+        description: "De inhoud van een bestaand bestand vervangen (altijd met goedkeuring; eerst een reservekopie van de oude versie)",
+        input: r#"{"pad": "/volledig/pad/bestand.txt", "inhoud": "de volledige nieuwe tekst"}"#,
+    },
+    Tool {
+        id: "computer.map",
+        category: "bestanden",
+        op: "schrijven",
+        description: "Een nieuwe map maken op de computer (altijd met goedkeuring; terug te draaien door de lege map te verwijderen)",
+        input: r#"{"pad": "/volledig/pad/nieuwe-map"}"#,
+    },
+    Tool {
+        id: "computer.verplaatsen",
+        category: "bestanden",
+        op: "schrijven",
+        description: "Een bestand of map verplaatsen of hernoemen (altijd met goedkeuring; het doel mag nog niet bestaan; terug te draaien door terug te verplaatsen)",
+        input: r#"{"van": "/volledig/pad/oud.txt", "naar": "/volledig/pad/nieuw.txt"}"#,
+    },
+    Tool {
+        id: "computer.kopieren",
+        category: "bestanden",
+        op: "schrijven",
+        description: "Eén bestand kopiëren (altijd met goedkeuring; het doel mag nog niet bestaan)",
+        input: r#"{"van": "/volledig/pad/bron.txt", "naar": "/volledig/pad/kopie.txt"}"#,
+    },
+    Tool {
+        id: "computer.verwijderen",
+        category: "bestanden",
+        op: "schrijven",
+        description: "Een bestand of lege map verwijderen (altijd met goedkeuring; een bestand wordt niet gewist maar bewaard bij de reservekopieën van ARNET)",
+        input: r#"{"pad": "/volledig/pad/bestand.txt"}"#,
+    },
     Tool {
         id: "gegevens.vraag",
         category: "administratie",
@@ -634,6 +712,12 @@ fn board_tool(t: &Tool) -> bool {
 
 pub fn tool(id: &str) -> Option<&'static Tool> {
     TOOLS.iter().find(|t| t.id == id)
+}
+
+/// B258: een wijziging aan echte bestanden op de computer wacht altijd op goedkeuring van precies die
+/// actie, ook bij een agent met hoge autonomie. Een algemene toestemming is geen vrijbrief.
+pub fn always_approval(t: &Tool) -> bool {
+    t.id.starts_with("computer.") && t.op != "lezen"
 }
 
 /// Mag dit zonder goedkeuring op dit autonomieniveau?
@@ -1560,7 +1644,7 @@ fn prompt(conn: &Connection, item: &WorkItem, cfg: &agentconfig::AgentConfig, fe
         .iter()
         .filter(|t| (!local_recovery || local_recovery_tool_allowed(t))
             && (board_tool(t) || cfg.tools.get(t.category).is_some_and(|o| o.iter().any(|x| x == t.op))))
-        .map(|t| format!("- {}: {} (invoer: {}){}", t.id, t.description, t.input, if without_approval(cfg.autonomy, t.op) { "" } else { " [vraagt goedkeuring]" }))
+        .map(|t| format!("- {}: {} (invoer: {}){}", t.id, t.description, t.input, if without_approval(cfg.autonomy, t.op) && !always_approval(t) { "" } else { " [vraagt goedkeuring]" }))
         .collect();
     let mut tools = tools;
     if cfg.tools.get("bestanden").is_some_and(|o| o.iter().any(|x| x == "lezen")) {
@@ -1776,7 +1860,7 @@ fn process(conn: &Connection, paths: &Paths, settings: &Settings, endpoints: &En
                     }
                     continue;
                 }
-                if !without_approval(cfg.autonomy, t.op) {
+                if !without_approval(cfg.autonomy, t.op) || always_approval(t) {
                     return ask_approval(conn, paths, &current, t, &input, v["waarom"].as_str().unwrap_or(""));
                 }
                 match run_tool(conn, paths, settings, endpoints, &current, &name, &input) {
@@ -2515,6 +2599,17 @@ fn run_tool_inner(conn: &Connection, paths: &Paths, settings: &Settings, endpoin
         "github.pr_maken" => crate::gitwerk::pull_request(&endpoints.github, &engineering::projects_dir(settings), text(input, "project"), text(input, "branch"), text(input, "titel"), text(input, "tekst"), text(input, "basis")),
         "kopie.toepassen" => crate::werkkopie::apply_branch(&engineering::projects_dir(settings), &crate::werkkopie::base(paths), text(input, "project"), item.root_id, text(input, "titel")),
         "kopie.testen" => crate::werkkopie::test(&crate::werkkopie::base(paths), text(input, "project"), item.root_id),
+        "computer.mappen" => Ok(crate::computer::list_grants(&settings.computer_folders)),
+        "computer.lijst" => crate::computer::list(&settings.computer_folders, text(input, "pad")),
+        "computer.lezen" => crate::computer::read(&settings.computer_folders, text(input, "pad"), input["vanaf"].as_u64().unwrap_or(1) as usize, input["regels"].as_u64().unwrap_or(0) as usize),
+        "computer.zoeken" => crate::computer::search(&settings.computer_folders, text(input, "pad"), text(input, "tekst")),
+        "computer.info" => crate::computer::info(&settings.computer_folders, text(input, "pad")),
+        "computer.maken" => crate::computer::create_file(&settings.computer_folders, paths, &item.agent_name, text(input, "pad"), text(input, "inhoud")),
+        "computer.schrijven" => crate::computer::write_file(&settings.computer_folders, paths, &item.agent_name, text(input, "pad"), text(input, "inhoud")),
+        "computer.map" => crate::computer::make_dir(&settings.computer_folders, paths, &item.agent_name, text(input, "pad")),
+        "computer.verplaatsen" => crate::computer::move_to(&settings.computer_folders, paths, &item.agent_name, text(input, "van"), text(input, "naar")),
+        "computer.kopieren" => crate::computer::copy_to(&settings.computer_folders, paths, &item.agent_name, text(input, "van"), text(input, "naar")),
+        "computer.verwijderen" => crate::computer::delete(&settings.computer_folders, paths, &item.agent_name, text(input, "pad")),
         "project.lijst" => engineering::list_projects(&engineering::projects_dir(settings)),
         "project.bestanden" => engineering::list_files(&engineering::projects_dir(settings), text(input, "project"), text(input, "map")),
         "project.lezen" => engineering::read_file(&engineering::projects_dir(settings), text(input, "project"), text(input, "pad")),
@@ -3185,6 +3280,57 @@ mod tests {
         assert_eq!(crate::facturatie::list(&conn, 10).unwrap().len(), 1);
         assert_eq!(get(&conn, item.id).unwrap().state, COMPLETED);
         assert!(steps(&conn, item.id).unwrap().iter().any(|s| s.output.starts_with("(na goedkeuring) Conceptfactuur")));
+    }
+
+    #[test]
+    fn b258_computertoegang_lezen_vrij_schrijven_altijd_met_goedkeuring() {
+        let (d, p, conn) = setup();
+        let map = d.path().canonicalize().unwrap().join("Documenten");
+        std::fs::create_dir_all(&map).unwrap();
+        std::fs::write(map.join("plan.txt"), "oude tekst\n").unwrap();
+        let pad = map.join("plan.txt").to_string_lossy().into_owned();
+        // Hoogste autonomie: gewone schrijfacties mogen dan zonder vragen, maar bestanden op de computer niet.
+        give(&conn, &p, "eng_backend", |c| c.autonomy = 4);
+        let with_map = |mut s: Settings, schrijven: bool| {
+            s.computer_folders = vec![crate::computer::Grant { path: map.to_string_lossy().into_owned(), schrijven }];
+            s
+        };
+        // Zonder vrijgave: de agent komt er niet in.
+        let dicht = create(&conn, &p, &work("eng_backend", "Plan lezen", "")).unwrap();
+        step(&conn, &p, &ai(vec![json!({"actie": "gereedschap", "naam": "computer.lezen", "invoer": {"pad": pad}}), json!({"actie": "blokkeren", "reden": "geen toegang"})]), &Endpoints::default()).unwrap();
+        assert!(steps(&conn, dicht.id).unwrap().iter().any(|s| s.output.contains("nog geen map vrijgegeven")));
+        // Met vrijgave: lezen zonder goedkeuring, schrijven wacht op goedkeuring en verandert nog niets.
+        let item = create(&conn, &p, &work("eng_backend", "Plan bijwerken", "")).unwrap();
+        let s = with_map(ai(vec![
+            json!({"actie": "gereedschap", "naam": "computer.lezen", "invoer": {"pad": pad}}),
+            json!({"actie": "gereedschap", "naam": "computer.schrijven", "invoer": {"pad": pad, "inhoud": "nieuwe tekst\n"}, "waarom": "plan bijwerken"}),
+        ]), true);
+        step(&conn, &p, &s, &Endpoints::default()).unwrap();
+        let waiting = get(&conn, item.id).unwrap();
+        assert_eq!(waiting.state, APPROVAL_REQUIRED);
+        assert!(steps(&conn, item.id).unwrap().iter().any(|s| s.output.contains("oude tekst")), "gelezen zonder goedkeuring");
+        assert_eq!(std::fs::read_to_string(map.join("plan.txt")).unwrap(), "oude tekst\n", "nog niets gewijzigd");
+        let a = approvals::get(&conn, waiting.approval_id.unwrap()).unwrap();
+        assert!(a.detail.contains("computer.schrijven") && a.detail.contains("plan.txt"), "de goedkeuring noemt de actie en het bestand: {}", a.detail);
+        // Na goedkeuring: uitgevoerd, teruggelezen, met reservekopie.
+        approvals::decide(&conn, &p, a.id, true, "gebruiker").unwrap();
+        step(&conn, &p, &with_map(ai(vec![json!({"actie": "klaar", "resultaat": "Plan bijgewerkt", "bewijs": ["computer.schrijven"]})]), true), &Endpoints::default()).unwrap();
+        assert_eq!(std::fs::read_to_string(map.join("plan.txt")).unwrap(), "nieuwe tekst\n");
+        assert!(steps(&conn, item.id).unwrap().iter().any(|s| s.output.contains("Reservekopie van de oude versie")));
+        assert_eq!(std::fs::read_dir(crate::computer::backup_dir(&p)).unwrap().count(), 1);
+        // Afgewezen: er gebeurt niets.
+        let nee = create(&conn, &p, &work("eng_backend", "Plan weggooien", "")).unwrap();
+        step(&conn, &p, &with_map(ai(vec![json!({"actie": "gereedschap", "naam": "computer.verwijderen", "invoer": {"pad": pad}})]), true), &Endpoints::default()).unwrap();
+        approvals::decide(&conn, &p, get(&conn, nee.id).unwrap().approval_id.unwrap(), false, "gebruiker").unwrap();
+        step(&conn, &p, &with_map(ai(vec![json!({"actie": "blokkeren", "reden": "afgewezen"})]), true), &Endpoints::default()).unwrap();
+        assert!(map.join("plan.txt").is_file(), "afgewezen = niet verwijderd");
+        // Alleen-lezen vrijgave: ook na goedkeuring geen wijziging.
+        let ro = create(&conn, &p, &work("eng_backend", "Plan toch wijzigen", "")).unwrap();
+        step(&conn, &p, &with_map(ai(vec![json!({"actie": "gereedschap", "naam": "computer.schrijven", "invoer": {"pad": pad, "inhoud": "x"}})]), false), &Endpoints::default()).unwrap();
+        approvals::decide(&conn, &p, get(&conn, ro.id).unwrap().approval_id.unwrap(), true, "gebruiker").unwrap();
+        step(&conn, &p, &with_map(ai(vec![json!({"actie": "blokkeren", "reden": "mag niet"})]), false), &Endpoints::default()).unwrap();
+        assert_eq!(std::fs::read_to_string(map.join("plan.txt")).unwrap(), "nieuwe tekst\n");
+        assert!(steps(&conn, ro.id).unwrap().iter().any(|s| s.output.contains("alleen om te lezen")));
     }
 
     #[test]
