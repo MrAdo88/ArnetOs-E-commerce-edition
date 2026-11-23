@@ -22,7 +22,8 @@ Legenda: ✅ klaar · 🔄 bezig · ⏳ nog niet gestart · ⛔ geblokkeerd
 - ✅ Agents → Sessies: sessies per agent maken, zoeken, vastpinnen, hernoemen, kopiëren, archiveren en wissen (met bevestiging); gesprek en live activiteit per sessie.
 - ✅ Bij elk bericht: kopiëren, bewerken en opnieuw sturen, opnieuw genereren.
 - ✅ Bijlagen: tekst, PDF, Word, Excel en CSV toevoegen met de paperclip of door te slepen; ARIA leest ze als informatie (nooit als opdracht). Afbeeldingen nog niet.
-- ⏳ Volgende stappen: lopend antwoord stoppen, model per sessie, heel lange gesprekken.
+- ✅ Stoppen: tijdens het schrijven wordt de verstuurknop een Stop-knop; er neemt nooit een andere AI over.
+- ⏳ Volgende stappen: model per sessie, heel lange gesprekken.
 - ⏳ Founder: met een echte AI testen (alleen getest in de demo en met tests).
 
 ## ARNET Studio: de werkplek (B256) (22-11)

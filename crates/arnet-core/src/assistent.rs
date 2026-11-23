@@ -1416,6 +1416,16 @@ fn respond(
     };
     let raw = match generated {
         Ok(raw) => raw,
+        Err(e) if e == crate::ai::STOPPED => {
+            // B259: zelf gestopt. Alleen om te tonen (gaat niet mee naar de AI); je vraag blijft staan.
+            let msg = match lang {
+                Lang::En => "Stopped. You can edit your question and send it again.",
+                Lang::Ar => "تم الإيقاف. يمكنك تعديل سؤالك وإرساله مرة أخرى.",
+                _ => "Gestopt. Je kunt je vraag aanpassen en opnieuw sturen.",
+            };
+            insert_message(conn, id, "assistent", msg, true)?;
+            return view(conn, id);
+        }
         Err(e) => {
             // Ook een fout is een eerlijk bericht in het gesprek; het bericht van de gebruiker blijft staan.
             // B245: staat het antwoord in ARNET zelf, dan krijgt de gebruiker dat, ook zonder (werkende) AI.
@@ -2333,6 +2343,27 @@ mod tests {
         let (s2, seen2) = ai(vec!["Hallo.".into()]);
         respond(&conn, &p, &s2, &Endpoints::default(), ARIA, None, "Hallo", &[], None).unwrap();
         assert!(!seen2.lock().unwrap()[0].2.contains("offerte.txt"));
+    }
+
+    /// B259: zelf gestopt = geen AI-aanroep meer, geen andere AI die overneemt, een eerlijke melding die niet
+    /// meegaat naar de AI, en je vraag blijft staan. Een stop geldt alleen voor die ene beurt.
+    #[test]
+    fn een_lopend_antwoord_stoppen() {
+        let (_d, p, conn) = setup();
+        let (s, seen) = ai(vec!["Antwoord dat niet meer nodig is.".into(), "Wel nodig.".into()]);
+        let v = crate::ai::with_turn(4242, || {
+            crate::ai::request_stop(4242);
+            respond(&conn, &p, &s, &Endpoints::default(), ARIA, None, "Schrijf een lange tekst", &[], None).unwrap()
+        });
+        assert_eq!(seen.lock().unwrap().len(), 0, "geen aanroep na stoppen");
+        assert_eq!(v.messages.iter().map(|m| m.role.as_str()).collect::<Vec<_>>(), vec!["gebruiker", "assistent"]);
+        assert!(v.messages[1].content.starts_with("Gestopt"));
+        assert!(messages(&conn, v.conversation.id, false).unwrap().iter().all(|m| !m.content.starts_with("Gestopt")), "melding gaat niet naar de AI");
+        assert!(!crate::ai::stop_requested(), "buiten de beurt geen stop meer");
+        // Een volgende beurt (andere id) loopt gewoon.
+        let v2 = crate::ai::with_turn(4243, || respond(&conn, &p, &s, &Endpoints::default(), ARIA, Some(v.conversation.id), "Kort dan", &[], None).unwrap());
+        assert_eq!(seen.lock().unwrap().len(), 1);
+        assert!(v2.messages.last().unwrap().content.contains("Antwoord dat niet meer nodig is."));
     }
 
     /// Acceptatie B (B93, nagebootste AI): een campagnevraag gaat naar de juiste specialisten

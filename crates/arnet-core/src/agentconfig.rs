@@ -865,6 +865,10 @@ pub(crate) fn run_metered_format(
         }
         return first;
     };
+    // Zelf gestopt (B259): nooit een andere AI laten overnemen.
+    if error == crate::ai::STOPPED {
+        return first;
+    }
     let Some((alt, label)) = crate::modelregister::takeover(conn, settings, cfg, money_capped(conn, &cfg.budget)?) else { return first };
     let done = run_metered_once(conn, agent_id, settings, endpoints, &alt, system, prompt, retry_pause_ms, kind, json, schema)
         .map_err(|e| format!("{error} Overnemen door {label} lukte ook niet: {e}"))?;
@@ -1135,6 +1139,7 @@ fn run_with(
         for attempt in 0..=m.max_retries {
             match ai::complete_with_schema(settings, endpoints, &req, schema) {
                 Ok(c) => return Ok((provider.to_string(), c)),
+                Err(e) if e == ai::STOPPED => return Err(e),
                 Err(e) => {
                     let retry = transient(&e) && attempt < m.max_retries;
                     last = e;

@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
-import { ArrowDown, Check, Copy, FileText, MessageSquarePlus, Paperclip, Pencil, RotateCcw, SendHorizontal, Trash2, X } from "lucide-react";
+import { ArrowDown, Check, Copy, FileText, MessageSquarePlus, Paperclip, Pencil, RotateCcw, SendHorizontal, Square, Trash2, X } from "lucide-react";
 import { useApp } from "../App";
 import { errorText, type Backend } from "../lib/api";
 import type { AriaTargets, AssistantAttachment, AssistantConversation, AssistantMessage, AssistantTeamTask, AssistantView } from "../lib/types";
@@ -473,6 +473,17 @@ export function Chat({
     }
   };
 
+  // Stoppen (B259): het beurtnummer van het antwoord dat nu geschreven wordt.
+  const turnRef = useRef<number | null>(null);
+  const [stopping, setStopping] = useState(false);
+  const [stoppable, setStoppable] = useState(false);
+  const stopAnswer = () => {
+    const t = turnRef.current;
+    if (t === null) return;
+    setStopping(true);
+    void backend.assistantStop(t).catch((e) => setError(errorText(e)));
+  };
+
   const send = async (raw: string, spoken = false) => {
     const files = attachedRef.current;
     const t = raw.trim() || (files.length > 0 && !spoken ? "Wat staat er in de bijlage?" : "");
@@ -514,7 +525,10 @@ export function Chat({
     const convId = activeConvIdRef.current;
     try {
       if (files.length === 0 && !/^\/brain(?:\s|$)/.test(t) && await tryAction(t, spoken)) return;
-      const v = await backend.assistantAsk(agent, convId, t, onText, files.map((a) => a.id));
+      const turnId = Date.now() * 1000 + Math.floor(Math.random() * 1000);
+      turnRef.current = turnId;
+      setStoppable(true);
+      const v = await backend.assistantAsk(agent, convId, t, onText, files.map((a) => a.id), turnId);
       if (files.length > 0) setAttached((cur) => cur.filter((a) => !files.some((f) => f.id === a.id)));
       // B239: het antwoord staat nu in het gesprek. Meteen de voorlopige vraag en "schrijft…" weghalen,
       // anders stonden vraag en antwoord even dubbel in beeld (tot de lijst ververst was).
@@ -539,6 +553,9 @@ export function Chat({
       setText(t);
     } finally {
       if (spoken) speechDone(turn);
+      turnRef.current = null;
+      setStopping(false);
+      setStoppable(false);
       sendingRef.current = false;
       setPending(null);
       setStreamed("");
@@ -1022,9 +1039,15 @@ export function Chat({
             }
           }}
         />
-        <button className="icon-btn" type="submit" disabled={!!pending || attaching || (!text.trim() && attached.length === 0)} aria-label="Bericht versturen">
-          <SendHorizontal size={17} aria-hidden />
-        </button>
+        {pending !== null && stoppable ? (
+          <button className="icon-btn" type="button" onClick={stopAnswer} disabled={stopping} aria-label="Antwoord stoppen" title="Stoppen">
+            <Square size={15} aria-hidden />
+          </button>
+        ) : (
+          <button className="icon-btn" type="submit" disabled={!!pending || attaching || (!text.trim() && attached.length === 0)} aria-label="Bericht versturen">
+            <SendHorizontal size={17} aria-hidden />
+          </button>
+        )}
       </form>
     </div>
   );

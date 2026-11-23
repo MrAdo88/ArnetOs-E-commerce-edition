@@ -1312,6 +1312,7 @@ export function createMockBackend(
   // Bijlagen (B259), zoals conversation_attachments in de kern: alleen tekst, eerst klaargezet.
   const convAttachments: { id: number; conversation_id: number | null; message_id: number | null; name: string; kind: string; text: string; chars: number; truncated: boolean }[] = [];
   let attachmentSeq = 0;
+  const stoppedTurns = new Set<number>();
   const savedReports: { path: string; name: string; folder: string; size: number; modified: string }[] = [];
   let messageSeq = 0;
   const log: LogEntry[] = [];
@@ -6860,7 +6861,10 @@ export function createMockBackend(
     // regels als de kern (opdracht.rs): alleen bestaande klanten/producten/mails, prijzen uit de tekst.
     // Assistent (B80) in de demo: dezelfde regels (noodstop, gesprek bewaard, team alleen bestaande
     // agents, hooguit 3), maar zonder echte AI: het antwoord zegt dat eerlijk.
-    async assistantAsk(agent, conversationId, text, onText, attachments = []) {
+    async assistantStop(turn) {
+      stoppedTurns.add(turn);
+    },
+    async assistantAsk(agent, conversationId, text, onText, attachments = [], turn) {
       if (stop.active) throw "Noodstop actief: de assistent is gepauzeerd";
       const t = text.trim();
       if (!t) throw "Typ eerst een vraag of opdracht";
@@ -6886,6 +6890,12 @@ export function createMockBackend(
       };
       const userMsg = add("gebruiker", t);
       for (const a of staged) Object.assign(a!, { conversation_id: conv.id, message_id: userMsg });
+      // De "AI" denkt even na; een stop in die tijd (B259): geen antwoord, geen werk, een eerlijke melding.
+      if (turn !== undefined) await new Promise((r) => setTimeout(r, 40));
+      if (turn !== undefined && stoppedTurns.delete(turn)) {
+        add("assistent", "Gestopt. Je kunt je vraag aanpassen en opnieuw sturen.");
+        return api.assistantView(conv.id);
+      }
       const lower = t.toLowerCase();
       const wantsWork = /\b(maak|schrijf|onderzoek|zoek uit|plan|stel .* op)\b/.test(lower);
       const who = speaker ? speaker.id : lower.includes("factu") ? "facturatie" : lower.includes("campagne") || lower.includes("marketing") ? "marketing" : "ceo";
@@ -6907,6 +6917,7 @@ export function createMockBackend(
         onText(answer.split(/(?<=[.!?])\s/)[0]);
         await new Promise((r) => setTimeout(r, 30));
       }
+
       const mid = add("assistent", answer);
       for (const w of started) convWork.push({ conversation_id: conv.id, message_id: mid, work_id: w, reported: 0 });
       append("Vraag beantwoord", `gesprek #${conv.id}: "${t.slice(0, 120)}"`, "assistent");

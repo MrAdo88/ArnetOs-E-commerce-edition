@@ -1927,6 +1927,7 @@ async fn assistant_ask(
     conversation_id: Option<i64>,
     text: String,
     attachments: Option<Vec<i64>>,
+    turn: Option<u64>,
     on_text: tauri::ipc::Channel<String>,
 ) -> Result<arnet_core::assistent::ConversationView, String> {
     let p = paths()?;
@@ -1936,9 +1937,12 @@ async fn assistant_ask(
         let conn = db::open(&p)?;
         // Streaming (B90): alleen hele, gecontroleerde zinnen gaan naar het scherm.
         let attachments = attachments.unwrap_or_default();
-        arnet_core::assistent::ask_agent_streaming_with(&conn, &p, &settings, &Endpoints::default(), &agent, conversation_id, &text, &attachments, Box::new(move |t| {
-            let _ = on_text.send(t.to_string());
-        }))
+        // B259: met een beurtnummer kan de app dit antwoord stoppen (`assistant_stop`).
+        arnet_core::ai::with_turn(turn.unwrap_or(0), || {
+            arnet_core::assistent::ask_agent_streaming_with(&conn, &p, &settings, &Endpoints::default(), &agent, conversation_id, &text, &attachments, Box::new(move |t| {
+                let _ = on_text.send(t.to_string());
+            }))
+        })
     })
     .await
 }
@@ -1990,6 +1994,12 @@ async fn assistant_set_archived(id: i64, archived: bool) -> Result<arnet_core::a
 async fn assistant_duplicate(id: i64) -> Result<arnet_core::assistent::ConversationView, String> {
     let p = paths()?;
     blocking(move || arnet_core::assistent::duplicate(&db::open(&p)?, &p, id)).await
+}
+
+/// Een lopend antwoord stoppen (B259).
+#[tauri::command]
+fn assistant_stop(turn: u64) {
+    arnet_core::ai::request_stop(turn);
 }
 
 /// Een bestand als bijlage klaarzetten (B259): de app stuurt de inhoud (base64), de kern leest de tekst.
@@ -3010,6 +3020,7 @@ pub fn run() {
             assistant_duplicate,
             assistant_rewind,
             assistant_attach,
+            assistant_stop,
             command_execute,
             dropship_products,
             dropship_orders,

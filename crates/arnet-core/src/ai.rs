@@ -118,6 +118,51 @@ pub fn with_stream<T>(sink: impl FnMut(&str) + 'static, f: impl FnOnce() -> T) -
     f()
 }
 
+/// B259: foutmelding als de gebruiker een lopend antwoord stopt (nooit een reden om een andere AI te proberen).
+pub const STOPPED: &str = "Gestopt: je hebt dit antwoord zelf gestopt";
+
+static STOPS: std::sync::Mutex<Vec<u64>> = std::sync::Mutex::new(Vec::new());
+
+thread_local! {
+    static TURN: std::cell::Cell<u64> = const { std::cell::Cell::new(0) };
+}
+
+/// Vraag om een lopende beurt te stoppen (vanaf een andere thread; `turn` komt van de app).
+pub fn request_stop(turn: u64) {
+    if turn == 0 {
+        return;
+    }
+    let mut s = STOPS.lock().unwrap_or_else(|e| e.into_inner());
+    if !s.contains(&turn) {
+        s.push(turn);
+    }
+    // Nooit onbeperkt groeien (een stop voor een beurt die al klaar was, blijft anders staan).
+    let len = s.len();
+    if len > 64 {
+        s.drain(..len - 64);
+    }
+}
+
+/// `f` uitvoeren als beurt `turn` (op deze thread), zodat `request_stop(turn)` hem kan stoppen.
+pub fn with_turn<T>(turn: u64, f: impl FnOnce() -> T) -> T {
+    TURN.with(|t| t.set(turn));
+    struct Reset(u64);
+    impl Drop for Reset {
+        fn drop(&mut self) {
+            TURN.with(|t| t.set(0));
+            STOPS.lock().unwrap_or_else(|e| e.into_inner()).retain(|x| *x != self.0);
+        }
+    }
+    let _reset = Reset(turn);
+    f()
+}
+
+/// Is de beurt op deze thread gestopt door de gebruiker?
+pub fn stop_requested() -> bool {
+    let turn = TURN.with(|t| t.get());
+    turn != 0 && STOPS.lock().unwrap_or_else(|e| e.into_inner()).contains(&turn)
+}
+
 fn streaming() -> bool {
     STREAM.with(|s| s.borrow().is_some())
 }
@@ -311,6 +356,19 @@ pub fn complete(settings: &Settings, endpoints: &Endpoints, req: &Request) -> Re
 }
 
 pub(crate) fn complete_with_schema(settings: &Settings, endpoints: &Endpoints, req: &Request, schema: Option<&Value>) -> Result<Completion, String> {
+    // B259: door de gebruiker gestopt? Dan geen (nieuwe) aanroep, en een antwoord dat toch nog binnenkwam
+    // wordt niet gebruikt. Een betaalde dienst kan het al gemaakte antwoord wel in rekening brengen.
+    if stop_requested() {
+        return Err(STOPPED.into());
+    }
+    let out = complete_inner(settings, endpoints, req, schema);
+    if stop_requested() {
+        return Err(STOPPED.into());
+    }
+    out
+}
+
+fn complete_inner(settings: &Settings, endpoints: &Endpoints, req: &Request, schema: Option<&Value>) -> Result<Completion, String> {
     // B230: laatste poort voor "alleen gratis AI op deze computer"; hier komt elke tekst-AI langs.
     if settings.ai_local_only && req.provider != "ollama" {
         return Err(local_only_refusal(req.provider));
@@ -533,6 +591,10 @@ pub fn ollama_with(base_url: &str, req: &Request) -> Result<Completion, String> 
             .into_reader();
         let (mut text, mut last) = (String::new(), Value::Null);
         for line in std::io::BufReader::new(reader).lines() {
+            // B259: gestopt door de gebruiker: meteen ophouden met lezen (de verbinding gaat dicht).
+            if stop_requested() {
+                return Err(STOPPED.into());
+            }
             let line = line.map_err(|_| "Ollama brak de verbinding af")?;
             if line.trim().is_empty() {
                 continue;

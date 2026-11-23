@@ -20,7 +20,7 @@ bouwt op wat er al is. Beslissing: B259.
 | Bericht kopiëren, bewerken en opnieuw sturen, opnieuw genereren | — | ❌ → **gebouwd in B259** |
 | Werkplek met sessielijst, gesprek en activiteit naast elkaar | losse onderdelen (Chat in de rechterbalk, Werk-scherm) | ❌ → **pagina Sessies (B259)** |
 | Bijlagen (bestanden, afbeeldingen) in het gesprek | — | ✅ tekst, PDF, Word, Excel, CSV (B259, stap 2); afbeeldingen ❌ (geen beeld-AI in de keten) |
-| Een lopend antwoord stoppen | alleen werk (Stoppen) en de noodstop | ❌ open (de AI-aanroep is niet af te breken) |
+| Een lopend antwoord stoppen | — | ✅ B259 stap 3: Stop-knop tijdens het schrijven; meeschrijvende lokale AI (Ollama) stopt meteen, bij andere diensten wordt het antwoord niet meer gebruikt |
 | Model per sessie kiezen | per agent en "één model voor alle" | ❌ open |
 | Zoeken binnen één gesprek, heel lange gesprekken | zoeken over alle sessies ✅; virtualisatie niet | ⚠️ deels |
 
@@ -49,6 +49,16 @@ bouwt op wat er al is. Beslissing: B259.
 - **App**: paperclipknop en bestand slepen naar het invoervak; klaargezette bijlagen als labels (weg te halen),
   na versturen zichtbaar onder je bericht.
 
+## Gebouwd in B259, stap 3: een antwoord stoppen
+
+- **Kern** (`ai.rs`): elke beurt krijgt een nummer (`with_turn`); `request_stop` markeert hem. De AI-poort
+  (`complete_with_schema`) doet daarna geen aanroep meer en gebruikt een laat binnengekomen antwoord niet;
+  Ollama stopt meteen met lezen. Gestopt is **nooit** een reden om opnieuw te proberen of een andere (betaalde)
+  AI te laten overnemen (`agentconfig::run_with`, `run_metered_format`). In het gesprek staat "Gestopt. Je kunt
+  je vraag aanpassen en opnieuw sturen." (alleen om te tonen; gaat niet mee naar de AI); je vraag blijft staan.
+- Eerlijk: een betaalde online dienst kan een antwoord dat al gemaakt werd, wel in rekening brengen.
+- **App**: tijdens het schrijven wordt de verstuurknop een Stop-knop.
+
 ## Acceptatiecriteria (alleen meetellen met een slagende test)
 
 | # | Criterium | Stand |
@@ -72,6 +82,6 @@ bouwt op wat er al is. Beslissing: B259.
 ## Volgende stappen (in deze volgorde)
 
 1. ~~Bijlagen~~ (gedaan, B259 stap 2; afbeeldingen pas als er een beeld-AI in de keten zit).
-2. Een lopend antwoord stoppen (afbreekbare AI-aanroep in `ai.rs`, met eerlijke melding).
+2. ~~Een lopend antwoord stoppen~~ (gedaan, B259 stap 3).
 3. Model per sessie (bovenop `modelkeuze.rs`, met dezelfde regels voor betaalde AI).
 4. Zoeken binnen een sessie en vlot scrollen bij heel lange gesprekken.

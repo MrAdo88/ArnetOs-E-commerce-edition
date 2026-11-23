@@ -145,4 +145,17 @@ describe("Sessies (B259)", () => {
     expect(v.messages[0].content).toBe("Wat staat er in de bijlage?");
     expect(v.attachments?.map((a) => [a.name, a.message_id])).toEqual([["offerte.txt", v.messages[0].id]]);
   });
+
+  it("stoppen: een antwoord dat nog geschreven wordt, stopt; je vraag blijft staan (B259)", async () => {
+    const { backend, main } = await openSessions();
+    fireEvent.change(main.getByLabelText(/^Bericht aan/), { target: { value: "Schrijf een heel lang verhaal" } });
+    fireEvent.click(main.getByRole("button", { name: "Bericht versturen" }));
+    fireEvent.click(await main.findByRole("button", { name: "Antwoord stoppen" }));
+    await main.findByText(/^Gestopt\. Je kunt je vraag aanpassen/);
+    const [conv] = await backend.assistantSearch(null, "", false);
+    const v = await backend.assistantView(conv.id);
+    expect(v.messages.map((m) => [m.role, m.content.slice(0, 7)])).toEqual([["gebruiker", "Schrijf"], ["assistent", "Gestopt"]]);
+    // Daarna gewoon verder: de verstuurknop is terug.
+    await main.findByRole("button", { name: "Bericht versturen" });
+  });
 });
