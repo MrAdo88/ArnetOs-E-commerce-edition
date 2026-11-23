@@ -309,7 +309,7 @@ export function RightRail({ onClose, drawer = false }: { onClose?: () => void; d
       <div className="rail-scroll">
         {tab === "aria" && (
           <>
-            {/* Toegangsverzoeken van agents (B264): altijd bovenaan, ook op het dashboard (B265: daar geen balk-chat). */}
+            {/* Toegangsverzoeken van agents (B264): altijd bovenaan, ook op het dashboard (B266: daar geen balk-chat). */}
             <AccessRequests approvals={ap} onDecided={() => void approvals.reload()} />
             <section className="rail-profile" aria-label={`${aria}, jouw AI Teamleider`}>
               <img className="rail-portrait" src={`${import.meta.env.BASE_URL}brand/aria-teamleider.webp`} alt="" draggable={false} />
