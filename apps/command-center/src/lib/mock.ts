@@ -6928,7 +6928,7 @@ export function createMockBackend(
       for (let i = convWork.length - 1; i >= 0; i--) if (convWork[i].conversation_id === id) convWork.splice(i, 1);
       append("Gesprek gewist", `#${id} ${conv.title}`);
     },
-    // Sessiebeheer (B257): dezelfde regels als assistent.rs (search/rename/set_pinned/set_archived/duplicate/rewind).
+    // Sessiebeheer (B259): dezelfde regels als assistent.rs (search/rename/set_pinned/set_archived/duplicate/rewind).
     async assistantSearch(agent, query, archived) {
       const q = query.trim().toLowerCase();
       return conversations

@@ -805,7 +805,7 @@ export interface Backend {
   assistantConversations(agent?: string): Promise<AssistantConversation[]>;
   assistantView(id: number): Promise<AssistantView>;
   assistantDelete(id: number): Promise<void>;
-  /** Sessies (B257): zoeken op titel en berichttekst, gewone of gearchiveerde; vastgepind eerst. */
+  /** Sessies (B259): zoeken op titel en berichttekst, gewone of gearchiveerde; vastgepind eerst. */
   assistantSearch(agent: string | null, query: string, archived: boolean): Promise<AssistantConversation[]>;
   assistantRename(id: number, title: string): Promise<AssistantConversation>;
   assistantSetPinned(id: number, pinned: boolean): Promise<AssistantConversation>;

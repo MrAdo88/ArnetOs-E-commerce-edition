@@ -160,7 +160,7 @@ export function Chat({
   onConversation,
   hideBar = false,
 }: {
-  /** Sessie van buitenaf gekozen (B257, werkplek): `null` = nieuwe sessie, weglaten = zelf het laatste gesprek openen. */
+  /** Sessie van buitenaf gekozen (B259, werkplek): `null` = nieuwe sessie, weglaten = zelf het laatste gesprek openen. */
   conversationId?: number | null;
   /** Meldt de getoonde sessie (na openen, versturen of verversen); `null` bij een nieuwe, nog lege sessie. */
   onConversation?: (view: AssistantView | null) => void;
@@ -553,7 +553,7 @@ export function Chat({
     }
   };
 
-  // Werkplek (B257): de gekozen sessie volgen. Een sessie die hier net is aangemaakt, is al open.
+  // Werkplek (B259): de gekozen sessie volgen. Een sessie die hier net is aangemaakt, is al open.
   useEffect(() => {
     if (conversationId === undefined) return;
     if (conversationId === null) {
@@ -567,7 +567,7 @@ export function Chat({
   onConversationRef.current = onConversation;
   useEffect(() => onConversationRef.current?.(view), [view]);
 
-  // Berichtacties (B257): kopiëren, bewerken en opnieuw sturen, opnieuw genereren.
+  // Berichtacties (B259): kopiëren, bewerken en opnieuw sturen, opnieuw genereren.
   const [copied, setCopied] = useState<number | null>(null);
   const [editing, setEditing] = useState<{ id: number; text: string } | null>(null);
   const copy = async (id: number, content: string) => {

@@ -9,7 +9,7 @@ import { usePolled } from "../lib/hooks";
 import type { AssistantConversation, AssistantView } from "../lib/types";
 
 /**
- * Sessies (B257, Universal Agent Workspace): de bestaande gesprekken als losse werksessies.
+ * Sessies (B259, Universal Agent Workspace): de bestaande gesprekken als losse werksessies.
  * Links de sessies (zoeken, vastpinnen, archiveren, kopiëren, hernoemen, wissen), in het midden het
  * gesprek (dezelfde Chat met dezelfde regels), rechts wat er in deze sessie echt gebeurt: het werk van
  * de specialisten (live, met stoppen en opnieuw proberen) en wat op jouw akkoord wacht.

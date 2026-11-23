@@ -3949,7 +3949,7 @@ html[data-kleur="licht"] .rt-code { background: rgba(15, 23, 42, 0.06); }
   .shell.with-rail > .rail .rail-scroll, .rail.drawer .rail-scroll { min-height: 252px; }
 }
 
-/* B257 (Universal Agent Workspace): berichtacties en de pagina Sessies. */
+/* B259 (Universal Agent Workspace): berichtacties en de pagina Sessies. */
 .chat-time { display: block; margin-top: 4px; font-size: 0.72rem; opacity: 0.65; }
 .chat-msg-actions { display: flex; gap: 2px; opacity: 0; transition: opacity 0.15s; }
 .chat-msg:hover .chat-msg-actions, .chat-msg-actions:focus-within { opacity: 1; }

@@ -1959,7 +1959,7 @@ async fn assistant_delete(id: i64) -> Result<(), String> {
     blocking(move || arnet_core::assistent::delete(&db::open(&p)?, &p, id)).await
 }
 
-// Sessiebeheer (B257, Universal Agent Workspace): bestaande gesprekken als sessies.
+// Sessiebeheer (B259, Universal Agent Workspace): bestaande gesprekken als sessies.
 #[tauri::command]
 async fn assistant_search(agent: Option<String>, query: String, archived: bool) -> Result<Vec<arnet_core::assistent::Conversation>, String> {
     let p = paths()?;

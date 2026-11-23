@@ -1730,7 +1730,7 @@ CREATE TABLE IF NOT EXISTS tool_timings (
 CREATE INDEX IF NOT EXISTS tool_timings_tool ON tool_timings (tool, id);
 ";
 
-/// B257 (Universal Agent Workspace): gesprekken als sessies vastpinnen en archiveren.
+/// B259 (Universal Agent Workspace): gesprekken als sessies vastpinnen en archiveren.
 /// De kolommen komen erbij via `add_column_once` (opnieuw migreren, bijv. na een herstelde back-up, mag).
 pub const SCHEMA_V66: &str = "
 CREATE INDEX IF NOT EXISTS conversation_messages_conv ON conversation_messages (conversation_id, id);
@@ -2297,7 +2297,7 @@ mod tests {
         let (pinned, archived): (i64, i64) = conn
             .query_row("SELECT COUNT(*) FILTER (WHERE pinned = 1), COUNT(*) FILTER (WHERE archived = 1) FROM conversations", [], |r| Ok((r.get(0)?, r.get(1)?)))
             .unwrap();
-        assert_eq!((pinned, archived), (0, 0), "V66 (B257): sessies vastpinnen en archiveren");
+        assert_eq!((pinned, archived), (0, 0), "V66 (B259): sessies vastpinnen en archiveren");
         let conversations: i64 = conn.query_row("SELECT COUNT(*) FROM conversations", [], |r| r.get(0)).unwrap();
         assert_eq!(conversations, 0, "V42: gesprekken-tabel bestaat na upgrade");
         // V44 (B87): bestaande agents zijn actieve instanties van hun eigen template; niets weg.

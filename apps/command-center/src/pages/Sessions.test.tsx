@@ -1,4 +1,4 @@
-// Sessies (B257, Universal Agent Workspace) tegen de demo-backend: dezelfde regels als assistent.rs.
+// Sessies (B259, Universal Agent Workspace) tegen de demo-backend: dezelfde regels als assistent.rs.
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import { App } from "../App";
@@ -27,7 +27,7 @@ async function openSessions() {
   return { backend, side, main, say };
 }
 
-describe("Sessies (B257)", () => {
+describe("Sessies (B259)", () => {
   it("nieuwe sessies, wisselen zonder menging, hernoemen, vastpinnen, zoeken, archiveren, kopiëren en wissen", async () => {
     const { backend, side, main, say } = await openSessions();
     await say("Hoe staat de voorraad?");

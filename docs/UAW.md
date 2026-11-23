@@ -2,7 +2,7 @@
 
 Opdracht van de founder (23-11): een volwaardige werkplek met sessies, redeneren, plannen, gereedschap en
 live meekijken. Regel B208 blijft gelden: **geen tweede brein, geheugen, orchestrator of AI-beheer**; UAW
-bouwt op wat er al is. Beslissing: B257.
+bouwt op wat er al is. Beslissing: B259.
 
 ## Fase 0 — wat er al is (audit)
 
@@ -16,15 +16,15 @@ bouwt op wat er al is. Beslissing: B257.
 | Modellen per agent, geen stille betaalde vervanger | `modelregister.rs`, `modelkeuze.rs`, `ai.rs` (B208, B230) | ✅ |
 | Geheugen met goedkeuring | `geheugen`/kennis (B230, B233) | ✅ |
 | Gereedschap via één register, rechten, noodstop, logboek | `capabilities::tool_registry`, `approvals.rs`, `runtime::guard`, actielogboek | ✅ |
-| Sessies hernoemen, vastpinnen, archiveren, zoeken, kopiëren | — | ❌ → **gebouwd in B257** |
-| Bericht kopiëren, bewerken en opnieuw sturen, opnieuw genereren | — | ❌ → **gebouwd in B257** |
-| Werkplek met sessielijst, gesprek en activiteit naast elkaar | losse onderdelen (Chat in de rechterbalk, Werk-scherm) | ❌ → **pagina Sessies (B257)** |
+| Sessies hernoemen, vastpinnen, archiveren, zoeken, kopiëren | — | ❌ → **gebouwd in B259** |
+| Bericht kopiëren, bewerken en opnieuw sturen, opnieuw genereren | — | ❌ → **gebouwd in B259** |
+| Werkplek met sessielijst, gesprek en activiteit naast elkaar | losse onderdelen (Chat in de rechterbalk, Werk-scherm) | ❌ → **pagina Sessies (B259)** |
 | Bijlagen (bestanden, afbeeldingen) in het gesprek | — | ❌ open |
 | Een lopend antwoord stoppen | alleen werk (Stoppen) en de noodstop | ❌ open (de AI-aanroep is niet af te breken) |
 | Model per sessie kiezen | per agent en "één model voor alle" | ❌ open |
 | Zoeken binnen één gesprek, heel lange gesprekken | zoeken over alle sessies ✅; virtualisatie niet | ⚠️ deels |
 
-## Gebouwd in B257 (fase 1 en 2, eerste stap)
+## Gebouwd in B259 (fase 1 en 2, eerste stap)
 
 - **Database V66**: `conversations.pinned` en `archived` (niets nieuws ernaast; bestaande gesprekken = sessies).
 - **Kern** (`assistent.rs`): `search` (titel én berichttekst, gewone of archief, vastgepind eerst),
