@@ -111,6 +111,7 @@ pub fn profile(t: &Tool) -> ToolProfile {
         "kopie.schrijven" | "kopie.vervangen" => "Verschil van de werkkopie (kopie.verschil) en de tests (kopie.testen)",
         "project.testen" | "kopie.testen" | "vaardigheid.testen" => "De testuitslag zelf (geslaagd of mislukt, met uitvoer)",
         "computer.opdracht" => "De uitslag van het programma zelf (geslaagd of mislukt met code, en de uitvoer)",
+        "computer.bedienen" => "Vóór elke stap: staat het juiste venster voor; na afloop: is het scherm veranderd (geen bewijs dat het resultaat klopt)",
         "kopie.toepassen" => "Nieuwe branch en commit in het project",
         "computer.maken" | "computer.schrijven" | "computer.map" | "computer.verplaatsen" | "computer.kopieren" | "computer.verwijderen" => "Meteen na de wijziging van schijf teruggelezen en vergeleken (inhoud, grootte of aanwezigheid)",
         "git.pushen" => "Branch op origin na het pushen",
@@ -125,7 +126,14 @@ pub fn tool_profiles() -> Vec<ToolProfile> {
     TOOLS.iter().map(profile).collect()
 }
 
-pub const TOOLS: [Tool; 79] = [
+pub const TOOLS: [Tool; 80] = [
+    Tool {
+        id: "computer.bedienen",
+        category: "bestanden",
+        op: "uitvoeren",
+        description: "Een toegestaan programma bedienen met muis en toetsenbord (altijd met goedkeuring van precies deze stappen; standaard uit; nooit ARNET zelf of een wachtwoordvenster)",
+        input: r#"{"programma": "id uit de lijst van toegestane programma's", "stappen": [{"soort": "klik", "x": 120, "y": 80}, {"soort": "typ", "tekst": "hallo"}, {"soort": "toets", "combinatie": "ctrl+s"}]}"#,
+    },
     Tool {
         id: "computer.toegang",
         category: "bestanden",
@@ -1877,6 +1885,17 @@ fn process(conn: &Connection, paths: &Paths, settings: &Settings, endpoints: &En
                 }
                 // B264: een aanvraag voor een map die nooit vrijgegeven kan worden (systeemmap, hele persoonlijke
                 // map, sleutels) komt niet eens bij de gebruiker terecht.
+                // B266: een reeks stappen die niet mag (onbekende toets, sleutel typen) komt niet bij de gebruiker.
+                if t.id == "computer.bedienen" {
+                    if let Err(e) = crate::bediening::lees_stappen(&input) {
+                        add_step(conn, item.id, "gereedschap", Some(&name), Some(&input.to_string()), &format!("Fout: {e}"), false)?;
+                        errors += 1;
+                        if errors >= 3 {
+                            return bump_attempt(conn, paths, &current, &e);
+                        }
+                        continue;
+                    }
+                }
                 if t.id == "computer.toegang" {
                     if let Err(e) = crate::computer::check_root(paths, text(&input, "map")) {
                         add_step(conn, item.id, "gereedschap", Some(&name), Some(&input.to_string()), &format!("Fout: {e}"), false)?;
@@ -2004,7 +2023,11 @@ fn process(conn: &Connection, paths: &Paths, settings: &Settings, endpoints: &En
 
 fn ask_approval(conn: &Connection, paths: &Paths, item: &WorkItem, t: &Tool, input: &Value, why: &str) -> Result<(), String> {
     let task_id = item.task_id.ok_or("Werkstroom zonder taak")?;
-    let (title, detail) = if t.id == "computer.toegang" {
+    let (title, detail) = if t.id == "computer.bedienen" {
+        let app = text(input, "programma");
+        let naam = crate::desktop_apps::find(app).map(|a| a.name).unwrap_or_else(|| app.to_string());
+        crate::bediening::aanvraag_tekst(&item.agent_name, &naam, &crate::bediening::lees_stappen(input)?)
+    } else if t.id == "computer.toegang" {
         crate::computer::access_request_text(&item.agent_name, text(input, "map"), input["wijzigen"].as_bool().unwrap_or(false))
     } else {
         (
@@ -2634,6 +2657,13 @@ fn run_tool_inner(conn: &Connection, paths: &Paths, settings: &Settings, endpoin
         "github.pr_maken" => crate::gitwerk::pull_request(&endpoints.github, &engineering::projects_dir(settings), text(input, "project"), text(input, "branch"), text(input, "titel"), text(input, "tekst"), text(input, "basis")),
         "kopie.toepassen" => crate::werkkopie::apply_branch(&engineering::projects_dir(settings), &crate::werkkopie::base(paths), text(input, "project"), item.root_id, text(input, "titel")),
         "kopie.testen" => crate::werkkopie::test(&crate::werkkopie::base(paths), text(input, "project"), item.root_id),
+        "computer.bedienen" => {
+            // Toestemming vers van schijf: uitzetten of een programma intrekken werkt meteen.
+            let live = crate::store::load_settings(paths).unwrap_or_else(|_| settings.clone());
+            let app = text(input, "programma");
+            let naam = crate::desktop_apps::find(app).map(|a| a.name).unwrap_or_else(|| app.trim_start_matches("linux:").trim_start_matches("mac:").trim_start_matches("win:").to_string());
+            crate::bediening::voer_uit(paths, &live, &item.agent_name, app, &naam, &crate::bediening::lees_stappen(input)?)
+        }
         "computer.toegang" => crate::computer::grant_after_approval(paths, &item.agent_name, text(input, "map"), input["wijzigen"].as_bool().unwrap_or(false)),
         "computer.mappen" => Ok(crate::computer::list_grants(&crate::computer::live(paths, settings).0)),
         "computer.opdracht" => {
@@ -3430,6 +3460,54 @@ mod tests {
         ]), &Endpoints::default()).unwrap();
         assert_eq!(approvals::pending_count(&conn).unwrap(), voor, "geen aanvraag voor de mappen van ARNET zelf");
         assert!(steps(&conn, fout.id).unwrap().iter().any(|s| s.output.contains("eigen mappen van ARNET")));
+    }
+
+    #[test]
+    fn b266_bedienen_wacht_altijd_op_goedkeuring_van_precies_deze_stappen() {
+        use crate::bediening::tests::{Deel, Nep, SLOT};
+        let _g = SLOT.lock().unwrap_or_else(|e| e.into_inner());
+        let (_d, p, conn) = setup();
+        give(&conn, &p, "eng_qa", |c| c.autonomy = 4);
+        let nep = std::sync::Arc::new(Nep { scherm_verandert: true, ..Nep::default() });
+        crate::bediening::sluit_aan(Some(Box::new(Deel(nep.clone()))));
+        let zet = |control: bool| {
+            let mut disk = crate::store::load_settings(&p).unwrap();
+            disk.computer_control = control;
+            disk.aria_apps_allowed = vec!["linux:kladblok".into()];
+            crate::store::save_settings(&p, &disk).unwrap();
+        };
+        zet(true);
+        let stappen = json!([{"soort": "klik", "x": 100, "y": 80}, {"soort": "typ", "tekst": "hallo"}]);
+        // Hoogste autonomie: toch eerst goedkeuring, met de stappen in gewone taal; er is nog niets gedaan.
+        let item = create(&conn, &p, &work("eng_qa", "Notitie typen", "")).unwrap();
+        step(&conn, &p, &ai(vec![json!({"actie": "gereedschap", "naam": "computer.bedienen", "invoer": {"programma": "linux:kladblok", "stappen": stappen}})]), &Endpoints::default()).unwrap();
+        let a = approvals::get(&conn, get(&conn, item.id).unwrap().approval_id.unwrap()).unwrap();
+        assert!(a.title.contains("bedienen met muis en toetsenbord (2 stappen)"), "{}", a.title);
+        assert!(a.detail.contains("1. klikken op punt (100, 80); 2. typen: \"hallo\"") && a.detail.contains("niet terugdraaien"), "{}", a.detail);
+        assert!(nep.gedaan.lock().unwrap().is_empty());
+        // Na goedkeuring: precies die stappen.
+        approvals::decide(&conn, &p, a.id, true, "gebruiker").unwrap();
+        step(&conn, &p, &ai(vec![json!({"actie": "klaar", "resultaat": "Getypt", "bewijs": ["computer.bedienen"]})]), &Endpoints::default()).unwrap();
+        assert_eq!(nep.gedaan.lock().unwrap().len(), 2);
+        assert!(steps(&conn, item.id).unwrap().iter().any(|s| s.output.contains("2 van 2 stappen uitgevoerd")));
+        // Een sleutel typen of een verboden toets komt niet eens bij de gebruiker.
+        let voor = approvals::pending_count(&conn).unwrap();
+        let fout = create(&conn, &p, &work("eng_qa", "Sleutel typen", "")).unwrap();
+        step(&conn, &p, &ai(vec![
+            json!({"actie": "gereedschap", "naam": "computer.bedienen", "invoer": {"programma": "linux:kladblok", "stappen": [{"soort": "toets", "combinatie": "alt+f4"}]}}),
+            json!({"actie": "blokkeren", "reden": "mag niet"}),
+        ]), &Endpoints::default()).unwrap();
+        assert_eq!(approvals::pending_count(&conn).unwrap(), voor);
+        assert!(steps(&conn, fout.id).unwrap().iter().any(|s| s.output.contains("mag niet")));
+        // Uitgezet ná de goedkeuring: er gebeurt niets meer.
+        let uit = create(&conn, &p, &work("eng_qa", "Nog iets typen", "")).unwrap();
+        step(&conn, &p, &ai(vec![json!({"actie": "gereedschap", "naam": "computer.bedienen", "invoer": {"programma": "linux:kladblok", "stappen": stappen}})]), &Endpoints::default()).unwrap();
+        approvals::decide(&conn, &p, get(&conn, uit.id).unwrap().approval_id.unwrap(), true, "gebruiker").unwrap();
+        zet(false);
+        step(&conn, &p, &ai(vec![json!({"actie": "blokkeren", "reden": "staat uit"})]), &Endpoints::default()).unwrap();
+        assert_eq!(nep.gedaan.lock().unwrap().len(), 2, "niets extra gedaan");
+        assert!(steps(&conn, uit.id).unwrap().iter().any(|s| s.output.contains("staat uit")));
+        crate::bediening::sluit_aan(None);
     }
 
     #[test]

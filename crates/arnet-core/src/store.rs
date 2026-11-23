@@ -183,6 +183,9 @@ pub struct Settings {
     /// Programma's die agents in een vrijgegeven map mogen draaien (B261), uit de vaste lijst
     /// `computer::PROGRAMS`. Leeg = geen opdrachten. Elke opdracht wacht op goedkeuring.
     pub computer_programs: Vec<String>,
+    /// Bediening met muis en toetsenbord (B266): standaard uit. Aan = agents mogen, na goedkeuring per
+    /// reeks stappen, een programma bedienen dat de gebruiker voor ARIA heeft toegestaan.
+    pub computer_control: bool,
     /// Niveau 3 (B126): ARIA mag op jouw verzoek opdrachten aan je agents geven. De agent werkt met
     /// zijn eigen rechten, budget en goedkeuringen.
     pub aria_opdrachten: bool,
@@ -348,6 +351,7 @@ impl Default for Settings {
             aria_apps_allowed: Vec::new(),
             computer_folders: Vec::new(),
             computer_programs: Vec::new(),
+            computer_control: false,
             aria_opdrachten: true,
             aria_beheren: false,
             weer_plaats: String::new(),
@@ -584,6 +588,7 @@ impl Settings {
         let folders = |s: &Settings| s.computer_folders.iter().map(|g| format!("{} ({})", g.path, if g.schrijven { "lezen en wijzigen" } else { "alleen lezen" })).collect::<Vec<_>>().join(", ");
         cmp("Mappen vrijgegeven voor agents", folders(self), folders(new));
         cmp("Programma's die agents mogen draaien", self.computer_programs.join(", "), new.computer_programs.join(", "));
+        cmp("Bediening met muis en toetsenbord", onoff(self.computer_control), onoff(new.computer_control));
         cmp("Shopify-winkel", self.shopify_shop.clone(), new.shopify_shop.clone());
         cmp("Shopify Client-ID", self.shopify_client_id.clone(), new.shopify_client_id.clone());
         let (old, new_phone) = redacted_change(

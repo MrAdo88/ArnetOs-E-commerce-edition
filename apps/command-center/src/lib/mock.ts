@@ -1064,6 +1064,7 @@ export function createMockBackend(
     aria_apps_allowed: [],
     computer_folders: [],
     computer_programs: [],
+    computer_control: false,
     aria_opdrachten: true,
     aria_beheren: false,
     weer_plaats: "",
