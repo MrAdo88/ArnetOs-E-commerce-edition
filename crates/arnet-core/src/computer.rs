@@ -142,7 +142,10 @@ pub fn grant(paths: &Paths, raw: &str, schrijven: bool) -> Result<Vec<Grant>, St
 pub fn revoke(paths: &Paths, path: &str) -> Result<Vec<Grant>, String> {
     let mut s = load_settings(paths)?;
     let before = s.computer_folders.len();
-    s.computer_folders.retain(|g| g.path != path);
+    // Ook een anders geschreven pad van dezelfde map telt (bijv. met het Windows-voorvoegsel \\?\ of via
+    // een koppeling): een map die de gebruiker intrekt mag nooit vrijgegeven blijven door een schrijfwijze.
+    let same = Path::new(path.trim()).canonicalize().map(|p| show(&p)).unwrap_or_else(|_| path.to_string());
+    s.computer_folders.retain(|g| g.path != path && g.path != same);
     if s.computer_folders.len() != before {
         save_settings(paths, &s)?;
         append_log(paths, "gebruiker", "Map niet meer vrijgegeven voor agents", path)?;
@@ -1203,6 +1206,11 @@ mod tests {
         }
         assert!(system_dir(Path::new(r"C:\Windows\System32")) && system_dir(Path::new(r"\\?\C:\Program Files\App")));
         assert!(!system_dir(Path::new(r"D:\Werk\Project")) && !system_dir(Path::new("/home/jan/Documenten")));
+        // Intrekken werkt ook met een anders geschreven pad van dezelfde map (gevonden op Windows, waar het
+        // echte pad met \\?\ begint): hier via een pad met een punt erin.
+        let anders = format!("{}/.", s(e.outside.clone()));
+        assert_eq!(revoke(&e.paths, &anders).unwrap().len(), 0, "ingetrokken via een andere schrijfwijze");
+        grant(&e.paths, &s(e.outside.clone()), false).unwrap();
         assert_eq!(revoke(&e.paths, &s(e.outside.clone())).unwrap().len(), 0);
         assert!(!valid_grants(&[Grant { path: "relatief".into(), schrijven: false }]));
     }
