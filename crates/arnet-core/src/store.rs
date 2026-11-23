@@ -92,6 +92,11 @@ pub struct Settings {
     /// B230 (Harness 2.0): alleen gratis AI op deze computer (Ollama). Geen enkele aanroep naar een
     /// betaalde of online AI, ook niet als reservemodel of overname. Standaard uit.
     pub ai_local_only: bool,
+    /// Lokaal (Ollama-)model per rol voor modelkeuze "auto" (`modelkeuze::Rollen`): klein = Dunky,
+    /// midden = The Mule, groot = Dark Horse. Leeg = ARNET kiest zelf uit wat er op de computer staat.
+    pub ai_rol_klein: String,
+    pub ai_rol_midden: String,
+    pub ai_rol_groot: String,
     /// Adres van een eigen OpenAI-compatibele AI (aanbieder "compatibel"), bijv. LM Studio:
     /// "http://localhost:1234/v1". Leeg = niet ingesteld.
     pub ai_compat_url: String,
@@ -267,6 +272,9 @@ impl Default for Settings {
             ollama_url: "http://localhost:11434".into(),
             autonomous_reasoning_local: false,
             ai_local_only: false,
+            ai_rol_klein: String::new(),
+            ai_rol_midden: String::new(),
+            ai_rol_groot: String::new(),
             ai_compat_url: String::new(),
             supabase_url: String::new(),
             proxy_url: String::new(),
@@ -412,6 +420,9 @@ impl Settings {
         }
         if self.ai_model.len() > 100 || self.ai_model.chars().any(char::is_whitespace) {
             return Err("Ongeldige modelnaam".into());
+        }
+        if [&self.ai_rol_klein, &self.ai_rol_midden, &self.ai_rol_groot].iter().any(|m| !crate::modelkeuze::geldige_rolnaam(m)) {
+            return Err("Een model voor een rol (klein, midden, groot) heeft geen spaties en is hooguit 100 tekens".into());
         }
         if !self.shopify_shop.is_empty() && !cfg!(test) {
             crate::shopify::normalize_shop(&self.shopify_shop)?;
@@ -559,6 +570,9 @@ impl Settings {
         };
         cmp("AI-aanbieder", self.ai_provider.clone(), new.ai_provider.clone());
         cmp("AI-model", self.ai_model.clone(), new.ai_model.clone());
+        cmp("Model voor rol klein", self.ai_rol_klein.clone(), new.ai_rol_klein.clone());
+        cmp("Model voor rol midden", self.ai_rol_midden.clone(), new.ai_rol_midden.clone());
+        cmp("Model voor rol groot", self.ai_rol_groot.clone(), new.ai_rol_groot.clone());
         let (old, new_url) = url_change(&self.ollama_url, &new.ollama_url);
         cmp("Ollama-adres", old, new_url);
         cmp("Autonoom lokaal AI-advies", onoff(self.autonomous_reasoning_local), onoff(new.autonomous_reasoning_local));

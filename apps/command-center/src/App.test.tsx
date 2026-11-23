@@ -1170,6 +1170,27 @@ describe("Command Center", () => {
     await waitFor(async () => expect((await backend.getSettings()).ai_local_only).toBe(true));
   });
 
+  it("Lokaal model per rol (ARNET-modellen fase 1): klein, midden en groot invullen en opslaan", async () => {
+    const backend = createMockBackend();
+    render(<App backend={backend} />);
+    await screen.findByText("Systeemstatus");
+    settingsTile("AI & Agents");
+    const group = await screen.findByRole("group", { name: "Lokaal model per rol" });
+    expect(group.textContent).toContain("nooit een betaalde AI");
+    expect(group.textContent).toContain("eigen getrainde ARNET-modellen zijn er nog niet");
+    const inputs = within(group).getAllByRole("textbox") as HTMLInputElement[];
+    expect(inputs.length).toBe(3);
+    fireEvent.change(within(group).getByLabelText(/Klein \(Dunky\)/), { target: { value: "qwen2.5:1.5b" } });
+    fireEvent.change(within(group).getByLabelText(/Groot \(Dark Horse\)/), { target: { value: "qwen2.5:7b" } });
+    fireEvent.click(within(group).getByRole("button", { name: /Rollen opslaan/ }));
+    await waitFor(async () => {
+      const s = await backend.getSettings();
+      expect([s.ai_rol_klein, s.ai_rol_midden, s.ai_rol_groot]).toEqual(["qwen2.5:1.5b", "", "qwen2.5:7b"]);
+    });
+    // Zelfde regel als de kern: een naam met een spatie wordt geweigerd.
+    await expect(backend.saveSettings({ ...(await backend.getSettings()), ai_rol_midden: "qwen 3b" })).rejects.toMatch(/rol/);
+  });
+
   it("Licenties en vermeldingen (B144): OpenJarvis-herkomst en Apache-2.0 in Instellingen", async () => {
     render(<App backend={createMockBackend()} />);
     await screen.findByText("Systeemstatus");
