@@ -163,7 +163,10 @@ export function Chat({
   onConversation,
   hideBar = false,
   filter = "",
+  reloadKey = 0,
 }: {
+  /** Verandert dit getal, dan wordt de gekozen sessie opnieuw opgehaald (ook als hij al open was). */
+  reloadKey?: number;
   /** Alleen berichten tonen waarin deze tekst staat (zoeken in één sessie, B262). */
   filter?: string;
   /** Sessie van buitenaf gekozen (B262, werkplek): `null` = nieuwe sessie, weglaten = zelf het laatste gesprek openen. */
@@ -611,16 +614,18 @@ export function Chat({
     }
   };
 
+  const lastReload = useRef(reloadKey);
   // Werkplek (B262): de gekozen sessie volgen. Een sessie die hier net is aangemaakt, is al open.
   useEffect(() => {
     if (conversationId === undefined) return;
     if (conversationId === null) {
       if (activeConvIdRef.current !== null) startNew();
-    } else if (conversationId !== activeConvIdRef.current || !view) {
+    } else if (conversationId !== activeConvIdRef.current || !view || reloadKey !== lastReload.current) {
       void open(conversationId);
     }
+    lastReload.current = reloadKey;
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [conversationId]);
+  }, [conversationId, reloadKey]);
   const onConversationRef = useRef(onConversation);
   onConversationRef.current = onConversation;
   useEffect(() => onConversationRef.current?.(view), [view]);

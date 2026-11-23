@@ -28,6 +28,12 @@ export function Sessions() {
   const [error, setError] = useState<string | null>(null);
   const [panel, setPanel] = useState(true);
   const [find, setFind] = useState("");
+  // Elke klik op een sessie haalt hem vers op, ook als hij al open was.
+  const [reloadKey, setReloadKey] = useState(0);
+  const openSession = (id: number) => {
+    setSelected(id);
+    setReloadKey((k) => k + 1);
+  };
   const agents = usePolled(useCallback(() => backend.listAgents(), [backend]), 30_000);
   const register = usePolled(useCallback(() => backend.aiRegisterOverview(), [backend]), 60_000);
 
@@ -108,7 +114,7 @@ export function Sessions() {
           </button>
         </form>
       ) : (
-        <button type="button" className="ses-open" onClick={() => setSelected(c.id)} aria-current={c.id === selected ? "true" : undefined}>
+        <button type="button" className="ses-open" onClick={() => openSession(c.id)} aria-current={c.id === selected ? "true" : undefined}>
           <span className="ses-title">
             {c.pinned && <Pin size={11} aria-label="Vastgepind" />} {c.title}
           </span>
@@ -261,7 +267,7 @@ export function Sessions() {
           </button>
         </div>
         {/* Per agent een eigen Chat (key), zodat sessies van verschillende agents nooit door elkaar lopen. */}
-        <Chat key={agent} agent={agent} agentName={agentName(agent)} conversationId={selected} onConversation={onConversation} hideBar filter={find} />
+        <Chat key={agent} agent={agent} agentName={agentName(agent)} conversationId={selected} onConversation={onConversation} hideBar filter={find} reloadKey={reloadKey} />
       </section>
 
       {panel && (

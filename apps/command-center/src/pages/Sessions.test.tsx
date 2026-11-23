@@ -180,8 +180,7 @@ describe("Sessies (B262)", () => {
     await say("Vraag 0");
     const [conv] = await backend.assistantSearch(null, "", false);
     for (let i = 1; i < 40; i++) await backend.assistantAsk("aria", conv.id, `Vraag ${i}`);
-    // Opnieuw openen: 80 berichten, er staan er 60 in beeld.
-    fireEvent.click(side.getByRole("button", { name: /Nieuwe sessie/ }));
+    // Klik op de sessie die al open is: hij wordt vers opgehaald (80 berichten, er staan er 60 in beeld).
     fireEvent.click(await side.findByRole("button", { name: /Vraag 0/ }));
     // Een sessie met 80 berichten opbouwen kost onder volle testbelasting meer dan de standaard 1 s.
     const older = await main.findByRole("button", { name: /Eerdere berichten tonen/ }, { timeout: 5000 });
