@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useState } from "react";
-import { ArrowRight, AudioLines, Bell, Bot, ClipboardCheck, Image, Layers, MessageCircle, Mic, Palette, PanelRightClose, Settings, Users, Video, X } from "lucide-react";
+import { ArrowRight, AudioLines, Bell, Bot, ChevronDown, ClipboardCheck, Image, Layers, Mic, Palette, PanelRightClose, Settings, Users, Video, X } from "lucide-react";
 import { useApp } from "../App";
 import { errorText } from "../lib/api";
 import { usePolled } from "../lib/hooks";
@@ -17,6 +17,7 @@ import { DevActivity } from "./DevActivity";
 import { AriaFace } from "./Assistant";
 import { Segmented } from "./ProfileMenu";
 import { useAiStatus } from "../pages/Dashboard";
+import { NeuralWeb, useNeuralSources } from "./NeuralWeb";
 
 const ACTIVE: WorkItem["state"][] = ["QUEUED", "RUNNING", "VERIFYING"];
 const READ_KEY = "arnet.rail.gelezen";
@@ -192,7 +193,11 @@ function AccessRequests({ approvals, onDecided }: { approvals: Approval[]; onDec
  * die agent; "Terug" = weer ARIA, de teamleider.
  */
 export function RightRail({ onClose, drawer = false }: { onClose?: () => void; drawer?: boolean }) {
-  const { backend, stop, weergave, setWeergave, navigate, railAgent: selected, setRailAgent, pendingApprovals, ariaCommand, claimAria } = useApp();
+  const { backend, stop, weergave, setWeergave, navigate, railAgent: selected, setRailAgent, pendingApprovals, ariaCommand, claimAria, page, sendToDash } = useApp();
+  // B263: op het dashboard staat het gesprek groot in het midden; de balk stuurt spraak en opdrachten daarheen.
+  const onDash = page === "dashboard";
+  const neural = useNeuralSources(null);
+  const [chatOpen, setChatOpen] = useState(false);
   const agents = usePolled(useCallback(() => backend.listAgents(), [backend]), 5000);
   const work = usePolled(useCallback(() => backend.workList(), [backend]), 4000);
   const approvals = usePolled(useCallback(() => backend.listApprovals("wacht", 200), [backend]), 4000);
@@ -223,6 +228,11 @@ export function RightRail({ onClose, drawer = false }: { onClose?: () => void; d
     const small = typeof window !== "undefined" && !!window.matchMedia?.("(max-width: 1199px)").matches;
     if (small !== drawer || !claimAria(ariaCommand.nonce)) return;
     setTab("aria");
+    if (onDash && selected === "aria") {
+      sendToDash(ariaCommand.text, false);
+      return;
+    }
+    setChatOpen(true);
     setSpoken({ text: ariaCommand.text, nonce: ariaCommand.nonce, voice: false });
   }, [ariaCommand]);
   // Zolang een gesprek openstaat, telt nieuw werk van die agent als gelezen.
@@ -280,8 +290,8 @@ export function RightRail({ onClose, drawer = false }: { onClose?: () => void; d
     <aside className={`rail${drawer ? " drawer" : ""}`} aria-label="Agents, stem en gesprek">
       <div className="rail-tabs" role="tablist" aria-label="ARIA-balk">
         {tabs.map(([id, label, Icon, n]) => (
-          <button key={id} role="tab" aria-selected={tab === id} className={`rail-tab${tab === id ? " on" : ""}`} onClick={() => setTab(id)}>
-            <Icon size={17} aria-hidden /> {label}
+          <button key={id} role="tab" aria-selected={tab === id} aria-label={label} title={label} className={`rail-tab${tab === id ? " on" : ""}`} onClick={() => setTab(id)}>
+            <Icon size={17} aria-hidden /> <span className="rail-tab-label">{label}</span>
             {n > 0 && <span className="rail-tab-n">{n > 9 ? "9+" : n}</span>}
           </button>
         ))}
@@ -299,6 +309,8 @@ export function RightRail({ onClose, drawer = false }: { onClose?: () => void; d
       <div className="rail-scroll">
         {tab === "aria" && (
           <>
+            {/* Toegangsverzoeken van agents (B264): altijd bovenaan, ook op het dashboard (B267: daar geen balk-chat). */}
+            <AccessRequests approvals={ap} onDecided={() => void approvals.reload()} />
             <section className="rail-profile" aria-label={`${aria}, jouw AI Teamleider`}>
               <img className="rail-portrait" src={`${import.meta.env.BASE_URL}brand/aria-teamleider.webp`} alt="" draggable={false} />
               {/* Plek voor ARIA 2.5D (B228): het levende personage neemt hier de plaats van het vaste portret in. */}
@@ -311,17 +323,17 @@ export function RightRail({ onClose, drawer = false }: { onClose?: () => void; d
                 </span>
               </div>
               <div className="rail-ctrls">
-                <button onClick={() => navigate("voice")}>
-                  <Mic size={16} aria-hidden /> Stem
+                <button onClick={() => navigate("voice")} aria-label="Stem" title="Stem">
+                  <Mic size={15} aria-hidden />
                 </button>
-                <button onClick={() => setPop(pop === "uiterlijk" ? null : "uiterlijk")} aria-expanded={pop === "uiterlijk"}>
-                  <Palette size={16} aria-hidden /> Uiterlijk
+                <button onClick={() => setPop(pop === "uiterlijk" ? null : "uiterlijk")} aria-expanded={pop === "uiterlijk"} aria-label="Uiterlijk" title="Uiterlijk">
+                  <Palette size={15} aria-hidden />
                 </button>
-                <button onClick={() => setPop(pop === "modellen" ? null : "modellen")} aria-expanded={pop === "modellen"}>
-                  <Layers size={16} aria-hidden /> Modellen
+                <button onClick={() => setPop(pop === "modellen" ? null : "modellen")} aria-expanded={pop === "modellen"} aria-label="Modellen" title="Modellen">
+                  <Layers size={15} aria-hidden />
                 </button>
-                <button onClick={() => navigate("settings")}>
-                  <Settings size={16} aria-hidden /> Instellingen
+                <button onClick={() => navigate("settings")} aria-label="Instellingen" title="Instellingen">
+                  <Settings size={15} aria-hidden />
                 </button>
               </div>
               {pop === "modellen" && <ModelsPopover onClose={() => setPop(null)} />}
@@ -332,13 +344,14 @@ export function RightRail({ onClose, drawer = false }: { onClose?: () => void; d
               agentId={selected}
               ariaWork={ariaWorkState(w, stop)}
               agentLabel={selected === "aria" ? aria : chosen?.name ?? selected}
-              onSpoken={(text) => setSpoken({ text, nonce: Date.now(), voice: true })}
+              onSpoken={(text) => {
+                // B263: op het dashboard gaat de vraag naar de grote chat; elders klapt het gesprek hier open.
+                if (onDash && selected === "aria") return sendToDash(text, true);
+                setChatOpen(true);
+                setSpoken({ text, nonce: Date.now(), voice: true });
+              }}
               quick={
                 <>
-                  <button className="qa" onClick={() => document.getElementById("rail-chat-input")?.focus()}>
-                    <MessageCircle size={24} aria-hidden />
-                    <span>Chat</span>
-                  </button>
                   <button className="qa" onClick={() => navigate("creative")}>
                     <Image size={24} aria-hidden />
                     <span>Afbeelding</span>
@@ -354,6 +367,10 @@ export function RightRail({ onClose, drawer = false }: { onClose?: () => void; d
                 </>
               }
             />
+
+            <div className="rail-neural">
+              <NeuralWeb src={neural} compact />
+            </div>
 
             <section className="rail-team" aria-label="Actieve agents">
               <h3>
@@ -456,8 +473,12 @@ export function RightRail({ onClose, drawer = false }: { onClose?: () => void; d
         )}
       </div>
 
-      <section className="rail-chat" aria-label="Agent-gesprek">
+      {(!onDash || selected !== "aria") && (
+      <section className={`rail-chat${chatOpen || selected !== "aria" ? " open" : " closed"}`} aria-label="Agent-gesprek">
         <h3>
+          <button type="button" className="rail-chat-toggle" aria-expanded={chatOpen || selected !== "aria"} onClick={() => setChatOpen((o) => !o)} aria-label={chatOpen ? "Gesprek inklappen" : "Gesprek openen"}>
+            <ChevronDown size={14} aria-hidden />
+          </button>
           {selected === "aria" ? <AriaFace size={22} /> : <AgentAvatar agentId={selected} size={22} />}
           {selected === "aria" ? aria : chosen?.name ?? selected}
           <small className="muted">{selected === "aria" ? "alle agents" : chosen?.role}</small>
@@ -478,7 +499,7 @@ export function RightRail({ onClose, drawer = false }: { onClose?: () => void; d
             </button>
           )}
         </h3>
-        <AccessRequests approvals={ap} onDecided={() => void approvals.reload()} />
+        <div className="rail-chat-body" hidden={!(chatOpen || selected !== "aria")}>
         <Chat
           key={selected}
           rail
@@ -492,7 +513,9 @@ export function RightRail({ onClose, drawer = false }: { onClose?: () => void; d
             for (const s of splitSentences(text)) speechSay(t, s);
           }}
         />
+        </div>
       </section>
+      )}
     </aside>
   );
 }
