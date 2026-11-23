@@ -2,6 +2,8 @@ import { useCallback, useEffect, useState } from "react";
 import { Archive, ArchiveRestore, Copy, Hand, MessageSquarePlus, PanelRightClose, PanelRightOpen, Pencil, Pin, PinOff, Search, Trash2 } from "lucide-react";
 import { useApp } from "../App";
 import { Chat } from "../components/Chat";
+import { currentTurn, say as speechSay } from "../lib/ariaSpeech";
+import { splitSentences } from "../lib/sentences";
 import { WorkProgress } from "../components/WorkProgress";
 import { errorText } from "../lib/api";
 import { formatDateTime } from "../lib/format";
@@ -15,8 +17,8 @@ import type { AssistantConversation, AssistantView } from "../lib/types";
  * de specialisten (live, met stoppen en opnieuw proberen) en wat op jouw akkoord wacht.
  * Geen tweede brein of tweede opslag (B208): alles loopt via assistent.rs en werk.rs.
  */
-export function Sessions() {
-  const { backend, weergave, navigate } = useApp();
+export function Sessions({ embedded = false }: { embedded?: boolean } = {}) {
+  const { backend, weergave, navigate, dashInbox } = useApp();
   const [query, setQuery] = useState("");
   const [archived, setArchived] = useState(false);
   const [list, setList] = useState<AssistantConversation[]>([]);
@@ -26,7 +28,8 @@ export function Sessions() {
   const [renaming, setRenaming] = useState<{ id: number; title: string } | null>(null);
   const [confirmDelete, setConfirmDelete] = useState<number | null>(null);
   const [error, setError] = useState<string | null>(null);
-  const [panel, setPanel] = useState(true);
+  // Op het dashboard (B263) staat de activiteit standaard dicht: de rechterbalk toont het neurale web al.
+  const [panel, setPanel] = useState(!embedded);
   const [find, setFind] = useState("");
   // Elke klik op een sessie haalt hem vers op, ook als hij al open was.
   const [reloadKey, setReloadKey] = useState(0);
@@ -185,7 +188,7 @@ export function Sessions() {
   );
 
   return (
-    <div className="sessions-wrap">
+    <div className={`sessions-wrap${embedded ? " embedded" : ""}`}>
     <div className={`sessions${panel ? "" : " no-panel"}`}>
       <aside className="ses-side" aria-label="Sessies">
         <div className="ses-new">
@@ -267,7 +270,26 @@ export function Sessions() {
           </button>
         </div>
         {/* Per agent een eigen Chat (key), zodat sessies van verschillende agents nooit door elkaar lopen. */}
-        <Chat key={agent} agent={agent} agentName={agentName(agent)} conversationId={selected} onConversation={onConversation} hideBar filter={find} reloadKey={reloadKey} />
+        <Chat
+          key={agent}
+          agent={agent}
+          agentName={agentName(agent)}
+          conversationId={selected}
+          onConversation={onConversation}
+          hideBar
+          filter={find}
+          reloadKey={reloadKey}
+          // Op het dashboard komen gesproken vragen van de rechterbalk hier binnen (B263); acties van ARIA worden voorgelezen.
+          injected={embedded ? dashInbox : undefined}
+          onAnswer={
+            embedded
+              ? (text) => {
+                  const t = currentTurn();
+                  for (const s of splitSentences(text)) speechSay(t, s);
+                }
+              : undefined
+          }
+        />
       </section>
 
       {panel && (
