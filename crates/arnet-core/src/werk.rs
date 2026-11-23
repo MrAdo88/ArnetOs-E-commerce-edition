@@ -151,7 +151,7 @@ pub const TOOLS: [Tool; 78] = [
         id: "computer.lezen",
         category: "bestanden",
         op: "lezen",
-        description: "Een tekstbestand lezen in een vrijgegeven map, in stukken (geen sleutelbestanden)",
+        description: "Een bestand lezen in een vrijgegeven map, in stukken: tekst, en de tekst uit PDF, Word (.docx) en Excel (.xlsx); geen sleutelbestanden",
         input: r#"{"pad": "/volledig/pad/bestand.txt", "vanaf": 1, "regels": 200}"#,
     },
     Tool {

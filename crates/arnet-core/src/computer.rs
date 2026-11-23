@@ -266,7 +266,31 @@ pub fn info(grants: &[Grant], raw: &str) -> Result<String, String> {
     ))
 }
 
+const MAX_DOCUMENT: u64 = 20 * 1024 * 1024;
+
+/// Tekst uit een document halen (B262): PDF via pdftotext, Word (.docx) en Excel (.xlsx) met de lezers
+/// die ARNET al heeft. `None` = geen document, gewoon als tekst lezen.
+fn document_text(real: &Path, size: u64) -> Option<Result<String, String>> {
+    let ext = real.extension()?.to_string_lossy().to_lowercase();
+    if !["pdf", "docx", "xlsx"].contains(&ext.as_str()) {
+        return None;
+    }
+    if size > MAX_DOCUMENT {
+        return Some(Err(format!("Dit document is groter dan {} MB", MAX_DOCUMENT / 1024 / 1024)));
+    }
+    let bytes = match std::fs::read(real) {
+        Ok(b) => b,
+        Err(e) => return Some(Err(format!("Bestand niet te openen: {e}"))),
+    };
+    Some(match ext.as_str() {
+        "pdf" => crate::inkoop::pdf_text(&bytes).map_err(|e| format!("De tekst van deze PDF is niet te lezen: {e}")),
+        "docx" => crate::leren::docx_text(&bytes),
+        _ => crate::leren::xlsx_text(&bytes),
+    })
+}
+
 /// Tekst lezen, in stukken: `vanaf` is het eerste regelnummer (1 = begin), `regels` het aantal.
+/// Van een PDF, Word- of Excel-bestand wordt de tekst gelezen (geen opmaak, geen afbeeldingen).
 pub fn read(grants: &[Grant], raw: &str, vanaf: usize, regels: usize) -> Result<String, String> {
     let (real, _) = resolve(grants, raw, false)?;
     let meta = std::fs::metadata(&real).map_err(|_| "Bestand bestaat niet".to_string())?;
@@ -275,11 +299,18 @@ pub fn read(grants: &[Grant], raw: &str, vanaf: usize, regels: usize) -> Result<
     }
     let start = vanaf.max(1);
     let want = if regels == 0 { MAX_READ_LINES } else { regels.min(MAX_READ_LINES) };
-    let reader = std::io::BufReader::new(std::fs::File::open(&real).map_err(|e| format!("Bestand niet te openen: {e}"))?);
+    let document = document_text(&real, meta.len()).transpose()?;
+    let lines: Box<dyn Iterator<Item = Result<String, String>>> = match &document {
+        Some(text) => Box::new(text.lines().map(|l| Ok(l.to_string()))),
+        None => {
+            let reader = std::io::BufReader::new(std::fs::File::open(&real).map_err(|e| format!("Bestand niet te openen: {e}"))?);
+            Box::new(reader.lines().map(|l| l.map_err(|_| "Geen tekstbestand (of geen UTF-8). Lezen kan van tekst, PDF, Word (.docx) en Excel (.xlsx)".to_string())))
+        }
+    };
     let (mut out, mut chars, mut last, mut more) = (Vec::new(), 0usize, start - 1, false);
-    for (i, line) in reader.lines().enumerate() {
+    for (i, line) in lines.enumerate() {
         let n = i + 1;
-        let line = line.map_err(|_| "Geen tekstbestand (of geen UTF-8); alleen tekst kan worden gelezen".to_string())?;
+        let line = line?;
         if n < start {
             continue;
         }
@@ -296,9 +327,10 @@ pub fn read(grants: &[Grant], raw: &str, vanaf: usize, regels: usize) -> Result<
         return Err("Dit stuk lijkt een sleutel of wachtwoord te bevatten en wordt niet aan de AI gegeven".into());
     }
     if out.is_empty() {
-        return Ok(if start == 1 { "Leeg bestand".into() } else { format!("Het bestand heeft geen regel {start}") });
+        return Ok(if start == 1 { if document.is_some() { "Er is geen tekst in dit document gevonden (bijv. een scan zonder tekstlaag)".into() } else { "Leeg bestand".into() } } else { format!("Het bestand heeft geen regel {start}") });
     }
-    Ok(format!("{text}\n(regels {start}–{last}{})", if more { format!("; er is meer: lees verder met vanaf={}", last + 1) } else { "; einde van het bestand".into() }))
+    let soort = if document.is_some() { "tekst uit het document, zonder opmaak; " } else { "" };
+    Ok(format!("{text}\n({soort}regels {start}–{last}{})", if more { format!("; er is meer: lees verder met vanaf={}", last + 1) } else { "; einde van het bestand".into() }))
 }
 
 fn walk(root: &Path, dir: &Path, out: &mut Vec<PathBuf>) {
@@ -818,6 +850,46 @@ mod tests {
         let i = info(&e.grants, &s(e.open.join("notitie.txt"))).unwrap();
         assert!(i.contains("soort: bestand") && i.contains("vrijgegeven map:"), "{i}");
         assert!(list_grants(&e.grants).contains("alleen lezen"));
+    }
+
+    fn zip_file(path: &Path, files: &[(&str, &str)]) {
+        let mut z = zip::ZipWriter::new(std::fs::File::create(path).unwrap());
+        for (name, body) in files {
+            z.start_file(*name, zip::write::SimpleFileOptions::default()).unwrap();
+            z.write_all(body.as_bytes()).unwrap();
+        }
+        z.finish().unwrap();
+    }
+
+    #[test]
+    fn b262_word_excel_en_pdf_worden_als_tekst_gelezen() {
+        let e = env();
+        zip_file(&e.open.join("plan.docx"), &[("word/document.xml", "<w:document><w:body><w:p><w:r><w:t>Marketingplan</w:t></w:r></w:p><w:p><w:r><w:t>SEO eerst</w:t></w:r></w:p></w:body></w:document>")]);
+        let docx = read(&e.grants, &s(e.open.join("plan.docx")), 1, 0).unwrap();
+        assert!(docx.contains("Marketingplan") && docx.contains("SEO eerst") && docx.contains("tekst uit het document"), "{docx}");
+        // Ook een document lees je in stukken.
+        let part = read(&e.grants, &s(e.open.join("plan.docx")), 1, 1).unwrap();
+        assert!(part.contains("Marketingplan") && !part.contains("SEO eerst") && part.contains("vanaf=2"), "{part}");
+        zip_file(
+            &e.open.join("cijfers.xlsx"),
+            &[
+                ("xl/sharedStrings.xml", "<sst><si><t>Omzet</t></si></sst>"),
+                ("xl/worksheets/sheet1.xml", "<worksheet><sheetData><row r=\"1\"><c r=\"A1\" t=\"s\"><v>0</v></c><c r=\"B1\"><v>1250</v></c></row></sheetData></worksheet>"),
+            ],
+        );
+        let xlsx = read(&e.grants, &s(e.open.join("cijfers.xlsx")), 1, 0).unwrap();
+        assert!(xlsx.contains("Blad 1") && xlsx.contains("Omzet") && xlsx.contains("1250"), "{xlsx}");
+        // Geen echt document: een eerlijke fout, geen verzonnen inhoud.
+        std::fs::write(e.open.join("kapot.docx"), "geen zip").unwrap();
+        assert!(read(&e.grants, &s(e.open.join("kapot.docx")), 1, 0).is_err());
+        std::fs::write(e.open.join("kapot.pdf"), "geen pdf").unwrap();
+        assert!(read(&e.grants, &s(e.open.join("kapot.pdf")), 1, 0).is_err());
+        // Een ander binair bestand zegt wat wél kan.
+        std::fs::write(e.open.join("foto.bin"), [0xff, 0xfe, 0x00, 0x80]).unwrap();
+        assert!(read(&e.grants, &s(e.open.join("foto.bin")), 1, 0).unwrap_err().contains("PDF, Word"));
+        // Buiten de vrijgave blijft ook een document dicht.
+        zip_file(&e.outside.join("geheim.docx"), &[("word/document.xml", "<w:document><w:body><w:p><w:r><w:t>Niet lezen</w:t></w:r></w:p></w:body></w:document>")]);
+        assert!(read(&e.grants, &s(e.outside.join("geheim.docx")), 1, 0).unwrap_err().contains("buiten de mappen"));
     }
 
     #[test]
