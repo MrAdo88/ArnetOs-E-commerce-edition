@@ -33,6 +33,7 @@ const MCP_SCOPES: [string, string][] = [
   ["lezen", "Gegevens lezen: agents, taken, verkoop, goedkeuringen, logboek, kennis, agenda en mail"],
   ["taken", "Een agent een opdracht geven (de agent werkt met zijn eigen rechten en goedkeuringen)"],
   ["voorstellen", "Een mail of webhook voorstellen (wordt pas verstuurd na jouw goedkeuring)"],
+  ["bestanden", "Bestanden lezen in de mappen die je bij Computertoegang hebt vrijgegeven (alleen lezen; de inhoud gaat dan naar de verbonden AI-dienst)"],
 ];
 
 /**
