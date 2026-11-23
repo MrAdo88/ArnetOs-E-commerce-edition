@@ -5,7 +5,7 @@
 
 use std::hash::{Hash, Hasher};
 
-use arnet_core::bediening::{Bureaublad, Stap, Venster};
+use arnet_core::bediening::{Beeld, Bureaublad, Stap, Venster};
 use enigo::{Axis, Button, Coordinate, Direction, Enigo, Key, Keyboard, Mouse, Settings};
 use x11rb::connection::Connection;
 use x11rb::protocol::xproto::{AtomEnum, ConnectionExt, ImageFormat, Window};
@@ -34,15 +34,20 @@ fn tekst(conn: &impl Connection, w: Window, namen: &[&[u8]]) -> Option<String> {
     namen.iter().find_map(|n| eigenschap(conn, w, n, AtomEnum::ANY)).map(|v| String::from_utf8_lossy(&v).into_owned())
 }
 
+/// Het venster dat voor staat. Met een vensterbeheerder: het actieve venster. Zonder: het venster met
+/// de invoer, of onder de muis.
+fn venster_nu(conn: &impl Connection, root: Window) -> Result<Window, String> {
+    let actief = eigenschap(conn, root, b"_NET_ACTIVE_WINDOW", AtomEnum::WINDOW).filter(|v| v.len() >= 4).map(|v| u32::from_ne_bytes([v[0], v[1], v[2], v[3]])).filter(|w| *w > 1);
+    let focus = || conn.get_input_focus().ok()?.reply().ok().map(|r| r.focus).filter(|w| *w > 1 && *w != root);
+    let muis = || conn.query_pointer(root).ok()?.reply().ok().map(|r| r.child).filter(|w| *w > 1);
+    actief.or_else(focus).or_else(muis).ok_or_else(|| "Er staat geen venster voor".to_string())
+}
+
 impl Bureaublad for X11 {
     fn venster_voor(&self) -> Result<Venster, String> {
         let (conn, nr) = x11rb::connect(None).map_err(|e| fout("Het scherm bereiken", e))?;
         let root = conn.setup().roots[nr].root;
-        // Met een vensterbeheerder: het actieve venster. Zonder: het venster met de invoer, of onder de muis.
-        let actief = eigenschap(&conn, root, b"_NET_ACTIVE_WINDOW", AtomEnum::WINDOW).filter(|v| v.len() >= 4).map(|v| u32::from_ne_bytes([v[0], v[1], v[2], v[3]])).filter(|w| *w > 1);
-        let focus = || conn.get_input_focus().ok()?.reply().ok().map(|r| r.focus).filter(|w| *w > 1 && *w != root);
-        let muis = || conn.query_pointer(root).ok()?.reply().ok().map(|r| r.child).filter(|w| *w > 1);
-        let w = actief.or_else(focus).or_else(muis).ok_or("Er staat geen venster voor")?;
+        let w = venster_nu(&conn, root)?;
         let titel = tekst(&conn, w, &[b"_NET_WM_NAME", b"WM_NAME"]).unwrap_or_default();
         // WM_CLASS = "instantie\0Klasse\0": de klasse is de naam van het programma.
         let app = eigenschap(&conn, w, b"WM_CLASS", AtomEnum::STRING)
@@ -53,6 +58,43 @@ impl Bureaublad for X11 {
             return Err("Van het venster dat voor staat is geen naam te lezen; er wordt niets bediend".into());
         }
         Ok(Venster { app, titel })
+    }
+
+    /// Alleen het stuk van het scherm waar het venster staat (B271). Ligt er iets anders overheen, dan
+    /// staat dat ook op het beeld: het is wat de gebruiker op die plek ziet.
+    fn beeld(&self) -> Result<Beeld, String> {
+        let (conn, nr) = x11rb::connect(None).map_err(|e| fout("Het scherm bereiken", e))?;
+        let s = &conn.setup().roots[nr];
+        let w = venster_nu(&conn, s.root)?;
+        let g = conn.get_geometry(w).map_err(|e| fout("Het venster meten", e))?.reply().map_err(|e| fout("Het venster meten", e))?;
+        let plek = conn.translate_coordinates(w, s.root, 0, 0).map_err(|e| fout("Het venster meten", e))?.reply().map_err(|e| fout("Het venster meten", e))?;
+        // Binnen het scherm blijven: een venster kan half buiten beeld staan.
+        let (x0, y0) = (i32::from(plek.dst_x).max(0), i32::from(plek.dst_y).max(0));
+        let x1 = (i32::from(plek.dst_x) + i32::from(g.width)).min(i32::from(s.width_in_pixels));
+        let y1 = (i32::from(plek.dst_y) + i32::from(g.height)).min(i32::from(s.height_in_pixels));
+        if x1 <= x0 || y1 <= y0 {
+            return Err("Het venster staat buiten het scherm; er is geen beeld gemaakt".into());
+        }
+        let (breedte, hoogte) = ((x1 - x0) as u32, (y1 - y0) as u32);
+        let img = conn.get_image(ImageFormat::Z_PIXMAP, s.root, x0 as i16, y0 as i16, breedte as u16, hoogte as u16, !0).map_err(|e| fout("Het scherm lezen", e))?.reply().map_err(|e| fout("Het scherm lezen", e))?;
+        // Gangbare schermen geven 4 bytes per punt (blauw, groen, rood, ongebruikt). Iets anders: eerlijk weigeren.
+        let punten = (breedte * hoogte) as usize;
+        if img.depth < 24 || img.data.len() != punten * 4 {
+            return Err(format!("Dit scherm geeft een beeldsoort die ARNET niet kan omzetten (diepte {}); er is geen beeld gemaakt", img.depth));
+        }
+        let mut rgb = Vec::with_capacity(punten * 3);
+        for p in img.data.chunks_exact(4) {
+            rgb.extend_from_slice(&[p[2], p[1], p[0]]);
+        }
+        let mut png = Vec::new();
+        {
+            let mut enc = png::Encoder::new(&mut png, breedte, hoogte);
+            enc.set_color(png::ColorType::Rgb);
+            enc.set_depth(png::BitDepth::Eight);
+            let mut wr = enc.write_header().map_err(|e| fout("Het beeld opslaan", e))?;
+            wr.write_image_data(&rgb).map_err(|e| fout("Het beeld opslaan", e))?;
+        }
+        Ok(Beeld { png, breedte, hoogte, x: x0, y: y0 })
     }
 
     fn schermafdruk(&self) -> Result<u64, String> {
@@ -138,5 +180,17 @@ mod tests {
         // Twee keer kijken zonder iets te doen geeft dezelfde vingerafdruk.
         let a = desk.schermafdruk().unwrap();
         assert_eq!(a, desk.schermafdruk().unwrap());
+        // B271: een echt beeld van het venster: een leesbare PNG van de gemeten grootte, en niet één egale kleur.
+        let b = desk.beeld().unwrap();
+        let mut lezer = png::Decoder::new(std::io::Cursor::new(&b.png)).read_info().unwrap();
+        let mut punten = vec![0; lezer.output_buffer_size()];
+        let info = lezer.next_frame(&mut punten).unwrap();
+        assert_eq!((info.width, info.height), (b.breedte, b.hoogte));
+        assert!(b.breedte > 50 && b.hoogte > 50, "{}x{}", b.breedte, b.hoogte);
+        let eerste = &punten[..3];
+        assert!(punten[..info.buffer_size()].chunks_exact(3).any(|p| p != eerste), "het beeld toont de getypte tekst, niet één kleur");
+        if let Ok(pad) = std::env::var("ARNET_BEELD_UIT") {
+            std::fs::write(pad, &b.png).unwrap();
+        }
     }
 }

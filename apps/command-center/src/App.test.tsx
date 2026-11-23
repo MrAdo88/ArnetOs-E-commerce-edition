@@ -2,7 +2,7 @@ import { afterEach, describe, expect, it, vi } from "vitest";
 import { cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import { App } from "./App";
 import { BotText, RichText } from "./components/Chat";
-import { unreadFor } from "./components/RightRail";
+import { isComputerRequest, unreadFor } from "./components/RightRail";
 import { litSegments } from "./components/KittMeter";
 import { bandLevels, closeAudio, encodeWav16k, smooth, fromBase64, toBase64 } from "./lib/voice";
 import { resetTracked, trackDownload } from "./lib/downloads";
@@ -1034,6 +1034,15 @@ describe("Command Center", () => {
     const log = await backend.readLog(10);
     expect(log[0].action).toBe("Sleutel opgeslagen in keyring");
     expect(JSON.stringify(log)).not.toContain("sk-ant-geheim");
+  });
+
+  it("B271: vragen om mee te kijken of te bedienen horen in het gesprek, andere goedkeuringen niet", () => {
+    const vraag = (title: string, status = "wacht") => ({ title, detail: "", status }) as Approval;
+    expect(isComputerRequest(vraag("Meekijken naar het venster van Kladblok"))).toBe(true);
+    expect(isComputerRequest(vraag("Kladblok bedienen met muis en toetsenbord (2 stappen)"))).toBe(true);
+    expect(isComputerRequest(vraag("Toegang tot map /home/demo/Documenten: alleen lezen"))).toBe(true);
+    expect(isComputerRequest(vraag("Factuur versturen: €120"))).toBe(false);
+    expect(isComputerRequest(vraag("Meekijken naar het venster van Kladblok", "goedgekeurd"))).toBe(false);
   });
 
   it("B264: een agent vraagt toegang tot een map; jij beslist in het gesprek met ARIA", async () => {
