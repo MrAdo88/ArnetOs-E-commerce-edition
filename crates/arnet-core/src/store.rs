@@ -94,6 +94,9 @@ pub struct Settings {
     pub ai_local_only: bool,
     /// Lokaal (Ollama-)model per rol voor modelkeuze "auto" (`modelkeuze::Rollen`): klein = Dunky,
     /// midden = The Mule, groot = Dark Horse. Leeg = ARNET kiest zelf uit wat er op de computer staat.
+    /// ARNET-modellen fase 3: mogen afgeschermde werkverslagen van deze gebruiker in een trainingsbestand
+    /// (`werkverslag::export_training`)? Standaard uit; zonder dit wordt er niets voor training klaargezet.
+    pub training_toestemming: bool,
     pub ai_rol_klein: String,
     pub ai_rol_midden: String,
     pub ai_rol_groot: String,
@@ -275,6 +278,7 @@ impl Default for Settings {
             ollama_url: "http://localhost:11434".into(),
             autonomous_reasoning_local: false,
             ai_local_only: false,
+            training_toestemming: false,
             ai_rol_klein: String::new(),
             ai_rol_midden: String::new(),
             ai_rol_groot: String::new(),
@@ -574,6 +578,7 @@ impl Settings {
         };
         cmp("AI-aanbieder", self.ai_provider.clone(), new.ai_provider.clone());
         cmp("AI-model", self.ai_model.clone(), new.ai_model.clone());
+        cmp("Opdrachten gebruiken voor training van ARNET-modellen", onoff(self.training_toestemming), onoff(new.training_toestemming));
         cmp("Model voor rol klein", self.ai_rol_klein.clone(), new.ai_rol_klein.clone());
         cmp("Model voor rol midden", self.ai_rol_midden.clone(), new.ai_rol_midden.clone());
         cmp("Model voor rol groot", self.ai_rol_groot.clone(), new.ai_rol_groot.clone());

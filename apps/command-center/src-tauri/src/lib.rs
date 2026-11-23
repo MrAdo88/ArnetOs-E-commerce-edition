@@ -1055,6 +1055,21 @@ fn work_steps(id: i64) -> Result<Vec<werk::WorkStep>, String> {
     werk::steps(&conn()?, id)
 }
 
+/// ARNET-modellen fase 3: het werkverslag van één opdracht als bestand in de gegevensmap (afgeschermd;
+/// blijft op deze computer). Geeft het pad terug.
+#[tauri::command]
+fn work_report_export(id: i64) -> Result<String, String> {
+    let p = paths()?;
+    arnet_core::werkverslag::export(&conn()?, &p, &store::load_settings(&p)?, id).map(|f| f.to_string_lossy().into_owned())
+}
+
+/// ARNET-modellen fase 3: alle afgeronde opdrachten als trainingsbestand; alleen met toestemming bij Instellingen.
+#[tauri::command]
+fn work_training_export() -> Result<(String, usize), String> {
+    let p = paths()?;
+    arnet_core::werkverslag::export_training(&conn()?, &p, &store::load_settings(&p)?).map(|(f, n)| (f.to_string_lossy().into_owned(), n))
+}
+
 /// B234: één register van al het gereedschap (agents, AI-koppeling, connectors).
 #[tauri::command]
 fn tool_registry() -> Result<Vec<arnet_core::capabilities::ToolEntry>, String> {
@@ -2928,6 +2943,8 @@ pub fn run() {
             improve_dataset,
             work_list,
             work_steps,
+            work_report_export,
+            work_training_export,
             tool_latency,
             tool_registry,
             dev_activity,

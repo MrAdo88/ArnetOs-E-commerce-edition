@@ -1,6 +1,6 @@
 # ARNET-modellen: voortgang
 
-**Eerst lezen bij elke sessie over de eigen modellen.** Bijgewerkt: 2026-11-23 (B265, B269).
+**Eerst lezen bij elke sessie over de eigen modellen.** Bijgewerkt: 2026-11-23 (B265, B269, B270).
 
 ## Wat het is (eerlijke definitie)
 
@@ -35,7 +35,7 @@ De rollen worden nu gevuld met **bestaande open modellen** die de gebruiker zelf
 | 0 | Audit (alleen lezen) | ✅ 23-11 |
 | 1 | Router: rollen klein/midden/groot, lokaal eerst, nooit stil naar betaald | ✅ gebouwd, getest tegen nagebootste diensten én met echte lokale modellen in de cloudomgeving (23-11); nog niet in de echte app |
 | 2 | Eén keten: product → beeld bewerkt → beschrijving → concept in Shopify dev-store | ✅ gebouwd en getest tegen nagebootste diensten (23-11, B269); echte proef (Studio-motor, dev-store) staat open |
-| 3 | Elke opdracht vastleggen (doel, plan, gereedschap, rechten, uitkomst, controle), zonder geheimen of persoonsgegevens | open |
+| 3 | Elke opdracht vastleggen (doel, plan, gereedschap, rechten, uitkomst, controle), zonder geheimen of persoonsgegevens | ✅ gebouwd en getest (23-11, B270); nog niet in de echte app |
 | 4 | Metingen per vakgebied (100+ echte taken; werkt het én is het vakwerk) | open |
 | 5 | Kennisbibliotheek voor feiten die veranderen (regels van platforms, advertenties, belasting) | open |
 | 6 | Dunky v0.1: basismodellen vergelijken, winnaar bijtrainen op gratis GPU, alleen uitbrengen als hij beter is | open |
@@ -117,6 +117,40 @@ uploadadres geweigerd); de werkstroom (velden, rechten per stap, volgorde).
 **Niet getest:** een echte fotobewerking (vraagt Studio-motor en grafische kaart); de echte Shopify dev-store;
 de keten met een echt taalmodel; in de echte app.
 
+## Fase 3: wat is gebouwd (B270)
+
+`werkverslag.rs`: per hoofdopdracht één verslag, opgebouwd uit wat de takenmotor al bewaart (geen nieuwe tabel).
+
+| Gevraagd in de masterprompt | Waar in het verslag |
+|---|---|
+| Doel | `doel` |
+| Plan | `opdrachten` (hoofdopdracht + deelopdrachten, met `wacht_op`) |
+| Gereedschap en argumenten | `stappen[].gereedschap` en `stappen[].invoer`; `gereedschap` (volgorde van eerste gebruik) |
+| Rechten | `opdrachten[].rechten` en `goedkeuring` |
+| Uitkomsten | `stappen[].uitkomst`, `resultaat` |
+| Controle | stappen van de soort `controle`, `bewijs` |
+| Mislukkingen | `stappen[].gelukt = false`, `mislukte_stappen` |
+| Gebruikt model | stap van de soort `model` (B233) |
+
+- **Exporteren:** knop "Werkverslag" bij een werkstroom (Agents). Het bestand komt in de gegevensmap van ARNET,
+  map `werkverslagen`, en blijft op de computer.
+- **Afgeschermd:** sleutels en wachtwoorden, e-mailadressen, telefoonnummers, IBAN's, kaartnummers en de eigen
+  gebruikersmap (wordt `~`). **Niet** afgeschermd: namen en adressen van mensen. Dat staat ook in elk verslag.
+- **Toestemming:** Instellingen → AI & Agents → "Mijn opdrachten mogen gebruikt worden om ARNET-modellen te
+  trainen", standaard uit. Alleen daarmee maakt ARNET een trainingsbestand (`training.jsonl`, één afgeronde
+  opdracht per regel). Er wordt niets verstuurd; er is geen centrale verzameling.
+
+**Bekende beperkingen**
+- Namen en adressen worden niet herkend. Voordat een trainingsbestand ooit de computer verlaat, moet er een
+  extra controle komen (fase 6).
+- Er is nog geen knop om het trainingsbestand te maken; de functie bestaat in de kern en de app-koppeling.
+- Verslagen bestaan alleen bij wie ARNET gebruikt. Voor 100+ echte taken per vakgebied (fase 4) moeten we zelf
+  opdrachten draaien of gebruikers om hun bestand vragen.
+
+**Getest:** kern (inhoud, volgorde, afscherming van zes soorten gevoelige gegevens, export alleen lokaal,
+training geweigerd zonder toestemming, alleen afgeronde opdrachten) en schermtests (knop, vinkje).
+**Niet getest:** in de echte app; met verslagen van echte opdrachten met een echt taalmodel.
+
 ## Hardware
 
 - Computer van de founder: 16 GB geheugen, 8 GB videogeheugen. Genoeg om modellen tot ±7–8 miljard parameters
@@ -133,6 +167,6 @@ de keten met een echt taalmodel; in de echte app.
 
 ## Volgende stap
 
-1. Echte proef van fase 2 op de dev-store `arnet-test` (founder keurt elke actie goed), na een release.
-2. Fase 3 (wacht op akkoord): elke opdracht vastleggen als één exporteerbaar verslag, zonder geheimen of
-   persoonsgegevens, met een toestemmingsvinkje "mag voor training gebruikt worden".
+1. Echte proef van fase 2 en 3 op de eigen pc met de dev-store `arnet-test`, na een release.
+2. Fase 4 (wacht op akkoord): metingen per vakgebied. Eerst klein: één vakgebied (e-commerce), een vaste set
+   taken met voorbeeldantwoorden, en twee scores per taak: werkte het, en is het vakwerk.
