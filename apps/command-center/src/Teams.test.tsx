@@ -47,8 +47,7 @@ describe("Persoonlijke teams (B100)", () => {
     render(<App backend={backend} />);
     let w = await wizard();
     fireEvent.click(w.getByLabelText(/Nederlands/));
-    next(w);
-    await w.findByText(/Doorgaan zonder account/);
+    // B260 (UX-001): zonder ingesteld account is er geen lege stap "Account"; Verder gaat naar het bedrijf.
     next(w);
     fireEvent.change(await w.findByLabelText("Hoe heet je bedrijf of project?"), { target: { value: "Nova Commerce" } });
     fireEvent.click(w.getByLabelText("Webshop / e-commerce"));
@@ -150,9 +149,19 @@ describe("Persoonlijke teams (B100)", () => {
     let w = await wizard();
     fireEvent.click(w.getByLabelText(/Nederlands/));
     next(w);
-    expect(await w.findByText(/nog niet ingesteld op deze computer/)).toBeTruthy();
+    // B260 (UX-001): de stap "Account" wordt overgeslagen zolang het account niet is ingesteld.
+    const name = (await w.findByLabelText("Hoe heet je bedrijf of project?")) as HTMLInputElement;
+    expect(w.queryByText(/nog niet ingesteld op deze computer/)).toBeNull();
+    expect(w.getByText(/Stap 2 van 6/)).toBeTruthy();
+    // B260 (UX-002): leeg laten zet de melding bij het veld en de cursor erin.
+    fireEvent.change(name, { target: { value: "" } });
     next(w);
-    fireEvent.change(await w.findByLabelText("Hoe heet je bedrijf of project?"), { target: { value: "Studio Noor" } });
+    expect((await w.findByRole("alert")).textContent).toBe("Vul de naam van je bedrijf of project in");
+    expect(name.getAttribute("aria-invalid")).toBe("true");
+    expect(document.activeElement).toBe(name);
+    expect(name.closest("label")?.contains(w.getByRole("alert"))).toBe(true);
+    fireEvent.change(name, { target: { value: "Studio Noor" } });
+    expect(w.queryByRole("alert")).toBeNull();
     next(w);
     await w.findByText("Waar moet je team je mee helpen? (meerdere mag)");
     unmount();
@@ -163,6 +172,9 @@ describe("Persoonlijke teams (B100)", () => {
     expect(w.getByText("Waar moet je team je mee helpen? (meerdere mag)")).toBeTruthy();
     fireEvent.click(w.getByRole("button", { name: "Terug" }));
     expect(((await w.findByLabelText("Hoe heet je bedrijf of project?")) as HTMLInputElement).value).toBe("Studio Noor");
+    // Terug vanaf het bedrijf slaat de lege stap ook over en komt bij de taal uit.
+    fireEvent.click(w.getByRole("button", { name: "Terug" }));
+    expect(await w.findByLabelText(/Nederlands/)).toBeTruthy();
   });
 
   it("Engels en Arabisch door de wizard; Arabisch van rechts naar links (scenario 10)", async () => {
@@ -179,9 +191,7 @@ describe("Persoonlijke teams (B100)", () => {
     expect(document.documentElement.lang).toBe("ar");
     expect(screen.getByRole("navigation", { name: "القائمة الرئيسية" })).toBeTruthy();
     next(w, "التالي");
-    expect(await w.findByText(/المتابعة بدون حساب/)).toBeTruthy();
-    next(w, "التالي");
-    // Validatie in het Arabisch
+    // Validatie in het Arabisch (B260: geen lege stap "Account" ertussen)
     await w.findByLabelText("ما اسم عملك أو مشروعك؟");
     next(w, "التالي");
     expect((await w.findByRole("alert")).textContent).toBe("أدخل اسم عملك أو مشروعك");
