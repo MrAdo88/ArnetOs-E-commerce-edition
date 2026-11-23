@@ -765,6 +765,17 @@ jobs:
             altijd terug via de titelbalk. Alle functies zijn gebleven. Getest met tests, in de browser en in de app op
             Linux; nog niet op Windows (scherpte bij 125%/150%) of Mac.
 
+            v0.24.31: computertoegang voor je agents, en een reeks verbeteringen uit de klanttest. Nieuw bij
+            Instellingen → AI & Agents → Computertoegang: je kiest zelf in welke mappen op je computer agents mogen
+            werken. Lezen mag in een vrijgegeven map; wijzigen alleen waar je dat per map aanzet, en dan vraagt ARNET
+            je goedkeuring voor elke wijziging. Niets wordt stil overschreven of gewist: er komt een reservekopie, die
+            je in hetzelfde scherm kunt terugzetten. Je kunt ook per programma (git, npm, node, python, cargo)
+            toestaan dat agents het draaien, alleen in vaste vormen en met goedkeuring per opdracht; geen vrije
+            opdrachten. Verder: WooCommerce koppelen met één knop "Opslaan en testen", foutmeldingen van WooCommerce,
+            bol.com en de sleutelopslag in gewone taal, ARNET Brain zegt of de noodstop of de demomodus aan staat, en
+            de startwizard slaat de lege stap "Account" over en zet een foutmelding bij het veld. Getest met tests op
+            Linux; de computertoegang is nog niet getest op Windows of Mac en nog niet met een echt AI-model.
+
             **Let op:** de app is nog niet ondertekend. Windows toont "Onbekende uitgever"
             (kies *Meer info* → *Toch uitvoeren*); macOS zegt "onbekende ontwikkelaar"
             (klik met rechts op de app → *Open*). Linux: `.deb` (Ubuntu/Debian) of `.AppImage`.
