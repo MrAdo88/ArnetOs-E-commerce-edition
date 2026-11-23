@@ -538,6 +538,10 @@ export interface Backend {
   listPlatforms(): Promise<Platform[]>;
   workList(): Promise<WorkItem[]>;
   workSteps(id: number): Promise<WorkStep[]>;
+  /** ARNET-modellen fase 3: werkverslag van één opdracht opslaan (afgeschermd, blijft op deze computer); geeft het pad. */
+  workReportExport(id: number): Promise<string>;
+  /** Alle afgeronde opdrachten als trainingsbestand; alleen met toestemming bij Instellingen. [pad, aantal]. */
+  workTrainingExport(): Promise<[string, number]>;
   /** B230: echte duur per gereedschap (P50/P95). */
   toolLatency(): Promise<ToolLatency[]>;
   /** B234: één register van al het gereedschap. */
@@ -1218,6 +1222,8 @@ export const tauriBackend: Backend = {
   listPlatforms: () => invoke("list_platforms"),
   workList: () => invoke("work_list"),
   workSteps: (id) => invoke("work_steps", { id }),
+  workReportExport: (id) => invoke("work_report_export", { id }),
+  workTrainingExport: () => invoke("work_training_export"),
   toolLatency: () => invoke("tool_latency"),
   toolRegistry: () => invoke("tool_registry"),
   devActivity: () => invoke("dev_activity"),

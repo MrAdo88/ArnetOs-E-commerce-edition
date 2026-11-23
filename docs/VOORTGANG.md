@@ -30,6 +30,9 @@ Legenda: ✅ klaar · 🔄 bezig · ⏳ nog niet gestart · ⛔ geblokkeerd
 - Fase 2 (B269): de productketen is gebouwd en getest tegen een nagebootste Shopify: foto bewerken, foto vanaf de
   computer naar Shopify (na goedkeuring) en de werkstroom "Product als concept in Shopify". Nog niet getest met
   een echte Studio-motor of de echte dev-store.
+- Fase 3 (B270): werkverslag per opdracht (knop "Werkverslag" bij een werkstroom) en het vinkje "Mijn opdrachten
+  mogen gebruikt worden om ARNET-modellen te trainen" (standaard uit). Getest in de kern en met schermtests; nog
+  niet in de echte app.
 
 ## Universal Agent Workspace: sessies (B263) (23-11)
 

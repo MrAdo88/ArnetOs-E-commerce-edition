@@ -10,6 +10,8 @@ export interface Settings {
   autonomous_reasoning_local: boolean;
   /** B230: alleen gratis AI op deze computer (Ollama); geen betaalde of online AI, ook niet als reserve. */
   ai_local_only?: boolean;
+  /** ARNET-modellen fase 3: mogen afgeschermde werkverslagen in een trainingsbestand? Standaard uit. */
+  training_toestemming?: boolean;
   /** Lokaal (Ollama-)model per rol voor modelkeuze "auto": klein = Dunky, midden = The Mule, groot = Dark Horse. Leeg = ARNET kiest zelf. */
   ai_rol_klein?: string;
   ai_rol_midden?: string;

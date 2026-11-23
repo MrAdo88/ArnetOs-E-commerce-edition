@@ -983,6 +983,7 @@ export function createMockBackend(
     ollama_url: "http://localhost:11434",
     autonomous_reasoning_local: false,
     ai_local_only: false,
+    training_toestemming: false,
     ai_rol_klein: "",
     ai_rol_midden: "",
     ai_rol_groot: "",
@@ -4296,6 +4297,22 @@ export function createMockBackend(
     },
     async workSteps(id) {
       return (workSteps.get(id) ?? []).map((x) => ({ ...x }));
+    },
+    // Zelfde regels als werkverslag.rs: één verslag mag altijd (blijft op de computer); een trainingsbestand
+    // alleen met toestemming en alleen van afgeronde hoofdopdrachten. De demo schrijft geen echt bestand.
+    async workReportExport(id) {
+      const w = workItems.find((x) => x.id === id);
+      if (!w) throw `Opdracht #${id} bestaat niet`;
+      const root = w.parent_id == null ? w.id : w.root_id;
+      append("Werkverslag geëxporteerd", `Opdracht #${root}; bestand in de map werkverslagen`);
+      return `(demo) werkverslagen/opdracht-${root}.json`;
+    },
+    async workTrainingExport() {
+      if (!settings.training_toestemming) throw "Geen toestemming: zet eerst bij Instellingen → AI & Agents \"Mijn opdrachten mogen gebruikt worden om ARNET-modellen te trainen\" aan";
+      const n = workItems.filter((x) => x.parent_id == null && ["COMPLETED", "FAILED", "CANCELLED"].includes(x.state)).length;
+      if (n === 0) throw "Er zijn nog geen afgeronde opdrachten om te exporteren";
+      append("Trainingsbestand geëxporteerd", `${n} afgeronde opdracht(en); bestand in de map werkverslagen, blijft op deze computer`);
+      return ["(demo) werkverslagen/training.jsonl", n];
     },
     // ARNET Server-pakket (B176): de demo heeft geen Docker of Podman, dus niets is te installeren.
     async serverPackStatus() {
