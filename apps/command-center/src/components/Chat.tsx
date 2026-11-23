@@ -32,7 +32,7 @@ const STATE_TEXT: Record<string, string> = {
 };
 const DONE = ["COMPLETED", "FAILED", "CANCELLED"];
 
-/** Zoveel berichten toont een lang gesprek eerst (B259); oudere op verzoek. */
+/** Zoveel berichten toont een lang gesprek eerst (B262); oudere op verzoek. */
 const PAGE_SIZE = 60;
 
 /** Kop van een volledig resultaat (zelfde als assistent::FULL_RESULT in de kern). */
@@ -164,9 +164,9 @@ export function Chat({
   hideBar = false,
   filter = "",
 }: {
-  /** Alleen berichten tonen waarin deze tekst staat (zoeken in één sessie, B259). */
+  /** Alleen berichten tonen waarin deze tekst staat (zoeken in één sessie, B262). */
   filter?: string;
-  /** Sessie van buitenaf gekozen (B259, werkplek): `null` = nieuwe sessie, weglaten = zelf het laatste gesprek openen. */
+  /** Sessie van buitenaf gekozen (B262, werkplek): `null` = nieuwe sessie, weglaten = zelf het laatste gesprek openen. */
   conversationId?: number | null;
   /** Meldt de getoonde sessie (na openen, versturen of verversen); `null` bij een nieuwe, nog lege sessie. */
   onConversation?: (view: AssistantView | null) => void;
@@ -446,7 +446,7 @@ export function Chat({
     return all;
   };
 
-  // Bijlagen (B259): klaargezet in de kern, verstuurd met het volgende bericht.
+  // Bijlagen (B262): klaargezet in de kern, verstuurd met het volgende bericht.
   const [attached, setAttached] = useState<AssistantAttachment[]>([]);
   const attachedRef = useRef(attached);
   attachedRef.current = attached;
@@ -479,7 +479,7 @@ export function Chat({
     }
   };
 
-  // Stoppen (B259): het beurtnummer van het antwoord dat nu geschreven wordt.
+  // Stoppen (B262): het beurtnummer van het antwoord dat nu geschreven wordt.
   const turnRef = useRef<number | null>(null);
   const [stopping, setStopping] = useState(false);
   const [stoppable, setStoppable] = useState(false);
@@ -611,7 +611,7 @@ export function Chat({
     }
   };
 
-  // Werkplek (B259): de gekozen sessie volgen. Een sessie die hier net is aangemaakt, is al open.
+  // Werkplek (B262): de gekozen sessie volgen. Een sessie die hier net is aangemaakt, is al open.
   useEffect(() => {
     if (conversationId === undefined) return;
     if (conversationId === null) {
@@ -625,7 +625,7 @@ export function Chat({
   onConversationRef.current = onConversation;
   useEffect(() => onConversationRef.current?.(view), [view]);
 
-  // Berichtacties (B259): kopiëren, bewerken en opnieuw sturen, opnieuw genereren.
+  // Berichtacties (B262): kopiëren, bewerken en opnieuw sturen, opnieuw genereren.
   const [copied, setCopied] = useState<number | null>(null);
   const [editing, setEditing] = useState<{ id: number; text: string } | null>(null);
   const copy = async (id: number, content: string) => {
@@ -668,7 +668,7 @@ export function Chat({
     }
   };
 
-  // Lange gesprekken (B259): eerst de laatste berichten; oudere op verzoek. Zoeken toont alle treffers.
+  // Lange gesprekken (B262): eerst de laatste berichten; oudere op verzoek. Zoeken toont alle treffers.
   const [limit, setLimit] = useState(PAGE_SIZE);
   useEffect(() => setLimit(PAGE_SIZE), [view?.conversation.id]);
   const needle = filter.trim().toLowerCase();

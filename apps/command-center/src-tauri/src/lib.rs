@@ -1937,7 +1937,7 @@ async fn assistant_ask(
         let conn = db::open(&p)?;
         // Streaming (B90): alleen hele, gecontroleerde zinnen gaan naar het scherm.
         let attachments = attachments.unwrap_or_default();
-        // B259: met een beurtnummer kan de app dit antwoord stoppen (`assistant_stop`).
+        // B262: met een beurtnummer kan de app dit antwoord stoppen (`assistant_stop`).
         arnet_core::ai::with_turn(turn.unwrap_or(0), || {
             arnet_core::assistent::ask_agent_streaming_with(&conn, &p, &settings, &Endpoints::default(), &agent, conversation_id, &text, &attachments, Box::new(move |t| {
                 let _ = on_text.send(t.to_string());
@@ -1965,7 +1965,7 @@ async fn assistant_delete(id: i64) -> Result<(), String> {
     blocking(move || arnet_core::assistent::delete(&db::open(&p)?, &p, id)).await
 }
 
-// Sessiebeheer (B259, Universal Agent Workspace): bestaande gesprekken als sessies.
+// Sessiebeheer (B262, Universal Agent Workspace): bestaande gesprekken als sessies.
 #[tauri::command]
 async fn assistant_search(agent: Option<String>, query: String, archived: bool) -> Result<Vec<arnet_core::assistent::Conversation>, String> {
     let p = paths()?;
@@ -1996,7 +1996,7 @@ async fn assistant_duplicate(id: i64) -> Result<arnet_core::assistent::Conversat
     blocking(move || arnet_core::assistent::duplicate(&db::open(&p)?, &p, id)).await
 }
 
-/// Eigen AI-model voor één sessie (B259); leeg = het model van de agent.
+/// Eigen AI-model voor één sessie (B262); leeg = het model van de agent.
 #[tauri::command]
 async fn assistant_set_model(id: i64, provider: String, model: String) -> Result<arnet_core::assistent::Conversation, String> {
     let p = paths()?;
@@ -2004,13 +2004,13 @@ async fn assistant_set_model(id: i64, provider: String, model: String) -> Result
     blocking(move || arnet_core::assistent::set_model(&db::open(&p)?, &p, &settings, id, &provider, &model)).await
 }
 
-/// Een lopend antwoord stoppen (B259).
+/// Een lopend antwoord stoppen (B262).
 #[tauri::command]
 fn assistant_stop(turn: u64) {
     arnet_core::ai::request_stop(turn);
 }
 
-/// Een bestand als bijlage klaarzetten (B259): de app stuurt de inhoud (base64), de kern leest de tekst.
+/// Een bestand als bijlage klaarzetten (B262): de app stuurt de inhoud (base64), de kern leest de tekst.
 #[tauri::command]
 async fn assistant_attach(name: String, data: String) -> Result<arnet_core::assistent::Attachment, String> {
     use base64::Engine as _;

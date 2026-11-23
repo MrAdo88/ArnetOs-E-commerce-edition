@@ -1,4 +1,4 @@
-// Sessies (B259, Universal Agent Workspace) tegen de demo-backend: dezelfde regels als assistent.rs.
+// Sessies (B262, Universal Agent Workspace) tegen de demo-backend: dezelfde regels als assistent.rs.
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import { App } from "../App";
@@ -27,7 +27,7 @@ async function openSessions() {
   return { backend, side, main, say };
 }
 
-describe("Sessies (B259)", () => {
+describe("Sessies (B262)", () => {
   it("nieuwe sessies, wisselen zonder menging, hernoemen, vastpinnen, zoeken, archiveren, kopiëren en wissen", async () => {
     const { backend, side, main, say } = await openSessions();
     await say("Hoe staat de voorraad?");
@@ -121,7 +121,7 @@ describe("Sessies (B259)", () => {
     expect(main.getAllByText("Aangepaste vraag").filter((e) => e.closest(".chat-msg"))).toHaveLength(1);
   });
 
-  it("bijlagen: tekstbestand toevoegen en met de vraag sturen; afbeelding eerlijk geweigerd (B259)", async () => {
+  it("bijlagen: tekstbestand toevoegen en met de vraag sturen; afbeelding eerlijk geweigerd (B262)", async () => {
     const { backend, main } = await openSessions();
     const input = main.getByLabelText("Bijlage kiezen") as HTMLInputElement;
     const file = (name: string, text: string, type = "text/plain") => {
@@ -146,7 +146,7 @@ describe("Sessies (B259)", () => {
     expect(v.attachments?.map((a) => [a.name, a.message_id])).toEqual([["offerte.txt", v.messages[0].id]]);
   });
 
-  it("stoppen: een antwoord dat nog geschreven wordt, stopt; je vraag blijft staan (B259)", async () => {
+  it("stoppen: een antwoord dat nog geschreven wordt, stopt; je vraag blijft staan (B262)", async () => {
     const { backend, main } = await openSessions();
     fireEvent.change(main.getByLabelText(/^Bericht aan/), { target: { value: "Schrijf een heel lang verhaal" } });
     fireEvent.click(main.getByRole("button", { name: "Bericht versturen" }));
@@ -159,7 +159,7 @@ describe("Sessies (B259)", () => {
     await main.findByRole("button", { name: "Bericht versturen" });
   });
 
-  it("AI per sessie: alleen gekoppelde AI, betaald staat erbij, en de keuze blijft bij die sessie (B259)", async () => {
+  it("AI per sessie: alleen gekoppelde AI, betaald staat erbij, en de keuze blijft bij die sessie (B262)", async () => {
     const { backend, main, say } = await openSessions();
     await say("Eerste vraag");
     const select = (await main.findByLabelText("AI voor deze sessie")) as HTMLSelectElement;
@@ -175,7 +175,7 @@ describe("Sessies (B259)", () => {
     expect(conv.id).toBeGreaterThan(0);
   });
 
-  it("lange sessies: eerst de laatste berichten, oudere op verzoek; zoeken binnen één sessie (B259)", async () => {
+  it("lange sessies: eerst de laatste berichten, oudere op verzoek; zoeken binnen één sessie (B262)", async () => {
     const { backend, side, main, say } = await openSessions();
     await say("Vraag 0");
     const [conv] = await backend.assistantSearch(null, "", false);

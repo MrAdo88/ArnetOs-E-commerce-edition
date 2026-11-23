@@ -118,7 +118,7 @@ pub fn with_stream<T>(sink: impl FnMut(&str) + 'static, f: impl FnOnce() -> T) -
     f()
 }
 
-/// B259: foutmelding als de gebruiker een lopend antwoord stopt (nooit een reden om een andere AI te proberen).
+/// B262: foutmelding als de gebruiker een lopend antwoord stopt (nooit een reden om een andere AI te proberen).
 pub const STOPPED: &str = "Gestopt: je hebt dit antwoord zelf gestopt";
 
 static STOPS: std::sync::Mutex<Vec<u64>> = std::sync::Mutex::new(Vec::new());
@@ -356,7 +356,7 @@ pub fn complete(settings: &Settings, endpoints: &Endpoints, req: &Request) -> Re
 }
 
 pub(crate) fn complete_with_schema(settings: &Settings, endpoints: &Endpoints, req: &Request, schema: Option<&Value>) -> Result<Completion, String> {
-    // B259: door de gebruiker gestopt? Dan geen (nieuwe) aanroep, en een antwoord dat toch nog binnenkwam
+    // B262: door de gebruiker gestopt? Dan geen (nieuwe) aanroep, en een antwoord dat toch nog binnenkwam
     // wordt niet gebruikt. Een betaalde dienst kan het al gemaakte antwoord wel in rekening brengen.
     if stop_requested() {
         return Err(STOPPED.into());
@@ -591,7 +591,7 @@ pub fn ollama_with(base_url: &str, req: &Request) -> Result<Completion, String> 
             .into_reader();
         let (mut text, mut last) = (String::new(), Value::Null);
         for line in std::io::BufReader::new(reader).lines() {
-            // B259: gestopt door de gebruiker: meteen ophouden met lezen (de verbinding gaat dicht).
+            // B262: gestopt door de gebruiker: meteen ophouden met lezen (de verbinding gaat dicht).
             if stop_requested() {
                 return Err(STOPPED.into());
             }

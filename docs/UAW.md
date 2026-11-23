@@ -2,7 +2,7 @@
 
 Opdracht van de founder (23-11): een volwaardige werkplek met sessies, redeneren, plannen, gereedschap en
 live meekijken. Regel B208 blijft gelden: **geen tweede brein, geheugen, orchestrator of AI-beheer**; UAW
-bouwt op wat er al is. Beslissing: B259.
+bouwt op wat er al is. Beslissing: B262.
 
 ## Fase 0 — wat er al is (audit)
 
@@ -16,15 +16,15 @@ bouwt op wat er al is. Beslissing: B259.
 | Modellen per agent, geen stille betaalde vervanger | `modelregister.rs`, `modelkeuze.rs`, `ai.rs` (B208, B230) | ✅ |
 | Geheugen met goedkeuring | `geheugen`/kennis (B230, B233) | ✅ |
 | Gereedschap via één register, rechten, noodstop, logboek | `capabilities::tool_registry`, `approvals.rs`, `runtime::guard`, actielogboek | ✅ |
-| Sessies hernoemen, vastpinnen, archiveren, zoeken, kopiëren | — | ❌ → **gebouwd in B259** |
-| Bericht kopiëren, bewerken en opnieuw sturen, opnieuw genereren | — | ❌ → **gebouwd in B259** |
-| Werkplek met sessielijst, gesprek en activiteit naast elkaar | losse onderdelen (Chat in de rechterbalk, Werk-scherm) | ❌ → **pagina Sessies (B259)** |
-| Bijlagen (bestanden, afbeeldingen) in het gesprek | — | ✅ tekst, PDF, Word, Excel, CSV (B259, stap 2); afbeeldingen ❌ (geen beeld-AI in de keten) |
-| Een lopend antwoord stoppen | — | ✅ B259 stap 3: Stop-knop tijdens het schrijven; meeschrijvende lokale AI (Ollama) stopt meteen, bij andere diensten wordt het antwoord niet meer gebruikt |
-| Model per sessie kiezen | per agent en "één model voor alle" | ✅ B259 stap 4 (alleen gekoppelde AI; nooit een stille vervanger) |
-| Zoeken binnen één gesprek, heel lange gesprekken | — | ✅ B259 stap 5: zoeken binnen een sessie; lange sessies tonen eerst de laatste 60 berichten (oudere op verzoek) |
+| Sessies hernoemen, vastpinnen, archiveren, zoeken, kopiëren | — | ❌ → **gebouwd in B262** |
+| Bericht kopiëren, bewerken en opnieuw sturen, opnieuw genereren | — | ❌ → **gebouwd in B262** |
+| Werkplek met sessielijst, gesprek en activiteit naast elkaar | losse onderdelen (Chat in de rechterbalk, Werk-scherm) | ❌ → **pagina Sessies (B262)** |
+| Bijlagen (bestanden, afbeeldingen) in het gesprek | — | ✅ tekst, PDF, Word, Excel, CSV (B262, stap 2); afbeeldingen ❌ (geen beeld-AI in de keten) |
+| Een lopend antwoord stoppen | — | ✅ B262 stap 3: Stop-knop tijdens het schrijven; meeschrijvende lokale AI (Ollama) stopt meteen, bij andere diensten wordt het antwoord niet meer gebruikt |
+| Model per sessie kiezen | per agent en "één model voor alle" | ✅ B262 stap 4 (alleen gekoppelde AI; nooit een stille vervanger) |
+| Zoeken binnen één gesprek, heel lange gesprekken | — | ✅ B262 stap 5: zoeken binnen een sessie; lange sessies tonen eerst de laatste 60 berichten (oudere op verzoek) |
 
-## Gebouwd in B259 (fase 1 en 2, eerste stap)
+## Gebouwd in B262 (fase 1 en 2, eerste stap)
 
 - **Database V66**: `conversations.pinned` en `archived` (niets nieuws ernaast; bestaande gesprekken = sessies).
 - **Kern** (`assistent.rs`): `search` (titel én berichttekst, gewone of archief, vastgepind eerst),
@@ -37,7 +37,7 @@ bouwt op wat er al is. Beslissing: B259.
   wat op jouw akkoord wacht). Bij elk bericht: kopiëren, bewerken en opnieuw sturen, opnieuw genereren,
   tijd.
 
-## Gebouwd in B259, stap 2: bijlagen
+## Gebouwd in B262, stap 2: bijlagen
 
 - **Database V67**: `conversation_attachments` (alleen de gelezen tekst, max. 12.000 tekens per bijlage; nooit het bestand).
 - **Kern**: `attach` leest het bestand met de lezers van de Learning Studio (tekst, PDF, Word, Excel, CSV) en zet
@@ -49,7 +49,7 @@ bouwt op wat er al is. Beslissing: B259.
 - **App**: paperclipknop en bestand slepen naar het invoervak; klaargezette bijlagen als labels (weg te halen),
   na versturen zichtbaar onder je bericht.
 
-## Gebouwd in B259, stap 3: een antwoord stoppen
+## Gebouwd in B262, stap 3: een antwoord stoppen
 
 - **Kern** (`ai.rs`): elke beurt krijgt een nummer (`with_turn`); `request_stop` markeert hem. De AI-poort
   (`complete_with_schema`) doet daarna geen aanroep meer en gebruikt een laat binnengekomen antwoord niet;
@@ -59,7 +59,7 @@ bouwt op wat er al is. Beslissing: B259.
 - Eerlijk: een betaalde online dienst kan een antwoord dat al gemaakt werd, wel in rekening brengen.
 - **App**: tijdens het schrijven wordt de verstuurknop een Stop-knop.
 
-## Gebouwd in B259, stap 4: AI-model per sessie
+## Gebouwd in B262, stap 4: AI-model per sessie
 
 - **Database V68**: `conversations.model_provider`, `model_name` (leeg = het model van de agent).
 - **Kern**: `set_model` accepteert alleen een gekoppelde AI-dienst uit het modelregister (B208) en met "alleen
@@ -91,8 +91,8 @@ bouwt op wat er al is. Beslissing: B259.
 
 ## Volgende stappen (in deze volgorde)
 
-1. ~~Bijlagen~~ (gedaan, B259 stap 2; afbeeldingen pas als er een beeld-AI in de keten zit).
-2. ~~Een lopend antwoord stoppen~~ (gedaan, B259 stap 3).
-3. ~~Model per sessie~~ (gedaan, B259 stap 4).
-4. ~~Zoeken binnen een sessie en lange gesprekken~~ (gedaan, B259 stap 5; echte virtualisatie pas als 60-per-keer te traag blijkt).
+1. ~~Bijlagen~~ (gedaan, B262 stap 2; afbeeldingen pas als er een beeld-AI in de keten zit).
+2. ~~Een lopend antwoord stoppen~~ (gedaan, B262 stap 3).
+3. ~~Model per sessie~~ (gedaan, B262 stap 4).
+4. ~~Zoeken binnen een sessie en lange gesprekken~~ (gedaan, B262 stap 5; echte virtualisatie pas als 60-per-keer te traag blijkt).
 5. Afbeeldingen als bijlage zodra er een beeld-AI in de keten zit.

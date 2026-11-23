@@ -815,16 +815,16 @@ export interface Backend {
    */
   onDataChange(fn: () => void): () => void;
   assistantAsk(agent: string, conversationId: number | null, text: string, onText?: (text: string) => void, attachments?: number[], turn?: number): Promise<AssistantView>;
-  /** Een lopend antwoord stoppen (B259); `turn` is het beurtnummer dat met `assistantAsk` meeging. */
+  /** Een lopend antwoord stoppen (B262); `turn` is het beurtnummer dat met `assistantAsk` meeging. */
   assistantStop(turn: number): Promise<void>;
-  /** Eigen AI-model voor één sessie (B259); `provider` leeg = weer het model van de agent. */
+  /** Eigen AI-model voor één sessie (B262); `provider` leeg = weer het model van de agent. */
   assistantSetModel(id: number, provider: string, model: string): Promise<AssistantConversation>;
-  /** Bijlage klaarzetten (B259): de kern leest de tekst (tekst, PDF, Word, Excel, CSV); `data` is base64. */
+  /** Bijlage klaarzetten (B262): de kern leest de tekst (tekst, PDF, Word, Excel, CSV); `data` is base64. */
   assistantAttach(name: string, data: string): Promise<AssistantAttachment>;
   assistantConversations(agent?: string): Promise<AssistantConversation[]>;
   assistantView(id: number): Promise<AssistantView>;
   assistantDelete(id: number): Promise<void>;
-  /** Sessies (B259): zoeken op titel en berichttekst, gewone of gearchiveerde; vastgepind eerst. */
+  /** Sessies (B262): zoeken op titel en berichttekst, gewone of gearchiveerde; vastgepind eerst. */
   assistantSearch(agent: string | null, query: string, archived: boolean): Promise<AssistantConversation[]>;
   assistantRename(id: number, title: string): Promise<AssistantConversation>;
   assistantSetPinned(id: number, pinned: boolean): Promise<AssistantConversation>;
