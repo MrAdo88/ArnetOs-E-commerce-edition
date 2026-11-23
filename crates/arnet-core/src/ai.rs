@@ -194,6 +194,40 @@ pub fn with_stages<T>(sink: impl FnMut(&str, &str) + 'static, f: impl FnOnce() -
     f()
 }
 
+/// Eén vastgelegde werkstap: soort, uitleg en milliseconden sinds het begin van de beurt (B273).
+pub type RecordedStage = (String, String, u64);
+
+/// `f` uitvoeren en elke werkstap óók vastleggen (B273), zodat hij na een herstart nog te zien is. Een
+/// ontvanger die er al was (het scherm) krijgt de stappen gewoon nog steeds.
+pub fn record_stages<T>(f: impl FnOnce() -> T) -> (T, Vec<RecordedStage>) {
+    use std::cell::RefCell;
+    use std::rc::Rc;
+    let outer: Rc<RefCell<Option<StageSink>>> = Rc::new(RefCell::new(STAGE.with(|s| s.borrow_mut().take())));
+    let log: Rc<RefCell<Vec<RecordedStage>>> = Rc::new(RefCell::new(Vec::new()));
+    let start = std::time::Instant::now();
+    let (o, l) = (outer.clone(), log.clone());
+    STAGE.with(|s| {
+        *s.borrow_mut() = Some(Box::new(move |kind: &str, detail: &str| {
+            l.borrow_mut().push((kind.to_string(), detail.to_string(), start.elapsed().as_millis() as u64));
+            if let Some(sink) = o.borrow_mut().as_mut() {
+                sink(kind, detail);
+            }
+        }))
+    });
+    struct Restore(Rc<RefCell<Option<StageSink>>>);
+    impl Drop for Restore {
+        fn drop(&mut self) {
+            let previous = self.0.borrow_mut().take();
+            STAGE.with(|s| *s.borrow_mut() = previous);
+        }
+    }
+    let restore = Restore(outer);
+    let out = f();
+    drop(restore);
+    let stages = log.borrow().clone();
+    (out, stages)
+}
+
 /// Een werkstap melden ("verbinden", "schrijven", "redenering", …). Zonder ontvanger gebeurt er niets.
 pub fn stage(kind: &str, detail: &str) {
     STAGE.with(|s| {

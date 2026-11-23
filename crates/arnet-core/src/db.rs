@@ -1768,8 +1768,25 @@ CREATE INDEX IF NOT EXISTS conversation_attachments_conv ON conversation_attachm
 /// B263 (UAW): een eigen AI-model per sessie (leeg = het model van de agent). Kolommen via `add_column_once`.
 pub const SCHEMA_V68: &str = "";
 
+/// B273: een Studio-opdracht onthoudt welk specialistenwerk hem maakte (`studio_jobs.work_id`), zodat een
+/// afbeelding uit een chatopdracht in dát gesprek verschijnt. Kolom via `add_column_once`.
+pub const SCHEMA_V69: &str = "";
+
+/// B274: de werkstappen en de redenering bij een antwoord blijven bewaard (ook na een herstart). Hoort bij het
+/// antwoordbericht; verdwijnt vanzelf als dat bericht weggaat (wissen, terugzetten).
+pub const SCHEMA_V70: &str = "
+CREATE TABLE IF NOT EXISTS conversation_turns (
+    message_id      INTEGER PRIMARY KEY REFERENCES conversation_messages(id) ON DELETE CASCADE,
+    conversation_id INTEGER NOT NULL,
+    stages          TEXT NOT NULL DEFAULT '[]',
+    thinking        TEXT NOT NULL DEFAULT '',
+    ms              INTEGER NOT NULL DEFAULT 0
+);
+CREATE INDEX IF NOT EXISTS conversation_turns_conv ON conversation_turns (conversation_id);
+";
+
 /// Nieuwste databaseversie.
-pub const LATEST: i64 = 68;
+pub const LATEST: i64 = 70;
 
 const SCHEMA_V46: &str = "
 CREATE TABLE IF NOT EXISTS todos (
@@ -2106,6 +2123,13 @@ fn migrate_locked(conn: &Connection) -> Result<(), String> {
         add_column_once(conn, "conversations", "model_name", "TEXT NOT NULL DEFAULT ''")?;
         conn.execute_batch(&format!("{SCHEMA_V68} PRAGMA user_version = 68;")).map_err(err)?;
     }
+    if version < 69 {
+        add_column_once(conn, "studio_jobs", "work_id", "INTEGER")?;
+        conn.execute_batch(&format!("{SCHEMA_V69} PRAGMA user_version = 69;")).map_err(err)?;
+    }
+    if version < 70 {
+        conn.execute_batch(&format!("{SCHEMA_V70} PRAGMA user_version = 70;")).map_err(err)?;
+    }
     Ok(())
 }
 
@@ -2330,6 +2354,10 @@ mod tests {
         assert_eq!(attachments, 0, "V67 (B263): bijlagen in sessies");
         let own_model: i64 = conn.query_row("SELECT COUNT(*) FROM conversations WHERE model_provider <> ''", [], |r| r.get(0)).unwrap();
         assert_eq!(own_model, 0, "V68 (B263): model per sessie");
+        let linked: i64 = conn.query_row("SELECT COUNT(*) FROM studio_jobs WHERE work_id IS NOT NULL", [], |r| r.get(0)).unwrap();
+        assert_eq!(linked, 0, "V69 (B273): Studio-opdracht onthoudt het werk uit het gesprek");
+        let turns: i64 = conn.query_row("SELECT COUNT(*) FROM conversation_turns", [], |r| r.get(0)).unwrap();
+        assert_eq!(turns, 0, "V70 (B274): werkstappen bij een antwoord");
         let conversations: i64 = conn.query_row("SELECT COUNT(*) FROM conversations", [], |r| r.get(0)).unwrap();
         assert_eq!(conversations, 0, "V42: gesprekken-tabel bestaat na upgrade");
         // V44 (B87): bestaande agents zijn actieve instanties van hun eigen template; niets weg.
