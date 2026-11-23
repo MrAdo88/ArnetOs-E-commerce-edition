@@ -1,4 +1,4 @@
-//! Scherm, muis en toetsenbord per besturingssysteem (B273). Dit onderdeel kent **geen regels**: wat
+//! Scherm, muis en toetsenbord per besturingssysteem (B275). Dit onderdeel kent **geen regels**: wat
 //! mag, wanneer er gestopt wordt en wat de gebruiker moet goedkeuren staat in `arnet_core::bediening`.
 //! Het staat los van de kern, zodat het klein blijft en op een echte Windows-machine apart te testen is.
 //!

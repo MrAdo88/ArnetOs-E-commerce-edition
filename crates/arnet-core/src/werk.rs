@@ -2102,7 +2102,7 @@ const SPECIALIST_HINTS: &[(&str, &[&str])] = &[
     ("marketing", &["marketing", "campagne", "advertentie", "seo", "reclame"]),
     ("growth", &["groei", "conversie", "growth"]),
     ("dropshipping", &["dropshipping", "leverancier", "supplier", "fulfilment"]),
-    ("creative", &["afbeelding", "illustratie", "storyboard"]),
+    ("creative", &["afbeelding", "afbeeldingen", "illustratie", "storyboard", "poster", "plaatje", "tekening", "logo"]),
     ("video", &["video", "montage"]),
     ("stream", &["stream", "livestream", "twitch", "obs"]),
     ("eng_qa", &["testdekking", "testcases", "regressietest", "qa"]),
@@ -2766,7 +2766,8 @@ fn run_tool_inner(conn: &Connection, paths: &Paths, settings: &Settings, endpoin
                 ..Default::default()
             };
             crate::studio::create(conn, paths, settings, kind, text(input, "model"), &p, project, None, &item.agent_id)
-                .map(|j| format!("Studio-opdracht #{} staat in de wachtrij ({kind}); het resultaat verschijnt in Studio → Bibliotheek. Nog niet klaar.", j.id))
+                .and_then(|j| crate::studio::link_work(conn, j.id, item.id).map(|_| j))
+                .map(|j| format!("Studio-opdracht #{} staat in de wachtrij ({kind}); het resultaat verschijnt in het gesprek en in Studio → Bibliotheek. Nog niet klaar.", j.id))
         }
         "studio.opdracht" => {
             let id = input["opdracht"].as_i64().or_else(|| input["opdracht"].as_str().and_then(|t| t.trim().trim_start_matches('#').parse().ok())).ok_or("Geef het nummer van de Studio-opdracht")?;
@@ -2783,6 +2784,7 @@ fn run_tool_inner(conn: &Connection, paths: &Paths, settings: &Settings, endpoin
             let project = if text(input, "project").is_empty() { None } else { Some(studio_project(conn, paths, text(input, "project"), &item.agent_id)?) };
             let note = if kind == "opschalen" { "" } else { " Let op: deze bewerking kan details van het product veranderen; laat de gebruiker het resultaat nakijken voordat het in een winkel komt." };
             crate::studio::create(conn, paths, settings, kind, &model, &p, project, None, &item.agent_id)
+                .and_then(|j| crate::studio::link_work(conn, j.id, item.id).map(|_| j))
                 .map(|j| format!("Studio-opdracht #{} staat in de wachtrij ({}); het resultaat verschijnt in Studio → Bibliotheek, het origineel blijft ongewijzigd. Nog niet klaar.{note}", j.id, text(input, "bewerking")))
         }
         _ => Err("Onbekend gereedschap".into()),

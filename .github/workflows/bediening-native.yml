@@ -1,4 +1,4 @@
-# Echte proef van muis, toetsenbord en schermbeeld op een Windows-machine (B273).
+# Echte proef van muis, toetsenbord en schermbeeld op een Windows-machine (B275).
 # Draait met de hand, en vanzelf bij een PR die crates/arnet-scherm wijzigt (anders niet: Windows telt
 # dubbel in Actions-minuten). Bouwt alleen dat kleine onderdeel, niet de hele app.
 name: Bediening echt (Windows)

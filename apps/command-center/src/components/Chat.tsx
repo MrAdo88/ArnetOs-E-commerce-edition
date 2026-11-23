@@ -13,6 +13,7 @@ import { formatDateTime } from "../lib/format";
 import { WorkProgress } from "./WorkProgress";
 import { TurnActivity, type TurnRecord } from "./TurnActivity";
 import { AgentAvatar } from "./AgentAvatar";
+import { ChatImages, IMAGE_DONE } from "./ChatImages";
 import { SentenceStream } from "../lib/sentences";
 import * as metrics from "../lib/voiceMetrics";
 import { done as speechDone, newTurn, say as speechSay } from "../lib/ariaSpeech";
@@ -277,13 +278,15 @@ export function Chat({
   const activeConvId = view?.conversation.id ?? null;
   const waitingForTeam =
     !!view &&
-    view.team.some(
+    (view.team.some(
       (t) =>
         !DONE.includes(t.state) ||
         (typeof t.reported === "number"
           ? t.reported < 2
           : !view.messages.some((m) => m.role === "assistent" && m.id > t.message_id)),
-    );
+    ) ||
+      // Een beeld uit de Studio kan nog lopen als de specialist al klaar is (B273).
+      (view.images ?? []).some((im) => !IMAGE_DONE.includes(im.state)));
   const prevMsgCountRef = useRef(0);
   useEffect(() => {
     if (activeConvId === null || !waitingForTeam || pending !== null) return;
@@ -313,7 +316,10 @@ export function Chat({
   prevMsgCountRef.current = messages.length;
   const lastMsg = messages[messages.length - 1];
   const actsSignal = acts.map((a) => `${a.id}:${a.running ? 1 : 0}:${a.results?.length ?? 0}`).join("|");
-  const teamSignal = (view?.team ?? []).map((t) => `${t.work_id}:${t.state}:${t.reported ?? ""}`).join("|");
+  const teamSignal =
+    (view?.team ?? []).map((t) => `${t.work_id}:${t.state}:${t.reported ?? ""}`).join("|") +
+    "#" +
+    (view?.images ?? []).map((im) => `${im.job_id}:${im.state}`).join("|");
 
   // Slimme auto-scroll: volgt nieuwe berichten, streaming, acties en teamupdates zolang je onderaan staat.
   useEffect(() => {
@@ -709,6 +715,13 @@ export function Chat({
   const shown = compact ? messages.slice(-4) : found ?? messages.slice(-limit);
   const hiddenOlder = !compact && !found ? Math.max(0, messages.length - limit) : 0;
   const teamFor = (messageId: number) => (view?.team ?? []).filter((t) => t.message_id === messageId);
+  // B274: wat net in dit venster gebeurde, of anders wat de kern bij het antwoord bewaarde (na een herstart).
+  const turnFor = (messageId: number): TurnRecord | undefined => {
+    if (turnLog[messageId]) return turnLog[messageId];
+    const saved = view?.turns?.find((t) => t.message_id === messageId);
+    return saved && (saved.stages.length || saved.thinking) ? { stages: saved.stages, thinking: saved.thinking, ms: saved.ms } : undefined;
+  };
+  const imagesFor = (messageId: number) => (view?.images ?? []).filter((im) => im.message_id === messageId);
   const conversationReports = useMemo(() => collectConversationReports(messages, name), [messages, name]);
   const openFilesPage = useCallback(() => navigate("files"), [navigate]);
   // Extra beveiliging: als het laatste opgeslagen gebruikersbericht al gelijk is aan `pending`, toon hem niet nogmaals.
@@ -794,7 +807,7 @@ export function Chat({
         )}
         {shown.map((m) => (
           <div key={m.id} className={`chat-msg ${m.role === "gebruiker" ? "user" : "bot"}`}>
-            {m.role === "assistent" && turnLog[m.id] && <TurnActivity record={turnLog[m.id]} />}
+            {m.role === "assistent" && turnFor(m.id) && <TurnActivity record={turnFor(m.id)!} />}
             <div className="chat-bubble" aria-label={m.role === "gebruiker" ? "Jij" : name}>
               {editing?.id === m.id ? (
                 <form
@@ -855,6 +868,7 @@ export function Chat({
               </div>
             )}
             {m.role === "assistent" && teamFor(m.id).length > 0 && <TeamCard tasks={teamFor(m.id)} />}
+            {m.role === "assistent" && imagesFor(m.id).length > 0 && <ChatImages images={imagesFor(m.id)} backend={backend} />}
           </div>
         ))}
         {acts.map((a) => (

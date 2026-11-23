@@ -28,7 +28,7 @@ serde_json = "1"
 base64 = "0.22"
 # Gedeelde kern: opslag, noodstop, logboek, keyring, database, agents, goedkeuringen
 arnet-core = { path = "../../../crates/arnet-core" }
-# Scherm, muis en toetsenbord per besturingssysteem (B273); de regels staan in arnet-core.
+# Scherm, muis en toetsenbord per besturingssysteem (B275); de regels staan in arnet-core.
 arnet-scherm = { path = "../../../crates/arnet-scherm" }
 # Zelfde versie als in arnet-core (databaseverbinding per opdracht)
 rusqlite = "0.41.1"

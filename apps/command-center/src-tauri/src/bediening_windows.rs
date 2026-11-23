@@ -1,4 +1,4 @@
-//! Echte muis en toetsenbord op Windows (B273). De regels staan in `arnet_core::bediening`; het werk
+//! Echte muis en toetsenbord op Windows (B275). De regels staan in `arnet_core::bediening`; het werk
 //! zelf (welk venster voor staat, een beeld van het scherm, een klik of toets) doet `arnet_scherm`.
 
 use arnet_core::bediening::{Beeld, Bureaublad, Stap, Venster};

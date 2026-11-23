@@ -1,4 +1,4 @@
-//! De stappen uit de kern (`arnet_core::bediening::Stap`) omzetten naar invoer voor `arnet_scherm` (B273).
+//! De stappen uit de kern (`arnet_core::bediening::Stap`) omzetten naar invoer voor `arnet_scherm` (B275).
 
 use arnet_core::bediening::Stap;
 use arnet_scherm::Invoer;
