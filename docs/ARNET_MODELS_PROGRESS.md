@@ -36,7 +36,7 @@ De rollen worden nu gevuld met **bestaande open modellen** die de gebruiker zelf
 | 1 | Router: rollen klein/midden/groot, lokaal eerst, nooit stil naar betaald | ✅ gebouwd, getest tegen nagebootste diensten én met echte lokale modellen in de cloudomgeving (23-11); nog niet in de echte app |
 | 2 | Eén keten: product → beeld bewerkt → beschrijving → concept in Shopify dev-store | ✅ gebouwd en getest tegen nagebootste diensten (23-11, B269); echte proef (Studio-motor, dev-store) staat open |
 | 3 | Elke opdracht vastleggen (doel, plan, gereedschap, rechten, uitkomst, controle), zonder geheimen of persoonsgegevens | ✅ gebouwd en getest (23-11, B270); nog niet in de echte app |
-| 4 | Metingen per vakgebied (100+ echte taken; werkt het én is het vakwerk) | 🔄 eerste stap gebouwd (23-11, B271): 20 zelf opgestelde taken voor e-commerce, meetfunctie, nulmeting. Open: beoordeling door de founder, uitbreiden naar 100+ echte taken, oordeel over vakwerk, andere vakgebieden |
+| 4 | Metingen per vakgebied (100+ echte taken; werkt het én is het vakwerk) | 🔄 eerste stap gebouwd (23-11, B271): 50 zelf opgestelde taken voor e-commerce, meetfunctie, nulmeting. Open: beoordeling door de founder, uitbreiden naar 100+ echte taken, oordeel over vakwerk, andere vakgebieden |
 | 5 | Kennisbibliotheek voor feiten die veranderen (regels van platforms, advertenties, belasting) | open |
 | 6 | Dunky v0.1: basismodellen vergelijken, winnaar bijtrainen op gratis GPU, alleen uitbrengen als hij beter is | open |
 | 7 | The Mule en Dark Horse | open; pas na akkoord op budget |
@@ -153,9 +153,12 @@ training geweigerd zonder toestemming, alleen afgeronde opdrachten) en schermtes
 
 ## Fase 4: eerste stap (B271)
 
-- **Takenset** `crates/arnet-core/data/metingen/e-commerce.json`: 20 taken met een voorbeeldantwoord.
-  10 × productbeschrijving uit opgegeven kenmerken, 5 × klantbericht doorsturen (bestelstatus, retour,
-  productvraag, klacht, betaling), 5 × het juiste winkelgereedschap kiezen met de juiste invoer.
+- **Takenset** `crates/arnet-core/data/metingen/e-commerce.json`, versie 2: **50 taken** met een voorbeeldantwoord
+  (eerst 20, op 23-11 uitgebreid op verzoek van de founder). 20 × productbeschrijving uit opgegeven kenmerken,
+  15 × klantbericht doorsturen (bestelstatus, retour, productvraag, klacht, betaling), 15 × het juiste
+  winkelgereedschap kiezen met de juiste invoer.
+- **Om na te kijken:** `docs/metingen/e-commerce-taken.md` (alle taken in gewone taal; een test houdt dit
+  bestand gelijk aan de set).
 - **Meetfunctie** `meting.rs`, twee cijfers per taak:
   - *uitvoering*: juiste keuze / geldige JSON met het goede gereedschap / een tekst over dit product, binnen
     120 woorden, zonder eigenschappen die niet zijn opgegeven;
@@ -164,19 +167,20 @@ training geweigerd zonder toestemming, alleen afgeronde opdrachten) en schermtes
   drie fouten in mijn eigen voorbeeldantwoorden).
 - **Draaien met echte modellen:** `ARNET_METING_MODELLEN=model1,model2 cargo test --test arnet_meting -- --ignored --nocapture`.
 
-**Nulmeting 23-11** (cloudomgeving, alleen processor; volledig in `docs/metingen/e-commerce-20261123.md`):
+**Nulmeting 23-11, versie 2 (50 taken)** (cloudomgeving, alleen processor; volledig in
+`docs/metingen/e-commerce-v2-20261123.md`; de eerste meting met 20 taken staat in `e-commerce-20261123.md`):
 
 | Model | Beschrijving: uitgevoerd / kwaliteit | Doorsturen | Gereedschap | Alles uitgevoerd |
 |---|---|---|---|---|
-| `smollm2:135m` | 0 van 10 / 0,12 | 0 van 5 | 0 van 5 | 0 van 20 |
-| `qwen2.5:0.5b` | 10 van 10 / 0,89 | 0 van 5 | 0 van 5 | 10 van 20 |
+| `smollm2:135m` | 0 van 20 / 0,07 | 0 van 15 | 0 van 15 | 0 van 50 |
+| `qwen2.5:0.5b` | 20 van 20 / 0,87 | 5 van 15 | 0 van 15 | 25 van 50 |
 
 Wat dit zegt: deze mini-modellen kunnen kenmerken naschrijven, maar niet doorsturen of gereedschap kiezen, en
 dat is precies het werk van Dunky. Wat dit **niet** zegt: iets over modellen van 1,5B–7B (niet gemeten).
 
 **Wat de meting nog niet kan (eerlijk)**
 - De taken zijn door Claude opgesteld, niet uit echte klantvragen, en nog niet door de founder beoordeeld.
-- 20 taken is geen 100+. Eén goed of fout antwoord verschuift een cijfer met 10–20 procentpunt.
+- 50 taken is geen 100+. Bij 15 taken per soort verschuift één antwoord een cijfer nog met bijna 7 procentpunt.
 - "Kwaliteit" is volledigheid. Het 0,5B-model haalt 0,89 met zinnen als "Deep pot is een zwart, inhoud 0,8
   liter, gietijzer": compleet, maar geen vakwerk. Een oordeel over stijl (mens of beoordelend model) ontbreekt.
 - Alleen losse modelvragen; de keten met gereedschap en goedkeuringen wordt hier niet gemeten.
@@ -198,6 +202,6 @@ dat is precies het werk van Dunky. Wat dit **niet** zegt: iets over modellen van
 ## Volgende stap
 
 1. Echte proef van fase 2 en 3 op de eigen pc met de dev-store `arnet-test`, na een release.
-2. Fase 4 vervolg: de founder beoordeelt de 20 taken en voorbeeldantwoorden; daarna de meting draaien op de pc
+2. Fase 4 vervolg: de founder beoordeelt de 50 taken en voorbeeldantwoorden (`docs/metingen/e-commerce-taken.md`); daarna de meting draaien op de pc
    van de founder met modellen van 1,5B, 3B en 7B (kandidaten voor Dunky), en de set uitbreiden.
 3. Een oordeel over vakwerk toevoegen (beoordelend model of mens) naast de vaste regels.

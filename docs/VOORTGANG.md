@@ -33,9 +33,9 @@ Legenda: ✅ klaar · 🔄 bezig · ⏳ nog niet gestart · ⛔ geblokkeerd
 - Fase 3 (B270): werkverslag per opdracht (knop "Werkverslag" bij een werkstroom) en het vinkje "Mijn opdrachten
   mogen gebruikt worden om ARNET-modellen te trainen" (standaard uit). Getest in de kern en met schermtests; nog
   niet in de echte app.
-- Fase 4, eerste stap (B271): vaste takenset e-commerce (20 taken) en een meetfunctie met twee cijfers per taak.
-  Nulmeting met twee mini-modellen staat in `docs/metingen/e-commerce-20261123.md`. De set is nog niet door de
-  founder beoordeeld.
+- Fase 4, eerste stap (B271): vaste takenset e-commerce (nu 50 taken) en een meetfunctie met twee cijfers per taak.
+  Nulmeting met twee mini-modellen staat in `docs/metingen/e-commerce-v2-20261123.md`. De set is nog niet door de
+  founder beoordeeld; nakijken kan in `docs/metingen/e-commerce-taken.md`.
 
 ## Universal Agent Workspace: sessies (B263) (23-11)
 
