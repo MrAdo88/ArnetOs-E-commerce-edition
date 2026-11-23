@@ -437,6 +437,7 @@ export function RightRail({ onClose, drawer = false }: { onClose?: () => void; d
             </button>
           )}
         </h3>
+        <div className="rail-chat-body" hidden={!(chatOpen || selected !== "aria")}>
         <Chat
           key={selected}
           rail
@@ -450,6 +451,7 @@ export function RightRail({ onClose, drawer = false }: { onClose?: () => void; d
             for (const s of splitSentences(text)) speechSay(t, s);
           }}
         />
+        </div>
       </section>
       )}
     </aside>

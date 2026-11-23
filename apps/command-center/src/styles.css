@@ -4087,7 +4087,8 @@ html[data-beweging="uit"] .vviz-bar { transition: none; }
 .rail-chat-toggle[aria-expanded="false"] svg { transform: rotate(-90deg); }
 .rail .rail-chat.closed, .shell.with-rail > .rail .rail-chat.closed { flex: 0 0 auto; min-height: 0; }
 .shell.with-rail > .rail .rail-chat.open { flex: 1 1 0; }
-.rail-chat.closed > .chat { display: none; }
+.rail-chat-body { flex: 1; min-height: 0; display: flex; flex-direction: column; }
+.rail-chat-body[hidden] { display: none; }
 
 /* B263: de werkplek-chat op het dashboard. */
 .cw-workspace { display: flex; flex-direction: column; gap: 14px; margin-bottom: 18px; }

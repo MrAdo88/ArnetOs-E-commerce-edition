@@ -1956,7 +1956,8 @@ describe("Command Center", () => {
     const backend = createMockBackend();
     render(<App backend={backend} />);
     await screen.findByText("Systeemstatus");
-    const chat = within(await screen.findByRole("region", { name: /Gesprek met/ }));
+    // B263: het gesprek staat groot op het dashboard (werkplek), niet meer in de rechterbalk.
+    const chat = within(within(await screen.findByRole("region", { name: "Werkplek met ARIA" })).getByRole("region", { name: /Gesprek met/ }));
     // Startvraag met één klik; antwoord als ballon, eerlijk dat de demo geen AI heeft.
     fireEvent.click(chat.getByRole("button", { name: "Hoe ging de verkoop deze week?" }));
     // Streaming (B90): de eerste hele zin staat er al terwijl het antwoord nog komt.
@@ -1964,7 +1965,7 @@ describe("Command Center", () => {
     expect(live.textContent).toMatch(/^In de demo staan alleen voorbeeldbestellingen, dus ik geef je geen echte cijfers\.$/);
     expect(await chat.findByText(/In de app reken ik je verkoop uit/)).toBeTruthy();
     expect(chat.queryByRole("status", { name: /schrijft$/ })).toBeNull();
-    expect(chat.getByLabelText("Jij").textContent).toBe("Hoe ging de verkoop deze week?");
+    expect(chat.getByLabelText("Jij").querySelector("p")?.textContent).toBe("Hoe ging de verkoop deze week?");
     // Vervolgbericht in hetzelfde gesprek: een opdracht zet het team aan het werk.
     const box = chat.getByLabelText(/Bericht aan/) as HTMLTextAreaElement;
     fireEvent.change(box, { target: { value: "Maak een campagne voor de zomer" } });
@@ -1977,8 +1978,9 @@ describe("Command Center", () => {
     const view = await backend.assistantView(convs[0].id);
     expect(view.messages.map((m) => m.role)).toEqual(["gebruiker", "assistent", "gebruiker", "assistent"]);
     expect((await backend.workList()).some((w) => w.created_by === "assistent" && w.agent_id === "marketing")).toBe(true);
-    // AI Workspace toont hetzelfde gesprek, met wissen.
+    // Op een andere pagina staat hetzelfde gesprek in de rechterbalk (openklappen), met wissen.
     nav("AI Workspace");
+    fireEvent.click(await screen.findByRole("button", { name: "Gesprek openen" }));
     const full = within(await screen.findByRole("region", { name: /Gesprek met/ }));
     expect(await full.findByText("Maak een campagne voor de zomer")).toBeTruthy();
     fireEvent.click(full.getByRole("button", { name: "Gesprek wissen" }));
@@ -1986,20 +1988,25 @@ describe("Command Center", () => {
     expect(full.queryByText("Maak een campagne voor de zomer")).toBeNull();
   });
 
-  it("Rechterbalk: op elke pagina, gesprek blijft bij paginawissel, klik op agent opent zijn eigen gesprek (B82)", async () => {
+  it("Rechterbalk: op elke pagina, gesprek blijft bij paginawissel, klik op agent opent zijn eigen gesprek (B82, B263)", async () => {
     const backend = createMockBackend();
     await backend.workCreate({ agent_id: "finance", title: "Omzet controleren", description: "Controleer de omzet", required_outputs: "", acceptance_criteria: "", priority: 2 });
     render(<App backend={backend} />);
     await screen.findByText("Systeemstatus");
     const rail = within(await screen.findByRole("complementary", { name: "Agents, stem en gesprek" }));
-    // ARIA-gesprek
+    // B263: op het dashboard staat het gesprek in het midden; de balk heeft daar geen tweede chat.
+    expect(rail.queryByLabelText(/Bericht aan/)).toBeNull();
+    // Andere pagina: in de balk staat een ingeklapt gesprek met ARIA; openen en typen.
+    nav("Instellingen");
+    expect(rail.queryByRole("textbox", { name: /Bericht aan/ })).toBeNull();
+    fireEvent.click(await rail.findByRole("button", { name: "Gesprek openen" }));
     const box = rail.getByLabelText(/Bericht aan/) as HTMLTextAreaElement;
     fireEvent.change(box, { target: { value: "Hoe ging de verkoop?" } });
     fireEvent.keyDown(box, { key: "Enter" });
     expect(await rail.findByText(/In de app reken ik je verkoop uit/)).toBeTruthy();
-    // Andere pagina: balk en gesprek blijven staan
-    nav("Instellingen");
-    expect(within(screen.getByRole("complementary", { name: "Agents, stem en gesprek" })).getByLabelText("Jij").textContent).toBe("Hoe ging de verkoop?");
+    // Nog een pagina: balk en gesprek blijven staan.
+    nav("Facturen");
+    expect(rail.getByLabelText("Jij").textContent).toBe("Hoe ging de verkoop?");
     // Actieve agent → eigen gesprek
     const finance = await rail.findByRole("button", { name: /Gesprek met Finance/ });
     expect(within(finance).getByText(/Bezig · Omzet controleren/)).toBeTruthy();
@@ -2016,12 +2023,10 @@ describe("Command Center", () => {
     const aria = within(await rail.findByRole("region", { name: /Gesprek met ARIA/ }));
     expect((await aria.findByLabelText("Jij")).textContent).toBe("Hoe ging de verkoop?");
     expect(aria.queryByText("Schrijf drie slogans")).toBeNull();
-    // ARNET Voice: drie liggende balken (10 blokjes per helft, B92), niets brandt zonder geluid, eerlijk label
+    // Stem-visualizer (B263): rustig zonder geluid, eerlijk label.
     const meter = await rail.findByRole("img", { name: /Spraak nog niet beschikbaar/ });
-    // Gespiegeld (B84): drie even hoge kolommen, elk een boven- en onderhelft van 10 blokjes
-    expect(Array.from(meter.querySelectorAll(".kitt-half.left")).map((c) => c.children.length)).toEqual([10, 10, 10]);
-    expect(Array.from(meter.querySelectorAll(".kitt-half.right")).map((c) => c.children.length)).toEqual([10, 10, 10]);
-    expect(meter.querySelectorAll(".kitt-seg.lit").length).toBe(0);
+    expect(meter.classList.contains("quiet")).toBe(true);
+    expect(meter.querySelectorAll(".vviz-bar")).toHaveLength(48);
     // Nog niets gedownload: geen praatknop, wel "Spraak instellen" (B83)
     expect(rail.queryByRole("button", { name: /Houd in om te praten/ })).toBeNull();
     expect(rail.getByRole("button", { name: /Spraak instellen/ })).toBeTruthy();
@@ -2130,26 +2135,28 @@ describe("Command Center", () => {
       fireEvent.click(await rail.findByRole("button", { name: /Begrepen, microfoon gebruiken/ }));
       const ptt = await rail.findByRole("button", { name: /Houd in om te praten/ });
       const meter = () => rail.getByRole("img", { name: /Stemweergave/ });
-      expect(meter().querySelectorAll(".kitt-seg.lit").length).toBe(0);
+      const quiet = () => meter().classList.contains("quiet");
+      expect(quiet()).toBe(true);
       // Indrukken: microfoon aan, meter op het geluid
       fireEvent.pointerDown(ptt);
       expect(await rail.findByText("Microfoon aan")).toBeTruthy();
-      await waitFor(() => expect(meter().querySelectorAll(".kitt-seg.lit").length).toBeGreaterThan(0));
-      // Spiegeling (B84): boven en onder even ver; buitenste kolommen gelijk, middelste het langst
-      expect(meter().querySelectorAll(".kitt-half.left .kitt-seg.lit").length).toBe(meter().querySelectorAll(".kitt-half.right .kitt-seg.lit").length);
-      const litPer = Array.from(meter().querySelectorAll(".kitt-col")).map((c) => c.querySelectorAll(".kitt-seg.lit").length);
-      expect(litPer[0]).toBe(litPer[2]);
-      expect(litPer[1]).toBeGreaterThan(litPer[0]);
+      await waitFor(() => expect(quiet()).toBe(false));
+      // Gespiegeld (B263): links en rechts even hoog, het midden hoger dan de buitenkant.
+      const hs = Array.from(meter().querySelectorAll(".vviz-bar")).map((r) => Number(r.getAttribute("height")));
+      for (let i = 0; i < hs.length; i += 2) expect(hs[i]).toBe(hs[i + 1]);
+      expect(hs[0]).toBeGreaterThan(hs[hs.length - 1]);
       procs[0].onaudioprocess?.({ inputBuffer: { getChannelData: () => new Float32Array(48000).fill(0.2) } });
       // Loslaten: microfoon uit, omzetten, naar het gesprek met ARIA
       fireEvent.pointerUp(ptt);
       expect(stopped).toEqual(["mic"]);
-      expect((await rail.findByLabelText("Jij")).textContent).toBe("Hoe ging de verkoop deze week?");
-      expect(await rail.findByText(/In de demo staan alleen voorbeeldbestellingen/)).toBeTruthy();
+      // B263: op het dashboard komt de gesproken vraag in de grote chat.
+      const ws = within(screen.getByRole("region", { name: "Werkplek met ARIA" }));
+      expect((await ws.findByLabelText("Jij")).querySelector("p")?.textContent).toBe("Hoe ging de verkoop deze week?");
+      expect(await ws.findByText(/In de demo staan alleen voorbeeldbestellingen/)).toBeTruthy();
       // Het antwoord wordt voorgelezen: "Spreekt", meter op de stem, daarna weer stil
       await waitFor(() => expect(sources.some((s) => s.started)).toBe(true));
       expect(rail.getByRole("img", { name: /Spreekt/ })).toBeTruthy();
-      await waitFor(() => expect(meter().querySelectorAll(".kitt-seg.lit").length).toBeGreaterThan(0));
+      await waitFor(() => expect(quiet()).toBe(false));
       // Per zin voorgelezen (B177): steeds één zin tegelijk, op volgorde; daarna weer stil.
       for (let i = 0; i < 20 && !rail.queryByRole("img", { name: /Stil · microfoon uit/ }); i++) {
         await waitFor(() => expect(sources.length).toBeGreaterThan(i));
@@ -2158,7 +2165,7 @@ describe("Command Center", () => {
         sources[i].onended?.();
         await new Promise((r) => setTimeout(r, 20));
       }
-      await waitFor(() => expect(meter().querySelectorAll(".kitt-seg.lit").length).toBe(0));
+      await waitFor(() => expect(quiet()).toBe(true));
       expect(rail.getByRole("img", { name: /Stil · microfoon uit/ })).toBeTruthy();
       // Voorlezen uitzetten wordt bewaard
       fireEvent.click(rail.getByRole("button", { name: "Voorlezen staat aan" }));

@@ -281,6 +281,7 @@ export function Sessions({ embedded = false }: { embedded?: boolean } = {}) {
           reloadKey={reloadKey}
           // Op het dashboard komen gesproken vragen van de rechterbalk hier binnen (B263); acties van ARIA worden voorgelezen.
           injected={embedded ? dashInbox : undefined}
+          starters={embedded && agent === "aria" ? ["Hoe ging de verkoop deze week?", "Welke facturen zijn te laat?", "Wat moet ik vandaag als eerste doen?"] : []}
           onAnswer={
             embedded
               ? (text) => {
