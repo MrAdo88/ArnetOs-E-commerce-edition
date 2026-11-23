@@ -4092,3 +4092,56 @@ html[data-kleur="licht"] .rt-code { background: rgba(15, 23, 42, 0.06); }
 .ses-main .chat > .btn.ghost.small { align-self: center; }
 .ses-main .chat-attach-list { max-width: 820px; margin: 4px auto 0; width: calc(100% - 32px); }
 .ses-main .chat-input textarea, .ses-main .chat-input textarea:focus { border: 0 !important; box-shadow: none !important; outline: none !important; background: transparent !important; }
+
+/* B263: stem-visualizer in de huisstijl (vervangt de rode KITT-balken). */
+.vviz { position: relative; height: 64px; border-radius: 16px; padding: 6px 10px; background: radial-gradient(120% 140% at 50% 50%, rgba(var(--violet-rgb), 0.16), transparent 60%), linear-gradient(180deg, rgba(255, 255, 255, 0.03), rgba(255, 255, 255, 0.01)); border: 1px solid rgba(var(--violet-rgb), 0.25); overflow: hidden; }
+.vviz svg { width: 100%; height: 100%; display: block; }
+.vviz .vviz-stop-mid { stop-color: var(--act); }
+.vviz .vviz-stop-edge { stop-color: var(--violet); }
+.vviz.speak .vviz-stop-mid { stop-color: #d8b4fe; }
+.vviz.speak .vviz-stop-edge { stop-color: #7c3aed; }
+.vviz-bar { transition: y 90ms linear, height 90ms linear; filter: drop-shadow(0 0 3px rgba(var(--act-rgb), 0.55)); }
+.vviz.speak .vviz-bar { filter: drop-shadow(0 0 4px rgba(var(--violet-rgb), 0.7)); }
+.vviz.quiet .vviz-bar { opacity: 0; }
+.vviz-base { stroke-width: 1.5; stroke-linecap: round; opacity: 0.55; filter: drop-shadow(0 0 4px rgba(var(--act-rgb), 0.5)); }
+.vviz.idle.quiet .vviz-base { opacity: 0.35; }
+.vviz.think .vviz-base { animation: vviz-breathe 1.6s ease-in-out infinite; }
+@keyframes vviz-breathe { 50% { opacity: 0.9; } }
+html[data-beweging="uit"] .vviz-bar { transition: none; }
+@media (prefers-reduced-motion: reduce) { .vviz.think .vviz-base { animation: none; } }
+
+/* B263 (founder: "te chaotisch, maak dit schoon en strak"): rustige rechterbalk.
+   Compacte kop met ARIA, één rij pictogramknoppen, de nieuwe stem-visualizer, het neurale web en het team. */
+.rail .rail-profile { height: 150px; border-radius: 16px; border: 1px solid rgba(var(--violet-rgb), 0.25); background: radial-gradient(80% 120% at 85% 40%, rgba(var(--violet-rgb), 0.35), transparent 70%), linear-gradient(180deg, rgba(255, 255, 255, 0.03), rgba(255, 255, 255, 0)); --aria-w: 118px; }
+.rail .rail-portrait { height: 150px; right: 0; }
+.rail .rail-ctrls { position: absolute; left: 14px; right: auto; top: auto; bottom: 12px; flex-direction: row; gap: 6px; }
+.rail .rail-ctrls button { width: 32px; height: 32px; padding: 0; justify-content: center; border-radius: 10px; background: rgba(255, 255, 255, 0.05); }
+.rail .rail-ctrls button:hover, .rail .rail-ctrls button[aria-expanded="true"] { border-color: var(--act); color: var(--act); }
+.rail .rail-id { top: 14px; left: 14px; }
+.rail-neural { border-radius: 16px; overflow: hidden; }
+.rail-neural .nw.compact { min-height: 0; height: 300px; padding: 8px; border-radius: 16px; }
+.rail-neural .nw.compact .nw-head { padding: 2px 4px 6px; gap: 8px; }
+.rail-neural .nw.compact .nw-head h3 { font-size: 13px; margin: 0; }
+.rail-neural .nw.compact .nw-body { display: block; height: calc(100% - 40px); }
+.rail-neural .nw.compact .nw-center { height: 100%; width: 100%; }
+.rail .quick-actions { grid-template-columns: repeat(auto-fit, minmax(58px, 1fr)); }
+.rail-chat-toggle { margin-left: auto; width: 26px; height: 26px; border-radius: 8px; border: 1px solid var(--border); background: transparent; color: var(--muted); display: inline-flex; align-items: center; justify-content: center; cursor: pointer; }
+.rail-chat-toggle[aria-expanded="false"] svg { transform: rotate(-90deg); }
+.rail .rail-chat.closed, .shell.with-rail > .rail .rail-chat.closed { flex: 0 0 auto; min-height: 0; }
+.shell.with-rail > .rail .rail-chat.open { flex: 1 1 0; }
+.rail-chat-body { flex: 1; min-height: 0; display: flex; flex-direction: column; }
+.rail-chat-body[hidden] { display: none; }
+
+/* B263: de werkplek-chat op het dashboard. */
+.cw-workspace { display: flex; flex-direction: column; gap: 14px; margin-bottom: 18px; }
+.sessions-wrap.embedded .sessions { height: min(660px, calc(100vh - 230px)); }
+.sessions-wrap.embedded .ses-side, .sessions-wrap.embedded .ses-main { height: auto; }
+/* Klein neuraal web in de balk: alleen pictogrammen (namen via de tooltip en de vergrote weergave). */
+.rail-neural .nw.compact .nw-t, .rail-neural .nw.compact .nw-core small, .rail-neural .nw.compact .nw-core b { display: none; }
+.rail-neural .nw.compact .nw-n { padding: 4px; min-width: 0; }
+.rail .rail-tab { padding: 6px 8px; font-size: 13px; gap: 5px; }
+.rail .vviz.quiet .vviz-base { opacity: 0.85; stroke-width: 2; }
+.rail .vviz { height: 56px; }
+/* Alleen het gekozen tabblad met tekst; de andere als pictogram (naam in de tooltip). */
+.rail .rail-tab:not(.on) .rail-tab-label { display: none; }
+.rail .rail-tabs { gap: 4px; }

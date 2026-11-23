@@ -1,4 +1,4 @@
-//! Echte muis en toetsenbord op Linux met X11 (B267). De regels staan in `arnet_core::bediening`; dit
+//! Echte muis en toetsenbord op Linux met X11 (B268). De regels staan in `arnet_core::bediening`; dit
 //! bestand doet alleen wat die laag toestaat: kijken welk venster voor staat, een vingerafdruk van het
 //! scherm nemen en één stap uitvoeren. Geen Wayland: daar mag een programma andere vensters niet bedienen
 //! zonder aparte toestemming van het systeem, en dat is hier niet gebouwd.

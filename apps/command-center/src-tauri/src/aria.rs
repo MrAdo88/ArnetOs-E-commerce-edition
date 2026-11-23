@@ -120,7 +120,7 @@ pub struct ComputerOverview {
     pub suggestions: Vec<(String, String)>,
     /// Programma's die agents mogen draaien (B261): id, naam, toegestane opdrachten, en of het aan staat.
     pub programs: Vec<ComputerProgram>,
-    /// Bediening met muis en toetsenbord (B267): staat het aan, en kan het op deze computer?
+    /// Bediening met muis en toetsenbord (B268): staat het aan, en kan het op deze computer?
     pub control: ComputerControl,
 }
 
@@ -151,7 +151,7 @@ fn computer_control_state(enabled: bool) -> ComputerControl {
     ComputerControl { enabled, supported: support.is_ok(), reason: support.err().unwrap_or_default() }
 }
 
-/// Bediening aan- of uitzetten (B267). Aanzetten kan alleen waar het ook echt werkt.
+/// Bediening aan- of uitzetten (B268). Aanzetten kan alleen waar het ook echt werkt.
 #[tauri::command]
 pub fn computer_control(on: bool) -> Result<ComputerControl, String> {
     if on {

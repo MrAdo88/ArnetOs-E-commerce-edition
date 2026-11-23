@@ -1885,7 +1885,7 @@ fn process(conn: &Connection, paths: &Paths, settings: &Settings, endpoints: &En
                 }
                 // B264: een aanvraag voor een map die nooit vrijgegeven kan worden (systeemmap, hele persoonlijke
                 // map, sleutels) komt niet eens bij de gebruiker terecht.
-                // B267: een reeks stappen die niet mag (onbekende toets, sleutel typen) komt niet bij de gebruiker.
+                // B268: een reeks stappen die niet mag (onbekende toets, sleutel typen) komt niet bij de gebruiker.
                 if t.id == "computer.bedienen" {
                     if let Err(e) = crate::bediening::lees_stappen(&input) {
                         add_step(conn, item.id, "gereedschap", Some(&name), Some(&input.to_string()), &format!("Fout: {e}"), false)?;
@@ -3463,7 +3463,7 @@ mod tests {
     }
 
     #[test]
-    fn b267_bedienen_wacht_altijd_op_goedkeuring_van_precies_deze_stappen() {
+    fn b268_bedienen_wacht_altijd_op_goedkeuring_van_precies_deze_stappen() {
         use crate::bediening::tests::{Deel, Nep, SLOT};
         let _g = SLOT.lock().unwrap_or_else(|e| e.into_inner());
         let (_d, p, conn) = setup();

@@ -150,7 +150,7 @@ pub fn revoke(paths: &Paths, path: &str) -> Result<Vec<Grant>, String> {
     Ok(s.computer_folders)
 }
 
-/// Bediening met muis en toetsenbord aan- of uitzetten (B267). Alleen de gebruiker, vanuit ARNET zelf.
+/// Bediening met muis en toetsenbord aan- of uitzetten (B268). Alleen de gebruiker, vanuit ARNET zelf.
 pub fn set_control(paths: &Paths, on: bool) -> Result<bool, String> {
     let mut s = load_settings(paths)?;
     if s.computer_control != on {

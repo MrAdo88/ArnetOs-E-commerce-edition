@@ -28,18 +28,18 @@ describe("Chat (B239)", () => {
     };
     render(<App backend={backend} />);
     await screen.findByText("Systeemstatus");
-    const rail = within(await screen.findByRole("complementary", { name: "Agents, stem en gesprek" }));
+    const rail = within(await screen.findByRole("region", { name: "Werkplek met ARIA" }));
     const input = await rail.findByLabelText(/^Bericht aan/);
     fireEvent.change(input, { target: { value: "Hoe staat de winkel ervoor?" } });
     fireEvent.click(rail.getByRole("button", { name: "Bericht versturen" }));
     // Tijdens het schrijven: de vraag één keer en het begin van het antwoord.
     await rail.findByText("Hallo daar.", { exact: false });
-    expect(rail.getAllByText("Hoe staat de winkel ervoor?")).toHaveLength(1);
+    expect(rail.getAllByText("Hoe staat de winkel ervoor?").filter((e) => e.closest(".chat-msg"))).toHaveLength(1);
     release();
     await rail.findByText("Hallo daar. Alles loopt.", { exact: false });
     await new Promise((r) => setTimeout(r, 50));
-    expect(rail.getAllByText("Hoe staat de winkel ervoor?")).toHaveLength(1);
-    expect(rail.getAllByText(/Hallo daar\./)).toHaveLength(1);
+    expect(rail.getAllByText("Hoe staat de winkel ervoor?").filter((e) => e.closest(".chat-msg"))).toHaveLength(1);
+    expect(rail.getAllByText(/Hallo daar\./).filter((e) => e.closest(".chat-msg"))).toHaveLength(1);
     expect(rail.queryByRole("alert")).toBeNull();
     // Het invoerveld is weer vrij.
     await waitFor(() => expect((input as HTMLTextAreaElement).disabled).toBe(false));

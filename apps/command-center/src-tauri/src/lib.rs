@@ -2503,7 +2503,7 @@ pub fn run() {
         // Starten bij inloggen (B91): alleen aan als de gebruiker het aanzet; dan zonder venster.
         .plugin(tauri_plugin_autostart::init(tauri_plugin_autostart::MacosLauncher::LaunchAgent, Some(vec![achtergrond::HIDDEN_ARG])))
         .setup(|app| {
-            // Bediening met muis en toetsenbord (B267): het echte bureaublad aansluiten waar dat kan. Of het
+            // Bediening met muis en toetsenbord (B268): het echte bureaublad aansluiten waar dat kan. Of het
             // gebruikt mag worden bepalen de instellingen en de goedkeuringen, niet deze regel.
             let _ = aria::computer_control_support();
             // Meegeleverde whisper.cpp (ARNET Desktop): spraak, ondertitels en Learning Studio.

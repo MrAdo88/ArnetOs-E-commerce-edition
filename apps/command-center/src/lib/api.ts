@@ -462,7 +462,7 @@ export interface Backend {
   computerRevoke(path: string): Promise<ComputerFolder[]>;
   /** Reservekopieën van wat agents wijzigden of verwijderden (B259), en één terugzetten. */
   computerProgram(id: string, allow: boolean): Promise<ComputerProgram[]>;
-  /** Bediening met muis en toetsenbord aan/uit (B267); aanzetten kan alleen waar het echt werkt. */
+  /** Bediening met muis en toetsenbord aan/uit (B268); aanzetten kan alleen waar het echt werkt. */
   computerControl(on: boolean): Promise<ComputerOverview["control"]>;
   computerBackups(): Promise<ComputerBackup[]>;
   computerRestore(name: string): Promise<string>;

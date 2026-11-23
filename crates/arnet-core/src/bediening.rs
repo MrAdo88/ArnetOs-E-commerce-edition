@@ -1,4 +1,4 @@
-//! Bediening met muis en toetsenbord (B267, veiligheidslaag): de regels voor "een agent bedient een
+//! Bediening met muis en toetsenbord (B268, veiligheidslaag): de regels voor "een agent bedient een
 //! programma op het scherm". Dit bestand bevat **geen** muis of toetsenbord zelf; dat levert de app
 //! (per besturingssysteem) via `Bureaublad`. Hier staat wat mag, wanneer er gestopt wordt en hoe de
 //! uitkomst eerlijk wordt gemeld. Zonder aangesloten `Bureaublad` gebeurt er niets.
