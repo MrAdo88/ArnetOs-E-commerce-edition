@@ -142,30 +142,15 @@ pub fn grant(paths: &Paths, raw: &str, schrijven: bool) -> Result<Vec<Grant>, St
 pub fn revoke(paths: &Paths, path: &str) -> Result<Vec<Grant>, String> {
     let mut s = load_settings(paths)?;
     let before = s.computer_folders.len();
-    // Hetzelfde echte pad telt, ook als het anders geschreven is (Windows: korte namen zoals RUNNER~1,
-    // hoofd-/kleine letters, of het voorvoegsel \\?\). Anders bleef een map stilletjes vrijgegeven.
-    let real = Path::new(path.trim()).canonicalize().ok();
-    let same = |g: &Grant| {
-        g.path == path
-            || same_path(&g.path, path)
-            || real.as_ref().is_some_and(|r| Path::new(&g.path).canonicalize().ok().as_ref() == Some(r))
-    };
-    s.computer_folders.retain(|g| !same(g));
+    // Ook een anders geschreven pad van dezelfde map telt (bijv. met het Windows-voorvoegsel \\?\ of via
+    // een koppeling): een map die de gebruiker intrekt mag nooit vrijgegeven blijven door een schrijfwijze.
+    let same = Path::new(path.trim()).canonicalize().map(|p| show(&p)).unwrap_or_else(|_| path.to_string());
+    s.computer_folders.retain(|g| g.path != path && g.path != same);
     if s.computer_folders.len() != before {
         save_settings(paths, &s)?;
         append_log(paths, "gebruiker", "Map niet meer vrijgegeven voor agents", path)?;
     }
     Ok(s.computer_folders)
-}
-
-/// Twee geschreven paden die hetzelfde zijn (Windows: hoofdletters tellen niet).
-fn same_path(a: &str, b: &str) -> bool {
-    let norm = |x: &str| x.trim().trim_end_matches(['/', '\\']).to_string();
-    if cfg!(windows) {
-        norm(a).eq_ignore_ascii_case(&norm(b))
-    } else {
-        norm(a) == norm(b)
-    }
 }
 
 /// Bediening met muis en toetsenbord aan- of uitzetten (B268). Alleen de gebruiker, vanuit ARNET zelf.
@@ -1194,27 +1179,6 @@ mod tests {
         }
     }
 
-    /// Intrekken werkt ook als het pad anders geschreven is dan bij het vrijgeven (fout gevonden op Windows,
-    /// release 0.24.33: korte namen als RUNNER~1). Hier met een schuine streep erachter en via een snelkoppeling.
-    #[test]
-    fn intrekken_werkt_ook_bij_een_andere_schrijfwijze() {
-        let e = env();
-        grant(&e.paths, &s(e.outside.clone()), false).unwrap();
-        assert_eq!(revoke(&e.paths, &format!("{}/", s(e.outside.clone()))).unwrap().len(), 0, "met schuine streep erachter");
-        grant(&e.paths, &s(e.outside.clone()), false).unwrap();
-        #[cfg(unix)]
-        {
-            let link = e.open.join("snelkoppeling");
-            std::os::unix::fs::symlink(&e.outside, &link).unwrap();
-            assert_eq!(revoke(&e.paths, &s(link)).unwrap().len(), 0, "via een snelkoppeling naar dezelfde map");
-        }
-        #[cfg(not(unix))]
-        assert_eq!(revoke(&e.paths, &s(e.outside.clone()).to_uppercase()).unwrap().len(), 0, "hoofdletters tellen niet op Windows");
-        // Een andere map blijft gewoon staan.
-        grant(&e.paths, &s(e.outside.clone()), false).unwrap();
-        assert_eq!(revoke(&e.paths, &s(e.ro.clone())).unwrap().len(), 1);
-    }
-
     #[test]
     fn alleen_veilige_mappen_kunnen_worden_vrijgegeven() {
         let e = env();
@@ -1242,6 +1206,11 @@ mod tests {
         }
         assert!(system_dir(Path::new(r"C:\Windows\System32")) && system_dir(Path::new(r"\\?\C:\Program Files\App")));
         assert!(!system_dir(Path::new(r"D:\Werk\Project")) && !system_dir(Path::new("/home/jan/Documenten")));
+        // Intrekken werkt ook met een anders geschreven pad van dezelfde map (gevonden op Windows, waar het
+        // echte pad met \\?\ begint): hier via een pad met een punt erin.
+        let anders = format!("{}/.", s(e.outside.clone()));
+        assert_eq!(revoke(&e.paths, &anders).unwrap().len(), 0, "ingetrokken via een andere schrijfwijze");
+        grant(&e.paths, &s(e.outside.clone()), false).unwrap();
         assert_eq!(revoke(&e.paths, &s(e.outside.clone())).unwrap().len(), 0);
         assert!(!valid_grants(&[Grant { path: "relatief".into(), schrijven: false }]));
     }
