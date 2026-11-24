@@ -4051,15 +4051,23 @@ html[data-kleur="licht"] .rt-code { background: rgba(15, 23, 42, 0.06); }
 .ses-tabs button.on { color: var(--text); border-color: rgba(var(--violet-rgb), 0.6); background: rgba(var(--violet-rgb), 0.12); }
 .ses-head { font-size: 0.72rem; text-transform: uppercase; letter-spacing: 0.06em; color: var(--muted); margin: 6px 0 0; }
 .ses-list, .ses-work { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: 4px; }
-.ses-item { border-radius: 10px; padding: 6px 8px; border: 1px solid transparent; }
+.ses-item { position: relative; display: flex; align-items: center; gap: 2px; border-radius: 8px; padding: 2px 2px 2px 8px; min-height: 32px; border: 1px solid transparent; }
 .ses-item:hover { background: var(--surface-2); }
 .ses-item.on { border-color: rgba(var(--violet-rgb), 0.55); background: rgba(var(--violet-rgb), 0.1); }
-.ses-open { display: flex; flex-direction: column; align-items: flex-start; gap: 2px; width: 100%; background: none; border: 0; color: var(--text); text-align: left; cursor: pointer; padding: 0; }
-.ses-title { font-weight: 600; font-size: 0.88rem; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; max-width: 100%; }
-.ses-meta { font-size: 0.72rem; color: var(--muted); }
-.ses-actions { display: flex; gap: 2px; margin-top: 2px; opacity: 0; transition: opacity 0.15s; }
-.ses-item:hover .ses-actions, .ses-item.on .ses-actions, .ses-actions:focus-within { opacity: 1; }
-@media (hover: none) { .ses-actions { opacity: 1; } }
+.ses-open { display: flex; align-items: baseline; gap: 6px; flex: 1; min-width: 0; background: none; border: 0; color: var(--text); text-align: left; cursor: pointer; padding: 5px 0; }
+.ses-title { font-weight: 500; font-size: 0.86rem; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; min-width: 0; flex: 1; }
+.ses-item.on .ses-title { font-weight: 600; }
+.ses-meta { font-size: 0.7rem; color: var(--muted); flex: none; }
+/* B279: één knop met drie puntjes per sessie; het menu klapt eronder open. */
+.ses-menu-wrap { position: relative; flex: none; }
+.ses-more { opacity: 0; transition: opacity 0.15s; }
+.ses-item:hover .ses-more, .ses-item.on .ses-more, .ses-more:focus-visible, .ses-more.open { opacity: 1; }
+@media (hover: none) { .ses-more { opacity: 1; } }
+.ses-menu { position: absolute; right: 0; top: calc(100% + 4px); z-index: 40; min-width: 170px; display: flex; flex-direction: column; padding: 5px; border: 1px solid var(--border); border-radius: 12px; background: var(--surface); box-shadow: 0 12px 28px rgba(0, 0, 0, 0.35); }
+.ses-menu button { display: flex; align-items: center; gap: 9px; padding: 7px 9px; border: 0; border-radius: 8px; background: none; color: var(--text); font: inherit; font-size: 0.86rem; text-align: left; cursor: pointer; }
+.ses-menu button:hover, .ses-menu button:focus-visible { background: rgba(var(--act-rgb), 0.1); }
+.ses-menu button.danger { color: var(--danger, #f87171); }
+.ses-confirm { display: flex; align-items: center; gap: 4px; font-size: 0.8rem; }
 .ses-confirm { display: flex; align-items: center; gap: 6px; font-size: 0.8rem; margin-top: 4px; }
 .ses-rename { display: flex; gap: 6px; }
 .ses-rename input { flex: 1; min-width: 0; }

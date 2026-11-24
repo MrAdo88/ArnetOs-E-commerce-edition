@@ -21,7 +21,7 @@ describe("Bewaarde werkstappen (B274)", () => {
     render(<App backend={backend} />);
     await screen.findByText("Systeemstatus");
     rail = within(await screen.findByRole("region", { name: "Werkplek met ARIA" }));
-    fireEvent.click(await rail.findByRole("button", { name: /Hoe staat de verkoop ervoor\?/ }));
+    fireEvent.click(await rail.findByRole("button", { name: /^Hoe staat de verkoop ervoor\?/ }));
     const summary = await rail.findByRole("button", { name: /Klaar in .* stappen/ });
     fireEvent.click(summary);
     expect(await rail.findByText("Verbonden met Demo · geen echte AI")).toBeTruthy();

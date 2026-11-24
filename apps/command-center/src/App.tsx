@@ -125,6 +125,9 @@ interface AppState {
   mic: { on: boolean; available: boolean; request: number };
   requestMic: () => void;
   reportMic: (state: { on?: boolean; available?: boolean }) => void;
+  /** B279: de sessie die open stond; terug naar de chat = die sessie weer open (niet leeg). */
+  lastSession: number | null;
+  setLastSession: (id: number | null) => void;
 }
 
 const AppContext = createContext<AppState | null>(null);
@@ -159,6 +162,7 @@ export function App({ backend = defaultBackend }: { backend?: Backend }) {
   const [ariaCommand, setAriaCommand] = useState<{ text: string; nonce: number } | null>(null);
   const [dashInbox, setDashInbox] = useState<{ text: string; nonce: number; voice?: boolean } | null>(null);
   const [mic, setMic] = useState({ on: false, available: false, request: 0 });
+  const [lastSession, setLastSession] = useState<number | null>(null);
   const requestMic = useCallback(() => setMic((m) => ({ ...m, request: m.request + 1 })), []);
   const reportMic = useCallback(
     (state: { on?: boolean; available?: boolean }) =>
@@ -393,6 +397,8 @@ export function App({ backend = defaultBackend }: { backend?: Backend }) {
     mic,
     requestMic,
     reportMic,
+    lastSession,
+    setLastSession,
   };
 
   const info = PAGES[page];

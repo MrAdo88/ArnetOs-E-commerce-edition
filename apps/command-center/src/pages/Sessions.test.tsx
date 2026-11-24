@@ -37,55 +37,59 @@ describe("Sessies (B263)", () => {
   it("nieuwe sessies, wisselen zonder menging, hernoemen, vastpinnen, zoeken, archiveren, kopiëren en wissen", async () => {
     const { backend, side, main, say } = await openSessions();
     await say("Hoe staat de voorraad?");
-    await side.findByRole("button", { name: /Hoe staat de voorraad\?/ });
+    await side.findByRole("button", { name: /^Hoe staat de voorraad\?/ });
     // Tweede sessie: het eerste gesprek is niet zichtbaar.
-    fireEvent.click(side.getByRole("button", { name: /Nieuwe sessie/ }));
+    fireEvent.click(side.getByRole("button", { name: /^Nieuwe sessie/ }));
     await waitFor(() => expect(main.queryByText("Hoe staat de voorraad?")).toBeNull());
     await say("Bedenk een slogan");
-    await side.findByRole("button", { name: /Bedenk een slogan/ });
+    await side.findByRole("button", { name: /^Bedenk een slogan/ });
     // Terug naar de eerste: alleen die berichten.
-    fireEvent.click(side.getByRole("button", { name: /Hoe staat de voorraad\?/ }));
+    fireEvent.click(side.getByRole("button", { name: /^Hoe staat de voorraad\?/ }));
     await main.findByText("Hoe staat de voorraad?");
     expect(main.queryByText("Bedenk een slogan")).toBeNull();
 
     // Hernoemen.
     const first = (await backend.assistantSearch(null, "voorraad", false))[0];
-    const item = () => within(side.getByRole("group", { name: `Acties voor ${first.title}` }).closest("li") as HTMLElement);
-    fireEvent.click(item().getByRole("button", { name: "Hernoemen" }));
+    // B279: de handelingen zitten achter de knop met drie puntjes.
+    const action = (name: string) => {
+      fireEvent.click(side.getByRole("button", { name: `Meer voor ${first.title}` }));
+      fireEvent.click(side.getByRole("menuitem", { name }));
+    };
+    action("Hernoemen");
     fireEvent.change(side.getByLabelText("Nieuwe naam"), { target: { value: "Voorraad juni" } });
     fireEvent.click(side.getByRole("button", { name: "Opslaan" }));
-    await side.findByRole("button", { name: /Voorraad juni/ });
+    await side.findByRole("button", { name: /^(?:Vastgepind\s*)?Voorraad juni/ });
     first.title = "Voorraad juni";
 
     // Vastpinnen: komt bovenaan onder "Vastgepind".
-    fireEvent.click(item().getByRole("button", { name: "Vastpinnen" }));
+    action("Vastpinnen");
     await side.findByText("Vastgepind");
     expect((await backend.assistantSearch(null, "", false))[0].pinned).toBe(true);
 
     // Zoeken op berichttekst.
     fireEvent.change(side.getByLabelText("Zoek in sessies"), { target: { value: "slogan" } });
-    await waitFor(() => expect(side.queryByRole("button", { name: /Voorraad juni/ })).toBeNull());
-    side.getByRole("button", { name: /Bedenk een slogan/ });
+    await waitFor(() => expect(side.queryByRole("button", { name: /^(?:Vastgepind\s*)?Voorraad juni/ })).toBeNull());
+    side.getByRole("button", { name: /^Bedenk een slogan/ });
     fireEvent.change(side.getByLabelText("Zoek in sessies"), { target: { value: "" } });
-    await side.findByRole("button", { name: /Voorraad juni/ });
+    await side.findByRole("button", { name: /^(?:Vastgepind\s*)?Voorraad juni/ });
 
     // Archiveren: weg uit Actief, wel in Archief, en terug te halen.
-    fireEvent.click(item().getByRole("button", { name: "Archiveren" }));
-    await waitFor(() => expect(side.queryByRole("button", { name: /Voorraad juni/ })).toBeNull());
+    action("Archiveren");
+    await waitFor(() => expect(side.queryByRole("button", { name: /^(?:Vastgepind\s*)?Voorraad juni/ })).toBeNull());
     fireEvent.click(side.getByRole("tab", { name: "Archief" }));
-    await side.findByRole("button", { name: /Voorraad juni/ });
-    fireEvent.click(item().getByRole("button", { name: "Terughalen" }));
-    await waitFor(() => expect(side.queryByRole("button", { name: /Voorraad juni/ })).toBeNull());
+    await side.findByRole("button", { name: /^(?:Vastgepind\s*)?Voorraad juni/ });
+    action("Terughalen");
+    await waitFor(() => expect(side.queryByRole("button", { name: /^(?:Vastgepind\s*)?Voorraad juni/ })).toBeNull());
     fireEvent.click(side.getByRole("tab", { name: "Actief" }));
-    await side.findByRole("button", { name: /Voorraad juni/ });
+    await side.findByRole("button", { name: /^(?:Vastgepind\s*)?Voorraad juni/ });
 
     // Kopiëren: een nieuwe sessie met dezelfde berichten.
-    fireEvent.click(item().getByRole("button", { name: "Sessie kopiëren" }));
-    await side.findByRole("button", { name: /Kopie van Voorraad juni/ });
+    action("Sessie kopiëren");
+    await side.findByRole("button", { name: /^Kopie van Voorraad juni/ });
     await main.findByText("Hoe staat de voorraad?");
 
     // Wissen vraagt eerst bevestiging.
-    fireEvent.click(item().getByRole("button", { name: "Sessie wissen" }));
+    action("Sessie wissen");
     expect(await backend.assistantSearch(null, "Voorraad juni", false)).not.toHaveLength(0);
     fireEvent.click(side.getByRole("button", { name: "Ja, wissen" }));
     await waitFor(() => expect(side.queryByRole("button", { name: /^📌? ?Voorraad juni/ })).toBeNull());
@@ -196,14 +200,14 @@ describe("Sessies (B263)", () => {
     const [conv] = await backend.assistantSearch(null, "", false);
     for (let i = 1; i < 40; i++) await backend.assistantAsk("aria", conv.id, `Vraag ${i}`);
     // Klik op de sessie die al open is: hij wordt vers opgehaald (80 berichten, er staan er 60 in beeld).
-    fireEvent.click(await side.findByRole("button", { name: /Vraag 0/ }));
+    fireEvent.click(await side.findByRole("button", { name: /^Vraag 0/ }));
     // Een sessie met 80 berichten opbouwen kost onder volle testbelasting meer dan de standaard 1 s.
-    const older = await main.findByRole("button", { name: /Eerdere berichten tonen/ }, { timeout: 5000 });
+    const older = await main.findByRole("button", { name: /^Eerdere berichten tonen/ }, { timeout: 5000 });
     expect(older.textContent).toContain("(20)");
     expect(main.queryAllByText("Vraag 1").filter((e) => e.closest(".chat-msg"))).toHaveLength(0);
     fireEvent.click(older);
     await waitFor(() => expect(main.getAllByText("Vraag 1").some((e) => e.closest(".chat-msg"))).toBe(true));
-    expect(main.queryByRole("button", { name: /Eerdere berichten tonen/ })).toBeNull();
+    expect(main.queryByRole("button", { name: /^Eerdere berichten tonen/ })).toBeNull();
     // Zoeken binnen de sessie toont alle treffers, ook oude.
     fireEvent.change(main.getByLabelText("Zoek in deze sessie"), { target: { value: "Vraag 3" } });
     await main.findByText("11 berichten gevonden.");

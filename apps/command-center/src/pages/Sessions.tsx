@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useState } from "react";
-import { Archive, ArchiveRestore, Copy, Hand, MessageSquarePlus, PanelRightClose, PanelRightOpen, Pencil, Pin, PinOff, Search, Trash2 } from "lucide-react";
+import { Archive, ArchiveRestore, Copy, Hand, MessageSquarePlus, MoreHorizontal, PanelRightClose, PanelRightOpen, Pencil, Pin, PinOff, Search, Trash2 } from "lucide-react";
 import { useApp } from "../App";
 import { Chat } from "../components/Chat";
 import { currentTurn, say as speechSay } from "../lib/ariaSpeech";
@@ -18,15 +18,27 @@ import type { AssistantConversation, AssistantView } from "../lib/types";
  * Geen tweede brein of tweede opslag (B208): alles loopt via assistent.rs en werk.rs.
  */
 export function Sessions({ embedded = false }: { embedded?: boolean } = {}) {
-  const { backend, weergave, navigate, dashInbox } = useApp();
+  const { backend, weergave, navigate, dashInbox, lastSession, setLastSession } = useApp();
   const [query, setQuery] = useState("");
   const [archived, setArchived] = useState(false);
   const [list, setList] = useState<AssistantConversation[]>([]);
-  const [selected, setSelected] = useState<number | null>(null);
+  // B279: terug naar de chat = de sessie die open stond, niet een lege nieuwe.
+  const [selected, setSelected] = useState<number | null>(lastSession);
+  useEffect(() => setLastSession(selected), [selected, setLastSession]);
   const [newAgent, setNewAgent] = useState("aria");
   const [view, setView] = useState<AssistantView | null>(null);
   const [renaming, setRenaming] = useState<{ id: number; title: string } | null>(null);
   const [confirmDelete, setConfirmDelete] = useState<number | null>(null);
+  // B279: per sessie één knop met drie puntjes; de handelingen klappen daaronder open.
+  const [menuFor, setMenuFor] = useState<number | null>(null);
+  useEffect(() => {
+    if (menuFor === null) return;
+    const close = (e: MouseEvent) => {
+      if (!(e.target as HTMLElement | null)?.closest?.(".ses-menu-wrap")) setMenuFor(null);
+    };
+    document.addEventListener("mousedown", close);
+    return () => document.removeEventListener("mousedown", close);
+  }, [menuFor]);
   const [error, setError] = useState<string | null>(null);
   // Op het dashboard (B263) staat de activiteit standaard dicht: de rechterbalk toont het neurale web al.
   const [panel, setPanel] = useState(!embedded);
@@ -117,13 +129,17 @@ export function Sessions({ embedded = false }: { embedded?: boolean } = {}) {
           </button>
         </form>
       ) : (
-        <button type="button" className="ses-open" onClick={() => openSession(c.id)} aria-current={c.id === selected ? "true" : undefined}>
+        <button
+          type="button"
+          className="ses-open"
+          onClick={() => openSession(c.id)}
+          aria-current={c.id === selected ? "true" : undefined}
+          title={`${c.title}\n${agentName(c.agent_id)} · ${formatDateTime(c.updated_at)}`}
+        >
           <span className="ses-title">
             {c.pinned && <Pin size={11} aria-label="Vastgepind" />} {c.title}
           </span>
-          <span className="ses-meta">
-            {agentName(c.agent_id)} · {formatDateTime(c.updated_at)}
-          </span>
+          {c.agent_id !== "aria" && <span className="ses-meta">{agentName(c.agent_id)}</span>}
         </button>
       )}
       {confirmDelete === c.id ? (
@@ -146,42 +162,51 @@ export function Sessions({ embedded = false }: { embedded?: boolean } = {}) {
           </button>
         </span>
       ) : (
-        <span className="ses-actions" role="group" aria-label={`Acties voor ${c.title}`}>
-          <button type="button" className="icon-btn small" title="Hernoemen" aria-label="Hernoemen" onClick={() => setRenaming({ id: c.id, title: c.title })}>
-            <Pencil size={13} aria-hidden />
+        <span className="ses-menu-wrap">
+          <button
+            type="button"
+            className={`icon-btn small ses-more${menuFor === c.id ? " open" : ""}`}
+            aria-label={`Meer voor ${c.title}`}
+            aria-haspopup="menu"
+            aria-expanded={menuFor === c.id}
+            title="Meer"
+            onClick={() => setMenuFor(menuFor === c.id ? null : c.id)}
+          >
+            <MoreHorizontal size={15} aria-hidden />
           </button>
-          {!c.archived && (
-            <button type="button" className="icon-btn small" title={c.pinned ? "Losmaken" : "Vastpinnen"} aria-label={c.pinned ? "Losmaken" : "Vastpinnen"} onClick={() => void act(() => backend.assistantSetPinned(c.id, !c.pinned))}>
-              {c.pinned ? <PinOff size={13} aria-hidden /> : <Pin size={13} aria-hidden />}
-            </button>
+          {menuFor === c.id && (
+            <span className="ses-menu" role="menu" aria-label={`Acties voor ${c.title}`} onKeyDown={(e) => e.key === "Escape" && setMenuFor(null)}>
+              <button type="button" role="menuitem" aria-label="Hernoemen" onClick={() => { setMenuFor(null); setRenaming({ id: c.id, title: c.title }); }}>
+                <Pencil size={14} aria-hidden /> Hernoemen
+              </button>
+              {!c.archived && (
+                <button type="button" role="menuitem" aria-label={c.pinned ? "Losmaken" : "Vastpinnen"} onClick={() => { setMenuFor(null); void act(() => backend.assistantSetPinned(c.id, !c.pinned)); }}>
+                  {c.pinned ? <PinOff size={14} aria-hidden /> : <Pin size={14} aria-hidden />} {c.pinned ? "Losmaken" : "Vastpinnen"}
+                </button>
+              )}
+              <button
+                type="button"
+                role="menuitem"
+                aria-label="Sessie kopiëren"
+                onClick={() => {
+                  setMenuFor(null);
+                  void act(async () => {
+                    const v = await backend.assistantDuplicate(c.id);
+                    setArchived(false);
+                    setSelected(v.conversation.id);
+                  });
+                }}
+              >
+                <Copy size={14} aria-hidden /> Kopiëren
+              </button>
+              <button type="button" role="menuitem" aria-label={c.archived ? "Terughalen" : "Archiveren"} onClick={() => { setMenuFor(null); void act(() => backend.assistantSetArchived(c.id, !c.archived)); }}>
+                {c.archived ? <ArchiveRestore size={14} aria-hidden /> : <Archive size={14} aria-hidden />} {c.archived ? "Terughalen" : "Archiveren"}
+              </button>
+              <button type="button" role="menuitem" className="danger" aria-label="Sessie wissen" onClick={() => { setMenuFor(null); setConfirmDelete(c.id); }}>
+                <Trash2 size={14} aria-hidden /> Wissen
+              </button>
+            </span>
           )}
-          <button
-            type="button"
-            className="icon-btn small"
-            title="Kopiëren"
-            aria-label="Sessie kopiëren"
-            onClick={() =>
-              void act(async () => {
-                const v = await backend.assistantDuplicate(c.id);
-                setArchived(false);
-                setSelected(v.conversation.id);
-              })
-            }
-          >
-            <Copy size={13} aria-hidden />
-          </button>
-          <button
-            type="button"
-            className="icon-btn small"
-            title={c.archived ? "Terughalen" : "Archiveren"}
-            aria-label={c.archived ? "Terughalen" : "Archiveren"}
-            onClick={() => void act(() => backend.assistantSetArchived(c.id, !c.archived))}
-          >
-            {c.archived ? <ArchiveRestore size={13} aria-hidden /> : <Archive size={13} aria-hidden />}
-          </button>
-          <button type="button" className="icon-btn small" title="Wissen" aria-label="Sessie wissen" onClick={() => setConfirmDelete(c.id)}>
-            <Trash2 size={13} aria-hidden />
-          </button>
         </span>
       )}
     </li>
