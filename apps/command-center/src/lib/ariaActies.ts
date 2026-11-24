@@ -14,7 +14,7 @@ export type AriaStep =
   | { type: "page"; page: Page }
   | { type: "folder"; id: string; name: string }
   | { type: "site"; id: string; name: string; sub: string | null }
-  /** B278: elk webadres of een zoekopdracht in het browservenster van ARNET ("ga naar google", "zoek op google naar …"). */
+  /** B279: elk webadres of een zoekopdracht in het browservenster van ARNET ("ga naar google", "zoek op google naar …"). */
   | { type: "url"; input: string; name: string; home?: boolean }
   | { type: "theme"; theme: ThemeChoice }
   | { type: "campaigns" }
@@ -374,7 +374,7 @@ const WEB_TLD = /\.(?:com|nl|org|net|io|ai|be|de|eu|co|app|dev|shop|info|tv|me|u
 function openNamedStep(body: string): AriaStep | null {
   const m = OPEN_NAMED.exec(body);
   const query = (m?.[1] ?? m?.[2] ?? "").trim();
-  // B278: "open bol.com" is een website, geen bestand (alleen bij een kale naam met een web-extensie).
+  // B279: "open bol.com" is een website, geen bestand (alleen bij een kale naam met een web-extensie).
   if (!m?.[1] && WEB_TLD.test(query)) return null;
   return query && query.length <= 120 ? { type: "openNamed", query } : null;
 }
@@ -493,7 +493,7 @@ function manage(body: string, text: string, targets: AriaTargets, ctx: AriaConte
   return null;
 }
 
-/** Bekende websites bij naam (B278): "ga naar google". Alleen openen; inloggen en verder doen blijft bij jou. */
+/** Bekende websites bij naam (B279): "ga naar google". Alleen openen; inloggen en verder doen blijft bij jou. */
 const KNOWN_SITES: Record<string, [string, string]> = {
   google: ["https://www.google.com", "Google"],
   gmail: ["https://mail.google.com", "Gmail"],
@@ -522,7 +522,7 @@ function googleStep(clause: string): AriaStep | null {
   return { type: "url", input: `https://www.google.com/search?q=${encodeURIComponent(q)}`, name: `Google: ${q}` };
 }
 
-/** Een website uit de zin (B278): "open de browser", "ga naar google", "open bol.com". Volledige adressen uit de ruwe tekst. */
+/** Een website uit de zin (B279): "open de browser", "ga naar google", "open bol.com". Volledige adressen uit de ruwe tekst. */
 function webStep(t: string, raw: string): AriaStep | null {
   if (BROWSER_WORDS.test(t)) return { type: "url", input: "https://www.google.com", name: "je browser", home: true };
   const known = KNOWN_SITES[t];
@@ -1044,7 +1044,7 @@ export async function runAriaSteps(steps: AriaStep[], d: AriaDeps): Promise<Aria
           : { step, outcome: "gelukt", message: t("aria.filesNone", { q: step.query }) };
         await log("zoeken", step.query, "gelukt", `${files.length} bestand(en) gevonden`);
       } else if (step.type === "site" || step.type === "url") {
-        // B278: een vrij webadres mag ook (niveau "navigeren"); de noodstop en de instelling gelden net zo.
+        // B279: een vrij webadres mag ook (niveau "navigeren"); de noodstop en de instelling gelden net zo.
         if (step.type === "url") await d.backend.ariaCheck("navigeren");
         const [url, name] = step.type === "site" ? await d.backend.ariaDestination(step.id, step.sub) : [step.input, step.name];
         const want = (await d.backend.ariaPageState(url)).host;

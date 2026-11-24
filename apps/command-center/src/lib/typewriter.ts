@@ -4,7 +4,7 @@ import { useEffect, useRef, useState } from "react";
 export const TYPE_TICK_MS = 28;
 
 /**
- * Hoeveel tekens er bij de volgende stap bij komen (B276): steeds tot en met het volgende woord, en bij een grote
+ * Hoeveel tekens er bij de volgende stap bij komen (B277): steeds tot en met het volgende woord, en bij een grote
  * achterstand meer woorden tegelijk, zodat het tempo het echte antwoord nooit lang achterna loopt.
  */
 export function nextShown(target: string, shown: number): number {
@@ -24,7 +24,7 @@ function reducedMotion(): boolean {
 }
 
 /**
- * Laat `target` woord voor woord verschijnen, zoals bij ChatGPT en Claude (B276). Het is alleen de weergave van
+ * Laat `target` woord voor woord verschijnen, zoals bij ChatGPT en Claude (B277). Het is alleen de weergave van
  * tekst die de kern al heeft vrijgegeven: er komt nooit iets bij dat niet in `target` staat. Groeit `target` (meer
  * tekst binnen), dan schrijft hij gewoon verder; verandert hij helemaal, dan begint hij opnieuw. `startAt` = zoveel
  * tekens staan al in beeld (vervolg op het meeschrijvende antwoord). Bij "minder beweging" meteen alles.

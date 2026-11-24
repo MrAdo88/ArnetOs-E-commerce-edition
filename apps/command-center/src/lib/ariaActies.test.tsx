@@ -43,7 +43,7 @@ function deps(backend: Backend, over: Partial<AriaDeps> = {}): AriaDeps & { page
   return d;
 }
 
-describe("ARIA opent elke website (B278)", () => {
+describe("ARIA opent elke website (B279)", () => {
   it("herkent 'ga naar google', een domein, zoeken op Google en de browser", async () => {
     const t = await targets();
     const p = (s: string) => parseAriaCommand(s, PAGES_ALL, t);
@@ -105,7 +105,7 @@ describe("ARIA-acties (B102)", () => {
     expect(p("open C:\\Windows\\System32")).toBeNull();
     expect(p("verwijder mijn downloads")).toBeNull();
     expect(p("open downloads en verwijder alles")).toBeNull();
-    // B278 (akkoord founder 24-11): elke website openen mag, in het eigen browservenster; inloggen, invullen
+    // B279 (akkoord founder 24-11): elke website openen mag, in het eigen browservenster; inloggen, invullen
     // en versturen blijven bij de gebruiker of vragen goedkeuring.
     expect(p("open https://evil.example")).toEqual([{ type: "url", input: "https://evil.example", name: "evil.example" }]);
   });

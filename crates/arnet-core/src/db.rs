@@ -1785,8 +1785,13 @@ CREATE TABLE IF NOT EXISTS conversation_turns (
 CREATE INDEX IF NOT EXISTS conversation_turns_conv ON conversation_turns (conversation_id);
 ";
 
+/// ARNET-modellen fase 5: regels die veranderen (platformbeleid, advertentieregels, belasting) zijn kennis met een
+/// officiële bron en de datum waarop die bron is nagekeken. De kolom komt erbij via `add_column_once`
+/// (opnieuw migreren, bijv. na een herstelde back-up, mag); leeg = gewone kennis, geen regel.
+pub const SCHEMA_V71: &str = "";
+
 /// Nieuwste databaseversie.
-pub const LATEST: i64 = 70;
+pub const LATEST: i64 = 71;
 
 const SCHEMA_V46: &str = "
 CREATE TABLE IF NOT EXISTS todos (
@@ -2130,6 +2135,10 @@ fn migrate_locked(conn: &Connection) -> Result<(), String> {
     if version < 70 {
         conn.execute_batch(&format!("{SCHEMA_V70} PRAGMA user_version = 70;")).map_err(err)?;
     }
+    if version < 71 {
+        add_column_once(conn, "agent_memories", "checked_at", "TEXT")?;
+        conn.execute_batch(&format!("{SCHEMA_V71} PRAGMA user_version = 71;")).map_err(err)?;
+    }
     Ok(())
 }
 
@@ -2323,6 +2332,9 @@ mod tests {
         let configs: i64 = conn.query_row("SELECT COUNT(*) FROM agent_configs", [], |r| r.get(0)).unwrap();
         let sources: i64 = conn.query_row("SELECT COUNT(*) FROM learn_sources", [], |r| r.get(0)).unwrap();
         assert_eq!((version, tasks, limit, products, configs, sources), (LATEST, 1, 5000, 0, 0, 0));
+        // V71: kennis kan een regel met nagekeken-datum zijn; bestaande kennis is dat niet (leeg).
+        let checked: i64 = conn.query_row("SELECT COUNT(*) FROM agent_memories WHERE checked_at IS NOT NULL", [], |r| r.get(0)).unwrap();
+        assert_eq!(checked, 0);
         // B164: nieuwe tabellen voor skills en werkstromen, leeg na de upgrade.
         let skills: i64 = conn.query_row("SELECT COUNT(*) FROM skills", [], |r| r.get(0)).unwrap();
         let flows: i64 = conn.query_row("SELECT COUNT(*) FROM workflows", [], |r| r.get(0)).unwrap();

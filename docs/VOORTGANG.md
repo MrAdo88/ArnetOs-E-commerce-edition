@@ -16,15 +16,15 @@ Legenda: ✅ klaar · 🔄 bezig · ⏳ nog niet gestart · ⛔ geblokkeerd
 | 9 | Software per editie | 🔄 software-inventaris ✅ (`docs/SOFTWARE-INVENTARIS.md`) · 9A gratis extra programma's + aanbevolen apps ✅ (Education installatie-getest; Media gebouwd) |
 | 10 | Growth Commander (zichtbaarheid en groei) | 🔄 10.1 MVP, adviseursstand ✅ (`docs/GROWTH-COMMANDER.md`) · 10.2 content en plaatsen (YouTube) ✅ code, echte plaatsing wacht op Google Cloud-project · 10.3 meten (GA4, Search Console) en Meta pauzeren met stop-loss ✅ code, echte koppeling wacht op sleutels · 10.4 experimenten, trendradar, geplande analyses en Adviseur/Geassisteerd/Autopilot ✅ code, autopilot-upload wacht op YouTube-koppeling · 10.5 TikTok en Pinterest plaatsen, groeigeheugen, playbooks ✅ code (echte plaatsing wacht op de apps van de founder; Google Ads uitgesteld) |
 
-## Chat zoals ChatGPT en Claude (B276) (24-11)
+## Chat zoals ChatGPT en Claude (B277) (24-11)
 
 - ✅ Antwoorden verschijnen woord voor woord, met een knipperende cursor.
 - ✅ Plusknop in het invoervak: Foto's uploaden (ARIA bekijkt ze met een AI die beelden kan zien), Bestanden uploaden, Plugins.
 - ✅ Microfoon rechts in het invoervak: zet het doorlopende gesprek met ARIA aan of uit.
 - ⏳ Founder: foto's testen met een AI die beelden kan zien (bijv. Ollama gemma3 of llava, of Claude/OpenAI).
-- ✅ ARIA voert opdrachten echt uit (B278): website openen, op Google zoeken, programma starten, scherm openen, bestand zoeken; ook meerdere stappen na elkaar. Lukt iets niet, dan zegt ze dat.
-- ✅ "Gelukt/Done" blijft niet meer vast onderaan het gesprek (B277).
-- ✅ Sessielijst: dunne regels met een menu (⋯); je gesprek blijft open als je naar een andere pagina gaat en terugkomt (B279).
+- ✅ ARIA voert opdrachten echt uit (B279): website openen, op Google zoeken, programma starten, scherm openen, bestand zoeken; ook meerdere stappen na elkaar. Lukt iets niet, dan zegt ze dat.
+- ✅ "Gelukt/Done" blijft niet meer vast onderaan het gesprek (B278).
+- ✅ Sessielijst: dunne regels met een menu (⋯); je gesprek blijft open als je naar een andere pagina gaat en terugkomt (B280).
 - ⏳ Blender echt besturen (iets laten maken) vraagt een eigen koppeling met Blender: volgende stap.
 
 ## Werkstappen blijven bewaard (B274) (23-11)
@@ -61,6 +61,9 @@ Legenda: ✅ klaar · 🔄 bezig · ⏳ nog niet gestart · ⛔ geblokkeerd
   Ook gemeten met `qwen2.5:1.5b` (33 van 50) en `qwen2.5:3b` (40 van 50): het gat zit bij gereedschap kiezen.
   24-11: 15 gereedschapstaken erbij (65 taken); nieuwe meting in `docs/metingen/e-commerce-v3-20261124.md`
   (1,5B: 34 van 65, waarvan gereedschap 3 van 30).
+- Fase 5 (B276): regels die veranderen (belasting, wetgeving, platformbeleid, advertentieregels) als kennis met een
+  officiële bron en een nagekeken-datum; na 90 dagen verlopen. Agents antwoorden over die onderwerpen niet uit het
+  taalmodel. Er zijn geen regels meegeleverd. Getest in de kern en met schermtests; niet in de echte app.
 
 ## Universal Agent Workspace: sessies (B263) (23-11)
 

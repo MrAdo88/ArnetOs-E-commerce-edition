@@ -1,6 +1,6 @@
 # ARNET-modellen: voortgang
 
-**Eerst lezen bij elke sessie over de eigen modellen.** Bijgewerkt: 2026-11-24 (B265, B269, B270, B271).
+**Eerst lezen bij elke sessie over de eigen modellen.** Bijgewerkt: 2026-11-24 (B265, B269, B270, B271, B276).
 
 ## Wat het is (eerlijke definitie)
 
@@ -37,7 +37,7 @@ De rollen worden nu gevuld met **bestaande open modellen** die de gebruiker zelf
 | 2 | Eén keten: product → beeld bewerkt → beschrijving → concept in Shopify dev-store | ✅ gebouwd en getest tegen nagebootste diensten (23-11, B269); echte proef (Studio-motor, dev-store) staat open |
 | 3 | Elke opdracht vastleggen (doel, plan, gereedschap, rechten, uitkomst, controle), zonder geheimen of persoonsgegevens | ✅ gebouwd en getest (23-11, B270); nog niet in de echte app |
 | 4 | Metingen per vakgebied (100+ echte taken; werkt het én is het vakwerk) | 🔄 eerste stap gebouwd (23/24-11, B271): 65 zelf opgestelde taken voor e-commerce, meetfunctie, nulmeting. Open: beoordeling door de founder, uitbreiden naar 100+ echte taken, oordeel over vakwerk, andere vakgebieden |
-| 5 | Kennisbibliotheek voor feiten die veranderen (regels van platforms, advertenties, belasting) | open |
+| 5 | Kennisbibliotheek voor feiten die veranderen (regels van platforms, advertenties, belasting) | ✅ mechanisme gebouwd en getest (24-11, B276); de bibliotheek is nog leeg: er zijn geen regels meegeleverd |
 | 6 | Dunky v0.1: basismodellen vergelijken, winnaar bijtrainen op gratis GPU, alleen uitbrengen als hij beter is | open |
 | 7 | The Mule en Dark Horse | open; pas na akkoord op budget |
 
@@ -198,6 +198,37 @@ gereedschapstaken: 0, 0, 1 en 10 van 15.
   liter, gietijzer": compleet, maar geen vakwerk. Een oordeel over stijl (mens of beoordelend model) ontbreekt.
 - Alleen losse modelvragen; de keten met gereedschap en goedkeuringen wordt hier niet gemeten.
 
+## Fase 5: wat is gebouwd (B276)
+
+Regels die veranderen horen niet uit het taalmodel te komen. Gebouwd in de bestaande kennis van agents
+(`geheugen.rs`): geen tweede bibliotheek.
+
+- **Een regel** = een feit met een **officiële bron** (volledig https-adres) en de **dag waarop die bron is
+  nagekeken**. Toevoegen bij Agents → Instellingen → Geheugen, met het vinkje "Dit is een regel die verandert".
+  Met "Delen met alle agents" geldt hij voor iedereen.
+- **Verlopen:** na 90 dagen zonder nakijken krijgt de agent de regel mee als "VERLOPEN, niet als feit gebruiken"
+  en zegt hij dat de bron eerst nagekeken moet worden. In het scherm staat dan "Verlopen: kijk de bron na".
+  De knop "Bron nagekeken, klopt nog" zet de datum op vandaag (en staat in het logboek).
+- **Geen regel, geen stellig antwoord:** gaat een vraag over belasting, wetgeving, beleid van een platform of
+  advertentieregels en staat er geen passende regel, dan krijgt de agent te horen dat er geen nagekeken regel is
+  en dat hij niet uit eigen kennis mag antwoorden maar naar de officiële bron moet verwijzen.
+- Database: versie 71, één kolom erbij (`checked_at`); bestaande kennis verandert niet.
+
+**Bekende beperkingen (eerlijk)**
+- **De bibliotheek is leeg.** Er zijn geen regels meegeleverd: voor de inhoud van belasting- of platformregels kan
+  Claude niet instaan. De gebruiker vult ze in, of er komt later een startset die iemand heeft nagekeken.
+- De aanwijzing "antwoord niet uit eigen kennis" is een **instructie aan het model, geen harde blokkade**. Een
+  zwak model kan hem negeren; of modellen zich eraan houden moet gemeten worden (fase 4, nieuwe soort taak).
+- Het onderwerp wordt herkend op **trefwoorden** (btw, belasting, wettelijk, beleid, policy, …). Een vraag die
+  die woorden niet gebruikt, wordt niet herkend.
+- Zoeken in de kennis gaat op woorden, niet op betekenis (zoals alle kennis in `geheugen.rs`).
+- ARNET kijkt de bron niet zelf na en merkt niet dat een pagina is gewijzigd; nakijken doet een mens.
+- "Rekenwerk voor de boekhouding door vaste code" was er al (`boekhouding.rs`, `rules.ts`) en is hier niet gewijzigd.
+
+**Getest:** kern (bron en datum verplicht, verlopen op de grens van 90 dagen, opnieuw nakijken, geen regel =
+aanwijzing, gewone vragen ongewijzigd, upgrade van de database) en een schermtest (toevoegen, weigeren, verlopen
+zichtbaar, opnieuw nakijken). **Niet getest:** in de echte app; met een echt taalmodel.
+
 ## Hardware
 
 - Computer van de founder: 16 GB geheugen, 8 GB videogeheugen. Genoeg om modellen tot ±7–8 miljard parameters
@@ -214,7 +245,8 @@ gereedschapstaken: 0, 0, 1 en 10 van 15.
 
 ## Volgende stap
 
-1. Echte proef van fase 2 en 3 op de eigen pc met de dev-store `arnet-test`, na een release.
-2. Fase 4 vervolg: de founder beoordeelt de 65 taken en voorbeeldantwoorden (`docs/metingen/e-commerce-taken.md`); daarna de meting draaien op de pc
-   van de founder met een model van 7B, en de set uitbreiden (1,5B en 3B zijn op 23-11 in de cloud gemeten).
-3. Een oordeel over vakwerk toevoegen (beoordelend model of mens) naast de vaste regels.
+1. Echte proef van fase 2, 3 en 5 op de eigen pc, na een release.
+2. Fase 4 vervolg: de founder beoordeelt de 65 taken (`docs/metingen/e-commerce-taken.md`); 7B meten op de pc
+   van de founder; een oordeel over vakwerk toevoegen; meten of modellen zich aan de regel-aanwijzing houden.
+3. Fase 5 vervolg: een kleine startset regels die een mens heeft nagekeken (met bron en datum).
+4. Fase 6 (wacht op akkoord en een gratis GPU-account): Dunky v0.1 bijtrainen op gereedschap kiezen.

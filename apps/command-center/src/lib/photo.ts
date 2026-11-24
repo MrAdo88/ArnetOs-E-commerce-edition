@@ -13,7 +13,7 @@ export function fitSize(w: number, h: number, max = PHOTO_MAX_SIDE): { w: number
 }
 
 /**
- * Een foto omzetten naar een verkleinde PNG (B276): de AI-diensten krijgen altijd hetzelfde soort beeld. Alleen in
+ * Een foto omzetten naar een verkleinde PNG (B277): de AI-diensten krijgen altijd hetzelfde soort beeld. Alleen in
  * de app zelf; er gaat niets naar buiten. Lukt het lezen niet (bijv. HEIC zonder ondersteuning), dan een eerlijke fout.
  */
 export async function photoToPng(f: File): Promise<{ name: string; base64: string }> {
