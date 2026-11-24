@@ -128,6 +128,17 @@ interface AppState {
   /** B279: de sessie die open stond; terug naar de chat = die sessie weer open (niet leeg). */
   lastSession: number | null;
   setLastSession: (id: number | null) => void;
+  /** B280: wat ARIA voor je ophaalde (weer, nieuws, zoekresultaten, websites) voor de uitvoer in de balk. */
+  ariaFeed: AriaFeedItem[];
+  pushAriaFeed: (item: Omit<AriaFeedItem, "at">) => void;
+}
+
+export interface AriaFeedItem {
+  kind: "weer" | "nieuws" | "zoeken" | "link";
+  title: string;
+  text: string;
+  url?: string;
+  at: number;
 }
 
 const AppContext = createContext<AppState | null>(null);
@@ -163,6 +174,11 @@ export function App({ backend = defaultBackend }: { backend?: Backend }) {
   const [dashInbox, setDashInbox] = useState<{ text: string; nonce: number; voice?: boolean } | null>(null);
   const [mic, setMic] = useState({ on: false, available: false, request: 0 });
   const [lastSession, setLastSession] = useState<number | null>(null);
+  const [ariaFeed, setAriaFeed] = useState<AriaFeedItem[]>([]);
+  const pushAriaFeed = useCallback(
+    (item: Omit<AriaFeedItem, "at">) => setAriaFeed((f) => [{ ...item, at: Date.now() }, ...f.filter((x) => !(x.kind === item.kind && x.title === item.title))].slice(0, 12)),
+    [],
+  );
   const requestMic = useCallback(() => setMic((m) => ({ ...m, request: m.request + 1 })), []);
   const reportMic = useCallback(
     (state: { on?: boolean; available?: boolean }) =>
@@ -399,6 +415,8 @@ export function App({ backend = defaultBackend }: { backend?: Backend }) {
     reportMic,
     lastSession,
     setLastSession,
+    ariaFeed,
+    pushAriaFeed,
   };
 
   const info = PAGES[page];

@@ -9,6 +9,7 @@ import type { Agent, Approval, WorkItem } from "../lib/types";
 import { AgentAvatar, agentState, currentWork, workProgress, type AgentState } from "./AgentAvatar";
 import { Chat } from "./Chat";
 import { VoicePanel } from "./VoicePanel";
+import { AriaOutput } from "./AriaOutput";
 import { ariaWorkState } from "../lib/agentState";
 import { ARIA_STAGE_SLOT } from "./AriaAvatar";
 import { currentTurn, say as speechSay } from "../lib/ariaSpeech";
@@ -255,7 +256,6 @@ export function RightRail({ onClose, drawer = false }: { onClose?: () => void; d
       return { a, state, cur, progress, unread: unreadFor(a.id, w, ap, marks) };
     })
     .sort((x, y) => y.unread - x.unread || Number(y.state === "bezig") - Number(x.state === "bezig") || x.a.name.localeCompare(y.a.name));
-  const team = all.filter((r) => r.a.id === selected || r.unread > 0 || ["bezig", "wacht", "letop", "voltooid"].includes(r.state));
   const chosen = list.find((a) => a.id === selected);
   const unreadNotes = (notes.data ?? []).filter((n) => n.status === "wacht").length + (pendingApprovals ?? 0);
   const running = w.filter((x) => x.parent_id === null && ["QUEUED", "RUNNING", "VERIFYING", "APPROVAL_REQUIRED", "BLOCKED"].includes(x.state));
@@ -374,28 +374,8 @@ export function RightRail({ onClose, drawer = false }: { onClose?: () => void; d
               <NeuralWeb src={neural} compact />
             </div>
 
-            <section className="rail-team" aria-label="Actieve agents">
-              <h3>
-                <Users size={16} aria-hidden /> Mijn AI Team – {list.length} agents
-                <button className="cw-more" onClick={() => setTab("agents")}>
-                  Alles bekijken <ArrowRight size={13} aria-hidden />
-                </button>
-              </h3>
-              <ul className="rail-agent-list">
-                <li>
-                  <button className={`rail-agent${selected === "aria" ? " on" : ""}`} onClick={() => select("aria")} aria-pressed={selected === "aria"}>
-                    <AriaFace size={32} />
-                    <span className="grow">
-                      <span className="rail-agent-top">
-                        <b>{aria} · alle agents</b>
-                      </span>
-                      <small>Jouw aanspreekpunt</small>
-                    </span>
-                  </button>
-                </li>
-                {(team.length >= 3 ? team : [...team, ...all.filter((r) => !team.includes(r))]).slice(0, 3).map(row)}
-              </ul>
-            </section>
+            {/* B280: in plaats van "Mijn AI Team": wat ARIA voor je heeft (taken, live uitkomsten, documenten, links). */}
+            <AriaOutput />
           </>
         )}
 
