@@ -279,6 +279,16 @@ pub fn direct_antwoord(conn: &Connection, text: &str) -> Result<Option<String>, 
             lijst(&bijna)
         )));
     }
+    if let Some(grens) = prijsgrens(&lower) {
+        let mut onder: Vec<&shopify::Product> = ps.iter().filter(|p| p.status == "ACTIVE" && p.price_cents.is_some_and(|c| c < grens)).collect();
+        onder.sort_by_key(|p| p.price_cents);
+        let lijst: Vec<String> = onder.iter().map(|p| format!("{} ({}, {})", p.title, euro(p.price_cents.unwrap_or(0)), voorraad_tekst(p.tracks_inventory, p.inventory))).collect();
+        return Ok(Some(if lijst.is_empty() {
+            format!("Er staat niets te koop onder de {}. {bron}", euro(grens))
+        } else {
+            format!("Te koop onder de {}: {}. {bron}", euro(grens), lijst.join(", "))
+        }));
+    }
     if [" hoeveel producten", "uit hoeveel producten", "hoeveel artikelen"].iter().any(|w| lower.contains(w)) {
         let te_koop = ps.iter().filter(|p| p.status == "ACTIVE").count();
         return Ok(Some(format!("Er staan {} producten in de winkel: {te_koop} te koop en {} als concept of gearchiveerd. {bron}", ps.len(), ps.len() - te_koop)));
@@ -289,6 +299,24 @@ pub fn direct_antwoord(conn: &Connection, text: &str) -> Result<Option<String>, 
         return Ok(Some(format!("{}. {bron}", regel.trim_start_matches("- "))));
     }
     Ok(None)
+}
+
+/// "onder de 10 euro", "minder dan €25", "goedkoper dan 20 euro", "minder dan een tientje" → grens in centen.
+fn prijsgrens(lower: &str) -> Option<i64> {
+    if lower.contains("tientje") && ["onder", "minder dan", "goedkoper"].iter().any(|w| lower.contains(w)) {
+        return Some(1000);
+    }
+    for w in ["onder de ", "minder dan ", "goedkoper dan "] {
+        if let Some(pos) = lower.find(w) {
+            let rest = lower[pos + w.len()..].trim_start_matches(['€', ' ']);
+            let getal: String = rest.chars().take_while(|c| c.is_ascii_digit()).collect();
+            let na = rest[getal.len()..].trim_start();
+            if !getal.is_empty() && (lower[pos..].contains('€') || na.starts_with("euro")) {
+                return getal.parse::<i64>().ok().map(|e| e * 100);
+            }
+        }
+    }
+    None
 }
 
 /// Gaat het bericht over een situatie die volgens veel winkelvoorwaarden naar de eigenaar moet?
@@ -396,6 +424,10 @@ mod tests {
         let lijst = a("Welke producten zijn uitverkocht?").unwrap();
         assert!(lijst.contains("Keramieken mok Nova 350 ml, Rotan opbergmand maat/variant M") && lijst.contains("Zeeppompje steengoed (1)"), "{lijst}");
         assert!(a("Uit hoeveel producten bestaat ons assortiment?").unwrap().contains("12 producten in de winkel: 11 te koop"));
+        let goedkoop = a("Hebben we iets onder de 10 euro?").unwrap();
+        assert!(goedkoop.starts_with("Te koop onder de €10,00: Olijfhouten pollepel (€9,95, voorraad 54)."), "{goedkoop}");
+        assert!(a("Welke producten kosten minder dan een tientje?").unwrap().contains("Olijfhouten pollepel"));
+        assert!(a("Hebben we iets onder de 5 euro?").unwrap().starts_with("Er staat niets te koop onder de €5,00"));
         // Opdrachten, klantsituaties en uitleg gaan naar het taalmodel.
         assert_eq!(a("Zet de prijs van de wollen plaid op 49 euro."), None);
         assert_eq!(a("Een klant vraagt waarom zijn bestelling #1003 nog niet verzonden is."), None);

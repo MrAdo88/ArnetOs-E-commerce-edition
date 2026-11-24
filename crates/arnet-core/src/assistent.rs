@@ -1059,9 +1059,23 @@ fn backed_by_shop_facts(sentence: &str, facts: &str) -> bool {
 fn backed_by_knowledge(sentence: &str, facts: &str) -> bool {
     let l = format!(" {} ", sentence.to_lowercase());
     let self_promise = [" ik ", " we zullen ", " wij zullen ", " we gaan ", " ik ga ", " i ", " we will ", " i'll "].iter().any(|w| l.contains(w));
-    // Over een bestelling beslissen alleen de bestelfeiten (backed_by_shop_facts), niet losse woorden.
-    let about_order = crate::winkelfeiten::bestelnummer(sentence).is_some();
-    !facts.trim().is_empty() && !self_promise && !about_order && crate::leren::backed_by_text(sentence, facts)
+    if facts.trim().is_empty() || self_promise {
+        return false;
+    }
+    // Over de betaalstatus van een bestelling beslissen alleen de bestelfeiten (backed_by_shop_facts). Een
+    // winkelregel bij een bestelling ("de factuur van #1006 wordt automatisch per e-mail verstuurd") mag wel
+    // door de kennis worden onderbouwd, zonder het bestelnummer (B286).
+    match crate::winkelfeiten::bestelnummer(sentence) {
+        Some(nummer) => {
+            let l = sentence.to_lowercase();
+            if ["betaald", "geannuleerd"].iter().any(|w| l.contains(w)) {
+                return false;
+            }
+            let zonder = l.replace(&nummer, " ").replace(nummer.trim_start_matches('#'), " ");
+            crate::leren::backed_by_text(&zonder, facts)
+        }
+        None => crate::leren::backed_by_text(sentence, facts),
+    }
 }
 
 /// Zoals `strip_unproven`; `facts` = de feiten die ARNET zelf meegaf (winkelgegevens en kennis).
@@ -3114,6 +3128,12 @@ mod tests {
         assert!(!gone, "{t}");
         let (_, gone) = strip_unproven_with_facts("Ik zal het geld binnen 14 dagen na ontvangst terugbetalen.", "", kennis);
         assert!(gone, "belofte in de ik-vorm");
+        // B286: een winkelregel over een bestelling blijft staan; een status van een bestelling niet zonder bestelfeiten.
+        let kennis = "Prijzen en facturen: de klant krijgt de factuur automatisch per e-mail na betaling.";
+        let (t, gone) = strip_unproven_with_facts("De factuur van bestelling #1006 wordt automatisch per e-mail na betaling verstuurd.", "", kennis);
+        assert!(!gone, "{t}");
+        let (_, gone) = strip_unproven_with_facts("Bestelling #1006 is betaald en de factuur is automatisch per e-mail verstuurd.", "", kennis);
+        assert!(gone, "betaalstatus zonder bestelfeiten");
     }
 
     #[test]
