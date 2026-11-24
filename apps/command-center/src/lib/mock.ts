@@ -104,6 +104,7 @@ import type {
   EvalCase,
   EvalRun,
   EvalResult,
+  LeerbankBijdrage,
   WorkRating,
   WorkStep,
   ConnectorServer,
@@ -989,6 +990,7 @@ export function createMockBackend(
     autonomous_reasoning_local: false,
     ai_local_only: false,
     training_toestemming: false,
+    leerbank_delen: false,
     ai_rol_klein: "",
     ai_rol_midden: "",
     ai_rol_groot: "",
@@ -1628,6 +1630,18 @@ export function createMockBackend(
   };
   const workSteps = new Map<number, WorkStep[]>();
   const workRatings = new Map<number, WorkRating>();
+  let leerbank: LeerbankBijdrage[] = [];
+  // B290, zelfde regels als leerbank.rs (vereenvoudigd): bekende patronen wegstrepen, bij twijfel niet.
+  const leerbankSchoon = (t: string): string => {
+    const uit = t
+      .replace(/[a-z0-9._%+-]+@[a-z0-9.-]+\.[a-z]{2,}/gi, "••••")
+      .replace(/\b06[\s-]?\d{8}\b/g, "••••")
+      .replace(/\b[1-9]\d{3}\s?[A-Z]{2}\b/g, "[postcode]")
+      .replace(/#\d{3,}\b/g, "[nummer]");
+    const twijfel = /@|\b\d{9,}\b|\b(?:dhr|mevr|t\.a\.v|bsn|iban)\b/i.exec(uit);
+    if (twijfel) throw `er staat na het opschonen nog iets in dat op persoonsgegevens lijkt (rond "${twijfel[0]}")`;
+    return uit;
+  };
   const workBoards = new Map<number, BoardEntry[]>();
   // Geheugen en evaluaties (B62), zelfde regels als geheugen.rs en evaluatie.rs
   const memories: Memory[] = [];
@@ -4527,6 +4541,45 @@ export function createMockBackend(
     async workRating(id) {
       const r = workRatings.get(id);
       return r ? { ...r } : null;
+    },
+    // B290: alleen lokaal; de demo verstuurt net als de app niets.
+    async leerbankOverzicht() {
+      return { aan: !!settings.leerbank_delen, versturen_bestaat: false, bijdragen: leerbank.map((b) => ({ ...b })) };
+    },
+    async leerbankKlaarzetten() {
+      if (!settings.leerbank_delen) throw "Bijdragen aan de leerbank staat uit. Zet het eerst aan bij Instellingen → AI & Agents; zonder jouw toestemming wordt er niets klaargezet";
+      let klaar = 0;
+      let afgekeurd = 0;
+      for (const w of workItems.filter((x) => x.parent_id == null && ["COMPLETED", "FAILED", "CANCELLED"].includes(x.state) && !leerbank.some((b) => b.work_id === x.id))) {
+        const st = workItems.filter((x) => x.id === w.id || x.root_id === w.id).flatMap((x) => workSteps.get(x.id) ?? []);
+        const voorbeeld = st.some((s) => s.provider !== "") && st.every((s) => ["", "ollama", "arnet_llm"].includes(s.provider));
+        const basis = { id: leerbank.length + 1, work_id: w.id, soort: voorbeeld ? "voorbeeld" : "vraag", created_at: now() };
+        try {
+          const inhoud: Record<string, unknown> = { soort: basis.soort, vraag: leerbankSchoon(w.title), omschrijving: leerbankSchoon(w.description), status: w.state };
+          if (voorbeeld) inhoud.stappen = st.map((s) => ({ soort: s.kind, gereedschap: s.tool, uitkomst: leerbankSchoon(s.output), aanbieder: s.provider, model: s.model }));
+          leerbank.unshift({ ...basis, status: "klaar", reden: voorbeeld ? "" : "alleen de vraag, zonder antwoord: onbekend welk AI-model het werk deed of uitvoer van een betaalde, gesloten AI-dienst (niet voor modeltraining)", inhoud });
+          klaar += 1;
+        } catch (e) {
+          leerbank.unshift({ ...basis, status: "afgekeurd", reden: `niet klaargezet: ${e}`, inhoud: null });
+          afgekeurd += 1;
+        }
+      }
+      append("Leerbank: bijdragen klaargezet", `${klaar} klaar, ${afgekeurd} afgekeurd door het filter; er is niets verstuurd`, "Gebruiker");
+      return [klaar, afgekeurd];
+    },
+    async leerbankWeghouden(id) {
+      const b = leerbank.find((x) => x.id === id && x.status === "klaar");
+      if (!b) throw "Deze bijdrage staat niet (meer) klaar";
+      b.status = "weggehouden";
+      b.reden = "door jou weggehouden";
+      b.inhoud = null;
+      append("Leerbank: bijdrage weggehouden", `bijdrage #${id}`, "Gebruiker");
+    },
+    async leerbankWissen() {
+      const n = leerbank.length;
+      leerbank = [];
+      append("Leerbank: lijst gewist", `${n} bijdrage(n) gewist van deze computer; er was niets verstuurd`, "Gebruiker");
+      return n;
     },
     // ARNET Server-pakket (B176): de demo heeft geen Docker of Podman, dus niets is te installeren.
     async serverPackStatus() {

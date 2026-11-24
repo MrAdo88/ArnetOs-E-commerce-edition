@@ -97,6 +97,7 @@ pub mod arnet_llm_planner;
 pub mod arnet_llm_catalog;
 pub mod assistent;
 pub mod browser;
+pub mod leerbank;
 pub mod leren;
 pub mod licenties;
 pub mod liveshell;
