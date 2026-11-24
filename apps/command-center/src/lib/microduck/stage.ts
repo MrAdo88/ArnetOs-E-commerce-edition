@@ -4,8 +4,9 @@
 // Modellen worden één keer per agent geladen (na elkaar, om de app niet te laten haperen),
 // daarna staan ze op de GPU en wordt de CPU-kopie van de geometrie vrijgegeven.
 import { AnimationPlayer, parseGLB, type AvatarModel } from "./gltf.mjs";
+import { herbouw, type DuckPakket } from "./pakket.mjs";
 import { cameraMatrices, mul } from "./math.mjs";
-import { DUCK_REST_CLIP, MICRODUCK_TEXTURE, type DuckClipPlan } from "./microducks";
+import { DUCK_REST_CLIP, MICRODUCK_SHARED, MICRODUCK_TEXTURE, type DuckClipPlan } from "./microducks";
 
 const VS = `#version 300 es
 precision highp float;
@@ -105,6 +106,7 @@ class DuckStage {
   private boneData = new Float32Array(16 * MAX_JOINTS);
   private texture: WebGLTexture;
   private models = new Map<string, Promise<DuckModel>>();
+  private sharedData: Promise<ArrayBuffer> | null = null;
   private queue: Promise<unknown> = Promise.resolve();
   private views = new Set<View>();
   private raf = 0;
@@ -166,6 +168,22 @@ class DuckStage {
     }
   }
 
+  /** Het gedeelde bestand met modelgegevens; mislukt het ophalen, dan probeert een volgende eend het opnieuw. */
+  private shared(): Promise<ArrayBuffer> {
+    if (!this.sharedData) {
+      const p = (async () => {
+        const res = await fetch(`${import.meta.env.BASE_URL}agents/microduck/${MICRODUCK_SHARED}`, { credentials: "same-origin" });
+        if (!res.ok) throw Error(`MicroDuck-gegevens niet gevonden: ${res.status}`);
+        return res.arrayBuffer();
+      })();
+      p.catch(() => {
+        if (this.sharedData === p) this.sharedData = null;
+      });
+      this.sharedData = p;
+    }
+    return this.sharedData;
+  }
+
   private load(agentId: string, url: string): Promise<DuckModel> {
     let p = this.models.get(agentId);
     if (!p) {
@@ -173,7 +191,9 @@ class DuckStage {
       p = this.queue.then(async () => {
         const res = await fetch(url, { credentials: "same-origin" });
         if (!res.ok) throw Error(`MicroDuck niet gevonden: ${res.status}`);
-        const model = parseGLB(await res.arrayBuffer());
+        // B286: het model is het kleine pakket van deze eend plus het gedeelde bestand (één keer opgehaald).
+        const pakket = (await res.json()) as DuckPakket;
+        const model = parseGLB(herbouw(await this.shared(), pakket));
         await new Promise((r) => setTimeout(r, 0));
         return this.upload(model);
       });
