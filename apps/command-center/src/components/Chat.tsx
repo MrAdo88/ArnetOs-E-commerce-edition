@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { Fragment, useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { ArrowDown, Check, Copy, FileText, FileUp, Image as ImageIcon, MessageSquarePlus, Mic, Paperclip, Pencil, Plus, Puzzle, RotateCcw, SendHorizontal, Square, Trash2, X } from "lucide-react";
 import { useApp } from "../App";
 import { errorText, type Backend } from "../lib/api";
@@ -213,7 +213,9 @@ export function Chat({
   const name = agent === "aria" ? weergave.assistant_name : agentName ?? agent;
   // ARIA-acties (B102): wat ARIA echt deed (lokaal in dit venster; het logboek bewaart het).
   const [fileNote, setFileNote] = useState<Record<string, string>>({});
-  const [acts, setActs] = useState<{ id: number; text: string; results: AriaResult[] | null; steps?: AriaStep[]; running?: boolean }[]>([]);
+  // `after` = het laatste bericht dat er stond toen de handeling begon (B277): daar hoort hij in het gesprek.
+  const [acts, setActs] = useState<{ id: number; after: number; text: string; results: AriaResult[] | null; steps?: AriaStep[]; running?: boolean }[]>([]);
+  const lastMsgIdRef = useRef(0);
   // Fase C: Stop per opdracht, en wat ARIA onthoudt voor "open het".
   const cancelled = useRef<Record<number, boolean>>({});
   const [confirmed, setConfirmed] = useState<Record<string, boolean>>({});
@@ -336,6 +338,7 @@ export function Chat({
   }, [backend, activeConvId, waitingForTeam, pending, refreshList]);
 
   const messages = view?.messages ?? [];
+  lastMsgIdRef.current = messages.length ? messages[messages.length - 1].id : 0;
   prevMsgCountRef.current = messages.length;
   const lastMsg = messages[messages.length - 1];
   const actsSignal = acts.map((a) => `${a.id}:${a.running ? 1 : 0}:${a.results?.length ?? 0}`).join("|");
@@ -369,7 +372,7 @@ export function Chat({
     if (reply === "anders") return false;
     const key = r.plan ? `${last.id}-${i}-plan` : `${last.id}-${i}`;
     const say = (message: string, outcome: AriaResult["outcome"]) => {
-      setActs((a) => [...a.slice(-5), { id: Date.now() + Math.random(), text: raw, results: [{ step: r.step, outcome, message }] }]);
+      setActs((a) => [...a.slice(-5), { after: lastMsgIdRef.current, id: Date.now() + Math.random(), text: raw, results: [{ step: r.step, outcome, message }] }]);
       if (spoken) onAnswer?.(message);
     };
     if (reply === "nee") {
@@ -410,7 +413,7 @@ export function Chat({
         ...(permitted ? { next: { label: "Bekijk n8n-voorstel", page: "koppeling" as const, focus: "n8n" } } : {}),
       };
       const id = Date.now() + Math.random();
-      setActs((a) => [...a.slice(-5), { id, text: raw, results: [result] }]);
+      setActs((a) => [...a.slice(-5), { after: lastMsgIdRef.current, id, text: raw, results: [result] }]);
       if (permitted) {
         setN8nDraft(proposedN8n);
         navigate("koppeling", "n8n");
@@ -425,7 +428,7 @@ export function Chat({
     const steps = parseAriaCommand(raw, allPages, tg, ariaCtx.current);
     if (!steps) return false;
     const id = Date.now() + Math.random();
-    setActs((a) => [...a.slice(-5), { id, text: raw, results: null, steps, running: true }]);
+    setActs((a) => [...a.slice(-5), { after: lastMsgIdRef.current, id, text: raw, results: null, steps, running: true }]);
     // Fase B: eerst hardop zeggen wat ARIA gaat doen; het echte resultaat volgt na de controle.
     if (spoken) onAnswer?.(ariaAnnounce(steps, lang));
     // B239: wat er ook misgaat, de actie blijft nooit op "bezig" hangen.
@@ -445,7 +448,7 @@ export function Chat({
   /** B134: een goedgekeurd plan uitvoeren als nieuwe reeks (met voortgang, Stop en controles). */
   const runPlan = async (steps: AriaStep[], text: string) => {
     const id = Date.now() + Math.random();
-    setActs((a) => [...a.slice(-5), { id, text: `${t("aria.planRun")}: ${text}`, results: null, steps, running: true }]);
+    setActs((a) => [...a.slice(-5), { after: lastMsgIdRef.current, id, text: `${t("aria.planRun")}: ${text}`, results: null, steps, running: true }]);
     await executeSteps(id, steps, []);
   };
 
@@ -624,6 +627,8 @@ export function Chat({
       if (req === viewReqRef.current) {
         activeConvIdRef.current = v.conversation.id;
         setView(v);
+        // Een handeling die de AI nu aanvraagt, hoort ná dit antwoord (B277).
+        if (v.messages.length) lastMsgIdRef.current = v.messages[v.messages.length - 1].id;
       }
       setPending(null);
       setStreamed("");
@@ -775,6 +780,134 @@ export function Chat({
   const pendingAlreadySaved =
     !!pending && !!lastShown && lastShown.role === "gebruiker" && lastShown.content.trim() === pending.trim();
 
+  // B277: een ARIA-handeling staat in het gesprek waar hij gebeurde, niet vast onderaan.
+  const renderAct = (a: (typeof acts)[number]) => (
+    <div key={a.id} className="chat-msg-group">
+      <div className="chat-msg user">
+        <div className="chat-bubble">
+          <p>{a.text}</p>
+        </div>
+      </div>
+      <div className="chat-msg bot">
+        <div className="chat-bubble aria-act" role="status" aria-label={t("aria.title")}>
+          {a.running && (
+            <div className="row">
+              <span className="muted">{a.steps && a.steps.length > 1 ? t("aria.progress", { k: Math.min((a.results?.length ?? 0) + 1, a.steps.length), n: a.steps.length }) : t("aria.busy")}</span>
+              <button
+                className="btn small ghost"
+                onClick={() => {
+                  cancelled.current[a.id] = true;
+                }}
+              >
+                {t("aria.stopBtn")}
+              </button>
+            </div>
+          )}
+          {a.results === null ? null : (
+            <ul className="aria-act-list">
+              {a.results.map((r, i) => (
+                <li key={i}>
+                  <span className={`badge ${r.outcome === "gelukt" ? "ok" : r.outcome === "onbekend" || r.outcome === "inloggen" ? "planned" : "danger"}`}>{t(`aria.state.${r.outcome}`)}</span>
+                  <span className="aria-act-msg">{r.message}</span>
+                  {r.files && (
+                    <ul className="aria-files" aria-label={r.message}>
+                      {r.files.map((f) => (
+                        <li key={f.path}>
+                          <span className="aria-file-name" title={f.path}>{f.name}</span>
+                          <button
+                            className="btn small"
+                            onClick={async () => {
+                              const res = r.openWith ? await openWithProgram(backend, r.openWith, f) : await openFoundFile(backend, f, lang);
+                              setFileNote((n) => ({ ...n, [f.path]: res.message }));
+                            }}
+                          >
+                            {r.openWith ? t("aria.openIn", { name: r.openWith.name }) : t("aria.openFile")}
+                          </button>
+                          {fileNote[f.path] && <span className="aria-file-note" role="status">{fileNote[f.path]}</span>}
+                        </li>
+                      ))}
+                    </ul>
+                  )}
+                  {r.allow && (
+                    <button
+                      className="btn small"
+                      onClick={async () => {
+                        const res = await allowAndLaunch(backend, r.allow!);
+                        setFileNote((n) => ({ ...n, [r.allow!.id]: res.message }));
+                        await reloadSettings();
+                      }}
+                    >
+                      {t("aria.allowApp", { name: r.allow.name })}
+                    </button>
+                  )}
+                  {r.allow && fileNote[r.allow.id] && <span className="aria-file-note" role="status">{fileNote[r.allow.id]}</span>}
+                  {r.taskId && <span className="muted small"> {t("aria.task", { id: r.taskId })}</span>}
+                  {r.step.type === "delegate" && r.work && <WorkProgress backend={backend} id={r.work} />}
+                  {r.plan && !confirmed[`${a.id}-${i}-plan`] && (
+                    <button
+                      className="btn small"
+                      onClick={() => {
+                        setConfirmed((c) => ({ ...c, [`${a.id}-${i}-plan`]: true }));
+                        void runPlan(r.plan!, a.text);
+                      }}
+                    >
+                      {t("aria.planRun")}
+                    </button>
+                  )}
+                  {r.confirm && !confirmed[`${a.id}-${i}`] && (
+                    <button
+                      className="btn small"
+                      onClick={async () => {
+                        const key = `${a.id}-${i}`;
+                        setConfirmed((c) => ({ ...c, [key]: true }));
+                        const res = await confirmAction(backend, r.confirm!);
+                        setFileNote((n) => ({ ...n, [key]: res.message }));
+                        if (res.undo) setUndoItems((u) => ({ ...u, [key]: res.undo! }));
+                      }}
+                    >
+                      {t("aria.confirm")}
+                    </button>
+                  )}
+                  {(r.undo ?? undoItems[`${a.id}-${i}`]) && !undone[`${a.id}-${i}`] && (
+                    <button
+                      className="btn small ghost"
+                      onClick={async () => {
+                        const key = `${a.id}-${i}`;
+                        setUndone((c) => ({ ...c, [key]: true }));
+                        const res = await undoMove(backend, (r.undo ?? undoItems[key])!);
+                        setFileNote((n) => ({ ...n, [key]: res.message }));
+                      }}
+                    >
+                      {t("aria.undo")}
+                    </button>
+                  )}
+                  {fileNote[`${a.id}-${i}`] && <span className="aria-file-note" role="status">{fileNote[`${a.id}-${i}`]}</span>}
+                  {r.next && (
+                    <button className="btn small" onClick={() => navigate(r.next!.page, r.next!.focus ?? null)}>
+                      {r.next.label}
+                    </button>
+                  )}
+                </li>
+              ))}
+            </ul>
+          )}
+          {!a.running && a.steps && a.results && resumeIndex(a.steps, a.results) !== null && (
+            <button
+              className="btn small"
+              onClick={() => {
+                const at = resumeIndex(a.steps!, a.results!)!;
+                void executeSteps(a.id, a.steps!.slice(at), a.results!.slice(0, at));
+              }}
+            >
+              {t("aria.resume")}
+            </button>
+          )}
+        </div>
+      </div>
+    </div>
+  );
+  const messageIds = new Set(messages.map((m) => m.id));
+
   return (
     <div className={`chat${compact ? " compact" : ""}${rail ? " in-rail" : ""}`} role="region" aria-label={`Gesprek met ${name}`}>
       {!compact && !hideBar && (
@@ -852,7 +985,8 @@ export function Chat({
           </button>
         )}
         {shown.map((m) => (
-          <div key={m.id} className={`chat-msg ${m.role === "gebruiker" ? "user" : "bot"}`}>
+          <Fragment key={m.id}>
+          <div className={`chat-msg ${m.role === "gebruiker" ? "user" : "bot"}`}>
             {m.role === "assistent" && turnFor(m.id) && <TurnActivity record={turnFor(m.id)!} />}
             <div className="chat-bubble" aria-label={m.role === "gebruiker" ? "Jij" : name}>
               {editing?.id === m.id ? (
@@ -920,132 +1054,10 @@ export function Chat({
             {m.role === "assistent" && teamFor(m.id).length > 0 && <TeamCard tasks={teamFor(m.id)} />}
             {m.role === "assistent" && imagesFor(m.id).length > 0 && <ChatImages images={imagesFor(m.id)} backend={backend} />}
           </div>
+          {acts.filter((a) => a.after === m.id).map(renderAct)}
+          </Fragment>
         ))}
-        {acts.map((a) => (
-          <div key={a.id} className="chat-msg-group">
-            <div className="chat-msg user">
-              <div className="chat-bubble">
-                <p>{a.text}</p>
-              </div>
-            </div>
-            <div className="chat-msg bot">
-              <div className="chat-bubble aria-act" role="status" aria-label={t("aria.title")}>
-                {a.running && (
-                  <div className="row">
-                    <span className="muted">{a.steps && a.steps.length > 1 ? t("aria.progress", { k: Math.min((a.results?.length ?? 0) + 1, a.steps.length), n: a.steps.length }) : t("aria.busy")}</span>
-                    <button
-                      className="btn small ghost"
-                      onClick={() => {
-                        cancelled.current[a.id] = true;
-                      }}
-                    >
-                      {t("aria.stopBtn")}
-                    </button>
-                  </div>
-                )}
-                {a.results === null ? null : (
-                  <ul className="aria-act-list">
-                    {a.results.map((r, i) => (
-                      <li key={i}>
-                        <span className={`badge ${r.outcome === "gelukt" ? "ok" : r.outcome === "onbekend" || r.outcome === "inloggen" ? "planned" : "danger"}`}>{t(`aria.state.${r.outcome}`)}</span>
-                        <span className="aria-act-msg">{r.message}</span>
-                        {r.files && (
-                          <ul className="aria-files" aria-label={r.message}>
-                            {r.files.map((f) => (
-                              <li key={f.path}>
-                                <span className="aria-file-name" title={f.path}>{f.name}</span>
-                                <button
-                                  className="btn small"
-                                  onClick={async () => {
-                                    const res = r.openWith ? await openWithProgram(backend, r.openWith, f) : await openFoundFile(backend, f, lang);
-                                    setFileNote((n) => ({ ...n, [f.path]: res.message }));
-                                  }}
-                                >
-                                  {r.openWith ? t("aria.openIn", { name: r.openWith.name }) : t("aria.openFile")}
-                                </button>
-                                {fileNote[f.path] && <span className="aria-file-note" role="status">{fileNote[f.path]}</span>}
-                              </li>
-                            ))}
-                          </ul>
-                        )}
-                        {r.allow && (
-                          <button
-                            className="btn small"
-                            onClick={async () => {
-                              const res = await allowAndLaunch(backend, r.allow!);
-                              setFileNote((n) => ({ ...n, [r.allow!.id]: res.message }));
-                              await reloadSettings();
-                            }}
-                          >
-                            {t("aria.allowApp", { name: r.allow.name })}
-                          </button>
-                        )}
-                        {r.allow && fileNote[r.allow.id] && <span className="aria-file-note" role="status">{fileNote[r.allow.id]}</span>}
-                        {r.taskId && <span className="muted small"> {t("aria.task", { id: r.taskId })}</span>}
-                        {r.step.type === "delegate" && r.work && <WorkProgress backend={backend} id={r.work} />}
-                        {r.plan && !confirmed[`${a.id}-${i}-plan`] && (
-                          <button
-                            className="btn small"
-                            onClick={() => {
-                              setConfirmed((c) => ({ ...c, [`${a.id}-${i}-plan`]: true }));
-                              void runPlan(r.plan!, a.text);
-                            }}
-                          >
-                            {t("aria.planRun")}
-                          </button>
-                        )}
-                        {r.confirm && !confirmed[`${a.id}-${i}`] && (
-                          <button
-                            className="btn small"
-                            onClick={async () => {
-                              const key = `${a.id}-${i}`;
-                              setConfirmed((c) => ({ ...c, [key]: true }));
-                              const res = await confirmAction(backend, r.confirm!);
-                              setFileNote((n) => ({ ...n, [key]: res.message }));
-                              if (res.undo) setUndoItems((u) => ({ ...u, [key]: res.undo! }));
-                            }}
-                          >
-                            {t("aria.confirm")}
-                          </button>
-                        )}
-                        {(r.undo ?? undoItems[`${a.id}-${i}`]) && !undone[`${a.id}-${i}`] && (
-                          <button
-                            className="btn small ghost"
-                            onClick={async () => {
-                              const key = `${a.id}-${i}`;
-                              setUndone((c) => ({ ...c, [key]: true }));
-                              const res = await undoMove(backend, (r.undo ?? undoItems[key])!);
-                              setFileNote((n) => ({ ...n, [key]: res.message }));
-                            }}
-                          >
-                            {t("aria.undo")}
-                          </button>
-                        )}
-                        {fileNote[`${a.id}-${i}`] && <span className="aria-file-note" role="status">{fileNote[`${a.id}-${i}`]}</span>}
-                        {r.next && (
-                          <button className="btn small" onClick={() => navigate(r.next!.page, r.next!.focus ?? null)}>
-                            {r.next.label}
-                          </button>
-                        )}
-                      </li>
-                    ))}
-                  </ul>
-                )}
-                {!a.running && a.steps && a.results && resumeIndex(a.steps, a.results) !== null && (
-                  <button
-                    className="btn small"
-                    onClick={() => {
-                      const at = resumeIndex(a.steps!, a.results!)!;
-                      void executeSteps(a.id, a.steps!.slice(at), a.results!.slice(0, at));
-                    }}
-                  >
-                    {t("aria.resume")}
-                  </button>
-                )}
-              </div>
-            </div>
-          </div>
-        ))}
+        {acts.filter((a) => !messageIds.has(a.after)).map(renderAct)}
         {pending && !acts.some((a) => a.results === null || a.running) && (
           <>
             {!pendingAlreadySaved && (
