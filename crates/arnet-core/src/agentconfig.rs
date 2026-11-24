@@ -848,6 +848,17 @@ fn money_capped(conn: &Connection, b: &Budget) -> Result<bool, String> {
         || global.cents_per_request.is_some() || global.cents_per_day.is_some() || global.cents_per_month.is_some())
 }
 
+thread_local! {
+    /// Leerlogboek (B287): aanbieder en model van de laatste geslaagde AI-aanroep op deze thread. Preciezer
+    /// dan `modelregister::last_choice` (één regel per agent), die bij gelijktijdig werk kan verschuiven.
+    static LAST_CALL: std::cell::RefCell<Option<(String, String)>> = const { std::cell::RefCell::new(None) };
+}
+
+/// De aanbieder en het model van de laatste geslaagde AI-aanroep op deze thread ophalen en wissen.
+pub fn take_last_call() -> Option<(String, String)> {
+    LAST_CALL.with(|c| c.borrow_mut().take())
+}
+
 /// Een taak uitvoeren met de keuzes van de agent. Is daarna geen enkele eigen keuze meer bruikbaar
 /// (niet gekoppeld, sleutel geweigerd, tegoed op, Ollama uit), dan neemt één keer een gekoppelde AI
 /// die wél werkt het over (`modelregister::takeover`, B208 fase 2): gratis altijd, betaald alleen
@@ -862,9 +873,10 @@ pub(crate) fn run_metered_format(
     let Err(error) = &first else {
         // De eigen keuze werkt (weer): een eerdere overname is voorbij.
         crate::modelregister::clear_takeover(conn, agent_id);
-        if let Ok((_, c)) = &first {
+        if let Ok((used, c)) = &first {
             let (provider, reason) = choice_reason(settings, cfg, agent_id, &c.model);
             crate::modelregister::note_choice(conn, agent_id, &provider, &c.model, &reason);
+            LAST_CALL.with(|l| *l.borrow_mut() = Some((used.clone(), c.model.clone())));
         }
         return first;
     };
@@ -880,6 +892,7 @@ pub(crate) fn run_metered_format(
     crate::modelregister::note_takeover(conn, agent_id, &own, &label, error);
     let alt_provider = resolve(settings, &alt.model.primary).0.to_string();
     crate::modelregister::note_choice(conn, agent_id, &alt_provider, &done.1.model, &format!("Overgenomen door {label}: de eigen keuze ({own}) werkte niet. {error}"));
+    LAST_CALL.with(|l| *l.borrow_mut() = Some((done.0.clone(), done.1.model.clone())));
     Ok(done)
 }
 
@@ -1217,7 +1230,11 @@ fn generate_with(
         return Err(format!("{} mag geen AI gebruiken (Agents → Instellingen → Rechten)", agent.name));
     }
     if cfg.model.primary.provider == "arnet_llm" {
-        return generate_native_task(conn, &Paths::for_user()?, agent_id, task_system, prompt);
+        let out = generate_native_task(conn, &Paths::for_user()?, agent_id, task_system, prompt);
+        if out.is_ok() {
+            LAST_CALL.with(|l| *l.borrow_mut() = Some(("arnet_llm".into(), cfg.model.primary.model.clone())));
+        }
+        return out;
     }
     check_budget(conn, &agent, &cfg.budget)?;
     // Goedgekeurde kennis van deze agent (en gedeelde kennis) die bij de vraag past, met bron (B62).

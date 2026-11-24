@@ -889,6 +889,77 @@ pub struct WorkStep {
     pub input: Option<String>,
     pub output: String,
     pub ok: bool,
+    /// Leerlogboek (B287): de aanbieder en het model waarvan het antwoord tot deze stap leidde; leeg = geen
+    /// AI-antwoord (bijv. een goedkeuring) of onbekend (stappen van vóór het leerlogboek).
+    pub provider: String,
+    pub model: String,
+}
+
+/// Het oordeel van de gebruiker over een afgeronde hoofdopdracht (B287).
+#[derive(Clone, Debug, Serialize, PartialEq)]
+pub struct Rating {
+    /// 1 = goed, -1 = niet goed.
+    pub rating: i64,
+    pub feedback: String,
+    pub at: String,
+}
+
+/// Merk voor uitvoer van een betaalde, gesloten AI-dienst: die mag niet gebruikt worden om een model te trainen.
+pub const NO_TRAINING: &str = "niet voor modeltraining";
+
+/// Welk merk hoort bij uitvoer van deze aanbieder? Alleen AI op deze computer (Ollama, ARNET LLM) is vrij;
+/// elke online dienst krijgt het merk, ook een eigen adres (daarvan kent ARNET de voorwaarden niet).
+pub fn training_mark(provider: &str) -> Option<&'static str> {
+    match provider {
+        "" | "ollama" | "arnet_llm" => None,
+        _ => Some(NO_TRAINING),
+    }
+}
+
+thread_local! {
+    /// De aanbieder en het model van het AI-antwoord waar de huidige stappen uit voortkomen (B287).
+    static STEP_MODEL: std::cell::RefCell<Option<(String, String)>> = const { std::cell::RefCell::new(None) };
+}
+
+/// Het antwoord dat nu verwerkt wordt komt van dit model (of van geen: `None`).
+fn stamp_model(m: Option<(String, String)>) {
+    STEP_MODEL.with(|s| *s.borrow_mut() = m);
+}
+
+/// Het oordeel van de gebruiker vastleggen bij een afgeronde hoofdopdracht: goed (1) of niet goed (-1), met een
+/// korte toelichting. Een nieuw oordeel vervangt het vorige. Geen sleutels of wachtwoorden in de toelichting.
+pub fn rate(conn: &Connection, paths: &Paths, id: i64, rating: i64, feedback: &str) -> Result<Rating, String> {
+    let item = get(conn, id)?;
+    if item.parent_id.is_some() {
+        return Err("Een oordeel geef je over de hele opdracht, niet over een deelopdracht".into());
+    }
+    if !finished(&item.state) {
+        return Err("Deze opdracht loopt nog; een oordeel kan pas als hij klaar, mislukt of gestopt is".into());
+    }
+    if rating != 1 && rating != -1 {
+        return Err("Kies goed of niet goed".into());
+    }
+    let feedback = feedback.trim();
+    if feedback.chars().count() > 1000 {
+        return Err("De toelichting is te lang (hooguit 1000 tekens)".into());
+    }
+    if crate::geheugen::looks_secret(feedback) {
+        return Err("In de toelichting lijkt een sleutel of wachtwoord te staan. Haal die weg; het leerlogboek bewaart geen sleutels".into());
+    }
+    let at = now();
+    conn.execute("UPDATE work_items SET user_rating = ?2, user_feedback = ?3, rated_at = ?4 WHERE id = ?1", params![id, rating, feedback, at]).map_err(err)?;
+    append_log(paths, "Gebruiker", "Oordeel over opdracht", &format!("#{id} {}: {}{}", item.title, if rating == 1 { "goed" } else { "niet goed" }, if feedback.is_empty() { "" } else { " (met toelichting)" }))?;
+    Ok(Rating { rating, feedback: feedback.to_string(), at })
+}
+
+/// Het oordeel van de gebruiker over deze opdracht, als dat er is.
+pub fn rating(conn: &Connection, id: i64) -> Result<Option<Rating>, String> {
+    conn.query_row("SELECT user_rating, user_feedback, rated_at FROM work_items WHERE id = ?1", [id], |r| {
+        Ok((r.get::<_, Option<i64>>(0)?, r.get::<_, String>(1)?, r.get::<_, Option<String>>(2)?))
+    })
+    .optional()
+    .map_err(err)
+    .map(|row| row.and_then(|(rating, feedback, at)| Some(Rating { rating: rating?, feedback, at: at.unwrap_or_default() })))
 }
 
 #[derive(Clone, Debug, Deserialize)]
@@ -1002,17 +1073,18 @@ pub fn today(conn: &Connection) -> Result<Today, String> {
 }
 
 pub fn steps(conn: &Connection, id: i64) -> Result<Vec<WorkStep>, String> {
-    let mut stmt = conn.prepare("SELECT id, at, kind, tool, input, output, ok FROM work_steps WHERE item_id = ?1 ORDER BY id").map_err(err)?;
+    let mut stmt = conn.prepare("SELECT id, at, kind, tool, input, output, ok, provider, model FROM work_steps WHERE item_id = ?1 ORDER BY id").map_err(err)?;
     let rows = stmt
-        .query_map([id], |r| Ok(WorkStep { id: r.get(0)?, at: r.get(1)?, kind: r.get(2)?, tool: r.get(3)?, input: r.get(4)?, output: r.get(5)?, ok: r.get(6)? }))
+        .query_map([id], |r| Ok(WorkStep { id: r.get(0)?, at: r.get(1)?, kind: r.get(2)?, tool: r.get(3)?, input: r.get(4)?, output: r.get(5)?, ok: r.get(6)?, provider: r.get(7)?, model: r.get(8)? }))
         .map_err(err)?;
     rows.collect::<Result<_, _>>().map_err(err)
 }
 
 fn add_step(conn: &Connection, id: i64, kind: &str, tool: Option<&str>, input: Option<&str>, output: &str, ok: bool) -> Result<(), String> {
+    let (provider, model) = STEP_MODEL.with(|s| s.borrow().clone()).unwrap_or_default();
     conn.execute(
-        "INSERT INTO work_steps (item_id, at, kind, tool, input, output, ok) VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7)",
-        params![id, now(), kind, tool, input, shorten(output, 8_000), ok],
+        "INSERT INTO work_steps (item_id, at, kind, tool, input, output, ok, provider, model) VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9)",
+        params![id, now(), kind, tool, input, shorten(output, 8_000), ok, provider, model],
     )
     .map_err(err)?;
     Ok(())
@@ -1255,6 +1327,16 @@ resultaat en de echte uitkomsten van het gereedschap. Geloof alleen wat de uitko
 
 /// Eén ronde van de takenmotor (aangeroepen door de agent-runtime). Geeft het aantal bewerkte werkstromen.
 pub fn step(conn: &Connection, paths: &Paths, settings: &Settings, endpoints: &Endpoints) -> Result<usize, String> {
+    // B287: een stap krijgt alleen een model mee als hij uit een AI-antwoord van deze ronde komt; na de ronde
+    // (ook bij een fout) is dat weer niemand, zodat latere stappen op deze thread niets erven.
+    struct Wis;
+    impl Drop for Wis {
+        fn drop(&mut self) {
+            stamp_model(None);
+        }
+    }
+    let _wis = Wis;
+    stamp_model(None);
     if emergency_active(paths) {
         return Ok(0);
     }
@@ -1892,6 +1974,8 @@ pub fn backoff_secs(attempts: i64) -> i64 {
 }
 
 fn process(conn: &Connection, paths: &Paths, settings: &Settings, endpoints: &Endpoints, item: &WorkItem) -> Result<(), String> {
+    // B287: een stap krijgt alleen een model mee als hij uit een AI-antwoord van deze ronde komt.
+    stamp_model(None);
     let lease = (chrono::Utc::now() + chrono::Duration::minutes(15)).to_rfc3339_opts(chrono::SecondsFormat::Secs, true);
     conn.execute("UPDATE work_items SET lease_until = ?1 WHERE id = ?2", params![lease, item.id]).map_err(err)?;
     set_state(conn, item, RUNNING, "")?;
@@ -1926,8 +2010,12 @@ fn process(conn: &Connection, paths: &Paths, settings: &Settings, endpoints: &En
             return Ok(());
         }
         let asked_at = now();
+        // B287: stappen horen bij het model dat het antwoord gaf; vóór een nieuwe vraag is dat nog niemand.
+        stamp_model(None);
+        let _ = agentconfig::take_last_call();
         let answer = match agentconfig::generate_json(conn, settings, endpoints, &item.agent_id, SYSTEM, &prompt(conn, &current, &cfg, &feedback)?) {
             Ok(a) => {
+                stamp_model(agentconfig::take_last_call());
                 note_model_step(conn, &current, &asked_at)?;
                 a
             }
@@ -2394,8 +2482,11 @@ fn finish(conn: &Connection, paths: &Paths, settings: &Settings, endpoints: &End
             outcomes.join("\n")
         );
         let asked_at = now();
+        stamp_model(None);
+        let _ = agentconfig::take_last_call();
         let verdict = agentconfig::generate_json(conn, settings, endpoints, &item.agent_id, VERIFY_SYSTEM, &check)
             .inspect(|_| {
+                stamp_model(agentconfig::take_last_call());
                 let _ = note_model_step(conn, item, &asked_at);
             })
             .ok()
@@ -3798,6 +3889,50 @@ mod tests {
         assert_eq!(*nep.beelden.lock().unwrap(), gemaakt);
         assert!(steps(&conn, stil.id).unwrap().iter().any(|s| s.output.contains("staat uit")));
         crate::bediening::sluit_aan(None);
+    }
+
+    #[test]
+    fn b287_elke_stap_kent_zijn_model_en_de_gebruiker_geeft_een_oordeel() {
+        let (_d, p, conn) = setup();
+        give(&conn, &p, "finance", |c| { c.tools.insert("administratie".into(), vec!["lezen".into()]); });
+        let item = create(&conn, &p, &work("finance", "Hoeveel facturen staan open?", "")).unwrap();
+        let s = ai(vec![
+            json!({"actie": "gereedschap", "naam": "gegevens.vraag", "invoer": {"onderwerp": "facturen"}}),
+            json!({"actie": "klaar", "resultaat": "Er staan geen open facturen.", "bewijs": ["gegevens.vraag"]}),
+            json!({"akkoord": true, "reden": "klopt"}),
+        ]);
+        // Zolang de opdracht loopt kan er nog geen oordeel zijn.
+        assert!(rate(&conn, &p, item.id, 1, "").unwrap_err().contains("loopt nog"));
+        for _ in 0..4 {
+            step(&conn, &p, &s, &Endpoints::default()).unwrap();
+            if finished(&get(&conn, item.id).unwrap().state) {
+                break;
+            }
+        }
+        let st = steps(&conn, item.id).unwrap();
+        // Elke stap die uit een AI-antwoord komt draagt aanbieder en model; lokale AI krijgt geen merk.
+        let tool = st.iter().find(|x| x.kind == "gereedschap").expect("gereedschapsstap");
+        assert_eq!((tool.provider.as_str(), tool.model.as_str()), ("ollama", "test"), "{st:?}");
+        assert!(st.iter().filter(|x| !x.provider.is_empty()).all(|x| x.provider == "ollama" && training_mark(&x.provider).is_none()));
+        assert_eq!(training_mark("anthropic"), Some(NO_TRAINING));
+        assert_eq!(training_mark("compatibel"), Some(NO_TRAINING));
+        assert_eq!((training_mark("ollama"), training_mark("arnet_llm"), training_mark("")), (None, None, None));
+        // Een stap buiten een AI-antwoord om krijgt geen model mee (ook niet dat van de vorige ronde).
+        add_step(&conn, item.id, "notitie", None, None, "los", true).unwrap();
+        assert_eq!(steps(&conn, item.id).unwrap().last().unwrap().provider, "");
+        // Het oordeel: alleen goed of niet goed, geen sleutels, alleen bij de hoofdopdracht; een nieuw oordeel vervangt het oude.
+        let klaar = get(&conn, item.id).unwrap();
+        assert!(finished(&klaar.state), "{}", klaar.state);
+        assert_eq!(rating(&conn, item.id).unwrap(), None);
+        assert!(rate(&conn, &p, item.id, 5, "").unwrap_err().contains("goed of niet goed"));
+        assert!(rate(&conn, &p, item.id, -1, "mijn sleutel is ghp_abcdefghijklmnopqrstuvwxyz0123456789").unwrap_err().contains("sleutel of wachtwoord"));
+        assert!(rate(&conn, &p, item.id, 1, &"x".repeat(1001)).unwrap_err().contains("te lang"));
+        rate(&conn, &p, item.id, -1, "  Het aantal klopte niet  ").unwrap();
+        let r = rate(&conn, &p, item.id, 1, "Bij nader inzien goed").unwrap();
+        assert_eq!(rating(&conn, item.id).unwrap(), Some(r.clone()));
+        assert_eq!((r.rating, r.feedback.as_str()), (1, "Bij nader inzien goed"));
+        assert!(std::fs::read_to_string(p.log_file()).unwrap().contains("Oordeel over opdracht"));
+        assert!(rate(&conn, &p, 99_999, 1, "").is_err());
     }
 
     #[test]

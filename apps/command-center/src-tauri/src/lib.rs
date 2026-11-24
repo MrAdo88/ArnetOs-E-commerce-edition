@@ -1088,6 +1088,17 @@ fn work_training_export() -> Result<(String, usize), String> {
     arnet_core::werkverslag::export_training(&conn()?, &p, &store::load_settings(&p)?).map(|(f, n)| (f.to_string_lossy().into_owned(), n))
 }
 
+/// Leerlogboek (B287): het oordeel van de gebruiker over een afgeronde hoofdopdracht. Blijft op deze computer.
+#[tauri::command]
+fn work_rate(id: i64, rating: i64, feedback: String) -> Result<arnet_core::werk::Rating, String> {
+    arnet_core::werk::rate(&conn()?, &paths()?, id, rating, &feedback)
+}
+
+#[tauri::command]
+fn work_rating(id: i64) -> Result<Option<arnet_core::werk::Rating>, String> {
+    arnet_core::werk::rating(&conn()?, id)
+}
+
 /// B234: één register van al het gereedschap (agents, AI-koppeling, connectors).
 #[tauri::command]
 fn tool_registry() -> Result<Vec<arnet_core::capabilities::ToolEntry>, String> {
@@ -2977,6 +2988,8 @@ pub fn run() {
             work_steps,
             work_report_export,
             work_training_export,
+            work_rate,
+            work_rating,
             tool_latency,
             tool_registry,
             dev_activity,

@@ -2686,7 +2686,35 @@ describe("Command Center", () => {
     await backend.saveSettings({ ...(await backend.getSettings()), training_toestemming: true });
     await expect(backend.workTrainingExport()).rejects.toMatch(/nog geen afgeronde/);
     await backend.workCancel(1);
-    expect((await backend.workTrainingExport())[1]).toBe(1);
+    // B287: zolang onbekend is welk AI-model het werk deed gaat een opdracht niet mee in het trainingsbestand.
+    await expect(backend.workTrainingExport()).rejects.toMatch(/1 afgeronde opdracht\(en\).*niet voor modeltraining.*onbekend model/);
+  });
+
+  it("B287: bij een afgeronde opdracht geef je een oordeel met toelichting; het wordt bewaard en gelogd", async () => {
+    const backend = createMockBackend();
+    render(<App backend={backend} />);
+    await screen.findByText("Systeemstatus");
+    nav("Agents");
+    fireEvent.change(await screen.findByLabelText("Agent voor werkstroom"), { target: { value: "finance" } });
+    fireEvent.change(screen.getByLabelText("Titel werkstroom"), { target: { value: "Omzet nakijken" } });
+    fireEvent.change(screen.getByLabelText("Omschrijving werkstroom"), { target: { value: "Zoek de verkoop van deze week op" } });
+    fireEvent.click(screen.getByRole("button", { name: "Werkstroom starten" }));
+    await screen.findByText(/Werkstroom #1 staat in de wachtrij bij Finance/);
+    // Lopend werk: nog geen oordeel mogelijk (zelfde regel als de kern).
+    await expect(backend.workRate(1, 1, "")).rejects.toMatch(/loopt nog/);
+    fireEvent.click(await screen.findByRole("button", { name: "Annuleren" }));
+    expect(await screen.findByText(/Werkstroom #1 geannuleerd/)).toBeTruthy();
+    await expect(backend.workRate(1, 3, "")).rejects.toMatch(/goed of niet goed/);
+    await expect(backend.workRate(1, -1, "wachtwoord: geheim123")).rejects.toMatch(/sleutel of wachtwoord/);
+    expect(await backend.workRating(1)).toBeNull();
+    // In het scherm: de opdracht openen, toelichting typen en "Niet goed" kiezen.
+    fireEvent.click(await screen.findByRole("button", { name: /Omzet nakijken/ }));
+    const groep = within(await screen.findByRole("group", { name: "Oordeel over opdracht 1" }));
+    fireEvent.change(groep.getByLabelText("Toelichting bij opdracht 1"), { target: { value: "Het bedrag klopte niet" } });
+    fireEvent.click(groep.getByRole("button", { name: "Niet goed" }));
+    expect(await groep.findByText("Oordeel bewaard: niet goed.")).toBeTruthy();
+    expect(await backend.workRating(1)).toMatchObject({ rating: -1, feedback: "Het bedrag klopte niet" });
+    expect((await backend.readLog(20)).some((l) => l.action === "Oordeel over opdracht")).toBe(true);
   });
 
   it("Toestemming voor training staat standaard uit en is een bewuste keuze bij AI & Agents", async () => {
