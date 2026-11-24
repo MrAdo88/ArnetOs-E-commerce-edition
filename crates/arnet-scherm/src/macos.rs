@@ -1,4 +1,4 @@
-//! macOS: welk venster voor staat, een vingerafdruk van het scherm en een beeld van het venster (B277).
+//! macOS: welk venster voor staat, een vingerafdruk van het scherm en een beeld van het venster (B278).
 //! Rechtstreeks via macOS zelf (CoreGraphics). macOS vraagt de gebruiker hiervoor twee toestemmingen, in
 //! Systeeminstellingen → Privacy en beveiliging: **Toegankelijkheid** (muis en toetsenbord) en
 //! **Schermopname** (beeld en venstertitels). Zonder die toestemmingen gebeurt er niets; dat is niet te omzeilen.

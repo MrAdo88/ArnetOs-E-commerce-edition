@@ -109,7 +109,10 @@ pub fn profile(t: &Tool) -> ToolProfile {
     let verification = match t.id {
         "winkel.prijs" | "winkel.voorraad" | "winkel.publiceren" => "Na de wijziging opnieuw ophalen uit Shopify, bol.com of WooCommerce en vergelijken",
         "kopie.schrijven" | "kopie.vervangen" => "Verschil van de werkkopie (kopie.verschil) en de tests (kopie.testen)",
-        "project.testen" | "kopie.testen" | "vaardigheid.testen" => "De testuitslag zelf (geslaagd of mislukt, met uitvoer)",
+        "arnet.wijzigen" => "Automatische back-up vóór schrijven, exacte diff en schijfcontrole",
+        "arnet.terugzetten" => "Hersteld bestand vergeleken met de opgeslagen back-up",
+        "bestand.aanmaken" => "Bestand en grootte na schrijven gecontroleerd op schijf",
+        "project.testen" | "kopie.testen" | "arnet.testen" | "vaardigheid.testen" => "De testuitslag zelf (geslaagd of mislukt, met uitvoer)",
         "computer.opdracht" => "De uitslag van het programma zelf (geslaagd of mislukt met code, en de uitvoer)",
         "computer.kijken" => "Vóór en na het beeld: staat het juiste venster voor. Wat het model in het beeld zegt te zien is niet gecontroleerd",
         "computer.bedienen" => "Vóór elke stap: staat het juiste venster voor; na afloop: is het scherm veranderd (geen bewijs dat het resultaat klopt)",
@@ -127,7 +130,7 @@ pub fn tool_profiles() -> Vec<ToolProfile> {
     TOOLS.iter().map(profile).collect()
 }
 
-pub const TOOLS: [Tool; 83] = [
+pub const TOOLS: [Tool; 93] = [
     Tool {
         id: "computer.kijken",
         category: "bestanden",
@@ -727,6 +730,77 @@ pub const TOOLS: [Tool; 83] = [
         op: "notitie",
         description: "Een notitie op het teambord zetten of bijwerken (alleen binnen ARNET; wijzigen alleen met de versie die je las)",
         input: r#"{"naam": "doelgroep", "tekst": "korte notitie", "versie": 1}"#,
+    },
+    // Hardware-detectie, bestanden aanmaken en ArnetOS eigen broncode (B245).
+    Tool {
+        id: "systeem.hardware",
+        category: "bestanden",
+        op: "lezen",
+        description: "Hardware van deze computer opvragen: OS, processor, rekenkernen, RAM, videokaart(en) met VRAM, vrije schijfruimte en AI-klasse",
+        input: "{}",
+    },
+    Tool {
+        id: "bestand.aanmaken",
+        category: "bestanden",
+        op: "schrijven",
+        description: "Een nieuw tekst-, markdown-, data- of codebestand aanmaken in een bekende map (documenten, bureaublad, downloads, arnet). Overschrijft nooit bestaande bestanden en schrijft geen sleutels",
+        input: r##"{"map": "documenten", "naam": "notities.md", "inhoud": "# Notities\n..."}"##,
+    },
+    Tool {
+        id: "arnet.overzicht",
+        category: "bestanden",
+        op: "lezen",
+        description: "Overzicht van de lokale ArnetOS-broncode zelf: versie, git-branch, pad, aantal Rust-modules en UI-pagina's",
+        input: "{}",
+    },
+    Tool {
+        id: "arnet.bestanden",
+        category: "bestanden",
+        op: "lezen",
+        description: "Bestandenlijst van de lokale ArnetOS-broncode (zonder sleutels, target of node_modules)",
+        input: r#"{"map": "crates/arnet-core/src"}"#,
+    },
+    Tool {
+        id: "arnet.lezen",
+        category: "bestanden",
+        op: "lezen",
+        description: "Eén broncodebestand van ArnetOS zelf lezen (max. 64 KB; nooit sleutelbestanden)",
+        input: r#"{"pad": "crates/arnet-core/src/assistent.rs"}"#,
+    },
+    Tool {
+        id: "arnet.zoeken",
+        category: "bestanden",
+        op: "lezen",
+        description: "Tekst of functie zoeken in de lokale ArnetOS-broncode zelf",
+        input: r#"{"tekst": "parseAriaCommand"}"#,
+    },
+    Tool {
+        id: "arnet.diff",
+        category: "bestanden",
+        op: "lezen",
+        description: "Huidige git-status en git-diff van de lokale ArnetOS-broncode bekijken",
+        input: "{}",
+    },
+    Tool {
+        id: "arnet.wijzigen",
+        category: "bestanden",
+        op: "uitvoeren",
+        description: "Een bestand in de lokale ArnetOS-broncode direct wijzigen (altijd eerst goedkeuring van de gebruiker; maakt vóór schrijven automatisch een back-up en geeft de diff terug). Geef `oud` voor een unieke vervanging, of laat `oud` leeg voor een nieuw/volledig bestand",
+        input: r#"{"pad": "crates/arnet-core/src/assistent.rs", "oud": "oude regels", "nieuw": "nieuwe regels", "reden": "korte uitleg"}"#,
+    },
+    Tool {
+        id: "arnet.terugzetten",
+        category: "bestanden",
+        op: "uitvoeren",
+        description: "Een automatische back-up van een ArnetOS-codewijziging terugzetten op schijf (altijd met goedkeuring)",
+        input: r#"{"backup_id": "arnet-bak-..."}"#,
+    },
+    Tool {
+        id: "arnet.testen",
+        category: "bestanden",
+        op: "uitvoeren",
+        description: "De vaste tests van ArnetOS zelf draaien (core, ui of tauri; altijd met goedkeuring)",
+        input: r#"{"onderdeel": "core|ui|tauri"}"#,
     },
 ];
 
@@ -2750,6 +2824,51 @@ fn run_tool_inner(conn: &Connection, paths: &Paths, settings: &Settings, endpoin
         "project.zoeken" => engineering::search(&engineering::projects_dir(settings), text(input, "project"), text(input, "tekst")),
         "project.voorstel" => engineering::write_proposal(&engineering::projects_dir(settings), text(input, "project"), item.root_id, text(input, "titel"), text(input, "inhoud")),
         "project.testen" => engineering::run_checks(&engineering::projects_dir(settings), text(input, "project")),
+        "systeem.hardware" => Ok(crate::studio_engine::detect_report(&paths.data_dir).summary),
+        "bestand.aanmaken" => crate::aria_beheer::create_file_for_agent(&crate::aria_beheer::roots(), text(input, "map"), text(input, "naam"), text(input, "inhoud")),
+        "arnet.overzicht" => Ok(crate::arnet_broncode::status(settings).summary),
+        "arnet.bestanden" => {
+            let root = crate::arnet_broncode::resolve_root(settings)?;
+            crate::arnet_broncode::list_files(&root, text(input, "map"))
+        }
+        "arnet.lezen" => {
+            let root = crate::arnet_broncode::resolve_root(settings)?;
+            crate::arnet_broncode::read_file(&root, text(input, "pad"))
+        }
+        "arnet.zoeken" => {
+            let root = crate::arnet_broncode::resolve_root(settings)?;
+            crate::arnet_broncode::search(&root, text(input, "tekst"))
+        }
+        "arnet.diff" => {
+            let root = crate::arnet_broncode::resolve_root(settings)?;
+            crate::arnet_broncode::git_diff(&root)
+        }
+        "arnet.wijzigen" => {
+            let root = crate::arnet_broncode::resolve_root(settings)?;
+            let old = text(input, "oud");
+            let rep = crate::arnet_broncode::edit_file(
+                paths,
+                &root,
+                text(input, "pad"),
+                if old.is_empty() { None } else { Some(old) },
+                text(input, "nieuw"),
+                text(input, "reden"),
+                true,
+            );
+            if rep.state == "klaar" && rep.verified {
+                Ok(rep.message)
+            } else {
+                Err(if rep.error.is_empty() { rep.message } else { rep.error })
+            }
+        }
+        "arnet.terugzetten" => {
+            let root = crate::arnet_broncode::resolve_root(settings)?;
+            crate::arnet_broncode::restore_backup(paths, &root, text(input, "backup_id"))
+        }
+        "arnet.testen" => {
+            let root = crate::arnet_broncode::resolve_root(settings)?;
+            crate::arnet_broncode::run_tests(&root, text(input, "onderdeel"))
+        }
         "studio.storyboard" => {
             let project = studio_project(conn, paths, text(input, "project"), &item.agent_id)?;
             crate::creative::storyboard(conn, paths, settings, endpoints, project, text(input, "script"))
@@ -2879,7 +2998,7 @@ pub fn read_web(url: &str, allow_private: bool) -> Result<String, String> {
 }
 
 /// Mag de agent dit adres opvragen? Ook gebruikt voor elk doel van een doorverwijzing.
-fn check_web_target(u: &str, allow_private: bool) -> Result<(), String> {
+pub(crate) fn check_web_target(u: &str, allow_private: bool) -> Result<(), String> {
     if !(u.starts_with("https://") || u.starts_with("http://")) {
         return Err("Alleen http- en https-adressen".into());
     }

@@ -15,6 +15,12 @@
 use serde::Serialize;
 
 #[derive(Clone, Debug, Serialize, PartialEq)]
+pub struct PageLink {
+    pub text: String,
+    pub url: String,
+}
+
+#[derive(Clone, Debug, Serialize, PartialEq)]
 pub struct PageRead {
     /// Gevraagd adres.
     pub url: String,
@@ -28,6 +34,9 @@ pub struct PageRead {
     pub headings: Vec<String>,
     /// Het begin van de zichtbare tekst (hooguit 1.500 tekens).
     pub text: String,
+    /// Veilige openbare links op de pagina (hooguit 15), om eventueel te volgen.
+    #[serde(default)]
+    pub links: Vec<PageLink>,
     /// Gevonden zinnen die op een poging tot sturen lijken (alleen gemeld, nooit uitgevoerd).
     pub warnings: Vec<String>,
     pub note: String,
@@ -35,6 +44,7 @@ pub struct PageRead {
 
 const MAX_TEXT: usize = 1_500;
 const MAX_HEADINGS: usize = 12;
+const MAX_LINKS: usize = 15;
 
 /// Zinnen waarmee een tekst een AI probeert te sturen; alleen gemeld, nooit uitgevoerd.
 /// Sinds AUIC (B137) één bron voor heel ARNET: `injectie::waarschuwingen`.
@@ -108,7 +118,63 @@ fn domain(url: &str) -> String {
     if parts.len() >= 2 { parts[parts.len() - 2..].join(".") } else { h }
 }
 
-/// Leest titel, koppen, tekst en waarschuwingen uit opgehaalde HTML.
+fn origin_of(url: &str) -> Option<String> {
+    let (scheme, rest) = url.split_once("://")?;
+    let host = rest.split(['/', '?', '#']).next()?;
+    (!host.is_empty()).then(|| format!("{scheme}://{host}"))
+}
+
+fn extract_links(html: &str, lower: &str, base_url: &str) -> Vec<PageLink> {
+    let mut out = Vec::new();
+    let origin = origin_of(base_url);
+    let mut pos = 0;
+    while out.len() < MAX_LINKS {
+        let Some(i) = lower[pos..].find("<a") else { break };
+        let start = pos + i;
+        let next = lower[start + 2..].chars().next().unwrap_or(' ');
+        if !(next == '>' || next.is_whitespace()) {
+            pos = start + 2;
+            continue;
+        }
+        let Some(gt) = lower[start..].find('>') else { break };
+        let tag = &html[start..start + gt];
+        let tag_l = &lower[start..start + gt];
+        let body_start = start + gt + 1;
+        let Some(end) = lower[body_start..].find("</a") else { break };
+        let inner = &html[body_start..body_start + end];
+        pos = body_start + end + 3;
+
+        let Some(hi) = tag_l.find("href=") else { continue };
+        let after = &tag[hi + 5..].trim_start();
+        let raw_href = if let Some(rest) = after.strip_prefix('"') {
+            rest.split('"').next().unwrap_or("")
+        } else if let Some(rest) = after.strip_prefix('\'') {
+            rest.split('\'').next().unwrap_or("")
+        } else {
+            after.split_whitespace().next().unwrap_or("")
+        }
+        .trim();
+        let resolved = if raw_href.starts_with("https://") || raw_href.starts_with("http://") {
+            raw_href.to_string()
+        } else if raw_href.starts_with('/') && !raw_href.starts_with("//") {
+            match &origin {
+                Some(o) => format!("{o}{raw_href}"),
+                None => continue,
+            }
+        } else {
+            continue;
+        };
+        let Ok((checked, _)) = crate::aria_acties::open_url(&resolved) else { continue };
+        let label = crate::werk::html_text(inner, 120).map(|t| squash(&t)).unwrap_or_default();
+        if label.is_empty() || out.iter().any(|l: &PageLink| l.url == checked) {
+            continue;
+        }
+        out.push(PageLink { text: label.chars().take(100).collect(), url: checked });
+    }
+    out
+}
+
+/// Leest titel, koppen, tekst, veilige links en waarschuwingen uit opgehaalde HTML.
 pub fn parse(url: &str, final_url: &str, html: &str) -> PageRead {
     let cleaned = strip_blocks(html);
     let html = cleaned.as_str();
@@ -124,6 +190,7 @@ pub fn parse(url: &str, final_url: &str, html: &str) -> PageRead {
         }
     }
     let text = crate::werk::html_text(html, MAX_TEXT).map(|t| squash(&t)).unwrap_or_default();
+    let links = extract_links(html, &lower, final_url);
     let all = crate::werk::html_text(html, 200_000).unwrap_or_default();
     let warnings = injection_warnings(&all, "De pagina", "de website");
     let redirected_elsewhere = domain(url) != domain(final_url);
@@ -135,7 +202,7 @@ pub fn parse(url: &str, final_url: &str, html: &str) -> PageRead {
     if redirected_elsewhere {
         note.push_str(&format!(" Let op: de pagina stuurde door naar {}.", crate::browser::host(final_url)));
     }
-    PageRead { url: url.into(), final_url: final_url.into(), redirected_elsewhere, login_required, title, headings, text, warnings, note }
+    PageRead { url: url.into(), final_url: final_url.into(), redirected_elsewhere, login_required, title, headings, text, links, warnings, note }
 }
 
 /// Ophalen: (adres waar de pagina uitkwam, HTML).
@@ -194,6 +261,19 @@ mod tests {
         let html = format!("<title>x</title><p>{}</p>", "woord ".repeat(2_000));
         let r = parse("https://a.nl", "https://a.nl", &html);
         assert!(r.text.chars().count() <= MAX_TEXT + 3, "{}", r.text.chars().count());
+    }
+
+    #[test]
+    fn veilige_links_worden_gelezen_en_onveilige_overgeslagen() {
+        let html = r#"<title>Start</title>
+            <a href="/producten">Bekijk producten</a>
+            <a href="https://tweakers.net/nieuws">Tweakers</a>
+            <a href="javascript:alert(1)">Fout</a>
+            <a href="http://127.0.0.1/admin">Lokaal</a>"#;
+        let r = parse("https://winkel.nl/", "https://winkel.nl/", html);
+        assert_eq!(r.links.len(), 2, "{:?}", r.links);
+        assert_eq!(r.links[0], PageLink { text: "Bekijk producten".into(), url: "https://winkel.nl/producten".into() });
+        assert_eq!(r.links[1], PageLink { text: "Tweakers".into(), url: "https://tweakers.net/nieuws".into() });
     }
 
     /// Echte pagina van internet (handmatig: `cargo test --lib aria_web_echt -- --ignored`).

@@ -76,7 +76,7 @@ pub fn bezig_dir(paths: &Paths) -> std::path::PathBuf {
 
 /// Is dit ontwikkelgereedschap?
 pub fn is_dev(tool: &str) -> bool {
-    ["github.", "kopie.", "code.", "vaardigheid.", "project."].iter().any(|p| tool.starts_with(p)) || tool == "web.zoeken"
+    ["github.", "kopie.", "code.", "vaardigheid.", "project.", "arnet."].iter().any(|p| tool.starts_with(p)) || tool == "web.zoeken"
 }
 
 /// Soort stap voor het overzicht.
@@ -90,9 +90,9 @@ pub fn soort(kind: &str, tool: &str, ok: bool) -> &'static str {
     match tool {
         "github.zoeken" | "web.zoeken" | "vaardigheid.zoeken" => "onderzoek",
         "github.downloaden" => "download",
-        "kopie.maken" | "kopie.vervangen" | "kopie.schrijven" => "wijziging",
-        "kopie.verschil" | "kopie.voorstel" | "project.voorstel" => "voorstel",
-        "kopie.testen" | "project.testen" => "test",
+        "kopie.maken" | "kopie.vervangen" | "kopie.schrijven" | "arnet.wijzigen" | "arnet.terugzetten" => "wijziging",
+        "kopie.verschil" | "kopie.voorstel" | "project.voorstel" | "arnet.diff" => "voorstel",
+        "kopie.testen" | "project.testen" | "arnet.testen" => "test",
         t if t.starts_with("github.") => "repository",
         t if t.starts_with("vaardigheid.") => "vaardigheid",
         _ => "analyse",

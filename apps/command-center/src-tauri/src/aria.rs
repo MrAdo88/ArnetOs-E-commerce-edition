@@ -167,7 +167,7 @@ fn computer_control_state(enabled: bool) -> ComputerControl {
 pub fn computer_control(on: bool) -> Result<ComputerControl, String> {
     if on {
         computer_control_support()?;
-        // B277: op de Mac eerst de twee toestemmingen van macOS. Ontbreken ze, dan toont macOS zijn eigen
+        // B278: op de Mac eerst de twee toestemmingen van macOS. Ontbreken ze, dan toont macOS zijn eigen
         // vraag en blijft de bediening uit tot de gebruiker ze heeft gegeven.
         #[cfg(target_os = "macos")]
         if let Err(e) = arnet_scherm::macos::beschikbaar() {
@@ -555,4 +555,163 @@ pub fn aria_agent_experience(agent: String) -> Result<AgentErvaring, String> {
     let conn = super::conn()?;
     let a = arnet_core::agents::get(&conn, &agent)?;
     Ok(AgentErvaring { agent: a.name, werkwijzen: arnet_core::werkwijzen::ontdek(&conn, &agent)?, faalredenen: arnet_core::werkwijzen::faalredenen(&conn, &agent)? })
+}
+
+// ---------- B245: hardware-detectie, bestanden aanmaken, vrije URL's en ArnetOS broncode ----------
+
+/// Hardware van deze computer voor ARIA (OS, CPU, RAM, GPU/VRAM, vrije schijfruimte, AI-klasse).
+#[tauri::command]
+pub async fn aria_hardware() -> Result<arnet_core::studio_engine::HardwareReport, String> {
+    crate::blocking_task(|| {
+        let p = paths()?;
+        aria_acties::check(&p, &store::load_settings(&p)?, "navigeren")?;
+        let r = arnet_core::studio_engine::detect_report(&p.data_dir);
+        let _ = aria_acties::record(&p, "lezen", "hardware", "gelukt", &format!("{} ({}), {} GPU('s)", r.os, r.arch, r.gpus.len()));
+        Ok(r)
+    })
+    .await
+}
+
+/// Nieuw bestand aanmaken in een bekende map (nooit stilzwijgend overschrijven; geen uitvoerbare bestanden).
+#[tauri::command]
+pub async fn aria_create_file(folder: String, name: String, content: String, overwrite: bool, confirmed: bool) -> Result<aria_beheer::ActionReport, String> {
+    crate::blocking_task(move || {
+        let p = paths()?;
+        let settings = store::load_settings(&p)?;
+        Ok(aria_beheer::create_file(&p, &settings, &aria_beheer::roots(), &folder, &name, &content, overwrite, confirmed))
+    })
+    .await
+}
+
+/// Een vrij openbaar webadres controleren voor ARIA (nooit lokale/privé-adressen).
+#[tauri::command]
+pub fn aria_open_url(input: String) -> Result<(String, String), String> {
+    let p = paths()?;
+    aria_acties::check(&p, &store::load_settings(&p)?, "navigeren")?;
+    aria_acties::open_url(&input)
+}
+
+/// Status en architectuuroverzicht van de lokale ArnetOS-broncode zelf.
+#[tauri::command]
+pub async fn aria_arnet_source_status() -> Result<arnet_core::arnet_broncode::SourceStatus, String> {
+    crate::blocking_task(|| {
+        let p = paths()?;
+        let settings = store::load_settings(&p)?;
+        aria_acties::check(&p, &settings, "navigeren")?;
+        let st = arnet_core::arnet_broncode::status(&settings);
+        let _ = aria_acties::record(&p, "lezen", "ArnetOS broncode (status)", if st.found { "gelukt" } else { "mislukt" }, &st.version);
+        Ok(st)
+    })
+    .await
+}
+
+/// Bestandenlijst van de lokale ArnetOS-broncode (alleen lezen).
+#[tauri::command]
+pub async fn aria_arnet_source_files(sub: String) -> Result<String, String> {
+    crate::blocking_task(move || {
+        let p = paths()?;
+        let settings = store::load_settings(&p)?;
+        aria_acties::check(&p, &settings, "navigeren")?;
+        let root = arnet_core::arnet_broncode::resolve_root(&settings)?;
+        arnet_core::arnet_broncode::list_files(&root, &sub)
+    })
+    .await
+}
+
+/// Een bestand uit de lokale ArnetOS-broncode lezen.
+#[tauri::command]
+pub async fn aria_arnet_source_read(path: String) -> Result<String, String> {
+    crate::blocking_task(move || {
+        let p = paths()?;
+        let settings = store::load_settings(&p)?;
+        aria_acties::check(&p, &settings, "navigeren")?;
+        let root = arnet_core::arnet_broncode::resolve_root(&settings)?;
+        let r = arnet_core::arnet_broncode::read_file(&root, &path);
+        let _ = aria_acties::record(&p, "lezen", &format!("ArnetOS code: {path}"), if r.is_ok() { "gelukt" } else { "mislukt" }, r.as_ref().err().map(String::as_str).unwrap_or(""));
+        r
+    })
+    .await
+}
+
+/// Zoeken in de lokale ArnetOS-broncode.
+#[tauri::command]
+pub async fn aria_arnet_source_search(query: String) -> Result<String, String> {
+    crate::blocking_task(move || {
+        let p = paths()?;
+        let settings = store::load_settings(&p)?;
+        aria_acties::check(&p, &settings, "navigeren")?;
+        let root = arnet_core::arnet_broncode::resolve_root(&settings)?;
+        let r = arnet_core::arnet_broncode::search(&root, &query);
+        let _ = aria_acties::record(&p, "zoeken", &format!("ArnetOS code: {query}"), if r.is_ok() { "gelukt" } else { "mislukt" }, r.as_ref().err().map(String::as_str).unwrap_or(""));
+        r
+    })
+    .await
+}
+
+/// Huidige git-diff van de lokale ArnetOS-broncode.
+#[tauri::command]
+pub async fn aria_arnet_source_diff() -> Result<String, String> {
+    crate::blocking_task(|| {
+        let p = paths()?;
+        let settings = store::load_settings(&p)?;
+        aria_acties::check(&p, &settings, "navigeren")?;
+        let root = arnet_core::arnet_broncode::resolve_root(&settings)?;
+        arnet_core::arnet_broncode::git_diff(&root)
+    })
+    .await
+}
+
+/// Direct een bestand in de lokale ArnetOS-broncode wijzigen (zonder `confirmed` alleen diff; met `confirmed` automatische back-up + schrijven).
+#[tauri::command]
+pub async fn aria_arnet_source_edit(
+    path: String,
+    old_text: Option<String>,
+    new_text: String,
+    reason: String,
+    confirmed: bool,
+) -> Result<arnet_core::arnet_broncode::EditReport, String> {
+    crate::blocking_task(move || {
+        let p = paths()?;
+        let settings = store::load_settings(&p)?;
+        aria_acties::check(&p, &settings, "beheren")?;
+        let root = arnet_core::arnet_broncode::resolve_root(&settings)?;
+        Ok(arnet_core::arnet_broncode::edit_file(&p, &root, &path, old_text.as_deref(), &new_text, &reason, confirmed))
+    })
+    .await
+}
+
+/// Een automatische back-up van een ArnetOS-codewijziging terugzetten.
+#[tauri::command]
+pub async fn aria_arnet_source_restore(backup_id: String) -> Result<String, String> {
+    crate::blocking_task(move || {
+        let p = paths()?;
+        let settings = store::load_settings(&p)?;
+        aria_acties::check(&p, &settings, "beheren")?;
+        let root = arnet_core::arnet_broncode::resolve_root(&settings)?;
+        arnet_core::arnet_broncode::restore_backup(&p, &root, &backup_id)
+    })
+    .await
+}
+
+/// Recente automatische back-ups van ArnetOS-codewijzigingen.
+#[tauri::command]
+pub fn aria_arnet_source_backups() -> Result<Vec<arnet_core::arnet_broncode::BackupEntry>, String> {
+    let p = paths()?;
+    aria_acties::check(&p, &store::load_settings(&p)?, "navigeren")?;
+    Ok(arnet_core::arnet_broncode::list_backups(&p))
+}
+
+/// Vaste tests op de lokale ArnetOS-broncode draaien (`core`, `ui` of `tauri`; alleen na bevestiging).
+#[tauri::command]
+pub async fn aria_arnet_source_test(target: String) -> Result<String, String> {
+    crate::blocking_task(move || {
+        let p = paths()?;
+        let settings = store::load_settings(&p)?;
+        aria_acties::check(&p, &settings, "beheren")?;
+        let root = arnet_core::arnet_broncode::resolve_root(&settings)?;
+        let r = arnet_core::arnet_broncode::run_tests(&root, &target);
+        let _ = aria_acties::record(&p, "bestand", &format!("ArnetOS tests ({target})"), if r.is_ok() { "gelukt" } else { "mislukt" }, r.as_ref().err().map(String::as_str).unwrap_or("ok"));
+        r
+    })
+    .await
 }

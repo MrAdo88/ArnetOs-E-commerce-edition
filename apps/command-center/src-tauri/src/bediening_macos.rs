@@ -1,4 +1,4 @@
-//! Echte muis en toetsenbord op de Mac (B277). De regels staan in `arnet_core::bediening`; het werk zelf
+//! Echte muis en toetsenbord op de Mac (B278). De regels staan in `arnet_core::bediening`; het werk zelf
 //! doet `arnet_scherm`. macOS vraagt de gebruiker twee toestemmingen (Toegankelijkheid en Schermopname);
 //! zonder die toestemmingen geeft elke stap een eerlijke melding en gebeurt er niets.
 

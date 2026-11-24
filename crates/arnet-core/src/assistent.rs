@@ -1046,6 +1046,28 @@ fn facts(conn: &Connection, paths: &Paths, settings: &Settings, context: &str) -
     if tasks {
         out.push(fact("Taken", "taken", ""));
     }
+    let about_code = has_any(
+        context,
+        &[
+            "broncode", "source code", "arnetos", "arnet os", "code aanpass", "code wijzig", "code lezen", "software aanpass",
+            "in de code", "rust", "react", "tauri", "module", "bug", "functie toevoeg", "verander in arnet", "pas arnet aan",
+        ],
+    );
+    if about_code {
+        if let Some(ctx) = crate::arnet_broncode::architecture_context(settings) {
+            out.push(ctx);
+        } else {
+            out.push("- ArnetOS-broncode: lokale broncodemap nog niet ingesteld of niet automatisch gevonden (stel arnet_source_dir in bij Instellingen).".into());
+        }
+    }
+    let about_hw = has_any(
+        context,
+        &["hardware", "videokaart", "gpu", "vram", "werkgeheugen", "ram", "processor", "cpu", "schijfruimte", "specificaties", "specs"],
+    );
+    if about_hw {
+        let hw = crate::studio_engine::detect_report(&paths.data_dir);
+        out.push(format!("- Hardware van deze computer:\n{}", hw.summary));
+    }
     if out.is_empty() {
         "(geen cijfers nodig voor dit bericht; noem dan ook geen cijfers)".into()
     } else {
@@ -1080,12 +1102,19 @@ fn describe(a: &agents::Agent) -> String {
 /// Wat ARIA in ARNET zelf kan (B201). Zonder dit antwoordt het taalmodel op "kun je bestanden openen?"
 /// of "wat is het weer?" dat het dat niet kan, terwijl ARNET het wel doet als de gebruiker het zo vraagt.
 const ARIA_KAN: &str = "Wat ARNET voor jou uitvoert als de gebruiker het in de chat vraagt (dat doet ARNET zelf, niet jij in \
-tekst): schermen openen (\'open Facturen\'), bekende mappen openen (\'open Downloads\'), bestanden zoeken, openen, voorlezen \
-en samenvatten (\'zoek de factuur\', \'open het\', \'lees het voor\', \'vat het samen\'), websites openen in de ARNET Browser, \
-geïnstalleerde programma\'s starten na Toestaan (\'open Blender\'), het weer (\'wat is het weer in Utrecht?\'), het laatste \
-nieuws (\'wat is het laatste nieuws?\') en zoeken op internet (\'zoek op internet naar ...\'). Vraagt de gebruiker OF je dat \
-kunt, of kwam zo\'n verzoek toch bij jou terecht, zeg dan nooit dat je het niet kunt: zeg ja en geef de zin die werkt. \
-Verzin zelf nooit weer, nieuws of inhoud van bestanden. De gebruiker kan ook met je PRATEN: ARNET zet de spraak om \
+tekst): schermen openen (\'open Facturen\'), bekende mappen openen (\'open Downloads\'), bestanden zoeken, openen, aanmaken, \
+voorlezen en samenvatten (\'zoek de factuur\', \'open het\', \'maak bestand notities.txt in Documenten met inhoud ...\', \
+\'lees het voor\', \'vat het samen\'), officiële én vrije websites openen in de ARNET Browser (\'open nu.nl\', \'ga naar \
+https://tweakers.net\'), pagina\'s en links lezen (\'lees deze pagina\', \'open link 1\', \'vorige pagina\', \'bewaar deze pagina\'), \
+geïnstalleerde programma\'s starten na Toestaan (\'open Blender\'), \
+hardware-detectie (\'welke hardware heb ik?\': CPU, GPU/VRAM, RAM, schijf), het weer (\'wat is het weer in Utrecht?\'), \
+het laatste nieuws (\'wat is het laatste nieuws?\'), zoeken op internet (\'zoek op internet naar ...\'), webshop-aanvuladvies \
+(\'welke producten zijn bijna op?\') en prijs/voorraad/publiceren voorstellen met bevestiging (\'zet prijs van ... op ...\', \
+\'zet voorraad van ... op ...\'), en de eigen ArnetOS-broncode inspecteren, doorzoeken, testen (\'draai arnetos tests\') en \
+(na goedkeuring van de gebruiker, met automatische back-up en git-diff) aanpassen (\'toon arnetos broncode\', \'zoek in \
+arnetos code naar ...\', \'vervang in arnetos bestand ... \"oud\" door \"nieuw\"\', of via het engineering-team met arnet.*). Vraagt de gebruiker OF je dat kunt, of kwam zo\'n verzoek toch bij jou terecht, \
+zeg dan nooit dat je het niet kunt: zeg ja en geef de zin die werkt of schakel een specialist in. \
+Verzin zelf nooit weer, nieuws, hardware-specs of inhoud van bestanden. De gebruiker kan ook met je PRATEN: ARNET zet de spraak om \
 in tekst (Praat-knop) en leest jouw antwoorden voor. Zeg dus nooit dat je de gebruiker niet kunt horen; kreeg je een onduidelijke zin, \
 vraag dan wat er bedoeld werd (de spraakherkenning kan een woord verkeerd verstaan). Shopify: ARNET leest verkoop, bestellingen, producten en \
 voorraad, en kan een NIEUW product als concept in Shopify zetten: alleen na goedkeuring van de gebruiker, en klanten zien het pas \
@@ -1127,10 +1156,13 @@ Het team:\n{members}\n\
 Antwoord met precies één JSON-object: {{\"antwoord\": \"<jouw bericht aan de gebruiker>\", \"taken\": \
 [{{\"agent\": \"<id uit het team>\", \"opdracht\": \"<duidelijke opdracht>\", \"resultaat\": \"<wat er precies opgeleverd moet worden>\"}}]}}. \
 Laat \"taken\" leeg als je het zelf beantwoordt. \
-Alleen als de gebruiker je vraagt om winkelgegevens of bestellingen NU op te halen of te verversen, of om een bestand te \
-openen, voeg je \"handeling\" toe: {{\"soort\": \"winkel_ophalen\", \"winkel\": \"shopify\" | \"woocommerce\" | \"bol\" | \"alle\"}} \
-of {{\"soort\": \"bestand_openen\", \"naam\": \"<bestandsnaam>\"}}. ARNET voert dat dan uit en toont zelf de echte \
-uitkomst; schrijf in \"antwoord\" nooit dat het gelukt is. Andere handelingen bestaan niet."
+Alleen als de gebruiker je vraagt om winkelgegevens of bestellingen NU op te halen of te verversen, een bestand te \
+openen, hardware te tonen, een website te openen, op internet te zoeken of de ArnetOS-broncode te bekijken/doorzoeken, \
+voeg je \"handeling\" toe: {{\"soort\": \"winkel_ophalen\", \"winkel\": \"shopify\" | \"woocommerce\" | \"bol\" | \"alle\"}}, \
+{{\"soort\": \"bestand_openen\", \"naam\": \"<bestandsnaam>\"}}, {{\"soort\": \"hardware_tonen\"}}, \
+{{\"soort\": \"website_openen\", \"url\": \"<https://...>\"}}, {{\"soort\": \"web_zoeken\", \"tekst\": \"<zoekterm>\"}}, \
+{{\"soort\": \"arnet_code_status\"}} of {{\"soort\": \"arnet_code_zoeken\", \"tekst\": \"<zoekterm>\"}}. \
+ARNET voert dat dan uit en toont zelf de echte uitkomst; schrijf in \"antwoord\" nooit dat het gelukt is. Andere handelingen bestaan niet."
     )
 }
 
@@ -1171,6 +1203,23 @@ pub fn read_action(raw: &str) -> Option<String> {
             let name = h["naam"].as_str()?.trim();
             let safe = !name.is_empty() && name.chars().count() <= 120 && !name.chars().any(|c| c.is_control() || matches!(c, '/' | '\\' | '"'));
             safe.then(|| format!("open het bestand {name}"))
+        }
+        "hardware_tonen" => Some("welke hardware heb ik".into()),
+        "website_openen" => {
+            let raw = h["url"].as_str()?.trim();
+            let (checked, _) = crate::aria_acties::open_url(raw).ok()?;
+            Some(format!("open {checked}"))
+        }
+        "web_zoeken" => {
+            let q = h["tekst"].as_str()?.trim();
+            let safe = q.chars().count() >= 2 && q.chars().count() <= 160 && !q.chars().any(char::is_control);
+            safe.then(|| format!("zoek op internet naar {q}"))
+        }
+        "arnet_code_status" => Some("toon arnetos broncode".into()),
+        "arnet_code_zoeken" => {
+            let q = h["tekst"].as_str()?.trim();
+            let safe = q.chars().count() >= 2 && q.chars().count() <= 120 && !q.chars().any(char::is_control);
+            safe.then(|| format!("zoek in arnetos code naar {q}"))
         }
         _ => None,
     }
