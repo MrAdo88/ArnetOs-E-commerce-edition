@@ -2,8 +2,9 @@
 
 Status (24-11-2026): **de tabel en de toegangsregels zijn aangemaakt** in het project `arnet-os`, na het
 akkoord van de founder ("Akkoord op alles", na de vraag om akkoord op het ontwerp en op het aanmaken van de
-tabel). Migratie `20261124211336 leerbank_bijdragen`. De tabel is leeg en **de app verstuurt nog niets**:
-versturen (punt 5) en gebruiken (punt 6) zijn niet gebouwd en vragen apart akkoord.
+tabel). Migratie `20261124211336 leerbank_bijdragen`. Versturen (punt 5) is gebouwd in de variant **met de
+hand** (B291, zie `docs/LEERBANK.md` 2c): de app verstuurt alleen een bijdrage waarbij de gebruiker op
+"Versturen" drukt. Gebruiken (punt 6) is niet gebouwd en vraagt apart akkoord.
 
 Nagekeken na het aanmaken:
 - de beveiligingscontrole van Supabase geeft geen meldingen;
@@ -90,7 +91,12 @@ create policy leerbank_wissen on public.leerbank_bijdragen
 Na het aanmaken draai ik de beveiligingscontrole van Supabase en los ik op wat die vindt, vóór er één
 bijdrage heen gaat.
 
-## 5. Versturen (ontwerp; in de app, later)
+## 5. Versturen (gebouwd met de hand, B291)
+
+Afwijkingen van het ontwerp hieronder: versturen gaat per bijdrage op verzoek van de gebruiker, dus er is geen
+"volgende ronde" en geen oplopende pauze; na een fout probeert de gebruiker het zelf opnieuw. Erbij gekomen:
+een bijdrage die verstuurd is met een ander account kan niet vanuit dit account worden gewist, en de app zegt
+dat in plaats van "gewist".
 
 - Alleen als de gebruiker is ingelogd én "Bijdragen aan de leerbank" aan staat, en alleen bijdragen met de
   status "klaar". Weggehouden of afgekeurde bijdragen gaan nooit.

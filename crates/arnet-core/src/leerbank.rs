@@ -1,6 +1,8 @@
 //! Leerbank, deel B stap 1 (B290): toestemming en opschonen, **alleen op deze computer**.
 //!
-//! Dit bestand verstuurt niets en bevat geen netwerkcode. Het doet drie dingen:
+//! Dit bestand verstuurt niets en bevat geen netwerkcode; versturen staat apart in
+//! `leerbank_versturen.rs` (B291) en gebeurt alleen als de gebruiker er per bijdrage om vraagt.
+//! Dit bestand doet drie dingen:
 //! 1. de toestemming bewaken (`Settings::leerbank_delen`, standaard uit);
 //! 2. een afgeronde opdracht opschonen tot een bijdrage die de computer zou mogen verlaten
 //!    (`opschonen`): bovenop sleutels, e-mailadressen, telefoonnummers, IBAN's en kaartnummers ook de
@@ -116,37 +118,44 @@ pub struct Bijdrage {
     pub work_id: i64,
     /// "voorbeeld" (vraag, stappen en resultaat) of "vraag" (alleen de vraag van de gebruiker).
     pub soort: String,
-    /// "klaar" (zou gedeeld mogen worden), "weggehouden" (door de gebruiker) of "afgekeurd" (door het filter).
+    /// "klaar" (mag gedeeld worden), "verstuurd", "weggehouden" (door de gebruiker) of "afgekeurd" (door het filter).
     pub status: String,
     /// Waarom weggehouden of afgekeurd, of waarom alleen de vraag.
     pub reden: String,
     /// De opgeschoonde inhoud zoals die gedeeld zou worden (leeg bij "afgekeurd").
     pub inhoud: Value,
     pub created_at: String,
+    /// Wanneer de bijdrage bij de leerbank is aangekomen (alleen bij "verstuurd").
+    pub verstuurd_op: Option<String>,
+    /// Waarom de laatste poging tot versturen of intrekken mislukte (leeg = geen fout).
+    pub laatste_fout: String,
+    /// Er is een poging tot versturen geweest waarvan de uitkomst niet zeker is: de bijdrage kan bij de
+    /// leerbank staan. Opnieuw versturen kan veilig (dezelfde bijdrage komt hooguit één keer aan).
+    pub onzeker: bool,
 }
 
 /// Overzicht voor het scherm.
 #[derive(Clone, Debug, Serialize, PartialEq)]
 pub struct Overzicht {
     pub aan: bool,
-    /// Er wordt nog niets verstuurd: versturen bestaat niet in deze versie.
+    /// Versturen bestaat (B291), maar alleen met de hand: per bijdrage, als de gebruiker erom vraagt.
     pub versturen_bestaat: bool,
     pub bijdragen: Vec<Bijdrage>,
 }
 
 fn rij(r: &rusqlite::Row) -> rusqlite::Result<Bijdrage> {
     let inhoud: String = r.get(5)?;
-    Ok(Bijdrage { id: r.get(0)?, work_id: r.get(1)?, soort: r.get(2)?, status: r.get(3)?, reden: r.get(4)?, inhoud: serde_json::from_str(&inhoud).unwrap_or(Value::Null), created_at: r.get(6)? })
+    Ok(Bijdrage { id: r.get(0)?, work_id: r.get(1)?, soort: r.get(2)?, status: r.get(3)?, reden: r.get(4)?, inhoud: serde_json::from_str(&inhoud).unwrap_or(Value::Null), created_at: r.get(6)?, verstuurd_op: r.get(7)?, laatste_fout: r.get(8)?, onzeker: r.get(9)? })
 }
 
 pub fn lijst(conn: &Connection) -> Result<Vec<Bijdrage>, String> {
-    let mut stmt = conn.prepare("SELECT id, work_id, soort, status, reden, inhoud, created_at FROM leerbank_bijdragen ORDER BY id DESC").map_err(err)?;
+    let mut stmt = conn.prepare("SELECT id, work_id, soort, status, reden, inhoud, created_at, verstuurd_op, laatste_fout, status = 'klaar' AND sleutel <> '' FROM leerbank_bijdragen ORDER BY id DESC").map_err(err)?;
     let rows = stmt.query_map([], rij).map_err(err)?;
     rows.collect::<Result<_, _>>().map_err(err)
 }
 
 pub fn overzicht(conn: &Connection, settings: &Settings) -> Result<Overzicht, String> {
-    Ok(Overzicht { aan: settings.leerbank_delen, versturen_bestaat: false, bijdragen: lijst(conn)? })
+    Ok(Overzicht { aan: settings.leerbank_delen, versturen_bestaat: true, bijdragen: lijst(conn)? })
 }
 
 const GEEN_TOESTEMMING: &str = "Bijdragen aan de leerbank staat uit. Zet het eerst aan bij Instellingen → AI & Agents; zonder jouw toestemming wordt er niets klaargezet";
@@ -219,22 +228,33 @@ pub fn klaarzetten(conn: &Connection, paths: &Paths, settings: &Settings) -> Res
     Ok((klaar, afgekeurd))
 }
 
-/// Eén bijdrage weghouden: die wordt nooit gedeeld en de opgeschoonde inhoud wordt gewist.
+/// Eén bijdrage weghouden: die wordt nooit gedeeld en de opgeschoonde inhoud wordt gewist. Alleen voor een
+/// bijdrage waarvoor nog geen poging tot versturen is gedaan; daarna is het "intrekken" (dat wist hem ook bij
+/// de leerbank), zodat hier nooit iets lokaal verdwijnt dat elders nog staat.
 pub fn weghouden(conn: &Connection, paths: &Paths, id: i64) -> Result<(), String> {
     let n = conn
-        .execute("UPDATE leerbank_bijdragen SET status = 'weggehouden', reden = 'door jou weggehouden', inhoud = 'null' WHERE id = ?1 AND status = 'klaar'", [id])
+        .execute("UPDATE leerbank_bijdragen SET status = 'weggehouden', reden = 'door jou weggehouden', inhoud = 'null' WHERE id = ?1 AND status = 'klaar' AND sleutel = ''", [id])
         .map_err(err)?;
     if n == 0 {
-        return Err("Deze bijdrage staat niet (meer) klaar".into());
+        let bezig: bool = conn.query_row("SELECT COUNT(*) FROM leerbank_bijdragen WHERE id = ?1 AND sleutel <> ''", [id], |r| r.get::<_, i64>(0)).map_err(err)? > 0;
+        return Err(if bezig { "Deze bijdrage is al (mogelijk) verstuurd; gebruik \"Intrekken\" om hem ook bij de leerbank te wissen" } else { "Deze bijdrage staat niet (meer) klaar" }.into());
     }
     append_log(paths, "Gebruiker", "Leerbank: bijdrage weggehouden", &format!("bijdrage #{id}"))?;
     Ok(())
 }
 
-/// Alles wissen (toestemming ingetrokken of gewoon opruimen). Er was nog niets verstuurd.
+/// Alles wissen wat de computer nooit heeft verlaten (toestemming ingetrokken of gewoon opruimen). Bijdragen
+/// die (mogelijk) verstuurd zijn blijven staan: die wist `leerbank_versturen::alles_wissen` pas nadat ze ook
+/// bij de leerbank weg zijn. Geeft terug hoeveel er zijn gewist.
 pub fn wissen(conn: &Connection, paths: &Paths) -> Result<usize, String> {
-    let n = conn.execute("DELETE FROM leerbank_bijdragen", []).map_err(err)?;
-    append_log(paths, "Gebruiker", "Leerbank: lijst gewist", &format!("{n} bijdrage(n) gewist van deze computer; er was niets verstuurd"))?;
+    let n = conn.execute("DELETE FROM leerbank_bijdragen WHERE sleutel = ''", []).map_err(err)?;
+    let over: i64 = conn.query_row("SELECT COUNT(*) FROM leerbank_bijdragen", [], |r| r.get(0)).map_err(err)?;
+    let detail = if over == 0 {
+        format!("{n} bijdrage(n) gewist van deze computer; er was niets verstuurd")
+    } else {
+        format!("{n} niet-verstuurde bijdrage(n) gewist van deze computer; {over} (mogelijk) verstuurde bijdrage(n) staan er nog")
+    };
+    append_log(paths, "Gebruiker", "Leerbank: lijst gewist", &detail)?;
     Ok(n)
 }
 
@@ -303,7 +323,7 @@ mod tests {
         assert!(klaarzetten(&conn, &p, &uit).unwrap_err().contains("staat uit"));
         assert!(lijst(&conn).unwrap().is_empty());
         let ov = overzicht(&conn, &uit).unwrap();
-        assert!(!ov.aan && !ov.versturen_bestaat);
+        assert!(!ov.aan && ov.versturen_bestaat && ov.bijdragen.is_empty());
         // Met toestemming: opgeschoond klaargezet; gesloten model alleen als vraag; twijfel afgekeurd.
         let aan = Settings { leerbank_delen: true, ..Settings::default() };
         assert_eq!(klaarzetten(&conn, &p, &aan).unwrap(), (2, 1));
@@ -342,7 +362,7 @@ mod tests {
         let bron = include_str!("leerbank.rs");
         let code = bron.split("#[cfg(test)]").next().unwrap();
         for verboden in ["http::", "ureq", "reqwest", "supabase", "TcpStream", "account::"] {
-            assert!(!code.contains(verboden), "{verboden} hoort niet in de leerbank zolang delen niet is goedgekeurd");
+            assert!(!code.contains(verboden), "{verboden} hoort niet in dit bestand: versturen staat apart in leerbank_versturen.rs");
         }
     }
 }

@@ -12,7 +12,7 @@ export interface Settings {
   ai_local_only?: boolean;
   /** ARNET-modellen fase 3: mogen afgeschermde werkverslagen in een trainingsbestand? Standaard uit. */
   training_toestemming?: boolean;
-  /** Leerbank deel B (B290): opgeschoonde opdrachten klaarzetten om te delen; standaard uit. Er wordt nog niets verstuurd. */
+  /** Leerbank deel B (B290, B291): opgeschoonde opdrachten klaarzetten om te delen; standaard uit. Versturen gebeurt alleen per bijdrage, op verzoek. */
   leerbank_delen?: boolean;
   /** Lokaal (Ollama-)model per rol voor modelkeuze "auto": klein = Dunky, midden = The Mule, groot = Dark Horse. Leeg = ARNET kiest zelf. */
   ai_rol_klein?: string;
@@ -2158,16 +2158,22 @@ export interface LeerbankBijdrage {
   work_id: number;
   /** "voorbeeld" (vraag, stappen en resultaat) of "vraag" (alleen de vraag). */
   soort: string;
-  /** "klaar", "weggehouden" (door de gebruiker) of "afgekeurd" (door het filter). */
+  /** "klaar", "verstuurd", "weggehouden" (door de gebruiker) of "afgekeurd" (door het filter). */
   status: string;
   reden: string;
   inhoud: Record<string, unknown> | null;
   created_at: string;
+  /** Wanneer de bijdrage bij de leerbank is aangekomen (alleen bij "verstuurd"). */
+  verstuurd_op: string | null;
+  /** Waarom de laatste poging mislukte (leeg = geen fout). */
+  laatste_fout: string;
+  /** Een poging tot versturen met onzekere uitkomst: opnieuw versturen kan veilig. */
+  onzeker: boolean;
 }
 
 export interface LeerbankOverzicht {
   aan: boolean;
-  /** Altijd false in deze versie: versturen bestaat nog niet. */
+  /** Versturen bestaat (B291), alleen met de hand per bijdrage. */
   versturen_bestaat: boolean;
   bijdragen: LeerbankBijdrage[];
 }
