@@ -2349,6 +2349,9 @@ export interface Memory {
   created_by: string;
   created_at: string;
   updated_at: string;
+  /** Alleen bij een regel die verandert (belasting, wetgeving, platformbeleid, advertentieregels): de dag
+   * (JJJJ-MM-DD) waarop de officiële bron voor het laatst is nagekeken. Leeg = gewone kennis. */
+  checked_at?: string | null;
 }
 
 export interface NewMemory {
@@ -2358,6 +2361,8 @@ export interface NewMemory {
   title: string;
   content: string;
   source: string;
+  /** Gevuld = dit is een regel die verandert; dan is de bron een https-adres. */
+  checked_at?: string | null;
 }
 
 /** Evaluaties (B62): vaste testvragen per agent om instellingen eerlijk te vergelijken. */

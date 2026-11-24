@@ -16,7 +16,7 @@ Legenda: ✅ klaar · 🔄 bezig · ⏳ nog niet gestart · ⛔ geblokkeerd
 | 9 | Software per editie | 🔄 software-inventaris ✅ (`docs/SOFTWARE-INVENTARIS.md`) · 9A gratis extra programma's + aanbevolen apps ✅ (Education installatie-getest; Media gebouwd) |
 | 10 | Growth Commander (zichtbaarheid en groei) | 🔄 10.1 MVP, adviseursstand ✅ (`docs/GROWTH-COMMANDER.md`) · 10.2 content en plaatsen (YouTube) ✅ code, echte plaatsing wacht op Google Cloud-project · 10.3 meten (GA4, Search Console) en Meta pauzeren met stop-loss ✅ code, echte koppeling wacht op sleutels · 10.4 experimenten, trendradar, geplande analyses en Adviseur/Geassisteerd/Autopilot ✅ code, autopilot-upload wacht op YouTube-koppeling · 10.5 TikTok en Pinterest plaatsen, groeigeheugen, playbooks ✅ code (echte plaatsing wacht op de apps van de founder; Google Ads uitgesteld) |
 
-## ARIA: ArnetOS-broncode, bestanden aanmaken, hardware-detectie, browsen en webshop (B276) (24-11)
+## ARIA: ArnetOS-broncode, bestanden aanmaken, hardware-detectie, browsen en webshop (B277) (24-11)
 
 - ✅ **ArnetOS eigen broncode (`arnet_broncode.rs`):** automatische herkenning (of instelbaar bij Instellingen → AI & Agents → ARIA-acties → ArnetOS-broncodemap). ARIA krijgt automatisch software-awareness mee in het gesprek en ondersteunt status, bestandenlijst, lezen, zoeken, git-diff, direct aanpassen na goedkeuring (`vervang in arnetos bestand <pad> "<oud>" door "<nieuw>"` met exacte diff, automatische back-up en 1-klik **Ongedaan maken** in de chat), back-ups bekijken/terugzetten en vaste tests draaien (`draai arnetos tests`, `test arnetos ui`, met bevestiging; ook als `arnet.*` tools in `werk.rs`). Sleutelbestanden en `.github/workflows` blijven geblokkeerd.
 - ✅ **Nieuwe bestanden aanmaken (`aria_beheer.rs`, `bestand.aanmaken`):** in alle bekende mappen (Bureaublad, Documenten, Downloads, Afbeeldingen, Video's, Muziek, ARNET-map), nooit uitvoerbare scripts/programma's en nooit stilzwijgend overschrijven (vraagt Bevestigen als een bestand al bestaat).
@@ -53,10 +53,15 @@ Legenda: ✅ klaar · 🔄 bezig · ⏳ nog niet gestart · ⛔ geblokkeerd
 - Fase 3 (B270): werkverslag per opdracht (knop "Werkverslag" bij een werkstroom) en het vinkje "Mijn opdrachten
   mogen gebruikt worden om ARNET-modellen te trainen" (standaard uit). Getest in de kern en met schermtests; nog
   niet in de echte app.
-- Fase 4, eerste stap (B271): vaste takenset e-commerce (nu 50 taken) en een meetfunctie met twee cijfers per taak.
+- Fase 4, eerste stap (B271): vaste takenset e-commerce (nu 65 taken) en een meetfunctie met twee cijfers per taak.
   Nulmeting met twee mini-modellen staat in `docs/metingen/e-commerce-v2-20261123.md`. De set is nog niet door de
   founder beoordeeld; nakijken kan in `docs/metingen/e-commerce-taken.md`.
   Ook gemeten met `qwen2.5:1.5b` (33 van 50) en `qwen2.5:3b` (40 van 50): het gat zit bij gereedschap kiezen.
+  24-11: 15 gereedschapstaken erbij (65 taken); nieuwe meting in `docs/metingen/e-commerce-v3-20261124.md`
+  (1,5B: 34 van 65, waarvan gereedschap 3 van 30).
+- Fase 5 (B276): regels die veranderen (belasting, wetgeving, platformbeleid, advertentieregels) als kennis met een
+  officiële bron en een nagekeken-datum; na 90 dagen verlopen. Agents antwoorden over die onderwerpen niet uit het
+  taalmodel. Er zijn geen regels meegeleverd. Getest in de kern en met schermtests; niet in de echte app.
 
 ## Universal Agent Workspace: sessies (B263) (23-11)
 

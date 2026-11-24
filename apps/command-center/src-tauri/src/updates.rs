@@ -188,4 +188,17 @@ mod tests {
         let iso: serde_json::Value = serde_json::from_str(include_str!("../tauri.conf.json")).unwrap();
         assert!(iso["plugins"]["updater"].is_null());
     }
+
+    #[test]
+    fn csp_laat_eigen_glb_en_blob_texturen_toe_zonder_extern_internet() {
+        let conf: serde_json::Value = serde_json::from_str(include_str!("../tauri.conf.json")).unwrap();
+        let csp = conf["app"]["security"]["csp"].as_str().expect("csp aanwezig");
+        // Three.js GLTFLoader laadt eigen lokale .glb-bestanden ('self') en ingebedde texturen via blob:-URL's.
+        let connect = csp.split(';').find(|s| s.trim().starts_with("connect-src")).expect("connect-src");
+        assert!(connect.contains("'self'"), "connect-src moet eigen app-assets toestaan: {connect}");
+        assert!(connect.contains("blob:"), "connect-src moet lokale blob-texturen toestaan: {connect}");
+        assert!(!connect.contains("https:") && !connect.contains('*'), "geen extern internet in connect-src: {connect}");
+        let img = csp.split(';').find(|s| s.trim().starts_with("img-src")).expect("img-src");
+        assert!(img.contains("blob:"), "img-src moet lokale blob-texturen toestaan: {img}");
+    }
 }

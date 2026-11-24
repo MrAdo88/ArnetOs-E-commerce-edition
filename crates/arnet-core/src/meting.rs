@@ -261,7 +261,7 @@ mod tests {
     fn meegeleverde_set_is_geldig_en_eerlijk_over_zijn_herkomst() {
         let set = e_commerce();
         controleer(&set).unwrap();
-        assert_eq!((set.vakgebied.as_str(), set.taken.len(), set.versie), ("e-commerce", 50, 2));
+        assert_eq!((set.vakgebied.as_str(), set.taken.len(), set.versie), ("e-commerce", 65, 3));
         for s in SOORTEN {
             assert!(set.taken.iter().any(|t| t.soort == s), "{s} ontbreekt");
         }
@@ -346,10 +346,10 @@ mod tests {
         let rugzak = set.taken.iter().find(|t| t.id == "b08").unwrap();
         assert_eq!(score(rugzak, "Rode rugzak van 12 l met reflecterend materiaal en borstriem, voor 4-7 jaar.").kwaliteit, 1.0);
         assert_eq!((t("route").taken, t("route").uitgevoerd, t("route").kwaliteit), (15, 14, 0.93));
-        assert_eq!((t("gereedschap").taken, t("gereedschap").uitgevoerd, t("gereedschap").kwaliteit), (15, 15, 1.0));
-        assert_eq!((t("alles").taken, t("alles").uitgevoerd), (50, 48));
+        assert_eq!((t("gereedschap").taken, t("gereedschap").uitgevoerd, t("gereedschap").kwaliteit), (30, 30, 1.0));
+        assert_eq!((t("alles").taken, t("alles").uitgevoerd), (65, 63));
         assert!(r.uitslagen.iter().find(|u| u.id == "b03").unwrap().antwoord.starts_with("FOUT:"));
         let tabel = tabel(&r);
-        assert!(tabel.contains("| alles | 50 | 48 |") && tabel.contains("Kwaliteit (regels)"), "{tabel}");
+        assert!(tabel.contains("| alles | 65 | 63 |") && tabel.contains("Kwaliteit (regels)"), "{tabel}");
     }
 }
