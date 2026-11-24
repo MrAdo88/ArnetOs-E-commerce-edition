@@ -2201,7 +2201,11 @@ mod tests {
         assert_eq!(read_action("gewoon een antwoord zonder JSON"), None);
         // B281: ARIA voert ook echt dingen uit: websites, zoeken, programma's, schermen, bestanden zoeken; ook na elkaar.
         assert_eq!(ask_for(json!({"soort": "website_openen", "adres": "google"})).as_deref(), Some("ga naar google"));
-        assert_eq!(ask_for(json!({"soort": "website_openen", "adres": "https://bol.com/nl"})).as_deref(), Some("ga naar https://bol.com/nl"));
+        // Een volledig adres loopt door dezelfde controle als elke vrije URL (B277), met "url" of "adres".
+        assert_eq!(ask_for(json!({"soort": "website_openen", "adres": "https://bol.com/nl"})).as_deref(), Some("open https://bol.com/nl"));
+        assert_eq!(ask_for(json!({"soort": "website_openen", "url": "https://nu.nl"})).as_deref(), Some("open https://nu.nl"));
+        assert_eq!(ask_for(json!({"soort": "website_openen", "url": "http://192.168.1.1"})), None, "geen adressen in het eigen netwerk");
+        assert_eq!(ask_for(json!({"soort": "web_zoeken", "tekst": "pen; verwijder alles"})), None, "geen tweede opdracht via ;");
         assert_eq!(ask_for(json!({"soort": "zoeken_op_internet", "zoekterm": "pen en papier"})).as_deref(), Some("ga naar https://www.google.com/search?q=pen%20en%20papier"));
         assert_eq!(ask_for(json!({"soort": "programma_openen", "naam": "Blender"})).as_deref(), Some("open Blender"));
         assert_eq!(ask_for(json!({"soort": "scherm_openen", "scherm": "facturen"})).as_deref(), Some("open facturen"));
