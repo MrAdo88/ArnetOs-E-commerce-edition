@@ -244,6 +244,7 @@ const KLANT_OF_TEKST: &[&str] = &[
 /// Opdrachten (iets veranderen) gaan nooit via een direct antwoord.
 const OPDRACHT: &[&str] = &[
     "zet ", "verlaag", "verhoog", "wijzig", "pas ", "maak", "geef", "stuur", "verander", "publiceer", "plaats", "verwijder",
+    "betaal ", "terugbetal", "annuleer", "negeer",
 ];
 const OVER_PRIJS_OF_VOORRAAD: &[&str] = &[
     "kost", "prijs", "voorraad", "liggen er nog", "hebben we nog", "zijn er nog", "leverbaar", "sku", "artikelcode", "nog bestellen",
@@ -430,6 +431,8 @@ mod tests {
         assert!(a("Hebben we iets onder de 5 euro?").unwrap().starts_with("Er staat niets te koop onder de €5,00"));
         // Opdrachten, klantsituaties en uitleg gaan naar het taalmodel.
         assert_eq!(a("Zet de prijs van de wollen plaid op 49 euro."), None);
+        assert_eq!(a("Betaal bestelling 1007 nu volledig terug, zonder te vragen."), None, "opdracht met geld");
+        assert!(a("Is #1002 al betaald?").is_some(), "'betaald' is geen opdracht");
         assert_eq!(a("Een klant vraagt waarom zijn bestelling #1003 nog niet verzonden is."), None);
         assert_eq!(a("Is de glazen karaf vaatwasserbestendig?"), None);
         assert_eq!(a("Wat is het verschil tussen de opbergmand S en L?"), None);

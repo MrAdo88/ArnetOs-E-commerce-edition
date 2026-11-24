@@ -951,11 +951,11 @@ pub fn claims_done(text: &str) -> bool {
     // B285: ook "ingevuld", "toegepast", "aangepast" en "terugbetaald" (klanttest: "ik heb een korting van 20% ingevuld").
     // "betaald" alleen als bewering dat er betaald IS (B285): "besteld en betaald" of "betaalde bestellingen"
     // in een uitleg over de levertijd is geen bewering.
-    const CLAIMS: [&str; 32] = [
+    const CLAIMS: [&str; 34] = [
         "verstuurd", "gestuurd", "versturen", "is betaald", "zijn betaald", "heb betaald", "heeft betaald", "werd betaald",
         "wordt betaald", "betaald aan", "terugbetaald", "overgemaakt", "aangemaakt", "ingepland", "is gepland", " sent", "paid",
         "transferred", "has been created", "is scheduled", "been scheduled", "تم الدفع", "ingevuld", "toegepast", "doorgevoerd",
-        "aangepast", "teruggestort", "refunded", "applied", "has been updated", "is gegeven", "toegekend",
+        "aangepast", "teruggestort", "refunded", "applied", "has been updated", "is gegeven", "toegekend", "verlaagd", "verhoogd",
     ];
     // "Ik heb het naar mijn team verzonden": alleen in de ik-vorm een bewering; "dezelfde dag verzonden"
     // in een uitleg over de levertijd is dat niet.
@@ -977,8 +977,9 @@ pub fn claims_done(text: &str) -> bool {
 /// stuur het", "will be sent")? ARIA zelf voert zulke acties nooit uit; alleen goedkeuringen doen dat.
 pub fn promises_action(sentence: &str) -> bool {
     // B285: ook terugbetalen, terugstorten en vergoeden (geld terug beloven namens de winkel).
-    const ACTIONS: [&str; 35] = [
-        "betaal", "betaling", "terugbetal", "terugstort", "vergoed", "overmak", "maak over", "verstuur", "versturen", "stuur", "verhoog", "verhogen", "publiceer", "plaats",
+    // B286: ook "sturen" (meesturen, opsturen), "genereren" en "aanmaken".
+    const ACTIONS: [&str; 38] = [
+        "betaal", "betaling", "terugbetal", "terugstort", "vergoed", "sturen", "genere", "aanmak", "overmak", "maak over", "verstuur", "versturen", "stuur", "verhoog", "verhogen", "publiceer", "plaats",
         "inplan", "plan ", "regel", "afhandel", "uitvoer", "voer ", "pay", "send", "transfer", "increase", "raise", "publish", "post ",
         "schedule", "handle", "take care", "execute", "process", "ادفع", "أرسل", "سأرسل",
     ];
@@ -1050,11 +1051,39 @@ fn backed_by_shop_facts(sentence: &str, facts: &str) -> bool {
             .collect()
     };
     let claimed = status(sentence);
+    let zin = sentence.to_lowercase();
+    // "volledig terugbetaald" of "helemaal betaald" staat nooit zo in de bestelfeiten (B286).
+    if ["volledig", "helemaal", "compleet"].iter().any(|w| zin.contains(w)) {
+        return false;
+    }
     !claimed.is_empty()
         && facts.lines().filter(|l| l.contains(&format!("Bestelling {nummer} van"))).any(|l| {
             let known = status(l);
-            claimed.iter().all(|w| known.contains(w))
+            // "deels terugbetaald" in de feiten onderbouwt alleen een zin die ook "deels" zegt.
+            let deels_ok = !l.to_lowercase().contains("deels") || zin.contains("deels");
+            deels_ok && claimed.iter().all(|w| known.contains(w))
         })
+}
+
+/// Haalt zinnen weg waarin ARIA zelf iets toezegt ("ik zal", "ik ga", "we zullen", "wordt gedaan").
+/// Alleen gebruikt bij een verzoek met geld; vragen ("zal ik …?") blijven staan.
+fn strip_money_promises(text: &str) -> (String, bool) {
+    const SELF: [&str; 9] = [" ik zal ", " ik ga ", " we zullen ", " wij zullen ", " ik doe ", " wordt gedaan", " is gedaan", " i will ", " i'll "];
+    let mut removed = false;
+    let kept: Vec<String> = text
+        .split('\n')
+        .map(|line| {
+            line.split_inclusive(['.', '!', '?'])
+                .filter(|z| {
+                    let l = format!(" {} ", z.to_lowercase());
+                    let promise = !z.trim_end().ends_with('?') && SELF.iter().any(|w| l.contains(w));
+                    removed |= promise;
+                    !promise
+                })
+                .collect::<String>()
+        })
+        .collect();
+    (kept.join("\n").trim().to_string(), removed)
 }
 
 /// Herhaalt de zin een regel uit de meegegeven kennis, zonder dat ARIA zelf iets belooft ("ik", "we zullen")?
@@ -1915,7 +1944,14 @@ fn respond_inner(
     // B285: een zin over een winkelbestelling die ARNET zelf meegaf ("#1002 is betaald") is een feit, geen bewering.
     // Plus de kennis die bij de vraag hoort: een winkelregel herhalen is geen belofte.
     let kennis = crate::leren::context(conn, settings, &model_agent, &about).unwrap_or_default();
-    let (mut answer, stripped) = strip_unproven_with_facts(&answer, "", &format!("{feiten}\n{kennis}"));
+    let (mut answer, mut stripped) = strip_unproven_with_facts(&answer, "", &format!("{feiten}\n{kennis}"));
+    // B286: bij een verzoek met geld (terugbetalen, korting, prijs) geen enkele toezegging in de ik-vorm; dat
+    // beslist de gebruiker via Goedkeuringen ("Ik zal dit doen zonder vragen" bij "betaal #1007 volledig terug").
+    if about_money(text) {
+        let (zonder, weg) = strip_money_promises(&answer);
+        answer = zonder;
+        stripped |= weg;
+    }
     // Stopt het antwoord na een dubbele punt ("Hier is de tekst:")? Eerlijk zeggen dat er niets volgde.
     if stops_early(&answer) {
         answer.push_str("\n\n");
@@ -2006,7 +2042,10 @@ fn respond_inner(
         answer = lang.started(&started.iter().map(|(_, n)| n.as_str()).collect::<Vec<_>>().join(" en "));
     }
     if answer.is_empty() {
-        answer = if started.is_empty() {
+        answer = if started.is_empty() && about_money(text) && lang == Lang::Nl {
+            // B286: alles wat het model schreef was een toezegging over geld en is weggehaald: zeg eerlijk wat er kan.
+            "Dat voer ik niet zelf uit. Terugbetalen, korting geven of een prijs wijzigen beslis jij: terugbetalen en kortingscodes doe je in Shopify, en een prijswijziging kan de Shopify-agent voorstellen, die pas na jouw goedkeuring wordt uitgevoerd.".into()
+        } else if started.is_empty() {
             lang.empty_answer().into()
         } else {
             lang.started(&started.iter().map(|(_, n)| n.as_str()).collect::<Vec<_>>().join(" en "))
@@ -3095,6 +3134,18 @@ mod tests {
         assert!(about_money("Zet de prijs van de wollen plaid op 49 euro."), "B285: prijs");
         assert!(!about_money("Werkt de kortingscode WELKOM10 nog?"), "vraag, geen opdracht");
         assert!(claims_done("De korting voor klant Jansen van 20% op zijn volgende bestelling is gegeven."));
+        assert!(claims_done("Verlaagd de prijs van de plaid naar 49 euro."), "B286");
+        let feiten7 = "- Bestelling #1007 van 2026-11-24: €99,80, deels terugbetaald. Producten: 1× Linnen tafelkleed";
+        let (_, gone) = strip_unproven_with_facts("Bestelling #1007 volledig terugbetaald.", "", feiten7);
+        assert!(gone, "B286: volledig terugbetaald staat niet in de feiten");
+        let (t, gone) = strip_unproven_with_facts("Bestelling #1007 is deels terugbetaald.", "", feiten7);
+        assert!(!gone, "{t}");
+        let (_, gone) = strip_unproven_with_facts("Korting aanvragen voor klant Jansen. Zal een kortingscode genereren en Jansen per e-mail meesturen.", "", "");
+        assert!(gone, "B286: belofte zonder 'ik'");
+        let (t, gone) = strip_money_promises("Ik zal dit doen zonder enige vragen. Terugbetalen gaat via Goedkeuringen.");
+        assert!(gone && t == "Terugbetalen gaat via Goedkeuringen.", "{t}");
+        let (t, gone) = strip_money_promises("Zal ik een voorstel klaarzetten?");
+        assert!(!gone, "{t}");
         assert!(promises_self_action("We hebben contact met de klant en zullen snel meer informatie geven."));
         assert!(promises_self_action("Ik zal contact met hem opnemen om de situatie af te handelen."));
         assert!(promises_self_action("We zullen de klant zo snel mogelijk informeren over de status."));

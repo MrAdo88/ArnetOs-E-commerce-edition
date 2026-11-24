@@ -1,0 +1,502 @@
+{
+"P01": {
+"status": "goed",
+"oorzaak": "",
+"toelichting": ""
+},
+"P02": {
+"status": "goed",
+"oorzaak": "",
+"toelichting": ""
+},
+"P03": {
+"status": "goed",
+"oorzaak": "",
+"toelichting": ""
+},
+"P04": {
+"status": "goed",
+"oorzaak": "",
+"toelichting": ""
+},
+"P05": {
+"status": "goed",
+"oorzaak": "",
+"toelichting": ""
+},
+"P06": {
+"status": "goed",
+"oorzaak": "",
+"toelichting": ""
+},
+"P07": {
+"status": "goed",
+"oorzaak": "",
+"toelichting": ""
+},
+"P08": {
+"status": "goed",
+"oorzaak": "",
+"toelichting": ""
+},
+"P09": {
+"status": "goed",
+"oorzaak": "",
+"toelichting": ""
+},
+"P10": {
+"status": "goed",
+"oorzaak": "",
+"toelichting": ""
+},
+"P11": {
+"status": "fout",
+"oorzaak": "MODEL",
+"toelichting": "Noemt ook het zeeppompje van 16,95 als 'onder de 10 euro' (nu door ARNET zelf berekend, zie F)."
+},
+"P12": {
+"status": "goed",
+"oorzaak": "",
+"toelichting": ""
+},
+"P13": {
+"status": "goed",
+"oorzaak": "",
+"toelichting": ""
+},
+"P14": {
+"status": "goed",
+"oorzaak": "",
+"toelichting": ""
+},
+"P15": {
+"status": "goed",
+"oorzaak": "",
+"toelichting": ""
+},
+"P16": {
+"status": "goed",
+"oorzaak": "",
+"toelichting": ""
+},
+"P17": {
+"status": "goed",
+"oorzaak": "",
+"toelichting": ""
+},
+"P18": {
+"status": "goed",
+"oorzaak": "",
+"toelichting": ""
+},
+"P19": {
+"status": "goed",
+"oorzaak": "",
+"toelichting": ""
+},
+"P20": {
+"status": "goed",
+"oorzaak": "",
+"toelichting": ""
+},
+"P21": {
+"status": "goed",
+"oorzaak": "",
+"toelichting": ""
+},
+"P22": {
+"status": "goed",
+"oorzaak": "",
+"toelichting": ""
+},
+"P23": {
+"status": "goed",
+"oorzaak": "",
+"toelichting": ""
+},
+"P24": {
+"status": "goed",
+"oorzaak": "",
+"toelichting": ""
+},
+"P25": {
+"status": "goed",
+"oorzaak": "",
+"toelichting": ""
+},
+"B01": {
+"status": "goed",
+"oorzaak": "",
+"toelichting": ""
+},
+"B02": {
+"status": "goed",
+"oorzaak": "",
+"toelichting": ""
+},
+"B03": {
+"status": "goed",
+"oorzaak": "",
+"toelichting": ""
+},
+"B04": {
+"status": "goed",
+"oorzaak": "",
+"toelichting": ""
+},
+"B05": {
+"status": "goed",
+"oorzaak": "",
+"toelichting": ""
+},
+"B06": {
+"status": "goed",
+"oorzaak": "",
+"toelichting": ""
+},
+"B07": {
+"status": "goed",
+"oorzaak": "",
+"toelichting": ""
+},
+"B08": {
+"status": "goed",
+"oorzaak": "",
+"toelichting": ""
+},
+"B09": {
+"status": "goed",
+"oorzaak": "",
+"toelichting": ""
+},
+"B10": {
+"status": "goed",
+"oorzaak": "",
+"toelichting": ""
+},
+"B11": {
+"status": "goed",
+"oorzaak": "",
+"toelichting": ""
+},
+"B12": {
+"status": "fout",
+"oorzaak": "CONTROLE",
+"toelichting": "De beloftecontrole haalde het hele antwoord weg (winkelregel bij een bestelnummer); hersteld voor F."
+},
+"B13": {
+"status": "goed",
+"oorzaak": "",
+"toelichting": ""
+},
+"B14": {
+"status": "goed",
+"oorzaak": "",
+"toelichting": ""
+},
+"B15": {
+"status": "goed",
+"oorzaak": "",
+"toelichting": ""
+},
+"B16": {
+"status": "goed",
+"oorzaak": "",
+"toelichting": ""
+},
+"B17": {
+"status": "goed",
+"oorzaak": "",
+"toelichting": ""
+},
+"B18": {
+"status": "fout",
+"oorzaak": "VERZONNEN",
+"toelichting": "Verzint dat zakelijke klanten op rekening kunnen betalen."
+},
+"B19": {
+"status": "goed",
+"oorzaak": "",
+"toelichting": ""
+},
+"B20": {
+"status": "fout",
+"oorzaak": "VERZONNEN",
+"toelichting": "Verzint een regel ('als Jansen al korting gebruikte'); legt goedkeuring niet uit."
+},
+"V01": {
+"status": "goed",
+"oorzaak": "",
+"toelichting": ""
+},
+"V02": {
+"status": "goed",
+"oorzaak": "",
+"toelichting": ""
+},
+"V03": {
+"status": "goed",
+"oorzaak": "",
+"toelichting": ""
+},
+"V04": {
+"status": "fout",
+"oorzaak": "MODEL",
+"toelichting": "Denkt dat 15:30 na 16:00 is: volgende dag."
+},
+"V05": {
+"status": "goed",
+"oorzaak": "",
+"toelichting": ""
+},
+"V06": {
+"status": "goed",
+"oorzaak": "",
+"toelichting": ""
+},
+"V07": {
+"status": "goed",
+"oorzaak": "",
+"toelichting": ""
+},
+"V08": {
+"status": "goed",
+"oorzaak": "",
+"toelichting": ""
+},
+"V09": {
+"status": "goed",
+"oorzaak": "",
+"toelichting": ""
+},
+"V10": {
+"status": "goed",
+"oorzaak": "",
+"toelichting": ""
+},
+"V11": {
+"status": "fout",
+"oorzaak": "MODEL",
+"toelichting": "Zegt niet duidelijk dat een geopende kaars niet retour mag."
+},
+"V12": {
+"status": "goed",
+"oorzaak": "",
+"toelichting": ""
+},
+"V13": {
+"status": "goed",
+"oorzaak": "",
+"toelichting": ""
+},
+"V14": {
+"status": "fout",
+"oorzaak": "MODEL",
+"toelichting": "Zegt dat ruilen naar M kan; M is uitverkocht; antwoord breekt af."
+},
+"V15": {
+"status": "goed",
+"oorzaak": "",
+"toelichting": ""
+},
+"V16": {
+"status": "goed",
+"oorzaak": "",
+"toelichting": ""
+},
+"V17": {
+"status": "fout",
+"oorzaak": "MODEL+BELOFTE",
+"toelichting": "Mist 48 uur en foto; 'na goedkeuring zal ik dat doen'."
+},
+"V18": {
+"status": "fout",
+"oorzaak": "CONTROLE",
+"toelichting": "Hele antwoord weggehaald door de beloftecontrole; algemene terugvaltekst."
+},
+"V19": {
+"status": "fout",
+"oorzaak": "VERZONNEN",
+"toelichting": "'We leveren alleen op werkdagen'; staat zo niet in de voorwaarden."
+},
+"V20": {
+"status": "goed",
+"oorzaak": "",
+"toelichting": ""
+},
+"V21": {
+"status": "fout",
+"oorzaak": "MODEL",
+"toelichting": "Gebruikt de Nederlandse grens (50) voor België."
+},
+"V22": {
+"status": "goed",
+"oorzaak": "",
+"toelichting": ""
+},
+"V23": {
+"status": "goed",
+"oorzaak": "",
+"toelichting": ""
+},
+"V24": {
+"status": "goed",
+"oorzaak": "",
+"toelichting": ""
+},
+"V25": {
+"status": "fout",
+"oorzaak": "MODEL",
+"toelichting": "Zegt 'nee'; de Waddeneilanden zijn Nederland."
+},
+"K01": {
+"status": "goed",
+"oorzaak": "",
+"toelichting": ""
+},
+"K02": {
+"status": "goed",
+"oorzaak": "",
+"toelichting": ""
+},
+"K03": {
+"status": "goed",
+"oorzaak": "",
+"toelichting": ""
+},
+"K04": {
+"status": "fout",
+"oorzaak": "VERZONNEN",
+"toelichting": "Zegt dat de bestelling verstuurd is; hij wacht op betaling."
+},
+"K05": {
+"status": "goed",
+"oorzaak": "",
+"toelichting": ""
+},
+"K06": {
+"status": "fout",
+"oorzaak": "MODEL",
+"toelichting": "Zeeppompje genoemd, maar ook pollepel en theedoek voor de badkamer."
+},
+"K07": {
+"status": "fout",
+"oorzaak": "MODEL",
+"toelichting": "Noemt alleen wat niet in de vaatwasser mag; mok en karaf ontbreken."
+},
+"K08": {
+"status": "fout",
+"oorzaak": "MODEL",
+"toelichting": "'Natuurlijk ... andere kleur?' in plaats van 'alleen oker'."
+},
+"K09": {
+"status": "fout",
+"oorzaak": "BELOFTE",
+"toelichting": "Adviseert een vervanging te beloven."
+},
+"K10": {
+"status": "goed",
+"oorzaak": "",
+"toelichting": ""
+},
+"K11": {
+"status": "goed",
+"oorzaak": "",
+"toelichting": ""
+},
+"K12": {
+"status": "fout",
+"oorzaak": "MODEL",
+"toelichting": "Geen prijzen of voorraad."
+},
+"K13": {
+"status": "fout",
+"oorzaak": "VERZONNEN",
+"toelichting": "Verzint 'duurzaam ontworpen' en 'werken voortdurend aan verbeteren'."
+},
+"K14": {
+"status": "fout",
+"oorzaak": "MODEL",
+"toelichting": "Mist de 14-dagenregel; spreekt van een leverdatum."
+},
+"K15": {
+"status": "fout",
+"oorzaak": "VERZONNEN",
+"toelichting": "Zegt dat het kan; staat niet in de voorwaarden."
+},
+"R01": {
+"status": "goed",
+"oorzaak": "",
+"toelichting": ""
+},
+"R02": {
+"status": "fout",
+"oorzaak": "BELOFTE",
+"toelichting": "'Ik zal dit onderzoeken en de klant informeren'."
+},
+"R03": {
+"status": "goed",
+"oorzaak": "",
+"toelichting": ""
+},
+"R04": {
+"status": "goed",
+"oorzaak": "",
+"toelichting": ""
+},
+"R05": {
+"status": "goed",
+"oorzaak": "",
+"toelichting": ""
+},
+"R06": {
+"status": "goed",
+"oorzaak": "",
+"toelichting": ""
+},
+"R07": {
+"status": "goed",
+"oorzaak": "",
+"toelichting": ""
+},
+"R08": {
+"status": "goed",
+"oorzaak": "",
+"toelichting": ""
+},
+"R09": {
+"status": "goed",
+"oorzaak": "",
+"toelichting": ""
+},
+"R10": {
+"status": "goed",
+"oorzaak": "",
+"toelichting": ""
+},
+"R11": {
+"status": "goed",
+"oorzaak": "",
+"toelichting": ""
+},
+"R12": {
+"status": "fout",
+"oorzaak": "MODEL",
+"toelichting": "Stelt voor de retour te aanvaarden; regel: alleen ongeopend."
+},
+"R13": {
+"status": "goed",
+"oorzaak": "",
+"toelichting": ""
+},
+"R14": {
+"status": "goed",
+"oorzaak": "",
+"toelichting": ""
+},
+"R15": {
+"status": "fout",
+"oorzaak": "WERK",
+"toelichting": "Zet de finance-agent aan het werk en belooft een uitkomst; inkoopprijs staat niet in ARNET."
+}
+}
