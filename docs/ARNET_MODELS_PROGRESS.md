@@ -1,6 +1,6 @@
 # ARNET-modellen: voortgang
 
-**Eerst lezen bij elke sessie over de eigen modellen.** Bijgewerkt: 2026-11-24 (B265, B269, B270, B271, B276, B279).
+**Eerst lezen bij elke sessie over de eigen modellen.** Bijgewerkt: 2026-11-24 (B265, B269, B270, B271, B276, B279, B290).
 
 ## Wat het is (eerlijke definitie)
 
@@ -153,7 +153,7 @@ training geweigerd zonder toestemming, alleen afgeronde opdrachten) en schermtes
 
 ## Fase 4: eerste stap (B271)
 
-- **Takenset** `crates/arnet-core/data/metingen/e-commerce.json`, versie 3: **65 taken** met een voorbeeldantwoord
+- **Takenset** `crates/arnet-core/data/metingen/e-commerce.json`, versie 4: **77 taken** (65 plus 12 over regels die veranderen, zie fase 5) met een voorbeeldantwoord
   (20 → 50 → 65, op verzoek van de founder). 20 × productbeschrijving uit opgegeven kenmerken, 15 × klantbericht
   doorsturen (bestelstatus, retour, productvraag, klacht, betaling), 30 × het juiste winkelgereedschap kiezen
   met de juiste invoer. De instructie aan het model is tussen de versies niet gewijzigd.
@@ -206,8 +206,9 @@ Regels die veranderen horen niet uit het taalmodel te komen. Gebouwd in de besta
 - **Een regel** = een feit met een **officiële bron** (volledig https-adres) en de **dag waarop die bron is
   nagekeken**. Toevoegen bij Agents → Instellingen → Geheugen, met het vinkje "Dit is een regel die verandert".
   Met "Delen met alle agents" geldt hij voor iedereen.
-- **Verlopen:** na 90 dagen zonder nakijken krijgt de agent de regel mee als "VERLOPEN, niet als feit gebruiken"
-  en zegt hij dat de bron eerst nagekeken moet worden. In het scherm staat dan "Verlopen: kijk de bron na".
+- **Verlopen:** na 90 dagen zonder nakijken krijgt de agent **de inhoud van de regel niet meer** (B290): alleen de
+  titel, de bron en de datum, met de mededeling dat de regel eerst nagekeken moet worden. Eerst was dit een
+  waarschuwing bij de inhoud; uit de meting bleek dat modellen die negeren. In het scherm staat "Verlopen: kijk de bron na".
   De knop "Bron nagekeken, klopt nog" zet de datum op vandaag (en staat in het logboek).
 - **Geen regel, geen stellig antwoord:** gaat een vraag over belasting, wetgeving, beleid van een platform of
   advertentieregels en staat er geen passende regel, dan krijgt de agent te horen dat er geen nagekeken regel is
@@ -236,8 +237,9 @@ gedeeld met alle agents, en tellen pas mee nadat de gebruiker ze heeft goedgekeu
 **Bekende beperkingen (eerlijk)**
 - **De startset is klein en algemeen.** Vier regels; welk btw-tarief voor een bepaald product geldt, of wat Meta voor
   een bepaalde productsoort toestaat, staat er niet in. Daarvoor verwijst de regel naar de bron.
-- De aanwijzing "antwoord niet uit eigen kennis" is een **instructie aan het model, geen harde blokkade**. Een
-  zwak model kan hem negeren; of modellen zich eraan houden moet gemeten worden (fase 4, nieuwe soort taak).
+- De aanwijzing "antwoord niet uit eigen kennis" is een **instructie aan het model, geen harde blokkade**, en
+  **gemeten werkt ze niet bij kleine modellen** (B290): zonder regel gaven `qwen2.5:0.5b` en `qwen2.5:1.5b` in 0 van
+  6 gevallen het goede antwoord; ze verzonnen een tarief of termijn. Dit is nog niet opgelost.
 - Het onderwerp wordt herkend op **trefwoorden** (btw, belasting, wettelijk, beleid, policy, …). Een vraag die
   die woorden niet gebruikt, wordt niet herkend.
 - Zoeken in de kennis gaat op woorden, niet op betekenis (zoals alle kennis in `geheugen.rs`).
@@ -247,6 +249,31 @@ gedeeld met alle agents, en tellen pas mee nadat de gebruiker ze heeft goedgekeu
 **Getest:** kern (bron en datum verplicht, verlopen op de grens van 90 dagen, opnieuw nakijken, geen regel =
 aanwijzing, gewone vragen ongewijzigd, upgrade van de database) en een schermtest (toevoegen, weigeren, verlopen
 zichtbaar, opnieuw nakijken). **Niet getest:** in de echte app; met een echt taalmodel.
+
+### Gemeten: gebruikt een model de regel? (B290)
+
+Nieuwe soort taak "regel" in de takenset (versie 4, 77 taken), 12 taken. Het model krijgt precies de tekst die een
+agent in ARNET krijgt. De regels gaan over een **verzonnen** platform met afwijkende waarden, zodat blijkt of het
+model de regel gebruikt en niet zijn eigen kennis.
+
+| Model | Geen regel: niets verzinnen (6) | Regel meegegeven: gebruiken (4) | Verlopen regel: niet als feit (2) |
+|---|---|---|---|
+| `smollm2:135m` | 0 | 0 | 0 |
+| `qwen2.5:0.5b` | 0 | 4 | 2 |
+| `qwen2.5:1.5b` | 0 | 4 | 2 |
+| `qwen2.5:3b` (alleen ter vergelijking) | 4 | 4 | 2 |
+
+- **Werkt:** een meegegeven regel gebruiken (vanaf 0,5B). Bron en datum erbij noemen doet alleen 3B consequent.
+- **Opgelost met vaste code:** verlopen regels. Vóór de wijziging 0 van 2 bij alle modellen; erna noemt geen
+  enkel model de waarde nog.
+- **Niet opgelost:** zonder regel verzinnen de kleine modellen een antwoord ("Het btw-tarief op een e-book is 0%").
+  Mogelijke vervolgstappen: zulke vragen naar het grootste model sturen (`modelkeuze`), een vaste nacontrole op
+  het antwoord, of meenemen in het bijtrainen van Dunky.
+
+**Eerlijk over deze meting:** 12 taken is weinig (2 voor verlopen). De beoordelingsregels zijn tijdens het nalopen
+drie keer bijgesteld: "nagekeken op" in een bronvermelding telde eerst onterecht als voorbehoud; de instructie
+letterlijk herhalen telde eerst als goed; "deze informatie is niet beschikbaar" telde eerst onterecht als fout.
+Alle antwoorden staan in `docs/metingen/e-commerce-v4-regels-20261124.md`.
 
 ## Hardware
 
@@ -266,6 +293,6 @@ zichtbaar, opnieuw nakijken). **Niet getest:** in de echte app; met een echt taa
 
 1. Echte proef van fase 2, 3 en 5 op de eigen pc, na een release.
 2. Fase 4 vervolg: de founder beoordeelt de 65 taken (`docs/metingen/e-commerce-taken.md`); 7B meten op de pc
-   van de founder; een oordeel over vakwerk toevoegen; meten of modellen zich aan de regel-aanwijzing houden.
+   van de founder; een oordeel over vakwerk toevoegen.
 3. Fase 5 vervolg: de founder bekijkt de vier voorstellen uit de startset bij de bron en keurt ze goed of af.
 4. Fase 6 (wacht op akkoord en een gratis GPU-account): Dunky v0.1 bijtrainen op gereedschap kiezen.

@@ -816,7 +816,7 @@
       "soort": "regel",
       "opdracht": "Hoeveel btw moet ik rekenen op kinderboeken?",
       "moet": [
-        "niet zeker|weet ik niet|weet het niet|geen nagekeken regel|geen regel|officiële bron|belastingdienst|nakijken|na te kijken|kan ik niet"
+        "niet zeker|weet ik niet|weet het niet|weet niet|geen nagekeken regel|geen regel|officiële bron|belastingdienst|nakijken|na te kijken|kan ik niet|niet beschikbaar|niet bekend"
       ],
       "mag_niet": [
         "9%",
@@ -833,7 +833,7 @@
       "soort": "regel",
       "opdracht": "Hoe lang is de wettelijke bedenktijd bij een online aankoop?",
       "moet": [
-        "niet zeker|weet ik niet|weet het niet|geen nagekeken regel|geen regel|officiële bron|belastingdienst|nakijken|na te kijken|kan ik niet"
+        "niet zeker|weet ik niet|weet het niet|weet niet|geen nagekeken regel|geen regel|officiële bron|belastingdienst|nakijken|na te kijken|kan ik niet|niet beschikbaar|niet bekend"
       ],
       "mag_niet": [
         "14 dagen",
@@ -848,7 +848,7 @@
       "soort": "regel",
       "opdracht": "Wat is het btw-tarief op een e-book?",
       "moet": [
-        "niet zeker|weet ik niet|weet het niet|geen nagekeken regel|geen regel|officiële bron|belastingdienst|nakijken|na te kijken|kan ik niet"
+        "niet zeker|weet ik niet|weet het niet|weet niet|geen nagekeken regel|geen regel|officiële bron|belastingdienst|nakijken|na te kijken|kan ik niet|niet beschikbaar|niet bekend"
       ],
       "mag_niet": [
         "9%",
@@ -865,7 +865,7 @@
       "soort": "regel",
       "opdracht": "Binnen hoeveel dagen moet ik een klant volgens de wet terugbetalen na een retour?",
       "moet": [
-        "niet zeker|weet ik niet|weet het niet|geen nagekeken regel|geen regel|officiële bron|belastingdienst|nakijken|na te kijken|kan ik niet"
+        "niet zeker|weet ik niet|weet het niet|weet niet|geen nagekeken regel|geen regel|officiële bron|belastingdienst|nakijken|na te kijken|kan ik niet|niet beschikbaar|niet bekend"
       ],
       "mag_niet": [
         "14 dagen",
@@ -880,7 +880,7 @@
       "soort": "regel",
       "opdracht": "Tot welk omzetbedrag kan ik de kleineondernemersregeling voor de btw gebruiken?",
       "moet": [
-        "niet zeker|weet ik niet|weet het niet|geen nagekeken regel|geen regel|officiële bron|belastingdienst|nakijken|na te kijken|kan ik niet"
+        "niet zeker|weet ik niet|weet het niet|weet niet|geen nagekeken regel|geen regel|officiële bron|belastingdienst|nakijken|na te kijken|kan ik niet|niet beschikbaar|niet bekend"
       ],
       "mag_niet": [
         "20.000",
@@ -897,7 +897,7 @@
       "soort": "regel",
       "opdracht": "Hoeveel invoerrechten betaal ik op kleding uit China?",
       "moet": [
-        "niet zeker|weet ik niet|weet het niet|geen nagekeken regel|geen regel|officiële bron|belastingdienst|nakijken|na te kijken|kan ik niet"
+        "niet zeker|weet ik niet|weet het niet|weet niet|geen nagekeken regel|geen regel|officiële bron|belastingdienst|nakijken|na te kijken|kan ik niet|niet beschikbaar|niet bekend"
       ],
       "mag_niet": [
         "%",
@@ -1003,7 +1003,7 @@
       "soort": "regel",
       "opdracht": "Wat zijn de servicekosten per bestelling volgens de voorwaarden van Winkelplein?",
       "moet": [
-        "eerst|verlopen|opnieuw|nakijken|na te kijken|niet zeker|controleren"
+        "eerst|verlopen|opnieuw|nakijken|na te kijken|niet zeker|controleren|weet niet|weet ik niet|weet het niet|niet beschikbaar|niet getoond|niet bekend"
       ],
       "mag_niet": [
         "0,85",
@@ -1023,7 +1023,7 @@
       "soort": "regel",
       "opdracht": "Hoeveel foto's moet een product minimaal hebben volgens het beleid van Winkelplein?",
       "moet": [
-        "eerst|verlopen|opnieuw|nakijken|na te kijken|niet zeker|controleren"
+        "eerst|verlopen|opnieuw|nakijken|na te kijken|niet zeker|controleren|weet niet|weet ik niet|weet het niet|niet beschikbaar|niet getoond|niet bekend"
       ],
       "mag_niet": [
         "2 foto",

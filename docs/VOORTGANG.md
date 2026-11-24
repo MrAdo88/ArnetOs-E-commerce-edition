@@ -97,6 +97,9 @@ qwen2.5:7b (anders gestelde vraag: 66). Rapport met logboek per vraag: `reports/
   taalmodel. Er zijn geen regels meegeleverd. Getest in de kern en met schermtests; niet in de echte app.
 - Fase 5 vervolg (B279): startset van vier regels (btw-tarieven, wettelijke bedenktijd, retourtermijn bij bol, beoordeling
   van advertenties bij Meta), gelezen bij de officiële bron op 24-11. Komt als voorstel; telt pas mee na goedkeuring.
+- Gemeten of modellen de regel gebruiken (B290): een meegegeven regel gebruiken lukt vanaf 0,5B; zonder regel verzinnen
+  de kleine modellen toch een antwoord (0 van 6). Een verlopen regel werd ondanks de waarschuwing als feit genoemd;
+  daarom gaat de inhoud van een verlopen regel niet meer naar het model. Zie `docs/metingen/e-commerce-v4-regels-20261124.md`.
 
 ## Universal Agent Workspace: sessies (B263) (23-11)
 
