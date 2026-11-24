@@ -16,6 +16,18 @@ Legenda: ✅ klaar · 🔄 bezig · ⏳ nog niet gestart · ⛔ geblokkeerd
 | 9 | Software per editie | 🔄 software-inventaris ✅ (`docs/SOFTWARE-INVENTARIS.md`) · 9A gratis extra programma's + aanbevolen apps ✅ (Education installatie-getest; Media gebouwd) |
 | 10 | Growth Commander (zichtbaarheid en groei) | 🔄 10.1 MVP, adviseursstand ✅ (`docs/GROWTH-COMMANDER.md`) · 10.2 content en plaatsen (YouTube) ✅ code, echte plaatsing wacht op Google Cloud-project · 10.3 meten (GA4, Search Console) en Meta pauzeren met stop-loss ✅ code, echte koppeling wacht op sleutels · 10.4 experimenten, trendradar, geplande analyses en Adviseur/Geassisteerd/Autopilot ✅ code, autopilot-upload wacht op YouTube-koppeling · 10.5 TikTok en Pinterest plaatsen, groeigeheugen, playbooks ✅ code (echte plaatsing wacht op de apps van de founder; Google Ads uitgesteld) |
 
+## Chat zoals ChatGPT en Claude (B280) (24-11)
+
+- ✅ Antwoorden verschijnen woord voor woord, met een knipperende cursor.
+- ✅ Plusknop in het invoervak: Foto's uploaden (ARIA bekijkt ze met een AI die beelden kan zien), Bestanden uploaden, Plugins.
+- ✅ Microfoon rechts in het invoervak: zet het doorlopende gesprek met ARIA aan of uit.
+- ⏳ Founder: foto's testen met een AI die beelden kan zien (bijv. Ollama gemma3 of llava, of Claude/OpenAI).
+- ✅ ARIA voert opdrachten echt uit (B282): website openen, op Google zoeken, programma starten, scherm openen, bestand zoeken; ook meerdere stappen na elkaar. Lukt iets niet, dan zegt ze dat.
+- ✅ "Gelukt/Done" blijft niet meer vast onderaan het gesprek (B281).
+- ✅ Rechterbalk: "Wat ARIA voor je heeft" met kaarten om door te bladeren (weer, nieuws, kladblok, links, documenten) in plaats van "Mijn AI Team" (B284).
+- ✅ Sessielijst: dunne regels met een menu (⋯); je gesprek blijft open als je naar een andere pagina gaat en terugkomt (B283).
+- ⏳ Blender echt besturen (iets laten maken) vraagt een eigen koppeling met Blender: volgende stap.
+
 ## ARIA: ArnetOS-broncode, bestanden aanmaken, hardware-detectie, browsen en webshop (B277) (24-11)
 
 - ✅ **ArnetOS eigen broncode (`arnet_broncode.rs`):** automatische herkenning (of instelbaar bij Instellingen → AI & Agents → ARIA-acties → ArnetOS-broncodemap). ARIA krijgt automatisch software-awareness mee in het gesprek en ondersteunt status, bestandenlijst, lezen, zoeken, git-diff, direct aanpassen na goedkeuring (`vervang in arnetos bestand <pad> "<oud>" door "<nieuw>"` met exacte diff, automatische back-up en 1-klik **Ongedaan maken** in de chat), back-ups bekijken/terugzetten en vaste tests draaien (`draai arnetos tests`, `test arnetos ui`, met bevestiging; ook als `arnet.*` tools in `werk.rs`). Sleutelbestanden en `.github/workflows` blijven geblokkeerd.

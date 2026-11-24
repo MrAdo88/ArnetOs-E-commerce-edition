@@ -83,7 +83,7 @@ describe("ARIA chat: geen dubbele teksten, bijlopen en overzichtelijke rapporten
       render(<App backend={backend} />);
       // B263: de chat staat op het dashboard; daar open je een sessie in de lijst.
       const ws = within(await screen.findByRole("region", { name: "Werkplek met ARIA" }));
-      fireEvent.click(await ws.findByRole("button", { name: /Marktrapport/ }));
+      fireEvent.click(await ws.findByRole("button", { name: /^Marktrapport/ }));
       await screen.findByText("Marketing wacht even op bevestiging.");
 
       // Polling moet doorlopen omdat reported < 2, ook al is state COMPLETED en bestaat bericht #3.

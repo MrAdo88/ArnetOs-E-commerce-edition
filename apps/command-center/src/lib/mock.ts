@@ -7353,7 +7353,15 @@ export function createMockBackend(
     // Bijlagen (B263): de demo leest alleen tekstbestanden; PDF, Word en Excel leest de echte app.
     async assistantAttach(name, data) {
       const ext = (name.split(".").pop() ?? "").toLowerCase();
-      if (["png", "jpg", "jpeg", "gif", "webp", "bmp", "heic"].includes(ext)) throw "Afbeeldingen kan ARNET nog niet aan de AI geven. Voeg tekst, PDF, Word (.docx), Excel (.xlsx) of CSV toe";
+      // B280: een foto gaat als (door de app omgezette) PNG mee, als beeld; nooit als tekst.
+      if (ext === "png") {
+        const head = atob(data.slice(0, 12));
+        if (!head.startsWith("\x89PNG")) throw "Dit is geen geldige PNG-afbeelding";
+        const a = { id: ++attachmentSeq, conversation_id: null, message_id: null, name: name.slice(0, 120), kind: "afbeelding", text: "", chars: 0, truncated: false };
+        convAttachments.push(a);
+        return { id: a.id, message_id: null, name: a.name, kind: a.kind, chars: 0, truncated: false, warnings: [] };
+      }
+      if (["jpg", "jpeg", "gif", "webp", "bmp", "heic"].includes(ext)) throw "Een foto gaat als PNG mee; ARNET zet hem zelf om. Kies hem via + → Foto's uploaden";
       if (!["txt", "md", "markdown", "csv", "tsv", "pdf", "docx", "xlsx"].includes(ext)) throw "Als bijlage leest ARNET tekst, PDF, Word (.docx), Excel (.xlsx) en CSV; dit soort bestand niet";
       if (!["txt", "md", "markdown", "csv", "tsv"].includes(ext)) throw "In de demo worden alleen tekstbestanden (txt, md, csv) gelezen; PDF, Word en Excel leest de app op je computer";
       const bin = atob(data);
