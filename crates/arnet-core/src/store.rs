@@ -97,7 +97,7 @@ pub struct Settings {
     /// ARNET-modellen fase 3: mogen afgeschermde werkverslagen van deze gebruiker in een trainingsbestand
     /// (`werkverslag::export_training`)? Standaard uit; zonder dit wordt er niets voor training klaargezet.
     pub training_toestemming: bool,
-    /// Leerbank deel B (B288): mag ARNET opgeschoonde opdrachten klaarzetten om te delen met de leerbank?
+    /// Leerbank deel B (B289): mag ARNET opgeschoonde opdrachten klaarzetten om te delen met de leerbank?
     /// Standaard uit, en los van `training_toestemming`. In deze versie wordt er niets verstuurd.
     pub leerbank_delen: bool,
     pub ai_rol_klein: String,

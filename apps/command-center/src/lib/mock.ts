@@ -1631,7 +1631,7 @@ export function createMockBackend(
   const workSteps = new Map<number, WorkStep[]>();
   const workRatings = new Map<number, WorkRating>();
   let leerbank: LeerbankBijdrage[] = [];
-  // B288, zelfde regels als leerbank.rs (vereenvoudigd): bekende patronen wegstrepen, bij twijfel niet.
+  // B289, zelfde regels als leerbank.rs (vereenvoudigd): bekende patronen wegstrepen, bij twijfel niet.
   const leerbankSchoon = (t: string): string => {
     const uit = t
       .replace(/[a-z0-9._%+-]+@[a-z0-9.-]+\.[a-z]{2,}/gi, "••••")
@@ -4542,7 +4542,7 @@ export function createMockBackend(
       const r = workRatings.get(id);
       return r ? { ...r } : null;
     },
-    // B288: alleen lokaal; de demo verstuurt net als de app niets.
+    // B289: alleen lokaal; de demo verstuurt net als de app niets.
     async leerbankOverzicht() {
       return { aan: !!settings.leerbank_delen, versturen_bestaat: false, bijdragen: leerbank.map((b) => ({ ...b })) };
     },

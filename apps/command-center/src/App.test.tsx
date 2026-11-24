@@ -2731,7 +2731,7 @@ describe("Command Center", () => {
     await waitFor(async () => expect((await backend.getSettings()).training_toestemming).toBe(true));
   });
 
-  it("B288: bijdragen aan de leerbank staat standaard uit; aan = opgeschoond klaarzetten, bekijken, weghouden; uit = alles gewist; er wordt niets verstuurd", async () => {
+  it("B289: bijdragen aan de leerbank staat standaard uit; aan = opgeschoond klaarzetten, bekijken, weghouden; uit = alles gewist; er wordt niets verstuurd", async () => {
     const backend = createMockBackend();
     await backend.workCreate({ agent_id: "finance", title: "Weekcijfers voor klant in 1234 AB", description: "Zoek de verkoop van deze week op", required_outputs: "", acceptance_criteria: "", priority: 2 });
     await backend.workCreate({ agent_id: "finance", title: "Brief t.a.v. de directie", description: "Schrijf een nette brief", required_outputs: "", acceptance_criteria: "", priority: 2 });

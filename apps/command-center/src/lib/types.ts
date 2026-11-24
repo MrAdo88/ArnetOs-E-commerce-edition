@@ -12,7 +12,7 @@ export interface Settings {
   ai_local_only?: boolean;
   /** ARNET-modellen fase 3: mogen afgeschermde werkverslagen in een trainingsbestand? Standaard uit. */
   training_toestemming?: boolean;
-  /** Leerbank deel B (B288): opgeschoonde opdrachten klaarzetten om te delen; standaard uit. Er wordt nog niets verstuurd. */
+  /** Leerbank deel B (B289): opgeschoonde opdrachten klaarzetten om te delen; standaard uit. Er wordt nog niets verstuurd. */
   leerbank_delen?: boolean;
   /** Lokaal (Ollama-)model per rol voor modelkeuze "auto": klein = Dunky, midden = The Mule, groot = Dark Horse. Leeg = ARNET kiest zelf. */
   ai_rol_klein?: string;
@@ -2152,7 +2152,7 @@ export interface WorkStep {
   model: string;
 }
 
-/** Een opgeschoonde bijdrage in de lokale lijst van de leerbank (B288, arnet-core/leerbank.rs). */
+/** Een opgeschoonde bijdrage in de lokale lijst van de leerbank (B289, arnet-core/leerbank.rs). */
 export interface LeerbankBijdrage {
   id: number;
   work_id: number;

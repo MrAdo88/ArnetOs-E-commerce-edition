@@ -1099,7 +1099,7 @@ fn work_rating(id: i64) -> Result<Option<arnet_core::werk::Rating>, String> {
     arnet_core::werk::rating(&conn()?, id)
 }
 
-/// Leerbank deel B stap 1 (B288): toestemming en opschonen, alleen op deze computer. Er wordt niets verstuurd.
+/// Leerbank deel B stap 1 (B289): toestemming en opschonen, alleen op deze computer. Er wordt niets verstuurd.
 #[tauri::command]
 fn leerbank_overzicht() -> Result<arnet_core::leerbank::Overzicht, String> {
     let p = paths()?;

@@ -3,7 +3,7 @@
 Doel van de founder: één plek waar alles wordt bewaard waarvan ARNET Brain, ARIA en de agents kunnen
 leren, zodat verbeteringen bij alle gebruikers terechtkomen.
 
-Stand (24-11-2026, B287 en B288): de leerbank bestond **deels**. Alles wat lokaal nodig is staat nu vast (deel A),
+Stand (24-11-2026, B287 en B289): de leerbank bestond **deels**. Alles wat lokaal nodig is staat nu vast (deel A),
 en de toestemming met het opschoonfilter is er (deel B, stap 1, alleen lokaal). Alles waarbij gegevens de
 computer verlaten is **niet gebouwd**; onderaan staat het voorstel.
 
@@ -51,7 +51,7 @@ Eerlijk over de grenzen:
 - Namen, adressen en bestelnummers worden nog niet herkend. Voor lokaal gebruik is dat geen probleem; vóór
   delen moet dat er wel zijn (zie deel B).
 
-## 2b. Deel B, stap 1: toestemming en opschonen, alleen lokaal (B288)
+## 2b. Deel B, stap 1: toestemming en opschonen, alleen lokaal (B289)
 
 Gebouwd na het akkoord van de founder. **Er wordt niets verstuurd**; `leerbank.rs` bevat geen netwerkcode
 (een test bewaakt dat).
@@ -81,6 +81,9 @@ Eerlijk over de grenzen van dit filter:
 - Het filter is niet getest op echte klantgegevens, alleen op voorbeelden in de tests.
 
 ## 3. Voorstel voor de rest van deel B (niet gebouwd; elk punt vraagt apart akkoord)
+
+Het uitgewerkte ontwerp van de centrale laag (tabel, toegangsregels, grenzen van het abonnement) staat in
+[`docs/LEERBANK-SUPABASE.md`](LEERBANK-SUPABASE.md).
 
 Uitgangspunten: budget nul, niets naar Supabase zonder uitdrukkelijk akkoord, en het privégeheugen van een
 gebruiker (winkel, voorkeuren, gesprekken) verlaat de computer nooit via de leerbank.

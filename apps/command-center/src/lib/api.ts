@@ -567,7 +567,7 @@ export interface Backend {
   /** Leerlogboek (B287): jouw oordeel over een afgeronde hoofdopdracht (1 = goed, -1 = niet goed) met korte toelichting. */
   workRate(id: number, rating: number, feedback: string): Promise<WorkRating>;
   workRating(id: number): Promise<WorkRating | null>;
-  /** Leerbank deel B stap 1 (B288): alleen lokaal; er wordt niets verstuurd. */
+  /** Leerbank deel B stap 1 (B289): alleen lokaal; er wordt niets verstuurd. */
   leerbankOverzicht(): Promise<LeerbankOverzicht>;
   /** Afgeronde opdrachten opschonen en klaarzetten. [klaar, afgekeurd door het filter]. */
   leerbankKlaarzetten(): Promise<[number, number]>;
