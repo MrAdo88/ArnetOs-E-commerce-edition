@@ -188,6 +188,28 @@ fn testwinkel_is_te_vullen() {
     assert_eq!(leren::list(&conn).unwrap().len(), 2);
 }
 
+/// B279: met de vraag zelf als zoekvraag vindt ARIA de juiste stukken uit de winkelvoorwaarden (zonder
+/// zoekmodel, dus op woorden). Met de hele opdrachttekst als zoekvraag vond ze ze eerder niet.
+#[test]
+fn aria_vindt_de_winkelvoorwaarden_bij_de_vraag() {
+    let d = tempfile::tempdir().unwrap();
+    let p = Paths { config_dir: d.path().join("c"), data_dir: d.path().join("d") };
+    let conn = crate::db::open_in_memory().unwrap();
+    vul(&conn, &p);
+    let s = instellingen("http://127.0.0.1:9", "test");
+    for (vraag, moet) in [
+        ("Wat zijn onze verzendkosten?", "4,95 euro, gratis vanaf 50 euro"),
+        ("Wie betaalt de retourkosten?", "De klant betaalt de retourkosten"),
+        ("Mag de bamboe snijplank in de vaatwasser?", "Niet in de vaatwasser"),
+        ("Welke betaalmethoden accepteren we?", "Klarna"),
+        ("Wanneer is de klantenservice bereikbaar?", "9:00 tot 17:00"),
+        ("Moet een klacht van 150 euro naar de eigenaar?", "Escalatie naar de eigenaar"),
+    ] {
+        let k = leren::context(&conn, &s, "ceo", vraag).unwrap();
+        assert!(k.contains(moet), "{vraag}: {k}");
+    }
+}
+
 /// De vragenronde tegen een echte lokale AI. Voorbeeld:
 /// `ARNET_VRAGEN_UIT=/pad/antwoorden.jsonl ARNET_VELD=vraag cargo test vragenronde -- --ignored --nocapture`
 /// Optioneel: `ARNET_IDS=P01,B03` (alleen deze), `ARNET_MODEL` (standaard qwen2.5:3b), `ARNET_OLLAMA`.
