@@ -109,6 +109,9 @@ pub struct Settings {
     pub proxy_url: String,
     /// Map met softwareprojecten voor het engineering-team (B64); leeg = ~/Projecten.
     pub projects_dir: String,
+    /// Lokale broncodemap van ArnetOS zelf (B245); leeg = automatisch herkennen.
+    #[serde(default)]
+    pub arnet_source_dir: String,
     /// Map voor de AI-modellen van de Creative Studio (B65); leeg = in de gegevensmap van ARNET.
     pub studio_models_dir: String,
     /// Map voor gemaakte afbeeldingen en video's; leeg = ~/Afbeeldingen/ARNET Studio.
@@ -286,6 +289,7 @@ impl Default for Settings {
             supabase_url: String::new(),
             proxy_url: String::new(),
             projects_dir: String::new(),
+            arnet_source_dir: String::new(),
             studio_models_dir: String::new(),
             studio_output_dir: String::new(),
             studio_low_memory: false,
@@ -533,6 +537,9 @@ impl Settings {
         if !self.projects_dir.trim().is_empty() && !std::path::Path::new(self.projects_dir.trim()).is_absolute() {
             return Err("Projectmap: geef een volledig pad, bijv. C:\\Users\\naam\\Projecten of /home/naam/Projecten".into());
         }
+        if !self.arnet_source_dir.trim().is_empty() && !std::path::Path::new(self.arnet_source_dir.trim()).is_absolute() {
+            return Err("ArnetOS-broncodemap: geef een volledig pad naar de lokale ArnetOS-repository".into());
+        }
         Ok(())
     }
 
@@ -592,6 +599,7 @@ impl Settings {
         let (old, new_url) = url_change(&self.ai_compat_url, &new.ai_compat_url);
         cmp("Eigen AI-adres", old, new_url);
         cmp("Projectmap", self.projects_dir.clone(), new.projects_dir.clone());
+        cmp("ArnetOS-broncodemap", self.arnet_source_dir.clone(), new.arnet_source_dir.clone());
         cmp("Modelmap Studio", self.studio_models_dir.clone(), new.studio_models_dir.clone());
         cmp("Uitvoermap Studio", self.studio_output_dir.clone(), new.studio_output_dir.clone());
         cmp("Studio zuinig met videogeheugen", onoff(self.studio_low_memory), onoff(new.studio_low_memory));

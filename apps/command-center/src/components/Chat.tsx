@@ -4,7 +4,7 @@ import { useApp } from "../App";
 import { errorText, type Backend } from "../lib/api";
 import type { AriaTargets, AssistantAttachment, AssistantConversation, AssistantMessage, AssistantTeamTask, AssistantView } from "../lib/types";
 import { classifyReply } from "../lib/ariaIntent";
-import { allowAndLaunch, ariaAnnounce, ariaSummary, confirmAction, contextFrom, mergeContext, openFoundFile, openWithProgram, parseAriaCommand, resumeIndex, runAriaSteps, undoMove, type AriaContext, type AriaResult, type AriaStep } from "../lib/ariaActies";
+import { allowAndLaunch, ariaAnnounce, ariaSummary, confirmAction, contextFrom, mergeContext, openFoundFile, openWithProgram, parseAriaCommand, resumeIndex, runAriaSteps, undoCodeEdit, undoMove, type AriaContext, type AriaResult, type AriaStep } from "../lib/ariaActies";
 import type { AriaItem } from "../lib/types";
 import { parseN8nDraftRequest } from "../lib/n8nDraft";
 import { PAGES } from "../lib/navigatie";
@@ -202,6 +202,7 @@ export function Chat({
   const [confirmed, setConfirmed] = useState<Record<string, boolean>>({});
   const [undone, setUndone] = useState<Record<string, boolean>>({});
   const [undoItems, setUndoItems] = useState<Record<string, AriaItem[]>>({});
+  const [undoCodeIds, setUndoCodeIds] = useState<Record<string, string>>({});
   const ariaCtx = useRef<AriaContext | null>(null);
   const targets = useRef<AriaTargets | null>(null);
   const pageRef = useRef(page);
@@ -953,6 +954,7 @@ export function Chat({
                               const res = await confirmAction(backend, r.confirm!);
                               setFileNote((n) => ({ ...n, [key]: res.message }));
                               if (res.undo) setUndoItems((u) => ({ ...u, [key]: res.undo! }));
+                              if (res.codeBackupId) setUndoCodeIds((u) => ({ ...u, [key]: res.codeBackupId! }));
                             }}
                           >
                             {t("aria.confirm")}
@@ -970,6 +972,39 @@ export function Chat({
                           >
                             {t("aria.undo")}
                           </button>
+                        )}
+                        {(r.codeBackupId ?? undoCodeIds[`${a.id}-${i}`]) && !undone[`${a.id}-${i}-code`] && (
+                          <button
+                            className="btn small ghost"
+                            onClick={async () => {
+                              const key = `${a.id}-${i}`;
+                              setUndone((c) => ({ ...c, [`${key}-code`]: true }));
+                              const res = await undoCodeEdit(backend, (r.codeBackupId ?? undoCodeIds[key])!);
+                              setFileNote((n) => ({ ...n, [key]: res.message }));
+                            }}
+                          >
+                            {t("aria.undo")}
+                          </button>
+                        )}
+                        {r.links && r.links.length > 0 && (
+                          <ul className="aria-files" aria-label="Links op deze pagina">
+                            {r.links.slice(0, 5).map((l, idx) => (
+                              <li key={l.url}>
+                                <span className="aria-file-name" title={l.url}>{idx + 1}. {l.text}</span>
+                                <button
+                                  className="btn small"
+                                  onClick={() => {
+                                    const step: AriaStep = { type: "followLink", index: idx, url: l.url, text: l.text };
+                                    const nextId = Date.now() + Math.random();
+                                    setActs((prev) => [...prev.slice(-5), { id: nextId, text: `Open link ${idx + 1}: ${l.text}`, results: null, steps: [step], running: true }]);
+                                    void executeSteps(nextId, [step], []);
+                                  }}
+                                >
+                                  {t("aria.openFile")}
+                                </button>
+                              </li>
+                            ))}
+                          </ul>
                         )}
                         {fileNote[`${a.id}-${i}`] && <span className="aria-file-note" role="status">{fileNote[`${a.id}-${i}`]}</span>}
                         {r.next && (

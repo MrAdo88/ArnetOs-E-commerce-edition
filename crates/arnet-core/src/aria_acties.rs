@@ -170,6 +170,43 @@ pub fn destination_url(id: &str, sub: Option<&str>, settings: &Settings) -> Resu
     Ok((url, site.name.to_string()))
 }
 
+/// Een vrij webadres (bijv. "nu.nl" of "https://tweakers.net/nieuws") veilig controleren voor ARIA.
+/// Alleen openbare http(s)-adressen: nooit lokale/privé-netwerkadressen, nooit inloggegevens in de URL,
+/// nooit file:// of javascript:. Geeft `(volledig_adres, domeinnaam)` terug.
+pub fn open_url(input: &str) -> Result<(String, String), String> {
+    let raw = input.trim().trim_matches(|c| matches!(c, '"' | '\'' | '<' | '>' | '.' | ',' | ';'));
+    if raw.is_empty() || raw.len() > 2_000 || raw.chars().any(|c| c.is_whitespace() || c.is_control()) {
+        return Err("Geef een geldig webadres (bijv. nu.nl of https://tweakers.net)".into());
+    }
+    let lower = raw.to_ascii_lowercase();
+    let candidate = if lower.starts_with("https://") || lower.starts_with("http://") {
+        raw.to_string()
+    } else if lower.contains("://") || lower.starts_with("javascript:") || lower.starts_with("data:") || lower.starts_with("file:") {
+        return Err("ARIA opent alleen http- en https-adressen".into());
+    } else {
+        let host_part = raw.split('/').next().unwrap_or("");
+        let valid_domain = host_part.contains('.')
+            && !host_part.starts_with('.')
+            && !host_part.ends_with('.')
+            && host_part.chars().all(|c| c.is_ascii_alphanumeric() || matches!(c, '.' | '-'));
+        if !valid_domain {
+            return Err("Dit lijkt geen geldig webadres (bijv. nu.nl of https://example.com)".into());
+        }
+        format!("https://{raw}")
+    };
+    let checked = crate::browser::check_url(&candidate)?;
+    crate::werk::check_web_target(&checked, false)?;
+    let host = crate::browser::host(&checked);
+    let host_l = host.to_ascii_lowercase();
+    let reserved_tld = [".example", ".invalid", ".localhost", ".test", ".local", ".internal", ".lan", ".home", ".arpa"]
+        .iter()
+        .any(|t| host_l.ends_with(t));
+    if host.is_empty() || !host.contains('.') || reserved_tld {
+        return Err("Dit is geen openbaar webadres".into());
+    }
+    Ok((checked, host))
+}
+
 #[derive(Clone, Debug, Serialize, PartialEq)]
 pub struct PageState {
     pub host: String,
@@ -905,5 +942,18 @@ mod tests {
             std::os::unix::fs::symlink(elders.path(), d.path().join("Downloads")).unwrap();
             assert_eq!(fallback_in(d.path(), &["Downloads"]), None, "een snelkoppeling naar elders telt niet");
         }
+    }
+
+    #[test]
+    fn vrije_urls_gecontroleerd_en_prive_netwerk_geweigerd() {
+        assert_eq!(open_url("nu.nl").unwrap(), ("https://nu.nl".into(), "nu.nl".into()));
+        assert_eq!(open_url("https://tweakers.net/nieuws").unwrap(), ("https://tweakers.net/nieuws".into(), "tweakers.net".into()));
+        assert!(open_url("http://127.0.0.1:8080").is_err(), "localhost geweigerd");
+        assert!(open_url("http://192.168.1.1/admin").is_err(), "privé-IP geweigerd");
+        assert!(open_url("http://localhost/test").is_err(), "localhost geweigerd");
+        assert!(open_url("file:///etc/passwd").is_err(), "file:// geweigerd");
+        assert!(open_url("javascript:alert(1)").is_err(), "javascript geweigerd");
+        assert!(open_url("https://user:pass@example.com").is_err(), "inlog in URL geweigerd");
+        assert!(open_url("geen url hier").is_err());
     }
 }
