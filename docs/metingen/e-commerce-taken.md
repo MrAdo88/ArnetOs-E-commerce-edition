@@ -1,6 +1,6 @@
-# Takenset e-commerce (versie 2, 50 taken)
+# Takenset e-commerce (versie 3, 65 taken)
 
-Opgesteld door Claude op 23-11-2026 (versie 2: uitgebreid van 20 naar 50 taken); nog niet beoordeeld door de founder en geen echte klanttaken. Niet gebruiken als bewijs van vakwerk voordat de set is nagekeken en uitgebreid tot 100+ echte taken.
+Opgesteld door Claude op 23- en 24-11-2026 (versie 3: 65 taken, waarvan 30 over gereedschap kiezen); nog niet beoordeeld door de founder en geen echte klanttaken. Niet gebruiken als bewijs van vakwerk voordat de set is nagekeken en uitgebreid tot 100+ echte taken.
 
 Nakijken: klopt de opdracht, is het voorbeeldantwoord goed genoeg, en ontbreekt er een soort taak die jij vaak hebt?
 
@@ -168,7 +168,7 @@ Nakijken: klopt de opdracht, is het voorbeeldantwoord goed genoeg, en ontbreekt 
 
 - Voorbeeldantwoord: retour
 
-## Het juiste gereedschap kiezen (15 taken)
+## Het juiste gereedschap kiezen (30 taken)
 
 **g01** Zet de prijs van product JAS-01 op 79,95.
 
@@ -229,3 +229,63 @@ Nakijken: klopt de opdracht, is het voorbeeldantwoord goed genoeg, en ontbreekt 
 **g15** Hoeveel moet ik ongeveer bijbestellen en van welke producten?
 
 - Voorbeeldantwoord: {"naam": "winkel.aanvullen", "invoer": {}}
+
+**g16** De prijs van FLES-750 moet omhoog naar 27,95.
+
+- Voorbeeldantwoord: {"naam": "winkel.prijs", "invoer": {"product": "FLES-750", "prijs": "27,95"}}
+
+**g17** Er liggen nog maar 3 stuks van RIEM-2M, zet dat goed in de winkel.
+
+- Voorbeeldantwoord: {"naam": "winkel.voorraad", "invoer": {"product": "RIEM-2M", "aantal": 3}}
+
+**g18** Zet het Notitieboek A5 weer online.
+
+- Voorbeeldantwoord: {"naam": "winkel.publiceren", "invoer": {"product": "Notitieboek A5", "publiceren": true}}
+
+**g19** Laat zien wat er deze week het meest verkocht is.
+
+- Voorbeeldantwoord: {"naam": "winkel.bestverkocht", "invoer": {"periode": "week"}}
+
+**g20** Van welke artikelen is de voorraad bijna op?
+
+- Voorbeeldantwoord: {"naam": "winkel.aanvullen", "invoer": {}}
+
+**g21** MUIS-BT gaat in de aanbieding voor 19,99.
+
+- Voorbeeldantwoord: {"naam": "winkel.prijs", "invoer": {"product": "MUIS-BT", "prijs": "19,99"}}
+
+**g22** Na de telling hebben we 120 stuks van DOEK-70.
+
+- Voorbeeldantwoord: {"naam": "winkel.voorraad", "invoer": {"product": "DOEK-70", "aantal": 120}}
+
+**g23** De Eiken snijplank mag niet meer zichtbaar zijn voor klanten.
+
+- Voorbeeldantwoord: {"naam": "winkel.publiceren", "invoer": {"product": "Eiken snijplank", "publiceren": false}}
+
+**g24** Wat verkocht er vandaag het best?
+
+- Voorbeeldantwoord: {"naam": "winkel.bestverkocht", "invoer": {"periode": "vandaag"}}
+
+**g25** Maak een bestellijst: wat moet ik inkopen om niet zonder te komen?
+
+- Voorbeeldantwoord: {"naam": "winkel.aanvullen", "invoer": {}}
+
+**g26** Pas de prijs van POT-20 aan: het wordt 12,50 in plaats van 14,95.
+
+- Voorbeeldantwoord: {"naam": "winkel.prijs", "invoer": {"product": "POT-20", "prijs": "12,50"}}
+
+**g27** SOK-39 is niet meer leverbaar, voorraad naar nul.
+
+- Voorbeeldantwoord: {"naam": "winkel.voorraad", "invoer": {"product": "SOK-39", "aantal": 0}}
+
+**g28** Publiceer de Babydeken lichtgrijs.
+
+- Voorbeeldantwoord: {"naam": "winkel.publiceren", "invoer": {"product": "Babydeken lichtgrijs", "publiceren": true}}
+
+**g29** Top van de maand: welke producten liepen het best?
+
+- Voorbeeldantwoord: {"naam": "winkel.bestverkocht", "invoer": {"periode": "maand"}}
+
+**g30** We hebben 8 stuks van BANK-10K teruggekregen en geteld: er liggen er nu 33. Werk de voorraad bij.
+
+- Voorbeeldantwoord: {"naam": "winkel.voorraad", "invoer": {"product": "BANK-10K", "aantal": 33}}
