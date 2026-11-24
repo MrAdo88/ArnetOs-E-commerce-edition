@@ -2053,9 +2053,10 @@ describe("Command Center", () => {
     // Startvraag met één klik; antwoord als ballon, eerlijk dat de demo geen AI heeft.
     fireEvent.click(chat.getByRole("button", { name: "Hoe ging de verkoop deze week?" }));
     // Streaming (B90): de eerste hele zin staat er al terwijl het antwoord nog komt.
+    // B276: het verschijnt woord voor woord; nooit meer dan de gecontroleerde eerste zin.
     const live = await chat.findByRole("status", { name: /schrijft$/ });
-    expect(live.textContent).toMatch(/^In de demo staan alleen voorbeeldbestellingen, dus ik geef je geen echte cijfers\.$/);
-    expect(await chat.findByText(/In de app reken ik je verkoop uit/)).toBeTruthy();
+    expect("In de demo staan alleen voorbeeldbestellingen, dus ik geef je geen echte cijfers.".startsWith(live.textContent ?? "")).toBe(true);
+    expect(await chat.findByText(/In de app reken ik je verkoop uit/, undefined, { timeout: 5000 })).toBeTruthy();
     expect(chat.queryByRole("status", { name: /schrijft$/ })).toBeNull();
     expect(chat.getByLabelText("Jij").querySelector("p")?.textContent).toBe("Hoe ging de verkoop deze week?");
     // Vervolgbericht in hetzelfde gesprek: een opdracht zet het team aan het werk.
@@ -2095,7 +2096,7 @@ describe("Command Center", () => {
     const box = rail.getByLabelText(/Bericht aan/) as HTMLTextAreaElement;
     fireEvent.change(box, { target: { value: "Hoe ging de verkoop?" } });
     fireEvent.keyDown(box, { key: "Enter" });
-    expect(await rail.findByText(/In de app reken ik je verkoop uit/)).toBeTruthy();
+    expect(await rail.findByText(/In de app reken ik je verkoop uit/, undefined, { timeout: 5000 })).toBeTruthy();
     // Nog een pagina: balk en gesprek blijven staan.
     nav("Facturen");
     expect(rail.getByLabelText("Jij").textContent).toBe("Hoe ging de verkoop?");

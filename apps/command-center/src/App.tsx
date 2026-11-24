@@ -121,6 +121,10 @@ interface AppState {
   /** B263: gesproken of getypte vraag van de rechterbalk voor de grote chat op het dashboard. */
   dashInbox: { text: string; nonce: number; voice?: boolean } | null;
   sendToDash: (text: string, voice: boolean) => void;
+  /** B276: de microfoonknop in het invoervak bedient het gesprek met ARIA in de balk (één spraakfunctie). */
+  mic: { on: boolean; available: boolean; request: number };
+  requestMic: () => void;
+  reportMic: (state: { on?: boolean; available?: boolean }) => void;
 }
 
 const AppContext = createContext<AppState | null>(null);
@@ -154,6 +158,13 @@ export function App({ backend = defaultBackend }: { backend?: Backend }) {
   const [railAgent, setRailAgent] = useState("aria");
   const [ariaCommand, setAriaCommand] = useState<{ text: string; nonce: number } | null>(null);
   const [dashInbox, setDashInbox] = useState<{ text: string; nonce: number; voice?: boolean } | null>(null);
+  const [mic, setMic] = useState({ on: false, available: false, request: 0 });
+  const requestMic = useCallback(() => setMic((m) => ({ ...m, request: m.request + 1 })), []);
+  const reportMic = useCallback(
+    (state: { on?: boolean; available?: boolean }) =>
+      setMic((m) => ((state.on ?? m.on) === m.on && (state.available ?? m.available) === m.available ? m : { ...m, ...state })),
+    [],
+  );
   const claimed = useRef(0);
   const [pendingApprovals, setPending] = useState<number | null>(null);
   const [edition, setEdition] = useState<Edition | null>(null);
@@ -379,6 +390,9 @@ export function App({ backend = defaultBackend }: { backend?: Backend }) {
     },
     dashInbox,
     sendToDash: (text: string, voice: boolean) => setDashInbox({ text, nonce: Date.now() + Math.random(), voice }),
+    mic,
+    requestMic,
+    reportMic,
   };
 
   const info = PAGES[page];

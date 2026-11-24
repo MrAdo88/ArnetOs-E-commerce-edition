@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
-import { ArrowDown, Check, Copy, FileText, MessageSquarePlus, Paperclip, Pencil, RotateCcw, SendHorizontal, Square, Trash2, X } from "lucide-react";
+import { ArrowDown, Check, Copy, FileText, FileUp, Image as ImageIcon, MessageSquarePlus, Mic, Paperclip, Pencil, Plus, Puzzle, RotateCcw, SendHorizontal, Square, Trash2, X } from "lucide-react";
 import { useApp } from "../App";
 import { errorText, type Backend } from "../lib/api";
 import type { AriaTargets, AssistantAttachment, AssistantConversation, AssistantMessage, AssistantTeamTask, AssistantView } from "../lib/types";
@@ -12,6 +12,8 @@ import { useT } from "../i18n";
 import { formatDateTime } from "../lib/format";
 import { WorkProgress } from "./WorkProgress";
 import { TurnActivity, type TurnRecord } from "./TurnActivity";
+import { useTypewriter } from "../lib/typewriter";
+import { isPhoto, photoToPng } from "../lib/photo";
 import { AgentAvatar } from "./AgentAvatar";
 import { ChatImages, IMAGE_DONE } from "./ChatImages";
 import { SentenceStream } from "../lib/sentences";
@@ -128,6 +130,21 @@ export function BotText({
   );
 }
 
+/**
+ * Het antwoord woord voor woord in beeld (B276), zoals bij ChatGPT en Claude. Alleen de weergave: de tekst is al door
+ * de kern gecontroleerd. `onShown` hoort hoeveel er al staat, zodat het eindantwoord daar verder kan schrijven.
+ */
+function TypedBotText({ text, startAt = 0, streaming = false, backend, onOpenFiles, onShown }: { text: string; startAt?: number; streaming?: boolean; backend?: Backend; onOpenFiles?: () => void; onShown?: (n: number) => void }) {
+  const typed = useTypewriter(text, true, startAt);
+  useEffect(() => onShown?.(typed.text.length), [typed.text.length, onShown]);
+  if (typed.done && !streaming) return <BotText text={text} backend={backend} onOpenFiles={onOpenFiles} />;
+  return (
+    <div className="typing-text">
+      <BotText text={typed.text} streaming />
+    </div>
+  );
+}
+
 function TeamCard({ tasks }: { tasks: AssistantTeamTask[] }) {
   const { navigate } = useApp();
   const working = tasks.filter((t) => !DONE.includes(t.state)).length;
@@ -191,7 +208,7 @@ export function Chat({
   agent?: string;
   agentName?: string;
 }) {
-  const { backend, weergave, navigate, page, allPages, setWeergave, stop, setStop, settings, setN8nDraft, reloadSettings } = useApp();
+  const { backend, weergave, navigate, page, allPages, setWeergave, stop, setStop, settings, setN8nDraft, reloadSettings, mic, requestMic } = useApp();
   const { t, lang, label } = useT();
   const name = agent === "aria" ? weergave.assistant_name : agentName ?? agent;
   // ARIA-acties (B102): wat ARIA echt deed (lokaal in dit venster; het logboek bewaart het).
@@ -214,6 +231,12 @@ export function Chat({
   const [pending, setPending] = useState<string | null>(null);
   // Tekst die al zichtbaar mag zijn terwijl het model nog schrijft (B90).
   const [streamed, setStreamed] = useState("");
+  // B276: hoeveel van het meeschrijvende antwoord al in beeld staat, en welk eindbericht nog verder schrijft.
+  const shownRef = useRef(0);
+  const onShown = useCallback((n: number) => {
+    shownRef.current = n;
+  }, []);
+  const [typing, setTyping] = useState<{ id: number; from: number } | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [openReport, setOpenReport] = useState<ExtractedReport | null>(null);
   const [hasUnseenBelow, setHasUnseenBelow] = useState(false);
@@ -462,6 +485,17 @@ export function Chat({
   attachedRef.current = attached;
   const [attaching, setAttaching] = useState(false);
   const fileInput = useRef<HTMLInputElement>(null);
+  const photoInput = useRef<HTMLInputElement>(null);
+  const [plusOpen, setPlusOpen] = useState(false);
+  // Het plusmenu sluit bij een klik ernaast.
+  useEffect(() => {
+    if (!plusOpen) return;
+    const close = (e: MouseEvent) => {
+      if (!(e.target as HTMLElement | null)?.closest?.(".chat-plus")) setPlusOpen(false);
+    };
+    document.addEventListener("mousedown", close);
+    return () => document.removeEventListener("mousedown", close);
+  }, [plusOpen]);
   const addFiles = async (files: FileList | File[] | null) => {
     const list = Array.from(files ?? []);
     if (list.length === 0) return;
@@ -473,11 +507,21 @@ export function Chat({
           setError("Hooguit 3 bijlagen per bericht");
           break;
         }
-        const bytes = new Uint8Array(await f.arrayBuffer());
-        let bin = "";
-        for (let i = 0; i < bytes.length; i += 0x8000) bin += String.fromCharCode(...bytes.subarray(i, i + 0x8000));
         try {
-          const a = await backend.assistantAttach(f.name, btoa(bin));
+          let name = f.name;
+          let data: string;
+          if (isPhoto(f)) {
+            // B276: een foto zet de app om naar een verkleinde PNG; die gaat als beeld naar de AI.
+            const png = await photoToPng(f);
+            name = png.name;
+            data = png.base64;
+          } else {
+            const bytes = new Uint8Array(await f.arrayBuffer());
+            let bin = "";
+            for (let i = 0; i < bytes.length; i += 0x8000) bin += String.fromCharCode(...bytes.subarray(i, i + 0x8000));
+            data = btoa(bin);
+          }
+          const a = await backend.assistantAttach(name, data);
           setAttached((cur) => [...cur, a]);
           attachedRef.current = [...attachedRef.current, a];
         } catch (e) {
@@ -568,6 +612,8 @@ export function Chat({
         record = k === "redenering" ? { ...record, thinking: record.thinking + d } : { ...record, stages: [...record.stages, { kind: k, detail: d, at }] };
       });
       const answered = [...v.messages].reverse().find((m) => m.role === "assistent");
+      if (answered) setTyping({ id: answered.id, from: shownRef.current });
+      shownRef.current = 0;
       if (answered && (record.stages.length || record.thinking)) {
         const done = { ...record, ms: Date.now() - turnStart.current };
         setTurnLog((log) => ({ ...log, [answered.id]: done }));
@@ -842,7 +888,11 @@ export function Chat({
                   )}
                 </>
               ) : (
-                <BotText text={m.content} backend={backend} onOpenFiles={openFilesPage} />
+                typing?.id === m.id ? (
+                  <TypedBotText text={m.content} startAt={typing.from} backend={backend} onOpenFiles={openFilesPage} />
+                ) : (
+                  <BotText text={m.content} backend={backend} onOpenFiles={openFilesPage} />
+                )
               )}
               {m.created_at && !compact && !rail && (
                 <time className="chat-time" dateTime={m.created_at}>
@@ -1009,7 +1059,7 @@ export function Chat({
               {(liveTurn.stages.length > 0 || liveTurn.thinking) && <TurnActivity record={liveTurn} live startedAt={turnStart.current} />}
               {streamed ? (
                 <div className="chat-bubble streaming" role="status" aria-live="polite" aria-label={`${name} schrijft`}>
-                  <BotText text={streamed} streaming />
+                  <TypedBotText text={streamed} streaming onShown={onShown} />
                 </div>
               ) : liveTurn.stages.length === 0 && !liveTurn.thinking ? (
                 <div className="chat-bubble typing" role="status" aria-label={`${name} denkt na`}>
@@ -1051,7 +1101,7 @@ export function Chat({
         <ul className="chat-attach-list" aria-label="Klaargezette bijlagen">
           {attached.map((a) => (
             <li key={a.id} title={a.warnings?.join(" ")}>
-              <Paperclip size={12} aria-hidden /> {a.name}
+              {a.kind === "afbeelding" ? <ImageIcon size={12} aria-hidden /> : <Paperclip size={12} aria-hidden />} {a.name}
               {a.truncated && <span className="muted"> (alleen het begin)</span>}
               {(a.warnings?.length ?? 0) > 0 && <span className="warn-text"> · bevat een zin die op een opdracht lijkt (wordt niet uitgevoerd)</span>}
               <button type="button" className="icon-btn small" aria-label={`Bijlage ${a.name} weghalen`} onClick={() => setAttached((cur) => cur.filter((x) => x.id !== a.id))}>
@@ -1090,9 +1140,46 @@ export function Chat({
                 e.target.value = "";
               }}
             />
-            <button type="button" className="icon-btn" aria-label="Bijlage toevoegen" title="Bijlage toevoegen (tekst, PDF, Word, Excel, CSV) of sleep een bestand hierheen" disabled={!!pending || attaching || attached.length >= 3} onClick={() => fileInput.current?.click()}>
-              <Paperclip size={16} aria-hidden />
-            </button>
+            <input
+              ref={photoInput}
+              type="file"
+              hidden
+              multiple
+              accept="image/*"
+              aria-label="Foto kiezen"
+              onChange={(e) => {
+                void addFiles(e.target.files);
+                e.target.value = "";
+              }}
+            />
+            {/* B276: één plusknop met foto's, bestanden en plugins (zoals bij ChatGPT en Claude). */}
+            <div className="chat-plus">
+              <button
+                type="button"
+                className={`icon-btn chat-plus-btn${plusOpen ? " open" : ""}`}
+                aria-label="Toevoegen"
+                aria-haspopup="menu"
+                aria-expanded={plusOpen}
+                title="Foto's, bestanden of plugins toevoegen"
+                disabled={!!pending || attaching}
+                onClick={() => setPlusOpen((o) => !o)}
+              >
+                <Plus size={18} aria-hidden />
+              </button>
+              {plusOpen && (
+                <div className="chat-plus-menu" role="menu" aria-label="Toevoegen" onKeyDown={(e) => e.key === "Escape" && setPlusOpen(false)}>
+                  <button type="button" role="menuitem" disabled={attached.length >= 3} onClick={() => { setPlusOpen(false); photoInput.current?.click(); }}>
+                    <ImageIcon size={16} aria-hidden /> <span>Foto's uploaden<small>ARIA bekijkt ze met een AI die beelden kan zien</small></span>
+                  </button>
+                  <button type="button" role="menuitem" disabled={attached.length >= 3} onClick={() => { setPlusOpen(false); fileInput.current?.click(); }}>
+                    <FileUp size={16} aria-hidden /> <span>Bestanden uploaden<small>Tekst, PDF, Word, Excel of CSV</small></span>
+                  </button>
+                  <button type="button" role="menuitem" onClick={() => { setPlusOpen(false); navigate("connectors"); }}>
+                    <Puzzle size={16} aria-hidden /> <span>Plugins<small>Koppelingen met apps en diensten</small></span>
+                  </button>
+                </div>
+              )}
+            </div>
           </>
         )}
         <textarea
@@ -1110,6 +1197,18 @@ export function Chat({
             }
           }}
         />
+        {!compact && (
+          <button
+            type="button"
+            className={`icon-btn chat-mic${mic.on ? " on" : ""}`}
+            aria-pressed={mic.on}
+            aria-label={mic.on ? "Praten met ARIA stoppen" : "Praten met ARIA"}
+            title={mic.on ? "Gesprek staat aan: ARIA luistert na elk antwoord weer. Klik om te stoppen." : "Praat met ARIA (doorlopend gesprek)"}
+            onClick={() => (mic.available ? requestMic() : navigate("voice"))}
+          >
+            <Mic size={17} aria-hidden />
+          </button>
+        )}
         {pending !== null && stoppable ? (
           <button className="icon-btn" type="button" onClick={stopAnswer} disabled={stopping} aria-label="Antwoord stoppen" title="Stoppen">
             <Square size={15} aria-hidden />

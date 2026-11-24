@@ -4,6 +4,12 @@ import { cleanup, fireEvent, render, screen, waitFor, within } from "@testing-li
 import { App } from "../App";
 import { createMockBackend } from "../lib/api";
 
+// jsdom kan geen foto's tekenen: de omzetting naar PNG nabootsen (de echte zit in lib/photo.ts, getest in photo.test.ts).
+vi.mock("../lib/photo", async (orig) => ({
+  ...(await orig<typeof import("../lib/photo")>()),
+  photoToPng: async (f: File) => ({ name: f.name.replace(/\.[^.]+$/, "") + ".png", base64: btoa("\x89PNG\r\n\x1a\nnep") }),
+}));
+
 afterEach(() => {
   cleanup();
   vi.unstubAllGlobals();
@@ -121,7 +127,7 @@ describe("Sessies (B263)", () => {
     expect(main.getAllByText("Aangepaste vraag").filter((e) => e.closest(".chat-msg"))).toHaveLength(1);
   });
 
-  it("bijlagen: tekstbestand toevoegen en met de vraag sturen; afbeelding eerlijk geweigerd (B263)", async () => {
+  it("bijlagen: tekstbestand toevoegen en met de vraag sturen; een foto gaat als beeld mee (B263, B276)", async () => {
     const { backend, main } = await openSessions();
     const input = main.getByLabelText("Bijlage kiezen") as HTMLInputElement;
     const file = (name: string, text: string, type = "text/plain") => {
@@ -130,8 +136,13 @@ describe("Sessies (B263)", () => {
       Object.defineProperty(f, "arrayBuffer", { value: async () => new TextEncoder().encode(text).buffer });
       return f;
     };
-    fireEvent.change(input, { target: { files: [file("foto.png", "x", "image/png")] } });
-    await main.findByText(/Afbeeldingen kan ARNET nog niet/);
+    // B276: via + → Foto's uploaden; de app zet de foto om naar PNG (hier nagebootst) en hij staat klaar als beeld.
+    fireEvent.click(main.getByRole("button", { name: "Toevoegen" }));
+    expect(main.getByRole("menuitem", { name: /Foto's uploaden/ })).toBeTruthy();
+    expect(main.getByRole("menuitem", { name: /Bestanden uploaden/ })).toBeTruthy();
+    expect(main.getByRole("menuitem", { name: /Plugins/ })).toBeTruthy();
+    fireEvent.change(main.getByLabelText("Foto kiezen"), { target: { files: [file("vakantie.jpg", "x", "image/jpeg")] } });
+    within(await main.findByRole("list", { name: "Klaargezette bijlagen" })).getByText(/vakantie\.png/);
     fireEvent.change(input, { target: { files: [file("offerte.txt", "Totaal: EUR 1.250,00")] } });
     const staged = within(await main.findByRole("list", { name: "Klaargezette bijlagen" }));
     staged.getByText(/offerte\.txt/);
@@ -139,11 +150,15 @@ describe("Sessies (B263)", () => {
     fireEvent.click(main.getByRole("button", { name: "Bericht versturen" }));
     const sent = within(await main.findByRole("list", { name: "Bijlagen bij dit bericht" }));
     sent.getByText(/offerte\.txt/);
+    sent.getByText(/vakantie\.png/);
     expect(main.queryByRole("list", { name: "Klaargezette bijlagen" })).toBeNull();
     const [conv] = await backend.assistantSearch(null, "", false);
     const v = await backend.assistantView(conv.id);
     expect(v.messages[0].content).toBe("Wat staat er in de bijlage?");
-    expect(v.attachments?.map((a) => [a.name, a.message_id])).toEqual([["offerte.txt", v.messages[0].id]]);
+    expect(v.attachments?.map((a) => [a.name, a.kind, a.message_id])).toEqual([
+      ["vakantie.png", "afbeelding", v.messages[0].id],
+      ["offerte.txt", "tekst", v.messages[0].id],
+    ]);
   });
 
   it("stoppen: een antwoord dat nog geschreven wordt, stopt; je vraag blijft staan (B263)", async () => {

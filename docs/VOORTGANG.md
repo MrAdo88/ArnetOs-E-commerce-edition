@@ -16,6 +16,14 @@ Legenda: ✅ klaar · 🔄 bezig · ⏳ nog niet gestart · ⛔ geblokkeerd
 | 9 | Software per editie | 🔄 software-inventaris ✅ (`docs/SOFTWARE-INVENTARIS.md`) · 9A gratis extra programma's + aanbevolen apps ✅ (Education installatie-getest; Media gebouwd) |
 | 10 | Growth Commander (zichtbaarheid en groei) | 🔄 10.1 MVP, adviseursstand ✅ (`docs/GROWTH-COMMANDER.md`) · 10.2 content en plaatsen (YouTube) ✅ code, echte plaatsing wacht op Google Cloud-project · 10.3 meten (GA4, Search Console) en Meta pauzeren met stop-loss ✅ code, echte koppeling wacht op sleutels · 10.4 experimenten, trendradar, geplande analyses en Adviseur/Geassisteerd/Autopilot ✅ code, autopilot-upload wacht op YouTube-koppeling · 10.5 TikTok en Pinterest plaatsen, groeigeheugen, playbooks ✅ code (echte plaatsing wacht op de apps van de founder; Google Ads uitgesteld) |
 
+## Chat zoals ChatGPT en Claude (B276) (24-11)
+
+- ✅ Antwoorden verschijnen woord voor woord, met een knipperende cursor.
+- ✅ Plusknop in het invoervak: Foto's uploaden (ARIA bekijkt ze met een AI die beelden kan zien), Bestanden uploaden, Plugins.
+- ✅ Microfoon rechts in het invoervak: zet het doorlopende gesprek met ARIA aan of uit.
+- ⏳ Founder: foto's testen met een AI die beelden kan zien (bijv. Ollama gemma3 of llava, of Claude/OpenAI).
+- ⏳ Volgende stap (wacht op akkoord): ARIA voert opdrachten echt uit (website openen, programma starten, meerdere stappen).
+
 ## Werkstappen blijven bewaard (B274) (23-11)
 
 - ✅ Bij elk antwoord blijven de stappen ("Klaar in 6 s · 5 stappen") en de redenering van het model bewaard, ook na het herstarten van de app.
