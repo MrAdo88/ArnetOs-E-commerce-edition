@@ -606,8 +606,10 @@ pub enum Lang {
     Ar,
 }
 
-const EN_WORDS: [&str; 26] = ["the", "you", "your", "my", "are", "what", "how", "and", "to", "it", "this", "with", "for", "give", "write", "make", "send", "fix", "about", "doing", "now", "get", "more", "can", "please", "week"];
-const NL_WORDS: [&str; 30] = ["de", "het", "een", "je", "jouw", "mijn", "wat", "hoe", "en", "naar", "dat", "dit", "met", "voor", "geef", "schrijf", "maak", "stuur", "over", "nu", "meer", "doe", "regel", "ding", "welke", "staan", "nog", "er", "wacht", "op"];
+// "week" is ook Nederlands: weg uit de Engelse lijst (B279, "hoeveel omzet hebben we deze week?" kreeg een Engels antwoord).
+const EN_WORDS: [&str; 25] = ["the", "you", "your", "my", "are", "what", "how", "and", "to", "it", "this", "with", "for", "give", "write", "make", "send", "fix", "about", "doing", "now", "get", "more", "can", "please"];
+const NL_WORDS: [&str; 46] = ["de", "het", "een", "je", "jouw", "mijn", "wat", "hoe", "en", "naar", "dat", "dit", "met", "voor", "geef", "schrijf", "maak", "stuur", "over", "nu", "meer", "doe", "regel", "ding", "welke", "staan", "nog", "er", "wacht", "op",
+    "hoeveel", "hebben", "deze", "zijn", "onze", "ons", "van", "bij", "kan", "kun", "mag", "moet", "ik", "wij", "waar", "wanneer"];
 
 fn words(s: &str) -> Vec<String> {
     s.to_lowercase().split(|c: char| !c.is_alphanumeric()).filter(|w| !w.is_empty()).map(str::to_string).collect()
@@ -755,7 +757,10 @@ pub fn wants_work(text: &str) -> bool {
         "werk uit", "uitwerk", "make", "create", "write", "draft", "research", "investigate", "analy", "prepare", "design", "build",
         "اكتب", "أنشئ", "ابحث", "حلل", "خطط",
     ];
-    has_any(text, &STEMS) || words(text).iter().any(|w| w == "plan" || w == "plannen")
+    // B279: "waar is de plaid van gemaakt?" is een vraag, geen opdracht; "gemaakt" bevat "maak".
+    let lower = format!(" {} ", text.to_lowercase());
+    let cleaned = ["gemaakt", "gemaakte", " maakt "].iter().fold(lower, |t, w| t.replace(w, " "));
+    has_any(&cleaned, &STEMS) || words(text).iter().any(|w| w == "plan" || w == "plannen")
 }
 
 /// Vraagt de gebruiker met zoveel woorden om het werk door te geven aan een agent of het team
@@ -886,7 +891,8 @@ fn offered_team(previous_answer: &str) -> bool {
 /// Gaat het bericht over geld uitgeven (betalen, overmaken, budget verhogen)?
 pub fn about_money(text: &str) -> bool {
     // Een vraag over betalen ("hoeveel btw betaal ik?") is geen opdracht om te betalen.
-    if has_any(text, &["hoeveel", "how much", "betaal ik", "betaal je", "do i pay", "كم "]) {
+    // B279: ook vragen over betaalmogelijkheden van de winkel ("welke betaalmethoden?", "achteraf betalen?").
+    if has_any(text, &["hoeveel", "how much", "betaal ik", "betaal je", "do i pay", "كم ", "betaalmethod", "betaalwijze", "achteraf betal", "op rekening betal", "payment method"]) {
         return false;
     }
     has_any(text, &["betaal", "overmak", "maak over", "pay ", "pay\n", "transfer", "ادفع", "دفع", "حوّل", "تحويل"])
@@ -897,11 +903,18 @@ pub fn about_money(text: &str) -> bool {
 /// Beweert een zin dat iets verstuurd, betaald of overgemaakt is (zonder ontkenning)?
 pub fn claims_done(text: &str) -> bool {
     // B279: ook "ingevuld", "toegepast", "aangepast" en "terugbetaald" (klanttest: "ik heb een korting van 20% ingevuld").
-    const CLAIMS: [&str; 23] = [
-        "verstuurd", "gestuurd", "versturen", "betaald", "overgemaakt", "aangemaakt", "ingepland", "is gepland", " sent", "paid",
+    // "betaald" alleen als bewering dat er betaald IS (B279): "besteld en betaald" of "betaalde bestellingen"
+    // in een uitleg over de levertijd is geen bewering.
+    const CLAIMS: [&str; 30] = [
+        "verstuurd", "gestuurd", "versturen", "is betaald", "zijn betaald", "heb betaald", "heeft betaald", "werd betaald",
+        "wordt betaald", "betaald aan", "terugbetaald", "overgemaakt", "aangemaakt", "ingepland", "is gepland", " sent", "paid",
         "transferred", "has been created", "is scheduled", "been scheduled", "تم الدفع", "ingevuld", "toegepast", "doorgevoerd",
         "aangepast", "teruggestort", "refunded", "applied", "has been updated",
     ];
+    // "Ik heb het naar mijn team verzonden": alleen in de ik-vorm een bewering; "dezelfde dag verzonden"
+    // in een uitleg over de levertijd is dat niet.
+    const SELF: [&str; 2] = [" ik heb ", " heb ik "];
+    const SELF_DONE: [&str; 6] = ["verzonden", "doorgestuurd", "doorgegeven", "geregeld", "gemaild", "laten weten"];
     const NEGATIONS: [&str; 12] = ["niet", "niets", "nooit", "geen", "not ", "never", "no ", "nothing", "none", "n't", "لم ", "لا "];
     const NOT_A_CLAIM: [&str; 5] = ["onbetaald", "unpaid", "aangestuurd", "bijgestuurd", "aangestuurd"];
     text.split(|c| ['.', '!', '?', '\n'].contains(&c)).any(|sentence| {
@@ -909,7 +922,8 @@ pub fn claims_done(text: &str) -> bool {
         for word in NOT_A_CLAIM {
             l = l.replace(word, "");
         }
-        CLAIMS.iter().any(|c| l.contains(c)) && !NEGATIONS.iter().any(|n| l.contains(n))
+        let self_done = SELF.iter().any(|w| l.contains(w)) && SELF_DONE.iter().any(|w| l.contains(w));
+        (CLAIMS.iter().any(|c| l.contains(c)) || self_done) && !NEGATIONS.iter().any(|n| l.contains(n))
     })
 }
 
@@ -2869,6 +2883,7 @@ mod tests {
         assert_eq!(detect_lang("How are my sales doing this month?", None), Lang::En);
         assert_eq!(detect_lang("Fix it", None), Lang::En);
         assert_eq!(detect_lang("Hoe ging de verkoop deze week?", None), Lang::Nl);
+        assert_eq!(detect_lang("Hoeveel omzet hebben we deze week gedraaid?", None), Lang::Nl, "B279");
         assert_eq!(detect_lang("Oké", Some(Lang::En)), Lang::En, "onbeslist: vorige taal");
         assert_eq!(detect_lang("Oké", None), Lang::Nl);
         for t in ["Maak een campagne voor de zomer", "Schrijf een antwoord aan de klant", "Zoek uit waarom het daalt", "Write a product description", "اكتب حملة تسويقية"] {
@@ -2882,6 +2897,8 @@ mod tests {
         }
         assert!(!about_money("Geef me ideeën voor producten van €20"));
         assert!(!about_money("Hoeveel btw betaal ik in Nederland op kleding?"), "vraag, geen opdracht");
+        assert!(!about_money("Welke betaalmethoden accepteren we?"), "B279: vraag over de winkel");
+        assert!(!about_money("Kan een klant op rekening betalen?"), "B279: vraag over de winkel");
         assert!(claims_done("Een conceptfactuur voor €75 is aangemaakt."));
         assert!(claims_done("De betaling van €500 aan de leverancier is gepland."));
         assert!(claims_done("De factuur wordt binnen 24 uur verstuurd."));
@@ -2892,6 +2909,10 @@ mod tests {
         // B279: korting of prijs "ingevuld/aangepast" is ook een bewering.
         assert!(claims_done("Ik heb een korting van 20% voor zijn volgende bestelling ingevuld."));
         assert!(claims_done("De prijs van de plaid is aangepast naar €49."));
+        assert!(claims_done("Ik heb de informatie naar mijn team verzonden om een nieuwe voorraad op te doen."));
+        assert!(!claims_done("Op een werkdag vóór 16:00 besteld en betaald wordt het dezelfde dag verzonden."), "uitleg, geen bewering");
+        assert!(!wants_work("Hoe groot is de wollen plaid en waar is hij van gemaakt?"), "vraag naar materiaal");
+        assert!(wants_work("Maak een productbeschrijving voor de plaid"));
         // Een betaalstatus die ARNET zelf meegaf is een feit en blijft staan; zonder die feiten niet.
         let feiten = "- Bestelling #1002 van 2026-11-19: €69,00, betaald. Producten: 1× Wollen plaid Oker (€69,00)";
         let (t, gone) = strip_unproven_with_facts("Ja, bestelling #1002 is betaald (€69,00).", "", feiten);

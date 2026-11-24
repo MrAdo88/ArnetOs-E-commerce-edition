@@ -214,14 +214,17 @@ pub fn producten(conn: &Connection, text: &str) -> Result<Option<String>, String
     out.push(format!("Uitverkocht: {}.", if op.is_empty() { "niets".to_string() } else { op.join(", ") }));
     let bijna: Vec<String> = shopify::low_stock(conn)?.into_iter().filter(|p| p.inventory.is_some_and(|i| i > 0)).map(|p| format!("{} ({})", p.title, p.inventory.unwrap_or(0))).collect();
     out.push(format!("Bijna op ({} of minder): {}.", shopify::LOW_STOCK, if bijna.is_empty() { "niets".to_string() } else { bijna.join(", ") }));
+    // Goedkoopste en duurste vooraf uitgerekend (B279): een klein taalmodel vergeleek de prijzen zelf verkeerd
+    // ("niets onder de 10 euro" terwijl de pollepel 9,95 kost).
+    let mut prijzen: Vec<&shopify::Product> = ps.iter().filter(|p| p.status == "ACTIVE" && p.price_cents.is_some()).collect();
+    prijzen.sort_by_key(|p| p.price_cents);
+    let lijst = |v: Vec<&&shopify::Product>| v.iter().map(|p| format!("{} ({})", p.title, euro(p.price_cents.unwrap_or(0)))).collect::<Vec<_>>().join(", ");
+    out.push(format!("Goedkoopste te koop: {}.", lijst(prijzen.iter().take(3).collect())));
+    out.push(format!("Duurste te koop: {}.", lijst(prijzen.iter().rev().take(3).collect())));
     let gekozen: Vec<&shopify::Product> = if ps.len() <= VOLLEDIG_TOT {
         out.push("Alle producten (alleen deze bestaan in de winkel; noem geen andere):".into());
         ps.iter().collect()
     } else {
-        let mut prijzen: Vec<&shopify::Product> = ps.iter().filter(|p| p.status == "ACTIVE" && p.price_cents.is_some()).collect();
-        prijzen.sort_by_key(|p| std::cmp::Reverse(p.price_cents));
-        let duur: Vec<String> = prijzen.iter().take(3).map(|p| format!("{} ({})", p.title, euro(p.price_cents.unwrap_or(0)))).collect();
-        out.push(format!("Duurste producten: {}.", duur.join(", ")));
         out.push("Producten die bij de vraag passen (de winkel heeft er meer; zeg dat als iets er niet bij staat):".into());
         passend(&ps, text).into_iter().take(MAX_PASSEND).collect()
     };
@@ -278,6 +281,8 @@ mod tests {
         assert!(f.contains("- Cadeaubon 25 euro: €25,00, voorraad niet bijgehouden"), "{f}");
         assert!(f.contains("Uitverkocht: Keramieken mok Nova 350 ml, Rotan opbergmand maat/variant M."), "{f}");
         assert!(f.contains("Bijna op (5 of minder): Bamboe snijplank (2), Wollen plaid Oker (4), Zeeppompje steengoed (1)."), "{f}");
+        assert!(f.contains("Goedkoopste te koop: Olijfhouten pollepel (€9,95), Keramieken mok Nova 350 ml (€12,50), Linnen theedoek (set van 2) (€14,95)."), "{f}");
+        assert!(f.contains("Duurste te koop: Wollen plaid Oker (€69,00), Linnen tafelkleed 140x240 (€49,95), Glazen karaf 1 liter (€29,95)."), "{f}");
     }
 
     #[test]
@@ -295,7 +300,7 @@ mod tests {
         let f = producten(&conn, "Hebben we kussenhoezen?").unwrap().unwrap();
         assert!(f.contains("- Linnen kussenhoes: €25,00, voorraad 3 (bijna op)"), "{f}");
         assert!(!f.contains("Artikel nummer 7:"), "niet de hele winkel: {f}");
-        assert!(f.contains("Duurste producten: Linnen kussenhoes (€25,00)"), "{f}");
+        assert!(f.contains("Duurste te koop: Linnen kussenhoes (€25,00)"), "{f}");
     }
 
     #[test]

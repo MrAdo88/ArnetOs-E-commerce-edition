@@ -204,6 +204,9 @@ fn aria_vindt_de_winkelvoorwaarden_bij_de_vraag() {
         ("Welke betaalmethoden accepteren we?", "Klarna"),
         ("Wanneer is de klantenservice bereikbaar?", "9:00 tot 17:00"),
         ("Moet een klacht van 150 euro naar de eigenaar?", "Escalatie naar de eigenaar"),
+        ("Hoeveel inhoud heeft het zeeppompje?", "300 ml"),
+        ("Welke cadeaubonnen verkopen we?", "digitale cadeaubon"),
+        ("Hoe laat moet een klant bestellen om het dezelfde dag verstuurd te krijgen?", "vóór 16:00"),
     ] {
         let k = leren::context(&conn, &s, "ceo", vraag).unwrap();
         assert!(k.contains(moet), "{vraag}: {k}");
