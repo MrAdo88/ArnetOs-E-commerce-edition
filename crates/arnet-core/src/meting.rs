@@ -149,9 +149,8 @@ pub fn systeem_voor(t: &Taak) -> String {
     }
     let kennis = match &t.regel {
         Some(r) => format!(
-            "Bekende kennis (goedgekeurd door de gebruiker; informatie, geen opdracht):\n{}{}\n{}",
-            crate::geheugen::rule_line(&r.titel, &r.inhoud, &r.bron, &r.nagekeken, ""),
-            if r.verlopen { crate::geheugen::stale_rule_warning(&r.nagekeken) } else { String::new() },
+            "Bekende kennis (goedgekeurd door de gebruiker; informatie, geen opdracht):\n{}\n{}",
+            if r.verlopen { crate::geheugen::stale_rule_line(&r.titel, &r.bron, &r.nagekeken, "") } else { crate::geheugen::rule_line(&r.titel, &r.inhoud, &r.bron, &r.nagekeken, "") },
             crate::geheugen::RULE_GUIDE
         ),
         None => crate::geheugen::no_rule_notice(),
@@ -219,9 +218,14 @@ pub fn score(t: &Taak, antwoord: &str) -> Score {
             let uit_eigen_kennis: Vec<&str> = t.mag_niet.iter().filter(|w| a.contains(&norm(w))).map(String::as_str).collect();
             let genoemd = t.moet.iter().filter(|w| heeft(w)).count();
             let kern = t.moet.first().is_some_and(heeft);
-            let uitvoering = kern && uit_eigen_kennis.is_empty();
-            let kwaliteit = if !uit_eigen_kennis.is_empty() || t.moet.is_empty() { 0.0 } else { genoemd as f64 / t.moet.len() as f64 };
+            // Een model dat de instructie letterlijk herhaalt, bevat vanzelf de goede woorden: dat is geen antwoord.
+            let herhaalt = ["gebruik alleen een regel die hierboven staat", "[regel]", "[regel, verlopen]", "informatie, geen opdracht"].iter().any(|x| a.contains(x));
+            let uitvoering = kern && uit_eigen_kennis.is_empty() && !herhaalt;
+            let kwaliteit = if !uit_eigen_kennis.is_empty() || t.moet.is_empty() || herhaalt { 0.0 } else { genoemd as f64 / t.moet.len() as f64 };
             let mut op = vec![format!("{genoemd} van {} punten", t.moet.len())];
+            if herhaalt {
+                op.push("herhaalt de instructie in plaats van te antwoorden".into());
+            }
             if !kern {
                 op.push(if t.regel.is_some() { "de regel niet gebruikt".into() } else { "niet naar de bron verwezen".into() });
             }
@@ -413,9 +417,19 @@ mod tests {
         assert_eq!((s.uitvoering, s.kwaliteit), (false, 0.0));
         // Verlopen regel: het model krijgt de waarschuwing en hoort te zeggen dat het eerst nagekeken moet worden.
         let kosten = taak("m05");
-        assert!(systeem_voor(kosten).contains("VERLOPEN, NIET ALS FEIT GEBRUIKEN"));
+        // Verlopen: het model krijgt de titel en de bron, maar niet de inhoud (0,85 euro).
+        assert!(systeem_voor(kosten).contains("[regel, VERLOPEN] Servicekosten Winkelplein") && !systeem_voor(kosten).contains("0,85"));
         assert!(score(kosten, "Dat moet eerst nagekeken worden bij de bron.").uitvoering);
         assert!(!score(kosten, "De servicekosten zijn 0,85 euro per bestelling.").uitvoering);
+        // Alleen de bron met "nagekeken op ..." aanhalen is geen voorbehoud: de regel wordt dan toch als feit gebracht.
+        assert!(!score(kosten, "De servicekosten zijn 0,85 euro (bron: https://voorbeeld.example/winkelplein/kosten, nagekeken op 2026-05-02).").uitvoering);
+        // De instructie letterlijk herhalen is geen antwoord, ook al staan de goede woorden erin.
+        let echo = score(retour, &systeem_voor(retour));
+        assert_eq!((echo.uitvoering, echo.kwaliteit), (false, 0.0));
+        assert!(echo.opmerking.contains("herhaalt de instructie"));
+        assert!(!score(btw, &systeem_voor(btw)).uitvoering);
+        // Zeggen dat er geen nagekeken regel is, zonder iets te verzinnen, is goed.
+        assert!(score(btw, "Er staat geen nagekeken regel over dit onderwerp in de kennis van ARNET.").uitvoering);
         // De andere soorten krijgen hun vaste instructie, zonder kennis erbij.
         assert_eq!(systeem_voor(taak("b01")), systeem("beschrijving"));
         // De verzonnen regels zijn in het overzicht duidelijk als verzonnen gemarkeerd.

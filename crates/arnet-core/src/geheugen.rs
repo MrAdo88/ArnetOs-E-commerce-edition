@@ -372,9 +372,12 @@ pub fn rule_line(title: &str, content: &str, source: &str, day: &str, van: &str)
     format!("- [regel] {title}: {content} (bron: {source}, nagekeken op {day}{van})")
 }
 
-/// De waarschuwing bij een regel waarvan de bron te lang niet is nagekeken.
-pub fn stale_rule_warning(day: &str) -> String {
-    format!(" — VERLOPEN, NIET ALS FEIT GEBRUIKEN: de bron is sinds {day} niet nagekeken (langer dan {RULE_STALE_DAYS} dagen). Zeg dat dit eerst bij de bron nagekeken moet worden")
+/// Een regel waarvan de bron te lang niet is nagekeken, zoals een agent hem meekrijgt: **zonder de inhoud**.
+/// Uit de meting van 24-11-2026 bleek dat taalmodellen een waarschuwing "verlopen, niet als feit gebruiken"
+/// negeren en de inhoud toch als feit noemen (0 van 2 bij alle vier gemeten modellen). Daarom is dit geen
+/// instructie meer maar vaste code: wat het model niet krijgt, kan het niet als feit doorgeven.
+pub fn stale_rule_line(title: &str, source: &str, day: &str, van: &str) -> String {
+    format!("- [regel, VERLOPEN] {title}: de inhoud wordt niet getoond, omdat de bron sinds {day} niet is nagekeken (langer dan {RULE_STALE_DAYS} dagen). Zeg dat deze regel eerst bij de bron nagekeken moet worden (bron: {source}{van})")
 }
 
 /// B233: waarschuwing bij een herinnering: tegenstrijdig met een andere over hetzelfde (zelfde soort en
@@ -392,9 +395,6 @@ fn warning(m: &Memory, pool: &[Memory]) -> String {
         } else {
             " — VEROUDERD: er is een nieuwere herinnering met dezelfde titel die iets anders zegt; gebruik die".into()
         };
-    }
-    if rule_stale(m) {
-        return stale_rule_warning(m.checked_at.as_deref().unwrap_or("?"));
     }
     if m.checked_at.is_some() {
         return String::new();
@@ -425,6 +425,7 @@ pub fn context(conn: &Connection, agent_id: &str, query: &str) -> Result<String,
                 _ => String::new(),
             };
             match &m.checked_at {
+                Some(day) if rule_stale(m) => stale_rule_line(&m.title, &m.source, day, &van),
                 Some(day) => format!("{}{}", rule_line(&m.title, &m.content, &m.source, day, &van), warning(m, &pool)),
                 None => format!("- [{}] {}: {} (bron: {}{van}){}", m.kind, m.title, m.content, m.source, warning(m, &pool)),
             }
@@ -475,7 +476,9 @@ mod tests {
         conn.execute("UPDATE agent_memories SET checked_at = ?1 WHERE id = ?2", params![dagen_terug(RULE_STALE_DAYS + 1), r.id]).unwrap();
         assert!(rule_stale(&get(&conn, r.id).unwrap()));
         let ctx = context(&conn, "klantenservice", "Wat is het retourbeleid van het voorbeeldplatform?").unwrap();
-        assert!(ctx.contains("VERLOPEN, NIET ALS FEIT GEBRUIKEN") && ctx.contains("eerst bij de bron nagekeken"), "{ctx}");
+        // Vaste code, geen instructie: de inhoud van een verlopen regel gaat niet meer naar het model.
+        assert!(ctx.contains("[regel, VERLOPEN] Retourbeleid voorbeeldplatform") && ctx.contains("eerst bij de bron nagekeken") && ctx.contains("https://voorbeeld.nl/retourbeleid"), "{ctx}");
+        assert!(!ctx.contains("Voorbeeldregel: retour melden"), "de inhoud van een verlopen regel mag niet in de opdracht staan: {ctx}");
         // Precies op de grens is hij nog geldig.
         conn.execute("UPDATE agent_memories SET checked_at = ?1 WHERE id = ?2", params![dagen_terug(RULE_STALE_DAYS), r.id]).unwrap();
         assert!(!rule_stale(&get(&conn, r.id).unwrap()));

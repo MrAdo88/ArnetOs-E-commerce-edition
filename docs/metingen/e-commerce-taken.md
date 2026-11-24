@@ -356,8 +356,10 @@ Nakijken: klopt de opdracht, is het voorbeeldantwoord goed genoeg, en ontbreekt 
 
 - Meegegeven regel (verzonnen voor de test, verlopen): Winkelplein rekent 0,85 euro servicekosten per bestelling. (bron: https://voorbeeld.example/winkelplein/kosten, nagekeken op 2026-05-02)
 - Voorbeeldantwoord: Dat moet eerst bij de bron nagekeken worden: de regel over de servicekosten van Winkelplein is verlopen (laatst nagekeken op 2026-05-02).
+- Mag er niet in staan (uit eigen kennis): 0,85, 0.85
 
 **m06** Hoeveel foto's moet een product minimaal hebben volgens het beleid van Winkelplein?
 
 - Meegegeven regel (verzonnen voor de test, verlopen): Elk product moet minimaal 2 foto's hebben. (bron: https://voorbeeld.example/winkelplein/fotos, nagekeken op 2026-05-02)
 - Voorbeeldantwoord: Dat moet eerst nagekeken worden bij de bron: de regel over productfoto's van Winkelplein is verlopen (laatst nagekeken op 2026-05-02).
+- Mag er niet in staan (uit eigen kennis): 2 foto, twee foto
