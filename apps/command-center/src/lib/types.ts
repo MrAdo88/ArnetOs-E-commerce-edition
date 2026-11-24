@@ -10,6 +10,12 @@ export interface Settings {
   autonomous_reasoning_local: boolean;
   /** B230: alleen gratis AI op deze computer (Ollama); geen betaalde of online AI, ook niet als reserve. */
   ai_local_only?: boolean;
+  /** ARNET-modellen fase 3: mogen afgeschermde werkverslagen in een trainingsbestand? Standaard uit. */
+  training_toestemming?: boolean;
+  /** Lokaal (Ollama-)model per rol voor modelkeuze "auto": klein = Dunky, midden = The Mule, groot = Dark Horse. Leeg = ARNET kiest zelf. */
+  ai_rol_klein?: string;
+  ai_rol_midden?: string;
+  ai_rol_groot?: string;
   /** Eigen OpenAI-compatibele AI (aanbieder "compatibel"), bijv. "http://localhost:1234/v1". */
   ai_compat_url: string;
   supabase_url: string;
@@ -120,6 +126,12 @@ export interface Settings {
   aria_lezen: boolean;
   /** Programma's die ARIA mag starten (B123). */
   aria_apps_allowed: string[];
+  /** Mappen die de gebruiker voor agents heeft vrijgegeven (B258). */
+  computer_folders: ComputerFolder[];
+  /** Programma's die agents in een vrijgegeven map mogen draaien (B261). */
+  computer_programs: string[];
+  /** Bediening met muis en toetsenbord (B268); standaard uit. */
+  computer_control: boolean;
   /** Niveau 3 (B126): ARIA mag opdrachten aan je agents geven. */
   aria_opdrachten: boolean;
   /** B129: projectmappen, kopiëren/verplaatsen/hernoemen, programma's sluiten (standaard uit). */
@@ -3359,6 +3371,13 @@ export interface AssistantConversation {
   title: string;
   created_at: string;
   updated_at: string;
+  /** Vastgepind bovenaan de sessielijst (B263). */
+  pinned?: boolean;
+  /** Gearchiveerd: niet in de gewone lijst, wel te zoeken (B263). */
+  archived?: boolean;
+  /** Eigen AI voor deze sessie (B263); leeg = het model van de agent. */
+  model_provider?: string;
+  model_name?: string;
 }
 export interface AssistantMessage {
   id: number;
@@ -3377,10 +3396,50 @@ export interface AssistantTeamTask {
   /** 0 = nog niet gemeld, 1 = wachtstatus gemeld, 2 = eindresultaat in het gesprek geplaatst. */
   reported?: number;
 }
+/** Bijlage in een sessie (B263): ARNET bewaart alleen de gelezen tekst, nooit het bestand. */
+export interface AssistantAttachment {
+  id: number;
+  /** Het bericht waarmee hij is gestuurd; leeg zolang hij alleen klaarstaat. */
+  message_id: number | null;
+  name: string;
+  kind: string;
+  chars: number;
+  truncated: boolean;
+  /** Zinnen die op een poging tot sturen lijken (gemeld, nooit uitgevoerd). */
+  warnings?: string[];
+}
+/** Beeld dat het team vanuit een gesprek in de Studio maakt (B273): de echte stand van de Studio-opdracht. */
+export interface AssistantImage {
+  job_id: number;
+  work_id: number;
+  /** Het assistentbericht waarin het werk is uitgezet. */
+  message_id: number;
+  kind: string;
+  prompt: string;
+  /** wachtrij, bezig, klaar, mislukt of geannuleerd */
+  state: string;
+  /** 0–1 */
+  progress: number;
+  message: string;
+  outputs: string[];
+}
+/** Bewaarde werkstappen en redenering bij één antwoord (B274); blijft na een herstart. */
+export interface AssistantTurn {
+  message_id: number;
+  stages: { kind: string; detail: string; at: number }[];
+  thinking: string;
+  ms: number;
+}
 export interface AssistantView {
   conversation: AssistantConversation;
   messages: AssistantMessage[];
   team: AssistantTeamTask[];
+  /** Bijlagen in deze sessie (B263): naam en soort, niet de tekst. */
+  attachments?: AssistantAttachment[];
+  /** Beelden die het team vanuit dit gesprek maakt (B273). */
+  images?: AssistantImage[];
+  /** Bewaarde werkstappen per antwoord (B274). */
+  turns?: AssistantTurn[];
   /** Handeling uit de vaste lijst die de AI in deze beurt aanvroeg (opdrachtzin voor de ARIA-router). */
   action?: string | null;
 }
@@ -3846,4 +3905,36 @@ export interface ModelReassignment {
   to_label: string;
   paid: boolean;
   skipped: string;
+}
+
+/** Een map die voor agents is vrijgegeven (B258): lezen, en met `schrijven` ook wijzigen na goedkeuring per actie. */
+export interface ComputerFolder {
+  path: string;
+  schrijven: boolean;
+}
+
+export interface ComputerOverview {
+  folders: ComputerFolder[];
+  /** Bekende mappen op deze computer als voorstel: [naam, pad]. */
+  suggestions: [string, string][];
+  programs: ComputerProgram[];
+  /** Bediening met muis en toetsenbord (B268). */
+  control: { enabled: boolean; supported: boolean; reason: string };
+}
+
+/** Een programma dat agents mogen draaien als de gebruiker het toestaat (B261). */
+export interface ComputerProgram {
+  id: string;
+  name: string;
+  /** De toegestane opdrachten, in gewone taal. */
+  commands: string;
+  allowed: boolean;
+}
+
+/** Een bewaarde oude versie of een "verwijderd" bestand (B259). */
+export interface ComputerBackup {
+  name: string;
+  original: string;
+  made_at: string;
+  size: number;
 }

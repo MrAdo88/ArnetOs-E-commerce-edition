@@ -1,0 +1,71 @@
+# Computertoegang: agents werken met echte bestanden op je computer
+
+Stand: 23-11-2026 (B258). Dit document hoort bij de opdracht "Universal Local Computer Access Engine".
+
+## Uitgangspunt
+
+ARNET krijgt **geen tweede systeem** naast de bestaande motor (B208). Computertoegang is gereedschap van de
+takenmotor (`werk.rs`) en gebruikt wat er al is: rechten per agent, goedkeuringen, noodstop, actielogboek,
+de AI-koppeling (MCP) en de controles op sleutels en sturingspogingen.
+
+## Wat er al was (inventarisatie)
+
+| Onderdeel | Waar | Wat het doet | Grens |
+|---|---|---|---|
+| Projectbestanden | `engineering.rs` | lezen en zoeken in de map Projecten | alleen die ene map; wijzigen alleen als voorstel |
+| Werkkopieën | `werkkopie.rs` | code wijzigen en testen in een kopie | nooit in het origineel |
+| Opdrachten uitvoeren | `engineering.rs`, `werkkopie.rs` | de eigen tests van een project draaien, in een afgeschermde omgeving | vaste opdracht per projectsoort, altijd met goedkeuring; geen vrije opdrachten |
+| Programma's | `desktop_apps.rs` | geïnstalleerde programma's starten, sluiten, naar voren halen | alleen wat de gebruiker per programma toestaat |
+| Bekende mappen en websites | `aria_acties.rs` | openen, bestanden zoeken op naam | vaste lijst |
+| Browser | `browser.rs` | ingebouwde browser; agent leest de openbare pagina | geen bediening van de pagina |
+| Toestemming | `agentconfig.rs`, `approvals.rs` | rechten per agent, goedkeuring per actie, harde limieten | |
+| Logboek | `store::append_log`, `liveshell.rs` | wie, wat, wanneer; live mee te lezen | |
+| Koppeling voor andere AI's | `mcp.rs` | lokale MCP-server met sleutel en rechten | |
+
+Wat ontbrak: toegang tot **zelfgekozen mappen**, vrije opdrachten, en bediening met muis en toetsenbord.
+
+## Wat nu gebouwd is (B258)
+
+Bestandstoegang in mappen die de gebruiker vrijgeeft (`crates/arnet-core/src/computer.rs`).
+
+- **Vrijgeven** kan alleen de gebruiker. Een agent die een map nodig heeft, vraagt dat met `computer.toegang`;
+  de vraag verschijnt in het gesprek met ARIA en pas na "Goedkeuren" wordt de map vrijgegeven (B264). Zelf
+  vrijgeven en intrekken kan bij Instellingen → AI & Agents → Computertoegang. Er is geen gereedschap
+  waarmee een agent zichzelf toegang geeft.
+- **Lezen** (niveau 0): `computer.mappen`, `computer.lijst`, `computer.lezen` (in stukken), `computer.zoeken`
+  (naam en inhoud), `computer.info`.
+- **Wijzigen** (niveau 1): `computer.maken`, `computer.schrijven`, `computer.map`, `computer.verplaatsen`,
+  `computer.kopieren`, `computer.verwijderen`. Alleen in een map waar "wijzigen" aan staat, en **elke** actie
+  wacht op goedkeuring, ook bij een agent met de hoogste autonomie.
+- **Niets stil kwijt**: vervangen maakt eerst een reservekopie; maken, verplaatsen en kopiëren weigeren een
+  bestaand doel; verwijderen bewaart het bestand bij de reservekopieën van ARNET; een map met inhoud wordt
+  niet verwijderd.
+- **Afscherming**: alleen volledige paden zonder `..`; symlinks naar buiten worden geweigerd; de persoonlijke
+  map zelf, systeemmappen, de mappen van ARNET en mappen met sleutels of browsergegevens zijn niet vrij te
+  geven; sleutelbestanden en tekst die op een sleutel lijkt worden niet gelezen of geschreven.
+- **Controle**: elke wijziging wordt meteen van schijf teruggelezen en vergeleken, en staat in het logboek.
+
+## Stand per onderdeel van de opdracht
+
+| Fase | Onderwerp | Stand |
+|---|---|---|
+| 0 | Inventarisatie | gedaan (dit document) |
+| 1 | Lokale dienst, koppeling, sleutel | bestaat al (`arnet-agentd`, MCP met sleutel); niet opnieuw gebouwd |
+| 2 | Bestanden | lezen, zoeken en wijzigen van tekst: gebouwd en getest op Linux. Reservekopieën terugzetten met één knop: gebouwd (B259). PDF, Word en Excel lezen als tekst: gebouwd (B262; PDF alleen waar `pdftotext` staat) |
+| 3 | Opdrachten uitvoeren | toegestane programma's (git, npm, node, python, cargo) in vaste vorm, in een vrijgegeven map, met goedkeuring per opdracht: gebouwd en getest op Linux (B261). Niet: vrije opdrachten, netwerk, installeren, achtergrondprocessen, afbreken door de gebruiker |
+| 4 | Toestemming | niveau 0, 1 en 2 gebouwd; niveau 3–4 niet |
+| 5 | Scherm, muis, toetsenbord | muis en toetsenbord met goedkeuring per reeks stappen: gebouwd voor Linux met X11 en daar getest op een virtueel scherm (B268). Windows (B275): gebouwd in `crates/arnet-scherm`; de echte proef draait op een Windows-machine van GitHub (`bediening-native.yml`). Meekijken (B272): een agent legt met goedkeuring per keer één beeld van het venster van een toegestaan programma voor aan zijn AI-model; de regels en het meesturen zijn getest tegen nagebootste AI-diensten, het maken van het beeld op een virtueel X11-scherm. Niet: macOS, Wayland; niet getest met een echt AI-model, en op Windows niet met de app zelf op een echte computer, dus onbekend hoe goed een model plekken in het beeld aanwijst |
+| 6 | Programma's en browser bedienen | starten/sluiten bestaat; bedienen niet |
+| 7 | ARIA en SKYTZO | werkt voor agents in ARNET. Lezen via de MCP-koppeling voor andere AI's: gebouwd als eigen recht dat standaard uit staat (B266). SKYTZO staat niet in deze repository |
+| 8 | Zelfstandig meerstappenwerk | bestaande takenmotor; gebruikt het nieuwe gereedschap |
+| 9 | Aanvalstests | padtrucs, symlinks, sleutels, omzeilen van goedkeuring: getest. Geen onafhankelijke beveiligingstoets |
+| 10 | Echte tests per systeem | alleen Linux (tests). Windows en macOS: niet getest |
+
+## Bewuste keuzes die een besluit van de founder vragen
+
+1. **Vrije opdrachten in de terminal.** De huidige regel is "geen vrije opdrachten, alleen vaste" (B64, B169).
+   Vrije opdrachten kunnen alles wat de gebruiker zelf kan, ook buiten de vrijgegeven mappen. Voorstel: een
+   lijst van toegestane programma's met vaste vorm van argumenten, in een vrijgegeven map, altijd met goedkeuring.
+2. **Muis en toetsenbord.** Vraagt nieuwe onderdelen per besturingssysteem en extra toestemming op macOS
+   (Toegankelijkheid). Niet te testen zonder echte Windows- en Mac-computers.
+3. **Software installeren en systeeminstellingen.** Blijft apart vragen (CLAUDE.md §1).

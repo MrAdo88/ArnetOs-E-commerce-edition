@@ -113,6 +113,107 @@ pub fn aria_allow_app(id: String, allow: bool) -> Result<Vec<String>, String> {
     desktop_apps::set_allowed(&paths()?, &id, allow)
 }
 
+/// Computertoegang (B258): welke mappen zijn vrijgegeven voor agents, en bekende mappen als voorstel.
+#[derive(serde::Serialize)]
+pub struct ComputerOverview {
+    pub folders: Vec<arnet_core::computer::Grant>,
+    pub suggestions: Vec<(String, String)>,
+    /// Programma's die agents mogen draaien (B261): id, naam, toegestane opdrachten, en of het aan staat.
+    pub programs: Vec<ComputerProgram>,
+    /// Bediening met muis en toetsenbord (B268): staat het aan, en kan het op deze computer?
+    pub control: ComputerControl,
+}
+
+#[derive(serde::Serialize)]
+pub struct ComputerControl {
+    pub enabled: bool,
+    pub supported: bool,
+    /// Waarom het hier (nog) niet kan, in gewone taal; leeg als het kan.
+    pub reason: String,
+}
+
+/// Kan ARNET op deze computer muis en toetsenbord bedienen? Sluit het echte bureaublad aan als dat kan.
+pub fn computer_control_support() -> Result<(), String> {
+    #[cfg(target_os = "linux")]
+    {
+        crate::bediening_linux::beschikbaar()?;
+        arnet_core::bediening::sluit_aan(Some(Box::new(crate::bediening_linux::X11)));
+        Ok(())
+    }
+    #[cfg(target_os = "windows")]
+    {
+        arnet_core::bediening::sluit_aan(Some(Box::new(crate::bediening_windows::Windows)));
+        Ok(())
+    }
+    #[cfg(not(any(target_os = "linux", target_os = "windows")))]
+    {
+        Err("Bediening met muis en toetsenbord is nu gebouwd voor Windows en Linux (X11); macOS volgt".into())
+    }
+}
+
+fn computer_control_state(enabled: bool) -> ComputerControl {
+    let support = computer_control_support();
+    ComputerControl { enabled, supported: support.is_ok(), reason: support.err().unwrap_or_default() }
+}
+
+/// Bediening aan- of uitzetten (B268). Aanzetten kan alleen waar het ook echt werkt.
+#[tauri::command]
+pub fn computer_control(on: bool) -> Result<ComputerControl, String> {
+    if on {
+        computer_control_support()?;
+    }
+    Ok(computer_control_state(arnet_core::computer::set_control(&paths()?, on)?))
+}
+
+#[derive(serde::Serialize)]
+pub struct ComputerProgram {
+    pub id: String,
+    pub name: String,
+    pub commands: String,
+    pub allowed: bool,
+}
+
+fn computer_programs(allowed: &[String]) -> Vec<ComputerProgram> {
+    arnet_core::computer::PROGRAMS
+        .iter()
+        .map(|(id, name, commands)| ComputerProgram { id: id.to_string(), name: name.to_string(), commands: commands.to_string(), allowed: allowed.iter().any(|a| a == id) })
+        .collect()
+}
+
+/// Een programma toestaan of intrekken (B261). Alleen vanuit ARNET zelf.
+#[tauri::command]
+pub fn computer_program(id: String, allow: bool) -> Result<Vec<ComputerProgram>, String> {
+    Ok(computer_programs(&arnet_core::computer::set_program(&paths()?, &id, allow)?))
+}
+
+#[tauri::command]
+pub fn computer_overview() -> Result<ComputerOverview, String> {
+    let s = arnet_core::store::load_settings(&paths()?)?;
+    Ok(ComputerOverview { control: computer_control_state(s.computer_control), programs: computer_programs(&s.computer_programs), folders: s.computer_folders, suggestions: arnet_core::computer::suggestions() })
+}
+
+/// Een map vrijgeven (of het niveau wijzigen). Alleen vanuit ARNET zelf; er is geen agent-gereedschap voor.
+#[tauri::command]
+pub fn computer_grant(path: String, schrijven: bool) -> Result<Vec<arnet_core::computer::Grant>, String> {
+    arnet_core::computer::grant(&paths()?, &path, schrijven)
+}
+
+#[tauri::command]
+pub fn computer_revoke(path: String) -> Result<Vec<arnet_core::computer::Grant>, String> {
+    arnet_core::computer::revoke(&paths()?, &path)
+}
+
+/// Reservekopieën van gewijzigde en verwijderde bestanden (B259), en één terugzetten. Alleen de gebruiker.
+#[tauri::command]
+pub fn computer_backups() -> Result<Vec<arnet_core::computer::Backup>, String> {
+    Ok(arnet_core::computer::backups(&paths()?))
+}
+
+#[tauri::command]
+pub fn computer_restore(name: String) -> Result<String, String> {
+    arnet_core::computer::restore(&paths()?, &name)
+}
+
 /// Nieuwste bestanden van een soort in de bekende mappen (B124, alleen lezen).
 #[tauri::command]
 pub async fn aria_latest_files(exts: Vec<String>, query: String, folder: Option<String>) -> Result<Vec<FoundFile>, String> {

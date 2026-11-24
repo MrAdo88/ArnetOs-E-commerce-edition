@@ -1,6 +1,12 @@
 //! ARNET Command Center — Tauri-opdrachten die de interface mag aanroepen.
 
 mod achtergrond;
+#[cfg(any(target_os = "linux", target_os = "windows"))]
+mod bediening_invoer;
+#[cfg(target_os = "linux")]
+mod bediening_linux;
+#[cfg(target_os = "windows")]
+mod bediening_windows;
 mod creative;
 mod aria;
 mod teams;
@@ -1053,6 +1059,21 @@ fn work_steps(id: i64) -> Result<Vec<werk::WorkStep>, String> {
     werk::steps(&conn()?, id)
 }
 
+/// ARNET-modellen fase 3: het werkverslag van één opdracht als bestand in de gegevensmap (afgeschermd;
+/// blijft op deze computer). Geeft het pad terug.
+#[tauri::command]
+fn work_report_export(id: i64) -> Result<String, String> {
+    let p = paths()?;
+    arnet_core::werkverslag::export(&conn()?, &p, &store::load_settings(&p)?, id).map(|f| f.to_string_lossy().into_owned())
+}
+
+/// ARNET-modellen fase 3: alle afgeronde opdrachten als trainingsbestand; alleen met toestemming bij Instellingen.
+#[tauri::command]
+fn work_training_export() -> Result<(String, usize), String> {
+    let p = paths()?;
+    arnet_core::werkverslag::export_training(&conn()?, &p, &store::load_settings(&p)?).map(|(f, n)| (f.to_string_lossy().into_owned(), n))
+}
+
 /// B234: één register van al het gereedschap (agents, AI-koppeling, connectors).
 #[tauri::command]
 fn tool_registry() -> Result<Vec<arnet_core::capabilities::ToolEntry>, String> {
@@ -1926,7 +1947,10 @@ async fn assistant_ask(
     agent: Option<String>,
     conversation_id: Option<i64>,
     text: String,
+    attachments: Option<Vec<i64>>,
+    turn: Option<u64>,
     on_text: tauri::ipc::Channel<String>,
+    on_stage: tauri::ipc::Channel<(String, String)>,
 ) -> Result<arnet_core::assistent::ConversationView, String> {
     let p = paths()?;
     let settings = store::load_settings(&p)?;
@@ -1934,9 +1958,21 @@ async fn assistant_ask(
     blocking(move || {
         let conn = db::open(&p)?;
         // Streaming (B90): alleen hele, gecontroleerde zinnen gaan naar het scherm.
-        arnet_core::assistent::ask_agent_streaming(&conn, &p, &settings, &Endpoints::default(), &agent, conversation_id, &text, Box::new(move |t| {
-            let _ = on_text.send(t.to_string());
-        }))
+        let attachments = attachments.unwrap_or_default();
+        // B263: met een beurtnummer kan de app dit antwoord stoppen (`assistant_stop`).
+        // B263: echte werkstappen (verbinden, schrijven, redenering, …) naar het scherm.
+        arnet_core::ai::with_stages(
+            move |kind, detail| {
+                let _ = on_stage.send((kind.to_string(), detail.to_string()));
+            },
+            || {
+                arnet_core::ai::with_turn(turn.unwrap_or(0), || {
+                    arnet_core::assistent::ask_agent_streaming_with(&conn, &p, &settings, &Endpoints::default(), &agent, conversation_id, &text, &attachments, Box::new(move |t| {
+                        let _ = on_text.send(t.to_string());
+                    }))
+                })
+            },
+        )
     })
     .await
 }
@@ -1957,6 +1993,66 @@ async fn assistant_view(id: i64) -> Result<arnet_core::assistent::ConversationVi
 async fn assistant_delete(id: i64) -> Result<(), String> {
     let p = paths()?;
     blocking(move || arnet_core::assistent::delete(&db::open(&p)?, &p, id)).await
+}
+
+// Sessiebeheer (B263, Universal Agent Workspace): bestaande gesprekken als sessies.
+#[tauri::command]
+async fn assistant_search(agent: Option<String>, query: String, archived: bool) -> Result<Vec<arnet_core::assistent::Conversation>, String> {
+    let p = paths()?;
+    blocking(move || arnet_core::assistent::search(&db::open(&p)?, agent.as_deref(), &query, archived)).await
+}
+
+#[tauri::command]
+async fn assistant_rename(id: i64, title: String) -> Result<arnet_core::assistent::Conversation, String> {
+    let p = paths()?;
+    blocking(move || arnet_core::assistent::rename(&db::open(&p)?, &p, id, &title)).await
+}
+
+#[tauri::command]
+async fn assistant_set_pinned(id: i64, pinned: bool) -> Result<arnet_core::assistent::Conversation, String> {
+    let p = paths()?;
+    blocking(move || arnet_core::assistent::set_pinned(&db::open(&p)?, id, pinned)).await
+}
+
+#[tauri::command]
+async fn assistant_set_archived(id: i64, archived: bool) -> Result<arnet_core::assistent::Conversation, String> {
+    let p = paths()?;
+    blocking(move || arnet_core::assistent::set_archived(&db::open(&p)?, &p, id, archived)).await
+}
+
+#[tauri::command]
+async fn assistant_duplicate(id: i64) -> Result<arnet_core::assistent::ConversationView, String> {
+    let p = paths()?;
+    blocking(move || arnet_core::assistent::duplicate(&db::open(&p)?, &p, id)).await
+}
+
+/// Eigen AI-model voor één sessie (B263); leeg = het model van de agent.
+#[tauri::command]
+async fn assistant_set_model(id: i64, provider: String, model: String) -> Result<arnet_core::assistent::Conversation, String> {
+    let p = paths()?;
+    let settings = store::load_settings(&p)?;
+    blocking(move || arnet_core::assistent::set_model(&db::open(&p)?, &p, &settings, id, &provider, &model)).await
+}
+
+/// Een lopend antwoord stoppen (B263).
+#[tauri::command]
+fn assistant_stop(turn: u64) {
+    arnet_core::ai::request_stop(turn);
+}
+
+/// Een bestand als bijlage klaarzetten (B263): de app stuurt de inhoud (base64), de kern leest de tekst.
+#[tauri::command]
+async fn assistant_attach(name: String, data: String) -> Result<arnet_core::assistent::Attachment, String> {
+    use base64::Engine as _;
+    let bytes = base64::engine::general_purpose::STANDARD.decode(data.as_bytes()).map_err(|_| "Bijlage kon niet worden gelezen".to_string())?;
+    let p = paths()?;
+    blocking(move || arnet_core::assistent::attach(&db::open(&p)?, &p, &name, &bytes)).await
+}
+
+#[tauri::command]
+async fn assistant_rewind(id: i64, message_id: i64) -> Result<String, String> {
+    let p = paths()?;
+    blocking(move || arnet_core::assistent::rewind(&db::open(&p)?, &p, id, message_id)).await
 }
 
 /// Opdrachtbalk, stap 1: de AI laten begrijpen wat er moet gebeuren (verandert niets).
@@ -2426,6 +2522,9 @@ pub fn run() {
         // Starten bij inloggen (B91): alleen aan als de gebruiker het aanzet; dan zonder venster.
         .plugin(tauri_plugin_autostart::init(tauri_plugin_autostart::MacosLauncher::LaunchAgent, Some(vec![achtergrond::HIDDEN_ARG])))
         .setup(|app| {
+            // Bediening met muis en toetsenbord (B268): het echte bureaublad aansluiten waar dat kan. Of het
+            // gebruikt mag worden bepalen de instellingen en de goedkeuringen, niet deze regel.
+            let _ = aria::computer_control_support();
             // Meegeleverde whisper.cpp (ARNET Desktop): spraak, ondertitels en Learning Studio.
             if let Ok(dir) = tauri::Manager::path(app).resource_dir() {
                 arnet_core::subtitles::set_bundled_dir(dir.join("whisper"));
@@ -2455,6 +2554,13 @@ pub fn run() {
             aria::aria_open_app,
             aria::aria_launch_app,
             aria::aria_allow_app,
+            aria::computer_overview,
+            aria::computer_grant,
+            aria::computer_revoke,
+            aria::computer_program,
+            aria::computer_control,
+            aria::computer_backups,
+            aria::computer_restore,
             aria::aria_latest_files,
             aria::aria_open_with,
             aria::aria_organize,
@@ -2853,6 +2959,8 @@ pub fn run() {
             improve_dataset,
             work_list,
             work_steps,
+            work_report_export,
+            work_training_export,
             tool_latency,
             tool_registry,
             dev_activity,
@@ -2967,6 +3075,15 @@ pub fn run() {
             assistant_conversations,
             assistant_view,
             assistant_delete,
+            assistant_search,
+            assistant_rename,
+            assistant_set_pinned,
+            assistant_set_archived,
+            assistant_duplicate,
+            assistant_rewind,
+            assistant_attach,
+            assistant_stop,
+            assistant_set_model,
             command_execute,
             dropship_products,
             dropship_orders,

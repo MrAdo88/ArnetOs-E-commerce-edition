@@ -50,6 +50,7 @@ import { Stream } from "./pages/Stream";
 import { Launcher } from "./pages/Launcher";
 import { Projects } from "./pages/Projects";
 import { Workspace } from "./pages/Workspace";
+import { Sessions } from "./pages/Sessions";
 import { Automations } from "./pages/Automations";
 import { Files } from "./pages/Files";
 import { Downloads } from "./pages/Downloads";
@@ -117,6 +118,9 @@ interface AppState {
   /** Laatste opdracht via askAria; de zichtbare rechterbalk neemt hem één keer over (claimAria). */
   ariaCommand: { text: string; nonce: number } | null;
   claimAria: (nonce: number) => boolean;
+  /** B263: gesproken of getypte vraag van de rechterbalk voor de grote chat op het dashboard. */
+  dashInbox: { text: string; nonce: number; voice?: boolean } | null;
+  sendToDash: (text: string, voice: boolean) => void;
 }
 
 const AppContext = createContext<AppState | null>(null);
@@ -149,6 +153,7 @@ export function App({ backend = defaultBackend }: { backend?: Backend }) {
   const [appVersion, setAppVersion] = useState<string | null>(null);
   const [railAgent, setRailAgent] = useState("aria");
   const [ariaCommand, setAriaCommand] = useState<{ text: string; nonce: number } | null>(null);
+  const [dashInbox, setDashInbox] = useState<{ text: string; nonce: number; voice?: boolean } | null>(null);
   const claimed = useRef(0);
   const [pendingApprovals, setPending] = useState<number | null>(null);
   const [edition, setEdition] = useState<Edition | null>(null);
@@ -372,6 +377,8 @@ export function App({ backend = defaultBackend }: { backend?: Backend }) {
       claimed.current = nonce;
       return true;
     },
+    dashInbox,
+    sendToDash: (text: string, voice: boolean) => setDashInbox({ text, nonce: Date.now() + Math.random(), voice }),
   };
 
   const info = PAGES[page];
@@ -439,6 +446,7 @@ export function App({ backend = defaultBackend }: { backend?: Backend }) {
               {page === "dashboard" && <Dashboard />}
             {page === "team" && <MyTeam />}
             {page === "workspace" && <Workspace />}
+            {page === "sessies" && <Sessions />}
             {page === "automations" && <Automations />}
             {page === "files" && <Files />}
             {page === "downloads" && <Downloads />}

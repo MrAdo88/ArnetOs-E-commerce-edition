@@ -1,0 +1,219 @@
+# ARNET-modellen: voortgang
+
+**Eerst lezen bij elke sessie over de eigen modellen.** Bijgewerkt: 2026-11-23 (B265, B269, B270, B271).
+
+## Wat het is (eerlijke definitie)
+
+Drie rollen: **Dunky** (klein, lokaal, snel: herkennen, doorsturen, eenvoudige taken), **The Mule** (midden:
+gereedschap, werk in stappen, herstel) en **Dark Horse** (groot: plannen, strategie, coördinatie).
+Het worden open basismodellen die we bijtrainen (LoRA/QLoRA) op eigen gegevens en bewijzen op eigen metingen.
+Geen training vanaf nul, geen eigen architectuur, geen samengevoegde modellen. Nooit "foundation model" noemen.
+
+Woorden die we uit elkaar houden: **ontworpen / gebouwd / getest / getraind / uitgebracht**.
+
+| Model | Ontworpen | Gebouwd | Getest | Getraind | Uitgebracht |
+|---|---|---|---|---|---|
+| Dunky | rol in de router | rol in de router | rol getest (nagebootste Ollama) | nee | nee |
+| The Mule | rol in de router | rol in de router | rol getest (nagebootste Ollama) | nee | nee |
+| Dark Horse | rol in de router | rol in de router | rol getest (nagebootste Ollama) | nee | nee |
+
+De rollen worden nu gevuld met **bestaande open modellen** die de gebruiker zelf kiest. Er bestaat nog geen eigen model.
+
+## Vaste grenzen
+
+- Budget nul: alleen gratis en open source. Kost iets geld: stoppen en vragen.
+- Eén brein (B208): modellen sluiten aan als aanbieder/model in `modelregister.rs` en `modelkeuze.rs`. Geen tweede
+  router, geheugen of orchestrator.
+- Licentie van elk basismodel controleren op zakelijk gebruik.
+- Geen sleutels in code, logboek, datasets of chat. Geen training op privégegevens zonder uitdrukkelijke toestemming.
+- De techniek is Tauri + React + Rust + SQLite (niet Next.js/Supabase/Render, zoals de masterprompt aannam).
+
+## Fasen
+
+| Fase | Wat | Stand |
+|---|---|---|
+| 0 | Audit (alleen lezen) | ✅ 23-11 |
+| 1 | Router: rollen klein/midden/groot, lokaal eerst, nooit stil naar betaald | ✅ gebouwd, getest tegen nagebootste diensten én met echte lokale modellen in de cloudomgeving (23-11); nog niet in de echte app |
+| 2 | Eén keten: product → beeld bewerkt → beschrijving → concept in Shopify dev-store | ✅ gebouwd en getest tegen nagebootste diensten (23-11, B269); echte proef (Studio-motor, dev-store) staat open |
+| 3 | Elke opdracht vastleggen (doel, plan, gereedschap, rechten, uitkomst, controle), zonder geheimen of persoonsgegevens | ✅ gebouwd en getest (23-11, B270); nog niet in de echte app |
+| 4 | Metingen per vakgebied (100+ echte taken; werkt het én is het vakwerk) | 🔄 eerste stap gebouwd (23-11, B271): 50 zelf opgestelde taken voor e-commerce, meetfunctie, nulmeting. Open: beoordeling door de founder, uitbreiden naar 100+ echte taken, oordeel over vakwerk, andere vakgebieden |
+| 5 | Kennisbibliotheek voor feiten die veranderen (regels van platforms, advertenties, belasting) | open |
+| 6 | Dunky v0.1: basismodellen vergelijken, winnaar bijtrainen op gratis GPU, alleen uitbrengen als hij beter is | open |
+| 7 | The Mule en Dark Horse | open; pas na akkoord op budget |
+
+## Fase 0: uitkomst van de audit (kort)
+
+- **Bestaat en is getest (tegen nagebootste diensten):** 11 AI-aanbieders (`ai.rs`), modelregister met voorcontrole
+  (`modelregister.rs`), geen stille betaalde overname, stand "alleen gratis AI op deze computer", keuze klein/groot
+  lokaal model (`modelkeuze.rs`), takenmotor met 78 gereedschappen (`werk.rs`), goedkeuringen, limieten, noodstop,
+  geheugen, vaardigheden, Shopify-product als concept (`shopify.product_concept`).
+- **Bestaat, beperkt:** eigen lokale motor ARNET LLM (llama.cpp): max. 64 tokens per antwoord, alleen processor, geen
+  verbruiksmeting. Openbare kennisbibliotheek: 5 feiten, zoeken op trefwoord.
+- **Ontbreekt:** trainingscode, datasets, exporteerbaar verslag per opdracht, toestemming "mag voor training",
+  productfoto bewerken als gereedschap, lokale foto naar Shopify, koppelingen Amazon/Twitch/Kick/Google Ads.
+- **Overlap om niet groter te maken (één brein):** twee lokale routes (Ollama via `ai.rs`, ARNET LLM daarbuiten);
+  de lijst van aanbieders staat op 4–5 plekken; twee tabellen voor vaardigheden (`vaardigheden`, `skills`); een losse
+  redeneerlus (`reasoning_loop.rs`).
+- **In de echte app geverifieerd:** niets (zie `docs/harness/PROGRESS.md`).
+
+## Fase 1: wat is gebouwd (B265)
+
+- `modelkeuze.rs`: `Rol` (klein/midden/groot), `rol()` (zelfde grenzen als de bestaande keuze), `Rollen` en
+  `kies_met_rollen`. Voor een agent met Ollama-model "auto" gaat het model dat de gebruiker voor de rol heeft
+  ingesteld voor, **als het op de computer staat**. Anders kiest ARNET zoals voorheen en zegt dat in de reden.
+  De keuze komt altijd uit de lijst van Ollama op deze computer: een rol kan nooit naar een betaalde AI leiden.
+- `store.rs`: instellingen `ai_rol_klein`, `ai_rol_midden`, `ai_rol_groot` (leeg = oud gedrag). Geen databasewijziging.
+- Scherm: Instellingen → AI & Agents → Meer opties → "Lokaal model per rol". Demo-versie (`mock.ts`) volgt dezelfde regel.
+- Uitgezocht: de stand "alleen gratis AI op deze computer" houdt ARNET LLM **niet** tegen (het vermoeden uit de audit
+  klopte niet); vastgelegd met een test.
+
+**Bekende beperking:** de rol wordt bepaald met trefwoorden en tekstlengte (`modelkeuze::moeilijkheid`). Een korte
+opdracht als "maak een productbeschrijving" telt daardoor als klein. Dat is precies wat Dunky later beter moet doen;
+tot die tijd is dit een grove indeling.
+
+**Getest:** kern (1184 tests) en schermtests (572) tegen een nagebootste Ollama.
+
+**Echte proef (23-11, cloudomgeving, alleen processor, Ollama 0.40.17):** `tests/arnet_rollen_real_model.rs` met
+`smollm2:135m` als klein en `qwen2.5:0.5b` als groot (beide Apache-2.0). Uitkomst: eenvoudige vraag → het kleine
+model (2,4 s), reken- en redeneervraag → het grote model (3,6 s), rol die naar een niet-geïnstalleerd model wijst →
+een model dat er wel staat, met eerlijke reden; "alleen gratis AI op deze computer" stond aan. Dit bewijst de
+**route**, niet de kwaliteit: deze mini-modellen zijn gekozen om de downloadgrootte en geven zwakke antwoorden
+(het kleine antwoordde in het Engels, het grote rekende de marge niet uit).
+
+**Niet getest:** in de echte app op Windows/macOS; met modellen van bruikbare grootte (7B) op de pc van de founder.
+
+## Fase 2: wat is gebouwd (B269)
+
+De keten als ingebouwde werkstroom **"Product als concept in Shopify"** (Taken → Task Commander → werkstromen).
+Je vult in: product, foto (volledig pad), kenmerken, prijs.
+
+| Stap | Agent | Wat | Gereedschap |
+|---|---|---|---|
+| 1 | Creative Director | Foto bewerken (opschalen), origineel blijft staan | `studio.foto_bewerken`, `studio.opdracht` (nieuw) |
+| 2 | Marketing | Titel, beschrijving, labels; alleen uit de opgegeven kenmerken | AI |
+| 3 | Shopify-agent | Voorstel "product als concept"; wacht op goedkeuring | `shopify.product_concept` (uitgebreid) |
+
+- **Foto bewerken** vraagt altijd goedkeuring (zoals elk Studio-werk) en vraagt een geïnstalleerde Studio-motor
+  met model. "Productfoto" (nette achtergrond) kan details van het product veranderen: altijd laten nakijken.
+- **Foto vanaf de computer naar Shopify:** alleen uit een vrijgegeven map of de Studio-map, hooguit 20 MB. De
+  goedkeuring noemt het bestand. Pas na "ja" gaat het bestand naar Shopify; mislukt de upload, dan komt er geen product.
+- **Eén recht erbij (keuze founder, 23-11):** de Shopify-agent heeft standaard nu ook "apps: schrijven", zodat hij
+  zelf het concept kan klaarzetten. Dat recht geeft alleen voorstellen die op goedkeuring wachten (ook een bericht
+  naar een webhook). Heb je de rechten van de Shopify-agent ooit zelf aangepast en opgeslagen, zet dit recht dan
+  aan bij Agents → Instellingen → Rechten.
+
+**Actieniveaus (L0–L4) in deze keten:** beschrijving schrijven = L2 (concept); foto bewerken = L3 (lokaal, met
+goedkeuring); concept naar Shopify = L4 (schrijft buiten ARNET, alleen na goedkeuring, hooguit één keer).
+Publiceren zit niet in de keten.
+
+**Bekende beperkingen**
+- Een Studio-opdracht loopt op de achtergrond. Is de bewerkte foto nog niet klaar als stap 1 de stand opvraagt,
+  dan gaat de keten verder met de originele foto en zegt dat erbij. Wachten op de Studio is nog niet gebouwd.
+- Of een taalmodel de drie stappen goed uitvoert, hangt van het model af; dat meten we in fase 4.
+
+**Getest (nagebootste diensten):** padcontrole en goedkeuring van `studio.foto_bewerken`; upload naar Shopify
+(volgorde, kopregels, geen winkelsleutel naar het uploadadres, mislukte upload = geen product, onveilig
+uploadadres geweigerd); de werkstroom (velden, rechten per stap, volgorde).
+**Niet getest:** een echte fotobewerking (vraagt Studio-motor en grafische kaart); de echte Shopify dev-store;
+de keten met een echt taalmodel; in de echte app.
+
+## Fase 3: wat is gebouwd (B270)
+
+`werkverslag.rs`: per hoofdopdracht één verslag, opgebouwd uit wat de takenmotor al bewaart (geen nieuwe tabel).
+
+| Gevraagd in de masterprompt | Waar in het verslag |
+|---|---|
+| Doel | `doel` |
+| Plan | `opdrachten` (hoofdopdracht + deelopdrachten, met `wacht_op`) |
+| Gereedschap en argumenten | `stappen[].gereedschap` en `stappen[].invoer`; `gereedschap` (volgorde van eerste gebruik) |
+| Rechten | `opdrachten[].rechten` en `goedkeuring` |
+| Uitkomsten | `stappen[].uitkomst`, `resultaat` |
+| Controle | stappen van de soort `controle`, `bewijs` |
+| Mislukkingen | `stappen[].gelukt = false`, `mislukte_stappen` |
+| Gebruikt model | stap van de soort `model` (B233) |
+
+- **Exporteren:** knop "Werkverslag" bij een werkstroom (Agents). Het bestand komt in de gegevensmap van ARNET,
+  map `werkverslagen`, en blijft op de computer.
+- **Afgeschermd:** sleutels en wachtwoorden, e-mailadressen, telefoonnummers, IBAN's, kaartnummers en de eigen
+  gebruikersmap (wordt `~`). **Niet** afgeschermd: namen en adressen van mensen. Dat staat ook in elk verslag.
+- **Toestemming:** Instellingen → AI & Agents → "Mijn opdrachten mogen gebruikt worden om ARNET-modellen te
+  trainen", standaard uit. Alleen daarmee maakt ARNET een trainingsbestand (`training.jsonl`, één afgeronde
+  opdracht per regel). Er wordt niets verstuurd; er is geen centrale verzameling.
+
+**Bekende beperkingen**
+- Namen en adressen worden niet herkend. Voordat een trainingsbestand ooit de computer verlaat, moet er een
+  extra controle komen (fase 6).
+- Er is nog geen knop om het trainingsbestand te maken; de functie bestaat in de kern en de app-koppeling.
+- Verslagen bestaan alleen bij wie ARNET gebruikt. Voor 100+ echte taken per vakgebied (fase 4) moeten we zelf
+  opdrachten draaien of gebruikers om hun bestand vragen.
+
+**Getest:** kern (inhoud, volgorde, afscherming van zes soorten gevoelige gegevens, export alleen lokaal,
+training geweigerd zonder toestemming, alleen afgeronde opdrachten) en schermtests (knop, vinkje).
+**Niet getest:** in de echte app; met verslagen van echte opdrachten met een echt taalmodel.
+
+## Fase 4: eerste stap (B271)
+
+- **Takenset** `crates/arnet-core/data/metingen/e-commerce.json`, versie 2: **50 taken** met een voorbeeldantwoord
+  (eerst 20, op 23-11 uitgebreid op verzoek van de founder). 20 × productbeschrijving uit opgegeven kenmerken,
+  15 × klantbericht doorsturen (bestelstatus, retour, productvraag, klacht, betaling), 15 × het juiste
+  winkelgereedschap kiezen met de juiste invoer.
+- **Om na te kijken:** `docs/metingen/e-commerce-taken.md` (alle taken in gewone taal; een test houdt dit
+  bestand gelijk aan de set).
+- **Meetfunctie** `meting.rs`, twee cijfers per taak:
+  - *uitvoering*: juiste keuze / geldige JSON met het goede gereedschap / een tekst over dit product, binnen
+    120 woorden, zonder eigenschappen die niet zijn opgegeven;
+  - *kwaliteit (regels)*, 0–1: aandeel genoemde kenmerken of goede velden. Verzonnen eigenschap = 0.
+- De set controleert zichzelf: elk voorbeeldantwoord moet de volle score halen (dat ving bij het opstellen
+  drie fouten in mijn eigen voorbeeldantwoorden).
+- **Draaien met echte modellen:** `ARNET_METING_MODELLEN=model1,model2 cargo test --test arnet_meting -- --ignored --nocapture`.
+
+**Nulmeting 23-11, versie 2 (50 taken)** (cloudomgeving, alleen processor; volledig in
+`docs/metingen/e-commerce-v2-20261123.md`; de eerste meting met 20 taken staat in `e-commerce-20261123.md`):
+
+| Model | Beschrijving: uitgevoerd / kwaliteit | Doorsturen | Gereedschap | Alles uitgevoerd |
+|---|---|---|---|---|
+| `smollm2:135m` | 0 van 20 / 0,07 | 0 van 15 | 0 van 15 | 0 van 50 |
+| `qwen2.5:0.5b` | 20 van 20 / 0,87 | 5 van 15 | 0 van 15 | 25 van 50 |
+| `qwen2.5:1.5b` | 20 van 20 / 0,97 | 11 van 15 | 2 van 15 | 33 van 50 |
+| `qwen2.5:3b` (alleen ter vergelijking; licentie niet zakelijk) | 20 van 20 / 0,98 | 12 van 15 | 8 van 15 | 40 van 50 |
+
+De twee grotere modellen staan volledig in `docs/metingen/e-commerce-v2-qwen-20261123.md` (gemiddeld 2,6 s per
+taak op alleen de processor).
+
+**Wat de meting laat zien (23-11)**
+- Kenmerken naschrijven lukt vanaf 0,5B; daar is weinig te winnen volgens deze regels.
+- **Het gat zit bij gereedschap kiezen**: 0, 2 en 8 van 15. De fouten zijn echt: het model zet de productnaam
+  of een verzonnen naam op de plek van het gereedschap ("naam": "LAMP-03"), of kiest het verkeerde gereedschap.
+  Dit is het werk van Dunky en The Mule, en dus het eerste doel voor bijtrainen in fase 6.
+- Doorsturen gaat van 5 naar 11 naar 12 van 15; "productvraag" wordt het vaakst gemist.
+- De vaste regels zijn te mild voor schrijfwerk: zinnen als "Gevoerd is de stof" en toevoegingen als "perfect voor
+  alle seizoenen" halen de volle score. Zonder oordeel over vakwerk zegt 0,97 dus weinig.
+- 7B is niet gemeten (te traag en te groot voor de cloudomgeving); dat hoort op de pc van de founder.
+
+**Wat de meting nog niet kan (eerlijk)**
+- De taken zijn door Claude opgesteld, niet uit echte klantvragen, en nog niet door de founder beoordeeld.
+- 50 taken is geen 100+. Bij 15 taken per soort verschuift één antwoord een cijfer nog met bijna 7 procentpunt.
+- "Kwaliteit" is volledigheid. Het 0,5B-model haalt 0,89 met zinnen als "Deep pot is een zwart, inhoud 0,8
+  liter, gietijzer": compleet, maar geen vakwerk. Een oordeel over stijl (mens of beoordelend model) ontbreekt.
+- Alleen losse modelvragen; de keten met gereedschap en goedkeuringen wordt hier niet gemeten.
+
+## Hardware
+
+- Computer van de founder: 16 GB geheugen, 8 GB videogeheugen. Genoeg om modellen tot ±7–8 miljard parameters
+  (4-bit) lokaal te draaien; te klein om The Mule of Dark Horse te trainen.
+- Cloud-ontwikkelomgeving: 4 kernen, 15 GB, geen grafische kaart, tijdelijk. Alleen kleine modellen, traag; niet trainen.
+
+## Blokkades
+
+| Blokkade | Gevolg | Wie |
+|---|---|---|
+| GitHub Actions draait niet (betaling) | Controles alleen lokaal; samenvoegen met akkoord | Founder |
+| Geen gratis GPU-account (Kaggle/Colab) | Nodig vanaf fase 6 | Founder, later |
+| Geen echte winkel en geen Studio-motor in de testomgeving | Fase 2 alleen bewezen tegen nagebootste diensten | Founder: proef op de eigen pc met dev-store `arnet-test` |
+
+## Volgende stap
+
+1. Echte proef van fase 2 en 3 op de eigen pc met de dev-store `arnet-test`, na een release.
+2. Fase 4 vervolg: de founder beoordeelt de 50 taken en voorbeeldantwoorden (`docs/metingen/e-commerce-taken.md`); daarna de meting draaien op de pc
+   van de founder met een model van 7B, en de set uitbreiden (1,5B en 3B zijn op 23-11 in de cloud gemeten).
+3. Een oordeel over vakwerk toevoegen (beoordelend model of mens) naast de vaste regels.

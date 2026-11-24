@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 import { Check, Plus, Sparkles, Trash2 } from "lucide-react";
 import { useApp } from "../App";
 import { errorText } from "../lib/api";
@@ -67,6 +67,9 @@ export function Onboarding({ settings }: { settings: Settings }) {
   const [avatarSlot, setAvatarSlot] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
+  const [companyError, setCompanyError] = useState(false);
+  const [accountReady, setAccountReady] = useState<boolean | null>(null);
+  const companyRef = useRef<HTMLInputElement>(null);
   const [done, setDone] = useState<OnboardingFinished | null>(null);
   const suggested = useMemo(systemLang, []);
 
@@ -81,6 +84,9 @@ export function Onboarding({ settings }: { settings: Settings }) {
       })
       .catch(() => setDraft({ ...EMPTY, company: settings.company_name }));
     backend.teamTemplates().then(setTemplates).catch(() => setTemplates([]));
+    // B260 (klantsimulatie UX-001): is het ARNET-account op deze computer niet ingesteld, dan valt er in de
+    // stap "Account" niets te doen en slaat de wizard hem over. Bij een fout tonen we de stap gewoon.
+    backend.accountOptions().then((o) => setAccountReady(o.configured)).catch(() => setAccountReady(true));
   }, [backend, settings.company_name]);
 
   useEffect(() => {
@@ -103,11 +109,25 @@ export function Onboarding({ settings }: { settings: Settings }) {
   };
 
   // Bewaren na elke stap (hervatten na een onderbreking).
-  const go = async (step: number) => {
+  const go = async (wanted: number) => {
     setError(null);
+    setCompanyError(false);
+    if (!draft) return;
+    let step = wanted;
+    if (wanted === 1) {
+      // Nog niet bekend (meteen doorgeklikt)? Dan nu vragen, zodat de lege stap nooit even in beeld komt.
+      const ready = accountReady ?? (await backend.accountOptions().then((o) => o.configured).catch(() => true));
+      if (!ready) step = wanted > draft.step ? 2 : 0;
+    }
     // De voorgestelde taal wordt een echte keuze zodra je verder gaat.
     if (draft.step === 0 && !weergave.ui_language) setWeergave({ ui_language: suggested });
-    if (step > draft.step && draft.step === 2 && !draft.company.trim()) return setError(t("wiz.err.company"));
+    if (step > draft.step && draft.step === 2 && !draft.company.trim()) {
+      // B260 (UX-002): de melding staat bij het veld en het veld komt in beeld, met de cursor erin.
+      setCompanyError(true);
+      companyRef.current?.focus();
+      companyRef.current?.scrollIntoView?.({ block: "center" });
+      return;
+    }
     // Wie "Stel een team voor mij samen" koos en het voorstel ziet, hoeft niet nog apart op
     // "Gebruik dit voorstel" te tikken: Verder neemt het getoonde voorstel over.
     let current = draft;
@@ -239,6 +259,8 @@ export function Onboarding({ settings }: { settings: Settings }) {
   }
 
   const step = draft.step;
+  // B260: zonder ingesteld account telt de overgeslagen stap "Account" niet mee in de voortgang.
+  const shown = STEP_KEYS.map((_, i) => i).filter((i) => i !== 1 || accountReady !== false || step === 1);
   const uiLang = (weergave.ui_language || "") as "" | UiLang;
   const chosenLang = uiLang || suggested;
 
@@ -255,15 +277,15 @@ export function Onboarding({ settings }: { settings: Settings }) {
       {step === 0 && <p className="muted">{t("wiz.intro")}</p>}
       {resumed && <p className="small-text" role="status">{t("wiz.resumed")}</p>}
       <ol className="onb-steps" aria-label={t("wiz.progress")}>
-        {STEP_KEYS.map((k, i) => (
-          <li key={k} className={i < step ? "done" : i === step ? "now" : ""} aria-current={i === step ? "step" : undefined}>
-            <span aria-hidden>{i < step ? <Check size={12} /> : i + 1}</span>
-            <b>{t(k)}</b>
+        {shown.map((i, n) => (
+          <li key={STEP_KEYS[i]} className={i < step ? "done" : i === step ? "now" : ""} aria-current={i === step ? "step" : undefined}>
+            <span aria-hidden>{i < step ? <Check size={12} /> : n + 1}</span>
+            <b>{t(STEP_KEYS[i])}</b>
           </li>
         ))}
       </ol>
       <p className="muted small-text">
-        {t("common.step", { n: step + 1, total: 7 })}: <strong>{t(STEP_KEYS[step])}</strong>
+        {t("common.step", { n: Math.max(shown.indexOf(step), 0) + 1, total: shown.length })}: <strong>{t(STEP_KEYS[step])}</strong>
       </p>
 
       {step === 0 && (
@@ -290,7 +312,23 @@ export function Onboarding({ settings }: { settings: Settings }) {
         <div className="stack">
           <label className="field">
             <span>{t("wiz.company.name")}</span>
-            <input aria-label={t("wiz.company.name")} placeholder={t("wiz.company.namePh")} value={draft.company} maxLength={60} onChange={(e) => set({ company: e.target.value })} />
+            <input
+              ref={companyRef}
+              aria-label={t("wiz.company.name")}
+              aria-invalid={companyError}
+              placeholder={t("wiz.company.namePh")}
+              value={draft.company}
+              maxLength={60}
+              onChange={(e) => {
+                setCompanyError(false);
+                set({ company: e.target.value });
+              }}
+            />
+            {companyError && (
+              <span className="error-text" role="alert">
+                {t("wiz.err.company")}
+              </span>
+            )}
           </label>
           <label className="field">
             <span>{t("wiz.company.about")}</span>

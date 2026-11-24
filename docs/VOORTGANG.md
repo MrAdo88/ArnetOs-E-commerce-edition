@@ -16,7 +16,7 @@ Legenda: ✅ klaar · 🔄 bezig · ⏳ nog niet gestart · ⛔ geblokkeerd
 | 9 | Software per editie | 🔄 software-inventaris ✅ (`docs/SOFTWARE-INVENTARIS.md`) · 9A gratis extra programma's + aanbevolen apps ✅ (Education installatie-getest; Media gebouwd) |
 | 10 | Growth Commander (zichtbaarheid en groei) | 🔄 10.1 MVP, adviseursstand ✅ (`docs/GROWTH-COMMANDER.md`) · 10.2 content en plaatsen (YouTube) ✅ code, echte plaatsing wacht op Google Cloud-project · 10.3 meten (GA4, Search Console) en Meta pauzeren met stop-loss ✅ code, echte koppeling wacht op sleutels · 10.4 experimenten, trendradar, geplande analyses en Adviseur/Geassisteerd/Autopilot ✅ code, autopilot-upload wacht op YouTube-koppeling · 10.5 TikTok en Pinterest plaatsen, groeigeheugen, playbooks ✅ code (echte plaatsing wacht op de apps van de founder; Google Ads uitgesteld) |
 
-## ARIA: ArnetOS-broncode, bestanden aanmaken, hardware-detectie, browsen en webshop (B258) (22-11)
+## ARIA: ArnetOS-broncode, bestanden aanmaken, hardware-detectie, browsen en webshop (B276) (24-11)
 
 - ✅ **ArnetOS eigen broncode (`arnet_broncode.rs`):** automatische herkenning (of instelbaar bij Instellingen → AI & Agents → ARIA-acties → ArnetOS-broncodemap). ARIA krijgt automatisch software-awareness mee in het gesprek en ondersteunt status, bestandenlijst, lezen, zoeken, git-diff, direct aanpassen na goedkeuring (`vervang in arnetos bestand <pad> "<oud>" door "<nieuw>"` met exacte diff, automatische back-up en 1-klik **Ongedaan maken** in de chat), back-ups bekijken/terugzetten en vaste tests draaien (`draai arnetos tests`, `test arnetos ui`, met bevestiging; ook als `arnet.*` tools in `werk.rs`). Sleutelbestanden en `.github/workflows` blijven geblokkeerd.
 - ✅ **Nieuwe bestanden aanmaken (`aria_beheer.rs`, `bestand.aanmaken`):** in alle bekende mappen (Bureaublad, Documenten, Downloads, Afbeeldingen, Video's, Muziek, ARNET-map), nooit uitvoerbare scripts/programma's en nooit stilzwijgend overschrijven (vraagt Bevestigen als een bestand al bestaat).
@@ -24,6 +24,52 @@ Legenda: ✅ klaar · 🔄 bezig · ⏳ nog niet gestart · ⛔ geblokkeerd
 - ✅ **Vrijer interactief browsen (`aria_acties::open_url`, `aria_web.rs`, `Chat.tsx`):** ARIA opent naast de 20 vaste sites ook vrije openbare webadressen (`open nu.nl`, `ga naar https://tweakers.net/nieuws`) met SSRF-/privé-netwerkcontrole, toont veilige klikbare links op gelezen pagina's (`open link 1`), ondersteunt browser-navigatie (`vorige pagina`, `volgende pagina`, `herlaad deze pagina`), en kan bladwijzers opslaan en openen (`bewaar deze pagina`, `toon mijn bladwijzers`).
 - ✅ **Webshop bijhouden direct in ARIA-chat:** `"welke producten zijn bijna op?"` (aanvuladvies) én prijs-, voorraad- en publicatiestatus-wijzigingen voor Shopify, WooCommerce en bol.com (`zet prijs van ... op ...`, `zet voorraad van ... op ...`, `publiceer product ...`, altijd eerst met **Bevestigen** en via Goedkeuringen/routineregels).
 - ⏳ Open: testen in de draaiende desktop-app op Windows/macOS/Linux met een echt AI-model en echte webshopkoppelingen (nu geverifieerd met Rust-kerntests, TypeScript-controle, Vitest en productiebouw).
+
+## Werkstappen blijven bewaard (B274) (23-11)
+
+- ✅ Bij elk antwoord blijven de stappen ("Klaar in 6 s · 5 stappen") en de redenering van het model bewaard, ook na het herstarten van de app.
+- ✅ Een antwoord terugzetten of het gesprek wissen haalt de bewaarde stappen mee weg.
+
+## Afbeeldingen maken in de chat (B273) (23-11)
+
+- ✅ Vraag ARIA om een afbeelding, poster, logo of tekening: de Creative Director maakt hem in de Creative Studio.
+- ✅ In het gesprek zie je de echte voortgang (wachtrij, "Afbeelding maken… 40%") en daarna het beeld zelf; mislukt staat er eerlijk met de reden.
+- ⏳ Founder: testen op eigen pc; daarvoor moeten de AI-motor en een beeldmodel in Studio → Modellen gedownload zijn (grote download, eigen keuze).
+
+## Dashboard opnieuw ingedeeld (B267) (23-11)
+
+- ✅ De grote chat (Sessies) staat op het dashboard waar het neurale web stond.
+- ✅ Rechterbalk rustig: compacte ARIA-kop, nieuwe stem-visualizer (groen/paars), het neurale web en het team; geen tweede chat op het dashboard.
+- ✅ Spraak en Live-Shell-opdrachten gaan op het dashboard naar de grote chat; op andere pagina's naar het ingeklapte gesprek in de balk.
+- ⏳ Founder: testen met een echte microfoon (de visualizer is alleen met nagebootst geluid getest).
+## ARNET-modellen: audit en rollen in de modelkeuze (B265) (23-11)
+
+- Fase 0 (audit, alleen lezen) en fase 1 (rollen klein/midden/groot in de bestaande modelkeuze) gedaan.
+  Stand, wat getest is en wat niet, blokkades en de volgende stap: [`ARNET_MODELS_PROGRESS.md`](ARNET_MODELS_PROGRESS.md).
+- Er is nog **geen** eigen model getraind; de rollen worden gevuld met bestaande open modellen.
+- Fase 2 (B269): de productketen is gebouwd en getest tegen een nagebootste Shopify: foto bewerken, foto vanaf de
+  computer naar Shopify (na goedkeuring) en de werkstroom "Product als concept in Shopify". Nog niet getest met
+  een echte Studio-motor of de echte dev-store.
+- Fase 3 (B270): werkverslag per opdracht (knop "Werkverslag" bij een werkstroom) en het vinkje "Mijn opdrachten
+  mogen gebruikt worden om ARNET-modellen te trainen" (standaard uit). Getest in de kern en met schermtests; nog
+  niet in de echte app.
+- Fase 4, eerste stap (B271): vaste takenset e-commerce (nu 50 taken) en een meetfunctie met twee cijfers per taak.
+  Nulmeting met twee mini-modellen staat in `docs/metingen/e-commerce-v2-20261123.md`. De set is nog niet door de
+  founder beoordeeld; nakijken kan in `docs/metingen/e-commerce-taken.md`.
+  Ook gemeten met `qwen2.5:1.5b` (33 van 50) en `qwen2.5:3b` (40 van 50): het gat zit bij gereedschap kiezen.
+
+## Universal Agent Workspace: sessies (B263) (23-11)
+
+- ✅ Audit: het meeste van de UAW-opdracht bestond al (Harness 2.0); zie `docs/UAW.md`.
+- ✅ Agents → Sessies: sessies per agent maken, zoeken, vastpinnen, hernoemen, kopiëren, archiveren en wissen (met bevestiging); gesprek en live activiteit per sessie.
+- ✅ Bij elk bericht: kopiëren, bewerken en opnieuw sturen, opnieuw genereren.
+- ✅ Bijlagen: tekst, PDF, Word, Excel en CSV toevoegen met de paperclip of door te slepen; ARIA leest ze als informatie (nooit als opdracht). Afbeeldingen nog niet.
+- ✅ Stoppen: tijdens het schrijven wordt de verstuurknop een Stop-knop; er neemt nooit een andere AI over.
+- ✅ AI per sessie: kies in de kop van een sessie een gekoppelde AI (gratis of betaald staat erbij); er neemt nooit stilletjes een andere AI over.
+- ✅ Lange sessies: eerst de laatste 60 berichten ("Eerdere berichten tonen"), en zoeken binnen één sessie.
+- ✅ Antwoorden zoals ChatGPT/Claude: live de echte stappen (verbinden, nadenken, schrijven, controleren, team), redenering als het model die meestuurt, en een Claude-achtige opmaak.
+- ⏳ Afbeeldingen als bijlage of maken in het gesprek (later).
+- ⏳ Founder: met een echte AI testen (alleen getest in de demo en met tests).
 
 ## ARNET Studio: de werkplek (B256) (22-11)
 

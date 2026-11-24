@@ -1730,8 +1730,63 @@ CREATE TABLE IF NOT EXISTS tool_timings (
 CREATE INDEX IF NOT EXISTS tool_timings_tool ON tool_timings (tool, id);
 ";
 
+/// B263 (Universal Agent Workspace): gesprekken als sessies vastpinnen en archiveren.
+/// De kolommen komen erbij via `add_column_once` (opnieuw migreren, bijv. na een herstelde back-up, mag).
+pub const SCHEMA_V66: &str = "
+CREATE INDEX IF NOT EXISTS conversation_messages_conv ON conversation_messages (conversation_id, id);
+";
+
+/// Kolom toevoegen als die er nog niet is (een migratie mag opnieuw draaien).
+fn add_column_once(conn: &Connection, table: &str, column: &str, definition: &str) -> Result<(), String> {
+    let has: bool = conn
+        .query_row(&format!("SELECT COUNT(*) FROM pragma_table_info('{table}') WHERE name = ?1"), [column], |r| r.get::<_, i64>(0))
+        .map_err(err)?
+        > 0;
+    if !has {
+        conn.execute_batch(&format!("ALTER TABLE {table} ADD COLUMN {column} {definition};")).map_err(err)?;
+    }
+    Ok(())
+}
+
+/// B263 (UAW): bijlagen in een sessie. Eerst klaargezet (`conversation_id` leeg), daarna gekoppeld aan
+/// het bericht waarmee je ze stuurt. Alleen de gelezen tekst wordt bewaard, nooit het bestand zelf.
+pub const SCHEMA_V67: &str = "
+CREATE TABLE IF NOT EXISTS conversation_attachments (
+    id              INTEGER PRIMARY KEY,
+    conversation_id INTEGER REFERENCES conversations(id) ON DELETE CASCADE,
+    message_id      INTEGER,
+    name            TEXT NOT NULL,
+    kind            TEXT NOT NULL,
+    text            TEXT NOT NULL,
+    chars           INTEGER NOT NULL,
+    truncated       INTEGER NOT NULL DEFAULT 0,
+    created_at      TEXT NOT NULL
+);
+CREATE INDEX IF NOT EXISTS conversation_attachments_conv ON conversation_attachments (conversation_id, message_id);
+";
+
+/// B263 (UAW): een eigen AI-model per sessie (leeg = het model van de agent). Kolommen via `add_column_once`.
+pub const SCHEMA_V68: &str = "";
+
+/// B273: een Studio-opdracht onthoudt welk specialistenwerk hem maakte (`studio_jobs.work_id`), zodat een
+/// afbeelding uit een chatopdracht in dát gesprek verschijnt. Kolom via `add_column_once`.
+pub const SCHEMA_V69: &str = "";
+
+/// B274: de werkstappen en de redenering bij een antwoord blijven bewaard (ook na een herstart). Hoort bij het
+/// antwoordbericht; verdwijnt vanzelf als dat bericht weggaat (wissen, terugzetten).
+pub const SCHEMA_V70: &str = "
+CREATE TABLE IF NOT EXISTS conversation_turns (
+    message_id      INTEGER PRIMARY KEY REFERENCES conversation_messages(id) ON DELETE CASCADE,
+    conversation_id INTEGER NOT NULL,
+    stages          TEXT NOT NULL DEFAULT '[]',
+    thinking        TEXT NOT NULL DEFAULT '',
+    ms              INTEGER NOT NULL DEFAULT 0
+);
+CREATE INDEX IF NOT EXISTS conversation_turns_conv ON conversation_turns (conversation_id);
+";
+
 /// Nieuwste databaseversie.
-pub const LATEST: i64 = 65;
+pub const LATEST: i64 = 70;
 
 const SCHEMA_V46: &str = "
 CREATE TABLE IF NOT EXISTS todos (
@@ -2055,6 +2110,26 @@ fn migrate_locked(conn: &Connection) -> Result<(), String> {
     if version < 65 {
         conn.execute_batch(&format!("{SCHEMA_V65} PRAGMA user_version = 65;")).map_err(err)?;
     }
+    if version < 66 {
+        add_column_once(conn, "conversations", "pinned", "INTEGER NOT NULL DEFAULT 0 CHECK(pinned IN (0, 1))")?;
+        add_column_once(conn, "conversations", "archived", "INTEGER NOT NULL DEFAULT 0 CHECK(archived IN (0, 1))")?;
+        conn.execute_batch(&format!("{SCHEMA_V66} PRAGMA user_version = 66;")).map_err(err)?;
+    }
+    if version < 67 {
+        conn.execute_batch(&format!("{SCHEMA_V67} PRAGMA user_version = 67;")).map_err(err)?;
+    }
+    if version < 68 {
+        add_column_once(conn, "conversations", "model_provider", "TEXT NOT NULL DEFAULT ''")?;
+        add_column_once(conn, "conversations", "model_name", "TEXT NOT NULL DEFAULT ''")?;
+        conn.execute_batch(&format!("{SCHEMA_V68} PRAGMA user_version = 68;")).map_err(err)?;
+    }
+    if version < 69 {
+        add_column_once(conn, "studio_jobs", "work_id", "INTEGER")?;
+        conn.execute_batch(&format!("{SCHEMA_V69} PRAGMA user_version = 69;")).map_err(err)?;
+    }
+    if version < 70 {
+        conn.execute_batch(&format!("{SCHEMA_V70} PRAGMA user_version = 70;")).map_err(err)?;
+    }
     Ok(())
 }
 
@@ -2271,6 +2346,18 @@ mod tests {
         assert_eq!(choices, 0, "V64 (B230): reden van de modelkeuze");
         let timings: i64 = conn.query_row("SELECT COUNT(*) FROM tool_timings", [], |r| r.get(0)).unwrap();
         assert_eq!(timings, 0, "V65 (B230): duur per gereedschap");
+        let (pinned, archived): (i64, i64) = conn
+            .query_row("SELECT COUNT(*) FILTER (WHERE pinned = 1), COUNT(*) FILTER (WHERE archived = 1) FROM conversations", [], |r| Ok((r.get(0)?, r.get(1)?)))
+            .unwrap();
+        assert_eq!((pinned, archived), (0, 0), "V66 (B263): sessies vastpinnen en archiveren");
+        let attachments: i64 = conn.query_row("SELECT COUNT(*) FROM conversation_attachments", [], |r| r.get(0)).unwrap();
+        assert_eq!(attachments, 0, "V67 (B263): bijlagen in sessies");
+        let own_model: i64 = conn.query_row("SELECT COUNT(*) FROM conversations WHERE model_provider <> ''", [], |r| r.get(0)).unwrap();
+        assert_eq!(own_model, 0, "V68 (B263): model per sessie");
+        let linked: i64 = conn.query_row("SELECT COUNT(*) FROM studio_jobs WHERE work_id IS NOT NULL", [], |r| r.get(0)).unwrap();
+        assert_eq!(linked, 0, "V69 (B273): Studio-opdracht onthoudt het werk uit het gesprek");
+        let turns: i64 = conn.query_row("SELECT COUNT(*) FROM conversation_turns", [], |r| r.get(0)).unwrap();
+        assert_eq!(turns, 0, "V70 (B274): werkstappen bij een antwoord");
         let conversations: i64 = conn.query_row("SELECT COUNT(*) FROM conversations", [], |r| r.get(0)).unwrap();
         assert_eq!(conversations, 0, "V42: gesprekken-tabel bestaat na upgrade");
         // V44 (B87): bestaande agents zijn actieve instanties van hun eigen template; niets weg.

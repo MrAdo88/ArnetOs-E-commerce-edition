@@ -170,7 +170,10 @@ pub fn default_for(agent: &Agent) -> AgentConfig {
         "ceo" => &[("agents", &["lezen", "uitvoeren"]), ("administratie", &["lezen"]), ("winkel", &["lezen"]), ("apps", &["lezen"])],
         // B204: de Shopify-agent mag wijzigingen klaarzetten; uitvoeren gebeurt pas na goedkeuring of
         // als routine die de gebruiker zelf heeft aangezet (autonomie 3 + routineregel).
-        "shopify" => &[("winkel", &["lezen", "schrijven"]), ("administratie", &["lezen"])],
+        // ARNET-modellen fase 2 (keuze founder, 23-11): ook "apps schrijven", zodat de Shopify-agent zelf een product als
+        // concept kan klaarzetten (`shopify.product_concept`). Dat recht geeft alleen voorstellen die op
+        // goedkeuring wachten (ook `apps.webhook`); er gaat niets naar buiten zonder de gebruiker.
+        "shopify" => &[("winkel", &["lezen", "schrijven"]), ("administratie", &["lezen"]), ("apps", &["schrijven"])],
         "finance" => &[("winkel", &["lezen"]), ("administratie", &["lezen"])],
         "assistent" => &[("berichten", &["extern"]), ("administratie", &["lezen"]), ("apps", &["lezen", "schrijven"])],
         "marketing" => &[("winkel", &["lezen"]), ("web", &["lezen"]), ("berichten", &["schrijven"])],
@@ -865,6 +868,10 @@ pub(crate) fn run_metered_format(
         }
         return first;
     };
+    // Zelf gestopt (B263): nooit een andere AI laten overnemen.
+    if error == crate::ai::STOPPED {
+        return first;
+    }
     let Some((alt, label)) = crate::modelregister::takeover(conn, settings, cfg, money_capped(conn, &cfg.budget)?) else { return first };
     let done = run_metered_once(conn, agent_id, settings, endpoints, &alt, system, prompt, retry_pause_ms, kind, json, schema)
         .map_err(|e| format!("{error} Overnemen door {label} lukte ook niet: {e}"))?;
@@ -1055,7 +1062,8 @@ fn auto_model(settings: &Settings, cfg: &AgentConfig, agent_id: &str, text: &str
     }
     let kandidaten: Vec<crate::modelkeuze::Kandidaat> = st.models.iter().map(|m| crate::modelkeuze::Kandidaat { name: m.name.clone(), size_b: crate::modelkeuze::parameters(&m.parameters) }).collect();
     let geladen: Vec<String> = st.loaded.iter().map(|l| l.name.clone()).collect();
-    let keuze = crate::modelkeuze::kies(text, &kandidaten, &geladen).ok_or("Modelkeuze \"auto\": er staat nog geen bruikbaar Ollama-model op deze computer. Download er een bij AI Connect.")?;
+    let rollen = crate::modelkeuze::Rollen { klein: settings.ai_rol_klein.clone(), midden: settings.ai_rol_midden.clone(), groot: settings.ai_rol_groot.clone() };
+    let keuze = crate::modelkeuze::kies_met_rollen(text, &kandidaten, &geladen, &rollen).ok_or("Modelkeuze \"auto\": er staat nog geen bruikbaar Ollama-model op deze computer. Download er een bij AI Connect.")?;
     crate::modelkeuze::onthoud(agent_id, &keuze);
     let mut c = cfg.clone();
     c.model.primary = ModelChoice { provider: "ollama".into(), model: keuze.model };
@@ -1135,6 +1143,7 @@ fn run_with(
         for attempt in 0..=m.max_retries {
             match ai::complete_with_schema(settings, endpoints, &req, schema) {
                 Ok(c) => return Ok((provider.to_string(), c)),
+                Err(e) if e == ai::STOPPED => return Err(e),
                 Err(e) => {
                     let retry = transient(&e) && attempt < m.max_retries;
                     last = e;
@@ -1148,6 +1157,32 @@ fn run_with(
         }
     }
     Err(last)
+}
+
+/// B263 (UAW): zoals `generate_json`, maar met het AI-model dat de gebruiker voor één sessie koos.
+/// Zelfde rechten, budget, kennis en kostenregels als de agent; alleen het hoofdmodel is anders.
+/// Er neemt **nooit** een andere AI over (geen lokaal-eerst, geen reserve, geen overname): wie een model
+/// kiest, krijgt dat model of een eerlijke fout.
+pub fn generate_json_with_model(
+    conn: &Connection, settings: &Settings, endpoints: &Endpoints, agent_id: &str, task_system: &str, prompt: &str, choice: &ModelChoice,
+) -> Result<String, String> {
+    let agent = agents::get(conn, agent_id)?;
+    let mut cfg = get(conn, agent_id)?.config;
+    if !cfg.tools.get("ai").is_some_and(|o| o.iter().any(|x| x == "uitvoeren")) {
+        return Err(format!("{} mag geen AI gebruiken (Agents → Instellingen → Rechten)", agent.name));
+    }
+    check_budget(conn, &agent, &cfg.budget)?;
+    cfg.model.primary = choice.clone();
+    cfg.model.local_first = None;
+    cfg.model.fallback = None;
+    let mut system = system_prompt(task_system, &cfg.prompts);
+    let knowledge = crate::leren::context(conn, settings, agent_id, prompt)?;
+    if !knowledge.is_empty() {
+        system = format!("{system}\n\n{knowledge}");
+    }
+    let (provider, c) = run_metered_once(conn, agent_id, settings, endpoints, &cfg, &system, prompt, 1000, "taak", true, None)?;
+    crate::modelregister::note_choice(conn, agent_id, &provider, &c.model, "Gekozen voor deze sessie");
+    Ok(c.text)
 }
 
 /// Tekst laten schrijven door een agent, met zijn eigen model, instructies en budget.
@@ -1496,6 +1531,66 @@ mod tests {
         let err = generate(&conn, &s, &Endpoints::default(), "klantenservice", "", "Hoi").unwrap_err();
         assert!(err.contains("nog geen bruikbaar Ollama-model"), "{err}");
         assert_eq!(seen.lock().unwrap().len(), 3, "geen AI-aanroep zonder model");
+    }
+
+    #[test]
+    fn rollen_sturen_auto_naar_het_ingestelde_lokale_model_en_nooit_naar_betaald() {
+        // ARNET-modellen fase 1: per rol (klein/midden/groot) een eigen lokaal model, alleen als het er staat.
+        let (_d, p, conn) = setup();
+        let mut cfg = get(&conn, "klantenservice").unwrap().config;
+        cfg.model.primary = ModelChoice { provider: "ollama".into(), model: "auto".into() };
+        save(&conn, &p, "klantenservice", &cfg, USER, "").unwrap();
+        let tags = json!({"models": [
+            {"name": "qwen2.5:1.5b", "size": 1_000_000_000u64, "details": {"parameter_size": "1.5B"}},
+            {"name": "qwen2.5:3b", "size": 2_000_000_000u64, "details": {"parameter_size": "3.1B"}},
+            {"name": "qwen2.5:7b", "size": 4_700_000_000u64, "details": {"parameter_size": "7.6B"}}]});
+        let reply = || json!({"response": "Klaar", "prompt_eval_count": 10, "eval_count": 5});
+        let run = |rollen: (&str, &str, &str), prompt: &str| {
+            let (mut s, seen) = ollama(vec![("200 OK", json!({"version": "0.5.0"})), ("200 OK", tags.clone()), ("200 OK", json!({"models": []})), ("200 OK", reply())]);
+            (s.ai_rol_klein, s.ai_rol_midden, s.ai_rol_groot) = (rollen.0.into(), rollen.1.into(), rollen.2.into());
+            // Een betaalde AI als algemene keuze verandert niets: "auto" blijft bij Ollama.
+            s.validate().unwrap();
+            generate(&conn, &s, &Endpoints::default(), "klantenservice", "", prompt).unwrap();
+            let calls = seen.lock().unwrap().clone();
+            assert_eq!(calls.len(), 4, "alleen de lokale Ollama krijgt verzoeken");
+            calls[3].2.clone()
+        };
+        let gemiddeld = "Maak een korte productbeschrijving voor een blauwe winterjas met capuchon voor onze webshop.";
+        // Rol midden ingesteld en aanwezig: dat model (zonder rollen was het het grootste geweest).
+        assert!(run(("qwen2.5:1.5b", "qwen2.5:3b", "qwen2.5:7b"), gemiddeld).contains("\"model\":\"qwen2.5:3b\""));
+        let last = crate::modelkeuze::laatste().into_iter().find(|l| l.agent == "klantenservice").unwrap();
+        assert!(last.reden.contains("rol midden") && last.reden.contains("The Mule"), "{last:?}");
+        // Een rol met een model dat niet op de computer staat (hier een betaald model): nooit dat model.
+        let body = run(("gpt-5", "gpt-5", "gpt-5"), gemiddeld);
+        assert!(body.contains("\"model\":\"qwen2.5:7b\"") && !body.contains("gpt-5"), "{body}");
+        let last = crate::modelkeuze::laatste().into_iter().find(|l| l.agent == "klantenservice").unwrap();
+        assert!(last.reden.contains("staat niet op deze computer"), "{last:?}");
+        // Geen modellen op de computer: eerlijke fout, ook met rollen; geen AI-aanroep.
+        let (mut s, seen) = ollama(vec![("200 OK", json!({"version": "0.5.0"})), ("200 OK", json!({"models": []})), ("200 OK", json!({"models": []}))]);
+        s.ai_rol_klein = "qwen2.5:1.5b".into();
+        let err = generate(&conn, &s, &Endpoints::default(), "klantenservice", "", "Hoi").unwrap_err();
+        assert!(err.contains("nog geen bruikbaar Ollama-model"), "{err}");
+        assert_eq!(seen.lock().unwrap().len(), 3);
+        // Een rolnaam met een spatie wordt bij opslaan geweigerd.
+        let fout = Settings { ai_rol_groot: "qwen 7b".into(), ..Settings::default() };
+        assert!(fout.validate().unwrap_err().contains("rol"));
+    }
+
+    #[test]
+    fn alleen_lokaal_weigert_arnet_llm_niet() {
+        // ARNET LLM draait op de eigen computer: de stand "alleen gratis AI op deze computer" mag hem niet
+        // tegenhouden. Zonder geïnstalleerde motor volgt een fout over de motor of het model, niet de weigering.
+        let (_d, p, conn) = setup();
+        let mut cfg = get(&conn, "klantenservice").unwrap().config;
+        cfg.model = ModelConfig { primary: ModelChoice { provider: "arnet_llm".into(), model: "safe-model.gguf".into() }, fallback: None, local_first: None, temperature: None, max_output_tokens: Some(64), timeout_secs: 120, effort: None, max_retries: 0, ..cfg.model.clone() };
+        cfg.budget = Budget::default();
+        save(&conn, &p, "klantenservice", &cfg, USER, "").unwrap();
+        let (mut s, seen) = ollama(vec![]);
+        s.ai_local_only = true;
+        assert!(crate::modelregister::preflight(&conn, &s, &cfg).iter().all(Option::is_none), "het register houdt ARNET LLM niet tegen");
+        let err = generate_native_task(&conn, &p, "klantenservice", "", "Hoi").unwrap_err();
+        assert!(!err.contains("Alleen gratis AI"), "{err}");
+        assert_eq!(seen.lock().unwrap().len(), 0, "geen verzoek naar Ollama of een online dienst");
     }
 
     #[test]

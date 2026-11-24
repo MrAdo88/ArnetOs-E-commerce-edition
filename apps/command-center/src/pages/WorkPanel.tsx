@@ -217,6 +217,9 @@ export function WorkPanel({ agents }: { agents: Agent[] }) {
                       Annuleren
                     </button>
                   )}
+                  <button className="btn ghost" disabled={busy} title="Slaat op wat er bij deze opdracht gebeurde. Sleutels, e-mailadressen, telefoonnummers en rekeningnummers worden afgeschermd; het bestand blijft op deze computer." onClick={() => run(async () => `Werkverslag opgeslagen: ${await backend.workReportExport(w.id)}`)}>
+                    Werkverslag
+                  </button>
                   {["FAILED", "BLOCKED"].includes(w.state) && (
                     <button className="btn ghost" disabled={busy} onClick={() => run(async () => `Werkstroom #${(await backend.workRetry(w.id)).id} staat weer in de wachtrij.`)}>
                       Opnieuw

@@ -765,6 +765,54 @@ jobs:
             altijd terug via de titelbalk. Alle functies zijn gebleven. Getest met tests, in de browser en in de app op
             Linux; nog niet op Windows (scherpte bij 125%/150%) of Mac.
 
+            v0.24.31: computertoegang voor je agents, en een reeks verbeteringen uit de klanttest. Nieuw bij
+            Instellingen → AI & Agents → Computertoegang: je kiest zelf in welke mappen op je computer agents mogen
+            werken. Lezen mag in een vrijgegeven map; wijzigen alleen waar je dat per map aanzet, en dan vraagt ARNET
+            je goedkeuring voor elke wijziging. Niets wordt stil overschreven of gewist: er komt een reservekopie, die
+            je in hetzelfde scherm kunt terugzetten. Je kunt ook per programma (git, npm, node, python, cargo)
+            toestaan dat agents het draaien, alleen in vaste vormen en met goedkeuring per opdracht; geen vrije
+            opdrachten. Verder: WooCommerce koppelen met één knop "Opslaan en testen", foutmeldingen van WooCommerce,
+            bol.com en de sleutelopslag in gewone taal, ARNET Brain zegt of de noodstop of de demomodus aan staat, en
+            de startwizard slaat de lege stap "Account" over en zet een foutmelding bij het veld. Getest met tests op
+            Linux; de computertoegang is nog niet getest op Windows of Mac en nog niet met een echt AI-model.
+
+            v0.24.32: herstel en uitbreiding van de computertoegang, en de nieuwe pagina Sessies. Hersteld: in
+            0.24.31 werd "Wijzigen toestaan" aan- of uitzetten bij een map die al was vrijgegeven niet bewaard (het
+            scherm toonde de nieuwe stand, ARNET hield de oude). Nieuw: heeft een agent een map nodig, dan vraagt hij
+            dat zelf en verschijnt de vraag boven het gesprek met ARIA, met de map, het niveau, wat het betekent en
+            hoe je het terugdraait; jij tikt op Goedkeuren of Afwijzen. Ook de goedkeuringen voor het wijzigen van een
+            bestand en het draaien van een programma staan daar. Computertoegang is een eigen blok bij Instellingen →
+            AI & Agents. Agents kunnen via de computertoegang ook de tekst uit PDF, Word en Excel lezen (PDF alleen
+            waar pdftotext staat). Verder de pagina Sessies: gesprekken als losse sessies met zoeken, vastpinnen,
+            archiveren, bijlagen, een eigen AI-model per sessie, stoppen, en de echte werkstappen bij een antwoord.
+            Getest met tests op Linux; nog niet op Windows of Mac, en het vragen van toegang is nog niet getest met
+            een echt AI-model.
+
+            v0.24.33: een rustiger Dashboard en antwoorden zoals bij ChatGPT en Claude. Op het Dashboard staat nu de
+            grote chat met je sessies, waar eerst het neurale web stond. De rechterbalk is opgeruimd: een kleine kop
+            met ARIA, een nieuwe stem-visualizer in de huisstijl (groen als jij praat, paars als ARIA spreekt; hij beweegt
+            alleen op echt geluid), het neurale web (Vergroten toont alles) en je team. Op het Dashboard gaat wat je zegt
+            naar de grote chat; op andere pagina's staat het gesprek ingeklapt onderaan de balk. Toegangsverzoeken van
+            agents staan altijd bovenaan de balk. Bij een antwoord zie je de echte werkstappen (verbinden, schrijven,
+            controleren, team inzetten) en, als het model die meestuurt, de redenering. Verder: andere AI's (via de
+            AI-koppeling) mogen alleen lezen in mappen die je hebt vrijgegeven, als eigen recht dat standaard uit staat,
+            en voor gratis lokale AI kies je per rol (klein, midden, groot) een model. Op Linux (X11) kan een agent
+            nu ook een programma bedienen met muis en toetsenbord: hij laat je eerst de precieze stappen zien en doet
+            ze pas na jouw goedkeuring; het staat standaard uit (Instellingen → Computertoegang) en ARNET zelf en
+            wachtwoordvensters worden nooit bediend. Op Windows en Mac kan dat nog niet. Getest met tests en in de
+            demo; nog niet met een echte microfoon, op Windows of op Mac.
+
+            v0.24.34: afbeeldingen maken vanuit de chat, en de werkstappen blijven bewaard. Vraag ARIA om een
+            afbeelding, poster, logo of tekening: de Creative Director maakt hem in de Creative Studio (op je eigen
+            computer, gratis) en in het gesprek zie je de echte voortgang en daarna het beeld zelf; mislukt het, dan
+            staat de reden erbij. Daarvoor moeten de AI-motor en een beeldmodel in Studio → Modellen staan. Bij elk
+            antwoord blijven de werkstappen en de redenering van het model bewaard, ook na het herstarten van de app.
+            Verder: een agent kan, alleen met jouw goedkeuring per keer, een beeld van het venster van een toegestaan
+            programma aan zijn AI laten zien (meekijken; nooit ARNET zelf of een wachtwoordvenster); er is een
+            werkverslag per opdracht om te bewaren of te delen (gevoelige gegevens afgeschermd), en een vaste set
+            e-commercetaken om AI-modellen eerlijk te vergelijken. Getest met tests en in de demo; nog niet met een
+            echt beeldmodel of op Windows en Mac.
+
             **Let op:** de app is nog niet ondertekend. Windows toont "Onbekende uitgever"
             (kies *Meer info* → *Toch uitvoeren*); macOS zegt "onbekende ontwikkelaar"
             (klik met rechts op de app → *Open*). Linux: `.deb` (Ubuntu/Debian) of `.AppImage`.

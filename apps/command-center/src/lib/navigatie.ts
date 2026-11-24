@@ -44,6 +44,7 @@ import {
   SquareCheckBig,
   Zap,
   type LucideIcon,
+  MessagesSquare,
 } from "lucide-react";
 
 export type Page =
@@ -55,6 +56,7 @@ export type Page =
   | "downloads"
   | "koppeling"
   | "workspace"
+  | "sessies"
   | "launcher"
   | "projects"
   | "creative"
@@ -109,6 +111,7 @@ export const PAGES: Record<Page, PageInfo> = {
   automations: { label: "Automatiseringen", icon: Zap, group: "automations", hint: "Taken die vanzelf op vaste tijden draaien", keywords: "planner planning schema herhalen iedere elke automatisch", color: "#f59e0b" },
   files: { label: "Bestanden", icon: FolderOpen, group: "files", hint: "Wat ARNET voor je maakte en bewaarde", keywords: "documenten pdf export map", color: "#3b82f6" },
   downloads: { label: "Downloads", icon: HardDriveDownload, group: "files", hint: "Downloads en installaties met voortgang", keywords: "download installeren voortgang model update wachtrij", color: "#14b8a6" },
+  sessies: { label: "Sessies", icon: MessagesSquare, group: "ai", hint: "Werksessies met ARIA en je agents: zoeken, vastpinnen, archiveren en live meekijken", keywords: "sessie gesprek chat werkplek uaw geschiedenis zoeken archief" },
   workspace: { label: "Overzicht", icon: BotMessageSquare, group: "ai", hint: "Al je agents en wat ze doen", keywords: "ai workspace agents status" },
   team: { label: "Mijn team", icon: UsersRound, group: "ai", hint: "Je eigen team: agents toevoegen, aanpassen, pauzeren en archiveren", keywords: "team persoonlijk agent toevoegen dupliceren archiveren specialist" },
   welkom: { label: "Mijn team personaliseren", icon: WandSparkles, group: "ai", hint: "De openingswizard: taal, account, bedrijf, doelen en je team", keywords: "wizard welkom onboarding taal account personaliseren" },
@@ -160,7 +163,7 @@ export interface Group {
 export const GROUPS: Group[] = [
   { id: "home", label: "Dashboard", icon: House, pages: ["dashboard"] },
   { id: "werk", label: "Mijn Werk", icon: SquareCheckBig, pages: ["tasks", "commander", "approvals", "notifications", "log"] },
-  { id: "ai", label: "Agents", icon: Bot, pages: ["workspace", "agents", "learning", "aiconnect"] },
+  { id: "ai", label: "Agents", icon: Bot, pages: ["workspace", "sessies", "agents", "learning", "aiconnect"] },
   // B211: "Mijn team" (toevoegen/archiveren) zit in het agentscherm achter een knop; geen aparte menuregel meer.
   {
     id: "apps",
@@ -181,10 +184,10 @@ export const GROUPS: Group[] = [
 ];
 
 /** Pagina's die in elke editie staan (kern van ARNET). */
-const CORE: Page[] = ["koppeling", "dashboard", "team", "welkom", "automations", "files", "downloads", "workspace", "launcher", "projects", "learning", "voice", "apps", "connectors", "software", "serverpack", "commander", "aiconnect", "browser", "agents", "tasks", "approvals", "notifications", "log", "settings"];
+const CORE: Page[] = ["koppeling", "dashboard", "team", "welkom", "automations", "files", "downloads", "sessies", "workspace", "launcher", "projects", "learning", "voice", "apps", "connectors", "software", "serverpack", "commander", "aiconnect", "browser", "agents", "tasks", "approvals", "notifications", "log", "settings"];
 
 /** Pagina's in de eenvoudige modus (B69): de rest blijft bereikbaar via Applicaties en zoeken. */
-export const SIMPLE_PAGES: Page[] = ["koppeling", "dashboard", "team", "welkom", "automations", "files", "downloads", "browser", "creative", "growth", "workspace", "launcher", "projects", "apps", "connectors", "software", "agents", "tasks", "commander", "approvals", "webshop", "invoices", "marketing", "notifications", "log", "settings"];
+export const SIMPLE_PAGES: Page[] = ["koppeling", "dashboard", "team", "welkom", "automations", "files", "downloads", "browser", "creative", "growth", "sessies", "workspace", "launcher", "projects", "apps", "connectors", "software", "agents", "tasks", "commander", "approvals", "webshop", "invoices", "marketing", "notifications", "log", "settings"];
 
 export function allowedPages(editionPages: string[] | null): Page[] {
   const all = Object.keys(PAGES) as Page[];

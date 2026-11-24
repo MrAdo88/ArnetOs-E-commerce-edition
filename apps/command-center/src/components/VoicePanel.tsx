@@ -15,7 +15,8 @@ import type { AgentState } from "../lib/agentState";
 import * as metrics from "../lib/voiceMetrics";
 import { createPcmPlayer, type PcmPlayer } from "../lib/pcmPlayer";
 import { currentTurn, done as speechDone, interrupt as speechInterrupt, isLive, newTurn, onSpeech, say as speechSay } from "../lib/ariaSpeech";
-import { KittMeter, VOICE_STATE_TEXT, type VoiceState } from "./KittMeter";
+import { VOICE_STATE_TEXT, type VoiceState } from "./KittMeter";
+import { VoiceVisualizer } from "./VoiceVisualizer";
 import { createBargeIn } from "../lib/bargeIn";
 import { createLiveTranscriber, createPauseCutter, type LiveTranscriber, type PauseCutter } from "../lib/liveStt";
 import { createSegmenter, parseWake, WAKE_ARMED_MS, WAKE_IDLE_MS, WAKE_SILENCE_MS } from "../lib/wakeword";
@@ -864,7 +865,7 @@ export function VoicePanel({
   return (
     <section className="rail-voice" aria-label="ARNET Voice">
       {agentId === "aria" && <AriaAvatar state={state} levels={levels} work={ariaWork} />}
-      <KittMeter levels={levels} label={`Stemweergave: ${VOICE_STATE_TEXT[state]}`} />
+      <VoiceVisualizer levels={levels} state={state} label={`Stemweergave: ${VOICE_STATE_TEXT[state]}`} />
       <div className="rail-voice-state" aria-live="polite">
         <span>
           {state === "luistert" ? <Mic size={13} aria-hidden /> : <MicOff size={13} aria-hidden />} {VOICE_STATE_TEXT[state]}

@@ -170,6 +170,24 @@ fn check_input_file(path: &str, what: &str) -> Result<PathBuf, String> {
     Ok(p)
 }
 
+/// Een foto die een agent mag gebruiken (bewerken, of meesturen naar een winkel): het bestand staat in een
+/// map die de gebruiker heeft vrijgegeven (`computer.rs`) of in de Studio-map (eigen resultaten), en is een
+/// PNG, JPG of WebP van hooguit 50 MB. Zo kan een agent nooit een willekeurig bestand van de computer pakken.
+pub fn allowed_image(paths: &Paths, settings: &Settings, raw: &str) -> Result<PathBuf, String> {
+    let real = match crate::computer::readable_file(&crate::computer::live(paths, settings).0, raw) {
+        Ok(f) => f,
+        Err(e) => {
+            let own = output_dir(settings).canonicalize().ok();
+            let real = std::path::Path::new(raw.trim()).canonicalize().ok().filter(|r| r.is_file() && !raw.contains(".."));
+            match (own, real) {
+                (Some(dir), Some(r)) if r.starts_with(&dir) => r,
+                _ => return Err(format!("Foto: {e}")),
+            }
+        }
+    };
+    check_input_file(&real.to_string_lossy(), "Foto")
+}
+
 /// Controleert een opdracht voordat hij in de wachtrij komt.
 pub fn validate(kind: &str, m: &Model, p: &GenParams) -> Result<(), String> {
     let needs_prompt = kind != "opschalen";
@@ -398,6 +416,13 @@ pub fn create(conn: &Connection, paths: &Paths, settings: &Settings, kind: &str,
 }
 
 /// Download van de motor of een model aanvragen (de gebruiker heeft op de knop gedrukt).
+/// Koppel een opdracht aan het specialistenwerk dat hem maakte (B273): zo verschijnt het resultaat in het gesprek
+/// waaruit de opdracht kwam. Alleen een verwijzing; de opdracht zelf verandert niet.
+pub fn link_work(conn: &Connection, job_id: i64, work_id: i64) -> Result<(), String> {
+    conn.execute("UPDATE studio_jobs SET work_id = ?1 WHERE id = ?2", params![work_id, job_id]).map_err(|e| e.to_string())?;
+    Ok(())
+}
+
 pub fn request_download(conn: &Connection, paths: &Paths, kind: &str, model_id: &str) -> Result<Job, String> {
     if !DOWNLOAD_KINDS.contains(&kind) {
         return Err("Onbekende download".into());

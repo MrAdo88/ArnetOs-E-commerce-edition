@@ -118,6 +118,170 @@ pub fn with_stream<T>(sink: impl FnMut(&str) + 'static, f: impl FnOnce() -> T) -
     f()
 }
 
+// ---------- Beeld meesturen (B272) ----------
+// Een agent die naar het scherm kijkt, stuurt één of meer PNG-beelden mee met zijn vraag. Dat loopt via
+// dezelfde route als elke andere AI-aanroep (rechten, budget, meting, "alleen lokaal"), dus zonder tweede
+// weg naar de aanbieders: wie beelden wil meesturen, zet ze voor deze thread klaar.
+
+thread_local! {
+    static BEELDEN: std::cell::RefCell<Vec<String>> = const { std::cell::RefCell::new(Vec::new()) };
+}
+
+/// `f` uitvoeren terwijl elke AI-aanroep op deze thread deze PNG-beelden (base64) meestuurt.
+pub fn with_images<T>(png_base64: Vec<String>, f: impl FnOnce() -> T) -> T {
+    BEELDEN.with(|b| *b.borrow_mut() = png_base64);
+    struct Reset;
+    impl Drop for Reset {
+        fn drop(&mut self) {
+            BEELDEN.with(|b| b.borrow_mut().clear());
+        }
+    }
+    let _reset = Reset;
+    f()
+}
+
+fn beelden() -> Vec<String> {
+    BEELDEN.with(|b| b.borrow().clone())
+}
+
+/// De vraag van de gebruiker voor OpenAI-achtige diensten: gewone tekst, of tekst plus beelden.
+fn openai_content(prompt: &str) -> Value {
+    let b = beelden();
+    if b.is_empty() {
+        return json!(prompt);
+    }
+    let mut delen = vec![json!({ "type": "text", "text": prompt })];
+    delen.extend(b.iter().map(|d| json!({ "type": "image_url", "image_url": { "url": format!("data:image/png;base64,{d}") } })));
+    json!(delen)
+}
+
+/// Kan dit Ollama-model beelden zien? Ollama negeert een beeld bij een model zonder beeld stilletjes, en
+/// dan zou het antwoord verzonnen zijn. Daarom: alleen doorgaan als Ollama zelf "vision" meldt.
+fn ollama_ziet_beeld(base: &str, model: &str) -> Result<(), String> {
+    let show: Value = agent(10)
+        .post(&format!("{base}/api/show"))
+        .send_json(json!({ "model": model }))
+        .map_err(|e| http_error("Ollama", e))?
+        .into_json()
+        .map_err(|_| "Ollama gaf een onverwacht antwoord")?;
+    match show["capabilities"].as_array() {
+        Some(c) if c.iter().any(|x| x == "vision") => Ok(()),
+        Some(_) => Err(format!("Het model {model} kan geen beelden zien. Kies bij de agent een model met beeld (bijvoorbeeld gemma3, llava of qwen2.5vl)")),
+        None => Err("Deze versie van Ollama meldt niet of een model beelden kan zien; werk Ollama bij. Er is geen beeld verstuurd".into()),
+    }
+}
+
+// ---------- Werkstappen voor het scherm (B263, UAW) ----------
+// Wat ARNET echt doet terwijl een antwoord ontstaat (verbinden, nadenken, schrijven, team inzetten),
+// en de redenering als het model die zelf meestuurt. Alleen echte gebeurtenissen, nooit een animatie.
+
+type StageSink = Box<dyn FnMut(&str, &str)>;
+
+thread_local! {
+    static STAGE: std::cell::RefCell<Option<StageSink>> = const { std::cell::RefCell::new(None) };
+}
+
+/// `f` uitvoeren terwijl elke werkstap (soort, uitleg) naar `sink` gaat (alleen op deze thread).
+pub fn with_stages<T>(sink: impl FnMut(&str, &str) + 'static, f: impl FnOnce() -> T) -> T {
+    STAGE.with(|s| *s.borrow_mut() = Some(Box::new(sink)));
+    struct Reset;
+    impl Drop for Reset {
+        fn drop(&mut self) {
+            STAGE.with(|s| *s.borrow_mut() = None);
+        }
+    }
+    let _reset = Reset;
+    f()
+}
+
+/// Eén vastgelegde werkstap: soort, uitleg en milliseconden sinds het begin van de beurt (B273).
+pub type RecordedStage = (String, String, u64);
+
+/// `f` uitvoeren en elke werkstap óók vastleggen (B273), zodat hij na een herstart nog te zien is. Een
+/// ontvanger die er al was (het scherm) krijgt de stappen gewoon nog steeds.
+pub fn record_stages<T>(f: impl FnOnce() -> T) -> (T, Vec<RecordedStage>) {
+    use std::cell::RefCell;
+    use std::rc::Rc;
+    let outer: Rc<RefCell<Option<StageSink>>> = Rc::new(RefCell::new(STAGE.with(|s| s.borrow_mut().take())));
+    let log: Rc<RefCell<Vec<RecordedStage>>> = Rc::new(RefCell::new(Vec::new()));
+    let start = std::time::Instant::now();
+    let (o, l) = (outer.clone(), log.clone());
+    STAGE.with(|s| {
+        *s.borrow_mut() = Some(Box::new(move |kind: &str, detail: &str| {
+            l.borrow_mut().push((kind.to_string(), detail.to_string(), start.elapsed().as_millis() as u64));
+            if let Some(sink) = o.borrow_mut().as_mut() {
+                sink(kind, detail);
+            }
+        }))
+    });
+    struct Restore(Rc<RefCell<Option<StageSink>>>);
+    impl Drop for Restore {
+        fn drop(&mut self) {
+            let previous = self.0.borrow_mut().take();
+            STAGE.with(|s| *s.borrow_mut() = previous);
+        }
+    }
+    let restore = Restore(outer);
+    let out = f();
+    drop(restore);
+    let stages = log.borrow().clone();
+    (out, stages)
+}
+
+/// Een werkstap melden ("verbinden", "schrijven", "redenering", …). Zonder ontvanger gebeurt er niets.
+pub fn stage(kind: &str, detail: &str) {
+    STAGE.with(|s| {
+        if let Some(sink) = s.borrow_mut().as_mut() {
+            sink(kind, detail);
+        }
+    });
+}
+
+/// B263: foutmelding als de gebruiker een lopend antwoord stopt (nooit een reden om een andere AI te proberen).
+pub const STOPPED: &str = "Gestopt: je hebt dit antwoord zelf gestopt";
+
+static STOPS: std::sync::Mutex<Vec<u64>> = std::sync::Mutex::new(Vec::new());
+
+thread_local! {
+    static TURN: std::cell::Cell<u64> = const { std::cell::Cell::new(0) };
+}
+
+/// Vraag om een lopende beurt te stoppen (vanaf een andere thread; `turn` komt van de app).
+pub fn request_stop(turn: u64) {
+    if turn == 0 {
+        return;
+    }
+    let mut s = STOPS.lock().unwrap_or_else(|e| e.into_inner());
+    if !s.contains(&turn) {
+        s.push(turn);
+    }
+    // Nooit onbeperkt groeien (een stop voor een beurt die al klaar was, blijft anders staan).
+    let len = s.len();
+    if len > 64 {
+        s.drain(..len - 64);
+    }
+}
+
+/// `f` uitvoeren als beurt `turn` (op deze thread), zodat `request_stop(turn)` hem kan stoppen.
+pub fn with_turn<T>(turn: u64, f: impl FnOnce() -> T) -> T {
+    TURN.with(|t| t.set(turn));
+    struct Reset(u64);
+    impl Drop for Reset {
+        fn drop(&mut self) {
+            TURN.with(|t| t.set(0));
+            STOPS.lock().unwrap_or_else(|e| e.into_inner()).retain(|x| *x != self.0);
+        }
+    }
+    let _reset = Reset(turn);
+    f()
+}
+
+/// Is de beurt op deze thread gestopt door de gebruiker?
+pub fn stop_requested() -> bool {
+    let turn = TURN.with(|t| t.get());
+    turn != 0 && STOPS.lock().unwrap_or_else(|e| e.into_inner()).contains(&turn)
+}
+
 fn streaming() -> bool {
     STREAM.with(|s| s.borrow().is_some())
 }
@@ -311,6 +475,24 @@ pub fn complete(settings: &Settings, endpoints: &Endpoints, req: &Request) -> Re
 }
 
 pub(crate) fn complete_with_schema(settings: &Settings, endpoints: &Endpoints, req: &Request, schema: Option<&Value>) -> Result<Completion, String> {
+    // B263: door de gebruiker gestopt? Dan geen (nieuwe) aanroep, en een antwoord dat toch nog binnenkwam
+    // wordt niet gebruikt. Een betaalde dienst kan het al gemaakte antwoord wel in rekening brengen.
+    if stop_requested() {
+        return Err(STOPPED.into());
+    }
+    // B263: welke AI er echt wordt aangesproken (geen sleutel, alleen naam en model).
+    stage("verbinden", &format!("{} · {}", crate::modelregister::label(req.provider), if req.model.is_empty() { "standaardmodel" } else { req.model }));
+    let out = complete_inner(settings, endpoints, req, schema);
+    if out.is_ok() {
+        stage("ontvangen", "");
+    }
+    if stop_requested() {
+        return Err(STOPPED.into());
+    }
+    out
+}
+
+fn complete_inner(settings: &Settings, endpoints: &Endpoints, req: &Request, schema: Option<&Value>) -> Result<Completion, String> {
     // B230: laatste poort voor "alleen gratis AI op deze computer"; hier komt elke tekst-AI langs.
     if settings.ai_local_only && req.provider != "ollama" {
         return Err(local_only_refusal(req.provider));
@@ -385,7 +567,7 @@ fn compatible_with_format(label: &str, base: &str, key: Option<&str>, req: &Requ
         "model": req.model,
         "messages": [
             { "role": "system", "content": req.system },
-            { "role": "user", "content": req.prompt },
+            { "role": "user", "content": openai_content(req.prompt) },
         ],
     });
     if let Some(t) = req.temperature {
@@ -518,6 +700,11 @@ pub fn ollama_with(base_url: &str, req: &Request) -> Result<Completion, String> 
     let (prompt, _) = if nodig > MAX { inkorten(req.prompt, MAX.saturating_sub(system_tokens + reserve)) } else { (req.prompt.to_string(), false) };
     let stream = streaming();
     let mut body = json!({ "model": model, "system": req.system, "prompt": prompt, "stream": stream, "options": options });
+    let b = beelden();
+    if !b.is_empty() {
+        ollama_ziet_beeld(base, &model)?;
+        body["images"] = json!(b);
+    }
     if req.json {
         body["format"] = json!("json");
     }
@@ -533,6 +720,10 @@ pub fn ollama_with(base_url: &str, req: &Request) -> Result<Completion, String> 
             .into_reader();
         let (mut text, mut last) = (String::new(), Value::Null);
         for line in std::io::BufReader::new(reader).lines() {
+            // B263: gestopt door de gebruiker: meteen ophouden met lezen (de verbinding gaat dicht).
+            if stop_requested() {
+                return Err(STOPPED.into());
+            }
             let line = line.map_err(|_| "Ollama brak de verbinding af")?;
             if line.trim().is_empty() {
                 continue;
@@ -541,7 +732,14 @@ pub fn ollama_with(base_url: &str, req: &Request) -> Result<Completion, String> 
             if let Some(e) = v["error"].as_str() {
                 return Err(format!("Ollama: {e}"));
             }
+            // B263: denkende modellen sturen hun redenering apart mee; die tonen we (inklapbaar).
+            if let Some(t) = v["thinking"].as_str().filter(|t| !t.is_empty()) {
+                stage("redenering", t);
+            }
             if let Some(d) = v["response"].as_str().filter(|d| !d.is_empty()) {
+                if text.is_empty() {
+                    stage("schrijven", "");
+                }
                 text.push_str(d);
                 emit(d);
             }
@@ -581,11 +779,19 @@ pub fn anthropic(base_url: &str, key: &str, model: &str, system: &str, prompt: &
 
 pub fn anthropic_with(base_url: &str, key: &str, req: &Request) -> Result<Completion, String> {
     let model = if req.model.is_empty() { default_model("anthropic").unwrap_or_default() } else { req.model };
+    let b = beelden();
+    let content = if b.is_empty() {
+        json!(req.prompt)
+    } else {
+        let mut delen: Vec<Value> = b.iter().map(|d| json!({ "type": "image", "source": { "type": "base64", "media_type": "image/png", "data": d } })).collect();
+        delen.push(json!({ "type": "text", "text": req.prompt }));
+        json!(delen)
+    };
     let body = json!({
         "model": model,
         "max_tokens": req.max_output_tokens.unwrap_or(16000),
         "system": req.system,
-        "messages": [{ "role": "user", "content": req.prompt }],
+        "messages": [{ "role": "user", "content": content }],
         "output_config": { "effort": req.effort.unwrap_or("low") },
     });
     let resp: Value = agent(req.timeout_secs)
@@ -631,7 +837,7 @@ pub fn openai_with(base_url: &str, key: &str, req: &Request) -> Result<Completio
         "model": req.model,
         "messages": [
             { "role": "system", "content": req.system },
-            { "role": "user", "content": req.prompt },
+            { "role": "user", "content": openai_content(req.prompt) },
         ],
     });
     if let Some(t) = req.temperature {
@@ -878,6 +1084,55 @@ pub mod tests {
         assert_eq!(json_body["model"], "claude-opus-5-5");
         assert!(json_body.get("fallbacks").is_none(), "No implicit provider-side paid fallback");
         assert_eq!(json_body["system"], "Je bent de CEO-agent.");
+    }
+
+    fn body_of(req: &str) -> Value {
+        serde_json::from_str(&req[req.find("\r\n\r\n").unwrap() + 4..]).unwrap()
+    }
+
+    #[test]
+    fn b272_beeld_gaat_mee_naar_elke_aanbieder_en_alleen_binnen_de_aanroep() {
+        let claude = json!({"stop_reason": "end_turn", "content": [{"type": "text", "text": "Een knop Opslaan."}]}).to_string();
+        let chat = json!({"choices": [{"message": {"content": "Een knop Opslaan."}}]}).to_string();
+        let (url, h) = serve(vec![("200 OK", claude.clone()), ("200 OK", chat.clone()), ("200 OK", chat), ("200 OK", claude)]);
+        with_images(vec!["QUJD".into()], || {
+            anthropic(&url, "k", "m", "s", "Wat zie je?").unwrap();
+            openai(&url, "k", "m", "s", "Wat zie je?").unwrap();
+            compatible_with("Mistral", &url, Some("k"), &Request { provider: "mistral", model: "m", system: "s", prompt: "Wat zie je?", ..Request::default() }).unwrap();
+        });
+        // Buiten de aanroep gaat er geen beeld meer mee.
+        anthropic(&url, "k", "m", "s", "Wat zie je?").unwrap();
+        let reqs = h.join().unwrap();
+        let a = body_of(&reqs[0]);
+        assert_eq!(a["messages"][0]["content"][0]["source"]["data"], "QUJD");
+        assert_eq!(a["messages"][0]["content"][0]["source"]["media_type"], "image/png");
+        assert_eq!(a["messages"][0]["content"][1]["text"], "Wat zie je?");
+        for r in &reqs[1..3] {
+            let b = body_of(r);
+            assert_eq!(b["messages"][1]["content"][0]["text"], "Wat zie je?");
+            assert_eq!(b["messages"][1]["content"][1]["image_url"]["url"], "data:image/png;base64,QUJD");
+        }
+        assert_eq!(body_of(&reqs[3])["messages"][0]["content"], "Wat zie je?");
+    }
+
+    #[test]
+    fn b272_ollama_stuurt_alleen_beeld_naar_een_model_dat_beelden_kan_zien() {
+        let ja = json!({"capabilities": ["completion", "vision"]}).to_string();
+        let nee = json!({"capabilities": ["completion"]}).to_string();
+        let oud = json!({"details": {}}).to_string();
+        let antwoord = json!({"response": "Een knop Opslaan."}).to_string();
+        let (url, h) = serve(vec![("200 OK", ja), ("200 OK", antwoord), ("200 OK", nee), ("200 OK", oud)]);
+        let req = Request { provider: "ollama", model: "gemma3", system: "s", prompt: "Wat zie je?", ..Request::default() };
+        with_images(vec!["QUJD".into()], || {
+            assert_eq!(ollama_with(&url, &req).unwrap().text, "Een knop Opslaan.");
+            // Zonder beeld-vermogen wordt er niets verstuurd (anders zou het antwoord verzonnen zijn).
+            assert!(ollama_with(&url, &req).unwrap_err().contains("kan geen beelden zien"));
+            assert!(ollama_with(&url, &req).unwrap_err().contains("werk Ollama bij"));
+        });
+        let reqs = h.join().unwrap();
+        assert_eq!(reqs.len(), 4, "na een nee volgt geen aanroep met het beeld");
+        assert!(reqs[0].starts_with("POST /api/show"));
+        assert_eq!(body_of(&reqs[1])["images"][0], "QUJD");
     }
 
     #[test]

@@ -10,7 +10,7 @@ import { Segmented } from "../components/ProfileMenu";
 import { ModelPicker } from "../components/ModelPicker";
 import { AiRegister } from "../components/AiRegister";
 import { Sec, SECTIONS, sectionFor, SettingsHeader, SettingsNav, type SettingsCat } from "../components/SettingsHome";
-import type { AccountStatus, AriaCapability, AriaHistoryItem, Licenses, MemoryCount, AiProvider, BackgroundChoices, BackgroundStatus, CheckResult, AdAccountChoice, MetaTokenCheck, McpInfo, McpOAuthClient, McpPending, McpSelfTest, TunnelStatus, EditionOptions, ProxyStatus, SecretName, SecretStatus, Settings, ThemeChoice, UiLang, UpdateInfo, Weergave } from "../lib/types";
+import type { AccountStatus, ComputerBackup, ComputerFolder, ComputerOverview, AriaCapability, AriaHistoryItem, Licenses, MemoryCount, AiProvider, BackgroundChoices, BackgroundStatus, CheckResult, AdAccountChoice, MetaTokenCheck, McpInfo, McpOAuthClient, McpPending, McpSelfTest, TunnelStatus, EditionOptions, ProxyStatus, SecretName, SecretStatus, Settings, ThemeChoice, UiLang, UpdateInfo, Weergave } from "../lib/types";
 import { AccountPanel } from "../components/AccountPanel";
 import { AvatarPicker } from "../components/AvatarPicker";
 import { AvatarStudio } from "../components/AvatarStudio";
@@ -33,6 +33,7 @@ const MCP_SCOPES: [string, string][] = [
   ["lezen", "Gegevens lezen: agents, taken, verkoop, goedkeuringen, logboek, kennis, agenda en mail"],
   ["taken", "Een agent een opdracht geven (de agent werkt met zijn eigen rechten en goedkeuringen)"],
   ["voorstellen", "Een mail of webhook voorstellen (wordt pas verstuurd na jouw goedkeuring)"],
+  ["bestanden", "Bestanden lezen in de mappen die je bij Computertoegang hebt vrijgegeven (alleen lezen; de inhoud gaat dan naar de verbonden AI-dienst)"],
 ];
 
 /**
@@ -864,6 +865,203 @@ function AriaActionsCard() {
       <AriaProgramsList />
       <p className="card-note">Alles wat ARIA doet staat in het actielogboek.</p>
       {error && <Message feedback={{ ok: false, text: error }} />}
+    </section>
+  );
+}
+
+/**
+ * Computertoegang (B258): mappen die agents mogen gebruiken. Alleen de gebruiker geeft hier een map vrij;
+ * lezen mag dan meteen, wijzigen alleen als "schrijven" aan staat en dan nog per actie met goedkeuring.
+ */
+function ComputerAccessCard() {
+  const { backend, reloadSettings } = useApp();
+  const [overview, setOverview] = useState<ComputerOverview | null>(null);
+  const [path, setPath] = useState("");
+  const [busy, setBusy] = useState(false);
+  const [note, setNote] = useState<{ ok: boolean; text: string } | null>(null);
+  const [backups, setBackups] = useState<ComputerBackup[]>([]);
+  useEffect(() => {
+    backend.computerOverview().then(setOverview).catch((e) => setNote({ ok: false, text: errorText(e) }));
+    backend.computerBackups().then(setBackups).catch(() => setBackups([]));
+  }, [backend]);
+  const restore = async (b: ComputerBackup) => {
+    setBusy(true);
+    setNote(null);
+    try {
+      setNote({ ok: true, text: await backend.computerRestore(b.name) });
+      setBackups(await backend.computerBackups());
+    } catch (e) {
+      setNote({ ok: false, text: errorText(e) });
+    } finally {
+      setBusy(false);
+    }
+  };
+  const run = async (f: () => Promise<ComputerFolder[]>, done: string) => {
+    setBusy(true);
+    setNote(null);
+    try {
+      const folders = await f();
+      setOverview((o) => ({ suggestions: o?.suggestions ?? [], programs: o?.programs ?? [], control: o?.control ?? { enabled: false, supported: false, reason: "" }, folders }));
+      setNote({ ok: true, text: done });
+      await reloadSettings();
+    } catch (e) {
+      setNote({ ok: false, text: errorText(e) });
+    } finally {
+      setBusy(false);
+    }
+  };
+  const folders = overview?.folders ?? [];
+  const open = (overview?.suggestions ?? []).filter(([, p]) => !folders.some((f) => f.path === p));
+  const add = (p: string) => run(() => backend.computerGrant(p, false), `Vrijgegeven om te lezen: ${p}`).then(() => setPath(""));
+  return (
+    <section className="card stack" role="region" aria-label="Computertoegang">
+      <h3>Computertoegang</h3>
+      <p>
+        Hier zie en beheer je in welke mappen op deze computer je agents mogen werken. Zonder vrijgegeven map komen ze nergens. Heeft een agent een map nodig, dan vraagt hij dat in het
+        gesprek met ARIA en keur jij het daar goed of af; je kunt een map ook hier zelf vrijgeven. <b>Lezen</b> mag meteen in een vrijgegeven map. <b>Wijzigen</b> kan alleen
+        als je dat per map aanzet, en dan vraagt ARNET je nog steeds om goedkeuring voor elke wijziging. Er wordt niets stil overschreven of gewist: van een bestand dat verandert of verdwijnt
+        bewaart ARNET een reservekopie.
+      </p>
+      {folders.length === 0 ? (
+        <p className="muted">Er is nog geen map vrijgegeven.</p>
+      ) : (
+        <ul aria-label="Vrijgegeven mappen" className="ca-rows">
+          {folders.map((f) => (
+            <li key={f.path}>
+              <code>{f.path}</code>
+              <label className="check">
+                <input
+                  type="checkbox"
+                  checked={f.schrijven}
+                  disabled={busy}
+                  aria-label={`Wijzigen toestaan in ${f.path}`}
+                  onChange={(e) => void run(() => backend.computerGrant(f.path, e.target.checked), e.target.checked ? `Wijzigen mag nu in ${f.path}, met goedkeuring per actie` : `Alleen lezen in ${f.path}`)}
+                />
+                <span>Wijzigen toestaan (met goedkeuring per actie)</span>
+              </label>
+              <button type="button" className="ghost" disabled={busy} aria-label={`Niet meer vrijgeven: ${f.path}`} onClick={() => void run(() => backend.computerRevoke(f.path), `Niet meer vrijgegeven: ${f.path}`)}>
+                Intrekken
+              </button>
+            </li>
+          ))}
+        </ul>
+      )}
+      {open.length > 0 && (
+        <div className="row" role="group" aria-label="Bekende mappen vrijgeven">
+          {open.map(([name, p]) => (
+            <button key={p} type="button" className="ghost" disabled={busy} title={p} onClick={() => void add(p)}>
+              {name} vrijgeven
+            </button>
+          ))}
+        </div>
+      )}
+      <div className="row">
+        <input aria-label="Pad van een andere map" placeholder="Volledig pad van een andere map" value={path} onChange={(e) => setPath(e.target.value)} />
+        <button type="button" disabled={busy || !path.trim()} onClick={() => void add(path)}>
+          Map vrijgeven
+        </button>
+      </div>
+      <p className="muted">
+        Niet vrij te geven: je hele persoonlijke map, systeemmappen, de mappen van ARNET zelf en mappen met sleutels of browsergegevens. Sleutelbestanden worden nooit gelezen. Software
+        installeren zit hier niet in.
+      </p>
+      <div className="stack" role="group" aria-label="Programma's die agents mogen draaien">
+        <p>
+          <b>Opdrachten uitvoeren</b>: vink aan welke programma's je agents mogen draaien. Dat kan alleen in een map waar wijzigen aan staat, alleen in de vaste vormen hieronder (geen vrije
+          opdrachten), zonder internet waar je computer dat kan afschermen, en ARNET vraagt je goedkeuring voor elke opdracht.
+        </p>
+        {(overview?.programs ?? []).map((p) => (
+          <label key={p.id} className="check">
+            <input
+              type="checkbox"
+              checked={p.allowed}
+              disabled={busy}
+              aria-label={`${p.name} toestaan`}
+              onChange={async (e) => {
+                // Vooraf uitlezen: na het wachten staat het vinkje weer op de oude stand.
+                const on = e.target.checked;
+                setBusy(true);
+                setNote(null);
+                try {
+                  const programs = await backend.computerProgram(p.id, on);
+                  setOverview((o) => (o ? { ...o, programs } : o));
+                  setNote({ ok: true, text: on ? `${p.name} mag nu, met goedkeuring per opdracht` : `${p.name} mag niet meer` });
+                  await reloadSettings();
+                } catch (err) {
+                  setNote({ ok: false, text: errorText(err) });
+                } finally {
+                  setBusy(false);
+                }
+              }}
+            />
+            <span>
+              {p.name} <span className="muted">— {p.commands}</span>
+            </span>
+          </label>
+        ))}
+      </div>
+      <div className="stack" role="group" aria-label="Bediening met muis en toetsenbord">
+        <p>
+          <b>Bediening met muis en toetsenbord</b>: staat dit aan, dan mag een agent een programma bedienen dat je bij ARIA-acties hebt toegestaan. Hij laat je eerst de precieze stappen zien
+          (klikken, typen, toetsen) en doet ze pas na jouw goedkeuring. ARNET zelf en vensters die om een wachtwoord of inlog vragen worden nooit bediend, en de noodstop stopt het meteen. Wat
+          een klik in een ander programma verandert, kan ARNET niet terugdraaien.
+        </p>
+        <p className="muted">
+          Hoort hierbij: <b>meekijken</b>. Een agent mag je vragen om één beeld van het venster van zo'n programma aan zijn AI-model te laten zien, bijvoorbeeld om een knop te vinden. Dat
+          vraagt hij elke keer opnieuw, en in de vraag staat of het beeld op deze computer blijft of naar een online AI-dienst gaat. Alles wat op dat moment in het venster staat, is op het
+          beeld te zien.
+        </p>
+        <label className="check">
+          <input
+            type="checkbox"
+            checked={overview?.control.enabled ?? false}
+            disabled={busy || !(overview?.control.supported ?? false)}
+            aria-label="Bediening met muis en toetsenbord toestaan"
+            onChange={async (e) => {
+              const on = e.target.checked;
+              setBusy(true);
+              setNote(null);
+              try {
+                const control = await backend.computerControl(on);
+                setOverview((o) => (o ? { ...o, control } : o));
+                setNote({ ok: true, text: on ? "Bediening staat aan: elke reeks stappen vraagt eerst je goedkeuring" : "Bediening staat uit" });
+                await reloadSettings();
+              } catch (err) {
+                setNote({ ok: false, text: errorText(err) });
+              } finally {
+                setBusy(false);
+              }
+            }}
+          />
+          <span>Bediening toestaan (met goedkeuring per reeks stappen)</span>
+        </label>
+        {overview && !overview.control.supported && <p className="muted">Op deze computer kan dit nog niet: {overview.control.reason}</p>}
+      </div>
+      <details className="mk-adv">
+        <summary>Reservekopieën ({backups.length})</summary>
+        {backups.length === 0 ? (
+          <p className="muted">Er zijn nog geen reservekopieën. Die komen er zodra een agent, met jouw goedkeuring, een bestand wijzigt of verwijdert.</p>
+        ) : (
+          <ul aria-label="Reservekopieën" className="ca-rows two">
+            {backups.map((b) => (
+              <li key={b.name}>
+                <span>
+                  <code>{b.original}</code> <span className="muted">({b.made_at})</span>
+                </span>
+                <button type="button" className="ghost" disabled={busy} aria-label={`Terugzetten: ${b.original} van ${b.made_at}`} onClick={() => void restore(b)}>
+                  Terugzetten
+                </button>
+              </li>
+            ))}
+          </ul>
+        )}
+        <p className="muted">Terugzetten overschrijft niets stil: staat er intussen een andere versie, dan bewaart ARNET die eerst.</p>
+      </details>
+      {note && (
+        <p role="status" aria-label="Uitkomst computertoegang" className={note.ok ? "ok-text" : "error-text"}>
+          {note.text}
+        </p>
+      )}
     </section>
   );
 }
@@ -1899,8 +2097,27 @@ export function SettingsPage() {
           </span>
         </label>
 
+        <label className="toggle">
+          <input type="checkbox" checked={!!form.training_toestemming} onChange={(e) => choose("training_toestemming", e.target.checked)} />
+          <span><strong>Mijn opdrachten mogen gebruikt worden om ARNET-modellen te trainen</strong>
+            <span className="muted block">Standaard uit. Aan = ARNET mag van afgeronde opdrachten een trainingsbestand maken op deze computer. Sleutels, e-mailadressen, telefoonnummers, rekening- en kaartnummers worden afgeschermd; namen en adressen van mensen niet. Er wordt niets verstuurd en er is nog geen model getraind.</span>
+          </span>
+        </label>
         <details className="mk-adv">
           <summary>Meer opties</summary>
+        <fieldset className="mk-rollen" aria-label="Lokaal model per rol">
+          <legend><strong>Lokaal model per rol</strong></legend>
+          <p className="muted">Alleen voor agents met Ollama-model "auto". Vul per rol de naam in van een model dat al op deze computer staat (bijv. qwen2.5:7b). Leeg = ARNET kiest zelf. Staat het model er niet, dan kiest ARNET uit wat er wel staat; nooit een betaalde AI. Dit zijn bestaande open modellen: eigen getrainde ARNET-modellen zijn er nog niet.</p>
+          {([["ai_rol_klein", "Klein (Dunky): herkennen en eenvoudige taken"], ["ai_rol_midden", "Midden (The Mule): gereedschap en werk in stappen"], ["ai_rol_groot", "Groot (Dark Horse): plannen, rekenen, redeneren"]] as const).map(([key, label]) => (
+            <label key={key}>
+              {label}
+              <input value={form[key] ?? ""} onChange={(e) => update(key, e.target.value.trim())} />
+            </label>
+          ))}
+          <button className="btn ghost" disabled={busy} onClick={() => void save()}>
+            <Save size={16} aria-hidden /> Rollen opslaan
+          </button>
+        </fieldset>
         <label className="toggle">
           <input type="checkbox" checked={form.autonomous_reasoning_local}
             onChange={(e) => choose("autonomous_reasoning_local", e.target.checked)} />
@@ -2459,6 +2676,9 @@ export function SettingsPage() {
       </Sec>
       <Sec id="aria">
         <AriaActionsCard />
+      </Sec>
+      <Sec id="computer">
+        <ComputerAccessCard />
         <AriaCapabilitiesCard />
         <AriaHistoryCard />
       </Sec>

@@ -2,7 +2,7 @@ import { afterEach, describe, expect, it, vi } from "vitest";
 import { cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import { App } from "./App";
 import { BotText, RichText } from "./components/Chat";
-import { unreadFor } from "./components/RightRail";
+import { isComputerRequest, unreadFor } from "./components/RightRail";
 import { litSegments } from "./components/KittMeter";
 import { bandLevels, closeAudio, encodeWav16k, smooth, fromBase64, toBase64 } from "./lib/voice";
 import { resetTracked, trackDownload } from "./lib/downloads";
@@ -1036,6 +1036,129 @@ describe("Command Center", () => {
     expect(JSON.stringify(log)).not.toContain("sk-ant-geheim");
   });
 
+  it("B272: vragen om mee te kijken of te bedienen horen in het gesprek, andere goedkeuringen niet", () => {
+    const vraag = (title: string, status = "wacht") => ({ title, detail: "", status }) as Approval;
+    expect(isComputerRequest(vraag("Meekijken naar het venster van Kladblok"))).toBe(true);
+    expect(isComputerRequest(vraag("Kladblok bedienen met muis en toetsenbord (2 stappen)"))).toBe(true);
+    expect(isComputerRequest(vraag("Toegang tot map /home/demo/Documenten: alleen lezen"))).toBe(true);
+    expect(isComputerRequest(vraag("Factuur versturen: €120"))).toBe(false);
+    expect(isComputerRequest(vraag("Meekijken naar het venster van Kladblok", "goedgekeurd"))).toBe(false);
+  });
+
+  it("B264: een agent vraagt toegang tot een map; jij beslist in het gesprek met ARIA", async () => {
+    const backend = createMockBackend("e-commerce", { accessRequest: { path: "/home/demo/Documenten", schrijven: false } });
+    render(<App backend={backend} />);
+    await screen.findByText("Systeemstatus");
+    const ask = within(await screen.findByRole("region", { name: "Toestemming voor je computer" }));
+    // De vraag zegt wie, welke map, welk niveau, wat het gevolg is en hoe je het terugdraait.
+    expect(await ask.findByText("CEO-agent vraagt je toestemming")).toBeTruthy();
+    expect(ask.getByText("Toegang tot map /home/demo/Documenten: alleen lezen")).toBeTruthy();
+    expect(ask.getByText(/maar niets wijzigen.*Intrekken/)).toBeTruthy();
+    // Vóór jouw tik is er niets vrijgegeven.
+    expect((await backend.getSettings()).computer_folders).toEqual([]);
+    fireEvent.click(ask.getByRole("button", { name: "Goedkeuren: Toegang tot map /home/demo/Documenten: alleen lezen" }));
+    expect(await ask.findByText("Goedgekeurd: Toegang tot map /home/demo/Documenten: alleen lezen")).toBeTruthy();
+    expect((await backend.getSettings()).computer_folders).toEqual([{ path: "/home/demo/Documenten", schrijven: false }]);
+    await waitFor(() => expect(ask.queryByRole("button", { name: /^Goedkeuren/ })).toBeNull());
+    expect((await backend.readLog(20)).some((l) => l.action === "Map vrijgegeven na goedkeuring in het gesprek")).toBe(true);
+    // De map staat daarna ook bij Instellingen, waar je hem weer kunt intrekken.
+    settingsTile("AI & Agents");
+    const card = within(await screen.findByRole("region", { name: "Computertoegang" }));
+    expect(await card.findByRole("button", { name: "Niet meer vrijgeven: /home/demo/Documenten" })).toBeTruthy();
+  });
+
+  it("B264: afwijzen in het gesprek geeft geen toegang", async () => {
+    const backend = createMockBackend("e-commerce", { accessRequest: { path: "/home/demo/Projecten", schrijven: true } });
+    render(<App backend={backend} />);
+    await screen.findByText("Systeemstatus");
+    const ask = within(await screen.findByRole("region", { name: "Toestemming voor je computer" }));
+    expect(await ask.findByText("Toegang tot map /home/demo/Projecten: lezen en wijzigen")).toBeTruthy();
+    expect(ask.getByText(/Elke wijziging en elke opdracht vraagt daarna nog apart je goedkeuring/)).toBeTruthy();
+    fireEvent.click(ask.getByRole("button", { name: /^Afwijzen/ }));
+    expect(await ask.findByText(/Afgewezen: Toegang tot map .* Er is niets veranderd\./)).toBeTruthy();
+    expect((await backend.getSettings()).computer_folders).toEqual([]);
+  });
+
+  it("B266: 'Bestanden' is een eigen recht van de AI-koppeling en staat standaard uit", async () => {
+    const backend = createMockBackend();
+    render(<App backend={backend} />);
+    await screen.findByText("Systeemstatus");
+    expect((await backend.getSettings()).mcp_scopes).toEqual(["lezen"]);
+    nav("AI Connect");
+    const connect = within(await screen.findByRole("region", { name: "AI Connect" }));
+    const files = (await connect.findByText("Bestanden")).closest("label") as HTMLElement;
+    expect(within(files).getByText(/alleen lezen; de inhoud gaat dan naar de verbonden AI-dienst/)).toBeTruthy();
+    const box = within(files).getByRole("checkbox") as HTMLInputElement;
+    expect(box.checked).toBe(false);
+    fireEvent.click(box);
+    await waitFor(async () => expect((await backend.getSettings()).mcp_scopes).toContain("bestanden"));
+  });
+
+  it("B258: Computertoegang — mappen vrijgeven, wijzigen apart aanzetten, intrekken", async () => {
+    const backend = createMockBackend();
+    render(<App backend={backend} />);
+    await screen.findByText("Systeemstatus");
+    settingsTile("AI & Agents");
+    const card = within(await screen.findByRole("region", { name: "Computertoegang" }));
+    expect(await card.findByText("Er is nog geen map vrijgegeven.")).toBeTruthy();
+    // Een bekende map met één klik: eerst alleen lezen.
+    fireEvent.click(await card.findByRole("button", { name: "Documenten vrijgeven" }));
+    expect(await card.findByText("Vrijgegeven om te lezen: /home/demo/Documenten")).toBeTruthy();
+    const write = (await card.findByLabelText("Wijzigen toestaan in /home/demo/Documenten")) as HTMLInputElement;
+    expect(write.checked).toBe(false);
+    expect((await backend.getSettings()).computer_folders).toEqual([{ path: "/home/demo/Documenten", schrijven: false }]);
+    // Wijzigen is een aparte, bewuste keuze per map.
+    fireEvent.click(write);
+    expect(await card.findByText(/Wijzigen mag nu in \/home\/demo\/Documenten, met goedkeuring per actie/)).toBeTruthy();
+    expect((await backend.getSettings()).computer_folders[0].schrijven).toBe(true);
+    // Te brede of gevaarlijke mappen worden geweigerd, met uitleg.
+    fireEvent.change(card.getByLabelText("Pad van een andere map"), { target: { value: "/home/demo" } });
+    fireEvent.click(card.getByRole("button", { name: "Map vrijgeven" }));
+    expect(await card.findByText(/Je hele persoonlijke map .* kun je niet vrijgeven/)).toBeTruthy();
+    fireEvent.change(card.getByLabelText("Pad van een andere map"), { target: { value: "/etc" } });
+    fireEvent.click(card.getByRole("button", { name: "Map vrijgeven" }));
+    expect(await card.findByText("Systeemmappen kun je niet vrijgeven")).toBeTruthy();
+    expect((await backend.getSettings()).computer_folders).toHaveLength(1);
+    // Intrekken haalt de toegang weg en staat in het logboek.
+    fireEvent.click(card.getByRole("button", { name: "Niet meer vrijgeven: /home/demo/Documenten" }));
+    expect(await card.findByText("Er is nog geen map vrijgegeven.")).toBeTruthy();
+    expect((await backend.getSettings()).computer_folders).toHaveLength(0);
+    // B261: programma's staan standaard uit; toestaan is een bewuste keuze per programma.
+    const git = (await card.findByLabelText("Git (versiebeheer) toestaan")) as HTMLInputElement;
+    expect(git.checked).toBe(false);
+    expect((await backend.getSettings()).computer_programs).toEqual([]);
+    await waitFor(() => expect(git.disabled).toBe(false));
+    fireEvent.click(git);
+    expect(await card.findByText("Git (versiebeheer) mag nu, met goedkeuring per opdracht")).toBeTruthy();
+    expect((await backend.getSettings()).computer_programs).toEqual(["git"]);
+    expect(card.getByText(/status, diff, log, show/)).toBeTruthy();
+    await waitFor(() => expect((card.getByLabelText("Git (versiebeheer) toestaan") as HTMLInputElement).disabled).toBe(false));
+    fireEvent.click(card.getByLabelText("Git (versiebeheer) toestaan"));
+    expect(await card.findByText("Git (versiebeheer) mag niet meer")).toBeTruthy();
+    expect((await backend.getSettings()).computer_programs).toEqual([]);
+    // B268: bediening met muis en toetsenbord staat standaard uit en is een bewuste keuze.
+    const control = card.getByLabelText("Bediening met muis en toetsenbord toestaan") as HTMLInputElement;
+    expect(control.checked).toBe(false);
+    expect((await backend.getSettings()).computer_control).toBe(false);
+    expect(card.getByText(/ARNET zelf en vensters die om een wachtwoord of inlog vragen worden nooit bediend/)).toBeTruthy();
+    await waitFor(() => expect(control.disabled).toBe(false));
+    fireEvent.click(control);
+    expect(await card.findByText("Bediening staat aan: elke reeks stappen vraagt eerst je goedkeuring")).toBeTruthy();
+    expect((await backend.getSettings()).computer_control).toBe(true);
+    await waitFor(() => expect((card.getByLabelText("Bediening met muis en toetsenbord toestaan") as HTMLInputElement).disabled).toBe(false));
+    fireEvent.click(card.getByLabelText("Bediening met muis en toetsenbord toestaan"));
+    expect(await card.findByText("Bediening staat uit")).toBeTruthy();
+    expect((await backend.getSettings()).computer_control).toBe(false);
+    // B259: een bewaarde oude versie terugzetten.
+    fireEvent.click(await card.findByText(/Reservekopieën \(1\)/));
+    fireEvent.click(await card.findByRole("button", { name: /Terugzetten: \/home\/demo\/Documenten\/plan.txt/ }));
+    expect(await card.findByText("Teruggezet en gecontroleerd: /home/demo/Documenten/plan.txt")).toBeTruthy();
+    const log = await backend.readLog(20);
+    expect(log.some((l) => l.action === "Map vrijgegeven voor agents")).toBe(true);
+    expect(log.some((l) => l.action === "Reservekopie teruggezet op de computer")).toBe(true);
+    expect(log.some((l) => l.action === "Map niet meer vrijgegeven voor agents")).toBe(true);
+  });
+
   it("Wat ARIA kan per app (B133): echte stand in Instellingen, met wat je moet doen", async () => {
     const backend = createMockBackend();
     await backend.setSecret("meta_access_token", "demo-sleutel");
@@ -1116,6 +1239,27 @@ describe("Command Center", () => {
     expect(toggle.checked).toBe(false);
     fireEvent.click(toggle);
     await waitFor(async () => expect((await backend.getSettings()).ai_local_only).toBe(true));
+  });
+
+  it("Lokaal model per rol (ARNET-modellen fase 1): klein, midden en groot invullen en opslaan", async () => {
+    const backend = createMockBackend();
+    render(<App backend={backend} />);
+    await screen.findByText("Systeemstatus");
+    settingsTile("AI & Agents");
+    const group = await screen.findByRole("group", { name: "Lokaal model per rol" });
+    expect(group.textContent).toContain("nooit een betaalde AI");
+    expect(group.textContent).toContain("eigen getrainde ARNET-modellen zijn er nog niet");
+    const inputs = within(group).getAllByRole("textbox") as HTMLInputElement[];
+    expect(inputs.length).toBe(3);
+    fireEvent.change(within(group).getByLabelText(/Klein \(Dunky\)/), { target: { value: "qwen2.5:1.5b" } });
+    fireEvent.change(within(group).getByLabelText(/Groot \(Dark Horse\)/), { target: { value: "qwen2.5:7b" } });
+    fireEvent.click(within(group).getByRole("button", { name: /Rollen opslaan/ }));
+    await waitFor(async () => {
+      const s = await backend.getSettings();
+      expect([s.ai_rol_klein, s.ai_rol_midden, s.ai_rol_groot]).toEqual(["qwen2.5:1.5b", "", "qwen2.5:7b"]);
+    });
+    // Zelfde regel als de kern: een naam met een spatie wordt geweigerd.
+    await expect(backend.saveSettings({ ...(await backend.getSettings()), ai_rol_midden: "qwen 3b" })).rejects.toMatch(/rol/);
   });
 
   it("Licenties en vermeldingen (B144): OpenJarvis-herkomst en Apache-2.0 in Instellingen", async () => {
@@ -1904,7 +2048,8 @@ describe("Command Center", () => {
     const backend = createMockBackend();
     render(<App backend={backend} />);
     await screen.findByText("Systeemstatus");
-    const chat = within(await screen.findByRole("region", { name: /Gesprek met/ }));
+    // B263: het gesprek staat groot op het dashboard (werkplek), niet meer in de rechterbalk.
+    const chat = within(within(await screen.findByRole("region", { name: "Werkplek met ARIA" })).getByRole("region", { name: /Gesprek met/ }));
     // Startvraag met één klik; antwoord als ballon, eerlijk dat de demo geen AI heeft.
     fireEvent.click(chat.getByRole("button", { name: "Hoe ging de verkoop deze week?" }));
     // Streaming (B90): de eerste hele zin staat er al terwijl het antwoord nog komt.
@@ -1912,7 +2057,7 @@ describe("Command Center", () => {
     expect(live.textContent).toMatch(/^In de demo staan alleen voorbeeldbestellingen, dus ik geef je geen echte cijfers\.$/);
     expect(await chat.findByText(/In de app reken ik je verkoop uit/)).toBeTruthy();
     expect(chat.queryByRole("status", { name: /schrijft$/ })).toBeNull();
-    expect(chat.getByLabelText("Jij").textContent).toBe("Hoe ging de verkoop deze week?");
+    expect(chat.getByLabelText("Jij").querySelector("p")?.textContent).toBe("Hoe ging de verkoop deze week?");
     // Vervolgbericht in hetzelfde gesprek: een opdracht zet het team aan het werk.
     const box = chat.getByLabelText(/Bericht aan/) as HTMLTextAreaElement;
     fireEvent.change(box, { target: { value: "Maak een campagne voor de zomer" } });
@@ -1925,8 +2070,9 @@ describe("Command Center", () => {
     const view = await backend.assistantView(convs[0].id);
     expect(view.messages.map((m) => m.role)).toEqual(["gebruiker", "assistent", "gebruiker", "assistent"]);
     expect((await backend.workList()).some((w) => w.created_by === "assistent" && w.agent_id === "marketing")).toBe(true);
-    // AI Workspace toont hetzelfde gesprek, met wissen.
+    // Op een andere pagina staat hetzelfde gesprek in de rechterbalk (openklappen), met wissen.
     nav("AI Workspace");
+    fireEvent.click(await screen.findByRole("button", { name: "Gesprek openen" }));
     const full = within(await screen.findByRole("region", { name: /Gesprek met/ }));
     expect(await full.findByText("Maak een campagne voor de zomer")).toBeTruthy();
     fireEvent.click(full.getByRole("button", { name: "Gesprek wissen" }));
@@ -1934,20 +2080,25 @@ describe("Command Center", () => {
     expect(full.queryByText("Maak een campagne voor de zomer")).toBeNull();
   });
 
-  it("Rechterbalk: op elke pagina, gesprek blijft bij paginawissel, klik op agent opent zijn eigen gesprek (B82)", async () => {
+  it("Rechterbalk: op elke pagina, gesprek blijft bij paginawissel, klik op agent opent zijn eigen gesprek (B82, B263)", async () => {
     const backend = createMockBackend();
     await backend.workCreate({ agent_id: "finance", title: "Omzet controleren", description: "Controleer de omzet", required_outputs: "", acceptance_criteria: "", priority: 2 });
     render(<App backend={backend} />);
     await screen.findByText("Systeemstatus");
     const rail = within(await screen.findByRole("complementary", { name: "Agents, stem en gesprek" }));
-    // ARIA-gesprek
+    // B263: op het dashboard staat het gesprek in het midden; de balk heeft daar geen tweede chat.
+    expect(rail.queryByLabelText(/Bericht aan/)).toBeNull();
+    // Andere pagina: in de balk staat een ingeklapt gesprek met ARIA; openen en typen.
+    nav("Instellingen");
+    expect(rail.queryByRole("textbox", { name: /Bericht aan/ })).toBeNull();
+    fireEvent.click(await rail.findByRole("button", { name: "Gesprek openen" }));
     const box = rail.getByLabelText(/Bericht aan/) as HTMLTextAreaElement;
     fireEvent.change(box, { target: { value: "Hoe ging de verkoop?" } });
     fireEvent.keyDown(box, { key: "Enter" });
     expect(await rail.findByText(/In de app reken ik je verkoop uit/)).toBeTruthy();
-    // Andere pagina: balk en gesprek blijven staan
-    nav("Instellingen");
-    expect(within(screen.getByRole("complementary", { name: "Agents, stem en gesprek" })).getByLabelText("Jij").textContent).toBe("Hoe ging de verkoop?");
+    // Nog een pagina: balk en gesprek blijven staan.
+    nav("Facturen");
+    expect(rail.getByLabelText("Jij").textContent).toBe("Hoe ging de verkoop?");
     // Actieve agent → eigen gesprek
     const finance = await rail.findByRole("button", { name: /Gesprek met Finance/ });
     expect(within(finance).getByText(/Bezig · Omzet controleren/)).toBeTruthy();
@@ -1964,12 +2115,10 @@ describe("Command Center", () => {
     const aria = within(await rail.findByRole("region", { name: /Gesprek met ARIA/ }));
     expect((await aria.findByLabelText("Jij")).textContent).toBe("Hoe ging de verkoop?");
     expect(aria.queryByText("Schrijf drie slogans")).toBeNull();
-    // ARNET Voice: drie liggende balken (10 blokjes per helft, B92), niets brandt zonder geluid, eerlijk label
+    // Stem-visualizer (B263): rustig zonder geluid, eerlijk label.
     const meter = await rail.findByRole("img", { name: /Spraak nog niet beschikbaar/ });
-    // Gespiegeld (B84): drie even hoge kolommen, elk een boven- en onderhelft van 10 blokjes
-    expect(Array.from(meter.querySelectorAll(".kitt-half.left")).map((c) => c.children.length)).toEqual([10, 10, 10]);
-    expect(Array.from(meter.querySelectorAll(".kitt-half.right")).map((c) => c.children.length)).toEqual([10, 10, 10]);
-    expect(meter.querySelectorAll(".kitt-seg.lit").length).toBe(0);
+    expect(meter.classList.contains("quiet")).toBe(true);
+    expect(meter.querySelectorAll(".vviz-bar")).toHaveLength(48);
     // Nog niets gedownload: geen praatknop, wel "Spraak instellen" (B83)
     expect(rail.queryByRole("button", { name: /Houd in om te praten/ })).toBeNull();
     expect(rail.getByRole("button", { name: /Spraak instellen/ })).toBeTruthy();
@@ -2078,26 +2227,28 @@ describe("Command Center", () => {
       fireEvent.click(await rail.findByRole("button", { name: /Begrepen, microfoon gebruiken/ }));
       const ptt = await rail.findByRole("button", { name: /Houd in om te praten/ });
       const meter = () => rail.getByRole("img", { name: /Stemweergave/ });
-      expect(meter().querySelectorAll(".kitt-seg.lit").length).toBe(0);
+      const quiet = () => meter().classList.contains("quiet");
+      expect(quiet()).toBe(true);
       // Indrukken: microfoon aan, meter op het geluid
       fireEvent.pointerDown(ptt);
       expect(await rail.findByText("Microfoon aan")).toBeTruthy();
-      await waitFor(() => expect(meter().querySelectorAll(".kitt-seg.lit").length).toBeGreaterThan(0));
-      // Spiegeling (B84): boven en onder even ver; buitenste kolommen gelijk, middelste het langst
-      expect(meter().querySelectorAll(".kitt-half.left .kitt-seg.lit").length).toBe(meter().querySelectorAll(".kitt-half.right .kitt-seg.lit").length);
-      const litPer = Array.from(meter().querySelectorAll(".kitt-col")).map((c) => c.querySelectorAll(".kitt-seg.lit").length);
-      expect(litPer[0]).toBe(litPer[2]);
-      expect(litPer[1]).toBeGreaterThan(litPer[0]);
+      await waitFor(() => expect(quiet()).toBe(false));
+      // Gespiegeld (B263): links en rechts even hoog, het midden hoger dan de buitenkant.
+      const hs = Array.from(meter().querySelectorAll(".vviz-bar")).map((r) => Number(r.getAttribute("height")));
+      for (let i = 0; i < hs.length; i += 2) expect(hs[i]).toBe(hs[i + 1]);
+      expect(hs[0]).toBeGreaterThan(hs[hs.length - 1]);
       procs[0].onaudioprocess?.({ inputBuffer: { getChannelData: () => new Float32Array(48000).fill(0.2) } });
       // Loslaten: microfoon uit, omzetten, naar het gesprek met ARIA
       fireEvent.pointerUp(ptt);
       expect(stopped).toEqual(["mic"]);
-      expect((await rail.findByLabelText("Jij")).textContent).toBe("Hoe ging de verkoop deze week?");
-      expect(await rail.findByText(/In de demo staan alleen voorbeeldbestellingen/)).toBeTruthy();
+      // B263: op het dashboard komt de gesproken vraag in de grote chat.
+      const ws = within(screen.getByRole("region", { name: "Werkplek met ARIA" }));
+      expect((await ws.findByLabelText("Jij")).querySelector("p")?.textContent).toBe("Hoe ging de verkoop deze week?");
+      expect(await ws.findByText(/In de demo staan alleen voorbeeldbestellingen/)).toBeTruthy();
       // Het antwoord wordt voorgelezen: "Spreekt", meter op de stem, daarna weer stil
       await waitFor(() => expect(sources.some((s) => s.started)).toBe(true));
       expect(rail.getByRole("img", { name: /Spreekt/ })).toBeTruthy();
-      await waitFor(() => expect(meter().querySelectorAll(".kitt-seg.lit").length).toBeGreaterThan(0));
+      await waitFor(() => expect(quiet()).toBe(false));
       // Per zin voorgelezen (B177): steeds één zin tegelijk, op volgorde; daarna weer stil.
       for (let i = 0; i < 20 && !rail.queryByRole("img", { name: /Stil · microfoon uit/ }); i++) {
         await waitFor(() => expect(sources.length).toBeGreaterThan(i));
@@ -2106,7 +2257,7 @@ describe("Command Center", () => {
         sources[i].onended?.();
         await new Promise((r) => setTimeout(r, 20));
       }
-      await waitFor(() => expect(meter().querySelectorAll(".kitt-seg.lit").length).toBe(0));
+      await waitFor(() => expect(quiet()).toBe(true));
       expect(rail.getByRole("img", { name: /Stil · microfoon uit/ })).toBeTruthy();
       // Voorlezen uitzetten wordt bewaard
       fireEvent.click(rail.getByRole("button", { name: "Voorlezen staat aan" }));
@@ -2511,6 +2662,43 @@ describe("Command Center", () => {
     fireEvent.click(await screen.findByRole("button", { name: "Annuleren" }));
     expect(await screen.findByText(/Werkstroom #2 geannuleerd/)).toBeTruthy();
     expect((await backend.workList()).find((w) => w.id === 2)?.state).toBe("CANCELLED");
+  });
+
+  it("Werkverslag (ARNET-modellen fase 3): exporteren per opdracht; trainingsbestand alleen met toestemming", async () => {
+    const backend = createMockBackend();
+    render(<App backend={backend} />);
+    await screen.findByText("Systeemstatus");
+    nav("Agents");
+    fireEvent.change(await screen.findByLabelText("Agent voor werkstroom"), { target: { value: "finance" } });
+    fireEvent.change(screen.getByLabelText("Titel werkstroom"), { target: { value: "Weekcijfers" } });
+    fireEvent.change(screen.getByLabelText("Omschrijving werkstroom"), { target: { value: "Zoek de verkoop van deze week op" } });
+    fireEvent.click(screen.getByRole("button", { name: "Werkstroom starten" }));
+    await screen.findByText(/Werkstroom #1 staat in de wachtrij bij Finance/);
+    fireEvent.click(await screen.findByRole("button", { name: "Werkverslag" }));
+    expect(await screen.findByText(/Werkverslag opgeslagen: .*opdracht-1\.json/)).toBeTruthy();
+    expect((await backend.readLog(20)).some((l) => l.action === "Werkverslag geëxporteerd")).toBe(true);
+    await expect(backend.workReportExport(999)).rejects.toMatch(/bestaat niet/);
+    // Trainingsbestand: standaard geen toestemming; daarna alleen afgeronde opdrachten.
+    expect((await backend.getSettings()).training_toestemming).toBe(false);
+    await expect(backend.workTrainingExport()).rejects.toMatch(/Geen toestemming/);
+    await backend.saveSettings({ ...(await backend.getSettings()), training_toestemming: true });
+    await expect(backend.workTrainingExport()).rejects.toMatch(/nog geen afgeronde/);
+    await backend.workCancel(1);
+    expect((await backend.workTrainingExport())[1]).toBe(1);
+  });
+
+  it("Toestemming voor training staat standaard uit en is een bewuste keuze bij AI & Agents", async () => {
+    const backend = createMockBackend();
+    render(<App backend={backend} />);
+    await screen.findByText("Systeemstatus");
+    settingsTile("AI & Agents");
+    const label = (await screen.findByText("Mijn opdrachten mogen gebruikt worden om ARNET-modellen te trainen")).closest("label")!;
+    expect(label.textContent).toContain("namen en adressen van mensen niet");
+    expect(label.textContent).toContain("Er wordt niets verstuurd");
+    const toggle = label.querySelector("input") as HTMLInputElement;
+    expect(toggle.checked).toBe(false);
+    fireEvent.click(toggle);
+    await waitFor(async () => expect((await backend.getSettings()).training_toestemming).toBe(true));
   });
 
   it("Teambord (B111): gedeelde notities en gecontroleerde deelresultaten bij een werkstroom", async () => {

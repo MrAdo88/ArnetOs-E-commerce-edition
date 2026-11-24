@@ -92,6 +92,14 @@ pub struct Settings {
     /// B230 (Harness 2.0): alleen gratis AI op deze computer (Ollama). Geen enkele aanroep naar een
     /// betaalde of online AI, ook niet als reservemodel of overname. Standaard uit.
     pub ai_local_only: bool,
+    /// Lokaal (Ollama-)model per rol voor modelkeuze "auto" (`modelkeuze::Rollen`): klein = Dunky,
+    /// midden = The Mule, groot = Dark Horse. Leeg = ARNET kiest zelf uit wat er op de computer staat.
+    /// ARNET-modellen fase 3: mogen afgeschermde werkverslagen van deze gebruiker in een trainingsbestand
+    /// (`werkverslag::export_training`)? Standaard uit; zonder dit wordt er niets voor training klaargezet.
+    pub training_toestemming: bool,
+    pub ai_rol_klein: String,
+    pub ai_rol_midden: String,
+    pub ai_rol_groot: String,
     /// Adres van een eigen OpenAI-compatibele AI (aanbieder "compatibel"), bijv. LM Studio:
     /// "http://localhost:1234/v1". Leeg = niet ingesteld.
     pub ai_compat_url: String,
@@ -180,6 +188,15 @@ pub struct Settings {
     /// Programma's die ARIA mag starten (B123): id's uit `desktop_apps::installed`, alleen na
     /// "Toestaan" door de gebruiker. Leeg = ARIA start geen geïnstalleerde programma's.
     pub aria_apps_allowed: Vec<String>,
+    /// Mappen die de gebruiker voor agents heeft vrijgegeven (B258, `computer.rs`). Leeg = agents komen
+    /// nergens buiten de eigen mappen van ARNET en de map Projecten.
+    pub computer_folders: Vec<crate::computer::Grant>,
+    /// Programma's die agents in een vrijgegeven map mogen draaien (B261), uit de vaste lijst
+    /// `computer::PROGRAMS`. Leeg = geen opdrachten. Elke opdracht wacht op goedkeuring.
+    pub computer_programs: Vec<String>,
+    /// Bediening met muis en toetsenbord (B268): standaard uit. Aan = agents mogen, na goedkeuring per
+    /// reeks stappen, een programma bedienen dat de gebruiker voor ARIA heeft toegestaan.
+    pub computer_control: bool,
     /// Niveau 3 (B126): ARIA mag op jouw verzoek opdrachten aan je agents geven. De agent werkt met
     /// zijn eigen rechten, budget en goedkeuringen.
     pub aria_opdrachten: bool,
@@ -264,6 +281,10 @@ impl Default for Settings {
             ollama_url: "http://localhost:11434".into(),
             autonomous_reasoning_local: false,
             ai_local_only: false,
+            training_toestemming: false,
+            ai_rol_klein: String::new(),
+            ai_rol_midden: String::new(),
+            ai_rol_groot: String::new(),
             ai_compat_url: String::new(),
             supabase_url: String::new(),
             proxy_url: String::new(),
@@ -344,6 +365,9 @@ impl Default for Settings {
             aria_navigeren: true,
             aria_lezen: true,
             aria_apps_allowed: Vec::new(),
+            computer_folders: Vec::new(),
+            computer_programs: Vec::new(),
+            computer_control: false,
             aria_opdrachten: true,
             aria_beheren: false,
             weer_plaats: String::new(),
@@ -391,6 +415,12 @@ impl Settings {
         if !crate::desktop_apps::valid_allowed(&self.aria_apps_allowed) {
             return Err("Ongeldige lijst met programma's voor ARIA".into());
         }
+        if !crate::computer::valid_grants(&self.computer_folders) {
+            return Err("Ongeldige lijst met vrijgegeven mappen".into());
+        }
+        if !crate::computer::valid_programs(&self.computer_programs) {
+            return Err("Ongeldige lijst met toegestane programma's".into());
+        }
         if !self.mcp_public_url.is_empty() && !valid_public_url(&self.mcp_public_url) {
             return Err("Het online adres moet https://<naam> zijn, zonder pad (bijv. https://pc.voorbeeld.ts.net)".into());
         }
@@ -402,6 +432,9 @@ impl Settings {
         }
         if self.ai_model.len() > 100 || self.ai_model.chars().any(char::is_whitespace) {
             return Err("Ongeldige modelnaam".into());
+        }
+        if [&self.ai_rol_klein, &self.ai_rol_midden, &self.ai_rol_groot].iter().any(|m| !crate::modelkeuze::geldige_rolnaam(m)) {
+            return Err("Een model voor een rol (klein, midden, groot) heeft geen spaties en is hooguit 100 tekens".into());
         }
         if !self.shopify_shop.is_empty() && !cfg!(test) {
             crate::shopify::normalize_shop(&self.shopify_shop)?;
@@ -552,6 +585,10 @@ impl Settings {
         };
         cmp("AI-aanbieder", self.ai_provider.clone(), new.ai_provider.clone());
         cmp("AI-model", self.ai_model.clone(), new.ai_model.clone());
+        cmp("Opdrachten gebruiken voor training van ARNET-modellen", onoff(self.training_toestemming), onoff(new.training_toestemming));
+        cmp("Model voor rol klein", self.ai_rol_klein.clone(), new.ai_rol_klein.clone());
+        cmp("Model voor rol midden", self.ai_rol_midden.clone(), new.ai_rol_midden.clone());
+        cmp("Model voor rol groot", self.ai_rol_groot.clone(), new.ai_rol_groot.clone());
         let (old, new_url) = url_change(&self.ollama_url, &new.ollama_url);
         cmp("Ollama-adres", old, new_url);
         cmp("Autonoom lokaal AI-advies", onoff(self.autonomous_reasoning_local), onoff(new.autonomous_reasoning_local));
@@ -573,6 +610,12 @@ impl Settings {
         cmp("ARIA mag opdrachten aan agents geven", onoff(self.aria_opdrachten), onoff(new.aria_opdrachten));
         cmp("ARIA mag bestanden beheren en programma's sluiten", onoff(self.aria_beheren), onoff(new.aria_beheren));
         cmp("Programma's die ARIA mag starten", self.aria_apps_allowed.len().to_string(), new.aria_apps_allowed.len().to_string());
+        // Pad én niveau vergelijken: anders wordt "wijzigen aan/uit" bij een bestaande map niet opgeslagen
+        // (gevonden met de test van B264; alleen het aantal mappen vergelijken was fout).
+        let folders = |s: &Settings| s.computer_folders.iter().map(|g| format!("{} ({})", g.path, if g.schrijven { "lezen en wijzigen" } else { "alleen lezen" })).collect::<Vec<_>>().join(", ");
+        cmp("Mappen vrijgegeven voor agents", folders(self), folders(new));
+        cmp("Programma's die agents mogen draaien", self.computer_programs.join(", "), new.computer_programs.join(", "));
+        cmp("Bediening met muis en toetsenbord", onoff(self.computer_control), onoff(new.computer_control));
         cmp("Shopify-winkel", self.shopify_shop.clone(), new.shopify_shop.clone());
         cmp("Shopify Client-ID", self.shopify_client_id.clone(), new.shopify_client_id.clone());
         let (old, new_phone) = redacted_change(

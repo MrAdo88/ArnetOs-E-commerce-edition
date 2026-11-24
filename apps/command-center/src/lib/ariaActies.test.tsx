@@ -168,13 +168,11 @@ describe("ARIA-acties (B102)", () => {
     const backend = createMockBackend();
     render(<App backend={backend} />);
     await screen.findByText("Systeemstatus");
-    const rail = screen.getByRole("complementary", { name: "Agents, stem en gesprek" });
+    const rail = screen.getByRole("region", { name: "Werkplek met ARIA" });
     const input = within(rail).getByLabelText(/Bericht aan ARIA/);
     fireEvent.change(input, { target: { value: "ARIA, ga naar Facturen" } });
     fireEvent.submit(input.closest("form")!);
-    const card = await within(rail).findByRole("status", { name: "ARIA voert uit" });
-    await waitFor(() => expect(within(card).getByText("Facturen is geopend.")).toBeTruthy());
-    expect(within(card).getByText("Gelukt")).toBeTruthy();
+    // B263: de chat staat op het dashboard; na "ga naar" is Facturen open (de chat zelf is dan uit beeld).
     expect(await screen.findByRole("heading", { level: 1, name: "Facturen" })).toBeTruthy();
   });
 
@@ -216,7 +214,7 @@ describe("ARIA-acties (B102)", () => {
     const backend = createMockBackend();
     render(<App backend={backend} />);
     await screen.findByText("Systeemstatus");
-    const rail = screen.getByRole("complementary", { name: "Agents, stem en gesprek" });
+    const rail = screen.getByRole("region", { name: "Werkplek met ARIA" });
     const input = within(rail).getByLabelText(/Bericht aan ARIA/);
     fireEvent.change(input, { target: { value: "zoek de offerte van jansen" } });
     fireEvent.submit(input.closest("form")!);
@@ -254,7 +252,7 @@ describe("ARIA-acties (B102)", () => {
     const backend = createMockBackend();
     render(<App backend={backend} />);
     await screen.findByText("Systeemstatus");
-    const rail = screen.getByRole("complementary", { name: "Agents, stem en gesprek" });
+    const rail = screen.getByRole("region", { name: "Werkplek met ARIA" });
     const input = within(rail).getByLabelText(/Bericht aan ARIA/);
     fireEvent.change(input, { target: { value: "ARIA, open Blender" } });
     fireEvent.submit(input.closest("form")!);
@@ -315,7 +313,7 @@ describe("ARIA-acties (B102)", () => {
     await backend.ariaAllowApp("linux:blender", true);
     render(<App backend={backend} />);
     await screen.findByText("Systeemstatus");
-    const rail = screen.getByRole("complementary", { name: "Agents, stem en gesprek" });
+    const rail = screen.getByRole("region", { name: "Werkplek met ARIA" });
     const input = within(rail).getByLabelText(/Bericht aan ARIA/);
     fireEvent.change(input, { target: { value: "open Blender en laad mijn laatste project" } });
     fireEvent.submit(input.closest("form")!);
@@ -414,7 +412,7 @@ describe("ARIA-acties (B102)", () => {
     const backend = createMockBackend();
     render(<App backend={backend} />);
     await screen.findByText("Systeemstatus");
-    const rail = screen.getByRole("complementary", { name: "Agents, stem en gesprek" });
+    const rail = screen.getByRole("region", { name: "Werkplek met ARIA" });
     const say = async (text: string) => {
       const input = within(rail).getByLabelText(/Bericht aan ARIA/);
       fireEvent.change(input, { target: { value: text } });
@@ -532,7 +530,7 @@ describe("ARIA-acties (B102)", () => {
     await backend.patchSettings({ aria_beheren: true, revision: (await backend.getSettings()).revision ?? "" });
     render(<App backend={backend} />);
     await screen.findByText("Systeemstatus");
-    const rail = screen.getByRole("complementary", { name: "Agents, stem en gesprek" });
+    const rail = screen.getByRole("region", { name: "Werkplek met ARIA" });
     const say = async (text: string) => {
       const input = within(rail).getByLabelText(/Bericht aan ARIA/);
       fireEvent.change(input, { target: { value: text } });
@@ -553,7 +551,7 @@ describe("ARIA-acties (B102)", () => {
     await backend.ariaAllowApp("linux:blender", true);
     render(<App backend={backend} />);
     await screen.findByText("Systeemstatus");
-    const rail = screen.getByRole("complementary", { name: "Agents, stem en gesprek" });
+    const rail = screen.getByRole("region", { name: "Werkplek met ARIA" });
     const say = async (text: string) => {
       const input = within(rail).getByLabelText(/Bericht aan ARIA/);
       fireEvent.change(input, { target: { value: text } });
@@ -706,7 +704,7 @@ describe("ARIA-acties (B102)", () => {
     await backend.ariaAllowApp("linux:blender", true);
     render(<App backend={backend} />);
     await screen.findByText("Systeemstatus");
-    const rail = screen.getByRole("complementary", { name: "Agents, stem en gesprek" });
+    const rail = screen.getByRole("region", { name: "Werkplek met ARIA" });
     const input = within(rail).getByLabelText(/Bericht aan ARIA/);
     fireEvent.change(input, { target: { value: "ga verder met mijn 3D-avatar" } });
     fireEvent.submit(input.closest("form")!);
@@ -805,7 +803,7 @@ describe("ARIA-acties (B102)", () => {
     backend.assistantAsk = (...a: Parameters<typeof ask>) => ((asked = true), ask(...a));
     render(<App backend={backend} />);
     await screen.findByText("Systeemstatus");
-    const rail = screen.getByRole("complementary", { name: "Agents, stem en gesprek" });
+    const rail = screen.getByRole("region", { name: "Werkplek met ARIA" });
     const input = within(rail).getByLabelText(/Bericht aan ARIA/);
     fireEvent.change(input, { target: { value: "Wat is het laatste nieuws?" } });
     fireEvent.submit(input.closest("form")!);
@@ -956,7 +954,7 @@ describe("ARIA-acties (B102)", () => {
     expect(missing[0].message).toContain("Er is niets geopend");
   });
 
-  it("B258: hardware-detectie, bestanden aanmaken, vrije URL's en ArnetOS broncode via ARIA", async () => {
+  it("B276: hardware-detectie, bestanden aanmaken, vrije URL's en ArnetOS broncode via ARIA", async () => {
     const backend = createMockBackend();
     const s = await backend.getSettings();
     await backend.patchSettings({ revision: s.revision ?? "", aria_beheren: true });
