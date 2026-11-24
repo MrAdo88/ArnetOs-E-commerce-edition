@@ -1790,8 +1790,12 @@ CREATE INDEX IF NOT EXISTS conversation_turns_conv ON conversation_turns (conver
 /// (opnieuw migreren, bijv. na een herstelde back-up, mag); leeg = gewone kennis, geen regel.
 pub const SCHEMA_V71: &str = "";
 
+/// Leerlogboek (B287): per stap welk AI-model en welke aanbieder hem maakte, en per opdracht het oordeel van
+/// de gebruiker. Kolommen komen erbij via `add_column_once`; bestaande stappen houden een leeg model (onbekend).
+pub const SCHEMA_V72: &str = "";
+
 /// Nieuwste databaseversie.
-pub const LATEST: i64 = 71;
+pub const LATEST: i64 = 72;
 
 const SCHEMA_V46: &str = "
 CREATE TABLE IF NOT EXISTS todos (
@@ -2139,6 +2143,14 @@ fn migrate_locked(conn: &Connection) -> Result<(), String> {
         add_column_once(conn, "agent_memories", "checked_at", "TEXT")?;
         conn.execute_batch(&format!("{SCHEMA_V71} PRAGMA user_version = 71;")).map_err(err)?;
     }
+    if version < 72 {
+        add_column_once(conn, "work_steps", "provider", "TEXT NOT NULL DEFAULT ''")?;
+        add_column_once(conn, "work_steps", "model", "TEXT NOT NULL DEFAULT ''")?;
+        add_column_once(conn, "work_items", "user_rating", "INTEGER")?;
+        add_column_once(conn, "work_items", "user_feedback", "TEXT NOT NULL DEFAULT ''")?;
+        add_column_once(conn, "work_items", "rated_at", "TEXT")?;
+        conn.execute_batch(&format!("{SCHEMA_V72} PRAGMA user_version = 72;")).map_err(err)?;
+    }
     Ok(())
 }
 
@@ -2332,6 +2344,10 @@ mod tests {
         let configs: i64 = conn.query_row("SELECT COUNT(*) FROM agent_configs", [], |r| r.get(0)).unwrap();
         let sources: i64 = conn.query_row("SELECT COUNT(*) FROM learn_sources", [], |r| r.get(0)).unwrap();
         assert_eq!((version, tasks, limit, products, configs, sources), (LATEST, 1, 5000, 0, 0, 0));
+        // V72 (leerlogboek): stappen kennen hun AI-model en opdrachten het oordeel van de gebruiker; leeg na de upgrade.
+        let stamped: i64 = conn.query_row("SELECT COUNT(*) FROM work_steps WHERE provider <> '' OR model <> ''", [], |r| r.get(0)).unwrap();
+        let rated: i64 = conn.query_row("SELECT COUNT(*) FROM work_items WHERE user_rating IS NOT NULL OR user_feedback <> '' OR rated_at IS NOT NULL", [], |r| r.get(0)).unwrap();
+        assert_eq!((stamped, rated), (0, 0));
         // V71: kennis kan een regel met nagekeken-datum zijn; bestaande kennis is dat niet (leeg).
         let checked: i64 = conn.query_row("SELECT COUNT(*) FROM agent_memories WHERE checked_at IS NOT NULL", [], |r| r.get(0)).unwrap();
         assert_eq!(checked, 0);

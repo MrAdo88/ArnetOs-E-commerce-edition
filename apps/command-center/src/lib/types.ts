@@ -2145,6 +2145,16 @@ export interface WorkStep {
   input: string | null;
   output: string;
   ok: boolean;
+  /** Leerlogboek (B287): aanbieder en model waarvan het antwoord tot deze stap leidde; leeg = geen of onbekend. */
+  provider: string;
+  model: string;
+}
+
+/** Het oordeel van de gebruiker over een afgeronde hoofdopdracht (B287): 1 = goed, -1 = niet goed. */
+export interface WorkRating {
+  rating: number;
+  feedback: string;
+  at: string;
 }
 
 /** AI-codeerhulp (B180, arnet-core/codeerhulp.rs). */

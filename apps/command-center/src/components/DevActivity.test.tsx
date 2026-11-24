@@ -9,7 +9,7 @@ afterEach(cleanup);
 
 const item = (id: number, state: string, title = "Optellen klopt niet"): WorkItem =>
   ({ id, parent_id: null, root_id: id, agent_id: "eng_qa", agent_name: "QA- en testspecialist", task_id: null, title, description: "", required_outputs: "", acceptance_criteria: "", priority: 2, state, depends_on: [], permissions: {}, attempts: 0, max_attempts: 3, steps_used: 0, result: null, evidence: [], next_action: "", approval_id: null, created_by: "gebruiker", created_at: "2026-11-18T10:00:00Z", updated_at: "2026-11-18T10:00:00Z" }) as unknown as WorkItem;
-const step = (id: number, kind: string, tool: string, input: string, output: string, ok = true): WorkStep => ({ id, at: `2026-11-18T10:0${id}:00Z`, kind, tool, input, output, ok });
+const step = (id: number, kind: string, tool: string, input: string, output: string, ok = true): WorkStep => ({ id, at: `2026-11-18T10:0${id}:00Z`, kind, tool, input, output, ok, provider: "", model: "" });
 
 describe("Ontwikkelactiviteit (B167): regels gelijk aan de kern", () => {
   it("soorten, omschrijving en uitkomst", () => {

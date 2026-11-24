@@ -104,6 +104,7 @@ import type {
   EvalCase,
   EvalRun,
   EvalResult,
+  WorkRating,
   WorkStep,
   ConnectorServer,
   ServerService,
@@ -1626,6 +1627,7 @@ export function createMockBackend(
     return { runtime: "app" as const, noodstop: stop.active, keuzes: { ...background }, last_gap_from: null, last_gap_to: null, uitleg };
   };
   const workSteps = new Map<number, WorkStep[]>();
+  const workRatings = new Map<number, WorkRating>();
   const workBoards = new Map<number, BoardEntry[]>();
   // Geheugen en evaluaties (B62), zelfde regels als geheugen.rs en evaluatie.rs
   const memories: Memory[] = [];
@@ -4491,10 +4493,40 @@ export function createMockBackend(
     },
     async workTrainingExport() {
       if (!settings.training_toestemming) throw "Geen toestemming: zet eerst bij Instellingen → AI & Agents \"Mijn opdrachten mogen gebruikt worden om ARNET-modellen te trainen\" aan";
-      const n = workItems.filter((x) => x.parent_id == null && ["COMPLETED", "FAILED", "CANCELLED"].includes(x.state)).length;
-      if (n === 0) throw "Er zijn nog geen afgeronde opdrachten om te exporteren";
-      append("Trainingsbestand geëxporteerd", `${n} afgeronde opdracht(en); bestand in de map werkverslagen, blijft op deze computer`);
+      // B287, zelfde regel als werkverslag.rs: alleen opdrachten waarvan het model bekend is en geen stap van een
+      // betaalde, gesloten dienst komt (alles behalve AI op deze computer) gaan mee.
+      const klaar = workItems.filter((x) => x.parent_id == null && ["COMPLETED", "FAILED", "CANCELLED"].includes(x.state));
+      const geschikt = klaar.filter((x) => {
+        const st = workItems.filter((w) => w.id === x.id || w.root_id === x.id).flatMap((w) => workSteps.get(w.id) ?? []);
+        return st.some((s) => s.provider !== "") && st.every((s) => ["", "ollama", "arnet_llm"].includes(s.provider));
+      });
+      const n = geschikt.length;
+      const overgeslagen = klaar.length - n;
+      if (n === 0) {
+        if (overgeslagen === 0) throw "Er zijn nog geen afgeronde opdrachten om te exporteren";
+        throw `Geen opdrachten om te exporteren: ${overgeslagen} afgeronde opdracht(en) zijn gemaakt met een betaalde, gesloten AI-dienst (niet voor modeltraining) of met een onbekend model, en gaan daarom niet mee. Opdrachten met AI op deze computer (Ollama) kunnen wel`;
+      }
+      append("Trainingsbestand geëxporteerd", `${n} afgeronde opdracht(en); ${overgeslagen} overgeslagen (betaalde, gesloten AI-dienst of onbekend model); bestand in de map werkverslagen, blijft op deze computer`);
       return ["(demo) werkverslagen/training.jsonl", n];
+    },
+    // B287, zelfde regels als werk::rate: alleen een afgeronde hoofdopdracht, goed of niet goed, geen sleutels.
+    async workRate(id, rating, feedback) {
+      const w = workItems.find((x) => x.id === id);
+      if (!w) throw `Werkstroom #${id} bestaat niet`;
+      if (w.parent_id != null) throw "Een oordeel geef je over de hele opdracht, niet over een deelopdracht";
+      if (!["COMPLETED", "FAILED", "CANCELLED"].includes(w.state)) throw "Deze opdracht loopt nog; een oordeel kan pas als hij klaar, mislukt of gestopt is";
+      if (rating !== 1 && rating !== -1) throw "Kies goed of niet goed";
+      const tekst = feedback.trim();
+      if ([...tekst].length > 1000) throw "De toelichting is te lang (hooguit 1000 tekens)";
+      if (looksSecret(tekst)) throw "In de toelichting lijkt een sleutel of wachtwoord te staan. Haal die weg; het leerlogboek bewaart geen sleutels";
+      const r = { rating, feedback: tekst, at: now() };
+      workRatings.set(id, r);
+      append("Oordeel over opdracht", `#${id} ${w.title}: ${rating === 1 ? "goed" : "niet goed"}${tekst ? " (met toelichting)" : ""}`, "Gebruiker");
+      return { ...r };
+    },
+    async workRating(id) {
+      const r = workRatings.get(id);
+      return r ? { ...r } : null;
     },
     // ARNET Server-pakket (B176): de demo heeft geen Docker of Podman, dus niets is te installeren.
     async serverPackStatus() {
@@ -4782,7 +4814,7 @@ export function createMockBackend(
       if (["COMPLETED", "FAILED", "CANCELLED"].includes(w.state)) throw "Deze werkstroom is al afgerond";
       w.state = "CANCELLED";
       w.next_action = "Geannuleerd door de gebruiker";
-      workSteps.get(id)?.push({ id: Date.now(), at: now(), kind: "notitie", tool: null, input: null, output: "Geannuleerd door de gebruiker", ok: true });
+      workSteps.get(id)?.push({ id: Date.now(), at: now(), kind: "notitie", tool: null, input: null, output: "Geannuleerd door de gebruiker", ok: true, provider: "", model: "" });
       append("Werkstroom geannuleerd", `#${id} ${w.title}`);
       return { ...w };
     },
@@ -4798,7 +4830,7 @@ export function createMockBackend(
       const todo = workItems.filter((w) => w.state === "QUEUED").slice(0, 2);
       for (const w of todo) {
         const st = workSteps.get(w.id)!;
-        st.push({ id: st.length + 1, at: now(), kind: "gereedschap", tool: "agents.lijst", input: "{}", output: "Demo: er is geen echte AI gekoppeld; dit is een voorbeeld van een stap.", ok: true });
+        st.push({ id: st.length + 1, at: now(), kind: "gereedschap", tool: "agents.lijst", input: "{}", output: "Demo: er is geen echte AI gekoppeld; dit is een voorbeeld van een stap.", ok: true, provider: "", model: "" });
         w.steps_used += 1;
         w.state = "COMPLETED";
         w.result = "Voorbeeldresultaat (demo): in de echte app plant de agent hier stappen met gereedschap en laat hij het resultaat controleren.";
