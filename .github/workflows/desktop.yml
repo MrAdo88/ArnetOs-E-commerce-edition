@@ -895,9 +895,18 @@ jobs:
         env:
           DEPLOY_KEY: ${{ secrets.ARNET_UPDATES_DEPLOY_KEY }}
           RELEASE: ${{ inputs.release || github.ref_name }}
+          # B289: alleen schrijfrecht op de update-opslag (Contents: read/write); leeg = grote bestanden overslaan (B203).
+          LARGE_TOKEN: ${{ secrets.ARNET_UPDATES_RELEASE_TOKEN }}
         run: |
           set -e
           versie=$(jq -r .version apps/command-center/src-tauri/tauri.desktop.conf.json)
+          # B289: installers boven 100 MiB (GitHub-grens voor gewone bestanden) gaan als download in een release
+          # van de openbare update-opslag (tot 2 GiB per bestand); latest.json wijst daarheen.
+          export ARNET_LARGE_URL="" ARNET_LARGE_DIR=""
+          if [ -n "$LARGE_TOKEN" ]; then
+            export ARNET_LARGE_URL="https://github.com/${UPDATES_REPO}/releases/download/desktop-v${versie}/"
+            export ARNET_LARGE_DIR="$RUNNER_TEMP/groot"
+          fi
           owner="${UPDATES_REPO%%/*}"; name="${UPDATES_REPO#*/}"
           url="https://$(echo "$owner" | tr 'A-Z' 'a-z').github.io/$name/desktop/"
           install -m 600 /dev/null "$RUNNER_TEMP/deploy_key"; printf '%s\n' "$DEPLOY_KEY" > "$RUNNER_TEMP/deploy_key"
@@ -910,6 +919,18 @@ jobs:
           # (anders liep het plaatsen op Pages na 10 minuten vast).
           files_url="https://raw.githubusercontent.com/${UPDATES_REPO}/bestanden/desktop/"
           python3 -I tools/desktop-updatemanifest.py uit "$RUNNER_TEMP/kanaal/desktop" "$versie" "$files_url" "ARNET Desktop $RELEASE" "$RUNNER_TEMP/bestanden/desktop"
+          if [ -n "$ARNET_LARGE_DIR" ] && [ -n "$(ls -A "$ARNET_LARGE_DIR" 2>/dev/null)" ]; then
+            tag="desktop-v${versie}"
+            GH_TOKEN="$LARGE_TOKEN" gh release view "$tag" -R "$UPDATES_REPO" >/dev/null 2>&1 \
+              || GH_TOKEN="$LARGE_TOKEN" gh release create "$tag" -R "$UPDATES_REPO" --title "ARNET Desktop ${versie} (grote updatebestanden)" --notes "Updatebestanden boven 100 MiB voor het updatekanaal (B289)."
+            GH_TOKEN="$LARGE_TOKEN" gh release upload "$tag" "$ARNET_LARGE_DIR"/* -R "$UPDATES_REPO" --clobber
+            # Eerst controleren dat elk groot bestand echt te downloaden is, pas dan latest.json publiceren.
+            for f in "$ARNET_LARGE_DIR"/*; do curl -fsSIL "${ARNET_LARGE_URL}$(basename "$f")" >/dev/null || { echo "::error::Groot updatebestand niet bereikbaar: ${ARNET_LARGE_URL}$(basename "$f")"; exit 1; }; done
+            # Alleen de nieuwste drie releases met grote bestanden bewaren.
+            GH_TOKEN="$LARGE_TOKEN" gh release list -R "$UPDATES_REPO" --limit 50 --json tagName -q '.[].tagName' | grep '^desktop-v' | tail -n +4 \
+              | while read -r old; do GH_TOKEN="$LARGE_TOKEN" gh release delete "$old" -R "$UPDATES_REPO" --yes --cleanup-tag || true; done
+            echo "### Grote updatebestanden via ${ARNET_LARGE_URL} ✅" >> "$GITHUB_STEP_SUMMARY"
+          fi
           cd "$RUNNER_TEMP/bestanden"
           git init -q -b bestanden && git add -A
           git -c user.name="ARNET OS" -c user.email="updates@arnet-os.invalid" commit -qm "ARNET Desktop ${versie} (installers)"

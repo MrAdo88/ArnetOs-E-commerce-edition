@@ -58,3 +58,24 @@ de hand**; daarna komen updates vanzelf.
   controleren en moet je één keer opnieuw met de hand installeren.
 - Updates staan in een openbare map: iedereen kan de installers downloaden (net als nu bij een
   release). Er staan geen gegevens of sleutels in.
+
+## Grote updatebestanden (B289, eenmalig, ±5 minuten)
+
+GitHub weigert gewone bestanden boven 100 MB. Is een installatiebestand groter (de Linux-`.AppImage` zit er
+net boven), dan zet ARNET dat bestand als download in een **release** van `arnet-os-updates`; daar mag een
+bestand tot 2 GB. Daarvoor heeft de releasebouw één sleutel nodig die **alleen** in `arnet-os-updates` mag
+schrijven. Zonder die sleutel gaat alles zoals eerst: dat ene systeem krijgt de update dan niet vanzelf.
+
+1. Ga in Safari naar [github.com/settings/personal-access-tokens/new](https://github.com/settings/personal-access-tokens/new).
+2. **Token name**: `ARNET grote updatebestanden`.
+3. **Expiration**: **1 year** (zet een herinnering; daarna maak je hem opnieuw).
+4. **Repository access**: **Only select repositories** → kies alleen `arnet-os-updates`.
+5. **Permissions** → **Repository permissions** → **Contents** → **Read and write**. Verder niets.
+6. Tik op **Generate token** (twee keer) en kopieer het token (begint met `github_pat_`).
+7. Ga naar [de geheimen van ArnetOs-E-commerce-edition](https://github.com/MrAdo88/ArnetOs-E-commerce-edition/settings/secrets/actions)
+   → **New repository secret** → **Name** `ARNET_UPDATES_RELEASE_TOKEN` → plak het token → **Add secret**.
+
+> Het token is geheim: plak het alleen in stap 7, nergens anders (ook niet in de chat).
+
+Zeg daarna in de chat "sleutel voor grote updates staat erin". Bij de volgende release komt Linux dan weer in
+het updatekanaal. ARNET bewaart alleen de drie nieuwste releases met grote bestanden.
