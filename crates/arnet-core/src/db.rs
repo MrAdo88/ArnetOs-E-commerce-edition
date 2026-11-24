@@ -1794,7 +1794,7 @@ pub const SCHEMA_V71: &str = "";
 /// de gebruiker. Kolommen komen erbij via `add_column_once`; bestaande stappen houden een leeg model (onbekend).
 pub const SCHEMA_V72: &str = "";
 
-/// Leerbank deel B stap 1 (B289): de lokale lijst met opgeschoonde bijdragen die de gebruiker kan bekijken,
+/// Leerbank deel B stap 1 (B290): de lokale lijst met opgeschoonde bijdragen die de gebruiker kan bekijken,
 /// weghouden en wissen. Er wordt niets verstuurd; één bijdrage per hoofdopdracht.
 pub const SCHEMA_V73: &str = "
 CREATE TABLE IF NOT EXISTS leerbank_bijdragen (

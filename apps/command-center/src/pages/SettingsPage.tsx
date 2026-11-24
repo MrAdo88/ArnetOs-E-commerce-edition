@@ -874,7 +874,7 @@ function AriaActionsCard() {
  * lezen mag dan meteen, wijzigen alleen als "schrijven" aan staat en dan nog per actie met goedkeuring.
  */
 /**
- * Leerbank deel B stap 1 (B289): wat er opgeschoond klaarstaat om te delen. Alleen op deze computer; er wordt
+ * Leerbank deel B stap 1 (B290): wat er opgeschoond klaarstaat om te delen. Alleen op deze computer; er wordt
  * niets verstuurd. Toestemming uitzetten wist de lijst.
  */
 function LeerbankCard({ aan }: { aan: boolean }) {

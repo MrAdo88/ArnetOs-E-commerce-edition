@@ -1,6 +1,6 @@
 # Leerbank: ontwerp van de centrale laag in Supabase
 
-Status: **alleen een ontwerp** (24-11-2026, B289). Er is niets aangemaakt in Supabase en de app verstuurt
+Status: **alleen een ontwerp** (24-11-2026, B290). Er is niets aangemaakt in Supabase en de app verstuurt
 niets. Bouwen vraagt apart akkoord van de founder, per stap.
 
 Hoort bij [`docs/LEERBANK.md`](LEERBANK.md). Wat hieronder "bijdrage" heet, is de opgeschoonde tekst uit de

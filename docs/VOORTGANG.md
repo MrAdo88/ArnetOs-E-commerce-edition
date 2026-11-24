@@ -16,6 +16,15 @@ Legenda: ✅ klaar · 🔄 bezig · ⏳ nog niet gestart · ⛔ geblokkeerd
 | 9 | Software per editie | 🔄 software-inventaris ✅ (`docs/SOFTWARE-INVENTARIS.md`) · 9A gratis extra programma's + aanbevolen apps ✅ (Education installatie-getest; Media gebouwd) |
 | 10 | Growth Commander (zichtbaarheid en groei) | 🔄 10.1 MVP, adviseursstand ✅ (`docs/GROWTH-COMMANDER.md`) · 10.2 content en plaatsen (YouTube) ✅ code, echte plaatsing wacht op Google Cloud-project · 10.3 meten (GA4, Search Console) en Meta pauzeren met stop-loss ✅ code, echte koppeling wacht op sleutels · 10.4 experimenten, trendradar, geplande analyses en Adviseur/Geassisteerd/Autopilot ✅ code, autopilot-upload wacht op YouTube-koppeling · 10.5 TikTok en Pinterest plaatsen, groeigeheugen, playbooks ✅ code (echte plaatsing wacht op de apps van de founder; Google Ads uitgesteld) |
 
+## Linux-updates weer automatisch: grote bestanden via een release (B289) (24-11)
+
+⏳ Op de werktak. Na B286 werken de automatische updates weer voor Windows en Mac, maar de Linux-AppImage (101 MiB)
+is net te groot voor de gewone update-opslag (grens 100 MiB). Nu gaat zo'n te groot bestand als download in een
+release van `arnet-os-updates` (tot 2 GB per bestand); de app krijgt dat adres in latest.json en installeert nog
+steeds alleen ondertekende updates. **Wacht op de founder:** een sleutel `ARNET_UPDATES_RELEASE_TOKEN` maken (stappen in
+`docs/DESKTOP-UPDATES.md`, ±5 minuten). Getest: de manifest-tests (20, waarvan 2 nieuw). Niet getest: de echte upload
+(kan pas met de sleutel, bij de volgende release).
+
 ## ARIA kent de winkel: 100 e-commerce-vragen (B285, B288) (24-11)
 
 ✅ B285 samengevoegd (PR #485). ⏳ B288 op de werktak, nog niet samengevoegd of uitgebracht. ARIA kreeg 100 vragen over

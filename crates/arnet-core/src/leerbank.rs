@@ -1,4 +1,4 @@
-//! Leerbank, deel B stap 1 (B289): toestemming en opschonen, **alleen op deze computer**.
+//! Leerbank, deel B stap 1 (B290): toestemming en opschonen, **alleen op deze computer**.
 //!
 //! Dit bestand verstuurt niets en bevat geen netwerkcode. Het doet drie dingen:
 //! 1. de toestemming bewaken (`Settings::leerbank_delen`, standaard uit);
