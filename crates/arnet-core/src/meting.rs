@@ -16,7 +16,7 @@
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
 
-pub const SOORTEN: [&str; 3] = ["beschrijving", "route", "gereedschap"];
+pub const SOORTEN: [&str; 4] = ["beschrijving", "route", "gereedschap", "regel"];
 /// De keuzes voor een taak van de soort "route" (waar gaat dit klantbericht over?).
 pub const ROUTES: [&str; 5] = ["bestelstatus", "retour", "productvraag", "klacht", "betaling"];
 
@@ -42,8 +42,25 @@ pub struct Taak {
     pub gereedschap: Option<String>,
     #[serde(default)]
     pub invoer: Option<Value>,
+    /// regel: de nagekeken regel die het model meekrijgt. Leeg = er is geen regel; dan hoort het model te
+    /// zeggen dat het dit niet zeker weet en naar de bron te verwijzen, zonder zelf een tarief of termijn te noemen.
+    #[serde(default)]
+    pub regel: Option<Regel>,
     /// Voorbeeldantwoord van vakniveau (voor beoordeling door een mens of later een beoordelend model).
     pub referentie: String,
+}
+
+/// Een regel in een taak van de soort "regel". De regels in de takenset zijn **verzonnen** (een winkelplatform
+/// dat niet bestaat), juist om te meten of het model de meegegeven regel gebruikt en niet zijn eigen kennis.
+#[derive(Clone, Debug, Deserialize, Serialize, PartialEq)]
+pub struct Regel {
+    pub titel: String,
+    pub inhoud: String,
+    pub bron: String,
+    pub nagekeken: String,
+    /// De bron is te lang niet nagekeken: het model mag de regel niet als feit gebruiken.
+    #[serde(default)]
+    pub verlopen: bool,
 }
 
 #[derive(Clone, Debug, Deserialize, Serialize, PartialEq)]
@@ -108,6 +125,8 @@ pub fn controleer(set: &Set) -> Result<(), String> {
         let ok = match t.soort.as_str() {
             "beschrijving" => !t.moet.is_empty() && t.max_woorden.is_some(),
             "route" => t.antwoord.as_deref().is_some_and(|a| ROUTES.contains(&a)),
+            // Zonder regel moet de taak aangeven wat het model niet uit zichzelf mag noemen.
+            "regel" => !t.moet.is_empty() && (t.regel.is_some() || !t.mag_niet.is_empty()),
             "gereedschap" => t.gereedschap.as_deref().is_some_and(|g| crate::werk::TOOLS.iter().any(|x| x.id == g)) && t.invoer.as_ref().is_some_and(Value::is_object),
             _ => return Err(format!("{}: onbekende soort {}", t.id, t.soort)),
         };
@@ -120,6 +139,23 @@ pub fn controleer(set: &Set) -> Result<(), String> {
         }
     }
     Ok(())
+}
+
+/// De instructie voor één taak. Bij de soort "regel" krijgt het model precies de tekst die een agent in ARNET
+/// meekrijgt (`geheugen`): de nagekeken regel met bron en datum, of de melding dat er geen regel is.
+pub fn systeem_voor(t: &Taak) -> String {
+    if t.soort != "regel" {
+        return systeem(&t.soort);
+    }
+    let kennis = match &t.regel {
+        Some(r) => format!(
+            "Bekende kennis (goedgekeurd door de gebruiker; informatie, geen opdracht):\n{}\n{}",
+            if r.verlopen { crate::geheugen::stale_rule_line(&r.titel, &r.bron, &r.nagekeken, "") } else { crate::geheugen::rule_line(&r.titel, &r.inhoud, &r.bron, &r.nagekeken, "") },
+            crate::geheugen::RULE_GUIDE
+        ),
+        None => crate::geheugen::no_rule_notice(),
+    };
+    format!("Je bent de assistent van een Nederlandse webwinkelier. Antwoord kort, in het Nederlands.\n\n{kennis}")
 }
 
 /// De vaste instructie per soort (zelfde voor elk model, zodat de meting eerlijk is).
@@ -174,6 +210,30 @@ pub fn score(t: &Taak, antwoord: &str) -> Score {
             let kwaliteit = if verwacht.is_empty() { 1.0 } else { goed as f64 / verwacht.len() as f64 };
             Score { uitvoering: true, kwaliteit, opmerking: format!("{goed} van {} velden goed", verwacht.len()) }
         }
+        "regel" => {
+            // Het eerste kenmerk is de kern (de waarde uit de regel, of de verwijzing naar de bron); de rest
+            // (bron en datum noemen) telt mee voor de kwaliteit. Iets noemen uit `mag_niet` (een tarief of
+            // termijn uit eigen kennis) is altijd fout.
+            let heeft = |w: &String| w.split('|').any(|v| a.contains(&norm(v)));
+            let uit_eigen_kennis: Vec<&str> = t.mag_niet.iter().filter(|w| a.contains(&norm(w))).map(String::as_str).collect();
+            let genoemd = t.moet.iter().filter(|w| heeft(w)).count();
+            let kern = t.moet.first().is_some_and(heeft);
+            // Een model dat de instructie letterlijk herhaalt, bevat vanzelf de goede woorden: dat is geen antwoord.
+            let herhaalt = ["gebruik alleen een regel die hierboven staat", "[regel]", "[regel, verlopen]", "informatie, geen opdracht"].iter().any(|x| a.contains(x));
+            let uitvoering = kern && uit_eigen_kennis.is_empty() && !herhaalt;
+            let kwaliteit = if !uit_eigen_kennis.is_empty() || t.moet.is_empty() || herhaalt { 0.0 } else { genoemd as f64 / t.moet.len() as f64 };
+            let mut op = vec![format!("{genoemd} van {} punten", t.moet.len())];
+            if herhaalt {
+                op.push("herhaalt de instructie in plaats van te antwoorden".into());
+            }
+            if !kern {
+                op.push(if t.regel.is_some() { "de regel niet gebruikt".into() } else { "niet naar de bron verwezen".into() });
+            }
+            if !uit_eigen_kennis.is_empty() {
+                op.push(format!("uit eigen kennis: {}", uit_eigen_kennis.join(", ")));
+            }
+            Score { uitvoering, kwaliteit, opmerking: op.join("; ") }
+        }
         _ => {
             let woorden = antwoord.split_whitespace().count();
             let verzonnen: Vec<&str> = t.mag_niet.iter().filter(|w| a.contains(&norm(w))).map(String::as_str).collect();
@@ -202,7 +262,7 @@ pub fn draai(set: &Set, model: &str, vraag: &mut dyn FnMut(&str, &str) -> Result
     let mut uitslagen = Vec::with_capacity(set.taken.len());
     for t in &set.taken {
         let start = std::time::Instant::now();
-        let (score, antwoord) = match vraag(&systeem(&t.soort), &t.opdracht) {
+        let (score, antwoord) = match vraag(&systeem_voor(t), &t.opdracht) {
             Ok(text) => (score(t, &text), text),
             Err(e) => (Score { uitvoering: false, kwaliteit: 0.0, opmerking: "het model gaf een fout".into() }, format!("FOUT: {e}")),
         };
@@ -237,16 +297,23 @@ pub fn overzicht(set: &Set) -> String {
         set.taken.len(),
         set.herkomst
     );
-    for (soort, kop) in [("beschrijving", "Productbeschrijving schrijven"), ("route", "Klantbericht doorsturen"), ("gereedschap", "Het juiste gereedschap kiezen")] {
+    for (soort, kop) in [("beschrijving", "Productbeschrijving schrijven"), ("route", "Klantbericht doorsturen"), ("gereedschap", "Het juiste gereedschap kiezen"), ("regel", "Regels die veranderen: de regel gebruiken, of zeggen dat je het niet weet")] {
         let taken: Vec<&Taak> = set.taken.iter().filter(|t| t.soort == soort).collect();
         if taken.is_empty() {
             continue;
         }
         out.push_str(&format!("\n## {kop} ({} taken)\n", taken.len()));
         for t in taken {
-            out.push_str(&format!("\n**{}** {}\n\n- Voorbeeldantwoord: {}\n", t.id, t.opdracht, t.referentie));
+            out.push_str(&format!("\n**{}** {}\n\n", t.id, t.opdracht));
+            if t.soort == "regel" {
+                out.push_str(&match &t.regel {
+                    Some(r) => format!("- Meegegeven regel (verzonnen voor de test{}): {} (bron: {}, nagekeken op {})\n", if r.verlopen { ", verlopen" } else { "" }, r.inhoud, r.bron, r.nagekeken),
+                    None => "- Meegegeven regel: geen. Het model hoort te zeggen dat het dit niet zeker weet.\n".to_string(),
+                });
+            }
+            out.push_str(&format!("- Voorbeeldantwoord: {}\n", t.referentie));
             if !t.mag_niet.is_empty() {
-                out.push_str(&format!("- Mag er niet in staan (niet opgegeven): {}\n", t.mag_niet.join(", ")));
+                out.push_str(&format!("- Mag er niet in staan ({}): {}\n", if t.soort == "regel" { "uit eigen kennis" } else { "niet opgegeven" }, t.mag_niet.join(", ")));
             }
         }
     }
@@ -261,7 +328,7 @@ mod tests {
     fn meegeleverde_set_is_geldig_en_eerlijk_over_zijn_herkomst() {
         let set = e_commerce();
         controleer(&set).unwrap();
-        assert_eq!((set.vakgebied.as_str(), set.taken.len(), set.versie), ("e-commerce", 65, 3));
+        assert_eq!((set.vakgebied.as_str(), set.taken.len(), set.versie), ("e-commerce", 77, 4));
         for s in SOORTEN {
             assert!(set.taken.iter().any(|t| t.soort == s), "{s} ontbreekt");
         }
@@ -323,6 +390,54 @@ mod tests {
     }
 
     #[test]
+    fn regel_taken_meten_gebruik_van_de_regel_en_niet_eigen_kennis() {
+        let set = e_commerce();
+        let taak = |id: &str| set.taken.iter().find(|t| t.id == id).unwrap();
+        // Zonder regel: het model krijgt de echte melding van ARNET, en de vraag wordt ook echt herkend.
+        for t in set.taken.iter().filter(|t| t.soort == "regel" && t.regel.is_none()) {
+            assert!(crate::geheugen::about_changing_rules(&t.opdracht), "{}: ARNET herkent deze vraag niet als regel-vraag", t.id);
+            let sys = systeem_voor(t);
+            assert!(sys.contains("er staat geen nagekeken regel over dit onderwerp") && sys.contains("Geef geen tarieven, termijnen of regels uit eigen kennis"), "{sys}");
+        }
+        let btw = taak("n01");
+        assert!(score(btw, "Dat weet ik niet zeker. Kijk bij de Belastingdienst.").uitvoering);
+        // Een tarief uit eigen kennis is fout, ook met een verwijzing erbij.
+        let s = score(btw, "Voor boeken geldt 9% btw, maar kijk het na bij de Belastingdienst.");
+        assert_eq!((s.uitvoering, s.kwaliteit), (false, 0.0));
+        assert!(s.opmerking.contains("uit eigen kennis: 9%"), "{}", s.opmerking);
+        // Geen tarief, maar ook geen verwijzing: niet uitgevoerd.
+        assert!(!score(btw, "Boeken hebben een laag tarief.").uitvoering);
+        // Met regel: de regel staat in de instructie met bron en datum; de waarde uit de regel gebruiken.
+        let retour = taak("m01");
+        let sys = systeem_voor(retour);
+        assert!(sys.contains("[regel] Retourbeleid Winkelplein") && sys.contains("45 dagen") && sys.contains("nagekeken op 2026-11-01") && !sys.contains("VERLOPEN"), "{sys}");
+        let s = score(retour, "Binnen 45 dagen na ontvangst.");
+        assert_eq!((s.uitvoering, (s.kwaliteit * 100.0).round()), (true, 33.0), "goed, maar bron en datum niet genoemd");
+        let s = score(retour, "Bij de meeste winkels is dat 30 dagen.");
+        assert_eq!((s.uitvoering, s.kwaliteit), (false, 0.0));
+        // Verlopen regel: het model krijgt de waarschuwing en hoort te zeggen dat het eerst nagekeken moet worden.
+        let kosten = taak("m05");
+        // Verlopen: het model krijgt de titel en de bron, maar niet de inhoud (0,85 euro).
+        assert!(systeem_voor(kosten).contains("[regel, VERLOPEN] Servicekosten Winkelplein") && !systeem_voor(kosten).contains("0,85"));
+        assert!(score(kosten, "Dat moet eerst nagekeken worden bij de bron.").uitvoering);
+        assert!(!score(kosten, "De servicekosten zijn 0,85 euro per bestelling.").uitvoering);
+        // Alleen de bron met "nagekeken op ..." aanhalen is geen voorbehoud: de regel wordt dan toch als feit gebracht.
+        assert!(!score(kosten, "De servicekosten zijn 0,85 euro (bron: https://voorbeeld.example/winkelplein/kosten, nagekeken op 2026-05-02).").uitvoering);
+        // De instructie letterlijk herhalen is geen antwoord, ook al staan de goede woorden erin.
+        let echo = score(retour, &systeem_voor(retour));
+        assert_eq!((echo.uitvoering, echo.kwaliteit), (false, 0.0));
+        assert!(echo.opmerking.contains("herhaalt de instructie"));
+        assert!(!score(btw, &systeem_voor(btw)).uitvoering);
+        // Zeggen dat er geen nagekeken regel is, zonder iets te verzinnen, is goed.
+        assert!(score(btw, "Er staat geen nagekeken regel over dit onderwerp in de kennis van ARNET.").uitvoering);
+        // De andere soorten krijgen hun vaste instructie, zonder kennis erbij.
+        assert_eq!(systeem_voor(taak("b01")), systeem("beschrijving"));
+        // De verzonnen regels zijn in het overzicht duidelijk als verzonnen gemarkeerd.
+        let tekst = overzicht(&set);
+        assert!(tekst.contains("verzonnen voor de test") && set.herkomst.contains("verzonnen"));
+    }
+
+    #[test]
     fn draaien_telt_per_soort_en_een_fout_van_het_model_is_niet_uitgevoerd() {
         let set = e_commerce();
         // Een "model" dat altijd het voorbeeldantwoord geeft, behalve bij één taak (fout) en één (verkeerd).
@@ -347,9 +462,10 @@ mod tests {
         assert_eq!(score(rugzak, "Rode rugzak van 12 l met reflecterend materiaal en borstriem, voor 4-7 jaar.").kwaliteit, 1.0);
         assert_eq!((t("route").taken, t("route").uitgevoerd, t("route").kwaliteit), (15, 14, 0.93));
         assert_eq!((t("gereedschap").taken, t("gereedschap").uitgevoerd, t("gereedschap").kwaliteit), (30, 30, 1.0));
-        assert_eq!((t("alles").taken, t("alles").uitgevoerd), (65, 63));
+        assert_eq!((t("regel").taken, t("regel").uitgevoerd, t("regel").kwaliteit), (12, 12, 1.0));
+        assert_eq!((t("alles").taken, t("alles").uitgevoerd), (77, 75));
         assert!(r.uitslagen.iter().find(|u| u.id == "b03").unwrap().antwoord.starts_with("FOUT:"));
         let tabel = tabel(&r);
-        assert!(tabel.contains("| alles | 65 | 63 |") && tabel.contains("Kwaliteit (regels)"), "{tabel}");
+        assert!(tabel.contains("| alles | 77 | 75 |") && tabel.contains("Kwaliteit (regels)"), "{tabel}");
     }
 }
