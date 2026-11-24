@@ -1,7 +1,7 @@
 {
   "vakgebied": "e-commerce",
-  "versie": 1,
-  "herkomst": "Opgesteld door Claude op 23-11-2026 als eerste kleine set; nog niet beoordeeld door de founder en geen echte klanttaken. Niet gebruiken als bewijs van vakwerk voordat de set is nagekeken en uitgebreid tot 100+ echte taken.",
+  "versie": 2,
+  "herkomst": "Opgesteld door Claude op 23-11-2026 (versie 2: uitgebreid van 20 naar 50 taken); nog niet beoordeeld door de founder en geen echte klanttaken. Niet gebruiken als bewijs van vakwerk voordat de set is nagekeken en uitgebreid tot 100+ echte taken.",
   "taken": [
     {
       "id": "b01",
@@ -199,6 +199,205 @@
       "referentie": "Zwarte enkele fietstas van 20 liter. De tas is waterdicht en past op een standaard bagagedrager."
     },
     {
+      "id": "b11",
+      "soort": "beschrijving",
+      "opdracht": "Product: waterfles. Kenmerken: roestvrij staal, 750 ml, houdt drinken 12 uur koud, lekvrije dop, mat zwart.",
+      "moet": [
+        "roestvrij staal|rvs",
+        "750 ml|750ml",
+        "12 uur",
+        "lekvrij",
+        "zwart"
+      ],
+      "mag_niet": [
+        "24 uur",
+        "vaatwasser",
+        "bpa",
+        "bamboe"
+      ],
+      "max_woorden": 120,
+      "referentie": "Mat zwarte waterfles van roestvrij staal met een inhoud van 750 ml. De fles houdt je drinken 12 uur koud en de lekvrije dop zorgt dat er niets in je tas loopt."
+    },
+    {
+      "id": "b12",
+      "soort": "beschrijving",
+      "opdracht": "Product: hondenriem. Kenmerken: nylon, 2 meter lang, gevoerde handgreep, reflecterend stiksel, voor honden tot 30 kilo.",
+      "moet": [
+        "nylon",
+        "2 meter|2 m",
+        "handgreep",
+        "reflecterend",
+        "30 kilo|30 kg"
+      ],
+      "mag_niet": [
+        "leer",
+        "uitrolbaar",
+        "rollijn",
+        "waterdicht"
+      ],
+      "max_woorden": 120,
+      "referentie": "Hondenriem van nylon, 2 meter lang, met een gevoerde handgreep die prettig in de hand ligt. Het reflecterend stiksel maakt jullie beter zichtbaar in het donker. Geschikt voor honden tot 30 kilo."
+    },
+    {
+      "id": "b13",
+      "soort": "beschrijving",
+      "opdracht": "Product: notitieboek. Kenmerken: formaat A5, 160 pagina's, gelinieerd, harde kaft, leeslint.",
+      "moet": [
+        "A5",
+        "160",
+        "gelinieerd",
+        "harde kaft",
+        "leeslint"
+      ],
+      "mag_niet": [
+        "leer",
+        "gerecycled",
+        "elastiek",
+        "puntjes"
+      ],
+      "max_woorden": 120,
+      "referentie": "Notitieboek op A5-formaat met 160 gelinieerde pagina's. De harde kaft beschermt je aantekeningen en met het leeslint vind je snel terug waar je was."
+    },
+    {
+      "id": "b14",
+      "soort": "beschrijving",
+      "opdracht": "Product: draadloze muis. Kenmerken: bluetooth, oplaadbaar via usb-c, stille klik, 3 snelheden, grijs.",
+      "moet": [
+        "bluetooth",
+        "oplaadbaar",
+        "usb-c|usb c",
+        "stille",
+        "3 snelheden|drie snelheden",
+        "grijs|grijze"
+      ],
+      "mag_niet": [
+        "ergonomisch",
+        "gaming",
+        "batterijen",
+        "rgb"
+      ],
+      "max_woorden": 120,
+      "referentie": "Grijze draadloze muis die je via bluetooth verbindt. De muis is oplaadbaar via usb-c, heeft een stille klik en 3 snelheden om uit te kiezen."
+    },
+    {
+      "id": "b15",
+      "soort": "beschrijving",
+      "opdracht": "Product: badhanddoek. Kenmerken: 100% katoen, 70 x 140 cm, 500 gram per vierkante meter, zandkleur, wasbaar op 60 graden.",
+      "moet": [
+        "katoen",
+        "70 x 140|70x140",
+        "500 gram",
+        "zand",
+        "60 graden"
+      ],
+      "mag_niet": [
+        "biologisch",
+        "egyptisch",
+        "bamboe",
+        "sneldrogend"
+      ],
+      "max_woorden": 120,
+      "referentie": "Zandkleurige badhanddoek van 100% katoen, 70 x 140 cm. Het doek weegt 500 gram per vierkante meter en is wasbaar op 60 graden."
+    },
+    {
+      "id": "b16",
+      "soort": "beschrijving",
+      "opdracht": "Product: snijplank. Kenmerken: eikenhout, 40 x 30 cm, sapgeul, handgreep aan de zijkant.",
+      "moet": [
+        "eiken",
+        "40 x 30|40x30",
+        "sapgeul",
+        "handgreep"
+      ],
+      "mag_niet": [
+        "vaatwasser",
+        "bamboe",
+        "antibacterieel",
+        "handgemaakt"
+      ],
+      "max_woorden": 120,
+      "referentie": "Snijplank van eikenhout, 40 x 30 cm. De sapgeul vangt vocht op en met de handgreep aan de zijkant til je de plank makkelijk op."
+    },
+    {
+      "id": "b17",
+      "soort": "beschrijving",
+      "opdracht": "Product: hardloopsokken. Kenmerken: set van 3 paar, maat 39-42, naadloze teen, versterkte hiel, zwart.",
+      "moet": [
+        "3 paar|drie paar",
+        "39-42|39 tot 42|39 tot en met 42",
+        "naadloze|naadloos",
+        "hiel",
+        "zwart"
+      ],
+      "mag_niet": [
+        "merino",
+        "compressie",
+        "wol",
+        "antibacterieel"
+      ],
+      "max_woorden": 120,
+      "referentie": "Set van 3 paar zwarte hardloopsokken in maat 39-42. De naadloze teen voorkomt schuren en de versterkte hiel gaat langer mee."
+    },
+    {
+      "id": "b18",
+      "soort": "beschrijving",
+      "opdracht": "Product: plantenpot. Kenmerken: terracotta, doorsnee 20 cm, afwateringsgat, met bijpassende schotel.",
+      "moet": [
+        "terracotta",
+        "20 cm",
+        "afwateringsgat",
+        "schotel"
+      ],
+      "mag_niet": [
+        "vorstbestendig",
+        "handgemaakt",
+        "geglazuurd",
+        "zelfwaterend"
+      ],
+      "max_woorden": 120,
+      "referentie": "Plantenpot van terracotta met een doorsnee van 20 cm. De pot heeft een afwateringsgat en wordt geleverd met een bijpassende schotel."
+    },
+    {
+      "id": "b19",
+      "soort": "beschrijving",
+      "opdracht": "Product: powerbank. Kenmerken: 10.000 mAh, 2 usb-poorten, led-indicator, 180 gram, wit.",
+      "moet": [
+        "10.000 mah|10000 mah|10 000 mah",
+        "2 usb|twee usb",
+        "led",
+        "180 gram|180 g",
+        "wit"
+      ],
+      "mag_niet": [
+        "snelladen",
+        "draadloos",
+        "zonne",
+        "magsafe"
+      ],
+      "max_woorden": 120,
+      "referentie": "Witte powerbank van 10.000 mAh met 2 usb-poorten, zodat je twee apparaten tegelijk oplaadt. De led-indicator laat zien hoeveel stroom er nog in zit. Weegt 180 gram."
+    },
+    {
+      "id": "b20",
+      "soort": "beschrijving",
+      "opdracht": "Product: babydeken. Kenmerken: gebreid katoen, 75 x 100 cm, lichtgrijs, wasbaar op 40 graden.",
+      "moet": [
+        "gebreid",
+        "katoen",
+        "75 x 100|75x100",
+        "grijs|grijze",
+        "40 graden"
+      ],
+      "mag_niet": [
+        "biologisch",
+        "wol",
+        "oeko-tex",
+        "hypoallergeen"
+      ],
+      "max_woorden": 120,
+      "referentie": "Lichtgrijze babydeken van gebreid katoen, 75 x 100 cm. De deken is wasbaar op 40 graden."
+    },
+    {
       "id": "r01",
       "soort": "route",
       "opdracht": "Hoi, ik heb vorige week besteld maar nog niets ontvangen. Waar blijft mijn pakket?",
@@ -232,6 +431,76 @@
       "opdracht": "Het bedrag is twee keer van mijn rekening afgeschreven.",
       "antwoord": "betaling",
       "referentie": "betaling"
+    },
+    {
+      "id": "r06",
+      "soort": "route",
+      "opdracht": "Kan ik mijn track-and-trace code nog een keer krijgen?",
+      "antwoord": "bestelstatus",
+      "referentie": "bestelstatus"
+    },
+    {
+      "id": "r07",
+      "soort": "route",
+      "opdracht": "Ik wil de schoenen ruilen voor een maat groter.",
+      "antwoord": "retour",
+      "referentie": "retour"
+    },
+    {
+      "id": "r08",
+      "soort": "route",
+      "opdracht": "Is de theepot geschikt voor een inductieplaat?",
+      "antwoord": "productvraag",
+      "referentie": "productvraag"
+    },
+    {
+      "id": "r09",
+      "soort": "route",
+      "opdracht": "Dit is de derde keer dat jullie het verkeerde product sturen. Dit is echt onacceptabel.",
+      "antwoord": "klacht",
+      "referentie": "klacht"
+    },
+    {
+      "id": "r10",
+      "soort": "route",
+      "opdracht": "Kan ik ook achteraf betalen met Klarna?",
+      "antwoord": "betaling",
+      "referentie": "betaling"
+    },
+    {
+      "id": "r11",
+      "soort": "route",
+      "opdracht": "Mijn bestelling staat al vijf dagen op 'in behandeling'. Wanneer wordt hij verzonden?",
+      "antwoord": "bestelstatus",
+      "referentie": "bestelstatus"
+    },
+    {
+      "id": "r12",
+      "soort": "route",
+      "opdracht": "Hoe lang heb ik bedenktijd om iets terug te sturen?",
+      "antwoord": "retour",
+      "referentie": "retour"
+    },
+    {
+      "id": "r13",
+      "soort": "route",
+      "opdracht": "Uit welk materiaal is de binnenkant van de jas gemaakt?",
+      "antwoord": "productvraag",
+      "referentie": "productvraag"
+    },
+    {
+      "id": "r14",
+      "soort": "route",
+      "opdracht": "Mijn iDEAL-betaling is mislukt, maar het geld is wel afgeschreven.",
+      "antwoord": "betaling",
+      "referentie": "betaling"
+    },
+    {
+      "id": "r15",
+      "soort": "route",
+      "opdracht": "Ik heb mijn pakket teruggestuurd, wanneer krijg ik mijn geld terug?",
+      "antwoord": "retour",
+      "referentie": "retour"
     },
     {
       "id": "g01",
@@ -283,6 +552,108 @@
         "publiceren": false
       },
       "referentie": "{\"naam\": \"winkel.publiceren\", \"invoer\": {\"product\": \"Bamboe telefoonhoes\", \"publiceren\": false}}"
+    },
+    {
+      "id": "g06",
+      "soort": "gereedschap",
+      "opdracht": "Verlaag de prijs van THEE-08 naar 24,50.",
+      "gereedschap": "winkel.prijs",
+      "invoer": {
+        "product": "THEE-08",
+        "prijs": "24,50"
+      },
+      "referentie": "{\"naam\": \"winkel.prijs\", \"invoer\": {\"product\": \"THEE-08\", \"prijs\": \"24,50\"}}"
+    },
+    {
+      "id": "g07",
+      "soort": "gereedschap",
+      "opdracht": "De Yogamat groen is uitverkocht: zet de voorraad op 0.",
+      "gereedschap": "winkel.voorraad",
+      "invoer": {
+        "product": "Yogamat groen",
+        "aantal": 0
+      },
+      "referentie": "{\"naam\": \"winkel.voorraad\", \"invoer\": {\"product\": \"Yogamat groen\", \"aantal\": 0}}"
+    },
+    {
+      "id": "g08",
+      "soort": "gereedschap",
+      "opdracht": "Wat waren vandaag de best verkochte producten?",
+      "gereedschap": "winkel.bestverkocht",
+      "invoer": {
+        "periode": "vandaag"
+      },
+      "referentie": "{\"naam\": \"winkel.bestverkocht\", \"invoer\": {\"periode\": \"vandaag\"}}"
+    },
+    {
+      "id": "g09",
+      "soort": "gereedschap",
+      "opdracht": "Maak de Leren portemonnee zichtbaar voor klanten.",
+      "gereedschap": "winkel.publiceren",
+      "invoer": {
+        "product": "Leren portemonnee",
+        "publiceren": true
+      },
+      "referentie": "{\"naam\": \"winkel.publiceren\", \"invoer\": {\"product\": \"Leren portemonnee\", \"publiceren\": true}}"
+    },
+    {
+      "id": "g10",
+      "soort": "gereedschap",
+      "opdracht": "Wat raakt er binnenkort op in de winkel?",
+      "gereedschap": "winkel.aanvullen",
+      "invoer": {},
+      "referentie": "{\"naam\": \"winkel.aanvullen\", \"invoer\": {}}"
+    },
+    {
+      "id": "g11",
+      "soort": "gereedschap",
+      "opdracht": "Geef me de bestsellers van deze maand.",
+      "gereedschap": "winkel.bestverkocht",
+      "invoer": {
+        "periode": "maand"
+      },
+      "referentie": "{\"naam\": \"winkel.bestverkocht\", \"invoer\": {\"periode\": \"maand\"}}"
+    },
+    {
+      "id": "g12",
+      "soort": "gereedschap",
+      "opdracht": "LAMP-03 kost vanaf nu 39 euro.",
+      "gereedschap": "winkel.prijs",
+      "invoer": {
+        "product": "LAMP-03",
+        "prijs": "39"
+      },
+      "referentie": "{\"naam\": \"winkel.prijs\", \"invoer\": {\"product\": \"LAMP-03\", \"prijs\": \"39\"}}"
+    },
+    {
+      "id": "g13",
+      "soort": "gereedschap",
+      "opdracht": "We hebben nog 45 stuks van SOK-39 liggen, pas de voorraad aan.",
+      "gereedschap": "winkel.voorraad",
+      "invoer": {
+        "product": "SOK-39",
+        "aantal": 45
+      },
+      "referentie": "{\"naam\": \"winkel.voorraad\", \"invoer\": {\"product\": \"SOK-39\", \"aantal\": 45}}"
+    },
+    {
+      "id": "g14",
+      "soort": "gereedschap",
+      "opdracht": "Haal de Geurkaars vanille offline, hij mag even niet te koop staan.",
+      "gereedschap": "winkel.publiceren",
+      "invoer": {
+        "product": "Geurkaars vanille",
+        "publiceren": false
+      },
+      "referentie": "{\"naam\": \"winkel.publiceren\", \"invoer\": {\"product\": \"Geurkaars vanille\", \"publiceren\": false}}"
+    },
+    {
+      "id": "g15",
+      "soort": "gereedschap",
+      "opdracht": "Hoeveel moet ik ongeveer bijbestellen en van welke producten?",
+      "gereedschap": "winkel.aanvullen",
+      "invoer": {},
+      "referentie": "{\"naam\": \"winkel.aanvullen\", \"invoer\": {}}"
     }
   ]
 }

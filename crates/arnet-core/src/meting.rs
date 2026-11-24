@@ -228,6 +228,31 @@ pub fn tabel(r: &Rapport) -> String {
     out
 }
 
+/// De takenset in gewone taal, om na te kijken zonder JSON te lezen (`docs/metingen/<vakgebied>-taken.md`).
+pub fn overzicht(set: &Set) -> String {
+    let mut out = format!(
+        "# Takenset {} (versie {}, {} taken)\n\n{}\n\nNakijken: klopt de opdracht, is het voorbeeldantwoord goed genoeg, en ontbreekt er een soort taak die jij vaak hebt?\n",
+        set.vakgebied,
+        set.versie,
+        set.taken.len(),
+        set.herkomst
+    );
+    for (soort, kop) in [("beschrijving", "Productbeschrijving schrijven"), ("route", "Klantbericht doorsturen"), ("gereedschap", "Het juiste gereedschap kiezen")] {
+        let taken: Vec<&Taak> = set.taken.iter().filter(|t| t.soort == soort).collect();
+        if taken.is_empty() {
+            continue;
+        }
+        out.push_str(&format!("\n## {kop} ({} taken)\n", taken.len()));
+        for t in taken {
+            out.push_str(&format!("\n**{}** {}\n\n- Voorbeeldantwoord: {}\n", t.id, t.opdracht, t.referentie));
+            if !t.mag_niet.is_empty() {
+                out.push_str(&format!("- Mag er niet in staan (niet opgegeven): {}\n", t.mag_niet.join(", ")));
+            }
+        }
+    }
+    out
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -236,7 +261,7 @@ mod tests {
     fn meegeleverde_set_is_geldig_en_eerlijk_over_zijn_herkomst() {
         let set = e_commerce();
         controleer(&set).unwrap();
-        assert_eq!((set.vakgebied.as_str(), set.taken.len()), ("e-commerce", 20));
+        assert_eq!((set.vakgebied.as_str(), set.taken.len(), set.versie), ("e-commerce", 50, 2));
         for s in SOORTEN {
             assert!(set.taken.iter().any(|t| t.soort == s), "{s} ontbreekt");
         }
@@ -248,6 +273,18 @@ mod tests {
         let mut dubbel = set.clone();
         dubbel.taken[1].id = dubbel.taken[0].id.clone();
         assert!(controleer(&dubbel).unwrap_err().contains("dubbel"));
+    }
+
+    /// Het leesbare overzicht in docs/ loopt gelijk met de set. Bijwerken na een wijziging van de set:
+    /// `ARNET_SCHRIJF_OVERZICHT=1 cargo test --lib overzicht_in_docs`.
+    #[test]
+    fn overzicht_in_docs_is_gelijk_aan_de_set() {
+        let path = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../../docs/metingen/e-commerce-taken.md");
+        let tekst = overzicht(&e_commerce());
+        if std::env::var("ARNET_SCHRIJF_OVERZICHT").is_ok() {
+            std::fs::write(&path, &tekst).unwrap();
+        }
+        assert_eq!(std::fs::read_to_string(&path).unwrap_or_default().replace("\r\n", "\n"), tekst, "draai: ARNET_SCHRIJF_OVERZICHT=1 cargo test --lib overzicht_in_docs");
     }
 
     #[test]
@@ -304,15 +341,15 @@ mod tests {
         };
         let r = draai(&set, "nepmodel", &mut vraag);
         let t = |s: &str| r.totalen.iter().find(|t| t.soort == s).unwrap().clone();
-        assert_eq!((t("beschrijving").taken, t("beschrijving").uitgevoerd, t("beschrijving").kwaliteit), (10, 9, 0.9));
+        assert_eq!((t("beschrijving").taken, t("beschrijving").uitgevoerd, t("beschrijving").kwaliteit), (20, 19, 0.95));
         // Gelijkwaardige schrijfwijzen tellen: "rode" voor rood, "12 l" voor 12 liter.
         let rugzak = set.taken.iter().find(|t| t.id == "b08").unwrap();
         assert_eq!(score(rugzak, "Rode rugzak van 12 l met reflecterend materiaal en borstriem, voor 4-7 jaar.").kwaliteit, 1.0);
-        assert_eq!((t("route").uitgevoerd, t("route").kwaliteit), (4, 0.8));
-        assert_eq!((t("gereedschap").uitgevoerd, t("gereedschap").kwaliteit), (5, 1.0));
-        assert_eq!((t("alles").taken, t("alles").uitgevoerd), (20, 18));
+        assert_eq!((t("route").taken, t("route").uitgevoerd, t("route").kwaliteit), (15, 14, 0.93));
+        assert_eq!((t("gereedschap").taken, t("gereedschap").uitgevoerd, t("gereedschap").kwaliteit), (15, 15, 1.0));
+        assert_eq!((t("alles").taken, t("alles").uitgevoerd), (50, 48));
         assert!(r.uitslagen.iter().find(|u| u.id == "b03").unwrap().antwoord.starts_with("FOUT:"));
         let tabel = tabel(&r);
-        assert!(tabel.contains("| alles | 20 | 18 |") && tabel.contains("Kwaliteit (regels)"), "{tabel}");
+        assert!(tabel.contains("| alles | 50 | 48 |") && tabel.contains("Kwaliteit (regels)"), "{tabel}");
     }
 }
