@@ -1163,8 +1163,10 @@ fn run_with(
 /// Zelfde rechten, budget, kennis en kostenregels als de agent; alleen het hoofdmodel is anders.
 /// Er neemt **nooit** een andere AI over (geen lokaal-eerst, geen reserve, geen overname): wie een model
 /// kiest, krijgt dat model of een eerlijke fout.
+#[allow(clippy::too_many_arguments)]
 pub fn generate_json_with_model(
     conn: &Connection, settings: &Settings, endpoints: &Endpoints, agent_id: &str, task_system: &str, prompt: &str, choice: &ModelChoice,
+    about: Option<&str>,
 ) -> Result<String, String> {
     let agent = agents::get(conn, agent_id)?;
     let mut cfg = get(conn, agent_id)?.config;
@@ -1176,7 +1178,7 @@ pub fn generate_json_with_model(
     cfg.model.local_first = None;
     cfg.model.fallback = None;
     let mut system = system_prompt(task_system, &cfg.prompts);
-    let knowledge = crate::leren::context(conn, settings, agent_id, prompt)?;
+    let knowledge = crate::leren::context(conn, settings, agent_id, about.unwrap_or(prompt))?;
     if !knowledge.is_empty() {
         system = format!("{system}\n\n{knowledge}");
     }
@@ -1187,16 +1189,28 @@ pub fn generate_json_with_model(
 
 /// Tekst laten schrijven door een agent, met zijn eigen model, instructies en budget.
 pub fn generate(conn: &Connection, settings: &Settings, endpoints: &Endpoints, agent_id: &str, task_system: &str, prompt: &str) -> Result<String, String> {
-    generate_with(conn, settings, endpoints, agent_id, task_system, prompt, false)
+    generate_with(conn, settings, endpoints, agent_id, task_system, prompt, false, None)
 }
 
 /// Zoals `generate`, maar de taak verwacht precies één JSON-object (werkstromen, B79). Waar de dienst
 /// een officiële JSON-modus heeft, wordt die gebruikt; de aanroeper controleert het antwoord altijd zelf.
 pub fn generate_json(conn: &Connection, settings: &Settings, endpoints: &Endpoints, agent_id: &str, task_system: &str, prompt: &str) -> Result<String, String> {
-    generate_with(conn, settings, endpoints, agent_id, task_system, prompt, true)
+    generate_with(conn, settings, endpoints, agent_id, task_system, prompt, true, None)
 }
 
-fn generate_with(conn: &Connection, settings: &Settings, endpoints: &Endpoints, agent_id: &str, task_system: &str, prompt: &str, json: bool) -> Result<String, String> {
+/// Zoals `generate_json`, maar de kennis wordt gezocht met `about` (de eigenlijke vraag) in plaats van de
+/// hele opdrachttekst. B285: ARIA's opdracht bevat honderden woorden aan feiten en gesprek; daarmee zocht
+/// de kennisbibliotheek op woorden nooit iets passends en kreeg ARIA de winkelvoorwaarden niet mee.
+pub fn generate_json_about(
+    conn: &Connection, settings: &Settings, endpoints: &Endpoints, agent_id: &str, task_system: &str, prompt: &str, about: &str,
+) -> Result<String, String> {
+    generate_with(conn, settings, endpoints, agent_id, task_system, prompt, true, Some(about))
+}
+
+#[allow(clippy::too_many_arguments)]
+fn generate_with(
+    conn: &Connection, settings: &Settings, endpoints: &Endpoints, agent_id: &str, task_system: &str, prompt: &str, json: bool, about: Option<&str>,
+) -> Result<String, String> {
     let agent = agents::get(conn, agent_id)?;
     let cfg = get(conn, agent_id)?.config;
     if !cfg.tools.get("ai").is_some_and(|o| o.iter().any(|x| x == "uitvoeren")) {
@@ -1209,7 +1223,7 @@ fn generate_with(conn: &Connection, settings: &Settings, endpoints: &Endpoints, 
     // Goedgekeurde kennis van deze agent (en gedeelde kennis) die bij de vraag past, met bron (B62).
     let mut system = system_prompt(task_system, &cfg.prompts);
     // Plus passende stukken uit de Learning Studio als leren aan staat (B68).
-    let knowledge = crate::leren::context(conn, settings, agent_id, prompt)?;
+    let knowledge = crate::leren::context(conn, settings, agent_id, about.unwrap_or(prompt))?;
     if !knowledge.is_empty() {
         system = format!("{system}\n\n{knowledge}");
     }

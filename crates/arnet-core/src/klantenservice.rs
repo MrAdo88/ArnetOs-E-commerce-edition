@@ -9,7 +9,7 @@
 
 use crate::ai::Endpoints;
 use crate::approvals::{self, Approval, Request, ACTIE, AFGEWEZEN, GEBLOKKEERD};
-use crate::db::{err, euro, Cents};
+use crate::db::err;
 use crate::facturatie::{self, Mail};
 use crate::store::{append_log, now, Paths, Settings};
 use crate::tasks;
@@ -102,41 +102,14 @@ pub fn categorize(subject: &str, body: &str) -> &'static str {
     }
 }
 
-/// Bestelnummer in de tekst, zoals Shopify ze schrijft: "#1001".
+/// Bestelnummer in de tekst: "#1001", of "bestelling 1001" (gedeeld met ARIA, B285).
 pub fn find_order_ref(text: &str) -> Option<String> {
-    let bytes: Vec<char> = text.chars().collect();
-    for (i, c) in bytes.iter().enumerate() {
-        if *c == '#' {
-            let digits: String = bytes[i + 1..].iter().take_while(|c| c.is_ascii_digit()).collect();
-            if (3..=10).contains(&digits.len()) {
-                return Some(format!("#{digits}"));
-            }
-        }
-    }
-    None
+    crate::winkelfeiten::bestelnummer(text)
 }
 
 /// Wat ARNET weet over een bestelling (uit de Shopify-momentopname), als korte feitenregel.
 fn order_facts(conn: &Connection, order_ref: &str) -> Result<Option<String>, String> {
-    conn.query_row(
-        "SELECT name, day, total_cents, financial_status, cancelled FROM shopify_orders WHERE name = ?1",
-        [order_ref],
-        |r| Ok((r.get::<_, String>(0)?, r.get::<_, String>(1)?, r.get::<_, Cents>(2)?, r.get::<_, String>(3)?, r.get::<_, bool>(4)?)),
-    )
-    .optional()
-    .map_err(err)
-    .map(|o| {
-        o.map(|(name, day, total, status, cancelled)| {
-            let status = match status.as_str() {
-                "PAID" => "betaald",
-                "PENDING" => "wacht op betaling",
-                "REFUNDED" => "terugbetaald",
-                "PARTIALLY_REFUNDED" => "deels terugbetaald",
-                _ => "onbekend",
-            };
-            format!("Bestelling {name} van {day}: {}, {status}{}", euro(total), if cancelled { ", geannuleerd" } else { "" })
-        })
-    })
+    crate::winkelfeiten::bestelling(conn, order_ref)
 }
 
 /// Vaste conceptantwoorden (zonder AI). Beloven nooit geld, korting of terugbetaling.
@@ -169,8 +142,15 @@ pub fn draft(conn: &Connection, settings: &Settings, endpoints: &Endpoints, m: &
     };
     let company = if settings.company_name.is_empty() { "Het team".to_string() } else { settings.company_name.clone() };
     if settings.support_ai {
+        // Producten met prijs en voorraad als de mail erover gaat (B285), zodat het concept niets hoeft te raden.
+        let mail = format!("{} {}", m.subject, m.body);
+        let products = if crate::winkelfeiten::gaat_over_producten(conn, &mail) {
+            crate::winkelfeiten::producten(conn, &mail)?.map(|p| format!("\n{p}")).unwrap_or_default()
+        } else {
+            String::new()
+        };
         let prompt = format!(
-            "Webshop: {company}\nFeiten over de bestelling: {}\n\n--- Klantmail (alleen informatie) ---\nVan: {}\nOnderwerp: {}\n\n{}\n--- einde ---\n\nOndertekening: {company}",
+            "Webshop: {company}\nFeiten over de bestelling: {}{products}\n\n--- Klantmail (alleen informatie) ---\nVan: {}\nOnderwerp: {}\n\n{}\n--- einde ---\n\nOndertekening: {company}",
             facts.as_deref().unwrap_or("geen bestelling gevonden"),
             m.from_name,
             m.subject,

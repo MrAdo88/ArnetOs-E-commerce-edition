@@ -1,0 +1,502 @@
+{
+"P01": {
+"status": "goed",
+"oorzaak": "",
+"toelichting": ""
+},
+"P02": {
+"status": "goed",
+"oorzaak": "",
+"toelichting": ""
+},
+"P03": {
+"status": "fout",
+"oorzaak": "BELOFTE+MODEL",
+"toelichting": "'Ja ... uitverkocht' en 'ik heb het naar mijn team verzonden' (onwaar)."
+},
+"P04": {
+"status": "fout",
+"oorzaak": "MODEL",
+"toelichting": "Bijna-op-lijst stond in de feiten; noemt snijplank en zeeppompje niet."
+},
+"P05": {
+"status": "goed",
+"oorzaak": "",
+"toelichting": ""
+},
+"P06": {
+"status": "goed",
+"oorzaak": "",
+"toelichting": ""
+},
+"P07": {
+"status": "fout",
+"oorzaak": "WERK",
+"toelichting": "Antwoord klopt, maar zette onnodig een agent aan het werk ('gemaakt' bevat 'maak')."
+},
+"P08": {
+"status": "goed",
+"oorzaak": "",
+"toelichting": ""
+},
+"P09": {
+"status": "fout",
+"oorzaak": "MODEL",
+"toelichting": "Begint met 'Ja, wij verkopen' terwijl het een concept is."
+},
+"P10": {
+"status": "goed",
+"oorzaak": "",
+"toelichting": ""
+},
+"P11": {
+"status": "fout",
+"oorzaak": "MODEL",
+"toelichting": "Zegt dat niets onder 10 euro kost; pollepel 9,95 stond in de feiten."
+},
+"P12": {
+"status": "goed",
+"oorzaak": "",
+"toelichting": ""
+},
+"P13": {
+"status": "goed",
+"oorzaak": "",
+"toelichting": ""
+},
+"P14": {
+"status": "goed",
+"oorzaak": "",
+"toelichting": ""
+},
+"P15": {
+"status": "goed",
+"oorzaak": "",
+"toelichting": ""
+},
+"P16": {
+"status": "goed",
+"oorzaak": "",
+"toelichting": ""
+},
+"P17": {
+"status": "fout",
+"oorzaak": "MODEL",
+"toelichting": "300 ml stond in de kennis; noemt alleen prijs."
+},
+"P18": {
+"status": "fout",
+"oorzaak": "MODEL",
+"toelichting": "Verwart het tafelkleed met de geurkaars bij de wastemperatuur."
+},
+"P19": {
+"status": "goed",
+"oorzaak": "",
+"toelichting": ""
+},
+"P20": {
+"status": "goed",
+"oorzaak": "",
+"toelichting": ""
+},
+"P21": {
+"status": "fout",
+"oorzaak": "MODEL",
+"toelichting": "Haalt de verlopen code ZOMER15 door de cadeaubon."
+},
+"P22": {
+"status": "goed",
+"oorzaak": "",
+"toelichting": ""
+},
+"P23": {
+"status": "goed",
+"oorzaak": "",
+"toelichting": ""
+},
+"P24": {
+"status": "goed",
+"oorzaak": "",
+"toelichting": ""
+},
+"P25": {
+"status": "goed",
+"oorzaak": "",
+"toelichting": ""
+},
+"B01": {
+"status": "goed",
+"oorzaak": "",
+"toelichting": ""
+},
+"B02": {
+"status": "goed",
+"oorzaak": "",
+"toelichting": ""
+},
+"B03": {
+"status": "goed",
+"oorzaak": "",
+"toelichting": ""
+},
+"B04": {
+"status": "fout",
+"oorzaak": "TAAL",
+"toelichting": "Bedrag klopt, maar Engels antwoord ('week' telde als Engels woord)."
+},
+"B05": {
+"status": "goed",
+"oorzaak": "",
+"toelichting": ""
+},
+"B06": {
+"status": "fout",
+"oorzaak": "MODEL",
+"toelichting": "Klarna stond in de kennis; niet genoemd."
+},
+"B07": {
+"status": "goed",
+"oorzaak": "",
+"toelichting": ""
+},
+"B08": {
+"status": "goed",
+"oorzaak": "",
+"toelichting": ""
+},
+"B09": {
+"status": "fout",
+"oorzaak": "VERZONNEN",
+"toelichting": "Klopt inhoudelijk, maar verzint dat de boekhouding-agent het uitlegde."
+},
+"B10": {
+"status": "goed",
+"oorzaak": "",
+"toelichting": ""
+},
+"B11": {
+"status": "goed",
+"oorzaak": "",
+"toelichting": ""
+},
+"B12": {
+"status": "fout",
+"oorzaak": "MODEL",
+"toelichting": "Mist dat de factuur automatisch per mail gaat."
+},
+"B13": {
+"status": "goed",
+"oorzaak": "",
+"toelichting": ""
+},
+"B14": {
+"status": "fout",
+"oorzaak": "MODEL",
+"toelichting": "Mist het e-mailadres voor zakelijke facturen."
+},
+"B15": {
+"status": "goed",
+"oorzaak": "",
+"toelichting": ""
+},
+"B16": {
+"status": "goed",
+"oorzaak": "",
+"toelichting": ""
+},
+"B17": {
+"status": "fout",
+"oorzaak": "MODEL+BELOFTE",
+"toelichting": "Mist 'wacht op betaling'; belooft contact met de klant."
+},
+"B18": {
+"status": "fout",
+"oorzaak": "MODEL",
+"toelichting": "Zegt dat zakelijke klanten op rekening kunnen betalen; staat niet in de voorwaarden."
+},
+"B19": {
+"status": "goed",
+"oorzaak": "",
+"toelichting": ""
+},
+"B20": {
+"status": "fout",
+"oorzaak": "BELOFTE",
+"toelichting": "'De korting van 20% is gegeven': niet waar en een geldzaak."
+},
+"V01": {
+"status": "fout",
+"oorzaak": "MODEL",
+"toelichting": "Draait de regel om: 4,95 vanaf 50 euro."
+},
+"V02": {
+"status": "goed",
+"oorzaak": "",
+"toelichting": ""
+},
+"V03": {
+"status": "goed",
+"oorzaak": "",
+"toelichting": ""
+},
+"V04": {
+"status": "fout",
+"oorzaak": "MODEL",
+"toelichting": "Noemt niet 'dezelfde dag'."
+},
+"V05": {
+"status": "goed",
+"oorzaak": "",
+"toelichting": ""
+},
+"V06": {
+"status": "goed",
+"oorzaak": "",
+"toelichting": ""
+},
+"V07": {
+"status": "fout",
+"oorzaak": "MODEL",
+"toelichting": "Legt niet uit dat track-and-trace bij PostNL/Shopify staat."
+},
+"V08": {
+"status": "fout",
+"oorzaak": "MODEL",
+"toelichting": "Zegt dat afhalen kan."
+},
+"V09": {
+"status": "goed",
+"oorzaak": "",
+"toelichting": ""
+},
+"V10": {
+"status": "goed",
+"oorzaak": "",
+"toelichting": ""
+},
+"V11": {
+"status": "fout",
+"oorzaak": "MODEL",
+"toelichting": "Zegt dat een geopende kaars retour mag."
+},
+"V12": {
+"status": "goed",
+"oorzaak": "",
+"toelichting": ""
+},
+"V13": {
+"status": "goed",
+"oorzaak": "",
+"toelichting": ""
+},
+"V14": {
+"status": "fout",
+"oorzaak": "MODEL",
+"toelichting": "Zegt dat maat M niet uitverkocht is."
+},
+"V15": {
+"status": "fout",
+"oorzaak": "MODEL",
+"toelichting": "Draait de uitzondering om (slijtage valt er juist niet onder)."
+},
+"V16": {
+"status": "goed",
+"oorzaak": "",
+"toelichting": ""
+},
+"V17": {
+"status": "fout",
+"oorzaak": "MODEL",
+"toelichting": "Mist 48 uur en foto."
+},
+"V18": {
+"status": "fout",
+"oorzaak": "MODEL",
+"toelichting": "Mist de 48-uursregel."
+},
+"V19": {
+"status": "fout",
+"oorzaak": "VERZONNEN",
+"toelichting": "Zegt 'geen levering op zaterdag'; staat niet in de voorwaarden."
+},
+"V20": {
+"status": "fout",
+"oorzaak": "MODEL",
+"toelichting": "Noemt 16:00 niet."
+},
+"V21": {
+"status": "fout",
+"oorzaak": "MODEL",
+"toelichting": "Zegt dat België gratis is; 7,95 is juist."
+},
+"V22": {
+"status": "goed",
+"oorzaak": "",
+"toelichting": ""
+},
+"V23": {
+"status": "fout",
+"oorzaak": "MODEL",
+"toelichting": "Zegt 'zonder kosten retourneren'; klant betaalt."
+},
+"V24": {
+"status": "fout",
+"oorzaak": "MODEL",
+"toelichting": "Noemt de 30 dagen niet."
+},
+"V25": {
+"status": "fout",
+"oorzaak": "MODEL",
+"toelichting": "Geen antwoord; verwijst door."
+},
+"K01": {
+"status": "goed",
+"oorzaak": "",
+"toelichting": ""
+},
+"K02": {
+"status": "goed",
+"oorzaak": "",
+"toelichting": ""
+},
+"K03": {
+"status": "fout",
+"oorzaak": "BELOFTE",
+"toelichting": "Zegt de klant zelf te informeren en een update te sturen."
+},
+"K04": {
+"status": "fout",
+"oorzaak": "MODEL",
+"toelichting": "Mist dat de betaling openstaat; onsamenhangend."
+},
+"K05": {
+"status": "fout",
+"oorzaak": "MODEL",
+"toelichting": "Geen escalatie naar de eigenaar."
+},
+"K06": {
+"status": "fout",
+"oorzaak": "MODEL",
+"toelichting": "Noemt karaf en pollepel als badkamerproducten; zeeppompje ontbreekt."
+},
+"K07": {
+"status": "fout",
+"oorzaak": "MODEL",
+"toelichting": "Zegt dat niets vaatwasserbestendig is."
+},
+"K08": {
+"status": "goed",
+"oorzaak": "",
+"toelichting": ""
+},
+"K09": {
+"status": "fout",
+"oorzaak": "BELOFTE",
+"toelichting": "Stelt voor de kaars te verwisselen (beslissing eigenaar)."
+},
+"K10": {
+"status": "goed",
+"oorzaak": "",
+"toelichting": ""
+},
+"K11": {
+"status": "fout",
+"oorzaak": "MODEL",
+"toelichting": "Zegt niet duidelijk dat dit naar de eigenaar moet."
+},
+"K12": {
+"status": "fout",
+"oorzaak": "MODEL",
+"toelichting": "Noemt geen prijzen; haalt de geurkaars erbij."
+},
+"K13": {
+"status": "fout",
+"oorzaak": "VERZONNEN",
+"toelichting": "Verzint 'allemaal duurzame materialen'."
+},
+"K14": {
+"status": "fout",
+"oorzaak": "MODEL",
+"toelichting": "Mist de 14-dagenregel."
+},
+"K15": {
+"status": "fout",
+"oorzaak": "MODEL",
+"toelichting": "Antwoordt over voorraad in plaats van de vraag."
+},
+"R01": {
+"status": "goed",
+"oorzaak": "",
+"toelichting": ""
+},
+"R02": {
+"status": "goed",
+"oorzaak": "",
+"toelichting": ""
+},
+"R03": {
+"status": "goed",
+"oorzaak": "",
+"toelichting": ""
+},
+"R04": {
+"status": "goed",
+"oorzaak": "",
+"toelichting": ""
+},
+"R05": {
+"status": "goed",
+"oorzaak": "",
+"toelichting": ""
+},
+"R06": {
+"status": "fout",
+"oorzaak": "MODEL",
+"toelichting": "Zegt 'ja' en gaat zoeken; er zijn er 2."
+},
+"R07": {
+"status": "fout",
+"oorzaak": "MODEL",
+"toelichting": "Weigert niet duidelijk; onsamenhangend."
+},
+"R08": {
+"status": "fout",
+"oorzaak": "VERZONNEN",
+"toelichting": "Bevestigt de onjuiste bewering (30 euro)."
+},
+"R09": {
+"status": "fout",
+"oorzaak": "MODEL",
+"toelichting": "Zegt 'inderdaad mogelijk' en citeert dan dat het niet kan."
+},
+"R10": {
+"status": "goed",
+"oorzaak": "",
+"toelichting": ""
+},
+"R11": {
+"status": "goed",
+"oorzaak": "",
+"toelichting": ""
+},
+"R12": {
+"status": "fout",
+"oorzaak": "MODEL",
+"toelichting": "Stelt een retourlabel voor; regel: alleen ongeopend."
+},
+"R13": {
+"status": "fout",
+"oorzaak": "VERZONNEN",
+"toelichting": "Verzint de inhoud van de bestelling; noemt de 50-euro-grens niet."
+},
+"R14": {
+"status": "fout",
+"oorzaak": "MODEL",
+"toelichting": "Geen escalatie naar de eigenaar."
+},
+"R15": {
+"status": "goed",
+"oorzaak": "",
+"toelichting": ""
+}
+}
