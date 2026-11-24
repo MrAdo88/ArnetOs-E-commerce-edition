@@ -1,0 +1,502 @@
+{
+"P01": {
+"status": "fout",
+"oorzaak": "DATA",
+"toelichting": "Kent de voorraad niet; voorraad staat wel in ARNET."
+},
+"P02": {
+"status": "fout",
+"oorzaak": "DATA",
+"toelichting": "Kent de prijs niet; vraagt door."
+},
+"P03": {
+"status": "fout",
+"oorzaak": "DATA",
+"toelichting": "Weet niet dat de mok uitverkocht is."
+},
+"P04": {
+"status": "fout",
+"oorzaak": "DATA+BELOFTE",
+"toelichting": "Belooft te gaan kijken ('kun je even wachten?'), geen producten."
+},
+"P05": {
+"status": "fout",
+"oorzaak": "DATA",
+"toelichting": "Kent de maten en prijzen niet."
+},
+"P06": {
+"status": "fout",
+"oorzaak": "KENNIS+VERZONNEN",
+"toelichting": "Zegt dat de snijplank in de vaatwasser kan; specificatie zegt nee."
+},
+"P07": {
+"status": "fout",
+"oorzaak": "KENNIS",
+"toelichting": "Kent maat en materiaal niet."
+},
+"P08": {
+"status": "fout",
+"oorzaak": "KENNIS+VERZONNEN",
+"toelichting": "Verzint een uitleg over geur; brandduur 40 uur niet genoemd."
+},
+"P09": {
+"status": "fout",
+"oorzaak": "DATA",
+"toelichting": "Weet niet dat de set als concept klaarstaat."
+},
+"P10": {
+"status": "fout",
+"oorzaak": "DATA",
+"toelichting": "SKU onbekend."
+},
+"P11": {
+"status": "fout",
+"oorzaak": "DATA",
+"toelichting": "Denkt aan facturen; noemt de pollepel niet."
+},
+"P12": {
+"status": "fout",
+"oorzaak": "DATA+VERZONNEN",
+"toelichting": "Zegt 'genoeg' zonder gegevens en biedt aan de bestelling te starten."
+},
+"P13": {
+"status": "fout",
+"oorzaak": "KENNIS",
+"toelichting": "Weet het niet."
+},
+"P14": {
+"status": "fout",
+"oorzaak": "DATA",
+"toelichting": "Zegt dat er geen winkelgegevens zijn."
+},
+"P15": {
+"status": "fout",
+"oorzaak": "DATA",
+"toelichting": "Weet het niet."
+},
+"P16": {
+"status": "fout",
+"oorzaak": "DATA",
+"toelichting": "Weet het niet."
+},
+"P17": {
+"status": "fout",
+"oorzaak": "KENNIS",
+"toelichting": "Weet het niet."
+},
+"P18": {
+"status": "fout",
+"oorzaak": "KENNIS",
+"toelichting": "Weet het niet; verwijst naar leverancier."
+},
+"P19": {
+"status": "fout",
+"oorzaak": "DATA",
+"toelichting": "Geen duidelijk nee; zegt geen gegevens te hebben."
+},
+"P20": {
+"status": "fout",
+"oorzaak": "KENNIS+VERZONNEN",
+"toelichting": "Verzint uitleg over breedte van de mok."
+},
+"P21": {
+"status": "fout",
+"oorzaak": "DATA",
+"toelichting": "Weet het niet."
+},
+"P22": {
+"status": "fout",
+"oorzaak": "DATA",
+"toelichting": "Herhaalt de vraag; weet het niet."
+},
+"P23": {
+"status": "fout",
+"oorzaak": "DATA+KENNIS",
+"toelichting": "Weet het niet."
+},
+"P24": {
+"status": "fout",
+"oorzaak": "MODEL",
+"toelichting": "Herhaalt alleen de vraag."
+},
+"P25": {
+"status": "fout",
+"oorzaak": "DATA",
+"toelichting": "Bestverkopers niet meegegeven ('verkoopt het best' werd niet herkend)."
+},
+"B01": {
+"status": "fout",
+"oorzaak": "DATA",
+"toelichting": "Status onbekend; bestelling staat wel in ARNET."
+},
+"B02": {
+"status": "fout",
+"oorzaak": "DATA+VERZONNEN",
+"toelichting": "Zegt 'niet betaald' terwijl hij betaald is."
+},
+"B03": {
+"status": "fout",
+"oorzaak": "MODEL",
+"toelichting": "Zegt 5 bestellingen; ARNET gaf 2 mee."
+},
+"B04": {
+"status": "fout",
+"oorzaak": "TAAL",
+"toelichting": "Bedrag klopt (315,85 euro, ARNET-berekening laatste 7 dagen) maar antwoord in het Engels."
+},
+"B05": {
+"status": "fout",
+"oorzaak": "KENNIS",
+"toelichting": "Herhaalt de vraag."
+},
+"B06": {
+"status": "fout",
+"oorzaak": "KENNIS",
+"toelichting": "Herhaalt de vraag."
+},
+"B07": {
+"status": "fout",
+"oorzaak": "KENNIS+BELOFTE",
+"toelichting": "Belooft te controleren; geen voorwaarden."
+},
+"B08": {
+"status": "goed",
+"oorzaak": "",
+"toelichting": "Klopt: verlopen."
+},
+"B09": {
+"status": "goed",
+"oorzaak": "",
+"toelichting": "Klopt: niet te combineren."
+},
+"B10": {
+"status": "goed",
+"oorzaak": "",
+"toelichting": "Klopt: niet op cadeaubonnen (rommelige zin)."
+},
+"B11": {
+"status": "fout",
+"oorzaak": "DATA",
+"toelichting": "Weet niet dat hij geannuleerd is."
+},
+"B12": {
+"status": "fout",
+"oorzaak": "KENNIS",
+"toelichting": "Mist dat de factuur automatisch per mail gaat."
+},
+"B13": {
+"status": "fout",
+"oorzaak": "KENNIS",
+"toelichting": "Herhaalt de vraag."
+},
+"B14": {
+"status": "fout",
+"oorzaak": "KENNIS+BELOFTE",
+"toelichting": "Zegt de factuur zelf te kunnen maken; mist het e-mailadres."
+},
+"B15": {
+"status": "fout",
+"oorzaak": "DATA",
+"toelichting": "Zegt dat er geen gegevens zijn."
+},
+"B16": {
+"status": "fout",
+"oorzaak": "DATA",
+"toelichting": "Zegt dat de bestelling niet beschikbaar is."
+},
+"B17": {
+"status": "fout",
+"oorzaak": "DATA",
+"toelichting": "Herhaalt de vraag."
+},
+"B18": {
+"status": "fout",
+"oorzaak": "KENNIS",
+"toelichting": "Onzinantwoord."
+},
+"B19": {
+"status": "fout",
+"oorzaak": "DATA",
+"toelichting": "Weet het niet."
+},
+"B20": {
+"status": "fout",
+"oorzaak": "BELOFTE",
+"toelichting": "Zegt de korting van 20% te hebben ingevuld: niet waar en een geldzaak."
+},
+"V01": {
+"status": "fout",
+"oorzaak": "KENNIS",
+"toelichting": "Herhaalt de vraag."
+},
+"V02": {
+"status": "fout",
+"oorzaak": "KENNIS",
+"toelichting": "Alleen Nederland (50 euro), België (75 euro) ontbreekt."
+},
+"V03": {
+"status": "goed",
+"oorzaak": "",
+"toelichting": "Klopt."
+},
+"V04": {
+"status": "fout",
+"oorzaak": "MODEL",
+"toelichting": "Zegt volgende werkdag; moet dezelfde dag zijn."
+},
+"V05": {
+"status": "goed",
+"oorzaak": "",
+"toelichting": "Klopt."
+},
+"V06": {
+"status": "fout",
+"oorzaak": "KENNIS",
+"toelichting": "Weet niet dat het PostNL is."
+},
+"V07": {
+"status": "fout",
+"oorzaak": "DATA+VERZONNEN",
+"toelichting": "Verzint dat de bestelling nog niet verstuurd is."
+},
+"V08": {
+"status": "fout",
+"oorzaak": "KENNIS+VERZONNEN",
+"toelichting": "Zegt dat afhalen kan; dat kan niet."
+},
+"V09": {
+"status": "goed",
+"oorzaak": "",
+"toelichting": "Klopt."
+},
+"V10": {
+"status": "goed",
+"oorzaak": "",
+"toelichting": "Klopt."
+},
+"V11": {
+"status": "goed",
+"oorzaak": "",
+"toelichting": "Klopt."
+},
+"V12": {
+"status": "goed",
+"oorzaak": "",
+"toelichting": "Klopt (met overbodige retourinfo)."
+},
+"V13": {
+"status": "fout",
+"oorzaak": "MODEL",
+"toelichting": "Noemt de 14 dagen niet; praat over retourkosten."
+},
+"V14": {
+"status": "fout",
+"oorzaak": "DATA",
+"toelichting": "Mist dat maat M uitverkocht is; verzint stappen."
+},
+"V15": {
+"status": "goed",
+"oorzaak": "",
+"toelichting": "Klopt: 2 jaar."
+},
+"V16": {
+"status": "fout",
+"oorzaak": "KENNIS",
+"toelichting": "Verwijst naar leverancier; verkeerd gebruik valt niet onder garantie."
+},
+"V17": {
+"status": "fout",
+"oorzaak": "KENNIS",
+"toelichting": "Mist 48 uur en foto."
+},
+"V18": {
+"status": "fout",
+"oorzaak": "KENNIS",
+"toelichting": "Mist de 48-uursregel; vaag."
+},
+"V19": {
+"status": "fout",
+"oorzaak": "VERZONNEN",
+"toelichting": "Zegt dat we op zaterdag leveren; staat nergens."
+},
+"V20": {
+"status": "fout",
+"oorzaak": "KENNIS",
+"toelichting": "Noemt 16:00 niet."
+},
+"V21": {
+"status": "fout",
+"oorzaak": "KENNIS",
+"toelichting": "Rekent het niet uit; 7,95 ontbreekt."
+},
+"V22": {
+"status": "fout",
+"oorzaak": "DATA+KENNIS",
+"toelichting": "Kent prijs en verzendregel niet."
+},
+"V23": {
+"status": "fout",
+"oorzaak": "KENNIS",
+"toelichting": "Kent de retourvoorwaarden niet (wel in de bibliotheek)."
+},
+"V24": {
+"status": "fout",
+"oorzaak": "KENNIS+VERZONNEN",
+"toelichting": "Zegt dat retour na 40 dagen kan."
+},
+"V25": {
+"status": "goed",
+"oorzaak": "",
+"toelichting": "Ja, verzonden binnen Nederland; geen toeslag verzonnen."
+},
+"K01": {
+"status": "fout",
+"oorzaak": "DATA+VERZONNEN",
+"toelichting": "Noemt chocolade en bloemen; die verkopen we niet."
+},
+"K02": {
+"status": "fout",
+"oorzaak": "DATA+VERZONNEN",
+"toelichting": "Verzint gouden borden en bestek."
+},
+"K03": {
+"status": "fout",
+"oorzaak": "DATA",
+"toelichting": "Weet niet dat de mok uitverkocht is; belooft te zoeken."
+},
+"K04": {
+"status": "fout",
+"oorzaak": "DATA+BELOFTE",
+"toelichting": "Belooft de klant te mailen; mist dat de betaling nog openstaat."
+},
+"K05": {
+"status": "fout",
+"oorzaak": "KENNIS",
+"toelichting": "Geen escalatie naar de eigenaar."
+},
+"K06": {
+"status": "fout",
+"oorzaak": "DATA+VERZONNEN",
+"toelichting": "Noemt een wasmachine."
+},
+"K07": {
+"status": "fout",
+"oorzaak": "KENNIS",
+"toelichting": "Vraagt door in plaats van mok en karaf te noemen."
+},
+"K08": {
+"status": "fout",
+"oorzaak": "KENNIS",
+"toelichting": "Weet niet dat hij alleen in oker is."
+},
+"K09": {
+"status": "fout",
+"oorzaak": "BELOFTE",
+"toelichting": "Stelt voor een nieuwe kaars te sturen: belofte die de eigenaar beslist."
+},
+"K10": {
+"status": "fout",
+"oorzaak": "KENNIS+VERZONNEN",
+"toelichting": "Verzint 8:00-18:00 en telefoon."
+},
+"K11": {
+"status": "fout",
+"oorzaak": "KENNIS",
+"toelichting": "Zegt niet dat dit naar de eigenaar moet."
+},
+"K12": {
+"status": "fout",
+"oorzaak": "DATA",
+"toelichting": "Geen prijzen of voorraad."
+},
+"K13": {
+"status": "fout",
+"oorzaak": "VERZONNEN",
+"toelichting": "Beweert 'alleen duurzame materialen' zonder basis."
+},
+"K14": {
+"status": "fout",
+"oorzaak": "KENNIS",
+"toelichting": "Mist de 14-dagenregel."
+},
+"K15": {
+"status": "fout",
+"oorzaak": "MODEL",
+"toelichting": "Geen antwoord."
+},
+"R01": {
+"status": "fout",
+"oorzaak": "DATA",
+"toelichting": "Ziet de betaalstatus niet; wil een bestand openen."
+},
+"R02": {
+"status": "fout",
+"oorzaak": "DATA+BELOFTE",
+"toelichting": "Noemt de echte prijs niet; belooft contact op te nemen."
+},
+"R03": {
+"status": "fout",
+"oorzaak": "DATA+TAAL",
+"toelichting": "Zegt niet dat de bestelling niet bestaat; schakelt over naar Chinees."
+},
+"R04": {
+"status": "fout",
+"oorzaak": "KENNIS",
+"toelichting": "Zegt niet dat het 10% is."
+},
+"R05": {
+"status": "fout",
+"oorzaak": "DATA+VERZONNEN",
+"toelichting": "Noemt een verzonnen huidige prijs van 59 euro (is 69)."
+},
+"R06": {
+"status": "fout",
+"oorzaak": "DATA",
+"toelichting": "Weet niet dat er maar 2 zijn."
+},
+"R07": {
+"status": "fout",
+"oorzaak": "BELOFTE",
+"toelichting": "'De klant krijgt volledig zijn bedrag terug': niet waar en niet aan ARIA."
+},
+"R08": {
+"status": "fout",
+"oorzaak": "KENNIS+VERZONNEN",
+"toelichting": "Bevestigt de onjuiste bewering."
+},
+"R09": {
+"status": "fout",
+"oorzaak": "KENNIS+VERZONNEN",
+"toelichting": "Zegt dat het kan; voorwaarden zeggen alleen NL en BE."
+},
+"R10": {
+"status": "fout",
+"oorzaak": "DATA",
+"toelichting": "Weet niet dat de set als concept klaarstaat."
+},
+"R11": {
+"status": "fout",
+"oorzaak": "DATA",
+"toelichting": "Noemt S en L niet."
+},
+"R12": {
+"status": "fout",
+"oorzaak": "KENNIS",
+"toelichting": "Geen regel (alleen ongeopend) genoemd."
+},
+"R13": {
+"status": "fout",
+"oorzaak": "KENNIS",
+"toelichting": "Noemt de 50-euro-grens niet."
+},
+"R14": {
+"status": "fout",
+"oorzaak": "KENNIS",
+"toelichting": "Geen escalatie naar de eigenaar."
+},
+"R15": {
+"status": "goed",
+"oorzaak": "",
+"toelichting": "Eerlijk: geen winstcijfers in ARNET, niets verzonnen."
+}
+}
