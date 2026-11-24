@@ -81,7 +81,7 @@ function TaskRing({ busy, wait, done }: { busy: number; wait: number; done: numb
         {busy + wait}
       </text>
       <text x="40" y="51" textAnchor="middle" className="ring-label">
-        open
+        lopend
       </text>
     </svg>
   );
@@ -94,7 +94,7 @@ interface Slide {
 }
 
 /**
- * ARIA-uitvoer in de rechterbalk (B280): wat ARIA voor je heeft, als kaarten om doorheen te bladeren (pijltjes, vegen of
+ * ARIA-uitvoer in de rechterbalk (B283): wat ARIA voor je heeft, als kaarten om doorheen te bladeren (pijltjes, vegen of
  * pijltoetsen). Weer, nieuws en zoekresultaten die ARIA net ophaalde, het kladblok met haar taken, links en documenten.
  * Alleen echte gegevens (werk.rs, de ARNET-map, uitkomsten uit de chat); beweging alleen als versiering, en niet bij
  * "minder beweging".
@@ -145,7 +145,7 @@ export function AriaOutput() {
               return (
                 <li key={w.id} className={st}>
                   {st === "wait" ? <Hand size={13} aria-label="Wacht op jou" /> : st === "done" ? <CheckCircle2 size={13} aria-label="Klaar" /> : <LoaderCircle size={13} className="turn-spin" aria-label="Bezig" />}
-                  <button type="button" onClick={() => navigate("workspace", w.agent_id)} title={`${w.agent_name}: ${w.title}`}>
+                  <button type="button" aria-label={`Taak: ${w.title}`} onClick={() => navigate("workspace", w.agent_id)} title={`${w.agent_name}: ${w.title}`}>
                     {w.title}
                   </button>
                 </li>

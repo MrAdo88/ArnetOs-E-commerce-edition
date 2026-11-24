@@ -128,7 +128,7 @@ interface AppState {
   /** B282: de sessie die open stond; terug naar de chat = die sessie weer open (niet leeg). */
   lastSession: number | null;
   setLastSession: (id: number | null) => void;
-  /** B280: wat ARIA voor je ophaalde (weer, nieuws, zoekresultaten, websites) voor de uitvoer in de balk. */
+  /** B283: wat ARIA voor je ophaalde (weer, nieuws, zoekresultaten, websites) voor de uitvoer in de balk. */
   ariaFeed: AriaFeedItem[];
   pushAriaFeed: (item: Omit<AriaFeedItem, "at">) => void;
 }

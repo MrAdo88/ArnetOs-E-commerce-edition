@@ -4209,7 +4209,7 @@ html[data-beweging="uit"] .vviz-bar { transition: none; }
 @keyframes chat-mic-pulse { 50% { box-shadow: 0 0 0 7px rgba(var(--act-rgb), 0.12); } }
 @media (prefers-reduced-motion: reduce) { .chat-plus-menu, .chat-mic.on { animation: none; } .chat-plus-btn { transition: none; } }
 
-/* B280: ARIA-uitvoer in de rechterbalk: kaarten om doorheen te bladeren. */
+/* B283: ARIA-uitvoer in de rechterbalk: kaarten om doorheen te bladeren. */
 .aria-out { display: flex; flex-direction: column; gap: 8px; padding: 12px; border: 1px solid var(--border); border-radius: var(--radius); background: var(--surface); }
 .ao-head { display: flex; align-items: center; justify-content: space-between; gap: 8px; }
 .ao-head h3 { display: flex; align-items: center; gap: 7px; margin: 0; font-size: 0.95rem; }

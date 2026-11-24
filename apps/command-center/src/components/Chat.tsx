@@ -478,14 +478,14 @@ export function Chat({
     });
     const all = [...prior, ...done];
     setActs((a) => a.map((x) => (x.id === id ? { ...x, results: all, running: false } : x)));
-    // B280: wat ARIA ophaalde of opende, ook in de uitvoer in de balk (alleen echte uitkomsten).
+    // B283: wat ARIA ophaalde of opende, ook in de uitvoer in de balk (alleen echte uitkomsten).
     for (const r of done) {
       if (r.outcome !== "gelukt" && r.outcome !== "onbekend") continue;
       const st = r.step;
       if (st.type === "weather") pushAriaFeed({ kind: "weer", title: r.weather?.plaats ? `Weer in ${r.weather.plaats}` : "Weer", text: r.message, weather: r.weather });
       else if (st.type === "news") pushAriaFeed({ kind: "nieuws", title: st.topic === "tech" ? "Technieuws" : "Nieuws", text: r.message, news: r.news });
       else if (st.type === "webSearch") pushAriaFeed({ kind: "zoeken", title: st.query, text: r.message });
-      else if (st.type === "url") pushAriaFeed({ kind: "link", title: st.name, text: r.message, url: st.input });
+      else if (st.type === "openUrl") pushAriaFeed({ kind: "link", title: st.url.includes("google.com/search") ? `Google: ${new URL(st.url).searchParams.get("q") ?? ""}` : st.host, text: r.message, url: st.url });
       else if (st.type === "site") pushAriaFeed({ kind: "link", title: st.name, text: r.message });
     }
     const next = contextFrom(all);

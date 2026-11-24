@@ -898,7 +898,7 @@ describe("Command Center", () => {
     fireEvent.change(screen.getByLabelText("Btw-bedrag regel 1"), { target: { value: "" } });
     fireEvent.click(screen.getByRole("button", { name: "Inkoopfactuur boeken" }));
     expect((await screen.findByRole("status")).textContent).toMatch(/Inkoopfactuur KPN-2026-10 van KPN B\.V\. geboekt \(€\s45,00/);
-    expect(await screen.findByText("open")).toBeTruthy();
+    expect(await screen.findByText("open", { selector: ".badge" })).toBeTruthy();
 
     // Bankafschrift: de incasso noemt het factuurnummer en heeft het bedrag → automatisch gekoppeld
     nav("Bank");
@@ -2100,7 +2100,8 @@ describe("Command Center", () => {
     // Nog een pagina: balk en gesprek blijven staan.
     nav("Facturen");
     expect(rail.getByLabelText("Jij").textContent).toBe("Hoe ging de verkoop?");
-    // Actieve agent → eigen gesprek
+    // Actieve agent → eigen gesprek (B283: de agents staan op het tabblad Agents van de balk).
+    fireEvent.click(rail.getByRole("tab", { name: "Agents" }));
     const finance = await rail.findByRole("button", { name: /Gesprek met Finance/ });
     expect(within(finance).getByText(/Bezig · Omzet controleren/)).toBeTruthy();
     fireEvent.click(finance);

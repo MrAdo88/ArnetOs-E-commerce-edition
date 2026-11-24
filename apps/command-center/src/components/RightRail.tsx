@@ -374,7 +374,7 @@ export function RightRail({ onClose, drawer = false }: { onClose?: () => void; d
               <NeuralWeb src={neural} compact />
             </div>
 
-            {/* B280: in plaats van "Mijn AI Team": wat ARIA voor je heeft (taken, live uitkomsten, documenten, links). */}
+            {/* B283: in plaats van "Mijn AI Team": wat ARIA voor je heeft (taken, live uitkomsten, documenten, links). */}
             <AriaOutput />
           </>
         )}

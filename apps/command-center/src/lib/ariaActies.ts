@@ -137,7 +137,7 @@ export interface AriaResult {
   form?: { label: string; form: number };
   /** B134: een plan dat pas na "Plan uitvoeren" gebeurt (elke stap met de gewone controles). */
   plan?: AriaStep[];
-  /** B280: het echte weer en nieuws, voor de kaarten van de ARIA-uitvoer in de balk. */
+  /** B283: het echte weer en nieuws, voor de kaarten van de ARIA-uitvoer in de balk. */
   weather?: AriaWeather;
   news?: AriaNews;
 }

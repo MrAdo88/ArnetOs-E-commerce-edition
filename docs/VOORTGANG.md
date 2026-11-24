@@ -24,6 +24,7 @@ Legenda: ✅ klaar · 🔄 bezig · ⏳ nog niet gestart · ⛔ geblokkeerd
 - ⏳ Founder: foto's testen met een AI die beelden kan zien (bijv. Ollama gemma3 of llava, of Claude/OpenAI).
 - ✅ ARIA voert opdrachten echt uit (B281): website openen, op Google zoeken, programma starten, scherm openen, bestand zoeken; ook meerdere stappen na elkaar. Lukt iets niet, dan zegt ze dat.
 - ✅ "Gelukt/Done" blijft niet meer vast onderaan het gesprek (B280).
+- ✅ Rechterbalk: "Wat ARIA voor je heeft" met kaarten om door te bladeren (weer, nieuws, kladblok, links, documenten) in plaats van "Mijn AI Team" (B283).
 - ✅ Sessielijst: dunne regels met een menu (⋯); je gesprek blijft open als je naar een andere pagina gaat en terugkomt (B282).
 - ⏳ Blender echt besturen (iets laten maken) vraagt een eigen koppeling met Blender: volgende stap.
 
