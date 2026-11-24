@@ -50,6 +50,9 @@ Legenda: ✅ klaar · 🔄 bezig · ⏳ nog niet gestart · ⛔ geblokkeerd
   Ook gemeten met `qwen2.5:1.5b` (33 van 50) en `qwen2.5:3b` (40 van 50): het gat zit bij gereedschap kiezen.
   24-11: 15 gereedschapstaken erbij (65 taken); nieuwe meting in `docs/metingen/e-commerce-v3-20261124.md`
   (1,5B: 34 van 65, waarvan gereedschap 3 van 30).
+- Fase 5 (B276): regels die veranderen (belasting, wetgeving, platformbeleid, advertentieregels) als kennis met een
+  officiële bron en een nagekeken-datum; na 90 dagen verlopen. Agents antwoorden over die onderwerpen niet uit het
+  taalmodel. Er zijn geen regels meegeleverd. Getest in de kern en met schermtests; niet in de echte app.
 
 ## Universal Agent Workspace: sessies (B263) (23-11)
 

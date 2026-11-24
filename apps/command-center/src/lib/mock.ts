@@ -44,6 +44,8 @@ import {
   HOME_BLOCKS,
   DEFAULT_WEERGAVE,
   arnetLlmFit,
+  localDay,
+  ruleError,
 } from "./rules";
 import type {
   AssistantTurn,
@@ -1934,6 +1936,11 @@ export function createMockBackend(
     if (n.kind === "project" && !n.project.trim()) throw "Geef de projectnaam op";
     if (looksSecret(n.title) || looksSecret(n.content) || looksSecret(n.source))
       throw "Dit lijkt op een sleutel of wachtwoord. Die worden nooit in het geheugen bewaard; gebruik Instellingen → Sleutels";
+    // ARNET-modellen fase 5: een regel die verandert heeft een officiële bron en een nagekeken-datum.
+    if (n.checked_at) {
+      const fout = ruleError(n.kind, n.source, n.checked_at);
+      if (fout) throw fout;
+    }
   };
   const memoryOwner = (m: Memory) => (m.agent_id ? (agents.find((a) => a.id === m.agent_id)?.name ?? m.agent_id) : "gedeeld");
   const containsAll = (output: string, expected: string): [boolean, string] => {
@@ -3154,7 +3161,7 @@ export function createMockBackend(
     async memoryAdd(n) {
       checkMemory(n);
       const t = now();
-      const m: Memory = { id: memories.length + 1, agent_id: n.agent_id, kind: n.kind, project: n.project.trim(), title: n.title.trim(), content: n.content.trim(), source: n.source.trim() || "gebruiker", approved: true, created_by: "gebruiker", created_at: t, updated_at: t };
+      const m: Memory = { id: memories.length + 1, agent_id: n.agent_id, kind: n.kind, project: n.project.trim(), title: n.title.trim(), content: n.content.trim(), source: n.source.trim() || "gebruiker", approved: true, created_by: "gebruiker", created_at: t, updated_at: t, checked_at: n.checked_at || null };
       memories.push(m);
       append("Kennis toegevoegd", `${memoryOwner(m)}: ${m.title}`);
       return { ...m };
@@ -3163,8 +3170,16 @@ export function createMockBackend(
       checkMemory(n);
       const m = memories.find((x) => x.id === id);
       if (!m) throw `Herinnering ${id} bestaat niet`;
-      Object.assign(m, { kind: n.kind, project: n.project.trim(), title: n.title.trim(), content: n.content.trim(), source: n.source.trim() || m.source, updated_at: now() });
+      Object.assign(m, { kind: n.kind, project: n.project.trim(), title: n.title.trim(), content: n.content.trim(), source: n.source.trim() || m.source, updated_at: now(), checked_at: n.checked_at || null });
       append("Kennis gewijzigd", `${memoryOwner(m)}: ${m.title}`);
+      return { ...m };
+    },
+    async memoryMarkChecked(id) {
+      const m = memories.find((x) => x.id === id);
+      if (!m) throw `Herinnering ${id} bestaat niet`;
+      if (!m.checked_at) throw "Dit is geen regel die verandert; alleen zo'n regel heeft een nagekeken-datum";
+      Object.assign(m, { checked_at: localDay(), updated_at: now() });
+      append("Regel nagekeken", `${memoryOwner(m)}: ${m.title} (bron: ${m.source})`);
       return { ...m };
     },
     async memoryApprove(id) {
