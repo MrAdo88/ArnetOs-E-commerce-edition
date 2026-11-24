@@ -8,7 +8,7 @@
 import type { Backend } from "./api";
 import { PAGES, type Page } from "./navigatie";
 import { translate, hasKey } from "../i18n";
-import type { AriaActionReport, AriaFoundFile, AriaItem, AriaTargets, CampaignStats, EmergencyStop, ThemeChoice } from "./types";
+import type { AriaActionReport, AriaFoundFile, AriaItem, AriaNews, AriaTargets, AriaWeather, CampaignStats, EmergencyStop, ThemeChoice } from "./types";
 
 export type AriaStep =
   | { type: "page"; page: Page }
@@ -137,6 +137,9 @@ export interface AriaResult {
   form?: { label: string; form: number };
   /** B134: een plan dat pas na "Plan uitvoeren" gebeurt (elke stap met de gewone controles). */
   plan?: AriaStep[];
+  /** B280: het echte weer en nieuws, voor de kaarten van de ARIA-uitvoer in de balk. */
+  weather?: AriaWeather;
+  news?: AriaNews;
 }
 
 // Fase 2 (B105): "zoek de factuur van Jansen", "find my invoice jansen".
@@ -1341,7 +1344,7 @@ export async function runAriaSteps(steps: AriaStep[], d: AriaDeps): Promise<Aria
         if (w.temp_min !== null && w.temp_max !== null) lines.push(t("aria.wx.range", { min: nr(w.temp_min), max: nr(w.temp_max) }));
         if (w.regenkans !== null) lines.push(t("aria.wx.rain", { p: w.regenkans }));
         lines.push(t("aria.src", { src: `${w.bron} (${w.bron_url})`, time: new Date(w.opgehaald).toLocaleTimeString(d.lang === "en" ? "en-GB" : "nl-NL", { hour: "2-digit", minute: "2-digit" }) }));
-        r = { step, outcome: "gelukt", message: lines.join(" ") };
+        r = { step, outcome: "gelukt", message: lines.join(" "), weather: w };
       } else if (step.type === "webSearch") {
         const res = await d.backend.ariaWebSearch(step.query);
         const lines = [t("aria.web.title", { q: res.vraag, src: res.aanbieder }), ...res.treffers.map((h) => `• ${h.titel}${h.fragment ? ` — ${h.fragment.slice(0, 160)}` : ""}\n  ${h.url}`)];
@@ -1354,7 +1357,7 @@ export async function runAriaSteps(steps: AriaStep[], d: AriaDeps): Promise<Aria
         const lines = [t(n.onderwerp === "tech" ? "aria.news.tech" : "aria.news.general"), ...n.berichten.map((b) => `• ${b.titel} — ${b.bron}${b.tijd ? `, ${when(b.tijd)}` : ""}\n  ${b.link}`)];
         if (!n.berichten.length) lines.push(t("aria.news.none"));
         if (n.mislukt.length) lines.push(`⚠ ${n.mislukt.join("; ")}`);
-        r = { step, outcome: "gelukt", message: lines.join("\n") };
+        r = { step, outcome: "gelukt", message: lines.join("\n"), news: n };
       } else if (step.type === "readDoc") {
         const doc = await d.backend.ariaReadDocument(step.file.path);
         const parts = [t("aria.docTitle", { name: doc.name, words: doc.words }), doc.truncated ? `${doc.text}…` : doc.text, ...doc.warnings.map((w) => `⚠ ${w}`)];
