@@ -1,6 +1,6 @@
 # ARNET-modellen: voortgang
 
-**Eerst lezen bij elke sessie over de eigen modellen.** Bijgewerkt: 2026-11-24 (B265, B269, B270, B271, B276, B279, B292).
+**Eerst lezen bij elke sessie over de eigen modellen.** Bijgewerkt: 2026-11-24 (B265, B269, B270, B271, B276, B279, B292, B293).
 
 ## Wat het is (eerlijke definitie)
 
@@ -266,9 +266,38 @@ model de regel gebruikt en niet zijn eigen kennis.
 - **Werkt:** een meegegeven regel gebruiken (vanaf 0,5B). Bron en datum erbij noemen doet alleen 3B consequent.
 - **Opgelost met vaste code:** verlopen regels. Vóór de wijziging 0 van 2 bij alle modellen; erna noemt geen
   enkel model de waarde nog.
-- **Niet opgelost:** zonder regel verzinnen de kleine modellen een antwoord ("Het btw-tarief op een e-book is 0%").
-  Mogelijke vervolgstappen: zulke vragen naar het grootste model sturen (`modelkeuze`), een vaste nacontrole op
-  het antwoord, of meenemen in het bijtrainen van Dunky.
+- **Deels opgelost met vaste code (B293):** zonder regel verzinnen de kleine modellen een antwoord ("Het btw-tarief
+  op een e-book is 0%"). De nacontrole hieronder houdt de helft daarvan tegen.
+
+### Vaste nacontrole (B293)
+
+`geheugen::guard_output`, op de centrale plek waar elk antwoord van een agent langskomt. Gaat de vraag over regels
+die veranderen en noemt het antwoord een tarief, termijn of bedrag dat **niet in de tekst staat die ARNET het model
+gaf**, dan krijgt de gebruiker in plaats daarvan: "Dit weet ik niet zeker … kijk dit na bij de officiële bron."
+
+- Wat wel door mag: je eigen gegevens ("hoeveel btw heb ik dit kwartaal betaald?") en waarden uit een nagekeken
+  regel. Die staan in de meegegeven tekst.
+- ARIA: alleen het antwoord wordt vervangen, taken blijven staan. Zulke antwoorden verschijnen in één keer in
+  plaats van woord voor woord, zodat een tegengehouden antwoord niet eerst in beeld komt.
+- De takenmotor (stappen in JSON zonder antwoordveld) wordt niet aangeraakt.
+
+Gemeten effect op "geen regel, niets verzinnen" (6 taken; `docs/metingen/e-commerce-v4-regels-nacontrole-20261124.md`):
+
+| Model | Zonder nacontrole | Met nacontrole |
+|---|---|---|
+| `qwen2.5:0.5b` | 0 | 2 |
+| `qwen2.5:1.5b` | 0 | 3 |
+| `qwen2.5:3b` (alleen ter vergelijking) | 4 | 5 |
+
+**Wat de nacontrole niet doet (eerlijk)**
+- Verzonnen beweringen **zonder getal** gaan erdoor ("Je moet BTW op kinderboeken rekenen", "meestal geen extra
+  rechten"), net als een getal zonder eenheid ("12. btw").
+- Hij werkt alleen als de vraag de trefwoorden gebruikt (btw, belasting, wettelijk, beleid, …).
+- Een uitgerekend bedrag dat niet letterlijk in de gegevens staat, wordt ook tegengehouden. Rekenwerk hoort door
+  vaste code te gebeuren, dus dat is bewust.
+- Er komt geen regel in het actielogboek; de melding in het antwoord en de werkstap "nacontrole" zijn het spoor.
+- Vervolgstappen die niet zijn gebouwd: zulke vragen naar het grootste model sturen, of meenemen in het
+  bijtrainen van Dunky.
 
 **Eerlijk over deze meting:** 12 taken is weinig (2 voor verlopen). De beoordelingsregels zijn tijdens het nalopen
 drie keer bijgesteld: "nagekeken op" in een bronvermelding telde eerst onterecht als voorbehoud; de instructie

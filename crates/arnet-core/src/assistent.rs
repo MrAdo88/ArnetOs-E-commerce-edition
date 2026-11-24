@@ -1871,6 +1871,10 @@ fn respond_inner(
         if history.is_empty() { "(nog geen eerdere berichten)".to_string() } else { history },
         lang.name(),
     );
+    // Vaste nacontrole (ARNET-modellen fase 5): bij een vraag over regels die veranderen kan het antwoord
+    // achteraf worden tegengehouden. Dan mag het niet eerst woord voor woord in beeld komen; het antwoord
+    // verschijnt bij zulke vragen daarom in één keer.
+    let on_text = if crate::geheugen::about_changing_rules(&about) { None } else { on_text };
     let generated = match on_text {
         Some(mut cb) => {
             let mut raw = String::new();

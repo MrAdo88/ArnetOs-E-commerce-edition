@@ -1197,7 +1197,8 @@ pub fn generate_json_with_model(
     }
     let (provider, c) = run_metered_once(conn, agent_id, settings, endpoints, &cfg, &system, prompt, 1000, "taak", true, None)?;
     crate::modelregister::note_choice(conn, agent_id, &provider, &c.model, "Gekozen voor deze sessie");
-    Ok(c.text)
+    // Vaste nacontrole: geen tarief, termijn of bedrag uit het taalmodel zelf bij regels die veranderen.
+    Ok(crate::geheugen::guard_output(about.unwrap_or(prompt), &format!("{system}\n\n{prompt}"), &c.text, true))
 }
 
 /// Tekst laten schrijven door een agent, met zijn eigen model, instructies en budget.
@@ -1245,7 +1246,8 @@ fn generate_with(
         system = format!("{system}\n\n{knowledge}");
     }
     let (_provider, c) = run_metered_with(conn, agent_id, settings, endpoints, &cfg, &system, prompt, 1000, "taak", json)?;
-    Ok(c.text)
+    // Vaste nacontrole: geen tarief, termijn of bedrag uit het taalmodel zelf bij regels die veranderen.
+    Ok(crate::geheugen::guard_output(about.unwrap_or(prompt), &format!("{system}\n\n{prompt}"), &c.text, json))
 }
 
 /// Phase 5C: run a task through the explicitly SAVED native provider.
@@ -1287,7 +1289,7 @@ pub fn generate_native_task(
     )?;
     append_log(paths, USER, "ARNET LLM-agenttaak",
         &format!("{}: lokaal {} (tokens niet gemeten; geen cloud-fallback)", agent.name, result.model))?;
-    Ok(result.text)
+    Ok(crate::geheugen::guard_output(prompt, &format!("{system}\n\n{prompt}"), &result.text, false))
 }
 
 /// Fail closed when the existing per-agent token quota cannot be measured:
@@ -1605,6 +1607,38 @@ mod tests {
         // Een rolnaam met een spatie wordt bij opslaan geweigerd.
         let fout = Settings { ai_rol_groot: "qwen 7b".into(), ..Settings::default() };
         assert!(fout.validate().unwrap_err().contains("rol"));
+    }
+
+    #[test]
+    fn nacontrole_op_de_hele_route_verzonnen_tarief_komt_niet_bij_de_gebruiker() {
+        // ARNET-modellen fase 5: het model antwoordt met een tarief dat ARNET niet heeft meegegeven.
+        let (_d, p, conn) = setup();
+        let reply = |t: &str| json!({"response": t, "prompt_eval_count": 10, "eval_count": 5});
+        let vraag = "Wat is het btw-tarief op een e-book?";
+        let (s, seen) = ollama(vec![("200 OK", reply("Het btw-tarief op een e-book is 0%."))]);
+        let out = generate(&conn, &s, &Endpoints::default(), "klantenservice", "", vraag).unwrap();
+        assert_eq!(out, crate::geheugen::GUARD_MESSAGE);
+        // Het model kreeg wel de melding dat er geen nagekeken regel is.
+        assert!(seen.lock().unwrap()[0].2.contains("er staat geen nagekeken regel over dit onderwerp"));
+        // Met een goedgekeurde, nagekeken regel mag de waarde uit die regel wel door.
+        crate::geheugen::add(&conn, &p, &crate::geheugen::NewMemory {
+            agent_id: None, kind: "feit".into(), project: String::new(), title: "Btw-tarief e-book (testregel)".into(),
+            content: "Voor de test: het btw-tarief op een e-book is 9%.".into(), source: "https://voorbeeld.nl/btw".into(), checked_at: Some(crate::db::today()),
+        }).unwrap();
+        let (s, _) = ollama(vec![("200 OK", reply("Volgens de regel is het btw-tarief op een e-book 9% (bron: https://voorbeeld.nl/btw)."))]);
+        let out = generate(&conn, &s, &Endpoints::default(), "klantenservice", "", vraag).unwrap();
+        assert!(out.contains("9%") && out != crate::geheugen::GUARD_MESSAGE, "{out}");
+        // Wijkt het model af van de regel, dan wordt het alsnog tegengehouden.
+        let (s, _) = ollama(vec![("200 OK", reply("Dat is 21%."))]);
+        assert_eq!(generate(&conn, &s, &Endpoints::default(), "klantenservice", "", vraag).unwrap(), crate::geheugen::GUARD_MESSAGE);
+        // Een gewone opdracht met getallen wordt niet aangeraakt.
+        let (s, _) = ollama(vec![("200 OK", reply("De jas kost 79,95 euro en komt binnen 3 dagen."))]);
+        assert!(generate(&conn, &s, &Endpoints::default(), "klantenservice", "", "Schrijf een zin over de blauwe jas").unwrap().contains("79,95"));
+        // JSON met een antwoordveld (zoals ARIA): alleen het antwoord wordt vervangen.
+        let (s, _) = ollama(vec![("200 OK", reply(&json!({"antwoord": "De wettelijke bedenktijd is 14 dagen.", "taken": []}).to_string()))]);
+        let raw = generate_json(&conn, &s, &Endpoints::default(), "klantenservice", "", "Hoe lang is de wettelijke bedenktijd?").unwrap();
+        let v: serde_json::Value = serde_json::from_str(&raw).unwrap();
+        assert_eq!(v["antwoord"], crate::geheugen::GUARD_MESSAGE);
     }
 
     #[test]
