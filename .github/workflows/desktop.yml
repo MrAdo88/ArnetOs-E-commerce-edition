@@ -846,6 +846,15 @@ jobs:
             grens en dat lossen we apart op. Getest: de avatars zijn byte voor byte gelijk aan de oorspronkelijke
             modellen en verschijnen in de app in een browser; nog niet door een mens op Windows, Mac of Linux.
 
+            v0.24.39: ARIA kent je winkel. Ze krijgt prijzen, voorraad, maten en bestellingen uit je opgehaalde
+            winkelgegevens mee en vindt je winkelvoorwaarden in de kennisbibliotheek (Leren → Kennis). Eenvoudige
+            vragen ("wat kost de plaid?", "hoe staat bestelling 1003 ervoor?", "wat is uitverkocht?") beantwoordt
+            ARNET direct uit de winkelgegevens, zonder AI. Bij een klacht, een dreiging met een review of een belofte
+            namens de winkel zet ARIA de regel over de eigenaar uit je eigen voorwaarden erbij. ARIA zegt niet meer
+            dat ze een korting gaf, een prijs verlaagde of iets terugbetaalde: dat beslis jij. Getest met 100
+            winkelvragen op een nagebootste winkel: 12 goed in de vorige versie, 76 met het gratis lokale model
+            qwen2.5:7b. Niet getest met een echte winkel of een betaalde AI, en niet door een mens op Windows of Mac.
+
             **Let op:** de app is nog niet ondertekend. Windows toont "Onbekende uitgever"
             (kies *Meer info* → *Toch uitvoeren*); macOS zegt "onbekende ontwikkelaar"
             (klik met rechts op de app → *Open*). Linux: `.deb` (Ubuntu/Debian) of `.AppImage`.
