@@ -145,9 +145,15 @@ pub fn computer_control_support() -> Result<(), String> {
         arnet_core::bediening::sluit_aan(Some(Box::new(crate::bediening_windows::Windows)));
         Ok(())
     }
-    #[cfg(not(any(target_os = "linux", target_os = "windows")))]
+    // De Mac: aansluiten kan altijd; of macOS de toestemmingen heeft gegeven blijkt bij het aanzetten en bij elke stap.
+    #[cfg(target_os = "macos")]
     {
-        Err("Bediening met muis en toetsenbord is nu gebouwd voor Windows en Linux (X11); macOS volgt".into())
+        arnet_core::bediening::sluit_aan(Some(Box::new(crate::bediening_macos::Mac)));
+        Ok(())
+    }
+    #[cfg(not(any(target_os = "linux", target_os = "windows", target_os = "macos")))]
+    {
+        Err("Bediening met muis en toetsenbord is gebouwd voor Windows, macOS en Linux (X11)".into())
     }
 }
 
@@ -161,6 +167,13 @@ fn computer_control_state(enabled: bool) -> ComputerControl {
 pub fn computer_control(on: bool) -> Result<ComputerControl, String> {
     if on {
         computer_control_support()?;
+        // B276: op de Mac eerst de twee toestemmingen van macOS. Ontbreken ze, dan toont macOS zijn eigen
+        // vraag en blijft de bediening uit tot de gebruiker ze heeft gegeven.
+        #[cfg(target_os = "macos")]
+        if let Err(e) = arnet_scherm::macos::beschikbaar() {
+            arnet_scherm::macos::vraag_toestemming();
+            return Err(e);
+        }
     }
     Ok(computer_control_state(arnet_core::computer::set_control(&paths()?, on)?))
 }

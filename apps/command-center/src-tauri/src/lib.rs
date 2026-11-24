@@ -1,8 +1,9 @@
 //! ARNET Command Center — Tauri-opdrachten die de interface mag aanroepen.
 
 mod achtergrond;
-#[cfg(any(target_os = "linux", target_os = "windows"))]
 mod bediening_invoer;
+#[cfg(target_os = "macos")]
+mod bediening_macos;
 #[cfg(target_os = "linux")]
 mod bediening_linux;
 #[cfg(target_os = "windows")]
