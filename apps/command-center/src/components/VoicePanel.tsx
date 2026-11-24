@@ -426,6 +426,20 @@ export function VoicePanel({
     }, GESPREK_GAP_MS);
     return () => clearTimeout(id);
   }, [gesprek, state, ready]);
+  // B280: de microfoonknop in het invoervak van de chat zet hetzelfde gesprek aan of uit.
+  const { mic, reportMic } = useApp();
+  const micSeen = useRef(mic.request);
+  useEffect(() => {
+    reportMic({ available: true });
+    return () => reportMic({ available: false, on: false });
+  }, [reportMic]);
+  useEffect(() => reportMic({ on: gesprek }), [gesprek, reportMic]);
+  useEffect(() => {
+    if (mic.request === micSeen.current) return;
+    micSeen.current = mic.request;
+    if (!ready) setSetup(true);
+    else toggleGesprekRef.current();
+  }, [mic.request, ready]);
   const toggleGesprek = () => {
     if (gesprekRef.current) {
       gesprekRef.current = false;
@@ -439,6 +453,8 @@ export function VoicePanel({
     gesprekRef.current = true;
     setGesprek(true);
   };
+  const toggleGesprekRef = useRef(toggleGesprek);
+  toggleGesprekRef.current = toggleGesprek;
 
   // Antwoord voorlezen per zin (B177). Chat stuurt elke hele, gecontroleerde zin zodra die binnen is;
   // de stem van zin 2 wordt al gemaakt terwijl zin 1 speelt (één stemmotor tegelijk), afspelen gaat

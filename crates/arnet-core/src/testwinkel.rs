@@ -1,4 +1,4 @@
-//! Testwinkel "Nova Commerce" (fictief) voor de e-commerce-vragenronde van ARIA (B279).
+//! Testwinkel "Nova Commerce" (fictief) voor de e-commerce-vragenronde van ARIA (B285).
 //!
 //! - `vul`: een Shopify-momentopname zoals ARNET die na het ophalen bewaart (12 producten, varianten,
 //!   8 bestellingen) en de winkelvoorwaarden en productspecificaties als bronnen in de kennisbibliotheek,
@@ -188,7 +188,7 @@ fn testwinkel_is_te_vullen() {
     assert_eq!(leren::list(&conn).unwrap().len(), 2);
 }
 
-/// B279: met de vraag zelf als zoekvraag vindt ARIA de juiste stukken uit de winkelvoorwaarden (zonder
+/// B285: met de vraag zelf als zoekvraag vindt ARIA de juiste stukken uit de winkelvoorwaarden (zonder
 /// zoekmodel, dus op woorden). Met de hele opdrachttekst als zoekvraag vond ze ze eerder niet.
 #[test]
 fn aria_vindt_de_winkelvoorwaarden_bij_de_vraag() {

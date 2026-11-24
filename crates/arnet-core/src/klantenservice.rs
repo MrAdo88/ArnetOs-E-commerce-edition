@@ -102,7 +102,7 @@ pub fn categorize(subject: &str, body: &str) -> &'static str {
     }
 }
 
-/// Bestelnummer in de tekst: "#1001", of "bestelling 1001" (gedeeld met ARIA, B279).
+/// Bestelnummer in de tekst: "#1001", of "bestelling 1001" (gedeeld met ARIA, B285).
 pub fn find_order_ref(text: &str) -> Option<String> {
     crate::winkelfeiten::bestelnummer(text)
 }
@@ -142,7 +142,7 @@ pub fn draft(conn: &Connection, settings: &Settings, endpoints: &Endpoints, m: &
     };
     let company = if settings.company_name.is_empty() { "Het team".to_string() } else { settings.company_name.clone() };
     if settings.support_ai {
-        // Producten met prijs en voorraad als de mail erover gaat (B279), zodat het concept niets hoeft te raden.
+        // Producten met prijs en voorraad als de mail erover gaat (B285), zodat het concept niets hoeft te raden.
         let mail = format!("{} {}", m.subject, m.body);
         let products = if crate::winkelfeiten::gaat_over_producten(conn, &mail) {
             crate::winkelfeiten::producten(conn, &mail)?.map(|p| format!("\n{p}")).unwrap_or_default()

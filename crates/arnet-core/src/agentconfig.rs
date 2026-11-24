@@ -1198,7 +1198,7 @@ pub fn generate_json(conn: &Connection, settings: &Settings, endpoints: &Endpoin
 }
 
 /// Zoals `generate_json`, maar de kennis wordt gezocht met `about` (de eigenlijke vraag) in plaats van de
-/// hele opdrachttekst. B279: ARIA's opdracht bevat honderden woorden aan feiten en gesprek; daarmee zocht
+/// hele opdrachttekst. B285: ARIA's opdracht bevat honderden woorden aan feiten en gesprek; daarmee zocht
 /// de kennisbibliotheek op woorden nooit iets passends en kreeg ARIA de winkelvoorwaarden niet mee.
 pub fn generate_json_about(
     conn: &Connection, settings: &Settings, endpoints: &Endpoints, agent_id: &str, task_system: &str, prompt: &str, about: &str,

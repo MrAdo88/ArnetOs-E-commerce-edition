@@ -8,7 +8,7 @@
 import type { Backend } from "./api";
 import { PAGES, type Page } from "./navigatie";
 import { translate, hasKey } from "../i18n";
-import type { AriaActionReport, AriaFoundFile, AriaItem, AriaTargets, CampaignStats, EmergencyStop, ThemeChoice } from "./types";
+import type { AriaActionReport, AriaFoundFile, AriaItem, AriaNews, AriaTargets, AriaWeather, CampaignStats, EmergencyStop, ThemeChoice } from "./types";
 
 export type AriaStep =
   | { type: "page"; page: Page }
@@ -137,6 +137,9 @@ export interface AriaResult {
   form?: { label: string; form: number };
   /** B134: een plan dat pas na "Plan uitvoeren" gebeurt (elke stap met de gewone controles). */
   plan?: AriaStep[];
+  /** B284: het echte weer en nieuws, voor de kaarten van de ARIA-uitvoer in de balk. */
+  weather?: AriaWeather;
+  news?: AriaNews;
 }
 
 // Fase 2 (B105): "zoek de factuur van Jansen", "find my invoice jansen".
@@ -402,7 +405,7 @@ function shopSyncStep(clause: string): AriaStep | null {
 
 // "open het bestand verkooprapport-2025.xlsx", "open verkooprapport.xlsx", "open the file notes.txt".
 const OPEN_NAMED = /^(?:open|toon|laat\s+zien|show)\s+(?:(?:het|de|mijn|m'n|the|my)\s+)?(?:(?:bestand|document|file)\s+(.+)|(\S+\.[a-z0-9]{2,5}))$/;
-const WEB_TLD = /\.(?:nl|com|org|net|io|dev|eu|be|de|co|ai|app|gg|tv|shop|store|info|gov|edu|uk|fr|me)$/i;
+const WEB_TLD = /\.(?:nl|com|org|net|io|dev|eu|be|de|co|ai|app|gg|tv|shop|store|info|gov|edu|uk|fr|me|es|it)(?:\/\S*)?$/i;
 function openNamedStep(body: string): AriaStep | null {
   const m = OPEN_NAMED.exec(body);
   const query = (m?.[1] ?? m?.[2] ?? "").trim();
@@ -734,6 +737,63 @@ function manage(body: string, text: string, targets: AriaTargets, ctx: AriaConte
   return null;
 }
 
+/** Bekende websites bij naam (B282): "ga naar google". Alleen openen; inloggen en verder doen blijft bij jou. */
+const KNOWN_SITES: Record<string, [string, string]> = {
+  google: ["https://www.google.com", "Google"],
+  gmail: ["https://mail.google.com", "Gmail"],
+  youtube: ["https://www.youtube.com", "YouTube"],
+  wikipedia: ["https://nl.wikipedia.org", "Wikipedia"],
+  chatgpt: ["https://chatgpt.com", "ChatGPT"],
+  claude: ["https://claude.ai", "Claude"],
+  facebook: ["https://www.facebook.com", "Facebook"],
+  instagram: ["https://www.instagram.com", "Instagram"],
+  linkedin: ["https://www.linkedin.com", "LinkedIn"],
+  tiktok: ["https://www.tiktok.com", "TikTok"],
+  "google maps": ["https://www.google.com/maps", "Google Maps"],
+  maps: ["https://www.google.com/maps", "Google Maps"],
+  bol: ["https://www.bol.com", "bol.com"],
+  marktplaats: ["https://www.marktplaats.nl", "Marktplaats"],
+};
+const BROWSER_WORDS = /^(?:browser|webbrowser|internetbrowser|internet|web)$/;
+const DOMAIN = /^(?:https?\s+)?((?:[a-z0-9-]+\.)+[a-z]{2,24})(?:\s.*)?$/;
+const GOOGLE_SEARCH = /^(?:zoek\s+(?:op|via|met)\s+google(?:\s+(?:naar|op))?|google(?:\s+(?:naar|op))?|search\s+google\s+for|search\s+for\s+(.+?)\s+on\s+google)\s+(.{2,200})$/;
+
+/** "zoek op google naar fietsen" → Google-zoekresultaten in het browservenster. */
+function googleStep(clause: string): AriaStep | null {
+  const m = GOOGLE_SEARCH.exec(clause);
+  const q = m ? (m[2] ?? m[1] ?? "").trim() : "";
+  if (!q) return null;
+  return { type: "openUrl", url: `https://www.google.com/search?q=${encodeURIComponent(q)}`, host: "www.google.com" };
+}
+
+/** Een website uit de zin (B282): "open de browser", "ga naar google", "open bol.com"; uitgevoerd als `openUrl` (één uitvoerder). */
+const HOME = "https://www.google.com";
+function webStep(t: string, raw: string): AriaStep | null {
+  // Dezelfde grenzen als `openUrlStep` (B277): alleen http(s), geen test- of eigen-netwerkadressen.
+  const step = (url: string): AriaStep | null => {
+    try {
+      const u = new URL(url);
+      if (u.protocol !== "http:" && u.protocol !== "https:") return null;
+      if (!u.hostname.includes(".") || BLOCKED_TLD.test(u.hostname)) return null;
+      if (/^(?:localhost|127\.|10\.|192\.168\.|169\.254\.|172\.(?:1[6-9]|2\d|3[01])\.)/.test(u.hostname)) return null;
+      return { type: "openUrl", url, host: u.hostname };
+    } catch {
+      return null;
+    }
+  };
+  if (BROWSER_WORDS.test(t)) return step(HOME);
+  const known = KNOWN_SITES[t];
+  if (known) return step(known[0]);
+  // Volledige adressen uit de ruwe tekst (bij meerdere stappen: het adres dat bij déze stap hoort).
+  if (/^https?\b/.test(t)) {
+    const full = (raw.match(/https?:\/\/[^\s"'<>;,]+/gi) ?? []).find((u) => t.includes(norm(u)));
+    return full ? step(full) : null;
+  }
+  const d = DOMAIN.exec(t);
+  if (d) return step(`https://${d[1]}`);
+  return null;
+}
+
 export function parseAriaCommand(text: string, pages: Page[], targets: AriaTargets, ctx?: AriaContext | null): AriaStep[] | null {
   const body = norm(text).replace(LEAD, "").replace(/^[,\s]+/, "");
   if (!body || body.length > 200) return null;
@@ -757,7 +817,7 @@ export function parseAriaCommand(text: string, pages: Page[], targets: AriaTarge
       continue;
     }
     // B156: weer en nieuws (live, met bron).
-    const live = shopSyncStep(clause) ?? webSearchStep(clause) ?? weatherStep(clause) ?? newsStep(clause);
+    const live = googleStep(clause) ?? shopSyncStep(clause) ?? webSearchStep(clause) ?? weatherStep(clause) ?? newsStep(clause);
     if (live) {
       steps.push(live);
       continue;
@@ -863,9 +923,15 @@ export function parseAriaCommand(text: string, pages: Page[], targets: AriaTarge
       steps.push({ type: "page", page: page[1] });
       continue;
     }
+    const web = webStep(t, text);
+    if (web) {
+      steps.push(web);
+      continue;
+    }
     return null;
   }
-  return steps;
+  // "open de browser en ga naar google": één venster, niet eerst een lege startpagina.
+  return steps.filter((st, i) => !(st.type === "openUrl" && st.url === HOME && steps.slice(i + 1).some((x) => x.type === "openUrl")));
 }
 
 export interface AriaDeps {
@@ -1278,7 +1344,7 @@ export async function runAriaSteps(steps: AriaStep[], d: AriaDeps): Promise<Aria
         if (w.temp_min !== null && w.temp_max !== null) lines.push(t("aria.wx.range", { min: nr(w.temp_min), max: nr(w.temp_max) }));
         if (w.regenkans !== null) lines.push(t("aria.wx.rain", { p: w.regenkans }));
         lines.push(t("aria.src", { src: `${w.bron} (${w.bron_url})`, time: new Date(w.opgehaald).toLocaleTimeString(d.lang === "en" ? "en-GB" : "nl-NL", { hour: "2-digit", minute: "2-digit" }) }));
-        r = { step, outcome: "gelukt", message: lines.join(" ") };
+        r = { step, outcome: "gelukt", message: lines.join(" "), weather: w };
       } else if (step.type === "webSearch") {
         const res = await d.backend.ariaWebSearch(step.query);
         const lines = [t("aria.web.title", { q: res.vraag, src: res.aanbieder }), ...res.treffers.map((h) => `• ${h.titel}${h.fragment ? ` — ${h.fragment.slice(0, 160)}` : ""}\n  ${h.url}`)];
@@ -1291,7 +1357,7 @@ export async function runAriaSteps(steps: AriaStep[], d: AriaDeps): Promise<Aria
         const lines = [t(n.onderwerp === "tech" ? "aria.news.tech" : "aria.news.general"), ...n.berichten.map((b) => `• ${b.titel} — ${b.bron}${b.tijd ? `, ${when(b.tijd)}` : ""}\n  ${b.link}`)];
         if (!n.berichten.length) lines.push(t("aria.news.none"));
         if (n.mislukt.length) lines.push(`⚠ ${n.mislukt.join("; ")}`);
-        r = { step, outcome: "gelukt", message: lines.join("\n") };
+        r = { step, outcome: "gelukt", message: lines.join("\n"), news: n };
       } else if (step.type === "readDoc") {
         const doc = await d.backend.ariaReadDocument(step.file.path);
         const parts = [t("aria.docTitle", { name: doc.name, words: doc.words }), doc.truncated ? `${doc.text}…` : doc.text, ...doc.warnings.map((w) => `⚠ ${w}`)];
@@ -1424,10 +1490,11 @@ export async function runAriaSteps(steps: AriaStep[], d: AriaDeps): Promise<Aria
       } else if (step.type === "site") {
         const [url, name] = await d.backend.ariaDestination(step.id, step.sub);
         const want = (await d.backend.ariaPageState(url)).host;
+        const key = step.id;
         // Zelfde site als de vorige stap ("open Meta Ads en ga naar campagnes"): in hetzelfde venster.
-        const reuse = siteTabs.get(step.id);
+        const reuse = siteTabs.get(key);
         const tab = reuse ? (await d.backend.browserGo(reuse, url), { label: reuse }) : await d.backend.browserOpen(url, false, "standaard");
-        siteTabs.set(step.id, tab.label);
+        siteTabs.set(key, tab.label);
         const seen = await waitFor(
           async () => {
             const tabs = await d.backend.browserTabs();

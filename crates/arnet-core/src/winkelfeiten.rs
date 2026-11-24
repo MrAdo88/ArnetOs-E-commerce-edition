@@ -1,4 +1,4 @@
-//! Winkelfeiten voor ARNET Brain (B279): wat ARNET zelf weet over producten en bestellingen, als korte
+//! Winkelfeiten voor ARNET Brain (B285): wat ARNET zelf weet over producten en bestellingen, als korte
 //! tekst voor ARIA en de klantenservice-agent. Eén plek, zodat beide hetzelfde zeggen.
 //!
 //! Aanleiding: in de e-commerce-vragenronde wist ARIA niet hoeveel snijplanken er waren, wat een product
@@ -214,7 +214,7 @@ pub fn producten(conn: &Connection, text: &str) -> Result<Option<String>, String
     out.push(format!("Uitverkocht: {}.", if op.is_empty() { "niets".to_string() } else { op.join(", ") }));
     let bijna: Vec<String> = shopify::low_stock(conn)?.into_iter().filter(|p| p.inventory.is_some_and(|i| i > 0)).map(|p| format!("{} ({})", p.title, p.inventory.unwrap_or(0))).collect();
     out.push(format!("Bijna op ({} of minder): {}.", shopify::LOW_STOCK, if bijna.is_empty() { "niets".to_string() } else { bijna.join(", ") }));
-    // Goedkoopste en duurste vooraf uitgerekend (B279): een klein taalmodel vergeleek de prijzen zelf verkeerd
+    // Goedkoopste en duurste vooraf uitgerekend (B285): een klein taalmodel vergeleek de prijzen zelf verkeerd
     // ("niets onder de 10 euro" terwijl de pollepel 9,95 kost).
     let mut prijzen: Vec<&shopify::Product> = ps.iter().filter(|p| p.status == "ACTIVE" && p.price_cents.is_some()).collect();
     prijzen.sort_by_key(|p| p.price_cents);

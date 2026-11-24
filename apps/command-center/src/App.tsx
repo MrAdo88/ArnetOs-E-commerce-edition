@@ -1,7 +1,7 @@
 import { createContext, useCallback, useContext, useEffect, useMemo, useRef, useState } from "react";
 import { backend as defaultBackend, errorText, type Backend } from "./lib/api";
 import { DEFAULT_WEERGAVE } from "./lib/rules";
-import type { Edition, EmergencyStop, Settings, Weergave } from "./lib/types";
+import type { AriaNews, AriaWeather, Edition, EmergencyStop, Settings, Weergave } from "./lib/types";
 import { allowedPages, groupOf, PAGES, SIMPLE_PAGES, type Page } from "./lib/navigatie";
 import { rememberRecent } from "./lib/recent";
 import { Sidebar } from "./components/Sidebar";
@@ -121,6 +121,26 @@ interface AppState {
   /** B263: gesproken of getypte vraag van de rechterbalk voor de grote chat op het dashboard. */
   dashInbox: { text: string; nonce: number; voice?: boolean } | null;
   sendToDash: (text: string, voice: boolean) => void;
+  /** B280: de microfoonknop in het invoervak bedient het gesprek met ARIA in de balk (één spraakfunctie). */
+  mic: { on: boolean; available: boolean; request: number };
+  requestMic: () => void;
+  reportMic: (state: { on?: boolean; available?: boolean }) => void;
+  /** B283: de sessie die open stond; terug naar de chat = die sessie weer open (niet leeg). */
+  lastSession: number | null;
+  setLastSession: (id: number | null) => void;
+  /** B284: wat ARIA voor je ophaalde (weer, nieuws, zoekresultaten, websites) voor de uitvoer in de balk. */
+  ariaFeed: AriaFeedItem[];
+  pushAriaFeed: (item: Omit<AriaFeedItem, "at">) => void;
+}
+
+export interface AriaFeedItem {
+  kind: "weer" | "nieuws" | "zoeken" | "link";
+  title: string;
+  text: string;
+  url?: string;
+  at: number;
+  weather?: AriaWeather;
+  news?: AriaNews;
 }
 
 const AppContext = createContext<AppState | null>(null);
@@ -154,6 +174,19 @@ export function App({ backend = defaultBackend }: { backend?: Backend }) {
   const [railAgent, setRailAgent] = useState("aria");
   const [ariaCommand, setAriaCommand] = useState<{ text: string; nonce: number } | null>(null);
   const [dashInbox, setDashInbox] = useState<{ text: string; nonce: number; voice?: boolean } | null>(null);
+  const [mic, setMic] = useState({ on: false, available: false, request: 0 });
+  const [lastSession, setLastSession] = useState<number | null>(null);
+  const [ariaFeed, setAriaFeed] = useState<AriaFeedItem[]>([]);
+  const pushAriaFeed = useCallback(
+    (item: Omit<AriaFeedItem, "at">) => setAriaFeed((f) => [{ ...item, at: Date.now() }, ...f.filter((x) => !(x.kind === item.kind && x.title === item.title))].slice(0, 12)),
+    [],
+  );
+  const requestMic = useCallback(() => setMic((m) => ({ ...m, request: m.request + 1 })), []);
+  const reportMic = useCallback(
+    (state: { on?: boolean; available?: boolean }) =>
+      setMic((m) => ((state.on ?? m.on) === m.on && (state.available ?? m.available) === m.available ? m : { ...m, ...state })),
+    [],
+  );
   const claimed = useRef(0);
   const [pendingApprovals, setPending] = useState<number | null>(null);
   const [edition, setEdition] = useState<Edition | null>(null);
@@ -379,6 +412,13 @@ export function App({ backend = defaultBackend }: { backend?: Backend }) {
     },
     dashInbox,
     sendToDash: (text: string, voice: boolean) => setDashInbox({ text, nonce: Date.now() + Math.random(), voice }),
+    mic,
+    requestMic,
+    reportMic,
+    lastSession,
+    setLastSession,
+    ariaFeed,
+    pushAriaFeed,
   };
 
   const info = PAGES[page];

@@ -129,6 +129,11 @@ export function MemoryTab({ agent }: { agent: Agent }) {
         bron: {m.source} · {m.checked_at ? `bron nagekeken op ${m.checked_at}` : formatDateTime(m.updated_at)}
         {ruleStale(m.checked_at) && ` · langer dan ${RULE_STALE_DAYS} dagen geleden: agents gebruiken deze regel niet meer als feit`}
       </div>
+      {!m.approved && m.created_by === "startset" && (
+        <div className="card-note">
+          Voorstel uit de startset van ARNET: een samenvatting van de bron, niet nagekeken door een jurist of belastingadviseur. Open de bron en keur dit pas goed als het klopt.
+        </div>
+      )}
       <div className="row">
         {!m.approved && (
           <button className="btn primary" disabled={busy} onClick={() => run(async () => `"${(await backend.memoryApprove(m.id)).title}" goedgekeurd: de agent gebruikt dit voortaan.`)}>
@@ -174,6 +179,26 @@ export function MemoryTab({ agent }: { agent: Agent }) {
       {known.length === 0 ? <p className="muted">Nog niets vastgelegd.</p> : <ul className="stack">{known.map(row)}</ul>}
 
       <ShareKnowledge agent={agent} onSaved={load} />
+
+      <h3>Startset regels</h3>
+      <p className="muted">
+        ARNET levert een kleine startset mee: btw-tarieven, de wettelijke bedenktijd, de retourtermijn bij bol en de beoordeling van advertenties bij Meta. Het zijn
+        samenvattingen van de officiële pagina's, met bron en leesdatum. Ze komen als voorstel hierboven te staan en tellen pas mee nadat jij ze hebt goedgekeurd.
+      </p>
+      <div className="row">
+        <button
+          className="btn ghost"
+          disabled={busy}
+          onClick={() =>
+            run(async () => {
+              const [added, skipped] = await backend.memoryProposeStartset();
+              return added === 0 ? `Geen nieuwe voorstellen: alle ${skipped} regels uit de startset staan er al.` : `${added} regel(s) uit de startset staan klaar als voorstel. Bekijk de bron en keur ze goed of wijs ze af.`;
+            })
+          }
+        >
+          Startset als voorstel klaarzetten
+        </button>
+      </div>
 
       <h3>{editing ? "Kennis wijzigen" : "Kennis toevoegen"}</h3>
       <div className="grid three">

@@ -296,6 +296,48 @@ pub fn search(conn: &Connection, agent_id: &str, query: &str, limit: usize) -> R
 /// B233: herinneringen die langer dan dit niet zijn bijgewerkt, krijgen "controleer of het nog klopt".
 pub const STALE_DAYS: i64 = 180;
 
+/// De meegeleverde startset regels (`data/regels-startset.json`, gedeeld met de demo-backend).
+#[derive(Clone, Debug, Deserialize, Serialize, PartialEq)]
+pub struct Startset {
+    /// De dag waarop de bronnen zijn gelezen (JJJJ-MM-DD); wordt de nagekeken-datum van elk voorstel.
+    pub gelezen_op: String,
+    /// Wie de set maakte en wat hij wel en niet is.
+    pub herkomst: String,
+    pub regels: Vec<StartRegel>,
+}
+
+#[derive(Clone, Debug, Deserialize, Serialize, PartialEq)]
+pub struct StartRegel {
+    pub title: String,
+    pub content: String,
+    pub source: String,
+    /// Wat er van de bron wel en niet is gelezen.
+    pub gelezen: String,
+}
+
+pub fn startset() -> Startset {
+    serde_json::from_str(include_str!("../data/regels-startset.json")).expect("data/regels-startset.json is geldig (test controleert dit)")
+}
+
+/// De startset als **voorstellen** klaarzetten (gedeeld met alle agents): geen enkele regel telt mee tot de
+/// gebruiker hem heeft goedgekeurd, nadat hij de bron zelf heeft bekeken. Een regel die er al staat (zelfde
+/// titel en bron, goedgekeurd of niet) wordt overgeslagen. Geeft (voorgesteld, overgeslagen).
+pub fn propose_startset(conn: &Connection, paths: &Paths) -> Result<(usize, usize), String> {
+    let set = startset();
+    let (mut added, mut skipped) = (0, 0);
+    for r in &set.regels {
+        let exists: i64 = conn.query_row("SELECT COUNT(*) FROM agent_memories WHERE title = ?1 AND source = ?2", params![r.title, r.source], |x| x.get(0)).map_err(err)?;
+        if exists > 0 {
+            skipped += 1;
+            continue;
+        }
+        let content = format!("{}\n\nOver deze samenvatting: {} Gelezen op {}.", r.content, r.gelezen, set.gelezen_op);
+        propose(conn, paths, &NewMemory { agent_id: None, kind: "feit".into(), project: String::new(), title: r.title.clone(), content, source: r.source.clone(), checked_at: Some(set.gelezen_op.clone()) }, "startset")?;
+        added += 1;
+    }
+    Ok((added, skipped))
+}
+
 /// ARNET-modellen fase 5: een regel die verandert waarvan de bron langer dan dit niet is nagekeken, mag een
 /// agent niet meer als feit gebruiken.
 pub const RULE_STALE_DAYS: i64 = 90;
@@ -435,6 +477,43 @@ mod tests {
         assert!(update(&conn, &p, r.id, &regel("Retourbeleid voorbeeldplatform", "Nieuwe tekst", "geen bron", &vandaag)).unwrap_err().contains("officiële bron"));
         let terug = update(&conn, &p, r.id, &NewMemory { checked_at: None, ..regel("Retourbeleid voorbeeldplatform", "Nieuwe tekst", "https://voorbeeld.nl/retourbeleid", &vandaag) }).unwrap();
         assert!(terug.checked_at.is_none());
+    }
+
+    #[test]
+    fn fase5_startset_komt_als_voorstel_en_telt_pas_na_goedkeuring() {
+        let (_d, p, conn) = setup();
+        let set = startset();
+        assert_eq!(set.regels.len(), 4);
+        assert!(set.herkomst.contains("niet nagekeken door een jurist of belastingadviseur") && set.herkomst.contains("keur een regel pas goed als hij klopt"), "{}", set.herkomst);
+        for r in &set.regels {
+            // Elke regel is een geldige regel: officiële https-bron en een leesdatum die niet in de toekomst ligt.
+            check_rule("feit", &r.source, &set.gelezen_op).unwrap_or_else(|e| panic!("{}: {e}", r.title));
+            assert!(!r.gelezen.trim().is_empty() && r.content.chars().count() < 4_000, "{}", r.title);
+            assert!(r.content.contains("Volgens") || r.content.contains("noemt"), "{}: zegt van wie de regel komt", r.title);
+        }
+        // Klaarzetten: vier voorstellen, gedeeld, nog niet goedgekeurd, en nog niet in de opdracht van een agent.
+        assert_eq!(propose_startset(&conn, &p).unwrap(), (4, 0));
+        let all = list(&conn, None).unwrap();
+        assert_eq!(all.len(), 4);
+        assert!(all.iter().all(|m| !m.approved && m.agent_id.is_none() && m.created_by == "startset" && m.checked_at.as_deref() == Some(set.gelezen_op.as_str())));
+        assert!(all.iter().all(|m| m.content.contains("Over deze samenvatting:")));
+        let vraag = "Hoeveel btw-tarieven zijn er in Nederland?";
+        let voor = context(&conn, "finance", vraag).unwrap();
+        assert!(voor.contains("er staat geen nagekeken regel over dit onderwerp") && !voor.contains("21%"), "{voor}");
+        // Nog een keer klaarzetten maakt geen dubbele voorstellen.
+        assert_eq!(propose_startset(&conn, &p).unwrap(), (0, 4));
+        assert_eq!(list(&conn, None).unwrap().len(), 4);
+        // Na goedkeuring van één regel gebruikt de agent die, met bron en datum; de andere drie nog niet.
+        let btw = all.iter().find(|m| m.title.starts_with("Btw-tarieven")).unwrap();
+        approve(&conn, &p, btw.id).unwrap();
+        let na = context(&conn, "finance", vraag).unwrap();
+        assert!(na.contains("[regel] Btw-tarieven in Nederland") && na.contains("21%") && na.contains("belastingdienst.nl") && na.contains(&format!("nagekeken op {}", set.gelezen_op)), "{na}");
+        assert!(!context(&conn, "klantenservice", "Wat is de wettelijke bedenktijd?").unwrap().contains("14 dagen"));
+        // Een afgewezen (gewiste) regel komt bij opnieuw klaarzetten terug als voorstel, niet als goedgekeurd.
+        let bol = all.iter().find(|m| m.title.contains("bol")).unwrap();
+        delete(&conn, &p, bol.id).unwrap();
+        assert_eq!(propose_startset(&conn, &p).unwrap(), (1, 3));
+        assert!(!list(&conn, None).unwrap().iter().find(|m| m.title.contains("bol")).unwrap().approved);
     }
 
     #[test]
