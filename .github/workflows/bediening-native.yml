@@ -1,10 +1,16 @@
-# Echte proef van muis, toetsenbord en schermbeeld op een Windows-machine (B275).
+# Echte proef van muis, toetsenbord en schermbeeld op een Windows-machine (B275) en een Mac (B276).
 # Draait met de hand, en vanzelf bij een PR die crates/arnet-scherm wijzigt (anders niet: Windows telt
 # dubbel in Actions-minuten). Bouwt alleen dat kleine onderdeel, niet de hele app.
 name: Bediening echt (Windows)
 
 on:
   workflow_dispatch:
+    inputs:
+      systeem:
+        description: "Waarop draaien (macOS telt ±10× in Actions-minuten: alleen met de hand)"
+        type: choice
+        options: [windows, macos]
+        default: windows
   pull_request:
     paths:
       - crates/arnet-scherm/**
@@ -19,6 +25,7 @@ permissions:
 
 jobs:
   windows:
+    if: github.event_name == 'pull_request' || inputs.systeem == 'windows'
     name: Kladblok bedienen en bekijken op Windows
     runs-on: windows-2022
     timeout-minutes: 20
@@ -43,5 +50,34 @@ jobs:
         with:
           name: venster-windows
           path: ${{ runner.temp }}\venster.png
+          if-no-files-found: warn
+          retention-days: 7
+
+  # macOS (B276): nooit vanzelf, alleen met de hand (kosten). Zelfde macOS als de bouw van de app.
+  macos:
+    if: github.event_name == 'workflow_dispatch' && inputs.systeem == 'macos'
+    name: Teksteditor bedienen en bekijken op macOS
+    runs-on: macos-15
+    timeout-minutes: 15
+    defaults:
+      run:
+        working-directory: crates/arnet-scherm
+        shell: bash
+    steps:
+      - uses: actions/checkout@v5
+      - name: Codekwaliteit (clippy) op macOS
+        run: cargo clippy --locked --all-targets -- -D warnings
+      - name: Gewone tests
+        run: cargo test --locked
+      - name: Echte proef in Teksteditor
+        env:
+          ARNET_BEELD_UIT: ${{ runner.temp }}/venster.png
+        run: cargo test --locked bediening_echt -- --ignored --nocapture
+      - name: Beeld van het venster bewaren
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: venster-macos
+          path: ${{ runner.temp }}/venster.png
           if-no-files-found: warn
           retention-days: 7

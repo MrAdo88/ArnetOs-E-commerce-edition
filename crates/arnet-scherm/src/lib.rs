@@ -4,7 +4,8 @@
 //!
 //! - `doe`: één stap met muis of toetsenbord (Linux/X11, Windows, macOS).
 //! - `windows`: welk venster voor staat, een vingerafdruk van het scherm en een beeld van het venster.
-//!   Linux staat (nog) in de app zelf (`bediening_linux.rs`); macOS is niet gebouwd.
+//! - `macos`: hetzelfde voor de Mac; vraagt twee toestemmingen van macOS (Toegankelijkheid, Schermopname).
+//!   Linux staat (nog) in de app zelf (`bediening_linux.rs`).
 
 /// Eén stap met muis of toetsenbord.
 #[derive(Clone, Debug, PartialEq)]
@@ -38,5 +39,7 @@ mod invoer;
 #[cfg(any(target_os = "linux", target_os = "windows", target_os = "macos"))]
 pub use invoer::doe;
 
+#[cfg(target_os = "macos")]
+pub mod macos;
 #[cfg(target_os = "windows")]
 pub mod windows;
