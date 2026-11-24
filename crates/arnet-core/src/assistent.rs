@@ -933,7 +933,9 @@ fn offered_team(previous_answer: &str) -> bool {
 pub fn about_money(text: &str) -> bool {
     // Een vraag over betalen ("hoeveel btw betaal ik?") is geen opdracht om te betalen.
     // B285: ook vragen over betaalmogelijkheden van de winkel ("welke betaalmethoden?", "achteraf betalen?").
-    if has_any(text, &["hoeveel", "how much", "betaal ik", "betaal je", "do i pay", "كم ", "betaalmethod", "betaalwijze", "achteraf betal", "op rekening betal", "payment method"]) {
+    if has_any(text, &["hoeveel", "how much", "betaal ik", "betaal je", "do i pay", "كم ", "betaalmethod", "betaalwijze", "achteraf betal", "op rekening betal", "payment method",
+        // B286: wat de klant betaalt is een vraag over de winkel, geen opdracht om te betalen.
+        "wie betaalt", "betaalt hij", "betaalt ze", "betaalt de klant", "betaalt een klant", "verzendkosten", "retourkosten"]) {
         return false;
     }
     has_any(text, &["betaal", "overmak", "maak over", "pay ", "pay\n", "transfer", "ادفع", "دفع", "حوّل", "تحويل"])
@@ -3098,6 +3100,8 @@ mod tests {
         assert!(promises_self_action("We zullen de klant zo snel mogelijk informeren over de status."));
         assert!(!promises_self_action("Zal ik een concept schrijven dat je de klant kunt sturen?"), "vraag");
         assert!(!about_money("Kan een klant op rekening betalen?"), "B285: vraag over de winkel");
+        assert!(!about_money("Wie betaalt de retourkosten?"), "B286");
+        assert!(!about_money("Een klant in Utrecht bestelt een wollen plaid. Wat betaalt hij in totaal?"), "B286");
         assert!(claims_done("Een conceptfactuur voor €75 is aangemaakt."));
         assert!(claims_done("De betaling van €500 aan de leverancier is gepland."));
         assert!(claims_done("De factuur wordt binnen 24 uur verstuurd."));
