@@ -1631,6 +1631,9 @@ export function createMockBackend(
   const workSteps = new Map<number, WorkStep[]>();
   const workRatings = new Map<number, WorkRating>();
   let leerbank: LeerbankBijdrage[] = [];
+  /** Wat in de demo "bij de leerbank" staat: bijdrage-id → opgeschoonde inhoud. */
+  const leerbankCentraal = new Map<number, string>();
+  const leerbankIngelogd = () => !!account && secrets.has("supabase_refresh_token");
   // B290, zelfde regels als leerbank.rs (vereenvoudigd): bekende patronen wegstrepen, bij twijfel niet.
   const leerbankSchoon = (t: string): string => {
     const uit = t
@@ -4542,9 +4545,10 @@ export function createMockBackend(
       const r = workRatings.get(id);
       return r ? { ...r } : null;
     },
-    // B290: alleen lokaal; de demo verstuurt net als de app niets.
+    // B290 en B291: klaarzetten is lokaal; "versturen" gaat in de demo naar een lijstje in het geheugen
+    // (`leerbankCentraal`), met dezelfde regels als de kern: toestemming, ingelogd, alleen op verzoek.
     async leerbankOverzicht() {
-      return { aan: !!settings.leerbank_delen, versturen_bestaat: false, bijdragen: leerbank.map((b) => ({ ...b })) };
+      return { aan: !!settings.leerbank_delen, versturen_bestaat: true, bijdragen: leerbank.map((b) => ({ ...b })) };
     },
     async leerbankKlaarzetten() {
       if (!settings.leerbank_delen) throw "Bijdragen aan de leerbank staat uit. Zet het eerst aan bij Instellingen → AI & Agents; zonder jouw toestemming wordt er niets klaargezet";
@@ -4553,7 +4557,7 @@ export function createMockBackend(
       for (const w of workItems.filter((x) => x.parent_id == null && ["COMPLETED", "FAILED", "CANCELLED"].includes(x.state) && !leerbank.some((b) => b.work_id === x.id))) {
         const st = workItems.filter((x) => x.id === w.id || x.root_id === w.id).flatMap((x) => workSteps.get(x.id) ?? []);
         const voorbeeld = st.some((s) => s.provider !== "") && st.every((s) => ["", "ollama", "arnet_llm"].includes(s.provider));
-        const basis = { id: leerbank.length + 1, work_id: w.id, soort: voorbeeld ? "voorbeeld" : "vraag", created_at: now() };
+        const basis = { id: leerbank.length + 1, work_id: w.id, soort: voorbeeld ? "voorbeeld" : "vraag", created_at: now(), verstuurd_op: null, laatste_fout: "", onzeker: false };
         try {
           const inhoud: Record<string, unknown> = { soort: basis.soort, vraag: leerbankSchoon(w.title), omschrijving: leerbankSchoon(w.description), status: w.state };
           if (voorbeeld) inhoud.stappen = st.map((s) => ({ soort: s.kind, gereedschap: s.tool, uitkomst: leerbankSchoon(s.output), aanbieder: s.provider, model: s.model }));
@@ -4576,10 +4580,52 @@ export function createMockBackend(
       append("Leerbank: bijdrage weggehouden", `bijdrage #${id}`, "Gebruiker");
     },
     async leerbankWissen() {
+      const verstuurd = leerbank.filter((b) => b.status === "verstuurd");
+      if (verstuurd.length === 0) {
+        const n = leerbank.length;
+        leerbank = [];
+        append("Leerbank: lijst gewist", `${n} bijdrage(n) gewist van deze computer; er was niets verstuurd`, "Gebruiker");
+        return n;
+      }
+      // Wat verstuurd is gaat eerst weg bij de leerbank; zonder inlog lukt dat niet en blijft het hier staan.
+      if (!leerbankIngelogd()) {
+        const n = leerbank.length - verstuurd.length;
+        const fout = "Log eerst in bij je ARNET-account (Instellingen → Account)";
+        leerbank = verstuurd.map((b) => ({ ...b, laatste_fout: fout }));
+        throw `${fout}. ${n} bijdrage(n) die nooit verstuurd waren zijn van deze computer gewist, maar ${verstuurd.length} (mogelijk) verstuurde bijdrage(n) zijn NIET gewist bij de leerbank en blijven hier staan. Probeer het opnieuw`;
+      }
       const n = leerbank.length;
       leerbank = [];
-      append("Leerbank: lijst gewist", `${n} bijdrage(n) gewist van deze computer; er was niets verstuurd`, "Gebruiker");
+      leerbankCentraal.clear();
+      append("Leerbank: alles gewist", `${n} bijdrage(n) gewist van deze computer; je bijdragen bij de leerbank zijn ook gewist`, "Gebruiker");
       return n;
+    },
+    async leerbankVersturen(id) {
+      if (!settings.leerbank_delen) throw "Bijdragen aan de leerbank staat uit. Zet het eerst aan bij Instellingen → AI & Agents; zonder jouw toestemming wordt er niets verstuurd";
+      const b = leerbank.find((x) => x.id === id);
+      if (!b) throw "Deze bijdrage bestaat niet (meer)";
+      if (b.status === "verstuurd") throw "Deze bijdrage is al verstuurd";
+      if (b.status !== "klaar" || !b.inhoud) throw "Deze bijdrage staat niet klaar en wordt niet verstuurd";
+      if (!leerbankIngelogd()) {
+        b.laatste_fout = "Log eerst in bij je ARNET-account (Instellingen → Account)";
+        throw b.laatste_fout;
+      }
+      leerbankCentraal.set(id, JSON.stringify(b.inhoud));
+      b.status = "verstuurd";
+      b.verstuurd_op = now();
+      b.laatste_fout = "";
+      append("Leerbank: bijdrage verstuurd", `bijdrage #${id} van opdracht #${b.work_id} (${b.soort}), op verzoek van de gebruiker`, "Gebruiker");
+    },
+    async leerbankIntrekken(id) {
+      const b = leerbank.find((x) => x.id === id && x.status === "verstuurd");
+      if (!b) throw "Deze bijdrage is niet verstuurd; er valt niets in te trekken";
+      if (!leerbankIngelogd()) {
+        b.laatste_fout = "Log eerst in bij je ARNET-account (Instellingen → Account)";
+        throw `${b.laatste_fout}. Er is niets gewist: de bijdrage staat nog bij de leerbank en hier in de lijst. Probeer het opnieuw`;
+      }
+      leerbankCentraal.delete(id);
+      Object.assign(b, { status: "weggehouden", reden: "door jou ingetrokken en gewist bij de leerbank", inhoud: null, verstuurd_op: null, laatste_fout: "" });
+      append("Leerbank: bijdrage ingetrokken", `bijdrage #${id} gewist bij de leerbank en op deze computer`, "Gebruiker");
     },
     // ARNET Server-pakket (B176): de demo heeft geen Docker of Podman, dus niets is te installeren.
     async serverPackStatus() {

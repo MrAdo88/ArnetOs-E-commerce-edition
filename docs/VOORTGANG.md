@@ -16,6 +16,18 @@ Legenda: ✅ klaar · 🔄 bezig · ⏳ nog niet gestart · ⛔ geblokkeerd
 | 9 | Software per editie | 🔄 software-inventaris ✅ (`docs/SOFTWARE-INVENTARIS.md`) · 9A gratis extra programma's + aanbevolen apps ✅ (Education installatie-getest; Media gebouwd) |
 | 10 | Growth Commander (zichtbaarheid en groei) | 🔄 10.1 MVP, adviseursstand ✅ (`docs/GROWTH-COMMANDER.md`) · 10.2 content en plaatsen (YouTube) ✅ code, echte plaatsing wacht op Google Cloud-project · 10.3 meten (GA4, Search Console) en Meta pauzeren met stop-loss ✅ code, echte koppeling wacht op sleutels · 10.4 experimenten, trendradar, geplande analyses en Adviseur/Geassisteerd/Autopilot ✅ code, autopilot-upload wacht op YouTube-koppeling · 10.5 TikTok en Pinterest plaatsen, groeigeheugen, playbooks ✅ code (echte plaatsing wacht op de apps van de founder; Google Ads uitgesteld) |
 
+## Leerbank: versturen met de hand (B291) (24-11)
+
+- Stand: leerlogboek (B287), toestemming en opschoonfilter (B290), de tabel met toegangsregels in Supabase, en nu
+  het versturen per bijdrage (`leerbank_versturen.rs`, database V74). Zie [`docs/LEERBANK.md`](LEERBANK.md).
+- Er gaat niets vanzelf weg: de gebruiker drukt per bijdrage op "Versturen", met toestemming aan en ingelogd.
+  Intrekken en "Alles wissen" wissen ook bij de leerbank, of zeggen eerlijk dat het niet lukte.
+- Getest tegen de testserver, **niet tegen het echte Supabase** (er bestaat nog geen account in het project).
+- Nog niet gebouwd: het gebruiken van de bijdragen (export voor de vragenronde en een dataset-bestand).
+  Bijtrainen start nooit zonder apart akkoord.
+- Taak buiten Claude: zelf een account aanmaken in de app en één bijdrage versturen, zodat de echte weg is getest;
+  een privacyverklaring laten nakijken vóór echte gebruikers bijdragen.
+
 ## Linux-updates weer automatisch: grote bestanden via een release (B289) (24-11)
 
 ⏳ Op de werktak. Na B286 werken de automatische updates weer voor Windows en Mac, maar de Linux-AppImage (101 MiB)

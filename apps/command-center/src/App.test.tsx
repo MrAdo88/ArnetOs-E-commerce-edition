@@ -2739,7 +2739,7 @@ describe("Command Center", () => {
     await backend.workCancel(2);
     // Zonder toestemming wordt er niets klaargezet.
     await expect(backend.leerbankKlaarzetten()).rejects.toMatch(/staat uit/);
-    expect((await backend.leerbankOverzicht()).versturen_bestaat).toBe(false);
+    expect((await backend.leerbankOverzicht()).versturen_bestaat).toBe(true);
     render(<App backend={backend} />);
     await screen.findByText("Systeemstatus");
     settingsTile("AI & Agents");
@@ -2749,7 +2749,7 @@ describe("Command Center", () => {
     expect(screen.queryByRole("group", { name: "Leerbank: klaar om te delen" })).toBeNull();
     fireEvent.click(toggle);
     const kaart = within(await screen.findByRole("group", { name: "Leerbank: klaar om te delen" }));
-    expect(kaart.getByText(/Er wordt nog niets verstuurd/)).toBeTruthy();
+    expect(kaart.getByText(/Er gaat niets vanzelf weg/)).toBeTruthy();
     fireEvent.click(kaart.getByRole("button", { name: "Afgeronde opdrachten klaarzetten" }));
     expect(await kaart.findByText("1 bijdrage(n) klaargezet, 1 niet klaargezet door het filter. Er is niets verstuurd.")).toBeTruthy();
     // De opgeschoonde tekst is te bekijken: de postcode is weg; de twijfelachtige opdracht is niet klaargezet.
@@ -2767,6 +2767,62 @@ describe("Command Center", () => {
     expect(await screen.findByText(/Toestemming staat uit: 2 bijdrage\(n\) gewist. Er was niets verstuurd\./)).toBeTruthy();
     expect((await backend.leerbankOverzicht()).bijdragen).toEqual([]);
     expect((await backend.readLog(30)).some((l) => l.action === "Leerbank: lijst gewist")).toBe(true);
+  });
+
+  it("B291: een bijdrage gaat alleen weg als de gebruiker op Versturen drukt en is ingelogd; intrekken en uitzetten wissen ook bij de leerbank, of zeggen eerlijk dat het niet lukte", async () => {
+    const backend = createMockBackend();
+    for (const title of ["Weekcijfers voor klant in 1234 AB", "Productbeschrijving winterjas"]) {
+      await backend.workCreate({ agent_id: "finance", title, description: "Zoek het op", required_outputs: "", acceptance_criteria: "", priority: 2 });
+    }
+    await backend.workCancel(1);
+    await backend.workCancel(2);
+    // Zonder toestemming gaat er niets weg, ook niet als je het rechtstreeks vraagt.
+    await expect(backend.leerbankVersturen(1)).rejects.toMatch(/staat uit/);
+    // Het Supabase-project is ingesteld, maar er is nog niemand ingelogd.
+    await backend.saveSettings({ ...(await backend.getSettings()), supabase_url: "https://demo.supabase.co" });
+    await backend.setSecret("supabase_anon_key", "anon");
+    render(<App backend={backend} />);
+    await screen.findByText("Systeemstatus");
+    settingsTile("AI & Agents");
+    const toggle = (await screen.findByText("Bijdragen aan de leerbank")).closest("label")!.querySelector("input") as HTMLInputElement;
+    fireEvent.click(toggle);
+    const kaart = within(await screen.findByRole("group", { name: "Leerbank: klaar om te delen" }));
+    fireEvent.click(kaart.getByRole("button", { name: "Afgeronde opdrachten klaarzetten" }));
+    expect(await kaart.findByText(/2 bijdrage\(n\) klaargezet/)).toBeTruthy();
+    // Klaarzetten verstuurt niets.
+    expect((await backend.leerbankOverzicht()).bijdragen.every((b) => b.status === "klaar" && b.verstuurd_op === null)).toBe(true);
+    // Niet ingelogd: versturen wordt geweigerd en de bijdrage blijft klaar, met de reden erbij.
+    fireEvent.click(kaart.getByRole("button", { name: "Bijdrage van opdracht 1 versturen" }));
+    expect((await kaart.findAllByText(/Log eerst in bij je ARNET-account/)).length).toBeGreaterThan(0);
+    expect((await backend.leerbankOverzicht()).bijdragen.find((b) => b.work_id === 1)!.status).toBe("klaar");
+    // Ingelogd: alleen de bijdrage waarop gedrukt is gaat weg.
+    await backend.accountSignIn("eigenaar@winkel.nl", "geheim-wachtwoord");
+    fireEvent.click(kaart.getByRole("button", { name: "Bijdrage van opdracht 1 versturen" }));
+    expect(await kaart.findByText("Opdracht #1 is verstuurd naar de leerbank.")).toBeTruthy();
+    const na = (await backend.leerbankOverzicht()).bijdragen;
+    expect(na.find((b) => b.work_id === 1)).toMatchObject({ status: "verstuurd" });
+    expect(na.find((b) => b.work_id === 1)!.verstuurd_op).not.toBeNull();
+    expect(na.find((b) => b.work_id === 2)).toMatchObject({ status: "klaar", verstuurd_op: null });
+    // Een verstuurde bijdrage kan niet nog eens weg en niet lokaal verdwijnen: alleen intrekken.
+    expect(kaart.queryByRole("button", { name: "Bijdrage van opdracht 1 versturen" })).toBeNull();
+    expect(kaart.queryByRole("button", { name: "Bijdrage van opdracht 1 niet delen" })).toBeNull();
+    await expect(backend.leerbankVersturen(na.find((b) => b.work_id === 1)!.id)).rejects.toMatch(/al verstuurd/);
+    // Uitgelogd de toestemming uitzetten: wat nooit weg was wordt gewist, het verstuurde blijft staan met een eerlijke fout.
+    await backend.accountSignOut();
+    fireEvent.click(toggle);
+    expect((await screen.findAllByText(/NIET gewist bij de leerbank/)).length).toBeGreaterThan(0);
+    const over = (await backend.leerbankOverzicht()).bijdragen;
+    expect(over.map((b) => [b.work_id, b.status])).toEqual([[1, "verstuurd"]]);
+    // Weer ingelogd intrekken: gewist bij de leerbank en hier.
+    await backend.accountSignIn("eigenaar@winkel.nl", "geheim-wachtwoord");
+    const rest = within(await screen.findByRole("group", { name: "Leerbank: klaar om te delen" }));
+    fireEvent.click(await rest.findByRole("button", { name: "Bijdrage van opdracht 1 intrekken" }));
+    await waitFor(async () => expect((await backend.leerbankOverzicht()).bijdragen).toEqual([]));
+    const log = await backend.readLog(40);
+    expect(log.some((l) => l.action === "Leerbank: bijdrage verstuurd")).toBe(true);
+    expect(log.some((l) => l.action === "Leerbank: bijdrage ingetrokken")).toBe(true);
+    // De logregels van de leerbank noemen de bijdrage, nooit de inhoud.
+    expect(log.filter((l) => l.action.startsWith("Leerbank")).every((l) => !l.detail.includes("Weekcijfers"))).toBe(true);
   });
 
   it("Teambord (B111): gedeelde notities en gecontroleerde deelresultaten bij een werkstroom", async () => {

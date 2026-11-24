@@ -3,9 +3,10 @@
 Doel van de founder: één plek waar alles wordt bewaard waarvan ARNET Brain, ARIA en de agents kunnen
 leren, zodat verbeteringen bij alle gebruikers terechtkomen.
 
-Stand (24-11-2026, B287 en B290): de leerbank bestond **deels**. Alles wat lokaal nodig is staat nu vast (deel A),
-en de toestemming met het opschoonfilter is er (deel B, stap 1, alleen lokaal). Alles waarbij gegevens de
-computer verlaten is **niet gebouwd**; onderaan staat het voorstel.
+Stand (24-11-2026, B287, B290 en B291): de leerbank bestond **deels**. Alles wat lokaal nodig is staat nu vast
+(deel A), de toestemming met het opschoonfilter is er (deel B, stap 1), de tabel in Supabase is aangemaakt en
+de gebruiker kan een bijdrage **met de hand** versturen (deel B, stap 3; zie 2c). Het gebruiken van de
+bijdragen (export) is **niet gebouwd**.
 
 ## 1. Wat er al was (nagekeken in de code)
 
@@ -53,8 +54,8 @@ Eerlijk over de grenzen:
 
 ## 2b. Deel B, stap 1: toestemming en opschonen, alleen lokaal (B290)
 
-Gebouwd na het akkoord van de founder. **Er wordt niets verstuurd**; `leerbank.rs` bevat geen netwerkcode
-(een test bewaakt dat).
+Gebouwd na het akkoord van de founder. `leerbank.rs` verstuurt niets en bevat geen netwerkcode (een test
+bewaakt dat); versturen staat apart (zie 2c).
 
 - **Toestemming.** Instellingen → AI & Agents → "Bijdragen aan de leerbank". Standaard uit, en los van de
   toestemming voor het lokale trainingsbestand. Uitzetten wist de lijst van de computer.
@@ -80,11 +81,44 @@ Eerlijk over de grenzen van dit filter:
 - Buitenlandse postcodes en adressen zonder een herkenbaar straatwoord worden niet herkend.
 - Het filter is niet getest op echte klantgegevens, alleen op voorbeelden in de tests.
 
-## 3. Voorstel voor de rest van deel B (niet gebouwd; elk punt vraagt apart akkoord)
+## 2c. Deel B, stap 3: versturen, alleen met de hand (B291)
+
+Gebouwd na "Akkoord versturen" van de founder. Die noemde geen keuze tussen "met de hand" en "vanzelf"; gekozen
+is de veiligste, **met de hand**. Alles staat in `leerbank_versturen.rs`.
+
+- **Er gaat niets vanzelf weg.** Bij elke bijdrage die klaarstaat staat een knop "Versturen". Alleen die ene
+  bijdrage gaat, en alleen als "Bijdragen aan de leerbank" aan staat en de gebruiker is ingelogd bij zijn
+  ARNET-account. Er is geen achtergrondtaak en geen agent die verstuurt (een test bewaakt dat de takenmotor
+  en de runtime dit bestand niet aanroepen).
+- **Wat er meegaat:** de opgeschoonde inhoud die de gebruiker op het scherm ziet, de soort (voorbeeld of
+  vraag), het oordeel, de versie van de app en een eigen sleutel van de bijdrage. Geen naam, geen
+  e-mailadres; de database vult zelf in van welk account de bijdrage is.
+- **Hooguit één keer.** De sleutel staat lokaal vast vóór het verzoek vertrekt. Na een verbroken verbinding
+  gebruikt een nieuwe poging dezelfde sleutel; staat hij er al, dan telt dat als aangekomen.
+- **Eerlijk over de uitkomst.** "Verstuurd" pas na bevestiging van de server. Weigert de server (bijvoorbeeld
+  de grens van 50 per dag), dan is er niets verstuurd en staat de reden erbij. Komt er geen antwoord, dan is
+  het "niet zeker" en blijft de bijdrage klaarstaan.
+- **Intrekken:** een verstuurde bijdrage wordt eerst gewist bij de leerbank en pas daarna op de computer.
+  "Alles wissen" en het uitzetten van de toestemming doen hetzelfde voor alle bijdragen. Lukt het wissen bij
+  de leerbank niet (geen verbinding, niet ingelogd, of verstuurd met een ander account), dan blijft de
+  bijdrage in de lijst staan en zegt de app dat het **niet** gewist is.
+- **Geen beheersleutel in de app.** Alleen de publieke sleutel van het project; de toegangsregels in de
+  database doen de rest.
+
+Eerlijk over de grenzen:
+- Getest tegen de testserver in de kern, **niet tegen het echte Supabase**. In het project bestaat nog geen
+  account en er is geen echte bijdrage verstuurd. De eerste echte proef is: zelf een account aanmaken,
+  inloggen, één bijdrage versturen en weer intrekken.
+- Vanzelf versturen en een oplopende pauze na een fout zijn niet gebouwd; bij "met de hand" probeert de
+  gebruiker het zelf opnieuw.
+- Wie de app opnieuw installeert zonder zijn gegevens ziet zijn eerder verstuurde bijdragen niet meer in de
+  lijst. Ze staan dan nog wel bij de leerbank; daar is nu geen knop voor.
+
+## 3. Voorstel voor de rest van deel B (punt 4 is niet gebouwd en vraagt apart akkoord)
 
 Het uitgewerkte ontwerp van de centrale laag (tabel, toegangsregels, grenzen van het abonnement) staat in
-[`docs/LEERBANK-SUPABASE.md`](LEERBANK-SUPABASE.md). De tabel en de toegangsregels zijn daar inmiddels aangemaakt (leeg); de app
-verstuurt nog niets.
+[`docs/LEERBANK-SUPABASE.md`](LEERBANK-SUPABASE.md). De tabel en de toegangsregels zijn aangemaakt; versturen kan met de hand
+(zie 2c). Hieronder staat het oorspronkelijke voorstel, ter herinnering.
 
 Uitgangspunten: budget nul, niets naar Supabase zonder uitdrukkelijk akkoord, en het privégeheugen van een
 gebruiker (winkel, voorkeuren, gesprekken) verlaat de computer nooit via de leerbank.
