@@ -1783,6 +1783,14 @@ fn respond_inner(
         add_message(conn, id, "assistent", &who_does_what(conn, lang)?)?;
         return view(conn, id);
     }
+    // B286: een pure opzoekvraag over één product, één bestelling of de voorraad: direct uit de winkelgegevens.
+    if staged.is_empty() && lang == Lang::Nl {
+        if let Ok(Some(antwoord)) = crate::winkelfeiten::direct_antwoord(conn, text) {
+            add_message(conn, id, "gebruiker", text)?;
+            add_message(conn, id, "assistent", &antwoord)?;
+            return view(conn, id);
+        }
+    }
     let context = format!("{} {text}", earlier.iter().rev().take(3).cloned().collect::<Vec<_>>().join(" "));
     // Kennis zoeken met de vraag zelf, plus het vorige bericht voor een vervolgvraag ("en naar België?").
     let about = match earlier.last() {
@@ -2012,6 +2020,14 @@ fn respond_inner(
     }
     if nothing_started {
         answer.push_str(&format!("\n\n{}", lang.nothing_started_note()));
+    }
+    // B286: klacht, review, juridische stappen of een belofte namens de winkel? Dan de regel over de eigenaar uit
+    // de eigen voorwaarden erbij, letterlijk (niet op het taalmodel vertrouwen; geen vaste regel in de code).
+    if lang == Lang::Nl && crate::winkelfeiten::vraagt_om_escalatie(text) && !answer.to_lowercase().contains("eigenaar") {
+        let regels = crate::leren::context(conn, settings, &model_agent, &format!("{text} escalatie naar de eigenaar")).unwrap_or_default();
+        if let Some(regel) = crate::winkelfeiten::escalatieregel(&format!("{kennis}\n{regels}")) {
+            answer.push_str(&format!("\n\nVolgens je winkelvoorwaarden: \"{regel}.\" Beloof de klant intussen niets."));
+        }
     }
     let message_id = add_message(conn, id, "assistent", &answer)?;
     for (work_id, _) in &started {
