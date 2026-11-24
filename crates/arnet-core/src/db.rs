@@ -1794,8 +1794,22 @@ pub const SCHEMA_V71: &str = "";
 /// de gebruiker. Kolommen komen erbij via `add_column_once`; bestaande stappen houden een leeg model (onbekend).
 pub const SCHEMA_V72: &str = "";
 
+/// Leerbank deel B stap 1 (B290): de lokale lijst met opgeschoonde bijdragen die de gebruiker kan bekijken,
+/// weghouden en wissen. Er wordt niets verstuurd; één bijdrage per hoofdopdracht.
+pub const SCHEMA_V73: &str = "
+CREATE TABLE IF NOT EXISTS leerbank_bijdragen (
+    id         INTEGER PRIMARY KEY,
+    work_id    INTEGER NOT NULL UNIQUE,
+    soort      TEXT NOT NULL,
+    status     TEXT NOT NULL,
+    reden      TEXT NOT NULL DEFAULT '',
+    inhoud     TEXT NOT NULL DEFAULT 'null',
+    created_at TEXT NOT NULL
+);
+";
+
 /// Nieuwste databaseversie.
-pub const LATEST: i64 = 72;
+pub const LATEST: i64 = 73;
 
 const SCHEMA_V46: &str = "
 CREATE TABLE IF NOT EXISTS todos (
@@ -2151,6 +2165,9 @@ fn migrate_locked(conn: &Connection) -> Result<(), String> {
         add_column_once(conn, "work_items", "rated_at", "TEXT")?;
         conn.execute_batch(&format!("{SCHEMA_V72} PRAGMA user_version = 72;")).map_err(err)?;
     }
+    if version < 73 {
+        conn.execute_batch(&format!("{SCHEMA_V73} PRAGMA user_version = 73;")).map_err(err)?;
+    }
     Ok(())
 }
 
@@ -2344,6 +2361,9 @@ mod tests {
         let configs: i64 = conn.query_row("SELECT COUNT(*) FROM agent_configs", [], |r| r.get(0)).unwrap();
         let sources: i64 = conn.query_row("SELECT COUNT(*) FROM learn_sources", [], |r| r.get(0)).unwrap();
         assert_eq!((version, tasks, limit, products, configs, sources), (LATEST, 1, 5000, 0, 0, 0));
+        // V73 (leerbank): de lijst met bijdragen bestaat en is leeg na de upgrade.
+        let bijdragen: i64 = conn.query_row("SELECT COUNT(*) FROM leerbank_bijdragen", [], |r| r.get(0)).unwrap();
+        assert_eq!(bijdragen, 0);
         // V72 (leerlogboek): stappen kennen hun AI-model en opdrachten het oordeel van de gebruiker; leeg na de upgrade.
         let stamped: i64 = conn.query_row("SELECT COUNT(*) FROM work_steps WHERE provider <> '' OR model <> ''", [], |r| r.get(0)).unwrap();
         let rated: i64 = conn.query_row("SELECT COUNT(*) FROM work_items WHERE user_rating IS NOT NULL OR user_feedback <> '' OR rated_at IS NOT NULL", [], |r| r.get(0)).unwrap();

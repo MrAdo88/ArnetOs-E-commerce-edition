@@ -41,6 +41,7 @@ import type {
   BackgroundStatus,
   NewAutomation,
   WorkItem,
+  LeerbankOverzicht,
   WorkRating,
   WorkStep,
   ToolLatency,
@@ -566,6 +567,12 @@ export interface Backend {
   /** Leerlogboek (B287): jouw oordeel over een afgeronde hoofdopdracht (1 = goed, -1 = niet goed) met korte toelichting. */
   workRate(id: number, rating: number, feedback: string): Promise<WorkRating>;
   workRating(id: number): Promise<WorkRating | null>;
+  /** Leerbank deel B stap 1 (B290): alleen lokaal; er wordt niets verstuurd. */
+  leerbankOverzicht(): Promise<LeerbankOverzicht>;
+  /** Afgeronde opdrachten opschonen en klaarzetten. [klaar, afgekeurd door het filter]. */
+  leerbankKlaarzetten(): Promise<[number, number]>;
+  leerbankWeghouden(id: number): Promise<void>;
+  leerbankWissen(): Promise<number>;
   /** B230: echte duur per gereedschap (P50/P95). */
   toolLatency(): Promise<ToolLatency[]>;
   /** B234: één register van al het gereedschap. */
@@ -1266,6 +1273,10 @@ export const tauriBackend: Backend = {
   workTrainingExport: () => invoke("work_training_export"),
   workRate: (id, rating, feedback) => invoke("work_rate", { id, rating, feedback }),
   workRating: (id) => invoke("work_rating", { id }),
+  leerbankOverzicht: () => invoke("leerbank_overzicht"),
+  leerbankKlaarzetten: () => invoke("leerbank_klaarzetten"),
+  leerbankWeghouden: (id) => invoke("leerbank_weghouden", { id }),
+  leerbankWissen: () => invoke("leerbank_wissen"),
   toolLatency: () => invoke("tool_latency"),
   toolRegistry: () => invoke("tool_registry"),
   devActivity: () => invoke("dev_activity"),

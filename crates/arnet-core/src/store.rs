@@ -97,6 +97,9 @@ pub struct Settings {
     /// ARNET-modellen fase 3: mogen afgeschermde werkverslagen van deze gebruiker in een trainingsbestand
     /// (`werkverslag::export_training`)? Standaard uit; zonder dit wordt er niets voor training klaargezet.
     pub training_toestemming: bool,
+    /// Leerbank deel B (B290): mag ARNET opgeschoonde opdrachten klaarzetten om te delen met de leerbank?
+    /// Standaard uit, en los van `training_toestemming`. In deze versie wordt er niets verstuurd.
+    pub leerbank_delen: bool,
     pub ai_rol_klein: String,
     pub ai_rol_midden: String,
     pub ai_rol_groot: String,
@@ -282,6 +285,7 @@ impl Default for Settings {
             autonomous_reasoning_local: false,
             ai_local_only: false,
             training_toestemming: false,
+            leerbank_delen: false,
             ai_rol_klein: String::new(),
             ai_rol_midden: String::new(),
             ai_rol_groot: String::new(),
@@ -586,6 +590,7 @@ impl Settings {
         cmp("AI-aanbieder", self.ai_provider.clone(), new.ai_provider.clone());
         cmp("AI-model", self.ai_model.clone(), new.ai_model.clone());
         cmp("Opdrachten gebruiken voor training van ARNET-modellen", onoff(self.training_toestemming), onoff(new.training_toestemming));
+        cmp("Bijdragen aan de leerbank (opgeschoond klaarzetten)", onoff(self.leerbank_delen), onoff(new.leerbank_delen));
         cmp("Model voor rol klein", self.ai_rol_klein.clone(), new.ai_rol_klein.clone());
         cmp("Model voor rol midden", self.ai_rol_midden.clone(), new.ai_rol_midden.clone());
         cmp("Model voor rol groot", self.ai_rol_groot.clone(), new.ai_rol_groot.clone());
