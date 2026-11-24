@@ -3244,7 +3244,7 @@ html[dir="rtl"] .section-title, html[dir="rtl"] .nav-label { letter-spacing: 0; 
 .rail-aria-slot:empty { display: none; }
 .rail-aria-slot .aria-avatar { margin: 0; height: 100%; }
 .rail-aria-slot .aria-2d5 { height: 100%; width: auto !important; max-width: none !important; border-radius: 0; background: transparent; -webkit-mask-image: radial-gradient(70% 78% at 50% 45%, #000 62%, transparent 100%); mask-image: radial-gradient(70% 78% at 50% 45%, #000 62%, transparent 100%); }
-.rail-aria-slot .aria-3d-stage { height: 100%; width: 146px; max-width: none; border-radius: 0; background: transparent; -webkit-mask-image: radial-gradient(76% 84% at 50% 46%, #000 66%, transparent 100%); mask-image: radial-gradient(76% 84% at 50% 46%, #000 66%, transparent 100%); }
+.rail-aria-slot .aria-3d-stage { height: 100%; width: 196px; max-width: none; border-radius: 0; background: transparent; -webkit-mask-image: radial-gradient(78% 86% at 52% 46%, #000 68%, transparent 100%); mask-image: radial-gradient(78% 86% at 52% 46%, #000 68%, transparent 100%); }
 .rail-profile:has(.rail-aria-slot .aria-2d5) .rail-portrait,
 .rail-profile:has(.rail-aria-slot .aria-3d-stage) .rail-portrait { display: none; }
 .aria-3d-stage { position: relative; width: 240px; max-width: 100%; aspect-ratio: 3 / 4; border-radius: 16px; overflow: hidden; background: radial-gradient(75% 75% at 50% 38%, rgba(86, 48, 168, 0.35), #090e20); flex: none; }
@@ -3254,6 +3254,7 @@ html[dir="rtl"] .section-title, html[dir="rtl"] .nav-label { letter-spacing: 0; 
 .aria-3d-stage .v3d, .aria-3d-stage .v3d canvas { width: 100% !important; height: 100% !important; display: block; }
 .aria-3d-fallback { display: flex; align-items: center; justify-content: center; }
 .aria-3d-fallback img { width: 100%; height: 100%; object-fit: cover; }
+.aria-3d-fallback-note { position: absolute; left: 8px; right: 8px; bottom: 8px; padding: 4px 8px; border-radius: 8px; background: rgba(9, 10, 12, 0.84); border: 1px solid rgba(248, 113, 113, 0.45); color: #fecaca; font-size: 11px; line-height: 1.3; text-align: center; }
 .aria-2d5-meter { position: absolute; left: 8px; top: 8px; padding: 2px 8px; border-radius: 999px; background: rgba(4, 8, 20, 0.72); color: #dbeafe; font-size: 11.5px; font-variant-numeric: tabular-nums; }
 .aria-2d5-preview { display: flex; gap: 14px; flex-wrap: wrap; align-items: flex-start; margin: 8px 0 12px; }
 .aria-2d5-preview-side { flex: 1 1 220px; min-width: 0; }
@@ -3976,7 +3977,7 @@ html[data-kleur="licht"] .rt-code { background: rgba(15, 23, 42, 0.06); }
    knoppen blijven zichtbaar en het gesprek krijgt ongeveer het dubbele. Gemeten in de echte app op 1440×900. */
 @media (max-height: 820px) {
   .rail-voice .aria-avatar { display: none; }
-  .rail-profile, .rail-portrait { height: 134px; }
+  .rail-profile, .rail-portrait { height: 168px; }
   .rail-voice .kitt-house { height: 24px; min-height: 0; }
   .shell.with-rail > .rail .rail-scroll, .rail.drawer .rail-scroll { min-height: 252px; }
 }
@@ -4144,12 +4145,12 @@ html[data-beweging="uit"] .vviz-bar { transition: none; }
 
 /* B263 (founder: "te chaotisch, maak dit schoon en strak"): rustige rechterbalk.
    Compacte kop met ARIA, één rij pictogramknoppen, de nieuwe stem-visualizer, het neurale web en het team. */
-.rail .rail-profile { height: 150px; border-radius: 16px; border: 1px solid rgba(var(--violet-rgb), 0.25); background: radial-gradient(80% 120% at 85% 40%, rgba(var(--violet-rgb), 0.35), transparent 70%), linear-gradient(180deg, rgba(255, 255, 255, 0.03), rgba(255, 255, 255, 0)); --aria-w: 118px; }
-.rail .rail-portrait { height: 150px; right: 0; }
-.rail .rail-ctrls { position: absolute; left: 14px; right: auto; top: auto; bottom: 12px; flex-direction: row; gap: 6px; }
+.rail .rail-profile { height: 228px; border-radius: 16px; border: 1px solid rgba(var(--violet-rgb), 0.25); background: radial-gradient(80% 120% at 85% 40%, rgba(var(--violet-rgb), 0.35), transparent 70%), linear-gradient(180deg, rgba(255, 255, 255, 0.03), rgba(255, 255, 255, 0)); --aria-w: 168px; }
+.rail .rail-portrait { height: 228px; right: 0; }
+.rail .rail-ctrls { position: absolute; left: 14px; right: auto; top: auto; bottom: 12px; flex-direction: row; gap: 6px; z-index: 2; }
 .rail .rail-ctrls button { width: 32px; height: 32px; padding: 0; justify-content: center; border-radius: 10px; background: rgba(255, 255, 255, 0.05); }
 .rail .rail-ctrls button:hover, .rail .rail-ctrls button[aria-expanded="true"] { border-color: var(--act); color: var(--act); }
-.rail .rail-id { top: 14px; left: 14px; }
+.rail .rail-id { top: 14px; left: 14px; z-index: 2; }
 .rail-neural { border-radius: 16px; overflow: hidden; }
 .rail-neural .nw.compact { min-height: 0; height: 300px; padding: 8px; border-radius: 16px; }
 .rail-neural .nw.compact .nw-head { padding: 2px 4px 6px; gap: 8px; }
