@@ -2759,6 +2759,50 @@ describe("Command Center", () => {
     expect((await backend.agentSettings("finance")).stored.config.kennis_van).toEqual([]);
   });
 
+  it("Regel die verandert (ARNET-modellen fase 5): officiële bron en datum verplicht, verlopen zichtbaar, opnieuw nakijken", async () => {
+    const backend = createMockBackend();
+    render(<App backend={backend} />);
+    await screen.findByText("Systeemstatus");
+    nav("Agents");
+    fireEvent.click(await screen.findByRole("button", { name: "Instellingen Marketing" }));
+    const p = within(await screen.findByRole("region", { name: "Instellingen Marketing" }));
+    fireEvent.click(await p.findByRole("tab", { name: "Geheugen" }));
+    fireEvent.change(await p.findByLabelText("Titel kennis"), { target: { value: "Retourbeleid voorbeeldplatform" } });
+    fireEvent.change(p.getByLabelText("Inhoud kennis"), { target: { value: "Voorbeeldregel voor de test" } });
+    fireEvent.click(p.getByLabelText(/Dit is een regel die verandert/));
+    expect(p.getByText(/Zonder nagekeken regel antwoorden agents over deze onderwerpen niet uit zichzelf/)).toBeTruthy();
+    // Zonder officiële bron geweigerd, met dezelfde melding als de kern.
+    fireEvent.change(p.getByLabelText("Bron"), { target: { value: "van horen zeggen" } });
+    fireEvent.click(p.getByRole("button", { name: "Toevoegen" }));
+    expect(await p.findByText(/officiële bron nodig/)).toBeTruthy();
+    fireEvent.change(p.getByLabelText("Bron"), { target: { value: "https://voorbeeld.nl/retourbeleid" } });
+    fireEvent.click(p.getByRole("button", { name: "Toevoegen" }));
+    expect(await p.findByText(/"Retourbeleid voorbeeldplatform" vastgelegd/)).toBeTruthy();
+    expect(await p.findByText("Regel die verandert")).toBeTruthy();
+    expect(p.getByText(/bron: https:\/\/voorbeeld\.nl\/retourbeleid · bron nagekeken op \d{4}-\d{2}-\d{2}/)).toBeTruthy();
+    expect(p.queryByText("Verlopen: kijk de bron na")).toBeNull();
+    // Lang geleden nagekeken: zichtbaar verlopen; "nagekeken, klopt nog" zet de datum op vandaag.
+    const regel = (await backend.memoryList("marketing")).find((m) => m.title === "Retourbeleid voorbeeldplatform")!;
+    await backend.memoryUpdate(regel.id, { agent_id: regel.agent_id, kind: "feit", project: "", title: regel.title, content: regel.content, source: regel.source, checked_at: "2026-01-05" });
+    cleanup();
+    render(<App backend={backend} />);
+    await screen.findByText("Systeemstatus");
+    nav("Agents");
+    fireEvent.click(await screen.findByRole("button", { name: "Instellingen Marketing" }));
+    const q = within(await screen.findByRole("region", { name: "Instellingen Marketing" }));
+    fireEvent.click(await q.findByRole("tab", { name: "Geheugen" }));
+    expect(await q.findByText("Verlopen: kijk de bron na")).toBeTruthy();
+    expect(q.getByText(/agents gebruiken deze regel niet meer als feit/)).toBeTruthy();
+    fireEvent.click(q.getByRole("button", { name: "Bron nagekeken, klopt nog" }));
+    expect(await q.findByText(/staat weer als nagekeken op vandaag/)).toBeTruthy();
+    await waitFor(() => expect(q.queryByText("Verlopen: kijk de bron na")).toBeNull());
+    // Gewone kennis is geen regel; een regel moet een feit zijn en de datum mag niet in de toekomst liggen.
+    const gewoon = await backend.memoryAdd({ agent_id: "marketing", kind: "feit", project: "", title: "Doelgroep", content: "Ondernemers", source: "" });
+    await expect(backend.memoryMarkChecked(gewoon.id)).rejects.toMatch(/geen regel/);
+    await expect(backend.memoryAdd({ agent_id: null, kind: "les", project: "", title: "x", content: "y", source: "https://voorbeeld.nl/x", checked_at: "2026-01-05" })).rejects.toMatch(/soort feit/);
+    await expect(backend.memoryAdd({ agent_id: null, kind: "feit", project: "", title: "x", content: "y", source: "https://voorbeeld.nl/x", checked_at: "2999-01-01" })).rejects.toMatch(/toekomst/);
+  });
+
   it("Geheugen en evaluaties: les goedkeuren, sleutel geweigerd, testronde met score", async () => {
     const backend = createMockBackend();
     // Een afgeronde werkstroom stelt een les voor die nog niet meetelt

@@ -756,7 +756,7 @@ pub fn approve_lesson(conn: &Connection, paths: &Paths, id: i64) -> Result<Lesso
     let m = geheugen::add(
         conn,
         paths,
-        &NewMemory { agent_id: Some(l.agent_id.clone()), kind: "les".into(), project: String::new(), title: l.title.clone(), content, source: format!("Learning Studio, bron #{}: {} ({})", s.id, s.title, s.origin) },
+        &NewMemory { agent_id: Some(l.agent_id.clone()), kind: "les".into(), project: String::new(), title: l.title.clone(), content, source: format!("Learning Studio, bron #{}: {} ({})", s.id, s.title, s.origin), checked_at: None },
     )?;
     conn.execute("UPDATE learn_lessons SET status = 'goedgekeurd', memory_id = ?1 WHERE id = ?2", params![m.id, id]).map_err(err)?;
     lesson(conn, id)

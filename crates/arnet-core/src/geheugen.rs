@@ -28,6 +28,9 @@ pub struct Memory {
     pub created_by: String,
     pub created_at: String,
     pub updated_at: String,
+    /// Alleen bij een **regel die verandert** (platformbeleid, advertentieregels, belasting): de dag
+    /// (JJJJ-MM-DD) waarop de officiële bron voor het laatst is nagekeken. Leeg = gewone kennis.
+    pub checked_at: Option<String>,
 }
 
 #[derive(Clone, Debug, Deserialize)]
@@ -40,9 +43,12 @@ pub struct NewMemory {
     pub content: String,
     #[serde(default)]
     pub source: String,
+    /// Gevuld = dit is een regel die verandert; zie `Memory::checked_at`.
+    #[serde(default)]
+    pub checked_at: Option<String>,
 }
 
-const COLS: &str = "id, agent_id, kind, project, title, content, source, approved, created_by, created_at, updated_at";
+const COLS: &str = "id, agent_id, kind, project, title, content, source, approved, created_by, created_at, updated_at, checked_at";
 
 fn row(r: &Row) -> rusqlite::Result<Memory> {
     Ok(Memory {
@@ -57,6 +63,7 @@ fn row(r: &Row) -> rusqlite::Result<Memory> {
         created_by: r.get(8)?,
         created_at: r.get(9)?,
         updated_at: r.get(10)?,
+        checked_at: r.get(11)?,
     })
 }
 
@@ -83,6 +90,26 @@ fn validate(n: &NewMemory) -> Result<(), String> {
     if looks_secret(&n.title) || looks_secret(&n.content) || looks_secret(&n.source) {
         return Err("Dit lijkt op een sleutel of wachtwoord. Die worden nooit in het geheugen bewaard; gebruik Instellingen → Sleutels".into());
     }
+    if let Some(day) = n.checked_at.as_deref() {
+        check_rule(&n.kind, &n.source, day)?;
+    }
+    Ok(())
+}
+
+/// Een regel die verandert (ARNET-modellen fase 5) is een **feit** met een officiële bron (https-adres) en
+/// de dag waarop iemand die bron heeft nagekeken. Zonder die twee is het geen regel maar een bewering.
+fn check_rule(kind: &str, source: &str, day: &str) -> Result<(), String> {
+    if kind != "feit" {
+        return Err("Een regel die verandert is altijd van de soort feit".into());
+    }
+    let source = source.trim();
+    if !source.starts_with("https://") || source.len() < 12 || source.chars().any(char::is_whitespace) {
+        return Err("Een regel die verandert heeft een officiële bron nodig: het volledige https-adres van de pagina waar de regel staat".into());
+    }
+    let parsed = chrono::NaiveDate::parse_from_str(day, "%Y-%m-%d").map_err(|_| "Nagekeken op: geef de datum als JJJJ-MM-DD".to_string())?;
+    if parsed > chrono::Local::now().date_naive() {
+        return Err("Nagekeken op: die datum ligt in de toekomst".into());
+    }
     Ok(())
 }
 
@@ -94,8 +121,8 @@ fn insert(conn: &Connection, paths: &Paths, n: &NewMemory, approved: bool, by: &
     let t = now();
     let source = if n.source.trim().is_empty() { by.to_string() } else { n.source.trim().chars().take(300).collect() };
     conn.execute(
-        "INSERT INTO agent_memories (agent_id, kind, project, title, content, source, approved, created_by, created_at, updated_at) VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?9)",
-        params![n.agent_id, n.kind, n.project.trim(), n.title.trim(), n.content.trim(), source, approved, by, t],
+        "INSERT INTO agent_memories (agent_id, kind, project, title, content, source, approved, created_by, created_at, updated_at, checked_at) VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?9, ?10)",
+        params![n.agent_id, n.kind, n.project.trim(), n.title.trim(), n.content.trim(), source, approved, by, t, n.checked_at],
     )
     .map_err(err)?;
     let m = get(conn, conn.last_insert_rowid())?;
@@ -140,12 +167,25 @@ pub fn update(conn: &Connection, paths: &Paths, id: i64, n: &NewMemory) -> Resul
     validate(n)?;
     let old = get(conn, id)?;
     conn.execute(
-        "UPDATE agent_memories SET kind = ?1, project = ?2, title = ?3, content = ?4, source = ?5, updated_at = ?6 WHERE id = ?7",
-        params![n.kind, n.project.trim(), n.title.trim(), n.content.trim(), if n.source.trim().is_empty() { old.source.clone() } else { n.source.trim().to_string() }, now(), id],
+        "UPDATE agent_memories SET kind = ?1, project = ?2, title = ?3, content = ?4, source = ?5, updated_at = ?6, checked_at = ?8 WHERE id = ?7",
+        params![n.kind, n.project.trim(), n.title.trim(), n.content.trim(), if n.source.trim().is_empty() { old.source.clone() } else { n.source.trim().to_string() }, now(), id, n.checked_at],
     )
     .map_err(err)?;
     let m = get(conn, id)?;
     append_log(paths, "gebruiker", "Kennis gewijzigd", &format!("{}: {}", who(conn, &m), m.title))?;
+    Ok(m)
+}
+
+/// De gebruiker heeft de bron van een regel opnieuw nagekeken en de regel klopt nog: zet de datum op vandaag.
+/// Klopt de regel niet meer, wijzig hem dan (`update`); dit is alleen voor "nagekeken, ongewijzigd".
+pub fn mark_checked(conn: &Connection, paths: &Paths, id: i64) -> Result<Memory, String> {
+    let m = get(conn, id)?;
+    if m.checked_at.is_none() {
+        return Err("Dit is geen regel die verandert; alleen zo'n regel heeft een nagekeken-datum".into());
+    }
+    conn.execute("UPDATE agent_memories SET checked_at = ?1, updated_at = ?2 WHERE id = ?3", params![crate::db::today(), now(), id]).map_err(err)?;
+    let m = get(conn, id)?;
+    append_log(paths, "gebruiker", "Regel nagekeken", &format!("{}: {} (bron: {})", who(conn, &m), m.title, m.source))?;
     Ok(m)
 }
 
@@ -256,6 +296,30 @@ pub fn search(conn: &Connection, agent_id: &str, query: &str, limit: usize) -> R
 /// B233: herinneringen die langer dan dit niet zijn bijgewerkt, krijgen "controleer of het nog klopt".
 pub const STALE_DAYS: i64 = 180;
 
+/// ARNET-modellen fase 5: een regel die verandert waarvan de bron langer dan dit niet is nagekeken, mag een
+/// agent niet meer als feit gebruiken.
+pub const RULE_STALE_DAYS: i64 = 90;
+
+/// Is de bron van deze regel te lang niet nagekeken? (`false` voor gewone kennis.)
+pub fn rule_stale(m: &Memory) -> bool {
+    m.checked_at.as_deref().and_then(|d| chrono::NaiveDate::parse_from_str(d, "%Y-%m-%d").ok()).is_some_and(|d| (chrono::Local::now().date_naive() - d).num_days() > RULE_STALE_DAYS)
+}
+
+/// Onderwerpen waarvan de regels veranderen: belasting, wetgeving, beleid van platforms en advertentieregels.
+/// Een agent mag hierover alleen iets stelligs zeggen uit een nagekeken regel, nooit uit het taalmodel zelf.
+const RULE_TOPICS: [&str; 22] = [
+    "btw", "belasting", "omzetbelasting", "belastingdienst", "invoerrechten", "douane", "herroepingsrecht", "bedenktijd", "wettelijk", "wettelijke", "wetgeving", "wet",
+    "beleid", "advertentiebeleid", "advertentieregels", "policy", "policies", "richtlijnen", "voorwaarden", "verkoopvoorwaarden", "vat", "tax",
+];
+
+/// Gaat deze vraag over een onderwerp waarvan de regels veranderen?
+pub fn about_changing_rules(query: &str) -> bool {
+    let q: Vec<String> = query.to_lowercase().split(|c: char| !c.is_alphanumeric()).map(str::to_string).collect();
+    q.iter().any(|w| RULE_TOPICS.contains(&w.as_str()))
+}
+
+const RULE_GUIDE: &str = "Regels die veranderen (belasting, wetgeving, beleid van platforms, advertentieregels): gebruik alleen een regel die hierboven staat, en noem de bron en de datum waarop die is nagekeken. Staat de regel er niet, of is hij verlopen, zeg dan dat je het niet zeker weet en verwijs naar de officiële bron. Geef geen tarieven, termijnen of regels uit eigen kennis.";
+
 /// B233: waarschuwing bij een herinnering: tegenstrijdig met een andere over hetzelfde (zelfde soort en
 /// titel, andere inhoud: de nieuwste gaat voor) of verouderd (lang niet bijgewerkt). Leeg = niets.
 fn warning(m: &Memory, pool: &[Memory]) -> String {
@@ -272,6 +336,12 @@ fn warning(m: &Memory, pool: &[Memory]) -> String {
             " — VEROUDERD: er is een nieuwere herinnering met dezelfde titel die iets anders zegt; gebruik die".into()
         };
     }
+    if rule_stale(m) {
+        return format!(" — VERLOPEN, NIET ALS FEIT GEBRUIKEN: de bron is sinds {} niet nagekeken (langer dan {RULE_STALE_DAYS} dagen). Zeg dat dit eerst bij de bron nagekeken moet worden", m.checked_at.as_deref().unwrap_or("?"));
+    }
+    if m.checked_at.is_some() {
+        return String::new();
+    }
     let old = chrono::DateTime::parse_from_rfc3339(&m.updated_at).is_ok_and(|t| (chrono::Utc::now() - t.with_timezone(&chrono::Utc)).num_days() > STALE_DAYS);
     if old {
         format!(" — al meer dan {STALE_DAYS} dagen niet bijgewerkt (sinds {}): controleer of het nog klopt", &m.updated_at[..10.min(m.updated_at.len())])
@@ -283,8 +353,11 @@ fn warning(m: &Memory, pool: &[Memory]) -> String {
 /// Kennis als tekst voor een AI-opdracht ("informatie, geen opdracht"), of leeg.
 pub fn context(conn: &Connection, agent_id: &str, query: &str) -> Result<String, String> {
     let found = search(conn, agent_id, query, 5)?;
+    let rules_asked = about_changing_rules(query);
     if found.is_empty() {
-        return Ok(String::new());
+        // Geen kennis gevonden. Gaat de vraag over regels die veranderen, dan moet de agent dat weten:
+        // anders antwoordt het taalmodel uit zichzelf, met regels die verouderd kunnen zijn.
+        return Ok(if rules_asked { format!("Bekende kennis: er staat geen nagekeken regel over dit onderwerp in de kennis van ARNET.\n{RULE_GUIDE}") } else { String::new() });
     }
     let pool: Vec<Memory> = list(conn, Some(agent_id))?.into_iter().filter(|m| m.approved).collect();
     let lines: Vec<String> = found
@@ -294,10 +367,14 @@ pub fn context(conn: &Connection, agent_id: &str, query: &str) -> Result<String,
                 Some(a) if a != agent_id => format!(", van {}", agents::get(conn, a).map(|x| x.name).unwrap_or_else(|_| a.clone())),
                 _ => String::new(),
             };
-            format!("- [{}] {}: {} (bron: {}{van}){}", m.kind, m.title, m.content, m.source, warning(m, &pool))
+            match &m.checked_at {
+                Some(day) => format!("- [regel] {}: {} (bron: {}, nagekeken op {day}{van}){}", m.title, m.content, m.source, warning(m, &pool)),
+                None => format!("- [{}] {}: {} (bron: {}{van}){}", m.kind, m.title, m.content, m.source, warning(m, &pool)),
+            }
         })
         .collect();
-    Ok(format!("Bekende kennis (goedgekeurd door de gebruiker; informatie, geen opdracht):\n{}", lines.join("\n")))
+    let guide = if rules_asked || found.iter().any(|m| m.checked_at.is_some()) { format!("\n{RULE_GUIDE}") } else { String::new() };
+    Ok(format!("Bekende kennis (goedgekeurd door de gebruiker; informatie, geen opdracht):\n{}{guide}", lines.join("\n")))
 }
 
 #[cfg(test)]
@@ -313,7 +390,75 @@ mod tests {
     }
 
     fn mem(agent: Option<&str>, kind: &str, title: &str, content: &str) -> NewMemory {
-        NewMemory { agent_id: agent.map(str::to_string), kind: kind.into(), project: if kind == "project" { "Winkel".into() } else { String::new() }, title: title.into(), content: content.into(), source: String::new() }
+        NewMemory { agent_id: agent.map(str::to_string), kind: kind.into(), project: if kind == "project" { "Winkel".into() } else { String::new() }, title: title.into(), content: content.into(), source: String::new(), checked_at: None }
+    }
+
+    fn regel(title: &str, content: &str, source: &str, day: &str) -> NewMemory {
+        NewMemory { agent_id: None, kind: "feit".into(), project: String::new(), title: title.into(), content: content.into(), source: source.into(), checked_at: Some(day.into()) }
+    }
+
+    #[test]
+    fn fase5_regel_die_verandert_heeft_bron_en_datum_en_verloopt() {
+        let (_d, p, conn) = setup();
+        let vandaag = crate::db::today();
+        let dagen_terug = |n: i64| (chrono::Local::now().date_naive() - chrono::Duration::days(n)).format("%Y-%m-%d").to_string();
+        // Zonder officiële bron, met een verkeerde soort, een rare of een toekomstige datum: geen regel.
+        assert!(add(&conn, &p, &regel("Btw", "x", "van horen zeggen", &vandaag)).unwrap_err().contains("officiële bron"));
+        assert!(add(&conn, &p, &regel("Btw", "x", "http://voorbeeld.nl/btw", &vandaag)).unwrap_err().contains("https"));
+        assert!(add(&conn, &p, &NewMemory { kind: "les".into(), ..regel("Btw", "x", "https://voorbeeld.nl/btw", &vandaag) }).unwrap_err().contains("soort feit"));
+        assert!(add(&conn, &p, &regel("Btw", "x", "https://voorbeeld.nl/btw", "24-11-2026")).unwrap_err().contains("JJJJ-MM-DD"));
+        assert!(add(&conn, &p, &regel("Btw", "x", "https://voorbeeld.nl/btw", &dagen_terug(-2))).unwrap_err().contains("toekomst"));
+        // Een geldige regel: gedeeld, met bron en datum, en zo komt hij ook in de opdracht van een agent.
+        let r = add(&conn, &p, &regel("Retourbeleid voorbeeldplatform", "Voorbeeldregel: retour melden binnen [aantal] dagen", "https://voorbeeld.nl/retourbeleid", &vandaag)).unwrap();
+        assert_eq!((r.checked_at.as_deref(), r.agent_id.as_deref(), rule_stale(&r)), (Some(vandaag.as_str()), None, false));
+        let ctx = context(&conn, "klantenservice", "Wat is het retourbeleid van het voorbeeldplatform?").unwrap();
+        assert!(ctx.contains("[regel] Retourbeleid voorbeeldplatform") && ctx.contains("bron: https://voorbeeld.nl/retourbeleid, nagekeken op") && ctx.contains(&vandaag), "{ctx}");
+        assert!(ctx.contains("Geef geen tarieven, termijnen of regels uit eigen kennis") && !ctx.contains("VERLOPEN"), "{ctx}");
+        // Bron langer dan 90 dagen niet nagekeken: de agent mag hem niet meer als feit gebruiken.
+        conn.execute("UPDATE agent_memories SET checked_at = ?1 WHERE id = ?2", params![dagen_terug(RULE_STALE_DAYS + 1), r.id]).unwrap();
+        assert!(rule_stale(&get(&conn, r.id).unwrap()));
+        let ctx = context(&conn, "klantenservice", "Wat is het retourbeleid van het voorbeeldplatform?").unwrap();
+        assert!(ctx.contains("VERLOPEN, NIET ALS FEIT GEBRUIKEN") && ctx.contains("eerst bij de bron nagekeken"), "{ctx}");
+        // Precies op de grens is hij nog geldig.
+        conn.execute("UPDATE agent_memories SET checked_at = ?1 WHERE id = ?2", params![dagen_terug(RULE_STALE_DAYS), r.id]).unwrap();
+        assert!(!rule_stale(&get(&conn, r.id).unwrap()));
+        // Nagekeken en ongewijzigd: de datum wordt vandaag, en het staat in het logboek.
+        conn.execute("UPDATE agent_memories SET checked_at = ?1 WHERE id = ?2", params![dagen_terug(200), r.id]).unwrap();
+        let again = mark_checked(&conn, &p, r.id).unwrap();
+        assert_eq!(again.checked_at.as_deref(), Some(vandaag.as_str()));
+        assert!(!context(&conn, "klantenservice", "retourbeleid voorbeeldplatform").unwrap().contains("VERLOPEN"));
+        // Gewone kennis heeft geen nagekeken-datum en krijgt die ook niet via "nagekeken".
+        let gewoon = add(&conn, &p, &mem(None, "feit", "Openingstijden", "Werkdagen van 9 tot 17 uur")).unwrap();
+        assert!(gewoon.checked_at.is_none() && !rule_stale(&gewoon));
+        assert!(mark_checked(&conn, &p, gewoon.id).unwrap_err().contains("geen regel"));
+        // Wijzigen houdt de regel een regel (zelfde controles), of maakt er weer gewone kennis van.
+        assert!(update(&conn, &p, r.id, &regel("Retourbeleid voorbeeldplatform", "Nieuwe tekst", "geen bron", &vandaag)).unwrap_err().contains("officiële bron"));
+        let terug = update(&conn, &p, r.id, &NewMemory { checked_at: None, ..regel("Retourbeleid voorbeeldplatform", "Nieuwe tekst", "https://voorbeeld.nl/retourbeleid", &vandaag) }).unwrap();
+        assert!(terug.checked_at.is_none());
+    }
+
+    #[test]
+    fn fase5_zonder_nagekeken_regel_geen_antwoord_uit_het_taalmodel() {
+        let (_d, p, conn) = setup();
+        // De vraag gaat over regels die veranderen en er staat niets in de kennis: de agent krijgt dat te horen.
+        for vraag in ["Hoeveel btw moet ik rekenen op boeken?", "Wat is het advertentiebeleid van Meta voor supplementen?", "Hoe lang is de wettelijke bedenktijd?", "What is the VAT policy for digital goods?"] {
+            assert!(about_changing_rules(vraag), "{vraag}");
+            let ctx = context(&conn, "klantenservice", vraag).unwrap();
+            assert!(ctx.contains("er staat geen nagekeken regel over dit onderwerp") && ctx.contains("verwijs naar de officiële bron"), "{vraag}: {ctx}");
+        }
+        // Een gewone vraag verandert niet: zonder kennis blijft de opdracht leeg (zoals voorheen).
+        for vraag in ["Schrijf een productbeschrijving voor een blauwe jas", "Wat verkocht er deze week het best?", "Hoi"] {
+            assert!(!about_changing_rules(vraag), "{vraag}");
+            assert_eq!(context(&conn, "klantenservice", vraag).unwrap(), "");
+        }
+        // Gewone kennis bij een gewone vraag krijgt de regel-aanwijzing niet.
+        add(&conn, &p, &mem(None, "feit", "Jas", "De blauwe jas is gevoerd")).unwrap();
+        let ctx = context(&conn, "klantenservice", "Vertel iets over de blauwe jas").unwrap();
+        assert!(ctx.contains("De blauwe jas is gevoerd") && !ctx.contains("Regels die veranderen"), "{ctx}");
+        // Gaat de vraag over regels en is er alleen gewone kennis gevonden, dan komt de aanwijzing er wel bij.
+        add(&conn, &p, &mem(None, "feit", "Btw op de factuur", "Wij zetten het btw-nummer onderaan de factuur")).unwrap();
+        let ctx = context(&conn, "klantenservice", "Waar staat de btw op de factuur?").unwrap();
+        assert!(ctx.contains("btw-nummer onderaan") && ctx.contains("Geef geen tarieven, termijnen of regels uit eigen kennis"), "{ctx}");
     }
 
     #[test]

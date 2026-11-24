@@ -731,6 +731,12 @@ fn memory_update(id: i64, memory: geheugen::NewMemory) -> Result<geheugen::Memor
     geheugen::update(&conn()?, &paths()?, id, &memory)
 }
 
+/// ARNET-modellen fase 5: de bron van een regel is opnieuw nagekeken en de regel klopt nog.
+#[tauri::command]
+fn memory_mark_checked(id: i64) -> Result<geheugen::Memory, String> {
+    geheugen::mark_checked(&conn()?, &paths()?, id)
+}
+
 #[tauri::command]
 fn memory_approve(id: i64) -> Result<geheugen::Memory, String> {
     geheugen::approve(&conn()?, &paths()?, id)
@@ -2927,6 +2933,7 @@ pub fn run() {
             memory_add,
             memory_update,
             memory_approve,
+            memory_mark_checked,
             memory_delete,
             memory_overview,
             memory_export,
