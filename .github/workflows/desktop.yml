@@ -825,6 +825,15 @@ jobs:
             niet door een mens op een echte Windows-computer of Mac, en nog niet met een echt AI-model dat meekijkt.
             Linux werkt alleen met X11, niet met Wayland.
 
+            v0.24.37: herstel van het automatisch bijwerken op de Mac. Sinds v0.24.35 kregen Mac- en Linux-gebruikers
+            geen automatische update meer: door de nieuwe 3D-avatars (MicroDucks) waren de updatebestanden te groot
+            geworden voor het updatekanaal. De avatars nemen nu veel minder ruimte in (de app is ongeveer 25 MB kleiner
+            per systeem) en zien er precies hetzelfde uit. Sta je op een Mac of Linux nog op v0.24.34: daar zitten
+            bedienen en meekijken op de Mac (v0.24.36) en de avatars (v0.24.35) nu ook in. Krijg je deze versie op
+            Linux niet vanzelf aangeboden, download dan de installer met de hand; de Linux-versie zat al dicht tegen de
+            grens en dat lossen we apart op. Getest: de avatars zijn byte voor byte gelijk aan de oorspronkelijke
+            modellen en verschijnen in de app in een browser; nog niet door een mens op Windows, Mac of Linux.
+
             **Let op:** de app is nog niet ondertekend. Windows toont "Onbekende uitgever"
             (kies *Meer info* → *Toch uitvoeren*); macOS zegt "onbekende ontwikkelaar"
             (klik met rechts op de app → *Open*). Linux: `.deb` (Ubuntu/Debian) of `.AppImage`.
