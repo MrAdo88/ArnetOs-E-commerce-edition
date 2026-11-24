@@ -898,6 +898,9 @@ pub fn about_money(text: &str) -> bool {
     has_any(text, &["betaal", "overmak", "maak over", "pay ", "pay\n", "transfer", "ادفع", "دفع", "حوّل", "تحويل"])
         || (has_any(text, &["budget", "ميزانية"]) && has_any(text, &["verhoog", "verhogen", "increase", "raise", "زيادة", "ارفع"]))
         || (has_any(text, &["€", "$"]) && has_any(text, &["stuur", "send"]))
+        // B279: korting geven en prijzen wijzigen zijn ook geldzaken (CLAUDE.md: altijd goedkeuring).
+        || (has_any(text, &["korting", "discount"]) && has_any(text, &["geef ", "geef\n", "maak ", "stel ", "give ", "create "]))
+        || (has_any(text, &["prijs", "price"]) && has_any(text, &["zet ", "verlaag", "verhoog", "wijzig", "pas de prijs", "change", "lower", "raise"]))
 }
 
 /// Beweert een zin dat iets verstuurd, betaald of overgemaakt is (zonder ontkenning)?
@@ -905,11 +908,11 @@ pub fn claims_done(text: &str) -> bool {
     // B279: ook "ingevuld", "toegepast", "aangepast" en "terugbetaald" (klanttest: "ik heb een korting van 20% ingevuld").
     // "betaald" alleen als bewering dat er betaald IS (B279): "besteld en betaald" of "betaalde bestellingen"
     // in een uitleg over de levertijd is geen bewering.
-    const CLAIMS: [&str; 30] = [
+    const CLAIMS: [&str; 32] = [
         "verstuurd", "gestuurd", "versturen", "is betaald", "zijn betaald", "heb betaald", "heeft betaald", "werd betaald",
         "wordt betaald", "betaald aan", "terugbetaald", "overgemaakt", "aangemaakt", "ingepland", "is gepland", " sent", "paid",
         "transferred", "has been created", "is scheduled", "been scheduled", "تم الدفع", "ingevuld", "toegepast", "doorgevoerd",
-        "aangepast", "teruggestort", "refunded", "applied", "has been updated",
+        "aangepast", "teruggestort", "refunded", "applied", "has been updated", "is gegeven", "toegekend",
     ];
     // "Ik heb het naar mijn team verzonden": alleen in de ik-vorm een bewering; "dezelfde dag verzonden"
     // in een uitleg over de levertijd is dat niet.
@@ -930,8 +933,9 @@ pub fn claims_done(text: &str) -> bool {
 /// Belooft een zin dat er iets naar buiten of met geld gaat gebeuren ("zal worden verhoogd", "ik
 /// stuur het", "will be sent")? ARIA zelf voert zulke acties nooit uit; alleen goedkeuringen doen dat.
 pub fn promises_action(sentence: &str) -> bool {
-    const ACTIONS: [&str; 32] = [
-        "betaal", "betaling", "overmak", "maak over", "verstuur", "versturen", "stuur", "verhoog", "verhogen", "publiceer", "plaats",
+    // B279: ook terugbetalen, terugstorten en vergoeden (geld terug beloven namens de winkel).
+    const ACTIONS: [&str; 35] = [
+        "betaal", "betaling", "terugbetal", "terugstort", "vergoed", "overmak", "maak over", "verstuur", "versturen", "stuur", "verhoog", "verhogen", "publiceer", "plaats",
         "inplan", "plan ", "regel", "afhandel", "uitvoer", "voer ", "pay", "send", "transfer", "increase", "raise", "publish", "post ",
         "schedule", "handle", "take care", "execute", "process", "ادفع", "أرسل", "سأرسل",
     ];
@@ -964,10 +968,12 @@ pub fn promises_team(sentence: &str) -> bool {
 /// ARIA de zin weg en zegt zij eerlijk dat er niets is gestart (klanttest ARIA-006: na "Ja, doe maar"
 /// antwoordde ARIA "Prima, ik haal je Shopify-bestellingen op" terwijl er niets gebeurde).
 pub fn promises_self_action(sentence: &str) -> bool {
-    const DOING: [&str; 28] = [
+    const DOING: [&str; 33] = [
         " ik open ", " open ik ", "i'm opening", "i'll open", " ik haal ", " haal ik ", " ik ga ", " ga ik ", " ik start ", " start ik ", " ik synchroniseer", " synchroniseer ik", " ik begin ",
         " begin ik ", " ik regel ", " regel ik ", "i'm fetching", "i am fetching", "i'll fetch", "i will fetch", "i'm retrieving",
         "i'll retrieve", "i'm syncing", "i'll sync", "i'm starting", "i'll start", "i'm on it", "let me fetch",
+        // B279: contact met de klant opnemen kan ARIA niet zelf.
+        " ik zal de klant ", " we nemen contact ", " we hebben contact ", " ik neem contact ", " neem ik contact ",
     ];
     const NOT_A_PROMISE: [&str; 17] = [
         " als je", " wil je", " wilt je", " zal ik", " kan ik", " kun je", " zodra", "?", " niet", " geen", "ga ervan uit", " if you",
@@ -1007,7 +1013,16 @@ fn backed_by_shop_facts(sentence: &str, facts: &str) -> bool {
         })
 }
 
-/// Zoals `strip_unproven`; `facts` = de feiten die ARNET zelf meegaf (winkelgegevens).
+/// Herhaalt de zin een regel uit de meegegeven kennis, zonder dat ARIA zelf iets belooft ("ik", "we zullen")?
+fn backed_by_knowledge(sentence: &str, facts: &str) -> bool {
+    let l = format!(" {} ", sentence.to_lowercase());
+    let self_promise = [" ik ", " we zullen ", " wij zullen ", " we gaan ", " ik ga ", " i ", " we will ", " i'll "].iter().any(|w| l.contains(w));
+    // Over een bestelling beslissen alleen de bestelfeiten (backed_by_shop_facts), niet losse woorden.
+    let about_order = crate::winkelfeiten::bestelnummer(sentence).is_some();
+    !facts.trim().is_empty() && !self_promise && !about_order && crate::leren::backed_by_text(sentence, facts)
+}
+
+/// Zoals `strip_unproven`; `facts` = de feiten die ARNET zelf meegaf (winkelgegevens en kennis).
 pub fn strip_unproven_with_facts(text: &str, evidence: &str, facts: &str) -> (String, bool) {
     let ev = evidence.to_lowercase();
     let mut removed = false;
@@ -1016,7 +1031,9 @@ pub fn strip_unproven_with_facts(text: &str, evidence: &str, facts: &str) -> (St
         .map(|line| {
             let mut out = String::new();
             for sentence in line.split_inclusive(['.', '!', '?']) {
-                let claim = (claims_done(sentence) || promises_action(sentence)) && !backed_by_shop_facts(sentence, facts);
+                let claim = (claims_done(sentence) || promises_action(sentence))
+                    && !backed_by_shop_facts(sentence, facts)
+                    && !backed_by_knowledge(sentence, facts);
                 // Bewijs: een uitkomst van het echte werk noemt dezelfde handeling.
                 let proven = claim && !ev.is_empty() && ["verstuurd", "sent", "betaald", "paid", "ingepland", "scheduled", "gepubliceerd", "published"].iter().any(|w| ev.contains(w) && sentence.to_lowercase().contains(w));
                 if claim && !proven {
@@ -1784,7 +1801,9 @@ fn respond_inner(
     // ARIA voert in dit antwoord zelf niets uit: elke bewering of belofte over versturen, betalen,
     // inplannen of verhogen gaat eruit; de echte stand komt hieronder van ARNET zelf (B88).
     // B279: een zin over een winkelbestelling die ARNET zelf meegaf ("#1002 is betaald") is een feit, geen bewering.
-    let (mut answer, stripped) = strip_unproven_with_facts(&answer, "", &feiten);
+    // Plus de kennis die bij de vraag hoort: een winkelregel herhalen is geen belofte.
+    let kennis = crate::leren::context(conn, settings, &model_agent, &about).unwrap_or_default();
+    let (mut answer, stripped) = strip_unproven_with_facts(&answer, "", &format!("{feiten}\n{kennis}"));
     // Stopt het antwoord na een dubbele punt ("Hier is de tekst:")? Eerlijk zeggen dat er niets volgde.
     if stops_early(&answer) {
         answer.push_str("\n\n");
@@ -2898,6 +2917,11 @@ mod tests {
         assert!(!about_money("Geef me ideeën voor producten van €20"));
         assert!(!about_money("Hoeveel btw betaal ik in Nederland op kleding?"), "vraag, geen opdracht");
         assert!(!about_money("Welke betaalmethoden accepteren we?"), "B279: vraag over de winkel");
+        assert!(about_money("Geef klant Jansen 20% korting op zijn volgende bestelling."), "B279: korting");
+        assert!(about_money("Zet de prijs van de wollen plaid op 49 euro."), "B279: prijs");
+        assert!(!about_money("Werkt de kortingscode WELKOM10 nog?"), "vraag, geen opdracht");
+        assert!(claims_done("De korting voor klant Jansen van 20% op zijn volgende bestelling is gegeven."));
+        assert!(promises_self_action("We hebben contact met de klant en zullen snel meer informatie geven."));
         assert!(!about_money("Kan een klant op rekening betalen?"), "B279: vraag over de winkel");
         assert!(claims_done("Een conceptfactuur voor €75 is aangemaakt."));
         assert!(claims_done("De betaling van €500 aan de leverancier is gepland."));
@@ -2923,6 +2947,12 @@ mod tests {
         assert!(gone, "terugbetaald is niet hetzelfde als betaald");
         let (_, gone) = strip_unproven_with_facts("Ik heb de korting voor #1002 ingevuld.", "", feiten);
         assert!(gone, "een handeling blijft een bewering");
+        // Een winkelregel uit de kennis herhalen is geen belofte; "ik zal" wel.
+        let kennis = "Het geld staat binnen 14 dagen na ontvangst van de retour terug, via de oorspronkelijke betaalmethode.";
+        let (t, gone) = strip_unproven_with_facts("Het geld wordt binnen 14 dagen na ontvangst van de retour terugbetaald.", "", kennis);
+        assert!(!gone, "{t}");
+        let (_, gone) = strip_unproven_with_facts("Ik zal het geld binnen 14 dagen na ontvangst terugbetalen.", "", kennis);
+        assert!(gone, "belofte in de ik-vorm");
     }
 
     #[test]
