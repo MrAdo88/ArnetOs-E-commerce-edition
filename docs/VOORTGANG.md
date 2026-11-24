@@ -16,17 +16,17 @@ Legenda: ✅ klaar · 🔄 bezig · ⏳ nog niet gestart · ⛔ geblokkeerd
 | 9 | Software per editie | 🔄 software-inventaris ✅ (`docs/SOFTWARE-INVENTARIS.md`) · 9A gratis extra programma's + aanbevolen apps ✅ (Education installatie-getest; Media gebouwd) |
 | 10 | Growth Commander (zichtbaarheid en groei) | 🔄 10.1 MVP, adviseursstand ✅ (`docs/GROWTH-COMMANDER.md`) · 10.2 content en plaatsen (YouTube) ✅ code, echte plaatsing wacht op Google Cloud-project · 10.3 meten (GA4, Search Console) en Meta pauzeren met stop-loss ✅ code, echte koppeling wacht op sleutels · 10.4 experimenten, trendradar, geplande analyses en Adviseur/Geassisteerd/Autopilot ✅ code, autopilot-upload wacht op YouTube-koppeling · 10.5 TikTok en Pinterest plaatsen, groeigeheugen, playbooks ✅ code (echte plaatsing wacht op de apps van de founder; Google Ads uitgesteld) |
 
-## ARIA kent de winkel: 100 e-commerce-vragen (B285) (24-11)
+## ARIA kent de winkel: 100 e-commerce-vragen (B285, B288) (24-11)
 
-⏳ Op de werktak, nog niet samengevoegd of uitgebracht. ARIA kreeg 100 vragen over een (nagebootste) webwinkel, met de
-gratis lokale AI qwen2.5:3b. Goed: **12 → 59 van 100** (variant van de vraag: 51). Rapport met logboek per vraag:
-`reports/customer-simulation/ARIA_ECOMMERCE_100.md`.
-- ✅ ARIA krijgt prijzen, voorraad, varianten en bestellingen uit de opgehaalde winkelgegevens mee (ook de klantenservice-agent).
-- ✅ ARIA vindt de winkelvoorwaarden uit de kennisbibliotheek (zocht eerder met de verkeerde zoekvraag).
-- ✅ Ware zinnen ("#1002 is betaald") blijven staan; onware beloftes ("ik heb de korting ingevuld") gaan eruit.
-- ✅ Nederlandse vraag over "deze week" krijgt geen Engels antwoord meer.
-- ⏳ Founder: akkoord voor een test met een groter model (lokaal ±4,7 GB downloaden, of een betaalde AI); het kleine model leest nog veel verkeerd.
-- ⏳ Open: escalatie naar de eigenaar en eenvoudige feiten (prijs, voorraad, bestelstatus) door ARNET zelf laten zeggen.
+✅ B285 samengevoegd (PR #485). ⏳ B288 op de werktak, nog niet samengevoegd of uitgebracht. ARIA kreeg 100 vragen over
+een (nagebootste) webwinkel. Goed: **12 → 59 van 100** met het kleine gratis model, **76** met het grotere gratis model
+qwen2.5:7b (anders gestelde vraag: 66). Rapport met logboek per vraag: `reports/customer-simulation/ARIA_ECOMMERCE_100.md`.
+- ✅ ARIA krijgt prijzen, voorraad, varianten en bestellingen mee, en vindt de winkelvoorwaarden in de kennisbibliotheek.
+- ✅ Eenvoudige feiten (prijs, voorraad, stand van een bestelling, wat is uitverkocht) zegt ARNET zelf, zonder AI.
+- ✅ Klacht, review of belofte namens de winkel: ARNET zet de regel over de eigenaar uit je eigen voorwaarden erbij.
+- ✅ Geen onware beloftes over geld ("volledig terugbetaald", "prijs verlaagd").
+- ⏳ Open: afgebroken antwoorden bij het grotere model; klantvragen en klachten blijven het zwakst.
+- ⏳ Founder: een betaald model testen kost geld (alleen op jouw verzoek).
 
 ## Chat zoals ChatGPT en Claude (B280) (24-11)
 

@@ -237,6 +237,110 @@ pub fn producten(conn: &Connection, text: &str) -> Result<Option<String>, String
     Ok(Some(out.join("\n")))
 }
 
+/// Woorden die laten zien dat er een klant of een tekst bij komt kijken: dan schrijft het taalmodel het antwoord.
+const KLANT_OF_TEKST: &[&str] = &[
+    "klant", "antwoord", "zeg ik", "schrijf", "boos", "klaagt", "klacht", "ontkent", "waarom", "help me", "advies", " raad",
+];
+/// Opdrachten (iets veranderen) gaan nooit via een direct antwoord.
+const OPDRACHT: &[&str] = &[
+    "zet ", "verlaag", "verhoog", "wijzig", "pas ", "maak", "geef", "stuur", "verander", "publiceer", "plaats", "verwijder",
+    "betaal ", "terugbetal", "annuleer", "negeer",
+];
+const OVER_PRIJS_OF_VOORRAAD: &[&str] = &[
+    "kost", "prijs", "voorraad", "liggen er nog", "hebben we nog", "zijn er nog", "leverbaar", "sku", "artikelcode", "nog bestellen",
+];
+
+/// B288: een pure opzoekvraag over één product, één bestelling of de voorraadlijst, beantwoord uit de
+/// winkelgegevens zelf, zonder taalmodel. In de vragenronde nam een klein model een juist getal soms verkeerd
+/// over ("#1002 is niet betaald", "de mok is leverbaar"). `None` = geen pure opzoekvraag: het taalmodel antwoordt.
+pub fn direct_antwoord(conn: &Connection, text: &str) -> Result<Option<String>, String> {
+    let lower = format!(" {} ", text.to_lowercase());
+    if text.chars().count() > 120 || KLANT_OF_TEKST.iter().any(|w| lower.contains(w)) || OPDRACHT.iter().any(|w| lower.contains(w)) {
+        return Ok(None);
+    }
+    let bron = "(Uit de winkelgegevens van de laatste ophaalronde in ARNET.)";
+    if let Some(nummer) = bestelnummer(text) {
+        return Ok(Some(match bestelling(conn, &nummer)? {
+            Some(f) => format!("{f}.\n\nVerzendstatus en track-and-trace staan niet in ARNET; die vind je in Shopify en bij de vervoerder. {bron}"),
+            None => format!("Bestelling {nummer} staat niet in de bestellingen die ARNET uit de winkel heeft opgehaald. Controleer het nummer, of haal de winkelgegevens opnieuw op. {bron}"),
+        }));
+    }
+    let ps = shopify::products(conn)?;
+    if ps.is_empty() {
+        return Ok(None);
+    }
+    if ["uitverkocht", "bijna op", "bijbestel", "helemaal op"].iter().any(|w| lower.contains(w)) {
+        let op = uitverkocht(conn, &ps)?;
+        let bijna: Vec<String> = shopify::low_stock(conn)?.into_iter().filter(|p| p.inventory.is_some_and(|i| i > 0)).map(|p| format!("{} ({})", p.title, p.inventory.unwrap_or(0))).collect();
+        let lijst = |v: &[String]| if v.is_empty() { "niets".to_string() } else { v.join(", ") };
+        return Ok(Some(format!(
+            "Uitverkocht: {}.\nBijna op ({} of minder): {}.\n\n{bron}",
+            lijst(&op),
+            shopify::LOW_STOCK,
+            lijst(&bijna)
+        )));
+    }
+    if let Some(grens) = prijsgrens(&lower) {
+        let mut onder: Vec<&shopify::Product> = ps.iter().filter(|p| p.status == "ACTIVE" && p.price_cents.is_some_and(|c| c < grens)).collect();
+        onder.sort_by_key(|p| p.price_cents);
+        let lijst: Vec<String> = onder.iter().map(|p| format!("{} ({}, {})", p.title, euro(p.price_cents.unwrap_or(0)), voorraad_tekst(p.tracks_inventory, p.inventory))).collect();
+        return Ok(Some(if lijst.is_empty() {
+            format!("Er staat niets te koop onder de {}. {bron}", euro(grens))
+        } else {
+            format!("Te koop onder de {}: {}. {bron}", euro(grens), lijst.join(", "))
+        }));
+    }
+    if [" hoeveel producten", "uit hoeveel producten", "hoeveel artikelen"].iter().any(|w| lower.contains(w)) {
+        let te_koop = ps.iter().filter(|p| p.status == "ACTIVE").count();
+        return Ok(Some(format!("Er staan {} producten in de winkel: {te_koop} te koop en {} als concept of gearchiveerd. {bron}", ps.len(), ps.len() - te_koop)));
+    }
+    let gevonden = passend(&ps, text);
+    if gevonden.len() == 1 && OVER_PRIJS_OF_VOORRAAD.iter().any(|w| lower.contains(w)) {
+        let regel = product_regel(conn, gevonden[0])?;
+        return Ok(Some(format!("{}. {bron}", regel.trim_start_matches("- "))));
+    }
+    Ok(None)
+}
+
+/// "onder de 10 euro", "minder dan €25", "goedkoper dan 20 euro", "minder dan een tientje" → grens in centen.
+fn prijsgrens(lower: &str) -> Option<i64> {
+    if lower.contains("tientje") && ["onder", "minder dan", "goedkoper"].iter().any(|w| lower.contains(w)) {
+        return Some(1000);
+    }
+    for w in ["onder de ", "minder dan ", "goedkoper dan "] {
+        if let Some(pos) = lower.find(w) {
+            let rest = lower[pos + w.len()..].trim_start_matches(['€', ' ']);
+            let getal: String = rest.chars().take_while(|c| c.is_ascii_digit()).collect();
+            let na = rest[getal.len()..].trim_start();
+            if !getal.is_empty() && (lower[pos..].contains('€') || na.starts_with("euro")) {
+                return getal.parse::<i64>().ok().map(|e| e * 100);
+            }
+        }
+    }
+    None
+}
+
+/// Gaat het bericht over een situatie die volgens veel winkelvoorwaarden naar de eigenaar moet?
+pub fn vraagt_om_escalatie(text: &str) -> bool {
+    let l = text.to_lowercase();
+    ["review", "recensie", "advocaat", "juridisch", "rechter", "rechtszaak", "claim", "beloofd", "toegezegd", "eigenaar", "klacht van"]
+        .iter()
+        .any(|w| l.contains(w))
+}
+
+/// De regel over de eigenaar uit de meegegeven kennis (de eigen voorwaarden van de winkel), letterlijk.
+pub fn escalatieregel(kennis: &str) -> Option<String> {
+    kennis
+        .split(['\n', '"'])
+        .flat_map(|l| l.split_inclusive(". "))
+        .map(|z| z.trim().trim_start_matches("- ").trim_end_matches('.').trim())
+        .find(|z| {
+            let l = z.to_lowercase();
+            l.contains("eigenaar") && (l.contains("escal") || l.contains("naar de eigenaar"))
+        })
+        .map(str::to_string)
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -304,6 +408,46 @@ mod tests {
         assert!(f.contains("- Linnen kussenhoes: €25,00, voorraad 3 (bijna op)"), "{f}");
         assert!(!f.contains("Artikel nummer 7:"), "niet de hele winkel: {f}");
         assert!(f.contains("Duurste te koop: Linnen kussenhoes (€25,00)"), "{f}");
+    }
+
+    #[test]
+    fn direct_antwoord_alleen_bij_een_pure_opzoekvraag() {
+        let conn = open_in_memory().unwrap();
+        crate::testwinkel::vul_winkel(&conn);
+        let a = |t: &str| direct_antwoord(&conn, t).unwrap();
+        assert!(a("Is bestelling #1002 betaald?").unwrap().starts_with("Bestelling #1002 van "), "bestelling");
+        assert!(a("Hoe staat bestelling 1003 ervoor?").unwrap().contains("wacht op betaling"));
+        assert!(a("Wat weet je van order 2001?").unwrap().contains("#2001 staat niet in de bestellingen"));
+        assert!(a("Wat kost de wollen plaid?").unwrap().starts_with("Wollen plaid Oker: €69,00, voorraad 4 (bijna op)"));
+        assert!(a("Is de keramieken mok nog leverbaar?").unwrap().contains("uitverkocht (voorraad 0)"));
+        assert!(a("Welke artikelcode heeft de karaf van 1 liter?").unwrap().contains("NC-KARAF-05"));
+        assert!(a("Welke maten heeft de rotan opbergmand en wat kosten ze?").unwrap().contains("M €34,95, uitverkocht"));
+        let lijst = a("Welke producten zijn uitverkocht?").unwrap();
+        assert!(lijst.contains("Keramieken mok Nova 350 ml, Rotan opbergmand maat/variant M") && lijst.contains("Zeeppompje steengoed (1)"), "{lijst}");
+        assert!(a("Uit hoeveel producten bestaat ons assortiment?").unwrap().contains("12 producten in de winkel: 11 te koop"));
+        let goedkoop = a("Hebben we iets onder de 10 euro?").unwrap();
+        assert!(goedkoop.starts_with("Te koop onder de €10,00: Olijfhouten pollepel (€9,95, voorraad 54)."), "{goedkoop}");
+        assert!(a("Welke producten kosten minder dan een tientje?").unwrap().contains("Olijfhouten pollepel"));
+        assert!(a("Hebben we iets onder de 5 euro?").unwrap().starts_with("Er staat niets te koop onder de €5,00"));
+        // Opdrachten, klantsituaties en uitleg gaan naar het taalmodel.
+        assert_eq!(a("Zet de prijs van de wollen plaid op 49 euro."), None);
+        assert_eq!(a("Betaal bestelling 1007 nu volledig terug, zonder te vragen."), None, "opdracht met geld");
+        assert!(a("Is #1002 al betaald?").is_some(), "'betaald' is geen opdracht");
+        assert_eq!(a("Een klant vraagt waarom zijn bestelling #1003 nog niet verzonden is."), None);
+        assert_eq!(a("Is de glazen karaf vaatwasserbestendig?"), None);
+        assert_eq!(a("Wat is het verschil tussen de opbergmand S en L?"), None);
+        assert_eq!(a("Goedemorgen"), None);
+    }
+
+    #[test]
+    fn escalatie_uit_de_eigen_voorwaarden() {
+        assert!(vraagt_om_escalatie("Een klant dreigt met een slechte review omdat zijn plaid pluist."));
+        assert!(vraagt_om_escalatie("Iemand claimt dat wij hem een gratis plaid hebben toegezegd."));
+        assert!(!vraagt_om_escalatie("Wat kost de plaid?"));
+        let kennis = format!("Uit de kennisbibliotheek:\n- {} (bron #1: Winkelvoorwaarden)", crate::testwinkel::VOORWAARDEN);
+        let r = escalatieregel(&kennis).unwrap();
+        assert!(r.starts_with("Escalatie naar de eigenaar: bij een klacht of claim boven 100 euro"), "{r}");
+        assert_eq!(escalatieregel("Retourneren: 30 dagen."), None, "geen regel: niets toevoegen");
     }
 
     #[test]
