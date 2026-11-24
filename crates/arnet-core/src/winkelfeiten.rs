@@ -250,7 +250,7 @@ const OVER_PRIJS_OF_VOORRAAD: &[&str] = &[
     "kost", "prijs", "voorraad", "liggen er nog", "hebben we nog", "zijn er nog", "leverbaar", "sku", "artikelcode", "nog bestellen",
 ];
 
-/// B286: een pure opzoekvraag over één product, één bestelling of de voorraadlijst, beantwoord uit de
+/// B288: een pure opzoekvraag over één product, één bestelling of de voorraadlijst, beantwoord uit de
 /// winkelgegevens zelf, zonder taalmodel. In de vragenronde nam een klein model een juist getal soms verkeerd
 /// over ("#1002 is niet betaald", "de mok is leverbaar"). `None` = geen pure opzoekvraag: het taalmodel antwoordt.
 pub fn direct_antwoord(conn: &Connection, text: &str) -> Result<Option<String>, String> {

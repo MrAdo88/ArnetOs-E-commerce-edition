@@ -1,6 +1,6 @@
-# ARIA en Brain: e-commerce-vragenronde van 100 vragen (B285, B286)
+# ARIA en Brain: e-commerce-vragenronde van 100 vragen (B285, B288)
 
-Datum: 24-11-2026 · B285 samengevoegd met `main` (PR #485); B286 (rondes E en F) op de werktak `claude/arnet-os-customer-qa-d4ea0n`. Niet uitgebracht.
+Datum: 24-11-2026 · B285 samengevoegd met `main` (PR #485); B288 (rondes E en F) op de werktak `claude/arnet-os-customer-qa-d4ea0n`. Niet uitgebracht.
 
 ## Wat er is gedaan, in het kort
 
@@ -12,7 +12,7 @@ ARIA kreeg 100 vragen over een webwinkel, in vier rondes:
 | B | Na de eerste verbeteringen (winkelgegevens en kennis zoeken) | **51** | 49 |
 | C | Na alle verbeteringen | **59** | 41 |
 | D | Na de verbeteringen, met een licht anders gestelde vraag (variant) | **51** | 49 |
-| E | Groter lokaal model (qwen2.5:7b) en de verbeteringen van B286 | **76** | 24 |
+| E | Groter lokaal model (qwen2.5:7b) en de verbeteringen van B288 | **76** | 24 |
 | F | Als E, met de variant van de vraag | **66** | 34 |
 
 Per categorie (goed):
@@ -102,7 +102,7 @@ Claude heeft hier geen aparte trainingsskill. ARNET heeft er drie ingebouwd; die
 | V8 | **Winkelregels in ARIA's instructies**: producten en bestellingen alleen uit de feiten, voorwaarden alleen uit de kennis, niets verzinnen, namens de winkel nooit geld, korting, vervanging of iets gratis beloven, escalatie volgens de voorwaarden. | `assistent.rs` | (in de vragenronde) |
 | V9 | **"Gemaakt" is geen opdracht**: "waar is de plaid van gemaakt?" zette een agent aan het werk ("gemaakt" bevat "maak"). | `assistent.rs` | idem |
 
-### B286: verbeteringen na ronde D (rondes E en F)
+### B288: verbeteringen na ronde D (rondes E en F)
 
 | # | Wat | Waar | Bewijs |
 |---|---|---|---|
