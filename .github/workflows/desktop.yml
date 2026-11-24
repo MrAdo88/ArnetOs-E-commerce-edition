@@ -813,6 +813,18 @@ jobs:
             e-commercetaken om AI-modellen eerlijk te vergelijken. Getest met tests en in de demo; nog niet met een
             echt beeldmodel of op Windows en Mac.
 
+            v0.24.35: bedienen en meekijken werken nu op Windows, Mac en Linux. Een agent kan een programma dat je
+            hebt toegestaan bedienen met muis en toetsenbord en ernaar kijken, altijd pas na jouw goedkeuring van de
+            precieze stappen of van het ene beeld; het staat standaard uit (Instellingen → Computertoegang) en ARNET
+            zelf en wachtwoordvensters worden nooit bediend of bekeken. Nieuw is de Mac. macOS vraagt daarvoor twee
+            toestemmingen: zet je de bediening aan, dan toont macOS zijn eigen vraag; geef ARNET toestemming bij
+            Systeeminstellingen → Privacy en beveiliging → Toegankelijkheid en Schermopname en start ARNET opnieuw.
+            Op de Mac betekent "ctrl" in een toetscombinatie de Command-toets. Rechtzetting bij v0.24.34: bedienen en
+            meekijken op Windows zaten al in die versie en waren toen al getest op een Windows-testmachine. Getest op
+            een virtueel Linux-scherm, een Windows-testmachine (Kladblok) en een Mac-testmachine (Teksteditor); nog
+            niet door een mens op een echte Windows-computer of Mac, en nog niet met een echt AI-model dat meekijkt.
+            Linux werkt alleen met X11, niet met Wayland.
+
             **Let op:** de app is nog niet ondertekend. Windows toont "Onbekende uitgever"
             (kies *Meer info* → *Toch uitvoeren*); macOS zegt "onbekende ontwikkelaar"
             (klik met rechts op de app → *Open*). Linux: `.deb` (Ubuntu/Debian) of `.AppImage`.
