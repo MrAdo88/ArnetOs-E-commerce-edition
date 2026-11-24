@@ -41,6 +41,7 @@ import type {
   BackgroundStatus,
   NewAutomation,
   WorkItem,
+  WorkRating,
   WorkStep,
   ToolLatency,
   ToolEntry,
@@ -562,6 +563,9 @@ export interface Backend {
   workReportExport(id: number): Promise<string>;
   /** Alle afgeronde opdrachten als trainingsbestand; alleen met toestemming bij Instellingen. [pad, aantal]. */
   workTrainingExport(): Promise<[string, number]>;
+  /** Leerlogboek (B287): jouw oordeel over een afgeronde hoofdopdracht (1 = goed, -1 = niet goed) met korte toelichting. */
+  workRate(id: number, rating: number, feedback: string): Promise<WorkRating>;
+  workRating(id: number): Promise<WorkRating | null>;
   /** B230: echte duur per gereedschap (P50/P95). */
   toolLatency(): Promise<ToolLatency[]>;
   /** B234: één register van al het gereedschap. */
@@ -1260,6 +1264,8 @@ export const tauriBackend: Backend = {
   workSteps: (id) => invoke("work_steps", { id }),
   workReportExport: (id) => invoke("work_report_export", { id }),
   workTrainingExport: () => invoke("work_training_export"),
+  workRate: (id, rating, feedback) => invoke("work_rate", { id, rating, feedback }),
+  workRating: (id) => invoke("work_rating", { id }),
   toolLatency: () => invoke("tool_latency"),
   toolRegistry: () => invoke("tool_registry"),
   devActivity: () => invoke("dev_activity"),

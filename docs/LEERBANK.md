@@ -1,0 +1,81 @@
+# Leerbank: stand, het lokale leerlogboek en het voorstel voor delen
+
+Doel van de founder: één plek waar alles wordt bewaard waarvan ARNET Brain, ARIA en de agents kunnen
+leren, zodat verbeteringen bij alle gebruikers terechtkomen.
+
+Stand (24-11-2026, B287): de leerbank bestond **deels**. Alles wat lokaal nodig is staat nu vast (deel A).
+Alles waarbij gegevens de computer verlaten (deel B) is **niet gebouwd**; onderaan staat het voorstel.
+
+## 1. Wat er al was (nagekeken in de code)
+
+| Vraag | Uitkomst | Waar |
+|---|---|---|
+| a. Wat bewaart ARNET per opdracht? | Bestaat en heeft tests: opdracht, plan (deelopdrachten), elke stap met gereedschap, invoer, uitkomst en gelukt/mislukt, resultaat en bewijs | `work_items`, `work_steps` (`db.rs` V26, `werk.rs`) |
+| | Bestaat: actielogboek (wie/wat/wanneer/waarom) als vrije tekst, niet gekoppeld aan een opdracht | `store.rs` (`actielogboek.jsonl`) |
+| | Bestaat en heeft tests: lessen, verbetervoorstellen, evaluaties, groeilessen, geheugen; per agent, zonder vaste koppeling aan één opdracht | `leren.rs`, `verbetering.rs`, `evaluatie.rs`, `growth_memory.rs`, `geheugen.rs` |
+| | Bestaat en heeft tests: verbruik per agent per dag (geen opdracht) en de laatste modelkeuze per agent (één regel, wordt overschreven) | `ai_usage`, `ai_model_choices` |
+| b. Staat alles vast om van te leren? | Vraag, plan, gereedschap, resultaat, controle en fout: ja. **Ontbrak:** het oordeel van de gebruiker, en het AI-model per stap (stond alleen als losse tekst, afgeleid van de laatste keuze per agent) | `werk.rs` |
+| c. Wat doet Supabase? | Alleen inloggen en lezen van lidmaatschappen. Er gaat verder niets van de computer naar Supabase. Back-up bestaat als versleuteld bestand op de eigen computer; synchronisatie is niet gebouwd | `account.rs`, `backup.rs` |
+| d. Gegevens van meerdere gebruikers samenbrengen? | Ontbreekt. Er is alleen de omgekeerde richting (centrale kennis naar gebruikers, offline), en die accepteert nog niets omdat er geen vertrouwde uitgever is ingesteld | `brain_shared.rs`, `brain_sync.rs` |
+| e. Toestemming en filter? | Toestemming bestaat alleen voor een **lokaal** trainingsbestand (standaard uit). Het filter haalt weg: sleutels en wachtwoorden, e-mailadressen, telefoonnummers, IBAN's en kaartnummers. **Niet:** namen, adressen en bestelnummers | `store.rs` (`training_toestemming`), `gevoelig.rs`, `werkverslag.rs` |
+
+## 2. Wat er nu bij is gekomen: het lokale leerlogboek (deel A, B287)
+
+Geen nieuwe module en geen tweede geheugen (B208): de bestaande tabellen zijn uitgebreid (database V72).
+
+- **Per stap het AI-model.** `work_steps.provider` en `work_steps.model`: de aanbieder en het model waarvan
+  het antwoord tot die stap leidde. Dit komt rechtstreeks uit de AI-aanroep zelf, niet meer uit "de laatste
+  keuze van de agent". Stappen zonder AI-antwoord (een goedkeuring, een annulering) en stappen van vóór het
+  leerlogboek hebben een leeg model.
+- **Het merk "niet voor modeltraining".** Uitvoer van elke online AI-dienst krijgt dit merk
+  (`werk::training_mark`). Alleen AI op de eigen computer (Ollama, ARNET LLM) krijgt het niet. Een eigen
+  adres telt als online dienst, omdat ARNET de voorwaarden daarvan niet kent.
+- **Het oordeel van de gebruiker.** Bij een afgeronde hoofdopdracht: goed of niet goed, met een korte
+  toelichting (`work_items.user_rating`, `user_feedback`, `rated_at`; `werk::rate`). In de app: Agents →
+  Werkstromen → de opdracht openklikken. Een nieuw oordeel vervangt het vorige; het staat in het actielogboek.
+- **Geen sleutels of wachtwoorden.** Een toelichting waarin een sleutel of wachtwoord lijkt te staan wordt
+  geweigerd. Het leerlogboek lees je via het werkverslag (`werkverslag.rs`), dat sleutels, e-mailadressen,
+  telefoonnummers, IBAN's en kaartnummers afschermt.
+- **Het trainingsbestand houdt zich eraan.** `werkverslag::export_training` slaat een opdracht over als een
+  stap het merk draagt of als onbekend is welk model het werk deed, en zegt hoeveel er zijn overgeslagen.
+
+Wat het leerlogboek per opdracht bevat (werkverslag versie 2): doel, plan, per stap het gereedschap met invoer
+en uitkomst, gelukt of mislukt, aanbieder, model en merk; het resultaat en bewijs; de controle; het oordeel en
+de toelichting van de gebruiker; en of de opdracht geschikt is voor training, met de reden als dat niet zo is.
+
+Eerlijk over de grenzen:
+- De ruwe werkgegevens in de lokale database zijn niet opgeschoond; het afschermen gebeurt bij het lezen via
+  het werkverslag.
+- Verbruik (tokens, kosten) staat nog per agent per dag, niet per opdracht.
+- Namen, adressen en bestelnummers worden nog niet herkend. Voor lokaal gebruik is dat geen probleem; vóór
+  delen moet dat er wel zijn (zie deel B).
+
+## 3. Voorstel voor deel B (niet gebouwd; elk punt vraagt apart akkoord)
+
+Uitgangspunten: budget nul, niets naar Supabase zonder uitdrukkelijk akkoord, en het privégeheugen van een
+gebruiker (winkel, voorkeuren, gesprekken) verlaat de computer nooit via de leerbank.
+
+1. **Toestemming en opschonen (eerst, en alleen lokaal).**
+   - Een aparte instelling "Bijdragen aan de leerbank", standaard uit, los van de bestaande toestemming voor
+     het lokale trainingsbestand.
+   - Een scherm "Dit wordt gedeeld": de gebruiker ziet per bijdrage de opgeschoonde tekst vóór verzending,
+     kan één bijdrage weghouden, de toestemming intrekken en om wissen vragen.
+   - Het filter uitbreiden met namen, adressen, bestelnummers en betaalgegevens. Namen en adressen zijn niet
+     met een vast patroon te vangen. Voorstel: wat ARNET lokaal al kent (klanten, relaties, de eigen winkel)
+     letterlijk wegstrepen, plus patronen voor postcodes en bestelnummers, en in twijfel de bijdrage **niet**
+     versturen. Geen AI-dienst gebruiken om op te schonen: dan zou de tekst alsnog de computer verlaten.
+   - Alleen wat geschikt is: geen uitvoer met het merk "niet voor modeltraining" als trainingsmateriaal; die
+     kan hooguit als vraag (zonder het antwoord) dienen.
+2. **De centrale laag in het bestaande Supabase-project.** Eerst alleen het ontwerp op papier:
+   - Tabellen: `leerbank_bijdragen` (id, eigenaar, versie van de app, soort, opgeschoonde inhoud, model,
+     aanbieder, merk, oordeel, tijdstip) en `leerbank_verzoeken` (wissen).
+   - Toegangsregels: een gebruiker mag alleen eigen rijen toevoegen, zien en wissen; alleen de founder leest
+     het geheel. Nooit schrijven met een beheersleutel vanuit de app.
+   - De grenzen van het huidige abonnement (opslag, aantal verzoeken, pauzeren bij inactiviteit) zoek ik op
+     en leg ik voor; ik heb ze nu niet nagekeken en noem daarom geen getallen.
+3. **Versturen.** Kleine pakketten met een eigen sleutel per bijdrage, zodat dezelfde bijdrage nooit twee keer
+   aankomt; na een fout later opnieuw; getest tegen de testserver, niet tegen het echte Supabase.
+4. **Gebruiken.** Een export naar nieuwe vragen voor de vragenronde, en een dataset-bestand voor later
+   bijtrainen. Bijtrainen zelf start niet zonder apart akkoord.
+
+Volgorde die ik voorstel: 1 (helemaal lokaal, geen risico) → ontwerp van 2 laten zien → pas dan 2 en 3 bouwen → 4.

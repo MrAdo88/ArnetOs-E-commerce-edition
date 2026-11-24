@@ -21,7 +21,7 @@ use serde::Serialize;
 use serde_json::Value;
 use std::path::PathBuf;
 
-pub const VERSIE: u32 = 1;
+pub const VERSIE: u32 = 2;
 /// Wat er wel en niet is afgeschermd; staat in elk verslag, zodat niemand meer aanneemt dan waar is.
 pub const AFGESCHERMD: &str = "sleutels en wachtwoorden, e-mailadressen, telefoonnummers, IBAN's, kaartnummers en de eigen gebruikersmap; namen en adressen van mensen NIET";
 const EINDE: [&str; 3] = [werk::COMPLETED, werk::FAILED, werk::CANCELLED];
@@ -35,6 +35,11 @@ pub struct Stap {
     pub invoer: Option<String>,
     pub uitkomst: String,
     pub gelukt: bool,
+    /// Leerlogboek (B287): de aanbieder en het model waarvan het antwoord tot deze stap leidde (leeg: geen of onbekend).
+    pub aanbieder: String,
+    pub model: String,
+    /// "niet voor modeltraining" bij uitvoer van een betaalde, gesloten online dienst.
+    pub merk: Option<&'static str>,
 }
 
 #[derive(Clone, Debug, Serialize, PartialEq)]
@@ -53,6 +58,9 @@ pub struct Opdracht {
     pub goedkeuring: Option<i64>,
     pub resultaat: Option<String>,
     pub bewijs: Vec<String>,
+    /// Het oordeel van de gebruiker over de hele opdracht (alleen bij de hoofdopdracht): 1 = goed, -1 = niet goed.
+    pub oordeel: Option<i64>,
+    pub toelichting: Option<String>,
     pub stappen: Vec<Stap>,
 }
 
@@ -66,6 +74,11 @@ pub struct Verslag {
     pub bijgewerkt: String,
     /// Alleen waar als de gebruiker dat bij Instellingen heeft aangezet.
     pub training_toegestaan: bool,
+    /// Leerlogboek (B287): mag dit verslag gebruikt worden om een model te trainen, los van de toestemming?
+    /// Alleen als van elk AI-antwoord het model bekend is en geen ervan van een betaalde, gesloten dienst kwam.
+    pub geschikt_voor_training: bool,
+    /// Waarom niet (leeg als het wel mag).
+    pub waarom_niet: String,
     pub afgeschermd: &'static str,
     /// Welk gereedschap gebruikt is, in volgorde van eerste gebruik.
     pub gereedschap: Vec<String>,
@@ -100,8 +113,19 @@ fn opdracht(conn: &Connection, w: &WorkItem, sleutels: &[String], thuis: Option<
     let s = |t: &str| schoon(t, sleutels, thuis);
     let stappen = werk::steps(conn, w.id)?
         .into_iter()
-        .map(|x| Stap { tijd: x.at, soort: x.kind, gereedschap: x.tool, invoer: x.input.as_deref().map(s), uitkomst: s(&x.output), gelukt: x.ok })
+        .map(|x| Stap {
+            tijd: x.at,
+            soort: x.kind,
+            gereedschap: x.tool,
+            invoer: x.input.as_deref().map(s),
+            uitkomst: s(&x.output),
+            gelukt: x.ok,
+            merk: werk::training_mark(&x.provider),
+            aanbieder: x.provider,
+            model: x.model,
+        })
         .collect();
+    let oordeel = werk::rating(conn, w.id)?;
     Ok(Opdracht {
         id: w.id,
         hoort_bij: w.parent_id,
@@ -116,6 +140,8 @@ fn opdracht(conn: &Connection, w: &WorkItem, sleutels: &[String], thuis: Option<
         goedkeuring: w.approval_id,
         resultaat: w.result.as_deref().map(s),
         bewijs: w.evidence.iter().map(|e| s(e)).collect(),
+        oordeel: oordeel.as_ref().map(|o| o.rating),
+        toelichting: oordeel.as_ref().filter(|o| !o.feedback.is_empty()).map(|o| s(&o.feedback)),
         stappen,
     })
 }
@@ -149,7 +175,24 @@ pub fn build(conn: &Connection, settings: &Settings, id: i64, sleutels: &[String
             gereedschap.push(t);
         }
     }
+    // B287: geschikt voor training alleen als bekend is welk model elk antwoord gaf, en geen ervan gesloten is.
+    let stappen = || opdrachten.iter().flat_map(|o| &o.stappen);
+    let gesloten: Vec<&str> = {
+        let mut v: Vec<&str> = stappen().filter(|s| s.merk.is_some()).map(|s| s.aanbieder.as_str()).collect();
+        v.sort_unstable();
+        v.dedup();
+        v
+    };
+    let waarom_niet = if !gesloten.is_empty() {
+        format!("{}: uitvoer van een betaalde, gesloten AI-dienst ({})", werk::NO_TRAINING, gesloten.join(", "))
+    } else if !stappen().any(|s| !s.aanbieder.is_empty()) {
+        "onbekend welk AI-model het werk deed (opdracht van vóór het leerlogboek, of zonder AI-antwoord)".to_string()
+    } else {
+        String::new()
+    };
     Ok(Verslag {
+        geschikt_voor_training: waarom_niet.is_empty(),
+        waarom_niet,
         versie: VERSIE,
         id: root_id,
         doel: schoon(&root.title, sleutels, thuis),
@@ -204,18 +247,28 @@ pub fn export_training(conn: &Connection, paths: &Paths, settings: &Settings) ->
     let (sleutels, thuis) = (crate::gevoelig::sleutels(), thuis());
     let mut lines = String::new();
     let mut n = 0;
+    let mut overgeslagen = 0;
     for (id, _) in roots.iter().filter(|(_, state)| EINDE.contains(&state.as_str())) {
         let v = build(conn, settings, *id, &sleutels, thuis.as_deref())?;
+        // B287: uitvoer van een betaalde, gesloten dienst en opdrachten zonder bekend model gaan niet mee.
+        if !v.geschikt_voor_training {
+            overgeslagen += 1;
+            continue;
+        }
         lines.push_str(&serde_json::to_string(&v).map_err(|e| e.to_string())?);
         lines.push('\n');
         n += 1;
     }
     if n == 0 {
-        return Err("Er zijn nog geen afgeronde opdrachten om te exporteren".into());
+        return Err(if overgeslagen == 0 {
+            "Er zijn nog geen afgeronde opdrachten om te exporteren".to_string()
+        } else {
+            format!("Geen opdrachten om te exporteren: {overgeslagen} afgeronde opdracht(en) zijn gemaakt met een betaalde, gesloten AI-dienst ({}) of met een onbekend model, en gaan daarom niet mee. Opdrachten met AI op deze computer (Ollama) kunnen wel", werk::NO_TRAINING)
+        });
     }
     let path = dir(paths).join("training.jsonl");
     write(&path, &lines)?;
-    append_log(paths, "Gebruiker", "Trainingsbestand geëxporteerd", &format!("{n} afgeronde opdracht(en); bestand in de map werkverslagen, blijft op deze computer"))?;
+    append_log(paths, "Gebruiker", "Trainingsbestand geëxporteerd", &format!("{n} afgeronde opdracht(en); {overgeslagen} overgeslagen (betaalde, gesloten AI-dienst of onbekend model); bestand in de map werkverslagen, blijft op deze computer"))?;
     Ok((path, n))
 }
 
@@ -310,9 +363,38 @@ mod tests {
         assert!(export_training(&conn, &p, &aan).unwrap_err().contains("nog geen afgeronde"));
         // Afgerond: precies één regel per afgeronde hoofdopdracht; lopend werk doet niet mee.
         conn.execute("UPDATE work_items SET state = 'COMPLETED' WHERE id = ?1", [started.root.id]).unwrap();
+        // B287: zolang onbekend is welk model het werk deed gaat de opdracht niet mee, met een eerlijke melding.
+        let onbekend = build(&conn, &aan, started.root.id, &[], None).unwrap();
+        assert!(!onbekend.geschikt_voor_training && onbekend.waarom_niet.contains("onbekend welk AI-model"), "{}", onbekend.waarom_niet);
+        assert!(export_training(&conn, &p, &aan).unwrap_err().contains("1 afgeronde opdracht(en)"));
+        assert!(!dir(&p).join("training.jsonl").exists());
+        // Gemaakt met AI op deze computer: gaat mee, en het verslag zegt per stap welk model het deed.
+        let model = |root: i64, provider: &str, naam: &str| {
+            conn.execute("UPDATE work_steps SET provider = ?2, model = ?3 WHERE kind = 'gereedschap' AND item_id IN (SELECT id FROM work_items WHERE id = ?1 OR root_id = ?1)", params![root, provider, naam]).unwrap();
+        };
+        model(started.root.id, "ollama", "qwen2.5:7b");
+        let lokaal = build(&conn, &aan, started.root.id, &[], None).unwrap();
+        assert!(lokaal.geschikt_voor_training && lokaal.waarom_niet.is_empty());
+        let stap = lokaal.opdrachten.iter().flat_map(|o| &o.stappen).find(|x| x.soort == "gereedschap").unwrap();
+        assert_eq!((stap.aanbieder.as_str(), stap.model.as_str(), stap.merk), ("ollama", "qwen2.5:7b", None));
+        // Gemaakt met een betaalde, gesloten dienst: krijgt het merk en gaat nooit mee, ook niet met toestemming.
+        let gesloten = keten(&conn, &p);
+        conn.execute("UPDATE work_items SET state = 'COMPLETED' WHERE id = ?1", [gesloten.root.id]).unwrap();
+        model(gesloten.root.id, "anthropic", "claude-opus-5-5");
+        let v = build(&conn, &aan, gesloten.root.id, &[], None).unwrap();
+        assert!(!v.geschikt_voor_training && v.waarom_niet.contains("niet voor modeltraining") && v.waarom_niet.contains("anthropic"), "{}", v.waarom_niet);
+        assert!(v.opdrachten.iter().flat_map(|o| &o.stappen).any(|x| x.merk == Some("niet voor modeltraining")));
+        // Het oordeel van de gebruiker staat in het verslag, afgeschermd.
+        crate::werk::rate(&conn, &p, started.root.id, -1, "Prijs klopte niet, mail jan@voorbeeld.nl").unwrap();
+        let met_oordeel = build(&conn, &aan, started.root.id, &[], None).unwrap();
+        assert_eq!(met_oordeel.opdrachten[0].oordeel, Some(-1));
+        let toelichting = met_oordeel.opdrachten[0].toelichting.clone().unwrap();
+        assert!(toelichting.contains("Prijs klopte niet") && !toelichting.contains("jan@voorbeeld.nl"), "{toelichting}");
+        assert!(met_oordeel.opdrachten[1..].iter().all(|o| o.oordeel.is_none()));
         let lopend = keten(&conn, &p);
         let (file, n) = export_training(&conn, &p, &aan).unwrap();
         assert_eq!(n, 1);
+        assert!(std::fs::read_to_string(p.data_dir.join("actielogboek.jsonl")).unwrap().contains("1 overgeslagen"));
         let lines: Vec<String> = std::fs::read_to_string(&file).unwrap().lines().map(str::to_string).collect();
         assert_eq!(lines.len(), 1);
         let v: Value = serde_json::from_str(&lines[0]).unwrap();
