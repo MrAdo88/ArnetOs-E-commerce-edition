@@ -5,6 +5,9 @@ import { avatarFor, avatarMotion, type AgentStatus } from "../lib/avatars";
 import { getAvatarPreset } from "../lib/avatarCatalog";
 import { AvatarPortrait } from "./AvatarPortrait";
 import { Avatar3DView } from "./Avatar3DView";
+import { MicroDuckView } from "./MicroDuckView";
+import { hasMicroDuck } from "../lib/microduck/microducks";
+import { microDuckSupported } from "../lib/microduck/stage";
 import type { WorkItem } from "../lib/types";
 
 export type AgentState = AgentStatus;
@@ -107,12 +110,16 @@ export function AgentAvatar({ agentId, avatarId, status, size = 40, animated, cl
   const preset = getAvatarPreset(avatarId);
   const motion = avatarMotion(status);
   const moving = (animated ?? true) && weergave.avatar_motion && weergave.motion;
+  // De 13 bedrijfsagents zijn MicroDucks (live 3D). Een zelf gekozen preset gaat voor.
+  const [duckFailed, setDuckFailed] = useState(false);
+  const duck = !preset && !duckFailed && hasMicroDuck(agentId) && microDuckSupported();
 
   useEffect(() => (ref.current ? watch(ref.current) : undefined), []);
 
   const style = {
     width: size,
     height: size,
+    ...(duck ? { "--av-duck-a": asset.hue[0], "--av-duck-b": asset.hue[1] } : {}),
     "--av-phase": `-${asset.phase}s`,
     "--av-period": `${asset.period}s`,
   } as React.CSSProperties;
@@ -120,7 +127,7 @@ export function AgentAvatar({ agentId, avatarId, status, size = 40, animated, cl
   return (
     <span
       ref={ref}
-      className={`agent-avatar motion-${motion}${moving ? "" : " still"}${className ? ` ${className}` : ""}`}
+      className={`agent-avatar motion-${motion}${moving ? "" : " still"}${duck ? " is-duck" : ""}${className ? ` ${className}` : ""}`}
       style={style}
       data-agent={agentId}
       data-motion={motion}
@@ -132,6 +139,8 @@ export function AgentAvatar({ agentId, avatarId, status, size = 40, animated, cl
       <span className="av-face">
         {preset ? (
           size >= 140 ? <Avatar3DView avatarId={preset.id} size={size} status={motion} animated={moving} custom={weergave.avatar_custom?.[agentId]} /> : <AvatarPortrait avatarId={preset.id} size={size} custom={weergave.avatar_custom?.[agentId]} />
+        ) : duck ? (
+          <MicroDuckView agentId={agentId} size={size} motion={motion} animated={moving} phase={asset.phase} onError={() => setDuckFailed(true)} />
         ) : asset.file && !failed ? (
           <img src={`${import.meta.env.BASE_URL}agents/${asset.file}`} alt="" draggable={false} onError={() => setFailed(true)} />
         ) : (

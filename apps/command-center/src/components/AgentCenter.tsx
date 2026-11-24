@@ -284,7 +284,7 @@ export function AgentCenter({ agents, states, work }: { agents: Agent[]; states:
           return (
             <div key={l.id} role="listitem" className={`ac-row${paused ? " paused" : ""}`} aria-label={l.name}>
               <button type="button" className="ac-who" aria-label={`${l.name}: ${STATE_LABEL[st]}`} title="Agentpagina: taken en logboek" onClick={() => navigate("workspace", l.id)}>
-                <AgentAvatar agentId={l.id} avatarId={l.avatar} status={st} size={44} />
+                <AgentAvatar agentId={l.id} avatarId={l.avatar} status={st} size={128} />
                 <span className="ac-name">
                   <b>{l.name}</b>
                   <span>{l.role}</span>
