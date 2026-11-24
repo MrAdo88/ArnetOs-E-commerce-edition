@@ -53,6 +53,8 @@ Legenda: ✅ klaar · 🔄 bezig · ⏳ nog niet gestart · ⛔ geblokkeerd
 - Fase 5 (B276): regels die veranderen (belasting, wetgeving, platformbeleid, advertentieregels) als kennis met een
   officiële bron en een nagekeken-datum; na 90 dagen verlopen. Agents antwoorden over die onderwerpen niet uit het
   taalmodel. Er zijn geen regels meegeleverd. Getest in de kern en met schermtests; niet in de echte app.
+- Fase 5 vervolg (B277): startset van vier regels (btw-tarieven, wettelijke bedenktijd, retourtermijn bij bol, beoordeling
+  van advertenties bij Meta), gelezen bij de officiële bron op 24-11. Komt als voorstel; telt pas mee na goedkeuring.
 
 ## Universal Agent Workspace: sessies (B263) (23-11)
 

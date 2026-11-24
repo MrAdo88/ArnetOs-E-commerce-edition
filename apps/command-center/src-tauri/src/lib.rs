@@ -737,6 +737,13 @@ fn memory_mark_checked(id: i64) -> Result<geheugen::Memory, String> {
     geheugen::mark_checked(&conn()?, &paths()?, id)
 }
 
+/// ARNET-modellen fase 5: de meegeleverde startset regels als voorstel klaarzetten (niets telt mee tot de
+/// gebruiker een regel goedkeurt). Geeft (voorgesteld, overgeslagen).
+#[tauri::command]
+fn memory_propose_startset() -> Result<(usize, usize), String> {
+    geheugen::propose_startset(&conn()?, &paths()?)
+}
+
 #[tauri::command]
 fn memory_approve(id: i64) -> Result<geheugen::Memory, String> {
     geheugen::approve(&conn()?, &paths()?, id)
@@ -2934,6 +2941,7 @@ pub fn run() {
             memory_update,
             memory_approve,
             memory_mark_checked,
+            memory_propose_startset,
             memory_delete,
             memory_overview,
             memory_export,
