@@ -813,7 +813,7 @@ jobs:
             e-commercetaken om AI-modellen eerlijk te vergelijken. Getest met tests en in de demo; nog niet met een
             echt beeldmodel of op Windows en Mac.
 
-            v0.24.35: bedienen en meekijken werken nu op Windows, Mac en Linux. Een agent kan een programma dat je
+            v0.24.36: bedienen en meekijken werken nu op Windows, Mac en Linux. Een agent kan een programma dat je
             hebt toegestaan bedienen met muis en toetsenbord en ernaar kijken, altijd pas na jouw goedkeuring van de
             precieze stappen of van het ene beeld; het staat standaard uit (Instellingen → Computertoegang) en ARNET
             zelf en wachtwoordvensters worden nooit bediend of bekeken. Nieuw is de Mac. macOS vraagt daarvoor twee

@@ -167,7 +167,7 @@ fn computer_control_state(enabled: bool) -> ComputerControl {
 pub fn computer_control(on: bool) -> Result<ComputerControl, String> {
     if on {
         computer_control_support()?;
-        // B276: op de Mac eerst de twee toestemmingen van macOS. Ontbreken ze, dan toont macOS zijn eigen
+        // B277: op de Mac eerst de twee toestemmingen van macOS. Ontbreken ze, dan toont macOS zijn eigen
         // vraag en blijft de bediening uit tot de gebruiker ze heeft gegeven.
         #[cfg(target_os = "macos")]
         if let Err(e) = arnet_scherm::macos::beschikbaar() {

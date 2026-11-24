@@ -556,3 +556,29 @@ export const NOT_READ = "—";
 export function readOrDash(read: boolean, text: () => string): string {
   return read ? text() : NOT_READ;
 }
+
+/** ARNET-modellen fase 5 (zelfde als geheugen.rs): na zoveel dagen zonder nakijken mag een regel niet meer als feit gelden. */
+export const RULE_STALE_DAYS = 90;
+
+/** Vandaag als JJJJ-MM-DD in lokale tijd (zoals db::today). */
+export function localDay(d: Date = new Date()): string {
+  return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, "0")}-${String(d.getDate()).padStart(2, "0")}`;
+}
+
+/** Is de bron van deze regel te lang niet nagekeken? Leeg of ongeldig = geen regel, dus niet verlopen. */
+export function ruleStale(checkedAt: string | null | undefined, today: string = localDay()): boolean {
+  if (!checkedAt || !/^\d{4}-\d{2}-\d{2}$/.test(checkedAt)) return false;
+  const days = Math.round((Date.parse(`${today}T00:00:00Z`) - Date.parse(`${checkedAt}T00:00:00Z`)) / 86_400_000);
+  return days > RULE_STALE_DAYS;
+}
+
+/** Controle van een regel die verandert, zelfde meldingen als geheugen::check_rule. Geeft de fout of null. */
+export function ruleError(kind: string, source: string, checkedAt: string, today: string = localDay()): string | null {
+  if (kind !== "feit") return "Een regel die verandert is altijd van de soort feit";
+  const src = source.trim();
+  if (!src.startsWith("https://") || src.length < 12 || /\s/.test(src))
+    return "Een regel die verandert heeft een officiële bron nodig: het volledige https-adres van de pagina waar de regel staat";
+  if (!/^\d{4}-\d{2}-\d{2}$/.test(checkedAt) || Number.isNaN(Date.parse(`${checkedAt}T00:00:00Z`))) return "Nagekeken op: geef de datum als JJJJ-MM-DD";
+  if (checkedAt > today) return "Nagekeken op: die datum ligt in de toekomst";
+  return null;
+}

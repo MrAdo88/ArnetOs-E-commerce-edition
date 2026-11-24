@@ -1,4 +1,4 @@
-# Echte proef van muis, toetsenbord en schermbeeld op een Windows-machine (B275) en een Mac (B276).
+# Echte proef van muis, toetsenbord en schermbeeld op een Windows-machine (B275) en een Mac (B277).
 # Draait met de hand, en vanzelf bij een PR die crates/arnet-scherm wijzigt (anders niet: Windows telt
 # dubbel in Actions-minuten). Bouwt alleen dat kleine onderdeel, niet de hele app.
 name: Bediening echt (Windows)
@@ -53,7 +53,7 @@ jobs:
           if-no-files-found: warn
           retention-days: 7
 
-  # macOS (B276): nooit vanzelf, alleen met de hand (kosten). Zelfde macOS als de bouw van de app.
+  # macOS (B277): nooit vanzelf, alleen met de hand (kosten). Zelfde macOS als de bouw van de app.
   macos:
     if: github.event_name == 'workflow_dispatch' && inputs.systeem == 'macos'
     name: Teksteditor bedienen en bekijken op macOS
