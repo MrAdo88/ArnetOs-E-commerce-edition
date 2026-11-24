@@ -1,7 +1,20 @@
 # Leerbank: ontwerp van de centrale laag in Supabase
 
-Status: **alleen een ontwerp** (24-11-2026, B290). Er is niets aangemaakt in Supabase en de app verstuurt
-niets. Bouwen vraagt apart akkoord van de founder, per stap.
+Status (24-11-2026): **de tabel en de toegangsregels zijn aangemaakt** in het project `arnet-os`, na het
+akkoord van de founder ("Akkoord op alles", na de vraag om akkoord op het ontwerp en op het aanmaken van de
+tabel). Migratie `20261124211336 leerbank_bijdragen`. De tabel is leeg en **de app verstuurt nog niets**:
+versturen (punt 5) en gebruiken (punt 6) zijn niet gebouwd en vragen apart akkoord.
+
+Nagekeken na het aanmaken:
+- de beveiligingscontrole van Supabase geeft geen meldingen;
+- in een proef die niets achterlaat (teruggedraaide transactie): een bijdrage op naam van een ander wordt
+  geweigerd, niet ingelogd lezen wordt geweigerd, wijzigen wordt geweigerd, een ongeldige soort wordt geweigerd;
+- **niet getest:** een echte bijdrage van een echt account en de daggrens in de praktijk. In het project
+  bestaat nog geen enkel account.
+
+Eén aanscherping ten opzichte van het ontwerp hieronder: de database zet het tijdstip van een bijdrage zelf
+(in dezelfde controle als de daggrens), zodat de daggrens niet te omzeilen is met een oude datum. De
+daggrens is "50 in de laatste 24 uur".
 
 Hoort bij [`docs/LEERBANK.md`](LEERBANK.md). Wat hieronder "bijdrage" heet, is de opgeschoonde tekst uit de
 lijst "klaar om te delen" op de computer van de gebruiker (deel B, stap 1).

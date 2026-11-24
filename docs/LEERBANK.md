@@ -83,7 +83,8 @@ Eerlijk over de grenzen van dit filter:
 ## 3. Voorstel voor de rest van deel B (niet gebouwd; elk punt vraagt apart akkoord)
 
 Het uitgewerkte ontwerp van de centrale laag (tabel, toegangsregels, grenzen van het abonnement) staat in
-[`docs/LEERBANK-SUPABASE.md`](LEERBANK-SUPABASE.md).
+[`docs/LEERBANK-SUPABASE.md`](LEERBANK-SUPABASE.md). De tabel en de toegangsregels zijn daar inmiddels aangemaakt (leeg); de app
+verstuurt nog niets.
 
 Uitgangspunten: budget nul, niets naar Supabase zonder uitdrukkelijk akkoord, en het privégeheugen van een
 gebruiker (winkel, voorkeuren, gesprekken) verlaat de computer nooit via de leerbank.
