@@ -22,14 +22,14 @@ export function Sessions({ embedded = false }: { embedded?: boolean } = {}) {
   const [query, setQuery] = useState("");
   const [archived, setArchived] = useState(false);
   const [list, setList] = useState<AssistantConversation[]>([]);
-  // B282: terug naar de chat = de sessie die open stond, niet een lege nieuwe.
+  // B283: terug naar de chat = de sessie die open stond, niet een lege nieuwe.
   const [selected, setSelected] = useState<number | null>(lastSession);
   useEffect(() => setLastSession(selected), [selected, setLastSession]);
   const [newAgent, setNewAgent] = useState("aria");
   const [view, setView] = useState<AssistantView | null>(null);
   const [renaming, setRenaming] = useState<{ id: number; title: string } | null>(null);
   const [confirmDelete, setConfirmDelete] = useState<number | null>(null);
-  // B282: per sessie één knop met drie puntjes; de handelingen klappen daaronder open.
+  // B283: per sessie één knop met drie puntjes; de handelingen klappen daaronder open.
   const [menuFor, setMenuFor] = useState<number | null>(null);
   useEffect(() => {
     if (menuFor === null) return;

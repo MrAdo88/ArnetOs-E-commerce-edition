@@ -1,4 +1,4 @@
-// B283: "Wat ARIA voor je heeft" in de rechterbalk: kaarten met echte uitkomsten, bladeren met pijltjes.
+// B284: "Wat ARIA voor je heeft" in de rechterbalk: kaarten met echte uitkomsten, bladeren met pijltjes.
 import { afterEach, describe, expect, it } from "vitest";
 import { cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import { App } from "../App";
@@ -10,7 +10,7 @@ afterEach(() => cleanup());
 
 const wx = (omschrijving: string, regenkans: number | null = 10): AriaWeather => ({ plaats: "Utrecht", land: "NL", dag: 0, datum: "2026-11-24", temp_nu: 9, temp_min: 6, temp_max: 11, regenkans, omschrijving, bron: "Open-Meteo", bron_url: "https://open-meteo.com", opgehaald: "2026-11-24T10:00:00Z" });
 
-describe("ARIA-uitvoer in de balk (B283)", () => {
+describe("ARIA-uitvoer in de balk (B284)", () => {
   it("kiest het weerbeeld uit de echte omschrijving", () => {
     expect(skyOf(wx("helder"))).toBe("zon");
     expect(skyOf(wx("bewolkt"))).toBe("wolk");

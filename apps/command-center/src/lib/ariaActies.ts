@@ -137,7 +137,7 @@ export interface AriaResult {
   form?: { label: string; form: number };
   /** B134: een plan dat pas na "Plan uitvoeren" gebeurt (elke stap met de gewone controles). */
   plan?: AriaStep[];
-  /** B283: het echte weer en nieuws, voor de kaarten van de ARIA-uitvoer in de balk. */
+  /** B284: het echte weer en nieuws, voor de kaarten van de ARIA-uitvoer in de balk. */
   weather?: AriaWeather;
   news?: AriaNews;
 }
@@ -737,7 +737,7 @@ function manage(body: string, text: string, targets: AriaTargets, ctx: AriaConte
   return null;
 }
 
-/** Bekende websites bij naam (B281): "ga naar google". Alleen openen; inloggen en verder doen blijft bij jou. */
+/** Bekende websites bij naam (B282): "ga naar google". Alleen openen; inloggen en verder doen blijft bij jou. */
 const KNOWN_SITES: Record<string, [string, string]> = {
   google: ["https://www.google.com", "Google"],
   gmail: ["https://mail.google.com", "Gmail"],
@@ -766,7 +766,7 @@ function googleStep(clause: string): AriaStep | null {
   return { type: "openUrl", url: `https://www.google.com/search?q=${encodeURIComponent(q)}`, host: "www.google.com" };
 }
 
-/** Een website uit de zin (B281): "open de browser", "ga naar google", "open bol.com"; uitgevoerd als `openUrl` (één uitvoerder). */
+/** Een website uit de zin (B282): "open de browser", "ga naar google", "open bol.com"; uitgevoerd als `openUrl` (één uitvoerder). */
 const HOME = "https://www.google.com";
 function webStep(t: string, raw: string): AriaStep | null {
   // Dezelfde grenzen als `openUrlStep` (B277): alleen http(s), geen test- of eigen-netwerkadressen.

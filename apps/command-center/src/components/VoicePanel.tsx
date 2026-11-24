@@ -426,7 +426,7 @@ export function VoicePanel({
     }, GESPREK_GAP_MS);
     return () => clearTimeout(id);
   }, [gesprek, state, ready]);
-  // B279: de microfoonknop in het invoervak van de chat zet hetzelfde gesprek aan of uit.
+  // B280: de microfoonknop in het invoervak van de chat zet hetzelfde gesprek aan of uit.
   const { mic, reportMic } = useApp();
   const micSeen = useRef(mic.request);
   useEffect(() => {

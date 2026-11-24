@@ -94,7 +94,7 @@ interface Slide {
 }
 
 /**
- * ARIA-uitvoer in de rechterbalk (B283): wat ARIA voor je heeft, als kaarten om doorheen te bladeren (pijltjes, vegen of
+ * ARIA-uitvoer in de rechterbalk (B284): wat ARIA voor je heeft, als kaarten om doorheen te bladeren (pijltjes, vegen of
  * pijltoetsen). Weer, nieuws en zoekresultaten die ARIA net ophaalde, het kladblok met haar taken, links en documenten.
  * Alleen echte gegevens (werk.rs, de ARNET-map, uitkomsten uit de chat); beweging alleen als versiering, en niet bij
  * "minder beweging".

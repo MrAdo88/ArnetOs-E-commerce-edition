@@ -2053,7 +2053,7 @@ describe("Command Center", () => {
     // Startvraag met één klik; antwoord als ballon, eerlijk dat de demo geen AI heeft.
     fireEvent.click(chat.getByRole("button", { name: "Hoe ging de verkoop deze week?" }));
     // Streaming (B90): de eerste hele zin staat er al terwijl het antwoord nog komt.
-    // B279: het verschijnt woord voor woord; nooit meer dan de gecontroleerde eerste zin.
+    // B280: het verschijnt woord voor woord; nooit meer dan de gecontroleerde eerste zin.
     const live = await chat.findByRole("status", { name: /schrijft$/ });
     expect("In de demo staan alleen voorbeeldbestellingen, dus ik geef je geen echte cijfers.".startsWith(live.textContent ?? "")).toBe(true);
     expect(await chat.findByText(/In de app reken ik je verkoop uit/, undefined, { timeout: 5000 })).toBeTruthy();
@@ -2100,7 +2100,7 @@ describe("Command Center", () => {
     // Nog een pagina: balk en gesprek blijven staan.
     nav("Facturen");
     expect(rail.getByLabelText("Jij").textContent).toBe("Hoe ging de verkoop?");
-    // Actieve agent → eigen gesprek (B283: de agents staan op het tabblad Agents van de balk).
+    // Actieve agent → eigen gesprek (B284: de agents staan op het tabblad Agents van de balk).
     fireEvent.click(rail.getByRole("tab", { name: "Agents" }));
     const finance = await rail.findByRole("button", { name: /Gesprek met Finance/ });
     expect(within(finance).getByText(/Bezig · Omzet controleren/)).toBeTruthy();
@@ -2803,6 +2803,34 @@ describe("Command Center", () => {
     await expect(backend.memoryMarkChecked(gewoon.id)).rejects.toMatch(/geen regel/);
     await expect(backend.memoryAdd({ agent_id: null, kind: "les", project: "", title: "x", content: "y", source: "https://voorbeeld.nl/x", checked_at: "2026-01-05" })).rejects.toMatch(/soort feit/);
     await expect(backend.memoryAdd({ agent_id: null, kind: "feit", project: "", title: "x", content: "y", source: "https://voorbeeld.nl/x", checked_at: "2999-01-01" })).rejects.toMatch(/toekomst/);
+  });
+
+  it("Startset regels (ARNET-modellen fase 5): komt als voorstel, telt pas na goedkeuring, geen dubbele", async () => {
+    const backend = createMockBackend();
+    render(<App backend={backend} />);
+    await screen.findByText("Systeemstatus");
+    nav("Agents");
+    fireEvent.click(await screen.findByRole("button", { name: "Instellingen Finance" }));
+    const p = within(await screen.findByRole("region", { name: "Instellingen Finance" }));
+    fireEvent.click(await p.findByRole("tab", { name: "Geheugen" }));
+    fireEvent.click(await p.findByRole("button", { name: "Startset als voorstel klaarzetten" }));
+    expect(await p.findByText(/4 regel\(s\) uit de startset staan klaar als voorstel/)).toBeTruthy();
+    expect(await p.findByText("Voorstellen van de agent (4)")).toBeTruthy();
+    expect(p.getAllByText(/niet nagekeken door een jurist of belastingadviseur/).length).toBe(4);
+    expect(p.getByText("Btw-tarieven in Nederland")).toBeTruthy();
+    let all = await backend.memoryList("finance");
+    expect(all.filter((m) => m.created_by === "startset").length).toBe(4);
+    expect(all.every((m) => m.created_by !== "startset" || (!m.approved && m.agent_id === null && m.source.startsWith("https://") && !!m.checked_at))).toBe(true);
+    // Nog een keer: geen dubbele voorstellen.
+    fireEvent.click(p.getByRole("button", { name: "Startset als voorstel klaarzetten" }));
+    expect(await p.findByText(/Geen nieuwe voorstellen: alle 4 regels uit de startset staan er al/)).toBeTruthy();
+    expect((await backend.memoryList("finance")).filter((m) => m.created_by === "startset").length).toBe(4);
+    // Goedkeuren maakt er een gewone, nagekeken regel van.
+    const btw = all.find((m) => m.title === "Btw-tarieven in Nederland")!;
+    await backend.memoryApprove(btw.id);
+    all = await backend.memoryList("finance");
+    expect(all.find((m) => m.id === btw.id)?.approved).toBe(true);
+    expect(all.filter((m) => m.created_by === "startset" && !m.approved).length).toBe(3);
   });
 
   it("Geheugen en evaluaties: les goedkeuren, sleutel geweigerd, testronde met score", async () => {

@@ -47,6 +47,7 @@ import {
   localDay,
   ruleError,
 } from "./rules";
+import STARTSET from "../../../../crates/arnet-core/data/regels-startset.json";
 import type {
   AssistantTurn,
   ComputerBackup,
@@ -3302,6 +3303,24 @@ export function createMockBackend(
       Object.assign(m, { kind: n.kind, project: n.project.trim(), title: n.title.trim(), content: n.content.trim(), source: n.source.trim() || m.source, updated_at: now(), checked_at: n.checked_at || null });
       append("Kennis gewijzigd", `${memoryOwner(m)}: ${m.title}`);
       return { ...m };
+    },
+    // Zelfde als geheugen::propose_startset: gedeelde voorstellen, niet goedgekeurd; wat er al staat (zelfde
+    // titel en bron) wordt overgeslagen.
+    async memoryProposeStartset() {
+      let added = 0;
+      let skipped = 0;
+      for (const r of STARTSET.regels) {
+        if (memories.some((m) => m.title === r.title && m.source === r.source)) {
+          skipped += 1;
+          continue;
+        }
+        const t = now();
+        const m: Memory = { id: memories.length + 1, agent_id: null, kind: "feit", project: "", title: r.title, content: `${r.content}\n\nOver deze samenvatting: ${r.gelezen} Gelezen op ${STARTSET.gelezen_op}.`, source: r.source, approved: false, created_by: "startset", created_at: t, updated_at: t, checked_at: STARTSET.gelezen_op };
+        memories.push(m);
+        append("Kennis voorgesteld", `gedeeld: ${m.title}`, "startset");
+        added += 1;
+      }
+      return [added, skipped];
     },
     async memoryMarkChecked(id) {
       const m = memories.find((x) => x.id === id);
@@ -7334,7 +7353,7 @@ export function createMockBackend(
     // Bijlagen (B263): de demo leest alleen tekstbestanden; PDF, Word en Excel leest de echte app.
     async assistantAttach(name, data) {
       const ext = (name.split(".").pop() ?? "").toLowerCase();
-      // B279: een foto gaat als (door de app omgezette) PNG mee, als beeld; nooit als tekst.
+      // B280: een foto gaat als (door de app omgezette) PNG mee, als beeld; nooit als tekst.
       if (ext === "png") {
         const head = atob(data.slice(0, 12));
         if (!head.startsWith("\x89PNG")) throw "Dit is geen geldige PNG-afbeelding";

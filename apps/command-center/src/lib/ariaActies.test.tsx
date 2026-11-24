@@ -43,7 +43,7 @@ function deps(backend: Backend, over: Partial<AriaDeps> = {}): AriaDeps & { page
   return d;
 }
 
-describe("ARIA opent elke website (B281)", () => {
+describe("ARIA opent elke website (B282)", () => {
   it("herkent 'ga naar google', een domein, zoeken op Google en de browser", async () => {
     const t = await targets();
     const p = (s: string) => parseAriaCommand(s, PAGES_ALL, t);
@@ -105,7 +105,7 @@ describe("ARIA-acties (B102)", () => {
     expect(p("open C:\\Windows\\System32")).toBeNull();
     expect(p("verwijder mijn downloads")).toBeNull();
     expect(p("open downloads en verwijder alles")).toBeNull();
-    // B281 (akkoord founder 24-11): elke echte website openen mag; test- en eigen-netwerkadressen niet (B277).
+    // B282 (akkoord founder 24-11): elke echte website openen mag; test- en eigen-netwerkadressen niet (B277).
     expect(p("open https://evil.example")).toBeNull();
     expect(p("ga naar 192.168.1.1")).toBeNull();
   });

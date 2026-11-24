@@ -1,4 +1,4 @@
-// B281: wat de AI van ARIA aanvraagt, wordt echt uitgevoerd (zelfde router en rechten als een getypte opdracht).
+// B282: wat de AI van ARIA aanvraagt, wordt echt uitgevoerd (zelfde router en rechten als een getypte opdracht).
 import { afterEach, describe, expect, it } from "vitest";
 import { cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import { App } from "../App";
@@ -27,7 +27,7 @@ async function say(text: string) {
   return work;
 }
 
-describe("ARIA voert uit wat de AI aanvraagt (B281)", () => {
+describe("ARIA voert uit wat de AI aanvraagt (B282)", () => {
   it("opent Google echt als de AI daarom vraagt", async () => {
     const { backend, opened } = setup("zoek op google naar fietsen");
     render(<App backend={backend} />);

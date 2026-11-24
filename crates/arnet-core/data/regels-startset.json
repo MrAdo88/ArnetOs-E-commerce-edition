@@ -1,0 +1,30 @@
+{
+  "gelezen_op": "2026-11-24",
+  "herkomst": "Samengesteld door Claude op 24-11-2026 door de genoemde officiële pagina's te laten lezen en samen te vatten. Het zijn samenvattingen, geen letterlijke citaten, en niet nagekeken door een jurist of belastingadviseur. Ze komen als voorstel binnen: open de bron en keur een regel pas goed als hij klopt.",
+  "regels": [
+    {
+      "title": "Btw-tarieven in Nederland",
+      "content": "De Belastingdienst noemt drie btw-tarieven. 21% is het algemene tarief: voor alle goederen en diensten die niet zijn vrijgesteld en niet onder het 9%- of 0%-tarief vallen. 9% is het verlaagde tarief: voor een beperkt aantal goederen en een aantal diensten. 0% geldt meestal bij levering aan het buitenland; op de factuur moet staan dat het 0%-tarief is toegepast. Daarnaast zijn sommige branches voor bepaalde activiteiten vrijgesteld van btw. Welk tarief voor een bepaald product of een bepaalde dienst geldt, staat op de onderliggende pagina's van de Belastingdienst: kijk dat daar na.",
+      "source": "https://www.belastingdienst.nl/wps/wcm/connect/bldcontentnl/belastingdienst/zakelijk/btw/tarieven_en_vrijstellingen/",
+      "gelezen": "Overzichtspagina gelezen; de onderliggende pagina's per tarief niet. Op de pagina staat geen datum."
+    },
+    {
+      "title": "Wettelijke bedenktijd bij verkoop op afstand",
+      "content": "Volgens de ACM mogen consumenten tot en met 14 dagen nadat het product is geleverd of het contract is bevestigd van de koop af. Dit geldt bij verkoop op afstand (internet, telefoon, postorder). De verkoper betaalt terug binnen 14 dagen nadat de klant de koop ongedaan maakt: alles wat de klant betaalde om het product geleverd te krijgen, dus ook de bezorgkosten (bij een duurdere bezorgmethode alleen de standaardmethode; bij een gedeeltelijke retour geen bezorgkosten). De verkoper mag wachten tot hij het product terug heeft of de klant bewijst dat hij het terugstuurde. De verkoper moet vertellen wie het terugsturen betaalt, anders zijn die kosten voor de verkoper. Geeft de verkoper geen of te weinig informatie over de bedenktijd, dan wordt die met 1 jaar verlengd. Er zijn uitzonderingen (onder meer maatwerk en snel bederfelijke producten): zie de bron. Vanaf 25 juni 2026 moet een verkoper een herroepingsknop aanbieden.",
+      "source": "https://www.acm.nl/nl/verkoop-aan-consumenten/klantenservice/bedenktijd",
+      "gelezen": "Pagina volledig gelezen. Op de pagina staat geen datum van laatste wijziging."
+    },
+    {
+      "title": "Retourtermijn bij bol (Logistiek via bol)",
+      "content": "Volgens het partnerplatform van bol kan een klant een artikel altijd binnen 30 dagen na ontvangst gratis retourneren. Bij Logistiek via bol handelt bol de retourzending en de vragen van de klant af; de verkoper hoeft daar niets voor te doen. Bol beoordeelt het artikel als verkoopbaar, verkoopbaar na aanvullende handelingen of onverkoopbaar. Een retour kan geweigerd worden bij klantfraude, bij audio, video of software met verbroken zegel, bij hygiënische artikelen die niet meer gereinigd kunnen worden en bij incomplete retouren. Wat geldt voor verkopers die zelf verzenden, wie de klant terugbetaalt en wie de retourkosten draagt, staat niet op deze pagina: kijk dat na bij bol.",
+      "source": "https://partnerplatform.bol.com/nl/idp/omgaan-met-klantretouren",
+      "gelezen": "Pagina gelezen; de pagina gaat alleen over Logistiek via bol. De antwoorden onder de veelgestelde vragen en de gebruikersvoorwaarden zijn niet gelezen. Geen datum op de pagina."
+    },
+    {
+      "title": "Advertenties bij Meta: beoordeling en beleid",
+      "content": "Volgens de Advertising Standards van Meta begint de beoordeling van een advertentie automatisch voordat hij gaat lopen. Dat is doorgaans binnen 24 uur klaar, maar kan langer duren. Advertenties kunnen opnieuw beoordeeld worden, ook als ze al live zijn, en kunnen op elk moment worden afgewezen of beperkt. Het beleid heeft onder meer deze onderdelen: Unacceptable content, Prohibited Commercial Practices, Restricted goods and services, Objectionable content en Intellectual property infringement. Wat voor een bepaald product of een bepaalde claim is toegestaan, staat in de bron: kijk dat daar na voordat je een advertentie maakt.",
+      "source": "https://transparency.meta.com/policies/ad-standards/",
+      "gelezen": "Pagina gedeeltelijk gelezen: de tekst brak af bij het onderdeel over intellectueel eigendom. Wat daarna staat is niet gelezen. Geen datum gezien."
+    }
+  ]
+}

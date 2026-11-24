@@ -1,6 +1,6 @@
 # ARNET-modellen: voortgang
 
-**Eerst lezen bij elke sessie over de eigen modellen.** Bijgewerkt: 2026-11-24 (B265, B269, B270, B271, B276).
+**Eerst lezen bij elke sessie over de eigen modellen.** Bijgewerkt: 2026-11-24 (B265, B269, B270, B271, B276, B279).
 
 ## Wat het is (eerlijke definitie)
 
@@ -37,7 +37,7 @@ De rollen worden nu gevuld met **bestaande open modellen** die de gebruiker zelf
 | 2 | Eén keten: product → beeld bewerkt → beschrijving → concept in Shopify dev-store | ✅ gebouwd en getest tegen nagebootste diensten (23-11, B269); echte proef (Studio-motor, dev-store) staat open |
 | 3 | Elke opdracht vastleggen (doel, plan, gereedschap, rechten, uitkomst, controle), zonder geheimen of persoonsgegevens | ✅ gebouwd en getest (23-11, B270); nog niet in de echte app |
 | 4 | Metingen per vakgebied (100+ echte taken; werkt het én is het vakwerk) | 🔄 eerste stap gebouwd (23/24-11, B271): 65 zelf opgestelde taken voor e-commerce, meetfunctie, nulmeting. Open: beoordeling door de founder, uitbreiden naar 100+ echte taken, oordeel over vakwerk, andere vakgebieden |
-| 5 | Kennisbibliotheek voor feiten die veranderen (regels van platforms, advertenties, belasting) | ✅ mechanisme gebouwd en getest (24-11, B276); de bibliotheek is nog leeg: er zijn geen regels meegeleverd |
+| 5 | Kennisbibliotheek voor feiten die veranderen (regels van platforms, advertenties, belasting) | ✅ mechanisme gebouwd en getest (24-11); startset van vier regels die als voorstel binnenkomt (B279). Niet in de echte app getest |
 | 6 | Dunky v0.1: basismodellen vergelijken, winnaar bijtrainen op gratis GPU, alleen uitbrengen als hij beter is | open |
 | 7 | The Mule en Dark Horse | open; pas na akkoord op budget |
 
@@ -214,9 +214,28 @@ Regels die veranderen horen niet uit het taalmodel te komen. Gebouwd in de besta
   en dat hij niet uit eigen kennis mag antwoorden maar naar de officiële bron moet verwijzen.
 - Database: versie 71, één kolom erbij (`checked_at`); bestaande kennis verandert niet.
 
+### Startset (B279)
+
+Knop "Startset als voorstel klaarzetten" (Agents → Instellingen → Geheugen). De vier regels komen als **voorstel**,
+gedeeld met alle agents, en tellen pas mee nadat de gebruiker ze heeft goedgekeurd.
+
+| Regel | Bron (gelezen op 24-11-2026) | Wat er van de bron is gelezen |
+|---|---|---|
+| Btw-tarieven in Nederland | belastingdienst.nl, "Tarieven en vrijstellingen" | Overzichtspagina; de pagina's per tarief niet |
+| Wettelijke bedenktijd bij verkoop op afstand | acm.nl, "Bedenktijd" (voor verkopers) | Hele pagina |
+| Retourtermijn bij bol (Logistiek via bol) | partnerplatform.bol.com, "Omgaan met klantretouren" | Pagina; gaat alleen over Logistiek via bol |
+| Advertenties bij Meta: beoordeling en beleid | transparency.meta.com, "Advertising Standards" | Gedeeltelijk: de tekst brak af bij intellectueel eigendom |
+
+- Het zijn **samenvattingen** die Claude heeft gemaakt van wat een automatische lezer van de pagina teruggaf, geen
+  letterlijke citaten, en **niet nagekeken door een jurist of belastingadviseur**. Dat staat in de set en bij elk voorstel.
+- De nagekeken-datum is de leesdatum. Keur je een regel pas maanden later goed, dan staat hij meteen als verlopen
+  tot je de bron opnieuw hebt nagekeken.
+- Eerste pogingen voor de bedenktijd (rijksoverheid.nl, oude ACM- en ConsuWijzer-adressen) gaven "pagina bestaat
+  niet"; het huidige ACM-adres is daarna opgezocht en gelezen.
+
 **Bekende beperkingen (eerlijk)**
-- **De bibliotheek is leeg.** Er zijn geen regels meegeleverd: voor de inhoud van belasting- of platformregels kan
-  Claude niet instaan. De gebruiker vult ze in, of er komt later een startset die iemand heeft nagekeken.
+- **De startset is klein en algemeen.** Vier regels; welk btw-tarief voor een bepaald product geldt, of wat Meta voor
+  een bepaalde productsoort toestaat, staat er niet in. Daarvoor verwijst de regel naar de bron.
 - De aanwijzing "antwoord niet uit eigen kennis" is een **instructie aan het model, geen harde blokkade**. Een
   zwak model kan hem negeren; of modellen zich eraan houden moet gemeten worden (fase 4, nieuwe soort taak).
 - Het onderwerp wordt herkend op **trefwoorden** (btw, belasting, wettelijk, beleid, policy, …). Een vraag die
@@ -248,5 +267,5 @@ zichtbaar, opnieuw nakijken). **Niet getest:** in de echte app; met een echt taa
 1. Echte proef van fase 2, 3 en 5 op de eigen pc, na een release.
 2. Fase 4 vervolg: de founder beoordeelt de 65 taken (`docs/metingen/e-commerce-taken.md`); 7B meten op de pc
    van de founder; een oordeel over vakwerk toevoegen; meten of modellen zich aan de regel-aanwijzing houden.
-3. Fase 5 vervolg: een kleine startset regels die een mens heeft nagekeken (met bron en datum).
+3. Fase 5 vervolg: de founder bekijkt de vier voorstellen uit de startset bij de bron en keurt ze goed of af.
 4. Fase 6 (wacht op akkoord en een gratis GPU-account): Dunky v0.1 bijtrainen op gereedschap kiezen.

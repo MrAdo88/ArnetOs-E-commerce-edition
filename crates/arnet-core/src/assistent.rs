@@ -505,7 +505,7 @@ pub fn attach(conn: &Connection, paths: &Paths, name: &str, bytes: &[u8]) -> Res
 /// Grootste foto als bijlage (bytes, PNG).
 const PHOTO_MAX_BYTES: usize = 8 * 1024 * 1024;
 
-/// Een foto klaarzetten (B279). Alleen PNG (de app zet foto's zelf om en verkleint ze); hij gaat met het bericht
+/// Een foto klaarzetten (B280). Alleen PNG (de app zet foto's zelf om en verkleint ze); hij gaat met het bericht
 /// waarmee hij wordt gestuurd als beeld naar de AI (`ai::with_images`), nooit als tekst. Kan het model geen beelden
 /// zien, dan zegt de AI-poort dat eerlijk; er wordt nooit een antwoord over een foto verzonnen.
 fn attach_photo(conn: &Connection, name: &str, bytes: &[u8]) -> Result<Attachment, String> {
@@ -1237,7 +1237,7 @@ fn stops_early(answer: &str) -> bool {
 /// Wijzigen, versturen, betalen en verwijderen staan hier bewust niet in; die gaan via Goedkeuringen.
 pub fn read_action(raw: &str) -> Option<String> {
     let v = opdracht::parse_json(raw)?;
-    // B281: één handeling of een lijst (hooguit 4) die na elkaar gebeuren; als één ARIA-opdracht met ";" ertussen.
+    // B282: één handeling of een lijst (hooguit 4) die na elkaar gebeuren; als één ARIA-opdracht met ";" ertussen.
     let list: Vec<&serde_json::Value> = match v.get("handeling").or_else(|| v.get("handelingen"))? {
         serde_json::Value::Array(a) => a.iter().take(MAX_ACTIONS).collect(),
         one => vec![one],
@@ -2199,7 +2199,7 @@ mod tests {
         assert_eq!(ask_for(json!({"soort": "bestand_openen", "naam": "../../etc/passwd"})), None);
         assert_eq!(ask_for(json!({"soort": "bestand_openen", "naam": ""})), None);
         assert_eq!(read_action("gewoon een antwoord zonder JSON"), None);
-        // B281: ARIA voert ook echt dingen uit: websites, zoeken, programma's, schermen, bestanden zoeken; ook na elkaar.
+        // B282: ARIA voert ook echt dingen uit: websites, zoeken, programma's, schermen, bestanden zoeken; ook na elkaar.
         assert_eq!(ask_for(json!({"soort": "website_openen", "adres": "google"})).as_deref(), Some("ga naar google"));
         // Een volledig adres loopt door dezelfde controle als elke vrije URL (B277), met "url" of "adres".
         assert_eq!(ask_for(json!({"soort": "website_openen", "adres": "https://bol.com/nl"})).as_deref(), Some("open https://bol.com/nl"));

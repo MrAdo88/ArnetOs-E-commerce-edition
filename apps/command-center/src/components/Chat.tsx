@@ -131,7 +131,7 @@ export function BotText({
 }
 
 /**
- * Het antwoord woord voor woord in beeld (B279), zoals bij ChatGPT en Claude. Alleen de weergave: de tekst is al door
+ * Het antwoord woord voor woord in beeld (B280), zoals bij ChatGPT en Claude. Alleen de weergave: de tekst is al door
  * de kern gecontroleerd. `onShown` hoort hoeveel er al staat, zodat het eindantwoord daar verder kan schrijven.
  */
 function TypedBotText({ text, startAt = 0, streaming = false, backend, onOpenFiles, onShown }: { text: string; startAt?: number; streaming?: boolean; backend?: Backend; onOpenFiles?: () => void; onShown?: (n: number) => void }) {
@@ -213,7 +213,7 @@ export function Chat({
   const name = agent === "aria" ? weergave.assistant_name : agentName ?? agent;
   // ARIA-acties (B102): wat ARIA echt deed (lokaal in dit venster; het logboek bewaart het).
   const [fileNote, setFileNote] = useState<Record<string, string>>({});
-  // `after` = het laatste bericht dat er stond toen de handeling begon (B280): daar hoort hij in het gesprek.
+  // `after` = het laatste bericht dat er stond toen de handeling begon (B281): daar hoort hij in het gesprek.
   const [acts, setActs] = useState<{ id: number; after: number; text: string; results: AriaResult[] | null; steps?: AriaStep[]; running?: boolean }[]>([]);
   const lastMsgIdRef = useRef(0);
   // Fase C: Stop per opdracht, en wat ARIA onthoudt voor "open het".
@@ -234,7 +234,7 @@ export function Chat({
   const [pending, setPending] = useState<string | null>(null);
   // Tekst die al zichtbaar mag zijn terwijl het model nog schrijft (B90).
   const [streamed, setStreamed] = useState("");
-  // B279: hoeveel van het meeschrijvende antwoord al in beeld staat, en welk eindbericht nog verder schrijft.
+  // B280: hoeveel van het meeschrijvende antwoord al in beeld staat, en welk eindbericht nog verder schrijft.
   const shownRef = useRef(0);
   const onShown = useCallback((n: number) => {
     shownRef.current = n;
@@ -478,7 +478,7 @@ export function Chat({
     });
     const all = [...prior, ...done];
     setActs((a) => a.map((x) => (x.id === id ? { ...x, results: all, running: false } : x)));
-    // B283: wat ARIA ophaalde of opende, ook in de uitvoer in de balk (alleen echte uitkomsten).
+    // B284: wat ARIA ophaalde of opende, ook in de uitvoer in de balk (alleen echte uitkomsten).
     for (const r of done) {
       if (r.outcome !== "gelukt" && r.outcome !== "onbekend") continue;
       const st = r.step;
@@ -525,7 +525,7 @@ export function Chat({
           let name = f.name;
           let data: string;
           if (isPhoto(f)) {
-            // B279: een foto zet de app om naar een verkleinde PNG; die gaat als beeld naar de AI.
+            // B280: een foto zet de app om naar een verkleinde PNG; die gaat als beeld naar de AI.
             const png = await photoToPng(f);
             name = png.name;
             data = png.base64;
@@ -638,7 +638,7 @@ export function Chat({
       if (req === viewReqRef.current) {
         activeConvIdRef.current = v.conversation.id;
         setView(v);
-        // Een handeling die de AI nu aanvraagt, hoort ná dit antwoord (B280).
+        // Een handeling die de AI nu aanvraagt, hoort ná dit antwoord (B281).
         if (v.messages.length) lastMsgIdRef.current = v.messages[v.messages.length - 1].id;
       }
       setPending(null);
@@ -646,7 +646,7 @@ export function Chat({
       // De AI vroeg een handeling uit de vaste lijst aan (winkelgegevens ophalen, bestand openen): die loopt
       // via dezelfde route als een getypte opdracht, met dezelfde rechten, en toont de echte uitkomst.
       if (v.action && !(await tryAction(v.action, false))) {
-        // B281: wat de AI wilde doen, kon ARIA hier niet uitvoeren: eerlijk zeggen, niet stil laten.
+        // B282: wat de AI wilde doen, kon ARIA hier niet uitvoeren: eerlijk zeggen, niet stil laten.
         const result: AriaResult = { step: { type: "page", page: "dashboard" }, outcome: "mislukt", message: `Dit kon ik niet uitvoeren: "${v.action}". Misschien staat het programma of de map niet bij Instellingen → ARIA-acties.` };
         setActs((a) => [...a.slice(-5), { after: lastMsgIdRef.current, id: Date.now() + Math.random(), text: v.action!, results: [result] }]);
       }
@@ -795,7 +795,7 @@ export function Chat({
   const pendingAlreadySaved =
     !!pending && !!lastShown && lastShown.role === "gebruiker" && lastShown.content.trim() === pending.trim();
 
-  // B280: een ARIA-handeling staat in het gesprek waar hij gebeurde, niet vast onderaan.
+  // B281: een ARIA-handeling staat in het gesprek waar hij gebeurde, niet vast onderaan.
   const renderAct = (a: (typeof acts)[number]) => (
     <div key={a.id} className="chat-msg-group">
       <div className="chat-msg user">
@@ -1213,7 +1213,7 @@ export function Chat({
                 e.target.value = "";
               }}
             />
-            {/* B279: één plusknop met foto's, bestanden en plugins (zoals bij ChatGPT en Claude). */}
+            {/* B280: één plusknop met foto's, bestanden en plugins (zoals bij ChatGPT en Claude). */}
             <div className="chat-plus">
               <button
                 type="button"

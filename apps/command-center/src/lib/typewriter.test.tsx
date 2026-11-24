@@ -1,4 +1,4 @@
-// Antwoord woord voor woord (B279): alleen weergave van al gecontroleerde tekst; nooit iets erbij.
+// Antwoord woord voor woord (B280): alleen weergave van al gecontroleerde tekst; nooit iets erbij.
 import { afterEach, describe, expect, it } from "vitest";
 import { act, cleanup, render, screen, waitFor } from "@testing-library/react";
 import { nextShown, useTypewriter } from "./typewriter";
@@ -10,7 +10,7 @@ function Probe({ text, start = 0 }: { text: string; start?: number }) {
   return <p data-testid="out" data-done={t.done ? "ja" : "nee"}>{t.text}</p>;
 }
 
-describe("Woord voor woord (B279)", () => {
+describe("Woord voor woord (B280)", () => {
   it("schuift steeds één heel woord op, en sneller bij een grote achterstand", () => {
     expect(nextShown("Hallo daar wereld", 0)).toBe(5);
     expect(nextShown("Hallo daar wereld", 5)).toBe(10);

@@ -16,16 +16,16 @@ Legenda: ✅ klaar · 🔄 bezig · ⏳ nog niet gestart · ⛔ geblokkeerd
 | 9 | Software per editie | 🔄 software-inventaris ✅ (`docs/SOFTWARE-INVENTARIS.md`) · 9A gratis extra programma's + aanbevolen apps ✅ (Education installatie-getest; Media gebouwd) |
 | 10 | Growth Commander (zichtbaarheid en groei) | 🔄 10.1 MVP, adviseursstand ✅ (`docs/GROWTH-COMMANDER.md`) · 10.2 content en plaatsen (YouTube) ✅ code, echte plaatsing wacht op Google Cloud-project · 10.3 meten (GA4, Search Console) en Meta pauzeren met stop-loss ✅ code, echte koppeling wacht op sleutels · 10.4 experimenten, trendradar, geplande analyses en Adviseur/Geassisteerd/Autopilot ✅ code, autopilot-upload wacht op YouTube-koppeling · 10.5 TikTok en Pinterest plaatsen, groeigeheugen, playbooks ✅ code (echte plaatsing wacht op de apps van de founder; Google Ads uitgesteld) |
 
-## Chat zoals ChatGPT en Claude (B279) (24-11)
+## Chat zoals ChatGPT en Claude (B280) (24-11)
 
 - ✅ Antwoorden verschijnen woord voor woord, met een knipperende cursor.
 - ✅ Plusknop in het invoervak: Foto's uploaden (ARIA bekijkt ze met een AI die beelden kan zien), Bestanden uploaden, Plugins.
 - ✅ Microfoon rechts in het invoervak: zet het doorlopende gesprek met ARIA aan of uit.
 - ⏳ Founder: foto's testen met een AI die beelden kan zien (bijv. Ollama gemma3 of llava, of Claude/OpenAI).
-- ✅ ARIA voert opdrachten echt uit (B281): website openen, op Google zoeken, programma starten, scherm openen, bestand zoeken; ook meerdere stappen na elkaar. Lukt iets niet, dan zegt ze dat.
-- ✅ "Gelukt/Done" blijft niet meer vast onderaan het gesprek (B280).
-- ✅ Rechterbalk: "Wat ARIA voor je heeft" met kaarten om door te bladeren (weer, nieuws, kladblok, links, documenten) in plaats van "Mijn AI Team" (B283).
-- ✅ Sessielijst: dunne regels met een menu (⋯); je gesprek blijft open als je naar een andere pagina gaat en terugkomt (B282).
+- ✅ ARIA voert opdrachten echt uit (B282): website openen, op Google zoeken, programma starten, scherm openen, bestand zoeken; ook meerdere stappen na elkaar. Lukt iets niet, dan zegt ze dat.
+- ✅ "Gelukt/Done" blijft niet meer vast onderaan het gesprek (B281).
+- ✅ Rechterbalk: "Wat ARIA voor je heeft" met kaarten om door te bladeren (weer, nieuws, kladblok, links, documenten) in plaats van "Mijn AI Team" (B284).
+- ✅ Sessielijst: dunne regels met een menu (⋯); je gesprek blijft open als je naar een andere pagina gaat en terugkomt (B283).
 - ⏳ Blender echt besturen (iets laten maken) vraagt een eigen koppeling met Blender: volgende stap.
 
 ## ARIA: ArnetOS-broncode, bestanden aanmaken, hardware-detectie, browsen en webshop (B277) (24-11)
@@ -74,6 +74,8 @@ Legenda: ✅ klaar · 🔄 bezig · ⏳ nog niet gestart · ⛔ geblokkeerd
 - Fase 5 (B276): regels die veranderen (belasting, wetgeving, platformbeleid, advertentieregels) als kennis met een
   officiële bron en een nagekeken-datum; na 90 dagen verlopen. Agents antwoorden over die onderwerpen niet uit het
   taalmodel. Er zijn geen regels meegeleverd. Getest in de kern en met schermtests; niet in de echte app.
+- Fase 5 vervolg (B279): startset van vier regels (btw-tarieven, wettelijke bedenktijd, retourtermijn bij bol, beoordeling
+  van advertenties bij Meta), gelezen bij de officiële bron op 24-11. Komt als voorstel; telt pas mee na goedkeuring.
 
 ## Universal Agent Workspace: sessies (B263) (23-11)
 
