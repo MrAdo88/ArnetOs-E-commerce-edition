@@ -505,7 +505,7 @@ pub fn attach(conn: &Connection, paths: &Paths, name: &str, bytes: &[u8]) -> Res
 /// Grootste foto als bijlage (bytes, PNG).
 const PHOTO_MAX_BYTES: usize = 8 * 1024 * 1024;
 
-/// Een foto klaarzetten (B277). Alleen PNG (de app zet foto's zelf om en verkleint ze); hij gaat met het bericht
+/// Een foto klaarzetten (B279). Alleen PNG (de app zet foto's zelf om en verkleint ze); hij gaat met het bericht
 /// waarmee hij wordt gestuurd als beeld naar de AI (`ai::with_images`), nooit als tekst. Kan het model geen beelden
 /// zien, dan zegt de AI-poort dat eerlijk; er wordt nooit een antwoord over een foto verzonnen.
 fn attach_photo(conn: &Connection, name: &str, bytes: &[u8]) -> Result<Attachment, String> {
@@ -1087,6 +1087,28 @@ fn facts(conn: &Connection, paths: &Paths, settings: &Settings, context: &str) -
     if tasks {
         out.push(fact("Taken", "taken", ""));
     }
+    let about_code = has_any(
+        context,
+        &[
+            "broncode", "source code", "arnetos", "arnet os", "code aanpass", "code wijzig", "code lezen", "software aanpass",
+            "in de code", "rust", "react", "tauri", "module", "bug", "functie toevoeg", "verander in arnet", "pas arnet aan",
+        ],
+    );
+    if about_code {
+        if let Some(ctx) = crate::arnet_broncode::architecture_context(settings) {
+            out.push(ctx);
+        } else {
+            out.push("- ArnetOS-broncode: lokale broncodemap nog niet ingesteld of niet automatisch gevonden (stel arnet_source_dir in bij Instellingen).".into());
+        }
+    }
+    let about_hw = has_any(
+        context,
+        &["hardware", "videokaart", "gpu", "vram", "werkgeheugen", "ram", "processor", "cpu", "schijfruimte", "specificaties", "specs"],
+    );
+    if about_hw {
+        let hw = crate::studio_engine::detect_report(&paths.data_dir);
+        out.push(format!("- Hardware van deze computer:\n{}", hw.summary));
+    }
     if out.is_empty() {
         "(geen cijfers nodig voor dit bericht; noem dan ook geen cijfers)".into()
     } else {
@@ -1121,12 +1143,19 @@ fn describe(a: &agents::Agent) -> String {
 /// Wat ARIA in ARNET zelf kan (B201). Zonder dit antwoordt het taalmodel op "kun je bestanden openen?"
 /// of "wat is het weer?" dat het dat niet kan, terwijl ARNET het wel doet als de gebruiker het zo vraagt.
 const ARIA_KAN: &str = "Wat ARNET voor jou uitvoert als de gebruiker het in de chat vraagt (dat doet ARNET zelf, niet jij in \
-tekst): schermen openen (\'open Facturen\'), bekende mappen openen (\'open Downloads\'), bestanden zoeken, openen, voorlezen \
-en samenvatten (\'zoek de factuur\', \'open het\', \'lees het voor\', \'vat het samen\'), websites openen in de ARNET Browser, \
-geïnstalleerde programma\'s starten na Toestaan (\'open Blender\'), het weer (\'wat is het weer in Utrecht?\'), het laatste \
-nieuws (\'wat is het laatste nieuws?\') en zoeken op internet (\'zoek op internet naar ...\'). Vraagt de gebruiker OF je dat \
-kunt, of kwam zo\'n verzoek toch bij jou terecht, zeg dan nooit dat je het niet kunt: zeg ja en geef de zin die werkt. \
-Verzin zelf nooit weer, nieuws of inhoud van bestanden. De gebruiker kan ook met je PRATEN: ARNET zet de spraak om \
+tekst): schermen openen (\'open Facturen\'), bekende mappen openen (\'open Downloads\'), bestanden zoeken, openen, aanmaken, \
+voorlezen en samenvatten (\'zoek de factuur\', \'open het\', \'maak bestand notities.txt in Documenten met inhoud ...\', \
+\'lees het voor\', \'vat het samen\'), officiële én vrije websites openen in de ARNET Browser (\'open nu.nl\', \'ga naar \
+https://tweakers.net\'), pagina\'s en links lezen (\'lees deze pagina\', \'open link 1\', \'vorige pagina\', \'bewaar deze pagina\'), \
+geïnstalleerde programma\'s starten na Toestaan (\'open Blender\'), \
+hardware-detectie (\'welke hardware heb ik?\': CPU, GPU/VRAM, RAM, schijf), het weer (\'wat is het weer in Utrecht?\'), \
+het laatste nieuws (\'wat is het laatste nieuws?\'), zoeken op internet (\'zoek op internet naar ...\'), webshop-aanvuladvies \
+(\'welke producten zijn bijna op?\') en prijs/voorraad/publiceren voorstellen met bevestiging (\'zet prijs van ... op ...\', \
+\'zet voorraad van ... op ...\'), en de eigen ArnetOS-broncode inspecteren, doorzoeken, testen (\'draai arnetos tests\') en \
+(na goedkeuring van de gebruiker, met automatische back-up en git-diff) aanpassen (\'toon arnetos broncode\', \'zoek in \
+arnetos code naar ...\', \'vervang in arnetos bestand ... \"oud\" door \"nieuw\"\', of via het engineering-team met arnet.*). Vraagt de gebruiker OF je dat kunt, of kwam zo\'n verzoek toch bij jou terecht, \
+zeg dan nooit dat je het niet kunt: zeg ja en geef de zin die werkt of schakel een specialist in. \
+Verzin zelf nooit weer, nieuws, hardware-specs of inhoud van bestanden. De gebruiker kan ook met je PRATEN: ARNET zet de spraak om \
 in tekst (Praat-knop) en leest jouw antwoorden voor. Zeg dus nooit dat je de gebruiker niet kunt horen; kreeg je een onduidelijke zin, \
 vraag dan wat er bedoeld werd (de spraakherkenning kan een woord verkeerd verstaan). Shopify: ARNET leest verkoop, bestellingen, producten en \
 voorraad, en kan een NIEUW product als concept in Shopify zetten: alleen na goedkeuring van de gebruiker, en klanten zien het pas \
@@ -1170,12 +1199,15 @@ Antwoord met precies één JSON-object: {{\"antwoord\": \"<jouw bericht aan de g
 Laat \"taken\" leeg als je het zelf beantwoordt. \
 Vraagt de gebruiker je iets te DOEN op de computer of in ARNET, dan voer je het uit met \"handeling\": één object of \
 een lijst van hooguit 4 die na elkaar gebeuren. Mogelijk zijn: \
-{{\"soort\": \"website_openen\", \"adres\": \"<webadres of bekende site, bijv. google of bol.com>\"}}, \
+{{\"soort\": \"website_openen\", \"url\": \"<https://... of bekende site, bijv. google of bol.com>\"}}, \
 {{\"soort\": \"zoeken_op_internet\", \"zoekterm\": \"<wat te zoeken>\"}} (opent Google met de resultaten), \
+{{\"soort\": \"web_zoeken\", \"tekst\": \"<zoekterm>\"}} (ARNET zoekt zelf en toont de treffers), \
 {{\"soort\": \"programma_openen\", \"naam\": \"<programma, bijv. Blender>\"}}, \
 {{\"soort\": \"scherm_openen\", \"scherm\": \"<scherm in ARNET, bijv. facturen>\"}}, \
 {{\"soort\": \"bestand_zoeken\", \"zoekterm\": \"<naam of woord>\"}}, \
-{{\"soort\": \"bestand_openen\", \"naam\": \"<bestandsnaam>\"}} en \
+{{\"soort\": \"bestand_openen\", \"naam\": \"<bestandsnaam>\"}}, \
+{{\"soort\": \"hardware_tonen\"}}, {{\"soort\": \"arnet_code_status\"}}, \
+{{\"soort\": \"arnet_code_zoeken\", \"tekst\": \"<zoekterm>\"}} en \
 {{\"soort\": \"winkel_ophalen\", \"winkel\": \"shopify\" | \"woocommerce\" | \"bol\" | \"alle\"}}. \
 ARNET voert dat meteen uit met de rechten van de gebruiker en toont zelf de echte uitkomst; zeg in \"antwoord\" kort wat \
 je gaat doen en nooit dat het al gelukt is. Werk voor een specialist gaat via \"taken\". Wijzigen, versturen, betalen en \
@@ -1205,7 +1237,7 @@ fn stops_early(answer: &str) -> bool {
 /// Wijzigen, versturen, betalen en verwijderen staan hier bewust niet in; die gaan via Goedkeuringen.
 pub fn read_action(raw: &str) -> Option<String> {
     let v = opdracht::parse_json(raw)?;
-    // B279: één handeling of een lijst (hooguit 4) die na elkaar gebeuren; als één ARIA-opdracht met ";" ertussen.
+    // B281: één handeling of een lijst (hooguit 4) die na elkaar gebeuren; als één ARIA-opdracht met ";" ertussen.
     let list: Vec<&serde_json::Value> = match v.get("handeling").or_else(|| v.get("handelingen"))? {
         serde_json::Value::Array(a) => a.iter().take(MAX_ACTIONS).collect(),
         one => vec![one],
@@ -1228,12 +1260,16 @@ fn plain(v: &serde_json::Value, max: usize) -> Option<String> {
 fn one_action(h: &serde_json::Value) -> Option<String> {
     match h["soort"].as_str()?.trim() {
         "website_openen" => {
-            let adres = plain(&h["adres"], 300)?;
+            // Een volledig adres gaat door dezelfde controle als elke vrije URL (`aria_acties::open_url`: alleen http(s),
+            // geen adressen in je eigen netwerk); een kale naam of domein ("google", "bol.com/nl") herkent de router.
+            let adres = plain(h.get("url").filter(|u| u.is_string()).unwrap_or(&h["adres"]), 300)?;
             let lower = adres.to_lowercase();
-            // Alleen een volledig http(s)-adres zonder spaties, of een kale naam/domein ("google", "bol.com/nl").
-            let web = (lower.starts_with("https://") || lower.starts_with("http://")) && !adres.contains(' ');
+            if lower.starts_with("https://") || lower.starts_with("http://") {
+                let (checked, _) = crate::aria_acties::open_url(&adres).ok()?;
+                return Some(format!("open {checked}"));
+            }
             let bare = !adres.contains(':') && adres.chars().all(|c| c.is_alphanumeric() || " .-/_".contains(c));
-            (web || bare).then(|| format!("ga naar {adres}"))
+            bare.then(|| format!("ga naar {adres}"))
         }
         "zoeken_op_internet" => {
             let q = plain(&h["zoekterm"], 200)?;
@@ -1257,6 +1293,11 @@ fn one_action(h: &serde_json::Value) -> Option<String> {
             let safe = !name.is_empty() && name.chars().count() <= 120 && !name.chars().any(|c| c.is_control() || matches!(c, '/' | '\\' | '"'));
             safe.then(|| format!("open het bestand {name}"))
         }
+        "hardware_tonen" => Some("welke hardware heb ik".into()),
+        // Geen ";" of "," in de tekst: die zouden de opdrachtzin in meer opdrachten knippen.
+        "web_zoeken" => plain(&h["tekst"], 160).filter(|q| q.chars().count() >= 2).map(|q| format!("zoek op internet naar {q}")),
+        "arnet_code_status" => Some("toon arnetos broncode".into()),
+        "arnet_code_zoeken" => plain(&h["tekst"], 120).filter(|q| q.chars().count() >= 2).map(|q| format!("zoek in arnetos code naar {q}")),
         _ => None,
     }
 }
@@ -2158,7 +2199,7 @@ mod tests {
         assert_eq!(ask_for(json!({"soort": "bestand_openen", "naam": "../../etc/passwd"})), None);
         assert_eq!(ask_for(json!({"soort": "bestand_openen", "naam": ""})), None);
         assert_eq!(read_action("gewoon een antwoord zonder JSON"), None);
-        // B279: ARIA voert ook echt dingen uit: websites, zoeken, programma's, schermen, bestanden zoeken; ook na elkaar.
+        // B281: ARIA voert ook echt dingen uit: websites, zoeken, programma's, schermen, bestanden zoeken; ook na elkaar.
         assert_eq!(ask_for(json!({"soort": "website_openen", "adres": "google"})).as_deref(), Some("ga naar google"));
         assert_eq!(ask_for(json!({"soort": "website_openen", "adres": "https://bol.com/nl"})).as_deref(), Some("ga naar https://bol.com/nl"));
         assert_eq!(ask_for(json!({"soort": "zoeken_op_internet", "zoekterm": "pen en papier"})).as_deref(), Some("ga naar https://www.google.com/search?q=pen%20en%20papier"));

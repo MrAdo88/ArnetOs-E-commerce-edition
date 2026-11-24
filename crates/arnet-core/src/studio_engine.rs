@@ -227,6 +227,118 @@ pub fn detect(storage: &Path) -> Hardware {
     Hardware { os, arch, gpus, ram_mb, free_disk_mb: free_disk(storage), unified_memory: unified }
 }
 
+/// Uitgebreid hardware-overzicht voor ARIA en agents (bouwt op `detect`, zonder tweede detector).
+#[derive(Clone, Debug, Serialize, PartialEq)]
+pub struct HardwareReport {
+    pub os: String,
+    pub arch: String,
+    pub cpu_name: Option<String>,
+    pub cpu_cores: usize,
+    pub gpus: Vec<Gpu>,
+    pub ram_mb: Option<u64>,
+    pub free_disk_mb: Option<u64>,
+    pub unified_memory: bool,
+    pub usable_vram_mb: Option<u64>,
+    pub tier: Tier,
+    pub summary: String,
+}
+
+/// Eerste `model name` uit `/proc/cpuinfo` (Linux).
+pub fn parse_cpuinfo(text: &str) -> Option<String> {
+    text.lines().find_map(|l| {
+        let (k, v) = l.split_once(':')?;
+        let key = k.trim().to_ascii_lowercase();
+        if key == "model name" || key == "hardware" {
+            let val = v.trim();
+            (!val.is_empty()).then(|| val.to_string())
+        } else {
+            None
+        }
+    })
+}
+
+fn detect_cpu_name(os: &str) -> Option<String> {
+    match os {
+        "macos" => probe("sysctl", &["-n", "machdep.cpu.brand_string"]).map(|s| s.trim().to_string()).filter(|s| !s.is_empty()),
+        "windows" => probe("powershell", &["-NoProfile", "-Command", "(Get-CimInstance Win32_Processor | Select-Object -First 1 -ExpandProperty Name)"])
+            .map(|s| s.trim().to_string())
+            .filter(|s| !s.is_empty()),
+        _ => std::fs::read_to_string("/proc/cpuinfo").ok().and_then(|t| parse_cpuinfo(&t)),
+    }
+}
+
+fn format_gb(mb: Option<u64>) -> String {
+    match mb {
+        Some(m) if m >= 1024 => format!("{:.1} GB", m as f64 / 1024.0),
+        Some(m) => format!("{m} MB"),
+        None => "onbekend".into(),
+    }
+}
+
+/// Bouwt een leesbaar overzicht uit gemeten hardware (deterministisch, ook in tests zonder echte probes).
+pub fn build_report(hw: Hardware, cpu_name: Option<String>, cpu_cores: usize) -> HardwareReport {
+    let t = tier(&hw);
+    let vram = usable_vram(&hw);
+    let os_label = match hw.os.as_str() {
+        "windows" => "Windows",
+        "macos" => "macOS",
+        "linux" => "Linux",
+        other => other,
+    };
+    let cpu_line = match (&cpu_name, cpu_cores) {
+        (Some(name), c) if c > 0 => format!("{name} ({c} rekenkernen)"),
+        (Some(name), _) => name.clone(),
+        (None, c) if c > 0 => format!("{c} rekenkernen (type onbekend)"),
+        _ => "onbekend".into(),
+    };
+    let gpu_line = if hw.gpus.is_empty() {
+        "geen aparte videokaart gevonden".into()
+    } else {
+        hw.gpus
+            .iter()
+            .map(|g| match g.vram_mb {
+                Some(v) => format!("{} ({})", g.name, format_gb(Some(v))),
+                None if hw.unified_memory => format!("{} (gedeeld geheugen)", g.name),
+                None => g.name.clone(),
+            })
+            .collect::<Vec<_>>()
+            .join(", ")
+    };
+    let tier_note = match t {
+        Tier::Hoog => "geschikt voor zware lokale AI-modellen en beeld/video",
+        Tier::Midden => "geschikt voor middelgrote lokale AI-modellen",
+        Tier::Laag => "geschikt voor lichte lokale AI-modellen",
+        Tier::Processor => "alleen processor (lokale AI werkt, maar traag bij grotere modellen)",
+    };
+    let summary = format!(
+        "Systeem: {os_label} ({})\nProcessor: {cpu_line}\nWerkgeheugen (RAM): {}\nVideokaart (GPU): {gpu_line}\nVrije schijfruimte: {}\nAI-klasse: {tier_note}",
+        hw.arch,
+        format_gb(hw.ram_mb),
+        format_gb(hw.free_disk_mb),
+    );
+    HardwareReport {
+        os: hw.os,
+        arch: hw.arch,
+        cpu_name,
+        cpu_cores,
+        gpus: hw.gpus,
+        ram_mb: hw.ram_mb,
+        free_disk_mb: hw.free_disk_mb,
+        unified_memory: hw.unified_memory,
+        usable_vram_mb: vram,
+        tier: t,
+        summary,
+    }
+}
+
+/// Meet hardware + processor en geeft het rapport voor ARIA en de takenmotor.
+pub fn detect_report(storage: &Path) -> HardwareReport {
+    let hw = detect(storage);
+    let cpu_cores = std::thread::available_parallelism().map(|n| n.get()).unwrap_or(0);
+    let cpu_name = detect_cpu_name(&hw.os);
+    build_report(hw, cpu_name, cpu_cores)
+}
+
 /// Vrije schijfruimte op de plek waar modellen komen.
 pub fn free_disk(path: &Path) -> Option<u64> {
     let mut p = path.to_path_buf();
@@ -827,5 +939,27 @@ pub(crate) mod tests {
         }
         assert!(unzip(&evil, &d.path().join("doel")).unwrap_err().contains("Onveilige naam"));
         assert!(!d.path().join("buiten.txt").exists());
+    }
+
+    #[test]
+    fn hardware_rapport_voor_aria_bevat_cpu_gpu_ram_en_schijf() {
+        assert_eq!(parse_cpuinfo("processor\t: 0\nmodel name\t: AMD Ryzen 9 7950X\n"), Some("AMD Ryzen 9 7950X".into()));
+        assert_eq!(parse_cpuinfo("processor : 0\n"), None);
+        let h = Hardware {
+            os: "windows".into(),
+            arch: "x86_64".into(),
+            gpus: vec![Gpu { name: "NVIDIA RTX 4080".into(), vendor: "nvidia".into(), vram_mb: Some(16_384) }],
+            ram_mb: Some(32_768),
+            free_disk_mb: Some(204_800),
+            unified_memory: false,
+        };
+        let r = build_report(h, Some("AMD Ryzen 9 7950X".into()), 16);
+        assert_eq!(r.tier, Tier::Hoog);
+        assert_eq!(r.usable_vram_mb, Some(16_384));
+        assert!(r.summary.contains("Windows (x86_64)"));
+        assert!(r.summary.contains("AMD Ryzen 9 7950X (16 rekenkernen)"));
+        assert!(r.summary.contains("32.0 GB"));
+        assert!(r.summary.contains("NVIDIA RTX 4080 (16.0 GB)"));
+        assert!(r.summary.contains("200.0 GB"));
     }
 }

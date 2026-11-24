@@ -43,18 +43,18 @@ function deps(backend: Backend, over: Partial<AriaDeps> = {}): AriaDeps & { page
   return d;
 }
 
-describe("ARIA opent elke website (B279)", () => {
+describe("ARIA opent elke website (B281)", () => {
   it("herkent 'ga naar google', een domein, zoeken op Google en de browser", async () => {
     const t = await targets();
     const p = (s: string) => parseAriaCommand(s, PAGES_ALL, t);
-    expect(p("ga naar google")).toEqual([{ type: "url", input: "https://www.google.com", name: "Google" }]);
-    expect(p("open browser en ga naar google")).toEqual([{ type: "page", page: "browser" }, { type: "url", input: "https://www.google.com", name: "Google" }]);
-    expect(p("open internet en ga naar google")).toEqual([{ type: "url", input: "https://www.google.com", name: "Google" }]);
-    expect(p("open bol.com")).toEqual([{ type: "url", input: "https://bol.com", name: "bol.com" }]);
-    expect(p("ga naar https://www.example.org/pad?x=1")).toEqual([{ type: "url", input: "https://www.example.org/pad?x=1", name: "www.example.org" }]);
-    expect(p("zoek op google naar fietsen te koop")).toEqual([{ type: "url", input: "https://www.google.com/search?q=fietsen%20te%20koop", name: "Google: fietsen te koop" }]);
+    expect(p("ga naar google")).toEqual([{ type: "openUrl", url: "https://www.google.com", host: "www.google.com" }]);
+    expect(p("open browser en ga naar google")).toEqual([{ type: "page", page: "browser" }, { type: "openUrl", url: "https://www.google.com", host: "www.google.com" }]);
+    expect(p("open internet en ga naar google")).toEqual([{ type: "openUrl", url: "https://www.google.com", host: "www.google.com" }]);
+    expect(p("open bol.com")).toEqual([{ type: "openUrl", url: "https://bol.com", host: "bol.com" }]);
+    expect(p("ga naar https://www.example.org/pad?x=1")).toEqual([{ type: "openUrl", url: "https://www.example.org/pad?x=1", host: "www.example.org" }]);
+    expect(p("zoek op google naar fietsen te koop")).toEqual([{ type: "openUrl", url: "https://www.google.com/search?q=fietsen%20te%20koop", host: "www.google.com" }]);
     // Zoals de kern ze aanvraagt (assistent::read_action): een zoekterm met "en" breekt niet in stukken.
-    expect(p("ga naar https://www.google.com/search?q=pen%20en%20papier")).toEqual([{ type: "url", input: "https://www.google.com/search?q=pen%20en%20papier", name: "www.google.com" }]);
+    expect(p("ga naar https://www.google.com/search?q=pen%20en%20papier")).toEqual([{ type: "openUrl", url: "https://www.google.com/search?q=pen%20en%20papier", host: "www.google.com" }]);
     expect(p("open Blender; ga naar youtube")).toEqual([
       { type: "program", id: "linux:blender", name: "Blender" },
       { type: "site", id: "youtube", name: "YouTube", sub: null },
@@ -72,12 +72,12 @@ describe("ARIA opent elke website (B279)", () => {
       opened.push(input);
       return open(input, priv, profile);
     };
-    const r = await runAriaSteps([{ type: "url", input: "https://www.google.com", name: "Google" }], deps(backend));
+    const r = await runAriaSteps([{ type: "openUrl", url: "https://www.google.com", host: "www.google.com" }], deps(backend));
     expect(opened).toEqual(["https://www.google.com"]);
     expect(r[0].outcome).not.toBe("mislukt");
     // Noodstop aan: niets geopend.
     await backend.setEmergencyStop(true, "test");
-    const stopped = await runAriaSteps([{ type: "url", input: "https://www.google.com", name: "Google" }], deps(backend));
+    const stopped = await runAriaSteps([{ type: "openUrl", url: "https://www.google.com", host: "www.google.com" }], deps(backend));
     expect(stopped[0].outcome).not.toBe("gelukt");
     expect(opened).toHaveLength(1);
   });
@@ -105,9 +105,9 @@ describe("ARIA-acties (B102)", () => {
     expect(p("open C:\\Windows\\System32")).toBeNull();
     expect(p("verwijder mijn downloads")).toBeNull();
     expect(p("open downloads en verwijder alles")).toBeNull();
-    // B279 (akkoord founder 24-11): elke website openen mag, in het eigen browservenster; inloggen, invullen
-    // en versturen blijven bij de gebruiker of vragen goedkeuring.
-    expect(p("open https://evil.example")).toEqual([{ type: "url", input: "https://evil.example", name: "evil.example" }]);
+    // B281 (akkoord founder 24-11): elke echte website openen mag; test- en eigen-netwerkadressen niet (B277).
+    expect(p("open https://evil.example")).toBeNull();
+    expect(p("ga naar 192.168.1.1")).toBeNull();
   });
 
   it("scherm openen pas 'gelukt' na controle; map eerlijk 'doorgegeven'", async () => {
@@ -994,5 +994,156 @@ describe("ARIA-acties (B102)", () => {
     const missing = await runAriaSteps(p("open het bestand verkooprapport-2025.xlsx")!, d);
     expect(missing[0].outcome).toBe("mislukt");
     expect(missing[0].message).toContain("Er is niets geopend");
+  });
+
+  it("B277: hardware-detectie, bestanden aanmaken, vrije URL's en ArnetOS broncode via ARIA", async () => {
+    const backend = createMockBackend();
+    const s = await backend.getSettings();
+    await backend.patchSettings({ revision: s.revision ?? "", aria_beheren: true });
+    const t = await backend.ariaTargets();
+    const p = (x: string) => parseAriaCommand(x, PAGES_ALL, t);
+    const d = deps(backend);
+
+    // 1. Hardware-detectie
+    expect(p("welke hardware heb ik?")).toEqual([{ type: "hardware" }]);
+    expect(p("what hardware do i have")).toEqual([{ type: "hardware" }]);
+    const [hw] = await runAriaSteps(p("welke hardware heb ik?")!, d);
+    expect(hw.outcome).toBe("gelukt");
+    expect(hw.message).toContain("Werkgeheugen (RAM)");
+    expect(hw.message).toContain("Videokaart (GPU)");
+
+    // 2. Nieuw bestand aanmaken (nooit stilzwijgend overschrijven)
+    expect(p("maak bestand notities.md in Documenten met inhoud Hallo wereld")).toEqual([
+      { type: "createFile", folder: "documenten", name: "notities.md", content: "Hallo wereld" },
+    ]);
+    const [created] = await runAriaSteps(p("maak bestand notities.md in Documenten met inhoud Hallo wereld")!, d);
+    expect(created.outcome).toBe("gelukt");
+    expect(created.message).toContain('Bestand "notities.md" aangemaakt');
+    // Bestaat al -> vraagt bevestiging
+    const [dup] = await runAriaSteps(p("maak bestand notities.md in Documenten met inhoud Nieuw")!, d);
+    expect(dup.outcome).toBe("onbekend");
+    expect(dup.confirm).toMatchObject({ kind: "createFile", name: "notities.md" });
+    const confirmed = await confirmAction(backend, dup.confirm!);
+    expect(confirmed.ok).toBe(true);
+    expect(confirmed.message).toContain("bijgewerkt");
+    // Uitvoerbaar bestand geweigerd
+    const [exe] = await runAriaSteps(p("maak bestand virus.exe in Downloads")!, d);
+    expect(exe.outcome).toBe("mislukt");
+
+    // 3. Vrije openbare URL openen (zonder lokale bestanden of privé-netwerk kapot te maken)
+    expect(p("open nu.nl")).toEqual([{ type: "openUrl", url: "https://nu.nl", host: "nu.nl" }]);
+    expect(p("ga naar https://tweakers.net/nieuws")).toEqual([{ type: "openUrl", url: "https://tweakers.net/nieuws", host: "tweakers.net" }]);
+    const [opened] = await runAriaSteps(p("open nu.nl")!, d);
+    expect(opened.outcome).toBe("gelukt");
+    expect(opened.message).toContain("nu.nl");
+
+    // 4. ArnetOS eigen broncode (status, zoeken, lezen, diff)
+    expect(p("toon arnetos broncode")).toEqual([{ type: "arnetSourceStatus" }]);
+    expect(p("zoek in arnetos code naar parseAriaCommand")).toEqual([{ type: "arnetSourceSearch", query: "parseAriaCommand" }]);
+    expect(p("lees arnetos bestand crates/arnet-core/src/assistent.rs")).toEqual([{ type: "arnetSourceRead", path: "crates/arnet-core/src/assistent.rs" }]);
+    expect(p("toon arnetos diff")).toEqual([{ type: "arnetSourceDiff" }]);
+    const [srcStatus] = await runAriaSteps(p("toon arnetos broncode")!, d);
+    expect(srcStatus.outcome).toBe("gelukt");
+    expect(srcStatus.message).toContain("ArnetOS broncode gevonden");
+    const [srcSearch] = await runAriaSteps(p("zoek in arnetos code naar parseAriaCommand")!, d);
+    expect(srcSearch.outcome).toBe("gelukt");
+    expect(srcSearch.message).toContain("parseAriaCommand");
+    const [srcRead] = await runAriaSteps(p("lees arnetos bestand crates/arnet-core/src/assistent.rs")!, d);
+    expect(srcRead.outcome).toBe("gelukt");
+    expect(srcRead.message).toContain("assistent.rs");
+    const [srcDiff] = await runAriaSteps(p("toon arnetos diff")!, d);
+    expect(srcDiff.outcome).toBe("gelukt");
+
+    // 5. Directe ArnetOS code-aanpassing (preview -> bevestigen -> back-up -> 1-klik terugzetten)
+    const editSteps = p('vervang in arnetos bestand crates/arnet-core/src/assistent.rs "oud" door "nieuw"')!;
+    expect(editSteps).toEqual([
+      { type: "arnetSourceEdit", path: "crates/arnet-core/src/assistent.rs", oldText: "oud", newText: "nieuw", reason: "Aangevraagd via ARIA-chat" },
+    ]);
+    const [editPreview] = await runAriaSteps(editSteps, d);
+    expect(editPreview.outcome).toBe("onbekend");
+    expect(editPreview.confirm).toMatchObject({ kind: "arnetEdit", path: "crates/arnet-core/src/assistent.rs" });
+    const editApplied = await confirmAction(backend, editPreview.confirm!);
+    expect(editApplied.ok).toBe(true);
+    expect(editApplied.codeBackupId).toMatch(/^arnet-bak-/);
+
+    const [backups] = await runAriaSteps(p("toon arnetos backups")!, d);
+    expect(backups.outcome).toBe("gelukt");
+    expect(backups.message).toContain(editApplied.codeBackupId!);
+
+    const [restoreAsk] = await runAriaSteps(p(`zet arnetos backup ${editApplied.codeBackupId!} terug`)!, d);
+    expect(restoreAsk.confirm).toEqual({ kind: "arnetRestore", backupId: editApplied.codeBackupId! });
+    const restored = await confirmAction(backend, restoreAsk.confirm!);
+    expect(restored.ok).toBe(true);
+    expect(restored.message).toContain("teruggezet");
+
+    // 6. Interactief browsen: links volgen na readPage + browser navigatie
+    await backend.browserOpen("https://winkel-demo.nl/actie", false, "standaard");
+    const readRes = await runAriaSteps(p("lees deze pagina")!, d);
+    expect(readRes[0].outcome).toBe("gelukt");
+    expect(readRes[0].links?.length).toBeGreaterThan(0);
+    const ctx = contextFrom(readRes);
+    const followSteps = parseAriaCommand("open link 1", PAGES_ALL, t, ctx)!;
+    expect(followSteps).toEqual([
+      { type: "followLink", index: 0, url: "https://winkel-demo.nl/aanbiedingen", text: "Bekijk alle aanbiedingen" },
+    ]);
+    const [followed] = await runAriaSteps(followSteps, d);
+    expect(followed.outcome).toBe("gelukt");
+    expect(followed.message).toContain("Bekijk alle aanbiedingen");
+
+    const [reloaded] = await runAriaSteps(p("herlaad deze pagina")!, d);
+    expect(reloaded.outcome).toBe("gelukt");
+    expect(reloaded.message).toContain("herladen");
+    const [back] = await runAriaSteps(p("vorige pagina")!, d);
+    expect(back.outcome).toBe("gelukt");
+    expect(back.message).toContain("vorige pagina");
+
+    // 7. Webshop aanvuladvies direct in ARIA-chat
+    expect(p("welke producten zijn bijna op?")).toEqual([{ type: "shopRestock" }]);
+    const [restock] = await runAriaSteps(p("welke producten zijn bijna op?")!, d);
+    expect(restock.outcome).toBe("gelukt");
+
+    // 8. Webshop prijs/voorraad/publiceren via ARIA-chat (altijd eerst Bevestigen)
+    expect(p("zet prijs van Bamboe telefoonhoes op €29,95")).toEqual([
+      { type: "shopChange", shop: "shopify", kind: "prijs", product: "Bamboe telefoonhoes", value: "29,95" },
+    ]);
+    expect(p("zet voorraad van HOES-1 op 15 in woocommerce")).toEqual([
+      { type: "shopChange", shop: "woo", kind: "voorraad", product: "HOES-1", value: "15" },
+    ]);
+    expect(p("publiceer product Bamboe telefoonhoes")).toEqual([
+      { type: "shopChange", shop: "shopify", kind: "status", product: "Bamboe telefoonhoes", value: "ACTIVE" },
+    ]);
+    const s2 = await backend.getSettings();
+    await backend.patchSettings({ revision: s2.revision ?? "", shopify_shop: "testwinkel" });
+    await backend.shopifySyncNow();
+    const [priceAsk] = await runAriaSteps(p("zet prijs van Bamboe telefoonhoes op €29,95")!, d);
+    expect(priceAsk.outcome).toBe("onbekend");
+    expect(priceAsk.confirm).toMatchObject({ kind: "shopChange", shop: "shopify", changeKind: "prijs", value: "29,95" });
+    const priceDone = await confirmAction(backend, priceAsk.confirm!);
+    expect(priceDone.ok).toBe(true);
+    expect(priceDone.message).toContain("Winkelactie #");
+
+    // bol.com ondersteunt geen publiceren -> eerlijk geblokkeerd
+    const [bolPub] = await runAriaSteps(p("publiceer product Test op bol.com")!, d);
+    expect(bolPub.outcome).toBe("geblokkeerd");
+
+    // 9. ArnetOS vaste tests draaien via ARIA-chat (altijd eerst Bevestigen)
+    expect(p("draai arnetos tests")).toEqual([{ type: "arnetSourceTest", target: "core" }]);
+    expect(p("test arnetos ui")).toEqual([{ type: "arnetSourceTest", target: "ui" }]);
+    const [testAsk] = await runAriaSteps(p("test arnetos ui")!, d);
+    expect(testAsk.outcome).toBe("onbekend");
+    expect(testAsk.confirm).toEqual({ kind: "arnetTest", target: "ui" });
+    const testDone = await confirmAction(backend, testAsk.confirm!);
+    expect(testDone.ok).toBe(true);
+    expect(testDone.message).toContain("GESLAAGD");
+
+    // 10. Bladwijzer opslaan en opvragen (+ direct openen met "open link 1")
+    const [bmSaved] = await runAriaSteps(p("bewaar deze pagina")!, d);
+    expect(bmSaved.outcome).toBe("gelukt");
+    expect(bmSaved.message).toContain("Bladwijzer opgeslagen");
+    const bmListRes = await runAriaSteps(p("toon mijn bladwijzers")!, d);
+    expect(bmListRes[0].outcome).toBe("gelukt");
+    expect(bmListRes[0].links?.length).toBeGreaterThan(0);
+    const bmCtx = contextFrom(bmListRes);
+    expect(parseAriaCommand("open link 1", PAGES_ALL, t, bmCtx)?.[0]).toMatchObject({ type: "followLink", index: 0 });
   });
 });

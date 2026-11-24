@@ -278,6 +278,10 @@ import type {
   AriaDocRead,
   AriaPageState,
   AriaFoundFile,
+  AriaHardwareReport,
+  ArnetSourceStatus,
+  ArnetCodeEditReport,
+  ArnetCodeBackup,
   BoardEntry,
   StalledWork,
   AdAccountChoice,
@@ -510,6 +514,22 @@ export interface Backend {
   ariaNews(topic: string): Promise<AriaNews>;
   /** B159: zoeken op internet (Brave met eigen sleutel, anders Wikipedia). */
   ariaWebSearch(query: string): Promise<AriaWebSearch>;
+  /** B245: hardware-detectie voor ARIA. */
+  ariaHardware(): Promise<AriaHardwareReport>;
+  /** B245: nieuw bestand aanmaken in een bekende map (nooit stilzwijgend overschrijven). */
+  ariaCreateFile(folder: string, name: string, content: string, overwrite: boolean, confirmed: boolean): Promise<AriaActionReport>;
+  /** B245: vrij openbaar webadres controleren voor ARIA. */
+  ariaOpenUrl(input: string): Promise<[string, string]>;
+  /** B245: ArnetOS eigen broncode inspecteren, zoeken, lezen, direct aanpassen (met back-up) en terugzetten. */
+  ariaArnetSourceStatus(): Promise<ArnetSourceStatus>;
+  ariaArnetSourceFiles(sub: string): Promise<string>;
+  ariaArnetSourceRead(path: string): Promise<string>;
+  ariaArnetSourceSearch(query: string): Promise<string>;
+  ariaArnetSourceDiff(): Promise<string>;
+  ariaArnetSourceEdit(path: string, oldText: string | null, newText: string, reason: string, confirmed: boolean): Promise<ArnetCodeEditReport>;
+  ariaArnetSourceRestore(backupId: string): Promise<string>;
+  ariaArnetSourceBackups(): Promise<ArnetCodeBackup[]>;
+  ariaArnetSourceTest(target: "core" | "ui" | "tauri"): Promise<string>;
   ariaLog(kind: "scherm" | "map" | "website" | "weergave" | "lezen" | "zoeken" | "bestand" | "app", target: string, outcome: "gelukt" | "geblokkeerd" | "mislukt" | "onbekend" | "inloggen", detail: string): Promise<void>;
   /** B100: welke aanmeldmethoden het ARNET-account (Supabase) echt aanbiedt. */
   accountOptions(): Promise<AuthOptions>;
@@ -1200,6 +1220,18 @@ export const tauriBackend: Backend = {
   ariaWeather: (place, day) => invoke("aria_weather", { place, day }),
   ariaNews: (topic) => invoke("aria_news", { topic }),
   ariaWebSearch: (query) => invoke("aria_web_search", { query }),
+  ariaHardware: () => invoke("aria_hardware"),
+  ariaCreateFile: (folder, name, content, overwrite, confirmed) => invoke("aria_create_file", { folder, name, content, overwrite, confirmed }),
+  ariaOpenUrl: (input) => invoke("aria_open_url", { input }),
+  ariaArnetSourceStatus: () => invoke("aria_arnet_source_status"),
+  ariaArnetSourceFiles: (sub) => invoke("aria_arnet_source_files", { sub }),
+  ariaArnetSourceRead: (path) => invoke("aria_arnet_source_read", { path }),
+  ariaArnetSourceSearch: (query) => invoke("aria_arnet_source_search", { query }),
+  ariaArnetSourceDiff: () => invoke("aria_arnet_source_diff"),
+  ariaArnetSourceEdit: (path, oldText, newText, reason, confirmed) => invoke("aria_arnet_source_edit", { path, oldText, newText, reason, confirmed }),
+  ariaArnetSourceRestore: (backupId) => invoke("aria_arnet_source_restore", { backupId }),
+  ariaArnetSourceBackups: () => invoke("aria_arnet_source_backups"),
+  ariaArnetSourceTest: (target) => invoke("aria_arnet_source_test", { target }),
   ariaLog: (kind, target, outcome, detail) => invoke("aria_log", { kind, target, outcome, detail }),
   accountSignUp: (email, password) => invoke("account_sign_up", { email, password }),
   accountResend: (email) => invoke("account_resend", { email }),

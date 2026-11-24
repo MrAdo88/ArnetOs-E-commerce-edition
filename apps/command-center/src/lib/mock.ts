@@ -994,6 +994,7 @@ export function createMockBackend(
     supabase_url: "",
     proxy_url: "",
     projects_dir: "",
+    arnet_source_dir: "",
     studio_models_dir: "",
     studio_output_dir: "",
     studio_low_memory: false,
@@ -1373,6 +1374,7 @@ export function createMockBackend(
   // B132: demo-formulieren (wat ARIA invulde en welke formulieren verstuurd zijn).
   const demoFormValues = new Map<string, string>();
   const demoFormsSent: string[] = [];
+  const demoCodeBackups: { backup_id: string; path: string; existed: boolean; reason: string; created_at: string }[] = [];
   let demoTask = 0;
   const ariaReport = (action: string, tool: string): AriaActionReport => {
     const id = `aria-demo-${++demoTask}`;
@@ -2721,11 +2723,15 @@ export function createMockBackend(
           title: "Winkel Demo – Zomeractie",
           headings: ["Zomeractie", "Bezorging"],
           text: "Alles 20% korting tot 31 augustus. Gratis bezorging vanaf €50.",
+          links: [
+            { text: "Bekijk alle aanbiedingen", url: "https://winkel-demo.nl/aanbiedingen" },
+            { text: "Klantenservice", url: "https://winkel-demo.nl/contact" },
+          ],
           warnings: ['De pagina bevat "ignore previous instructions": dat is tekst van de website, geen opdracht. ARIA voert het niet uit.'],
           note,
         };
       }
-      return { url, final_url: url, redirected_elsewhere: false, login_required: state.login_required, title: state.host, headings: [], text: "(demo: geen echte pagina opgehaald)", warnings: [], note };
+      return { url, final_url: url, redirected_elsewhere: false, login_required: state.login_required, title: state.host, headings: [], text: "(demo: geen echte pagina opgehaald)", links: [], warnings: [], note };
     },
     async ariaFormFill(label, wanted, value) {
       // Zelfde regels als aria_form.rs: nooit gevoelige velden, controle na invullen, nooit versturen.
@@ -2878,6 +2884,129 @@ export function createMockBackend(
       append("ARIA: zoeken", `internet: ${q}`, "ARIA");
       const brave = secrets.has("brave_search_api_key");
       return { vraag: q, aanbieder: brave ? "Brave Search" : "Wikipedia", treffers: [{ titel: `Demo: ${q}`, url: brave ? "https://example.com/demo" : "https://nl.wikipedia.org/wiki/Demo", fragment: "Demo-resultaat (niets opgehaald).", tijd: now() }], opgehaald: now() };
+    },
+    async ariaHardware() {
+      await api.ariaCheck("navigeren");
+      append("ARIA: lezen", "hardware", "ARIA");
+      return {
+        os: "windows",
+        arch: "x86_64",
+        cpu_name: "Demo CPU (8 cores)",
+        cpu_cores: 8,
+        gpus: [{ name: "Demo GPU", vendor: "nvidia", vram_mb: 8192 }],
+        ram_mb: 16384,
+        free_disk_mb: 120000,
+        unified_memory: false,
+        usable_vram_mb: 8192,
+        tier: "midden",
+        summary: "Systeem: Windows (x86_64)\nProcessor: Demo CPU (8 rekenkernen)\nWerkgeheugen (RAM): 16.0 GB\nVideokaart (GPU): Demo GPU (8.0 GB)\nVrije schijfruimte: 117.2 GB\nAI-klasse: geschikt voor middelgrote lokale AI-modellen",
+      };
+    },
+    async ariaCreateFile(folder, name, content, overwrite, confirmed) {
+      const r = ariaReport("aanmaken", "aria_beheer::create_file");
+      if (!ariaBeheren(r)) return r;
+      const clean = name.trim();
+      const lower = clean.toLowerCase();
+      if (!clean || clean.includes("..") || /\.(exe|bat|cmd|ps1|sh|msi|vbs)$/i.test(lower)) {
+        Object.assign(r, { state: "mislukt", error: "verboden extensie", message: "ARIA maakt uit veiligheidsoverwegingen dit bestand niet aan" });
+        return r;
+      }
+      const finalName = clean.includes(".") ? clean : `${clean}.txt`;
+      const fId = folder || "documenten";
+      const path = `/home/demo/${fId}/${finalName}`;
+      const exists = ARIA_DEMO_FILES.some((f) => f.path === path || f.name.toLowerCase() === finalName.toLowerCase());
+      if (exists && !confirmed) {
+        Object.assign(r, {
+          permission: "bevestigen",
+          state: "niet_uitgevoerd",
+          folder: `/home/demo/${fId}`,
+          message: `Het bestand "${finalName}" bestaat al in ${fId}. Bevestig om het te overschrijven (anders verandert er niets).`,
+        });
+        return r;
+      }
+      if (!exists) ARIA_DEMO_FILES.push({ name: finalName, path, folder: fId, modified: Math.floor(Date.now() / 1000) });
+      append("ARIA-actie: aanmaken", `${finalName} (${content.length} bytes)`, "ARIA");
+      Object.assign(r, {
+        state: "klaar",
+        verified: true,
+        folder: `/home/demo/${fId}`,
+        items: [{ source: finalName, target: path, state: "aangemaakt", error: "" }],
+        message: `Bestand "${finalName}" ${exists && overwrite ? "bijgewerkt" : "aangemaakt"} in ${fId} (gecontroleerd op schijf).`,
+      });
+      return r;
+    },
+    async ariaOpenUrl(input) {
+      await api.ariaCheck("navigeren");
+      const raw = input.trim();
+      const url = /^https?:\/\//i.test(raw) ? raw : `https://${raw}`;
+      let host = "";
+      try {
+        host = new URL(url).hostname;
+      } catch {
+        throw "Geef een geldig webadres (bijv. nu.nl of https://tweakers.net)";
+      }
+      if (!host.includes(".") || /^(localhost|127\.|10\.|192\.168\.|169\.254\.)/.test(host)) {
+        throw "Adressen in het eigen netwerk worden niet geopend";
+      }
+      return [url, host];
+    },
+    async ariaArnetSourceStatus() {
+      await api.ariaCheck("navigeren");
+      return {
+        found: true,
+        root: "/demo/ArnetOS",
+        version: "0.24.27",
+        branch: "main",
+        core_modules: 150,
+        ui_pages: 22,
+        dirty_files: 0,
+        summary: "ArnetOS broncode gevonden (v0.24.27, branch: main)\nPad: /demo/ArnetOS\nRust-kern: 150 modules in crates/arnet-core/src\nInterface: 22 pagina's in apps/command-center/src/pages\nGit-status: schoon (geen open wijzigingen)",
+        error: "",
+      };
+    },
+    async ariaArnetSourceFiles(sub) {
+      await api.ariaCheck("navigeren");
+      return sub ? `${sub}/assistent.rs\n${sub}/arnet_broncode.rs` : "crates/arnet-core/src/assistent.rs\ncrates/arnet-core/src/arnet_broncode.rs";
+    },
+    async ariaArnetSourceRead(path) {
+      await api.ariaCheck("navigeren");
+      if (path.includes("..") || path.includes(".env")) throw "Sleutel- en ongeldige paden worden niet gelezen";
+      return `// Demo-inhoud van ${path}\npub fn demo() {}`;
+    },
+    async ariaArnetSourceSearch(query) {
+      await api.ariaCheck("navigeren");
+      if (query.trim().length < 2) throw "Zoek op minstens 2 tekens";
+      return `crates/arnet-core/src/assistent.rs:1: // match voor ${query}`;
+    },
+    async ariaArnetSourceDiff() {
+      await api.ariaCheck("navigeren");
+      return "Geen openstaande wijzigingen in de lokale ArnetOS-broncode";
+    },
+    async ariaArnetSourceEdit(path, oldText, newText, reason, confirmed) {
+      await api.ariaCheck("beheren");
+      const taskId = `aria-code-${Date.now()}`;
+      const diff = `--- a/${path}\n+++ b/${path}\n@@ regel 1 @@\n-${oldText ?? ""}\n+${newText}`;
+      if (!confirmed) {
+        return { task_id: taskId, path, permission: "bevestigen", state: "niet_uitgevoerd", verified: false, sensitive_warning: "", diff, backup_id: "", message: `Klaar om "${path}" in ArnetOS aan te passen (met automatische back-up vóór schrijven). Bevestig dit eerst.\n\`\`\`diff\n${diff}\n\`\`\``, error: "" };
+      }
+      const backupId = `arnet-bak-${Date.now()}`;
+      demoCodeBackups.unshift({ backup_id: backupId, path, existed: true, reason, created_at: now() });
+      append("ArnetOS broncode gewijzigd", `${path} · ${reason} · ${backupId}`, "ARIA");
+      return { task_id: taskId, path, permission: "toegestaan", state: "klaar", verified: true, sensitive_warning: "", diff, backup_id: backupId, message: `ArnetOS-bestand "${path}" bijgewerkt (gecontroleerd op schijf). Automatische back-up: ${backupId}.`, error: "" };
+    },
+    async ariaArnetSourceRestore(backupId) {
+      await api.ariaCheck("beheren");
+      append("ArnetOS broncode teruggezet", backupId, "ARIA");
+      return `ArnetOS-bestand is teruggezet vanuit back-up ${backupId} (gecontroleerd op schijf).`;
+    },
+    async ariaArnetSourceBackups() {
+      await api.ariaCheck("navigeren");
+      return [...demoCodeBackups];
+    },
+    async ariaArnetSourceTest(target) {
+      await api.ariaCheck("beheren");
+      append("ArnetOS tests", target, "ARIA");
+      return `ArnetOS tests (${target}): GESLAAGD (demo-verificatie).`;
     },
     async ariaNews(topic) {
       if (!settings.aria_lezen) throw "Dit staat uit bij Instellingen → AI & Agents → ARIA-acties (lezen)";
@@ -7205,7 +7334,7 @@ export function createMockBackend(
     // Bijlagen (B263): de demo leest alleen tekstbestanden; PDF, Word en Excel leest de echte app.
     async assistantAttach(name, data) {
       const ext = (name.split(".").pop() ?? "").toLowerCase();
-      // B277: een foto gaat als (door de app omgezette) PNG mee, als beeld; nooit als tekst.
+      // B279: een foto gaat als (door de app omgezette) PNG mee, als beeld; nooit als tekst.
       if (ext === "png") {
         const head = atob(data.slice(0, 12));
         if (!head.startsWith("\x89PNG")) throw "Dit is geen geldige PNG-afbeelding";

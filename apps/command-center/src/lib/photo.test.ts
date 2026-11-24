@@ -1,8 +1,8 @@
-// Foto's naar de AI (B277): altijd een verkleinde PNG.
+// Foto's naar de AI (B279): altijd een verkleinde PNG.
 import { describe, expect, it } from "vitest";
 import { fitSize, isPhoto, PHOTO_MAX_SIDE } from "./photo";
 
-describe("Foto's (B277)", () => {
+describe("Foto's (B279)", () => {
   it("herkent foto's op type of extensie", () => {
     expect(isPhoto(new File(["x"], "a.jpg", { type: "image/jpeg" }))).toBe(true);
     expect(isPhoto(new File(["x"], "scan.HEIC"))).toBe(true);

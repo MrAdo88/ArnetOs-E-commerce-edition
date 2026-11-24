@@ -1,4 +1,4 @@
-// Microfoon in het invoervak (B277): bedient hetzelfde gesprek als de balk (één spraakfunctie).
+// Microfoon in het invoervak (B279): bedient hetzelfde gesprek als de balk (één spraakfunctie).
 import { afterEach, describe, expect, it } from "vitest";
 import { cleanup, fireEvent, render, screen, within } from "@testing-library/react";
 import { App } from "../App";
@@ -6,7 +6,7 @@ import { createMockBackend } from "../lib/api";
 
 afterEach(() => cleanup());
 
-describe("Microfoon in de chat (B277)", () => {
+describe("Microfoon in de chat (B279)", () => {
   it("staat rechts in het invoervak en opent het spreken met ARIA in de balk", async () => {
     const backend = createMockBackend();
     render(<App backend={backend} />);

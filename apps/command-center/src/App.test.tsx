@@ -2053,7 +2053,7 @@ describe("Command Center", () => {
     // Startvraag met één klik; antwoord als ballon, eerlijk dat de demo geen AI heeft.
     fireEvent.click(chat.getByRole("button", { name: "Hoe ging de verkoop deze week?" }));
     // Streaming (B90): de eerste hele zin staat er al terwijl het antwoord nog komt.
-    // B277: het verschijnt woord voor woord; nooit meer dan de gecontroleerde eerste zin.
+    // B279: het verschijnt woord voor woord; nooit meer dan de gecontroleerde eerste zin.
     const live = await chat.findByRole("status", { name: /schrijft$/ });
     expect("In de demo staan alleen voorbeeldbestellingen, dus ik geef je geen echte cijfers.".startsWith(live.textContent ?? "")).toBe(true);
     expect(await chat.findByText(/In de app reken ik je verkoop uit/, undefined, { timeout: 5000 })).toBeTruthy();

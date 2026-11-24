@@ -1,4 +1,4 @@
-// B278: een ARIA-handeling ("Gelukt"/"Done") staat in het gesprek waar hij gebeurde, niet vast onderaan.
+// B280: een ARIA-handeling ("Gelukt"/"Done") staat in het gesprek waar hij gebeurde, niet vast onderaan.
 import { afterEach, describe, expect, it } from "vitest";
 import { cleanup, fireEvent, render, screen, within } from "@testing-library/react";
 import { App } from "../App";
@@ -6,7 +6,7 @@ import { createMockBackend } from "../lib/api";
 
 afterEach(() => cleanup());
 
-describe("Volgorde van handelingen in de chat (B278)", () => {
+describe("Volgorde van handelingen in de chat (B280)", () => {
   it("een nieuw bericht komt ónder een eerdere handeling, niet erboven", async () => {
     render(<App backend={createMockBackend()} />);
     await screen.findByText("Systeemstatus");

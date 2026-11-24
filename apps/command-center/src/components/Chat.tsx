@@ -4,7 +4,7 @@ import { useApp } from "../App";
 import { errorText, type Backend } from "../lib/api";
 import type { AriaTargets, AssistantAttachment, AssistantConversation, AssistantMessage, AssistantTeamTask, AssistantView } from "../lib/types";
 import { classifyReply } from "../lib/ariaIntent";
-import { allowAndLaunch, ariaAnnounce, ariaSummary, confirmAction, contextFrom, mergeContext, openFoundFile, openWithProgram, parseAriaCommand, resumeIndex, runAriaSteps, undoMove, type AriaContext, type AriaResult, type AriaStep } from "../lib/ariaActies";
+import { allowAndLaunch, ariaAnnounce, ariaSummary, confirmAction, contextFrom, mergeContext, openFoundFile, openWithProgram, parseAriaCommand, resumeIndex, runAriaSteps, undoCodeEdit, undoMove, type AriaContext, type AriaResult, type AriaStep } from "../lib/ariaActies";
 import type { AriaItem } from "../lib/types";
 import { parseN8nDraftRequest } from "../lib/n8nDraft";
 import { PAGES } from "../lib/navigatie";
@@ -131,7 +131,7 @@ export function BotText({
 }
 
 /**
- * Het antwoord woord voor woord in beeld (B277), zoals bij ChatGPT en Claude. Alleen de weergave: de tekst is al door
+ * Het antwoord woord voor woord in beeld (B279), zoals bij ChatGPT en Claude. Alleen de weergave: de tekst is al door
  * de kern gecontroleerd. `onShown` hoort hoeveel er al staat, zodat het eindantwoord daar verder kan schrijven.
  */
 function TypedBotText({ text, startAt = 0, streaming = false, backend, onOpenFiles, onShown }: { text: string; startAt?: number; streaming?: boolean; backend?: Backend; onOpenFiles?: () => void; onShown?: (n: number) => void }) {
@@ -213,7 +213,7 @@ export function Chat({
   const name = agent === "aria" ? weergave.assistant_name : agentName ?? agent;
   // ARIA-acties (B102): wat ARIA echt deed (lokaal in dit venster; het logboek bewaart het).
   const [fileNote, setFileNote] = useState<Record<string, string>>({});
-  // `after` = het laatste bericht dat er stond toen de handeling begon (B278): daar hoort hij in het gesprek.
+  // `after` = het laatste bericht dat er stond toen de handeling begon (B280): daar hoort hij in het gesprek.
   const [acts, setActs] = useState<{ id: number; after: number; text: string; results: AriaResult[] | null; steps?: AriaStep[]; running?: boolean }[]>([]);
   const lastMsgIdRef = useRef(0);
   // Fase C: Stop per opdracht, en wat ARIA onthoudt voor "open het".
@@ -221,6 +221,7 @@ export function Chat({
   const [confirmed, setConfirmed] = useState<Record<string, boolean>>({});
   const [undone, setUndone] = useState<Record<string, boolean>>({});
   const [undoItems, setUndoItems] = useState<Record<string, AriaItem[]>>({});
+  const [undoCodeIds, setUndoCodeIds] = useState<Record<string, string>>({});
   const ariaCtx = useRef<AriaContext | null>(null);
   const targets = useRef<AriaTargets | null>(null);
   const pageRef = useRef(page);
@@ -233,7 +234,7 @@ export function Chat({
   const [pending, setPending] = useState<string | null>(null);
   // Tekst die al zichtbaar mag zijn terwijl het model nog schrijft (B90).
   const [streamed, setStreamed] = useState("");
-  // B277: hoeveel van het meeschrijvende antwoord al in beeld staat, en welk eindbericht nog verder schrijft.
+  // B279: hoeveel van het meeschrijvende antwoord al in beeld staat, en welk eindbericht nog verder schrijft.
   const shownRef = useRef(0);
   const onShown = useCallback((n: number) => {
     shownRef.current = n;
@@ -514,7 +515,7 @@ export function Chat({
           let name = f.name;
           let data: string;
           if (isPhoto(f)) {
-            // B277: een foto zet de app om naar een verkleinde PNG; die gaat als beeld naar de AI.
+            // B279: een foto zet de app om naar een verkleinde PNG; die gaat als beeld naar de AI.
             const png = await photoToPng(f);
             name = png.name;
             data = png.base64;
@@ -627,7 +628,7 @@ export function Chat({
       if (req === viewReqRef.current) {
         activeConvIdRef.current = v.conversation.id;
         setView(v);
-        // Een handeling die de AI nu aanvraagt, hoort ná dit antwoord (B278).
+        // Een handeling die de AI nu aanvraagt, hoort ná dit antwoord (B280).
         if (v.messages.length) lastMsgIdRef.current = v.messages[v.messages.length - 1].id;
       }
       setPending(null);
@@ -635,7 +636,7 @@ export function Chat({
       // De AI vroeg een handeling uit de vaste lijst aan (winkelgegevens ophalen, bestand openen): die loopt
       // via dezelfde route als een getypte opdracht, met dezelfde rechten, en toont de echte uitkomst.
       if (v.action && !(await tryAction(v.action, false))) {
-        // B279: wat de AI wilde doen, kon ARIA hier niet uitvoeren: eerlijk zeggen, niet stil laten.
+        // B281: wat de AI wilde doen, kon ARIA hier niet uitvoeren: eerlijk zeggen, niet stil laten.
         const result: AriaResult = { step: { type: "page", page: "dashboard" }, outcome: "mislukt", message: `Dit kon ik niet uitvoeren: "${v.action}". Misschien staat het programma of de map niet bij Instellingen → ARIA-acties.` };
         setActs((a) => [...a.slice(-5), { after: lastMsgIdRef.current, id: Date.now() + Math.random(), text: v.action!, results: [result] }]);
       }
@@ -784,7 +785,7 @@ export function Chat({
   const pendingAlreadySaved =
     !!pending && !!lastShown && lastShown.role === "gebruiker" && lastShown.content.trim() === pending.trim();
 
-  // B278: een ARIA-handeling staat in het gesprek waar hij gebeurde, niet vast onderaan.
+  // B280: een ARIA-handeling staat in het gesprek waar hij gebeurde, niet vast onderaan.
   const renderAct = (a: (typeof acts)[number]) => (
     <div key={a.id} className="chat-msg-group">
       <div className="chat-msg user">
@@ -867,6 +868,7 @@ export function Chat({
                         const res = await confirmAction(backend, r.confirm!);
                         setFileNote((n) => ({ ...n, [key]: res.message }));
                         if (res.undo) setUndoItems((u) => ({ ...u, [key]: res.undo! }));
+                        if (res.codeBackupId) setUndoCodeIds((u) => ({ ...u, [key]: res.codeBackupId! }));
                       }}
                     >
                       {t("aria.confirm")}
@@ -884,6 +886,39 @@ export function Chat({
                     >
                       {t("aria.undo")}
                     </button>
+                  )}
+                  {(r.codeBackupId ?? undoCodeIds[`${a.id}-${i}`]) && !undone[`${a.id}-${i}-code`] && (
+                    <button
+                      className="btn small ghost"
+                      onClick={async () => {
+                        const key = `${a.id}-${i}`;
+                        setUndone((c) => ({ ...c, [`${key}-code`]: true }));
+                        const res = await undoCodeEdit(backend, (r.codeBackupId ?? undoCodeIds[key])!);
+                        setFileNote((n) => ({ ...n, [key]: res.message }));
+                      }}
+                    >
+                      {t("aria.undo")}
+                    </button>
+                  )}
+                  {r.links && r.links.length > 0 && (
+                    <ul className="aria-files" aria-label="Links op deze pagina">
+                      {r.links.slice(0, 5).map((l, idx) => (
+                        <li key={l.url}>
+                          <span className="aria-file-name" title={l.url}>{idx + 1}. {l.text}</span>
+                          <button
+                            className="btn small"
+                            onClick={() => {
+                              const step: AriaStep = { type: "followLink", index: idx, url: l.url, text: l.text };
+                              const nextId = Date.now() + Math.random();
+                              setActs((prev) => [...prev.slice(-5), { after: lastMsgIdRef.current, id: nextId, text: `Open link ${idx + 1}: ${l.text}`, results: null, steps: [step], running: true }]);
+                              void executeSteps(nextId, [step], []);
+                            }}
+                          >
+                            {t("aria.openFile")}
+                          </button>
+                        </li>
+                      ))}
+                    </ul>
                   )}
                   {fileNote[`${a.id}-${i}`] && <span className="aria-file-note" role="status">{fileNote[`${a.id}-${i}`]}</span>}
                   {r.next && (
@@ -1168,7 +1203,7 @@ export function Chat({
                 e.target.value = "";
               }}
             />
-            {/* B277: één plusknop met foto's, bestanden en plugins (zoals bij ChatGPT en Claude). */}
+            {/* B279: één plusknop met foto's, bestanden en plugins (zoals bij ChatGPT en Claude). */}
             <div className="chat-plus">
               <button
                 type="button"

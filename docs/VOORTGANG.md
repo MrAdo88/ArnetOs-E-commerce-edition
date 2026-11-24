@@ -16,16 +16,25 @@ Legenda: ✅ klaar · 🔄 bezig · ⏳ nog niet gestart · ⛔ geblokkeerd
 | 9 | Software per editie | 🔄 software-inventaris ✅ (`docs/SOFTWARE-INVENTARIS.md`) · 9A gratis extra programma's + aanbevolen apps ✅ (Education installatie-getest; Media gebouwd) |
 | 10 | Growth Commander (zichtbaarheid en groei) | 🔄 10.1 MVP, adviseursstand ✅ (`docs/GROWTH-COMMANDER.md`) · 10.2 content en plaatsen (YouTube) ✅ code, echte plaatsing wacht op Google Cloud-project · 10.3 meten (GA4, Search Console) en Meta pauzeren met stop-loss ✅ code, echte koppeling wacht op sleutels · 10.4 experimenten, trendradar, geplande analyses en Adviseur/Geassisteerd/Autopilot ✅ code, autopilot-upload wacht op YouTube-koppeling · 10.5 TikTok en Pinterest plaatsen, groeigeheugen, playbooks ✅ code (echte plaatsing wacht op de apps van de founder; Google Ads uitgesteld) |
 
-## Chat zoals ChatGPT en Claude (B277) (24-11)
+## Chat zoals ChatGPT en Claude (B279) (24-11)
 
 - ✅ Antwoorden verschijnen woord voor woord, met een knipperende cursor.
 - ✅ Plusknop in het invoervak: Foto's uploaden (ARIA bekijkt ze met een AI die beelden kan zien), Bestanden uploaden, Plugins.
 - ✅ Microfoon rechts in het invoervak: zet het doorlopende gesprek met ARIA aan of uit.
 - ⏳ Founder: foto's testen met een AI die beelden kan zien (bijv. Ollama gemma3 of llava, of Claude/OpenAI).
-- ✅ ARIA voert opdrachten echt uit (B279): website openen, op Google zoeken, programma starten, scherm openen, bestand zoeken; ook meerdere stappen na elkaar. Lukt iets niet, dan zegt ze dat.
-- ✅ "Gelukt/Done" blijft niet meer vast onderaan het gesprek (B278).
-- ✅ Sessielijst: dunne regels met een menu (⋯); je gesprek blijft open als je naar een andere pagina gaat en terugkomt (B280).
+- ✅ ARIA voert opdrachten echt uit (B281): website openen, op Google zoeken, programma starten, scherm openen, bestand zoeken; ook meerdere stappen na elkaar. Lukt iets niet, dan zegt ze dat.
+- ✅ "Gelukt/Done" blijft niet meer vast onderaan het gesprek (B280).
+- ✅ Sessielijst: dunne regels met een menu (⋯); je gesprek blijft open als je naar een andere pagina gaat en terugkomt (B282).
 - ⏳ Blender echt besturen (iets laten maken) vraagt een eigen koppeling met Blender: volgende stap.
+
+## ARIA: ArnetOS-broncode, bestanden aanmaken, hardware-detectie, browsen en webshop (B277) (24-11)
+
+- ✅ **ArnetOS eigen broncode (`arnet_broncode.rs`):** automatische herkenning (of instelbaar bij Instellingen → AI & Agents → ARIA-acties → ArnetOS-broncodemap). ARIA krijgt automatisch software-awareness mee in het gesprek en ondersteunt status, bestandenlijst, lezen, zoeken, git-diff, direct aanpassen na goedkeuring (`vervang in arnetos bestand <pad> "<oud>" door "<nieuw>"` met exacte diff, automatische back-up en 1-klik **Ongedaan maken** in de chat), back-ups bekijken/terugzetten en vaste tests draaien (`draai arnetos tests`, `test arnetos ui`, met bevestiging; ook als `arnet.*` tools in `werk.rs`). Sleutelbestanden en `.github/workflows` blijven geblokkeerd.
+- ✅ **Nieuwe bestanden aanmaken (`aria_beheer.rs`, `bestand.aanmaken`):** in alle bekende mappen (Bureaublad, Documenten, Downloads, Afbeeldingen, Video's, Muziek, ARNET-map), nooit uitvoerbare scripts/programma's en nooit stilzwijgend overschrijven (vraagt Bevestigen als een bestand al bestaat).
+- ✅ **Hardware-detectie (`studio_engine::detect_report`, `systeem.hardware`):** ARIA toont OS, processor + rekenkernen, RAM, videokaart(en) + VRAM, vrije schijfruimte en AI-klasse (`welke hardware heb ik?`).
+- ✅ **Vrijer interactief browsen (`aria_acties::open_url`, `aria_web.rs`, `Chat.tsx`):** ARIA opent naast de 20 vaste sites ook vrije openbare webadressen (`open nu.nl`, `ga naar https://tweakers.net/nieuws`) met SSRF-/privé-netwerkcontrole, toont veilige klikbare links op gelezen pagina's (`open link 1`), ondersteunt browser-navigatie (`vorige pagina`, `volgende pagina`, `herlaad deze pagina`), en kan bladwijzers opslaan en openen (`bewaar deze pagina`, `toon mijn bladwijzers`).
+- ✅ **Webshop bijhouden direct in ARIA-chat:** `"welke producten zijn bijna op?"` (aanvuladvies) én prijs-, voorraad- en publicatiestatus-wijzigingen voor Shopify, WooCommerce en bol.com (`zet prijs van ... op ...`, `zet voorraad van ... op ...`, `publiceer product ...`, altijd eerst met **Bevestigen** en via Goedkeuringen/routineregels).
+- ⏳ Open: testen in de draaiende desktop-app op Windows/macOS/Linux met een echt AI-model en echte webshopkoppelingen (nu geverifieerd met Rust-kerntests, TypeScript-controle, Vitest en productiebouw).
 
 ## Werkstappen blijven bewaard (B274) (23-11)
 

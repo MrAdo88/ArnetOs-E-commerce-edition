@@ -121,11 +121,11 @@ interface AppState {
   /** B263: gesproken of getypte vraag van de rechterbalk voor de grote chat op het dashboard. */
   dashInbox: { text: string; nonce: number; voice?: boolean } | null;
   sendToDash: (text: string, voice: boolean) => void;
-  /** B277: de microfoonknop in het invoervak bedient het gesprek met ARIA in de balk (één spraakfunctie). */
+  /** B279: de microfoonknop in het invoervak bedient het gesprek met ARIA in de balk (één spraakfunctie). */
   mic: { on: boolean; available: boolean; request: number };
   requestMic: () => void;
   reportMic: (state: { on?: boolean; available?: boolean }) => void;
-  /** B280: de sessie die open stond; terug naar de chat = die sessie weer open (niet leeg). */
+  /** B282: de sessie die open stond; terug naar de chat = die sessie weer open (niet leeg). */
   lastSession: number | null;
   setLastSession: (id: number | null) => void;
 }

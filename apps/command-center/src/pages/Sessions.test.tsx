@@ -50,7 +50,7 @@ describe("Sessies (B263)", () => {
 
     // Hernoemen.
     const first = (await backend.assistantSearch(null, "voorraad", false))[0];
-    // B280: de handelingen zitten achter de knop met drie puntjes.
+    // B282: de handelingen zitten achter de knop met drie puntjes.
     const action = (name: string) => {
       fireEvent.click(side.getByRole("button", { name: `Meer voor ${first.title}` }));
       fireEvent.click(side.getByRole("menuitem", { name }));
@@ -131,7 +131,7 @@ describe("Sessies (B263)", () => {
     expect(main.getAllByText("Aangepaste vraag").filter((e) => e.closest(".chat-msg"))).toHaveLength(1);
   });
 
-  it("bijlagen: tekstbestand toevoegen en met de vraag sturen; een foto gaat als beeld mee (B263, B277)", async () => {
+  it("bijlagen: tekstbestand toevoegen en met de vraag sturen; een foto gaat als beeld mee (B263, B279)", async () => {
     const { backend, main } = await openSessions();
     const input = main.getByLabelText("Bijlage kiezen") as HTMLInputElement;
     const file = (name: string, text: string, type = "text/plain") => {
@@ -140,7 +140,7 @@ describe("Sessies (B263)", () => {
       Object.defineProperty(f, "arrayBuffer", { value: async () => new TextEncoder().encode(text).buffer });
       return f;
     };
-    // B277: via + → Foto's uploaden; de app zet de foto om naar PNG (hier nagebootst) en hij staat klaar als beeld.
+    // B279: via + → Foto's uploaden; de app zet de foto om naar PNG (hier nagebootst) en hij staat klaar als beeld.
     fireEvent.click(main.getByRole("button", { name: "Toevoegen" }));
     expect(main.getByRole("menuitem", { name: /Foto's uploaden/ })).toBeTruthy();
     expect(main.getByRole("menuitem", { name: /Bestanden uploaden/ })).toBeTruthy();

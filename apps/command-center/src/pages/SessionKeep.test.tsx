@@ -1,4 +1,4 @@
-// B280: terug naar de chat na een andere pagina = je laatste gesprek staat er nog (niet leeg).
+// B282: terug naar de chat na een andere pagina = je laatste gesprek staat er nog (niet leeg).
 import { afterEach, describe, expect, it } from "vitest";
 import { cleanup, fireEvent, render, screen, within } from "@testing-library/react";
 import { App } from "../App";
@@ -6,7 +6,7 @@ import { createMockBackend } from "../lib/api";
 
 afterEach(() => cleanup());
 
-describe("Gesprek blijft open (B280)", () => {
+describe("Gesprek blijft open (B282)", () => {
   it("na Instellingen en terug staat het laatste gesprek nog open", async () => {
     render(<App backend={createMockBackend()} />);
     await screen.findByText("Systeemstatus");
