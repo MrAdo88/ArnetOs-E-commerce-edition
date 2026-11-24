@@ -486,20 +486,21 @@ html[data-studio] .rail-tab-n { top: -3px; right: -3px; min-width: 14px; height:
 html[data-studio] .rail-tabs .icon-btn { width: 26px; height: 26px; }
 
 html[data-studio]:not([data-kleur="licht"]) .rail-profile { background: radial-gradient(80% 90% at 70% 40%, #14223f, var(--st-panel)); border-bottom: 1px solid var(--st-line); }
-html[data-studio] .rail-profile { height: 150px; }
-html[data-studio] .rail-profile .rail-portrait { right: 0; height: 150px; }
-html[data-studio] .rail-id { left: 10px; top: 10px; }
+html[data-studio] .rail-profile { height: 228px; }
+html[data-studio] .rail-profile .rail-portrait { right: 0; height: 228px; }
+html[data-studio] .rail-id { left: 10px; top: 10px; z-index: 2; text-shadow: 0 1px 10px rgba(9, 10, 12, 0.9); }
 html[data-studio] .rail-id b { font-size: 17px; font-weight: 650; }
 html[data-studio] .rail-id small { font-size: 11px; }
 html[data-studio] .rail-online { margin-top: 6px; padding: 1px 8px; font-size: 10.5px; border-radius: 4px; max-width: 150px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 /* De vier knoppen (Stem, Uiterlijk, Modellen, Instellingen) als een rij pictogrammen linksonder. */
-html[data-studio] .rail-ctrls { top: auto; bottom: 8px; left: 8px; right: auto; flex-direction: row; gap: 4px; }
+html[data-studio] .rail-ctrls { top: auto; bottom: 8px; left: 8px; right: auto; flex-direction: row; gap: 4px; z-index: 2; }
 html[data-studio] .rail-ctrls button { width: 28px; height: 28px; padding: 0; justify-content: center; font-size: 0; gap: 0; border-radius: 5px; background: rgba(17, 19, 23, 0.82); border: 1px solid var(--st-line-strong, var(--border)); }
 html[data-studio] .rail-ctrls button svg { width: 15px; height: 15px; }
 html[data-studio] .rail-pop { right: 8px; left: 8px; top: auto; bottom: 42px; width: auto; border-radius: 6px; border-color: var(--st-line-strong, var(--border)); background: var(--st-panel, #111317); }
-/* ARIA 2.5D rechts in de kop, even hoog als de kop. */
-html[data-studio] .rail-profile { --aria-w: 98px; }
-html[data-studio] .rail-aria-slot { right: 0 !important; }
+/* ARIA 2.5D en 3D duidelijk en groot rechts in de kop van de rechterbalk. */
+html[data-studio] .rail-profile { --aria-w: 168px; }
+html[data-studio] .rail-aria-slot { right: 0 !important; z-index: 1; }
+html[data-studio] .rail-aria-slot .aria-3d-stage { width: 196px; height: 100%; }
 
 html[data-studio] .rail-voice { padding: 0 8px; }
 html[data-studio] .rail-voice .kitt-house { margin-top: 8px; height: 34px; border-radius: 6px; box-shadow: none; border-color: var(--st-line-strong, var(--border)); }
