@@ -112,6 +112,8 @@ qwen2.5:7b (anders gestelde vraag: 66). Rapport met logboek per vraag: `reports/
 - Gemeten of modellen de regel gebruiken (B292): een meegegeven regel gebruiken lukt vanaf 0,5B; zonder regel verzinnen
   de kleine modellen toch een antwoord (0 van 6). Een verlopen regel werd ondanks de waarschuwing als feit genoemd;
   daarom gaat de inhoud van een verlopen regel niet meer naar het model. Zie `docs/metingen/e-commerce-v4-regels-20261124.md`.
+- Vaste nacontrole (B293): een antwoord over zulke regels met een tarief, termijn of bedrag dat ARNET niet zelf heeft
+  meegegeven, wordt tegengehouden. Gemeten: 1,5B van 0 naar 3 van 6 goed. Verzonnen beweringen zonder getal blijven over.
 
 ## Universal Agent Workspace: sessies (B263) (23-11)
 
