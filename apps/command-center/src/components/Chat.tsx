@@ -634,7 +634,11 @@ export function Chat({
       setStreamed("");
       // De AI vroeg een handeling uit de vaste lijst aan (winkelgegevens ophalen, bestand openen): die loopt
       // via dezelfde route als een getypte opdracht, met dezelfde rechten, en toont de echte uitkomst.
-      if (v.action) await tryAction(v.action, false);
+      if (v.action && !(await tryAction(v.action, false))) {
+        // B278: wat de AI wilde doen, kon ARIA hier niet uitvoeren: eerlijk zeggen, niet stil laten.
+        const result: AriaResult = { step: { type: "page", page: "dashboard" }, outcome: "mislukt", message: `Dit kon ik niet uitvoeren: "${v.action}". Misschien staat het programma of de map niet bij Instellingen → ARIA-acties.` };
+        setActs((a) => [...a.slice(-5), { after: lastMsgIdRef.current, id: Date.now() + Math.random(), text: v.action!, results: [result] }]);
+      }
       if (spoken) {
         const answer = [...v.messages].reverse().find((m) => m.role === "assistent");
         if (answer) speak(stream.finish(answer.content));

@@ -1168,10 +1168,18 @@ Het team:\n{members}\n\
 Antwoord met precies één JSON-object: {{\"antwoord\": \"<jouw bericht aan de gebruiker>\", \"taken\": \
 [{{\"agent\": \"<id uit het team>\", \"opdracht\": \"<duidelijke opdracht>\", \"resultaat\": \"<wat er precies opgeleverd moet worden>\"}}]}}. \
 Laat \"taken\" leeg als je het zelf beantwoordt. \
-Alleen als de gebruiker je vraagt om winkelgegevens of bestellingen NU op te halen of te verversen, of om een bestand te \
-openen, voeg je \"handeling\" toe: {{\"soort\": \"winkel_ophalen\", \"winkel\": \"shopify\" | \"woocommerce\" | \"bol\" | \"alle\"}} \
-of {{\"soort\": \"bestand_openen\", \"naam\": \"<bestandsnaam>\"}}. ARNET voert dat dan uit en toont zelf de echte \
-uitkomst; schrijf in \"antwoord\" nooit dat het gelukt is. Andere handelingen bestaan niet."
+Vraagt de gebruiker je iets te DOEN op de computer of in ARNET, dan voer je het uit met \"handeling\": één object of \
+een lijst van hooguit 4 die na elkaar gebeuren. Mogelijk zijn: \
+{{\"soort\": \"website_openen\", \"adres\": \"<webadres of bekende site, bijv. google of bol.com>\"}}, \
+{{\"soort\": \"zoeken_op_internet\", \"zoekterm\": \"<wat te zoeken>\"}} (opent Google met de resultaten), \
+{{\"soort\": \"programma_openen\", \"naam\": \"<programma, bijv. Blender>\"}}, \
+{{\"soort\": \"scherm_openen\", \"scherm\": \"<scherm in ARNET, bijv. facturen>\"}}, \
+{{\"soort\": \"bestand_zoeken\", \"zoekterm\": \"<naam of woord>\"}}, \
+{{\"soort\": \"bestand_openen\", \"naam\": \"<bestandsnaam>\"}} en \
+{{\"soort\": \"winkel_ophalen\", \"winkel\": \"shopify\" | \"woocommerce\" | \"bol\" | \"alle\"}}. \
+ARNET voert dat meteen uit met de rechten van de gebruiker en toont zelf de echte uitkomst; zeg in \"antwoord\" kort wat \
+je gaat doen en nooit dat het al gelukt is. Werk voor een specialist gaat via \"taken\". Wijzigen, versturen, betalen en \
+verwijderen zijn geen handeling: die vragen altijd eerst goedkeuring via een specialist. Andere handelingen bestaan niet."
     )
 }
 
@@ -1197,8 +1205,44 @@ fn stops_early(answer: &str) -> bool {
 /// Wijzigen, versturen, betalen en verwijderen staan hier bewust niet in; die gaan via Goedkeuringen.
 pub fn read_action(raw: &str) -> Option<String> {
     let v = opdracht::parse_json(raw)?;
-    let h = v.get("handeling")?;
+    // B278: één handeling of een lijst (hooguit 4) die na elkaar gebeuren; als één ARIA-opdracht met ";" ertussen.
+    let list: Vec<&serde_json::Value> = match v.get("handeling").or_else(|| v.get("handelingen"))? {
+        serde_json::Value::Array(a) => a.iter().take(MAX_ACTIONS).collect(),
+        one => vec![one],
+    };
+    let sentences: Vec<String> = list.into_iter().filter_map(one_action).collect();
+    (!sentences.is_empty()).then(|| sentences.join("; "))
+}
+
+/// Hooguit zoveel handelingen per antwoord (zoals een getypte ARIA-opdracht).
+const MAX_ACTIONS: usize = 4;
+
+/// Veilige naam of zoekterm voor in een opdrachtzin: geen besturingstekens, geen scheidingstekens van de router.
+fn plain(v: &serde_json::Value, max: usize) -> Option<String> {
+    let t: String = v.as_str()?.split_whitespace().collect::<Vec<_>>().join(" ");
+    let ok = !t.is_empty() && t.chars().count() <= max && !t.chars().any(|c| c.is_control() || matches!(c, ';' | ',' | '"' | '<' | '>'));
+    ok.then_some(t)
+}
+
+/// Eén handeling van de AI naar de opdrachtzin die de ARIA-router uitvoert (dezelfde rechten en logboek).
+fn one_action(h: &serde_json::Value) -> Option<String> {
     match h["soort"].as_str()?.trim() {
+        "website_openen" => {
+            let adres = plain(&h["adres"], 300)?;
+            let lower = adres.to_lowercase();
+            // Alleen een volledig http(s)-adres zonder spaties, of een kale naam/domein ("google", "bol.com/nl").
+            let web = (lower.starts_with("https://") || lower.starts_with("http://")) && !adres.contains(' ');
+            let bare = !adres.contains(':') && adres.chars().all(|c| c.is_alphanumeric() || " .-/_".contains(c));
+            (web || bare).then(|| format!("ga naar {adres}"))
+        }
+        "zoeken_op_internet" => {
+            let q = plain(&h["zoekterm"], 200)?;
+            // Als adres: dan breekt een "en" in de zoekterm de opdracht niet in stukken.
+            Some(format!("ga naar https://www.google.com/search?q={}", crate::utm::encode(&q)))
+        }
+        "programma_openen" => plain(&h["naam"], 80).filter(|n| !n.contains(['/', '\\'])).map(|n| format!("open {n}")),
+        "scherm_openen" => plain(&h["scherm"], 60).map(|n| format!("open {n}")),
+        "bestand_zoeken" => plain(&h["zoekterm"], 80).filter(|n| !n.contains(['/', '\\'])).map(|n| format!("zoek {n}")),
         "winkel_ophalen" => {
             let shop = match h["winkel"].as_str().unwrap_or("alle").trim().to_lowercase().as_str() {
                 "shopify" => "shopify",
@@ -2114,6 +2158,25 @@ mod tests {
         assert_eq!(ask_for(json!({"soort": "bestand_openen", "naam": "../../etc/passwd"})), None);
         assert_eq!(ask_for(json!({"soort": "bestand_openen", "naam": ""})), None);
         assert_eq!(read_action("gewoon een antwoord zonder JSON"), None);
+        // B278: ARIA voert ook echt dingen uit: websites, zoeken, programma's, schermen, bestanden zoeken; ook na elkaar.
+        assert_eq!(ask_for(json!({"soort": "website_openen", "adres": "google"})).as_deref(), Some("ga naar google"));
+        assert_eq!(ask_for(json!({"soort": "website_openen", "adres": "https://bol.com/nl"})).as_deref(), Some("ga naar https://bol.com/nl"));
+        assert_eq!(ask_for(json!({"soort": "zoeken_op_internet", "zoekterm": "pen en papier"})).as_deref(), Some("ga naar https://www.google.com/search?q=pen%20en%20papier"));
+        assert_eq!(ask_for(json!({"soort": "programma_openen", "naam": "Blender"})).as_deref(), Some("open Blender"));
+        assert_eq!(ask_for(json!({"soort": "scherm_openen", "scherm": "facturen"})).as_deref(), Some("open facturen"));
+        assert_eq!(ask_for(json!({"soort": "bestand_zoeken", "zoekterm": "offerte"})).as_deref(), Some("zoek offerte"));
+        assert_eq!(
+            ask_for(json!([{"soort": "programma_openen", "naam": "Blender"}, {"soort": "website_openen", "adres": "youtube"}, {"soort": "betalen"}])).as_deref(),
+            Some("open Blender; ga naar youtube"),
+            "een lijst na elkaar; wat niet mag valt weg"
+        );
+        // Geen andere soorten adressen, geen trucjes met scheidingstekens of paden.
+        assert_eq!(ask_for(json!({"soort": "website_openen", "adres": "file:///etc/passwd"})), None);
+        assert_eq!(ask_for(json!({"soort": "website_openen", "adres": "javascript:alert(1)"})), None);
+        assert_eq!(ask_for(json!({"soort": "programma_openen", "naam": "Blender; verwijder alles"})), None);
+        assert_eq!(ask_for(json!({"soort": "programma_openen", "naam": "C:\\Windows\\cmd.exe"})), None);
+        let five: Vec<_> = (0..6).map(|_| json!({"soort": "scherm_openen", "scherm": "facturen"})).collect();
+        assert_eq!(ask_for(json!(five)).unwrap().matches("open facturen").count(), 4, "hooguit 4");
         // In het gesprek: de handeling komt mee in de uitkomst, de aankondiging blijft staan en er komt geen
         // regel "er is nog niets gestart" bij (ARNET voert de handeling uit en toont de uitkomst).
         let (_d, p, conn) = setup();

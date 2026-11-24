@@ -22,7 +22,9 @@ Legenda: ✅ klaar · 🔄 bezig · ⏳ nog niet gestart · ⛔ geblokkeerd
 - ✅ Plusknop in het invoervak: Foto's uploaden (ARIA bekijkt ze met een AI die beelden kan zien), Bestanden uploaden, Plugins.
 - ✅ Microfoon rechts in het invoervak: zet het doorlopende gesprek met ARIA aan of uit.
 - ⏳ Founder: foto's testen met een AI die beelden kan zien (bijv. Ollama gemma3 of llava, of Claude/OpenAI).
-- ⏳ Volgende stap (wacht op akkoord): ARIA voert opdrachten echt uit (website openen, programma starten, meerdere stappen).
+- ✅ ARIA voert opdrachten echt uit (B278): website openen, op Google zoeken, programma starten, scherm openen, bestand zoeken; ook meerdere stappen na elkaar. Lukt iets niet, dan zegt ze dat.
+- ✅ "Gelukt/Done" blijft niet meer vast onderaan het gesprek (B277).
+- ⏳ Blender echt besturen (iets laten maken) vraagt een eigen koppeling met Blender: volgende stap.
 
 ## Werkstappen blijven bewaard (B274) (23-11)
 

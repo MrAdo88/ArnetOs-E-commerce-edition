@@ -43,6 +43,46 @@ function deps(backend: Backend, over: Partial<AriaDeps> = {}): AriaDeps & { page
   return d;
 }
 
+describe("ARIA opent elke website (B278)", () => {
+  it("herkent 'ga naar google', een domein, zoeken op Google en de browser", async () => {
+    const t = await targets();
+    const p = (s: string) => parseAriaCommand(s, PAGES_ALL, t);
+    expect(p("ga naar google")).toEqual([{ type: "url", input: "https://www.google.com", name: "Google" }]);
+    expect(p("open browser en ga naar google")).toEqual([{ type: "page", page: "browser" }, { type: "url", input: "https://www.google.com", name: "Google" }]);
+    expect(p("open internet en ga naar google")).toEqual([{ type: "url", input: "https://www.google.com", name: "Google" }]);
+    expect(p("open bol.com")).toEqual([{ type: "url", input: "https://bol.com", name: "bol.com" }]);
+    expect(p("ga naar https://www.example.org/pad?x=1")).toEqual([{ type: "url", input: "https://www.example.org/pad?x=1", name: "www.example.org" }]);
+    expect(p("zoek op google naar fietsen te koop")).toEqual([{ type: "url", input: "https://www.google.com/search?q=fietsen%20te%20koop", name: "Google: fietsen te koop" }]);
+    // Zoals de kern ze aanvraagt (assistent::read_action): een zoekterm met "en" breekt niet in stukken.
+    expect(p("ga naar https://www.google.com/search?q=pen%20en%20papier")).toEqual([{ type: "url", input: "https://www.google.com/search?q=pen%20en%20papier", name: "www.google.com" }]);
+    expect(p("open Blender; ga naar youtube")).toEqual([
+      { type: "program", id: "linux:blender", name: "Blender" },
+      { type: "site", id: "youtube", name: "YouTube", sub: null },
+    ]);
+    expect(p("open facturen")).toEqual([{ type: "page", page: "invoices" }]);
+    // Een bestandsnaam blijft een bestand.
+    expect(p("open rapport.pdf")).toEqual([{ type: "openNamed", query: "rapport.pdf" }]);
+  });
+
+  it("opent de website in het browservenster en zegt alleen 'gelukt' na controle", async () => {
+    const backend = createMockBackend();
+    const opened: string[] = [];
+    const open = backend.browserOpen.bind(backend);
+    backend.browserOpen = async (input, priv, profile) => {
+      opened.push(input);
+      return open(input, priv, profile);
+    };
+    const r = await runAriaSteps([{ type: "url", input: "https://www.google.com", name: "Google" }], deps(backend));
+    expect(opened).toEqual(["https://www.google.com"]);
+    expect(r[0].outcome).not.toBe("mislukt");
+    // Noodstop aan: niets geopend.
+    await backend.setEmergencyStop(true, "test");
+    const stopped = await runAriaSteps([{ type: "url", input: "https://www.google.com", name: "Google" }], deps(backend));
+    expect(stopped[0].outcome).not.toBe("gelukt");
+    expect(opened).toHaveLength(1);
+  });
+});
+
 describe("ARIA-acties (B102)", () => {
   it("begrijpt Nederlandse en Engelse opdrachten met vaste doelen", async () => {
     const t = await targets();
@@ -65,7 +105,9 @@ describe("ARIA-acties (B102)", () => {
     expect(p("open C:\\Windows\\System32")).toBeNull();
     expect(p("verwijder mijn downloads")).toBeNull();
     expect(p("open downloads en verwijder alles")).toBeNull();
-    expect(p("open https://evil.example")).toBeNull();
+    // B278 (akkoord founder 24-11): elke website openen mag, in het eigen browservenster; inloggen, invullen
+    // en versturen blijven bij de gebruiker of vragen goedkeuring.
+    expect(p("open https://evil.example")).toEqual([{ type: "url", input: "https://evil.example", name: "evil.example" }]);
   });
 
   it("scherm openen pas 'gelukt' na controle; map eerlijk 'doorgegeven'", async () => {

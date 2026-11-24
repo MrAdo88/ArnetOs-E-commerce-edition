@@ -14,6 +14,8 @@ export type AriaStep =
   | { type: "page"; page: Page }
   | { type: "folder"; id: string; name: string }
   | { type: "site"; id: string; name: string; sub: string | null }
+  /** B278: elk webadres of een zoekopdracht in het browservenster van ARNET ("ga naar google", "zoek op google naar …"). */
+  | { type: "url"; input: string; name: string; home?: boolean }
   | { type: "theme"; theme: ThemeChoice }
   | { type: "campaigns" }
   | { type: "app"; id: string; name: string }
@@ -368,9 +370,12 @@ function shopSyncStep(clause: string): AriaStep | null {
 
 // "open het bestand verkooprapport-2025.xlsx", "open verkooprapport.xlsx", "open the file notes.txt".
 const OPEN_NAMED = /^(?:open|toon|laat\s+zien|show)\s+(?:(?:het|de|mijn|m'n|the|my)\s+)?(?:(?:bestand|document|file)\s+(.+)|(\S+\.[a-z0-9]{2,5}))$/;
+const WEB_TLD = /\.(?:com|nl|org|net|io|ai|be|de|eu|co|app|dev|shop|info|tv|me|uk|fr|es|it)(?:\/\S*)?$/;
 function openNamedStep(body: string): AriaStep | null {
   const m = OPEN_NAMED.exec(body);
   const query = (m?.[1] ?? m?.[2] ?? "").trim();
+  // B278: "open bol.com" is een website, geen bestand (alleen bij een kale naam met een web-extensie).
+  if (!m?.[1] && WEB_TLD.test(query)) return null;
   return query && query.length <= 120 ? { type: "openNamed", query } : null;
 }
 
@@ -488,6 +493,47 @@ function manage(body: string, text: string, targets: AriaTargets, ctx: AriaConte
   return null;
 }
 
+/** Bekende websites bij naam (B278): "ga naar google". Alleen openen; inloggen en verder doen blijft bij jou. */
+const KNOWN_SITES: Record<string, [string, string]> = {
+  google: ["https://www.google.com", "Google"],
+  gmail: ["https://mail.google.com", "Gmail"],
+  youtube: ["https://www.youtube.com", "YouTube"],
+  wikipedia: ["https://nl.wikipedia.org", "Wikipedia"],
+  chatgpt: ["https://chatgpt.com", "ChatGPT"],
+  claude: ["https://claude.ai", "Claude"],
+  facebook: ["https://www.facebook.com", "Facebook"],
+  instagram: ["https://www.instagram.com", "Instagram"],
+  linkedin: ["https://www.linkedin.com", "LinkedIn"],
+  tiktok: ["https://www.tiktok.com", "TikTok"],
+  "google maps": ["https://www.google.com/maps", "Google Maps"],
+  maps: ["https://www.google.com/maps", "Google Maps"],
+  bol: ["https://www.bol.com", "bol.com"],
+  marktplaats: ["https://www.marktplaats.nl", "Marktplaats"],
+};
+const BROWSER_WORDS = /^(?:browser|webbrowser|internetbrowser|internet|web)$/;
+const DOMAIN = /^(?:https?\s+)?((?:[a-z0-9-]+\.)+[a-z]{2,24})(?:\s.*)?$/;
+const GOOGLE_SEARCH = /^(?:zoek\s+(?:op|via|met)\s+google(?:\s+(?:naar|op))?|google(?:\s+(?:naar|op))?|search\s+google\s+for|search\s+for\s+(.+?)\s+on\s+google)\s+(.{2,200})$/;
+
+/** "zoek op google naar fietsen" → Google-zoekresultaten in het browservenster. */
+function googleStep(clause: string): AriaStep | null {
+  const m = GOOGLE_SEARCH.exec(clause);
+  const q = m ? (m[2] ?? m[1] ?? "").trim() : "";
+  if (!q) return null;
+  return { type: "url", input: `https://www.google.com/search?q=${encodeURIComponent(q)}`, name: `Google: ${q}` };
+}
+
+/** Een website uit de zin (B278): "open de browser", "ga naar google", "open bol.com". Volledige adressen uit de ruwe tekst. */
+function webStep(t: string, raw: string): AriaStep | null {
+  if (BROWSER_WORDS.test(t)) return { type: "url", input: "https://www.google.com", name: "je browser", home: true };
+  const known = KNOWN_SITES[t];
+  if (known) return { type: "url", input: known[0], name: known[1] };
+  const full = /https?:\/\/[^\s"'<>]+/i.exec(raw)?.[0];
+  if (full && /^https?\b/.test(t)) return { type: "url", input: full, name: full.replace(/^https?:\/\//i, "").split("/")[0] };
+  const d = DOMAIN.exec(t);
+  if (d) return { type: "url", input: `https://${d[1]}`, name: d[1] };
+  return null;
+}
+
 export function parseAriaCommand(text: string, pages: Page[], targets: AriaTargets, ctx?: AriaContext | null): AriaStep[] | null {
   const body = norm(text).replace(LEAD, "").replace(/^[,\s]+/, "");
   if (!body || body.length > 200) return null;
@@ -511,7 +557,7 @@ export function parseAriaCommand(text: string, pages: Page[], targets: AriaTarge
       continue;
     }
     // B156: weer en nieuws (live, met bron).
-    const live = shopSyncStep(clause) ?? webSearchStep(clause) ?? weatherStep(clause) ?? newsStep(clause);
+    const live = googleStep(clause) ?? shopSyncStep(clause) ?? webSearchStep(clause) ?? weatherStep(clause) ?? newsStep(clause);
     if (live) {
       steps.push(live);
       continue;
@@ -617,9 +663,15 @@ export function parseAriaCommand(text: string, pages: Page[], targets: AriaTarge
       steps.push({ type: "page", page: page[1] });
       continue;
     }
+    const web = webStep(t, text);
+    if (web) {
+      steps.push(web);
+      continue;
+    }
     return null;
   }
-  return steps;
+  // "open de browser en ga naar google": één venster, niet eerst een lege startpagina.
+  return steps.filter((st, i) => !(st.type === "url" && st.home && steps.slice(i + 1).some((x) => x.type === "url")));
 }
 
 export interface AriaDeps {
@@ -671,7 +723,7 @@ export async function runAriaSteps(steps: AriaStep[], d: AriaDeps): Promise<Aria
   const log = (kind: Parameters<Backend["ariaLog"]>[0], target: string, outcome: AriaOutcome, detail = "") =>
     d.backend.ariaLog(kind, target, outcome === "gestopt" ? "geblokkeerd" : outcome, detail).catch(() => undefined);
   const kindOf = (s: AriaStep): Parameters<Backend["ariaLog"]>[0] =>
-    s.type === "folder" ? "map" : s.type === "site" ? "website" : s.type === "theme" ? "weergave" : s.type === "page" ? "scherm" : s.type === "app" || s.type === "program" || s.type === "openLatest" ? "app" : s.type === "latest" ? "zoeken" : s.type === "openFound" || s.type === "readDoc" || s.type === "summarizeDoc" ? "bestand" : s.type === "delegate" || s.type === "workStatus" || s.type === "today" ? "lezen" : s.type === "search" || s.type === "webSearch" ? "zoeken" : s.type === "project" || s.type === "rename" ? "bestand" : s.type === "close" || s.type === "focus" ? "app" : s.type === "fill" || s.type === "submitForm" ? "website" : "lezen";
+    s.type === "folder" ? "map" : s.type === "site" || s.type === "url" ? "website" : s.type === "theme" ? "weergave" : s.type === "page" ? "scherm" : s.type === "app" || s.type === "program" || s.type === "openLatest" ? "app" : s.type === "latest" ? "zoeken" : s.type === "openFound" || s.type === "readDoc" || s.type === "summarizeDoc" ? "bestand" : s.type === "delegate" || s.type === "workStatus" || s.type === "today" ? "lezen" : s.type === "search" || s.type === "webSearch" ? "zoeken" : s.type === "project" || s.type === "rename" ? "bestand" : s.type === "close" || s.type === "focus" ? "app" : s.type === "fill" || s.type === "submitForm" ? "website" : "lezen";
 
   // Welke pagina: die ARIA in deze opdracht opende, anders het laatst geopende tabblad.
   const activeTab = async () => {
@@ -991,13 +1043,16 @@ export async function runAriaSteps(steps: AriaStep[], d: AriaDeps): Promise<Aria
           ? { step, outcome: "gelukt", message: t("aria.filesFound", { n: files.length, q: step.query }), files }
           : { step, outcome: "gelukt", message: t("aria.filesNone", { q: step.query }) };
         await log("zoeken", step.query, "gelukt", `${files.length} bestand(en) gevonden`);
-      } else if (step.type === "site") {
-        const [url, name] = await d.backend.ariaDestination(step.id, step.sub);
+      } else if (step.type === "site" || step.type === "url") {
+        // B278: een vrij webadres mag ook (niveau "navigeren"); de noodstop en de instelling gelden net zo.
+        if (step.type === "url") await d.backend.ariaCheck("navigeren");
+        const [url, name] = step.type === "site" ? await d.backend.ariaDestination(step.id, step.sub) : [step.input, step.name];
         const want = (await d.backend.ariaPageState(url)).host;
+        const key = step.type === "site" ? step.id : "web";
         // Zelfde site als de vorige stap ("open Meta Ads en ga naar campagnes"): in hetzelfde venster.
-        const reuse = siteTabs.get(step.id);
+        const reuse = siteTabs.get(key);
         const tab = reuse ? (await d.backend.browserGo(reuse, url), { label: reuse }) : await d.backend.browserOpen(url, false, "standaard");
-        siteTabs.set(step.id, tab.label);
+        siteTabs.set(key, tab.label);
         const seen = await waitFor(
           async () => {
             const tabs = await d.backend.browserTabs();
@@ -1019,10 +1074,10 @@ export async function runAriaSteps(steps: AriaStep[], d: AriaDeps): Promise<Aria
           const state = await d.backend.ariaPageState(seen.url);
           const sameSite = state.host === want || state.host.endsWith(`.${want.split(".").slice(-2).join(".")}`);
           if (state.login_required) r = { step, outcome: "inloggen", message: t("aria.siteLogin", { name }) };
-          else if (sameSite) r = { step, outcome: "gelukt", message: t(step.sub ? "aria.siteSubOk" : "aria.siteOk", { name }) };
+          else if (sameSite) r = { step, outcome: "gelukt", message: t(step.type === "site" && step.sub ? "aria.siteSubOk" : "aria.siteOk", { name }) };
           else r = { step, outcome: "onbekend", message: t("aria.siteElsewhere", { name, host: state.host }) };
         }
-        await log("website", `${name}${step.sub ? ` → ${step.sub}` : ""}`, r.outcome);
+        await log("website", `${name}${step.type === "site" && step.sub ? ` → ${step.sub}` : ""}`, r.outcome);
       } else {
         await d.backend.ariaCheck("lezen");
         let campaigns: CampaignStats[];
@@ -1208,6 +1263,7 @@ export function ariaAnnounce(steps: AriaStep[], lang: "nl" | "en" | "ar"): strin
       case "app":
       case "folder":
       case "site":
+      case "url":
         return t("aria.say.open", { name: first.name });
       case "page":
         return t("aria.say.go");
