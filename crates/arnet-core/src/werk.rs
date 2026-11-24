@@ -2368,6 +2368,7 @@ fn propose_lesson(conn: &Connection, paths: &Paths, item: &WorkItem, content: &s
             title: shorten(&item.title, 150),
             content: content.chars().take(4_000).collect(),
             source: format!("werkstroom #{}", item.id),
+            checked_at: None,
         },
         &item.agent_id,
     );
