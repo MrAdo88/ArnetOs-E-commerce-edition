@@ -437,6 +437,201 @@ pub fn paths_of(files: &[FoundFile]) -> Vec<String> {
     files.iter().map(|f| f.path.clone()).collect()
 }
 
+/// Veilige bestandsextensies die ARIA mag aanmaken (tekst, documenten, data en broncode).
+/// Uitvoerbare bestanden en systeemscripts (.exe, .bat, .cmd, .ps1, .sh, .msi, .vbs, …) zijn verboden.
+const CREATABLE_EXTS: &[&str] = &[
+    "txt", "md", "markdown", "csv", "tsv", "json", "jsonl", "yaml", "yml", "toml", "xml", "html", "htm", "css", "scss",
+    "js", "mjs", "cjs", "ts", "tsx", "jsx", "rs", "py", "go", "java", "c", "h", "cpp", "hpp", "cs", "php", "rb", "sql",
+    "ini", "cfg", "conf", "log", "rtf", "svg",
+];
+
+const MAX_CREATE_BYTES: usize = 256 * 1024;
+
+/// Controleert en normaliseert de bestandsnaam voor het aanmaken; zonder extensie wordt `.txt` gekozen.
+pub fn clean_creatable_name(name: &str) -> Result<String, String> {
+    let base = clean_name(name)?;
+    let ext = Path::new(&base).extension().map(|e| e.to_string_lossy().to_ascii_lowercase());
+    match ext {
+        Some(e) if CREATABLE_EXTS.contains(&e.as_str()) => Ok(base),
+        Some(e) => Err(format!("ARIA maakt uit veiligheidsoverwegingen geen .{e}-bestanden aan (alleen tekst, documenten, data of broncode)")),
+        None => {
+            let with_ext = format!("{base}.txt");
+            clean_name(&with_ext)
+        }
+    }
+}
+
+fn resolve_folder_id(folder: &str) -> &'static str {
+    match folder.trim().to_ascii_lowercase().as_str() {
+        "" | "documenten" | "documents" | "mijn documenten" => "documenten",
+        "bureaublad" | "desktop" => "bureaublad",
+        "downloads" | "download" => "downloads",
+        "afbeeldingen" | "pictures" | "foto's" | "fotos" => "afbeeldingen",
+        "videos" | "video's" | "films" => "videos",
+        "muziek" | "music" => "muziek",
+        "arnet" | "arnet-map" | "arnet map" => "arnet",
+        "projecten" | "projectmap" | "projects" => "projecten",
+        _ => "",
+    }
+}
+
+/// Nieuw bestand aanmaken in één van de bekende mappen (Bureaublad, Documenten, Downloads, ARNET-map, …).
+/// Overschrijft nooit stilzwijgend: bestaat het bestand al, dan vraagt ARIA eerst bevestiging (`confirmed`).
+#[allow(clippy::too_many_arguments)]
+pub fn create_file(
+    paths: &Paths,
+    settings: &Settings,
+    roots: &[(String, PathBuf)],
+    folder: &str,
+    name: &str,
+    content: &str,
+    overwrite: bool,
+    confirmed: bool,
+) -> ActionReport {
+    let mut r = report("aanmaken", "aria_beheer::create_file");
+    if let Err((p, msg)) = permission(paths, settings) {
+        r.permission = p;
+        r.error = msg.clone();
+        r.message = msg;
+        log(paths, &r);
+        return r;
+    }
+    if content.len() > MAX_CREATE_BYTES {
+        r.state = "mislukt".into();
+        r.error = format!("Inhoud is te groot (max. {} KB)", MAX_CREATE_BYTES / 1024);
+        r.message = r.error.clone();
+        log(paths, &r);
+        return r;
+    }
+    let clean = match clean_creatable_name(name) {
+        Ok(n) => n,
+        Err(e) => {
+            r.state = "mislukt".into();
+            r.error = e.clone();
+            r.message = e;
+            log(paths, &r);
+            return r;
+        }
+    };
+    let folder_id = resolve_folder_id(folder);
+    let dir = match roots.iter().find(|(id, _)| id == folder_id).map(|(_, p)| p.clone()) {
+        Some(d) => d,
+        None => {
+            r.state = "mislukt".into();
+            r.error = "Onbekende of niet-beschikbare map. Kies Bureaublad, Documenten, Downloads, Afbeeldingen, Video's, Muziek of de ARNET-map".into();
+            r.message = r.error.clone();
+            log(paths, &r);
+            return r;
+        }
+    };
+    if let Err(e) = std::fs::create_dir_all(&dir) {
+        r.state = "mislukt".into();
+        r.error = format!("Kan de doelmap niet openen: {e}");
+        r.message = r.error.clone();
+        log(paths, &r);
+        return r;
+    }
+    let dir_real = match dir.canonicalize() {
+        Ok(d) => d,
+        Err(e) => {
+            r.state = "mislukt".into();
+            r.error = format!("Doelmap niet bereikbaar: {e}");
+            r.message = r.error.clone();
+            log(paths, &r);
+            return r;
+        }
+    };
+    r.folder = dir_real.to_string_lossy().to_string();
+    let initial = dir_real.join(&clean);
+    let exists = initial.symlink_metadata().is_ok();
+    if exists {
+        if initial.symlink_metadata().is_ok_and(|m| m.file_type().is_symlink() || m.is_dir()) {
+            r.state = "mislukt".into();
+            r.error = "Op deze plek staat al een map of snelkoppeling; kies een andere naam".into();
+            r.message = r.error.clone();
+            log(paths, &r);
+            return r;
+        }
+        if !confirmed {
+            r.permission = "bevestigen".into();
+            r.message = format!(
+                "Het bestand \"{clean}\" bestaat al in {folder_id}. Bevestig om het te overschrijven (anders verandert er niets)."
+            );
+            return r;
+        }
+    }
+    let target = if exists && !overwrite {
+        match free_target(&dir_real, &clean) {
+            Ok(t) => t,
+            Err(e) => {
+                r.state = "mislukt".into();
+                r.error = e.clone();
+                r.message = e;
+                log(paths, &r);
+                return r;
+            }
+        }
+    } else {
+        initial
+    };
+    if let Err(e) = std::fs::write(&target, content.as_bytes()) {
+        r.state = "mislukt".into();
+        r.error = format!("Bestand opslaan mislukt: {e}");
+        r.message = r.error.clone();
+        log(paths, &r);
+        return r;
+    }
+    let expected = content.len() as u64;
+    let ok = target.canonicalize().is_ok_and(|p| p.starts_with(&dir_real)) && size(&target) == Some(expected);
+    let file_name = target.file_name().map(|n| n.to_string_lossy().to_string()).unwrap_or(clean);
+    let target_str = target.to_string_lossy().to_string();
+    r.items = vec![Item {
+        source: file_name.clone(),
+        target: target_str.clone(),
+        state: if ok { "aangemaakt".into() } else { "mislukt".into() },
+        error: if ok { String::new() } else { "Na afloop klopte de bestandsgrootte niet".into() },
+    }];
+    r.state = if ok { "klaar".into() } else { "mislukt".into() };
+    r.verified = ok;
+    r.message = if ok {
+        format!("Bestand \"{file_name}\" {} in {folder_id} (gecontroleerd op schijf).", if exists && overwrite { "bijgewerkt" } else { "aangemaakt" })
+    } else {
+        "Het bestand kon na het schrijven niet worden gecontroleerd.".into()
+    };
+    log(paths, &r);
+    r
+}
+
+/// Voor agents via de takenmotor (`bestand.aanmaken`): maakt een nieuw bestand aan in een bekende map.
+/// Schrijft nooit sleutels weg en overschrijft nooit een bestaand bestand.
+pub fn create_file_for_agent(roots: &[(String, PathBuf)], folder: &str, name: &str, content: &str) -> Result<String, String> {
+    if content.len() > MAX_CREATE_BYTES {
+        return Err(format!("Inhoud is te groot (max. {} KB)", MAX_CREATE_BYTES / 1024));
+    }
+    if crate::geheugen::looks_secret(content) {
+        return Err("De inhoud lijkt een sleutel of wachtwoord te bevatten; niet opgeslagen".into());
+    }
+    let clean = clean_creatable_name(name)?;
+    let folder_id = resolve_folder_id(folder);
+    let dir = roots
+        .iter()
+        .find(|(id, _)| id == folder_id)
+        .map(|(_, p)| p.clone())
+        .ok_or("Onbekende map. Kies documenten, bureaublad, downloads of arnet")?;
+    std::fs::create_dir_all(&dir).map_err(|e| format!("Kan doelmap niet openen: {e}"))?;
+    let dir_real = dir.canonicalize().map_err(|e| format!("Doelmap niet bereikbaar: {e}"))?;
+    let target = dir_real.join(&clean);
+    if target.symlink_metadata().is_ok() {
+        return Err(format!("Het bestand \"{clean}\" bestaat al in {folder_id}; agents overschrijven nooit bestaande bestanden"));
+    }
+    std::fs::write(&target, content.as_bytes()).map_err(|e| format!("Bestand opslaan mislukt: {e}"))?;
+    let ok = target.canonicalize().is_ok_and(|p| p.starts_with(&dir_real)) && size(&target) == Some(content.len() as u64);
+    if !ok {
+        return Err("Na het schrijven kon het bestand niet worden gecontroleerd".into());
+    }
+    Ok(format!("Bestand \"{clean}\" aangemaakt in {folder_id}: {} ({} bytes)", target.display(), content.len()))
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -555,5 +750,40 @@ mod tests {
         assert!(source_in(&roots, &docs.join("link.txt").to_string_lossy()).is_err());
         assert!(source_in(&roots, &docs.join("submap").to_string_lossy()).is_err());
         assert!(source_in(&roots, &docs.join("../buiten.txt").to_string_lossy()).is_err());
+    }
+
+    #[test]
+    fn bestand_aanmaken_zonder_stilzwijgend_overschrijven_en_zonder_uitvoerbare_bestanden() {
+        let (_d, paths, mut s, roots, _projects, _places) = setup();
+        let docs = roots[0].1.clone();
+
+        // Nieuw bestand zonder extensie krijgt .txt
+        let r = create_file(&paths, &s, &roots, "documenten", "notities", "Hallo ARNET", false, false);
+        assert_eq!((r.state.as_str(), r.verified), ("klaar", true), "{r:?}");
+        assert_eq!(std::fs::read_to_string(docs.join("notities.txt")).unwrap(), "Hallo ARNET");
+
+        // Bestaat al -> vraagt bevestiging, overschrijft niets
+        let dup = create_file(&paths, &s, &roots, "documenten", "notities.txt", "Nieuw", true, false);
+        assert_eq!((dup.permission.as_str(), dup.state.as_str()), ("bevestigen", "niet_uitgevoerd"));
+        assert_eq!(std::fs::read_to_string(docs.join("notities.txt")).unwrap(), "Hallo ARNET");
+
+        // Na bevestiging met overwrite=true -> werkt bij en controleert op schijf
+        let ov = create_file(&paths, &s, &roots, "documenten", "notities.txt", "Bijgewerkt", true, true);
+        assert_eq!((ov.state.as_str(), ov.verified), ("klaar", true), "{ov:?}");
+        assert_eq!(std::fs::read_to_string(docs.join("notities.txt")).unwrap(), "Bijgewerkt");
+
+        // Uitvoerbare bestanden en pad-ontsnapping geweigerd
+        assert_eq!(create_file(&paths, &s, &roots, "documenten", "script.exe", "x", false, false).state, "mislukt");
+        assert_eq!(create_file(&paths, &s, &roots, "documenten", "run.ps1", "x", false, false).state, "mislukt");
+        assert_eq!(create_file(&paths, &s, &roots, "documenten", "../escape.txt", "x", false, false).state, "mislukt");
+
+        // Agent-variant: geen sleutels, geen overschrijven
+        assert!(create_file_for_agent(&roots, "documenten", "plan.md", "# Plan\nStap 1").is_ok());
+        assert!(create_file_for_agent(&roots, "documenten", "plan.md", "ander").unwrap_err().contains("bestaat al"));
+        assert!(create_file_for_agent(&roots, "documenten", "lek.txt", "sk-1234567890abcdefghijklmnop").unwrap_err().contains("sleutel"));
+
+        // Niveau 4 uit -> geweigerd
+        s.aria_beheren = false;
+        assert_eq!(create_file(&paths, &s, &roots, "documenten", "uit.txt", "x", false, false).permission, "uit");
     }
 }

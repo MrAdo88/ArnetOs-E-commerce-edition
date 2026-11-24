@@ -1,8 +1,9 @@
 //! ARNET Command Center — Tauri-opdrachten die de interface mag aanroepen.
 
 mod achtergrond;
-#[cfg(any(target_os = "linux", target_os = "windows"))]
 mod bediening_invoer;
+#[cfg(target_os = "macos")]
+mod bediening_macos;
 #[cfg(target_os = "linux")]
 mod bediening_linux;
 #[cfg(target_os = "windows")]
@@ -2597,6 +2598,18 @@ pub fn run() {
             aria::aria_agent_experience,
             aria::aria_history,
             aria::aria_read_document,
+            aria::aria_hardware,
+            aria::aria_create_file,
+            aria::aria_open_url,
+            aria::aria_arnet_source_status,
+            aria::aria_arnet_source_files,
+            aria::aria_arnet_source_read,
+            aria::aria_arnet_source_search,
+            aria::aria_arnet_source_diff,
+            aria::aria_arnet_source_edit,
+            aria::aria_arnet_source_restore,
+            aria::aria_arnet_source_backups,
+            aria::aria_arnet_source_test,
             teams::account_options,
             teams::account_sign_up,
             teams::account_resend,

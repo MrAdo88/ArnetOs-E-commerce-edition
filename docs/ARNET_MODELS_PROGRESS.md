@@ -1,6 +1,6 @@
 # ARNET-modellen: voortgang
 
-**Eerst lezen bij elke sessie over de eigen modellen.** Bijgewerkt: 2026-11-24 (B265, B269, B270, B271, B276, B277).
+**Eerst lezen bij elke sessie over de eigen modellen.** Bijgewerkt: 2026-11-24 (B265, B269, B270, B271, B276, B279).
 
 ## Wat het is (eerlijke definitie)
 
@@ -37,7 +37,7 @@ De rollen worden nu gevuld met **bestaande open modellen** die de gebruiker zelf
 | 2 | Eén keten: product → beeld bewerkt → beschrijving → concept in Shopify dev-store | ✅ gebouwd en getest tegen nagebootste diensten (23-11, B269); echte proef (Studio-motor, dev-store) staat open |
 | 3 | Elke opdracht vastleggen (doel, plan, gereedschap, rechten, uitkomst, controle), zonder geheimen of persoonsgegevens | ✅ gebouwd en getest (23-11, B270); nog niet in de echte app |
 | 4 | Metingen per vakgebied (100+ echte taken; werkt het én is het vakwerk) | 🔄 eerste stap gebouwd (23/24-11, B271): 65 zelf opgestelde taken voor e-commerce, meetfunctie, nulmeting. Open: beoordeling door de founder, uitbreiden naar 100+ echte taken, oordeel over vakwerk, andere vakgebieden |
-| 5 | Kennisbibliotheek voor feiten die veranderen (regels van platforms, advertenties, belasting) | ✅ mechanisme gebouwd en getest (24-11); startset van vier regels die als voorstel binnenkomt (B277). Niet in de echte app getest |
+| 5 | Kennisbibliotheek voor feiten die veranderen (regels van platforms, advertenties, belasting) | ✅ mechanisme gebouwd en getest (24-11); startset van vier regels die als voorstel binnenkomt (B279). Niet in de echte app getest |
 | 6 | Dunky v0.1: basismodellen vergelijken, winnaar bijtrainen op gratis GPU, alleen uitbrengen als hij beter is | open |
 | 7 | The Mule en Dark Horse | open; pas na akkoord op budget |
 
@@ -214,7 +214,7 @@ Regels die veranderen horen niet uit het taalmodel te komen. Gebouwd in de besta
   en dat hij niet uit eigen kennis mag antwoorden maar naar de officiële bron moet verwijzen.
 - Database: versie 71, één kolom erbij (`checked_at`); bestaande kennis verandert niet.
 
-### Startset (B277)
+### Startset (B279)
 
 Knop "Startset als voorstel klaarzetten" (Agents → Instellingen → Geheugen). De vier regels komen als **voorstel**,
 gedeeld met alle agents, en tellen pas mee nadat de gebruiker ze heeft goedgekeurd.

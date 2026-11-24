@@ -21,6 +21,10 @@ pub fn doe(stap: &Invoer) -> Result<(), String> {
             let delen: Vec<&str> = combinatie.split('+').collect();
             let (hulp, laatste) = delen.split_at(delen.len() - 1);
             let hulptoets = |h: &str| match h {
+                // Op de Mac is de Command-toets wat Ctrl elders is (bewaren, kopiëren, plakken).
+                #[cfg(target_os = "macos")]
+                "ctrl" => Ok(Key::Meta),
+                #[cfg(not(target_os = "macos"))]
                 "ctrl" => Ok(Key::Control),
                 "shift" => Ok(Key::Shift),
                 anders => Err(format!("Onbekende hulptoets {anders}")),
