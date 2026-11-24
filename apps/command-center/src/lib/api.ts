@@ -643,6 +643,8 @@ export interface Backend {
   memoryApprove(id: number): Promise<Memory>;
   /** ARNET-modellen fase 5: de bron van een regel is opnieuw nagekeken en de regel klopt nog (datum wordt vandaag). */
   memoryMarkChecked(id: number): Promise<Memory>;
+  /** De meegeleverde startset regels als voorstel klaarzetten; telt pas mee na goedkeuring. [voorgesteld, overgeslagen]. */
+  memoryProposeStartset(): Promise<[number, number]>;
   memoryDelete(id: number): Promise<void>;
   /** B151: kennis per agent, exporteren (Documenten/ARNET) en wissen per agent of alles. */
   memoryOverview(): Promise<MemoryCount[]>;
@@ -1319,6 +1321,7 @@ export const tauriBackend: Backend = {
   memoryUpdate: (id, memory) => invoke("memory_update", { id, memory }),
   memoryApprove: (id) => invoke("memory_approve", { id }),
   memoryMarkChecked: (id) => invoke("memory_mark_checked", { id }),
+  memoryProposeStartset: () => invoke("memory_propose_startset"),
   memoryDelete: (id) => invoke("memory_delete", { id }),
   memoryOverview: () => invoke("memory_overview"),
   memoryExport: (agent) => invoke("memory_export", { agent }),

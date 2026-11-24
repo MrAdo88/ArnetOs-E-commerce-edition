@@ -2803,6 +2803,34 @@ describe("Command Center", () => {
     await expect(backend.memoryAdd({ agent_id: null, kind: "feit", project: "", title: "x", content: "y", source: "https://voorbeeld.nl/x", checked_at: "2999-01-01" })).rejects.toMatch(/toekomst/);
   });
 
+  it("Startset regels (ARNET-modellen fase 5): komt als voorstel, telt pas na goedkeuring, geen dubbele", async () => {
+    const backend = createMockBackend();
+    render(<App backend={backend} />);
+    await screen.findByText("Systeemstatus");
+    nav("Agents");
+    fireEvent.click(await screen.findByRole("button", { name: "Instellingen Finance" }));
+    const p = within(await screen.findByRole("region", { name: "Instellingen Finance" }));
+    fireEvent.click(await p.findByRole("tab", { name: "Geheugen" }));
+    fireEvent.click(await p.findByRole("button", { name: "Startset als voorstel klaarzetten" }));
+    expect(await p.findByText(/4 regel\(s\) uit de startset staan klaar als voorstel/)).toBeTruthy();
+    expect(await p.findByText("Voorstellen van de agent (4)")).toBeTruthy();
+    expect(p.getAllByText(/niet nagekeken door een jurist of belastingadviseur/).length).toBe(4);
+    expect(p.getByText("Btw-tarieven in Nederland")).toBeTruthy();
+    let all = await backend.memoryList("finance");
+    expect(all.filter((m) => m.created_by === "startset").length).toBe(4);
+    expect(all.every((m) => m.created_by !== "startset" || (!m.approved && m.agent_id === null && m.source.startsWith("https://") && !!m.checked_at))).toBe(true);
+    // Nog een keer: geen dubbele voorstellen.
+    fireEvent.click(p.getByRole("button", { name: "Startset als voorstel klaarzetten" }));
+    expect(await p.findByText(/Geen nieuwe voorstellen: alle 4 regels uit de startset staan er al/)).toBeTruthy();
+    expect((await backend.memoryList("finance")).filter((m) => m.created_by === "startset").length).toBe(4);
+    // Goedkeuren maakt er een gewone, nagekeken regel van.
+    const btw = all.find((m) => m.title === "Btw-tarieven in Nederland")!;
+    await backend.memoryApprove(btw.id);
+    all = await backend.memoryList("finance");
+    expect(all.find((m) => m.id === btw.id)?.approved).toBe(true);
+    expect(all.filter((m) => m.created_by === "startset" && !m.approved).length).toBe(3);
+  });
+
   it("Geheugen en evaluaties: les goedkeuren, sleutel geweigerd, testronde met score", async () => {
     const backend = createMockBackend();
     // Een afgeronde werkstroom stelt een les voor die nog niet meetelt
