@@ -117,7 +117,10 @@ const OVER_PRODUCTEN: &[&str] = &[
 ];
 
 /// Variantregels per product: (titel, sku, prijs, voorraad).
-fn varianten(conn: &Connection, product_id: &str) -> Result<Vec<(String, Option<String>, Option<i64>, Option<i64>)>, String> {
+/// Eén variant: (titel, sku, prijs in centen, voorraad).
+type Variant = (String, Option<String>, Option<i64>, Option<i64>);
+
+fn varianten(conn: &Connection, product_id: &str) -> Result<Vec<Variant>, String> {
     let mut stmt = conn.prepare("SELECT title, sku, price_cents, inventory FROM shopify_variants WHERE product_id = ?1 ORDER BY price_cents, title").map_err(err)?;
     let rows = stmt.query_map([product_id], |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?, r.get(3)?))).map_err(err)?;
     rows.collect::<Result<_, _>>().map_err(err)

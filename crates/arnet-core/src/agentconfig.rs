@@ -1163,6 +1163,7 @@ fn run_with(
 /// Zelfde rechten, budget, kennis en kostenregels als de agent; alleen het hoofdmodel is anders.
 /// Er neemt **nooit** een andere AI over (geen lokaal-eerst, geen reserve, geen overname): wie een model
 /// kiest, krijgt dat model of een eerlijke fout.
+#[allow(clippy::too_many_arguments)]
 pub fn generate_json_with_model(
     conn: &Connection, settings: &Settings, endpoints: &Endpoints, agent_id: &str, task_system: &str, prompt: &str, choice: &ModelChoice,
     about: Option<&str>,
