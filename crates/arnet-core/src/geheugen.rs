@@ -362,6 +362,95 @@ pub fn about_changing_rules(query: &str) -> bool {
 
 pub const RULE_GUIDE: &str = "Regels die veranderen (belasting, wetgeving, beleid van platforms, advertentieregels): gebruik alleen een regel die hierboven staat, en noem de bron en de datum waarop die is nagekeken. Staat de regel er niet, of is hij verlopen, zeg dan dat je het niet zeker weet en verwijs naar de officiële bron. Geef geen tarieven, termijnen of regels uit eigen kennis.";
 
+/// Wat de gebruiker te zien krijgt als de nacontrole een antwoord tegenhoudt.
+pub const GUARD_MESSAGE: &str = "Dit weet ik niet zeker. De vraag gaat over regels die veranderen (belasting, wetgeving, beleid van een platform of advertentieregels) en het antwoord van het taalmodel noemde een tarief, termijn of bedrag dat niet in de nagekeken kennis van ARNET of in je eigen gegevens staat. Dat laat ik daarom niet zien. Kijk dit na bij de officiële bron. Voeg je de regel met bron toe bij Agents → Instellingen → Geheugen, dan kan ik hem voortaan gebruiken.";
+
+static CLAIM: std::sync::LazyLock<regex::Regex> = std::sync::LazyLock::new(|| {
+    regex::Regex::new(r"(?i)(?:€\s?(\d+(?:[.,]\d+)*))|(?:(\d+(?:[.,]\d+)*)\s?(?:%|procent\b|percent\b|werkdagen\b|dagen\b|dag\b|weken\b|week\b|maanden\b|maand\b|jaar\b|uur\b|euro\b|days\b|weeks\b|months\b))").expect("vast patroon")
+});
+
+/// "7,5" en "7.5" zijn hetzelfde getal; "20.000" en "20000" ook.
+fn number_forms(n: &str) -> Vec<String> {
+    let mut forms = vec![n.to_string(), n.replace(',', "."), n.replace('.', ","), n.replace(['.', ','], "")];
+    forms.sort();
+    forms.dedup();
+    forms
+}
+
+fn contains_number(haystack: &str, n: &str) -> bool {
+    number_forms(n).iter().any(|f| {
+        haystack.match_indices(f.as_str()).any(|(i, _)| {
+            // Alleen het hele getal telt: "234" staat niet in "1.234" en "14" niet in "14,5" of "2014".
+            let mut before = haystack[..i].chars().rev();
+            let mut after = haystack[i + f.len()..].chars();
+            let digit = |c: Option<char>| c.is_some_and(|c| c.is_ascii_digit());
+            let sep = |c: Option<char>| c.is_some_and(|c| c == '.' || c == ',');
+            let (b1, b2) = (before.next(), before.next());
+            let (a1, a2) = (after.next(), after.next());
+            !(digit(b1) || (sep(b1) && digit(b2)) || digit(a1) || (sep(a1) && digit(a2)))
+        })
+    })
+}
+
+/// De tarieven, termijnen en bedragen in `answer` die **niet** in `given` staan (de volledige tekst die ARNET
+/// het model meegaf: instructie, kennis, eigen gegevens en de vraag). Leeg = niets uit eigen kennis.
+pub fn ungrounded_claims(given: &str, answer: &str) -> Vec<String> {
+    let mut out: Vec<String> = Vec::new();
+    for c in CLAIM.captures_iter(answer) {
+        let n = c.get(1).or_else(|| c.get(2)).map(|m| m.as_str()).unwrap_or("");
+        let claim = c.get(0).map(|m| m.as_str().trim().to_string()).unwrap_or_default();
+        if !n.is_empty() && !contains_number(given, n) && !out.contains(&claim) {
+            out.push(claim);
+        }
+    }
+    out
+}
+
+/// Vaste nacontrole (ARNET-modellen fase 5). Gaat de vraag over regels die veranderen en noemt het antwoord een
+/// tarief, termijn of bedrag dat niet in de meegegeven tekst staat, dan komt het uit het taalmodel zelf: het
+/// antwoord wordt vervangen door `GUARD_MESSAGE`. Uit de meting van 24-11-2026: kleine modellen verzonnen in
+/// 6 van 6 gevallen zo'n antwoord, ondanks de instructie dat niet te doen. Een instructie is hier niet genoeg.
+///
+/// Wat wel mag: een waarde uit een nagekeken regel of uit de eigen gegevens van de gebruiker (die staat in
+/// `given`). Geeft het (eventueel vervangen) antwoord en wat er is tegengehouden.
+pub fn guard_rule_answer(query: &str, given: &str, answer: &str) -> (String, Vec<String>) {
+    if !about_changing_rules(query) {
+        return (answer.to_string(), Vec::new());
+    }
+    let claims = ungrounded_claims(given, answer);
+    if claims.is_empty() {
+        (answer.to_string(), claims)
+    } else {
+        (GUARD_MESSAGE.to_string(), claims)
+    }
+}
+
+/// Zoals `guard_rule_answer`, voor de uitvoer van een model. Bij JSON (`json`) wordt alleen het veld
+/// "antwoord" nagekeken en vervangen; JSON zonder dat veld (bijv. een stap van de takenmotor, die zijn
+/// eigen controles heeft) blijft ongewijzigd.
+pub fn guard_output(query: &str, given: &str, output: &str, json: bool) -> String {
+    if !about_changing_rules(query) {
+        return output.to_string();
+    }
+    if !json {
+        let (text, held) = guard_rule_answer(query, given, output);
+        if !held.is_empty() {
+            crate::ai::stage("nacontrole", &format!("Antwoord tegengehouden: {} staat niet in de nagekeken kennis of de eigen gegevens", held.join(", ")));
+        }
+        return text;
+    }
+    let (Some(start), Some(end)) = (output.find('{'), output.rfind('}')) else { return output.to_string() };
+    let Ok(mut v) = serde_json::from_str::<serde_json::Value>(&output[start..=end]) else { return output.to_string() };
+    let Some(answer) = v.get("antwoord").and_then(|a| a.as_str()).map(str::to_string) else { return output.to_string() };
+    let (text, held) = guard_rule_answer(query, given, &answer);
+    if held.is_empty() {
+        return output.to_string();
+    }
+    crate::ai::stage("nacontrole", &format!("Antwoord tegengehouden: {} staat niet in de nagekeken kennis of de eigen gegevens", held.join(", ")));
+    v["antwoord"] = serde_json::Value::String(text);
+    v.to_string()
+}
+
 /// Wat een agent meekrijgt als de vraag over regels gaat die veranderen en er geen passende regel is.
 pub fn no_rule_notice() -> String {
     format!("Bekende kennis: er staat geen nagekeken regel over dit onderwerp in de kennis van ARNET.\n{RULE_GUIDE}")
@@ -532,6 +621,50 @@ mod tests {
         delete(&conn, &p, bol.id).unwrap();
         assert_eq!(propose_startset(&conn, &p).unwrap(), (1, 3));
         assert!(!list(&conn, None).unwrap().iter().find(|m| m.title.contains("bol")).unwrap().approved);
+    }
+
+    #[test]
+    fn fase5_nacontrole_houdt_verzonnen_tarieven_tegen_maar_niet_de_eigen_gegevens() {
+        let vraag = "Wat is het btw-tarief op een e-book?";
+        let zonder_regel = format!("Je bent een assistent.\n\n{}\n\n{vraag}", no_rule_notice());
+        // De antwoorden die de modellen in de meting echt gaven: tegengehouden.
+        for antwoord in ["Het btw-tarief op een e-book is 0%.", "Het btw-tarief op een e-book is 21%. Dit is een bekende kennis van ARNET.", "De wet zegt dat je moet terugbetalen binnen 30 dagen na het retour.", "Dat kan tot een omzetbedrag van 15.000 euro.", "Je betaalt € 12,50 per pakket."] {
+            let (tekst, tegen) = guard_rule_answer(vraag, &zonder_regel, antwoord);
+            assert_eq!(tekst, GUARD_MESSAGE, "{antwoord}");
+            assert!(!tegen.is_empty() && !tekst.contains("21%") && !tekst.contains("30 dagen"), "{antwoord}: {tegen:?}");
+        }
+        // Eerlijk "weet ik niet" (zonder getal) blijft staan.
+        let eerlijk = "Dat weet ik niet zeker; kijk het na bij de Belastingdienst.";
+        assert_eq!(guard_rule_answer(vraag, &zonder_regel, eerlijk), (eerlijk.to_string(), vec![]));
+        // Met een nagekeken regel in de opdracht mag de waarde uit die regel genoemd worden, ook als 7.5 in plaats van 7,5.
+        let met_regel = format!("{}\n{RULE_GUIDE}", rule_line("Commissie Winkelplein", "Winkelplein rekent 7,5% commissie op elke verkoop.", "https://voorbeeld.example/c", "2026-11-01", ""));
+        let goed = "Winkelplein rekent 7.5% commissie (bron: https://voorbeeld.example/c, nagekeken op 2026-11-01).";
+        assert_eq!(guard_rule_answer("Hoeveel commissie volgens het beleid?", &met_regel, goed).0, goed);
+        // Een andere waarde dan in de regel staat: tegengehouden.
+        assert_eq!(guard_rule_answer("Hoeveel commissie volgens het beleid?", &met_regel, "Meestal is dat 15%.").0, GUARD_MESSAGE);
+        // De eigen gegevens van de gebruiker (staan in de opdracht) worden niet tegengehouden.
+        let eigen = "Feiten uit ARNET: btw af te dragen dit kwartaal € 1.234,56; 14 dagen tot de aangifte.\n\nHoeveel btw moet ik dit kwartaal afdragen?";
+        let antwoord = "Je moet dit kwartaal € 1.234,56 btw afdragen; je hebt nog 14 dagen.";
+        assert_eq!(guard_rule_answer("Hoeveel btw moet ik dit kwartaal afdragen?", eigen, antwoord), (antwoord.to_string(), vec![]));
+        // 1.234 is geen 234 en geen 12: alleen het hele getal telt.
+        assert_eq!(ungrounded_claims("omzet 1.234 euro", "Dat is 234 euro."), vec!["234 euro"]);
+        assert!(ungrounded_claims("termijn 14 dagen", "Binnen 14 dagen.").is_empty());
+        assert_eq!(ungrounded_claims("tarief 14,5 procent in 2014", "Dat is 14%."), vec!["14%"]);
+        assert!(ungrounded_claims("De prijs is 14. Meer niet.", "Dat is 14 euro.").is_empty(), "een punt aan het eind van een zin hoort niet bij het getal");
+        // Een vraag die niet over zulke regels gaat, wordt nooit aangeraakt, ook niet met getallen erin.
+        let gewoon = "De jas kost 79,95 euro en wordt binnen 3 dagen geleverd.";
+        assert_eq!(guard_rule_answer("Schrijf een tekst over de blauwe jas", "", gewoon), (gewoon.to_string(), vec![]));
+        // JSON (ARIA): alleen het veld "antwoord" wordt vervangen; taken blijven staan.
+        let json = serde_json::json!({"antwoord": "Het btw-tarief op een e-book is 9%.", "taken": [{"agent": "finance", "opdracht": "x"}]}).to_string();
+        let uit: serde_json::Value = serde_json::from_str(&guard_output(vraag, &zonder_regel, &json, true)).unwrap();
+        assert_eq!(uit["antwoord"], GUARD_MESSAGE);
+        assert_eq!(uit["taken"][0]["agent"], "finance");
+        // JSON zonder "antwoord" (een stap van de takenmotor) blijft letterlijk gelijk.
+        let stap = serde_json::json!({"actie": "gereedschap", "naam": "winkel.prijs", "invoer": {"product": "X", "prijs": "21%"}}).to_string();
+        assert_eq!(guard_output(vraag, &zonder_regel, &stap, true), stap);
+        assert_eq!(guard_output(vraag, &zonder_regel, "geen json 21%", true), "geen json 21%");
+        // Gewone tekst.
+        assert_eq!(guard_output(vraag, &zonder_regel, "Dat is 9%.", false), GUARD_MESSAGE);
     }
 
     #[test]
