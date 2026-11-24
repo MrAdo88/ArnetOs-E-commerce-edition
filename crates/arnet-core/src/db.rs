@@ -1808,8 +1808,12 @@ CREATE TABLE IF NOT EXISTS leerbank_bijdragen (
 );
 ";
 
+/// Leerbank: versturen (B291). Per bijdrage de eigen sleutel waarmee hij hooguit één keer aankomt, wanneer hij
+/// is verstuurd, met welk account, en de laatste fout. Kolommen komen erbij via `add_column_once`.
+pub const SCHEMA_V74: &str = "";
+
 /// Nieuwste databaseversie.
-pub const LATEST: i64 = 73;
+pub const LATEST: i64 = 74;
 
 const SCHEMA_V46: &str = "
 CREATE TABLE IF NOT EXISTS todos (
@@ -2168,6 +2172,13 @@ fn migrate_locked(conn: &Connection) -> Result<(), String> {
     if version < 73 {
         conn.execute_batch(&format!("{SCHEMA_V73} PRAGMA user_version = 73;")).map_err(err)?;
     }
+    if version < 74 {
+        add_column_once(conn, "leerbank_bijdragen", "sleutel", "TEXT NOT NULL DEFAULT ''")?;
+        add_column_once(conn, "leerbank_bijdragen", "eigenaar", "TEXT NOT NULL DEFAULT ''")?;
+        add_column_once(conn, "leerbank_bijdragen", "verstuurd_op", "TEXT")?;
+        add_column_once(conn, "leerbank_bijdragen", "laatste_fout", "TEXT NOT NULL DEFAULT ''")?;
+        conn.execute_batch(&format!("{SCHEMA_V74} PRAGMA user_version = 74;")).map_err(err)?;
+    }
     Ok(())
 }
 
@@ -2361,6 +2372,9 @@ mod tests {
         let configs: i64 = conn.query_row("SELECT COUNT(*) FROM agent_configs", [], |r| r.get(0)).unwrap();
         let sources: i64 = conn.query_row("SELECT COUNT(*) FROM learn_sources", [], |r| r.get(0)).unwrap();
         assert_eq!((version, tasks, limit, products, configs, sources), (LATEST, 1, 5000, 0, 0, 0));
+        // V74 (leerbank versturen): de kolommen voor de sleutel, het tijdstip en de laatste fout bestaan.
+        let kolommen: i64 = conn.query_row("SELECT COUNT(*) FROM pragma_table_info('leerbank_bijdragen') WHERE name IN ('sleutel', 'eigenaar', 'verstuurd_op', 'laatste_fout')", [], |r| r.get(0)).unwrap();
+        assert_eq!(kolommen, 4);
         // V73 (leerbank): de lijst met bijdragen bestaat en is leeg na de upgrade.
         let bijdragen: i64 = conn.query_row("SELECT COUNT(*) FROM leerbank_bijdragen", [], |r| r.get(0)).unwrap();
         assert_eq!(bijdragen, 0);

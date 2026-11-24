@@ -874,8 +874,9 @@ function AriaActionsCard() {
  * lezen mag dan meteen, wijzigen alleen als "schrijven" aan staat en dan nog per actie met goedkeuring.
  */
 /**
- * Leerbank deel B stap 1 (B290): wat er opgeschoond klaarstaat om te delen. Alleen op deze computer; er wordt
- * niets verstuurd. Toestemming uitzetten wist de lijst.
+ * Leerbank deel B (B290, B291): wat er opgeschoond klaarstaat om te delen. Er gaat niets vanzelf weg: de
+ * gebruiker verstuurt elke bijdrage zelf. Toestemming uitzetten wist de lijst, en wat verstuurd is ook bij de
+ * leerbank; lukt dat laatste niet, dan blijft het hier staan met de fout erbij.
  */
 function LeerbankCard({ aan }: { aan: boolean }) {
   const { backend } = useApp();
@@ -888,9 +889,16 @@ function LeerbankCard({ aan }: { aan: boolean }) {
       const o = await backend.leerbankOverzicht();
       // Toestemming ingetrokken: wat klaarstond gaat van de computer af.
       if (!o.aan && o.bijdragen.length > 0) {
-        const n = await backend.leerbankWissen();
-        setNote({ ok: true, text: `Toestemming staat uit: ${n} bijdrage(n) gewist. Er was niets verstuurd.` });
-        setData({ ...o, bijdragen: [] });
+        const verstuurd = o.bijdragen.some((b) => b.status === "verstuurd" || b.onzeker);
+        try {
+          const n = await backend.leerbankWissen();
+          setNote({ ok: true, text: verstuurd ? `Toestemming staat uit: ${n} bijdrage(n) gewist, ook bij de leerbank.` : `Toestemming staat uit: ${n} bijdrage(n) gewist. Er was niets verstuurd.` });
+          setData({ ...o, bijdragen: [] });
+        } catch (e) {
+          // Wissen bij de leerbank lukte niet: wat daar nog staat blijft hier zichtbaar.
+          setNote({ ok: false, text: errorText(e) });
+          setData(await backend.leerbankOverzicht());
+        }
         return;
       }
       setData(o);
@@ -913,22 +921,25 @@ function LeerbankCard({ aan }: { aan: boolean }) {
       setBusy(false);
     }
   };
-  if (!aan) return note ? <p className={note.ok ? "ok-text" : "error-text"} role="status">{note.text}</p> : null;
   const rows = data?.bijdragen ?? [];
-  const STATUS: Record<string, string> = { klaar: "klaar om te delen", weggehouden: "weggehouden door jou", afgekeurd: "niet klaargezet door het filter" };
+  if (!aan && rows.length === 0) return note ? <p className={note.ok ? "ok-text" : "error-text"} role="status">{note.text}</p> : null;
+  const STATUS: Record<string, string> = { klaar: "klaar om te delen", verstuurd: "verstuurd", weggehouden: "weggehouden door jou", afgekeurd: "niet klaargezet door het filter" };
   return (
     <div className="stack" role="group" aria-label="Leerbank: klaar om te delen">
       <p className="muted">
-        <b>Er wordt nog niets verstuurd.</b> Versturen bestaat in deze versie niet; je ziet hier alleen wat er zou meegaan. Uit elke opdracht zijn sleutels, e-mailadressen, telefoonnummers,
+        <b>Er gaat niets vanzelf weg.</b> Je verstuurt elke bijdrage zelf, nadat je hebt gezien wat erin staat; daarvoor moet je zijn ingelogd bij je ARNET-account. Een verstuurde
+        bijdrage kun je intrekken: die wordt dan ook bij de leerbank gewist. Uit elke opdracht zijn sleutels, e-mailadressen, telefoonnummers,
         rekening- en kaartnummers, postcodes, adressen, bestelnummers en de namen die ARNET van je klanten en relaties kent weggehaald. Blijft er iets twijfelachtigs over, dan wordt de opdracht
         niet klaargezet. Werk van een betaalde online AI gaat nooit mee; daarvan blijft alleen jouw vraag over.
       </p>
       <div className="row">
-        <button className="btn" disabled={busy} onClick={() => run(async () => { const [klaar, afgekeurd] = await backend.leerbankKlaarzetten(); return `${klaar} bijdrage(n) klaargezet, ${afgekeurd} niet klaargezet door het filter. Er is niets verstuurd.`; })}>
-          Afgeronde opdrachten klaarzetten
-        </button>
+        {aan && (
+          <button className="btn" disabled={busy} onClick={() => run(async () => { const [klaar, afgekeurd] = await backend.leerbankKlaarzetten(); return `${klaar} bijdrage(n) klaargezet, ${afgekeurd} niet klaargezet door het filter. Er is niets verstuurd.`; })}>
+            Afgeronde opdrachten klaarzetten
+          </button>
+        )}
         {rows.length > 0 && (
-          <button className="btn ghost" disabled={busy} onClick={() => run(async () => `${await backend.leerbankWissen()} bijdrage(n) gewist van deze computer.`)}>
+          <button className="btn ghost" disabled={busy} onClick={() => run(async () => { const verstuurd = rows.some((b) => b.status === "verstuurd" || b.onzeker); const n = await backend.leerbankWissen(); return verstuurd ? `${n} bijdrage(n) gewist van deze computer; je bijdragen bij de leerbank zijn ook gewist.` : `${n} bijdrage(n) gewist van deze computer.`; })}>
             Alles wissen
           </button>
         )}
@@ -943,14 +954,26 @@ function LeerbankCard({ aan }: { aan: boolean }) {
               <button className="btn ghost" aria-expanded={open === b.id} onClick={() => setOpen(open === b.id ? null : b.id)}>
                 Opdracht #{b.work_id}: {b.soort === "voorbeeld" ? "vraag, stappen en resultaat" : "alleen de vraag"}
               </button>{" "}
-              <span className={`badge ${b.status === "klaar" ? "ok" : "warn"}`}>{STATUS[b.status] ?? b.status}</span>
+              <span className={`badge ${b.status === "klaar" || b.status === "verstuurd" ? "ok" : "warn"}`}>{STATUS[b.status] ?? b.status}</span>
               {b.reden && <div className="card-note">{b.reden}</div>}
-              {b.status === "klaar" && (
+              {b.onzeker && <div className="card-note">Niet zeker of deze bijdrage is aangekomen. Opnieuw versturen kan veilig: hij komt hooguit één keer aan.</div>}
+              {b.laatste_fout && <div className="error-text">Laatste poging: {b.laatste_fout}</div>}
+              {aan && b.status === "klaar" && (
+                <button className="btn" disabled={busy} aria-label={`Bijdrage van opdracht ${b.work_id} versturen`} onClick={() => run(async () => { await backend.leerbankVersturen(b.id); return `Opdracht #${b.work_id} is verstuurd naar de leerbank.`; })}>
+                  Versturen
+                </button>
+              )}
+              {(b.status === "verstuurd" || b.onzeker) && (
+                <button className="btn ghost" disabled={busy} aria-label={`Bijdrage van opdracht ${b.work_id} intrekken`} onClick={() => run(async () => { await backend.leerbankIntrekken(b.id); return `Opdracht #${b.work_id} is ingetrokken en gewist bij de leerbank.`; })}>
+                  Intrekken
+                </button>
+              )}
+              {b.status === "klaar" && !b.onzeker && (
                 <button className="btn ghost" disabled={busy} aria-label={`Bijdrage van opdracht ${b.work_id} niet delen`} onClick={() => run(async () => { await backend.leerbankWeghouden(b.id); return `Opdracht #${b.work_id} wordt niet gedeeld; de opgeschoonde tekst is gewist.`; })}>
                   Niet delen
                 </button>
               )}
-              {open === b.id && b.inhoud && <pre className="pre-line" aria-label={`Wat er van opdracht ${b.work_id} gedeeld zou worden`}>{JSON.stringify(b.inhoud, null, 2)}</pre>}
+              {open === b.id && b.inhoud && <pre className="pre-line" aria-label={b.status === "verstuurd" ? `Wat er van opdracht ${b.work_id} is gedeeld` : `Wat er van opdracht ${b.work_id} gedeeld zou worden`}>{JSON.stringify(b.inhoud, null, 2)}</pre>}
             </li>
           ))}
         </ul>
@@ -2193,7 +2216,7 @@ export function SettingsPage() {
         <label className="toggle">
           <input type="checkbox" checked={!!form.leerbank_delen} onChange={(e) => choose("leerbank_delen", e.target.checked)} />
           <span><strong>Bijdragen aan de leerbank</strong>
-            <span className="muted block">Standaard uit. Aan = ARNET mag afgeronde opdrachten opschonen en klaarzetten om te delen, zodat ARNET voor iedereen beter wordt. Je ziet hieronder precies wat er klaarstaat en kunt elke bijdrage weghouden. In deze versie wordt er nog niets verstuurd.</span>
+            <span className="muted block">Standaard uit. Aan = ARNET mag afgeronde opdrachten opschonen en klaarzetten om te delen, zodat ARNET voor iedereen beter wordt. Je ziet hieronder precies wat er klaarstaat en kunt elke bijdrage weghouden. Er gaat niets vanzelf weg: je verstuurt elke bijdrage zelf.</span>
           </span>
         </label>
         <LeerbankCard aan={!!settings?.leerbank_delen} />

@@ -1117,9 +1117,39 @@ fn leerbank_weghouden(id: i64) -> Result<(), String> {
     arnet_core::leerbank::weghouden(&conn()?, &paths()?, id)
 }
 
+/// Alles wissen. Wat (mogelijk) verstuurd is gaat eerst weg bij de leerbank en pas daarna hier (B291).
 #[tauri::command]
-fn leerbank_wissen() -> Result<usize, String> {
-    arnet_core::leerbank::wissen(&conn()?, &paths()?)
+async fn leerbank_wissen() -> Result<usize, String> {
+    let p = paths()?;
+    blocking(move || {
+        let project = account_project().ok();
+        let project = project.as_ref().map(|(url, key)| account::Project { url, anon_key: key });
+        arnet_core::leerbank_versturen::alles_wissen(&conn()?, &p, project.as_ref(), &account::Keyring)
+    })
+    .await
+}
+
+/// Leerbank: versturen (B291). Alleen op verzoek van de gebruiker, per bijdrage; er is geen achtergrondtaak.
+#[tauri::command]
+async fn leerbank_versturen(id: i64) -> Result<(), String> {
+    let p = paths()?;
+    blocking(move || {
+        let (url, key) = account_project()?;
+        let project = account::Project { url: &url, anon_key: &key };
+        arnet_core::leerbank_versturen::verstuur(&conn()?, &p, &store::load_settings(&p)?, &project, &account::Keyring, env!("CARGO_PKG_VERSION"), id)
+    })
+    .await
+}
+
+/// Een verstuurde bijdrage intrekken: eerst wissen bij de leerbank, dan hier.
+#[tauri::command]
+async fn leerbank_intrekken(id: i64) -> Result<(), String> {
+    let p = paths()?;
+    blocking(move || {
+        let (url, key) = account_project()?;
+        arnet_core::leerbank_versturen::intrekken(&conn()?, &p, &account::Project { url: &url, anon_key: &key }, &account::Keyring, id)
+    })
+    .await
 }
 
 /// B234: één register van al het gereedschap (agents, AI-koppeling, connectors).
@@ -3017,6 +3047,8 @@ pub fn run() {
             leerbank_klaarzetten,
             leerbank_weghouden,
             leerbank_wissen,
+            leerbank_versturen,
+            leerbank_intrekken,
             tool_latency,
             tool_registry,
             dev_activity,
