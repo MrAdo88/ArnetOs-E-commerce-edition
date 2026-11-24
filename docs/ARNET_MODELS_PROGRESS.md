@@ -1,6 +1,6 @@
 # ARNET-modellen: voortgang
 
-**Eerst lezen bij elke sessie over de eigen modellen.** Bijgewerkt: 2026-11-24 (B265, B269, B270, B271, B276, B279, B291).
+**Eerst lezen bij elke sessie over de eigen modellen.** Bijgewerkt: 2026-11-24 (B265, B269, B270, B271, B276, B279, B292).
 
 ## Wat het is (eerlijke definitie)
 
@@ -206,7 +206,7 @@ Regels die veranderen horen niet uit het taalmodel te komen. Gebouwd in de besta
 - **Een regel** = een feit met een **officiële bron** (volledig https-adres) en de **dag waarop die bron is
   nagekeken**. Toevoegen bij Agents → Instellingen → Geheugen, met het vinkje "Dit is een regel die verandert".
   Met "Delen met alle agents" geldt hij voor iedereen.
-- **Verlopen:** na 90 dagen zonder nakijken krijgt de agent **de inhoud van de regel niet meer** (B291): alleen de
+- **Verlopen:** na 90 dagen zonder nakijken krijgt de agent **de inhoud van de regel niet meer** (B292): alleen de
   titel, de bron en de datum, met de mededeling dat de regel eerst nagekeken moet worden. Eerst was dit een
   waarschuwing bij de inhoud; uit de meting bleek dat modellen die negeren. In het scherm staat "Verlopen: kijk de bron na".
   De knop "Bron nagekeken, klopt nog" zet de datum op vandaag (en staat in het logboek).
@@ -238,7 +238,7 @@ gedeeld met alle agents, en tellen pas mee nadat de gebruiker ze heeft goedgekeu
 - **De startset is klein en algemeen.** Vier regels; welk btw-tarief voor een bepaald product geldt, of wat Meta voor
   een bepaalde productsoort toestaat, staat er niet in. Daarvoor verwijst de regel naar de bron.
 - De aanwijzing "antwoord niet uit eigen kennis" is een **instructie aan het model, geen harde blokkade**, en
-  **gemeten werkt ze niet bij kleine modellen** (B291): zonder regel gaven `qwen2.5:0.5b` en `qwen2.5:1.5b` in 0 van
+  **gemeten werkt ze niet bij kleine modellen** (B292): zonder regel gaven `qwen2.5:0.5b` en `qwen2.5:1.5b` in 0 van
   6 gevallen het goede antwoord; ze verzonnen een tarief of termijn. Dit is nog niet opgelost.
 - Het onderwerp wordt herkend op **trefwoorden** (btw, belasting, wettelijk, beleid, policy, …). Een vraag die
   die woorden niet gebruikt, wordt niet herkend.
@@ -250,7 +250,7 @@ gedeeld met alle agents, en tellen pas mee nadat de gebruiker ze heeft goedgekeu
 aanwijzing, gewone vragen ongewijzigd, upgrade van de database) en een schermtest (toevoegen, weigeren, verlopen
 zichtbaar, opnieuw nakijken). **Niet getest:** in de echte app; met een echt taalmodel.
 
-### Gemeten: gebruikt een model de regel? (B291)
+### Gemeten: gebruikt een model de regel? (B292)
 
 Nieuwe soort taak "regel" in de takenset (versie 4, 77 taken), 12 taken. Het model krijgt precies de tekst die een
 agent in ARNET krijgt. De regels gaan over een **verzonnen** platform met afwijkende waarden, zodat blijkt of het
