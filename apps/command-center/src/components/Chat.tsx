@@ -481,8 +481,8 @@ export function Chat({
     for (const r of done) {
       if (r.outcome !== "gelukt" && r.outcome !== "onbekend") continue;
       const st = r.step;
-      if (st.type === "weather") pushAriaFeed({ kind: "weer", title: st.place ? `Weer in ${st.place.charAt(0).toUpperCase()}${st.place.slice(1)}` : "Weer", text: r.message });
-      else if (st.type === "news") pushAriaFeed({ kind: "nieuws", title: "Nieuws", text: r.message });
+      if (st.type === "weather") pushAriaFeed({ kind: "weer", title: r.weather?.plaats ? `Weer in ${r.weather.plaats}` : "Weer", text: r.message, weather: r.weather });
+      else if (st.type === "news") pushAriaFeed({ kind: "nieuws", title: st.topic === "tech" ? "Technieuws" : "Nieuws", text: r.message, news: r.news });
       else if (st.type === "webSearch") pushAriaFeed({ kind: "zoeken", title: st.query, text: r.message });
       else if (st.type === "url") pushAriaFeed({ kind: "link", title: st.name, text: r.message, url: st.input });
       else if (st.type === "site") pushAriaFeed({ kind: "link", title: st.name, text: r.message });

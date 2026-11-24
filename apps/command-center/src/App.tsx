@@ -1,7 +1,7 @@
 import { createContext, useCallback, useContext, useEffect, useMemo, useRef, useState } from "react";
 import { backend as defaultBackend, errorText, type Backend } from "./lib/api";
 import { DEFAULT_WEERGAVE } from "./lib/rules";
-import type { Edition, EmergencyStop, Settings, Weergave } from "./lib/types";
+import type { AriaNews, AriaWeather, Edition, EmergencyStop, Settings, Weergave } from "./lib/types";
 import { allowedPages, groupOf, PAGES, SIMPLE_PAGES, type Page } from "./lib/navigatie";
 import { rememberRecent } from "./lib/recent";
 import { Sidebar } from "./components/Sidebar";
@@ -139,6 +139,8 @@ export interface AriaFeedItem {
   text: string;
   url?: string;
   at: number;
+  weather?: AriaWeather;
+  news?: AriaNews;
 }
 
 const AppContext = createContext<AppState | null>(null);
