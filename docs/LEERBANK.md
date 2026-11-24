@@ -3,8 +3,9 @@
 Doel van de founder: één plek waar alles wordt bewaard waarvan ARNET Brain, ARIA en de agents kunnen
 leren, zodat verbeteringen bij alle gebruikers terechtkomen.
 
-Stand (24-11-2026, B287): de leerbank bestond **deels**. Alles wat lokaal nodig is staat nu vast (deel A).
-Alles waarbij gegevens de computer verlaten (deel B) is **niet gebouwd**; onderaan staat het voorstel.
+Stand (24-11-2026, B287 en B288): de leerbank bestond **deels**. Alles wat lokaal nodig is staat nu vast (deel A),
+en de toestemming met het opschoonfilter is er (deel B, stap 1, alleen lokaal). Alles waarbij gegevens de
+computer verlaten is **niet gebouwd**; onderaan staat het voorstel.
 
 ## 1. Wat er al was (nagekeken in de code)
 
@@ -50,7 +51,36 @@ Eerlijk over de grenzen:
 - Namen, adressen en bestelnummers worden nog niet herkend. Voor lokaal gebruik is dat geen probleem; vóór
   delen moet dat er wel zijn (zie deel B).
 
-## 3. Voorstel voor deel B (niet gebouwd; elk punt vraagt apart akkoord)
+## 2b. Deel B, stap 1: toestemming en opschonen, alleen lokaal (B288)
+
+Gebouwd na het akkoord van de founder. **Er wordt niets verstuurd**; `leerbank.rs` bevat geen netwerkcode
+(een test bewaakt dat).
+
+- **Toestemming.** Instellingen → AI & Agents → "Bijdragen aan de leerbank". Standaard uit, en los van de
+  toestemming voor het lokale trainingsbestand. Uitzetten wist de lijst van de computer.
+- **Opschonen** (`leerbank::opschonen`), bovenop het bestaande filter (sleutels, e-mailadressen,
+  telefoonnummers, IBAN's, kaartnummers, de eigen gebruikersmap):
+  - de namen, adressen en nummers die ARNET zelf kent, letterlijk weggestreept: relaties (naam,
+    contactpersoon, adres, KvK, btw-nummer), facturen (klantnaam, adres, nummer), offertenummers,
+    bestelnummers uit Shopify, afzenders van klantberichten, en het eigen bedrijf (naam, adres, KvK,
+    btw-nummer, winkeladres);
+  - patronen: Nederlandse postcodes, straat met huisnummer, en nummers achter woorden als bestelling,
+    order, factuur, offerte, klantnummer, plus `#1234`.
+- **Bij twijfel niet.** Staat er daarna nog een apenstaartje, een getal van negen cijfers of meer, of een
+  woord als "t.a.v.", "dhr", "BSN" of "geboortedatum" in, dan wordt de opdracht niet klaargezet, met de reden.
+- **Geen AI voor het opschonen.**
+- **Werk van een betaalde, gesloten AI-dienst gaat nooit mee.** Van zo'n opdracht (en van een opdracht
+  met een onbekend model) blijft alleen de vraag van de gebruiker over, zonder stappen en zonder antwoord.
+- **De lijst** (`leerbank_bijdragen`, database V73): per hoofdopdracht één bijdrage. De gebruiker ziet de
+  opgeschoonde tekst, kan een bijdrage weghouden (de tekst wordt dan gewist) en alles wissen.
+
+Eerlijk over de grenzen van dit filter:
+- Een naam die ARNET niet kent (iemand die alleen in een opdrachttekst voorkomt) wordt niet herkend. Daarom
+  ziet de gebruiker elke bijdrage vooraf, en daarom is dit geen garantie maar een vangnet.
+- Buitenlandse postcodes en adressen zonder een herkenbaar straatwoord worden niet herkend.
+- Het filter is niet getest op echte klantgegevens, alleen op voorbeelden in de tests.
+
+## 3. Voorstel voor de rest van deel B (niet gebouwd; elk punt vraagt apart akkoord)
 
 Uitgangspunten: budget nul, niets naar Supabase zonder uitdrukkelijk akkoord, en het privégeheugen van een
 gebruiker (winkel, voorkeuren, gesprekken) verlaat de computer nooit via de leerbank.

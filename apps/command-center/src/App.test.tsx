@@ -2731,6 +2731,44 @@ describe("Command Center", () => {
     await waitFor(async () => expect((await backend.getSettings()).training_toestemming).toBe(true));
   });
 
+  it("B288: bijdragen aan de leerbank staat standaard uit; aan = opgeschoond klaarzetten, bekijken, weghouden; uit = alles gewist; er wordt niets verstuurd", async () => {
+    const backend = createMockBackend();
+    await backend.workCreate({ agent_id: "finance", title: "Weekcijfers voor klant in 1234 AB", description: "Zoek de verkoop van deze week op", required_outputs: "", acceptance_criteria: "", priority: 2 });
+    await backend.workCreate({ agent_id: "finance", title: "Brief t.a.v. de directie", description: "Schrijf een nette brief", required_outputs: "", acceptance_criteria: "", priority: 2 });
+    await backend.workCancel(1);
+    await backend.workCancel(2);
+    // Zonder toestemming wordt er niets klaargezet.
+    await expect(backend.leerbankKlaarzetten()).rejects.toMatch(/staat uit/);
+    expect((await backend.leerbankOverzicht()).versturen_bestaat).toBe(false);
+    render(<App backend={backend} />);
+    await screen.findByText("Systeemstatus");
+    settingsTile("AI & Agents");
+    const label = (await screen.findByText("Bijdragen aan de leerbank")).closest("label")!;
+    const toggle = label.querySelector("input") as HTMLInputElement;
+    expect(toggle.checked).toBe(false);
+    expect(screen.queryByRole("group", { name: "Leerbank: klaar om te delen" })).toBeNull();
+    fireEvent.click(toggle);
+    const kaart = within(await screen.findByRole("group", { name: "Leerbank: klaar om te delen" }));
+    expect(kaart.getByText(/Er wordt nog niets verstuurd/)).toBeTruthy();
+    fireEvent.click(kaart.getByRole("button", { name: "Afgeronde opdrachten klaarzetten" }));
+    expect(await kaart.findByText("1 bijdrage(n) klaargezet, 1 niet klaargezet door het filter. Er is niets verstuurd.")).toBeTruthy();
+    // De opgeschoonde tekst is te bekijken: de postcode is weg; de twijfelachtige opdracht is niet klaargezet.
+    fireEvent.click(await kaart.findByRole("button", { name: /Opdracht #1: alleen de vraag/ }));
+    const voorbeeld = await kaart.findByLabelText("Wat er van opdracht 1 gedeeld zou worden");
+    expect(voorbeeld.textContent).toContain("[postcode]");
+    expect(voorbeeld.textContent).not.toContain("1234 AB");
+    expect(kaart.getByText(/niet klaargezet: er staat na het opschonen nog iets in/)).toBeTruthy();
+    // Eén bijdrage weghouden wist de tekst.
+    fireEvent.click(kaart.getByRole("button", { name: "Bijdrage van opdracht 1 niet delen" }));
+    expect(await kaart.findByText(/Opdracht #1 wordt niet gedeeld/)).toBeTruthy();
+    expect((await backend.leerbankOverzicht()).bijdragen.find((b) => b.work_id === 1)).toMatchObject({ status: "weggehouden", inhoud: null });
+    // Toestemming uitzetten wist de hele lijst van de computer.
+    fireEvent.click(toggle);
+    expect(await screen.findByText(/Toestemming staat uit: 2 bijdrage\(n\) gewist. Er was niets verstuurd\./)).toBeTruthy();
+    expect((await backend.leerbankOverzicht()).bijdragen).toEqual([]);
+    expect((await backend.readLog(30)).some((l) => l.action === "Leerbank: lijst gewist")).toBe(true);
+  });
+
   it("Teambord (B111): gedeelde notities en gecontroleerde deelresultaten bij een werkstroom", async () => {
     const base = createMockBackend();
     await base.workCreate({ agent_id: "ceo", title: "Weekoverzicht", description: "Maak het weekoverzicht", required_outputs: "", acceptance_criteria: "", priority: 2 });

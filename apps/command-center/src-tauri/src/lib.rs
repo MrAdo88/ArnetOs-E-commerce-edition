@@ -1099,6 +1099,29 @@ fn work_rating(id: i64) -> Result<Option<arnet_core::werk::Rating>, String> {
     arnet_core::werk::rating(&conn()?, id)
 }
 
+/// Leerbank deel B stap 1 (B288): toestemming en opschonen, alleen op deze computer. Er wordt niets verstuurd.
+#[tauri::command]
+fn leerbank_overzicht() -> Result<arnet_core::leerbank::Overzicht, String> {
+    let p = paths()?;
+    arnet_core::leerbank::overzicht(&conn()?, &store::load_settings(&p)?)
+}
+
+#[tauri::command]
+fn leerbank_klaarzetten() -> Result<(usize, usize), String> {
+    let p = paths()?;
+    arnet_core::leerbank::klaarzetten(&conn()?, &p, &store::load_settings(&p)?)
+}
+
+#[tauri::command]
+fn leerbank_weghouden(id: i64) -> Result<(), String> {
+    arnet_core::leerbank::weghouden(&conn()?, &paths()?, id)
+}
+
+#[tauri::command]
+fn leerbank_wissen() -> Result<usize, String> {
+    arnet_core::leerbank::wissen(&conn()?, &paths()?)
+}
+
 /// B234: één register van al het gereedschap (agents, AI-koppeling, connectors).
 #[tauri::command]
 fn tool_registry() -> Result<Vec<arnet_core::capabilities::ToolEntry>, String> {
@@ -2990,6 +3013,10 @@ pub fn run() {
             work_training_export,
             work_rate,
             work_rating,
+            leerbank_overzicht,
+            leerbank_klaarzetten,
+            leerbank_weghouden,
+            leerbank_wissen,
             tool_latency,
             tool_registry,
             dev_activity,
