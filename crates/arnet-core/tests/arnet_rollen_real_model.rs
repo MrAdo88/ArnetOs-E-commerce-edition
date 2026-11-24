@@ -53,6 +53,9 @@ fn rollen_met_echte_lokale_modellen() {
     ask("Hoi!", &klein);
     ask("Leg stap voor stap uit waarom de omzet daalt en bereken de marge per product bij een inkoopprijs van 4 euro en een verkoopprijs van 10 euro.", &groot);
 
+    // ARNET-modellen fase 5: een korte vraag over regels die veranderen gaat toch naar het grootste model.
+    ask("Wat zegt het beleid van bol?", &groot);
+
     // Een rol met een model dat niet op de computer staat: nooit dat model, wel een eerlijke reden.
     let fout = Settings { ai_rol_klein: "gpt-5".into(), ai_rol_midden: "gpt-5".into(), ai_rol_groot: "gpt-5".into(), ..s.clone() };
     let answer = agentconfig::generate(&conn, &fout, &Endpoints::default(), AGENT, "", "Hoi!").unwrap();
