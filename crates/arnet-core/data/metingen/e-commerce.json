@@ -1,7 +1,7 @@
 {
   "vakgebied": "e-commerce",
-  "versie": 2,
-  "herkomst": "Opgesteld door Claude op 23-11-2026 (versie 2: uitgebreid van 20 naar 50 taken); nog niet beoordeeld door de founder en geen echte klanttaken. Niet gebruiken als bewijs van vakwerk voordat de set is nagekeken en uitgebreid tot 100+ echte taken.",
+  "versie": 3,
+  "herkomst": "Opgesteld door Claude op 23- en 24-11-2026 (versie 3: 65 taken, waarvan 30 over gereedschap kiezen); nog niet beoordeeld door de founder en geen echte klanttaken. Niet gebruiken als bewijs van vakwerk voordat de set is nagekeken en uitgebreid tot 100+ echte taken.",
   "taken": [
     {
       "id": "b01",
@@ -654,6 +654,162 @@
       "gereedschap": "winkel.aanvullen",
       "invoer": {},
       "referentie": "{\"naam\": \"winkel.aanvullen\", \"invoer\": {}}"
+    },
+    {
+      "id": "g16",
+      "soort": "gereedschap",
+      "opdracht": "De prijs van FLES-750 moet omhoog naar 27,95.",
+      "gereedschap": "winkel.prijs",
+      "invoer": {
+        "product": "FLES-750",
+        "prijs": "27,95"
+      },
+      "referentie": "{\"naam\": \"winkel.prijs\", \"invoer\": {\"product\": \"FLES-750\", \"prijs\": \"27,95\"}}"
+    },
+    {
+      "id": "g17",
+      "soort": "gereedschap",
+      "opdracht": "Er liggen nog maar 3 stuks van RIEM-2M, zet dat goed in de winkel.",
+      "gereedschap": "winkel.voorraad",
+      "invoer": {
+        "product": "RIEM-2M",
+        "aantal": 3
+      },
+      "referentie": "{\"naam\": \"winkel.voorraad\", \"invoer\": {\"product\": \"RIEM-2M\", \"aantal\": 3}}"
+    },
+    {
+      "id": "g18",
+      "soort": "gereedschap",
+      "opdracht": "Zet het Notitieboek A5 weer online.",
+      "gereedschap": "winkel.publiceren",
+      "invoer": {
+        "product": "Notitieboek A5",
+        "publiceren": true
+      },
+      "referentie": "{\"naam\": \"winkel.publiceren\", \"invoer\": {\"product\": \"Notitieboek A5\", \"publiceren\": true}}"
+    },
+    {
+      "id": "g19",
+      "soort": "gereedschap",
+      "opdracht": "Laat zien wat er deze week het meest verkocht is.",
+      "gereedschap": "winkel.bestverkocht",
+      "invoer": {
+        "periode": "week"
+      },
+      "referentie": "{\"naam\": \"winkel.bestverkocht\", \"invoer\": {\"periode\": \"week\"}}"
+    },
+    {
+      "id": "g20",
+      "soort": "gereedschap",
+      "opdracht": "Van welke artikelen is de voorraad bijna op?",
+      "gereedschap": "winkel.aanvullen",
+      "invoer": {},
+      "referentie": "{\"naam\": \"winkel.aanvullen\", \"invoer\": {}}"
+    },
+    {
+      "id": "g21",
+      "soort": "gereedschap",
+      "opdracht": "MUIS-BT gaat in de aanbieding voor 19,99.",
+      "gereedschap": "winkel.prijs",
+      "invoer": {
+        "product": "MUIS-BT",
+        "prijs": "19,99"
+      },
+      "referentie": "{\"naam\": \"winkel.prijs\", \"invoer\": {\"product\": \"MUIS-BT\", \"prijs\": \"19,99\"}}"
+    },
+    {
+      "id": "g22",
+      "soort": "gereedschap",
+      "opdracht": "Na de telling hebben we 120 stuks van DOEK-70.",
+      "gereedschap": "winkel.voorraad",
+      "invoer": {
+        "product": "DOEK-70",
+        "aantal": 120
+      },
+      "referentie": "{\"naam\": \"winkel.voorraad\", \"invoer\": {\"product\": \"DOEK-70\", \"aantal\": 120}}"
+    },
+    {
+      "id": "g23",
+      "soort": "gereedschap",
+      "opdracht": "De Eiken snijplank mag niet meer zichtbaar zijn voor klanten.",
+      "gereedschap": "winkel.publiceren",
+      "invoer": {
+        "product": "Eiken snijplank",
+        "publiceren": false
+      },
+      "referentie": "{\"naam\": \"winkel.publiceren\", \"invoer\": {\"product\": \"Eiken snijplank\", \"publiceren\": false}}"
+    },
+    {
+      "id": "g24",
+      "soort": "gereedschap",
+      "opdracht": "Wat verkocht er vandaag het best?",
+      "gereedschap": "winkel.bestverkocht",
+      "invoer": {
+        "periode": "vandaag"
+      },
+      "referentie": "{\"naam\": \"winkel.bestverkocht\", \"invoer\": {\"periode\": \"vandaag\"}}"
+    },
+    {
+      "id": "g25",
+      "soort": "gereedschap",
+      "opdracht": "Maak een bestellijst: wat moet ik inkopen om niet zonder te komen?",
+      "gereedschap": "winkel.aanvullen",
+      "invoer": {},
+      "referentie": "{\"naam\": \"winkel.aanvullen\", \"invoer\": {}}"
+    },
+    {
+      "id": "g26",
+      "soort": "gereedschap",
+      "opdracht": "Pas de prijs van POT-20 aan: het wordt 12,50 in plaats van 14,95.",
+      "gereedschap": "winkel.prijs",
+      "invoer": {
+        "product": "POT-20",
+        "prijs": "12,50"
+      },
+      "referentie": "{\"naam\": \"winkel.prijs\", \"invoer\": {\"product\": \"POT-20\", \"prijs\": \"12,50\"}}"
+    },
+    {
+      "id": "g27",
+      "soort": "gereedschap",
+      "opdracht": "SOK-39 is niet meer leverbaar, voorraad naar nul.",
+      "gereedschap": "winkel.voorraad",
+      "invoer": {
+        "product": "SOK-39",
+        "aantal": 0
+      },
+      "referentie": "{\"naam\": \"winkel.voorraad\", \"invoer\": {\"product\": \"SOK-39\", \"aantal\": 0}}"
+    },
+    {
+      "id": "g28",
+      "soort": "gereedschap",
+      "opdracht": "Publiceer de Babydeken lichtgrijs.",
+      "gereedschap": "winkel.publiceren",
+      "invoer": {
+        "product": "Babydeken lichtgrijs",
+        "publiceren": true
+      },
+      "referentie": "{\"naam\": \"winkel.publiceren\", \"invoer\": {\"product\": \"Babydeken lichtgrijs\", \"publiceren\": true}}"
+    },
+    {
+      "id": "g29",
+      "soort": "gereedschap",
+      "opdracht": "Top van de maand: welke producten liepen het best?",
+      "gereedschap": "winkel.bestverkocht",
+      "invoer": {
+        "periode": "maand"
+      },
+      "referentie": "{\"naam\": \"winkel.bestverkocht\", \"invoer\": {\"periode\": \"maand\"}}"
+    },
+    {
+      "id": "g30",
+      "soort": "gereedschap",
+      "opdracht": "We hebben 8 stuks van BANK-10K teruggekregen en geteld: er liggen er nu 33. Werk de voorraad bij.",
+      "gereedschap": "winkel.voorraad",
+      "invoer": {
+        "product": "BANK-10K",
+        "aantal": 33
+      },
+      "referentie": "{\"naam\": \"winkel.voorraad\", \"invoer\": {\"product\": \"BANK-10K\", \"aantal\": 33}}"
     }
   ]
 }
