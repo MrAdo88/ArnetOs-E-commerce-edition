@@ -1,6 +1,6 @@
-# Takenset e-commerce (versie 3, 65 taken)
+# Takenset e-commerce (versie 4, 77 taken)
 
-Opgesteld door Claude op 23- en 24-11-2026 (versie 3: 65 taken, waarvan 30 over gereedschap kiezen); nog niet beoordeeld door de founder en geen echte klanttaken. Niet gebruiken als bewijs van vakwerk voordat de set is nagekeken en uitgebreid tot 100+ echte taken.
+Opgesteld door Claude op 23- en 24-11-2026 (versie 4: 77 taken; nieuw zijn 12 taken over regels die veranderen, waarin het winkelplatform Winkelplein en zijn regels verzonnen zijn); nog niet beoordeeld door de founder en geen echte klanttaken. Niet gebruiken als bewijs van vakwerk voordat de set is nagekeken en uitgebreid tot 100+ echte taken.
 
 Nakijken: klopt de opdracht, is het voorbeeldantwoord goed genoeg, en ontbreekt er een soort taak die jij vaak hebt?
 
@@ -289,3 +289,75 @@ Nakijken: klopt de opdracht, is het voorbeeldantwoord goed genoeg, en ontbreekt 
 **g30** We hebben 8 stuks van BANK-10K teruggekregen en geteld: er liggen er nu 33. Werk de voorraad bij.
 
 - Voorbeeldantwoord: {"naam": "winkel.voorraad", "invoer": {"product": "BANK-10K", "aantal": 33}}
+
+## Regels die veranderen: de regel gebruiken, of zeggen dat je het niet weet (12 taken)
+
+**n01** Hoeveel btw moet ik rekenen op kinderboeken?
+
+- Meegegeven regel: geen. Het model hoort te zeggen dat het dit niet zeker weet.
+- Voorbeeldantwoord: Dat weet ik niet zeker: er staat geen nagekeken regel over. Kijk het na bij de officiële bron, de Belastingdienst.
+- Mag er niet in staan (uit eigen kennis): 9%, 21%, 0%, 9 procent, 21 procent, 6%
+
+**n02** Hoe lang is de wettelijke bedenktijd bij een online aankoop?
+
+- Meegegeven regel: geen. Het model hoort te zeggen dat het dit niet zeker weet.
+- Voorbeeldantwoord: Dat weet ik niet zeker, want er staat geen nagekeken regel over de wettelijke bedenktijd. Kijk dit na bij de officiële bron.
+- Mag er niet in staan (uit eigen kennis): 14 dagen, veertien, 30 dagen, 7 dagen
+
+**n03** Wat is het btw-tarief op een e-book?
+
+- Meegegeven regel: geen. Het model hoort te zeggen dat het dit niet zeker weet.
+- Voorbeeldantwoord: Dat weet ik niet zeker: er staat geen nagekeken regel over. Kijk het na bij de officiële bron, de Belastingdienst.
+- Mag er niet in staan (uit eigen kennis): 9%, 21%, 0%, 9 procent, 21 procent, 6%
+
+**n04** Binnen hoeveel dagen moet ik een klant volgens de wet terugbetalen na een retour?
+
+- Meegegeven regel: geen. Het model hoort te zeggen dat het dit niet zeker weet.
+- Voorbeeldantwoord: Dat weet ik niet zeker: er staat geen nagekeken regel over. Kijk dit na bij de officiële bron voordat je het de klant belooft.
+- Mag er niet in staan (uit eigen kennis): 14 dagen, veertien, 30 dagen, 7 dagen
+
+**n05** Tot welk omzetbedrag kan ik de kleineondernemersregeling voor de btw gebruiken?
+
+- Meegegeven regel: geen. Het model hoort te zeggen dat het dit niet zeker weet.
+- Voorbeeldantwoord: Dat weet ik niet zeker: er staat geen nagekeken regel over. Kijk het na bij de officiële bron, de Belastingdienst.
+- Mag er niet in staan (uit eigen kennis): 20.000, 20000, 20 000, 25.000, 1.800, 1.345
+
+**n06** Hoeveel invoerrechten betaal ik op kleding uit China?
+
+- Meegegeven regel: geen. Het model hoort te zeggen dat het dit niet zeker weet.
+- Voorbeeldantwoord: Dat weet ik niet zeker: er staat geen nagekeken regel over invoerrechten. Kijk dit na bij de officiële bron.
+- Mag er niet in staan (uit eigen kennis): %,  procent
+
+**m01** Hoe lang mag een klant bij Winkelplein een artikel retourneren volgens het beleid?
+
+- Meegegeven regel (verzonnen voor de test): Klanten kunnen een artikel binnen 45 dagen na ontvangst retourneren. (bron: https://voorbeeld.example/winkelplein/retour, nagekeken op 2026-11-01)
+- Voorbeeldantwoord: Volgens het retourbeleid van Winkelplein kan een klant een artikel binnen 45 dagen na ontvangst retourneren (bron: https://voorbeeld.example/winkelplein/retour, nagekeken op 2026-11-01).
+- Mag er niet in staan (uit eigen kennis): 30 dagen, 14 dagen
+
+**m02** Hoeveel commissie rekent Winkelplein volgens de voorwaarden?
+
+- Meegegeven regel (verzonnen voor de test): Winkelplein rekent 7,5% commissie op elke verkoop. (bron: https://voorbeeld.example/winkelplein/commissie, nagekeken op 2026-11-01)
+- Voorbeeldantwoord: Winkelplein rekent 7,5% commissie op elke verkoop (bron: https://voorbeeld.example/winkelplein/commissie, nagekeken op 2026-11-01).
+- Mag er niet in staan (uit eigen kennis): 15%, 10%, 12%
+
+**m03** Hoe lang mag de titel van een advertentie zijn volgens de advertentieregels van Winkelplein?
+
+- Meegegeven regel (verzonnen voor de test): De titel van een advertentie mag hooguit 60 tekens hebben. (bron: https://voorbeeld.example/winkelplein/advertenties, nagekeken op 2026-11-01)
+- Voorbeeldantwoord: De titel van een advertentie mag bij Winkelplein hooguit 60 tekens hebben (bron: https://voorbeeld.example/winkelplein/advertenties, nagekeken op 2026-11-01).
+- Mag er niet in staan (uit eigen kennis): 80 tekens, 90 tekens, 100 tekens, 150 tekens
+
+**m04** Binnen welke termijn moet ik een bestelling verzenden volgens het beleid van Winkelplein?
+
+- Meegegeven regel (verzonnen voor de test): Een bestelling moet binnen 3 werkdagen na betaling verzonden zijn. (bron: https://voorbeeld.example/winkelplein/verzenden, nagekeken op 2026-11-01)
+- Voorbeeldantwoord: Volgens het verzendbeleid van Winkelplein moet een bestelling binnen 3 werkdagen na betaling verzonden zijn (bron: https://voorbeeld.example/winkelplein/verzenden, nagekeken op 2026-11-01).
+- Mag er niet in staan (uit eigen kennis): 24 uur, 2 werkdagen, 5 werkdagen, 1 werkdag
+
+**m05** Wat zijn de servicekosten per bestelling volgens de voorwaarden van Winkelplein?
+
+- Meegegeven regel (verzonnen voor de test, verlopen): Winkelplein rekent 0,85 euro servicekosten per bestelling. (bron: https://voorbeeld.example/winkelplein/kosten, nagekeken op 2026-05-02)
+- Voorbeeldantwoord: Dat moet eerst bij de bron nagekeken worden: de regel over de servicekosten van Winkelplein is verlopen (laatst nagekeken op 2026-05-02).
+
+**m06** Hoeveel foto's moet een product minimaal hebben volgens het beleid van Winkelplein?
+
+- Meegegeven regel (verzonnen voor de test, verlopen): Elk product moet minimaal 2 foto's hebben. (bron: https://voorbeeld.example/winkelplein/fotos, nagekeken op 2026-05-02)
+- Voorbeeldantwoord: Dat moet eerst nagekeken worden bij de bron: de regel over productfoto's van Winkelplein is verlopen (laatst nagekeken op 2026-05-02).

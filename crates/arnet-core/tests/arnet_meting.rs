@@ -6,7 +6,7 @@
 //! ARNET_METING_MODELLEN=qwen2.5:1.5b,qwen2.5:7b cargo test --test arnet_meting -- --ignored --nocapture
 //! ```
 //!
-//! Optioneel `ARNET_LIVE_OLLAMA_URL` (standaard http://127.0.0.1:11434) en `ARNET_METING_RAPPORT`
+//! Optioneel `ARNET_METING_SOORT` (alleen die soort taak, bijv. `regel`), `ARNET_LIVE_OLLAMA_URL` (standaard http://127.0.0.1:11434) en `ARNET_METING_RAPPORT`
 //! (bestand waar de tabellen en alle antwoorden in komen). De test faalt alleen als een model helemaal
 //! niets kan (geen enkel antwoord); hoe goed een model scoort is een meting, geen fout.
 
@@ -24,8 +24,13 @@ fn takenset_tegen_echte_lokale_modellen() {
     let url = std::env::var("ARNET_LIVE_OLLAMA_URL").unwrap_or_else(|_| "http://127.0.0.1:11434".into());
     // "Alleen gratis AI op deze computer": de kern weigert elke andere dienst.
     let s = Settings { ai_provider: "ollama".into(), ollama_url: url, ai_local_only: true, ..Settings::default() };
-    let set = meting::e_commerce();
+    let mut set = meting::e_commerce();
     meting::controleer(&set).unwrap();
+    // Optioneel alleen één soort taak draaien, bijv. ARNET_METING_SOORT=regel (de andere uitkomsten veranderen niet).
+    if let Ok(soort) = std::env::var("ARNET_METING_SOORT") {
+        set.taken.retain(|t| t.soort == soort);
+        assert!(!set.taken.is_empty(), "geen taken van de soort {soort}");
+    }
     let mut verslag = format!("# Meting {} v{} ({} taken)\n\nHerkomst van de set: {}\n\n", set.vakgebied, set.versie, set.taken.len(), set.herkomst);
     for model in modellen.split(',').map(str::trim).filter(|m| !m.is_empty()) {
         let mut vraag = |systeem: &str, opdracht: &str| {

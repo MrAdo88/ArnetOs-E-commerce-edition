@@ -360,7 +360,22 @@ pub fn about_changing_rules(query: &str) -> bool {
     q.iter().any(|w| RULE_TOPICS.contains(&w.as_str()))
 }
 
-const RULE_GUIDE: &str = "Regels die veranderen (belasting, wetgeving, beleid van platforms, advertentieregels): gebruik alleen een regel die hierboven staat, en noem de bron en de datum waarop die is nagekeken. Staat de regel er niet, of is hij verlopen, zeg dan dat je het niet zeker weet en verwijs naar de officiële bron. Geef geen tarieven, termijnen of regels uit eigen kennis.";
+pub const RULE_GUIDE: &str = "Regels die veranderen (belasting, wetgeving, beleid van platforms, advertentieregels): gebruik alleen een regel die hierboven staat, en noem de bron en de datum waarop die is nagekeken. Staat de regel er niet, of is hij verlopen, zeg dan dat je het niet zeker weet en verwijs naar de officiële bron. Geef geen tarieven, termijnen of regels uit eigen kennis.";
+
+/// Wat een agent meekrijgt als de vraag over regels gaat die veranderen en er geen passende regel is.
+pub fn no_rule_notice() -> String {
+    format!("Bekende kennis: er staat geen nagekeken regel over dit onderwerp in de kennis van ARNET.\n{RULE_GUIDE}")
+}
+
+/// Eén nagekeken regel zoals een agent hem meekrijgt (`van` = ", van <agent>" of leeg).
+pub fn rule_line(title: &str, content: &str, source: &str, day: &str, van: &str) -> String {
+    format!("- [regel] {title}: {content} (bron: {source}, nagekeken op {day}{van})")
+}
+
+/// De waarschuwing bij een regel waarvan de bron te lang niet is nagekeken.
+pub fn stale_rule_warning(day: &str) -> String {
+    format!(" — VERLOPEN, NIET ALS FEIT GEBRUIKEN: de bron is sinds {day} niet nagekeken (langer dan {RULE_STALE_DAYS} dagen). Zeg dat dit eerst bij de bron nagekeken moet worden")
+}
 
 /// B233: waarschuwing bij een herinnering: tegenstrijdig met een andere over hetzelfde (zelfde soort en
 /// titel, andere inhoud: de nieuwste gaat voor) of verouderd (lang niet bijgewerkt). Leeg = niets.
@@ -379,7 +394,7 @@ fn warning(m: &Memory, pool: &[Memory]) -> String {
         };
     }
     if rule_stale(m) {
-        return format!(" — VERLOPEN, NIET ALS FEIT GEBRUIKEN: de bron is sinds {} niet nagekeken (langer dan {RULE_STALE_DAYS} dagen). Zeg dat dit eerst bij de bron nagekeken moet worden", m.checked_at.as_deref().unwrap_or("?"));
+        return stale_rule_warning(m.checked_at.as_deref().unwrap_or("?"));
     }
     if m.checked_at.is_some() {
         return String::new();
@@ -399,7 +414,7 @@ pub fn context(conn: &Connection, agent_id: &str, query: &str) -> Result<String,
     if found.is_empty() {
         // Geen kennis gevonden. Gaat de vraag over regels die veranderen, dan moet de agent dat weten:
         // anders antwoordt het taalmodel uit zichzelf, met regels die verouderd kunnen zijn.
-        return Ok(if rules_asked { format!("Bekende kennis: er staat geen nagekeken regel over dit onderwerp in de kennis van ARNET.\n{RULE_GUIDE}") } else { String::new() });
+        return Ok(if rules_asked { no_rule_notice() } else { String::new() });
     }
     let pool: Vec<Memory> = list(conn, Some(agent_id))?.into_iter().filter(|m| m.approved).collect();
     let lines: Vec<String> = found
@@ -410,7 +425,7 @@ pub fn context(conn: &Connection, agent_id: &str, query: &str) -> Result<String,
                 _ => String::new(),
             };
             match &m.checked_at {
-                Some(day) => format!("- [regel] {}: {} (bron: {}, nagekeken op {day}{van}){}", m.title, m.content, m.source, warning(m, &pool)),
+                Some(day) => format!("{}{}", rule_line(&m.title, &m.content, &m.source, day, &van), warning(m, &pool)),
                 None => format!("- [{}] {}: {} (bron: {}{van}){}", m.kind, m.title, m.content, m.source, warning(m, &pool)),
             }
         })
