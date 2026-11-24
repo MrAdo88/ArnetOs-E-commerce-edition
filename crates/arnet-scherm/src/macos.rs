@@ -349,26 +349,39 @@ mod tests {
             if let Ok(pad) = std::env::var("ARNET_BEELD_UIT") {
                 std::fs::write(pad, &b.png).unwrap();
             }
-            let mut lezer = png::Decoder::new(std::io::Cursor::new(&b.png)).read_info().unwrap();
-            let mut punten = vec![0; lezer.output_buffer_size()];
-            let info = lezer.next_frame(&mut punten).unwrap();
-            assert_eq!((info.width, info.height), (b.breedte, b.hoogte));
+            let punten_van = |png: &[u8]| {
+                let mut lezer = png::Decoder::new(std::io::Cursor::new(png)).read_info().unwrap();
+                let mut punten = vec![0; lezer.output_buffer_size()];
+                let info = lezer.next_frame(&mut punten).unwrap();
+                punten.truncate(info.buffer_size());
+                (punten, info.width, info.height)
+            };
+            let (voor, breedte, hoogte) = punten_van(&b.png);
+            assert_eq!((breedte, hoogte), (b.breedte, b.hoogte));
             assert!(b.breedte > 100 && b.hoogte > 100);
-            let voor = vingerafdruk().unwrap();
-            assert_eq!(voor, vingerafdruk().unwrap(), "twee keer kijken zonder iets te doen geeft hetzelfde");
+            let eerste = voor[..3].to_vec();
+            assert!(voor.chunks_exact(3).any(|p| p != eerste.as_slice()), "het beeld toont iets, niet één kleur");
+            vingerafdruk().expect("een vingerafdruk van het scherm");
             beschikbaar().expect("de toestemmingen van macOS");
-            let eerste = punten[..3].to_vec();
-            assert!(punten[..info.buffer_size()].chunks_exact(3).any(|p| p != eerste.as_slice()), "het beeld toont iets, niet één kleur");
-            // Klikken midden in het venster en typen verandert het scherm; hetzelfde programma blijft voor.
+            // Klikken midden in het venster en typen. Een knipperende cursor verandert maar een paar punten;
+            // getypte en geselecteerde tekst verandert er honderden. Zo is te zien dat het typen echt aankwam.
             doe(&Invoer::Klik { x: b.x + b.breedte as i32 / 2, y: b.y + b.hoogte as i32 / 2, rechts: false }).unwrap();
             std::thread::sleep(Duration::from_millis(500));
             doe(&Invoer::Typ("hallo van ARNET".into())).unwrap();
             doe(&Invoer::Toets("enter".into())).unwrap();
             doe(&Invoer::Toets("ctrl+a".into())).unwrap();
             std::thread::sleep(Duration::from_millis(1500));
-            assert_ne!(vingerafdruk().unwrap(), voor, "het scherm is veranderd door het typen");
             let na = venster_voor().unwrap();
             assert_eq!(na.app, venster.app, "na het typen staat hetzelfde programma voor: {na:?}");
+            let b2 = beeld().unwrap();
+            if let Ok(pad) = std::env::var("ARNET_BEELD_UIT") {
+                std::fs::write(pad, &b2.png).unwrap();
+            }
+            let (daarna, breedte2, hoogte2) = punten_van(&b2.png);
+            assert_eq!((breedte2, hoogte2), (breedte, hoogte), "het venster is even groot gebleven");
+            let anders = voor.chunks_exact(3).zip(daarna.chunks_exact(3)).filter(|(x, y)| x != y).count();
+            println!("veranderde punten in het venster na het typen: {anders}");
+            assert!(anders > 300, "het typen is in het venster te zien ({anders} punten veranderd)");
         });
         let _ = std::process::Command::new("pkill").args(["-x", "TextEdit"]).status();
         if let Err(e) = uitslag {
