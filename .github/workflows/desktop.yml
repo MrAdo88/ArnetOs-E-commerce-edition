@@ -825,6 +825,18 @@ jobs:
             niet door een mens op een echte Windows-computer of Mac, en nog niet met een echt AI-model dat meekijkt.
             Linux werkt alleen met X11, niet met Wayland.
 
+            v0.24.37: de chat werkt zoals bij ChatGPT en Claude, en ARIA voert opdrachten echt uit. Het antwoord
+            verschijnt woord voor woord. In het invoervak staat een plusknop (foto's uploaden, bestanden uploaden,
+            plugins) en rechts een microfoon voor het doorlopende gesprek met ARIA. Een foto bekijkt ARIA met een AI
+            die beelden kan zien; kan jouw AI dat niet, dan zegt ze dat eerlijk. ARIA opent nu zelf websites
+            ("open browser en ga naar google", "open bol.com"), zoekt op Google, start programma's, opent schermen en
+            zoekt bestanden, ook een paar stappen na elkaar; veranderen, versturen, betalen en verwijderen vragen
+            altijd eerst jouw goedkeuring. De sessielijst is rustiger, met een menu achter de drie puntjes, en je
+            gesprek blijft open als je naar een andere pagina gaat en terugkomt. Rechts staat nu "Wat ARIA voor je
+            heeft": kaarten om doorheen te bladeren met het weer (met een bewegend weerbeeld), nieuws, je taken,
+            links en documenten. Getest met tests en in de demo; nog niet met een echte AI, een echte microfoon of
+            op Windows en Mac.
+
             **Let op:** de app is nog niet ondertekend. Windows toont "Onbekende uitgever"
             (kies *Meer info* → *Toch uitvoeren*); macOS zegt "onbekende ontwikkelaar"
             (klik met rechts op de app → *Open*). Linux: `.deb` (Ubuntu/Debian) of `.AppImage`.
