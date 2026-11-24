@@ -1,5 +1,5 @@
 // MicroDucks: de 13 bedrijfsagents als 3D-personage (rig met 30 joints en 40 clips).
-// De GLB's staan in public/agents/microduck/<agent-id>.glb en delen één base-color-texture
+// De modellen staan ingepakt in public/agents/microduck/ (<agent-id>.duck.json + gedeeld.bin, B286) en delen één base-color-texture
 // (public/agents/microduck/microduck-basecolor.jpg). Alles lokaal: geen externe URL's.
 import type { AvatarMotion } from "../avatars";
 
@@ -26,8 +26,12 @@ export function hasMicroDuck(agentId: string): boolean {
   return Object.hasOwn(MICRODUCKS, agentId);
 }
 
+/** Het gedeelde bestand met elk uniek stuk modelgegevens precies één keer (B286, zie pakket.mjs). */
+export const MICRODUCK_SHARED = "gedeeld.bin";
+
+/** Het kleine pakket van één eend; samen met het gedeelde bestand levert dat het volledige model. */
 export function microDuckUrl(agentId: string): string {
-  return `${import.meta.env.BASE_URL}agents/microduck/${agentId}.glb`;
+  return `${import.meta.env.BASE_URL}agents/microduck/${agentId}.duck.json`;
 }
 
 export interface DuckClipPlan {
