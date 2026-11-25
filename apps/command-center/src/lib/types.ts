@@ -10,6 +10,14 @@ export interface Settings {
   autonomous_reasoning_local: boolean;
   /** B230: alleen gratis AI op deze computer (Ollama); geen betaalde of online AI, ook niet als reserve. */
   ai_local_only?: boolean;
+  /** ARNET-modellen fase 3: mogen afgeschermde werkverslagen in een trainingsbestand? Standaard uit. */
+  training_toestemming?: boolean;
+  /** Leerbank deel B (B290, B291): opgeschoonde opdrachten klaarzetten om te delen; standaard uit. Versturen gebeurt alleen per bijdrage, op verzoek. */
+  leerbank_delen?: boolean;
+  /** Lokaal (Ollama-)model per rol voor modelkeuze "auto": klein = Dunky, midden = The Mule, groot = Dark Horse. Leeg = ARNET kiest zelf. */
+  ai_rol_klein?: string;
+  ai_rol_midden?: string;
+  ai_rol_groot?: string;
   /** Eigen OpenAI-compatibele AI (aanbieder "compatibel"), bijv. "http://localhost:1234/v1". */
   ai_compat_url: string;
   supabase_url: string;
@@ -120,6 +128,12 @@ export interface Settings {
   aria_lezen: boolean;
   /** Programma's die ARIA mag starten (B123). */
   aria_apps_allowed: string[];
+  /** Mappen die de gebruiker voor agents heeft vrijgegeven (B258). */
+  computer_folders: ComputerFolder[];
+  /** Programma's die agents in een vrijgegeven map mogen draaien (B261). */
+  computer_programs: string[];
+  /** Bediening met muis en toetsenbord (B268); standaard uit. */
+  computer_control: boolean;
   /** Niveau 3 (B126): ARIA mag opdrachten aan je agents geven. */
   aria_opdrachten: boolean;
   /** B129: projectmappen, kopiëren/verplaatsen/hernoemen, programma's sluiten (standaard uit). */
@@ -2138,6 +2152,42 @@ export interface WorkStep {
   input: string | null;
   output: string;
   ok: boolean;
+  /** Leerlogboek (B287): aanbieder en model waarvan het antwoord tot deze stap leidde; leeg = geen of onbekend. */
+  provider: string;
+  model: string;
+}
+
+/** Een opgeschoonde bijdrage in de lokale lijst van de leerbank (B290, arnet-core/leerbank.rs). */
+export interface LeerbankBijdrage {
+  id: number;
+  work_id: number;
+  /** "voorbeeld" (vraag, stappen en resultaat) of "vraag" (alleen de vraag). */
+  soort: string;
+  /** "klaar", "verstuurd", "weggehouden" (door de gebruiker) of "afgekeurd" (door het filter). */
+  status: string;
+  reden: string;
+  inhoud: Record<string, unknown> | null;
+  created_at: string;
+  /** Wanneer de bijdrage bij de leerbank is aangekomen (alleen bij "verstuurd"). */
+  verstuurd_op: string | null;
+  /** Waarom de laatste poging mislukte (leeg = geen fout). */
+  laatste_fout: string;
+  /** Een poging tot versturen met onzekere uitkomst: opnieuw versturen kan veilig. */
+  onzeker: boolean;
+}
+
+export interface LeerbankOverzicht {
+  aan: boolean;
+  /** Versturen bestaat (B291), alleen met de hand per bijdrage. */
+  versturen_bestaat: boolean;
+  bijdragen: LeerbankBijdrage[];
+}
+
+/** Het oordeel van de gebruiker over een afgeronde hoofdopdracht (B287): 1 = goed, -1 = niet goed. */
+export interface WorkRating {
+  rating: number;
+  feedback: string;
+  at: string;
 }
 
 /** AI-codeerhulp (B180, arnet-core/codeerhulp.rs). */
@@ -2342,6 +2392,9 @@ export interface Memory {
   created_by: string;
   created_at: string;
   updated_at: string;
+  /** Alleen bij een regel die verandert (belasting, wetgeving, platformbeleid, advertentieregels): de dag
+   * (JJJJ-MM-DD) waarop de officiële bron voor het laatst is nagekeken. Leeg = gewone kennis. */
+  checked_at?: string | null;
 }
 
 export interface NewMemory {
@@ -2351,6 +2404,8 @@ export interface NewMemory {
   title: string;
   content: string;
   source: string;
+  /** Gevuld = dit is een regel die verandert; dan is de bron een https-adres. */
+  checked_at?: string | null;
 }
 
 /** Evaluaties (B62): vaste testvragen per agent om instellingen eerlijk te vergelijken. */
@@ -2740,6 +2795,8 @@ export interface AiConnectOverview {
   ollama: OllamaStatus;
   hardware: CreativeHardware;
   recommendations: ModelRecommendation[];
+  /** B253: waarschuwing over de snelheid zonder videokaart (null = niets te melden). */
+  speed_note?: string | null;
 }
 export interface PullProgress {
   name: string;
@@ -3113,6 +3170,8 @@ export interface Weergave {
   aria_weergave?: "" | "2d" | "2.5d" | "3d";
   /** Kwaliteit van de 3D-weergave (B229); standaard automatisch. */
   visual_kwaliteit?: "auto" | "eco" | "balanced" | "ultra";
+  /** Startscherm (Welcome Hub, B256) bij het openen; standaard aan. */
+  startup_hub?: boolean;
   hidden_blocks: HomeBlock[];
   block_order: HomeBlock[];
   display_name: string;
@@ -3360,6 +3419,13 @@ export interface AssistantConversation {
   title: string;
   created_at: string;
   updated_at: string;
+  /** Vastgepind bovenaan de sessielijst (B263). */
+  pinned?: boolean;
+  /** Gearchiveerd: niet in de gewone lijst, wel te zoeken (B263). */
+  archived?: boolean;
+  /** Eigen AI voor deze sessie (B263); leeg = het model van de agent. */
+  model_provider?: string;
+  model_name?: string;
 }
 export interface AssistantMessage {
   id: number;
@@ -3378,10 +3444,50 @@ export interface AssistantTeamTask {
   /** 0 = nog niet gemeld, 1 = wachtstatus gemeld, 2 = eindresultaat in het gesprek geplaatst. */
   reported?: number;
 }
+/** Bijlage in een sessie (B263): ARNET bewaart alleen de gelezen tekst, nooit het bestand. */
+export interface AssistantAttachment {
+  id: number;
+  /** Het bericht waarmee hij is gestuurd; leeg zolang hij alleen klaarstaat. */
+  message_id: number | null;
+  name: string;
+  kind: string;
+  chars: number;
+  truncated: boolean;
+  /** Zinnen die op een poging tot sturen lijken (gemeld, nooit uitgevoerd). */
+  warnings?: string[];
+}
+/** Beeld dat het team vanuit een gesprek in de Studio maakt (B273): de echte stand van de Studio-opdracht. */
+export interface AssistantImage {
+  job_id: number;
+  work_id: number;
+  /** Het assistentbericht waarin het werk is uitgezet. */
+  message_id: number;
+  kind: string;
+  prompt: string;
+  /** wachtrij, bezig, klaar, mislukt of geannuleerd */
+  state: string;
+  /** 0–1 */
+  progress: number;
+  message: string;
+  outputs: string[];
+}
+/** Bewaarde werkstappen en redenering bij één antwoord (B274); blijft na een herstart. */
+export interface AssistantTurn {
+  message_id: number;
+  stages: { kind: string; detail: string; at: number }[];
+  thinking: string;
+  ms: number;
+}
 export interface AssistantView {
   conversation: AssistantConversation;
   messages: AssistantMessage[];
   team: AssistantTeamTask[];
+  /** Bijlagen in deze sessie (B263): naam en soort, niet de tekst. */
+  attachments?: AssistantAttachment[];
+  /** Beelden die het team vanuit dit gesprek maakt (B273). */
+  images?: AssistantImage[];
+  /** Bewaarde werkstappen per antwoord (B274). */
+  turns?: AssistantTurn[];
   /** Handeling uit de vaste lijst die de AI in deze beurt aanvroeg (opdrachtzin voor de ARIA-router). */
   action?: string | null;
 }
@@ -3853,4 +3959,36 @@ export interface ModelReassignment {
   to_label: string;
   paid: boolean;
   skipped: string;
+}
+
+/** Een map die voor agents is vrijgegeven (B258): lezen, en met `schrijven` ook wijzigen na goedkeuring per actie. */
+export interface ComputerFolder {
+  path: string;
+  schrijven: boolean;
+}
+
+export interface ComputerOverview {
+  folders: ComputerFolder[];
+  /** Bekende mappen op deze computer als voorstel: [naam, pad]. */
+  suggestions: [string, string][];
+  programs: ComputerProgram[];
+  /** Bediening met muis en toetsenbord (B268). */
+  control: { enabled: boolean; supported: boolean; reason: string };
+}
+
+/** Een programma dat agents mogen draaien als de gebruiker het toestaat (B261). */
+export interface ComputerProgram {
+  id: string;
+  name: string;
+  /** De toegestane opdrachten, in gewone taal. */
+  commands: string;
+  allowed: boolean;
+}
+
+/** Een bewaarde oude versie of een "verwijderd" bestand (B259). */
+export interface ComputerBackup {
+  name: string;
+  original: string;
+  made_at: string;
+  size: number;
 }

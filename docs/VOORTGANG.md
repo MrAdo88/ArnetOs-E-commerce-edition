@@ -16,14 +16,145 @@ Legenda: ✅ klaar · 🔄 bezig · ⏳ nog niet gestart · ⛔ geblokkeerd
 | 9 | Software per editie | 🔄 software-inventaris ✅ (`docs/SOFTWARE-INVENTARIS.md`) · 9A gratis extra programma's + aanbevolen apps ✅ (Education installatie-getest; Media gebouwd) |
 | 10 | Growth Commander (zichtbaarheid en groei) | 🔄 10.1 MVP, adviseursstand ✅ (`docs/GROWTH-COMMANDER.md`) · 10.2 content en plaatsen (YouTube) ✅ code, echte plaatsing wacht op Google Cloud-project · 10.3 meten (GA4, Search Console) en Meta pauzeren met stop-loss ✅ code, echte koppeling wacht op sleutels · 10.4 experimenten, trendradar, geplande analyses en Adviseur/Geassisteerd/Autopilot ✅ code, autopilot-upload wacht op YouTube-koppeling · 10.5 TikTok en Pinterest plaatsen, groeigeheugen, playbooks ✅ code (echte plaatsing wacht op de apps van de founder; Google Ads uitgesteld) |
 
-## ARIA: ArnetOS-broncode, bestanden aanmaken, hardware-detectie en vrij browsen (B246) (22-11)
+## Neuraal web: knoppen in de vergrote weergave werken weer (B297) (25-11)
+
+✅ Tik je in de vergrote weergave van het neurale web op "Naar goedkeuringen", "Geheugen openen" of een andere knop
+die naar een pagina gaat, dan sluit de vergrote weergave en zie je die pagina. Eerder opende de pagina erachter en
+leek de knop niets te doen. Getest met een schermtest en nagespeeld in een browser met de demo-versie; nog niet in de
+echte Desktop-app.
+## Melding "Wacht op jou" in de rechterkolom (B296) (25-11)
+
+- Boven in de rechterkolom, boven elk tabblad: goedkeuringen die op de gebruiker wachten (met Goedkeuren en
+  Afwijzen) en werk dat stilstaat tot de gebruiker zelf iets doet (met de reden en Bekijken).
+- Verdwijnt meteen zodra er niets meer openstaat.
+- Getest in de kern en tegen de demo-backend; niet op een echte computer. Bij een ingeklapte rechterkolom is de
+  melding niet te zien (het tellertje in de bovenbalk wel).
+
+## Leerbank: versturen met de hand (B291) (24-11)
+
+- Stand: leerlogboek (B287), toestemming en opschoonfilter (B290), de tabel met toegangsregels in Supabase, en nu
+  het versturen per bijdrage (`leerbank_versturen.rs`, database V74). Zie [`docs/LEERBANK.md`](LEERBANK.md).
+- Er gaat niets vanzelf weg: de gebruiker drukt per bijdrage op "Versturen", met toestemming aan en ingelogd.
+  Intrekken en "Alles wissen" wissen ook bij de leerbank, of zeggen eerlijk dat het niet lukte.
+- Getest tegen de testserver, **niet tegen het echte Supabase** (er bestaat nog geen account in het project).
+- Nog niet gebouwd: het gebruiken van de bijdragen (export voor de vragenronde en een dataset-bestand).
+  Bijtrainen start nooit zonder apart akkoord.
+- Taak buiten Claude: zelf een account aanmaken in de app en één bijdrage versturen, zodat de echte weg is getest;
+  een privacyverklaring laten nakijken vóór echte gebruikers bijdragen.
+
+## Linux-updates weer automatisch: grote bestanden via een release (B289) (24-11)
+
+⏳ Op de werktak. Na B286 werken de automatische updates weer voor Windows en Mac, maar de Linux-AppImage (101 MiB)
+is net te groot voor de gewone update-opslag (grens 100 MiB). Nu gaat zo'n te groot bestand als download in een
+release van `arnet-os-updates` (tot 2 GB per bestand); de app krijgt dat adres in latest.json en installeert nog
+steeds alleen ondertekende updates. **Wacht op de founder:** een sleutel `ARNET_UPDATES_RELEASE_TOKEN` maken (stappen in
+`docs/DESKTOP-UPDATES.md`, ±5 minuten). Getest: de manifest-tests (20, waarvan 2 nieuw). Niet getest: de echte upload
+(kan pas met de sleutel, bij de volgende release).
+
+## ARIA kent de winkel: 100 e-commerce-vragen (B285, B288) (24-11)
+
+✅ B285 samengevoegd (PR #485). ⏳ B288 op de werktak, nog niet samengevoegd of uitgebracht. ARIA kreeg 100 vragen over
+een (nagebootste) webwinkel. Goed: **12 → 59 van 100** met het kleine gratis model, **76** met het grotere gratis model
+qwen2.5:7b (anders gestelde vraag: 66). Rapport met logboek per vraag: `reports/customer-simulation/ARIA_ECOMMERCE_100.md`.
+- ✅ ARIA krijgt prijzen, voorraad, varianten en bestellingen mee, en vindt de winkelvoorwaarden in de kennisbibliotheek.
+- ✅ Eenvoudige feiten (prijs, voorraad, stand van een bestelling, wat is uitverkocht) zegt ARNET zelf, zonder AI.
+- ✅ Klacht, review of belofte namens de winkel: ARNET zet de regel over de eigenaar uit je eigen voorwaarden erbij.
+- ✅ Geen onware beloftes over geld ("volledig terugbetaald", "prijs verlaagd").
+- ⏳ Open: afgebroken antwoorden bij het grotere model; klantvragen en klachten blijven het zwakst.
+- ⏳ Founder: een betaald model testen kost geld (alleen op jouw verzoek).
+
+## Chat zoals ChatGPT en Claude (B280) (24-11)
+
+- ✅ Antwoorden verschijnen woord voor woord, met een knipperende cursor.
+- ✅ Plusknop in het invoervak: Foto's uploaden (ARIA bekijkt ze met een AI die beelden kan zien), Bestanden uploaden, Plugins.
+- ✅ Microfoon rechts in het invoervak: zet het doorlopende gesprek met ARIA aan of uit.
+- ⏳ Founder: foto's testen met een AI die beelden kan zien (bijv. Ollama gemma3 of llava, of Claude/OpenAI).
+- ✅ ARIA voert opdrachten echt uit (B282): website openen, op Google zoeken, programma starten, scherm openen, bestand zoeken; ook meerdere stappen na elkaar. Lukt iets niet, dan zegt ze dat.
+- ✅ "Gelukt/Done" blijft niet meer vast onderaan het gesprek (B281).
+- ✅ Rechterbalk: "Wat ARIA voor je heeft" met kaarten om door te bladeren (weer, nieuws, kladblok, links, documenten) in plaats van "Mijn AI Team" (B284).
+- ✅ Sessielijst: dunne regels met een menu (⋯); je gesprek blijft open als je naar een andere pagina gaat en terugkomt (B283).
+- ⏳ Blender echt besturen (iets laten maken) vraagt een eigen koppeling met Blender: volgende stap.
+
+## ARIA: ArnetOS-broncode, bestanden aanmaken, hardware-detectie, browsen en webshop (B277) (24-11)
 
 - ✅ **ArnetOS eigen broncode (`arnet_broncode.rs`):** automatische herkenning (of instelbaar bij Instellingen → AI & Agents → ARIA-acties → ArnetOS-broncodemap). ARIA krijgt automatisch software-awareness mee in het gesprek en ondersteunt status, bestandenlijst, lezen, zoeken, git-diff, direct aanpassen na goedkeuring (`vervang in arnetos bestand <pad> "<oud>" door "<nieuw>"` met exacte diff, automatische back-up en 1-klik **Ongedaan maken** in de chat), back-ups bekijken/terugzetten en vaste tests draaien (`draai arnetos tests`, `test arnetos ui`, met bevestiging; ook als `arnet.*` tools in `werk.rs`). Sleutelbestanden en `.github/workflows` blijven geblokkeerd.
-- ✅ **Nieuwe bestanden aanmaken (`aria_beheer.rs`, `bestand.aanmaken`):** in alle bekende mappen (Bureaublad, Documenten, Downloads, ARNET-map), nooit uitvoerbare scripts/programma's en nooit stilzwijgend overschrijven (vraagt Bevestigen als een bestand al bestaat).
+- ✅ **Nieuwe bestanden aanmaken (`aria_beheer.rs`, `bestand.aanmaken`):** in alle bekende mappen (Bureaublad, Documenten, Downloads, Afbeeldingen, Video's, Muziek, ARNET-map), nooit uitvoerbare scripts/programma's en nooit stilzwijgend overschrijven (vraagt Bevestigen als een bestand al bestaat).
 - ✅ **Hardware-detectie (`studio_engine::detect_report`, `systeem.hardware`):** ARIA toont OS, processor + rekenkernen, RAM, videokaart(en) + VRAM, vrije schijfruimte en AI-klasse (`welke hardware heb ik?`).
 - ✅ **Vrijer interactief browsen (`aria_acties::open_url`, `aria_web.rs`, `Chat.tsx`):** ARIA opent naast de 20 vaste sites ook vrije openbare webadressen (`open nu.nl`, `ga naar https://tweakers.net/nieuws`) met SSRF-/privé-netwerkcontrole, toont veilige klikbare links op gelezen pagina's (`open link 1`), ondersteunt browser-navigatie (`vorige pagina`, `volgende pagina`, `herlaad deze pagina`), en kan bladwijzers opslaan en openen (`bewaar deze pagina`, `toon mijn bladwijzers`).
 - ✅ **Webshop bijhouden direct in ARIA-chat:** `"welke producten zijn bijna op?"` (aanvuladvies) én prijs-, voorraad- en publicatiestatus-wijzigingen voor Shopify, WooCommerce en bol.com (`zet prijs van ... op ...`, `zet voorraad van ... op ...`, `publiceer product ...`, altijd eerst met **Bevestigen** en via Goedkeuringen/routineregels).
-- ⏳ Open: testen in de draaiende desktop-app op Windows/macOS/Linux met een echt AI-model (nu geverifieerd met Rust-kerntests, TypeScript-controle, Vitest en productiebouw).
+- ⏳ Open: testen in de draaiende desktop-app op Windows/macOS/Linux met een echt AI-model en echte webshopkoppelingen (nu geverifieerd met Rust-kerntests, TypeScript-controle, Vitest en productiebouw).
+
+## Werkstappen blijven bewaard (B274) (23-11)
+
+- ✅ Bij elk antwoord blijven de stappen ("Klaar in 6 s · 5 stappen") en de redenering van het model bewaard, ook na het herstarten van de app.
+- ✅ Een antwoord terugzetten of het gesprek wissen haalt de bewaarde stappen mee weg.
+
+## Afbeeldingen maken in de chat (B273) (23-11)
+
+- ✅ Vraag ARIA om een afbeelding, poster, logo of tekening: de Creative Director maakt hem in de Creative Studio.
+- ✅ In het gesprek zie je de echte voortgang (wachtrij, "Afbeelding maken… 40%") en daarna het beeld zelf; mislukt staat er eerlijk met de reden.
+- ⏳ Founder: testen op eigen pc; daarvoor moeten de AI-motor en een beeldmodel in Studio → Modellen gedownload zijn (grote download, eigen keuze).
+
+## Dashboard opnieuw ingedeeld (B267) (23-11)
+
+- ✅ De grote chat (Sessies) staat op het dashboard waar het neurale web stond.
+- ✅ Rechterbalk rustig: compacte ARIA-kop, nieuwe stem-visualizer (groen/paars), het neurale web en het team; geen tweede chat op het dashboard.
+- ✅ Spraak en Live-Shell-opdrachten gaan op het dashboard naar de grote chat; op andere pagina's naar het ingeklapte gesprek in de balk.
+- ⏳ Founder: testen met een echte microfoon (de visualizer is alleen met nagebootst geluid getest).
+## ARNET-modellen: audit en rollen in de modelkeuze (B265) (23-11)
+
+- Fase 0 (audit, alleen lezen) en fase 1 (rollen klein/midden/groot in de bestaande modelkeuze) gedaan.
+  Stand, wat getest is en wat niet, blokkades en de volgende stap: [`ARNET_MODELS_PROGRESS.md`](ARNET_MODELS_PROGRESS.md).
+- Er is nog **geen** eigen model getraind; de rollen worden gevuld met bestaande open modellen.
+- Fase 2 (B269): de productketen is gebouwd en getest tegen een nagebootste Shopify: foto bewerken, foto vanaf de
+  computer naar Shopify (na goedkeuring) en de werkstroom "Product als concept in Shopify". Nog niet getest met
+  een echte Studio-motor of de echte dev-store.
+- Fase 3 (B270): werkverslag per opdracht (knop "Werkverslag" bij een werkstroom) en het vinkje "Mijn opdrachten
+  mogen gebruikt worden om ARNET-modellen te trainen" (standaard uit). Getest in de kern en met schermtests; nog
+  niet in de echte app.
+- Fase 4, eerste stap (B271): vaste takenset e-commerce (nu 65 taken) en een meetfunctie met twee cijfers per taak.
+  Nulmeting met twee mini-modellen staat in `docs/metingen/e-commerce-v2-20261123.md`. De set is nog niet door de
+  founder beoordeeld; nakijken kan in `docs/metingen/e-commerce-taken.md`.
+  Ook gemeten met `qwen2.5:1.5b` (33 van 50) en `qwen2.5:3b` (40 van 50): het gat zit bij gereedschap kiezen.
+  24-11: 15 gereedschapstaken erbij (65 taken); nieuwe meting in `docs/metingen/e-commerce-v3-20261124.md`
+  (1,5B: 34 van 65, waarvan gereedschap 3 van 30).
+- Fase 5 (B276): regels die veranderen (belasting, wetgeving, platformbeleid, advertentieregels) als kennis met een
+  officiële bron en een nagekeken-datum; na 90 dagen verlopen. Agents antwoorden over die onderwerpen niet uit het
+  taalmodel. Er zijn geen regels meegeleverd. Getest in de kern en met schermtests; niet in de echte app.
+- Fase 5 vervolg (B279): startset van vier regels (btw-tarieven, wettelijke bedenktijd, retourtermijn bij bol, beoordeling
+  van advertenties bij Meta), gelezen bij de officiële bron op 24-11. Komt als voorstel; telt pas mee na goedkeuring.
+- Gemeten of modellen de regel gebruiken (B292): een meegegeven regel gebruiken lukt vanaf 0,5B; zonder regel verzinnen
+  de kleine modellen toch een antwoord (0 van 6). Een verlopen regel werd ondanks de waarschuwing als feit genoemd;
+  daarom gaat de inhoud van een verlopen regel niet meer naar het model. Zie `docs/metingen/e-commerce-v4-regels-20261124.md`.
+- Vaste nacontrole (B293): een antwoord over zulke regels met een tarief, termijn of bedrag dat ARNET niet zelf heeft
+  meegegeven, wordt tegengehouden. Gemeten: 1,5B van 0 naar 3 van 6 goed. Verzonnen beweringen zonder getal blijven over.
+- Regelvragen naar het grootste lokale model (B294): bij Ollama-model "auto" krijgt een vraag over regels die veranderen
+  de rol groot. Echte proef in de cloud: de route klopt, maar het 1,5B-model verzon alsnog een antwoord zonder getal.
+- Fase 6, voorbereiding (B295): trainingsvoorbeelden (585 + 93, uitgebreid met meer "geen regel" en met doorsturen) en een trainingsscript voor Dunky v0.1 in `tools/dunky/`.
+  **Er is niets getraind**; het script is nooit op een GPU gedraaid. Trainen wacht op een gratis GPU-account van de founder.
+
+## Universal Agent Workspace: sessies (B263) (23-11)
+
+- ✅ Audit: het meeste van de UAW-opdracht bestond al (Harness 2.0); zie `docs/UAW.md`.
+- ✅ Agents → Sessies: sessies per agent maken, zoeken, vastpinnen, hernoemen, kopiëren, archiveren en wissen (met bevestiging); gesprek en live activiteit per sessie.
+- ✅ Bij elk bericht: kopiëren, bewerken en opnieuw sturen, opnieuw genereren.
+- ✅ Bijlagen: tekst, PDF, Word, Excel en CSV toevoegen met de paperclip of door te slepen; ARIA leest ze als informatie (nooit als opdracht). Afbeeldingen nog niet.
+- ✅ Stoppen: tijdens het schrijven wordt de verstuurknop een Stop-knop; er neemt nooit een andere AI over.
+- ✅ AI per sessie: kies in de kop van een sessie een gekoppelde AI (gratis of betaald staat erbij); er neemt nooit stilletjes een andere AI over.
+- ✅ Lange sessies: eerst de laatste 60 berichten ("Eerdere berichten tonen"), en zoeken binnen één sessie.
+- ✅ Antwoorden zoals ChatGPT/Claude: live de echte stappen (verbinden, nadenken, schrijven, controleren, team), redenering als het model die meestuurt, en een Claude-achtige opmaak.
+- ⏳ Afbeeldingen als bijlage of maken in het gesprek (later).
+- ⏳ Founder: met een echte AI testen (alleen getest in de demo en met tests).
+
+## ARNET Studio: de werkplek (B256) (22-11)
+
+🔄 Op de werktak `claude/aria-2d5-animation-engine-hlxsnj`, nog niet samengevoegd (uitleg: `docs/STUDIO.md`).
+ARNET ziet eruit als een professioneel desktopprogramma: titelbalk van 36 px met eigen vensterknoppen, vaste
+zijbalk links, ARIA rechts, een randloos donker werkvlak en een startscherm bij elke start (uit te zetten).
+Getest met tests, in de browser en in de echte app op Linux; niet op Windows of Mac. ⏳ Open:
+- jouw oordeel over het uiterlijk (schermafbeeldingen in `docs/studio/`);
+- openingswizard inkorten tot 3 stappen (keuze: taal en account apart of weg?);
+- Windows: scherpte bij 125%/150% en de vensterknoppen; macOS: knoppen over de titelbalk.
 
 ## ARIA praat uit en gesprek zonder knop (B239) (21-11)
 
@@ -33,6 +164,16 @@ Legenda: ✅ klaar · 🔄 bezig · ⏳ nog niet gestart · ⛔ geblokkeerd
 - ✅ Chat: geen dubbele vraag/antwoord meer, geen valse foutmelding als alleen de gesprekkenlijst niet bijgewerkt kon worden, acties blijven niet op "bezig" hangen.
 - ✅ Witte snelknoppen en zoekbalk in de donkere huisstijl.
 - ⏳ Founder: met een echte microfoon testen (alleen getest met een nagebootste microfoon).
+
+## Stem liep nog vast na lange gesprekken (B251) (22-11)
+
+⏳ Gebouwd op de werktak, nog niet samengevoegd of uitgebracht. Gemeld door de founder in 0.24.26: korte gesprekken
+gaan nu goed, maar na een lang gesprek loopt de stem nog vast. Vermoedelijke oorzaak: ARNET opende voor elke zin een
+nieuw geluidskanaal; na honderden keren weigert de computer er nog een. Nu gebruikt ARNET één vast kanaal voor
+praten en één voor luisteren, met een tijdslimiet van 8 seconden. Getest met tests (nagebootste geluidskaart). ⏳ Open:
+- jouw test met een echte microfoon en een lang gesprek (minstens 10 minuten); de oorzaak is een aanname;
+- de stem via ElevenLabs gebruikt nog een eigen kanaal per antwoord.
+- ook hersteld: de stemmotor (Piper) kon eindeloos blijven wachten en hield dan alle volgende zinnen tegen; hij krijgt nu een tijdslimiet per zin en start daarna opnieuw. Niet getest met de echte stemmotor.
 
 ## Stem van ARIA bleef hangen: microfoon deed niets meer (B244) (22-11)
 

@@ -1,4 +1,4 @@
-import { useCallback, useState } from "react";
+import { useCallback, useEffect, useState } from "react";
 import { Workflow } from "lucide-react";
 import { useApp } from "../App";
 import { errorText } from "../lib/api";
@@ -86,6 +86,60 @@ function Steps({ id }: { id: number }) {
         </li>
       ))}
     </ol>
+  );
+}
+
+/** Leerlogboek (B287): jouw oordeel over een afgeronde opdracht. Blijft op deze computer. */
+function Verdict({ id }: { id: number }) {
+  const { backend } = useApp();
+  const [saved, setSaved] = useState<{ rating: number; feedback: string } | null | undefined>(undefined);
+  const [text, setText] = useState("");
+  const [note, setNote] = useState<{ ok: boolean; text: string } | null>(null);
+  const [busy, setBusy] = useState(false);
+  useEffect(() => {
+    let live = true;
+    backend.workRating(id).then(
+      (r) => {
+        if (!live) return;
+        setSaved(r);
+        setText(r?.feedback ?? "");
+      },
+      () => live && setSaved(null),
+    );
+    return () => {
+      live = false;
+    };
+  }, [backend, id]);
+  const give = async (rating: number) => {
+    setBusy(true);
+    setNote(null);
+    try {
+      const r = await backend.workRate(id, rating, text);
+      setSaved(r);
+      setNote({ ok: true, text: `Oordeel bewaard: ${rating === 1 ? "goed" : "niet goed"}.` });
+    } catch (e) {
+      setNote({ ok: false, text: errorText(e) });
+    } finally {
+      setBusy(false);
+    }
+  };
+  return (
+    <div className="stack" role="group" aria-label={`Oordeel over opdracht ${id}`}>
+      <p className="muted">
+        Was dit resultaat goed? Je oordeel wordt bij deze opdracht bewaard, zodat ARNET ervan kan leren. Het blijft op deze computer.
+        {saved ? ` Je oordeel nu: ${saved.rating === 1 ? "goed" : "niet goed"}.` : saved === null ? " Je hebt nog geen oordeel gegeven." : ""}
+      </p>
+      <input aria-label={`Toelichting bij opdracht ${id}`} placeholder="Korte toelichting (mag leeg blijven; geen sleutels of wachtwoorden)" maxLength={1000} value={text} onChange={(e) => setText(e.target.value)} />
+      <div className="row">
+        <button className="btn ghost" disabled={busy} onClick={() => give(1)}>
+          Goed
+        </button>
+        <button className="btn ghost" disabled={busy} onClick={() => give(-1)}>
+          Niet goed
+        </button>
+      </div>
+      {note && <p className={note.ok ? "ok-text" : "error-text"} role={note.ok ? "status" : "alert"}>{note.text}</p>}
+    </div>
   );
 }
 
@@ -224,6 +278,7 @@ export function WorkPanel({ agents }: { agents: Agent[] }) {
                   {w.next_action && <div className="card-note">{w.next_action}</div>}
                   {open === w.id && <Steps id={w.id} />}
                   {open === w.id && <Board rootId={w.root_id} />}
+                  {open === w.id && w.parent_id == null && ["COMPLETED", "FAILED", "CANCELLED"].includes(w.state) && <Verdict id={w.id} />}
                 </td>
                 <td>
                   <span className={`badge ${STATE[w.state].tone}`}>{STATE[w.state].label}</span>
@@ -239,6 +294,9 @@ export function WorkPanel({ agents }: { agents: Agent[] }) {
                       Annuleren
                     </button>
                   )}
+                  <button className="btn ghost" disabled={busy} title="Slaat op wat er bij deze opdracht gebeurde. Sleutels, e-mailadressen, telefoonnummers en rekeningnummers worden afgeschermd; het bestand blijft op deze computer." onClick={() => run(async () => `Werkverslag opgeslagen: ${await backend.workReportExport(w.id)}`)}>
+                    Werkverslag
+                  </button>
                   {["FAILED", "BLOCKED"].includes(w.state) && (
                     <button className="btn ghost" disabled={busy} onClick={() => run(async () => `Werkstroom #${(await backend.workRetry(w.id)).id} staat weer in de wachtrij.`)}>
                       Opnieuw

@@ -219,9 +219,9 @@ Hooguit 8 stappen. 'after' noemt stappen die eerst klaar moeten zijn; een stap m
 Stappen zonder 'after' gebeuren tegelijk. Verzin geen feiten, cijfers of namen; woorden die de gebruiker zelf moet invullen zet je tussen [haken]. \
 Schrijf in het Nederlands.";
 
-/// Vraagt de AI om een plan — of beantwoordt via de gedeelde wegwijzer (`intentie::route`, B245)
-/// rechtstreeks een vraag over het team of de eigen gegevens zonder AI-aanroep. Elke AI-aanroep
-/// loopt via het ene brein (`agentconfig::generate_json`: modelregister, budget, geheugen en verbruik).
+/// Vraagt de AI om een plan — of beantwoordt via de gedeelde wegwijzer (`intentie::route`, B298)
+/// rechtstreeks een vraag over het team, winkelstatus, koppelhulp of de eigen gegevens zonder AI-aanroep.
+/// Elke AI-aanroep loopt via het ene brein (`agentconfig::generate_json_schema`: modelregister, budget, geheugen en verbruik).
 pub fn propose(conn: &Connection, paths: &Paths, settings: &Settings, endpoints: &Endpoints, text: &str) -> Result<Proposal, String> {
     if emergency_active(paths) {
         return Err(NOODSTOP.into());
@@ -240,6 +240,16 @@ pub fn propose(conn: &Connection, paths: &Paths, settings: &Settings, endpoints:
         crate::intentie::Route::DataVraag { onderwerp, periode } => {
             let answer = crate::opdracht::answer_question(conn, paths, settings, onderwerp, periode)?;
             append_log(paths, "commander", "Vraag beantwoord", &format!("\"{short}\" → {onderwerp} (alleen gelezen, zonder AI)"))?;
+            return Ok(Proposal { plan: None, answer: Some(answer) });
+        }
+        crate::intentie::Route::WinkelStatus => {
+            let answer = crate::assistent::shop_status(conn, settings);
+            append_log(paths, "commander", "Vraag beantwoord", &format!("\"{short}\" → winkelstatus (alleen gelezen, zonder AI)"))?;
+            return Ok(Proposal { plan: None, answer: Some(answer) });
+        }
+        crate::intentie::Route::KoppelHulp { kanaal } => {
+            let answer = crate::assistent::connect_help(kanaal);
+            append_log(paths, "commander", "Vraag beantwoord", &format!("\"{short}\" → koppelhulp (alleen gelezen, zonder AI)"))?;
             return Ok(Proposal { plan: None, answer: Some(answer) });
         }
         crate::intentie::Route::Overig => {}
@@ -284,6 +294,9 @@ fn plan_schema(ids: &[String]) -> serde_json::Value {
         }
     })
 }
+
+/// B246: begin van de melding als de opdracht eigenlijk een vraag is (het antwoord volgt erachter).
+pub const QUESTION_NOT_PLAN: &str = "Dit is een vraag, geen plan. Het antwoord (uit ARNET zelf, zonder AI): ";
 
 /// Leest het AI-antwoord (robuust, B154) en controleert het. Geen reparaties die iets verzinnen.
 fn plan_from_answer(answer: &str, text: &str, avail: &[String]) -> Result<Plan, String> {
@@ -562,6 +575,19 @@ mod tests {
     use super::*;
     use crate::db;
 
+    #[test]
+    fn b246_task_commander_beantwoordt_een_vraag_in_plaats_van_een_plan() {
+        let (_d, p, conn) = setup();
+        let dead = Settings { ai_provider: "ollama".into(), ollama_url: "http://127.0.0.1:9".into(), ..Settings::default() };
+        let e = propose(&conn, &p, &dead, &crate::ai::Endpoints::default(), "Hoeveel goedkeuringen wachten er?").unwrap_err();
+        assert!(e.starts_with(QUESTION_NOT_PLAN) && e.contains("goedkeuring"), "{e}");
+        let e = propose(&conn, &p, &dead, &crate::ai::Endpoints::default(), "Wie doet wat?").unwrap_err();
+        assert!(e.contains("Zo is het werk verdeeld"), "{e}");
+        // Een echte opdracht gaat nog steeds naar de AI (die er hier niet is: eerlijke fout, geen vraag-antwoord)
+        let e = propose(&conn, &p, &dead, &crate::ai::Endpoints::default(), "Maak een marketingcampagne voor de zomer").unwrap_err();
+        assert!(!e.starts_with(QUESTION_NOT_PLAN) && e.contains("De AI kon geen plan maken"), "{e}");
+    }
+
     fn setup() -> (tempfile::TempDir, Paths, Connection) {
         let dir = tempfile::tempdir().unwrap();
         let paths = Paths { config_dir: dir.path().join("config"), data_dir: dir.path().join("data") };
@@ -677,6 +703,28 @@ mod tests {
             let ids: Vec<String> = crate::edition::ALL_AGENTS.iter().map(|s| s.to_string()).collect();
             validate_with(&p, &ids).unwrap_or_else(|e| panic!("{id}: {e}"));
         }
+        // ARNET-modellen fase 2: de productketen. Elke stap gaat naar een agent die het gereedschap
+        // van die stap met zijn standaardrechten mag gebruiken; de keten geeft niemand extra rechten.
+        let keten = all.iter().find(|w| w.id == "ingebouwd:product-naar-concept").unwrap();
+        assert!(keten.available);
+        assert_eq!(keten.fields, vec!["product", "foto", "kenmerken", "prijs"]);
+        for (agent, tool) in [("creative", "studio.foto_bewerken"), ("creative", "studio.opdracht"), ("shopify", "shopify.product_concept")] {
+            let t = werk::TOOLS.iter().find(|t| t.id == tool).unwrap();
+            assert!(crate::agentconfig::permits(&conn, agent, t.category, t.op).unwrap(), "{agent} mag {tool} niet");
+            assert!(keten.plan.steps.iter().any(|s| s.agent == agent && s.description.contains(tool)), "{tool} staat niet bij {agent}");
+        }
+        let mut kv = BTreeMap::new();
+        for (k, v) in [("product", "Winterjas"), ("foto", "/home/ik/Fotos/jas.jpg"), ("kenmerken", "blauw, capuchon"), ("prijs", "79,95")] {
+            kv.insert(k.to_string(), v.to_string());
+        }
+        let gestart = start_workflow(&conn, &paths, &keten.id, &kv).unwrap();
+        assert_eq!(gestart.steps.len(), 3);
+        let stap = |agent: &str| gestart.steps.iter().find(|w| w.agent_id == agent).unwrap_or_else(|| panic!("geen stap voor {agent}: {:?}", gestart.steps.iter().map(|w| (&w.agent_id, &w.title)).collect::<Vec<_>>()));
+        assert!(stap("creative").description.contains("/home/ik/Fotos/jas.jpg") && stap("shopify").description.contains("79,95"));
+        // Het concept wacht tot de foto en de beschrijving klaar zijn; die twee kunnen meteen beginnen.
+        assert_eq!(werk::get(&conn, stap("shopify").id).unwrap().state, werk::BLOCKED);
+        assert_eq!(werk::get(&conn, stap("creative").id).unwrap().state, werk::QUEUED);
+        assert_eq!(werk::get(&conn, stap("marketing").id).unwrap().state, werk::QUEUED);
         let launch = all.iter().find(|w| w.id == "ingebouwd:product-lanceren").unwrap();
         assert!(launch.available);
         assert_eq!(launch.fields, vec!["product"]);

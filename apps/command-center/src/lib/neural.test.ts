@@ -29,7 +29,7 @@ function work(id: number, state: WorkItem["state"], msAgo = 1000, extra: Partial
 }
 
 function step(id: number, tool: string, msAgo = 1000, extra: Partial<WorkStep> = {}): WorkStep {
-  return { id, at: iso(msAgo), kind: "gereedschap", tool, input: "{}", output: "ok", ok: true, ...extra };
+  return { id, at: iso(msAgo), kind: "gereedschap", tool, input: "{}", output: "ok", ok: true, provider: "", model: "", ...extra };
 }
 
 const base = (s: Partial<NeuralSnapshot> = {}): NeuralSnapshot => ({

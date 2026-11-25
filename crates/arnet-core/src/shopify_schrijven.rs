@@ -27,6 +27,13 @@ const MAX_TAGS: usize = 20;
 const CREATE: &str = "mutation ArnetProductConcept($product: ProductCreateInput!, $media: [CreateMediaInput!]) { \
 productCreate(product: $product, media: $media) { product { id legacyResourceId title variants(first: 1) { nodes { id } } } \
 userErrors { field message } } }";
+// Foto vanaf de computer (ARNET-modellen fase 2): Shopify geeft een tijdelijk uploadadres; daarna gaat het bestand er met PUT
+// heen en hoort `resourceUrl` bij het product. Bron: shopify.dev "Manage media for products" (afbeeldingen:
+// PUT met de parameters als kopregels) en de mutatie stagedUploadsCreate.
+const STAGE: &str = "mutation ArnetStageImage($input: [StagedUploadInput!]!) { \
+stagedUploadsCreate(input: $input) { stagedTargets { url resourceUrl parameters { name value } } userErrors { field message } } }";
+/// Shopify neemt afbeeldingen tot 20 MB aan.
+const MAX_UPLOAD_BYTES: u64 = 20 * 1024 * 1024;
 const PRICE: &str = "mutation ArnetProductPrice($productId: ID!, $variants: [ProductVariantsBulkInput!]!) { \
 productVariantsBulkUpdate(productId: $productId, variants: $variants) { userErrors { field message } } }";
 
@@ -86,9 +93,26 @@ pub fn propose_product(conn: &Connection, paths: &Paths, settings: &Settings, ag
     if images.len() > MAX_IMAGES {
         return Err(format!("Hooguit {MAX_IMAGES} foto's per product"));
     }
-    if let Some(bad) = images.iter().find(|u| !u.starts_with("https://") || u.len() > 2000 || u.chars().any(char::is_whitespace)) {
-        return Err(format!("Foto's: alleen volledige https-adressen ({bad})"));
-    }
+    // Een foto is een https-adres, of een bestand op deze computer in een vrijgegeven map of de Studio-map
+    // (ARNET-modellen fase 2). Een lokaal bestand wordt hier gecontroleerd en pas na de goedkeuring naar Shopify gestuurd.
+    let mut local = Vec::new();
+    let images = images
+        .into_iter()
+        .map(|u| {
+            if u.starts_with("https://") {
+                return if u.len() > 2000 || u.chars().any(char::is_whitespace) { Err(format!("Foto's: ongeldig adres ({u})")) } else { Ok(u) };
+            }
+            if u.contains("://") {
+                return Err(format!("Foto's: alleen volledige https-adressen of een bestand op deze computer ({u})"));
+            }
+            let file = crate::studio::allowed_image(paths, settings, &u)?;
+            if std::fs::metadata(&file).map(|m| m.len()).unwrap_or(u64::MAX) > MAX_UPLOAD_BYTES {
+                return Err(format!("Foto {}: groter dan 20 MB; dat neemt Shopify niet aan", file.display()));
+            }
+            local.push(file.file_name().and_then(|n| n.to_str()).unwrap_or("foto").to_string());
+            Ok(file.to_string_lossy().into_owned())
+        })
+        .collect::<Result<Vec<String>, String>>()?;
     let tags: Vec<String> = tags.iter().map(|t| t.trim().to_string()).filter(|t| !t.is_empty()).take(MAX_TAGS).collect();
     if tags.iter().any(|t| t.chars().count() > 255) {
         return Err("Labels: hooguit 255 tekens per label".into());
@@ -96,9 +120,10 @@ pub fn propose_product(conn: &Connection, paths: &Paths, settings: &Settings, ag
     let price_text = cents.map(|c| format!("{}.{:02}", c / 100, c % 100));
     let payload = json!({ "title": title, "description": description.trim(), "price": price_text, "images": images, "tags": tags });
     let detail = format!(
-        "Als CONCEPT in Shopify (niet zichtbaar voor klanten): {title} · prijs {} · {} foto('s){}",
+        "Als CONCEPT in Shopify (niet zichtbaar voor klanten): {title} · prijs {} · {} foto('s){}{}",
         price_text.as_deref().map(|p| format!("€ {}", p.replace('.', ","))).unwrap_or_else(|| "nog niet ingevuld".into()),
         images.len(),
+        if local.is_empty() { String::new() } else { format!(" (vanaf deze computer naar Shopify: {})", local.join(", ")) },
         if tags.is_empty() { String::new() } else { format!(" · labels: {}", tags.join(", ")) }
     );
     apps::propose(conn, paths, agent_id, APP, KIND, &format!("Product als concept in Shopify: {title}"), &detail, &payload, None)
@@ -297,8 +322,50 @@ impl ShopifyWriter {
         Err("Shopify: te veel verzoeken, later opnieuw".into())
     }
 
+    /// Eén foto vanaf deze computer naar Shopify: uploadadres vragen, bestand sturen, het adres teruggeven dat
+    /// bij het product hoort. Mislukt er iets, dan is er nog geen product gemaakt.
+    fn upload_image(&self, path: &str) -> Result<String, String> {
+        let file = std::path::Path::new(path);
+        let name = file.file_name().and_then(|n| n.to_str()).ok_or("Foto: ongeldige bestandsnaam")?;
+        let mime = match file.extension().and_then(|e| e.to_str()).unwrap_or("").to_ascii_lowercase().as_str() {
+            "png" => "image/png",
+            "jpg" | "jpeg" => "image/jpeg",
+            "webp" => "image/webp",
+            _ => return Err(format!("Foto {name}: alleen PNG, JPG of WebP")),
+        };
+        let bytes = std::fs::read(file).map_err(|_| format!("Foto {name}: het bestand is er niet meer"))?;
+        if bytes.is_empty() || bytes.len() as u64 > MAX_UPLOAD_BYTES {
+            return Err(format!("Foto {name}: leeg of groter dan 20 MB"));
+        }
+        let data = self.post(STAGE, json!({ "input": [{ "filename": name, "mimeType": mime, "httpMethod": "PUT", "resource": "IMAGE" }] }))?;
+        let r = &data["stagedUploadsCreate"];
+        Self::user_errors(r).map_err(|e| format!("Foto {name}: {e}"))?;
+        let target = &r["stagedTargets"][0];
+        let (url, resource) = (target["url"].as_str().unwrap_or(""), target["resourceUrl"].as_str().unwrap_or(""));
+        // Alleen een beveiligd adres; in de tests staat de nagebootste server op http://127.0.0.1.
+        let safe = |u: &str| u.starts_with("https://") || (cfg!(test) && u.starts_with("http://127.0.0.1"));
+        if !safe(url) || !safe(resource) {
+            return Err(format!("Foto {name}: Shopify gaf geen geldig uploadadres"));
+        }
+        let mut req = crate::http::agent(Duration::from_secs(120)).put(url);
+        for param in target["parameters"].as_array().into_iter().flatten() {
+            if let (Some(k), Some(v)) = (param["name"].as_str(), param["value"].as_str()) {
+                req = req.set(k, v);
+            }
+        }
+        match req.send_bytes(&bytes) {
+            Ok(_) => Ok(resource.to_string()),
+            Err(ureq::Error::Status(code, _)) => Err(format!("Foto {name}: uploaden mislukt (foutcode {code}); er is geen product gemaakt")),
+            Err(ureq::Error::Transport(t)) => Err(format!("Foto {name}: uploaden mislukt (time-out of geen internet: {t}); er is geen product gemaakt")),
+        }
+    }
+
     fn create(&self, p: &Value) -> Result<String, String> {
-        let media: Vec<Value> = p["images"].as_array().cloned().unwrap_or_default().iter().filter_map(|u| u.as_str()).map(|u| json!({ "originalSource": u, "mediaContentType": "IMAGE" })).collect();
+        let mut media = Vec::new();
+        for u in p["images"].as_array().into_iter().flatten().filter_map(|u| u.as_str()) {
+            let source = if u.starts_with("https://") { u.to_string() } else { self.upload_image(u)? };
+            media.push(json!({ "originalSource": source, "mediaContentType": "IMAGE" }));
+        }
         let product = json!({
             "title": p["title"],
             "descriptionHtml": description_html(p["description"].as_str().unwrap_or("")),
@@ -523,7 +590,9 @@ mod tests {
                     }
                 }
                 s2.lock().unwrap().push(String::from_utf8_lossy(&req).to_string());
-                let _ = write!(c, "HTTP/1.1 200 OK\r\nContent-Type: application/json\r\nContent-Length: {}\r\nConnection: close\r\n\r\n{reply}", reply.len());
+                // "__500__" = de server geeft een fout (voor een mislukte upload).
+                let (status, reply) = if reply == "__500__" { ("500 Internal Server Error", String::new()) } else { ("200 OK", reply) };
+                let _ = write!(c, "HTTP/1.1 {status}\r\nContent-Type: application/json\r\nContent-Length: {}\r\nConnection: close\r\n\r\n{reply}", reply.len());
             }
         });
         (base, seen)
@@ -541,6 +610,60 @@ mod tests {
         let first = reqs[0].to_ascii_lowercase();
         assert!(first.contains("\"status\":\"draft\"") && first.contains("productcreate") && first.contains("x-shopify-access-token: t"), "{first}");
         assert!(reqs[1].contains("productVariantsBulkUpdate") && reqs[1].contains("19.95"));
+    }
+
+    #[test]
+    fn foto_vanaf_de_computer_alleen_uit_vrijgegeven_map_en_pas_na_goedkeuring_naar_shopify() {
+        let (_d, p, conn) = setup();
+        let dir = tempfile::tempdir().unwrap();
+        let (vrij, elders) = (dir.path().join("vrij"), dir.path().join("elders"));
+        for d in [&vrij, &elders] {
+            std::fs::create_dir_all(d).unwrap();
+            std::fs::write(d.join("jas.jpg"), b"JPGDATA").unwrap();
+        }
+        crate::computer::grant(&p, &vrij.to_string_lossy(), false).unwrap();
+        let s = Settings { shopify_shop: "mijnwinkel".into(), studio_output_dir: dir.path().join("studio").to_string_lossy().into_owned(), ..Settings::default() };
+        let pad = |d: &std::path::Path| d.join("jas.jpg").to_string_lossy().into_owned();
+        // Buiten de vrijgegeven map, of een ander soort adres: geweigerd, er komt geen voorstel.
+        assert!(propose_product(&conn, &p, &s, AGENT_ID, "Jas", "", "", &[pad(&elders)], &[]).unwrap_err().starts_with("Foto:"));
+        assert!(propose_product(&conn, &p, &s, AGENT_ID, "Jas", "", "", &["http://x.nl/a.jpg".into()], &[]).unwrap_err().contains("https"));
+        assert!(propose_product(&conn, &p, &s, AGENT_ID, "Jas", "", "", &["file:///etc/passwd".into()], &[]).unwrap_err().contains("https"));
+        // Binnen de vrijgegeven map: een voorstel dat zegt welk bestand naar Shopify gaat; nog niets verstuurd.
+        let a = propose_product(&conn, &p, &s, AGENT_ID, "Jas", "Warm", "", &[pad(&vrij), "https://cdn.x.nl/s.jpg".into()], &[]).unwrap();
+        let detail = crate::approvals::get(&conn, a.approval_id).unwrap().detail;
+        assert!(detail.contains("2 foto('s)") && detail.contains("vanaf deze computer naar Shopify: jas.jpg"), "{detail}");
+        // Na goedkeuring: uploadadres vragen, bestand sturen (PUT, kopregels van Shopify), dan het product.
+        let (upload, uploaded) = server(vec![String::new()]);
+        let staged = format!(r#"{{"data":{{"stagedUploadsCreate":{{"stagedTargets":[{{"url":"{upload}/put/jas","resourceUrl":"{upload}/files/jas.jpg","parameters":[{{"name":"content_type","value":"image/jpeg"}},{{"name":"acl","value":"private"}}]}}],"userErrors":[]}}}}}}"#);
+        let created = r#"{"data":{"productCreate":{"product":{"id":"gid://shopify/Product/9","legacyResourceId":"9","title":"Jas","variants":{"nodes":[]}},"userErrors":[]}}}"#;
+        let (base, seen) = server(vec![staged.clone(), created.into()]);
+        let make = |app: &str| -> Result<Box<dyn Performer>, String> {
+            assert_eq!(app, APP);
+            Ok(Box::new(ShopifyWriter { base: base.clone(), token: "t".into() }))
+        };
+        assert!(crate::approvals::to_execute(&conn).unwrap().is_empty(), "zonder goedkeuring gaat er niets naar Shopify");
+        let ap = crate::approvals::decide(&conn, &p, a.approval_id, true, "test").unwrap();
+        assert!(apps::execute(&conn, &p, &ap, &make).unwrap());
+        let done = apps::get_action(&conn, a.id).unwrap();
+        assert_eq!(done.status, "gedaan", "{:?}", done.error);
+        let put = uploaded.lock().unwrap()[0].clone();
+        let lower = put.to_ascii_lowercase();
+        assert!(put.starts_with("PUT /put/jas") && lower.contains("acl: private") && lower.contains("content_type: image/jpeg") && put.ends_with("JPGDATA"), "{put}");
+        assert!(!lower.contains("x-shopify-access-token"), "de winkelsleutel gaat niet mee naar het uploadadres");
+        let reqs = seen.lock().unwrap().clone();
+        assert!(reqs[0].contains("stagedUploadsCreate") && reqs[0].contains("\"httpMethod\":\"PUT\"") && reqs[0].contains("\"resource\":\"IMAGE\"") && reqs[0].contains("jas.jpg"), "{}", reqs[0]);
+        assert!(reqs[1].contains("productCreate") && reqs[1].contains("/files/jas.jpg") && reqs[1].contains("https://cdn.x.nl/s.jpg") && !reqs[1].contains("vrij"), "{}", reqs[1]);
+        // Upload mislukt: een eerlijke fout en geen product (er komt geen derde verzoek bij de winkel).
+        let (upload, _u) = server(vec!["__500__".into()]);
+        let staged = staged.replace(&staged[staged.find("http://").unwrap()..staged.find("/put/jas").unwrap()], &upload);
+        let (base, seen) = server(vec![staged]);
+        let err = ShopifyWriter { base, token: "t".into() }.perform(KIND, &json!({ "title": "Jas", "description": "", "price": null, "images": [pad(&vrij)], "tags": [] })).unwrap_err();
+        assert!(err.contains("uploaden mislukt") && err.contains("geen product gemaakt"), "{err}");
+        assert_eq!(seen.lock().unwrap().len(), 1);
+        // Shopify geeft een onveilig uploadadres: niet gebruiken.
+        let bad = r#"{"data":{"stagedUploadsCreate":{"stagedTargets":[{"url":"ftp://x/put","resourceUrl":"ftp://x/f","parameters":[]}],"userErrors":[]}}}"#;
+        let (base, _s) = server(vec![bad.into()]);
+        assert!(ShopifyWriter { base, token: "t".into() }.perform(KIND, &json!({ "title": "Jas", "images": [pad(&vrij)] })).unwrap_err().contains("geen geldig uploadadres"));
     }
 
     #[test]
@@ -672,6 +795,59 @@ mod tests {
             [],
         )
         .unwrap();
+    }
+
+    /// B249 (masterdirectief, hoofdstuk 6): de hele keten "verhoog de verkoop van mijn best verkopende product"
+    /// met een nagebootste AI en een nagebootste Shopify: doel → echte verkoopcijfers → voorstel → jouw
+    /// akkoord → uitvoeren → teruglezen ter controle → niet nog eens.
+    #[test]
+    fn b249_keten_van_doel_tot_gecontroleerde_wijziging() {
+        let (_d, p, conn) = setup();
+        seed_variant(&conn);
+        conn.execute("INSERT INTO shopify_sync (id, shop_name, currency, last_sync) VALUES (1, 'Winkel', 'EUR', '2026-11-06T08:00:00Z')", []).unwrap();
+        let today = chrono::Local::now().format("%Y-%m-%d").to_string();
+        conn.execute("INSERT INTO shopify_orders (id, name, created_at, day, financial_status, cancelled, total_cents) VALUES ('o1', 'o1', '', ?1, 'paid', 0, 12475)", [&today]).unwrap();
+        conn.execute("INSERT INTO shopify_order_lines (order_id, product_id, title, quantity, total_cents) VALUES ('o1', 'gid://shopify/Product/1', 'Bamboe telefoonhoes', 5, 12475)", []).unwrap();
+        // De AI (nagebootst) kiest drie stappen; ARNET voert ze uit.
+        let step = |v: Value| json!({ "response": v.to_string(), "prompt_eval_count": 10, "eval_count": 5 }).to_string();
+        let (ollama, asked) = server(vec![
+            step(json!({"actie": "gereedschap", "naam": "winkel.bestverkocht", "invoer": {"periode": "maand"}})),
+            step(json!({"actie": "gereedschap", "naam": "winkel.prijs", "invoer": {"product": "HOES-1", "prijs": "26,95"}, "waarom": "best verkopend product; kleine prijsverhoging"})),
+            step(json!({"actie": "klaar", "resultaat": "Prijsvoorstel voor de Bamboe telefoonhoes klaargezet; wacht op akkoord.", "bewijs": ["winkel.bestverkocht", "winkel.prijs"]})),
+        ]);
+        let s = Settings { shopify_shop: "mijnwinkel".into(), ai_provider: "ollama".into(), ai_model: "test".into(), ollama_url: ollama, ..Settings::default() };
+        let work = crate::werk::create(&conn, &p, &crate::werk::NewWork {
+            agent_id: AGENT_ID.into(), title: "Verkoop best verkopende product verhogen".into(),
+            description: "Ik wil de verkoop van mijn best verkopende product verhogen".into(), required_outputs: String::new(), acceptance_criteria: String::new(), priority: 2,
+        }).unwrap();
+        crate::werk::step(&conn, &p, &s, &crate::ai::Endpoints::default()).unwrap();
+        let steps = crate::werk::steps(&conn, work.id).unwrap();
+        // 1. Echte cijfers: het best verkopende product komt uit de bestelregels
+        let best = steps.iter().find(|x| x.tool.as_deref() == Some("winkel.bestverkocht")).expect("bestverkocht gebruikt");
+        assert!(best.ok && best.output.contains("1. Bamboe telefoonhoes: 5 stuks"), "{}", best.output);
+        // 2. Voorstel klaargezet, nog niets in de winkel veranderd, wacht op de gebruiker
+        let price = steps.iter().find(|x| x.kind == "gereedschap" && x.tool.as_deref() == Some("winkel.prijs")).unwrap_or_else(|| panic!("{steps:#?}"));
+        assert!(price.ok && price.output.contains("wacht op goedkeuring") && price.output.contains("nog niets in de winkel veranderd"), "{}", price.output);
+        assert_eq!(crate::werk::get(&conn, work.id).unwrap().state, crate::werk::COMPLETED);
+        assert_eq!(asked.lock().unwrap().len(), 3, "drie AI-stappen, geen extra aanroepen");
+        assert!(crate::approvals::to_execute(&conn).unwrap().is_empty(), "zonder akkoord gebeurt er niets");
+        // 3. De gebruiker keurt goed; ARNET voert uit en leest terug ter controle
+        let waiting = crate::approvals::list(&conn, Some(crate::approvals::WACHT), 10).unwrap();
+        assert_eq!(waiting.len(), 1);
+        crate::approvals::decide(&conn, &p, waiting[0].id, true, "gebruiker").unwrap();
+        let (base, shop) = server(vec![variant("24.95"), OK_BULK.into(), variant("26.95")]);
+        let make = |_: &str| -> Result<Box<dyn Performer>, String> { Ok(Box::new(ShopifyWriter { base: base.clone(), token: "t".into() })) };
+        let todo = crate::approvals::to_execute(&conn).unwrap();
+        assert_eq!(todo.len(), 1);
+        assert!(apps::execute(&conn, &p, &todo[0], &make).unwrap());
+        let action = apps::actions(&conn, 10).unwrap().into_iter().find(|a| a.kind == KIND_PRIJS).unwrap();
+        assert_eq!(action.status, "gedaan", "{:?}", action.error);
+        assert!(action.result.unwrap().contains("aangepast en gecontroleerd in Shopify: € 24,95 → € 26,95"));
+        assert_eq!(shop.lock().unwrap().len(), 3, "lezen, wijzigen, teruglezen");
+        // 4. Niet nog eens, en alles staat in het logboek
+        assert!(crate::approvals::to_execute(&conn).unwrap().is_empty());
+        let log = crate::store::read_log(&p, 50).unwrap();
+        assert!(log.iter().any(|e| e.action == "Werkstroom afgerond"), "{log:#?}");
     }
 
     #[test]

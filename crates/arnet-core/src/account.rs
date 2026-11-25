@@ -430,6 +430,18 @@ pub fn status(paths: &Paths, project: &Project, store: &dyn TokenStore) -> Resul
     }
 }
 
+/// Een verse toegangssleutel voor een verzoek namens de ingelogde gebruiker (bijv. de leerbank): geeft
+/// (toegangssleutel, gebruikers-ID). De toegangssleutel wordt nergens bewaard; de nieuwe vernieuwingssleutel
+/// gaat net als bij `status` terug in de keyring.
+pub fn toegang(paths: &Paths, project: &Project, store: &dyn TokenStore) -> Result<(String, String), String> {
+    let (Some(_), Some(refresh)) = (load_account(paths), store.get()?) else {
+        return Err("Log eerst in bij je ARNET-account (Instellingen → Account)".into());
+    };
+    let session = token(project, "refresh_token", json!({ "refresh_token": refresh }))?;
+    store.set(&session.refresh_token)?;
+    Ok((session.access_token, session.user_id))
+}
+
 fn forget(paths: &Paths, store: &dyn TokenStore) -> Result<(), String> {
     store.delete()?;
     match std::fs::remove_file(account_file(paths)) {

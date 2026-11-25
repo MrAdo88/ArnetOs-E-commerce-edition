@@ -10,7 +10,7 @@ import { Segmented } from "../components/ProfileMenu";
 import { ModelPicker } from "../components/ModelPicker";
 import { AiRegister } from "../components/AiRegister";
 import { Sec, SECTIONS, sectionFor, SettingsHeader, SettingsNav, type SettingsCat } from "../components/SettingsHome";
-import type { AccountStatus, AriaCapability, AriaHistoryItem, Licenses, MemoryCount, AiProvider, BackgroundChoices, BackgroundStatus, CheckResult, AdAccountChoice, MetaTokenCheck, McpInfo, McpOAuthClient, McpPending, McpSelfTest, TunnelStatus, EditionOptions, ProxyStatus, SecretName, SecretStatus, Settings, ThemeChoice, UiLang, UpdateInfo, Weergave } from "../lib/types";
+import type { LeerbankOverzicht, AccountStatus, ComputerBackup, ComputerFolder, ComputerOverview, AriaCapability, AriaHistoryItem, Licenses, MemoryCount, AiProvider, BackgroundChoices, BackgroundStatus, CheckResult, AdAccountChoice, MetaTokenCheck, McpInfo, McpOAuthClient, McpPending, McpSelfTest, TunnelStatus, EditionOptions, ProxyStatus, SecretName, SecretStatus, Settings, ThemeChoice, UiLang, UpdateInfo, Weergave } from "../lib/types";
 import { AccountPanel } from "../components/AccountPanel";
 import { AvatarPicker } from "../components/AvatarPicker";
 import { AvatarStudio } from "../components/AvatarStudio";
@@ -33,6 +33,7 @@ const MCP_SCOPES: [string, string][] = [
   ["lezen", "Gegevens lezen: agents, taken, verkoop, goedkeuringen, logboek, kennis, agenda en mail"],
   ["taken", "Een agent een opdracht geven (de agent werkt met zijn eigen rechten en goedkeuringen)"],
   ["voorstellen", "Een mail of webhook voorstellen (wordt pas verstuurd na jouw goedkeuring)"],
+  ["bestanden", "Bestanden lezen in de mappen die je bij Computertoegang hebt vrijgegeven (alleen lezen; de inhoud gaat dan naar de verbonden AI-dienst)"],
 ];
 
 /**
@@ -868,6 +869,312 @@ function AriaActionsCard() {
   );
 }
 
+/**
+ * Computertoegang (B258): mappen die agents mogen gebruiken. Alleen de gebruiker geeft hier een map vrij;
+ * lezen mag dan meteen, wijzigen alleen als "schrijven" aan staat en dan nog per actie met goedkeuring.
+ */
+/**
+ * Leerbank deel B (B290, B291): wat er opgeschoond klaarstaat om te delen. Er gaat niets vanzelf weg: de
+ * gebruiker verstuurt elke bijdrage zelf. Toestemming uitzetten wist de lijst, en wat verstuurd is ook bij de
+ * leerbank; lukt dat laatste niet, dan blijft het hier staan met de fout erbij.
+ */
+function LeerbankCard({ aan }: { aan: boolean }) {
+  const { backend } = useApp();
+  const [data, setData] = useState<LeerbankOverzicht | null>(null);
+  const [note, setNote] = useState<{ ok: boolean; text: string } | null>(null);
+  const [busy, setBusy] = useState(false);
+  const [open, setOpen] = useState<number | null>(null);
+  const load = useCallback(async () => {
+    try {
+      const o = await backend.leerbankOverzicht();
+      // Toestemming ingetrokken: wat klaarstond gaat van de computer af.
+      if (!o.aan && o.bijdragen.length > 0) {
+        const verstuurd = o.bijdragen.some((b) => b.status === "verstuurd" || b.onzeker);
+        try {
+          const n = await backend.leerbankWissen();
+          setNote({ ok: true, text: verstuurd ? `Toestemming staat uit: ${n} bijdrage(n) gewist, ook bij de leerbank.` : `Toestemming staat uit: ${n} bijdrage(n) gewist. Er was niets verstuurd.` });
+          setData({ ...o, bijdragen: [] });
+        } catch (e) {
+          // Wissen bij de leerbank lukte niet: wat daar nog staat blijft hier zichtbaar.
+          setNote({ ok: false, text: errorText(e) });
+          setData(await backend.leerbankOverzicht());
+        }
+        return;
+      }
+      setData(o);
+    } catch (e) {
+      setNote({ ok: false, text: errorText(e) });
+    }
+  }, [backend]);
+  useEffect(() => {
+    void load();
+  }, [load, aan]);
+  const run = async (work: () => Promise<string>) => {
+    setBusy(true);
+    setNote(null);
+    try {
+      setNote({ ok: true, text: await work() });
+      await load();
+    } catch (e) {
+      setNote({ ok: false, text: errorText(e) });
+    } finally {
+      setBusy(false);
+    }
+  };
+  const rows = data?.bijdragen ?? [];
+  if (!aan && rows.length === 0) return note ? <p className={note.ok ? "ok-text" : "error-text"} role="status">{note.text}</p> : null;
+  const STATUS: Record<string, string> = { klaar: "klaar om te delen", verstuurd: "verstuurd", weggehouden: "weggehouden door jou", afgekeurd: "niet klaargezet door het filter" };
+  return (
+    <div className="stack" role="group" aria-label="Leerbank: klaar om te delen">
+      <p className="muted">
+        <b>Er gaat niets vanzelf weg.</b> Je verstuurt elke bijdrage zelf, nadat je hebt gezien wat erin staat; daarvoor moet je zijn ingelogd bij je ARNET-account. Een verstuurde
+        bijdrage kun je intrekken: die wordt dan ook bij de leerbank gewist. Uit elke opdracht zijn sleutels, e-mailadressen, telefoonnummers,
+        rekening- en kaartnummers, postcodes, adressen, bestelnummers en de namen die ARNET van je klanten en relaties kent weggehaald. Blijft er iets twijfelachtigs over, dan wordt de opdracht
+        niet klaargezet. Werk van een betaalde online AI gaat nooit mee; daarvan blijft alleen jouw vraag over.
+      </p>
+      <div className="row">
+        {aan && (
+          <button className="btn" disabled={busy} onClick={() => run(async () => { const [klaar, afgekeurd] = await backend.leerbankKlaarzetten(); return `${klaar} bijdrage(n) klaargezet, ${afgekeurd} niet klaargezet door het filter. Er is niets verstuurd.`; })}>
+            Afgeronde opdrachten klaarzetten
+          </button>
+        )}
+        {rows.length > 0 && (
+          <button className="btn ghost" disabled={busy} onClick={() => run(async () => { const verstuurd = rows.some((b) => b.status === "verstuurd" || b.onzeker); const n = await backend.leerbankWissen(); return verstuurd ? `${n} bijdrage(n) gewist van deze computer; je bijdragen bij de leerbank zijn ook gewist.` : `${n} bijdrage(n) gewist van deze computer.`; })}>
+            Alles wissen
+          </button>
+        )}
+      </div>
+      {note && <p className={note.ok ? "ok-text" : "error-text"} role="status">{note.text}</p>}
+      {rows.length === 0 ? (
+        <p className="muted">Er staat nog niets klaar.</p>
+      ) : (
+        <ul className="stack">
+          {rows.map((b) => (
+            <li key={b.id}>
+              <button className="btn ghost" aria-expanded={open === b.id} onClick={() => setOpen(open === b.id ? null : b.id)}>
+                Opdracht #{b.work_id}: {b.soort === "voorbeeld" ? "vraag, stappen en resultaat" : "alleen de vraag"}
+              </button>{" "}
+              <span className={`badge ${b.status === "klaar" || b.status === "verstuurd" ? "ok" : "warn"}`}>{STATUS[b.status] ?? b.status}</span>
+              {b.reden && <div className="card-note">{b.reden}</div>}
+              {b.onzeker && <div className="card-note">Niet zeker of deze bijdrage is aangekomen. Opnieuw versturen kan veilig: hij komt hooguit één keer aan.</div>}
+              {b.laatste_fout && <div className="error-text">Laatste poging: {b.laatste_fout}</div>}
+              {aan && b.status === "klaar" && (
+                <button className="btn" disabled={busy} aria-label={`Bijdrage van opdracht ${b.work_id} versturen`} onClick={() => run(async () => { await backend.leerbankVersturen(b.id); return `Opdracht #${b.work_id} is verstuurd naar de leerbank.`; })}>
+                  Versturen
+                </button>
+              )}
+              {(b.status === "verstuurd" || b.onzeker) && (
+                <button className="btn ghost" disabled={busy} aria-label={`Bijdrage van opdracht ${b.work_id} intrekken`} onClick={() => run(async () => { await backend.leerbankIntrekken(b.id); return `Opdracht #${b.work_id} is ingetrokken en gewist bij de leerbank.`; })}>
+                  Intrekken
+                </button>
+              )}
+              {b.status === "klaar" && !b.onzeker && (
+                <button className="btn ghost" disabled={busy} aria-label={`Bijdrage van opdracht ${b.work_id} niet delen`} onClick={() => run(async () => { await backend.leerbankWeghouden(b.id); return `Opdracht #${b.work_id} wordt niet gedeeld; de opgeschoonde tekst is gewist.`; })}>
+                  Niet delen
+                </button>
+              )}
+              {open === b.id && b.inhoud && <pre className="pre-line" aria-label={b.status === "verstuurd" ? `Wat er van opdracht ${b.work_id} is gedeeld` : `Wat er van opdracht ${b.work_id} gedeeld zou worden`}>{JSON.stringify(b.inhoud, null, 2)}</pre>}
+            </li>
+          ))}
+        </ul>
+      )}
+    </div>
+  );
+}
+
+function ComputerAccessCard() {
+  const { backend, reloadSettings } = useApp();
+  const [overview, setOverview] = useState<ComputerOverview | null>(null);
+  const [path, setPath] = useState("");
+  const [busy, setBusy] = useState(false);
+  const [note, setNote] = useState<{ ok: boolean; text: string } | null>(null);
+  const [backups, setBackups] = useState<ComputerBackup[]>([]);
+  useEffect(() => {
+    backend.computerOverview().then(setOverview).catch((e) => setNote({ ok: false, text: errorText(e) }));
+    backend.computerBackups().then(setBackups).catch(() => setBackups([]));
+  }, [backend]);
+  const restore = async (b: ComputerBackup) => {
+    setBusy(true);
+    setNote(null);
+    try {
+      setNote({ ok: true, text: await backend.computerRestore(b.name) });
+      setBackups(await backend.computerBackups());
+    } catch (e) {
+      setNote({ ok: false, text: errorText(e) });
+    } finally {
+      setBusy(false);
+    }
+  };
+  const run = async (f: () => Promise<ComputerFolder[]>, done: string) => {
+    setBusy(true);
+    setNote(null);
+    try {
+      const folders = await f();
+      setOverview((o) => ({ suggestions: o?.suggestions ?? [], programs: o?.programs ?? [], control: o?.control ?? { enabled: false, supported: false, reason: "" }, folders }));
+      setNote({ ok: true, text: done });
+      await reloadSettings();
+    } catch (e) {
+      setNote({ ok: false, text: errorText(e) });
+    } finally {
+      setBusy(false);
+    }
+  };
+  const folders = overview?.folders ?? [];
+  const open = (overview?.suggestions ?? []).filter(([, p]) => !folders.some((f) => f.path === p));
+  const add = (p: string) => run(() => backend.computerGrant(p, false), `Vrijgegeven om te lezen: ${p}`).then(() => setPath(""));
+  return (
+    <section className="card stack" role="region" aria-label="Computertoegang">
+      <h3>Computertoegang</h3>
+      <p>
+        Hier zie en beheer je in welke mappen op deze computer je agents mogen werken. Zonder vrijgegeven map komen ze nergens. Heeft een agent een map nodig, dan vraagt hij dat in het
+        gesprek met ARIA en keur jij het daar goed of af; je kunt een map ook hier zelf vrijgeven. <b>Lezen</b> mag meteen in een vrijgegeven map. <b>Wijzigen</b> kan alleen
+        als je dat per map aanzet, en dan vraagt ARNET je nog steeds om goedkeuring voor elke wijziging. Er wordt niets stil overschreven of gewist: van een bestand dat verandert of verdwijnt
+        bewaart ARNET een reservekopie.
+      </p>
+      {folders.length === 0 ? (
+        <p className="muted">Er is nog geen map vrijgegeven.</p>
+      ) : (
+        <ul aria-label="Vrijgegeven mappen" className="ca-rows">
+          {folders.map((f) => (
+            <li key={f.path}>
+              <code>{f.path}</code>
+              <label className="check">
+                <input
+                  type="checkbox"
+                  checked={f.schrijven}
+                  disabled={busy}
+                  aria-label={`Wijzigen toestaan in ${f.path}`}
+                  onChange={(e) => void run(() => backend.computerGrant(f.path, e.target.checked), e.target.checked ? `Wijzigen mag nu in ${f.path}, met goedkeuring per actie` : `Alleen lezen in ${f.path}`)}
+                />
+                <span>Wijzigen toestaan (met goedkeuring per actie)</span>
+              </label>
+              <button type="button" className="ghost" disabled={busy} aria-label={`Niet meer vrijgeven: ${f.path}`} onClick={() => void run(() => backend.computerRevoke(f.path), `Niet meer vrijgegeven: ${f.path}`)}>
+                Intrekken
+              </button>
+            </li>
+          ))}
+        </ul>
+      )}
+      {open.length > 0 && (
+        <div className="row" role="group" aria-label="Bekende mappen vrijgeven">
+          {open.map(([name, p]) => (
+            <button key={p} type="button" className="ghost" disabled={busy} title={p} onClick={() => void add(p)}>
+              {name} vrijgeven
+            </button>
+          ))}
+        </div>
+      )}
+      <div className="row">
+        <input aria-label="Pad van een andere map" placeholder="Volledig pad van een andere map" value={path} onChange={(e) => setPath(e.target.value)} />
+        <button type="button" disabled={busy || !path.trim()} onClick={() => void add(path)}>
+          Map vrijgeven
+        </button>
+      </div>
+      <p className="muted">
+        Niet vrij te geven: je hele persoonlijke map, systeemmappen, de mappen van ARNET zelf en mappen met sleutels of browsergegevens. Sleutelbestanden worden nooit gelezen. Software
+        installeren zit hier niet in.
+      </p>
+      <div className="stack" role="group" aria-label="Programma's die agents mogen draaien">
+        <p>
+          <b>Opdrachten uitvoeren</b>: vink aan welke programma's je agents mogen draaien. Dat kan alleen in een map waar wijzigen aan staat, alleen in de vaste vormen hieronder (geen vrije
+          opdrachten), zonder internet waar je computer dat kan afschermen, en ARNET vraagt je goedkeuring voor elke opdracht.
+        </p>
+        {(overview?.programs ?? []).map((p) => (
+          <label key={p.id} className="check">
+            <input
+              type="checkbox"
+              checked={p.allowed}
+              disabled={busy}
+              aria-label={`${p.name} toestaan`}
+              onChange={async (e) => {
+                // Vooraf uitlezen: na het wachten staat het vinkje weer op de oude stand.
+                const on = e.target.checked;
+                setBusy(true);
+                setNote(null);
+                try {
+                  const programs = await backend.computerProgram(p.id, on);
+                  setOverview((o) => (o ? { ...o, programs } : o));
+                  setNote({ ok: true, text: on ? `${p.name} mag nu, met goedkeuring per opdracht` : `${p.name} mag niet meer` });
+                  await reloadSettings();
+                } catch (err) {
+                  setNote({ ok: false, text: errorText(err) });
+                } finally {
+                  setBusy(false);
+                }
+              }}
+            />
+            <span>
+              {p.name} <span className="muted">— {p.commands}</span>
+            </span>
+          </label>
+        ))}
+      </div>
+      <div className="stack" role="group" aria-label="Bediening met muis en toetsenbord">
+        <p>
+          <b>Bediening met muis en toetsenbord</b>: staat dit aan, dan mag een agent een programma bedienen dat je bij ARIA-acties hebt toegestaan. Hij laat je eerst de precieze stappen zien
+          (klikken, typen, toetsen) en doet ze pas na jouw goedkeuring. ARNET zelf en vensters die om een wachtwoord of inlog vragen worden nooit bediend, en de noodstop stopt het meteen. Wat
+          een klik in een ander programma verandert, kan ARNET niet terugdraaien.
+        </p>
+        <p className="muted">
+          Hoort hierbij: <b>meekijken</b>. Een agent mag je vragen om één beeld van het venster van zo'n programma aan zijn AI-model te laten zien, bijvoorbeeld om een knop te vinden. Dat
+          vraagt hij elke keer opnieuw, en in de vraag staat of het beeld op deze computer blijft of naar een online AI-dienst gaat. Alles wat op dat moment in het venster staat, is op het
+          beeld te zien.
+        </p>
+        <label className="check">
+          <input
+            type="checkbox"
+            checked={overview?.control.enabled ?? false}
+            disabled={busy || !(overview?.control.supported ?? false)}
+            aria-label="Bediening met muis en toetsenbord toestaan"
+            onChange={async (e) => {
+              const on = e.target.checked;
+              setBusy(true);
+              setNote(null);
+              try {
+                const control = await backend.computerControl(on);
+                setOverview((o) => (o ? { ...o, control } : o));
+                setNote({ ok: true, text: on ? "Bediening staat aan: elke reeks stappen vraagt eerst je goedkeuring" : "Bediening staat uit" });
+                await reloadSettings();
+              } catch (err) {
+                setNote({ ok: false, text: errorText(err) });
+              } finally {
+                setBusy(false);
+              }
+            }}
+          />
+          <span>Bediening toestaan (met goedkeuring per reeks stappen)</span>
+        </label>
+        {overview && !overview.control.supported && <p className="muted">Op deze computer kan dit nog niet: {overview.control.reason}</p>}
+      </div>
+      <details className="mk-adv">
+        <summary>Reservekopieën ({backups.length})</summary>
+        {backups.length === 0 ? (
+          <p className="muted">Er zijn nog geen reservekopieën. Die komen er zodra een agent, met jouw goedkeuring, een bestand wijzigt of verwijdert.</p>
+        ) : (
+          <ul aria-label="Reservekopieën" className="ca-rows two">
+            {backups.map((b) => (
+              <li key={b.name}>
+                <span>
+                  <code>{b.original}</code> <span className="muted">({b.made_at})</span>
+                </span>
+                <button type="button" className="ghost" disabled={busy} aria-label={`Terugzetten: ${b.original} van ${b.made_at}`} onClick={() => void restore(b)}>
+                  Terugzetten
+                </button>
+              </li>
+            ))}
+          </ul>
+        )}
+        <p className="muted">Terugzetten overschrijft niets stil: staat er intussen een andere versie, dan bewaart ARNET die eerst.</p>
+      </details>
+      {note && (
+        <p role="status" aria-label="Uitkomst computertoegang" className={note.ok ? "ok-text" : "error-text"}>
+          {note.text}
+        </p>
+      )}
+    </section>
+  );
+}
+
 /** Programma's die ARIA mag starten (B123): alleen na "Toestaan"; hier intrekken. */
 function AriaProgramsList() {
   const { backend, settings, reloadSettings } = useApp();
@@ -1120,6 +1427,93 @@ export function SecretField({ status, onChanged, plain }: { status: SecretStatus
         )}
       </div>
       <Message feedback={feedback} />
+    </div>
+  );
+}
+
+/**
+ * B255 (klantsimulatie WOO-002): WooCommerce koppelen met één knop. Leeg veld = wat er al staat blijft
+ * staan; daarna wordt de verbinding meteen echt getest (zelfde handeling als "Nu ophalen").
+ */
+function WooConnect({ secret, onChanged }: { secret: (name: SecretName) => SecretStatus | undefined; onChanged: () => void }) {
+  const { backend } = useApp();
+  const fields: [SecretName, string, string, boolean][] = [
+    ["woo_url", "Adres van je winkel", "https://mijn-webwinkel.nl", true],
+    ["woo_consumer_key", "Consumer key", "ck_…", false],
+    ["woo_consumer_secret", "Consumer secret", "cs_…", false],
+  ];
+  const [values, setValues] = useState<Record<string, string>>({});
+  const [busy, setBusy] = useState(false);
+  const [note, setNote] = useState<Feedback>(null);
+  const anyStored = fields.some(([n]) => secret(n)?.stored);
+  const anyTyped = fields.some(([n]) => (values[n] ?? "").trim());
+  const run = async (work: () => Promise<string>) => {
+    setBusy(true);
+    setNote(null);
+    try {
+      setNote({ ok: true, text: await work() });
+    } catch (e) {
+      setNote({ ok: false, text: errorText(e) });
+    } finally {
+      setBusy(false);
+      onChanged();
+    }
+  };
+  return (
+    <div className="stack">
+      {fields.map(([name, label, example, plain]) => {
+        const st = secret(name);
+        return (
+          <label className="field" key={name}>
+            <span className="row between">
+              <span>{label}</span>
+              <span className={`badge ${st?.stored ? "ok" : "off"}`}>{st?.stored ? "Opgeslagen" : "Niet ingesteld"}</span>
+            </span>
+            <input
+              type={plain ? "text" : "password"}
+              autoComplete="off"
+              aria-label={`WooCommerce: ${label}`}
+              placeholder={st?.stored ? "Leeg laten = niet wijzigen" : example}
+              value={values[name] ?? ""}
+              onChange={(e) => setValues((v) => ({ ...v, [name]: e.target.value }))}
+            />
+          </label>
+        );
+      })}
+      <div className="row">
+        <button
+          className="btn primary"
+          disabled={busy || (!anyTyped && !anyStored)}
+          onClick={() =>
+            void run(async () => {
+              for (const [name] of fields) {
+                const v = (values[name] ?? "").trim();
+                if (v) await backend.setSecret(name, v);
+              }
+              setValues({});
+              const st = await backend.wooSyncNow();
+              return `Opgeslagen en verbonden met WooCommerce: ${st.items} product(en) en variant(en) gelezen`;
+            })
+          }
+        >
+          <PlugZap size={16} aria-hidden /> {anyTyped ? "Opslaan en testen" : "Verbinding testen"}
+        </button>
+        {anyStored && (
+          <button
+            className="btn ghost"
+            disabled={busy}
+            onClick={() =>
+              void run(async () => {
+                for (const [name] of fields) if (secret(name)?.stored) await backend.deleteSecret(name);
+                return "WooCommerce-koppeling verwijderd";
+              })
+            }
+          >
+            <Trash2 size={16} aria-hidden /> Koppeling verwijderen
+          </button>
+        )}
+      </div>
+      <Message feedback={note} />
     </div>
   );
 }
@@ -1462,7 +1856,6 @@ export function SettingsPage() {
   const [supabase, setSupabase] = useState<CheckResult | null>(null);
   const [shop, setShop] = useState<Feedback>(null);
   const [bolNote, setBolNote] = useState<Feedback>(null);
-  const [wooNote, setWooNote] = useState<Feedback>(null);
   const [notifyResult, setNotifyResult] = useState<Feedback>(null);
   const [mailResult, setMailResult] = useState<Feedback>(null);
   const [busy, setBusy] = useState(false);
@@ -1813,8 +2206,35 @@ export function SettingsPage() {
           </span>
         </label>
 
+        <label className="toggle">
+          <input type="checkbox" checked={!!form.training_toestemming} onChange={(e) => choose("training_toestemming", e.target.checked)} />
+          <span><strong>Mijn opdrachten mogen gebruikt worden om ARNET-modellen te trainen</strong>
+            <span className="muted block">Standaard uit. Aan = ARNET mag van afgeronde opdrachten een trainingsbestand maken op deze computer. Sleutels, e-mailadressen, telefoonnummers, rekening- en kaartnummers worden afgeschermd; namen en adressen van mensen niet. Er wordt niets verstuurd en er is nog geen model getraind.</span>
+          </span>
+        </label>
+
+        <label className="toggle">
+          <input type="checkbox" checked={!!form.leerbank_delen} onChange={(e) => choose("leerbank_delen", e.target.checked)} />
+          <span><strong>Bijdragen aan de leerbank</strong>
+            <span className="muted block">Standaard uit. Aan = ARNET mag afgeronde opdrachten opschonen en klaarzetten om te delen, zodat ARNET voor iedereen beter wordt. Je ziet hieronder precies wat er klaarstaat en kunt elke bijdrage weghouden. Er gaat niets vanzelf weg: je verstuurt elke bijdrage zelf.</span>
+          </span>
+        </label>
+        <LeerbankCard aan={!!settings?.leerbank_delen} />
         <details className="mk-adv">
           <summary>Meer opties</summary>
+        <fieldset className="mk-rollen" aria-label="Lokaal model per rol">
+          <legend><strong>Lokaal model per rol</strong></legend>
+          <p className="muted">Alleen voor agents met Ollama-model "auto". Vul per rol de naam in van een model dat al op deze computer staat (bijv. qwen2.5:7b). Leeg = ARNET kiest zelf. Staat het model er niet, dan kiest ARNET uit wat er wel staat; nooit een betaalde AI. Dit zijn bestaande open modellen: eigen getrainde ARNET-modellen zijn er nog niet.</p>
+          {([["ai_rol_klein", "Klein (Dunky): herkennen en eenvoudige taken"], ["ai_rol_midden", "Midden (The Mule): gereedschap en werk in stappen"], ["ai_rol_groot", "Groot (Dark Horse): plannen, rekenen, redeneren"]] as const).map(([key, label]) => (
+            <label key={key}>
+              {label}
+              <input value={form[key] ?? ""} onChange={(e) => update(key, e.target.value.trim())} />
+            </label>
+          ))}
+          <button className="btn ghost" disabled={busy} onClick={() => void save()}>
+            <Save size={16} aria-hidden /> Rollen opslaan
+          </button>
+        </fieldset>
         <label className="toggle">
           <input type="checkbox" checked={form.autonomous_reasoning_local}
             onChange={(e) => choose("autonomous_reasoning_local", e.target.checked)} />
@@ -1953,11 +2373,40 @@ export function SettingsPage() {
         <h2>Webshop (Shopify)</h2>
         <p className="muted">
           De Shopify-agent leest producten, voorraad en bestellingen. Iets veranderen (prijs, voorraad, publiceren, nieuw
-          concept) gebeurt alleen na jouw goedkeuring of als routine die jij zelf aanzet (Webshop → Winkelacties). Maak in
-          het Shopify Dev Dashboard een app met de rechten <code>read_products</code> en <code>read_orders</code> (en voor
-          wijzigen <code>write_products</code>, <code>read_inventory</code> en <code>write_inventory</code>), installeer die
-          op je winkel en vul hieronder de Client-ID en het Client-secret in.
+          concept) gebeurt alleen na jouw goedkeuring of als routine die jij zelf aanzet (Webshop → Winkelacties).
         </p>
+        {/* B247 (klantsimulatie SHOPIFY-001): stap voor stap in plaats van één dichte alinea. */}
+        <details className="mk-adv" open={!form.shopify_shop}>
+          <summary>Zo koppel je Shopify (eenmalig, ongeveer 10 minuten)</summary>
+          <ol aria-label="Shopify koppelen in stappen">
+            <li>
+              Ga naar <code>dev.shopify.com/dashboard</code> en log in met het account van je winkel.{" "}
+              <button type="button" className="btn ghost small" onClick={() => void backend.openLink("https://dev.shopify.com/dashboard").catch(() => undefined)}>
+                Dev Dashboard openen
+              </button>
+            </li>
+            <li>
+              Kies <strong>Apps → Create app → Start from Dev Dashboard</strong> en noem de app ARNET OS.
+            </li>
+            <li>
+              Kies <strong>Versions → Create version</strong>. Zet bij de toegangsrechten: <code>read_products</code>, <code>read_orders</code>,{" "}
+              <code>read_inventory</code>, <code>write_products</code> en <code>write_inventory</code>. Klik op <strong>Release</strong>.
+            </li>
+            <li>
+              Kies <strong>Home → Install app</strong> en installeer de app op je winkel.
+            </li>
+            <li>
+              Open <strong>Settings</strong> van de app. Daar staan de Client ID en het Client secret.
+            </li>
+            <li>Vul hieronder de winkelnaam, de Client-ID en het Client-secret in en sla op.</li>
+            <li>
+              Klik op <strong>Verbinding testen</strong>.
+            </li>
+          </ol>
+          <p className="muted small-text">
+            Let op: de app en de winkel moeten in dezelfde organisatie staan, anders weigert Shopify. Deel de sleutels nooit in een chat of e-mail.
+          </p>
+        </details>
         <label className="field">
           <span>Winkelnaam</span>
           <input
@@ -2024,28 +2473,8 @@ export function SettingsPage() {
           hieronder het adres van je winkel (met https://), de Consumer key en het Consumer secret in. Alles wordt alleen in de beveiligde sleutelopslag van
           je computer bewaard. Aanpassen gebeurt alleen na jouw goedkeuring of als routine die jij zelf aanzet.
         </p>
-        {secret("woo_url") && <SecretField status={secret("woo_url")!} onChanged={loadSecrets} plain="https://jouwwinkel.nl" />}
-        {secret("woo_consumer_key") && <SecretField status={secret("woo_consumer_key")!} onChanged={loadSecrets} />}
-        {secret("woo_consumer_secret") && <SecretField status={secret("woo_consumer_secret")!} onChanged={loadSecrets} />}
-        <button
-          className="btn ghost"
-          disabled={busy}
-          onClick={async () => {
-            setBusy(true);
-            setWooNote(null);
-            try {
-              const st = await backend.wooSyncNow();
-              setWooNote({ ok: true, text: `Verbonden met WooCommerce: ${st.items} product(en) en variant(en) gelezen` });
-            } catch (e) {
-              setWooNote({ ok: false, text: errorText(e) });
-            } finally {
-              setBusy(false);
-            }
-          }}
-        >
-          <PlugZap size={16} aria-hidden /> Verbinding testen
-        </button>
-        <Message feedback={wooNote} />
+        {/* B255 (klantsimulatie WOO-002): drie velden, één knop "Opslaan en testen". */}
+        <WooConnect secret={secret} onChanged={loadSecrets} />
       </section>
       </Sec>
 
@@ -2364,6 +2793,9 @@ export function SettingsPage() {
       </Sec>
       <Sec id="aria">
         <AriaActionsCard />
+      </Sec>
+      <Sec id="computer">
+        <ComputerAccessCard />
         <AriaCapabilitiesCard />
         <AriaHistoryCard />
       </Sec>

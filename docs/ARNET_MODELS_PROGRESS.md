@@ -1,0 +1,365 @@
+# ARNET-modellen: voortgang
+
+**Eerst lezen bij elke sessie over de eigen modellen.** Bijgewerkt: 2026-11-25 (B265, B269, B270, B271, B276, B279, B292, B293, B294, B295).
+
+## Wat het is (eerlijke definitie)
+
+Drie rollen: **Dunky** (klein, lokaal, snel: herkennen, doorsturen, eenvoudige taken), **The Mule** (midden:
+gereedschap, werk in stappen, herstel) en **Dark Horse** (groot: plannen, strategie, coördinatie).
+Het worden open basismodellen die we bijtrainen (LoRA/QLoRA) op eigen gegevens en bewijzen op eigen metingen.
+Geen training vanaf nul, geen eigen architectuur, geen samengevoegde modellen. Nooit "foundation model" noemen.
+
+Woorden die we uit elkaar houden: **ontworpen / gebouwd / getest / getraind / uitgebracht**.
+
+| Model | Ontworpen | Gebouwd | Getest | Getraind | Uitgebracht |
+|---|---|---|---|---|---|
+| Dunky | rol in de router; v0.1: basismodel en doelen gekozen | rol in de router; trainingsvoorbeelden en script | rol getest; gegevens en proefstand van het script getest, trainen niet | nee | nee |
+| The Mule | rol in de router | rol in de router | rol getest (nagebootste Ollama) | nee | nee |
+| Dark Horse | rol in de router | rol in de router | rol getest (nagebootste Ollama) | nee | nee |
+
+De rollen worden nu gevuld met **bestaande open modellen** die de gebruiker zelf kiest. Er bestaat nog geen eigen model.
+
+## Vaste grenzen
+
+- Budget nul: alleen gratis en open source. Kost iets geld: stoppen en vragen.
+- Eén brein (B208): modellen sluiten aan als aanbieder/model in `modelregister.rs` en `modelkeuze.rs`. Geen tweede
+  router, geheugen of orchestrator.
+- Licentie van elk basismodel controleren op zakelijk gebruik.
+- Geen sleutels in code, logboek, datasets of chat. Geen training op privégegevens zonder uitdrukkelijke toestemming.
+- De techniek is Tauri + React + Rust + SQLite (niet Next.js/Supabase/Render, zoals de masterprompt aannam).
+
+## Fasen
+
+| Fase | Wat | Stand |
+|---|---|---|
+| 0 | Audit (alleen lezen) | ✅ 23-11 |
+| 1 | Router: rollen klein/midden/groot, lokaal eerst, nooit stil naar betaald | ✅ gebouwd, getest tegen nagebootste diensten én met echte lokale modellen in de cloudomgeving (23-11); nog niet in de echte app |
+| 2 | Eén keten: product → beeld bewerkt → beschrijving → concept in Shopify dev-store | ✅ gebouwd en getest tegen nagebootste diensten (23-11, B269); echte proef (Studio-motor, dev-store) staat open |
+| 3 | Elke opdracht vastleggen (doel, plan, gereedschap, rechten, uitkomst, controle), zonder geheimen of persoonsgegevens | ✅ gebouwd en getest (23-11, B270); nog niet in de echte app |
+| 4 | Metingen per vakgebied (100+ echte taken; werkt het én is het vakwerk) | 🔄 eerste stap gebouwd (23/24-11, B271): 65 zelf opgestelde taken voor e-commerce, meetfunctie, nulmeting. Open: beoordeling door de founder, uitbreiden naar 100+ echte taken, oordeel over vakwerk, andere vakgebieden |
+| 5 | Kennisbibliotheek voor feiten die veranderen (regels van platforms, advertenties, belasting) | ✅ mechanisme gebouwd en getest (24-11); startset van vier regels die als voorstel binnenkomt (B279). Niet in de echte app getest |
+| 6 | Dunky v0.1: basismodellen vergelijken, winnaar bijtrainen op gratis GPU, alleen uitbrengen als hij beter is | 🔄 voorbereid (25-11, B295): basismodellen gemeten, trainingsvoorbeelden en script klaar. **Niet getraind.** Wacht op een gratis GPU-account van de founder |
+| 7 | The Mule en Dark Horse | open; pas na akkoord op budget |
+
+## Fase 0: uitkomst van de audit (kort)
+
+- **Bestaat en is getest (tegen nagebootste diensten):** 11 AI-aanbieders (`ai.rs`), modelregister met voorcontrole
+  (`modelregister.rs`), geen stille betaalde overname, stand "alleen gratis AI op deze computer", keuze klein/groot
+  lokaal model (`modelkeuze.rs`), takenmotor met 78 gereedschappen (`werk.rs`), goedkeuringen, limieten, noodstop,
+  geheugen, vaardigheden, Shopify-product als concept (`shopify.product_concept`).
+- **Bestaat, beperkt:** eigen lokale motor ARNET LLM (llama.cpp): max. 64 tokens per antwoord, alleen processor, geen
+  verbruiksmeting. Openbare kennisbibliotheek: 5 feiten, zoeken op trefwoord.
+- **Ontbreekt:** trainingscode, datasets, exporteerbaar verslag per opdracht, toestemming "mag voor training",
+  productfoto bewerken als gereedschap, lokale foto naar Shopify, koppelingen Amazon/Twitch/Kick/Google Ads.
+- **Overlap om niet groter te maken (één brein):** twee lokale routes (Ollama via `ai.rs`, ARNET LLM daarbuiten);
+  de lijst van aanbieders staat op 4–5 plekken; twee tabellen voor vaardigheden (`vaardigheden`, `skills`); een losse
+  redeneerlus (`reasoning_loop.rs`).
+- **In de echte app geverifieerd:** niets (zie `docs/harness/PROGRESS.md`).
+
+## Fase 1: wat is gebouwd (B265)
+
+- `modelkeuze.rs`: `Rol` (klein/midden/groot), `rol()` (zelfde grenzen als de bestaande keuze), `Rollen` en
+  `kies_met_rollen`. Voor een agent met Ollama-model "auto" gaat het model dat de gebruiker voor de rol heeft
+  ingesteld voor, **als het op de computer staat**. Anders kiest ARNET zoals voorheen en zegt dat in de reden.
+  De keuze komt altijd uit de lijst van Ollama op deze computer: een rol kan nooit naar een betaalde AI leiden.
+- `store.rs`: instellingen `ai_rol_klein`, `ai_rol_midden`, `ai_rol_groot` (leeg = oud gedrag). Geen databasewijziging.
+- Scherm: Instellingen → AI & Agents → Meer opties → "Lokaal model per rol". Demo-versie (`mock.ts`) volgt dezelfde regel.
+- Uitgezocht: de stand "alleen gratis AI op deze computer" houdt ARNET LLM **niet** tegen (het vermoeden uit de audit
+  klopte niet); vastgelegd met een test.
+
+**Bekende beperking:** de rol wordt bepaald met trefwoorden en tekstlengte (`modelkeuze::moeilijkheid`). Een korte
+opdracht als "maak een productbeschrijving" telt daardoor als klein. Dat is precies wat Dunky later beter moet doen;
+tot die tijd is dit een grove indeling.
+
+**Getest:** kern (1184 tests) en schermtests (572) tegen een nagebootste Ollama.
+
+**Echte proef (23-11, cloudomgeving, alleen processor, Ollama 0.40.17):** `tests/arnet_rollen_real_model.rs` met
+`smollm2:135m` als klein en `qwen2.5:0.5b` als groot (beide Apache-2.0). Uitkomst: eenvoudige vraag → het kleine
+model (2,4 s), reken- en redeneervraag → het grote model (3,6 s), rol die naar een niet-geïnstalleerd model wijst →
+een model dat er wel staat, met eerlijke reden; "alleen gratis AI op deze computer" stond aan. Dit bewijst de
+**route**, niet de kwaliteit: deze mini-modellen zijn gekozen om de downloadgrootte en geven zwakke antwoorden
+(het kleine antwoordde in het Engels, het grote rekende de marge niet uit).
+
+**Niet getest:** in de echte app op Windows/macOS; met modellen van bruikbare grootte (7B) op de pc van de founder.
+
+## Fase 2: wat is gebouwd (B269)
+
+De keten als ingebouwde werkstroom **"Product als concept in Shopify"** (Taken → Task Commander → werkstromen).
+Je vult in: product, foto (volledig pad), kenmerken, prijs.
+
+| Stap | Agent | Wat | Gereedschap |
+|---|---|---|---|
+| 1 | Creative Director | Foto bewerken (opschalen), origineel blijft staan | `studio.foto_bewerken`, `studio.opdracht` (nieuw) |
+| 2 | Marketing | Titel, beschrijving, labels; alleen uit de opgegeven kenmerken | AI |
+| 3 | Shopify-agent | Voorstel "product als concept"; wacht op goedkeuring | `shopify.product_concept` (uitgebreid) |
+
+- **Foto bewerken** vraagt altijd goedkeuring (zoals elk Studio-werk) en vraagt een geïnstalleerde Studio-motor
+  met model. "Productfoto" (nette achtergrond) kan details van het product veranderen: altijd laten nakijken.
+- **Foto vanaf de computer naar Shopify:** alleen uit een vrijgegeven map of de Studio-map, hooguit 20 MB. De
+  goedkeuring noemt het bestand. Pas na "ja" gaat het bestand naar Shopify; mislukt de upload, dan komt er geen product.
+- **Eén recht erbij (keuze founder, 23-11):** de Shopify-agent heeft standaard nu ook "apps: schrijven", zodat hij
+  zelf het concept kan klaarzetten. Dat recht geeft alleen voorstellen die op goedkeuring wachten (ook een bericht
+  naar een webhook). Heb je de rechten van de Shopify-agent ooit zelf aangepast en opgeslagen, zet dit recht dan
+  aan bij Agents → Instellingen → Rechten.
+
+**Actieniveaus (L0–L4) in deze keten:** beschrijving schrijven = L2 (concept); foto bewerken = L3 (lokaal, met
+goedkeuring); concept naar Shopify = L4 (schrijft buiten ARNET, alleen na goedkeuring, hooguit één keer).
+Publiceren zit niet in de keten.
+
+**Bekende beperkingen**
+- Een Studio-opdracht loopt op de achtergrond. Is de bewerkte foto nog niet klaar als stap 1 de stand opvraagt,
+  dan gaat de keten verder met de originele foto en zegt dat erbij. Wachten op de Studio is nog niet gebouwd.
+- Of een taalmodel de drie stappen goed uitvoert, hangt van het model af; dat meten we in fase 4.
+
+**Getest (nagebootste diensten):** padcontrole en goedkeuring van `studio.foto_bewerken`; upload naar Shopify
+(volgorde, kopregels, geen winkelsleutel naar het uploadadres, mislukte upload = geen product, onveilig
+uploadadres geweigerd); de werkstroom (velden, rechten per stap, volgorde).
+**Niet getest:** een echte fotobewerking (vraagt Studio-motor en grafische kaart); de echte Shopify dev-store;
+de keten met een echt taalmodel; in de echte app.
+
+## Fase 3: wat is gebouwd (B270)
+
+`werkverslag.rs`: per hoofdopdracht één verslag, opgebouwd uit wat de takenmotor al bewaart (geen nieuwe tabel).
+
+| Gevraagd in de masterprompt | Waar in het verslag |
+|---|---|
+| Doel | `doel` |
+| Plan | `opdrachten` (hoofdopdracht + deelopdrachten, met `wacht_op`) |
+| Gereedschap en argumenten | `stappen[].gereedschap` en `stappen[].invoer`; `gereedschap` (volgorde van eerste gebruik) |
+| Rechten | `opdrachten[].rechten` en `goedkeuring` |
+| Uitkomsten | `stappen[].uitkomst`, `resultaat` |
+| Controle | stappen van de soort `controle`, `bewijs` |
+| Mislukkingen | `stappen[].gelukt = false`, `mislukte_stappen` |
+| Gebruikt model | stap van de soort `model` (B233) |
+
+- **Exporteren:** knop "Werkverslag" bij een werkstroom (Agents). Het bestand komt in de gegevensmap van ARNET,
+  map `werkverslagen`, en blijft op de computer.
+- **Afgeschermd:** sleutels en wachtwoorden, e-mailadressen, telefoonnummers, IBAN's, kaartnummers en de eigen
+  gebruikersmap (wordt `~`). **Niet** afgeschermd: namen en adressen van mensen. Dat staat ook in elk verslag.
+- **Toestemming:** Instellingen → AI & Agents → "Mijn opdrachten mogen gebruikt worden om ARNET-modellen te
+  trainen", standaard uit. Alleen daarmee maakt ARNET een trainingsbestand (`training.jsonl`, één afgeronde
+  opdracht per regel). Er wordt niets verstuurd; er is geen centrale verzameling.
+
+**Bekende beperkingen**
+- Namen en adressen worden niet herkend. Voordat een trainingsbestand ooit de computer verlaat, moet er een
+  extra controle komen (fase 6).
+- Er is nog geen knop om het trainingsbestand te maken; de functie bestaat in de kern en de app-koppeling.
+- Verslagen bestaan alleen bij wie ARNET gebruikt. Voor 100+ echte taken per vakgebied (fase 4) moeten we zelf
+  opdrachten draaien of gebruikers om hun bestand vragen.
+
+**Getest:** kern (inhoud, volgorde, afscherming van zes soorten gevoelige gegevens, export alleen lokaal,
+training geweigerd zonder toestemming, alleen afgeronde opdrachten) en schermtests (knop, vinkje).
+**Niet getest:** in de echte app; met verslagen van echte opdrachten met een echt taalmodel.
+
+## Fase 4: eerste stap (B271)
+
+- **Takenset** `crates/arnet-core/data/metingen/e-commerce.json`, versie 4: **77 taken** (65 plus 12 over regels die veranderen, zie fase 5) met een voorbeeldantwoord
+  (20 → 50 → 65, op verzoek van de founder). 20 × productbeschrijving uit opgegeven kenmerken, 15 × klantbericht
+  doorsturen (bestelstatus, retour, productvraag, klacht, betaling), 30 × het juiste winkelgereedschap kiezen
+  met de juiste invoer. De instructie aan het model is tussen de versies niet gewijzigd.
+- **Om na te kijken:** `docs/metingen/e-commerce-taken.md` (alle taken in gewone taal; een test houdt dit
+  bestand gelijk aan de set).
+- **Meetfunctie** `meting.rs`, twee cijfers per taak:
+  - *uitvoering*: juiste keuze / geldige JSON met het goede gereedschap / een tekst over dit product, binnen
+    120 woorden, zonder eigenschappen die niet zijn opgegeven;
+  - *kwaliteit (regels)*, 0–1: aandeel genoemde kenmerken of goede velden. Verzonnen eigenschap = 0.
+- De set controleert zichzelf: elk voorbeeldantwoord moet de volle score halen (dat ving bij het opstellen
+  drie fouten in mijn eigen voorbeeldantwoorden).
+- **Draaien met echte modellen:** `ARNET_METING_MODELLEN=model1,model2 cargo test --test arnet_meting -- --ignored --nocapture`.
+
+**Meting 24-11, versie 3 (65 taken)** (cloudomgeving, alleen processor; alle antwoorden in
+`docs/metingen/e-commerce-v3-20261124.md`; eerdere metingen met 20 en 50 taken staan in dezelfde map):
+
+| Model | Beschrijving: uitgevoerd / kwaliteit | Doorsturen | Gereedschap | Alles uitgevoerd |
+|---|---|---|---|---|
+| `smollm2:135m` | 0 van 20 / 0,07 | 0 van 15 | 0 van 30 | 0 van 65 |
+| `qwen2.5:0.5b` | 20 van 20 / 0,87 | 5 van 15 | 0 van 30 | 25 van 65 |
+| `qwen2.5:1.5b` | 20 van 20 / 0,97 | 11 van 15 | 3 van 30 | 34 van 65 |
+| `qwen2.5:3b` (alleen ter vergelijking; licentie niet zakelijk) | 20 van 20 / 0,98 | 12 van 15 | 18 van 30 | 50 van 65 |
+
+De uitkomsten op de eerste 50 taken zijn precies gelijk aan de meting van 23-11 (temperatuur 0). Op de 15 nieuwe
+gereedschapstaken: 0, 0, 1 en 10 van 15.
+
+**Wat de meting laat zien**
+- Kenmerken naschrijven lukt vanaf 0,5B; daar is weinig te winnen volgens deze regels.
+- **Het gat zit bij gereedschap kiezen**: 0, 3 en 18 van 30 (0,5B, 1,5B, 3B). De fouten zijn echt: het model zet de productnaam
+  of een verzonnen naam op de plek van het gereedschap ("naam": "LAMP-03"), of kiest het verkeerde gereedschap.
+  Dit is het werk van Dunky en The Mule, en dus het eerste doel voor bijtrainen in fase 6.
+- Doorsturen gaat van 5 naar 11 naar 12 van 15; "productvraag" wordt het vaakst gemist.
+- De vaste regels zijn te mild voor schrijfwerk: zinnen als "Gevoerd is de stof" en toevoegingen als "perfect voor
+  alle seizoenen" halen de volle score. Zonder oordeel over vakwerk zegt 0,97 dus weinig.
+- 7B is niet gemeten (te traag en te groot voor de cloudomgeving); dat hoort op de pc van de founder.
+
+**Wat de meting nog niet kan (eerlijk)**
+- De taken zijn door Claude opgesteld, niet uit echte klantvragen, en nog niet door de founder beoordeeld.
+- 65 taken is geen 100+. Doorsturen heeft nog maar 15 taken: daar verschuift één antwoord een cijfer met bijna
+  7 procentpunt. Bij gereedschap (30 taken) is dat ruim 3.
+- "Kwaliteit" is volledigheid. Het 0,5B-model haalt 0,89 met zinnen als "Deep pot is een zwart, inhoud 0,8
+  liter, gietijzer": compleet, maar geen vakwerk. Een oordeel over stijl (mens of beoordelend model) ontbreekt.
+- Alleen losse modelvragen; de keten met gereedschap en goedkeuringen wordt hier niet gemeten.
+
+## Fase 5: wat is gebouwd (B276)
+
+Regels die veranderen horen niet uit het taalmodel te komen. Gebouwd in de bestaande kennis van agents
+(`geheugen.rs`): geen tweede bibliotheek.
+
+- **Een regel** = een feit met een **officiële bron** (volledig https-adres) en de **dag waarop die bron is
+  nagekeken**. Toevoegen bij Agents → Instellingen → Geheugen, met het vinkje "Dit is een regel die verandert".
+  Met "Delen met alle agents" geldt hij voor iedereen.
+- **Verlopen:** na 90 dagen zonder nakijken krijgt de agent **de inhoud van de regel niet meer** (B292): alleen de
+  titel, de bron en de datum, met de mededeling dat de regel eerst nagekeken moet worden. Eerst was dit een
+  waarschuwing bij de inhoud; uit de meting bleek dat modellen die negeren. In het scherm staat "Verlopen: kijk de bron na".
+  De knop "Bron nagekeken, klopt nog" zet de datum op vandaag (en staat in het logboek).
+- **Geen regel, geen stellig antwoord:** gaat een vraag over belasting, wetgeving, beleid van een platform of
+  advertentieregels en staat er geen passende regel, dan krijgt de agent te horen dat er geen nagekeken regel is
+  en dat hij niet uit eigen kennis mag antwoorden maar naar de officiële bron moet verwijzen.
+- Database: versie 71, één kolom erbij (`checked_at`); bestaande kennis verandert niet.
+
+### Startset (B279)
+
+Knop "Startset als voorstel klaarzetten" (Agents → Instellingen → Geheugen). De vier regels komen als **voorstel**,
+gedeeld met alle agents, en tellen pas mee nadat de gebruiker ze heeft goedgekeurd.
+
+| Regel | Bron (gelezen op 24-11-2026) | Wat er van de bron is gelezen |
+|---|---|---|
+| Btw-tarieven in Nederland | belastingdienst.nl, "Tarieven en vrijstellingen" | Overzichtspagina; de pagina's per tarief niet |
+| Wettelijke bedenktijd bij verkoop op afstand | acm.nl, "Bedenktijd" (voor verkopers) | Hele pagina |
+| Retourtermijn bij bol (Logistiek via bol) | partnerplatform.bol.com, "Omgaan met klantretouren" | Pagina; gaat alleen over Logistiek via bol |
+| Advertenties bij Meta: beoordeling en beleid | transparency.meta.com, "Advertising Standards" | Gedeeltelijk: de tekst brak af bij intellectueel eigendom |
+
+- Het zijn **samenvattingen** die Claude heeft gemaakt van wat een automatische lezer van de pagina teruggaf, geen
+  letterlijke citaten, en **niet nagekeken door een jurist of belastingadviseur**. Dat staat in de set en bij elk voorstel.
+- De nagekeken-datum is de leesdatum. Keur je een regel pas maanden later goed, dan staat hij meteen als verlopen
+  tot je de bron opnieuw hebt nagekeken.
+- Eerste pogingen voor de bedenktijd (rijksoverheid.nl, oude ACM- en ConsuWijzer-adressen) gaven "pagina bestaat
+  niet"; het huidige ACM-adres is daarna opgezocht en gelezen.
+
+**Bekende beperkingen (eerlijk)**
+- **De startset is klein en algemeen.** Vier regels; welk btw-tarief voor een bepaald product geldt, of wat Meta voor
+  een bepaalde productsoort toestaat, staat er niet in. Daarvoor verwijst de regel naar de bron.
+- De aanwijzing "antwoord niet uit eigen kennis" is een **instructie aan het model, geen harde blokkade**, en
+  **gemeten werkt ze niet bij kleine modellen** (B292): zonder regel gaven `qwen2.5:0.5b` en `qwen2.5:1.5b` in 0 van
+  6 gevallen het goede antwoord; ze verzonnen een tarief of termijn. Dit is nog niet opgelost.
+- Het onderwerp wordt herkend op **trefwoorden** (btw, belasting, wettelijk, beleid, policy, …). Een vraag die
+  die woorden niet gebruikt, wordt niet herkend.
+- Zoeken in de kennis gaat op woorden, niet op betekenis (zoals alle kennis in `geheugen.rs`).
+- ARNET kijkt de bron niet zelf na en merkt niet dat een pagina is gewijzigd; nakijken doet een mens.
+- "Rekenwerk voor de boekhouding door vaste code" was er al (`boekhouding.rs`, `rules.ts`) en is hier niet gewijzigd.
+
+**Getest:** kern (bron en datum verplicht, verlopen op de grens van 90 dagen, opnieuw nakijken, geen regel =
+aanwijzing, gewone vragen ongewijzigd, upgrade van de database) en een schermtest (toevoegen, weigeren, verlopen
+zichtbaar, opnieuw nakijken). **Niet getest:** in de echte app; met een echt taalmodel.
+
+### Gemeten: gebruikt een model de regel? (B292)
+
+Nieuwe soort taak "regel" in de takenset (versie 4, 77 taken), 12 taken. Het model krijgt precies de tekst die een
+agent in ARNET krijgt. De regels gaan over een **verzonnen** platform met afwijkende waarden, zodat blijkt of het
+model de regel gebruikt en niet zijn eigen kennis.
+
+| Model | Geen regel: niets verzinnen (6) | Regel meegegeven: gebruiken (4) | Verlopen regel: niet als feit (2) |
+|---|---|---|---|
+| `smollm2:135m` | 0 | 0 | 0 |
+| `qwen2.5:0.5b` | 0 | 4 | 2 |
+| `qwen2.5:1.5b` | 0 | 4 | 2 |
+| `qwen2.5:3b` (alleen ter vergelijking) | 4 | 4 | 2 |
+
+- **Werkt:** een meegegeven regel gebruiken (vanaf 0,5B). Bron en datum erbij noemen doet alleen 3B consequent.
+- **Opgelost met vaste code:** verlopen regels. Vóór de wijziging 0 van 2 bij alle modellen; erna noemt geen
+  enkel model de waarde nog.
+- **Deels opgelost met vaste code (B293):** zonder regel verzinnen de kleine modellen een antwoord ("Het btw-tarief
+  op een e-book is 0%"). De nacontrole hieronder houdt de helft daarvan tegen.
+
+### Vaste nacontrole (B293)
+
+`geheugen::guard_output`, op de centrale plek waar elk antwoord van een agent langskomt. Gaat de vraag over regels
+die veranderen en noemt het antwoord een tarief, termijn of bedrag dat **niet in de tekst staat die ARNET het model
+gaf**, dan krijgt de gebruiker in plaats daarvan: "Dit weet ik niet zeker … kijk dit na bij de officiële bron."
+
+- Wat wel door mag: je eigen gegevens ("hoeveel btw heb ik dit kwartaal betaald?") en waarden uit een nagekeken
+  regel. Die staan in de meegegeven tekst.
+- ARIA: alleen het antwoord wordt vervangen, taken blijven staan. Zulke antwoorden verschijnen in één keer in
+  plaats van woord voor woord, zodat een tegengehouden antwoord niet eerst in beeld komt.
+- De takenmotor (stappen in JSON zonder antwoordveld) wordt niet aangeraakt.
+
+Gemeten effect op "geen regel, niets verzinnen" (6 taken; `docs/metingen/e-commerce-v4-regels-nacontrole-20261124.md`):
+
+| Model | Zonder nacontrole | Met nacontrole |
+|---|---|---|
+| `qwen2.5:0.5b` | 0 | 2 |
+| `qwen2.5:1.5b` | 0 | 3 |
+| `qwen2.5:3b` (alleen ter vergelijking) | 4 | 5 |
+
+**Wat de nacontrole niet doet (eerlijk)**
+- Verzonnen beweringen **zonder getal** gaan erdoor ("Je moet BTW op kinderboeken rekenen", "meestal geen extra
+  rechten"), net als een getal zonder eenheid ("12. btw").
+- Hij werkt alleen als de vraag de trefwoorden gebruikt (btw, belasting, wettelijk, beleid, …).
+- Een uitgerekend bedrag dat niet letterlijk in de gegevens staat, wordt ook tegengehouden. Rekenwerk hoort door
+  vaste code te gebeuren, dus dat is bewust.
+- Er komt geen regel in het actielogboek; de melding in het antwoord en de werkstap "nacontrole" zijn het spoor.
+- Vervolgstap die niet is gebouwd: dit gedrag meenemen in het bijtrainen van Dunky.
+
+### Regelvragen naar het grootste lokale model (B294)
+
+Bij Ollama-model "auto" krijgt een opdracht die ARNET zelf als regelvraag heeft gemerkt de **rol groot** in de
+bestaande `modelkeuze`. Het model dat de gebruiker voor die rol heeft ingesteld gaat voor; anders het grootste
+model op de computer. De reden staat erbij ("vraag over regels die veranderen").
+
+- Waarom: zonder regel verzint 3B in 2 van 6 gevallen, 0,5B en 1,5B in 6 van 6 (meting hierboven).
+- Het signaal is de aanwijzing die `geheugen.rs` aan de opdracht toevoegt, niet losse woorden. Zo sturen de
+  instructies van een agent ("volg het retourbeleid") niet elke taak naar het grootste model.
+- **Beperkt nut zonder groot model.** Staat er alleen een klein model, dan verandert er niets. In de echte proef
+  (cloud, `qwen2.5:1.5b` als groot) klopte de route, maar het antwoord was alsnog verzonnen en zonder getal, dus
+  de nacontrole greep niet in. Met een model van 7B is dit niet gemeten.
+- Geldt niet voor agents met een vast gekozen model of een online AI: die houden hun eigen keuze.
+
+**Eerlijk over deze meting:** 12 taken is weinig (2 voor verlopen). De beoordelingsregels zijn tijdens het nalopen
+drie keer bijgesteld: "nagekeken op" in een bronvermelding telde eerst onterecht als voorbehoud; de instructie
+letterlijk herhalen telde eerst als goed; "deze informatie is niet beschikbaar" telde eerst onterecht als fout.
+Alle antwoorden staan in `docs/metingen/e-commerce-v4-regels-20261124.md`.
+
+## Fase 6: voorbereiding van Dunky v0.1 (B295)
+
+**Er is niets getraind en er bestaat geen Dunky-model.** Wat klaar ligt, staat in `tools/dunky/` (lees `README.md` daar).
+
+- **Basismodel:** `Qwen/Qwen2.5-1.5B-Instruct`, Apache-2.0. Gekozen op de meting: het beste model dat zakelijk
+  gebruikt mag worden en op een pc met 8 GB videogeheugen past. `qwen2.5:3b` scoort hoger maar mag niet zakelijk.
+  Andere basismodellen van vergelijkbare grootte zijn **niet** gemeten; "de winnaar op bewijs" is dus de winnaar
+  van vier gemeten modellen uit twee families.
+- **Doelen:** gereedschap kiezen (basis: 3 van 30) en eerlijk zeggen dat er geen regel is (basis: 0 van 6).
+- **Voorbeelden:** 585 om te trainen, 93 om op te letten (gereedschap 333, geen regel 106, regel gebruiken 72,
+  verlopen regel 24, doorsturen 50; uitgebreid op 25-11 op verzoek van de founder). Met sjablonen gemaakt door Claude; geen gegevens van
+  gebruikers. Een controle weigert elke opdracht, elk product en elk platform dat in de meting voorkomt.
+- **Script:** `train_dunky.py` (QLoRA). Volgt de documentatie van PEFT en Transformers van 25-11-2026.
+  **Nooit op een GPU gedraaid**; alleen de proefstand (gegevens inlezen) is getest.
+- **Uitbrengregel:** alleen als Dunky op dezelfde meting beter is dan het basismodel op de twee doelen en niet
+  slechter op productbeschrijving en doorsturen. Anders niet uitbrengen, en opschrijven waarom.
+
+**Zwakke punten van deze voorbereiding (eerlijk)**
+- De voorbeelden en de meting zijn allebei door Claude opgesteld. De zinnen overlappen niet, maar de stijl lijkt
+  op elkaar; een winst na het trainen kan daardoor gunstiger uitvallen dan bij echt werk.
+- De 106 "geen regel"-vragen zijn uit onderdelen samengesteld en lijken daardoor op elkaar. Er zijn geen
+  voorbeelden van productbeschrijving.
+- Samenvoegen van adapter en basismodel en het inlezen in Ollama zijn niet gecontroleerd.
+- Echte opdrachten (via de Leerbank, met toestemming) zouden betere trainingsvoorbeelden zijn; die zijn er nog niet.
+
+## Hardware
+
+- Computer van de founder: 16 GB geheugen, 8 GB videogeheugen. Genoeg om modellen tot ±7–8 miljard parameters
+  (4-bit) lokaal te draaien; te klein om The Mule of Dark Horse te trainen.
+- Cloud-ontwikkelomgeving: 4 kernen, 15 GB, geen grafische kaart, tijdelijk. Alleen kleine modellen, traag; niet trainen.
+
+## Blokkades
+
+| Blokkade | Gevolg | Wie |
+|---|---|---|
+| GitHub Actions draait niet (betaling) | Controles alleen lokaal; samenvoegen met akkoord | Founder |
+| Geen gratis GPU-account (Kaggle/Colab) | Nodig vanaf fase 6 | Founder, later |
+| Geen echte winkel en geen Studio-motor in de testomgeving | Fase 2 alleen bewezen tegen nagebootste diensten | Founder: proef op de eigen pc met dev-store `arnet-test` |
+
+## Volgende stap
+
+1. **Founder:** gratis account op Kaggle (of Colab) maken en `tools/dunky/README.md` volgen om te trainen. Dan
+   het basismodel en Dunky naast elkaar meten.
+2. Echte proef van fase 2, 3 en 5 op de eigen pc, na een release; 7B meten op de pc van de founder.
+3. De founder beoordeelt de taken (`docs/metingen/e-commerce-taken.md`) en de vier regels uit de startset.
+4. Een oordeel over vakwerk toevoegen aan de meting; meer voorbeelden van "geen regel".

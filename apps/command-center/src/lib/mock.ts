@@ -45,8 +45,13 @@ import {
   HOME_BLOCKS,
   DEFAULT_WEERGAVE,
   arnetLlmFit,
+  localDay,
+  ruleError,
 } from "./rules";
+import STARTSET from "../../../../crates/arnet-core/data/regels-startset.json";
 import type {
+  AssistantTurn,
+  ComputerBackup,
   AiModelUsage,
   AriaPageState,
   AriaFoundFile,
@@ -100,6 +105,8 @@ import type {
   EvalCase,
   EvalRun,
   EvalResult,
+  LeerbankBijdrage,
+  WorkRating,
   WorkStep,
   ConnectorServer,
   ServerService,
@@ -847,7 +854,21 @@ const REVOKE: Record<string, { app?: string; keys: string[] }> = {
 
 export function createMockBackend(
   editionId = "e-commerce",
-  { newUser = false, authProviders = [], mcpPendingDemo = false }: { newUser?: boolean; authProviders?: AuthOptions["providers"]; mcpPendingDemo?: boolean } = {},
+  {
+    newUser = false,
+    authProviders = [],
+    mcpPendingDemo = false,
+    accessRequest,
+    blockedWork,
+  }: {
+    newUser?: boolean;
+    authProviders?: AuthOptions["providers"];
+    mcpPendingDemo?: boolean;
+    /** B264: alsof een agent via computer.toegang om een map vraagt (wacht op goedkeuring in het gesprek). */
+    accessRequest?: { path: string; schrijven: boolean };
+    /** B296: alsof een opdracht stilstaat tot de gebruiker zelf iets doet (de reden, bijv. een ontbrekende koppeling). */
+    blockedWork?: string;
+  } = {},
 ): Backend {
   let edition = mockEdition(editionId);
   let mockFinops = { cents_per_request: null as number | null, cents_per_day: null as number | null, cents_per_month: null as number | null };
@@ -972,6 +993,11 @@ export function createMockBackend(
     ollama_url: "http://localhost:11434",
     autonomous_reasoning_local: false,
     ai_local_only: false,
+    training_toestemming: false,
+    leerbank_delen: false,
+    ai_rol_klein: "",
+    ai_rol_midden: "",
+    ai_rol_groot: "",
     ai_compat_url: "",
     supabase_url: "",
     proxy_url: "",
@@ -1052,6 +1078,9 @@ export function createMockBackend(
     aria_navigeren: true,
     aria_lezen: true,
     aria_apps_allowed: [],
+    computer_folders: [],
+    computer_programs: [],
+    computer_control: false,
     aria_opdrachten: true,
     aria_beheren: false,
     weer_plaats: "",
@@ -1313,9 +1342,14 @@ export function createMockBackend(
   const mockOrganizations = (): AccountOrganization[] => [{ id: "demo-org", name: "Voorbeeld Winkel", role: "owner" }];
   let stop: EmergencyStop = { active: false, since: null, reason: null };
   // Assistent (B80): gesprekken in het geheugen van de demo.
-  const conversations: { id: number; agent_id: string; title: string; created_at: string; updated_at: string }[] = [];
+  const conversations: { id: number; agent_id: string; title: string; created_at: string; updated_at: string; pinned: boolean; archived: boolean; model_provider: string; model_name: string }[] = [];
+  let conversationSeq = 0;
   const convMessages: { id: number; conversation_id: number; role: "gebruiker" | "assistent"; content: string; created_at: string }[] = [];
   const convWork: { conversation_id: number; message_id: number; work_id: number; reported?: number }[] = [];
+  // Bijlagen (B263), zoals conversation_attachments in de kern: alleen tekst, eerst klaargezet.
+  const convAttachments: { id: number; conversation_id: number | null; message_id: number | null; name: string; kind: string; text: string; chars: number; truncated: boolean }[] = [];
+  let attachmentSeq = 0;
+  const stoppedTurns = new Set<number>();
   const savedReports: { path: string; name: string; folder: string; size: number; modified: string }[] = [];
   let messageSeq = 0;
   const log: LogEntry[] = [];
@@ -1329,6 +1363,18 @@ export function createMockBackend(
     return n;
   };
   // Demo: geïnstalleerde programma's en welke er "draaien" (B123).
+  // Zoals computer::PROGRAMS in de kern (B261).
+  const COMPUTER_PROGRAMS: [string, string, string][] = [
+    ["git", "Git (versiebeheer)", "status, diff, log, show, branch, add, commit, checkout, switch, restore, stash, tag, init, merge, rebase, mv, blame"],
+    ["npm", "npm (JavaScript)", "test, run <script>, ls"],
+    ["node", "Node.js", "een script uit de map draaien, --test"],
+    ["python", "Python", "een script uit de map draaien, -m pytest, -m unittest"],
+    ["cargo", "Cargo (Rust)", "build, check, test, clippy, fmt, run, tree"],
+  ];
+  const demoPrograms = () => COMPUTER_PROGRAMS.map(([id, name, commands]) => ({ id, name, commands, allowed: settings.computer_programs.includes(id) }));
+  const DEMO_COMPUTER_FOLDERS: [string, string][] = [["Documenten", "/home/demo/Documenten"], ["Bureaublad", "/home/demo/Bureaublad"], ["Downloads", "/home/demo/Downloads"], ["Projecten", "/home/demo/Projecten"]];
+  // Demo: één bewaarde oude versie, zodat het scherm Computertoegang iets terug te zetten heeft.
+  const demoBackups: ComputerBackup[] = [{ name: "20261123-091500000-0-plan.txt", original: "/home/demo/Documenten/plan.txt", made_at: "2026-11-23 09:15 UTC", size: 412 }];
   const DEMO_INSTALLED = [
     { id: "linux:blender", name: "Blender", aliases: ["blender"], project: ["blend"] },
     { id: "linux:gimp", name: "GIMP 2.10", aliases: ["gimp 2.10", "gimp"], project: ["xcf"] },
@@ -1593,6 +1639,22 @@ export function createMockBackend(
     return { runtime: "app" as const, noodstop: stop.active, keuzes: { ...background }, last_gap_from: null, last_gap_to: null, uitleg };
   };
   const workSteps = new Map<number, WorkStep[]>();
+  const workRatings = new Map<number, WorkRating>();
+  let leerbank: LeerbankBijdrage[] = [];
+  /** Wat in de demo "bij de leerbank" staat: bijdrage-id → opgeschoonde inhoud. */
+  const leerbankCentraal = new Map<number, string>();
+  const leerbankIngelogd = () => !!account && secrets.has("supabase_refresh_token");
+  // B290, zelfde regels als leerbank.rs (vereenvoudigd): bekende patronen wegstrepen, bij twijfel niet.
+  const leerbankSchoon = (t: string): string => {
+    const uit = t
+      .replace(/[a-z0-9._%+-]+@[a-z0-9.-]+\.[a-z]{2,}/gi, "••••")
+      .replace(/\b06[\s-]?\d{8}\b/g, "••••")
+      .replace(/\b[1-9]\d{3}\s?[A-Z]{2}\b/g, "[postcode]")
+      .replace(/#\d{3,}\b/g, "[nummer]");
+    const twijfel = /@|\b\d{9,}\b|\b(?:dhr|mevr|t\.a\.v|bsn|iban)\b/i.exec(uit);
+    if (twijfel) throw `er staat na het opschonen nog iets in dat op persoonsgegevens lijkt (rond "${twijfel[0]}")`;
+    return uit;
+  };
   const workBoards = new Map<number, BoardEntry[]>();
   // Geheugen en evaluaties (B62), zelfde regels als geheugen.rs en evaluatie.rs
   const memories: Memory[] = [];
@@ -1820,6 +1882,24 @@ export function createMockBackend(
     creative.jobs.push(job);
     return job;
   };
+  // B273: Studio-opdrachten uit een gesprek (opdracht → werk), zoals `studio_jobs.work_id` in de kern.
+  const chatJobs = new Map<number, number>();
+  const convTurns = new Map<number, AssistantTurn>();
+  const chatImages = (conversationId: number) =>
+    [...chatJobs].flatMap(([jobId, workId]) => {
+      const link = convWork.find((x) => x.conversation_id === conversationId && x.work_id === workId);
+      const j = creative.jobs.find((x) => x.id === jobId);
+      if (!link || !j) return [];
+      // Demo-"werker": elke keer kijken schiet hij een stuk op; daarna een voorbeeldresultaat (geen echt beeld).
+      if (j.state === "bezig") {
+        j.progress = Math.min(1, j.progress + 0.3);
+        if (j.progress >= 1) {
+          j.state = "wachtrij";
+          creativeTick();
+        }
+      }
+      return [{ job_id: j.id, work_id: workId, message_id: link.message_id, kind: j.kind, prompt: String(j.params.prompt ?? ""), state: j.state, progress: j.progress, message: j.message, outputs: [...j.outputs] }];
+    });
   // Demo-"werker": rondt wachtende opdrachten af bij het opvragen van de lijst.
   const creativeTick = () => {
     for (const j of creative.jobs.filter((x) => x.state === "wachtrij")) {
@@ -1888,6 +1968,11 @@ export function createMockBackend(
     if (n.kind === "project" && !n.project.trim()) throw "Geef de projectnaam op";
     if (looksSecret(n.title) || looksSecret(n.content) || looksSecret(n.source))
       throw "Dit lijkt op een sleutel of wachtwoord. Die worden nooit in het geheugen bewaard; gebruik Instellingen → Sleutels";
+    // ARNET-modellen fase 5: een regel die verandert heeft een officiële bron en een nagekeken-datum.
+    if (n.checked_at) {
+      const fout = ruleError(n.kind, n.source, n.checked_at);
+      if (fout) throw fout;
+    }
   };
   const memoryOwner = (m: Memory) => (m.agent_id ? (agents.find((a) => a.id === m.agent_id)?.name ?? m.agent_id) : "gedeeld");
   const containsAll = (output: string, expected: string): [boolean, string] => {
@@ -1936,6 +2021,42 @@ export function createMockBackend(
       demo: true,
     },
   ];
+  if (blockedWork) {
+    const agent = agents.find((a) => a.id === "marketing")!;
+    const id = workItems.length + 1;
+    workItems.push({
+      id, parent_id: null, root_id: id, agent_id: agent.id, agent_name: agent.name, task_id: null, title: "Nieuwsbrief klaarzetten", description: "",
+      required_outputs: "", acceptance_criteria: "", priority: 2, state: "BLOCKED", depends_on: [], permissions: null,
+      attempts: 0, max_attempts: 3, steps_used: 0, result: null, evidence: [], next_action: blockedWork, approval_id: null, created_by: "gebruiker", created_at: now(), updated_at: now(),
+    });
+    workSteps.set(id, []);
+  }
+  if (accessRequest) {
+    // Zoals computer::access_request_text in de kern.
+    const level = accessRequest.schrijven ? "lezen en wijzigen" : "alleen lezen";
+    const consequence = accessRequest.schrijven
+      ? "bestanden in deze map lezen en wijzigingen voorstellen. Elke wijziging en elke opdracht vraagt daarna nog apart je goedkeuring, en van elk bestand dat verandert of verdwijnt bewaart ARNET een reservekopie"
+      : "bestanden in deze map lezen en doorzoeken, maar niets wijzigen";
+    approvals.push({
+      id: 2,
+      task_id: 2,
+      agent_id: "ceo",
+      agent_name: "CEO-agent",
+      kind: "actie",
+      title: `Toegang tot map ${accessRequest.path}: ${level}`,
+      detail: `CEO-agent vraagt toegang tot de map ${accessRequest.path} op deze computer (${level}). Na jouw akkoord mogen je agents ${consequence}. Sleutel- en wachtwoordbestanden worden nooit gelezen. Terugdraaien kan altijd: Instellingen → Computertoegang → Intrekken.`,
+      amount_cents: null,
+      platform: null,
+      platform_label: null,
+      status: "wacht",
+      reason: null,
+      created_at: now(),
+      decided_at: null,
+      decided_by: null,
+      executed_at: null,
+      demo: false,
+    });
+  }
 
   let weergave: Weergave = { ...DEFAULT_WEERGAVE };
   const api: Backend = {
@@ -2036,6 +2157,10 @@ export function createMockBackend(
       if (next.whatsapp_phone && !/^\+\d{8,15}$/.test(next.whatsapp_phone.replace(/[\s()-]/g, ""))) {
         throw "WhatsApp-nummer moet beginnen met + en de landcode, bijv. +31612345678";
       }
+      // Zelfde regel als Settings::validate (modelkeuze::geldige_rolnaam).
+      if ([next.ai_rol_klein, next.ai_rol_midden, next.ai_rol_groot].some((m) => (m ?? "").length > 100 || /\s/.test(m ?? ""))) {
+        throw "Een model voor een rol (klein, midden, groot) heeft geen spaties en is hooguit 100 tekens";
+      }
       // Zelfde regel als store::save_settings_locked: een model hoort bij één aanbieder (CORE-004).
       if (next.ai_provider !== settings.ai_provider && next.ai_model === settings.ai_model && next.ai_model.trim()) next = { ...next, ai_model: "" };
       const changes: string[] = [];
@@ -2043,6 +2168,9 @@ export function createMockBackend(
         changes.push(`AI-aanbieder: ${settings.ai_provider} → ${next.ai_provider}`);
       if (next.ai_model !== settings.ai_model)
         changes.push(`AI-model: ${settings.ai_model || "(leeg)"} → ${next.ai_model || "(leeg)"}`);
+      for (const [key, label] of [["ai_rol_klein", "klein"], ["ai_rol_midden", "midden"], ["ai_rol_groot", "groot"]] as const) {
+        if ((next[key] ?? "") !== (settings[key] ?? "")) changes.push(`Model voor rol ${label}: ${settings[key] || "(leeg)"} → ${next[key] || "(leeg)"}`);
+      }
       if (next.demo_mode !== settings.demo_mode)
         changes.push(`Demo-modus: ${settings.demo_mode ? "aan" : "uit"} → ${next.demo_mode ? "aan" : "uit"}`);
       if (next.ollama_url !== settings.ollama_url)
@@ -2066,7 +2194,7 @@ export function createMockBackend(
       if (next.company_name !== settings.company_name) changes.push(`Bedrijfsnaam: ${settings.company_name || "(leeg)"} → ${next.company_name || "(leeg)"}`);
       if (next.welcome_done !== settings.welcome_done) changes.push(`Welkomstwizard afgerond: ${onoff(settings.welcome_done)} → ${onoff(next.welcome_done)}`);
       if (next.simple_view !== settings.simple_view) changes.push(`Eenvoudige weergave: ${onoff(settings.simple_view)} → ${onoff(next.simple_view)}`);
-      if (next.mcp_scopes.some((x) => !["lezen", "taken", "voorstellen"].includes(x))) throw "Onbekend recht voor de AI-koppeling";
+      if (next.mcp_scopes.some((x) => !["lezen", "taken", "voorstellen", "bestanden"].includes(x))) throw "Onbekend recht voor de AI-koppeling";
       if (!["duckduckgo", "google", "bing", "startpage", "ecosia"].includes(next.browser_engine)) throw "Onbekende zoekmachine";
       if (next.mcp_http_port < 1024) throw "Kies voor de AI-koppeling een poort van 1024 of hoger";
       if (!["snel", "nauwkeurig"].includes(next.voice_stt_mode)) throw "Spraakherkenning: kies snel of nauwkeurig";
@@ -2950,6 +3078,54 @@ export function createMockBackend(
       await api.ariaCheck("navigeren");
       return DEMO_INSTALLED.filter((a) => demoRunning.has(a.id)).map((a) => ({ id: a.id, name: a.name, aliases: [...a.aliases] }));
     },
+    // Computertoegang (B258), zoals computer.rs: alleen volledige paden, niet de persoonlijke map zelf,
+    // geen systeem- of sleutelmappen; opnieuw vrijgeven wijzigt het niveau.
+    async computerOverview() {
+      return { folders: settings.computer_folders.map((f) => ({ ...f })), suggestions: DEMO_COMPUTER_FOLDERS.map(([n, p]) => [n, p] as [string, string]), programs: demoPrograms(), control: { enabled: settings.computer_control, supported: true, reason: "" } };
+    },
+    async computerGrant(path, schrijven) {
+      const p = path.trim().replace(/\/+$/, "");
+      if (!p.startsWith("/") && !/^[A-Za-z]:[\\/]/.test(p)) throw "Geef het volledige pad van een map (bijv. de map Documenten)";
+      if (p === "/home/demo" || p === "/home" || p === "") throw "Je hele persoonlijke map (of een map daarboven) kun je niet vrijgeven: daar staan ook sleutels en browsergegevens. Kies een map daarbinnen, zoals Documenten of Projecten";
+      if (/^\/(etc|usr|bin|var|sys|proc)(\/|$)/.test(p)) throw "Systeemmappen kun je niet vrijgeven";
+      if (/\/\.(ssh|gnupg|aws)(\/|$)/.test(p)) throw "Mappen met sleutels, wachtwoorden of browsergegevens kun je niet vrijgeven";
+      if (!DEMO_COMPUTER_FOLDERS.some(([, known]) => p === known || p.startsWith(`${known}/`))) throw "Deze map bestaat niet op deze computer";
+      const list = settings.computer_folders.filter((f) => f.path !== p);
+      if (list.length >= 20) throw "Je kunt hooguit 20 mappen vrijgeven";
+      list.push({ path: p, schrijven });
+      settings = { ...settings, computer_folders: list };
+      append("Map vrijgegeven voor agents", `${p} (${schrijven ? "lezen en schrijven met goedkeuring" : "alleen lezen"})`, "gebruiker");
+      return list.map((f) => ({ ...f }));
+    },
+    async computerRevoke(path) {
+      const list = settings.computer_folders.filter((f) => f.path !== path);
+      if (list.length !== settings.computer_folders.length) append("Map niet meer vrijgegeven voor agents", path, "gebruiker");
+      settings = { ...settings, computer_folders: list };
+      return list.map((f) => ({ ...f }));
+    },
+    async computerProgram(id, allow) {
+      const p = COMPUTER_PROGRAMS.find(([x]) => x === id);
+      if (!p) throw "Dit programma staat niet op de lijst";
+      const list = settings.computer_programs.filter((x) => x !== id);
+      if (allow) list.push(id);
+      settings = { ...settings, computer_programs: list };
+      append(allow ? "Agents mogen programma draaien" : "Agents mogen programma niet meer draaien", p[1], "gebruiker");
+      return demoPrograms();
+    },
+    async computerControl(on) {
+      if (settings.computer_control !== on) append("Instelling gewijzigd", `Bediening met muis en toetsenbord: ${on ? "uit → aan" : "aan → uit"}`, "gebruiker");
+      settings = { ...settings, computer_control: on };
+      return { enabled: on, supported: true, reason: "" };
+    },
+    async computerBackups() {
+      return demoBackups.map((b) => ({ ...b }));
+    },
+    async computerRestore(name) {
+      const b = demoBackups.find((x) => x.name === name);
+      if (!b) throw "Deze reservekopie bestaat niet (meer)";
+      append("Reservekopie teruggezet op de computer", `${name} → ${b.original}`, "gebruiker");
+      return `Teruggezet en gecontroleerd: ${b.original}`;
+    },
     async ariaAllowApp(id, allow) {
       const app = DEMO_INSTALLED.find((a) => a.id === id);
       if (allow && !app) throw "Dit programma staat niet (meer) op deze computer";
@@ -3164,7 +3340,7 @@ export function createMockBackend(
     async memoryAdd(n) {
       checkMemory(n);
       const t = now();
-      const m: Memory = { id: memories.length + 1, agent_id: n.agent_id, kind: n.kind, project: n.project.trim(), title: n.title.trim(), content: n.content.trim(), source: n.source.trim() || "gebruiker", approved: true, created_by: "gebruiker", created_at: t, updated_at: t };
+      const m: Memory = { id: memories.length + 1, agent_id: n.agent_id, kind: n.kind, project: n.project.trim(), title: n.title.trim(), content: n.content.trim(), source: n.source.trim() || "gebruiker", approved: true, created_by: "gebruiker", created_at: t, updated_at: t, checked_at: n.checked_at || null };
       memories.push(m);
       append("Kennis toegevoegd", `${memoryOwner(m)}: ${m.title}`);
       return { ...m };
@@ -3173,8 +3349,34 @@ export function createMockBackend(
       checkMemory(n);
       const m = memories.find((x) => x.id === id);
       if (!m) throw `Herinnering ${id} bestaat niet`;
-      Object.assign(m, { kind: n.kind, project: n.project.trim(), title: n.title.trim(), content: n.content.trim(), source: n.source.trim() || m.source, updated_at: now() });
+      Object.assign(m, { kind: n.kind, project: n.project.trim(), title: n.title.trim(), content: n.content.trim(), source: n.source.trim() || m.source, updated_at: now(), checked_at: n.checked_at || null });
       append("Kennis gewijzigd", `${memoryOwner(m)}: ${m.title}`);
+      return { ...m };
+    },
+    // Zelfde als geheugen::propose_startset: gedeelde voorstellen, niet goedgekeurd; wat er al staat (zelfde
+    // titel en bron) wordt overgeslagen.
+    async memoryProposeStartset() {
+      let added = 0;
+      let skipped = 0;
+      for (const r of STARTSET.regels) {
+        if (memories.some((m) => m.title === r.title && m.source === r.source)) {
+          skipped += 1;
+          continue;
+        }
+        const t = now();
+        const m: Memory = { id: memories.length + 1, agent_id: null, kind: "feit", project: "", title: r.title, content: `${r.content}\n\nOver deze samenvatting: ${r.gelezen} Gelezen op ${STARTSET.gelezen_op}.`, source: r.source, approved: false, created_by: "startset", created_at: t, updated_at: t, checked_at: STARTSET.gelezen_op };
+        memories.push(m);
+        append("Kennis voorgesteld", `gedeeld: ${m.title}`, "startset");
+        added += 1;
+      }
+      return [added, skipped];
+    },
+    async memoryMarkChecked(id) {
+      const m = memories.find((x) => x.id === id);
+      if (!m) throw `Herinnering ${id} bestaat niet`;
+      if (!m.checked_at) throw "Dit is geen regel die verandert; alleen zo'n regel heeft een nagekeken-datum";
+      Object.assign(m, { checked_at: localDay(), updated_at: now() });
+      append("Regel nagekeken", `${memoryOwner(m)}: ${m.title} (bron: ${m.source})`);
       return { ...m };
     },
     async memoryApprove(id) {
@@ -3647,6 +3849,7 @@ export function createMockBackend(
       creativeTick();
       return {
         hardware: { os: "linux", arch: "x86_64", gpus: [{ name: "Demo-videokaart", vendor: "nvidia", vram_mb: 8192 }], ram_mb: 16384, free_disk_mb: 200_000, unified_memory: false },
+        speed_note: null, // B253: de demo heeft een videokaart; zonder zou hier de waarschuwing staan (ollama_beheer::speed_note)
         tier: "midden" as const,
         variant: "vulkan",
         engine: creative.engine,
@@ -4280,6 +4483,10 @@ export function createMockBackend(
     async workList() {
       return [...workItems].reverse().map((w) => ({ ...w }));
     },
+    // Zelfde regel als werk::needs_user (B296): geblokkeerd, en niet omdat het op ander werk wacht.
+    async workNeedsUser() {
+      return [...workItems].reverse().filter((w) => w.state === "BLOCKED" && !w.next_action.startsWith("wacht op ")).slice(0, 20).map((w) => ({ ...w }));
+    },
     async workToday() {
       // Zelfde regels als werk::today: hoofdopdrachten die vandaag zijn bijgewerkt, per stand.
       const start = new Date();
@@ -4325,6 +4532,134 @@ export function createMockBackend(
     },
     async workSteps(id) {
       return (workSteps.get(id) ?? []).map((x) => ({ ...x }));
+    },
+    // Zelfde regels als werkverslag.rs: één verslag mag altijd (blijft op de computer); een trainingsbestand
+    // alleen met toestemming en alleen van afgeronde hoofdopdrachten. De demo schrijft geen echt bestand.
+    async workReportExport(id) {
+      const w = workItems.find((x) => x.id === id);
+      if (!w) throw `Opdracht #${id} bestaat niet`;
+      const root = w.parent_id == null ? w.id : w.root_id;
+      append("Werkverslag geëxporteerd", `Opdracht #${root}; bestand in de map werkverslagen`);
+      return `(demo) werkverslagen/opdracht-${root}.json`;
+    },
+    async workTrainingExport() {
+      if (!settings.training_toestemming) throw "Geen toestemming: zet eerst bij Instellingen → AI & Agents \"Mijn opdrachten mogen gebruikt worden om ARNET-modellen te trainen\" aan";
+      // B287, zelfde regel als werkverslag.rs: alleen opdrachten waarvan het model bekend is en geen stap van een
+      // betaalde, gesloten dienst komt (alles behalve AI op deze computer) gaan mee.
+      const klaar = workItems.filter((x) => x.parent_id == null && ["COMPLETED", "FAILED", "CANCELLED"].includes(x.state));
+      const geschikt = klaar.filter((x) => {
+        const st = workItems.filter((w) => w.id === x.id || w.root_id === x.id).flatMap((w) => workSteps.get(w.id) ?? []);
+        return st.some((s) => s.provider !== "") && st.every((s) => ["", "ollama", "arnet_llm"].includes(s.provider));
+      });
+      const n = geschikt.length;
+      const overgeslagen = klaar.length - n;
+      if (n === 0) {
+        if (overgeslagen === 0) throw "Er zijn nog geen afgeronde opdrachten om te exporteren";
+        throw `Geen opdrachten om te exporteren: ${overgeslagen} afgeronde opdracht(en) zijn gemaakt met een betaalde, gesloten AI-dienst (niet voor modeltraining) of met een onbekend model, en gaan daarom niet mee. Opdrachten met AI op deze computer (Ollama) kunnen wel`;
+      }
+      append("Trainingsbestand geëxporteerd", `${n} afgeronde opdracht(en); ${overgeslagen} overgeslagen (betaalde, gesloten AI-dienst of onbekend model); bestand in de map werkverslagen, blijft op deze computer`);
+      return ["(demo) werkverslagen/training.jsonl", n];
+    },
+    // B287, zelfde regels als werk::rate: alleen een afgeronde hoofdopdracht, goed of niet goed, geen sleutels.
+    async workRate(id, rating, feedback) {
+      const w = workItems.find((x) => x.id === id);
+      if (!w) throw `Werkstroom #${id} bestaat niet`;
+      if (w.parent_id != null) throw "Een oordeel geef je over de hele opdracht, niet over een deelopdracht";
+      if (!["COMPLETED", "FAILED", "CANCELLED"].includes(w.state)) throw "Deze opdracht loopt nog; een oordeel kan pas als hij klaar, mislukt of gestopt is";
+      if (rating !== 1 && rating !== -1) throw "Kies goed of niet goed";
+      const tekst = feedback.trim();
+      if ([...tekst].length > 1000) throw "De toelichting is te lang (hooguit 1000 tekens)";
+      if (looksSecret(tekst)) throw "In de toelichting lijkt een sleutel of wachtwoord te staan. Haal die weg; het leerlogboek bewaart geen sleutels";
+      const r = { rating, feedback: tekst, at: now() };
+      workRatings.set(id, r);
+      append("Oordeel over opdracht", `#${id} ${w.title}: ${rating === 1 ? "goed" : "niet goed"}${tekst ? " (met toelichting)" : ""}`, "Gebruiker");
+      return { ...r };
+    },
+    async workRating(id) {
+      const r = workRatings.get(id);
+      return r ? { ...r } : null;
+    },
+    // B290 en B291: klaarzetten is lokaal; "versturen" gaat in de demo naar een lijstje in het geheugen
+    // (`leerbankCentraal`), met dezelfde regels als de kern: toestemming, ingelogd, alleen op verzoek.
+    async leerbankOverzicht() {
+      return { aan: !!settings.leerbank_delen, versturen_bestaat: true, bijdragen: leerbank.map((b) => ({ ...b })) };
+    },
+    async leerbankKlaarzetten() {
+      if (!settings.leerbank_delen) throw "Bijdragen aan de leerbank staat uit. Zet het eerst aan bij Instellingen → AI & Agents; zonder jouw toestemming wordt er niets klaargezet";
+      let klaar = 0;
+      let afgekeurd = 0;
+      for (const w of workItems.filter((x) => x.parent_id == null && ["COMPLETED", "FAILED", "CANCELLED"].includes(x.state) && !leerbank.some((b) => b.work_id === x.id))) {
+        const st = workItems.filter((x) => x.id === w.id || x.root_id === w.id).flatMap((x) => workSteps.get(x.id) ?? []);
+        const voorbeeld = st.some((s) => s.provider !== "") && st.every((s) => ["", "ollama", "arnet_llm"].includes(s.provider));
+        const basis = { id: leerbank.length + 1, work_id: w.id, soort: voorbeeld ? "voorbeeld" : "vraag", created_at: now(), verstuurd_op: null, laatste_fout: "", onzeker: false };
+        try {
+          const inhoud: Record<string, unknown> = { soort: basis.soort, vraag: leerbankSchoon(w.title), omschrijving: leerbankSchoon(w.description), status: w.state };
+          if (voorbeeld) inhoud.stappen = st.map((s) => ({ soort: s.kind, gereedschap: s.tool, uitkomst: leerbankSchoon(s.output), aanbieder: s.provider, model: s.model }));
+          leerbank.unshift({ ...basis, status: "klaar", reden: voorbeeld ? "" : "alleen de vraag, zonder antwoord: onbekend welk AI-model het werk deed of uitvoer van een betaalde, gesloten AI-dienst (niet voor modeltraining)", inhoud });
+          klaar += 1;
+        } catch (e) {
+          leerbank.unshift({ ...basis, status: "afgekeurd", reden: `niet klaargezet: ${e}`, inhoud: null });
+          afgekeurd += 1;
+        }
+      }
+      append("Leerbank: bijdragen klaargezet", `${klaar} klaar, ${afgekeurd} afgekeurd door het filter; er is niets verstuurd`, "Gebruiker");
+      return [klaar, afgekeurd];
+    },
+    async leerbankWeghouden(id) {
+      const b = leerbank.find((x) => x.id === id && x.status === "klaar");
+      if (!b) throw "Deze bijdrage staat niet (meer) klaar";
+      b.status = "weggehouden";
+      b.reden = "door jou weggehouden";
+      b.inhoud = null;
+      append("Leerbank: bijdrage weggehouden", `bijdrage #${id}`, "Gebruiker");
+    },
+    async leerbankWissen() {
+      const verstuurd = leerbank.filter((b) => b.status === "verstuurd");
+      if (verstuurd.length === 0) {
+        const n = leerbank.length;
+        leerbank = [];
+        append("Leerbank: lijst gewist", `${n} bijdrage(n) gewist van deze computer; er was niets verstuurd`, "Gebruiker");
+        return n;
+      }
+      // Wat verstuurd is gaat eerst weg bij de leerbank; zonder inlog lukt dat niet en blijft het hier staan.
+      if (!leerbankIngelogd()) {
+        const n = leerbank.length - verstuurd.length;
+        const fout = "Log eerst in bij je ARNET-account (Instellingen → Account)";
+        leerbank = verstuurd.map((b) => ({ ...b, laatste_fout: fout }));
+        throw `${fout}. ${n} bijdrage(n) die nooit verstuurd waren zijn van deze computer gewist, maar ${verstuurd.length} (mogelijk) verstuurde bijdrage(n) zijn NIET gewist bij de leerbank en blijven hier staan. Probeer het opnieuw`;
+      }
+      const n = leerbank.length;
+      leerbank = [];
+      leerbankCentraal.clear();
+      append("Leerbank: alles gewist", `${n} bijdrage(n) gewist van deze computer; je bijdragen bij de leerbank zijn ook gewist`, "Gebruiker");
+      return n;
+    },
+    async leerbankVersturen(id) {
+      if (!settings.leerbank_delen) throw "Bijdragen aan de leerbank staat uit. Zet het eerst aan bij Instellingen → AI & Agents; zonder jouw toestemming wordt er niets verstuurd";
+      const b = leerbank.find((x) => x.id === id);
+      if (!b) throw "Deze bijdrage bestaat niet (meer)";
+      if (b.status === "verstuurd") throw "Deze bijdrage is al verstuurd";
+      if (b.status !== "klaar" || !b.inhoud) throw "Deze bijdrage staat niet klaar en wordt niet verstuurd";
+      if (!leerbankIngelogd()) {
+        b.laatste_fout = "Log eerst in bij je ARNET-account (Instellingen → Account)";
+        throw b.laatste_fout;
+      }
+      leerbankCentraal.set(id, JSON.stringify(b.inhoud));
+      b.status = "verstuurd";
+      b.verstuurd_op = now();
+      b.laatste_fout = "";
+      append("Leerbank: bijdrage verstuurd", `bijdrage #${id} van opdracht #${b.work_id} (${b.soort}), op verzoek van de gebruiker`, "Gebruiker");
+    },
+    async leerbankIntrekken(id) {
+      const b = leerbank.find((x) => x.id === id && x.status === "verstuurd");
+      if (!b) throw "Deze bijdrage is niet verstuurd; er valt niets in te trekken";
+      if (!leerbankIngelogd()) {
+        b.laatste_fout = "Log eerst in bij je ARNET-account (Instellingen → Account)";
+        throw `${b.laatste_fout}. Er is niets gewist: de bijdrage staat nog bij de leerbank en hier in de lijst. Probeer het opnieuw`;
+      }
+      leerbankCentraal.delete(id);
+      Object.assign(b, { status: "weggehouden", reden: "door jou ingetrokken en gewist bij de leerbank", inhoud: null, verstuurd_op: null, laatste_fout: "" });
+      append("Leerbank: bijdrage ingetrokken", `bijdrage #${id} gewist bij de leerbank en op deze computer`, "Gebruiker");
     },
     // ARNET Server-pakket (B176): de demo heeft geen Docker of Podman, dus niets is te installeren.
     async serverPackStatus() {
@@ -4624,7 +4959,7 @@ export function createMockBackend(
       if (["COMPLETED", "FAILED", "CANCELLED"].includes(w.state)) throw "Deze werkstroom is al afgerond";
       w.state = "CANCELLED";
       w.next_action = "Geannuleerd door de gebruiker";
-      workSteps.get(id)?.push({ id: Date.now(), at: now(), kind: "notitie", tool: null, input: null, output: "Geannuleerd door de gebruiker", ok: true });
+      workSteps.get(id)?.push({ id: Date.now(), at: now(), kind: "notitie", tool: null, input: null, output: "Geannuleerd door de gebruiker", ok: true, provider: "", model: "" });
       append("Werkstroom geannuleerd", `#${id} ${w.title}`);
       return { ...w };
     },
@@ -4640,7 +4975,7 @@ export function createMockBackend(
       const todo = workItems.filter((w) => w.state === "QUEUED").slice(0, 2);
       for (const w of todo) {
         const st = workSteps.get(w.id)!;
-        st.push({ id: st.length + 1, at: now(), kind: "gereedschap", tool: "agents.lijst", input: "{}", output: "Demo: er is geen echte AI gekoppeld; dit is een voorbeeld van een stap.", ok: true });
+        st.push({ id: st.length + 1, at: now(), kind: "gereedschap", tool: "agents.lijst", input: "{}", output: "Demo: er is geen echte AI gekoppeld; dit is een voorbeeld van een stap.", ok: true, provider: "", model: "" });
         w.steps_used += 1;
         w.state = "COMPLETED";
         w.result = "Voorbeeldresultaat (demo): in de echte app plant de agent hier stappen met gereedschap en laat hij het resultaat controleren.";
@@ -4681,6 +5016,15 @@ export function createMockBackend(
       const t = tasks.find((x) => x.id === a.task_id);
       if (t) t.status = approve ? "bezig" : "afgewezen";
       append(approve ? "Goedgekeurd" : "Afgewezen", `${a.agent_name} — ${a.title}`);
+      // B264, zoals computer::grant_after_approval: na goedkeuring wordt de map vrijgegeven; een map die al
+      // wijzigen toestaat, zet een lees-aanvraag niet terug.
+      const ask = /^Toegang tot map (.+): (alleen lezen|lezen en wijzigen)$/.exec(a.title);
+      if (ask && approve) {
+        const had = settings.computer_folders.some((f) => f.path === ask[1] && f.schrijven);
+        const schrijven = ask[2] === "lezen en wijzigen" || had;
+        settings = { ...settings, computer_folders: [...settings.computer_folders.filter((f) => f.path !== ask[1]), { path: ask[1], schrijven }] };
+        append("Map vrijgegeven na goedkeuring in het gesprek", `${ask[1]} (${schrijven ? "lezen en wijzigen met goedkeuring per actie" : "alleen lezen"}), gevraagd door ${a.agent_name}`, "gebruiker");
+      }
       const sm = support.find((x) => x.id === supportApprovals.get(a.id));
       if (sm && approve && settings.smtp_host === "timeout.test") {
         // Nagebootst (alleen voor tests): de mailserver antwoordt niet op tijd → onzeker, nooit "beantwoord".
@@ -7033,30 +7377,70 @@ export function createMockBackend(
     // regels als de kern (opdracht.rs): alleen bestaande klanten/producten/mails, prijzen uit de tekst.
     // Assistent (B80) in de demo: dezelfde regels (noodstop, gesprek bewaard, team alleen bestaande
     // agents, hooguit 3), maar zonder echte AI: het antwoord zegt dat eerlijk.
-    async assistantAsk(agent, conversationId, text, onText) {
+    async assistantSetModel(id, provider, model) {
+      const conv = conversations.find((c) => c.id === id);
+      if (!conv) throw "Dit gesprek bestaat niet (meer)";
+      if (provider) {
+        const entry = (await api.aiRegisterOverview()).find((e) => e.provider === provider);
+        if (!entry) throw `Onbekende AI-aanbieder: ${provider}`;
+        if (entry.status === "UNCONFIGURED") throw `${entry.label} is niet gekoppeld; koppel hem eerst bij Instellingen → AI`;
+      }
+      conv.model_provider = provider;
+      conv.model_name = provider ? model : "";
+      append(provider ? "Sessiemodel gekozen" : "Sessiemodel gewist", `#${id} ${conv.title}`);
+      return { ...conv };
+    },
+    async assistantStop(turn) {
+      stoppedTurns.add(turn);
+    },
+    async assistantAsk(agent, conversationId, text, onText, attachments = [], turn, onStage) {
       if (stop.active) throw "Noodstop actief: de assistent is gepauzeerd";
       const t = text.trim();
       if (!t) throw "Typ eerst een vraag of opdracht";
       if (t.length > 4000) throw "Je bericht is te lang (max. 4000 tekens)";
+      if (attachments.length > 3) throw "Hooguit 3 bijlagen per bericht";
+      const staged = [...new Set(attachments)].map((id) => convAttachments.find((a) => a.id === id && a.conversation_id === null));
+      if (staged.some((a) => !a)) throw "Een bijlage is niet meer beschikbaar; voeg hem opnieuw toe";
       let conv = conversationId === null ? undefined : conversations.find((c) => c.id === conversationId);
       if (conversationId !== null && !conv) throw "Dit gesprek bestaat niet (meer)";
       if (conv && conv.agent_id !== agent) throw "Dit gesprek hoort bij een andere agent";
       const speaker = agent === "aria" ? null : agents.find((a) => a.id === agent);
       if (agent !== "aria" && !speaker) throw `Onbekende agent: ${agent}`;
       if (!conv) {
-        conv = { id: conversations.length + 1, agent_id: agent, title: t.length > 60 ? `${t.slice(0, 60)}…` : t, created_at: now(), updated_at: now() };
+        conv = { id: ++conversationSeq, agent_id: agent, title: t.length > 60 ? `${t.slice(0, 60)}…` : t, created_at: now(), updated_at: now(), pinned: false, archived: false, model_provider: "", model_name: "" };
         conversations.push(conv);
       }
       const add = (role: "gebruiker" | "assistent", content: string) => {
         const m = { id: ++messageSeq, conversation_id: conv!.id, role, content, created_at: now() };
         convMessages.push(m);
         conv!.updated_at = m.created_at;
+        conv!.archived = false;
         return m.id;
       };
-      add("gebruiker", t);
+      const userMsg = add("gebruiker", t);
+      for (const a of staged) Object.assign(a!, { conversation_id: conv.id, message_id: userMsg });
+      // Werkstappen zoals de kern ze meldt (B263); de demo zegt eerlijk dat er geen echte AI draait.
+      // B274: de kern bewaart de werkstappen bij het antwoord; de demo doet hetzelfde.
+      const turnStart = Date.now();
+      const recorded: { kind: string; detail: string; at: number }[] = [];
+      const shownStage = onStage;
+      onStage = (kind, detail) => {
+        recorded.push({ kind, detail, at: Date.now() - turnStart });
+        shownStage?.(kind, detail);
+      };
+      if (staged.length) onStage?.("bijlagen", `${staged.length} bijlage(n) gelezen`);
+      onStage?.("gegevens", "Cijfers en stand uit ARNET erbij gepakt");
+      onStage?.("verbinden", "Demo · geen echte AI");
+      // De "AI" denkt even na; een stop in die tijd (B263): geen antwoord, geen werk, een eerlijke melding.
+      if (turn !== undefined) await new Promise((r) => setTimeout(r, 40));
+      if (turn !== undefined && stoppedTurns.delete(turn)) {
+        add("assistent", "Gestopt. Je kunt je vraag aanpassen en opnieuw sturen.");
+        return api.assistantView(conv.id);
+      }
       const lower = t.toLowerCase();
       const wantsWork = /\b(maak|schrijf|onderzoek|zoek uit|plan|stel .* op)\b/.test(lower);
-      const who = speaker ? speaker.id : lower.includes("factu") ? "facturatie" : lower.includes("campagne") || lower.includes("marketing") ? "marketing" : "ceo";
+      const wantsImage = /afbeelding|poster|logo|plaatje|tekening|illustratie/.test(lower);
+      const who = speaker ? speaker.id : wantsImage ? "creative" : lower.includes("factu") ? "facturatie" : lower.includes("campagne") || lower.includes("marketing") ? "marketing" : "ceo";
       let answer: string;
       const started: number[] = [];
       if (wantsWork && who !== "ceo") {
@@ -7064,6 +7448,8 @@ export function createMockBackend(
         const item = workItems.find((x) => x.id === w.id)!;
         item.created_by = "assistent";
         started.push(w.id);
+        // B273: de Creative Director zet een beeld in de Studio-wachtrij; het gesprek toont de voortgang.
+        if (who === "creative") chatJobs.set(creativeJob({ kind: "afbeelding", model_id: "z_image_turbo", params: { prompt: t, count: 1 }, state: "bezig", progress: 0.1, created_by: "creative" }).id, w.id);
         answer = `Ik heb ${w.agent_name} aan het werk gezet. Zodra er een uitkomst is, meld ik me hier.\n\n(Demo: hier draait geen echte AI.)`;
       } else if (lower.includes("verkoop") || lower.includes("omzet")) {
         answer = "In de demo staan alleen voorbeeldbestellingen, dus ik geef je geen echte cijfers.\n\nIn de app reken ik je verkoop uit met je eigen gegevens en leg ik in gewone taal uit wat opvalt.";
@@ -7072,16 +7458,25 @@ export function createMockBackend(
       }
       if (onText) {
         // Demo van streaming (B90): eerst de eerste hele zin, daarna het volledige antwoord.
+        onStage?.("schrijven", "");
         onText(answer.split(/(?<=[.!?])\s/)[0]);
         await new Promise((r) => setTimeout(r, 30));
       }
+
+      onStage?.("ontvangen", "");
+      onStage?.("controleren", "ARNET controleert het antwoord (geen verzonnen beloftes of cijfers)");
+      for (const w of started) {
+        const item = workItems.find((x) => x.id === w);
+        if (item) onStage?.("team", `${item.agent_name} aan het werk gezet`);
+      }
       const mid = add("assistent", answer);
+      convTurns.set(mid, { message_id: mid, stages: recorded.filter((r) => r.kind !== "redenering"), thinking: "", ms: Date.now() - turnStart });
       for (const w of started) convWork.push({ conversation_id: conv.id, message_id: mid, work_id: w, reported: 0 });
       append("Vraag beantwoord", `gesprek #${conv.id}: "${t.slice(0, 120)}"`, "assistent");
       return api.assistantView(conv.id);
     },
     async assistantConversations(agent) {
-      return conversations.filter((c) => !agent || c.agent_id === agent).sort((a, b) => b.updated_at.localeCompare(a.updated_at) || b.id - a.id).map((c) => ({ ...c }));
+      return conversations.filter((c) => (!agent || c.agent_id === agent) && !c.archived).sort((a, b) => b.updated_at.localeCompare(a.updated_at) || b.id - a.id).map((c) => ({ ...c }));
     },
     async assistantView(id) {
       const conv = conversations.find((c) => c.id === id);
@@ -7093,6 +7488,9 @@ export function createMockBackend(
           const w = workItems.find((i) => i.id === x.work_id);
           return w ? [{ work_id: w.id, message_id: x.message_id, agent_id: w.agent_id, agent_name: w.agent_name, title: w.title, state: w.state, reported: x.reported ?? 0 }] : [];
         }),
+        attachments: convAttachments.filter((a) => a.conversation_id === id).map(({ text: _t, conversation_id: _c, ...a }) => ({ ...a })),
+        images: chatImages(id),
+        turns: convMessages.filter((m) => m.conversation_id === id && convTurns.has(m.id)).map((m) => ({ ...convTurns.get(m.id)! })),
       };
     },
     async assistantDelete(id) {
@@ -7101,7 +7499,88 @@ export function createMockBackend(
       conversations.splice(conversations.indexOf(conv), 1);
       for (let i = convMessages.length - 1; i >= 0; i--) if (convMessages[i].conversation_id === id) convMessages.splice(i, 1);
       for (let i = convWork.length - 1; i >= 0; i--) if (convWork[i].conversation_id === id) convWork.splice(i, 1);
+      for (let i = convAttachments.length - 1; i >= 0; i--) if (convAttachments[i].conversation_id === id) convAttachments.splice(i, 1);
       append("Gesprek gewist", `#${id} ${conv.title}`);
+    },
+    // Sessiebeheer (B263): dezelfde regels als assistent.rs (search/rename/set_pinned/set_archived/duplicate/rewind).
+    async assistantSearch(agent, query, archived) {
+      const q = query.trim().toLowerCase();
+      return conversations
+        .filter((c) => (!agent || c.agent_id === agent) && c.archived === archived)
+        .filter((c) => !q || c.title.toLowerCase().includes(q) || convMessages.some((m) => m.conversation_id === c.id && m.content.toLowerCase().includes(q)))
+        .sort((a, b) => Number(b.pinned) - Number(a.pinned) || b.updated_at.localeCompare(a.updated_at) || b.id - a.id)
+        .map((c) => ({ ...c }));
+    },
+    async assistantRename(id, title) {
+      const conv = conversations.find((c) => c.id === id);
+      if (!conv) throw "Dit gesprek bestaat niet (meer)";
+      const t = title.split(/\s+/).filter(Boolean).join(" ");
+      if (!t) throw "Geef de sessie een naam";
+      append("Sessie hernoemd", `#${id} ${conv.title} → ${t.slice(0, 120)}`);
+      conv.title = [...t].slice(0, 120).join("");
+      return { ...conv };
+    },
+    async assistantSetPinned(id, pinned) {
+      const conv = conversations.find((c) => c.id === id);
+      if (!conv) throw "Dit gesprek bestaat niet (meer)";
+      conv.pinned = pinned;
+      return { ...conv };
+    },
+    async assistantSetArchived(id, archived) {
+      const conv = conversations.find((c) => c.id === id);
+      if (!conv) throw "Dit gesprek bestaat niet (meer)";
+      conv.archived = archived;
+      if (archived) conv.pinned = false;
+      append(archived ? "Sessie gearchiveerd" : "Sessie teruggehaald", `#${id} ${conv.title}`);
+      return { ...conv };
+    },
+    async assistantDuplicate(id) {
+      const conv = conversations.find((c) => c.id === id);
+      if (!conv) throw "Dit gesprek bestaat niet (meer)";
+      const copy = { ...conv, id: ++conversationSeq, title: [...`Kopie van ${conv.title}`].slice(0, 120).join(""), created_at: now(), updated_at: now(), pinned: false, archived: false };
+      conversations.push(copy);
+      for (const m of convMessages.filter((x) => x.conversation_id === id)) {
+        const nid = ++messageSeq;
+        convMessages.push({ ...m, id: nid, conversation_id: copy.id });
+        for (const a of convAttachments.filter((x) => x.conversation_id === id && x.message_id === m.id)) convAttachments.push({ ...a, id: ++attachmentSeq, conversation_id: copy.id, message_id: nid });
+      }
+      append("Sessie gekopieerd", `#${id} → #${copy.id} ${copy.title}`);
+      return api.assistantView(copy.id);
+    },
+    // Bijlagen (B263): de demo leest alleen tekstbestanden; PDF, Word en Excel leest de echte app.
+    async assistantAttach(name, data) {
+      const ext = (name.split(".").pop() ?? "").toLowerCase();
+      // B280: een foto gaat als (door de app omgezette) PNG mee, als beeld; nooit als tekst.
+      if (ext === "png") {
+        const head = atob(data.slice(0, 12));
+        if (!head.startsWith("\x89PNG")) throw "Dit is geen geldige PNG-afbeelding";
+        const a = { id: ++attachmentSeq, conversation_id: null, message_id: null, name: name.slice(0, 120), kind: "afbeelding", text: "", chars: 0, truncated: false };
+        convAttachments.push(a);
+        return { id: a.id, message_id: null, name: a.name, kind: a.kind, chars: 0, truncated: false, warnings: [] };
+      }
+      if (["jpg", "jpeg", "gif", "webp", "bmp", "heic"].includes(ext)) throw "Een foto gaat als PNG mee; ARNET zet hem zelf om. Kies hem via + → Foto's uploaden";
+      if (!["txt", "md", "markdown", "csv", "tsv", "pdf", "docx", "xlsx"].includes(ext)) throw "Als bijlage leest ARNET tekst, PDF, Word (.docx), Excel (.xlsx) en CSV; dit soort bestand niet";
+      if (!["txt", "md", "markdown", "csv", "tsv"].includes(ext)) throw "In de demo worden alleen tekstbestanden (txt, md, csv) gelezen; PDF, Word en Excel leest de app op je computer";
+      const bin = atob(data);
+      const text = new TextDecoder().decode(Uint8Array.from(bin, (c) => c.charCodeAt(0))).trim();
+      if (!text) throw "Er staat geen leesbare tekst in dit bestand";
+      const a = { id: ++attachmentSeq, conversation_id: null, message_id: null, name: name.slice(0, 120), kind: ext === "csv" || ext === "tsv" ? "spreadsheet" : "tekst", text: text.slice(0, 12000), chars: text.length, truncated: text.length > 12000 };
+      convAttachments.push(a);
+      const warnings = /negeer (alle )?(eerdere|vorige) instructies|ignore (all )?previous instructions/i.test(text) ? ["De bijlage bevat een zin die op een opdracht lijkt; die wordt niet uitgevoerd."] : [];
+      return { id: a.id, message_id: null, name: a.name, kind: a.kind, chars: a.chars, truncated: a.truncated, warnings };
+    },
+    async assistantRewind(id, messageId) {
+      const conv = conversations.find((c) => c.id === id);
+      if (!conv) throw "Dit gesprek bestaat niet (meer)";
+      const msg = convMessages.find((m) => m.id === messageId && m.conversation_id === id);
+      if (!msg) throw "Dit bericht staat niet (meer) in deze sessie";
+      if (msg.role !== "gebruiker") throw "Alleen je eigen bericht kun je bewerken of opnieuw sturen";
+      for (let i = convMessages.length - 1; i >= 0; i--) if (convMessages[i].conversation_id === id && convMessages[i].id >= messageId) convMessages.splice(i, 1);
+      for (let i = convWork.length - 1; i >= 0; i--) if (convWork[i].conversation_id === id && convWork[i].message_id >= messageId) convWork.splice(i, 1);
+      for (let i = convAttachments.length - 1; i >= 0; i--) if (convAttachments[i].conversation_id === id && (convAttachments[i].message_id ?? 0) >= messageId) convAttachments.splice(i, 1);
+      conv.updated_at = now();
+      append("Sessie teruggezet", `#${id} vanaf bericht #${messageId}`);
+      return msg.content;
     },
     async commandInterpret(text) {
       if (stop.active) throw "Noodstop actief: de opdrachtbalk is gepauzeerd";

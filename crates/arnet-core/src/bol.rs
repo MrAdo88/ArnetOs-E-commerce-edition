@@ -76,7 +76,7 @@ pub fn token(login: &str, id: &str, secret: &str) -> Result<String, String> {
         .set("Authorization", &format!("Basic {basic}"))
         .set("Accept", "application/json")
         .send_form(&[("grant_type", "client_credentials")])
-        .map_err(|e| http_err("Inloggen", e))?
+        .map_err(|e| http_err("Inloggen bij bol.com lukt niet", e))?
         .into_json()
         .map_err(|_| "bol.com gaf een onverwacht antwoord bij het inloggen")?;
     let tok = resp["access_token"].as_str().ok_or("bol.com gaf geen toegangssleutel terug")?.to_string();
@@ -140,7 +140,7 @@ impl Bol {
             .set("Authorization", &format!("Bearer {}", self.token))
             .set("Accept", MEDIA)
             .call()
-            .map_err(|e| http_err("Lezen", e))?
+            .map_err(|e| http_err("Ophalen bij bol.com lukt niet", e))?
             .into_json()
             .map_err(|_| "bol.com gaf een onverwacht antwoord".to_string())
     }
@@ -152,7 +152,7 @@ impl Bol {
             .set("Accept", MEDIA)
             .set("Content-Type", MEDIA)
             .send_string(&body.to_string())
-            .map_err(|e| http_err("Aanpassen", e))?;
+            .map_err(|e| http_err("Aanpassen bij bol.com lukt niet", e))?;
         Ok(())
     }
 
@@ -194,7 +194,7 @@ impl Bol {
                 .set("Authorization", &format!("Bearer {}", self.token))
                 .set("Accept", "application/vnd.retailer.v10+json")
                 .call()
-                .map_err(|e| http_err("Bestellingen lezen", e))?
+                .map_err(|e| http_err("Bestellingen ophalen bij bol.com lukt niet", e))?
                 .into_json()
                 .map_err(|_| "bol.com gaf een onverwacht antwoord bij de bestellingen".to_string())?;
             let list = v["orders"].as_array().cloned().unwrap_or_default();

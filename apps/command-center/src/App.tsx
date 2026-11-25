@@ -1,12 +1,13 @@
 import { createContext, useCallback, useContext, useEffect, useMemo, useRef, useState } from "react";
 import { backend as defaultBackend, errorText, type Backend } from "./lib/api";
 import { DEFAULT_WEERGAVE } from "./lib/rules";
-import type { Edition, EmergencyStop, Settings, Weergave } from "./lib/types";
+import type { AriaNews, AriaWeather, Edition, EmergencyStop, Settings, Weergave } from "./lib/types";
 import { allowedPages, groupOf, PAGES, SIMPLE_PAGES, type Page } from "./lib/navigatie";
 import { rememberRecent } from "./lib/recent";
 import { Sidebar } from "./components/Sidebar";
 import { PageErrorBoundary } from "./components/PageErrorBoundary";
 import { Topbar } from "./components/Topbar";
+import { StartupHub } from "./components/studio/StartupHub";
 import { CommandPalette } from "./components/CommandPalette";
 import { RightRail } from "./components/RightRail";
 import { LiveStrip } from "./components/LiveStrip";
@@ -49,6 +50,7 @@ import { Stream } from "./pages/Stream";
 import { Launcher } from "./pages/Launcher";
 import { Projects } from "./pages/Projects";
 import { Workspace } from "./pages/Workspace";
+import { Sessions } from "./pages/Sessions";
 import { Automations } from "./pages/Automations";
 import { Files } from "./pages/Files";
 import { Downloads } from "./pages/Downloads";
@@ -102,6 +104,8 @@ interface AppState {
   /** Eenvoudige of professionele modus (instelling simple_view). */
   setSimple: (simple: boolean) => Promise<void>;
   openSearch: () => void;
+  /** Startscherm (Welcome Hub, B256) openen. */
+  openHub: () => void;
   /** Versie van deze app (null: onbekend). */
   appVersion: string | null;
   /** Rechterbalk op een klein scherm openen (lade) en eventueel een agent kiezen. */
@@ -114,6 +118,29 @@ interface AppState {
   /** Laatste opdracht via askAria; de zichtbare rechterbalk neemt hem één keer over (claimAria). */
   ariaCommand: { text: string; nonce: number } | null;
   claimAria: (nonce: number) => boolean;
+  /** B263: gesproken of getypte vraag van de rechterbalk voor de grote chat op het dashboard. */
+  dashInbox: { text: string; nonce: number; voice?: boolean } | null;
+  sendToDash: (text: string, voice: boolean) => void;
+  /** B280: de microfoonknop in het invoervak bedient het gesprek met ARIA in de balk (één spraakfunctie). */
+  mic: { on: boolean; available: boolean; request: number };
+  requestMic: () => void;
+  reportMic: (state: { on?: boolean; available?: boolean }) => void;
+  /** B283: de sessie die open stond; terug naar de chat = die sessie weer open (niet leeg). */
+  lastSession: number | null;
+  setLastSession: (id: number | null) => void;
+  /** B284: wat ARIA voor je ophaalde (weer, nieuws, zoekresultaten, websites) voor de uitvoer in de balk. */
+  ariaFeed: AriaFeedItem[];
+  pushAriaFeed: (item: Omit<AriaFeedItem, "at">) => void;
+}
+
+export interface AriaFeedItem {
+  kind: "weer" | "nieuws" | "zoeken" | "link";
+  title: string;
+  text: string;
+  url?: string;
+  at: number;
+  weather?: AriaWeather;
+  news?: AriaNews;
 }
 
 const AppContext = createContext<AppState | null>(null);
@@ -122,6 +149,17 @@ export function useApp(): AppState {
   const ctx = useContext(AppContext);
   if (!ctx) throw new Error("useApp buiten App gebruikt");
   return ctx;
+}
+
+/** Startscherm (B256) maar één keer per start van de app, ook als het venster herlaadt. */
+function hubShownThisLaunch(): boolean {
+  try {
+    if (sessionStorage.getItem("arnet.hub") === "1") return true;
+    sessionStorage.setItem("arnet.hub", "1");
+  } catch {
+    // geen opslag: gewoon tonen
+  }
+  return false;
 }
 
 export function App({ backend = defaultBackend }: { backend?: Backend }) {
@@ -135,11 +173,27 @@ export function App({ backend = defaultBackend }: { backend?: Backend }) {
   const [appVersion, setAppVersion] = useState<string | null>(null);
   const [railAgent, setRailAgent] = useState("aria");
   const [ariaCommand, setAriaCommand] = useState<{ text: string; nonce: number } | null>(null);
+  const [dashInbox, setDashInbox] = useState<{ text: string; nonce: number; voice?: boolean } | null>(null);
+  const [mic, setMic] = useState({ on: false, available: false, request: 0 });
+  const [lastSession, setLastSession] = useState<number | null>(null);
+  const [ariaFeed, setAriaFeed] = useState<AriaFeedItem[]>([]);
+  const pushAriaFeed = useCallback(
+    (item: Omit<AriaFeedItem, "at">) => setAriaFeed((f) => [{ ...item, at: Date.now() }, ...f.filter((x) => !(x.kind === item.kind && x.title === item.title))].slice(0, 12)),
+    [],
+  );
+  const requestMic = useCallback(() => setMic((m) => ({ ...m, request: m.request + 1 })), []);
+  const reportMic = useCallback(
+    (state: { on?: boolean; available?: boolean }) =>
+      setMic((m) => ((state.on ?? m.on) === m.on && (state.available ?? m.available) === m.available ? m : { ...m, ...state })),
+    [],
+  );
   const claimed = useRef(0);
   const [pendingApprovals, setPending] = useState<number | null>(null);
   const [edition, setEdition] = useState<Edition | null>(null);
   const [weergave, setW] = useState<Weergave>(DEFAULT_WEERGAVE);
   const [searchOpen, setSearchOpen] = useState(false);
+  const [hubOpen, setHubOpen] = useState(false);
+  const [weergaveLoaded, setWeergaveLoaded] = useState(false);
   // Kleine schermen: de rechterbalk is een lade (B82).
   const [drawerOpen, setDrawerOpen] = useState(false);
   const mainRef = useRef<HTMLElement>(null);
@@ -176,7 +230,8 @@ export function App({ backend = defaultBackend }: { backend?: Backend }) {
     backend
       .weergaveGet()
       .then(setW)
-      .catch(() => setW(DEFAULT_WEERGAVE));
+      .catch(() => setW(DEFAULT_WEERGAVE))
+      .finally(() => setWeergaveLoaded(true));
   }, [backend]);
 
   // Accentkleur van de editie (styles.css, html[data-thema]); onbekende edities en Hybrid: ARNET-standaard
@@ -331,6 +386,7 @@ export function App({ backend = defaultBackend }: { backend?: Backend }) {
     setWeergave,
     setSimple,
     openSearch: () => setSearchOpen(true),
+    openHub: () => setHubOpen(true),
     appVersion,
     openRail: (agentId?: string) => {
       if (agentId) setRailAgent(agentId);
@@ -354,6 +410,15 @@ export function App({ backend = defaultBackend }: { backend?: Backend }) {
       claimed.current = nonce;
       return true;
     },
+    dashInbox,
+    sendToDash: (text: string, voice: boolean) => setDashInbox({ text, nonce: Date.now() + Math.random(), voice }),
+    mic,
+    requestMic,
+    reportMic,
+    lastSession,
+    setLastSession,
+    ariaFeed,
+    pushAriaFeed,
   };
 
   const info = PAGES[page];
@@ -361,6 +426,13 @@ export function App({ backend = defaultBackend }: { backend?: Backend }) {
   const tl = (key: string, fallback: string) => (uiLang === "nl" || !hasKey(key) ? fallback : translate(uiLang, key));
   // Openingswizard (B100): voor een nieuwe gebruiker, of vrijwillig via "Mijn team personaliseren".
   const showWizard = !!settings && (!settings.welcome_done || page === "welkom");
+  // Startscherm (B256): één keer per start van de app, na de openingswizard, als de gebruiker het niet uitzette.
+  const hubChecked = useRef(false);
+  useEffect(() => {
+    if (hubChecked.current || !settings || !weergaveLoaded) return;
+    hubChecked.current = true;
+    if (settings.welcome_done && weergave.startup_hub !== false && !hubShownThisLaunch()) setHubOpen(true);
+  }, [settings, weergave.startup_hub, weergaveLoaded]);
 
   return (
     <AppContext.Provider value={state}>
@@ -392,7 +464,14 @@ export function App({ backend = defaultBackend }: { backend?: Backend }) {
           )}
 
           <div className="content">
-            {showWizard && settings && <Onboarding settings={settings} />}
+            {/* Openingswizard (B100) in een zwevend studiovenster (B256); dezelfde stappen en opslag als voorheen. */}
+            {showWizard && settings && (
+              <div className="studio-backdrop wizard">
+                <div className="studio-modal" role="dialog" aria-modal="true" aria-label="ARNET inrichten">
+                  <Onboarding settings={settings} />
+                </div>
+              </div>
+            )}
             {!showWizard && page !== "dashboard" && (
               <header className="page-head">
                 {group.id !== "settings" && group.id !== "projects" && (
@@ -407,6 +486,7 @@ export function App({ backend = defaultBackend }: { backend?: Backend }) {
               {page === "dashboard" && <Dashboard />}
             {page === "team" && <MyTeam />}
             {page === "workspace" && <Workspace />}
+            {page === "sessies" && <Sessions />}
             {page === "automations" && <Automations />}
             {page === "files" && <Files />}
             {page === "downloads" && <Downloads />}
@@ -467,6 +547,7 @@ export function App({ backend = defaultBackend }: { backend?: Backend }) {
         </div>
       )}
       {searchOpen && <CommandPalette onClose={() => setSearchOpen(false)} />}
+      {hubOpen && !showWizard && <StartupHub onClose={() => setHubOpen(false)} />}
      </I18nProvider>
     </AppContext.Provider>
   );

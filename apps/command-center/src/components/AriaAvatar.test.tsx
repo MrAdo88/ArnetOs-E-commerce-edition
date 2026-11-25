@@ -1,3 +1,4 @@
+import tauriConf from "../../src-tauri/tauri.conf.json";
 import { afterEach, describe, expect, it } from "vitest";
 import { cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import { App } from "../App";
@@ -160,5 +161,19 @@ describe("avatar van ARIA (B108)", () => {
     expect(pickClipForStatus("voltooid", clips)).toBe("klaar_blij");
     expect(pickClipForStatus("wacht", clips)).toBe("rust_houding");
     expect(pickClipForStatus("rust", [])).toBeNull();
+  });
+
+  it("tauri.conf.json CSP laat eigen lokale GLB-bestanden en blob-texturen toe zonder extern internet", () => {
+    const csp = String(tauriConf.app?.security?.csp ?? "");
+    const parts = Object.fromEntries(
+      csp.split(";").map((p) => p.trim()).filter(Boolean).map((p) => {
+        const [k, ...rest] = p.split(/\s+/);
+        return [k, rest.join(" ")];
+      }),
+    );
+    expect(parts["connect-src"]).toContain("'self'");
+    expect(parts["connect-src"]).toContain("blob:");
+    expect(parts["connect-src"]).not.toMatch(/https?:\/\/(?!ipc\.localhost)|\*/);
+    expect(parts["img-src"]).toContain("blob:");
   });
 });

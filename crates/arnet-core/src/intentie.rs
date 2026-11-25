@@ -150,6 +150,10 @@ pub enum Route {
     WieDoetWat,
     /// Een vraag over de eigen gegevens: ARNET rekent het antwoord zelf uit (`opdracht::answer_question`).
     DataVraag { onderwerp: &'static str, periode: &'static str },
+    /// B245: "Is mijn winkel gekoppeld?": de echte stand van Shopify, WooCommerce en bol.com.
+    WinkelStatus,
+    /// B247: "Hoe koppel ik Shopify?": vaste stappen per kanaal ("shopify", "woocommerce", "bol").
+    KoppelHulp { kanaal: &'static str },
     Overig,
 }
 
@@ -175,6 +179,30 @@ pub fn route(text: &str) -> Route {
     if WIE_DOET_WAT.iter().any(|p| t.contains(p)) {
         return Route::WieDoetWat;
     }
+    // B245 (klantsimulatie ARIA-001): statusvragen waarvan het antwoord in ARNET zelf staat.
+    if ["wat wacht op mij", "wat wacht er op mij", "wat moet ik goedkeuren", "what is waiting for me", "what's waiting for me"].iter().any(|p| t.contains(p)) {
+        return Route::DataVraag { onderwerp: "goedkeuringen", periode: "week" };
+    }
+    // B247 (klantsimulatie SHOPIFY-001): uitleg hoe je een winkel koppelt.
+    if ["hoe koppel", "hoe verbind", "hoe sluit ik", "how do i connect", "how to connect", "how do i link"].iter().any(|p| t.contains(p)) {
+        let kanaal = if t.contains("woo") || t.contains("wordpress") {
+            Some("woocommerce")
+        } else if t.contains("bol") {
+            Some("bol")
+        } else if t.contains("shopify") || t.contains("winkel") || t.contains("webshop") || t.contains("store") || t.contains("shop") {
+            Some("shopify")
+        } else {
+            None
+        };
+        if let Some(kanaal) = kanaal {
+            return Route::KoppelHulp { kanaal };
+        }
+    }
+    let shop = ["winkel", "webshop", "shopify", "woocommerce", "bol.com", "store", "shop"].iter().any(|w| t.contains(w));
+    let linked = ["gekoppeld", "verbonden", "aangesloten", "connected", "linked"].iter().any(|w| t.contains(w));
+    if shop && linked && (text.trim_end().ends_with('?') || t.starts_with("is ") || t.starts_with("zijn ") || t.starts_with("are ")) {
+        return Route::WinkelStatus;
+    }
     if STRATEGY_OR_HOWTO.iter().any(|p| t.contains(p))
         || FILE_SEARCH_PREFIX.iter().any(|p| t.starts_with(p))
         || COMPOUND_COMMAND.iter().any(|p| t.contains(p))
@@ -190,6 +218,11 @@ pub fn route(text: &str) -> Route {
         return Route::Overig;
     }
     let has = |list: &[&str]| words.iter().any(|w| list.iter().any(|k| w.starts_with(k)));
+    // B248: "wat is mijn best verkopende product?" (vóór het algemene onderwerp verkoop).
+    if ["best verkop", "bestverkop", "best verkocht", "bestverkocht", "meest verkocht", "bestseller", "best selling", "best-selling", "top product", "topproduct"].iter().any(|p| t.contains(p)) {
+        let periode = if has(&["vandaag", "today"]) { "vandaag" } else if has(&["week"]) { "week" } else { "maand" };
+        return Route::DataVraag { onderwerp: "bestverkocht", periode };
+    }
     let onderwerp = if has(&["factu", "invoice"]) {
         "facturen"
     } else if has(&["verkoop", "verkocht", "omzet", "bestelling", "sales", "revenue", "orders"]) {
@@ -251,6 +284,21 @@ mod tests {
         assert_eq!(route("Staan mijn automatische routines aan?"), DataVraag { onderwerp: "automatiseringen", periode: "week" });
         assert_eq!(route("Hoe staat de voorraadsync ervoor?"), DataVraag { onderwerp: "automatiseringen", periode: "week" });
         assert_eq!(route("Which automations are running?"), DataVraag { onderwerp: "automatiseringen", periode: "week" });
+        // B245: statusvragen uit de klantsimulatie
+        assert_eq!(route("Wat wacht op mij?"), DataVraag { onderwerp: "goedkeuringen", periode: "week" });
+        assert_eq!(route("Welke taken lopen nog?"), DataVraag { onderwerp: "taken", periode: "week" });
+        assert_eq!(route("Is mijn winkel gekoppeld?"), WinkelStatus);
+        assert_eq!(route("Is Shopify connected?"), WinkelStatus);
+        assert_eq!(route("Koppel mijn winkel"), Overig);
+        // B248: best verkopend product is een vraag; het doel "verhoog de verkoop" blijft een opdracht voor de AI
+        assert_eq!(route("Wat is mijn best verkopende product?"), DataVraag { onderwerp: "bestverkocht", periode: "maand" });
+        assert_eq!(route("What are my bestsellers this week?"), DataVraag { onderwerp: "bestverkocht", periode: "week" });
+        assert_eq!(route("Ik wil de verkoop van mijn best verkopende product verhogen"), Overig);
+        // B247: uitleg per kanaal
+        assert_eq!(route("Hoe koppel ik Shopify?"), KoppelHulp { kanaal: "shopify" });
+        assert_eq!(route("hoe koppel ik mijn WooCommerce winkel"), KoppelHulp { kanaal: "woocommerce" });
+        assert_eq!(route("How do I connect bol.com?"), KoppelHulp { kanaal: "bol" });
+        assert_eq!(route("Hoe koppel ik Gmail?"), Overig);
         // Opdrachten, strategievragen, bestandszoekopdrachten en gewone gesprekken gaan zoals voorheen naar de AI
         for t in [
             "Maak een factuur voor Jansen van 50 euro",

@@ -8,7 +8,7 @@ import * as THREE from "three";
 import { createAnimator, seedFor, type AvatarActivity } from "../../lib/avatarAnimator";
 import type { Viseme } from "../../lib/viseme";
 import { createAnimatedModel, type AnimatedModel, type ModelCapabilities } from "../../lib/visual3d/animatedModel";
-import { acquireModel, disposeObject, releaseModel } from "../../lib/visual3d/assets";
+import { acquireModel, releaseModel } from "../../lib/visual3d/assets";
 import { detectGpu } from "../../lib/visual3d/capability";
 import { resolveQuality, type VisualQualityChoice } from "../../lib/visual3d/quality";
 import { useEngine, Visual3DCanvas } from "./Visual3DCanvas";
@@ -70,6 +70,16 @@ const RIM_COLOR: Record<string, string> = {
   gepauzeerd: "#64748b",
   neutraal: "#a78bfa",
 };
+
+/** Ruim alleen de eigen skeleton van een kloon op; gedeelde vormen/texturen worden pas vrijgegeven via releaseModel(). */
+function disposeCloneSkeletons(root: THREE.Object3D) {
+  const seen = new Set<THREE.Skeleton>();
+  root.traverse((o) => {
+    const skinned = o as THREE.SkinnedMesh;
+    if (skinned.isSkinnedMesh && skinned.skeleton) seen.add(skinned.skeleton);
+  });
+  for (const s of seen) s.dispose();
+}
 
 function countTriangles(root: THREE.Object3D): number {
   let tris = 0;
@@ -143,11 +153,12 @@ function AriaScene({
       .then((res) => {
         acquired = true;
         if (!alive) {
-          disposeObject(res.scene);
+          disposeCloneSkeletons(res.scene);
           void releaseModel(url);
           return;
         }
         sceneRoot = res.scene;
+        res.scene.updateMatrixWorld(true);
         const box = new THREE.Box3().setFromObject(res.scene);
         const size = new THREE.Vector3();
         const center = new THREE.Vector3();
@@ -175,7 +186,7 @@ function AriaScene({
       alive = false;
       engine.setMoving("aria-3d", false);
       instance?.dispose();
-      if (sceneRoot) disposeObject(sceneRoot);
+      if (sceneRoot) disposeCloneSkeletons(sceneRoot);
       if (acquired) void releaseModel(url);
     };
   }, [url, engine]);
@@ -235,8 +246,8 @@ function AriaScene({
   });
 
   const height = loaded?.height ?? 0.95;
-  const targetY = framing === "portrait" ? height * 0.34 : 0.0;
-  const distance = framing === "portrait" ? height * 0.68 : height * 1.78;
+  const targetY = framing === "portrait" ? height * 0.32 : 0.0;
+  const distance = framing === "portrait" ? height * 0.54 : height * 1.72;
 
   return (
     <>
@@ -279,9 +290,11 @@ export default function Aria3DModelView({
   const onFail = useCallback((reason: string) => setFailed(reason), []);
 
   if (failed || !quality) {
+    const reason = failed ?? "Geen WebGL2 beschikbaar";
     return (
-      <div className={`aria-3d-stage aria-3d-fallback${className ? ` ${className}` : ""}`} role="img" aria-label={label} title={failed ?? "Geen WebGL2 beschikbaar"}>
+      <div className={`aria-3d-stage aria-3d-fallback${className ? ` ${className}` : ""}`} role="img" aria-label={label} title={reason}>
         <img className="aria-2d5-still" src={`${import.meta.env.BASE_URL}brand/aria-teamleider.webp`} alt={label} draggable={false} />
+        <span className="aria-3d-fallback-note">{reason}</span>
       </div>
     );
   }
@@ -328,7 +341,7 @@ export default function Aria3DModelView({
           quality={quality}
           adaptive={qualityChoice === "auto"}
           motion={animated}
-          camera={{ position: [0, framing === "portrait" ? 0.34 : 0.04, framing === "portrait" ? 0.65 : 1.7], fov: framing === "portrait" ? 32 : 34 }}
+          camera={{ position: [0, framing === "portrait" ? 0.32 : 0.04, framing === "portrait" ? 0.54 : 1.65], fov: framing === "portrait" ? 30 : 34 }}
           label={label}
           onFail={onFail}
           meter={meter}

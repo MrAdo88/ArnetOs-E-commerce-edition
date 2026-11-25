@@ -1,6 +1,9 @@
 //! Gedeelde kern van ARNET OS, gebruikt door het Command Center en de agent-runtime.
 
 pub mod aanbevolen;
+pub mod winkelfeiten;
+#[cfg(test)]
+mod testwinkel;
 pub mod aanvullen;
 pub mod afhankelijkheden;
 pub mod achtergrond;
@@ -60,6 +63,8 @@ pub mod n8n;
 pub mod meta_posts;
 pub mod apps_gebruik;
 pub mod mcp;
+pub mod bediening;
+pub mod computer;
 pub mod desktop_apps;
 pub mod aria_beheer;
 pub mod aria_web;
@@ -76,6 +81,7 @@ pub mod zoeken;
 pub mod proces;
 pub mod modelkeuze;
 pub mod modelregister;
+pub mod werkverslag;
 pub mod werkwijzen;
 pub mod mcp_clients;
 pub mod mcp_oauth;
@@ -91,6 +97,8 @@ pub mod arnet_llm_planner;
 pub mod arnet_llm_catalog;
 pub mod assistent;
 pub mod browser;
+pub mod leerbank;
+pub mod leerbank_versturen;
 pub mod leren;
 pub mod licenties;
 pub mod liveshell;
@@ -109,6 +117,7 @@ pub mod inkoop;
 pub mod klantenservice;
 pub mod marketing;
 pub mod measure;
+pub mod meting;
 pub mod mediatools;
 pub mod notify;
 pub mod offertes;

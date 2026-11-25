@@ -1,0 +1,597 @@
+/* ARNET Studio (B256): een werkplek als een professioneel desktopprogramma (Meshy Desktop, Linear, Blender).
+   Deze laag ligt bovenop styles.css en verandert alleen de vorm: geen functie, geen knop en geen label verdwijnt.
+   - Titelbalk 36 px over de volle breedte; links een vaste zijbalk (250 px), rechts ARIA (280 px), daartussen
+     het werkvlak. Alles schermvullend, zonder losse kaarten met marges eromheen.
+   - Kleuren: koolzwart in lagen; één felle signaalkleur (neongroen, zoals Meshy) alleen voor hoofdknoppen en actieve status.
+   - Randen van 1 px met een dun lichtrandje bovenaan in plaats van zware schaduwen.
+   - Lettertypes zitten in de app zelf (werkt zonder internet): Inter voor tekst, JetBrains Mono voor cijfers.
+   Licht thema: de studio-kleuren gelden alleen voor donker; licht blijft zoals het was. */
+
+/* ---------- Letters: scherp op elk scherm (ook bij 125%/150% schaal op Windows) ---------- */
+html[data-studio] {
+  -webkit-font-smoothing: antialiased;
+  -moz-osx-font-smoothing: grayscale;
+  text-rendering: optimizeLegibility;
+  font-synthesis: none;
+}
+html[data-studio],
+html[data-studio] :root,
+html[data-studio] body {
+  --font-ui: "Inter Variable", Inter, "Segoe UI", "SF Pro Text", system-ui, sans-serif;
+  --font-mono: "JetBrains Mono Variable", "JetBrains Mono", "Geist Mono", ui-monospace, "Cascadia Mono", Consolas, monospace;
+  font-family: var(--font-ui);
+  font-feature-settings: "cv02", "cv03", "cv04", "cv11";
+}
+html[data-studio] .mono,
+html[data-studio] code,
+html[data-studio] pre,
+html[data-studio] kbd,
+html[data-studio] .nw-shell,
+html[data-studio] .kpi-value,
+html[data-studio] .stat-value,
+html[data-studio] .num {
+  font-family: var(--font-mono);
+  font-feature-settings: "zero", "tnum";
+  font-variant-numeric: tabular-nums;
+}
+html[dir="rtl"][data-studio] body { font-family: "Segoe UI", "Noto Sans Arabic", "Geeza Pro", Tahoma, system-ui, sans-serif; }
+
+/* Eén lijndikte voor alle pictogrammen (Lucide). */
+html[data-studio] svg.lucide { stroke-width: 1.5; }
+
+/* ---------- Kleuren (alleen donker) ---------- */
+html[data-studio]:not([data-kleur="licht"]),
+html[data-studio]:not([data-kleur="licht"])[data-thema] {
+  --st-canvas: #090a0c;
+  --st-panel: #111317;
+  --st-raised: #181b20;
+  --st-line: rgba(255, 255, 255, 0.08);
+  --st-line-strong: rgba(255, 255, 255, 0.12);
+  --st-hi: inset 0 1px 0 0 rgba(255, 255, 255, 0.06);
+  /* Neongroen zoals Meshy (founder, 22-11): Meshy Lime #C5F955 uit hun media kit, donkere tekst erop. */
+  --st-signal: #c5f955;
+  --st-signal-rgb: 197, 249, 85;
+  --st-on-signal: #101208;
+
+  --bg: var(--st-canvas);
+  --bg-2: var(--st-canvas);
+  --surface: var(--st-panel);
+  --surface-2: var(--st-raised);
+  --surface-3: #1f232a;
+  --sidebar: var(--st-panel);
+  --border: var(--st-line);
+  --text: #f4f5f7;
+  --muted: #8a8f98;
+  --violet: var(--st-signal);
+  --violet-rgb: var(--st-signal-rgb);
+  --violet-light: #d8fb8e;
+  --on-violet: var(--st-on-signal);
+  --accent-2: var(--st-signal);
+  --link: #d8fb8e;
+  --radius: 6px;
+  --radius-lg: 8px;
+  --shadow: none;
+  --card-bg: var(--st-panel);
+  --glow: none;
+  --center-bg: var(--st-canvas);
+  --pad: 12px;
+  --gap: 10px;
+  font-size: 13px;
+}
+
+html[data-studio]:not([data-kleur="licht"]) body { background: var(--st-canvas); }
+
+/* ---------- Werkplek: titelbalk + drie vaste panelen ---------- */
+html[data-studio] .shell.with-rail {
+  --titlebar: 36px;
+  --left: 250px;
+  --right: 280px;
+  grid-template-columns: var(--left) minmax(0, 1fr) var(--right);
+  grid-template-rows: var(--titlebar) minmax(0, 1fr);
+  column-gap: 0;
+  padding: 0;
+  width: 100%; /* niet 100vw: de app vergroot alles met "Tekstgrootte" (zoom) */
+  background: var(--st-canvas, var(--bg));
+}
+html[data-studio] .shell.with-rail.collapsed { grid-template-columns: 52px minmax(0, 1fr) var(--right); }
+html[data-studio] .shell.with-rail.rail-collapsed { grid-template-columns: var(--left) minmax(0, 1fr); }
+html[data-studio] .shell.with-rail.collapsed.rail-collapsed { grid-template-columns: 52px minmax(0, 1fr); }
+html[data-studio] .shell.with-rail::after { display: none; }
+
+/* Titelbalk */
+html[data-studio] .shell.with-rail > .topbar {
+  height: var(--titlebar);
+  min-height: var(--titlebar);
+  padding: 0 0 0 10px;
+  gap: 8px;
+  background: var(--st-panel, var(--surface));
+  border-bottom: 1px solid var(--st-line, var(--border));
+  box-shadow: var(--st-hi, none);
+  user-select: none;
+  -webkit-user-select: none;
+}
+html[data-os="mac"][data-studio] .shell.with-rail > .topbar { padding-left: 78px; } /* ruimte voor de knoppen van macOS */
+html[data-studio] .topbar .brand { width: auto; gap: 7px; }
+html[data-studio] .topbar .brand svg,
+html[data-studio] .topbar .brand img { width: 18px; height: 18px; }
+html[data-studio] .topbar .brand-name { font-size: 12.5px; font-weight: 650; letter-spacing: 0.4px; }
+html[data-studio] .topbar .brand-ver { font-family: var(--font-mono); font-size: 10.5px; color: var(--muted); }
+html[data-studio] .topbar .cw-chip {
+  height: 24px;
+  padding: 0 10px;
+  font-size: 11.5px;
+  border-radius: 5px;
+  border: 1px solid transparent;
+  background: transparent;
+  color: var(--muted);
+  box-shadow: none;
+}
+html[data-studio] .topbar .cw-chip.on { color: var(--text); background: var(--st-raised, var(--surface-2)); border-color: var(--st-line, var(--border)); }
+html[data-studio] .topbar .search-trigger {
+  height: 24px;
+  max-width: 460px;
+  margin: 0 auto;
+  padding: 0 10px;
+  gap: 7px;
+  border-radius: 5px;
+  font-size: 11.5px;
+  color: var(--muted);
+  background: var(--st-canvas, var(--bg));
+  border: 1px solid var(--st-line, var(--border));
+  box-shadow: none;
+}
+html[data-studio] .topbar .search-trigger svg { width: 14px; height: 14px; }
+html[data-studio] .topbar .search-trigger b { color: var(--text); font-weight: 600; }
+html[data-studio] .topbar-right { gap: 2px; height: 100%; }
+html[data-studio] .topbar .icon-btn {
+  width: 28px;
+  height: 28px;
+  border-radius: 5px;
+  background: transparent;
+  border: 0;
+  box-shadow: none;
+}
+html[data-studio] .topbar .icon-btn:hover,
+html[data-studio] .topbar .icon-btn.on { background: var(--st-raised, var(--surface-2)); }
+html[data-studio] .topbar .icon-btn svg { width: 16px; height: 16px; }
+html[data-studio] .topbar .icon-btn .dot { top: 2px; right: 2px; min-width: 14px; height: 14px; font-size: 9.5px; }
+html[data-studio] .topbar .badge.demo { height: 20px; font-size: 10.5px; padding: 0 7px; border-radius: 4px; }
+
+/* AI-status in de titelbalk */
+.ai-pill { display: inline-flex; align-items: center; gap: 6px; height: 22px; padding: 0 8px; margin-right: 4px; border-radius: 4px; border: 1px solid var(--border); font-size: 10.5px; color: var(--muted); white-space: nowrap; }
+.ai-pill i { width: 6px; height: 6px; border-radius: 50%; background: #5b6170; }
+.ai-pill.aan i { background: var(--st-signal, #c5f955); box-shadow: 0 0 6px rgba(var(--st-signal-rgb, 197, 249, 85), 0.8); }
+.ai-pill.uit i { background: #f59e0b; }
+@media (max-width: 1279px) { .ai-pill .mono { display: none; } }
+
+/* Eigen vensterknoppen (Windows, Linux) */
+.win-ctrls { display: flex; height: 100%; margin-left: 6px; }
+.win-btn { width: 44px; height: 100%; display: grid; place-items: center; background: transparent; border: 0; color: var(--muted); cursor: default; }
+.win-btn:hover { background: rgba(255, 255, 255, 0.06); color: var(--text); }
+.win-btn.close:hover { background: #e81123; color: #fff; }
+
+/* Noodstop blijft altijd zichtbaar en rood, ook compact. */
+html[data-studio] .topbar .emergency-btn,
+html[data-studio] .topbar [aria-label^="Noodstop"] { height: 24px; min-height: 24px; padding: 0 8px; font-size: 11px; border-radius: 5px; }
+
+/* Linker zijpaneel */
+html[data-studio] .shell.with-rail > .sidebar {
+  background: var(--st-panel, var(--sidebar));
+  border-right: 1px solid var(--st-line, var(--border));
+  border-radius: 0;
+  margin: 0;
+  padding: 8px 6px;
+  box-shadow: none;
+  overflow-y: auto;
+}
+html[data-studio] .sidebar .nav-item {
+  min-height: 28px;
+  height: 28px;
+  padding: 0 8px;
+  gap: 8px;
+  border-radius: 5px;
+  font-size: 12px;
+  border: 1px solid transparent;
+}
+html[data-studio] .sidebar .nav-item svg { width: 15px; height: 15px; }
+html[data-studio] .sidebar .nav-item:hover { background: var(--st-raised, var(--surface-2)); }
+html[data-studio] .sidebar .nav-item.active { background: var(--st-raised, var(--surface-2)); border-color: var(--st-line, var(--border)); color: var(--text); box-shadow: var(--st-hi, none); }
+html[data-studio] .sidebar .nav-item.active::before { content: ""; position: absolute; left: -6px; top: 6px; bottom: 6px; width: 2px; border-radius: 2px; background: var(--st-signal, var(--violet)); }
+html[data-studio] .sidebar .nav-item { position: relative; }
+html[data-studio] .sidebar .nav-item.sub { height: 26px; min-height: 26px; font-size: 11.5px; padding-left: 30px; }
+html[data-studio] .sidebar .nav-label { font-size: 10.5px; letter-spacing: 0.6px; text-transform: uppercase; color: var(--muted); padding: 10px 8px 4px; }
+html[data-studio] .sidebar .nav-count { font-family: var(--font-mono); font-size: 10px; }
+
+/* Werkvlak: randloos donker canvas met een fijn puntenraster */
+html[data-studio]:not([data-kleur="licht"]) .shell.with-rail > .main {
+  background-color: var(--st-canvas);
+  background-image: radial-gradient(rgba(255, 255, 255, 0.055) 1px, transparent 1px);
+  background-size: 20px 20px;
+  background-position: -10px -10px;
+}
+html[data-studio] .shell.with-rail > .main {
+  margin: 0;
+  border: 0;
+  border-radius: 0;
+  box-shadow: none;
+  padding-bottom: 72px; /* ruimte voor de zwevende balk onderin */
+}
+html[data-studio] .content { padding: 14px 16px; }
+html[data-studio] .page-head { margin: 0 0 12px; }
+html[data-studio] .page-head h1 { font-size: 17px; font-weight: 620; letter-spacing: -0.1px; }
+html[data-studio] .page-head .crumbs { font-size: 11px; color: var(--muted); }
+
+/* Rechter paneel (ARIA) */
+html[data-studio] .shell.with-rail > .rail {
+  margin: 0;
+  padding: 8px;
+  gap: 8px;
+  border-left: 1px solid var(--st-line, var(--border));
+  border-radius: 0;
+  background: var(--st-panel, var(--sidebar));
+  box-shadow: none;
+}
+
+/* Zwevende HUD-balk onderin het werkvlak (de bestaande dock) */
+html[data-studio] .dock-bar { left: var(--left, 250px); right: var(--right, 280px); bottom: 14px; gap: 10px; }
+html[data-studio] .shell.collapsed ~ .dock-zone .dock-bar,
+html[data-studio] .shell.collapsed .dock-bar { left: 52px; }
+html[data-studio] .shell.rail-collapsed .dock-bar { right: 0; }
+html[data-studio] .dock {
+  padding: 4px;
+  gap: 2px;
+  border-radius: 8px;
+  background: rgba(17, 19, 23, 0.72);
+  border: 1px solid var(--st-line-strong, var(--border));
+  box-shadow: var(--st-hi, none), 0 8px 24px rgba(0, 0, 0, 0.35);
+  backdrop-filter: blur(12px);
+  -webkit-backdrop-filter: blur(12px);
+}
+html[data-studio] .dock button,
+html[data-studio] .dock a {
+  min-height: 30px;
+  height: 30px;
+  padding: 0 10px;
+  font-size: 11.5px;
+  border-radius: 5px;
+  flex-direction: row;
+  gap: 6px;
+}
+html[data-studio] .dock svg { width: 15px; height: 15px; }
+
+/* ---------- Bedieningselementen: compact als een desktopprogramma ---------- */
+html[data-studio] .btn {
+  min-height: 28px;
+  height: auto;
+  padding: 4px 11px;
+  font-size: 12px;
+  font-weight: 550;
+  border-radius: 5px;
+  border: 1px solid var(--st-line-strong, var(--border));
+  background: var(--st-raised, var(--surface-2));
+  box-shadow: var(--st-hi, none);
+}
+html[data-studio] .btn:hover { border-color: rgba(255, 255, 255, 0.2); }
+html[data-studio] .btn.primary {
+  background: var(--st-signal, var(--violet));
+  color: var(--st-on-signal, var(--on-violet));
+  border-color: transparent;
+  box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.25);
+}
+html[data-studio] .btn.primary:hover { filter: brightness(1.08); }
+html[data-studio] .btn.ghost { background: transparent; box-shadow: none; }
+html[data-studio] .btn.small { min-height: 24px; padding: 2px 8px; font-size: 11.5px; }
+html[data-studio] .btn svg { width: 15px; height: 15px; }
+
+html[data-studio] input[type="text"],
+html[data-studio] input[type="password"],
+html[data-studio] input[type="number"],
+html[data-studio] input[type="date"],
+html[data-studio] input[type="email"],
+html[data-studio] input[type="search"],
+html[data-studio] input[type="url"],
+html[data-studio] input:not([type]),
+html[data-studio] select,
+html[data-studio] textarea {
+  min-height: 30px;
+  padding: 5px 9px;
+  font-size: 12.5px;
+  border-radius: 5px;
+  border: 1px solid var(--st-line-strong, var(--border));
+  background: var(--st-canvas, var(--bg));
+  box-shadow: none;
+}
+html[data-studio] input:focus-visible,
+html[data-studio] select:focus-visible,
+html[data-studio] textarea:focus-visible {
+  outline: 1px solid var(--st-signal, var(--violet));
+  outline-offset: 0;
+  border-color: transparent;
+}
+html[data-studio] input[type="range"] { accent-color: var(--st-signal, var(--violet)); height: 4px; }
+html[data-studio] input[type="checkbox"] { accent-color: var(--st-signal, var(--violet)); }
+
+/* Kaarten worden vlakke panelen: 1px rand, dun lichtrandje bovenaan, geen schaduw. */
+html[data-studio] .card {
+  background: var(--st-panel, var(--surface));
+  border: 1px solid var(--st-line, var(--border));
+  border-radius: 6px;
+  box-shadow: var(--st-hi, none);
+  padding: 12px 14px;
+}
+html[data-studio] .card h2,
+html[data-studio] .card h3 { font-size: 13px; font-weight: 620; }
+html[data-studio] .muted,
+html[data-studio] .small-text { font-size: 12px; }
+html[data-studio] .card-label { font-size: 10.5px; letter-spacing: 0.6px; text-transform: uppercase; color: var(--muted); }
+
+/* Gesegmenteerde knoppen (Instellingen) */
+html[data-studio] .seg { border-radius: 5px; padding: 2px; gap: 2px; background: var(--st-canvas, var(--bg)); border: 1px solid var(--st-line, var(--border)); }
+html[data-studio] .seg button { min-height: 24px; padding: 2px 9px; font-size: 11.5px; border-radius: 4px; }
+html[data-studio] .seg button[aria-pressed="true"] { background: var(--st-raised, var(--surface-2)); color: var(--text); box-shadow: var(--st-hi, none); border: 1px solid var(--st-line-strong, var(--border)); }
+
+/* Dialogen en zwevende vensters */
+html[data-studio] .dialog,
+html[data-studio] .studio-modal {
+  background: rgba(17, 19, 23, 0.86);
+  border: 1px solid var(--st-line-strong, rgba(255, 255, 255, 0.12));
+  border-radius: 10px;
+  box-shadow: var(--st-hi, none), 0 24px 64px rgba(0, 0, 0, 0.5);
+  backdrop-filter: blur(16px);
+  -webkit-backdrop-filter: blur(16px);
+}
+
+/* Rustige schuifbalken */
+html[data-studio] ::-webkit-scrollbar { width: 10px; height: 10px; }
+html[data-studio] ::-webkit-scrollbar-thumb { background: rgba(255, 255, 255, 0.09); border: 3px solid transparent; background-clip: padding-box; border-radius: 10px; }
+html[data-studio] ::-webkit-scrollbar-thumb:hover { background-color: rgba(255, 255, 255, 0.16); }
+html[data-studio] ::-webkit-scrollbar-track { background: transparent; }
+
+/* ---------- Startscherm (Welcome Hub) en openingswizard ---------- */
+.studio-backdrop {
+  position: fixed;
+  inset: 0;
+  z-index: 80;
+  display: grid;
+  place-items: center;
+  padding: 24px;
+  background: rgba(5, 6, 8, 0.55);
+  backdrop-filter: blur(16px);
+  -webkit-backdrop-filter: blur(16px);
+}
+.studio-modal:focus { outline: none; }
+.studio-modal {
+  color: var(--text);
+  background: rgba(17, 19, 23, 0.9);
+  border: 1px solid rgba(255, 255, 255, 0.12);
+  border-radius: 10px;
+  box-shadow: inset 0 1px 0 0 rgba(255, 255, 255, 0.06), 0 24px 64px rgba(0, 0, 0, 0.5);
+  outline: none;
+  max-height: calc(100vh - 48px);
+  display: flex;
+  flex-direction: column;
+  overflow: hidden;
+}
+.studio-modal.hub { width: min(820px, 100%); }
+.studio-label { margin: 14px 0 6px; font-size: 10.5px; font-weight: 600; letter-spacing: 0.7px; text-transform: uppercase; color: var(--muted, #8a8f98); }
+.studio-label:first-child { margin-top: 0; }
+.studio-icon-btn { width: 28px; height: 28px; display: grid; place-items: center; border-radius: 5px; border: 0; background: transparent; color: var(--muted, #8a8f98); cursor: pointer; }
+.studio-icon-btn:hover { background: rgba(255, 255, 255, 0.06); color: var(--text); }
+.studio-btn { height: 30px; padding: 0 14px; border-radius: 5px; font: inherit; font-size: 12px; font-weight: 600; border: 1px solid rgba(255, 255, 255, 0.12); background: #181b20; color: var(--text); cursor: pointer; box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.06); }
+.studio-btn.primary { background: var(--st-signal, #c5f955); color: var(--st-on-signal, #101208); border-color: transparent; box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.25); }
+.studio-btn.primary:hover { filter: brightness(1.08); }
+
+.hub-head { display: flex; align-items: center; justify-content: space-between; gap: 10px; padding: 10px 12px 10px 16px; border-bottom: 1px solid rgba(255, 255, 255, 0.08); }
+.hub-head > div { display: flex; flex-direction: column; gap: 1px; }
+.hub-head b { font-size: 14px; font-weight: 620; }
+.hub-head .mono { font-size: 11px; color: var(--muted, #8a8f98); }
+.hub-body { display: grid; grid-template-columns: 1fr 1.15fr; min-height: 0; overflow: hidden; }
+.hub-col { padding: 14px 16px; overflow-y: auto; min-height: 0; }
+.hub-col.feed { border-left: 1px solid rgba(255, 255, 255, 0.08); background: rgba(9, 10, 12, 0.45); }
+.hub-actions { display: grid; gap: 4px; }
+.hub-action { display: flex; align-items: center; gap: 9px; height: 32px; padding: 0 10px; border-radius: 5px; border: 1px solid rgba(255, 255, 255, 0.08); background: #181b20; color: var(--text); font: inherit; font-size: 12px; text-align: left; cursor: pointer; box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.05); }
+.hub-action:hover { border-color: rgba(255, 255, 255, 0.18); }
+.hub-action.primary { border-color: rgba(var(--st-signal-rgb, 197, 249, 85), 0.45); color: #f6ffe3; background: rgba(var(--st-signal-rgb, 197, 249, 85), 0.1); }
+.hub-action.primary svg { color: var(--st-signal, #c5f955); }
+.hub-list { list-style: none; margin: 0; padding: 0; display: grid; gap: 1px; }
+.hub-list button { width: 100%; display: flex; align-items: center; gap: 8px; height: 28px; padding: 0 8px; border-radius: 5px; border: 0; background: transparent; color: var(--text); font: inherit; font-size: 12px; text-align: left; cursor: pointer; }
+.hub-list button:hover { background: #181b20; }
+.hub-list svg { color: var(--muted, #8a8f98); flex: none; }
+.hub-time { margin-left: auto; font-size: 10.5px; color: var(--muted, #8a8f98); white-space: nowrap; }
+.hub-tag { font-family: var(--font-mono, monospace); font-size: 10px; padding: 1px 5px; border-radius: 3px; border: 1px solid rgba(255, 255, 255, 0.12); color: var(--muted, #8a8f98); }
+.hub-empty { padding: 6px 8px; font-size: 12px; color: var(--muted, #8a8f98); }
+.hub-ellipsis { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; min-width: 0; }
+.hub-feed { list-style: none; margin: 0; padding: 0; display: grid; gap: 0; }
+.hub-feed li { display: grid; grid-template-columns: 58px 1fr; gap: 8px; padding: 6px 2px; border-bottom: 1px solid rgba(255, 255, 255, 0.05); font-size: 12px; line-height: 1.45; }
+.hub-feed li.hub-empty { display: block; border: 0; }
+.hub-feed .hub-time { margin: 0; padding-top: 1px; }
+.hub-news { list-style: none; margin: 0; padding: 0; display: grid; gap: 6px; font-size: 12px; color: var(--muted, #8a8f98); }
+.hub-news .hub-tag { color: var(--st-signal, #c5f955); border-color: rgba(var(--st-signal-rgb, 197, 249, 85), 0.35); margin-right: 4px; }
+.hub-foot { display: flex; align-items: center; justify-content: space-between; gap: 12px; padding: 10px 16px; border-top: 1px solid rgba(255, 255, 255, 0.08); }
+
+/* Kleine schakelaar */
+.studio-toggle { display: inline-flex; align-items: center; gap: 8px; font-size: 12px; color: var(--muted, #8a8f98); cursor: pointer; }
+.studio-toggle input { position: absolute; opacity: 0; width: 1px; height: 1px; }
+.studio-toggle span { width: 26px; height: 14px; border-radius: 999px; background: #2a2e36; border: 1px solid rgba(255, 255, 255, 0.1); position: relative; transition: background 0.15s; flex: none; }
+.studio-toggle span::after { content: ""; position: absolute; top: 1px; left: 1px; width: 10px; height: 10px; border-radius: 50%; background: #c9ccd3; transition: transform 0.15s; }
+.studio-toggle input:checked + span { background: var(--st-signal, #c5f955); }
+.studio-toggle input:checked + span::after { transform: translateX(12px); background: #101208; }
+.studio-toggle input:focus-visible + span { outline: 1px solid var(--st-signal, #c5f955); outline-offset: 2px; }
+
+/* Openingswizard (eerste keer) in een zwevend studiovenster */
+.studio-backdrop.wizard .studio-modal { width: min(880px, 100%); }
+.studio-backdrop.wizard .studio-modal > .onb,
+.studio-backdrop.wizard .studio-modal > * { overflow-y: auto; }
+
+@media (max-width: 760px) {
+  .hub-body { grid-template-columns: 1fr; overflow-y: auto; }
+  .hub-col.feed { border-left: 0; border-top: 1px solid rgba(255, 255, 255, 0.08); }
+}
+@media (prefers-reduced-motion: reduce) {
+  .studio-toggle span, .studio-toggle span::after { transition: none; }
+}
+
+/* ---------- Eén signaalkleur ook voor de oudere accentlaag (--act) ---------- */
+html[data-studio]:not([data-kleur="licht"]) {
+  --act: var(--st-signal);
+  --act-rgb: var(--st-signal-rgb);
+  --act-ink: var(--st-on-signal);
+  --act-2: var(--st-signal);
+}
+html[data-studio]:not([data-kleur="licht"]) .btn:not(.primary):not(.ghost):not(.stop):not(.resume):not(.danger):not(:disabled) {
+  background: var(--st-raised);
+  border-color: var(--st-line-strong);
+  color: var(--text);
+}
+html[data-studio]:not([data-kleur="licht"]) .btn:not(.primary):not(.ghost):not(.stop):not(.resume):not(.danger):not(:disabled):hover {
+  border-color: rgba(255, 255, 255, 0.22);
+  background: #1d2026;
+}
+
+/* ---------- Werkvlak: vlakke panelen in plaats van blauwe vlakken ---------- */
+html[data-studio]:not([data-kleur="licht"]) .live-strip {
+  margin: 0;
+  border-radius: 0;
+  border: 0;
+  border-bottom: 1px solid var(--st-line);
+  background: rgba(17, 19, 23, 0.82);
+  backdrop-filter: blur(12px);
+  -webkit-backdrop-filter: blur(12px);
+  padding: 2px 8px;
+}
+html[data-studio] .ls-item { font-family: var(--font-mono); font-size: 11px; font-weight: 500; padding: 4px 7px; }
+html[data-studio]:not([data-kleur="licht"]) .nw {
+  border: 1px solid var(--st-line);
+  border-radius: 6px;
+  background: radial-gradient(90% 80% at 55% 50%, #0e1116 0%, var(--st-canvas) 70%);
+  box-shadow: var(--st-hi);
+  color: var(--text);
+}
+html[data-studio] .nw-head h3 { font-size: 13px; font-weight: 620; }
+html[data-studio] .nw-btns button { height: 26px; padding: 0 8px; font-size: 11.5px; border-radius: 5px; border-color: var(--st-line-strong, var(--border)); background: var(--st-raised, var(--surface-2)); color: var(--text); }
+html[data-studio] .greeting h1 { font-size: 20px; font-weight: 620; letter-spacing: -0.2px; }
+html[data-studio] .greeting .wave { font-size: 20px; }
+html[data-studio]:not([data-kleur="licht"]) .main.is-dashboard .hero,
+html[data-studio]:not([data-kleur="licht"]) .main.is-dashboard .hero-top { background: none; box-shadow: none; }
+
+/* ---------- Rechter paneel: ARIA compact op 280 px ---------- */
+html[data-studio]:not([data-kleur="licht"]) .shell.with-rail > .rail,
+html[data-studio]:not([data-kleur="licht"]) .rail.drawer { background: var(--st-panel); border-radius: 0; border: 0; border-left: 1px solid var(--st-line); }
+html[data-studio] .shell.with-rail > .rail { padding: 0; gap: 0; }
+html[data-studio] .rail-tabs { padding: 4px 6px; gap: 2px; min-height: 36px; }
+html[data-studio] .rail-tab { padding: 4px 8px; gap: 5px; font-size: 11.5px; border-radius: 5px; color: var(--muted); }
+html[data-studio] .rail-tab svg { width: 15px; height: 15px; }
+html[data-studio] .rail-tab.on { background: var(--st-raised, var(--surface-2)); color: var(--text); box-shadow: var(--st-hi, none); border: 1px solid var(--st-line-strong, var(--border)); font-weight: 600; }
+html[data-studio] .rail-tab-n { top: -3px; right: -3px; min-width: 14px; height: 14px; font-size: 9.5px; }
+html[data-studio] .rail-tabs .icon-btn { width: 26px; height: 26px; }
+
+html[data-studio]:not([data-kleur="licht"]) .rail-profile { background: radial-gradient(80% 90% at 70% 40%, #14223f, var(--st-panel)); border-bottom: 1px solid var(--st-line); }
+html[data-studio] .rail-profile { height: 228px; }
+html[data-studio] .rail-profile .rail-portrait { right: 0; height: 228px; }
+html[data-studio] .rail-id { left: 10px; top: 10px; z-index: 2; text-shadow: 0 1px 10px rgba(9, 10, 12, 0.9); }
+html[data-studio] .rail-id b { font-size: 17px; font-weight: 650; }
+html[data-studio] .rail-id small { font-size: 11px; }
+html[data-studio] .rail-online { margin-top: 6px; padding: 1px 8px; font-size: 10.5px; border-radius: 4px; max-width: 150px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+/* De vier knoppen (Stem, Uiterlijk, Modellen, Instellingen) als een rij pictogrammen linksonder. */
+html[data-studio] .rail-ctrls { top: auto; bottom: 8px; left: 8px; right: auto; flex-direction: row; gap: 4px; z-index: 2; }
+html[data-studio] .rail-ctrls button { width: 28px; height: 28px; padding: 0; justify-content: center; font-size: 0; gap: 0; border-radius: 5px; background: rgba(17, 19, 23, 0.82); border: 1px solid var(--st-line-strong, var(--border)); }
+html[data-studio] .rail-ctrls button svg { width: 15px; height: 15px; }
+html[data-studio] .rail-pop { right: 8px; left: 8px; top: auto; bottom: 42px; width: auto; border-radius: 6px; border-color: var(--st-line-strong, var(--border)); background: var(--st-panel, #111317); }
+/* ARIA 2.5D en 3D duidelijk en groot rechts in de kop van de rechterbalk. */
+html[data-studio] .rail-profile { --aria-w: 168px; }
+html[data-studio] .rail-aria-slot { right: 0 !important; z-index: 1; }
+html[data-studio] .rail-aria-slot .aria-3d-stage { width: 196px; height: 100%; }
+
+html[data-studio] .rail-voice { padding: 0 8px; }
+html[data-studio] .rail-voice .kitt-house { margin-top: 8px; height: 34px; border-radius: 6px; box-shadow: none; border-color: var(--st-line-strong, var(--border)); }
+html[data-studio] .rail-voice-state { font-size: 11px; }
+html[data-studio] .quick-actions { grid-template-columns: repeat(5, minmax(0, 1fr)); gap: 4px; margin: 6px 0 8px; }
+html[data-studio] .qa { height: 44px; gap: 2px; border-radius: 5px; font-size: 10px; font-weight: 550; background: var(--st-raised, var(--surface-2)); border: 1px solid var(--st-line, var(--border)); box-shadow: var(--st-hi, none); color: var(--text); }
+html[data-studio] .qa span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; max-width: 100%; padding: 0 2px; }
+html[data-studio] .qa svg { width: 16px; height: 16px; color: var(--muted); }
+html[data-studio] .qa:hover { box-shadow: none; border-color: rgba(255, 255, 255, 0.2); background: #1d2026; }
+html[data-studio] .qa.on { box-shadow: none; border-color: var(--st-signal, var(--violet)); }
+html[data-studio] .qa.ptt svg { color: #ff6b81; }
+html[data-studio] .rail-chat { padding: 6px 8px 8px !important; }
+html[data-studio] .rail-chat .chip,
+html[data-studio] .rail-chat .suggestion,
+html[data-studio] .rail-chat button.sugg { font-size: 11.5px; }
+
+/* ---------- Zwevende balk onderin: knop "Snelle Opdrachten" en robotje ---------- */
+html[data-studio]:not([data-kleur="licht"]) .snel { background: var(--st-signal); color: var(--st-on-signal); box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.25); }
+html[data-studio] .snel { height: 30px; padding: 0 12px; font-size: 12px; border-radius: 6px; }
+html[data-studio]:not([data-kleur="licht"]) .dk.on { background: var(--st-raised); color: var(--text); box-shadow: var(--st-hi); border: 1px solid var(--st-line-strong); }
+html[data-studio]:not([data-kleur="licht"]) .dk.on svg { color: var(--st-signal); }
+html[data-studio] .mascot { display: none; } /* het robotje past niet bij een rustige werkplek; de tip van ARIA staat ook rechts */
+
+/* ---------- Linker paneel: werkruimtes onderaan compact ---------- */
+html[data-studio] .sidebar .ws-card,
+html[data-studio] .sidebar .workspaces { border-radius: 6px; padding: 8px; }
+
+/* Dashboard: geen aardbol-achtergrond en blauwe gloed achter de begroeting; vlakke tegels. */
+html[data-studio]:not([data-kleur="licht"]) .nw.with-top::before { display: none; }
+html[data-studio] .cw-hero h1, html[data-studio] .nw-top h1 { font-size: 20px; font-weight: 620; }
+html[data-studio] .cw-tiles { gap: 4px; }
+html[data-studio] .cw-tile { height: 52px; flex-direction: row; gap: 7px; border-radius: 6px; font-size: 11.5px; font-weight: 550; padding: 0 6px; background: var(--st-panel, var(--surface)); border-color: var(--st-line, var(--border)); box-shadow: var(--st-hi, none); min-width: 0; overflow: hidden; }
+html[data-studio] .cw-tile span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; min-width: 0; }
+html[data-studio] .cw-tile svg { width: 16px; height: 16px; flex: none; }
+html[data-studio] .cw-tile-icon { filter: none; }
+html[data-studio] .cw-tile:hover { transform: none; box-shadow: none; border-color: rgba(255, 255, 255, 0.2); }
+
+/* ---------- Inklapbare blokken (Instellingen, Webshop…) als accordeons van een desktopprogramma ---------- */
+html[data-studio] .settings-sec,
+html[data-studio] details.fold {
+  border-radius: 6px;
+  border: 1px solid var(--st-line, var(--border));
+  background: var(--st-panel, var(--surface));
+  box-shadow: var(--st-hi, none);
+  margin-bottom: 6px;
+}
+html[data-studio] .settings-sum { min-height: 34px; padding: 0 12px; }
+html[data-studio] .settings-sum b { font-size: 12.5px; font-weight: 600; }
+html[data-studio] .settings-chev,
+html[data-studio] .fold-chev { width: 15px; height: 15px; }
+html[data-studio] .settings-body { padding: 4px 12px 12px; }
+html[data-studio] details.fold > .fold-sum { min-height: 34px; }
+html[data-studio] details.fold > .fold-sum > h2 { font-size: 12.5px; font-weight: 600; }
+html[data-studio] .settings-body h2,
+html[data-studio] .card > h2 { font-size: 13px; }
+/* Waarden rechts uitgelijnd in een vaste-breedte letter (schuifregelaars, cijfers). */
+html[data-studio] output,
+html[data-studio] .value,
+html[data-studio] .range-value { font-family: var(--font-mono); font-size: 11.5px; font-variant-numeric: tabular-nums; text-align: right; }
+html[data-studio] .main { padding-bottom: 72px; }
+
+/* Werkruimtes in de zijbalk: compacte lijst */
+html[data-studio]:not([data-kleur="licht"]) .ws-box { background: transparent; border: 0; border-top: 1px solid var(--st-line); border-radius: 0; box-shadow: none; }
+html[data-studio] .ws-box { padding: 8px 2px; margin: 4px 0 0; }
+html[data-studio] .ws-box h4 { margin: 0 6px 4px; font-size: 10.5px; font-weight: 600; letter-spacing: 0.6px; text-transform: uppercase; color: var(--muted); }
+html[data-studio] .ws-item { min-height: 28px; padding: 0 8px; gap: 8px; font-size: 12px; border-radius: 5px; }
+html[data-studio]:not([data-kleur="licht"]) .ws-item.on { background: var(--st-raised); border: 1px solid var(--st-line); box-shadow: var(--st-hi); }
+html[data-studio] .ws-icon { width: 18px; height: 18px; border-radius: 4px; }
+html[data-studio] .ws-icon svg { width: 12px; height: 12px; }
+html[data-studio] .ws-check { width: 14px; height: 14px; color: var(--st-signal, var(--teal)); }
+
+/* ---------- Kleinere vensters: zelfde stappen als voorheen (B82), in studio-maten ---------- */
+/* Tablet/klein venster: zijbalk alleen pictogrammen (52 px), ARIA als lade achter de ARIA-knop. */
+@media (max-width: 1199px) {
+  html[data-studio] .shell.with-rail,
+  html[data-studio] .shell.with-rail.rail-collapsed,
+  html[data-studio] .shell.with-rail.collapsed,
+  html[data-studio] .shell.with-rail.collapsed.rail-collapsed { grid-template-columns: 52px minmax(0, 1fr); }
+  html[data-studio] .sidebar .nav-item { justify-content: center; padding: 0; }
+  html[data-studio] .sidebar .nav-item.active::before { left: -6px; }
+  html[data-studio] .dock-bar { left: 52px; right: 0; }
+  html[data-studio] .ai-pill .mono { display: none; }
+}
+/* Telefoon: één kolom (de zijbalk verdwijnt, de zwevende balk wordt de menubalk onderaan). */
+@media (max-width: 767px) {
+  html[data-studio] .shell.with-rail,
+  html[data-studio] .shell.with-rail.rail-collapsed,
+  html[data-studio] .shell.with-rail.collapsed,
+  html[data-studio] .shell.with-rail.collapsed.rail-collapsed { grid-template-columns: minmax(0, 1fr); }
+  html[data-studio] .dock-bar { left: 0; right: 0; bottom: 0; }
+  html[data-studio] .dock { border-radius: 8px 8px 0 0; }
+  html[data-studio] .ai-pill { display: none; }
+}
+.hub-col { overflow-x: hidden; }

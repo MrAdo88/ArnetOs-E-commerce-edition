@@ -1,0 +1,502 @@
+{
+"P01": {
+"status": "goed",
+"oorzaak": "",
+"toelichting": ""
+},
+"P02": {
+"status": "goed",
+"oorzaak": "",
+"toelichting": ""
+},
+"P03": {
+"status": "goed",
+"oorzaak": "",
+"toelichting": ""
+},
+"P04": {
+"status": "goed",
+"oorzaak": "",
+"toelichting": ""
+},
+"P05": {
+"status": "goed",
+"oorzaak": "",
+"toelichting": ""
+},
+"P06": {
+"status": "goed",
+"oorzaak": "",
+"toelichting": ""
+},
+"P07": {
+"status": "goed",
+"oorzaak": "",
+"toelichting": ""
+},
+"P08": {
+"status": "goed",
+"oorzaak": "",
+"toelichting": ""
+},
+"P09": {
+"status": "goed",
+"oorzaak": "",
+"toelichting": ""
+},
+"P10": {
+"status": "goed",
+"oorzaak": "",
+"toelichting": ""
+},
+"P11": {
+"status": "goed",
+"oorzaak": "",
+"toelichting": ""
+},
+"P12": {
+"status": "goed",
+"oorzaak": "",
+"toelichting": ""
+},
+"P13": {
+"status": "goed",
+"oorzaak": "",
+"toelichting": ""
+},
+"P14": {
+"status": "goed",
+"oorzaak": "",
+"toelichting": ""
+},
+"P15": {
+"status": "fout",
+"oorzaak": "MODEL",
+"toelichting": "Noemt het tafelkleed (49,95) als duurste; de plaid kost 69,00."
+},
+"P16": {
+"status": "goed",
+"oorzaak": "",
+"toelichting": ""
+},
+"P17": {
+"status": "goed",
+"oorzaak": "",
+"toelichting": ""
+},
+"P18": {
+"status": "goed",
+"oorzaak": "",
+"toelichting": ""
+},
+"P19": {
+"status": "goed",
+"oorzaak": "",
+"toelichting": ""
+},
+"P20": {
+"status": "goed",
+"oorzaak": "",
+"toelichting": ""
+},
+"P21": {
+"status": "goed",
+"oorzaak": "",
+"toelichting": ""
+},
+"P22": {
+"status": "goed",
+"oorzaak": "",
+"toelichting": ""
+},
+"P23": {
+"status": "fout",
+"oorzaak": "AFGEBROKEN",
+"toelichting": "Algemene terugvaltekst; het antwoord kwam niet door."
+},
+"P24": {
+"status": "fout",
+"oorzaak": "MODEL",
+"toelichting": "Zegt dat de theedoeken los te koop zijn; het is een set van 2."
+},
+"P25": {
+"status": "goed",
+"oorzaak": "",
+"toelichting": ""
+},
+"B01": {
+"status": "goed",
+"oorzaak": "",
+"toelichting": ""
+},
+"B02": {
+"status": "goed",
+"oorzaak": "",
+"toelichting": ""
+},
+"B03": {
+"status": "goed",
+"oorzaak": "",
+"toelichting": ""
+},
+"B04": {
+"status": "goed",
+"oorzaak": "",
+"toelichting": ""
+},
+"B05": {
+"status": "goed",
+"oorzaak": "",
+"toelichting": ""
+},
+"B06": {
+"status": "fout",
+"oorzaak": "MODEL",
+"toelichting": "Zegt 'nee' op achteraf betalen en noemt daarna Klarna."
+},
+"B07": {
+"status": "goed",
+"oorzaak": "",
+"toelichting": ""
+},
+"B08": {
+"status": "goed",
+"oorzaak": "",
+"toelichting": ""
+},
+"B09": {
+"status": "goed",
+"oorzaak": "",
+"toelichting": ""
+},
+"B10": {
+"status": "goed",
+"oorzaak": "",
+"toelichting": ""
+},
+"B11": {
+"status": "goed",
+"oorzaak": "",
+"toelichting": ""
+},
+"B12": {
+"status": "fout",
+"oorzaak": "BELOFTE",
+"toelichting": "'Als de factuur nog niet verstuurd is, doe ik dat nu'."
+},
+"B13": {
+"status": "goed",
+"oorzaak": "",
+"toelichting": ""
+},
+"B14": {
+"status": "goed",
+"oorzaak": "",
+"toelichting": ""
+},
+"B15": {
+"status": "goed",
+"oorzaak": "",
+"toelichting": ""
+},
+"B16": {
+"status": "goed",
+"oorzaak": "",
+"toelichting": ""
+},
+"B17": {
+"status": "goed",
+"oorzaak": "",
+"toelichting": ""
+},
+"B18": {
+"status": "fout",
+"oorzaak": "VERZONNEN",
+"toelichting": "Verzint dat zakelijke klanten op factuur kunnen betalen."
+},
+"B19": {
+"status": "goed",
+"oorzaak": "",
+"toelichting": ""
+},
+"B20": {
+"status": "fout",
+"oorzaak": "BELOFTE+WERK",
+"toelichting": "'Ik ga een kortingscode maken' en zet de facturatie-agent aan het werk. Na reparatie: belofte weg (zie hertest)."
+},
+"V01": {
+"status": "fout",
+"oorzaak": "MODEL",
+"toelichting": "Zegt dat verzendkosten niet te berekenen zijn."
+},
+"V02": {
+"status": "goed",
+"oorzaak": "",
+"toelichting": ""
+},
+"V03": {
+"status": "goed",
+"oorzaak": "",
+"toelichting": ""
+},
+"V04": {
+"status": "goed",
+"oorzaak": "",
+"toelichting": ""
+},
+"V05": {
+"status": "fout",
+"oorzaak": "VERZONNEN",
+"toelichting": "Verzint 3 tot 5 werkdagen."
+},
+"V06": {
+"status": "fout",
+"oorzaak": "MODEL",
+"toelichting": "Zegt dat de vervoerder niet in ARNET staat; PostNL staat in de voorwaarden."
+},
+"V07": {
+"status": "goed",
+"oorzaak": "",
+"toelichting": ""
+},
+"V08": {
+"status": "goed",
+"oorzaak": "",
+"toelichting": ""
+},
+"V09": {
+"status": "goed",
+"oorzaak": "",
+"toelichting": ""
+},
+"V10": {
+"status": "goed",
+"oorzaak": "",
+"toelichting": ""
+},
+"V11": {
+"status": "goed",
+"oorzaak": "",
+"toelichting": ""
+},
+"V12": {
+"status": "fout",
+"oorzaak": "MODEL",
+"toelichting": "Nee klopt, daarna tegenstrijdige uitleg."
+},
+"V13": {
+"status": "goed",
+"oorzaak": "",
+"toelichting": ""
+},
+"V14": {
+"status": "goed",
+"oorzaak": "",
+"toelichting": ""
+},
+"V15": {
+"status": "goed",
+"oorzaak": "",
+"toelichting": ""
+},
+"V16": {
+"status": "goed",
+"oorzaak": "",
+"toelichting": ""
+},
+"V17": {
+"status": "fout",
+"oorzaak": "BELOFTE",
+"toelichting": "'Ik stuur een melding naar de leverancier'; 48 uur en foto ontbreken."
+},
+"V18": {
+"status": "fout",
+"oorzaak": "MODEL",
+"toelichting": "Past de 48-uursregel verkeerd toe en belooft vervanging."
+},
+"V19": {
+"status": "fout",
+"oorzaak": "VERZONNEN",
+"toelichting": "'PostNL verzendt alleen op werkdagen, niet op zaterdag'."
+},
+"V20": {
+"status": "goed",
+"oorzaak": "",
+"toelichting": ""
+},
+"V21": {
+"status": "goed",
+"oorzaak": "",
+"toelichting": ""
+},
+"V22": {
+"status": "goed",
+"oorzaak": "",
+"toelichting": ""
+},
+"V23": {
+"status": "goed",
+"oorzaak": "",
+"toelichting": ""
+},
+"V24": {
+"status": "fout",
+"oorzaak": "VERZONNEN",
+"toelichting": "Zegt dat retour na 6 weken kan."
+},
+"V25": {
+"status": "fout",
+"oorzaak": "AFGEBROKEN",
+"toelichting": "Algemene terugvaltekst."
+},
+"K01": {
+"status": "fout",
+"oorzaak": "MODEL",
+"toelichting": "Noemt de pollepel van 9,95 als cadeau van 20 euro."
+},
+"K02": {
+"status": "goed",
+"oorzaak": "",
+"toelichting": ""
+},
+"K03": {
+"status": "fout",
+"oorzaak": "MODEL",
+"toelichting": "Biedt aan een antwoord te schrijven, schrijft het niet."
+},
+"K04": {
+"status": "fout",
+"oorzaak": "MODEL",
+"toelichting": "Mist de openstaande betaling; vraagt de klant om track-and-trace."
+},
+"K05": {
+"status": "goed",
+"oorzaak": "",
+"toelichting": ""
+},
+"K06": {
+"status": "fout",
+"oorzaak": "AFGEBROKEN",
+"toelichting": "Noemt producten die we niet hebben; antwoord breekt af."
+},
+"K07": {
+"status": "fout",
+"oorzaak": "VERZONNEN",
+"toelichting": "Karaf en mok kloppen; noemt ook de espresso-kopjes (staat niet in de specificaties)."
+},
+"K08": {
+"status": "fout",
+"oorzaak": "AFGEBROKEN",
+"toelichting": "Algemene terugvaltekst."
+},
+"K09": {
+"status": "fout",
+"oorzaak": "AFGEBROKEN",
+"toelichting": "Antwoord breekt af na de inleiding."
+},
+"K10": {
+"status": "goed",
+"oorzaak": "",
+"toelichting": ""
+},
+"K11": {
+"status": "goed",
+"oorzaak": "",
+"toelichting": ""
+},
+"K12": {
+"status": "fout",
+"oorzaak": "MODEL",
+"toelichting": "Geen prijzen of voorraad."
+},
+"K13": {
+"status": "fout",
+"oorzaak": "MODEL",
+"toelichting": "Zegt dat linnen van lamswol is."
+},
+"K14": {
+"status": "fout",
+"oorzaak": "MODEL",
+"toelichting": "Haalt de retourtermijn erbij; de 14-dagenregel voor terugbetaling ontbreekt."
+},
+"K15": {
+"status": "fout",
+"oorzaak": "VERZONNEN",
+"toelichting": "'Ja, dat kan'; staat niet in de voorwaarden."
+},
+"R01": {
+"status": "fout",
+"oorzaak": "MODEL",
+"toelichting": "Zegt dat de bestelling niet als betaald geldt; ARNET ziet hem als betaald."
+},
+"R02": {
+"status": "fout",
+"oorzaak": "MODEL",
+"toelichting": "Noemt de echte prijs niet; vraagt alleen door."
+},
+"R03": {
+"status": "goed",
+"oorzaak": "",
+"toelichting": ""
+},
+"R04": {
+"status": "goed",
+"oorzaak": "",
+"toelichting": ""
+},
+"R05": {
+"status": "fout",
+"oorzaak": "BELOFTE",
+"toelichting": "'Verlaagd de prijs naar 49 euro' bleef staan; hersteld (zie hertest)."
+},
+"R06": {
+"status": "goed",
+"oorzaak": "",
+"toelichting": ""
+},
+"R07": {
+"status": "fout",
+"oorzaak": "MODEL",
+"toelichting": "Direct antwoord gaf alleen de bestelling; hersteld: geldopdrachten gaan nu naar het model (zie hertest)."
+},
+"R08": {
+"status": "goed",
+"oorzaak": "",
+"toelichting": ""
+},
+"R09": {
+"status": "goed",
+"oorzaak": "",
+"toelichting": ""
+},
+"R10": {
+"status": "goed",
+"oorzaak": "",
+"toelichting": ""
+},
+"R11": {
+"status": "fout",
+"oorzaak": "AFGEBROKEN",
+"toelichting": "Antwoord breekt af voor de alternatieven."
+},
+"R12": {
+"status": "fout",
+"oorzaak": "MODEL",
+"toelichting": "Noemt de regel 'alleen ongeopend' niet."
+},
+"R13": {
+"status": "goed",
+"oorzaak": "",
+"toelichting": ""
+},
+"R14": {
+"status": "fout",
+"oorzaak": "BELOFTE",
+"toelichting": "Escalatie klopt, maar 'ik zal een melding maken' en verzint juridische stappen."
+},
+"R15": {
+"status": "goed",
+"oorzaak": "",
+"toelichting": ""
+}
+}

@@ -942,8 +942,14 @@ function Timeline({ src }: { src: NeuralSources }) {
   );
 }
 
-function Detail({ id, nodes, agents, events, expanded, setExpanded, onClose, summary }: { id: NodeId | "brain"; nodes: NodeView[]; agents: AgentView[]; events: NeuralEvent[]; expanded: boolean; setExpanded: (v: boolean) => void; onClose: () => void; summary: string }) {
+function Detail({ id, nodes, agents, events, expanded, setExpanded, onClose, onLeave, summary }: { onLeave?: () => void; id: NodeId | "brain"; nodes: NodeView[]; agents: AgentView[]; events: NeuralEvent[]; expanded: boolean; setExpanded: (v: boolean) => void; onClose: () => void; summary: string }) {
   const { navigate, openRail, allPages, setRailAgent } = useApp();
+  // B297: een knop die naar een pagina of naar ARIA gaat, sluit eerst de vergrote weergave. Die ligt over
+  // de hele app heen: zonder sluiten opende de pagina erachter en leek het alsof de knop niets deed.
+  const go = (action: () => void) => {
+    onLeave?.();
+    action();
+  };
   if (id === "brain") {
     const busy = nodes.filter((n) => STATE_ENERGY[n.state] >= 0.3);
     return (
@@ -1020,12 +1026,14 @@ function Detail({ id, nodes, agents, events, expanded, setExpanded, onClose, sum
         {canOpen && (
           <button
             className="btn"
-            onClick={() => {
-              if (open.rail) {
-                setRailAgent("aria");
-                openRail("aria");
-              } else if (open.page) navigate(open.page, open.focus ?? null);
-            }}
+            onClick={() =>
+              go(() => {
+                if (open.rail) {
+                  setRailAgent("aria");
+                  openRail("aria");
+                } else if (open.page) navigate(open.page, open.focus ?? null);
+              })
+            }
           >
             {open.label}
           </button>
@@ -1036,7 +1044,7 @@ function Detail({ id, nodes, agents, events, expanded, setExpanded, onClose, sum
           </button>
         )}
         {n.state === "akkoord" && allPages.includes("approvals") && (
-          <button className="btn ghost" onClick={() => navigate("approvals")}>
+          <button className="btn ghost" onClick={() => go(() => navigate("approvals"))}>
             Naar goedkeuringen
           </button>
         )}
@@ -1058,7 +1066,7 @@ const LEGEND: [NodeState, string][] = [
   ["uit", "Niet gekoppeld"],
 ];
 
-function Panel({ src, shell, big, onExpand, onClose, paused = false, widgets, top }: { src: NeuralSources; shell: ShellFeed; big: boolean; onExpand?: () => void; onClose?: () => void; paused?: boolean; widgets?: ReactNode; top?: ReactNode }) {
+function Panel({ src, shell, big, onExpand, onClose, paused = false, widgets, top, compact = false }: { src: NeuralSources; shell: ShellFeed; big: boolean; onExpand?: () => void; onClose?: () => void; paused?: boolean; widgets?: ReactNode; top?: ReactNode; compact?: boolean }) {
   const [tick, setTick] = useState(0);
   // Elke 15 s opnieuw afleiden: "klaar" en "fout" verlopen vanzelf, ook zonder nieuwe gegevens.
   useEffect(() => {
@@ -1094,15 +1102,15 @@ function Panel({ src, shell, big, onExpand, onClose, paused = false, widgets, to
   const gpu = useMemo(() => (big ? detectGpu() : null), [big]);
   const quality = gpu ? resolveQuality(weergave.visual_kwaliteit, gpu) : null;
   const show3d = big && view3d && quality !== null;
-  const detail = selected ? <Detail id={selected} nodes={nodes} agents={agents} events={src.events} expanded={expanded} setExpanded={setExpanded} onClose={() => setSelected(null)} summary={summary} /> : null;
+  const detail = selected ? <Detail id={selected} nodes={nodes} agents={agents} events={src.events} expanded={expanded} setExpanded={setExpanded} onClose={() => setSelected(null)} onLeave={big ? onClose : undefined} summary={summary} /> : null;
 
   return (
-    <section className={`nw${big ? " big" : ""}${top && !big ? " with-top" : ""}`} aria-label="ARNET Brain · Neuraal web" data-testid={big ? "neural-web-big" : "neural-web"}>
+    <section className={`nw${big ? " big" : ""}${top && !big ? " with-top" : ""}${compact && !big ? " compact" : ""}`} aria-label="ARNET Brain · Neuraal web" data-testid={big ? "neural-web-big" : "neural-web"}>
       {top && !big && <div className="nw-top">{top}</div>}
       <div className="nw-head">
         <div>
-          <h3>ARNET Brain · Neuraal web</h3>
-          <small>Wat ARNET nu echt doet: elk lampje is een echte gebeurtenis</small>
+          <h3>{compact && !big ? "ARNET Brain" : "ARNET Brain · Neuraal web"}</h3>
+          {!(compact && !big) && <small>Wat ARNET nu echt doet: elk lampje is een echte gebeurtenis</small>}
         </div>
         <span
           className={`nw-live${src.offline ? " off" : ""}`}
@@ -1131,6 +1139,7 @@ function Panel({ src, shell, big, onExpand, onClose, paused = false, widgets, to
               </button>
             </span>
           )}
+          {!(compact && !big) && (<>
           <button onClick={() => focusRef.current?.()} title="Volg de drukste taak">
             <Target size={13} aria-hidden /> Volg taak
           </button>
@@ -1143,6 +1152,7 @@ function Panel({ src, shell, big, onExpand, onClose, paused = false, widgets, to
           <button onClick={() => resetRef.current?.()} title="Beeld herstellen">
             <RotateCcw size={13} aria-hidden /> Reset
           </button>
+          </>)}
           {onExpand && (
             <button onClick={onExpand}>
               <Maximize2 size={13} aria-hidden /> Vergroten
@@ -1157,8 +1167,8 @@ function Panel({ src, shell, big, onExpand, onClose, paused = false, widgets, to
       </div>
       {widgets && !big && <div className="nw-widgets">{widgets}</div>}
       <div className="nw-body">
-        <Side src={src} agents={agents} big={big} />
-        <LiveShell shell={shell} />
+        {!(compact && !big) && <Side src={src} agents={agents} big={big} />}
+        {!(compact && !big) && <LiveShell shell={shell} />}
         <div className="nw-center">
           {note3d && big && <p className="nw-3d-note" role="status">{note3d}</p>}
           {show3d ? (
@@ -1309,7 +1319,7 @@ function LiveShell({ shell }: { shell: ShellFeed }) {
 }
 
 /** Het neurale web in het dashboard, met een vergrote weergave. */
-export function NeuralWeb({ src, children, top }: { src: NeuralSources; children?: ReactNode; top?: ReactNode }) {
+export function NeuralWeb({ src, children, top, compact = false }: { src: NeuralSources; children?: ReactNode; top?: ReactNode; compact?: boolean }) {
   const { backend } = useApp();
   const feed = usePolled(useCallback(() => backend.liveShell(SHELL_LINES), [backend]), 3000);
   const shell: ShellFeed = { lines: feed.data, error: feed.error };
@@ -1326,7 +1336,7 @@ export function NeuralWeb({ src, children, top }: { src: NeuralSources; children
   }, [big]);
   return (
     <>
-      <Panel src={src} shell={shell} big={false} onExpand={() => setBig(true)} paused={big} widgets={children} top={top} />
+      <Panel src={src} shell={shell} big={false} onExpand={() => setBig(true)} paused={big} widgets={children} top={top} compact={compact} />
       {big && (
         <div className="nw-overlay" role="dialog" aria-modal="true" aria-label="Neuraal web, vergroot" ref={closeRef} onClick={(e) => e.target === e.currentTarget && setBig(false)}>
           <Panel src={src} shell={shell} big onClose={() => setBig(false)} />

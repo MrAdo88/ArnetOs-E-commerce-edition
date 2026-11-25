@@ -31,7 +31,8 @@ import type { Page } from "../lib/navigatie";
 import { greeting } from "../lib/rules";
 import { HomeMore } from "./HomeMore";
 import { DashboardBrowser } from "./DashboardBrowser";
-import { NeuralWeb, useNeuralSources, type NeuralSources } from "../components/NeuralWeb";
+import { useNeuralSources, type NeuralSources } from "../components/NeuralWeb";
+import { Sessions } from "./Sessions";
 import { VoicePerformance } from "../components/VoicePerformance";
 import type { DashboardKpis, Todo } from "../lib/types";
 
@@ -434,7 +435,7 @@ function ActiveAgents({ src }: { src: NeuralSources }) {
           const [label, tone] = STATE_PILL[s];
           return (
             <button key={a.id} className="cw-agent" onClick={() => openRail(a.id)} aria-label={`Gesprek met ${a.name} (${label})`}>
-              <AgentAvatar agentId={a.id} avatarId={a.avatar} status={s} size={44} />
+              <AgentAvatar agentId={a.id} avatarId={a.avatar} status={s} size={128} />
               <b>{a.name}</b>
               <span className={`cw-state ${tone}`}>{label}</span>
             </button>
@@ -505,9 +506,12 @@ export function Home() {
   const { weergave } = useApp();
   return (
     <div className="cw">
-      <NeuralWeb src={src} top={<Hero demo={demo} />}>
+      {/* B263 (founder): de werkplek-chat staat waar het neurale web stond; het web staat nu in de rechterbalk. */}
+      <section className="cw-workspace" aria-label="Werkplek met ARIA">
+        <Hero demo={demo} />
+        <Sessions embedded />
         <Tiles />
-      </NeuralWeb>
+      </section>
       {/* Volledige ARNET Browser direct onder het neurale web (founder, 19-11); verbergen kan via Home aanpassen. */}
       {!weergave.hidden_blocks.includes("browser") && <DashboardBrowser />}
       <div className="cw-body">

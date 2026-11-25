@@ -170,7 +170,10 @@ pub fn default_for(agent: &Agent) -> AgentConfig {
         "ceo" => &[("agents", &["lezen", "uitvoeren"]), ("administratie", &["lezen"]), ("winkel", &["lezen"]), ("apps", &["lezen"])],
         // B204: de Shopify-agent mag wijzigingen klaarzetten; uitvoeren gebeurt pas na goedkeuring of
         // als routine die de gebruiker zelf heeft aangezet (autonomie 3 + routineregel).
-        "shopify" => &[("winkel", &["lezen", "schrijven"]), ("administratie", &["lezen"])],
+        // ARNET-modellen fase 2 (keuze founder, 23-11): ook "apps schrijven", zodat de Shopify-agent zelf een product als
+        // concept kan klaarzetten (`shopify.product_concept`). Dat recht geeft alleen voorstellen die op
+        // goedkeuring wachten (ook `apps.webhook`); er gaat niets naar buiten zonder de gebruiker.
+        "shopify" => &[("winkel", &["lezen", "schrijven"]), ("administratie", &["lezen"]), ("apps", &["schrijven"])],
         "finance" => &[("winkel", &["lezen"]), ("administratie", &["lezen"])],
         "assistent" => &[("berichten", &["extern"]), ("administratie", &["lezen"]), ("apps", &["lezen", "schrijven"])],
         "marketing" => &[("winkel", &["lezen"]), ("web", &["lezen"]), ("berichten", &["schrijven"])],
@@ -862,6 +865,17 @@ fn money_capped(conn: &Connection, b: &Budget) -> Result<bool, String> {
         || global.cents_per_request.is_some() || global.cents_per_day.is_some() || global.cents_per_month.is_some())
 }
 
+thread_local! {
+    /// Leerlogboek (B287): aanbieder en model van de laatste geslaagde AI-aanroep op deze thread. Preciezer
+    /// dan `modelregister::last_choice` (één regel per agent), die bij gelijktijdig werk kan verschuiven.
+    static LAST_CALL: std::cell::RefCell<Option<(String, String)>> = const { std::cell::RefCell::new(None) };
+}
+
+/// De aanbieder en het model van de laatste geslaagde AI-aanroep op deze thread ophalen en wissen.
+pub fn take_last_call() -> Option<(String, String)> {
+    LAST_CALL.with(|c| c.borrow_mut().take())
+}
+
 /// Een taak uitvoeren met de keuzes van de agent. Is daarna geen enkele eigen keuze meer bruikbaar
 /// (niet gekoppeld, sleutel geweigerd, tegoed op, Ollama uit), dan neemt één keer een gekoppelde AI
 /// die wél werkt het over (`modelregister::takeover`, B208 fase 2): gratis altijd, betaald alleen
@@ -876,12 +890,17 @@ pub(crate) fn run_metered_format(
     let Err(error) = &first else {
         // De eigen keuze werkt (weer): een eerdere overname is voorbij.
         crate::modelregister::clear_takeover(conn, agent_id);
-        if let Ok((_, c)) = &first {
+        if let Ok((used, c)) = &first {
             let (provider, reason) = choice_reason(settings, cfg, agent_id, &c.model);
             crate::modelregister::note_choice(conn, agent_id, &provider, &c.model, &reason);
+            LAST_CALL.with(|l| *l.borrow_mut() = Some((used.clone(), c.model.clone())));
         }
         return first;
     };
+    // Zelf gestopt (B263): nooit een andere AI laten overnemen.
+    if error == crate::ai::STOPPED {
+        return first;
+    }
     let Some((alt, label)) = crate::modelregister::takeover(conn, settings, cfg, money_capped(conn, &cfg.budget)?) else { return first };
     let done = run_metered_once(conn, agent_id, settings, endpoints, &alt, system, prompt, retry_pause_ms, kind, json, schema)
         .map_err(|e| format!("{error} Overnemen door {label} lukte ook niet: {e}"))?;
@@ -890,6 +909,7 @@ pub(crate) fn run_metered_format(
     crate::modelregister::note_takeover(conn, agent_id, &own, &label, error);
     let alt_provider = resolve(settings, &alt.model.primary).0.to_string();
     crate::modelregister::note_choice(conn, agent_id, &alt_provider, &done.1.model, &format!("Overgenomen door {label}: de eigen keuze ({own}) werkte niet. {error}"));
+    LAST_CALL.with(|l| *l.borrow_mut() = Some((done.0.clone(), done.1.model.clone())));
     Ok(done)
 }
 
@@ -1077,7 +1097,8 @@ fn auto_model(conn: &Connection, settings: &Settings, cfg: &AgentConfig, agent_i
     let kandidaten: Vec<crate::modelkeuze::Kandidaat> = st.models.iter().map(|m| crate::modelkeuze::Kandidaat { name: m.name.clone(), size_b: crate::modelkeuze::parameters(&m.parameters) }).collect();
     let geladen: Vec<String> = st.loaded.iter().map(|l| l.name.clone()).collect();
     let p50 = crate::modelregister::ollama_latencies(conn).unwrap_or_default();
-    let keuze = crate::modelkeuze::kies_met_statistiek(text, &kandidaten, &geladen, &p50)
+    let rollen = crate::modelkeuze::Rollen { klein: settings.ai_rol_klein.clone(), midden: settings.ai_rol_midden.clone(), groot: settings.ai_rol_groot.clone() };
+    let keuze = crate::modelkeuze::kies_met_rollen_en_statistiek(text, &kandidaten, &geladen, &rollen, &p50)
         .ok_or("Modelkeuze \"auto\": er staat nog geen bruikbaar Ollama-model op deze computer. Download er een bij AI Connect.")?;
     crate::modelkeuze::onthoud(agent_id, &keuze);
     let mut c = cfg.clone();
@@ -1158,6 +1179,7 @@ fn run_with(
         for attempt in 0..=m.max_retries {
             match ai::complete_with_schema(settings, endpoints, &req, schema) {
                 Ok(c) => return Ok((provider.to_string(), c)),
+                Err(e) if e == ai::STOPPED => return Err(e),
                 Err(e) => {
                     let retry = transient(&e) && attempt < m.max_retries;
                     last = e;
@@ -1173,7 +1195,7 @@ fn run_with(
     Err(last)
 }
 
-/// B247 (Harness 2.0): tekst plus echte gemeten kosten, tokens en duur van één AI-aanroep, zodat
+/// B298 (Harness 2.0): tekst plus echte gemeten kosten, tokens en duur van één AI-aanroep, zodat
 /// werkstromen (`werk.rs`) hun eigen totale duur en kosten betrouwbaar kunnen optellen.
 #[derive(Clone, Debug)]
 pub(crate) struct CallMetrics {
@@ -1185,34 +1207,72 @@ pub(crate) struct CallMetrics {
     pub duration_ms: i64,
 }
 
+/// B263 (UAW): zoals `generate_json`, maar met het AI-model dat de gebruiker voor één sessie koos.
+/// Zelfde rechten, budget, kennis en kostenregels als de agent; alleen het hoofdmodel is anders.
+/// Er neemt **nooit** een andere AI over (geen lokaal-eerst, geen reserve, geen overname): wie een model
+/// kiest, krijgt dat model of een eerlijke fout.
+#[allow(clippy::too_many_arguments)]
+pub fn generate_json_with_model(
+    conn: &Connection, settings: &Settings, endpoints: &Endpoints, agent_id: &str, task_system: &str, prompt: &str, choice: &ModelChoice,
+    about: Option<&str>,
+) -> Result<String, String> {
+    let agent = agents::get(conn, agent_id)?;
+    let mut cfg = get(conn, agent_id)?.config;
+    if !cfg.tools.get("ai").is_some_and(|o| o.iter().any(|x| x == "uitvoeren")) {
+        return Err(format!("{} mag geen AI gebruiken (Agents → Instellingen → Rechten)", agent.name));
+    }
+    check_budget(conn, &agent, &cfg.budget)?;
+    cfg.model.primary = choice.clone();
+    cfg.model.local_first = None;
+    cfg.model.fallback = None;
+    let mut system = system_prompt(task_system, &cfg.prompts);
+    let knowledge = crate::leren::context(conn, settings, agent_id, about.unwrap_or(prompt))?;
+    if !knowledge.is_empty() {
+        system = format!("{system}\n\n{knowledge}");
+    }
+    let (provider, c) = run_metered_once(conn, agent_id, settings, endpoints, &cfg, &system, prompt, 1000, "taak", true, None)?;
+    crate::modelregister::note_choice(conn, agent_id, &provider, &c.model, "Gekozen voor deze sessie");
+    // Vaste nacontrole: geen tarief, termijn of bedrag uit het taalmodel zelf bij regels die veranderen.
+    Ok(crate::geheugen::guard_output(about.unwrap_or(prompt), &format!("{system}\n\n{prompt}"), &c.text, true))
+}
+
 /// Tekst laten schrijven door een agent, met zijn eigen model, instructies en budget.
 pub fn generate(conn: &Connection, settings: &Settings, endpoints: &Endpoints, agent_id: &str, task_system: &str, prompt: &str) -> Result<String, String> {
-    generate_with(conn, settings, endpoints, agent_id, task_system, prompt, false, None).map(|m| m.text)
+    generate_with(conn, settings, endpoints, agent_id, task_system, prompt, false, None, None).map(|m| m.text)
 }
 
 /// Zoals `generate`, maar de taak verwacht precies één JSON-object (werkstromen, B79). Waar de dienst
 /// een officiële JSON-modus heeft, wordt die gebruikt; de aanroeper controleert het antwoord altijd zelf.
 pub fn generate_json(conn: &Connection, settings: &Settings, endpoints: &Endpoints, agent_id: &str, task_system: &str, prompt: &str) -> Result<String, String> {
-    generate_with(conn, settings, endpoints, agent_id, task_system, prompt, true, None).map(|m| m.text)
+    generate_with(conn, settings, endpoints, agent_id, task_system, prompt, true, None, None).map(|m| m.text)
 }
 
-/// Zoals `generate_json`, maar geeft waar ondersteund (Ollama en eigen compatibel adres, B252) ook het
+/// Zoals `generate_json`, maar geeft waar ondersteund (Ollama en eigen compatibel adres, B298) ook het
 /// JSON-schema mee, zodat ook compacte lokale modellen gegarandeerd geldige velden en id's teruggeven.
 pub fn generate_json_schema(
     conn: &Connection, settings: &Settings, endpoints: &Endpoints, agent_id: &str, task_system: &str, prompt: &str, schema: &serde_json::Value,
 ) -> Result<String, String> {
-    generate_with(conn, settings, endpoints, agent_id, task_system, prompt, true, Some(schema)).map(|m| m.text)
+    generate_with(conn, settings, endpoints, agent_id, task_system, prompt, true, None, Some(schema)).map(|m| m.text)
 }
 
 pub(crate) fn generate_json_with_metrics(
     conn: &Connection, settings: &Settings, endpoints: &Endpoints, agent_id: &str, task_system: &str, prompt: &str,
 ) -> Result<CallMetrics, String> {
-    generate_with(conn, settings, endpoints, agent_id, task_system, prompt, true, None)
+    generate_with(conn, settings, endpoints, agent_id, task_system, prompt, true, None, None)
+}
+
+/// Zoals `generate_json`, maar de kennis wordt gezocht met `about` (de eigenlijke vraag) in plaats van de
+/// hele opdrachttekst. B285: ARIA's opdracht bevat honderden woorden aan feiten en gesprek; daarmee zocht
+/// de kennisbibliotheek op woorden nooit iets passends en kreeg ARIA de winkelvoorwaarden niet mee.
+pub fn generate_json_about(
+    conn: &Connection, settings: &Settings, endpoints: &Endpoints, agent_id: &str, task_system: &str, prompt: &str, about: &str,
+) -> Result<String, String> {
+    generate_with(conn, settings, endpoints, agent_id, task_system, prompt, true, Some(about), None).map(|m| m.text)
 }
 
 #[allow(clippy::too_many_arguments)]
 fn generate_with(
-    conn: &Connection, settings: &Settings, endpoints: &Endpoints, agent_id: &str, task_system: &str, prompt: &str, json: bool, schema: Option<&serde_json::Value>,
+    conn: &Connection, settings: &Settings, endpoints: &Endpoints, agent_id: &str, task_system: &str, prompt: &str, json: bool, about: Option<&str>, schema: Option<&serde_json::Value>,
 ) -> Result<CallMetrics, String> {
     let agent = agents::get(conn, agent_id)?;
     let cfg = get(conn, agent_id)?.config;
@@ -1222,6 +1282,7 @@ fn generate_with(
     let started = std::time::Instant::now();
     if cfg.model.primary.provider == "arnet_llm" {
         let text = generate_native_task(conn, &Paths::for_user()?, agent_id, task_system, prompt)?;
+        LAST_CALL.with(|l| *l.borrow_mut() = Some(("arnet_llm".into(), cfg.model.primary.model.clone())));
         let duration_ms = i64::try_from(started.elapsed().as_millis()).unwrap_or(i64::MAX);
         return Ok(CallMetrics { text, input_tokens: 0, output_tokens: 0, cost_millicents: Some(0), duration_ms });
     }
@@ -1229,15 +1290,17 @@ fn generate_with(
     // Goedgekeurde kennis van deze agent (en gedeelde kennis) die bij de vraag past, met bron (B62).
     let mut system = system_prompt(task_system, &cfg.prompts);
     // Plus passende stukken uit de Learning Studio als leren aan staat (B68).
-    let knowledge = crate::leren::context(conn, settings, agent_id, prompt)?;
+    let knowledge = crate::leren::context(conn, settings, agent_id, about.unwrap_or(prompt))?;
     if !knowledge.is_empty() {
         system = format!("{system}\n\n{knowledge}");
     }
     let (provider, c) = run_metered_format(conn, agent_id, settings, endpoints, &cfg, &system, prompt, 1000, "taak", json, schema)?;
     let duration_ms = i64::try_from(started.elapsed().as_millis()).unwrap_or(i64::MAX);
     let cost_millicents = recorded_cost(&provider, &cfg.budget, &c);
+    // Vaste nacontrole (B293): geen tarief, termijn of bedrag uit het taalmodel zelf bij regels die veranderen.
+    let text = crate::geheugen::guard_output(about.unwrap_or(prompt), &format!("{system}\n\n{prompt}"), &c.text, json);
     Ok(CallMetrics {
-        text: c.text,
+        text,
         input_tokens: i64::try_from(c.input_tokens).unwrap_or(i64::MAX),
         output_tokens: i64::try_from(c.output_tokens).unwrap_or(i64::MAX),
         cost_millicents,
@@ -1284,7 +1347,7 @@ pub fn generate_native_task(
     )?;
     append_log(paths, USER, "ARNET LLM-agenttaak",
         &format!("{}: lokaal {} (tokens niet gemeten; geen cloud-fallback)", agent.name, result.model))?;
-    Ok(result.text)
+    Ok(crate::geheugen::guard_output(prompt, &format!("{system}\n\n{prompt}"), &result.text, false))
 }
 
 /// Fail closed when the existing per-agent token quota cannot be measured:
@@ -1562,6 +1625,121 @@ mod tests {
     }
 
     #[test]
+    fn rollen_sturen_auto_naar_het_ingestelde_lokale_model_en_nooit_naar_betaald() {
+        // ARNET-modellen fase 1: per rol (klein/midden/groot) een eigen lokaal model, alleen als het er staat.
+        let (_d, p, conn) = setup();
+        let mut cfg = get(&conn, "klantenservice").unwrap().config;
+        cfg.model.primary = ModelChoice { provider: "ollama".into(), model: "auto".into() };
+        save(&conn, &p, "klantenservice", &cfg, USER, "").unwrap();
+        let tags = json!({"models": [
+            {"name": "qwen2.5:1.5b", "size": 1_000_000_000u64, "details": {"parameter_size": "1.5B"}},
+            {"name": "qwen2.5:3b", "size": 2_000_000_000u64, "details": {"parameter_size": "3.1B"}},
+            {"name": "qwen2.5:7b", "size": 4_700_000_000u64, "details": {"parameter_size": "7.6B"}}]});
+        let reply = || json!({"response": "Klaar", "prompt_eval_count": 10, "eval_count": 5});
+        let run = |rollen: (&str, &str, &str), prompt: &str| {
+            let (mut s, seen) = ollama(vec![("200 OK", json!({"version": "0.5.0"})), ("200 OK", tags.clone()), ("200 OK", json!({"models": []})), ("200 OK", reply())]);
+            (s.ai_rol_klein, s.ai_rol_midden, s.ai_rol_groot) = (rollen.0.into(), rollen.1.into(), rollen.2.into());
+            // Een betaalde AI als algemene keuze verandert niets: "auto" blijft bij Ollama.
+            s.validate().unwrap();
+            generate(&conn, &s, &Endpoints::default(), "klantenservice", "", prompt).unwrap();
+            let calls = seen.lock().unwrap().clone();
+            assert_eq!(calls.len(), 4, "alleen de lokale Ollama krijgt verzoeken");
+            calls[3].2.clone()
+        };
+        let gemiddeld = "Maak een korte productbeschrijving voor een blauwe winterjas met capuchon voor onze webshop.";
+        // Rol midden ingesteld en aanwezig: dat model (zonder rollen was het het grootste geweest).
+        assert!(run(("qwen2.5:1.5b", "qwen2.5:3b", "qwen2.5:7b"), gemiddeld).contains("\"model\":\"qwen2.5:3b\""));
+        let last = crate::modelkeuze::laatste().into_iter().find(|l| l.agent == "klantenservice").unwrap();
+        assert!(last.reden.contains("rol midden") && last.reden.contains("The Mule"), "{last:?}");
+        // Een rol met een model dat niet op de computer staat (hier een betaald model): nooit dat model.
+        let body = run(("gpt-5", "gpt-5", "gpt-5"), gemiddeld);
+        assert!(body.contains("\"model\":\"qwen2.5:7b\"") && !body.contains("gpt-5"), "{body}");
+        let last = crate::modelkeuze::laatste().into_iter().find(|l| l.agent == "klantenservice").unwrap();
+        assert!(last.reden.contains("staat niet op deze computer"), "{last:?}");
+        // Geen modellen op de computer: eerlijke fout, ook met rollen; geen AI-aanroep.
+        let (mut s, seen) = ollama(vec![("200 OK", json!({"version": "0.5.0"})), ("200 OK", json!({"models": []})), ("200 OK", json!({"models": []}))]);
+        s.ai_rol_klein = "qwen2.5:1.5b".into();
+        let err = generate(&conn, &s, &Endpoints::default(), "klantenservice", "", "Hoi").unwrap_err();
+        assert!(err.contains("nog geen bruikbaar Ollama-model"), "{err}");
+        assert_eq!(seen.lock().unwrap().len(), 3);
+        // Een rolnaam met een spatie wordt bij opslaan geweigerd.
+        let fout = Settings { ai_rol_groot: "qwen 7b".into(), ..Settings::default() };
+        assert!(fout.validate().unwrap_err().contains("rol"));
+    }
+
+    #[test]
+    fn regelvraag_gaat_bij_auto_naar_het_grootste_lokale_model() {
+        // ARNET-modellen fase 5: een vraag over regels die veranderen is kort en lijkt eenvoudig, maar gaat
+        // bij Ollama-model "auto" toch naar het grootste model. Een gewone korte vraag niet.
+        let (_d, p, conn) = setup();
+        let mut cfg = get(&conn, "klantenservice").unwrap().config;
+        cfg.model.primary = ModelChoice { provider: "ollama".into(), model: "auto".into() };
+        save(&conn, &p, "klantenservice", &cfg, USER, "").unwrap();
+        let tags = json!({"models": [
+            {"name": "qwen2.5:1.5b", "size": 1_000_000_000u64, "details": {"parameter_size": "1.5B"}},
+            {"name": "qwen2.5:7b", "size": 4_700_000_000u64, "details": {"parameter_size": "7.6B"}}]});
+        let run = |prompt: &str| {
+            let (s, seen) = ollama(vec![("200 OK", json!({"version": "0.5.0"})), ("200 OK", tags.clone()), ("200 OK", json!({"models": []})), ("200 OK", json!({"response": "Dat weet ik niet zeker; kijk het na bij de officiële bron.", "prompt_eval_count": 10, "eval_count": 5}))]);
+            generate(&conn, &s, &Endpoints::default(), "klantenservice", "", prompt).unwrap();
+            let body = seen.lock().unwrap()[3].2.clone();
+            body
+        };
+        assert!(run("Wat zegt het beleid van bol?").contains("\"model\":\"qwen2.5:7b\""));
+        let last = crate::modelkeuze::laatste().into_iter().find(|l| l.agent == "klantenservice").unwrap();
+        assert!(last.reden.contains("regels die veranderen"), "{last:?}");
+        assert!(run("Hoi").contains("\"model\":\"qwen2.5:1.5b\""));
+    }
+
+    #[test]
+    fn nacontrole_op_de_hele_route_verzonnen_tarief_komt_niet_bij_de_gebruiker() {
+        // ARNET-modellen fase 5: het model antwoordt met een tarief dat ARNET niet heeft meegegeven.
+        let (_d, p, conn) = setup();
+        let reply = |t: &str| json!({"response": t, "prompt_eval_count": 10, "eval_count": 5});
+        let vraag = "Wat is het btw-tarief op een e-book?";
+        let (s, seen) = ollama(vec![("200 OK", reply("Het btw-tarief op een e-book is 0%."))]);
+        let out = generate(&conn, &s, &Endpoints::default(), "klantenservice", "", vraag).unwrap();
+        assert_eq!(out, crate::geheugen::GUARD_MESSAGE);
+        // Het model kreeg wel de melding dat er geen nagekeken regel is.
+        assert!(seen.lock().unwrap()[0].2.contains("er staat geen nagekeken regel over dit onderwerp"));
+        // Met een goedgekeurde, nagekeken regel mag de waarde uit die regel wel door.
+        crate::geheugen::add(&conn, &p, &crate::geheugen::NewMemory {
+            agent_id: None, kind: "feit".into(), project: String::new(), title: "Btw-tarief e-book (testregel)".into(),
+            content: "Voor de test: het btw-tarief op een e-book is 9%.".into(), source: "https://voorbeeld.nl/btw".into(), checked_at: Some(crate::db::today()),
+        }).unwrap();
+        let (s, _) = ollama(vec![("200 OK", reply("Volgens de regel is het btw-tarief op een e-book 9% (bron: https://voorbeeld.nl/btw)."))]);
+        let out = generate(&conn, &s, &Endpoints::default(), "klantenservice", "", vraag).unwrap();
+        assert!(out.contains("9%") && out != crate::geheugen::GUARD_MESSAGE, "{out}");
+        // Wijkt het model af van de regel, dan wordt het alsnog tegengehouden.
+        let (s, _) = ollama(vec![("200 OK", reply("Dat is 21%."))]);
+        assert_eq!(generate(&conn, &s, &Endpoints::default(), "klantenservice", "", vraag).unwrap(), crate::geheugen::GUARD_MESSAGE);
+        // Een gewone opdracht met getallen wordt niet aangeraakt.
+        let (s, _) = ollama(vec![("200 OK", reply("De jas kost 79,95 euro en komt binnen 3 dagen."))]);
+        assert!(generate(&conn, &s, &Endpoints::default(), "klantenservice", "", "Schrijf een zin over de blauwe jas").unwrap().contains("79,95"));
+        // JSON met een antwoordveld (zoals ARIA): alleen het antwoord wordt vervangen.
+        let (s, _) = ollama(vec![("200 OK", reply(&json!({"antwoord": "De wettelijke bedenktijd is 14 dagen.", "taken": []}).to_string()))]);
+        let raw = generate_json(&conn, &s, &Endpoints::default(), "klantenservice", "", "Hoe lang is de wettelijke bedenktijd?").unwrap();
+        let v: serde_json::Value = serde_json::from_str(&raw).unwrap();
+        assert_eq!(v["antwoord"], crate::geheugen::GUARD_MESSAGE);
+    }
+
+    #[test]
+    fn alleen_lokaal_weigert_arnet_llm_niet() {
+        // ARNET LLM draait op de eigen computer: de stand "alleen gratis AI op deze computer" mag hem niet
+        // tegenhouden. Zonder geïnstalleerde motor volgt een fout over de motor of het model, niet de weigering.
+        let (_d, p, conn) = setup();
+        let mut cfg = get(&conn, "klantenservice").unwrap().config;
+        cfg.model = ModelConfig { primary: ModelChoice { provider: "arnet_llm".into(), model: "safe-model.gguf".into() }, fallback: None, local_first: None, temperature: None, max_output_tokens: Some(64), timeout_secs: 120, effort: None, max_retries: 0, ..cfg.model.clone() };
+        cfg.budget = Budget::default();
+        save(&conn, &p, "klantenservice", &cfg, USER, "").unwrap();
+        let (mut s, seen) = ollama(vec![]);
+        s.ai_local_only = true;
+        assert!(crate::modelregister::preflight(&conn, &s, &cfg).iter().all(Option::is_none), "het register houdt ARNET LLM niet tegen");
+        let err = generate_native_task(&conn, &p, "klantenservice", "", "Hoi").unwrap_err();
+        assert!(!err.contains("Alleen gratis AI"), "{err}");
+        assert_eq!(seen.lock().unwrap().len(), 0, "geen verzoek naar Ollama of een online dienst");
+    }
+
+    #[test]
     fn eigen_model_gebruik_en_budget() {
         let (_d, p, conn) = setup();
         let mut cfg = get(&conn, "klantenservice").unwrap().config;
@@ -1587,7 +1765,7 @@ mod tests {
     #[test]
     fn goedgekeurde_kennis_gaat_mee_met_bron() {
         let (_d, p, conn) = setup();
-        crate::geheugen::add(&conn, &p, &crate::geheugen::NewMemory { agent_id: Some("klantenservice".into()), kind: "feit".into(), project: String::new(), title: "Retour".into(), content: "Retourneren kan binnen 30 dagen".into(), source: "algemene voorwaarden".into() }).unwrap();
+        crate::geheugen::add(&conn, &p, &crate::geheugen::NewMemory { agent_id: Some("klantenservice".into()), kind: "feit".into(), project: String::new(), title: "Retour".into(), content: "Retourneren kan binnen 30 dagen".into(), source: "algemene voorwaarden".into(), checked_at: None }).unwrap();
         let (s, seen) = ollama(vec![("200 OK", json!({"response": "Dat kan binnen 30 dagen"}))]);
         generate(&conn, &s, &Endpoints::default(), "klantenservice", "Vaste regel", "Kan ik mijn bestelling retourneren?").unwrap();
         let req = seen.lock().unwrap()[0].2.clone();

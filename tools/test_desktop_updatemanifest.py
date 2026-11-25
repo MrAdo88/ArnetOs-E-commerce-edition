@@ -238,6 +238,29 @@ class UpdateManifestSafetyTests(unittest.TestCase):
         self.assertFalse((files / "ARNET-Desktop_1.2.3_amd64.AppImage").exists())
         self.assertTrue((files / "ARNET-Desktop-setup.exe").is_file())
 
+    def test_too_large_installer_goes_to_the_large_file_place_b289(self):
+        # B289: met een plek voor grote bestanden komt Linux wél in het updatekanaal, met dat adres.
+        big = self.src / "ARNET Desktop_1.2.3_amd64.AppImage"
+        big.write_bytes(b"x" * 200)
+        (self.src / (big.name + ".sig")).write_text("linux-signature")
+        files = self.root / "bestanden"
+        large = self.root / "groot"
+        result = manifest_builder.main(self.src, self.out, "1.2.3", "https://raw.example.test/desktop/", "", files, max_bytes=100,
+                                       large_url="https://github.com/o/r/releases/download/desktop-v1.2.3/", large_out=large)
+        self.assertEqual(result["platforms"]["linux-x86_64"]["url"], "https://github.com/o/r/releases/download/desktop-v1.2.3/ARNET-Desktop_1.2.3_amd64.AppImage")
+        self.assertEqual(result["platforms"]["linux-x86_64"]["signature"], "linux-signature")
+        self.assertEqual(result["platforms"]["windows-x86_64"]["url"], "https://raw.example.test/desktop/ARNET-Desktop-setup.exe")
+        self.assertTrue((large / "ARNET-Desktop_1.2.3_amd64.AppImage").is_file())
+        self.assertFalse((files / "ARNET-Desktop_1.2.3_amd64.AppImage").exists(), "nooit op de tak met de grens van 100 MiB")
+        self.assertFalse((large / "ARNET-Desktop-setup.exe").exists())
+
+    def test_large_file_place_needs_https_and_both_parts_b289(self):
+        with self.assertRaises(ValueError):
+            manifest_builder.main(self.src, self.out, "1.2.3", "https://updates.example.test/desktop/", "", large_url="http://insecure.test/", large_out=self.root / "g")
+        with self.assertRaises(ValueError):
+            manifest_builder.main(self.src, self.out, "1.2.3", "https://updates.example.test/desktop/", "", large_url="https://ok.test/")
+        self.assertFalse((self.out / "latest.json").exists())
+
     def test_only_too_large_installers_publishes_nothing_b203(self):
         with self.assertRaises(SystemExit):
             manifest_builder.main(self.src, self.out, "1.2.3", "https://updates.example.test/desktop/", "", max_bytes=1)

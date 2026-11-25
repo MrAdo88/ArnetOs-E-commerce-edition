@@ -5,10 +5,10 @@ die in de app terechtkomen: Rust (app en runtime, alle doelsystemen, zonder test
 (zonder ontwikkelonderdelen). Eigen ARNET-code is niet meegeteld. Overgenomen code uit OpenJarvis staat
 in `THIRD_PARTY_NOTICES.md`.
 
-- Totaal: **577** onderdelen (572 Rust, 5 npm)
-- Toegestaan (permissief, alleen vermelding nodig): **572**
+- Totaal: **622** onderdelen (588 Rust, 34 npm)
+- Toegestaan (permissief, alleen vermelding nodig): **615**
 - Mag met voorwaarden (bijv. MPL-2.0: wijzigingen in die bestanden delen): **5**
-- Handmatig controleren (onbekend of sterk copyleft): **0**
+- Handmatig controleren (onbekend of sterk copyleft): **2**
 
 ## Vragen aandacht
 
@@ -19,6 +19,8 @@ in `THIRD_PARTY_NOTICES.md`.
 | Rust | dtoa-short v0.3.5 | MPL-2.0 | voorwaarden |
 | Rust | option-ext v0.2.0 | MPL-2.0 | voorwaarden |
 | Rust | selectors v0.38.0 | MPL-2.0 | voorwaarden |
+| npm | @fontsource-variable/inter v5.3.0 | OFL-1.1 | controleren |
+| npm | @fontsource-variable/jetbrains-mono v5.3.0 | OFL-1.1 | controleren |
 
 MPL-2.0 (Mozilla Public License) mag in een gesloten, commerciële app: de voorwaarden gelden per bestand.
 ARNET wijzigt deze onderdelen niet; hun broncode is openbaar (crates.io). Bij een wijziging moeten die
@@ -42,27 +44,28 @@ gewijzigde bestanden onder MPL-2.0 gedeeld worden.
 
 | Licentie | Aantal |
 |---|---|
-| MIT OR Apache-2.0 | 279 |
-| MIT | 130 |
+| MIT OR Apache-2.0 | 291 |
+| MIT | 155 |
 | Apache-2.0 OR MIT | 44 |
 | MIT/Apache-2.0 | 24 |
 | Zlib OR Apache-2.0 OR MIT | 19 |
 | Unicode-3.0 | 18 |
+| BSD-3-Clause | 6 |
+| Apache-2.0 | 5 |
 | Apache-2.0 WITH LLVM-exception OR Apache-2.0 OR MIT | 5 |
 | Apache-2.0/MIT | 5 |
+| ISC | 5 |
 | MPL-2.0 | 5 |
-| Apache-2.0 | 4 |
-| ISC | 4 |
 | Unlicense OR MIT | 4 |
 | Apache-2.0 OR ISC OR MIT | 3 |
-| BSD-3-Clause | 3 |
 | CDLA-Permissive-2.0 | 3 |
+| MIT OR Apache-2.0 OR Zlib | 3 |
 | (MIT OR Apache-2.0) AND Unicode-3.0 | 2 |
 | BSD-2-Clause OR Apache-2.0 OR MIT | 2 |
 | BSD-3-Clause OR MIT OR Apache-2.0 | 2 |
 | MIT OR Apache-2.0 OR LGPL-2.1-or-later | 2 |
-| MIT OR Apache-2.0 OR Zlib | 2 |
 | MIT OR Zlib OR Apache-2.0 | 2 |
+| OFL-1.1 | 2 |
 | Unlicense/MIT | 2 |
 | Zlib | 2 |
 | (Apache-2.0 OR MIT) AND BSD-3-Clause | 1 |
@@ -138,7 +141,7 @@ gewijzigde bestanden onder MPL-2.0 gedeeld worden.
 | Rust | chrono-tz v0.10.4 | MIT OR Apache-2.0 |
 | Rust | cipher v0.4.4 | MIT OR Apache-2.0 |
 | Rust | combine v4.6.9 | MIT |
-| Rust | cookie v0.18.2 | MIT OR Apache-2.0 |
+| Rust | cookie v0.18.3 | MIT OR Apache-2.0 |
 | Rust | core-foundation v0.10.1 | MIT OR Apache-2.0 |
 | Rust | core-foundation v0.9.4 | MIT OR Apache-2.0 |
 | Rust | core-foundation-sys v0.8.7 | MIT OR Apache-2.0 |
@@ -178,11 +181,12 @@ gewijzigde bestanden onder MPL-2.0 gedeeld worden.
 | Rust | dunce v1.0.5 | CC0-1.0 OR MIT-0 OR Apache-2.0 |
 | Rust | dyn-clone v1.0.20 | MIT OR Apache-2.0 |
 | Rust | ecb v0.1.2 | MIT |
-| Rust | email-encoding v0.4.2 | MIT OR Apache-2.0 |
+| Rust | email-encoding v0.4.3 | MIT OR Apache-2.0 |
 | Rust | email_address v0.2.9 | MIT |
 | Rust | embed-resource v3.0.12 | MIT |
 | Rust | embed_plist v1.2.2 | MIT OR Apache-2.0 |
 | Rust | encoding_rs v0.8.42 | (Apache-2.0 OR MIT) AND BSD-3-Clause |
+| Rust | enigo v0.6.1 | MIT |
 | Rust | equivalent v1.0.3 | Apache-2.0 OR MIT |
 | Rust | erased-serde v0.4.10 | MIT OR Apache-2.0 |
 | Rust | errno v0.3.14 | MIT OR Apache-2.0 |
@@ -200,7 +204,7 @@ gewijzigde bestanden onder MPL-2.0 gedeeld worden.
 | Rust | foreign-types v0.5.0 | MIT/Apache-2.0 |
 | Rust | foreign-types-macros v0.2.4 | MIT/Apache-2.0 |
 | Rust | foreign-types-shared v0.3.1 | MIT/Apache-2.0 |
-| Rust | form_urlencoded v1.2.2 | MIT OR Apache-2.0 |
+| Rust | form_urlencoded v1.2.3 | MIT OR Apache-2.0 |
 | Rust | fs2 v0.4.3 | MIT/Apache-2.0 |
 | Rust | futures-channel v0.3.34 | MIT OR Apache-2.0 |
 | Rust | futures-core v0.3.34 | MIT OR Apache-2.0 |
@@ -218,6 +222,7 @@ gewijzigde bestanden onder MPL-2.0 gedeeld worden.
 | Rust | gdkx11 v0.18.2 | MIT |
 | Rust | gdkx11-sys v0.18.2 | MIT |
 | Rust | generic-array v0.14.7 | MIT |
+| Rust | gethostname v1.1.0 | Apache-2.0 |
 | Rust | getrandom v0.2.17 | MIT OR Apache-2.0 |
 | Rust | getrandom v0.3.4 | MIT OR Apache-2.0 |
 | Rust | getrandom v0.4.3 | MIT OR Apache-2.0 |
@@ -285,7 +290,7 @@ gewijzigde bestanden onder MPL-2.0 gedeeld worden.
 | Rust | keyboard-types v0.8.3 | MIT OR Apache-2.0 |
 | Rust | keyring v3.6.3 | MIT OR Apache-2.0 |
 | Rust | lazy_static v1.5.1 | MIT OR Apache-2.0 |
-| Rust | lettre v0.11.23 | MIT |
+| Rust | lettre v0.11.24 | MIT |
 | Rust | libappindicator v0.9.0 | Apache-2.0 OR MIT |
 | Rust | libappindicator-sys v0.9.0 | Apache-2.0 OR MIT |
 | Rust | libc v0.2.191 | MIT OR Apache-2.0 |
@@ -305,6 +310,7 @@ gewijzigde bestanden onder MPL-2.0 gedeeld worden.
 | Rust | md-5 v0.10.6 | MIT OR Apache-2.0 |
 | Rust | md5 v0.7.0 | Apache-2.0/MIT |
 | Rust | memchr v2.8.3 | Unlicense OR MIT |
+| Rust | memmap2 v0.9.12 | MIT OR Apache-2.0 |
 | Rust | memoffset v0.9.1 | MIT |
 | Rust | mime v0.3.17 | MIT OR Apache-2.0 |
 | Rust | minimal-lexical v0.2.1 | MIT/Apache-2.0 |
@@ -547,7 +553,7 @@ gewijzigde bestanden onder MPL-2.0 gedeeld worden.
 | Rust | universal-hash v0.5.1 | MIT OR Apache-2.0 |
 | Rust | untrusted v0.9.0 | ISC |
 | Rust | ureq v2.12.1 | MIT OR Apache-2.0 |
-| Rust | url v2.5.8 | MIT OR Apache-2.0 |
+| Rust | url v2.5.9 | MIT OR Apache-2.0 |
 | Rust | urlpattern v0.6.0 | MIT |
 | Rust | utf-8 v0.7.6 | MIT OR Apache-2.0 |
 | Rust | utf8_iter v1.0.4 | Apache-2.0 OR MIT |
@@ -584,16 +590,24 @@ gewijzigde bestanden onder MPL-2.0 gedeeld worden.
 | Rust | winapi-util v0.1.11 | Unlicense OR MIT |
 | Rust | winapi-x86_64-pc-windows-gnu v0.4.0 | MIT/Apache-2.0 |
 | Rust | window-vibrancy v0.8.1 | Apache-2.0 OR MIT |
+| Rust | windows v0.61.3 | MIT OR Apache-2.0 |
 | Rust | windows v0.62.2 | MIT OR Apache-2.0 |
+| Rust | windows-collections v0.2.0 | MIT OR Apache-2.0 |
 | Rust | windows-collections v0.3.2 | MIT OR Apache-2.0 |
+| Rust | windows-core v0.61.2 | MIT OR Apache-2.0 |
 | Rust | windows-core v0.62.2 | MIT OR Apache-2.0 |
+| Rust | windows-future v0.2.1 | MIT OR Apache-2.0 |
 | Rust | windows-future v0.3.2 | MIT OR Apache-2.0 |
 | Rust | windows-implement v0.60.2 | MIT OR Apache-2.0 |
 | Rust | windows-interface v0.59.3 | MIT OR Apache-2.0 |
+| Rust | windows-link v0.1.3 | MIT OR Apache-2.0 |
 | Rust | windows-link v0.2.1 | MIT OR Apache-2.0 |
+| Rust | windows-numerics v0.2.0 | MIT OR Apache-2.0 |
 | Rust | windows-numerics v0.3.1 | MIT OR Apache-2.0 |
 | Rust | windows-registry v0.6.1 | MIT OR Apache-2.0 |
+| Rust | windows-result v0.3.4 | MIT OR Apache-2.0 |
 | Rust | windows-result v0.4.1 | MIT OR Apache-2.0 |
+| Rust | windows-strings v0.4.2 | MIT OR Apache-2.0 |
 | Rust | windows-strings v0.5.1 | MIT OR Apache-2.0 |
 | Rust | windows-sys v0.45.0 | MIT OR Apache-2.0 |
 | Rust | windows-sys v0.52.0 | MIT OR Apache-2.0 |
@@ -603,6 +617,7 @@ gewijzigde bestanden onder MPL-2.0 gedeeld worden.
 | Rust | windows-targets v0.42.2 | MIT OR Apache-2.0 |
 | Rust | windows-targets v0.52.6 | MIT OR Apache-2.0 |
 | Rust | windows-targets v0.53.5 | MIT OR Apache-2.0 |
+| Rust | windows-threading v0.1.0 | MIT OR Apache-2.0 |
 | Rust | windows-threading v0.2.1 | MIT OR Apache-2.0 |
 | Rust | windows-version v0.1.7 | MIT OR Apache-2.0 |
 | Rust | windows_aarch64_gnullvm v0.42.2 | MIT OR Apache-2.0 |
@@ -636,7 +651,11 @@ gewijzigde bestanden onder MPL-2.0 gedeeld worden.
 | Rust | wry v0.57.0 | Apache-2.0 OR MIT |
 | Rust | x11 v2.21.0 | MIT |
 | Rust | x11-dl v2.21.0 | MIT |
+| Rust | x11rb v0.13.2 | MIT OR Apache-2.0 |
+| Rust | x11rb-protocol v0.13.2 | MIT OR Apache-2.0 |
 | Rust | xattr v1.6.1 | MIT OR Apache-2.0 |
+| Rust | xkbcommon v0.9.0 | MIT |
+| Rust | xkeysym v0.2.1 | MIT OR Apache-2.0 OR Zlib |
 | Rust | yansi v1.0.1 | MIT OR Apache-2.0 |
 | Rust | yoke v0.8.3 | Unicode-3.0 |
 | Rust | yoke-derive v0.8.4 | Unicode-3.0 |
@@ -653,8 +672,37 @@ gewijzigde bestanden onder MPL-2.0 gedeeld worden.
 | Rust | zlib-rs v0.6.8 | Zlib |
 | Rust | zmij v1.0.23 | MIT |
 | Rust | zopfli v0.8.4 | Apache-2.0 |
+| npm | @babel/runtime v7.29.10 | MIT |
+| npm | @fontsource-variable/inter v5.3.0 | OFL-1.1 |
+| npm | @fontsource-variable/jetbrains-mono v5.3.0 | OFL-1.1 |
+| npm | @react-three/fiber v9.8.2 | MIT |
 | npm | @tauri-apps/api v2.12.4 | Apache-2.0 OR MIT |
+| npm | @types/earcut v3.0.0 | MIT |
+| npm | @types/react v19.3.0 | MIT |
+| npm | @types/react-reconciler v0.28.9 | MIT |
+| npm | @types/webxr v0.5.24 | MIT |
+| npm | @webgpu/types v0.1.74 | BSD-3-Clause |
+| npm | @xmldom/xmldom v0.8.15 | MIT |
+| npm | base64-js v1.5.1 | MIT |
+| npm | buffer v6.0.3 | MIT |
+| npm | colord v2.14.0 | MIT |
+| npm | csstype v3.2.3 | MIT |
+| npm | earcut v3.2.4 | ISC |
+| npm | eventemitter3 v5.0.4 | MIT |
+| npm | gifuct-js v2.1.2 | MIT |
+| npm | ieee754 v1.2.1 | BSD-3-Clause |
+| npm | ismobilejs v1.1.1 | MIT |
+| npm | its-fine v2.1.1 | MIT |
+| npm | js-binary-schema-parser v2.0.3 | MIT |
 | npm | lucide-react v1.60.0 | ISC |
+| npm | parse-svg-path v0.2.0 | MIT |
+| npm | pixi.js v8.23.0 | MIT |
 | npm | react v19.3.1 | MIT |
 | npm | react-dom v19.3.1 | MIT |
+| npm | react-use-measure v2.1.7 | MIT |
 | npm | scheduler v0.28.0 | MIT |
+| npm | suspend-react v0.1.3 | MIT |
+| npm | three v0.187.0 | MIT |
+| npm | tiny-lru v11.4.7 | BSD-3-Clause |
+| npm | use-sync-external-store v1.7.0 | MIT |
+| npm | zustand v5.1.0 | MIT |

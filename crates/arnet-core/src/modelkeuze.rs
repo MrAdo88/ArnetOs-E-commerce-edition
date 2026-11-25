@@ -121,6 +121,74 @@ pub struct Keuze {
     pub model: String,
     pub reden: String,
     pub moeilijkheid: Moeilijkheid,
+    /// "klein", "midden" of "groot" (zie `Rol`).
+    pub rol: &'static str,
+}
+
+/// De drie rollen van de ARNET-modelfamilie. Een rol is een **plek** in de router, geen model: de
+/// gebruiker vult er een open model in dat al op de computer staat. Eigen (bijgetrainde) ARNET-modellen
+/// bestaan nog niet; als ze er komen, worden ze hier op dezelfde manier ingevuld.
+#[derive(Clone, Copy, Debug, Serialize, PartialEq, Eq)]
+pub enum Rol {
+    /// ARNET Dunky: herkennen, doorsturen, eenvoudige taken.
+    Klein,
+    /// ARNET The Mule: gereedschap gebruiken, werk in meerdere stappen.
+    Midden,
+    /// ARNET Dark Horse: plannen, rekenen, redeneren.
+    Groot,
+}
+
+impl Rol {
+    pub fn id(self) -> &'static str {
+        match self {
+            Rol::Klein => "klein",
+            Rol::Midden => "midden",
+            Rol::Groot => "groot",
+        }
+    }
+
+    pub fn naam(self) -> &'static str {
+        match self {
+            Rol::Klein => "Dunky",
+            Rol::Midden => "The Mule",
+            Rol::Groot => "Dark Horse",
+        }
+    }
+}
+
+/// Welke rol past bij deze taak? Zelfde grenzen als de bestaande keuze klein/groot in `kies`.
+pub fn rol(m: &Moeilijkheid) -> Rol {
+    if m.score <= 0.20 {
+        Rol::Klein
+    } else if m.rekenen || m.redeneren || m.score >= 0.55 {
+        Rol::Groot
+    } else {
+        Rol::Midden
+    }
+}
+
+/// Het lokale (Ollama-)model dat de gebruiker per rol heeft gekozen bij Instellingen. Leeg = ARNET kiest
+/// zelf uit wat er op de computer staat (het gedrag van vóór de rollen).
+#[derive(Clone, Debug, Default, PartialEq)]
+pub struct Rollen {
+    pub klein: String,
+    pub midden: String,
+    pub groot: String,
+}
+
+impl Rollen {
+    pub fn model(&self, r: Rol) -> &str {
+        match r {
+            Rol::Klein => self.klein.trim(),
+            Rol::Midden => self.midden.trim(),
+            Rol::Groot => self.groot.trim(),
+        }
+    }
+}
+
+/// Een modelnaam voor een rol: leeg mag, anders zonder spaties en hooguit 100 tekens (zoals elk model).
+pub fn geldige_rolnaam(model: &str) -> bool {
+    model.len() <= 100 && !model.chars().any(char::is_whitespace)
 }
 
 /// "7.6B" → 7.6, "500M" → 0.5, onbekend → 0.
@@ -137,7 +205,7 @@ pub(crate) fn is_embedding(name: &str) -> bool {
 
 /// Kies een lokaal model voor deze taak. `geladen` = modellen die Ollama nu in het geheugen heeft.
 pub fn kies(text: &str, kandidaten: &[Kandidaat], geladen: &[String]) -> Option<Keuze> {
-    kies_met_statistiek(text, kandidaten, geladen, &std::collections::BTreeMap::new())
+    kies_met_rollen_en_statistiek(text, kandidaten, geladen, &Rollen::default(), &std::collections::BTreeMap::new())
 }
 
 fn fastest_in<'a>(pool: &[&'a Kandidaat], p50_ms: &std::collections::BTreeMap<String, i64>) -> Option<(&'a Kandidaat, i64)> {
@@ -146,12 +214,31 @@ fn fastest_in<'a>(pool: &[&'a Kandidaat], p50_ms: &std::collections::BTreeMap<St
         .min_by(|a, b| a.1.cmp(&b.1).then(a.0.name.cmp(&b.0.name)))
 }
 
-/// B247 (Harness 2.0): zoals `kies`, maar weegt ook de echt gemeten mediaan-reactietijd (`p50_ms` uit
+/// B298 (Harness 2.0): zoals `kies`, maar weegt ook de echt gemeten mediaan-reactietijd (`p50_ms` uit
 /// `ai_usage`) mee. Alleen voor lokale Ollama-modellen (altijd gratis); nooit een betaalde wissel.
 pub fn kies_met_statistiek(
     text: &str,
     kandidaten: &[Kandidaat],
     geladen: &[String],
+    p50_ms: &std::collections::BTreeMap<String, i64>,
+) -> Option<Keuze> {
+    kies_met_rollen_en_statistiek(text, kandidaten, geladen, &Rollen::default(), p50_ms)
+}
+
+/// Zoals `kies`, maar een model dat de gebruiker voor de rol van deze taak heeft ingesteld gaat voor,
+/// **als het op deze computer staat**. Staat het er niet, dan kiest ARNET uit wat er wel staat en zegt
+/// dat erbij. De keuze blijft altijd binnen `kandidaten` (lokaal en gratis): een rol kan nooit naar een
+/// betaalde of online AI leiden.
+pub fn kies_met_rollen(text: &str, kandidaten: &[Kandidaat], geladen: &[String], rollen: &Rollen) -> Option<Keuze> {
+    kies_met_rollen_en_statistiek(text, kandidaten, geladen, rollen, &std::collections::BTreeMap::new())
+}
+
+/// Combineert ingestelde rollen (B286/B294) met echt gemeten mediaan-reactietijden (`p50_ms`, B298).
+pub fn kies_met_rollen_en_statistiek(
+    text: &str,
+    kandidaten: &[Kandidaat],
+    geladen: &[String],
+    rollen: &Rollen,
     p50_ms: &std::collections::BTreeMap<String, i64>,
 ) -> Option<Keuze> {
     let mut models: Vec<&Kandidaat> = kandidaten.iter().filter(|k| !k.name.is_empty() && !is_embedding(&k.name)).collect();
@@ -163,7 +250,14 @@ pub fn kies_met_statistiek(
     let known: Vec<&&Kandidaat> = models.iter().filter(|k| k.size_b > 0.0).collect();
     let smallest = known.first().copied().copied().unwrap_or(models[0]);
     let largest = known.last().copied().copied().unwrap_or(models[models.len() - 1]);
-    let (pick, reden): (&Kandidaat, String) = if let Some(c) = m.code.then(|| models.iter().find(|k| k.name.to_lowercase().contains("code"))).flatten() {
+    // ARNET-modellen fase 5: heeft ARNET deze opdracht gemerkt als een vraag over regels die veranderen
+    // (de aanwijzing uit `geheugen` staat er dan in), dan gaat hij naar het grootste model. Gemeten op
+    // 24-11-2026: zonder nagekeken regel verzon een model van 0,5B of 1,5B in 6 van 6 gevallen een antwoord,
+    // een model van 3B in 2 van 6. De vaste nacontrole blijft daarnaast gelden.
+    let regels = text.contains(crate::geheugen::RULE_GUIDE);
+    let (pick, reden): (&Kandidaat, String) = if regels {
+        (largest, "vraag over regels die veranderen: het grootste model (kleine modellen verzinnen hier vaker een antwoord)".into())
+    } else if let Some(c) = m.code.then(|| models.iter().find(|k| k.name.to_lowercase().contains("code"))).flatten() {
         (c, "code in de taak: een code-model".into())
     } else if m.score <= 0.20 {
         let small_pool: Vec<&Kandidaat> = models
@@ -203,7 +297,14 @@ pub fn kies_met_statistiek(
             (largest, "gemiddelde taak: het grootste model".into())
         }
     };
-    Some(Keuze { model: pick.name.clone(), reden: format!("{reden} (moeilijkheid {:.2}, {})", m.score, m.niveau), moeilijkheid: m })
+    let r = if regels { Rol::Groot } else { rol(&m) };
+    let wens = rollen.model(r);
+    let (model, reden) = match models.iter().find(|k| !wens.is_empty() && k.name == wens) {
+        Some(k) => (k.name.clone(), format!("rol {} ({}): het model dat jij daarvoor hebt ingesteld{}", r.id(), r.naam(), if regels { " (vraag over regels die veranderen)" } else { "" })),
+        None if wens.is_empty() => (pick.name.clone(), reden),
+        None => (pick.name.clone(), format!("rol {} ({}): het ingestelde model {wens} staat niet op deze computer; daarom {reden}", r.id(), r.naam())),
+    };
+    Some(Keuze { model, reden: format!("{reden} (moeilijkheid {:.2}, {})", m.score, m.niveau), moeilijkheid: m, rol: r.id() })
 }
 
 /// De laatste keuze per agent (alleen in het geheugen van dit programma; niets geheims).
@@ -292,6 +393,71 @@ mod tests {
         .unwrap();
         assert_eq!(mid.model, "phi3:1.5b", "kiest snelste geladen model bij gemiddelde taak");
         assert!(mid.reden.contains("280 ms"), "{}", mid.reden);
+    }
+
+    #[test]
+    fn rollen_klein_midden_groot_alleen_uit_modellen_op_deze_computer() {
+        let models = vec![k("qwen2.5:7b", 7.6), k("qwen2.5:1.5b", 1.5), k("qwen2.5:3b", 3.1), k("nomic-embed-text", 0.1)];
+        let eenvoudig = "Hoi!";
+        // Meerdere deelvragen in een wat langere tekst, zonder rekenen of redeneren: een gemiddelde taak.
+        let gemiddeld = "Welke kleur heeft de jas? Welke maat is er? Is er een capuchon? Wat is de prijs? Zet dit kort onder elkaar voor de productpagina van onze webshop.";
+        let moeilijk = "Leg stap voor stap uit waarom de omzet daalt en bereken de marge per product.";
+        assert_eq!(rol(&moeilijkheid(eenvoudig)), Rol::Klein);
+        assert_eq!(rol(&moeilijkheid(gemiddeld)), Rol::Midden);
+        assert_eq!(rol(&moeilijkheid(moeilijk)), Rol::Groot);
+        // Niets ingesteld: precies de keuze van vóór de rollen, met de rol erbij.
+        let leeg = Rollen::default();
+        for t in [eenvoudig, gemiddeld, moeilijk] {
+            let oud = kies(t, &models, &[]).unwrap();
+            let nieuw = kies_met_rollen(t, &models, &[], &leeg).unwrap();
+            assert_eq!(oud, nieuw);
+        }
+        assert_eq!(kies(eenvoudig, &models, &[]).unwrap().rol, "klein");
+        // Ingesteld en aanwezig: dat model, per rol.
+        let rollen = Rollen { klein: "qwen2.5:1.5b".into(), midden: " qwen2.5:3b ".into(), groot: "qwen2.5:7b".into() };
+        let m = kies_met_rollen(gemiddeld, &models, &["qwen2.5:7b".into()], &rollen).unwrap();
+        assert_eq!((m.model.as_str(), m.rol), ("qwen2.5:3b", "midden"));
+        assert!(m.reden.contains("The Mule") && m.reden.contains("ingesteld"), "{m:?}");
+        assert_eq!(kies_met_rollen(eenvoudig, &models, &[], &rollen).unwrap().model, "qwen2.5:1.5b");
+        assert_eq!(kies_met_rollen(moeilijk, &models, &[], &rollen).unwrap().model, "qwen2.5:7b");
+        // Ingesteld maar niet op deze computer (ook niet een betaald model of een zoekmodel): nooit dat
+        // model, altijd een model uit de lijst, en de reden zegt het eerlijk.
+        for wens in ["gpt-5", "claude-opus", "nomic-embed-text", "qwen2.5:14b"] {
+            let r = Rollen { klein: wens.into(), midden: wens.into(), groot: wens.into() };
+            for t in [eenvoudig, gemiddeld, moeilijk] {
+                let c = kies_met_rollen(t, &models, &[], &r).unwrap();
+                assert!(models.iter().any(|x| x.name == c.model) && c.model != wens && !is_embedding(&c.model), "{c:?}");
+                assert!(c.reden.contains("staat niet op deze computer"), "{c:?}");
+                assert_eq!(c.model, kies(t, &models, &[]).unwrap().model);
+            }
+        }
+        // Geen enkel bruikbaar model: geen keuze (de aanroeper geeft een eerlijke fout), ook met rollen.
+        assert!(kies_met_rollen(eenvoudig, &[], &[], &rollen).is_none());
+        assert!(geldige_rolnaam("") && geldige_rolnaam("qwen2.5:7b") && !geldige_rolnaam("qwen 7b") && !geldige_rolnaam(&"x".repeat(101)));
+    }
+
+    #[test]
+    fn vraag_over_regels_die_veranderen_gaat_naar_het_grootste_model() {
+        let models = vec![k("qwen2.5:7b", 7.6), k("qwen2.5:1.5b", 1.5), k("qwen2.5-coder:7b", 7.6), k("nomic-embed-text", 0.1)];
+        let vraag = "Wat zegt het beleid van bol?";
+        // Zonder de aanwijzing van ARNET is dit een eenvoudige vraag: het kleinste model.
+        let los = kies(vraag, &models, &[]).unwrap();
+        assert_eq!((los.model.as_str(), los.rol), ("qwen2.5:1.5b", "klein"));
+        // Met de aanwijzing (zoals `geheugen::context` die toevoegt): het grootste model, rol groot.
+        let gemerkt = format!("{}\n{vraag}", crate::geheugen::no_rule_notice());
+        let c = kies(&gemerkt, &models, &["qwen2.5:1.5b".into()]).unwrap();
+        assert_eq!(c.rol, "groot");
+        assert!(c.model.contains("7b") && c.reden.contains("regels die veranderen"), "{c:?}");
+        // Het model dat de gebruiker voor de rol groot heeft ingesteld gaat voor, als het er staat.
+        let rollen = Rollen { klein: "qwen2.5:1.5b".into(), midden: String::new(), groot: "qwen2.5:7b".into() };
+        let c = kies_met_rollen(&gemerkt, &models, &[], &rollen).unwrap();
+        assert_eq!(c.model, "qwen2.5:7b");
+        assert!(c.reden.contains("ingesteld") && c.reden.contains("regels die veranderen"), "{c:?}");
+        // Het woord btw alleen is niet genoeg: het gaat om de aanwijzing die ARNET zelf toevoegt, zodat de
+        // instructies van een agent ("volg het retourbeleid") niet elke taak naar het grootste model sturen.
+        assert_eq!(kies("Volg het retourbeleid. Hoi!", &models, &[]).unwrap().rol, "klein");
+        // Eén model op de computer: dat model, ook voor een regelvraag (er is niets groters).
+        assert_eq!(kies(&gemerkt, &[k("qwen2.5:1.5b", 1.5)], &[]).unwrap().model, "qwen2.5:1.5b");
     }
 
     #[test]

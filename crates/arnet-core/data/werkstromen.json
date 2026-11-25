@@ -158,6 +158,44 @@
           }
         ]
       }
+    },
+    {
+      "id": "product-naar-concept",
+      "name": "Product als concept in Shopify",
+      "description": "Foto bewerken, beschrijving schrijven en het product als concept klaarzetten. Niets wordt zichtbaar voor klanten; het concept gaat pas naar Shopify na jouw goedkeuring.",
+      "plan": {
+        "goal": "[product] als concept in Shopify",
+        "coordinator": "ceo",
+        "steps": [
+          {
+            "key": "1",
+            "agent": "creative",
+            "title": "Foto van [product] bewerken",
+            "description": "Bewerk de foto [foto] met het gereedschap studio.foto_bewerken (bewerking \"opschalen\"); het origineel blijft ongewijzigd. Vraag daarna met studio.opdracht de stand op. Meld als resultaat het volledige pad van de bewerkte foto als de opdracht klaar is. Is hij nog niet klaar of mislukt, zeg dat dan letterlijk en meld het pad van de originele foto [foto]. Verzin geen pad.",
+            "criteria": "",
+            "after": []
+          },
+          {
+            "key": "2",
+            "agent": "marketing",
+            "title": "Beschrijving voor [product]",
+            "description": "Schrijf voor [product] een producttitel, een beschrijving van hooguit 120 woorden en drie labels. Gebruik alleen deze kenmerken: [kenmerken]. Verzin geen eigenschappen, maten, materialen of prijzen die er niet bij staan. Niets plaatsen of versturen.",
+            "criteria": "",
+            "after": []
+          },
+          {
+            "key": "3",
+            "agent": "shopify",
+            "title": "Concept van [product] in Shopify klaarzetten",
+            "description": "Maak met het gereedschap shopify.product_concept één voorstel voor [product]: titel, beschrijving en labels uit stap 2, prijs [prijs], en als foto het pad dat stap 1 meldt. Het voorstel wacht op goedkeuring van de gebruiker; publiceer niets. Lukt het voorstel niet (bijvoorbeeld Shopify niet gekoppeld of de foto niet toegestaan), meld dan de foutmelding letterlijk en zeg niet dat het gelukt is.",
+            "criteria": "",
+            "after": [
+              "1",
+              "2"
+            ]
+          }
+        ]
+      }
     }
   ]
 }

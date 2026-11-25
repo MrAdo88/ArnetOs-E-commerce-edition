@@ -2,6 +2,7 @@ import { useCallback, useEffect, useState } from "react";
 import { useApp } from "../App";
 import { errorText } from "../lib/api";
 import { formatDateTime } from "../lib/format";
+import { localDay, ruleStale, RULE_STALE_DAYS } from "../lib/rules";
 import type { Agent, AgentConfig, EvalMethod, EvalOverview, EvalResult, ImproveOverview, ImprovePolicy, Improvement, Memory, MemoryKind, NewMemory } from "../lib/types";
 
 const KINDS: [MemoryKind, string][] = [
@@ -41,7 +42,7 @@ function Status({ message }: { message: Message }) {
   );
 }
 
-const emptyMemory = (agentId: string): NewMemory => ({ agent_id: agentId, kind: "feit", project: "", title: "", content: "", source: "" });
+const emptyMemory = (agentId: string): NewMemory => ({ agent_id: agentId, kind: "feit", project: "", title: "", content: "", source: "", checked_at: null });
 
 /** B153 (AUIC fase 4): van welke andere agents deze agent de goedgekeurde kennis mag gebruiken. Standaard niemand;
  * het is per agent en niet wederzijds, en wordt als nieuwe versie van de instellingen bewaard (terug te zetten). */
@@ -119,13 +120,20 @@ export function MemoryTab({ agent }: { agent: Agent }) {
 
   const row = (m: Memory) => (
     <li key={m.id}>
-      <span className="badge off">{KINDS.find(([k]) => k === m.kind)?.[1] ?? m.kind}</span> <strong>{m.title}</strong>
+      <span className="badge off">{m.checked_at ? "Regel die verandert" : (KINDS.find(([k]) => k === m.kind)?.[1] ?? m.kind)}</span>{" "}
+      {ruleStale(m.checked_at) && <span className="badge danger">Verlopen: kijk de bron na</span>} <strong>{m.title}</strong>
       {m.project && <span className="muted"> · project {m.project}</span>}
       {m.agent_id === null && <span className="muted"> · gedeeld met alle agents</span>}
       <div className="pre-line">{m.content}</div>
       <div className="card-note">
-        bron: {m.source} · {formatDateTime(m.updated_at)}
+        bron: {m.source} · {m.checked_at ? `bron nagekeken op ${m.checked_at}` : formatDateTime(m.updated_at)}
+        {ruleStale(m.checked_at) && ` · langer dan ${RULE_STALE_DAYS} dagen geleden: agents gebruiken deze regel niet meer als feit`}
       </div>
+      {!m.approved && m.created_by === "startset" && (
+        <div className="card-note">
+          Voorstel uit de startset van ARNET: een samenvatting van de bron, niet nagekeken door een jurist of belastingadviseur. Open de bron en keur dit pas goed als het klopt.
+        </div>
+      )}
       <div className="row">
         {!m.approved && (
           <button className="btn primary" disabled={busy} onClick={() => run(async () => `"${(await backend.memoryApprove(m.id)).title}" goedgekeurd: de agent gebruikt dit voortaan.`)}>
@@ -137,11 +145,16 @@ export function MemoryTab({ agent }: { agent: Agent }) {
           disabled={busy}
           onClick={() => {
             setEditing(m.id);
-            setForm({ agent_id: m.agent_id, kind: m.kind, project: m.project, title: m.title, content: m.content, source: m.source });
+            setForm({ agent_id: m.agent_id, kind: m.kind, project: m.project, title: m.title, content: m.content, source: m.source, checked_at: m.checked_at ?? null });
           }}
         >
           Wijzigen
         </button>
+        {m.checked_at && m.approved && (
+          <button className="btn ghost" disabled={busy} title="Gebruik dit als je de bron hebt geopend en de regel nog klopt. Klopt hij niet meer, kies dan Wijzigen." onClick={() => run(async () => `"${(await backend.memoryMarkChecked(m.id)).title}" staat weer als nagekeken op vandaag.`)}>
+            Bron nagekeken, klopt nog
+          </button>
+        )}
         <button className="btn ghost" disabled={busy} onClick={() => run(async () => (await backend.memoryDelete(m.id), `"${m.title}" gewist.`))}>
           {m.approved ? "Wissen" : "Afwijzen"}
         </button>
@@ -167,6 +180,26 @@ export function MemoryTab({ agent }: { agent: Agent }) {
 
       <ShareKnowledge agent={agent} onSaved={load} />
 
+      <h3>Startset regels</h3>
+      <p className="muted">
+        ARNET levert een kleine startset mee: btw-tarieven, de wettelijke bedenktijd, de retourtermijn bij bol en de beoordeling van advertenties bij Meta. Het zijn
+        samenvattingen van de officiële pagina's, met bron en leesdatum. Ze komen als voorstel hierboven te staan en tellen pas mee nadat jij ze hebt goedgekeurd.
+      </p>
+      <div className="row">
+        <button
+          className="btn ghost"
+          disabled={busy}
+          onClick={() =>
+            run(async () => {
+              const [added, skipped] = await backend.memoryProposeStartset();
+              return added === 0 ? `Geen nieuwe voorstellen: alle ${skipped} regels uit de startset staan er al.` : `${added} regel(s) uit de startset staan klaar als voorstel. Bekijk de bron en keur ze goed of wijs ze af.`;
+            })
+          }
+        >
+          Startset als voorstel klaarzetten
+        </button>
+      </div>
+
       <h3>{editing ? "Kennis wijzigen" : "Kennis toevoegen"}</h3>
       <div className="grid three">
         <label className="field">
@@ -184,10 +217,30 @@ export function MemoryTab({ agent }: { agent: Agent }) {
           <input aria-label="Titel kennis" value={form.title} onChange={(e) => setForm({ ...form, title: e.target.value })} />
         </label>
         <label className="field">
-          <span>Bron (optioneel)</span>
-          <input aria-label="Bron" value={form.source} placeholder="bijv. algemene voorwaarden" onChange={(e) => setForm({ ...form, source: e.target.value })} />
+          <span>{form.checked_at ? "Bron (https-adres van de officiële pagina)" : "Bron (optioneel)"}</span>
+          <input aria-label="Bron" value={form.source} placeholder={form.checked_at ? "https://..." : "bijv. algemene voorwaarden"} onChange={(e) => setForm({ ...form, source: e.target.value })} />
         </label>
       </div>
+      <label className="row">
+        <input
+          type="checkbox"
+          checked={!!form.checked_at}
+          onChange={(e) => setForm({ ...form, kind: e.target.checked ? "feit" : form.kind, checked_at: e.target.checked ? localDay() : null })}
+        />{" "}
+        Dit is een regel die verandert (belasting, wetgeving, beleid van een platform, advertentieregels)
+      </label>
+      {form.checked_at && (
+        <>
+          <p className="muted">
+            Zo'n regel heeft een officiële bron en een datum waarop jij die bron hebt nagekeken. Na {RULE_STALE_DAYS} dagen zonder nakijken gebruiken agents de regel niet
+            meer als feit en zeggen ze dat hij eerst nagekeken moet worden. Zonder nagekeken regel antwoorden agents over deze onderwerpen niet uit zichzelf.
+          </p>
+          <label className="field">
+            <span>Bron nagekeken op</span>
+            <input aria-label="Bron nagekeken op" type="date" value={form.checked_at} max={localDay()} onChange={(e) => setForm({ ...form, checked_at: e.target.value || localDay() })} />
+          </label>
+        </>
+      )}
       {form.kind === "project" && (
         <label className="field">
           <span>Project</span>

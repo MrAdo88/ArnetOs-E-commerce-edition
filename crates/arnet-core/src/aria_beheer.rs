@@ -477,6 +477,7 @@ fn resolve_folder_id(folder: &str) -> &'static str {
 
 /// Nieuw bestand aanmaken in één van de bekende mappen (Bureaublad, Documenten, Downloads, ARNET-map, …).
 /// Overschrijft nooit stilzwijgend: bestaat het bestand al, dan vraagt ARIA eerst bevestiging (`confirmed`).
+#[allow(clippy::too_many_arguments)]
 pub fn create_file(
     paths: &Paths,
     settings: &Settings,

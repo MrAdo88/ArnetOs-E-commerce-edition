@@ -750,6 +750,111 @@ jobs:
             Linux; de stem alleen met nagebootste geluidsniveaus, nog niet met een echte microfoon, en niet op
             Windows of Mac.
 
+            v0.24.29: de stem loopt niet meer vast na een lang gesprek. Twee oorzaken aangepakt: de stemmotor
+            kon eindeloos blijven wachten op één zin en hield dan alle volgende zinnen tegen (nu een tijdslimiet
+            per zin, daarna start hij opnieuw), en ARNET opende voor elke zin een nieuw geluidskanaal (nu één vast
+            kanaal voor praten en één voor luisteren). Bevat ook alles van 0.24.27 en 0.24.28. De stem is
+            getest met tests en een nagebootste geluidskaart, nog niet met de echte stemmotor of een echte
+            microfoon, en niet op Windows of Mac.
+
+            v0.24.30: nieuwe werkplek in de stijl van een professioneel desktopprogramma. Een strakke titelbalk met
+            eigen vensterknoppen (het venster heeft geen gewone titelbalk meer op Windows en Linux), vaste panelen
+            links en rechts, een donker werkvlak, scherpere letters (Inter en JetBrains Mono, zitten in de app) en
+            neongroene hoofdknoppen. Bij het openen verschijnt een startscherm met snelle acties, je agents, recente
+            werkruimtes en wat er echt in je bedrijf gebeurde; uit te zetten met "Niet meer tonen bij opstarten" en
+            altijd terug via de titelbalk. Alle functies zijn gebleven. Getest met tests, in de browser en in de app op
+            Linux; nog niet op Windows (scherpte bij 125%/150%) of Mac.
+
+            v0.24.31: computertoegang voor je agents, en een reeks verbeteringen uit de klanttest. Nieuw bij
+            Instellingen → AI & Agents → Computertoegang: je kiest zelf in welke mappen op je computer agents mogen
+            werken. Lezen mag in een vrijgegeven map; wijzigen alleen waar je dat per map aanzet, en dan vraagt ARNET
+            je goedkeuring voor elke wijziging. Niets wordt stil overschreven of gewist: er komt een reservekopie, die
+            je in hetzelfde scherm kunt terugzetten. Je kunt ook per programma (git, npm, node, python, cargo)
+            toestaan dat agents het draaien, alleen in vaste vormen en met goedkeuring per opdracht; geen vrije
+            opdrachten. Verder: WooCommerce koppelen met één knop "Opslaan en testen", foutmeldingen van WooCommerce,
+            bol.com en de sleutelopslag in gewone taal, ARNET Brain zegt of de noodstop of de demomodus aan staat, en
+            de startwizard slaat de lege stap "Account" over en zet een foutmelding bij het veld. Getest met tests op
+            Linux; de computertoegang is nog niet getest op Windows of Mac en nog niet met een echt AI-model.
+
+            v0.24.32: herstel en uitbreiding van de computertoegang, en de nieuwe pagina Sessies. Hersteld: in
+            0.24.31 werd "Wijzigen toestaan" aan- of uitzetten bij een map die al was vrijgegeven niet bewaard (het
+            scherm toonde de nieuwe stand, ARNET hield de oude). Nieuw: heeft een agent een map nodig, dan vraagt hij
+            dat zelf en verschijnt de vraag boven het gesprek met ARIA, met de map, het niveau, wat het betekent en
+            hoe je het terugdraait; jij tikt op Goedkeuren of Afwijzen. Ook de goedkeuringen voor het wijzigen van een
+            bestand en het draaien van een programma staan daar. Computertoegang is een eigen blok bij Instellingen →
+            AI & Agents. Agents kunnen via de computertoegang ook de tekst uit PDF, Word en Excel lezen (PDF alleen
+            waar pdftotext staat). Verder de pagina Sessies: gesprekken als losse sessies met zoeken, vastpinnen,
+            archiveren, bijlagen, een eigen AI-model per sessie, stoppen, en de echte werkstappen bij een antwoord.
+            Getest met tests op Linux; nog niet op Windows of Mac, en het vragen van toegang is nog niet getest met
+            een echt AI-model.
+
+            v0.24.33: een rustiger Dashboard en antwoorden zoals bij ChatGPT en Claude. Op het Dashboard staat nu de
+            grote chat met je sessies, waar eerst het neurale web stond. De rechterbalk is opgeruimd: een kleine kop
+            met ARIA, een nieuwe stem-visualizer in de huisstijl (groen als jij praat, paars als ARIA spreekt; hij beweegt
+            alleen op echt geluid), het neurale web (Vergroten toont alles) en je team. Op het Dashboard gaat wat je zegt
+            naar de grote chat; op andere pagina's staat het gesprek ingeklapt onderaan de balk. Toegangsverzoeken van
+            agents staan altijd bovenaan de balk. Bij een antwoord zie je de echte werkstappen (verbinden, schrijven,
+            controleren, team inzetten) en, als het model die meestuurt, de redenering. Verder: andere AI's (via de
+            AI-koppeling) mogen alleen lezen in mappen die je hebt vrijgegeven, als eigen recht dat standaard uit staat,
+            en voor gratis lokale AI kies je per rol (klein, midden, groot) een model. Op Linux (X11) kan een agent
+            nu ook een programma bedienen met muis en toetsenbord: hij laat je eerst de precieze stappen zien en doet
+            ze pas na jouw goedkeuring; het staat standaard uit (Instellingen → Computertoegang) en ARNET zelf en
+            wachtwoordvensters worden nooit bediend. Op Windows en Mac kan dat nog niet. Getest met tests en in de
+            demo; nog niet met een echte microfoon, op Windows of op Mac.
+
+            v0.24.34: afbeeldingen maken vanuit de chat, en de werkstappen blijven bewaard. Vraag ARIA om een
+            afbeelding, poster, logo of tekening: de Creative Director maakt hem in de Creative Studio (op je eigen
+            computer, gratis) en in het gesprek zie je de echte voortgang en daarna het beeld zelf; mislukt het, dan
+            staat de reden erbij. Daarvoor moeten de AI-motor en een beeldmodel in Studio → Modellen staan. Bij elk
+            antwoord blijven de werkstappen en de redenering van het model bewaard, ook na het herstarten van de app.
+            Verder: een agent kan, alleen met jouw goedkeuring per keer, een beeld van het venster van een toegestaan
+            programma aan zijn AI laten zien (meekijken; nooit ARNET zelf of een wachtwoordvenster); er is een
+            werkverslag per opdracht om te bewaren of te delen (gevoelige gegevens afgeschermd), en een vaste set
+            e-commercetaken om AI-modellen eerlijk te vergelijken. Getest met tests en in de demo; nog niet met een
+            echt beeldmodel of op Windows en Mac.
+
+            v0.24.36: bedienen en meekijken werken nu op Windows, Mac en Linux. Een agent kan een programma dat je
+            hebt toegestaan bedienen met muis en toetsenbord en ernaar kijken, altijd pas na jouw goedkeuring van de
+            precieze stappen of van het ene beeld; het staat standaard uit (Instellingen → Computertoegang) en ARNET
+            zelf en wachtwoordvensters worden nooit bediend of bekeken. Nieuw is de Mac. macOS vraagt daarvoor twee
+            toestemmingen: zet je de bediening aan, dan toont macOS zijn eigen vraag; geef ARNET toestemming bij
+            Systeeminstellingen → Privacy en beveiliging → Toegankelijkheid en Schermopname en start ARNET opnieuw.
+            Op de Mac betekent "ctrl" in een toetscombinatie de Command-toets. Rechtzetting bij v0.24.34: bedienen en
+            meekijken op Windows zaten al in die versie en waren toen al getest op een Windows-testmachine. Getest op
+            een virtueel Linux-scherm, een Windows-testmachine (Kladblok) en een Mac-testmachine (Teksteditor); nog
+            niet door een mens op een echte Windows-computer of Mac, en nog niet met een echt AI-model dat meekijkt.
+            Linux werkt alleen met X11, niet met Wayland.
+
+            v0.24.37: de chat werkt zoals bij ChatGPT en Claude, en ARIA voert opdrachten echt uit. Het antwoord
+            verschijnt woord voor woord. In het invoervak staat een plusknop (foto's uploaden, bestanden uploaden,
+            plugins) en rechts een microfoon voor het doorlopende gesprek met ARIA. Een foto bekijkt ARIA met een AI
+            die beelden kan zien; kan jouw AI dat niet, dan zegt ze dat eerlijk. ARIA opent nu zelf websites
+            ("open browser en ga naar google", "open bol.com"), zoekt op Google, start programma's, opent schermen en
+            zoekt bestanden, ook een paar stappen na elkaar; veranderen, versturen, betalen en verwijderen vragen
+            altijd eerst jouw goedkeuring. De sessielijst is rustiger, met een menu achter de drie puntjes, en je
+            gesprek blijft open als je naar een andere pagina gaat en terugkomt. Rechts staat nu "Wat ARIA voor je
+            heeft": kaarten om doorheen te bladeren met het weer (met een bewegend weerbeeld), nieuws, je taken,
+            links en documenten. Getest met tests en in de demo; nog niet met een echte AI, een echte microfoon of
+            op Windows en Mac.
+
+            v0.24.38: herstel van het automatisch bijwerken op de Mac. Sinds v0.24.35 kregen Mac- en Linux-gebruikers
+            geen automatische update meer: door de nieuwe 3D-avatars (MicroDucks) waren de updatebestanden te groot
+            geworden voor het updatekanaal. De avatars nemen nu veel minder ruimte in (de app is ongeveer 25 MB kleiner
+            per systeem) en zien er precies hetzelfde uit. Sta je op een Mac of Linux nog op v0.24.34: daar zitten
+            bedienen en meekijken op de Mac (v0.24.36), de avatars (v0.24.35) en de vernieuwde chat (v0.24.37) nu ook in. Krijg je deze versie op
+            Linux niet vanzelf aangeboden, download dan de installer met de hand; de Linux-versie zat al dicht tegen de
+            grens en dat lossen we apart op. Getest: de avatars zijn byte voor byte gelijk aan de oorspronkelijke
+            modellen en verschijnen in de app in een browser; nog niet door een mens op Windows, Mac of Linux.
+
+            v0.24.39: ARIA kent je winkel. Ze krijgt prijzen, voorraad, maten en bestellingen uit je opgehaalde
+            winkelgegevens mee en vindt je winkelvoorwaarden in de kennisbibliotheek (Leren → Kennis). Eenvoudige
+            vragen ("wat kost de plaid?", "hoe staat bestelling 1003 ervoor?", "wat is uitverkocht?") beantwoordt
+            ARNET direct uit de winkelgegevens, zonder AI. Bij een klacht, een dreiging met een review of een belofte
+            namens de winkel zet ARIA de regel over de eigenaar uit je eigen voorwaarden erbij. ARIA zegt niet meer
+            dat ze een korting gaf, een prijs verlaagde of iets terugbetaalde: dat beslis jij. Getest met 100
+            winkelvragen op een nagebootste winkel: 12 goed in de vorige versie, 76 met het gratis lokale model
+            qwen2.5:7b. Niet getest met een echte winkel of een betaalde AI, en niet door een mens op Windows of Mac.
+
             **Let op:** de app is nog niet ondertekend. Windows toont "Onbekende uitgever"
             (kies *Meer info* → *Toch uitvoeren*); macOS zegt "onbekende ontwikkelaar"
             (klik met rechts op de app → *Open*). Linux: `.deb` (Ubuntu/Debian) of `.AppImage`.
@@ -790,9 +895,18 @@ jobs:
         env:
           DEPLOY_KEY: ${{ secrets.ARNET_UPDATES_DEPLOY_KEY }}
           RELEASE: ${{ inputs.release || github.ref_name }}
+          # B289: alleen schrijfrecht op de update-opslag (Contents: read/write); leeg = grote bestanden overslaan (B203).
+          LARGE_TOKEN: ${{ secrets.ARNET_UPDATES_RELEASE_TOKEN }}
         run: |
           set -e
           versie=$(jq -r .version apps/command-center/src-tauri/tauri.desktop.conf.json)
+          # B289: installers boven 100 MiB (GitHub-grens voor gewone bestanden) gaan als download in een release
+          # van de openbare update-opslag (tot 2 GiB per bestand); latest.json wijst daarheen.
+          export ARNET_LARGE_URL="" ARNET_LARGE_DIR=""
+          if [ -n "$LARGE_TOKEN" ]; then
+            export ARNET_LARGE_URL="https://github.com/${UPDATES_REPO}/releases/download/desktop-v${versie}/"
+            export ARNET_LARGE_DIR="$RUNNER_TEMP/groot"
+          fi
           owner="${UPDATES_REPO%%/*}"; name="${UPDATES_REPO#*/}"
           url="https://$(echo "$owner" | tr 'A-Z' 'a-z').github.io/$name/desktop/"
           install -m 600 /dev/null "$RUNNER_TEMP/deploy_key"; printf '%s\n' "$DEPLOY_KEY" > "$RUNNER_TEMP/deploy_key"
@@ -805,6 +919,18 @@ jobs:
           # (anders liep het plaatsen op Pages na 10 minuten vast).
           files_url="https://raw.githubusercontent.com/${UPDATES_REPO}/bestanden/desktop/"
           python3 -I tools/desktop-updatemanifest.py uit "$RUNNER_TEMP/kanaal/desktop" "$versie" "$files_url" "ARNET Desktop $RELEASE" "$RUNNER_TEMP/bestanden/desktop"
+          if [ -n "$ARNET_LARGE_DIR" ] && [ -n "$(ls -A "$ARNET_LARGE_DIR" 2>/dev/null)" ]; then
+            tag="desktop-v${versie}"
+            GH_TOKEN="$LARGE_TOKEN" gh release view "$tag" -R "$UPDATES_REPO" >/dev/null 2>&1 \
+              || GH_TOKEN="$LARGE_TOKEN" gh release create "$tag" -R "$UPDATES_REPO" --title "ARNET Desktop ${versie} (grote updatebestanden)" --notes "Updatebestanden boven 100 MiB voor het updatekanaal (B289)."
+            GH_TOKEN="$LARGE_TOKEN" gh release upload "$tag" "$ARNET_LARGE_DIR"/* -R "$UPDATES_REPO" --clobber
+            # Eerst controleren dat elk groot bestand echt te downloaden is, pas dan latest.json publiceren.
+            for f in "$ARNET_LARGE_DIR"/*; do curl -fsSIL "${ARNET_LARGE_URL}$(basename "$f")" >/dev/null || { echo "::error::Groot updatebestand niet bereikbaar: ${ARNET_LARGE_URL}$(basename "$f")"; exit 1; }; done
+            # Alleen de nieuwste drie releases met grote bestanden bewaren.
+            GH_TOKEN="$LARGE_TOKEN" gh release list -R "$UPDATES_REPO" --limit 50 --json tagName -q '.[].tagName' | grep '^desktop-v' | tail -n +4 \
+              | while read -r old; do GH_TOKEN="$LARGE_TOKEN" gh release delete "$old" -R "$UPDATES_REPO" --yes --cleanup-tag || true; done
+            echo "### Grote updatebestanden via ${ARNET_LARGE_URL} ✅" >> "$GITHUB_STEP_SUMMARY"
+          fi
           cd "$RUNNER_TEMP/bestanden"
           git init -q -b bestanden && git add -A
           git -c user.name="ARNET OS" -c user.email="updates@arnet-os.invalid" commit -qm "ARNET Desktop ${versie} (installers)"

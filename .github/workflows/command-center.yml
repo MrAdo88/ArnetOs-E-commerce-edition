@@ -99,13 +99,22 @@ jobs:
       - name: Codekwaliteit (clippy)
         working-directory: .
         run: |
-          for d in crates/arnet-core runtime apps/command-center/src-tauri; do
+          for d in crates/arnet-core crates/arnet-scherm runtime apps/command-center/src-tauri; do
             (cd "$d" && cargo clippy --locked --all-targets -- -D warnings)
           done
 
       - name: Agent-runtime (arnet-agentd)
         working-directory: runtime
         run: cargo build --locked && ./target/debug/arnet-agentd --version
+
+      # De schijf van de runner raakte vol tijdens het bouwen van de app ("No space left on device", run
+      # 45158118180): drie aparte bouwmappen zonder cache passen samen niet meer. De bouwmappen van de kern
+      # en de runtime zijn hier al getest en niet meer nodig; de app bouwt de kern zelf opnieuw.
+      - name: Schijfruimte vrijmaken voor de app
+        working-directory: .
+        run: |
+          rm -rf crates/arnet-core/target runtime/target
+          df -h / | tail -1
 
       - name: Rust-kant Command Center
         working-directory: apps/command-center/src-tauri

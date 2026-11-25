@@ -10,6 +10,8 @@ Gebruik: desktop-updatemanifest.py <map met installers en .sig-bestanden> <uitvo
 - Groter dan MAX_BYTES (GitHub weigert bestanden boven 100 MiB op de tak `bestanden`): niet opgenomen,
   met een waarschuwing. De andere systemen krijgen de update gewoon; dat systeem houdt de vorige versie
   en de installer staat nog in de GitHub-release (B203, 0.24.8: AppImage 104,5 MiB).
+- B289: is er een aparte plek voor grote bestanden (`large_url` + `large_out`, in de workflow een release in de
+  openbare update-opslag, tot 2 GiB per bestand), dan gaat zo'n bestand dáár heen en komt hij wél in latest.json.
 """
 import datetime
 import json
@@ -68,10 +70,14 @@ def publish_installer(source: Path, target: Path) -> None:
 
 
 def main(src: Path, out: Path, version: str, base_url: str, notes: str, files_out: Path | None = None,
-         max_bytes: int = MAX_BYTES) -> dict:
+         max_bytes: int = MAX_BYTES, large_url: str | None = None, large_out: Path | None = None) -> dict:
     """`files_out`: installers daar neerzetten in plaats van naast latest.json (dan blijft de
-    Pages-site klein; `base_url` wijst dan naar waar die map online staat)."""
+    Pages-site klein; `base_url` wijst dan naar waar die map online staat).
+    `large_url` + `large_out` (B289): te grote installers daar neerzetten en met dat adres opnemen."""
     update_url = checked_update_url(base_url)
+    big_url = checked_update_url(large_url) if large_url else None
+    if (big_url is None) != (large_out is None):
+        raise ValueError("large_url en large_out horen samen")
     dest = files_out or out
     # Validate all selected artifacts before creating or copying anything to the output.
     planned_copies = []
@@ -86,7 +92,8 @@ def main(src: Path, out: Path, version: str, base_url: str, notes: str, files_ou
         if f.is_symlink() or sig.is_symlink():
             raise ValueError(f"Symbolische link in update-artifact: {f.name}")
         size = f.stat().st_size
-        if size > max_bytes:
+        large = size > max_bytes
+        if large and big_url is None:
             print(f"::warning::{f.name} is {size / 1048576:.1f} MiB, groter dan de grens van GitHub: niet in het "
                   f"updatekanaal ({key} houdt de vorige versie; de installer staat wel in de release)", file=sys.stderr)
             continue
@@ -98,8 +105,10 @@ def main(src: Path, out: Path, version: str, base_url: str, notes: str, files_ou
             print(f"Lege handtekening voor {f.name}: niet opgenomen", file=sys.stderr)
             continue
         name = f.name.replace(" ", "-")
-        planned_copies.append((f, name))
-        platforms[key] = {"signature": signature, "url": update_url + quote(name, safe="")}
+        planned_copies.append((f, name, large))
+        if large:
+            print(f"{f.name} is {size / 1048576:.1f} MiB: via de plek voor grote bestanden (B289)", file=sys.stderr)
+        platforms[key] = {"signature": signature, "url": (big_url if large else update_url) + quote(name, safe="")}
         # Universele Mac-app (Apple Silicon + Intel, zie _universal.dmg): ook voor Intel-Macs.
         if key == "darwin-aarch64" and any(p.name.endswith("_universal.dmg") for p in src.iterdir()):
             platforms["darwin-x86_64"] = dict(platforms[key])
@@ -107,15 +116,18 @@ def main(src: Path, out: Path, version: str, base_url: str, notes: str, files_ou
         raise SystemExit("Geen ondertekende installers gevonden (ontbreekt TAURI_SIGNING_PRIVATE_KEY?)")
     # Existing output links must never redirect update artifacts or the manifest
     # outside the intended publication directory. Check every target first.
-    if out.is_symlink() or dest.is_symlink():
+    if out.is_symlink() or dest.is_symlink() or (large_out is not None and large_out.is_symlink()):
         raise ValueError("Symbolische link in update-uitvoermap")
-    for target in [*(dest / name for _, name in planned_copies), out / "latest.json"]:
+    target_of = lambda name, large: (large_out if large else dest) / name  # noqa: E731
+    for target in [*(target_of(name, large) for _, name, large in planned_copies), out / "latest.json"]:
         if target.is_symlink():
             raise ValueError(f"Symbolische link in update-uitvoer: {target.name}")
     out.mkdir(parents=True, exist_ok=True)
     dest.mkdir(parents=True, exist_ok=True)
-    for installer, name in planned_copies:
-        publish_installer(installer, dest / name)
+    if large_out is not None and any(large for _, _, large in planned_copies):
+        large_out.mkdir(parents=True, exist_ok=True)
+    for installer, name, large in planned_copies:
+        publish_installer(installer, target_of(name, large))
     manifest = {
         "version": version,
         "notes": notes,
@@ -143,5 +155,9 @@ def main(src: Path, out: Path, version: str, base_url: str, notes: str, files_ou
 if __name__ == "__main__":
     if len(sys.argv) < 5:
         raise SystemExit(__doc__)
-    m = main(Path(sys.argv[1]), Path(sys.argv[2]), sys.argv[3], sys.argv[4], sys.argv[5] if len(sys.argv) > 5 else "", Path(sys.argv[6]) if len(sys.argv) > 6 else None)
+    # B289: plek voor grote bestanden via de omgeving (leeg = niet gebruiken).
+    big_dir = os.environ.get("ARNET_LARGE_DIR") or None
+    m = main(Path(sys.argv[1]), Path(sys.argv[2]), sys.argv[3], sys.argv[4], sys.argv[5] if len(sys.argv) > 5 else "",
+             Path(sys.argv[6]) if len(sys.argv) > 6 else None, large_url=os.environ.get("ARNET_LARGE_URL") or None,
+             large_out=Path(big_dir) if big_dir else None)
     print(f"latest.json: versie {m['version']}, {', '.join(m['platforms'])}")

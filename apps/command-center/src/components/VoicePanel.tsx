@@ -15,7 +15,8 @@ import type { AgentState } from "../lib/agentState";
 import * as metrics from "../lib/voiceMetrics";
 import { createPcmPlayer, type PcmPlayer } from "../lib/pcmPlayer";
 import { currentTurn, done as speechDone, interrupt as speechInterrupt, isLive, newTurn, onSpeech, say as speechSay } from "../lib/ariaSpeech";
-import { KittMeter, VOICE_STATE_TEXT, type VoiceState } from "./KittMeter";
+import { VOICE_STATE_TEXT, type VoiceState } from "./KittMeter";
+import { VoiceVisualizer } from "./VoiceVisualizer";
 import { createBargeIn } from "../lib/bargeIn";
 import { createLiveTranscriber, createPauseCutter, type LiveTranscriber, type PauseCutter } from "../lib/liveStt";
 import { createSegmenter, parseWake, WAKE_ARMED_MS, WAKE_IDLE_MS, WAKE_SILENCE_MS } from "../lib/wakeword";
@@ -32,6 +33,8 @@ const SPEAK_LIMIT_MS = 45_000;
 const PLAY_LIMIT_MS = 120_000;
 /** Vangnet: zo vaak (om de zoveel ms) "antwoord af en er speelt niets" voordat de balk terug naar stil gaat. */
 const STUCK_CHECKS = 3;
+/** Idem, maar terwijl er nog een zin wordt gemaakt: ruim boven de limiet van één zin (45 s). */
+const STUCK_CHECKS_BUSY = 30;
 const STUCK_CHECK_MS = 2000;
 /** Gesprek (B239): na zoveel stilte (ms) is een vraag af. Ruimer dan bij "Hey ARIA": in een gesprek denk je soms even na. */
 const GESPREK_SILENCE_MS = 1200;
@@ -429,6 +432,20 @@ export function VoicePanel({
     }, GESPREK_GAP_MS);
     return () => clearTimeout(id);
   }, [gesprek, state, ready]);
+  // B280: de microfoonknop in het invoervak van de chat zet hetzelfde gesprek aan of uit.
+  const { mic, reportMic } = useApp();
+  const micSeen = useRef(mic.request);
+  useEffect(() => {
+    reportMic({ available: true });
+    return () => reportMic({ available: false, on: false });
+  }, [reportMic]);
+  useEffect(() => reportMic({ on: gesprek }), [gesprek, reportMic]);
+  useEffect(() => {
+    if (mic.request === micSeen.current) return;
+    micSeen.current = mic.request;
+    if (!ready) setSetup(true);
+    else toggleGesprekRef.current();
+  }, [mic.request, ready]);
   const toggleGesprek = () => {
     if (gesprekRef.current) {
       gesprekRef.current = false;
@@ -442,6 +459,8 @@ export function VoicePanel({
     gesprekRef.current = true;
     setGesprek(true);
   };
+  const toggleGesprekRef = useRef(toggleGesprek);
+  toggleGesprekRef.current = toggleGesprek;
 
   // Antwoord voorlezen per zin (B177). Chat stuurt elke hele, gecontroleerde zin zodra die binnen is;
   // de stem van zin 2 wordt al gemaakt terwijl zin 1 speelt (één stemmotor tegelijk), afspelen gaat
@@ -597,7 +616,9 @@ export function VoicePanel({
     const id = setInterval(() => {
       const finished = doneTurn.current >= currentTurn() && !sttBusy.current;
       idle = finished && !play.current && !stream.current ? idle + 1 : 0;
-      if (idle < STUCK_CHECKS) return;
+      // Wordt er nog een zin gemaakt (lang antwoord, trage computer), dan is even niets horen normaal: pas
+      // ingrijpen als dat langer duurt dan de tijdslimiet van één zin.
+      if (idle < (outstanding.current > 0 ? STUCK_CHECKS_BUSY : STUCK_CHECKS)) return;
       speakGen.current++;
       outstanding.current = 0;
       synthChain.current = Promise.resolve(null);
@@ -866,7 +887,7 @@ export function VoicePanel({
   return (
     <section className="rail-voice" aria-label="ARNET Voice">
       {agentId === "aria" && <AriaAvatar state={state} levels={levels} work={ariaWork} />}
-      <KittMeter levels={levels} label={`Stemweergave: ${VOICE_STATE_TEXT[state]}`} />
+      <VoiceVisualizer levels={levels} state={state} label={`Stemweergave: ${VOICE_STATE_TEXT[state]}`} />
       <div className="rail-voice-state" aria-live="polite">
         <span>
           {state === "luistert" ? <Mic size={13} aria-hidden /> : <MicOff size={13} aria-hidden />} {VOICE_STATE_TEXT[state]}

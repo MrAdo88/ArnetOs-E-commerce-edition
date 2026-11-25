@@ -5,6 +5,10 @@ import { Channel, invoke } from "@tauri-apps/api/core";
 import { createMockBackend } from "./mock";
 import { announceSecretsChanged } from "./events";
 import type {
+  ComputerBackup,
+  ComputerFolder,
+  ComputerProgram,
+  ComputerOverview,
   AnalysisPreview,
   Agent,
   AgentBulkResult,
@@ -37,6 +41,8 @@ import type {
   BackgroundStatus,
   NewAutomation,
   WorkItem,
+  LeerbankOverzicht,
+  WorkRating,
   WorkStep,
   ToolLatency,
   ToolEntry,
@@ -87,6 +93,7 @@ import type {
   AiConnectOverview,
   ArnetLlmModel,
   ArnetLlmCatalogEntry,
+  AssistantAttachment,
   AssistantConversation,
   AssistantView,
   ArnetLlmCatalogProgress,
@@ -456,6 +463,16 @@ export interface Backend {
   ariaLaunchApp(id: string): Promise<AriaLaunchResult>;
   /** Toestaan of intrekken dat ARIA dit programma mag starten. */
   ariaAllowApp(id: string, allow: boolean): Promise<string[]>;
+  /** Computertoegang (B258): mappen vrijgeven kan alleen de gebruiker, hier. */
+  computerOverview(): Promise<ComputerOverview>;
+  computerGrant(path: string, schrijven: boolean): Promise<ComputerFolder[]>;
+  computerRevoke(path: string): Promise<ComputerFolder[]>;
+  /** Reservekopieën van wat agents wijzigden of verwijderden (B259), en één terugzetten. */
+  computerProgram(id: string, allow: boolean): Promise<ComputerProgram[]>;
+  /** Bediening met muis en toetsenbord aan/uit (B268); aanzetten kan alleen waar het echt werkt. */
+  computerControl(on: boolean): Promise<ComputerOverview["control"]>;
+  computerBackups(): Promise<ComputerBackup[]>;
+  computerRestore(name: string): Promise<string>;
   /** Nieuwste bestanden van een soort in de bekende mappen (B124). */
   ariaLatestFiles(exts: string[], query: string, folder: string | null): Promise<AriaFoundFile[]>;
   /** Een gevonden bestand openen in een toegestaan programma, met controle (B124). */
@@ -543,7 +560,27 @@ export interface Backend {
   setAgentLimits(agentId: string, autoLimitCents: number, hardLimitCents: number | null): Promise<Agent>;
   listPlatforms(): Promise<Platform[]>;
   workList(): Promise<WorkItem[]>;
+  /** Werk dat stilstaat tot de gebruiker zelf iets doet (B296): geblokkeerd, en niet omdat het op ander werk wacht. */
+  workNeedsUser(): Promise<WorkItem[]>;
   workSteps(id: number): Promise<WorkStep[]>;
+  /** ARNET-modellen fase 3: werkverslag van één opdracht opslaan (afgeschermd, blijft op deze computer); geeft het pad. */
+  workReportExport(id: number): Promise<string>;
+  /** Alle afgeronde opdrachten als trainingsbestand; alleen met toestemming bij Instellingen. [pad, aantal]. */
+  workTrainingExport(): Promise<[string, number]>;
+  /** Leerlogboek (B287): jouw oordeel over een afgeronde hoofdopdracht (1 = goed, -1 = niet goed) met korte toelichting. */
+  workRate(id: number, rating: number, feedback: string): Promise<WorkRating>;
+  workRating(id: number): Promise<WorkRating | null>;
+  /** Leerbank (B290, B291): klaarzetten is alleen lokaal; versturen gebeurt alleen per bijdrage, op verzoek. */
+  leerbankOverzicht(): Promise<LeerbankOverzicht>;
+  /** Afgeronde opdrachten opschonen en klaarzetten. [klaar, afgekeurd door het filter]. */
+  leerbankKlaarzetten(): Promise<[number, number]>;
+  leerbankWeghouden(id: number): Promise<void>;
+  /** Wist alles; wat verstuurd is eerst bij de leerbank. Faalt (met uitleg) als dat niet lukt. */
+  leerbankWissen(): Promise<number>;
+  /** Eén bijdrage versturen (ingelogd, toestemming aan). Hooguit één keer. */
+  leerbankVersturen(id: number): Promise<void>;
+  /** Een verstuurde bijdrage wissen bij de leerbank en hier. */
+  leerbankIntrekken(id: number): Promise<void>;
   /** B230: echte duur per gereedschap (P50/P95). */
   toolLatency(): Promise<ToolLatency[]>;
   /** B234: één register van al het gereedschap. */
@@ -623,6 +660,10 @@ export interface Backend {
   memoryAdd(memory: NewMemory): Promise<Memory>;
   memoryUpdate(id: number, memory: NewMemory): Promise<Memory>;
   memoryApprove(id: number): Promise<Memory>;
+  /** ARNET-modellen fase 5: de bron van een regel is opnieuw nagekeken en de regel klopt nog (datum wordt vandaag). */
+  memoryMarkChecked(id: number): Promise<Memory>;
+  /** De meegeleverde startset regels als voorstel klaarzetten; telt pas mee na goedkeuring. [voorgesteld, overgeslagen]. */
+  memoryProposeStartset(): Promise<[number, number]>;
   memoryDelete(id: number): Promise<void>;
   /** B151: kennis per agent, exporteren (Documenten/ARNET) en wissen per agent of alles. */
   memoryOverview(): Promise<MemoryCount[]>;
@@ -822,10 +863,32 @@ export interface Backend {
    * Geeft een functie terug om af te melden.
    */
   onDataChange(fn: () => void): () => void;
-  assistantAsk(agent: string, conversationId: number | null, text: string, onText?: (text: string) => void): Promise<AssistantView>;
+  assistantAsk(
+    agent: string,
+    conversationId: number | null,
+    text: string,
+    onText?: (text: string) => void,
+    attachments?: number[],
+    turn?: number,
+    onStage?: (kind: string, detail: string) => void,
+  ): Promise<AssistantView>;
+  /** Een lopend antwoord stoppen (B263); `turn` is het beurtnummer dat met `assistantAsk` meeging. */
+  assistantStop(turn: number): Promise<void>;
+  /** Eigen AI-model voor één sessie (B263); `provider` leeg = weer het model van de agent. */
+  assistantSetModel(id: number, provider: string, model: string): Promise<AssistantConversation>;
+  /** Bijlage klaarzetten (B263): de kern leest de tekst (tekst, PDF, Word, Excel, CSV); `data` is base64. */
+  assistantAttach(name: string, data: string): Promise<AssistantAttachment>;
   assistantConversations(agent?: string): Promise<AssistantConversation[]>;
   assistantView(id: number): Promise<AssistantView>;
   assistantDelete(id: number): Promise<void>;
+  /** Sessies (B263): zoeken op titel en berichttekst, gewone of gearchiveerde; vastgepind eerst. */
+  assistantSearch(agent: string | null, query: string, archived: boolean): Promise<AssistantConversation[]>;
+  assistantRename(id: number, title: string): Promise<AssistantConversation>;
+  assistantSetPinned(id: number, pinned: boolean): Promise<AssistantConversation>;
+  assistantSetArchived(id: number, archived: boolean): Promise<AssistantConversation>;
+  assistantDuplicate(id: number): Promise<AssistantView>;
+  /** Terug naar een eigen bericht: dat bericht en alles erna weg; geeft de tekst terug om opnieuw te sturen. */
+  assistantRewind(id: number, messageId: number): Promise<string>;
   commandExecute(plan: CommandPlan): Promise<CommandOutcome>;
   dropshipProducts(): Promise<ProductCheck[]>;
   dropshipOrders(): Promise<DropshipOrders>;
@@ -1148,6 +1211,13 @@ export const tauriBackend: Backend = {
   ariaOpenApp: (id) => invoke("aria_open_app", { id }),
   ariaLaunchApp: (id) => invoke("aria_launch_app", { id }),
   ariaAllowApp: (id, allow) => invoke("aria_allow_app", { id, allow }),
+  computerOverview: () => invoke("computer_overview"),
+  computerGrant: (path, schrijven) => invoke("computer_grant", { path, schrijven }),
+  computerRevoke: (path) => invoke("computer_revoke", { path }),
+  computerProgram: (id, allow) => invoke("computer_program", { id, allow }),
+  computerControl: (on) => invoke("computer_control", { on }),
+  computerBackups: () => invoke("computer_backups"),
+  computerRestore: (name) => invoke("computer_restore", { name }),
   ariaLatestFiles: (exts, query, folder) => invoke("aria_latest_files", { exts, query, folder }),
   ariaOpenWith: (appId, path) => invoke("aria_open_with", { appId, path }),
   ariaOrganize: (name, files, mode, confirmed) => invoke("aria_organize", { name, files, mode, confirmed }),
@@ -1206,7 +1276,18 @@ export const tauriBackend: Backend = {
     invoke("set_agent_limits", { agentId, autoLimitCents, hardLimitCents }),
   listPlatforms: () => invoke("list_platforms"),
   workList: () => invoke("work_list"),
+  workNeedsUser: () => invoke("work_needs_user"),
   workSteps: (id) => invoke("work_steps", { id }),
+  workReportExport: (id) => invoke("work_report_export", { id }),
+  workTrainingExport: () => invoke("work_training_export"),
+  workRate: (id, rating, feedback) => invoke("work_rate", { id, rating, feedback }),
+  workRating: (id) => invoke("work_rating", { id }),
+  leerbankOverzicht: () => invoke("leerbank_overzicht"),
+  leerbankKlaarzetten: () => invoke("leerbank_klaarzetten"),
+  leerbankWeghouden: (id) => invoke("leerbank_weghouden", { id }),
+  leerbankWissen: () => invoke("leerbank_wissen"),
+  leerbankVersturen: (id) => invoke("leerbank_versturen", { id }),
+  leerbankIntrekken: (id) => invoke("leerbank_intrekken", { id }),
   toolLatency: () => invoke("tool_latency"),
   toolRegistry: () => invoke("tool_registry"),
   devActivity: () => invoke("dev_activity"),
@@ -1267,6 +1348,8 @@ export const tauriBackend: Backend = {
   memoryAdd: (memory) => invoke("memory_add", { memory }),
   memoryUpdate: (id, memory) => invoke("memory_update", { id, memory }),
   memoryApprove: (id) => invoke("memory_approve", { id }),
+  memoryMarkChecked: (id) => invoke("memory_mark_checked", { id }),
+  memoryProposeStartset: () => invoke("memory_propose_startset"),
   memoryDelete: (id) => invoke("memory_delete", { id }),
   memoryOverview: () => invoke("memory_overview"),
   memoryExport: (agent) => invoke("memory_export", { agent }),
@@ -1429,14 +1512,26 @@ export const tauriBackend: Backend = {
   updateCheck: () => invoke("update_check"),
   updateInstall: () => invoke("update_install"),
   commandInterpret: (text) => invoke("command_interpret", { text }),
-  assistantAsk: (agent, conversationId, text, onText) => {
+  assistantAsk: (agent, conversationId, text, onText, attachments, turn, onStage) => {
     const channel = new Channel<string>();
     channel.onmessage = onText ?? (() => {});
-    return invoke("assistant_ask", { agent, conversationId, text, onText: channel });
+    // B263: echte werkstappen (soort, uitleg) terwijl het antwoord ontstaat.
+    const stages = new Channel<[string, string]>();
+    stages.onmessage = ([kind, detail]) => onStage?.(kind, detail);
+    return invoke("assistant_ask", { agent, conversationId, text, attachments: attachments ?? [], turn: turn ?? null, onText: channel, onStage: stages });
   },
+  assistantStop: (turn) => invoke("assistant_stop", { turn }),
+  assistantSetModel: (id, provider, model) => invoke("assistant_set_model", { id, provider, model }),
+  assistantAttach: (name, data) => invoke("assistant_attach", { name, data }),
   assistantConversations: (agent) => invoke("assistant_conversations", { agent: agent ?? null }),
   assistantView: (id) => invoke("assistant_view", { id }),
   assistantDelete: (id) => invoke("assistant_delete", { id }),
+  assistantSearch: (agent, query, archived) => invoke("assistant_search", { agent, query, archived }),
+  assistantRename: (id, title) => invoke("assistant_rename", { id, title }),
+  assistantSetPinned: (id, pinned) => invoke("assistant_set_pinned", { id, pinned }),
+  assistantSetArchived: (id, archived) => invoke("assistant_set_archived", { id, archived }),
+  assistantDuplicate: (id) => invoke("assistant_duplicate", { id }),
+  assistantRewind: (id, messageId) => invoke("assistant_rewind", { id, messageId }),
   commandExecute: (plan) => invoke("command_execute", { plan }),
   dropshipProducts: () => invoke("dropship_products"),
   dropshipOrders: () => invoke("dropship_orders"),

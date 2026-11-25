@@ -10,6 +10,38 @@ afterEach(() => {
 });
 
 const nodeState = (web: HTMLElement, id: string) => web.querySelector<HTMLElement>(`[data-node="${id}"]`)?.dataset.state;
+/** B263: het web staat compact in de rechterbalk; lijsten, verloop en Live Shell staan in de vergrote weergave. */
+const openBig = async () => {
+  const web = await screen.findByTestId("neural-web");
+  fireEvent.click(within(web).getByRole("button", { name: /Vergroten/ }));
+  return screen.findByTestId("neural-web-big");
+};
+
+describe("Knoppen in de vergrote weergave (B297)", () => {
+  it("een knop die naar een pagina gaat, sluit de vergrote weergave zodat je de pagina ziet", async () => {
+    const backend = createMockBackend();
+    render(<App backend={backend} />);
+    for (const [node, button, heading] of [
+      ["geheugen", "Geheugen openen", "Instellingen"],
+      ["kennis", "Learning Studio openen", "Learning Studio"],
+    ] as const) {
+      const big = await openBig();
+      fireEvent.click(big.querySelector<HTMLElement>(`[data-node="${node}"]`)!);
+      fireEvent.click(await within(big).findByRole("button", { name: button }));
+      // De pagina is geopend én de vergrote weergave ligt er niet meer overheen.
+      expect(await screen.findByRole("heading", { level: 1, name: heading })).toBeTruthy();
+      expect(screen.queryByTestId("neural-web-big")).toBeNull();
+    }
+    // "Naar goedkeuringen" bij een onderdeel dat op akkoord wacht.
+    const big = await openBig();
+    const waiting = big.querySelector<HTMLElement>('[data-node][data-state="akkoord"]');
+    expect(waiting, "de demo heeft een onderdeel dat op akkoord wacht").toBeTruthy();
+    fireEvent.click(waiting!);
+    fireEvent.click(await within(big).findByRole("button", { name: "Naar goedkeuringen" }));
+    expect(await screen.findByRole("heading", { level: 1, name: "Goedkeuringen" })).toBeTruthy();
+    expect(screen.queryByTestId("neural-web-big")).toBeNull();
+  });
+});
 
 describe("Neuraal web op het dashboard (B157)", () => {
   it("staat in het bestaande dashboard; de rest van het dashboard en de rechterbalk blijven", async () => {
@@ -21,9 +53,10 @@ describe("Neuraal web op het dashboard (B157)", () => {
     expect(screen.getByRole("complementary", { name: "Agents, stem en gesprek" })).toBeTruthy();
     // Niet gekoppeld = niet gekoppeld (demo heeft geen n8n-sleutel).
     await waitFor(() => expect(nodeState(web, "n8n")).toBe("uit"));
-    // Geen werk = geen verzonnen activiteit.
-    expect(within(web).getByText("Nog geen taak uitgevoerd.")).toBeTruthy();
-    expect(within(web).queryByText(/%/)).toBeNull();
+    // Geen werk = geen verzonnen activiteit (lijsten staan in de vergrote weergave).
+    const big = await openBig();
+    expect(within(big).getByText("Nog geen taak uitgevoerd.")).toBeTruthy();
+    expect(within(big).queryByText(/%/)).toBeNull();
   });
 
   it("klikken toont details en opent het bestaande scherm; vergroten en Escape werken", async () => {
@@ -52,12 +85,12 @@ describe("Neuraal web op het dashboard (B157)", () => {
     const agents = await backend.listAgents();
     await backend.workCreate({ agent_id: agents[0].id, title: "Productteksten schrijven", description: "Schrijf drie teksten", required_outputs: "", acceptance_criteria: "", priority: 2 });
     await waitFor(() => expect(nodeState(web, "planning")).toBe("wacht"), { timeout: 12000 });
-    const tl = within(web).getByLabelText("Live verloop");
-    expect(tl.textContent).toMatch(/Resultaat \(nog niet\)/);
-    expect(within(web).getByRole("progressbar", { name: "Productteksten schrijven" }).getAttribute("aria-valuenow")).toBeNull();
+    const big = await openBig();
+    await waitFor(() => expect(within(big).getByLabelText("Live verloop").textContent).toMatch(/Resultaat \(nog niet\)/), { timeout: 12000 });
+    expect(within(big).getByRole("progressbar", { name: "Productteksten schrijven" }).getAttribute("aria-valuenow")).toBeNull();
     await backend.workRunNow();
-    await waitFor(() => expect(nodeState(web, "planning")).toBe("klaar"), { timeout: 12000 });
-    expect(within(web).getByLabelText("Live verloop").textContent).toMatch(/Klaar/);
+    await waitFor(() => expect(nodeState(big, "planning")).toBe("klaar"), { timeout: 12000 });
+    await waitFor(() => expect(within(big).getByLabelText("Live verloop").textContent).toMatch(/Klaar/), { timeout: 12000 });
   }, 30000);
 
   it("seintje bij een databasewijziging: het web werkt binnen enkele seconden bij, niet pas na de peiling (B166)", async () => {
@@ -86,27 +119,31 @@ describe("Neuraal web op het dashboard (B157)", () => {
   });
 });
 
-describe("Dashboard: neuraal web bovenaan (B163)", () => {
-  it("begroeting, datum en de 8 snelkoppelingen staan in het venster van het web, het web staat vóór de cijfers", async () => {
+describe("Dashboard: werkplek bovenaan, web in de rechterbalk (B263)", () => {
+  it("begroeting, de werkplek-chat en de 8 snelkoppelingen staan bovenaan, vóór de cijfers; het web staat in de rechterbalk", async () => {
     render(<App backend={createMockBackend()} />);
-    const web = await screen.findByTestId("neural-web");
-    expect(within(web).getByRole("heading", { level: 1, name: /^Goede(morgen|middag|navond|nacht)/ })).toBeTruthy();
-    const tiles = within(web).getByRole("navigation", { name: "Apps" });
+    const ws = await screen.findByRole("region", { name: "Werkplek met ARIA" });
+    expect(within(ws).getByRole("heading", { level: 1, name: /^Goede(morgen|middag|navond|nacht)/ })).toBeTruthy();
+    expect(within(ws).getByLabelText(/^Bericht aan/)).toBeTruthy();
+    const tiles = within(ws).getByRole("navigation", { name: "Apps" });
     expect(within(tiles).getAllByRole("button")).toHaveLength(8);
     expect(within(tiles).getByRole("button", { name: "Meer Apps" })).toBeTruthy();
     const kpis = screen.getByRole("region", { name: "Kerncijfers" });
-    expect(web.compareDocumentPosition(kpis) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+    expect(ws.compareDocumentPosition(kpis) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+    const rail = screen.getByRole("complementary", { name: "Agents, stem en gesprek" });
+    expect(within(rail).getByTestId("neural-web")).toBeTruthy();
+    // Op het dashboard staat er geen tweede chat in de rechterbalk.
+    expect(within(rail).queryByLabelText(/^Bericht aan/)).toBeNull();
   });
 
-  it("volledige ARNET Browser staat direct onder het web (geen compacte balk meer)", async () => {
+  it("volledige ARNET Browser staat direct onder de werkplek", async () => {
     const backend = createMockBackend();
     render(<App backend={backend} />);
-    const web = await screen.findByTestId("neural-web");
+    const ws = await screen.findByRole("region", { name: "Werkplek met ARIA" });
     const region = screen.getByRole("region", { name: "ARNET Browser" });
-    expect(web.compareDocumentPosition(region) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+    expect(ws.compareDocumentPosition(region) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
     const kpis = screen.getByRole("region", { name: "Kerncijfers" });
     expect(region.compareDocumentPosition(kpis) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
-    expect(screen.queryByRole("region", { name: "ARNET Browser (dashboard)" })).toBeNull();
     expect(screen.getAllByRole("region", { name: "ARNET Browser" })).toHaveLength(1);
     const block = within(region);
     expect(block.getByRole("region", { name: "AI-assistent" })).toBeTruthy();
@@ -116,7 +153,7 @@ describe("Dashboard: neuraal web bovenaan (B163)", () => {
 });
 
 describe("Live Shell in het neurale web (B159, invoer B163)", () => {
-  const shell = () => screen.findByRole("log", { name: /Live Shell/ });
+  const shell = async () => within(await openBig()).findByRole("log", { name: /Live Shell/ });
 
   it("toont alleen echte uitvoer, zonder knoppen; nieuwe gebeurtenissen verschijnen vanzelf", async () => {
     const backend = createMockBackend();
@@ -156,9 +193,7 @@ describe("Live Shell in het neurale web (B159, invoer B163)", () => {
     fireEvent.submit(input.closest("form")!);
     expect((input as HTMLInputElement).value).toBe("");
     await waitFor(() => expect(log.textContent).toMatch(/› ga naar Facturen\s+\(naar ARIA\)/));
-    const rail = screen.getByRole("complementary", { name: "Agents, stem en gesprek" });
-    const card = await within(rail).findByRole("status", { name: "ARIA voert uit" });
-    await waitFor(() => expect(within(card).getByText("Facturen is geopend.")).toBeTruthy());
+    // B263: op het dashboard gaat de opdracht naar de werkplek-chat; ARIA opent Facturen.
     expect(await screen.findByRole("heading", { level: 1, name: "Facturen" })).toBeTruthy();
   });
 
@@ -169,8 +204,8 @@ describe("Live Shell in het neurale web (B159, invoer B163)", () => {
     const input = within(box).getByRole("textbox", { name: /Opdracht aan ARNET/ });
     fireEvent.change(input, { target: { value: "open Blender" } });
     fireEvent.submit(input.closest("form")!);
-    const rail = screen.getByRole("complementary", { name: "Agents, stem en gesprek" });
-    const card = await within(rail).findByRole("status", { name: "ARIA voert uit" });
+    const ws = screen.getByRole("region", { name: "Werkplek met ARIA" });
+    const card = await within(ws).findByRole("status", { name: "ARIA voert uit" });
     expect(await within(card).findByRole("button", { name: "Toestaan en Blender openen" })).toBeTruthy();
     expect(within(card).queryByText(/Blender is gestart/)).toBeNull();
   });

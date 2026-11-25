@@ -3,11 +3,13 @@ import { cleanup, fireEvent, render, screen, waitFor, within } from "@testing-li
 import { App } from "../App";
 import { createMockBackend } from "../lib/api";
 import * as metrics from "../lib/voiceMetrics";
+import { closeAudio } from "../lib/voice";
 
 // Spraak per zin en onderbreken (B177), met een nagebootste geluidskaart en microfoon.
 
 afterEach(() => {
   cleanup();
+  closeAudio();
   vi.unstubAllGlobals();
   Object.defineProperty(navigator, "mediaDevices", { configurable: true, value: undefined });
 });

@@ -1,6 +1,13 @@
 //! ARNET Command Center — Tauri-opdrachten die de interface mag aanroepen.
 
 mod achtergrond;
+mod bediening_invoer;
+#[cfg(target_os = "macos")]
+mod bediening_macos;
+#[cfg(target_os = "linux")]
+mod bediening_linux;
+#[cfg(target_os = "windows")]
+mod bediening_windows;
 mod creative;
 mod aria;
 mod teams;
@@ -725,6 +732,19 @@ fn memory_update(id: i64, memory: geheugen::NewMemory) -> Result<geheugen::Memor
     geheugen::update(&conn()?, &paths()?, id, &memory)
 }
 
+/// ARNET-modellen fase 5: de bron van een regel is opnieuw nagekeken en de regel klopt nog.
+#[tauri::command]
+fn memory_mark_checked(id: i64) -> Result<geheugen::Memory, String> {
+    geheugen::mark_checked(&conn()?, &paths()?, id)
+}
+
+/// ARNET-modellen fase 5: de meegeleverde startset regels als voorstel klaarzetten (niets telt mee tot de
+/// gebruiker een regel goedkeurt). Geeft (voorgesteld, overgeslagen).
+#[tauri::command]
+fn memory_propose_startset() -> Result<(usize, usize), String> {
+    geheugen::propose_startset(&conn()?, &paths()?)
+}
+
 #[tauri::command]
 fn memory_approve(id: i64) -> Result<geheugen::Memory, String> {
     geheugen::approve(&conn()?, &paths()?, id)
@@ -884,6 +904,12 @@ struct WorkTool {
 #[tauri::command(async)]
 fn work_list() -> Result<Vec<werk::WorkItem>, String> {
     werk::list(&conn()?, 100)
+}
+
+/// Werk dat stilstaat tot de gebruiker zelf iets doet (B296), voor de melding in de rechterkolom.
+#[tauri::command(async)]
+fn work_needs_user() -> Result<Vec<werk::WorkItem>, String> {
+    werk::needs_user(&conn()?, 20)
 }
 
 // --- ARNET Server-pakket (B176): alleen op een knop van de gebruiker ---
@@ -1051,6 +1077,85 @@ fn live_shell(limit: usize) -> Result<Vec<arnet_core::liveshell::ShellLine>, Str
 #[tauri::command]
 fn work_steps(id: i64) -> Result<Vec<werk::WorkStep>, String> {
     werk::steps(&conn()?, id)
+}
+
+/// ARNET-modellen fase 3: het werkverslag van één opdracht als bestand in de gegevensmap (afgeschermd;
+/// blijft op deze computer). Geeft het pad terug.
+#[tauri::command]
+fn work_report_export(id: i64) -> Result<String, String> {
+    let p = paths()?;
+    arnet_core::werkverslag::export(&conn()?, &p, &store::load_settings(&p)?, id).map(|f| f.to_string_lossy().into_owned())
+}
+
+/// ARNET-modellen fase 3: alle afgeronde opdrachten als trainingsbestand; alleen met toestemming bij Instellingen.
+#[tauri::command]
+fn work_training_export() -> Result<(String, usize), String> {
+    let p = paths()?;
+    arnet_core::werkverslag::export_training(&conn()?, &p, &store::load_settings(&p)?).map(|(f, n)| (f.to_string_lossy().into_owned(), n))
+}
+
+/// Leerlogboek (B287): het oordeel van de gebruiker over een afgeronde hoofdopdracht. Blijft op deze computer.
+#[tauri::command]
+fn work_rate(id: i64, rating: i64, feedback: String) -> Result<arnet_core::werk::Rating, String> {
+    arnet_core::werk::rate(&conn()?, &paths()?, id, rating, &feedback)
+}
+
+#[tauri::command]
+fn work_rating(id: i64) -> Result<Option<arnet_core::werk::Rating>, String> {
+    arnet_core::werk::rating(&conn()?, id)
+}
+
+/// Leerbank deel B stap 1 (B290): toestemming en opschonen, alleen op deze computer. Er wordt niets verstuurd.
+#[tauri::command]
+fn leerbank_overzicht() -> Result<arnet_core::leerbank::Overzicht, String> {
+    let p = paths()?;
+    arnet_core::leerbank::overzicht(&conn()?, &store::load_settings(&p)?)
+}
+
+#[tauri::command]
+fn leerbank_klaarzetten() -> Result<(usize, usize), String> {
+    let p = paths()?;
+    arnet_core::leerbank::klaarzetten(&conn()?, &p, &store::load_settings(&p)?)
+}
+
+#[tauri::command]
+fn leerbank_weghouden(id: i64) -> Result<(), String> {
+    arnet_core::leerbank::weghouden(&conn()?, &paths()?, id)
+}
+
+/// Alles wissen. Wat (mogelijk) verstuurd is gaat eerst weg bij de leerbank en pas daarna hier (B291).
+#[tauri::command]
+async fn leerbank_wissen() -> Result<usize, String> {
+    let p = paths()?;
+    blocking(move || {
+        let project = account_project().ok();
+        let project = project.as_ref().map(|(url, key)| account::Project { url, anon_key: key });
+        arnet_core::leerbank_versturen::alles_wissen(&conn()?, &p, project.as_ref(), &account::Keyring)
+    })
+    .await
+}
+
+/// Leerbank: versturen (B291). Alleen op verzoek van de gebruiker, per bijdrage; er is geen achtergrondtaak.
+#[tauri::command]
+async fn leerbank_versturen(id: i64) -> Result<(), String> {
+    let p = paths()?;
+    blocking(move || {
+        let (url, key) = account_project()?;
+        let project = account::Project { url: &url, anon_key: &key };
+        arnet_core::leerbank_versturen::verstuur(&conn()?, &p, &store::load_settings(&p)?, &project, &account::Keyring, env!("CARGO_PKG_VERSION"), id)
+    })
+    .await
+}
+
+/// Een verstuurde bijdrage intrekken: eerst wissen bij de leerbank, dan hier.
+#[tauri::command]
+async fn leerbank_intrekken(id: i64) -> Result<(), String> {
+    let p = paths()?;
+    blocking(move || {
+        let (url, key) = account_project()?;
+        arnet_core::leerbank_versturen::intrekken(&conn()?, &p, &account::Project { url: &url, anon_key: &key }, &account::Keyring, id)
+    })
+    .await
 }
 
 /// B234: één register van al het gereedschap (agents, AI-koppeling, connectors).
@@ -1926,7 +2031,10 @@ async fn assistant_ask(
     agent: Option<String>,
     conversation_id: Option<i64>,
     text: String,
+    attachments: Option<Vec<i64>>,
+    turn: Option<u64>,
     on_text: tauri::ipc::Channel<String>,
+    on_stage: tauri::ipc::Channel<(String, String)>,
 ) -> Result<arnet_core::assistent::ConversationView, String> {
     let p = paths()?;
     let settings = store::load_settings(&p)?;
@@ -1934,9 +2042,21 @@ async fn assistant_ask(
     blocking(move || {
         let conn = db::open(&p)?;
         // Streaming (B90): alleen hele, gecontroleerde zinnen gaan naar het scherm.
-        arnet_core::assistent::ask_agent_streaming(&conn, &p, &settings, &Endpoints::default(), &agent, conversation_id, &text, Box::new(move |t| {
-            let _ = on_text.send(t.to_string());
-        }))
+        let attachments = attachments.unwrap_or_default();
+        // B263: met een beurtnummer kan de app dit antwoord stoppen (`assistant_stop`).
+        // B263: echte werkstappen (verbinden, schrijven, redenering, …) naar het scherm.
+        arnet_core::ai::with_stages(
+            move |kind, detail| {
+                let _ = on_stage.send((kind.to_string(), detail.to_string()));
+            },
+            || {
+                arnet_core::ai::with_turn(turn.unwrap_or(0), || {
+                    arnet_core::assistent::ask_agent_streaming_with(&conn, &p, &settings, &Endpoints::default(), &agent, conversation_id, &text, &attachments, Box::new(move |t| {
+                        let _ = on_text.send(t.to_string());
+                    }))
+                })
+            },
+        )
     })
     .await
 }
@@ -1957,6 +2077,66 @@ async fn assistant_view(id: i64) -> Result<arnet_core::assistent::ConversationVi
 async fn assistant_delete(id: i64) -> Result<(), String> {
     let p = paths()?;
     blocking(move || arnet_core::assistent::delete(&db::open(&p)?, &p, id)).await
+}
+
+// Sessiebeheer (B263, Universal Agent Workspace): bestaande gesprekken als sessies.
+#[tauri::command]
+async fn assistant_search(agent: Option<String>, query: String, archived: bool) -> Result<Vec<arnet_core::assistent::Conversation>, String> {
+    let p = paths()?;
+    blocking(move || arnet_core::assistent::search(&db::open(&p)?, agent.as_deref(), &query, archived)).await
+}
+
+#[tauri::command]
+async fn assistant_rename(id: i64, title: String) -> Result<arnet_core::assistent::Conversation, String> {
+    let p = paths()?;
+    blocking(move || arnet_core::assistent::rename(&db::open(&p)?, &p, id, &title)).await
+}
+
+#[tauri::command]
+async fn assistant_set_pinned(id: i64, pinned: bool) -> Result<arnet_core::assistent::Conversation, String> {
+    let p = paths()?;
+    blocking(move || arnet_core::assistent::set_pinned(&db::open(&p)?, id, pinned)).await
+}
+
+#[tauri::command]
+async fn assistant_set_archived(id: i64, archived: bool) -> Result<arnet_core::assistent::Conversation, String> {
+    let p = paths()?;
+    blocking(move || arnet_core::assistent::set_archived(&db::open(&p)?, &p, id, archived)).await
+}
+
+#[tauri::command]
+async fn assistant_duplicate(id: i64) -> Result<arnet_core::assistent::ConversationView, String> {
+    let p = paths()?;
+    blocking(move || arnet_core::assistent::duplicate(&db::open(&p)?, &p, id)).await
+}
+
+/// Eigen AI-model voor één sessie (B263); leeg = het model van de agent.
+#[tauri::command]
+async fn assistant_set_model(id: i64, provider: String, model: String) -> Result<arnet_core::assistent::Conversation, String> {
+    let p = paths()?;
+    let settings = store::load_settings(&p)?;
+    blocking(move || arnet_core::assistent::set_model(&db::open(&p)?, &p, &settings, id, &provider, &model)).await
+}
+
+/// Een lopend antwoord stoppen (B263).
+#[tauri::command]
+fn assistant_stop(turn: u64) {
+    arnet_core::ai::request_stop(turn);
+}
+
+/// Een bestand als bijlage klaarzetten (B263): de app stuurt de inhoud (base64), de kern leest de tekst.
+#[tauri::command]
+async fn assistant_attach(name: String, data: String) -> Result<arnet_core::assistent::Attachment, String> {
+    use base64::Engine as _;
+    let bytes = base64::engine::general_purpose::STANDARD.decode(data.as_bytes()).map_err(|_| "Bijlage kon niet worden gelezen".to_string())?;
+    let p = paths()?;
+    blocking(move || arnet_core::assistent::attach(&db::open(&p)?, &p, &name, &bytes)).await
+}
+
+#[tauri::command]
+async fn assistant_rewind(id: i64, message_id: i64) -> Result<String, String> {
+    let p = paths()?;
+    blocking(move || arnet_core::assistent::rewind(&db::open(&p)?, &p, id, message_id)).await
 }
 
 /// Opdrachtbalk, stap 1: de AI laten begrijpen wat er moet gebeuren (verandert niets).
@@ -2372,13 +2552,20 @@ fn mcp_new_token() -> Result<String, String> {
 /// Het hoofdvenster met de ARNET-webweergave als kind die de hele ruimte vult.
 /// Ingebouwde browsertabbladen worden als afzonderlijke webweergaven geplaatst.
 fn main_window(app: &mut tauri::App) -> Result<(), Box<dyn std::error::Error>> {
-    let window = tauri::window::WindowBuilder::new(app, "main")
+    // Studio-venster (B256): geen standaard titelbalk; de app tekent een eigen titelbalk van 36 px met
+    // eigen knoppen (Windows, Linux). Op de Mac blijven de eigen knoppen van macOS, over de titelbalk heen.
+    // Scherpte bij 125%/150% schaal: de webweergave tekent zelf op de echte schaal van het scherm (DPI-bewust).
+    let builder = tauri::window::WindowBuilder::new(app, "main")
         .title("ARNET Command Center")
         .inner_size(1280.0, 800.0)
         .min_inner_size(960.0, 600.0)
         .maximized(true)
-        .visible(!achtergrond::start_hidden())
-        .build()?;
+        .visible(!achtergrond::start_hidden());
+    #[cfg(target_os = "macos")]
+    let builder = builder.title_bar_style(tauri::TitleBarStyle::Overlay).hidden_title(true);
+    #[cfg(not(target_os = "macos"))]
+    let builder = builder.decorations(false);
+    let window = builder.build()?;
     let size = window.inner_size()?.to_logical::<f64>(window.scale_factor()?);
     // Microfoon (B83): alleen deze eigen webweergave (geen websites) mag hem gebruiken, en de app
     // zet hem alleen aan zolang je de spraakknop ingedrukt houdt.
@@ -2419,6 +2606,9 @@ pub fn run() {
         // Starten bij inloggen (B91): alleen aan als de gebruiker het aanzet; dan zonder venster.
         .plugin(tauri_plugin_autostart::init(tauri_plugin_autostart::MacosLauncher::LaunchAgent, Some(vec![achtergrond::HIDDEN_ARG])))
         .setup(|app| {
+            // Bediening met muis en toetsenbord (B268): het echte bureaublad aansluiten waar dat kan. Of het
+            // gebruikt mag worden bepalen de instellingen en de goedkeuringen, niet deze regel.
+            let _ = aria::computer_control_support();
             // Meegeleverde whisper.cpp (ARNET Desktop): spraak, ondertitels en Learning Studio.
             if let Ok(dir) = tauri::Manager::path(app).resource_dir() {
                 arnet_core::subtitles::set_bundled_dir(dir.join("whisper"));
@@ -2448,6 +2638,13 @@ pub fn run() {
             aria::aria_open_app,
             aria::aria_launch_app,
             aria::aria_allow_app,
+            aria::computer_overview,
+            aria::computer_grant,
+            aria::computer_revoke,
+            aria::computer_program,
+            aria::computer_control,
+            aria::computer_backups,
+            aria::computer_restore,
             aria::aria_latest_files,
             aria::aria_open_with,
             aria::aria_organize,
@@ -2826,6 +3023,8 @@ pub fn run() {
             memory_add,
             memory_update,
             memory_approve,
+            memory_mark_checked,
+            memory_propose_startset,
             memory_delete,
             memory_overview,
             memory_export,
@@ -2845,7 +3044,18 @@ pub fn run() {
             improve_roll_back,
             improve_dataset,
             work_list,
+            work_needs_user,
             work_steps,
+            work_report_export,
+            work_training_export,
+            work_rate,
+            work_rating,
+            leerbank_overzicht,
+            leerbank_klaarzetten,
+            leerbank_weghouden,
+            leerbank_wissen,
+            leerbank_versturen,
+            leerbank_intrekken,
             tool_latency,
             tool_registry,
             dev_activity,
@@ -2960,6 +3170,15 @@ pub fn run() {
             assistant_conversations,
             assistant_view,
             assistant_delete,
+            assistant_search,
+            assistant_rename,
+            assistant_set_pinned,
+            assistant_set_archived,
+            assistant_duplicate,
+            assistant_rewind,
+            assistant_attach,
+            assistant_stop,
+            assistant_set_model,
             command_execute,
             dropship_products,
             dropship_orders,
