@@ -4,6 +4,7 @@
 Test alleen wat zonder GPU te testen is: de trainingsvoorbeelden en de proefstand van het trainingsscript.
 Het trainen zelf is hiermee NIET getest.
 """
+import hashlib
 import json
 import subprocess
 import sys
@@ -34,6 +35,11 @@ class Trainingsdata(unittest.TestCase):
         lek["messages"][1]["content"] = taak["opdracht"]
         fouten = maak.controleer_lek({"train": sets["train"] + [lek], "validatie": sets["validatie"]})
         self.assertTrue(any("staat ook in de meting" in f for f in fouten), fouten)
+        # Ook een product uit de beschrijvingstaken van de meting mag er niet in.
+        beschr = json.loads(json.dumps(next(r for r in sets["train"] if r["soort"] == "beschrijving")))
+        beschr["messages"][1]["content"] = "Product: theepot. Kenmerken: rood."
+        fouten = maak.controleer_lek({"train": sets["train"] + [beschr], "validatie": sets["validatie"]})
+        self.assertTrue(any("product uit de meting" in f for f in fouten), fouten)
         # Ook een verzonnen platform uit de meting mag er niet in.
         lek["messages"][1]["content"] = "Wat rekent Winkelplein?"
         fouten = maak.controleer_lek({"train": sets["train"] + [lek], "validatie": sets["validatie"]})
@@ -59,6 +65,10 @@ class Trainingsdata(unittest.TestCase):
                     self.assertIn(inst["regel_wijzer"], systeem)
                     self.assertIn("nagekeken op", antwoord)
                     self.assertIn("voorbeeld.example", antwoord)
+                elif r["soort"] == "beschrijving":
+                    self.assertEqual(systeem, inst["beschrijving"])
+                    self.assertTrue(vraag.startswith("Product: ") and "Kenmerken: " in vraag, vraag)
+                    self.assertLessEqual(len(antwoord.split()), 120)
                 elif r["soort"] == "route":
                     self.assertEqual(systeem, inst["route"])
                     self.assertIn(antwoord, inst["routes"])
@@ -70,7 +80,7 @@ class Trainingsdata(unittest.TestCase):
 
     def test_elk_doel_heeft_voorbeelden_en_validatie_heeft_andere_vragen(self):
         train, val = rijen("train"), rijen("validatie")
-        for soort in ("gereedschap", "regel_geen", "regel_met", "regel_verlopen", "route"):
+        for soort in ("gereedschap", "regel_geen", "regel_met", "regel_verlopen", "route", "beschrijving"):
             self.assertTrue(any(r["soort"] == soort for r in train), soort)
             self.assertTrue(any(r["soort"] == soort for r in val), soort)
         # Genoeg voorbeelden van eerlijk "weet ik niet", en elke keuze bij doorsturen even vaak.
@@ -127,8 +137,8 @@ class Trainingsscript(unittest.TestCase):
     def test_proefstand_leest_de_gegevens_zonder_model_of_gpu(self):
         uit = subprocess.run([sys.executable, str(HIER / "train_dunky.py"), "--proef"], capture_output=True, text=True)
         self.assertEqual(uit.returncode, 0, uit.stderr)
-        self.assertIn("train: 585 voorbeelden", uit.stdout)
-        self.assertIn("validatie: 93 voorbeelden", uit.stdout)
+        self.assertIn("train: 615 voorbeelden", uit.stdout)
+        self.assertIn("validatie: 99 voorbeelden", uit.stdout)
         self.assertIn("er is niets getraind", uit.stdout)
 
     def test_script_zegt_eerlijk_dat_het_niet_op_een_gpu_is_gedraaid(self):
@@ -139,17 +149,21 @@ class Trainingsscript(unittest.TestCase):
         self.assertIn("Niet uitgebracht", leesmij)
         # De adapter in de repository is precies de adapter uit het trainingsverslag.
         adapter = HIER / "modellen" / "dunky-v0.1-adapter" / "adapter_model.safetensors"
-        import hashlib as _h
         verslag_ = json.loads((HIER / "trainingsverslag-v0.1.json").read_text(encoding="utf-8"))
-        self.assertEqual(_h.sha256(adapter.read_bytes()).hexdigest(), verslag_["adapter_sha256"])
+        self.assertEqual(hashlib.sha256(adapter.read_bytes()).hexdigest(), verslag_["adapter_sha256"])
+        # Het verslag van v0.2 hoort bij de gegevens die nu in de map staan.
+        v2 = json.loads((HIER / "trainingsverslag-v0.2.json").read_text(encoding="utf-8"))
+        for naam in ("data/train.jsonl", "data/validatie.jsonl"):
+            self.assertEqual(v2["invoer_sha256"][naam], hashlib.sha256((HIER / naam).read_bytes()).hexdigest(), naam)
         modelfile = (HIER / "Modelfile.dunky-v0.1").read_text(encoding="utf-8")
         self.assertIn("<|im_start|>system", modelfile)
         self.assertTrue(modelfile.splitlines()[3].startswith("FROM ./"), "geen pad van een andere computer in het Modelfile")
         verslag = json.loads((HIER / "trainingsverslag-v0.1.json").read_text(encoding="utf-8"))
         # Het verslag hoort bij precies deze gegevens: dezelfde controlegetallen als de bestanden in git.
-        import hashlib
+        # De gegevens van die run staan in git bij de commit uit het verslag (latere versies zijn uitgebreid).
         for naam in ("data/train.jsonl", "data/validatie.jsonl"):
-            self.assertEqual(verslag["invoer_sha256"][naam], hashlib.sha256((HIER / naam).read_bytes()).hexdigest(), naam)
+            oud = subprocess.run(["git", "show", f"{verslag['invoer_git_commit']}:tools/dunky/{naam}"], cwd=REPO, capture_output=True, check=True).stdout
+            self.assertEqual(verslag["invoer_sha256"][naam], hashlib.sha256(oud).hexdigest(), naam)
         self.assertEqual((verslag["basis"], verslag["basis_licentie"]), ("Qwen/Qwen2.5-1.5B-Instruct", "Apache-2.0"))
         self.assertIn("alleen als Dunky beter is dan het basismodel", leesmij)
 

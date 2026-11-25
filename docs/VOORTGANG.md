@@ -136,6 +136,8 @@ qwen2.5:7b (anders gestelde vraag: 66). Rapport met logboek per vraag: `reports/
   gereedschap 0 → 27 van 30, regels 4 → 11 van 12. Nog niet uitgebracht en nog niet in Ollama of de app.
 - Dunky v0.1 in Ollama gemeten (B299): 44 → 70 van 77, maar bij beschrijvingen één taak slechter. Volgens de
   uitbrengregel daarom niet uitgebracht; v0.2 krijgt voorbeelden van beschrijvingen. Adapter staat in de repository.
+- Dunky v0.2 (B300): met productbeschrijvingen getraind; 44 → 71 van 77, maar beschrijvingen weer 19 van 20. Niet
+  uitgebracht. Oorzaak: te korte voorbeeldbeschrijvingen en te weinig voorbeelden voor "bijbestellen".
 
 ## Universal Agent Workspace: sessies (B263) (23-11)
 
