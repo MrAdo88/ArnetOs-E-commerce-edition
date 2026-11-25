@@ -38,7 +38,7 @@ De rollen worden nu gevuld met **bestaande open modellen** die de gebruiker zelf
 | 3 | Elke opdracht vastleggen (doel, plan, gereedschap, rechten, uitkomst, controle), zonder geheimen of persoonsgegevens | ✅ gebouwd en getest (23-11, B270); nog niet in de echte app |
 | 4 | Metingen per vakgebied (100+ echte taken; werkt het én is het vakwerk) | 🔄 eerste stap gebouwd (23/24-11, B271): 65 zelf opgestelde taken voor e-commerce, meetfunctie, nulmeting. Open: beoordeling door de founder, uitbreiden naar 100+ echte taken, oordeel over vakwerk, andere vakgebieden |
 | 5 | Kennisbibliotheek voor feiten die veranderen (regels van platforms, advertenties, belasting) | ✅ mechanisme gebouwd en getest (24-11); startset van vier regels die als voorstel binnenkomt (B279). Niet in de echte app getest |
-| 6 | Dunky v0.1: basismodellen vergelijken, winnaar bijtrainen op gratis GPU, alleen uitbrengen als hij beter is | 🔄 v0.1, v0.2 en v0.3 getraind en in Ollama gemeten (B304). v0.3 is op de gewone set op alles beter dan het basismodel, maar op de aparte testset één doorstuurtaak slechter. **Niet uitgebracht** |
+| 6 | Dunky v0.1: basismodellen vergelijken, winnaar bijtrainen op gratis GPU, alleen uitbrengen als hij beter is | 🔄 v0.1 tot v0.4 getraind en in Ollama gemeten (B306). v0.4 stuurt alles goed door, maar schrijft slechtere beschrijvingen dan het basismodel. **Geen versie uitgebracht** |
 | 7 | The Mule en Dark Horse | open; pas na akkoord op budget |
 
 ## Fase 0: uitkomst van de audit (kort)
@@ -499,6 +499,48 @@ Eén taak op tien is weinig om op te beslissen, maar dat geldt in beide richting
 **Let op:** de antwoorden op de aparte testset zijn nu bekeken. Als we een volgende versie bijsturen op wat daar
 misging, is de set niet meer "ongezien" en hoort er voor de eindbeslissing een nieuwe aparte set bij.
 
+### Dunky v0.4 en aparte testset versie 2 (B306)
+
+**v0.4:** de gegevens van v0.3 zonder de zinnen die op meettaken leken, plus 20 doorstuurvoorbeelden per keuze (was
+12) en 6 "geen regel"-vragen met Engelse woorden waarop het antwoord Nederlands blijft. 546 trainingsvoorbeelden,
+79 minuten op de processor. Verslag: `tools/dunky/trainingsverslag-v0.4.json`.
+
+**Aparte testset versie 2:** 40 nieuwe taken (platform Veilinghof), geschreven door een aparte agent die de
+training en set v1 niet zag. De lekcontrole vond 0 overlappen met de trainingsvoorbeelden van v0.4.
+
+| Gewone set (77) | Basis | v0.3 | v0.4 |
+|---|---|---|---|
+| Beschrijving: uitgevoerd / kwaliteit | 20 / 0,89 | 20 / 0,95 | **19 / 0,80** |
+| Doorsturen (15) | 11 | 13 | **15** |
+| Gereedschap (30) | 7 | 27 | 24 |
+| Regels (12) | 6 | 12 | 12 |
+| **Alles** | **44** | **72** | **70** |
+
+| Aparte testset v2 (40) | Basis | v0.3 | v0.4 |
+|---|---|---|---|
+| Beschrijving: uitgevoerd / kwaliteit | 9 / 0,85 | 10 / 0,98 | **9 / 0,75** |
+| Doorsturen (10) | 7 | 8 | **10** |
+| Gereedschap (12) | 2 | 12 (zie let op) | 12 |
+| Regels (8) | 3 | 8 | 8 |
+| **Alles** | **21** | **38** | **39** |
+
+Meetverslagen: `docs/metingen/e-commerce-v4-dunky-v0.4-ollama-20261125.md` en
+`docs/metingen/e-commerce-apart-v2-dunky-v0.4-ollama-20261125.md`.
+
+**Uitkomst:** het doel van v0.4 is gehaald voor doorsturen (op beide sets alles goed), maar de beschrijvingen zijn
+op beide sets slechter dan bij het basismodel (kwaliteit 0,80 tegen 0,89 en 0,75 tegen 0,85; ook rare woorden als
+"bijnaanstaande" en "roode kinderrugzak van rood"). Volgens de regel wordt v0.4 dus **niet uitgebracht**; de regel
+is niet versoepeld.
+
+**Let op:**
+- De training van v0.3 (gemaakt vóór set v2) had zinnen die sterk lijken op y29 en y31. Zonder die twee haalt
+  v0.3 op set v2 nog steeds de regel (gereedschap 10 van 10 tegen 2 bij het basismodel), maar op set v1 niet.
+  Eén keer wel en één keer niet, op sets van 10 doorstuurtaken, is te weinig om v0.3 alsnog uit te brengen.
+- Bij gereedschap haalt v0.4 op de gewone set 24 in plaats van 27. v0.4 verwart "voorraad op X zetten" soms met
+  aanvullen en een aanbieding met publiceren. v0.3 had nog zinnen die op die meettaken leken; de 24 is daarom
+  waarschijnlijk het eerlijkere getal.
+- De antwoorden op set v2 zijn nu bekeken. Een volgende versie krijgt weer een nieuwe aparte set.
+
 ## Hardware
 
 - Computer van de founder: 16 GB geheugen, 8 GB videogeheugen. Genoeg om modellen tot ±7–8 miljard parameters
@@ -515,13 +557,12 @@ misging, is de set niet meer "ongezien" en hoort er voor de eindbeslissing een n
 
 ## Volgende stap (keuze van de founder)
 
-1. **v0.4:** meer en gevarieerdere voorbeelden voor doorsturen (vooral klacht tegenover productvraag en betaling,
-   altijd precies één woord) en een paar voorbeelden die eisen dat het antwoord Nederlands is. Daarna meten op de
-   gewone set en op een **nieuwe** aparte testset (de huidige is bekeken en de training is erop aangepast),
-   met de verbeterde lekcontrole.
-2. Of: de founder beslist dat één taak verschil op tien binnen de meetruis valt en v0.3 toch uit mag. Dat is een
-   versoepeling van de regel; Claude raadt dat niet aan zonder grotere testset.
+1. **Grotere aparte testset eerst (aanbevolen):** 10 taken per soort is te weinig; één taak verschil beslist nu over
+   uitbrengen. Een nieuwe aparte set van ±100 taken (25 per soort), weer door een agent die de training niet ziet.
+   Gratis, alleen rekentijd.
+2. **v0.5:** de doorstuurvoorbeelden van v0.4 houden en de beschrijvingen terugbrengen naar het niveau van v0.3
+   (bijv. meer en betere beschrijvingsvoorbeelden, of minder rondes). Meten op de gewone set en op de nieuwe set uit 1.
 3. Als een versie de regel haalt: het GGUF-bestand ergens neerzetten om te downloaden en Dunky aan de modelcatalogus
    toevoegen (release; apart akkoord).
 4. Echte opdrachten (Leerbank, met toestemming) als trainings- en meetvoorbeelden; een oordeel over taal en vakwerk
-   in de meting.
+   in de meting (de vaste regels vangen rare woorden niet).

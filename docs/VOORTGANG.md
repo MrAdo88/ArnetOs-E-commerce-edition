@@ -152,6 +152,9 @@ qwen2.5:7b (anders gestelde vraag: 66). Rapport met logboek per vraag: `reports/
   aparte set 22 → 37 van 40, maar doorsturen 9 → 8 van 10. Daarom (nog) niet uitgebracht. Een review vond een
   trainingszin die bijna gelijk was aan een taak uit de aparte set (zonder die taak: v0.3 36, v0.2 38 van 39) en
   oudere bijna-kopieën van taken uit de gewone set; lekcontrole verscherpt en zinnen vervangen.
+- Dunky v0.4 en aparte testset versie 2 (B306): meer doorstuurvoorbeelden. Doorsturen nu op beide sets foutloos
+  (gewone set 15/15, aparte set 10/10), maar beschrijvingen slechter dan het basismodel (kwaliteit 0,80 tegen 0,89 en
+  0,75 tegen 0,85). Gewone set 44 → 70, aparte set 21 → 39 van 40. Niet uitgebracht.
 
 ## Universal Agent Workspace: sessies (B263) (23-11)
 

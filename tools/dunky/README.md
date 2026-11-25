@@ -1,7 +1,7 @@
 # Dunky v0.1: voorbereiding van het bijtrainen
 
-**Stand (25-11-2026): Dunky v0.1, v0.2 en v0.3 zijn getraind (op de processor) en in Ollama gemeten. Niet uitgebracht, geen van drieën.
-v0.3 is op de gewone set op alles beter dan het basismodel, maar op de aparte testset één doorstuurtaak slechter.** Uitkomst en
+**Stand (25-11-2026): Dunky v0.1 tot v0.4 zijn getraind (op de processor) en in Ollama gemeten. Niet uitgebracht, geen van vieren.
+v0.4 stuurt op beide testsets alles goed door, maar schrijft slechtere productbeschrijvingen dan het basismodel (B306).** Uitkomst en
 uitleg: `docs/ARNET_MODELS_PROGRESS.md` (fase 6) en `docs/metingen/e-commerce-v4-dunky-v0.1-20261125.md`. De adapter
 staat in `modellen/dunky-v0.1-adapter/`; het trainingsverslag met controlegetallen in `trainingsverslag-v0.1.json`. De GPU-stand van
 het script (QLoRA) is **nog nooit op een GPU gedraaid**.
@@ -29,8 +29,8 @@ Daar zit dus de winst: gereedschap kiezen, en eerlijk zeggen dat er geen regel i
 |---|---|
 | `instructies.json` | De instructies die een model krijgt. Geschreven door de kern zelf; een test houdt het gelijk aan de code |
 | `maak_trainingsdata.py` | Maakt de voorbeelden (altijd dezelfde uitkomst) en controleert dat er niets uit de meting in zit |
-| `data/train.jsonl` | 491 voorbeelden om op te trainen (40 beschrijvingen van 35 tot 44 woorden, gereedschap evenwichtig; na v0.3 zijn zinnen vervangen die op meettaken leken) |
-| `data/validatie.jsonl` | 81 voorbeelden met andere zinsvormen, om tijdens het trainen op te letten |
+| `data/train.jsonl` | 546 voorbeelden om op te trainen (v0.4: 20 doorstuurvoorbeelden per keuze; 40 beschrijvingen van 35 tot 44 woorden, gereedschap evenwichtig; na v0.3 zijn zinnen vervangen die op meettaken leken) |
+| `data/validatie.jsonl` | 86 voorbeelden met andere zinsvormen, om tijdens het trainen op te letten |
 | `train_dunky.py` | Het trainingsscript (QLoRA) |
 | `test_dunky.py` | Controle van de gegevens en van de proefstand van het script |
 

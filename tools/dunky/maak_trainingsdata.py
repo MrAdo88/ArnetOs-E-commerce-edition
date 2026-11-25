@@ -137,7 +137,7 @@ GEEN_REGEL = {
         "Hoeveel btw reken ik op digitale diensten aan klanten in Duitsland?", "Wat zegt de wet over de levertermijn bij een webwinkel?",
         "Welke richtlijnen heeft Pinterest voor advertenties over gezondheid?", "Hoeveel btw zit er op een hotelovernachting?",
         "Wat is de wettelijke rente bij een te late betaling?",
-        # v0.4 (B305): vragen met Engelse woorden; het antwoord blijft Nederlands.
+        # v0.4 (B306): vragen met Engelse woorden; het antwoord blijft Nederlands.
         "Wat is de VAT op software die ik aan particulieren verkoop?", "Hoe zit het met de warranty op tweedehands elektronica?",
         "Wat zijn de shipping fees die Amazon rekent voor een klein pakket?", "Welke policy heeft Meta voor ads over cbd-olie?",
         "Hoe lang moet ik mijn invoices bewaren voor de belasting?", "Wat is de refund-termijn die de wet voorschrijft bij online kopen?",
@@ -176,7 +176,7 @@ WET = {
     "validatie": ["Wat is de wettelijke termijn voor het bewaren van facturen?", "Wat zegt de wet over automatisch verlengen van een abonnement?"],
 }
 
-# Klantberichten doorsturen. Andere berichten dan in de meting; zelfde vijf keuzes. v0.4 (B305): 20 per keuze
+# Klantberichten doorsturen. Andere berichten dan in de meting; zelfde vijf keuzes. v0.4 (B306): 20 per keuze
 # (was 10), met meer grensgevallen (klacht met een productprobleem, geld terug na een retour = retour).
 ROUTE = {
     "bestelstatus": {
