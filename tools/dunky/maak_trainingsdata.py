@@ -488,10 +488,10 @@ def controleer_lek(sets):
             for v in verboden:
                 if v in alles:
                     fouten.append(f"{deel}: '{v}' uit de meting komt voor in: {vraag}")
-            # Bijna dezelfde vraag als in de aparte testset (meer dan de helft van de inhoudswoorden gelijk).
             # Bijna dezelfde vraag als een taak uit een van beide meetsets (B304): een gewone vergelijking van de
             # tekst, zodat ook korte taken en één verwisseld woord gevonden worden. De reviewer vond in v0.3 een
-            # trainingszin die op één woord na gelijk was aan een taak uit de aparte testset.
+            # trainingszin die op één woord na gelijk was aan een taak uit de aparte testset. Let op (B306): dit vergelijkt
+            # alleen tekst; een vraag met dezelfde inhoud in andere woorden wordt niet gevangen.
             for tid in lijkt_op(vraag, meting):
                 fouten.append(f"{deel}: lijkt op taak {tid} uit de meting: {vraag}")
             if deel == "validatie" and vraag in train_vragen:

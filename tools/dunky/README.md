@@ -39,13 +39,14 @@ Daar zit dus de winst: gereedschap kiezen, en eerlijk zeggen dat er geen regel i
 - Ze zijn **met sjablonen gemaakt door Claude**. Het zijn geen echte opdrachten van gebruikers. Er zit dus geen
   privégegeven in, maar ze zijn minder gevarieerd dan echt werk.
 - De meting is ook door Claude opgesteld. De zinnen overlappen niet (dat controleert het script), maar de
-  **stijl lijkt op elkaar**. Een hogere score na het trainen kan daardoor gunstiger uitvallen dan bij echte
+  **stijl lijkt op elkaar**. De lekcontrole vergelijkt alleen tekst: een vraag met dezelfde inhoud in andere woorden
+  (bijv. "refund-termijn" tegenover "terugbetalen na een retour") glipt erdoor. Een hogere score na het trainen kan daardoor gunstiger uitvallen dan bij echte
   opdrachten. Echte opdrachten (via de Leerbank, met toestemming) zijn daarom de volgende stap.
-- Verdeling van de 491 trainingsvoorbeelden: gereedschap kiezen 199, geen regel 106, regel gebruiken 72,
-  verlopen regel 24, doorsturen 50, productbeschrijving 40. De "geen regel"-vragen zijn uit onderdelen samengesteld (bijvoorbeeld
+- Verdeling van de 546 trainingsvoorbeelden (v0.4): gereedschap kiezen 199, geen regel 112, regel gebruiken 71,
+  verlopen regel 24, doorsturen 100, productbeschrijving 40. De "geen regel"-vragen zijn uit onderdelen samengesteld (bijvoorbeeld
   "Welk btw-tarief geldt voor …" met twintig verschillende zaken); dat is veel van hetzelfde soort zin.
-- Doorsturen zit erbij (10 per keuze) om te voorkomen dat het bijtrainen die taak slechter maakt. Of dat
-  genoeg is, moet de meting laten zien.
+- Doorsturen zit erbij (sinds v0.4 20 per keuze, daarvoor 10) om te voorkomen dat het bijtrainen die taak slechter
+  maakt. In v0.4 ging doorsturen op beide sets foutloos.
 - Productbeschrijvingen: met de hand geschreven, andere producten dan in de meting. In v0.2 te kort (17 woorden);
   sinds v0.3 35 tot 44 woorden.
 - Gereedschap: sinds v0.3 24 tot 48 voorbeelden per gereedschap (v0.2: 6 tot 123).

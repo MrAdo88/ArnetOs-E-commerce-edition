@@ -370,7 +370,8 @@ mod tests {
     fn aparte_testset_is_geldig_en_overlapt_niet_met_de_gewone_set() {
         let apart = e_commerce_apart();
         controleer(&apart).unwrap();
-        assert_eq!((apart.vakgebied.as_str(), apart.taken.len()), ("e-commerce-apart", 40));
+        // Versie 2 (B306): versie 1 is bekeken en vervangen; per ongeluk terugzetten moet opvallen.
+        assert_eq!((apart.vakgebied.as_str(), apart.taken.len(), apart.versie), ("e-commerce-apart", 40, 2));
         for s in SOORTEN {
             assert!(apart.taken.iter().any(|t| t.soort == s), "{s} ontbreekt");
         }

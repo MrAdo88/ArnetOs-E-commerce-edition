@@ -8,7 +8,7 @@ Controlegetallen (SHA-256): basis-q8_0.gguf `f416f65e…41616`, dunky-v0.3-q8_0.
 
 Deze set is alleen voor de eindbeslissing (B306). Hij is geschreven door een aparte agent die de training niet zag; de lekcontrole vond 0 overlappen met de trainingsvoorbeelden van v0.4.
 
-**Let op (B306):** de training van v0.3 (van vóór deze set) bevatte zinnen die sterk lijken op y29 en y31. De uitslag van v0.3 op die twee taken telt daarom niet. v0.4 had die zinnen niet meer.
+**Let op (B306):** de training van v0.3 (van vóór deze set) bevatte zinnen die sterk lijken op y29 en y31. Ook de training van v0.4 heeft zinnen met dezelfde inhoud in andere woorden (y31, y17, y18, y33, y34; de lekcontrole vergelijkt alleen tekst). Zonder y29 en y31, voor beide versies: basis 21, v0.3 36, v0.4 37 van 38.
 
 Herkomst van de set: Opgesteld op 25-11-2026 door een aparte Claude-agent die de trainingsvoorbeelden en de vorige aparte testset niet heeft gezien (versie 2: 40 taken). Vervangt versie 1, die al was ingezien. Alleen gebruiken voor de eindbeslissing over het uitbrengen van een bijgetraind model, nooit om trainingsvoorbeelden op af te stemmen. Nog niet beoordeeld door de founder en geen echte klanttaken; het winkelplatform Veilinghof en zijn regels in de regeltaken zijn verzonnen.
 

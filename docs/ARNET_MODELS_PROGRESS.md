@@ -447,7 +447,8 @@ met dezelfde gegevens en hetzelfde startgetal opnieuw te maken.
 ### Aparte testset en Dunky v0.3 (B304)
 
 **Aparte testset:** 40 taken (10 beschrijvingen, 10 doorsturen, 12 gereedschap, 8 regels met het verzonnen platform
-Kraamlaan), in `crates/arnet-core/data/metingen/e-commerce-apart.json`. Geschreven door een aparte agent die de
+Kraamlaan), destijds in `crates/arnet-core/data/metingen/e-commerce-apart.json` (sinds B306 vervangen door versie 2;
+versie 1 staat nog in git, commit 47dc636). Geschreven door een aparte agent die de
 trainingsvoorbeelden niet zag. Alleen voor de eindbeslissing: `ARNET_METING_SET=apart`. De lekcontrole vond eerst
 7 trainingsvoorbeelden die er te veel op leken (vervangen), maar miste er één (zie "Rechtgezet" hieronder). Nog
 niet nagekeken door de founder en geen echte klanttaken.
@@ -502,11 +503,12 @@ misging, is de set niet meer "ongezien" en hoort er voor de eindbeslissing een n
 ### Dunky v0.4 en aparte testset versie 2 (B306)
 
 **v0.4:** de gegevens van v0.3 zonder de zinnen die op meettaken leken, plus 20 doorstuurvoorbeelden per keuze (was
-12) en 6 "geen regel"-vragen met Engelse woorden waarop het antwoord Nederlands blijft. 546 trainingsvoorbeelden,
+10) en 6 "geen regel"-vragen met Engelse woorden waarop het antwoord Nederlands blijft. 546 trainingsvoorbeelden,
 79 minuten op de processor. Verslag: `tools/dunky/trainingsverslag-v0.4.json`.
 
 **Aparte testset versie 2:** 40 nieuwe taken (platform Veilinghof), geschreven door een aparte agent die de
-training en set v1 niet zag. De lekcontrole vond 0 overlappen met de trainingsvoorbeelden van v0.4.
+training en set v1 niet zag. De lekcontrole vond 0 overlappen met de trainingsvoorbeelden van v0.4, maar die
+controle vergelijkt alleen tekst (zie "Let op").
 
 | Gewone set (77) | Basis | v0.3 | v0.4 |
 |---|---|---|---|
@@ -536,9 +538,21 @@ is niet versoepeld.
 - De training van v0.3 (gemaakt vóór set v2) had zinnen die sterk lijken op y29 en y31. Zonder die twee haalt
   v0.3 op set v2 nog steeds de regel (gereedschap 10 van 10 tegen 2 bij het basismodel), maar op set v1 niet.
   Eén keer wel en één keer niet, op sets van 10 doorstuurtaken, is te weinig om v0.3 alsnog uit te brengen.
-- Bij gereedschap haalt v0.4 op de gewone set 24 in plaats van 27. v0.4 verwart "voorraad op X zetten" soms met
-  aanvullen en een aanbieding met publiceren. v0.3 had nog zinnen die op die meettaken leken; de 24 is daarom
-  waarschijnlijk het eerlijkere getal.
+- Bij gereedschap haalt v0.4 op de gewone set 24 in plaats van 27: **echte achteruitgang**. v0.3 faalde op g07,
+  g20 en g21; v0.4 op g02, g20, g21, g22, g25 en g27. Van de nieuwe fouten had v0.3 alleen bij g22 een bijna-kopie
+  in de training. v0.4 kiest soms het verkeerde gereedschap: voorraad zetten werd aanvullen (g02, g22), "voorraad
+  naar nul" en "maak een bestellijst" werden publiceren (g27, g25), een aanbieding werd publiceren (g21).
+- De lekcontrole vergelijkt alleen tekst. Een aparte review vond trainingszinnen met **dezelfde inhoud in andere
+  woorden** als taken van set v2: de bewaartermijn van facturen (y34), btw voor Duitse klanten (y33), klachten als
+  "ik ben er klaar mee" en "zo ga je niet met klanten om" (y17, y18), en "wat moet ik bijbestellen" plus "lijst
+  van wat bijna op is" (y31). De set is ná de trainingsgegevens geschreven, dus niet erop afgestemd, maar dezelfde
+  schrijver (Claude) gebruikt dezelfde stijl. De winst van v0.4 bij doorsturen en regels op set v2 is daardoor
+  waarschijnlijk wat geflatteerd. Zonder y29 en y31 (voor beide versies gelijk behandeld): basis 21, v0.3 36,
+  v0.4 37 van 38; de uitkomst verandert niet.
+- In de beschrijvingen staan naast rare woorden ook **verzonnen eigenschappen** (y10 "glazen bol van 15 cm"
+  terwijl er geen maat was opgegeven, b05 "100% vochtig"). De vaste regels van de meting vangen dat niet.
+- Waarom de beschrijvingen slechter werden, is niet vastgesteld: v0.4 heeft dezelfde 40 beschrijvingsvoorbeelden
+  als v0.3; alleen hun aandeel is kleiner (meer doorsturen en "geen regel").
 - De antwoorden op set v2 zijn nu bekeken. Een volgende versie krijgt weer een nieuwe aparte set.
 
 ## Hardware
@@ -560,8 +574,8 @@ is niet versoepeld.
 1. **Grotere aparte testset eerst (aanbevolen):** 10 taken per soort is te weinig; één taak verschil beslist nu over
    uitbrengen. Een nieuwe aparte set van ±100 taken (25 per soort), weer door een agent die de training niet ziet.
    Gratis, alleen rekentijd.
-2. **v0.5:** de doorstuurvoorbeelden van v0.4 houden en de beschrijvingen terugbrengen naar het niveau van v0.3
-   (bijv. meer en betere beschrijvingsvoorbeelden, of minder rondes). Meten op de gewone set en op de nieuwe set uit 1.
+2. **v0.5:** de doorstuurvoorbeelden van v0.4 houden en uitzoeken waarom beschrijvingen en gereedschap terugliepen
+   (de oorzaak is niet vastgesteld; een mogelijkheid is het kleinere aandeel beschrijvingen). Meten op de gewone set en op de nieuwe set uit 1.
 3. Als een versie de regel haalt: het GGUF-bestand ergens neerzetten om te downloaden en Dunky aan de modelcatalogus
    toevoegen (release; apart akkoord).
 4. Echte opdrachten (Leerbank, met toestemming) als trainings- en meetvoorbeelden; een oordeel over taal en vakwerk
