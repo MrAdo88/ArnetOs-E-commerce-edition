@@ -1,6 +1,6 @@
 # ARNET-modellen: voortgang
 
-**Eerst lezen bij elke sessie over de eigen modellen.** Bijgewerkt: 2026-11-25 (B265, B269, B270, B271, B276, B279, B292, B293, B294, B295, B298).
+**Eerst lezen bij elke sessie over de eigen modellen.** Bijgewerkt: 2026-11-25 (B265, B269, B270, B271, B276, B279, B292, B293, B294, B295, B298, B299).
 
 ## Wat het is (eerlijke definitie)
 
@@ -13,7 +13,7 @@ Woorden die we uit elkaar houden: **ontworpen / gebouwd / getest / getraind / ui
 
 | Model | Ontworpen | Gebouwd | Getest | Getraind | Uitgebracht |
 |---|---|---|---|---|---|
-| Dunky | rol in de router; v0.1: basismodel en doelen gekozen | rol in de router; trainingsvoorbeelden en script | v0.1 gemeten tegen het basismodel (77 taken, in Python) | **ja, v0.1** (25-11, processor, adapter van 71 MB) | nee |
+| Dunky | rol in de router; v0.1: basismodel en doelen gekozen | rol in de router; trainingsvoorbeelden en script | v0.1 gemeten tegen het basismodel (77 taken, in Python en in Ollama) | **ja, v0.1** (25-11, processor; adapter in de repository) | nee (voldoet niet aan de uitbrengregel) |
 | The Mule | rol in de router | rol in de router | rol getest (nagebootste Ollama) | nee | nee |
 | Dark Horse | rol in de router | rol in de router | rol getest (nagebootste Ollama) | nee | nee |
 
@@ -38,7 +38,7 @@ De rollen worden nu gevuld met **bestaande open modellen** die de gebruiker zelf
 | 3 | Elke opdracht vastleggen (doel, plan, gereedschap, rechten, uitkomst, controle), zonder geheimen of persoonsgegevens | ✅ gebouwd en getest (23-11, B270); nog niet in de echte app |
 | 4 | Metingen per vakgebied (100+ echte taken; werkt het én is het vakwerk) | 🔄 eerste stap gebouwd (23/24-11, B271): 65 zelf opgestelde taken voor e-commerce, meetfunctie, nulmeting. Open: beoordeling door de founder, uitbreiden naar 100+ echte taken, oordeel over vakwerk, andere vakgebieden |
 | 5 | Kennisbibliotheek voor feiten die veranderen (regels van platforms, advertenties, belasting) | ✅ mechanisme gebouwd en getest (24-11); startset van vier regels die als voorstel binnenkomt (B279). Niet in de echte app getest |
-| 6 | Dunky v0.1: basismodellen vergelijken, winnaar bijtrainen op gratis GPU, alleen uitbrengen als hij beter is | 🔄 getraind en gemeten (25-11, B298): beter dan het basismodel op deze meting. **Niet uitgebracht**: nog niet in Ollama of de app |
+| 6 | Dunky v0.1: basismodellen vergelijken, winnaar bijtrainen op gratis GPU, alleen uitbrengen als hij beter is | 🔄 v0.1 getraind en in Ollama gemeten (B299): veel beter op de doelen, iets slechter op beschrijvingen, dus **niet uitgebracht**. Volgende: v0.2 met voorbeelden van beschrijvingen |
 | 7 | The Mule en Dark Horse | open; pas na akkoord op budget |
 
 ## Fase 0: uitkomst van de audit (kort)
@@ -386,9 +386,32 @@ transformers, bfloat16, temperatuur 0), zonder de vaste nacontrole. Volledig in
 3. Trainingsvoorbeelden en meting zijn allebei door Claude opgesteld. De winst op echte opdrachten kan kleiner zijn.
 4. Uitbrengen is een release; dat vraagt apart akkoord van de founder.
 
-**De adapter (71 MB) staat alleen in de tijdelijke cloudomgeving** en verdwijnt als die wordt opgeruimd. De training
-is wel herhaalbaar: zelfde script, gegevens en startgetal geven hetzelfde resultaat (verlies na 10 stappen was bij
-twee runs precies gelijk), in ongeveer 90 minuten.
+**De adapter staat in de repository** (keuze founder): `tools/dunky/modellen/dunky-v0.1-adapter/` (74 MB, controlegetal
+in het trainingsverslag). De training is ook herhaalbaar: zelfde script, gegevens en startgetal geven hetzelfde resultaat.
+
+### Dunky v0.1 in Ollama (B299)
+
+Route (werkt; met akkoord founder voor het omzetscript van llama.cpp):
+1. `train_dunky.py --samenvoegen --cpu`: adapter en basismodel tot één model (3,1 GB);
+2. `convert_hf_to_gguf.py` van llama.cpp (commit a28feb4), `--outtype q8_0` (1,6 GB);
+3. `ollama create` met `tools/dunky/Modelfile.dunky-v0.1`. Ollama haalde het gespreksformaat niet zelf uit het
+   GGUF-bestand; het Modelfile neemt het over van het officiële Ollama-model qwen2.5:1.5b.
+
+Het basismodel is op precies dezelfde manier ingelezen, zodat de vergelijking eerlijk is.
+Volledig: `docs/metingen/e-commerce-v4-dunky-v0.1-ollama-20261125.md`.
+
+| Soort | Basismodel (Ollama, q8_0) | Dunky v0.1 (Ollama, q8_0) |
+|---|---|---|
+| Gereedschap kiezen (30) | 7 | **28** |
+| Regels (12) | 6 | **11** |
+| — geen regel: niets verzinnen (6) | 1 | 6 |
+| Doorsturen (15) | 11 | 12 |
+| Beschrijving: uitgevoerd (20) / kwaliteit volgens regels | 20 / 0,89 | **19** / 0,88 |
+| **Alles (77)** | **44** | **70** |
+
+**Uitbrengregel niet gehaald.** Bij beschrijvingen is Dunky iets slechter: één beschrijving met verzonnen
+eigenschappen ("slimme" lamp, dimbaar "van 10% tot 100%"), en bij vijf beschrijvingen minder kenmerken genoemd. In de
+training zaten geen beschrijvingen. Dunky v0.1 wordt daarom **niet** uitgebracht; de regel is niet versoepeld.
 
 ## Hardware
 
@@ -406,9 +429,9 @@ twee runs precies gelijk), in ongeveer 90 minuten.
 
 ## Volgende stap
 
-1. **Founder beslist** waar de adapter van Dunky v0.1 (71 MB) bewaard wordt (zie het verslag van 25-11), anders opnieuw
-   trainen wanneer nodig (90 minuten).
-2. Dunky naar GGUF omzetten en in Ollama zetten: op de pc van de founder, of in de cloudomgeving als de founder het
-   omzetscript van llama.cpp toestaat. Daarna Dunky meten in Ollama, zoals in de app.
-3. Echte opdrachten (Leerbank, met toestemming) als trainings- en meetvoorbeelden, zodat de winst ook op echt werk blijkt.
+1. **Dunky v0.2:** voorbeelden van productbeschrijvingen toevoegen (andere producten dan in de meting, zonder
+   verzonnen eigenschappen), opnieuw trainen (±2 uur op de processor) en in Ollama meten tegen het basismodel.
+2. Als een versie de uitbrengregel haalt: het GGUF-bestand (1,6 GB, te groot voor de repository) ergens neerzetten
+   om te downloaden en Dunky aan de modelcatalogus van ARNET toevoegen. Dat is een release; apart akkoord van de founder.
+3. Echte opdrachten (Leerbank, met toestemming) als trainings- en meetvoorbeelden.
 4. Een oordeel over vakwerk toevoegen aan de meting (vooral beschrijvingen).
