@@ -855,6 +855,16 @@ jobs:
             winkelvragen op een nagebootste winkel: 12 goed in de vorige versie, 76 met het gratis lokale model
             qwen2.5:7b. Niet getest met een echte winkel of een betaalde AI, en niet door een mens op Windows of Mac.
 
+            v0.24.40: wat op jou wacht, staat boven in de rechterkolom. Vraagt een agent je goedkeuring, dan zie je
+            daar wie, wat en het bedrag, met Goedkeuren en Afwijzen; staat werk stil tot jij iets doet (bijvoorbeeld
+            een ontbrekende koppeling), dan staat de reden erbij. De melding verdwijnt zodra er niets meer openstaat.
+            Leerbank: je kunt een opgeschoonde bijdrage nu zelf versturen (Instellingen → AI & Agents), alleen met
+            toestemming, ingelogd en per bijdrage; een verstuurde bijdrage kun je intrekken en wissen. Vragen over
+            regels die veranderen (belasting, platformregels) krijgen een vaste nacontrole: geen tarief of termijn
+            uit het taalmodel zelf, en bij "auto" gaan ze naar het grootste lokale model. De knoppen in de vergrote
+            weergave van het neurale web werken weer. Getest met de automatische tests en een nagebootste server;
+            niet tegen het echte leerbank-account en niet door een mens op Windows, Mac of Linux.
+
             **Let op:** de app is nog niet ondertekend. Windows toont "Onbekende uitgever"
             (kies *Meer info* → *Toch uitvoeren*); macOS zegt "onbekende ontwikkelaar"
             (klik met rechts op de app → *Open*). Linux: `.deb` (Ubuntu/Debian) of `.AppImage`.
