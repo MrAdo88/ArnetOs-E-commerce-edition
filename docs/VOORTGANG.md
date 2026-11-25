@@ -138,6 +138,8 @@ qwen2.5:7b (anders gestelde vraag: 66). Rapport met logboek per vraag: `reports/
   uitbrengregel daarom niet uitgebracht; v0.2 krijgt voorbeelden van beschrijvingen. Adapter staat in de repository.
 - Dunky v0.2 (B300): met productbeschrijvingen getraind; 44 → 71 van 77, maar beschrijvingen weer 19 van 20. Niet
   uitgebracht. Oorzaak: te korte voorbeeldbeschrijvingen en te weinig voorbeelden voor "bijbestellen".
+- Aparte testset (40 taken) en Dunky v0.3 (B301): gewone set 44 → 72 van 77 en alle soorten beter dan het basismodel;
+  aparte set 22 → 37 van 40, maar doorsturen 9 → 8 van 10. Daarom (nog) niet uitgebracht.
 
 ## Universal Agent Workspace: sessies (B263) (23-11)
 
