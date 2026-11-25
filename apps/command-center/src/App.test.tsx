@@ -2735,7 +2735,7 @@ describe("Command Center", () => {
       ],
       workSteps: async (id: number) =>
         id === seeded.id
-          ? [{ id: 1, seq: 1, kind: "model", tool: "ollama/qwen2.5:7b", input: "", output: "Gekozen lokaal model", ok: true, at: "2026-11-22T10:00:00Z" }]
+          ? [{ id: 1, seq: 1, kind: "model", tool: "ollama/qwen2.5:7b", input: "", output: "Gekozen lokaal model", ok: true, at: "2026-11-22T10:00:00Z", provider: "ollama", model: "qwen2.5:7b" }]
           : [],
     };
     render(<App backend={backend} />);

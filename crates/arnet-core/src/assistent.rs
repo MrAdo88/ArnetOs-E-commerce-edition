@@ -1933,16 +1933,6 @@ fn respond_inner(
             return view(conn, id);
         }
         Err(e) => {
-            // B245: zonder gekoppelde AI beantwoordt ARIA een herkende gegevensvraag alsnog direct uit de
-            // eigen database via de gedeelde wegwijzer (`intentie::route`), net als de opdrachtbalk.
-            if speaker == ARIA && e.contains(crate::modelregister::NO_AI) {
-                if let crate::intentie::Route::DataVraag { onderwerp, periode } = crate::intentie::route(text) {
-                    if let Ok(direct) = opdracht::answer_question(conn, paths, settings, onderwerp, periode) {
-                        add_message(conn, id, "assistent", &direct)?;
-                        return view(conn, id);
-                    }
-                }
-            }
             // Ook een fout is een eerlijk bericht in het gesprek; het bericht van de gebruiker blijft staan.
             // B245: staat het antwoord in ARNET zelf, dan krijgt de gebruiker dat, ook zonder (werkende) AI.
             let msg = match own_answer(conn, paths, settings, text).filter(|_| lang == Lang::Nl) {
@@ -3400,7 +3390,8 @@ mod tests {
     fn b245_logboekfeiten_en_gegevensvraag_zonder_ai() {
         let (_d, p, conn) = setup();
         append_log(&p, "finance", "Overzicht gemaakt", "test").unwrap();
-        let f = facts(&conn, &p, &Settings::default(), "Wat staat er vandaag in het logboek?");
+        let q = "Wat staat er vandaag in het logboek?";
+        let f = facts(&conn, &p, &Settings::default(), q, q);
         assert!(f.contains("Actielogboek vandaag") && f.contains("finance: Overzicht gemaakt"), "{f}");
         // Zonder gekoppelde AI beantwoordt ARIA een gegevensvraag alsnog direct uit de database.
         crate::modelregister::TEST_KEYS.with(|k| *k.borrow_mut() = Some(Vec::new()));
@@ -3416,7 +3407,8 @@ mod tests {
         let (_d, p, conn) = setup();
         crate::bedrijfsacties::tests::enable(&conn, &p, "shopify", crate::bedrijfsacties::PRIJS);
         crate::voorraadsync::set_config(&conn, &p, true, "shopify").unwrap();
-        let f = facts(&conn, &p, &Settings::default(), "Staan mijn automatische routines aan?");
+        let q = "Staan mijn automatische routines aan?";
+        let f = facts(&conn, &p, &Settings::default(), q, q);
         assert!(f.contains("Automatiseringen & routines") && f.contains("1 automatische routineregel(s) actief") && f.contains("Voorraad gelijk houden staat aan"), "{f}");
         // Ook zonder AI geeft ARIA direct de echte stand via de gedeelde wegwijzer.
         crate::modelregister::TEST_KEYS.with(|k| *k.borrow_mut() = Some(Vec::new()));

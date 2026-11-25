@@ -291,7 +291,8 @@ pub fn kies_met_rollen_en_statistiek(
             (fast, format!("gemiddelde taak: snelste geladen model (mediaan {ms} ms)"))
         } else if let Some(l) = loaded_pool.first().copied() {
             (l, "gemiddelde taak: een model dat al geladen is (geen extra geheugen of wachttijd)".into())
-        } else if let Some((fast, ms)) = fastest_in(&models, p50_ms) {
+        } else if models.iter().filter(|k| p50_ms.contains_key(&k.name)).count() >= 2 {
+            let (fast, ms) = fastest_in(&models, p50_ms).unwrap();
             (fast, format!("gemiddelde taak: snelste gemeten model (mediaan {ms} ms)"))
         } else {
             (largest, "gemiddelde taak: het grootste model".into())

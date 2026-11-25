@@ -579,10 +579,10 @@ mod tests {
     fn b246_task_commander_beantwoordt_een_vraag_in_plaats_van_een_plan() {
         let (_d, p, conn) = setup();
         let dead = Settings { ai_provider: "ollama".into(), ollama_url: "http://127.0.0.1:9".into(), ..Settings::default() };
-        let e = propose(&conn, &p, &dead, &crate::ai::Endpoints::default(), "Hoeveel goedkeuringen wachten er?").unwrap_err();
-        assert!(e.starts_with(QUESTION_NOT_PLAN) && e.contains("goedkeuring"), "{e}");
-        let e = propose(&conn, &p, &dead, &crate::ai::Endpoints::default(), "Wie doet wat?").unwrap_err();
-        assert!(e.contains("Zo is het werk verdeeld"), "{e}");
+        let res = propose(&conn, &p, &dead, &crate::ai::Endpoints::default(), "Hoeveel goedkeuringen wachten er?").unwrap();
+        assert!(res.plan.is_none() && res.answer.as_deref().unwrap_or("").contains("goedkeuring"), "{res:?}");
+        let res = propose(&conn, &p, &dead, &crate::ai::Endpoints::default(), "Wie doet wat?").unwrap();
+        assert!(res.plan.is_none() && res.answer.as_deref().unwrap_or("").contains("Zo is het werk verdeeld"), "{res:?}");
         // Een echte opdracht gaat nog steeds naar de AI (die er hier niet is: eerlijke fout, geen vraag-antwoord)
         let e = propose(&conn, &p, &dead, &crate::ai::Endpoints::default(), "Maak een marketingcampagne voor de zomer").unwrap_err();
         assert!(!e.starts_with(QUESTION_NOT_PLAN) && e.contains("De AI kon geen plan maken"), "{e}");

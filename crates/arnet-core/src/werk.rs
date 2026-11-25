@@ -5778,6 +5778,7 @@ mod tests {
                 title: "Prijsstrategie".into(),
                 content: "Kleine prijsstappen van max 10%, altijd met margebehoud".into(),
                 source: "ondernemer".into(),
+                checked_at: None,
             },
         )
         .unwrap();
@@ -5930,6 +5931,7 @@ mod tests {
                     title: "Focusproduct Q4".into(),
                     content: "Bamboe telefoonhoes is ons kernproduct; marge minstens 40%.".into(),
                     source: "ondernemer".into(),
+                    checked_at: None,
                 },
             )
             .unwrap();
