@@ -15,8 +15,9 @@ Volg deze stappen. Elke stap heeft een controle; meld de founder eerlijk wat gel
   en voor `branding/generate.py`: draai hem met de thema-instellingen van een editie, bijv.
   `(set -a; . iso/edities/business/editie.conf; set +a; ARNET_THEMA_UITVOER=<scratch>/business python3 branding/generate.py)`
   en bekijk de afbeeldingen.
-- **Budget:** het GitHub Actions-budget is $5. Bouw alleen de edities die de wijziging raakt. Een
-  ISO-build duurt ±50–60 min, Hybrid ±75 min, een VM-test ±20–30 min.
+- **Kosten:** GitHub Actions kost geld en ISO's zijn een bijproduct: bouw alleen de edities die de wijziging
+  raakt, en alleen als de founder erom vraagt of het Desktop raakt. Een ISO-build duurt ±50–60 min, Hybrid
+  ±75 min, een VM-test ±20–30 min.
 
 ## 2. Bouwen
 
@@ -57,8 +58,7 @@ Volg deze stappen. Elke stap heeft een controle; meld de founder eerlijk wat gel
 
 ## Valkuilen
 
-- Gebruik nooit `pkill -f <patroon>` met een patroon dat in je eigen opdracht voorkomt: dat stopt je
-  eigen shell. Gebruik `kill $(pgrep -f "…$")` of `pkill -x <naam>`.
+- `pkill -f <patroon>` met een patroon dat in je eigen opdracht voorkomt, stopt je eigen shell. Gebruik `kill $(pgrep -f "…$")` of `pkill -x <naam>`.
 - `grep -r` over `crates/` of `apps/` doorzoekt ook `target/` en `node_modules/` en duurt minuten:
   gebruik `git grep`.
-- Beweer nooit dat een editie getest is als alleen de build geslaagd is.
+- Een geslaagde build is nog geen geteste editie: meld die twee apart.

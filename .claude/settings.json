@@ -1,0 +1,52 @@
+{
+  "model": "claude-opus-5-5",
+  "effortLevel": "medium",
+  "permissions": {
+    "deny": [
+      "Read(./.env)",
+      "Read(./.env.*)",
+      "Read(**/*.pem)",
+      "Read(**/*.key)",
+      "Read(**/id_rsa*)",
+      "Read(**/credentials*.json)",
+      "Read(**/.ssh/**)",
+      "Bash(git push --force *)",
+      "Bash(git push -f *)",
+      "Bash(git push * main)",
+      "Bash(git push * HEAD:main)",
+      "Bash(git reset --hard *)",
+      "Bash(git clean *)",
+      "Bash(rm -rf /)",
+      "Bash(rm -rf / *)",
+      "Bash(rm -rf ~)",
+      "Bash(rm -rf ~/*)",
+      "Bash(rm -rf .git)",
+      "Bash(curl * -d *)",
+      "Bash(curl * --data *)",
+      "Bash(curl * -F *)",
+      "Bash(curl * -T *)",
+      "Bash(curl * --upload-file *)",
+      "Bash(scp *)",
+      "Bash(nc *)",
+      "mcp__github__delete_file",
+      "mcp__github__create_repository",
+      "mcp__Supabase__delete_branch",
+      "mcp__Supabase__pause_project"
+    ],
+    "ask": [
+      "mcp__Shopify__graphql_mutation",
+      "mcp__Shopify__set-inventory",
+      "mcp__Shopify__bulk-update-product-status",
+      "mcp__Shopify__create-discount",
+      "mcp__Shopify__theme_publish",
+      "mcp__Shopify__theme_commit",
+      "mcp__Shopify__publish-digital-product",
+      "mcp__Supabase__execute_sql",
+      "mcp__Supabase__apply_migration",
+      "mcp__Supabase__merge_branch",
+      "mcp__Supabase__reset_branch",
+      "mcp__Supabase__deploy_edge_function",
+      "mcp__Zapier__execute_zapier_write_action"
+    ]
+  }
+}
