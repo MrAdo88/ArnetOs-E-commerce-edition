@@ -5129,4 +5129,132 @@ mod tests {
         assert!(lat.iter().any(|l| l.tool == "gegevens.vraag") && lat.iter().any(|l| l.tool == "winkel.prijs") && lat.iter().any(|l| l.tool == "groei.plan"));
         assert!(crate::modelregister::last_choice(&conn, "ceo").unwrap().is_some());
     }
+
+    /// B252: Echte live native acceptatietest op Windows met draaiende lokale Ollama (`127.0.0.1:11434`),
+    /// echte SQLite-database op schijf (heropenen), echte Windows-toastmelding en hardware-detectie.
+    /// Gebruikt uitsluitend een tijdelijke map (raakt nooit de echte gebruikersdatabase en nooit betaalde AI).
+    /// Draaien: `cargo test --lib b252_live_windows_ollama_e2e_uat -- --ignored --nocapture`
+    #[test]
+    #[ignore]
+    fn b252_live_windows_ollama_e2e_uat() {
+        let d = tempfile::tempdir().unwrap();
+        let p = Paths { config_dir: d.path().join("cfg"), data_dir: d.path().join("data") };
+        std::fs::create_dir_all(&p.config_dir).unwrap();
+        std::fs::create_dir_all(&p.data_dir).unwrap();
+
+        // 1) Echte SQLite op schijf migreren naar V67, geheugen bewaren, sluiten en heropenen (T11).
+        {
+            let conn = crate::db::open(&p).unwrap();
+            let v: i64 = conn.query_row("PRAGMA user_version", [], |r| r.get(0)).unwrap();
+            assert_eq!(v, crate::db::LATEST);
+            let mem = crate::geheugen::add(
+                &conn,
+                &p,
+                &crate::geheugen::NewMemory {
+                    agent_id: None,
+                    kind: "voorkeur".into(),
+                    project: String::new(),
+                    title: "Focusproduct Q4".into(),
+                    content: "Bamboe telefoonhoes is ons kernproduct; marge minstens 40%.".into(),
+                    source: "ondernemer".into(),
+                },
+            )
+            .unwrap();
+            assert!(mem.approved);
+        }
+        let conn = crate::db::open(&p).unwrap();
+        assert!(crate::geheugen::list(&conn, None).unwrap().iter().any(|m| m.title == "Focusproduct Q4" && m.approved));
+
+        // 2) Live lokale Ollama-modellen ontdekken (zonder betaalde aanbieder).
+        let s_base = Settings {
+            ai_provider: "ollama".into(),
+            ollama_url: "http://127.0.0.1:11434".into(),
+            ai_model: "qwen2.5:7b".into(),
+            ai_local_only: true,
+            ..Settings::default()
+        };
+        let ost = crate::ollama_beheer::status(&s_base.ollama_url);
+        assert!(ost.running && !ost.models.is_empty(), "lokale Ollama moet draaien met minstens 1 model: {ost:?}");
+        // Kies een snel niet-denkend lokaal model op laptop-CPU (qwen2.5:1.5b werkt nu betrouwbaar dankzij
+        // Ollama JSON-schema in B252, met fallback op 7b/mistral).
+        let chosen = ["qwen2.5:1.5b", "qwen2.5:7b", "mistral:7b"]
+            .iter()
+            .find(|want| ost.models.iter().any(|m| m.name == **want))
+            .map(|s| s.to_string())
+            .unwrap_or_else(|| ost.models[0].name.clone());
+        let s = Settings { ai_model: chosen.clone(), ..s_base };
+        println!("[UAT] Live Ollama ontdekt ({} modellen), gekozen: {chosen}", ost.models.len());
+
+        // 3) T17: Met ai_local_only=true is een betaalde aanbieder direct geblokkeerd zonder netwerkaanroep.
+        let mut paid_cfg = agentconfig::get(&conn, "ceo").unwrap().config;
+        paid_cfg.model.primary.provider = "openai".into();
+        paid_cfg.model.primary.model = "gpt-4o".into();
+        let pre = crate::modelregister::preflight(&conn, &Settings { ai_provider: "openai".into(), ai_local_only: true, ..s.clone() }, &paid_cfg);
+        assert!(pre[0].is_some(), "ai_local_only moet betaalde AI blokkeren: {pre:?}");
+
+        // 4) Directe gedeelde wegwijzer (0 AI): Task Commander + ARIA "wie doet wat" antwoorden direct uit SQLite.
+        let direct_tc = crate::commander::propose(&conn, &p, &s, &Endpoints::default(), "Welke automatiseringen lopen er?").unwrap();
+        let direct_ans = direct_tc.answer.expect("gegevensvraag in Task Commander moet direct antwoorden zonder AI");
+        assert!(direct_ans.contains("Geen geplande automatiseringen"), "{direct_ans}");
+        let v_who = crate::assistent::ask(&conn, &p, &s, &Endpoints::default(), None, "Wie doet wat in mijn team?").unwrap();
+        assert!(!v_who.messages.last().unwrap().content.trim().is_empty());
+        assert!(crate::ai_verbruik::per_model(&conn, "vandaag").unwrap().is_empty(), "directe routes kosten 0 AI-aanroepen");
+        println!("[UAT] Directe routes (0 AI): OK");
+
+        // 5) Live ARIA-gesprek met echte Ollama + echte gegronde feiten (`facts()`).
+        let v_live = crate::assistent::ask(
+            &conn,
+            &p,
+            &s,
+            &Endpoints::default(),
+            None,
+            "Welke automatiseringen lopen er?",
+        )
+        .unwrap();
+        let live_reply = &v_live.messages.last().unwrap().content;
+        assert!(!live_reply.trim().is_empty(), "live ARIA-antwoord mag niet leeg zijn");
+        println!("[UAT] Live ARIA-antwoord (gegrond op SQLite): {}", live_reply.chars().take(200).collect::<String>());
+
+        // 6) Live Task Commander via het ene brein + echte meting van duur, tokens en P50.
+        let prop = crate::commander::propose(
+            &conn,
+            &p,
+            &s,
+            &Endpoints::default(),
+            "Ik wil de verkoop van de bamboe telefoonhoes verhogen met een kort analyse- en marketingplan.",
+        )
+        .unwrap();
+        let plan = prop.plan.expect("Task Commander moet met live Ollama een gestructureerd plan opleveren");
+        assert!(!plan.steps.is_empty(), "plan moet minstens 1 stap bevatten: {plan:?}");
+        println!("[UAT] Live Task Commander plan: '{}' ({} stappen)", plan.goal, plan.steps.len());
+
+        // 6) Echte AI-telemetrie: P50 > 0 en gratis lokaal (0 millicents).
+        let usage = crate::ai_verbruik::per_model(&conn, "vandaag").unwrap();
+        let row = usage.iter().find(|r| r.provider == "ollama" && r.model == chosen).expect("live Ollama-verbruik moet geregistreerd zijn");
+        assert!(row.aanroepen >= 2 && row.input_tokens > 0 && row.output_tokens > 0, "{row:?}");
+        assert_eq!(row.kosten_millicents, Some(0), "lokaal model is gratis");
+        assert!(row.p50_ms.is_some_and(|ms| ms > 0), "echte P50-latency moet gemeten zijn: {row:?}");
+        println!("[UAT] Live AI-verbruik: {} aanroepen, {}+{} tokens, P50={} ms, kosten=€0,00", row.aanroepen, row.input_tokens, row.output_tokens, row.p50_ms.unwrap());
+
+        // 7) Live Windows hardware-detectie.
+        let hw = crate::studio_engine::detect_report(&p.data_dir);
+        assert!(!hw.summary.trim().is_empty());
+        println!("[UAT] Hardware:\n{}", hw.summary);
+
+        // 8) Live echte bureaubladmelding op Windows (`send_desktop(DESKTOP_PROGRAM)`).
+        #[cfg(target_os = "windows")]
+        {
+            crate::notify::send_desktop(crate::notify::DESKTOP_PROGRAM, "ARNET OS — Live UAT", "Alle live controles zijn uitgevoerd.").expect("Windows-toast moet slagen");
+            println!("[UAT] Live Windows Toast: OK");
+        }
+
+        // 9) T20: Noodstop blokkeert alle kern-orchestrators live.
+        crate::store::set_emergency_stop(&p, true, "live UAT").unwrap();
+        assert!(crate::commander::propose(&conn, &p, &s, &Endpoints::default(), "Maak een plan").is_err());
+        assert_eq!(crate::planner::tick(&conn, &p, chrono::Utc::now()).unwrap(), 0);
+        assert!(crate::voorraadsync::run(&conn, &p, &s, "shopify", "shopify").is_err());
+        assert_eq!(crate::proactive::tick_with_channels(&conn, &p, true, true, true, true).unwrap(), 0);
+        assert_eq!(crate::verbetering::tick(&conn, &p, &s, &Endpoints::default()).unwrap(), 0);
+        println!("[UAT] Live noodstop op alle 5 orchestrators: OK");
+    }
 }

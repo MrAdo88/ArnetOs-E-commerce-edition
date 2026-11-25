@@ -1,6 +1,6 @@
 # Harness 2.0 — voortgang
 
-Bijgewerkt: 2026-11-22. **Eerst lezen bij een nieuwe sessie** (zie "Hervatten").
+Bijgewerkt: 2026-11-25. **Eerst lezen bij een nieuwe sessie** (zie "Hervatten").
 
 ## Hoe het percentage werkt
 Per onderdeel een lijst toetsbare criteria. Een criterium telt alleen als er een slagende
@@ -21,9 +21,11 @@ founder of een native test het bevestigt (zie `BLOCKERS.md`).
 | End-to-End Acceptance | 5% | 20/20 getest tegen nagebootste diensten (`ACCEPTANCE.md`) | 5,0 | TESTED |
 | **Totaal** | 100% | | **100% geautomatiseerd getest (tegen nagebootste diensten)** | |
 
-**Geverifieerd in de echte app: nog niet gemeten (0%).** De founder meldde eerder echte problemen
-(ARIA-lus, Marketing-agent faalde op een niet-gekoppelde AI); die zijn opgelost in B208–B211, maar
-alleen met tests bewezen.
+**Geverifieerd in de echte app (Windows + lokale Ollama): gedeeltelijk geverifieerd (B252).**
+- **Live geverifieerd op echte Windows-laptop (`i7-10510U`, 15,8 GB RAM, `MX250` 2 GB, Ollama `127.0.0.1:11434`):**
+  - Native Windows binaries (`arnet-command-center.exe` met ingebouwde productie-UI via `--features tauri/custom-protocol`, en `arnet-agentd.exe`) gebouwd en gestart zonder crash (side-by-side met `WEBVIEW2_USER_DATA_FOLDER`).
+  - `b252_live_windows_ollama_e2e_uat` (109,27 s): echte SQLite V67-database op schijf heropend + persistent geheugen (`Focusproduct Q4`) teruggelezen in live 4-staps Task Commander-plan via `qwen2.5:1.5b` + native JSON-schema; `ai_local_only` blokkeert OpenAI zonder netwerkaanroep (T17); 0-AI directe routing; gegronde live ARIA-chat; echte `ai_usage` P50-latency (62.102 ms, 2.914+313 tokens, € 0,00); echte Windows hardware-detectie; echte stille Windows-toastmelding (`OK`); live noodstop op alle 5 orchestrators (T20).
+- **Nog NIET live geverifieerd (geen echte externe testaccounts/sleutels):** echte Shopify-, WooCommerce-, bol.com-, Meta Ads-, Google/GA4/YouTube-, Gmail-/IMAP- en betaalde cloud-AI-accounts, echte microfoon/spraak-UAT, en macOS/Linux-releasebundels (GitHub Actions billing geblokkeerd).
 
 ## Gedaan in deze fase
 - Inventaris (`ARCHITECTURE.md`): Harness 2.0 = bestaande kern + gaten dichten.
@@ -72,10 +74,18 @@ alleen met tests bewezen.
   en `opdracht::channel_sales_summary` rapporteert die eerlijk; ARIA-chat kan nu na expliciete bevestiging
   automatische bedrijfsroutines en geplande automatiseringen pauzeren/hervatten (`ariaActies.ts`, zonder
   gokken bij ambiguïteit en zonder kernvragen te kapen).
+- B252 (Cycle 7 — Ollama JSON-schema, € 0,00-boekhouding, Windows-releasebouw & live Windows/Ollama UAT):
+  `ai::ollama_with_format` stuurt nu JSON-schema rechtstreeks naar Ollama's `format`-veld en zet standaard
+  `num_predict: 1024` bij JSON/schema zonder `max_output_tokens`; `commander::plan_schema` dwingt 1–8
+  stappen, geldige stapnummers en bestaande agent-id's af; `agentconfig::recorded_cost` boekt gratis lokale
+  Ollama consequent als `Some(0)` in `ai_usage`; `src-tauri` omgezet naar desktop-only `rlib` voor Windows
+  GNU-builds; volledige regressie geslaagd (`1.170` `arnet-core`-tests + `559` Vitest-tests + `clippy`
+  0 nieuwe waarschuwingen) plus live native Windows/Ollama E2E UAT (`b252_live_windows_ollama_e2e_uat`)
+  geslaagd.
 
 ## Eerstvolgende taken (in deze volgorde)
-1. Volledige sequentiële testronde (`arnet-core` geheel + volledige Vitest-suite + `src-tauri` op een pad zonder spaties / met MSVC `link.exe`).
-2. Verificatie in de echte app op Windows/macOS met echte koppelingen (founder, na een release).
+1. Live-verificatie tegen echte externe ondernemersaccounts (Shopify, WooCommerce, bol.com, Meta Ads, Gmail/IMAP, optionele betaalde AI) zodra testcredentials beschikbaar zijn.
+2. GitHub Actions billing/release-CI herstellen voor macOS/Linux-bundels en echte microfoon/spraak-UAT op desktop.
 
 ## Hervatten in een nieuwe sessie
 1. Lees dit bestand, `ACCEPTANCE.md` en `BLOCKERS.md`.

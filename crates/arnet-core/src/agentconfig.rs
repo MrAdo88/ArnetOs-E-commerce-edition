@@ -549,6 +549,10 @@ pub(crate) fn cost_millicents(b: &Budget, c: &Completion) -> Option<i64> {
     Some((c.input_tokens as i64 * pin + c.output_tokens as i64 * pout) / 1000)
 }
 
+fn recorded_cost(provider: &str, b: &Budget, c: &Completion) -> Option<i64> {
+    if free_provider(provider) { Some(0) } else { cost_millicents(b, c) }
+}
+
 pub(crate) fn record(conn: &Connection, agent_id: &str, provider: &str, c: &Completion, b: &Budget, kind: &str) -> Result<(), String> {
     record_timed(conn, agent_id, provider, c, b, kind, None)
 }
@@ -556,7 +560,7 @@ pub(crate) fn record(conn: &Connection, agent_id: &str, provider: &str, c: &Comp
 pub(crate) fn record_timed(conn: &Connection, agent_id: &str, provider: &str, c: &Completion, b: &Budget, kind: &str, duration_ms: Option<i64>) -> Result<(), String> {
     conn.execute(
         "INSERT INTO ai_usage (agent_id, day, created_at, provider, model, input_tokens, output_tokens, cost_millicents, kind, duration_ms) VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10)",
-        params![agent_id, today(), now(), provider, c.model, c.input_tokens as i64, c.output_tokens as i64, cost_millicents(b, c), kind, duration_ms],
+        params![agent_id, today(), now(), provider, c.model, c.input_tokens as i64, c.output_tokens as i64, recorded_cost(provider, b, c), kind, duration_ms],
     )
     .map_err(err)?;
     Ok(())
@@ -817,7 +821,7 @@ fn settle_reservation_timed(
         params![agent_id, today(), now(), provider, c.model,
             i64::try_from(c.input_tokens).map_err(|_| "Aantal invoertokens onbegrensd")?,
             i64::try_from(c.output_tokens).map_err(|_| "Aantal uitvoertokens onbegrensd")?,
-            cost_millicents(b, c), kind, duration_ms],
+            recorded_cost(provider, b, c), kind, duration_ms],
     ).map_err(err)?;
     let usage_id = tx.last_insert_rowid();
     let updated = tx.execute(
@@ -1183,22 +1187,33 @@ pub(crate) struct CallMetrics {
 
 /// Tekst laten schrijven door een agent, met zijn eigen model, instructies en budget.
 pub fn generate(conn: &Connection, settings: &Settings, endpoints: &Endpoints, agent_id: &str, task_system: &str, prompt: &str) -> Result<String, String> {
-    generate_with(conn, settings, endpoints, agent_id, task_system, prompt, false).map(|m| m.text)
+    generate_with(conn, settings, endpoints, agent_id, task_system, prompt, false, None).map(|m| m.text)
 }
 
 /// Zoals `generate`, maar de taak verwacht precies één JSON-object (werkstromen, B79). Waar de dienst
 /// een officiële JSON-modus heeft, wordt die gebruikt; de aanroeper controleert het antwoord altijd zelf.
 pub fn generate_json(conn: &Connection, settings: &Settings, endpoints: &Endpoints, agent_id: &str, task_system: &str, prompt: &str) -> Result<String, String> {
-    generate_with(conn, settings, endpoints, agent_id, task_system, prompt, true).map(|m| m.text)
+    generate_with(conn, settings, endpoints, agent_id, task_system, prompt, true, None).map(|m| m.text)
+}
+
+/// Zoals `generate_json`, maar geeft waar ondersteund (Ollama en eigen compatibel adres, B252) ook het
+/// JSON-schema mee, zodat ook compacte lokale modellen gegarandeerd geldige velden en id's teruggeven.
+pub fn generate_json_schema(
+    conn: &Connection, settings: &Settings, endpoints: &Endpoints, agent_id: &str, task_system: &str, prompt: &str, schema: &serde_json::Value,
+) -> Result<String, String> {
+    generate_with(conn, settings, endpoints, agent_id, task_system, prompt, true, Some(schema)).map(|m| m.text)
 }
 
 pub(crate) fn generate_json_with_metrics(
     conn: &Connection, settings: &Settings, endpoints: &Endpoints, agent_id: &str, task_system: &str, prompt: &str,
 ) -> Result<CallMetrics, String> {
-    generate_with(conn, settings, endpoints, agent_id, task_system, prompt, true)
+    generate_with(conn, settings, endpoints, agent_id, task_system, prompt, true, None)
 }
 
-fn generate_with(conn: &Connection, settings: &Settings, endpoints: &Endpoints, agent_id: &str, task_system: &str, prompt: &str, json: bool) -> Result<CallMetrics, String> {
+#[allow(clippy::too_many_arguments)]
+fn generate_with(
+    conn: &Connection, settings: &Settings, endpoints: &Endpoints, agent_id: &str, task_system: &str, prompt: &str, json: bool, schema: Option<&serde_json::Value>,
+) -> Result<CallMetrics, String> {
     let agent = agents::get(conn, agent_id)?;
     let cfg = get(conn, agent_id)?.config;
     if !cfg.tools.get("ai").is_some_and(|o| o.iter().any(|x| x == "uitvoeren")) {
@@ -1218,9 +1233,9 @@ fn generate_with(conn: &Connection, settings: &Settings, endpoints: &Endpoints, 
     if !knowledge.is_empty() {
         system = format!("{system}\n\n{knowledge}");
     }
-    let (provider, c) = run_metered_with(conn, agent_id, settings, endpoints, &cfg, &system, prompt, 1000, "taak", json)?;
+    let (provider, c) = run_metered_format(conn, agent_id, settings, endpoints, &cfg, &system, prompt, 1000, "taak", json, schema)?;
     let duration_ms = i64::try_from(started.elapsed().as_millis()).unwrap_or(i64::MAX);
-    let cost_millicents = if free_provider(&provider) { Some(0) } else { cost_millicents(&cfg.budget, &c) };
+    let cost_millicents = recorded_cost(&provider, &cfg.budget, &c);
     Ok(CallMetrics {
         text: c.text,
         input_tokens: i64::try_from(c.input_tokens).unwrap_or(i64::MAX),
@@ -1332,7 +1347,7 @@ pub fn test_run(conn: &Connection, paths: &Paths, settings: &Settings, endpoints
     let (provider, c) = run_metered(conn, agent_id, settings, endpoints, draft, &system, prompt, 1000, "test")?;
     append_log(paths, USER, "Agent getest", &format!("{} met {provider}/{}: {} + {} tokens", agent.name, c.model, c.input_tokens, c.output_tokens))?;
     Ok(TestResult {
-        cost_cents: cost_millicents(&draft.budget, &c).map(|m| m as f64 / 1000.0),
+        cost_cents: recorded_cost(&provider, &draft.budget, &c).map(|m| m as f64 / 1000.0),
         text: c.text,
         provider,
         model: c.model,

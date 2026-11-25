@@ -245,12 +245,44 @@ pub fn propose(conn: &Connection, paths: &Paths, settings: &Settings, endpoints:
         crate::intentie::Route::Overig => {}
     }
     let avail = available_agents(conn)?;
+    let ids: Vec<String> = avail.iter().map(|a| a.id.clone()).collect();
     let list = avail.iter().map(|a| format!("- {} ({}): {}", a.id, a.name, a.role)).collect::<Vec<_>>().join("\n");
     let prompt = format!("Beschikbare agents:\n{list}\n\nOpdracht van de gebruiker:\n{text}");
-    let answer = crate::agentconfig::generate_json(conn, settings, endpoints, "ceo", SYSTEM, &prompt)
+    let schema = plan_schema(&ids);
+    let answer = crate::agentconfig::generate_json_schema(conn, settings, endpoints, "ceo", SYSTEM, &prompt, &schema)
         .map_err(|e| format!("De AI kon geen plan maken ({e}). Stel het plan zelf samen."))?;
-    let ids: Vec<String> = avail.iter().map(|a| a.id.clone()).collect();
     Ok(Proposal { plan: Some(plan_from_answer(&answer, text, &ids)?), answer: None })
+}
+
+/// JSON-schema voor `Plan` (B252): zorgt bij lokale Ollama-modellen voor gegarandeerde veldtypes,
+/// geldige stapnummers ("1".."8") en bestaande agent-id's.
+fn plan_schema(ids: &[String]) -> serde_json::Value {
+    let keys = ["1", "2", "3", "4", "5", "6", "7", "8"];
+    serde_json::json!({
+        "type": "object",
+        "required": ["goal", "coordinator", "steps"],
+        "properties": {
+            "goal": { "type": "string" },
+            "coordinator": { "type": "string", "enum": ids },
+            "steps": {
+                "type": "array",
+                "minItems": 1,
+                "maxItems": MAX_STEPS,
+                "items": {
+                    "type": "object",
+                    "required": ["key", "agent", "title", "description", "criteria", "after"],
+                    "properties": {
+                        "key": { "type": "string", "enum": keys },
+                        "agent": { "type": "string", "enum": ids },
+                        "title": { "type": "string" },
+                        "description": { "type": "string" },
+                        "criteria": { "type": "string" },
+                        "after": { "type": "array", "items": { "type": "string", "enum": keys } }
+                    }
+                }
+            }
+        }
+    })
 }
 
 /// Leest het AI-antwoord (robuust, B154) en controleert het. Geen reparaties die iets verzinnen.
@@ -693,7 +725,7 @@ mod tests {
             "coordinator": "ceo",
             "steps": [{"key": "1", "agent": "shopify", "title": "Productinfo", "description": "Zet info klaar", "criteria": "", "after": []}]
         });
-        let (url, _seen) = crate::youtube::tests::server(vec![(
+        let (url, seen) = crate::youtube::tests::server(vec![(
             "200 OK",
             vec![("Content-Type", "application/json".to_string())],
             serde_json::json!({ "response": reply.to_string(), "prompt_eval_count": 40, "eval_count": 25 }).to_string(),
@@ -702,6 +734,8 @@ mod tests {
         let res = propose(&conn, &paths, &s, &Endpoints::default(), "Lanceer onze nieuwe theepot").unwrap();
         assert!(res.answer.is_none());
         assert_eq!(res.plan.as_ref().unwrap().steps[0].agent, "shopify");
+        let sent = seen.lock().unwrap()[0].2.clone();
+        assert!(sent.contains("\"num_predict\":1024") && sent.contains("\"minItems\":1") && sent.contains("\"coordinator\"") && sent.contains("\"shopify\""), "B252 JSON-schema en num_predict worden naar Ollama gestuurd: {sent}");
         let usage: i64 = conn.query_row("SELECT COUNT(*) FROM ai_usage WHERE agent_id = 'ceo'", [], |r| r.get(0)).unwrap();
         assert!(usage >= 1, "Task Commander-aanroep wordt nu gemeten in ai_usage");
         let choice = crate::modelregister::last_choice(&conn, "ceo").unwrap();
