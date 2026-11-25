@@ -1,6 +1,6 @@
 # ARNET-modellen: voortgang
 
-**Eerst lezen bij elke sessie over de eigen modellen.** Bijgewerkt: 2026-11-24 (B265, B269, B270, B271, B276, B279, B292, B293).
+**Eerst lezen bij elke sessie over de eigen modellen.** Bijgewerkt: 2026-11-24 (B265, B269, B270, B271, B276, B279, B292, B293, B294).
 
 ## Wat het is (eerlijke definitie)
 
@@ -296,8 +296,21 @@ Gemeten effect op "geen regel, niets verzinnen" (6 taken; `docs/metingen/e-comme
 - Een uitgerekend bedrag dat niet letterlijk in de gegevens staat, wordt ook tegengehouden. Rekenwerk hoort door
   vaste code te gebeuren, dus dat is bewust.
 - Er komt geen regel in het actielogboek; de melding in het antwoord en de werkstap "nacontrole" zijn het spoor.
-- Vervolgstappen die niet zijn gebouwd: zulke vragen naar het grootste model sturen, of meenemen in het
-  bijtrainen van Dunky.
+- Vervolgstap die niet is gebouwd: dit gedrag meenemen in het bijtrainen van Dunky.
+
+### Regelvragen naar het grootste lokale model (B294)
+
+Bij Ollama-model "auto" krijgt een opdracht die ARNET zelf als regelvraag heeft gemerkt de **rol groot** in de
+bestaande `modelkeuze`. Het model dat de gebruiker voor die rol heeft ingesteld gaat voor; anders het grootste
+model op de computer. De reden staat erbij ("vraag over regels die veranderen").
+
+- Waarom: zonder regel verzint 3B in 2 van 6 gevallen, 0,5B en 1,5B in 6 van 6 (meting hierboven).
+- Het signaal is de aanwijzing die `geheugen.rs` aan de opdracht toevoegt, niet losse woorden. Zo sturen de
+  instructies van een agent ("volg het retourbeleid") niet elke taak naar het grootste model.
+- **Beperkt nut zonder groot model.** Staat er alleen een klein model, dan verandert er niets. In de echte proef
+  (cloud, `qwen2.5:1.5b` als groot) klopte de route, maar het antwoord was alsnog verzonnen en zonder getal, dus
+  de nacontrole greep niet in. Met een model van 7B is dit niet gemeten.
+- Geldt niet voor agents met een vast gekozen model of een online AI: die houden hun eigen keuze.
 
 **Eerlijk over deze meting:** 12 taken is weinig (2 voor verlopen). De beoordelingsregels zijn tijdens het nalopen
 drie keer bijgesteld: "nagekeken op" in een bronvermelding telde eerst onterecht als voorbehoud; de instructie
