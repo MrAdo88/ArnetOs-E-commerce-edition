@@ -740,6 +740,15 @@ pub struct WorkItem {
     pub created_by: String,
     pub created_at: String,
     pub updated_at: String,
+    /// B247 (Harness 2.0): gemeten totale uitvoertijd van AI-stappen en gereedschap (ms).
+    pub duration_ms: i64,
+    /// B247: opgetelde AI-invoertokens voor deze werkstroom.
+    pub input_tokens: i64,
+    /// B247: opgetelde AI-uitvoertokens voor deze werkstroom.
+    pub output_tokens: i64,
+    /// B247: opgetelde kosten in duizendsten van een cent; `None` als (nog) geen AI-aanroep of als
+    /// minstens één betaalde aanroep geen bekende prijs had (nooit €0 bij onbekende kosten).
+    pub cost_millicents: Option<i64>,
 }
 
 #[derive(Clone, Debug, Serialize, PartialEq)]
@@ -773,12 +782,15 @@ fn default_priority() -> i64 {
 
 const COLS: &str = "w.id, w.parent_id, w.root_id, w.agent_id, a.name, w.task_id, w.title, w.description, w.required_outputs, w.acceptance_criteria, \
                     w.priority, w.state, w.depends_on, w.permissions, w.attempts, w.max_attempts, w.steps_used, w.result, w.evidence, w.next_action, \
-                    w.approval_id, w.created_by, w.created_at, w.updated_at";
+                    w.approval_id, w.created_by, w.created_at, w.updated_at, \
+                    w.duration_ms, w.input_tokens, w.output_tokens, w.cost_millicents, w.unknown_cost_calls";
 
 fn row(r: &Row) -> rusqlite::Result<WorkItem> {
     fn json_vec<T: serde::de::DeserializeOwned>(s: String) -> Vec<T> {
         serde_json::from_str(&s).unwrap_or_default()
     }
+    let raw_cost: Option<i64> = r.get(27)?;
+    let unknown_cost_calls: i64 = r.get(28)?;
     Ok(WorkItem {
         id: r.get(0)?,
         parent_id: r.get(1)?,
@@ -804,7 +816,33 @@ fn row(r: &Row) -> rusqlite::Result<WorkItem> {
         created_by: r.get(21)?,
         created_at: r.get(22)?,
         updated_at: r.get(23)?,
+        duration_ms: r.get(24)?,
+        input_tokens: r.get(25)?,
+        output_tokens: r.get(26)?,
+        cost_millicents: if unknown_cost_calls > 0 { None } else { raw_cost },
     })
+}
+
+/// B247 (Harness 2.0): tel echte gemeten AI-duur, tokens en kosten op bij deze werkstroom.
+fn add_ai_metrics(conn: &Connection, id: i64, m: &agentconfig::CallMetrics) -> Result<(), String> {
+    let unknown = if m.cost_millicents.is_none() { 1i64 } else { 0i64 };
+    conn.execute(
+        "UPDATE work_items SET
+            duration_ms = duration_ms + ?1,
+            input_tokens = input_tokens + ?2,
+            output_tokens = output_tokens + ?3,
+            cost_millicents = CASE WHEN ?4 IS NOT NULL THEN COALESCE(cost_millicents, 0) + ?4 ELSE cost_millicents END,
+            unknown_cost_calls = unknown_cost_calls + ?5
+         WHERE id = ?6",
+        params![m.duration_ms.max(0), m.input_tokens.max(0), m.output_tokens.max(0), m.cost_millicents, unknown, id],
+    )
+    .map_err(err)?;
+    Ok(())
+}
+
+/// B247: tel gemeten gereedschapsduur (ms) op bij de werkstroom.
+fn add_duration(conn: &Connection, id: i64, ms: i64) {
+    let _ = conn.execute("UPDATE work_items SET duration_ms = duration_ms + ?1 WHERE id = ?2", params![ms.max(0), id]);
 }
 
 pub fn get(conn: &Connection, id: i64) -> Result<WorkItem, String> {
@@ -1789,10 +1827,11 @@ fn process(conn: &Connection, paths: &Paths, settings: &Settings, endpoints: &En
             return Ok(());
         }
         let asked_at = now();
-        let answer = match agentconfig::generate_json(conn, settings, endpoints, &item.agent_id, SYSTEM, &prompt(conn, &current, &cfg, &feedback)?) {
-            Ok(a) => {
+        let answer = match agentconfig::generate_json_with_metrics(conn, settings, endpoints, &item.agent_id, SYSTEM, &prompt(conn, &current, &cfg, &feedback)?) {
+            Ok(m) => {
+                add_ai_metrics(conn, item.id, &m)?;
                 note_model_step(conn, &current, &asked_at)?;
-                a
+                m.text
             }
             // Budget, rechten of een betaalde AI zonder toestemming (B78): wachten op de gebruiker, niet blijven proberen.
             Err(e) if e.contains("budget") || e.contains("mag geen AI") || e.contains("prijs van het model") || e.contains("niet automatisch gebruikt") => {
@@ -2208,12 +2247,13 @@ fn finish(conn: &Connection, paths: &Paths, settings: &Settings, endpoints: &End
             outcomes.join("\n")
         );
         let asked_at = now();
-        let verdict = agentconfig::generate_json(conn, settings, endpoints, &item.agent_id, VERIFY_SYSTEM, &check)
-            .inspect(|_| {
+        let verdict = agentconfig::generate_json_with_metrics(conn, settings, endpoints, &item.agent_id, VERIFY_SYSTEM, &check)
+            .inspect(|m| {
+                let _ = add_ai_metrics(conn, item.id, m);
                 let _ = note_model_step(conn, item, &asked_at);
             })
             .ok()
-            .and_then(|a| opdracht::parse_json(&a));
+            .and_then(|m| opdracht::parse_json(&m.text));
         let passed = verdict.as_ref().and_then(|v| v["geslaagd"].as_bool()).unwrap_or(false);
         let reason = verdict.as_ref().and_then(|v| v["reden"].as_str()).unwrap_or("geen bruikbare controle").to_string();
         add_step(conn, item.id, "controle", None, None, &format!("{}: {reason}", if passed { "Goedgekeurd" } else { "Afgekeurd" }), passed)?;
@@ -2360,6 +2400,7 @@ fn run_tool_pre(conn: &Connection, paths: &Paths, settings: &Settings, endpoints
     if tool(name).is_some() {
         let ms = i64::try_from(started.elapsed().as_millis()).unwrap_or(i64::MAX);
         let _ = conn.execute("INSERT INTO tool_timings (tool, ms, ok, at) VALUES (?1, ?2, ?3, ?4)", params![name, ms, out.is_ok(), now()]);
+        add_duration(conn, item.id, ms);
     }
     let out = out?;
     let (guarded, found) = crate::injectie::guard(&out);
@@ -4889,5 +4930,203 @@ mod tests {
         assert!(create(&conn, &p, &NewWork { title: "".into(), ..work("ceo", "x", "") }).is_err());
         assert!(create(&conn, &p, &NewWork { priority: 9, ..work("ceo", "x", "") }).is_err());
         assert!(create(&conn, &p, &work("bestaat-niet", "x", "")).is_err());
+    }
+
+    #[test]
+    fn b247_werkstroom_meet_duur_tokens_en_kosten() {
+        let (_d, p, conn) = setup();
+        // 1) Gratis lokaal Ollama-model: tokens, duur en kosten = Some(0) plus ai_usage.duration_ms.
+        let reply = json!({"actie": "klaar", "resultaat": "Kort rapport klaar", "bewijs": ["stap 1"]}).to_string();
+        let (url, _seen) = crate::youtube::tests::server(vec![(
+            "200 OK",
+            vec![("Content-Type", "application/json".into())],
+            json!({"response": reply, "prompt_eval_count": 120, "eval_count": 45}).to_string(),
+        )]);
+        let s = Settings { ai_provider: "ollama".into(), ollama_url: url, ai_model: "llama3.2".into(), ..Settings::default() };
+        let item = create(&conn, &p, &work("marketing", "Kort rapport", "")).unwrap();
+        step(&conn, &p, &s, &Endpoints::default()).unwrap();
+        let done = get(&conn, item.id).unwrap();
+        assert_eq!(done.state, COMPLETED);
+        assert_eq!((done.input_tokens, done.output_tokens, done.cost_millicents), (120, 45, Some(0)));
+        assert!(done.duration_ms >= 0);
+        let recorded_ms: Option<i64> = conn.query_row("SELECT duration_ms FROM ai_usage WHERE agent_id = 'marketing' ORDER BY id DESC LIMIT 1", [], |r| r.get(0)).unwrap();
+        assert!(recorded_ms.is_some(), "ai_usage.duration_ms moet vastgelegd zijn");
+
+        // 2) Betaald compatibel model met ingevulde prijs: exact berekende kosten in millicents.
+        give(&conn, &p, "finance", |c| {
+            c.model.primary = agentconfig::ModelChoice { provider: "compatibel".into(), model: "gpt-test".into() };
+            c.budget.price_input_cents_per_mtok = Some(100);
+            c.budget.price_output_cents_per_mtok = Some(200);
+        });
+        let (url_paid, _) = crate::youtube::tests::server(vec![(
+            "200 OK",
+            vec![("Content-Type", "application/json".into())],
+            json!({"model": "gpt-test", "choices": [{"message": {"content": reply}}], "usage": {"prompt_tokens": 120, "completion_tokens": 45}}).to_string(),
+        )]);
+        let s_paid = Settings { ai_compat_url: url_paid.clone(), ..Settings::default() };
+        let ep_paid = Endpoints { compatible: Some(url_paid), ..Endpoints::default() };
+        let priced = create(&conn, &p, &work("finance", "Prijsberekening", "")).unwrap();
+        step(&conn, &p, &s_paid, &ep_paid).unwrap();
+        let priced = get(&conn, priced.id).unwrap();
+        assert_eq!(priced.state, COMPLETED);
+        assert_eq!((priced.input_tokens, priced.output_tokens, priced.cost_millicents), (120, 45, Some(21)));
+
+        // 3) Betaald compatibel model ZONDER bekende prijs: eerlijk None, nooit €0.
+        give(&conn, &p, "klantenservice", |c| {
+            c.model.primary = agentconfig::ModelChoice { provider: "compatibel".into(), model: "gpt-unknown".into() };
+            c.budget.price_input_cents_per_mtok = None;
+            c.budget.price_output_cents_per_mtok = None;
+        });
+        let (url_unk, _) = crate::youtube::tests::server(vec![(
+            "200 OK",
+            vec![("Content-Type", "application/json".into())],
+            json!({"model": "gpt-unknown", "choices": [{"message": {"content": reply}}], "usage": {"prompt_tokens": 80, "completion_tokens": 20}}).to_string(),
+        )]);
+        let s_unk = Settings { ai_compat_url: url_unk.clone(), ..Settings::default() };
+        let ep_unk = Endpoints { compatible: Some(url_unk), ..Endpoints::default() };
+        let unk = create(&conn, &p, &work("klantenservice", "Ongeprijsde taak", "")).unwrap();
+        step(&conn, &p, &s_unk, &ep_unk).unwrap();
+        let unk = get(&conn, unk.id).unwrap();
+        assert_eq!(unk.state, COMPLETED);
+        assert_eq!((unk.input_tokens, unk.output_tokens, unk.cost_millicents), (80, 20, None));
+    }
+
+    #[test]
+    fn b247_fase4_e2e_verkoop_verhogen_met_goedkeuring_en_verificatie() {
+        let (_d, p, conn) = setup();
+        // 1) Bedrijfsgegevens + goedgekeurd geheugen + Shopify-product + Growth-product klaarzetten.
+        crate::geheugen::add(
+            &conn,
+            &p,
+            &crate::geheugen::NewMemory {
+                agent_id: None,
+                kind: "voorkeur".into(),
+                project: String::new(),
+                title: "Prijsstrategie".into(),
+                content: "Kleine prijsstappen van max 10%, altijd met margebehoud".into(),
+                source: "ondernemer".into(),
+            },
+        )
+        .unwrap();
+        conn.execute("INSERT INTO shopify_sync (id, shop_name, currency, last_sync) VALUES (1, 'TestShop', 'EUR', '2026-11-22T09:00:00Z')", []).unwrap();
+        let today = chrono::Local::now().format("%Y-%m-%d").to_string();
+        conn.execute(
+            "INSERT INTO shopify_orders (id, name, created_at, day, financial_status, cancelled, total_cents) VALUES ('o1', '#1001', '2026-11-22T08:00:00Z', ?1, 'PAID', 0, 4990)",
+            [&today],
+        )
+        .unwrap();
+        conn.execute("INSERT INTO shopify_products (id, title, status, inventory, tracks_inventory, price_cents) VALUES ('gid://shopify/Product/1', 'Bamboe Hoes', 'ACTIVE', 12, 1, 2495)", []).unwrap();
+        conn.execute("INSERT INTO shopify_variants (id, product_id, title, sku, price_cents, inventory, inventory_item_id) VALUES ('gid://shopify/ProductVariant/11', 'gid://shopify/Product/1', 'Default Title', 'HOES-1', 2495, 12, 'gid://shopify/InventoryItem/111')", []).unwrap();
+        let gp = growth::save_product(
+            &conn,
+            &p,
+            None,
+            growth::ProductInput {
+                shopify_id: Some("gid://shopify/Product/1".into()),
+                name: "Bamboe Hoes".into(),
+                url: "https://testshop.nl/hoes".into(),
+                description: "Duurzame bamboe telefoonhoes".into(),
+                audience: "iPhone-bezitters".into(),
+                countries: "NL".into(),
+                price_cents: Some(2495),
+                cost_cents: Some(1000),
+                shipping_cents: Some(250),
+                goal: "verkoop".into(),
+                monthly_budget_cents: 0,
+            },
+        )
+        .unwrap();
+        give(&conn, &p, "shopify", |c| {
+            c.autonomy = 2;
+            c.tools.insert("administratie".into(), vec!["lezen".into()]);
+            c.tools.insert("winkel".into(), vec!["lezen".into(), "schrijven".into()]);
+        });
+        give(&conn, &p, "growth", |c| {
+            c.autonomy = 2;
+            c.tools.insert("winkel".into(), vec!["lezen".into(), "schrijven".into()]);
+        });
+
+        // 2) Nagebootste Ollama-antwoorden voor de hele keten:
+        //    [0] commander::propose (CEO plant stap 1 shopify → stap 2 growth)
+        //    [1] shopify stap 1: gegevens.vraag (verkoop lezen)
+        //    [2] shopify stap 2: winkel.prijs (voorstel met goedkeuring)
+        //    [3] shopify stap 3: klaar met bewijs
+        //    [4] growth stap 1: groei.plan aanroepen
+        //    [5] growth::make_plan interne AI-call (3 ideeën)
+        //    [6] growth stap 2: klaar met bewijs
+        //    [7] ceo hoofdopdracht: eindrapport samenvoegen
+        let replies = [
+            json!({
+                "goal": "Verkoop Bamboe Hoes verhogen",
+                "coordinator": "ceo",
+                "steps": [
+                    {"key": "1", "agent": "shopify", "title": "Verkoop analyseren en prijs voorstellen", "description": "Lees de verkoop van deze week en stel een nieuwe prijs €26,95 voor HOES-1 voor.", "criteria": "", "after": []},
+                    {"key": "2", "agent": "growth", "title": "Groeiplan maken", "description": "Maak een groeiplan zonder budget voor Bamboe Hoes.", "criteria": "", "after": ["1"]}
+                ]
+            }),
+            json!({"actie": "gereedschap", "naam": "gegevens.vraag", "invoer": {"onderwerp": "verkoop", "periode": "week"}}),
+            json!({"actie": "gereedschap", "naam": "winkel.prijs", "invoer": {"product": "HOES-1", "prijs": "26,95"}}),
+            json!({"actie": "klaar", "resultaat": "Verkoop gelezen (€49,90) en prijswijziging naar €26,95 klaargezet ter goedkeuring.", "bewijs": ["gegevens.vraag", "winkel.prijs"]}),
+            json!({"actie": "gereedschap", "naam": "groei.plan", "invoer": {"product": "Bamboe Hoes"}}),
+            json!([{"kanaal": "youtube", "type": "short", "titel": "Waarom Bamboe Hoes?", "hook": "Nooit meer plastic", "script": "Korte demo", "cta": "Bekijk in de shop"}]),
+            json!({"actie": "klaar", "resultaat": "Groeiplan zonder budget opgesteld voor Bamboe Hoes.", "bewijs": ["groei.plan"]}),
+            json!({"actie": "klaar", "resultaat": "Eindrapport: verkoop gecontroleerd, prijsvoorstel €26,95 ter goedkeuring klaargezet en groeiplan opgesteld.", "bewijs": ["deeltaak shopify", "deeltaak growth"]}),
+        ];
+        let responses: Vec<_> = replies
+            .iter()
+            .map(|r| (
+                "200 OK",
+                vec![("Content-Type", "application/json".into())],
+                json!({"response": r.to_string(), "prompt_eval_count": 50, "eval_count": 30}).to_string(),
+            ))
+            .collect();
+        let (url, seen) = crate::youtube::tests::server(responses);
+        let s = Settings { ai_provider: "ollama".into(), ollama_url: url, ai_model: "llama3.2".into(), shopify_shop: "testshop".into(), ..Settings::default() };
+
+        // 3) Plan voorstellen via Task Commander (gaat door het ene brein + geheugen) en starten.
+        assert!(
+            crate::leren::context(&conn, &s, "ceo", "Verhoog de verkoop van ons best verkopende product")
+                .unwrap()
+                .contains("Prijsstrategie"),
+            "goedgekeurd geheugen gaat mee via het ene brein"
+        );
+        let prop = crate::commander::propose(&conn, &p, &s, &Endpoints::default(), "Verhoog de verkoop van ons best verkopende product").unwrap();
+        assert!(prop.answer.is_none());
+        let plan = prop.plan.expect("strategie-opdracht levert een plan op");
+        assert_eq!(plan.steps.len(), 2);
+        assert_eq!(seen.lock().unwrap()[0].1, "/api/generate");
+        let started = crate::commander::start(&conn, &p, &plan).unwrap();
+        let root_id = started.root.id;
+        let shop_id = started.steps.iter().find(|w| w.agent_id == "shopify").unwrap().id;
+        let growth_id = started.steps.iter().find(|w| w.agent_id == "growth").unwrap().id;
+
+        // 4) Stap 1 (Shopify): leest echte verkoop + zet prijswijziging achter goedkeuring.
+        step(&conn, &p, &s, &Endpoints::default()).unwrap();
+        let shop_done = get(&conn, shop_id).unwrap();
+        assert_eq!(shop_done.state, COMPLETED);
+        assert_eq!((shop_done.input_tokens, shop_done.output_tokens, shop_done.cost_millicents), (150, 90, Some(0)));
+        assert_eq!(approvals::pending_count(&conn).unwrap(), 1, "prijswijziging mag niet zonder goedkeuring worden uitgevoerd");
+
+        // 5) Ondernemer keurt de prijswijziging expliciet goed.
+        let waiting = approvals::list(&conn, Some(approvals::WACHT), 10).unwrap();
+        approvals::decide(&conn, &p, waiting[0].id, true, "gebruiker").unwrap();
+        assert_eq!(approvals::pending_count(&conn).unwrap(), 0);
+
+        // 6) Stap 2 (Growth): wordt automatisch gedeblokkeerd en maakt een echt groeiplan.
+        step(&conn, &p, &s, &Endpoints::default()).unwrap();
+        let growth_done = get(&conn, growth_id).unwrap();
+        assert_eq!(growth_done.state, COMPLETED);
+        assert!(!growth::plan(&conn, gp.id).unwrap().is_empty(), "groeiplan is echt aangemaakt");
+
+        // 7) Hoofdopdracht (CEO): wordt automatisch gedeblokkeerd na overdrachtcontrole en rondt af.
+        step(&conn, &p, &s, &Endpoints::default()).unwrap();
+        let root_done = get(&conn, root_id).unwrap();
+        assert_eq!(root_done.state, COMPLETED);
+        assert!(root_done.result.as_deref().unwrap_or("").contains("Eindrapport"));
+        assert!(root_done.input_tokens > 0 && root_done.output_tokens > 0 && root_done.cost_millicents == Some(0));
+        // 8) Volledige waarneembaarheid: gereedschapstimings + modelkeuze + verbruik.
+        let lat = tool_latency(&conn).unwrap();
+        assert!(lat.iter().any(|l| l.tool == "gegevens.vraag") && lat.iter().any(|l| l.tool == "winkel.prijs") && lat.iter().any(|l| l.tool == "groei.plan"));
+        assert!(crate::modelregister::last_choice(&conn, "ceo").unwrap().is_some());
     }
 }

@@ -1730,8 +1730,20 @@ CREATE TABLE IF NOT EXISTS tool_timings (
 CREATE INDEX IF NOT EXISTS tool_timings_tool ON tool_timings (tool, id);
 ";
 
+/// B247 (Harness 2.0): kosten en duur per werkstroom (`work_items`) en gemeten reactietijd per
+/// AI-aanroep (`ai_usage.duration_ms`) voor modelkeuze op snelheid en kosten.
+pub const SCHEMA_V66: &str = "
+CREATE INDEX IF NOT EXISTS ai_usage_provider_model_id ON ai_usage (provider, model, id);
+";
+
+/// B251: echte regelomzet en valuta in `channel_sales` voor WooCommerce en bol.com (alleen wanneer
+/// het kanaal echte prijzen meelevert; NULL = onbekend, nooit €0 verzonnen).
+pub const SCHEMA_V67: &str = "
+CREATE INDEX IF NOT EXISTS channel_sales_channel_day ON channel_sales (channel, day);
+";
+
 /// Nieuwste databaseversie.
-pub const LATEST: i64 = 65;
+pub const LATEST: i64 = 67;
 
 const SCHEMA_V46: &str = "
 CREATE TABLE IF NOT EXISTS todos (
@@ -2055,6 +2067,44 @@ fn migrate_locked(conn: &Connection) -> Result<(), String> {
     if version < 65 {
         conn.execute_batch(&format!("{SCHEMA_V65} PRAGMA user_version = 65;")).map_err(err)?;
     }
+    if version < 66 {
+        add_v66_columns(conn)?;
+        conn.execute_batch(&format!("{SCHEMA_V66} PRAGMA user_version = 66;")).map_err(err)?;
+    }
+    if version < 67 {
+        add_v67_columns(conn)?;
+        conn.execute_batch(&format!("{SCHEMA_V67} PRAGMA user_version = 67;")).map_err(err)?;
+    }
+    Ok(())
+}
+
+fn add_column_if_missing(conn: &Connection, table: &str, col: &str, sql_type: &str) -> Result<(), String> {
+    let exists: bool = conn
+        .query_row(
+            &format!("SELECT EXISTS(SELECT 1 FROM pragma_table_info('{table}') WHERE name = ?1)"),
+            [col],
+            |r| r.get(0),
+        )
+        .map_err(err)?;
+    if !exists {
+        conn.execute_batch(&format!("ALTER TABLE {table} ADD COLUMN {col} {sql_type};")).map_err(err)?;
+    }
+    Ok(())
+}
+
+fn add_v66_columns(conn: &Connection) -> Result<(), String> {
+    add_column_if_missing(conn, "work_items", "duration_ms", "INTEGER NOT NULL DEFAULT 0")?;
+    add_column_if_missing(conn, "work_items", "input_tokens", "INTEGER NOT NULL DEFAULT 0")?;
+    add_column_if_missing(conn, "work_items", "output_tokens", "INTEGER NOT NULL DEFAULT 0")?;
+    add_column_if_missing(conn, "work_items", "cost_millicents", "INTEGER")?;
+    add_column_if_missing(conn, "work_items", "unknown_cost_calls", "INTEGER NOT NULL DEFAULT 0")?;
+    add_column_if_missing(conn, "ai_usage", "duration_ms", "INTEGER")?;
+    Ok(())
+}
+
+fn add_v67_columns(conn: &Connection) -> Result<(), String> {
+    add_column_if_missing(conn, "channel_sales", "line_total_cents", "INTEGER")?;
+    add_column_if_missing(conn, "channel_sales", "currency", "TEXT NOT NULL DEFAULT ''")?;
     Ok(())
 }
 
@@ -2271,6 +2321,13 @@ mod tests {
         assert_eq!(choices, 0, "V64 (B230): reden van de modelkeuze");
         let timings: i64 = conn.query_row("SELECT COUNT(*) FROM tool_timings", [], |r| r.get(0)).unwrap();
         assert_eq!(timings, 0, "V65 (B230): duur per gereedschap");
+        let v66_work: i64 = conn
+            .query_row("SELECT COUNT(*) FROM pragma_table_info('work_items') WHERE name IN ('duration_ms', 'input_tokens', 'output_tokens', 'cost_millicents', 'unknown_cost_calls')", [], |r| r.get(0))
+            .unwrap();
+        let v66_usage: i64 = conn
+            .query_row("SELECT COUNT(*) FROM pragma_table_info('ai_usage') WHERE name = 'duration_ms'", [], |r| r.get(0))
+            .unwrap();
+        assert_eq!((v66_work, v66_usage), (5, 1), "V66 (B247): duur en kosten per werkstroom en AI-aanroep");
         let conversations: i64 = conn.query_row("SELECT COUNT(*) FROM conversations", [], |r| r.get(0)).unwrap();
         assert_eq!(conversations, 0, "V42: gesprekken-tabel bestaat na upgrade");
         // V44 (B87): bestaande agents zijn actieve instanties van hun eigen template; niets weg.

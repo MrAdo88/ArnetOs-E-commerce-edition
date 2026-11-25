@@ -232,12 +232,13 @@ pub(crate) fn answer_question(conn: &Connection, paths: &Paths, settings: &Setti
             let items: Vec<String> = today.iter().take(5).map(|e| format!("{} {}: {}", local_time(&e.time), e.actor, e.action)).collect();
             Ok(format!("Vandaag {} regel(s) in het actielogboek. Laatste: {}{}.", today.len(), items.join("; "), more(today.len(), 5)))
         }
+        "automatiseringen" | "automatisering" | "routines" | "routine" | "voorraadsync" => automations_answer(conn),
         _ => Err(format!("Over dat onderwerp kan ik nog geen vraag beantwoorden. {KAN_NU}")),
     }
 }
 
 /// De onderwerpen waar `answer_question` antwoord op heeft (de eerste naam per groep).
-const TOPICS: [&str; 5] = ["verkoop", "facturen", "goedkeuringen", "taken", "logboek"];
+const TOPICS: [&str; 6] = ["verkoop", "facturen", "goedkeuringen", "taken", "logboek", "automatiseringen"];
 
 /// Het onderwerp zoals een mens of een (klein) AI-model het schrijft, terug naar één bekend onderwerp:
 /// "Facturen", "open facturen" of "aantal open facturen" → "facturen". Alleen als precies één soort
@@ -252,6 +253,7 @@ fn canonical_topic(raw: &str) -> Option<&'static str> {
             "goedkeuringen" | "goedkeuring" => "goedkeuringen",
             "taken" | "taak" => "taken",
             "logboek" | "actielogboek" => "logboek",
+            "automatiseringen" | "automatisering" | "routines" | "routine" | "voorraadsync" => "automatiseringen",
             _ => return None,
         })
     };
@@ -266,34 +268,101 @@ fn canonical_topic(raw: &str) -> Option<&'static str> {
     }
 }
 
-fn sales_answer(conn: &Connection, settings: &Settings, period: &str) -> Result<String, String> {
-    if !shopify::is_configured(settings) {
-        return Ok("Er is geen webshop gekoppeld, dus ARNET heeft geen verkoopgegevens. Koppel Shopify bij Instellingen.".into());
+fn channel_sales_summary(conn: &Connection, channel: &str, name: &str, configured: bool, sync_table: &str, start: &str, label: &str) -> Result<Option<String>, String> {
+    use rusqlite::OptionalExtension;
+    let (last_sync, last_error): (Option<String>, Option<String>) = conn
+        .query_row(&format!("SELECT last_sync, last_error FROM {sync_table} WHERE id = 1"), [], |r| Ok((r.get(0)?, r.get(1)?)))
+        .optional()
+        .map_err(err)?
+        .unwrap_or((None, None));
+    let has_rows: i64 = conn
+        .query_row("SELECT COUNT(*) FROM channel_sales WHERE channel = ?1", [channel], |r| r.get(0))
+        .map_err(err)?;
+    if !configured && last_sync.is_none() && last_error.is_none() && has_rows == 0 {
+        return Ok(None);
     }
-    let s = shopify::summary(conn)?;
-    let Some(last_sync) = s.last_sync else {
-        // Ingesteld maar nog nooit gelukt: zeg wat er misging, niet dat de winkel "gekoppeld" is
-        // (klanttest ARIA-005: ARIA noemde een winkel die niet gevonden werd "gekoppeld").
-        if let Some(e) = s.last_error.as_deref().filter(|e| !e.trim().is_empty()) {
-            return Ok(format!("De webshop is ingesteld, maar het ophalen is nog nooit gelukt. Laatste fout: {e}. Er zijn dus geen verkoopgegevens; controleer de koppeling bij Instellingen → Webshop."));
+    if last_sync.is_none() && has_rows == 0 {
+        if let Some(e) = last_error.as_deref().filter(|e| !e.trim().is_empty()) {
+            return Ok(Some(format!("{name} is ingesteld, maar het ophalen is nog nooit gelukt. Laatste fout: {e}.")));
         }
-        return Ok("De webshop is gekoppeld, maar de bestellingen zijn nog niet opgehaald. Er zijn dus nog geen verkoopgegevens.".into());
-    };
+        return Ok(Some(format!("{name} is ingesteld, maar de bestellingen zijn nog niet opgehaald.")));
+    }
+    let (orders, units, cents, unknown_price_lines, currency): (i64, i64, Cents, i64, String) = conn
+        .query_row(
+            "SELECT COUNT(DISTINCT order_id),
+                    COALESCE(SUM(quantity), 0),
+                    COALESCE(SUM(line_total_cents), 0),
+                    COUNT(*) - COUNT(line_total_cents),
+                    COALESCE(MAX(CASE WHEN currency <> '' THEN currency END), '')
+             FROM channel_sales WHERE channel = ?1 AND day >= ?2 AND quantity > 0",
+            rusqlite::params![channel, start],
+            |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?, r.get(3)?, r.get(4)?)),
+        )
+        .map_err(err)?;
+    let synced = last_sync.as_deref().map(|t| format!(", laatst opgehaald {}", local_time(t))).unwrap_or_default();
+    if orders == 0 {
+        return Ok(Some(format!("{name} ({label}): 0 bestelling(en), 0 stuk(s) verkocht (bron: {name}{synced}).")));
+    }
+    if unknown_price_lines == 0 {
+        let amount = if currency.is_empty() || currency == "EUR" {
+            euro(cents)
+        } else {
+            format!("{currency} {:.2}", cents as f64 / 100.0)
+        };
+        return Ok(Some(format!("{name} ({label}): {orders} bestelling(en), {units} stuk(s), samen {amount} (bron: {name}{synced}).")));
+    }
+    Ok(Some(format!(
+        "{name} ({label}): {orders} bestelling(en), {units} stuk(s) verkocht (omzetbedrag niet opgeslagen voor dit kanaal; bron: {name}{synced})."
+    )))
+}
+
+fn sales_answer(conn: &Connection, settings: &Settings, period: &str) -> Result<String, String> {
     let (back, label) = match period {
         "week" => (6, "de afgelopen 7 dagen"),
         "maand" => (29, "de afgelopen 30 dagen"),
         _ => (0, "vandaag"),
     };
     let start = (chrono::Local::now() - chrono::Duration::days(back)).format("%Y-%m-%d").to_string();
-    let (cents, count): (Cents, i64) = conn
-        .query_row("SELECT COALESCE(SUM(total_cents), 0), COUNT(*) FROM shopify_orders WHERE day >= ?1 AND cancelled = 0", [&start], |r| Ok((r.get(0)?, r.get(1)?)))
-        .map_err(err)?;
-    let currency = s.currency.unwrap_or_else(|| "EUR".into());
-    let amount = if currency == "EUR" { euro(cents) } else { format!("{currency} {:.2}", cents as f64 / 100.0) };
-    Ok(format!(
-        "Verkoop {label}: {count} bestelling(en), samen {amount} (geannuleerde niet meegeteld). Bron: Shopify, laatst opgehaald {}.",
-        local_time(&last_sync)
-    ))
+    let mut parts: Vec<String> = Vec::new();
+    if shopify::is_configured(settings) {
+        let s = shopify::summary(conn)?;
+        match s.last_sync {
+            None => {
+                // Ingesteld maar nog nooit gelukt: zeg wat er misging, niet dat de winkel "gekoppeld" is
+                // (klanttest ARIA-005: ARIA noemde een winkel die niet gevonden werd "gekoppeld").
+                if let Some(e) = s.last_error.as_deref().filter(|e| !e.trim().is_empty()) {
+                    parts.push(format!("De webshop is ingesteld, maar het ophalen is nog nooit gelukt. Laatste fout: {e}. Er zijn dus geen verkoopgegevens; controleer de koppeling bij Instellingen → Webshop."));
+                } else {
+                    parts.push("De webshop is gekoppeld, maar de bestellingen zijn nog niet opgehaald. Er zijn dus nog geen verkoopgegevens.".into());
+                }
+            }
+            Some(last_sync) => {
+                let (cents, count): (Cents, i64) = conn
+                    .query_row("SELECT COALESCE(SUM(total_cents), 0), COUNT(*) FROM shopify_orders WHERE day >= ?1 AND cancelled = 0", [&start], |r| Ok((r.get(0)?, r.get(1)?)))
+                    .map_err(err)?;
+                let currency = s.currency.unwrap_or_else(|| "EUR".into());
+                let amount = if currency == "EUR" { euro(cents) } else { format!("{currency} {:.2}", cents as f64 / 100.0) };
+                parts.push(format!(
+                    "Verkoop {label}: {count} bestelling(en), samen {amount} (geannuleerde niet meegeteld). Bron: Shopify, laatst opgehaald {}.",
+                    local_time(&last_sync)
+                ));
+            }
+        }
+    }
+    #[cfg(not(test))]
+    let (woo_configured, bol_configured) = (crate::woo::is_configured(), crate::bol::is_configured());
+    #[cfg(test)]
+    let (woo_configured, bol_configured) = (false, false);
+    if let Some(woo) = channel_sales_summary(conn, "woo", "WooCommerce", woo_configured, "woo_sync", &start, label)? {
+        parts.push(woo);
+    }
+    if let Some(bol) = channel_sales_summary(conn, "bol", "bol.com", bol_configured, "bol_sync", &start, label)? {
+        parts.push(bol);
+    }
+    if parts.is_empty() {
+        return Ok("Er is geen webshop gekoppeld, dus ARNET heeft geen verkoopgegevens. Koppel Shopify, WooCommerce of bol.com bij Instellingen → Webshop.".into());
+    }
+    Ok(parts.join("\n"))
 }
 
 fn invoices_answer(conn: &Connection) -> Result<String, String> {
@@ -322,6 +391,58 @@ fn invoices_answer(conn: &Connection) -> Result<String, String> {
     }
     if concepts > 0 || waiting > 0 {
         parts.push(format!("Verder {concepts} concept(en) en {waiting} die op goedkeuring wacht(en) om verstuurd te worden."));
+    }
+    Ok(parts.join(" "))
+}
+
+/// Echte stand van geplande automatiseringen (`planner`), automatische routines (`bedrijfsacties`)
+/// en voorraad-synchronisatie (`voorraadsync`) rechtstreeks uit SQLite (B249).
+fn automations_answer(conn: &Connection) -> Result<String, String> {
+    let mut parts = Vec::new();
+    let autos = crate::planner::list(conn)?;
+    if autos.is_empty() {
+        parts.push("Geen geplande automatiseringen ingesteld.".to_string());
+    } else {
+        let active = autos.iter().filter(|a| a.status == "actief").count();
+        let paused = autos.iter().filter(|a| a.status == "gepauzeerd").count();
+        let blocked = autos.iter().filter(|a| a.status == "geblokkeerd").count();
+        let items: Vec<String> = autos
+            .iter()
+            .take(5)
+            .map(|a| {
+                let extra = if a.status == "geblokkeerd" && !a.blocked_reason.is_empty() {
+                    format!(", reden: {}", a.blocked_reason)
+                } else if let Some(next) = a.next_run_at.as_deref() {
+                    format!(", volgende: {}", local_time(next))
+                } else {
+                    String::new()
+                };
+                format!("{} ({}{})", a.title, a.status, extra)
+            })
+            .collect();
+        parts.push(format!(
+            "{} automatisering(en) ({active} actief, {paused} gepauzeerd, {blocked} geblokkeerd): {}{}.",
+            autos.len(),
+            items.join("; "),
+            more(autos.len(), 5)
+        ));
+    }
+    let ov = crate::bedrijfsacties::overview(conn)?;
+    let active_rules: Vec<_> = ov.rules.iter().filter(|r| r.enabled).collect();
+    if ov.paused {
+        parts.push("Automatische bedrijfsroutines staan op pauze (alle wijzigingen wachten op goedkeuring).".to_string());
+    } else if active_rules.is_empty() {
+        parts.push("Geen automatische bedrijfsroutines actief (wijzigingen wachten op goedkeuring).".to_string());
+    } else {
+        let names: Vec<String> = active_rules.iter().take(5).map(|r| format!("{}: {}", r.agent_id, r.action)).collect();
+        parts.push(format!("{} automatische routineregel(s) actief ({}{}).", active_rules.len(), names.join("; "), more(active_rules.len(), 5)));
+    }
+    let sync = crate::voorraadsync::config(conn)?;
+    if sync.enabled {
+        let note = sync.last_note.as_deref().filter(|n| !n.trim().is_empty()).map(|n| format!("; laatste controle: {n}")).unwrap_or_default();
+        parts.push(format!("Voorraad gelijk houden staat aan (leidende winkel: {}{note}).", crate::voorraadsync::platform_name(&sync.master)));
+    } else {
+        parts.push("Voorraad gelijk houden tussen winkels staat uit.".to_string());
     }
     Ok(parts.join(" "))
 }
@@ -764,6 +885,25 @@ mod tests {
     }
 
     #[test]
+    fn verkoop_omvat_ook_woocommerce_en_bol_zonder_verzonnen_omzet() {
+        let (_d, p, conn) = setup();
+        let today = chrono::Local::now().format("%Y-%m-%d").to_string();
+        conn.execute("INSERT INTO woo_sync (id, last_sync) VALUES (1, '2026-11-22T02:00:00Z')", []).unwrap();
+        conn.execute("INSERT INTO bol_sync (id, last_error) VALUES (1, 'Inlog geweigerd')", []).unwrap();
+        conn.execute(
+            "INSERT INTO channel_sales (channel, line_id, order_id, at, day, sku, ean, quantity, seen_at) VALUES ('woo', 'l1', '101', '2026-11-22T01:00:00Z', ?1, 'SKU1', '', 3, '2026-11-22T02:00:00Z'), ('woo', 'l2', '101', '2026-11-22T01:00:00Z', ?1, 'SKU2', '', 2, '2026-11-22T02:00:00Z'), ('woo', 'l3', '102', '2026-11-22T01:00:00Z', ?1, 'SKU3', '', 0, '2026-11-22T02:00:00Z')",
+            [&today],
+        )
+        .unwrap();
+        // Zonder AI via intentie::route: meldt WooCommerce-aantallen eerlijk zonder € te verzinnen, en bol.com-fout.
+        let prop = interpret(&conn, &p, &Settings::default(), &Endpoints::default(), "Hoe ging de verkoop deze week?").unwrap();
+        assert_eq!(prop.plan, None);
+        assert!(prop.summary.contains("WooCommerce") && prop.summary.contains("1 bestelling(en), 5 stuk(s)"), "{}", prop.summary);
+        assert!(!prop.summary.contains("€"), "geen verzonnen omzetbedrag voor WooCommerce");
+        assert!(prop.summary.contains("bol.com") && prop.summary.contains("Inlog geweigerd"), "{}", prop.summary);
+    }
+
+    #[test]
     fn facturen_open_en_te_laat() {
         let (_d, p, conn) = setup();
         let vraag = json!({"actie": "vraag", "onderwerp": "facturen"});
@@ -821,5 +961,60 @@ mod tests {
         assert!(parse_json("geen json").is_none());
         assert!(parse_json(r#"{"actie": "klaar""#).is_none(), "onaf object wordt niet aangevuld");
         assert!(parse_json("[1, 2]").is_none(), "alleen objecten");
+    }
+
+    #[test]
+    fn b249_automatiseringen_vraag_leest_echte_stand() {
+        let (_d, p, conn) = setup();
+        let empty = answer_question(&conn, &p, &Settings::default(), "automatiseringen", "").unwrap();
+        assert!(empty.contains("Geen geplande automatiseringen") && empty.contains("Geen automatische bedrijfsroutines") && empty.contains("Voorraad gelijk houden tussen winkels staat uit"), "{empty}");
+        crate::planner::create(
+            &conn,
+            &p,
+            &crate::planner::NewAutomation {
+                title: "Ochtendbriefing".into(),
+                instruction: "Geef een kort overzicht van vandaag".into(),
+                agent_id: "ceo".into(),
+                schedule: crate::planner::Schedule { kind: "dagelijks".into(), time: "08:00".into(), ..Default::default() },
+                timezone: "Europe/Amsterdam".into(),
+                catch_up: "overslaan".into(),
+                max_cost_cents: Some(5),
+            },
+            None,
+            chrono::Utc::now(),
+        )
+        .unwrap();
+        crate::bedrijfsacties::tests::enable(&conn, &p, "shopify", crate::bedrijfsacties::PRIJS);
+        crate::voorraadsync::set_config(&conn, &p, true, "shopify").unwrap();
+        let full = answer_question(&conn, &p, &Settings::default(), "automatiseringen", "").unwrap();
+        assert!(full.contains("1 automatisering(en) (1 actief") && full.contains("Ochtendbriefing"), "{full}");
+        assert!(full.contains("1 automatische routineregel(s) actief") && full.contains("shopify: shopify.prijs"), "{full}");
+        assert!(full.contains("Voorraad gelijk houden staat aan (leidende winkel: Shopify)"), "{full}");
+    }
+
+    #[test]
+    fn b251_verkoop_toont_echte_omzet_voor_woo_en_bol_zonder_te_verzinnen() {
+        let (_d, p, conn) = setup();
+        let day = today();
+        let ts = crate::store::now();
+        // WooCommerce met echte prijzen → exact bedrag getoond.
+        conn.execute("INSERT INTO woo_sync (id, last_sync, last_error) VALUES (1, ?1, NULL)", [&ts]).unwrap();
+        conn.execute(
+            "INSERT INTO channel_sales (channel, line_id, order_id, at, day, sku, ean, quantity, line_total_cents, currency, seen_at) \
+             VALUES ('woo', 'w1', '10', ?1, ?2, 'SKU1', '', 2, 4840, 'EUR', ?1)",
+            rusqlite::params![ts, day],
+        )
+        .unwrap();
+        // bol.com zonder prijs → eerlijk geen €0 verzonnen.
+        conn.execute("INSERT INTO bol_sync (id, last_sync, last_error) VALUES (1, ?1, NULL)", [&ts]).unwrap();
+        conn.execute(
+            "INSERT INTO channel_sales (channel, line_id, order_id, at, day, sku, ean, quantity, line_total_cents, currency, seen_at) \
+             VALUES ('bol', 'b1', 'B10', ?1, ?2, 'SKU1', '871', 1, NULL, '', ?1)",
+            rusqlite::params![ts, day],
+        )
+        .unwrap();
+        let ans = answer_question(&conn, &p, &Settings::default(), "verkoop", "vandaag").unwrap();
+        assert!(ans.contains("WooCommerce (vandaag): 1 bestelling(en), 2 stuk(s), samen €48,40"), "{ans}");
+        assert!(ans.contains("bol.com (vandaag): 1 bestelling(en), 1 stuk(s) verkocht (omzetbedrag niet opgeslagen"), "{ans}");
     }
 }

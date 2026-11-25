@@ -405,10 +405,81 @@ fn ready(conn: &Connection, settings: &Settings, provider: &str, model: &str) ->
     st.running && if model.is_empty() || model == "auto" { !names.is_empty() } else { listed(&names, model) }
 }
 
+/// B247 (Harness 2.0): gemeten reactietijd (mediaan ms) en gemiddelde kosten per aanroep uit `ai_usage`.
+#[derive(Clone, Debug, PartialEq, Serialize)]
+pub struct ModelMetrics {
+    pub provider: String,
+    pub model: String,
+    pub calls: usize,
+    pub p50_ms: i64,
+    pub avg_cost_millicents: Option<i64>,
+}
+
+/// Gemeten reactietijd en kosten van de laatste 50 aanroepen voor `(provider, model)` met bekende duur.
+pub fn model_metrics(conn: &Connection, provider: &str, model: &str) -> Result<Option<ModelMetrics>, String> {
+    let mut stmt = conn
+        .prepare("SELECT duration_ms, cost_millicents FROM ai_usage WHERE provider = ?1 AND model = ?2 AND duration_ms IS NOT NULL ORDER BY id DESC LIMIT 50")
+        .map_err(err)?;
+    let rows: Vec<(i64, Option<i64>)> = stmt
+        .query_map(params![provider, model], |r| Ok((r.get(0)?, r.get(1)?)))
+        .map_err(err)?
+        .collect::<Result<_, _>>()
+        .map_err(err)?;
+    if rows.is_empty() {
+        return Ok(None);
+    }
+    let mut ms: Vec<i64> = rows.iter().map(|r| r.0.max(0)).collect();
+    ms.sort_unstable();
+    let rank = (50 * ms.len()).div_ceil(100).max(1);
+    let p50_ms = ms[rank - 1];
+    let avg_cost_millicents = if agentconfig::free_provider(provider) {
+        Some(0)
+    } else if rows.iter().all(|r| r.1.is_some()) {
+        let sum: i128 = rows.iter().filter_map(|r| r.1).map(i128::from).sum();
+        Some((sum / rows.len() as i128) as i64)
+    } else {
+        None
+    };
+    Ok(Some(ModelMetrics { provider: provider.into(), model: model.into(), calls: rows.len(), p50_ms, avg_cost_millicents }))
+}
+
+/// Gemeten mediaan-reactietijd per lokaal Ollama-model (voor `modelkeuze::kies_met_statistiek`).
+pub fn ollama_latencies(conn: &Connection) -> Result<std::collections::BTreeMap<String, i64>, String> {
+    let mut stmt = conn
+        .prepare("SELECT DISTINCT model FROM ai_usage WHERE provider = 'ollama' AND duration_ms IS NOT NULL")
+        .map_err(err)?;
+    let models: Vec<String> = stmt.query_map([], |r| r.get(0)).map_err(err)?.collect::<Result<_, _>>().map_err(err)?;
+    let mut out = std::collections::BTreeMap::new();
+    for m in models {
+        if let Some(metrics) = model_metrics(conn, "ollama", &m)? {
+            out.insert(m, metrics.p50_ms);
+        }
+    }
+    Ok(out)
+}
+
+/// B247 (Harness 2.0): rangschik alternatieven op echt gemeten gemiddelde kosten (laagst eerst),
+/// daarna gemeten mediaan-reactietijd (snelst eerst), met behoud van de vaste volgorde bij gelijke stand.
+pub fn rank_by_metrics(conn: &Connection, candidates: Vec<Replacement>) -> Vec<Replacement> {
+    let mut ranked: Vec<(usize, i64, i64, Replacement)> = candidates
+        .into_iter()
+        .enumerate()
+        .map(|(idx, r)| {
+            let metrics = model_metrics(conn, &r.provider, &r.model).ok().flatten();
+            let cost_key = metrics.as_ref().and_then(|x| x.avg_cost_millicents).unwrap_or(i64::MAX);
+            let lat_key = metrics.as_ref().map(|x| x.p50_ms).unwrap_or(i64::MAX);
+            (idx, cost_key, lat_key, r)
+        })
+        .collect();
+    ranked.sort_by(|a, b| a.1.cmp(&b.1).then(a.2.cmp(&b.2)).then(a.0.cmp(&b.0)));
+    ranked.into_iter().map(|(_, _, _, r)| r).collect()
+}
+
 /// De beste gekoppelde AI die nu werkt, in vaste volgorde:
 /// 1. de AI die de gebruiker zelf bij Instellingen koos;
 /// 2. Ollama op de eigen computer (gratis; kiest per taak zelf een passend model);
-/// 3. een andere gekoppelde dienst waarvoor ARNET een standaardmodel kent.
+/// 3. een andere gekoppelde dienst waarvoor ARNET een standaardmodel kent, gerangschikt op gemeten
+///    gemiddelde kosten (goedkoopst eerst) en daarna gemeten mediaan-reactietijd (snelst eerst, B247).
 ///
 /// `allow` beslist per kandidaat of die mag (de geldregel van de aanroeper) en wordt gevraagd
 /// vóórdat er iets wordt gecontroleerd. ARNET kiest nooit zelf een model bij een betaalde dienst
@@ -424,7 +495,12 @@ pub fn replacement(conn: &Connection, settings: &Settings, allow: impl Fn(&Repla
     if settings.ai_provider != "ollama" {
         candidates.push(make(own("ollama", "auto"), false));
     }
-    candidates.extend(PROVIDERS.iter().filter(|p| **p != "ollama" && **p != settings.ai_provider).filter_map(|p| ai::default_model(p).map(|m| make(own(p, m), false))));
+    let other_paid: Vec<Replacement> = PROVIDERS
+        .iter()
+        .filter(|p| **p != "ollama" && **p != settings.ai_provider)
+        .filter_map(|p| ai::default_model(p).map(|m| make(own(p, m), false)))
+        .collect();
+    candidates.extend(rank_by_metrics(conn, other_paid));
     candidates.into_iter().find(|c| allow(c) && ready(conn, settings, &c.provider, &c.model))
 }
 
@@ -1013,5 +1089,45 @@ pub(crate) mod tests {
         assert!(listed(&list, "claude-sonnet-5-5") && listed(&list, "gemini-2.5-flash") && !listed(&list, "gpt-9"));
         assert_eq!(provider_for_secret("gemini_api_key"), Some("gemini"));
         assert_eq!(provider_for_secret("smtp_password"), None);
+    }
+
+    #[test]
+    fn b247_replacement_weegt_gemeten_kosten_en_latency_mee() {
+        let (_d, _p, conn) = setup();
+        let _keys = Keys::set(&["openai_api_key", "anthropic_api_key", "groq_api_key"]);
+        let s = Settings { ai_provider: "ollama".into(), ollama_url: DEAD.into(), ..Settings::default() };
+        let mk = |provider: &str, model: &str| Replacement {
+            choice: ModelChoice { provider: provider.into(), model: model.into() },
+            provider: provider.into(),
+            model: model.into(),
+            label: label(provider),
+            paid: !agentconfig::free_provider(provider),
+            is_default: false,
+        };
+        for (prov, model, ms, cost) in [
+            ("openai", "gpt-4o-mini", 300i64, 900i64),
+            ("anthropic", "claude-opus-5-5", 250, 1200),
+            ("groq", "llama-3.3-70b", 400, 150),
+            ("ollama", "phi3:1.5b", 210, 0),
+        ] {
+            conn.execute(
+                "INSERT INTO ai_usage (agent_id, day, created_at, provider, model, input_tokens, output_tokens, cost_millicents, kind, duration_ms)
+                 VALUES ('ceo', '2026-11-22', '2026-11-22T10:00:00Z', ?1, ?2, 100, 50, ?3, 'taak', ?4)",
+                params![prov, model, cost, ms],
+            )
+            .unwrap();
+        }
+        // Ollama-latency kaart leest echte mediaan voor auto-modelkeuze.
+        assert_eq!(ollama_latencies(&conn).unwrap().get("phi3:1.5b"), Some(&210));
+        // Goedkoopste gemeten betaalde kandidaat (Groq, 150 m¢) wint eerst.
+        let list = vec![mk("openai", "gpt-4o-mini"), mk("anthropic", "claude-opus-5-5"), mk("groq", "llama-3.3-70b")];
+        let ranked = rank_by_metrics(&conn, list.clone());
+        assert_eq!(ranked[0].provider, "groq", "goedkoopste gemeten betaalde aanbieder eerst");
+        // Bij gelijke kosten wint de snelste gemeten aanbieder (Anthropic, 250 ms vs Groq 400 ms).
+        conn.execute("UPDATE ai_usage SET cost_millicents = 150 WHERE provider = 'anthropic'", []).unwrap();
+        let faster = rank_by_metrics(&conn, list);
+        assert_eq!(faster[0].provider, "anthropic", "bij gelijke kosten wint lagere mediaan-reactietijd");
+        // Zonder toestemming voor betaald: replacement kiest nooit een betaalde aanbieder.
+        assert!(replacement(&conn, &s, |c| !c.paid).is_none());
     }
 }

@@ -12,8 +12,8 @@
 //! Veiligheid: niets hiervan geeft een agent extra rechten. Geld, publiceren en versturen blijven via
 //! de bestaande goedkeuringen lopen; de noodstop stopt het werk zoals elk ander werk.
 
-use crate::ai::{self, Endpoints};
-use crate::store::{append_log, now, Paths, Settings};
+use crate::ai::Endpoints;
+use crate::store::{append_log, emergency_active, now, Paths, Settings};
 use crate::werk::{self, NewWork, WorkItem};
 use crate::{agents, edition};
 use rusqlite::{params, Connection, OptionalExtension};
@@ -22,6 +22,7 @@ use std::collections::BTreeMap;
 
 pub const MAX_STEPS: usize = 8;
 const MAX_TEXT: usize = 2_000;
+const NOODSTOP: &str = "Noodstop actief: Task Commander is gepauzeerd";
 
 #[derive(Clone, Debug, Serialize, Deserialize, PartialEq)]
 pub struct PlanStep {
@@ -49,6 +50,16 @@ pub struct Plan {
 pub struct Started {
     pub root: WorkItem,
     pub steps: Vec<WorkItem>,
+}
+
+/// Uitkomst van `propose` (B245): óf een plan om te bekijken en starten (`plan`), óf een direct
+/// antwoord uit de eigen gegevens (`answer`, zonder AI, via de gedeelde wegwijzer `intentie::route`).
+#[derive(Clone, Debug, Serialize, Deserialize, PartialEq)]
+pub struct Proposal {
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub plan: Option<Plan>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub answer: Option<String>,
 }
 
 fn err(e: rusqlite::Error) -> String {
@@ -150,6 +161,9 @@ fn order(steps: &[PlanStep]) -> Vec<(usize, Option<usize>)> {
 
 /// Start een (door de gebruiker goedgekeurd) plan als werk.
 pub fn start(conn: &Connection, paths: &Paths, plan: &Plan) -> Result<Started, String> {
+    if emergency_active(paths) {
+        return Err(NOODSTOP.into());
+    }
     let plan = validate(conn, plan)?;
     let names: BTreeMap<String, String> = available_agents(conn)?.into_iter().map(|a| (a.id, a.name)).collect();
     let overview = plan
@@ -205,19 +219,38 @@ Hooguit 8 stappen. 'after' noemt stappen die eerst klaar moeten zijn; een stap m
 Stappen zonder 'after' gebeuren tegelijk. Verzin geen feiten, cijfers of namen; woorden die de gebruiker zelf moet invullen zet je tussen [haken]. \
 Schrijf in het Nederlands.";
 
-/// Vraagt de AI om een plan. Lukt dat niet (geen AI, ongeldig antwoord), dan een eerlijke fout: de
-/// gebruiker stelt het plan dan zelf samen.
-pub fn propose(conn: &Connection, settings: &Settings, endpoints: &Endpoints, text: &str) -> Result<Plan, String> {
+/// Vraagt de AI om een plan — of beantwoordt via de gedeelde wegwijzer (`intentie::route`, B245)
+/// rechtstreeks een vraag over het team of de eigen gegevens zonder AI-aanroep. Elke AI-aanroep
+/// loopt via het ene brein (`agentconfig::generate_json`: modelregister, budget, geheugen en verbruik).
+pub fn propose(conn: &Connection, paths: &Paths, settings: &Settings, endpoints: &Endpoints, text: &str) -> Result<Proposal, String> {
+    if emergency_active(paths) {
+        return Err(NOODSTOP.into());
+    }
     let text = text.trim();
     if text.is_empty() || too_long(text, MAX_TEXT) {
         return Err("Beschrijf wat er moet gebeuren (max. 2.000 tekens)".into());
     }
+    let short: String = text.chars().take(200).collect();
+    match crate::intentie::route(text) {
+        crate::intentie::Route::WieDoetWat => {
+            let answer = crate::assistent::who_does_what_nl(conn)?;
+            append_log(paths, "commander", "Vraag beantwoord", &format!("\"{short}\" → wie doet wat (alleen gelezen, zonder AI)"))?;
+            return Ok(Proposal { plan: None, answer: Some(answer) });
+        }
+        crate::intentie::Route::DataVraag { onderwerp, periode } => {
+            let answer = crate::opdracht::answer_question(conn, paths, settings, onderwerp, periode)?;
+            append_log(paths, "commander", "Vraag beantwoord", &format!("\"{short}\" → {onderwerp} (alleen gelezen, zonder AI)"))?;
+            return Ok(Proposal { plan: None, answer: Some(answer) });
+        }
+        crate::intentie::Route::Overig => {}
+    }
     let avail = available_agents(conn)?;
     let list = avail.iter().map(|a| format!("- {} ({}): {}", a.id, a.name, a.role)).collect::<Vec<_>>().join("\n");
     let prompt = format!("Beschikbare agents:\n{list}\n\nOpdracht van de gebruiker:\n{text}");
-    let answer = ai::generate(settings, endpoints, SYSTEM, &prompt).map_err(|e| format!("De AI kon geen plan maken ({e}). Stel het plan zelf samen."))?;
+    let answer = crate::agentconfig::generate_json(conn, settings, endpoints, "ceo", SYSTEM, &prompt)
+        .map_err(|e| format!("De AI kon geen plan maken ({e}). Stel het plan zelf samen."))?;
     let ids: Vec<String> = avail.iter().map(|a| a.id.clone()).collect();
-    plan_from_answer(&answer, text, &ids)
+    Ok(Proposal { plan: Some(plan_from_answer(&answer, text, &ids)?), answer: None })
 }
 
 /// Leest het AI-antwoord (robuust, B154) en controleert het. Geen reparaties die iets verzinnen.
@@ -628,5 +661,50 @@ mod tests {
         assert_eq!(workflows(&conn).unwrap().iter().find(|w| w.id == own.id).unwrap().uses, 1);
         assert!(delete_workflow(&conn, &paths, "ingebouwd:weekrapport").is_err());
         delete_workflow(&conn, &paths, &own.id).unwrap();
+    }
+
+    #[test]
+    fn b245_propose_gebruikt_gedeelde_wegwijzer_en_noodstop() {
+        let (_d, paths, conn) = setup();
+        // Geen werkende AI (lokaal verplicht + OpenAI gekozen, onbereikbare Ollama): vragen worden toch direct beantwoord zonder AI.
+        let s = Settings { ai_provider: "openai".into(), ai_local_only: true, ollama_url: "http://127.0.0.1:1".into(), ..Settings::default() };
+        let wie = propose(&conn, &paths, &s, &Endpoints::default(), "Wie doet wat in mijn team?").unwrap();
+        assert!(wie.plan.is_none());
+        assert!(wie.answer.as_deref().unwrap_or("").contains("Marketing"), "{:?}", wie.answer);
+        let fact = propose(&conn, &paths, &s, &Endpoints::default(), "Welke facturen zijn te laat?").unwrap();
+        assert!(fact.plan.is_none());
+        assert!(fact.answer.as_deref().unwrap_or("").contains("facturen"), "{:?}", fact.answer);
+        assert!(crate::store::read_log(&paths, 10).unwrap().iter().any(|e| e.actor == "commander" && e.action == "Vraag beantwoord"));
+        // Een echte opdracht gaat wel naar het ene brein en wordt geblokkeerd door "alleen gratis AI op deze computer".
+        let err = propose(&conn, &paths, &s, &Endpoints::default(), "Lanceer onze nieuwe theepot").unwrap_err();
+        assert!(err.contains("Alleen gratis AI op deze computer"), "{err}");
+        // Noodstop blokkeert zowel propose als start.
+        crate::store::set_emergency_stop(&paths, true, "test").unwrap();
+        assert!(propose(&conn, &paths, &s, &Endpoints::default(), "Wie doet wat in mijn team?").unwrap_err().contains("Noodstop"));
+        let p = plan(vec![st("1", "shopify", "Info", "Zet info klaar", &[])]);
+        assert!(start(&conn, &paths, &p).unwrap_err().contains("Noodstop"));
+    }
+
+    #[test]
+    fn b245_propose_gaat_via_een_brein_modelregister_en_verbruik() {
+        let (_d, paths, conn) = setup();
+        let reply = serde_json::json!({
+            "goal": "Theepot lanceren",
+            "coordinator": "ceo",
+            "steps": [{"key": "1", "agent": "shopify", "title": "Productinfo", "description": "Zet info klaar", "criteria": "", "after": []}]
+        });
+        let (url, _seen) = crate::youtube::tests::server(vec![(
+            "200 OK",
+            vec![("Content-Type", "application/json".to_string())],
+            serde_json::json!({ "response": reply.to_string(), "prompt_eval_count": 40, "eval_count": 25 }).to_string(),
+        )]);
+        let s = Settings { ai_provider: "ollama".into(), ollama_url: url, ai_model: "llama3.2".into(), ..Settings::default() };
+        let res = propose(&conn, &paths, &s, &Endpoints::default(), "Lanceer onze nieuwe theepot").unwrap();
+        assert!(res.answer.is_none());
+        assert_eq!(res.plan.as_ref().unwrap().steps[0].agent, "shopify");
+        let usage: i64 = conn.query_row("SELECT COUNT(*) FROM ai_usage WHERE agent_id = 'ceo'", [], |r| r.get(0)).unwrap();
+        assert!(usage >= 1, "Task Commander-aanroep wordt nu gemeten in ai_usage");
+        let choice = crate::modelregister::last_choice(&conn, "ceo").unwrap();
+        assert!(choice.is_some(), "Task Commander-aanroep legt de modelkeuze vast");
     }
 }

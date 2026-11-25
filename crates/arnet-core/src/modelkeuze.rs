@@ -137,6 +137,23 @@ pub(crate) fn is_embedding(name: &str) -> bool {
 
 /// Kies een lokaal model voor deze taak. `geladen` = modellen die Ollama nu in het geheugen heeft.
 pub fn kies(text: &str, kandidaten: &[Kandidaat], geladen: &[String]) -> Option<Keuze> {
+    kies_met_statistiek(text, kandidaten, geladen, &std::collections::BTreeMap::new())
+}
+
+fn fastest_in<'a>(pool: &[&'a Kandidaat], p50_ms: &std::collections::BTreeMap<String, i64>) -> Option<(&'a Kandidaat, i64)> {
+    pool.iter()
+        .filter_map(|k| p50_ms.get(&k.name).map(|ms| (*k, *ms)))
+        .min_by(|a, b| a.1.cmp(&b.1).then(a.0.name.cmp(&b.0.name)))
+}
+
+/// B247 (Harness 2.0): zoals `kies`, maar weegt ook de echt gemeten mediaan-reactietijd (`p50_ms` uit
+/// `ai_usage`) mee. Alleen voor lokale Ollama-modellen (altijd gratis); nooit een betaalde wissel.
+pub fn kies_met_statistiek(
+    text: &str,
+    kandidaten: &[Kandidaat],
+    geladen: &[String],
+    p50_ms: &std::collections::BTreeMap<String, i64>,
+) -> Option<Keuze> {
     let mut models: Vec<&Kandidaat> = kandidaten.iter().filter(|k| !k.name.is_empty() && !is_embedding(&k.name)).collect();
     if models.is_empty() {
         return None;
@@ -149,13 +166,42 @@ pub fn kies(text: &str, kandidaten: &[Kandidaat], geladen: &[String]) -> Option<
     let (pick, reden): (&Kandidaat, String) = if let Some(c) = m.code.then(|| models.iter().find(|k| k.name.to_lowercase().contains("code"))).flatten() {
         (c, "code in de taak: een code-model".into())
     } else if m.score <= 0.20 {
-        (smallest, "eenvoudige taak: het kleinste model (sneller, minder geheugen)".into())
+        let small_pool: Vec<&Kandidaat> = models
+            .iter()
+            .copied()
+            .filter(|k| smallest.size_b == 0.0 || k.size_b == 0.0 || k.size_b <= smallest.size_b * 1.5)
+            .collect();
+        if let Some((fast, ms)) = fastest_in(&small_pool, p50_ms) {
+            (fast, format!("eenvoudige taak: snelste gemeten kleine model (mediaan {ms} ms)"))
+        } else {
+            (smallest, "eenvoudige taak: het kleinste model (sneller, minder geheugen)".into())
+        }
     } else if m.rekenen || m.score >= 0.55 || m.redeneren {
-        (largest, "rekenen, redeneren of een moeilijke taak: het grootste model".into())
-    } else if let Some(l) = models.iter().find(|k| geladen.iter().any(|g| g == &k.name)) {
-        (l, "gemiddelde taak: een model dat al geladen is (geen extra geheugen of wachttijd)".into())
+        let top_pool: Vec<&Kandidaat> = models
+            .iter()
+            .copied()
+            .filter(|k| largest.size_b > 0.0 && (k.size_b - largest.size_b).abs() < 0.01)
+            .collect();
+        if top_pool.len() > 1 {
+            if let Some((fast, ms)) = fastest_in(&top_pool, p50_ms) {
+                (fast, format!("rekenen, redeneren of een moeilijke taak: snelste grootste model (mediaan {ms} ms)"))
+            } else {
+                (largest, "rekenen, redeneren of een moeilijke taak: het grootste model".into())
+            }
+        } else {
+            (largest, "rekenen, redeneren of een moeilijke taak: het grootste model".into())
+        }
     } else {
-        (largest, "gemiddelde taak: het grootste model".into())
+        let loaded_pool: Vec<&Kandidaat> = models.iter().copied().filter(|k| geladen.iter().any(|g| g == &k.name)).collect();
+        if let Some((fast, ms)) = fastest_in(&loaded_pool, p50_ms) {
+            (fast, format!("gemiddelde taak: snelste geladen model (mediaan {ms} ms)"))
+        } else if let Some(l) = loaded_pool.first().copied() {
+            (l, "gemiddelde taak: een model dat al geladen is (geen extra geheugen of wachttijd)".into())
+        } else if let Some((fast, ms)) = fastest_in(&models, p50_ms) {
+            (fast, format!("gemiddelde taak: snelste gemeten model (mediaan {ms} ms)"))
+        } else {
+            (largest, "gemiddelde taak: het grootste model".into())
+        }
     };
     Some(Keuze { model: pick.name.clone(), reden: format!("{reden} (moeilijkheid {:.2}, {})", m.score, m.niveau), moeilijkheid: m })
 }
@@ -225,6 +271,27 @@ mod tests {
         let l = laatste().into_iter().find(|x| x.agent == "test-agent-modelkeuze").unwrap();
         assert_eq!(l.model, "llama3.2:1b");
         assert!(l.reden.contains("kleinste"));
+    }
+
+    #[test]
+    fn b247_kies_met_statistiek_kiest_snelste_gemeten_model() {
+        let models = vec![k("phi3:1.5b", 1.5), k("llama3.2:1.2b", 1.2), k("qwen2.5:7b", 7.6)];
+        let mut p50 = std::collections::BTreeMap::new();
+        p50.insert("llama3.2:1.2b".into(), 950);
+        p50.insert("phi3:1.5b".into(), 280);
+        p50.insert("qwen2.5:7b".into(), 1400);
+        let easy = kies_met_statistiek("Hoi!", &models, &[], &p50).unwrap();
+        assert_eq!(easy.model, "phi3:1.5b", "kiest snelste gemeten kleine model");
+        assert!(easy.reden.contains("280 ms"), "{}", easy.reden);
+        let mid = kies_met_statistiek(
+            "Maak een korte productbeschrijving voor een blauwe winterjas met capuchon voor onze webshop.",
+            &models,
+            &["qwen2.5:7b".into(), "phi3:1.5b".into()],
+            &p50,
+        )
+        .unwrap();
+        assert_eq!(mid.model, "phi3:1.5b", "kiest snelste geladen model bij gemiddelde taak");
+        assert!(mid.reden.contains("280 ms"), "{}", mid.reden);
     }
 
     #[test]

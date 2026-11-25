@@ -550,9 +550,13 @@ pub(crate) fn cost_millicents(b: &Budget, c: &Completion) -> Option<i64> {
 }
 
 pub(crate) fn record(conn: &Connection, agent_id: &str, provider: &str, c: &Completion, b: &Budget, kind: &str) -> Result<(), String> {
+    record_timed(conn, agent_id, provider, c, b, kind, None)
+}
+
+pub(crate) fn record_timed(conn: &Connection, agent_id: &str, provider: &str, c: &Completion, b: &Budget, kind: &str, duration_ms: Option<i64>) -> Result<(), String> {
     conn.execute(
-        "INSERT INTO ai_usage (agent_id, day, created_at, provider, model, input_tokens, output_tokens, cost_millicents, kind) VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9)",
-        params![agent_id, today(), now(), provider, c.model, c.input_tokens as i64, c.output_tokens as i64, cost_millicents(b, c), kind],
+        "INSERT INTO ai_usage (agent_id, day, created_at, provider, model, input_tokens, output_tokens, cost_millicents, kind, duration_ms) VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10)",
+        params![agent_id, today(), now(), provider, c.model, c.input_tokens as i64, c.output_tokens as i64, cost_millicents(b, c), kind, duration_ms],
     )
     .map_err(err)?;
     Ok(())
@@ -789,9 +793,18 @@ fn record_finops_link(
 
 /// The successful response and its estimated usage are committed together. Missing provider
 /// token counters are not represented as zero usage in the historical ai_usage table.
+#[cfg(test)]
 fn settle_reservation(
     conn: &Connection, id: i64, agent_id: &str, provider: &str,
     c: &Completion, b: &Budget, kind: &str,
+) -> Result<(), String> {
+    settle_reservation_timed(conn, id, agent_id, provider, c, b, kind, None)
+}
+
+#[allow(clippy::too_many_arguments)]
+fn settle_reservation_timed(
+    conn: &Connection, id: i64, agent_id: &str, provider: &str,
+    c: &Completion, b: &Budget, kind: &str, duration_ms: Option<i64>,
 ) -> Result<(), String> {
     if c.input_tokens == 0 || c.output_tokens == 0 {
         uncertain_reservation(conn, id)?;
@@ -799,12 +812,12 @@ fn settle_reservation(
     }
     let tx = rusqlite::Transaction::new_unchecked(conn, rusqlite::TransactionBehavior::Immediate).map_err(err)?;
     tx.execute(
-        "INSERT INTO ai_usage (agent_id, day, created_at, provider, model, input_tokens, output_tokens, cost_millicents, kind)
-         VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9)",
+        "INSERT INTO ai_usage (agent_id, day, created_at, provider, model, input_tokens, output_tokens, cost_millicents, kind, duration_ms)
+         VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10)",
         params![agent_id, today(), now(), provider, c.model,
             i64::try_from(c.input_tokens).map_err(|_| "Aantal invoertokens onbegrensd")?,
             i64::try_from(c.output_tokens).map_err(|_| "Aantal uitvoertokens onbegrensd")?,
-            cost_millicents(b, c), kind],
+            cost_millicents(b, c), kind, duration_ms],
     ).map_err(err)?;
     let usage_id = tx.last_insert_rowid();
     let updated = tx.execute(
@@ -908,8 +921,8 @@ fn run_metered_once(
     cfg: &AgentConfig, system: &str, prompt: &str, retry_pause_ms: u64, kind: &str, json: bool,
     schema: Option<&serde_json::Value>,
 ) -> Result<(String, Completion), String> {
-    // Ollama-model "auto" (AUIC fase 2, B138): per taak het passende lokale model kiezen.
-    let auto = auto_model(settings, cfg, agent_id, &format!("{system}\n{prompt}"))?;
+    // Ollama-model "auto" (AUIC fase 2, B138; met gemeten snelheid B247): per taak het passende lokale model kiezen.
+    let auto = auto_model(conn, settings, cfg, agent_id, &format!("{system}\n{prompt}"))?;
     let cfg = auto.as_ref().unwrap_or(cfg);
     // Voorcontrole (B208): een AI die niet gekoppeld is, waarvan de sleutel is geweigerd of die uit staat,
     // krijgt de taak niet en wordt ook niet telkens opnieuw geprobeerd (`modelregister`).
@@ -926,13 +939,15 @@ fn run_metered_once(
     let has_cap = b.tokens_per_day.is_some() || b.tokens_per_month.is_some() || money_capped;
     if !has_cap {
         let mut failed = Vec::new();
+        let started = std::time::Instant::now();
         let outcome = run_with(settings, endpoints, cfg, system, prompt, retry_pause_ms, json, schema, &blocked, &mut failed);
+        let ms = i64::try_from(started.elapsed().as_millis()).unwrap_or(i64::MAX);
         for (provider, error) in &failed {
             crate::modelregister::learn(conn, settings, provider, Err(error));
         }
         let (provider, completion) = outcome?;
         crate::modelregister::learn(conn, settings, &provider, Ok(()));
-        record(conn, agent_id, &provider, &completion, b, kind)?;
+        record_timed(conn, agent_id, &provider, &completion, b, kind, Some(ms))?;
         return Ok((provider, completion));
     }
     if cfg.model.primary.provider == "arnet_llm" || cfg.model.fallback.as_ref().is_some_and(|f| f.provider == "arnet_llm") {
@@ -980,17 +995,19 @@ fn run_metered_once(
                 let (tokens, cost) = estimated_allowance(system, prompt, request.max_output_tokens.unwrap_or(0), b)?;
                 Some(reserve_budget(conn, agent_id, provider, model, tokens, cost, b)?)
             };
+            let started = std::time::Instant::now();
             match ai::complete_with_schema(settings, endpoints, &request, schema) {
                 Ok(completion) => {
+                    let ms = i64::try_from(started.elapsed().as_millis()).unwrap_or(i64::MAX);
                     if let Some(id) = reservation {
                         record_finops_link(conn, id, provider, &completion, kind)?;
                         if money_capped && completion.model != model {
                             uncertain_reservation(conn, id)?;
                             return Err("AI-provider gebruikte een ander model; facturatie onzeker, reservering behouden".into());
                         }
-                        settle_reservation(conn, id, agent_id, provider, &completion, b, kind)?;
+                        settle_reservation_timed(conn, id, agent_id, provider, &completion, b, kind, Some(ms))?;
                     } else {
-                        record(conn, agent_id, provider, &completion, b, kind)?;
+                        record_timed(conn, agent_id, provider, &completion, b, kind, Some(ms))?;
                     }
                     crate::modelregister::learn(conn, settings, provider, Ok(()));
                     return Ok((provider.to_string(), completion));
@@ -1043,9 +1060,9 @@ pub(crate) fn resolve<'a>(settings: &'a Settings, c: &'a ModelChoice) -> (&'a st
     }
 }
 
-/// Bij Ollama-model "auto": kies per taak een geïnstalleerd lokaal model (B138, `modelkeuze`).
-/// Alleen Ollama (lokaal, gratis); een reservemodel blijft zoals ingesteld. Geen model: eerlijke fout.
-fn auto_model(settings: &Settings, cfg: &AgentConfig, agent_id: &str, text: &str) -> Result<Option<AgentConfig>, String> {
+/// Bij Ollama-model "auto": kies per taak een geïnstalleerd lokaal model (B138, `modelkeuze`; met gemeten
+/// reactietijden uit `ai_usage`, B247). Alleen Ollama (lokaal, gratis); geen model = eerlijke fout.
+fn auto_model(conn: &Connection, settings: &Settings, cfg: &AgentConfig, agent_id: &str, text: &str) -> Result<Option<AgentConfig>, String> {
     if resolve(settings, &cfg.model.primary) != ("ollama", "auto") {
         return Ok(None);
     }
@@ -1055,7 +1072,9 @@ fn auto_model(settings: &Settings, cfg: &AgentConfig, agent_id: &str, text: &str
     }
     let kandidaten: Vec<crate::modelkeuze::Kandidaat> = st.models.iter().map(|m| crate::modelkeuze::Kandidaat { name: m.name.clone(), size_b: crate::modelkeuze::parameters(&m.parameters) }).collect();
     let geladen: Vec<String> = st.loaded.iter().map(|l| l.name.clone()).collect();
-    let keuze = crate::modelkeuze::kies(text, &kandidaten, &geladen).ok_or("Modelkeuze \"auto\": er staat nog geen bruikbaar Ollama-model op deze computer. Download er een bij AI Connect.")?;
+    let p50 = crate::modelregister::ollama_latencies(conn).unwrap_or_default();
+    let keuze = crate::modelkeuze::kies_met_statistiek(text, &kandidaten, &geladen, &p50)
+        .ok_or("Modelkeuze \"auto\": er staat nog geen bruikbaar Ollama-model op deze computer. Download er een bij AI Connect.")?;
     crate::modelkeuze::onthoud(agent_id, &keuze);
     let mut c = cfg.clone();
     c.model.primary = ModelChoice { provider: "ollama".into(), model: keuze.model };
@@ -1150,25 +1169,46 @@ fn run_with(
     Err(last)
 }
 
+/// B247 (Harness 2.0): tekst plus echte gemeten kosten, tokens en duur van één AI-aanroep, zodat
+/// werkstromen (`werk.rs`) hun eigen totale duur en kosten betrouwbaar kunnen optellen.
+#[derive(Clone, Debug)]
+pub(crate) struct CallMetrics {
+    pub text: String,
+    pub input_tokens: i64,
+    pub output_tokens: i64,
+    /// `Some(0)` voor gratis lokaal model (Ollama); `None` als een betaald model geen bekende prijs/tokens had.
+    pub cost_millicents: Option<i64>,
+    pub duration_ms: i64,
+}
+
 /// Tekst laten schrijven door een agent, met zijn eigen model, instructies en budget.
 pub fn generate(conn: &Connection, settings: &Settings, endpoints: &Endpoints, agent_id: &str, task_system: &str, prompt: &str) -> Result<String, String> {
-    generate_with(conn, settings, endpoints, agent_id, task_system, prompt, false)
+    generate_with(conn, settings, endpoints, agent_id, task_system, prompt, false).map(|m| m.text)
 }
 
 /// Zoals `generate`, maar de taak verwacht precies één JSON-object (werkstromen, B79). Waar de dienst
 /// een officiële JSON-modus heeft, wordt die gebruikt; de aanroeper controleert het antwoord altijd zelf.
 pub fn generate_json(conn: &Connection, settings: &Settings, endpoints: &Endpoints, agent_id: &str, task_system: &str, prompt: &str) -> Result<String, String> {
+    generate_with(conn, settings, endpoints, agent_id, task_system, prompt, true).map(|m| m.text)
+}
+
+pub(crate) fn generate_json_with_metrics(
+    conn: &Connection, settings: &Settings, endpoints: &Endpoints, agent_id: &str, task_system: &str, prompt: &str,
+) -> Result<CallMetrics, String> {
     generate_with(conn, settings, endpoints, agent_id, task_system, prompt, true)
 }
 
-fn generate_with(conn: &Connection, settings: &Settings, endpoints: &Endpoints, agent_id: &str, task_system: &str, prompt: &str, json: bool) -> Result<String, String> {
+fn generate_with(conn: &Connection, settings: &Settings, endpoints: &Endpoints, agent_id: &str, task_system: &str, prompt: &str, json: bool) -> Result<CallMetrics, String> {
     let agent = agents::get(conn, agent_id)?;
     let cfg = get(conn, agent_id)?.config;
     if !cfg.tools.get("ai").is_some_and(|o| o.iter().any(|x| x == "uitvoeren")) {
         return Err(format!("{} mag geen AI gebruiken (Agents → Instellingen → Rechten)", agent.name));
     }
+    let started = std::time::Instant::now();
     if cfg.model.primary.provider == "arnet_llm" {
-        return generate_native_task(conn, &Paths::for_user()?, agent_id, task_system, prompt);
+        let text = generate_native_task(conn, &Paths::for_user()?, agent_id, task_system, prompt)?;
+        let duration_ms = i64::try_from(started.elapsed().as_millis()).unwrap_or(i64::MAX);
+        return Ok(CallMetrics { text, input_tokens: 0, output_tokens: 0, cost_millicents: Some(0), duration_ms });
     }
     check_budget(conn, &agent, &cfg.budget)?;
     // Goedgekeurde kennis van deze agent (en gedeelde kennis) die bij de vraag past, met bron (B62).
@@ -1178,8 +1218,16 @@ fn generate_with(conn: &Connection, settings: &Settings, endpoints: &Endpoints, 
     if !knowledge.is_empty() {
         system = format!("{system}\n\n{knowledge}");
     }
-    let (_provider, c) = run_metered_with(conn, agent_id, settings, endpoints, &cfg, &system, prompt, 1000, "taak", json)?;
-    Ok(c.text)
+    let (provider, c) = run_metered_with(conn, agent_id, settings, endpoints, &cfg, &system, prompt, 1000, "taak", json)?;
+    let duration_ms = i64::try_from(started.elapsed().as_millis()).unwrap_or(i64::MAX);
+    let cost_millicents = if free_provider(&provider) { Some(0) } else { cost_millicents(&cfg.budget, &c) };
+    Ok(CallMetrics {
+        text: c.text,
+        input_tokens: i64::try_from(c.input_tokens).unwrap_or(i64::MAX),
+        output_tokens: i64::try_from(c.output_tokens).unwrap_or(i64::MAX),
+        cost_millicents,
+        duration_ms,
+    })
 }
 
 /// Phase 5C: run a task through the explicitly SAVED native provider.

@@ -1139,7 +1139,8 @@ mod tests {
         assert!(!search(&conn, &Settings::default(), "finance", "marge kostprijs", 3).unwrap().is_empty());
         assert!(search(&conn, &Settings::default(), "ceo", "strategie bedrijfsmodel niche", 3).unwrap().is_empty(), "CEO mag deze bron niet zien");
         assert!(search(&conn, &Settings::default(), "klantenservice", "marge", 3).unwrap().is_empty());
-        let lessons = analyze(&conn, &p, &Settings::default(), &Endpoints::default(), s.id).unwrap();
+        let offline = Settings { ai_provider: String::new(), ollama_url: "http://127.0.0.1:1".into(), ..Settings::default() };
+        let lessons = analyze(&conn, &p, &offline, &Endpoints::default(), s.id).unwrap();
         assert!(!lessons.is_empty() && lessons.iter().all(|l| l.agent_id == "marketing" || l.agent_id == "finance"), "{lessons:?}");
         // Privé = precies één agent.
         assert!(add_source(&conn, &p, &text_source("Privé", "Mijn eigen aanpak voor klachten van klanten.", "prive", &["klantenservice", "ceo"])).unwrap_err().contains("precies één agent"));
@@ -1165,7 +1166,8 @@ mod tests {
         let s = add_source(&conn, &p, &text_source("Gratis tips", evil, "organisatie", &[])).unwrap();
         assert!(s.flagged && s.quality < 40 && s.quality_note.contains("opdracht aan de AI"), "{s:?}");
         // Gemarkeerde bron: geen AI-analyse; lessen met opdracht-achtige tekst worden nooit voorgesteld.
-        let lessons = analyze(&conn, &p, &Settings::default(), &Endpoints::default(), s.id).unwrap();
+        let offline = Settings { ai_provider: String::new(), ollama_url: "http://127.0.0.1:1".into(), ..Settings::default() };
+        let lessons = analyze(&conn, &p, &offline, &Endpoints::default(), s.id).unwrap();
         assert!(lessons.iter().all(|l| injection_hits(&l.content).is_empty()));
         // Ook als een (misleide) AI zo'n les voorstelt: eruit gefilterd.
         let s2 = add_source(&conn, &p, &text_source("Strategie", "Een goede strategie begint bij een duidelijk bedrijfsmodel en meetbare doelen per kwartaal.", "organisatie", &[])).unwrap();
@@ -1207,7 +1209,8 @@ mod tests {
         let original = crate::agentconfig::get(&conn, "finance").unwrap();
         crate::evaluatie::add_case(&conn, &p, "finance", "Marge", "Welke marge houden we aan?", "40%", "bevat").unwrap();
         let s = add_source(&conn, &p, &text_source("Cursus", COURSE, "gedeeld", &["finance"])).unwrap();
-        let lessons = analyze(&conn, &p, &Settings::default(), &Endpoints::default(), s.id).unwrap();
+        let offline = Settings { ai_provider: String::new(), ollama_url: "http://127.0.0.1:1".into(), ..Settings::default() };
+        let lessons = analyze(&conn, &p, &offline, &Endpoints::default(), s.id).unwrap();
         let l = lessons.iter().find(|l| l.agent_id == "finance").unwrap();
         approve_lesson(&conn, &p, l.id).unwrap();
         // Goedgekeurde les = kennis van de agent, met bron.
