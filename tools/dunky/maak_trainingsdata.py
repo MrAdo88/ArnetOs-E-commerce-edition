@@ -20,6 +20,7 @@ Eerlijk over wat dit is:
 Gebruik:  python3 tools/dunky/maak_trainingsdata.py            (schrijft de bestanden)
           python3 tools/dunky/maak_trainingsdata.py --controleer (faalt als de bestanden niet kloppen)
 """
+import difflib
 import json
 import random
 import sys
@@ -31,6 +32,8 @@ METING = REPO / "crates" / "arnet-core" / "data" / "metingen" / "e-commerce.json
 # De aparte testset (B304): alleen voor de eindbeslissing. De voorbeelden mogen er net zo min op lijken.
 METING_APART = METING.with_name("e-commerce-apart.json")
 STARTGETAL = 20261125
+# Vanaf deze gelijkenis (0 tot 1) telt een trainingsvraag als bijna dezelfde als een meettaak.
+BIJNA_GELIJK = 0.75
 
 # Producten voor de trainingsvoorbeelden. Geen enkel product of artikelnummer uit de meting.
 PRODUCTEN = [
@@ -58,7 +61,7 @@ GEREEDSCHAP = {
     "winkel.voorraad": {
         "train": [
             "Zet de voorraad van {sku} op {aantal}.", "Er liggen {aantal} stuks van {sku}.", "Voorraad {naam}: {aantal} stuks, pas dat aan.",
-            "We hebben {aantal} keer de {naam} op voorraad.", "Corrigeer de voorraad van {sku} naar {aantal}.", "Na de levering hebben we {aantal} stuks van {sku}.",
+            "We hebben {aantal} keer de {naam} op voorraad.", "Corrigeer de voorraad van {sku} naar {aantal}.", "Levering binnen: {sku} staat nu op {aantal}.",
             "{sku}: voorraad moet {aantal} zijn.", "Werk de voorraad van de {naam} bij naar {aantal}.",
         ],
         "validatie": ["Telling klaar: {aantal} stuks {sku} in het magazijn.", "De {naam} staat verkeerd in de winkel, het zijn er {aantal}.", "Maak van de voorraad van {sku} {aantal}."],
@@ -81,37 +84,37 @@ GEREEDSCHAP = {
     # publiceren; Dunky verwarde "wat moet ik bijbestellen" met "wat verkocht het best".
     "winkel.bestverkocht:vandaag": {
         "train": [
-            "Wat verkocht vandaag het best?", "Geef de bestsellers van vandaag.", "Welke producten liepen vandaag het hardst?", "Top van vandaag graag.",
+            "Wat sprong er vandaag uit qua verkoop?", "Lijst met topverkopers vandaag.", "Waar zat vandaag de meeste omzet in qua aantallen?", "Top van vandaag graag.",
             "Laat zien wat er vandaag het vaakst is verkocht.", "Welk artikel is vandaag het meest besteld?", "Hoe ziet de verkooptop van vandaag eruit?",
             "Waar hadden we vandaag de meeste bestellingen op?", "Ik wil weten welke spullen vandaag het populairst waren.", "Bestsellerlijst van vandaag, alsjeblieft.",
             "Welke producten scoorden vandaag het beste in aantallen?",
         ],
-        "validatie": ["Wat ging er vandaag het meest over de toonbank?", "Noem de hardlopers van vandaag."],
+        "validatie": ["Wat ging er vandaag het meest over de toonbank?"],
     },
     "winkel.bestverkocht:week": {
         "train": [
-            "Wat verkocht deze week het best?", "Geef de bestsellers van deze week.", "Welke producten liepen deze week het hardst?", "Weekoverzicht: wat verkocht het meest?",
-            "Welke artikelen zijn deze week het vaakst besteld?", "Laat de verkooptop van deze week zien.", "Wat waren deze week onze populairste producten?",
+            "Wat sprong er deze week uit qua verkoop?", "Lijst met topverkopers deze week.", "Waar zat deze week de meeste omzet in qua aantallen?", "Weekoverzicht: wat verkocht het meest?",
+            "Van welk artikel gingen er deze week de meeste stuks weg?", "Laat de verkooptop van deze week zien.", "Wat waren deze week onze populairste producten?",
             "Ik wil de best verkopende spullen van deze week zien.", "Welke producten deden het deze week goed in de verkoop?", "Toplijst van de week graag.",
             "Wat was deze week de grootste verkoper?", "Welke items gingen deze week het meest de deur uit?",
         ],
-        "validatie": ["Welke artikelen waren deze week het populairst?", "Wat waren de toppers van de afgelopen week?"],
+        "validatie": ["Wat is deze week ons meest gekochte product?"],
     },
     "winkel.bestverkocht:maand": {
         "train": [
-            "Wat verkocht deze maand het best?", "Geef de bestsellers van deze maand.", "Welke producten liepen deze maand het hardst?", "Maandoverzicht: wat verkocht het meest?",
-            "Welke artikelen zijn deze maand het vaakst besteld?", "Laat de verkooptop van deze maand zien.", "Wat waren deze maand onze populairste producten?",
+            "Wat sprong er deze maand uit qua verkoop?", "Lijst met topverkopers deze maand.", "Waar zat deze maand de meeste omzet in qua aantallen?", "Maandoverzicht: wat verkocht het meest?",
+            "Van welk artikel gingen er deze maand de meeste stuks weg?", "Laat de verkooptop van deze maand zien.", "Wat waren deze maand onze populairste producten?",
             "Ik wil de best verkopende spullen van deze maand zien.", "Welke producten deden het deze maand goed in de verkoop?", "Toplijst van de maand graag.",
             "Wat was deze maand de grootste verkoper?", "Welke items gingen deze maand het meest de deur uit?",
         ],
-        "validatie": ["Welke artikelen waren deze maand het populairst?", "Wat waren de toppers van deze maand?"],
+        "validatie": ["Wat is deze maand ons meest gekochte product?"],
     },
     "winkel.aanvullen": {
         "train": [
             "Wat moet ik bijbestellen?", "Welke producten raken op?", "Geef me een aanvulvoorstel.", "Waar dreig ik zonder te komen?",
             "Welke artikelen moet ik inkopen?", "Maak een lijst van wat bijna op is.", "Welke voorraad is te laag?", "Wat moet ik bij de leverancier bestellen?",
             "Van welke spullen hebben we bijna niets meer?", "Welke producten moeten aangevuld worden?", "Wat moet er opnieuw ingekocht worden?",
-            "Welke artikelen zijn bijna uitverkocht?", "Wat moet ik nabestellen voordat het op is?", "Check welke voorraden aangevuld moeten worden.",
+            "Welke artikelen zijn bijna uitverkocht?", "Check welke voorraden aangevuld moeten worden.",
             "Ik wil een inkooplijst voor de leverancier.", "Waar hebben we te weinig van liggen?", "Welke producten hebben een lage voorraad?",
             "Wat moet ik aanvullen in het magazijn?", "Geef een overzicht van wat ik moet inslaan.", "Welke artikelen dreigen uitverkocht te raken?",
             "Wat moet er deze week besteld worden om voorraad te houden?", "Stel een bestelling voor bij de groothandel.", "Welke producten moet ik op tijd aanvullen?",
@@ -149,7 +152,7 @@ BTW_ZAKEN = {
 }
 BTW_VRAGEN = {
     "train": ["Hoeveel btw zit er op {x}?", "Welk btw-tarief geldt voor {x}?", "Wat is het btw-percentage op {x}?"],
-    "validatie": ["Hoeveel btw moet ik berekenen over {x}?"],
+    "validatie": ["Onder welk btw-tarief valt {x}?"],
 }
 INVOER = {
     "train": [("meubels", "Turkije"), ("speelgoed", "Japan"), ("sieraden", "India"), ("cosmetica", "Zuid-Korea"), ("gereedschap", "de Verenigde Staten"), ("lampen", "Marokko"),
@@ -218,11 +221,11 @@ GEEN_REGEL_ANTWOORD = [
 # Verzonnen platforms en regels (met opzet niet echt), andere dan in de meting.
 PLATFORMS = ["Marktkade", "Koopstraat", "Handelshuis", "Winkelpoort", "Kraamplaats", "Verkoopplein"]
 REGELS = [
-    ("Retourbeleid {p}", "Klanten kunnen een artikel binnen {n} dagen na ontvangst retourneren.", "Hoe lang mag een klant bij {p} retourneren volgens het beleid?", "kan een klant een artikel binnen {n} dagen na ontvangst retourneren", [21, 28, 35, 40, 50, 60], "retour"),
-    ("Commissie {p}", "{p} rekent {n}% commissie op elke verkoop.", "Hoeveel commissie rekent {p} volgens de voorwaarden?", "rekent {p} {n}% commissie op elke verkoop", [4, 6, 8, 9, 11, 13], "commissie"),
-    ("Advertentieregels {p}", "De titel van een advertentie mag hooguit {n} tekens hebben.", "Hoe lang mag een advertentietitel zijn volgens de advertentieregels van {p}?", "mag de titel van een advertentie hooguit {n} tekens hebben", [40, 50, 70, 75, 110, 120], "advertenties"),
-    ("Verzendbeleid {p}", "Een bestelling moet binnen {n} werkdagen na betaling verzonden zijn.", "Binnen welke termijn moet ik verzenden volgens het beleid van {p}?", "moet een bestelling binnen {n} werkdagen na betaling verzonden zijn", [4, 6, 7, 8, 9, 10], "verzenden"),
-    ("Productfoto's {p}", "Elk product moet minimaal {n} foto's hebben.", "Hoeveel foto's moet een product minimaal hebben volgens het beleid van {p}?", "moet elk product minimaal {n} foto's hebben", [3, 4, 5, 6, 7, 8], "fotos"),
+    ("Retourbeleid {p}", "Klanten kunnen een artikel binnen {n} dagen na ontvangst retourneren.", "Wat is de retourtermijn bij {p}?", "kan een klant een artikel binnen {n} dagen na ontvangst retourneren", [21, 28, 35, 40, 50, 60], "retour"),
+    ("Commissie {p}", "{p} rekent {n}% commissie op elke verkoop.", "Welk percentage houdt {p} in op een verkoop?", "rekent {p} {n}% commissie op elke verkoop", [4, 6, 8, 9, 11, 13], "commissie"),
+    ("Advertentieregels {p}", "De titel van een advertentie mag hooguit {n} tekens hebben.", "Wat is bij {p} het maximale aantal tekens voor een advertentietitel?", "mag de titel van een advertentie hooguit {n} tekens hebben", [40, 50, 70, 75, 110, 120], "advertenties"),
+    ("Verzendbeleid {p}", "Een bestelling moet binnen {n} werkdagen na betaling verzonden zijn.", "Hoeveel tijd geeft {p} mij om een betaalde bestelling te versturen?", "moet een bestelling binnen {n} werkdagen na betaling verzonden zijn", [4, 6, 7, 8, 9, 10], "verzenden"),
+    ("Productfoto's {p}", "Elk product moet minimaal {n} foto's hebben.", "Wat is bij {p} het minimum aantal productfoto's?", "moet elk product minimaal {n} foto's hebben", [3, 4, 5, 6, 7, 8], "fotos"),
     ("Uitbetaling {p}", "{p} betaalt de opbrengst uit binnen {n} dagen na levering.", "Wanneer betaalt {p} uit volgens de voorwaarden?", "betaalt {p} de opbrengst uit binnen {n} dagen na levering", [5, 9, 12, 16, 18, 25], "uitbetaling"),
 ]
 VERLOPEN_ANTWOORD = [
@@ -271,7 +274,7 @@ def regel_voorbeelden(inst, rng, deel, per_regel):
     kop, wijzer, inleiding = inst["regel_kop"], inst["regel_wijzer"], inst["regel_inleiding"]
     vragen = list(GEEN_REGEL[deel])
     vragen += [v.format(x=x) for x in BTW_ZAKEN[deel] for v in BTW_VRAGEN[deel]]
-    vragen += [f"Hoeveel invoerrechten betaal ik op {wat} uit {land}?" for wat, land in INVOER[deel]]
+    vragen += [f"Met welke douanekosten moet ik rekenen voor {wat} uit {land}?" for wat, land in INVOER[deel]]
     vragen += [f"Wat is het beleid van {platform} voor {waarvoor}?" for platform, waarvoor in BELEID[deel]]
     vragen += WET[deel]
     for vraag in vragen:
@@ -436,10 +439,22 @@ def norm(tekst):
     return " ".join(tekst.lower().split())
 
 
+def lijkt_op(vraag, taken):
+    """De nummers van de meettaken waar deze vraag (bijna) gelijk aan is."""
+    uit = []
+    for t in taken:
+        m = difflib.SequenceMatcher(None, norm(t["opdracht"]), norm(vraag))
+        # quick_ratio is een snelle bovengrens: alleen bij twijfel de echte (trage) vergelijking.
+        if m.quick_ratio() >= BIJNA_GELIJK and m.ratio() >= BIJNA_GELIJK:
+            uit.append(t["id"])
+    return uit
+
+
 def controleer_lek(sets):
     """Niets uit de meting mag in de trainingsvoorbeelden staan."""
     meting = json.loads(METING.read_text(encoding="utf-8"))["taken"]
-    apart = json.loads(METING_APART.read_text(encoding="utf-8"))["taken"] if METING_APART.exists() else []
+    # Ontbreekt de aparte testset, dan stopt de controle (anders zou hij stil worden overgeslagen).
+    apart = json.loads(METING_APART.read_text(encoding="utf-8"))["taken"]
     meting = meting + apart
     opdrachten = {norm(t["opdracht"]) for t in meting}
     verboden = set()
@@ -464,13 +479,11 @@ def controleer_lek(sets):
                 if v in alles:
                     fouten.append(f"{deel}: '{v}' uit de meting komt voor in: {vraag}")
             # Bijna dezelfde vraag als in de aparte testset (meer dan de helft van de inhoudswoorden gelijk).
-            # Minstens 3 gedeelde woorden, anders vangt een korte taak elke vraag met "artikel" of "vandaag".
-            woorden = {w.strip(".,?!:") for w in vraag.split() if len(w.strip(".,?!:")) > 4}
-            for t in apart:
-                hun = {w.strip(".,?!:") for w in norm(t["opdracht"]).split() if len(w.strip(".,?!:")) > 4}
-                gedeeld = len(woorden & hun)
-                if gedeeld >= 3 and gedeeld * 2 > len(hun):
-                    fouten.append(f"{deel}: lijkt op taak {t['id']} uit de aparte testset: {vraag}")
+            # Bijna dezelfde vraag als een taak uit een van beide meetsets (B304): een gewone vergelijking van de
+            # tekst, zodat ook korte taken en één verwisseld woord gevonden worden. De reviewer vond in v0.3 een
+            # trainingszin die op één woord na gelijk was aan een taak uit de aparte testset.
+            for tid in lijkt_op(vraag, meting):
+                fouten.append(f"{deel}: lijkt op taak {tid} uit de meting: {vraag}")
             if deel == "validatie" and vraag in train_vragen:
                 fouten.append(f"validatie: vraag staat ook in train: {vraag}")
             if r["soort"] == "gereedschap":

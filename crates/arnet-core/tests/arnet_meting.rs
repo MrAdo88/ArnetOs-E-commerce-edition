@@ -26,7 +26,11 @@ fn takenset_tegen_echte_lokale_modellen() {
     // "Alleen gratis AI op deze computer": de kern weigert elke andere dienst.
     let s = Settings { ai_provider: "ollama".into(), ollama_url: url, ai_local_only: true, ..Settings::default() };
     // ARNET_METING_SET=apart: de aparte testset (alleen voor de eindbeslissing over uitbrengen).
-    let mut set = if std::env::var("ARNET_METING_SET").as_deref() == Ok("apart") { meting::e_commerce_apart() } else { meting::e_commerce() };
+    let mut set = match std::env::var("ARNET_METING_SET").as_deref() {
+        Ok("apart") => meting::e_commerce_apart(),
+        Ok("gewoon") | Err(_) => meting::e_commerce(),
+        Ok(ander) => panic!("ARNET_METING_SET={ander} bestaat niet (kies apart of gewoon)"),
+    };
     meting::controleer(&set).unwrap();
     // Optioneel alleen één soort taak draaien, bijv. ARNET_METING_SOORT=regel (de andere uitkomsten veranderen niet).
     if let Ok(soort) = std::env::var("ARNET_METING_SOORT") {

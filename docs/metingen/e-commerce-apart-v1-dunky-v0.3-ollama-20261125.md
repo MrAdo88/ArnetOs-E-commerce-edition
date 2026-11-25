@@ -7,7 +7,9 @@ hetzelfde gespreksformaat (Modelfile `tools/dunky/Modelfile.dunky-v0.1`) voor al
 Controlegetallen (SHA-256): basis-q8_0.gguf `f416f65e…41616`, dunky-v0.2-q8_0.gguf `2eafd061…49280`,
 dunky-v0.3-q8_0.gguf `53b21e6b…4d6e9`.
 
-Deze set is alleen voor de eindbeslissing (B301). Wie trainingsvoorbeelden aanpast na het lezen van deze antwoorden, maakt de set minder waard.
+Deze set is alleen voor de eindbeslissing (B304). Wie trainingsvoorbeelden aanpast na het lezen van deze antwoorden, maakt de set minder waard.
+
+**Let op (B304):** de training van v0.3 bevatte een zin die op één woord na gelijk was aan taak x31. De uitslag van v0.3 op x31 telt daarom niet; zonder x31: basis 22, v0.2 38, v0.3 36 van 39.
 
 Herkomst van de set: Opgesteld op 25-11-2026 door een aparte Claude-agent die de trainingsdata niet heeft gezien. Dit is een aparte testset (40 taken) die alleen gebruikt wordt voor de eindbeslissing over een release, niet om de training op af te stemmen. Nog niet beoordeeld door de founder en geen echte klanttaken. Het winkelplatform Kraamlaan in de regeltaken en zijn regels zijn verzonnen.
 

@@ -46,6 +46,16 @@ class Trainingsdata(unittest.TestCase):
         lek2["messages"][1]["content"] = next(t["opdracht"] for t in apart if t["soort"] == "route")
         fouten = maak.controleer_lek({"train": sets["train"] + [lek2], "validatie": sets["validatie"]})
         self.assertTrue(any("staat ook in de meting" in f for f in fouten), fouten)
+        # Bijna dezelfde vraag (één woord anders, ook bij korte taken) wordt ook gevangen. Dit ging in v0.3 mis.
+        alle = apart + json.loads(maak.METING.read_text(encoding="utf-8"))["taken"]
+        for t in alle:
+            woorden = t["opdracht"].split()
+            woorden[len(woorden) // 2] = "xyz"
+            self.assertIn(t["id"], maak.lijkt_op(" ".join(woorden) + "!", alle), t["opdracht"])
+        kort = next(t for t in apart if t["soort"] == "gereedschap" and len(t["opdracht"].split()) <= 8)
+        lek2["messages"][1]["content"] = kort["opdracht"].replace(kort["opdracht"].split()[-2], "nu", 1)
+        fouten = maak.controleer_lek({"train": sets["train"] + [lek2], "validatie": sets["validatie"]})
+        self.assertTrue(any(f"lijkt op taak {kort['id']}" in f for f in fouten), fouten[:3])
         bron = next(t["regel"]["bron"] for t in apart if t.get("regel"))
         lek2["messages"][1]["content"] = "Wat rekent " + bron.split("voorbeeld.example/")[1].split("/")[0].capitalize() + "?"
         fouten = maak.controleer_lek({"train": sets["train"] + [lek2], "validatie": sets["validatie"]})
@@ -147,8 +157,8 @@ class Trainingsscript(unittest.TestCase):
     def test_proefstand_leest_de_gegevens_zonder_model_of_gpu(self):
         uit = subprocess.run([sys.executable, str(HIER / "train_dunky.py"), "--proef"], capture_output=True, text=True)
         self.assertEqual(uit.returncode, 0, uit.stderr)
-        self.assertIn("train: 492 voorbeelden", uit.stdout)
-        self.assertIn("validatie: 84 voorbeelden", uit.stdout)
+        self.assertIn("train: 491 voorbeelden", uit.stdout)
+        self.assertIn("validatie: 81 voorbeelden", uit.stdout)
         self.assertIn("er is niets getraind", uit.stdout)
 
     def test_script_zegt_eerlijk_dat_het_niet_op_een_gpu_is_gedraaid(self):
