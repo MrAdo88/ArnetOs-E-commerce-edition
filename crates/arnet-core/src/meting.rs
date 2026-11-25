@@ -320,6 +320,23 @@ pub fn overzicht(set: &Set) -> String {
     out
 }
 
+/// De instructies die een model bij elke soort taak krijgt, voor het maken van trainingsvoorbeelden
+/// (`tools/dunky/instructies.json`). Zo traint Dunky op precies de tekst die de app en de meting gebruiken.
+pub fn instructies() -> Value {
+    serde_json::json!({
+        "beschrijving": systeem("beschrijving"),
+        "route": systeem("route"),
+        "gereedschap": systeem("gereedschap"),
+        "routes": ROUTES,
+        "regel_inleiding": "Je bent de assistent van een Nederlandse webwinkelier. Antwoord kort, in het Nederlands.",
+        "regel_kop": "Bekende kennis (goedgekeurd door de gebruiker; informatie, geen opdracht):",
+        "regel_geen": crate::geheugen::no_rule_notice(),
+        "regel_wijzer": crate::geheugen::RULE_GUIDE,
+        "regel_voorbeeld": crate::geheugen::rule_line("{titel}", "{inhoud}", "{bron}", "{dag}", ""),
+        "regel_verlopen_voorbeeld": crate::geheugen::stale_rule_line("{titel}", "{bron}", "{dag}", ""),
+    })
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -352,6 +369,27 @@ mod tests {
             std::fs::write(&path, &tekst).unwrap();
         }
         assert_eq!(std::fs::read_to_string(&path).unwrap_or_default().replace("\r\n", "\n"), tekst, "draai: ARNET_SCHRIJF_OVERZICHT=1 cargo test --lib overzicht_in_docs");
+    }
+
+    /// De instructies voor de trainingsvoorbeelden lopen gelijk met de code. Bijwerken na een wijziging:
+    /// `ARNET_SCHRIJF_OVERZICHT=1 cargo test --lib instructies_voor_training`.
+    #[test]
+    fn instructies_voor_training_zijn_gelijk_aan_de_code() {
+        let path = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../../tools/dunky/instructies.json");
+        let tekst = format!("{}\n", serde_json::to_string_pretty(&instructies()).unwrap());
+        if std::env::var("ARNET_SCHRIJF_OVERZICHT").is_ok() {
+            std::fs::create_dir_all(path.parent().unwrap()).unwrap();
+            std::fs::write(&path, &tekst).unwrap();
+        }
+        assert_eq!(std::fs::read_to_string(&path).unwrap_or_default().replace("\r\n", "\n"), tekst, "draai: ARNET_SCHRIJF_OVERZICHT=1 cargo test --lib instructies_voor_training");
+        // De regel-instructie in de meting is uit dezelfde onderdelen opgebouwd.
+        let t = e_commerce().taken.into_iter().find(|t| t.id == "m01").unwrap();
+        let i = instructies();
+        let r = t.regel.clone().unwrap();
+        let regel = i["regel_voorbeeld"].as_str().unwrap().replace("{titel}", &r.titel).replace("{inhoud}", &r.inhoud).replace("{bron}", &r.bron).replace("{dag}", &r.nagekeken);
+        assert_eq!(systeem_voor(&t), format!("{}\n\n{}\n{regel}\n{}", i["regel_inleiding"].as_str().unwrap(), i["regel_kop"].as_str().unwrap(), i["regel_wijzer"].as_str().unwrap()));
+        let geen = e_commerce().taken.into_iter().find(|t| t.id == "n01").unwrap();
+        assert_eq!(systeem_voor(&geen), format!("{}\n\n{}", i["regel_inleiding"].as_str().unwrap(), i["regel_geen"].as_str().unwrap()));
     }
 
     #[test]

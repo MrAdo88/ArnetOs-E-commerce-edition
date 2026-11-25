@@ -1,0 +1,93 @@
+# Dunky v0.1: voorbereiding van het bijtrainen
+
+**Stand (25-11-2026): voorbereid, niet getraind.** Er bestaat nog geen Dunky-model. In deze map staan de
+trainingsvoorbeelden en een trainingsscript. Het script is geschreven maar **nog nooit op een GPU gedraaid**.
+
+Dunky wordt een bestaand open model (`Qwen/Qwen2.5-1.5B-Instruct`, licentie Apache-2.0) dat we bijtrainen
+met een kleine adapter (QLoRA). Geen eigen basismodel, geen eigen architectuur.
+
+## Waarom deze twee doelen
+
+Uit de meting (`docs/metingen/`) met het basismodel van 1,5B:
+
+| Soort taak | Basismodel 1,5B |
+|---|---|
+| Het juiste gereedschap kiezen | 3 van 30 |
+| Geen regel: niets verzinnen | 0 van 6 (3 van 6 met de vaste nacontrole) |
+| Een meegegeven regel gebruiken | 4 van 4 |
+| Productbeschrijving | 20 van 20 |
+| Klantbericht doorsturen | 11 van 15 |
+
+Daar zit dus de winst: gereedschap kiezen, en eerlijk zeggen dat er geen regel is.
+
+## Wat er in deze map staat
+
+| Bestand | Wat |
+|---|---|
+| `instructies.json` | De instructies die een model krijgt. Geschreven door de kern zelf; een test houdt het gelijk aan de code |
+| `maak_trainingsdata.py` | Maakt de voorbeelden (altijd dezelfde uitkomst) en controleert dat er niets uit de meting in zit |
+| `data/train.jsonl` | 448 voorbeelden om op te trainen |
+| `data/validatie.jsonl` | 73 voorbeelden met andere zinsvormen, om tijdens het trainen op te letten |
+| `train_dunky.py` | Het trainingsscript (QLoRA) |
+| `test_dunky.py` | Controle van de gegevens en van de proefstand van het script |
+
+## Eerlijk over de voorbeelden
+
+- Ze zijn **met sjablonen gemaakt door Claude**. Het zijn geen echte opdrachten van gebruikers. Er zit dus geen
+  privégegeven in, maar ze zijn minder gevarieerd dan echt werk.
+- De meting is ook door Claude opgesteld. De zinnen overlappen niet (dat controleert het script), maar de
+  **stijl lijkt op elkaar**. Een hogere score na het trainen kan daardoor gunstiger uitvallen dan bij echte
+  opdrachten. Echte opdrachten (via de Leerbank, met toestemming) zijn daarom de volgende stap.
+- Er zijn weinig voorbeelden van "geen regel" (20). Dat is te mager om veel van te verwachten.
+- Er zijn geen voorbeelden van productbeschrijvingen of doorsturen. Het bijtrainen kan die taken slechter
+  maken; dat moet de meting na afloop laten zien.
+- De platforms en regels in de voorbeelden zijn verzonnen (Marktkade, Koopstraat, …), met opzet.
+
+## Trainen (als de founder een gratis GPU-account heeft)
+
+Dit kost niets, maar vraagt een account op naam van de founder (Kaggle of Google Colab).
+
+1. Maak een gratis account op kaggle.com en bevestig je telefoonnummer (nodig voor de GPU).
+2. Maak een nieuw notebook, zet rechts bij **Accelerator** de GPU aan (T4) en internet aan.
+3. Zet deze map (`tools/dunky/`) in het notebook.
+4. Draai in een cel:
+   ```
+   !pip install --upgrade transformers accelerate bitsandbytes peft
+   !python3 train_dunky.py --proef
+   !python3 train_dunky.py
+   ```
+5. Bewaar de map `dunky-v0.1-adapter/` (met `trainingsverslag.json`).
+
+Geen sleutels nodig: het basismodel is openbaar. Zet nooit een sleutel in het notebook.
+
+**Verwacht bij de eerste run kleine fouten.** Het script volgt de officiële documentatie van 25-11-2026, maar is
+niet gedraaid. Niet gecontroleerd: het samenvoegen (`--samenvoegen`) en het rekentype op een T4.
+
+## Uitbrengen: alleen als Dunky beter is dan het basismodel
+
+Een lager verlies tijdens het trainen bewijst niets. De regel:
+
+1. Meet het **basismodel** en **Dunky** op dezelfde takenset, dezelfde computer, dezelfde instellingen:
+   ```
+   ARNET_METING_MODELLEN=qwen2.5:1.5b,dunky:v0.1 cargo test --test arnet_meting -- --ignored --nocapture
+   ```
+2. Dunky mag alleen uit als hij **beter** scoort op gereedschap kiezen en op de regel-taken, en **niet slechter**
+   op productbeschrijving en doorsturen.
+3. Leg beide uitkomsten vast in `docs/metingen/` en in `docs/ARNET_MODELS_PROGRESS.md`. Is Dunky niet beter, dan
+   wordt hij niet uitgebracht en schrijven we op waarom.
+
+## Dunky in Ollama krijgen (niet gecontroleerd)
+
+De documentatie van Ollama (docs.ollama.com/import, gelezen op 25-11-2026) beschrijft het inlezen van een
+volledig model: een bestand `Modelfile` met `FROM /pad/naar/de/map` en daarna `ollama create dunky:v0.1`.
+Over een losse adapter zegt die pagina niets. De route is daarom: eerst `python3 train_dunky.py --samenvoegen`,
+dan de samengevoegde map inlezen. Of Ollama dit model zo kan inlezen is **niet gecontroleerd**; lukt het niet,
+dan is omzetten naar GGUF met llama.cpp de andere weg (ook niet gecontroleerd).
+
+## De gegevens opnieuw maken of controleren
+
+```
+python3 tools/dunky/maak_trainingsdata.py              # opnieuw maken
+python3 tools/dunky/maak_trainingsdata.py --controleer # controleren
+python3 tools/dunky/test_dunky.py                      # alle controles
+```

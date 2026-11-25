@@ -124,6 +124,8 @@ qwen2.5:7b (anders gestelde vraag: 66). Rapport met logboek per vraag: `reports/
   meegegeven, wordt tegengehouden. Gemeten: 1,5B van 0 naar 3 van 6 goed. Verzonnen beweringen zonder getal blijven over.
 - Regelvragen naar het grootste lokale model (B294): bij Ollama-model "auto" krijgt een vraag over regels die veranderen
   de rol groot. Echte proef in de cloud: de route klopt, maar het 1,5B-model verzon alsnog een antwoord zonder getal.
+- Fase 6, voorbereiding (B295): trainingsvoorbeelden (448 + 73) en een trainingsscript voor Dunky v0.1 in `tools/dunky/`.
+  **Er is niets getraind**; het script is nooit op een GPU gedraaid. Trainen wacht op een gratis GPU-account van de founder.
 
 ## Universal Agent Workspace: sessies (B263) (23-11)
 
