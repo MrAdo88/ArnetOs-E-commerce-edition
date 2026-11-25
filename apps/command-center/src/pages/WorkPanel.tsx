@@ -26,7 +26,27 @@ const KIND: Record<string, string> = {
   delegatie: "Delegatie",
   teambord: "Teambord",
   herverdeeld: "Opnieuw toegewezen",
+  model: "AI-model",
 };
+
+function formatDuration(ms?: number): string | null {
+  if (!ms || ms <= 0) return null;
+  if (ms < 1000) return `${ms} ms`;
+  if (ms < 60_000) return `${(ms / 1000).toFixed(1).replace(".", ",")} s`;
+  const mins = Math.floor(ms / 60_000);
+  const secs = Math.round((ms % 60_000) / 1000);
+  return `${mins}m ${secs}s`;
+}
+
+function formatWorkCost(w: WorkItem): string | null {
+  const tokens = (w.input_tokens ?? 0) + (w.output_tokens ?? 0);
+  if (w.cost_millicents === 0) return "€ 0,00 (lokaal)";
+  if (typeof w.cost_millicents === "number" && w.cost_millicents > 0) {
+    return `€ ${(w.cost_millicents / 100_000).toFixed(4).replace(".", ",")}`;
+  }
+  if (tokens > 0 && w.cost_millicents === null) return "kosten onbekend";
+  return null;
+}
 
 /** Teambord (B111): wat de agents van deze opdracht met elkaar delen. Alleen zichtbaar als er iets op staat. */
 export function Board({ rootId }: { rootId: number }) {
@@ -209,6 +229,8 @@ export function WorkPanel({ agents }: { agents: Agent[] }) {
                   <span className={`badge ${STATE[w.state].tone}`}>{STATE[w.state].label}</span>
                   <div className="card-note">
                     stap {w.steps_used} · poging {w.attempts + 1}/{w.max_attempts}
+                    {formatDuration(w.duration_ms) && ` · ${formatDuration(w.duration_ms)}`}
+                    {formatWorkCost(w) && ` · ${formatWorkCost(w)}`}
                   </div>
                 </td>
                 <td>

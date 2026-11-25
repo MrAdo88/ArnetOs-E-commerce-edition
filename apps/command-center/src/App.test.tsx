@@ -475,7 +475,9 @@ describe("Command Center", () => {
     nav("AI Connect");
     card = within(await screen.findByRole("region", { name: "Verbruik per model" }));
     const qwen = (await card.findByText("qwen2.5:7b")).closest("tr") as HTMLElement;
+    expect(card.getByText("Snelheid (P50)")).toBeTruthy();
     expect(qwen.textContent).toContain("40 + 20");
+    expect(qwen.textContent).toContain("5 ms");
     expect(qwen.textContent).toContain("gratis");
     const gpt = card.getByText("gpt-x").closest("tr") as HTMLElement;
     expect(gpt.textContent).toContain("onbekend");
@@ -2309,6 +2311,27 @@ describe("Command Center", () => {
     expect((await backend.voiceStatus()).voices.some((v) => v.id === "custom-british" && v.installed)).toBe(true);
   });
 
+  it("Voice Studio: Parakeet TDT v3 en Supertonic 3 installeren en kiezen uit de keuzelijsten", async () => {
+    const backend = createMockBackend();
+    render(<App backend={backend} />);
+    await screen.findByText("Systeemstatus");
+    nav("Voice Studio");
+    const box = within(await screen.findByRole("group", { name: "Snelheid van gesprekken" }));
+    // Parakeet TDT v3 en Supertonic 3 direct downloaden vanuit Voice Studio (zonder Piper nodig).
+    fireEvent.click(box.getByRole("button", { name: /Parakeet TDT v3 downloaden/ }));
+    await waitFor(async () => expect((await backend.voiceStatus()).stt_models.find((m) => m.id === "parakeet")?.installed).toBe(true));
+    fireEvent.click(box.getByRole("button", { name: /Supertonic 3 downloaden/ }));
+    await waitFor(async () => expect((await backend.voiceStatus()).voices.find((v) => v.id === "supertonic-f1")?.installed).toBe(true));
+    expect((await backend.voiceStatus()).tts_ready).toBe(true);
+    // Kiezen uit de keuzelijst voor spraakherkenning én de keuzelijst voor lokale stem.
+    const sttSelect = box.getByLabelText("Taalmodel voor spraak") as HTMLSelectElement;
+    fireEvent.change(sttSelect, { target: { value: "parakeet" } });
+    await waitFor(async () => expect((await backend.getSettings()).voice_stt_model).toBe("parakeet"));
+    const voiceSelect = box.getByLabelText("Lokale stem kiezen") as HTMLSelectElement;
+    fireEvent.change(voiceSelect, { target: { value: "supertonic-m1" } });
+    await waitFor(async () => expect((await backend.weergaveGet()).voice_id).toBe("supertonic-m1"));
+  });
+
   it("Rechterbalk: rode teller telt wachtende goedkeuringen en nieuw klaar werk (B82)", () => {
     const w = (id: number, agent: string, state: string, updated: string) => ({ id, agent_id: agent, parent_id: null, state, updated_at: updated }) as unknown as WorkItem;
     const ap = [{ agent_id: "facturatie", status: "wacht" }, { agent_id: "facturatie", status: "goedgekeurd" }] as unknown as Approval[];
@@ -2492,6 +2515,36 @@ describe("Command Center", () => {
     fireEvent.click(await screen.findByRole("button", { name: "Annuleren" }));
     expect(await screen.findByText(/Werkstroom #2 geannuleerd/)).toBeTruthy();
     expect((await backend.workList()).find((w) => w.id === 2)?.state).toBe("CANCELLED");
+  });
+
+  it("Werkstromen (B247/B248): toont gemeten duur, eerlijke kosten en AI-model stap", async () => {
+    const base = createMockBackend();
+    const seeded = await base.workCreate({ agent_id: "ceo", title: "Lokale analyse", description: "Check cijfers", required_outputs: "", acceptance_criteria: "", priority: 2 });
+    const seeded2 = await base.workCreate({ agent_id: "marketing", title: "Ongeprijsde cloudtaak", description: "Schrijf voorstel", required_outputs: "", acceptance_criteria: "", priority: 2 });
+    const backend = {
+      ...base,
+      workList: async () => [
+        { ...seeded, state: "COMPLETED" as const, steps_used: 2, duration_ms: 420, input_tokens: 120, output_tokens: 45, cost_millicents: 0, result: "Klaar." },
+        { ...seeded2, state: "COMPLETED" as const, steps_used: 1, duration_ms: 1500, input_tokens: 200, output_tokens: 80, cost_millicents: null, result: "Concept klaar." },
+      ],
+      workSteps: async (id: number) =>
+        id === seeded.id
+          ? [{ id: 1, seq: 1, kind: "model", tool: "ollama/qwen2.5:7b", input: "", output: "Gekozen lokaal model", ok: true, at: "2026-11-22T10:00:00Z" }]
+          : [],
+    };
+    render(<App backend={backend} />);
+    await screen.findByText("Systeemstatus");
+    nav("Agents");
+    const row1 = (await screen.findByRole("button", { name: "Lokale analyse" })).closest("tr") as HTMLElement;
+    expect(row1.textContent).toContain("420 ms");
+    expect(row1.textContent).toContain("€ 0,00 (lokaal)");
+    const row2 = screen.getByRole("button", { name: "Ongeprijsde cloudtaak" }).closest("tr") as HTMLElement;
+    expect(row2.textContent).toContain("1,5 s");
+    expect(row2.textContent).toContain("kosten onbekend");
+    expect(row2.textContent).not.toContain("€ 0,00");
+    fireEvent.click(screen.getByRole("button", { name: "Lokale analyse" }));
+    expect(await screen.findByText("AI-model")).toBeTruthy();
+    expect(screen.getByText("ollama/qwen2.5:7b")).toBeTruthy();
   });
 
   it("Teambord (B111): gedeelde notities en gecontroleerde deelresultaten bij een werkstroom", async () => {
@@ -4048,6 +4101,19 @@ describe("Task Commander, skills en werkstromen (B164)", () => {
     expect(root.depends_on).toEqual([plan.id]);
     expect(plan.depends_on).toEqual([info.id]);
     expect(info.state).toBe("QUEUED");
+  }, 20000);
+
+  it("B245: Task Commander gebruikt de gedeelde wegwijzer zonder AI en respecteert de noodstop", async () => {
+    const backend = createMockBackend();
+    render(<App backend={backend} />);
+    await screen.findByRole("navigation", { name: "Hoofdmenu" });
+    nav("Task Commander");
+    const page = within(await screen.findByRole("region", { name: "Task Commander" }));
+    fireEvent.change(page.getByRole("textbox", { name: "Opdracht in gewone taal" }), { target: { value: "Wie doet wat in mijn team?" } });
+    fireEvent.click(page.getByRole("button", { name: "Plan voorstellen (AI)" }));
+    expect((await page.findByRole("status")).textContent).toMatch(/Marketing/);
+    await backend.setEmergencyStop(true, "test");
+    await expect(backend.commanderPropose("Wie doet wat in mijn team?")).rejects.toMatch(/Noodstop/);
   }, 20000);
 
   it("ongeldig plan wordt geweigerd; skill met velden en ingebouwde werkstroom starten", async () => {

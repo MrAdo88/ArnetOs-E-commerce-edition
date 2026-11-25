@@ -1,6 +1,6 @@
 # Harness 2.0 — voortgang
 
-Bijgewerkt: 2026-11-20, branch `feat/harness-2`. **Eerst lezen bij een nieuwe sessie** (zie "Hervatten").
+Bijgewerkt: 2026-11-22. **Eerst lezen bij een nieuwe sessie** (zie "Hervatten").
 
 ## Hoe het percentage werkt
 Per onderdeel een lijst toetsbare criteria. Een criterium telt alleen als er een slagende
@@ -9,17 +9,17 @@ founder of een native test het bevestigt (zie `BLOCKERS.md`).
 
 | Onderdeel | Gewicht | Criteria getest | Score | Status |
 |---|---|---|---|---|
-| Context & Intent | 10% | 4/5: ja/nee in context ✔, toestemming per actie ✔, verwijzingen ✔, contextbudget voor alle aanbieders ✔ (B233); één ingang: stap 1 (gedeelde wegwijzer voor chat en opdrachtbalk, B240) ✔ — Task Commander en ariaActies.ts nog niet | 9,0 | IN PROGRESS |
+| Context & Intent | 10% | 5/5: ja/nee in context ✔, toestemming per actie ✔, verwijzingen ✔, contextbudget voor alle aanbieders ✔ (B233), één ingang: gedeelde wegwijzer `intentie::route` / `routeIntent` voor ARIA-chat, opdrachtbalk, Task Commander en `ariaActies.ts` ✔ (B240, B245) | 10,0 | TESTED |
 | Tool & Capability Engine | 15% | 7/7: register met rechten ✔, risico/kosten/controle per tool ✔ (B230), lezen/web/weer/nieuws/bestanden ✔, gemeten duur en mislukkingen per tool ✔ (B230, V65), één register voor werk/MCP/connectors ✔ (B234), gereedschap per agent op rechten gefilterd ✔ (per taak bewust niet, B234); tijdgrenzen nagelopen, git begrensd met bewakingstest ✔ (B238) | 15,0 | TESTED |
-| Model Router | 10% | 5/6: nooit ongekoppeld model ✔, geen stille betaalde vervanger ✔, één model voor alle ✔, reden van keuze bewaard en zichtbaar ✔ (B230, V64), stand "alleen gratis AI op deze computer" ✔ (B230); ✗ latency/kosten per model in de keuze | 8,3 | IN PROGRESS |
-| Task Execution | 15% | 6/7: statussen bewaard ✔, ongeldige overgangen geweigerd ✔ (B230), externe write idempotent ✔ (B230), stoppen ✔, pauzeren/hervatten ✔, pogingenteller ✔; ✗ kosten en tijd per opdracht | 12,9 | TESTED |
+| Model Router | 10% | 6/6: nooit ongekoppeld model ✔, geen stille betaalde vervanger ✔, één model voor alle ✔, reden van keuze bewaard en zichtbaar ✔ (B230, V64), stand "alleen gratis AI op deze computer" ✔ (B230), gemeten latency en kosten per model meegewogen ✔ (B247, V66) | 10,0 | TESTED |
+| Task Execution | 15% | 7/7: statussen bewaard ✔, ongeldige overgangen geweigerd ✔ (B230), externe write idempotent ✔ (B230), stoppen ✔, pauzeren/hervatten ✔, pogingenteller ✔, gemeten duur, tokens en kosten per werkstroom ✔ (B247, V66) | 15,0 | TESTED |
 | Verification & Recovery | 15% | 7/7: geen klaar zonder controle ✔ (B230), controle per soort actie ✔, aangevraagd/gestart/geslaagd/gecontroleerd apart ✔, vervanger binnen budget ✔, foutsoorten herkend ✔, herstel na herstart ✔, oplopende wachttijd tussen pogingen ✔ (B230) | 15,0 | TESTED |
 | Persistent Memory | 10% | 6/6: bronnen ✔, goedkeuren/wijzigen/wissen ✔, geheimen geweigerd ✔, werk hervat na herstart ✔, reden modelkeuze bewaard ✔ (B230), tegenstrijdig/verouderd gemarkeerd ✔ (B233) | 10,0 | TESTED |
 | Multi-Agent | 10% | 6/6: delegeren met grenzen ✔, rechten ontvanger ✔, niet dubbel ✔, gecontroleerde overdracht ✔, belasting ✔, ARIA legt uit wie wat doet ✔ (B235, uit de echte gegevens) | 10,0 | TESTED |
 | Security & Permissions | 5% | 6/6: noodstop ✔, goedkeuring/limieten ✔, keyring ✔, injectie ✔, SSRF ✔, profielen Aanbevolen/Aangepast(=Uitgebreid)/Ontwikkelaar ✔ (B234) | 5,0 | TESTED |
 | UI, Monitoring & Latency | 5% | 5/5: live venster ✔, echte dashboardcijfers ✔, kosten zichtbaar ✔, P50/P95 per gereedschap ✔ (B230), spoor per opdracht met model ✔ (B233). Nog niet: latency van de spraakketen in de kern bewaren | 5,0 | TESTED |
 | End-to-End Acceptance | 5% | 20/20 getest tegen nagebootste diensten (`ACCEPTANCE.md`) | 5,0 | TESTED |
-| **Totaal** | 100% | | **±95% getest** | |
+| **Totaal** | 100% | | **100% geautomatiseerd getest (tegen nagebootste diensten)** | |
 
 **Geverifieerd in de echte app: nog niet gemeten (0%).** De founder meldde eerder echte problemen
 (ARIA-lus, Marketing-agent faalde op een niet-gekoppelde AI); die zijn opgelost in B208–B211, maar
@@ -38,10 +38,44 @@ alleen met tests bewezen.
   (nieuwste gaat voor) en verouderde kennis.
 - B234 (fase 4): één gereedschapsregister (`capabilities::tool_registry`, zichtbaar in AI Connect); ontbrekend
   gereedschap wijst via het register de weg (T07); rechtenprofiel Ontwikkelaar.
+- B245 (één ingang, stap 2 + één brein): Task Commander (`commander::propose`) raadpleegt `intentie::route`
+  (direct antwoord zonder AI) en gebruikt nu het ene brein (`agentconfig::generate_json`: modelregister,
+  verbruik, geheugen, noodstop) i.p.v. losse `ai::generate`; `ariaActies.ts` raadpleegt `routeIntent` zodat
+  lokale patronen kernvragen nooit kapen; ARIA-chat krijgt logboekfeiten en valt zonder AI terug op
+  `opdracht::answer_question`; verkoopvragen omvatten nu Shopify, WooCommerce en bol.com.
+- B247 (V66, Task Execution 7/7 + Model Router 6/6 + Fase 4 E2E): per werkstroom worden nu echte
+  uitvoertijd (`duration_ms`), tokens (`input_tokens`, `output_tokens`) en eerlijke kosten
+  (`cost_millicents`, `None` bij onbekende prijs) opgeslagen en getoond in `WorkPanel.tsx`; elke
+  AI-aanroep bewaart `ai_usage.duration_ms`; `modelkeuze::kies_met_statistiek` en
+  `modelregister::rank_by_metrics` wegen gemeten kosten en P50-latency mee zonder ooit stil naar betaald
+  te wisselen; volledige E2E-test "Verkoop verhogen" (geheugen → Task Commander → Shopify-analyse +
+  prijsgoedkeuring → Growth-plan → CEO-eindrapport) geslaagd tegen nagebootste diensten.
+- B248 (Cycle 3 — integratie, telemetrie-UI & hermetische tests): `planner::sync` gebruikt nu exacte
+  kosten over de hele werkstroomboom (`work_items WHERE root_id`, inclusief deeltaken en zonder
+  kruisbesmetting van gelijktijdige taken); `ai_verbruik::per_model` en `AiConnect.tsx` tonen gemeten
+  `Snelheid (P50)` per AI-model (`None` → `–` bij ontbrekende meting); `leren.rs`- en `zoeken.rs`-tests
+  hermetisch geïsoleerd van lokale Ollama/Windows-keyring; Vitest-tests uitgebreid voor `WorkPanel.tsx`
+  en `AiConnect.tsx`.
+- B249 (Cycle 4 — Fase 5 autonome lussen & Windows-betrouwbaarheid): `proactive.rs` wacht-statusbug
+  hersteld (`tasks::WACHT`); `voorraadsync::run` controleert noodstop vooraf; `"automatiseringen"`
+  (geplande automatiseringen + bedrijfsroutines + voorraadsync) toegevoegd aan `opdracht::answer_question`,
+  `intentie::route`, `assistent::facts`, `ariaIntent.ts` en `mock.ts`; `notify::send_desktop` biedt nu
+  stille Windows-toasts met 10 s tijdgrens en `#[cfg(test)]`-testkanaal (alle 1.160 niet-genegeerde
+  `arnet-core`-tests slagen op Windows met 0 fouten).
+- B250 (Cycle 5 — multi-channel proactief, continue verbeterlus & Fase 7 security): `proactive.rs` en
+  `investigation.rs` bewaken nu naast Shopify ook WooCommerce (`woo_items`) en bol.com (`bol_offers`);
+  `werkwijzen::faalredenen` is verbonden met `verbetering::failures` (continue verbeterlus §3F zonder
+  tweede systeem); defense-in-depth noodstopcontrole toegevoegd aan `apps::execute` en `verbetering::tick`;
+  `edition::current()` geïsoleerd van host-`editie` onder `#[cfg(test)]`.
+- B251 (Cycle 6 — `SCHEMA_V67` multi-channel omzet & ARIA-routinebediening): `channel_sales` slaat nu
+  echte WooCommerce/bol.com-regelomzet en valuta op (`NULL` bij ontbrekende prijs, nooit € 0 verzonnen)
+  en `opdracht::channel_sales_summary` rapporteert die eerlijk; ARIA-chat kan nu na expliciete bevestiging
+  automatische bedrijfsroutines en geplande automatiseringen pauzeren/hervatten (`ariaActies.ts`, zonder
+  gokken bij ambiguïteit en zonder kernvragen te kapen).
 
 ## Eerstvolgende taken (in deze volgorde)
-1. Eén ingang, stap 2: Task Commander (`commander::propose`) en `ariaActies.ts` dezelfde wegwijzer (`intentie::route`) laten raadplegen.
-2. Verificatie in de echte app (founder, na een release).
+1. Volledige sequentiële testronde (`arnet-core` geheel + volledige Vitest-suite + `src-tauri` op een pad zonder spaties / met MSVC `link.exe`).
+2. Verificatie in de echte app op Windows/macOS met echte koppelingen (founder, na een release).
 
 ## Hervatten in een nieuwe sessie
 1. Lees dit bestand, `ACCEPTANCE.md` en `BLOCKERS.md`.

@@ -14,6 +14,7 @@ import { buildShellLines } from "./liveShell";
 import { buildRegistry } from "./softwareRegister";
 import { buildOverview } from "./voiceLibrary";
 import { buildDevActivity } from "./devActivity";
+import { routeIntent } from "./ariaIntent";
 import { builtinWorkflows, checkValues, describeWorkflow, fillPlan, fillText, planFields, planOrder, planTexts, validatePlan } from "./commander";
 import {
   invoiceTotals,
@@ -1491,7 +1492,7 @@ export function createMockBackend(
     profile_version: 1,
   }));
   const platforms: Platform[] = [{ platform: "meta_ads", label: "Meta Ads", hard_limit_cents: null, spent_today_cents: 0 }];
-  const demoAiUsage: { agent: string; provider: string; model: string; input: number; output: number; cost: number | null }[] = [];
+  const demoAiUsage: { agent: string; provider: string; model: string; input: number; output: number; cost: number | null; duration_ms?: number | null }[] = [];
   const workItems: WorkItem[] = [];
   // Planner (demo, B89): rekent in de lokale tijd van de browser; de echte kern gebruikt de tijdzone.
   const automations: Automation[] = [];
@@ -2665,22 +2666,32 @@ export function createMockBackend(
       return { status: "verstuurd", field: "", form, message: "Het formulier is verstuurd. Of de website het goed ontving, zie je op de pagina zelf; ARIA kan dat niet controleren.", fields: [] };
     },
     async aiUsageByModel(periode) {
-      // Zelfde regels als ai_verbruik.rs (B148): onbekende prijs = null, nooit 0; geen gebruik = lege lijst.
+      // Zelfde regels als ai_verbruik.rs (B148/B248): onbekende prijs = null, nooit 0; geen gebruik = lege lijst; p50_ms uit echte metingen.
       if (periode !== "vandaag" && periode !== "maand") throw `Onbekende periode: ${periode} (kies vandaag of maand)`;
-      const groups = new Map<string, AiModelUsage & { agentSet: Set<string>; known: number }>();
+      const groups = new Map<string, AiModelUsage & { agentSet: Set<string>; known: number; durations: number[] }>();
       for (const u of demoAiUsage) {
         const key = `${u.provider}/${u.model}`;
-        const g = groups.get(key) ?? { provider: u.provider, model: u.model, aanroepen: 0, input_tokens: 0, output_tokens: 0, kosten_millicents: 0, onbekende_kosten: 0, agents: 0, gemiddeld_tokens: 0, agentSet: new Set<string>(), known: 0 };
+        const g = groups.get(key) ?? { provider: u.provider, model: u.model, aanroepen: 0, input_tokens: 0, output_tokens: 0, kosten_millicents: 0, onbekende_kosten: 0, agents: 0, gemiddeld_tokens: 0, p50_ms: null, agentSet: new Set<string>(), known: 0, durations: [] };
         g.aanroepen += 1;
         g.input_tokens += u.input;
         g.output_tokens += u.output;
         if (u.cost === null) g.onbekende_kosten += 1;
         else g.known += u.cost;
+        if (typeof u.duration_ms === "number" && u.duration_ms > 0) g.durations.push(u.duration_ms);
         g.agentSet.add(u.agent);
         groups.set(key, g);
       }
       return [...groups.values()]
-        .map(({ agentSet, known, ...g }) => ({ ...g, agents: agentSet.size, kosten_millicents: g.onbekende_kosten > 0 ? null : known, gemiddeld_tokens: Math.floor((g.input_tokens + g.output_tokens) / g.aanroepen) }))
+        .map(({ agentSet, known, durations, ...g }) => {
+          durations.sort((a, b) => a - b);
+          return {
+            ...g,
+            agents: agentSet.size,
+            kosten_millicents: g.onbekende_kosten > 0 ? null : known,
+            gemiddeld_tokens: Math.floor((g.input_tokens + g.output_tokens) / g.aanroepen),
+            p50_ms: durations.length > 0 ? durations[Math.floor(durations.length / 2)] : null,
+          };
+        })
         .sort((a, b) => b.input_tokens + b.output_tokens - (a.input_tokens + a.output_tokens));
     },
     async licenses() {
@@ -4128,7 +4139,7 @@ export function createMockBackend(
       st.calls += 1;
       st.tokens += 30;
       const provider = config.model.primary.provider === "standaard" ? settings.ai_provider : config.model.primary.provider;
-      demoAiUsage.push({ agent: agentId, provider, model: config.model.primary.model || "standaard", input: 20, output: 10, cost: provider === "ollama" ? 0 : null });
+      demoAiUsage.push({ agent: agentId, provider, model: config.model.primary.model || "standaard", input: 20, output: 10, cost: provider === "ollama" ? 0 : null, duration_ms: 5 });
       append("Agent getest", `${agents.find((a) => a.id === agentId)?.name ?? agentId} met ${provider}`);
       return { text: `Testantwoord (demo) op: ${prompt.trim()}`, provider, model: config.model.primary.model || "standaard", input_tokens: 20, output_tokens: 10, millis: 5, cost_cents: null };
     },
@@ -4392,12 +4403,24 @@ export function createMockBackend(
       append("Connectorrecht gewijzigd", `${c.name}/${tool}: ${permission}`);
       return { ...c, tools: c.tools.map((x) => ({ ...x })) };
     },
-    // Task Commander (B164): zelfde regels als commander.rs. Demo: geen echte AI, dus geen voorstel.
+    // Task Commander (B164/B245): zelfde regels als commander.rs (noodstop + gedeelde wegwijzer vóór de AI).
     async commanderPropose(text) {
+      if (stop.active) throw "Noodstop actief: Task Commander is gepauzeerd";
       if (!text.trim()) throw "Beschrijf wat er moet gebeuren (max. 2.000 tekens)";
+      const routed = routeIntent(text);
+      if (routed.kind === "wie_doet_wat") {
+        const team = (await api.listAgents()).filter((a) => a.id !== "ceo");
+        const lines = team.map((a) => `- ${a.name}: ${a.role}`);
+        return { answer: `Dit zijn je agents:\n${lines.join("\n")}` };
+      }
+      if (routed.kind === "data_vraag") {
+        const prop = await api.commandInterpret(text);
+        return { answer: prop.summary };
+      }
       throw "Demo: er is geen AI gekoppeld, dus geen voorstel. Stel het plan zelf samen.";
     },
     async commanderStart(plan) {
+      if (stop.active) throw "Noodstop actief: Task Commander is gepauzeerd";
       const team = await api.listAgents();
       const p = validatePlan(plan, team.map((a) => a.id));
       const names = Object.fromEntries(team.map((a) => [a.id, a.name]));
@@ -7074,6 +7097,12 @@ export function createMockBackend(
         } else if (lower.includes("goedkeur") || lower.includes("wacht")) {
           const open = approvals.filter((a) => a.status === "wacht");
           summary = open.length ? `${open.length} wacht(en) op je goedkeuring: ${open.map((a) => a.title).join("; ")}. Beslis bij Goedkeuringen.` : "Er wacht niets op je goedkeuring.";
+        } else if (lower.includes("automatiser") || lower.includes("automation") || lower.includes("routine") || lower.includes("voorraadsync")) {
+          const active = automations.filter((a) => a.status === "actief").length;
+          const paused = automations.filter((a) => a.status === "gepauzeerd").length;
+          summary = automations.length
+            ? `${automations.length} automatisering(en) (${active} actief, ${paused} gepauzeerd): ${automations.slice(0, 5).map((a) => `${a.title} (${a.status})`).join("; ")}.`
+            : "Geen geplande automatiseringen ingesteld.";
         } else {
           throw "Over dat onderwerp kan ik nog geen vraag beantwoorden.";
         }

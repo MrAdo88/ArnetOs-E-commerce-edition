@@ -2043,6 +2043,11 @@ export interface WorkItem {
   created_by: string;
   created_at: string;
   updated_at: string;
+  /** B247 (Harness 2.0): gemeten totale uitvoertijd (ms), tokens en kosten (duizendsten van een cent; null = onbekend). */
+  duration_ms?: number;
+  input_tokens?: number;
+  output_tokens?: number;
+  cost_millicents?: number | null;
 }
 
 /** Werk dat te lang stil staat (B112). */
@@ -3525,7 +3530,7 @@ export interface MemoryCount {
   voorstellen: number;
 }
 
-/** B148: AI-verbruik per model; kosten null = onbekende prijs (nooit 0). */
+/** B148/B248: AI-verbruik per model; kosten null = onbekende prijs (nooit 0); p50_ms null = niet gemeten. */
 export interface AiModelUsage {
   provider: string;
   model: string;
@@ -3536,6 +3541,7 @@ export interface AiModelUsage {
   onbekende_kosten: number;
   agents: number;
   gemiddeld_tokens: number;
+  p50_ms?: number | null;
 }
 
 /** B144: licenties en vermeldingen van derden, ingebakken in het programma. */
@@ -3609,6 +3615,11 @@ export interface CommanderPlan {
   goal: string;
   coordinator: string;
   steps: CommanderStep[];
+}
+/** Uitkomst van commanderPropose (B245): óf een plan om aan te passen en starten, óf een direct antwoord zonder AI. */
+export interface CommanderProposal {
+  plan?: CommanderPlan | null;
+  answer?: string | null;
 }
 export interface CommanderStarted {
   root: WorkItem;
