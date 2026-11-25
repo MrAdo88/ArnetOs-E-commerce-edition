@@ -1,7 +1,7 @@
 # Dunky v0.1: voorbereiding van het bijtrainen
 
-**Stand (25-11-2026): Dunky v0.1 is getraind (op de processor) en in Ollama gemeten. Niet uitgebracht: veel beter op
-gereedschap en regels, maar iets slechter op productbeschrijvingen.** Uitkomst en
+**Stand (25-11-2026): Dunky v0.1 en v0.2 zijn getraind (op de processor) en in Ollama gemeten. Niet uitgebracht, geen van beide:
+veel beter op gereedschap, regels en doorsturen, maar iets slechter op productbeschrijvingen.** Uitkomst en
 uitleg: `docs/ARNET_MODELS_PROGRESS.md` (fase 6) en `docs/metingen/e-commerce-v4-dunky-v0.1-20261125.md`. De adapter
 staat in `modellen/dunky-v0.1-adapter/`; het trainingsverslag met controlegetallen in `trainingsverslag-v0.1.json`. De GPU-stand van
 het script (QLoRA) is **nog nooit op een GPU gedraaid**.
@@ -29,8 +29,8 @@ Daar zit dus de winst: gereedschap kiezen, en eerlijk zeggen dat er geen regel i
 |---|---|
 | `instructies.json` | De instructies die een model krijgt. Geschreven door de kern zelf; een test houdt het gelijk aan de code |
 | `maak_trainingsdata.py` | Maakt de voorbeelden (altijd dezelfde uitkomst) en controleert dat er niets uit de meting in zit |
-| `data/train.jsonl` | 585 voorbeelden om op te trainen |
-| `data/validatie.jsonl` | 93 voorbeelden met andere zinsvormen, om tijdens het trainen op te letten |
+| `data/train.jsonl` | 615 voorbeelden om op te trainen (sinds v0.2 met 30 productbeschrijvingen) |
+| `data/validatie.jsonl` | 99 voorbeelden met andere zinsvormen, om tijdens het trainen op te letten |
 | `train_dunky.py` | Het trainingsscript (QLoRA) |
 | `test_dunky.py` | Controle van de gegevens en van de proefstand van het script |
 
@@ -41,13 +41,14 @@ Daar zit dus de winst: gereedschap kiezen, en eerlijk zeggen dat er geen regel i
 - De meting is ook door Claude opgesteld. De zinnen overlappen niet (dat controleert het script), maar de
   **stijl lijkt op elkaar**. Een hogere score na het trainen kan daardoor gunstiger uitvallen dan bij echte
   opdrachten. Echte opdrachten (via de Leerbank, met toestemming) zijn daarom de volgende stap.
-- Verdeling van de 585 trainingsvoorbeelden: gereedschap kiezen 333, geen regel 106, regel gebruiken 72,
-  verlopen regel 24, doorsturen 50. De "geen regel"-vragen zijn uit onderdelen samengesteld (bijvoorbeeld
+- Verdeling van de 615 trainingsvoorbeelden: gereedschap kiezen 333, geen regel 106, regel gebruiken 72,
+  verlopen regel 24, doorsturen 50, productbeschrijving 30. De "geen regel"-vragen zijn uit onderdelen samengesteld (bijvoorbeeld
   "Welk btw-tarief geldt voor …" met twintig verschillende zaken); dat is veel van hetzelfde soort zin.
 - Doorsturen zit erbij (10 per keuze) om te voorkomen dat het bijtrainen die taak slechter maakt. Of dat
   genoeg is, moet de meting laten zien.
-- Er zijn geen voorbeelden van productbeschrijvingen. Het bijtrainen kan die taak slechter maken; ook dat moet
-  de meting na afloop laten zien.
+- Productbeschrijvingen (sinds v0.2): 30 met de hand geschreven, andere producten dan in de meting. Ze zijn te
+  kort gebleken (gemiddeld 17 woorden); v0.2 schreef daardoor te korte beschrijvingen.
+- Gereedschap is onevenwichtig: 123 voorbeelden voor publiceren, maar 12 voor bestsellers en 6 voor bijbestellen.
 - De platforms en regels in de voorbeelden zijn verzonnen (Marktkade, Koopstraat, …), met opzet.
 
 ## Trainen op de processor (zo is v0.1 gemaakt)

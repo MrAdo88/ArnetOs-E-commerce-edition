@@ -1,6 +1,6 @@
 # ARNET-modellen: voortgang
 
-**Eerst lezen bij elke sessie over de eigen modellen.** Bijgewerkt: 2026-11-25 (B265, B269, B270, B271, B276, B279, B292, B293, B294, B295, B298, B299).
+**Eerst lezen bij elke sessie over de eigen modellen.** Bijgewerkt: 2026-11-25 (B265, B269, B270, B271, B276, B279, B292, B293, B294, B295, B298, B299, B300).
 
 ## Wat het is (eerlijke definitie)
 
@@ -38,7 +38,7 @@ De rollen worden nu gevuld met **bestaande open modellen** die de gebruiker zelf
 | 3 | Elke opdracht vastleggen (doel, plan, gereedschap, rechten, uitkomst, controle), zonder geheimen of persoonsgegevens | ✅ gebouwd en getest (23-11, B270); nog niet in de echte app |
 | 4 | Metingen per vakgebied (100+ echte taken; werkt het én is het vakwerk) | 🔄 eerste stap gebouwd (23/24-11, B271): 65 zelf opgestelde taken voor e-commerce, meetfunctie, nulmeting. Open: beoordeling door de founder, uitbreiden naar 100+ echte taken, oordeel over vakwerk, andere vakgebieden |
 | 5 | Kennisbibliotheek voor feiten die veranderen (regels van platforms, advertenties, belasting) | ✅ mechanisme gebouwd en getest (24-11); startset van vier regels die als voorstel binnenkomt (B279). Niet in de echte app getest |
-| 6 | Dunky v0.1: basismodellen vergelijken, winnaar bijtrainen op gratis GPU, alleen uitbrengen als hij beter is | 🔄 v0.1 getraind en in Ollama gemeten (B299): veel beter op de doelen, iets slechter op beschrijvingen, dus **niet uitgebracht**. Volgende: v0.2 met voorbeelden van beschrijvingen |
+| 6 | Dunky v0.1: basismodellen vergelijken, winnaar bijtrainen op gratis GPU, alleen uitbrengen als hij beter is | 🔄 v0.1 en v0.2 getraind en in Ollama gemeten (B300): veel beter op gereedschap, regels en doorsturen, maar iets slechter op beschrijvingen. **Niet uitgebracht** |
 | 7 | The Mule en Dark Horse | open; pas na akkoord op budget |
 
 ## Fase 0: uitkomst van de audit (kort)
@@ -413,6 +413,37 @@ Volledig: `docs/metingen/e-commerce-v4-dunky-v0.1-ollama-20261125.md`.
 eigenschappen ("slimme" lamp, dimbaar "van 10% tot 100%"), en bij vijf beschrijvingen minder kenmerken genoemd. In de
 training zaten geen beschrijvingen. Dunky v0.1 wordt daarom **niet** uitgebracht; de regel is niet versoepeld.
 
+### Dunky v0.2 (B300)
+
+Toegevoegd aan de training: 36 met de hand geschreven productbeschrijvingen (30 om te trainen, 6 om op te letten),
+andere producten dan in de meting. Getraind zoals v0.1 (processor, 2 rondes, 112 minuten); verslag:
+`tools/dunky/trainingsverslag-v0.2.json`. Gemeten in Ollama, zelfde route en zelfde basismodel
+(`docs/metingen/e-commerce-v4-dunky-v0.2-ollama-20261125.md`).
+
+| Soort | Basismodel | v0.1 | v0.2 |
+|---|---|---|---|
+| Gereedschap kiezen (30) | 7 | 28 | 25 |
+| Regels (12) | 6 | 11 | **12** |
+| Doorsturen (15) | 11 | 12 | **15** |
+| Beschrijving: uitgevoerd (20) / kwaliteit | 20 / 0,89 | 19 / 0,88 | 19 / 0,85 |
+| **Alles (77)** | **44** | **70** | **71** |
+
+**Uitbrengregel weer niet gehaald.** Eén beschrijving is helemaal fout ("Een gele geurkaars … De inhoud is leeg"
+bij een vanillekaars van sojawas), en de beschrijvingen zijn nog korter geworden (gemiddeld 19 woorden).
+
+**Oorzaken (eigen fouten in de trainingsvoorbeelden)**
+- De voorbeeldbeschrijvingen waren te kort: gemiddeld 17 woorden, tegen 24 in de voorbeeldantwoorden van de meting
+  en 49 bij het basismodel. Dunky leerde kort schrijven en daarbij kenmerken weglaten.
+- Onevenwichtig gereedschap: 123 voorbeelden voor publiceren, 96 voor prijs en voorraad, maar 12 voor bestsellers en
+  6 voor bijbestellen. Dunky verwart nu "wat moet ik bijbestellen" met "wat verkocht het best".
+
+**Belangrijk voor de volgende versie:** de oorzaken hierboven zijn gevonden door naar de fouten in de meting te
+kijken. Blijven verbeteren op dezelfde 77 taken maakt de uitkomst steeds gunstiger dan de werkelijkheid. Een
+volgende versie moet daarom ook beoordeeld worden op een **aparte testset die niemand eerder heeft gezien**.
+
+Het getrainde deel van v0.2 staat niet in de repository (niet beter dan v0.1); het verslag wel, en de training is
+met dezelfde gegevens en hetzelfde startgetal opnieuw te maken.
+
 ## Hardware
 
 - Computer van de founder: 16 GB geheugen, 8 GB videogeheugen. Genoeg om modellen tot ±7–8 miljard parameters
@@ -429,9 +460,10 @@ training zaten geen beschrijvingen. Dunky v0.1 wordt daarom **niet** uitgebracht
 
 ## Volgende stap
 
-1. **Dunky v0.2:** voorbeelden van productbeschrijvingen toevoegen (andere producten dan in de meting, zonder
-   verzonnen eigenschappen), opnieuw trainen (±2 uur op de processor) en in Ollama meten tegen het basismodel.
-2. Als een versie de uitbrengregel haalt: het GGUF-bestand (1,6 GB, te groot voor de repository) ergens neerzetten
-   om te downloaden en Dunky aan de modelcatalogus van ARNET toevoegen. Dat is een release; apart akkoord van de founder.
-3. Echte opdrachten (Leerbank, met toestemming) als trainings- en meetvoorbeelden.
-4. Een oordeel over vakwerk toevoegen aan de meting (vooral beschrijvingen).
+1. **Aparte testset** maken die alleen bij de eindbeslissing wordt gebruikt (zelfde soorten taken, nieuwe producten en
+   zinnen), liefst met echte opdrachten of nagekeken door de founder.
+2. **Dunky v0.3:** langere voorbeeldbeschrijvingen (30 tot 50 woorden, alle kenmerken, niets erbij) en evenwichtig
+   gereedschap (evenveel voorbeelden per gereedschap). Opnieuw trainen en meten op de bestaande én de aparte testset.
+3. Als een versie de uitbrengregel op beide haalt: het GGUF-bestand ergens neerzetten om te downloaden en Dunky aan de
+   modelcatalogus van ARNET toevoegen. Dat is een release; apart akkoord van de founder.
+4. Echte opdrachten (Leerbank, met toestemming) als trainings- en meetvoorbeelden.
