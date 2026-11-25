@@ -1030,6 +1030,18 @@ pub fn list(conn: &Connection, limit: usize) -> Result<Vec<WorkItem>, String> {
     rows.collect::<Result<_, _>>().map_err(err)
 }
 
+/// Werk dat stilstaat tot de gebruiker zelf iets doet (B295): geblokkeerd met een reden die geen "wacht op
+/// ander werk" is, bijvoorbeeld een ontbrekende AI of koppeling, of een schrijfactie die nagekeken moet worden.
+/// Werk dat op een deelopdracht wacht, loopt vanzelf verder en hoort hier niet bij; werk dat op een
+/// goedkeuring wacht staat bij de goedkeuringen.
+pub fn needs_user(conn: &Connection, limit: usize) -> Result<Vec<WorkItem>, String> {
+    let mut stmt = conn
+        .prepare(&format!("SELECT {COLS} FROM work_items w JOIN agents a ON a.id = w.agent_id WHERE w.state = ?1 AND w.next_action NOT LIKE ?2 ORDER BY w.updated_at DESC, w.id DESC LIMIT ?3"))
+        .map_err(err)?;
+    let rows = stmt.query_map(params![BLOCKED, format!("{WAITING}%"), limit as i64], row).map_err(err)?;
+    rows.collect::<Result<_, _>>().map_err(err)
+}
+
 /// Eén regel voor het dagoverzicht (B126).
 #[derive(Clone, Debug, Serialize, PartialEq)]
 pub struct DayItem {
@@ -3236,6 +3248,26 @@ mod tests {
             .collect();
         let (url, _) = server(responses);
         Settings { ai_provider: "ollama".into(), ai_model: "test".into(), ollama_url: url, ..Settings::default() }
+    }
+
+    #[test]
+    fn b295_alleen_werk_dat_op_de_gebruiker_wacht_vraagt_om_een_handeling() {
+        let (_d, p, conn) = setup();
+        let ai = create(&conn, &p, &work("marketing", "Dagbriefing", "")).unwrap();
+        bump_attempt(&conn, &p, &ai, &format!("Geen sleutel. {}", crate::modelregister::NO_AI)).unwrap();
+        // Wacht op ander werk: loopt vanzelf verder, dus geen handeling van de gebruiker.
+        let wacht = create(&conn, &p, &work("marketing", "Wacht op deelopdracht", "")).unwrap();
+        set_state(&conn, &wacht, BLOCKED, &format!("{WAITING}#99")).unwrap();
+        // Gewoon in de rij of klaar: ook niet.
+        create(&conn, &p, &work("marketing", "In de rij", "")).unwrap();
+        let klaar = create(&conn, &p, &work("marketing", "Gestopt", "")).unwrap();
+        set_state(&conn, &klaar, CANCELLED, "gestopt").unwrap();
+        let nodig = needs_user(&conn, 10).unwrap();
+        assert_eq!(nodig.iter().map(|w| w.id).collect::<Vec<_>>(), vec![ai.id]);
+        assert!(nodig[0].next_action.starts_with("Ontbrekende AI"), "{}", nodig[0].next_action);
+        // Opgelost (weer in de rij): de handeling verdwijnt.
+        set_state(&conn, &get(&conn, ai.id).unwrap(), QUEUED, "opnieuw gestart").unwrap();
+        assert!(needs_user(&conn, 10).unwrap().is_empty());
     }
 
     #[test]

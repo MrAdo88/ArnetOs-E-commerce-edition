@@ -559,6 +559,8 @@ export interface Backend {
   setAgentLimits(agentId: string, autoLimitCents: number, hardLimitCents: number | null): Promise<Agent>;
   listPlatforms(): Promise<Platform[]>;
   workList(): Promise<WorkItem[]>;
+  /** Werk dat stilstaat tot de gebruiker zelf iets doet (B295): geblokkeerd, en niet omdat het op ander werk wacht. */
+  workNeedsUser(): Promise<WorkItem[]>;
   workSteps(id: number): Promise<WorkStep[]>;
   /** ARNET-modellen fase 3: werkverslag van één opdracht opslaan (afgeschermd, blijft op deze computer); geeft het pad. */
   workReportExport(id: number): Promise<string>;
@@ -1273,6 +1275,7 @@ export const tauriBackend: Backend = {
     invoke("set_agent_limits", { agentId, autoLimitCents, hardLimitCents }),
   listPlatforms: () => invoke("list_platforms"),
   workList: () => invoke("work_list"),
+  workNeedsUser: () => invoke("work_needs_user"),
   workSteps: (id) => invoke("work_steps", { id }),
   workReportExport: (id) => invoke("work_report_export", { id }),
   workTrainingExport: () => invoke("work_training_export"),

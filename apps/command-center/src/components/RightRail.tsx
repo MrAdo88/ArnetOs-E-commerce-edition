@@ -4,7 +4,7 @@ import { useApp } from "../App";
 import { errorText } from "../lib/api";
 import { usePolled } from "../lib/hooks";
 import { aiProvider } from "../lib/rules";
-import { formatDateTime } from "../lib/format";
+import { formatCents, formatDateTime } from "../lib/format";
 import type { Agent, Approval, WorkItem } from "../lib/types";
 import { AgentAvatar, agentState, currentWork, workProgress, type AgentState } from "./AgentAvatar";
 import { Chat } from "./Chat";
@@ -189,6 +189,108 @@ function AccessRequests({ approvals, onDecided }: { approvals: Approval[]; onDec
   );
 }
 
+/** Hoeveel goedkeuringen de melding in de balk tegelijk toont; de rest staat op de pagina Goedkeuringen. */
+const WAIT_SHOWN = 3;
+
+/**
+ * "Wacht op jou" (B295): een melding boven in de rechterkolom zodra een agent een goedkeuring vraagt of werk
+ * stilstaat tot de gebruiker zelf iets doet. Kiezen kan hier meteen (zelfde regels als de pagina Goedkeuringen:
+ * de kern bewaakt de limieten). De melding verdwijnt vanzelf zodra er niets meer openstaat.
+ * Toestemming voor de computer staat in het eigen kaartje erboven (B264) en wordt hier niet herhaald.
+ */
+function WaitingForYou({ approvals, onDecided }: { approvals: Approval[]; onDecided: () => void }) {
+  const { backend, navigate, stop, onChange } = useApp();
+  const todo = usePolled(useCallback(() => backend.workNeedsUser(), [backend]), 5000);
+  const [busy, setBusy] = useState<number | null>(null);
+  const [note, setNote] = useState<{ ok: boolean; text: string } | null>(null);
+  const asks = approvals.filter((a) => a.status === "wacht" && !isComputerRequest(a));
+  const acts = todo.data ?? [];
+  const open = asks.length + acts.length;
+  const decide = async (a: Approval, approve: boolean) => {
+    setBusy(a.id);
+    setNote(null);
+    try {
+      const result = await backend.decideApproval(a.id, approve);
+      setNote(
+        result.status === "geblokkeerd"
+          ? { ok: false, text: `Geblokkeerd: ${result.reason}` }
+          : { ok: true, text: approve ? `Goedgekeurd: ${a.title}` : `Afgewezen: ${a.title}. Er is niets veranderd.` },
+      );
+      onDecided();
+      onChange();
+    } catch (e) {
+      setNote({ ok: false, text: errorText(e) });
+    } finally {
+      setBusy(null);
+    }
+  };
+  // Niets meer open: de melding verdwijnt meteen. Alleen een fout (bijv. geblokkeerd door een harde limiet)
+  // blijft staan tot de gebruiker hem sluit, zodat die niet ongezien wegvalt.
+  if (open === 0 && (!note || note.ok)) return null;
+  return (
+    <section className="rail-wait" role="region" aria-label="Wacht op jou">
+      {open > 0 && (
+        <p className="rail-wait-head" aria-live="polite">
+          <Bell size={15} aria-hidden /> <b>Wacht op jou ({open})</b>
+        </p>
+      )}
+      {asks.length > 0 && stop?.active && <p className="muted small-text">De noodstop staat aan: wat je nu goedkeurt, wordt pas uitgevoerd als je de agents hervat.</p>}
+      {asks.slice(0, WAIT_SHOWN).map((a) => (
+        <div key={a.id} className="access-ask">
+          <p>
+            <b>{a.agent_name} vraagt je goedkeuring</b> {a.demo && <span className="badge demo">Voorbeeld (demo)</span>}
+          </p>
+          <p>{a.title}</p>
+          {a.amount_cents !== null && (
+            <p className="small-text">
+              {a.kind === "uitgave" ? "Uitgave" : "Bedrag"}: <strong>{formatCents(a.amount_cents)}</strong>
+              {a.platform_label && <> · {a.platform_label}</>}
+            </p>
+          )}
+          <p className="muted small-text pre-line">{a.detail}</p>
+          <div className="row">
+            <button className="btn primary small" disabled={busy !== null} onClick={() => void decide(a, true)} aria-label={`Goedkeuren: ${a.title}`}>
+              Goedkeuren
+            </button>
+            <button className="btn ghost small" disabled={busy !== null} onClick={() => void decide(a, false)} aria-label={`Afwijzen: ${a.title}`}>
+              Afwijzen
+            </button>
+          </div>
+        </div>
+      ))}
+      {asks.length > WAIT_SHOWN && (
+        <button className="cw-more" onClick={() => navigate("approvals")}>
+          Nog {asks.length - WAIT_SHOWN} goedkeuring(en): alle goedkeuringen
+        </button>
+      )}
+      {acts.map((w) => (
+        <div key={`w${w.id}`} className="access-ask">
+          <p>
+            <b>Jij moet iets doen voor {w.agent_name}</b>
+          </p>
+          <p>{w.title}</p>
+          <p className="muted small-text pre-line">{w.next_action}</p>
+          <div className="row">
+            <button className="btn ghost small" onClick={() => navigate("agents", "werkstromen")} aria-label={`Bekijken: ${w.title}`}>
+              Bekijken
+            </button>
+          </div>
+        </div>
+      ))}
+      {note && (
+        <p role="status" className={note.ok ? "ok-text small-text" : "error-text small-text"}>
+          {note.text}{" "}
+          {!note.ok && (
+            <button className="cw-more" onClick={() => setNote(null)}>
+              Sluiten
+            </button>
+          )}
+        </p>
+      )}
+    </section>
+  );
+}
+
 /**
  * Vaste ARIA-balk (B92, goedgekeurd ontwerp; vervangt de indeling van B82): tabbladen ARIA, Agents,
  * Team en Meldingen; ARIA met portret, stem, modellen en instellingen; drie rode KITT-balken op echt
@@ -308,11 +410,13 @@ export function RightRail({ onClose, drawer = false }: { onClose?: () => void; d
         )}
       </div>
 
+      {/* Wat op de gebruiker wacht staat boven elk tabblad (B295): toegangsverzoeken (B264), goedkeuringen en handelingen. */}
+      <AccessRequests approvals={ap} onDecided={() => void approvals.reload()} />
+      <WaitingForYou approvals={ap} onDecided={() => void approvals.reload()} />
+
       <div className="rail-scroll">
         {tab === "aria" && (
           <>
-            {/* Toegangsverzoeken van agents (B264): altijd bovenaan, ook op het dashboard (B267: daar geen balk-chat). */}
-            <AccessRequests approvals={ap} onDecided={() => void approvals.reload()} />
             <section className="rail-profile" aria-label={`${aria}, jouw AI Teamleider`}>
               <img className="rail-portrait" src={`${import.meta.env.BASE_URL}brand/aria-teamleider.webp`} alt="" draggable={false} />
               {/* Plek voor ARIA 2.5D (B228): het levende personage neemt hier de plaats van het vaste portret in. */}
