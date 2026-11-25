@@ -858,12 +858,15 @@ export function createMockBackend(
     authProviders = [],
     mcpPendingDemo = false,
     accessRequest,
+    blockedWork,
   }: {
     newUser?: boolean;
     authProviders?: AuthOptions["providers"];
     mcpPendingDemo?: boolean;
     /** B264: alsof een agent via computer.toegang om een map vraagt (wacht op goedkeuring in het gesprek). */
     accessRequest?: { path: string; schrijven: boolean };
+    /** B296: alsof een opdracht stilstaat tot de gebruiker zelf iets doet (de reden, bijv. een ontbrekende koppeling). */
+    blockedWork?: string;
   } = {},
 ): Backend {
   let edition = mockEdition(editionId);
@@ -2011,6 +2014,16 @@ export function createMockBackend(
       demo: true,
     },
   ];
+  if (blockedWork) {
+    const agent = agents.find((a) => a.id === "marketing")!;
+    const id = workItems.length + 1;
+    workItems.push({
+      id, parent_id: null, root_id: id, agent_id: agent.id, agent_name: agent.name, task_id: null, title: "Nieuwsbrief klaarzetten", description: "",
+      required_outputs: "", acceptance_criteria: "", priority: 2, state: "BLOCKED", depends_on: [], permissions: null,
+      attempts: 0, max_attempts: 3, steps_used: 0, result: null, evidence: [], next_action: blockedWork, approval_id: null, created_by: "gebruiker", created_at: now(), updated_at: now(),
+    });
+    workSteps.set(id, []);
+  }
   if (accessRequest) {
     // Zoals computer::access_request_text in de kern.
     const level = accessRequest.schrijven ? "lezen en wijzigen" : "alleen lezen";
@@ -4452,6 +4465,10 @@ export function createMockBackend(
     // Takenmotor (demo): geen echte AI; laat zien hoe een werkstroom verloopt.
     async workList() {
       return [...workItems].reverse().map((w) => ({ ...w }));
+    },
+    // Zelfde regel als werk::needs_user (B296): geblokkeerd, en niet omdat het op ander werk wacht.
+    async workNeedsUser() {
+      return [...workItems].reverse().filter((w) => w.state === "BLOCKED" && !w.next_action.startsWith("wacht op ")).slice(0, 20).map((w) => ({ ...w }));
     },
     async workToday() {
       // Zelfde regels als werk::today: hoofdopdrachten die vandaag zijn bijgewerkt, per stand.

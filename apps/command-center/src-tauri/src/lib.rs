@@ -906,6 +906,12 @@ fn work_list() -> Result<Vec<werk::WorkItem>, String> {
     werk::list(&conn()?, 100)
 }
 
+/// Werk dat stilstaat tot de gebruiker zelf iets doet (B296), voor de melding in de rechterkolom.
+#[tauri::command(async)]
+fn work_needs_user() -> Result<Vec<werk::WorkItem>, String> {
+    werk::needs_user(&conn()?, 20)
+}
+
 // --- ARNET Server-pakket (B176): alleen op een knop van de gebruiker ---
 
 #[tauri::command]
@@ -3038,6 +3044,7 @@ pub fn run() {
             improve_roll_back,
             improve_dataset,
             work_list,
+            work_needs_user,
             work_steps,
             work_report_export,
             work_training_export,

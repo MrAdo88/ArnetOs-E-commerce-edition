@@ -1045,6 +1045,38 @@ describe("Command Center", () => {
     expect(isComputerRequest(vraag("Meekijken naar het venster van Kladblok", "goedgekeurd"))).toBe(false);
   });
 
+  it("B296: de rechterkolom meldt wat op jou wacht (goedkeuring of handeling), je kiest daar, en de melding verdwijnt als er niets meer openstaat", async () => {
+    const backend = createMockBackend("e-commerce", { blockedWork: "Ontbrekende koppeling: koppel eerst je e-mail bij Instellingen → Koppelingen" });
+    const open = await backend.listApprovals("wacht", 100);
+    expect(open.length).toBeGreaterThan(0);
+    // Werk dat op ander werk wacht is geen handeling van de gebruiker; de geblokkeerde opdracht wel.
+    expect((await backend.workNeedsUser()).map((w) => w.title)).toEqual(["Nieuwsbrief klaarzetten"]);
+    render(<App backend={backend} />);
+    await screen.findByText("Systeemstatus");
+    const melding = within(await screen.findByRole("region", { name: "Wacht op jou" }));
+    expect(await melding.findByText(`Wacht op jou (${open.length + 1})`)).toBeTruthy();
+    // De goedkeuring staat er met wie, wat en het bedrag; de handeling met de reden.
+    expect(melding.getByText(`${open[0].agent_name} vraagt je goedkeuring`)).toBeTruthy();
+    expect(melding.getByText(open[0].title)).toBeTruthy();
+    expect(melding.getByText("Jij moet iets doen voor Marketing")).toBeTruthy();
+    expect(melding.getByText(/Ontbrekende koppeling: koppel eerst je e-mail/)).toBeTruthy();
+    // De melding staat boven elk tabblad, niet alleen bij ARIA.
+    fireEvent.click(screen.getByRole("tab", { name: "Team" }));
+    expect(screen.getByRole("region", { name: "Wacht op jou" })).toBeTruthy();
+    // Kiezen kan in de melding zelf; afwijzen verandert niets en de goedkeuring is daarna niet meer open.
+    for (const a of open) {
+      fireEvent.click(await melding.findByRole("button", { name: `Afwijzen: ${a.title}` }));
+      await waitFor(async () => expect((await backend.listApprovals("wacht", 100)).some((x) => x.id === a.id)).toBe(false));
+    }
+    expect((await backend.listApprovals(null, 100)).find((x) => x.id === open[0].id)!.status).toBe("afgewezen");
+    // Er staat nog een handeling open: de melding blijft, zonder goedkeuringen.
+    expect(await melding.findByText("Wacht op jou (1)")).toBeTruthy();
+    expect(melding.queryByText(/vraagt je goedkeuring/)).toBeNull();
+    // De handeling is gedaan (de opdracht start opnieuw): de melding verdwijnt helemaal.
+    await backend.workRetry((await backend.workNeedsUser())[0].id);
+    await waitFor(() => expect(screen.queryByRole("region", { name: "Wacht op jou" })).toBeNull(), { timeout: 12000 });
+  }, 20000);
+
   it("B264: een agent vraagt toegang tot een map; jij beslist in het gesprek met ARIA", async () => {
     const backend = createMockBackend("e-commerce", { accessRequest: { path: "/home/demo/Documenten", schrijven: false } });
     render(<App backend={backend} />);
