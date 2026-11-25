@@ -1041,6 +1041,9 @@ describe("Command Center", () => {
     expect(isComputerRequest(vraag("Meekijken naar het venster van Kladblok"))).toBe(true);
     expect(isComputerRequest(vraag("Kladblok bedienen met muis en toetsenbord (2 stappen)"))).toBe(true);
     expect(isComputerRequest(vraag("Toegang tot map /home/demo/Documenten: alleen lezen"))).toBe(true);
+    // B304: een programma openen en een website openen in de browser horen er ook bij.
+    expect(isComputerRequest(vraag("Programma openen: Firefox"))).toBe(true);
+    expect(isComputerRequest(vraag("Website openen in Firefox"))).toBe(true);
     expect(isComputerRequest(vraag("Factuur versturen: €120"))).toBe(false);
     expect(isComputerRequest(vraag("Meekijken naar het venster van Kladblok", "goedgekeurd"))).toBe(false);
   });
