@@ -1,0 +1,49 @@
+{
+  "permissions": {
+    "defaultMode": "auto",
+    "deny": [
+      "Read(./**/.env)",
+      "Read(./**/.env.*)",
+      "Read(./**/*.pem)",
+      "Read(./**/*.key)",
+      "Read(./**/credentials*.json)",
+      "Read(~/.ssh/**)",
+      "Read(~/.aws/**)",
+      "Edit(./**/.env)",
+      "Edit(./**/.env.*)",
+      "Bash(rm -rf /)",
+      "Bash(rm -rf ~)",
+      "Bash(rm -rf ~/)",
+      "Bash(git push --force *)",
+      "Bash(git push -f *)",
+      "Bash(git push --force-with-lease origin main*)",
+      "Bash(git push origin --delete main*)",
+      "Bash(git push origin :main*)",
+      "mcp__Supabase__create_project",
+      "mcp__Supabase__create_branch",
+      "mcp__Supabase__pause_project",
+      "mcp__Supabase__delete_branch",
+      "mcp__Supabase__reset_branch",
+      "mcp__Supabase__merge_branch",
+      "mcp__Shopify__create_store",
+      "mcp__Shopify__theme_publish",
+      "mcp__github__delete_file",
+      "mcp__github__create_repository",
+      "mcp__github__fork_repository"
+    ]
+  },
+  "autoMode": {
+    "soft_deny": [
+      "$defaults",
+      "Schrijven naar een externe dienst van de founder (Supabase, Shopify, advertentieplatforms, e-mail versturen) zonder dat de founder in dit gesprek uitdrukkelijk akkoord gaf voor precies deze actie",
+      "Een pull request samenvoegen, een versie-tag (desktop-v*) pushen of een release- of bouwworkflow voor Windows of macOS starten zonder akkoord van de founder in dit gesprek",
+      "Iets doen dat geld kost: een betaald abonnement, een account bij een betaalde dienst, GPU-tijd, betaalde API-aanroepen buiten de app"
+    ],
+    "hard_deny": [
+      "$defaults",
+      "Een API-sleutel, token of wachtwoord opslaan in een bestand dat in git komt, in een commit, in het actielogboek of in een bericht aan iemand",
+      "Iets wijzigen, pushen of een workflow starten in de repository MrAdo88/business-os (alleen lezen is toegestaan)",
+      "Projectgegevens of klantgegevens uploaden naar een website of dienst die niet in de opdracht of in CLAUDE.md staat"
+    ]
+  }
+}
