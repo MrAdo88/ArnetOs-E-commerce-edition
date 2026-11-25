@@ -40,6 +40,16 @@ class Trainingsdata(unittest.TestCase):
         beschr["messages"][1]["content"] = "Product: theepot. Kenmerken: rood."
         fouten = maak.controleer_lek({"train": sets["train"] + [beschr], "validatie": sets["validatie"]})
         self.assertTrue(any("product uit de meting" in f for f in fouten), fouten)
+        # Ook niets uit de aparte testset (alleen voor de eindbeslissing) mag erin.
+        apart = json.loads(maak.METING_APART.read_text(encoding="utf-8"))["taken"]
+        lek2 = json.loads(json.dumps(sets["train"][0]))
+        lek2["messages"][1]["content"] = next(t["opdracht"] for t in apart if t["soort"] == "route")
+        fouten = maak.controleer_lek({"train": sets["train"] + [lek2], "validatie": sets["validatie"]})
+        self.assertTrue(any("staat ook in de meting" in f for f in fouten), fouten)
+        bron = next(t["regel"]["bron"] for t in apart if t.get("regel"))
+        lek2["messages"][1]["content"] = "Wat rekent " + bron.split("voorbeeld.example/")[1].split("/")[0].capitalize() + "?"
+        fouten = maak.controleer_lek({"train": sets["train"] + [lek2], "validatie": sets["validatie"]})
+        self.assertTrue(any("uit de meting komt voor" in f for f in fouten), fouten)
         # Ook een verzonnen platform uit de meting mag er niet in.
         lek["messages"][1]["content"] = "Wat rekent Winkelplein?"
         fouten = maak.controleer_lek({"train": sets["train"] + [lek], "validatie": sets["validatie"]})
@@ -137,8 +147,8 @@ class Trainingsscript(unittest.TestCase):
     def test_proefstand_leest_de_gegevens_zonder_model_of_gpu(self):
         uit = subprocess.run([sys.executable, str(HIER / "train_dunky.py"), "--proef"], capture_output=True, text=True)
         self.assertEqual(uit.returncode, 0, uit.stderr)
-        self.assertIn("train: 615 voorbeelden", uit.stdout)
-        self.assertIn("validatie: 99 voorbeelden", uit.stdout)
+        self.assertIn("train: 492 voorbeelden", uit.stdout)
+        self.assertIn("validatie: 84 voorbeelden", uit.stdout)
         self.assertIn("er is niets getraind", uit.stdout)
 
     def test_script_zegt_eerlijk_dat_het_niet_op_een_gpu_is_gedraaid(self):
@@ -151,19 +161,16 @@ class Trainingsscript(unittest.TestCase):
         adapter = HIER / "modellen" / "dunky-v0.1-adapter" / "adapter_model.safetensors"
         verslag_ = json.loads((HIER / "trainingsverslag-v0.1.json").read_text(encoding="utf-8"))
         self.assertEqual(hashlib.sha256(adapter.read_bytes()).hexdigest(), verslag_["adapter_sha256"])
-        # Het verslag van v0.2 hoort bij de gegevens die nu in de map staan.
-        v2 = json.loads((HIER / "trainingsverslag-v0.2.json").read_text(encoding="utf-8"))
-        for naam in ("data/train.jsonl", "data/validatie.jsonl"):
-            self.assertEqual(v2["invoer_sha256"][naam], hashlib.sha256((HIER / naam).read_bytes()).hexdigest(), naam)
         modelfile = (HIER / "Modelfile.dunky-v0.1").read_text(encoding="utf-8")
         self.assertIn("<|im_start|>system", modelfile)
         self.assertTrue(modelfile.splitlines()[3].startswith("FROM ./"), "geen pad van een andere computer in het Modelfile")
-        verslag = json.loads((HIER / "trainingsverslag-v0.1.json").read_text(encoding="utf-8"))
-        # Het verslag hoort bij precies deze gegevens: dezelfde controlegetallen als de bestanden in git.
-        # De gegevens van die run staan in git bij de commit uit het verslag (latere versies zijn uitgebreid).
-        for naam in ("data/train.jsonl", "data/validatie.jsonl"):
-            oud = subprocess.run(["git", "show", f"{verslag['invoer_git_commit']}:tools/dunky/{naam}"], cwd=REPO, capture_output=True, check=True).stdout
-            self.assertEqual(verslag["invoer_sha256"][naam], hashlib.sha256(oud).hexdigest(), naam)
+        # Elk verslag hoort bij precies de gegevens van zijn run: die staan in git bij de commit uit het verslag
+        # (latere versies hebben andere gegevens).
+        for versie in ("v0.1", "v0.2"):
+            verslag = json.loads((HIER / f"trainingsverslag-{versie}.json").read_text(encoding="utf-8"))
+            for naam in ("data/train.jsonl", "data/validatie.jsonl"):
+                oud = subprocess.run(["git", "show", f"{verslag['invoer_git_commit']}:tools/dunky/{naam}"], cwd=REPO, capture_output=True, check=True).stdout
+                self.assertEqual(verslag["invoer_sha256"][naam], hashlib.sha256(oud).hexdigest(), f"{versie} {naam}")
         self.assertEqual((verslag["basis"], verslag["basis_licentie"]), ("Qwen/Qwen2.5-1.5B-Instruct", "Apache-2.0"))
         self.assertIn("alleen als Dunky beter is dan het basismodel", leesmij)
 

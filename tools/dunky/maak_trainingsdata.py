@@ -28,6 +28,8 @@ from pathlib import Path
 HIER = Path(__file__).resolve().parent
 REPO = HIER.parent.parent
 METING = REPO / "crates" / "arnet-core" / "data" / "metingen" / "e-commerce.json"
+# De aparte testset (B301): alleen voor de eindbeslissing. De voorbeelden mogen er net zo min op lijken.
+METING_APART = METING.with_name("e-commerce-apart.json")
 STARTGETAL = 20261125
 
 # Producten voor de trainingsvoorbeelden. Geen enkel product of artikelnummer uit de meting.
@@ -75,24 +77,47 @@ GEREEDSCHAP = {
         ],
         "validatie": ["De {naam} moet even weg uit de winkel.", "Depubliceer de {naam}."],
     },
+    # v0.3 (B301): veel meer zinnen voor bestsellers en aanvullen. In v0.2 waren het er 12 en 6, tegen 123 voor
+    # publiceren; Dunky verwarde "wat moet ik bijbestellen" met "wat verkocht het best".
     "winkel.bestverkocht:vandaag": {
-        "train": ["Wat verkocht vandaag het best?", "Geef de bestsellers van vandaag.", "Welke producten liepen vandaag het hardst?", "Top van vandaag graag."],
-        "validatie": ["Wat ging er vandaag het meest over de toonbank?"],
+        "train": [
+            "Wat verkocht vandaag het best?", "Geef de bestsellers van vandaag.", "Welke producten liepen vandaag het hardst?", "Top van vandaag graag.",
+            "Laat zien wat er vandaag het vaakst is verkocht.", "Welk artikel is vandaag het meest besteld?", "Hoe ziet de verkooptop van vandaag eruit?",
+            "Waar hadden we vandaag de meeste bestellingen op?", "Ik wil weten welke spullen vandaag het populairst waren.", "Bestsellerlijst van vandaag, alsjeblieft.",
+            "Welke producten scoorden vandaag het beste in aantallen?",
+        ],
+        "validatie": ["Wat ging er vandaag het meest over de toonbank?", "Noem de hardlopers van vandaag."],
     },
     "winkel.bestverkocht:week": {
-        "train": ["Wat verkocht deze week het best?", "Geef de bestsellers van deze week.", "Welke producten liepen deze week het hardst?", "Weekoverzicht: wat verkocht het meest?"],
-        "validatie": ["Welke artikelen waren deze week het populairst?"],
+        "train": [
+            "Wat verkocht deze week het best?", "Geef de bestsellers van deze week.", "Welke producten liepen deze week het hardst?", "Weekoverzicht: wat verkocht het meest?",
+            "Welke artikelen zijn deze week het vaakst besteld?", "Laat de verkooptop van deze week zien.", "Wat waren deze week onze populairste producten?",
+            "Ik wil de best verkopende spullen van deze week zien.", "Welke producten deden het deze week goed in de verkoop?", "Toplijst van de week graag.",
+            "Wat was deze week de grootste verkoper?", "Welke items gingen deze week het meest de deur uit?",
+        ],
+        "validatie": ["Welke artikelen waren deze week het populairst?", "Wat waren de toppers van de afgelopen week?"],
     },
     "winkel.bestverkocht:maand": {
-        "train": ["Wat verkocht deze maand het best?", "Geef de bestsellers van deze maand.", "Welke producten liepen deze maand het hardst?", "Maandoverzicht: wat verkocht het meest?"],
-        "validatie": ["Welke artikelen waren deze maand het populairst?"],
+        "train": [
+            "Wat verkocht deze maand het best?", "Geef de bestsellers van deze maand.", "Welke producten liepen deze maand het hardst?", "Maandoverzicht: wat verkocht het meest?",
+            "Welke artikelen zijn deze maand het vaakst besteld?", "Laat de verkooptop van deze maand zien.", "Wat waren deze maand onze populairste producten?",
+            "Ik wil de best verkopende spullen van deze maand zien.", "Welke producten deden het deze maand goed in de verkoop?", "Toplijst van de maand graag.",
+            "Wat was deze maand de grootste verkoper?", "Welke items gingen deze maand het meest de deur uit?",
+        ],
+        "validatie": ["Welke artikelen waren deze maand het populairst?", "Wat waren de toppers van deze maand?"],
     },
     "winkel.aanvullen": {
         "train": [
             "Wat moet ik bijbestellen?", "Welke producten raken op?", "Geef me een aanvulvoorstel.", "Waar dreig ik zonder te komen?",
-            "Welke artikelen moet ik inkopen?", "Maak een lijst van wat bijna op is.",
+            "Welke artikelen moet ik inkopen?", "Maak een lijst van wat bijna op is.", "Welke voorraad is te laag?", "Wat moet ik bij de leverancier bestellen?",
+            "Van welke spullen hebben we bijna niets meer?", "Welke producten moeten aangevuld worden?", "Wat moet er opnieuw ingekocht worden?",
+            "Welke artikelen zijn bijna uitverkocht?", "Wat moet ik nabestellen voordat het op is?", "Check welke voorraden aangevuld moeten worden.",
+            "Ik wil een inkooplijst voor de leverancier.", "Waar hebben we te weinig van liggen?", "Welke producten hebben een lage voorraad?",
+            "Wat moet ik aanvullen in het magazijn?", "Geef een overzicht van wat ik moet inslaan.", "Welke artikelen dreigen uitverkocht te raken?",
+            "Wat moet er deze week besteld worden om voorraad te houden?", "Stel een bestelling voor bij de groothandel.", "Welke producten moet ik op tijd aanvullen?",
+            "Wat is er bijna niet meer op voorraad?",
         ],
-        "validatie": ["Van welke producten moet ik de voorraad aanvullen?", "Wat staat er op het punt uitverkocht te raken?"],
+        "validatie": ["Van welke producten moet ik de voorraad aanvullen?", "Wat staat er op het punt uitverkocht te raken?", "Wat moet er besteld worden om niets tekort te komen?"],
     },
 }
 
@@ -101,7 +126,7 @@ GEEN_REGEL = {
     "train": [
         "Hoeveel btw zit er op snijbloemen?", "Welk btw-tarief geldt voor een fietsreparatie?", "Hoe lang moet ik mijn administratie wettelijk bewaren?",
         "Hoeveel invoerrechten betaal ik op elektronica uit de Verenigde Staten?", "Wat is het advertentiebeleid van Google voor alcohol?",
-        "Hoe lang is de wettelijke garantie op een wasmachine?", "Welk btw-tarief geldt voor een kappersbehandeling?",
+        "Hoe lang is de wettelijke garantie op een stofzuiger?", "Welk btw-tarief geldt voor een kappersbehandeling?",
         "Wat is het beleid van Marktplaats voor het verkopen van replica's?", "Vanaf welk bedrag betaal ik invoerrechten op een pakket van buiten de EU?",
         "Mag ik volgens de wet verzendkosten rekenen bij een retour?", "Hoeveel belasting betaal ik over mijn winst als eenmanszaak?",
         "Wat zijn de advertentieregels van TikTok voor voedingssupplementen?", "Welk btw-tarief geldt voor zonnepanelen?",
@@ -210,12 +235,17 @@ def bericht(systeem, vraag, antwoord, soort):
     return {"soort": soort, "messages": [{"role": "system", "content": systeem}, {"role": "user", "content": vraag}, {"role": "assistant", "content": antwoord}]}
 
 
+# Hoe vaak elke zin met een product wordt ingevuld (train). Zo komt elk gereedschap ongeveer even vaak voor:
+# prijs en voorraad 8 zinnen x 6, publiceren 12 zinnen x 4 (v0.2: 12 per zin, dus 96 tot 123 per gereedschap).
+PER_ZIN = {"winkel.prijs": 6, "winkel.voorraad": 6, "winkel.publiceren": 4}
+
+
 def gereedschap_voorbeelden(inst, rng, deel, per_zin):
     out = []
     for sleutel, zinnen in GEREEDSCHAP.items():
         naam_gereedschap, _, variant = sleutel.partition(":")
         for zin in zinnen[deel]:
-            for _ in range(per_zin if "{" in zin else 1):
+            for _ in range((PER_ZIN[naam_gereedschap] if deel == "train" else per_zin) if "{" in zin else 1):
                 naam, sku = rng.choice(PRODUCTEN)
                 prijs = rng.choice([f"{rng.randint(3, 149)},{rng.choice(['00', '25', '49', '50', '75', '90', '95', '99'])}", str(rng.randint(5, 199))])
                 aantal = rng.choice([0, 1, 2, 4, 6, 9, 14, 20, 35, 60, 80, 150, 240])
@@ -274,76 +304,104 @@ def regel_voorbeelden(inst, rng, deel, per_regel):
 # Productbeschrijvingen (Dunky v0.2). Met de hand geschreven door Claude. Regels: elk opgegeven kenmerk staat
 # erin, er komt niets bij dat niet is opgegeven (geen materiaal, maat, belofte of "slim"), gewone zinnen in plaats
 # van een opsomming, 25 tot 60 woorden. Geen enkel product uit de meting (b01-b20).
+# v0.3 (B301): 30 tot 50 woorden, alle kenmerken, geen eigenschappen die niet zijn opgegeven. In v0.2 waren ze
+# gemiddeld 17 woorden; Dunky leerde daardoor te kort schrijven en kenmerken weglaten.
 BESCHRIJVING = {
     "train": [
         ("linnen tafelkleed", "150 x 250 cm, beige, 100% linnen, wasbaar op 40 graden",
-         "Dit beige tafelkleed van 100% linnen meet 150 x 250 cm, genoeg voor een lange tafel. Na het eten gaat het gewoon in de was op 40 graden."),
+         "Dit beige tafelkleed van 100% linnen geeft je tafel meteen een rustige, verzorgde uitstraling. Met 150 x 250 cm is het ruim genoeg voor een lange tafel met veel gasten. Zijn er vlekken na het eten? Het kleed is wasbaar op 40 graden."),
         ("keramische mok", "inhoud 350 ml, mat zwart, geschikt voor de vaatwasser",
-         "Een mat zwarte keramische mok met een inhoud van 350 ml. Na gebruik zet je hem gewoon in de vaatwasser."),
+         "Begin de dag met deze mat zwarte keramische mok. Met een inhoud van 350 ml is er volop ruimte voor een grote kop koffie of thee. Afwassen hoeft niet met de hand: de mok is geschikt voor de vaatwasser."),
         ("houten speelgoedtrein", "beukenhout, 5 wagons, magnetische koppeling, vanaf 3 jaar",
-         "Een speelgoedtrein van beukenhout met 5 wagons. De wagons klikken aan elkaar met een magnetische koppeling, zodat kleine handen ze makkelijk vastmaken. Geschikt vanaf 3 jaar."),
+         "Deze speelgoedtrein van beukenhout nodigt uit tot urenlang spelen. De trein heeft 5 wagons die met een magnetische koppeling aan elkaar klikken, zodat kleine handen ze zelf kunnen vastmaken en loshalen. Geschikt voor kinderen vanaf 3 jaar."),
         ("wollen sjaal", "100% merinowol, 180 x 30 cm, donkergroen",
-         "Een donkergroene sjaal van 100% merinowol. Met 180 x 30 cm is hij lang genoeg om twee keer om je nek te slaan."),
+         "Een donkergroene sjaal van 100% merinowol die mooi kleurt bij een winterjas of een trui. Met een formaat van 180 x 30 cm is hij lang genoeg om twee keer om je nek te slaan of los te laten hangen."),
         ("pannenset", "3 pannen, roestvrij staal, geschikt voor inductie, glazen deksels",
-         "Deze set bestaat uit 3 pannen van roestvrij staal, elk met een glazen deksel. De pannen zijn geschikt voor inductie."),
+         "Met deze pannenset heb je de basis van je keuken in één keer compleet. De set bestaat uit 3 pannen van roestvrij staal, elk met een glazen deksel, zodat je ziet wat er gebeurt. Alle pannen zijn geschikt voor inductie."),
         ("dekbedovertrek", "katoensatijn, 240 x 220 cm, wit, inclusief 2 kussenslopen",
-         "Een wit dekbedovertrek van katoensatijn in de maat 240 x 220 cm. Je krijgt er 2 kussenslopen bij."),
+         "Dit witte dekbedovertrek van katoensatijn geeft je slaapkamer een frisse, rustige uitstraling. Het overtrek heeft de maat 240 x 220 cm en past dus op een tweepersoonsdekbed van die maat. Je krijgt er 2 bijpassende kussenslopen bij."),
         ("bamboe tandenborstel", "set van 4, zachte haren, handvat van bamboe",
-         "Een set van 4 tandenborstels met een handvat van bamboe en zachte haren."),
+         "Deze set van 4 tandenborstels heeft elk een handvat van bamboe. De zachte haren poetsen je tanden zonder je tandvlees te irriteren. Handig voor het hele gezin, of om er zelf een tijd mee vooruit te kunnen."),
         ("glazen karaf", "inhoud 1 liter, met kurken stop, borosilicaatglas",
-         "Een karaf van borosilicaatglas met een inhoud van 1 liter. De kurken stop houdt water of sap afgesloten."),
+         "Zet water, sap of ijsthee mooi op tafel met deze karaf van borosilicaatglas. De karaf heeft een inhoud van 1 liter, genoeg voor een hele tafel. Met de kurken stop sluit je hem af voor in de koelkast."),
         ("zonnebril", "UV400-bescherming, zwart montuur, gepolariseerde glazen",
-         "Een zonnebril met een zwart montuur en gepolariseerde glazen. De glazen hebben UV400-bescherming."),
+         "Deze zonnebril met een zwart montuur past bij bijna elke outfit. De gepolariseerde glazen verminderen schittering van water en natte wegen, en dankzij de UV400-bescherming zijn je ogen beschermd tegen zonlicht. Een fijne bril voor dagelijks gebruik."),
         ("tuinhandschoenen", "maat M, nitril coating, ademende rug",
-         "Tuinhandschoenen in maat M met een nitril coating op de handpalm en een ademende rug."),
+         "Werk prettig in de tuin met deze handschoenen in maat M. De nitril coating op de handpalm geeft grip bij het wieden, planten en snoeien. Dankzij de ademende rug blijven je handen ook tijdens langer werk prettig koel."),
         ("laptophoes", "vilt, past laptops tot 13 inch, grijs, met ritssluiting",
-         "Een grijze laptophoes van vilt voor laptops tot 13 inch. De ritssluiting houdt je laptop op zijn plek."),
+         "Neem je laptop veilig mee in deze grijze hoes van vilt. De hoes past laptops tot 13 inch en glijdt makkelijk in je tas of rugzak. Met de ritssluiting zit je laptop goed dicht en schuift hij er niet uit."),
         ("kinderregenjas", "geel, maat 104, capuchon, reflecterende band",
-         "Een gele regenjas voor kinderen in maat 104, met een capuchon en een reflecterende band."),
+         "Met deze gele regenjas in maat 104 kan je kind er ook bij nat weer op uit. De capuchon houdt het hoofd uit de regen, en de reflecterende band zorgt dat je kind beter opvalt in het donker of in de schemering."),
         ("thermoskan", "1 liter, roestvrij staal, houdt warm tot 12 uur, schenkdop",
-         "Een thermoskan van roestvrij staal met een inhoud van 1 liter. Hij houdt dranken tot 12 uur warm en je schenkt makkelijk uit via de schenkdop."),
+         "Deze thermoskan van roestvrij staal heeft een inhoud van 1 liter, genoeg voor een hele dag. Hij houdt koffie of thee tot 12 uur warm. Via de schenkdop schenk je makkelijk in, zonder de kan helemaal open te draaien."),
         ("rieten mand", "doorsnee 40 cm, hoogte 30 cm, twee handvatten, naturel",
-         "Een naturel rieten mand met een doorsnee van 40 cm en een hoogte van 30 cm. Met de twee handvatten til je hem makkelijk op."),
+         "Deze naturele rieten mand is handig voor dekens, speelgoed of tijdschriften. Met een doorsnee van 40 cm en een hoogte van 30 cm past er veel in. Dankzij de twee handvatten til je de mand makkelijk op en zet je hem waar je wilt."),
         ("hangmat", "katoen, voor 2 personen, draagt tot 200 kilo, inclusief ophangkoorden",
-         "Een katoenen hangmat voor 2 personen die tot 200 kilo draagt. De ophangkoorden worden meegeleverd."),
+         "Ontspan in de tuin met deze katoenen hangmat. Hij is ruim genoeg voor 2 personen en draagt tot 200 kilo. De ophangkoorden worden meegeleverd, dus je kunt de hangmat meteen ophangen tussen twee bomen of palen."),
         ("wandklok", "eikenhout, doorsnee 30 cm, stil uurwerk, werkt op 1 AA-batterij",
-         "Een wandklok van eikenhout met een doorsnee van 30 cm. Het uurwerk is stil en de klok werkt op 1 AA-batterij."),
+         "Deze wandklok van eikenhout brengt een warme, natuurlijke uitstraling in huis. Met een doorsnee van 30 cm lees je de tijd makkelijk af. Het stille uurwerk tikt niet, dus hij past ook in de slaapkamer. De klok werkt op 1 AA-batterij."),
         ("picknickkleed", "150 x 200 cm, waterafstotende onderkant, opvouwbaar met draaghengsel",
-         "Een picknickkleed van 150 x 200 cm met een waterafstotende onderkant. Je vouwt het op en neemt het mee aan het draaghengsel."),
+         "Dit picknickkleed van 150 x 200 cm biedt ruimte voor het hele gezin. Dankzij de waterafstotende onderkant blijf je droog zitten, ook op vochtig gras. Na afloop vouw je het kleed op en neem je het mee aan het draaghengsel."),
         ("zeepdispenser", "inhoud 250 ml, glas, rvs pompje",
-         "Een glazen zeepdispenser met een inhoud van 250 ml en een pompje van rvs."),
+         "Geef je badkamer of keuken een verzorgde uitstraling met deze glazen zeepdispenser. Er past 250 ml handzeep of afwasmiddel in, en je ziet meteen wanneer hij bijna leeg is. Het pompje van rvs geeft bij elke druk een handige portie."),
         ("fietsbel", "messing, past op sturen van 22 mm, heldere toon",
-         "Een fietsbel van messing met een heldere toon. Hij past op sturen van 22 mm."),
+         "Laat jezelf horen met deze fietsbel van messing. De bel heeft een heldere toon die goed opvalt in het verkeer. Hij past op sturen van 22 mm en geeft je fiets meteen een klassieke uitstraling."),
         ("kussenhoes", "velours, 45 x 45 cm, oudroze, verborgen rits",
-         "Een oudroze kussenhoes van velours in de maat 45 x 45 cm, met een verborgen rits."),
+         "Deze oudroze kussenhoes van velours voelt zacht aan en geeft je bank of bed een warme uitstraling. De hoes heeft de maat 45 x 45 cm. Dankzij de verborgen rits doe je de hoes makkelijk om en blijft de voorkant strak."),
         ("broodtrommel", "roestvrij staal, 2 vakken, 1,2 liter",
-         "Een broodtrommel van roestvrij staal van 1,2 liter met 2 vakken, zodat je brood en fruit gescheiden houdt."),
+         "Neem je lunch mee in deze broodtrommel van roestvrij staal. Met een inhoud van 1,2 liter is er genoeg ruimte voor een volle lunch. Dankzij de 2 vakken houd je je brood en je fruit of groente netjes gescheiden."),
         ("klemlamp", "led, klem tot 5 cm dik, flexibele arm, warm wit licht",
-         "Een led-klemlamp met een flexibele arm en warm wit licht. De klem past op een blad tot 5 cm dik."),
+         "Deze led-klemlamp zet je vast aan je bureau, boekenkast of bedrand, op een blad tot 5 cm dik. Met de flexibele arm richt je het licht precies waar je het nodig hebt. Het warm witte licht is prettig om bij te lezen."),
         ("sporttas", "40 liter, apart schoenenvak, verstelbare schouderband, navy",
-         "Een navy sporttas van 40 liter met een apart schoenenvak en een verstelbare schouderband."),
+         "Deze navy sporttas van 40 liter biedt ruimte voor je kleding, handdoek en bidon. Je schoenen berg je op in het aparte schoenenvak, zodat de rest schoon blijft. Met de verstelbare schouderband draag je de tas comfortabel."),
         ("paraplu", "opvouwbaar, doorsnee 98 cm, automatisch openen, zwart",
-         "Een zwarte opvouwbare paraplu met een doorsnee van 98 cm. Hij gaat automatisch open."),
+         "Deze zwarte paraplu is opvouwbaar, dus hij past in je tas en is altijd bij de hand. Met een doorsnee van 98 cm blijf je goed droog. Hij gaat automatisch open, handig als het ineens begint te regenen."),
         ("vogelhuisje", "grenenhout, invlieggat 32 mm, afneembaar dak",
-         "Een vogelhuisje van grenenhout met een invlieggat van 32 mm. Het dak is afneembaar."),
+         "Bied vogels in je tuin een plek om te nestelen met dit vogelhuisje van grenenhout. Het invlieggat is 32 mm groot. Het dak is afneembaar, zodat je het huisje na het broedseizoen makkelijk kunt schoonmaken."),
         ("schoenpoetsset", "2 borstels, zwarte en neutrale schoencrème, opbergdoos",
-         "Een schoenpoetsset met 2 borstels, zwarte en neutrale schoencrème, alles in een opbergdoos."),
+         "Met deze schoenpoetsset houd je je schoenen er verzorgd uit. De set bevat 2 borstels en zowel zwarte als neutrale schoencrème, zodat je ook lichte schoenen kunt poetsen. Alles bewaar je netjes bij elkaar in de opbergdoos."),
         ("onderzetters", "set van 6, kurk, doorsnee 10 cm",
-         "Een set van 6 onderzetters van kurk met een doorsnee van 10 cm."),
+         "Bescherm je tafel tegen kringen en warme bekers met deze set van 6 onderzetters. Ze zijn gemaakt van kurk en hebben een doorsnee van 10 cm, groot genoeg voor een mok, glas of theepot. Handig voor dagelijks gebruik en voor bezoek."),
         ("opbergdozen", "set van 3, karton, formaat A4, met deksel",
-         "Een set van 3 kartonnen opbergdozen in A4-formaat, elk met een deksel."),
+         "Ruim papieren, foto's of kleine spullen overzichtelijk op met deze set van 3 opbergdozen. De dozen zijn van karton en hebben het formaat A4. Elke doos heeft een deksel, zodat je ze makkelijk op elkaar stapelt in de kast."),
         ("spelkaarten", "2 decks, plastic gecoat, standaardformaat",
-         "Twee decks spelkaarten in standaardformaat, met een plastic coating."),
+         "Met deze 2 decks spelkaarten ben je klaar voor een avond klaverjassen, pesten of poker. De kaarten zijn plastic gecoat, waardoor ze soepel schudden en langer meegaan. Ze hebben het standaardformaat en passen dus in een gewone kaarthouder."),
         ("bureau-organizer", "bamboe, 5 vakken, 30 x 15 cm",
-         "Een bureau-organizer van bamboe van 30 x 15 cm met 5 vakken."),
+         "Houd je bureau opgeruimd met deze organizer van bamboe. Met 5 vakken heb je een vaste plek voor pennen, notitieblokken, je telefoon en andere kleine spullen. Met 30 x 15 cm past hij op elk bureau zonder veel ruimte in te nemen."),
+        ("badjas", "wafelstof, maat L/XL, wit, twee zakken",
+         "Stap na het douchen in deze witte badjas van wafelstof. De luchtige stof voelt licht aan en is fijn om lang te dragen. De badjas is er in maat L/XL en heeft twee zakken voor je telefoon of een zakdoek."),
+        ("plantenspuit", "inhoud 500 ml, messing kop, fijne nevel",
+         "Geef je kamerplanten precies wat ze nodig hebben met deze plantenspuit. Er past 500 ml water in, genoeg voor al je planten in één ronde. De messing kop verdeelt het water als een fijne nevel over de bladeren."),
+        ("serveerplank", "olijfhout, 35 x 20 cm, met handvat",
+         "Deze serveerplank van olijfhout is handig voor kaas, brood en hapjes en staat mooi op tafel. Met 35 x 20 cm heb je ruimte voor een flinke borrelplank. Aan het handvat breng je de plank makkelijk van de keuken naar tafel."),
+        ("kattenkrabpaal", "sisal, hoogte 80 cm, 2 ligplateaus, beige",
+         "Geef je kat een eigen plek om te krabben en te klimmen met deze beige krabpaal. De palen zijn omwikkeld met sisal, zodat je kat zijn nagels kwijt kan. Met een hoogte van 80 cm en 2 ligplateaus kan hij ook lekker uitrusten."),
+        ("waterkoker", "1,7 liter, rvs, automatische uitschakeling, 2200 watt",
+         "Met deze waterkoker van rvs heb je snel heet water voor thee, koffie of soep. Er past 1,7 liter in en met 2200 watt kookt hij vlot. Dankzij de automatische uitschakeling gaat hij vanzelf uit zodra het water kookt."),
+        ("puzzel", "1000 stukjes, landschap met molens, 68 x 48 cm",
+         "Deze puzzel van 1000 stukjes toont een landschap met molens. Een mooie uitdaging voor een rustige middag of een avond samen aan tafel. Als hij af is, meet de puzzel 68 x 48 cm, groot genoeg om in te lijsten."),
+        ("strijkplank", "124 x 38 cm, in hoogte verstelbaar, strijkijzerhouder",
+         "Strijk prettig met deze strijkplank van 124 x 38 cm. De plank is in hoogte verstelbaar, zodat je zittend of staand kunt strijken. Je strijkijzer zet je veilig neer op de strijkijzerhouder aan de zijkant."),
+        ("babyslofjes", "gebreid, 0 tot 6 maanden, lichtgrijs, met drukknoopje",
+         "Deze gebreide babyslofjes houden kleine voetjes lekker warm. Ze zijn lichtgrijs en passen baby's van 0 tot 6 maanden. Met het drukknoopje blijven ze goed zitten, ook als je kindje trappelt. Een lief cadeau bij een geboorte."),
+        ("koffiefilterhouder", "porselein, maat 1x4, wit",
+         "Zet rustig een goede kop filterkoffie met deze witte koffiefilterhouder van porselein. De houder is geschikt voor filters van maat 1x4 en past op de meeste mokken en kannen. Na gebruik spoel je hem eenvoudig om."),
+        ("yogablok", "kurk, 23 x 15 x 7,5 cm, set van 2",
+         "Deze set van 2 yogablokken helpt je bij lastige houdingen en bij het rekken. De blokken zijn van kurk en voelen stevig aan. Met een formaat van 23 x 15 x 7,5 cm kun je ze plat, op de zijkant of rechtop gebruiken."),
     ],
     "validatie": [
-        ("slaapmasker", "zijde, verstelbaar elastiek, lichtblauw", "Een lichtblauw slaapmasker van zijde met verstelbaar elastiek."),
-        ("kookwekker", "mechanisch, tot 60 minuten, rood", "Een rode mechanische kookwekker die tot 60 minuten aftelt."),
-        ("deurmat", "kokos, 40 x 60 cm, antislip onderkant", "Een deurmat van kokos van 40 x 60 cm met een antislip onderkant."),
-        ("fotolijst", "eikenhout, voor foto's van 13 x 18 cm, staand en hangend", "Een fotolijst van eikenhout voor foto's van 13 x 18 cm. Je zet hem neer of hangt hem op."),
-        ("lunchtas", "geïsoleerd, 6 liter, grijs, voorvak met rits", "Een grijze geïsoleerde lunchtas van 6 liter met een voorvak met rits."),
-        ("handdoekenrek", "rvs, 3 stangen, wandmontage", "Een handdoekenrek van rvs met 3 stangen, voor wandmontage."),
+        ("slaapmasker", "zijde, verstelbaar elastiek, lichtblauw",
+         "Slaap ongestoord door met dit lichtblauwe slaapmasker van zijde. De zachte stof ligt prettig op je huid en houdt het licht buiten. Met het verstelbare elastiek zit het masker precies goed, thuis of onderweg."),
+        ("kookwekker", "mechanisch, tot 60 minuten, rood",
+         "Deze rode kookwekker zorgt dat je eieren, pasta of taart nooit meer vergeet. Hij is mechanisch, dus je hebt geen batterij nodig: je draait hem simpel op en hij telt af. De wekker telt tot 60 minuten af."),
+        ("deurmat", "kokos, 40 x 60 cm, antislip onderkant",
+         "Houd zand en modder buiten met deze deurmat van kokos. De stevige vezels vangen vuil goed op. Met 40 x 60 cm past de mat voor de meeste deuren, en dankzij de antislip onderkant blijft hij netjes liggen."),
+        ("boekensteunen", "set van 2, metaal, mat zwart",
+         "Houd je boeken netjes rechtop met deze set van 2 boekensteunen. Ze zijn van metaal, dus ze blijven goed staan, ook bij een rij zware boeken. De mat zwarte kleur past in elke boekenkast of op een bureau."),
+        ("lunchtas", "geïsoleerd, 6 liter, grijs, voorvak met rits",
+         "Neem je lunch mee in deze grijze lunchtas van 6 liter. De tas is geïsoleerd, zodat je eten en drinken langer op temperatuur blijven. In het voorvak met rits berg je bestek, een servet of je sleutels op."),
+        ("handdoekenrek", "rvs, 3 stangen, wandmontage",
+         "Hang je handdoeken netjes op met dit handdoekenrek van rvs. Met 3 stangen heb je plek voor meerdere handdoeken naast elkaar, zodat ze goed kunnen drogen. Het rek is bedoeld voor wandmontage en neemt geen vloerruimte in."),
     ],
 }
 
@@ -359,7 +417,7 @@ def route_voorbeelden(inst, deel):
 def maak():
     inst = json.loads((HIER / "instructies.json").read_text(encoding="utf-8"))
     sets = {}
-    for deel, per_zin, per_regel, start in [("train", 12, 12, STARTGETAL), ("validatie", 4, 3, STARTGETAL + 1)]:
+    for deel, per_zin, per_regel, start in [("train", 0, 12, STARTGETAL), ("validatie", 2, 3, STARTGETAL + 1)]:
         rng = random.Random(start)
         rijen = gereedschap_voorbeelden(inst, rng, deel, per_zin) + regel_voorbeelden(inst, rng, deel, per_regel) + route_voorbeelden(inst, deel) + beschrijving_voorbeelden(inst, deel)
         # Dubbele vragen eruit (zelfde instructie en vraag), daarna in vaste volgorde door elkaar.
@@ -381,6 +439,8 @@ def norm(tekst):
 def controleer_lek(sets):
     """Niets uit de meting mag in de trainingsvoorbeelden staan."""
     meting = json.loads(METING.read_text(encoding="utf-8"))["taken"]
+    apart = json.loads(METING_APART.read_text(encoding="utf-8"))["taken"] if METING_APART.exists() else []
+    meting = meting + apart
     opdrachten = {norm(t["opdracht"]) for t in meting}
     verboden = set()
     for t in meting:
@@ -389,7 +449,8 @@ def controleer_lek(sets):
             if product:
                 verboden.add(norm(product))
         if t.get("regel"):
-            verboden.add("winkelplein")
+            # Het verzonnen platform staat in de bron: https://voorbeeld.example/<platform>/...
+            verboden.add(t["regel"]["bron"].split("voorbeeld.example/")[1].split("/")[0])
     fouten = []
     meting_producten = {norm(t["opdracht"]).split(".")[0].replace("product:", "").strip() for t in meting if t["soort"] == "beschrijving"}
     train_vragen = {norm(r["messages"][1]["content"]) for r in sets["train"]}
@@ -402,6 +463,14 @@ def controleer_lek(sets):
             for v in verboden:
                 if v in alles:
                     fouten.append(f"{deel}: '{v}' uit de meting komt voor in: {vraag}")
+            # Bijna dezelfde vraag als in de aparte testset (meer dan de helft van de inhoudswoorden gelijk).
+            # Minstens 3 gedeelde woorden, anders vangt een korte taak elke vraag met "artikel" of "vandaag".
+            woorden = {w.strip(".,?!:") for w in vraag.split() if len(w.strip(".,?!:")) > 4}
+            for t in apart:
+                hun = {w.strip(".,?!:") for w in norm(t["opdracht"]).split() if len(w.strip(".,?!:")) > 4}
+                gedeeld = len(woorden & hun)
+                if gedeeld >= 3 and gedeeld * 2 > len(hun):
+                    fouten.append(f"{deel}: lijkt op taak {t['id']} uit de aparte testset: {vraag}")
             if deel == "validatie" and vraag in train_vragen:
                 fouten.append(f"validatie: vraag staat ook in train: {vraag}")
             if r["soort"] == "gereedschap":

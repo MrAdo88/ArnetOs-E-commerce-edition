@@ -48,5 +48,6 @@
     "data/validatie.jsonl": "cf041c41118b8e34b4ad0af2a5a3b60a109ad3f98bb64e521cc98b4e83541325"
   },
   "adapter_sha256": "831736ac65b53cc1f9b2c427b41be491f8edb959aa9d7646291d571328ede53a",
-  "adapter_bewaard": "Nee: v0.2 was niet beter dan v0.1; alleen dit verslag staat in git. Opnieuw te maken met dezelfde gegevens en hetzelfde startgetal."
+  "adapter_bewaard": "Nee: v0.2 was niet beter dan v0.1; alleen dit verslag staat in git. Opnieuw te maken met dezelfde gegevens en hetzelfde startgetal.",
+  "invoer_git_commit": "73a27e7"
 }
