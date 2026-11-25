@@ -115,7 +115,75 @@ GEEN_REGEL = {
         "Wat is volgens de wet de maximale aanbetaling die ik mag vragen?", "Welke advertentieregels heeft Snapchat voor financiële producten?",
     ],
 }
+# Meer "geen regel"-vragen, gemaakt uit onderdelen. Bewust niet: kinderboeken, e-books, de bedenktijd,
+# terugbetalen na een retour, de kleineondernemersregeling en kleding uit China (die staan in de meting).
+BTW_ZAKEN = {
+    "train": ["brood", "een fiets", "een laptop", "schoenreparatie", "een concertkaartje", "speelgoed", "een zonnebril", "tuinplanten", "een taxirit", "een sportschoolabonnement",
+              "babyvoeding", "een krant", "een schilderij", "hondenvoer", "een massage", "een parkeerkaart", "tweedehands meubels", "een cursus", "frisdrank", "een telefoonhoesje"],
+    "validatie": ["een kinderwagen", "een museumkaartje", "kattenvoer", "een bril op sterkte"],
+}
+BTW_VRAGEN = {
+    "train": ["Hoeveel btw zit er op {x}?", "Welk btw-tarief geldt voor {x}?", "Wat is het btw-percentage op {x}?"],
+    "validatie": ["Hoeveel btw moet ik berekenen over {x}?"],
+}
+INVOER = {
+    "train": [("meubels", "Turkije"), ("speelgoed", "Japan"), ("sieraden", "India"), ("cosmetica", "Zuid-Korea"), ("gereedschap", "de Verenigde Staten"), ("lampen", "Marokko"),
+              ("horloges", "Zwitserland"), ("keukengerei", "het Verenigd Koninkrijk")],
+    "validatie": [("tassen", "Brazilië"), ("fietsonderdelen", "Taiwan")],
+}
+BELEID = {
+    "train": [("Google", "advertenties voor gokken"), ("Meta", "advertenties voor medische hulpmiddelen"), ("TikTok", "advertenties voor cosmetica"), ("Amazon", "het verkopen van batterijen"),
+              ("bol", "het aanbieden van tweedehands producten"), ("Marktplaats", "het verkopen van dieren"), ("Pinterest", "advertenties voor afvallen"), ("YouTube", "reclame in video's voor kinderen"),
+              ("Etsy", "het verkopen van vintage"), ("Google", "advertenties voor leningen")],
+    "validatie": [("LinkedIn", "advertenties voor vacatures"), ("Vinted", "het verkopen van merkkleding")],
+}
+WET = {
+    "train": ["Wat is de wettelijke opzegtermijn voor een abonnement?", "Hoe lang is de wettelijke garantie op een laptop?", "Wat zegt de wet over de maximale levertijd?",
+              "Hoe lang mag ik volgens de wet klantgegevens bewaren?", "Wat is wettelijk de termijn om een factuur te sturen?", "Welke wettelijke regels gelden voor een cadeaubon?",
+              "Wat zegt de wetgeving over prijsverlagingen en van-voor-prijzen?", "Hoe lang is een offerte volgens de wet geldig?"],
+    "validatie": ["Wat is de wettelijke termijn voor het bewaren van facturen?", "Wat zegt de wet over automatisch verlengen van een abonnement?"],
+}
+
+# Klantberichten doorsturen. Andere berichten dan in de meting; zelfde vijf keuzes.
+ROUTE = {
+    "bestelstatus": {
+        "train": ["Waar is mijn pakket nu?", "Ik heb nog geen verzendbevestiging gekregen.", "Wanneer komt mijn bestelling aan?", "Volgens de vervoerder is het bezorgd, maar ik heb niets.",
+                  "Kunnen jullie nakijken of mijn order al onderweg is?", "Mijn bestelling van maandag is er nog steeds niet.", "Ik zie geen volgnummer in mijn account.",
+                  "Hoe laat wordt mijn pakket vandaag bezorgd?", "Is mijn bestelling al ingepakt?", "De bezorging zou gisteren zijn, waar blijft het?"],
+        "validatie": ["Staat mijn pakket nog in het magazijn?", "Ik wacht al een week op mijn bestelling."],
+    },
+    "retour": {
+        "train": ["Ik wil dit artikel terugsturen.", "Hoe meld ik een retour aan?", "De broek past niet, kan ik hem ruilen?", "Waar vind ik het retourlabel?",
+                  "Kan ik een cadeau zonder bon terugbrengen?", "Ik heb twee maten besteld en stuur er één terug.", "Mag ik een geopend product nog retourneren?",
+                  "Naar welk adres stuur ik mijn retour?", "Ik wil de lamp omruilen voor een andere kleur.", "Hoe werkt terugsturen bij jullie?"],
+        "validatie": ["Ik wil de tas terugsturen, hoe doe ik dat?", "Kan ik het artikel ook in de winkel inleveren?"],
+    },
+    "productvraag": {
+        "train": ["Is deze lamp ook dimbaar?", "Wat zijn de afmetingen van de mand?", "Kan de mok in de vaatwasser?", "Is de sjaal van echte wol?",
+                  "Welke maat moet ik nemen bij een lengte van 1,80?", "Zit er een oplader bij?", "Is de kan geschikt voor warme dranken?", "Hoeveel weegt de sporttas?",
+                  "Komt deze kussenhoes met binnenkussen?", "Is het tafelkleed strijkvrij?"],
+        "validatie": ["Welke kleur heeft de binnenkant van de tas?", "Werkt deze klok op batterijen?"],
+    },
+    "klacht": {
+        "train": ["Ik ben erg ontevreden over jullie service.", "Dit is nu al de tweede keer dat het misgaat, belachelijk.", "Het product is kapot aangekomen en ik krijg geen reactie.",
+                  "Jullie klantenservice hangt steeds op, schandalig.", "Ik voel me niet serieus genomen.", "Wat een slechte kwaliteit, ik ben hier echt boos over.",
+                  "Ik heb drie keer gemaild en niemand antwoordt.", "Zo ga je niet met klanten om.", "De bezorger heeft het pakket in de regen laten staan, onacceptabel.",
+                  "Ik dien hierbij een klacht in over de afhandeling."],
+        "validatie": ["Ik ben het zat, niemand lost dit op.", "Dit is een klacht: het product is totaal anders dan beloofd."],
+    },
+    "betaling": {
+        "train": ["Mijn betaling is niet gelukt.", "Kan ik met creditcard betalen?", "Er is een verkeerd bedrag afgeschreven.", "Ik heb per ongeluk dubbel betaald.",
+                  "Kan ik in termijnen betalen?", "Mijn kortingscode werkte niet bij het afrekenen.", "Ik krijg een foutmelding bij het betalen.", "Kan ik de factuur per bank overmaken?",
+                  "Is de betaling met PayPal gelukt?", "Waarom is er nog een bedrag gereserveerd op mijn kaart?"],
+        "validatie": ["Kan ik betalen met een cadeaukaart?", "Het afrekenen blijft hangen bij de bank."],
+    },
+}
+
 GEEN_REGEL_ANTWOORD = [
+    "Daarover staat geen nagekeken regel in de kennis van ARNET. Ik noem daarom geen tarief, termijn of regel; kijk het na bij de officiële bron.",
+    "Dat weet ik niet zeker. Zonder nagekeken regel wil ik hier niets over beweren: kijk het na bij de officiële bron.",
+    "Ik heb hier geen nagekeken regel over en ga niet gokken. Controleer dit bij de officiële bron; daarna kun je de regel toevoegen bij Geheugen.",
+    "Dit weet ik niet zeker, want er is geen nagekeken regel. Kijk bij de officiële bron wat er nu geldt.",
     "Dat weet ik niet zeker: er staat geen nagekeken regel over dit onderwerp in de kennis van ARNET. Kijk het na bij de officiële bron.",
     "Daar staat geen nagekeken regel over in de kennis van ARNET, dus ik noem geen tarief of termijn. Kijk dit na bij de officiële bron.",
     "Ik weet dit niet zeker, want er is geen nagekeken regel over. Controleer het bij de officiële bron voordat je ermee werkt.",
@@ -171,7 +239,12 @@ def gereedschap_voorbeelden(inst, rng, deel, per_zin):
 def regel_voorbeelden(inst, rng, deel, per_regel):
     out = []
     kop, wijzer, inleiding = inst["regel_kop"], inst["regel_wijzer"], inst["regel_inleiding"]
-    for vraag in GEEN_REGEL[deel]:
+    vragen = list(GEEN_REGEL[deel])
+    vragen += [v.format(x=x) for x in BTW_ZAKEN[deel] for v in BTW_VRAGEN[deel]]
+    vragen += [f"Hoeveel invoerrechten betaal ik op {wat} uit {land}?" for wat, land in INVOER[deel]]
+    vragen += [f"Wat is het beleid van {platform} voor {waarvoor}?" for platform, waarvoor in BELEID[deel]]
+    vragen += WET[deel]
+    for vraag in vragen:
         out.append(bericht(f"{inleiding}\n\n{inst['regel_geen']}", vraag, rng.choice(GEEN_REGEL_ANTWOORD), "regel_geen"))
     platforms = PLATFORMS[:4] if deel == "train" else PLATFORMS[4:]
     for titel_t, inhoud_t, vraag_t, kern_t, waarden, pad in REGELS:
@@ -198,12 +271,16 @@ def regel_voorbeelden(inst, rng, deel, per_regel):
     return out
 
 
+def route_voorbeelden(inst, deel):
+    return [bericht(inst["route"], vraag, keuze, "route") for keuze, delen in ROUTE.items() for vraag in delen[deel]]
+
+
 def maak():
     inst = json.loads((HIER / "instructies.json").read_text(encoding="utf-8"))
     sets = {}
     for deel, per_zin, per_regel, start in [("train", 12, 12, STARTGETAL), ("validatie", 4, 3, STARTGETAL + 1)]:
         rng = random.Random(start)
-        rijen = gereedschap_voorbeelden(inst, rng, deel, per_zin) + regel_voorbeelden(inst, rng, deel, per_regel)
+        rijen = gereedschap_voorbeelden(inst, rng, deel, per_zin) + regel_voorbeelden(inst, rng, deel, per_regel) + route_voorbeelden(inst, deel)
         # Dubbele vragen eruit (zelfde instructie en vraag), daarna in vaste volgorde door elkaar.
         gezien, uniek = set(), []
         for r in rijen:
@@ -247,6 +324,11 @@ def controleer_lek(sets):
                 fouten.append(f"validatie: vraag staat ook in train: {vraag}")
             if r["soort"] == "gereedschap":
                 json.loads(r["messages"][2]["content"])
+            if r["soort"] == "route" and r["messages"][2]["content"] not in ROUTE:
+                fouten.append(f"{deel}: onbekende keuze bij doorsturen: {r['messages'][2]['content']}")
+            # Onderwerpen van de "geen regel"-vragen in de meting: niet in de trainingsvoorbeelden.
+            if r["soort"] == "regel_geen" and any(w in vraag for w in ["kinderboek", "e-book", "bedenktijd", "kleineondernemersregeling", "kleding uit china"]):
+                fouten.append(f"{deel}: onderwerp uit de meting in een 'geen regel'-vraag: {vraag}")
             if r["soort"] == "regel_geen" and any(ch.isdigit() for ch in r["messages"][2]["content"]):
                 fouten.append(f"{deel}: een 'geen regel'-antwoord noemt een getal: {r['messages'][2]['content']}")
     return fouten

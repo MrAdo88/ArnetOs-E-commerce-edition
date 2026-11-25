@@ -326,7 +326,8 @@ Alle antwoorden staan in `docs/metingen/e-commerce-v4-regels-20261124.md`.
   Andere basismodellen van vergelijkbare grootte zijn **niet** gemeten; "de winnaar op bewijs" is dus de winnaar
   van vier gemeten modellen uit twee families.
 - **Doelen:** gereedschap kiezen (basis: 3 van 30) en eerlijk zeggen dat er geen regel is (basis: 0 van 6).
-- **Voorbeelden:** 448 om te trainen, 73 om op te letten. Met sjablonen gemaakt door Claude; geen gegevens van
+- **Voorbeelden:** 585 om te trainen, 93 om op te letten (gereedschap 333, geen regel 106, regel gebruiken 72,
+  verlopen regel 24, doorsturen 50; uitgebreid op 25-11 op verzoek van de founder). Met sjablonen gemaakt door Claude; geen gegevens van
   gebruikers. Een controle weigert elke opdracht, elk product en elk platform dat in de meting voorkomt.
 - **Script:** `train_dunky.py` (QLoRA). Volgt de documentatie van PEFT en Transformers van 25-11-2026.
   **Nooit op een GPU gedraaid**; alleen de proefstand (gegevens inlezen) is getest.
@@ -336,7 +337,8 @@ Alle antwoorden staan in `docs/metingen/e-commerce-v4-regels-20261124.md`.
 **Zwakke punten van deze voorbereiding (eerlijk)**
 - De voorbeelden en de meting zijn allebei door Claude opgesteld. De zinnen overlappen niet, maar de stijl lijkt
   op elkaar; een winst na het trainen kan daardoor gunstiger uitvallen dan bij echt werk.
-- Maar 20 voorbeelden van "geen regel", en geen voorbeelden van productbeschrijving of doorsturen.
+- De 106 "geen regel"-vragen zijn uit onderdelen samengesteld en lijken daardoor op elkaar. Er zijn geen
+  voorbeelden van productbeschrijving.
 - Samenvoegen van adapter en basismodel en het inlezen in Ollama zijn niet gecontroleerd.
 - Echte opdrachten (via de Leerbank, met toestemming) zouden betere trainingsvoorbeelden zijn; die zijn er nog niet.
 
