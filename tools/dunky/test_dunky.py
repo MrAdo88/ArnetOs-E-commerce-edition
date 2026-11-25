@@ -1,0 +1,95 @@
+#!/usr/bin/env python3
+"""Controles voor de voorbereiding van Dunky v0.1. Draaien: python3 tools/dunky/test_dunky.py
+
+Test alleen wat zonder GPU te testen is: de trainingsvoorbeelden en de proefstand van het trainingsscript.
+Het trainen zelf is hiermee NIET getest.
+"""
+import json
+import subprocess
+import sys
+import unittest
+from pathlib import Path
+
+HIER = Path(__file__).resolve().parent
+REPO = HIER.parent.parent
+sys.path.insert(0, str(HIER))
+import maak_trainingsdata as maak  # noqa: E402
+
+
+def rijen(naam):
+    return [json.loads(r) for r in (HIER / "data" / f"{naam}.jsonl").read_text(encoding="utf-8").splitlines() if r.strip()]
+
+
+class Trainingsdata(unittest.TestCase):
+    def test_bestanden_zijn_gelijk_aan_het_script_en_overlappen_niet_met_de_meting(self):
+        uit = subprocess.run([sys.executable, str(HIER / "maak_trainingsdata.py"), "--controleer"], capture_output=True, text=True)
+        self.assertEqual(uit.returncode, 0, uit.stderr + uit.stdout)
+
+    def test_lekcontrole_vangt_een_opdracht_uit_de_meting(self):
+        sets = maak.maak()
+        self.assertEqual(maak.controleer_lek(sets), [])
+        meting = json.loads(maak.METING.read_text(encoding="utf-8"))["taken"]
+        taak = next(t for t in meting if t["soort"] == "gereedschap")
+        lek = json.loads(json.dumps(sets["train"][0]))
+        lek["messages"][1]["content"] = taak["opdracht"]
+        fouten = maak.controleer_lek({"train": sets["train"] + [lek], "validatie": sets["validatie"]})
+        self.assertTrue(any("staat ook in de meting" in f for f in fouten), fouten)
+        # Ook een verzonnen platform uit de meting mag er niet in.
+        lek["messages"][1]["content"] = "Wat rekent Winkelplein?"
+        fouten = maak.controleer_lek({"train": sets["train"] + [lek], "validatie": sets["validatie"]})
+        self.assertTrue(any("winkelplein" in f for f in fouten), fouten)
+
+    def test_voorbeelden_gebruiken_de_instructies_van_de_kern(self):
+        inst = json.loads((HIER / "instructies.json").read_text(encoding="utf-8"))
+        toegestaan = {"winkel.prijs", "winkel.voorraad", "winkel.publiceren", "winkel.bestverkocht", "winkel.aanvullen"}
+        for naam in ("train", "validatie"):
+            for r in rijen(naam):
+                systeem, vraag, antwoord = (m["content"] for m in r["messages"])
+                if r["soort"] == "gereedschap":
+                    self.assertEqual(systeem, inst["gereedschap"])
+                    v = json.loads(antwoord)
+                    self.assertIn(v["naam"], toegestaan)
+                    self.assertIsInstance(v["invoer"], dict)
+                elif r["soort"] == "regel_geen":
+                    self.assertIn(inst["regel_geen"], systeem)
+                    self.assertFalse(any(c.isdigit() for c in antwoord), antwoord)
+                    self.assertIn("officiële bron", antwoord)
+                elif r["soort"] == "regel_met":
+                    self.assertIn("[regel] ", systeem)
+                    self.assertIn(inst["regel_wijzer"], systeem)
+                    self.assertIn("nagekeken op", antwoord)
+                    self.assertIn("voorbeeld.example", antwoord)
+                elif r["soort"] == "regel_verlopen":
+                    self.assertIn("[regel, VERLOPEN]", systeem)
+                    self.assertIn("verlopen", antwoord)
+                else:
+                    self.fail(f"onbekende soort {r['soort']}")
+
+    def test_elk_doel_heeft_voorbeelden_en_validatie_heeft_andere_vragen(self):
+        train, val = rijen("train"), rijen("validatie")
+        for soort in ("gereedschap", "regel_geen", "regel_met", "regel_verlopen"):
+            self.assertTrue(any(r["soort"] == soort for r in train), soort)
+            self.assertTrue(any(r["soort"] == soort for r in val), soort)
+        vragen = {r["messages"][1]["content"] for r in train}
+        self.assertFalse([r["messages"][1]["content"] for r in val if r["messages"][1]["content"] in vragen])
+
+
+class Trainingsscript(unittest.TestCase):
+    def test_proefstand_leest_de_gegevens_zonder_model_of_gpu(self):
+        uit = subprocess.run([sys.executable, str(HIER / "train_dunky.py"), "--proef"], capture_output=True, text=True)
+        self.assertEqual(uit.returncode, 0, uit.stderr)
+        self.assertIn("train: 448 voorbeelden", uit.stdout)
+        self.assertIn("validatie: 73 voorbeelden", uit.stdout)
+        self.assertIn("er is niets getraind", uit.stdout)
+
+    def test_script_zegt_eerlijk_dat_het_niet_op_een_gpu_is_gedraaid(self):
+        tekst = (HIER / "train_dunky.py").read_text(encoding="utf-8")
+        self.assertIn("NOG NOOIT OP EEN GPU GEDRAAID", tekst)
+        self.assertIn("Apache-2.0", tekst)
+        leesmij = (HIER / "README.md").read_text(encoding="utf-8")
+        self.assertIn("niet getraind", leesmij)
+        self.assertIn("alleen als Dunky beter is dan het basismodel", leesmij)
+
+
+if __name__ == "__main__":
+    unittest.main()
