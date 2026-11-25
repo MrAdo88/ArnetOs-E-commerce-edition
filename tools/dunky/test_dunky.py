@@ -84,6 +84,45 @@ class Trainingsdata(unittest.TestCase):
         self.assertFalse([r["messages"][1]["content"] for r in val if r["messages"][1]["content"] in vragen])
 
 
+class Meetserver(unittest.TestCase):
+    """Wat zonder model te testen is: de server weigert alles wat de meting oneerlijk zou maken."""
+
+    def setUp(self):
+        import threading
+        from http.server import ThreadingHTTPServer
+
+        import meetserver
+
+        self.server = ThreadingHTTPServer(("127.0.0.1", 0), meetserver.maak_handler(None, None, threading.Lock()))
+        threading.Thread(target=self.server.serve_forever, daemon=True).start()
+        self.url = f"http://127.0.0.1:{self.server.server_address[1]}"
+
+    def tearDown(self):
+        self.server.shutdown()
+
+    def post(self, body):
+        import urllib.error
+        import urllib.request
+
+        req = urllib.request.Request(self.url + "/api/generate", data=json.dumps(body).encode(), headers={"Content-Type": "application/json"})
+        try:
+            with urllib.request.urlopen(req) as r:
+                return r.status, json.loads(r.read())
+        except urllib.error.HTTPError as e:
+            return e.code, json.loads(e.read())
+
+    def test_weigert_onbekend_model_streaming_en_toeval(self):
+        self.assertEqual(self.post({"model": "qwen2.5:7b", "prompt": "x"})[0], 404)
+        self.assertEqual(self.post({"model": "dunky", "prompt": "x", "stream": True})[0], 400)
+        self.assertEqual(self.post({"model": "basis", "prompt": "x", "options": {"temperature": 0.7}})[0], 400)
+
+    def test_zegt_welke_modellen_er_zijn(self):
+        import urllib.request
+
+        with urllib.request.urlopen(self.url + "/api/tags") as r:
+            self.assertEqual([m["name"] for m in json.loads(r.read())["models"]], ["basis", "dunky"])
+
+
 class Trainingsscript(unittest.TestCase):
     def test_proefstand_leest_de_gegevens_zonder_model_of_gpu(self):
         uit = subprocess.run([sys.executable, str(HIER / "train_dunky.py"), "--proef"], capture_output=True, text=True)
@@ -94,7 +133,7 @@ class Trainingsscript(unittest.TestCase):
 
     def test_script_zegt_eerlijk_dat_het_niet_op_een_gpu_is_gedraaid(self):
         tekst = (HIER / "train_dunky.py").read_text(encoding="utf-8")
-        self.assertIn("NOG NOOIT OP EEN GPU GEDRAAID", tekst)
+        self.assertIn("NOOIT op een GPU gedraaid", tekst)
         self.assertIn("Apache-2.0", tekst)
         leesmij = (HIER / "README.md").read_text(encoding="utf-8")
         self.assertIn("niet getraind", leesmij)

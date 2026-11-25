@@ -1,8 +1,8 @@
 #!/usr/bin/env python3
 """Dunky v0.1 bijtrainen (ARNET-modellen fase 6). QLoRA op een open basismodel, op een gratis GPU.
 
-STAND: DIT SCRIPT IS GESCHREVEN MAAR NOG NOOIT OP EEN GPU GEDRAAID. Alleen de stand `--proef` (gegevens
-inlezen en controleren, zonder model) is getest. Reken bij de eerste echte run op kleine aanpassingen.
+STAND: de GPU-stand (QLoRA, 4 bit) is NOOIT op een GPU gedraaid. De processorstand (`--cpu`: gewone LoRA in
+bfloat16, zonder bitsandbytes) is wel gedraaid; zie tools/dunky/README.md voor de uitkomst.
 
 Wat het doet:
   1. het basismodel in 4 bit laden (past op een gratis T4 met 16 GB);
@@ -25,7 +25,8 @@ Gebruik (op Kaggle of Colab, met GPU aan):
   pip install --upgrade transformers accelerate bitsandbytes peft
   python3 train_dunky.py --proef                      # alleen gegevens controleren, geen GPU nodig
   python3 train_dunky.py                              # trainen; schrijft dunky-v0.1-adapter/
-  python3 train_dunky.py --samenvoegen                # adapter + basismodel tot één model (niet gecontroleerd)
+  python3 train_dunky.py --samenvoegen                # adapter + basismodel tot één model
+  python3 train_dunky.py --cpu --basis /pad/naar/model # op de processor (geen GPU, wel traag)
 """
 import argparse
 import hashlib
@@ -83,9 +84,16 @@ def codeer(tok, rij, max_tokens):
     return ids, labels
 
 
-def partijen(voorbeelden, grootte, pad_id, torch, apparaat):
-    for i in range(0, len(voorbeelden), grootte):
-        deel = voorbeelden[i:i + grootte]
+def groepeer(voorbeelden, grootte, rng):
+    """Partijen van voorbeelden met ongeveer dezelfde lengte (minder opvulling, dus sneller), in willekeurige volgorde."""
+    gesorteerd = sorted(voorbeelden, key=lambda v: len(v[0]))
+    groepen = [gesorteerd[i:i + grootte] for i in range(0, len(gesorteerd), grootte)]
+    rng.shuffle(groepen)
+    return groepen
+
+
+def partijen(voorbeelden, grootte, pad_id, torch, apparaat, groepen=None):
+    for deel in groepen if groepen is not None else (voorbeelden[i:i + grootte] for i in range(0, len(voorbeelden), grootte)):
         lengte = max(len(ids) for ids, _ in deel)
         invoer = torch.full((len(deel), lengte), pad_id, dtype=torch.long)
         labels = torch.full((len(deel), lengte), -100, dtype=torch.long)
@@ -98,25 +106,40 @@ def partijen(voorbeelden, grootte, pad_id, torch, apparaat):
 
 
 def train(args):
+    import os
     import random
 
     import torch
     import transformers
     import peft
-    from peft import LoraConfig, get_peft_model, prepare_model_for_kbit_training
-    from transformers import AutoModelForCausalLM, AutoTokenizer, BitsAndBytesConfig
+    from peft import LoraConfig, get_peft_model
+    from transformers import AutoModelForCausalLM, AutoTokenizer
 
-    if not torch.cuda.is_available():
-        sys.exit("Geen GPU gevonden. Zet op Kaggle/Colab de GPU aan; op een processor duurt dit veel te lang.")
-    random.seed(args.startgetal)
+    if not args.cpu and not torch.cuda.is_available():
+        sys.exit("Geen GPU gevonden. Zet op Kaggle/Colab de GPU aan, of gebruik --cpu (werkt, maar traag).")
+    rng = random.Random(args.startgetal)
     torch.manual_seed(args.startgetal)
+    if args.cpu:
+        torch.set_num_threads(os.cpu_count() or 1)
 
     tok = AutoTokenizer.from_pretrained(args.basis)
     if tok.pad_token_id is None:
         tok.pad_token = tok.eos_token
-    kwant = BitsAndBytesConfig(load_in_4bit=True, bnb_4bit_quant_type="nf4", bnb_4bit_use_double_quant=True, bnb_4bit_compute_dtype=torch.float16)
-    model = AutoModelForCausalLM.from_pretrained(args.basis, quantization_config=kwant, device_map="auto")
-    model = prepare_model_for_kbit_training(model)
+    if args.cpu:
+        # Processor: gewone LoRA op het basismodel in bfloat16 (bitsandbytes 4 bit vraagt een GPU).
+        model = AutoModelForCausalLM.from_pretrained(args.basis, dtype=torch.bfloat16)
+        # Zonder dit raakte het geheugen vol (14 GB, 25-11-2026): tussenresultaten opnieuw uitrekenen in plaats
+        # van bewaren. Ongeveer 30% trager, veel minder geheugen.
+        model.gradient_checkpointing_enable()
+        model.config.use_cache = False
+        model.enable_input_require_grads()
+    else:
+        from peft import prepare_model_for_kbit_training
+        from transformers import BitsAndBytesConfig
+
+        kwant = BitsAndBytesConfig(load_in_4bit=True, bnb_4bit_quant_type="nf4", bnb_4bit_use_double_quant=True, bnb_4bit_compute_dtype=torch.float16)
+        model = AutoModelForCausalLM.from_pretrained(args.basis, quantization_config=kwant, device_map="auto")
+        model = prepare_model_for_kbit_training(model)
     model = get_peft_model(model, LoraConfig(r=args.rang, lora_alpha=2 * args.rang, target_modules="all-linear", lora_dropout=0.05, bias="none", task_type="CAUSAL_LM"))
     model.print_trainable_parameters()
     apparaat = next(model.parameters()).device
@@ -135,31 +158,37 @@ def train(args):
         "train": {"bestand": str(args.train), "voorbeelden": len(train_rijen), "sha256": sha256(args.train)},
         "validatie": {"bestand": str(args.validatie), "voorbeelden": len(val_rijen), "sha256": sha256(args.validatie)},
         "versies": {"torch": torch.__version__, "transformers": transformers.__version__, "peft": peft.__version__},
-        "gpu": torch.cuda.get_device_name(0), "verlies_per_ronde": [],
+        "apparaat": "processor (bfloat16, gewone LoRA)" if args.cpu else torch.cuda.get_device_name(0), "verlies_per_ronde": [],
         "let_op": "Een lager verlies bewijst niet dat het model beter is. Meet daarna met de takenset (arnet_meting) en breng alleen uit als Dunky beter is dan het basismodel.",
     }
+    uit = Path(args.uit)
     begin = time.time()
     for ronde in range(1, args.rondes + 1):
         model.train()
-        random.shuffle(train_ex)
+        groepen = groepeer(train_ex, args.partij, rng)
         som, n = 0.0, 0
-        for invoer, masker, labels in partijen(train_ex, args.partij, tok.pad_token_id, torch, apparaat):
+        for invoer, masker, labels in partijen(train_ex, args.partij, tok.pad_token_id, torch, apparaat, groepen):
             verlies = model(input_ids=invoer, attention_mask=masker, labels=labels).loss
             verlies.backward()
             torch.nn.utils.clip_grad_norm_([p for p in model.parameters() if p.requires_grad], 1.0)
             optimizer.step()
             optimizer.zero_grad()
             som, n = som + verlies.item(), n + 1
+            if n % 10 == 0:
+                print(f"ronde {ronde} stap {n}/{len(groepen)} verlies {som / n:.4f} ({(time.time() - begin) / 60:.1f} min)", flush=True)
+            if args.max_stappen and n >= args.max_stappen:
+                break
         model.eval()
         vsom, vn = 0.0, 0
         with torch.no_grad():
             for invoer, masker, labels in partijen(val_ex, args.partij, tok.pad_token_id, torch, apparaat):
                 vsom, vn = vsom + model(input_ids=invoer, attention_mask=masker, labels=labels).loss.item(), vn + 1
-        regel = {"ronde": ronde, "train": round(som / max(n, 1), 4), "validatie": round(vsom / max(vn, 1), 4)}
+        regel = {"ronde": ronde, "train": round(som / max(n, 1), 4), "validatie": round(vsom / max(vn, 1), 4), "minuten": round((time.time() - begin) / 60, 1)}
         verslag["verlies_per_ronde"].append(regel)
-        print(regel)
+        print(regel, flush=True)
+        # Na elke ronde bewaren: valt de run halverwege weg, dan is het werk tot dan niet verloren.
+        model.save_pretrained(uit / f"ronde-{ronde}")
     verslag["minuten"] = round((time.time() - begin) / 60, 1)
-    uit = Path(args.uit)
     model.save_pretrained(uit)
     tok.save_pretrained(uit)
     (uit / "trainingsverslag.json").write_text(json.dumps(verslag, ensure_ascii=False, indent=2) + "\n", encoding="utf-8")
@@ -172,7 +201,7 @@ def samenvoegen(args):
     from peft import PeftModel
     from transformers import AutoModelForCausalLM, AutoTokenizer
 
-    basis = AutoModelForCausalLM.from_pretrained(args.basis, dtype=torch.float16)
+    basis = AutoModelForCausalLM.from_pretrained(args.basis, dtype=torch.bfloat16 if args.cpu else torch.float16)
     model = PeftModel.from_pretrained(basis, args.uit).merge_and_unload()
     doel = Path(args.uit + "-samengevoegd")
     model.save_pretrained(doel)
@@ -193,7 +222,9 @@ def main():
     p.add_argument("--max-tokens", dest="max_tokens", type=int, default=768)
     p.add_argument("--startgetal", type=int, default=20261125)
     p.add_argument("--proef", action="store_true", help="alleen de gegevens controleren, zonder model of GPU")
-    p.add_argument("--samenvoegen", action="store_true", help="adapter en basismodel samenvoegen (niet gecontroleerd)")
+    p.add_argument("--samenvoegen", action="store_true", help="adapter en basismodel samenvoegen")
+    p.add_argument("--cpu", action="store_true", help="op de processor trainen (bfloat16, gewone LoRA; traag)")
+    p.add_argument("--max-stappen", dest="max_stappen", type=int, default=0, help="alleen om te proberen: stop elke ronde na zoveel stappen")
     args = p.parse_args()
     if args.proef:
         proef(args)
