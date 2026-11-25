@@ -124,6 +124,7 @@ pub mod stream;
 pub mod spraak;
 pub mod stembibliotheek;
 pub mod spraak_server;
+pub mod spraak_sherpa;
 pub mod elevenlabs;
 pub mod subtitles;
 pub mod systeemproxy;

@@ -956,8 +956,8 @@ export interface StreamOverview {
   chat: StreamChat;
 }
 
-export interface ModelStatus {
-  id: "base" | "small" | "turbo";
+export interface ModelStatus<Id extends string = "base" | "small" | "turbo"> {
+  id: Id;
   label: string;
   size: number;
   installed: boolean;
@@ -3333,7 +3333,7 @@ export interface DownloadProgress {
 }
 export interface SpeechStatus {
   stt_program: boolean;
-  stt_models: ModelStatus[];
+  stt_models: ModelStatus<"base" | "small" | "turbo" | "parakeet">[];
   stt_ready: boolean;
   tts_engine: "piper" | "macos" | "geen";
   tts_engine_installed: boolean;

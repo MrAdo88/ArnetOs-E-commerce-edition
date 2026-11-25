@@ -323,7 +323,7 @@ impl Weergave {
             if [v.stability, v.similarity, v.style].iter().any(|x| !x.is_finite() || !(0.0..=1.0).contains(x)) {
                 return Err("Stability, similarity en expressiviteit lopen van 0 tot 1".into());
             }
-            if !v.local_voice.is_empty() && crate::spraak::voice(&v.local_voice).is_err() {
+            if !v.local_voice.is_empty() && !crate::spraak::is_known_local_voice(&v.local_voice) {
                 return Err("Onbekende lokale stem".into());
             }
         }

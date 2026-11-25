@@ -49,9 +49,10 @@ qrcode = { version = "0.14", default-features = false, features = ["svg"] }
 quick-xml = "0.42"
 # Creative Studio: het pakket van de AI-motor uitpakken (B65)
 zip = { version = "9", default-features = false, features = ["deflate"] }
-# Spraak (B83): het Piper-pakket voor Linux is een .tar.gz
+# Spraak (B83): het Piper-pakket voor Linux is een .tar.gz; Sherpa-ONNX (Parakeet/Supertonic) is .tar.bz2
 tar = "0.4"
 flate2 = "1"
+bzip2-rs = "0.1"
 # Leest onbetrouwbare PDF's; 0.12.1 gebruikt lopdf >=0.42 met begrensde objectdiepte.
 pdf-extract = "0.12.1"
 

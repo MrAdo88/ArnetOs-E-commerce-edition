@@ -2325,9 +2325,11 @@ describe("Command Center", () => {
     expect((await backend.voiceStatus()).tts_ready).toBe(true);
     // Kiezen uit de keuzelijst voor spraakherkenning én de keuzelijst voor lokale stem.
     const sttSelect = box.getByLabelText("Taalmodel voor spraak") as HTMLSelectElement;
+    await waitFor(() => expect(within(sttSelect).queryByRole("option", { name: /Parakeet TDT v3/ })).toBeTruthy());
     fireEvent.change(sttSelect, { target: { value: "parakeet" } });
     await waitFor(async () => expect((await backend.getSettings()).voice_stt_model).toBe("parakeet"));
     const voiceSelect = box.getByLabelText("Lokale stem kiezen") as HTMLSelectElement;
+    await waitFor(() => expect(within(voiceSelect).queryByRole("option", { name: /Supertonic 3 · M1/ })).toBeTruthy());
     fireEvent.change(voiceSelect, { target: { value: "supertonic-m1" } });
     await waitFor(async () => expect((await backend.weergaveGet()).voice_id).toBe("supertonic-m1"));
   });

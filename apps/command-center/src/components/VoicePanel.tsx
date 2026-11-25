@@ -23,7 +23,7 @@ import { translate } from "../i18n";
 
 const MB = (b: number) => `${Math.round(b / 1_000_000)} MB`;
 /** Motornamen voor de stemdiagnose (B177). */
-const ENGINE: Record<string, string> = { "whisper-server": "blijvend geladen", "whisper-server-gpu": "blijvend geladen, videokaart", "whisper-cli": "per vraag gestart", demo: "demo" };
+const ENGINE: Record<string, string> = { "whisper-server": "blijvend geladen", "whisper-server-gpu": "blijvend geladen, videokaart", "whisper-cli": "per vraag gestart", "sherpa-parakeet": "Parakeet TDT v3 (Sherpa-ONNX)", demo: "demo" };
 /** Langer dan 2 minuten neemt de app niet op (zelfde grens als de kern). */
 const MAX_SECONDS = 115;
 /** Langste tijd (ms) voor het maken van de stem van één zin; daarna gaat ARIA door zonder die zin. */
@@ -63,6 +63,7 @@ export function VoiceSetup({ status, onChanged }: { status: SpeechStatus; onChan
   };
   const base = status.stt_models.find((m) => m.id === "base");
   const turbo = status.stt_models.find((m) => m.id === "turbo");
+  const parakeet = status.stt_models.find((m) => m.id === "parakeet");
   const sttDone = status.stt_models.some((m) => m.installed);
   const chosen = status.voices.find((v) => v.id === voice);
   return (
@@ -72,7 +73,7 @@ export function VoiceSetup({ status, onChanged }: { status: SpeechStatus; onChan
         <li>
           <span className="grow">
             <b>Spraakherkenning</b>
-            <small>{status.stt_program ? "Whisper (lokaal). Beste = veel beter Nederlands; snel = kleiner en vlotter" : "Het spraakprogramma ontbreekt in deze versie van ARNET"}</small>
+            <small>{status.stt_program || parakeet ? "Parakeet TDT v3 (sterkste NL/EN) of Whisper (lokaal, ook Arabisch)" : "Het spraakprogramma ontbreekt in deze versie van ARNET"}</small>
           </span>
           {sttDone ? (
             <span className="ok-text small-text">
@@ -80,9 +81,14 @@ export function VoiceSetup({ status, onChanged }: { status: SpeechStatus; onChan
             </span>
           ) : (
             <span className="voice-choice">
+              {parakeet && (
+                <button className="btn primary small" disabled={!!busy} onClick={() => void run("stt", () => trackDownload("stt-parakeet", "Spraakherkenning Parakeet TDT v3", "voice", () => backend.voiceInstallStt("parakeet")))}>
+                  <Download size={14} aria-hidden /> {busy === "stt" ? "Bezig…" : `Parakeet v3 (${MB(parakeet.size)})`}
+                </button>
+              )}
               {turbo && (
-                <button className="btn primary small" disabled={!status.stt_program || !!busy} onClick={() => void run("stt", () => trackDownload("stt-turbo", "Spraakherkenning Whisper (Beste)", "voice", () => backend.voiceInstallStt("turbo")))}>
-                  <Download size={14} aria-hidden /> {busy === "stt" ? "Bezig…" : `Beste (${MB(turbo.size)})`}
+                <button className="btn small" disabled={!status.stt_program || !!busy} onClick={() => void run("stt", () => trackDownload("stt-turbo", "Spraakherkenning Whisper (Beste)", "voice", () => backend.voiceInstallStt("turbo")))}>
+                  <Download size={14} aria-hidden /> {busy === "stt" ? "Bezig…" : `Whisper Beste (${MB(turbo.size)})`}
                 </button>
               )}
               {base && (
@@ -131,7 +137,7 @@ export function VoiceSetup({ status, onChanged }: { status: SpeechStatus; onChan
               {chosen && <small>Licentie: {chosen.license}</small>}
             </span>
             {chosen && !chosen.installed && (
-              <button className="btn small" disabled={!!busy || !status.tts_engine_installed} onClick={() => void run("voice", () => trackDownload(`stem-${voice}`, `Stem ${voice}`, "voice", () => backend.voiceInstallVoice(voice)))}>
+              <button className="btn small" disabled={!!busy || (!chosen.id.startsWith("supertonic-") && !status.tts_engine_installed)} onClick={() => void run("voice", () => trackDownload(`stem-${voice}`, `Stem ${voice}`, "voice", () => backend.voiceInstallVoice(voice)))}>
                 <Download size={14} aria-hidden /> {busy === "voice" ? "Bezig…" : "Downloaden"}
               </button>
             )}

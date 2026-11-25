@@ -1074,6 +1074,12 @@ export function createMockBackend(
     { id: "en_US-bryce-medium", label: "Bryce (Amerikaans Engels, man)", lang: "en", size: 63_536_345, license: "publiek domein" },
     { id: "en_US-kristin-medium", label: "Kristin (Amerikaans Engels, vrouw)", lang: "en", size: 63_536_347, license: "publiek domein" },
     { id: "en_GB-alba-medium", label: "Alba (Schots Engels, vrouw)", lang: "en", size: 63_206_182, license: "CC-BY-4.0" },
+    { id: "supertonic-f1", label: "Supertonic 3 · F1 (NL/EN/AR, vrouw)", lang: "multi", size: 128_774_318, license: "OpenRAIL-M" },
+    { id: "supertonic-f2", label: "Supertonic 3 · F2 (NL/EN/AR, vrouw)", lang: "multi", size: 128_774_318, license: "OpenRAIL-M" },
+    { id: "supertonic-f3", label: "Supertonic 3 · F3 (NL/EN/AR, vrouw)", lang: "multi", size: 128_774_318, license: "OpenRAIL-M" },
+    { id: "supertonic-m1", label: "Supertonic 3 · M1 (NL/EN/AR, man)", lang: "multi", size: 128_774_318, license: "OpenRAIL-M" },
+    { id: "supertonic-m2", label: "Supertonic 3 · M2 (NL/EN/AR, man)", lang: "multi", size: 128_774_318, license: "OpenRAIL-M" },
+    { id: "supertonic-m3", label: "Supertonic 3 · M3 (NL/EN/AR, man)", lang: "multi", size: 128_774_318, license: "OpenRAIL-M" },
   ];
   const CHECKLIST = [
     "Licht en camera getest",
@@ -2064,7 +2070,7 @@ export function createMockBackend(
       if (!["duckduckgo", "google", "bing", "startpage", "ecosia"].includes(next.browser_engine)) throw "Onbekende zoekmachine";
       if (next.mcp_http_port < 1024) throw "Kies voor de AI-koppeling een poort van 1024 of hoger";
       if (!["snel", "nauwkeurig"].includes(next.voice_stt_mode)) throw "Spraakherkenning: kies snel of nauwkeurig";
-      if (next.voice_stt_model && !["base", "small", "turbo"].includes(next.voice_stt_model)) throw "Onbekend taalmodel voor spraak";
+      if (next.voice_stt_model && !["base", "small", "turbo", "parakeet"].includes(next.voice_stt_model)) throw "Onbekend taalmodel voor spraak";
       if (!["lokaal", "elevenlabs"].includes(next.voice_tts_provider)) throw "Stem: kies lokaal of ElevenLabs";
       if (next.elevenlabs_voice_id && !/^[A-Za-z0-9]{10,40}$/.test(next.elevenlabs_voice_id)) throw "Ongeldige ElevenLabs-stem-ID (alleen letters en cijfers)";
       if (next.elevenlabs_max_chars > 1_000_000) throw "Maandgrens ElevenLabs: maximaal 1.000.000 tekens";
@@ -5487,12 +5493,15 @@ export function createMockBackend(
       const stt_models = [
         { id: "base" as const, label: "Basis (148 MB, snel)", size: 147_951_465, installed: installedModels.has("base"), downloading: null },
         { id: "small" as const, label: "Nauwkeurig (488 MB, beter Nederlands, ongeveer 3× zo traag)", size: 487_601_967, installed: installedModels.has("small"), downloading: null },
-          { id: "turbo" as const, label: "Beste (574 MB, veel beter Nederlands, trager op een gewone computer)", size: 574_041_195, installed: installedModels.has("turbo"), downloading: null },
+        { id: "turbo" as const, label: "Beste (574 MB, veel beter Nederlands, trager op een gewone computer)", size: 574_041_195, installed: installedModels.has("turbo"), downloading: null },
+        { id: "parakeet" as const, label: "Parakeet TDT v3 (487 MB, sterker Nederlands & Engels, lokaal)", size: 487_211_443, installed: installedModels.has("parakeet"), downloading: null },
       ];
       const voices = [
         ...DEMO_VOICES.map((v) => ({ ...v, installed: installedVoices.has(v.id) })),
         ...customVoices.map((v) => ({ ...v, installed: true })),
       ];
+      const hasSupertonic = [...installedVoices].some((id) => id.startsWith("supertonic-"));
+      const hasPiperVoice = voices.some((v) => v.installed && !v.id.startsWith("supertonic-"));
       return {
         stt_program: true,
         stt_models,
@@ -5501,13 +5510,17 @@ export function createMockBackend(
         tts_engine_installed: piperInstalled,
         tts_engine_size: 26_460_462,
         voices,
-        tts_ready: piperInstalled && voices.some((v) => v.installed),
+        tts_ready: (piperInstalled && hasPiperVoice) || hasSupertonic,
       };
     },
     async voiceInstallStt(model) {
-      if (model !== "base" && model !== "small" && model !== "turbo") throw "Onbekend taalmodel";
+      if (model !== "base" && model !== "small" && model !== "turbo" && model !== "parakeet") throw "Onbekend taalmodel";
       installedModels.add(model);
-      append("Taalmodel ondertitels geïnstalleerd", `${model} (controlesom klopt)`, "Video-editing");
+      if (model === "parakeet") {
+        append("Spraakmodel Parakeet TDT v3 geïnstalleerd", "controlesom klopt (CC-BY-4.0)");
+      } else {
+        append("Taalmodel ondertitels geïnstalleerd", `${model} (controlesom klopt)`, "Video-editing");
+      }
     },
     async voiceInstallEngine() {
       piperInstalled = true;
@@ -5516,8 +5529,13 @@ export function createMockBackend(
     async voiceInstallVoice(id) {
       const v = DEMO_VOICES.find((x) => x.id === id);
       if (!v) throw "Onbekende stem";
-      installedVoices.add(id);
-      append("Stem geïnstalleerd", `${v.label} (controlesom klopt)`);
+      if (id.startsWith("supertonic-")) {
+        DEMO_VOICES.filter((x) => x.id.startsWith("supertonic-")).forEach((x) => installedVoices.add(x.id));
+        append("Stemmodel Supertonic 3 geïnstalleerd", "controlesom klopt (OpenRAIL-M)");
+      } else {
+        installedVoices.add(id);
+        append("Stem geïnstalleerd", `${v.label} (controlesom klopt)`);
+      }
     },
     async voiceInstallCustom(id, onnxUrl) {
       const u = onnxUrl.trim();
@@ -5538,6 +5556,11 @@ export function createMockBackend(
       return [];
     },
     async voiceRemoveVoice(id) {
+      if (id.startsWith("supertonic-")) {
+        DEMO_VOICES.filter((x) => x.id.startsWith("supertonic-")).forEach((x) => installedVoices.delete(x.id));
+        append("Stemmodel Supertonic 3 verwijderd", "alle Supertonic 3-stemmen");
+        return;
+      }
       installedVoices.delete(id);
       const idx = customVoices.findIndex((x) => x.id === id);
       if (idx >= 0) customVoices.splice(idx, 1);
@@ -5588,11 +5611,14 @@ export function createMockBackend(
     },
     async voiceTranscribeTimed(audio, lang) {
       const text = await api.voiceTranscribe(audio, lang);
-      // Demo: geen echte meting; eerlijk 0 ms en motor "demo".
-      return { text, model: [...installedModels][0] ?? "base", engine: "demo", ms: 0 };
+      const useParakeet = settings.voice_stt_model === "parakeet" || (!settings.voice_stt_model && installedModels.has("parakeet") && lang !== "ar");
+      // Demo: geen echte meting; eerlijk 0 ms en motor "demo" (of sherpa-parakeet).
+      return { text, model: useParakeet ? "parakeet" : settings.voice_stt_model || [...installedModels][0] || "base", engine: useParakeet ? "sherpa-parakeet" : "demo", ms: 0 };
     },
     async voiceSpeak(text, voice, speed) {
-      if (!piperInstalled || !installedVoices.size) throw "Voorlezen is nog niet ingesteld: download eerst de stemmotor en een stem";
+      const hasSupertonic = [...installedVoices].some((id) => id.startsWith("supertonic-"));
+      const hasPiperVoice = [...installedVoices].some((id) => !id.startsWith("supertonic-")) || customVoices.length > 0;
+      if (!((piperInstalled && hasPiperVoice) || hasSupertonic)) throw "Voorlezen is nog niet ingesteld: download eerst de stemmotor en een stem";
       if (!text.trim()) throw "Er is geen tekst om voor te lezen";
       void voice;
       // Demo: een korte toon in plaats van een stem (er draait geen echte stemmotor).
