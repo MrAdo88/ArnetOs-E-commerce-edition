@@ -109,7 +109,7 @@ class Trainingsdata(unittest.TestCase):
         for r in train:
             if r["soort"] == "route":
                 per_keuze[r["messages"][2]["content"]] = per_keuze.get(r["messages"][2]["content"], 0) + 1
-        self.assertEqual(set(per_keuze.values()), {10}, per_keuze)
+        self.assertEqual(set(per_keuze.values()), {20}, per_keuze)
         vragen = {r["messages"][1]["content"] for r in train}
         self.assertFalse([r["messages"][1]["content"] for r in val if r["messages"][1]["content"] in vragen])
 
@@ -157,8 +157,8 @@ class Trainingsscript(unittest.TestCase):
     def test_proefstand_leest_de_gegevens_zonder_model_of_gpu(self):
         uit = subprocess.run([sys.executable, str(HIER / "train_dunky.py"), "--proef"], capture_output=True, text=True)
         self.assertEqual(uit.returncode, 0, uit.stderr)
-        self.assertIn("train: 491 voorbeelden", uit.stdout)
-        self.assertIn("validatie: 81 voorbeelden", uit.stdout)
+        self.assertIn("train: 546 voorbeelden", uit.stdout)
+        self.assertIn("validatie: 86 voorbeelden", uit.stdout)
         self.assertIn("er is niets getraind", uit.stdout)
 
     def test_script_zegt_eerlijk_dat_het_niet_op_een_gpu_is_gedraaid(self):

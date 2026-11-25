@@ -137,6 +137,10 @@ GEEN_REGEL = {
         "Hoeveel btw reken ik op digitale diensten aan klanten in Duitsland?", "Wat zegt de wet over de levertermijn bij een webwinkel?",
         "Welke richtlijnen heeft Pinterest voor advertenties over gezondheid?", "Hoeveel btw zit er op een hotelovernachting?",
         "Wat is de wettelijke rente bij een te late betaling?",
+        # v0.4 (B305): vragen met Engelse woorden; het antwoord blijft Nederlands.
+        "Wat is de VAT op software die ik aan particulieren verkoop?", "Hoe zit het met de warranty op tweedehands elektronica?",
+        "Wat zijn de shipping fees die Amazon rekent voor een klein pakket?", "Welke policy heeft Meta voor ads over cbd-olie?",
+        "Hoe lang moet ik mijn invoices bewaren voor de belasting?", "Wat is de refund-termijn die de wet voorschrijft bij online kopen?",
     ],
     "validatie": [
         "Welk btw-tarief geldt voor medicijnen?", "Wat is het beleid van Etsy voor handgemaakte producten?", "Hoe hoog zijn de invoerrechten op schoenen uit Vietnam?",
@@ -172,38 +176,44 @@ WET = {
     "validatie": ["Wat is de wettelijke termijn voor het bewaren van facturen?", "Wat zegt de wet over automatisch verlengen van een abonnement?"],
 }
 
-# Klantberichten doorsturen. Andere berichten dan in de meting; zelfde vijf keuzes.
+# Klantberichten doorsturen. Andere berichten dan in de meting; zelfde vijf keuzes. v0.4 (B305): 20 per keuze
+# (was 10), met meer grensgevallen (klacht met een productprobleem, geld terug na een retour = retour).
 ROUTE = {
     "bestelstatus": {
         "train": ["Waar is mijn pakket nu?", "Ik heb nog geen verzendbevestiging gekregen.", "Wanneer komt mijn bestelling aan?", "Volgens de vervoerder is het bezorgd, maar ik heb niets.",
                   "Kunnen jullie nakijken of mijn order al onderweg is?", "Mijn bestelling van maandag is er nog steeds niet.", "Ik zie geen volgnummer in mijn account.",
-                  "Hoe laat wordt mijn pakket vandaag bezorgd?", "Is mijn bestelling al ingepakt?", "De bezorging zou gisteren zijn, waar blijft het?"],
-        "validatie": ["Staat mijn pakket nog in het magazijn?", "Ik wacht al een week op mijn bestelling."],
+                  "Hoe laat wordt mijn pakket vandaag bezorgd?", "Is mijn bestelling al ingepakt?", "De bezorging zou gisteren zijn, waar blijft het?",
+                  "Mijn order is nog niet verstuurd, klopt dat?", "De tracking zegt al drie dagen hetzelfde.", "Is mijn pakket bij de buren afgeleverd? Ik heb een melding gekregen.", "Wanneer gaat mijn bestelling de deur uit?", "Ik heb vrijdag besteld en nog geen mail gehad dat het onderweg is.", "Komt mijn bestelling nog voor het weekend?", "De bezorgdienst zegt dat het adres niet klopt, wat nu?", "Kun je zien bij welk sorteercentrum mijn pakket ligt?", "Mijn bestelling is gesplitst, waar blijft het tweede deel?", "Ik ben morgen niet thuis, wordt mijn pakket dan opnieuw aangeboden?"],
+        "validatie": ["Staat mijn pakket nog in het magazijn?", "Ik wacht al een week op mijn bestelling.", "Mijn tracking werkt niet, waar is mijn order?"],
     },
     "retour": {
         "train": ["Ik wil dit artikel terugsturen.", "Hoe meld ik een retour aan?", "De broek past niet, kan ik hem ruilen?", "Waar vind ik het retourlabel?",
                   "Kan ik een cadeau zonder bon terugbrengen?", "Ik heb twee maten besteld en stuur er één terug.", "Mag ik een geopend product nog retourneren?",
-                  "Naar welk adres stuur ik mijn retour?", "Ik wil de lamp omruilen voor een andere kleur.", "Hoe werkt terugsturen bij jullie?"],
-        "validatie": ["Ik wil de tas terugsturen, hoe doe ik dat?", "Kan ik het artikel ook in de winkel inleveren?"],
+                  "Naar welk adres stuur ik mijn retour?", "Ik wil de lamp omruilen voor een andere kleur.", "Hoe werkt terugsturen bij jullie?",
+                  "Het past niet, ik wil een refund via terugsturen.", "Kan ik de stoel retour sturen als de doos al open is?", "Ik stuur de jurk terug, krijg ik dan de verzendkosten ook terug?", "Tot wanneer mag ik mijn aankoop nog retourneren?", "Ik heb de verkeerde kleur besteld en wil hem omruilen.", "Mijn retour is aangekomen bij jullie, wanneer zie ik het geld?", "Moet ik zelf de retourzending betalen?", "Ik wil van mijn aankoop af, hoe stuur ik het op?", "Kan ik twee artikelen in één retourpakket doen?", "Ik heb het retourformulier ingevuld, wat moet ik nu doen?"],
+        "validatie": ["Ik wil de tas terugsturen, hoe doe ik dat?", "Kan ik het artikel ook in de winkel inleveren?", "Ik wil de schoenen terugsturen, ze zitten niet lekker."],
     },
     "productvraag": {
         "train": ["Is deze lamp ook dimbaar?", "Wat zijn de afmetingen van de mand?", "Kan de mok in de vaatwasser?", "Is de sjaal van echte wol?",
                   "Welke maat moet ik nemen bij een lengte van 1,80?", "Zit er een oplader bij?", "Is de kan geschikt voor warme dranken?", "Hoeveel weegt de sporttas?",
-                  "Komt deze kussenhoes met binnenkussen?", "Is het tafelkleed strijkvrij?"],
-        "validatie": ["Welke kleur heeft de binnenkant van de tas?", "Werkt deze klok op batterijen?"],
+                  "Komt deze kussenhoes met binnenkussen?", "Is het tafelkleed strijkvrij?",
+                  "Is de jas ook in het zwart te krijgen?", "Kun je de stoel buiten laten staan?", "Hoe lang gaat de accu mee?", "Is deze rugzak waterafstotend?", "Is de mat geschikt voor vloerverwarming?", "Hoe was ik deze trui het beste?", "Zijn de oorbellen nikkelvrij?", "Werkt de lamp ook met een slimme stekker?", "Welke maat valt het kleinst?", "Hoeveel liter past er in de pan?"],
+        "validatie": ["Welke kleur heeft de binnenkant van de tas?", "Werkt deze klok op batterijen?", "Kan ik de tas ook als handbagage meenemen?"],
     },
     "klacht": {
         "train": ["Ik ben erg ontevreden over jullie service.", "Dit is nu al de tweede keer dat het misgaat, belachelijk.", "Het product is kapot aangekomen en ik krijg geen reactie.",
                   "Jullie klantenservice hangt steeds op, schandalig.", "Ik voel me niet serieus genomen.", "Wat een slechte kwaliteit, ik ben hier echt boos over.",
                   "Ik heb drie keer gemaild en niemand antwoordt.", "Zo ga je niet met klanten om.", "De bezorger heeft het pakket in de regen laten staan, onacceptabel.",
-                  "Ik dien hierbij een klacht in over de afhandeling."],
-        "validatie": ["Ik ben het zat, niemand lost dit op.", "Dit is een klacht: het product is totaal anders dan beloofd."],
+                  "Ik dien hierbij een klacht in over de afhandeling.",
+                  "Ik ben teleurgesteld: de vaas had een barst en jullie doen niets.", "Al twee weken wacht ik op een reactie, dit is echt slecht.", "Het product ging na een dag stuk, ik ben er klaar mee.", "Jullie hebben me verkeerd geholpen en nu zit ik met de kosten. Ik wil dat iemand dit oplost.", "De medewerker aan de telefoon was onbeleefd.", "Ik ben niet tevreden over hoe mijn vraag is behandeld.", "Mijn bestelling was incompleet en niemand neemt verantwoordelijkheid.", "Wat een slechte ervaring, ik bestel hier nooit meer.", "Ik wil een formele klacht indienen over jullie bezorger.", "Het verschil met de foto is enorm, ik voel me misleid."],
+        "validatie": ["Ik ben het zat, niemand lost dit op.", "Dit is een klacht: het product is totaal anders dan beloofd.", "Ik ben boos: de stoel wiebelt en jullie reageren niet."],
     },
     "betaling": {
         "train": ["Mijn betaling is niet gelukt.", "Kan ik met creditcard betalen?", "Er is een verkeerd bedrag afgeschreven.", "Ik heb per ongeluk dubbel betaald.",
                   "Kan ik in termijnen betalen?", "Mijn kortingscode werkte niet bij het afrekenen.", "Ik krijg een foutmelding bij het betalen.", "Kan ik de factuur per bank overmaken?",
-                  "Is de betaling met PayPal gelukt?", "Waarom is er nog een bedrag gereserveerd op mijn kaart?"],
-        "validatie": ["Kan ik betalen met een cadeaukaart?", "Het afrekenen blijft hangen bij de bank."],
+                  "Is de betaling met PayPal gelukt?", "Waarom is er nog een bedrag gereserveerd op mijn kaart?",
+                  "Mijn kaart is geweigerd bij de checkout.", "Ik heb betaald maar zie geen bevestiging.", "Kan ik met Apple Pay betalen?", "Ik heb een herinnering gekregen, maar ik had al betaald.", "Waarom moet ik vooraf betalen?", "Mijn bank heeft het bedrag twee keer gereserveerd.", "Kan ik op rekening bestellen als bedrijf?", "De betaallink in de mail werkt niet.", "Ik wil een betaling van vorige maand nakijken, welk bedrag was het?", "Kan ik een cadeaubon combineren met iDEAL?"],
+        "validatie": ["Kan ik betalen met een cadeaukaart?", "Het afrekenen blijft hangen bij de bank.", "Mijn betaling staat op 'in afwachting', klopt dat?"],
     },
 }
 
