@@ -21,7 +21,7 @@ Legenda: ✅ klaar · 🔄 bezig · ⏳ nog niet gestart · ⛔ geblokkeerd
 
 - Agents kunnen met goedkeuring een toegestaan programma openen of naar voren halen, en een openbare website
   openen in een toegestane browser; daarna kijken en bedienen zoals voorheen.
-- Betaal-, bank- en inlogvensters worden nooit bekeken of bediend.
+- Betaal-, bank- en inlogvensters worden niet bekeken of bediend (herkend aan de venstertitel: een vangnet).
 - Getest in de kern en met een echte proef op Linux (virtueel scherm). Niet getest op Windows, macOS en met een
   echt AI-model. Taak voor de founder: op je eigen computer proberen (zie `docs/COMPUTERTOEGANG.md`).
 

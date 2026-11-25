@@ -2115,8 +2115,12 @@ fn process(conn: &Connection, paths: &Paths, settings: &Settings, endpoints: &En
                 // niet mag, komt niet bij de gebruiker.
                 if t.id == "computer.openen" || t.id == "computer.website" {
                     let app = crate::desktop_apps::find(text(&input, "programma"));
+                    let live = crate::store::load_settings(paths).unwrap_or_else(|_| settings.clone());
                     let fout = match (&app, t.id) {
                         (None, _) => Some("Dit programma staat niet op deze computer; gebruik een id uit de lijst van toegestane programma's".to_string()),
+                        // Uit of niet op de lijst: een aanvraag zou na het goedkeuren toch mislukken.
+                        _ if !live.computer_control => Some("Bediening staat uit bij deze gebruiker (Instellingen → Computertoegang); vraag de gebruiker dat aan te zetten".to_string()),
+                        (Some(a), _) if !live.aria_apps_allowed.iter().any(|x| x == &a.id) => Some(format!("{} staat niet op de lijst van programma's die bediend mogen worden (Instellingen → ARIA-acties)", a.name)),
                         (Some(a), "computer.website") => crate::bediening::check_website(a, text(&input, "adres")).err(),
                         _ => None,
                     };
@@ -2276,7 +2280,7 @@ fn ask_approval(conn: &Connection, paths: &Paths, item: &WorkItem, t: &Tool, inp
         if t.id == "computer.openen" {
             crate::bediening::open_aanvraag_tekst(&item.agent_name, &naam)
         } else {
-            crate::bediening::website_aanvraag_tekst(&item.agent_name, &naam, &shorten(text(input, "adres"), 300))
+            crate::bediening::website_aanvraag_tekst(&item.agent_name, &naam, text(input, "adres").trim(), app.starts_with("win:"))
         }
     } else if t.id == "computer.toegang" {
         crate::computer::access_request_text(&item.agent_name, text(input, "map"), input["wijzigen"].as_bool().unwrap_or(false))

@@ -55,7 +55,7 @@ Bestandstoegang in mappen die de gebruiker vrijgeeft (`crates/arnet-core/src/com
 | 3 | Opdrachten uitvoeren | toegestane programma's (git, npm, node, python, cargo) in vaste vorm, in een vrijgegeven map, met goedkeuring per opdracht: gebouwd en getest op Linux (B261). Niet: vrije opdrachten, netwerk, installeren, achtergrondprocessen, afbreken door de gebruiker |
 | 4 | Toestemming | niveau 0, 1 en 2 gebouwd; niveau 3–4 niet |
 | 5 | Scherm, muis, toetsenbord | muis en toetsenbord met goedkeuring per reeks stappen: gebouwd voor Linux met X11 en daar getest op een virtueel scherm (B268). Windows (B275): gebouwd in `crates/arnet-scherm`; de echte proef draait op een Windows-machine van GitHub (`bediening-native.yml`). macOS (B278): gebouwd; vraagt de toestemmingen Toegankelijkheid en Schermopname; echte proef op een Mac-machine van GitHub, alleen met de hand. Meekijken (B272): een agent legt met goedkeuring per keer één beeld van het venster van een toegestaan programma voor aan zijn AI-model; de regels en het meesturen zijn getest tegen nagebootste AI-diensten, het maken van het beeld op een virtueel X11-scherm. Niet: Wayland; niet getest met een echt AI-model, en op Windows niet met de app zelf op een echte computer, dus onbekend hoe goed een model plekken in het beeld aanwijst |
-| 6 | Programma's en browser bedienen | gebouwd (B304): `computer.openen` start een toegestaan programma of haalt het naar voren ("vooraan" alleen als het systeem dat bevestigt); `computer.website` opent een openbaar webadres in een toegestane browser; daarna `computer.kijken` en `computer.bedienen`. Altijd met goedkeuring. Betaal- en bankvensters (afrekenen, iDEAL, PayPal, internetbankieren) worden nooit bekeken of bediend, net als inlogvensters. Echte proef op Linux (X11, virtueel scherm, xterm): starten en weer naar voren halen bevestigd. Niet: webpagina's van binnenuit bedienen (via de WebView van ARNET); niet getest op Windows en macOS en niet met een echt AI-model dat het venster bekijkt |
+| 6 | Programma's en browser bedienen | gebouwd (B304): `computer.openen` start een toegestaan programma of haalt het naar voren ("vooraan" alleen als het systeem dat bevestigt); `computer.website` opent een openbaar webadres in een toegestane browser; daarna `computer.kijken` en `computer.bedienen`. Altijd met goedkeuring. Betaal- en bankvensters en inlogvensters worden niet bekeken of bediend, herkend aan woorden in de venstertitel (een vangnet, geen garantie). Echte proef op Linux (X11, virtueel scherm, xterm): starten en weer naar voren halen bevestigd. Niet: webpagina's van binnenuit bedienen (via de WebView van ARNET); niet getest op Windows en macOS en niet met een echt AI-model dat het venster bekijkt |
 | 7 | ARIA en SKYTZO | werkt voor agents in ARNET. Lezen via de MCP-koppeling voor andere AI's: gebouwd als eigen recht dat standaard uit staat (B266). SKYTZO staat niet in deze repository |
 | 8 | Zelfstandig meerstappenwerk | bestaande takenmotor; gebruikt het nieuwe gereedschap |
 | 9 | Aanvalstests | padtrucs, symlinks, sleutels, omzeilen van goedkeuring: getest. Geen onafhankelijke beveiligingstoets |
@@ -68,12 +68,18 @@ Een agent kan nu zelf beginnen, in plaats van te wachten tot de gebruiker het ju
 1. `computer.openen` — een programma van de lijst "toegestaan" starten, of naar voren halen als het al draait.
 2. `computer.website` — een openbaar webadres (alleen http/https, geen lokale of privé-adressen en geen
    inloggegevens in het adres) openen in een browser die op de lijst staat. Op Windows opent het adres in de
-   standaardbrowser; staat die niet op de lijst, dan weigert bedienen daarna (het verkeerde venster staat voor).
+   standaardbrowser, en dat staat ook zo in de goedkeuring. Staat die browser niet op de lijst, dan weigeren
+kijken en bedienen daarna volgens de regels (het verkeerde venster staat voor); op Windows niet getest.
 3. Daarna `computer.kijken` en `computer.bedienen` zoals voorheen.
 
 Elke stap vraagt apart goedkeuring, ook bij de hoogste autonomie. Een website opent met de inlog die de browser
-al heeft; ARNET vult zelf geen wachtwoord in, en inlog-, betaal- en bankvensters worden nooit bekeken of
-bediend (geld loopt altijd via de goedkeuringen van ARNET).
+al heeft; ARNET vult zelf geen wachtwoord in. Inlog-, betaal- en bankvensters worden niet bekeken of bediend
+(geld loopt altijd via de goedkeuringen van ARNET); ze worden herkend aan woorden in de venstertitel
+(afrekenen, checkout, iDEAL, PayPal, Klarna, banken, Stripe, Mollie, …). Dat is een vangnet, geen garantie.
+
+Adressen: alleen op naam (geen IP-adres, ook niet in een ongewone schrijfwijze), hooguit 300 tekens zodat het
+hele adres in de goedkeuring staat, en zonder klantgegevens of sleutels. Een domeinnaam die naar een intern
+adres wijst, wordt niet herkend.
 
 Webpagina's worden niet van binnenuit bediend (via de WebView van ARNET): daarvoor is er op de drie systemen geen
 veilige, controleerbare manier (B72). Alles gaat via het venster van de eigen browser van de gebruiker.

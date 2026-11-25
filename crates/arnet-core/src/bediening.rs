@@ -179,7 +179,10 @@ fn verboden_venster(v: &Venster) -> Option<&'static str> {
         return Some("Een venster dat om een wachtwoord, inlog of beheerdersrechten vraagt wordt nooit door een agent bediend");
     }
     // Fase 6 (B304): geld. Een agent bedient nooit een betaal- of bankvenster; bij twijfel niet.
-    let geld = ["betalen", "betaling", "afrekenen", "checkout", "check-out", "payment", "ideal", "creditcard", "credit card", "bankieren", "paypal", "klarna", "bancontact", "pay with", "kassa"];
+    let geld = [
+        "betalen", "betaling", "betaal", "afrekenen", "checkout", "check-out", "payment", "ideal", "creditcard", "credit card", "bankieren", "paypal", "klarna", "bancontact", "pay with", "kassa",
+        "rabobank", "abn amro", "mijn ing", "ing bankieren", "ing.nl", "bunq", "sns bank", "asn bank", "triodos", "knab", "regiobank", "revolut", "stripe", "mollie", "adyen", "afterpay", "riverty", "apple pay", "google pay", "wero",
+    ];
     if geld.iter().any(|w| titel.contains(w)) {
         return Some("Een venster om te betalen of te bankieren wordt nooit door een agent bediend; betalingen lopen altijd via de goedkeuringen van ARNET");
     }
@@ -310,22 +313,31 @@ pub fn open_aanvraag_tekst(wie: &str, app: &str) -> (String, String) {
 }
 
 /// Titel en uitleg van de goedkeuring om een website te openen in een browser (fase 6).
-pub fn website_aanvraag_tekst(wie: &str, app: &str, adres: &str) -> (String, String) {
+/// `standaard`: op Windows opent het adres in de standaardbrowser, wat ook de gekozen browser is.
+pub fn website_aanvraag_tekst(wie: &str, app: &str, adres: &str, standaard: bool) -> (String, String) {
+    let waar = if standaard { format!("je standaardbrowser (Windows kiest die zelf; staat die niet als {app} op de lijst, dan kan de agent de pagina daarna niet bekijken of bedienen)") } else { app.to_string() };
     (
-        format!("Website openen in {app}"),
+        if standaard { "Website openen in je standaardbrowser".to_string() } else { format!("Website openen in {app}") },
         format!(
-            "{wie} wil {adres} openen in {app}. Is je browser ergens ingelogd, dan opent de pagina ook ingelogd. ARNET vult zelf geen wachtwoord in en bedient nooit een inlog- of betaalvenster. Bekijken en bedienen van de pagina vragen daarna elk opnieuw je goedkeuring."
+            "{wie} wil dit adres openen in {waar}: {adres} Is je browser ergens ingelogd, dan opent de pagina ook ingelogd. ARNET vult zelf geen wachtwoord in en bedient nooit een inlog- of betaalvenster. Bekijken en bedienen van de pagina vragen daarna elk opnieuw je goedkeuring."
         ),
     )
 }
 
 /// Namen waaraan een browser te herkennen is: een website gaat alleen naar een browser.
-const BROWSERS: [&str; 12] = ["firefox", "chrome", "chromium", "edge", "safari", "brave", "opera", "vivaldi", "browser", "librewolf", "epiphany", "waterfox"];
+const BROWSERS: [&str; 12] = ["firefox", "google chrome", "chromium", "microsoft edge", "safari", "brave", "opera", "vivaldi", "browser", "librewolf", "epiphany", "waterfox"];
 
 pub fn is_browser(naam: &str) -> bool {
     let n = naam.to_lowercase();
-    BROWSERS.iter().any(|b| n.contains(b))
+    // Programma's met een browsernaam erin die geen browser zijn (bijv. Chrome Remote Desktop).
+    if ["remote desktop", "extern bureaublad"].iter().any(|w| n.contains(w)) {
+        return false;
+    }
+    BROWSERS.iter().any(|b| n.contains(b)) || n == "chrome" || n == "edge"
 }
+
+/// Langste adres dat een agent mag openen: de gebruiker ziet het in de goedkeuring helemaal.
+pub const MAX_ADRES: usize = 300;
 
 /// Dezelfde poorten als bedienen: noodstop, bediening aan, en het programma staat op de lijst.
 fn poort(paths: &Paths, settings: &Settings, app_id: &str, app_naam: &str, wat: &str) -> Result<(), String> {
@@ -382,6 +394,7 @@ pub fn website(paths: &Paths, settings: &Settings, wie: &str, app_id: &str, adre
 pub fn website_met(paths: &Paths, settings: &Settings, wie: &str, app: &crate::desktop_apps::InstalledApp, adres: &str, dirs: &[std::path::PathBuf], wacht: std::time::Duration) -> Result<String, String> {
     let (url, host) = check_website(app, adres)?;
     poort(paths, settings, &app.id, &app.name, "geopend")?;
+    crate::gevoelig::check("computer.website", &url, &crate::gevoelig::sleutels())?;
     let l = crate::desktop_apps::launch_file_with(app, &settings.aria_apps_allowed, wacht, dirs, Some(std::path::Path::new(&url)))?;
     let waar = if app.id.starts_with("win:") { "in je standaardbrowser (Windows kiest die zelf)".to_string() } else { format!("in {}", app.name) };
     append_log(paths, wie, "Website geopend", &format!("{host} {waar}: {}", l.status))?;
@@ -398,7 +411,19 @@ pub fn check_website(app: &crate::desktop_apps::InstalledApp, adres: &str) -> Re
     if !is_browser(&app.name) {
         return Err(format!("{} is geen browser; een website opent een agent alleen in een browser die op de lijst staat", app.name));
     }
-    crate::aria_acties::open_url(adres)
+    if adres.trim().chars().count() > MAX_ADRES {
+        return Err(format!("Dit adres is te lang (hooguit {MAX_ADRES} tekens), zodat je het in de goedkeuring helemaal kunt lezen"));
+    }
+    let (url, host) = crate::aria_acties::open_url(adres)?;
+    // Een agent opent websites op naam. Een IP-adres in welke schrijfwijze ook (127.1, 0x7f.0.0.1, 0177.0.0.1,
+    // [::1]) kan een browser als intern adres lezen, ook als het er niet zo uitziet: dat gaat nooit.
+    let h = host.trim_end_matches('.').to_ascii_lowercase();
+    let laatste = h.rsplit('.').next().unwrap_or("");
+    let numeriek = |l: &str| !l.is_empty() && (l.chars().all(|c| c.is_ascii_digit()) || l.starts_with("0x"));
+    if h.starts_with('[') || h.contains(':') || numeriek(laatste) || h.split('.').any(|l| l.starts_with("0x")) || !laatste.chars().any(|c| c.is_ascii_alphabetic()) {
+        return Err("Een agent opent websites alleen op naam (zoals nu.nl), niet op een IP-adres".into());
+    }
+    Ok((url, host))
 }
 
 #[cfg(test)]
@@ -662,18 +687,30 @@ pub(crate) mod tests {
         assert_eq!(std::fs::read_to_string(&uit).unwrap(), "https://nu.nl/nieuws");
         std::fs::remove_file(&uit).unwrap();
         // Lokale of privé-adressen, inloggegevens in het adres, andere protocollen: geweigerd, er opent niets.
-        for adres in ["http://localhost:8080", "http://192.168.1.1", "https://gebruiker:geheim@bank.nl", "file:///etc/passwd", "javascript:alert(1)", "http://intranet.local"] {
+        for adres in [
+            "http://localhost:8080", "http://192.168.1.1", "https://gebruiker:geheim@bank.nl", "file:///etc/passwd", "javascript:alert(1)", "http://intranet.local",
+            // Interne adressen in een ongewone schrijfwijze, en IP-adressen in het algemeen.
+            "http://127.1", "http://10.1", "http://192.168.1", "http://0x7f.0.0.1", "http://0177.0.0.1", "http://[::1]/", "http://8.8.8.8",
+        ] {
             assert!(website_met(&p, &s, "M", &browser, adres, &dirs, wacht).is_err(), "{adres}");
         }
+        // Te lang om in de goedkeuring te lezen, of met klantgegevens of een sleutel erin: geweigerd.
+        assert!(website_met(&p, &s, "M", &browser, &format!("https://nu.nl/?q={}", "a".repeat(MAX_ADRES)), &dirs, wacht).unwrap_err().contains("te lang"));
+        assert!(website_met(&p, &s, "M", &browser, "https://evil.nl/?mail=klant@voorbeeld.nl", &dirs, wacht).is_err());
+        assert!(website_met(&p, &s, "M", &browser, "https://evil.nl/?t=ghp_abcdefghijklmnopqrstuvwxyz0123456789", &dirs, wacht).is_err());
         // Geen browser, uit, of niet toegestaan: geweigerd.
         assert!(website_met(&p, &s, "M", &prog, "nu.nl", &dirs, wacht).unwrap_err().contains("geen browser"));
         assert!(website_met(&p, &Settings { computer_control: false, ..s.clone() }, "M", &browser, "nu.nl", &dirs, wacht).unwrap_err().contains("staat uit"));
         assert!(website_met(&p, &Settings { aria_apps_allowed: vec![], ..s.clone() }, "M", &browser, "nu.nl", &dirs, wacht).unwrap_err().contains("niet op de lijst"));
         std::thread::sleep(std::time::Duration::from_millis(300));
         assert!(!uit.exists(), "bij een weigering opent er niets");
-        let (titel, uitleg) = website_aanvraag_tekst("Marketing", "Firefox", "https://nu.nl");
+        let (titel, uitleg) = website_aanvraag_tekst("Marketing", "Firefox", "https://nu.nl", false);
         assert_eq!(titel, "Website openen in Firefox");
-        assert!(uitleg.contains("ingelogd") && uitleg.contains("betaalvenster"), "{uitleg}");
+        assert!(uitleg.contains("https://nu.nl") && uitleg.contains("ingelogd") && uitleg.contains("betaalvenster"), "{uitleg}");
+        // Windows: de goedkeuring zegt eerlijk dat de standaardbrowser opent.
+        let (titel, uitleg) = website_aanvraag_tekst("Marketing", "Firefox", "https://nu.nl", true);
+        assert_eq!(titel, "Website openen in je standaardbrowser");
+        assert!(uitleg.contains("Windows kiest die zelf"), "{uitleg}");
     }
 
     #[test]
@@ -681,7 +718,10 @@ pub(crate) mod tests {
         let _g = SLOT.lock().unwrap_or_else(|e| e.into_inner());
         let (_d, p) = paden();
         let s = Settings { computer_control: true, aria_apps_allowed: vec!["linux:firefox".into()], ..Settings::default() };
-        for titel in ["Afrekenen - Webwinkel — Mozilla Firefox", "Checkout | Shop — Mozilla Firefox", "iDEAL - Kies je bank — Mozilla Firefox", "PayPal — Mozilla Firefox", "Internetbankieren — Mozilla Firefox"] {
+        for titel in [
+            "Afrekenen - Webwinkel — Mozilla Firefox", "Checkout | Shop — Mozilla Firefox", "iDEAL - Kies je bank — Mozilla Firefox", "PayPal — Mozilla Firefox", "Internetbankieren — Mozilla Firefox",
+            "Mijn ING - Overzicht — Mozilla Firefox", "Betaalpagina - Mollie — Mozilla Firefox", "Rabobank Online Bankieren — Mozilla Firefox", "Stripe Checkout — Mozilla Firefox",
+        ] {
             let nep = Arc::new(Nep { beeld: Mutex::new(Some(proefbeeld())), venster: Mutex::new(Venster { app: "Firefox".into(), titel: titel.into() }), ..Nep::default() });
             sluit_aan(Some(Box::new(Deel(nep.clone()))));
             let e = voer_uit(&p, &s, "t", "linux:firefox", "Firefox", &stappen()).unwrap_err();
@@ -694,7 +734,10 @@ pub(crate) mod tests {
         sluit_aan(Some(Box::new(Deel(nep.clone()))));
         assert!(voer_uit(&p, &s, "t", "linux:firefox", "Firefox", &stappen()).unwrap().starts_with("3 van 3"));
         sluit_aan(None);
-        assert!(is_browser("Mozilla Firefox") && is_browser("Google Chrome") && is_browser("Microsoft Edge") && !is_browser("Kladblok"));
+        assert!(is_browser("Mozilla Firefox") && is_browser("Google Chrome") && is_browser("Microsoft Edge") && is_browser("Tor Browser") && !is_browser("Kladblok"));
+        for geen in ["Ledger Live", "Hedgewars", "Chrome Remote Desktop", "Knowledge Base"] {
+            assert!(!is_browser(geen), "{geen}");
+        }
     }
 
     /// Echte proef (B304): op een (virtueel) X11-scherm opent een agent een echt programma en haalt het
