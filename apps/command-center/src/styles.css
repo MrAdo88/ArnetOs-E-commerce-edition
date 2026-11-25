@@ -4012,7 +4012,7 @@ html[data-kleur="licht"] .rt-code { background: rgba(15, 23, 42, 0.06); }
   }
 }
 /* Aanvraag in het gesprek met ARIA (B264). */
-/* "Wacht op jou" (B295): melding boven in de rechterkolom; verdwijnt als er niets meer openstaat. */
+/* "Wacht op jou" (B296): melding boven in de rechterkolom; verdwijnt als er niets meer openstaat. */
 .rail-wait { padding: 8px 10px; border-bottom: 1px solid var(--border); max-height: 46vh; overflow-y: auto; }
 .rail-wait-head { display: flex; align-items: center; gap: 6px; margin: 0 0 6px; }
 .rail-wait .access-ask + .access-ask { margin-top: 8px; }

@@ -559,7 +559,7 @@ export interface Backend {
   setAgentLimits(agentId: string, autoLimitCents: number, hardLimitCents: number | null): Promise<Agent>;
   listPlatforms(): Promise<Platform[]>;
   workList(): Promise<WorkItem[]>;
-  /** Werk dat stilstaat tot de gebruiker zelf iets doet (B295): geblokkeerd, en niet omdat het op ander werk wacht. */
+  /** Werk dat stilstaat tot de gebruiker zelf iets doet (B296): geblokkeerd, en niet omdat het op ander werk wacht. */
   workNeedsUser(): Promise<WorkItem[]>;
   workSteps(id: number): Promise<WorkStep[]>;
   /** ARNET-modellen fase 3: werkverslag van één opdracht opslaan (afgeschermd, blijft op deze computer); geeft het pad. */

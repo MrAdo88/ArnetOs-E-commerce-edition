@@ -865,7 +865,7 @@ export function createMockBackend(
     mcpPendingDemo?: boolean;
     /** B264: alsof een agent via computer.toegang om een map vraagt (wacht op goedkeuring in het gesprek). */
     accessRequest?: { path: string; schrijven: boolean };
-    /** B295: alsof een opdracht stilstaat tot de gebruiker zelf iets doet (de reden, bijv. een ontbrekende koppeling). */
+    /** B296: alsof een opdracht stilstaat tot de gebruiker zelf iets doet (de reden, bijv. een ontbrekende koppeling). */
     blockedWork?: string;
   } = {},
 ): Backend {
@@ -4466,7 +4466,7 @@ export function createMockBackend(
     async workList() {
       return [...workItems].reverse().map((w) => ({ ...w }));
     },
-    // Zelfde regel als werk::needs_user (B295): geblokkeerd, en niet omdat het op ander werk wacht.
+    // Zelfde regel als werk::needs_user (B296): geblokkeerd, en niet omdat het op ander werk wacht.
     async workNeedsUser() {
       return [...workItems].reverse().filter((w) => w.state === "BLOCKED" && !w.next_action.startsWith("wacht op ")).slice(0, 20).map((w) => ({ ...w }));
     },

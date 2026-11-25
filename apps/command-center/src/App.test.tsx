@@ -1045,7 +1045,7 @@ describe("Command Center", () => {
     expect(isComputerRequest(vraag("Meekijken naar het venster van Kladblok", "goedgekeurd"))).toBe(false);
   });
 
-  it("B295: de rechterkolom meldt wat op jou wacht (goedkeuring of handeling), je kiest daar, en de melding verdwijnt als er niets meer openstaat", async () => {
+  it("B296: de rechterkolom meldt wat op jou wacht (goedkeuring of handeling), je kiest daar, en de melding verdwijnt als er niets meer openstaat", async () => {
     const backend = createMockBackend("e-commerce", { blockedWork: "Ontbrekende koppeling: koppel eerst je e-mail bij Instellingen → Koppelingen" });
     const open = await backend.listApprovals("wacht", 100);
     expect(open.length).toBeGreaterThan(0);

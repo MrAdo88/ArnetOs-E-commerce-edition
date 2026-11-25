@@ -193,7 +193,7 @@ function AccessRequests({ approvals, onDecided }: { approvals: Approval[]; onDec
 const WAIT_SHOWN = 3;
 
 /**
- * "Wacht op jou" (B295): een melding boven in de rechterkolom zodra een agent een goedkeuring vraagt of werk
+ * "Wacht op jou" (B296): een melding boven in de rechterkolom zodra een agent een goedkeuring vraagt of werk
  * stilstaat tot de gebruiker zelf iets doet. Kiezen kan hier meteen (zelfde regels als de pagina Goedkeuringen:
  * de kern bewaakt de limieten). De melding verdwijnt vanzelf zodra er niets meer openstaat.
  * Toestemming voor de computer staat in het eigen kaartje erboven (B264) en wordt hier niet herhaald.
@@ -410,7 +410,7 @@ export function RightRail({ onClose, drawer = false }: { onClose?: () => void; d
         )}
       </div>
 
-      {/* Wat op de gebruiker wacht staat boven elk tabblad (B295): toegangsverzoeken (B264), goedkeuringen en handelingen. */}
+      {/* Wat op de gebruiker wacht staat boven elk tabblad (B296): toegangsverzoeken (B264), goedkeuringen en handelingen. */}
       <AccessRequests approvals={ap} onDecided={() => void approvals.reload()} />
       <WaitingForYou approvals={ap} onDecided={() => void approvals.reload()} />
 

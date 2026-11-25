@@ -906,7 +906,7 @@ fn work_list() -> Result<Vec<werk::WorkItem>, String> {
     werk::list(&conn()?, 100)
 }
 
-/// Werk dat stilstaat tot de gebruiker zelf iets doet (B295), voor de melding in de rechterkolom.
+/// Werk dat stilstaat tot de gebruiker zelf iets doet (B296), voor de melding in de rechterkolom.
 #[tauri::command(async)]
 fn work_needs_user() -> Result<Vec<werk::WorkItem>, String> {
     werk::needs_user(&conn()?, 20)

@@ -1030,7 +1030,7 @@ pub fn list(conn: &Connection, limit: usize) -> Result<Vec<WorkItem>, String> {
     rows.collect::<Result<_, _>>().map_err(err)
 }
 
-/// Werk dat stilstaat tot de gebruiker zelf iets doet (B295): geblokkeerd met een reden die geen "wacht op
+/// Werk dat stilstaat tot de gebruiker zelf iets doet (B296): geblokkeerd met een reden die geen "wacht op
 /// ander werk" is, bijvoorbeeld een ontbrekende AI of koppeling, of een schrijfactie die nagekeken moet worden.
 /// Werk dat op een deelopdracht wacht, loopt vanzelf verder en hoort hier niet bij; werk dat op een
 /// goedkeuring wacht staat bij de goedkeuringen.
@@ -3251,7 +3251,7 @@ mod tests {
     }
 
     #[test]
-    fn b295_alleen_werk_dat_op_de_gebruiker_wacht_vraagt_om_een_handeling() {
+    fn b296_alleen_werk_dat_op_de_gebruiker_wacht_vraagt_om_een_handeling() {
         let (_d, p, conn) = setup();
         let ai = create(&conn, &p, &work("marketing", "Dagbriefing", "")).unwrap();
         bump_attempt(&conn, &p, &ai, &format!("Geen sleutel. {}", crate::modelregister::NO_AI)).unwrap();
