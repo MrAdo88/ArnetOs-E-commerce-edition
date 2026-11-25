@@ -1,7 +1,9 @@
 # Dunky v0.1: voorbereiding van het bijtrainen
 
-**Stand (25-11-2026): voorbereid, niet getraind.** Er bestaat nog geen Dunky-model. In deze map staan de
-trainingsvoorbeelden en een trainingsscript. Het script is geschreven maar **nog nooit op een GPU gedraaid**.
+**Stand (25-11-2026): Dunky v0.1 is getraind (op de processor) en gemeten, maar niet uitgebracht.** Uitkomst en
+uitleg: `docs/ARNET_MODELS_PROGRESS.md` (fase 6) en `docs/metingen/e-commerce-v4-dunky-v0.1-20261125.md`. De adapter
+zelf staat niet in git; het trainingsverslag met controlegetallen wel (`trainingsverslag-v0.1.json`). De GPU-stand van
+het script (QLoRA) is **nog nooit op een GPU gedraaid**.
 
 Dunky wordt een bestaand open model (`Qwen/Qwen2.5-1.5B-Instruct`, licentie Apache-2.0) dat we bijtrainen
 met een kleine adapter (QLoRA). Geen eigen basismodel, geen eigen architectuur.
@@ -47,7 +49,26 @@ Daar zit dus de winst: gereedschap kiezen, en eerlijk zeggen dat er geen regel i
   de meting na afloop laten zien.
 - De platforms en regels in de voorbeelden zijn verzonnen (Marktkade, Koopstraat, …), met opzet.
 
-## Trainen (als de founder een gratis GPU-account heeft)
+## Trainen op de processor (zo is v0.1 gemaakt)
+
+Geen GPU nodig, wel geduld: ongeveer 90 minuten voor 2 rondes op 4 kernen met AMX, 4,5 GB geheugen.
+```
+pip install torch --index-url https://download.pytorch.org/whl/cpu
+pip install transformers peft accelerate safetensors
+python3 train_dunky.py --cpu --basis /pad/naar/Qwen2.5-1.5B-Instruct --rondes 2
+```
+
+## Meten tegen het basismodel
+
+```
+python3 meetserver.py --basis /pad/naar/Qwen2.5-1.5B-Instruct --adapter dunky-v0.1-adapter --poort 11500
+ARNET_LIVE_OLLAMA_URL=http://127.0.0.1:11500 ARNET_METING_MODELLEN=basis,dunky \
+    cargo test --test arnet_meting -- --ignored --nocapture      # in crates/arnet-core
+```
+De meetserver beantwoordt het verzoek dat ARNET aan Ollama stuurt, met het basismodel (`basis`) of met Dunky
+(`dunky`). Zo gaan beide langs precies dezelfde weg. Dit meet in Python, niet in Ollama of de app.
+
+## Trainen op een gratis GPU (Kaggle of Colab; niet gecontroleerd)
 
 Dit kost niets, maar vraagt een account op naam van de founder (Kaggle of Google Colab).
 

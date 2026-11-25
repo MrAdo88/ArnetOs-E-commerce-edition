@@ -130,7 +130,8 @@ def train(args):
         model = AutoModelForCausalLM.from_pretrained(args.basis, dtype=torch.bfloat16)
         # Zonder dit raakte het geheugen vol (14 GB, 25-11-2026): tussenresultaten opnieuw uitrekenen in plaats
         # van bewaren. Ongeveer 30% trager, veel minder geheugen.
-        model.gradient_checkpointing_enable()
+        # Nieuwere transformers noemen dit activation_checkpointing_enable; de oude naam werkt nog (met waarschuwing).
+        getattr(model, "activation_checkpointing_enable", model.gradient_checkpointing_enable)()
         model.config.use_cache = False
         model.enable_input_require_grads()
     else:
@@ -153,7 +154,8 @@ def train(args):
 
     optimizer = torch.optim.AdamW([p for p in model.parameters() if p.requires_grad], lr=args.leertempo)
     verslag = {
-        "model": "Dunky v0.1 (adapter)", "basis": args.basis, "basis_licentie": BASIS_LICENTIE, "methode": "QLoRA (4 bit, LoRA op alle lineaire lagen)",
+        "model": "Dunky v0.1 (adapter)", "basis": args.basis, "basis_licentie": BASIS_LICENTIE,
+        "methode": "LoRA op alle lineaire lagen, basismodel in bfloat16 (processor)" if args.cpu else "QLoRA (4 bit, LoRA op alle lineaire lagen)",
         "rang": args.rang, "leertempo": args.leertempo, "rondes": args.rondes, "partij": args.partij, "max_tokens": args.max_tokens, "startgetal": args.startgetal,
         "train": {"bestand": str(args.train), "voorbeelden": len(train_rijen), "sha256": sha256(args.train)},
         "validatie": {"bestand": str(args.validatie), "voorbeelden": len(val_rijen), "sha256": sha256(args.validatie)},
