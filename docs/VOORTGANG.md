@@ -132,6 +132,8 @@ qwen2.5:7b (anders gestelde vraag: 66). Rapport met logboek per vraag: `reports/
   de rol groot. Echte proef in de cloud: de route klopt, maar het 1,5B-model verzon alsnog een antwoord zonder getal.
 - Fase 6, voorbereiding (B295): trainingsvoorbeelden (585 + 93, uitgebreid met meer "geen regel" en met doorsturen) en een trainingsscript voor Dunky v0.1 in `tools/dunky/`.
   **Er is niets getraind**; het script is nooit op een GPU gedraaid. Trainen wacht op een gratis GPU-account van de founder.
+- **Dunky v0.1 getraind** (B298, 25-11): op de processor van de cloudomgeving, 91 minuten. Gemeten tegen het basismodel:
+  gereedschap 0 → 27 van 30, regels 4 → 11 van 12. Nog niet uitgebracht en nog niet in Ollama of de app.
 
 ## Universal Agent Workspace: sessies (B263) (23-11)
 

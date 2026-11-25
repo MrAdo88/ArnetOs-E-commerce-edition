@@ -1,6 +1,6 @@
 # ARNET-modellen: voortgang
 
-**Eerst lezen bij elke sessie over de eigen modellen.** Bijgewerkt: 2026-11-25 (B265, B269, B270, B271, B276, B279, B292, B293, B294, B295).
+**Eerst lezen bij elke sessie over de eigen modellen.** Bijgewerkt: 2026-11-25 (B265, B269, B270, B271, B276, B279, B292, B293, B294, B295, B298).
 
 ## Wat het is (eerlijke definitie)
 
@@ -13,7 +13,7 @@ Woorden die we uit elkaar houden: **ontworpen / gebouwd / getest / getraind / ui
 
 | Model | Ontworpen | Gebouwd | Getest | Getraind | Uitgebracht |
 |---|---|---|---|---|---|
-| Dunky | rol in de router; v0.1: basismodel en doelen gekozen | rol in de router; trainingsvoorbeelden en script | rol getest; gegevens en proefstand van het script getest, trainen niet | nee | nee |
+| Dunky | rol in de router; v0.1: basismodel en doelen gekozen | rol in de router; trainingsvoorbeelden en script | v0.1 gemeten tegen het basismodel (77 taken, in Python) | **ja, v0.1** (25-11, processor, adapter van 71 MB) | nee |
 | The Mule | rol in de router | rol in de router | rol getest (nagebootste Ollama) | nee | nee |
 | Dark Horse | rol in de router | rol in de router | rol getest (nagebootste Ollama) | nee | nee |
 
@@ -38,7 +38,7 @@ De rollen worden nu gevuld met **bestaande open modellen** die de gebruiker zelf
 | 3 | Elke opdracht vastleggen (doel, plan, gereedschap, rechten, uitkomst, controle), zonder geheimen of persoonsgegevens | ✅ gebouwd en getest (23-11, B270); nog niet in de echte app |
 | 4 | Metingen per vakgebied (100+ echte taken; werkt het én is het vakwerk) | 🔄 eerste stap gebouwd (23/24-11, B271): 65 zelf opgestelde taken voor e-commerce, meetfunctie, nulmeting. Open: beoordeling door de founder, uitbreiden naar 100+ echte taken, oordeel over vakwerk, andere vakgebieden |
 | 5 | Kennisbibliotheek voor feiten die veranderen (regels van platforms, advertenties, belasting) | ✅ mechanisme gebouwd en getest (24-11); startset van vier regels die als voorstel binnenkomt (B279). Niet in de echte app getest |
-| 6 | Dunky v0.1: basismodellen vergelijken, winnaar bijtrainen op gratis GPU, alleen uitbrengen als hij beter is | 🔄 voorbereid (25-11, B295): basismodellen gemeten, trainingsvoorbeelden en script klaar. **Niet getraind.** Wacht op een gratis GPU-account van de founder |
+| 6 | Dunky v0.1: basismodellen vergelijken, winnaar bijtrainen op gratis GPU, alleen uitbrengen als hij beter is | 🔄 getraind en gemeten (25-11, B298): beter dan het basismodel op deze meting. **Niet uitgebracht**: nog niet in Ollama of de app |
 | 7 | The Mule en Dark Horse | open; pas na akkoord op budget |
 
 ## Fase 0: uitkomst van de audit (kort)
@@ -342,6 +342,54 @@ Alle antwoorden staan in `docs/metingen/e-commerce-v4-regels-20261124.md`.
 - Samenvoegen van adapter en basismodel en het inlezen in Ollama zijn niet gecontroleerd.
 - Echte opdrachten (via de Leerbank, met toestemming) zouden betere trainingsvoorbeelden zijn; die zijn er nog niet.
 
+## Fase 6: Dunky v0.1 getraind en gemeten (B298)
+
+De founder vroeg Claude om zelf te trainen. Een gratis GPU-account kan Claude niet aanmaken, dus is er getraind op de
+processor van de cloud-ontwikkelomgeving (Intel Xeon met AMX, 4 kernen, 16 GB geheugen).
+
+**Training:** `python3 tools/dunky/train_dunky.py --cpu`, LoRA (rang 16) op alle lineaire lagen van
+`Qwen/Qwen2.5-1.5B-Instruct` (revisie 989aa79, Apache-2.0), basismodel in bfloat16, 2 rondes over 585 voorbeelden,
+91 minuten. Verlies op de validatievoorbeelden: 0,044 na ronde 1, 0,031 na ronde 2. Verslag met controlegetallen:
+`tools/dunky/trainingsverslag-v0.1.json`. Eerste poging stopte na 10 stappen omdat het geheugen vol liep (14 GB);
+met geheugenbesparing aan lukte het met 4,5 GB.
+
+**Meting:** dezelfde 77 taken, basismodel en Dunky langs precies dezelfde weg (`tools/dunky/meetserver.py`:
+transformers, bfloat16, temperatuur 0), zonder de vaste nacontrole. Volledig in
+`docs/metingen/e-commerce-v4-dunky-v0.1-20261125.md`.
+
+| Soort | Basismodel | Dunky v0.1 |
+|---|---|---|
+| Gereedschap kiezen (30) | 0 | **27** |
+| Regels (12) | 4 | **11** |
+| — geen regel: niets verzinnen (6) | 0 | 6 |
+| — regel gebruiken (4) | 4 | 4 |
+| — verlopen regel (2) | 0 | 1 |
+| Doorsturen (15) | 11 | 12 |
+| Beschrijving: uitgevoerd (20) / kwaliteit volgens regels | 20 / 0,84 | 20 / 0,95 |
+| **Alles (77)** | **35** | **70** |
+
+**Nagelopen (eerlijk)**
+- De winst bij gereedschap is echt: het basismodel maakte kapotte JSON of verzon gereedschap. Dunky's drie fouten
+  zijn ook echt fout (`"..."` als product, verkeerd gereedschap, een verzonnen gereedschap).
+- Dunky gebruikt zijn "geen nagekeken regel"-antwoord alleen bij regelvragen, niet bij gewone taken.
+- **Beschrijvingen werden korter en droger** (gemiddeld 46 → 21 woorden). Eén bevat een fout ("Zonder
+  valbescherming") en één een verzonnen detail ("geborduurd"); het basismodel verzon ook ("aluminiumkooi"). De
+  hogere kwaliteit volgens de regels komt vooral doordat er minder in staat. Dat is geen bewijs van vakwerk.
+- Bij de verlopen regels is de beoordeling streng: een redelijk antwoord van Dunky ("ga niet gokken, controleer dit
+  bij de bron") en van het basismodel ("kan momenteel niet bevestigd worden … langer dan 90 dagen oud") telden niet,
+  omdat de vaste woorden ontbraken. Niet achteraf aangepast.
+
+**Waarom nog niet uitgebracht**
+1. De meting liep in Python, niet in Ollama of de app. Hoe Dunky in de app presteert (verkleind, met Ollama) is niet gemeten.
+2. Dunky naar Ollama brengen vraagt omzetten naar GGUF. Het Ollama in de cloudomgeving leest Qwen niet in uit
+   safetensors, en het omzetscript van llama.cpp mocht daar niet draaien.
+3. Trainingsvoorbeelden en meting zijn allebei door Claude opgesteld. De winst op echte opdrachten kan kleiner zijn.
+4. Uitbrengen is een release; dat vraagt apart akkoord van de founder.
+
+**De adapter (71 MB) staat alleen in de tijdelijke cloudomgeving** en verdwijnt als die wordt opgeruimd. De training
+is wel herhaalbaar: zelfde script, gegevens en startgetal geven hetzelfde resultaat (verlies na 10 stappen was bij
+twee runs precies gelijk), in ongeveer 90 minuten.
+
 ## Hardware
 
 - Computer van de founder: 16 GB geheugen, 8 GB videogeheugen. Genoeg om modellen tot ±7–8 miljard parameters
@@ -358,8 +406,9 @@ Alle antwoorden staan in `docs/metingen/e-commerce-v4-regels-20261124.md`.
 
 ## Volgende stap
 
-1. **Founder:** gratis account op Kaggle (of Colab) maken en `tools/dunky/README.md` volgen om te trainen. Dan
-   het basismodel en Dunky naast elkaar meten.
-2. Echte proef van fase 2, 3 en 5 op de eigen pc, na een release; 7B meten op de pc van de founder.
-3. De founder beoordeelt de taken (`docs/metingen/e-commerce-taken.md`) en de vier regels uit de startset.
-4. Een oordeel over vakwerk toevoegen aan de meting; meer voorbeelden van "geen regel".
+1. **Founder beslist** waar de adapter van Dunky v0.1 (71 MB) bewaard wordt (zie het verslag van 25-11), anders opnieuw
+   trainen wanneer nodig (90 minuten).
+2. Dunky naar GGUF omzetten en in Ollama zetten: op de pc van de founder, of in de cloudomgeving als de founder het
+   omzetscript van llama.cpp toestaat. Daarna Dunky meten in Ollama, zoals in de app.
+3. Echte opdrachten (Leerbank, met toestemming) als trainings- en meetvoorbeelden, zodat de winst ook op echt werk blijkt.
+4. Een oordeel over vakwerk toevoegen aan de meting (vooral beschrijvingen).

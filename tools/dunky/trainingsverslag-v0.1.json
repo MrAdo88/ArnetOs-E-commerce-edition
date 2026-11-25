@@ -1,0 +1,52 @@
+{
+  "model": "Dunky v0.1 (adapter)",
+  "basis": "Qwen/Qwen2.5-1.5B-Instruct",
+  "basis_licentie": "Apache-2.0",
+  "methode": "LoRA op alle lineaire lagen, basismodel in bfloat16 (processor)",
+  "rang": 16,
+  "leertempo": 0.0002,
+  "rondes": 2,
+  "partij": 4,
+  "max_tokens": 768,
+  "startgetal": 20261125,
+  "train": {
+    "bestand": "tools/dunky/data/train.jsonl",
+    "voorbeelden": 585,
+    "sha256": "347b728b2f818c3fdfd87610008f9b9a821a73ab9f9a7009f0b05c73a9736b02"
+  },
+  "validatie": {
+    "bestand": "tools/dunky/data/validatie.jsonl",
+    "voorbeelden": 93,
+    "sha256": "13010da32eb7bc52d2d73f9d0d265e5a84a65cfae4c93e0f0ac133539d424586"
+  },
+  "versies": {
+    "torch": "2.15.0+cpu",
+    "transformers": "5.24.1",
+    "peft": "0.22.0"
+  },
+  "apparaat": "processor (bfloat16, gewone LoRA)",
+  "verlies_per_ronde": [
+    {
+      "ronde": 1,
+      "train": 0.1493,
+      "validatie": 0.0442,
+      "minuten": 47.6
+    },
+    {
+      "ronde": 2,
+      "train": 0.0617,
+      "validatie": 0.0312,
+      "minuten": 91.3
+    }
+  ],
+  "let_op": "Een lager verlies bewijst niet dat het model beter is. Meet daarna met de takenset (arnet_meting) en breng alleen uit als Dunky beter is dan het basismodel.",
+  "minuten": 91.4,
+  "basis_revisie": "989aa7980e4cf806f80c7fef2b1adb7bc71aa306",
+  "rechtgezet": "Na de run handmatig rechtgezet: 'methode' noemde ten onrechte QLoRA en 'basis' was een lokaal pad. Het script is aangepast.",
+  "invoer_sha256": {
+    "train_dunky.py": "58975c1106501d4d5b86bc7f7592c68575c01bf8b72f5d339958119b03d13016",
+    "data/train.jsonl": "347b728b2f818c3fdfd87610008f9b9a821a73ab9f9a7009f0b05c73a9736b02",
+    "data/validatie.jsonl": "13010da32eb7bc52d2d73f9d0d265e5a84a65cfae4c93e0f0ac133539d424586"
+  },
+  "adapter_sha256": "fabcd8f19c54d6d4b1f6d6d196aafe2ebab8b5f76a43a718b4bc3938d00748b5"
+}
