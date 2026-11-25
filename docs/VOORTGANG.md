@@ -114,6 +114,8 @@ qwen2.5:7b (anders gestelde vraag: 66). Rapport met logboek per vraag: `reports/
   daarom gaat de inhoud van een verlopen regel niet meer naar het model. Zie `docs/metingen/e-commerce-v4-regels-20261124.md`.
 - Vaste nacontrole (B293): een antwoord over zulke regels met een tarief, termijn of bedrag dat ARNET niet zelf heeft
   meegegeven, wordt tegengehouden. Gemeten: 1,5B van 0 naar 3 van 6 goed. Verzonnen beweringen zonder getal blijven over.
+- Regelvragen naar het grootste lokale model (B294): bij Ollama-model "auto" krijgt een vraag over regels die veranderen
+  de rol groot. Echte proef in de cloud: de route klopt, maar het 1,5B-model verzon alsnog een antwoord zonder getal.
 
 ## Universal Agent Workspace: sessies (B263) (23-11)
 

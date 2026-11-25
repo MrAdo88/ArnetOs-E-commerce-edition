@@ -1610,6 +1610,29 @@ mod tests {
     }
 
     #[test]
+    fn regelvraag_gaat_bij_auto_naar_het_grootste_lokale_model() {
+        // ARNET-modellen fase 5: een vraag over regels die veranderen is kort en lijkt eenvoudig, maar gaat
+        // bij Ollama-model "auto" toch naar het grootste model. Een gewone korte vraag niet.
+        let (_d, p, conn) = setup();
+        let mut cfg = get(&conn, "klantenservice").unwrap().config;
+        cfg.model.primary = ModelChoice { provider: "ollama".into(), model: "auto".into() };
+        save(&conn, &p, "klantenservice", &cfg, USER, "").unwrap();
+        let tags = json!({"models": [
+            {"name": "qwen2.5:1.5b", "size": 1_000_000_000u64, "details": {"parameter_size": "1.5B"}},
+            {"name": "qwen2.5:7b", "size": 4_700_000_000u64, "details": {"parameter_size": "7.6B"}}]});
+        let run = |prompt: &str| {
+            let (s, seen) = ollama(vec![("200 OK", json!({"version": "0.5.0"})), ("200 OK", tags.clone()), ("200 OK", json!({"models": []})), ("200 OK", json!({"response": "Dat weet ik niet zeker; kijk het na bij de officiële bron.", "prompt_eval_count": 10, "eval_count": 5}))]);
+            generate(&conn, &s, &Endpoints::default(), "klantenservice", "", prompt).unwrap();
+            let body = seen.lock().unwrap()[3].2.clone();
+            body
+        };
+        assert!(run("Wat zegt het beleid van bol?").contains("\"model\":\"qwen2.5:7b\""));
+        let last = crate::modelkeuze::laatste().into_iter().find(|l| l.agent == "klantenservice").unwrap();
+        assert!(last.reden.contains("regels die veranderen"), "{last:?}");
+        assert!(run("Hoi").contains("\"model\":\"qwen2.5:1.5b\""));
+    }
+
+    #[test]
     fn nacontrole_op_de_hele_route_verzonnen_tarief_komt_niet_bij_de_gebruiker() {
         // ARNET-modellen fase 5: het model antwoordt met een tarief dat ARNET niet heeft meegegeven.
         let (_d, p, conn) = setup();

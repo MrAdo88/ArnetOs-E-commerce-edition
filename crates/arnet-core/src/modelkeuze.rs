@@ -222,7 +222,14 @@ pub fn kies_met_rollen(text: &str, kandidaten: &[Kandidaat], geladen: &[String],
     let known: Vec<&&Kandidaat> = models.iter().filter(|k| k.size_b > 0.0).collect();
     let smallest = known.first().copied().copied().unwrap_or(models[0]);
     let largest = known.last().copied().copied().unwrap_or(models[models.len() - 1]);
-    let (pick, reden): (&Kandidaat, String) = if let Some(c) = m.code.then(|| models.iter().find(|k| k.name.to_lowercase().contains("code"))).flatten() {
+    // ARNET-modellen fase 5: heeft ARNET deze opdracht gemerkt als een vraag over regels die veranderen
+    // (de aanwijzing uit `geheugen` staat er dan in), dan gaat hij naar het grootste model. Gemeten op
+    // 24-11-2026: zonder nagekeken regel verzon een model van 0,5B of 1,5B in 6 van 6 gevallen een antwoord,
+    // een model van 3B in 2 van 6. De vaste nacontrole blijft daarnaast gelden.
+    let regels = text.contains(crate::geheugen::RULE_GUIDE);
+    let (pick, reden): (&Kandidaat, String) = if regels {
+        (largest, "vraag over regels die veranderen: het grootste model (kleine modellen verzinnen hier vaker een antwoord)".into())
+    } else if let Some(c) = m.code.then(|| models.iter().find(|k| k.name.to_lowercase().contains("code"))).flatten() {
         (c, "code in de taak: een code-model".into())
     } else if m.score <= 0.20 {
         (smallest, "eenvoudige taak: het kleinste model (sneller, minder geheugen)".into())
@@ -233,10 +240,10 @@ pub fn kies_met_rollen(text: &str, kandidaten: &[Kandidaat], geladen: &[String],
     } else {
         (largest, "gemiddelde taak: het grootste model".into())
     };
-    let r = rol(&m);
+    let r = if regels { Rol::Groot } else { rol(&m) };
     let wens = rollen.model(r);
     let (model, reden) = match models.iter().find(|k| !wens.is_empty() && k.name == wens) {
-        Some(k) => (k.name.clone(), format!("rol {} ({}): het model dat jij daarvoor hebt ingesteld", r.id(), r.naam())),
+        Some(k) => (k.name.clone(), format!("rol {} ({}): het model dat jij daarvoor hebt ingesteld{}", r.id(), r.naam(), if regels { " (vraag over regels die veranderen)" } else { "" })),
         None if wens.is_empty() => (pick.name.clone(), reden),
         None => (pick.name.clone(), format!("rol {} ({}): het ingestelde model {wens} staat niet op deze computer; daarom {reden}", r.id(), r.naam())),
     };
@@ -349,6 +356,30 @@ mod tests {
         // Geen enkel bruikbaar model: geen keuze (de aanroeper geeft een eerlijke fout), ook met rollen.
         assert!(kies_met_rollen(eenvoudig, &[], &[], &rollen).is_none());
         assert!(geldige_rolnaam("") && geldige_rolnaam("qwen2.5:7b") && !geldige_rolnaam("qwen 7b") && !geldige_rolnaam(&"x".repeat(101)));
+    }
+
+    #[test]
+    fn vraag_over_regels_die_veranderen_gaat_naar_het_grootste_model() {
+        let models = vec![k("qwen2.5:7b", 7.6), k("qwen2.5:1.5b", 1.5), k("qwen2.5-coder:7b", 7.6), k("nomic-embed-text", 0.1)];
+        let vraag = "Wat zegt het beleid van bol?";
+        // Zonder de aanwijzing van ARNET is dit een eenvoudige vraag: het kleinste model.
+        let los = kies(vraag, &models, &[]).unwrap();
+        assert_eq!((los.model.as_str(), los.rol), ("qwen2.5:1.5b", "klein"));
+        // Met de aanwijzing (zoals `geheugen::context` die toevoegt): het grootste model, rol groot.
+        let gemerkt = format!("{}\n{vraag}", crate::geheugen::no_rule_notice());
+        let c = kies(&gemerkt, &models, &["qwen2.5:1.5b".into()]).unwrap();
+        assert_eq!(c.rol, "groot");
+        assert!(c.model.contains("7b") && c.reden.contains("regels die veranderen"), "{c:?}");
+        // Het model dat de gebruiker voor de rol groot heeft ingesteld gaat voor, als het er staat.
+        let rollen = Rollen { klein: "qwen2.5:1.5b".into(), midden: String::new(), groot: "qwen2.5:7b".into() };
+        let c = kies_met_rollen(&gemerkt, &models, &[], &rollen).unwrap();
+        assert_eq!(c.model, "qwen2.5:7b");
+        assert!(c.reden.contains("ingesteld") && c.reden.contains("regels die veranderen"), "{c:?}");
+        // Het woord btw alleen is niet genoeg: het gaat om de aanwijzing die ARNET zelf toevoegt, zodat de
+        // instructies van een agent ("volg het retourbeleid") niet elke taak naar het grootste model sturen.
+        assert_eq!(kies("Volg het retourbeleid. Hoi!", &models, &[]).unwrap().rol, "klein");
+        // Eén model op de computer: dat model, ook voor een regelvraag (er is niets groters).
+        assert_eq!(kies(&gemerkt, &[k("qwen2.5:1.5b", 1.5)], &[]).unwrap().model, "qwen2.5:1.5b");
     }
 
     #[test]
