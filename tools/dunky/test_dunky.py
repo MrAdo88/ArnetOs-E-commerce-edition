@@ -34,6 +34,11 @@ class Trainingsdata(unittest.TestCase):
         lek["messages"][1]["content"] = taak["opdracht"]
         fouten = maak.controleer_lek({"train": sets["train"] + [lek], "validatie": sets["validatie"]})
         self.assertTrue(any("staat ook in de meting" in f for f in fouten), fouten)
+        # Ook een product uit de beschrijvingstaken van de meting mag er niet in.
+        beschr = json.loads(json.dumps(next(r for r in sets["train"] if r["soort"] == "beschrijving")))
+        beschr["messages"][1]["content"] = "Product: theepot. Kenmerken: rood."
+        fouten = maak.controleer_lek({"train": sets["train"] + [beschr], "validatie": sets["validatie"]})
+        self.assertTrue(any("product uit de meting" in f for f in fouten), fouten)
         # Ook een verzonnen platform uit de meting mag er niet in.
         lek["messages"][1]["content"] = "Wat rekent Winkelplein?"
         fouten = maak.controleer_lek({"train": sets["train"] + [lek], "validatie": sets["validatie"]})
@@ -59,6 +64,10 @@ class Trainingsdata(unittest.TestCase):
                     self.assertIn(inst["regel_wijzer"], systeem)
                     self.assertIn("nagekeken op", antwoord)
                     self.assertIn("voorbeeld.example", antwoord)
+                elif r["soort"] == "beschrijving":
+                    self.assertEqual(systeem, inst["beschrijving"])
+                    self.assertTrue(vraag.startswith("Product: ") and "Kenmerken: " in vraag, vraag)
+                    self.assertLessEqual(len(antwoord.split()), 120)
                 elif r["soort"] == "route":
                     self.assertEqual(systeem, inst["route"])
                     self.assertIn(antwoord, inst["routes"])
@@ -70,7 +79,7 @@ class Trainingsdata(unittest.TestCase):
 
     def test_elk_doel_heeft_voorbeelden_en_validatie_heeft_andere_vragen(self):
         train, val = rijen("train"), rijen("validatie")
-        for soort in ("gereedschap", "regel_geen", "regel_met", "regel_verlopen", "route"):
+        for soort in ("gereedschap", "regel_geen", "regel_met", "regel_verlopen", "route", "beschrijving"):
             self.assertTrue(any(r["soort"] == soort for r in train), soort)
             self.assertTrue(any(r["soort"] == soort for r in val), soort)
         # Genoeg voorbeelden van eerlijk "weet ik niet", en elke keuze bij doorsturen even vaak.
@@ -127,8 +136,8 @@ class Trainingsscript(unittest.TestCase):
     def test_proefstand_leest_de_gegevens_zonder_model_of_gpu(self):
         uit = subprocess.run([sys.executable, str(HIER / "train_dunky.py"), "--proef"], capture_output=True, text=True)
         self.assertEqual(uit.returncode, 0, uit.stderr)
-        self.assertIn("train: 585 voorbeelden", uit.stdout)
-        self.assertIn("validatie: 93 voorbeelden", uit.stdout)
+        self.assertIn("train: 615 voorbeelden", uit.stdout)
+        self.assertIn("validatie: 99 voorbeelden", uit.stdout)
         self.assertIn("er is niets getraind", uit.stdout)
 
     def test_script_zegt_eerlijk_dat_het_niet_op_een_gpu_is_gedraaid(self):
