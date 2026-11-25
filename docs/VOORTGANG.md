@@ -37,7 +37,8 @@ echte Desktop-app.
 - Er gaat niets vanzelf weg: de gebruiker drukt per bijdrage op "Versturen", met toestemming aan en ingelogd.
   Intrekken en "Alles wissen" wissen ook bij de leerbank, of zeggen eerlijk dat het niet lukte.
 - Getest tegen de testserver, **niet tegen het echte Supabase** (er bestaat nog geen account in het project).
-- Nog niet gebouwd: het gebruiken van de bijdragen (export voor de vragenronde en een dataset-bestand).
+- Gebruiken (B302): `tools/leerbank/export.py` maakt van een download uit Supabase nieuwe vragen voor de
+  vragenronde en een dataset-bestand. Getest met voorbeelden, niet met een echte download (de tabel is leeg).
   Bijtrainen start nooit zonder apart akkoord.
 - Taak buiten Claude: zelf een account aanmaken in de app en één bijdrage versturen, zodat de echte weg is getest;
   een privacyverklaring laten nakijken vóór echte gebruikers bijdragen.
