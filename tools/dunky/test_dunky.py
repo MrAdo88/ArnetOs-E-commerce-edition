@@ -157,8 +157,10 @@ class Trainingsscript(unittest.TestCase):
         verslag = json.loads((HIER / "trainingsverslag-v0.1.json").read_text(encoding="utf-8"))
         # Het verslag hoort bij precies deze gegevens: dezelfde controlegetallen als de bestanden in git.
         import hashlib
+        # De gegevens van die run staan in git bij de commit uit het verslag (latere versies zijn uitgebreid).
         for naam in ("data/train.jsonl", "data/validatie.jsonl"):
-            self.assertEqual(verslag["invoer_sha256"][naam], hashlib.sha256((HIER / naam).read_bytes()).hexdigest(), naam)
+            oud = subprocess.run(["git", "show", f"{verslag['invoer_git_commit']}:tools/dunky/{naam}"], cwd=REPO, capture_output=True, check=True).stdout
+            self.assertEqual(verslag["invoer_sha256"][naam], hashlib.sha256(oud).hexdigest(), naam)
         self.assertEqual((verslag["basis"], verslag["basis_licentie"]), ("Qwen/Qwen2.5-1.5B-Instruct", "Apache-2.0"))
         self.assertIn("alleen als Dunky beter is dan het basismodel", leesmij)
 

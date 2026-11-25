@@ -48,5 +48,7 @@
     "data/train.jsonl": "347b728b2f818c3fdfd87610008f9b9a821a73ab9f9a7009f0b05c73a9736b02",
     "data/validatie.jsonl": "13010da32eb7bc52d2d73f9d0d265e5a84a65cfae4c93e0f0ac133539d424586"
   },
-  "adapter_sha256": "fabcd8f19c54d6d4b1f6d6d196aafe2ebab8b5f76a43a718b4bc3938d00748b5"
+  "adapter_sha256": "fabcd8f19c54d6d4b1f6d6d196aafe2ebab8b5f76a43a718b4bc3938d00748b5",
+  "invoer_git_commit": "e8b504e",
+  "invoer_toelichting": "De trainingsgegevens van deze run staan in git bij commit e8b504e; latere versies van tools/dunky/data/ zijn voor v0.2 uitgebreid."
 }
