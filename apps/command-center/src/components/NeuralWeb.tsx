@@ -944,7 +944,7 @@ function Timeline({ src }: { src: NeuralSources }) {
 
 function Detail({ id, nodes, agents, events, expanded, setExpanded, onClose, onLeave, summary }: { onLeave?: () => void; id: NodeId | "brain"; nodes: NodeView[]; agents: AgentView[]; events: NeuralEvent[]; expanded: boolean; setExpanded: (v: boolean) => void; onClose: () => void; summary: string }) {
   const { navigate, openRail, allPages, setRailAgent } = useApp();
-  // B295: een knop die naar een pagina of naar ARIA gaat, sluit eerst de vergrote weergave. Die ligt over
+  // B297: een knop die naar een pagina of naar ARIA gaat, sluit eerst de vergrote weergave. Die ligt over
   // de hele app heen: zonder sluiten opende de pagina erachter en leek het alsof de knop niets deed.
   const go = (action: () => void) => {
     onLeave?.();

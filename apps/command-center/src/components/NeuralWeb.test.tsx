@@ -17,7 +17,7 @@ const openBig = async () => {
   return screen.findByTestId("neural-web-big");
 };
 
-describe("Knoppen in de vergrote weergave (B295)", () => {
+describe("Knoppen in de vergrote weergave (B297)", () => {
   it("een knop die naar een pagina gaat, sluit de vergrote weergave zodat je de pagina ziet", async () => {
     const backend = createMockBackend();
     render(<App backend={backend} />);

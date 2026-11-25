@@ -16,12 +16,19 @@ Legenda: ✅ klaar · 🔄 bezig · ⏳ nog niet gestart · ⛔ geblokkeerd
 | 9 | Software per editie | 🔄 software-inventaris ✅ (`docs/SOFTWARE-INVENTARIS.md`) · 9A gratis extra programma's + aanbevolen apps ✅ (Education installatie-getest; Media gebouwd) |
 | 10 | Growth Commander (zichtbaarheid en groei) | 🔄 10.1 MVP, adviseursstand ✅ (`docs/GROWTH-COMMANDER.md`) · 10.2 content en plaatsen (YouTube) ✅ code, echte plaatsing wacht op Google Cloud-project · 10.3 meten (GA4, Search Console) en Meta pauzeren met stop-loss ✅ code, echte koppeling wacht op sleutels · 10.4 experimenten, trendradar, geplande analyses en Adviseur/Geassisteerd/Autopilot ✅ code, autopilot-upload wacht op YouTube-koppeling · 10.5 TikTok en Pinterest plaatsen, groeigeheugen, playbooks ✅ code (echte plaatsing wacht op de apps van de founder; Google Ads uitgesteld) |
 
-## Neuraal web: knoppen in de vergrote weergave werken weer (B295) (25-11)
+## Neuraal web: knoppen in de vergrote weergave werken weer (B297) (25-11)
 
 ✅ Tik je in de vergrote weergave van het neurale web op "Naar goedkeuringen", "Geheugen openen" of een andere knop
 die naar een pagina gaat, dan sluit de vergrote weergave en zie je die pagina. Eerder opende de pagina erachter en
 leek de knop niets te doen. Getest met een schermtest en nagespeeld in een browser met de demo-versie; nog niet in de
 echte Desktop-app.
+## Melding "Wacht op jou" in de rechterkolom (B296) (25-11)
+
+- Boven in de rechterkolom, boven elk tabblad: goedkeuringen die op de gebruiker wachten (met Goedkeuren en
+  Afwijzen) en werk dat stilstaat tot de gebruiker zelf iets doet (met de reden en Bekijken).
+- Verdwijnt meteen zodra er niets meer openstaat.
+- Getest in de kern en tegen de demo-backend; niet op een echte computer. Bij een ingeklapte rechterkolom is de
+  melding niet te zien (het tellertje in de bovenbalk wel).
 
 ## Leerbank: versturen met de hand (B291) (24-11)
 
@@ -123,6 +130,8 @@ qwen2.5:7b (anders gestelde vraag: 66). Rapport met logboek per vraag: `reports/
   meegegeven, wordt tegengehouden. Gemeten: 1,5B van 0 naar 3 van 6 goed. Verzonnen beweringen zonder getal blijven over.
 - Regelvragen naar het grootste lokale model (B294): bij Ollama-model "auto" krijgt een vraag over regels die veranderen
   de rol groot. Echte proef in de cloud: de route klopt, maar het 1,5B-model verzon alsnog een antwoord zonder getal.
+- Fase 6, voorbereiding (B295): trainingsvoorbeelden (585 + 93, uitgebreid met meer "geen regel" en met doorsturen) en een trainingsscript voor Dunky v0.1 in `tools/dunky/`.
+  **Er is niets getraind**; het script is nooit op een GPU gedraaid. Trainen wacht op een gratis GPU-account van de founder.
 
 ## Universal Agent Workspace: sessies (B263) (23-11)
 
