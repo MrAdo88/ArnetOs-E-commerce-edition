@@ -109,7 +109,7 @@ dat in plaats van "gewist".
   "gewist" als dat niet zo is.
 - Getest wordt tegen de testserver in de kern, niet tegen het echte Supabase.
 
-## 6. Gebruiken (ontwerp; voor de founder, later)
+## 6. Gebruiken (gebouwd als hulpscript, B302; zie `docs/LEERBANK.md` 2d)
 
 - Een export uit Supabase naar twee bestanden: nieuwe vragen voor de vragenronde, en een dataset-bestand.
 - Bijdragen van de soort "vraag" bevatten geen antwoord van een model en kunnen alleen als vraag dienen.
