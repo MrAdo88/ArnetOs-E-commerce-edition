@@ -59,6 +59,9 @@ class Trainingsdata(unittest.TestCase):
                     self.assertIn(inst["regel_wijzer"], systeem)
                     self.assertIn("nagekeken op", antwoord)
                     self.assertIn("voorbeeld.example", antwoord)
+                elif r["soort"] == "route":
+                    self.assertEqual(systeem, inst["route"])
+                    self.assertIn(antwoord, inst["routes"])
                 elif r["soort"] == "regel_verlopen":
                     self.assertIn("[regel, VERLOPEN]", systeem)
                     self.assertIn("verlopen", antwoord)
@@ -67,9 +70,16 @@ class Trainingsdata(unittest.TestCase):
 
     def test_elk_doel_heeft_voorbeelden_en_validatie_heeft_andere_vragen(self):
         train, val = rijen("train"), rijen("validatie")
-        for soort in ("gereedschap", "regel_geen", "regel_met", "regel_verlopen"):
+        for soort in ("gereedschap", "regel_geen", "regel_met", "regel_verlopen", "route"):
             self.assertTrue(any(r["soort"] == soort for r in train), soort)
             self.assertTrue(any(r["soort"] == soort for r in val), soort)
+        # Genoeg voorbeelden van eerlijk "weet ik niet", en elke keuze bij doorsturen even vaak.
+        self.assertGreaterEqual(sum(r["soort"] == "regel_geen" for r in train), 100)
+        per_keuze = {}
+        for r in train:
+            if r["soort"] == "route":
+                per_keuze[r["messages"][2]["content"]] = per_keuze.get(r["messages"][2]["content"], 0) + 1
+        self.assertEqual(set(per_keuze.values()), {10}, per_keuze)
         vragen = {r["messages"][1]["content"] for r in train}
         self.assertFalse([r["messages"][1]["content"] for r in val if r["messages"][1]["content"] in vragen])
 
@@ -78,8 +88,8 @@ class Trainingsscript(unittest.TestCase):
     def test_proefstand_leest_de_gegevens_zonder_model_of_gpu(self):
         uit = subprocess.run([sys.executable, str(HIER / "train_dunky.py"), "--proef"], capture_output=True, text=True)
         self.assertEqual(uit.returncode, 0, uit.stderr)
-        self.assertIn("train: 448 voorbeelden", uit.stdout)
-        self.assertIn("validatie: 73 voorbeelden", uit.stdout)
+        self.assertIn("train: 585 voorbeelden", uit.stdout)
+        self.assertIn("validatie: 93 voorbeelden", uit.stdout)
         self.assertIn("er is niets getraind", uit.stdout)
 
     def test_script_zegt_eerlijk_dat_het_niet_op_een_gpu_is_gedraaid(self):
