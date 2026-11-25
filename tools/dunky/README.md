@@ -47,7 +47,7 @@ Daar zit dus de winst: gereedschap kiezen, en eerlijk zeggen dat er geen regel i
 - Doorsturen zit erbij (10 per keuze) om te voorkomen dat het bijtrainen die taak slechter maakt. Of dat
   genoeg is, moet de meting laten zien.
 - Productbeschrijvingen: met de hand geschreven, andere producten dan in de meting. In v0.2 te kort (17 woorden);
-  sinds v0.3 34 tot 44 woorden.
+  sinds v0.3 35 tot 44 woorden.
 - Gereedschap: sinds v0.3 24 tot 48 voorbeelden per gereedschap (v0.2: 6 tot 123).
 - Niets uit de **aparte testset** (`crates/arnet-core/data/metingen/e-commerce-apart.json`) mag in de voorbeelden;
   de lekcontrole vergelijkt elke vraag met elke taak uit beide meetsets (gelijkenis vanaf 0,75). Tot en met v0.3
