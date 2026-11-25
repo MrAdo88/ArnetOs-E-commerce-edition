@@ -14,7 +14,7 @@
 //! (aan, toegestaan programma, juiste venster voor, nooit ARNET of een wachtwoordvenster), en altijd met
 //! goedkeuring: het beeld kan naar een online AI-dienst gaan en kan alles tonen wat in dat venster staat.
 //!
-//! Openen (fase 6, B304): `computer.openen` start een toegestaan programma of haalt het naar voren, en
+//! Openen (fase 6, B305): `computer.openen` start een toegestaan programma of haalt het naar voren, en
 //! `computer.website` opent een openbaar webadres in een toegestane browser. Daarna kan de agent kijken en
 //! bedienen zoals bij elk ander programma. Webpagina's worden niet van binnenuit (via de WebView van ARNET)
 //! bediend: alleen via het venster van de eigen browser van de gebruiker, met dezelfde poorten.
@@ -178,7 +178,7 @@ fn verboden_venster(v: &Venster) -> Option<&'static str> {
     if gevoelig.iter().any(|w| app.contains(w) || titel.contains(w)) {
         return Some("Een venster dat om een wachtwoord, inlog of beheerdersrechten vraagt wordt nooit door een agent bediend");
     }
-    // Fase 6 (B304): geld. Een agent bedient nooit een betaal- of bankvenster; bij twijfel niet.
+    // Fase 6 (B305): geld. Een agent bedient nooit een betaal- of bankvenster; bij twijfel niet.
     let geld = [
         "betalen", "betaling", "betaal", "afrekenen", "checkout", "check-out", "payment", "ideal", "creditcard", "credit card", "bankieren", "paypal", "klarna", "bancontact", "pay with", "kassa",
         "rabobank", "abn amro", "mijn ing", "ing bankieren", "ing.nl", "bunq", "sns bank", "asn bank", "triodos", "knab", "regiobank", "revolut", "stripe", "mollie", "adyen", "afterpay", "riverty", "apple pay", "google pay", "wero",
@@ -644,7 +644,7 @@ pub(crate) mod tests {
 
     #[cfg(unix)]
     #[test]
-    fn b304_programma_openen_alleen_toegestaan_en_eerlijk_over_vooraan() {
+    fn b305_programma_openen_alleen_toegestaan_en_eerlijk_over_vooraan() {
         let (_d, p) = paden();
         let (dirs, prog, _, _) = programmas(_d.path());
         let wacht = std::time::Duration::from_secs(5);
@@ -672,7 +672,7 @@ pub(crate) mod tests {
 
     #[cfg(unix)]
     #[test]
-    fn b304_website_alleen_openbaar_alleen_in_een_toegestane_browser() {
+    fn b305_website_alleen_openbaar_alleen_in_een_toegestane_browser() {
         let (_d, p) = paden();
         let (dirs, prog, browser, uit) = programmas(_d.path());
         let wacht = std::time::Duration::from_secs(2);
@@ -714,7 +714,7 @@ pub(crate) mod tests {
     }
 
     #[test]
-    fn b304_betaal_en_bankvensters_worden_nooit_bekeken_of_bediend() {
+    fn b305_betaal_en_bankvensters_worden_nooit_bekeken_of_bediend() {
         let _g = SLOT.lock().unwrap_or_else(|e| e.into_inner());
         let (_d, p) = paden();
         let s = Settings { computer_control: true, aria_apps_allowed: vec!["linux:firefox".into()], ..Settings::default() };
@@ -740,12 +740,12 @@ pub(crate) mod tests {
         }
     }
 
-    /// Echte proef (B304): op een (virtueel) X11-scherm opent een agent een echt programma en haalt het
-    /// naar voren. Draaien: `DISPLAY=:99 cargo test b304_echte_proef -- --ignored` (met Xvfb, xterm, xdotool).
+    /// Echte proef (B305): op een (virtueel) X11-scherm opent een agent een echt programma en haalt het
+    /// naar voren. Draaien: `DISPLAY=:99 cargo test b305_echte_proef -- --ignored` (met Xvfb, xterm, xdotool).
     #[cfg(target_os = "linux")]
     #[test]
     #[ignore]
-    fn b304_echte_proef_programma_openen_en_naar_voren_halen() {
+    fn b305_echte_proef_programma_openen_en_naar_voren_halen() {
         assert!(std::env::var_os("DISPLAY").is_some(), "nodig: DISPLAY, xterm, xdotool");
         let (d, p) = paden();
         let apps = d.path().join("apps");

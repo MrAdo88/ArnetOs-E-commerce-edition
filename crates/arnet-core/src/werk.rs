@@ -2111,7 +2111,7 @@ fn process(conn: &Connection, paths: &Paths, settings: &Settings, endpoints: &En
                         continue;
                     }
                 }
-                // Fase 6 (B304): een onbekend programma, een website naar iets dat geen browser is of een adres dat
+                // Fase 6 (B305): een onbekend programma, een website naar iets dat geen browser is of een adres dat
                 // niet mag, komt niet bij de gebruiker.
                 if t.id == "computer.openen" || t.id == "computer.website" {
                     let app = crate::desktop_apps::find(text(&input, "programma"));
@@ -3856,7 +3856,7 @@ mod tests {
     }
 
     #[test]
-    fn b304_openen_en_website_vragen_altijd_goedkeuring_en_een_onbekend_programma_komt_niet_bij_de_gebruiker() {
+    fn b305_openen_en_website_vragen_altijd_goedkeuring_en_een_onbekend_programma_komt_niet_bij_de_gebruiker() {
         for id in ["computer.openen", "computer.website"] {
             let t = TOOLS.iter().find(|t| t.id == id).unwrap();
             assert!(always_approval(t), "{id} vraagt altijd goedkeuring, ook bij de hoogste autonomie");

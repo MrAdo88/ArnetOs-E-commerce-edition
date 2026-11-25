@@ -76,7 +76,7 @@ fn verboden(tool: &str) -> Option<Labels> {
     match tool {
         // Een webadres is een uitgaande verbinding: niets gevoeligs erin.
         "web.lezen" | "web.zoeken" | "code.licenties" => Some(Labels { persoonsgegevens: true, geheim: true }),
-        // B304: een website openen in de browser is ook een uitgaande verbinding.
+        // B305: een website openen in de browser is ook een uitgaande verbinding.
         "computer.website" => Some(Labels { persoonsgegevens: true, geheim: true }),
         // Zoekwoorden en namen gaan naar GitHub: ook daar niets gevoeligs in.
         t if t.starts_with("github.") => Some(Labels { persoonsgegevens: true, geheim: true }),

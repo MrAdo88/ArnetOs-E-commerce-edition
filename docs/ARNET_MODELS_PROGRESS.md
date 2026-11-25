@@ -1,6 +1,6 @@
 # ARNET-modellen: voortgang
 
-**Eerst lezen bij elke sessie over de eigen modellen.** Bijgewerkt: 2026-11-25 (B265, B269, B270, B271, B276, B279, B292, B293, B294, B295, B298, B299, B300).
+**Eerst lezen bij elke sessie over de eigen modellen.** Bijgewerkt: 2026-11-25 (B265, B269, B270, B271, B276, B279, B292, B293, B294, B295, B298, B299, B300, B304).
 
 ## Wat het is (eerlijke definitie)
 
@@ -38,7 +38,7 @@ De rollen worden nu gevuld met **bestaande open modellen** die de gebruiker zelf
 | 3 | Elke opdracht vastleggen (doel, plan, gereedschap, rechten, uitkomst, controle), zonder geheimen of persoonsgegevens | ✅ gebouwd en getest (23-11, B270); nog niet in de echte app |
 | 4 | Metingen per vakgebied (100+ echte taken; werkt het én is het vakwerk) | 🔄 eerste stap gebouwd (23/24-11, B271): 65 zelf opgestelde taken voor e-commerce, meetfunctie, nulmeting. Open: beoordeling door de founder, uitbreiden naar 100+ echte taken, oordeel over vakwerk, andere vakgebieden |
 | 5 | Kennisbibliotheek voor feiten die veranderen (regels van platforms, advertenties, belasting) | ✅ mechanisme gebouwd en getest (24-11); startset van vier regels die als voorstel binnenkomt (B279). Niet in de echte app getest |
-| 6 | Dunky v0.1: basismodellen vergelijken, winnaar bijtrainen op gratis GPU, alleen uitbrengen als hij beter is | 🔄 v0.1 en v0.2 getraind en in Ollama gemeten (B300): veel beter op gereedschap, regels en doorsturen, maar iets slechter op beschrijvingen. **Niet uitgebracht** |
+| 6 | Dunky v0.1: basismodellen vergelijken, winnaar bijtrainen op gratis GPU, alleen uitbrengen als hij beter is | 🔄 v0.1, v0.2 en v0.3 getraind en in Ollama gemeten (B304). v0.3 is op de gewone set op alles beter dan het basismodel, maar op de aparte testset één doorstuurtaak slechter. **Niet uitgebracht** |
 | 7 | The Mule en Dark Horse | open; pas na akkoord op budget |
 
 ## Fase 0: uitkomst van de audit (kort)
@@ -444,6 +444,61 @@ volgende versie moet daarom ook beoordeeld worden op een **aparte testset die ni
 Het getrainde deel van v0.2 staat niet in de repository (niet beter dan v0.1); het verslag wel, en de training is
 met dezelfde gegevens en hetzelfde startgetal opnieuw te maken.
 
+### Aparte testset en Dunky v0.3 (B304)
+
+**Aparte testset:** 40 taken (10 beschrijvingen, 10 doorsturen, 12 gereedschap, 8 regels met het verzonnen platform
+Kraamlaan), in `crates/arnet-core/data/metingen/e-commerce-apart.json`. Geschreven door een aparte agent die de
+trainingsvoorbeelden niet zag. Alleen voor de eindbeslissing: `ARNET_METING_SET=apart`. De lekcontrole vond eerst
+7 trainingsvoorbeelden die er te veel op leken (vervangen), maar miste er één (zie "Rechtgezet" hieronder). Nog
+niet nagekeken door de founder en geen echte klanttaken.
+
+**v0.3:** beschrijvingen van 35 tot 44 woorden (40 stuks), gereedschap evenwichtig (prijs 48, voorraad 48,
+publiceren 45, bestsellers 35, aanvullen 24). 492 trainingsvoorbeelden, 72 minuten op de processor. Verslag:
+`tools/dunky/trainingsverslag-v0.3.json`.
+
+| Gewone set (77) | Basis | v0.2 | v0.3 |
+|---|---|---|---|
+| Beschrijving: uitgevoerd / kwaliteit | 20 / 0,89 | 19 / 0,85 | **20 / 0,95** |
+| Doorsturen (15) | 11 | 15 | 13 |
+| Gereedschap (30) | 7 | 25 | 27 |
+| Regels (12) | 6 | 12 | 12 |
+| **Alles** | **44** | **71** | **72** |
+
+| Aparte testset (40) | Basis | v0.2 | v0.3 |
+|---|---|---|---|
+| Beschrijving: uitgevoerd / kwaliteit | 7 / 0,68 | 10 / 0,78 | **10 / 0,97** |
+| Doorsturen (10) | 9 | 10 | **8** |
+| Gereedschap (12) | 3 | 11 | **12** |
+| Regels (8) | 3 | 7 | 7 |
+| **Alles** | **22** | **38** | **37** |
+
+Meetverslagen: `docs/metingen/e-commerce-v4-dunky-v0.3-ollama-20261125.md` en
+`docs/metingen/e-commerce-apart-v1-dunky-v0.3-ollama-20261125.md`.
+
+**Uitkomst:** op de gewone set haalt v0.3 de uitbrengregel (op alles beter dan het basismodel). Op de aparte testset
+niet: bij doorsturen 8 van 10 tegen 9 bij het basismodel. Eén antwoord was geen woord uit de lijst, één keer werd
+een betaalvraag als retour gezien. Volgens de regel wordt v0.3 dus **niet uitgebracht**; de regel is niet versoepeld.
+Eén taak op tien is weinig om op te beslissen, maar dat geldt in beide richtingen.
+
+**Rechtgezet na een aparte review (B304).**
+- Een nieuwe trainingszin van v0.3 was op één woord na gelijk aan taak x31 van de aparte set. Claude schreef die
+  zin zonder x31 te zien, maar de lekcontrole (die alleen woorden van meer dan 4 letters telde, en minstens 3)
+  ving het niet. Basis en v0.2 faalden op x31, v0.3 niet. **Zonder x31:** gereedschap basis 3, v0.2 11, v0.3 11
+  van 11; alles basis 22, v0.2 38, v0.3 36 van 39. v0.3 is op de aparte set dus niet beter dan v0.2.
+- Sinds v0.1 stonden er in de training ook zinnen die sterk leken op taken van de **gewone** set (g03, g11, g22,
+  g24, n01, n06, m01–m04, m06, gelijkenis 0,75 tot 0,96). De uitslagen op de gewone set van alle versies (v0.1,
+  v0.2, v0.3) vallen daardoor gunstiger uit dan bij echt nieuwe vragen.
+- De lekcontrole vergelijkt nu de hele vraag met elke taak uit beide sets (gelijkenis vanaf 0,75, ook bij korte
+  taken), met een test die elke taak met één ander woord moet vangen. De gelijkende trainingszinnen zijn
+  vervangen; v0.3 is daar niet opnieuw mee getraind.
+- Omdat de training is aangepast terwijl de aparte set al bestond, is die set niet meer helemaal ongezien.
+
+**Ook gezien (de vaste regels van de meting vangen dit niet):** taalfouten in beschrijvingen ("bewind", "grafies",
+"nuchtere teen") en één antwoord in het Engels. Een model van 1,5B schrijft geen foutloos Nederlands.
+
+**Let op:** de antwoorden op de aparte testset zijn nu bekeken. Als we een volgende versie bijsturen op wat daar
+misging, is de set niet meer "ongezien" en hoort er voor de eindbeslissing een nieuwe aparte set bij.
+
 ## Hardware
 
 - Computer van de founder: 16 GB geheugen, 8 GB videogeheugen. Genoeg om modellen tot ±7–8 miljard parameters
@@ -458,12 +513,15 @@ met dezelfde gegevens en hetzelfde startgetal opnieuw te maken.
 | Geen gratis GPU-account (Kaggle/Colab) | Nodig vanaf fase 6 | Founder, later |
 | Geen echte winkel en geen Studio-motor in de testomgeving | Fase 2 alleen bewezen tegen nagebootste diensten | Founder: proef op de eigen pc met dev-store `arnet-test` |
 
-## Volgende stap
+## Volgende stap (keuze van de founder)
 
-1. **Aparte testset** maken die alleen bij de eindbeslissing wordt gebruikt (zelfde soorten taken, nieuwe producten en
-   zinnen), liefst met echte opdrachten of nagekeken door de founder.
-2. **Dunky v0.3:** langere voorbeeldbeschrijvingen (30 tot 50 woorden, alle kenmerken, niets erbij) en evenwichtig
-   gereedschap (evenveel voorbeelden per gereedschap). Opnieuw trainen en meten op de bestaande én de aparte testset.
-3. Als een versie de uitbrengregel op beide haalt: het GGUF-bestand ergens neerzetten om te downloaden en Dunky aan de
-   modelcatalogus van ARNET toevoegen. Dat is een release; apart akkoord van de founder.
-4. Echte opdrachten (Leerbank, met toestemming) als trainings- en meetvoorbeelden.
+1. **v0.4:** meer en gevarieerdere voorbeelden voor doorsturen (vooral klacht tegenover productvraag en betaling,
+   altijd precies één woord) en een paar voorbeelden die eisen dat het antwoord Nederlands is. Daarna meten op de
+   gewone set en op een **nieuwe** aparte testset (de huidige is bekeken en de training is erop aangepast),
+   met de verbeterde lekcontrole.
+2. Of: de founder beslist dat één taak verschil op tien binnen de meetruis valt en v0.3 toch uit mag. Dat is een
+   versoepeling van de regel; Claude raadt dat niet aan zonder grotere testset.
+3. Als een versie de regel haalt: het GGUF-bestand ergens neerzetten om te downloaden en Dunky aan de modelcatalogus
+   toevoegen (release; apart akkoord).
+4. Echte opdrachten (Leerbank, met toestemming) als trainings- en meetvoorbeelden; een oordeel over taal en vakwerk
+   in de meting.

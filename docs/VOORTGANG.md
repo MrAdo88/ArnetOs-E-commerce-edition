@@ -17,7 +17,7 @@ Legenda: ✅ klaar · 🔄 bezig · ⏳ nog niet gestart · ⛔ geblokkeerd
 | 10 | Growth Commander (zichtbaarheid en groei) | 🔄 10.1 MVP, adviseursstand ✅ (`docs/GROWTH-COMMANDER.md`) · 10.2 content en plaatsen (YouTube) ✅ code, echte plaatsing wacht op Google Cloud-project · 10.3 meten (GA4, Search Console) en Meta pauzeren met stop-loss ✅ code, echte koppeling wacht op sleutels · 10.4 experimenten, trendradar, geplande analyses en Adviseur/Geassisteerd/Autopilot ✅ code, autopilot-upload wacht op YouTube-koppeling · 10.5 TikTok en Pinterest plaatsen, groeigeheugen, playbooks ✅ code (echte plaatsing wacht op de apps van de founder; Google Ads uitgesteld) |
 
 
-## Computertoegang fase 6: programma's en de browser bedienen (B304) (25-11)
+## Computertoegang fase 6: programma's en de browser bedienen (B305) (25-11)
 
 - Agents kunnen met goedkeuring een toegestaan programma openen of naar voren halen, en een openbare website
   openen in een toegestane browser; daarna kijken en bedienen zoals voorheen.
@@ -148,6 +148,10 @@ qwen2.5:7b (anders gestelde vraag: 66). Rapport met logboek per vraag: `reports/
   uitbrengregel daarom niet uitgebracht; v0.2 krijgt voorbeelden van beschrijvingen. Adapter staat in de repository.
 - Dunky v0.2 (B300): met productbeschrijvingen getraind; 44 → 71 van 77, maar beschrijvingen weer 19 van 20. Niet
   uitgebracht. Oorzaak: te korte voorbeeldbeschrijvingen en te weinig voorbeelden voor "bijbestellen".
+- Aparte testset (40 taken) en Dunky v0.3 (B304): gewone set 44 → 72 van 77 en alle soorten beter dan het basismodel;
+  aparte set 22 → 37 van 40, maar doorsturen 9 → 8 van 10. Daarom (nog) niet uitgebracht. Een review vond een
+  trainingszin die bijna gelijk was aan een taak uit de aparte set (zonder die taak: v0.3 36, v0.2 38 van 39) en
+  oudere bijna-kopieën van taken uit de gewone set; lekcontrole verscherpt en zinnen vervangen.
 
 ## Universal Agent Workspace: sessies (B263) (23-11)
 
