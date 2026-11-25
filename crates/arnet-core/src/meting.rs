@@ -112,7 +112,7 @@ pub fn e_commerce() -> Set {
     serde_json::from_str(include_str!("../data/metingen/e-commerce.json")).expect("data/metingen/e-commerce.json is geldig (test controleert dit)")
 }
 
-/// De aparte testset voor e-commerce (B301): opgesteld door een aparte agent die de trainingsvoorbeelden niet
+/// De aparte testset voor e-commerce (B304): opgesteld door een aparte agent die de trainingsvoorbeelden niet
 /// zag, en alleen gebruikt bij de eindbeslissing over het uitbrengen van een bijgetraind model. Nooit om
 /// trainingsvoorbeelden op af te stemmen.
 pub fn e_commerce_apart() -> Set {

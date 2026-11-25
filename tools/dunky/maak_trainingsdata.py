@@ -28,7 +28,7 @@ from pathlib import Path
 HIER = Path(__file__).resolve().parent
 REPO = HIER.parent.parent
 METING = REPO / "crates" / "arnet-core" / "data" / "metingen" / "e-commerce.json"
-# De aparte testset (B301): alleen voor de eindbeslissing. De voorbeelden mogen er net zo min op lijken.
+# De aparte testset (B304): alleen voor de eindbeslissing. De voorbeelden mogen er net zo min op lijken.
 METING_APART = METING.with_name("e-commerce-apart.json")
 STARTGETAL = 20261125
 
@@ -77,7 +77,7 @@ GEREEDSCHAP = {
         ],
         "validatie": ["De {naam} moet even weg uit de winkel.", "Depubliceer de {naam}."],
     },
-    # v0.3 (B301): veel meer zinnen voor bestsellers en aanvullen. In v0.2 waren het er 12 en 6, tegen 123 voor
+    # v0.3 (B304): veel meer zinnen voor bestsellers en aanvullen. In v0.2 waren het er 12 en 6, tegen 123 voor
     # publiceren; Dunky verwarde "wat moet ik bijbestellen" met "wat verkocht het best".
     "winkel.bestverkocht:vandaag": {
         "train": [
@@ -304,7 +304,7 @@ def regel_voorbeelden(inst, rng, deel, per_regel):
 # Productbeschrijvingen (Dunky v0.2). Met de hand geschreven door Claude. Regels: elk opgegeven kenmerk staat
 # erin, er komt niets bij dat niet is opgegeven (geen materiaal, maat, belofte of "slim"), gewone zinnen in plaats
 # van een opsomming, 25 tot 60 woorden. Geen enkel product uit de meting (b01-b20).
-# v0.3 (B301): 30 tot 50 woorden, alle kenmerken, geen eigenschappen die niet zijn opgegeven. In v0.2 waren ze
+# v0.3 (B304): 30 tot 50 woorden, alle kenmerken, geen eigenschappen die niet zijn opgegeven. In v0.2 waren ze
 # gemiddeld 17 woorden; Dunky leerde daardoor te kort schrijven en kenmerken weglaten.
 BESCHRIJVING = {
     "train": [

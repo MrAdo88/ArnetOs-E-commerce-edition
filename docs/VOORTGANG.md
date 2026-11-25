@@ -37,7 +37,8 @@ echte Desktop-app.
 - Er gaat niets vanzelf weg: de gebruiker drukt per bijdrage op "Versturen", met toestemming aan en ingelogd.
   Intrekken en "Alles wissen" wissen ook bij de leerbank, of zeggen eerlijk dat het niet lukte.
 - Getest tegen de testserver, **niet tegen het echte Supabase** (er bestaat nog geen account in het project).
-- Nog niet gebouwd: het gebruiken van de bijdragen (export voor de vragenronde en een dataset-bestand).
+- Gebruiken (B302): `tools/leerbank/export.py` maakt van een download uit Supabase nieuwe vragen voor de
+  vragenronde en een dataset-bestand. Getest met voorbeelden, niet met een echte download (de tabel is leeg).
   Bijtrainen start nooit zonder apart akkoord.
 - Taak buiten Claude: zelf een account aanmaken in de app en één bijdrage versturen, zodat de echte weg is getest;
   een privacyverklaring laten nakijken vóór echte gebruikers bijdragen.
@@ -138,7 +139,7 @@ qwen2.5:7b (anders gestelde vraag: 66). Rapport met logboek per vraag: `reports/
   uitbrengregel daarom niet uitgebracht; v0.2 krijgt voorbeelden van beschrijvingen. Adapter staat in de repository.
 - Dunky v0.2 (B300): met productbeschrijvingen getraind; 44 → 71 van 77, maar beschrijvingen weer 19 van 20. Niet
   uitgebracht. Oorzaak: te korte voorbeeldbeschrijvingen en te weinig voorbeelden voor "bijbestellen".
-- Aparte testset (40 taken) en Dunky v0.3 (B301): gewone set 44 → 72 van 77 en alle soorten beter dan het basismodel;
+- Aparte testset (40 taken) en Dunky v0.3 (B304): gewone set 44 → 72 van 77 en alle soorten beter dan het basismodel;
   aparte set 22 → 37 van 40, maar doorsturen 9 → 8 van 10. Daarom (nog) niet uitgebracht.
 
 ## Universal Agent Workspace: sessies (B263) (23-11)

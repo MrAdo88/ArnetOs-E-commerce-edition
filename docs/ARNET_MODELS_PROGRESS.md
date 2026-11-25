@@ -1,6 +1,6 @@
 # ARNET-modellen: voortgang
 
-**Eerst lezen bij elke sessie over de eigen modellen.** Bijgewerkt: 2026-11-25 (B265, B269, B270, B271, B276, B279, B292, B293, B294, B295, B298, B299, B300, B301).
+**Eerst lezen bij elke sessie over de eigen modellen.** Bijgewerkt: 2026-11-25 (B265, B269, B270, B271, B276, B279, B292, B293, B294, B295, B298, B299, B300, B304).
 
 ## Wat het is (eerlijke definitie)
 
@@ -38,7 +38,7 @@ De rollen worden nu gevuld met **bestaande open modellen** die de gebruiker zelf
 | 3 | Elke opdracht vastleggen (doel, plan, gereedschap, rechten, uitkomst, controle), zonder geheimen of persoonsgegevens | ✅ gebouwd en getest (23-11, B270); nog niet in de echte app |
 | 4 | Metingen per vakgebied (100+ echte taken; werkt het én is het vakwerk) | 🔄 eerste stap gebouwd (23/24-11, B271): 65 zelf opgestelde taken voor e-commerce, meetfunctie, nulmeting. Open: beoordeling door de founder, uitbreiden naar 100+ echte taken, oordeel over vakwerk, andere vakgebieden |
 | 5 | Kennisbibliotheek voor feiten die veranderen (regels van platforms, advertenties, belasting) | ✅ mechanisme gebouwd en getest (24-11); startset van vier regels die als voorstel binnenkomt (B279). Niet in de echte app getest |
-| 6 | Dunky v0.1: basismodellen vergelijken, winnaar bijtrainen op gratis GPU, alleen uitbrengen als hij beter is | 🔄 v0.1, v0.2 en v0.3 getraind en in Ollama gemeten (B301). v0.3 is op de gewone set op alles beter dan het basismodel, maar op de aparte testset één doorstuurtaak slechter. **Niet uitgebracht** |
+| 6 | Dunky v0.1: basismodellen vergelijken, winnaar bijtrainen op gratis GPU, alleen uitbrengen als hij beter is | 🔄 v0.1, v0.2 en v0.3 getraind en in Ollama gemeten (B304). v0.3 is op de gewone set op alles beter dan het basismodel, maar op de aparte testset één doorstuurtaak slechter. **Niet uitgebracht** |
 | 7 | The Mule en Dark Horse | open; pas na akkoord op budget |
 
 ## Fase 0: uitkomst van de audit (kort)
@@ -444,7 +444,7 @@ volgende versie moet daarom ook beoordeeld worden op een **aparte testset die ni
 Het getrainde deel van v0.2 staat niet in de repository (niet beter dan v0.1); het verslag wel, en de training is
 met dezelfde gegevens en hetzelfde startgetal opnieuw te maken.
 
-### Aparte testset en Dunky v0.3 (B301)
+### Aparte testset en Dunky v0.3 (B304)
 
 **Aparte testset:** 40 taken (10 beschrijvingen, 10 doorsturen, 12 gereedschap, 8 regels met het verzonnen platform
 Kraamlaan), in `crates/arnet-core/data/metingen/e-commerce-apart.json`. Geschreven door een aparte agent die de
