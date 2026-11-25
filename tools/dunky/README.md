@@ -1,8 +1,9 @@
 # Dunky v0.1: voorbereiding van het bijtrainen
 
-**Stand (25-11-2026): Dunky v0.1 is getraind (op de processor) en gemeten, maar niet uitgebracht.** Uitkomst en
+**Stand (25-11-2026): Dunky v0.1 is getraind (op de processor) en in Ollama gemeten. Niet uitgebracht: veel beter op
+gereedschap en regels, maar iets slechter op productbeschrijvingen.** Uitkomst en
 uitleg: `docs/ARNET_MODELS_PROGRESS.md` (fase 6) en `docs/metingen/e-commerce-v4-dunky-v0.1-20261125.md`. De adapter
-zelf staat niet in git; het trainingsverslag met controlegetallen wel (`trainingsverslag-v0.1.json`). De GPU-stand van
+staat in `modellen/dunky-v0.1-adapter/`; het trainingsverslag met controlegetallen in `trainingsverslag-v0.1.json`. De GPU-stand van
 het script (QLoRA) is **nog nooit op een GPU gedraaid**.
 
 Dunky wordt een bestaand open model (`Qwen/Qwen2.5-1.5B-Instruct`, licentie Apache-2.0) dat we bijtrainen
@@ -101,13 +102,15 @@ Een lager verlies tijdens het trainen bewijst niets. De regel:
 3. Leg beide uitkomsten vast in `docs/metingen/` en in `docs/ARNET_MODELS_PROGRESS.md`. Is Dunky niet beter, dan
    wordt hij niet uitgebracht en schrijven we op waarom.
 
-## Dunky in Ollama krijgen (niet gecontroleerd)
+## Dunky in Ollama krijgen (werkt, 25-11-2026)
 
-De documentatie van Ollama (docs.ollama.com/import, gelezen op 25-11-2026) beschrijft het inlezen van een
-volledig model: een bestand `Modelfile` met `FROM /pad/naar/de/map` en daarna `ollama create dunky:v0.1`.
-Over een losse adapter zegt die pagina niets. De route is daarom: eerst `python3 train_dunky.py --samenvoegen`,
-dan de samengevoegde map inlezen. Of Ollama dit model zo kan inlezen is **niet gecontroleerd**; lukt het niet,
-dan is omzetten naar GGUF met llama.cpp de andere weg (ook niet gecontroleerd).
+1. Samenvoegen: `python3 train_dunky.py --samenvoegen --cpu --basis /pad/naar/Qwen2.5-1.5B-Instruct --uit modellen/dunky-v0.1-adapter`
+2. Omzetten met het officiële script van llama.cpp (MIT):
+   `python3 llama.cpp/convert_hf_to_gguf.py modellen/dunky-v0.1-adapter-samengevoegd --outtype q8_0 --outfile dunky-v0.1-q8_0.gguf`
+3. In Ollama: `ollama create dunky:v0.1 -f Modelfile.dunky-v0.1` (in de map met het GGUF-bestand).
+
+Ollama haalde het gespreksformaat niet zelf uit het GGUF-bestand; zonder het Modelfile ziet het model de instructie
+niet goed. Het Modelfile neemt het formaat over van het officiële Ollama-model `qwen2.5:1.5b`.
 
 ## De gegevens opnieuw maken of controleren
 

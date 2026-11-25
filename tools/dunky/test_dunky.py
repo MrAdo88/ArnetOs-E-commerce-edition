@@ -136,7 +136,15 @@ class Trainingsscript(unittest.TestCase):
         self.assertIn("NOOIT op een GPU gedraaid", tekst)
         self.assertIn("Apache-2.0", tekst)
         leesmij = (HIER / "README.md").read_text(encoding="utf-8")
-        self.assertIn("niet uitgebracht", leesmij)
+        self.assertIn("Niet uitgebracht", leesmij)
+        # De adapter in de repository is precies de adapter uit het trainingsverslag.
+        adapter = HIER / "modellen" / "dunky-v0.1-adapter" / "adapter_model.safetensors"
+        import hashlib as _h
+        verslag_ = json.loads((HIER / "trainingsverslag-v0.1.json").read_text(encoding="utf-8"))
+        self.assertEqual(_h.sha256(adapter.read_bytes()).hexdigest(), verslag_["adapter_sha256"])
+        modelfile = (HIER / "Modelfile.dunky-v0.1").read_text(encoding="utf-8")
+        self.assertIn("<|im_start|>system", modelfile)
+        self.assertTrue(modelfile.splitlines()[3].startswith("FROM ./"), "geen pad van een andere computer in het Modelfile")
         verslag = json.loads((HIER / "trainingsverslag-v0.1.json").read_text(encoding="utf-8"))
         # Het verslag hoort bij precies deze gegevens: dezelfde controlegetallen als de bestanden in git.
         import hashlib

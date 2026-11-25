@@ -134,6 +134,8 @@ qwen2.5:7b (anders gestelde vraag: 66). Rapport met logboek per vraag: `reports/
   **Er is niets getraind**; het script is nooit op een GPU gedraaid. Trainen wacht op een gratis GPU-account van de founder.
 - **Dunky v0.1 getraind** (B298, 25-11): op de processor van de cloudomgeving, 91 minuten. Gemeten tegen het basismodel:
   gereedschap 0 → 27 van 30, regels 4 → 11 van 12. Nog niet uitgebracht en nog niet in Ollama of de app.
+- Dunky v0.1 in Ollama gemeten (B299): 44 → 70 van 77, maar bij beschrijvingen één taak slechter. Volgens de
+  uitbrengregel daarom niet uitgebracht; v0.2 krijgt voorbeelden van beschrijvingen. Adapter staat in de repository.
 
 ## Universal Agent Workspace: sessies (B263) (23-11)
 
