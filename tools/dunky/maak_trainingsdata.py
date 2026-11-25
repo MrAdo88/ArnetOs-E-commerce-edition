@@ -271,6 +271,87 @@ def regel_voorbeelden(inst, rng, deel, per_regel):
     return out
 
 
+# Productbeschrijvingen (Dunky v0.2). Met de hand geschreven door Claude. Regels: elk opgegeven kenmerk staat
+# erin, er komt niets bij dat niet is opgegeven (geen materiaal, maat, belofte of "slim"), gewone zinnen in plaats
+# van een opsomming, 25 tot 60 woorden. Geen enkel product uit de meting (b01-b20).
+BESCHRIJVING = {
+    "train": [
+        ("linnen tafelkleed", "150 x 250 cm, beige, 100% linnen, wasbaar op 40 graden",
+         "Dit beige tafelkleed van 100% linnen meet 150 x 250 cm, genoeg voor een lange tafel. Na het eten gaat het gewoon in de was op 40 graden."),
+        ("keramische mok", "inhoud 350 ml, mat zwart, geschikt voor de vaatwasser",
+         "Een mat zwarte keramische mok met een inhoud van 350 ml. Na gebruik zet je hem gewoon in de vaatwasser."),
+        ("houten speelgoedtrein", "beukenhout, 5 wagons, magnetische koppeling, vanaf 3 jaar",
+         "Een speelgoedtrein van beukenhout met 5 wagons. De wagons klikken aan elkaar met een magnetische koppeling, zodat kleine handen ze makkelijk vastmaken. Geschikt vanaf 3 jaar."),
+        ("wollen sjaal", "100% merinowol, 180 x 30 cm, donkergroen",
+         "Een donkergroene sjaal van 100% merinowol. Met 180 x 30 cm is hij lang genoeg om twee keer om je nek te slaan."),
+        ("pannenset", "3 pannen, roestvrij staal, geschikt voor inductie, glazen deksels",
+         "Deze set bestaat uit 3 pannen van roestvrij staal, elk met een glazen deksel. De pannen zijn geschikt voor inductie."),
+        ("dekbedovertrek", "katoensatijn, 240 x 220 cm, wit, inclusief 2 kussenslopen",
+         "Een wit dekbedovertrek van katoensatijn in de maat 240 x 220 cm. Je krijgt er 2 kussenslopen bij."),
+        ("bamboe tandenborstel", "set van 4, zachte haren, handvat van bamboe",
+         "Een set van 4 tandenborstels met een handvat van bamboe en zachte haren."),
+        ("glazen karaf", "inhoud 1 liter, met kurken stop, borosilicaatglas",
+         "Een karaf van borosilicaatglas met een inhoud van 1 liter. De kurken stop houdt water of sap afgesloten."),
+        ("zonnebril", "UV400-bescherming, zwart montuur, gepolariseerde glazen",
+         "Een zonnebril met een zwart montuur en gepolariseerde glazen. De glazen hebben UV400-bescherming."),
+        ("tuinhandschoenen", "maat M, nitril coating, ademende rug",
+         "Tuinhandschoenen in maat M met een nitril coating op de handpalm en een ademende rug."),
+        ("laptophoes", "vilt, past laptops tot 13 inch, grijs, met ritssluiting",
+         "Een grijze laptophoes van vilt voor laptops tot 13 inch. De ritssluiting houdt je laptop op zijn plek."),
+        ("kinderregenjas", "geel, maat 104, capuchon, reflecterende band",
+         "Een gele regenjas voor kinderen in maat 104, met een capuchon en een reflecterende band."),
+        ("thermoskan", "1 liter, roestvrij staal, houdt warm tot 12 uur, schenkdop",
+         "Een thermoskan van roestvrij staal met een inhoud van 1 liter. Hij houdt dranken tot 12 uur warm en je schenkt makkelijk uit via de schenkdop."),
+        ("rieten mand", "doorsnee 40 cm, hoogte 30 cm, twee handvatten, naturel",
+         "Een naturel rieten mand met een doorsnee van 40 cm en een hoogte van 30 cm. Met de twee handvatten til je hem makkelijk op."),
+        ("hangmat", "katoen, voor 2 personen, draagt tot 200 kilo, inclusief ophangkoorden",
+         "Een katoenen hangmat voor 2 personen die tot 200 kilo draagt. De ophangkoorden worden meegeleverd."),
+        ("wandklok", "eikenhout, doorsnee 30 cm, stil uurwerk, werkt op 1 AA-batterij",
+         "Een wandklok van eikenhout met een doorsnee van 30 cm. Het uurwerk is stil en de klok werkt op 1 AA-batterij."),
+        ("picknickkleed", "150 x 200 cm, waterafstotende onderkant, opvouwbaar met draaghengsel",
+         "Een picknickkleed van 150 x 200 cm met een waterafstotende onderkant. Je vouwt het op en neemt het mee aan het draaghengsel."),
+        ("zeepdispenser", "inhoud 250 ml, glas, rvs pompje",
+         "Een glazen zeepdispenser met een inhoud van 250 ml en een pompje van rvs."),
+        ("fietsbel", "messing, past op sturen van 22 mm, heldere toon",
+         "Een fietsbel van messing met een heldere toon. Hij past op sturen van 22 mm."),
+        ("kussenhoes", "velours, 45 x 45 cm, oudroze, verborgen rits",
+         "Een oudroze kussenhoes van velours in de maat 45 x 45 cm, met een verborgen rits."),
+        ("broodtrommel", "roestvrij staal, 2 vakken, 1,2 liter",
+         "Een broodtrommel van roestvrij staal van 1,2 liter met 2 vakken, zodat je brood en fruit gescheiden houdt."),
+        ("klemlamp", "led, klem tot 5 cm dik, flexibele arm, warm wit licht",
+         "Een led-klemlamp met een flexibele arm en warm wit licht. De klem past op een blad tot 5 cm dik."),
+        ("sporttas", "40 liter, apart schoenenvak, verstelbare schouderband, navy",
+         "Een navy sporttas van 40 liter met een apart schoenenvak en een verstelbare schouderband."),
+        ("paraplu", "opvouwbaar, doorsnee 98 cm, automatisch openen, zwart",
+         "Een zwarte opvouwbare paraplu met een doorsnee van 98 cm. Hij gaat automatisch open."),
+        ("vogelhuisje", "grenenhout, invlieggat 32 mm, afneembaar dak",
+         "Een vogelhuisje van grenenhout met een invlieggat van 32 mm. Het dak is afneembaar."),
+        ("schoenpoetsset", "2 borstels, zwarte en neutrale schoencrème, opbergdoos",
+         "Een schoenpoetsset met 2 borstels, zwarte en neutrale schoencrème, alles in een opbergdoos."),
+        ("onderzetters", "set van 6, kurk, doorsnee 10 cm",
+         "Een set van 6 onderzetters van kurk met een doorsnee van 10 cm."),
+        ("opbergdozen", "set van 3, karton, formaat A4, met deksel",
+         "Een set van 3 kartonnen opbergdozen in A4-formaat, elk met een deksel."),
+        ("spelkaarten", "2 decks, plastic gecoat, standaardformaat",
+         "Twee decks spelkaarten in standaardformaat, met een plastic coating."),
+        ("bureau-organizer", "bamboe, 5 vakken, 30 x 15 cm",
+         "Een bureau-organizer van bamboe van 30 x 15 cm met 5 vakken."),
+    ],
+    "validatie": [
+        ("slaapmasker", "zijde, verstelbaar elastiek, lichtblauw", "Een lichtblauw slaapmasker van zijde met verstelbaar elastiek."),
+        ("kookwekker", "mechanisch, tot 60 minuten, rood", "Een rode mechanische kookwekker die tot 60 minuten aftelt."),
+        ("deurmat", "kokos, 40 x 60 cm, antislip onderkant", "Een deurmat van kokos van 40 x 60 cm met een antislip onderkant."),
+        ("fotolijst", "eikenhout, voor foto's van 13 x 18 cm, staand en hangend", "Een fotolijst van eikenhout voor foto's van 13 x 18 cm. Je zet hem neer of hangt hem op."),
+        ("lunchtas", "geïsoleerd, 6 liter, grijs, voorvak met rits", "Een grijze geïsoleerde lunchtas van 6 liter met een voorvak met rits."),
+        ("handdoekenrek", "rvs, 3 stangen, wandmontage", "Een handdoekenrek van rvs met 3 stangen, voor wandmontage."),
+    ],
+}
+
+
+def beschrijving_voorbeelden(inst, deel):
+    return [bericht(inst["beschrijving"], f"Product: {naam}. Kenmerken: {kenmerken}.", tekst, "beschrijving") for naam, kenmerken, tekst in BESCHRIJVING[deel]]
+
+
 def route_voorbeelden(inst, deel):
     return [bericht(inst["route"], vraag, keuze, "route") for keuze, delen in ROUTE.items() for vraag in delen[deel]]
 
@@ -280,7 +361,7 @@ def maak():
     sets = {}
     for deel, per_zin, per_regel, start in [("train", 12, 12, STARTGETAL), ("validatie", 4, 3, STARTGETAL + 1)]:
         rng = random.Random(start)
-        rijen = gereedschap_voorbeelden(inst, rng, deel, per_zin) + regel_voorbeelden(inst, rng, deel, per_regel) + route_voorbeelden(inst, deel)
+        rijen = gereedschap_voorbeelden(inst, rng, deel, per_zin) + regel_voorbeelden(inst, rng, deel, per_regel) + route_voorbeelden(inst, deel) + beschrijving_voorbeelden(inst, deel)
         # Dubbele vragen eruit (zelfde instructie en vraag), daarna in vaste volgorde door elkaar.
         gezien, uniek = set(), []
         for r in rijen:
@@ -310,6 +391,7 @@ def controleer_lek(sets):
         if t.get("regel"):
             verboden.add("winkelplein")
     fouten = []
+    meting_producten = {norm(t["opdracht"]).split(".")[0].replace("product:", "").strip() for t in meting if t["soort"] == "beschrijving"}
     train_vragen = {norm(r["messages"][1]["content"]) for r in sets["train"]}
     for deel, rijen in sets.items():
         for r in rijen:
@@ -326,6 +408,11 @@ def controleer_lek(sets):
                 json.loads(r["messages"][2]["content"])
             if r["soort"] == "route" and r["messages"][2]["content"] not in ROUTE:
                 fouten.append(f"{deel}: onbekende keuze bij doorsturen: {r['messages'][2]['content']}")
+            # Producten uit de beschrijvingstaken van de meting: niet in de trainingsvoorbeelden.
+            if r["soort"] == "beschrijving":
+                product = vraag.split(".")[0].replace("product:", "").strip()
+                if product in meting_producten:
+                    fouten.append(f"{deel}: product uit de meting in een beschrijving: {product}")
             # Onderwerpen van de "geen regel"-vragen in de meting: niet in de trainingsvoorbeelden.
             if r["soort"] == "regel_geen" and any(w in vraag for w in ["kinderboek", "e-book", "bedenktijd", "kleineondernemersregeling", "kleding uit china"]):
                 fouten.append(f"{deel}: onderwerp uit de meting in een 'geen regel'-vraag: {vraag}")
