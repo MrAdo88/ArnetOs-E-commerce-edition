@@ -14,11 +14,17 @@
 //! (aan, toegestaan programma, juiste venster voor, nooit ARNET of een wachtwoordvenster), en altijd met
 //! goedkeuring: het beeld kan naar een online AI-dienst gaan en kan alles tonen wat in dat venster staat.
 //!
+//! Openen (fase 6, B305): `computer.openen` start een toegestaan programma of haalt het naar voren, en
+//! `computer.website` opent een openbaar webadres in een toegestane browser. Daarna kan de agent kijken en
+//! bedienen zoals bij elk ander programma. Webpagina's worden niet van binnenuit (via de WebView van ARNET)
+//! bediend: alleen via het venster van de eigen browser van de gebruiker, met dezelfde poorten.
+//!
 //! Grenzen (bewust streng):
 //! - **Standaard uit**: de gebruiker zet "Bediening" zelf aan, en alleen programma's die hij voor ARIA
 //!   heeft toegestaan (`aria_apps_allowed`) mogen bediend worden.
 //! - **Nooit ARNET zelf**: anders zou een agent op "Goedkeuren" kunnen klikken en zo zijn eigen
-//!   toestemming geven. Ook nooit een venster dat om een wachtwoord of beheerdersrechten vraagt.
+//!   toestemming geven. Ook nooit een venster dat om een wachtwoord of beheerdersrechten vraagt, en nooit
+//!   een venster om te betalen of te bankieren (geld gaat altijd via de goedkeuringen van ARNET).
 //! - **Geen sleutels typen**: tekst die op een sleutel of wachtwoord lijkt wordt geweigerd.
 //! - **Alleen bekende toetscombinaties**; niets dat het systeem vergrendelt, afsluit of een venster sluit.
 //! - Hooguit 20 stappen per goedkeuring; staat er een ander venster voor, dan stopt de reeks meteen.
@@ -172,6 +178,14 @@ fn verboden_venster(v: &Venster) -> Option<&'static str> {
     if gevoelig.iter().any(|w| app.contains(w) || titel.contains(w)) {
         return Some("Een venster dat om een wachtwoord, inlog of beheerdersrechten vraagt wordt nooit door een agent bediend");
     }
+    // Fase 6 (B305): geld. Een agent bedient nooit een betaal- of bankvenster; bij twijfel niet.
+    let geld = [
+        "betalen", "betaling", "betaal", "afrekenen", "checkout", "check-out", "payment", "ideal", "creditcard", "credit card", "bankieren", "paypal", "klarna", "bancontact", "pay with", "kassa",
+        "rabobank", "abn amro", "mijn ing", "ing bankieren", "ing.nl", "bunq", "sns bank", "asn bank", "triodos", "knab", "regiobank", "revolut", "stripe", "mollie", "adyen", "afterpay", "riverty", "apple pay", "google pay", "wero",
+    ];
+    if geld.iter().any(|w| titel.contains(w)) {
+        return Some("Een venster om te betalen of te bankieren wordt nooit door een agent bediend; betalingen lopen altijd via de goedkeuringen van ARNET");
+    }
     None
 }
 
@@ -288,6 +302,128 @@ pub fn voer_uit(paths: &Paths, settings: &Settings, wie: &str, app_id: &str, app
             Err(format!("Gestopt na {gedaan} van {} stappen: {e}. {zichtbaar}", stappen.len()))
         }
     }
+}
+
+/// Titel en uitleg van de goedkeuring om een programma te openen of naar voren te halen (fase 6).
+pub fn open_aanvraag_tekst(wie: &str, app: &str) -> (String, String) {
+    (
+        format!("Programma openen: {app}"),
+        format!("{wie} wil {app} starten, of naar voren halen als het al draait, om het daarna te bekijken of te bedienen. Bekijken en bedienen vragen daarna elk opnieuw je goedkeuring."),
+    )
+}
+
+/// Titel en uitleg van de goedkeuring om een website te openen in een browser (fase 6).
+/// `standaard`: op Windows opent het adres in de standaardbrowser, wat ook de gekozen browser is.
+pub fn website_aanvraag_tekst(wie: &str, app: &str, adres: &str, standaard: bool) -> (String, String) {
+    let waar = if standaard { format!("je standaardbrowser (Windows kiest die zelf; staat die niet als {app} op de lijst, dan kan de agent de pagina daarna niet bekijken of bedienen)") } else { app.to_string() };
+    (
+        if standaard { "Website openen in je standaardbrowser".to_string() } else { format!("Website openen in {app}") },
+        format!(
+            "{wie} wil dit adres openen in {waar}: {adres} Is je browser ergens ingelogd, dan opent de pagina ook ingelogd. ARNET vult zelf geen wachtwoord in en bedient nooit een inlog- of betaalvenster. Bekijken en bedienen van de pagina vragen daarna elk opnieuw je goedkeuring."
+        ),
+    )
+}
+
+/// Namen waaraan een browser te herkennen is: een website gaat alleen naar een browser.
+const BROWSERS: [&str; 12] = ["firefox", "google chrome", "chromium", "microsoft edge", "safari", "brave", "opera", "vivaldi", "browser", "librewolf", "epiphany", "waterfox"];
+
+pub fn is_browser(naam: &str) -> bool {
+    let n = naam.to_lowercase();
+    // Programma's met een browsernaam erin die geen browser zijn (bijv. Chrome Remote Desktop).
+    if ["remote desktop", "extern bureaublad"].iter().any(|w| n.contains(w)) {
+        return false;
+    }
+    BROWSERS.iter().any(|b| n.contains(b)) || n == "chrome" || n == "edge"
+}
+
+/// Langste adres dat een agent mag openen: de gebruiker ziet het in de goedkeuring helemaal.
+pub const MAX_ADRES: usize = 300;
+
+/// Dezelfde poorten als bedienen: noodstop, bediening aan, en het programma staat op de lijst.
+fn poort(paths: &Paths, settings: &Settings, app_id: &str, app_naam: &str, wat: &str) -> Result<(), String> {
+    if emergency_active(paths) {
+        return Err(format!("Noodstop actief: er wordt niets {wat}"));
+    }
+    if !settings.computer_control {
+        return Err("Bediening met muis en toetsenbord staat uit, en daarmee ook programma's en websites openen voor een agent. De gebruiker zet dat aan bij Instellingen → Computertoegang".into());
+    }
+    if !settings.aria_apps_allowed.iter().any(|a| a == app_id) {
+        return Err(format!("{app_naam} staat niet op de lijst van programma's die bediend mogen worden (Instellingen → ARIA-acties)"));
+    }
+    Ok(())
+}
+
+/// Een toegestaan programma starten, of naar voren halen als het al draait (na goedkeuring). Zegt eerlijk
+/// wat er te zien was: "staat vooraan" alleen als het systeem dat bevestigt.
+pub fn openen(paths: &Paths, settings: &Settings, wie: &str, app_id: &str) -> Result<String, String> {
+    let app = crate::desktop_apps::find(app_id).ok_or("Dit programma staat niet (meer) op deze computer")?;
+    openen_met(paths, settings, wie, &app, &crate::desktop_apps::linux_dirs(), std::time::Duration::from_secs(10))
+}
+
+pub fn openen_met(paths: &Paths, settings: &Settings, wie: &str, app: &crate::desktop_apps::InstalledApp, dirs: &[std::path::PathBuf], wacht: std::time::Duration) -> Result<String, String> {
+    poort(paths, settings, &app.id, &app.name, "geopend")?;
+    let allowed = &settings.aria_apps_allowed;
+    let mut focus = crate::desktop_apps::focus_with(app, allowed, dirs)?;
+    let mut gestart = String::new();
+    if focus.status == "draaide_niet" {
+        let l = crate::desktop_apps::launch_with(app, allowed, wacht, dirs)?;
+        gestart = format!("{} ", l.message);
+        if l.status == "gestart" {
+            // Even wachten tot het venster er is, dan naar voren halen.
+            std::thread::sleep(std::time::Duration::from_millis(800));
+            focus = crate::desktop_apps::focus_with(app, allowed, dirs)?;
+        }
+    }
+    let voor = match focus.status.as_str() {
+        "voorgrond" => format!("{} staat vooraan (gecontroleerd).", app.name),
+        "draaide_niet" => format!("{} draait nog niet; bekijken of bedienen kan pas als het venster er is.", app.name),
+        _ => format!("Of {} vooraan staat, is niet bevestigd: {} Bekijken en bedienen controleren dat zelf vóór elke stap.", app.name, focus.message),
+    };
+    append_log(paths, wie, "Programma geopend", &format!("{}: {}", app.name, focus.status))?;
+    Ok(format!("{gestart}{voor}"))
+}
+
+/// Een openbaar webadres openen in een toegestane browser (na goedkeuring). Alleen http(s), geen lokale of
+/// privé-adressen en geen inloggegevens in het adres (`aria_acties::open_url`). Of de pagina laadt, ziet
+/// ARNET niet: daarvoor is `computer.kijken`.
+pub fn website(paths: &Paths, settings: &Settings, wie: &str, app_id: &str, adres: &str) -> Result<String, String> {
+    let app = crate::desktop_apps::find(app_id).ok_or("Deze browser staat niet (meer) op deze computer")?;
+    website_met(paths, settings, wie, &app, adres, &crate::desktop_apps::linux_dirs(), std::time::Duration::from_secs(10))
+}
+
+pub fn website_met(paths: &Paths, settings: &Settings, wie: &str, app: &crate::desktop_apps::InstalledApp, adres: &str, dirs: &[std::path::PathBuf], wacht: std::time::Duration) -> Result<String, String> {
+    let (url, host) = check_website(app, adres)?;
+    poort(paths, settings, &app.id, &app.name, "geopend")?;
+    crate::gevoelig::check("computer.website", &url, &crate::gevoelig::sleutels())?;
+    let l = crate::desktop_apps::launch_file_with(app, &settings.aria_apps_allowed, wacht, dirs, Some(std::path::Path::new(&url)))?;
+    let waar = if app.id.starts_with("win:") { "in je standaardbrowser (Windows kiest die zelf)".to_string() } else { format!("in {}", app.name) };
+    append_log(paths, wie, "Website geopend", &format!("{host} {waar}: {}", l.status))?;
+    let hoe = match l.status.as_str() {
+        "gestart" => "De browser is gestart.",
+        "draaide_al" => "De browser draaide al; het adres is doorgegeven.",
+        _ => "Het adres is doorgegeven aan het systeem, maar ik zie de browser niet draaien.",
+    };
+    Ok(format!("{url} geopend {waar}. {hoe} Of de pagina echt geladen is, ziet ARNET niet; kijk dat na met computer.kijken."))
+}
+
+/// Mag dit adres naar deze browser? Zonder iets te openen (ook om fouten vóór de goedkeuring te vangen).
+pub fn check_website(app: &crate::desktop_apps::InstalledApp, adres: &str) -> Result<(String, String), String> {
+    if !is_browser(&app.name) {
+        return Err(format!("{} is geen browser; een website opent een agent alleen in een browser die op de lijst staat", app.name));
+    }
+    if adres.trim().chars().count() > MAX_ADRES {
+        return Err(format!("Dit adres is te lang (hooguit {MAX_ADRES} tekens), zodat je het in de goedkeuring helemaal kunt lezen"));
+    }
+    let (url, host) = crate::aria_acties::open_url(adres)?;
+    // Een agent opent websites op naam. Een IP-adres in welke schrijfwijze ook (127.1, 0x7f.0.0.1, 0177.0.0.1,
+    // [::1]) kan een browser als intern adres lezen, ook als het er niet zo uitziet: dat gaat nooit.
+    let h = host.trim_end_matches('.').to_ascii_lowercase();
+    let laatste = h.rsplit('.').next().unwrap_or("");
+    let numeriek = |l: &str| !l.is_empty() && (l.chars().all(|c| c.is_ascii_digit()) || l.starts_with("0x"));
+    if h.starts_with('[') || h.contains(':') || numeriek(laatste) || h.split('.').any(|l| l.starts_with("0x")) || !laatste.chars().any(|c| c.is_ascii_alphabetic()) {
+        return Err("Een agent opent websites alleen op naam (zoals nu.nl), niet op een IP-adres".into());
+    }
+    Ok((url, host))
 }
 
 #[cfg(test)]
@@ -484,5 +620,153 @@ pub(crate) mod tests {
         crate::store::set_emergency_stop(&p, true, "test").unwrap();
         assert!(voer_uit(&p, &aan(), "t", "linux:kladblok", "Kladblok", &stappen()).unwrap_err().contains("Noodstop"));
         sluit_aan(None);
+    }
+
+    /// Een nep-programma (kopie van `sleep` met een unieke naam) en een nep-browser die het adres opschrijft.
+    fn programmas(d: &std::path::Path) -> (Vec<std::path::PathBuf>, crate::desktop_apps::InstalledApp, crate::desktop_apps::InstalledApp, std::path::PathBuf) {
+        let apps = d.join("apps");
+        std::fs::create_dir_all(&apps).unwrap();
+        let bin = d.join("arnetfase6prog");
+        std::fs::copy("/bin/sleep", &bin).unwrap();
+        std::fs::write(apps.join("arnetfase6prog.desktop"), format!("[Desktop Entry]\nType=Application\nName=ARNET Fase6prog\nExec={} 20\n", bin.display())).unwrap();
+        // De "browser" schrijft zijn argument (het adres) naar een bestand, zonder shell.
+        let uit = d.join("geopend.txt");
+        let browser = d.join("nepbrowser");
+        std::fs::write(&browser, format!("#!/bin/sh\nprintf '%s' \"$1\" > {}\n", uit.display())).unwrap();
+        use std::os::unix::fs::PermissionsExt;
+        std::fs::set_permissions(&browser, std::fs::Permissions::from_mode(0o755)).unwrap();
+        std::fs::write(apps.join("nepbrowser.desktop"), format!("[Desktop Entry]\nType=Application\nName=Nep Browser\nExec={} %u\n", browser.display())).unwrap();
+        let dirs = vec![apps];
+        let lijst = crate::desktop_apps::scan_linux(&dirs);
+        let vind = |naam: &str| lijst.iter().find(|(a, _)| a.name == naam).unwrap().0.clone();
+        (dirs.clone(), vind("ARNET Fase6prog"), vind("Nep Browser"), uit)
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn b305_programma_openen_alleen_toegestaan_en_eerlijk_over_vooraan() {
+        let (_d, p) = paden();
+        let (dirs, prog, _, _) = programmas(_d.path());
+        let wacht = std::time::Duration::from_secs(5);
+        let s = Settings { computer_control: true, aria_apps_allowed: vec![prog.id.clone()], ..Settings::default() };
+        // Uit, niet toegestaan of noodstop: er start niets.
+        assert!(openen_met(&p, &Settings { computer_control: false, ..s.clone() }, "A", &prog, &dirs, wacht).unwrap_err().contains("staat uit"));
+        assert!(openen_met(&p, &Settings { aria_apps_allowed: vec![], ..s.clone() }, "A", &prog, &dirs, wacht).unwrap_err().contains("niet op de lijst"));
+        // Toegestaan: het programma start echt (gecontroleerd in de proceslijst). "Vooraan" staat er alleen als
+        // het systeem dat bevestigt; in deze testomgeving (geen venster) dus niet.
+        let uit = openen_met(&p, &s, "Developer", &prog, &dirs, wacht).unwrap();
+        assert!(uit.contains("is gestart") && uit.contains("gecontroleerd: het programma draait"), "{uit}");
+        assert!(!uit.contains("staat vooraan (gecontroleerd)"), "{uit}");
+        assert!(crate::store::read_log(&p, 10).unwrap().iter().any(|l| l.action == "Programma geopend"));
+        // Draait het al, dan wordt het niet nog eens gestart.
+        let weer = openen_met(&p, &s, "Developer", &prog, &dirs, wacht).unwrap();
+        assert!(!weer.contains("is gestart"), "{weer}");
+        crate::store::set_emergency_stop(&p, true, "test").unwrap();
+        assert!(openen_met(&p, &s, "A", &prog, &dirs, wacht).unwrap_err().contains("Noodstop"));
+        let _ = std::process::Command::new("pkill").args(["-x", "arnetfase6prog"]).status();
+        // De aanvraag zegt dat bekijken en bedienen daarna weer om goedkeuring vragen.
+        let (titel, uitleg) = open_aanvraag_tekst("Developer", "Kladblok");
+        assert_eq!(titel, "Programma openen: Kladblok");
+        assert!(uitleg.contains("elk opnieuw je goedkeuring"));
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn b305_website_alleen_openbaar_alleen_in_een_toegestane_browser() {
+        let (_d, p) = paden();
+        let (dirs, prog, browser, uit) = programmas(_d.path());
+        let wacht = std::time::Duration::from_secs(2);
+        let s = Settings { computer_control: true, aria_apps_allowed: vec![browser.id.clone(), prog.id.clone()], ..Settings::default() };
+        // Een openbaar adres gaat precies zo naar de browser (één argument, geen shell).
+        let ok = website_met(&p, &s, "Marketing", &browser, "nu.nl/nieuws", &dirs, wacht).unwrap();
+        assert!(ok.starts_with("https://nu.nl/nieuws geopend in Nep Browser") && ok.contains("computer.kijken"), "{ok}");
+        let start = std::time::Instant::now();
+        while !uit.exists() && start.elapsed() < std::time::Duration::from_secs(5) {
+            std::thread::sleep(std::time::Duration::from_millis(50));
+        }
+        assert_eq!(std::fs::read_to_string(&uit).unwrap(), "https://nu.nl/nieuws");
+        std::fs::remove_file(&uit).unwrap();
+        // Lokale of privé-adressen, inloggegevens in het adres, andere protocollen: geweigerd, er opent niets.
+        for adres in [
+            "http://localhost:8080", "http://192.168.1.1", "https://gebruiker:geheim@bank.nl", "file:///etc/passwd", "javascript:alert(1)", "http://intranet.local",
+            // Interne adressen in een ongewone schrijfwijze, en IP-adressen in het algemeen.
+            "http://127.1", "http://10.1", "http://192.168.1", "http://0x7f.0.0.1", "http://0177.0.0.1", "http://[::1]/", "http://8.8.8.8",
+        ] {
+            assert!(website_met(&p, &s, "M", &browser, adres, &dirs, wacht).is_err(), "{adres}");
+        }
+        // Te lang om in de goedkeuring te lezen, of met klantgegevens of een sleutel erin: geweigerd.
+        assert!(website_met(&p, &s, "M", &browser, &format!("https://nu.nl/?q={}", "a".repeat(MAX_ADRES)), &dirs, wacht).unwrap_err().contains("te lang"));
+        assert!(website_met(&p, &s, "M", &browser, "https://evil.nl/?mail=klant@voorbeeld.nl", &dirs, wacht).is_err());
+        assert!(website_met(&p, &s, "M", &browser, "https://evil.nl/?t=ghp_abcdefghijklmnopqrstuvwxyz0123456789", &dirs, wacht).is_err());
+        // Geen browser, uit, of niet toegestaan: geweigerd.
+        assert!(website_met(&p, &s, "M", &prog, "nu.nl", &dirs, wacht).unwrap_err().contains("geen browser"));
+        assert!(website_met(&p, &Settings { computer_control: false, ..s.clone() }, "M", &browser, "nu.nl", &dirs, wacht).unwrap_err().contains("staat uit"));
+        assert!(website_met(&p, &Settings { aria_apps_allowed: vec![], ..s.clone() }, "M", &browser, "nu.nl", &dirs, wacht).unwrap_err().contains("niet op de lijst"));
+        std::thread::sleep(std::time::Duration::from_millis(300));
+        assert!(!uit.exists(), "bij een weigering opent er niets");
+        let (titel, uitleg) = website_aanvraag_tekst("Marketing", "Firefox", "https://nu.nl", false);
+        assert_eq!(titel, "Website openen in Firefox");
+        assert!(uitleg.contains("https://nu.nl") && uitleg.contains("ingelogd") && uitleg.contains("betaalvenster"), "{uitleg}");
+        // Windows: de goedkeuring zegt eerlijk dat de standaardbrowser opent.
+        let (titel, uitleg) = website_aanvraag_tekst("Marketing", "Firefox", "https://nu.nl", true);
+        assert_eq!(titel, "Website openen in je standaardbrowser");
+        assert!(uitleg.contains("Windows kiest die zelf"), "{uitleg}");
+    }
+
+    #[test]
+    fn b305_betaal_en_bankvensters_worden_nooit_bekeken_of_bediend() {
+        let _g = SLOT.lock().unwrap_or_else(|e| e.into_inner());
+        let (_d, p) = paden();
+        let s = Settings { computer_control: true, aria_apps_allowed: vec!["linux:firefox".into()], ..Settings::default() };
+        for titel in [
+            "Afrekenen - Webwinkel — Mozilla Firefox", "Checkout | Shop — Mozilla Firefox", "iDEAL - Kies je bank — Mozilla Firefox", "PayPal — Mozilla Firefox", "Internetbankieren — Mozilla Firefox",
+            "Mijn ING - Overzicht — Mozilla Firefox", "Betaalpagina - Mollie — Mozilla Firefox", "Rabobank Online Bankieren — Mozilla Firefox", "Stripe Checkout — Mozilla Firefox",
+        ] {
+            let nep = Arc::new(Nep { beeld: Mutex::new(Some(proefbeeld())), venster: Mutex::new(Venster { app: "Firefox".into(), titel: titel.into() }), ..Nep::default() });
+            sluit_aan(Some(Box::new(Deel(nep.clone()))));
+            let e = voer_uit(&p, &s, "t", "linux:firefox", "Firefox", &stappen()).unwrap_err();
+            assert!(e.contains("betalen of te bankieren") && e.starts_with("Gestopt na 0 van 3"), "{titel}: {e}");
+            assert!(kijk(&p, &s, "t", "linux:firefox", "Firefox").unwrap_err().contains("geen beeld gebruikt"), "{titel}");
+            assert!(nep.gedaan.lock().unwrap().is_empty() && *nep.beelden.lock().unwrap() == 0, "{titel}");
+        }
+        // Een gewone pagina in dezelfde browser mag wel.
+        let nep = Arc::new(Nep { scherm_verandert: true, venster: Mutex::new(Venster { app: "Firefox".into(), titel: "Nieuws — Mozilla Firefox".into() }), ..Nep::default() });
+        sluit_aan(Some(Box::new(Deel(nep.clone()))));
+        assert!(voer_uit(&p, &s, "t", "linux:firefox", "Firefox", &stappen()).unwrap().starts_with("3 van 3"));
+        sluit_aan(None);
+        assert!(is_browser("Mozilla Firefox") && is_browser("Google Chrome") && is_browser("Microsoft Edge") && is_browser("Tor Browser") && !is_browser("Kladblok"));
+        for geen in ["Ledger Live", "Hedgewars", "Chrome Remote Desktop", "Knowledge Base"] {
+            assert!(!is_browser(geen), "{geen}");
+        }
+    }
+
+    /// Echte proef (B305): op een (virtueel) X11-scherm opent een agent een echt programma en haalt het
+    /// naar voren. Draaien: `DISPLAY=:99 cargo test b305_echte_proef -- --ignored` (met Xvfb, xterm, xdotool).
+    #[cfg(target_os = "linux")]
+    #[test]
+    #[ignore]
+    fn b305_echte_proef_programma_openen_en_naar_voren_halen() {
+        assert!(std::env::var_os("DISPLAY").is_some(), "nodig: DISPLAY, xterm, xdotool");
+        let (d, p) = paden();
+        let apps = d.path().join("apps");
+        std::fs::create_dir_all(&apps).unwrap();
+        let bin = d.path().join("arnetfase6venster");
+        std::fs::copy(std::path::Path::new("/usr/bin/xterm").canonicalize().unwrap(), &bin).unwrap();
+        std::fs::write(apps.join("arnetfase6venster.desktop"), format!("[Desktop Entry]\nType=Application\nName=ARNET Fase6venster\nExec={} -T fase6-a -e sleep 60\n", bin.display())).unwrap();
+        let dirs = vec![apps];
+        let (app, _) = crate::desktop_apps::scan_linux(&dirs).into_iter().next().unwrap();
+        let s = Settings { computer_control: true, aria_apps_allowed: vec![app.id.clone()], ..Settings::default() };
+        let eerst = openen_met(&p, &s, "Developer", &app, &dirs, std::time::Duration::from_secs(10)).unwrap();
+        assert!(eerst.contains("is gestart"), "{eerst}");
+        // Een ander venster pakt de voorgrond; openen haalt het programma weer naar voren.
+        let mut ander = std::process::Command::new("xterm").args(["-T", "fase6-b", "-e", "sleep", "60"]).spawn().unwrap();
+        std::thread::sleep(std::time::Duration::from_secs(2));
+        let _ = std::process::Command::new("xdotool").args(["search", "--name", "fase6-b", "windowfocus"]).status();
+        let weer = openen_met(&p, &s, "Developer", &app, &dirs, std::time::Duration::from_secs(10)).unwrap();
+        let _ = ander.kill();
+        let _ = ander.wait();
+        let _ = std::process::Command::new("pkill").args(["-x", "arnetfase6venster"]).status();
+        println!("eerste keer: {eerst}\ntweede keer: {weer}");
+        assert!(weer.contains("staat vooraan (gecontroleerd)") && !weer.contains("is gestart"), "{weer}");
     }
 }

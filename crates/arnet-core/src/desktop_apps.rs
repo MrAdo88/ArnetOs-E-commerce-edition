@@ -163,7 +163,7 @@ pub fn exec_argv_with(exec: &str, file: Option<&str>) -> Result<Vec<String>, Str
     Ok(args.into_iter().map(|a| if let Some(f) = a.strip_prefix("\u{0}FILE\u{0}") { f.to_string() } else { a.replace("%%", "%") }).collect())
 }
 
-fn linux_dirs() -> Vec<PathBuf> {
+pub(crate) fn linux_dirs() -> Vec<PathBuf> {
     let mut v: Vec<PathBuf> = ["/usr/share/applications", "/usr/local/share/applications", "/var/lib/flatpak/exports/share/applications", "/var/lib/snapd/desktop/applications"].iter().map(PathBuf::from).collect();
     if let Some(h) = dirs::home_dir() {
         v.push(h.join(".local/share/applications"));

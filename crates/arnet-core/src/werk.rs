@@ -116,6 +116,8 @@ pub fn profile(t: &Tool) -> ToolProfile {
         "computer.opdracht" => "De uitslag van het programma zelf (geslaagd of mislukt met code, en de uitvoer)",
         "computer.kijken" => "Vóór en na het beeld: staat het juiste venster voor. Wat het model in het beeld zegt te zien is niet gecontroleerd",
         "computer.bedienen" => "Vóór elke stap: staat het juiste venster voor; na afloop: is het scherm veranderd (geen bewijs dat het resultaat klopt)",
+        "computer.openen" => "Draait het programma en staat het vooraan (alleen \"vooraan\" als het systeem dat bevestigt)",
+        "computer.website" => "Het adres is gecontroleerd en doorgegeven aan de browser; of de pagina laadt, controleert computer.kijken",
         "kopie.toepassen" => "Nieuwe branch en commit in het project",
         "computer.maken" | "computer.schrijven" | "computer.map" | "computer.verplaatsen" | "computer.kopieren" | "computer.verwijderen" => "Meteen na de wijziging van schijf teruggelezen en vergeleken (inhoud, grootte of aanwezigheid)",
         "git.pushen" => "Branch op origin na het pushen",
@@ -130,7 +132,7 @@ pub fn tool_profiles() -> Vec<ToolProfile> {
     TOOLS.iter().map(profile).collect()
 }
 
-pub const TOOLS: [Tool; 93] = [
+pub const TOOLS: [Tool; 95] = [
     Tool {
         id: "computer.kijken",
         category: "bestanden",
@@ -144,6 +146,20 @@ pub const TOOLS: [Tool; 93] = [
         op: "uitvoeren",
         description: "Een toegestaan programma bedienen met muis en toetsenbord (altijd met goedkeuring van precies deze stappen; standaard uit; nooit ARNET zelf of een wachtwoordvenster)",
         input: r#"{"programma": "id uit de lijst van toegestane programma's", "stappen": [{"soort": "klik", "x": 120, "y": 80}, {"soort": "typ", "tekst": "hallo"}, {"soort": "toets", "combinatie": "ctrl+s"}]}"#,
+    },
+    Tool {
+        id: "computer.openen",
+        category: "bestanden",
+        op: "uitvoeren",
+        description: "Een toegestaan programma starten, of naar voren halen als het al draait, zodat je het daarna kunt bekijken of bedienen (altijd met goedkeuring; standaard uit)",
+        input: r#"{"programma": "id uit de lijst van toegestane programma's"}"#,
+    },
+    Tool {
+        id: "computer.website",
+        category: "bestanden",
+        op: "uitvoeren",
+        description: "Een openbaar webadres openen in een toegestane browser, om de pagina daarna te bekijken of te bedienen (altijd met goedkeuring; alleen http(s), geen lokale adressen; inlog- en betaalvensters worden nooit bediend)",
+        input: r#"{"programma": "id van een toegestane browser", "adres": "https://voorbeeld.nl/pagina"}"#,
     },
     Tool {
         id: "computer.toegang",
@@ -2095,6 +2111,28 @@ fn process(conn: &Connection, paths: &Paths, settings: &Settings, endpoints: &En
                         continue;
                     }
                 }
+                // Fase 6 (B305): een onbekend programma, een website naar iets dat geen browser is of een adres dat
+                // niet mag, komt niet bij de gebruiker.
+                if t.id == "computer.openen" || t.id == "computer.website" {
+                    let app = crate::desktop_apps::find(text(&input, "programma"));
+                    let live = crate::store::load_settings(paths).unwrap_or_else(|_| settings.clone());
+                    let fout = match (&app, t.id) {
+                        (None, _) => Some("Dit programma staat niet op deze computer; gebruik een id uit de lijst van toegestane programma's".to_string()),
+                        // Uit of niet op de lijst: een aanvraag zou na het goedkeuren toch mislukken.
+                        _ if !live.computer_control => Some("Bediening staat uit bij deze gebruiker (Instellingen → Computertoegang); vraag de gebruiker dat aan te zetten".to_string()),
+                        (Some(a), _) if !live.aria_apps_allowed.iter().any(|x| x == &a.id) => Some(format!("{} staat niet op de lijst van programma's die bediend mogen worden (Instellingen → ARIA-acties)", a.name)),
+                        (Some(a), "computer.website") => crate::bediening::check_website(a, text(&input, "adres")).err(),
+                        _ => None,
+                    };
+                    if let Some(e) = fout {
+                        add_step(conn, item.id, "gereedschap", Some(&name), Some(&input.to_string()), &format!("Fout: {e}"), false)?;
+                        errors += 1;
+                        if errors >= 3 {
+                            return bump_attempt(conn, paths, &current, &e);
+                        }
+                        continue;
+                    }
+                }
                 if t.id == "computer.toegang" {
                     if let Err(e) = crate::computer::check_root(paths, text(&input, "map")) {
                         add_step(conn, item.id, "gereedschap", Some(&name), Some(&input.to_string()), &format!("Fout: {e}"), false)?;
@@ -2236,6 +2274,14 @@ fn ask_approval(conn: &Connection, paths: &Paths, item: &WorkItem, t: &Tool, inp
             .map(|prov| (crate::modelregister::label(prov).to_string(), agentconfig::free_provider(prov)))
             .collect();
         crate::bediening::kijk_aanvraag_tekst(&item.agent_name, &naam, &shorten(text(input, "vraag"), 300), &waarheen)
+    } else if t.id == "computer.openen" || t.id == "computer.website" {
+        let app = text(input, "programma");
+        let naam = crate::desktop_apps::find(app).map(|a| a.name).unwrap_or_else(|| app.to_string());
+        if t.id == "computer.openen" {
+            crate::bediening::open_aanvraag_tekst(&item.agent_name, &naam)
+        } else {
+            crate::bediening::website_aanvraag_tekst(&item.agent_name, &naam, text(input, "adres").trim(), app.starts_with("win:"))
+        }
     } else if t.id == "computer.toegang" {
         crate::computer::access_request_text(&item.agent_name, text(input, "map"), input["wijzigen"].as_bool().unwrap_or(false))
     } else {
@@ -2901,6 +2947,14 @@ fn run_tool_inner(conn: &Connection, paths: &Paths, settings: &Settings, endpoin
                 "Beeld van {naam}: {}×{} beeldpunten; de linkerbovenhoek staat op schermplek ({}, {}). Voor computer.bedienen: tel bij een plek uit het beeld {} (x) en {} (y) op. Wat het AI-model zegt te zien (niet gecontroleerd, kan onjuist zijn): {gezien}",
                 b.breedte, b.hoogte, b.x, b.y, b.x, b.y
             ))
+        }
+        "computer.openen" => {
+            let live = crate::store::load_settings(paths).unwrap_or_else(|_| settings.clone());
+            crate::bediening::openen(paths, &live, &item.agent_name, text(input, "programma"))
+        }
+        "computer.website" => {
+            let live = crate::store::load_settings(paths).unwrap_or_else(|_| settings.clone());
+            crate::bediening::website(paths, &live, &item.agent_name, text(input, "programma"), text(input, "adres"))
         }
         "computer.toegang" => crate::computer::grant_after_approval(paths, &item.agent_name, text(input, "map"), input["wijzigen"].as_bool().unwrap_or(false)),
         "computer.mappen" => Ok(crate::computer::list_grants(&crate::computer::live(paths, settings).0)),
@@ -3799,6 +3853,26 @@ mod tests {
         ]), &Endpoints::default()).unwrap();
         assert_eq!(approvals::pending_count(&conn).unwrap(), voor, "geen aanvraag voor de mappen van ARNET zelf");
         assert!(steps(&conn, fout.id).unwrap().iter().any(|s| s.output.contains("eigen mappen van ARNET")));
+    }
+
+    #[test]
+    fn b305_openen_en_website_vragen_altijd_goedkeuring_en_een_onbekend_programma_komt_niet_bij_de_gebruiker() {
+        for id in ["computer.openen", "computer.website"] {
+            let t = TOOLS.iter().find(|t| t.id == id).unwrap();
+            assert!(always_approval(t), "{id} vraagt altijd goedkeuring, ook bij de hoogste autonomie");
+        }
+        let (_d, p, conn) = setup();
+        give(&conn, &p, "eng_qa", |c| c.autonomy = 4);
+        let voor = approvals::pending_count(&conn).unwrap();
+        let item = create(&conn, &p, &work("eng_qa", "Website bekijken", "")).unwrap();
+        step(&conn, &p, &ai(vec![
+            json!({"actie": "gereedschap", "naam": "computer.openen", "invoer": {"programma": "linux:bestaat-niet"}}),
+            json!({"actie": "gereedschap", "naam": "computer.website", "invoer": {"programma": "linux:bestaat-niet", "adres": "https://nu.nl"}}),
+            json!({"actie": "blokkeren", "reden": "geen programma"}),
+        ]), &Endpoints::default()).unwrap();
+        assert_eq!(approvals::pending_count(&conn).unwrap(), voor, "een onbekend programma komt niet bij de gebruiker");
+        let fouten: Vec<_> = steps(&conn, item.id).unwrap().into_iter().filter(|s| !s.ok && s.output.contains("staat niet op deze computer")).collect();
+        assert_eq!(fouten.len(), 2);
     }
 
     #[test]
