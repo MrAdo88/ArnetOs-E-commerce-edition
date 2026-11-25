@@ -16,6 +16,15 @@ Legenda: ✅ klaar · 🔄 bezig · ⏳ nog niet gestart · ⛔ geblokkeerd
 | 9 | Software per editie | 🔄 software-inventaris ✅ (`docs/SOFTWARE-INVENTARIS.md`) · 9A gratis extra programma's + aanbevolen apps ✅ (Education installatie-getest; Media gebouwd) |
 | 10 | Growth Commander (zichtbaarheid en groei) | 🔄 10.1 MVP, adviseursstand ✅ (`docs/GROWTH-COMMANDER.md`) · 10.2 content en plaatsen (YouTube) ✅ code, echte plaatsing wacht op Google Cloud-project · 10.3 meten (GA4, Search Console) en Meta pauzeren met stop-loss ✅ code, echte koppeling wacht op sleutels · 10.4 experimenten, trendradar, geplande analyses en Adviseur/Geassisteerd/Autopilot ✅ code, autopilot-upload wacht op YouTube-koppeling · 10.5 TikTok en Pinterest plaatsen, groeigeheugen, playbooks ✅ code (echte plaatsing wacht op de apps van de founder; Google Ads uitgesteld) |
 
+
+## Computertoegang fase 6: programma's en de browser bedienen (B305) (25-11)
+
+- Agents kunnen met goedkeuring een toegestaan programma openen of naar voren halen, en een openbare website
+  openen in een toegestane browser; daarna kijken en bedienen zoals voorheen.
+- Betaal-, bank- en inlogvensters worden niet bekeken of bediend (herkend aan de venstertitel: een vangnet).
+- Getest in de kern en met een echte proef op Linux (virtueel scherm). Niet getest op Windows, macOS en met een
+  echt AI-model. Taak voor de founder: op je eigen computer proberen (zie `docs/COMPUTERTOEGANG.md`).
+
 ## Neuraal web: knoppen in de vergrote weergave werken weer (B297) (25-11)
 
 ✅ Tik je in de vergrote weergave van het neurale web op "Naar goedkeuringen", "Geheugen openen" of een andere knop
