@@ -764,6 +764,7 @@ pub(crate) mod tests {
         let _ = std::process::Command::new("xdotool").args(["search", "--name", "fase6-b", "windowfocus"]).status();
         let weer = openen_met(&p, &s, "Developer", &app, &dirs, std::time::Duration::from_secs(10)).unwrap();
         let _ = ander.kill();
+        let _ = ander.wait();
         let _ = std::process::Command::new("pkill").args(["-x", "arnetfase6venster"]).status();
         println!("eerste keer: {eerst}\ntweede keer: {weer}");
         assert!(weer.contains("staat vooraan (gecontroleerd)") && !weer.contains("is gestart"), "{weer}");
