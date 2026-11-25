@@ -17,6 +17,32 @@ const openBig = async () => {
   return screen.findByTestId("neural-web-big");
 };
 
+describe("Knoppen in de vergrote weergave (B297)", () => {
+  it("een knop die naar een pagina gaat, sluit de vergrote weergave zodat je de pagina ziet", async () => {
+    const backend = createMockBackend();
+    render(<App backend={backend} />);
+    for (const [node, button, heading] of [
+      ["geheugen", "Geheugen openen", "Instellingen"],
+      ["kennis", "Learning Studio openen", "Learning Studio"],
+    ] as const) {
+      const big = await openBig();
+      fireEvent.click(big.querySelector<HTMLElement>(`[data-node="${node}"]`)!);
+      fireEvent.click(await within(big).findByRole("button", { name: button }));
+      // De pagina is geopend én de vergrote weergave ligt er niet meer overheen.
+      expect(await screen.findByRole("heading", { level: 1, name: heading })).toBeTruthy();
+      expect(screen.queryByTestId("neural-web-big")).toBeNull();
+    }
+    // "Naar goedkeuringen" bij een onderdeel dat op akkoord wacht.
+    const big = await openBig();
+    const waiting = big.querySelector<HTMLElement>('[data-node][data-state="akkoord"]');
+    expect(waiting, "de demo heeft een onderdeel dat op akkoord wacht").toBeTruthy();
+    fireEvent.click(waiting!);
+    fireEvent.click(await within(big).findByRole("button", { name: "Naar goedkeuringen" }));
+    expect(await screen.findByRole("heading", { level: 1, name: "Goedkeuringen" })).toBeTruthy();
+    expect(screen.queryByTestId("neural-web-big")).toBeNull();
+  });
+});
+
 describe("Neuraal web op het dashboard (B157)", () => {
   it("staat in het bestaande dashboard; de rest van het dashboard en de rechterbalk blijven", async () => {
     render(<App backend={createMockBackend()} />);

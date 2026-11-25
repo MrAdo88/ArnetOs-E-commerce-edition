@@ -942,8 +942,14 @@ function Timeline({ src }: { src: NeuralSources }) {
   );
 }
 
-function Detail({ id, nodes, agents, events, expanded, setExpanded, onClose, summary }: { id: NodeId | "brain"; nodes: NodeView[]; agents: AgentView[]; events: NeuralEvent[]; expanded: boolean; setExpanded: (v: boolean) => void; onClose: () => void; summary: string }) {
+function Detail({ id, nodes, agents, events, expanded, setExpanded, onClose, onLeave, summary }: { onLeave?: () => void; id: NodeId | "brain"; nodes: NodeView[]; agents: AgentView[]; events: NeuralEvent[]; expanded: boolean; setExpanded: (v: boolean) => void; onClose: () => void; summary: string }) {
   const { navigate, openRail, allPages, setRailAgent } = useApp();
+  // B297: een knop die naar een pagina of naar ARIA gaat, sluit eerst de vergrote weergave. Die ligt over
+  // de hele app heen: zonder sluiten opende de pagina erachter en leek het alsof de knop niets deed.
+  const go = (action: () => void) => {
+    onLeave?.();
+    action();
+  };
   if (id === "brain") {
     const busy = nodes.filter((n) => STATE_ENERGY[n.state] >= 0.3);
     return (
@@ -1020,12 +1026,14 @@ function Detail({ id, nodes, agents, events, expanded, setExpanded, onClose, sum
         {canOpen && (
           <button
             className="btn"
-            onClick={() => {
-              if (open.rail) {
-                setRailAgent("aria");
-                openRail("aria");
-              } else if (open.page) navigate(open.page, open.focus ?? null);
-            }}
+            onClick={() =>
+              go(() => {
+                if (open.rail) {
+                  setRailAgent("aria");
+                  openRail("aria");
+                } else if (open.page) navigate(open.page, open.focus ?? null);
+              })
+            }
           >
             {open.label}
           </button>
@@ -1036,7 +1044,7 @@ function Detail({ id, nodes, agents, events, expanded, setExpanded, onClose, sum
           </button>
         )}
         {n.state === "akkoord" && allPages.includes("approvals") && (
-          <button className="btn ghost" onClick={() => navigate("approvals")}>
+          <button className="btn ghost" onClick={() => go(() => navigate("approvals"))}>
             Naar goedkeuringen
           </button>
         )}
@@ -1094,7 +1102,7 @@ function Panel({ src, shell, big, onExpand, onClose, paused = false, widgets, to
   const gpu = useMemo(() => (big ? detectGpu() : null), [big]);
   const quality = gpu ? resolveQuality(weergave.visual_kwaliteit, gpu) : null;
   const show3d = big && view3d && quality !== null;
-  const detail = selected ? <Detail id={selected} nodes={nodes} agents={agents} events={src.events} expanded={expanded} setExpanded={setExpanded} onClose={() => setSelected(null)} summary={summary} /> : null;
+  const detail = selected ? <Detail id={selected} nodes={nodes} agents={agents} events={src.events} expanded={expanded} setExpanded={setExpanded} onClose={() => setSelected(null)} onLeave={big ? onClose : undefined} summary={summary} /> : null;
 
   return (
     <section className={`nw${big ? " big" : ""}${top && !big ? " with-top" : ""}${compact && !big ? " compact" : ""}`} aria-label="ARNET Brain · Neuraal web" data-testid={big ? "neural-web-big" : "neural-web"}>
