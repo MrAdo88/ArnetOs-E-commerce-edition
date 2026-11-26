@@ -330,15 +330,15 @@ pub const TOOLS: [Tool; 95] = [
         id: "winkel.prijs",
         category: "winkel",
         op: "schrijven",
-        description: "De prijs van een product aanpassen in Shopify (standaard) of op bol.com (\"winkel\": \"bol\") of in WooCommerce (\"winkel\": \"woo\"). Gaat zelf door als de gebruiker dit als routine heeft toegestaan, anders wacht het op goedkeuring. Product = naam, SKU of variant-ID (Shopify) of EAN/referentie/aanbiedings-ID (bol.com) of naam/SKU (WooCommerce)",
-        input: r#"{"product": "HOES-1", "prijs": "26,95", "winkel": "shopify|bol|woo"}"#,
+        description: "De prijs van een product aanpassen in Shopify (standaard) of op bol.com (\"winkel\": \"bol\") of in WooCommerce (\"winkel\": \"woo\") of op Amazon (\"winkel\": \"amazon\"). Gaat zelf door als de gebruiker dit als routine heeft toegestaan, anders wacht het op goedkeuring. Product = naam, SKU of variant-ID (Shopify) of EAN/referentie/aanbiedings-ID (bol.com) of naam/SKU (WooCommerce)",
+        input: r#"{"product": "HOES-1", "prijs": "26,95", "winkel": "shopify|bol|woo|amazon"}"#,
     },
     Tool {
         id: "winkel.voorraad",
         category: "winkel",
         op: "schrijven",
-        description: "De voorraad van een product op een nieuw aantal zetten in Shopify (standaard) of op bol.com (\"winkel\": \"bol\") of in WooCommerce (\"winkel\": \"woo\"). Routine binnen de grenzen van de gebruiker, anders goedkeuring",
-        input: r#"{"product": "HOES-1", "aantal": 8, "winkel": "shopify|bol|woo"}"#,
+        description: "De voorraad van een product op een nieuw aantal zetten in Shopify (standaard) of op bol.com (\"winkel\": \"bol\") of in WooCommerce (\"winkel\": \"woo\") of op Amazon (\"winkel\": \"amazon\", eigen verzending). Routine binnen de grenzen van de gebruiker, anders goedkeuring",
+        input: r#"{"product": "HOES-1", "aantal": 8, "winkel": "shopify|bol|woo|amazon"}"#,
     },
     Tool {
         id: "winkel.publiceren",
@@ -2904,7 +2904,17 @@ fn run_tool_inner(conn: &Connection, paths: &Paths, settings: &Settings, endpoin
             let product = input["product"].as_str().map(str::to_string).or_else(|| input["product"].as_i64().map(|n| n.to_string())).unwrap_or_default();
             let bol = input["winkel"].as_str().is_some_and(|w| w.to_lowercase().contains("bol"));
             let woo = input["winkel"].as_str().is_some_and(|w| w.to_lowercase().contains("woo"));
+            let amazon = input["winkel"].as_str().is_some_and(|w| w.to_lowercase().contains("amazon"));
             let r = match name {
+                "winkel.prijs" if amazon => {
+                    let price = input["prijs"].as_str().map(str::to_string).or_else(|| input["prijs"].as_f64().map(|f| format!("{f:.2}"))).unwrap_or_default();
+                    crate::amazon::propose_price(conn, paths, &item.agent_id, &product, &price)?
+                }
+                "winkel.voorraad" if amazon => {
+                    let n = input["aantal"].as_i64().or_else(|| input["aantal"].as_str().and_then(|t| t.trim().parse().ok())).ok_or("Aantal ontbreekt")?;
+                    crate::amazon::propose_stock(conn, paths, &item.agent_id, &product, n)?
+                }
+                "winkel.publiceren" if amazon => return Err("Publiceren op Amazon kan ARNET niet; alleen prijs en voorraad".into()),
                 "winkel.prijs" if woo => {
                     let price = input["prijs"].as_str().map(str::to_string).or_else(|| input["prijs"].as_f64().map(|f| format!("{f:.2}"))).unwrap_or_default();
                     crate::woo::propose_price(conn, paths, &item.agent_id, &product, &price)?
@@ -5176,6 +5186,17 @@ mod tests {
         let read = create(&conn, &p, &work("shopify", "Lijst", "")).unwrap();
         let _ = run_tool(&conn, &p, &s, &Endpoints::default(), &read, "agents.lijst", &json!({}));
         assert!(!steps(&conn, read.id).unwrap().iter().any(|st| st.kind == "schrijfpoging"));
+    }
+
+    #[test]
+    fn agent_kan_amazon_aanspreken_maar_niet_publiceren() {
+        let (_d, p, conn) = setup();
+        conn.execute("INSERT INTO amazon_items (sku, asin, name, product_type, status, price_cents, currency, quantity, fba) VALUES ('HOES-1', 'B0TEST1234', 'Hoes', 'CASE', 'BUYABLE', 2495, 'EUR', 3, 0)", []).unwrap();
+        let item = create(&conn, &p, &work("shopify", "Amazon", "")).unwrap();
+        let s = Settings::default();
+        let out = run_tool(&conn, &p, &s, &Endpoints::default(), &item, "winkel.voorraad", &json!({"product": "HOES-1", "aantal": 5, "winkel": "amazon"})).unwrap();
+        assert!(out.contains("Amazon voorraad HOES-1: 3 → 5") && out.contains("wacht op goedkeuring"), "{out}");
+        assert!(run_tool(&conn, &p, &s, &Endpoints::default(), &item, "winkel.publiceren", &json!({"product": "HOES-1", "winkel": "amazon"})).unwrap_err().contains("Publiceren op Amazon kan ARNET niet"));
     }
 
     #[test]

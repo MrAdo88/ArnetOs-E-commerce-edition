@@ -24,6 +24,13 @@ Legenda: ✅ klaar · 🔄 bezig · ⏳ nog niet gestart · ⛔ geblokkeerd
 - Getest in de kern tegen een nagebootste OpenAI-achtige server en Claude-server. Niet getest tegen het echte
   GPT-4.1 (geen sleutel in deze omgeving) en niet in de geïnstalleerde app. Fase 3 wacht op akkoord.
 
+
+## Amazon: listings, prijs en voorraad (B312) (26-11)
+
+✅ Instellingen → Webshop → Amazon: vul de sleutels van je eigen Amazon-ontwikkelaarsapp en je Verkopers-ID in.
+ARNET leest je listings en kan prijs en voorraad (eigen verzending) aanpassen, met dezelfde regels als de andere
+winkels. Amazon controleert elke wijziging eerst; pas bij "goed" past ARNET echt aan. Getest tegen een nagebootste
+Amazon. ⏳ Open: jouw ontwikkelaarsapp bij Amazon aanvragen en een echte test.
 ## ARIA onthoudt opdrachten in het gesprek, fase 1 (B311) (26-11)
 
 - Wat ARIA in het scherm deed (zoeken op internet, pagina lezen, weer, nieuws, bestanden zoeken) staat nu met de
@@ -207,6 +214,10 @@ qwen2.5:7b (anders gestelde vraag: 66). Rapport met logboek per vraag: `reports/
 - Dunky v0.4 en aparte testset versie 2 (B306): meer doorstuurvoorbeelden. Doorsturen nu op beide sets foutloos
   (gewone set 15/15, aparte set 10/10), maar beschrijvingen slechter dan het basismodel (kwaliteit 0,80 tegen 0,89 en
   0,75 tegen 0,85). Gewone set 44 → 70, aparte set 21 → 39 van 40. Niet uitgebracht.
+- Aparte testset versie 3 (B316): 100 taken (25 per soort), door een aparte agent; lekcontrole verscherpt voor korte
+  taken.
+- Basis, v0.3 en v0.4 op set versie 3 (B317): 53, 90 en 91 van 100. v0.3 is bij doorsturen één taak slechter dan het
+  basismodel, v0.4 schrijft zwakkere beschrijvingen. Geen van beide uitgebracht.
 
 ## Universal Agent Workspace: sessies (B263) (23-11)
 
