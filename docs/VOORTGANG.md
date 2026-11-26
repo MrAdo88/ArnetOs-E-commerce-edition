@@ -30,6 +30,12 @@ blijft weg; alleen wat daarna nieuw op je wacht, verschijnt. Sluiten beslist nie
 Goedkeuringen en vastgelopen werk bij Opdrachten. Getest met een schermtest en in een browser met de demo-versie; nog
 niet in de echte Desktop-app.
 
+## Computertoegang fase 7 en 8 (B309) (26-11)
+
+- Fase 7: klaar voor ARNET; SKYTZO gaat naar een aparte sessie.
+- Fase 8: in de kern aangetoond dat één agent in één werkstroom een website opent, kijkt, klikt en afrondt, met
+  een eigen goedkeuring per stap. Met een nagebootst scherm en AI; niet met een echt model.
+
 ## Computertoegang fase 6: programma's en de browser bedienen (B305) (25-11)
 
 - Agents kunnen met goedkeuring een toegestaan programma openen of naar voren halen, en een openbare website
