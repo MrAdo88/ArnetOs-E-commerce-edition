@@ -49,5 +49,5 @@
   "invoer_git_commit": "5520f790",
   "adapter_sha256": "a8c97d5d3bc5e95a0a32e55c17de51e45a01128a5ff22e64fc000ba34bf400c0",
   "gguf_q8_0_sha256": "1d559e8b5eae3e3ea50f901da33c2ebdf2845895ef3343f2630eb4472fdad66d",
-  "adapter_bewaard": "Nee: niet uitgebracht. Haalt de uitbrengregel niet op de gewone set (kwaliteit beschrijvingen 0,86 tegen 0,89 bij het basismodel, B325). Opnieuw te maken met dezelfde gegevens en hetzelfde startgetal."
+  "adapter_bewaard": "Nee: niet uitgebracht. Haalt de uitbrengregel niet op de gewone set (kwaliteit beschrijvingen 0,855 tegen 0,893 bij het basismodel, B325). Opnieuw te maken met dezelfde gegevens en hetzelfde startgetal."
 }

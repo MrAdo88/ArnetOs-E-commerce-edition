@@ -235,7 +235,9 @@ qwen2.5:7b (anders gestelde vraag: 66). Rapport met logboek per vraag: `reports/
   lijken inhoudelijk op trainingszinnen, dus doorsturen is niet hard bewezen. Nog niet uitgebracht (apart akkoord).
 - Dunky v0.6 en aparte testset versie 5 (B325): voorbeeldbeschrijvingen zonder verzonnen beloften (met controle),
   kortingszinnen; 11 testtaken die op training leken vervangen. Aparte set: basis 52, v0.5 94, v0.6 91 van 100; gewone
-  set v0.6 74 van 77. v0.6 haalt de regel niet (beschrijvingen 0,86 tegen 0,89 bij het basismodel). Niet uitgebracht.
+  set v0.6 74 van 77. v0.6 haalt de regel niet (beschrijvingen 0,855 tegen 0,893 bij het basismodel). Niet uitgebracht.
+  Review: afgerond leken v0.3 en v0.6 op set v5 gelijk aan het basismodel, onafgerond niet (rapport nu met drie
+  decimalen); de meting verschilt per keer een paar honderdsten, dus eerst de meting betrouwbaar maken.
 
 ## Universal Agent Workspace: sessies (B263) (23-11)
 

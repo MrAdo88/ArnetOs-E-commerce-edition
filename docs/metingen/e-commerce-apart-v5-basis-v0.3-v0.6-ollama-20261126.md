@@ -21,13 +21,22 @@ met `ARNET_METING_SET=apart ARNET_METING_MODELLEN=basis-qwen2.5:1.5b-q8,dunky:v0
 | regel (25) | 11 / 0,39 | 25 / 1,00 | 22 / 0,96 | 24 / 0,99 | 24 / 0,99 |
 | **alles (100)** | **52 / 0,50** | **88 / 0,82** | **87 / 0,85** | **94 / 0,91** | **91 / 0,89** |
 
-Uitkomst volgens de uitbrengregel op deze set: v0.4 is slechter bij de kwaliteit van beschrijvingen (0,75 tegen
-0,84). v0.3, v0.5 en v0.6 halen de regel hier: beter bij gereedschap en regels, niet slechter bij beschrijvingen en
-doorsturen.
+Onafgeronde kwaliteit van de beschrijvingen (gemiddelde over de 25 taken, na de review berekend): basis 0,842,
+v0.3 0,838, v0.4 0,748, v0.5 0,857, v0.6 0,836. Het rapport rondde af op twee decimalen; sinds B325 drie.
+
+Uitkomst volgens de uitbrengregel op deze set, op deze ene meting: **alleen v0.5 haalt hem.** v0.3 (0,838) en v0.6
+(0,836) zijn bij beschrijvingen net iets slechter dan het basismodel (0,842); afgerond leek dat gelijk. v0.4 is
+duidelijk slechter (0,748).
 
 **Kanttekeningen.**
-- Het basismodel haalt bij doorsturen 15 (op versie 4: 18): de nieuwe doorstuurtaken zijn moeilijker. v0.3 haalt
-  hier 18 en dus de regel, op versie 4 met 17 niet. Met 25 taken per soort is een verschil van een paar taken bij
-  doorsturen niet hard.
-- v0.6 haalt de regel op de gewone set niet (beschrijvingen 0,86 tegen 0,89, B325); de regel vraagt beide sets.
+- **De meting is niet precies herhaalbaar.** Dezelfde beschrijvingstaken opnieuw gedraaid (alleen totalen):
+  basis 0,842, 0,850 en 0,840 (steeds 22 uitgevoerd), v0.6 0,836 en 0,812 (23 en 22 uitgevoerd; derde keer nog bezig). Ook bij temperatuur 0 verschillen de antwoorden per keer (waarschijnlijk
+  rekenvolgorde op de processor). Verschillen van een paar honderdsten of één à twee taken zijn dus ruis; de
+  uitkomst voor v0.3, v0.5 en v0.6 bij beschrijvingen valt binnen die ruis.
+- Het basismodel haalt bij doorsturen 15 (op versie 4: 18). Dat kan door de nieuwe taken komen, maar ook ruis zijn.
+  v0.3 haalt hier 18, op versie 4 17. Met 25 taken per soort is doorsturen niet hard te meten.
+- **Nog inhoudelijke gelijkenis:** een review vond na de vervanging nog ongeveer 7 doorstuurtaken, 8
+  gereedschapstaken en 5 regeltaken die inhoudelijk sterk op trainingsvoorbeelden lijken (een tekstcontrole ziet dat
+  niet). De voorsprong bij gereedschap en regels is groot genoeg om dat te overleven; bij doorsturen niet zeker.
+- v0.6 haalt de regel ook op de gewone set niet (beschrijvingen 0,855 tegen 0,893, B325); de regel vraagt beide sets.
 - Beide sets en alle voorbeelden zijn door Claude geschreven; de regels meten geen taalkwaliteit.

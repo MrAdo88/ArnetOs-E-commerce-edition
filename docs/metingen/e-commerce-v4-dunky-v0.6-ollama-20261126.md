@@ -10,7 +10,7 @@ Vergelijk met het basismodel (44 van 77; beschrijvingen 20 en 0,89) in `e-commer
 en met v0.5 (75 van 77; beschrijvingen 20 en 0,91) in `e-commerce-v4-dunky-v0.5-ollama-20261126.md`.
 
 **Uitkomst (B325): haalt de uitbrengregel niet.** De kwaliteit van de beschrijvingen is lager dan bij het basismodel
-(0,86 tegen 0,89); de beschrijvingen zijn ook langer (36 tot 81 woorden; v0.5: 31 tot 68) en noemen vaker een kenmerk niet. Wel beter
+(0,855 tegen 0,893 onafgerond; het rapport hieronder rondt af op twee decimalen); de beschrijvingen zijn ook langer (36 tot 81 woorden; v0.5: 31 tot 68) en noemen vaker een kenmerk niet. Wel beter
 dan v0.5: de kortingsprijs (g21) gaat nu naar het juiste gereedschap. Slechter dan v0.5: twee klachten (r04, r09)
 worden "productvraag".
 

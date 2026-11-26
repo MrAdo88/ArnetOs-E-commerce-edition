@@ -653,9 +653,10 @@ de kortingsfout (g21) zit er nog in; beide sets zijn door Claude geschreven. Nog
 
 ### Dunky v0.6 en aparte testset versie 5 (B325)
 
-Wat anders is dan v0.5: 33 voorbeeldbeschrijvingen herschreven zonder verzonnen beloften ("veilig", "past op de
-meeste …", getallen die niet gegeven zijn); een controle in `maak_trainingsdata.py` weigert zulke beloften nu (test
-erbij). 3 extra zinnen voor actie- en kortingsprijzen. 615 trainingsvoorbeelden, 2 rondes, 68 minuten op de processor.
+Wat anders is dan v0.5: 33 voorbeeldbeschrijvingen herschreven zonder de gevonden verzonnen beloften ("veilig",
+"past op de meeste …", getallen die niet gegeven zijn); een controle in `maak_trainingsdata.py` weigert die vaste
+woorden en getallen nu (test erbij). De controle is grof: vervoegingen ("veiliger") en beloften in eigen woorden
+glippen erdoor, en een review vond er nog 8 in de training ("past bij bijna elke outfit", "het hele gezin" e.d.). 3 extra zinnen voor actie- en kortingsprijzen. 615 trainingsvoorbeelden, 2 rondes, 68 minuten op de processor.
 De aparte testset is versie 5: de 7 doorstuurtaken die op trainingszinnen leken, 3 gereedschapstaken die op
 sjablonen leken en het reisschaakbord zijn vervangen door bewust andere taken (de testset aangepast, niet de training).
 
@@ -671,17 +672,25 @@ Op set v5 ook v0.3 (88) en v0.4 (87). Verslagen: `docs/metingen/e-commerce-v4-du
 `docs/metingen/e-commerce-apart-v5-basis-v0.3-v0.6-ollama-20261126.md` (alleen totalen).
 
 **Uitkomst: v0.6 haalt de uitbrengregel niet, niet uitgebracht.** Op de gewone set is de kwaliteit van de
-beschrijvingen lager dan bij het basismodel (0,86 tegen 0,89); de beschrijvingen zijn langer (36 tot 81 woorden) en
-missen vaker een kenmerk. Waarom precies is niet onderzocht: een grove telling vindt evenveel trainingsbeschrijvingen
-die een kenmerk niet letterlijk noemen in v0.5 als in v0.6 (19 van 70). Wat wel beter werd: de kortingsprijs (g21)
+beschrijvingen lager dan bij het basismodel (0,855 tegen 0,893, onafgerond); de beschrijvingen zijn langer (36 tot
+81 woorden) en missen vaker een kenmerk. Waarom precies is niet onderzocht. Wat beter werd: de kortingsprijs (g21)
 gaat nu naar het juiste gereedschap. Wat slechter werd: twee klachten worden "productvraag" (r04, r09).
 
-Op set v5 halen v0.3, v0.5 en v0.6 de regel; v0.4 niet (beschrijvingen 0,75 tegen 0,84). Het basismodel haalt bij
-doorsturen 15 in plaats van 18: de nieuwe doorstuurtaken zijn moeilijker. v0.3 haalt de regel daardoor op v5 wel en
-op v4 niet: met 25 taken per soort is een verschil van een paar taken niet hard.
+**Na de review (onafgeronde cijfers en herhaalde meting):**
+- Op set v5 is de onafgeronde kwaliteit van de beschrijvingen: basis 0,842, v0.3 0,838, v0.4 0,748, v0.5 0,857,
+  v0.6 0,836. Afgerond op twee decimalen leken v0.3 en v0.6 gelijk aan het basismodel; ze zijn net iets slechter. Op
+  deze meting haalt op set v5 dus **alleen v0.5** de regel. Het rapport toont de kwaliteit nu met drie decimalen
+  (`meting.rs`, test erbij).
+- **De meting is niet precies herhaalbaar.** Dezelfde 25 beschrijvingstaken opnieuw gedraaid: basis 0,842, 0,850 en 0,840 (steeds 22 uitgevoerd),
+  v0.6 0,836 en 0,812 (23 en 22 uitgevoerd; derde keer nog bezig). Ook bij temperatuur 0 verschillen de antwoorden per keer. Verschillen van een paar honderdsten of één
+  à twee taken zijn ruis. Het verschil op de gewone set (0,855 tegen 0,893) is groter dan wat we zagen schuiven, maar
+  ook niet herhaald.
+- Op set v5 lijken na de vervanging nog ongeveer 7 doorstuur-, 8 gereedschaps- en 5 regeltaken inhoudelijk sterk op
+  trainingsvoorbeelden (review). Bij gereedschap en regels is de voorsprong groot genoeg; doorsturen blijft niet hard.
 
-Stand: v0.5 haalt de regel op beide sets op de cijfers, maar leerde van voorbeelden met verzonnen beloften. v0.6
-heeft die beloften niet, maar haalt de regel niet. Geen versie is uitgebracht.
+Stand: v0.5 haalt de regel op beide sets op de cijfers, maar leerde van voorbeelden met verzonnen beloften, en zijn
+voorsprong bij beschrijvingen (0,857 tegen 0,842) valt binnen de ruis. v0.6 haalt de regel niet. Geen versie is
+uitgebracht.
 
 ## Hardware
 
@@ -699,12 +708,12 @@ heeft die beloften niet, maar haalt de regel niet. Geen versie is uitgebracht.
 
 ## Volgende stap (keuze van de founder)
 
-1. **v0.7 (aanbevolen, ±1,5 uur trainen):** een controle die eist dat elke trainingsbeschrijving alle gegeven
-   kenmerken noemt en kort blijft (35 tot 44 woorden), de beschrijvingen die dat niet doen herschrijven, en een paar
-   extra klachtvoorbeelden voor doorsturen. Daarna meten op de gewone set en set v5. Let op: de verschillen worden
-   klein (een paar taken), dus ook dan kan de uitkomst op toeval rusten.
-2. **Of v0.5 uitbrengen (apart akkoord):** haalt de regel op beide sets op de cijfers, maar leerde van voorbeelden
-   met verzonnen beloften. Niet aanbevolen, omdat de app niets mag verzinnen.
-3. **Of stoppen met bijschaven en eerst echte opdrachten verzamelen** (Leerbank, met toestemming): de sets en de
-   voorbeelden zijn nu allemaal door Claude geschreven; daar valt steeds minder uit te leren.
-4. Later: een oordeel over taal en vakwerk in de meting.
+1. **Eerst de meting betrouwbaar maken (aanbevolen, geen training):** elke meting drie keer draaien en het gemiddelde
+   en de spreiding melden, en een vast startgetal aan Ollama meegeven als dat de verschillen weghaalt. Zonder dat is
+   niet te zeggen of een volgende versie echt beter is. Daarna de oude modellen opnieuw meten (±2 uur, geen training).
+2. **Daarna v0.7 (±1,5 uur trainen):** de beloftecontrole verscherpen (vervoegingen, losse getallen, de 8 gevonden
+   gevallen), een controle dat elke voorbeeldbeschrijving alle gegeven kenmerken noemt, en extra klachtvoorbeelden.
+3. **Of v0.5 uitbrengen (apart akkoord):** niet aanbevolen: verzonnen beloften in de voorbeelden, en de voorsprong
+   bij beschrijvingen valt binnen de ruis.
+4. **Of stoppen met bijschaven en eerst echte opdrachten verzamelen** (Leerbank, met toestemming).
+5. Later: een oordeel over taal en vakwerk in de meting.

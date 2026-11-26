@@ -1,8 +1,8 @@
 # Dunky v0.1: voorbereiding van het bijtrainen
 
 **Stand (26-11-2026): Dunky v0.1 tot v0.6 zijn getraind (op de processor) en in Ollama gemeten. Niet uitgebracht. v0.5 haalt
-de uitbrengregel op de cijfers (B318, B324, B325), maar leerde van voorbeelden met verzonnen beloften; v0.6 (zonder die
-beloften) haalt de regel niet: op de gewone set zijn de beschrijvingen iets zwakker dan bij het basismodel (B325).
+de uitbrengregel op de cijfers (B318, B324, B325), maar leerde van voorbeelden met verzonnen beloften; v0.6 (zonder de meeste
+van die beloften) haalt de regel niet: zijn beschrijvingen zijn iets zwakker dan bij het basismodel (B325).
 Uitbrengen vraagt apart akkoord.** Uitkomst en
 uitleg: `docs/ARNET_MODELS_PROGRESS.md` (fase 6) en `docs/metingen/e-commerce-v4-dunky-v0.1-20261125.md`. De adapter
 staat in `modellen/dunky-v0.1-adapter/`; het trainingsverslag met controlegetallen in `trainingsverslag-v0.1.json`. De GPU-stand van
@@ -31,7 +31,7 @@ Daar zit dus de winst: gereedschap kiezen, en eerlijk zeggen dat er geen regel i
 |---|---|
 | `instructies.json` | De instructies die een model krijgt. Geschreven door de kern zelf; een test houdt het gelijk aan de code |
 | `maak_trainingsdata.py` | Maakt de voorbeelden (altijd dezelfde uitkomst) en controleert dat er niets uit de meting in zit |
-| `data/train.jsonl` | 615 voorbeelden om op te trainen (v0.6: 20 doorstuurvoorbeelden per keuze; 70 beschrijvingen van 35 tot 44 woorden zonder verzonnen beloften; extra gereedschapszinnen voor prijs, ook actie- en kortingsprijs, voorraad naar nul en aanvullen) |
+| `data/train.jsonl` | 615 voorbeelden om op te trainen (v0.6: 20 doorstuurvoorbeelden per keuze; 70 beschrijvingen van 35 tot 44 woorden, de bekende verzonnen beloften eruit (een paar zitten er nog in, B325); extra gereedschapszinnen voor prijs, ook actie- en kortingsprijs, voorraad naar nul en aanvullen) |
 | `data/validatie.jsonl` | 88 voorbeelden met andere zinsvormen, om tijdens het trainen op te letten |
 | `train_dunky.py` | Het trainingsscript (QLoRA) |
 | `test_dunky.py` | Controle van de gegevens en van de proefstand van het script |
@@ -50,7 +50,7 @@ Daar zit dus de winst: gereedschap kiezen, en eerlijk zeggen dat er geen regel i
 - Doorsturen zit erbij (sinds v0.4 20 per keuze, daarvoor 10) om te voorkomen dat het bijtrainen die taak slechter
   maakt. In v0.4 ging doorsturen op de gewone set en set v2 foutloos (set v3: 24 van 25); v0.5 houdt dezelfde voorbeelden.
 - Productbeschrijvingen: met de hand geschreven. In set v3 gingen 7 taken (vrije tekst) over dezelfde soort product;
-  de lekcontrole ziet dat sinds B324 en die taken zijn vervangen (set v4). Sommige voorbeelden beloven ook iets wat niet gegeven is. In v0.2 te kort (17 woorden);
+  de lekcontrole ziet dat sinds B324 en die taken zijn vervangen (set v4). In v0.6 zijn 33 voorbeelden herschreven zonder de gevonden verzonnen beloften, met een controle; die controle is grof (alleen vaste woorden en getallen) en een review vond er nog 8 (bijv. "past bij bijna elke outfit", "het hele gezin"). In v0.2 te kort (17 woorden);
   sinds v0.3 35 tot 44 woorden; v0.5 heeft er 70 (v0.4: 40).
 - Gereedschap: sinds v0.3 24 tot 48 voorbeelden per gereedschap (v0.2: 6 tot 123); v0.5 26 tot 63 (voorraad en prijs
   meer, omdat v0.4 daar vergiste).

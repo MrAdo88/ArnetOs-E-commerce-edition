@@ -279,7 +279,8 @@ pub fn draai(set: &Set, model: &str, vraag: &mut dyn FnMut(&str, &str) -> Result
         soort: naam.into(),
         taken: rows.len(),
         uitgevoerd: rows.iter().filter(|u| u.score.uitvoering).count(),
-        kwaliteit: if rows.is_empty() { 0.0 } else { (rows.iter().map(|u| u.score.kwaliteit).sum::<f64>() / rows.len() as f64 * 100.0).round() / 100.0 },
+        // Drie decimalen (B325): bij twee decimalen leek 0,836 gelijk aan 0,842, terwijl de uitbrengregel "niet slechter" vraagt.
+        kwaliteit: if rows.is_empty() { 0.0 } else { (rows.iter().map(|u| u.score.kwaliteit).sum::<f64>() / rows.len() as f64 * 1000.0).round() / 1000.0 },
     };
     let mut totalen: Vec<Totaal> = SOORTEN.iter().map(|s| totaal(s, uitslagen.iter().filter(|u| u.soort == *s).collect())).filter(|t| t.taken > 0).collect();
     totalen.push(totaal("alles", uitslagen.iter().collect()));
@@ -290,7 +291,7 @@ pub fn draai(set: &Set, model: &str, vraag: &mut dyn FnMut(&str, &str) -> Result
 pub fn tabel(r: &Rapport) -> String {
     let mut out = format!("### {} (takenset {} v{})\n\n| Soort | Taken | Uitgevoerd | Kwaliteit (regels) |\n|---|---|---|---|\n", r.model, r.vakgebied, r.versie);
     for t in &r.totalen {
-        out.push_str(&format!("| {} | {} | {} | {:.2} |\n", t.soort, t.taken, t.uitgevoerd, t.kwaliteit));
+        out.push_str(&format!("| {} | {} | {} | {:.3} |\n", t.soort, t.taken, t.uitgevoerd, t.kwaliteit));
     }
     out
 }
@@ -523,12 +524,13 @@ mod tests {
         // Gelijkwaardige schrijfwijzen tellen: "rode" voor rood, "12 l" voor 12 liter.
         let rugzak = set.taken.iter().find(|t| t.id == "b08").unwrap();
         assert_eq!(score(rugzak, "Rode rugzak van 12 l met reflecterend materiaal en borstriem, voor 4-7 jaar.").kwaliteit, 1.0);
-        assert_eq!((t("route").taken, t("route").uitgevoerd, t("route").kwaliteit), (15, 14, 0.93));
+        assert_eq!((t("route").taken, t("route").uitgevoerd, t("route").kwaliteit), (15, 14, 0.933));
         assert_eq!((t("gereedschap").taken, t("gereedschap").uitgevoerd, t("gereedschap").kwaliteit), (30, 30, 1.0));
         assert_eq!((t("regel").taken, t("regel").uitgevoerd, t("regel").kwaliteit), (12, 12, 1.0));
         assert_eq!((t("alles").taken, t("alles").uitgevoerd), (77, 75));
         assert!(r.uitslagen.iter().find(|u| u.id == "b03").unwrap().antwoord.starts_with("FOUT:"));
         let tabel = tabel(&r);
         assert!(tabel.contains("| alles | 77 | 75 |") && tabel.contains("Kwaliteit (regels)"), "{tabel}");
+        assert!(tabel.contains("| route | 15 | 14 | 0.933 |") && tabel.contains("| beschrijving | 20 | 19 | 0.950 |"), "{tabel}");
     }
 }
