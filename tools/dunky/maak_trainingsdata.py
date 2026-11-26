@@ -55,6 +55,8 @@ GEREEDSCHAP = {
             "Verander de prijs van {sku} in {prijs}.", "{sku} moet {prijs} gaan kosten.", "Nieuwe prijs voor de {naam}: {prijs}.",
             "Zet {sku} op {prijs} euro.", "De {naam} wordt goedkoper: maak er {prijs} van.", "Prijswijziging: {sku} naar {prijs}.",
             "Kun je de prijs van de {naam} aanpassen naar {prijs}?", "We verhogen {sku} naar {prijs}.",
+            # v0.5 (B318): een actie of korting is een prijswijziging, geen publiceren.
+            "Actieprijs voor de {naam}: {prijs}.", "Korting op {sku}, hij gaat naar {prijs}.", "Tijdelijke aanbiedingsprijs {sku}: {prijs}.",
         ],
         "validatie": ["Graag {sku} afprijzen naar {prijs}.", "Vanaf vandaag kost de {naam} {prijs}.", "Prijs {sku}: {prijs}, wil je dat doorvoeren?"],
     },
@@ -63,8 +65,15 @@ GEREEDSCHAP = {
             "Zet de voorraad van {sku} op {aantal}.", "Er liggen {aantal} stuks van {sku}.", "Voorraad {naam}: {aantal} stuks, pas dat aan.",
             "We hebben {aantal} keer de {naam} op voorraad.", "Corrigeer de voorraad van {sku} naar {aantal}.", "Levering binnen: {sku} staat nu op {aantal}.",
             "{sku}: voorraad moet {aantal} zijn.", "Werk de voorraad van de {naam} bij naar {aantal}.",
+            # v0.5 (B318): een aantal noemen is voorraad zetten, geen aanvullen.
+            "Van {sku} hebben we er nog {aantal}.", "In het magazijn liggen nu {aantal} exemplaren van de {naam}.",
         ],
         "validatie": ["Telling klaar: {aantal} stuks {sku} in het magazijn.", "De {naam} staat verkeerd in de winkel, het zijn er {aantal}.", "Maak van de voorraad van {sku} {aantal}."],
+    },
+    # v0.5 (B318): voorraad op nul is voorraad, ook als het product niet meer te koop is (v0.4 koos publiceren).
+    "winkel.voorraad:nul": {
+        "train": ["Niets meer in huis van {sku}, de voorraad wordt nul.", "Er is niets meer over van de {naam}: 0 stuks.", "Voorraad van {sku} naar 0, we krijgen er niets meer bij."],
+        "validatie": ["De {naam} is helemaal op, voorraad 0 graag."],
     },
     "winkel.publiceren:aan": {
         "train": [
@@ -119,6 +128,9 @@ GEREEDSCHAP = {
             "Wat moet ik aanvullen in het magazijn?", "Geef een overzicht van wat ik moet inslaan.", "Welke artikelen dreigen uitverkocht te raken?",
             "Wat moet er deze week besteld worden om voorraad te houden?", "Stel een bestelling voor bij de groothandel.", "Welke producten moet ik op tijd aanvullen?",
             "Wat is er bijna niet meer op voorraad?",
+            # v0.5 (B318): een lijst om in te kopen is aanvullen, geen publiceren.
+            "Wat zou ik volgende week moeten inkopen?", "Welke producten moet ik bij de leverancier aanvullen voordat ze op zijn?",
+            "Zet op een rij wat ik moet nabestellen.",
         ],
         "validatie": ["Van welke producten moet ik de voorraad aanvullen?", "Wat staat er op het punt uitverkocht te raken?", "Wat moet er besteld worden om niets tekort te komen?"],
     },
@@ -250,7 +262,7 @@ def bericht(systeem, vraag, antwoord, soort):
 
 # Hoe vaak elke zin met een product wordt ingevuld (train). Zo komt elk gereedschap ongeveer even vaak voor:
 # prijs en voorraad 8 zinnen x 6, publiceren 12 zinnen x 4 (v0.2: 12 per zin, dus 96 tot 123 per gereedschap).
-PER_ZIN = {"winkel.prijs": 6, "winkel.voorraad": 6, "winkel.publiceren": 4}
+PER_ZIN = {"winkel.prijs": 5, "winkel.voorraad": 5, "winkel.publiceren": 4}
 
 
 def gereedschap_voorbeelden(inst, rng, deel, per_zin):
@@ -262,6 +274,8 @@ def gereedschap_voorbeelden(inst, rng, deel, per_zin):
                 naam, sku = rng.choice(PRODUCTEN)
                 prijs = rng.choice([f"{rng.randint(3, 149)},{rng.choice(['00', '25', '49', '50', '75', '90', '95', '99'])}", str(rng.randint(5, 199))])
                 aantal = rng.choice([0, 1, 2, 4, 6, 9, 14, 20, 35, 60, 80, 150, 240])
+                if variant == "nul":
+                    aantal = 0
                 vraag = zin.format(naam=naam, sku=sku, prijs=prijs, aantal=aantal)
                 product = sku if "{sku}" in zin else naam
                 if naam_gereedschap == "winkel.prijs":
@@ -401,6 +415,67 @@ BESCHRIJVING = {
          "Zet rustig een goede kop filterkoffie met deze witte koffiefilterhouder van porselein. De houder is geschikt voor filters van maat 1x4 en past op de meeste mokken en kannen. Na gebruik spoel je hem eenvoudig om."),
         ("yogablok", "kurk, 23 x 15 x 7,5 cm, set van 2",
          "Deze set van 2 yogablokken helpt je bij lastige houdingen en bij het rekken. De blokken zijn van kurk en voelen stevig aan. Met een formaat van 23 x 15 x 7,5 cm kun je ze plat, op de zijkant of rechtop gebruiken."),
+        # v0.5 (B318): 30 extra beschrijvingen (was 40), alleen met de opgegeven kenmerken; v0.4 schreef zwakkere beschrijvingen.
+        ("bloemenvaas", "glas, 30 cm hoog, rookgrijs",
+         "Zet je verse bloemen of droogbloemen mooi neer in deze rookgrijze bloemenvaas van glas. Met een hoogte van 30 cm is hij geschikt voor een flinke bos tulpen, maar ook voor een paar losse takken op de vensterbank."),
+        ("eierdopjes", "set van 6, porselein, met lepeltjes, wit",
+         "Serveer zondagochtend je gekookte eieren in deze set van 6 witte eierdopjes van porselein. Bij elk dopje hoort een lepeltje, dus je hebt alles bij de hand. Handig voor een uitgebreid ontbijt met het hele gezin of met gasten."),
+        ("fotolijst", "hout, 13 x 18 cm, wit, staand en hangend te gebruiken",
+         "Geef een dierbare foto een vaste plek met deze witte fotolijst van hout. De lijst is geschikt voor een foto van 13 x 18 cm en kun je zowel staand als hangend gebruiken, op een kast of aan de muur."),
+        ("broodmes", "rvs, kartelrand, lemmet 20 cm, houten heft",
+         "Snijd een vers brood in mooie, gelijke sneden met dit broodmes van rvs. De kartelrand gaat moeiteloos door een harde korst en het lemmet van 20 cm is lang genoeg voor een heel brood. Het houten heft ligt prettig in de hand."),
+        ("theedoeken", "set van 4, katoen, blauw geruit",
+         "Droog je vaat snel af met deze set van 4 blauw geruite theedoeken. Ze zijn gemaakt van katoen, dat goed vocht opneemt. Met vier stuks heb je altijd een schone theedoek bij de hand terwijl de andere in de was zitten."),
+        ("spiegel", "rond, 50 cm doorsnee, zwarte metalen rand",
+         "Deze ronde spiegel met een doorsnee van 50 cm maakt een hal of badkamer meteen lichter en ruimer. De zwarte metalen rand geeft de spiegel een strak, modern randje dat mooi afsteekt tegen een lichte muur."),
+        ("voerbak", "keramiek, 2 bakjes, antislip voet, geschikt voor katten",
+         "Geef je kat eten en water naast elkaar met deze voerbak van keramiek. De voerbak heeft 2 bakjes, dus voer en drinken blijven gescheiden. Dankzij de antislip voet schuift de bak niet weg tijdens het eten. Geschikt voor katten."),
+        ("speelkleed", "foam, 120 x 180 cm, afwasbaar, dubbelzijdig",
+         "Laat je kleintje veilig spelen op dit speelkleed van foam. Het kleed meet 120 x 180 cm en is dubbelzijdig, zodat je kunt kiezen welke kant boven ligt. Gemorst? Het speelkleed is afwasbaar en snel weer schoon."),
+        ("tuinslang", "25 meter, met spuitpistool, groen",
+         "Geef je planten en moestuin water met deze groene tuinslang van 25 meter. De slang is lang genoeg om ook achter in de tuin te komen. Het spuitpistool zit er al bij, zodat je meteen aan de slag kunt."),
+        ("regenton", "kunststof, 210 liter, met kraantje",
+         "Vang regenwater op met deze regenton van kunststof en gebruik het later om de tuin te besproeien. De ton heeft een inhoud van 210 liter. Met het kraantje vul je eenvoudig een gieter, zonder dat je de ton hoeft te kantelen."),
+        ("dienblad", "bamboe, 45 x 30 cm, met handgrepen",
+         "Breng koffie, thee en iets lekkers in één keer naar tafel met dit dienblad van bamboe. Met 45 x 30 cm is er ruimte voor een paar kopjes en een schaal. De handgrepen aan de zijkant maken het dragen makkelijk."),
+        ("wasmand", "rotan, 60 liter, met deksel",
+         "Berg je vuile was netjes op in deze wasmand van rotan. Met een inhoud van 60 liter past er genoeg in voor een paar dagen. Het deksel houdt de inhoud uit het zicht, zodat de mand ook in de slaapkamer mooi staat."),
+        ("haarborstel", "beukenhout, natuurlijke haren, ovaal",
+         "Borstel je haar zacht en zorgvuldig met deze ovale haarborstel van beukenhout. De borstel heeft natuurlijke haren die zacht aanvoelen op je hoofdhuid. Door de ovale vorm en het houten handvat ligt de borstel prettig in je hand, ook bij lang haar."),
+        ("pennenset", "10 fineliners, 0,4 mm, verschillende kleuren",
+         "Schrijf, teken en markeer met deze pennenset van 10 fineliners in verschillende kleuren. De punt van 0,4 mm zorgt voor fijne, nette lijnen. Handig voor je agenda, aantekeningen of een tekening met veel kleine details."),
+        ("tafellamp", "keramische voet, linnen kap, E27-fitting, crème",
+         "Breng sfeer in je woonkamer met deze crème tafellamp. De keramische voet staat stevig op een bijzettafel of kast en de linnen kap geeft een zacht, warm licht. De lamp heeft een E27-fitting, zodat je een gewone lamp gebruikt."),
+        ("kinderbeker", "melamine, 250 ml, met handvat, set van 3",
+         "Deze set van 3 kinderbekers van melamine is gemaakt voor kleine handen. Elke beker heeft een inhoud van 250 ml en een handvat, zodat je kind hem zelf goed kan vasthouden. Handig voor thuis, bij opa en oma of onderweg."),
+        ("opbergbank", "eikenhout, 100 cm breed, met klep",
+         "Deze opbergbank van eikenhout is een zitplek en een kast in één. De bank is 100 cm breed en past mooi in een hal of aan het voeteneind van je bed. Onder de klep berg je schoenen, dekens of speelgoed op."),
+        ("ijsblokjesvorm", "siliconen, 15 vakjes, met deksel",
+         "Maak altijd genoeg ijs met deze ijsblokjesvorm van siliconen. De vorm heeft 15 vakjes, genoeg voor een paar flinke glazen limonade. Het deksel voorkomt dat de ijsblokjes de geur van ander eten in de vriezer aannemen."),
+        ("stapelstoel", "kunststof, antraciet, geschikt voor buiten, stapelbaar",
+         "Deze antraciet stapelstoel van kunststof is geschikt voor buiten en blijft mooi op een terras of balkon. Na gebruik zet je de stoelen op elkaar, want ze zijn stapelbaar. Zo nemen ze in de winter weinig ruimte in de schuur in."),
+        ("weekendtas", "canvas, 45 liter, leren handvatten, cognac",
+         "Ga een weekend weg met deze weekendtas van canvas in de kleur cognac. Met een inhoud van 45 liter past er genoeg kleding in voor een paar dagen. De leren handvatten zijn stevig en geven de tas een verzorgde uitstraling."),
+        ("bordenset", "steengoed, 6 borden, 27 cm, mat grijs",
+         "Dek de tafel met deze bordenset van steengoed. De set bevat 6 mat grijze borden met een doorsnee van 27 cm, groot genoeg voor een volle maaltijd. De rustige kleur laat je eten mooi uitkomen op elke gedekte tafel."),
+        ("hondenmand", "ovaal, 80 cm, afneembare hoes, wasbaar",
+         "Geef je hond een fijne slaapplek met deze ovale hondenmand van 80 cm. Je hond ligt er lekker opgerold in. De hoes is afneembaar en wasbaar, zodat je de mand eenvoudig fris en schoon houdt."),
+        ("oplaadkabel", "usb-c naar usb-c, 2 meter, gevlochten",
+         "Laad je telefoon of tablet op met deze gevlochten oplaadkabel van usb-c naar usb-c. De kabel is 2 meter lang, zodat je ook vanaf de bank of het bed kunt opladen. De gevlochten mantel maakt de kabel stevig."),
+        ("kerstverlichting", "200 lampjes, 15 meter, warm wit, voor binnen en buiten",
+         "Maak je boom of tuin feestelijk met deze kerstverlichting van 200 lampjes in warm wit. Het snoer is 15 meter lang en geschikt voor binnen en buiten, dus je kunt er zowel de kerstboom als de schutting mee versieren."),
+        ("spelbord", "schaken en dammen, hout, 40 x 40 cm, inclusief stukken",
+         "Speel schaken en dammen op één spelbord. Het bord is van hout en meet 40 x 40 cm, een prettige maat voor op tafel. De stukken voor beide spellen zijn inbegrepen, dus je kunt meteen een eerste partij spelen."),
+        ("vensterbankbak", "zink, 60 cm lang, met drainagegaten",
+         "Kweek kruiden of bloeiende planten in deze vensterbankbak van zink. De bak is 60 cm lang en past op de meeste vensterbanken of balkonranden. Dankzij de drainagegaten kan overtollig water weg, zodat de wortels niet te nat staan."),
+        ("bureaustoel", "verstelbare hoogte, wielen, mesh rugleuning, zwart",
+         "Werk comfortabel aan je bureau met deze zwarte bureaustoel. De hoogte is verstelbaar, zodat de stoel past bij jouw bureau. Met de wielen rijd je makkelijk heen en weer, en de mesh rugleuning laat lucht door."),
+        ("schoenenrek", "bamboe, 3 lagen, voor 9 paar",
+         "Ruim de gang op met dit schoenenrek van bamboe. Het rek heeft 3 lagen en biedt ruimte voor 9 paar schoenen. Zo staan sneakers, laarzen en sandalen netjes naast elkaar en struikel je niet meer over losse schoenen."),
+        ("thermometer", "digitaal, binnen en buiten, groot display",
+         "Zie in één oogopslag hoe warm het is met deze digitale thermometer voor binnen en buiten. Het grote display is goed leesbaar, ook van een afstand. Handig om te weten of je een jas nodig hebt voordat je naar buiten gaat."),
+        ("knutseldoos", "200 delen, papier, lijm en scharen, vanaf 5 jaar",
+         "Met deze knutseldoos van 200 delen kunnen kinderen meteen creatief aan de slag. Er zitten onder andere papier, lijm en scharen in, dus je hoeft niets los te kopen. De knutseldoos is geschikt voor kinderen vanaf 5 jaar."),
     ],
     "validatie": [
         ("slaapmasker", "zijde, verstelbaar elastiek, lichtblauw",

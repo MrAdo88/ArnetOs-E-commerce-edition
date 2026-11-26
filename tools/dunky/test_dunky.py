@@ -114,6 +114,17 @@ class Trainingsdata(unittest.TestCase):
             if r["soort"] == "route":
                 per_keuze[r["messages"][2]["content"]] = per_keuze.get(r["messages"][2]["content"], 0) + 1
         self.assertEqual(set(per_keuze.values()), {20}, per_keuze)
+        # v0.5 (B318): 70 beschrijvingen, elk 35 tot 44 woorden; voorraad op nul is voorraad met aantal 0, een
+        # actie- of kortingsprijs is winkel.prijs.
+        beschr = [r for r in train if r["soort"] == "beschrijving"]
+        self.assertEqual(len(beschr), 70)
+        self.assertTrue(all(35 <= len(r["messages"][2]["content"].split()) <= 44 for r in beschr))
+        def kies(tekst):
+            return [json.loads(r["messages"][2]["content"]) for r in train if r["soort"] == "gereedschap" and tekst in r["messages"][1]["content"]]
+        nul = kies("Voorraad van ") + kies("Niets meer in huis van ")
+        self.assertTrue(nul and all(v == {"naam": "winkel.voorraad", "invoer": {"product": v["invoer"]["product"], "aantal": 0}} for v in nul), nul)
+        actie = kies("Actieprijs voor de ") + kies("Korting op ")
+        self.assertTrue(actie and all(v["naam"] == "winkel.prijs" for v in actie), actie)
         vragen = {r["messages"][1]["content"] for r in train}
         self.assertFalse([r["messages"][1]["content"] for r in val if r["messages"][1]["content"] in vragen])
 
@@ -161,8 +172,8 @@ class Trainingsscript(unittest.TestCase):
     def test_proefstand_leest_de_gegevens_zonder_model_of_gpu(self):
         uit = subprocess.run([sys.executable, str(HIER / "train_dunky.py"), "--proef"], capture_output=True, text=True)
         self.assertEqual(uit.returncode, 0, uit.stderr)
-        self.assertIn("train: 546 voorbeelden", uit.stdout)
-        self.assertIn("validatie: 86 voorbeelden", uit.stdout)
+        self.assertIn("train: 602 voorbeelden", uit.stdout)
+        self.assertIn("validatie: 88 voorbeelden", uit.stdout)
         self.assertIn("er is niets getraind", uit.stdout)
 
     def test_script_zegt_eerlijk_dat_het_niet_op_een_gpu_is_gedraaid(self):
