@@ -52,6 +52,10 @@ class Trainingsdata(unittest.TestCase):
             woorden = t["opdracht"].split()
             woorden[len(woorden) // 2] = "xyz"
             self.assertIn(t["id"], maak.lijkt_op(" ".join(woorden) + "!", alle), t["opdracht"])
+        # Korte taak met één ander woord (B307): de tekstgelijkenis alleen zakt daar onder de drempel.
+        self.assertTrue(maak.een_woord_anders("Zet DKB.2207 offline", "zet ABC.1234 offline!"))
+        self.assertFalse(maak.een_woord_anders("Zet DKB.2207 offline", "zet ABC.1234 nu offline"))
+        self.assertFalse(maak.een_woord_anders("zet offline", "zet online"))
         kort = next(t for t in apart if t["soort"] == "gereedschap" and len(t["opdracht"].split()) <= 8)
         lek2["messages"][1]["content"] = kort["opdracht"].replace(kort["opdracht"].split()[-2], "nu", 1)
         fouten = maak.controleer_lek({"train": sets["train"] + [lek2], "validatie": sets["validatie"]})

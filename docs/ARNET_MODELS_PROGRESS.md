@@ -38,7 +38,7 @@ De rollen worden nu gevuld met **bestaande open modellen** die de gebruiker zelf
 | 3 | Elke opdracht vastleggen (doel, plan, gereedschap, rechten, uitkomst, controle), zonder geheimen of persoonsgegevens | ✅ gebouwd en getest (23-11, B270); nog niet in de echte app |
 | 4 | Metingen per vakgebied (100+ echte taken; werkt het én is het vakwerk) | 🔄 eerste stap gebouwd (23/24-11, B271): 65 zelf opgestelde taken voor e-commerce, meetfunctie, nulmeting. Open: beoordeling door de founder, uitbreiden naar 100+ echte taken, oordeel over vakwerk, andere vakgebieden |
 | 5 | Kennisbibliotheek voor feiten die veranderen (regels van platforms, advertenties, belasting) | ✅ mechanisme gebouwd en getest (24-11); startset van vier regels die als voorstel binnenkomt (B279). Niet in de echte app getest |
-| 6 | Dunky v0.1: basismodellen vergelijken, winnaar bijtrainen op gratis GPU, alleen uitbrengen als hij beter is | 🔄 v0.1 tot v0.4 getraind en in Ollama gemeten (B306). v0.4 stuurt alles goed door, maar schrijft slechtere beschrijvingen dan het basismodel. **Geen versie uitgebracht** |
+| 6 | Dunky v0.1: basismodellen vergelijken, winnaar bijtrainen op gratis GPU, alleen uitbrengen als hij beter is | 🔄 v0.1 tot v0.4 getraind en in Ollama gemeten (B306). v0.4 stuurt alles goed door, maar schrijft slechtere beschrijvingen dan het basismodel. **Geen versie uitgebracht.** Aparte testset nu 100 taken (B307) |
 | 7 | The Mule en Dark Horse | open; pas na akkoord op budget |
 
 ## Fase 0: uitkomst van de audit (kort)
@@ -555,6 +555,24 @@ is niet versoepeld.
   als v0.3; alleen hun aandeel is kleiner (meer doorsturen en "geen regel").
 - De antwoorden op set v2 zijn nu bekeken. Een volgende versie krijgt weer een nieuwe aparte set.
 
+### Aparte testset versie 3: 100 taken (B307)
+
+Met 10 taken per soort besliste één taak verschil over uitbrengen. Daarom een nieuwe aparte set van **100 taken**:
+25 beschrijvingen (ongewone producten), 25 doorsturen (5 per keuze, met lastige gevallen: een klacht met
+bestelnummer, een betaalvraag die op terugbetalen lijkt, een retour die op een klacht lijkt), 25 gereedschap
+(5 per gereedschap, ook indirect: "zet … offline", "we hebben er nog 0") en 25 regels (12 met een regel van het
+verzonnen platform Markthoek, waarvan 4 verlopen; 13 zonder regel). In `crates/arnet-core/data/metingen/e-commerce-apart.json`;
+versie 2 staat nog in git (commit 549575c6).
+
+- Geschreven door een aparte agent die de trainingsvoorbeelden, de eerdere modelantwoorden en `docs/` niet zag.
+- De lekcontrole vond eerst 8 taken die overlapten met de training (6 producten die al in de voorbeeldbeschrijvingen
+  staan, 2 bijna gelijke zinnen). Volgens de afspraak zijn de **testtaken** vervangen, niet de trainingsvoorbeelden.
+- Lekcontrole verscherpt: bij korte taken viel een kopie met één ander woord (bijv. een andere productcode) onder de
+  drempel van de tekstgelijkenis. Nu telt ook "evenveel woorden, hooguit één anders" als lek. De trainingsvoorbeelden
+  van v0.4 halen ook die strengere controle.
+- Nog steeds: de controle vergelijkt tekst, geen inhoud, en set en training zijn allebei door Claude geschreven.
+- Nog niemand heeft een model op deze set gemeten of de antwoorden gezien.
+
 ## Hardware
 
 - Computer van de founder: 16 GB geheugen, 8 GB videogeheugen. Genoeg om modellen tot ±7–8 miljard parameters
@@ -571,12 +589,13 @@ is niet versoepeld.
 
 ## Volgende stap (keuze van de founder)
 
-1. **Grotere aparte testset eerst (aanbevolen):** 10 taken per soort is te weinig; één taak verschil beslist nu over
-   uitbrengen. Een nieuwe aparte set van ±100 taken (25 per soort), weer door een agent die de training niet ziet.
-   Gratis, alleen rekentijd.
+1. **Meten op de nieuwe set (basis, v0.3, v0.4):** zegt of v0.3 of v0.4 op 100 taken de uitbrengregel haalt.
+   Claude kijkt dan alleen naar de totalen per soort en niet naar de antwoorden, zodat de set bruikbaar blijft
+   voor v0.5. Gratis, ±15 minuten rekentijd.
 2. **v0.5:** de doorstuurvoorbeelden van v0.4 houden en uitzoeken waarom beschrijvingen en gereedschap terugliepen
-   (de oorzaak is niet vastgesteld; een mogelijkheid is het kleinere aandeel beschrijvingen). Meten op de gewone set en op de nieuwe set uit 1.
+   (de oorzaak is niet vastgesteld; een mogelijkheid is het kleinere aandeel beschrijvingen). Meten op de gewone set
+   en op set versie 3.
 3. Als een versie de regel haalt: het GGUF-bestand ergens neerzetten om te downloaden en Dunky aan de modelcatalogus
    toevoegen (release; apart akkoord).
 4. Echte opdrachten (Leerbank, met toestemming) als trainings- en meetvoorbeelden; een oordeel over taal en vakwerk
-   in de meting (de vaste regels vangen rare woorden niet).
+   in de meting (de vaste regels vangen rare woorden en verzonnen eigenschappen niet).
