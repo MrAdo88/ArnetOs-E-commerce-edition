@@ -330,15 +330,15 @@ pub const TOOLS: [Tool; 95] = [
         id: "winkel.prijs",
         category: "winkel",
         op: "schrijven",
-        description: "De prijs van een product aanpassen in Shopify (standaard) of op bol.com (\"winkel\": \"bol\") of in WooCommerce (\"winkel\": \"woo\"). Gaat zelf door als de gebruiker dit als routine heeft toegestaan, anders wacht het op goedkeuring. Product = naam, SKU of variant-ID (Shopify) of EAN/referentie/aanbiedings-ID (bol.com) of naam/SKU (WooCommerce)",
-        input: r#"{"product": "HOES-1", "prijs": "26,95", "winkel": "shopify|bol|woo"}"#,
+        description: "De prijs van een product aanpassen in Shopify (standaard) of op bol.com (\"winkel\": \"bol\") of in WooCommerce (\"winkel\": \"woo\") of op Amazon (\"winkel\": \"amazon\"). Gaat zelf door als de gebruiker dit als routine heeft toegestaan, anders wacht het op goedkeuring. Product = naam, SKU of variant-ID (Shopify) of EAN/referentie/aanbiedings-ID (bol.com) of naam/SKU (WooCommerce)",
+        input: r#"{"product": "HOES-1", "prijs": "26,95", "winkel": "shopify|bol|woo|amazon"}"#,
     },
     Tool {
         id: "winkel.voorraad",
         category: "winkel",
         op: "schrijven",
-        description: "De voorraad van een product op een nieuw aantal zetten in Shopify (standaard) of op bol.com (\"winkel\": \"bol\") of in WooCommerce (\"winkel\": \"woo\"). Routine binnen de grenzen van de gebruiker, anders goedkeuring",
-        input: r#"{"product": "HOES-1", "aantal": 8, "winkel": "shopify|bol|woo"}"#,
+        description: "De voorraad van een product op een nieuw aantal zetten in Shopify (standaard) of op bol.com (\"winkel\": \"bol\") of in WooCommerce (\"winkel\": \"woo\") of op Amazon (\"winkel\": \"amazon\", eigen verzending). Routine binnen de grenzen van de gebruiker, anders goedkeuring",
+        input: r#"{"product": "HOES-1", "aantal": 8, "winkel": "shopify|bol|woo|amazon"}"#,
     },
     Tool {
         id: "winkel.publiceren",
@@ -2796,7 +2796,17 @@ fn run_tool_inner(conn: &Connection, paths: &Paths, settings: &Settings, endpoin
             let product = input["product"].as_str().map(str::to_string).or_else(|| input["product"].as_i64().map(|n| n.to_string())).unwrap_or_default();
             let bol = input["winkel"].as_str().is_some_and(|w| w.to_lowercase().contains("bol"));
             let woo = input["winkel"].as_str().is_some_and(|w| w.to_lowercase().contains("woo"));
+            let amazon = input["winkel"].as_str().is_some_and(|w| w.to_lowercase().contains("amazon"));
             let r = match name {
+                "winkel.prijs" if amazon => {
+                    let price = input["prijs"].as_str().map(str::to_string).or_else(|| input["prijs"].as_f64().map(|f| format!("{f:.2}"))).unwrap_or_default();
+                    crate::amazon::propose_price(conn, paths, &item.agent_id, &product, &price)?
+                }
+                "winkel.voorraad" if amazon => {
+                    let n = input["aantal"].as_i64().or_else(|| input["aantal"].as_str().and_then(|t| t.trim().parse().ok())).ok_or("Aantal ontbreekt")?;
+                    crate::amazon::propose_stock(conn, paths, &item.agent_id, &product, n)?
+                }
+                "winkel.publiceren" if amazon => return Err("Publiceren op Amazon kan ARNET niet; alleen prijs en voorraad".into()),
                 "winkel.prijs" if woo => {
                     let price = input["prijs"].as_str().map(str::to_string).or_else(|| input["prijs"].as_f64().map(|f| format!("{f:.2}"))).unwrap_or_default();
                     crate::woo::propose_price(conn, paths, &item.agent_id, &product, &price)?

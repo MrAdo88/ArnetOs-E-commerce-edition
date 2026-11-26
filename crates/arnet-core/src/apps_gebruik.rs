@@ -246,6 +246,8 @@ pub fn performer(settings: &Settings, endpoints: &Endpoints, app: &str) -> Resul
         "bol" => Box::new(crate::bol::client()?),
         // B207: prijs, voorraad en publiceren in WooCommerce (REST API v3), na goedkeuring of als routine.
         "woo" => Box::new(crate::woo::client()?),
+        // B307: prijs en voorraad op Amazon (SP-API), met voorcontrole door Amazon, na goedkeuring of als routine.
+        "amazon" => Box::new(crate::amazon::client()?),
         other => return Err(format!("Onbekende app: {other}")),
     })
 }
