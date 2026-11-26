@@ -628,6 +628,27 @@ vond dat de meting niet schoon is:
 
 Beide sets en alle voorbeelden zijn door Claude geschreven, en de regels meten geen taalkwaliteit.
 
+### Meting schoongemaakt: aparte testset versie 4 (B324)
+
+De lekcontrole kijkt nu ook naar producten in taken in vrije tekst ("Kun je een tekst schrijven voor deze
+hondenmand?"), ook in samenstellingen ("puzzel" in "legpuzzel"). Ze vond 7 besmette beschrijvingstaken. Die en 4
+gereedschapstaken die in docs stonden of op nieuwe v0.5-zinnen leken, zijn vervangen door een nieuwe aparte agent
+(set versie 4). Opnieuw gemeten, alleen de totalen:
+
+| Aparte testset v4 (100) | Basis | v0.3 | v0.4 | v0.5 |
+|---|---|---|---|---|
+| Beschrijving (25): uitgevoerd / kwaliteit | 20 / 0,80 | 24 / 0,86 | 23 / **0,75** | 24 / 0,87 |
+| Doorsturen (25) | 18 | **17** | 24 | 24 |
+| Gereedschap (25) | 5 | 22 | 20 | 22 |
+| Regels (25) | 11 | 25 | 22 | 24 |
+| **Alles** | **54** | **88** | **89** | **94** |
+
+Verslag: `docs/metingen/e-commerce-apart-v4-basis-v0.3-v0.4-v0.5-ollama-20261126.md`.
+
+**Uitkomst:** v0.5 haalt de uitbrengregel ook op de schone set (en op de gewone set, B318). Wat blijft staan: een deel
+van de voorbeeldbeschrijvingen van v0.5 belooft dingen die niet gegeven zijn, en de meetregels vangen dat maar deels;
+de kortingsfout (g21) zit er nog in; beide sets zijn door Claude geschreven. Nog niet uitgebracht.
+
 ## Hardware
 
 - Computer van de founder: 16 GB geheugen, 8 GB videogeheugen. Genoeg om modellen tot ±7–8 miljard parameters
@@ -644,12 +665,9 @@ Beide sets en alle voorbeelden zijn door Claude geschreven, en de regels meten g
 
 ## Volgende stap (keuze van de founder)
 
-1. **Meting schoonmaken (aanbevolen, goedkoop):** de lekcontrole leert ook productnamen uit taken in vrije tekst
-   herkennen (met een test); de 6 besmette beschrijvingstaken van set v3 worden vervangen door een aparte agent
-   (set versie 4); voorbeeldzinnen uit de set gaan uit docs en tests. Daarna basis, v0.3, v0.4 en v0.5 opnieuw meten,
-   alleen totalen. Geen nieuwe training nodig, ongeveer een uur.
-2. **v0.6:** de beschrijvingen zonder verzonnen beloften, extra zinnen voor kortingsprijzen; opnieuw trainen
-   (±1,5 uur) en meten op de schone set.
-3. Pas als een versie de regel op een schone meting haalt: uitbrengen (GGUF downloadbaar, catalogus; apart akkoord).
-4. Echte opdrachten (Leerbank, met toestemming) als trainings- en meetvoorbeelden; een oordeel over taal en vakwerk
+1. **v0.6 (aanbevolen vóór uitbrengen):** de voorbeeldbeschrijvingen zonder verzonnen beloften, met een controle die
+   dat test, en extra zinnen voor kortingsprijzen; opnieuw trainen (±1,5 uur) en meten op de gewone set en set v4.
+2. **Of v0.5 uitbrengen (apart akkoord):** het GGUF-bestand (1,6 GB) gratis downloadbaar maken en Dunky aan de
+   modelcatalogus toevoegen. Hij haalt de regel, maar leerde van voorbeelden met een paar verzonnen beloften.
+3. Echte opdrachten (Leerbank, met toestemming) als trainings- en meetvoorbeelden; een oordeel over taal en vakwerk
    in de meting.

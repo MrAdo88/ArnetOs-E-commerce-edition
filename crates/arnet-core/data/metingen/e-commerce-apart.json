@@ -1,7 +1,7 @@
 {
   "vakgebied": "e-commerce-apart",
   "versie": 4,
-  "herkomst": "Opgesteld op 26-11-2026 door een aparte Claude-agent die de trainingsvoorbeelden niet heeft gezien (versie 3: 100 taken), ter vervanging van versie 2, die al is ingezien; in versie 4 (B319) zijn 11 taken vervangen door een nieuwe aparte agent: 7 beschrijvingen over producten die ook in de training stonden en 4 gereedschapstaken die in docs stonden of op nieuwe trainingszinnen leken; alleen te gebruiken voor de eindbeslissing over het uitbrengen van een bijgetraind model en nooit om trainingsvoorbeelden op af te stemmen; nog niet beoordeeld door de founder en geen echte klanttaken, en het winkelplatform Markthoek en zijn regels in de regeltaken zijn verzonnen.",
+  "herkomst": "Opgesteld op 26-11-2026 door een aparte Claude-agent die de trainingsvoorbeelden niet heeft gezien (versie 3: 100 taken), ter vervanging van versie 2, die al is ingezien; in versie 4 (B324) zijn 11 taken vervangen door een nieuwe aparte agent: 7 beschrijvingen over producten die ook in de training stonden en 4 gereedschapstaken die in docs stonden of op nieuwe trainingszinnen leken; alleen te gebruiken voor de eindbeslissing over het uitbrengen van een bijgetraind model en nooit om trainingsvoorbeelden op af te stemmen; nog niet beoordeeld door de founder en geen echte klanttaken, en het winkelplatform Markthoek en zijn regels in de regeltaken zijn verzonnen.",
   "taken": [
     {
       "id": "z001",

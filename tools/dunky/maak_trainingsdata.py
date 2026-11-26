@@ -549,7 +549,7 @@ def lijkt_op(vraag, taken):
 
 
 def zelfde_product(product, opdracht):
-    """Gaat deze meettaak over hetzelfde soort product? (B319) Kijkt naar het laatste woord van de productnaam
+    """Gaat deze meettaak over hetzelfde soort product? (B324) Kijkt naar het laatste woord van de productnaam
     (het zelfstandig naamwoord: "houten speelgoedtrein" -> "speelgoedtrein") en zoekt dat in de hele opdracht, ook
     als die in vrije tekst staat ("Kun je een tekst schrijven voor deze hondenmand?"). Ook samenstellingen tellen:
     "puzzel" in "legpuzzel", en een gedeeld begin van 7+ letters met een kort verschil ("knutseldoos" en
@@ -611,7 +611,7 @@ def controleer_lek(sets):
                 product = vraag.split(".")[0].replace("product:", "").strip()
                 if product in meting_producten:
                     fouten.append(f"{deel}: product uit de meting in een beschrijving: {product}")
-                # Ook taken in vrije tekst (B319): de vorige controle zag alleen "Product: X." en miste zo 7 taken.
+                # Ook taken in vrije tekst (B324): de vorige controle zag alleen "Product: X." en miste zo 7 taken.
                 for t in meting:
                     if t["soort"] == "beschrijving" and zelfde_product(product, t["opdracht"]):
                         fouten.append(f"{deel}: product uit de meting in een beschrijving: {product} (taak {t['id']})")

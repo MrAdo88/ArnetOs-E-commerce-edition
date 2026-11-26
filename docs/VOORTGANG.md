@@ -222,6 +222,9 @@ qwen2.5:7b (anders gestelde vraag: 66). Rapport met logboek per vraag: `reports/
 - Dunky v0.5 (B318): meer beschrijvingen en scherpere gereedschapsvoorbeelden. Gewone set 44 → 75 van 77, aparte
   set v3 53 → 94 van 100. Niet uitgebracht: de review vond 6 beschrijvingstaken van set v3 met producten uit de
   training (lekcontrole miste vrije tekst) en verzonnen beloften in nieuwe voorbeelden. Eerst de meting schoonmaken.
+- Meting schoongemaakt (B324): lekcontrole ziet nu ook producten in vrije tekst; aparte testset versie 4 (11 taken
+  vervangen door een aparte agent). Basis 54, v0.3 88, v0.4 89, v0.5 94 van 100: v0.5 haalt de regel ook op de schone
+  set. Nog niet uitgebracht (apart akkoord).
 
 ## Universal Agent Workspace: sessies (B263) (23-11)
 
