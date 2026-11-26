@@ -872,6 +872,13 @@ jobs:
             al typen terwijl ARIA antwoordt, en daarna staat de cursor weer in het veld. Getest met de automatische
             tests; niet door een mens op Windows, Mac of Linux.
 
+            v0.24.42: ARIA onthoudt wat ze voor je deed (zoeken, openen, weer, bestanden) met de echte uitkomst in
+            het gesprek, zodat een vervolgvraag ("wat staat er in de eerste link?") werkt. Computertoegang: een agent
+            kan nu een klus in meerdere stappen doen (website openen, kijken, bedienen), met een eigen goedkeuring per
+            stap. Na een aanvalstest zijn zes zwakke plekken gedicht (onder meer git-instellingen in een project en
+            lange goedkeuringsteksten die iets konden verbergen). De tests van de computertoegang slagen nu ook op
+            Windows en macOS. Getest met de automatische tests; niet door een mens in de hele app op Windows, Mac of Linux.
+
             **Let op:** de app is nog niet ondertekend. Windows toont "Onbekende uitgever"
             (kies *Meer info* → *Toch uitvoeren*); macOS zegt "onbekende ontwikkelaar"
             (klik met rechts op de app → *Open*). Linux: `.deb` (Ubuntu/Debian) of `.AppImage`.
