@@ -28,7 +28,8 @@ async function openSessions() {
     fireEvent.change(main.getByLabelText(/^Bericht aan/), { target: { value: text } });
     fireEvent.click(main.getByRole("button", { name: "Bericht versturen" }));
     await waitFor(() => expect(main.getAllByText(text).some((e) => e.closest(".chat-msg"))).toBe(true));
-    await waitFor(() => expect((main.getByLabelText(/^Bericht aan/) as HTMLTextAreaElement).disabled).toBe(false));
+    // Het antwoord is klaar als de stopknop weg is (het invoerveld blijft sinds B308 altijd bruikbaar).
+    await waitFor(() => expect(main.queryByRole("button", { name: "Antwoord stoppen" })).toBeNull());
   };
   return { backend, side, main, say };
 }

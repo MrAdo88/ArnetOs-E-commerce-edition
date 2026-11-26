@@ -673,6 +673,35 @@ export function Chat({
       if (next) setTimeout(() => void sendRef.current(next.text, next.voice), 0);
     }
   };
+  // B308: direct door kunnen typen. Het invoerveld blijft bruikbaar terwijl ARIA antwoordt (versturen wacht
+  // tot het antwoord klaar is; wat je typt blijft staan), krijgt na het antwoord de cursor terug, en een
+  // letter die je typt terwijl nergens anders een invoerveld actief is, komt meteen in dit veld.
+  const inputRef = useRef<HTMLTextAreaElement>(null);
+  const hadFocus = useRef(false);
+  useEffect(() => {
+    if (pending) {
+      hadFocus.current = document.activeElement === inputRef.current;
+    } else if (hadFocus.current) {
+      hadFocus.current = false;
+      inputRef.current?.focus();
+    }
+  }, [pending]);
+  useEffect(() => {
+    if (compact) return;
+    const onKey = (e: KeyboardEvent) => {
+      const el = inputRef.current;
+      // Alleen gewone tekens; spatie niet (die drukt een knop in die de cursor heeft).
+      if (!el || e.defaultPrevented || e.ctrlKey || e.metaKey || e.altKey || e.key.length !== 1 || e.key === " ") return;
+      // Niet zichtbaar (ander tabblad, ingeklapte kolom): niets doen.
+      if (typeof el.checkVisibility === "function" && !el.checkVisibility()) return;
+      const a = document.activeElement as HTMLElement | null;
+      // Typt de gebruiker al ergens anders (zoekbalk, formulier, ander gesprek) of staat er een venster open: met rust laten.
+      if (a && a !== document.body && (a.isContentEditable || ["INPUT", "TEXTAREA", "SELECT"].includes(a.tagName) || a.closest("[role=dialog], [aria-modal=true]"))) return;
+      el.focus();
+    };
+    window.addEventListener("keydown", onKey);
+    return () => window.removeEventListener("keydown", onKey);
+  }, [compact]);
   const sendRef = useRef(send);
   sendRef.current = send;
 
@@ -1245,11 +1274,11 @@ export function Chat({
         )}
         <textarea
           id={rail ? "rail-chat-input" : undefined}
+          ref={inputRef}
           rows={compact || rail ? 1 : 2}
           value={text}
           placeholder={`Bericht aan ${name}…`}
           aria-label={`Bericht aan ${name}`}
-          disabled={!!pending}
           onChange={(e) => setText(e.target.value)}
           onKeyDown={(e) => {
             if (e.key === "Enter" && !e.shiftKey) {
