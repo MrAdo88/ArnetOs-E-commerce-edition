@@ -38,7 +38,7 @@ De rollen worden nu gevuld met **bestaande open modellen** die de gebruiker zelf
 | 3 | Elke opdracht vastleggen (doel, plan, gereedschap, rechten, uitkomst, controle), zonder geheimen of persoonsgegevens | ✅ gebouwd en getest (23-11, B270); nog niet in de echte app |
 | 4 | Metingen per vakgebied (100+ echte taken; werkt het én is het vakwerk) | 🔄 eerste stap gebouwd (23/24-11, B271): 65 zelf opgestelde taken voor e-commerce, meetfunctie, nulmeting. Open: beoordeling door de founder, uitbreiden naar 100+ echte taken, oordeel over vakwerk, andere vakgebieden |
 | 5 | Kennisbibliotheek voor feiten die veranderen (regels van platforms, advertenties, belasting) | ✅ mechanisme gebouwd en getest (24-11); startset van vier regels die als voorstel binnenkomt (B279). Niet in de echte app getest |
-| 6 | Dunky v0.1: basismodellen vergelijken, winnaar bijtrainen op gratis GPU, alleen uitbrengen als hij beter is | 🔄 v0.1 tot v0.4 getraind en in Ollama gemeten (B306). v0.4 stuurt alles goed door, maar schrijft slechtere beschrijvingen dan het basismodel. **Geen versie uitgebracht.** Ook op de nieuwe aparte testset van 100 taken haalt geen versie de regel (B312) |
+| 6 | Dunky v0.1: basismodellen vergelijken, winnaar bijtrainen op gratis GPU, alleen uitbrengen als hij beter is | 🔄 v0.1 tot v0.4 getraind en in Ollama gemeten (B306). v0.4 stuurt alles goed door, maar schrijft slechtere beschrijvingen dan het basismodel. **Geen versie uitgebracht.** Ook op de nieuwe aparte testset van 100 taken haalt geen versie de regel (B317) |
 | 7 | The Mule en Dark Horse | open; pas na akkoord op budget |
 
 ## Fase 0: uitkomst van de audit (kort)
@@ -555,7 +555,7 @@ is niet versoepeld.
   als v0.3; alleen hun aandeel is kleiner (meer doorsturen en "geen regel").
 - De antwoorden op set v2 zijn nu bekeken. Een volgende versie krijgt weer een nieuwe aparte set.
 
-### Aparte testset versie 3: 100 taken (B311)
+### Aparte testset versie 3: 100 taken (B316)
 
 Met 10 taken per soort besliste één taak verschil over uitbrengen. Daarom een nieuwe aparte set van **100 taken**:
 25 beschrijvingen (ongewone producten), 25 doorsturen (5 per keuze, met lastige gevallen: een klacht met
@@ -571,9 +571,9 @@ versie 2 staat nog in git (commit 549575c6).
   drempel van de tekstgelijkenis. Nu telt ook "evenveel woorden, hooguit één anders" als lek. De trainingsvoorbeelden
   van v0.4 halen ook die strengere controle.
 - Nog steeds: de controle vergelijkt tekst, geen inhoud, en set en training zijn allebei door Claude geschreven.
-- Gemeten in B312 (alleen de totalen bekeken, de antwoorden niet).
+- Gemeten in B317 (alleen de totalen bekeken, de antwoorden niet).
 
-### Basis, v0.3 en v0.4 op set versie 3 (B312)
+### Basis, v0.3 en v0.4 op set versie 3 (B317)
 
 | Aparte testset v3 (100) | Basis | v0.3 | v0.4 |
 |---|---|---|---|

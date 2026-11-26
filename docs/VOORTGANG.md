@@ -17,6 +17,23 @@ Legenda: ✅ klaar · 🔄 bezig · ⏳ nog niet gestart · ⛔ geblokkeerd
 | 10 | Growth Commander (zichtbaarheid en groei) | 🔄 10.1 MVP, adviseursstand ✅ (`docs/GROWTH-COMMANDER.md`) · 10.2 content en plaatsen (YouTube) ✅ code, echte plaatsing wacht op Google Cloud-project · 10.3 meten (GA4, Search Console) en Meta pauzeren met stop-loss ✅ code, echte koppeling wacht op sleutels · 10.4 experimenten, trendradar, geplande analyses en Adviseur/Geassisteerd/Autopilot ✅ code, autopilot-upload wacht op YouTube-koppeling · 10.5 TikTok en Pinterest plaatsen, groeigeheugen, playbooks ✅ code (echte plaatsing wacht op de apps van de founder; Google Ads uitgesteld) |
 
 
+## ARIA onthoudt opdrachten in het gesprek, fase 1 (B311) (26-11)
+
+- Wat ARIA in het scherm deed (zoeken op internet, pagina lezen, weer, nieuws, bestanden zoeken) staat nu met de
+  echte uitkomst in het gesprek; een vervolgvraag krijgt die uitkomst mee naar de AI, en na herladen staat de
+  opdracht er nog.
+- Getest in de kern (met een nagebootste AI-server) en in de interface (Vitest, demo-backend). Niet getest met het
+  echte GPT-4.1 en niet in de geïnstalleerde app. Fase 2 en 3 wachten op akkoord.
+- Taak voor de founder: in de app "zoek op internet naar racefietsen" typen en daarna "welke site stond als eerste?".
+  ARIA kent van de treffers de titel, een stukje tekst en het adres, niet de hele pagina.
+
+## Computertoegang fase 10: getest op Windows en macOS (B311) (26-11)
+
+- De tests van de computertoegang draaien nu ook op een Windows- en een Mac-machine van GitHub, niet alleen op Linux:
+  40 tests (mappen, opdrachten, programma's openen, websites, bedienen, goedkeuringen) slagen op Linux en macOS,
+  35 op Windows (vijf tests kunnen daar niet draaien omdat hun nep-programma alleen op Linux en macOS bestaat).
+- Daarnaast de echte proef: ARNET typt en klikt in Kladblok (Windows) en Teksteditor (macOS) en maakt een beeld van het venster.
+- Niet getest: de hele app door een mens op een eigen Windows-pc of Mac, en niet met een echt AI-model.
 
 ## Computertoegang fase 9: aanvalstest (B310) (26-11)
 
@@ -183,9 +200,9 @@ qwen2.5:7b (anders gestelde vraag: 66). Rapport met logboek per vraag: `reports/
 - Dunky v0.4 en aparte testset versie 2 (B306): meer doorstuurvoorbeelden. Doorsturen nu op beide sets foutloos
   (gewone set 15/15, aparte set 10/10), maar beschrijvingen slechter dan het basismodel (kwaliteit 0,80 tegen 0,89 en
   0,75 tegen 0,85). Gewone set 44 → 70, aparte set 21 → 39 van 40. Niet uitgebracht.
-- Aparte testset versie 3 (B311): 100 taken (25 per soort), door een aparte agent; lekcontrole verscherpt voor korte
+- Aparte testset versie 3 (B316): 100 taken (25 per soort), door een aparte agent; lekcontrole verscherpt voor korte
   taken.
-- Basis, v0.3 en v0.4 op set versie 3 (B312): 53, 90 en 91 van 100. v0.3 is bij doorsturen één taak slechter dan het
+- Basis, v0.3 en v0.4 op set versie 3 (B317): 53, 90 en 91 van 100. v0.3 is bij doorsturen één taak slechter dan het
   basismodel, v0.4 schrijft zwakkere beschrijvingen. Geen van beide uitgebracht.
 
 ## Universal Agent Workspace: sessies (B263) (23-11)

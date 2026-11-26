@@ -874,6 +874,11 @@ export interface Backend {
   ): Promise<AssistantView>;
   /** Een lopend antwoord stoppen (B263); `turn` is het beurtnummer dat met `assistantAsk` meeging. */
   assistantStop(turn: number): Promise<void>;
+  /**
+   * B311: een opdracht die ARIA in het scherm uitvoerde, met de uitkomst, in het gesprek bewaren (de AI krijgt
+   * die mee bij een vervolgvraag). `command` = `null` als de AI de opdracht zelf aanvroeg. `null` als gesprek = nieuw gesprek.
+   */
+  assistantRecordAction(agent: string, conversationId: number | null, command: string | null, outcome: string): Promise<AssistantView>;
   /** Eigen AI-model voor één sessie (B263); `provider` leeg = weer het model van de agent. */
   assistantSetModel(id: number, provider: string, model: string): Promise<AssistantConversation>;
   /** Bijlage klaarzetten (B263): de kern leest de tekst (tekst, PDF, Word, Excel, CSV); `data` is base64. */
@@ -1521,6 +1526,7 @@ export const tauriBackend: Backend = {
     return invoke("assistant_ask", { agent, conversationId, text, attachments: attachments ?? [], turn: turn ?? null, onText: channel, onStage: stages });
   },
   assistantStop: (turn) => invoke("assistant_stop", { turn }),
+  assistantRecordAction: (agent, conversationId, command, outcome) => invoke("assistant_record_action", { agent, conversationId, command, outcome }),
   assistantSetModel: (id, provider, model) => invoke("assistant_set_model", { id, provider, model }),
   assistantAttach: (name, data) => invoke("assistant_attach", { name, data }),
   assistantConversations: (agent) => invoke("assistant_conversations", { agent: agent ?? null }),

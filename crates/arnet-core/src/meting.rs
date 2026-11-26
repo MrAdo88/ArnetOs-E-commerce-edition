@@ -112,7 +112,7 @@ pub fn e_commerce() -> Set {
     serde_json::from_str(include_str!("../data/metingen/e-commerce.json")).expect("data/metingen/e-commerce.json is geldig (test controleert dit)")
 }
 
-/// De aparte testset voor e-commerce (B304; sinds B311 versie 3 met 100 taken): opgesteld door een aparte agent die de trainingsvoorbeelden niet
+/// De aparte testset voor e-commerce (B304; sinds B316 versie 3 met 100 taken): opgesteld door een aparte agent die de trainingsvoorbeelden niet
 /// zag, en alleen gebruikt bij de eindbeslissing over het uitbrengen van een bijgetraind model. Nooit om
 /// trainingsvoorbeelden op af te stemmen.
 pub fn e_commerce_apart() -> Set {
@@ -370,7 +370,7 @@ mod tests {
     fn aparte_testset_is_geldig_en_overlapt_niet_met_de_gewone_set() {
         let apart = e_commerce_apart();
         controleer(&apart).unwrap();
-        // Versie 3 (B311): versies 1 en 2 zijn bekeken en vervangen; per ongeluk terugzetten moet opvallen.
+        // Versie 3 (B316): versies 1 en 2 zijn bekeken en vervangen; per ongeluk terugzetten moet opvallen.
         assert_eq!((apart.vakgebied.as_str(), apart.taken.len(), apart.versie), ("e-commerce-apart", 100, 3));
         for s in SOORTEN {
             assert!(apart.taken.iter().any(|t| t.soort == s), "{s} ontbreekt");
