@@ -1,7 +1,8 @@
 # Dunky v0.1: voorbereiding van het bijtrainen
 
 **Stand (26-11-2026): Dunky v0.1 tot v0.5 zijn getraind (op de processor) en in Ollama gemeten. Niet uitgebracht. v0.5 haalt
-de uitbrengregel, ook op de schoongemaakte aparte testset versie 4 (B318, B324); uitbrengen vraagt apart akkoord.** Uitkomst en
+de uitbrengregel op de cijfers, ook op aparte testset versie 4 (B318, B324); doorsturen is daar niet hard bewezen.
+Uitbrengen vraagt apart akkoord.** Uitkomst en
 uitleg: `docs/ARNET_MODELS_PROGRESS.md` (fase 6) en `docs/metingen/e-commerce-v4-dunky-v0.1-20261125.md`. De adapter
 staat in `modellen/dunky-v0.1-adapter/`; het trainingsverslag met controlegetallen in `trainingsverslag-v0.1.json`. De GPU-stand van
 het script (QLoRA) is **nog nooit op een GPU gedraaid**.

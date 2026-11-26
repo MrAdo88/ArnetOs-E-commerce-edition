@@ -628,7 +628,7 @@ vond dat de meting niet schoon is:
 
 Beide sets en alle voorbeelden zijn door Claude geschreven, en de regels meten geen taalkwaliteit.
 
-### Meting schoongemaakt: aparte testset versie 4 (B324)
+### Aparte testset versie 4 (B324)
 
 De lekcontrole kijkt nu ook naar producten in taken in vrije tekst ("Kun je een tekst schrijven voor deze
 hondenmand?"), ook in samenstellingen ("puzzel" in "legpuzzel"). Ze vond 7 besmette beschrijvingstaken. Die en 4
@@ -645,7 +645,9 @@ gereedschapstaken die in docs stonden of op nieuwe v0.5-zinnen leken, zijn verva
 
 Verslag: `docs/metingen/e-commerce-apart-v4-basis-v0.3-v0.4-v0.5-ollama-20261126.md`.
 
-**Uitkomst:** v0.5 haalt de uitbrengregel ook op de schone set (en op de gewone set, B318). Wat blijft staan: een deel
+**Uitkomst:** v0.5 haalt de uitbrengregel ook op set v4 (en op de gewone set, B318), maar niet overtuigend bij doorsturen.
+**Niet helemaal schoon (tweede review, B324):** de lekcontrole vergelijkt alleen tekst. Een mens ziet nog: 7 van de 25 doorstuurtaken lijken inhoudelijk op doorstuurzinnen die sinds v0.4 in de training staan (bijv. een onbeleefde medewerker aan de telefoon, betalen met Apple Pay, een herinnering terwijl al betaald is); 3 gereedschapstaken lijken op trainingssjablonen (waaronder één vervanger, voorraad naar nul); en een reisschaakbord tegenover het spelbord (schaken en dammen) uit de training. Het verschil bij doorsturen (24 tegen 18) is daardoor niet hard: v0.3, zonder die zinnen, haalt 17. Het verschil bij gereedschap (22 tegen 5) en regels (24 tegen 11) is groot genoeg om dit te overleven.
+ Wat blijft staan: een deel
 van de voorbeeldbeschrijvingen van v0.5 belooft dingen die niet gegeven zijn, en de meetregels vangen dat maar deels;
 de kortingsfout (g21) zit er nog in; beide sets zijn door Claude geschreven. Nog niet uitgebracht.
 
@@ -668,6 +670,10 @@ de kortingsfout (g21) zit er nog in; beide sets zijn door Claude geschreven. Nog
 1. **v0.6 (aanbevolen vóór uitbrengen):** de voorbeeldbeschrijvingen zonder verzonnen beloften, met een controle die
    dat test, en extra zinnen voor kortingsprijzen; opnieuw trainen (±1,5 uur) en meten op de gewone set en set v4.
 2. **Of v0.5 uitbrengen (apart akkoord):** het GGUF-bestand (1,6 GB) gratis downloadbaar maken en Dunky aan de
-   modelcatalogus toevoegen. Hij haalt de regel, maar leerde van voorbeelden met een paar verzonnen beloften.
-3. Echte opdrachten (Leerbank, met toestemming) als trainings- en meetvoorbeelden; een oordeel over taal en vakwerk
+   modelcatalogus toevoegen. Hij haalt de regel op de cijfers, maar leerde van voorbeelden met een paar verzonnen
+   beloften, en het doorsturen is in de aparte set niet hard bewezen.
+3. **Doorstuurtaken beter scheiden:** de 7 doorstuurtaken die op trainingszinnen lijken vervangen door taken die
+   bewust anders zijn (andere onderwerpen per keuze), en de lekcontrole ook samenstellingen andersom laten zien
+   ("bord" in "spelbord"). Kanttekening: doorsturen kent maar 5 keuzes, dus gewone klantzinnen lijken snel op elkaar.
+4. Echte opdrachten (Leerbank, met toestemming) als trainings- en meetvoorbeelden; een oordeel over taal en vakwerk
    in de meting.
