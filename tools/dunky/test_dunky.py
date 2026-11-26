@@ -77,6 +77,13 @@ class Trainingsdata(unittest.TestCase):
         # Elke voorbeeldbeschrijving noemt alle kenmerken (B326), ook verbogen ("geel" als "gele").
         self.assertEqual(maak.ontbrekende_kenmerken("geel, maat 104, ovaal", "Een gele, ovale jas in maat 104."), [])
         self.assertEqual(maak.ontbrekende_kenmerken("geel, maat 104, capuchon", "Een gele jas in maat 110."), ["maat 104", "capuchon"])
+        # Grensgevallen uit de review: een woord dat alleen zo begint telt niet ("hout" in "houdt", "staal" in "staat").
+        for kenmerk, tekst in [("hout", "Dit houdt het netjes."), ("roestvrij staal", "Het staat mooi."), ("zijde", "Het zijn er twee."),
+                               ("geel", "Snel geleverd."), ("messing kop", "Een kop koffie."), ("30 cm hoog", "Wel 30 cm breed.")]:
+            self.assertEqual(maak.ontbrekende_kenmerken(kenmerk, tekst), [kenmerk], kenmerk)
+        self.assertEqual(maak.ontbrekende_kenmerken("houten heft, verstelbare hoogte, katoen", "Het heft is van hout, de hoogte is verstelbaar, katoenen stof."), [])
+        # Een telwoord telt alleen als los woord in de kenmerken ("acht" zit niet in "zachte").
+        self.assertEqual(maak.beloften("set van 4, zachte haren", "Met acht stuks."), ["acht"])
         weg = json.loads(json.dumps(next(r for r in sets["train"] if r["soort"] == "beschrijving")))
         weg["messages"][1]["content"] = weg["messages"][1]["content"].rstrip(".") + ", fluorescerend."
         fouten = maak.controleer_lek({"train": sets["train"] + [weg], "validatie": sets["validatie"]})

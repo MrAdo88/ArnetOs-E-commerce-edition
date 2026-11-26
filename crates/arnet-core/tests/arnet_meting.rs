@@ -9,7 +9,7 @@
 //! Optioneel `ARNET_METING_NACONTROLE=1` (antwoorden gaan eerst door de vaste nacontrole, zoals in de app),
 //! `ARNET_METING_SET=apart` (de aparte testset), `ARNET_METING_SOORT` (alleen die soort taak, bijv. `regel`), `ARNET_LIVE_OLLAMA_URL` (standaard http://127.0.0.1:11434) en `ARNET_METING_RAPPORT`
 //! (bestand waar de tabellen en alle antwoorden in komen). Sinds B326 wordt elk model `ARNET_METING_HERHALINGEN`
-//! keer gemeten (standaard 3; gemiddelde en verschil per keer) en gaat elke vraag eerst kort vooraf
+//! keer gemeten (standaard 3, elke keer in een andere volgorde; gemiddelde en verschil per keer) en gaat elke vraag eerst kort vooraf
 //! (`meting::met_opwarmen`), zodat het antwoord niet afhangt van de vorige vraag. `ARNET_METING_OPWARMEN=0` zet dat uit. De test faalt alleen als een model helemaal
 //! niets kan (geen enkel antwoord); hoe goed een model scoort is een meting, geen fout.
 
@@ -56,7 +56,8 @@ fn takenset_tegen_echte_lokale_modellen() {
             }
         };
         let mut v = meting::met_opwarmen(&mut opwarmen, &mut vraag);
-        let rapporten: Vec<meting::Rapport> = (0..herhalingen).map(|_| meting::draai(&set, model, &mut v)).collect();
+        // Elke herhaling in een andere volgorde (meting::in_volgorde); de seconden per taak tellen het opwarmen mee.
+        let rapporten: Vec<meting::Rapport> = (0..herhalingen).map(|keer| meting::draai(&meting::in_volgorde(&set, keer), model, &mut v)).collect();
         let r = &rapporten[0];
         let tabel = format!("{}\n{}", meting::spreiding_tabel(model, &set, &meting::spreiding(&rapporten)), meting::tabel(r));
         println!("{tabel}");

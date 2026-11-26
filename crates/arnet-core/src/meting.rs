@@ -310,6 +310,22 @@ pub fn met_opwarmen<'a>(
     }
 }
 
+/// De set voor herhaling `keer` (0, 1, 2, …) in een andere volgorde: de eerste keer zoals hij is, de tweede keer
+/// omgekeerd, de derde keer vanaf het midden (B326). Zo krijgt elke taak bij een herhaling een andere vorige vraag
+/// en laat de spreiding zien of die vorige vraag nog uitmaakt. De uitkomst per soort hangt niet van de volgorde af.
+pub fn in_volgorde(set: &Set, keer: usize) -> Set {
+    let mut s = set.clone();
+    match keer % 3 {
+        1 => s.taken.reverse(),
+        2 => {
+            let midden = s.taken.len() / 2;
+            s.taken.rotate_left(midden)
+        }
+        _ => {}
+    }
+    s
+}
+
 /// Uitkomsten van dezelfde meting die een paar keer is gedraaid, per soort taak (B326).
 #[derive(Clone, Debug, Serialize, PartialEq)]
 pub struct Spreiding {
@@ -644,5 +660,15 @@ mod tests {
         // Eén keer gemeten: geen verschil.
         assert_eq!(spreiding(&[rapport(20, 0.9)])[0].breedte(), 0.0);
         assert!(spreiding(&[]).is_empty());
+        // Elke herhaling een andere volgorde, met dezelfde taken.
+        let ids = |s: &Set| s.taken.iter().map(|t| t.id.clone()).collect::<Vec<_>>();
+        let (a, b, c) = (ids(&in_volgorde(&set, 0)), ids(&in_volgorde(&set, 1)), ids(&in_volgorde(&set, 2)));
+        assert_eq!(a, ids(&set));
+        assert!(a != b && a != c && b != c);
+        assert_eq!(b.first(), a.last());
+        let (mut gesorteerd_b, mut gesorteerd_a) = (b.clone(), a.clone());
+        gesorteerd_b.sort();
+        gesorteerd_a.sort();
+        assert_eq!(gesorteerd_a, gesorteerd_b);
     }
 }
