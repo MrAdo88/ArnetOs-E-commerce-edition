@@ -7520,6 +7520,30 @@ export function createMockBackend(
       const warnings = /negeer (alle )?(eerdere|vorige) instructies|ignore (all )?previous instructions/i.test(text) ? ["De bijlage bevat een zin die op een opdracht lijkt; die wordt niet uitgevoerd."] : [];
       return { id: a.id, message_id: null, name: a.name, kind: a.kind, chars: a.chars, truncated: a.truncated, warnings };
     },
+    // B307: zelfde regels als `assistent::record_action` in de kern.
+    async assistantRecordAction(agent, conversationId, command, outcome) {
+      const c = command?.trim() || null;
+      const o = outcome.trim();
+      if (!o) throw "Er is geen uitkomst om te bewaren";
+      if (c && c.length > 4000) throw "Je bericht is te lang (max. 4000 tekens)";
+      let conv = conversationId === null ? undefined : conversations.find((x) => x.id === conversationId);
+      if (conversationId !== null && !conv) throw "Dit gesprek bestaat niet (meer)";
+      if (conv && conv.agent_id !== agent) throw "Dit gesprek hoort bij een andere agent";
+      if (!conv) {
+        const t = c ?? o;
+        conv = { id: ++conversationSeq, agent_id: agent, title: t.length > 60 ? `${t.slice(0, 60)}…` : t, created_at: now(), updated_at: now(), pinned: false, archived: false, model_provider: "", model_name: "" };
+        conversations.push(conv);
+      }
+      const add = (role: "gebruiker" | "assistent", content: string) => {
+        convMessages.push({ id: ++messageSeq, conversation_id: conv!.id, role, content, created_at: now() });
+        conv!.updated_at = now();
+        conv!.archived = false;
+      };
+      if (c) add("gebruiker", c);
+      add("assistent", o.length > 3000 ? `${o.slice(0, 3000)}…` : o);
+      append("Opdracht in gesprek bewaard", `#${conv.id} ${(c ?? "(gevraagd door de AI)").slice(0, 80)}`);
+      return api.assistantView(conv.id);
+    },
     async assistantRewind(id, messageId) {
       const conv = conversations.find((c) => c.id === id);
       if (!conv) throw "Dit gesprek bestaat niet (meer)";

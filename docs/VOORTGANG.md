@@ -17,6 +17,15 @@ Legenda: ✅ klaar · 🔄 bezig · ⏳ nog niet gestart · ⛔ geblokkeerd
 | 10 | Growth Commander (zichtbaarheid en groei) | 🔄 10.1 MVP, adviseursstand ✅ (`docs/GROWTH-COMMANDER.md`) · 10.2 content en plaatsen (YouTube) ✅ code, echte plaatsing wacht op Google Cloud-project · 10.3 meten (GA4, Search Console) en Meta pauzeren met stop-loss ✅ code, echte koppeling wacht op sleutels · 10.4 experimenten, trendradar, geplande analyses en Adviseur/Geassisteerd/Autopilot ✅ code, autopilot-upload wacht op YouTube-koppeling · 10.5 TikTok en Pinterest plaatsen, groeigeheugen, playbooks ✅ code (echte plaatsing wacht op de apps van de founder; Google Ads uitgesteld) |
 
 
+## ARIA onthoudt opdrachten in het gesprek, fase 1 (B307) (26-11)
+
+- Wat ARIA in het scherm deed (zoeken op internet, pagina lezen, weer, nieuws, bestanden zoeken) staat nu met de
+  echte uitkomst in het gesprek; een vervolgvraag krijgt die uitkomst mee naar de AI, en na herladen staat de
+  opdracht er nog.
+- Getest in de kern (met een nagebootste AI-server) en in de interface (Vitest, demo-backend). Niet getest met het
+  echte GPT-4.1 en niet in de geïnstalleerde app. Fase 2 en 3 wachten op akkoord.
+- Taak voor de founder: in de app "zoek fietsen op internet" en daarna "wat staat er in de eerste link?" proberen.
+
 ## Computertoegang fase 6: programma's en de browser bedienen (B305) (25-11)
 
 - Agents kunnen met goedkeuring een toegestaan programma openen of naar voren halen, en een openbare website

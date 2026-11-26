@@ -1706,6 +1706,26 @@ export function ariaSummary(results: AriaResult[]): string {
   return results.map((r) => r.message.split("\n")[0]).join(" ");
 }
 
+/** Langste uitkomst die in het gesprek wordt bewaard (B307); de kern kort ook zelf in. */
+const RECORD_CHARS = 3000;
+
+/**
+ * B307: de uitkomst van een opdracht als tekst voor het gesprek, zodat de AI bij een vervolgvraag weet
+ * wat ARIA deed en vond (treffers, links, bestanden). Alleen de echte uitkomsten, niets erbij verzonnen.
+ */
+export function ariaRecordText(results: AriaResult[]): string {
+  const parts: string[] = [];
+  for (const r of results) {
+    const lines = [r.message.trim()].filter(Boolean);
+    if (r.files?.length) lines.push(...r.files.slice(0, 10).map((f, i) => `${i + 1}. ${f.name} (${f.folder})`));
+    const links = (r.links ?? []).filter((l) => !r.message.includes(l.url)).slice(0, 10);
+    if (links.length) lines.push(...links.map((l, i) => `${i + 1}. ${l.text} (${l.url})`));
+    if (lines.length) parts.push(lines.join("\n"));
+  }
+  const text = parts.join("\n\n");
+  return text.length > RECORD_CHARS ? `${text.slice(0, RECORD_CHARS)}…` : text;
+}
+
 /** "Toestaan en openen" (B123): toestemming geven en meteen starten. */
 export async function allowAndLaunch(backend: Backend, app: { id: string; name: string; file?: string }): Promise<{ ok: boolean; message: string }> {
   try {

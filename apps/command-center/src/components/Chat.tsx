@@ -4,7 +4,7 @@ import { useApp } from "../App";
 import { errorText, type Backend } from "../lib/api";
 import type { AriaTargets, AssistantAttachment, AssistantConversation, AssistantMessage, AssistantTeamTask, AssistantView } from "../lib/types";
 import { classifyReply } from "../lib/ariaIntent";
-import { allowAndLaunch, ariaAnnounce, ariaSummary, confirmAction, contextFrom, mergeContext, openFoundFile, openWithProgram, parseAriaCommand, resumeIndex, runAriaSteps, undoCodeEdit, undoMove, type AriaContext, type AriaResult, type AriaStep } from "../lib/ariaActies";
+import { allowAndLaunch, ariaAnnounce, ariaRecordText, ariaSummary, confirmAction, contextFrom, mergeContext, openFoundFile, openWithProgram, parseAriaCommand, resumeIndex, runAriaSteps, undoCodeEdit, undoMove, type AriaContext, type AriaResult, type AriaStep } from "../lib/ariaActies";
 import type { AriaItem } from "../lib/types";
 import { parseN8nDraftRequest } from "../lib/n8nDraft";
 import { PAGES } from "../lib/navigatie";
@@ -214,7 +214,9 @@ export function Chat({
   // ARIA-acties (B102): wat ARIA echt deed (lokaal in dit venster; het logboek bewaart het).
   const [fileNote, setFileNote] = useState<Record<string, string>>({});
   // `after` = het laatste bericht dat er stond toen de handeling begon (B281): daar hoort hij in het gesprek.
-  const [acts, setActs] = useState<{ id: number; after: number; text: string; results: AriaResult[] | null; steps?: AriaStep[]; running?: boolean }[]>([]);
+  // B307: `fromAi` = de AI vroeg de handeling aan (de vraag staat al in het gesprek); `recorded` = de berichten
+  // waarmee de handeling in het gesprek is bewaard (zolang de kaart hier staat, niet dubbel tonen).
+  const [acts, setActs] = useState<{ id: number; after: number; text: string; results: AriaResult[] | null; steps?: AriaStep[]; running?: boolean; fromAi?: boolean; recorded?: number[] }[]>([]);
   const lastMsgIdRef = useRef(0);
   // Fase C: Stop per opdracht, en wat ARIA onthoudt voor "open het".
   const cancelled = useRef<Record<number, boolean>>({});
@@ -338,9 +340,13 @@ export function Chat({
     };
   }, [backend, activeConvId, waitingForTeam, pending, refreshList]);
 
-  const messages = view?.messages ?? [];
+  // B307: berichten waarmee een handeling in het gesprek is bewaard, staan hier al als kaart; niet dubbel tonen.
+  // Na herladen zijn de kaarten weg en staan die berichten gewoon in het gesprek.
+  const recordedIds = new Set(acts.flatMap((a) => a.recorded ?? []));
+  const allMessages = view?.messages ?? [];
+  const messages = recordedIds.size ? allMessages.filter((m) => !recordedIds.has(m.id)) : allMessages;
   lastMsgIdRef.current = messages.length ? messages[messages.length - 1].id : 0;
-  prevMsgCountRef.current = messages.length;
+  prevMsgCountRef.current = allMessages.length;
   const lastMsg = messages[messages.length - 1];
   const actsSignal = acts.map((a) => `${a.id}:${a.running ? 1 : 0}:${a.results?.length ?? 0}`).join("|");
   const teamSignal =
@@ -364,7 +370,7 @@ export function Chat({
   // B211: een gewoon antwoord ("prima, doe maar", "nee, laat maar") op ARIA's openstaande vraag (Plan uitvoeren,
   // Bevestigen). Alleen omkeerbare acties (verplaatsen of hernoemen met Ongedaan maken, een plan waarvan elke stap
   // zelf zijn regels volgt) gaan met een getypt ja; een programma sluiten of een formulier versturen blijft de knop.
-  const answerPending = async (raw: string, spoken: boolean): Promise<boolean> => {
+  const answerPending = async (raw: string, spoken: boolean, fromAi = false): Promise<boolean> => {
     const last = [...acts].reverse().find((a) => a.results?.some((r, i) => (r.plan && !confirmed[`${a.id}-${i}-plan`]) || (r.confirm && !confirmed[`${a.id}-${i}`])));
     if (!last?.results) return false;
     const i = last.results.findIndex((r, n) => (r.plan && !confirmed[`${last.id}-${n}-plan`]) || (r.confirm && !confirmed[`${last.id}-${n}`]));
@@ -373,7 +379,7 @@ export function Chat({
     if (reply === "anders") return false;
     const key = r.plan ? `${last.id}-${i}-plan` : `${last.id}-${i}`;
     const say = (message: string, outcome: AriaResult["outcome"]) => {
-      setActs((a) => [...a.slice(-5), { after: lastMsgIdRef.current, id: Date.now() + Math.random(), text: raw, results: [{ step: r.step, outcome, message }] }]);
+      setActs((a) => [...a.slice(-5), { after: lastMsgIdRef.current, id: Date.now() + Math.random(), text: raw, fromAi, results: [{ step: r.step, outcome, message }] }]);
       if (spoken) onAnswer?.(message);
     };
     if (reply === "nee") {
@@ -398,9 +404,9 @@ export function Chat({
     return true;
   };
 
-  const tryAction = async (raw: string, spoken: boolean): Promise<boolean> => {
+  const tryAction = async (raw: string, spoken: boolean, fromAi = false): Promise<boolean> => {
     if (agent !== "aria") return false;
-    if (await answerPending(raw, spoken)) return true;
+    if (await answerPending(raw, spoken, fromAi)) return true;
     const proposedN8n = parseN8nDraftRequest(raw);
     if (proposedN8n) {
       const permitted = !stop?.active && (settings?.aria_navigeren ?? true);
@@ -414,7 +420,7 @@ export function Chat({
         ...(permitted ? { next: { label: "Bekijk n8n-voorstel", page: "koppeling" as const, focus: "n8n" } } : {}),
       };
       const id = Date.now() + Math.random();
-      setActs((a) => [...a.slice(-5), { after: lastMsgIdRef.current, id, text: raw, results: [result] }]);
+      setActs((a) => [...a.slice(-5), { after: lastMsgIdRef.current, id, text: raw, fromAi, results: [result] }]);
       if (permitted) {
         setN8nDraft(proposedN8n);
         navigate("koppeling", "n8n");
@@ -429,7 +435,7 @@ export function Chat({
     const steps = parseAriaCommand(raw, allPages, tg, ariaCtx.current);
     if (!steps) return false;
     const id = Date.now() + Math.random();
-    setActs((a) => [...a.slice(-5), { after: lastMsgIdRef.current, id, text: raw, results: null, steps, running: true }]);
+    setActs((a) => [...a.slice(-5), { after: lastMsgIdRef.current, id, text: raw, fromAi, results: null, steps, running: true }]);
     // Fase B: eerst hardop zeggen wat ARIA gaat doen; het echte resultaat volgt na de controle.
     if (spoken) onAnswer?.(ariaAnnounce(steps, lang));
     // B239: wat er ook misgaat, de actie blijft nooit op "bezig" hangen.
@@ -611,6 +617,8 @@ export function Chat({
     };
     if (spoken) metrics.mark("vraagStart");
     const req = ++viewReqRef.current;
+    // B307: een handeling die net in het gesprek wordt bewaard, eerst laten afronden (zelfde gesprek, op volgorde).
+    await recordChain.current;
     const convId = activeConvIdRef.current;
     try {
       if (files.length === 0 && !/^\/brain(?:\s|$)/.test(t) && await tryAction(t, spoken)) return;
@@ -645,10 +653,10 @@ export function Chat({
       setStreamed("");
       // De AI vroeg een handeling uit de vaste lijst aan (winkelgegevens ophalen, bestand openen): die loopt
       // via dezelfde route als een getypte opdracht, met dezelfde rechten, en toont de echte uitkomst.
-      if (v.action && !(await tryAction(v.action, false))) {
+      if (v.action && !(await tryAction(v.action, false, true))) {
         // B282: wat de AI wilde doen, kon ARIA hier niet uitvoeren: eerlijk zeggen, niet stil laten.
         const result: AriaResult = { step: { type: "page", page: "dashboard" }, outcome: "mislukt", message: `Dit kon ik niet uitvoeren: "${v.action}". Misschien staat het programma of de map niet bij Instellingen → ARIA-acties.` };
-        setActs((a) => [...a.slice(-5), { after: lastMsgIdRef.current, id: Date.now() + Math.random(), text: v.action!, results: [result] }]);
+        setActs((a) => [...a.slice(-5), { after: lastMsgIdRef.current, id: Date.now() + Math.random(), text: v.action!, fromAi: true, results: [result] }]);
       }
       if (spoken) {
         const answer = [...v.messages].reverse().find((m) => m.role === "assistent");
@@ -675,6 +683,35 @@ export function Chat({
   };
   const sendRef = useRef(send);
   sendRef.current = send;
+
+  // B307: een afgeronde handeling (zoeken, openen, weer, bestanden) met de echte uitkomst in het gesprek
+  // bewaren, zodat de AI bij een vervolgvraag weet wat ARIA deed en vond. Na elkaar, in volgorde; `send`
+  // wacht hierop, zodat een vervolgvraag in hetzelfde gesprek terechtkomt.
+  const recordedActs = useRef(new Set<number>());
+  const recordChain = useRef<Promise<void>>(Promise.resolve());
+  useEffect(() => {
+    if (agent !== "aria") return;
+    for (const a of acts) {
+      if (a.running || !a.results?.length || recordedActs.current.has(a.id)) continue;
+      recordedActs.current.add(a.id);
+      const outcome = ariaRecordText(a.results);
+      if (!outcome) continue;
+      recordChain.current = recordChain.current.then(async () => {
+        const convId = activeConvIdRef.current;
+        const req = viewReqRef.current;
+        try {
+          const v = await backend.assistantRecordAction(agent, convId, a.fromAi ? null : a.text, outcome);
+          const ids = v.messages.slice(a.fromAi ? -1 : -2).map((m) => m.id);
+          setActs((list) => list.map((x) => (x.id === a.id ? { ...x, recorded: ids } : x)));
+          if (activeConvIdRef.current !== convId) return;
+          activeConvIdRef.current = v.conversation.id;
+          if (req === viewReqRef.current && !sendingRef.current) setView(v);
+        } catch {
+          // Niet bewaard: de kaart staat er nog; alleen deze uitkomst ontbreekt dan voor een vervolgvraag.
+        }
+      });
+    }
+  }, [acts, agent, backend]);
 
   // Een gesproken vraag of een opdracht uit de Live Shell: één keer versturen via dezelfde wachtrij.
   // Bij het (opnieuw) openen van het gesprek is een tekst die er al lag oud: niet nog eens versturen.
