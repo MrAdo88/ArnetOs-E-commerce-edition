@@ -187,6 +187,8 @@ pub struct Report {
     pub channels: Vec<&'static str>,
     /// Voorraad gelijk houden (B212): uitkomst als er in deze ronde vergeleken is.
     pub stock_sync: Option<Result<crate::voorraadsync::Outcome, String>>,
+    /// Werkstromen die een gebeurtenis (lage voorraad, B331) in deze ronde startte.
+    pub events: usize,
     pub demo_task: Option<i64>,
     pub signals: usize,
     /// Nieuwe veilige interne onderzoeken uit geverifieerde echte agentfouten.
@@ -375,6 +377,19 @@ fn run(conn: &Connection, paths: &Paths, opts: &Options, report: &mut Report) ->
     if crate::voorraadsync::triggered(cfg.enabled, matches!(report.shopify, Some(Ok(()))), &report.channels) {
         guard(paths)?;
         report.stock_sync = Some(crate::voorraadsync::run(conn, paths, &settings, crate::shopify_schrijven::AGENT_ID, &cfg.master));
+    }
+    // 2a2. Gebeurtenis (B331): na nieuwe Shopify-gegevens het team inzetten voor producten die bijna op zijn,
+    // alleen als de gebruiker dat aanzette (nooit dubbel, met daglimiet). Het werk loopt daarna via de takenmotor.
+    if matches!(report.shopify, Some(Ok(()))) {
+        guard(paths)?;
+        // Een fout hier mag de rest van de ronde (Finance, boekhouding, marketing) niet tegenhouden.
+        report.events = match crate::gebeurtenissen::check_low_stock(conn, paths) {
+            Ok(r) => r.iter().filter(|r| r.root_id > 0).count(),
+            Err(e) => {
+                append_log(paths, "Gebeurtenis", "Lage voorraad controleren mislukt", &e)?;
+                0
+            }
+        };
     }
 
     // 2b. Finance-agent: één keer per dag het financiële overzicht (rekent alleen, betaalt niets).

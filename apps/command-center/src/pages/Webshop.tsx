@@ -2,7 +2,7 @@ import { useCallback, useEffect, useState } from "react";
 import { ChevronDown, RefreshCw, ShieldCheck } from "lucide-react";
 import { useApp } from "../App";
 import { errorText } from "../lib/api";
-import type { ShopContext as ShopContextT, ShopRights as ShopRightsT, AmazonItem, AmazonStatus, RestockSuggestion, BolOffer, BolStatus, BusinessOverview, BusinessRule, ShopVariant, StockSyncConfig, StockSyncPlan, WooItem, WooStatus } from "../lib/types";
+import type { EventConfig, EventRun, ShopContext as ShopContextT, ShopRights as ShopRightsT, AmazonItem, AmazonStatus, RestockSuggestion, BolOffer, BolStatus, BusinessOverview, BusinessRule, ShopVariant, StockSyncConfig, StockSyncPlan, WooItem, WooStatus } from "../lib/types";
 import { formatDateTime, formatMoney } from "../lib/format";
 import { usePolled } from "../lib/hooks";
 import { readOrDash } from "../lib/rules";
@@ -117,6 +117,8 @@ export function Webshop() {
       </div>
 
       <Restock />
+
+      <EventCard />
 
       <ShopContextCard />
       <ShopRightsCard />
@@ -836,6 +838,68 @@ function StockSync() {
       )}
       {plan && plan.skipped.length > 0 && <p className="muted small">Overgeslagen: {plan.skipped.join("; ")}</p>}
       </details>
+    </section>
+  );
+}
+
+/** B331: bij lage voorraad vanzelf het team inzetten (werkstroom "Winkeltaak met het team"). Standaard uit. */
+function EventCard() {
+  const { backend } = useApp();
+  const [cfg, setCfg] = useState<EventConfig | null>(null);
+  const [runs, setRuns] = useState<EventRun[]>([]);
+  const [max, setMax] = useState("3");
+  const [note, setNote] = useState<{ ok: boolean; text: string } | null>(null);
+  useEffect(() => {
+    void backend.eventConfig().then((c) => {
+      setCfg(c);
+      setMax(String(c.max_per_day));
+    }).catch(() => setCfg(null));
+    void backend.eventRuns().then(setRuns).catch(() => setRuns([]));
+  }, [backend]);
+  if (!cfg) return null;
+  const save = async (enabled: boolean) => {
+    setNote(null);
+    try {
+      const c = await backend.eventConfigSet(enabled, Number(max));
+      setCfg(c);
+      setNote({ ok: true, text: enabled ? "Aan. Na nieuwe winkelgegevens zet ARNET het team in voor producten die bijna op zijn." : "Uit. Er start niets meer vanzelf." });
+    } catch (e) {
+      setNote({ ok: false, text: errorText(e) });
+    }
+  };
+  return (
+    <section className="card stack" role="region" aria-label="Vanzelf bij lage voorraad">
+      <h2 className="section-title">Vanzelf bij lage voorraad</h2>
+      <p className="muted">
+        Als een product bijna op raakt, start ARNET zelf de werkstroom "Winkeltaak met het team": Growth analyseert en geeft een aanvulvoorstel, Finance
+        toetst aan je doelen, en de Shopify-agent zet hooguit één winkelwijziging klaar (bijvoorbeeld een prijs). Die wacht op jouw goedkeuring, tenzij
+        je daar een routineregel voor aanzette. Het team verhoogt de voorraad niet zonder echte nieuwe voorraad; bijbestellen doe je zelf, ARNET bestelt
+        en betaalt niets. Per product hooguit één keer per week; werkt alleen zolang ARNET of de achtergronddienst draait. Noodstop en pauze gelden altijd.
+      </p>
+      <div className="row">
+        <label className="row">
+          Hooguit per dag
+          <input aria-label="Hooguit per dag" type="number" min={1} max={10} value={max} onChange={(e) => setMax(e.target.value)} style={{ width: 64 }} />
+        </label>
+        <button className="btn" onClick={() => void save(!cfg.enabled)}>
+          {cfg.enabled ? "Uitzetten" : "Aanzetten"}
+        </button>
+        <span className={`sw-st ${cfg.enabled ? "ok" : "off"}`}>{cfg.enabled ? `aan (hooguit ${cfg.max_per_day} per dag)` : "uit"}</span>
+      </div>
+      {note && (
+        <p className={note.ok ? "ok-text" : "error-text"} role="status">
+          {note.text}
+        </p>
+      )}
+      {runs.length > 0 && (
+        <ul className="cm-list" aria-label="Vanzelf gestart">
+          {runs.map((r) => (
+            <li key={r.id} className="small">
+              {formatDateTime(r.started_at)}: {r.name}, {r.root_id > 0 ? `werkstroom #${r.root_id}` : `niet gestart: ${r.error ?? "onbekende fout"}`}
+            </li>
+          ))}
+        </ul>
+      )}
     </section>
   );
 }
