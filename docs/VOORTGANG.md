@@ -17,6 +17,15 @@ Legenda: ✅ klaar · 🔄 bezig · ⏳ nog niet gestart · ⛔ geblokkeerd
 | 10 | Growth Commander (zichtbaarheid en groei) | 🔄 10.1 MVP, adviseursstand ✅ (`docs/GROWTH-COMMANDER.md`) · 10.2 content en plaatsen (YouTube) ✅ code, echte plaatsing wacht op Google Cloud-project · 10.3 meten (GA4, Search Console) en Meta pauzeren met stop-loss ✅ code, echte koppeling wacht op sleutels · 10.4 experimenten, trendradar, geplande analyses en Adviseur/Geassisteerd/Autopilot ✅ code, autopilot-upload wacht op YouTube-koppeling · 10.5 TikTok en Pinterest plaatsen, groeigeheugen, playbooks ✅ code (echte plaatsing wacht op de apps van de founder; Google Ads uitgesteld) |
 
 
+
+## Computertoegang fase 9: aanvalstest (B310) (26-11)
+
+- Een aparte agent probeerde als aanvaller de regels te omzeilen en vond zes zwakke plekken; alle zes hersteld met
+  tests (zie `docs/COMPUTERTOEGANG.md`, fase 9). Belangrijkste: git kon via projectinstellingen eigen code starten,
+  en een goedkeuring kon bij lange invoer verbergen wat er gebeurt.
+- Eerlijk: de afscherming van opdrachten sluit internet af, niet je bestanden; dat staat nu in de goedkeuring.
+- Niet getest op echte Windows- en macOS-computers; geen toets door een mens of extern bureau.
+
 ## Chat: direct door typen (B308) (26-11)
 
 ✅ Je hoeft niet meer op het invoerveld te klikken. Na het antwoord van ARIA staat de cursor weer in het veld, je kunt
@@ -174,9 +183,9 @@ qwen2.5:7b (anders gestelde vraag: 66). Rapport met logboek per vraag: `reports/
 - Dunky v0.4 en aparte testset versie 2 (B306): meer doorstuurvoorbeelden. Doorsturen nu op beide sets foutloos
   (gewone set 15/15, aparte set 10/10), maar beschrijvingen slechter dan het basismodel (kwaliteit 0,80 tegen 0,89 en
   0,75 tegen 0,85). Gewone set 44 → 70, aparte set 21 → 39 van 40. Niet uitgebracht.
-- Aparte testset versie 3 (B310): 100 taken (25 per soort), door een aparte agent; lekcontrole verscherpt voor korte
+- Aparte testset versie 3 (B311): 100 taken (25 per soort), door een aparte agent; lekcontrole verscherpt voor korte
   taken.
-- Basis, v0.3 en v0.4 op set versie 3 (B311): 53, 90 en 91 van 100. v0.3 is bij doorsturen één taak slechter dan het
+- Basis, v0.3 en v0.4 op set versie 3 (B312): 53, 90 en 91 van 100. v0.3 is bij doorsturen één taak slechter dan het
   basismodel, v0.4 schrijft zwakkere beschrijvingen. Geen van beide uitgebracht.
 
 ## Universal Agent Workspace: sessies (B263) (23-11)
