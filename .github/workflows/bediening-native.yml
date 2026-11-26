@@ -17,7 +17,8 @@ on:
       - .github/workflows/bediening-native.yml
 
 concurrency:
-  group: bediening-native-${{ github.ref }}
+  # Windows en macOS apart: een Mac-proef breekt een Windows-proef op dezelfde branch niet meer af.
+  group: bediening-native-${{ github.ref }}-${{ inputs.systeem || 'pr' }}
   cancel-in-progress: true
 
 permissions:
