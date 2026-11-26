@@ -53,13 +53,58 @@ class Trainingsdata(unittest.TestCase):
             woorden[len(woorden) // 2] = "xyz"
             self.assertIn(t["id"], maak.lijkt_op(" ".join(woorden) + "!", alle), t["opdracht"])
         # Korte taak met één ander woord (B316): de tekstgelijkenis alleen zakt daar onder de drempel.
-        self.assertTrue(maak.een_woord_anders("Zet DKB.2207 offline", "zet ABC.1234 offline!"))
-        self.assertFalse(maak.een_woord_anders("Zet DKB.2207 offline", "zet ABC.1234 nu offline"))
+        # (Verzonnen voorbeeld; zinnen uit de aparte testset horen niet in tests of docs, B324.)
+        self.assertTrue(maak.een_woord_anders("Haal XYZ.1111 offline", "haal ABC.1234 offline!"))
+        self.assertFalse(maak.een_woord_anders("Haal XYZ.1111 offline", "haal ABC.1234 nu offline"))
         self.assertFalse(maak.een_woord_anders("zet offline", "zet online"))
         kort = next(t for t in apart if t["soort"] == "gereedschap" and len(t["opdracht"].split()) <= 8)
         lek2["messages"][1]["content"] = kort["opdracht"].replace(kort["opdracht"].split()[-2], "nu", 1)
         fouten = maak.controleer_lek({"train": sets["train"] + [lek2], "validatie": sets["validatie"]})
         self.assertTrue(any(f"lijkt op taak {kort['id']}" in f for f in fouten), fouten[:3])
+        # Een voorbeeldbeschrijving mag niets beloven wat niet in de kenmerken staat (B325).
+        self.assertEqual(maak.beloften("hout, 40 cm", "Een veilig bord van 40 cm."), ["veilig"])
+        self.assertEqual(maak.beloften("hout, 40 cm", "Een bord van 50 cm."), ["50"])
+        self.assertEqual(maak.beloften("veilig glas, 40 cm", "Veilig glas van 40 cm, ook voor de koelkast."), [])
+        belofte = json.loads(json.dumps(next(r for r in sets["train"] if r["soort"] == "beschrijving")))
+        belofte["messages"][2]["content"] += " Moeiteloos schoon."
+        fouten = maak.controleer_lek({"train": sets["train"] + [belofte], "validatie": sets["validatie"]})
+        self.assertTrue(any("belooft iets" in f and "moeiteloos" in f for f in fouten), fouten[:3])
+        # v0.7 (B326): vervoegingen, losse getallen en telwoorden tellen ook; een review vond die gaten in v0.6.
+        self.assertEqual(maak.beloften("hout", "Extra veiliger en duurzame bouw."), ["veilig", "duurza"])
+        self.assertEqual(maak.beloften("200 lampjes, 15 meter", "Met 20 lampjes."), ["20"])
+        self.assertEqual(maak.beloften("set van 4", "Met vier stuks."), [])
+        self.assertEqual(maak.beloften("wol", "Twee keer om je nek, voor het hele gezin."), ["het hele gezin", "twee"])
+        # Elke voorbeeldbeschrijving noemt alle kenmerken (B326), ook verbogen ("geel" als "gele").
+        self.assertEqual(maak.ontbrekende_kenmerken("geel, maat 104, ovaal", "Een gele, ovale jas in maat 104."), [])
+        self.assertEqual(maak.ontbrekende_kenmerken("geel, maat 104, capuchon", "Een gele jas in maat 110."), ["maat 104", "capuchon"])
+        # Grensgevallen uit de review: een woord dat alleen zo begint telt niet ("hout" in "houdt", "staal" in "staat").
+        for kenmerk, tekst in [("hout", "Dit houdt het netjes."), ("roestvrij staal", "Het staat mooi."), ("zijde", "Het zijn er twee."),
+                               ("geel", "Snel geleverd."), ("messing kop", "Een kop koffie."), ("30 cm hoog", "Wel 30 cm breed."),
+                               # Tweede review: "met" is geen "metaal", "maten" geen "mat", "led" geen "leder".
+                               ("metaal", "Een jas met capuchon."), ("mat zwart", "In alle maten, zwart."), ("leder", "Met led-lampje.")]:
+            self.assertEqual(maak.ontbrekende_kenmerken(kenmerk, tekst), [kenmerk], kenmerk)
+        self.assertEqual(maak.ontbrekende_kenmerken("houten heft, verstelbare hoogte, katoen", "Het heft is van hout, de hoogte is verstelbaar, katoenen stof."), [])
+        self.assertEqual(maak.ontbrekende_kenmerken("mat zwart, metaal", "Een matte, zwarte lamp van metaal."), [])
+        # Een telwoord telt alleen als los woord in de kenmerken ("acht" zit niet in "zachte").
+        self.assertEqual(maak.beloften("set van 4, zachte haren", "Met acht stuks."), ["acht"])
+        weg = json.loads(json.dumps(next(r for r in sets["train"] if r["soort"] == "beschrijving")))
+        weg["messages"][1]["content"] = weg["messages"][1]["content"].rstrip(".") + ", fluorescerend."
+        fouten = maak.controleer_lek({"train": sets["train"] + [weg], "validatie": sets["validatie"]})
+        self.assertTrue(any("noemt een kenmerk niet (fluorescerend)" in f for f in fouten), fouten[:3])
+        # Hetzelfde product in een taak in vrije tekst (B324): de oude controle zag alleen "Product: X.".
+        self.assertTrue(maak.zelfde_product("hondenmand", "Kun je een tekst schrijven voor deze hondenmand? 80 cm"))
+        self.assertTrue(maak.zelfde_product("puzzel", "legpuzzel 1000 stukjes, schrijf ff een tekst"))
+        self.assertTrue(maak.zelfde_product("knutseldoos", "Product: knutselset. Kenmerken: vilt."))
+        self.assertTrue(maak.zelfde_product("glazen karaf", "tekst voor een karaf van glas"))
+        self.assertFalse(maak.zelfde_product("kinderregenjas", "Product: kinderrugzak. Kenmerken: rood."))
+        self.assertFalse(maak.zelfde_product("plantenspuit", "Product: plantenpot. Kenmerken: terracotta."))
+        self.assertFalse(maak.zelfde_product("hondenmand", "Product: hondenriem. Kenmerken: voor honden tot 30 kilo."))
+        vrij = next(t for t in apart if t["soort"] == "beschrijving" and not t["opdracht"].lower().startswith("product:"))
+        woord = max(maak.woorden(vrij["opdracht"]), key=len)
+        lek3 = json.loads(json.dumps(next(r for r in sets["train"] if r["soort"] == "beschrijving")))
+        lek3["messages"][1]["content"] = f"Product: {woord}. Kenmerken: blauw."
+        fouten = maak.controleer_lek({"train": sets["train"] + [lek3], "validatie": sets["validatie"]})
+        self.assertTrue(any(f"(taak {vrij['id']})" in f for f in fouten), fouten[:3])
         bron = next(t["regel"]["bron"] for t in apart if t.get("regel"))
         lek2["messages"][1]["content"] = "Wat rekent " + bron.split("voorbeeld.example/")[1].split("/")[0].capitalize() + "?"
         fouten = maak.controleer_lek({"train": sets["train"] + [lek2], "validatie": sets["validatie"]})
@@ -114,8 +159,64 @@ class Trainingsdata(unittest.TestCase):
             if r["soort"] == "route":
                 per_keuze[r["messages"][2]["content"]] = per_keuze.get(r["messages"][2]["content"], 0) + 1
         self.assertEqual(set(per_keuze.values()), {20}, per_keuze)
+        # v0.5 (B318): 70 beschrijvingen, elk 35 tot 44 woorden; voorraad op nul is voorraad met aantal 0, een
+        # actie- of kortingsprijs is winkel.prijs.
+        beschr = [r for r in train if r["soort"] == "beschrijving"]
+        self.assertEqual(len(beschr), 70)
+        self.assertTrue(all(35 <= len(r["messages"][2]["content"].split()) <= 44 for r in beschr))
+        def kies(tekst):
+            return [json.loads(r["messages"][2]["content"]) for r in train if r["soort"] == "gereedschap" and tekst in r["messages"][1]["content"]]
+        nul = kies("Voorraad van ") + kies("Niets meer in huis van ")
+        self.assertTrue(nul and all(v == {"naam": "winkel.voorraad", "invoer": {"product": v["invoer"]["product"], "aantal": 0}} for v in nul), nul)
+        actie = kies("Actieprijs voor de ") + kies("Korting op ") + kies("Deze week in de aanbieding") + kies(" gaat in de uitverkoop")
+        self.assertTrue(actie and all(v["naam"] == "winkel.prijs" for v in actie), actie)
         vragen = {r["messages"][1]["content"] for r in train}
         self.assertFalse([r["messages"][1]["content"] for r in val if r["messages"][1]["content"] in vragen])
+
+
+class Leerbank(unittest.TestCase):
+    """Echte opdrachten uit de Leerbank erbij (B326): alleen na de lekcontrole en nooit in de repository."""
+
+    def rij(self, vraag, antwoord):
+        return {"soort": "leerbank", "messages": [{"role": "system", "content": "Je bent ARIA."},
+                                                    {"role": "user", "content": vraag}, {"role": "assistant", "content": antwoord}]}
+
+    def test_voegt_schone_opdrachten_toe_en_weigert_lek_en_repository(self):
+        import tempfile
+        with tempfile.TemporaryDirectory() as map_:
+            invoer, uit = Path(map_) / "dataset.jsonl", Path(map_) / "train-met-leerbank.jsonl"
+            # Verzonnen voorbeeld, geen echte gebruiker.
+            invoer.write_text(json.dumps(self.rij("Zet de openingstijden van de kerstdagen op de site", "Gedaan: 24 en 31 december tot 17.00 uur.")) + "\n", encoding="utf-8")
+            self.assertEqual(maak.met_leerbank(invoer, uit), 1)
+            regels = uit.read_text(encoding="utf-8").splitlines()
+            self.assertEqual(len(regels), len(maak.maak()["train"]) + 1)
+            self.assertEqual(json.loads(regels[-1])["soort"], "leerbank")
+            # Nooit in de repository schrijven.
+            with self.assertRaises(SystemExit):
+                maak.met_leerbank(invoer, HIER / "data" / "train-met-leerbank.jsonl")
+            self.assertFalse((HIER / "data" / "train-met-leerbank.jsonl").exists())
+            # Een opdracht uit de meting: geweigerd, en er wordt niets geschreven.
+            meting = json.loads(maak.METING_APART.read_text(encoding="utf-8"))["taken"]
+            invoer.write_text(json.dumps(self.rij(meting[0]["opdracht"], "x")) + "\n", encoding="utf-8")
+            uit.unlink()
+            with self.assertRaises(SystemExit):
+                maak.met_leerbank(invoer, uit)
+            self.assertFalse(uit.exists())
+            # Een product uit een beschrijvingstaak van de meting in eigen woorden (review B326): ook geweigerd.
+            taak = next(t for t in json.loads(maak.METING.read_text(encoding="utf-8"))["taken"] if t["soort"] == "beschrijving" and t["opdracht"].startswith("Product:"))
+            product = taak["opdracht"].split(".")[0].replace("Product:", "").strip()
+            invoer.write_text(json.dumps(self.rij(f"Kun je iets leuks schrijven over onze {product}?", "x")) + "\n", encoding="utf-8")
+            with self.assertRaises(SystemExit):
+                maak.met_leerbank(invoer, uit)
+            self.assertFalse(uit.exists())
+            # Andere hoofdletters naar de repository: ook geweigerd.
+            invoer.write_text(json.dumps(self.rij("Zet de openingstijden van de kerstdagen op de site", "x")) + "\n", encoding="utf-8")
+            with self.assertRaises(SystemExit):
+                maak.met_leerbank(invoer, Path(str(HIER).upper()) / "x.jsonl")
+            # Iets anders dan een Leerbank-export: geweigerd.
+            invoer.write_text(json.dumps({"soort": "route", "messages": []}) + "\n", encoding="utf-8")
+            with self.assertRaises(SystemExit):
+                maak.met_leerbank(invoer, uit)
 
 
 class Meetserver(unittest.TestCase):
@@ -161,8 +262,8 @@ class Trainingsscript(unittest.TestCase):
     def test_proefstand_leest_de_gegevens_zonder_model_of_gpu(self):
         uit = subprocess.run([sys.executable, str(HIER / "train_dunky.py"), "--proef"], capture_output=True, text=True)
         self.assertEqual(uit.returncode, 0, uit.stderr)
-        self.assertIn("train: 546 voorbeelden", uit.stdout)
-        self.assertIn("validatie: 86 voorbeelden", uit.stdout)
+        self.assertIn("train: 615 voorbeelden", uit.stdout)
+        self.assertIn("validatie: 88 voorbeelden", uit.stdout)
         self.assertIn("er is niets getraind", uit.stdout)
 
     def test_script_zegt_eerlijk_dat_het_niet_op_een_gpu_is_gedraaid(self):
@@ -180,7 +281,7 @@ class Trainingsscript(unittest.TestCase):
         self.assertTrue(modelfile.splitlines()[3].startswith("FROM ./"), "geen pad van een andere computer in het Modelfile")
         # Elk verslag hoort bij precies de gegevens van zijn run: die staan in git bij de commit uit het verslag
         # (latere versies hebben andere gegevens).
-        for versie in ("v0.1", "v0.2", "v0.3", "v0.4"):
+        for versie in ("v0.1", "v0.2", "v0.3", "v0.4", "v0.5", "v0.6", "v0.7"):
             verslag = json.loads((HIER / f"trainingsverslag-{versie}.json").read_text(encoding="utf-8"))
             for naam in ("data/train.jsonl", "data/validatie.jsonl"):
                 oud = subprocess.run(["git", "show", f"{verslag['invoer_git_commit']}:tools/dunky/{naam}"], cwd=REPO, capture_output=True, check=True).stdout

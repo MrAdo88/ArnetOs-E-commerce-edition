@@ -1,0 +1,53 @@
+{
+  "model": "Dunky v0.7 (adapter)",
+  "basis": "Qwen/Qwen2.5-1.5B-Instruct",
+  "basis_licentie": "Apache-2.0",
+  "methode": "LoRA op alle lineaire lagen, basismodel in bfloat16 (processor)",
+  "rang": 16,
+  "leertempo": 0.0002,
+  "rondes": 2,
+  "partij": 4,
+  "max_tokens": 768,
+  "startgetal": 20261125,
+  "train": {
+    "bestand": "tools/dunky/data/train.jsonl",
+    "voorbeelden": 615,
+    "sha256": "54d8610a6abfc6097b9d7dbc12de7cfe53e6f860eb1bb82aa99e23a14bf5eb5a"
+  },
+  "validatie": {
+    "bestand": "tools/dunky/data/validatie.jsonl",
+    "voorbeelden": 88,
+    "sha256": "402a2eeb8b77f9c6931064cab63254fde6d4fe339a86c4197a0f470ca8481482"
+  },
+  "versies": {
+    "torch": "2.15.0+cpu",
+    "transformers": "5.24.1",
+    "peft": "0.22.0"
+  },
+  "apparaat": "processor (bfloat16, gewone LoRA)",
+  "verlies_per_ronde": [
+    {
+      "ronde": 1,
+      "train": 0.4707,
+      "validatie": 0.1862,
+      "minuten": 34.8
+    },
+    {
+      "ronde": 2,
+      "train": 0.2257,
+      "validatie": 0.1664,
+      "minuten": 66.4
+    }
+  ],
+  "let_op": "Een lager verlies bewijst niet dat het model beter is. Meet daarna met de takenset (arnet_meting) en breng alleen uit als Dunky beter is dan het basismodel.",
+  "minuten": 66.4,
+  "basis_revisie": "989aa7980e4cf806f80c7fef2b1adb7bc71aa306",
+  "invoer_sha256": {
+    "data/train.jsonl": "54d8610a6abfc6097b9d7dbc12de7cfe53e6f860eb1bb82aa99e23a14bf5eb5a",
+    "data/validatie.jsonl": "402a2eeb8b77f9c6931064cab63254fde6d4fe339a86c4197a0f470ca8481482"
+  },
+  "invoer_git_commit": "f1b09293",
+  "adapter_sha256": "0e79b90db2171895c8c198dcfe7a4d844178b84d1a9041c7c9ad29a08caf6bb0",
+  "gguf_q8_0_sha256": "44da71b17d8b6c74d518f2ce7811ef218572c8309190c24a75a5b1d6302084e0",
+  "adapter_bewaard": "Nee: niet uitgebracht. Haalt de uitbrengregel op beide sets op het gemiddelde van drie metingen met opwarmen (B326), maar alleen met die nieuwe methode gemeten, de score beoordeelt geen taal, en doorsturen is zwakker dan bij v0.5. Uitbrengen vraagt eerst een taaloordeel en apart akkoord. Opnieuw te maken met dezelfde gegevens en hetzelfde startgetal (of het resultaat dan bit voor bit gelijk is, is niet getest)."
+}
