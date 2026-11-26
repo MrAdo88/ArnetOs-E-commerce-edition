@@ -87,6 +87,11 @@ pub trait Bureaublad: Send + Sync {
     /// Een vingerafdruk van wat er nu op het scherm staat (om "veranderd" te kunnen vaststellen).
     fn schermafdruk(&self) -> Result<u64, String>;
     fn doe(&self, stap: &Stap) -> Result<(), String>;
+    /// B308: waar het venster op het scherm staat (x, y, breedte, hoogte), om te controleren dat een klik binnen
+    /// het venster valt. Standaard afgeleid van het beeld; `None` = niet te bepalen op dit systeem.
+    fn vlak(&self) -> Option<(i32, i32, u32, u32)> {
+        self.beeld().ok().map(|b| (b.x, b.y, b.breedte, b.hoogte))
+    }
 }
 
 static BUREAUBLAD: OnceLock<Mutex<Option<Box<dyn Bureaublad>>>> = OnceLock::new();
@@ -189,9 +194,13 @@ fn verboden_venster(v: &Venster) -> Option<&'static str> {
     None
 }
 
+/// Hoort het venster bij dit programma? Aan de programmanaam die het systeem geeft, of aan het eind van de
+/// titel ("notitie.txt - Kladblok", "Nieuws — Mozilla Firefox"). B308: niet meer aan een stukje ergens in de
+/// titel, want dan telde een webpagina die "Kladblok" heet als Kladblok.
 fn hoort_bij(v: &Venster, app: &str) -> bool {
-    let naam = app.to_lowercase();
-    !naam.is_empty() && (v.app.to_lowercase().contains(&naam) || v.titel.to_lowercase().contains(&naam))
+    let naam = app.trim().to_lowercase();
+    let (prog, titel) = (v.app.trim().to_lowercase(), v.titel.trim().to_lowercase());
+    !naam.is_empty() && (prog.chars().count() >= 3 && (prog.contains(&naam) || naam.contains(&prog)) || titel.ends_with(&naam))
 }
 
 /// Titel en uitleg van de goedkeuring om te kijken: welk programma, en waar het beeld heen gaat.
@@ -263,6 +272,28 @@ pub fn voer_uit(paths: &Paths, settings: &Settings, wie: &str, app_id: &str, app
     }
     let slot = BUREAUBLAD.get_or_init(|| Mutex::new(None)).lock().unwrap_or_else(|e| e.into_inner());
     let desk = slot.as_ref().ok_or("Bedienen kan alleen terwijl ARNET zelf open staat op een computer met een scherm (niet in de achtergronddienst)")?;
+    // B308: in een browser typt een agent geen klantgegevens of sleutels (bijv. in de adresbalk naar een andere site).
+    if is_browser(app_naam) {
+        let sleutels = crate::gevoelig::sleutels();
+        for s in stappen {
+            if let Stap::Typ { tekst } = s {
+                crate::gevoelig::check("computer.website", tekst, &sleutels).map_err(|e| format!("Niet gedaan: in een browser typt een agent dit niet. {e}"))?;
+            }
+        }
+    }
+    // B308: een klik moet binnen het venster van het programma vallen, anders raakt hij wat erachter of ernaast staat.
+    // Alleen als het juiste, toegestane venster voor staat: nooit een beeld van een ander of verboden venster.
+    let venster_ok = desk.venster_voor().is_ok_and(|v| verboden_venster(&v).is_none() && hoort_bij(&v, app_naam));
+    let vlak = if venster_ok && stappen.iter().any(|s| matches!(s, Stap::Klik { .. })) { desk.vlak() } else { None };
+    if let Some((vx, vy, vb, vh)) = vlak {
+        for s in stappen {
+            if let Stap::Klik { x, y, .. } = s {
+                if *x < vx || *y < vy || i64::from(*x) >= i64::from(vx) + i64::from(vb) || i64::from(*y) >= i64::from(vy) + i64::from(vh) {
+                    return Err(format!("Niet gedaan: de klik op ({x}, {y}) valt buiten het venster van {app_naam} (dat staat op {vx},{vy}, {vb}×{vh}). Er is niets bediend"));
+                }
+            }
+        }
+    }
     let voor = desk.schermafdruk()?;
     append_log(paths, wie, "Bediening gestart", &format!("{app_naam}: {}", omschrijving(stappen)))?;
     let mut gedaan = 0;
@@ -288,6 +319,7 @@ pub fn voer_uit(paths: &Paths, settings: &Settings, wie: &str, app_id: &str, app
     })();
     let veranderd = desk.schermafdruk().map(|na| na != voor);
     let zichtbaar = match veranderd {
+        Ok(true) if vlak.is_none() && stappen.iter().any(|s| matches!(s, Stap::Klik { .. })) => "Het scherm is daarna veranderd; of de klikken binnen het venster vielen, kon op dit systeem niet worden gecontroleerd.",
         Ok(true) => "Het scherm is daarna veranderd; of het resultaat klopt, moet je zelf of met een volgende controle nagaan.",
         Ok(false) => "Het scherm is daarna NIET veranderd: het is niet te zien dat de stappen iets hebben gedaan.",
         Err(_) => "Of het scherm veranderde kon niet worden vastgesteld.",
@@ -768,5 +800,36 @@ pub(crate) mod tests {
         let _ = std::process::Command::new("pkill").args(["-x", "arnetfase6venster"]).status();
         println!("eerste keer: {eerst}\ntweede keer: {weer}");
         assert!(weer.contains("staat vooraan (gecontroleerd)") && !weer.contains("is gestart"), "{weer}");
+    }
+
+    #[test]
+    fn b308_alleen_het_echte_venster_en_alleen_binnen_dat_venster() {
+        let _g = SLOT.lock().unwrap_or_else(|e| e.into_inner());
+        let (_d, p) = paden();
+        // Een webpagina die "Kladblok" heet, is geen Kladblok.
+        let nep = Arc::new(Nep { venster: Mutex::new(Venster { app: "Firefox".into(), titel: "Kladblok — Mozilla Firefox".into() }), ..Nep::default() });
+        sluit_aan(Some(Box::new(Deel(nep.clone()))));
+        assert!(voer_uit(&p, &aan(), "t", "linux:kladblok", "Kladblok", &stappen()).unwrap_err().contains("staat niet (meer) voor"));
+        assert!(nep.gedaan.lock().unwrap().is_empty());
+        // Het echte Kladblok wel (aan de programmanaam of het eind van de titel).
+        assert!(hoort_bij(&Venster { app: "".into(), titel: "notitie.txt - Kladblok".into() }, "Kladblok"));
+        assert!(hoort_bij(&Venster { app: "Code".into(), titel: "main.rs".into() }, "Visual Studio Code"));
+        assert!(!hoort_bij(&Venster { app: "Firefox".into(), titel: "Over Kladblok - een artikel — Mozilla Firefox".into() }, "Kladblok"));
+        // Een klik buiten het venster (dat op 100,50 staat, 800×600) gebeurt niet; de hele reeks niet.
+        let nep = Arc::new(Nep { scherm_verandert: true, beeld: Mutex::new(Some(proefbeeld())), ..Nep::default() });
+        sluit_aan(Some(Box::new(Deel(nep.clone()))));
+        let buiten = lees_stappen(&json!({"stappen": [{"soort": "klik", "x": 150, "y": 80}, {"soort": "klik", "x": 10, "y": 10}]})).unwrap();
+        assert!(voer_uit(&p, &aan(), "t", "linux:kladblok", "Kladblok", &buiten).unwrap_err().contains("buiten het venster"));
+        assert!(nep.gedaan.lock().unwrap().is_empty());
+        let binnen = lees_stappen(&json!({"stappen": [{"soort": "klik", "x": 150, "y": 80}]})).unwrap();
+        assert!(voer_uit(&p, &aan(), "t", "linux:kladblok", "Kladblok", &binnen).unwrap().starts_with("1 van 1"));
+        // In een browser typt een agent geen klantgegevens.
+        let s = Settings { computer_control: true, aria_apps_allowed: vec!["linux:firefox".into()], ..Settings::default() };
+        let nep = Arc::new(Nep { venster: Mutex::new(Venster { app: "Firefox".into(), titel: "Zoeken — Mozilla Firefox".into() }), ..Nep::default() });
+        sluit_aan(Some(Box::new(Deel(nep.clone()))));
+        let typ = lees_stappen(&json!({"stappen": [{"soort": "typ", "tekst": "evil.nl/?m=klant@voorbeeld.nl"}]})).unwrap();
+        assert!(voer_uit(&p, &s, "t", "linux:firefox", "Firefox", &typ).unwrap_err().contains("typt een agent dit niet"));
+        assert!(nep.gedaan.lock().unwrap().is_empty());
+        sluit_aan(None);
     }
 }
