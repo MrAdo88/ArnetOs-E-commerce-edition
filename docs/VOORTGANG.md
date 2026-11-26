@@ -17,6 +17,14 @@ Legenda: ✅ klaar · 🔄 bezig · ⏳ nog niet gestart · ⛔ geblokkeerd
 | 10 | Growth Commander (zichtbaarheid en groei) | 🔄 10.1 MVP, adviseursstand ✅ (`docs/GROWTH-COMMANDER.md`) · 10.2 content en plaatsen (YouTube) ✅ code, echte plaatsing wacht op Google Cloud-project · 10.3 meten (GA4, Search Console) en Meta pauzeren met stop-loss ✅ code, echte koppeling wacht op sleutels · 10.4 experimenten, trendradar, geplande analyses en Adviseur/Geassisteerd/Autopilot ✅ code, autopilot-upload wacht op YouTube-koppeling · 10.5 TikTok en Pinterest plaatsen, groeigeheugen, playbooks ✅ code (echte plaatsing wacht op de apps van de founder; Google Ads uitgesteld) |
 
 
+
+## Rechten per winkel (B321) (26-11)
+
+✅ Webshop → Rechten per winkel: met "Rechten controleren" leest ARNET welke rechten je Shopify-koppeling heeft en
+zegt per handeling (lezen, prijs, voorraad, publiceren) ja of nee, met wat er ontbreekt. Bij bol.com, WooCommerce en
+Amazon staat "onbekend" (die geven geen lijst). ARIA en de agents kunnen dit ook opvragen. Getest tegen een
+nagebootste Shopify; nog niet met je echte winkel.
+
 ## ARIA: vervolgzinnen als "zoek dat op internet" gaan naar de AI, fase 3 (B320) (26-11)
 
 - "zoek dat op internet", "waar staat dat", "zijn die uitverkocht?" na een eerder bericht: ARIA begrijpt nu waar

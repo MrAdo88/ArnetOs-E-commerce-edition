@@ -3656,6 +3656,28 @@ describe("Command Center", () => {
     expect((await backend.stockSyncPlan("amazon")).master).toBe("amazon");
   });
 
+  it("B321: rechten per winkel controleren: ja/nee/onbekend, en wat er ontbreekt", async () => {
+    const backend = createMockBackend("e-commerce");
+    await backend.saveSettings({ ...(await backend.getSettings()), shopify_shop: "testwinkel" });
+    render(<App backend={backend} />);
+    await screen.findByText("Systeemstatus");
+    nav("Webshop");
+    const box = within(await screen.findByRole("region", { name: "Rechten per winkel" }));
+    expect(await box.findByText(/Nog niet gecontroleerd/)).toBeTruthy();
+    fireEvent.click(box.getByRole("button", { name: "Rechten controleren" }));
+    expect(await box.findByText(/Er is niets aan je winkels veranderd/)).toBeTruthy();
+    const shop = within(box.getByRole("listitem", { name: "Rechten Shopify" }));
+    expect(shop.getByText("prijs: ja")).toBeTruthy();
+    expect(shop.getByText("voorraad: nee")).toBeTruthy();
+    expect(shop.getByText(/write_inventory/)).toBeTruthy();
+    // Een niet-gekoppelde winkel staat er niet tussen (geen verzonnen "ja").
+    expect(box.queryByRole("listitem", { name: "Rechten bol.com" })).toBeNull();
+    await backend.setSecret("bol_client_id", "x");
+    await backend.setSecret("bol_client_secret", "y");
+    const bol = (await backend.shopRights()).find((s) => s.platform === "bol")!;
+    expect(bol.rights.map((r) => `${r.action}:${r.state}`)).toEqual(["lezen:onbekend", "prijs:onbekend", "voorraad:onbekend", "publiceren:nee"]);
+  });
+
   it("Groei: Shopify-product met bewijs, en de noodstop houdt de analyse tegen", async () => {
     const backend = createMockBackend("e-commerce");
     expect(await backend.growthImportShopify()).toBe(0);

@@ -1844,8 +1844,18 @@ CREATE TABLE IF NOT EXISTS amazon_sync (
 );
 ";
 
+/// V78 (B321): rechten per winkel (Shopify: toegekende rechten; laatste controle).
+pub const SCHEMA_V78: &str = "
+CREATE TABLE IF NOT EXISTS shop_caps (
+    platform   TEXT PRIMARY KEY,
+    scopes     TEXT NOT NULL DEFAULT '',
+    error      TEXT,
+    checked_at TEXT NOT NULL
+);
+";
+
 /// Nieuwste databaseversie.
-pub const LATEST: i64 = 77;
+pub const LATEST: i64 = 78;
 
 const SCHEMA_V46: &str = "
 CREATE TABLE IF NOT EXISTS todos (
@@ -2228,6 +2238,9 @@ fn migrate_locked(conn: &Connection) -> Result<(), String> {
     if version < 77 {
         conn.execute_batch(&format!("{SCHEMA_V77} PRAGMA user_version = 77;")).map_err(err)?;
     }
+    if version < 78 {
+        conn.execute_batch(&format!("{SCHEMA_V78} PRAGMA user_version = 78;")).map_err(err)?;
+    }
     Ok(())
 }
 
@@ -2445,9 +2458,9 @@ mod tests {
         assert_eq!(oauth, 3, "V53: tabellen voor de online AI-koppeling");
         // V57–V60 (B204–B212): winkelacties, bol.com, WooCommerce en voorraad gelijk houden.
         let shops: i64 = conn
-            .query_row("SELECT COUNT(*) FROM sqlite_master WHERE name IN ('shopify_variants', 'routine_rules', 'business_ops', 'bol_offers', 'woo_items', 'voorraad_sync', 'kanaal_pogingen', 'channel_sales', 'amazon_items')", [], |r| r.get(0))
+            .query_row("SELECT COUNT(*) FROM sqlite_master WHERE name IN ('shopify_variants', 'routine_rules', 'business_ops', 'bol_offers', 'woo_items', 'voorraad_sync', 'kanaal_pogingen', 'channel_sales', 'amazon_items', 'shop_caps')", [], |r| r.get(0))
             .unwrap();
-        assert_eq!(shops, 9, "V57–V77: tabellen voor winkelacties, voorraad, verkopen en Amazon");
+        assert_eq!(shops, 10, "V57–V78: tabellen voor winkelacties, voorraad, verkopen, Amazon en rechten");
         // V61 (B208): het modelregister bestaat en is leeg na de upgrade.
         let providers: i64 = conn.query_row("SELECT COUNT(*) FROM ai_provider_status", [], |r| r.get(0)).unwrap();
         assert_eq!(providers, 0, "V61: modelregister");

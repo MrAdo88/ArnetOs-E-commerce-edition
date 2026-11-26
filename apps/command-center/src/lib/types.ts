@@ -473,6 +473,22 @@ export interface AmazonItem {
   fba: boolean;
 }
 
+/** B321: rechten per winkel. state: ja | nee | onbekend. */
+export interface ShopRight {
+  action: string;
+  state: "ja" | "nee" | "onbekend";
+  hint: string;
+}
+
+export interface ShopRights {
+  platform: string;
+  name: string;
+  connected: boolean;
+  rights: ShopRight[];
+  checked_at: string | null;
+  note: string;
+}
+
 export interface AmazonStatus {
   configured: boolean;
   marketplace: string;
