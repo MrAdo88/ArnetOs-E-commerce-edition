@@ -114,6 +114,31 @@ Eerlijk over de grenzen:
 - Wie de app opnieuw installeert zonder zijn gegevens ziet zijn eerder verstuurde bijdragen niet meer in de
   lijst. Ze staan dan nog wel bij de leerbank; daar is nu geen knop voor.
 
+## 2d. Deel B, stap 4: gebruiken, de export voor de founder (B302)
+
+Gebouwd na "Akkoord op alles" van de founder. Een los hulpscript, `tools/leerbank/export.py`, zonder netwerk en
+zonder beheersleutel: de founder downloadt de tabel zelf uit het Supabase-dashboard en het script maakt er twee
+bestanden van.
+
+1. Supabase-dashboard → project `arnet-os` → Table Editor → `leerbank_bijdragen` → Export → "Export as CSV".
+2. `python3 tools/leerbank/export.py <download.csv> <uitvoermap>`
+
+- **`vragen-kandidaten.json`:** nieuwe vragen voor de e-commerce-vragenronde, in de vorm van
+  `crates/arnet-core/src/testdata/aria_ecommerce_vragen.json`. Het juiste antwoord staat er bewust niet in: dat vul
+  je zelf in (of laat je Claude invullen) voordat een vraag in de echte vragenlijst komt. Vragen die er al in staan,
+  gaan niet mee.
+- **`dataset.jsonl`:** gesprekken in de vorm van `tools/dunky/data/train.jsonl`. Alleen bijdragen van de soort
+  "voorbeeld", met het oordeel "goed", een resultaat, en uitsluitend stappen van AI op de eigen computer.
+  Werk van een online AI-dienst of met een onbekend model gaat nooit mee.
+- **Geen lek naar de meting:** een vraag die in de vragenronde of in de modelmeting staat, gaat niet in de dataset;
+  anders zou een model trainen op de vragen waarmee we het meten.
+- **Bij twijfel niet:** dezelfde controle als op de computer (apenstaartje, lange nummers, "t.a.v.", "BSN" en
+  dergelijke) draait opnieuw; zo'n bijdrage gaat in geen van beide bestanden.
+- Er wordt niets getraind. Bijtrainen vraagt apart akkoord.
+
+Getest: met voorbeeldrijen en een nagebootste CSV-download in `tools/leerbank/test_export.py` (ook in de CI).
+Niet getest: met een echte download, want de tabel is nog leeg.
+
 ## 3. Voorstel voor de rest van deel B (punt 4 is niet gebouwd en vraagt apart akkoord)
 
 Het uitgewerkte ontwerp van de centrale laag (tabel, toegangsregels, grenzen van het abonnement) staat in

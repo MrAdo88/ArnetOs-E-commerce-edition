@@ -112,6 +112,13 @@ pub fn e_commerce() -> Set {
     serde_json::from_str(include_str!("../data/metingen/e-commerce.json")).expect("data/metingen/e-commerce.json is geldig (test controleert dit)")
 }
 
+/// De aparte testset voor e-commerce (B304): opgesteld door een aparte agent die de trainingsvoorbeelden niet
+/// zag, en alleen gebruikt bij de eindbeslissing over het uitbrengen van een bijgetraind model. Nooit om
+/// trainingsvoorbeelden op af te stemmen.
+pub fn e_commerce_apart() -> Set {
+    serde_json::from_str(include_str!("../data/metingen/e-commerce-apart.json")).expect("data/metingen/e-commerce-apart.json is geldig (test controleert dit)")
+}
+
 /// Klopt de set zelf? Elke taak heeft wat zijn soort nodig heeft, en het voorbeeldantwoord haalt de volle score.
 pub fn controleer(set: &Set) -> Result<(), String> {
     let mut seen = std::collections::BTreeSet::new();
@@ -357,6 +364,23 @@ mod tests {
         let mut dubbel = set.clone();
         dubbel.taken[1].id = dubbel.taken[0].id.clone();
         assert!(controleer(&dubbel).unwrap_err().contains("dubbel"));
+    }
+
+    #[test]
+    fn aparte_testset_is_geldig_en_overlapt_niet_met_de_gewone_set() {
+        let apart = e_commerce_apart();
+        controleer(&apart).unwrap();
+        // Versie 2 (B306): versie 1 is bekeken en vervangen; per ongeluk terugzetten moet opvallen.
+        assert_eq!((apart.vakgebied.as_str(), apart.taken.len(), apart.versie), ("e-commerce-apart", 40, 2));
+        for s in SOORTEN {
+            assert!(apart.taken.iter().any(|t| t.soort == s), "{s} ontbreekt");
+        }
+        assert!(apart.herkomst.contains("niet beoordeeld"), "{}", apart.herkomst);
+        let gewoon = e_commerce();
+        for t in &apart.taken {
+            assert!(gewoon.taken.iter().all(|g| norm(&g.opdracht) != norm(&t.opdracht) && g.id != t.id), "{} staat ook in de gewone set", t.id);
+            assert!(!norm(&format!("{} {}", t.opdracht, t.referentie)).contains("winkelplein"), "{}: platform uit de gewone set", t.id);
+        }
     }
 
     /// Het leesbare overzicht in docs/ loopt gelijk met de set. Bijwerken na een wijziging van de set:

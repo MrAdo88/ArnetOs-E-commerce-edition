@@ -7,7 +7,7 @@
 //! ```
 //!
 //! Optioneel `ARNET_METING_NACONTROLE=1` (antwoorden gaan eerst door de vaste nacontrole, zoals in de app),
-//! `ARNET_METING_SOORT` (alleen die soort taak, bijv. `regel`), `ARNET_LIVE_OLLAMA_URL` (standaard http://127.0.0.1:11434) en `ARNET_METING_RAPPORT`
+//! `ARNET_METING_SET=apart` (de aparte testset), `ARNET_METING_SOORT` (alleen die soort taak, bijv. `regel`), `ARNET_LIVE_OLLAMA_URL` (standaard http://127.0.0.1:11434) en `ARNET_METING_RAPPORT`
 //! (bestand waar de tabellen en alle antwoorden in komen). De test faalt alleen als een model helemaal
 //! niets kan (geen enkel antwoord); hoe goed een model scoort is een meting, geen fout.
 
@@ -25,7 +25,12 @@ fn takenset_tegen_echte_lokale_modellen() {
     let url = std::env::var("ARNET_LIVE_OLLAMA_URL").unwrap_or_else(|_| "http://127.0.0.1:11434".into());
     // "Alleen gratis AI op deze computer": de kern weigert elke andere dienst.
     let s = Settings { ai_provider: "ollama".into(), ollama_url: url, ai_local_only: true, ..Settings::default() };
-    let mut set = meting::e_commerce();
+    // ARNET_METING_SET=apart: de aparte testset (alleen voor de eindbeslissing over uitbrengen).
+    let mut set = match std::env::var("ARNET_METING_SET").as_deref() {
+        Ok("apart") => meting::e_commerce_apart(),
+        Ok("gewoon") | Err(_) => meting::e_commerce(),
+        Ok(ander) => panic!("ARNET_METING_SET={ander} bestaat niet (kies apart of gewoon)"),
+    };
     meting::controleer(&set).unwrap();
     // Optioneel alleen één soort taak draaien, bijv. ARNET_METING_SOORT=regel (de andere uitkomsten veranderen niet).
     if let Ok(soort) = std::env::var("ARNET_METING_SOORT") {

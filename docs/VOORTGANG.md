@@ -16,6 +16,15 @@ Legenda: ✅ klaar · 🔄 bezig · ⏳ nog niet gestart · ⛔ geblokkeerd
 | 9 | Software per editie | 🔄 software-inventaris ✅ (`docs/SOFTWARE-INVENTARIS.md`) · 9A gratis extra programma's + aanbevolen apps ✅ (Education installatie-getest; Media gebouwd) |
 | 10 | Growth Commander (zichtbaarheid en groei) | 🔄 10.1 MVP, adviseursstand ✅ (`docs/GROWTH-COMMANDER.md`) · 10.2 content en plaatsen (YouTube) ✅ code, echte plaatsing wacht op Google Cloud-project · 10.3 meten (GA4, Search Console) en Meta pauzeren met stop-loss ✅ code, echte koppeling wacht op sleutels · 10.4 experimenten, trendradar, geplande analyses en Adviseur/Geassisteerd/Autopilot ✅ code, autopilot-upload wacht op YouTube-koppeling · 10.5 TikTok en Pinterest plaatsen, groeigeheugen, playbooks ✅ code (echte plaatsing wacht op de apps van de founder; Google Ads uitgesteld) |
 
+
+## Computertoegang fase 6: programma's en de browser bedienen (B305) (25-11)
+
+- Agents kunnen met goedkeuring een toegestaan programma openen of naar voren halen, en een openbare website
+  openen in een toegestane browser; daarna kijken en bedienen zoals voorheen.
+- Betaal-, bank- en inlogvensters worden niet bekeken of bediend (herkend aan de venstertitel: een vangnet).
+- Getest in de kern en met een echte proef op Linux (virtueel scherm). Niet getest op Windows, macOS en met een
+  echt AI-model. Taak voor de founder: op je eigen computer proberen (zie `docs/COMPUTERTOEGANG.md`).
+
 ## Neuraal web: knoppen in de vergrote weergave werken weer (B297) (25-11)
 
 ✅ Tik je in de vergrote weergave van het neurale web op "Naar goedkeuringen", "Geheugen openen" of een andere knop
@@ -37,7 +46,8 @@ echte Desktop-app.
 - Er gaat niets vanzelf weg: de gebruiker drukt per bijdrage op "Versturen", met toestemming aan en ingelogd.
   Intrekken en "Alles wissen" wissen ook bij de leerbank, of zeggen eerlijk dat het niet lukte.
 - Getest tegen de testserver, **niet tegen het echte Supabase** (er bestaat nog geen account in het project).
-- Nog niet gebouwd: het gebruiken van de bijdragen (export voor de vragenronde en een dataset-bestand).
+- Gebruiken (B302): `tools/leerbank/export.py` maakt van een download uit Supabase nieuwe vragen voor de
+  vragenronde en een dataset-bestand. Getest met voorbeelden, niet met een echte download (de tabel is leeg).
   Bijtrainen start nooit zonder apart akkoord.
 - Taak buiten Claude: zelf een account aanmaken in de app en één bijdrage versturen, zodat de echte weg is getest;
   een privacyverklaring laten nakijken vóór echte gebruikers bijdragen.
@@ -132,6 +142,19 @@ qwen2.5:7b (anders gestelde vraag: 66). Rapport met logboek per vraag: `reports/
   de rol groot. Echte proef in de cloud: de route klopt, maar het 1,5B-model verzon alsnog een antwoord zonder getal.
 - Fase 6, voorbereiding (B295): trainingsvoorbeelden (585 + 93, uitgebreid met meer "geen regel" en met doorsturen) en een trainingsscript voor Dunky v0.1 in `tools/dunky/`.
   **Er is niets getraind**; het script is nooit op een GPU gedraaid. Trainen wacht op een gratis GPU-account van de founder.
+- **Dunky v0.1 getraind** (B298, 25-11): op de processor van de cloudomgeving, 91 minuten. Gemeten tegen het basismodel:
+  gereedschap 0 → 27 van 30, regels 4 → 11 van 12. Nog niet uitgebracht en nog niet in Ollama of de app.
+- Dunky v0.1 in Ollama gemeten (B299): 44 → 70 van 77, maar bij beschrijvingen één taak slechter. Volgens de
+  uitbrengregel daarom niet uitgebracht; v0.2 krijgt voorbeelden van beschrijvingen. Adapter staat in de repository.
+- Dunky v0.2 (B300): met productbeschrijvingen getraind; 44 → 71 van 77, maar beschrijvingen weer 19 van 20. Niet
+  uitgebracht. Oorzaak: te korte voorbeeldbeschrijvingen en te weinig voorbeelden voor "bijbestellen".
+- Aparte testset (40 taken) en Dunky v0.3 (B304): gewone set 44 → 72 van 77 en alle soorten beter dan het basismodel;
+  aparte set 22 → 37 van 40, maar doorsturen 9 → 8 van 10. Daarom (nog) niet uitgebracht. Een review vond een
+  trainingszin die bijna gelijk was aan een taak uit de aparte set (zonder die taak: v0.3 36, v0.2 38 van 39) en
+  oudere bijna-kopieën van taken uit de gewone set; lekcontrole verscherpt en zinnen vervangen.
+- Dunky v0.4 en aparte testset versie 2 (B306): meer doorstuurvoorbeelden. Doorsturen nu op beide sets foutloos
+  (gewone set 15/15, aparte set 10/10), maar beschrijvingen slechter dan het basismodel (kwaliteit 0,80 tegen 0,89 en
+  0,75 tegen 0,85). Gewone set 44 → 70, aparte set 21 → 39 van 40. Niet uitgebracht.
 
 ## Universal Agent Workspace: sessies (B263) (23-11)
 

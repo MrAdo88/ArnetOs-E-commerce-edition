@@ -1,6 +1,6 @@
 # ARNET-modellen: voortgang
 
-**Eerst lezen bij elke sessie over de eigen modellen.** Bijgewerkt: 2026-11-25 (B265, B269, B270, B271, B276, B279, B292, B293, B294, B295).
+**Eerst lezen bij elke sessie over de eigen modellen.** Bijgewerkt: 2026-11-25 (B265, B269, B270, B271, B276, B279, B292, B293, B294, B295, B298, B299, B300, B304).
 
 ## Wat het is (eerlijke definitie)
 
@@ -13,7 +13,7 @@ Woorden die we uit elkaar houden: **ontworpen / gebouwd / getest / getraind / ui
 
 | Model | Ontworpen | Gebouwd | Getest | Getraind | Uitgebracht |
 |---|---|---|---|---|---|
-| Dunky | rol in de router; v0.1: basismodel en doelen gekozen | rol in de router; trainingsvoorbeelden en script | rol getest; gegevens en proefstand van het script getest, trainen niet | nee | nee |
+| Dunky | rol in de router; v0.1: basismodel en doelen gekozen | rol in de router; trainingsvoorbeelden en script | v0.1 gemeten tegen het basismodel (77 taken, in Python en in Ollama) | **ja, v0.1** (25-11, processor; adapter in de repository) | nee (voldoet niet aan de uitbrengregel) |
 | The Mule | rol in de router | rol in de router | rol getest (nagebootste Ollama) | nee | nee |
 | Dark Horse | rol in de router | rol in de router | rol getest (nagebootste Ollama) | nee | nee |
 
@@ -38,7 +38,7 @@ De rollen worden nu gevuld met **bestaande open modellen** die de gebruiker zelf
 | 3 | Elke opdracht vastleggen (doel, plan, gereedschap, rechten, uitkomst, controle), zonder geheimen of persoonsgegevens | ✅ gebouwd en getest (23-11, B270); nog niet in de echte app |
 | 4 | Metingen per vakgebied (100+ echte taken; werkt het én is het vakwerk) | 🔄 eerste stap gebouwd (23/24-11, B271): 65 zelf opgestelde taken voor e-commerce, meetfunctie, nulmeting. Open: beoordeling door de founder, uitbreiden naar 100+ echte taken, oordeel over vakwerk, andere vakgebieden |
 | 5 | Kennisbibliotheek voor feiten die veranderen (regels van platforms, advertenties, belasting) | ✅ mechanisme gebouwd en getest (24-11); startset van vier regels die als voorstel binnenkomt (B279). Niet in de echte app getest |
-| 6 | Dunky v0.1: basismodellen vergelijken, winnaar bijtrainen op gratis GPU, alleen uitbrengen als hij beter is | 🔄 voorbereid (25-11, B295): basismodellen gemeten, trainingsvoorbeelden en script klaar. **Niet getraind.** Wacht op een gratis GPU-account van de founder |
+| 6 | Dunky v0.1: basismodellen vergelijken, winnaar bijtrainen op gratis GPU, alleen uitbrengen als hij beter is | 🔄 v0.1 tot v0.4 getraind en in Ollama gemeten (B306). v0.4 stuurt alles goed door, maar schrijft slechtere beschrijvingen dan het basismodel. **Geen versie uitgebracht** |
 | 7 | The Mule en Dark Horse | open; pas na akkoord op budget |
 
 ## Fase 0: uitkomst van de audit (kort)
@@ -342,6 +342,219 @@ Alle antwoorden staan in `docs/metingen/e-commerce-v4-regels-20261124.md`.
 - Samenvoegen van adapter en basismodel en het inlezen in Ollama zijn niet gecontroleerd.
 - Echte opdrachten (via de Leerbank, met toestemming) zouden betere trainingsvoorbeelden zijn; die zijn er nog niet.
 
+## Fase 6: Dunky v0.1 getraind en gemeten (B298)
+
+De founder vroeg Claude om zelf te trainen. Een gratis GPU-account kan Claude niet aanmaken, dus is er getraind op de
+processor van de cloud-ontwikkelomgeving (Intel Xeon met AMX, 4 kernen, 16 GB geheugen).
+
+**Training:** `python3 tools/dunky/train_dunky.py --cpu`, LoRA (rang 16) op alle lineaire lagen van
+`Qwen/Qwen2.5-1.5B-Instruct` (revisie 989aa79, Apache-2.0), basismodel in bfloat16, 2 rondes over 585 voorbeelden,
+91 minuten. Verlies op de validatievoorbeelden: 0,044 na ronde 1, 0,031 na ronde 2. Verslag met controlegetallen:
+`tools/dunky/trainingsverslag-v0.1.json`. Eerste poging stopte na 10 stappen omdat het geheugen vol liep (14 GB);
+met geheugenbesparing aan lukte het met 4,5 GB.
+
+**Meting:** dezelfde 77 taken, basismodel en Dunky langs precies dezelfde weg (`tools/dunky/meetserver.py`:
+transformers, bfloat16, temperatuur 0), zonder de vaste nacontrole. Volledig in
+`docs/metingen/e-commerce-v4-dunky-v0.1-20261125.md`.
+
+| Soort | Basismodel | Dunky v0.1 |
+|---|---|---|
+| Gereedschap kiezen (30) | 0 | **27** |
+| Regels (12) | 4 | **11** |
+| — geen regel: niets verzinnen (6) | 0 | 6 |
+| — regel gebruiken (4) | 4 | 4 |
+| — verlopen regel (2) | 0 | 1 |
+| Doorsturen (15) | 11 | 12 |
+| Beschrijving: uitgevoerd (20) / kwaliteit volgens regels | 20 / 0,84 | 20 / 0,95 |
+| **Alles (77)** | **35** | **70** |
+
+**Nagelopen (eerlijk)**
+- De winst bij gereedschap is echt: het basismodel maakte kapotte JSON of verzon gereedschap. Dunky's drie fouten
+  zijn ook echt fout (`"..."` als product, verkeerd gereedschap, een verzonnen gereedschap).
+- Dunky gebruikt zijn "geen nagekeken regel"-antwoord alleen bij regelvragen, niet bij gewone taken.
+- **Beschrijvingen werden korter en droger** (gemiddeld 46 → 21 woorden). Eén bevat een fout ("Zonder
+  valbescherming") en één een verzonnen detail ("geborduurd"); het basismodel verzon ook ("aluminiumkooi"). De
+  hogere kwaliteit volgens de regels komt vooral doordat er minder in staat. Dat is geen bewijs van vakwerk.
+- Bij de verlopen regels is de beoordeling streng: een redelijk antwoord van Dunky ("ga niet gokken, controleer dit
+  bij de bron") en van het basismodel ("kan momenteel niet bevestigd worden … langer dan 90 dagen oud") telden niet,
+  omdat de vaste woorden ontbraken. Niet achteraf aangepast.
+
+**Waarom nog niet uitgebracht**
+1. De meting liep in Python, niet in Ollama of de app. Hoe Dunky in de app presteert (verkleind, met Ollama) is niet gemeten.
+2. Dunky naar Ollama brengen vraagt omzetten naar GGUF. Het Ollama in de cloudomgeving leest Qwen niet in uit
+   safetensors, en het omzetscript van llama.cpp mocht daar niet draaien.
+3. Trainingsvoorbeelden en meting zijn allebei door Claude opgesteld. De winst op echte opdrachten kan kleiner zijn.
+4. Uitbrengen is een release; dat vraagt apart akkoord van de founder.
+
+**De adapter staat in de repository** (keuze founder): `tools/dunky/modellen/dunky-v0.1-adapter/` (74 MB, controlegetal
+in het trainingsverslag). De training is ook herhaalbaar: zelfde script, gegevens en startgetal geven hetzelfde resultaat.
+
+### Dunky v0.1 in Ollama (B299)
+
+Route (werkt; met akkoord founder voor het omzetscript van llama.cpp):
+1. `train_dunky.py --samenvoegen --cpu`: adapter en basismodel tot één model (3,1 GB);
+2. `convert_hf_to_gguf.py` van llama.cpp (commit a28feb4), `--outtype q8_0` (1,6 GB);
+3. `ollama create` met `tools/dunky/Modelfile.dunky-v0.1`. Ollama haalde het gespreksformaat niet zelf uit het
+   GGUF-bestand; het Modelfile neemt het over van het officiële Ollama-model qwen2.5:1.5b.
+
+Het basismodel is op precies dezelfde manier ingelezen, zodat de vergelijking eerlijk is.
+Volledig: `docs/metingen/e-commerce-v4-dunky-v0.1-ollama-20261125.md`.
+
+| Soort | Basismodel (Ollama, q8_0) | Dunky v0.1 (Ollama, q8_0) |
+|---|---|---|
+| Gereedschap kiezen (30) | 7 | **28** |
+| Regels (12) | 6 | **11** |
+| — geen regel: niets verzinnen (6) | 1 | 6 |
+| Doorsturen (15) | 11 | 12 |
+| Beschrijving: uitgevoerd (20) / kwaliteit volgens regels | 20 / 0,89 | **19** / 0,88 |
+| **Alles (77)** | **44** | **70** |
+
+**Uitbrengregel niet gehaald.** Bij beschrijvingen is Dunky iets slechter: één beschrijving met verzonnen
+eigenschappen ("slimme" lamp, dimbaar "van 10% tot 100%"), en bij vijf beschrijvingen minder kenmerken genoemd. In de
+training zaten geen beschrijvingen. Dunky v0.1 wordt daarom **niet** uitgebracht; de regel is niet versoepeld.
+
+### Dunky v0.2 (B300)
+
+Toegevoegd aan de training: 36 met de hand geschreven productbeschrijvingen (30 om te trainen, 6 om op te letten),
+andere producten dan in de meting. Getraind zoals v0.1 (processor, 2 rondes, 112 minuten); verslag:
+`tools/dunky/trainingsverslag-v0.2.json`. Gemeten in Ollama, zelfde route en zelfde basismodel
+(`docs/metingen/e-commerce-v4-dunky-v0.2-ollama-20261125.md`).
+
+| Soort | Basismodel | v0.1 | v0.2 |
+|---|---|---|---|
+| Gereedschap kiezen (30) | 7 | 28 | 25 |
+| Regels (12) | 6 | 11 | **12** |
+| Doorsturen (15) | 11 | 12 | **15** |
+| Beschrijving: uitgevoerd (20) / kwaliteit | 20 / 0,89 | 19 / 0,88 | 19 / 0,85 |
+| **Alles (77)** | **44** | **70** | **71** |
+
+**Uitbrengregel weer niet gehaald.** Eén beschrijving is helemaal fout ("Een gele geurkaars … De inhoud is leeg"
+bij een vanillekaars van sojawas), en de beschrijvingen zijn nog korter geworden (gemiddeld 19 woorden).
+
+**Oorzaken (eigen fouten in de trainingsvoorbeelden)**
+- De voorbeeldbeschrijvingen waren te kort: gemiddeld 17 woorden, tegen 24 in de voorbeeldantwoorden van de meting
+  en 49 bij het basismodel. Dunky leerde kort schrijven en daarbij kenmerken weglaten.
+- Onevenwichtig gereedschap: 123 voorbeelden voor publiceren, 96 voor prijs en voorraad, maar 12 voor bestsellers en
+  6 voor bijbestellen. Dunky verwart nu "wat moet ik bijbestellen" met "wat verkocht het best".
+
+**Belangrijk voor de volgende versie:** de oorzaken hierboven zijn gevonden door naar de fouten in de meting te
+kijken. Blijven verbeteren op dezelfde 77 taken maakt de uitkomst steeds gunstiger dan de werkelijkheid. Een
+volgende versie moet daarom ook beoordeeld worden op een **aparte testset die niemand eerder heeft gezien**.
+
+Het getrainde deel van v0.2 staat niet in de repository (niet beter dan v0.1); het verslag wel, en de training is
+met dezelfde gegevens en hetzelfde startgetal opnieuw te maken.
+
+### Aparte testset en Dunky v0.3 (B304)
+
+**Aparte testset:** 40 taken (10 beschrijvingen, 10 doorsturen, 12 gereedschap, 8 regels met het verzonnen platform
+Kraamlaan), destijds in `crates/arnet-core/data/metingen/e-commerce-apart.json` (sinds B306 vervangen door versie 2;
+versie 1 staat nog in git, commit 47dc636). Geschreven door een aparte agent die de
+trainingsvoorbeelden niet zag. Alleen voor de eindbeslissing: `ARNET_METING_SET=apart`. De lekcontrole vond eerst
+7 trainingsvoorbeelden die er te veel op leken (vervangen), maar miste er één (zie "Rechtgezet" hieronder). Nog
+niet nagekeken door de founder en geen echte klanttaken.
+
+**v0.3:** beschrijvingen van 35 tot 44 woorden (40 stuks), gereedschap evenwichtig (prijs 48, voorraad 48,
+publiceren 45, bestsellers 35, aanvullen 24). 492 trainingsvoorbeelden, 72 minuten op de processor. Verslag:
+`tools/dunky/trainingsverslag-v0.3.json`.
+
+| Gewone set (77) | Basis | v0.2 | v0.3 |
+|---|---|---|---|
+| Beschrijving: uitgevoerd / kwaliteit | 20 / 0,89 | 19 / 0,85 | **20 / 0,95** |
+| Doorsturen (15) | 11 | 15 | 13 |
+| Gereedschap (30) | 7 | 25 | 27 |
+| Regels (12) | 6 | 12 | 12 |
+| **Alles** | **44** | **71** | **72** |
+
+| Aparte testset (40) | Basis | v0.2 | v0.3 |
+|---|---|---|---|
+| Beschrijving: uitgevoerd / kwaliteit | 7 / 0,68 | 10 / 0,78 | **10 / 0,97** |
+| Doorsturen (10) | 9 | 10 | **8** |
+| Gereedschap (12) | 3 | 11 | **12** |
+| Regels (8) | 3 | 7 | 7 |
+| **Alles** | **22** | **38** | **37** |
+
+Meetverslagen: `docs/metingen/e-commerce-v4-dunky-v0.3-ollama-20261125.md` en
+`docs/metingen/e-commerce-apart-v1-dunky-v0.3-ollama-20261125.md`.
+
+**Uitkomst:** op de gewone set haalt v0.3 de uitbrengregel (op alles beter dan het basismodel). Op de aparte testset
+niet: bij doorsturen 8 van 10 tegen 9 bij het basismodel. Eén antwoord was geen woord uit de lijst, één keer werd
+een betaalvraag als retour gezien. Volgens de regel wordt v0.3 dus **niet uitgebracht**; de regel is niet versoepeld.
+Eén taak op tien is weinig om op te beslissen, maar dat geldt in beide richtingen.
+
+**Rechtgezet na een aparte review (B304).**
+- Een nieuwe trainingszin van v0.3 was op één woord na gelijk aan taak x31 van de aparte set. Claude schreef die
+  zin zonder x31 te zien, maar de lekcontrole (die alleen woorden van meer dan 4 letters telde, en minstens 3)
+  ving het niet. Basis en v0.2 faalden op x31, v0.3 niet. **Zonder x31:** gereedschap basis 3, v0.2 11, v0.3 11
+  van 11; alles basis 22, v0.2 38, v0.3 36 van 39. v0.3 is op de aparte set dus niet beter dan v0.2.
+- Sinds v0.1 stonden er in de training ook zinnen die sterk leken op taken van de **gewone** set (g03, g11, g22,
+  g24, n01, n06, m01–m04, m06, gelijkenis 0,75 tot 0,96). De uitslagen op de gewone set van alle versies (v0.1,
+  v0.2, v0.3) vallen daardoor gunstiger uit dan bij echt nieuwe vragen.
+- De lekcontrole vergelijkt nu de hele vraag met elke taak uit beide sets (gelijkenis vanaf 0,75, ook bij korte
+  taken), met een test die elke taak met één ander woord moet vangen. De gelijkende trainingszinnen zijn
+  vervangen; v0.3 is daar niet opnieuw mee getraind.
+- Omdat de training is aangepast terwijl de aparte set al bestond, is die set niet meer helemaal ongezien.
+
+**Ook gezien (de vaste regels van de meting vangen dit niet):** taalfouten in beschrijvingen ("bewind", "grafies",
+"nuchtere teen") en één antwoord in het Engels. Een model van 1,5B schrijft geen foutloos Nederlands.
+
+**Let op:** de antwoorden op de aparte testset zijn nu bekeken. Als we een volgende versie bijsturen op wat daar
+misging, is de set niet meer "ongezien" en hoort er voor de eindbeslissing een nieuwe aparte set bij.
+
+### Dunky v0.4 en aparte testset versie 2 (B306)
+
+**v0.4:** de gegevens van v0.3 zonder de zinnen die op meettaken leken, plus 20 doorstuurvoorbeelden per keuze (was
+10) en 6 "geen regel"-vragen met Engelse woorden waarop het antwoord Nederlands blijft. 546 trainingsvoorbeelden,
+79 minuten op de processor. Verslag: `tools/dunky/trainingsverslag-v0.4.json`.
+
+**Aparte testset versie 2:** 40 nieuwe taken (platform Veilinghof), geschreven door een aparte agent die de
+training en set v1 niet zag. De lekcontrole vond 0 overlappen met de trainingsvoorbeelden van v0.4, maar die
+controle vergelijkt alleen tekst (zie "Let op").
+
+| Gewone set (77) | Basis | v0.3 | v0.4 |
+|---|---|---|---|
+| Beschrijving: uitgevoerd / kwaliteit | 20 / 0,89 | 20 / 0,95 | **19 / 0,80** |
+| Doorsturen (15) | 11 | 13 | **15** |
+| Gereedschap (30) | 7 | 27 | 24 |
+| Regels (12) | 6 | 12 | 12 |
+| **Alles** | **44** | **72** | **70** |
+
+| Aparte testset v2 (40) | Basis | v0.3 | v0.4 |
+|---|---|---|---|
+| Beschrijving: uitgevoerd / kwaliteit | 9 / 0,85 | 10 / 0,98 | **9 / 0,75** |
+| Doorsturen (10) | 7 | 8 | **10** |
+| Gereedschap (12) | 2 | 12 (zie let op) | 12 |
+| Regels (8) | 3 | 8 | 8 |
+| **Alles** | **21** | **38** | **39** |
+
+Meetverslagen: `docs/metingen/e-commerce-v4-dunky-v0.4-ollama-20261125.md` en
+`docs/metingen/e-commerce-apart-v2-dunky-v0.4-ollama-20261125.md`.
+
+**Uitkomst:** het doel van v0.4 is gehaald voor doorsturen (op beide sets alles goed), maar de beschrijvingen zijn
+op beide sets slechter dan bij het basismodel (kwaliteit 0,80 tegen 0,89 en 0,75 tegen 0,85; ook rare woorden als
+"bijnaanstaande" en "roode kinderrugzak van rood"). Volgens de regel wordt v0.4 dus **niet uitgebracht**; de regel
+is niet versoepeld.
+
+**Let op:**
+- De training van v0.3 (gemaakt vóór set v2) had zinnen die sterk lijken op y29 en y31. Zonder die twee haalt
+  v0.3 op set v2 nog steeds de regel (gereedschap 10 van 10 tegen 2 bij het basismodel), maar op set v1 niet.
+  Eén keer wel en één keer niet, op sets van 10 doorstuurtaken, is te weinig om v0.3 alsnog uit te brengen.
+- Bij gereedschap haalt v0.4 op de gewone set 24 in plaats van 27: **echte achteruitgang**. v0.3 faalde op g07,
+  g20 en g21; v0.4 op g02, g20, g21, g22, g25 en g27. Van de nieuwe fouten had v0.3 alleen bij g22 een bijna-kopie
+  in de training. v0.4 kiest soms het verkeerde gereedschap: voorraad zetten werd aanvullen (g02, g22), "voorraad
+  naar nul" en "maak een bestellijst" werden publiceren (g27, g25), een aanbieding werd publiceren (g21).
+- De lekcontrole vergelijkt alleen tekst. Een aparte review vond trainingszinnen met **dezelfde inhoud in andere
+  woorden** als taken van set v2: de bewaartermijn van facturen (y34), btw voor Duitse klanten (y33), klachten als
+  "ik ben er klaar mee" en "zo ga je niet met klanten om" (y17, y18), en "wat moet ik bijbestellen" plus "lijst
+  van wat bijna op is" (y31). De set is ná de trainingsgegevens geschreven, dus niet erop afgestemd, maar dezelfde
+  schrijver (Claude) gebruikt dezelfde stijl. De winst van v0.4 bij doorsturen en regels op set v2 is daardoor
+  waarschijnlijk wat geflatteerd. Zonder y29 en y31 (voor beide versies gelijk behandeld): basis 21, v0.3 36,
+  v0.4 37 van 38; de uitkomst verandert niet.
+- In de beschrijvingen staan naast rare woorden ook **verzonnen eigenschappen** (y10 "glazen bol van 15 cm"
+  terwijl er geen maat was opgegeven, b05 "100% vochtig"). De vaste regels van de meting vangen dat niet.
+- Waarom de beschrijvingen slechter werden, is niet vastgesteld: v0.4 heeft dezelfde 40 beschrijvingsvoorbeelden
+  als v0.3; alleen hun aandeel is kleiner (meer doorsturen en "geen regel").
+- De antwoorden op set v2 zijn nu bekeken. Een volgende versie krijgt weer een nieuwe aparte set.
+
 ## Hardware
 
 - Computer van de founder: 16 GB geheugen, 8 GB videogeheugen. Genoeg om modellen tot ±7–8 miljard parameters
@@ -356,10 +569,14 @@ Alle antwoorden staan in `docs/metingen/e-commerce-v4-regels-20261124.md`.
 | Geen gratis GPU-account (Kaggle/Colab) | Nodig vanaf fase 6 | Founder, later |
 | Geen echte winkel en geen Studio-motor in de testomgeving | Fase 2 alleen bewezen tegen nagebootste diensten | Founder: proef op de eigen pc met dev-store `arnet-test` |
 
-## Volgende stap
+## Volgende stap (keuze van de founder)
 
-1. **Founder:** gratis account op Kaggle (of Colab) maken en `tools/dunky/README.md` volgen om te trainen. Dan
-   het basismodel en Dunky naast elkaar meten.
-2. Echte proef van fase 2, 3 en 5 op de eigen pc, na een release; 7B meten op de pc van de founder.
-3. De founder beoordeelt de taken (`docs/metingen/e-commerce-taken.md`) en de vier regels uit de startset.
-4. Een oordeel over vakwerk toevoegen aan de meting; meer voorbeelden van "geen regel".
+1. **Grotere aparte testset eerst (aanbevolen):** 10 taken per soort is te weinig; één taak verschil beslist nu over
+   uitbrengen. Een nieuwe aparte set van ±100 taken (25 per soort), weer door een agent die de training niet ziet.
+   Gratis, alleen rekentijd.
+2. **v0.5:** de doorstuurvoorbeelden van v0.4 houden en uitzoeken waarom beschrijvingen en gereedschap terugliepen
+   (de oorzaak is niet vastgesteld; een mogelijkheid is het kleinere aandeel beschrijvingen). Meten op de gewone set en op de nieuwe set uit 1.
+3. Als een versie de regel haalt: het GGUF-bestand ergens neerzetten om te downloaden en Dunky aan de modelcatalogus
+   toevoegen (release; apart akkoord).
+4. Echte opdrachten (Leerbank, met toestemming) als trainings- en meetvoorbeelden; een oordeel over taal en vakwerk
+   in de meting (de vaste regels vangen rare woorden niet).

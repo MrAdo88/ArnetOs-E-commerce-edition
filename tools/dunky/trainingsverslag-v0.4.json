@@ -1,0 +1,53 @@
+{
+  "model": "Dunky v0.4 (adapter)",
+  "basis": "Qwen/Qwen2.5-1.5B-Instruct",
+  "basis_licentie": "Apache-2.0",
+  "methode": "LoRA op alle lineaire lagen, basismodel in bfloat16 (processor)",
+  "rang": 16,
+  "leertempo": 0.0002,
+  "rondes": 2,
+  "partij": 4,
+  "max_tokens": 768,
+  "startgetal": 20261125,
+  "train": {
+    "bestand": "tools/dunky/data/train.jsonl",
+    "voorbeelden": 546,
+    "sha256": "5242996320b6b7118864e43959f33f4849d43570141fb84a2f42303e88deecac"
+  },
+  "validatie": {
+    "bestand": "tools/dunky/data/validatie.jsonl",
+    "voorbeelden": 86,
+    "sha256": "b31b1a21783bf4643b00c1df358c4523a2b2a28a1fa99471a016c582760b0b8a"
+  },
+  "versies": {
+    "torch": "2.15.0+cpu",
+    "transformers": "5.24.1",
+    "peft": "0.22.0"
+  },
+  "apparaat": "processor (bfloat16, gewone LoRA)",
+  "verlies_per_ronde": [
+    {
+      "ronde": 1,
+      "train": 0.4045,
+      "validatie": 0.2693,
+      "minuten": 43.1
+    },
+    {
+      "ronde": 2,
+      "train": 0.1787,
+      "validatie": 0.2476,
+      "minuten": 78.8
+    }
+  ],
+  "let_op": "Een lager verlies bewijst niet dat het model beter is. Meet daarna met de takenset (arnet_meting) en breng alleen uit als Dunky beter is dan het basismodel.",
+  "minuten": 78.9,
+  "basis_revisie": "989aa7980e4cf806f80c7fef2b1adb7bc71aa306",
+  "invoer_sha256": {
+    "data/train.jsonl": "5242996320b6b7118864e43959f33f4849d43570141fb84a2f42303e88deecac",
+    "data/validatie.jsonl": "b31b1a21783bf4643b00c1df358c4523a2b2a28a1fa99471a016c582760b0b8a"
+  },
+  "invoer_git_commit": "47dc636",
+  "adapter_sha256": "9ba3e2ba37e9dee566d64bf3a11dbe1ea73267fa0d0066aac64da762e6287040",
+  "gguf_q8_0_sha256": "e38e4ff337cfd6ce65ec87a6c5cb05a04bb965c1043e971b2e7d9af9ed2246eb",
+  "adapter_bewaard": "Nee: de uitbrengregel is niet gehaald (beschrijvingen slechter dan het basismodel, op beide sets). Opnieuw te maken met dezelfde gegevens en hetzelfde startgetal."
+}

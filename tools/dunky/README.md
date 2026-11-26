@@ -1,7 +1,10 @@
 # Dunky v0.1: voorbereiding van het bijtrainen
 
-**Stand (25-11-2026): voorbereid, niet getraind.** Er bestaat nog geen Dunky-model. In deze map staan de
-trainingsvoorbeelden en een trainingsscript. Het script is geschreven maar **nog nooit op een GPU gedraaid**.
+**Stand (25-11-2026): Dunky v0.1 tot v0.4 zijn getraind (op de processor) en in Ollama gemeten. Niet uitgebracht, geen van vieren.
+v0.4 stuurt op beide testsets alles goed door, maar schrijft slechtere productbeschrijvingen dan het basismodel (B306).** Uitkomst en
+uitleg: `docs/ARNET_MODELS_PROGRESS.md` (fase 6) en `docs/metingen/e-commerce-v4-dunky-v0.1-20261125.md`. De adapter
+staat in `modellen/dunky-v0.1-adapter/`; het trainingsverslag met controlegetallen in `trainingsverslag-v0.1.json`. De GPU-stand van
+het script (QLoRA) is **nog nooit op een GPU gedraaid**.
 
 Dunky wordt een bestaand open model (`Qwen/Qwen2.5-1.5B-Instruct`, licentie Apache-2.0) dat we bijtrainen
 met een kleine adapter (QLoRA). Geen eigen basismodel, geen eigen architectuur.
@@ -26,8 +29,8 @@ Daar zit dus de winst: gereedschap kiezen, en eerlijk zeggen dat er geen regel i
 |---|---|
 | `instructies.json` | De instructies die een model krijgt. Geschreven door de kern zelf; een test houdt het gelijk aan de code |
 | `maak_trainingsdata.py` | Maakt de voorbeelden (altijd dezelfde uitkomst) en controleert dat er niets uit de meting in zit |
-| `data/train.jsonl` | 585 voorbeelden om op te trainen |
-| `data/validatie.jsonl` | 93 voorbeelden met andere zinsvormen, om tijdens het trainen op te letten |
+| `data/train.jsonl` | 546 voorbeelden om op te trainen (v0.4: 20 doorstuurvoorbeelden per keuze; 40 beschrijvingen van 35 tot 44 woorden, gereedschap evenwichtig; na v0.3 zijn zinnen vervangen die op meettaken leken) |
+| `data/validatie.jsonl` | 86 voorbeelden met andere zinsvormen, om tijdens het trainen op te letten |
 | `train_dunky.py` | Het trainingsscript (QLoRA) |
 | `test_dunky.py` | Controle van de gegevens en van de proefstand van het script |
 
@@ -36,18 +39,42 @@ Daar zit dus de winst: gereedschap kiezen, en eerlijk zeggen dat er geen regel i
 - Ze zijn **met sjablonen gemaakt door Claude**. Het zijn geen echte opdrachten van gebruikers. Er zit dus geen
   privégegeven in, maar ze zijn minder gevarieerd dan echt werk.
 - De meting is ook door Claude opgesteld. De zinnen overlappen niet (dat controleert het script), maar de
-  **stijl lijkt op elkaar**. Een hogere score na het trainen kan daardoor gunstiger uitvallen dan bij echte
+  **stijl lijkt op elkaar**. De lekcontrole vergelijkt alleen tekst: een vraag met dezelfde inhoud in andere woorden
+  (bijv. "refund-termijn" tegenover "terugbetalen na een retour") glipt erdoor. Een hogere score na het trainen kan daardoor gunstiger uitvallen dan bij echte
   opdrachten. Echte opdrachten (via de Leerbank, met toestemming) zijn daarom de volgende stap.
-- Verdeling van de 585 trainingsvoorbeelden: gereedschap kiezen 333, geen regel 106, regel gebruiken 72,
-  verlopen regel 24, doorsturen 50. De "geen regel"-vragen zijn uit onderdelen samengesteld (bijvoorbeeld
+- Verdeling van de 546 trainingsvoorbeelden (v0.4): gereedschap kiezen 199, geen regel 112, regel gebruiken 71,
+  verlopen regel 24, doorsturen 100, productbeschrijving 40. De "geen regel"-vragen zijn uit onderdelen samengesteld (bijvoorbeeld
   "Welk btw-tarief geldt voor …" met twintig verschillende zaken); dat is veel van hetzelfde soort zin.
-- Doorsturen zit erbij (10 per keuze) om te voorkomen dat het bijtrainen die taak slechter maakt. Of dat
-  genoeg is, moet de meting laten zien.
-- Er zijn geen voorbeelden van productbeschrijvingen. Het bijtrainen kan die taak slechter maken; ook dat moet
-  de meting na afloop laten zien.
+- Doorsturen zit erbij (sinds v0.4 20 per keuze, daarvoor 10) om te voorkomen dat het bijtrainen die taak slechter
+  maakt. In v0.4 ging doorsturen op beide sets foutloos.
+- Productbeschrijvingen: met de hand geschreven, andere producten dan in de meting. In v0.2 te kort (17 woorden);
+  sinds v0.3 35 tot 44 woorden.
+- Gereedschap: sinds v0.3 24 tot 48 voorbeelden per gereedschap (v0.2: 6 tot 123).
+- Niets uit de **aparte testset** (`crates/arnet-core/data/metingen/e-commerce-apart.json`) mag in de voorbeelden;
+  de lekcontrole vergelijkt elke vraag met elke taak uit beide meetsets (gelijkenis vanaf 0,75). Tot en met v0.3
+  was die controle te zwak: er zaten bijna-gelijke zinnen in (zie B304). Meten op die set: `ARNET_METING_SET=apart`.
 - De platforms en regels in de voorbeelden zijn verzonnen (Marktkade, Koopstraat, …), met opzet.
 
-## Trainen (als de founder een gratis GPU-account heeft)
+## Trainen op de processor (zo is v0.1 gemaakt)
+
+Geen GPU nodig, wel geduld: ongeveer 90 minuten voor 2 rondes op 4 kernen met AMX, 4,5 GB geheugen.
+```
+pip install torch --index-url https://download.pytorch.org/whl/cpu
+pip install transformers peft accelerate safetensors
+python3 train_dunky.py --cpu --basis /pad/naar/Qwen2.5-1.5B-Instruct --rondes 2
+```
+
+## Meten tegen het basismodel
+
+```
+python3 meetserver.py --basis /pad/naar/Qwen2.5-1.5B-Instruct --adapter dunky-v0.1-adapter --poort 11500
+ARNET_LIVE_OLLAMA_URL=http://127.0.0.1:11500 ARNET_METING_MODELLEN=basis,dunky \
+    cargo test --test arnet_meting -- --ignored --nocapture      # in crates/arnet-core
+```
+De meetserver beantwoordt het verzoek dat ARNET aan Ollama stuurt, met het basismodel (`basis`) of met Dunky
+(`dunky`). Zo gaan beide langs precies dezelfde weg. Dit meet in Python, niet in Ollama of de app.
+
+## Trainen op een gratis GPU (Kaggle of Colab; niet gecontroleerd)
 
 Dit kost niets, maar vraagt een account op naam van de founder (Kaggle of Google Colab).
 
@@ -80,13 +107,15 @@ Een lager verlies tijdens het trainen bewijst niets. De regel:
 3. Leg beide uitkomsten vast in `docs/metingen/` en in `docs/ARNET_MODELS_PROGRESS.md`. Is Dunky niet beter, dan
    wordt hij niet uitgebracht en schrijven we op waarom.
 
-## Dunky in Ollama krijgen (niet gecontroleerd)
+## Dunky in Ollama krijgen (werkt, 25-11-2026)
 
-De documentatie van Ollama (docs.ollama.com/import, gelezen op 25-11-2026) beschrijft het inlezen van een
-volledig model: een bestand `Modelfile` met `FROM /pad/naar/de/map` en daarna `ollama create dunky:v0.1`.
-Over een losse adapter zegt die pagina niets. De route is daarom: eerst `python3 train_dunky.py --samenvoegen`,
-dan de samengevoegde map inlezen. Of Ollama dit model zo kan inlezen is **niet gecontroleerd**; lukt het niet,
-dan is omzetten naar GGUF met llama.cpp de andere weg (ook niet gecontroleerd).
+1. Samenvoegen: `python3 train_dunky.py --samenvoegen --cpu --basis /pad/naar/Qwen2.5-1.5B-Instruct --uit modellen/dunky-v0.1-adapter`
+2. Omzetten met het officiële script van llama.cpp (MIT):
+   `python3 llama.cpp/convert_hf_to_gguf.py modellen/dunky-v0.1-adapter-samengevoegd --outtype q8_0 --outfile dunky-v0.1-q8_0.gguf`
+3. In Ollama: `ollama create dunky:v0.1 -f Modelfile.dunky-v0.1` (in de map met het GGUF-bestand).
+
+Ollama haalde het gespreksformaat niet zelf uit het GGUF-bestand; zonder het Modelfile ziet het model de instructie
+niet goed. Het Modelfile neemt het formaat over van het officiële Ollama-model `qwen2.5:1.5b`.
 
 ## De gegevens opnieuw maken of controleren
 

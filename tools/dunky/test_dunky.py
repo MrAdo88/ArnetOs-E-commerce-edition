@@ -4,6 +4,7 @@
 Test alleen wat zonder GPU te testen is: de trainingsvoorbeelden en de proefstand van het trainingsscript.
 Het trainen zelf is hiermee NIET getest.
 """
+import hashlib
 import json
 import subprocess
 import sys
@@ -34,6 +35,31 @@ class Trainingsdata(unittest.TestCase):
         lek["messages"][1]["content"] = taak["opdracht"]
         fouten = maak.controleer_lek({"train": sets["train"] + [lek], "validatie": sets["validatie"]})
         self.assertTrue(any("staat ook in de meting" in f for f in fouten), fouten)
+        # Ook een product uit de beschrijvingstaken van de meting mag er niet in.
+        beschr = json.loads(json.dumps(next(r for r in sets["train"] if r["soort"] == "beschrijving")))
+        beschr["messages"][1]["content"] = "Product: theepot. Kenmerken: rood."
+        fouten = maak.controleer_lek({"train": sets["train"] + [beschr], "validatie": sets["validatie"]})
+        self.assertTrue(any("product uit de meting" in f for f in fouten), fouten)
+        # Ook niets uit de aparte testset (alleen voor de eindbeslissing) mag erin.
+        apart = json.loads(maak.METING_APART.read_text(encoding="utf-8"))["taken"]
+        lek2 = json.loads(json.dumps(sets["train"][0]))
+        lek2["messages"][1]["content"] = next(t["opdracht"] for t in apart if t["soort"] == "route")
+        fouten = maak.controleer_lek({"train": sets["train"] + [lek2], "validatie": sets["validatie"]})
+        self.assertTrue(any("staat ook in de meting" in f for f in fouten), fouten)
+        # Bijna dezelfde vraag (één woord anders, ook bij korte taken) wordt ook gevangen. Dit ging in v0.3 mis.
+        alle = apart + json.loads(maak.METING.read_text(encoding="utf-8"))["taken"]
+        for t in alle:
+            woorden = t["opdracht"].split()
+            woorden[len(woorden) // 2] = "xyz"
+            self.assertIn(t["id"], maak.lijkt_op(" ".join(woorden) + "!", alle), t["opdracht"])
+        kort = next(t for t in apart if t["soort"] == "gereedschap" and len(t["opdracht"].split()) <= 8)
+        lek2["messages"][1]["content"] = kort["opdracht"].replace(kort["opdracht"].split()[-2], "nu", 1)
+        fouten = maak.controleer_lek({"train": sets["train"] + [lek2], "validatie": sets["validatie"]})
+        self.assertTrue(any(f"lijkt op taak {kort['id']}" in f for f in fouten), fouten[:3])
+        bron = next(t["regel"]["bron"] for t in apart if t.get("regel"))
+        lek2["messages"][1]["content"] = "Wat rekent " + bron.split("voorbeeld.example/")[1].split("/")[0].capitalize() + "?"
+        fouten = maak.controleer_lek({"train": sets["train"] + [lek2], "validatie": sets["validatie"]})
+        self.assertTrue(any("uit de meting komt voor" in f for f in fouten), fouten)
         # Ook een verzonnen platform uit de meting mag er niet in.
         lek["messages"][1]["content"] = "Wat rekent Winkelplein?"
         fouten = maak.controleer_lek({"train": sets["train"] + [lek], "validatie": sets["validatie"]})
@@ -59,6 +85,10 @@ class Trainingsdata(unittest.TestCase):
                     self.assertIn(inst["regel_wijzer"], systeem)
                     self.assertIn("nagekeken op", antwoord)
                     self.assertIn("voorbeeld.example", antwoord)
+                elif r["soort"] == "beschrijving":
+                    self.assertEqual(systeem, inst["beschrijving"])
+                    self.assertTrue(vraag.startswith("Product: ") and "Kenmerken: " in vraag, vraag)
+                    self.assertLessEqual(len(antwoord.split()), 120)
                 elif r["soort"] == "route":
                     self.assertEqual(systeem, inst["route"])
                     self.assertIn(antwoord, inst["routes"])
@@ -70,7 +100,7 @@ class Trainingsdata(unittest.TestCase):
 
     def test_elk_doel_heeft_voorbeelden_en_validatie_heeft_andere_vragen(self):
         train, val = rijen("train"), rijen("validatie")
-        for soort in ("gereedschap", "regel_geen", "regel_met", "regel_verlopen", "route"):
+        for soort in ("gereedschap", "regel_geen", "regel_met", "regel_verlopen", "route", "beschrijving"):
             self.assertTrue(any(r["soort"] == soort for r in train), soort)
             self.assertTrue(any(r["soort"] == soort for r in val), soort)
         # Genoeg voorbeelden van eerlijk "weet ik niet", en elke keuze bij doorsturen even vaak.
@@ -79,25 +109,79 @@ class Trainingsdata(unittest.TestCase):
         for r in train:
             if r["soort"] == "route":
                 per_keuze[r["messages"][2]["content"]] = per_keuze.get(r["messages"][2]["content"], 0) + 1
-        self.assertEqual(set(per_keuze.values()), {10}, per_keuze)
+        self.assertEqual(set(per_keuze.values()), {20}, per_keuze)
         vragen = {r["messages"][1]["content"] for r in train}
         self.assertFalse([r["messages"][1]["content"] for r in val if r["messages"][1]["content"] in vragen])
+
+
+class Meetserver(unittest.TestCase):
+    """Wat zonder model te testen is: de server weigert alles wat de meting oneerlijk zou maken."""
+
+    def setUp(self):
+        import threading
+        from http.server import ThreadingHTTPServer
+
+        import meetserver
+
+        self.server = ThreadingHTTPServer(("127.0.0.1", 0), meetserver.maak_handler(None, None, threading.Lock()))
+        threading.Thread(target=self.server.serve_forever, daemon=True).start()
+        self.url = f"http://127.0.0.1:{self.server.server_address[1]}"
+
+    def tearDown(self):
+        self.server.shutdown()
+
+    def post(self, body):
+        import urllib.error
+        import urllib.request
+
+        req = urllib.request.Request(self.url + "/api/generate", data=json.dumps(body).encode(), headers={"Content-Type": "application/json"})
+        try:
+            with urllib.request.urlopen(req) as r:
+                return r.status, json.loads(r.read())
+        except urllib.error.HTTPError as e:
+            return e.code, json.loads(e.read())
+
+    def test_weigert_onbekend_model_streaming_en_toeval(self):
+        self.assertEqual(self.post({"model": "qwen2.5:7b", "prompt": "x"})[0], 404)
+        self.assertEqual(self.post({"model": "dunky", "prompt": "x", "stream": True})[0], 400)
+        self.assertEqual(self.post({"model": "basis", "prompt": "x", "options": {"temperature": 0.7}})[0], 400)
+
+    def test_zegt_welke_modellen_er_zijn(self):
+        import urllib.request
+
+        with urllib.request.urlopen(self.url + "/api/tags") as r:
+            self.assertEqual([m["name"] for m in json.loads(r.read())["models"]], ["basis", "dunky"])
 
 
 class Trainingsscript(unittest.TestCase):
     def test_proefstand_leest_de_gegevens_zonder_model_of_gpu(self):
         uit = subprocess.run([sys.executable, str(HIER / "train_dunky.py"), "--proef"], capture_output=True, text=True)
         self.assertEqual(uit.returncode, 0, uit.stderr)
-        self.assertIn("train: 585 voorbeelden", uit.stdout)
-        self.assertIn("validatie: 93 voorbeelden", uit.stdout)
+        self.assertIn("train: 546 voorbeelden", uit.stdout)
+        self.assertIn("validatie: 86 voorbeelden", uit.stdout)
         self.assertIn("er is niets getraind", uit.stdout)
 
     def test_script_zegt_eerlijk_dat_het_niet_op_een_gpu_is_gedraaid(self):
         tekst = (HIER / "train_dunky.py").read_text(encoding="utf-8")
-        self.assertIn("NOG NOOIT OP EEN GPU GEDRAAID", tekst)
+        self.assertIn("NOOIT op een GPU gedraaid", tekst)
         self.assertIn("Apache-2.0", tekst)
         leesmij = (HIER / "README.md").read_text(encoding="utf-8")
-        self.assertIn("niet getraind", leesmij)
+        self.assertIn("Niet uitgebracht", leesmij)
+        # De adapter in de repository is precies de adapter uit het trainingsverslag.
+        adapter = HIER / "modellen" / "dunky-v0.1-adapter" / "adapter_model.safetensors"
+        verslag_ = json.loads((HIER / "trainingsverslag-v0.1.json").read_text(encoding="utf-8"))
+        self.assertEqual(hashlib.sha256(adapter.read_bytes()).hexdigest(), verslag_["adapter_sha256"])
+        modelfile = (HIER / "Modelfile.dunky-v0.1").read_text(encoding="utf-8")
+        self.assertIn("<|im_start|>system", modelfile)
+        self.assertTrue(modelfile.splitlines()[3].startswith("FROM ./"), "geen pad van een andere computer in het Modelfile")
+        # Elk verslag hoort bij precies de gegevens van zijn run: die staan in git bij de commit uit het verslag
+        # (latere versies hebben andere gegevens).
+        for versie in ("v0.1", "v0.2", "v0.3", "v0.4"):
+            verslag = json.loads((HIER / f"trainingsverslag-{versie}.json").read_text(encoding="utf-8"))
+            for naam in ("data/train.jsonl", "data/validatie.jsonl"):
+                oud = subprocess.run(["git", "show", f"{verslag['invoer_git_commit']}:tools/dunky/{naam}"], cwd=REPO, capture_output=True, check=True).stdout
+                self.assertEqual(verslag["invoer_sha256"][naam], hashlib.sha256(oud).hexdigest(), f"{versie} {naam}")
+        self.assertEqual((verslag["basis"], verslag["basis_licentie"]), ("Qwen/Qwen2.5-1.5B-Instruct", "Apache-2.0"))
         self.assertIn("alleen als Dunky beter is dan het basismodel", leesmij)
 
 
