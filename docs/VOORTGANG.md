@@ -225,6 +225,9 @@ qwen2.5:7b (anders gestelde vraag: 66). Rapport met logboek per vraag: `reports/
 - Aparte testset versie 4 (B324): lekcontrole ziet nu ook producten in vrije tekst; 11 taken vervangen door een aparte
   agent. Basis 54, v0.3 88, v0.4 89, v0.5 94 van 100: v0.5 haalt de regel op de cijfers. Tweede review: 7 doorstuurtaken
   lijken inhoudelijk op trainingszinnen, dus doorsturen is niet hard bewezen. Nog niet uitgebracht (apart akkoord).
+- Dunky v0.6 en aparte testset versie 5 (B325): voorbeeldbeschrijvingen zonder verzonnen beloften (met controle),
+  kortingszinnen; 11 testtaken die op training leken vervangen. Aparte set: basis 52, v0.5 94, v0.6 91 van 100; gewone
+  set v0.6 74 van 77. v0.6 haalt de regel niet (beschrijvingen 0,86 tegen 0,89 bij het basismodel). Niet uitgebracht.
 
 ## Universal Agent Workspace: sessies (B263) (23-11)
 

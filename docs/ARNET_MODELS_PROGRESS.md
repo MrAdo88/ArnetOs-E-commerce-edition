@@ -651,6 +651,38 @@ Verslag: `docs/metingen/e-commerce-apart-v4-basis-v0.3-v0.4-v0.5-ollama-20261126
 van de voorbeeldbeschrijvingen van v0.5 belooft dingen die niet gegeven zijn, en de meetregels vangen dat maar deels;
 de kortingsfout (g21) zit er nog in; beide sets zijn door Claude geschreven. Nog niet uitgebracht.
 
+### Dunky v0.6 en aparte testset versie 5 (B325)
+
+Wat anders is dan v0.5: 33 voorbeeldbeschrijvingen herschreven zonder verzonnen beloften ("veilig", "past op de
+meeste …", getallen die niet gegeven zijn); een controle in `maak_trainingsdata.py` weigert zulke beloften nu (test
+erbij). 3 extra zinnen voor actie- en kortingsprijzen. 615 trainingsvoorbeelden, 2 rondes, 68 minuten op de processor.
+De aparte testset is versie 5: de 7 doorstuurtaken die op trainingszinnen leken, 3 gereedschapstaken die op
+sjablonen leken en het reisschaakbord zijn vervangen door bewust andere taken (de testset aangepast, niet de training).
+
+| Soort | Gewone set (77): basis → v0.5 → v0.6 | Aparte set v5 (100): basis → v0.5 → v0.6 |
+|---|---|---|
+| Beschrijving: uitgevoerd / kwaliteit | 20 / 0,89 → 20 / 0,91 → 20 / **0,86** | 22 / 0,84 → 24 / 0,86 → 23 / 0,84 |
+| Doorsturen | 11 → 15 → 13 | 15 → 24 → 22 |
+| Gereedschap | 7 → 28 → 29 | 4 → 22 → 22 |
+| Regels | 6 → 12 → 12 | 11 → 24 → 24 |
+| **Alles** | **44 → 75 → 74** | **52 → 94 → 91** |
+
+Op set v5 ook v0.3 (88) en v0.4 (87). Verslagen: `docs/metingen/e-commerce-v4-dunky-v0.6-ollama-20261126.md` en
+`docs/metingen/e-commerce-apart-v5-basis-v0.3-v0.6-ollama-20261126.md` (alleen totalen).
+
+**Uitkomst: v0.6 haalt de uitbrengregel niet, niet uitgebracht.** Op de gewone set is de kwaliteit van de
+beschrijvingen lager dan bij het basismodel (0,86 tegen 0,89); de beschrijvingen zijn langer (36 tot 81 woorden) en
+missen vaker een kenmerk. Waarom precies is niet onderzocht: een grove telling vindt evenveel trainingsbeschrijvingen
+die een kenmerk niet letterlijk noemen in v0.5 als in v0.6 (19 van 70). Wat wel beter werd: de kortingsprijs (g21)
+gaat nu naar het juiste gereedschap. Wat slechter werd: twee klachten worden "productvraag" (r04, r09).
+
+Op set v5 halen v0.3, v0.5 en v0.6 de regel; v0.4 niet (beschrijvingen 0,75 tegen 0,84). Het basismodel haalt bij
+doorsturen 15 in plaats van 18: de nieuwe doorstuurtaken zijn moeilijker. v0.3 haalt de regel daardoor op v5 wel en
+op v4 niet: met 25 taken per soort is een verschil van een paar taken niet hard.
+
+Stand: v0.5 haalt de regel op beide sets op de cijfers, maar leerde van voorbeelden met verzonnen beloften. v0.6
+heeft die beloften niet, maar haalt de regel niet. Geen versie is uitgebracht.
+
 ## Hardware
 
 - Computer van de founder: 16 GB geheugen, 8 GB videogeheugen. Genoeg om modellen tot ±7–8 miljard parameters
@@ -667,13 +699,12 @@ de kortingsfout (g21) zit er nog in; beide sets zijn door Claude geschreven. Nog
 
 ## Volgende stap (keuze van de founder)
 
-1. **v0.6 (aanbevolen vóór uitbrengen):** de voorbeeldbeschrijvingen zonder verzonnen beloften, met een controle die
-   dat test, en extra zinnen voor kortingsprijzen; opnieuw trainen (±1,5 uur) en meten op de gewone set en set v4.
-2. **Of v0.5 uitbrengen (apart akkoord):** het GGUF-bestand (1,6 GB) gratis downloadbaar maken en Dunky aan de
-   modelcatalogus toevoegen. Hij haalt de regel op de cijfers, maar leerde van voorbeelden met een paar verzonnen
-   beloften, en het doorsturen is in de aparte set niet hard bewezen.
-3. **Doorstuurtaken beter scheiden:** de 7 doorstuurtaken die op trainingszinnen lijken vervangen door taken die
-   bewust anders zijn (andere onderwerpen per keuze), en de lekcontrole ook samenstellingen andersom laten zien
-   ("bord" in "spelbord"). Kanttekening: doorsturen kent maar 5 keuzes, dus gewone klantzinnen lijken snel op elkaar.
-4. Echte opdrachten (Leerbank, met toestemming) als trainings- en meetvoorbeelden; een oordeel over taal en vakwerk
-   in de meting.
+1. **v0.7 (aanbevolen, ±1,5 uur trainen):** een controle die eist dat elke trainingsbeschrijving alle gegeven
+   kenmerken noemt en kort blijft (35 tot 44 woorden), de beschrijvingen die dat niet doen herschrijven, en een paar
+   extra klachtvoorbeelden voor doorsturen. Daarna meten op de gewone set en set v5. Let op: de verschillen worden
+   klein (een paar taken), dus ook dan kan de uitkomst op toeval rusten.
+2. **Of v0.5 uitbrengen (apart akkoord):** haalt de regel op beide sets op de cijfers, maar leerde van voorbeelden
+   met verzonnen beloften. Niet aanbevolen, omdat de app niets mag verzinnen.
+3. **Of stoppen met bijschaven en eerst echte opdrachten verzamelen** (Leerbank, met toestemming): de sets en de
+   voorbeelden zijn nu allemaal door Claude geschreven; daar valt steeds minder uit te leren.
+4. Later: een oordeel over taal en vakwerk in de meting.
