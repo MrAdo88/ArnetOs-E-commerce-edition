@@ -1250,6 +1250,13 @@ fn facts(conn: &Connection, paths: &Paths, settings: &Settings, context: &str, t
             Err(e) => format!("- bol.com: niet beschikbaar ({e})"),
         });
     }
+    // B322: bij advies, doelen of een vraag over alle winkels krijgt ARIA de bedrijfscontext per winkel.
+    if has_any(context, &["winkeloverzicht", "overzicht van mijn winkel", "overzicht van de winkel", "advies", "adviseer", "mijn doel", " doelen", "strategie", "hoe gaat het met mijn winkel", "hoe gaat het met de winkel", "hoe staat mijn winkel", "mijn winkels", "alle winkels", "amazon", "bedrijfscontext"]) {
+        out.push(match crate::bedrijfscontext::text(conn, settings) {
+            Ok(t) => format!("- {t}"),
+            Err(e) => format!("- Bedrijfscontext per winkel: niet beschikbaar ({e})"),
+        });
+    }
     // B248: bij een doel als "verhoog de verkoop van mijn best verkopende product" krijgt ARIA de echte top 5.
     if has_any(context, &["best verkop", "bestverkop", "best verkocht", "meest verkocht", "bestseller", "best selling", "best-selling", "top product", "topproduct", "verkoopt het best", "populairst", "loopt het best"]) {
         out.push(fact("Best verkopende producten", "bestverkocht", "maand"));
@@ -3549,6 +3556,15 @@ mod tests {
         crate::modelregister::TEST_KEYS.with(|k| *k.borrow_mut() = None);
         let reply = &v.messages.last().unwrap().content;
         assert!(reply.contains("geen verstuurde, onbetaalde facturen"), "{reply}");
+    }
+
+    #[test]
+    fn b322_aria_krijgt_bedrijfscontext_alleen_bij_advies_of_doelen() {
+        let (_d, p, conn) = setup();
+        let q = "Geef me advies voor mijn winkels";
+        assert!(facts(&conn, &p, &Settings::default(), q, q).contains("nog geen winkel gekoppeld"));
+        let q = "Wat bedoelen ze met deze doelgroep?";
+        assert!(!facts(&conn, &p, &Settings::default(), q, q).contains("winkel gekoppeld"), "geen bedrijfscontext bij een gewone vraag");
     }
 
     #[test]

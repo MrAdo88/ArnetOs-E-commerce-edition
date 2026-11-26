@@ -17,6 +17,7 @@ pub mod voorraadsync;
 pub mod verkopen;
 pub mod amazon;
 pub mod winkelrechten;
+pub mod bedrijfscontext;
 pub mod agentconfig;
 pub mod agents;
 pub mod ai;

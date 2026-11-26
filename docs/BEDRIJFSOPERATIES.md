@@ -27,7 +27,7 @@ in een gekoppelde winkel. Dat gebeurt altijd met jouw goedkeuring, of als routin
 | # | Fase | Stand |
 |---|---|---|
 | 1 | Audit van wat er al is | ✅ Shopify: lezen + product als concept (B202). Geen bol.com, Amazon of WooCommerce. Routinewerk zonder te vragen bestond niet. |
-| 2 | Bedrijfscontext per winkel | ⏳ Volgt. Nu: de Shopify-momentopname (producten, varianten, bestellingen). |
+| 2 | Bedrijfscontext per winkel | ✅ (B322) Webshop → Bedrijfscontext per winkel en gereedschap `winkel.overzicht`: per winkel verkoop (30 dagen), best verkocht, bijna op, wachtende en recente winkelacties, rechten en jouw doelen (uit het geheugen, project "Winkel"). Vers uitgerekend; geen gegevens = "geen gegevens". Amazon-verkopen worden nog niet gelezen. Getest in de kern en de demo. |
 | 3 | Schrijfrechten ontdekken | ✅ (B321) Webshop → Rechten per winkel: Shopify-rechten worden uitgelezen (ja/nee per handeling, met wat ontbreekt). bol.com, WooCommerce en Amazon geven geen lijst: eerlijk "onbekend", of "nee" na een geweigerde wijziging. Getest tegen een nagebootste Shopify. |
 | 4 | Rechten van het platform gekoppeld aan agents | ✅ Recht "winkel: schrijven" per agent, autonomie, routineregels (B204). |
 | 5 | Business Action Orchestrator | ✅ `bedrijfsacties.rs` (B204). |

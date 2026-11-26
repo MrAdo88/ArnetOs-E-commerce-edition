@@ -236,6 +236,9 @@ pub fn refresh_channels(conn: &Connection, paths: &Paths, minutes: i64) -> Resul
                 fresh.push("bol");
                 // B223: bestellingen bewaren (bol.com toont afgehandelde regels maar 48 uur).
                 let r = crate::bol::client().and_then(|b| b.orders()).and_then(|o| crate::verkopen::bol_lines(conn, &o)).and_then(|l| crate::verkopen::store(conn, "bol", &l));
+                if r.is_ok() {
+                    crate::verkopen::mark_read(conn, "bol")?;
+                }
                 if let Err(e) = r {
                     append_log(paths, "Shopify", "bol.com-bestellingen lezen mislukt", &e)?;
                 }
@@ -255,6 +258,9 @@ pub fn refresh_channels(conn: &Connection, paths: &Paths, minutes: i64) -> Resul
                 // B223: bestellingen van 30 dagen voor het aanvulvoorstel.
                 let after = (chrono::Utc::now() - chrono::Duration::days(crate::aanvullen::DAYS)).to_rfc3339_opts(chrono::SecondsFormat::Secs, true);
                 let r = crate::woo::client().and_then(|w| w.orders(&after)).and_then(|o| crate::verkopen::store_woo_orders(conn, &o));
+                if r.is_ok() {
+                    crate::verkopen::mark_read(conn, "woo")?;
+                }
                 if let Err(e) = r {
                     append_log(paths, "Shopify", "WooCommerce-bestellingen lezen mislukt", &e)?;
                 }

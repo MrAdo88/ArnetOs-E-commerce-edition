@@ -132,7 +132,7 @@ pub fn tool_profiles() -> Vec<ToolProfile> {
     TOOLS.iter().map(profile).collect()
 }
 
-pub const TOOLS: [Tool; 96] = [
+pub const TOOLS: [Tool; 97] = [
     Tool {
         id: "computer.kijken",
         category: "bestanden",
@@ -346,6 +346,14 @@ pub const TOOLS: [Tool; 96] = [
         op: "schrijven",
         description: "Een product publiceren (zichtbaar voor klanten) of terugzetten naar concept, in Shopify (standaard) of WooCommerce (\"winkel\": \"woo\")",
         input: r#"{"product": "Bamboe telefoonhoes", "publiceren": true, "winkel": "shopify|woo"}"#,
+    },
+    // B322: bedrijfscontext per winkel (alleen lezen): verkoop, voorraad, acties, rechten en doelen.
+    Tool {
+        id: "winkel.overzicht",
+        category: "winkel",
+        op: "lezen",
+        description: "Eén actueel overzicht per gekoppelde winkel (Shopify, bol.com, WooCommerce, Amazon): verkoop en best verkocht van 30 dagen, bijna op, winkelacties die wachten, rechten, en de doelen en afspraken van de gebruiker. Gebruik dit eerst als basis voor advies of een voorstel",
+        input: r#"{}"#,
     },
     // B321: welke rechten ARNET per gekoppelde winkel heeft (alleen lezen).
     Tool {
@@ -2908,6 +2916,7 @@ fn run_tool_inner(conn: &Connection, paths: &Paths, settings: &Settings, endpoin
         }
         "winkel.aanvullen" => crate::aanvullen::text(conn),
         "winkel.rechten" => crate::winkelrechten::text(conn, settings),
+        "winkel.overzicht" => crate::bedrijfscontext::text(conn, settings),
         "winkel.bestverkocht" => crate::opdracht::bestsellers_answer(conn, settings, input["periode"].as_str().unwrap_or("maand")),
         "winkel.prijs" | "winkel.voorraad" | "winkel.publiceren" => {
             let product = input["product"].as_str().map(str::to_string).or_else(|| input["product"].as_i64().map(|n| n.to_string())).unwrap_or_default();
@@ -3464,6 +3473,14 @@ mod tests {
         let other = create(&conn, &p, &work("marketing", "Iets anders", "")).unwrap();
         bump_attempt(&conn, &p, &other, "ollama is niet bereikbaar").unwrap();
         assert_eq!(get(&conn, other.id).unwrap().attempts, 1);
+    }
+
+    #[test]
+    fn b322_winkel_overzicht_geeft_eerlijke_bedrijfscontext() {
+        let (_d, p, conn) = setup();
+        let item = create(&conn, &p, &work("shopify", "Advies voor mijn winkels", "")).unwrap();
+        let out = run_tool(&conn, &p, &Settings::default(), &Endpoints::default(), &item, "winkel.overzicht", &json!({})).unwrap();
+        assert!(out.contains("nog geen winkel gekoppeld"), "{out}");
     }
 
     #[test]

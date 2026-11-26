@@ -2,7 +2,7 @@ import { useCallback, useEffect, useState } from "react";
 import { ChevronDown, RefreshCw, ShieldCheck } from "lucide-react";
 import { useApp } from "../App";
 import { errorText } from "../lib/api";
-import type { ShopRights as ShopRightsT, AmazonItem, AmazonStatus, RestockSuggestion, BolOffer, BolStatus, BusinessOverview, BusinessRule, ShopVariant, StockSyncConfig, StockSyncPlan, WooItem, WooStatus } from "../lib/types";
+import type { ShopContext as ShopContextT, ShopRights as ShopRightsT, AmazonItem, AmazonStatus, RestockSuggestion, BolOffer, BolStatus, BusinessOverview, BusinessRule, ShopVariant, StockSyncConfig, StockSyncPlan, WooItem, WooStatus } from "../lib/types";
 import { formatDateTime, formatMoney } from "../lib/format";
 import { usePolled } from "../lib/hooks";
 import { readOrDash } from "../lib/rules";
@@ -45,6 +45,7 @@ export function Webshop() {
         <AmazonActions />
 
         <StockSync />
+        <ShopContextCard />
         <ShopRightsCard />
       </div>
     );
@@ -117,6 +118,7 @@ export function Webshop() {
 
       <Restock />
 
+      <ShopContextCard />
       <ShopRightsCard />
 
       <StoreActions />
@@ -834,6 +836,153 @@ function StockSync() {
       )}
       {plan && plan.skipped.length > 0 && <p className="muted small">Overgeslagen: {plan.skipped.join("; ")}</p>}
       </details>
+    </section>
+  );
+}
+
+/** B322: bedrijfscontext per winkel. Vers uitgerekend uit wat ARNET al heeft opgehaald; doelen staan in het geheugen. */
+function ShopContextCard() {
+  const { backend, navigate } = useApp();
+  const [ctx, setCtx] = useState<ShopContextT | null>(null);
+  const [failed, setFailed] = useState<string | null>(null);
+  const [where, setWhere] = useState("Winkel");
+  const [goal, setGoal] = useState("");
+  const [note, setNote] = useState<{ ok: boolean; text: string } | null>(null);
+  const load = useCallback(
+    () =>
+      backend
+        .shopContext()
+        .then((c) => {
+          setCtx(c);
+          setFailed(null);
+        })
+        .catch((e) => setFailed(errorText(e))),
+    [backend],
+  );
+  useEffect(() => {
+    void load();
+  }, [load]);
+  if (!ctx) {
+    return failed ? (
+      <section className="card stack" role="region" aria-label="Bedrijfscontext per winkel">
+        <h2 className="section-title">Bedrijfscontext per winkel</h2>
+        <p className="error-text">Niet beschikbaar: {failed}</p>
+      </section>
+    ) : null;
+  }
+  const shown = ctx.shops.filter((s) => s.connected || s.last_sync);
+  const unlinkedGoals = ctx.shops.filter((s) => !(s.connected || s.last_sync) && s.goals.length > 0);
+  const goalText = (g: { title: string; content: string }) => (g.content.trim() && g.content.trim() !== g.title.trim() ? `${g.title}: ${g.content}` : g.title);
+  return (
+    <section className="card stack" role="region" aria-label="Bedrijfscontext per winkel">
+      <h2 className="section-title">Bedrijfscontext per winkel</h2>
+      <p className="muted">
+        Wat ARIA en de agents per winkel weten als basis voor advies en voorstellen: verkoop van de laatste 30 dagen, wat bijna op is, wat op jou
+        wacht, rechten en jouw doelen. Elke keer vers uitgerekend uit wat ARNET heeft opgehaald; zonder gegevens staat er "geen gegevens", nooit 0.
+      </p>
+      {ctx.paused && <p className="error-text">Winkelacties staan op pauze: er wordt niets uitgevoerd.</p>}
+      <div className="stack" aria-label="Doelen en afspraken">
+        <b>Doelen en afspraken</b>
+        {ctx.goals.length === 0 && ctx.shops.every((s) => s.goals.length === 0) ? (
+          <p className="muted small">Nog geen doelen vastgelegd. ARIA verzint ze niet; voeg ze hieronder toe.</p>
+        ) : (
+          ctx.goals.map((g) => (
+            <p key={g.id} className="small">
+              Alle winkels: {goalText(g)}
+            </p>
+          ))
+        )}
+        {unlinkedGoals.flatMap((s) =>
+          s.goals.map((g) => (
+            <p key={g.id} className="small">
+              {s.name} (niet gekoppeld): {goalText(g)}
+            </p>
+          )),
+        )}
+        <div className="row">
+          <select aria-label="Voor welke winkel" value={where} onChange={(e) => setWhere(e.target.value)}>
+            <option value="Winkel">Alle winkels</option>
+            <option value="Shopify">Shopify</option>
+            <option value="bol.com">bol.com</option>
+            <option value="WooCommerce">WooCommerce</option>
+            <option value="Amazon">Amazon</option>
+          </select>
+          <input aria-label="Nieuw doel" placeholder="Bijv. marge minstens 30%" value={goal} maxLength={200} onChange={(e) => setGoal(e.target.value)} />
+          <button
+            className="btn ghost"
+            disabled={!goal.trim()}
+            onClick={async () => {
+              setNote(null);
+              try {
+                await backend.memoryAdd({ agent_id: null, kind: "voorkeur", project: where, title: goal.trim(), content: goal.trim(), source: "", checked_at: null });
+                setGoal("");
+                setNote({ ok: true, text: "Doel bewaard in het geheugen (gedeeld met alle agents)." });
+                await load();
+              } catch (e) {
+                setNote({ ok: false, text: errorText(e) });
+              }
+            }}
+          >
+            Doel toevoegen
+          </button>
+        </div>
+        <p className="muted small">
+          Doelen staan in het gewone geheugen (project "Winkel" of de naam van de winkel); wijzigen of verwijderen doe je bij{" "}
+          <button className="link" onClick={() => navigate("agents")}>
+            Agents → Kennis
+          </button>
+          .
+        </p>
+        {note && (
+          <p className={note.ok ? "ok-text" : "error-text"} role="status">
+            {note.text}
+          </p>
+        )}
+      </div>
+      {shown.length === 0 ? (
+        <p className="muted">Nog geen winkel gekoppeld, dus nog geen bedrijfscontext.</p>
+      ) : (
+        <ul className="cm-list" aria-label="Winkels">
+          {shown.map((s) => (
+            <li key={s.platform} className="cm-item" aria-label={`Context ${s.name}`}>
+              <div className="cm-item-head">
+                <b>{s.name}</b>
+                <span className="muted small">{s.last_sync ? `opgehaald ${formatDateTime(s.last_sync)}` : "nog niet opgehaald"}</span>
+              </div>
+              {s.last_error && <p className="error-text small">Laatste poging mislukte: {s.last_error}</p>}
+              {s.last_sync && (
+                <>
+                  <p className="small">
+                    {s.products === null ? "Producten: geen gegevens" : `${s.products} product(en)`} ·{" "}
+                    {s.sales === null
+                      ? "verkoop: geen gegevens"
+                      : `${s.sales.orders} bestelling(en), ${s.sales.units} stuk(s)${s.sales.revenue_cents === null ? ", omzetbedrag onbekend" : `, ${formatMoney(s.sales.revenue_cents, s.sales.currency)}`}`}
+                  </p>
+                  {s.sales_note && <p className="muted small">{s.sales_note}</p>}
+                  {s.top.length > 0 && <p className="small">Best verkocht: {s.top.map(([n, q]) => `${n} (${q})`).join(", ")}</p>}
+                  {s.low_stock_count > 0 && (
+                    <p className="small">
+                      Bijna op ({s.low_stock_count}): {s.low_stock.join(", ")}
+                    </p>
+                  )}
+                </>
+              )}
+              {(s.waiting > 0 || s.done_7d + s.failed_7d > 0) && (
+                <p className="small">
+                  {s.waiting} winkelactie(s) wachten op jou · deze week {s.done_7d} gedaan, {s.failed_7d} mislukt of onzeker
+                </p>
+              )}
+              {s.rights.length > 0 && <p className="muted small">Rechten: {s.rights.map((r) => `${r.action} ${r.state}`).join(", ")}</p>}
+              {s.goals.map((g) => (
+                <p key={g.id} className="small">
+                  Doel: {goalText(g)}
+                </p>
+              ))}
+            </li>
+          ))}
+        </ul>
+      )}
+      {ctx.restock > 0 && <p className="small">Aanvulvoorstel: {ctx.restock} product(en) raken binnenkort op (zie Aanvullen).</p>}
     </section>
   );
 }
