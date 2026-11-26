@@ -40,6 +40,13 @@ zegt per handeling (lezen, prijs, voorraad, publiceren) ja of nee, met wat er on
 Amazon staat "onbekend" (die geven geen lijst). ARIA en de agents kunnen dit ook opvragen. Getest tegen een
 nagebootste Shopify; nog niet met je echte winkel.
 
+## ARIA: uitkomsten van opdrachten gemarkeerd naar de AI (B329) (26-11)
+
+- Zoektreffers, paginatekst en het weer gaan naar de AI als informatie van buiten (met een vaste kop), niet meer
+  alsof ARIA het zelf zei. Veiliger tegen websites die de AI proberen te sturen.
+- Getest in de kern en in een proef met het echte GPT-4.1 (verstopte opdracht in een zoektreffer niet opgevolgd).
+  Niet getest in de app en niet met Claude zelf.
+
 ## ARIA: "ja" op het teamaanbod na een opdracht tussendoor; test die soms faalde (B327) (26-11)
 
 - Biedt ARIA aan om het team in te zetten en vraag je tussendoor eerst het weer op, dan telt "ja" daarna nog
