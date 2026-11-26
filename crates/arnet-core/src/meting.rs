@@ -296,6 +296,81 @@ pub fn tabel(r: &Rapport) -> String {
     out
 }
 
+/// Herhaalbaar meten (B326): Ollama hergebruikt het rekenwerk van de vorige vraag (de "prompt-cache"). Daardoor
+/// kan dezelfde vraag bij temperatuur 0 een ander antwoord geven, afhankelijk van wat er vlak ervoor gevraagd werd
+/// (bijv. vlak na het laden van het model). Door eerst dezelfde vraag kort te stellen (`opwarmen`, 1 token) begint
+/// het echte antwoord altijd vanuit dezelfde toestand. Alleen voor de meting; de app zelf verandert niet.
+pub fn met_opwarmen<'a>(
+    opwarmen: &'a mut dyn FnMut(&str, &str),
+    vraag: &'a mut dyn FnMut(&str, &str) -> Result<String, String>,
+) -> impl FnMut(&str, &str) -> Result<String, String> + 'a {
+    move |systeem, opdracht| {
+        opwarmen(systeem, opdracht);
+        vraag(systeem, opdracht)
+    }
+}
+
+/// Uitkomsten van dezelfde meting die een paar keer is gedraaid, per soort taak (B326).
+#[derive(Clone, Debug, Serialize, PartialEq)]
+pub struct Spreiding {
+    pub soort: String,
+    pub taken: usize,
+    /// Per keer: aantal uitgevoerd en de kwaliteit (in de volgorde van de metingen).
+    pub uitgevoerd: Vec<usize>,
+    pub kwaliteit: Vec<f64>,
+}
+
+impl Spreiding {
+    /// Gemiddelde kwaliteit, op drie decimalen.
+    pub fn gemiddelde(&self) -> f64 {
+        if self.kwaliteit.is_empty() {
+            return 0.0;
+        }
+        (self.kwaliteit.iter().sum::<f64>() / self.kwaliteit.len() as f64 * 1000.0).round() / 1000.0
+    }
+    /// Gemiddeld aantal uitgevoerd, op één decimaal.
+    pub fn gemiddeld_uitgevoerd(&self) -> f64 {
+        if self.uitgevoerd.is_empty() {
+            return 0.0;
+        }
+        (self.uitgevoerd.iter().sum::<usize>() as f64 / self.uitgevoerd.len() as f64 * 10.0).round() / 10.0
+    }
+    /// Verschil tussen de hoogste en de laagste kwaliteit: 0 betekent dat elke keer hetzelfde uitkwam.
+    pub fn breedte(&self) -> f64 {
+        let max = self.kwaliteit.iter().cloned().fold(f64::MIN, f64::max);
+        let min = self.kwaliteit.iter().cloned().fold(f64::MAX, f64::min);
+        if self.kwaliteit.is_empty() { 0.0 } else { ((max - min) * 1000.0).round() / 1000.0 }
+    }
+}
+
+/// Zet de totalen van een paar keer dezelfde meting (zelfde model, zelfde set) naast elkaar.
+pub fn spreiding(rapporten: &[Rapport]) -> Vec<Spreiding> {
+    let Some(eerste) = rapporten.first() else { return Vec::new() };
+    eerste
+        .totalen
+        .iter()
+        .map(|t| {
+            let zelfde: Vec<&Totaal> = rapporten.iter().filter_map(|r| r.totalen.iter().find(|x| x.soort == t.soort)).collect();
+            Spreiding { soort: t.soort.clone(), taken: t.taken, uitgevoerd: zelfde.iter().map(|x| x.uitgevoerd).collect(), kwaliteit: zelfde.iter().map(|x| x.kwaliteit).collect() }
+        })
+        .collect()
+}
+
+/// De spreiding als tabel in gewone taal (Markdown): gemiddelde en elke keer apart.
+pub fn spreiding_tabel(model: &str, set: &Set, s: &[Spreiding]) -> String {
+    let keer = s.first().map(|x| x.kwaliteit.len()).unwrap_or(0);
+    let mut out = format!(
+        "### {model} (takenset {} v{}, {keer} keer gemeten)\n\n| Soort | Taken | Uitgevoerd: gemiddeld (per keer) | Kwaliteit: gemiddeld (per keer) | Verschil hoogste-laagste |\n|---|---|---|---|---|\n",
+        set.vakgebied, set.versie
+    );
+    for x in s {
+        let u: Vec<String> = x.uitgevoerd.iter().map(|n| n.to_string()).collect();
+        let k: Vec<String> = x.kwaliteit.iter().map(|q| format!("{q:.3}")).collect();
+        out.push_str(&format!("| {} | {} | {:.1} ({}) | {:.3} ({}) | {:.3} |\n", x.soort, x.taken, x.gemiddeld_uitgevoerd(), u.join(", "), x.gemiddelde(), k.join(", "), x.breedte()));
+    }
+    out
+}
+
 /// De takenset in gewone taal, om na te kijken zonder JSON te lezen (`docs/metingen/<vakgebied>-taken.md`).
 pub fn overzicht(set: &Set) -> String {
     let mut out = format!(
@@ -532,5 +607,42 @@ mod tests {
         let tabel = tabel(&r);
         assert!(tabel.contains("| alles | 77 | 75 |") && tabel.contains("Kwaliteit (regels)"), "{tabel}");
         assert!(tabel.contains("| route | 15 | 14 | 0.933 |") && tabel.contains("| beschrijving | 20 | 19 | 0.950 |"), "{tabel}");
+    }
+
+    #[test]
+    fn opwarmen_stelt_eerst_dezelfde_vraag_en_spreiding_telt_per_soort() {
+        // Opwarmen (B326): voor elke vraag eerst dezelfde vraag kort, daarna pas het antwoord dat telt.
+        let mut log: Vec<String> = Vec::new();
+        {
+            let gedeeld = std::cell::RefCell::new(&mut log);
+            let mut opwarmen = |_: &str, o: &str| gedeeld.borrow_mut().push(format!("op:{o}"));
+            let mut vraag = |_: &str, o: &str| {
+                gedeeld.borrow_mut().push(format!("vraag:{o}"));
+                Ok(format!("antwoord op {o}"))
+            };
+            let mut v = met_opwarmen(&mut opwarmen, &mut vraag);
+            assert_eq!(v("sys", "a").unwrap(), "antwoord op a");
+            v("sys", "b").unwrap();
+        }
+        assert_eq!(log, vec!["op:a", "vraag:a", "op:b", "vraag:b"]);
+
+        // Spreiding: drie keer dezelfde meting met andere uitkomsten.
+        let rapport = |u: usize, q: f64| Rapport {
+            vakgebied: "e-commerce".into(),
+            versie: 4,
+            model: "m".into(),
+            totalen: vec![Totaal { soort: "beschrijving".into(), taken: 25, uitgevoerd: u, kwaliteit: q }, Totaal { soort: "alles".into(), taken: 25, uitgevoerd: u, kwaliteit: q }],
+            uitslagen: Vec::new(),
+        };
+        let s = spreiding(&[rapport(22, 0.842), rapport(22, 0.850), rapport(23, 0.840)]);
+        assert_eq!(s.len(), 2);
+        assert_eq!((s[0].soort.as_str(), s[0].uitgevoerd.clone()), ("beschrijving", vec![22, 22, 23]));
+        assert_eq!((s[0].gemiddelde(), s[0].gemiddeld_uitgevoerd(), s[0].breedte()), (0.844, 22.3, 0.01));
+        let set = e_commerce();
+        let tabel = spreiding_tabel("m", &set, &s);
+        assert!(tabel.contains("3 keer gemeten") && tabel.contains("| beschrijving | 25 | 22.3 (22, 22, 23) | 0.844 (0.842, 0.850, 0.840) | 0.010 |"), "{tabel}");
+        // Eén keer gemeten: geen verschil.
+        assert_eq!(spreiding(&[rapport(20, 0.9)])[0].breedte(), 0.0);
+        assert!(spreiding(&[]).is_empty());
     }
 }
