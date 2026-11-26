@@ -25,6 +25,10 @@ pub struct Line {
     pub sku: String,
     pub ean: String,
     pub quantity: i64,
+    /// Regelomzet in centen (incl. btw waar aangeleverd); `None` als de API geen prijs meegaf (nooit €0 verzonnen, B251).
+    pub line_total_cents: Option<i64>,
+    /// Valutacode (bijv. "EUR") wanneer bekend, anders leeg.
+    pub currency: String,
 }
 
 fn local_day(at: &str) -> String {
@@ -36,9 +40,15 @@ pub fn store(conn: &Connection, channel: &str, lines: &[Line]) -> Result<usize, 
     let tx = conn.unchecked_transaction().map_err(err)?;
     for l in lines {
         tx.execute(
-            "INSERT INTO channel_sales (channel, line_id, order_id, at, day, sku, ean, quantity, seen_at) VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9)
-             ON CONFLICT(channel, line_id) DO UPDATE SET quantity = ?8, sku = ?6, seen_at = ?9",
-            params![channel, l.line_id, l.order_id, l.at, local_day(&l.at), l.sku, l.ean, l.quantity.max(0), now()],
+            "INSERT INTO channel_sales (channel, line_id, order_id, at, day, sku, ean, quantity, line_total_cents, currency, seen_at)
+             VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11)
+             ON CONFLICT(channel, line_id) DO UPDATE SET
+                 quantity = ?8,
+                 sku = ?6,
+                 line_total_cents = COALESCE(?9, channel_sales.line_total_cents),
+                 currency = CASE WHEN ?10 <> '' THEN ?10 ELSE channel_sales.currency END,
+                 seen_at = ?11",
+            params![channel, l.line_id, l.order_id, l.at, local_day(&l.at), l.sku, l.ean, l.quantity.max(0), l.line_total_cents, l.currency, now()],
         )
         .map_err(err)?;
     }
@@ -58,7 +68,11 @@ pub fn store_woo_orders(conn: &Connection, orders: &[Value]) -> Result<usize, St
         }
         let oid = o["id"].as_i64().unwrap_or(0).to_string();
         if oid != "0" {
-            tx.execute("UPDATE channel_sales SET quantity = 0, seen_at = ?1 WHERE channel = 'woo' AND order_id = ?2", params![now(), oid]).map_err(err)?;
+            tx.execute(
+                "UPDATE channel_sales SET quantity = 0, line_total_cents = CASE WHEN line_total_cents IS NOT NULL THEN 0 ELSE NULL END, seen_at = ?1 WHERE channel = 'woo' AND order_id = ?2",
+                params![now(), oid],
+            )
+            .map_err(err)?;
         }
     }
     tx.commit().map_err(err)?;
@@ -74,7 +88,20 @@ pub fn woo_lines(orders: &[Value]) -> Vec<Line> {
         }
         let at = o["date_created_gmt"].as_str().map(|d| if d.ends_with('Z') { d.to_string() } else { format!("{d}Z") }).unwrap_or_default();
         let oid = o["id"].as_i64().unwrap_or(0);
+        let currency = o["currency"].as_str().map(|c| c.trim().to_ascii_uppercase()).unwrap_or_default();
         for li in o["line_items"].as_array().into_iter().flatten() {
+            let line_total_cents = li["total"]
+                .as_str()
+                .filter(|s| !s.trim().is_empty())
+                .and_then(crate::shopify::parse_money)
+                .map(|net| {
+                    let tax = li["total_tax"]
+                        .as_str()
+                        .filter(|s| !s.trim().is_empty())
+                        .and_then(crate::shopify::parse_money)
+                        .unwrap_or(0);
+                    net + tax
+                });
             out.push(Line {
                 line_id: li["id"].as_i64().unwrap_or(0).to_string(),
                 order_id: oid.to_string(),
@@ -82,6 +109,8 @@ pub fn woo_lines(orders: &[Value]) -> Vec<Line> {
                 sku: li["sku"].as_str().unwrap_or_default().to_string(),
                 ean: String::new(),
                 quantity: li["quantity"].as_i64().unwrap_or(0),
+                line_total_cents,
+                currency: if line_total_cents.is_some() { currency.clone() } else { String::new() },
             });
         }
     }
@@ -98,13 +127,20 @@ pub fn bol_lines(conn: &Connection, orders: &[Value]) -> Result<Vec<Line>, Strin
         let oid = o["orderId"].as_str().unwrap_or_default().to_string();
         for it in o["orderItems"].as_array().into_iter().flatten() {
             let ean = it["ean"].as_str().unwrap_or_default().to_string();
+            let quantity = (it["quantity"].as_i64().unwrap_or(0) - it["quantityCancelled"].as_i64().unwrap_or(0)).max(0);
+            let line_total_cents = it["unitPrice"]
+                .as_f64()
+                .filter(|p| p.is_finite() && *p >= 0.0)
+                .map(|p| (p * 100.0).round() as i64 * quantity);
             out.push(Line {
                 line_id: it["orderItemId"].as_str().map(str::to_string).unwrap_or_else(|| it["orderItemId"].to_string()),
                 order_id: oid.clone(),
                 at: at.clone(),
                 sku: refs.get(&ean).cloned().unwrap_or_default(),
                 ean,
-                quantity: it["quantity"].as_i64().unwrap_or(0) - it["quantityCancelled"].as_i64().unwrap_or(0),
+                quantity,
+                line_total_cents,
+                currency: if line_total_cents.is_some() { "EUR".into() } else { String::new() },
             });
         }
     }
@@ -168,5 +204,39 @@ mod tests {
         let cancelled = vec![json!({ "id": 42, "status": "cancelled", "date_created_gmt": "2026-11-18T10:00:00", "line_items": [{ "id": 421, "sku": "HOES-1", "quantity": 3 }] })];
         store_woo_orders(&conn, &cancelled).unwrap();
         assert_eq!(sold_by_sku(&conn, "2026-11-01").unwrap(), vec![("hoes-1".to_string(), "woo".to_string(), 0)]);
+    }
+
+    #[test]
+    fn b251_echte_regelomzet_voor_woo_en_bol_zonder_te_verzinnen() {
+        let (_d, _p, conn) = setup();
+        let woo = vec![json!({
+            "id": 100,
+            "status": "completed",
+            "currency": "EUR",
+            "date_created_gmt": "2026-11-24T04:00:00",
+            "line_items": [
+                { "id": 1001, "sku": "HOES-1", "quantity": 2, "total": "40.00", "total_tax": "8.40" },
+                { "id": 1002, "sku": "HOES-2", "quantity": 1 }
+            ]
+        })];
+        let wl = woo_lines(&woo);
+        assert_eq!((wl[0].line_total_cents, wl[0].currency.as_str()), (Some(4840), "EUR"));
+        assert_eq!((wl[1].line_total_cents, wl[1].currency.as_str()), (None, ""), "zonder prijs nooit 0 verzinnen");
+        store_woo_orders(&conn, &woo).unwrap();
+
+        let bol = vec![json!({
+            "orderId": "B1",
+            "orderPlacedDateTime": "2026-11-24T04:00:00+01:00",
+            "orderItems": [
+                { "orderItemId": "BI1", "ean": "871", "quantity": 3, "quantityCancelled": 1, "unitPrice": 24.95 },
+                { "orderItemId": "BI2", "ean": "872", "quantity": 1, "quantityCancelled": 0 }
+            ]
+        })];
+        let bl = bol_lines(&conn, &bol).unwrap();
+        assert_eq!((bl[0].quantity, bl[0].line_total_cents, bl[0].currency.as_str()), (2, Some(4990), "EUR"));
+        assert_eq!((bl[1].line_total_cents, bl[1].currency.as_str()), (None, ""));
+        store(&conn, "bol", &bl).unwrap();
+        let stored_bol: Option<i64> = conn.query_row("SELECT line_total_cents FROM channel_sales WHERE channel = 'bol' AND line_id = 'BI1'", [], |r| r.get(0)).unwrap();
+        assert_eq!(stored_bol, Some(4990));
     }
 }

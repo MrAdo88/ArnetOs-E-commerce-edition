@@ -30,6 +30,12 @@ blijft weg; alleen wat daarna nieuw op je wacht, verschijnt. Sluiten beslist nie
 Goedkeuringen en vastgelopen werk bij Opdrachten. Getest met een schermtest en in een browser met de demo-versie; nog
 niet in de echte Desktop-app.
 
+## Computertoegang fase 7 en 8 (B309) (26-11)
+
+- Fase 7: klaar voor ARNET; SKYTZO gaat naar een aparte sessie.
+- Fase 8: in de kern aangetoond dat één agent in één werkstroom een website opent, kijkt, klikt en afrondt, met
+  een eigen goedkeuring per stap. Met een nagebootst scherm en AI; niet met een echt model.
+
 ## Computertoegang fase 6: programma's en de browser bedienen (B305) (25-11)
 
 - Agents kunnen met goedkeuring een toegestaan programma openen of naar voren halen, en een openbare website
@@ -168,9 +174,9 @@ qwen2.5:7b (anders gestelde vraag: 66). Rapport met logboek per vraag: `reports/
 - Dunky v0.4 en aparte testset versie 2 (B306): meer doorstuurvoorbeelden. Doorsturen nu op beide sets foutloos
   (gewone set 15/15, aparte set 10/10), maar beschrijvingen slechter dan het basismodel (kwaliteit 0,80 tegen 0,89 en
   0,75 tegen 0,85). Gewone set 44 → 70, aparte set 21 → 39 van 40. Niet uitgebracht.
-- Aparte testset versie 3 (B309): 100 taken (25 per soort), door een aparte agent; lekcontrole verscherpt voor korte
+- Aparte testset versie 3 (B310): 100 taken (25 per soort), door een aparte agent; lekcontrole verscherpt voor korte
   taken.
-- Basis, v0.3 en v0.4 op set versie 3 (B310): 53, 90 en 91 van 100. v0.3 is bij doorsturen één taak slechter dan het
+- Basis, v0.3 en v0.4 op set versie 3 (B311): 53, 90 en 91 van 100. v0.3 is bij doorsturen één taak slechter dan het
   basismodel, v0.4 schrijft zwakkere beschrijvingen. Geen van beide uitgebracht.
 
 ## Universal Agent Workspace: sessies (B263) (23-11)

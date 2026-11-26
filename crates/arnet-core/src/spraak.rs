@@ -88,6 +88,24 @@ pub fn voice(id: &str) -> Result<&'static Voice, String> {
     VOICES.iter().find(|v| v.id == id).ok_or_else(|| "Onbekende stem".to_string())
 }
 
+/// Geldig spraakherkenningsmodel voor instellingen: Whisper-modellen én Parakeet TDT v3.
+pub fn valid_stt_model(id: &str) -> bool {
+    subtitles::model(id).is_ok() || id == crate::spraak_sherpa::PARAKEET_ID
+}
+
+/// Bekende lokale stem (ingebouwde Piper-stem of Supertonic 3-stem).
+pub fn is_known_local_voice(id: &str) -> bool {
+    voice(id).is_ok() || crate::spraak_sherpa::supertonic_voice(id).is_some()
+}
+
+/// Taalmodel voor spraakherkenning downloaden (Whisper of Parakeet TDT v3).
+pub fn install_stt(paths: &Paths, model: &str) -> Result<(), String> {
+    if model == crate::spraak_sherpa::PARAKEET_ID {
+        return crate::spraak_sherpa::install_parakeet(paths);
+    }
+    subtitles::download_model(paths, model)
+}
+
 /// Veilige stem-ID (alleen letters, cijfers, `-`, `_`, `.`; geen paden of `..`).
 pub fn is_valid_voice_id(id: &str) -> bool {
     !id.is_empty()
@@ -252,9 +270,13 @@ fn mac_voices() -> Vec<VoiceInfo> {
 
 pub fn status(paths: &Paths) -> SpeechStatus {
     let stt_program = subtitles::whisper_bin(&subtitles::whisper_dir()).is_ok();
-    let stt_models = subtitles::status(paths);
-    let stt_ready = stt_program && stt_models.iter().any(|m| m.installed);
-    let (tts_engine, tts_engine_installed, tts_engine_size, voices) = if cfg!(target_os = "macos") {
+    let mut stt_models = subtitles::status(paths);
+    let whisper_installed = stt_models.iter().any(|m| m.installed);
+    if crate::spraak_sherpa::sherpa_build().is_some() {
+        stt_models.push(crate::spraak_sherpa::parakeet_status(paths));
+    }
+    let stt_ready = (stt_program && whisper_installed) || crate::spraak_sherpa::parakeet_installed(paths);
+    let (tts_engine, tts_engine_installed, tts_engine_size, mut voices) = if cfg!(target_os = "macos") {
         let v = mac_voices();
         ("macos", true, 0, v)
     } else if let Some(b) = piper_build() {
@@ -267,7 +289,9 @@ pub fn status(paths: &Paths) -> SpeechStatus {
     } else {
         ("geen", false, 0, Vec::new())
     };
-    let tts_ready = tts_engine_installed && voices.iter().any(|v| v.installed);
+    let base_voice_installed = voices.iter().any(|v| v.installed);
+    voices.extend(crate::spraak_sherpa::supertonic_voice_infos(paths));
+    let tts_ready = (tts_engine_installed && base_voice_installed) || crate::spraak_sherpa::supertonic_installed(paths);
     SpeechStatus { stt_program, stt_models, stt_ready, tts_engine: tts_engine.into(), tts_engine_installed, tts_engine_size, voices, tts_ready }
 }
 
@@ -336,8 +360,11 @@ pub fn install_engine(paths: &Paths) -> Result<(), String> {
     append_log(paths, "gebruiker", "Stemmotor Piper geïnstalleerd", &format!("versie {PIPER_RELEASE}, controlesom klopt"))
 }
 
-/// Een stem downloaden (na een klik): model en instellingen, allebei gecontroleerd.
+/// Een stem downloaden (na een klik): Piper-stem of Supertonic 3 (NL/EN/AR), allemaal gecontroleerd.
 pub fn install_voice(paths: &Paths, id: &str) -> Result<(), String> {
+    if crate::spraak_sherpa::supertonic_voice(id).is_some() {
+        return crate::spraak_sherpa::install_supertonic(paths);
+    }
     let v = voice(id)?;
     if voice_installed(paths, v) {
         return Ok(());
@@ -484,8 +511,11 @@ pub fn install_custom_voice(paths: &Paths, id_input: &str, onnx_url: &str, json_
     Ok(info)
 }
 
-/// Een stem weer verwijderen (ruimte vrijmaken); werkt voor ingebouwde én eigen stemmen.
+/// Een stem weer verwijderen (ruimte vrijmaken); werkt voor ingebouwde, Supertonic 3 en eigen stemmen.
 pub fn remove_voice(paths: &Paths, id: &str) -> Result<(), String> {
+    if crate::spraak_sherpa::supertonic_voice(id).is_some() {
+        return crate::spraak_sherpa::remove_supertonic(paths);
+    }
     if !is_valid_voice_id(id) {
         return Err("Onbekende stem".into());
     }
@@ -538,7 +568,7 @@ pub fn spoken_text_max(text: &str, max: usize) -> String {
 }
 
 /// Welke stem: de gekozen stem als die er is, anders de eerste geïnstalleerde in de taal van de
-/// tekst, anders de eerste geïnstalleerde.
+/// tekst (inclusief meertalige Supertonic 3-stemmen), anders de eerste geïnstalleerde.
 pub fn pick_voice(st: &SpeechStatus, chosen: &str, text: &str) -> Option<String> {
     let installed: Vec<&VoiceInfo> = st.voices.iter().filter(|v| v.installed).collect();
     if let Some(v) = installed.iter().find(|v| v.id == chosen) {
@@ -549,20 +579,30 @@ pub fn pick_voice(st: &SpeechStatus, chosen: &str, text: &str) -> Option<String>
         Lang::Ar => "ar",
         Lang::Nl => "nl",
     };
-    installed.iter().find(|v| v.lang == lang).or(installed.first()).map(|v| v.id.clone())
+    installed
+        .iter()
+        .find(|v| v.lang == lang)
+        .or_else(|| installed.iter().find(|v| v.lang == "multi"))
+        .or(installed.first())
+        .map(|v| v.id.clone())
 }
 
 /// Tekst voorlezen: geeft het geluid terug als WAV. `speed` 0,5–2 (1 = normaal).
 pub fn speak(paths: &Paths, voice_id: &str, text: &str, speed: f32) -> Result<Vec<u8>, String> {
-    // Eerst de blijvende Piper (B177: 132 ms per zin in plaats van 402 ms); lukt dat niet, de oude weg.
+    // Eerst Supertonic 3 (als gekozen) of blijvende Piper (B177: 132 ms per zin in plaats van 402 ms).
     let clean = spoken_text_max(text, MAX_SPOKEN_CHARS);
     let st = status(paths);
     if st.tts_ready && !clean.is_empty() {
-        if let Some(id) = pick_voice(&st, voice_id, &clean).filter(|id| !id.starts_with("mac:")) {
+        if let Some(id) = pick_voice(&st, voice_id, &clean) {
             let speed = if speed.is_finite() { speed.clamp(0.5, 2.0) } else { 1.0 };
-            match piper_worker::speak(paths, &id, &clean, speed) {
-                Ok(wav) => return Ok(wav),
-                Err(e) => eprintln!("blijvende Piper: {e}; terug naar los starten"),
+            if crate::spraak_sherpa::supertonic_voice(&id).is_some() {
+                return crate::spraak_sherpa::speak_supertonic(paths, &id, &clean, speed);
+            }
+            if !id.starts_with("mac:") {
+                match piper_worker::speak(paths, &id, &clean, speed) {
+                    Ok(wav) => return Ok(wav),
+                    Err(e) => eprintln!("blijvende Piper: {e}; terug naar los starten"),
+                }
             }
         }
     }
@@ -749,6 +789,9 @@ fn speak_max(paths: &Paths, voice_id: &str, text: &str, speed: f32, max: usize) 
     }
     let id = pick_voice(&st, voice_id, &text).ok_or("Er is nog geen stem geïnstalleerd")?;
     let speed = if speed.is_finite() { speed.clamp(0.5, 2.0) } else { 1.0 };
+    if crate::spraak_sherpa::supertonic_voice(&id).is_some() {
+        return crate::spraak_sherpa::speak_supertonic(paths, &id, &text, speed);
+    }
     let work = tempfile::tempdir().map_err(|e| e.to_string())?;
     let wav = work.path().join("stem.wav");
     if let Some(name) = id.strip_prefix("mac:") {
@@ -1020,6 +1063,20 @@ pub fn transcribe_auto(paths: &Paths, settings: &Settings, wav: &[u8], lang: &st
         lang
     };
     let prepared = prepare_recording(wav)?;
+    let parakeet_chosen = settings.voice_stt_model == crate::spraak_sherpa::PARAKEET_ID;
+    let parakeet_ready = crate::spraak_sherpa::parakeet_installed(paths);
+    // Parakeet TDT v3: als de gebruiker hem kiest, of automatisch wanneer hij geïnstalleerd is en de taal niet Arabisch is.
+    if parakeet_chosen || (settings.voice_stt_model.is_empty() && parakeet_ready && lang != "ar") {
+        let start = std::time::Instant::now();
+        match crate::spraak_sherpa::transcribe_parakeet(paths, &prepared, lang) {
+            Ok(raw) => {
+                let text = finish_transcript(&raw)?;
+                return Ok(Transcript { text, model: crate::spraak_sherpa::PARAKEET_ID.into(), engine: "sherpa-parakeet".into(), ms: start.elapsed().as_millis() as u64 });
+            }
+            Err(e) if parakeet_chosen => return Err(e),
+            Err(e) => eprintln!("Parakeet TDT v3: {e}; terug naar whisper"),
+        }
+    }
     let plan = stt_plan(paths, settings, wav_seconds(&prepared))?;
     let dir = subtitles::whisper_dir();
     let start = std::time::Instant::now();
@@ -1162,6 +1219,7 @@ mod tests {
         assert!(Settings { voice_stt_mode: "turbo".into(), ..Settings::default() }.validate().is_err());
         assert!(Settings { voice_stt_model: "groot".into(), ..Settings::default() }.validate().is_err());
         assert!(Settings { voice_stt_model: "small".into(), ..Settings::default() }.validate().is_ok());
+        assert!(Settings { voice_stt_model: "parakeet".into(), ..Settings::default() }.validate().is_ok());
     }
 
     #[test]
@@ -1240,9 +1298,11 @@ mod tests {
     #[test]
     fn voice_choice_follows_choice_then_language() {
         let mk = |id: &str, lang: &str, installed: bool| VoiceInfo { id: id.into(), label: id.into(), lang: lang.into(), size: 1, license: "CC0".into(), installed };
-        let st = SpeechStatus { stt_program: true, stt_models: vec![], stt_ready: true, tts_engine: "piper".into(), tts_engine_installed: true, tts_engine_size: 1, voices: vec![mk("nl_NL-ronnie-medium", "nl", true), mk("en_GB-cori-medium", "en", true), mk("nl_NL-pim-medium", "nl", false)], tts_ready: true };
+        let st = SpeechStatus { stt_program: true, stt_models: vec![], stt_ready: true, tts_engine: "piper".into(), tts_engine_installed: true, tts_engine_size: 1, voices: vec![mk("nl_NL-ronnie-medium", "nl", true), mk("en_GB-cori-medium", "en", true), mk("nl_NL-pim-medium", "nl", false), mk("supertonic-f1", "multi", true)], tts_ready: true };
         assert_eq!(pick_voice(&st, "en_GB-cori-medium", "Hallo daar").as_deref(), Some("en_GB-cori-medium"));
+        assert_eq!(pick_voice(&st, "supertonic-f1", "Hallo daar").as_deref(), Some("supertonic-f1"));
         assert_eq!(pick_voice(&st, "", "What are the sales this week?").as_deref(), Some("en_GB-cori-medium"));
+        assert_eq!(pick_voice(&st, "", "مرحبا كيف حالك اليوم").as_deref(), Some("supertonic-f1"));
         assert_eq!(pick_voice(&st, "nl_NL-pim-medium", "Hoe gaat het met de verkoop?").as_deref(), Some("nl_NL-ronnie-medium"));
     }
 

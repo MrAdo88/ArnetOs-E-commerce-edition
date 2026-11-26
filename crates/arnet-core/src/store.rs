@@ -458,7 +458,7 @@ impl Settings {
         if !["snel", "nauwkeurig"].contains(&self.voice_stt_mode.as_str()) {
             return Err("Spraakherkenning: kies snel of nauwkeurig".into());
         }
-        if !self.voice_stt_model.is_empty() && crate::subtitles::model(&self.voice_stt_model).is_err() {
+        if !self.voice_stt_model.is_empty() && !crate::spraak::valid_stt_model(&self.voice_stt_model) {
             return Err("Onbekend taalmodel voor spraak".into());
         }
         if !["lokaal", "elevenlabs"].contains(&self.voice_tts_provider.as_str()) {

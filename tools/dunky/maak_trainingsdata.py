@@ -455,7 +455,7 @@ def woorden(tekst):
 
 def een_woord_anders(a, b):
     """Even veel woorden (minstens 3) en hooguit één anders. Vangt korte taken waar één verwisseld woord (bijv.
-    een productcode) de tekstgelijkenis onder de drempel duwt (B309: "zet DKB.2207 offline")."""
+    een productcode) de tekstgelijkenis onder de drempel duwt (B310: "zet DKB.2207 offline")."""
     wa, wb = woorden(a), woorden(b)
     return len(wa) == len(wb) >= 3 and sum(x != y for x, y in zip(wa, wb)) <= 1
 
