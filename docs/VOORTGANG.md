@@ -27,6 +27,14 @@ Legenda: ✅ klaar · 🔄 bezig · ⏳ nog niet gestart · ⛔ geblokkeerd
 - Taak voor de founder: in de app "zoek op internet naar racefietsen" typen en daarna "welke site stond als eerste?".
   ARIA kent van de treffers de titel, een stukje tekst en het adres, niet de hele pagina.
 
+## Computertoegang fase 9: aanvalstest (B310) (26-11)
+
+- Een aparte agent probeerde als aanvaller de regels te omzeilen en vond zes zwakke plekken; alle zes hersteld met
+  tests (zie `docs/COMPUTERTOEGANG.md`, fase 9). Belangrijkste: git kon via projectinstellingen eigen code starten,
+  en een goedkeuring kon bij lange invoer verbergen wat er gebeurt.
+- Eerlijk: de afscherming van opdrachten sluit internet af, niet je bestanden; dat staat nu in de goedkeuring.
+- Niet getest op echte Windows- en macOS-computers; geen toets door een mens of extern bureau.
+
 ## Chat: direct door typen (B308) (26-11)
 
 ✅ Je hoeft niet meer op het invoerveld te klikken. Na het antwoord van ARIA staat de cursor weer in het veld, je kunt
@@ -39,6 +47,12 @@ Getest met een schermtest; nog niet in de echte Desktop-app.
 blijft weg; alleen wat daarna nieuw op je wacht, verschijnt. Sluiten beslist niets: goedkeuringen blijven open bij
 Goedkeuringen en vastgelopen werk bij Opdrachten. Getest met een schermtest en in een browser met de demo-versie; nog
 niet in de echte Desktop-app.
+
+## Computertoegang fase 7 en 8 (B309) (26-11)
+
+- Fase 7: klaar voor ARNET; SKYTZO gaat naar een aparte sessie.
+- Fase 8: in de kern aangetoond dat één agent in één werkstroom een website opent, kijkt, klikt en afrondt, met
+  een eigen goedkeuring per stap. Met een nagebootst scherm en AI; niet met een echt model.
 
 ## Computertoegang fase 6: programma's en de browser bedienen (B305) (25-11)
 

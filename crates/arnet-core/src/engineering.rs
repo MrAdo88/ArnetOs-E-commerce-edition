@@ -773,7 +773,10 @@ pub fn run_at(root: &Path, prog: String, args: Vec<String>, zonder_sleutels: boo
     };
     if zonder_sleutels {
         for (k, _) in std::env::vars_os() {
-            if secret_env(&k.to_string_lossy()) {
+            let naam = k.to_string_lossy();
+            // B310: ook git-instellingen uit de omgeving (GIT_CONFIG_COUNT/KEY_n/VALUE_n, GIT_CONFIG_GLOBAL, …)
+            // gaan er helemaal uit: half weghalen laat git struikelen, en zo stuurt niemand git van buitenaf.
+            if secret_env(&naam) || naam.starts_with("GIT_CONFIG") || naam == "GIT_EXEC_PATH" || naam == "GIT_SSH_COMMAND" || naam == "GIT_ASKPASS" {
                 cmd.env_remove(&k);
             }
         }
