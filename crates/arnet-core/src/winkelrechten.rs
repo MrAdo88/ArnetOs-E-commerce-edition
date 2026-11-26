@@ -79,7 +79,10 @@ pub fn check(conn: &Connection, settings: &Settings) -> Result<Vec<ShopRights>, 
     overview(conn, settings)
 }
 
-fn stored(conn: &Connection, platform: &str) -> Result<Option<(Option<Vec<String>>, Option<String>, String)>, String> {
+/// Opgeslagen controle: (rechten als die gelezen konden worden, laatste fout, tijdstip).
+type Stored = (Option<Vec<String>>, Option<String>, String);
+
+fn stored(conn: &Connection, platform: &str) -> Result<Option<Stored>, String> {
     conn.query_row("SELECT scopes, error, checked_at FROM shop_caps WHERE platform = ?1", [platform], |r| Ok((r.get::<_, String>(0)?, r.get::<_, Option<String>>(1)?, r.get::<_, String>(2)?)))
         .optional()
         .map_err(err)
