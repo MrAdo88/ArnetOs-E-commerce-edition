@@ -55,6 +55,7 @@ import type {
   DesignPreview,
   SoftwareRegistry,
   CommanderPlan,
+  CommanderProposal,
   CommanderStarted,
   CommanderSkill,
   CommanderWorkflow,
@@ -608,8 +609,8 @@ export interface Backend {
   connectorDelete(id: number): Promise<void>;
   connectorRefresh(id: number): Promise<ConnectorServer>;
   connectorPermission(id: number, tool: string, permission: string): Promise<ConnectorServer>;
-  /** Task Commander (B164): plan voorstellen (AI, voert niets uit), en een goedgekeurd plan starten. */
-  commanderPropose(text: string): Promise<CommanderPlan>;
+  /** Task Commander (B164/B245): plan voorstellen (AI, voert niets uit) of direct antwoord via de gedeelde wegwijzer. */
+  commanderPropose(text: string): Promise<CommanderProposal>;
   commanderStart(plan: CommanderPlan): Promise<CommanderStarted>;
   skillsList(): Promise<CommanderSkill[]>;
   skillSave(skill: CommanderSkill): Promise<CommanderSkill>;
@@ -874,7 +875,7 @@ export interface Backend {
   /** Een lopend antwoord stoppen (B263); `turn` is het beurtnummer dat met `assistantAsk` meeging. */
   assistantStop(turn: number): Promise<void>;
   /**
-   * B309: een opdracht die ARIA in het scherm uitvoerde, met de uitkomst, in het gesprek bewaren (de AI krijgt
+   * B311: een opdracht die ARIA in het scherm uitvoerde, met de uitkomst, in het gesprek bewaren (de AI krijgt
    * die mee bij een vervolgvraag). `command` = `null` als de AI de opdracht zelf aanvroeg. `null` als gesprek = nieuw gesprek.
    */
   assistantRecordAction(agent: string, conversationId: number | null, command: string | null, outcome: string): Promise<AssistantView>;

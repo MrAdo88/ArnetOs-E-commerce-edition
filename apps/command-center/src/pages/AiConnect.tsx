@@ -475,6 +475,7 @@ function ModelUsage() {
   }, [backend, periode]);
   const nf = new Intl.NumberFormat("nl-NL");
   const kosten = (r: AiModelUsage) => (r.kosten_millicents === null ? `onbekend (${r.onbekende_kosten}× zonder prijs)` : r.kosten_millicents === 0 ? "gratis" : formatCents(Math.round(r.kosten_millicents / 1000)));
+  const snelheid = (ms?: number | null) => (ms == null || ms <= 0 ? "–" : ms < 1000 ? `${ms} ms` : `${(ms / 1000).toLocaleString("nl-NL", { maximumFractionDigits: 1 })} s`);
   return (
     <section className="card stack" role="region" aria-label="Verbruik per model">
       <h2 className="section-title">Verbruik per model</h2>
@@ -498,6 +499,7 @@ function ModelUsage() {
               <th>Tokens (in + uit)</th>
               <th>Gem. per aanroep</th>
               <th>Agents</th>
+              <th>Snelheid (P50)</th>
               <th>Kosten</th>
             </tr>
           </thead>
@@ -513,6 +515,7 @@ function ModelUsage() {
                 </td>
                 <td>{nf.format(r.gemiddeld_tokens)}</td>
                 <td>{r.agents}</td>
+                <td>{snelheid(r.p50_ms)}</td>
                 <td>{kosten(r)}</td>
               </tr>
             ))}

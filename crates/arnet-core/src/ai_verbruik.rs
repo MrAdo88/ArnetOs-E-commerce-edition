@@ -7,6 +7,7 @@
 use crate::db::today;
 use rusqlite::{params, Connection};
 use serde::Serialize;
+use std::collections::HashMap;
 
 #[derive(Debug, Clone, Serialize, PartialEq)]
 pub struct ModelVerbruik {
@@ -23,6 +24,8 @@ pub struct ModelVerbruik {
     pub agents: i64,
     /// Gemiddelde tokens per aanroep (invoer + uitvoer).
     pub gemiddeld_tokens: i64,
+    /// Gemeten mediaan (P50) reactietijd in milliseconden in deze periode; `None` als niet gemeten (B248).
+    pub p50_ms: Option<i64>,
 }
 
 fn err(e: rusqlite::Error) -> String {
@@ -37,6 +40,21 @@ pub fn per_model(conn: &Connection, periode: &str) -> Result<Vec<ModelVerbruik>,
         "maand" => format!("{}%", &day[..7]),
         other => return Err(format!("Onbekende periode: {other} (kies vandaag of maand)")),
     };
+    let mut durations: HashMap<(String, String), Vec<i64>> = HashMap::new();
+    let mut dstmt = conn
+        .prepare(
+            "SELECT provider, model, duration_ms FROM ai_usage \
+             WHERE day LIKE ?1 AND duration_ms IS NOT NULL AND duration_ms > 0 \
+             ORDER BY provider, model, duration_ms ASC",
+        )
+        .map_err(err)?;
+    for row in dstmt
+        .query_map(params![&pattern], |r| Ok((r.get::<_, String>(0)?, r.get::<_, String>(1)?, r.get::<_, i64>(2)?)))
+        .map_err(err)?
+    {
+        let (provider, model, ms) = row.map_err(err)?;
+        durations.entry((provider, model)).or_default().push(ms);
+    }
     let mut stmt = conn
         .prepare(
             "SELECT provider, model, COUNT(*), COALESCE(SUM(input_tokens), 0), COALESCE(SUM(output_tokens), 0),
@@ -48,14 +66,17 @@ pub fn per_model(conn: &Connection, periode: &str) -> Result<Vec<ModelVerbruik>,
         .map_err(err)?;
     let rows = stmt
         .query_map(params![pattern], |r| {
+            let provider: String = r.get(0)?;
+            let model: String = r.get(1)?;
             let aanroepen: i64 = r.get(2)?;
             let input_tokens: i64 = r.get(3)?;
             let output_tokens: i64 = r.get(4)?;
             let kosten: i64 = r.get(5)?;
             let onbekend: i64 = r.get(6)?;
+            let p50_ms = durations.get(&(provider.clone(), model.clone())).and_then(|v| (!v.is_empty()).then(|| v[v.len() / 2]));
             Ok(ModelVerbruik {
-                provider: r.get(0)?,
-                model: r.get(1)?,
+                provider,
+                model,
                 aanroepen,
                 input_tokens,
                 output_tokens,
@@ -63,6 +84,7 @@ pub fn per_model(conn: &Connection, periode: &str) -> Result<Vec<ModelVerbruik>,
                 onbekende_kosten: onbekend,
                 agents: r.get(7)?,
                 gemiddeld_tokens: if aanroepen > 0 { (input_tokens + output_tokens) / aanroepen } else { 0 },
+                p50_ms,
             })
         })
         .map_err(err)?;
@@ -106,5 +128,34 @@ mod tests {
         assert_eq!((onbekend.kosten_millicents, onbekend.onbekende_kosten), (None, 1), "onbekende prijs is nooit €0");
         assert_eq!(per_model(&conn, "vandaag").unwrap().len(), 3);
         assert!(per_model(&conn, "jaar").is_err());
+    }
+
+    #[test]
+    fn b248_per_model_meet_p50_eerlijk() {
+        let conn = open_in_memory().unwrap();
+        let d = today();
+        // Zonder duration_ms: p50_ms blijft None (nooit 0 ms verzonnen).
+        add(&conn, ("ceo", &d, "anthropic", "claude-x", 200, 50, Some(900)));
+        // Met echte metingen: exacte mediaan (P50) over de gekozen periode.
+        for ms in [900i64, 150, 320] {
+            conn.execute(
+                "INSERT INTO ai_usage (agent_id, day, created_at, provider, model, input_tokens, output_tokens, cost_millicents, kind, duration_ms) \
+                 VALUES ('ceo', ?1, 'x', 'ollama', 'qwen2.5:7b', 100, 40, 0, 'taak', ?2)",
+                params![d, ms],
+            )
+            .unwrap();
+        }
+        // Oude meting buiten de maand telt niet mee.
+        conn.execute(
+            "INSERT INTO ai_usage (agent_id, day, created_at, provider, model, input_tokens, output_tokens, cost_millicents, kind, duration_ms) \
+             VALUES ('ceo', '2000-01-01', 'x', 'ollama', 'qwen2.5:7b', 100, 40, 0, 'taak', 99999)",
+            [],
+        )
+        .unwrap();
+        let rows = per_model(&conn, "vandaag").unwrap();
+        let qwen = rows.iter().find(|r| r.model == "qwen2.5:7b").unwrap();
+        let claude = rows.iter().find(|r| r.model == "claude-x").unwrap();
+        assert_eq!(qwen.p50_ms, Some(320));
+        assert_eq!(claude.p50_ms, None);
     }
 }

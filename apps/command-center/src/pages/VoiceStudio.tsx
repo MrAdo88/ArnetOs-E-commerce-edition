@@ -236,8 +236,8 @@ export function VoiceStudio() {
         <p className="muted small-text">
           De microfoon staat aan zolang je de knop ingedrukt houdt, of als je "Hey ARIA" aanzet. Zet je onderbreken met je stem aan, dan luistert de microfoon ook mee terwijl ARIA
           antwoordt (je ziet dan "Microfoon luistert mee"). De echo-onderdrukking van je computer staat dan aan, en ARIA leert hoeveel van haar eigen stem de microfoon terug
-          hoort; pas als jij duidelijk harder praat dan die echo, stopt ze. Met een koptelefoon werkt dit het best. Er wordt niets bewaard. Arabisch verstaan kan; een
-          Arabische stem met een duidelijke vrije licentie is er nog niet, dus Arabische antwoorden worden niet voorgelezen.
+          hoort; pas als jij duidelijk harder praat dan die echo, stopt ze. Met een koptelefoon werkt dit het best. Er wordt niets bewaard. Voor Nederlands en Engels werken zowel
+          Parakeet TDT v3 als Whisper; voor Arabisch verstaan kiest ARNET Whisper, en met Supertonic 3 kun je ook Arabisch lokaal laten voorlezen.
         </p>
         <button className="btn small" onClick={() => setWeergave({ rail_collapsed: false })}>
           Rechterbalk openen
@@ -271,54 +271,71 @@ export function VoiceStudio() {
                 </tr>
               </thead>
               <tbody>
-                {status.stt_models.map((m) => (
-                  <tr key={m.id}>
-                    <td>Spraakherkenning · {m.label}</td>
-                    <td>Lokaal (Whisper)</td>
-                    <td>gratis</td>
-                    <td>{MB(m.size)}</td>
-                    <td>{m.installed ? "geïnstalleerd" : status.stt_program ? "niet gedownload" : "programma ontbreekt"}</td>
-                    <td>
-                      {!m.installed && status.stt_program && (
-                        <button className="btn ghost small" disabled={!!busy} onClick={() => void run(`stt-${m.id}`, () => trackDownload(`stt-${m.id}`, `Spraakherkenning Whisper (${m.id})`, "voice", () => backend.voiceInstallStt(m.id)))}>
-                          <Download size={14} aria-hidden /> {busy === `stt-${m.id}` ? "Bezig…" : "Downloaden"}
-                        </button>
-                      )}
-                      {busy === `stt-${m.id}` && <VoiceDownloadBar />}
-                    </td>
-                  </tr>
-                ))}
-                {status.voices.map((v) => (
-                  <tr key={v.id}>
-                    <td>
-                      Stem · {v.label}
-                      <br />
-                      <small className="muted">Licentie: {v.license}</small>
-                    </td>
-                    <td>Lokaal ({status.tts_engine === "macos" ? "macOS" : "Piper"})</td>
-                    <td>gratis</td>
-                    <td>{v.size ? MB(v.size) : "ingebouwd"}</td>
-                    <td>{v.installed ? "geïnstalleerd" : "niet gedownload"}</td>
-                    <td>
-                      {status.tts_engine === "piper" &&
-                        (v.installed ? (
-                          <button className="btn ghost small" disabled={!!busy} onClick={() => void run(`rm-${v.id}`, () => backend.voiceRemoveVoice(v.id))} aria-label={`${v.label} verwijderen`}>
-                            <Trash2 size={14} aria-hidden /> Verwijderen
-                          </button>
-                        ) : (
+                {status.stt_models.map((m) => {
+                  const isParakeet = m.id === "parakeet";
+                  const canDownload = isParakeet || status.stt_program;
+                  return (
+                    <tr key={m.id}>
+                      <td>Spraakherkenning · {m.label}</td>
+                      <td>{isParakeet ? "Lokaal (Sherpa-ONNX)" : "Lokaal (Whisper)"}</td>
+                      <td>gratis</td>
+                      <td>{MB(m.size)}</td>
+                      <td>{m.installed ? "geïnstalleerd" : canDownload ? "niet gedownload" : "programma ontbreekt"}</td>
+                      <td>
+                        {!m.installed && canDownload && (
                           <button
                             className="btn ghost small"
-                            disabled={!!busy || !status.tts_engine_installed}
-                            onClick={() => void run(`v-${v.id}`, () => trackDownload(`stem-${v.id}`, `Stem ${v.label}`, "voice", () => backend.voiceInstallVoice(v.id)))}
-                            title={status.tts_engine_installed ? undefined : "Download eerst de stemmotor"}
+                            disabled={!!busy}
+                            onClick={() =>
+                              void run(`stt-${m.id}`, () =>
+                                trackDownload(`stt-${m.id}`, isParakeet ? "Spraakherkenning Parakeet TDT v3" : `Spraakherkenning Whisper (${m.id})`, "voice", () => backend.voiceInstallStt(m.id)),
+                              )
+                            }
                           >
-                            <Download size={14} aria-hidden /> {busy === `v-${v.id}` ? "Bezig…" : "Downloaden"}
+                            <Download size={14} aria-hidden /> {busy === `stt-${m.id}` ? "Bezig…" : "Downloaden"}
                           </button>
-                        ))}
-                      {busy === `v-${v.id}` && <VoiceDownloadBar />}
-                    </td>
-                  </tr>
-                ))}
+                        )}
+                        {busy === `stt-${m.id}` && <VoiceDownloadBar />}
+                      </td>
+                    </tr>
+                  );
+                })}
+                {status.voices.map((v) => {
+                  const isSupertonic = v.id.startsWith("supertonic-");
+                  const canManage = isSupertonic || status.tts_engine === "piper";
+                  const canDownload = isSupertonic || status.tts_engine_installed;
+                  return (
+                    <tr key={v.id}>
+                      <td>
+                        Stem · {v.label}
+                        <br />
+                        <small className="muted">Licentie: {v.license}</small>
+                      </td>
+                      <td>{isSupertonic ? "Lokaal (Supertonic 3)" : `Lokaal (${status.tts_engine === "macos" ? "macOS" : "Piper"})`}</td>
+                      <td>gratis</td>
+                      <td>{v.size ? MB(v.size) : "ingebouwd"}</td>
+                      <td>{v.installed ? "geïnstalleerd" : "niet gedownload"}</td>
+                      <td>
+                        {canManage &&
+                          (v.installed ? (
+                            <button className="btn ghost small" disabled={!!busy} onClick={() => void run(`rm-${v.id}`, () => backend.voiceRemoveVoice(v.id))} aria-label={`${v.label} verwijderen`}>
+                              <Trash2 size={14} aria-hidden /> Verwijderen
+                            </button>
+                          ) : (
+                            <button
+                              className="btn ghost small"
+                              disabled={!!busy || !canDownload}
+                              onClick={() => void run(`v-${v.id}`, () => trackDownload(`stem-${v.id}`, `Stem ${v.label}`, "voice", () => backend.voiceInstallVoice(v.id)))}
+                              title={canDownload ? undefined : "Download eerst de stemmotor"}
+                            >
+                              <Download size={14} aria-hidden /> {busy === `v-${v.id}` ? "Bezig…" : "Downloaden"}
+                            </button>
+                          ))}
+                        {busy === `v-${v.id}` && <VoiceDownloadBar />}
+                      </td>
+                    </tr>
+                  );
+                })}
               </tbody>
             </table>
             {status.tts_engine === "piper" && (

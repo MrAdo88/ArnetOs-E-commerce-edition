@@ -95,23 +95,39 @@ pub fn stock_plan(
     inventory: i64,
     at: DateTime<Utc>,
 ) -> Result<String, String> {
+    channel_stock_plan(conn, "shopify", product_id, inventory, at)
+}
+
+/// Onderzoek bij aantoonbaar lage voorraad na recente synchronisatie van Shopify, WooCommerce of bol.com (B250).
+pub fn channel_stock_plan(
+    conn: &Connection,
+    channel: &str,
+    product_id: &str,
+    inventory: i64,
+    at: DateTime<Utc>,
+) -> Result<String, String> {
+    let (label, sync_table, items_table) = match channel {
+        "shopify" => ("Shopify", "shopify_sync", "shopify_products"),
+        "woo" => ("WooCommerce", "woo_sync", "woo_items"),
+        "bol" => ("bol.com", "bol_sync", "bol_offers"),
+        other => return Err(format!("Onbekend voorraadkanaal: {other}")),
+    };
     let last_sync: Option<String> = conn.query_row(
-        "SELECT last_sync FROM shopify_sync
-         WHERE id=1 AND last_error IS NULL",
+        &format!("SELECT last_sync FROM {sync_table} WHERE id=1 AND last_error IS NULL"),
         [], |r| r.get(0),
     ).optional().map_err(err)?.flatten();
-    let sync = last_sync.ok_or("Er is geen geslaagde Shopify-sync als bewijs")?;
+    let sync = last_sync.ok_or_else(|| format!("Er is geen geslaagde {label}-sync als bewijs"))?;
     let synced = DateTime::parse_from_rfc3339(&sync)
-        .map_err(|_| "Shopify-sync heeft geen bruikbare datum")?
+        .map_err(|_| format!("{label}-sync heeft geen bruikbare datum"))?
         .with_timezone(&Utc);
     if synced > at || at.signed_duration_since(synced) > Duration::hours(24) {
-        return Err("Shopify-voorraadgegevens zijn verouderd; geen onderzoeksplan aangemaakt".into());
+        return Err(format!("{label}-voorraadgegevens zijn verouderd; geen onderzoeksplan aangemaakt"));
     }
     Ok(format!(
         "ARNET ONDERZOEKSPLAN (intern, NIET uitgevoerd)\n\
-         Verifieerbaar: Shopify-product-ID {}; beschikbare voorraad {} stuks.\n\
-         Bron: shopify_products en geslaagde shopify_sync op {}.\n\
-         Stap 1 — Shopify-agent: controleer of de voorraad nog actueel is en of er \
+         Verifieerbaar: {label}-product-ID {}; beschikbare voorraad {} stuks.\n\
+         Bron: {items_table} en geslaagde {sync_table} op {}.\n\
+         Stap 1 — Winkel-agent: controleer of de voorraad nog actueel is en of er \
          openstaande bestellingen zijn.\n\
          Stap 2 — Dropshipping-agent: onderzoek levertijd, bestaande leveranciers \
          en veilige alternatieven; neem geen contact op zonder goedkeuring.\n\

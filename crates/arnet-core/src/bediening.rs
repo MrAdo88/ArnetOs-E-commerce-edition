@@ -623,6 +623,7 @@ pub(crate) mod tests {
     }
 
     /// Een nep-programma (kopie van `sleep` met een unieke naam) en een nep-browser die het adres opschrijft.
+    #[cfg(unix)]
     fn programmas(d: &std::path::Path) -> (Vec<std::path::PathBuf>, crate::desktop_apps::InstalledApp, crate::desktop_apps::InstalledApp, std::path::PathBuf) {
         let apps = d.join("apps");
         std::fs::create_dir_all(&apps).unwrap();

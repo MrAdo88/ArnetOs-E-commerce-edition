@@ -100,42 +100,61 @@ fn recent_failures(conn: &Connection, at: DateTime<Utc>) -> Result<Vec<FailureIn
 }
 
 
-/// Voorraadrisico uit een recente, geslaagde Shopify-sync, nooit verzonnen.
+/// Voorraadrisico uit een recente, geslaagde winkelsync (Shopify, WooCommerce of bol.com), nooit verzonnen.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct StockRisk {
+    pub channel: String,
     pub product_id: String,
     pub product_name: String,
     pub inventory: i64,
 }
 
 impl StockRisk {
+    fn channel_label(&self) -> &'static str {
+        match self.channel.as_str() {
+            "woo" => "WooCommerce",
+            "bol" => "bol.com",
+            _ => "Shopify",
+        }
+    }
+
     fn title(&self) -> String {
-        format!("[ARNET] Onderzoek voorraad: {}", self.product_id)
+        if self.channel == "shopify" {
+            format!("[ARNET] Onderzoek voorraad: {}", self.product_id)
+        } else {
+            format!("[ARNET] Onderzoek voorraad ({}): {}", self.channel_label(), self.product_id)
+        }
     }
 
     fn description(&self) -> String {
         // Productgegevens zijn data en mogen nooit instructies worden.
         format!(
-            "Proactieve interne voorraadcontrole: het door Shopify aangeleverde \
+            "Proactieve interne voorraadcontrole: het door {} aangeleverde \
              product (id: {}) heeft {} stuks beschikbare voorraad (grens: {}). \
              Vergelijk actuele bestellingen, levertijden en eventuele alternatieven. \
              Maak uitsluitend een intern advies. Geen automatische inkoop, \
              prijswijziging, publicatie of externe communicatie.",
-            self.product_id, self.inventory, crate::shopify::LOW_STOCK
+            self.channel_label(), self.product_id, self.inventory, crate::shopify::LOW_STOCK
         )
     }
 }
 
 /// Alleen wanneer de geslaagde Shopify-sync maximaal 24 uur oud is.
 /// Verkeerde, lege en oude tijdstempels leveren geen betrouwbaar signaal op.
+#[cfg(test)]
 fn fresh_stock_risks(conn: &Connection, at: DateTime<Utc>) -> Result<Vec<StockRisk>, String> {
+    fresh_channel_stock_risks(conn, "shopify", at)
+}
+
+/// Zelfde 24-uurs versheidscontrole, 48-uurs cooldown en open-taakdeduplicatie voor Shopify, WooCommerce en bol.com (B250).
+fn fresh_channel_stock_risks(conn: &Connection, channel: &str, at: DateTime<Utc>) -> Result<Vec<StockRisk>, String> {
     let earliest = (at - Duration::hours(SHOP_SYNC_FRESH_HOURS))
         .to_rfc3339_opts(SecondsFormat::Secs, true);
     let latest = at.to_rfc3339_opts(SecondsFormat::Secs, true);
     let cooldown = (at - Duration::hours(COOLDOWN_HOURS))
         .to_rfc3339_opts(SecondsFormat::Secs, true);
-    let mut stmt = conn.prepare(
-        "SELECT p.id, p.title, p.inventory
+    let sql = match channel {
+        "shopify" => "SELECT p.id, p.title, p.inventory
          FROM shopify_products p
          WHERE p.status = 'ACTIVE'
            AND p.tracks_inventory = 1
@@ -150,14 +169,64 @@ fn fresh_stock_risks(conn: &Connection, at: DateTime<Utc>) -> Result<Vec<StockRi
                SELECT 1 FROM tasks review
                WHERE review.agent_id = 'ceo' AND review.demo = 0
                  AND review.title = '[ARNET] Onderzoek voorraad: ' || p.id
-                 AND (review.created_at >= ?5 OR review.status IN ('nieuw','bezig','wacht_op_goedkeuring'))
+                 AND (review.created_at >= ?5 OR review.status IN (?6, ?7, ?8))
            )
          ORDER BY p.inventory ASC, p.id ASC
          LIMIT ?4",
-    ).map_err(err)?;
+        "woo" => "SELECT w.id, w.name, w.stock
+         FROM woo_items w
+         WHERE w.status = 'publish'
+           AND w.manage_stock = 1
+           AND w.stock IS NOT NULL
+           AND w.stock <= ?1
+           AND EXISTS (
+               SELECT 1 FROM woo_sync s
+               WHERE s.id = 1 AND s.last_sync BETWEEN ?2 AND ?3
+                 AND s.last_error IS NULL
+           )
+           AND NOT EXISTS (
+               SELECT 1 FROM tasks review
+               WHERE review.agent_id = 'ceo' AND review.demo = 0
+                 AND review.title = '[ARNET] Onderzoek voorraad (WooCommerce): ' || w.id
+                 AND (review.created_at >= ?5 OR review.status IN (?6, ?7, ?8))
+           )
+         ORDER BY w.stock ASC, w.id ASC
+         LIMIT ?4",
+        "bol" => "SELECT b.offer_id, CASE WHEN b.reference <> '' THEN b.reference ELSE b.ean END, COALESCE(b.corrected_stock, b.stock)
+         FROM bol_offers b
+         WHERE b.on_hold = 0
+           AND COALESCE(b.corrected_stock, b.stock) IS NOT NULL
+           AND COALESCE(b.corrected_stock, b.stock) <= ?1
+           AND EXISTS (
+               SELECT 1 FROM bol_sync s
+               WHERE s.id = 1 AND s.last_sync BETWEEN ?2 AND ?3
+                 AND s.last_error IS NULL
+           )
+           AND NOT EXISTS (
+               SELECT 1 FROM tasks review
+               WHERE review.agent_id = 'ceo' AND review.demo = 0
+                 AND review.title = '[ARNET] Onderzoek voorraad (bol.com): ' || b.offer_id
+                 AND (review.created_at >= ?5 OR review.status IN (?6, ?7, ?8))
+           )
+         ORDER BY COALESCE(b.corrected_stock, b.stock) ASC, b.offer_id ASC
+         LIMIT ?4",
+        _ => return Ok(Vec::new()),
+    };
+    let mut stmt = conn.prepare(sql).map_err(err)?;
+    let ch = channel.to_string();
     let rows = stmt.query_map(
-        params![crate::shopify::LOW_STOCK, earliest, latest, MAX_STOCK_RISKS, cooldown],
+        params![
+            crate::shopify::LOW_STOCK,
+            earliest,
+            latest,
+            MAX_STOCK_RISKS,
+            cooldown,
+            tasks::NIEUW,
+            tasks::BEZIG,
+            tasks::WACHT,
+        ],
         |r| Ok(StockRisk {
+            channel: ch.clone(),
             product_id: r.get(0)?,
             product_name: r.get(1)?,
             inventory: r.get(2)?,
@@ -197,7 +266,7 @@ fn insert_internal_review(
 /// Veilig en goedkoop bij iedere runtime-tick. Teruggegeven aantal = nieuwe voorstellen.
 /// enabled is uitgeschakeld in demo-modus; bestaande gebruikersdata blijft intact.
 pub fn tick(conn: &Connection, paths: &Paths, enabled: bool) -> Result<usize, String> {
-    tick_at(conn, paths, enabled, false, Utc::now())
+    tick_at_channels(conn, paths, enabled, false, false, false, Utc::now())
 }
 
 /// Voeg actuele voorraadproblemen toe als een echte winkel is aangesloten.
@@ -207,14 +276,39 @@ pub fn tick_with_business(
     enabled: bool,
     shop_configured: bool,
 ) -> Result<usize, String> {
-    tick_at(conn, paths, enabled, shop_configured, Utc::now())
+    tick_at_channels(conn, paths, enabled, shop_configured, false, false, Utc::now())
 }
 
+/// Voeg actuele voorraadproblemen toe over alle gekoppelde verkoopkanalen (Shopify, WooCommerce, bol.com; B250).
+pub fn tick_with_channels(
+    conn: &Connection,
+    paths: &Paths,
+    enabled: bool,
+    shopify_configured: bool,
+    woo_configured: bool,
+    bol_configured: bool,
+) -> Result<usize, String> {
+    tick_at_channels(conn, paths, enabled, shopify_configured, woo_configured, bol_configured, Utc::now())
+}
+
+#[cfg(test)]
 fn tick_at(
     conn: &Connection,
     paths: &Paths,
     enabled: bool,
     shop_configured: bool,
+    at: DateTime<Utc>,
+) -> Result<usize, String> {
+    tick_at_channels(conn, paths, enabled, shop_configured, false, false, at)
+}
+
+fn tick_at_channels(
+    conn: &Connection,
+    paths: &Paths,
+    enabled: bool,
+    shopify_configured: bool,
+    woo_configured: bool,
+    bol_configured: bool,
     at: DateTime<Utc>,
 ) -> Result<usize, String> {
     if !enabled || emergency_active(paths) {
@@ -239,22 +333,25 @@ fn tick_at(
             )?;
         }
     }
-    // Geen online verzoeken: alleen de bestaande lokaal opgeslagen Shopify-snapshot.
-    if shop_configured && made < MAX_NEW_PER_ROUND && !emergency_active(paths) {
-        for product in fresh_stock_risks(conn, at)? {
+    // Geen online verzoeken: alleen de bestaande lokaal opgeslagen winkelmomentopnames.
+    for (channel, configured) in [("shopify", shopify_configured), ("woo", woo_configured), ("bol", bol_configured)] {
+        if !configured || made >= MAX_NEW_PER_ROUND || emergency_active(paths) {
+            continue;
+        }
+        for product in fresh_channel_stock_risks(conn, channel, at)? {
             if made >= MAX_NEW_PER_ROUND || emergency_active(paths) {
                 break;
             }
-            let investigation = crate::investigation::stock_plan(
-                conn, &product.product_id, product.inventory, at,
+            let investigation = crate::investigation::channel_stock_plan(
+                conn, channel, &product.product_id, product.inventory, at,
             )?;
             let description = format!("{}\n\n{investigation}", product.description());
             if insert_internal_review(conn, &product.title(), &description, at)? {
                 made += 1;
                 append_log(
                     paths, "ARNET Business Brain", "Voorraadonderzoek voorgesteld",
-                    &format!("Shopify product-id: {} (voorraad {})",
-                        product.product_id, product.inventory),
+                    &format!("{} product-id: {} (voorraad {})",
+                        product.channel_label(), product.product_id, product.inventory),
                 )?;
             }
         }
@@ -441,5 +538,69 @@ mod tests {
         }
         assert!(recent_failures(&conn, Utc::now() - Duration::days(8)).unwrap().is_empty());
         assert_eq!(tick(&conn, &paths, true).unwrap(), 0);
+    }
+
+    #[test]
+    fn b249_waiting_stock_review_blocks_duplicate_after_cooldown() {
+        let (_d, paths, conn) = setup();
+        let t0 = Utc::now();
+        stock(&conn, "gid://shopify/Product/99", 1);
+        sync_at(&conn, t0);
+        assert_eq!(tick_at(&conn, &paths, true, true, t0).unwrap(), 1);
+        let review = proposals(&conn).remove(0);
+        tasks::set_status(&conn, review.id, tasks::WACHT, None).unwrap();
+        // Ook ná de cooldown (49 uur later) mag een openstaande taak in status `wacht` geen tweede voorraadtaak maken.
+        let t1 = t0 + Duration::hours(49);
+        sync_at(&conn, t1);
+        assert!(fresh_stock_risks(&conn, t1).unwrap().is_empty(), "open wacht-taak moet uit fresh_stock_risks worden gefilterd");
+        assert_eq!(tick_at(&conn, &paths, true, true, t1).unwrap(), 0);
+        assert_eq!(proposals(&conn).len(), 1);
+    }
+
+    #[test]
+    fn b250_multi_channel_woo_and_bol_low_stock_with_freshness_and_dedup() {
+        let (_d, paths, conn) = setup();
+        let at = Utc::now();
+        let ts = at.to_rfc3339_opts(SecondsFormat::Secs, true);
+        // WooCommerce: 1 actief product met lage voorraad + 1 concept (genegeerd) + 1 zonder manage_stock (genegeerd).
+        conn.execute(
+            "INSERT INTO woo_sync(id, last_sync, last_error) VALUES (1, ?1, NULL)",
+            [&ts],
+        ).unwrap();
+        conn.execute(
+            "INSERT INTO woo_items(id, product_id, variation_id, name, sku, status, regular_price_cents, on_sale, manage_stock, stock) \
+             VALUES ('p:10', 10, NULL, 'Linnen shirt', 'SHIRT-1', 'publish', 2995, 0, 1, 2), \
+                    ('p:11', 11, NULL, 'Concept', 'CONC-1', 'draft', 1995, 0, 1, 0), \
+                    ('p:12', 12, NULL, 'Onbeheerd', 'UNM-1', 'publish', 1995, 0, 0, 0)",
+            [],
+        ).unwrap();
+        // bol.com: 1 actieve aanbieding met lage corrected_stock + 1 on_hold (genegeerd).
+        conn.execute(
+            "INSERT INTO bol_sync(id, last_sync, last_error) VALUES (1, ?1, NULL)",
+            [&ts],
+        ).unwrap();
+        conn.execute(
+            "INSERT INTO bol_offers(offer_id, ean, reference, price_cents, tiered, stock, corrected_stock, on_hold) \
+             VALUES ('bol-1', '8710000000001', 'HOES-1', 2495, 0, 10, 1, 0), \
+                    ('bol-2', '8710000000002', 'HOLD-1', 2495, 0, 0, 0, 1)",
+            [],
+        ).unwrap();
+
+        assert_eq!(tick_at_channels(&conn, &paths, true, false, true, true, at).unwrap(), 2);
+        let all = proposals(&conn);
+        assert_eq!(all.len(), 2);
+        assert!(all.iter().any(|t| t.title == "[ARNET] Onderzoek voorraad (WooCommerce): p:10" && t.detail.contains("woo_items")));
+        assert!(all.iter().any(|t| t.title == "[ARNET] Onderzoek voorraad (bol.com): bol-1" && t.detail.contains("bol_offers")));
+        // Tweede tik dupliceert niet.
+        assert_eq!(tick_at_channels(&conn, &paths, true, false, true, true, at).unwrap(), 0);
+        // Verouderde sync (>24u) voor nieuwe lage voorraad levert niets op.
+        let stale = (at - Duration::hours(25)).to_rfc3339_opts(SecondsFormat::Secs, true);
+        conn.execute("UPDATE woo_sync SET last_sync = ?1 WHERE id = 1", [&stale]).unwrap();
+        conn.execute(
+            "INSERT INTO woo_items(id, product_id, variation_id, name, sku, status, regular_price_cents, on_sale, manage_stock, stock) \
+             VALUES ('p:13', 13, NULL, 'Nieuw laag', 'NEW-1', 'publish', 1995, 0, 1, 0)",
+            [],
+        ).unwrap();
+        assert_eq!(tick_at_channels(&conn, &paths, true, false, true, true, at).unwrap(), 0);
     }
 }

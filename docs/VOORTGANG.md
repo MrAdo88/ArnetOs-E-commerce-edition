@@ -17,7 +17,7 @@ Legenda: ✅ klaar · 🔄 bezig · ⏳ nog niet gestart · ⛔ geblokkeerd
 | 10 | Growth Commander (zichtbaarheid en groei) | 🔄 10.1 MVP, adviseursstand ✅ (`docs/GROWTH-COMMANDER.md`) · 10.2 content en plaatsen (YouTube) ✅ code, echte plaatsing wacht op Google Cloud-project · 10.3 meten (GA4, Search Console) en Meta pauzeren met stop-loss ✅ code, echte koppeling wacht op sleutels · 10.4 experimenten, trendradar, geplande analyses en Adviseur/Geassisteerd/Autopilot ✅ code, autopilot-upload wacht op YouTube-koppeling · 10.5 TikTok en Pinterest plaatsen, groeigeheugen, playbooks ✅ code (echte plaatsing wacht op de apps van de founder; Google Ads uitgesteld) |
 
 
-## ARIA onthoudt opdrachten in het gesprek, fase 1 (B309) (26-11)
+## ARIA onthoudt opdrachten in het gesprek, fase 1 (B311) (26-11)
 
 - Wat ARIA in het scherm deed (zoeken op internet, pagina lezen, weer, nieuws, bestanden zoeken) staat nu met de
   echte uitkomst in het gesprek; een vervolgvraag krijgt die uitkomst mee naar de AI, en na herladen staat de

@@ -1,4 +1,4 @@
-// B309: een ARIA-handeling komt met de uitkomst in het gesprek, zodat een vervolgvraag die meekrijgt.
+// B311: een ARIA-handeling komt met de uitkomst in het gesprek, zodat een vervolgvraag die meekrijgt.
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import { App } from "../App";
@@ -7,7 +7,7 @@ import { ariaRecordText, type AriaResult } from "../lib/ariaActies";
 
 afterEach(() => cleanup());
 
-describe("Handelingen in het gespreksgeheugen (B309)", () => {
+describe("Handelingen in het gespreksgeheugen (B311)", () => {
   it("de opdracht en de uitkomst staan in hetzelfde gesprek als de vervolgvraag, en niet dubbel in beeld", async () => {
     const backend = createMockBackend();
     const record = vi.spyOn(backend, "assistantRecordAction");

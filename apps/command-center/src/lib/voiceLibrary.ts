@@ -31,7 +31,15 @@ export function route(p: VoiceLibraryProfile, lang: string, cfg: LibraryVoice, e
   const elLang = LIB_MODELS.some((m) => m.id === model && m.languages.includes(lang));
   if (cfg.elevenlabs_voice_id && elLang && elReady === null) return { provider: "elevenlabs", voice: cfg.elevenlabs_voice_id, model, reason: "ElevenLabs (betaald, door jou ingesteld)" };
   const whyNot = !cfg.elevenlabs_voice_id ? "geen ElevenLabs-stem ingesteld" : (elReady ?? "taal niet ondersteund door dit model");
-  const local = cfg.local_voice || localVoice(p, lang);
+  const local =
+    cfg.local_voice ||
+    (lang === "ar"
+      ? installed.includes(p.gender === "man" ? "supertonic-m1" : "supertonic-f1")
+        ? p.gender === "man"
+          ? "supertonic-m1"
+          : "supertonic-f1"
+        : null
+      : localVoice(p, lang));
   if (local && installed.includes(local)) return { provider: "lokaal", voice: local, model: "", reason: `Gratis lokale stem (${whyNot})` };
   if (local) return { provider: "geen", voice: "", model: "", reason: `Lokale stem ${local} is nog niet geïnstalleerd (${whyNot})` };
   return { provider: "geen", voice: "", model: "", reason: `Geen gratis lokale stem voor deze taal en dit profiel (${whyNot})` };

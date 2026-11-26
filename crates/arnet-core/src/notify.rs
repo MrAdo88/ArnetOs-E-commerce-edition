@@ -20,7 +20,6 @@ use crate::tasks;
 use chrono::{Local, Timelike};
 use rusqlite::{params, Connection, OptionalExtension};
 use serde::Serialize;
-use std::process::Command;
 use std::time::Duration;
 
 pub const ASSISTANT: &str = "Executive Assistant";
@@ -458,16 +457,60 @@ pub fn send_whatsapp(w: &WhatsApp, text: &str) -> Result<(), String> {
     Ok(())
 }
 
+const DESKTOP_TIMEOUT: Duration = Duration::from_secs(10);
+
+#[cfg(target_os = "windows")]
+const WINDOWS_TOAST_SCRIPT: &str = r#"
+$ErrorActionPreference = 'Stop'
+[Windows.UI.Notifications.ToastNotificationManager, Windows.UI.Notifications, ContentType = WindowsRuntime] | Out-Null
+[Windows.Data.Xml.Dom.XmlDocument, Windows.Data.Xml.Dom.XmlDocument, ContentType = WindowsRuntime] | Out-Null
+$t = [System.Security.SecurityElement]::Escape($env:ARNET_NOTIFY_TITLE)
+$b = [System.Security.SecurityElement]::Escape($env:ARNET_NOTIFY_BODY)
+$xml = [Windows.Data.Xml.Dom.XmlDocument]::new()
+$xml.LoadXml("<toast><visual><binding template='ToastText02'><text id='1'>$t</text><text id='2'>$b</text></binding></visual></toast>")
+$toast = [Windows.UI.Notifications.ToastNotification]::new($xml)
+[Windows.UI.Notifications.ToastNotificationManager]::CreateToastNotifier('ARNET OS').Show($toast)
+"#;
+
 pub fn send_desktop(program: &str, title: &str, body: &str) -> Result<(), String> {
-    let status = Command::new(program)
-        .args(["--app-name=ARNET OS", "--icon=arnet-command-center", title, body])
-        .status()
+    #[cfg(test)]
+    match program {
+        TEST_DESKTOP_OK => return Ok(()),
+        TEST_DESKTOP_FAIL => return Err("Bureaubladmelding niet mogelijk".into()),
+        _ => {}
+    }
+    // B249: op Windows een echte stille toastmelding via WinRT/PowerShell (tekst alleen via
+    // omgevingsvariabelen + XML-escaping, geen scriptinjectie en harde tijdgrens via proces::output_binnen).
+    #[cfg(target_os = "windows")]
+    if program == DESKTOP_PROGRAM {
+        let mut cmd = crate::proces::stil("powershell.exe");
+        cmd.args(["-NoProfile", "-NonInteractive", "-WindowStyle", "Hidden", "-Command", WINDOWS_TOAST_SCRIPT])
+            .env("ARNET_NOTIFY_TITLE", title)
+            .env("ARNET_NOTIFY_BODY", body);
+        let out = crate::proces::output_binnen(&mut cmd, DESKTOP_TIMEOUT)
+            .map_err(|e| format!("Bureaubladmelding niet mogelijk: {e}"))?;
+        return if out.status.success() { Ok(()) } else { Err("Bureaubladmelding niet mogelijk".into()) };
+    }
+    let mut cmd = crate::proces::stil(program);
+    cmd.args(["--app-name=ARNET OS", "--icon=arnet-command-center", title, body]);
+    let out = crate::proces::output_binnen(&mut cmd, DESKTOP_TIMEOUT)
         .map_err(|e| format!("Bureaubladmelding niet mogelijk: {e}"))?;
-    if status.success() {
+    if out.status.success() {
         Ok(())
     } else {
         Err("Bureaubladmelding niet mogelijk".into())
     }
+}
+
+#[cfg(test)]
+const TEST_DESKTOP_OK: &str = "__arnet_test_desktop_ok__";
+#[cfg(test)]
+const TEST_DESKTOP_FAIL: &str = "__arnet_test_desktop_fail__";
+
+/// Platformonafhankelijk testkanaal voor bureaubladmeldingen (B249); bestaat alleen onder `#[cfg(test)]`.
+#[cfg(test)]
+pub(crate) fn test_desktop_program(ok: bool) -> String {
+    if ok { TEST_DESKTOP_OK } else { TEST_DESKTOP_FAIL }.into()
 }
 
 #[cfg(test)]
@@ -484,7 +527,7 @@ mod tests {
     }
 
     fn desktop(ok: bool) -> Channels {
-        Channels { whatsapp: None, desktop: Some(if ok { "true" } else { "false" }.into()) }
+        Channels { whatsapp: None, desktop: Some(test_desktop_program(ok)) }
     }
 
     fn spend(conn: &Connection, p: &Paths, cents: Cents) -> approvals::Approval {
@@ -634,5 +677,6 @@ mod tests {
         assert!(send_test(&p, &Channels::default()).is_err());
         let r = send_test(&p, &desktop(true)).unwrap();
         assert_eq!(r, vec![ChannelResult { channel: "bureaublad", ok: true, message: "Getoond".into() }]);
+        assert!(send_desktop("__nonexistent_arnet_notify_bin__", "ARNET OS", "Test").unwrap_err().contains("Bureaubladmelding niet mogelijk"));
     }
 }

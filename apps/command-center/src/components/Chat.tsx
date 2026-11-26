@@ -214,7 +214,7 @@ export function Chat({
   // ARIA-acties (B102): wat ARIA echt deed (lokaal in dit venster; het logboek bewaart het).
   const [fileNote, setFileNote] = useState<Record<string, string>>({});
   // `after` = het laatste bericht dat er stond toen de handeling begon (B281): daar hoort hij in het gesprek.
-  // B309: `fromAi` = geen getypte opdracht: de AI vroeg de handeling aan (de vraag staat al in het gesprek), of een
+  // B311: `fromAi` = geen getypte opdracht: de AI vroeg de handeling aan (de vraag staat al in het gesprek), of een
   // knop of plan startte hem. Dan wordt alleen de uitkomst bewaard, nooit tekst die de gebruiker niet zelf stuurde.
   // `recorded` = de berichten waarmee de handeling in het gesprek is bewaard (zolang de kaart hier staat, niet dubbel tonen).
   const [acts, setActs] = useState<{ id: number; after: number; text: string; results: AriaResult[] | null; steps?: AriaStep[]; running?: boolean; fromAi?: boolean; recorded?: number[] }[]>([]);
@@ -254,7 +254,7 @@ export function Chat({
   const queuedRef = useRef<{ text: string; voice: boolean } | null>(null);
   // Bewaakt welk gesprek actief is zodat trage poll-antwoorden geen ander gesprek overschrijven.
   const activeConvIdRef = useRef<number | null>(null);
-  // B309: een gesprek dat net is aangemaakt door een handeling te bewaren, maar nog niet in beeld staat.
+  // B311: een gesprek dat net is aangemaakt door een handeling te bewaren, maar nog niet in beeld staat.
   const createdConvRef = useRef<number | null>(null);
   activeConvIdRef.current = view?.conversation.id ?? createdConvRef.current;
   const viewReqRef = useRef(0);
@@ -343,7 +343,7 @@ export function Chat({
     };
   }, [backend, activeConvId, waitingForTeam, pending, refreshList]);
 
-  // B309: berichten waarmee een handeling in het gesprek is bewaard, staan hier al als kaart; niet dubbel tonen.
+  // B311: berichten waarmee een handeling in het gesprek is bewaard, staan hier al als kaart; niet dubbel tonen.
   // Na herladen zijn de kaarten weg en staan die berichten gewoon in het gesprek.
   const recordedIds = new Set(acts.flatMap((a) => a.recorded ?? []));
   const allMessages = view?.messages ?? [];
@@ -620,7 +620,7 @@ export function Chat({
     };
     if (spoken) metrics.mark("vraagStart");
     const req = ++viewReqRef.current;
-    // B309: een handeling die net in het gesprek wordt bewaard, eerst laten afronden (zelfde gesprek, op volgorde).
+    // B311: een handeling die net in het gesprek wordt bewaard, eerst laten afronden (zelfde gesprek, op volgorde).
     await recordChain.current;
     const convId = activeConvIdRef.current;
     try {
@@ -716,7 +716,7 @@ export function Chat({
   const sendRef = useRef(send);
   sendRef.current = send;
 
-  // B309: een afgeronde handeling (zoeken, openen, weer, bestanden) met de echte uitkomst in het gesprek
+  // B311: een afgeronde handeling (zoeken, openen, weer, bestanden) met de echte uitkomst in het gesprek
   // bewaren, zodat de AI bij een vervolgvraag weet wat ARIA deed en vond. Na elkaar, in volgorde; `send`
   // wacht hierop, zodat een vervolgvraag in hetzelfde gesprek terechtkomt.
   // Per kaart: hoeveel uitkomsten al bewaard zijn (na "Verder" komt de rest er later bij).

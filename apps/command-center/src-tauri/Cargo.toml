@@ -10,7 +10,9 @@ rust-version = "1.85"
 
 [lib]
 name = "arnet_command_center_lib"
-crate-type = ["staticlib", "cdylib", "rlib"]
+# Desktop-only (Windows/macOS/Linux): alleen rlib voorkomt ongebruikte cdylib/staticlib-links
+# én het MinGW PE32+ export-limiet (>65.535 symbolen) op Windows GNU.
+crate-type = ["rlib"]
 
 [build-dependencies]
 tauri-build = { version = "2", features = [] }

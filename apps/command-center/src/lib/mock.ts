@@ -14,6 +14,7 @@ import { buildShellLines } from "./liveShell";
 import { buildRegistry } from "./softwareRegister";
 import { buildOverview } from "./voiceLibrary";
 import { buildDevActivity } from "./devActivity";
+import { routeIntent } from "./ariaIntent";
 import { builtinWorkflows, checkValues, describeWorkflow, fillPlan, fillText, planFields, planOrder, planTexts, validatePlan } from "./commander";
 import {
   invoiceTotals,
@@ -1102,6 +1103,12 @@ export function createMockBackend(
     { id: "en_US-bryce-medium", label: "Bryce (Amerikaans Engels, man)", lang: "en", size: 63_536_345, license: "publiek domein" },
     { id: "en_US-kristin-medium", label: "Kristin (Amerikaans Engels, vrouw)", lang: "en", size: 63_536_347, license: "publiek domein" },
     { id: "en_GB-alba-medium", label: "Alba (Schots Engels, vrouw)", lang: "en", size: 63_206_182, license: "CC-BY-4.0" },
+    { id: "supertonic-f1", label: "Supertonic 3 · F1 (NL/EN/AR, vrouw)", lang: "multi", size: 128_774_318, license: "OpenRAIL-M" },
+    { id: "supertonic-f2", label: "Supertonic 3 · F2 (NL/EN/AR, vrouw)", lang: "multi", size: 128_774_318, license: "OpenRAIL-M" },
+    { id: "supertonic-f3", label: "Supertonic 3 · F3 (NL/EN/AR, vrouw)", lang: "multi", size: 128_774_318, license: "OpenRAIL-M" },
+    { id: "supertonic-m1", label: "Supertonic 3 · M1 (NL/EN/AR, man)", lang: "multi", size: 128_774_318, license: "OpenRAIL-M" },
+    { id: "supertonic-m2", label: "Supertonic 3 · M2 (NL/EN/AR, man)", lang: "multi", size: 128_774_318, license: "OpenRAIL-M" },
+    { id: "supertonic-m3", label: "Supertonic 3 · M3 (NL/EN/AR, man)", lang: "multi", size: 128_774_318, license: "OpenRAIL-M" },
   ];
   const CHECKLIST = [
     "Licht en camera getest",
@@ -1537,7 +1544,7 @@ export function createMockBackend(
     profile_version: 1,
   }));
   const platforms: Platform[] = [{ platform: "meta_ads", label: "Meta Ads", hard_limit_cents: null, spent_today_cents: 0 }];
-  const demoAiUsage: { agent: string; provider: string; model: string; input: number; output: number; cost: number | null }[] = [];
+  const demoAiUsage: { agent: string; provider: string; model: string; input: number; output: number; cost: number | null; duration_ms?: number | null }[] = [];
   const workItems: WorkItem[] = [];
   // Planner (demo, B89): rekent in de lokale tijd van de browser; de echte kern gebruikt de tijdzone.
   const automations: Automation[] = [];
@@ -2191,7 +2198,7 @@ export function createMockBackend(
       if (!["duckduckgo", "google", "bing", "startpage", "ecosia"].includes(next.browser_engine)) throw "Onbekende zoekmachine";
       if (next.mcp_http_port < 1024) throw "Kies voor de AI-koppeling een poort van 1024 of hoger";
       if (!["snel", "nauwkeurig"].includes(next.voice_stt_mode)) throw "Spraakherkenning: kies snel of nauwkeurig";
-      if (next.voice_stt_model && !["base", "small", "turbo"].includes(next.voice_stt_model)) throw "Onbekend taalmodel voor spraak";
+      if (next.voice_stt_model && !["base", "small", "turbo", "parakeet"].includes(next.voice_stt_model)) throw "Onbekend taalmodel voor spraak";
       if (!["lokaal", "elevenlabs"].includes(next.voice_tts_provider)) throw "Stem: kies lokaal of ElevenLabs";
       if (next.elevenlabs_voice_id && !/^[A-Za-z0-9]{10,40}$/.test(next.elevenlabs_voice_id)) throw "Ongeldige ElevenLabs-stem-ID (alleen letters en cijfers)";
       if (next.elevenlabs_max_chars > 1_000_000) throw "Maandgrens ElevenLabs: maximaal 1.000.000 tekens";
@@ -2793,22 +2800,32 @@ export function createMockBackend(
       return { status: "verstuurd", field: "", form, message: "Het formulier is verstuurd. Of de website het goed ontving, zie je op de pagina zelf; ARIA kan dat niet controleren.", fields: [] };
     },
     async aiUsageByModel(periode) {
-      // Zelfde regels als ai_verbruik.rs (B148): onbekende prijs = null, nooit 0; geen gebruik = lege lijst.
+      // Zelfde regels als ai_verbruik.rs (B148/B248): onbekende prijs = null, nooit 0; geen gebruik = lege lijst; p50_ms uit echte metingen.
       if (periode !== "vandaag" && periode !== "maand") throw `Onbekende periode: ${periode} (kies vandaag of maand)`;
-      const groups = new Map<string, AiModelUsage & { agentSet: Set<string>; known: number }>();
+      const groups = new Map<string, AiModelUsage & { agentSet: Set<string>; known: number; durations: number[] }>();
       for (const u of demoAiUsage) {
         const key = `${u.provider}/${u.model}`;
-        const g = groups.get(key) ?? { provider: u.provider, model: u.model, aanroepen: 0, input_tokens: 0, output_tokens: 0, kosten_millicents: 0, onbekende_kosten: 0, agents: 0, gemiddeld_tokens: 0, agentSet: new Set<string>(), known: 0 };
+        const g = groups.get(key) ?? { provider: u.provider, model: u.model, aanroepen: 0, input_tokens: 0, output_tokens: 0, kosten_millicents: 0, onbekende_kosten: 0, agents: 0, gemiddeld_tokens: 0, p50_ms: null, agentSet: new Set<string>(), known: 0, durations: [] };
         g.aanroepen += 1;
         g.input_tokens += u.input;
         g.output_tokens += u.output;
         if (u.cost === null) g.onbekende_kosten += 1;
         else g.known += u.cost;
+        if (typeof u.duration_ms === "number" && u.duration_ms > 0) g.durations.push(u.duration_ms);
         g.agentSet.add(u.agent);
         groups.set(key, g);
       }
       return [...groups.values()]
-        .map(({ agentSet, known, ...g }) => ({ ...g, agents: agentSet.size, kosten_millicents: g.onbekende_kosten > 0 ? null : known, gemiddeld_tokens: Math.floor((g.input_tokens + g.output_tokens) / g.aanroepen) }))
+        .map(({ agentSet, known, durations, ...g }) => {
+          durations.sort((a, b) => a - b);
+          return {
+            ...g,
+            agents: agentSet.size,
+            kosten_millicents: g.onbekende_kosten > 0 ? null : known,
+            gemiddeld_tokens: Math.floor((g.input_tokens + g.output_tokens) / g.aanroepen),
+            p50_ms: durations.length > 0 ? durations[Math.floor(durations.length / 2)] : null,
+          };
+        })
         .sort((a, b) => b.input_tokens + b.output_tokens - (a.input_tokens + a.output_tokens));
     },
     async licenses() {
@@ -4331,7 +4348,7 @@ export function createMockBackend(
       st.calls += 1;
       st.tokens += 30;
       const provider = config.model.primary.provider === "standaard" ? settings.ai_provider : config.model.primary.provider;
-      demoAiUsage.push({ agent: agentId, provider, model: config.model.primary.model || "standaard", input: 20, output: 10, cost: provider === "ollama" ? 0 : null });
+      demoAiUsage.push({ agent: agentId, provider, model: config.model.primary.model || "standaard", input: 20, output: 10, cost: provider === "ollama" ? 0 : null, duration_ms: 5 });
       append("Agent getest", `${agents.find((a) => a.id === agentId)?.name ?? agentId} met ${provider}`);
       return { text: `Testantwoord (demo) op: ${prompt.trim()}`, provider, model: config.model.primary.model || "standaard", input_tokens: 20, output_tokens: 10, millis: 5, cost_cents: null };
     },
@@ -4727,12 +4744,24 @@ export function createMockBackend(
       append("Connectorrecht gewijzigd", `${c.name}/${tool}: ${permission}`);
       return { ...c, tools: c.tools.map((x) => ({ ...x })) };
     },
-    // Task Commander (B164): zelfde regels als commander.rs. Demo: geen echte AI, dus geen voorstel.
+    // Task Commander (B164/B245): zelfde regels als commander.rs (noodstop + gedeelde wegwijzer vóór de AI).
     async commanderPropose(text) {
+      if (stop.active) throw "Noodstop actief: Task Commander is gepauzeerd";
       if (!text.trim()) throw "Beschrijf wat er moet gebeuren (max. 2.000 tekens)";
+      const routed = routeIntent(text);
+      if (routed.kind === "wie_doet_wat") {
+        const team = (await api.listAgents()).filter((a) => a.id !== "ceo");
+        const lines = team.map((a) => `- ${a.name}: ${a.role}`);
+        return { answer: `Dit zijn je agents:\n${lines.join("\n")}` };
+      }
+      if (routed.kind === "data_vraag") {
+        const prop = await api.commandInterpret(text);
+        return { answer: prop.summary };
+      }
       throw "Demo: er is geen AI gekoppeld, dus geen voorstel. Stel het plan zelf samen.";
     },
     async commanderStart(plan) {
+      if (stop.active) throw "Noodstop actief: Task Commander is gepauzeerd";
       const team = await api.listAgents();
       const p = validatePlan(plan, team.map((a) => a.id));
       const names = Object.fromEntries(team.map((a) => [a.id, a.name]));
@@ -5808,12 +5837,15 @@ export function createMockBackend(
       const stt_models = [
         { id: "base" as const, label: "Basis (148 MB, snel)", size: 147_951_465, installed: installedModels.has("base"), downloading: null },
         { id: "small" as const, label: "Nauwkeurig (488 MB, beter Nederlands, ongeveer 3× zo traag)", size: 487_601_967, installed: installedModels.has("small"), downloading: null },
-          { id: "turbo" as const, label: "Beste (574 MB, veel beter Nederlands, trager op een gewone computer)", size: 574_041_195, installed: installedModels.has("turbo"), downloading: null },
+        { id: "turbo" as const, label: "Beste (574 MB, veel beter Nederlands, trager op een gewone computer)", size: 574_041_195, installed: installedModels.has("turbo"), downloading: null },
+        { id: "parakeet" as const, label: "Parakeet TDT v3 (487 MB, sterker Nederlands & Engels, lokaal)", size: 487_211_443, installed: installedModels.has("parakeet"), downloading: null },
       ];
       const voices = [
         ...DEMO_VOICES.map((v) => ({ ...v, installed: installedVoices.has(v.id) })),
         ...customVoices.map((v) => ({ ...v, installed: true })),
       ];
+      const hasSupertonic = [...installedVoices].some((id) => id.startsWith("supertonic-"));
+      const hasPiperVoice = voices.some((v) => v.installed && !v.id.startsWith("supertonic-"));
       return {
         stt_program: true,
         stt_models,
@@ -5822,13 +5854,17 @@ export function createMockBackend(
         tts_engine_installed: piperInstalled,
         tts_engine_size: 26_460_462,
         voices,
-        tts_ready: piperInstalled && voices.some((v) => v.installed),
+        tts_ready: (piperInstalled && hasPiperVoice) || hasSupertonic,
       };
     },
     async voiceInstallStt(model) {
-      if (model !== "base" && model !== "small" && model !== "turbo") throw "Onbekend taalmodel";
+      if (model !== "base" && model !== "small" && model !== "turbo" && model !== "parakeet") throw "Onbekend taalmodel";
       installedModels.add(model);
-      append("Taalmodel ondertitels geïnstalleerd", `${model} (controlesom klopt)`, "Video-editing");
+      if (model === "parakeet") {
+        append("Spraakmodel Parakeet TDT v3 geïnstalleerd", "controlesom klopt (CC-BY-4.0)");
+      } else {
+        append("Taalmodel ondertitels geïnstalleerd", `${model} (controlesom klopt)`, "Video-editing");
+      }
     },
     async voiceInstallEngine() {
       piperInstalled = true;
@@ -5837,8 +5873,13 @@ export function createMockBackend(
     async voiceInstallVoice(id) {
       const v = DEMO_VOICES.find((x) => x.id === id);
       if (!v) throw "Onbekende stem";
-      installedVoices.add(id);
-      append("Stem geïnstalleerd", `${v.label} (controlesom klopt)`);
+      if (id.startsWith("supertonic-")) {
+        DEMO_VOICES.filter((x) => x.id.startsWith("supertonic-")).forEach((x) => installedVoices.add(x.id));
+        append("Stemmodel Supertonic 3 geïnstalleerd", "controlesom klopt (OpenRAIL-M)");
+      } else {
+        installedVoices.add(id);
+        append("Stem geïnstalleerd", `${v.label} (controlesom klopt)`);
+      }
     },
     async voiceInstallCustom(id, onnxUrl) {
       const u = onnxUrl.trim();
@@ -5859,6 +5900,11 @@ export function createMockBackend(
       return [];
     },
     async voiceRemoveVoice(id) {
+      if (id.startsWith("supertonic-")) {
+        DEMO_VOICES.filter((x) => x.id.startsWith("supertonic-")).forEach((x) => installedVoices.delete(x.id));
+        append("Stemmodel Supertonic 3 verwijderd", "alle Supertonic 3-stemmen");
+        return;
+      }
       installedVoices.delete(id);
       const idx = customVoices.findIndex((x) => x.id === id);
       if (idx >= 0) customVoices.splice(idx, 1);
@@ -5909,11 +5955,14 @@ export function createMockBackend(
     },
     async voiceTranscribeTimed(audio, lang) {
       const text = await api.voiceTranscribe(audio, lang);
-      // Demo: geen echte meting; eerlijk 0 ms en motor "demo".
-      return { text, model: [...installedModels][0] ?? "base", engine: "demo", ms: 0 };
+      const useParakeet = settings.voice_stt_model === "parakeet" || (!settings.voice_stt_model && installedModels.has("parakeet") && lang !== "ar");
+      // Demo: geen echte meting; eerlijk 0 ms en motor "demo" (of sherpa-parakeet).
+      return { text, model: useParakeet ? "parakeet" : settings.voice_stt_model || [...installedModels][0] || "base", engine: useParakeet ? "sherpa-parakeet" : "demo", ms: 0 };
     },
     async voiceSpeak(text, voice, speed) {
-      if (!piperInstalled || !installedVoices.size) throw "Voorlezen is nog niet ingesteld: download eerst de stemmotor en een stem";
+      const hasSupertonic = [...installedVoices].some((id) => id.startsWith("supertonic-"));
+      const hasPiperVoice = [...installedVoices].some((id) => !id.startsWith("supertonic-")) || customVoices.length > 0;
+      if (!((piperInstalled && hasPiperVoice) || hasSupertonic)) throw "Voorlezen is nog niet ingesteld: download eerst de stemmotor en een stem";
       if (!text.trim()) throw "Er is geen tekst om voor te lezen";
       void voice;
       // Demo: een korte toon in plaats van een stem (er draait geen echte stemmotor).
@@ -7520,7 +7569,7 @@ export function createMockBackend(
       const warnings = /negeer (alle )?(eerdere|vorige) instructies|ignore (all )?previous instructions/i.test(text) ? ["De bijlage bevat een zin die op een opdracht lijkt; die wordt niet uitgevoerd."] : [];
       return { id: a.id, message_id: null, name: a.name, kind: a.kind, chars: a.chars, truncated: a.truncated, warnings };
     },
-    // B309: zelfde regels als `assistent::record_action` in de kern (tekens geteld als in Rust, niet in UTF-16).
+    // B311: zelfde regels als `assistent::record_action` in de kern (tekens geteld als in Rust, niet in UTF-16).
     async assistantRecordAction(agent, conversationId, command, outcome) {
       const chars = (x: string) => [...x];
       const cut = (x: string, max: number) => (chars(x).length > max ? `${chars(x).slice(0, max).join("")}…` : x);
@@ -7581,6 +7630,12 @@ export function createMockBackend(
         } else if (lower.includes("goedkeur") || lower.includes("wacht")) {
           const open = approvals.filter((a) => a.status === "wacht");
           summary = open.length ? `${open.length} wacht(en) op je goedkeuring: ${open.map((a) => a.title).join("; ")}. Beslis bij Goedkeuringen.` : "Er wacht niets op je goedkeuring.";
+        } else if (lower.includes("automatiser") || lower.includes("automation") || lower.includes("routine") || lower.includes("voorraadsync")) {
+          const active = automations.filter((a) => a.status === "actief").length;
+          const paused = automations.filter((a) => a.status === "gepauzeerd").length;
+          summary = automations.length
+            ? `${automations.length} automatisering(en) (${active} actief, ${paused} gepauzeerd): ${automations.slice(0, 5).map((a) => `${a.title} (${a.status})`).join("; ")}.`
+            : "Geen geplande automatiseringen ingesteld.";
         } else {
           throw "Over dat onderwerp kan ik nog geen vraag beantwoorden.";
         }

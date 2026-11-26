@@ -163,8 +163,19 @@ const WIE_DOET_WAT: [&str; 18] = [
     "who does what", "who is responsible", "who's responsible", "which agent does", "who is on my team", "who's on my team", "what do my agents do",
 ];
 
+const STRATEGY_OR_HOWTO: [&str; 16] = [
+    "hoe krijg", "hoe kan", "hoe moet", "hoe maak", "hoe verhoog", "hoe verbeter", "hoe bouw",
+    "how do i", "how can i", "how to ", "how should", "how do we",
+    "tips voor", "ideeen voor", "ideeën voor", "advies over",
+];
+const FILE_SEARCH_PREFIX: [&str; 7] = ["waar is ", "waar staat ", "zoek ", "vind ", "find ", "search ", "open "];
+const COMPOUND_COMMAND: [&str; 10] = [
+    " en maak ", " en stuur ", " en verstuur ", " en schrijf ", " en zet ",
+    " and create ", " and send ", " and make ", " and write ", " and set ",
+];
+
 pub fn route(text: &str) -> Route {
-    let t = text.to_lowercase();
+    let t = text.trim().to_lowercase();
     if WIE_DOET_WAT.iter().any(|p| t.contains(p)) {
         return Route::WieDoetWat;
     }
@@ -192,6 +203,12 @@ pub fn route(text: &str) -> Route {
     if shop && linked && (text.trim_end().ends_with('?') || t.starts_with("is ") || t.starts_with("zijn ") || t.starts_with("are ")) {
         return Route::WinkelStatus;
     }
+    if STRATEGY_OR_HOWTO.iter().any(|p| t.contains(p))
+        || FILE_SEARCH_PREFIX.iter().any(|p| t.starts_with(p))
+        || COMPOUND_COMMAND.iter().any(|p| t.contains(p))
+    {
+        return Route::Overig;
+    }
     let words: Vec<&str> = t.split(|c: char| !c.is_alphanumeric()).filter(|w| !w.is_empty()).collect();
     // Alleen echte vragen (geen opdrachten als "maak een factuur"): vraagwoord vooraan of een vraagteken.
     let question = text.trim_end().ends_with('?')
@@ -216,6 +233,8 @@ pub fn route(text: &str) -> Route {
         "taken"
     } else if has(&["logboek"]) {
         "logboek"
+    } else if has(&["automatiser", "automation", "routine", "voorraadsync"]) {
+        "automatiseringen"
     } else {
         return Route::Overig;
     };
@@ -261,6 +280,10 @@ mod tests {
         assert_eq!(route("Wat staat er vandaag in het logboek?"), DataVraag { onderwerp: "logboek", periode: "vandaag" });
         assert_eq!(route("How were sales this month?"), DataVraag { onderwerp: "verkoop", periode: "maand" });
         assert_eq!(route("Hoeveel goedkeuringen wachten er?"), DataVraag { onderwerp: "goedkeuringen", periode: "week" });
+        assert_eq!(route("Welke automatiseringen lopen er?"), DataVraag { onderwerp: "automatiseringen", periode: "week" });
+        assert_eq!(route("Staan mijn automatische routines aan?"), DataVraag { onderwerp: "automatiseringen", periode: "week" });
+        assert_eq!(route("Hoe staat de voorraadsync ervoor?"), DataVraag { onderwerp: "automatiseringen", periode: "week" });
+        assert_eq!(route("Which automations are running?"), DataVraag { onderwerp: "automatiseringen", periode: "week" });
         // B245: statusvragen uit de klantsimulatie
         assert_eq!(route("Wat wacht op mij?"), DataVraag { onderwerp: "goedkeuringen", periode: "week" });
         assert_eq!(route("Welke taken lopen nog?"), DataVraag { onderwerp: "taken", periode: "week" });
@@ -276,8 +299,21 @@ mod tests {
         assert_eq!(route("hoe koppel ik mijn WooCommerce winkel"), KoppelHulp { kanaal: "woocommerce" });
         assert_eq!(route("How do I connect bol.com?"), KoppelHulp { kanaal: "bol" });
         assert_eq!(route("Hoe koppel ik Gmail?"), Overig);
-        // Opdrachten en gewone gesprekken gaan zoals voorheen naar de AI
-        for t in ["Maak een factuur voor Jansen van 50 euro", "Schrijf een post over de zomeractie", "Wat is het weer in Utrecht?", "Hoi", "Ja", "Verkoop meer!"] {
+        // Opdrachten, strategievragen, bestandszoekopdrachten en gewone gesprekken gaan zoals voorheen naar de AI
+        for t in [
+            "Maak een factuur voor Jansen van 50 euro",
+            "Maak een automatisering voor elke ochtend",
+            "Hoe maak ik een automatisering?",
+            "Schrijf een post over de zomeractie",
+            "Wat is het weer in Utrecht?",
+            "Hoi",
+            "Ja",
+            "Verkoop meer!",
+            "Hoe krijg ik meer verkoop?",
+            "How can I increase sales of my best-selling product?",
+            "Hoe staan de facturen en maak een concept",
+            "Waar is de factuur van Jansen?",
+        ] {
             assert_eq!(route(t), Overig, "{t}");
         }
     }

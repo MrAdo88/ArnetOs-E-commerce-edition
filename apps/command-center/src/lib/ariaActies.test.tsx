@@ -996,6 +996,22 @@ describe("ARIA-acties (B102)", () => {
     expect(missing[0].message).toContain("Er is niets geopend");
   });
 
+  it("B298: gedeelde wegwijzer — kernvragen gaan nooit naar lokale ARIA-acties", async () => {
+    const t = await targets();
+    const p = (x: string) => parseAriaCommand(x, PAGES_ALL, t);
+    for (const q of [
+      "Wie doet wat in mijn team?",
+      "Hoe ging de verkoop deze week?",
+      "Welke facturen zijn te laat?",
+      "Wat staat er vandaag in het logboek?",
+      "Hoeveel goedkeuringen wachten er?",
+    ]) {
+      expect(p(q), q).toBeNull();
+    }
+    // Bestandszoekopdrachten blijven wel werken als ARIA-actie.
+    expect(p("Waar is de factuur van Jansen?")).toEqual([{ type: "search", query: "factuur jansen" }]);
+  });
+
   it("B277: hardware-detectie, bestanden aanmaken, vrije URL's en ArnetOS broncode via ARIA", async () => {
     const backend = createMockBackend();
     const s = await backend.getSettings();
@@ -1145,5 +1161,71 @@ describe("ARIA-acties (B102)", () => {
     expect(bmListRes[0].links?.length).toBeGreaterThan(0);
     const bmCtx = contextFrom(bmListRes);
     expect(parseAriaCommand("open link 1", PAGES_ALL, t, bmCtx)?.[0]).toMatchObject({ type: "followLink", index: 0 });
+  });
+
+  it("B251: automatische routines en geplande automatiseringen pauzeren/hervatten altijd met bevestiging", async () => {
+    const backend = createMockBackend();
+    const t = await backend.ariaTargets();
+    const p = (text: string) => parseAriaCommand(text, PAGES_ALL, t);
+    const d = deps(backend);
+
+    // Vragen over automatiseringen/routines blijven bij de gedeelde wegwijzer (niet gekaapt).
+    expect(p("Welke automatiseringen lopen er?")).toBeNull();
+    expect(p("Staan mijn automatische routines aan?")).toBeNull();
+
+    // 1. Automatische bedrijfsroutines pauzeren en hervatten (eerst bevestigen, nooit stil uitvoeren).
+    expect(p("pauzeer automatische routines")).toEqual([{ type: "businessPause", paused: true }]);
+    expect(p("resume routines")).toEqual([{ type: "businessPause", paused: false }]);
+    const [pauseAsk] = await runAriaSteps(p("pauzeer automatische routines")!, d);
+    expect(pauseAsk.outcome).toBe("onbekend");
+    expect(pauseAsk.confirm).toEqual({ kind: "businessPause", paused: true });
+    expect((await backend.businessOverview()).paused).toBe(false);
+    const pauseDone = await confirmAction(backend, pauseAsk.confirm!);
+    expect(pauseDone.ok).toBe(true);
+    expect((await backend.businessOverview()).paused).toBe(true);
+
+    const [resumeAsk] = await runAriaSteps(p("hervat automatische routines")!, d);
+    const resumeDone = await confirmAction(backend, resumeAsk.confirm!);
+    expect(resumeDone.ok).toBe(true);
+    expect((await backend.businessOverview()).paused).toBe(false);
+
+    // 2. Specifieke geplande automatisering pauzeren/hervatten (eerlijk bij niet-gevonden en bij ambiguïteit).
+    const [missing] = await runAriaSteps(p("pauzeer automatisering Onbekend")!, d);
+    expect(missing.outcome).toBe("mislukt");
+
+    const a1 = await backend.automationCreate({
+      title: "Ochtendbriefing",
+      instruction: "Geef een kort overzicht",
+      agent_id: "ceo",
+      schedule: { kind: "dagelijks", time: "08:00", days: [], day_of_month: 1, date: "" },
+      timezone: "Europe/Amsterdam",
+      catch_up: "overslaan",
+      max_cost_cents: 5,
+    });
+    const [autoAsk] = await runAriaSteps(p("pauzeer automatisering Ochtendbriefing")!, d);
+    expect(autoAsk.outcome).toBe("onbekend");
+    expect(autoAsk.confirm).toEqual({ kind: "automationToggle", id: a1.id, title: "Ochtendbriefing", status: "gepauzeerd" });
+    const autoDone = await confirmAction(backend, autoAsk.confirm!);
+    expect(autoDone.ok).toBe(true);
+    expect((await backend.automationsList()).find((x) => x.id === a1.id)?.status).toBe("gepauzeerd");
+
+    const [autoResAsk] = await runAriaSteps(p("resume automation Ochtendbriefing")!, d);
+    const autoResDone = await confirmAction(backend, autoResAsk.confirm!);
+    expect(autoResDone.ok).toBe(true);
+    expect((await backend.automationsList()).find((x) => x.id === a1.id)?.status).toBe("actief");
+
+    // Dubbelzinnige deelnaam: ARIA gokt nooit.
+    await backend.automationCreate({
+      title: "Ochtendbriefing verkoop",
+      instruction: "Geef een verkoopoverzicht",
+      agent_id: "ceo",
+      schedule: { kind: "dagelijks", time: "08:30", days: [], day_of_month: 1, date: "" },
+      timezone: "Europe/Amsterdam",
+      catch_up: "overslaan",
+      max_cost_cents: 5,
+    });
+    const [ambig] = await runAriaSteps(p("pauzeer automatisering briefing")!, d);
+    expect(ambig.outcome).toBe("geblokkeerd");
+    expect(ambig.confirm).toBeUndefined();
   });
 });
