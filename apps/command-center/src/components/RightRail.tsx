@@ -199,11 +199,29 @@ function AccessRequests({ approvals, onDecided }: { approvals: Approval[]; onDec
 
 /** Hoeveel goedkeuringen de melding in de balk tegelijk toont; de rest staat op de pagina Goedkeuringen. */
 const WAIT_SHOWN = 3;
+const HIDDEN_KEY = "arnet.rail.verborgen";
+
+/**
+ * B307: meldingen die de gebruiker in de rechterkolom heeft gesloten (alleen in deze app op deze computer).
+ * Sluiten beslist niets: een goedkeuring blijft open op de pagina Goedkeuringen, stilstaand werk blijft bij
+ * Opdrachten. De sleutel bevat het tijdstip van de laatste wijziging, zodat dezelfde opdracht weer verschijnt
+ * als die later opnieuw op jou wacht.
+ */
+function hiddenKeys(): string[] {
+  try {
+    return JSON.parse(localStorage.getItem(HIDDEN_KEY) ?? "[]") as string[];
+  } catch {
+    return [];
+  }
+}
+const approvalKey = (a: Approval) => `a${a.id}`;
+const workKey = (w: WorkItem) => `w${w.id}@${w.updated_at}`;
 
 /**
  * "Wacht op jou" (B296): een melding boven in de rechterkolom zodra een agent een goedkeuring vraagt of werk
  * stilstaat tot de gebruiker zelf iets doet. Kiezen kan hier meteen (zelfde regels als de pagina Goedkeuringen:
- * de kern bewaakt de limieten). De melding verdwijnt vanzelf zodra er niets meer openstaat.
+ * de kern bewaakt de limieten). De melding verdwijnt vanzelf zodra er niets meer openstaat, en elke melding
+ * kan de gebruiker zelf sluiten (B307); dan verschijnt alleen nog wat daarna nieuw op hem wacht.
  * Toestemming voor de computer staat in het eigen kaartje erboven (B264) en wordt hier niet herhaald.
  */
 function WaitingForYou({ approvals, onDecided }: { approvals: Approval[]; onDecided: () => void }) {
@@ -211,8 +229,20 @@ function WaitingForYou({ approvals, onDecided }: { approvals: Approval[]; onDeci
   const todo = usePolled(useCallback(() => backend.workNeedsUser(), [backend]), 5000);
   const [busy, setBusy] = useState<number | null>(null);
   const [note, setNote] = useState<{ ok: boolean; text: string } | null>(null);
-  const asks = approvals.filter((a) => a.status === "wacht" && !isComputerRequest(a));
-  const acts = todo.data ?? [];
+  const [hidden, setHidden] = useState<string[]>(hiddenKeys);
+  const hide = (keys: string[]) => {
+    const next = [...new Set([...hidden, ...keys])].slice(-200);
+    setHidden(next);
+    try {
+      localStorage.setItem(HIDDEN_KEY, JSON.stringify(next));
+    } catch {
+      /* geen opslag: dan verdwijnt de melding alleen tot de app opnieuw start */
+    }
+  };
+  const allAsks = approvals.filter((a) => a.status === "wacht" && !isComputerRequest(a));
+  // Alleen wat de gebruiker nog niet gesloten heeft; de teller en de pagina Goedkeuringen tellen alles.
+  const asks = allAsks.filter((a) => !hidden.includes(approvalKey(a)));
+  const acts = (todo.data ?? []).filter((w) => !hidden.includes(workKey(w)));
   const open = asks.length + acts.length;
   const decide = async (a: Approval, approve: boolean) => {
     setBusy(a.id);
@@ -240,11 +270,17 @@ function WaitingForYou({ approvals, onDecided }: { approvals: Approval[]; onDeci
       {open > 0 && (
         <p className="rail-wait-head" aria-live="polite">
           <Bell size={15} aria-hidden /> <b>Wacht op jou ({open})</b>
+          <button className="cw-more" onClick={() => hide([...asks.map(approvalKey), ...acts.map(workKey)])} title="Sluit deze meldingen. Er verandert niets: alles blijft bij Goedkeuringen en Opdrachten.">
+            Alles verbergen
+          </button>
         </p>
       )}
       {asks.length > 0 && stop?.active && <p className="muted small-text">De noodstop staat aan: wat je nu goedkeurt, wordt pas uitgevoerd als je de agents hervat.</p>}
       {asks.slice(0, WAIT_SHOWN).map((a) => (
         <div key={a.id} className="access-ask">
+          <button className="rail-wait-x" onClick={() => hide([approvalKey(a)])} aria-label={`Melding sluiten: ${a.title}`} title="Sluiten. De goedkeuring blijft open bij Goedkeuringen.">
+            <X size={14} aria-hidden />
+          </button>
           <p>
             <b>{a.agent_name} vraagt je goedkeuring</b> {a.demo && <span className="badge demo">Voorbeeld (demo)</span>}
           </p>
@@ -273,6 +309,9 @@ function WaitingForYou({ approvals, onDecided }: { approvals: Approval[]; onDeci
       )}
       {acts.map((w) => (
         <div key={`w${w.id}`} className="access-ask">
+          <button className="rail-wait-x" onClick={() => hide([workKey(w)])} aria-label={`Melding sluiten: ${w.title}`} title="Sluiten. De opdracht blijft bij Opdrachten.">
+            <X size={14} aria-hidden />
+          </button>
           <p>
             <b>Jij moet iets doen voor {w.agent_name}</b>
           </p>

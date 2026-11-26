@@ -94,7 +94,7 @@ fn rows(conn: &Connection) -> Result<HashMap<String, Vec<Row>>, String> {
             out.entry(key(&i.sku)).or_default().push(Row { platform: "woo", id: i.id.clone(), name: i.name.clone(), stock });
         }
     }
-    // B307: Amazon alleen bij eigen verzending (FBA-voorraad beheert Amazon).
+    // B310: Amazon alleen bij eigen verzending (FBA-voorraad beheert Amazon).
     for i in crate::amazon::items(conn)? {
         if let (false, Some(stock)) = (i.fba, i.quantity) {
             out.entry(key(&i.sku)).or_default().push(Row { platform: "amazon", id: i.sku.clone(), name: format!("{} (Amazon)", if i.name.is_empty() { &i.sku } else { &i.name }), stock });
@@ -175,6 +175,9 @@ fn recently_tried(conn: &Connection, k: &str) -> Result<bool, String> {
 
 /// Zet voor elk verschil een voorraadwijziging klaar (via de gewone regels).
 pub fn run(conn: &Connection, paths: &Paths, settings: &crate::store::Settings, agent_id: &str, master: &str) -> Result<Outcome, String> {
+    if crate::store::emergency_active(paths) {
+        return Err("De noodstop staat aan: voorraad gelijk houden is gepauzeerd".into());
+    }
     let p = plan(conn, master)?;
     let mut out = Outcome { skipped: p.skipped.clone(), ..Outcome::default() };
     for d in &p.diffs {
@@ -262,7 +265,7 @@ pub fn refresh_channels(conn: &Connection, paths: &Paths, minutes: i64) -> Resul
             }
         }
     }
-    // B307: Amazon-listings (eigen verzending) voor voorraad gelijk houden.
+    // B310: Amazon-listings (eigen verzending) voor voorraad gelijk houden.
     if crate::amazon::is_configured() && due(conn, "amazon", minutes)? {
         mark(conn, "amazon")?;
         match crate::amazon::client().and_then(|a| crate::amazon::sync(conn, &a)) {
@@ -353,5 +356,15 @@ mod tests {
         mark(&conn, "bol").unwrap();
         assert!(!due(&conn, "bol", 15).unwrap());
         assert!(due(&conn, "woo", 15).unwrap(), "elke winkel apart");
+    }
+
+    #[test]
+    fn b249_noodstop_houdt_voorraadsync_tegen() {
+        let (_d, p, conn) = setup();
+        seed(&conn);
+        set_config(&conn, &p, true, "shopify").unwrap();
+        crate::store::set_emergency_stop(&p, true, "test").unwrap();
+        assert!(run(&conn, &p, &Settings::default(), "shopify", "shopify").unwrap_err().contains("noodstop"));
+        assert_eq!(crate::approvals::pending_count(&conn).unwrap(), 0);
     }
 }

@@ -81,3 +81,75 @@ export const TEST_ANDERS = [
   "Ja, maar alleen de eerste", "Misschien", "Wat bedoel je?", "Hoe gaat het met je?", "Yes but only for Instagram",
   "Wat is het weer in Utrecht", "Hoi", "Bedankt, goed gedaan", "I don't know", "Zet eerst de prijzen goed en daarna pas de foto's",
 ];
+
+/**
+ * B240/B245 (Harness 2.0, "één ingang"): gedeelde wegwijzer — zelfde regels als `crates/arnet-core/src/intentie.rs`.
+ * Gebruikt door `ariaActies.ts` (zodat lokale patronen nooit een kernvraag kapen) en de demo-backend in `mock.ts`.
+ */
+export type IntentTopic = "facturen" | "verkoop" | "goedkeuringen" | "taken" | "logboek" | "automatiseringen";
+export type IntentPeriod = "vandaag" | "week" | "maand";
+export type IntentRoute =
+  | { kind: "wie_doet_wat" }
+  | { kind: "data_vraag"; onderwerp: IntentTopic; periode: IntentPeriod }
+  | { kind: "overig" };
+
+const WIE_DOET_WAT = [
+  "wie doet wat", "wie is verantwoordelijk", "wie zijn verantwoordelijk", "welke agent doet", "welke agents doen", "wie zit er in mijn team",
+  "wie zitten er in mijn team", "wie zijn mijn agents", "wat doen mijn agents", "wie van het team doet", "wie doet er wat",
+  "who does what", "who is responsible", "who's responsible", "which agent does", "who is on my team", "who's on my team", "what do my agents do",
+];
+const STRATEGY_OR_HOWTO = [
+  "hoe krijg", "hoe kan", "hoe moet", "hoe maak", "hoe verhoog", "hoe verbeter", "hoe bouw",
+  "how do i", "how can i", "how to ", "how should", "how do we",
+  "tips voor", "ideeen voor", "ideeën voor", "advies over",
+];
+const FILE_SEARCH_PREFIX = ["waar is ", "waar staat ", "zoek ", "vind ", "find ", "search ", "open "];
+const COMPOUND_COMMAND = [
+  " en maak ", " en stuur ", " en verstuur ", " en schrijf ", " en zet ",
+  " and create ", " and send ", " and make ", " and write ", " and set ",
+];
+const QUESTION_FIRST = new Set(["hoe", "hoeveel", "wat", "welke", "wanneer", "staan", "zijn", "is", "how", "what", "which", "when", "are"]);
+const COMMAND_FIRST = new Set(["maak", "stuur", "verstuur", "schrijf", "zet", "pas", "create", "send", "write", "make", "set"]);
+
+export function routeIntent(text: string): IntentRoute {
+  const t = text.trim().toLowerCase();
+  if (WIE_DOET_WAT.some((p) => t.includes(p))) return { kind: "wie_doet_wat" };
+  if (
+    STRATEGY_OR_HOWTO.some((p) => t.includes(p)) ||
+    FILE_SEARCH_PREFIX.some((p) => t.startsWith(p)) ||
+    COMPOUND_COMMAND.some((p) => t.includes(p))
+  ) {
+    return { kind: "overig" };
+  }
+  const words = t.split(/[^\p{L}\p{N}]+/u).filter(Boolean);
+  const first = words[0] ?? "";
+  const question = text.trimEnd().endsWith("?") || QUESTION_FIRST.has(first);
+  const command = COMMAND_FIRST.has(first);
+  if (!question || command) return { kind: "overig" };
+  const has = (list: string[]) => words.some((w) => list.some((k) => w.startsWith(k)));
+  let onderwerp: IntentTopic;
+  if (has(["factu", "invoice"])) onderwerp = "facturen";
+  else if (has(["verkoop", "verkocht", "omzet", "bestelling", "sales", "revenue", "orders"])) onderwerp = "verkoop";
+  else if (has(["goedkeuring", "approval"])) onderwerp = "goedkeuringen";
+  else if (has(["taken", "taak", "tasks"])) onderwerp = "taken";
+  else if (has(["logboek"])) onderwerp = "logboek";
+  else if (has(["automatiser", "automation", "routine", "voorraadsync"])) onderwerp = "automatiseringen";
+  else return { kind: "overig" };
+  const periode: IntentPeriod = has(["vandaag", "today"]) ? "vandaag" : has(["maand", "month"]) ? "maand" : "week";
+  return { kind: "data_vraag", onderwerp, periode };
+}
+
+export const TEST_ROUTE_OVERIG = [
+  "Maak een factuur voor Jansen van 50 euro",
+  "Maak een automatisering voor elke ochtend",
+  "Hoe maak ik een automatisering?",
+  "Schrijf een post over de zomeractie",
+  "Wat is het weer in Utrecht?",
+  "Hoi",
+  "Ja",
+  "Verkoop meer!",
+  "Hoe krijg ik meer verkoop?",
+  "How can I increase sales of my best-selling product?",
+  "Hoe staan de facturen en maak een concept",
+  "Waar is de factuur van Jansen?",
+];

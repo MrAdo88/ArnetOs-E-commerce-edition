@@ -1812,8 +1812,20 @@ CREATE TABLE IF NOT EXISTS leerbank_bijdragen (
 /// is verstuurd, met welk account, en de laatste fout. Kolommen komen erbij via `add_column_once`.
 pub const SCHEMA_V74: &str = "";
 
-/// V75 (B307): Amazon-listings (momentopname) en de stand van het ophalen.
+/// B298 (Harness 2.0): kosten en duur per werkstroom (`work_items`) en gemeten reactietijd per
+/// AI-aanroep (`ai_usage.duration_ms`) voor modelkeuze op snelheid en kosten.
 pub const SCHEMA_V75: &str = "
+CREATE INDEX IF NOT EXISTS ai_usage_provider_model_id ON ai_usage (provider, model, id);
+";
+
+/// B298: echte regelomzet en valuta in `channel_sales` voor WooCommerce en bol.com (alleen wanneer
+/// het kanaal echte prijzen meelevert; NULL = onbekend, nooit €0 verzonnen).
+pub const SCHEMA_V76: &str = "
+CREATE INDEX IF NOT EXISTS channel_sales_channel_day ON channel_sales (channel, day);
+";
+
+/// V77 (B310): Amazon-listings (momentopname) en de stand van het ophalen.
+pub const SCHEMA_V77: &str = "
 CREATE TABLE IF NOT EXISTS amazon_items (
     sku          TEXT PRIMARY KEY,
     asin         TEXT NOT NULL DEFAULT '',
@@ -1833,7 +1845,7 @@ CREATE TABLE IF NOT EXISTS amazon_sync (
 ";
 
 /// Nieuwste databaseversie.
-pub const LATEST: i64 = 75;
+pub const LATEST: i64 = 77;
 
 const SCHEMA_V46: &str = "
 CREATE TABLE IF NOT EXISTS todos (
@@ -2200,7 +2212,21 @@ fn migrate_locked(conn: &Connection) -> Result<(), String> {
         conn.execute_batch(&format!("{SCHEMA_V74} PRAGMA user_version = 74;")).map_err(err)?;
     }
     if version < 75 {
+        add_column_once(conn, "work_items", "duration_ms", "INTEGER NOT NULL DEFAULT 0")?;
+        add_column_once(conn, "work_items", "input_tokens", "INTEGER NOT NULL DEFAULT 0")?;
+        add_column_once(conn, "work_items", "output_tokens", "INTEGER NOT NULL DEFAULT 0")?;
+        add_column_once(conn, "work_items", "cost_millicents", "INTEGER")?;
+        add_column_once(conn, "work_items", "unknown_cost_calls", "INTEGER NOT NULL DEFAULT 0")?;
+        add_column_once(conn, "ai_usage", "duration_ms", "INTEGER")?;
         conn.execute_batch(&format!("{SCHEMA_V75} PRAGMA user_version = 75;")).map_err(err)?;
+    }
+    if version < 76 {
+        add_column_once(conn, "channel_sales", "line_total_cents", "INTEGER")?;
+        add_column_once(conn, "channel_sales", "currency", "TEXT NOT NULL DEFAULT ''")?;
+        conn.execute_batch(&format!("{SCHEMA_V76} PRAGMA user_version = 76;")).map_err(err)?;
+    }
+    if version < 77 {
+        conn.execute_batch(&format!("{SCHEMA_V77} PRAGMA user_version = 77;")).map_err(err)?;
     }
     Ok(())
 }
@@ -2421,7 +2447,7 @@ mod tests {
         let shops: i64 = conn
             .query_row("SELECT COUNT(*) FROM sqlite_master WHERE name IN ('shopify_variants', 'routine_rules', 'business_ops', 'bol_offers', 'woo_items', 'voorraad_sync', 'kanaal_pogingen', 'channel_sales', 'amazon_items')", [], |r| r.get(0))
             .unwrap();
-        assert_eq!(shops, 9, "V57–V75: tabellen voor winkelacties, voorraad, verkopen en Amazon");
+        assert_eq!(shops, 9, "V57–V77: tabellen voor winkelacties, voorraad, verkopen en Amazon");
         // V61 (B208): het modelregister bestaat en is leeg na de upgrade.
         let providers: i64 = conn.query_row("SELECT COUNT(*) FROM ai_provider_status", [], |r| r.get(0)).unwrap();
         assert_eq!(providers, 0, "V61: modelregister");
@@ -2443,6 +2469,16 @@ mod tests {
         assert_eq!(linked, 0, "V69 (B273): Studio-opdracht onthoudt het werk uit het gesprek");
         let turns: i64 = conn.query_row("SELECT COUNT(*) FROM conversation_turns", [], |r| r.get(0)).unwrap();
         assert_eq!(turns, 0, "V70 (B274): werkstappen bij een antwoord");
+        let v75_work: i64 = conn
+            .query_row("SELECT COUNT(*) FROM pragma_table_info('work_items') WHERE name IN ('duration_ms', 'input_tokens', 'output_tokens', 'cost_millicents', 'unknown_cost_calls')", [], |r| r.get(0))
+            .unwrap();
+        let v75_usage: i64 = conn
+            .query_row("SELECT COUNT(*) FROM pragma_table_info('ai_usage') WHERE name = 'duration_ms'", [], |r| r.get(0))
+            .unwrap();
+        let v76_sales: i64 = conn
+            .query_row("SELECT COUNT(*) FROM pragma_table_info('channel_sales') WHERE name IN ('line_total_cents', 'currency')", [], |r| r.get(0))
+            .unwrap();
+        assert_eq!((v75_work, v75_usage, v76_sales), (5, 1, 2), "V75/V76 (B298): telemetrie en kanaalomzet");
         let conversations: i64 = conn.query_row("SELECT COUNT(*) FROM conversations", [], |r| r.get(0)).unwrap();
         assert_eq!(conversations, 0, "V42: gesprekken-tabel bestaat na upgrade");
         // V44 (B87): bestaande agents zijn actieve instanties van hun eigen template; niets weg.

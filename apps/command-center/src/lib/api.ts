@@ -55,6 +55,7 @@ import type {
   DesignPreview,
   SoftwareRegistry,
   CommanderPlan,
+  CommanderProposal,
   CommanderStarted,
   CommanderSkill,
   CommanderWorkflow,
@@ -610,8 +611,8 @@ export interface Backend {
   connectorDelete(id: number): Promise<void>;
   connectorRefresh(id: number): Promise<ConnectorServer>;
   connectorPermission(id: number, tool: string, permission: string): Promise<ConnectorServer>;
-  /** Task Commander (B164): plan voorstellen (AI, voert niets uit), en een goedgekeurd plan starten. */
-  commanderPropose(text: string): Promise<CommanderPlan>;
+  /** Task Commander (B164/B245): plan voorstellen (AI, voert niets uit) of direct antwoord via de gedeelde wegwijzer. */
+  commanderPropose(text: string): Promise<CommanderProposal>;
   commanderStart(plan: CommanderPlan): Promise<CommanderStarted>;
   skillsList(): Promise<CommanderSkill[]>;
   skillSave(skill: CommanderSkill): Promise<CommanderSkill>;
@@ -801,7 +802,7 @@ export interface Backend {
   wooSyncNow(): Promise<WooStatus>;
   wooItems(): Promise<WooItem[]>;
   wooChange(kind: "prijs" | "voorraad" | "status", item: string, value: string): Promise<BusinessProposed>;
-  /** Amazon (B307). */
+  /** Amazon (B310). */
   amazonStatus(): Promise<AmazonStatus>;
   amazonSyncNow(): Promise<AmazonStatus>;
   amazonItems(): Promise<AmazonItem[]>;

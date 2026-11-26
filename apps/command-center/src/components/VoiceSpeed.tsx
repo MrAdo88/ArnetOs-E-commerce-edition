@@ -12,7 +12,8 @@ type Patch = Partial<Pick<Settings, "voice_stt_mode" | "voice_stt_model" | "voic
 /** Stemprofielen (B177). "Snel cloud" kan alleen als ElevenLabs al bevestigd, met sleutel en stem. */
 const PROFILES: { id: string; label: string; uitleg: string; patch: Patch }[] = [
   { id: "lokaal", label: "Gratis lokaal", uitleg: "Snelst: base + Piper. Alles op deze computer.", patch: { voice_stt_mode: "snel", voice_stt_model: "base", voice_tts_provider: "lokaal" } },
-  { id: "gebalanceerd", label: "Gebalanceerd", uitleg: "small (beter Nederlands) + Piper. Gratis, lokaal.", patch: { voice_stt_mode: "snel", voice_stt_model: "", voice_tts_provider: "lokaal" } },
+  { id: "gebalanceerd", label: "Gebalanceerd", uitleg: "small (beter Nederlands) + lokale stem. Gratis, lokaal.", patch: { voice_stt_mode: "snel", voice_stt_model: "", voice_tts_provider: "lokaal" } },
+  { id: "sterk", label: "Sterk lokaal", uitleg: "Parakeet TDT v3 (verstaan) + Supertonic 3 / lokale stem. Gratis, lokaal.", patch: { voice_stt_mode: "snel", voice_stt_model: "parakeet", voice_tts_provider: "lokaal" } },
   { id: "cloud", label: "Snel cloud", uitleg: "Verstaan lokaal, stem via ElevenLabs (betaald, binnen je maandgrens).", patch: { voice_stt_mode: "snel", voice_stt_model: "", voice_tts_provider: "elevenlabs" } },
 ];
 
@@ -25,7 +26,7 @@ function profileOf(s: Settings): string {
 // De uitleg noemt alleen wat echt gemeten is (pc met 4 kernen, 10 Nederlandse vragen).
 
 export function VoiceSpeed({ status, onChanged }: { status: SpeechStatus; onChanged: () => void }) {
-  const { backend, settings, reloadSettings } = useApp();
+  const { backend, settings, reloadSettings, weergave, setWeergave } = useApp();
   const [busy, setBusy] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [hasKey, setHasKey] = useState<boolean | null>(null);
@@ -51,6 +52,12 @@ export function VoiceSpeed({ status, onChanged }: { status: SpeechStatus; onChan
   if (!settings) return null;
   const installed = status.stt_models.filter((m) => m.installed);
   const small = status.stt_models.find((m) => m.id === "small");
+  const parakeet = status.stt_models.find((m) => m.id === "parakeet");
+  const installedVoices = status.voices.filter((v) => v.installed);
+  const supertonicInstalled = installedVoices.some((v) => v.id.startsWith("supertonic-"));
+  const supertonicAvailable = status.voices.some((v) => v.id.startsWith("supertonic-"));
+  const supertonicVoices = installedVoices.filter((v) => v.id.startsWith("supertonic-"));
+  const otherVoices = installedVoices.filter((v) => !v.id.startsWith("supertonic-"));
   const save = async (patch: Patch) => {
     setBusy("instelling");
     setError(null);
@@ -85,8 +92,14 @@ export function VoiceSpeed({ status, onChanged }: { status: SpeechStatus; onChan
               key={p.id}
               className={`btn small${current === p.id ? " primary" : " ghost"}`}
               aria-pressed={current === p.id}
-              disabled={!!busy || (p.id === "cloud" && !elevenReady)}
-              title={p.id === "cloud" && !elevenReady ? "Stel eerst ElevenLabs hieronder in (bevestiging, sleutel en stem)" : p.uitleg}
+              disabled={!!busy || (p.id === "cloud" && !elevenReady) || (p.id === "sterk" && !parakeet?.installed)}
+              title={
+                p.id === "cloud" && !elevenReady
+                  ? "Stel eerst ElevenLabs hieronder in (bevestiging, sleutel en stem)"
+                  : p.id === "sterk" && !parakeet?.installed
+                    ? "Download eerst Parakeet TDT v3 hieronder"
+                    : p.uitleg
+              }
               onClick={() => void save(p.patch)}
             >
               {p.label}
@@ -110,11 +123,12 @@ export function VoiceSpeed({ status, onChanged }: { status: SpeechStatus; onChan
         </label>
       </fieldset>
       <label className="voice-speed-model">
-        Taalmodel
+        Taalmodel (spraakherkenning)
         <select value={settings.voice_stt_model ?? ""} disabled={!!busy} onChange={(e) => void save({ voice_stt_model: e.target.value })} aria-label="Taalmodel voor spraak">
-          <option value="">Automatisch (bij de keuze hierboven)</option>
+          <option value="">Automatisch (Parakeet v3 als geïnstalleerd, anders Whisper)</option>
           {installed.map((m) => (
             <option key={m.id} value={m.id}>
+              {m.id === "parakeet" ? "Parakeet TDT v3 · " : "Whisper · "}
               {m.label}
             </option>
           ))}
@@ -127,6 +141,25 @@ export function VoiceSpeed({ status, onChanged }: { status: SpeechStatus; onChan
           niet op een echte videokaart getest; bij Stemprestaties zie je of de videokaart echt meedeed.
         </small>
       </label>
+      {parakeet && !parakeet.installed && (
+        <p className="small-text">
+          Tip: <b>Parakeet TDT v3</b> verstaat Nederlands en Engels scherper en zet zelf leestekens (via Sherpa-ONNX, lokaal).{" "}
+          <button
+            className="btn ghost small"
+            disabled={!!busy}
+            onClick={() => {
+              setBusy("parakeet");
+              void trackDownload("stt-parakeet", "Spraakherkenning Parakeet TDT v3", "voice", () => backend.voiceInstallStt("parakeet"))
+                .then(onChanged)
+                .catch((e) => setError(errorText(e)))
+                .finally(() => setBusy(null));
+            }}
+          >
+            <Download size={14} aria-hidden /> {busy === "parakeet" ? "Bezig…" : "Parakeet TDT v3 downloaden (487 MB)"}
+          </button>
+          {busy === "parakeet" && <VoiceDownloadBar />}
+        </p>
+      )}
       {mode === "snel" && small && !small.installed && status.stt_program && (
         <p className="small-text">
           Tip: <b>small</b> verstaat Nederlands beter dan base en is met "Snel" nog steeds vlot.{" "}
@@ -149,10 +182,58 @@ export function VoiceSpeed({ status, onChanged }: { status: SpeechStatus; onChan
       <fieldset>
         <legend>Stem</legend>
         <label>
-          <input type="radio" name="tts" checked={settings.voice_tts_provider !== "elevenlabs"} disabled={!!busy} onChange={() => void save({ voice_tts_provider: "lokaal" })} /> <b>Lokaal</b> (Piper of
+          <input type="radio" name="tts" checked={settings.voice_tts_provider !== "elevenlabs"} disabled={!!busy} onChange={() => void save({ voice_tts_provider: "lokaal" })} /> <b>Lokaal</b> (Supertonic 3, Piper of
           Mac-stem, gratis)
-          <small>Gemeten: een zin in 0,1 s zodra de stem geladen is.</small>
+          <small>Kies hieronder welke lokale stem ARIA standaard gebruikt. Supertonic 3 klinkt natuurlijker en spreekt NL, EN en AR; Piper is het snelst op lichte laptops.</small>
         </label>
+        <label className="voice-speed-model">
+          Lokale stem (keuzelijst)
+          <select
+            aria-label="Lokale stem kiezen"
+            value={weergave.voice_id}
+            disabled={!!busy || !installedVoices.length}
+            onChange={(e) => setWeergave({ voice_id: e.target.value })}
+          >
+            <option value="">Automatisch (op basis van de taal)</option>
+            {supertonicVoices.length > 0 && (
+              <optgroup label="Supertonic 3 (NL / EN / AR)">
+                {supertonicVoices.map((v) => (
+                  <option key={v.id} value={v.id}>
+                    {v.label}
+                  </option>
+                ))}
+              </optgroup>
+            )}
+            {otherVoices.length > 0 && (
+              <optgroup label={status.tts_engine === "macos" ? "macOS-stemmen" : "Piper-stemmen"}>
+                {otherVoices.map((v) => (
+                  <option key={v.id} value={v.id}>
+                    {v.label}
+                  </option>
+                ))}
+              </optgroup>
+            )}
+          </select>
+        </label>
+        {supertonicAvailable && !supertonicInstalled && (
+          <p className="small-text">
+            Tip: <b>Supertonic 3</b> geeft 6 natuurlijkere lokale stemmen (vrouw en man) in Nederlands, Engels én Arabisch (één pakket van 129 MB).{" "}
+            <button
+              className="btn ghost small"
+              disabled={!!busy}
+              onClick={() => {
+                setBusy("supertonic");
+                void trackDownload("stem-supertonic-3", "Stemmodel Supertonic 3", "voice", () => backend.voiceInstallVoice("supertonic-f1"))
+                  .then(onChanged)
+                  .catch((e) => setError(errorText(e)))
+                  .finally(() => setBusy(null));
+              }}
+            >
+              <Download size={14} aria-hidden /> {busy === "supertonic" ? "Bezig…" : "Supertonic 3 downloaden (129 MB)"}
+            </button>
+            {busy === "supertonic" && <VoiceDownloadBar />}
+          </p>
+        )}
         <label>
           <input
             type="radio"

@@ -217,6 +217,9 @@ fn finish(conn: &Connection, paths: &Paths, a: &Action, status: &str, result: Op
 /// Voert een goedgekeurde actie uit (agent-runtime). False als de goedkeuring hier niet bij hoort,
 /// of als het geplande moment nog niet daar is (dan later opnieuw).
 pub fn execute(conn: &Connection, paths: &Paths, a: &Approval, make: MakePerformer) -> Result<bool, String> {
+    if crate::store::emergency_active(paths) {
+        return Ok(false);
+    }
     let Some(act) = conn.query_row(&format!("SELECT {ACTION_COLS} FROM app_actions WHERE approval_id = ?1"), [a.id], action_row).optional().map_err(err)? else {
         return Ok(false);
     };
@@ -899,6 +902,25 @@ pub(crate) mod tests {
         delete_webhook_with(&conn, &p, 1, || Ok(())).unwrap();
         assert!(account(&conn, "webhook").unwrap().is_none());
         assert!(propose_webhook(&conn, &p, "assistent", 1, "x", &json!({})).is_err());
+    }
+
+    #[test]
+    fn b250_execute_stopt_bij_noodstop_zonder_uitvoering() {
+        let (_d, p, conn) = setup();
+        let a = propose(&conn, &p, "marketing", "meta", "facebook_post", "Post", "tekst", &json!({}), None).unwrap();
+        let ap = approvals::decide(&conn, &p, a.approval_id, true, "gebruiker").unwrap();
+        crate::store::set_emergency_stop(&p, true, "test").unwrap();
+        let called = std::sync::Arc::new(std::sync::atomic::AtomicBool::new(false));
+        let flag = called.clone();
+        let ran = execute(&conn, &p, &ap, &move |_| {
+            flag.store(true, std::sync::atomic::Ordering::SeqCst);
+            Err("mag niet aangeroepen worden".into())
+        })
+        .unwrap();
+        assert!(!ran);
+        assert!(!called.load(std::sync::atomic::Ordering::SeqCst), "externe uitvoerder mag nooit draaien bij noodstop");
+        assert_eq!(get_action(&conn, a.id).unwrap().status, "wacht_op_goedkeuring");
+        assert!(approvals::get(&conn, ap.id).unwrap().executed_at.is_none());
     }
 }
 

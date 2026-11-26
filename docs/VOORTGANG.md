@@ -18,12 +18,30 @@ Legenda: ✅ klaar · 🔄 bezig · ⏳ nog niet gestart · ⛔ geblokkeerd
 
 
 
-## Amazon: listings, prijs en voorraad (B307) (26-11)
+## Amazon: listings, prijs en voorraad (B310) (26-11)
 
 ✅ Instellingen → Webshop → Amazon: vul de sleutels van je eigen Amazon-ontwikkelaarsapp en je Verkopers-ID in.
 ARNET leest je listings en kan prijs en voorraad (eigen verzending) aanpassen, met dezelfde regels als de andere
 winkels. Amazon controleert elke wijziging eerst; pas bij "goed" past ARNET echt aan. Getest tegen een nagebootste
 Amazon. ⏳ Open: jouw ontwikkelaarsapp bij Amazon aanvragen en een echte test.
+## Chat: direct door typen (B308) (26-11)
+
+✅ Je hoeft niet meer op het invoerveld te klikken. Na het antwoord van ARIA staat de cursor weer in het veld, je kunt
+al typen terwijl ARIA nog antwoordt, en een letter die je typt terwijl je nergens anders typt, komt meteen in de chat.
+Getest met een schermtest; nog niet in de echte Desktop-app.
+
+## Meldingen in de rechterkolom zelf sluiten (B307) (26-11)
+
+✅ Elke melding onder "Wacht op jou" heeft een kruisje, en bovenaan staat "Alles verbergen". Een gesloten melding
+blijft weg; alleen wat daarna nieuw op je wacht, verschijnt. Sluiten beslist niets: goedkeuringen blijven open bij
+Goedkeuringen en vastgelopen werk bij Opdrachten. Getest met een schermtest en in een browser met de demo-versie; nog
+niet in de echte Desktop-app.
+
+## Computertoegang fase 7 en 8 (B309) (26-11)
+
+- Fase 7: klaar voor ARNET; SKYTZO gaat naar een aparte sessie.
+- Fase 8: in de kern aangetoond dat één agent in één werkstroom een website opent, kijkt, klikt en afrondt, met
+  een eigen goedkeuring per stap. Met een nagebootst scherm en AI; niet met een echt model.
 
 ## Computertoegang fase 6: programma's en de browser bedienen (B305) (25-11)
 

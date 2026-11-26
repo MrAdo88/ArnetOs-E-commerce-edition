@@ -3,7 +3,7 @@
 
 use super::{blocking, paths};
 use arnet_core::spraak::{self, SpeechStatus};
-use arnet_core::{store, subtitles};
+use arnet_core::store;
 use base64::Engine;
 
 fn b64() -> base64::engine::GeneralPurpose {
@@ -16,11 +16,11 @@ pub async fn voice_status() -> Result<SpeechStatus, String> {
     blocking(move || Ok(spraak::status(&p))).await
 }
 
-/// Taalmodel voor spraakherkenning downloaden (na een klik; zelfde modellen als de ondertitels).
+/// Taalmodel voor spraakherkenning downloaden (na een klik: Whisper-modellen of Parakeet TDT v3).
 #[tauri::command]
 pub async fn voice_install_stt(model: String) -> Result<(), String> {
     let p = paths()?;
-    blocking(move || subtitles::download_model(&p, &model)).await
+    blocking(move || spraak::install_stt(&p, &model)).await
 }
 
 #[tauri::command]

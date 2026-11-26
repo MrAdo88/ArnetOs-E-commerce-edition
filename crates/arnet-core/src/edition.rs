@@ -150,8 +150,16 @@ pub fn current() -> Edition {
     if let Ok(file) = std::env::var("ARNET_EDITIE_BESTAND") {
         return load(Path::new(&file));
     }
-    let user = Paths::for_user().map(|p| user_file(&p)).unwrap_or_default();
-    load(&pick(Path::new(EDITION_FILE), &user))
+    // B250: unit tests lezen nooit de gekozen editie van het ontwikkelsysteem uit %APPDATA% / /etc.
+    #[cfg(test)]
+    {
+        by_id("e-commerce")
+    }
+    #[cfg(not(test))]
+    {
+        let user = Paths::for_user().map(|p| user_file(&p)).unwrap_or_default();
+        load(&pick(Path::new(EDITION_FILE), &user))
+    }
 }
 
 fn pick(system: &Path, user: &Path) -> PathBuf {

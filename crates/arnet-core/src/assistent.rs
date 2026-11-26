@@ -1159,6 +1159,8 @@ fn facts(conn: &Connection, paths: &Paths, settings: &Settings, context: &str, t
     let invoices = has_any(context, &["factu", "invoice", "فاتور"]);
     let approvals = has_any(context, &["goedkeur", "akkoord", "approv", "موافق"]);
     let tasks = has_any(context, &["taak", "taken", "task", "مهام"]);
+    let logboek = has_any(context, &["logboek", "actielogboek", "activity log", "action log"]);
+    let automations = has_any(context, &["automatiser", "automation", "routine", "voorraadsync", "voorraad gelijk", "planning", "schedule"]);
     // Stand van de andere verkoopkanalen, zodat ARIA een probleem zelf kan benoemen in plaats van de
     // gebruiker om de foutmelding te vragen (klanttest ARIA-007). Alleen als het gesprek erover gaat.
     let woo = has_any(context, &["woocommerce", "woo-commerce", "wordpress", "synchron", "sync"]);
@@ -1215,6 +1217,12 @@ fn facts(conn: &Connection, paths: &Paths, settings: &Settings, context: &str, t
     }
     if tasks {
         out.push(fact("Taken", "taken", ""));
+    }
+    if logboek {
+        out.push(fact("Actielogboek vandaag", "logboek", "vandaag"));
+    }
+    if automations {
+        out.push(fact("Automatiseringen & routines", "automatiseringen", ""));
     }
     let about_code = has_any(
         context,
@@ -3376,5 +3384,38 @@ mod tests {
         assert_eq!(v3.team[0].reported, 2);
         let last = &v3.messages.last().unwrap().content;
         assert!(last.contains(FULL_RESULT) && last.contains("Marktrapport Q4") && last.contains("## Marktrapport Q4"), "{last}");
+    }
+
+    #[test]
+    fn b245_logboekfeiten_en_gegevensvraag_zonder_ai() {
+        let (_d, p, conn) = setup();
+        append_log(&p, "finance", "Overzicht gemaakt", "test").unwrap();
+        let q = "Wat staat er vandaag in het logboek?";
+        let f = facts(&conn, &p, &Settings::default(), q, q);
+        assert!(f.contains("Actielogboek vandaag") && f.contains("finance: Overzicht gemaakt"), "{f}");
+        // Zonder gekoppelde AI beantwoordt ARIA een gegevensvraag alsnog direct uit de database.
+        crate::modelregister::TEST_KEYS.with(|k| *k.borrow_mut() = Some(Vec::new()));
+        let s = Settings { ai_provider: "openai".into(), ollama_url: "http://127.0.0.1:1".into(), ..Settings::default() };
+        let v = ask(&conn, &p, &s, &Endpoints::default(), None, "Welke facturen zijn te laat?").unwrap();
+        crate::modelregister::TEST_KEYS.with(|k| *k.borrow_mut() = None);
+        let reply = &v.messages.last().unwrap().content;
+        assert!(reply.contains("geen verstuurde, onbetaalde facturen"), "{reply}");
+    }
+
+    #[test]
+    fn b249_aria_kent_automatiseringen_routines_en_voorraadsync_ook_zonder_ai() {
+        let (_d, p, conn) = setup();
+        crate::bedrijfsacties::tests::enable(&conn, &p, "shopify", crate::bedrijfsacties::PRIJS);
+        crate::voorraadsync::set_config(&conn, &p, true, "shopify").unwrap();
+        let q = "Staan mijn automatische routines aan?";
+        let f = facts(&conn, &p, &Settings::default(), q, q);
+        assert!(f.contains("Automatiseringen & routines") && f.contains("1 automatische routineregel(s) actief") && f.contains("Voorraad gelijk houden staat aan"), "{f}");
+        // Ook zonder AI geeft ARIA direct de echte stand via de gedeelde wegwijzer.
+        crate::modelregister::TEST_KEYS.with(|k| *k.borrow_mut() = Some(Vec::new()));
+        let s = Settings { ai_provider: "openai".into(), ollama_url: "http://127.0.0.1:1".into(), ..Settings::default() };
+        let v = ask(&conn, &p, &s, &Endpoints::default(), None, "Welke automatiseringen lopen er?").unwrap();
+        crate::modelregister::TEST_KEYS.with(|k| *k.borrow_mut() = None);
+        let reply = &v.messages.last().unwrap().content;
+        assert!(reply.contains("Geen geplande automatiseringen") && reply.contains("1 automatische routineregel(s) actief"), "{reply}");
     }
 }
