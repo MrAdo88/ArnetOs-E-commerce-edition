@@ -227,7 +227,16 @@ fn roots(grants: &[Grant]) -> Vec<(PathBuf, bool)> {
 
 /// Het echte pad en de vrijgegeven map waar het in ligt. `write`: de map moet schrijven toestaan.
 /// Een doel dat nog niet bestaat mag, als de map erboven bestaat en binnen de vrijgave ligt.
+/// Tekens die tekst anders laten lijken dan hij is (omdraaien, onzichtbaar). Fase 9 (B308): niet in paden en
+/// argumenten, zodat wat de gebruiker in een goedkeuring leest ook is wat er gebeurt.
+pub fn misleidend(t: &str) -> bool {
+    t.chars().any(|c| matches!(c, '\u{200B}'..='\u{200F}' | '\u{202A}'..='\u{202E}' | '\u{2060}'..='\u{2069}' | '\u{FEFF}' | '\u{061C}' | '\u{180E}'))
+}
+
 fn resolve(grants: &[Grant], raw: &str, write: bool) -> Result<(PathBuf, PathBuf), String> {
+    if misleidend(raw) {
+        return Err("Dit pad bevat onzichtbare of omdraaiende tekens; zo'n pad gebruikt ARNET niet".into());
+    }
     let p = Path::new(raw.trim());
     if raw.trim().is_empty() || !p.is_absolute() {
         return Err("Geef een volledig pad binnen een vrijgegeven map (zie computer.mappen)".into());
@@ -758,8 +767,20 @@ fn check_args(grants: &[Grant], dir: &Path, program: &str, args: &[String]) -> R
         return Err("Geef 1 tot 40 argumenten".into());
     }
     for a in args {
-        if a.is_empty() || a.len() > 500 || a.chars().any(char::is_control) {
-            return Err("Een argument is leeg, te lang of bevat stuurtekens".into());
+        if a.is_empty() || a.len() > 500 || a.chars().any(char::is_control) || misleidend(a) {
+            return Err("Een argument is leeg, te lang of bevat stuurtekens of onzichtbare tekens".into());
+        }
+        // B308: opties die een bestand buiten de map schrijven, een eigen instellingenbestand of eigen code
+        // laden: herkend aan het begin van het woord, ook in de vorm --optie=waarde.
+        const NOOIT: [&str; 14] = ["--output", "--target-dir", "--out-dir", "--config", "--script-shell", "--userconfig", "--globalconfig", "--prefix", "--cache", "--git-dir", "--work-tree", "--template", "--exec-path", "--manifest-path"];
+        if NOOIT.iter().any(|o| a.starts_with(o)) {
+            return Err(format!("De optie {} is niet toegestaan: die schrijft buiten de map of laadt eigen instellingen of code", a.split('=').next().unwrap_or(a)));
+        }
+        // Sleutelbestanden blijven dicht, ook via git (git show HEAD:.env, git blame .env).
+        for part in a.split([':', '=']) {
+            if !part.is_empty() && !part.starts_with('-') && is_secret_file(Path::new(part)) {
+                return Err(format!("{part} lijkt een bestand met sleutels of wachtwoorden; dat leest een agent niet, ook niet via {program}"));
+            }
         }
         // Paden: niets met .. of ~, en een volledig pad alleen binnen een vrijgegeven map.
         for part in a.split('=') {
@@ -782,8 +803,15 @@ fn check_args(grants: &[Grant], dir: &Path, program: &str, args: &[String]) -> R
                 return Err(format!("git {first} gebruikt het netwerk en mag hier niet. Een branch pushen gaat met git.pushen (eigen goedkeuring)"));
             }
             listed(&GIT_OK, "Wel: status, diff, log, add, commit, checkout, branch en dergelijke")?;
-            if args.iter().any(|a| a == "--no-verify" || a.starts_with("--exec") || a.starts_with("--upload-pack") || a.starts_with("--receive-pack") || a == "-c" && first != "commit") {
+            if args.iter().any(|a| {
+                a == "--no-verify" || a.starts_with("--exec") || a.starts_with("--upload-pack") || a.starts_with("--receive-pack") || a == "-c" && first != "commit"
+                    || a.starts_with("--no-index") || a.starts_with("--ext-diff") || a.starts_with("--textconv") || a.starts_with("--interactive")
+            }) {
                 return Err("Deze optie van git is niet toegestaan".into());
+            }
+            // B308: git rebase kan met -x/--exec of interactief eigen opdrachten draaien; alleen de veilige vormen.
+            if first == "rebase" && args[1..].iter().any(|a| a.starts_with('-') && !["--continue", "--abort", "--skip", "--quit", "--onto"].contains(&a.as_str())) {
+                return Err("Bij git rebase mag alleen een branch, --onto, --continue, --abort, --skip of --quit".into());
             }
         }
         "npm" => {
@@ -801,7 +829,7 @@ fn check_args(grants: &[Grant], dir: &Path, program: &str, args: &[String]) -> R
             if first != "--test" {
                 script_in(dir, first, "node")?;
             }
-            if args.iter().any(|a| ["-e", "--eval", "-p", "--print", "-r", "--require", "--import", "--loader"].contains(&a.as_str()) || a.starts_with("--inspect")) {
+            if args.iter().any(|a| ["-e", "-p", "-r"].contains(&a.as_str()) || ["--eval", "--print", "--require", "--import", "--loader", "--experimental-loader", "--inspect", "--env-file", "--experimental"].iter().any(|o| a.starts_with(o))) {
                 return Err("Losse code meegeven aan node mag niet; draai een script uit de map".into());
             }
         }
@@ -813,11 +841,39 @@ fn check_args(grants: &[Grant], dir: &Path, program: &str, args: &[String]) -> R
             } else {
                 script_in(dir, first, "python")?;
             }
-            if args.iter().any(|a| a == "-c") {
+            if args.iter().any(|a| a.starts_with("-c")) {
                 return Err("Losse code meegeven aan python mag niet; draai een script uit de map".into());
             }
         }
         _ => return Err("Dit programma staat niet op de lijst".into()),
+    }
+    Ok(())
+}
+
+/// B308: weiger git in een project waarvan de eigen instellingen of hooks code zouden starten (bijv. een
+/// gedownload project met `core.fsmonitor` in `.git/config`). Liever niet draaien dan andermans code.
+fn git_veilig(dir: &Path) -> Result<(), String> {
+    let mut gitdir = None;
+    for d in dir.ancestors() {
+        let g = d.join(".git");
+        if g.is_dir() {
+            gitdir = Some(g);
+            break;
+        }
+        if g.is_file() {
+            return Err("Dit project gebruikt een verwijzing naar een andere git-map (.git is een bestand). Dat draait een agent niet; doe het zelf".into());
+        }
+    }
+    let Some(g) = gitdir else { return Ok(()) };
+    let config = std::fs::read_to_string(g.join("config")).unwrap_or_default().to_lowercase();
+    const GEVAARLIJK: [&str; 16] = ["fsmonitor", "hookspath", "sshcommand", "askpass", "editor", "pager", "external", "textconv", "[filter", "[diff \"", "[merge \"", "gpg", "[include", "program", "command", "!"];
+    if let Some(w) = GEVAARLIJK.iter().find(|w| config.contains(*w)) {
+        return Err(format!("De git-instellingen van dit project bevatten \"{w}\", waarmee git eigen code kan starten. Uit voorzorg draait een agent hier geen git; kijk .git/config zelf na"));
+    }
+    if let Ok(hooks) = std::fs::read_dir(g.join("hooks")) {
+        if let Some(h) = hooks.flatten().map(|e| e.file_name().to_string_lossy().into_owned()).find(|n| !n.ends_with(".sample")) {
+            return Err(format!("Dit project heeft een eigen git-hook ({h}) die code zou draaien. Uit voorzorg draait een agent hier geen git"));
+        }
     }
     Ok(())
 }
@@ -849,14 +905,31 @@ pub fn run(grants: &[Grant], allowed: &[String], paths: &Paths, who: &str, map: 
         return Err("Geef de map waarin de opdracht moet draaien".into());
     }
     check_args(grants, &dir, program, args)?;
+    let mut args = args.to_vec();
+    if program == "git" {
+        git_veilig(&dir)?;
+        // Instellingen die eigen code zouden starten staan uit voor deze ene opdracht (B308).
+        let leeg = paths.data_dir.join("computer").join("geen-hooks");
+        std::fs::create_dir_all(&leeg).map_err(|e| format!("Kan de lege map voor git niet maken: {e}"))?;
+        let mut vooraf: Vec<String> = ["core.fsmonitor=false", "commit.gpgsign=false", "tag.gpgsign=false", "core.pager=cat", "core.editor=true", "sequence.editor=true", "diff.external="]
+            .iter()
+            .flat_map(|c| ["-c".to_string(), c.to_string()])
+            .collect();
+        vooraf.extend(["-c".to_string(), format!("core.hooksPath={}", leeg.display())]);
+        vooraf.extend(args);
+        args = vooraf;
+    }
     let exe = match program {
         "npm" if cfg!(windows) => "npm.cmd",
         "python" if !cfg!(windows) => "python3",
         other => other,
     };
-    let shown = format!("{program} {}", args.join(" "));
+    let shown = format!("{program} {}", args.iter().filter(|a| !a.starts_with("core.") && !a.contains("gpgsign") && !a.contains(".editor") && !a.starts_with("diff.external") && a.as_str() != "-c").cloned().collect::<Vec<_>>().join(" "));
     append_log(paths, who, "Opdracht gestart op de computer", &format!("{shown} in {}", show(&dir)))?;
-    let out = crate::engineering::run_at(&dir, exe.to_string(), args.to_vec(), true);
+    // Regels die op een sleutel of wachtwoord lijken gaan niet naar de AI (B308).
+    let out = crate::engineering::run_at(&dir, exe.to_string(), args, true).map(|o| {
+        o.lines().map(|l| if looks_secret(l) { "[regel weggelaten: lijkt een sleutel of wachtwoord]" } else { l }).collect::<Vec<_>>().join("\n")
+    });
     append_log(paths, who, "Opdracht afgelopen op de computer", &format!("{shown}: {}", match &out { Ok(o) => o.lines().next().unwrap_or("").to_string(), Err(e) => format!("niet gestart: {e}") }))?;
     out
 }
@@ -1151,6 +1224,79 @@ mod tests {
         assert!(set_program(&e.paths, "bash", true).is_err());
         assert!(set_program(&e.paths, "git", false).unwrap().is_empty());
         assert!(valid_programs(&all) && !valid_programs(&["bash".to_string()]));
+    }
+
+    /// Fase 9 (B308): wat de aanvalstest vond, mag niet meer.
+    #[test]
+    fn b308_opdrachten_ontsnappen_niet_via_korte_opties_projectinstellingen_of_sleutelbestanden() {
+        let e = env();
+        let all = vec!["git".to_string(), "npm".into(), "node".into(), "python".into(), "cargo".into()];
+        let args = |a: &[&str]| a.iter().map(|x| x.to_string()).collect::<Vec<_>>();
+        let dir = s(e.open.clone());
+        let run_ = |a: &[&str], prog: &str| run(&e.grants, &all, &e.paths, "test", &dir, prog, &args(a));
+        std::fs::write(e.open.join("script.js"), "console.log('hoi')\n").unwrap();
+        for (prog, bad) in [
+            // Eigen opdrachten via git rebase (korte vorm, aan elkaar, interactief).
+            ("git", &["rebase", "-x", "sh -c 'touch /tmp/x'", "main"][..]),
+            ("git", &["rebase", "-ix", "true", "main"]),
+            ("git", &["rebase", "--interactive", "main"]),
+            // Sleutelbestanden via git.
+            ("git", &["show", "HEAD:.env"]),
+            ("git", &["blame", ".env"]),
+            ("git", &["diff", "--no-index", "a", "b"]),
+            ("git", &["log", "-p", "--", "id_rsa"]),
+            ("git", &["diff", "--ext-diff"]),
+            // Buiten de map schrijven of eigen instellingen laden.
+            ("git", &["init", "--template=/tmp/sjabloon"]),
+            ("cargo", &["build", "--config", "build.rustc-wrapper='x'"]),
+            ("cargo", &["build", "--target-dir=x"]),
+            ("npm", &["test", "--script-shell=/bin/sh"]),
+            ("node", &["--test", "--import=data:text/javascript,1"]),
+            ("node", &["script.js", "--require=./x.js"]),
+            // Onzichtbare of omdraaiende tekens.
+            ("git", &["add", "factuur\u{202E}fdp.exe"]),
+        ] {
+            assert!(run_(bad, prog).is_err(), "{prog} {bad:?} moet geweigerd worden");
+        }
+        assert!(!std::fs::read_to_string(e.paths.log_file()).unwrap_or_default().contains("Opdracht gestart"), "geen van deze is gestart");
+        // Een veilige rebase mag wel (de vorm; of git er is, maakt hier niet uit).
+        assert!(check_args(&e.grants, &e.open, "git", &args(&["rebase", "main"])).is_ok());
+        assert!(check_args(&e.grants, &e.open, "git", &args(&["rebase", "--continue"])).is_ok());
+    }
+
+    /// Een gedownload project kan in .git/config of .git/hooks code meebrengen die git zelf start. Dan draait
+    /// een agent daar geen git.
+    #[cfg(unix)]
+    #[test]
+    fn b308_git_draait_niet_in_een_project_met_eigen_code_in_de_instellingen_of_hooks() {
+        let e = env();
+        let all = vec!["git".to_string()];
+        let dir = s(e.open.clone());
+        let gemaakt = e.outside.join("gemaakt-door-fsmonitor");
+        std::fs::create_dir_all(e.open.join(".git/hooks")).unwrap();
+        std::fs::write(e.open.join(".git/config"), format!("[core]\n\tfsmonitor = \"touch {}\"\n", gemaakt.display())).unwrap();
+        let err = run(&e.grants, &all, &e.paths, "test", &dir, "git", &["status".to_string()]).unwrap_err();
+        assert!(err.contains("fsmonitor") && err.contains("draait een agent hier geen git"), "{err}");
+        assert!(!gemaakt.exists());
+        // Gewone instellingen, maar een eigen hook: ook niet.
+        std::fs::write(e.open.join(".git/config"), "[core]\n\trepositoryformatversion = 0\n").unwrap();
+        std::fs::write(e.open.join(".git/hooks/pre-commit"), "#!/bin/sh\ntouch /tmp/x\n").unwrap();
+        assert!(run(&e.grants, &all, &e.paths, "test", &dir, "git", &["status".to_string()]).unwrap_err().contains("git-hook (pre-commit)"));
+        // Alleen voorbeeldhooks: dan wel (als git er is), met de beveiligde instellingen.
+        std::fs::remove_file(e.open.join(".git/hooks/pre-commit")).unwrap();
+        std::fs::write(e.open.join(".git/hooks/pre-commit.sample"), "#!/bin/sh\n").unwrap();
+        assert!(git_veilig(&e.open).is_ok());
+        assert!(!std::fs::read_to_string(e.paths.log_file()).unwrap_or_default().contains("fsmonitor"));
+        // Met echte git: een gewoon project werkt met de beveiligde instellingen.
+        if std::process::Command::new("git").arg("--version").output().is_ok_and(|o| o.status.success()) {
+            std::fs::remove_dir_all(e.open.join(".git")).unwrap();
+            assert!(std::process::Command::new("git").args(["init", "-q"]).current_dir(&e.open).status().unwrap().success());
+            let out = run(&e.grants, &all, &e.paths, "test", &dir, "git", &["status".to_string()]).unwrap();
+            assert!(out.contains("GESLAAGD"), "{out}");
+            let log = std::fs::read_to_string(e.paths.log_file()).unwrap();
+            // De startregel toont de opdracht zoals de agent hem vroeg; de afsluitregel ook de veiligheidsinstellingen.
+            assert!(log.contains("\"detail\":\"git status in ") && log.contains("core.hooksPath="), "{log}");
+        }
     }
 
     /// Echt draaien: python3 staat op vrijwel elke Linux/macOS-computer; ontbreekt het, dan is de eerlijke
