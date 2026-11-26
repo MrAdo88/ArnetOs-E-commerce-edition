@@ -1967,10 +1967,10 @@ fn respond_inner(
                         cb(&shown);
                     }
                 },
-                || crate::ai::with_history(&name, history, || crate::ai::with_images(photos, || session_generate(conn, settings, endpoints, &model_agent, &system_text, &prompt, &session_model, &about))),
+                || crate::ai::with_history(&name, history, true, || crate::ai::with_images(photos, || session_generate(conn, settings, endpoints, &model_agent, &system_text, &prompt, &session_model, &about))),
             )
         }
-        None => crate::ai::with_history(&name, history, || crate::ai::with_images(photos, || session_generate(conn, settings, endpoints, &model_agent, &system_text, &prompt, &session_model, &about))),
+        None => crate::ai::with_history(&name, history, true, || crate::ai::with_images(photos, || session_generate(conn, settings, endpoints, &model_agent, &system_text, &prompt, &session_model, &about))),
     };
     let raw = match generated {
         Ok(raw) => raw,
@@ -2773,6 +2773,9 @@ mod tests {
         assert!(requests[0].contains("Feiten uit ARNET") && requests[0].contains("Verkoop deze week"), "feiten mee");
         assert!(requests[1].contains("Gebruiker: Hoe ging de verkoop deze week?"), "vervolgvraag krijgt het gesprek mee");
         assert!(requests[1].contains("Deze week zijn er nog geen bestellingen"), "ook het eigen antwoord");
+        // B313: bij Ollama staat het gesprek als tekst ná de feiten en vlak vóór de nieuwe vraag.
+        let (feiten, gesprek, nieuw) = (requests[1].find("Feiten uit ARNET").unwrap(), requests[1].find("Gesprek tot nu toe").unwrap(), requests[1].find(crate::ai::NEW_MESSAGE_MARK).unwrap());
+        assert!(feiten < gesprek && gesprek < nieuw, "volgorde feiten, gesprek, nieuwe vraag");
         assert!(requests.iter().all(|r| r.contains(r#""format":"json""#)), "JSON-modus (B79)");
         assert_eq!(list(&conn, None).unwrap().len(), 1);
         assert!(crate::store::read_log(&p, 10).unwrap().iter().any(|l| l.action == "Vraag beantwoord"));
