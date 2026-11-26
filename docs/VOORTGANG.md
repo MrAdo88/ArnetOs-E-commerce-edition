@@ -21,8 +21,9 @@ Legenda: ✅ klaar · 🔄 bezig · ⏳ nog niet gestart · ⛔ geblokkeerd
 
 - GPT-4.1 en de andere online AI-diensten krijgen het eerdere gesprek nu als echte berichten (jij / ARIA om en
   om), niet meer als tekstblok tussen de cijfers. Ollama krijgt het tekstblok zoals voorheen.
-- Getest in de kern tegen een nagebootste OpenAI-achtige server en Claude-server. Niet getest tegen het echte
-  GPT-4.1 (geen sleutel in deze omgeving) en niet in de geïnstalleerde app. Fase 3 wacht op akkoord.
+- Getest in de kern tegen een nagebootste OpenAI-achtige server en Claude-server, én in een proefronde tegen het
+  echte GPT-4.1 (drie vragen in één gesprek: "maak dat idee goedkoper" begreep het zonder herhaling; "wat was mijn
+  eerste vraag?" gaf de vraag letterlijk terug). Niet getest in de geïnstalleerde app en niet met Claude zelf.
 
 
 ## Amazon: listings, prijs en voorraad (B312) (26-11)
@@ -41,7 +42,7 @@ Amazon. ⏳ Open: jouw ontwikkelaarsapp bij Amazon aanvragen en een echte test.
 - Taak voor de founder: in de app "zoek op internet naar racefietsen" typen en daarna "welke site stond als eerste?".
   ARIA kent van de treffers de titel, een stukje tekst en het adres, niet de hele pagina.
 
-## Computertoegang fase 10: getest op Windows en macOS (B311) (26-11)
+## Computertoegang fase 10: getest op Windows en macOS (B319) (26-11)
 
 - De tests van de computertoegang draaien nu ook op een Windows- en een Mac-machine van GitHub, niet alleen op Linux:
   40 tests (mappen, opdrachten, programma's openen, websites, bedienen, goedkeuringen) slagen op Linux en macOS,
