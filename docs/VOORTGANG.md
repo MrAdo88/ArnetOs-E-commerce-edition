@@ -18,6 +18,13 @@ Legenda: ✅ klaar · 🔄 bezig · ⏳ nog niet gestart · ⛔ geblokkeerd
 
 
 
+## Bedrijfscontext per winkel (B322) (26-11)
+
+✅ Webshop → Bedrijfscontext per winkel: per gekoppelde winkel de verkoop van de laatste 30 dagen, best verkocht,
+wat bijna op is, wat op jou wacht, de rechten en jouw doelen. Doelen voeg je daar toe; ze komen in het gewone geheugen
+(gedeeld met alle agents). ARIA en de agents gebruiken dit overzicht als basis voor advies en voorstellen. Getest in
+de kern en met de demo-versie; nog niet met je echte winkels.
+
 ## Rechten per winkel (B321) (26-11)
 
 ✅ Webshop → Rechten per winkel: met "Rechten controleren" leest ARNET welke rechten je Shopify-koppeling heeft en
@@ -25,7 +32,7 @@ zegt per handeling (lezen, prijs, voorraad, publiceren) ja of nee, met wat er on
 Amazon staat "onbekend" (die geven geen lijst). ARIA en de agents kunnen dit ook opvragen. Getest tegen een
 nagebootste Shopify; nog niet met je echte winkel.
 
-## ARIA: "ja" op het teamaanbod na een opdracht tussendoor; test die soms faalde (B322) (26-11)
+## ARIA: "ja" op het teamaanbod na een opdracht tussendoor; test die soms faalde (B327) (26-11)
 
 - Biedt ARIA aan om het team in te zetten en vraag je tussendoor eerst het weer op, dan telt "ja" daarna nog
   steeds. Een test die af en toe faalde door botsende tests, faalt niet meer. Databaseversie 79 (kolom `soort`).

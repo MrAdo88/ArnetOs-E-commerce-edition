@@ -183,6 +183,8 @@ import type {
   WooItem,
   AmazonItem,
   ShopRights,
+  ShopContext,
+  ShopContextShop,
   StockSyncConfig,
   RestockSuggestion,
   StockSyncDiff,
@@ -1747,6 +1749,8 @@ export function createMockBackend(
   ];
   // Aanvulvoorstel (B222): demo-verkoop van 30 dagen per product.
   const demoSold30: Record<string, number> = { "1": 30, "2": 6 };
+  // B322: regels van de demobestelling #1001 (2 × Bamboe telefoonhoes à € 24,95 = € 49,90).
+  const demoOrderLines: Record<string, [string, number][]> = { "1": [["Bamboe telefoonhoes", 2]] };
   // Voorraad gelijk houden (B212): zelfde regels als voorraadsync.rs (koppelen op SKU; bol.com hooguit 999).
   const stockSync: StockSyncConfig = { enabled: false, master: "shopify", last_run: null, last_note: null };
   const stockPlan = (master: string) => {
@@ -5197,6 +5201,88 @@ export function createMockBackend(
       stockSync.last_run = now();
       stockSync.last_note = `${p.diffs.length} verschil(len): ${out.routine} als routine, ${out.waiting} wacht op jou, ${out.skipped.length} overgeslagen`;
       return out;
+    },
+    async shopContext() {
+      // Zelfde regels als bedrijfscontext.rs: vers uitgerekend, geen gegevens = null (nooit 0), doelen alleen
+      // uit goedgekeurde, gedeelde herinneringen met project "Winkel" of de naam van één winkel.
+      const rights = await api.shopRights();
+      const projectOf = (project: string): string | null => {
+        const p = project.trim().toLowerCase();
+        if (["winkel", "webshop", "winkels"].includes(p)) return "";
+        if (p === "shopify") return "shopify";
+        if (p === "bol" || p === "bol.com") return "bol";
+        if (p === "woo" || p === "woocommerce") return "woo";
+        if (p === "amazon") return "amazon";
+        return null;
+      };
+      const goals = memories
+        .filter((m) => m.approved && m.agent_id === null && projectOf(m.project) !== null)
+        .sort((a, b) => a.id - b.id)
+        .map((m) => ({ platform: projectOf(m.project)!, goal: { id: m.id, title: m.title, content: m.content } }));
+      const week = Date.now() - 7 * 86_400_000;
+      const shop = (platform: string, name: string, connected: boolean, last_sync: string | null): ShopContextShop => {
+        const ops = businessOps.filter((o) => o.action.startsWith(`${platform}.`)).map((o) => ({ o, a: appActions.find((x) => x.id === o.action_id)! }));
+        return {
+          platform, name, connected, last_sync, last_error: null, products: null, sales: null, sales_note: "", top: [], low_stock: [], low_stock_count: 0,
+          waiting: ops.filter(({ o, a }) => a.status === "wacht_op_goedkeuring" && !o.routine).length,
+          done_7d: ops.filter(({ o, a }) => a.status === "gedaan" && Date.parse(o.created_at) >= week).length,
+          failed_7d: ops.filter(({ o, a }) => (a.status === "mislukt" || a.status === "onzeker") && Date.parse(o.created_at) >= week).length,
+          rights: rights.find((r) => r.platform === platform)?.rights ?? [],
+          goals: goals.filter((g) => g.platform === platform).map((g) => g.goal),
+        };
+      };
+      const lowOf = (s: ShopContextShop, list: [string, number | null][]) => {
+        const low = list.filter(([, n]) => n !== null && n <= 5).map(([n]) => n);
+        s.low_stock_count = low.length;
+        s.low_stock = low.slice(0, 5);
+      };
+      const summary = await api.shopifySummary();
+      const sh = shop("shopify", "Shopify", !!settings.shopify_shop.trim(), summary.last_sync);
+      if (sh.last_sync) {
+        // Zelfde telling als COUNTED_ORDER_SQL, over 30 dagen; stuks en best verkocht uit de regels van die bestellingen.
+        const since = Date.now() - 30 * 86_400_000;
+        const orders = (await api.shopifyOrders(1000)).filter(
+          (o) => !o.cancelled && !["PENDING", "VOIDED", "EXPIRED", "REFUNDED"].includes(o.financial_status.toUpperCase()) && Date.parse(o.created_at) >= since,
+        );
+        const lines = orders.flatMap((o) => demoOrderLines[o.id] ?? []);
+        const products = await api.shopifyProducts();
+        sh.products = products.length;
+        sh.sales = { orders: orders.length, units: lines.reduce((a, [, q]) => a + q, 0), revenue_cents: orders.reduce((a, o) => a + o.total_cents, 0), currency: "EUR" };
+        sh.sales_note = "Ordertotaal incl. verzending; geannuleerde, terugbetaalde en onbetaalde bestellingen tellen niet mee";
+        const per = new Map<string, number>();
+        for (const [t, q] of lines) per.set(t, (per.get(t) ?? 0) + q);
+        sh.top = [...per.entries()].sort((a, b) => b[1] - a[1] || a[0].localeCompare(b[0])).slice(0, 3);
+        lowOf(sh, products.filter((p) => p.status === "ACTIVE" && p.tracks_inventory).map((p) => [p.title, p.inventory]));
+      } else if (sh.connected) {
+        sh.sales_note = "Nog niet opgehaald: er zijn nog geen verkoopgegevens";
+      }
+      // De demo leest geen bestellingen van bol.com of WooCommerce: dus geen verkoopgegevens (null), nooit 0.
+      const unread = "De bestellingen zijn nog niet gelezen (of het lezen mislukte): geen verkoopgegevens";
+      const bol = shop("bol", "bol.com", (await api.bolStatus()).configured, bolSynced);
+      if (bolSynced) {
+        bol.products = bolOffers.length;
+        bol.sales_note = unread;
+        lowOf(bol, bolOffers.filter((o) => !o.on_hold).map((o) => [o.reference || o.ean, o.corrected_stock ?? o.stock]));
+      }
+      const woo = shop("woo", "WooCommerce", (await api.wooStatus()).configured, wooSynced);
+      if (wooSynced) {
+        woo.products = wooItems.length;
+        woo.sales_note = unread;
+        lowOf(woo, wooItems.filter((i) => i.manage_stock && i.status === "publish").map((i) => [i.name, i.stock]));
+      }
+      const amz = shop("amazon", "Amazon", (await api.amazonStatus()).configured, amazonSynced);
+      amz.sales_note = "Amazon-verkopen leest ARNET nog niet: geen verkoopgegevens";
+      if (amazonSynced) {
+        amz.products = amazonItems.length;
+        lowOf(amz, amazonItems.filter((i) => !i.fba).map((i) => [i.name || i.sku, i.quantity]));
+      }
+      const ctx: ShopContext = {
+        shops: [sh, bol, woo, amz],
+        goals: goals.filter((g) => g.platform === "").map((g) => g.goal),
+        restock: (await api.restockSuggestions()).length,
+        paused: businessPaused,
+      };
+      return ctx;
     },
     async shopRights() {
       // Zelfde regels als winkelrechten.rs. Demo: na "Rechten controleren" heeft de demowinkel alles behalve write_inventory.

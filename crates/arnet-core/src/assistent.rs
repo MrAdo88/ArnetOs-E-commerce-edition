@@ -74,7 +74,7 @@ pub struct Message {
     pub role: String,
     pub content: String,
     pub created_at: String,
-    /// B322: "opdracht" (bewaarde opdracht en uitkomst, B311) of "gewoon". Alleen voor de kern, niet voor het scherm.
+    /// B327: "opdracht" (bewaarde opdracht en uitkomst, B311) of "gewoon". Alleen voor de kern, niet voor het scherm.
     #[serde(skip)]
     pub soort: String,
 }
@@ -380,7 +380,7 @@ pub fn set_model(conn: &Connection, paths: &Paths, settings: &Settings, id: i64,
     conversation(conn, id)
 }
 
-/// B322: soort van een bewaarde opdracht en de uitkomst ervan (kolom `soort`).
+/// B327: soort van een bewaarde opdracht en de uitkomst ervan (kolom `soort`).
 const OPDRACHT: &str = "opdracht";
 
 /// Langste bewaarde uitkomst van een opdracht (tekens); in de geschiedenis voor de AI gaat er hooguit
@@ -1260,6 +1260,13 @@ fn facts(conn: &Connection, paths: &Paths, settings: &Settings, context: &str, t
             Err(e) => format!("- bol.com: niet beschikbaar ({e})"),
         });
     }
+    // B322: bij advies, doelen of een vraag over alle winkels krijgt ARIA de bedrijfscontext per winkel.
+    if has_any(context, &["winkeloverzicht", "overzicht van mijn winkel", "overzicht van de winkel", "advies", "adviseer", "mijn doel", " doelen", "strategie", "hoe gaat het met mijn winkel", "hoe gaat het met de winkel", "hoe staat mijn winkel", "mijn winkels", "alle winkels", "amazon", "bedrijfscontext"]) {
+        out.push(match crate::bedrijfscontext::text(conn, settings) {
+            Ok(t) => format!("- {t}"),
+            Err(e) => format!("- Bedrijfscontext per winkel: niet beschikbaar ({e})"),
+        });
+    }
     // B248: bij een doel als "verhoog de verkoop van mijn best verkopende product" krijgt ARIA de echte top 5.
     if has_any(context, &["best verkop", "bestverkop", "best verkocht", "meest verkocht", "bestseller", "best selling", "best-selling", "top product", "topproduct", "verkoopt het best", "populairst", "loopt het best"]) {
         out.push(fact("Best verkopende producten", "bestverkocht", "maand"));
@@ -1873,7 +1880,7 @@ fn respond_inner(
     let model_messages = messages(conn, id, false)?;
     let history = history_turns(&model_messages);
     // B210: zei ARIA net "zeg het als het team dit moet oppakken"? Dan telt een kort "ja" als opdracht.
-    // B322: opdrachten tussendoor ("toon het weer") tellen niet: het aanbod geldt nog als er alleen opdrachten na kwamen.
+    // B327: opdrachten tussendoor ("toon het weer") tellen niet: het aanbod geldt nog als er alleen opdrachten na kwamen.
     let team_offered = model_messages.iter().rev().filter(|m| m.soort != OPDRACHT).find(|m| m.role != "gebruiker").is_some_and(|m| offered_team(&m.content));
     // Taal en onderwerpen uit dit bericht plus de vorige berichten van de gebruiker (vervolgvragen).
     let earlier: Vec<String> = model_messages.into_iter().filter(|m| m.role == "gebruiker").map(|m| m.content).collect();
@@ -3411,10 +3418,10 @@ mod tests {
         assert!(v.team.is_empty());
     }
 
-    /// B322: een opdracht tussendoor ("toon het weer") laat het aanbod om het team in te zetten staan; een gewone
+    /// B327: een opdracht tussendoor ("toon het weer") laat het aanbod om het team in te zetten staan; een gewone
     /// vraag tussendoor niet. De bewaarde opdracht en uitkomst zijn gemarkeerd als soort "opdracht".
     #[test]
-    fn ja_na_een_opdracht_tussendoor_telt_nog_voor_het_teamaanbod_b322() {
+    fn ja_na_een_opdracht_tussendoor_telt_nog_voor_het_teamaanbod_b327() {
         let (_d, p, conn) = setup();
         let plan = json!({"antwoord": "Een plan voor meer verkoop.", "taken": [{"agent": "marketing", "opdracht": "Marketingplan"}]}).to_string();
         let (s, _) = ai(vec![plan.clone(), plan.clone(), plan.clone(), plan]);
@@ -3588,6 +3595,15 @@ mod tests {
         crate::modelregister::TEST_KEYS.with(|k| *k.borrow_mut() = None);
         let reply = &v.messages.last().unwrap().content;
         assert!(reply.contains("geen verstuurde, onbetaalde facturen"), "{reply}");
+    }
+
+    #[test]
+    fn b322_aria_krijgt_bedrijfscontext_alleen_bij_advies_of_doelen() {
+        let (_d, p, conn) = setup();
+        let q = "Geef me advies voor mijn winkels";
+        assert!(facts(&conn, &p, &Settings::default(), q, q).contains("nog geen winkel gekoppeld"));
+        let q = "Wat bedoelen ze met deze doelgroep?";
+        assert!(!facts(&conn, &p, &Settings::default(), q, q).contains("winkel gekoppeld"), "geen bedrijfscontext bij een gewone vraag");
     }
 
     #[test]

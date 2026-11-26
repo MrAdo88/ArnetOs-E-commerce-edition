@@ -886,6 +886,13 @@ jobs:
             je het net over had, in plaats van te zoeken naar het woord "dat". Getest met tests en met het echte GPT-4.1;
             niet door een mens in de app op Windows, Mac of Linux.
 
+            v0.24.44: Webshop weet meer over je winkels. Nieuw is "Rechten per winkel": ARNET zegt per winkel wat het mag
+            (lezen, prijs, voorraad, publiceren) en wat er ontbreekt, vóórdat je iets probeert. Ook nieuw is
+            "Bedrijfscontext per winkel": per winkel de verkoop van 30 dagen, wat het best verkoopt, wat bijna op is,
+            wat op jou wacht en jouw doelen. Doelen voeg je daar zelf toe. ARIA en de agents gebruiken dit als basis
+            voor advies. Zonder gegevens staat er "geen gegevens", nooit 0. Getest met tests en een nagebootste
+            Shopify; nog niet met echte winkels en niet door een mens op Windows, Mac of Linux.
+
             **Let op:** de app is nog niet ondertekend. Windows toont "Onbekende uitgever"
             (kies *Meer info* → *Toch uitvoeren*); macOS zegt "onbekende ontwikkelaar"
             (klik met rechts op de app → *Open*). Linux: `.deb` (Ubuntu/Debian) of `.AppImage`.
