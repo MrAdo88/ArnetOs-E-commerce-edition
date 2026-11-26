@@ -179,7 +179,7 @@ pub fn start(conn: &Connection, paths: &Paths, plan: &Plan) -> Result<Started, S
         agent_id: plan.coordinator.clone(),
         title: format!("Plan: {}", plan.goal.chars().take(180).collect::<String>()),
         description: format!(
-            "Doel: {}\n\nPlan (goedgekeurd door de gebruiker):\n{overview}\n\nVoeg de resultaten van de stappen samen tot één eindresultaat voor de gebruiker. Verzin niets wat niet in de resultaten staat.",
+            "Doel: {}\n\nPlan (goedgekeurd door de gebruiker):\n{overview}\n\nVoeg de resultaten van de stappen samen tot één eindresultaat voor de gebruiker. Verzin niets wat niet in de resultaten staat. Een wijziging die nog op goedkeuring wacht, noem je klaargezet, niet gedaan.",
             plan.goal
         ),
         required_outputs: String::new(),

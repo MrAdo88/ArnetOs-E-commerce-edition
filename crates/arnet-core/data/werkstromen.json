@@ -196,6 +196,45 @@
           }
         ]
       }
+    },
+    {
+      "id": "winkeltaak-team",
+      "name": "Winkeltaak met het team",
+      "description": "Growth analyseert met de echte cijfers, Finance toetst aan je doelen, de Shopify-agent zet één wijziging klaar (wacht op jouw goedkeuring of gaat als routine binnen je grenzen) en de directeur controleert.",
+      "plan": {
+        "goal": "[taak]",
+        "coordinator": "ceo",
+        "steps": [
+          {
+            "key": "1",
+            "agent": "growth",
+            "title": "Analyse: [taak]",
+            "description": "Lees de bedrijfscontext per winkel (winkel.overzicht) en zo nodig winkel.bestverkocht en winkel.aanvullen. Zet op het teambord (naam: analyse) welk product en welke winkel het betreft, de echte cijfers met bron, en precies één concreet voorstel (bijvoorbeeld voorraad naar een aantal of prijs naar een bedrag, met SKU). Zijn er geen gegevens: zeg dat en verzin niets.",
+            "criteria": "Analyse met echte cijfers en één concreet voorstel staat op het teambord, of eerlijk: geen gegevens",
+            "after": []
+          },
+          {
+            "key": "2",
+            "agent": "finance",
+            "title": "Geldcheck: [taak]",
+            "description": "Lees de analyse op het teambord. Toets het voorstel aan de doelen en afspraken van de gebruiker in winkel.overzicht (bijvoorbeeld marge) en aan de cijfers. Zet op het teambord (naam: geldcheck) akkoord of bezwaar, met reden. Geef zelf geen geld uit en wijzig niets in een winkel.",
+            "criteria": "Akkoord of bezwaar met reden staat op het teambord",
+            "after": [
+              "1"
+            ]
+          },
+          {
+            "key": "3",
+            "agent": "shopify",
+            "title": "Uitvoeren: [taak]",
+            "description": "Lees analyse en geldcheck op het teambord. Alleen bij akkoord: controleer met winkel.rechten of het mag en zet precies die ene wijziging klaar met winkel.prijs, winkel.voorraad of winkel.publiceren. Die wacht op goedkeuring van de gebruiker, of gaat als routine binnen diens grenzen. Bij bezwaar, zonder recht of zonder concreet voorstel: niets wijzigen. Zet op het teambord (naam: uitvoering) wat er klaarstaat (met goedkeuringsnummer) of waarom niets.",
+            "criteria": "Eén wijziging klaargezet met goedkeuringsnummer of als routine, of met reden niets gewijzigd; staat op het teambord",
+            "after": [
+              "2"
+            ]
+          }
+        ]
+      }
     }
   ]
 }

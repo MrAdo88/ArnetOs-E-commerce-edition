@@ -4714,6 +4714,15 @@ describe("Task Commander, skills en werkstromen (B164)", () => {
     expect(started.steps).toHaveLength(3);
     expect(started.steps.every((x) => !x.title.includes("["))).toBe(true);
     await expect(backend.workflowDelete(launch.id)).rejects.toMatch(/ingebouwde/);
+    // B328: winkeltaak met het team: analyse → geldcheck → uitvoeren, elk wachtend op de vorige; de directeur coördineert.
+    const team = flows.find((f) => f.id === "ingebouwd:winkeltaak-team")!;
+    expect(team.available).toBe(true);
+    expect(team.fields).toEqual(["taak"]);
+    const run = await backend.workflowStart(team.id, { taak: "Bamboe hoes niet uitverkocht" });
+    expect(run.root.agent_id).toBe("ceo");
+    expect(run.root.description).toMatch(/klaargezet, niet gedaan/);
+    expect(run.steps.map((x) => x.agent_id).sort()).toEqual(["finance", "growth", "shopify"]);
+    expect(run.steps.find((x) => x.agent_id === "shopify")!.description).toMatch(/Alleen bij akkoord/);
   });
 });
 

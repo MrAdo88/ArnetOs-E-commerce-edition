@@ -51,7 +51,7 @@ in een gekoppelde winkel. Dat gebeurt altijd met jouw goedkeuring, of als routin
 | C Wijzigen | 🔄 Code klaar; echt bewijs wacht op jouw akkoord voor één testwijziging en het Shopify-recht `write_inventory`/`write_products` |
 | D Aanmaken | 🔄 Product als concept (B202): code klaar, nog niet tegen de echte winkel |
 | E Uitvoeren | 🔄 Zoals C |
-| F Samenwerken | ⏳ |
+| F Samenwerken | 🔄 Code (B328): werkstroom "Winkeltaak met het team" (Growth → Finance → Shopify-agent → directeur, via het teambord). Getest met vastgelegde AI-antwoorden; echt bewijs wacht op een ronde met een echt taalmodel en je winkel. |
 | G Zelfstandig na een gebeurtenis | ⏳ |
 | H Controleren | ✅ in code (teruglezen na elke wijziging); echt bewijs zoals C |
 | I Herstel | ✅ in code: afgebroken = "onzeker", nooit vanzelf opnieuw; vaste sleutel; getest tegen de nagebootste server |
