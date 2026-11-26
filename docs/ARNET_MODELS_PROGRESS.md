@@ -682,7 +682,7 @@ gaat nu naar het juiste gereedschap. Wat slechter werd: twee klachten worden "pr
   deze meting haalt op set v5 dus **alleen v0.5** de regel. Het rapport toont de kwaliteit nu met drie decimalen
   (`meting.rs`, test erbij).
 - **De meting is niet precies herhaalbaar.** Dezelfde 25 beschrijvingstaken opnieuw gedraaid: basis 0,842, 0,850 en 0,840 (steeds 22 uitgevoerd),
-  v0.6 0,836 en 0,812 (23 en 22 uitgevoerd; derde keer nog bezig). Ook bij temperatuur 0 verschillen de antwoorden per keer. Verschillen van een paar honderdsten of één
+  v0.6 0,836, 0,812 en 0,812 (23, 22 en 22 uitgevoerd). Ook bij temperatuur 0 verschillen de antwoorden per keer. Verschillen van een paar honderdsten of één
   à twee taken zijn ruis. Het verschil op de gewone set (0,855 tegen 0,893) is groter dan wat we zagen schuiven, maar
   ook niet herhaald.
 - Op set v5 lijken na de vervanging nog ongeveer 7 doorstuur-, 8 gereedschaps- en 5 regeltaken inhoudelijk sterk op

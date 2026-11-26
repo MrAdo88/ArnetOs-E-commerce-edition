@@ -30,7 +30,7 @@ duidelijk slechter (0,748).
 
 **Kanttekeningen.**
 - **De meting is niet precies herhaalbaar.** Dezelfde beschrijvingstaken opnieuw gedraaid (alleen totalen):
-  basis 0,842, 0,850 en 0,840 (steeds 22 uitgevoerd), v0.6 0,836 en 0,812 (23 en 22 uitgevoerd; derde keer nog bezig). Ook bij temperatuur 0 verschillen de antwoorden per keer (waarschijnlijk
+  basis 0,842, 0,850 en 0,840 (steeds 22 uitgevoerd), v0.6 0,836, 0,812 en 0,812 (23, 22 en 22 uitgevoerd). Ook bij temperatuur 0 verschillen de antwoorden per keer (waarschijnlijk
   rekenvolgorde op de processor). Verschillen van een paar honderdsten of één à twee taken zijn dus ruis; de
   uitkomst voor v0.3, v0.5 en v0.6 bij beschrijvingen valt binnen die ruis.
 - Het basismodel haalt bij doorsturen 15 (op versie 4: 18). Dat kan door de nieuwe taken komen, maar ook ruis zijn.
