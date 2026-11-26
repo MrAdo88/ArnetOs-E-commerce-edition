@@ -22,7 +22,7 @@ fn err(e: rusqlite::Error) -> String {
     e.to_string()
 }
 
-pub const PLATFORMS: [(&str, &str); 3] = [("shopify", "Shopify"), ("bol", "bol.com"), ("woo", "WooCommerce")];
+pub const PLATFORMS: [(&str, &str); 4] = [("shopify", "Shopify"), ("bol", "bol.com"), ("woo", "WooCommerce"), ("amazon", "Amazon")];
 /// Dezelfde mislukte poging (product + aantal) niet vaker dan eens per zoveel uur.
 const RETRY_HOURS: i64 = 6;
 
@@ -92,6 +92,12 @@ fn rows(conn: &Connection) -> Result<HashMap<String, Vec<Row>>, String> {
     for i in crate::woo::items(conn)? {
         if let (false, true, Some(stock)) = (i.sku.trim().is_empty(), i.manage_stock, i.stock) {
             out.entry(key(&i.sku)).or_default().push(Row { platform: "woo", id: i.id.clone(), name: i.name.clone(), stock });
+        }
+    }
+    // B312: Amazon alleen bij eigen verzending (FBA-voorraad beheert Amazon).
+    for i in crate::amazon::items(conn)? {
+        if let (false, Some(stock)) = (i.fba, i.quantity) {
+            out.entry(key(&i.sku)).or_default().push(Row { platform: "amazon", id: i.sku.clone(), name: format!("{} (Amazon)", if i.name.is_empty() { &i.sku } else { &i.name }), stock });
         }
     }
     Ok(out)
@@ -183,6 +189,7 @@ pub fn run(conn: &Connection, paths: &Paths, settings: &crate::store::Settings, 
             "shopify" => crate::shopify_schrijven::propose_stock(conn, paths, settings, agent_id, &d.item, d.target),
             "bol" => crate::bol::propose_stock(conn, paths, agent_id, &d.item, d.target),
             "woo" => crate::woo::propose_stock(conn, paths, agent_id, &d.item, d.target),
+            "amazon" => crate::amazon::propose_stock(conn, paths, agent_id, &d.item, d.target),
             other => Err(format!("Onbekende winkel: {other}")),
         };
         conn.execute("INSERT INTO voorraad_sync_tries (try_key, at) VALUES (?1, ?2) ON CONFLICT(try_key) DO UPDATE SET at = ?2", params![k, now()]).map_err(err)?;
@@ -258,6 +265,20 @@ pub fn refresh_channels(conn: &Connection, paths: &Paths, minutes: i64) -> Resul
             }
         }
     }
+    // B312: Amazon-listings (eigen verzending) voor voorraad gelijk houden.
+    if crate::amazon::is_configured() && due(conn, "amazon", minutes)? {
+        mark(conn, "amazon")?;
+        match crate::amazon::client().and_then(|a| crate::amazon::sync(conn, &a)) {
+            Ok(n) => {
+                append_log(paths, "Shopify", "Amazon-listings gelezen", &format!("{n} listing(s)"))?;
+                fresh.push("amazon");
+            }
+            Err(e) => {
+                crate::amazon::record_error(conn, &e)?;
+                append_log(paths, "Shopify", "Amazon lezen mislukt", &e)?;
+            }
+        }
+    }
     Ok(fresh)
 }
 
@@ -318,7 +339,7 @@ mod tests {
         conn.execute("UPDATE shopify_variants SET inventory = 4 WHERE sku = 'HOES-1'", []).unwrap();
         let o3 = run(&conn, &p, &s, "shopify", "shopify").unwrap();
         assert_eq!(o3.routine, 1, "{o3:?}");
-        assert!(set_config(&conn, &p, true, "amazon").is_err());
+        assert!(set_config(&conn, &p, true, "ebay").is_err());
     }
 
     #[test]
