@@ -17,6 +17,13 @@ Legenda: ✅ klaar · 🔄 bezig · ⏳ nog niet gestart · ⛔ geblokkeerd
 | 10 | Growth Commander (zichtbaarheid en groei) | 🔄 10.1 MVP, adviseursstand ✅ (`docs/GROWTH-COMMANDER.md`) · 10.2 content en plaatsen (YouTube) ✅ code, echte plaatsing wacht op Google Cloud-project · 10.3 meten (GA4, Search Console) en Meta pauzeren met stop-loss ✅ code, echte koppeling wacht op sleutels · 10.4 experimenten, trendradar, geplande analyses en Adviseur/Geassisteerd/Autopilot ✅ code, autopilot-upload wacht op YouTube-koppeling · 10.5 TikTok en Pinterest plaatsen, groeigeheugen, playbooks ✅ code (echte plaatsing wacht op de apps van de founder; Google Ads uitgesteld) |
 
 
+## ARIA: gesprek als heen-en-weer-berichten naar de AI, fase 2 (B313) (26-11)
+
+- GPT-4.1 en de andere online AI-diensten krijgen het eerdere gesprek nu als echte berichten (jij / ARIA om en
+  om), niet meer als tekstblok tussen de cijfers. Ollama krijgt het tekstblok zoals voorheen.
+- Getest in de kern tegen een nagebootste OpenAI-achtige server en Claude-server. Niet getest tegen het echte
+  GPT-4.1 (geen sleutel in deze omgeving) en niet in de geïnstalleerde app. Fase 3 wacht op akkoord.
+
 ## ARIA onthoudt opdrachten in het gesprek, fase 1 (B311) (26-11)
 
 - Wat ARIA in het scherm deed (zoeken op internet, pagina lezen, weer, nieuws, bestanden zoeken) staat nu met de
