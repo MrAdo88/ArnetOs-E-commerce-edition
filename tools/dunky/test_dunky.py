@@ -61,6 +61,14 @@ class Trainingsdata(unittest.TestCase):
         lek2["messages"][1]["content"] = kort["opdracht"].replace(kort["opdracht"].split()[-2], "nu", 1)
         fouten = maak.controleer_lek({"train": sets["train"] + [lek2], "validatie": sets["validatie"]})
         self.assertTrue(any(f"lijkt op taak {kort['id']}" in f for f in fouten), fouten[:3])
+        # Een voorbeeldbeschrijving mag niets beloven wat niet in de kenmerken staat (B325).
+        self.assertEqual(maak.beloften("hout, 40 cm", "Een veilig bord van 40 cm."), ["veilig"])
+        self.assertEqual(maak.beloften("hout, 40 cm", "Een bord van 50 cm."), ["50"])
+        self.assertEqual(maak.beloften("veilig glas, 40 cm", "Veilig glas van 40 cm, ook voor de koelkast."), [])
+        belofte = json.loads(json.dumps(next(r for r in sets["train"] if r["soort"] == "beschrijving")))
+        belofte["messages"][2]["content"] += " Moeiteloos schoon."
+        fouten = maak.controleer_lek({"train": sets["train"] + [belofte], "validatie": sets["validatie"]})
+        self.assertTrue(any("belooft iets" in f and "moeiteloos" in f for f in fouten), fouten[:3])
         # Hetzelfde product in een taak in vrije tekst (B324): de oude controle zag alleen "Product: X.".
         self.assertTrue(maak.zelfde_product("hondenmand", "Kun je een tekst schrijven voor deze hondenmand? 80 cm"))
         self.assertTrue(maak.zelfde_product("puzzel", "legpuzzel 1000 stukjes, schrijf ff een tekst"))
@@ -138,7 +146,7 @@ class Trainingsdata(unittest.TestCase):
             return [json.loads(r["messages"][2]["content"]) for r in train if r["soort"] == "gereedschap" and tekst in r["messages"][1]["content"]]
         nul = kies("Voorraad van ") + kies("Niets meer in huis van ")
         self.assertTrue(nul and all(v == {"naam": "winkel.voorraad", "invoer": {"product": v["invoer"]["product"], "aantal": 0}} for v in nul), nul)
-        actie = kies("Actieprijs voor de ") + kies("Korting op ")
+        actie = kies("Actieprijs voor de ") + kies("Korting op ") + kies("Deze week in de aanbieding") + kies(" gaat in de uitverkoop")
         self.assertTrue(actie and all(v["naam"] == "winkel.prijs" for v in actie), actie)
         vragen = {r["messages"][1]["content"] for r in train}
         self.assertFalse([r["messages"][1]["content"] for r in val if r["messages"][1]["content"] in vragen])
@@ -187,7 +195,7 @@ class Trainingsscript(unittest.TestCase):
     def test_proefstand_leest_de_gegevens_zonder_model_of_gpu(self):
         uit = subprocess.run([sys.executable, str(HIER / "train_dunky.py"), "--proef"], capture_output=True, text=True)
         self.assertEqual(uit.returncode, 0, uit.stderr)
-        self.assertIn("train: 602 voorbeelden", uit.stdout)
+        self.assertIn("train: 615 voorbeelden", uit.stdout)
         self.assertIn("validatie: 88 voorbeelden", uit.stdout)
         self.assertIn("er is niets getraind", uit.stdout)
 
