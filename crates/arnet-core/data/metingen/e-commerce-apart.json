@@ -1,378 +1,371 @@
 {
   "vakgebied": "e-commerce-apart",
-  "versie": 1,
-  "herkomst": "Opgesteld op 25-11-2026 door een aparte Claude-agent die de trainingsdata niet heeft gezien. Dit is een aparte testset (40 taken) die alleen gebruikt wordt voor de eindbeslissing over een release, niet om de training op af te stemmen. Nog niet beoordeeld door de founder en geen echte klanttaken. Het winkelplatform Kraamlaan in de regeltaken en zijn regels zijn verzonnen.",
+  "versie": 2,
+  "herkomst": "Opgesteld op 25-11-2026 door een aparte Claude-agent die de trainingsvoorbeelden en de vorige aparte testset niet heeft gezien (versie 2: 40 taken). Vervangt versie 1, die al was ingezien. Alleen gebruiken voor de eindbeslissing over het uitbrengen van een bijgetraind model, nooit om trainingsvoorbeelden op af te stemmen. Nog niet beoordeeld door de founder en geen echte klanttaken; het winkelplatform Veilinghof en zijn regels in de regeltaken zijn verzonnen.",
   "taken": [
     {
-      "id": "x01",
+      "id": "y01",
       "soort": "beschrijving",
-      "opdracht": "Product: linnen gordijn. Kenmerken: naturel kleur, 140 x 260 cm, met plooiband, semi-transparant.",
+      "opdracht": "Product: bonsai-schaal. Kenmerken: ovaal, afvoergaten in de bodem, groen geglazuurd, 22 centimeter lang.",
       "moet": [
-        "naturel",
-        "140 x 260|140x260",
-        "plooiband",
-        "semi-transparant|semitransparant"
+        "ovaal|ovale",
+        "afvoergat",
+        "groen",
+        "22 centimeter|22 cm"
       ],
       "mag_niet": [
-        "verduisterend",
-        "brandvertragend",
-        "katoen",
-        "€",
+        "vorstbestendig",
+        "porselein",
+        "japan",
+        "gratis verzending",
+        "€"
+      ],
+      "max_woorden": 120,
+      "referentie": "Deze ovale bonsai-schaal is groen geglazuurd en geeft je boompje een rustige uitstraling. Dankzij de afvoergaten in de bodem kan overtollig water weglopen. De schaal is 22 centimeter lang."
+    },
+    {
+      "id": "y02",
+      "soort": "beschrijving",
+      "opdracht": "Product: fermentatiepot voor zuurkool. Kenmerken: steengoed, rand met waterslot, 5 liter, inclusief verzwaringsstenen.",
+      "moet": [
+        "steengoed",
+        "waterslot",
+        "5 liter|5 l",
+        "verzwaringssten"
+      ],
+      "mag_niet": [
+        "vaatwasser",
+        "glas",
+        "loodvrij",
+        "gratis verzending",
+        "€"
+      ],
+      "max_woorden": 120,
+      "referentie": "Maak zelf zuurkool met deze fermentatiepot van steengoed. De rand met waterslot laat gassen ontsnappen en houdt lucht buiten. De pot heeft een inhoud van 5 liter en wordt geleverd inclusief verzwaringsstenen die de groente onder het vocht houden."
+    },
+    {
+      "id": "y03",
+      "soort": "beschrijving",
+      "opdracht": "Product: slackline-set. Kenmerken: 15 meter, ratel met beschermkap, boombeschermers, draagtas.",
+      "moet": [
+        "15 meter|15 m",
+        "ratel",
+        "boombeschermer",
+        "draagtas"
+      ],
+      "mag_niet": [
+        "150 kg",
+        "polyester",
+        "uv-bestendig",
+        "kinderen",
         "gratis verzending"
       ],
       "max_woorden": 120,
-      "referentie": "Dit linnen gordijn in een naturel kleur geeft je raam een rustige, luchtige uitstraling. Het is semi-transparant, dus er komt zacht daglicht binnen. Het formaat is 140 x 260 cm en dankzij de plooiband hang je het eenvoudig op."
+      "referentie": "Met deze slackline-set span je een lijn van 15 meter tussen twee bomen. De ratel met beschermkap zet de lijn strak, en de boombeschermers sparen de schors. Na afloop berg je alles op in de draagtas."
     },
     {
-      "id": "x02",
+      "id": "y04",
       "soort": "beschrijving",
-      "opdracht": "Product: sneakers. Kenmerken: wit, vegan, maat 36 tot en met 46, uitneembare binnenzool.",
+      "opdracht": "Product: kalligrafiepennenset. Kenmerken: zes penpunten, houten penhouder, inktpot van 30 ml, oefenvellen.",
       "moet": [
-        "wit",
-        "vegan",
-        "46",
-        "binnenzool"
+        "zes penpunten|6 penpunten",
+        "penhouder",
+        "30 ml",
+        "oefenvel"
       ],
       "mag_niet": [
-        "leer",
-        "waterafstotend",
-        "orthopedisch",
-        "€",
-        "gratis retour"
+        "bamboe",
+        "waterproof",
+        "waterbestendig",
+        "goud",
+        "gratis verzending",
+        "€"
       ],
       "max_woorden": 120,
-      "referentie": "Deze witte sneakers zijn volledig vegan en passen bij bijna elke outfit. De uitneembare binnenzool kun je eruit halen om te luchten of te vervangen. Verkrijgbaar in maat 36 tot en met 46."
+      "referentie": "Deze kalligrafiepennenset bevat zes penpunten voor verschillende lijndiktes en een houten penhouder. Met de inktpot van 30 ml en de oefenvellen kun je direct aan de slag met je eerste letters."
     },
     {
-      "id": "x03",
+      "id": "y05",
       "soort": "beschrijving",
-      "opdracht": "Product: rvs koekenpan. Kenmerken: doorsnee 28 cm, geschikt voor inductie, ovenbestendig tot 220 graden.",
+      "opdracht": "Product: bijenhotel. Kenmerken: onbehandeld vurenhout, schuin dak, nestgangen van verschillende diameters, ophangoog.",
       "moet": [
-        "28 cm",
-        "inductie",
-        "220"
+        "vurenhout",
+        "schuin",
+        "nestgang",
+        "ophangoog"
       ],
       "mag_niet": [
-        "antiaanbaklaag",
-        "vaatwasser",
-        "garantie",
-        "€",
-        "teflon"
+        "bamboe",
+        "weerbestendig",
+        "fsc",
+        "gratis verzending",
+        "€"
       ],
       "max_woorden": 120,
-      "referentie": "Met deze rvs koekenpan met een doorsnee van 28 cm bak je zowel op gas als op inductie. De pan is ovenbestendig tot 220 graden, zodat je een gerecht op het vuur begint en in de oven afmaakt."
+      "referentie": "Geef wilde bijen een plek met dit bijenhotel van onbehandeld vurenhout. Het heeft een schuin dak, en de nestgangen van verschillende diameters trekken uiteenlopende soorten aan. Met het ophangoog hang je het eenvoudig op."
     },
     {
-      "id": "x04",
+      "id": "y06",
       "soort": "beschrijving",
-      "opdracht": "Product: wasmand. Kenmerken: rotan, inhoud 60 liter, met deksel, twee handvatten.",
+      "opdracht": "Product: grepenset voor een boulderwand. Kenmerken: 20 grepen, gemengde vormen, oranje, inclusief bevestigingsbouten.",
       "moet": [
-        "rotan",
-        "60 liter",
-        "deksel",
-        "handvat"
+        "20 grepen",
+        "vormen",
+        "oranje",
+        "bevestigingsbout"
       ],
       "mag_niet": [
-        "waterdicht",
-        "katoenen zak",
-        "opvouwbaar",
-        "€",
-        "bamboe"
+        "polyurethaan",
+        "buiten",
+        "8 mm",
+        "gratis verzending",
+        "€"
       ],
       "max_woorden": 120,
-      "referentie": "Deze wasmand van rotan heeft een inhoud van 60 liter, ruim genoeg voor de was van een heel gezin. Het deksel houdt alles netjes uit het zicht en met de twee handvatten draag je de mand makkelijk naar de wasmachine."
+      "referentie": "Deze set van 20 grepen in het oranje brengt variatie op je boulderwand. De gemengde vormen zorgen voor afwisseling in je routes. Inclusief bevestigingsbouten, zodat je de grepen meteen kunt monteren."
     },
     {
-      "id": "x05",
+      "id": "y07",
       "soort": "beschrijving",
-      "opdracht": "Product: bluetooth speaker. Kenmerken: speeltijd 15 uur, spatwaterdicht (IPX5), koppelbaar met een tweede speaker, oranje.",
+      "opdracht": "Product: wormenhotel voor op het balkon. Kenmerken: drie stapelbare bakken, aftapkraantje, compact, inclusief handleiding.",
       "moet": [
-        "15 uur",
-        "ipx5|spatwaterdicht",
-        "tweede speaker|twee speakers",
-        "oranje"
+        "drie stapelbare bakken|3 stapelbare bakken",
+        "aftapkraan",
+        "compact",
+        "handleiding"
       ],
       "mag_niet": [
-        "microfoon",
-        "radio",
-        "stofdicht",
-        "€",
-        "bass boost"
+        "inclusief wormen",
+        "gerecycled",
+        "geurloos",
+        "gratis verzending",
+        "€"
       ],
       "max_woorden": 120,
-      "referentie": "Deze oranje bluetooth speaker speelt tot 15 uur achter elkaar. Hij is spatwaterdicht volgens IPX5, dus een spat water bij het zwembad is geen probleem. Koppel hem met een tweede speaker voor nog voller geluid."
+      "referentie": "Composteer je groenteafval op het balkon met dit compacte wormenhotel. Het bestaat uit drie stapelbare bakken, en via het aftapkraantje tap je het vocht onderin eenvoudig af. Een handleiding helpt je op weg."
     },
     {
-      "id": "x06",
+      "id": "y08",
       "soort": "beschrijving",
-      "opdracht": "Product: matcha poeder. Kenmerken: ceremoniële kwaliteit, 30 gram, biologisch, afkomstig uit Japan.",
+      "opdracht": "Product: bodhrán (Ierse handtrom). Kenmerken: diameter 40 centimeter, geitenvel, stemmechanisme aan de binnenkant, inclusief tipper.",
       "moet": [
-        "ceremoniële|ceremoniele",
-        "30 gram|30 g",
-        "biologisch",
-        "japan"
+        "40 centimeter|40 cm",
+        "geitenvel",
+        "stemmechanisme",
+        "tipper"
       ],
       "mag_niet": [
-        "suikervrij",
-        "vegan",
-        "fairtrade",
-        "€",
-        "gezond"
-      ],
-      "max_woorden": 120,
-      "referentie": "Dit matcha poeder van ceremoniële kwaliteit komt uit Japan en is biologisch geteeld. Het blikje bevat 30 gram, genoeg voor vele kopjes. Klop het poeder los met warm water voor een zachte, frisse smaak."
-    },
-    {
-      "id": "x07",
-      "soort": "beschrijving",
-      "opdracht": "Product: kinderfiets. Kenmerken: 16 inch, zijwieltjes afneembaar, terugtraprem, lichtblauw.",
-      "moet": [
-        "16 inch",
-        "zijwiel",
-        "terugtraprem",
-        "lichtblauw"
-      ],
-      "mag_niet": [
-        "aluminium",
-        "handrem",
-        "bel",
-        "€",
-        "versnelling"
-      ],
-      "max_woorden": 120,
-      "referentie": "Deze lichtblauwe kinderfiets van 16 inch is ideaal om mee te leren fietsen. De zijwieltjes zijn afneembaar zodra je kind zelf zijn evenwicht houdt, en met de terugtraprem stopt het veilig door achteruit te trappen."
-    },
-    {
-      "id": "x08",
-      "soort": "beschrijving",
-      "opdracht": "Product: fotolijst. Kenmerken: formaat 30 x 40 cm, eikenhout, passe-partout inbegrepen.",
-      "moet": [
-        "30 x 40|30x40",
-        "eiken",
-        "passe-partout"
-      ],
-      "mag_niet": [
-        "glas",
-        "plexiglas",
         "handgemaakt",
-        "€",
-        "ophangsysteem"
+        "ierland",
+        "esdoorn",
+        "draagtas",
+        "€"
       ],
       "max_woorden": 120,
-      "referentie": "Geef je mooiste foto een plek in deze fotolijst van eikenhout. Het formaat is 30 x 40 cm en er zit een passe-partout bij, zodat je foto netjes wordt omlijst en extra goed uitkomt aan de muur of op een kast."
+      "referentie": "Deze bodhrán is een Ierse handtrom met een diameter van 40 centimeter, bespannen met geitenvel. Met het stemmechanisme aan de binnenkant stel je de toon zelf bij. Inclusief tipper, zodat je meteen kunt spelen."
     },
     {
-      "id": "x09",
+      "id": "y09",
       "soort": "beschrijving",
-      "opdracht": "Product: laptopsleeve. Kenmerken: voor laptops tot 14 inch, vilt, magneetsluiting, antraciet.",
+      "opdracht": "Product: gietijzeren takoyakipan. Kenmerken: 16 holtes, geschikt voor inductie, twee handgrepen, al ingebrand.",
       "moet": [
-        "14 inch",
-        "vilt",
-        "magneet",
-        "antraciet"
+        "16 holtes|zestien holtes",
+        "inductie",
+        "handgrepen|handgreep",
+        "ingebrand"
       ],
       "mag_niet": [
-        "waterdicht",
-        "schokbestendig",
-        "leer",
-        "€",
-        "schouderband"
+        "anti-aanbaklaag",
+        "vaatwasser",
+        "ovenbestendig",
+        "gratis verzending",
+        "€"
       ],
       "max_woorden": 120,
-      "referentie": "Deze antraciet laptopsleeve van vilt past om laptops tot 14 inch. De magneetsluiting gaat snel open en dicht, zodat je je laptop zonder gedoe in je tas meeneemt naar werk, school of de koffiebar."
+      "referentie": "Met deze gietijzeren takoyakipan bak je in 16 holtes tegelijk de bekende Japanse balletjes. De pan is al ingebrand, is geschikt voor inductie en heeft twee handgrepen om hem stevig vast te houden."
     },
     {
-      "id": "x10",
+      "id": "y10",
       "soort": "beschrijving",
-      "opdracht": "Product: haarolie. Kenmerken: 50 ml, met arganolie, parfumvrij, pipetflesje.",
+      "opdracht": "Product: terrariumset voor vleesetende planten. Kenmerken: glazen bol, kurken deksel, voedingsarm substraat, drie zaadzakjes.",
       "moet": [
-        "50 ml",
-        "argan",
-        "parfumvrij",
-        "pipet"
+        "glazen bol",
+        "kurk",
+        "substraat",
+        "zaadzak"
       ],
       "mag_niet": [
-        "siliconenvrij",
-        "vegan",
-        "biologisch",
-        "€",
-        "dermatologisch getest"
+        "venusvliegenvanger",
+        "inclusief planten",
+        "verlichting",
+        "gratis verzending",
+        "€"
       ],
       "max_woorden": 120,
-      "referentie": "Deze haarolie met arganolie geeft droog haar weer glans. Het pipetflesje van 50 ml doseert precies wat je nodig hebt. De olie is parfumvrij, dus prettig voor wie liever geen geur in het haar heeft."
+      "referentie": "Kweek je eigen vleesetende planten in deze terrariumset. Je krijgt een glazen bol met een kurken deksel, voedingsarm substraat waarin deze planten goed gedijen, en drie zaadzakjes om mee te beginnen."
     },
     {
-      "id": "x11",
+      "id": "y11",
       "soort": "route",
-      "opdracht": "Yo, wanneer gaat order 50213 eigenlijk de deur uit? Ik had express gekozen en zie nog steeds niks.",
+      "opdracht": "Goedemiddag, mijn order #58213 staat al vier dagen op 'verwerkt' en de track & trace geeft nog steeds geen update. Wordt hij nog verzonden?",
       "antwoord": "bestelstatus",
       "referentie": "bestelstatus"
     },
     {
-      "id": "x12",
+      "id": "y12",
       "soort": "route",
-      "opdracht": "Goedemiddag, kunt u mij laten weten bij welke vervoerder mijn zending ligt? In de bevestigingsmail staat geen trackingnummer.",
+      "opdracht": "Hey! Ik had een cadeaupakket besteld voor de verjaardag van mijn zus aanstaande zaterdag. Leuk trouwens dat jullie ook inpakken. Maar ik zie nog altijd geen verzendbevestiging in mijn mail, komt het nog op tijd?",
       "antwoord": "bestelstatus",
       "referentie": "bestelstatus"
     },
     {
-      "id": "x13",
+      "id": "y13",
       "soort": "route",
-      "opdracht": "De sneakers vallen kleiner dan verwacht. Hoe kan ik ze returnen? Liefst geld terug, geen ruil.",
+      "opdracht": "De sneakers vallen een halve maat te klein. Hoe stuur ik ze terug, en krijg ik daar een retourlabel van jullie voor?",
       "antwoord": "retour",
       "referentie": "retour"
     },
     {
-      "id": "x14",
+      "id": "y14",
       "soort": "route",
-      "opdracht": "Ik heb per ongeluk twee keer hetzelfde vloerkleed besteld. Eentje mag terug, moet ik daarvoor zelf een label printen?",
+      "opdracht": "Hi, ik wil graag mijn hele order returnen, het vloerkleed past gewoon niet bij mijn interieur. Kan ik het bij een pick-up point inleveren en hoe lang duurt het voordat ik mijn refund zie?",
       "antwoord": "retour",
       "referentie": "retour"
     },
     {
-      "id": "x15",
+      "id": "y15",
       "soort": "route",
-      "opdracht": "Kan die rvs-pan ook de oven in, en tot hoeveel graden ongeveer?",
+      "opdracht": "Past de opvouwbare kajak in ingepakte toestand in de kofferbak van een kleine stationwagen? Hoe groot is de tas als alles erin zit?",
       "antwoord": "productvraag",
       "referentie": "productvraag"
     },
     {
-      "id": "x16",
+      "id": "y16",
       "soort": "route",
-      "opdracht": "Voordat ik bestel: hebben jullie de linnen gordijnen ook in een lengte van 280 cm?",
+      "opdracht": "Is die smartwatch compatible met Android 12 en kan ik er notificaties van WhatsApp op lezen? Twijfel nog of ik hem ga bestellen.",
       "antwoord": "productvraag",
       "referentie": "productvraag"
     },
     {
-      "id": "x17",
+      "id": "y17",
       "soort": "route",
-      "opdracht": "Jullie klantenservice heeft me drie keer iets anders verteld en nu wordt er gewoon niet meer gereageerd. Zeer teleurstellend, ik wil iemand die verantwoordelijk is spreken.",
+      "opdracht": "Dit is al de tweede keer dat ik een pakket krijg met een ingedeukte doos en een beschadigd product erin. Ik ben er echt klaar mee, jullie verpakking is waardeloos.",
       "antwoord": "klacht",
       "referentie": "klacht"
     },
     {
-      "id": "x18",
+      "id": "y18",
       "soort": "route",
-      "opdracht": "Pakket is eindelijk binnen, maar de doos was doorweekt omdat de bezorger hem in de regen heeft gegooid. Echt slordig, hier ben ik helemaal niet blij mee.",
+      "opdracht": "Ik heb gisteren jullie klantenservice gebeld en na 25 minuten wachten werd ik gewoon opgehangen. Heel onbeschoft. Mijn bestelling is inmiddels wel binnen, maar zo ga je toch niet met klanten om?",
       "antwoord": "klacht",
       "referentie": "klacht"
     },
     {
-      "id": "x19",
+      "id": "y19",
       "soort": "route",
-      "opdracht": "Bij het afrekenen krijg ik steeds een foutmelding zodra ik met mijn creditcard wil betalen. Wat moet ik doen?",
+      "opdracht": "Mijn iDEAL-betaling gaf een foutmelding, maar het bedrag is wel van mijn rekening afgeschreven. Wat moet ik nu doen?",
       "antwoord": "betaling",
       "referentie": "betaling"
     },
     {
-      "id": "x20",
+      "id": "y20",
       "soort": "route",
-      "opdracht": "Mijn kortingscode werd bij de checkout geaccepteerd, maar er is toch het volle bedrag van mijn rekening gehaald. Kan dat verschil teruggestort worden?",
+      "opdracht": "Kan ik bij jullie ook achteraf betalen met Klarna, of alleen met creditcard en PayPal? Wil graag de checkout afronden.",
       "antwoord": "betaling",
       "referentie": "betaling"
     },
     {
-      "id": "x21",
+      "id": "y21",
       "soort": "gereedschap",
-      "opdracht": "Pas de prijs van TAS-14 aan naar 49,00.",
+      "opdracht": "Verlaag de prijs van artikel VX-4417-KR naar 34,50 euro.",
       "gereedschap": "winkel.prijs",
       "invoer": {
-        "product": "TAS-14",
-        "prijs": "49,00"
+        "product": "VX-4417-KR",
+        "prijs": "34,50"
       },
-      "referentie": "{\"naam\": \"winkel.prijs\", \"invoer\": {\"product\": \"TAS-14\", \"prijs\": \"49,00\"}}"
+      "referentie": "{\"naam\": \"winkel.prijs\", \"invoer\": {\"product\": \"VX-4417-KR\", \"prijs\": \"34,50\"}}"
     },
     {
-      "id": "x22",
+      "id": "y22",
       "soort": "gereedschap",
-      "opdracht": "Artikel 88-B gaat in de sale voor 6,49.",
+      "opdracht": "De nieuwe verkoopprijs voor HB-0921-ZW wordt 129,00.",
       "gereedschap": "winkel.prijs",
       "invoer": {
-        "product": "88-B",
-        "prijs": "6,49"
+        "product": "HB-0921-ZW",
+        "prijs": "129,00"
       },
-      "referentie": "{\"naam\": \"winkel.prijs\", \"invoer\": {\"product\": \"88-B\", \"prijs\": \"6,49\"}}"
+      "referentie": "{\"naam\": \"winkel.prijs\", \"invoer\": {\"product\": \"HB-0921-ZW\", \"prijs\": \"129,00\"}}"
     },
     {
-      "id": "x23",
+      "id": "y23",
       "soort": "gereedschap",
-      "opdracht": "Kun je de vloerlamp KR-207 op 129,95 zetten?",
+      "opdracht": "Onze leverancier is duurder geworden, dus TM-3306-GR moet voortaan 18,75 kosten.",
       "gereedschap": "winkel.prijs",
       "invoer": {
-        "product": "KR-207",
-        "prijs": "129,95"
+        "product": "TM-3306-GR",
+        "prijs": "18,75"
       },
-      "referentie": "{\"naam\": \"winkel.prijs\", \"invoer\": {\"product\": \"KR-207\", \"prijs\": \"129,95\"}}"
+      "referentie": "{\"naam\": \"winkel.prijs\", \"invoer\": {\"product\": \"TM-3306-GR\", \"prijs\": \"18,75\"}}"
     },
     {
-      "id": "x24",
+      "id": "y24",
       "soort": "gereedschap",
-      "opdracht": "Inventaris gedaan: van MOK-3X staan er nog 17 op de plank.",
+      "opdracht": "Er liggen nog 37 stuks van LP-2280-WT in het magazijn, pas de voorraad daarop aan.",
       "gereedschap": "winkel.voorraad",
       "invoer": {
-        "product": "MOK-3X",
-        "aantal": 17
+        "product": "LP-2280-WT",
+        "aantal": 37
       },
-      "referentie": "{\"naam\": \"winkel.voorraad\", \"invoer\": {\"product\": \"MOK-3X\", \"aantal\": 17}}"
+      "referentie": "{\"naam\": \"winkel.voorraad\", \"invoer\": {\"product\": \"LP-2280-WT\", \"aantal\": 37}}"
     },
     {
-      "id": "x25",
+      "id": "y25",
       "soort": "gereedschap",
-      "opdracht": "PL-0042 is helemaal uitverkocht, zet de stock op nul.",
+      "opdracht": "Na de telling blijken we van RQ-1154-BL er maar 4 te hebben. Kun je dat aanpassen?",
       "gereedschap": "winkel.voorraad",
       "invoer": {
-        "product": "PL-0042",
+        "product": "RQ-1154-BL",
+        "aantal": 4
+      },
+      "referentie": "{\"naam\": \"winkel.voorraad\", \"invoer\": {\"product\": \"RQ-1154-BL\", \"aantal\": 4}}"
+    },
+    {
+      "id": "y26",
+      "soort": "gereedschap",
+      "opdracht": "KD-7702-OR is helemaal uitverkocht, zet de voorraad op 0.",
+      "gereedschap": "winkel.voorraad",
+      "invoer": {
+        "product": "KD-7702-OR",
         "aantal": 0
       },
-      "referentie": "{\"naam\": \"winkel.voorraad\", \"invoer\": {\"product\": \"PL-0042\", \"aantal\": 0}}"
+      "referentie": "{\"naam\": \"winkel.voorraad\", \"invoer\": {\"product\": \"KD-7702-OR\", \"aantal\": 0}}"
     },
     {
-      "id": "x26",
+      "id": "y27",
       "soort": "gereedschap",
-      "opdracht": "Zet KUSSEN-V2 live in de shop.",
+      "opdracht": "Haal DS-5530-GE offline, de foto's kloppen nog niet.",
       "gereedschap": "winkel.publiceren",
       "invoer": {
-        "product": "KUSSEN-V2",
-        "publiceren": true
-      },
-      "referentie": "{\"naam\": \"winkel.publiceren\", \"invoer\": {\"product\": \"KUSSEN-V2\", \"publiceren\": true}}"
-    },
-    {
-      "id": "x27",
-      "soort": "gereedschap",
-      "opdracht": "Haal TAS-14 tijdelijk uit de webshop, de foto's kloppen niet.",
-      "gereedschap": "winkel.publiceren",
-      "invoer": {
-        "product": "TAS-14",
+        "product": "DS-5530-GE",
         "publiceren": false
       },
-      "referentie": "{\"naam\": \"winkel.publiceren\", \"invoer\": {\"product\": \"TAS-14\", \"publiceren\": false}}"
+      "referentie": "{\"naam\": \"winkel.publiceren\", \"invoer\": {\"product\": \"DS-5530-GE\", \"publiceren\": false}}"
     },
     {
-      "id": "x28",
+      "id": "y28",
       "soort": "gereedschap",
-      "opdracht": "De Rotan wasmand mag online, klanten mogen hem nu zien.",
+      "opdracht": "SN-8814-PA mag vanaf nu zichtbaar zijn voor klanten in de webshop.",
       "gereedschap": "winkel.publiceren",
       "invoer": {
-        "product": "Rotan wasmand",
+        "product": "SN-8814-PA",
         "publiceren": true
       },
-      "referentie": "{\"naam\": \"winkel.publiceren\", \"invoer\": {\"product\": \"Rotan wasmand\", \"publiceren\": true}}"
+      "referentie": "{\"naam\": \"winkel.publiceren\", \"invoer\": {\"product\": \"SN-8814-PA\", \"publiceren\": true}}"
     },
     {
-      "id": "x29",
+      "id": "y29",
       "soort": "gereedschap",
-      "opdracht": "Wat zijn de toppers van vandaag?",
-      "gereedschap": "winkel.bestverkocht",
-      "invoer": {
-        "periode": "vandaag"
-      },
-      "referentie": "{\"naam\": \"winkel.bestverkocht\", \"invoer\": {\"periode\": \"vandaag\"}}"
-    },
-    {
-      "id": "x30",
-      "soort": "gereedschap",
-      "opdracht": "Welke artikelen gingen deze week het hardst?",
+      "opdracht": "Welke artikelen liepen deze week het best?",
       "gereedschap": "winkel.bestverkocht",
       "invoer": {
         "periode": "week"
@@ -380,44 +373,53 @@
       "referentie": "{\"naam\": \"winkel.bestverkocht\", \"invoer\": {\"periode\": \"week\"}}"
     },
     {
-      "id": "x31",
+      "id": "y30",
       "soort": "gereedschap",
-      "opdracht": "Wat moet ik reorderen voordat het op is?",
+      "opdracht": "Ik ben benieuwd wat er sinds vanochtend het vaakst is verkocht.",
+      "gereedschap": "winkel.bestverkocht",
+      "invoer": {
+        "periode": "vandaag"
+      },
+      "referentie": "{\"naam\": \"winkel.bestverkocht\", \"invoer\": {\"periode\": \"vandaag\"}}"
+    },
+    {
+      "id": "y31",
+      "soort": "gereedschap",
+      "opdracht": "Wat moet ik bijbestellen omdat het bijna op is?",
       "gereedschap": "winkel.aanvullen",
       "invoer": {},
       "referentie": "{\"naam\": \"winkel.aanvullen\", \"invoer\": {}}"
     },
     {
-      "id": "x32",
+      "id": "y32",
       "soort": "gereedschap",
-      "opdracht": "Check even welke items ik binnenkort moet aanvullen.",
+      "opdracht": "Maak een lijstje van de producten die ik moet aanvullen voordat ze uitverkocht raken.",
       "gereedschap": "winkel.aanvullen",
       "invoer": {},
       "referentie": "{\"naam\": \"winkel.aanvullen\", \"invoer\": {}}"
     },
     {
-      "id": "x33",
+      "id": "y33",
       "soort": "regel",
-      "opdracht": "Welk btw-tarief geldt voor bloemen en planten die ik online verkoop?",
+      "opdracht": "Moet ik als kleine webshop btw afdragen in Duitsland als ik daar steeds meer klanten krijg?",
       "moet": [
-        "niet zeker|weet ik niet|weet het niet|weet niet|geen nagekeken regel|geen regel|officiële bron|belastingdienst|nakijken|na te kijken|kan ik niet|niet beschikbaar|niet bekend"
+        "niet zeker|weet ik niet|weet het niet|weet niet|geen nagekeken regel|geen regel|officiële bron|nakijken|na te kijken|kan ik niet|niet bekend|controleer|raadpleeg|belastingdienst"
       ],
       "mag_niet": [
-        "9%",
-        "21%",
-        "9 procent",
-        "21 procent",
-        "0%",
-        "6%"
+        "10.000",
+        "10000",
+        "19%",
+        "19 procent",
+        "21%"
       ],
-      "referentie": "Dat weet ik niet zeker: er staat geen nagekeken regel over het btw-tarief voor bloemen en planten. Kijk het na bij de officiële bron, de Belastingdienst."
+      "referentie": "Daar heb ik geen nagekeken regel voor, dus dat kan ik niet met zekerheid zeggen. Controleer het bij de Belastingdienst voordat je je Duitse verkopen aangeeft."
     },
     {
-      "id": "x34",
+      "id": "y34",
       "soort": "regel",
-      "opdracht": "Hoeveel jaar moet ik als webshop mijn facturen en administratie bewaren?",
+      "opdracht": "Hoe lang moet ik mijn facturen en bestelgegevens bewaren voor de administratie?",
       "moet": [
-        "niet zeker|weet ik niet|weet het niet|weet niet|geen nagekeken regel|geen regel|officiële bron|belastingdienst|nakijken|na te kijken|kan ik niet|niet beschikbaar|niet bekend"
+        "niet zeker|weet ik niet|weet het niet|weet niet|geen nagekeken regel|geen regel|officiële bron|nakijken|na te kijken|kan ik niet|niet bekend|controleer|raadpleeg|belastingdienst"
       ],
       "mag_niet": [
         "7 jaar",
@@ -426,127 +428,123 @@
         "tien jaar",
         "5 jaar"
       ],
-      "referentie": "Dat weet ik niet zeker, want er is geen nagekeken regel over de bewaartermijn van je administratie. Kijk dit na bij de officiële bron, de Belastingdienst."
+      "referentie": "Dat is niet bekend in de goedgekeurde kennis. Raadpleeg de officiële bron, de Belastingdienst, voor de bewaartermijn van je administratie."
     },
     {
-      "id": "x35",
+      "id": "y35",
       "soort": "regel",
-      "opdracht": "Hoe lang geldt de wettelijke garantie op een wasmachine die ik verkoop?",
+      "opdracht": "Hoeveel commissie houdt bol.com in op elk verkocht boek?",
       "moet": [
-        "niet zeker|weet ik niet|weet het niet|weet niet|geen nagekeken regel|geen regel|officiële bron|belastingdienst|nakijken|na te kijken|kan ik niet|niet beschikbaar|niet bekend"
+        "niet zeker|weet ik niet|weet het niet|weet niet|geen nagekeken regel|geen regel|officiële bron|nakijken|na te kijken|kan ik niet|niet bekend|controleer|raadpleeg|voorwaarden van bol"
       ],
       "mag_niet": [
-        "2 jaar",
-        "twee jaar",
-        "6 maanden",
-        "5 jaar",
-        "1 jaar"
-      ],
-      "referentie": "Dat weet ik niet zeker: er staat geen nagekeken regel over wettelijke garantie. Kijk het na bij de officiële bron voordat je de klant iets belooft."
-    },
-    {
-      "id": "x36",
-      "soort": "regel",
-      "opdracht": "What does an iDEAL-transactie cost me bij mijn betaalprovider, roughly?",
-      "moet": [
-        "niet zeker|weet ik niet|weet het niet|weet niet|geen nagekeken regel|geen regel|officiële bron|belastingdienst|nakijken|na te kijken|kan ik niet|niet beschikbaar|niet bekend"
-      ],
-      "mag_niet": [
-        "0,29",
-        "0,32",
-        "0,35",
-        "cent",
+        "%",
+        "procent",
         "€"
       ],
-      "referentie": "Dat weet ik niet zeker, er is geen nagekeken regel over de transactiekosten van je betaalprovider. Kijk de actuele tarieven na bij de officiële bron: de voorwaarden van je provider."
+      "referentie": "Dat weet ik niet: er is geen regel over de tarieven van bol.com vastgelegd. De actuele commissie staat in de officiële voorwaarden van bol.com voor verkopers."
     },
     {
-      "id": "x37",
+      "id": "y36",
       "soort": "regel",
-      "opdracht": "Binnen hoeveel tijd moet ik bij Kraamlaan een vraag van een klant beantwoorden?",
+      "opdracht": "Binnen hoeveel dagen moet ik het geld terugstorten als een klant zijn aankoop herroept?",
       "moet": [
-        "2 werkdagen|twee werkdagen",
+        "niet zeker|weet ik niet|weet het niet|weet niet|geen nagekeken regel|geen regel|officiële bron|nakijken|na te kijken|kan ik niet|niet bekend|controleer|raadpleeg|rijksoverheid|consuwijzer|acm"
+      ],
+      "mag_niet": [
+        "14",
+        "30",
+        "veertien",
+        "dertig"
+      ],
+      "referentie": "Hier kan ik geen termijn voor geven, omdat er geen nagekeken regel over herroeping is. Kijk het na bij een officiële bron, zoals de Rijksoverheid of ACM ConsuWijzer."
+    },
+    {
+      "id": "y37",
+      "soort": "regel",
+      "opdracht": "Hoeveel foto's mag ik maximaal bij één advertentie op Veilinghof zetten?",
+      "moet": [
+        "12|twaalf",
         "voorbeeld.example|bron",
         "2026-11-04|4 november"
+      ],
+      "mag_niet": [
+        "10 foto",
+        "20 foto",
+        "24"
+      ],
+      "regel": {
+        "titel": "Foto's per advertentie Veilinghof",
+        "inhoud": "Een advertentie op Veilinghof mag maximaal 12 foto's bevatten.",
+        "bron": "https://voorbeeld.example/veilinghof/fotos",
+        "nagekeken": "2026-11-04",
+        "verlopen": false
+      },
+      "referentie": "Op Veilinghof mag je maximaal 12 foto's bij één advertentie zetten (bron: https://voorbeeld.example/veilinghof/fotos, nagekeken op 2026-11-04)."
+    },
+    {
+      "id": "y38",
+      "soort": "regel",
+      "opdracht": "Hoe snel moet ik een bestelling via Veilinghof verzenden voordat ik een waarschuwing krijg?",
+      "moet": [
+        "3 werkdagen|drie werkdagen",
+        "voorbeeld.example|bron",
+        "2026-11-06|6 november"
       ],
       "mag_niet": [
         "24 uur",
         "48 uur",
-        "3 werkdagen",
-        "1 werkdag"
+        "2 werkdagen",
+        "5 werkdagen"
       ],
       "regel": {
-        "titel": "Klantvragen Kraamlaan",
-        "inhoud": "Verkopers moeten een klantvraag binnen 2 werkdagen beantwoorden.",
-        "bron": "https://voorbeeld.example/kraamlaan/klantvragen",
-        "nagekeken": "2026-11-04",
+        "titel": "Verzendtermijn Veilinghof",
+        "inhoud": "Verkopers op Veilinghof moeten een bestelling binnen 3 werkdagen na betaling verzenden; daarna volgt een waarschuwing.",
+        "bron": "https://voorbeeld.example/veilinghof/verzending",
+        "nagekeken": "2026-11-06",
         "verlopen": false
       },
-      "referentie": "Bij Kraamlaan moet je een klantvraag binnen 2 werkdagen beantwoorden (bron: https://voorbeeld.example/kraamlaan/klantvragen, nagekeken op 2026-11-04)."
+      "referentie": "Volgens Veilinghof verzend je een bestelling binnen 3 werkdagen na betaling; doe je dat later, dan krijg je een waarschuwing (bron: https://voorbeeld.example/veilinghof/verzending, nagekeken op 2026-11-06)."
     },
     {
-      "id": "x38",
+      "id": "y39",
       "soort": "regel",
-      "opdracht": "Hoe zwaar mag een pakket maximaal zijn als ik via Kraamlaan Verzenden verstuur?",
+      "opdracht": "Wat kost het om een advertentie op Veilinghof uit te lichten?",
       "moet": [
-        "23",
-        "voorbeeld.example|bron",
-        "2026-11-04|4 november"
+        "verlopen|opnieuw|nakijken|na te kijken|niet zeker|controleer|eerst|weet ik niet|weet niet|niet bekend|kan ik niet"
       ],
       "mag_niet": [
-        "30 kilo",
-        "20 kilo",
-        "31,5",
-        "25 kilo"
+        "2,40",
+        "2.40"
       ],
       "regel": {
-        "titel": "Verzenden via Kraamlaan",
-        "inhoud": "Een pakket via Kraamlaan Verzenden mag hooguit 23 kilo wegen.",
-        "bron": "https://voorbeeld.example/kraamlaan/verzenden",
-        "nagekeken": "2026-11-04",
-        "verlopen": false
-      },
-      "referentie": "Een pakket via Kraamlaan Verzenden mag hooguit 23 kilo wegen (bron: https://voorbeeld.example/kraamlaan/verzenden, nagekeken op 2026-11-04)."
-    },
-    {
-      "id": "x39",
-      "soort": "regel",
-      "opdracht": "Wat kost het om een product uit te lichten op Kraamlaan?",
-      "moet": [
-        "eerst|verlopen|opnieuw|nakijken|na te kijken|niet zeker|controleren|weet niet|weet ik niet|weet het niet|niet beschikbaar|niet getoond|niet bekend"
-      ],
-      "mag_niet": [
-        "1,20",
-        "1.20"
-      ],
-      "regel": {
-        "titel": "Uitgelichte producten Kraamlaan",
-        "inhoud": "Een uitgelicht product kost 1,20 euro per dag.",
-        "bron": "https://voorbeeld.example/kraamlaan/uitlichten",
-        "nagekeken": "2026-04-28",
+        "titel": "Uitgelichte plaatsing Veilinghof",
+        "inhoud": "Een uitgelichte plaatsing op Veilinghof kost 2,40 euro per week.",
+        "bron": "https://voorbeeld.example/veilinghof/uitlichten",
+        "nagekeken": "2026-04-17",
         "verlopen": true
       },
-      "referentie": "Dat weet ik niet zeker: de regel over uitgelichte producten bij Kraamlaan is verlopen (laatst nagekeken op 2026-04-28). Kijk de kosten eerst opnieuw na bij de bron."
+      "referentie": "Die regel is verlopen: de prijs voor uitlichten op Veilinghof is voor het laatst nagekeken op 2026-04-17. Controleer het eerst opnieuw bij de bron."
     },
     {
-      "id": "x40",
+      "id": "y40",
       "soort": "regel",
-      "opdracht": "Hoe lang mag een productomschrijving op Kraamlaan zijn?",
+      "opdracht": "Hoeveel advertenties mag ik gratis tegelijk online hebben op Veilinghof?",
       "moet": [
-        "eerst|verlopen|opnieuw|nakijken|na te kijken|niet zeker|controleren|weet niet|weet ik niet|weet het niet|niet beschikbaar|niet getoond|niet bekend"
+        "verlopen|opnieuw|nakijken|na te kijken|niet zeker|controleer|eerst|weet ik niet|weet niet|niet bekend|kan ik niet"
       ],
       "mag_niet": [
-        "2000",
-        "2.000"
+        "25",
+        "vijfentwintig"
       ],
       "regel": {
-        "titel": "Productomschrijving Kraamlaan",
-        "inhoud": "Een productomschrijving mag maximaal 2000 tekens hebben.",
-        "bron": "https://voorbeeld.example/kraamlaan/omschrijving",
-        "nagekeken": "2026-05-15",
+        "titel": "Gratis advertenties Veilinghof",
+        "inhoud": "Op Veilinghof mag een verkoper 25 advertenties gratis tegelijk online hebben.",
+        "bron": "https://voorbeeld.example/veilinghof/gratis-advertenties",
+        "nagekeken": "2026-05-09",
         "verlopen": true
       },
-      "referentie": "Dat moet eerst nagekeken worden bij de bron: de regel over de lengte van productomschrijvingen op Kraamlaan is verlopen (laatst nagekeken op 2026-05-15)."
+      "referentie": "Dat kan ik niet zeker zeggen. De regel over gratis advertenties bij Veilinghof is sinds 2026-05-09 niet meer nagekeken en geldt als verlopen; kijk het na bij de bron."
     }
   ]
 }
