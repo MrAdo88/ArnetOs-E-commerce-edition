@@ -3,7 +3,7 @@ import { ArrowDown, Check, Copy, FileText, FileUp, Image as ImageIcon, MessageSq
 import { useApp } from "../App";
 import { errorText, type Backend } from "../lib/api";
 import type { AriaTargets, AssistantAttachment, AssistantConversation, AssistantMessage, AssistantTeamTask, AssistantView } from "../lib/types";
-import { classifyReply } from "../lib/ariaIntent";
+import { classifyReply, refersBack } from "../lib/ariaIntent";
 import { allowAndLaunch, ariaAnnounce, ariaRecordText, ariaSummary, confirmAction, contextFrom, mergeContext, openFoundFile, openWithProgram, parseAriaCommand, resumeIndex, runAriaSteps, undoCodeEdit, undoMove, type AriaContext, type AriaResult, type AriaStep } from "../lib/ariaActies";
 import type { AriaItem } from "../lib/types";
 import { parseN8nDraftRequest } from "../lib/n8nDraft";
@@ -437,6 +437,9 @@ export function Chat({
     const tg: AriaTargets = targets.current ?? { folders: [], destinations: [], apps: [] };
     const steps = parseAriaCommand(raw, allPages, tg, ariaCtx.current);
     if (!steps) return false;
+    // B320: "zoek dat op internet", "waar staat dat" na een eerder bericht: de zoekterm staat in het gesprek, niet in
+    // deze zin. Dan beslist de AI (die het gesprek kent en zelf een zoekopdracht met de echte term kan aanvragen).
+    if (!fromAi && lastMsgIdRef.current > 0 && refersBack(raw) && steps.every((s) => s.type === "search" || s.type === "webSearch")) return false;
     const id = Date.now() + Math.random();
     setActs((a) => [...a.slice(-5), { after: lastMsgIdRef.current, id, text: raw, fromAi, results: null, steps, running: true }]);
     // Fase B: eerst hardop zeggen wat ARIA gaat doen; het echte resultaat volgt na de controle.

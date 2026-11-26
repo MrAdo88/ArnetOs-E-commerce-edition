@@ -17,6 +17,14 @@ Legenda: ✅ klaar · 🔄 bezig · ⏳ nog niet gestart · ⛔ geblokkeerd
 | 10 | Growth Commander (zichtbaarheid en groei) | 🔄 10.1 MVP, adviseursstand ✅ (`docs/GROWTH-COMMANDER.md`) · 10.2 content en plaatsen (YouTube) ✅ code, echte plaatsing wacht op Google Cloud-project · 10.3 meten (GA4, Search Console) en Meta pauzeren met stop-loss ✅ code, echte koppeling wacht op sleutels · 10.4 experimenten, trendradar, geplande analyses en Adviseur/Geassisteerd/Autopilot ✅ code, autopilot-upload wacht op YouTube-koppeling · 10.5 TikTok en Pinterest plaatsen, groeigeheugen, playbooks ✅ code (echte plaatsing wacht op de apps van de founder; Google Ads uitgesteld) |
 
 
+## ARIA: vervolgzinnen als "zoek dat op internet" gaan naar de AI, fase 3 (B320) (26-11)
+
+- "zoek dat op internet", "waar staat dat", "zijn die uitverkocht?" na een eerder bericht: ARIA begrijpt nu waar
+  "dat" of "die" over gaat (de AI kent het gesprek), in plaats van te zoeken naar het woord "dat".
+- Getest in de kern, met schermtests (demo-backend) en in een proef met het echte GPT-4.1. Niet getest in de
+  geïnstalleerde app.
+- Taak voor de founder: vraag "welk merk maakt goede wollen mutsen?" en daarna "zoek dat op internet".
+
 ## ARIA: gesprek als heen-en-weer-berichten naar de AI, fase 2 (B313) (26-11)
 
 - GPT-4.1 en de andere online AI-diensten krijgen het eerdere gesprek nu als echte berichten (jij / ARIA om en

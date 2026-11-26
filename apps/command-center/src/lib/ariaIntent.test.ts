@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { classifyReply, normalize, routeIntent, TEST_ANDERS, TEST_JA, TEST_NEE, TEST_ROUTE_OVERIG } from "./ariaIntent";
+import { classifyReply, normalize, refersBack, routeIntent, TEST_ANDERS, TEST_JA, TEST_NEE, TEST_ROUTE_OVERIG, TEST_VERWIJST, TEST_VERWIJST_NIET } from "./ariaIntent";
 
 describe("ARIA begrijpt ja en nee in context (B211)", () => {
   it("ja, nee en twijfel in drie talen (zelfde zinnen als intentie.rs)", () => {
@@ -25,5 +25,9 @@ describe("ARIA begrijpt ja en nee in context (B211)", () => {
     expect(routeIntent("Hoe staat de voorraadsync ervoor?")).toEqual({ kind: "data_vraag", onderwerp: "automatiseringen", periode: "week" });
     expect(routeIntent("Which automations are running?")).toEqual({ kind: "data_vraag", onderwerp: "automatiseringen", periode: "week" });
     for (const t of TEST_ROUTE_OVERIG) expect(routeIntent(t), t).toEqual({ kind: "overig" });
+  });
+  it("vervolgzin verwijst terug naar het gesprek (B320, zelfde zinnen als intentie::verwijst_terug)", () => {
+    for (const t of TEST_VERWIJST) expect(refersBack(t), t).toBe(true);
+    for (const t of TEST_VERWIJST_NIET) expect(refersBack(t), t).toBe(false);
   });
 });
