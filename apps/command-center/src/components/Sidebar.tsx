@@ -1,5 +1,5 @@
-import { useCallback, useState } from "react";
-import { ChevronDown, ChevronsLeft, ChevronsRight, CircleCheck, Code, Crown, Gauge, LayoutDashboard, Megaphone, Pin, Plus, ShoppingCart, SquarePlay, TrendingUp, User } from "lucide-react";
+import { useCallback, useEffect, useRef, useState } from "react";
+import { ChevronDown, ChevronsLeft, ChevronsRight, CircleCheck, Code, Crown, Ellipsis, Gauge, LayoutDashboard, Megaphone, Pin, PinOff, Plus, ShoppingCart, SquarePlay, TrendingUp, User } from "lucide-react";
 import { useApp } from "../App";
 import { errorText } from "../lib/api";
 import { usePolled } from "../lib/hooks";
@@ -157,29 +157,109 @@ function SystemCard() {
   );
 }
 
+/** In de eenvoudige weergave zie je per onderdeel hooguit zoveel pagina's; de rest staat onder "⋯" / "Meer…". */
+export const SIMPLE_SHOWN = 3;
+/** Hooguit zoveel vastgezette pagina's bovenaan (zelfde grens als Snel starten). */
+const MAX_PINNED = 6;
+
 /**
- * Zijbalk (B92, goedgekeurd ontwerp): Dashboard, Mijn Werk, Agents, Apps, Browser, Projecten,
- * Automatiseringen, Analytics, Bestanden, AI Studio en Workspaces. De groep van de huidige pagina
- * klapt open en toont zijn pagina's. Inklappen: alleen iconen.
+ * "⋯" bij een onderdeel (B332): alles wat eronder valt, ook in de eenvoudige weergave. Met 📌 zet je een pagina
+ * vast (bovenaan de zijbalk en in Snel starten, B69). Zo verdwijnt er nooit iets uit het menu.
+ */
+function GroupMenu({ title, items, at, onClose }: { title: string; items: Page[]; at: { top: number; left: number }; onClose: () => void }) {
+  const { navigate, weergave, setWeergave } = useApp();
+  const { label } = useT();
+  const box = useRef<HTMLDivElement>(null);
+  useEffect(() => {
+    box.current?.querySelector<HTMLButtonElement>("button")?.focus();
+    const key = (e: KeyboardEvent) => e.key === "Escape" && onClose();
+    // Klik buiten het menu sluit het; een klik op "⋯" of "Meer…" regelt dat zelf (anders gaat het meteen weer open).
+    const click = (e: MouseEvent) => box.current && !box.current.contains(e.target as Node) && !(e.target as Element).closest?.(".nav-dots, .nav-more") && onClose();
+    window.addEventListener("keydown", key);
+    window.addEventListener("mousedown", click);
+    return () => {
+      window.removeEventListener("keydown", key);
+      window.removeEventListener("mousedown", click);
+    };
+  }, [onClose]);
+  const pinned = weergave.pinned;
+  const togglePin = (p: Page) =>
+    setWeergave({ pinned: pinned.includes(p) ? pinned.filter((x) => x !== p) : [...pinned, p].slice(-MAX_PINNED) });
+  return (
+    <div className="group-menu" role="dialog" aria-label={`Alles onder ${title}`} ref={box} style={{ top: at.top, left: at.left }}>
+      <div className="group-menu-title">Alles onder {title}</div>
+      <ul>
+        {items.map((p) => {
+          const Icon = PAGES[p].icon;
+          const on = pinned.includes(p);
+          const name = label(`nav.${p}`, PAGES[p].label);
+          return (
+            <li key={p}>
+              <button className="group-menu-go" onClick={() => { navigate(p); onClose(); }}>
+                <Icon size={18} aria-hidden />
+                <span>{name}</span>
+                <small>{PAGES[p].hint}</small>
+              </button>
+              <button className={`group-menu-pin${on ? " on" : ""}`} onClick={() => togglePin(p)} aria-pressed={on} aria-label={on ? `${name} losmaken` : `${name} vastzetten`} title={on ? "Losmaken" : "Vastzetten bovenaan"}>
+                {on ? <PinOff size={16} aria-hidden /> : <Pin size={16} aria-hidden />}
+              </button>
+            </li>
+          );
+        })}
+      </ul>
+    </div>
+  );
+}
+
+/**
+ * Zijbalk "onder één dak" (B332): Vandaag, ARIA, Winkel, Geld, Klanten en reclame, Hulpjes en Gereedschap.
+ * De groep van de huidige pagina klapt open; in de eenvoudige weergave met hooguit drie pagina's en "Meer…".
+ * "⋯" toont altijd alles wat onder een onderdeel valt. Onderaan wissel je tussen Eenvoudig en Alle functies.
+ * Inklappen: alleen iconen.
  */
 export function Sidebar({ editionPages }: { editionPages: Page[] }) {
-  const { page, pages, navigate, pendingApprovals, weergave, setWeergave, backend } = useApp();
+  const { page, pages, navigate, pendingApprovals, weergave, setWeergave, backend, simple, setSimple } = useApp();
   const current = groupOf(page);
   const collapsed = weergave.sidebar_collapsed;
   const [wsOpen, setWsOpen] = useState(true);
-  const agents = usePolled(useCallback(() => backend.listAgents(), [backend]), 30000);
-  const appCount = GROUPS.find((g) => g.id === "apps")!.pages.filter((p) => editionPages.includes(p)).length;
-  const pinned = weergave.pinned.filter((p): p is Page => p in PAGES && editionPages.includes(p as Page)).slice(0, 6);
+  const [menu, setMenu] = useState<{ id: string; top: number; left: number } | null>(null);
+  // Het menu ligt over de pagina heen (position: fixed), anders valt het weg achter de rand van de zijbalk.
+  // Bij tekstgrootte via CSS-zoom zijn schermmaten groter dan CSS-maten: daarom delen door de zoom.
+  const openMenu = (id: string, el: HTMLElement) => {
+    if (menu?.id === id) return setMenu(null);
+    const z = Number.parseFloat(getComputedStyle(document.documentElement).zoom || "1") || 1;
+    const r = el.closest(".nav-group")?.getBoundingClientRect() ?? el.getBoundingClientRect();
+    const maxTop = window.innerHeight / z - 420;
+    setMenu({ id, top: Math.max(8, Math.min(r.top / z, maxTop)), left: r.right / z + 6 });
+  };
+  const pinned = weergave.pinned.filter((p): p is Page => p in PAGES && editionPages.includes(p as Page)).slice(0, MAX_PINNED);
   const downloads = useDownloads(backend, 4000);
   const activeDownloads = (downloads.tasks ?? []).filter(isActive).length;
-  const counts: Partial<Record<string, number>> = { werk: pendingApprovals ?? 0, ai: agents.data?.length ?? 0, apps: appCount, files: activeDownloads };
+  const counts: Partial<Record<string, number>> = { hulpjes: pendingApprovals ?? 0, gereedschap: activeDownloads };
   const { t, label } = useT();
   const gl = (g: { id: string; label: string }) => label(`group.${g.id}`, g.label);
   const pl = (p: Page) => label(`nav.${p}`, PAGES[p].label);
+  const closeMenu = useCallback(() => setMenu(null), []);
 
   return (
     <aside className="sidebar">
       <nav aria-label={t("nav.menu")}>
+        {pinned.length > 0 && (
+          <>
+            <div className="nav-label">Vastgezet</div>
+            {pinned.map((p) => {
+              const PIcon = PAGES[p].icon;
+              return (
+                <button key={p} className={`nav-item${page === p ? " active" : ""}`} onClick={() => navigate(p)} aria-label={`${pl(p)} (vastgepind)`} title={collapsed ? pl(p) : undefined}>
+                  <PIcon size={18} aria-hidden />
+                  <span className="nav-text">{pl(p)}</span>
+                  <Pin size={12} className="nav-pin" aria-hidden />
+                </button>
+              );
+            })}
+            <div className="nav-label">Menu</div>
+          </>
+        )}
         {GROUPS.map((g) => {
           if (g.id === "settings") return null;
           const Icon = g.icon;
@@ -194,33 +274,55 @@ export function Sidebar({ editionPages }: { editionPages: Page[] }) {
               </div>
             );
           }
+          // Alles van deze editie onder dit onderdeel ("⋯"), en wat de weergave nu in de lijst toont.
+          const all = g.pages.filter((p) => editionPages.includes(p));
+          if (all.length === 0) return null;
           const visible = g.pages.filter((p) => pages.includes(p));
-          if (visible.length === 0) return null;
           const open = g.id === current.id;
+          // Eenvoudig: de eerste drie van het onderdeel (de volgorde in GROUPS), de rest onder "Meer…"/"⋯".
+          let shown = simple ? all.slice(0, SIMPLE_SHOWN) : visible;
+          if (open && !shown.includes(page) && all.includes(page)) shown = [...shown, page];
+          const more = all.length - shown.length;
           const count = counts[g.id] ?? 0;
-          const waiting = g.id === "werk" && count > 0;
+          const waiting = g.id === "hulpjes" && count > 0;
+          const start = all[0];
           return (
             <div key={g.id} className="nav-group">
-              <button
-                className={`nav-item group${open ? " active" : ""}`}
-                onClick={() => navigate(visible[0])}
-                aria-current={open && visible.length === 1 ? "page" : undefined}
-                aria-expanded={visible.length > 1 ? open : undefined}
-                aria-label={waiting ? `${gl(g)}, ${count} wachtend` : undefined}
-                aria-description={g.id === "files" && count > 0 ? `${count} download(s) bezig` : undefined}
-                title={collapsed ? gl(g) : undefined}
-              >
-                <Icon size={21} aria-hidden />
-                <span className="nav-text">{gl(g)}</span>
-                {count > 0 && (
-                  <span className={`nav-count${waiting ? " warn" : ""}`} aria-hidden>
-                    {count}
-                  </span>
+              <div className="nav-row">
+                <button
+                  className={`nav-item group${open ? " active" : ""}`}
+                  onClick={() => navigate(start)}
+                  aria-current={open && all.length === 1 ? "page" : undefined}
+                  aria-expanded={all.length > 1 ? open : undefined}
+                  aria-label={waiting ? `${gl(g)}, ${count} wachtend` : undefined}
+                  aria-description={g.id === "gereedschap" && count > 0 ? `${count} download(s) bezig` : undefined}
+                  title={collapsed ? gl(g) : undefined}
+                >
+                  <Icon size={21} aria-hidden />
+                  <span className="nav-text">{gl(g)}</span>
+                  {count > 0 && (
+                    <span className={`nav-count${waiting ? " warn" : ""}`} aria-hidden>
+                      {count}
+                    </span>
+                  )}
+                </button>
+                {all.length > 1 && !collapsed && (
+                  <button
+                    className={`nav-dots${menu?.id === g.id ? " on" : ""}`}
+                    onClick={(e) => openMenu(g.id, e.currentTarget)}
+                    aria-expanded={menu?.id === g.id}
+                    aria-haspopup="dialog"
+                    aria-label={`Alles onder ${gl(g)}`}
+                    title={`Alles onder ${gl(g)}`}
+                  >
+                    <Ellipsis size={20} aria-hidden />
+                  </button>
                 )}
-              </button>
-              {open && visible.length > 1 && (
+              </div>
+              {menu?.id === g.id && <GroupMenu title={gl(g)} items={all} at={menu} onClose={closeMenu} />}
+              {open && all.length > 1 && (
                 <div className="nav-sub">
-                  {visible.map((p) => (
+                  {shown.map((p) => (
                     <button
                       key={p}
                       className={`nav-item sub${page === p ? " active" : ""}`}
@@ -236,29 +338,32 @@ export function Sidebar({ editionPages }: { editionPages: Page[] }) {
                       ) : null}
                     </button>
                   ))}
+                  {more > 0 && (
+                    <button className="nav-item sub nav-more" onClick={(e) => openMenu(g.id, e.currentTarget)} aria-haspopup="dialog">
+                      <span className="nav-text">Meer… ({more})</span>
+                    </button>
+                  )}
                 </div>
               )}
             </div>
           );
         })}
-        {pinned.length > 0 && (
-          <>
-            <div className="nav-label">Vastgepind</div>
-            {pinned.map((p) => {
-              const PIcon = PAGES[p].icon;
-              return (
-                <button key={p} className="nav-item" onClick={() => navigate(p)} aria-label={`${pl(p)} (vastgepind)`} title={collapsed ? pl(p) : undefined}>
-                  <PIcon size={18} aria-hidden />
-                  <span className="nav-text">{pl(p)}</span>
-                  <Pin size={12} className="nav-pin" aria-hidden />
-                </button>
-              );
-            })}
-          </>
-        )}
       </nav>
       {wsOpen && !collapsed && <Workspaces />}
       <div className="sidebar-foot">
+        {!collapsed && (
+          <div className="view-switch" role="group" aria-label="Weergave van het menu">
+            <span className="view-switch-label">Weergave</span>
+            <div>
+              <button className={simple ? "on" : ""} aria-pressed={simple} onClick={() => void setSimple(true)} title="Per onderdeel de belangrijkste pagina's; de rest onder ⋯">
+                Eenvoudig
+              </button>
+              <button className={simple ? "" : "on"} aria-pressed={!simple} onClick={() => void setSimple(false)} title="Alle pagina's direct in het menu">
+                Alle functies
+              </button>
+            </div>
+          </div>
+        )}
         <SystemCard />
         <button
           className="nav-item collapse-btn"

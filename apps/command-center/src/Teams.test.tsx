@@ -184,7 +184,7 @@ describe("Persoonlijke teams (B100)", () => {
     fireEvent.click(w.getByLabelText(/English/));
     w = await wizard("Welcome to ARNET");
     expect(w.getByText("Which language do you want to use ARNET in?")).toBeTruthy();
-    expect(within(screen.getByRole("navigation", { name: "Main menu" })).getByRole("button", { name: "Agents" })).toBeTruthy();
+    expect(within(screen.getByRole("navigation", { name: "Main menu" })).getByRole("button", { name: /^Helpers/ })).toBeTruthy();
     fireEvent.click(w.getByLabelText(/العربية/));
     w = await wizard("مرحبًا بك في ARNET");
     await waitFor(() => expect(document.documentElement.dir).toBe("rtl"));
@@ -246,7 +246,7 @@ describe("Persoonlijke teams (B100)", () => {
     );
     render(<App backend={backend} />);
     await screen.findByText("Systeemstatus");
-    fireEvent.click(within(screen.getByRole("navigation", { name: "Hoofdmenu" })).getAllByRole("button", { name: /^Agents/ })[0]);
+    fireEvent.click(within(screen.getByRole("navigation", { name: "Hoofdmenu" })).getAllByRole("button", { name: /^Hulpjes/ })[0]);
     // B211: Mijn team zit achter een knop in het agentscherm.
     fireEvent.click(await screen.findByRole("button", { name: /Agent toevoegen of archiveren/ }));
     const card = within(await screen.findByRole("listitem", { name: "Marketing" }));
@@ -279,7 +279,7 @@ describe("Persoonlijke teams (B100)", () => {
     await screen.findByText("Systeemstatus");
     expect(screen.queryByRole("dialog", { name: "Welkom bij ARNET" })).toBeNull();
     const before = (await backend.listAgents()).length;
-    fireEvent.click(within(screen.getByRole("navigation", { name: "Hoofdmenu" })).getAllByRole("button", { name: /^Agents/ })[0]);
+    fireEvent.click(within(screen.getByRole("navigation", { name: "Hoofdmenu" })).getAllByRole("button", { name: /^Hulpjes/ })[0]);
     // B211: Mijn team zit achter een knop in het agentscherm.
     fireEvent.click(await screen.findByRole("button", { name: /Agent toevoegen of archiveren/ }));
     fireEvent.click(await screen.findByRole("button", { name: /Mijn team personaliseren/ }));
