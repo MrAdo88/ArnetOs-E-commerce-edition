@@ -17,6 +17,14 @@ Legenda: ✅ klaar · 🔄 bezig · ⏳ nog niet gestart · ⛔ geblokkeerd
 | 10 | Growth Commander (zichtbaarheid en groei) | 🔄 10.1 MVP, adviseursstand ✅ (`docs/GROWTH-COMMANDER.md`) · 10.2 content en plaatsen (YouTube) ✅ code, echte plaatsing wacht op Google Cloud-project · 10.3 meten (GA4, Search Console) en Meta pauzeren met stop-loss ✅ code, echte koppeling wacht op sleutels · 10.4 experimenten, trendradar, geplande analyses en Adviseur/Geassisteerd/Autopilot ✅ code, autopilot-upload wacht op YouTube-koppeling · 10.5 TikTok en Pinterest plaatsen, groeigeheugen, playbooks ✅ code (echte plaatsing wacht op de apps van de founder; Google Ads uitgesteld) |
 
 
+
+## Amazon: listings, prijs en voorraad (B307) (26-11)
+
+✅ Instellingen → Webshop → Amazon: vul de sleutels van je eigen Amazon-ontwikkelaarsapp en je Verkopers-ID in.
+ARNET leest je listings en kan prijs en voorraad (eigen verzending) aanpassen, met dezelfde regels als de andere
+winkels. Amazon controleert elke wijziging eerst; pas bij "goed" past ARNET echt aan. Getest tegen een nagebootste
+Amazon. ⏳ Open: jouw ontwikkelaarsapp bij Amazon aanvragen en een echte test.
+
 ## Computertoegang fase 6: programma's en de browser bedienen (B305) (25-11)
 
 - Agents kunnen met goedkeuring een toegestaan programma openen of naar voren halen, en een openbare website

@@ -297,6 +297,8 @@ import type {
   BolStatus,
   WooItem,
   WooStatus,
+  AmazonItem,
+  AmazonStatus,
   StockSyncConfig,
   RestockSuggestion,
   StockSyncOutcome,
@@ -799,6 +801,11 @@ export interface Backend {
   wooSyncNow(): Promise<WooStatus>;
   wooItems(): Promise<WooItem[]>;
   wooChange(kind: "prijs" | "voorraad" | "status", item: string, value: string): Promise<BusinessProposed>;
+  /** Amazon (B307). */
+  amazonStatus(): Promise<AmazonStatus>;
+  amazonSyncNow(): Promise<AmazonStatus>;
+  amazonItems(): Promise<AmazonItem[]>;
+  amazonChange(kind: "prijs" | "voorraad", sku: string, value: string): Promise<BusinessProposed>;
   /** Aanvulvoorstel (B222): alleen advies. */
   restockSuggestions(): Promise<RestockSuggestion[]>;
   /** Voorraad gelijk houden (B212). */
@@ -1464,6 +1471,10 @@ export const tauriBackend: Backend = {
   wooSyncNow: () => invoke("woo_sync_now"),
   wooItems: () => invoke("woo_items"),
   wooChange: (kind, item, value) => invoke("woo_change", { kind, item, value }),
+  amazonStatus: () => invoke("amazon_status"),
+  amazonSyncNow: () => invoke("amazon_sync_now"),
+  amazonItems: () => invoke("amazon_items"),
+  amazonChange: (kind, sku, value) => invoke("amazon_change", { kind, sku, value }),
   restockSuggestions: () => invoke("restock_suggestions"),
   stockSyncGet: () => invoke("stock_sync_get"),
   stockSyncSet: (enabled, master) => invoke("stock_sync_set", { enabled, master }),

@@ -3551,6 +3551,34 @@ describe("Command Center", () => {
     expect(lines).toContain("Winkel: Prijs Bamboe telefoonhoes: € 24,95 → € 26,95 — KLAARGEZET → WACHT OP JOU");
   });
 
+  it("B307: Amazon koppelen, listings ophalen, prijs/voorraad via dezelfde regels; FBA niet", async () => {
+    const backend = createMockBackend("e-commerce");
+    render(<App backend={backend} />);
+    await screen.findByText("Systeemstatus");
+    nav("Webshop");
+    expect(await within(await screen.findByRole("region", { name: "Amazon" })).findByText(/Vul je Amazon-sleutels in/)).toBeTruthy();
+    for (const [k, v] of [["amazon_client_id", "amzn1.app"], ["amazon_client_secret", "s"], ["amazon_refresh_token", "Atzr|r"]] as const) await backend.setSecret(k, v);
+    await expect(backend.amazonSyncNow()).rejects.toMatch(/Verkopers-ID/);
+    await backend.setSecret("amazon_seller_id", "A2SELLER");
+    nav("Dashboard");
+    nav("Webshop");
+    const box = within(await screen.findByRole("region", { name: "Amazon" }));
+    fireEvent.click(await box.findByRole("button", { name: "Nu ophalen" }));
+    expect(await box.findByText("2 listing(s) gelezen")).toBeTruthy();
+    await waitFor(() => expect((box.getByLabelText("Amazon-listing om aan te passen") as HTMLSelectElement).value).toBe("HOES-1"));
+    fireEvent.change(box.getByLabelText("Nieuwe Amazon-prijs"), { target: { value: "26,95" } });
+    fireEvent.click(box.getByRole("button", { name: "Prijs aanpassen" }));
+    expect(await box.findByText(/wacht op jouw goedkeuring .* Er is nog niets op Amazon veranderd/)).toBeTruthy();
+    expect((await backend.listApprovals("wacht", 100)).some((a) => a.title === "Amazon prijs HOES-1: € 24,95 → € 26,95")).toBe(true);
+    // FBA: voorraadknop uit, en de regels weigeren het.
+    fireEvent.change(box.getByLabelText("Amazon-listing om aan te passen"), { target: { value: "MAT-1" } });
+    fireEvent.change(box.getByLabelText("Nieuwe Amazon-voorraad"), { target: { value: "4" } });
+    expect((box.getByRole("button", { name: "Voorraad aanpassen" }) as HTMLButtonElement).disabled).toBe(true);
+    await expect(backend.amazonChange("voorraad", "MAT-1", "4")).rejects.toMatch(/FBA/);
+    // Voorraad gelijk houden kent Amazon als winkel.
+    expect((await backend.stockSyncPlan("amazon")).master).toBe("amazon");
+  });
+
   it("Groei: Shopify-product met bewijs, en de noodstop houdt de analyse tegen", async () => {
     const backend = createMockBackend("e-commerce");
     expect(await backend.growthImportShopify()).toBe(0);

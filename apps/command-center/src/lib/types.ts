@@ -177,6 +177,11 @@ export type SecretName =
   | "woo_url"
   | "woo_consumer_key"
   | "woo_consumer_secret"
+  | "amazon_client_id"
+  | "amazon_client_secret"
+  | "amazon_refresh_token"
+  | "amazon_seller_id"
+  | "amazon_marketplace"
   | "supabase_anon_key"
   | "shopify_client_secret"
   | "shopify_access_token"
@@ -451,6 +456,29 @@ export interface WooItem {
   on_sale: boolean;
   manage_stock: boolean;
   stock: number | null;
+}
+
+/** B307: Amazon-listing (momentopname). */
+export interface AmazonItem {
+  sku: string;
+  asin: string;
+  name: string;
+  product_type: string;
+  status: string;
+  price_cents: number | null;
+  currency: string;
+  /** Voorraad bij eigen verzending; null = FBA of onbekend. */
+  quantity: number | null;
+  /** Verzending door Amazon: voorraad niet aan te passen. */
+  fba: boolean;
+}
+
+export interface AmazonStatus {
+  configured: boolean;
+  marketplace: string;
+  last_sync: string | null;
+  last_error: string | null;
+  items: number;
 }
 
 export interface WooStatus {
@@ -2906,7 +2934,7 @@ export interface McpSelfTest {
 }
 
 // ---- App-koppelingen (B71) ----
-export type AppId = "google" | "microsoft" | "meta" | "notion" | "webhook" | "shopify" | "bol" | "woo";
+export type AppId = "google" | "microsoft" | "meta" | "notion" | "webhook" | "shopify" | "bol" | "woo" | "amazon";
 export interface AppAccount {
   app: AppId;
   account: string;

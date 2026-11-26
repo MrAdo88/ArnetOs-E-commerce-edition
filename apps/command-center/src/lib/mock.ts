@@ -180,6 +180,7 @@ import type {
   BusinessOpRow,
   BolOffer,
   WooItem,
+  AmazonItem,
   StockSyncConfig,
   RestockSuggestion,
   StockSyncDiff,
@@ -216,6 +217,11 @@ const SECRET_LABELS: Record<SecretName, string> = {
   woo_url: "WooCommerce winkeladres",
   woo_consumer_key: "WooCommerce Consumer key",
   woo_consumer_secret: "WooCommerce Consumer secret",
+  amazon_client_id: "Amazon (SP-API) Client ID van je ontwikkelaarsapp",
+  amazon_client_secret: "Amazon (SP-API) Client secret",
+  amazon_refresh_token: "Amazon (SP-API) vernieuwingssleutel",
+  amazon_seller_id: "Amazon Verkopers-ID (Merchant Token)",
+  amazon_marketplace: "Amazon marktplaats-ID (standaard Nederland)",
   elevenlabs_api_key: "ElevenLabs API-sleutel (stem voor ARIA, optioneel en betaald)",
   mistral_api_key: "Mistral API-sleutel",
   openrouter_api_key: "OpenRouter API-sleutel",
@@ -1703,7 +1709,7 @@ export function createMockBackend(
   const appAccounts: AppAccount[] = [];
   const appActions: AppAction[] = [];
   const appWebhooks: AppWebhook[] = [];
-  const appName: Record<string, string> = { google: "Google (Gmail, Agenda, Drive)", microsoft: "Microsoft (Outlook, Agenda, OneDrive)", meta: "Instagram en Facebook", notion: "Notion", webhook: "Zapier, Make of n8n", shopify: "Shopify", bol: "bol.com", woo: "WooCommerce" };
+  const appName: Record<string, string> = { google: "Google (Gmail, Agenda, Drive)", microsoft: "Microsoft (Outlook, Agenda, OneDrive)", meta: "Instagram en Facebook", notion: "Notion", webhook: "Zapier, Make of n8n", shopify: "Shopify", bol: "bol.com", woo: "WooCommerce", amazon: "Amazon" };
   const appRequire = (app: string) => {
     const a = appAccounts.find((x) => x.app === app);
     if (!a) throw `Koppel eerst ${appName[app] ?? app} (pagina Apps)`;
@@ -1728,6 +1734,8 @@ export function createMockBackend(
     ["woo.prijs", "Prijs van een product aanpassen (WooCommerce)"],
     ["woo.voorraad", "Voorraad van een product aanpassen (WooCommerce)"],
     ["woo.status", "Product publiceren of terug naar concept (WooCommerce)"],
+    ["amazon.prijs", "Prijs van een listing aanpassen (Amazon)"],
+    ["amazon.voorraad", "Voorraad van een listing aanpassen (Amazon, eigen verzending)"],
   ];
   // Aanvulvoorstel (B222): demo-verkoop van 30 dagen per product.
   const demoSold30: Record<string, number> = { "1": 30, "2": 6 };
@@ -1743,6 +1751,7 @@ export function createMockBackend(
     for (const v of shopVariants()) if (v.sku && v.inventory !== null) add(v.sku, { platform: "shopify", id: v.id, name: v.product_title, stock: v.inventory });
     if (bolSynced) for (const o of bolOffers) if (o.reference && o.stock !== null) add(o.reference, { platform: "bol", id: o.offer_id, name: `${o.reference} (EAN ${o.ean})`, stock: o.stock });
     if (wooSynced) for (const i of wooItems) if (i.sku && i.manage_stock && i.stock !== null) add(i.sku, { platform: "woo", id: i.id, name: i.name, stock: i.stock });
+    if (amazonSynced) for (const i of amazonItems) if (!i.fba && i.quantity !== null) add(i.sku, { platform: "amazon", id: i.sku, name: `${i.name || i.sku} (Amazon)`, stock: i.quantity });
     const diffs: StockSyncDiff[] = [];
     const skipped: string[] = [];
     let in_sync = 0;
@@ -1766,6 +1775,12 @@ export function createMockBackend(
     }
     return { master, diffs, in_sync, skipped };
   };
+  // Amazon (B307): demo-listings na "Nu ophalen"; er gaat niets naar Amazon.
+  let amazonSynced: string | null = null;
+  const amazonItems: AmazonItem[] = [
+    { sku: "HOES-1", asin: "B0DEMO1234", name: "Bamboe hoes", product_type: "CELLULAR_PHONE_CASE", status: "BUYABLE", price_cents: 2495, currency: "EUR", quantity: 3, fba: false },
+    { sku: "MAT-1", asin: "B0DEMO5678", name: "Yogamat", product_type: "YOGA_MAT", status: "BUYABLE", price_cents: 3900, currency: "EUR", quantity: null, fba: true },
+  ];
   // WooCommerce (B207): demo-producten na "Nu ophalen"; er gaat niets naar een winkel.
   let wooSynced: string | null = null;
   const wooItems: WooItem[] = [
@@ -5136,7 +5151,11 @@ export function createMockBackend(
       const out = { routine: 0, waiting: 0, skipped: [...p.skipped] };
       for (const d of p.diffs) {
         try {
-          const r = d.platform === "shopify" ? await api.shopifyChange("voorraad", d.item, String(d.target)) : d.platform === "bol" ? await api.bolChange("voorraad", d.item, String(d.target)) : await api.wooChange("voorraad", d.item, String(d.target));
+          const r =
+            d.platform === "shopify" ? await api.shopifyChange("voorraad", d.item, String(d.target))
+            : d.platform === "bol" ? await api.bolChange("voorraad", d.item, String(d.target))
+            : d.platform === "amazon" ? await api.amazonChange("voorraad", d.item, String(d.target))
+            : await api.wooChange("voorraad", d.item, String(d.target));
           if (r.waits_because) out.waiting++;
           else out.routine++;
         } catch (e) {
@@ -5146,6 +5165,43 @@ export function createMockBackend(
       stockSync.last_run = now();
       stockSync.last_note = `${p.diffs.length} verschil(len): ${out.routine} als routine, ${out.waiting} wacht op jou, ${out.skipped.length} overgeslagen`;
       return out;
+    },
+    async amazonStatus() {
+      const configured = ["amazon_client_id", "amazon_client_secret", "amazon_refresh_token", "amazon_seller_id"].every((n) => secrets.has(n as SecretName));
+      return { configured, marketplace: "Nederland", last_sync: amazonSynced, last_error: null, items: amazonSynced ? amazonItems.length : 0 };
+    },
+    async amazonSyncNow() {
+      for (const [n, what] of [["amazon_client_id", "Client ID"], ["amazon_client_secret", "Client secret"], ["amazon_refresh_token", "vernieuwingssleutel"], ["amazon_seller_id", "Verkopers-ID"]] as const)
+        if (!secrets.has(n)) throw `Vul eerst je Amazon ${what} in (Instellingen → Webshop → Amazon)`;
+      amazonSynced = now();
+      append("Amazon-listings gelezen", `${amazonItems.length} listing(s) (demo)`, "Shopify");
+      return api.amazonStatus();
+    },
+    async amazonItems() {
+      return amazonSynced ? amazonItems.map((i) => ({ ...i })) : [];
+    },
+    async amazonChange(kind, sku, value) {
+      const w = sku.trim();
+      if (!w) throw "Welke listing? Geef de SKU of de ASIN";
+      if (!amazonSynced) throw "Nog geen Amazon-listings gelezen; klik eerst op Amazon → Nu ophalen";
+      const i = amazonItems.find((x) => x.sku.toLowerCase() === w.toLowerCase() || x.asin.toLowerCase() === w.toLowerCase());
+      if (!i) throw `Geen Amazon-listing gevonden voor "${w}" (gebruik de SKU of de ASIN)`;
+      if (kind === "prijs") {
+        const p = value.trim().replace(/^€/, "").trim().replace(/\s/g, "").replace(",", ".");
+        if (!/^\d{1,7}(\.\d{1,2})?$/.test(p) || Number(p) <= 0) throw "Nieuwe prijs: bijvoorbeeld 12,95 (meer dan 0)";
+        const next = Math.round(Number(p) * 100);
+        if (i.price_cents === next) throw `${i.sku} kost al ${euroText(next)}`;
+        const title = `Amazon prijs ${i.sku}: ${i.price_cents === null ? "onbekend" : euroText(i.price_cents)} → ${euroText(next)}`;
+        return bizPropose("amazon.prijs", "prijs", title, `Op Amazon, zichtbaar voor klanten (prijs incl. btw). ${title}`, { sku: i.sku, new_cents: next }, { kind: "prijs", old: i.price_cents, next }, `amazon.prijs:${i.sku}:${next}`, "amazon");
+      }
+      if (i.fba) throw `${i.sku} wordt door Amazon verzonden (FBA); die voorraad beheert Amazon zelf`;
+      const n = Number(value.trim());
+      if (!Number.isInteger(n)) throw "Voorraad: een heel getal, bijvoorbeeld 8";
+      if (n < 0 || n > 100_000) throw "Voorraad: een aantal van 0 tot 100.000";
+      if (i.quantity === null) throw `Huidige voorraad van ${i.sku} onbekend; haal eerst de listings op`;
+      if (i.quantity === n) throw `${i.sku} heeft al ${n} op voorraad bij Amazon`;
+      const title = `Amazon voorraad ${i.sku}: ${i.quantity} → ${n}`;
+      return bizPropose("amazon.voorraad", "voorraad", title, `Op Amazon (eigen verzending). ${title}`, { sku: i.sku, old: i.quantity, new: n }, { kind: "voorraad", old: i.quantity, next: n }, `amazon.voorraad:${i.sku}:${i.quantity}:${n}`, "amazon");
     },
     async wooStatus() {
       return { configured: ["woo_url", "woo_consumer_key", "woo_consumer_secret"].every((n) => secrets.has(n as SecretName)), last_sync: wooSynced, last_error: null, items: wooSynced ? wooItems.length : 0 };

@@ -311,6 +311,58 @@ pub async fn woo_change(kind: String, item: String, value: String) -> Result<Pro
     .await
 }
 
+// --- Amazon (B307) ---
+
+#[tauri::command]
+pub async fn amazon_status() -> Result<arnet_core::amazon::Status, String> {
+    let p = paths()?;
+    blocking(move || arnet_core::amazon::status(&db::open(&p)?)).await
+}
+
+/// Inloggen bij Amazon en alle listings lezen (schrijft niets naar Amazon).
+#[tauri::command]
+pub async fn amazon_sync_now() -> Result<arnet_core::amazon::Status, String> {
+    let p = paths()?;
+    blocking(move || {
+        let conn = db::open(&p)?;
+        match arnet_core::amazon::client().and_then(|a| arnet_core::amazon::sync(&conn, &a)) {
+            Ok(n) => {
+                store::append_log(&p, "Shopify", "Amazon-listings gelezen", &format!("{n} listing(s)"))?;
+                arnet_core::amazon::status(&conn)
+            }
+            Err(e) => {
+                arnet_core::amazon::record_error(&conn, &e)?;
+                Err(e)
+            }
+        }
+    })
+    .await
+}
+
+#[tauri::command]
+pub async fn amazon_items() -> Result<Vec<arnet_core::amazon::Item>, String> {
+    let p = paths()?;
+    blocking(move || arnet_core::amazon::items(&db::open(&p)?)).await
+}
+
+#[tauri::command]
+pub async fn amazon_change(kind: String, sku: String, value: String) -> Result<Proposed, String> {
+    let p = paths()?;
+    blocking(move || {
+        let conn = db::open(&p)?;
+        let agent = arnet_core::shopify_schrijven::AGENT_ID;
+        match kind.as_str() {
+            "prijs" => arnet_core::amazon::propose_price(&conn, &p, agent, &sku, &value),
+            "voorraad" => {
+                let n: i64 = value.trim().parse().map_err(|_| "Voorraad: een heel getal, bijvoorbeeld 8".to_string())?;
+                arnet_core::amazon::propose_stock(&conn, &p, agent, &sku, n)
+            }
+            other => Err(format!("Onbekende wijziging: {other}")),
+        }
+    })
+    .await
+}
+
 // --- Aanvulvoorstel (B222): rekent alleen, bestelt niets ---
 
 #[tauri::command]

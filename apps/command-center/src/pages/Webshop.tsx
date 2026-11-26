@@ -2,7 +2,7 @@ import { useCallback, useEffect, useState } from "react";
 import { ChevronDown, RefreshCw, ShieldCheck } from "lucide-react";
 import { useApp } from "../App";
 import { errorText } from "../lib/api";
-import type { RestockSuggestion, BolOffer, BolStatus, BusinessOverview, BusinessRule, ShopVariant, StockSyncConfig, StockSyncPlan, WooItem, WooStatus } from "../lib/types";
+import type { AmazonItem, AmazonStatus, RestockSuggestion, BolOffer, BolStatus, BusinessOverview, BusinessRule, ShopVariant, StockSyncConfig, StockSyncPlan, WooItem, WooStatus } from "../lib/types";
 import { formatDateTime, formatMoney } from "../lib/format";
 import { usePolled } from "../lib/hooks";
 import { readOrDash } from "../lib/rules";
@@ -42,6 +42,7 @@ export function Webshop() {
         <BolActions />
 
         <WooActions />
+        <AmazonActions />
 
         <StockSync />
       </div>
@@ -120,6 +121,7 @@ export function Webshop() {
       <BolActions />
 
       <WooActions />
+      <AmazonActions />
 
       <StockSync />
 
@@ -509,6 +511,106 @@ function BolActions() {
   );
 }
 
+/** B307: Amazon-listings lezen en prijs/voorraad aanpassen (zelfde regels; Amazon controleert eerst). */
+function AmazonActions() {
+  const { backend, navigate, onChange } = useApp();
+  const [st, setSt] = useState<AmazonStatus | null>(null);
+  const [list, setList] = useState<AmazonItem[]>([]);
+  const [sku, setSku] = useState("");
+  const [price, setPrice] = useState("");
+  const [qty, setQty] = useState("");
+  const [busy, setBusy] = useState(false);
+  const [note, setNote] = useState<{ ok: boolean; text: string } | null>(null);
+  const reload = useCallback(async () => {
+    const [s, l] = await Promise.all([backend.amazonStatus(), backend.amazonItems()]);
+    setSt(s);
+    setList(l);
+    setSku((cur) => cur || l[0]?.sku || "");
+  }, [backend]);
+  useEffect(() => {
+    void reload().catch(() => undefined);
+  }, [reload]);
+  const run = async (f: () => Promise<string>) => {
+    setBusy(true);
+    setNote(null);
+    try {
+      setNote({ ok: true, text: await f() });
+      onChange();
+      await reload();
+    } catch (e) {
+      setNote({ ok: false, text: errorText(e) });
+    } finally {
+      setBusy(false);
+    }
+  };
+  const change = (kind: "prijs" | "voorraad", value: string) =>
+    run(async () => {
+      const r = await backend.amazonChange(kind, sku, value);
+      return r.waits_because
+        ? `"${r.action.title}" wacht op jouw goedkeuring (geen routine: ${r.waits_because}). Er is nog niets op Amazon veranderd.`
+        : `"${r.action.title}" valt binnen jouw routineregels en wordt uitgevoerd en gecontroleerd.`;
+    });
+  if (!st) return null;
+  if (!st.configured)
+    return (
+      <section className="card stack" role="region" aria-label="Amazon">
+        <h2 className="section-title">Amazon</h2>
+        <p className="muted">
+          Verkoop je ook op Amazon?{" "}
+          <button className="link" onClick={() => navigate("settings", "webshop")}>
+            Vul je Amazon-sleutels in bij Instellingen → Webshop
+          </button>
+          . Daarvoor heb je een eigen ontwikkelaarsapp bij Amazon nodig.
+        </p>
+      </section>
+    );
+  const chosen = list.find((i) => i.sku === sku) ?? null;
+  return (
+    <section className="card stack" role="region" aria-label="Amazon">
+      <div className="row between">
+        <h2 className="section-title">Amazon ({st.marketplace})</h2>
+        <button className="btn ghost" disabled={busy} onClick={() => void run(async () => `${(await backend.amazonSyncNow()).items} listing(s) gelezen`)}>
+          <RefreshCw size={16} aria-hidden /> Nu ophalen
+        </button>
+      </div>
+      <p className="muted">
+        {st.last_sync ? `Bijgewerkt ${formatDateTime(st.last_sync)} · ${st.items} listing(s)` : "Nog niet gelezen"}. Amazon controleert elke wijziging eerst; pas
+        daarna past ARNET echt aan. Amazon verwerkt het meestal binnen enkele minuten. Voorraad alleen bij eigen verzending (niet FBA).
+      </p>
+      {st.last_error && <div className="card warning">Laatste poging mislukt: {st.last_error}</div>}
+      {note && (
+        <p className={note.ok ? "ok-text" : "error-text"} role="status">
+          {note.text}
+        </p>
+      )}
+      {list.length > 0 && (
+        <div className="stack">
+          <label className="field">
+            <span>Listing</span>
+            <select aria-label="Amazon-listing om aan te passen" value={sku} onChange={(e) => setSku(e.target.value)}>
+              {list.map((i) => (
+                <option key={i.sku} value={i.sku}>
+                  {i.name || i.sku} · {i.sku} · {euro(i.price_cents)} · {i.fba ? "FBA" : `voorraad ${i.quantity ?? "?"}`}
+                </option>
+              ))}
+            </select>
+          </label>
+          <div className="row">
+            <input aria-label="Nieuwe Amazon-prijs" inputMode="decimal" placeholder="Nieuwe prijs incl. btw, bijv. 26,95" value={price} onChange={(e) => setPrice(e.target.value)} />
+            <button className="btn" disabled={busy || !price.trim()} onClick={() => void change("prijs", price)}>
+              Prijs aanpassen
+            </button>
+            <input aria-label="Nieuwe Amazon-voorraad" inputMode="numeric" placeholder="Nieuwe voorraad, bijv. 8" value={qty} onChange={(e) => setQty(e.target.value)} />
+            <button className="btn" disabled={busy || !qty.trim() || !!chosen?.fba} onClick={() => void change("voorraad", qty)}>
+              Voorraad aanpassen
+            </button>
+          </div>
+        </div>
+      )}
+    </section>
+  );
+}
+
 /** B207: WooCommerce-producten lezen, prijs/voorraad aanpassen en publiceren (zelfde regels als Shopify). */
 function WooActions() {
   const { backend, navigate, onChange } = useApp();
@@ -625,6 +727,7 @@ const SHOPS: [string, string][] = [
   ["shopify", "Shopify"],
   ["bol", "bol.com"],
   ["woo", "WooCommerce"],
+  ["amazon", "Amazon"],
 ];
 const shopName = (id: string) => SHOPS.find(([x]) => x === id)?.[1] ?? id;
 
