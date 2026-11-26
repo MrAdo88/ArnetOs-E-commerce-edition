@@ -18,6 +18,14 @@ Legenda: ✅ klaar · 🔄 bezig · ⏳ nog niet gestart · ⛔ geblokkeerd
 
 
 
+## Winkeltaak met het team (B328) (26-11)
+
+✅ Nieuwe werkstroom "Winkeltaak met het team" (Task Commander → werkstromen): je typt één winkeltaak, bijvoorbeeld
+"zorg dat de bamboe hoes niet uitverkocht raakt". Growth analyseert met de echte cijfers, Finance toetst aan je doelen,
+de Shopify-agent zet één wijziging klaar die op jouw goedkeuring wacht, en de directeur vat samen. Ze delen hun
+bevindingen via het teambord. Getest met tests (vastgelegde AI-antwoorden) en in de demo; nog niet met een echt
+taalmodel of je echte winkel. Voor de directeur moet autonomie 4 aan staan om werk door te geven.
+
 ## Bedrijfscontext per winkel (B322) (26-11)
 
 ✅ Webshop → Bedrijfscontext per winkel: per gekoppelde winkel de verkoop van de laatste 30 dagen, best verkocht,
