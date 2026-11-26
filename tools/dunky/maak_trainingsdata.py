@@ -261,7 +261,7 @@ def bericht(systeem, vraag, antwoord, soort):
 
 
 # Hoe vaak elke zin met een product wordt ingevuld (train). Zo komt elk gereedschap ongeveer even vaak voor:
-# prijs en voorraad 8 zinnen x 6, publiceren 12 zinnen x 4 (v0.2: 12 per zin, dus 96 tot 123 per gereedschap).
+# 5 keer voor prijs en voorraad, 4 keer voor publiceren (v0.2: 12 per zin, dus 96 tot 123 per gereedschap).
 PER_ZIN = {"winkel.prijs": 5, "winkel.voorraad": 5, "winkel.publiceren": 4}
 
 
@@ -415,7 +415,8 @@ BESCHRIJVING = {
          "Zet rustig een goede kop filterkoffie met deze witte koffiefilterhouder van porselein. De houder is geschikt voor filters van maat 1x4 en past op de meeste mokken en kannen. Na gebruik spoel je hem eenvoudig om."),
         ("yogablok", "kurk, 23 x 15 x 7,5 cm, set van 2",
          "Deze set van 2 yogablokken helpt je bij lastige houdingen en bij het rekken. De blokken zijn van kurk en voelen stevig aan. Met een formaat van 23 x 15 x 7,5 cm kun je ze plat, op de zijkant of rechtop gebruiken."),
-        # v0.5 (B318): 30 extra beschrijvingen (was 40), alleen met de opgegeven kenmerken; v0.4 schreef zwakkere beschrijvingen.
+        # v0.5 (B318): 30 extra beschrijvingen (was 40); v0.4 schreef zwakkere beschrijvingen. Let op: sommige beloven iets
+        # wat niet in de kenmerken staat (review B318); opruimen in v0.6.
         ("bloemenvaas", "glas, 30 cm hoog, rookgrijs",
          "Zet je verse bloemen of droogbloemen mooi neer in deze rookgrijze bloemenvaas van glas. Met een hoogte van 30 cm is hij geschikt voor een flinke bos tulpen, maar ook voor een paar losse takken op de vensterbank."),
         ("eierdopjes", "set van 6, porselein, met lepeltjes, wit",

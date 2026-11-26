@@ -591,10 +591,10 @@ basismodel (17 tegen 18 van 25), v0.4 schrijft beschrijvingen met lagere kwalite
 doorsturen, v0.4 andersom. Allebei zijn ze op gereedschap en regels veel beter dan het basismodel.
 Ook v0.4 is op de gewone set slechter in beschrijvingen (B306). Niets uitgebracht; de regel is niet versoepeld.
 
-### Dunky v0.5: uitbrengregel gehaald (B318)
+### Dunky v0.5: cijfers goed, meting niet schoon (B318)
 
 Wat anders is dan v0.4: de doorstuurvoorbeelden blijven; 30 productbeschrijvingen erbij (70 in totaal, 35 tot 44
-woorden, alleen de gegeven eigenschappen) en gereedschapsvoorbeelden voor de verwarringen van v0.4 (actie- of
+woorden) en gereedschapsvoorbeelden voor de verwarringen van v0.4 (actie- of
 kortingsprijs is "prijs", voorraad naar nul en "we hebben er nog X" is "voorraad", een inkooplijst is "aanvullen").
 602 trainingsvoorbeelden, 2 rondes, 85 minuten op de processor.
 
@@ -609,11 +609,24 @@ kortingsprijs is "prijs", voorraad naar nul en "we hebben er nog X" is "voorraad
 Verslagen: `docs/metingen/e-commerce-v4-dunky-v0.5-ollama-20261126.md` en
 `docs/metingen/e-commerce-apart-v3-dunky-v0.5-ollama-20261126.md` (alleen totalen).
 
-**Uitkomst:** v0.5 haalt de uitbrengregel op beide sets: beter bij gereedschap en regels, niet slechter bij
-beschrijvingen en doorsturen. Eerlijke kanttekeningen: (1) de gereedschapsvoorbeelden zijn gericht op fouten die v0.4
-op de gewone set maakte, dus de gewone set telt hier minder; (2) bij het opstellen waren de totalen (niet de
-antwoorden) van v0.3 en v0.4 op set v3 bekend; (3) beide sets en alle voorbeelden zijn door Claude geschreven en de
-regels meten geen taalkwaliteit. Nog niet uitgebracht: dat vraagt apart akkoord.
+**Uitkomst: niet uitgebracht.** Op de cijfers haalt v0.5 de uitbrengregel op beide sets, maar een aparte review
+vond dat de meting niet schoon is:
+
+1. **Lek bij beschrijvingen:** 6 van de 25 beschrijvingstaken in set v3 gaan over producten die ook in de training
+   staan (hondenmand 80 cm, knutselset vanaf 5 jaar, hangmat voor 2 personen, puzzel van 1000 stukjes 68 x 48 cm,
+   messing fietsbel 22 mm, gele kinderregenjas tegenover -poncho). De lekcontrole haalt de productnaam alleen uit
+   taken in de vorm "Product: X." en mist taken in vrije tekst. Vier van de zes zaten al in v0.3 en v0.4; ook hun
+   beschrijvingscijfers op set v3 zijn dus niet zuiver. Het basismodel heeft dat voordeel niet.
+2. **Verzonnen beloften in de voorbeelden:** een deel van de nieuwe beschrijvingen zegt dingen die niet gegeven zijn
+   ("veilig spelen", "je hoeft niets los te kopen", "past op de meeste vensterbanken"). Dat leert het model het
+   omgekeerde van "niets verzinnen"; geen test controleert dat.
+3. **Set v3 niet helemaal ongezien:** in docs en tests staan voorbeeldzinnen uit set v3 ("zet … offline", "we hebben
+   er nog 0"), en enkele nieuwe gereedschapszinnen van v0.5 lijken daar inhoudelijk op.
+4. **Een gerichte fix werkte niet:** een kortingsprijs ("gaat in de aanbieding voor 19,99") wordt nog steeds
+   "publiceren" (g21 op de gewone set). Ten opzichte van v0.3 en v0.4 is v0.5 op set v3 één beschrijving minder
+   uitgevoerd (24 tegen 25).
+
+Beide sets en alle voorbeelden zijn door Claude geschreven, en de regels meten geen taalkwaliteit.
 
 ## Hardware
 
@@ -631,9 +644,12 @@ regels meten geen taalkwaliteit. Nog niet uitgebracht: dat vraagt apart akkoord.
 
 ## Volgende stap (keuze van de founder)
 
-1. **Uitbrengen van Dunky v0.5 (apart akkoord nodig):** het GGUF-bestand (1,6 GB) ergens gratis neerzetten om te
-   downloaden en Dunky aan de modelcatalogus toevoegen, zodat de app het als aanbieder kan gebruiken. Waar het bestand
-   komt te staan (bijv. een GitHub-release of Hugging Face) is een keuze van de founder.
-2. Een kleine eigen proef door de founder: Dunky v0.5 in Ollama op de eigen pc, een paar echte opdrachten.
-3. Echte opdrachten (Leerbank, met toestemming) als trainings- en meetvoorbeelden; een oordeel over taal en vakwerk
-   in de meting (de vaste regels vangen rare woorden en verzonnen eigenschappen niet).
+1. **Meting schoonmaken (aanbevolen, goedkoop):** de lekcontrole leert ook productnamen uit taken in vrije tekst
+   herkennen (met een test); de 6 besmette beschrijvingstaken van set v3 worden vervangen door een aparte agent
+   (set versie 4); voorbeeldzinnen uit de set gaan uit docs en tests. Daarna basis, v0.3, v0.4 en v0.5 opnieuw meten,
+   alleen totalen. Geen nieuwe training nodig, ongeveer een uur.
+2. **v0.6:** de beschrijvingen zonder verzonnen beloften, extra zinnen voor kortingsprijzen; opnieuw trainen
+   (±1,5 uur) en meten op de schone set.
+3. Pas als een versie de regel op een schone meting haalt: uitbrengen (GGUF downloadbaar, catalogus; apart akkoord).
+4. Echte opdrachten (Leerbank, met toestemming) als trainings- en meetvoorbeelden; een oordeel over taal en vakwerk
+   in de meting.

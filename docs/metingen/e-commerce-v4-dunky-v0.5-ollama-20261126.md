@@ -7,7 +7,7 @@ hetzelfde gespreksformaat (Modelfile `tools/dunky/Modelfile.dunky-v0.1`) voor al
 Controlegetallen (SHA-256): dunky-v0.5-q8_0.gguf `11fad721…eb9a3`.
 
 Vergelijk met het basismodel (44 van 77; beschrijvingen 20 en 0,89) in `e-commerce-v4-dunky-v0.1-ollama-20261125.md`.
-Uitkomst (B318): de uitbrengregel is gehaald op deze set en op de aparte set versie 3; uitbrengen vraagt apart akkoord.
+Uitkomst (B318): op de cijfers gehaald, maar niet uitgebracht: de meting op de aparte set is niet schoon (zie B318).
 
 **Let op:** de gereedschapsvoorbeelden van v0.5 zijn gericht op fouten die v0.4 op déze set maakte (actie- en kortingsprijs,
 voorraad naar nul, inkooplijst). De score op gereedschap hier is daardoor minder betrouwbaar dan die op de aparte set.

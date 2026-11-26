@@ -49,5 +49,5 @@
   "invoer_git_commit": "885a8776",
   "adapter_sha256": "d9365106bf110599a8ad84f2867a49d559ca3db4d6f3b031fb28619756d0c643",
   "gguf_q8_0_sha256": "11fad721cea7be708db458b9d91a97c9ad7e0695752437a374864133644eb9a3",
-  "adapter_bewaard": "Nog niet: de uitbrengregel is gehaald op beide sets (B318), maar uitbrengen (GGUF downloadbaar maken, catalogus) vraagt apart akkoord van de founder. Tot dan alleen in de tijdelijke cloudomgeving; opnieuw te maken met dezelfde gegevens en hetzelfde startgetal."
+  "adapter_bewaard": "Nee: niet uitgebracht. Op de cijfers gehaald, maar de meting op de aparte set is niet schoon (B318). Opnieuw te maken met dezelfde gegevens en hetzelfde startgetal."
 }

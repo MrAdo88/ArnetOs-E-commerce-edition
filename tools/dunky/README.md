@@ -1,7 +1,7 @@
 # Dunky v0.1: voorbereiding van het bijtrainen
 
 **Stand (26-11-2026): Dunky v0.1 tot v0.5 zijn getraind (op de processor) en in Ollama gemeten. Niet uitgebracht. v0.5 haalt
-als eerste de uitbrengregel op beide testsets (B318); uitbrengen vraagt apart akkoord.** Uitkomst en
+de uitbrengregel op de cijfers, maar de meting is niet schoon: zie B318.** Uitkomst en
 uitleg: `docs/ARNET_MODELS_PROGRESS.md` (fase 6) en `docs/metingen/e-commerce-v4-dunky-v0.1-20261125.md`. De adapter
 staat in `modellen/dunky-v0.1-adapter/`; het trainingsverslag met controlegetallen in `trainingsverslag-v0.1.json`. De GPU-stand van
 het script (QLoRA) is **nog nooit op een GPU gedraaid**.
@@ -46,8 +46,9 @@ Daar zit dus de winst: gereedschap kiezen, en eerlijk zeggen dat er geen regel i
   verlopen regel 24, doorsturen 100, productbeschrijving 70. De "geen regel"-vragen zijn uit onderdelen samengesteld (bijvoorbeeld
   "Welk btw-tarief geldt voor …" met twintig verschillende zaken); dat is veel van hetzelfde soort zin.
 - Doorsturen zit erbij (sinds v0.4 20 per keuze, daarvoor 10) om te voorkomen dat het bijtrainen die taak slechter
-  maakt. In v0.4 ging doorsturen op beide sets foutloos; v0.5 houdt dezelfde voorbeelden.
-- Productbeschrijvingen: met de hand geschreven, andere producten dan in de meting. In v0.2 te kort (17 woorden);
+  maakt. In v0.4 ging doorsturen op de gewone set en set v2 foutloos (set v3: 24 van 25); v0.5 houdt dezelfde voorbeelden.
+- Productbeschrijvingen: met de hand geschreven. **Niet** overal andere producten dan in de meting: 6 taken van set v3
+  (vrije tekst) gaan over dezelfde soort product (B318). Sommige voorbeelden beloven ook iets wat niet gegeven is. In v0.2 te kort (17 woorden);
   sinds v0.3 35 tot 44 woorden; v0.5 heeft er 70 (v0.4: 40).
 - Gereedschap: sinds v0.3 24 tot 48 voorbeelden per gereedschap (v0.2: 6 tot 123); v0.5 26 tot 63 (voorraad en prijs
   meer, omdat v0.4 daar vergiste).

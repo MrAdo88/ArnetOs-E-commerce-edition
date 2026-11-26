@@ -17,7 +17,10 @@ Opnieuw te maken met
 | regel (25) | 11 / 0,39 | 25 / 1,00 | 22 / 0,96 | 24 / 0,99 |
 | **alles (100)** | **53 / 0,52** | **90 / 0,86** | **91 / 0,87** | **94 / 0,91** |
 
-Uitkomst volgens de uitbrengregel: v0.5 is beter dan het basismodel bij gereedschap (22 tegen 4) en regels (24 tegen 11)
-en niet slechter bij beschrijvingen (24 tegen 20 uitgevoerd, kwaliteit 0,86 tegen 0,82) en doorsturen (24 tegen 18).
-Regel gehaald. Kanttekening: bij het opstellen van v0.5 waren de totalen van v0.3 en v0.4 op deze set bekend
-(niet de antwoorden); de set is dus niet meer helemaal ongezien.
+Uitkomst volgens de uitbrengregel, op de cijfers: v0.5 is beter dan het basismodel bij gereedschap (22 tegen 4) en
+regels (24 tegen 11) en niet slechter bij beschrijvingen (24 tegen 20 uitgevoerd, kwaliteit 0,86 tegen 0,82) en
+doorsturen (24 tegen 18).
+
+**Maar de meting is niet schoon (B318):** 6 van de 25 beschrijvingstaken gaan over producten die ook in de training
+staan (vier daarvan al sinds v0.3); de lekcontrole miste ze omdat ze in vrije tekst staan. Ook stonden voorbeeldzinnen
+uit deze set in docs en tests. Daarom niet uitgebracht; eerst de set schoonmaken en opnieuw meten.
