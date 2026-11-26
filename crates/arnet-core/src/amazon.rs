@@ -1,4 +1,4 @@
-//! Amazon Seller (B310): listings lezen en prijs/voorraad aanpassen via de Business Action Orchestrator
+//! Amazon Seller (B312): listings lezen en prijs/voorraad aanpassen via de Business Action Orchestrator
 //! (`bedrijfsacties`). Selling Partner API (SP-API), Listings Items API 2021-08-01 (vorm uit Amazon's eigen
 //! OpenAPI-model `selling-partner-api-models`, gelezen op 26-11-2026).
 //!

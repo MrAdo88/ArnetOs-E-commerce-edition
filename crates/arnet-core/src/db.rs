@@ -1824,7 +1824,7 @@ pub const SCHEMA_V76: &str = "
 CREATE INDEX IF NOT EXISTS channel_sales_channel_day ON channel_sales (channel, day);
 ";
 
-/// V77 (B310): Amazon-listings (momentopname) en de stand van het ophalen.
+/// V77 (B312): Amazon-listings (momentopname) en de stand van het ophalen.
 pub const SCHEMA_V77: &str = "
 CREATE TABLE IF NOT EXISTS amazon_items (
     sku          TEXT PRIMARY KEY,

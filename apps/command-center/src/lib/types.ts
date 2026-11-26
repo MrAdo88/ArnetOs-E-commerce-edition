@@ -458,7 +458,7 @@ export interface WooItem {
   stock: number | null;
 }
 
-/** B310: Amazon-listing (momentopname). */
+/** B312: Amazon-listing (momentopname). */
 export interface AmazonItem {
   sku: string;
   asin: string;

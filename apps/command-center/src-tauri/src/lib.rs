@@ -2133,6 +2133,13 @@ async fn assistant_attach(name: String, data: String) -> Result<arnet_core::assi
     blocking(move || arnet_core::assistent::attach(&db::open(&p)?, &p, &name, &bytes)).await
 }
 
+/// B311: een uitgevoerde ARIA-opdracht met uitkomst in het gesprek bewaren (voor vervolgvragen).
+#[tauri::command]
+async fn assistant_record_action(agent: String, conversation_id: Option<i64>, command: Option<String>, outcome: String) -> Result<arnet_core::assistent::ConversationView, String> {
+    let p = paths()?;
+    blocking(move || arnet_core::assistent::record_action(&db::open(&p)?, &p, &agent, conversation_id, command.as_deref(), &outcome)).await
+}
+
 #[tauri::command]
 async fn assistant_rewind(id: i64, message_id: i64) -> Result<String, String> {
     let p = paths()?;
@@ -3180,6 +3187,7 @@ pub fn run() {
             assistant_set_archived,
             assistant_duplicate,
             assistant_rewind,
+            assistant_record_action,
             assistant_attach,
             assistant_stop,
             assistant_set_model,

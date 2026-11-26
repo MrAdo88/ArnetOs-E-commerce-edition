@@ -3628,7 +3628,7 @@ describe("Command Center", () => {
     expect(lines).toContain("Winkel: Prijs Bamboe telefoonhoes: € 24,95 → € 26,95 — KLAARGEZET → WACHT OP JOU");
   });
 
-  it("B310: Amazon koppelen, listings ophalen, prijs/voorraad via dezelfde regels; FBA niet", async () => {
+  it("B312: Amazon koppelen, listings ophalen, prijs/voorraad via dezelfde regels; FBA niet", async () => {
     const backend = createMockBackend("e-commerce");
     render(<App backend={backend} />);
     await screen.findByText("Systeemstatus");

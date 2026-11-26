@@ -511,7 +511,7 @@ function BolActions() {
   );
 }
 
-/** B310: Amazon-listings lezen en prijs/voorraad aanpassen (zelfde regels; Amazon controleert eerst). */
+/** B312: Amazon-listings lezen en prijs/voorraad aanpassen (zelfde regels; Amazon controleert eerst). */
 function AmazonActions() {
   const { backend, navigate, onChange } = useApp();
   const [st, setSt] = useState<AmazonStatus | null>(null);

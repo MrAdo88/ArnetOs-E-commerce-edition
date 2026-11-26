@@ -311,7 +311,7 @@ pub async fn woo_change(kind: String, item: String, value: String) -> Result<Pro
     .await
 }
 
-// --- Amazon (B310) ---
+// --- Amazon (B312) ---
 
 #[tauri::command]
 pub async fn amazon_status() -> Result<arnet_core::amazon::Status, String> {

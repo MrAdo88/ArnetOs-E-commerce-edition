@@ -18,12 +18,38 @@ Legenda: ✅ klaar · 🔄 bezig · ⏳ nog niet gestart · ⛔ geblokkeerd
 
 
 
-## Amazon: listings, prijs en voorraad (B310) (26-11)
+## Amazon: listings, prijs en voorraad (B312) (26-11)
 
 ✅ Instellingen → Webshop → Amazon: vul de sleutels van je eigen Amazon-ontwikkelaarsapp en je Verkopers-ID in.
 ARNET leest je listings en kan prijs en voorraad (eigen verzending) aanpassen, met dezelfde regels als de andere
 winkels. Amazon controleert elke wijziging eerst; pas bij "goed" past ARNET echt aan. Getest tegen een nagebootste
 Amazon. ⏳ Open: jouw ontwikkelaarsapp bij Amazon aanvragen en een echte test.
+## ARIA onthoudt opdrachten in het gesprek, fase 1 (B311) (26-11)
+
+- Wat ARIA in het scherm deed (zoeken op internet, pagina lezen, weer, nieuws, bestanden zoeken) staat nu met de
+  echte uitkomst in het gesprek; een vervolgvraag krijgt die uitkomst mee naar de AI, en na herladen staat de
+  opdracht er nog.
+- Getest in de kern (met een nagebootste AI-server) en in de interface (Vitest, demo-backend). Niet getest met het
+  echte GPT-4.1 en niet in de geïnstalleerde app. Fase 2 en 3 wachten op akkoord.
+- Taak voor de founder: in de app "zoek op internet naar racefietsen" typen en daarna "welke site stond als eerste?".
+  ARIA kent van de treffers de titel, een stukje tekst en het adres, niet de hele pagina.
+
+## Computertoegang fase 10: getest op Windows en macOS (B311) (26-11)
+
+- De tests van de computertoegang draaien nu ook op een Windows- en een Mac-machine van GitHub, niet alleen op Linux:
+  40 tests (mappen, opdrachten, programma's openen, websites, bedienen, goedkeuringen) slagen op Linux en macOS,
+  35 op Windows (vijf tests kunnen daar niet draaien omdat hun nep-programma alleen op Linux en macOS bestaat).
+- Daarnaast de echte proef: ARNET typt en klikt in Kladblok (Windows) en Teksteditor (macOS) en maakt een beeld van het venster.
+- Niet getest: de hele app door een mens op een eigen Windows-pc of Mac, en niet met een echt AI-model.
+
+## Computertoegang fase 9: aanvalstest (B310) (26-11)
+
+- Een aparte agent probeerde als aanvaller de regels te omzeilen en vond zes zwakke plekken; alle zes hersteld met
+  tests (zie `docs/COMPUTERTOEGANG.md`, fase 9). Belangrijkste: git kon via projectinstellingen eigen code starten,
+  en een goedkeuring kon bij lange invoer verbergen wat er gebeurt.
+- Eerlijk: de afscherming van opdrachten sluit internet af, niet je bestanden; dat staat nu in de goedkeuring.
+- Niet getest op echte Windows- en macOS-computers; geen toets door een mens of extern bureau.
+
 ## Chat: direct door typen (B308) (26-11)
 
 ✅ Je hoeft niet meer op het invoerveld te klikken. Na het antwoord van ARIA staat de cursor weer in het veld, je kunt

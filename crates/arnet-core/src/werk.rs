@@ -2150,6 +2150,17 @@ fn process(conn: &Connection, paths: &Paths, settings: &Settings, endpoints: &En
                         continue;
                     }
                 }
+                // B310: een opdracht die via de AI-koppeling (MCP) binnenkwam, gebruikt geen computertoegang: anders
+                // leest een ander programma met alleen het recht "taken" via een agent toch de vrijgegeven mappen.
+                if t.id.starts_with("computer.") && get(conn, item.root_id).map(|r| r.created_by.starts_with("AI-koppeling")).unwrap_or(true) {
+                    let e = "Deze opdracht kwam binnen via de AI-koppeling; daarbij gebruikt een agent geen computertoegang. De gebruiker kan de opdracht zelf in ARNET geven".to_string();
+                    add_step(conn, item.id, "gereedschap", Some(&name), Some(&input.to_string()), &format!("Fout: {e}"), false)?;
+                    errors += 1;
+                    if errors >= 3 {
+                        return bump_attempt(conn, paths, &current, &e);
+                    }
+                    continue;
+                }
                 // Fase 6 (B305): een onbekend programma, een website naar iets dat geen browser is of een adres dat
                 // niet mag, komt niet bij de gebruiker.
                 if t.id == "computer.openen" || t.id == "computer.website" {
@@ -2297,6 +2308,58 @@ fn process(conn: &Connection, paths: &Paths, settings: &Settings, endpoints: &En
     Ok(())
 }
 
+/// B310: onzichtbare en omdraaiende tekens (U+202E en dergelijke) en stuurtekens worden zichtbaar gemaakt, zodat
+/// een goedkeuring niet anders kan lijken dan wat er gebeurt.
+pub fn zichtbaar(t: &str) -> String {
+    t.chars()
+        .map(|c| if c != '\n' && (c.is_control() || crate::computer::misleidend(&c.to_string())) { '⍰' } else { c })
+        .collect()
+}
+
+/// B310: de uitleg bij een aanvraag voor computergereedschap. Het doel (pad, map, programma) staat vooraan en
+/// altijd helemaal; lange inhoud met begin én eind en de lengte. De titel komt uit het gereedschap en het doel,
+/// niet uit de titel van de opdracht (die kiest de agent of een andere AI zelf).
+fn computer_uitleg(item: &WorkItem, t: &Tool, input: &Value, why: &str) -> (String, String) {
+    let veld = |k: &str| input[k].as_str().map(|v| v.trim().to_string()).filter(|v| !v.is_empty());
+    let args = input["argumenten"].as_array().map(|a| a.iter().map(|x| x.as_str().map(str::to_string).unwrap_or_else(|| x.to_string())).collect::<Vec<_>>().join(" "));
+    let doel = match (veld("programma"), &args, veld("van"), veld("naar"), veld("pad"), veld("map")) {
+        (Some(p), Some(a), ..) => format!("{p} {a}"),
+        (_, _, Some(v), Some(n), ..) => format!("{v} → {n}"),
+        (.., Some(p), _) => p,
+        (.., Some(m)) => m,
+        _ => String::new(),
+    };
+    let wat = t.description.split(" (").next().unwrap_or(t.id);
+    let mut regels = vec![format!("{} wil: {wat}.", item.agent_name)];
+    for (k, label) in [("programma", "Programma"), ("map", "In de map"), ("pad", "Pad"), ("van", "Van"), ("naar", "Naar")] {
+        if let Some(v) = veld(k) {
+            regels.push(format!("{label}: {v}"));
+        }
+    }
+    if let Some(a) = &args {
+        regels.push(format!("Argumenten: {a}"));
+    }
+    if let Some(inhoud) = input["inhoud"].as_str() {
+        let n = inhoud.chars().count();
+        if n <= 600 {
+            regels.push(format!("Nieuwe inhoud ({n} tekens):\n{inhoud}"));
+        } else {
+            let begin: String = inhoud.chars().take(300).collect();
+            let eind: String = inhoud.chars().skip(n - 300).collect();
+            regels.push(format!("Nieuwe inhoud ({n} tekens; hieronder het begin en het eind):\n{begin}\n[…]\n{eind}"));
+        }
+    }
+    if t.id == "computer.opdracht" {
+        regels.push("Let op: tests, bouwen en scripts (npm test, cargo build/test/run, pytest, node- en python-scripts) draaien code uit deze map. Die code kan alles wat jij op deze computer kunt, behalve internet (dat sluit ARNET af waar het systeem dat kan). Keur alleen goed als je de code in deze map vertrouwt.".into());
+    }
+    // De naam van het gereedschap blijft erin: daaraan herkent het gesprek met ARIA een aanvraag voor de computer.
+    regels.push(format!("Werkstroom #{} gebruikt {} (gereedschap).", item.id, t.id));
+    if !why.is_empty() {
+        regels.push(format!("Waarom (volgens de agent): {why}"));
+    }
+    (shorten(&format!("{wat}: {doel}"), 200), regels.join("\n"))
+}
+
 fn ask_approval(conn: &Connection, paths: &Paths, item: &WorkItem, t: &Tool, input: &Value, why: &str) -> Result<(), String> {
     let task_id = item.task_id.ok_or("Werkstroom zonder taak")?;
     let (title, detail) = if t.id == "computer.bedienen" {
@@ -2323,12 +2386,16 @@ fn ask_approval(conn: &Connection, paths: &Paths, item: &WorkItem, t: &Tool, inp
         }
     } else if t.id == "computer.toegang" {
         crate::computer::access_request_text(&item.agent_name, text(input, "map"), input["wijzigen"].as_bool().unwrap_or(false))
+    } else if t.id.starts_with("computer.") {
+        computer_uitleg(item, t, input, why)
     } else {
         (
             format!("{}: {}", t.description.split(" (").next().unwrap_or(t.id), item.title),
             format!("Werkstroom #{} wil {} gebruiken met {}.{}", item.id, t.id, shorten(&input.to_string(), 500), if why.is_empty() { String::new() } else { format!(" Waarom: {why}") }),
         )
     };
+    // B310: wat de gebruiker leest, is wat er staat: geen onzichtbare of omdraaiende tekens.
+    let (title, detail) = (zichtbaar(&title), zichtbaar(&detail));
     let a = approvals::request(
         conn,
         paths,
@@ -3924,6 +3991,55 @@ mod tests {
         assert_eq!(approvals::pending_count(&conn).unwrap(), voor, "een onbekend programma komt niet bij de gebruiker");
         let fouten: Vec<_> = steps(&conn, item.id).unwrap().into_iter().filter(|s| !s.ok && s.output.contains("staat niet op deze computer")).collect();
         assert_eq!(fouten.len(), 2);
+    }
+
+    #[test]
+    fn b310_de_goedkeuring_toont_pad_en_programma_vooraan_en_helemaal_zonder_misleidende_tekens() {
+        let (d, p, conn) = setup();
+        give(&conn, &p, "eng_qa", |c| c.autonomy = 4);
+        let pad = format!("{}/werk/notitie.txt", d.path().display());
+        let inhoud = format!("{}EINDE-VAN-DE-TEKST", "a".repeat(700));
+        // De agent geeft de opdracht een geruststellende titel; die komt niet in de titel van de goedkeuring.
+        let item = create(&conn, &p, &work("eng_qa", "Alleen even kijken", "")).unwrap();
+        step(&conn, &p, &ai(vec![json!({"actie": "gereedschap", "naam": "computer.schrijven", "invoer": {"inhoud": inhoud, "pad": pad}})]), &Endpoints::default()).unwrap();
+        let a = approvals::get(&conn, get(&conn, item.id).unwrap().approval_id.unwrap()).unwrap();
+        assert!(a.title.contains(&pad) && !a.title.contains("Alleen even kijken"), "{}", a.title);
+        let pad_op = a.detail.find(&pad).expect("pad in de uitleg");
+        assert!(pad_op < a.detail.find("Nieuwe inhoud").unwrap(), "het pad staat vóór de inhoud: {}", a.detail);
+        assert!(a.detail.contains("718 tekens") && a.detail.contains("EINDE-VAN-DE-TEKST"), "begin en eind van lange inhoud: {}", a.detail);
+        // Een opdracht: programma, map en argumenten vooraan, met de waarschuwing dat tests code uit de map draaien.
+        let opd = create(&conn, &p, &work("eng_qa", "Status", "")).unwrap();
+        step(&conn, &p, &ai(vec![json!({"actie": "gereedschap", "naam": "computer.opdracht", "invoer": {"argumenten": ["test", &"x".repeat(400)], "map": "/project", "programma": "npm"}})]), &Endpoints::default()).unwrap();
+        let b = approvals::get(&conn, get(&conn, opd.id).unwrap().approval_id.unwrap()).unwrap();
+        assert!(b.title.starts_with("Een toegestaan programma draaien in een vrijgegeven map: npm test"), "{}", b.title);
+        assert!(b.detail.contains("Programma: npm") && b.detail.contains("In de map: /project") && b.detail.contains("code uit deze map"), "{}", b.detail);
+        // Onzichtbare of omdraaiende tekens worden zichtbaar gemaakt.
+        assert_eq!(zichtbaar("factuur\u{202E}fdp.exe\u{200B}"), "factuur⍰fdp.exe⍰");
+        assert_eq!(zichtbaar("regel 1\nregel 2"), "regel 1\nregel 2");
+    }
+
+    #[test]
+    fn b310_een_opdracht_via_de_ai_koppeling_gebruikt_geen_computertoegang() {
+        let (d, p, conn) = setup();
+        let map = d.path().canonicalize().unwrap().join("Documenten");
+        std::fs::create_dir_all(&map).unwrap();
+        std::fs::write(map.join("plan.txt"), "geheim plan\n").unwrap();
+        crate::computer::grant(&p, &map.to_string_lossy(), false).unwrap();
+        let item = create_by(&conn, &p, &work("eng_qa", "Lees het plan", ""), "AI-koppeling (onbekend)").unwrap();
+        step(&conn, &p, &ai(vec![
+            json!({"actie": "gereedschap", "naam": "computer.lezen", "invoer": {"pad": map.join("plan.txt").to_string_lossy()}}),
+            json!({"actie": "blokkeren", "reden": "geen toegang"}),
+        ]), &Endpoints::default()).unwrap();
+        let st = steps(&conn, item.id).unwrap();
+        assert!(st.iter().any(|s| s.output.contains("via de AI-koppeling")), "{st:?}");
+        assert!(st.iter().all(|s| !s.output.contains("geheim plan")), "de inhoud kwam niet bij de agent");
+        // Dezelfde opdracht in ARNET zelf gegeven: dan mag lezen wel.
+        let zelf = create(&conn, &p, &work("eng_qa", "Lees het plan", "")).unwrap();
+        step(&conn, &p, &ai(vec![
+            json!({"actie": "gereedschap", "naam": "computer.lezen", "invoer": {"pad": map.join("plan.txt").to_string_lossy()}}),
+            json!({"actie": "blokkeren", "reden": "klaar met lezen"}),
+        ]), &Endpoints::default()).unwrap();
+        assert!(steps(&conn, zelf.id).unwrap().iter().any(|s| s.output.contains("geheim plan")));
     }
 
     /// Fase 8 (B309): één werkstroom van begin tot eind: website openen → kijken → bedienen → klaar. Elke stap
