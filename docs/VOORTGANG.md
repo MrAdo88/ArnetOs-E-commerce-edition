@@ -17,6 +17,13 @@ Legenda: ✅ klaar · 🔄 bezig · ⏳ nog niet gestart · ⛔ geblokkeerd
 | 10 | Growth Commander (zichtbaarheid en groei) | 🔄 10.1 MVP, adviseursstand ✅ (`docs/GROWTH-COMMANDER.md`) · 10.2 content en plaatsen (YouTube) ✅ code, echte plaatsing wacht op Google Cloud-project · 10.3 meten (GA4, Search Console) en Meta pauzeren met stop-loss ✅ code, echte koppeling wacht op sleutels · 10.4 experimenten, trendradar, geplande analyses en Adviseur/Geassisteerd/Autopilot ✅ code, autopilot-upload wacht op YouTube-koppeling · 10.5 TikTok en Pinterest plaatsen, groeigeheugen, playbooks ✅ code (echte plaatsing wacht op de apps van de founder; Google Ads uitgesteld) |
 
 
+## Meldingen in de rechterkolom zelf sluiten (B307) (26-11)
+
+✅ Elke melding onder "Wacht op jou" heeft een kruisje, en bovenaan staat "Alles verbergen". Een gesloten melding
+blijft weg; alleen wat daarna nieuw op je wacht, verschijnt. Sluiten beslist niets: goedkeuringen blijven open bij
+Goedkeuringen en vastgelopen werk bij Opdrachten. Getest met een schermtest en in een browser met de demo-versie; nog
+niet in de echte Desktop-app.
+
 ## Computertoegang fase 6: programma's en de browser bedienen (B305) (25-11)
 
 - Agents kunnen met goedkeuring een toegestaan programma openen of naar voren halen, en een openbare website
