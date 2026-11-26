@@ -62,6 +62,6 @@ describe("Studio-werkplek (B256)", () => {
     const bar = document.querySelector(".topbar") as HTMLElement;
     expect(bar.hasAttribute("data-tauri-drag-region")).toBe(true);
     expect(within(bar).queryByRole("button", { name: "Minimaliseren" })).toBeNull();
-    await waitFor(() => expect(bar.querySelector(".ai-pill")?.textContent).toMatch(/AI:/));
+    await waitFor(() => expect(bar.querySelector(".ai-pill")?.textContent).toMatch(/AI (staat aan|niet klaar)/));
   });
 });

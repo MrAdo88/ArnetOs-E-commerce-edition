@@ -1788,7 +1788,7 @@ export function createMockBackend(
     }
     return { master, diffs, in_sync, skipped };
   };
-  // Gebeurtenis (B330): standaard uit. De demo heeft geen agent-runtime, dus start hier nooit vanzelf iets.
+  // Gebeurtenis (B331): standaard uit. De demo heeft geen agent-runtime, dus start hier nooit vanzelf iets.
   let eventCfg: EventConfig = { enabled: false, max_per_day: 3, updated_at: null };
   // Rechten per winkel (B321): moment van de laatste demo-controle.
   let shopRightsChecked: string | null = null;
@@ -2352,7 +2352,7 @@ export function createMockBackend(
             : "De standaard-AI is een betaalde aanbieder: elk gebruik kost geld bij die aanbieder. Stel per agent een budget in.";
       return {
         billing: { mode, default_provider: settings.ai_provider, paid: allPaid, explanation },
-        ollama: { running: true, version: "demo", models: ollamaModels.map((m) => ({ ...m })), loaded: [], message: `Ollama draait met ${ollamaModels.length} model(len) (demo)` },
+        ollama: { running: true, version: "demo", models: ollamaModels.map((m) => ({ ...m })), loaded: [], message: `Voorbeeld (demo): zo ziet het eruit als Ollama draait met ${ollamaModels.length} model(len). In de demo is er geen echte AI.` },
         hardware,
         recommendations: recs,
       };

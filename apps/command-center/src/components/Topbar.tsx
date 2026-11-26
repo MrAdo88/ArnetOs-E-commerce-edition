@@ -52,7 +52,8 @@ export function Topbar() {
   // Status van de lokale AI (Ollama) in de titelbalk; elke minuut opnieuw, net als elders in de app.
   const ai = usePolled(useCallback(() => backend.checkOllama(), [backend]), 60000);
   const aiState = ai.data === null ? (ai.error ? "uit" : "laden") : ai.data.ok ? "aan" : "uit";
-  const aiText = aiState === "laden" ? "AI: controleren…" : aiState === "aan" ? `AI: ${ai.data?.models.length ?? 0} lokale modellen` : "AI: Ollama niet bereikbaar";
+  // Gewone taal en dezelfde woorden als ARIA rechts ("AI niet klaar"); de technische uitleg staat in de tooltip.
+  const aiText = aiState === "laden" ? "AI: controleren…" : aiState === "aan" ? "AI staat aan" : "AI niet klaar";
 
   return (
     // data-tauri-drag-region: het venster heeft geen eigen titelbalk meer (B256); hiermee sleep je het.

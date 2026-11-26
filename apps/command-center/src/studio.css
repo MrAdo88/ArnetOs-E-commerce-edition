@@ -367,7 +367,7 @@ html[data-studio] ::-webkit-scrollbar-track { background: transparent; }
   border-radius: 10px;
   box-shadow: inset 0 1px 0 0 rgba(255, 255, 255, 0.06), 0 24px 64px rgba(0, 0, 0, 0.5);
   outline: none;
-  max-height: calc(100vh - 48px);
+  max-height: calc(var(--app-vh, 100vh) - 48px);
   display: flex;
   flex-direction: column;
   overflow: hidden;
@@ -385,7 +385,7 @@ html[data-studio] ::-webkit-scrollbar-track { background: transparent; }
 .hub-head > div { display: flex; flex-direction: column; gap: 1px; }
 .hub-head b { font-size: 14px; font-weight: 620; }
 .hub-head .mono { font-size: 11px; color: var(--muted, #8a8f98); }
-.hub-body { display: grid; grid-template-columns: 1fr 1.15fr; min-height: 0; overflow: hidden; }
+.hub-body { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1.15fr); /* minmax: lange meldingen rekken de kolom niet meer op tot buiten het venster */ min-height: 0; overflow: hidden; }
 .hub-col { padding: 14px 16px; overflow-y: auto; min-height: 0; }
 .hub-col.feed { border-left: 1px solid rgba(255, 255, 255, 0.08); background: rgba(9, 10, 12, 0.45); }
 .hub-actions { display: grid; gap: 4px; }

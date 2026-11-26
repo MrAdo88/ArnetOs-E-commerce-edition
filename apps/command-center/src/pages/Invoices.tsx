@@ -110,7 +110,7 @@ function NewInvoiceForm({ onCreated }: { onCreated: () => void }) {
         </label>
       </div>
 
-      <table className="log-table compact">
+      <table className="log-table compact line-table">
         <thead>
           <tr>
             <th>Omschrijving</th>

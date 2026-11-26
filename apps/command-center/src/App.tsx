@@ -64,6 +64,22 @@ import type { N8nDraft } from "./lib/n8nDraft";
 export const TEXT_SCALE: Record<string, number> = { normaal: 1, groot: 1.15, extra: 1.3 };
 
 /**
+ * CSS-zoom voor de tekstgrootte (browser-demo, of als de vensterzoom van de app niet lukt). Met CSS-zoom blijft
+ * `100vh` de onvergrote vensterhoogte en valt het onderste deel van de app buiten beeld (onderbalk over knoppen,
+ * tweede schuifbalk). `--app-vh` is daarom de vensterhoogte gedeeld door de zoom; de CSS gebruikt die overal
+ * in plaats van `100vh`.
+ */
+export function cssZoom(root: HTMLElement, scale: number) {
+  if (scale === 1) {
+    root.style.removeProperty("zoom");
+    root.style.removeProperty("--app-vh");
+  } else {
+    root.style.setProperty("zoom", String(scale));
+    root.style.setProperty("--app-vh", `${100 / scale}vh`);
+  }
+}
+
+/**
  * B224: de zoom van het venster zelf (Tauri setZoom). Een ingebouwde browser (ChatGPT, Claude) ligt als
  * apart venster bovenop de app en wordt in echte schermpunten geplaatst; de maten uit de pagina (CSS) moeten
  * daarom met deze factor worden vermenigvuldigd, anders steekt hij buiten zijn vak. 1 = geen vensterzoom.
@@ -268,15 +284,16 @@ export function App({ backend = defaultBackend }: { backend?: Backend }) {
         .then((m) => m.getCurrentWebview().setZoom(scale))
         .then(() => {
           nativeZoom = scale;
+          cssZoom(root, 1);
           // Ingebouwde browsers opnieuw plaatsen met de nieuwe maten.
           window.dispatchEvent(new Event("resize"));
         })
         .catch(() => {
           nativeZoom = 1;
-          root.style.setProperty("zoom", String(scale));
+          cssZoom(root, scale);
         });
     } else {
-      root.style.setProperty("zoom", String(scale));
+      cssZoom(root, scale);
     }
   }, [textSize]);
 

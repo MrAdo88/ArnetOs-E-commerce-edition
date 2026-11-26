@@ -18,7 +18,7 @@ Legenda: ✅ klaar · 🔄 bezig · ⏳ nog niet gestart · ⛔ geblokkeerd
 
 
 
-## Vanzelf bij lage voorraad (B330) (26-11)
+## Vanzelf bij lage voorraad (B331) (26-11)
 
 ✅ Webshop → Vanzelf bij lage voorraad: als jij dit aanzet, start ARNET na nieuwe Shopify-gegevens zelf de werkstroom
 "Winkeltaak met het team" voor een product dat bijna op raakt. Per product hooguit één keer per week, met een daglimiet
@@ -26,6 +26,15 @@ die jij kiest. Je krijgt een aanvulvoorstel (bijbestellen doe je zelf); het team
 nieuwe voorraad. Een andere winkelwijziging wacht op jouw goedkeuring (of gaat als routine als je dat aanzette). Werkt
 alleen zolang ARNET of de achtergronddienst draait. Getest met tests en in de demo (de demo start zelf
 niets); nog niet met een echt taalmodel of je echte winkel.
+
+## Eenvoud en stabiliteit, fase 1 en 2 (B330) (26-11)
+
+- Fase 1: gebruikerstest van alle 40 pagina's en 10 taken, rapport met verbeteringen (`docs/GEBRUIKERSTEST.md`) en functielijst
+  (`docs/FUNCTIELIJST.md`): alles wat de app nu kan, als controlelijst voor de nieuwe indeling.
+- Fase 2: niets meer onder de onderbalk of buiten beeld (tekstgrootte schaalt de vensterhoogte mee), melding bij een lege factuur
+  weer zichtbaar, AI-status in gewone en gelijke woorden, noodstop-venster en tabellen binnen het kader.
+- Getest met schermtests (633) en in de browser-demo op twee schermgroottes; niet in de echte app op Windows/Mac.
+- Volgende: fase 3, alles onder één dak (wacht op akkoord).
 
 ## Winkeltaak met het team (B328) (26-11)
 
