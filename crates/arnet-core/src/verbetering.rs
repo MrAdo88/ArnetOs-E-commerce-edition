@@ -165,6 +165,11 @@ pub fn failures(conn: &Connection, agent_id: &str) -> Result<Vec<String>, String
     for f in rows {
         out.push(f.map_err(err)?);
     }
+    // B250: herhaalde gereedschapsfouten uit de werkwijzen-analyse (`werkwijzen::faalredenen`)
+    // voeden dezelfde verbeterlus (geen tweede systeem), mits ze geen sleutel-achtige tekst bevatten.
+    for reason in crate::werkwijzen::faalredenen(conn, agent_id)?.into_iter().filter(|r| r.keer >= 2 && !crate::geheugen::looks_secret(&r.soort)).take(3) {
+        out.push(format!("Herhaalde gereedschapsfout ({}, {}×): {}", reason.tool, reason.keer, shorten(&reason.soort, 160)));
+    }
     Ok(out)
 }
 
@@ -396,6 +401,9 @@ fn worse(conn: &Connection, imp: &Improvement) -> Result<Option<String>, String>
 /// - Terugdraaien bij achteruitgang (alleen bij beleid "automatisch").
 /// - Bij beleid "voorstellen"/"automatisch": hooguit 1× per dag een voorstel maken en testen.
 pub fn tick(conn: &Connection, paths: &Paths, settings: &Settings, endpoints: &Endpoints) -> Result<usize, String> {
+    if crate::store::emergency_active(paths) {
+        return Ok(0);
+    }
     let mut actions = 0;
     let mut stmt = conn.prepare("SELECT agent_id, mode FROM improvement_policy WHERE mode != 'uit'").map_err(err)?;
     let agents: Vec<(String, String)> = stmt.query_map([], |r| Ok((r.get(0)?, r.get(1)?))).map_err(err)?.collect::<Result<_, _>>().map_err(err)?;
@@ -581,5 +589,40 @@ mod tests {
         assert_eq!(n, 1);
         let v: serde_json::Value = serde_json::from_str(&text).unwrap();
         assert_eq!(v["messages"][2]["content"], "Binnen 30 dagen");
+    }
+
+    #[test]
+    fn b250_verbetering_leert_van_herhaalde_gereedschapsfouten_en_respecteert_noodstop() {
+        let (_d, p, conn) = setup();
+        // Zelfs zonder mislukte eindtaak (werkstroom slaagde na herpoging) voedt een herhaalde
+        // gereedschapsfout uit `werkwijzen::faalredenen` de verbeterlus.
+        let item = crate::werk::create(
+            &conn,
+            &p,
+            &crate::werk::NewWork {
+                agent_id: "klantenservice".into(),
+                title: "Klantvraag".into(),
+                description: "Beantwoord mail".into(),
+                required_outputs: String::new(),
+                acceptance_criteria: String::new(),
+                priority: 2,
+            },
+        )
+        .unwrap();
+        for _ in 0..2 {
+            conn.execute(
+                "INSERT INTO work_steps (item_id, at, kind, tool, input, output, ok) VALUES (?1, ?2, 'gereedschap', 'web.lezen', '{}', 'Fout: ongeldige URL 404', 0)",
+                params![item.id, now()],
+            )
+            .unwrap();
+        }
+        let fails = failures(&conn, "klantenservice").unwrap();
+        assert!(fails.iter().any(|f| f.contains("Herhaalde gereedschapsfout (web.lezen, 2×)")), "{fails:?}");
+        // Noodstop blokkeert automatische verbeterronde volledig.
+        evaluatie::add_case(&conn, &p, "klantenservice", "Retour", "Hoe werkt retour?", "30 dagen", "bevat").unwrap();
+        set_policy(&conn, &p, "klantenservice", "voorstellen", agentconfig::USER).unwrap();
+        crate::store::set_emergency_stop(&p, true, "test").unwrap();
+        assert_eq!(tick(&conn, &p, &ai(vec![proposal()]), &Endpoints::default()).unwrap(), 0);
+        assert!(list(&conn, "klantenservice").unwrap().is_empty());
     }
 }

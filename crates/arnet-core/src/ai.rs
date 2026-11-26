@@ -508,7 +508,7 @@ fn complete_inner(settings: &Settings, endpoints: &Endpoints, req: &Request, sch
         req
     };
     match req.provider {
-        "ollama" => ollama_with(&settings.ollama_url, req),
+        "ollama" => ollama_with_format(&settings.ollama_url, req, schema),
         "anthropic" => {
             let key = secrets::get("anthropic_api_key")?.ok_or("Geen Claude API-sleutel ingesteld")?;
             anthropic_with(&endpoints.anthropic, &key, req)
@@ -666,6 +666,10 @@ pub fn ollama(base_url: &str, model: &str, system: &str, prompt: &str) -> Result
 }
 
 pub fn ollama_with(base_url: &str, req: &Request) -> Result<Completion, String> {
+    ollama_with_format(base_url, req, None)
+}
+
+fn ollama_with_format(base_url: &str, req: &Request, schema: Option<&Value>) -> Result<Completion, String> {
     let base = base_url.trim_end_matches('/');
     let model = if req.model.is_empty() {
         let tags: Value = agent(5)
@@ -687,6 +691,10 @@ pub fn ollama_with(base_url: &str, req: &Request) -> Result<Completion, String> 
     }
     if let Some(n) = req.max_output_tokens {
         options.insert("num_predict".into(), json!(n));
+    } else if req.json || schema.is_some() {
+        // B252: voorkom dat kleine lokale Ollama-modellen met `format: "json"` of schema eindeloos
+        // JSON-tokens blijven herhalen tot aan de 300s HTTP-time-out.
+        options.insert("num_predict".into(), json!(1024));
     }
     // Contextvenster (B152): passend venster vragen en een te lange opdracht zelf in het midden inkorten,
     // zodat Ollama niet stilletjes de regels aan het begin wegknipt.
@@ -705,7 +713,11 @@ pub fn ollama_with(base_url: &str, req: &Request) -> Result<Completion, String> 
         ollama_ziet_beeld(base, &model)?;
         body["images"] = json!(b);
     }
-    if req.json {
+    if let Some(s) = schema {
+        // B298: Ollama ondersteunt rechtstreeks JSON Schema in `format`, zodat ook compacte lokale
+        // laptopmodellen gegarandeerd geldige veldtypes en agent-id's teruggeven.
+        body["format"] = s.clone();
+    } else if req.json {
         body["format"] = json!("json");
     }
     if stream {
@@ -1466,5 +1478,48 @@ mod verbindingsfouten {
         assert!(p.starts_with("BEGIN") && p.ends_with("EINDVRAAG") && p.contains("weggelaten"), "midden ingekort");
         assert!(crate::contextvenster::schat(p) < 16384);
         assert_eq!(bodies[2]["system"], "REGELS", "de regels gaan altijd volledig mee");
+    }
+
+    #[test]
+    fn b252_ollama_json_heeft_standaard_num_predict_grens() {
+        let listener = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
+        let url = format!("http://{}", listener.local_addr().unwrap());
+        let seen = std::sync::Arc::new(std::sync::Mutex::new(Vec::<String>::new()));
+        let log = seen.clone();
+        std::thread::spawn(move || {
+            use std::io::{BufRead, Read, Write};
+            for stream in listener.incoming().flatten().take(4) {
+                let mut stream = stream;
+                let mut reader = std::io::BufReader::new(stream.try_clone().unwrap());
+                let mut len = 0usize;
+                loop {
+                    let mut l = String::new();
+                    reader.read_line(&mut l).unwrap();
+                    if l == "\r\n" || l.is_empty() {
+                        break;
+                    }
+                    if let Some(v) = l.to_lowercase().strip_prefix("content-length:") {
+                        len = v.trim().parse().unwrap();
+                    }
+                }
+                let mut buf = vec![0u8; len];
+                reader.read_exact(&mut buf).unwrap();
+                log.lock().unwrap().push(String::from_utf8(buf).unwrap());
+                let body = json!({"response": "{\"ok\":true}", "prompt_eval_count": 10, "eval_count": 5}).to_string();
+                write!(stream, "HTTP/1.1 200 OK\r\nContent-Type: application/json\r\nContent-Length: {}\r\nConnection: close\r\n\r\n{body}", body.len()).unwrap();
+            }
+        });
+        let schema = json!({"type": "object", "required": ["ok"], "properties": {"ok": {"type": "boolean"}}});
+        ollama_with(&url, &Request { provider: "ollama", model: "m", prompt: "a", json: true, ..Default::default() }).unwrap();
+        ollama_with(&url, &Request { provider: "ollama", model: "m", prompt: "b", json: true, max_output_tokens: Some(300), ..Default::default() }).unwrap();
+        ollama_with(&url, &Request { provider: "ollama", model: "m", prompt: "c", json: false, ..Default::default() }).unwrap();
+        ollama_with_format(&url, &Request { provider: "ollama", model: "m", prompt: "d", json: true, ..Default::default() }, Some(&schema)).unwrap();
+        let bodies: Vec<serde_json::Value> = seen.lock().unwrap().iter().map(|b| serde_json::from_str(b).unwrap()).collect();
+        assert_eq!(bodies[0]["options"]["num_predict"], 1024, "JSON zonder eigen limiet krijgt veilige bovengrens");
+        assert_eq!(bodies[0]["format"], "json");
+        assert_eq!(bodies[1]["options"]["num_predict"], 300, "eigen max_output_tokens gaat altijd voor");
+        assert!(bodies[2]["options"].get("num_predict").is_none(), "gewone tekst zonder limiet blijft ongemoeid");
+        assert_eq!(bodies[3]["format"], schema, "JSON-schema wordt rechtstreeks naar Ollama gestuurd");
+        assert_eq!(bodies[3]["options"]["num_predict"], 1024, "JSON-schema krijgt ook de veilige bovengrens");
     }
 }

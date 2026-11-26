@@ -6,6 +6,7 @@
 // naar het gesprek (zonder actie).
 
 import type { Backend } from "./api";
+import { routeIntent } from "./ariaIntent";
 import { PAGES, type Page } from "./navigatie";
 import { translate, hasKey } from "../i18n";
 import type { AriaActionReport, AriaFoundFile, AriaItem, AriaNews, AriaTargets, AriaWeather, CampaignStats, EmergencyStop, ThemeChoice } from "./types";
@@ -90,6 +91,9 @@ export type AriaStep =
   /** B277: webshop voorraad- en aanvuladvies (alleen lezen) en prijs/voorraad/status voorstellen (altijd met bevestiging). */
   | { type: "shopRestock" }
   | { type: "shopChange"; shop: ShopId; kind: "prijs" | "voorraad" | "status"; product: string; value: string }
+  /** B251: automatische bedrijfsroutines en geplande automatiseringen pauzeren/hervatten (altijd met bevestiging). */
+  | { type: "businessPause"; paused: boolean }
+  | { type: "automationToggle"; action: "gepauzeerd" | "actief"; query: string }
   /** B134 (v4 fase E): een groter doel ("ga verder met mijn 3D-avatar") wordt eerst een plan dat de gebruiker ziet. */
   | { type: "plan"; goal: string; query: string; apps: { id: string; name: string; project: string[] }[]; agent: { id: string; name: string } | null };
 
@@ -105,7 +109,9 @@ export type AriaConfirm =
   | { kind: "arnetEdit"; path: string; oldText: string | null; newText: string; reason: string }
   | { kind: "arnetRestore"; backupId: string }
   | { kind: "arnetTest"; target: "core" | "ui" | "tauri" }
-  | { kind: "shopChange"; shop: ShopId; changeKind: "prijs" | "voorraad" | "status"; product: string; value: string };
+  | { kind: "shopChange"; shop: ShopId; changeKind: "prijs" | "voorraad" | "status"; product: string; value: string }
+  | { kind: "businessPause"; paused: boolean }
+  | { kind: "automationToggle"; id: number; title: string; status: "gepauzeerd" | "actief" };
 
 export type AriaOutcome = "gelukt" | "geblokkeerd" | "mislukt" | "onbekend" | "inloggen" | "gestopt";
 
@@ -658,6 +664,24 @@ function manage(body: string, text: string, targets: AriaTargets, ctx: AriaConte
   }
   const sc = shopChangeStep(text);
   if (sc) return sc;
+  // B251: bedrijfsroutines en geplande automatiseringen pauzeren/hervatten (altijd eerst Bevestigen).
+  if (
+    /^(?:pauzeer|stop|pause)\s+(?:alle\s+)?(?:automatische\s+)?(?:bedrijfs)?routines?$|^zet\s+(?:alle\s+)?(?:automatische\s+)?(?:bedrijfs)?routines?\s+(?:op\s+pauze|uit)$/.test(body)
+  ) {
+    return { type: "businessPause", paused: true };
+  }
+  if (
+    /^(?:hervat|start|activeer|resume|enable)\s+(?:alle\s+)?(?:automatische\s+)?(?:bedrijfs)?routines?$|^zet\s+(?:alle\s+)?(?:automatische\s+)?(?:bedrijfs)?routines?\s+(?:weer\s+)?aan$/.test(body)
+  ) {
+    return { type: "businessPause", paused: false };
+  }
+  const autoToggle = /^(pauzeer|hervat|pause|resume)\s+(?:de\s+|mijn\s+|the\s+|my\s+)?(?:automatisering|automation)\s+(.+)$/.exec(body);
+  if (autoToggle) {
+    const query = autoToggle[2].replace(/^["'„“”]+|["'„“”]+$/g, "").trim();
+    if (query.length >= 2 && query.length <= 80) {
+      return { type: "automationToggle", action: /^(?:pauzeer|pause)$/.test(autoToggle[1]) ? "gepauzeerd" : "actief", query };
+    }
+  }
   for (const [re, action] of BROWSER_NAV_RE) {
     if (re.test(body)) return { type: "browserNav", action };
   }
@@ -795,6 +819,9 @@ function webStep(t: string, raw: string): AriaStep | null {
 }
 
 export function parseAriaCommand(text: string, pages: Page[], targets: AriaTargets, ctx?: AriaContext | null): AriaStep[] | null {
+  // B245 (Harness 2.0, "één ingang" stap 2): raadpleeg eerst de gedeelde wegwijzer (gelijk aan intentie::route).
+  // Kernvragen ("wie doet wat", eigen gegevens) worden nooit door lokale patronen gekaapt.
+  if (routeIntent(text).kind !== "overig") return null;
   const body = norm(text).replace(LEAD, "").replace(/^[,\s]+/, "");
   if (!body || body.length > 200) return null;
   const managed = manage(body, text, targets, ctx);
@@ -1122,6 +1149,48 @@ export async function runAriaSteps(steps: AriaStep[], d: AriaDeps): Promise<Aria
             message: `Ik zet een winkelactie klaar in ${shopName}: ${actionText}. Bevestig dit eerst (gaat daarna via Goedkeuringen of jouw toegestane routineregels).`,
             confirm: { kind: "shopChange", shop: step.shop, changeKind: step.kind, product: step.product, value: step.value },
             next: { label: "Open Goedkeuringen", page: "approvals" },
+          };
+        }
+      } else if (step.type === "businessPause") {
+        r = {
+          step,
+          outcome: "onbekend",
+          message: step.paused
+            ? "Ik zet alle automatische bedrijfsroutines op pauze (elke winkelwijziging wacht dan op jouw goedkeuring). Bevestig dit eerst."
+            : "Ik hervat de automatische bedrijfsroutines binnen jouw ingestelde grenzen. Bevestig dit eerst.",
+          confirm: { kind: "businessPause", paused: step.paused },
+          next: { label: "Open Taken", page: "tasks" },
+        };
+      } else if (step.type === "automationToggle") {
+        const autos = await d.backend.automationsList();
+        const q = norm(step.query);
+        const exact = autos.filter((a) => norm(a.title) === q);
+        const hits = exact.length ? exact : autos.filter((a) => norm(a.title).includes(q));
+        if (hits.length === 0) {
+          const names = autos.slice(0, 5).map((a) => `"${a.title}"`).join(", ");
+          r = {
+            step,
+            outcome: "mislukt",
+            message: autos.length
+              ? `Ik vond geen automatisering met "${step.query}". Beschikbaar: ${names}.`
+              : `Er zijn nog geen geplande automatiseringen om te ${step.action === "gepauzeerd" ? "pauzeren" : "hervatten"}.`,
+            next: { label: "Open Taken", page: "tasks" },
+          };
+        } else if (hits.length > 1) {
+          r = {
+            step,
+            outcome: "geblokkeerd",
+            message: `Meerdere automatiseringen passen bij "${step.query}": ${hits.slice(0, 5).map((a) => `"${a.title}"`).join(", ")}. Noem de volledige naam zodat ik niet gok.`,
+          };
+        } else {
+          const hit = hits[0];
+          const verb = step.action === "gepauzeerd" ? "pauzeer" : "hervat";
+          r = {
+            step,
+            outcome: "onbekend",
+            message: `Ik ${verb} automatisering "${hit.title}" (nu: ${hit.status}). Bevestig dit eerst.`,
+            confirm: { kind: "automationToggle", id: hit.id, title: hit.title, status: step.action },
+            next: { label: "Open Taken", page: "tasks" },
           };
         }
       } else if (step.type === "shopRestock") {
@@ -1610,6 +1679,22 @@ export async function confirmAction(backend: Backend, c: AriaConfirm): Promise<{
       const waitNote = prop.waits_because ? `Wacht op jouw goedkeuring (${prop.waits_because}).` : "Klaargezet als toegestane routine (wordt gecontroleerd uitgevoerd).";
       return { ok: true, message: `Winkelactie #${prop.action.id} aangemaakt: ${prop.action.title}. ${waitNote}` };
     }
+    if (c.kind === "businessPause") {
+      await backend.businessPause(c.paused);
+      return {
+        ok: true,
+        message: c.paused
+          ? "Automatische bedrijfsroutines staan nu op pauze. Elke winkelwijziging wacht op jouw goedkeuring."
+          : "Automatische bedrijfsroutines zijn hervat binnen jouw ingestelde regels.",
+      };
+    }
+    if (c.kind === "automationToggle") {
+      await backend.automationSetStatus(c.id, c.status);
+      return {
+        ok: true,
+        message: c.status === "gepauzeerd" ? `Automatisering "${c.title}" is gepauzeerd.` : `Automatisering "${c.title}" is hervat.`,
+      };
+    }
     const rep = c.kind === "move" ? await backend.ariaOrganize(c.name, c.files, "move", true) : await backend.ariaRename(c.path, c.name, true);
     const moved = rep.items.filter((i) => i.state === "verplaatst");
     return { ok: rep.state === "klaar" && rep.verified, message: rep.message, ...(moved.length ? { undo: moved } : {}) };
@@ -1767,6 +1852,8 @@ export function ariaAnnounce(steps: AriaStep[], lang: "nl" | "en" | "ar"): strin
       case "browserNav":
       case "bookmarkSave":
       case "shopChange":
+      case "businessPause":
+      case "automationToggle":
         return t("aria.say.ok");
       case "page":
         return t("aria.say.go");

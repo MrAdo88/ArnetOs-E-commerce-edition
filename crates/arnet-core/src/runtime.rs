@@ -439,8 +439,12 @@ fn run(conn: &Connection, paths: &Paths, opts: &Options, report: &mut Report) ->
     // Nieuwe proactieve voorstellen zijn interne taken, geen externe uitvoeringen.
     // Gebruik alleen echte gegevens en respecteer de centrale noodstop.
     guard(paths)?;
-    report.proactive_tasks = crate::proactive::tick_with_business(
-        conn, paths, !settings.demo_mode, shopify::is_configured(&settings),
+    #[cfg(not(test))]
+    let (woo_configured, bol_configured) = (crate::woo::is_configured(), crate::bol::is_configured());
+    #[cfg(test)]
+    let (woo_configured, bol_configured) = (false, false);
+    report.proactive_tasks = crate::proactive::tick_with_channels(
+        conn, paths, !settings.demo_mode, shopify::is_configured(&settings), woo_configured, bol_configured,
     )?;
     guard(paths)?;
     // Fase 2B: meerdere specialistische, uitsluitend lokale en leesbare gegevenscontroles.
@@ -614,7 +618,7 @@ mod tests {
         // Bureaubladmeldingen via `true`: lukt altijd, zonder echt scherm.
         // welcome_done: de wizard is gezien (overgeslagen); alleen dan deelt de CEO-agent voorbeeldwerk uit (UX-007).
         save_settings(&p, &Settings { ollama_url: "http://127.0.0.1:9".into(), quiet_from: 0, quiet_until: 0, welcome_done: true, ..Settings::default() }).unwrap();
-        let opts = Options { demo_interval_secs: 0, max_pending: 5, desktop_program: "true".into(), ..Options::default() };
+        let opts = Options { demo_interval_secs: 0, max_pending: 5, desktop_program: notify::test_desktop_program(true), ..Options::default() };
         (d, p, open_in_memory().unwrap(), opts)
     }
 
@@ -631,12 +635,12 @@ mod tests {
         let other = RuntimeStatus { pid: std::process::id() + 1, last_tick: crate::store::now(), tick_seconds: 15, version: "dienst".into(), ..Default::default() };
         write_status(&p, &other).unwrap();
         assert!(other_alive(&p));
-        let opts = Options { demo_interval_secs: 0, desktop_program: "true".into(), ..Options::default() };
+        let opts = Options { demo_interval_secs: 0, desktop_program: notify::test_desktop_program(true), ..Options::default() };
         run_loop(&p, "test 2", 15, opts, true, true).unwrap();
         assert_eq!(read_status(&p).unwrap(), other, "geen tweede runtime tegelijk");
 
         // Zonder wijken (de systemd-dienst) werkt de lus wel.
-        let opts = Options { demo_interval_secs: 0, desktop_program: "true".into(), ..Options::default() };
+        let opts = Options { demo_interval_secs: 0, desktop_program: notify::test_desktop_program(true), ..Options::default() };
         run_loop(&p, "dienst 2", 15, opts, true, false).unwrap();
         assert_eq!(read_status(&p).unwrap().version, "dienst 2");
     }

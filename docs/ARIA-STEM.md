@@ -225,3 +225,17 @@ ARNET valt zoals altijd terug). Videokaart blijft: Mac (Metal) en Windows (Vulka
 Windows in 0.24.9 en 0.24.10 nog zonder Vulkan-variant: de SDK installeerde wel, maar cmake vond `SPIRV-Headers` niet
 (zit niet in de Windows-SDK, ook niet met CMAKE_PREFIX_PATH). Nu haalt de bouw SPIRV-Headers van Khronos op (tag
 `vulkan-sdk-1.4.304.1`, zelfde versie; installatie hier gecontroleerd). Te bevestigen bij de volgende build.
+
+## 11. Sterkere lokale spraakmodellen (Sherpa-ONNX: Parakeet TDT v3 & Supertonic 3)
+
+Naast `whisper.cpp` (verstaan) en `Piper` / Mac-stemmen (voorlezen) ondersteunt ARNET nu twee sterkere lokale modellen
+via één lichte motor (**Sherpa-ONNX v2.0.3**, Apache-2.0, werkt op Windows, macOS en Linux zonder Python):
+
+- **Verstaan — NVIDIA Parakeet TDT 0.6B v3 (int8, 487 MB, CC-BY-4.0):** 25 Europese talen waaronder Nederlands en
+  Engels, met eigen hoofdletters en leestekens. Voor Arabisch gebruikt ARNET automatisch Whisper.
+- **Voorlezen — Supertone Supertonic 3 (int8, 129 MB, OpenRAIL-M):** 6 stemstijlen (`F1`–`F3` vrouw, `M1`–`M3` man) in
+  31 talen waaronder **Nederlands, Engels én Arabisch** (één download maakt ze alle 6 beschikbaar, ook op macOS).
+- **Keuzelijsten in Voice Studio → Snelheid van gesprekken:** de gebruiker kiest direct per keuzelijst het
+  spraakherkenningsmodel (*Automatisch*, *Parakeet TDT v3*, *Whisper Basis/Small/Turbo*) én de lokale stem
+  (*Supertonic 3*, *Piper* of *macOS*). Alle downloads starten pas na een klik en worden met SHA-256 gecontroleerd
+  (`crates/arnet-core/src/spraak_sherpa.rs`).

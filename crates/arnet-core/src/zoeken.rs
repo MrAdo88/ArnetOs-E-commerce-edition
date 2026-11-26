@@ -92,6 +92,11 @@ pub fn zoek_met(endpoints: &Endpoints, vraag: &str, brave_key: Option<&str>) -> 
 
 /// Zoals `zoek_met`, met de sleutel uit de keyring (als die er is).
 pub fn zoek(endpoints: &Endpoints, vraag: &str) -> Result<Zoekresultaat, String> {
+    // In unit tests nooit de echte OS-keyring van het ontwikkelsysteem lezen (B248);
+    // Brave Search wordt in tests rechtstreeks via `zoek_met` met een test-sleutel getoetst.
+    #[cfg(test)]
+    let key: Option<String> = None;
+    #[cfg(not(test))]
     let key = crate::secrets::get("brave_search_api_key").ok().flatten();
     zoek_met(endpoints, vraag, key.as_deref())
 }
