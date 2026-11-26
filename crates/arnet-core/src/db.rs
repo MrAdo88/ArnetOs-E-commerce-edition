@@ -1854,8 +1854,13 @@ CREATE TABLE IF NOT EXISTS shop_caps (
 );
 ";
 
+/// V79 (B327): soort gespreksbericht. "opdracht" = een opdracht die ARIA in het scherm uitvoerde en de uitkomst
+/// ervan (B311); "gewoon" = al het andere. Zo weet ARNET wat informatie van buiten is en wat een gewoon antwoord.
+/// De kolom zelf komt via `add_column_once` (een migratie mag opnieuw draaien, bijv. na een teruggezette back-up).
+pub const SCHEMA_V79: &str = "";
+
 /// Nieuwste databaseversie.
-pub const LATEST: i64 = 78;
+pub const LATEST: i64 = 79;
 
 const SCHEMA_V46: &str = "
 CREATE TABLE IF NOT EXISTS todos (
@@ -2241,6 +2246,10 @@ fn migrate_locked(conn: &Connection) -> Result<(), String> {
     if version < 78 {
         conn.execute_batch(&format!("{SCHEMA_V78} PRAGMA user_version = 78;")).map_err(err)?;
     }
+    if version < 79 {
+        add_column_once(conn, "conversation_messages", "soort", "TEXT NOT NULL DEFAULT 'gewoon'")?;
+        conn.execute_batch(&format!("{SCHEMA_V79} PRAGMA user_version = 79;")).map_err(err)?;
+    }
     Ok(())
 }
 
@@ -2437,6 +2446,9 @@ mod tests {
         // V74 (leerbank versturen): de kolommen voor de sleutel, het tijdstip en de laatste fout bestaan.
         let kolommen: i64 = conn.query_row("SELECT COUNT(*) FROM pragma_table_info('leerbank_bijdragen') WHERE name IN ('sleutel', 'eigenaar', 'verstuurd_op', 'laatste_fout')", [], |r| r.get(0)).unwrap();
         assert_eq!(kolommen, 4);
+        // V79 (B327): soort gespreksbericht, met "gewoon" voor bestaande berichten.
+        let soort: i64 = conn.query_row("SELECT COUNT(*) FROM pragma_table_info('conversation_messages') WHERE name = 'soort' AND dflt_value = '''gewoon'''", [], |r| r.get(0)).unwrap();
+        assert_eq!(soort, 1);
         // V73 (leerbank): de lijst met bijdragen bestaat en is leeg na de upgrade.
         let bijdragen: i64 = conn.query_row("SELECT COUNT(*) FROM leerbank_bijdragen", [], |r| r.get(0)).unwrap();
         assert_eq!(bijdragen, 0);

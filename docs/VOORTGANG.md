@@ -32,6 +32,12 @@ zegt per handeling (lezen, prijs, voorraad, publiceren) ja of nee, met wat er on
 Amazon staat "onbekend" (die geven geen lijst). ARIA en de agents kunnen dit ook opvragen. Getest tegen een
 nagebootste Shopify; nog niet met je echte winkel.
 
+## ARIA: "ja" op het teamaanbod na een opdracht tussendoor; test die soms faalde (B327) (26-11)
+
+- Biedt ARIA aan om het team in te zetten en vraag je tussendoor eerst het weer op, dan telt "ja" daarna nog
+  steeds. Een test die af en toe faalde door botsende tests, faalt niet meer. Databaseversie 79 (kolom `soort`).
+- Getest in de kern. Niet getest in de app. Volgende stap (punt 1: uitkomsten apart aan de AI) wacht op akkoord.
+
 ## ARIA: vervolgzinnen als "zoek dat op internet" gaan naar de AI, fase 3 (B320) (26-11)
 
 - "zoek dat op internet", "waar staat dat", "zijn die uitverkocht?" na een eerder bericht: ARIA begrijpt nu waar
