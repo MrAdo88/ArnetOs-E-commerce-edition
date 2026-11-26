@@ -1118,7 +1118,8 @@ function Panel({ src, shell, big, onExpand, onClose, paused = false, widgets, to
           title={src.direct ? "Direct: ARNET seint elke wijziging meteen" : "Ververst om de 15 seconden tot het eerste seintje binnenkomt"}
         >
           <i />
-          {src.offline ? "Geen verbinding" : "Live"}
+          {/* "Actueel" en niet "Live": dit gaat over het overzicht van wat ARNET doet, niet over de AI (die kan offline zijn). */}
+          {src.offline ? "Geen verbinding" : "Actueel"}
         </span>
         <div className="nw-btns">
           {big && (

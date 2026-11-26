@@ -101,7 +101,7 @@ html[data-beweging="uit"] *::after {
 body {
   margin: 0;
   background: var(--glow), var(--bg);
-  min-height: 100vh;
+  min-height: var(--app-vh, 100vh);
 }
 
 h1,
@@ -136,7 +136,7 @@ button {
 .shell {
   display: grid;
   grid-template-columns: 228px 1fr;
-  min-height: 100vh;
+  min-height: var(--app-vh, 100vh);
 }
 
 .shell.collapsed {
@@ -152,7 +152,7 @@ button {
   gap: 18px;
   position: sticky;
   top: 0;
-  height: 100vh;
+  height: var(--app-vh, 100vh);
   overflow-y: auto;
 }
 
@@ -920,6 +920,8 @@ textarea:focus-visible,
 }
 
 .dialog {
+  /* Een venster kan in de bovenbalk staan (noodstop), die tekst niet laat afbreken: hier weer gewoon afbreken. */
+  white-space: normal;
   background: var(--surface);
   border: 1px solid var(--border);
   border-radius: var(--radius);
@@ -1317,7 +1319,7 @@ pre.concept {
   align-items: start;
 }
 .embed-page {
-  height: min(560px, calc(100vh - 140px));
+  height: min(560px, calc(var(--app-vh, 100vh) - 140px));
   min-height: 320px;
   background: #000;
   border: 1px solid var(--border);
@@ -2474,12 +2476,12 @@ html[data-verborgen] .agent-avatar * {
 
 /* ── Vaste rechterbalk (B82): links en rechts staan vast, alleen het midden scrolt ─────────── */
 .sr-only { position: absolute; width: 1px; height: 1px; overflow: hidden; clip: rect(0 0 0 0); white-space: nowrap; }
-.shell.with-rail { grid-template-columns: 228px minmax(0, 1fr) 372px; height: 100vh; overflow: hidden; }
+.shell.with-rail { grid-template-columns: 228px minmax(0, 1fr) 372px; height: var(--app-vh, 100vh); overflow: hidden; }
 .shell.with-rail.collapsed { grid-template-columns: 72px minmax(0, 1fr) 372px; }
 .shell.with-rail.rail-collapsed { grid-template-columns: 228px minmax(0, 1fr); }
 .shell.with-rail.collapsed.rail-collapsed { grid-template-columns: 72px minmax(0, 1fr); }
-.shell.with-rail > .main { height: 100vh; overflow-y: auto; min-width: 0; }
-.rail { height: 100vh; display: flex; flex-direction: column; gap: 10px; padding: 12px 12px 12px 8px; border-left: 1px solid var(--border); background: var(--sidebar); overflow: hidden; min-width: 0; }
+.shell.with-rail > .main { height: var(--app-vh, 100vh); overflow-y: auto; min-width: 0; }
+.rail { height: var(--app-vh, 100vh); display: flex; flex-direction: column; gap: 10px; padding: 12px 12px 12px 8px; border-left: 1px solid var(--border); background: var(--sidebar); overflow: hidden; min-width: 0; }
 .rail-box { background: var(--card-bg); border: 1px solid var(--border); border-radius: 14px; padding: 10px 12px; min-width: 0; }
 .rail-box h3 { margin: 0 0 6px; font-size: 13.5px; display: flex; align-items: center; gap: 8px; min-width: 0; }
 .rail-box h3 small { font-weight: 400; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
@@ -2639,7 +2641,7 @@ body {
   grid-template-columns: 248px minmax(0, 1fr) 476px;
   grid-template-rows: 60px minmax(0, 1fr);
   column-gap: 10px;
-  height: 100vh;
+  height: var(--app-vh, 100vh);
   padding: 0 10px 0 0;
   overflow: hidden;
 }
@@ -2964,7 +2966,7 @@ html[data-kleur="licht"] .qa.ptt svg { color: #ef4444; }
   .rail-open-btn { display: inline-flex; }
   .cw-row { grid-template-columns: 1fr; }
   .cw-kpis { grid-template-columns: repeat(2, minmax(0, 1fr)); }
-  .rail-drawer-backdrop > div { width: min(476px, 96vw); height: 100vh; }
+  .rail-drawer-backdrop > div { width: min(476px, 96vw); height: var(--app-vh, 100vh); }
   .rail.drawer { height: 100%; }
 }
 /* Telefoon: één kolom, de dock wordt de menubalk onderaan, ARIA schermvullend. */
@@ -3283,7 +3285,7 @@ html[dir="rtl"] .section-title, html[dir="rtl"] .nav-label { letter-spacing: 0; 
 .nw-btns button { display: inline-flex; align-items: center; gap: 4px; font: inherit; font-size: 11.5px; color: #c7d2fe; border: 1px solid rgba(129, 140, 248, 0.3); background: rgba(99, 102, 241, 0.1); padding: 4px 9px; border-radius: 8px; cursor: pointer; }
 .nw-btns button:hover { background: rgba(99, 102, 241, 0.22); color: #fff; }
 .nw-body { display: flex; height: 440px; }
-.nw.big .nw-body { height: min(680px, calc(100vh - 170px)); }
+.nw.big .nw-body { height: min(680px, calc(var(--app-vh, 100vh) - 170px)); }
 .nw-side { width: 200px; flex: none; padding: 10px; display: flex; flex-direction: column; gap: 9px; border-right: 1px solid rgba(255, 255, 255, 0.05); background: rgba(10, 13, 30, 0.7); overflow-y: auto; }
 .nw.big .nw-side { width: 250px; }
 .nw-box { border: 1px solid rgba(255, 255, 255, 0.07); border-radius: 10px; padding: 8px 9px; background: rgba(20, 24, 48, 0.6); }
@@ -4044,7 +4046,7 @@ html[data-kleur="licht"] .rt-code { background: rgba(15, 23, 42, 0.06); }
 .chat-edit-actions { display: flex; gap: 6px; justify-content: flex-end; }
 
 .sessions-wrap { container-type: inline-size; }
-.sessions { display: grid; grid-template-columns: 250px minmax(0, 1fr) 300px; gap: 12px; height: calc(100vh - 300px); min-height: 440px; }
+.sessions { display: grid; grid-template-columns: 250px minmax(0, 1fr) 300px; gap: 12px; height: calc(var(--app-vh, 100vh) - 300px); min-height: 440px; }
 .sessions.no-panel { grid-template-columns: 250px minmax(0, 1fr); }
 .ses-side, .ses-main, .ses-panel { background: var(--surface); border: 1px solid var(--border); border-radius: var(--radius); min-height: 0; }
 .ses-side, .ses-panel { padding: 12px; overflow-y: auto; display: flex; flex-direction: column; gap: 8px; }
@@ -4088,7 +4090,7 @@ html[data-kleur="licht"] .rt-code { background: rgba(15, 23, 42, 0.06); }
 /* Breedte van de pagina zelf (de app heeft al zijbalken): eerst Activiteit onder het gesprek, dan alles onder elkaar. */
 @container (max-width: 1050px) {
   .sessions, .sessions.no-panel { grid-template-columns: 220px minmax(0, 1fr); grid-template-rows: minmax(0, 1fr) auto; height: auto; }
-  .ses-side, .ses-main { height: calc(100vh - 300px); min-height: 440px; }
+  .ses-side, .ses-main { height: calc(var(--app-vh, 100vh) - 300px); min-height: 440px; }
   .ses-panel { grid-column: 2; max-height: 320px; }
 }
 @container (max-width: 620px) {
@@ -4185,7 +4187,7 @@ html[data-beweging="uit"] .vviz-bar { transition: none; }
 
 /* B263: de werkplek-chat op het dashboard. */
 .cw-workspace { display: flex; flex-direction: column; gap: 14px; margin-bottom: 18px; }
-.sessions-wrap.embedded .sessions { height: min(660px, calc(100vh - 230px)); }
+.sessions-wrap.embedded .sessions { height: min(660px, calc(var(--app-vh, 100vh) - 230px)); }
 .sessions-wrap.embedded .ses-side, .sessions-wrap.embedded .ses-main { height: auto; }
 /* Klein neuraal web in de balk: alleen pictogrammen (namen via de tooltip en de vergrote weergave). */
 .rail-neural .nw.compact .nw-t, .rail-neural .nw.compact .nw-core small, .rail-neural .nw.compact .nw-core b { display: none; }
@@ -4311,3 +4313,14 @@ html[data-beweging="uit"] .vviz-bar { transition: none; }
   .ao-track, .ao-slide, .ao-dots button { transition: none; }
   .wx-rays, .wx-cloud, .wx-drop, .wx-flake, .wx-bolt, .wx-fog, .ao-rain i, .ao-tasks li, .ao-news li, .ao-live-dot::before { animation: none; }
 }
+
+/* Fase 2 (stabiliteit): niets meer rechts buiten beeld.
+   Statusregel bovenaan: liep rechts weg ("1 wacht(en) op jouw akkoord" was onzichtbaar); nu op een tweede regel. */
+.live-strip { flex-wrap: wrap; overflow-x: visible; }
+.live-strip .ls-item { max-width: 100%; white-space: normal; text-align: left; }
+/* Regels van factuur, offerte en inkoop: de tabel past altijd in de kaart; velden vullen hun kolom. */
+.line-table { width: 100%; table-layout: fixed; }
+.line-table th { white-space: normal; }
+.line-table input, .line-table select { width: 100%; min-width: 0; max-width: 100%; box-sizing: border-box; }
+.line-table th:last-child, .line-table td:last-child { width: 48px; }
+.table-scroll { overflow-x: auto; max-width: 100%; }

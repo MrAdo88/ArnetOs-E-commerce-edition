@@ -195,7 +195,7 @@ function PurchaseForm({ onDone }: { onDone: (text: string | null) => void }) {
           <input type="date" value={dueDate || autoDue} onChange={(e) => setDueDate(e.target.value)} />
         </label>
       </div>
-      <table className="log-table">
+      <table className="log-table line-table">
         <thead>
           <tr>
             <th>Omschrijving</th>
