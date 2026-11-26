@@ -6091,6 +6091,90 @@ mod tests {
         assert_eq!((unk.input_tokens, unk.output_tokens, unk.cost_millicents), (80, 20, None));
     }
 
+    /// B328 (eindtest F "samen werken"): de ingebouwde werkstroom "Winkeltaak met het team". Growth analyseert met
+    /// de bedrijfscontext, Finance toetst aan het doel van de gebruiker, de Shopify-agent zet één voorraadwijziging
+    /// klaar (wacht op goedkeuring) en de directeur rondt af zonder iets "gedaan" te noemen. Bevindingen gaan via
+    /// het teambord; elke agent houdt zijn eigen rechten (Finance kan niets in de winkel wijzigen).
+    #[test]
+    fn b323_winkeltaak_met_het_team_volgens_de_werkstroom() {
+        let (_d, p, conn) = setup();
+        let now_ts = crate::store::now();
+        let today = chrono::Local::now().format("%Y-%m-%d").to_string();
+        conn.execute("INSERT INTO shopify_sync (id, shop_name, currency, last_sync) VALUES (1, 'TestShop', 'EUR', ?1)", [&now_ts]).unwrap();
+        conn.execute("INSERT INTO shopify_orders (id, name, created_at, day, financial_status, cancelled, total_cents) VALUES ('o1', '#1001', ?1, ?2, 'PAID', 0, 4990)", [&now_ts, &today]).unwrap();
+        conn.execute("INSERT INTO shopify_order_lines (order_id, product_id, title, quantity, total_cents) VALUES ('o1', 'gid://shopify/Product/1', 'Bamboe Hoes', 2, 4990)", []).unwrap();
+        conn.execute("INSERT INTO shopify_products (id, title, status, inventory, tracks_inventory, price_cents) VALUES ('gid://shopify/Product/1', 'Bamboe Hoes', 'ACTIVE', 3, 1, 2495)", []).unwrap();
+        conn.execute("INSERT INTO shopify_variants (id, product_id, title, sku, price_cents, inventory, inventory_item_id) VALUES ('gid://shopify/ProductVariant/11', 'gid://shopify/Product/1', 'Default Title', 'HOES-1', 2495, 3, 'gid://shopify/InventoryItem/111')", []).unwrap();
+        crate::geheugen::add(&conn, &p, &crate::geheugen::NewMemory { agent_id: None, kind: "voorkeur".into(), project: "Winkel".into(), title: "Nooit uitverkocht".into(), content: "Bestsellers nooit onder de 10 stuks".into(), source: String::new(), checked_at: None }).unwrap();
+        for a in ["ceo", "growth", "finance", "shopify"] {
+            give(&conn, &p, a, |c| c.autonomy = c.autonomy.max(2));
+        }
+
+        let flows = crate::commander::workflows(&conn).unwrap();
+        let flow = flows.iter().find(|w| w.id == "ingebouwd:winkeltaak-team").expect("ingebouwde werkstroom");
+        assert!(flow.available, "alle agents zitten in de E-commerce-editie: {:?}", flow.missing);
+        assert_eq!(flow.fields, vec!["taak".to_string()]);
+        let values = std::collections::BTreeMap::from([("taak".to_string(), "Zorg dat de Bamboe Hoes niet uitverkocht raakt".to_string())]);
+        let started = crate::commander::start_workflow(&conn, &p, flow.id.as_str(), &values).unwrap();
+        let id_of = |agent: &str| started.steps.iter().find(|w| w.agent_id == agent).unwrap().id;
+        let goed = |r: &str| json!({"geslaagd": true, "reden": r});
+        let run = |answers: Vec<Value>| step(&conn, &p, &Settings { shopify_shop: "testshop".into(), ..ai(answers) }, &Endpoints::default()).unwrap();
+
+        // 1. Growth: leest de bedrijfscontext (met het doel van de gebruiker) en zet een analyse op het teambord.
+        run(vec![
+            json!({"actie": "gereedschap", "naam": "winkel.overzicht", "invoer": {}}),
+            json!({"actie": "gereedschap", "naam": "team.bord_schrijven", "invoer": {"naam": "analyse", "tekst": "Bamboe Hoes (HOES-1, Shopify): nog 3 op voorraad, 2 verkocht in 30 dagen. Voorstel: voorraad naar 12."}}),
+            json!({"actie": "klaar", "resultaat": "Analyse op het teambord: voorraad HOES-1 naar 12", "bewijs": ["winkel.overzicht", "team.bord_schrijven"]}),
+            goed("echte cijfers en één voorstel op het teambord"),
+        ]);
+        let g = get(&conn, id_of("growth")).unwrap();
+        assert_eq!(g.state, COMPLETED, "{:?}", steps(&conn, g.id).unwrap());
+        let gs = steps(&conn, g.id).unwrap();
+        assert!(gs.iter().any(|s| s.tool.as_deref() == Some("winkel.overzicht") && s.output.contains("Nooit uitverkocht") && s.output.contains("bijna op (1): Bamboe Hoes")), "{gs:?}");
+
+        // 2. Finance: leest het teambord, toetst aan het doel; een winkelwijziging mag Finance niet.
+        run(vec![
+            json!({"actie": "gereedschap", "naam": "team.bord_lezen", "invoer": {}}),
+            json!({"actie": "gereedschap", "naam": "winkel.voorraad", "invoer": {"product": "HOES-1", "aantal": 50}}),
+            json!({"actie": "gereedschap", "naam": "team.bord_schrijven", "invoer": {"naam": "geldcheck", "tekst": "Akkoord: 12 stuks past bij het doel 'nooit onder de 10'."}}),
+            json!({"actie": "klaar", "resultaat": "Geldcheck: akkoord", "bewijs": ["team.bord_lezen", "team.bord_schrijven"]}),
+            goed("akkoord met reden op het teambord"),
+        ]);
+        let f = get(&conn, id_of("finance")).unwrap();
+        assert_eq!(f.state, COMPLETED, "{:?}", steps(&conn, f.id).unwrap());
+        let fs = steps(&conn, f.id).unwrap();
+        assert!(fs.iter().any(|s| s.tool.as_deref() == Some("team.bord_lezen") && s.output.contains("voorraad naar 12")), "analyse van Growth gedeeld: {fs:?}");
+        assert!(fs.iter().any(|s| s.output.contains("Geen recht: winkel schrijven")), "Finance kan niets in de winkel wijzigen: {fs:?}");
+        assert_eq!(approvals::pending_count(&conn).unwrap(), 0);
+
+        // 3. Shopify-agent: leest het teambord en zet precies die ene wijziging klaar (wacht op goedkeuring).
+        run(vec![
+            json!({"actie": "gereedschap", "naam": "team.bord_lezen", "invoer": {}}),
+            json!({"actie": "gereedschap", "naam": "winkel.voorraad", "invoer": {"product": "HOES-1", "aantal": 12}}),
+            json!({"actie": "gereedschap", "naam": "team.bord_schrijven", "invoer": {"naam": "uitvoering", "tekst": "Voorraad HOES-1 3 → 12 klaargezet; wacht op goedkeuring."}}),
+            json!({"actie": "klaar", "resultaat": "Voorraadwijziging klaargezet, wacht op goedkeuring", "bewijs": ["winkel.voorraad"]}),
+            goed("één wijziging met goedkeuringsnummer"),
+        ]);
+        let sh = get(&conn, id_of("shopify")).unwrap();
+        assert_eq!(sh.state, COMPLETED, "{:?}", steps(&conn, sh.id).unwrap());
+        assert!(steps(&conn, sh.id).unwrap().iter().any(|s| s.tool.as_deref() == Some("team.bord_lezen") && s.output.contains("Akkoord")), "geldcheck gedeeld");
+        let waiting = approvals::list(&conn, Some(approvals::WACHT), 10).unwrap();
+        assert_eq!(waiting.len(), 1, "precies één wijziging, en die wacht op de gebruiker");
+        assert!(waiting[0].title.contains("3 → 12"), "{}", waiting[0].title);
+
+        // 4. Directeur: rondt af met de resultaten; de wijziging staat nog als klaargezet in de bedrijfscontext.
+        run(vec![json!({"actie": "klaar", "resultaat": "Analyse, geldcheck en een voorraadwijziging (3 → 12) klaargezet; die wacht op jouw goedkeuring.", "bewijs": ["deeltaken"]})]);
+        let root = get(&conn, started.root.id).unwrap();
+        assert_eq!(root.state, COMPLETED, "{:?}", steps(&conn, root.id).unwrap());
+        assert!(root.description.contains("klaargezet, niet gedaan"));
+        let board = crate::teambord::read(&conn, started.root.id).unwrap();
+        for key in ["analyse", "geldcheck", "uitvoering"] {
+            assert!(board.iter().any(|e| e.key == key), "{key} op het teambord");
+        }
+        let ctx = crate::bedrijfscontext::build(&conn, &Settings { shopify_shop: "testshop".into(), ..Settings::default() }, crate::bedrijfscontext::Linked::default()).unwrap();
+        assert_eq!(ctx.shops[0].waiting, 1, "zichtbaar als wachtende winkelactie");
+    }
+
     #[test]
     fn b247_fase4_e2e_verkoop_verhogen_met_goedkeuring_en_verificatie() {
         let (_d, p, conn) = setup();

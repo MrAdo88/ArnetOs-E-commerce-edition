@@ -18,6 +18,14 @@ Legenda: ✅ klaar · 🔄 bezig · ⏳ nog niet gestart · ⛔ geblokkeerd
 
 
 
+## Winkeltaak met het team (B328) (26-11)
+
+✅ Nieuwe werkstroom "Winkeltaak met het team" (Task Commander → werkstromen): je typt één winkeltaak, bijvoorbeeld
+"zorg dat de bamboe hoes niet uitverkocht raakt". Growth analyseert met de echte cijfers, Finance toetst aan je doelen,
+de Shopify-agent zet één wijziging klaar die op jouw goedkeuring wacht, en de directeur vat samen. Ze delen hun
+bevindingen via het teambord. Getest met tests (vastgelegde AI-antwoorden) en in de demo; nog niet met een echt
+taalmodel of je echte winkel. Voor de directeur moet autonomie 4 aan staan om werk door te geven.
+
 ## Bedrijfscontext per winkel (B322) (26-11)
 
 ✅ Webshop → Bedrijfscontext per winkel: per gekoppelde winkel de verkoop van de laatste 30 dagen, best verkocht,
@@ -32,7 +40,7 @@ zegt per handeling (lezen, prijs, voorraad, publiceren) ja of nee, met wat er on
 Amazon staat "onbekend" (die geven geen lijst). ARIA en de agents kunnen dit ook opvragen. Getest tegen een
 nagebootste Shopify; nog niet met je echte winkel.
 
-## ARIA: uitkomsten van opdrachten gemarkeerd naar de AI (B328) (26-11)
+## ARIA: uitkomsten van opdrachten gemarkeerd naar de AI (B329) (26-11)
 
 - Zoektreffers, paginatekst en het weer gaan naar de AI als informatie van buiten (met een vaste kop), niet meer
   alsof ARIA het zelf zei. Veiliger tegen websites die de AI proberen te sturen.

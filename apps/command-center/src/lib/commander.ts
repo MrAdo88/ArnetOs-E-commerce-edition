@@ -93,7 +93,7 @@ export function planTexts(plan: CommanderPlan, names: Record<string, string>) {
   const overview = plan.steps.map((s) => `${s.key}. ${names[s.agent] ?? s.agent}: ${s.title}${s.after.length ? ` (na stap ${s.after.join(", ")})` : ""}`).join("\n");
   return {
     rootTitle: `Plan: ${[...plan.goal].slice(0, 180).join("")}`,
-    rootDescription: `Doel: ${plan.goal}\n\nPlan (goedgekeurd door de gebruiker):\n${overview}\n\nVoeg de resultaten van de stappen samen tot één eindresultaat voor de gebruiker. Verzin niets wat niet in de resultaten staat.`,
+    rootDescription: `Doel: ${plan.goal}\n\nPlan (goedgekeurd door de gebruiker):\n${overview}\n\nVoeg de resultaten van de stappen samen tot één eindresultaat voor de gebruiker. Verzin niets wat niet in de resultaten staat. Een wijziging die nog op goedkeuring wacht, noem je klaargezet, niet gedaan.`,
     stepDescription: (s: CommanderStep) => `${s.description}${s.after.length ? "\n\nGebruik de resultaten van de stap(pen) waar je op wachtte." : ""}\n\nDit is stap ${s.key} van het plan: ${plan.goal}`,
   };
 }

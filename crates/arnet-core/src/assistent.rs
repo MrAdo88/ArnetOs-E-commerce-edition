@@ -1436,7 +1436,7 @@ fn history_turns(all: &[Message]) -> Vec<crate::ai::Beurt> {
         .map(|m| crate::ai::Beurt {
             gebruiker: m.role == "gebruiker",
             tekst: shorten(&m.content, HISTORY_CHARS),
-            // B328: de uitkomst van een bewaarde opdracht gaat als gemarkeerde informatie mee, niet als eigen woorden.
+            // B329: de uitkomst van een bewaarde opdracht gaat als gemarkeerde informatie mee, niet als eigen woorden.
             opdracht: m.soort == OPDRACHT && m.role != "gebruiker",
         })
         .collect()
@@ -2848,10 +2848,10 @@ mod tests {
         assert!(lang.messages.last().unwrap().content.chars().count() <= ACTION_CHARS + 1);
     }
 
-    /// B328: bij een online AI gaat de uitkomst van een bewaarde opdracht als gemarkeerde informatie mee aan de kant
+    /// B329: bij een online AI gaat de uitkomst van een bewaarde opdracht als gemarkeerde informatie mee aan de kant
     /// van de gebruiker; ARIA's eigen antwoorden blijven beurten van de assistent.
     #[test]
-    fn b328_online_ai_krijgt_uitkomst_van_een_opdracht_gemarkeerd() {
+    fn b329_online_ai_krijgt_uitkomst_van_een_opdracht_gemarkeerd() {
         let (_d, p, conn) = setup();
         let chat = |a: &str| ("200 OK", json!({"choices": [{"message": {"content": json!({"antwoord": a, "taken": []}).to_string()}}], "usage": {"prompt_tokens": 10, "completion_tokens": 5}}).to_string());
         let (url, h) = crate::ai::tests::serve(vec![chat("Ik zoek het voor je op."), chat("De eerste site was voorbeeld.nl.")]);
