@@ -153,3 +153,44 @@ export const TEST_ROUTE_OVERIG = [
   "Hoe staan de facturen en maak een concept",
   "Waar is de factuur van Jansen?",
 ];
+
+/**
+ * B320: verwijst een bericht terug naar iets eerder in het gesprek ("zoek dat op internet", "zijn die uitverkocht?")?
+ * Dan hoort het bij de AI die het gesprek kent, niet bij een vaste route die alleen naar deze zin kijkt.
+ * Zelfde regels en testzinnen als `intentie::verwijst_terug` in de kern; pas ze samen aan.
+ */
+export function refersBack(text: string): boolean {
+  const ALTIJD = ["daarvan", "daarover", "daarmee", "daaruit", "hiervan", "hierover", "ervan", "erover", "eraan", "daarnaar"];
+  const VERWIJS = ["dat", "die", "dit", "deze", "that", "those", "these", "this", "it", "them"];
+  const START = [
+    "zoek", "vind", "open", "toon", "lees", "zijn", "is", "kost", "kosten", "heeft", "hebben", "wat", "hoeveel", "waar", "wanneer",
+    "welke", "search", "find", "look", "show", "read", "are", "does", "do", "what", "how", "where", "when", "which", "google",
+  ];
+  const NA_HET = ["op", "online", "na", "maar", "ook", "nog", "even", "eens", "up"];
+  const VOORZETSEL = ["naar", "over", "for", "about", "van", "of"];
+  const words = text.toLowerCase().split(/[^\p{L}\p{N}]+/u).filter(Boolean);
+  while (words.length && ["en", "and", "ok", "oke", "okay"].includes(words[0])) words.shift();
+  if (!words.length) return false;
+  if (words.length <= 2 && words.every((w) => VERWIJS.includes(w) || w === "het" || w === "ook")) return true;
+  if (words.some((w) => ALTIJD.includes(w))) return true;
+  if (START.includes(words[0])) {
+    for (let i = 1; i < Math.min(words.length, 3); i++) {
+      const next = words[i + 1];
+      if (VERWIJS.includes(words[i]) || (words[i] === "het" && (next === undefined || NA_HET.includes(next)))) return true;
+    }
+  }
+  return words.some((w, i) => i + 1 < words.length && VOORZETSEL.includes(w) && VERWIJS.includes(words[i + 1]));
+}
+
+export const TEST_VERWIJST = [
+  "zoek dat op internet", "zoek het op internet", "zoek dat op", "zoek die op google", "zoek op internet naar dat idee",
+  "zoek meer informatie daarover", "waar staat dat", "Zijn die uitverkocht?", "kost dat minder dan 20 euro?", "En die?",
+  "en hoeveel kost die?", "search that on the web", "look it up online", "what does it cost?", "welke van die producten zijn uitverkocht?",
+  "Wat is het?",
+];
+
+export const TEST_VERWIJST_NIET = [
+  "zoek de factuur van Jansen", "zoek op internet naar racefietsen", "welke producten kosten minder dan 10 euro?", "is bestelling #1002 betaald?",
+  "zoek het rapport van mei", "wat is het weer in Utrecht?", "hoeveel producten hebben we die minder dan 10 euro kosten?", "wat kost de blauwe muts?",
+  "ik denk dat de mutsen op zijn", "open Downloads", "Wie doet wat in mijn team?", "Hoe gaat het?", "is het weer morgen goed?", "Hoi",
+];

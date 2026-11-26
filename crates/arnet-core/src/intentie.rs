@@ -248,6 +248,61 @@ pub fn route(text: &str) -> Route {
     Route::DataVraag { onderwerp, periode }
 }
 
+/// B320: verwijst een bericht terug naar iets eerder in het gesprek ("zoek dat op internet", "zijn die
+/// uitverkocht?", "en die?", "zoek meer informatie daarover")? Dan hoort het niet bij een vaste route
+/// (bestanden zoeken, een vast winkelantwoord) die alleen naar deze ene zin kijkt, maar bij de AI die het
+/// gesprek kent. Vaste regels, geen AI: verwijswoord vlak na een zoek- of vraagwoord, na een voorzetsel
+/// ("naar dat idee"), een woord als "daarover", of een bericht dat alleen uit een verwijswoord bestaat.
+/// "het" telt alleen als het niet vóór een zelfstandig naamwoord staat ("zoek het rapport" is geen verwijzing).
+/// Dezelfde regels en testzinnen staan in `ariaIntent.ts` (`refersBack`).
+pub fn verwijst_terug(text: &str) -> bool {
+    const ALTIJD: [&str; 10] = ["daarvan", "daarover", "daarmee", "daaruit", "hiervan", "hierover", "ervan", "erover", "eraan", "daarnaar"];
+    const VERWIJS: [&str; 10] = ["dat", "die", "dit", "deze", "that", "those", "these", "this", "it", "them"];
+    const START: [&str; 30] = [
+        "zoek", "vind", "open", "toon", "lees", "zijn", "is", "kost", "kosten", "heeft", "hebben", "wat", "hoeveel", "waar", "wanneer",
+        "welke", "search", "find", "look", "show", "read", "are", "does", "do", "what", "how", "where", "when", "which", "google",
+    ];
+    const NA_HET: [&str; 9] = ["op", "online", "na", "maar", "ook", "nog", "even", "eens", "up"];
+    const VOORZETSEL: [&str; 6] = ["naar", "over", "for", "about", "van", "of"];
+    let lower = text.to_lowercase();
+    let mut words: Vec<&str> = lower.split(|c: char| !c.is_alphanumeric()).filter(|w| !w.is_empty()).collect();
+    while words.first().is_some_and(|w| ["en", "and", "ok", "oke", "okay"].contains(w)) {
+        words.remove(0);
+    }
+    if words.is_empty() {
+        return false;
+    }
+    if words.len() <= 2 && words.iter().all(|w| VERWIJS.contains(w) || *w == "het" || *w == "ook") {
+        return true;
+    }
+    if words.iter().any(|w| ALTIJD.contains(w)) {
+        return true;
+    }
+    if START.contains(&words[0]) {
+        for i in 1..words.len().min(3) {
+            if VERWIJS.contains(&words[i]) || (words[i] == "het" && words.get(i + 1).is_none_or(|n| NA_HET.contains(n))) {
+                return true;
+            }
+        }
+    }
+    words.windows(2).any(|w| VOORZETSEL.contains(&w[0]) && VERWIJS.contains(&w[1]))
+}
+
+#[cfg(test)]
+pub(crate) const TEST_VERWIJST: [&str; 16] = [
+    "zoek dat op internet", "zoek het op internet", "zoek dat op", "zoek die op google", "zoek op internet naar dat idee",
+    "zoek meer informatie daarover", "waar staat dat", "Zijn die uitverkocht?", "kost dat minder dan 20 euro?", "En die?",
+    "en hoeveel kost die?", "search that on the web", "look it up online", "what does it cost?", "welke van die producten zijn uitverkocht?",
+    "Wat is het?",
+];
+
+#[cfg(test)]
+pub(crate) const TEST_VERWIJST_NIET: [&str; 14] = [
+    "zoek de factuur van Jansen", "zoek op internet naar racefietsen", "welke producten kosten minder dan 10 euro?", "is bestelling #1002 betaald?",
+    "zoek het rapport van mei", "wat is het weer in Utrecht?", "hoeveel producten hebben we die minder dan 10 euro kosten?", "wat kost de blauwe muts?",
+    "ik denk dat de mutsen op zijn", "open Downloads", "Wie doet wat in mijn team?", "Hoe gaat het?", "is het weer morgen goed?", "Hoi",
+];
+
 #[cfg(test)]
 pub(crate) const TEST_JA: [&str; 28] = [
     "Ja", "jazeker", "Zeker!", "Prima", "Goed", "Is goed", "Oké", "oke", "OK", "Doe maar", "Ga maar door", "Akkoord", "Klopt",
@@ -270,6 +325,16 @@ pub(crate) const TEST_ANDERS: [&str; 10] = [
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn b320_vervolgzin_verwijst_terug_naar_het_gesprek() {
+        for t in TEST_VERWIJST {
+            assert!(verwijst_terug(t), "{t}");
+        }
+        for t in TEST_VERWIJST_NIET {
+            assert!(!verwijst_terug(t), "{t}");
+        }
+    }
 
     #[test]
     fn b240_gedeelde_wegwijzer() {

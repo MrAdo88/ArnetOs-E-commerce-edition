@@ -1888,7 +1888,10 @@ fn respond_inner(
         return view(conn, id);
     }
     // B288: een pure opzoekvraag over één product, één bestelling of de voorraad: direct uit de winkelgegevens.
-    if staged.is_empty() && lang == Lang::Nl {
+    // B320: niet bij een vervolgvraag die terugverwijst ("zijn die uitverkocht?"): het vaste antwoord kijkt alleen
+    // naar deze ene zin en zou over de hele winkel gaan; de AI kent het gesprek (en krijgt dezelfde winkelfeiten).
+    let vervolg = !earlier.is_empty() && crate::intentie::verwijst_terug(text);
+    if staged.is_empty() && lang == Lang::Nl && !vervolg {
         if let Ok(Some(antwoord)) = crate::winkelfeiten::direct_antwoord(conn, text) {
             add_message(conn, id, "gebruiker", text)?;
             add_message(conn, id, "assistent", &antwoord)?;
@@ -2820,6 +2823,30 @@ mod tests {
         // Een lange uitkomst wordt ingekort.
         let lang = record_action(&conn, &p, ARIA, Some(id), None, &"a".repeat(10_000)).unwrap();
         assert!(lang.messages.last().unwrap().content.chars().count() <= ACTION_CHARS + 1);
+    }
+
+    /// B320: een vervolgvraag die terugverwijst krijgt geen vast winkelantwoord over de hele winkel, maar gaat
+    /// naar de AI met het gesprek; dezelfde zin zonder eerder gesprek houdt het vaste antwoord.
+    #[test]
+    fn b320_vervolgvraag_met_verwijswoord_gaat_naar_de_ai() {
+        let (_d, p, conn) = setup();
+        crate::testwinkel::vul_winkel(&conn);
+        let (s, seen) = ai(vec![
+            json!({"antwoord": "We hebben de Keramieken mok Nova en het Zeeppompje steengoed.", "taken": []}).to_string(),
+            json!({"antwoord": "De mok is uitverkocht, van het zeeppompje is er nog 1.", "taken": []}).to_string(),
+        ]);
+        let los = ask(&conn, &p, &s, &Endpoints::default(), None, "Zijn die uitverkocht?").unwrap();
+        assert!(los.messages[1].content.starts_with("Uitverkocht:"), "zonder gesprek: vast antwoord");
+        assert_eq!(seen.lock().unwrap().len(), 0);
+        let v = ask(&conn, &p, &s, &Endpoints::default(), None, "Welke keramiek verkopen we?").unwrap();
+        let v = ask(&conn, &p, &s, &Endpoints::default(), Some(v.conversation.id), "Zijn die uitverkocht?").unwrap();
+        assert_eq!(v.messages.last().unwrap().content, "De mok is uitverkocht, van het zeeppompje is er nog 1.");
+        let requests = seen.lock().unwrap();
+        assert_eq!(requests.len(), 2, "vervolgvraag ging naar de AI");
+        // Een zelfstandige opzoekvraag midden in een gesprek houdt het vaste antwoord.
+        drop(requests);
+        let v = ask(&conn, &p, &s, &Endpoints::default(), Some(v.conversation.id), "Wat kost de wollen plaid?").unwrap();
+        assert!(v.messages.last().unwrap().content.starts_with("Wollen plaid Oker: €69,00"));
     }
 
     /// B313: bij een online AI-dienst (hier een OpenAI-compatibele nabootsing) gaat het eerdere gesprek als
