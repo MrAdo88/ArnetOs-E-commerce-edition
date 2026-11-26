@@ -17,6 +17,19 @@ Legenda: ✅ klaar · 🔄 bezig · ⏳ nog niet gestart · ⛔ geblokkeerd
 | 10 | Growth Commander (zichtbaarheid en groei) | 🔄 10.1 MVP, adviseursstand ✅ (`docs/GROWTH-COMMANDER.md`) · 10.2 content en plaatsen (YouTube) ✅ code, echte plaatsing wacht op Google Cloud-project · 10.3 meten (GA4, Search Console) en Meta pauzeren met stop-loss ✅ code, echte koppeling wacht op sleutels · 10.4 experimenten, trendradar, geplande analyses en Adviseur/Geassisteerd/Autopilot ✅ code, autopilot-upload wacht op YouTube-koppeling · 10.5 TikTok en Pinterest plaatsen, groeigeheugen, playbooks ✅ code (echte plaatsing wacht op de apps van de founder; Google Ads uitgesteld) |
 
 
+## Chat: direct door typen (B308) (26-11)
+
+✅ Je hoeft niet meer op het invoerveld te klikken. Na het antwoord van ARIA staat de cursor weer in het veld, je kunt
+al typen terwijl ARIA nog antwoordt, en een letter die je typt terwijl je nergens anders typt, komt meteen in de chat.
+Getest met een schermtest; nog niet in de echte Desktop-app.
+
+## Meldingen in de rechterkolom zelf sluiten (B307) (26-11)
+
+✅ Elke melding onder "Wacht op jou" heeft een kruisje, en bovenaan staat "Alles verbergen". Een gesloten melding
+blijft weg; alleen wat daarna nieuw op je wacht, verschijnt. Sluiten beslist niets: goedkeuringen blijven open bij
+Goedkeuringen en vastgelopen werk bij Opdrachten. Getest met een schermtest en in een browser met de demo-versie; nog
+niet in de echte Desktop-app.
+
 ## Computertoegang fase 6: programma's en de browser bedienen (B305) (25-11)
 
 - Agents kunnen met goedkeuring een toegestaan programma openen of naar voren halen, en een openbare website
@@ -155,8 +168,10 @@ qwen2.5:7b (anders gestelde vraag: 66). Rapport met logboek per vraag: `reports/
 - Dunky v0.4 en aparte testset versie 2 (B306): meer doorstuurvoorbeelden. Doorsturen nu op beide sets foutloos
   (gewone set 15/15, aparte set 10/10), maar beschrijvingen slechter dan het basismodel (kwaliteit 0,80 tegen 0,89 en
   0,75 tegen 0,85). Gewone set 44 → 70, aparte set 21 → 39 van 40. Niet uitgebracht.
-- Aparte testset versie 3 (B307): 100 taken (25 per soort), door een aparte agent; lekcontrole verscherpt voor korte
-  taken. Nog geen model op gemeten.
+- Aparte testset versie 3 (B309): 100 taken (25 per soort), door een aparte agent; lekcontrole verscherpt voor korte
+  taken.
+- Basis, v0.3 en v0.4 op set versie 3 (B310): 53, 90 en 91 van 100. v0.3 is bij doorsturen één taak slechter dan het
+  basismodel, v0.4 schrijft zwakkere beschrijvingen. Geen van beide uitgebracht.
 
 ## Universal Agent Workspace: sessies (B263) (23-11)
 

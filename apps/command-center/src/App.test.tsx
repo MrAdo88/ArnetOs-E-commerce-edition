@@ -1080,6 +1080,28 @@ describe("Command Center", () => {
     await waitFor(() => expect(screen.queryByRole("region", { name: "Wacht op jou" })).toBeNull(), { timeout: 12000 });
   }, 20000);
 
+  it("B307: meldingen in de rechterkolom kun je sluiten; alleen wat daarna nieuw is verschijnt, en er wordt niets beslist", async () => {
+    localStorage.removeItem("arnet.rail.verborgen");
+    const backend = createMockBackend("e-commerce", { blockedWork: "Ontbrekende koppeling: koppel eerst je e-mail bij Instellingen → Koppelingen" });
+    const open = await backend.listApprovals("wacht", 100);
+    render(<App backend={backend} />);
+    await screen.findByText("Systeemstatus");
+    const melding = within(await screen.findByRole("region", { name: "Wacht op jou" }));
+    // Eén melding sluiten: die is weg, de rest blijft, en de goedkeuring zelf staat nog open.
+    fireEvent.click(await melding.findByRole("button", { name: `Melding sluiten: ${open[0].title}` }));
+    await waitFor(() => expect(melding.queryByText(open[0].title)).toBeNull());
+    expect(await melding.findByText(`Wacht op jou (${open.length})`)).toBeTruthy();
+    expect((await backend.listApprovals("wacht", 100)).some((a) => a.id === open[0].id)).toBe(true);
+    // Alles verbergen: de melding verdwijnt helemaal; de opdracht blijft geblokkeerd (er is niets beslist).
+    fireEvent.click(melding.getByRole("button", { name: "Alles verbergen" }));
+    await waitFor(() => expect(screen.queryByRole("region", { name: "Wacht op jou" })).toBeNull());
+    expect((await backend.workNeedsUser()).length).toBe(1);
+    expect((await backend.listApprovals("wacht", 100)).length).toBe(open.length);
+    // Wat gesloten is, blijft gesloten na opnieuw openen van de app (zelfde computer).
+    expect(JSON.parse(localStorage.getItem("arnet.rail.verborgen") ?? "[]").length).toBe(open.length + 1);
+    localStorage.removeItem("arnet.rail.verborgen");
+  }, 20000);
+
   it("B264: een agent vraagt toegang tot een map; jij beslist in het gesprek met ARIA", async () => {
     const backend = createMockBackend("e-commerce", { accessRequest: { path: "/home/demo/Documenten", schrijven: false } });
     render(<App backend={backend} />);
