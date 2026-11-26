@@ -2133,7 +2133,7 @@ async fn assistant_attach(name: String, data: String) -> Result<arnet_core::assi
     blocking(move || arnet_core::assistent::attach(&db::open(&p)?, &p, &name, &bytes)).await
 }
 
-/// B307: een uitgevoerde ARIA-opdracht met uitkomst in het gesprek bewaren (voor vervolgvragen).
+/// B309: een uitgevoerde ARIA-opdracht met uitkomst in het gesprek bewaren (voor vervolgvragen).
 #[tauri::command]
 async fn assistant_record_action(agent: String, conversation_id: Option<i64>, command: Option<String>, outcome: String) -> Result<arnet_core::assistent::ConversationView, String> {
     let p = paths()?;

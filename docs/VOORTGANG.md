@@ -24,7 +24,8 @@ Legenda: ✅ klaar · 🔄 bezig · ⏳ nog niet gestart · ⛔ geblokkeerd
   opdracht er nog.
 - Getest in de kern (met een nagebootste AI-server) en in de interface (Vitest, demo-backend). Niet getest met het
   echte GPT-4.1 en niet in de geïnstalleerde app. Fase 2 en 3 wachten op akkoord.
-- Taak voor de founder: in de app "zoek fietsen op internet" en daarna "wat staat er in de eerste link?" proberen.
+- Taak voor de founder: in de app "zoek op internet naar racefietsen" typen en daarna "welke site stond als eerste?".
+  ARIA kent van de treffers de titel, een stukje tekst en het adres, niet de hele pagina.
 
 ## Chat: direct door typen (B308) (26-11)
 

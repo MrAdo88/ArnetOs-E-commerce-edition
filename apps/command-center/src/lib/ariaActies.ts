@@ -1706,17 +1706,22 @@ export function ariaSummary(results: AriaResult[]): string {
   return results.map((r) => r.message.split("\n")[0]).join(" ");
 }
 
-/** Langste uitkomst die in het gesprek wordt bewaard (B307); de kern kort ook zelf in. */
+/** Langste uitkomst die in het gesprek wordt bewaard (B309); de kern kort ook zelf in. */
 const RECORD_CHARS = 3000;
+const RECORD_MESSAGE = 600;
 
 /**
- * B307: de uitkomst van een opdracht als tekst voor het gesprek, zodat de AI bij een vervolgvraag weet
+ * B309: de uitkomst van een opdracht als tekst voor het gesprek, zodat de AI bij een vervolgvraag weet
  * wat ARIA deed en vond (treffers, links, bestanden). Alleen de echte uitkomsten, niets erbij verzonnen.
  */
 export function ariaRecordText(results: AriaResult[]): string {
   const parts: string[] = [];
   for (const r of results) {
-    const lines = [r.message.trim()].filter(Boolean);
+    // Lange tekst (een gelezen pagina) inkorten, zodat de lijsten met links en bestanden er altijd bij passen:
+    // per bericht gaan er hooguit 1.500 tekens mee naar de AI.
+    const msg = r.message.trim();
+    const lists = !!r.files?.length || (r.links ?? []).some((l) => !r.message.includes(l.url));
+    const lines = [lists && msg.length > RECORD_MESSAGE ? `${msg.slice(0, RECORD_MESSAGE)}…` : msg].filter(Boolean);
     if (r.files?.length) lines.push(...r.files.slice(0, 10).map((f, i) => `${i + 1}. ${f.name} (${f.folder})`));
     const links = (r.links ?? []).filter((l) => !r.message.includes(l.url)).slice(0, 10);
     if (links.length) lines.push(...links.map((l, i) => `${i + 1}. ${l.text} (${l.url})`));

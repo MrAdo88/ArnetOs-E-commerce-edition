@@ -874,7 +874,7 @@ export interface Backend {
   /** Een lopend antwoord stoppen (B263); `turn` is het beurtnummer dat met `assistantAsk` meeging. */
   assistantStop(turn: number): Promise<void>;
   /**
-   * B307: een opdracht die ARIA in het scherm uitvoerde, met de uitkomst, in het gesprek bewaren (de AI krijgt
+   * B309: een opdracht die ARIA in het scherm uitvoerde, met de uitkomst, in het gesprek bewaren (de AI krijgt
    * die mee bij een vervolgvraag). `command` = `null` als de AI de opdracht zelf aanvroeg. `null` als gesprek = nieuw gesprek.
    */
   assistantRecordAction(agent: string, conversationId: number | null, command: string | null, outcome: string): Promise<AssistantView>;

@@ -214,8 +214,9 @@ export function Chat({
   // ARIA-acties (B102): wat ARIA echt deed (lokaal in dit venster; het logboek bewaart het).
   const [fileNote, setFileNote] = useState<Record<string, string>>({});
   // `after` = het laatste bericht dat er stond toen de handeling begon (B281): daar hoort hij in het gesprek.
-  // B307: `fromAi` = de AI vroeg de handeling aan (de vraag staat al in het gesprek); `recorded` = de berichten
-  // waarmee de handeling in het gesprek is bewaard (zolang de kaart hier staat, niet dubbel tonen).
+  // B309: `fromAi` = geen getypte opdracht: de AI vroeg de handeling aan (de vraag staat al in het gesprek), of een
+  // knop of plan startte hem. Dan wordt alleen de uitkomst bewaard, nooit tekst die de gebruiker niet zelf stuurde.
+  // `recorded` = de berichten waarmee de handeling in het gesprek is bewaard (zolang de kaart hier staat, niet dubbel tonen).
   const [acts, setActs] = useState<{ id: number; after: number; text: string; results: AriaResult[] | null; steps?: AriaStep[]; running?: boolean; fromAi?: boolean; recorded?: number[] }[]>([]);
   const lastMsgIdRef = useRef(0);
   // Fase C: Stop per opdracht, en wat ARIA onthoudt voor "open het".
@@ -253,7 +254,9 @@ export function Chat({
   const queuedRef = useRef<{ text: string; voice: boolean } | null>(null);
   // Bewaakt welk gesprek actief is zodat trage poll-antwoorden geen ander gesprek overschrijven.
   const activeConvIdRef = useRef<number | null>(null);
-  activeConvIdRef.current = view?.conversation.id ?? null;
+  // B309: een gesprek dat net is aangemaakt door een handeling te bewaren, maar nog niet in beeld staat.
+  const createdConvRef = useRef<number | null>(null);
+  activeConvIdRef.current = view?.conversation.id ?? createdConvRef.current;
   const viewReqRef = useRef(0);
   useEffect(() => onBusy?.(pending !== null), [pending, onBusy]);
   const loaded = useRef(false);
@@ -340,7 +343,7 @@ export function Chat({
     };
   }, [backend, activeConvId, waitingForTeam, pending, refreshList]);
 
-  // B307: berichten waarmee een handeling in het gesprek is bewaard, staan hier al als kaart; niet dubbel tonen.
+  // B309: berichten waarmee een handeling in het gesprek is bewaard, staan hier al als kaart; niet dubbel tonen.
   // Na herladen zijn de kaarten weg en staan die berichten gewoon in het gesprek.
   const recordedIds = new Set(acts.flatMap((a) => a.recorded ?? []));
   const allMessages = view?.messages ?? [];
@@ -455,7 +458,7 @@ export function Chat({
   /** B134: een goedgekeurd plan uitvoeren als nieuwe reeks (met voortgang, Stop en controles). */
   const runPlan = async (steps: AriaStep[], text: string) => {
     const id = Date.now() + Math.random();
-    setActs((a) => [...a.slice(-5), { after: lastMsgIdRef.current, id, text: `${t("aria.planRun")}: ${text}`, results: null, steps, running: true }]);
+    setActs((a) => [...a.slice(-5), { after: lastMsgIdRef.current, id, text: `${t("aria.planRun")}: ${text}`, fromAi: true, results: null, steps, running: true }]);
     await executeSteps(id, steps, []);
   };
 
@@ -617,7 +620,7 @@ export function Chat({
     };
     if (spoken) metrics.mark("vraagStart");
     const req = ++viewReqRef.current;
-    // B307: een handeling die net in het gesprek wordt bewaard, eerst laten afronden (zelfde gesprek, op volgorde).
+    // B309: een handeling die net in het gesprek wordt bewaard, eerst laten afronden (zelfde gesprek, op volgorde).
     await recordChain.current;
     const convId = activeConvIdRef.current;
     try {
@@ -713,34 +716,48 @@ export function Chat({
   const sendRef = useRef(send);
   sendRef.current = send;
 
-  // B307: een afgeronde handeling (zoeken, openen, weer, bestanden) met de echte uitkomst in het gesprek
+  // B309: een afgeronde handeling (zoeken, openen, weer, bestanden) met de echte uitkomst in het gesprek
   // bewaren, zodat de AI bij een vervolgvraag weet wat ARIA deed en vond. Na elkaar, in volgorde; `send`
   // wacht hierop, zodat een vervolgvraag in hetzelfde gesprek terechtkomt.
-  const recordedActs = useRef(new Set<number>());
+  // Per kaart: hoeveel uitkomsten al bewaard zijn (na "Verder" komt de rest er later bij).
+  const recordedActs = useRef(new Map<number, number>());
   const recordChain = useRef<Promise<void>>(Promise.resolve());
-  useEffect(() => {
-    if (agent !== "aria") return;
-    for (const a of acts) {
-      if (a.running || !a.results?.length || recordedActs.current.has(a.id)) continue;
-      recordedActs.current.add(a.id);
-      const outcome = ariaRecordText(a.results);
-      if (!outcome) continue;
-      recordChain.current = recordChain.current.then(async () => {
-        const convId = activeConvIdRef.current;
-        const req = viewReqRef.current;
-        try {
-          const v = await backend.assistantRecordAction(agent, convId, a.fromAi ? null : a.text, outcome);
-          const ids = v.messages.slice(a.fromAi ? -1 : -2).map((m) => m.id);
-          setActs((list) => list.map((x) => (x.id === a.id ? { ...x, recorded: ids } : x)));
-          if (activeConvIdRef.current !== convId) return;
-          activeConvIdRef.current = v.conversation.id;
-          if (req === viewReqRef.current && !sendingRef.current) setView(v);
-        } catch {
-          // Niet bewaard: de kaart staat er nog; alleen deze uitkomst ontbreekt dan voor een vervolgvraag.
+  /** In de rij zetten: bewaren in het gesprek van nu (niet van het moment dat de rij eraan toe is). */
+  const queueRecord = (command: string | null, outcome: string, actId?: number) => {
+    if (agent !== "aria" || !outcome.trim()) return;
+    const convId = activeConvIdRef.current;
+    recordChain.current = recordChain.current.then(async () => {
+      const req = viewReqRef.current;
+      try {
+        const v = await backend.assistantRecordAction(agent, convId, command, outcome);
+        if (actId !== undefined) {
+          const ids = v.messages.slice(command === null ? -1 : -2).map((m) => m.id);
+          setActs((list) => list.map((x) => (x.id === actId ? { ...x, recorded: [...(x.recorded ?? []), ...ids] } : x)));
         }
-      });
+        if (activeConvIdRef.current !== convId) return;
+        if (convId === null) createdConvRef.current = v.conversation.id;
+        activeConvIdRef.current = v.conversation.id;
+        if (req === viewReqRef.current && !sendingRef.current) setView(v);
+      } catch {
+        // Niet bewaard: de kaart staat er nog; alleen deze uitkomst ontbreekt dan voor een vervolgvraag.
+      }
+    });
+  };
+  useEffect(() => {
+    for (const a of acts) {
+      const done = recordedActs.current.get(a.id) ?? 0;
+      if (a.running || !a.results || a.results.length <= done) continue;
+      recordedActs.current.set(a.id, a.results.length);
+      // Alleen bij het eerste deel de getypte opdracht.
+      queueRecord(a.fromAi || done > 0 ? null : a.text, ariaRecordText(a.results.slice(done)), a.id);
     }
-  }, [acts, agent, backend]);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [acts]);
+  /** De uitkomst van een knop op een kaart (Bevestigen, Ongedaan maken, Openen): tonen en in het gesprek bewaren. */
+  const noteResult = (key: string, message: string, actId: number) => {
+    setFileNote((n) => ({ ...n, [key]: message }));
+    queueRecord(null, message, actId);
+  };
 
   // Een gesproken vraag of een opdracht uit de Live Shell: één keer versturen via dezelfde wachtrij.
   // Bij het (opnieuw) openen van het gesprek is een tekst die er al lag oud: niet nog eens versturen.
@@ -755,6 +772,7 @@ export function Chat({
 
   const startNew = () => {
     viewReqRef.current++;
+    createdConvRef.current = null;
     activeConvIdRef.current = null;
     setError(null);
     setView(null);
@@ -766,6 +784,7 @@ export function Chat({
 
   const open = async (id: number) => {
     const req = ++viewReqRef.current;
+    createdConvRef.current = null;
     activeConvIdRef.current = id;
     setError(null);
     setActs([]);
@@ -899,7 +918,7 @@ export function Chat({
                             className="btn small"
                             onClick={async () => {
                               const res = r.openWith ? await openWithProgram(backend, r.openWith, f) : await openFoundFile(backend, f, lang);
-                              setFileNote((n) => ({ ...n, [f.path]: res.message }));
+                              noteResult(f.path, res.message, a.id);
                             }}
                           >
                             {r.openWith ? t("aria.openIn", { name: r.openWith.name }) : t("aria.openFile")}
@@ -914,7 +933,7 @@ export function Chat({
                       className="btn small"
                       onClick={async () => {
                         const res = await allowAndLaunch(backend, r.allow!);
-                        setFileNote((n) => ({ ...n, [r.allow!.id]: res.message }));
+                        noteResult(r.allow!.id, res.message, a.id);
                         await reloadSettings();
                       }}
                     >
@@ -942,7 +961,7 @@ export function Chat({
                         const key = `${a.id}-${i}`;
                         setConfirmed((c) => ({ ...c, [key]: true }));
                         const res = await confirmAction(backend, r.confirm!);
-                        setFileNote((n) => ({ ...n, [key]: res.message }));
+                        noteResult(key, res.message, a.id);
                         if (res.undo) setUndoItems((u) => ({ ...u, [key]: res.undo! }));
                         if (res.codeBackupId) setUndoCodeIds((u) => ({ ...u, [key]: res.codeBackupId! }));
                       }}
@@ -957,7 +976,7 @@ export function Chat({
                         const key = `${a.id}-${i}`;
                         setUndone((c) => ({ ...c, [key]: true }));
                         const res = await undoMove(backend, (r.undo ?? undoItems[key])!);
-                        setFileNote((n) => ({ ...n, [key]: res.message }));
+                        noteResult(key, res.message, a.id);
                       }}
                     >
                       {t("aria.undo")}
@@ -970,7 +989,7 @@ export function Chat({
                         const key = `${a.id}-${i}`;
                         setUndone((c) => ({ ...c, [`${key}-code`]: true }));
                         const res = await undoCodeEdit(backend, (r.codeBackupId ?? undoCodeIds[key])!);
-                        setFileNote((n) => ({ ...n, [key]: res.message }));
+                        noteResult(key, res.message, a.id);
                       }}
                     >
                       {t("aria.undo")}
@@ -986,7 +1005,7 @@ export function Chat({
                             onClick={() => {
                               const step: AriaStep = { type: "followLink", index: idx, url: l.url, text: l.text };
                               const nextId = Date.now() + Math.random();
-                              setActs((prev) => [...prev.slice(-5), { after: lastMsgIdRef.current, id: nextId, text: `Open link ${idx + 1}: ${l.text}`, results: null, steps: [step], running: true }]);
+                              setActs((prev) => [...prev.slice(-5), { after: lastMsgIdRef.current, id: nextId, text: `Open link ${idx + 1}: ${l.text}`, fromAi: true, results: null, steps: [step], running: true }]);
                               void executeSteps(nextId, [step], []);
                             }}
                           >
