@@ -871,9 +871,10 @@ function EventCard() {
     <section className="card stack" role="region" aria-label="Vanzelf bij lage voorraad">
       <h2 className="section-title">Vanzelf bij lage voorraad</h2>
       <p className="muted">
-        Als een product bijna op raakt, start ARNET zelf de werkstroom "Winkeltaak met het team": Growth analyseert, Finance toetst aan je doelen en de
-        Shopify-agent zet één voorraadwijziging klaar. Die wacht op jouw goedkeuring, tenzij je daar een routineregel voor aanzette. Per product hooguit
-        één keer per week; werkt alleen zolang ARNET of de achtergronddienst draait. Noodstop en pauze gelden altijd. ARNET bestelt en betaalt niets.
+        Als een product bijna op raakt, start ARNET zelf de werkstroom "Winkeltaak met het team": Growth analyseert en geeft een aanvulvoorstel, Finance
+        toetst aan je doelen, en de Shopify-agent zet hooguit één winkelwijziging klaar (bijvoorbeeld een prijs). Die wacht op jouw goedkeuring, tenzij
+        je daar een routineregel voor aanzette. Het team verhoogt de voorraad niet zonder echte nieuwe voorraad; bijbestellen doe je zelf, ARNET bestelt
+        en betaalt niets. Per product hooguit één keer per week; werkt alleen zolang ARNET of de achtergronddienst draait. Noodstop en pauze gelden altijd.
       </p>
       <div className="row">
         <label className="row">
@@ -894,7 +895,7 @@ function EventCard() {
         <ul className="cm-list" aria-label="Vanzelf gestart">
           {runs.map((r) => (
             <li key={r.id} className="small">
-              {formatDateTime(r.started_at)}: {r.name}, werkstroom #{r.root_id}
+              {formatDateTime(r.started_at)}: {r.name}, {r.root_id > 0 ? `werkstroom #${r.root_id}` : `niet gestart: ${r.error ?? "onbekende fout"}`}
             </li>
           ))}
         </ul>

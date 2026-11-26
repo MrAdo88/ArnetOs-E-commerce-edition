@@ -5209,7 +5209,10 @@ export function createMockBackend(
       return { ...eventCfg };
     },
     async eventConfigSet(enabled, maxPerDay) {
-      if (!Number.isInteger(maxPerDay) || maxPerDay < 1 || maxPerDay > 10) throw "Hooguit 1 tot 10 keer per dag";
+      // Zelfde als gebeurtenissen::set_config: uitzetten lukt altijd (ongeldig aantal → het bewaarde aantal).
+      const valid = Number.isInteger(maxPerDay) && maxPerDay >= 1 && maxPerDay <= 10;
+      if (!valid && enabled) throw "Hooguit 1 tot 10 keer per dag";
+      maxPerDay = valid ? maxPerDay : eventCfg.max_per_day;
       eventCfg = { enabled, max_per_day: maxPerDay, updated_at: now() };
       append(enabled ? "Gebeurtenis aangezet" : "Gebeurtenis uitgezet", `Bij lage voorraad het team inzetten (hooguit ${maxPerDay} per dag)`, "Gebruiker");
       return { ...eventCfg };

@@ -11,7 +11,11 @@
 //! - **nooit dubbel**: per product hooguit één keer per `REPEAT_DAYS` dagen;
 //! - hooguit `max_per_day` starts per (lokale) dag, ingesteld door de gebruiker (1–10);
 //! - niets starten bij noodstop of als winkelacties op pauze staan;
-//! - alles in het actielogboek ("Gebeurtenis").
+//! - alles in het actielogboek ("Gebeurtenis");
+//! - het team krijgt de opdracht géén hoger voorraadaantal te zetten zonder echte nieuwe voorraad (anders verkoopt
+//!   de winkel wat er niet is); bijbestellen doet de gebruiker zelf;
+//! - eerst claimen, dan starten: een product dat niet kon starten, telt ook als "geprobeerd" (`root_id` 0, met de
+//!   fout), zodat het logboek niet elke ronde volloopt en de andere producten wel aan de beurt komen.
 
 use crate::store::{append_log, emergency_active, now, Paths};
 use rusqlite::{params, Connection, OptionalExtension};
@@ -44,9 +48,10 @@ pub struct EventRun {
     /// Waar het over gaat (bij lage voorraad: de Shopify-variant).
     pub subject: String,
     pub name: String,
-    /// De hoofdopdracht van de gestarte werkstroom.
+    /// De hoofdopdracht van de gestarte werkstroom; 0 = niet gestart (zie `error`).
     pub root_id: i64,
     pub started_at: String,
+    pub error: Option<String>,
 }
 
 pub fn config(conn: &Connection) -> Result<Config, String> {
@@ -60,9 +65,14 @@ pub fn config(conn: &Connection) -> Result<Config, String> {
 }
 
 pub fn set_config(conn: &Connection, paths: &Paths, enabled: bool, max_per_day: i64) -> Result<Config, String> {
-    if !(1..=10).contains(&max_per_day) {
+    // Uitzetten lukt altijd; een ongeldig aantal houdt dan het bewaarde aantal.
+    let max_per_day = if (1..=10).contains(&max_per_day) {
+        max_per_day
+    } else if enabled {
         return Err("Hooguit 1 tot 10 keer per dag".into());
-    }
+    } else {
+        config(conn)?.max_per_day
+    };
     conn.execute(
         "INSERT INTO event_triggers (kind, enabled, max_per_day, updated_at) VALUES (?1, ?2, ?3, ?4)
          ON CONFLICT(kind) DO UPDATE SET enabled = ?2, max_per_day = ?3, updated_at = ?4",
@@ -79,9 +89,9 @@ pub fn set_config(conn: &Connection, paths: &Paths, enabled: bool, max_per_day: 
 }
 
 pub fn recent(conn: &Connection, limit: usize) -> Result<Vec<EventRun>, String> {
-    let mut stmt = conn.prepare("SELECT id, kind, subject, name, root_id, started_at FROM event_runs ORDER BY id DESC LIMIT ?1").map_err(err)?;
+    let mut stmt = conn.prepare("SELECT id, kind, subject, name, root_id, started_at, error FROM event_runs ORDER BY id DESC LIMIT ?1").map_err(err)?;
     let rows = stmt
-        .query_map([limit as i64], |r| Ok(EventRun { id: r.get(0)?, kind: r.get(1)?, subject: r.get(2)?, name: r.get(3)?, root_id: r.get(4)?, started_at: r.get(5)? }))
+        .query_map([limit as i64], |r| Ok(EventRun { id: r.get(0)?, kind: r.get(1)?, subject: r.get(2)?, name: r.get(3)?, root_id: r.get(4)?, started_at: r.get(5)?, error: r.get(6)? }))
         .map_err(err)?;
     rows.collect::<Result<_, _>>().map_err(err)
 }
@@ -89,12 +99,41 @@ pub fn recent(conn: &Connection, limit: usize) -> Result<Vec<EventRun>, String> 
 /// De winkeltaak voor één product dat bijna op is (alleen echte cijfers uit het aanvulvoorstel).
 fn task_text(s: &crate::aanvullen::Suggestion) -> String {
     let sku = s.sku.as_deref().filter(|k| !k.trim().is_empty()).map(|k| format!(" (SKU {k})")).unwrap_or_default();
-    let left = s.days_left.map(|d| format!(", op in ongeveer {d} dag(en)")).unwrap_or_default();
-    let order = if s.order_qty > 0 { format!(" Aanvulvoorstel: ongeveer {} stuks bijbestellen.", s.order_qty) } else { String::new() };
+    let state = if s.stock <= 0 {
+        format!("is op in Shopify ({} op voorraad)", s.stock)
+    } else {
+        format!("raakt bijna op in Shopify: nog {} op voorraad{}", s.stock, s.days_left.map(|d| format!(", op in ongeveer {d} dag(en)")).unwrap_or_default())
+    };
     format!(
-        "{}{sku} raakt bijna op in Shopify: nog {} op voorraad{left}.{order} Zorg dat het niet uitverkocht raakt. ARNET bestelt en betaalt niets bij een leverancier.",
-        s.name, s.stock
+        "{}{sku} {state}. Aanvulvoorstel: ongeveer {} stuks bijbestellen; dat doet de gebruiker zelf, ARNET bestelt en betaalt niets. Zet geen hoger voorraadaantal zonder echte nieuwe voorraad.",
+        s.name, s.order_qty
     )
+}
+
+fn get_run(conn: &Connection, id: i64) -> Result<EventRun, String> {
+    conn.query_row("SELECT id, kind, subject, name, root_id, started_at, error FROM event_runs WHERE id = ?1", [id], |r| {
+        Ok(EventRun { id: r.get(0)?, kind: r.get(1)?, subject: r.get(2)?, name: r.get(3)?, root_id: r.get(4)?, started_at: r.get(5)?, error: r.get(6)? })
+    })
+    .map_err(err)
+}
+
+/// Claimt een product in één schrijftransactie (controleren + vastleggen), zodat de app en de achtergronddienst
+/// hetzelfde product nooit allebei starten. None = binnen `REPEAT_DAYS` al geprobeerd.
+fn claim(conn: &Connection, s: &crate::aanvullen::Suggestion, since: &str) -> Result<Option<i64>, String> {
+    conn.execute_batch("BEGIN IMMEDIATE").map_err(err)?;
+    let res = (|| -> Result<Option<i64>, String> {
+        let seen: i64 = conn
+            .query_row("SELECT COUNT(*) FROM event_runs WHERE kind = ?1 AND subject = ?2 AND started_at >= ?3", params![LAGE_VOORRAAD, s.variant_id, since], |r| r.get(0))
+            .map_err(err)?;
+        if seen > 0 {
+            return Ok(None);
+        }
+        conn.execute("INSERT INTO event_runs (kind, subject, name, root_id, started_at) VALUES (?1, ?2, ?3, 0, ?4)", params![LAGE_VOORRAAD, s.variant_id, s.name, now()])
+            .map_err(err)?;
+        Ok(Some(conn.last_insert_rowid()))
+    })();
+    conn.execute_batch(if res.is_ok() { "COMMIT" } else { "ROLLBACK" }).map_err(err)?;
+    res
 }
 
 /// Na nieuwe winkelgegevens (agent-runtime): start de werkstroom voor producten die bijna op zijn, als de
@@ -114,34 +153,26 @@ pub fn check_low_stock(conn: &Connection, paths: &Paths) -> Result<Vec<EventRun>
         return Ok(vec![]);
     }
     let mut out = Vec::new();
-    for s in crate::aanvullen::suggestions(conn)? {
+    // Alleen producten waarvoor echt iets te doen is (zonder verkoop: "niet aanvullen tot er weer verkocht wordt").
+    for s in crate::aanvullen::suggestions(conn)?.into_iter().filter(|s| s.order_qty > 0) {
         if room == 0 {
             break;
         }
-        let seen: i64 = conn
-            .query_row("SELECT COUNT(*) FROM event_runs WHERE kind = ?1 AND subject = ?2 AND started_at >= ?3", params![LAGE_VOORRAAD, s.variant_id, since], |r| r.get(0))
-            .map_err(err)?;
-        if seen > 0 {
-            continue;
-        }
-        let values = std::collections::BTreeMap::from([("taak".to_string(), task_text(&s))]);
-        let started = match crate::commander::start_workflow(conn, paths, WORKFLOW, &values) {
-            Ok(st) => st,
-            Err(e) => {
-                // Bijv. noodstop net aangezet: eerlijk in het logboek, en deze ronde niets meer starten.
-                append_log(paths, ACTOR, "Lage voorraad: team niet ingezet", &format!("{}: {e}", s.name))?;
-                break;
-            }
-        };
-        let t = now();
-        conn.execute(
-            "INSERT INTO event_runs (kind, subject, name, root_id, started_at) VALUES (?1, ?2, ?3, ?4, ?5)",
-            params![LAGE_VOORRAAD, s.variant_id, s.name, started.root.id, t],
-        )
-        .map_err(err)?;
-        append_log(paths, ACTOR, "Lage voorraad: team ingezet", &format!("{} (nog {}): werkstroom #{} gestart", s.name, s.stock, started.root.id))?;
-        out.push(EventRun { id: conn.last_insert_rowid(), kind: LAGE_VOORRAAD.into(), subject: s.variant_id.clone(), name: s.name.clone(), root_id: started.root.id, started_at: t });
+        let Some(id) = claim(conn, &s, &since)? else { continue };
         room -= 1;
+        let values = std::collections::BTreeMap::from([("taak".to_string(), task_text(&s))]);
+        match crate::commander::start_workflow(conn, paths, WORKFLOW, &values) {
+            Ok(st) => {
+                conn.execute("UPDATE event_runs SET root_id = ?1 WHERE id = ?2", params![st.root.id, id]).map_err(err)?;
+                append_log(paths, ACTOR, "Lage voorraad: team ingezet", &format!("{} (nog {}): werkstroom #{} gestart", s.name, s.stock, st.root.id))?;
+            }
+            Err(e) => {
+                // Geclaimd maar niet gestart: één keer in het logboek, en pas na REPEAT_DAYS opnieuw geprobeerd.
+                conn.execute("UPDATE event_runs SET error = ?1 WHERE id = ?2", params![e, id]).map_err(err)?;
+                append_log(paths, ACTOR, "Lage voorraad: team niet ingezet", &format!("{}: {e}", s.name))?;
+            }
+        }
+        out.push(get_run(conn, id)?);
     }
     Ok(out)
 }
@@ -153,10 +184,14 @@ mod tests {
 
     /// Twee Shopify-producten met voorraad 2 en 3 (beide bijna op), en verkoop zodat er een aanvulvoorstel is.
     fn shop(conn: &Connection) {
+        shop_named(conn, ["Bamboe Hoes", "Yogamat"]);
+    }
+
+    fn shop_named(conn: &Connection, names: [&str; 2]) {
         let t = now();
         let today = chrono::Local::now().format("%Y-%m-%d").to_string();
         conn.execute("INSERT INTO shopify_sync (id, shop_name, currency, last_sync) VALUES (1, 'T', 'EUR', ?1)", [&t]).unwrap();
-        for (n, title, stock) in [(1, "Bamboe Hoes", 2), (2, "Yogamat", 3)] {
+        for (n, title, stock) in [(1, names[0], 2), (2, names[1], 3)] {
             conn.execute(
                 "INSERT INTO shopify_products (id, title, status, inventory, tracks_inventory, price_cents) VALUES (?1, ?2, 'ACTIVE', ?3, 1, 2000)",
                 params![format!("gid://shopify/Product/{n}"), title, stock],
@@ -168,7 +203,7 @@ mod tests {
             )
             .unwrap();
             conn.execute("INSERT INTO shopify_orders (id, name, created_at, day, financial_status, cancelled, total_cents) VALUES (?1, ?1, ?2, ?3, 'PAID', 0, 4000)", params![format!("o{n}"), t, today]).unwrap();
-            conn.execute("INSERT INTO shopify_order_lines (order_id, product_id, title, quantity, total_cents) VALUES (?1, ?2, ?3, 2, 4000)", params![format!("o{n}"), format!("gid://shopify/Product/{n}"), title]).unwrap();
+            conn.execute("INSERT INTO shopify_order_lines (order_id, product_id, title, quantity, total_cents) VALUES (?1, ?2, ?3, 20, 4000)", params![format!("o{n}"), format!("gid://shopify/Product/{n}"), title]).unwrap();
         }
     }
 
@@ -187,7 +222,7 @@ mod tests {
         assert_eq!(first.len(), 1);
         let root = crate::werk::get(&conn, first[0].root_id).unwrap();
         assert_eq!(root.agent_id, "ceo");
-        assert!(root.title.contains("raakt bijna op") && root.title.contains("nog"), "{}", root.title);
+        assert!(root.description.contains("raakt bijna op") && root.description.contains("bijbestellen") && root.description.contains("geen hoger voorraadaantal"), "{}", root.description);
         assert!(check_low_stock(&conn, &p).unwrap().is_empty(), "daglimiet");
         // Ruimere limiet: alleen het andere product, het eerste niet opnieuw (nooit dubbel binnen 7 dagen).
         set_config(&conn, &p, true, 5).unwrap();
@@ -199,6 +234,28 @@ mod tests {
         // Na 7 dagen mag hetzelfde product weer.
         conn.execute("UPDATE event_runs SET started_at = '2020-01-01T00:00:00Z'", []).unwrap();
         assert_eq!(check_low_stock(&conn, &p).unwrap().len(), 2);
+    }
+
+    #[test]
+    fn lange_naam_start_wel_en_een_fout_blokkeert_de_rest_niet() {
+        let (_d, p, conn) = setup();
+        // Een gewone lange naam: de stappentitels worden ingekort, de werkstroom start wel.
+        let long = "Bamboe telefoonhoes voor iPhone 15 Pro Max - Donkergroen - met MagSafe";
+        // Een onmogelijke naam (langer dan een omschrijving mag): kan niet starten.
+        let huge = "x".repeat(2_100);
+        shop_named(&conn, [huge.as_str(), long]);
+        set_config(&conn, &p, true, 5).unwrap();
+        let runs = check_low_stock(&conn, &p).unwrap();
+        assert_eq!(runs.len(), 2, "{runs:?}");
+        let failed = runs.iter().find(|r| r.root_id == 0).expect("één kon niet starten");
+        assert!(failed.error.as_deref().is_some_and(|e| !e.is_empty()));
+        let ok = runs.iter().find(|r| r.root_id > 0).expect("het andere product startte toch");
+        assert_eq!(ok.name, long);
+        // Geen herhaling elke ronde: het mislukte product telt als geprobeerd.
+        assert!(check_low_stock(&conn, &p).unwrap().is_empty());
+        // Uitzetten lukt altijd, ook met een ongeldig aantal.
+        let c = set_config(&conn, &p, false, 0).unwrap();
+        assert_eq!((c.enabled, c.max_per_day), (false, 5));
     }
 
     #[test]

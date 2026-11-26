@@ -501,8 +501,10 @@ export interface EventRun {
   kind: string;
   subject: string;
   name: string;
+  /** 0 = niet gestart (zie error). */
   root_id: number;
   started_at: string;
+  error: string | null;
 }
 
 /** Bedrijfscontext per winkel (B322). `null` = geen gegevens, nooit 0. */

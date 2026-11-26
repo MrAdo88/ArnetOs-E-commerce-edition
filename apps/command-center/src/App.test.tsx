@@ -3694,6 +3694,11 @@ describe("Command Center", () => {
     fireEvent.click(box.getByRole("button", { name: "Aanzetten" }));
     expect(await box.findByText("aan (hooguit 2 per dag)")).toBeTruthy();
     expect(await backend.eventConfig()).toMatchObject({ enabled: true, max_per_day: 2 });
+    // Uitzetten lukt altijd, ook met een ongeldig aantal in het veld.
+    fireEvent.change(box.getByLabelText("Hooguit per dag"), { target: { value: "" } });
+    fireEvent.click(box.getByRole("button", { name: "Uitzetten" }));
+    expect(await box.findByText("uit")).toBeTruthy();
+    expect(await backend.eventConfig()).toMatchObject({ enabled: false, max_per_day: 2 });
   });
 
   it("B322: bedrijfscontext per winkel: geen gegevens is geen 0, doelen uit het geheugen", async () => {

@@ -1873,7 +1873,8 @@ CREATE TABLE IF NOT EXISTS event_runs (
     subject    TEXT NOT NULL,
     name       TEXT NOT NULL,
     root_id    INTEGER NOT NULL,
-    started_at TEXT NOT NULL
+    started_at TEXT NOT NULL,
+    error      TEXT
 );
 CREATE INDEX IF NOT EXISTS event_runs_subject ON event_runs (kind, subject, started_at);
 ";

@@ -6096,7 +6096,7 @@ mod tests {
     /// klaar (wacht op goedkeuring) en de directeur rondt af zonder iets "gedaan" te noemen. Bevindingen gaan via
     /// het teambord; elke agent houdt zijn eigen rechten (Finance kan niets in de winkel wijzigen).
     #[test]
-    fn b323_winkeltaak_met_het_team_volgens_de_werkstroom() {
+    fn b328_winkeltaak_met_het_team_volgens_de_werkstroom() {
         let (_d, p, conn) = setup();
         let now_ts = crate::store::now();
         let today = chrono::Local::now().format("%Y-%m-%d").to_string();
@@ -6176,25 +6176,24 @@ mod tests {
     }
 
     /// B329 (eindtest G "zelfstandig na een gebeurtenis"): de gebruiker zette vooraf "bij lage voorraad het team
-    /// inzetten" aan en een routineregel voor Shopify-voorraad. Een product raakt bijna op: zonder dat iemand iets
-    /// typt start de werkstroom, het team werkt hem af en de voorraadwijziging gaat als routine (automatisch
-    /// goedgekeurd binnen de grenzen), dus er wacht niets op de gebruiker. Een tweede ronde start niets dubbel.
+    /// inzetten" aan. Een product raakt bijna op: zonder dat iemand iets typt start de werkstroom en het team werkt
+    /// hem af. De Shopify-agent verhoogt de voorraad niet zonder echte nieuwe voorraad (dat zou verkopen wat er niet
+    /// is); het aanvulvoorstel gaat naar de gebruiker. Een tweede ronde start niets dubbel.
     #[test]
-    fn b329_lage_voorraad_start_het_team_en_rondt_af_als_routine() {
+    fn b329_lage_voorraad_start_het_team_en_rondt_vanzelf_af() {
         let (_d, p, conn) = setup();
         let now_ts = crate::store::now();
         let today = chrono::Local::now().format("%Y-%m-%d").to_string();
         conn.execute("INSERT INTO shopify_sync (id, shop_name, currency, last_sync) VALUES (1, 'TestShop', 'EUR', ?1)", [&now_ts]).unwrap();
         conn.execute("INSERT INTO shopify_orders (id, name, created_at, day, financial_status, cancelled, total_cents) VALUES ('o1', '#1001', ?1, ?2, 'PAID', 0, 4990)", [&now_ts, &today]).unwrap();
-        conn.execute("INSERT INTO shopify_order_lines (order_id, product_id, title, quantity, total_cents) VALUES ('o1', 'gid://shopify/Product/1', 'Bamboe Hoes', 2, 4990)", []).unwrap();
+        conn.execute("INSERT INTO shopify_order_lines (order_id, product_id, title, quantity, total_cents) VALUES ('o1', 'gid://shopify/Product/1', 'Bamboe Hoes', 20, 49900)", []).unwrap();
         conn.execute("INSERT INTO shopify_products (id, title, status, inventory, tracks_inventory, price_cents) VALUES ('gid://shopify/Product/1', 'Bamboe Hoes', 'ACTIVE', 2, 1, 2495)", []).unwrap();
         conn.execute("INSERT INTO shopify_variants (id, product_id, title, sku, price_cents, inventory, inventory_item_id) VALUES ('gid://shopify/ProductVariant/11', 'gid://shopify/Product/1', 'Default Title', 'HOES-1', 2495, 2, 'gid://shopify/InventoryItem/111')", []).unwrap();
         for a in ["ceo", "growth", "finance"] {
             give(&conn, &p, a, |c| c.autonomy = c.autonomy.max(2));
         }
-        // Vooraf goedgekeurd door de gebruiker: routine voor Shopify-voorraad, en de gebeurtenis aan.
-        crate::bedrijfsacties::tests::grant(&conn, &p, "shopify", 3);
-        crate::bedrijfsacties::tests::enable(&conn, &p, "shopify", crate::bedrijfsacties::VOORRAAD);
+        give(&conn, &p, "shopify", |c| c.autonomy = c.autonomy.max(2));
+        // Vooraf aangezet door de gebruiker.
         crate::gebeurtenissen::set_config(&conn, &p, true, 3).unwrap();
 
         // De gebeurtenis: na nieuwe winkelgegevens (zoals de agent-runtime doet).
@@ -6206,12 +6205,13 @@ mod tests {
         let kids: Vec<WorkItem> = ids.iter().map(|id| get(&conn, *id).unwrap()).collect();
         assert_eq!(kids.len(), 3);
         assert!(kids.iter().any(|k| k.agent_id == "growth" && k.description.contains("Bamboe Hoes (SKU HOES-1) raakt bijna op in Shopify: nog 2")), "{kids:?}");
+        assert!(kids.iter().any(|k| k.agent_id == "shopify" && k.description.contains("Zet nooit een hoger voorraadaantal klaar")), "{kids:?}");
         let goed = |r: &str| json!({"geslaagd": true, "reden": r});
         let run = |answers: Vec<Value>| step(&conn, &p, &Settings { shopify_shop: "testshop".into(), ..ai(answers) }, &Endpoints::default()).unwrap();
         run(vec![
             json!({"actie": "gereedschap", "naam": "winkel.overzicht", "invoer": {}}),
-            json!({"actie": "gereedschap", "naam": "team.bord_schrijven", "invoer": {"naam": "analyse", "tekst": "HOES-1: nog 2. Voorstel: voorraad naar 12."}}),
-            json!({"actie": "klaar", "resultaat": "Analyse: voorraad HOES-1 naar 12", "bewijs": ["winkel.overzicht"]}),
+            json!({"actie": "gereedschap", "naam": "team.bord_schrijven", "invoer": {"naam": "analyse", "tekst": "HOES-1: nog 2, 20 verkocht in 30 dagen. Voorstel: ongeveer 17 bijbestellen."}}),
+            json!({"actie": "klaar", "resultaat": "Analyse: HOES-1 ongeveer 17 bijbestellen", "bewijs": ["winkel.overzicht"]}),
             goed("cijfers en voorstel"),
         ]);
         run(vec![
@@ -6220,22 +6220,21 @@ mod tests {
             goed("akkoord met reden"),
         ]);
         run(vec![
-            json!({"actie": "gereedschap", "naam": "winkel.voorraad", "invoer": {"product": "HOES-1", "aantal": 12}}),
-            json!({"actie": "klaar", "resultaat": "Voorraad HOES-1 2 → 12 als routine doorgezet", "bewijs": ["winkel.voorraad"]}),
-            goed("routine binnen de grenzen"),
+            json!({"actie": "gereedschap", "naam": "team.bord_lezen", "invoer": {}}),
+            json!({"actie": "gereedschap", "naam": "team.bord_schrijven", "invoer": {"naam": "uitvoering", "tekst": "Niets gewijzigd: er is geen nieuwe voorraad binnen. Aanvulvoorstel 17 stuks voor de gebruiker."}}),
+            json!({"actie": "klaar", "resultaat": "Geen winkelwijziging; aanvulvoorstel naar de gebruiker", "bewijs": ["team.bord_lezen", "team.bord_schrijven"]}),
+            goed("met reden niets gewijzigd"),
         ]);
-        run(vec![json!({"actie": "klaar", "resultaat": "Voorraad van de Bamboe Hoes als routine aangevuld in Shopify (2 → 12).", "bewijs": ["deeltaken"]})]);
+        run(vec![json!({"actie": "klaar", "resultaat": "Bamboe Hoes bijna op: bestel ongeveer 17 stuks bij je leverancier. In de winkel is niets gewijzigd.", "bewijs": ["deeltaken"]})]);
         let done = get(&conn, root.id).unwrap();
         assert_eq!(done.state, COMPLETED, "{:?}", steps(&conn, done.id).unwrap());
         for k in &kids {
             assert_eq!(get(&conn, k.id).unwrap().state, COMPLETED, "{}", k.agent_id);
         }
-        // Niets wacht op de gebruiker: de wijziging is binnen de vooraf gegeven grenzen automatisch goedgekeurd.
+        // Afgerond zonder handmatige opdracht; geen verzonnen voorraad en niets dat op de gebruiker wacht.
         assert_eq!(approvals::pending_count(&conn).unwrap(), 0);
-        let routine: i64 = conn.query_row("SELECT COUNT(*) FROM business_ops WHERE action = 'shopify.voorraad' AND routine = 1", [], |r| r.get(0)).unwrap();
-        assert_eq!(routine, 1);
-        let all = approvals::list(&conn, None, 10).unwrap();
-        assert!(all.iter().any(|a| a.status == approvals::AUTOMATISCH), "{all:?}");
+        let ops: i64 = conn.query_row("SELECT COUNT(*) FROM business_ops", [], |r| r.get(0)).unwrap();
+        assert_eq!(ops, 0, "geen voorraad verhoogd zonder echte nieuwe voorraad");
     }
 
     #[test]
