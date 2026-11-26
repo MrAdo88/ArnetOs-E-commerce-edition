@@ -27,6 +27,14 @@ Legenda: ✅ klaar · 🔄 bezig · ⏳ nog niet gestart · ⛔ geblokkeerd
 - Taak voor de founder: in de app "zoek op internet naar racefietsen" typen en daarna "welke site stond als eerste?".
   ARIA kent van de treffers de titel, een stukje tekst en het adres, niet de hele pagina.
 
+## Computertoegang fase 10: getest op Windows en macOS (B311) (26-11)
+
+- De tests van de computertoegang draaien nu ook op een Windows- en een Mac-machine van GitHub, niet alleen op Linux:
+  40 tests (mappen, opdrachten, programma's openen, websites, bedienen, goedkeuringen) slagen op Linux en macOS,
+  35 op Windows (vijf tests kunnen daar niet draaien omdat hun nep-programma alleen op Linux en macOS bestaat).
+- Daarnaast de echte proef: ARNET typt en klikt in Kladblok (Windows) en Teksteditor (macOS) en maakt een beeld van het venster.
+- Niet getest: de hele app door een mens op een eigen Windows-pc of Mac, en niet met een echt AI-model.
+
 ## Computertoegang fase 9: aanvalstest (B310) (26-11)
 
 - Een aparte agent probeerde als aanvaller de regels te omzeilen en vond zes zwakke plekken; alle zes hersteld met
