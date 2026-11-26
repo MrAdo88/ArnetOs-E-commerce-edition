@@ -207,6 +207,10 @@ qwen2.5:7b (anders gestelde vraag: 66). Rapport met logboek per vraag: `reports/
 - Dunky v0.4 en aparte testset versie 2 (B306): meer doorstuurvoorbeelden. Doorsturen nu op beide sets foutloos
   (gewone set 15/15, aparte set 10/10), maar beschrijvingen slechter dan het basismodel (kwaliteit 0,80 tegen 0,89 en
   0,75 tegen 0,85). Gewone set 44 → 70, aparte set 21 → 39 van 40. Niet uitgebracht.
+- Aparte testset versie 3 (B316): 100 taken (25 per soort), door een aparte agent; lekcontrole verscherpt voor korte
+  taken.
+- Basis, v0.3 en v0.4 op set versie 3 (B317): 53, 90 en 91 van 100. v0.3 is bij doorsturen één taak slechter dan het
+  basismodel, v0.4 schrijft zwakkere beschrijvingen. Geen van beide uitgebracht.
 
 ## Universal Agent Workspace: sessies (B263) (23-11)
 

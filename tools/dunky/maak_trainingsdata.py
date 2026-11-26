@@ -449,13 +449,24 @@ def norm(tekst):
     return " ".join(tekst.lower().split())
 
 
+def woorden(tekst):
+    return [w.strip(".,!?:;\"'()") for w in norm(tekst).split()]
+
+
+def een_woord_anders(a, b):
+    """Even veel woorden (minstens 3) en hooguit één anders. Vangt korte taken waar één verwisseld woord (bijv.
+    een productcode) de tekstgelijkenis onder de drempel duwt (B316: "zet DKB.2207 offline")."""
+    wa, wb = woorden(a), woorden(b)
+    return len(wa) == len(wb) >= 3 and sum(x != y for x, y in zip(wa, wb)) <= 1
+
+
 def lijkt_op(vraag, taken):
     """De nummers van de meettaken waar deze vraag (bijna) gelijk aan is."""
     uit = []
     for t in taken:
         m = difflib.SequenceMatcher(None, norm(t["opdracht"]), norm(vraag))
         # quick_ratio is een snelle bovengrens: alleen bij twijfel de echte (trage) vergelijking.
-        if m.quick_ratio() >= BIJNA_GELIJK and m.ratio() >= BIJNA_GELIJK:
+        if (m.quick_ratio() >= BIJNA_GELIJK and m.ratio() >= BIJNA_GELIJK) or een_woord_anders(t["opdracht"], vraag):
             uit.append(t["id"])
     return uit
 
