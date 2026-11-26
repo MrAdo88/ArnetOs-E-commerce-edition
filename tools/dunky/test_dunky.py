@@ -69,6 +69,18 @@ class Trainingsdata(unittest.TestCase):
         belofte["messages"][2]["content"] += " Moeiteloos schoon."
         fouten = maak.controleer_lek({"train": sets["train"] + [belofte], "validatie": sets["validatie"]})
         self.assertTrue(any("belooft iets" in f and "moeiteloos" in f for f in fouten), fouten[:3])
+        # v0.7 (B326): vervoegingen, losse getallen en telwoorden tellen ook; een review vond die gaten in v0.6.
+        self.assertEqual(maak.beloften("hout", "Extra veiliger en duurzame bouw."), ["veilig", "duurza"])
+        self.assertEqual(maak.beloften("200 lampjes, 15 meter", "Met 20 lampjes."), ["20"])
+        self.assertEqual(maak.beloften("set van 4", "Met vier stuks."), [])
+        self.assertEqual(maak.beloften("wol", "Twee keer om je nek, voor het hele gezin."), ["het hele gezin", "twee"])
+        # Elke voorbeeldbeschrijving noemt alle kenmerken (B326), ook verbogen ("geel" als "gele").
+        self.assertEqual(maak.ontbrekende_kenmerken("geel, maat 104, ovaal", "Een gele, ovale jas in maat 104."), [])
+        self.assertEqual(maak.ontbrekende_kenmerken("geel, maat 104, capuchon", "Een gele jas in maat 110."), ["maat 104", "capuchon"])
+        weg = json.loads(json.dumps(next(r for r in sets["train"] if r["soort"] == "beschrijving")))
+        weg["messages"][1]["content"] = weg["messages"][1]["content"].rstrip(".") + ", fluorescerend."
+        fouten = maak.controleer_lek({"train": sets["train"] + [weg], "validatie": sets["validatie"]})
+        self.assertTrue(any("noemt een kenmerk niet (fluorescerend)" in f for f in fouten), fouten[:3])
         # Hetzelfde product in een taak in vrije tekst (B324): de oude controle zag alleen "Product: X.".
         self.assertTrue(maak.zelfde_product("hondenmand", "Kun je een tekst schrijven voor deze hondenmand? 80 cm"))
         self.assertTrue(maak.zelfde_product("puzzel", "legpuzzel 1000 stukjes, schrijf ff een tekst"))
