@@ -74,6 +74,9 @@ pub struct Message {
     pub role: String,
     pub content: String,
     pub created_at: String,
+    /// B322: "opdracht" (bewaarde opdracht en uitkomst, B311) of "gewoon". Alleen voor de kern, niet voor het scherm.
+    #[serde(skip)]
+    pub soort: String,
 }
 
 /// Een specialist die voor dit gesprek werkt (met de echte status van zijn werkstroom).
@@ -186,10 +189,10 @@ fn conversation(conn: &Connection, id: i64) -> Result<Conversation, String> {
 
 fn messages(conn: &Connection, id: i64, include_display_only: bool) -> Result<Vec<Message>, String> {
     let mut stmt = conn
-        .prepare("SELECT id, role, content, created_at FROM conversation_messages WHERE conversation_id = ?1 AND (?2 OR display_only = 0) ORDER BY id")
+        .prepare("SELECT id, role, content, created_at, soort FROM conversation_messages WHERE conversation_id = ?1 AND (?2 OR display_only = 0) ORDER BY id")
         .map_err(err)?;
     let rows = stmt
-        .query_map(params![id, include_display_only], |r| Ok(Message { id: r.get(0)?, role: r.get(1)?, content: r.get(2)?, created_at: r.get(3)? }))
+        .query_map(params![id, include_display_only], |r| Ok(Message { id: r.get(0)?, role: r.get(1)?, content: r.get(2)?, created_at: r.get(3)?, soort: r.get(4)? }))
         .map_err(err)?
         .collect::<Result<_, _>>()
         .map_err(err)?;
@@ -317,8 +320,8 @@ pub fn duplicate(conn: &Connection, paths: &Paths, id: i64) -> Result<Conversati
     .map_err(err)?;
     let new_id = tx.last_insert_rowid();
     tx.execute(
-        "INSERT INTO conversation_messages (conversation_id, role, content, created_at, display_only)
-         SELECT ?1, role, content, created_at, display_only FROM conversation_messages WHERE conversation_id = ?2 ORDER BY id",
+        "INSERT INTO conversation_messages (conversation_id, role, content, created_at, display_only, soort)
+         SELECT ?1, role, content, created_at, display_only, soort FROM conversation_messages WHERE conversation_id = ?2 ORDER BY id",
         params![new_id, id],
     )
     .map_err(err)?;
@@ -377,6 +380,9 @@ pub fn set_model(conn: &Connection, paths: &Paths, settings: &Settings, id: i64,
     conversation(conn, id)
 }
 
+/// B322: soort van een bewaarde opdracht en de uitkomst ervan (kolom `soort`).
+const OPDRACHT: &str = "opdracht";
+
 /// Langste bewaarde uitkomst van een opdracht (tekens); in de geschiedenis voor de AI gaat er hooguit
 /// `HISTORY_CHARS` per bericht mee.
 const ACTION_CHARS: usize = 3_000;
@@ -419,9 +425,9 @@ pub fn record_action(
     };
     let (outcome, _) = crate::injectie::guard(&shorten(outcome, ACTION_CHARS));
     if let Some(c) = command {
-        add_message(&tx, id, "gebruiker", c)?;
+        insert_message_soort(&tx, id, "gebruiker", c, false, OPDRACHT)?;
     }
-    add_message(&tx, id, "assistent", &outcome)?;
+    insert_message_soort(&tx, id, "assistent", &outcome, false, OPDRACHT)?;
     tx.commit().map_err(err)?;
     append_log(paths, agentconfig::USER, "Opdracht in gesprek bewaard", &format!("#{id} {}", shorten(command.unwrap_or("(gevraagd door de AI)"), 80)))?;
     view(conn, id)
@@ -668,10 +674,14 @@ fn add_message(conn: &Connection, conversation_id: i64, role: &str, content: &st
 }
 
 fn insert_message(conn: &Connection, conversation_id: i64, role: &str, content: &str, display_only: bool) -> Result<i64, String> {
+    insert_message_soort(conn, conversation_id, role, content, display_only, "gewoon")
+}
+
+fn insert_message_soort(conn: &Connection, conversation_id: i64, role: &str, content: &str, display_only: bool, soort: &str) -> Result<i64, String> {
     let t = now();
     conn.execute(
-        "INSERT INTO conversation_messages (conversation_id, role, content, created_at, display_only) VALUES (?1, ?2, ?3, ?4, ?5)",
-        params![conversation_id, role, content, t, display_only],
+        "INSERT INTO conversation_messages (conversation_id, role, content, created_at, display_only, soort) VALUES (?1, ?2, ?3, ?4, ?5, ?6)",
+        params![conversation_id, role, content, t, display_only, soort],
     )
     .map_err(err)?;
     let id = conn.last_insert_rowid();
@@ -1863,7 +1873,8 @@ fn respond_inner(
     let model_messages = messages(conn, id, false)?;
     let history = history_turns(&model_messages);
     // B210: zei ARIA net "zeg het als het team dit moet oppakken"? Dan telt een kort "ja" als opdracht.
-    let team_offered = model_messages.iter().rev().find(|m| m.role != "gebruiker").is_some_and(|m| offered_team(&m.content));
+    // B322: opdrachten tussendoor ("toon het weer") tellen niet: het aanbod geldt nog als er alleen opdrachten na kwamen.
+    let team_offered = model_messages.iter().rev().filter(|m| m.soort != OPDRACHT).find(|m| m.role != "gebruiker").is_some_and(|m| offered_team(&m.content));
     // Taal en onderwerpen uit dit bericht plus de vorige berichten van de gebruiker (vervolgvragen).
     let earlier: Vec<String> = model_messages.into_iter().filter(|m| m.role == "gebruiker").map(|m| m.content).collect();
     // Bij twijfel (bijv. "Oké") de vorige taal, anders de gekozen gesprekstaal (B100).
@@ -3398,6 +3409,34 @@ mod tests {
         // Zonder aanbod is "ja" geen opdracht.
         let v = ask(&conn, &p, &s, &e, None, "Yes").unwrap();
         assert!(v.team.is_empty());
+    }
+
+    /// B322: een opdracht tussendoor ("toon het weer") laat het aanbod om het team in te zetten staan; een gewone
+    /// vraag tussendoor niet. De bewaarde opdracht en uitkomst zijn gemarkeerd als soort "opdracht".
+    #[test]
+    fn ja_na_een_opdracht_tussendoor_telt_nog_voor_het_teamaanbod_b322() {
+        let (_d, p, conn) = setup();
+        let plan = json!({"antwoord": "Een plan voor meer verkoop.", "taken": [{"agent": "marketing", "opdracht": "Marketingplan"}]}).to_string();
+        let (s, _) = ai(vec![plan.clone(), plan.clone(), plan.clone(), plan]);
+        let e = Endpoints::default();
+        let v = ask(&conn, &p, &s, &e, None, "Hoe krijg ik meer verkoop?").unwrap();
+        assert!(v.team.is_empty());
+        let id = v.conversation.id;
+        record_action(&conn, &p, ARIA, Some(id), Some("toon het weer"), "Weer in Utrecht vandaag: zonnig, 12 graden.").unwrap();
+        let soorten: Vec<String> = messages(&conn, id, false).unwrap().into_iter().map(|m| m.soort).collect();
+        assert_eq!(soorten, ["gewoon", "gewoon", "opdracht", "opdracht"]);
+        let v = ask(&conn, &p, &s, &e, Some(id), "Ja, doe maar.").unwrap();
+        assert_eq!(v.team.iter().map(|t| t.agent_id.as_str()).collect::<Vec<_>>(), ["marketing"], "{:?}", v.messages);
+        // Een kopie van de sessie houdt de soort.
+        let kopie = duplicate(&conn, &p, id).unwrap();
+        assert_eq!(messages(&conn, kopie.conversation.id, false).unwrap()[2].soort, "opdracht");
+        // Een gewone vraag met antwoord tussendoor: het aanbod is voorbij.
+        let v = ask(&conn, &p, &s, &e, None, "Hoe krijg ik meer verkoop?").unwrap();
+        let id = v.conversation.id;
+        add_message(&conn, id, "gebruiker", "Hoe laat is het?").unwrap();
+        add_message(&conn, id, "assistent", "Dat weet ik niet.").unwrap();
+        let v = ask(&conn, &p, &s, &e, Some(id), "Ja, doe maar.").unwrap();
+        assert!(v.team.is_empty(), "{:?}", v.messages);
     }
 
     #[test]
