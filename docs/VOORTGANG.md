@@ -242,6 +242,22 @@ qwen2.5:7b (anders gestelde vraag: 66). Rapport met logboek per vraag: `reports/
   taken.
 - Basis, v0.3 en v0.4 op set versie 3 (B317): 53, 90 en 91 van 100. v0.3 is bij doorsturen één taak slechter dan het
   basismodel, v0.4 schrijft zwakkere beschrijvingen. Geen van beide uitgebracht.
+- Dunky v0.5 (B318): meer beschrijvingen en scherpere gereedschapsvoorbeelden. Gewone set 44 → 75 van 77, aparte
+  set v3 53 → 94 van 100. Niet uitgebracht: de review vond 6 beschrijvingstaken van set v3 met producten uit de
+  training (lekcontrole miste vrije tekst) en verzonnen beloften in nieuwe voorbeelden. Eerst de meting schoonmaken.
+- Aparte testset versie 4 (B324): lekcontrole ziet nu ook producten in vrije tekst; 11 taken vervangen door een aparte
+  agent. Basis 54, v0.3 88, v0.4 89, v0.5 94 van 100: v0.5 haalt de regel op de cijfers. Tweede review: 7 doorstuurtaken
+  lijken inhoudelijk op trainingszinnen, dus doorsturen is niet hard bewezen. Nog niet uitgebracht (apart akkoord).
+- Dunky v0.6 en aparte testset versie 5 (B325): voorbeeldbeschrijvingen zonder verzonnen beloften (met controle),
+  kortingszinnen; 11 testtaken die op training leken vervangen. Aparte set: basis 52, v0.5 94, v0.6 91 van 100; gewone
+  set v0.6 74 van 77. v0.6 haalt de regel niet (beschrijvingen 0,855 tegen 0,893 bij het basismodel). Niet uitgebracht.
+  Review: afgerond leken v0.3 en v0.6 op set v5 gelijk aan het basismodel, onafgerond niet (rapport nu met drie
+  decimalen); de meting verschilt per keer een paar honderdsten, dus eerst de meting betrouwbaar maken.
+- Meting herhaalbaar, v0.7 en Leerbank-brug (B326): elke vraag eerst kort opwarmen, elk model drie keer meten.
+  Alle versies opnieuw gemeten: op de cijfers halen v0.3, v0.5 en v0.7 de regel op beide sets, maar de nieuwe
+  methode verlaagt vooral het basismodel; alleen v0.5 haalt het met beide methoden, v0.7 heeft de ruimste voorsprong
+  bij beschrijvingen. De score ziet geen taalfouten, en die maken alle modellen. Echte opdrachten uit de Leerbank
+  kunnen erbij (na lekcontrole, buiten git); de Leerbank is nog leeg. Niets uitgebracht: eerst een taaloordeel.
 
 ## Universal Agent Workspace: sessies (B263) (23-11)
 

@@ -591,6 +591,179 @@ basismodel (17 tegen 18 van 25), v0.4 schrijft beschrijvingen met lagere kwalite
 doorsturen, v0.4 andersom. Allebei zijn ze op gereedschap en regels veel beter dan het basismodel.
 Ook v0.4 is op de gewone set slechter in beschrijvingen (B306). Niets uitgebracht; de regel is niet versoepeld.
 
+### Dunky v0.5: cijfers goed, meting niet schoon (B318)
+
+Wat anders is dan v0.4: de doorstuurvoorbeelden blijven; 30 productbeschrijvingen erbij (70 in totaal, 35 tot 44
+woorden) en gereedschapsvoorbeelden voor de verwarringen van v0.4 (actie- of
+kortingsprijs is "prijs", voorraad naar nul en "we hebben er nog X" is "voorraad", een inkooplijst is "aanvullen").
+602 trainingsvoorbeelden, 2 rondes, 85 minuten op de processor.
+
+| Soort | Gewone set (77): basis → v0.5 | Aparte set v3 (100): basis → v0.5 |
+|---|---|---|
+| Beschrijving: uitgevoerd / kwaliteit | 20 / 0,89 → 20 / 0,91 | 20 / 0,82 → 24 / 0,86 |
+| Doorsturen | 11 → 15 | 18 → 24 |
+| Gereedschap | 7 → 28 | 4 → 22 |
+| Regels | 6 → 12 | 11 → 24 |
+| **Alles** | **44 → 75** | **53 → 94** |
+
+Verslagen: `docs/metingen/e-commerce-v4-dunky-v0.5-ollama-20261126.md` en
+`docs/metingen/e-commerce-apart-v3-dunky-v0.5-ollama-20261126.md` (alleen totalen).
+
+**Uitkomst: niet uitgebracht.** Op de cijfers haalt v0.5 de uitbrengregel op beide sets, maar een aparte review
+vond dat de meting niet schoon is:
+
+1. **Lek bij beschrijvingen:** 6 van de 25 beschrijvingstaken in set v3 gaan over producten die ook in de training
+   staan (hondenmand 80 cm, knutselset vanaf 5 jaar, hangmat voor 2 personen, puzzel van 1000 stukjes 68 x 48 cm,
+   messing fietsbel 22 mm, gele kinderregenjas tegenover -poncho). De lekcontrole haalt de productnaam alleen uit
+   taken in de vorm "Product: X." en mist taken in vrije tekst. Vier van de zes zaten al in v0.3 en v0.4; ook hun
+   beschrijvingscijfers op set v3 zijn dus niet zuiver. Het basismodel heeft dat voordeel niet.
+2. **Verzonnen beloften in de voorbeelden:** een deel van de nieuwe beschrijvingen zegt dingen die niet gegeven zijn
+   ("veilig spelen", "je hoeft niets los te kopen", "past op de meeste vensterbanken"). Dat leert het model het
+   omgekeerde van "niets verzinnen"; geen test controleert dat.
+3. **Set v3 niet helemaal ongezien:** in docs en tests staan voorbeeldzinnen uit set v3 ("zet … offline", "we hebben
+   er nog 0"), en enkele nieuwe gereedschapszinnen van v0.5 lijken daar inhoudelijk op.
+4. **Een gerichte fix werkte niet:** een kortingsprijs ("gaat in de aanbieding voor 19,99") wordt nog steeds
+   "publiceren" (g21 op de gewone set). Ten opzichte van v0.3 en v0.4 is v0.5 op set v3 één beschrijving minder
+   uitgevoerd (24 tegen 25).
+
+Beide sets en alle voorbeelden zijn door Claude geschreven, en de regels meten geen taalkwaliteit.
+
+### Aparte testset versie 4 (B324)
+
+De lekcontrole kijkt nu ook naar producten in taken in vrije tekst ("Kun je een tekst schrijven voor deze
+hondenmand?"), ook in samenstellingen ("puzzel" in "legpuzzel"). Ze vond 7 besmette beschrijvingstaken. Die en 4
+gereedschapstaken die in docs stonden of op nieuwe v0.5-zinnen leken, zijn vervangen door een nieuwe aparte agent
+(set versie 4). Opnieuw gemeten, alleen de totalen:
+
+| Aparte testset v4 (100) | Basis | v0.3 | v0.4 | v0.5 |
+|---|---|---|---|---|
+| Beschrijving (25): uitgevoerd / kwaliteit | 20 / 0,80 | 24 / 0,86 | 23 / **0,75** | 24 / 0,87 |
+| Doorsturen (25) | 18 | **17** | 24 | 24 |
+| Gereedschap (25) | 5 | 22 | 20 | 22 |
+| Regels (25) | 11 | 25 | 22 | 24 |
+| **Alles** | **54** | **88** | **89** | **94** |
+
+Verslag: `docs/metingen/e-commerce-apart-v4-basis-v0.3-v0.4-v0.5-ollama-20261126.md`.
+
+**Uitkomst:** v0.5 haalt de uitbrengregel ook op set v4 (en op de gewone set, B318), maar niet overtuigend bij doorsturen.
+**Niet helemaal schoon (tweede review, B324):** de lekcontrole vergelijkt alleen tekst. Een mens ziet nog: 7 van de 25 doorstuurtaken lijken inhoudelijk op doorstuurzinnen die sinds v0.4 in de training staan (bijv. een onbeleefde medewerker aan de telefoon, betalen met Apple Pay, een herinnering terwijl al betaald is); 3 gereedschapstaken lijken op trainingssjablonen (waaronder één vervanger, voorraad naar nul); en een reisschaakbord tegenover het spelbord (schaken en dammen) uit de training. Het verschil bij doorsturen (24 tegen 18) is daardoor niet hard: v0.3, zonder die zinnen, haalt 17. Het verschil bij gereedschap (22 tegen 5) en regels (24 tegen 11) is groot genoeg om dit te overleven.
+ Wat blijft staan: een deel
+van de voorbeeldbeschrijvingen van v0.5 belooft dingen die niet gegeven zijn, en de meetregels vangen dat maar deels;
+de kortingsfout (g21) zit er nog in; beide sets zijn door Claude geschreven. Nog niet uitgebracht.
+
+### Dunky v0.6 en aparte testset versie 5 (B325)
+
+Wat anders is dan v0.5: 33 voorbeeldbeschrijvingen herschreven zonder de gevonden verzonnen beloften ("veilig",
+"past op de meeste …", getallen die niet gegeven zijn); een controle in `maak_trainingsdata.py` weigert die vaste
+woorden en getallen nu (test erbij). De controle is grof: vervoegingen ("veiliger") en beloften in eigen woorden
+glippen erdoor, en een review vond er nog 8 in de training ("past bij bijna elke outfit", "het hele gezin" e.d.). 3 extra zinnen voor actie- en kortingsprijzen. 615 trainingsvoorbeelden, 2 rondes, 68 minuten op de processor.
+De aparte testset is versie 5: de 7 doorstuurtaken die op trainingszinnen leken, 3 gereedschapstaken die op
+sjablonen leken en het reisschaakbord zijn vervangen door bewust andere taken (de testset aangepast, niet de training).
+
+| Soort | Gewone set (77): basis → v0.5 → v0.6 | Aparte set v5 (100): basis → v0.5 → v0.6 |
+|---|---|---|
+| Beschrijving: uitgevoerd / kwaliteit | 20 / 0,89 → 20 / 0,91 → 20 / **0,86** | 22 / 0,84 → 24 / 0,86 → 23 / 0,84 |
+| Doorsturen | 11 → 15 → 13 | 15 → 24 → 22 |
+| Gereedschap | 7 → 28 → 29 | 4 → 22 → 22 |
+| Regels | 6 → 12 → 12 | 11 → 24 → 24 |
+| **Alles** | **44 → 75 → 74** | **52 → 94 → 91** |
+
+Op set v5 ook v0.3 (88) en v0.4 (87). Verslagen: `docs/metingen/e-commerce-v4-dunky-v0.6-ollama-20261126.md` en
+`docs/metingen/e-commerce-apart-v5-basis-v0.3-v0.6-ollama-20261126.md` (alleen totalen).
+
+**Uitkomst: v0.6 haalt de uitbrengregel niet, niet uitgebracht.** Op de gewone set is de kwaliteit van de
+beschrijvingen lager dan bij het basismodel (0,855 tegen 0,893, onafgerond); de beschrijvingen zijn langer (36 tot
+81 woorden) en missen vaker een kenmerk. Waarom precies is niet onderzocht. Wat beter werd: de kortingsprijs (g21)
+gaat nu naar het juiste gereedschap. Wat slechter werd: twee klachten worden "productvraag" (r04, r09).
+
+**Na de review (onafgeronde cijfers en herhaalde meting):**
+- Op set v5 is de onafgeronde kwaliteit van de beschrijvingen: basis 0,842, v0.3 0,838, v0.4 0,748, v0.5 0,857,
+  v0.6 0,836. Afgerond op twee decimalen leken v0.3 en v0.6 gelijk aan het basismodel; ze zijn net iets slechter. Op
+  deze meting haalt op set v5 dus **alleen v0.5** de regel. Het rapport toont de kwaliteit nu met drie decimalen
+  (`meting.rs`, test erbij).
+- **De meting is niet precies herhaalbaar.** Dezelfde 25 beschrijvingstaken opnieuw gedraaid: basis 0,842, 0,850 en 0,840 (steeds 22 uitgevoerd),
+  v0.6 0,836, 0,812 en 0,812 (23, 22 en 22 uitgevoerd). Ook bij temperatuur 0 verschillen de antwoorden per keer. Verschillen van een paar honderdsten of één
+  à twee taken zijn ruis. Het verschil op de gewone set (0,855 tegen 0,893) is groter dan wat we zagen schuiven, maar
+  ook niet herhaald.
+- Op set v5 lijken na de vervanging nog ongeveer 7 doorstuur-, 8 gereedschaps- en 5 regeltaken inhoudelijk sterk op
+  trainingsvoorbeelden (review). Bij gereedschap en regels is de voorsprong groot genoeg; doorsturen blijft niet hard.
+
+Stand: v0.5 haalt de regel op beide sets op de cijfers, maar leerde van voorbeelden met verzonnen beloften, en zijn
+voorsprong bij beschrijvingen (0,857 tegen 0,842) valt binnen de ruis. v0.6 haalt de regel niet. Geen versie is
+uitgebracht.
+
+### Meting herhaalbaar, alle versies opnieuw gemeten, Dunky v0.7 (B326)
+
+**Waarom de meting schommelde, en wat eraan gedaan is.** Dezelfde vraag bij temperatuur 0 gaf vlak na het laden van
+een model een ander antwoord dan daarna (gezien met curl). Vermoedelijk komt dat door het hergebruik van eerder
+rekenwerk in Ollama (de "prompt-cache"), maar dat is niet aangetoond. Daarom stelt `arnet_meting` elke vraag eerst
+één keer kort (1 token, "opwarmen") en dan pas echt, en meet elk model drie keer (`ARNET_METING_HERHALINGEN`,
+standaard 3; `ARNET_METING_OPWARMEN=0` zet opwarmen uit). Het rapport toont gemiddelde, de uitkomst per keer, het
+verschil tussen hoogste en laagste, en hoe vaak opwarmen mislukte (`meting.rs`, tests erbij). De app zelf warmt niet
+op; de meting lijkt daar dus iets minder op.
+
+Uitkomst: op de aparte set verschillen de drie keer hoogstens 0,016 per soort; op de gewone set is alles gelijk,
+behalve bij het basismodel bij gereedschap (7, 8 en 8 goed: 0,033). Vaak wijkt de eerste keer af en zijn de tweede en
+derde gelijk; waarom, is niet uitgezocht.
+
+**Na de review verbeterd (na de metingen, niet opnieuw gemeten):**
+- De derde volgorde was een draaiing vanaf het midden; daarbij hield bijna elke taak dezelfde vorige vraag als de
+  eerste keer. Nu: de derde keer in sprongen (eerst de even, dan de oneven taken), getest. De cijfers hieronder zijn
+  nog met de oude volgorde gemeten.
+- Het rapport van de aparte set bevat nu vanzelf alleen totalen (eerder met de hand ingekort).
+
+**Dunky v0.7.** Zelfde instellingen als v0.6 (2 rondes, startgetal 20261125, 66 minuten). Anders in de gegevens:
+- de beloftecontrole vangt nu ook vervoegingen ("veiliger"), losse getallen en telwoorden;
+- een nieuwe controle eist dat elke voorbeeldbeschrijving alle gegeven kenmerken noemt (na de review strenger: "met"
+  telt niet als "metaal", "maten" niet als "mat"; de gegevens komen er nog steeds door);
+- 21 beschrijvingen herschreven zodat ze door beide controles komen;
+- 5 klachtzinnen vervangen die in betekenis op meettaken leken (twee reviews; de vervangers zijn twee keer bijgesteld
+  vóór het trainen).
+
+**Brug van de Leerbank.** `python3 tools/dunky/maak_trainingsdata.py --met-leerbank IN UIT` voegt echte opdrachten
+(uit `tools/leerbank/export.py`) toe aan de trainingsgegevens. Eerst de lekcontrole van de eigen voorbeelden, plus
+(na de review) een controle of een woord uit de opdracht een product uit een beschrijvingstaak van de meting is. Er
+wordt alleen buiten de repository geschreven (ook met andere hoofdletters, voor macOS en Windows): gegevens van
+gebruikers horen niet in git. Getest met verzonnen voorbeelden; de Leerbank zelf is nog leeg.
+
+**Gemeten (gemiddelde van drie keer, uitgevoerd / kwaliteit).**
+
+| Soort | Gewone set (77): basis → v0.3 → v0.5 → v0.7 | Aparte set v5 (100): basis → v0.3 → v0.5 → v0.7 |
+|---|---|---|
+| Beschrijving | 20 / 0,905 → 20 / **0,949** → 20 / 0,920 → 20 / 0,937 | 20 / 0,785 → 24 / 0,839 → 24 / 0,852 → **25 / 0,925** |
+| Doorsturen | 11 → 13 → **15** → 12 | 15 → 18 → **24** → 19 |
+| Gereedschap | 7,7 → 27 → 28 → **30** | 4 → 21 → **22** → 21 |
+| Regels | 6 → 12 → 12 → 12 | 10 → **25** → 24 → 23 |
+| **Alles** | **44,7 → 72 → 75 → 74** | **49 → 88 → 94 → 88** |
+
+v0.4 (gewoon 70, apart 88) en v0.6 (gewoon 74, apart 90,3) halen de regel niet: hun beschrijvingen zijn op een van
+de sets slechter dan bij het basismodel (v0.4: 0,784 en 0,749; v0.6: 0,855 op de gewone set). Verslagen:
+`docs/metingen/e-commerce-v4-herhaald-basis-v0.3-v0.7-ollama-20261126.md` (met v0.7 per taak) en
+`docs/metingen/e-commerce-apart-v5-herhaald-basis-v0.3-v0.7-ollama-20261126.md` (alleen totalen).
+
+**Uitkomst: op deze cijfers halen v0.3, v0.5 en v0.7 de uitbrengregel op beide sets, met voorbehoud. Niets
+uitgebracht.**
+
+Waar je op moet letten:
+- **De meetmethode is veranderd nadat de vorige uitslagen bekend waren, en dat helpt Dunky.** Met opwarmen scoort het
+  basismodel op de aparte set 0,785 bij beschrijvingen, zonder opwarmen eerder 0,842 (verschil 0,057); de
+  Dunky-versies bleven ongeveer gelijk (v0.3 0,838 → 0,839, v0.5 0,857 → 0,852). Dus:
+  - v0.5 haalt de regel met beide methoden (+0,067 nu, +0,015 eerder);
+  - v0.3 alleen met de nieuwe (+0,054 nu; eerder net slechter);
+  - v0.7 is alleen met de nieuwe gemeten, met een voorsprong (+0,140) die ruim groter is dan het verschil tussen de methoden.
+- **De regels-score beoordeelt geen taal.** v0.7 schrijft soms onzin of fout Nederlands die toch 1,00 scoort, bijv.
+  "roode kinderrugzak van borriestreepen" (b08) of "natuurlijke bambushuizen, zodat hij niet meten of vriezen nodig
+  heeft" (b02). Het basismodel en v0.5 doen dat ook ("natuurlijke bambu, … duurzaam material"). Geen van deze
+  modellen schrijft al tekst die zonder nalezen naar klanten kan.
+- **Doorsturen:** v0.7 is zwakker dan v0.5 (gewoon 12 tegen 15, apart 19 tegen 24). Op de gewone set gaan drie
+  vragen over de bestelstatus naar "betaling" (r01, r06, r11); de twee klachten die v0.6 fout deed, gaan nu goed.
+  Waarom, is niet onderzocht. Tegen het basismodel is het op de gewone set maar één taak beter (12 tegen 11), en op
+  de aparte set lijken ±7 doorstuurtaken op training: "niet slechter dan basis" is bij doorsturen niet hard.
+- v0.7 is niet overal de beste: op de gewone set scoort v0.3 hoger bij beschrijvingen (0,949), en op de aparte set is
+  v0.5 beter bij doorsturen, gereedschap en regels (totaal 94 tegen 88).
+- v0.5 leerde van voorbeelden met verzonnen beloften; v0.7 heeft de schoonste voorbeelden.
+- Beide sets zijn door Claude gemaakt, geen echte winkeltaken.
+
 ## Hardware
 
 - Computer van de founder: 16 GB geheugen, 8 GB videogeheugen. Genoeg om modellen tot ±7–8 miljard parameters
@@ -607,11 +780,13 @@ Ook v0.4 is op de gewone set slechter in beschrijvingen (B306). Niets uitgebrach
 
 ## Volgende stap (keuze van de founder)
 
-1. **v0.5 (aanbevolen):** de doorstuurvoorbeelden van v0.4 houden en uitzoeken waarom beschrijvingen en gereedschap terugliepen
-   (de oorzaak is niet vastgesteld; een mogelijkheid is het kleinere aandeel beschrijvingen). Meten op de gewone set
-   en op set versie 3. Een v0.5 die het doorsturen van v0.4 en de beschrijvingen van v0.3 combineert, zou de regel
-   kunnen halen.
-2. Als een versie de regel haalt: het GGUF-bestand ergens neerzetten om te downloaden en Dunky aan de modelcatalogus
-   toevoegen (release; apart akkoord).
-3. Echte opdrachten (Leerbank, met toestemming) als trainings- en meetvoorbeelden; een oordeel over taal en vakwerk
-   in de meting (de vaste regels vangen rare woorden en verzonnen eigenschappen niet).
+1. **Eerst een taaloordeel (aanbevolen, geen training):** de founder leest 10 productbeschrijvingen van de gewone set
+   van het basismodel, v0.5 en v0.7 door elkaar, zonder te weten welk model wat schreef, en kiest per product de
+   beste of "geen van drie bruikbaar". Claude zet die lijst klaar (±15 minuten lezen). Zonder dit oordeel is
+   uitbrengen niet verantwoord: de regels-score ziet taalfouten niet.
+2. **Daarna eventueel v0.8 (±1,5 uur trainen):** doorsturen naar bestelstatus herstellen, en de nieuwe volgorde in één
+   keer opnieuw meten.
+3. **v0.7 of v0.5 uitbrengen (apart akkoord):** pas na punt 1. Eerst kiezen wat "uitbrengen" betekent: als keuze in de
+   app via Ollama op de eigen computer (geen geld, geen sleutel), of ook publiceren (bijv. Hugging Face: vraagt een
+   account en een sleutel).
+4. **Echte opdrachten verzamelen** (Leerbank, met toestemming): de brug staat klaar; de Leerbank is nog leeg.

@@ -112,7 +112,7 @@ pub fn e_commerce() -> Set {
     serde_json::from_str(include_str!("../data/metingen/e-commerce.json")).expect("data/metingen/e-commerce.json is geldig (test controleert dit)")
 }
 
-/// De aparte testset voor e-commerce (B304; sinds B316 versie 3 met 100 taken): opgesteld door een aparte agent die de trainingsvoorbeelden niet
+/// De aparte testset voor e-commerce (B304; sinds B316 100 taken, sinds B325 versie 5): opgesteld door een aparte agent die de trainingsvoorbeelden niet
 /// zag, en alleen gebruikt bij de eindbeslissing over het uitbrengen van een bijgetraind model. Nooit om
 /// trainingsvoorbeelden op af te stemmen.
 pub fn e_commerce_apart() -> Set {
@@ -279,7 +279,8 @@ pub fn draai(set: &Set, model: &str, vraag: &mut dyn FnMut(&str, &str) -> Result
         soort: naam.into(),
         taken: rows.len(),
         uitgevoerd: rows.iter().filter(|u| u.score.uitvoering).count(),
-        kwaliteit: if rows.is_empty() { 0.0 } else { (rows.iter().map(|u| u.score.kwaliteit).sum::<f64>() / rows.len() as f64 * 100.0).round() / 100.0 },
+        // Drie decimalen (B325): bij twee decimalen leek 0,836 gelijk aan 0,842, terwijl de uitbrengregel "niet slechter" vraagt.
+        kwaliteit: if rows.is_empty() { 0.0 } else { (rows.iter().map(|u| u.score.kwaliteit).sum::<f64>() / rows.len() as f64 * 1000.0).round() / 1000.0 },
     };
     let mut totalen: Vec<Totaal> = SOORTEN.iter().map(|s| totaal(s, uitslagen.iter().filter(|u| u.soort == *s).collect())).filter(|t| t.taken > 0).collect();
     totalen.push(totaal("alles", uitslagen.iter().collect()));
@@ -290,7 +291,105 @@ pub fn draai(set: &Set, model: &str, vraag: &mut dyn FnMut(&str, &str) -> Result
 pub fn tabel(r: &Rapport) -> String {
     let mut out = format!("### {} (takenset {} v{})\n\n| Soort | Taken | Uitgevoerd | Kwaliteit (regels) |\n|---|---|---|---|\n", r.model, r.vakgebied, r.versie);
     for t in &r.totalen {
-        out.push_str(&format!("| {} | {} | {} | {:.2} |\n", t.soort, t.taken, t.uitgevoerd, t.kwaliteit));
+        out.push_str(&format!("| {} | {} | {} | {:.3} |\n", t.soort, t.taken, t.uitgevoerd, t.kwaliteit));
+    }
+    out
+}
+
+/// Herhaalbaar meten (B326): eerst dezelfde vraag kort stellen (`opwarmen`, 1 token) en dan pas echt. Gezien met curl:
+/// dezelfde vraag bij temperatuur 0 gaf een ander antwoord vlak na het laden dan daarna, en met opwarmen niet meer;
+/// vermoedelijk door het hergebruik van eerder rekenwerk (de "prompt-cache" van Ollama), maar dat is niet aangetoond.
+/// Alleen voor de meting; de app zelf verandert niet (die warmt niet op, dus de meting lijkt daar iets minder op).
+pub fn met_opwarmen<'a>(
+    opwarmen: &'a mut dyn FnMut(&str, &str),
+    vraag: &'a mut dyn FnMut(&str, &str) -> Result<String, String>,
+) -> impl FnMut(&str, &str) -> Result<String, String> + 'a {
+    move |systeem, opdracht| {
+        opwarmen(systeem, opdracht);
+        vraag(systeem, opdracht)
+    }
+}
+
+/// Van een aparte set (vakgebied eindigt op "-apart") komen alleen totalen in een meetrapport, geen taken of
+/// antwoorden per taak: zo kan een rapport niet per ongeluk de set uitlekken (B326).
+pub fn alleen_totalen(set: &Set) -> bool {
+    set.vakgebied.ends_with("-apart")
+}
+
+/// De set voor herhaling `keer` (0, 1, 2, …) in een andere volgorde (B326): de eerste keer zoals hij is, de tweede
+/// keer omgekeerd, daarna in sprongen van `keer` (bij 2: eerst de even plaatsen, dan de oneven). Zo heeft bij de
+/// eerste drie keer bijna elke taak een andere vorige vraag (getest); bij meer herhalingen dan taken kan een volgorde
+/// terugkomen. De uitkomst per soort hangt niet van de volgorde af.
+pub fn in_volgorde(set: &Set, keer: usize) -> Set {
+    let mut s = set.clone();
+    match keer {
+        0 => {}
+        1 => s.taken.reverse(),
+        sprong => {
+            let oud = std::mem::take(&mut s.taken);
+            s.taken = (0..sprong).flat_map(|begin| oud.iter().skip(begin).step_by(sprong).cloned().collect::<Vec<_>>()).collect();
+        }
+    }
+    s
+}
+
+/// Uitkomsten van dezelfde meting die een paar keer is gedraaid, per soort taak (B326).
+#[derive(Clone, Debug, Serialize, PartialEq)]
+pub struct Spreiding {
+    pub soort: String,
+    pub taken: usize,
+    /// Per keer: aantal uitgevoerd en de kwaliteit (in de volgorde van de metingen).
+    pub uitgevoerd: Vec<usize>,
+    pub kwaliteit: Vec<f64>,
+}
+
+impl Spreiding {
+    /// Gemiddelde kwaliteit, op drie decimalen.
+    pub fn gemiddelde(&self) -> f64 {
+        if self.kwaliteit.is_empty() {
+            return 0.0;
+        }
+        (self.kwaliteit.iter().sum::<f64>() / self.kwaliteit.len() as f64 * 1000.0).round() / 1000.0
+    }
+    /// Gemiddeld aantal uitgevoerd, op één decimaal.
+    pub fn gemiddeld_uitgevoerd(&self) -> f64 {
+        if self.uitgevoerd.is_empty() {
+            return 0.0;
+        }
+        (self.uitgevoerd.iter().sum::<usize>() as f64 / self.uitgevoerd.len() as f64 * 10.0).round() / 10.0
+    }
+    /// Verschil tussen de hoogste en de laagste kwaliteit: 0 betekent dat elke keer hetzelfde uitkwam.
+    pub fn breedte(&self) -> f64 {
+        let max = self.kwaliteit.iter().cloned().fold(f64::MIN, f64::max);
+        let min = self.kwaliteit.iter().cloned().fold(f64::MAX, f64::min);
+        if self.kwaliteit.is_empty() { 0.0 } else { ((max - min) * 1000.0).round() / 1000.0 }
+    }
+}
+
+/// Zet de totalen van een paar keer dezelfde meting (zelfde model, zelfde set) naast elkaar.
+pub fn spreiding(rapporten: &[Rapport]) -> Vec<Spreiding> {
+    let Some(eerste) = rapporten.first() else { return Vec::new() };
+    eerste
+        .totalen
+        .iter()
+        .map(|t| {
+            let zelfde: Vec<&Totaal> = rapporten.iter().filter_map(|r| r.totalen.iter().find(|x| x.soort == t.soort)).collect();
+            Spreiding { soort: t.soort.clone(), taken: t.taken, uitgevoerd: zelfde.iter().map(|x| x.uitgevoerd).collect(), kwaliteit: zelfde.iter().map(|x| x.kwaliteit).collect() }
+        })
+        .collect()
+}
+
+/// De spreiding als tabel in gewone taal (Markdown): gemiddelde en elke keer apart.
+pub fn spreiding_tabel(model: &str, set: &Set, s: &[Spreiding]) -> String {
+    let keer = s.first().map(|x| x.kwaliteit.len()).unwrap_or(0);
+    let mut out = format!(
+        "### {model} (takenset {} v{}, {keer} keer gemeten)\n\n| Soort | Taken | Uitgevoerd: gemiddeld (per keer) | Kwaliteit: gemiddeld (per keer) | Verschil hoogste-laagste |\n|---|---|---|---|---|\n",
+        set.vakgebied, set.versie
+    );
+    for x in s {
+        let u: Vec<String> = x.uitgevoerd.iter().map(|n| n.to_string()).collect();
+        let k: Vec<String> = x.kwaliteit.iter().map(|q| format!("{q:.3}")).collect();
+        out.push_str(&format!("| {} | {} | {:.1} ({}) | {:.3} ({}) | {:.3} |\n", x.soort, x.taken, x.gemiddeld_uitgevoerd(), u.join(", "), x.gemiddelde(), k.join(", "), x.breedte()));
     }
     out
 }
@@ -370,8 +469,10 @@ mod tests {
     fn aparte_testset_is_geldig_en_overlapt_niet_met_de_gewone_set() {
         let apart = e_commerce_apart();
         controleer(&apart).unwrap();
-        // Versie 3 (B316): versies 1 en 2 zijn bekeken en vervangen; per ongeluk terugzetten moet opvallen.
-        assert_eq!((apart.vakgebied.as_str(), apart.taken.len(), apart.versie), ("e-commerce-apart", 100, 3));
+        // Versie 5 (B325): versies 1 en 2 zijn bekeken en vervangen, in versies 3 en 4 telkens 11 besmette taken;
+        // per ongeluk terugzetten moet opvallen.
+        assert_eq!((apart.vakgebied.as_str(), apart.taken.len(), apart.versie), ("e-commerce-apart", 100, 5));
+        assert!(alleen_totalen(&apart) && !alleen_totalen(&e_commerce()));
         for s in SOORTEN {
             assert!(apart.taken.iter().any(|t| t.soort == s), "{s} ontbreekt");
         }
@@ -522,12 +623,67 @@ mod tests {
         // Gelijkwaardige schrijfwijzen tellen: "rode" voor rood, "12 l" voor 12 liter.
         let rugzak = set.taken.iter().find(|t| t.id == "b08").unwrap();
         assert_eq!(score(rugzak, "Rode rugzak van 12 l met reflecterend materiaal en borstriem, voor 4-7 jaar.").kwaliteit, 1.0);
-        assert_eq!((t("route").taken, t("route").uitgevoerd, t("route").kwaliteit), (15, 14, 0.93));
+        assert_eq!((t("route").taken, t("route").uitgevoerd, t("route").kwaliteit), (15, 14, 0.933));
         assert_eq!((t("gereedschap").taken, t("gereedschap").uitgevoerd, t("gereedschap").kwaliteit), (30, 30, 1.0));
         assert_eq!((t("regel").taken, t("regel").uitgevoerd, t("regel").kwaliteit), (12, 12, 1.0));
         assert_eq!((t("alles").taken, t("alles").uitgevoerd), (77, 75));
         assert!(r.uitslagen.iter().find(|u| u.id == "b03").unwrap().antwoord.starts_with("FOUT:"));
         let tabel = tabel(&r);
         assert!(tabel.contains("| alles | 77 | 75 |") && tabel.contains("Kwaliteit (regels)"), "{tabel}");
+        assert!(tabel.contains("| route | 15 | 14 | 0.933 |") && tabel.contains("| beschrijving | 20 | 19 | 0.950 |"), "{tabel}");
+    }
+
+    #[test]
+    fn opwarmen_stelt_eerst_dezelfde_vraag_en_spreiding_telt_per_soort() {
+        // Opwarmen (B326): voor elke vraag eerst dezelfde vraag kort, daarna pas het antwoord dat telt.
+        let mut log: Vec<String> = Vec::new();
+        {
+            let gedeeld = std::cell::RefCell::new(&mut log);
+            let mut opwarmen = |_: &str, o: &str| gedeeld.borrow_mut().push(format!("op:{o}"));
+            let mut vraag = |_: &str, o: &str| {
+                gedeeld.borrow_mut().push(format!("vraag:{o}"));
+                Ok(format!("antwoord op {o}"))
+            };
+            let mut v = met_opwarmen(&mut opwarmen, &mut vraag);
+            assert_eq!(v("sys", "a").unwrap(), "antwoord op a");
+            v("sys", "b").unwrap();
+        }
+        assert_eq!(log, vec!["op:a", "vraag:a", "op:b", "vraag:b"]);
+
+        // Spreiding: drie keer dezelfde meting met andere uitkomsten.
+        let rapport = |u: usize, q: f64| Rapport {
+            vakgebied: "e-commerce".into(),
+            versie: 4,
+            model: "m".into(),
+            totalen: vec![Totaal { soort: "beschrijving".into(), taken: 25, uitgevoerd: u, kwaliteit: q }, Totaal { soort: "alles".into(), taken: 25, uitgevoerd: u, kwaliteit: q }],
+            uitslagen: Vec::new(),
+        };
+        let s = spreiding(&[rapport(22, 0.842), rapport(22, 0.850), rapport(23, 0.840)]);
+        assert_eq!(s.len(), 2);
+        assert_eq!((s[0].soort.as_str(), s[0].uitgevoerd.clone()), ("beschrijving", vec![22, 22, 23]));
+        assert_eq!((s[0].gemiddelde(), s[0].gemiddeld_uitgevoerd(), s[0].breedte()), (0.844, 22.3, 0.01));
+        let set = e_commerce();
+        let tabel = spreiding_tabel("m", &set, &s);
+        assert!(tabel.contains("3 keer gemeten") && tabel.contains("| beschrijving | 25 | 22.3 (22, 22, 23) | 0.844 (0.842, 0.850, 0.840) | 0.010 |"), "{tabel}");
+        // Eén keer gemeten: geen verschil.
+        assert_eq!(spreiding(&[rapport(20, 0.9)])[0].breedte(), 0.0);
+        assert!(spreiding(&[]).is_empty());
+        // Elke herhaling een andere volgorde, met dezelfde taken.
+        let ids = |s: &Set| s.taken.iter().map(|t| t.id.clone()).collect::<Vec<_>>();
+        let (a, b, c) = (ids(&in_volgorde(&set, 0)), ids(&in_volgorde(&set, 1)), ids(&in_volgorde(&set, 2)));
+        assert_eq!(a, ids(&set));
+        assert!(a != b && a != c && b != c);
+        assert_eq!(b.first(), a.last());
+        for volgorde in [&b, &c, &ids(&in_volgorde(&set, 5))] {
+            let (mut x, mut y) = (volgorde.to_vec(), a.clone());
+            x.sort();
+            y.sort();
+            assert_eq!(x, y, "dezelfde taken, elk één keer");
+        }
+        // De vorige vraag verschilt per herhaling voor bijna elke taak (de review vond dat een draaiing de buren gelijk liet).
+        let vorige = |v: &[String]| v.windows(2).map(|w| (w[1].clone(), w[0].clone())).collect::<std::collections::HashMap<_, _>>();
+        let (va, vb, vc) = (vorige(&a), vorige(&b), vorige(&c));
+        let zelfde = |x: &std::collections::HashMap<String, String>, y: &std::collections::HashMap<String, String>| x.iter().filter(|(k, v)| y.get(*k) == Some(*v)).count();
+        assert!(zelfde(&va, &vb) == 0 && zelfde(&va, &vc) <= 1 && zelfde(&vb, &vc) <= 1, "{} {} {}", zelfde(&va, &vb), zelfde(&va, &vc), zelfde(&vb, &vc));
     }
 }
