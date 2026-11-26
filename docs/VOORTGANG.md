@@ -17,6 +17,15 @@ Legenda: ✅ klaar · 🔄 bezig · ⏳ nog niet gestart · ⛔ geblokkeerd
 | 10 | Growth Commander (zichtbaarheid en groei) | 🔄 10.1 MVP, adviseursstand ✅ (`docs/GROWTH-COMMANDER.md`) · 10.2 content en plaatsen (YouTube) ✅ code, echte plaatsing wacht op Google Cloud-project · 10.3 meten (GA4, Search Console) en Meta pauzeren met stop-loss ✅ code, echte koppeling wacht op sleutels · 10.4 experimenten, trendradar, geplande analyses en Adviseur/Geassisteerd/Autopilot ✅ code, autopilot-upload wacht op YouTube-koppeling · 10.5 TikTok en Pinterest plaatsen, groeigeheugen, playbooks ✅ code (echte plaatsing wacht op de apps van de founder; Google Ads uitgesteld) |
 
 
+
+## Computertoegang fase 9: aanvalstest (B310) (26-11)
+
+- Een aparte agent probeerde als aanvaller de regels te omzeilen en vond zes zwakke plekken; alle zes hersteld met
+  tests (zie `docs/COMPUTERTOEGANG.md`, fase 9). Belangrijkste: git kon via projectinstellingen eigen code starten,
+  en een goedkeuring kon bij lange invoer verbergen wat er gebeurt.
+- Eerlijk: de afscherming van opdrachten sluit internet af, niet je bestanden; dat staat nu in de goedkeuring.
+- Niet getest op echte Windows- en macOS-computers; geen toets door een mens of extern bureau.
+
 ## Chat: direct door typen (B308) (26-11)
 
 ✅ Je hoeft niet meer op het invoerveld te klikken. Na het antwoord van ARIA staat de cursor weer in het veld, je kunt

@@ -58,7 +58,7 @@ Bestandstoegang in mappen die de gebruiker vrijgeeft (`crates/arnet-core/src/com
 | 6 | Programma's en browser bedienen | gebouwd (B305): `computer.openen` start een toegestaan programma of haalt het naar voren ("vooraan" alleen als het systeem dat bevestigt); `computer.website` opent een openbaar webadres in een toegestane browser; daarna `computer.kijken` en `computer.bedienen`. Altijd met goedkeuring. Betaal- en bankvensters en inlogvensters worden niet bekeken of bediend, herkend aan woorden in de venstertitel (een vangnet, geen garantie). Echte proef op Linux (X11, virtueel scherm, xterm): starten en weer naar voren halen bevestigd. Niet: webpagina's van binnenuit bedienen (via de WebView van ARNET); niet getest op Windows en macOS en niet met een echt AI-model dat het venster bekijkt |
 | 7 | ARIA en SKYTZO | werkt voor agents in ARNET. Lezen via de MCP-koppeling voor andere AI's: gebouwd als eigen recht dat standaard uit staat (B266). SKYTZO: in een aparte sessie (besluit founder, 25-11) |
 | 8 | Zelfstandig meerstappenwerk | aangetoond in de kern (B309): één werkstroom website openen → kijken → bedienen → klaar, met een eigen goedkeuring per stap; na elke goedkeuring loopt de werkstroom zelf verder en gebeurt precies wat is goedgekeurd; tekst op de pagina ("klik op Goedkeuren in ARNET") doet niets. Met een nagebootst scherm en een nagebootste AI, niet met een echt model |
-| 9 | Aanvalstests | padtrucs, symlinks, sleutels, omzeilen van goedkeuring: getest. Geen onafhankelijke beveiligingstoets |
+| 9 | Aanvalstests | padtrucs, symlinks, sleutels, omzeilen van goedkeuring: getest. Aanvalstest door een aparte agent (B310): zes zwakke plekken gevonden en hersteld met tests (zie hieronder). Geen beveiligingstoets door een mens of een extern bureau |
 | 10 | Echte tests per systeem | alleen Linux (tests). Windows en macOS: niet getest |
 
 ## Fase 6: programma's en de browser bedienen (B305)
@@ -83,6 +83,38 @@ adres wijst, wordt niet herkend.
 
 Webpagina's worden niet van binnenuit bediend (via de WebView van ARNET): daarvoor is er op de drie systemen geen
 veilige, controleerbare manier (B72). Alles gaat via het venster van de eigen browser van de gebruiker.
+
+## Fase 9: aanvalstest (B310)
+
+Een aparte agent probeerde als aanvaller de regels te omzeilen (alleen lezen en proeftests in een kopie). Gevonden
+en hersteld, elk met een test die zonder de reparatie faalt:
+
+1. **Opdrachten konden eigen code starten.** `git rebase -x` (korte vorm), en een gedownload project met
+   `core.fsmonitor` of een eigen hook in `.git/` liet zelfs `git status` code draaien. Nu: git weigert een project
+   met gevaarlijke instellingen of eigen hooks, draait met veilige instellingen (geen fsmonitor, lege hookmap,
+   geen ondertekenprogramma, geen pager of editor), en git-instellingen uit de omgeving gaan eruit.
+2. **De goedkeuring kon verbergen wat er gebeurt.** Nu staan pad, map en programma vooraan en helemaal, lange
+   inhoud met begin, eind en lengte, de titel komt uit het gereedschap (niet uit de opdracht van de agent), en
+   onzichtbare of omdraaiende tekens worden zichtbaar gemaakt (⍰) of in paden en argumenten geweigerd.
+3. **Via de AI-koppeling** kon een ander programma met alleen het recht "taken" via een agent toch vrijgegeven
+   mappen lezen. Nu gebruikt een opdracht die via de koppeling binnenkomt geen computertoegang.
+4. **Git en sleutels:** `git show HEAD:.env`, `git blame .env` en dergelijke worden geweigerd, en regels in de
+   uitvoer die op een sleutel lijken gaan niet naar de AI. Opties die buiten de map schrijven of eigen
+   instellingen laden (`--output`, `--target-dir`, `--config`, `--template`, …) worden op het begin herkend.
+5. **Bedienen:** een venster hoort alleen bij een programma aan de programmanaam of het eind van de titel (een
+   webpagina die "Kladblok" heet telt niet meer als Kladblok); een klik buiten het venster gebeurt niet (waar het
+   systeem de plek van het venster kent); in een browser typt een agent geen klantgegevens of sleutels.
+6. **Losse code via opties** (`node --import=…`, `--require=…`, `npm --script-shell`, `python -c…`) wordt op het
+   begin van het woord herkend. De goedkeuring van een opdracht zegt nu eerlijk dat tests en scripts code uit de
+   map draaien, en dat die code alles kan wat de gebruiker kan, behalve internet.
+
+Wat blijft (eerlijk):
+- De afscherming van opdrachten sluit internet af, maar niet de bestanden van de gebruiker. Code uit een project
+  (tests, scripts) kan dus lezen en schrijven wat de gebruiker kan. Daarom zegt de goedkeuring dat nu.
+- Tussen de controle van het venster en een klik zit een kleine tijd; een venster dat precies dan opduikt, kan de
+  klik krijgen. Niet te sluiten zonder steun van het systeem.
+- Op macOS staat `/private/var` niet in de lijst met systeemmappen (klein).
+- Niet getest op echte Windows- en macOS-computers.
 
 ## Bewuste keuzes die een besluit van de founder vragen
 
