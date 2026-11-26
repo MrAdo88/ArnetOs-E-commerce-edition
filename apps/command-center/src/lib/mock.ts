@@ -5184,15 +5184,19 @@ export function createMockBackend(
       const w = sku.trim();
       if (!w) throw "Welke listing? Geef de SKU of de ASIN";
       if (!amazonSynced) throw "Nog geen Amazon-listings gelezen; klik eerst op Amazon → Nu ophalen";
-      const i = amazonItems.find((x) => x.sku.toLowerCase() === w.toLowerCase() || x.asin.toLowerCase() === w.toLowerCase());
-      if (!i) throw `Geen Amazon-listing gevonden voor "${w}" (gebruik de SKU of de ASIN)`;
+      const hits = amazonItems.filter((x) => x.sku.toLowerCase() === w.toLowerCase() || (x.asin && x.asin.toLowerCase() === w.toLowerCase()));
+      if (!hits.length) throw `Geen Amazon-listing gevonden voor "${w}" (gebruik de SKU of de ASIN)`;
+      if (hits.length > 1) throw `Meerdere Amazon-listings passen bij "${w}"; gebruik de SKU`;
+      const i = hits[0];
       if (kind === "prijs") {
         const p = value.trim().replace(/^€/, "").trim().replace(/\s/g, "").replace(",", ".");
         if (!/^\d{1,7}(\.\d{1,2})?$/.test(p) || Number(p) <= 0) throw "Nieuwe prijs: bijvoorbeeld 12,95 (meer dan 0)";
         const next = Math.round(Number(p) * 100);
         if (i.price_cents === next) throw `${i.sku} kost al ${euroText(next)}`;
+        if (i.price_cents === null) throw `De huidige prijs van ${i.sku} is onbekend; haal de listings opnieuw op`;
+        if (!i.product_type) throw `Het producttype van ${i.sku} is onbekend; haal de listings opnieuw op`;
         const title = `Amazon prijs ${i.sku}: ${i.price_cents === null ? "onbekend" : euroText(i.price_cents)} → ${euroText(next)}`;
-        return bizPropose("amazon.prijs", "prijs", title, `Op Amazon, zichtbaar voor klanten (prijs incl. btw). ${title}`, { sku: i.sku, new_cents: next }, { kind: "prijs", old: i.price_cents, next }, `amazon.prijs:${i.sku}:${next}`, "amazon");
+        return bizPropose("amazon.prijs", "prijs", title, `Op Amazon, zichtbaar voor klanten (prijs incl. btw). ${title}`, { sku: i.sku, old_cents: i.price_cents, new_cents: next }, { kind: "prijs", old: i.price_cents, next }, `amazon.prijs:${i.sku}:${next}`, "amazon");
       }
       if (i.fba) throw `${i.sku} wordt door Amazon verzonden (FBA); die voorraad beheert Amazon zelf`;
       const n = Number(value.trim());

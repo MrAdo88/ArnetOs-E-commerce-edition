@@ -83,7 +83,7 @@ fn http_err(what: &str, e: ureq::Error) -> String {
 /// Toegangssleutel via LWA (gecached tot 60 s voor het verlopen).
 pub fn token(lwa: &str, id: &str, secret: &str, refresh: &str) -> Result<String, String> {
     if let Some((cid, tok, until)) = TOKEN.lock().map_err(|_| "Interne fout")?.as_ref() {
-        if cid == id && Instant::now() < *until {
+        if *cid == format!("{id}\n{refresh}") && Instant::now() < *until {
             return Ok(tok.clone());
         }
     }
@@ -96,7 +96,8 @@ pub fn token(lwa: &str, id: &str, secret: &str, refresh: &str) -> Result<String,
         .map_err(|_| "Amazon gaf een onverwacht antwoord bij het inloggen")?;
     let tok = resp["access_token"].as_str().ok_or("Amazon gaf geen toegangssleutel terug")?.to_string();
     let secs = resp["expires_in"].as_u64().unwrap_or(3600).saturating_sub(60).max(10);
-    *TOKEN.lock().map_err(|_| "Interne fout")? = Some((id.to_string(), tok.clone(), Instant::now() + Duration::from_secs(secs)));
+    // Sleutel van de cache: app + vernieuwingssleutel (een nieuwe of ingetrokken sleutel geeft een nieuwe inlog).
+    *TOKEN.lock().map_err(|_| "Interne fout")? = Some((format!("{id}\n{refresh}"), tok.clone(), Instant::now() + Duration::from_secs(secs)));
     Ok(tok)
 }
 
@@ -167,6 +168,11 @@ fn item_from(v: &Value, market: &str) -> Item {
     }
 }
 
+/// Fout vóór er iets naar Amazon is verstuurd: altijd "mislukt, niets aangepast" (nooit "onzeker").
+fn before(e: String) -> String {
+    format!("Controle vooraf mislukt ({}); er is niets aangepast", e.replace("niet bereikbaar", "onbereikbaar"))
+}
+
 impl Amazon {
     fn get(&self, path: &str) -> Result<Value, String> {
         crate::http::agent(Duration::from_secs(30))
@@ -196,10 +202,16 @@ impl Amazon {
             out.extend(v["items"].as_array().into_iter().flatten().map(|i| item_from(i, &self.marketplace)));
             match v["pagination"]["nextToken"].as_str() {
                 Some(t) if !t.is_empty() => token = Some(t.to_string()),
-                _ => break,
+                _ => return Ok(out),
             }
         }
-        Ok(out)
+        Err(format!("Meer dan {} listings; ARNET leest nog niet alle listings. De vorige momentopname blijft staan", MAX_PAGES * PAGE_SIZE))
+    }
+
+    /// Huidige waarde van één attribuut (bijv. purchasable_offer), om alleen het nodige te veranderen.
+    fn attribute(&self, sku: &str, name: &str) -> Result<Vec<Value>, String> {
+        let v = self.get(&format!("{}&includedData=attributes", self.item_path(sku)))?;
+        Ok(v["attributes"][name].as_array().cloned().unwrap_or_default())
     }
 
     pub fn item(&self, sku: &str) -> Result<Item, String> {
@@ -228,11 +240,14 @@ impl Amazon {
 
     /// Voorcontrole + echte wijziging + teruglezen. `check` geeft true als de nieuwe waarde er staat.
     fn submit(&self, sku: &str, product_type: &str, path: &str, value: Value, check: impl Fn(&Item) -> bool, done: String) -> Result<String, String> {
-        let pre = self.patch(sku, product_type, path, value.clone(), true)?;
+        let pre = self.patch(sku, product_type, path, value.clone(), true).map_err(before)?;
         if pre["status"] != "VALID" {
             return Err(format!("Amazon keurde de wijziging af bij de voorcontrole: {}; er is niets aangepast", Self::issues(&pre)));
         }
-        let r = self.patch(sku, product_type, path, value, false)?;
+        // Na het versturen: een serverfout of onleesbaar antwoord kan betekenen dat het tóch gelukt is.
+        let r = self.patch(sku, product_type, path, value, false).map_err(|e| {
+            if e.contains("foutcode 4") && !e.contains("foutcode 429") { format!("{e}; er is niets aangepast") } else { format!("{}{e}; de wijziging is mogelijk toch doorgevoerd. Kijk in Seller Central", apps::ONZEKER) }
+        })?;
         match r["status"].as_str() {
             Some("ACCEPTED") => {}
             _ => return Err(format!("Amazon nam de wijziging niet aan: {}; er is niets aangepast", Self::issues(&r))),
@@ -254,14 +269,21 @@ impl Amazon {
         let sku = p["sku"].as_str().ok_or("SKU ontbreekt")?;
         let new = p["new_cents"].as_i64().ok_or("Nieuwe prijs ontbreekt")?;
         let expected = p["old_cents"].as_i64();
-        let cur = self.item(sku)?;
+        let cur = self.item(sku).map_err(before)?;
         if cur.price_cents == Some(new) {
             return Ok(format!("{sku} kostte al {} op Amazon; niets veranderd", euro(new)));
         }
         if expected.is_some() && cur.price_cents != expected {
             return Err(format!("De prijs is intussen op Amazon veranderd (nu {}, verwacht {}); ARNET heeft niets aangepast", cur.price_cents.map(euro).unwrap_or_else(|| "onbekend".into()), expected.map(euro).unwrap_or_default()));
         }
-        let value = json!([{ "marketplace_id": self.marketplace, "currency": cur.currency, "our_price": [{ "schedule": [{ "value_with_tax": new as f64 / 100.0 }] }] }]);
+        // Bestaande waarden (aanbiedingsprijs, minimum/maximum, …) blijven staan: alleen our_price verandert.
+        let mut list = self.attribute(sku, "purchasable_offer").map_err(before)?;
+        let price = json!([{ "schedule": [{ "value_with_tax": new as f64 / 100.0 }] }]);
+        match list.iter_mut().find(|o| o["marketplace_id"] == self.marketplace.as_str() && o["audience"].as_str().is_none_or(|a| a == "ALL")) {
+            Some(o) => o["our_price"] = price,
+            None => list.push(json!({ "marketplace_id": self.marketplace, "currency": cur.currency, "our_price": price })),
+        }
+        let value = Value::Array(list);
         let done = format!("Prijs {sku} aangepast en gecontroleerd op Amazon: {} → {}", expected.map(euro).unwrap_or_default(), euro(new));
         self.submit(sku, &cur.product_type, "/attributes/purchasable_offer", value, |it| it.price_cents == Some(new), done)
     }
@@ -269,7 +291,7 @@ impl Amazon {
     fn stock(&self, p: &Value) -> Result<String, String> {
         let sku = p["sku"].as_str().ok_or("SKU ontbreekt")?;
         let (old, new) = (p["old"].as_i64().ok_or("Oud aantal ontbreekt")?, p["new"].as_i64().ok_or("Nieuw aantal ontbreekt")?);
-        let cur = self.item(sku)?;
+        let cur = self.item(sku).map_err(before)?;
         if cur.fba {
             return Err("Deze listing wordt door Amazon verzonden (FBA); die voorraad beheert Amazon. Niets aangepast".into());
         }
@@ -279,7 +301,13 @@ impl Amazon {
         if cur.quantity != Some(old) {
             return Err(format!("De voorraad is intussen veranderd (nu {}, verwacht {old}); ARNET heeft niets aangepast", cur.quantity.map(|q| q.to_string()).unwrap_or_else(|| "onbekend".into())));
         }
-        let value = json!([{ "fulfillment_channel_code": "DEFAULT", "quantity": new }]);
+        // Bestaande waarden (bijv. verzendtijd lead_time_to_ship_max_days) blijven staan: alleen quantity verandert.
+        let mut list = self.attribute(sku, "fulfillment_availability").map_err(before)?;
+        match list.iter_mut().find(|c| c["fulfillment_channel_code"] == "DEFAULT") {
+            Some(c) => c["quantity"] = json!(new),
+            None => list.push(json!({ "fulfillment_channel_code": "DEFAULT", "quantity": new })),
+        }
+        let value = Value::Array(list);
         let done = format!("Voorraad {sku} aangepast en gecontroleerd op Amazon: {old} → {new}");
         self.submit(sku, &cur.product_type, "/attributes/fulfillment_availability", value, |it| it.quantity == Some(new), done)
     }
@@ -342,6 +370,9 @@ pub fn propose_price(conn: &Connection, paths: &Paths, agent_id: &str, what: &st
     let new = crate::shopify_schrijven::parse_price(price)?.filter(|c| *c > 0).ok_or("Nieuwe prijs: bijvoorbeeld 12,95 (meer dan 0)")?;
     if i.price_cents == Some(new) {
         return Err(format!("{} kost al {}", i.sku, euro(new)));
+    }
+    if i.price_cents.is_none() {
+        return Err(format!("De huidige prijs van {} is onbekend; haal de listings opnieuw op", i.sku));
     }
     if i.product_type.is_empty() {
         return Err(format!("Het producttype van {} is onbekend; haal de listings opnieuw op", i.sku));
@@ -462,6 +493,22 @@ mod tests {
     }
 
     #[test]
+    fn nieuwe_vernieuwingssleutel_geeft_nieuwe_inlog() {
+        let ok = |t: &str| ("200 OK", json!({ "access_token": t, "expires_in": 3600 }).to_string());
+        let (base, seen) = server(vec![ok("Atza|een"), ok("Atza|twee")]);
+        assert_eq!(token(&base, "amzn1.app.test-wissel", "s", "Atzr|oud").unwrap(), "Atza|een");
+        assert_eq!(token(&base, "amzn1.app.test-wissel", "s", "Atzr|nieuw").unwrap(), "Atza|twee");
+        assert_eq!(seen.lock().unwrap().len(), 2);
+    }
+
+    #[test]
+    fn prijs_als_getal_wordt_ook_gelezen() {
+        let mut l = listing("24.95", Some(3));
+        l["offers"][0]["price"]["amount"] = json!(24.95);
+        assert_eq!(item_from(&l, NL).price_cents, Some(2495));
+    }
+
+    #[test]
     fn listings_per_pagina_en_fba_herkend() {
         let mut fba = listing("9.95", None);
         fba["sku"] = json!("MAT-1");
@@ -480,15 +527,22 @@ mod tests {
 
     #[test]
     fn prijs_eerst_voorcontrole_dan_echt_en_teruglezen() {
+        let attrs = json!({ "sku": "HOES-1", "attributes": { "purchasable_offer": [{ "marketplace_id": NL, "currency": "EUR", "audience": "ALL",
+            "our_price": [{ "schedule": [{ "value_with_tax": 24.95 }] }], "discounted_price": [{ "schedule": [{ "value_with_tax": 19.95, "start_at": "2026-12-01" }] }] }] } }).to_string();
         let (base, seen) = server(vec![
             ("200 OK", listing("24.95", Some(3)).to_string()),
+            ("200 OK", attrs),
             ("200 OK", sub("VALID")),
             ("200 OK", sub("ACCEPTED")),
             ("200 OK", listing("26.95", Some(3)).to_string()),
         ]);
         let out = amz(&base).perform(KIND_PRIJS, &json!({ "sku": "HOES-1", "old_cents": 2495, "new_cents": 2695 })).unwrap();
         assert!(out.contains("gecontroleerd") && out.contains("€ 24,95 → € 26,95"), "{out}");
-        let reqs = seen.lock().unwrap();
+        let mut reqs = seen.lock().unwrap().clone();
+        assert!(reqs[1].contains("includedData=attributes"), "{}", reqs[1]);
+        reqs.remove(1);
+        // Aanbiedingsprijs blijft staan: alleen our_price verandert.
+        assert!(reqs[1].contains(r#""discounted_price""#) && reqs[2].contains("19.95"), "{}", reqs[1]);
         assert!(reqs[1].starts_with(&format!("PATCH /listings/2021-08-01/items/A2SELLER/HOES-1?marketplaceIds={NL}&mode=VALIDATION_PREVIEW ")), "{}", reqs[1]);
         assert!(reqs[2].starts_with(&format!("PATCH /listings/2021-08-01/items/A2SELLER/HOES-1?marketplaceIds={NL} ")), "{}", reqs[2]);
         for r in &reqs[1..3] {
@@ -498,14 +552,27 @@ mod tests {
 
     #[test]
     fn weigert_bij_twijfel_en_eerlijk_onzeker() {
+        let none = || json!({ "sku": "HOES-1", "attributes": {} }).to_string();
         // Voorcontrole afgekeurd: niets echt verstuurd.
-        let (base, seen) = server(vec![("200 OK", listing("24.95", Some(3)).to_string()), ("200 OK", sub("INVALID"))]);
+        let (base, seen) = server(vec![("200 OK", listing("24.95", Some(3)).to_string()), ("200 OK", none()), ("200 OK", sub("INVALID"))]);
         let e = amz(&base).perform(KIND_PRIJS, &json!({ "sku": "HOES-1", "old_cents": 2495, "new_cents": 2695 })).unwrap_err();
         assert!(e.contains("voorcontrole") && e.contains("purchasable_offer") && e.contains("niets aangepast"), "{e}");
-        assert_eq!(seen.lock().unwrap().len(), 2);
+        assert_eq!(seen.lock().unwrap().len(), 3);
+        // Serverfout ná het echte versturen: onzeker (kan toch gelukt zijn), nooit "mislukt, niets aangepast".
+        let (base, _) = server(vec![("200 OK", listing("24.95", Some(3)).to_string()), ("200 OK", none()), ("200 OK", sub("VALID")), ("503 Service Unavailable", "{}".into())]);
+        let e = amz(&base).perform(KIND_PRIJS, &json!({ "sku": "HOES-1", "old_cents": 2495, "new_cents": 2695 })).unwrap_err();
+        assert!(e.starts_with(apps::ONZEKER) && e.contains("mogelijk toch"), "{e}");
+        // Afgewezen (400) bij het echte versturen: mislukt, niets aangepast.
+        let (base, _) = server(vec![("200 OK", listing("24.95", Some(3)).to_string()), ("200 OK", none()), ("200 OK", sub("VALID")), ("400 Bad Request", "{}".into())]);
+        let e = amz(&base).perform(KIND_PRIJS, &json!({ "sku": "HOES-1", "old_cents": 2495, "new_cents": 2695 })).unwrap_err();
+        assert!(!e.starts_with(apps::ONZEKER) && e.contains("niets aangepast"), "{e}");
+        // Amazon onbereikbaar vóór het versturen: mislukt (niets aangepast), niet onzeker.
+        let e = amz("http://127.0.0.1:9").perform(KIND_PRIJS, &json!({ "sku": "HOES-1", "old_cents": 2495, "new_cents": 2695 })).unwrap_err();
+        assert!(e.starts_with("Controle vooraf mislukt") && !e.contains("niet bereikbaar"), "{e}");
         // Geaccepteerd maar nog niet zichtbaar: onzeker, nooit "gedaan".
         let (base, _) = server(vec![
             ("200 OK", listing("24.95", Some(3)).to_string()),
+            ("200 OK", none()),
             ("200 OK", sub("VALID")),
             ("200 OK", sub("ACCEPTED")),
             ("200 OK", listing("24.95", Some(3)).to_string()),
@@ -533,12 +600,19 @@ mod tests {
         conn.execute("INSERT INTO amazon_items (sku, asin, name, product_type, status, price_cents, currency, quantity, fba) VALUES ('MAT-1', 'B0TEST5678', 'Mat', 'MAT', 'BUYABLE', 3900, 'EUR', NULL, 1)", []).unwrap();
         assert!(propose_stock(&conn, &p, "shopify", "MAT-1", 4).unwrap_err().contains("FBA"));
         assert!(propose_price(&conn, &p, "shopify", "B0TEST1234", "26,95").unwrap().waits_because.is_some(), "zonder routine wacht het op jou");
+        assert!(propose_price(&conn, &p, "shopify", "MAT-1", "26,95").is_ok());
+        conn.execute("INSERT INTO amazon_items (sku, asin, name, product_type, status, price_cents, currency, quantity, fba) VALUES ('ZONDER', 'B0TEST9999', 'X', 'X', 'BUYABLE', NULL, 'EUR', 1, 0)", []).unwrap();
+        assert!(propose_price(&conn, &p, "shopify", "ZONDER", "5").unwrap_err().contains("onbekend"), "geen prijsvergelijking mogelijk: geen voorstel");
+        conn.execute("INSERT INTO amazon_items (sku, asin, name, product_type, status, price_cents, currency, quantity, fba) VALUES ('ANDER', 'B0TEST1234', 'Y', 'Y', 'BUYABLE', 100, 'EUR', 1, 0)", []).unwrap();
+        assert!(find(&conn, "B0TEST1234").unwrap_err().contains("Meerdere"), "dubbele ASIN: kies de SKU");
         crate::bedrijfsacties::tests::grant(&conn, &p, "shopify", 3);
         crate::bedrijfsacties::tests::enable(&conn, &p, "shopify", bedrijfsacties::AMAZON_VOORRAAD);
         let r = propose_stock(&conn, &p, "shopify", "HOES-1", 8).unwrap();
         assert!(r.waits_because.is_none());
+        let fa = json!({ "sku": "HOES-1", "attributes": { "fulfillment_availability": [{ "fulfillment_channel_code": "DEFAULT", "quantity": 3, "lead_time_to_ship_max_days": 2 }] } }).to_string();
         let (base, seen) = server(vec![
             ("200 OK", listing("24.95", Some(3)).to_string()),
+            ("200 OK", fa),
             ("200 OK", sub("VALID")),
             ("200 OK", sub("ACCEPTED")),
             ("200 OK", listing("24.95", Some(8)).to_string()),
@@ -551,7 +625,8 @@ mod tests {
         assert_eq!(todo.len(), 1);
         assert!(apps::execute(&conn, &p, &todo[0], &make).unwrap());
         assert_eq!(apps::get_action(&conn, r.action.id).unwrap().status, "gedaan");
-        assert!(seen.lock().unwrap()[2].contains(r#""path":"/attributes/fulfillment_availability""#) && seen.lock().unwrap()[2].contains(r#""fulfillment_channel_code":"DEFAULT","quantity":8"#));
+        let patch = seen.lock().unwrap()[3].clone();
+        assert!(patch.contains(r#""path":"/attributes/fulfillment_availability""#) && patch.contains(r#""quantity":8"#) && patch.contains(r#""lead_time_to_ship_max_days":2"#), "verzendtijd blijft staan: {patch}");
         assert!(propose_stock(&conn, &p, "shopify", "HOES-1", 8).unwrap_err().contains("niets dubbel"));
     }
 }

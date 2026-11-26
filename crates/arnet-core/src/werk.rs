@@ -4942,6 +4942,17 @@ mod tests {
     }
 
     #[test]
+    fn agent_kan_amazon_aanspreken_maar_niet_publiceren() {
+        let (_d, p, conn) = setup();
+        conn.execute("INSERT INTO amazon_items (sku, asin, name, product_type, status, price_cents, currency, quantity, fba) VALUES ('HOES-1', 'B0TEST1234', 'Hoes', 'CASE', 'BUYABLE', 2495, 'EUR', 3, 0)", []).unwrap();
+        let item = create(&conn, &p, &work("shopify", "Amazon", "")).unwrap();
+        let s = Settings::default();
+        let out = run_tool(&conn, &p, &s, &Endpoints::default(), &item, "winkel.voorraad", &json!({"product": "HOES-1", "aantal": 5, "winkel": "amazon"})).unwrap();
+        assert!(out.contains("Amazon voorraad HOES-1: 3 → 5") && out.contains("wacht op goedkeuring"), "{out}");
+        assert!(run_tool(&conn, &p, &s, &Endpoints::default(), &item, "winkel.publiceren", &json!({"product": "HOES-1", "winkel": "amazon"})).unwrap_err().contains("Publiceren op Amazon kan ARNET niet"));
+    }
+
+    #[test]
     fn shopify_agent_zet_prijs_klaar_andere_agent_mag_niet() {
         let (_d, p, conn) = setup();
         let s = Settings { shopify_shop: "mijnwinkel".into(), ..Settings::default() };
