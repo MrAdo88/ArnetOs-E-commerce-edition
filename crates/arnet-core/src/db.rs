@@ -1824,8 +1824,28 @@ pub const SCHEMA_V76: &str = "
 CREATE INDEX IF NOT EXISTS channel_sales_channel_day ON channel_sales (channel, day);
 ";
 
+/// V77 (B312): Amazon-listings (momentopname) en de stand van het ophalen.
+pub const SCHEMA_V77: &str = "
+CREATE TABLE IF NOT EXISTS amazon_items (
+    sku          TEXT PRIMARY KEY,
+    asin         TEXT NOT NULL DEFAULT '',
+    name         TEXT NOT NULL DEFAULT '',
+    product_type TEXT NOT NULL DEFAULT '',
+    status       TEXT NOT NULL DEFAULT '',
+    price_cents  INTEGER,
+    currency     TEXT NOT NULL DEFAULT 'EUR',
+    quantity     INTEGER,
+    fba          INTEGER NOT NULL DEFAULT 0
+);
+CREATE TABLE IF NOT EXISTS amazon_sync (
+    id         INTEGER PRIMARY KEY CHECK (id = 1),
+    last_sync  TEXT,
+    last_error TEXT
+);
+";
+
 /// Nieuwste databaseversie.
-pub const LATEST: i64 = 76;
+pub const LATEST: i64 = 77;
 
 const SCHEMA_V46: &str = "
 CREATE TABLE IF NOT EXISTS todos (
@@ -2205,6 +2225,9 @@ fn migrate_locked(conn: &Connection) -> Result<(), String> {
         add_column_once(conn, "channel_sales", "currency", "TEXT NOT NULL DEFAULT ''")?;
         conn.execute_batch(&format!("{SCHEMA_V76} PRAGMA user_version = 76;")).map_err(err)?;
     }
+    if version < 77 {
+        conn.execute_batch(&format!("{SCHEMA_V77} PRAGMA user_version = 77;")).map_err(err)?;
+    }
     Ok(())
 }
 
@@ -2422,9 +2445,9 @@ mod tests {
         assert_eq!(oauth, 3, "V53: tabellen voor de online AI-koppeling");
         // V57–V60 (B204–B212): winkelacties, bol.com, WooCommerce en voorraad gelijk houden.
         let shops: i64 = conn
-            .query_row("SELECT COUNT(*) FROM sqlite_master WHERE name IN ('shopify_variants', 'routine_rules', 'business_ops', 'bol_offers', 'woo_items', 'voorraad_sync', 'kanaal_pogingen', 'channel_sales')", [], |r| r.get(0))
+            .query_row("SELECT COUNT(*) FROM sqlite_master WHERE name IN ('shopify_variants', 'routine_rules', 'business_ops', 'bol_offers', 'woo_items', 'voorraad_sync', 'kanaal_pogingen', 'channel_sales', 'amazon_items')", [], |r| r.get(0))
             .unwrap();
-        assert_eq!(shops, 8, "V57–V62: tabellen voor winkelacties, voorraad en verkopen");
+        assert_eq!(shops, 9, "V57–V77: tabellen voor winkelacties, voorraad, verkopen en Amazon");
         // V61 (B208): het modelregister bestaat en is leeg na de upgrade.
         let providers: i64 = conn.query_row("SELECT COUNT(*) FROM ai_provider_status", [], |r| r.get(0)).unwrap();
         assert_eq!(providers, 0, "V61: modelregister");

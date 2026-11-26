@@ -872,6 +872,13 @@ jobs:
             al typen terwijl ARIA antwoordt, en daarna staat de cursor weer in het veld. Getest met de automatische
             tests; niet door een mens op Windows, Mac of Linux.
 
+            v0.24.42: Nieuw onder Webshop: Amazon. Vul bij Instellingen → Webshop → Amazon de sleutels van je eigen
+            Amazon-ontwikkelaarsapp en je Verkopers-ID in; ARNET leest dan je listings en kan prijs en voorraad (eigen
+            verzending) aanpassen, met jouw goedkeuring of als routine binnen jouw grenzen. Amazon controleert elke
+            wijziging eerst; pas als Amazon "goed" zegt, past ARNET echt aan. Andere instellingen (zoals een aanbiedingsprijs
+            of je verzendtijd) blijven staan. Voorraad gelijk houden werkt ook met Amazon. Getest met tests en een
+            nagebootste Amazon; nog niet met een echt Amazon-account en nog niet op Windows of Mac.
+
             **Let op:** de app is nog niet ondertekend. Windows toont "Onbekende uitgever"
             (kies *Meer info* → *Toch uitvoeren*); macOS zegt "onbekende ontwikkelaar"
             (klik met rechts op de app → *Open*). Linux: `.deb` (Ubuntu/Debian) of `.AppImage`.

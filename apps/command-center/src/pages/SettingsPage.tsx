@@ -1856,6 +1856,7 @@ export function SettingsPage() {
   const [supabase, setSupabase] = useState<CheckResult | null>(null);
   const [shop, setShop] = useState<Feedback>(null);
   const [bolNote, setBolNote] = useState<Feedback>(null);
+  const [amzNote, setAmzNote] = useState<Feedback>(null);
   const [notifyResult, setNotifyResult] = useState<Feedback>(null);
   const [mailResult, setMailResult] = useState<Feedback>(null);
   const [busy, setBusy] = useState(false);
@@ -2475,6 +2476,37 @@ export function SettingsPage() {
         </p>
         {/* B255 (klantsimulatie WOO-002): drie velden, één knop "Opslaan en testen". */}
         <WooConnect secret={secret} onChanged={loadSecrets} />
+      </section>
+      <section className="card" role="region" aria-label="Amazon koppelen">
+        <h2>Amazon (Seller Central)</h2>
+        <p className="muted">
+          Voor Amazon heb je een eigen ontwikkelaarsapp nodig (Seller Central → Apps en diensten → Apps ontwikkelen; rol "Product Listing"). Vul daarna de
+          Client ID, het Client secret, de vernieuwingssleutel (refresh token) en je Verkopers-ID (Seller Central → Instellingen → Accountgegevens) in. De
+          marktplaats is standaard Nederland. Alles blijft in de beveiligde sleutelopslag van je computer. ARNET laat elke wijziging eerst door Amazon
+          controleren en past pas daarna echt aan, alleen na jouw goedkeuring of als routine die jij zelf aanzet.
+        </p>
+        {(["amazon_client_id", "amazon_client_secret", "amazon_refresh_token", "amazon_seller_id", "amazon_marketplace"] as const).map((n) =>
+          secret(n) ? <SecretField key={n} status={secret(n)!} onChanged={loadSecrets} /> : null,
+        )}
+        <button
+          className="btn ghost"
+          disabled={busy}
+          onClick={async () => {
+            setBusy(true);
+            setAmzNote(null);
+            try {
+              const st = await backend.amazonSyncNow();
+              setAmzNote({ ok: true, text: `Verbonden met Amazon (${st.marketplace}): ${st.items} listing(s) gelezen` });
+            } catch (e) {
+              setAmzNote({ ok: false, text: errorText(e) });
+            } finally {
+              setBusy(false);
+            }
+          }}
+        >
+          <PlugZap size={16} aria-hidden /> Verbinding testen
+        </button>
+        <Message feedback={amzNote} />
       </section>
       </Sec>
 

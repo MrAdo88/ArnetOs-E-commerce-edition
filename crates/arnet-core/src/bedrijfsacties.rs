@@ -31,9 +31,11 @@ pub const BOL_VOORRAAD: &str = "bol.voorraad";
 pub const WOO_PRIJS: &str = "woo.prijs";
 pub const WOO_VOORRAAD: &str = "woo.voorraad";
 pub const WOO_STATUS: &str = "woo.status";
+pub const AMAZON_PRIJS: &str = "amazon.prijs";
+pub const AMAZON_VOORRAAD: &str = "amazon.voorraad";
 
 /// Bedrijfsacties die routinewerk kunnen zijn (id, omschrijving).
-pub const ACTIONS: [(&str, &str); 8] = [
+pub const ACTIONS: [(&str, &str); 10] = [
     (PRIJS, "Prijs van een variant aanpassen (Shopify)"),
     (VOORRAAD, "Voorraad van een variant aanpassen (Shopify)"),
     (STATUS, "Product publiceren of terug naar concept (Shopify)"),
@@ -42,6 +44,8 @@ pub const ACTIONS: [(&str, &str); 8] = [
     (WOO_PRIJS, "Prijs van een product aanpassen (WooCommerce)"),
     (WOO_VOORRAAD, "Voorraad van een product aanpassen (WooCommerce)"),
     (WOO_STATUS, "Product publiceren of terug naar concept (WooCommerce)"),
+    (AMAZON_PRIJS, "Prijs van een listing aanpassen (Amazon)"),
+    (AMAZON_VOORRAAD, "Voorraad van een listing aanpassen (Amazon, eigen verzending)"),
 ];
 
 pub fn label(action: &str) -> &'static str {
