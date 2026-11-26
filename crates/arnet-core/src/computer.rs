@@ -227,7 +227,7 @@ fn roots(grants: &[Grant]) -> Vec<(PathBuf, bool)> {
 
 /// Het echte pad en de vrijgegeven map waar het in ligt. `write`: de map moet schrijven toestaan.
 /// Een doel dat nog niet bestaat mag, als de map erboven bestaat en binnen de vrijgave ligt.
-/// Tekens die tekst anders laten lijken dan hij is (omdraaien, onzichtbaar). Fase 9 (B308): niet in paden en
+/// Tekens die tekst anders laten lijken dan hij is (omdraaien, onzichtbaar). Fase 9 (B310): niet in paden en
 /// argumenten, zodat wat de gebruiker in een goedkeuring leest ook is wat er gebeurt.
 pub fn misleidend(t: &str) -> bool {
     t.chars().any(|c| matches!(c, '\u{200B}'..='\u{200F}' | '\u{202A}'..='\u{202E}' | '\u{2060}'..='\u{2069}' | '\u{FEFF}' | '\u{061C}' | '\u{180E}'))
@@ -770,7 +770,7 @@ fn check_args(grants: &[Grant], dir: &Path, program: &str, args: &[String]) -> R
         if a.is_empty() || a.len() > 500 || a.chars().any(char::is_control) || misleidend(a) {
             return Err("Een argument is leeg, te lang of bevat stuurtekens of onzichtbare tekens".into());
         }
-        // B308: opties die een bestand buiten de map schrijven, een eigen instellingenbestand of eigen code
+        // B310: opties die een bestand buiten de map schrijven, een eigen instellingenbestand of eigen code
         // laden: herkend aan het begin van het woord, ook in de vorm --optie=waarde.
         const NOOIT: [&str; 14] = ["--output", "--target-dir", "--out-dir", "--config", "--script-shell", "--userconfig", "--globalconfig", "--prefix", "--cache", "--git-dir", "--work-tree", "--template", "--exec-path", "--manifest-path"];
         if NOOIT.iter().any(|o| a.starts_with(o)) {
@@ -809,7 +809,7 @@ fn check_args(grants: &[Grant], dir: &Path, program: &str, args: &[String]) -> R
             }) {
                 return Err("Deze optie van git is niet toegestaan".into());
             }
-            // B308: git rebase kan met -x/--exec of interactief eigen opdrachten draaien; alleen de veilige vormen.
+            // B310: git rebase kan met -x/--exec of interactief eigen opdrachten draaien; alleen de veilige vormen.
             if first == "rebase" && args[1..].iter().any(|a| a.starts_with('-') && !["--continue", "--abort", "--skip", "--quit", "--onto"].contains(&a.as_str())) {
                 return Err("Bij git rebase mag alleen een branch, --onto, --continue, --abort, --skip of --quit".into());
             }
@@ -850,7 +850,7 @@ fn check_args(grants: &[Grant], dir: &Path, program: &str, args: &[String]) -> R
     Ok(())
 }
 
-/// B308: weiger git in een project waarvan de eigen instellingen of hooks code zouden starten (bijv. een
+/// B310: weiger git in een project waarvan de eigen instellingen of hooks code zouden starten (bijv. een
 /// gedownload project met `core.fsmonitor` in `.git/config`). Liever niet draaien dan andermans code.
 fn git_veilig(dir: &Path) -> Result<(), String> {
     let mut gitdir = None;
@@ -908,7 +908,7 @@ pub fn run(grants: &[Grant], allowed: &[String], paths: &Paths, who: &str, map: 
     let mut args = args.to_vec();
     if program == "git" {
         git_veilig(&dir)?;
-        // Instellingen die eigen code zouden starten staan uit voor deze ene opdracht (B308).
+        // Instellingen die eigen code zouden starten staan uit voor deze ene opdracht (B310).
         let leeg = paths.data_dir.join("computer").join("geen-hooks");
         std::fs::create_dir_all(&leeg).map_err(|e| format!("Kan de lege map voor git niet maken: {e}"))?;
         let mut vooraf: Vec<String> = ["core.fsmonitor=false", "commit.gpgsign=false", "tag.gpgsign=false", "core.pager=cat", "core.editor=true", "sequence.editor=true", "diff.external="]
@@ -926,7 +926,7 @@ pub fn run(grants: &[Grant], allowed: &[String], paths: &Paths, who: &str, map: 
     };
     let shown = format!("{program} {}", args.iter().filter(|a| !a.starts_with("core.") && !a.contains("gpgsign") && !a.contains(".editor") && !a.starts_with("diff.external") && a.as_str() != "-c").cloned().collect::<Vec<_>>().join(" "));
     append_log(paths, who, "Opdracht gestart op de computer", &format!("{shown} in {}", show(&dir)))?;
-    // Regels die op een sleutel of wachtwoord lijken gaan niet naar de AI (B308).
+    // Regels die op een sleutel of wachtwoord lijken gaan niet naar de AI (B310).
     let out = crate::engineering::run_at(&dir, exe.to_string(), args, true).map(|o| {
         o.lines().map(|l| if looks_secret(l) { "[regel weggelaten: lijkt een sleutel of wachtwoord]" } else { l }).collect::<Vec<_>>().join("\n")
     });
@@ -1226,9 +1226,9 @@ mod tests {
         assert!(valid_programs(&all) && !valid_programs(&["bash".to_string()]));
     }
 
-    /// Fase 9 (B308): wat de aanvalstest vond, mag niet meer.
+    /// Fase 9 (B310): wat de aanvalstest vond, mag niet meer.
     #[test]
-    fn b308_opdrachten_ontsnappen_niet_via_korte_opties_projectinstellingen_of_sleutelbestanden() {
+    fn b310_opdrachten_ontsnappen_niet_via_korte_opties_projectinstellingen_of_sleutelbestanden() {
         let e = env();
         let all = vec!["git".to_string(), "npm".into(), "node".into(), "python".into(), "cargo".into()];
         let args = |a: &[&str]| a.iter().map(|x| x.to_string()).collect::<Vec<_>>();
@@ -1268,7 +1268,7 @@ mod tests {
     /// een agent daar geen git.
     #[cfg(unix)]
     #[test]
-    fn b308_git_draait_niet_in_een_project_met_eigen_code_in_de_instellingen_of_hooks() {
+    fn b310_git_draait_niet_in_een_project_met_eigen_code_in_de_instellingen_of_hooks() {
         let e = env();
         let all = vec!["git".to_string()];
         let dir = s(e.open.clone());

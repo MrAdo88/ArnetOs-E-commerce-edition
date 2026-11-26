@@ -87,7 +87,7 @@ pub trait Bureaublad: Send + Sync {
     /// Een vingerafdruk van wat er nu op het scherm staat (om "veranderd" te kunnen vaststellen).
     fn schermafdruk(&self) -> Result<u64, String>;
     fn doe(&self, stap: &Stap) -> Result<(), String>;
-    /// B308: waar het venster op het scherm staat (x, y, breedte, hoogte), om te controleren dat een klik binnen
+    /// B310: waar het venster op het scherm staat (x, y, breedte, hoogte), om te controleren dat een klik binnen
     /// het venster valt. Standaard afgeleid van het beeld; `None` = niet te bepalen op dit systeem.
     fn vlak(&self) -> Option<(i32, i32, u32, u32)> {
         self.beeld().ok().map(|b| (b.x, b.y, b.breedte, b.hoogte))
@@ -195,7 +195,7 @@ fn verboden_venster(v: &Venster) -> Option<&'static str> {
 }
 
 /// Hoort het venster bij dit programma? Aan de programmanaam die het systeem geeft, of aan het eind van de
-/// titel ("notitie.txt - Kladblok", "Nieuws — Mozilla Firefox"). B308: niet meer aan een stukje ergens in de
+/// titel ("notitie.txt - Kladblok", "Nieuws — Mozilla Firefox"). B310: niet meer aan een stukje ergens in de
 /// titel, want dan telde een webpagina die "Kladblok" heet als Kladblok.
 fn hoort_bij(v: &Venster, app: &str) -> bool {
     let naam = app.trim().to_lowercase();
@@ -272,7 +272,7 @@ pub fn voer_uit(paths: &Paths, settings: &Settings, wie: &str, app_id: &str, app
     }
     let slot = BUREAUBLAD.get_or_init(|| Mutex::new(None)).lock().unwrap_or_else(|e| e.into_inner());
     let desk = slot.as_ref().ok_or("Bedienen kan alleen terwijl ARNET zelf open staat op een computer met een scherm (niet in de achtergronddienst)")?;
-    // B308: in een browser typt een agent geen klantgegevens of sleutels (bijv. in de adresbalk naar een andere site).
+    // B310: in een browser typt een agent geen klantgegevens of sleutels (bijv. in de adresbalk naar een andere site).
     if is_browser(app_naam) {
         let sleutels = crate::gevoelig::sleutels();
         for s in stappen {
@@ -281,7 +281,7 @@ pub fn voer_uit(paths: &Paths, settings: &Settings, wie: &str, app_id: &str, app
             }
         }
     }
-    // B308: een klik moet binnen het venster van het programma vallen, anders raakt hij wat erachter of ernaast staat.
+    // B310: een klik moet binnen het venster van het programma vallen, anders raakt hij wat erachter of ernaast staat.
     // Alleen als het juiste, toegestane venster voor staat: nooit een beeld van een ander of verboden venster.
     let venster_ok = desk.venster_voor().is_ok_and(|v| verboden_venster(&v).is_none() && hoort_bij(&v, app_naam));
     let vlak = if venster_ok && stappen.iter().any(|s| matches!(s, Stap::Klik { .. })) { desk.vlak() } else { None };
@@ -803,7 +803,7 @@ pub(crate) mod tests {
     }
 
     #[test]
-    fn b308_alleen_het_echte_venster_en_alleen_binnen_dat_venster() {
+    fn b310_alleen_het_echte_venster_en_alleen_binnen_dat_venster() {
         let _g = SLOT.lock().unwrap_or_else(|e| e.into_inner());
         let (_d, p) = paden();
         // Een webpagina die "Kladblok" heet, is geen Kladblok.

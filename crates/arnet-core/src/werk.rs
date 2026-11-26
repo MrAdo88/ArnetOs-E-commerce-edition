@@ -2111,7 +2111,7 @@ fn process(conn: &Connection, paths: &Paths, settings: &Settings, endpoints: &En
                         continue;
                     }
                 }
-                // B308: een opdracht die via de AI-koppeling (MCP) binnenkwam, gebruikt geen computertoegang: anders
+                // B310: een opdracht die via de AI-koppeling (MCP) binnenkwam, gebruikt geen computertoegang: anders
                 // leest een ander programma met alleen het recht "taken" via een agent toch de vrijgegeven mappen.
                 if t.id.starts_with("computer.") && get(conn, item.root_id).map(|r| r.created_by.starts_with("AI-koppeling")).unwrap_or(true) {
                     let e = "Deze opdracht kwam binnen via de AI-koppeling; daarbij gebruikt een agent geen computertoegang. De gebruiker kan de opdracht zelf in ARNET geven".to_string();
@@ -2269,7 +2269,7 @@ fn process(conn: &Connection, paths: &Paths, settings: &Settings, endpoints: &En
     Ok(())
 }
 
-/// B308: onzichtbare en omdraaiende tekens (U+202E en dergelijke) en stuurtekens worden zichtbaar gemaakt, zodat
+/// B310: onzichtbare en omdraaiende tekens (U+202E en dergelijke) en stuurtekens worden zichtbaar gemaakt, zodat
 /// een goedkeuring niet anders kan lijken dan wat er gebeurt.
 pub fn zichtbaar(t: &str) -> String {
     t.chars()
@@ -2277,7 +2277,7 @@ pub fn zichtbaar(t: &str) -> String {
         .collect()
 }
 
-/// B308: de uitleg bij een aanvraag voor computergereedschap. Het doel (pad, map, programma) staat vooraan en
+/// B310: de uitleg bij een aanvraag voor computergereedschap. Het doel (pad, map, programma) staat vooraan en
 /// altijd helemaal; lange inhoud met begin én eind en de lengte. De titel komt uit het gereedschap en het doel,
 /// niet uit de titel van de opdracht (die kiest de agent of een andere AI zelf).
 fn computer_uitleg(item: &WorkItem, t: &Tool, input: &Value, why: &str) -> (String, String) {
@@ -2355,7 +2355,7 @@ fn ask_approval(conn: &Connection, paths: &Paths, item: &WorkItem, t: &Tool, inp
             format!("Werkstroom #{} wil {} gebruiken met {}.{}", item.id, t.id, shorten(&input.to_string(), 500), if why.is_empty() { String::new() } else { format!(" Waarom: {why}") }),
         )
     };
-    // B308: wat de gebruiker leest, is wat er staat: geen onzichtbare of omdraaiende tekens.
+    // B310: wat de gebruiker leest, is wat er staat: geen onzichtbare of omdraaiende tekens.
     let (title, detail) = (zichtbaar(&title), zichtbaar(&detail));
     let a = approvals::request(
         conn,
@@ -3943,7 +3943,7 @@ mod tests {
     }
 
     #[test]
-    fn b308_de_goedkeuring_toont_pad_en_programma_vooraan_en_helemaal_zonder_misleidende_tekens() {
+    fn b310_de_goedkeuring_toont_pad_en_programma_vooraan_en_helemaal_zonder_misleidende_tekens() {
         let (d, p, conn) = setup();
         give(&conn, &p, "eng_qa", |c| c.autonomy = 4);
         let pad = format!("{}/werk/notitie.txt", d.path().display());
@@ -3968,7 +3968,7 @@ mod tests {
     }
 
     #[test]
-    fn b308_een_opdracht_via_de_ai_koppeling_gebruikt_geen_computertoegang() {
+    fn b310_een_opdracht_via_de_ai_koppeling_gebruikt_geen_computertoegang() {
         let (d, p, conn) = setup();
         let map = d.path().canonicalize().unwrap().join("Documenten");
         std::fs::create_dir_all(&map).unwrap();
@@ -3991,12 +3991,12 @@ mod tests {
         assert!(steps(&conn, zelf.id).unwrap().iter().any(|s| s.output.contains("geheim plan")));
     }
 
-    /// Fase 8 (B307): één werkstroom van begin tot eind: website openen → kijken → bedienen → klaar. Elke stap
+    /// Fase 8 (B309): één werkstroom van begin tot eind: website openen → kijken → bedienen → klaar. Elke stap
     /// wacht op een eigen goedkeuring, de werkstroom loopt na elke goedkeuring zelf verder, en wat er gebeurt is
     /// precies wat is goedgekeurd.
     #[cfg(target_os = "linux")]
     #[test]
-    fn b307_meerstappenwerk_website_kijken_bedienen_met_een_goedkeuring_per_stap() {
+    fn b309_meerstappenwerk_website_kijken_bedienen_met_een_goedkeuring_per_stap() {
         use crate::bediening::tests::{proefbeeld, Deel, Nep, SLOT};
         use crate::bediening::Venster;
         let _g = SLOT.lock().unwrap_or_else(|e| e.into_inner());
