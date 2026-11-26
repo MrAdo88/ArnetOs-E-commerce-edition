@@ -865,6 +865,13 @@ jobs:
             weergave van het neurale web werken weer. Getest met de automatische tests en een nagebootste server;
             niet tegen het echte leerbank-account en niet door een mens op Windows, Mac of Linux.
 
+            v0.24.41: meldingen onder "Wacht op jou" kun je zelf sluiten, met een kruisje per melding of "Alles
+            verbergen". Er wordt daarmee niets beslist: goedkeuringen blijven op de pagina Goedkeuringen en
+            vastgelopen werk bij Opdrachten. Een gesloten melding blijft weg; alleen wat daarna nieuw op je wacht,
+            verschijnt. In de chat kun je meteen door typen: je hoeft niet meer op het invoerveld te klikken, je kunt
+            al typen terwijl ARIA antwoordt, en daarna staat de cursor weer in het veld. Getest met de automatische
+            tests; niet door een mens op Windows, Mac of Linux.
+
             **Let op:** de app is nog niet ondertekend. Windows toont "Onbekende uitgever"
             (kies *Meer info* → *Toch uitvoeren*); macOS zegt "onbekende ontwikkelaar"
             (klik met rechts op de app → *Open*). Linux: `.deb` (Ubuntu/Debian) of `.AppImage`.

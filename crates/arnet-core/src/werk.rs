@@ -3875,12 +3875,12 @@ mod tests {
         assert_eq!(fouten.len(), 2);
     }
 
-    /// Fase 8 (B307): één werkstroom van begin tot eind: website openen → kijken → bedienen → klaar. Elke stap
+    /// Fase 8 (B309): één werkstroom van begin tot eind: website openen → kijken → bedienen → klaar. Elke stap
     /// wacht op een eigen goedkeuring, de werkstroom loopt na elke goedkeuring zelf verder, en wat er gebeurt is
     /// precies wat is goedgekeurd.
     #[cfg(target_os = "linux")]
     #[test]
-    fn b307_meerstappenwerk_website_kijken_bedienen_met_een_goedkeuring_per_stap() {
+    fn b309_meerstappenwerk_website_kijken_bedienen_met_een_goedkeuring_per_stap() {
         use crate::bediening::tests::{proefbeeld, Deel, Nep, SLOT};
         use crate::bediening::Venster;
         let _g = SLOT.lock().unwrap_or_else(|e| e.into_inner());

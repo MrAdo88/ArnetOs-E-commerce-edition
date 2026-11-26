@@ -4016,6 +4016,11 @@ html[data-kleur="licht"] .rt-code { background: rgba(15, 23, 42, 0.06); }
 .rail-wait { padding: 8px 10px; border-bottom: 1px solid var(--border); max-height: 46vh; overflow-y: auto; }
 .rail-wait-head { display: flex; align-items: center; gap: 6px; margin: 0 0 6px; }
 .rail-wait .access-ask + .access-ask { margin-top: 8px; }
+.rail-wait .access-ask { position: relative; }
+.rail-wait .access-ask > p:first-of-type { padding-right: 28px; }
+.rail-wait-x { position: absolute; top: 6px; right: 6px; display: grid; place-items: center; width: 28px; height: 28px; border-radius: 6px; border: 1px solid var(--border); background: transparent; color: var(--muted); cursor: pointer; }
+.rail-wait-x:hover, .rail-wait-x:focus-visible { color: var(--text); border-color: var(--text); }
+.rail-wait-head .cw-more { margin-left: auto; }
 
 .access-ask {
   border: 1px solid var(--accent, #b6f23c);
