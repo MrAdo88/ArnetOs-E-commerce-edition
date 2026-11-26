@@ -8,8 +8,10 @@
 //!   herinnering met als project "Winkel" (alle winkels) of de naam van één winkel ("Shopify", "bol.com",
 //!   "WooCommerce", "Amazon").
 //!
-//! Eerlijk: geen gegevens is `None` ("geen gegevens"), nooit 0. Een omzetbedrag staat er alleen als elke regel
-//! een prijs had. Amazon-verkopen leest ARNET nog niet; dat staat erbij.
+//! Eerlijk: geen gegevens is `None` ("geen gegevens"), nooit 0. bol.com en WooCommerce hebben pas verkoopcijfers
+//! als het ophalen van de bestellingen gelukt is (`verkopen::last_read`); daar staat een omzetbedrag alleen als
+//! elke regel een prijs had. Shopify telt het ordertotaal (incl. verzending), WooCommerce en bol.com de
+//! regelbedragen (zonder verzending); dat staat in de toelichting. Amazon-verkopen leest ARNET nog niet.
 
 use crate::db::euro;
 use crate::store::Settings;
@@ -151,7 +153,7 @@ fn shopify(conn: &Connection, settings: &Settings, start: &str) -> Result<Shop, 
     let lines = format!("FROM shopify_order_lines l WHERE l.order_id IN (SELECT id FROM shopify_orders WHERE day >= ?1 AND {counted})");
     let units: i64 = conn.query_row(&format!("SELECT COALESCE(SUM(l.quantity), 0) {lines}"), [start], |r| r.get(0)).map_err(err)?;
     shop.sales = Some(Sales { orders, units, revenue_cents: Some(cents), currency: s.currency.clone().unwrap_or_else(|| "EUR".into()) });
-    shop.sales_note = "Geannuleerde, terugbetaalde en onbetaalde bestellingen tellen niet mee".into();
+    shop.sales_note = "Ordertotaal incl. verzending; geannuleerde, terugbetaalde en onbetaalde bestellingen tellen niet mee".into();
     let mut stmt = conn.prepare(&format!("SELECT l.title, SUM(l.quantity) {lines} GROUP BY COALESCE(l.product_id, l.title) ORDER BY SUM(l.quantity) DESC, l.title LIMIT 3")).map_err(err)?;
     shop.top = stmt.query_map([start], |r| Ok((r.get(0)?, r.get(1)?))).map_err(err)?.collect::<Result<_, _>>().map_err(err)?;
     let low = crate::shopify::low_stock(conn)?;
@@ -183,6 +185,10 @@ fn empty(platform: &str, name: &str, connected: bool, last_sync: Option<String>,
 
 /// Verkoop uit `channel_sales` (bol.com, WooCommerce); `names` zet een SKU om in een productnaam.
 fn channel_sales(conn: &Connection, shop: &mut Shop, start: &str, names: &dyn Fn(&str) -> Option<String>) -> Result<(), String> {
+    let Some(read) = crate::verkopen::last_read(conn, &shop.platform)? else {
+        shop.sales_note = "De bestellingen zijn nog niet gelezen (of het lezen mislukte): geen verkoopgegevens".into();
+        return Ok(());
+    };
     let (orders, units, cents, unknown, currency): (i64, i64, i64, i64, String) = conn
         .query_row(
             "SELECT COUNT(DISTINCT order_id), COALESCE(SUM(quantity), 0), COALESCE(SUM(line_total_cents), 0),
@@ -193,10 +199,11 @@ fn channel_sales(conn: &Connection, shop: &mut Shop, start: &str, names: &dyn Fn
         )
         .map_err(err)?;
     shop.sales = Some(Sales { orders, units, revenue_cents: (unknown == 0).then_some(cents), currency });
+    shop.sales_note = format!("Bestellingen laatst gelezen {read} (UTC); bedrag = regelbedragen zonder verzendkosten");
     let mut stmt = conn
         .prepare(
             "SELECT CASE WHEN trim(sku) <> '' THEN sku ELSE ean END AS k, SUM(quantity) FROM channel_sales
-             WHERE channel = ?1 AND day >= ?2 AND quantity > 0 GROUP BY lower(k) ORDER BY SUM(quantity) DESC, k LIMIT 3",
+             WHERE channel = ?1 AND day >= ?2 AND quantity > 0 AND (trim(sku) <> '' OR trim(ean) <> '') GROUP BY lower(k) ORDER BY SUM(quantity) DESC, k LIMIT 3",
         )
         .map_err(err)?;
     let rows: Vec<(String, i64)> = stmt.query_map(params![shop.platform, start], |r| Ok((r.get(0)?, r.get(1)?))).map_err(err)?.collect::<Result<_, _>>().map_err(err)?;
@@ -220,10 +227,10 @@ fn bol(conn: &Connection, connected: bool, start: &str) -> Result<Shop, String> 
     shop.products = Some(offers.len());
     let label = |o: &crate::bol::Offer| if o.reference.trim().is_empty() { o.ean.clone() } else { o.reference.clone() };
     channel_sales(conn, &mut shop, start, &|k| offers.iter().find(|o| o.ean == k || o.reference.eq_ignore_ascii_case(k)).map(label))?;
-    shop.sales_note = match crate::verkopen::first_seen(conn, "bol")? {
-        Some(t) => format!("bol.com toont oude bestellingen maar 48 uur; ARNET telt mee sinds {}", &t[..t.len().min(10)]),
-        None => "Nog geen bol.com-bestellingen gezien".into(),
-    };
+    if shop.sales.is_some() {
+        let since = crate::verkopen::first_seen(conn, "bol")?.or(crate::verkopen::last_read(conn, "bol")?).unwrap_or_default();
+        shop.sales_note = format!("{}; bol.com toont oude bestellingen maar 48 uur, dus ARNET telt mee sinds {}", shop.sales_note, &since[..since.len().min(10)]);
+    }
     low(offers.iter().filter(|o| !o.on_hold).map(|o| (label(o), o.corrected_stock.or(o.stock))), &mut shop);
     Ok(shop)
 }
@@ -237,7 +244,9 @@ fn woo(conn: &Connection, connected: bool, start: &str) -> Result<Shop, String> 
     let items = crate::woo::items(conn)?;
     shop.products = Some(items.len());
     channel_sales(conn, &mut shop, start, &|k| items.iter().find(|i| !i.sku.is_empty() && i.sku.eq_ignore_ascii_case(k)).map(|i| i.name.clone()))?;
-    shop.sales_note = "Geannuleerde, terugbetaalde en mislukte bestellingen tellen niet mee".into();
+    if shop.sales.is_some() {
+        shop.sales_note = format!("{}; telt bestellingen die in behandeling, voltooid of in de wacht staan", shop.sales_note);
+    }
     low(items.iter().filter(|i| i.manage_stock && i.status == "publish").map(|i| (i.name.clone(), i.stock)), &mut shop);
     Ok(shop)
 }
@@ -351,8 +360,15 @@ pub fn text_of(c: &Context) -> String {
         }
         out.push(format!("- {}: {}.", s.name, parts.join("; ")));
     }
+    for s in c.shops.iter().filter(|s| !(s.connected || s.last_sync.is_some()) && !s.goals.is_empty()) {
+        out.push(format!("- {} (niet gekoppeld): doelen: {}.", s.name, s.goals.iter().map(goal_text).collect::<Vec<_>>().join("; ")));
+    }
     if !any {
-        return "Er is nog geen winkel gekoppeld, dus ARNET heeft geen bedrijfscontext. Koppel een winkel bij Instellingen → Webshop.".into();
+        out.push("Er is nog geen winkel gekoppeld, dus ARNET heeft geen winkelgegevens. Koppel een winkel bij Instellingen → Webshop.".into());
+        if out.len() == 2 {
+            return out[1].clone();
+        }
+        return out.join("\n");
     }
     if c.restock > 0 {
         out.push(format!("Aanvulvoorstel: {} product(en) raken binnenkort op (zie winkel.aanvullen).", c.restock));
@@ -417,6 +433,7 @@ mod tests {
         conn.execute("INSERT INTO woo_items (id, product_id, name, sku, status, manage_stock, stock) VALUES ('1', 1, 'Snijplank', 'SNIJ-1', 'publish', 1, 2)", []).unwrap();
         let line = Line { line_id: "l1".into(), order_id: "w1".into(), at: t.clone(), sku: "SNIJ-1".into(), ean: String::new(), quantity: 3, line_total_cents: None, currency: String::new() };
         verkopen::store(&conn, "woo", &[line]).unwrap();
+        verkopen::mark_read(&conn, "woo").unwrap();
         // Doelen: één voor alle winkels, één voor WooCommerce, één niet-winkel, en één agentvoorstel (niet goedgekeurd).
         goal(&conn, &p, "Winkel", "Marge minstens 30%");
         goal(&conn, &p, "WooCommerce", "Geen korting op snijplanken");
@@ -440,5 +457,54 @@ mod tests {
         assert!(t.contains("Shopify:") && t.contains("2 bestelling(en), 4 stuk(s), samen €35,00"), "{t}");
         assert!(t.contains("omzetbedrag onbekend") && t.contains("bijna op (1): Snijplank") && t.contains("1 winkelactie(s) wachten"), "{t}");
         assert!(!t.contains("Verzonnen doel") && !t.contains("Elke week een post") && !t.contains("Amazon"), "{t}");
+    }
+
+    #[test]
+    fn venster_onbetaald_lege_sku_en_routine() {
+        let (_d, p, conn) = setup();
+        let t = now_day();
+        let old = (chrono::Local::now() - chrono::Duration::days(DAYS)).format("%Y-%m-%d").to_string();
+        let day = chrono::Local::now().format("%Y-%m-%d").to_string();
+        conn.execute("INSERT INTO shopify_sync (id, currency, last_sync) VALUES (1, 'EUR', ?1)", [&t]).unwrap();
+        // Te oud, onbetaald en terugbetaald tellen niet; alleen o4 telt.
+        for (id, d, status) in [("o1", old.as_str(), "PAID"), ("o2", day.as_str(), "PENDING"), ("o3", day.as_str(), "REFUNDED"), ("o4", day.as_str(), "PAID")] {
+            conn.execute("INSERT INTO shopify_orders (id, name, created_at, day, financial_status, cancelled, total_cents) VALUES (?1, ?1, ?2, ?3, ?4, 0, 1000)", params![id, t, d, status]).unwrap();
+            conn.execute("INSERT INTO shopify_order_lines (order_id, title, quantity, total_cents) VALUES (?1, 'Mat', 1, 1000)", [id]).unwrap();
+        }
+        // bol.com: producten gelezen, bestellingen nog niet → geen verkoopgegevens (geen 0).
+        conn.execute("INSERT INTO bol_sync (id, last_sync) VALUES (1, ?1)", [&t]).unwrap();
+        conn.execute("INSERT INTO bol_offers (offer_id, ean, reference, stock) VALUES ('of1', '871', 'HOES', 1)", []).unwrap();
+        // WooCommerce: twee producten zonder SKU worden geen verzonnen "best verkocht".
+        conn.execute("INSERT INTO woo_sync (id, last_sync) VALUES (1, ?1)", [&t]).unwrap();
+        let line = |id: &str, sku: &str| Line { line_id: id.into(), order_id: id.into(), at: t.clone(), sku: sku.into(), ean: String::new(), quantity: 2, line_total_cents: Some(500), currency: "EUR".into() };
+        verkopen::store(&conn, "woo", &[line("a", ""), line("b", ""), line("c", "SNIJ-1")]).unwrap();
+        verkopen::mark_read(&conn, "woo").unwrap();
+        // Een routine-actie die nog loopt telt niet als "wacht op jou"; een gedane telt deze week.
+        for (key, routine, status) in [("r1", 1, "wacht_op_goedkeuring"), ("r2", 0, "gedaan"), ("r3", 0, "onzeker")] {
+            let a = crate::apps::propose(&conn, &p, "shopify", "shopify", "prijs", key, "", &json!({}), None).unwrap();
+            conn.execute("UPDATE app_actions SET status = ?1 WHERE id = ?2", params![status, a.id]).unwrap();
+            conn.execute("INSERT INTO business_ops (op_key, action_id, agent_id, action, routine, created_at) VALUES (?1, ?2, 'shopify', 'shopify.prijs', ?3, ?4)", params![key, a.id, routine, t]).unwrap();
+        }
+        let c = build(&conn, &Settings { shopify_shop: "w".into(), ..Settings::default() }, Linked { bol: true, woo: true, ..Linked::default() }).unwrap();
+        let s = &c.shops[0];
+        assert_eq!(s.sales.as_ref().map(|v| (v.orders, v.units, v.revenue_cents)), Some((1, 1, Some(1000))));
+        assert_eq!((s.waiting, s.done_7d, s.failed_7d), (0, 1, 1));
+        let b = &c.shops[1];
+        assert!(b.sales.is_none() && b.sales_note.contains("nog niet gelezen"), "{}", b.sales_note);
+        assert_eq!((b.products, b.low_stock.clone()), (Some(1), vec!["HOES".to_string()]));
+        let w = &c.shops[2];
+        assert_eq!(w.sales.as_ref().map(|v| (v.orders, v.units, v.revenue_cents)), Some((3, 6, Some(1500))));
+        assert_eq!(w.top, vec![("SNIJ-1".to_string(), 2)], "regels zonder SKU worden niet samengevoegd tot één product");
+        let txt = text_of(&c);
+        let bol_line = txt.lines().find(|l| l.starts_with("- bol.com:")).unwrap();
+        assert!(bol_line.contains("verkoop: geen gegevens") && !bol_line.contains("0 bestelling"), "{txt}");
+    }
+
+    #[test]
+    fn doel_voor_niet_gekoppelde_winkel_blijft_zichtbaar() {
+        let (_d, p, conn) = setup();
+        goal(&conn, &p, "Amazon", "Eerst testen met 5 producten");
+        let t = text(&conn, &Settings::default()).unwrap();
+        assert!(t.contains("Amazon (niet gekoppeld): doelen: Eerst testen met 5 producten") && t.contains("nog geen winkel gekoppeld"), "{t}");
     }
 }

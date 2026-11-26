@@ -1749,6 +1749,8 @@ export function createMockBackend(
   ];
   // Aanvulvoorstel (B222): demo-verkoop van 30 dagen per product.
   const demoSold30: Record<string, number> = { "1": 30, "2": 6 };
+  // B322: regels van de demobestelling #1001 (2 × Bamboe telefoonhoes à € 24,95 = € 49,90).
+  const demoOrderLines: Record<string, [string, number][]> = { "1": [["Bamboe telefoonhoes", 2]] };
   // Voorraad gelijk houden (B212): zelfde regels als voorraadsync.rs (koppelen op SKU; bol.com hooguit 999).
   const stockSync: StockSyncConfig = { enabled: false, master: "shopify", last_run: null, last_note: null };
   const stockPlan = (master: string) => {
@@ -5237,29 +5239,35 @@ export function createMockBackend(
       const summary = await api.shopifySummary();
       const sh = shop("shopify", "Shopify", !!settings.shopify_shop.trim(), summary.last_sync);
       if (sh.last_sync) {
-        const orders = (await api.shopifyOrders(1000)).filter((o) => !o.cancelled);
+        // Zelfde telling als COUNTED_ORDER_SQL, over 30 dagen; stuks en best verkocht uit de regels van die bestellingen.
+        const since = Date.now() - 30 * 86_400_000;
+        const orders = (await api.shopifyOrders(1000)).filter(
+          (o) => !o.cancelled && !["PENDING", "VOIDED", "EXPIRED", "REFUNDED"].includes(o.financial_status.toUpperCase()) && Date.parse(o.created_at) >= since,
+        );
+        const lines = orders.flatMap((o) => demoOrderLines[o.id] ?? []);
         const products = await api.shopifyProducts();
         sh.products = products.length;
-        sh.sales = { orders: orders.length, units: Object.values(demoSold30).reduce((a, b) => a + b, 0), revenue_cents: orders.reduce((a, o) => a + o.total_cents, 0), currency: "EUR" };
-        sh.sales_note = "Geannuleerde, terugbetaalde en onbetaalde bestellingen tellen niet mee";
-        sh.top = products.map((p) => [p.title, demoSold30[p.id] ?? 0] as [string, number]).filter(([, n]) => n > 0).sort((a, b) => b[1] - a[1]).slice(0, 3);
+        sh.sales = { orders: orders.length, units: lines.reduce((a, [, q]) => a + q, 0), revenue_cents: orders.reduce((a, o) => a + o.total_cents, 0), currency: "EUR" };
+        sh.sales_note = "Ordertotaal incl. verzending; geannuleerde, terugbetaalde en onbetaalde bestellingen tellen niet mee";
+        const per = new Map<string, number>();
+        for (const [t, q] of lines) per.set(t, (per.get(t) ?? 0) + q);
+        sh.top = [...per.entries()].sort((a, b) => b[1] - a[1] || a[0].localeCompare(b[0])).slice(0, 3);
         lowOf(sh, products.filter((p) => p.status === "ACTIVE" && p.tracks_inventory).map((p) => [p.title, p.inventory]));
       } else if (sh.connected) {
         sh.sales_note = "Nog niet opgehaald: er zijn nog geen verkoopgegevens";
       }
-      const none = { orders: 0, units: 0, revenue_cents: 0, currency: "EUR" };
+      // De demo leest geen bestellingen van bol.com of WooCommerce: dus geen verkoopgegevens (null), nooit 0.
+      const unread = "De bestellingen zijn nog niet gelezen (of het lezen mislukte): geen verkoopgegevens";
       const bol = shop("bol", "bol.com", (await api.bolStatus()).configured, bolSynced);
       if (bolSynced) {
         bol.products = bolOffers.length;
-        bol.sales = { ...none };
-        bol.sales_note = "Nog geen bol.com-bestellingen gezien";
+        bol.sales_note = unread;
         lowOf(bol, bolOffers.filter((o) => !o.on_hold).map((o) => [o.reference || o.ean, o.corrected_stock ?? o.stock]));
       }
       const woo = shop("woo", "WooCommerce", (await api.wooStatus()).configured, wooSynced);
       if (wooSynced) {
         woo.products = wooItems.length;
-        woo.sales = { ...none };
-        woo.sales_note = "Geannuleerde, terugbetaalde en mislukte bestellingen tellen niet mee";
+        woo.sales_note = unread;
         lowOf(woo, wooItems.filter((i) => i.manage_stock && i.status === "publish").map((i) => [i.name, i.stock]));
       }
       const amz = shop("amazon", "Amazon", (await api.amazonStatus()).configured, amazonSynced);

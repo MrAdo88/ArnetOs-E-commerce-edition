@@ -3476,6 +3476,14 @@ mod tests {
     }
 
     #[test]
+    fn b322_winkel_overzicht_geeft_eerlijke_bedrijfscontext() {
+        let (_d, p, conn) = setup();
+        let item = create(&conn, &p, &work("shopify", "Advies voor mijn winkels", "")).unwrap();
+        let out = run_tool(&conn, &p, &Settings::default(), &Endpoints::default(), &item, "winkel.overzicht", &json!({})).unwrap();
+        assert!(out.contains("nog geen winkel gekoppeld"), "{out}");
+    }
+
+    #[test]
     fn sturingspoging_in_uitkomst_van_gereedschap_wordt_gemarkeerd_en_gelogd() {
         // AUIC fase 6 (B137): elke uitkomst van gereedschap gaat door de scanner.
         let (_d, p, conn) = setup();

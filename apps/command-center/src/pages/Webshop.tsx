@@ -844,15 +844,34 @@ function StockSync() {
 function ShopContextCard() {
   const { backend, navigate } = useApp();
   const [ctx, setCtx] = useState<ShopContextT | null>(null);
+  const [failed, setFailed] = useState<string | null>(null);
   const [where, setWhere] = useState("Winkel");
   const [goal, setGoal] = useState("");
   const [note, setNote] = useState<{ ok: boolean; text: string } | null>(null);
-  const load = useCallback(() => backend.shopContext().then(setCtx).catch(() => setCtx(null)), [backend]);
+  const load = useCallback(
+    () =>
+      backend
+        .shopContext()
+        .then((c) => {
+          setCtx(c);
+          setFailed(null);
+        })
+        .catch((e) => setFailed(errorText(e))),
+    [backend],
+  );
   useEffect(() => {
     void load();
   }, [load]);
-  if (!ctx) return null;
+  if (!ctx) {
+    return failed ? (
+      <section className="card stack" role="region" aria-label="Bedrijfscontext per winkel">
+        <h2 className="section-title">Bedrijfscontext per winkel</h2>
+        <p className="error-text">Niet beschikbaar: {failed}</p>
+      </section>
+    ) : null;
+  }
   const shown = ctx.shops.filter((s) => s.connected || s.last_sync);
+  const unlinkedGoals = ctx.shops.filter((s) => !(s.connected || s.last_sync) && s.goals.length > 0);
   const goalText = (g: { title: string; content: string }) => (g.content.trim() && g.content.trim() !== g.title.trim() ? `${g.title}: ${g.content}` : g.title);
   return (
     <section className="card stack" role="region" aria-label="Bedrijfscontext per winkel">
@@ -864,7 +883,7 @@ function ShopContextCard() {
       {ctx.paused && <p className="error-text">Winkelacties staan op pauze: er wordt niets uitgevoerd.</p>}
       <div className="stack" aria-label="Doelen en afspraken">
         <b>Doelen en afspraken</b>
-        {ctx.goals.length === 0 && shown.every((s) => s.goals.length === 0) ? (
+        {ctx.goals.length === 0 && ctx.shops.every((s) => s.goals.length === 0) ? (
           <p className="muted small">Nog geen doelen vastgelegd. ARIA verzint ze niet; voeg ze hieronder toe.</p>
         ) : (
           ctx.goals.map((g) => (
@@ -872,6 +891,13 @@ function ShopContextCard() {
               Alle winkels: {goalText(g)}
             </p>
           ))
+        )}
+        {unlinkedGoals.flatMap((s) =>
+          s.goals.map((g) => (
+            <p key={g.id} className="small">
+              {s.name} (niet gekoppeld): {goalText(g)}
+            </p>
+          )),
         )}
         <div className="row">
           <select aria-label="Voor welke winkel" value={where} onChange={(e) => setWhere(e.target.value)}>

@@ -3699,10 +3699,21 @@ describe("Command Center", () => {
     await backend.shopifySyncNow();
     const ctx = await backend.shopContext();
     const shop = ctx.shops.find((s) => s.platform === "shopify")!;
-    expect(shop.sales).toMatchObject({ orders: 1, revenue_cents: 4990 });
+    expect(shop.sales).toEqual({ orders: 1, units: 2, revenue_cents: 4990, currency: "EUR" });
+    expect(shop.top).toEqual([["Bamboe telefoonhoes", 2]]);
     expect(shop.low_stock).toEqual(["Bamboe telefoonhoes"]);
     // Amazon: verkoop wordt (nog) niet gelezen, dus null, niet 0.
     expect(ctx.shops.find((s) => s.platform === "amazon")!.sales).toBeNull();
+    // Een doel voor een winkel die niet gekoppeld is, blijft zichtbaar.
+    fireEvent.change(box.getByLabelText("Voor welke winkel"), { target: { value: "Amazon" } });
+    fireEvent.change(box.getByLabelText("Nieuw doel"), { target: { value: "Eerst 5 producten" } });
+    fireEvent.click(box.getByRole("button", { name: "Doel toevoegen" }));
+    expect(await box.findByText("Amazon (niet gekoppeld): Eerst 5 producten")).toBeTruthy();
+    // bol.com gekoppeld en opgehaald, maar bestellingen niet gelezen: geen verkoopgegevens, geen 0.
+    await backend.setSecret("bol_client_id", "x");
+    await backend.setSecret("bol_client_secret", "y");
+    await backend.bolSyncNow();
+    expect((await backend.shopContext()).shops.find((s) => s.platform === "bol")!.sales).toBeNull();
   });
 
   it("Groei: Shopify-product met bewijs, en de noodstop houdt de analyse tegen", async () => {
