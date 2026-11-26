@@ -311,6 +311,26 @@ pub async fn woo_change(kind: String, item: String, value: String) -> Result<Pro
     .await
 }
 
+// --- Gebeurtenis: lage voorraad zet het team in (B329) ---
+
+#[tauri::command]
+pub async fn event_config() -> Result<arnet_core::gebeurtenissen::Config, String> {
+    let p = paths()?;
+    blocking(move || arnet_core::gebeurtenissen::config(&db::open(&p)?)).await
+}
+
+#[tauri::command]
+pub async fn event_config_set(enabled: bool, max_per_day: i64) -> Result<arnet_core::gebeurtenissen::Config, String> {
+    let p = paths()?;
+    blocking(move || arnet_core::gebeurtenissen::set_config(&db::open(&p)?, &p, enabled, max_per_day)).await
+}
+
+#[tauri::command]
+pub async fn event_runs() -> Result<Vec<arnet_core::gebeurtenissen::EventRun>, String> {
+    let p = paths()?;
+    blocking(move || arnet_core::gebeurtenissen::recent(&db::open(&p)?, 10)).await
+}
+
 // --- Bedrijfscontext per winkel (B322): vers uitgerekend, schrijft niets ---
 
 #[tauri::command]

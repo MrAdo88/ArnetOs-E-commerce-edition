@@ -1859,8 +1859,27 @@ CREATE TABLE IF NOT EXISTS shop_caps (
 /// De kolom zelf komt via `add_column_once` (een migratie mag opnieuw draaien, bijv. na een teruggezette back-up).
 pub const SCHEMA_V79: &str = "";
 
+/// V80 (B329): gebeurtenissen die zelf werk starten (lage voorraad → werkstroom), aan/uit en wat er gestart is.
+pub const SCHEMA_V80: &str = "
+CREATE TABLE IF NOT EXISTS event_triggers (
+    kind        TEXT PRIMARY KEY,
+    enabled     INTEGER NOT NULL DEFAULT 0,
+    max_per_day INTEGER NOT NULL DEFAULT 3,
+    updated_at  TEXT
+);
+CREATE TABLE IF NOT EXISTS event_runs (
+    id         INTEGER PRIMARY KEY AUTOINCREMENT,
+    kind       TEXT NOT NULL,
+    subject    TEXT NOT NULL,
+    name       TEXT NOT NULL,
+    root_id    INTEGER NOT NULL,
+    started_at TEXT NOT NULL
+);
+CREATE INDEX IF NOT EXISTS event_runs_subject ON event_runs (kind, subject, started_at);
+";
+
 /// Nieuwste databaseversie.
-pub const LATEST: i64 = 79;
+pub const LATEST: i64 = 80;
 
 const SCHEMA_V46: &str = "
 CREATE TABLE IF NOT EXISTS todos (
@@ -2250,6 +2269,9 @@ fn migrate_locked(conn: &Connection) -> Result<(), String> {
         add_column_once(conn, "conversation_messages", "soort", "TEXT NOT NULL DEFAULT 'gewoon'")?;
         conn.execute_batch(&format!("{SCHEMA_V79} PRAGMA user_version = 79;")).map_err(err)?;
     }
+    if version < 80 {
+        conn.execute_batch(&format!("{SCHEMA_V80} PRAGMA user_version = 80;")).map_err(err)?;
+    }
     Ok(())
 }
 
@@ -2470,9 +2492,9 @@ mod tests {
         assert_eq!(oauth, 3, "V53: tabellen voor de online AI-koppeling");
         // V57–V60 (B204–B212): winkelacties, bol.com, WooCommerce en voorraad gelijk houden.
         let shops: i64 = conn
-            .query_row("SELECT COUNT(*) FROM sqlite_master WHERE name IN ('shopify_variants', 'routine_rules', 'business_ops', 'bol_offers', 'woo_items', 'voorraad_sync', 'kanaal_pogingen', 'channel_sales', 'amazon_items', 'shop_caps')", [], |r| r.get(0))
+            .query_row("SELECT COUNT(*) FROM sqlite_master WHERE name IN ('shopify_variants', 'routine_rules', 'business_ops', 'bol_offers', 'woo_items', 'voorraad_sync', 'kanaal_pogingen', 'channel_sales', 'amazon_items', 'shop_caps', 'event_triggers', 'event_runs')", [], |r| r.get(0))
             .unwrap();
-        assert_eq!(shops, 10, "V57–V78: tabellen voor winkelacties, voorraad, verkopen, Amazon en rechten");
+        assert_eq!(shops, 12, "V57–V80: tabellen voor winkelacties, voorraad, verkopen, Amazon, rechten en gebeurtenissen");
         // V61 (B208): het modelregister bestaat en is leeg na de upgrade.
         let providers: i64 = conn.query_row("SELECT COUNT(*) FROM ai_provider_status", [], |r| r.get(0)).unwrap();
         assert_eq!(providers, 0, "V61: modelregister");

@@ -3678,6 +3678,24 @@ describe("Command Center", () => {
     expect(bol.rights.map((r) => `${r.action}:${r.state}`)).toEqual(["lezen:onbekend", "prijs:onbekend", "voorraad:onbekend", "publiceren:nee"]);
   });
 
+  it("B329: vanzelf bij lage voorraad: standaard uit, aanzetten met daglimiet", async () => {
+    const backend = createMockBackend("e-commerce");
+    await backend.saveSettings({ ...(await backend.getSettings()), shopify_shop: "testwinkel" });
+    render(<App backend={backend} />);
+    await screen.findByText("Systeemstatus");
+    nav("Webshop");
+    const box = within(await screen.findByRole("region", { name: "Vanzelf bij lage voorraad" }));
+    expect(box.getByText("uit")).toBeTruthy();
+    fireEvent.change(box.getByLabelText("Hooguit per dag"), { target: { value: "11" } });
+    fireEvent.click(box.getByRole("button", { name: "Aanzetten" }));
+    expect(await box.findByText(/1 tot 10/)).toBeTruthy();
+    expect((await backend.eventConfig()).enabled).toBe(false);
+    fireEvent.change(box.getByLabelText("Hooguit per dag"), { target: { value: "2" } });
+    fireEvent.click(box.getByRole("button", { name: "Aanzetten" }));
+    expect(await box.findByText("aan (hooguit 2 per dag)")).toBeTruthy();
+    expect(await backend.eventConfig()).toMatchObject({ enabled: true, max_per_day: 2 });
+  });
+
   it("B322: bedrijfscontext per winkel: geen gegevens is geen 0, doelen uit het geheugen", async () => {
     const backend = createMockBackend("e-commerce");
     await backend.saveSettings({ ...(await backend.getSettings()), shopify_shop: "testwinkel" });

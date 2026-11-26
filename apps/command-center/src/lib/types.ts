@@ -489,6 +489,22 @@ export interface ShopRights {
   note: string;
 }
 
+/** Gebeurtenis: lage voorraad zet het team in (B329). Standaard uit. */
+export interface EventConfig {
+  enabled: boolean;
+  max_per_day: number;
+  updated_at: string | null;
+}
+
+export interface EventRun {
+  id: number;
+  kind: string;
+  subject: string;
+  name: string;
+  root_id: number;
+  started_at: string;
+}
+
 /** Bedrijfscontext per winkel (B322). `null` = geen gegevens, nooit 0. */
 export interface ShopSales {
   orders: number;

@@ -18,6 +18,14 @@ Legenda: ✅ klaar · 🔄 bezig · ⏳ nog niet gestart · ⛔ geblokkeerd
 
 
 
+## Vanzelf bij lage voorraad (B329) (26-11)
+
+✅ Webshop → Vanzelf bij lage voorraad: als jij dit aanzet, start ARNET na nieuwe Shopify-gegevens zelf de werkstroom
+"Winkeltaak met het team" voor een product dat bijna op raakt. Per product hooguit één keer per week, met een daglimiet
+die jij kiest. De wijziging wacht op jouw goedkeuring, of gaat vanzelf als je voor Shopify-voorraad een routineregel
+aanzette. Werkt alleen zolang ARNET of de achtergronddienst draait. Getest met tests en in de demo (de demo start zelf
+niets); nog niet met een echt taalmodel of je echte winkel.
+
 ## Winkeltaak met het team (B328) (26-11)
 
 ✅ Nieuwe werkstroom "Winkeltaak met het team" (Task Commander → werkstromen): je typt één winkeltaak, bijvoorbeeld
