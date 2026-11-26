@@ -811,7 +811,7 @@ export interface Backend {
   amazonSyncNow(): Promise<AmazonStatus>;
   amazonItems(): Promise<AmazonItem[]>;
   amazonChange(kind: "prijs" | "voorraad", sku: string, value: string): Promise<BusinessProposed>;
-  /** Gebeurtenis (B329): bij lage voorraad vanzelf het team inzetten. */
+  /** Gebeurtenis (B330): bij lage voorraad vanzelf het team inzetten. */
   eventConfig(): Promise<EventConfig>;
   eventConfigSet(enabled: boolean, maxPerDay: number): Promise<EventConfig>;
   eventRuns(): Promise<EventRun[]>;

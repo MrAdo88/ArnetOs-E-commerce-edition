@@ -1,4 +1,4 @@
-//! Gebeurtenissen die zelf werk starten (B329, eindtest G "zelfstandig na een gebeurtenis").
+//! Gebeurtenissen die zelf werk starten (B330, eindtest G "zelfstandig na een gebeurtenis").
 //!
 //! De gebruiker zet vooraf aan: "als een product bijna op raakt, zet dan het team erop". Na nieuwe winkelgegevens
 //! kijkt de agent-runtime naar het aanvulvoorstel (`aanvullen`) en start per product de ingebouwde werkstroom

@@ -842,7 +842,7 @@ function StockSync() {
   );
 }
 
-/** B329: bij lage voorraad vanzelf het team inzetten (werkstroom "Winkeltaak met het team"). Standaard uit. */
+/** B330: bij lage voorraad vanzelf het team inzetten (werkstroom "Winkeltaak met het team"). Standaard uit. */
 function EventCard() {
   const { backend } = useApp();
   const [cfg, setCfg] = useState<EventConfig | null>(null);

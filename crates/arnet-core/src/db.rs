@@ -1859,7 +1859,7 @@ CREATE TABLE IF NOT EXISTS shop_caps (
 /// De kolom zelf komt via `add_column_once` (een migratie mag opnieuw draaien, bijv. na een teruggezette back-up).
 pub const SCHEMA_V79: &str = "";
 
-/// V80 (B329): gebeurtenissen die zelf werk starten (lage voorraad → werkstroom), aan/uit en wat er gestart is.
+/// V80 (B330): gebeurtenissen die zelf werk starten (lage voorraad → werkstroom), aan/uit en wat er gestart is.
 pub const SCHEMA_V80: &str = "
 CREATE TABLE IF NOT EXISTS event_triggers (
     kind        TEXT PRIMARY KEY,

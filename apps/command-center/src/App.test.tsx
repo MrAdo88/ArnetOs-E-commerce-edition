@@ -3678,7 +3678,7 @@ describe("Command Center", () => {
     expect(bol.rights.map((r) => `${r.action}:${r.state}`)).toEqual(["lezen:onbekend", "prijs:onbekend", "voorraad:onbekend", "publiceren:nee"]);
   });
 
-  it("B329: vanzelf bij lage voorraad: standaard uit, aanzetten met daglimiet", async () => {
+  it("B330: vanzelf bij lage voorraad: standaard uit, aanzetten met daglimiet", async () => {
     const backend = createMockBackend("e-commerce");
     await backend.saveSettings({ ...(await backend.getSettings()), shopify_shop: "testwinkel" });
     render(<App backend={backend} />);

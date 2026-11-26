@@ -311,7 +311,7 @@ pub async fn woo_change(kind: String, item: String, value: String) -> Result<Pro
     .await
 }
 
-// --- Gebeurtenis: lage voorraad zet het team in (B329) ---
+// --- Gebeurtenis: lage voorraad zet het team in (B330) ---
 
 #[tauri::command]
 pub async fn event_config() -> Result<arnet_core::gebeurtenissen::Config, String> {

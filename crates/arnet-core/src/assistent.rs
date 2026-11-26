@@ -1433,7 +1433,12 @@ fn history_turns(all: &[Message]) -> Vec<crate::ai::Beurt> {
     let start = all.len().saturating_sub(HISTORY);
     all[start..]
         .iter()
-        .map(|m| crate::ai::Beurt { gebruiker: m.role == "gebruiker", tekst: shorten(&m.content, HISTORY_CHARS) })
+        .map(|m| crate::ai::Beurt {
+            gebruiker: m.role == "gebruiker",
+            tekst: shorten(&m.content, HISTORY_CHARS),
+            // B329: de uitkomst van een bewaarde opdracht gaat als gemarkeerde informatie mee, niet als eigen woorden.
+            opdracht: m.soort == OPDRACHT && m.role != "gebruiker",
+        })
         .collect()
 }
 
@@ -2841,6 +2846,28 @@ mod tests {
         // Een lange uitkomst wordt ingekort.
         let lang = record_action(&conn, &p, ARIA, Some(id), None, &"a".repeat(10_000)).unwrap();
         assert!(lang.messages.last().unwrap().content.chars().count() <= ACTION_CHARS + 1);
+    }
+
+    /// B329: bij een online AI gaat de uitkomst van een bewaarde opdracht als gemarkeerde informatie mee aan de kant
+    /// van de gebruiker; ARIA's eigen antwoorden blijven beurten van de assistent.
+    #[test]
+    fn b329_online_ai_krijgt_uitkomst_van_een_opdracht_gemarkeerd() {
+        let (_d, p, conn) = setup();
+        let chat = |a: &str| ("200 OK", json!({"choices": [{"message": {"content": json!({"antwoord": a, "taken": []}).to_string()}}], "usage": {"prompt_tokens": 10, "completion_tokens": 5}}).to_string());
+        let (url, h) = crate::ai::tests::serve(vec![chat("Ik zoek het voor je op."), chat("De eerste site was voorbeeld.nl.")]);
+        let s = Settings { ai_provider: "compatibel".into(), ai_model: "test".into(), ai_compat_url: url, ..Settings::default() };
+        let v = ask(&conn, &p, &s, &Endpoints::default(), None, "Welke fietsen zijn goed?").unwrap();
+        let id = v.conversation.id;
+        record_action(&conn, &p, ARIA, Some(id), Some("zoek op internet naar racefietsen"), "1. Racefietsen kopen (https://voorbeeld.nl/race)").unwrap();
+        ask(&conn, &p, &s, &Endpoints::default(), Some(id), "Welke site stond als eerste?").unwrap();
+        let bodies: Vec<serde_json::Value> = h.join().unwrap().iter().map(|r| serde_json::from_str(&r[r.find("\r\n\r\n").unwrap() + 4..]).unwrap()).collect();
+        let msgs = bodies[1]["messages"].as_array().unwrap();
+        let rollen: Vec<&str> = msgs.iter().map(|m| m["role"].as_str().unwrap()).collect();
+        assert_eq!(rollen, ["system", "user", "assistant", "user", "assistant", "user"]);
+        let opdracht = msgs[3]["content"].as_str().unwrap();
+        assert!(opdracht.starts_with("zoek op internet naar racefietsen") && opdracht.contains(crate::ai::OPDRACHT_KOP) && opdracht.contains("https://voorbeeld.nl/race"), "{opdracht}");
+        assert!(msgs.iter().filter(|m| m["role"] == "assistant").all(|m| !m["content"].as_str().unwrap().contains("voorbeeld.nl/race")), "niet als eigen woorden");
+        assert!(msgs[0]["content"].as_str().unwrap().contains(crate::ai::OPDRACHT_KOP), "systeeminstructie legt de kop uit");
     }
 
     /// B320: een vervolgvraag die terugverwijst krijgt geen vast winkelantwoord over de hele winkel, maar gaat

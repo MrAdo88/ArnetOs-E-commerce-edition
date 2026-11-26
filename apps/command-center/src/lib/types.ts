@@ -489,7 +489,7 @@ export interface ShopRights {
   note: string;
 }
 
-/** Gebeurtenis: lage voorraad zet het team in (B329). Standaard uit. */
+/** Gebeurtenis: lage voorraad zet het team in (B330). Standaard uit. */
 export interface EventConfig {
   enabled: boolean;
   max_per_day: number;

@@ -1788,7 +1788,7 @@ export function createMockBackend(
     }
     return { master, diffs, in_sync, skipped };
   };
-  // Gebeurtenis (B329): standaard uit. De demo heeft geen agent-runtime, dus start hier nooit vanzelf iets.
+  // Gebeurtenis (B330): standaard uit. De demo heeft geen agent-runtime, dus start hier nooit vanzelf iets.
   let eventCfg: EventConfig = { enabled: false, max_per_day: 3, updated_at: null };
   // Rechten per winkel (B321): moment van de laatste demo-controle.
   let shopRightsChecked: string | null = null;

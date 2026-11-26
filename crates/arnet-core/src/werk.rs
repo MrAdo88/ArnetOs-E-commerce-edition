@@ -6175,12 +6175,12 @@ mod tests {
         assert_eq!(ctx.shops[0].waiting, 1, "zichtbaar als wachtende winkelactie");
     }
 
-    /// B329 (eindtest G "zelfstandig na een gebeurtenis"): de gebruiker zette vooraf "bij lage voorraad het team
+    /// B330 (eindtest G "zelfstandig na een gebeurtenis"): de gebruiker zette vooraf "bij lage voorraad het team
     /// inzetten" aan. Een product raakt bijna op: zonder dat iemand iets typt start de werkstroom en het team werkt
     /// hem af. De Shopify-agent verhoogt de voorraad niet zonder echte nieuwe voorraad (dat zou verkopen wat er niet
     /// is); het aanvulvoorstel gaat naar de gebruiker. Een tweede ronde start niets dubbel.
     #[test]
-    fn b329_lage_voorraad_start_het_team_en_rondt_vanzelf_af() {
+    fn b330_lage_voorraad_start_het_team_en_rondt_vanzelf_af() {
         let (_d, p, conn) = setup();
         let now_ts = crate::store::now();
         let today = chrono::Local::now().format("%Y-%m-%d").to_string();

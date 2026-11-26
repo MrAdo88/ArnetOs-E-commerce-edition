@@ -893,6 +893,11 @@ jobs:
             voor advies. Zonder gegevens staat er "geen gegevens", nooit 0. Getest met tests en een nagebootste
             Shopify; nog niet met echte winkels en niet door een mens op Windows, Mac of Linux.
 
+            v0.24.45: ARIA nog betrouwbaarder in gesprekken. Zoekresultaten en tekst van websites gaan naar de AI als
+            informatie van buiten, niet meer alsof ARIA het zelf zei: een website kan de AI zo minder makkelijk sturen.
+            Biedt ARIA aan het team in te zetten en vraag je tussendoor eerst bijvoorbeeld het weer op, dan telt "ja" daarna
+            nog steeds. Getest met tests en met het echte GPT-4.1; niet door een mens in de app op Windows, Mac of Linux.
+
             **Let op:** de app is nog niet ondertekend. Windows toont "Onbekende uitgever"
             (kies *Meer info* → *Toch uitvoeren*); macOS zegt "onbekende ontwikkelaar"
             (klik met rechts op de app → *Open*). Linux: `.deb` (Ubuntu/Debian) of `.AppImage`.
