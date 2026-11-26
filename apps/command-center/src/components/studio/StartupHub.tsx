@@ -133,7 +133,7 @@ export function StartupHub({ onClose }: { onClose: () => void }) {
                   {(notes.data ?? []).slice(0, 3).map((n) => (
                     <li key={n.id}>
                       <button type="button" onClick={go(() => navigate("notifications"))}>
-                        <Bell {...icon} aria-hidden /> <span className="hub-ellipsis">{n.text}</span>
+                        <Bell {...icon} aria-hidden /> <span className="hub-ellipsis" title={n.text}>{n.text}</span>
                       </button>
                     </li>
                   ))}

@@ -258,7 +258,7 @@ export function VoiceStudio() {
         ) : (
           <>
             <VoiceSetup status={status} onChanged={refresh} />
-            <table className="log-table">
+            <div className="table-scroll"><table className="log-table">
               <caption className="sr-only">Wat er op deze computer staat</caption>
               <thead>
                 <tr>
@@ -337,7 +337,7 @@ export function VoiceStudio() {
                   );
                 })}
               </tbody>
-            </table>
+            </table></div>
             {status.tts_engine === "piper" && (
               <details className="mk-adv">
                 <summary>Eigen Piper-stem toevoegen (bijv. van piperhub.org of Hugging Face)</summary>
