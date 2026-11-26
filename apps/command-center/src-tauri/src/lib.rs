@@ -969,9 +969,9 @@ fn connector_permission(id: i64, tool: String, permission: String) -> Result<arn
 
 // --- Task Commander, Skill Engine en Workflow Library (B164) ---
 
-/// Plan voorstellen met de gekozen AI. Voert niets uit; de gebruiker past het plan aan en start het zelf.
+/// Plan voorstellen met de gekozen AI (of direct antwoord via `intentie::route`, B245). Voert niets uit; de gebruiker past het plan aan en start het zelf.
 #[tauri::command]
-async fn commander_propose(text: String) -> Result<arnet_core::commander::Plan, String> {
+async fn commander_propose(text: String) -> Result<arnet_core::commander::Proposal, String> {
     let p = paths()?;
     let settings = store::load_settings(&p)?;
     blocking(move || arnet_core::commander::propose(&db::open(&p)?, &p, &settings, &Endpoints::default(), &text)).await

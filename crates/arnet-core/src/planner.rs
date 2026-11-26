@@ -573,8 +573,31 @@ fn start(conn: &Connection, paths: &Paths, a: &Automation, run_id: i64, schedule
     }
 }
 
-/// Kosten van een uitvoering: AI-verbruik van de agent tussen start en eind. Lokale AI = 0;
-/// betaald zonder prijs = onbekend (None).
+/// Kosten van een uitvoering (B248): eerst exact uit de werkstroom-boom (`work_items` met
+/// dezelfde `root_id`, dus inclusief gedelegeerde deeltaken en zonder ruis van andere taken op
+/// dezelfde agent). Alleen als er op de werkstroom nog geen directe meting staat (oudere rijen
+/// of directe `ai_usage`-invoer), valt hij terug op het tijdvenster in `ai_usage`.
+/// Lokale AI = 0; betaald zonder bekende prijs = onbekend (`None`).
+fn run_cost_for_item(conn: &Connection, item: &werk::WorkItem, agent_id: &str, from: &str, to: &str) -> Result<Option<i64>, String> {
+    let (total_mc, unknown_calls, known_items): (i64, i64, i64) = conn
+        .query_row(
+            "SELECT COALESCE(SUM(cost_millicents), 0), COALESCE(SUM(unknown_cost_calls), 0), COUNT(cost_millicents) \
+             FROM work_items WHERE root_id = ?1",
+            [item.root_id],
+            |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?)),
+        )
+        .map_err(err)?;
+    if unknown_calls > 0 {
+        return Ok(None);
+    }
+    if known_items > 0 {
+        return Ok(Some((total_mc + 999) / 1000));
+    }
+    run_cost(conn, agent_id, from, to)
+}
+
+/// Kosten van een uitvoering (tijdvenster-terugval): AI-verbruik van de agent tussen start en eind.
+/// Lokale AI = 0; betaald zonder prijs = onbekend (`None`).
 fn run_cost(conn: &Connection, agent_id: &str, from: &str, to: &str) -> Result<Option<i64>, String> {
     let mut stmt = conn
         .prepare("SELECT provider, cost_millicents FROM ai_usage WHERE agent_id = ?1 AND kind = 'taak' AND created_at >= ?2 AND created_at <= ?3")
@@ -607,7 +630,7 @@ fn sync(conn: &Connection, paths: &Paths) -> Result<(), String> {
         };
         let (agent, max_cost): (String, Option<i64>) =
             conn.query_row("SELECT agent_id, max_cost_cents FROM automations WHERE id = ?1", [r.automation_id], |x| Ok((x.get(0)?, x.get(1)?))).map_err(err)?;
-        let cost = run_cost(conn, &agent, r.started_at.as_deref().unwrap_or(""), &now())?;
+        let cost = run_cost_for_item(conn, &item, &agent, r.started_at.as_deref().unwrap_or(""), &now())?;
         // Kostenlimiet per uitvoering: overschreden of onbekend → stoppen, nooit doorrekenen.
         if let Some(limit) = max_cost {
             let over = match cost {
@@ -964,5 +987,80 @@ mod tests {
         assert_eq!(werk::get(&conn, r.work_id.unwrap()).unwrap().state, werk::CANCELLED, "geen verweesde werkstroom");
         assert!(validate(&NewAutomation { timezone: "Mars/Olympus".into(), ..briefing("dagelijks", "08:00") }).is_err());
         assert!(validate(&NewAutomation { schedule: Schedule { kind: "wekelijks".into(), time: "08:00".into(), ..Schedule::default() }, ..briefing("wekelijks", "08:00") }).is_err());
+    }
+
+    #[test]
+    fn b248_automatisering_kosten_is_per_werkstroom_en_inclusief_deeltaken() {
+        let (_d, p, conn) = setup();
+        // 1) Gelijktijdige dure AI-aanroep op dezelfde agent (`ceo`) in `ai_usage` mag een gratis
+        //    lokale automatisering niet onterecht blokkeren zodra de werkstroom zelf meet.
+        let mut local_auto = briefing("dagelijks", "08:00");
+        local_auto.max_cost_cents = Some(10);
+        let a = create(&conn, &p, &local_auto, None, utc("2026-11-09T00:00:00Z")).unwrap();
+        tick(&conn, &p, utc("2026-11-09T07:00:00Z")).unwrap();
+        let run_a = runs(&conn, a.id, 1).unwrap().remove(0);
+        let work_a = run_a.work_id.unwrap();
+        conn.execute(
+            "UPDATE work_items SET input_tokens = 250, output_tokens = 80, cost_millicents = 0, unknown_cost_calls = 0 WHERE id = ?1",
+            [work_a],
+        )
+        .unwrap();
+        conn.execute(
+            "INSERT INTO ai_usage (agent_id, day, created_at, provider, model, input_tokens, output_tokens, cost_millicents, kind) \
+             VALUES ('ceo', '2026-11-09', ?1, 'openai', 'gpt-4o', 10000, 5000, 500000, 'taak')",
+            [run_a.started_at.clone().unwrap()],
+        )
+        .unwrap();
+        tick(&conn, &p, utc("2026-11-09T07:01:00Z")).unwrap();
+        let run_a = runs(&conn, a.id, 1).unwrap().remove(0);
+        assert_eq!(run_a.state, "bezig", "andere taak op dezelfde agent mag gratis automatisering niet blokkeren");
+        conn.execute("UPDATE work_items SET state = 'COMPLETED', result = 'klaar' WHERE id = ?1", [work_a]).unwrap();
+        tick(&conn, &p, utc("2026-11-09T07:02:00Z")).unwrap();
+        let run_a = runs(&conn, a.id, 1).unwrap().remove(0);
+        assert_eq!((run_a.state.as_str(), run_a.cost_cents), ("geslaagd", Some(0)));
+
+        // 2) Kosten van een gedelegeerde deeltaak (met dezelfde root_id) tellen WEL mee voor de kostenlimiet.
+        let mut sub_auto = briefing("dagelijks", "09:00");
+        sub_auto.title = "Met deeltaak".into();
+        sub_auto.max_cost_cents = Some(10);
+        let b = create(&conn, &p, &sub_auto, None, utc("2026-11-09T00:00:00Z")).unwrap();
+        tick(&conn, &p, utc("2026-11-09T08:00:00Z")).unwrap();
+        let run_b = runs(&conn, b.id, 1).unwrap().remove(0);
+        let root_b = run_b.work_id.unwrap();
+        conn.execute(
+            "UPDATE work_items SET input_tokens = 100, output_tokens = 40, cost_millicents = 2000, unknown_cost_calls = 0 WHERE id = ?1",
+            [root_b],
+        )
+        .unwrap();
+        let child = werk::create(&conn, &p, &NewWork { agent_id: "marketing".into(), title: "Campagne".into(), description: "Maak plan".into(), required_outputs: String::new(), acceptance_criteria: String::new(), priority: 2 }).unwrap();
+        conn.execute(
+            "UPDATE work_items SET parent_id = ?2, root_id = ?2, input_tokens = 900, output_tokens = 300, cost_millicents = 12000, unknown_cost_calls = 0 WHERE id = ?1",
+            params![child.id, root_b],
+        )
+        .unwrap();
+        tick(&conn, &p, utc("2026-11-09T08:01:00Z")).unwrap();
+        let run_b = runs(&conn, b.id, 1).unwrap().remove(0);
+        assert_eq!((run_b.state.as_str(), run_b.cost_cents), ("geblokkeerd", Some(14)));
+        assert!(run_b.error.contains("Kostenlimiet"), "{}", run_b.error);
+
+        // 3) Onbekende prijs op een deeltaak → hele uitvoering heeft onbekende kosten (None) en stopt bij limiet.
+        let mut unk_auto = briefing("dagelijks", "10:00");
+        unk_auto.title = "Onbekende deeltaak".into();
+        unk_auto.max_cost_cents = Some(50);
+        let c = create(&conn, &p, &unk_auto, None, utc("2026-11-09T00:00:00Z")).unwrap();
+        tick(&conn, &p, utc("2026-11-09T09:00:00Z")).unwrap();
+        let run_c = runs(&conn, c.id, 1).unwrap().remove(0);
+        let root_c = run_c.work_id.unwrap();
+        conn.execute("UPDATE work_items SET cost_millicents = 0, unknown_cost_calls = 0 WHERE id = ?1", [root_c]).unwrap();
+        let child_c = werk::create(&conn, &p, &NewWork { agent_id: "finance".into(), title: "Analyse".into(), description: "Reken marge".into(), required_outputs: String::new(), acceptance_criteria: String::new(), priority: 2 }).unwrap();
+        conn.execute(
+            "UPDATE work_items SET parent_id = ?2, root_id = ?2, input_tokens = 120, unknown_cost_calls = 1 WHERE id = ?1",
+            params![child_c.id, root_c],
+        )
+        .unwrap();
+        tick(&conn, &p, utc("2026-11-09T09:01:00Z")).unwrap();
+        let run_c = runs(&conn, c.id, 1).unwrap().remove(0);
+        assert_eq!((run_c.state.as_str(), run_c.cost_cents), ("geblokkeerd", None));
+        assert!(run_c.error.contains("onbekend"), "{}", run_c.error);
     }
 }

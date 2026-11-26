@@ -99,8 +99,15 @@ pub fn route(profile: &Profile, lang: &str, el_voice: &str, model: &str, el_read
         return Route { provider: "elevenlabs", voice: el_voice.into(), model: model.into(), reason: "ElevenLabs (betaald, door jou ingesteld)".into() };
     }
     let why_not_el = if el_voice.is_empty() { "geen ElevenLabs-stem ingesteld".to_string() } else { el_ready.err().unwrap_or_else(|| "taal niet ondersteund door dit model".into()) };
-    let local = if !local_override.is_empty() && (spraak::voice(local_override).is_ok_and(|v| v.lang == lang) || installed.iter().any(|i| i == local_override)) {
+    let local = if !local_override.is_empty()
+        && (spraak::voice(local_override).is_ok_and(|v| v.lang == lang)
+            || crate::spraak_sherpa::supertonic_voice(local_override).is_some()
+            || installed.iter().any(|i| i == local_override))
+    {
         Some(local_override)
+    } else if lang == "ar" {
+        let preferred = if profile.gender == "man" { "supertonic-m1" } else { "supertonic-f1" };
+        if installed.iter().any(|i| i == preferred) { Some(preferred) } else { local_voice(profile, lang) }
     } else {
         local_voice(profile, lang)
     };

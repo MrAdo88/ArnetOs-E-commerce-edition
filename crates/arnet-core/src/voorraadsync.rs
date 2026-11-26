@@ -169,6 +169,9 @@ fn recently_tried(conn: &Connection, k: &str) -> Result<bool, String> {
 
 /// Zet voor elk verschil een voorraadwijziging klaar (via de gewone regels).
 pub fn run(conn: &Connection, paths: &Paths, settings: &crate::store::Settings, agent_id: &str, master: &str) -> Result<Outcome, String> {
+    if crate::store::emergency_active(paths) {
+        return Err("De noodstop staat aan: voorraad gelijk houden is gepauzeerd".into());
+    }
     let p = plan(conn, master)?;
     let mut out = Outcome { skipped: p.skipped.clone(), ..Outcome::default() };
     for d in &p.diffs {
@@ -332,5 +335,15 @@ mod tests {
         mark(&conn, "bol").unwrap();
         assert!(!due(&conn, "bol", 15).unwrap());
         assert!(due(&conn, "woo", 15).unwrap(), "elke winkel apart");
+    }
+
+    #[test]
+    fn b249_noodstop_houdt_voorraadsync_tegen() {
+        let (_d, p, conn) = setup();
+        seed(&conn);
+        set_config(&conn, &p, true, "shopify").unwrap();
+        crate::store::set_emergency_stop(&p, true, "test").unwrap();
+        assert!(run(&conn, &p, &Settings::default(), "shopify", "shopify").unwrap_err().contains("noodstop"));
+        assert_eq!(crate::approvals::pending_count(&conn).unwrap(), 0);
     }
 }

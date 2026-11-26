@@ -120,8 +120,14 @@ function MakePlan({ team, plan, setPlan, reloadFlows }: { team: Agent[]; plan: C
     setBusy(true);
     setNote(null);
     try {
-      setPlan(await backend.commanderPropose(text));
-      setNote({ ok: true, text: "Voorstel van de AI. Controleer en pas het aan; er is nog niets gestart." });
+      const res = await backend.commanderPropose(text);
+      if (res.answer) {
+        setPlan(null);
+        setNote({ ok: true, text: res.answer });
+      } else if (res.plan) {
+        setPlan(res.plan);
+        setNote({ ok: true, text: "Voorstel van de AI. Controleer en pas het aan; er is nog niets gestart." });
+      }
     } catch (e) {
       setNote({ ok: false, text: errorText(e) });
     } finally {
