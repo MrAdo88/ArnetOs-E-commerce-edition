@@ -9,6 +9,10 @@ wijken de cijfers af van de oudere verslagen (bijvoorbeeld basis beschrijvingen 
 Zelfde route voor alle modellen: samengevoegd, GGUF q8_0 via llama.cpp (commit a28feb4), hetzelfde gespreksformaat
 (`tools/dunky/Modelfile.dunky-v0.1`). Controlegetal dunky-v0.7-q8_0.gguf: `44da71b1…2084e0`.
 
+Let op: de derde keer had bijna dezelfde volgorde-buren als de eerste (draaiing vanaf het midden; na deze meting
+verbeterd). De score volgt vaste regels en beoordeelt geen taal: hieronder scoren beschrijvingen met fout of onzinnig
+Nederlands 1,00 (bijv. b02, b08, b19), en dat geldt ook voor het basismodel en v0.5.
+
 Herkomst van de set: Opgesteld door Claude op 23- en 24-11-2026 (versie 4: 77 taken; nieuw zijn 12 taken over regels die veranderen, waarin het winkelplatform Winkelplein en zijn regels verzonnen zijn); nog niet beoordeeld door de founder en geen echte klanttaken. Niet gebruiken als bewijs van vakwerk voordat de set is nagekeken en uitgebreid tot 100+ echte taken.
 
 ### basis-qwen2.5:1.5b-q8 (takenset e-commerce v4, 3 keer gemeten)

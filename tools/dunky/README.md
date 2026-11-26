@@ -1,8 +1,9 @@
 # Dunky v0.1: voorbereiding van het bijtrainen
 
 **Stand (26-11-2026): Dunky v0.1 tot v0.7 zijn getraind (op de processor) en in Ollama gemeten. Niet uitgebracht. Sinds B326 meten we
-elke versie drie keer, met opwarmen. Zo gemeten halen v0.3, v0.5 en v0.7 de uitbrengregel op beide sets. v0.7 is daarvan de
-duidelijkste bij beschrijvingen en heeft de schoonste voorbeelden; doorsturen is bij v0.7 zwakker dan bij v0.5 (B326).
+elke versie drie keer, met opwarmen. Zo gemeten halen v0.3, v0.5 en v0.7 de uitbrengregel op beide sets, maar die methode
+verlaagt vooral het basismodel: alleen v0.5 haalt het ook zonder opwarmen. v0.7 heeft de ruimste voorsprong bij
+beschrijvingen op de aparte set, maar is zwakker in doorsturen dan v0.5, en de score beoordeelt geen taal (B326).
 Uitbrengen vraagt apart akkoord.** Uitkomst en
 uitleg: `docs/ARNET_MODELS_PROGRESS.md` (fase 6) en `docs/metingen/e-commerce-v4-dunky-v0.1-20261125.md`. De adapter
 staat in `modellen/dunky-v0.1-adapter/`; het trainingsverslag met controlegetallen in `trainingsverslag-v0.1.json`. De GPU-stand van
@@ -46,7 +47,7 @@ Daar zit dus de winst: gereedschap kiezen, en eerlijk zeggen dat er geen regel i
   opdrachten. Echte opdrachten (via de Leerbank, met toestemming) zijn daarom de volgende stap.
 - Echte opdrachten toevoegen (B326): `python3 tools/leerbank/export.py <download> <map>` maakt `dataset.jsonl`;
   `python3 tools/dunky/maak_trainingsdata.py --met-leerbank <map>/dataset.jsonl <buiten-de-repo>/train.jsonl` voegt die
-  bij de voorbeelden na dezelfde lekcontrole en weigert te schrijven in de repository. Train daarna met `--train` op dat
+  bij de voorbeelden na dezelfde lekcontrole (plus een productcontrole op de vrije tekst) en weigert te schrijven in de repository. Train daarna met `--train` op dat
   bestand. Nog niet gebruikt: de Leerbank is leeg.
 - Verdeling van de 615 trainingsvoorbeelden (v0.6 en v0.7): gereedschap kiezen 237, geen regel 112, regel gebruiken 72,
   verlopen regel 24, doorsturen 100, productbeschrijving 70. De "geen regel"-vragen zijn uit onderdelen samengesteld (bijvoorbeeld

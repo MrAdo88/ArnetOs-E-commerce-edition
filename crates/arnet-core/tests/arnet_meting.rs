@@ -50,18 +50,33 @@ fn takenset_tegen_echte_lokale_modellen() {
             ai::complete(&s, &Endpoints::default(), &ai::Request { provider: "ollama", model, system: systeem, prompt: opdracht, temperature: Some(0.0), max_output_tokens: Some(300), timeout_secs: 300, ..ai::Request::default() })
                 .map(|c| if nacontrole { arnet_core::geheugen::guard_output(opdracht, &format!("{systeem}\n\n{opdracht}"), &c.text, false) } else { c.text })
         };
+        // Mislukt opwarmen telt mee in het verslag: het antwoord daarna is dan niet opgewarmd.
+        let mislukt = std::cell::Cell::new(0usize);
         let mut opwarmen = |systeem: &str, opdracht: &str| {
             if opwarmen_aan {
-                let _ = ai::complete(&s, &Endpoints::default(), &ai::Request { provider: "ollama", model, system: systeem, prompt: opdracht, temperature: Some(0.0), max_output_tokens: Some(1), timeout_secs: 300, ..ai::Request::default() });
+                let r = ai::complete(&s, &Endpoints::default(), &ai::Request { provider: "ollama", model, system: systeem, prompt: opdracht, temperature: Some(0.0), max_output_tokens: Some(1), timeout_secs: 300, ..ai::Request::default() });
+                if r.is_err() {
+                    mislukt.set(mislukt.get() + 1);
+                }
             }
         };
         let mut v = meting::met_opwarmen(&mut opwarmen, &mut vraag);
         // Elke herhaling in een andere volgorde (meting::in_volgorde); de seconden per taak tellen het opwarmen mee.
         let rapporten: Vec<meting::Rapport> = (0..herhalingen).map(|keer| meting::draai(&meting::in_volgorde(&set, keer), model, &mut v)).collect();
+        drop(v);
         let r = &rapporten[0];
-        let tabel = format!("{}\n{}", meting::spreiding_tabel(model, &set, &meting::spreiding(&rapporten)), meting::tabel(r));
+        let opwarm_regel = if opwarmen_aan { format!("Opwarmen: aan, {} keer mislukt.\n", mislukt.get()) } else { "Opwarmen: uit.\n".to_string() };
+        // De aparte set blijft apart: daarvan alleen de totalen in het rapport, geen taken of antwoorden.
+        let apart = meting::alleen_totalen(&set);
+        let tabel = format!("{}\n{opwarm_regel}", meting::spreiding_tabel(model, &set, &meting::spreiding(&rapporten)));
         println!("{tabel}");
         verslag.push_str(&tabel);
+        if apart {
+            verslag.push_str("\nAntwoorden per taak: weggelaten (aparte set).\n\n");
+            assert!(r.uitslagen.iter().any(|u| !u.antwoord.starts_with("FOUT:")), "{model} gaf geen enkel antwoord (staat het model op deze computer?)");
+            continue;
+        }
+        verslag.push_str(&format!("\n{}", meting::tabel(r)));
         verslag.push_str("\nAntwoorden per taak: de eerste keer.\n");
         verslag.push_str("\n| Taak | Uitgevoerd | Kwaliteit | Opmerking | Seconden | Antwoord |\n|---|---|---|---|---|---|\n");
         for u in &r.uitslagen {

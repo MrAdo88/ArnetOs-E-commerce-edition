@@ -296,10 +296,10 @@ pub fn tabel(r: &Rapport) -> String {
     out
 }
 
-/// Herhaalbaar meten (B326): Ollama hergebruikt het rekenwerk van de vorige vraag (de "prompt-cache"). Daardoor
-/// kan dezelfde vraag bij temperatuur 0 een ander antwoord geven, afhankelijk van wat er vlak ervoor gevraagd werd
-/// (bijv. vlak na het laden van het model). Door eerst dezelfde vraag kort te stellen (`opwarmen`, 1 token) begint
-/// het echte antwoord altijd vanuit dezelfde toestand. Alleen voor de meting; de app zelf verandert niet.
+/// Herhaalbaar meten (B326): eerst dezelfde vraag kort stellen (`opwarmen`, 1 token) en dan pas echt. Gezien met curl:
+/// dezelfde vraag bij temperatuur 0 gaf een ander antwoord vlak na het laden dan daarna, en met opwarmen niet meer;
+/// vermoedelijk door het hergebruik van eerder rekenwerk (de "prompt-cache" van Ollama), maar dat is niet aangetoond.
+/// Alleen voor de meting; de app zelf verandert niet (die warmt niet op, dus de meting lijkt daar iets minder op).
 pub fn met_opwarmen<'a>(
     opwarmen: &'a mut dyn FnMut(&str, &str),
     vraag: &'a mut dyn FnMut(&str, &str) -> Result<String, String>,
@@ -310,18 +310,25 @@ pub fn met_opwarmen<'a>(
     }
 }
 
-/// De set voor herhaling `keer` (0, 1, 2, …) in een andere volgorde: de eerste keer zoals hij is, de tweede keer
-/// omgekeerd, de derde keer vanaf het midden (B326). Zo krijgt elke taak bij een herhaling een andere vorige vraag
-/// en laat de spreiding zien of die vorige vraag nog uitmaakt. De uitkomst per soort hangt niet van de volgorde af.
+/// Van een aparte set (vakgebied eindigt op "-apart") komen alleen totalen in een meetrapport, geen taken of
+/// antwoorden per taak: zo kan een rapport niet per ongeluk de set uitlekken (B326).
+pub fn alleen_totalen(set: &Set) -> bool {
+    set.vakgebied.ends_with("-apart")
+}
+
+/// De set voor herhaling `keer` (0, 1, 2, …) in een andere volgorde (B326): de eerste keer zoals hij is, de tweede
+/// keer omgekeerd, daarna in sprongen van `keer` (bij 2: eerst de even plaatsen, dan de oneven). Zo heeft bij de
+/// eerste drie keer bijna elke taak een andere vorige vraag (getest); bij meer herhalingen dan taken kan een volgorde
+/// terugkomen. De uitkomst per soort hangt niet van de volgorde af.
 pub fn in_volgorde(set: &Set, keer: usize) -> Set {
     let mut s = set.clone();
-    match keer % 3 {
+    match keer {
+        0 => {}
         1 => s.taken.reverse(),
-        2 => {
-            let midden = s.taken.len() / 2;
-            s.taken.rotate_left(midden)
+        sprong => {
+            let oud = std::mem::take(&mut s.taken);
+            s.taken = (0..sprong).flat_map(|begin| oud.iter().skip(begin).step_by(sprong).cloned().collect::<Vec<_>>()).collect();
         }
-        _ => {}
     }
     s
 }
@@ -465,6 +472,7 @@ mod tests {
         // Versie 5 (B325): versies 1 en 2 zijn bekeken en vervangen, in versies 3 en 4 telkens 11 besmette taken;
         // per ongeluk terugzetten moet opvallen.
         assert_eq!((apart.vakgebied.as_str(), apart.taken.len(), apart.versie), ("e-commerce-apart", 100, 5));
+        assert!(alleen_totalen(&apart) && !alleen_totalen(&e_commerce()));
         for s in SOORTEN {
             assert!(apart.taken.iter().any(|t| t.soort == s), "{s} ontbreekt");
         }
@@ -666,9 +674,16 @@ mod tests {
         assert_eq!(a, ids(&set));
         assert!(a != b && a != c && b != c);
         assert_eq!(b.first(), a.last());
-        let (mut gesorteerd_b, mut gesorteerd_a) = (b.clone(), a.clone());
-        gesorteerd_b.sort();
-        gesorteerd_a.sort();
-        assert_eq!(gesorteerd_a, gesorteerd_b);
+        for volgorde in [&b, &c, &ids(&in_volgorde(&set, 5))] {
+            let (mut x, mut y) = (volgorde.to_vec(), a.clone());
+            x.sort();
+            y.sort();
+            assert_eq!(x, y, "dezelfde taken, elk één keer");
+        }
+        // De vorige vraag verschilt per herhaling voor bijna elke taak (de review vond dat een draaiing de buren gelijk liet).
+        let vorige = |v: &[String]| v.windows(2).map(|w| (w[1].clone(), w[0].clone())).collect::<std::collections::HashMap<_, _>>();
+        let (va, vb, vc) = (vorige(&a), vorige(&b), vorige(&c));
+        let zelfde = |x: &std::collections::HashMap<String, String>, y: &std::collections::HashMap<String, String>| x.iter().filter(|(k, v)| y.get(*k) == Some(*v)).count();
+        assert!(zelfde(&va, &vb) == 0 && zelfde(&va, &vc) <= 1 && zelfde(&vb, &vc) <= 1, "{} {} {}", zelfde(&va, &vb), zelfde(&va, &vc), zelfde(&vb, &vc));
     }
 }

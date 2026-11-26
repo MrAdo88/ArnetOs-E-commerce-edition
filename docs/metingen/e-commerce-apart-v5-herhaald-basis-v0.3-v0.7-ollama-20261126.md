@@ -10,10 +10,11 @@ keer met de taken in een andere volgorde. Antwoorden per taak staan hier bewust 
 
 **Let op bij het lezen:**
 - De methode maakt verschil. Met opwarmen is de beschrijvingskwaliteit van het basismodel 0,785; zonder opwarmen was
-  die eerder 0,842 (B325). Welke van de twee "juist" is, is niet te zeggen: het zijn twee vaste manieren van meten.
-  Een voorsprong kleiner dan dat verschil (±0,06) is dus niet hard. Dat geldt voor v0.3 (0,839) en v0.5 (0,852); niet
-  voor v0.7 (0,925).
-- Binnen de nieuwe methode verschillen de drie keer hoogstens 0,016 per soort.
+  die eerder 0,842 (B325), een verschil van 0,057. De Dunky-versies veranderden nauwelijks. v0.5 (+0,067) en v0.7
+  (+0,140) hebben meer voorsprong dan dat verschil, v0.3 (+0,054) niet; met de oude methode haalde v0.3 de regel niet.
+- Binnen de nieuwe methode verschillen de drie keer hoogstens 0,016 per soort. De derde keer had hier nog bijna
+  dezelfde volgorde-buren als de eerste (draaiing vanaf het midden); dat is na deze meting verbeterd (B326).
+- De score beoordeelt geen taal; zie het verslag van de gewone set voor voorbeelden.
 - Op set v5 lijken nog ongeveer 7 doorstuurtaken inhoudelijk op trainingsvoorbeelden (review B325); doorsturen is
   hier niet hard bewezen.
 - De set is door een aparte Claude-agent gemaakt, niet door mensen en niet uit echte winkeltaken.

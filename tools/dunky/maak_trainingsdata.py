@@ -547,10 +547,19 @@ def _stam(w):
     return kort if len(kort) >= 5 else w
 
 
+def _lijkt(w, t, origineel):
+    """Is tekstwoord `t` (vereenvoudigd; `origineel` is het woord zoals het er staat) hetzelfde woord als kenmerkwoord
+    `w`, eventueel verbogen? (B326, na de review) Een tekstwoord korter dan 4 letters ("met", "led") is nooit het begin
+    van een langer kenmerk ("metaal", "leder"); "leer" wel van "leren"."""
+    if len(w) <= 3:
+        return t in (w, w + "e", w + "te", w + "s")
+    return (t.startswith(w) and len(t) - len(w) <= 3) or (len(origineel) >= 4 and w.startswith(t) and len(w) - len(t) <= 2)
+
+
 def ontbrekende_kenmerken(kenmerken, tekst):
     """Kenmerken die een voorbeeldbeschrijving niet noemt (v0.7, B326). Elk getal moet er letterlijk in staan en elk
     woord van het kenmerk ook, eventueel verbogen ("rookgrijs" als "rookgrijze"). Kleine woorden ("van", "met") tellen niet."""
-    woorden = [_kaal(w) for w in re.findall(r"[a-zà-ü0-9]+", tekst.lower())]
+    woorden = [(_kaal(w), w) for w in re.findall(r"[a-zà-ü0-9]+", tekst.lower())]
     getallen = set(re.findall(r"\d+(?:,\d+)?", tekst))
     uit = []
     for kenmerk in (k.strip() for k in kenmerken.split(", ")):
@@ -559,7 +568,8 @@ def ontbrekende_kenmerken(kenmerken, tekst):
         # Elk woord van het kenmerk moet erin staan, hooguit met een korte uitgang ("gele", "glazen", "rookgrijze", of
         # andersom "hout" voor "houten");
         # een los begin is niet genoeg ("hout" telt niet in "houdt", "staal" niet in "staat").
-        heeft_woord = all(any((t.startswith(w) and len(t) - len(w) <= 3) or (len(t) >= 3 and w.startswith(t) and len(w) - len(t) <= 2) for t in woorden) for w in rest)
+        # Korte woorden (3 letters, bijv. "mat") alleen precies of met een gewone uitgang; anders tellen "maten" en "met" mee.
+        heeft_woord = all(any(_lijkt(w, t, o) for t, o in woorden) for w in rest)
         if not all(c in getallen for c in cijfers) or not heeft_woord:
             uit.append(kenmerk)
     return uit
@@ -654,6 +664,9 @@ def controleer_lek(sets):
     fouten = []
     meting_producten = {norm(t["opdracht"]).split(".")[0].replace("product:", "").strip() for t in meting if t["soort"] == "beschrijving"}
     train_vragen = {norm(r["messages"][1]["content"]) for r in sets.get("train", [])}
+    beschrijvingstaken = [t for t in meting if t["soort"] == "beschrijving"]
+    algemeen = {w for w in {w for t in beschrijvingstaken for w in woorden(t["opdracht"])}
+                if sum(w in woorden(t["opdracht"]) for t in beschrijvingstaken) >= 3}
     for deel, rijen in sets.items():
         for r in rijen:
             vraag = norm(r["messages"][1]["content"])
@@ -689,6 +702,15 @@ def controleer_lek(sets):
                 for t in meting:
                     if t["soort"] == "beschrijving" and zelfde_product(product, t["opdracht"]):
                         fouten.append(f"{deel}: product uit de meting in een beschrijving: {product} (taak {t['id']})")
+            # Echte opdrachten (B326, na de review): vrije tekst, dus elk woord kan een product zijn. Een woord dat ook
+            # als product in een beschrijvingstaak van de meting staat, telt als lek. Woorden die in veel
+            # beschrijvingstaken staan ("schrijf", "product") zijn geen product en tellen niet.
+            if r["soort"] == "leerbank":
+                for w in sorted(set(woorden(r["messages"][1]["content"]))):
+                    if len(w) >= 4 and w not in algemeen:
+                        for t in beschrijvingstaken:
+                            if zelfde_product(w, t["opdracht"]):
+                                fouten.append(f"{deel}: product uit de meting in een echte opdracht: {w} (taak {t['id']})")
             # Onderwerpen van de "geen regel"-vragen in de meting: niet in de trainingsvoorbeelden.
             if r["soort"] == "regel_geen" and any(w in vraag for w in ["kinderboek", "e-book", "bedenktijd", "kleineondernemersregeling", "kleding uit china"]):
                 fouten.append(f"{deel}: onderwerp uit de meting in een 'geen regel'-vraag: {vraag}")
@@ -703,11 +725,12 @@ def tekst(rijen):
 
 def met_leerbank(pad_in, pad_uit):
     """Echte opdrachten uit de Leerbank (B302, `tools/leerbank/export.py` → dataset.jsonl) bij de trainingsvoorbeelden
-    voegen (B326). Alleen na dezelfde lekcontrole als de eigen voorbeelden, en nooit in de repository: het zijn
+    voegen (B326). Alleen na de lekcontrole (dezelfde als voor de eigen voorbeelden, plus een productcontrole op de vrije tekst), en nooit in de repository: het zijn
     gegevens van gebruikers (met hun toestemming), die horen niet in git. Geeft het aantal toegevoegde voorbeelden."""
-    repo = REPO.resolve()
+    # Vergelijken zonder hoofdletters: op macOS en Windows is "Repo" dezelfde map als "repo".
+    repo = str(REPO.resolve()).casefold()
     uit = Path(pad_uit).resolve()
-    if uit == repo or repo in uit.parents:
+    if any(str(p).casefold() == repo for p in (uit, *uit.parents)):
         sys.exit(f"{uit} ligt in de repository; schrijf echte opdrachten naar een map erbuiten (ze horen niet in git)")
     rijen = [json.loads(regel) for regel in Path(pad_in).read_text(encoding="utf-8").splitlines() if regel.strip()]
     for r in rijen:
@@ -726,6 +749,8 @@ def met_leerbank(pad_in, pad_uit):
 def main():
     if "--met-leerbank" in sys.argv:
         i = sys.argv.index("--met-leerbank")
+        if len(sys.argv) < i + 3:
+            sys.exit("gebruik: maak_trainingsdata.py --met-leerbank dataset.jsonl uitvoer.jsonl (uitvoer buiten de repository)")
         met_leerbank(sys.argv[i + 1], sys.argv[i + 2])
         return
     sets = maak()

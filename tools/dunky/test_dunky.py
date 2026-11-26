@@ -79,9 +79,12 @@ class Trainingsdata(unittest.TestCase):
         self.assertEqual(maak.ontbrekende_kenmerken("geel, maat 104, capuchon", "Een gele jas in maat 110."), ["maat 104", "capuchon"])
         # Grensgevallen uit de review: een woord dat alleen zo begint telt niet ("hout" in "houdt", "staal" in "staat").
         for kenmerk, tekst in [("hout", "Dit houdt het netjes."), ("roestvrij staal", "Het staat mooi."), ("zijde", "Het zijn er twee."),
-                               ("geel", "Snel geleverd."), ("messing kop", "Een kop koffie."), ("30 cm hoog", "Wel 30 cm breed.")]:
+                               ("geel", "Snel geleverd."), ("messing kop", "Een kop koffie."), ("30 cm hoog", "Wel 30 cm breed."),
+                               # Tweede review: "met" is geen "metaal", "maten" geen "mat", "led" geen "leder".
+                               ("metaal", "Een jas met capuchon."), ("mat zwart", "In alle maten, zwart."), ("leder", "Met led-lampje.")]:
             self.assertEqual(maak.ontbrekende_kenmerken(kenmerk, tekst), [kenmerk], kenmerk)
         self.assertEqual(maak.ontbrekende_kenmerken("houten heft, verstelbare hoogte, katoen", "Het heft is van hout, de hoogte is verstelbaar, katoenen stof."), [])
+        self.assertEqual(maak.ontbrekende_kenmerken("mat zwart, metaal", "Een matte, zwarte lamp van metaal."), [])
         # Een telwoord telt alleen als los woord in de kenmerken ("acht" zit niet in "zachte").
         self.assertEqual(maak.beloften("set van 4, zachte haren", "Met acht stuks."), ["acht"])
         weg = json.loads(json.dumps(next(r for r in sets["train"] if r["soort"] == "beschrijving")))
@@ -199,6 +202,17 @@ class Leerbank(unittest.TestCase):
             with self.assertRaises(SystemExit):
                 maak.met_leerbank(invoer, uit)
             self.assertFalse(uit.exists())
+            # Een product uit een beschrijvingstaak van de meting in eigen woorden (review B326): ook geweigerd.
+            taak = next(t for t in json.loads(maak.METING.read_text(encoding="utf-8"))["taken"] if t["soort"] == "beschrijving" and t["opdracht"].startswith("Product:"))
+            product = taak["opdracht"].split(".")[0].replace("Product:", "").strip()
+            invoer.write_text(json.dumps(self.rij(f"Kun je iets leuks schrijven over onze {product}?", "x")) + "\n", encoding="utf-8")
+            with self.assertRaises(SystemExit):
+                maak.met_leerbank(invoer, uit)
+            self.assertFalse(uit.exists())
+            # Andere hoofdletters naar de repository: ook geweigerd.
+            invoer.write_text(json.dumps(self.rij("Zet de openingstijden van de kerstdagen op de site", "x")) + "\n", encoding="utf-8")
+            with self.assertRaises(SystemExit):
+                maak.met_leerbank(invoer, Path(str(HIER).upper()) / "x.jsonl")
             # Iets anders dan een Leerbank-export: geweigerd.
             invoer.write_text(json.dumps({"soort": "route", "messages": []}) + "\n", encoding="utf-8")
             with self.assertRaises(SystemExit):

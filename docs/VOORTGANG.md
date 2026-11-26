@@ -246,11 +246,11 @@ qwen2.5:7b (anders gestelde vraag: 66). Rapport met logboek per vraag: `reports/
   set v0.6 74 van 77. v0.6 haalt de regel niet (beschrijvingen 0,855 tegen 0,893 bij het basismodel). Niet uitgebracht.
   Review: afgerond leken v0.3 en v0.6 op set v5 gelijk aan het basismodel, onafgerond niet (rapport nu met drie
   decimalen); de meting verschilt per keer een paar honderdsten, dus eerst de meting betrouwbaar maken.
-- Meting herhaalbaar, v0.7 en Leerbank-brug (B326): elke vraag eerst kort opwarmen, elk model drie keer meten
-  (verschil tussen de keren hoogstens 0,016). Alle versies opnieuw gemeten: v0.3, v0.5 en v0.7 halen de regel op beide
-  sets; v0.7 het ruimst bij beschrijvingen (apart 25 uitgevoerd, 0,925 tegen 20 en 0,785), maar zwakker in doorsturen
-  dan v0.5. Echte opdrachten uit de Leerbank kunnen erbij (na lekcontrole, buiten git); de Leerbank is nog leeg.
-  Niets uitgebracht (apart akkoord).
+- Meting herhaalbaar, v0.7 en Leerbank-brug (B326): elke vraag eerst kort opwarmen, elk model drie keer meten.
+  Alle versies opnieuw gemeten: op de cijfers halen v0.3, v0.5 en v0.7 de regel op beide sets, maar de nieuwe
+  methode verlaagt vooral het basismodel; alleen v0.5 haalt het met beide methoden, v0.7 heeft de ruimste voorsprong
+  bij beschrijvingen. De score ziet geen taalfouten, en die maken alle modellen. Echte opdrachten uit de Leerbank
+  kunnen erbij (na lekcontrole, buiten git); de Leerbank is nog leeg. Niets uitgebracht: eerst een taaloordeel.
 
 ## Universal Agent Workspace: sessies (B263) (23-11)
 

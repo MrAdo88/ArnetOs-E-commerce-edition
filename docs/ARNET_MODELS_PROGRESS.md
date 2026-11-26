@@ -694,30 +694,43 @@ uitgebracht.
 
 ### Meting herhaalbaar, alle versies opnieuw gemeten, Dunky v0.7 (B326)
 
-**Waarom de meting schommelde.** Ollama hergebruikt het begin van de vorige vraag (een cache). Dezelfde vraag bij
-temperatuur 0 gaf daardoor een ander antwoord, afhankelijk van welke vraag ervoor kwam. Oplossing: `arnet_meting` stelt elke vraag eerst één keer kort (1 token, "opwarmen") en dan pas echt,
-en meet elk model drie keer met de taken in een andere volgorde (`ARNET_METING_HERHALINGEN`, standaard 3;
-`ARNET_METING_OPWARMEN=0` zet opwarmen uit). Het rapport toont gemiddelde, de uitkomst per keer en het verschil
-tussen hoogste en laagste (`meting.rs`, test erbij). Resultaat: de drie keer verschillen hoogstens 0,016 per soort,
-meestal 0.
+**Waarom de meting schommelde, en wat eraan gedaan is.** Dezelfde vraag bij temperatuur 0 gaf vlak na het laden van
+een model een ander antwoord dan daarna (gezien met curl). Vermoedelijk komt dat door het hergebruik van eerder
+rekenwerk in Ollama (de "prompt-cache"), maar dat is niet aangetoond. Daarom stelt `arnet_meting` elke vraag eerst
+één keer kort (1 token, "opwarmen") en dan pas echt, en meet elk model drie keer (`ARNET_METING_HERHALINGEN`,
+standaard 3; `ARNET_METING_OPWARMEN=0` zet opwarmen uit). Het rapport toont gemiddelde, de uitkomst per keer, het
+verschil tussen hoogste en laagste, en hoe vaak opwarmen mislukte (`meting.rs`, tests erbij). De app zelf warmt niet
+op; de meting lijkt daar dus iets minder op.
+
+Uitkomst: op de aparte set verschillen de drie keer hoogstens 0,016 per soort; op de gewone set is alles gelijk,
+behalve bij het basismodel bij gereedschap (7, 8 en 8 goed: 0,033). Vaak wijkt de eerste keer af en zijn de tweede en
+derde gelijk; waarom, is niet uitgezocht.
+
+**Na de review verbeterd (na de metingen, niet opnieuw gemeten):**
+- De derde volgorde was een draaiing vanaf het midden; daarbij hield bijna elke taak dezelfde vorige vraag als de
+  eerste keer. Nu: de derde keer in sprongen (eerst de even, dan de oneven taken), getest. De cijfers hieronder zijn
+  nog met de oude volgorde gemeten.
+- Het rapport van de aparte set bevat nu vanzelf alleen totalen (eerder met de hand ingekort).
 
 **Dunky v0.7.** Zelfde instellingen als v0.6 (2 rondes, startgetal 20261125, 66 minuten). Anders in de gegevens:
 - de beloftecontrole vangt nu ook vervoegingen ("veiliger"), losse getallen en telwoorden;
-- een nieuwe controle eist dat elke voorbeeldbeschrijving alle gegeven kenmerken noemt;
+- een nieuwe controle eist dat elke voorbeeldbeschrijving alle gegeven kenmerken noemt (na de review strenger: "met"
+  telt niet als "metaal", "maten" niet als "mat"; de gegevens komen er nog steeds door);
 - 21 beschrijvingen herschreven zodat ze door beide controles komen;
 - 5 klachtzinnen vervangen die in betekenis op meettaken leken (twee reviews; de vervangers zijn twee keer bijgesteld
   vóór het trainen).
 
 **Brug van de Leerbank.** `python3 tools/dunky/maak_trainingsdata.py --met-leerbank IN UIT` voegt echte opdrachten
-(uit `tools/leerbank/export.py`) toe aan de trainingsgegevens, na dezelfde lekcontrole als de eigen voorbeelden, en
-schrijft alleen buiten de repository (gegevens van gebruikers horen niet in git). Getest met verzonnen voorbeelden;
-de Leerbank zelf is nog leeg.
+(uit `tools/leerbank/export.py`) toe aan de trainingsgegevens. Eerst de lekcontrole van de eigen voorbeelden, plus
+(na de review) een controle of een woord uit de opdracht een product uit een beschrijvingstaak van de meting is. Er
+wordt alleen buiten de repository geschreven (ook met andere hoofdletters, voor macOS en Windows): gegevens van
+gebruikers horen niet in git. Getest met verzonnen voorbeelden; de Leerbank zelf is nog leeg.
 
 **Gemeten (gemiddelde van drie keer, uitgevoerd / kwaliteit).**
 
 | Soort | Gewone set (77): basis → v0.3 → v0.5 → v0.7 | Aparte set v5 (100): basis → v0.3 → v0.5 → v0.7 |
 |---|---|---|
-| Beschrijving | 20 / 0,905 → 20 / 0,949 → 20 / 0,920 → 20 / **0,937** | 20 / 0,785 → 24 / 0,839 → 24 / 0,852 → **25 / 0,925** |
+| Beschrijving | 20 / 0,905 → 20 / **0,949** → 20 / 0,920 → 20 / 0,937 | 20 / 0,785 → 24 / 0,839 → 24 / 0,852 → **25 / 0,925** |
 | Doorsturen | 11 → 13 → **15** → 12 | 15 → 18 → **24** → 19 |
 | Gereedschap | 7,7 → 27 → 28 → **30** | 4 → 21 → **22** → 21 |
 | Regels | 6 → 12 → 12 → 12 | 10 → **25** → 24 → 23 |
@@ -728,18 +741,28 @@ de sets slechter dan bij het basismodel (v0.4: 0,784 en 0,749; v0.6: 0,855 op de
 `docs/metingen/e-commerce-v4-herhaald-basis-v0.3-v0.7-ollama-20261126.md` (met v0.7 per taak) en
 `docs/metingen/e-commerce-apart-v5-herhaald-basis-v0.3-v0.7-ollama-20261126.md` (alleen totalen).
 
-**Uitkomst: v0.3, v0.5 en v0.7 halen de uitbrengregel op beide sets. Niets uitgebracht (apart akkoord).**
+**Uitkomst: op deze cijfers halen v0.3, v0.5 en v0.7 de uitbrengregel op beide sets, met voorbehoud. Niets
+uitgebracht.**
 
 Waar je op moet letten:
-- **De methode zelf maakt verschil.** Met opwarmen scoort het basismodel op de aparte set 0,785 bij beschrijvingen,
-  zonder opwarmen eerder 0,842. Beide zijn vaste manieren van meten; welke "juist" is, is niet te zeggen. De
-  voorsprong van v0.3 (+0,054) en v0.5 (+0,067) is kleiner dan dat verschil; die van v0.7 (+0,140) is groter. Met de
-  oude methode haalde v0.3 de regel niet (B325).
-- **v0.7 is zwakker in doorsturen dan v0.5.** Op de gewone set gaan drie vragen over de bestelstatus naar "betaling"
-  (r01, r06, r11); de twee klachten die v0.6 fout deed, gaan nu goed. Waarom bestelstatus nu misgaat, is niet
-  onderzocht. Op de aparte set lijken nog ±7 doorstuurtaken op training, dus doorsturen is daar niet hard.
+- **De meetmethode is veranderd nadat de vorige uitslagen bekend waren, en dat helpt Dunky.** Met opwarmen scoort het
+  basismodel op de aparte set 0,785 bij beschrijvingen, zonder opwarmen eerder 0,842 (verschil 0,057); de
+  Dunky-versies bleven ongeveer gelijk (v0.3 0,838 → 0,839, v0.5 0,857 → 0,852). Dus:
+  - v0.5 haalt de regel met beide methoden (+0,067 nu, +0,015 eerder);
+  - v0.3 alleen met de nieuwe (+0,054 nu; eerder net slechter);
+  - v0.7 is alleen met de nieuwe gemeten, met een voorsprong (+0,140) die ruim groter is dan het verschil tussen de methoden.
+- **De regels-score beoordeelt geen taal.** v0.7 schrijft soms onzin of fout Nederlands die toch 1,00 scoort, bijv.
+  "roode kinderrugzak van borriestreepen" (b08) of "natuurlijke bambushuizen, zodat hij niet meten of vriezen nodig
+  heeft" (b02). Het basismodel en v0.5 doen dat ook ("natuurlijke bambu, … duurzaam material"). Geen van deze
+  modellen schrijft al tekst die zonder nalezen naar klanten kan.
+- **Doorsturen:** v0.7 is zwakker dan v0.5 (gewoon 12 tegen 15, apart 19 tegen 24). Op de gewone set gaan drie
+  vragen over de bestelstatus naar "betaling" (r01, r06, r11); de twee klachten die v0.6 fout deed, gaan nu goed.
+  Waarom, is niet onderzocht. Tegen het basismodel is het op de gewone set maar één taak beter (12 tegen 11), en op
+  de aparte set lijken ±7 doorstuurtaken op training: "niet slechter dan basis" is bij doorsturen niet hard.
+- v0.7 is niet overal de beste: op de gewone set scoort v0.3 hoger bij beschrijvingen (0,949), en op de aparte set is
+  v0.5 beter bij doorsturen, gereedschap en regels (totaal 94 tegen 88).
 - v0.5 leerde van voorbeelden met verzonnen beloften; v0.7 heeft de schoonste voorbeelden.
-- Beide sets zijn door Claude gemaakt, geen echte winkeltaken; taal en vakwerk worden nog niet beoordeeld.
+- Beide sets zijn door Claude gemaakt, geen echte winkeltaken.
 
 ## Hardware
 
@@ -757,11 +780,13 @@ Waar je op moet letten:
 
 ## Volgende stap (keuze van de founder)
 
-1. **v0.7 uitbrengen (apart akkoord):** haalt de regel op beide sets, het ruimst bij beschrijvingen, met de schoonste
-   voorbeelden. Eerst kiezen wat "uitbrengen" hier betekent: als keuze in de app via Ollama op de eigen computer
-   (geen geld, geen sleutel), of ook publiceren (bijv. Hugging Face: vraagt een account en een sleutel).
-   Nadeel: doorsturen is zwakker dan bij v0.5.
-2. **Of eerst v0.8 (±1,5 uur trainen):** doorsturen naar bestelstatus herstellen (meer voorbeelden "waar is mijn
-   pakket"), zonder de beschrijvingen te verliezen. Daarna opnieuw drie keer meten.
-3. **Echte opdrachten verzamelen** (Leerbank, met toestemming): de brug staat klaar; de Leerbank is nog leeg.
-4. Later: een oordeel over taal en vakwerk in de meting; de sets laten nakijken door een mens.
+1. **Eerst een taaloordeel (aanbevolen, geen training):** de founder leest 10 productbeschrijvingen van de gewone set
+   van het basismodel, v0.5 en v0.7 door elkaar, zonder te weten welk model wat schreef, en kiest per product de
+   beste of "geen van drie bruikbaar". Claude zet die lijst klaar (±15 minuten lezen). Zonder dit oordeel is
+   uitbrengen niet verantwoord: de regels-score ziet taalfouten niet.
+2. **Daarna eventueel v0.8 (±1,5 uur trainen):** doorsturen naar bestelstatus herstellen, en de nieuwe volgorde in één
+   keer opnieuw meten.
+3. **v0.7 of v0.5 uitbrengen (apart akkoord):** pas na punt 1. Eerst kiezen wat "uitbrengen" betekent: als keuze in de
+   app via Ollama op de eigen computer (geen geld, geen sleutel), of ook publiceren (bijv. Hugging Face: vraagt een
+   account en een sleutel).
+4. **Echte opdrachten verzamelen** (Leerbank, met toestemming): de brug staat klaar; de Leerbank is nog leeg.
