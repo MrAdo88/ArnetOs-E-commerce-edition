@@ -311,6 +311,14 @@ pub async fn woo_change(kind: String, item: String, value: String) -> Result<Pro
     .await
 }
 
+// --- Bedrijfscontext per winkel (B322): vers uitgerekend, schrijft niets ---
+
+#[tauri::command]
+pub async fn shop_context() -> Result<arnet_core::bedrijfscontext::Context, String> {
+    let p = paths()?;
+    blocking(move || arnet_core::bedrijfscontext::context(&db::open(&p)?, &arnet_core::store::load_settings(&p)?)).await
+}
+
 // --- Rechten per winkel (B321) ---
 
 #[tauri::command]

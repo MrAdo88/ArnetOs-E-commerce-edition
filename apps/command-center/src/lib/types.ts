@@ -489,6 +489,46 @@ export interface ShopRights {
   note: string;
 }
 
+/** Bedrijfscontext per winkel (B322). `null` = geen gegevens, nooit 0. */
+export interface ShopSales {
+  orders: number;
+  units: number;
+  revenue_cents: number | null;
+  currency: string;
+}
+
+export interface ShopGoal {
+  id: number;
+  title: string;
+  content: string;
+}
+
+export interface ShopContextShop {
+  platform: string;
+  name: string;
+  connected: boolean;
+  last_sync: string | null;
+  last_error: string | null;
+  products: number | null;
+  sales: ShopSales | null;
+  sales_note: string;
+  top: [string, number][];
+  low_stock: string[];
+  low_stock_count: number;
+  waiting: number;
+  done_7d: number;
+  failed_7d: number;
+  rights: ShopRight[];
+  goals: ShopGoal[];
+}
+
+export interface ShopContext {
+  shops: ShopContextShop[];
+  goals: ShopGoal[];
+  restock: number;
+  paused: boolean;
+}
+
 export interface AmazonStatus {
   configured: boolean;
   marketplace: string;

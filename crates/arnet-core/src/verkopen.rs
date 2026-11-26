@@ -156,6 +156,23 @@ pub fn sold_by_sku(conn: &Connection, since_day: &str) -> Result<Vec<(String, St
     rows.collect::<Result<_, _>>().map_err(err)
 }
 
+/// B322: het ophalen van de bestellingen van een kanaal is gelukt (ook als er niets verkocht is). Bewaard in
+/// `kanaal_pogingen` onder "<kanaal>:bestellingen"; zonder deze stempel heeft ARNET geen verkoopgegevens (geen 0).
+pub fn mark_read(conn: &Connection, channel: &str) -> Result<(), String> {
+    conn.execute(
+        "INSERT INTO kanaal_pogingen (kanaal, last_attempt) VALUES (?1, ?2) ON CONFLICT(kanaal) DO UPDATE SET last_attempt = ?2",
+        params![format!("{channel}:bestellingen"), now()],
+    )
+    .map_err(err)?;
+    Ok(())
+}
+
+/// Wanneer de bestellingen van een kanaal voor het laatst gelukt zijn te lezen (UTC); None = nooit.
+pub fn last_read(conn: &Connection, channel: &str) -> Result<Option<String>, String> {
+    use rusqlite::OptionalExtension;
+    conn.query_row("SELECT last_attempt FROM kanaal_pogingen WHERE kanaal = ?1", [format!("{channel}:bestellingen")], |r| r.get(0)).optional().map_err(err)
+}
+
 /// Sinds wanneer (eerste regel) ARNET bol.com-verkopen bewaart; None = nog niets.
 pub fn first_seen(conn: &Connection, channel: &str) -> Result<Option<String>, String> {
     conn.query_row("SELECT MIN(seen_at) FROM channel_sales WHERE channel = ?1", [channel], |r| r.get(0)).map_err(err)

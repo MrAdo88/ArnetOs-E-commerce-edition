@@ -18,6 +18,13 @@ Legenda: ✅ klaar · 🔄 bezig · ⏳ nog niet gestart · ⛔ geblokkeerd
 
 
 
+## Bedrijfscontext per winkel (B322) (26-11)
+
+✅ Webshop → Bedrijfscontext per winkel: per gekoppelde winkel de verkoop van de laatste 30 dagen, best verkocht,
+wat bijna op is, wat op jou wacht, de rechten en jouw doelen. Doelen voeg je daar toe; ze komen in het gewone geheugen
+(gedeeld met alle agents). ARIA en de agents gebruiken dit overzicht als basis voor advies en voorstellen. Getest in
+de kern en met de demo-versie; nog niet met je echte winkels.
+
 ## Rechten per winkel (B321) (26-11)
 
 ✅ Webshop → Rechten per winkel: met "Rechten controleren" leest ARNET welke rechten je Shopify-koppeling heeft en
