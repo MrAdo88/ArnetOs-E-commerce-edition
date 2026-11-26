@@ -17,6 +17,12 @@ Legenda: ✅ klaar · 🔄 bezig · ⏳ nog niet gestart · ⛔ geblokkeerd
 | 10 | Growth Commander (zichtbaarheid en groei) | 🔄 10.1 MVP, adviseursstand ✅ (`docs/GROWTH-COMMANDER.md`) · 10.2 content en plaatsen (YouTube) ✅ code, echte plaatsing wacht op Google Cloud-project · 10.3 meten (GA4, Search Console) en Meta pauzeren met stop-loss ✅ code, echte koppeling wacht op sleutels · 10.4 experimenten, trendradar, geplande analyses en Adviseur/Geassisteerd/Autopilot ✅ code, autopilot-upload wacht op YouTube-koppeling · 10.5 TikTok en Pinterest plaatsen, groeigeheugen, playbooks ✅ code (echte plaatsing wacht op de apps van de founder; Google Ads uitgesteld) |
 
 
+## Chat: direct door typen (B308) (26-11)
+
+✅ Je hoeft niet meer op het invoerveld te klikken. Na het antwoord van ARIA staat de cursor weer in het veld, je kunt
+al typen terwijl ARIA nog antwoordt, en een letter die je typt terwijl je nergens anders typt, komt meteen in de chat.
+Getest met een schermtest; nog niet in de echte Desktop-app.
+
 ## Meldingen in de rechterkolom zelf sluiten (B307) (26-11)
 
 ✅ Elke melding onder "Wacht op jou" heeft een kruisje, en bovenaan staat "Alles verbergen". Een gesloten melding
