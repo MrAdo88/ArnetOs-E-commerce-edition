@@ -211,6 +211,8 @@ qwen2.5:7b (anders gestelde vraag: 66). Rapport met logboek per vraag: `reports/
   taken.
 - Basis, v0.3 en v0.4 op set versie 3 (B317): 53, 90 en 91 van 100. v0.3 is bij doorsturen één taak slechter dan het
   basismodel, v0.4 schrijft zwakkere beschrijvingen. Geen van beide uitgebracht.
+- Dunky v0.5 (B318): meer beschrijvingen en scherpere gereedschapsvoorbeelden. Haalt de uitbrengregel op beide
+  sets: gewone set 44 → 75 van 77, aparte set v3 53 → 94 van 100. Nog niet uitgebracht (apart akkoord).
 
 ## Universal Agent Workspace: sessies (B263) (23-11)
 

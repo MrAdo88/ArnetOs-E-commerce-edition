@@ -191,7 +191,7 @@ class Trainingsscript(unittest.TestCase):
         self.assertTrue(modelfile.splitlines()[3].startswith("FROM ./"), "geen pad van een andere computer in het Modelfile")
         # Elk verslag hoort bij precies de gegevens van zijn run: die staan in git bij de commit uit het verslag
         # (latere versies hebben andere gegevens).
-        for versie in ("v0.1", "v0.2", "v0.3", "v0.4"):
+        for versie in ("v0.1", "v0.2", "v0.3", "v0.4", "v0.5"):
             verslag = json.loads((HIER / f"trainingsverslag-{versie}.json").read_text(encoding="utf-8"))
             for naam in ("data/train.jsonl", "data/validatie.jsonl"):
                 oud = subprocess.run(["git", "show", f"{verslag['invoer_git_commit']}:tools/dunky/{naam}"], cwd=REPO, capture_output=True, check=True).stdout

@@ -591,6 +591,30 @@ basismodel (17 tegen 18 van 25), v0.4 schrijft beschrijvingen met lagere kwalite
 doorsturen, v0.4 andersom. Allebei zijn ze op gereedschap en regels veel beter dan het basismodel.
 Ook v0.4 is op de gewone set slechter in beschrijvingen (B306). Niets uitgebracht; de regel is niet versoepeld.
 
+### Dunky v0.5: uitbrengregel gehaald (B318)
+
+Wat anders is dan v0.4: de doorstuurvoorbeelden blijven; 30 productbeschrijvingen erbij (70 in totaal, 35 tot 44
+woorden, alleen de gegeven eigenschappen) en gereedschapsvoorbeelden voor de verwarringen van v0.4 (actie- of
+kortingsprijs is "prijs", voorraad naar nul en "we hebben er nog X" is "voorraad", een inkooplijst is "aanvullen").
+602 trainingsvoorbeelden, 2 rondes, 85 minuten op de processor.
+
+| Soort | Gewone set (77): basis → v0.5 | Aparte set v3 (100): basis → v0.5 |
+|---|---|---|
+| Beschrijving: uitgevoerd / kwaliteit | 20 / 0,89 → 20 / 0,91 | 20 / 0,82 → 24 / 0,86 |
+| Doorsturen | 11 → 15 | 18 → 24 |
+| Gereedschap | 7 → 28 | 4 → 22 |
+| Regels | 6 → 12 | 11 → 24 |
+| **Alles** | **44 → 75** | **53 → 94** |
+
+Verslagen: `docs/metingen/e-commerce-v4-dunky-v0.5-ollama-20261126.md` en
+`docs/metingen/e-commerce-apart-v3-dunky-v0.5-ollama-20261126.md` (alleen totalen).
+
+**Uitkomst:** v0.5 haalt de uitbrengregel op beide sets: beter bij gereedschap en regels, niet slechter bij
+beschrijvingen en doorsturen. Eerlijke kanttekeningen: (1) de gereedschapsvoorbeelden zijn gericht op fouten die v0.4
+op de gewone set maakte, dus de gewone set telt hier minder; (2) bij het opstellen waren de totalen (niet de
+antwoorden) van v0.3 en v0.4 op set v3 bekend; (3) beide sets en alle voorbeelden zijn door Claude geschreven en de
+regels meten geen taalkwaliteit. Nog niet uitgebracht: dat vraagt apart akkoord.
+
 ## Hardware
 
 - Computer van de founder: 16 GB geheugen, 8 GB videogeheugen. Genoeg om modellen tot ±7–8 miljard parameters
@@ -607,11 +631,9 @@ Ook v0.4 is op de gewone set slechter in beschrijvingen (B306). Niets uitgebrach
 
 ## Volgende stap (keuze van de founder)
 
-1. **v0.5 (aanbevolen):** de doorstuurvoorbeelden van v0.4 houden en uitzoeken waarom beschrijvingen en gereedschap terugliepen
-   (de oorzaak is niet vastgesteld; een mogelijkheid is het kleinere aandeel beschrijvingen). Meten op de gewone set
-   en op set versie 3. Een v0.5 die het doorsturen van v0.4 en de beschrijvingen van v0.3 combineert, zou de regel
-   kunnen halen.
-2. Als een versie de regel haalt: het GGUF-bestand ergens neerzetten om te downloaden en Dunky aan de modelcatalogus
-   toevoegen (release; apart akkoord).
+1. **Uitbrengen van Dunky v0.5 (apart akkoord nodig):** het GGUF-bestand (1,6 GB) ergens gratis neerzetten om te
+   downloaden en Dunky aan de modelcatalogus toevoegen, zodat de app het als aanbieder kan gebruiken. Waar het bestand
+   komt te staan (bijv. een GitHub-release of Hugging Face) is een keuze van de founder.
+2. Een kleine eigen proef door de founder: Dunky v0.5 in Ollama op de eigen pc, een paar echte opdrachten.
 3. Echte opdrachten (Leerbank, met toestemming) als trainings- en meetvoorbeelden; een oordeel over taal en vakwerk
    in de meting (de vaste regels vangen rare woorden en verzonnen eigenschappen niet).

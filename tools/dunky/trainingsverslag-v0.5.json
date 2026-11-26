@@ -1,0 +1,53 @@
+{
+  "model": "Dunky v0.5 (adapter)",
+  "basis": "Qwen/Qwen2.5-1.5B-Instruct",
+  "basis_licentie": "Apache-2.0",
+  "methode": "LoRA op alle lineaire lagen, basismodel in bfloat16 (processor)",
+  "rang": 16,
+  "leertempo": 0.0002,
+  "rondes": 2,
+  "partij": 4,
+  "max_tokens": 768,
+  "startgetal": 20261125,
+  "train": {
+    "bestand": "tools/dunky/data/train.jsonl",
+    "voorbeelden": 602,
+    "sha256": "8a4f80a0e9e48b98b04e1b31f2043eb3c8dc962f32ad443baa970ae8297fe411"
+  },
+  "validatie": {
+    "bestand": "tools/dunky/data/validatie.jsonl",
+    "voorbeelden": 88,
+    "sha256": "3518f10cb5c402e23c7ad452989eeba0d5c7c3f75977ee4de7dfde6046bf1f50"
+  },
+  "versies": {
+    "torch": "2.15.0+cpu",
+    "transformers": "5.24.1",
+    "peft": "0.22.0"
+  },
+  "apparaat": "processor (bfloat16, gewone LoRA)",
+  "verlies_per_ronde": [
+    {
+      "ronde": 1,
+      "train": 0.459,
+      "validatie": 0.1953,
+      "minuten": 43.4
+    },
+    {
+      "ronde": 2,
+      "train": 0.2398,
+      "validatie": 0.188,
+      "minuten": 84.9
+    }
+  ],
+  "let_op": "Een lager verlies bewijst niet dat het model beter is. Meet daarna met de takenset (arnet_meting) en breng alleen uit als Dunky beter is dan het basismodel.",
+  "minuten": 84.9,
+  "basis_revisie": "989aa7980e4cf806f80c7fef2b1adb7bc71aa306",
+  "invoer_sha256": {
+    "data/train.jsonl": "8a4f80a0e9e48b98b04e1b31f2043eb3c8dc962f32ad443baa970ae8297fe411",
+    "data/validatie.jsonl": "3518f10cb5c402e23c7ad452989eeba0d5c7c3f75977ee4de7dfde6046bf1f50"
+  },
+  "invoer_git_commit": "885a8776",
+  "adapter_sha256": "d9365106bf110599a8ad84f2867a49d559ca3db4d6f3b031fb28619756d0c643",
+  "gguf_q8_0_sha256": "11fad721cea7be708db458b9d91a97c9ad7e0695752437a374864133644eb9a3",
+  "adapter_bewaard": "Nog niet: de uitbrengregel is gehaald op beide sets (B318), maar uitbrengen (GGUF downloadbaar maken, catalogus) vraagt apart akkoord van de founder. Tot dan alleen in de tijdelijke cloudomgeving; opnieuw te maken met dezelfde gegevens en hetzelfde startgetal."
+}
