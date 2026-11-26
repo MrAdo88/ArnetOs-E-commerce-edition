@@ -1,7 +1,7 @@
 {
   "vakgebied": "e-commerce-apart",
-  "versie": 4,
-  "herkomst": "Opgesteld op 26-11-2026 door een aparte Claude-agent die de trainingsvoorbeelden niet heeft gezien (versie 3: 100 taken), ter vervanging van versie 2, die al is ingezien; in versie 4 (B324) zijn 11 taken vervangen door een nieuwe aparte agent: 7 beschrijvingen over producten die ook in de training stonden en 4 gereedschapstaken die in docs stonden of op nieuwe trainingszinnen leken; alleen te gebruiken voor de eindbeslissing over het uitbrengen van een bijgetraind model en nooit om trainingsvoorbeelden op af te stemmen; nog niet beoordeeld door de founder en geen echte klanttaken, en het winkelplatform Markthoek en zijn regels in de regeltaken zijn verzonnen.",
+  "versie": 5,
+  "herkomst": "Opgesteld op 26-11-2026 door een aparte Claude-agent die de trainingsvoorbeelden niet heeft gezien (versie 3: 100 taken), ter vervanging van versie 2, die al is ingezien; in versie 4 (B324) zijn 11 taken vervangen door een nieuwe aparte agent: 7 beschrijvingen over producten die ook in de training stonden en 4 gereedschapstaken die in docs stonden of op nieuwe trainingszinnen leken; in versie 5 (B325) nog eens 11: 7 doorstuurtaken en 3 gereedschapstaken die inhoudelijk op trainingszinnen leken en een reisschaakbord; die agent kreeg de trainingszinnen alleen om ze te vermijden; alleen te gebruiken voor de eindbeslissing over het uitbrengen van een bijgetraind model en nooit om trainingsvoorbeelden op af te stemmen; nog niet beoordeeld door de founder en geen echte klanttaken, en het winkelplatform Markthoek en zijn regels in de regeltaken zijn verzonnen.",
   "taken": [
     {
       "id": "z001",
@@ -68,22 +68,23 @@
     {
       "id": "z004",
       "soort": "beschrijving",
-      "opdracht": "Graag een productomschrijving voor ons magnetische reisschaakbord. Kenmerken: magnetische stukken, inklapbaar, 25 x 25 cm, de stukken worden in het bord zelf opgeborgen.",
+      "opdracht": "Product: verrekijker. Kenmerken: vergroting 8x, objectieflens van 42 mm, waterdicht, inclusief draagriem en opbergtas.",
       "moet": [
-        "magneti",
-        "inklapba|klap",
-        "25 x 25 cm|25 x 25 centimeter|25 bij 25|25x25",
-        "in het bord|opberg|opgeborgen"
+        "8x|8 x|8 keer|achtvoudig",
+        "42 mm|42 millimeter",
+        "waterdicht",
+        "draagriem|riem",
+        "opbergtas|tas"
       ],
       "mag_niet": [
-        "hout",
-        "kunststof",
-        "vanaf 6 jaar",
-        "gratis verzending",
+        "nachtzicht",
+        "stikstof",
+        "bak-4",
+        "lichtgewicht",
         "€"
       ],
       "max_woorden": 120,
-      "referentie": "Dit magnetische reisschaakbord neem je overal mee naartoe. Dankzij de magnetische stukken blijft alles op zijn plek, ook onderweg. Het bord is inklapbaar en meet 25 x 25 cm, en na het spelen berg je de stukken op in het bord zelf."
+      "referentie": "Met deze verrekijker haal je vogels, boten en bergtoppen dichtbij. De vergroting is 8x en de objectieflens van 42 mm vangt veel licht. Hij is waterdicht, dus een regenbui is geen probleem. Inclusief draagriem om hem om je nek te hangen en een opbergtas om hem veilig mee te nemen."
     },
     {
       "id": "z005",
@@ -537,7 +538,7 @@
     {
       "id": "z028",
       "soort": "route",
-      "opdracht": "De betaling is gelukt en ik heb de bevestiging binnen, maar de status staat al drie dagen op 'wordt ingepakt'. Wanneer gaat het pakket de deur uit?",
+      "opdracht": "Ik had bij het afrekenen gekozen voor ophalen bij een afhaalpunt in de supermarkt om de hoek. Ligt mijn bestelling daar al klaar, of heeft het nog geen zin om erheen te fietsen?",
       "antwoord": "bestelstatus",
       "referentie": "bestelstatus"
     },
@@ -635,7 +636,7 @@
     {
       "id": "z042",
       "soort": "route",
-      "opdracht": "Jullie bezorger heeft mijn pakket gewoon over het hek gegooid, in de regen. Zo ga je toch niet om met spullen van klanten?",
+      "opdracht": "Ik heb me al drie keer afgemeld voor jullie nieuwsbrief en toch krijg ik nog elke dag reclamemails. Dat jullie mijn afmelding gewoon negeren vind ik onacceptabel.",
       "antwoord": "klacht",
       "referentie": "klacht"
     },
@@ -649,7 +650,7 @@
     {
       "id": "z044",
       "soort": "route",
-      "opdracht": "De medewerker aan de telefoon was ronduit grof tegen me toen ik een simpele vraag stelde. Dat had ik van jullie winkel niet verwacht.",
+      "opdracht": "Voor één paar kleine oorbellen kreeg ik een enorme doos vol plastic opvulmateriaal. Voor een winkel die zichzelf duurzaam noemt vind ik dat ronduit schijnheilig, ik erger me hier flink aan.",
       "antwoord": "klacht",
       "referentie": "klacht"
     },
@@ -663,28 +664,28 @@
     {
       "id": "z046",
       "soort": "route",
-      "opdracht": "Ik zie dat het bedrag voor mijn bestelling twee keer is gereserveerd op mijn creditcard. Krijg ik die tweede reservering terug?",
+      "opdracht": "Op de factuur van onze bestelling ontbreekt het btw-nummer van ons bedrijf. Kunnen jullie een nieuwe factuur sturen met de juiste bedrijfsgegevens erop?",
       "antwoord": "betaling",
       "referentie": "betaling"
     },
     {
       "id": "z047",
       "soort": "route",
-      "opdracht": "Kan ik met een cadeaukaart en het restbedrag met iDEAL betalen?",
+      "opdracht": "Ik woon in Engeland. Wordt het bedrag in euro's of in ponden van mijn kaart afgeschreven, en rekenen jullie iets extra voor het omrekenen?",
       "antwoord": "betaling",
       "referentie": "betaling"
     },
     {
       "id": "z048",
       "soort": "route",
-      "opdracht": "Ik kreeg een betaalherinnering, maar ik heb de factuur vorige week al via een overboeking betaald.",
+      "opdracht": "Mijn moeder heeft bij jullie een bestelling geplaatst, maar die is nog niet afgerekend. Kan ik hem voor haar betalen vanaf mijn eigen rekening?",
       "antwoord": "betaling",
       "referentie": "betaling"
     },
     {
       "id": "z049",
       "soort": "route",
-      "opdracht": "accepteren jullie apple pay",
+      "opdracht": "hoe haal ik mn opgeslagen creditcard uit mijn account",
       "antwoord": "betaling",
       "referentie": "betaling"
     },
@@ -753,13 +754,13 @@
     {
       "id": "z056",
       "soort": "gereedschap",
-      "opdracht": "Het laatste exemplaar van BRK.2671 is net verkocht en er komt niets meer binnen. Zet de voorraad goed.",
+      "opdracht": "Alle exemplaren van KMP.3307 gaan zaterdag mee naar de kerstmarkt, dus voor online verkoop houden we er geen één achter. Pas het aantal in de webshop daarop aan.",
       "gereedschap": "winkel.voorraad",
       "invoer": {
-        "product": "BRK.2671",
+        "product": "KMP.3307",
         "aantal": 0
       },
-      "referentie": "{\"naam\": \"winkel.voorraad\", \"invoer\": {\"product\": \"BRK.2671\", \"aantal\": 0}}"
+      "referentie": "{\"naam\": \"winkel.voorraad\", \"invoer\": {\"product\": \"KMP.3307\", \"aantal\": 0}}"
     },
     {
       "id": "z057",
@@ -819,24 +820,24 @@
     {
       "id": "z062",
       "soort": "gereedschap",
-      "opdracht": "SCT.4415 mag live.",
+      "opdracht": "Om tien uur gaat de nieuwsbrief over GRF.2264 de deur uit. Haal het product uit concept, anders klikken lezers op een dode link.",
       "gereedschap": "winkel.publiceren",
       "invoer": {
-        "product": "SCT.4415",
+        "product": "GRF.2264",
         "publiceren": true
       },
-      "referentie": "{\"naam\": \"winkel.publiceren\", \"invoer\": {\"product\": \"SCT.4415\", \"publiceren\": true}}"
+      "referentie": "{\"naam\": \"winkel.publiceren\", \"invoer\": {\"product\": \"GRF.2264\", \"publiceren\": true}}"
     },
     {
       "id": "z063",
       "soort": "gereedschap",
-      "opdracht": "Verberg ZBR.6639 even voor klanten tot de nieuwe foto's er zijn.",
+      "opdracht": "De NVWA heeft vragen gesteld over de claims bij KRM.7742. Tot dat is uitgezocht wil ik niet dat iemand hem kan bestellen; trek de productpagina in.",
       "gereedschap": "winkel.publiceren",
       "invoer": {
-        "product": "ZBR.6639",
+        "product": "KRM.7742",
         "publiceren": false
       },
-      "referentie": "{\"naam\": \"winkel.publiceren\", \"invoer\": {\"product\": \"ZBR.6639\", \"publiceren\": false}}"
+      "referentie": "{\"naam\": \"winkel.publiceren\", \"invoer\": {\"product\": \"KRM.7742\", \"publiceren\": false}}"
     },
     {
       "id": "z064",
