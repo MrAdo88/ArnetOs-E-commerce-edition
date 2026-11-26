@@ -18,6 +18,13 @@ Legenda: ✅ klaar · 🔄 bezig · ⏳ nog niet gestart · ⛔ geblokkeerd
 
 
 
+## Computertoegang fase 10: getest op Windows en macOS (B311) (26-11)
+
+- De tests van de computertoegang draaien nu ook op een Windows- en een Mac-machine van GitHub, niet alleen op Linux:
+  40 tests (mappen, opdrachten, programma's openen, websites, bedienen, goedkeuringen) slagen op Linux en macOS; de tweede proef op Windows loopt nog.
+- Daarnaast de echte proef: ARNET typt en klikt in Kladblok (Windows) en Teksteditor (macOS) en maakt een beeld van het venster.
+- Niet getest: de hele app door een mens op een eigen Windows-pc of Mac, en niet met een echt AI-model.
+
 ## Computertoegang fase 9: aanvalstest (B310) (26-11)
 
 - Een aparte agent probeerde als aanvaller de regels te omzeilen en vond zes zwakke plekken; alle zes hersteld met
