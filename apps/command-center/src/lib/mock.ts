@@ -182,6 +182,7 @@ import type {
   BolOffer,
   WooItem,
   AmazonItem,
+  ShopRights,
   StockSyncConfig,
   RestockSuggestion,
   StockSyncDiff,
@@ -1782,6 +1783,8 @@ export function createMockBackend(
     }
     return { master, diffs, in_sync, skipped };
   };
+  // Rechten per winkel (B321): moment van de laatste demo-controle.
+  let shopRightsChecked: string | null = null;
   // Amazon (B312): demo-listings na "Nu ophalen"; er gaat niets naar Amazon.
   let amazonSynced: string | null = null;
   const amazonItems: AmazonItem[] = [
@@ -5194,6 +5197,43 @@ export function createMockBackend(
       stockSync.last_run = now();
       stockSync.last_note = `${p.diffs.length} verschil(len): ${out.routine} als routine, ${out.waiting} wacht op jou, ${out.skipped.length} overgeslagen`;
       return out;
+    },
+    async shopRights() {
+      // Zelfde regels als winkelrechten.rs. Demo: na "Rechten controleren" heeft de demowinkel alles behalve write_inventory.
+      const out: ShopRights[] = [];
+      const shop = !!settings.shopify_shop.trim();
+      const how = "Shopify Dev Dashboard → je app → Configuratie → Admin API-rechten; daarna de app opnieuw installeren";
+      out.push({
+        platform: "shopify", name: "Shopify", connected: shop, checked_at: shop ? shopRightsChecked : null,
+        note: !shop ? "Niet gekoppeld" : shopRightsChecked ? "" : "Nog niet gecontroleerd: klik op Rechten controleren",
+        rights: shop && shopRightsChecked
+          ? [
+              { action: "lezen", state: "ja", hint: "Recht aanwezig" },
+              { action: "prijs", state: "ja", hint: "Recht aanwezig" },
+              { action: "voorraad", state: "nee", hint: `Ontbreekt: write_inventory. Zet het aan bij ${how}` },
+              { action: "publiceren", state: "ja", hint: "Recht aanwezig" },
+            ]
+          : [],
+      });
+      const other = (platform: string, name: string, connected: boolean, synced: string | null, publish: boolean) => ({
+        platform, name, connected, checked_at: null, note: connected ? "" : "Niet gekoppeld",
+        rights: connected
+          ? [
+              synced ? { action: "lezen", state: "ja" as const, hint: "Gegevens zijn gelezen" } : { action: "lezen", state: "onbekend" as const, hint: "Klik op Nu ophalen om het te controleren" },
+              { action: "prijs", state: "onbekend" as const, hint: `${name} geeft geen lijst met rechten` },
+              { action: "voorraad", state: "onbekend" as const, hint: `${name} geeft geen lijst met rechten` },
+              publish ? { action: "publiceren", state: "onbekend" as const, hint: `${name} geeft geen lijst met rechten` } : { action: "publiceren", state: "nee" as const, hint: `Kan ARNET op ${name} niet` },
+            ]
+          : [],
+      });
+      out.push(other("bol", "bol.com", (await api.bolStatus()).configured, bolSynced, false));
+      out.push(other("woo", "WooCommerce", (await api.wooStatus()).configured, wooSynced, true));
+      out.push(other("amazon", "Amazon", (await api.amazonStatus()).configured, amazonSynced, false));
+      return out;
+    },
+    async shopRightsCheck() {
+      if (settings.shopify_shop.trim()) shopRightsChecked = now();
+      return api.shopRights();
     },
     async amazonStatus() {
       const configured = ["amazon_client_id", "amazon_client_secret", "amazon_refresh_token", "amazon_seller_id"].every((n) => secrets.has(n as SecretName));

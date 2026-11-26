@@ -311,6 +311,21 @@ pub async fn woo_change(kind: String, item: String, value: String) -> Result<Pro
     .await
 }
 
+// --- Rechten per winkel (B321) ---
+
+#[tauri::command]
+pub async fn shop_rights() -> Result<Vec<arnet_core::winkelrechten::ShopRights>, String> {
+    let p = paths()?;
+    blocking(move || arnet_core::winkelrechten::overview(&db::open(&p)?, &arnet_core::store::load_settings(&p)?)).await
+}
+
+/// Nu controleren (Shopify: toegekende rechten lezen; schrijft niets).
+#[tauri::command]
+pub async fn shop_rights_check() -> Result<Vec<arnet_core::winkelrechten::ShopRights>, String> {
+    let p = paths()?;
+    blocking(move || arnet_core::winkelrechten::check(&db::open(&p)?, &arnet_core::store::load_settings(&p)?)).await
+}
+
 // --- Amazon (B312) ---
 
 #[tauri::command]

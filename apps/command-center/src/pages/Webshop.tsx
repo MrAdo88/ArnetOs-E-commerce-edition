@@ -2,7 +2,7 @@ import { useCallback, useEffect, useState } from "react";
 import { ChevronDown, RefreshCw, ShieldCheck } from "lucide-react";
 import { useApp } from "../App";
 import { errorText } from "../lib/api";
-import type { AmazonItem, AmazonStatus, RestockSuggestion, BolOffer, BolStatus, BusinessOverview, BusinessRule, ShopVariant, StockSyncConfig, StockSyncPlan, WooItem, WooStatus } from "../lib/types";
+import type { ShopRights as ShopRightsT, AmazonItem, AmazonStatus, RestockSuggestion, BolOffer, BolStatus, BusinessOverview, BusinessRule, ShopVariant, StockSyncConfig, StockSyncPlan, WooItem, WooStatus } from "../lib/types";
 import { formatDateTime, formatMoney } from "../lib/format";
 import { usePolled } from "../lib/hooks";
 import { readOrDash } from "../lib/rules";
@@ -45,6 +45,7 @@ export function Webshop() {
         <AmazonActions />
 
         <StockSync />
+        <ShopRightsCard />
       </div>
     );
   }
@@ -115,6 +116,8 @@ export function Webshop() {
       </div>
 
       <Restock />
+
+      <ShopRightsCard />
 
       <StoreActions />
 
@@ -831,6 +834,83 @@ function StockSync() {
       )}
       {plan && plan.skipped.length > 0 && <p className="muted small">Overgeslagen: {plan.skipped.join("; ")}</p>}
       </details>
+    </section>
+  );
+}
+
+/** B321: rechten per winkel (ja/nee/onbekend) en wat er ontbreekt. Controleren schrijft niets. */
+function ShopRightsCard() {
+  const { backend } = useApp();
+  const [list, setList] = useState<ShopRightsT[] | null>(null);
+  const [busy, setBusy] = useState(false);
+  const [note, setNote] = useState<{ ok: boolean; text: string } | null>(null);
+  useEffect(() => {
+    void backend.shopRights().then(setList).catch(() => setList([]));
+  }, [backend]);
+  if (!list) return null;
+  const connected = list.filter((s) => s.connected);
+  const mark: Record<string, string> = { ja: "ok", nee: "off", onbekend: "via" };
+  return (
+    <section className="card stack" role="region" aria-label="Rechten per winkel">
+      <div className="row between">
+        <h2 className="section-title">Rechten per winkel</h2>
+        <button
+          className="btn ghost"
+          disabled={busy || connected.length === 0}
+          onClick={async () => {
+            setBusy(true);
+            setNote(null);
+            try {
+              setList(await backend.shopRightsCheck());
+              setNote({ ok: true, text: "Rechten gecontroleerd. Er is niets aan je winkels veranderd." });
+            } catch (e) {
+              setNote({ ok: false, text: errorText(e) });
+            } finally {
+              setBusy(false);
+            }
+          }}
+        >
+          Rechten controleren
+        </button>
+      </div>
+      <p className="muted">
+        Wat ARNET per winkel mag, vóór je iets probeert. Shopify geeft een lijst met rechten; bol.com, WooCommerce en Amazon niet. Daar staat "onbekend"
+        tot de eerste wijziging, en dan zegt ARNET precies wat er ontbreekt.
+      </p>
+      {note && (
+        <p className={note.ok ? "ok-text" : "error-text"} role="status">
+          {note.text}
+        </p>
+      )}
+      {connected.length === 0 ? (
+        <p className="muted">Nog geen winkel gekoppeld.</p>
+      ) : (
+        <ul className="cm-list" aria-label="Rechten">
+          {connected.map((s) => (
+            <li key={s.platform} className="cm-item" aria-label={`Rechten ${s.name}`}>
+              <div className="cm-item-head">
+                <b>{s.name}</b>
+                {s.checked_at && <span className="muted small">gecontroleerd {formatDateTime(s.checked_at)}</span>}
+              </div>
+              {s.note && <p className="muted small">{s.note}</p>}
+              <div className="row">
+                {s.rights.map((r) => (
+                  <span key={r.action} className={`sw-st ${mark[r.state] ?? "off"}`} title={r.hint}>
+                    {r.action}: {r.state}
+                  </span>
+                ))}
+              </div>
+              {s.rights
+                .filter((r) => r.state === "nee")
+                .map((r) => (
+                  <p key={r.action} className="small">
+                    {r.action}: {r.hint}
+                  </p>
+                ))}
+            </li>
+          ))}
+        </ul>
+      )}
     </section>
   );
 }

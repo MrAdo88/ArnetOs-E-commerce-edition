@@ -2775,6 +2775,8 @@ pub fn run() {
             apps::amazon_sync_now,
             apps::amazon_items,
             apps::amazon_change,
+            apps::shop_rights,
+            apps::shop_rights_check,
             apps::stock_sync_get,
             apps::restock_suggestions,
             apps::stock_sync_set,
