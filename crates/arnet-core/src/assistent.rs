@@ -1250,6 +1250,13 @@ fn facts(conn: &Connection, paths: &Paths, settings: &Settings, context: &str, t
             Err(e) => format!("- bol.com: niet beschikbaar ({e})"),
         });
     }
+    // B322: bij advies, doelen of een vraag over alle winkels krijgt ARIA de bedrijfscontext per winkel.
+    if has_any(context, &["overzicht", "advies", "adviseer", "doel", "strategie", "hoe gaat het met", "hoe staat", "mijn winkels", "alle winkels", "amazon", "bedrijfscontext"]) {
+        out.push(match crate::bedrijfscontext::text(conn, settings) {
+            Ok(t) => format!("- {t}"),
+            Err(e) => format!("- Bedrijfscontext per winkel: niet beschikbaar ({e})"),
+        });
+    }
     // B248: bij een doel als "verhoog de verkoop van mijn best verkopende product" krijgt ARIA de echte top 5.
     if has_any(context, &["best verkop", "bestverkop", "best verkocht", "meest verkocht", "bestseller", "best selling", "best-selling", "top product", "topproduct", "verkoopt het best", "populairst", "loopt het best"]) {
         out.push(fact("Best verkopende producten", "bestverkocht", "maand"));

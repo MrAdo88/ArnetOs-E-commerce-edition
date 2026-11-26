@@ -301,6 +301,7 @@ import type {
   AmazonItem,
   AmazonStatus,
   ShopRights,
+  ShopContext,
   StockSyncConfig,
   RestockSuggestion,
   StockSyncOutcome,
@@ -808,6 +809,8 @@ export interface Backend {
   amazonSyncNow(): Promise<AmazonStatus>;
   amazonItems(): Promise<AmazonItem[]>;
   amazonChange(kind: "prijs" | "voorraad", sku: string, value: string): Promise<BusinessProposed>;
+  /** Bedrijfscontext per winkel (B322): vers uitgerekend, schrijft niets. */
+  shopContext(): Promise<ShopContext>;
   /** Rechten per winkel (B321). */
   shopRights(): Promise<ShopRights[]>;
   shopRightsCheck(): Promise<ShopRights[]>;
@@ -1485,6 +1488,7 @@ export const tauriBackend: Backend = {
   amazonSyncNow: () => invoke("amazon_sync_now"),
   amazonItems: () => invoke("amazon_items"),
   amazonChange: (kind, sku, value) => invoke("amazon_change", { kind, sku, value }),
+  shopContext: () => invoke("shop_context"),
   shopRights: () => invoke("shop_rights"),
   shopRightsCheck: () => invoke("shop_rights_check"),
   restockSuggestions: () => invoke("restock_suggestions"),

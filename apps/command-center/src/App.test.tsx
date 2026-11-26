@@ -3678,6 +3678,33 @@ describe("Command Center", () => {
     expect(bol.rights.map((r) => `${r.action}:${r.state}`)).toEqual(["lezen:onbekend", "prijs:onbekend", "voorraad:onbekend", "publiceren:nee"]);
   });
 
+  it("B322: bedrijfscontext per winkel: geen gegevens is geen 0, doelen uit het geheugen", async () => {
+    const backend = createMockBackend("e-commerce");
+    await backend.saveSettings({ ...(await backend.getSettings()), shopify_shop: "testwinkel" });
+    render(<App backend={backend} />);
+    await screen.findByText("Systeemstatus");
+    nav("Webshop");
+    const box = within(await screen.findByRole("region", { name: "Bedrijfscontext per winkel" }));
+    // Gekoppeld maar nog niet opgehaald: geen cijfers.
+    const before = within(await box.findByRole("listitem", { name: "Context Shopify" }));
+    expect(before.getByText("nog niet opgehaald")).toBeTruthy();
+    expect(before.queryByText(/bestelling/)).toBeNull();
+    expect(box.getByText(/Nog geen doelen vastgelegd/)).toBeTruthy();
+    // Een doel toevoegen: komt in het gewone geheugen (gedeeld, goedgekeurd).
+    fireEvent.change(box.getByLabelText("Nieuw doel"), { target: { value: "Marge minstens 30%" } });
+    fireEvent.click(box.getByRole("button", { name: "Doel toevoegen" }));
+    expect(await box.findByText("Alle winkels: Marge minstens 30%")).toBeTruthy();
+    expect((await backend.memoryList(null)).some((m) => m.project === "Winkel" && m.approved && m.title === "Marge minstens 30%")).toBe(true);
+    // Na ophalen: echte cijfers uit de opgehaalde gegevens.
+    await backend.shopifySyncNow();
+    const ctx = await backend.shopContext();
+    const shop = ctx.shops.find((s) => s.platform === "shopify")!;
+    expect(shop.sales).toMatchObject({ orders: 1, revenue_cents: 4990 });
+    expect(shop.low_stock).toEqual(["Bamboe telefoonhoes"]);
+    // Amazon: verkoop wordt (nog) niet gelezen, dus null, niet 0.
+    expect(ctx.shops.find((s) => s.platform === "amazon")!.sales).toBeNull();
+  });
+
   it("Groei: Shopify-product met bewijs, en de noodstop houdt de analyse tegen", async () => {
     const backend = createMockBackend("e-commerce");
     expect(await backend.growthImportShopify()).toBe(0);
