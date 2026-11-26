@@ -865,6 +865,14 @@ jobs:
             weergave van het neurale web werken weer. Getest met de automatische tests en een nagebootste server;
             niet tegen het echte leerbank-account en niet door een mens op Windows, Mac of Linux.
 
+            v0.24.41: agents kunnen met jouw goedkeuring een programma openen of naar voren halen, en een
+            openbare website openen in een browser die jij hebt toegestaan (Instellingen → Computertoegang:
+            Bediening aan; Instellingen → ARIA-acties: het programma of de browser toestaan). Daarna bekijken en
+            bedienen ze het venster zoals eerder, elke stap met goedkeuring. Websites alleen op naam, nooit een
+            IP-adres; betaal-, bank- en inlogvensters worden niet bekeken of bediend (herkend aan de
+            venstertitel, een vangnet). Getest met de automatische tests en een echte proef op Linux op een
+            virtueel scherm; niet op Windows of Mac en niet met een echt AI-model dat de pagina bekijkt.
+
             **Let op:** de app is nog niet ondertekend. Windows toont "Onbekende uitgever"
             (kies *Meer info* → *Toch uitvoeren*); macOS zegt "onbekende ontwikkelaar"
             (klik met rechts op de app → *Open*). Linux: `.deb` (Ubuntu/Debian) of `.AppImage`.
