@@ -22,6 +22,7 @@ Gebruik:  python3 tools/dunky/maak_trainingsdata.py            (schrijft de best
 """
 import difflib
 import json
+import os
 import random
 import sys
 from pathlib import Path
@@ -531,7 +532,7 @@ def woorden(tekst):
 
 def een_woord_anders(a, b):
     """Even veel woorden (minstens 3) en hooguit één anders. Vangt korte taken waar één verwisseld woord (bijv.
-    een productcode) de tekstgelijkenis onder de drempel duwt (B316: "zet DKB.2207 offline")."""
+    een productcode) de tekstgelijkenis onder de drempel duwt (B316: een korte opdracht met alleen een andere code)."""
     wa, wb = woorden(a), woorden(b)
     return len(wa) == len(wb) >= 3 and sum(x != y for x, y in zip(wa, wb)) <= 1
 
@@ -545,6 +546,24 @@ def lijkt_op(vraag, taken):
         if (m.quick_ratio() >= BIJNA_GELIJK and m.ratio() >= BIJNA_GELIJK) or een_woord_anders(t["opdracht"], vraag):
             uit.append(t["id"])
     return uit
+
+
+def zelfde_product(product, opdracht):
+    """Gaat deze meettaak over hetzelfde soort product? (B319) Kijkt naar het laatste woord van de productnaam
+    (het zelfstandig naamwoord: "houten speelgoedtrein" -> "speelgoedtrein") en zoekt dat in de hele opdracht, ook
+    als die in vrije tekst staat ("Kun je een tekst schrijven voor deze hondenmand?"). Ook samenstellingen tellen:
+    "puzzel" in "legpuzzel", en een gedeeld begin van 7+ letters met een kort verschil ("knutseldoos" en
+    "knutselset", "kinderregenjas" en "kinderregenponcho"). Vergelijkt alleen woorden, geen betekenis."""
+    kern = woorden(product)[-1]
+    for w in woorden(opdracht):
+        if len(kern) < 6:
+            if w in (kern, kern + "en", kern + "s"):
+                return True
+            continue
+        gedeeld = len(os.path.commonprefix([kern, w]))
+        if kern in w or (gedeeld >= 7 and len(kern) - gedeeld <= 4):
+            return True
+    return False
 
 
 def controleer_lek(sets):
@@ -592,6 +611,10 @@ def controleer_lek(sets):
                 product = vraag.split(".")[0].replace("product:", "").strip()
                 if product in meting_producten:
                     fouten.append(f"{deel}: product uit de meting in een beschrijving: {product}")
+                # Ook taken in vrije tekst (B319): de vorige controle zag alleen "Product: X." en miste zo 7 taken.
+                for t in meting:
+                    if t["soort"] == "beschrijving" and zelfde_product(product, t["opdracht"]):
+                        fouten.append(f"{deel}: product uit de meting in een beschrijving: {product} (taak {t['id']})")
             # Onderwerpen van de "geen regel"-vragen in de meting: niet in de trainingsvoorbeelden.
             if r["soort"] == "regel_geen" and any(w in vraag for w in ["kinderboek", "e-book", "bedenktijd", "kleineondernemersregeling", "kleding uit china"]):
                 fouten.append(f"{deel}: onderwerp uit de meting in een 'geen regel'-vraag: {vraag}")

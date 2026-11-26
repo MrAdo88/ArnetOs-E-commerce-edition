@@ -53,13 +53,28 @@ class Trainingsdata(unittest.TestCase):
             woorden[len(woorden) // 2] = "xyz"
             self.assertIn(t["id"], maak.lijkt_op(" ".join(woorden) + "!", alle), t["opdracht"])
         # Korte taak met één ander woord (B316): de tekstgelijkenis alleen zakt daar onder de drempel.
-        self.assertTrue(maak.een_woord_anders("Zet DKB.2207 offline", "zet ABC.1234 offline!"))
-        self.assertFalse(maak.een_woord_anders("Zet DKB.2207 offline", "zet ABC.1234 nu offline"))
+        # (Verzonnen voorbeeld; zinnen uit de aparte testset horen niet in tests of docs, B319.)
+        self.assertTrue(maak.een_woord_anders("Haal XYZ.1111 offline", "haal ABC.1234 offline!"))
+        self.assertFalse(maak.een_woord_anders("Haal XYZ.1111 offline", "haal ABC.1234 nu offline"))
         self.assertFalse(maak.een_woord_anders("zet offline", "zet online"))
         kort = next(t for t in apart if t["soort"] == "gereedschap" and len(t["opdracht"].split()) <= 8)
         lek2["messages"][1]["content"] = kort["opdracht"].replace(kort["opdracht"].split()[-2], "nu", 1)
         fouten = maak.controleer_lek({"train": sets["train"] + [lek2], "validatie": sets["validatie"]})
         self.assertTrue(any(f"lijkt op taak {kort['id']}" in f for f in fouten), fouten[:3])
+        # Hetzelfde product in een taak in vrije tekst (B319): de oude controle zag alleen "Product: X.".
+        self.assertTrue(maak.zelfde_product("hondenmand", "Kun je een tekst schrijven voor deze hondenmand? 80 cm"))
+        self.assertTrue(maak.zelfde_product("puzzel", "legpuzzel 1000 stukjes, schrijf ff een tekst"))
+        self.assertTrue(maak.zelfde_product("knutseldoos", "Product: knutselset. Kenmerken: vilt."))
+        self.assertTrue(maak.zelfde_product("glazen karaf", "tekst voor een karaf van glas"))
+        self.assertFalse(maak.zelfde_product("kinderregenjas", "Product: kinderrugzak. Kenmerken: rood."))
+        self.assertFalse(maak.zelfde_product("plantenspuit", "Product: plantenpot. Kenmerken: terracotta."))
+        self.assertFalse(maak.zelfde_product("hondenmand", "Product: hondenriem. Kenmerken: voor honden tot 30 kilo."))
+        vrij = next(t for t in apart if t["soort"] == "beschrijving" and not t["opdracht"].lower().startswith("product:"))
+        woord = max(maak.woorden(vrij["opdracht"]), key=len)
+        lek3 = json.loads(json.dumps(next(r for r in sets["train"] if r["soort"] == "beschrijving")))
+        lek3["messages"][1]["content"] = f"Product: {woord}. Kenmerken: blauw."
+        fouten = maak.controleer_lek({"train": sets["train"] + [lek3], "validatie": sets["validatie"]})
+        self.assertTrue(any(f"(taak {vrij['id']})" in f for f in fouten), fouten[:3])
         bron = next(t["regel"]["bron"] for t in apart if t.get("regel"))
         lek2["messages"][1]["content"] = "Wat rekent " + bron.split("voorbeeld.example/")[1].split("/")[0].capitalize() + "?"
         fouten = maak.controleer_lek({"train": sets["train"] + [lek2], "validatie": sets["validatie"]})
