@@ -746,7 +746,8 @@ fn reserve_budget(
 /// Estimate a conservative working allowance. Byte count + protocol overhead is a heuristic,
 /// NOT a mathematically guaranteed maximum for all tokenizers or billable tools.
 fn estimated_allowance(system: &str, prompt: &str, max_output: u32, b: &Budget) -> Result<(i64, Option<i64>), String> {
-    let bytes = system.len().checked_add(prompt.len()).and_then(|n| n.checked_add(512))
+    // B313: het eerdere gesprek gaat apart mee (`ai::with_history`) en telt ook mee in de schatting.
+    let bytes = system.len().checked_add(prompt.len()).and_then(|n| n.checked_add(512)).and_then(|n| n.checked_add(ai::history_bytes()))
         .ok_or("AI-invoerlengte is te groot")?;
     let input = i64::try_from(bytes).map_err(|_| "AI-invoerlengte is te groot")?;
     let tokens = input.checked_add(i64::from(max_output)).ok_or("AI-tokenreservering is te groot")?;
@@ -1233,7 +1234,7 @@ pub fn generate_json_with_model(
     let (provider, c) = run_metered_once(conn, agent_id, settings, endpoints, &cfg, &system, prompt, 1000, "taak", true, None)?;
     crate::modelregister::note_choice(conn, agent_id, &provider, &c.model, "Gekozen voor deze sessie");
     // Vaste nacontrole: geen tarief, termijn of bedrag uit het taalmodel zelf bij regels die veranderen.
-    Ok(crate::geheugen::guard_output(about.unwrap_or(prompt), &format!("{system}\n\n{prompt}"), &c.text, true))
+    Ok(crate::geheugen::guard_output(about.unwrap_or(prompt), &format!("{system}\n\n{}{prompt}", ai::history_block()), &c.text, true))
 }
 
 /// Tekst laten schrijven door een agent, met zijn eigen model, instructies en budget.
@@ -1298,7 +1299,7 @@ fn generate_with(
     let duration_ms = i64::try_from(started.elapsed().as_millis()).unwrap_or(i64::MAX);
     let cost_millicents = recorded_cost(&provider, &cfg.budget, &c);
     // Vaste nacontrole (B293): geen tarief, termijn of bedrag uit het taalmodel zelf bij regels die veranderen.
-    let text = crate::geheugen::guard_output(about.unwrap_or(prompt), &format!("{system}\n\n{prompt}"), &c.text, json);
+    let text = crate::geheugen::guard_output(about.unwrap_or(prompt), &format!("{system}\n\n{}{prompt}", ai::history_block()), &c.text, json);
     Ok(CallMetrics {
         text,
         input_tokens: i64::try_from(c.input_tokens).unwrap_or(i64::MAX),
@@ -1316,6 +1317,9 @@ fn generate_with(
 pub fn generate_native_task(
     conn: &Connection, paths: &Paths, agent_id: &str, task_system: &str, prompt: &str,
 ) -> Result<String, String> {
+    // B313: ARNET LLM kent geen beurten; het eerdere gesprek gaat als tekst in de opdracht.
+    let with_history = ai::prompt_with_history(prompt);
+    let prompt = with_history.as_str();
     let agent = agents::get(conn, agent_id)?;
     let cfg = get(conn, agent_id)?.config;
     if cfg.model.primary.provider != "arnet_llm" {
