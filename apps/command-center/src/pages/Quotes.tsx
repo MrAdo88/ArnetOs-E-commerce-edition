@@ -93,7 +93,7 @@ function QuoteForm({ initial, onDone }: { initial: Quote | null; onDone: (text: 
           <textarea rows={3} value={intro} onChange={(e) => setIntro(e.target.value)} placeholder="Wat ga je doen, wat levert het op?" />
         </label>
       </div>
-      <table className="log-table">
+      <table className="log-table line-table">
         <thead>
           <tr>
             <th>Omschrijving</th>

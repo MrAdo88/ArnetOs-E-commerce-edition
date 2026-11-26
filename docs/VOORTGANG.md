@@ -18,6 +18,15 @@ Legenda: ✅ klaar · 🔄 bezig · ⏳ nog niet gestart · ⛔ geblokkeerd
 
 
 
+## Eenvoud en stabiliteit, fase 1 en 2 (B330) (26-11)
+
+- Fase 1: gebruikerstest van alle 40 pagina's en 10 taken, rapport met verbeteringen (`docs/GEBRUIKERSTEST.md`) en functielijst
+  (`docs/FUNCTIELIJST.md`): alles wat de app nu kan, als controlelijst voor de nieuwe indeling.
+- Fase 2: niets meer onder de onderbalk of buiten beeld (tekstgrootte schaalt de vensterhoogte mee), melding bij een lege factuur
+  weer zichtbaar, AI-status in gewone en gelijke woorden, noodstop-venster en tabellen binnen het kader.
+- Getest met schermtests (633) en in de browser-demo op twee schermgroottes; niet in de echte app op Windows/Mac.
+- Volgende: fase 3, alles onder één dak (wacht op akkoord).
+
 ## Winkeltaak met het team (B328) (26-11)
 
 ✅ Nieuwe werkstroom "Winkeltaak met het team" (Task Commander → werkstromen): je typt één winkeltaak, bijvoorbeeld

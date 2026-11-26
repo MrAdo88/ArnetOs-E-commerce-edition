@@ -5027,3 +5027,53 @@ describe("Ollama installeren vanuit Instellingen (B221)", () => {
     await waitFor(async () => expect((await backend.aiconnectOverview()).ollama.models.some((m) => m.name === name)).toBe(true));
   });
 });
+
+describe("Stabiliteit fase 2: niets meer buiten beeld, één AI-status", () => {
+  it("tekstgrootte via CSS-zoom: de vensterhoogte schaalt mee, zodat de onderkant van de app in beeld blijft", async () => {
+    const backend = createMockBackend();
+    render(<App backend={backend} />);
+    await screen.findByText("Systeemstatus");
+    const root = document.documentElement;
+    // Groot = 115%: 100vh / 1,15, anders valt het onderste stuk (knoppen, meldingen) onder het venster.
+    await waitFor(() => expect(root.style.getPropertyValue("--app-vh")).toBe(`${100 / 1.15}vh`));
+    fireEvent.click(screen.getByRole("button", { name: /Profiel en weergave/ }));
+    const size = within(screen.getByRole("group", { name: "Tekstgrootte" }));
+    fireEvent.click(size.getByRole("button", { name: "Extra groot" }));
+    await waitFor(() => expect(root.style.getPropertyValue("--app-vh")).toBe(`${100 / 1.3}vh`));
+    fireEvent.click(size.getByRole("button", { name: "Normaal" }));
+    await waitFor(() => expect(root.style.getPropertyValue("zoom")).toBe(""));
+    expect(root.style.getPropertyValue("--app-vh")).toBe("");
+  });
+
+  it("de AI-status in de bovenbalk zegt in gewone taal hetzelfde als ARIA ('AI niet klaar')", async () => {
+    render(<App backend={createMockBackend()} />);
+    await screen.findByText("Systeemstatus");
+    const top = within(document.querySelector("header.topbar") as HTMLElement);
+    expect(await top.findByText("AI niet klaar")).toBeTruthy();
+    expect(top.queryByText(/Ollama niet bereikbaar/)).toBeNull();
+    // ARNET Brain zegt "Actueel" (het overzicht is bij), niet "Live" (dat leek naast "AI offline" een tegenspraak).
+    expect(screen.queryAllByText("Live").length).toBe(0);
+  });
+
+  it("de factuurregels staan in een tabel die altijd in de kaart past (btw-keuze liep rechts weg)", async () => {
+    render(<App backend={createMockBackend()} />);
+    await screen.findByText("Systeemstatus");
+    nav("Facturen");
+    const select = await screen.findByRole("combobox", { name: "Btw regel 1" });
+    expect(select.closest("table")?.classList.contains("line-table")).toBe(true);
+  });
+
+  it("een lege factuur opslaan geeft een melding in plaats van niets", async () => {
+    const backend = createMockBackend();
+    const before = (await backend.invoicesList()).length;
+    render(<App backend={backend} />);
+    await screen.findByText("Systeemstatus");
+    nav("Facturen");
+    fireEvent.click(await screen.findByRole("button", { name: "Concept opslaan" }));
+    expect((await screen.findByText(/Controleer aantal en prijs van elke regel/)).getAttribute("role")).toBe("status");
+    fireEvent.change(screen.getByRole("textbox", { name: "Prijs regel 1" }), { target: { value: "75" } });
+    fireEvent.click(screen.getByRole("button", { name: "Concept opslaan" }));
+    expect(await screen.findByText(/Vul de naam van de klant in/)).toBeTruthy();
+    expect(await backend.invoicesList()).toHaveLength(before);
+  });
+});
