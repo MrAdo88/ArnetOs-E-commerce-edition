@@ -132,7 +132,7 @@ pub fn tool_profiles() -> Vec<ToolProfile> {
     TOOLS.iter().map(profile).collect()
 }
 
-pub const TOOLS: [Tool; 95] = [
+pub const TOOLS: [Tool; 96] = [
     Tool {
         id: "computer.kijken",
         category: "bestanden",
@@ -346,6 +346,14 @@ pub const TOOLS: [Tool; 95] = [
         op: "schrijven",
         description: "Een product publiceren (zichtbaar voor klanten) of terugzetten naar concept, in Shopify (standaard) of WooCommerce (\"winkel\": \"woo\")",
         input: r#"{"product": "Bamboe telefoonhoes", "publiceren": true, "winkel": "shopify|woo"}"#,
+    },
+    // B321: welke rechten ARNET per gekoppelde winkel heeft (alleen lezen).
+    Tool {
+        id: "winkel.rechten",
+        category: "winkel",
+        op: "lezen",
+        description: "Welke rechten ARNET per gekoppelde winkel heeft (lezen, prijs, voorraad, publiceren): ja, nee of onbekend, en wat er ontbreekt. Gebruik dit vóór je een wijziging voorstelt",
+        input: r#"{}"#,
     },
     // B222: aanvulvoorstel bij lage voorraad (rekent alleen; ARNET bestelt nooit).
     Tool {
@@ -2899,6 +2907,7 @@ fn run_tool_inner(conn: &Connection, paths: &Paths, settings: &Settings, endpoin
             Ok(format!("Voorstel \"{}\" wacht op goedkeuring (goedkeuring #{}); er is nog niets naar Shopify gegaan", a.title, a.approval_id))
         }
         "winkel.aanvullen" => crate::aanvullen::text(conn),
+        "winkel.rechten" => crate::winkelrechten::text(conn, settings),
         "winkel.bestverkocht" => crate::opdracht::bestsellers_answer(conn, settings, input["periode"].as_str().unwrap_or("maand")),
         "winkel.prijs" | "winkel.voorraad" | "winkel.publiceren" => {
             let product = input["product"].as_str().map(str::to_string).or_else(|| input["product"].as_i64().map(|n| n.to_string())).unwrap_or_default();
