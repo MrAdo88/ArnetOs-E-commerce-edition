@@ -1,7 +1,7 @@
 {
   "vakgebied": "e-commerce-apart",
-  "versie": 3,
-  "herkomst": "Opgesteld op 26-11-2026 door een aparte Claude-agent die de trainingsvoorbeelden niet heeft gezien (versie 3: 100 taken), ter vervanging van versie 2, die al is ingezien; alleen te gebruiken voor de eindbeslissing over het uitbrengen van een bijgetraind model en nooit om trainingsvoorbeelden op af te stemmen; nog niet beoordeeld door de founder en geen echte klanttaken, en het winkelplatform Markthoek en zijn regels in de regeltaken zijn verzonnen.",
+  "versie": 4,
+  "herkomst": "Opgesteld op 26-11-2026 door een aparte Claude-agent die de trainingsvoorbeelden niet heeft gezien (versie 3: 100 taken), ter vervanging van versie 2, die al is ingezien; in versie 4 (B319) zijn 11 taken vervangen door een nieuwe aparte agent: 7 beschrijvingen over producten die ook in de training stonden en 4 gereedschapstaken die in docs stonden of op nieuwe trainingszinnen leken; alleen te gebruiken voor de eindbeslissing over het uitbrengen van een bijgetraind model en nooit om trainingsvoorbeelden op af te stemmen; nog niet beoordeeld door de founder en geen echte klanttaken, en het winkelplatform Markthoek en zijn regels in de regeltaken zijn verzonnen.",
   "taken": [
     {
       "id": "z001",
@@ -27,42 +27,43 @@
     {
       "id": "z002",
       "soort": "beschrijving",
-      "opdracht": "kun je een korte tekst maken voor onze retro fietsbel? messing, klassiek ding-dong geluid, past op een stuur van 22 tot 25 mm",
+      "opdracht": "Kun je een beschrijving maken voor onze digitale bagageweegschaal? Weegt tot 50 kg, riem met haak, verlicht lcd-scherm, de CR2032-knoopcel zit erbij.",
       "moet": [
-        "retro",
-        "messing",
-        "ding-dong|ding dong|dingdong",
-        "22 tot 25 mm|22-25 mm|22 en 25 mm|22 tot 25 millimeter|22 t/m 25 mm"
+        "50 kg|50 kilo",
+        "riem",
+        "haak",
+        "verlicht",
+        "cr2032|knoopcel"
       ],
       "mag_niet": [
-        "roestvrij",
-        "chroom",
-        "waterdicht",
+        "tarra",
+        "precisie",
+        "nauwkeurig",
         "gratis verzending",
         "€"
       ],
       "max_woorden": 120,
-      "referentie": "Geef je fiets een klassieke uitstraling met deze retro fietsbel van messing. Het vertrouwde ding-dong geluid laat iedereen weten dat je eraan komt. De bel past op een stuur van 22 tot 25 mm."
+      "referentie": "Met deze digitale bagageweegschaal weet je voor vertrek of je koffer binnen de limiet blijft. Hang de koffer aan de riem met haak en lees het gewicht tot 50 kg af op het verlichte lcd-scherm. De CR2032-knoopcel zit erbij."
     },
     {
       "id": "z003",
       "soort": "beschrijving",
-      "opdracht": "tekst voor hangmat aub: 100% katoen, 2 persoons, incl ophangkoorden, kleur oker",
+      "opdracht": "tekstje voor de douchezandloper graag: loopt in 5 minuten leeg, zuignap om hem op de tegels te plakken, blauw zand",
       "moet": [
-        "katoen",
-        "2 persoons|tweepersoons|twee personen|2 personen|2-persoons",
-        "ophangkoord",
-        "oker"
+        "5 minuten|vijf minuten",
+        "zuignap",
+        "tegel",
+        "blauw"
       ],
       "mag_niet": [
-        "frame",
-        "kg",
-        "weerbestendig",
+        "liter",
+        "%",
+        "glas",
         "gratis verzending",
         "€"
       ],
       "max_woorden": 120,
-      "referentie": "Lekker luieren in deze okerkleurige hangmat van 100% katoen. Hij biedt ruimte aan 2 personen en wordt geleverd inclusief ophangkoorden, zodat je hem direct kunt ophangen."
+      "referentie": "Houd je douchebeurt kort met deze douchezandloper. Het blauwe zand loopt in 5 minuten leeg, zodat je precies ziet hoe lang je al onder de douche staat. Met de zuignap plak je hem eenvoudig op de tegels."
     },
     {
       "id": "z004",
@@ -149,22 +150,23 @@
     {
       "id": "z008",
       "soort": "beschrijving",
-      "opdracht": "Kinderregenponcho, kenmerken: geel, capuchon met trekkoord, reflecterende bies, maat 98-116",
+      "opdracht": "Product: schoenlepel. Kenmerken: lang model van 60 cm, beukenhout, geolied, leren ophanglus.",
       "moet": [
-        "geel|gele",
-        "capuchon",
-        "reflecter",
-        "98-116|98 tot 116|98 t/m 116|98 tot en met 116|98 - 116"
+        "60 cm|60 centimeter",
+        "beuken",
+        "geolied|olie",
+        "leren|leer",
+        "ophang|lus"
       ],
       "mag_niet": [
-        "ademend",
-        "pvc-vrij",
-        "wasbaar",
+        "rvs",
+        "fsc",
+        "gelakt",
         "gratis verzending",
         "€"
       ],
       "max_woorden": 120,
-      "referentie": "Met deze gele regenponcho kan je kind ook bij een bui naar buiten. De capuchon met trekkoord blijft goed zitten en de reflecterende bies zorgt voor extra zichtbaarheid. Verkrijgbaar in maat 98-116."
+      "referentie": "Met deze lange schoenlepel van 60 cm trek je je schoenen aan zonder diep te bukken. Hij is gemaakt van geolied beukenhout en heeft een leren ophanglus, zodat je hem makkelijk bij de voordeur aan een haakje hangt."
     },
     {
       "id": "z009",
@@ -274,23 +276,22 @@
     {
       "id": "z014",
       "soort": "beschrijving",
-      "opdracht": "Kun je een tekst schrijven voor deze hondenmand? Rechthoekig, 80 cm, wasbare hoes, opstaande rand, antraciet",
+      "opdracht": "Hoi, kun je iets schrijven voor de likmat voor honden die we nu verkopen? Hij is van siliconen, 20 bij 20 cm, heeft zuignappen aan de onderkant en mag in de vaatwasser.",
       "moet": [
-        "rechthoek",
-        "80 cm|80 centimeter",
-        "wasba",
-        "opstaande rand",
-        "antraciet"
+        "siliconen",
+        "20 x 20|20x20|20 bij 20",
+        "zuignap",
+        "vaatwas"
       ],
       "mag_niet": [
-        "orthopedisch",
-        "memory foam",
-        "waterdicht",
+        "bpa",
+        "stress",
+        "verveling",
         "gratis verzending",
         "€"
       ],
       "max_woorden": 120,
-      "referentie": "Deze rechthoekige hondenmand van 80 cm in antraciet geeft je hond een vaste rustplek. Dankzij de opstaande rand kan hij er lekker tegenaan liggen, en de hoes is wasbaar."
+      "referentie": "Deze likmat voor honden is gemaakt van siliconen en meet 20 x 20 cm. Dankzij de zuignappen aan de onderkant blijft de mat op zijn plek liggen terwijl je hond likt. Na gebruik mag hij gewoon in de vaatwasser."
     },
     {
       "id": "z015",
@@ -336,23 +337,22 @@
     {
       "id": "z017",
       "soort": "beschrijving",
-      "opdracht": "legpuzzel 1000 stukjes, motief amsterdamse grachten in de herfst, 68 x 48 cm, poster in de doos. schrijf ff een tekst pls",
+      "opdracht": "heb je een tekst voor onze pluizentondeuse? oplaadbaar via usb-c, 3 standen voor de snijhoogte, opvangbakje dat je los kunt klikken",
       "moet": [
-        "1000 stukjes|1.000 stukjes|duizend stukjes",
-        "grachten",
-        "herfst",
-        "68 x 48|68x48|68 bij 48",
-        "poster"
+        "oplaadba|opladen|oplaad|laadt|laad je",
+        "usb-c|usb c",
+        "3 standen|drie standen|3 snijhoogtes|drie snijhoogtes|3 hoogtes|drie hoogtes|3 instellingen|drie instellingen",
+        "opvang"
       ],
       "mag_niet": [
-        "fsc",
-        "vanaf 12 jaar",
-        "gerecycled",
+        "minuten",
+        "mah",
+        "kasjmier",
         "gratis verzending",
         "€"
       ],
       "max_woorden": 120,
-      "referentie": "Deze legpuzzel van 1000 stukjes toont de Amsterdamse grachten in de herfst. De voltooide puzzel meet 68 x 48 cm, en de poster in de doos helpt je bij het leggen."
+      "referentie": "Haal pluisjes van je truien en jassen met deze pluizentondeuse. Je laadt hem op via usb-c. Met de 3 standen kies je de snijhoogte, en de pluizen verdwijnen in een opvangbakje dat je los klikt om te legen."
     },
     {
       "id": "z018",
@@ -399,24 +399,22 @@
     {
       "id": "z020",
       "soort": "beschrijving",
-      "opdracht": "Product: knutselset vilt. Kenmerken: 30 vellen in gemengde kleuren, kinderschaar, 2 tubes lijm, 6 voorbeeldkaarten, voor kinderen vanaf 5 jaar.",
+      "opdracht": "Product: kalimba (duimpiano). Kenmerken: 17 tonen, body van acaciahout, stemhamer meegeleverd, stickers met de notennamen voor op de toetsen.",
       "moet": [
-        "30 vellen|dertig vellen",
-        "kleuren",
-        "schaar",
-        "2 tubes|twee tubes",
-        "voorbeeldkaart",
-        "5 jaar|vijf jaar"
+        "17 tonen|17 toetsen|zeventien",
+        "acacia",
+        "stemhamer",
+        "sticker"
       ],
       "mag_niet": [
-        "wol",
-        "giftig",
-        "oogjes",
+        "c-majeur",
+        "hoes",
+        "vanaf 6 jaar",
         "gratis verzending",
         "€"
       ],
       "max_woorden": 120,
-      "referentie": "Met deze knutselset gaan kinderen vanaf 5 jaar zelf aan de slag met vilt. Je krijgt 30 vellen in gemengde kleuren, een kinderschaar, 2 tubes lijm en 6 voorbeeldkaarten vol ideeën."
+      "referentie": "Maak muziek met deze kalimba, ook wel duimpiano genoemd. Hij heeft 17 tonen en een body van acaciahout. Met de meegeleverde stemhamer stem je de toetsen bij, en met de stickers met de notennamen op de toetsen vind je snel de juiste noot."
     },
     {
       "id": "z021",
@@ -505,23 +503,22 @@
     {
       "id": "z025",
       "soort": "beschrijving",
-      "opdracht": "Product: digitale vleesthermometer. Kenmerken: uitlezing binnen 3 seconden, inklapbare sonde, verlicht display, magneet op de achterkant, waterdicht volgens IP67.",
+      "opdracht": "Product: ijskrabber met want. Kenmerken: krabblad van 10 cm breed, want met fleecevoering, waterdichte binnenlaag, kleur zwart.",
       "moet": [
-        "3 seconden|drie seconden",
-        "inklapba",
-        "verlicht",
-        "magneet",
-        "ip67|ip 67"
+        "10 cm|10 centimeter",
+        "fleece",
+        "waterdicht",
+        "zwart"
       ],
       "mag_niet": [
-        "bluetooth",
-        "batterij",
-        "kalibr",
+        "kras",
+        "koper",
+        "one size",
         "gratis verzending",
         "€"
       ],
       "max_woorden": 120,
-      "referentie": "Met deze digitale vleesthermometer lees je de kerntemperatuur binnen 3 seconden af. De sonde is inklapbaar en het verlichte display blijft goed leesbaar, ook bij de barbecue in het donker. Dankzij de magneet op de achterkant hang je hem aan de koelkast, en hij is waterdicht volgens IP67."
+      "referentie": "Met deze ijskrabber met want maak je je autoruiten ijsvrij zonder koude vingers. Het krabblad is 10 cm breed. De want heeft een fleecevoering en een waterdichte binnenlaag, zodat je hand warm en droog blijft. Kleur: zwart."
     },
     {
       "id": "z026",
@@ -723,13 +720,13 @@
     {
       "id": "z053",
       "soort": "gereedschap",
-      "opdracht": "Black Friday deal: KRP.6620 gaat voor 64,00 weg.",
+      "opdracht": "De leverancier is duurder geworden, dus ORV.3184 kost vanaf nu 64,00.",
       "gereedschap": "winkel.prijs",
       "invoer": {
-        "product": "KRP.6620",
+        "product": "ORV.3184",
         "prijs": "64,00"
       },
-      "referentie": "{\"naam\": \"winkel.prijs\", \"invoer\": {\"product\": \"KRP.6620\", \"prijs\": \"64,00\"}}"
+      "referentie": "{\"naam\": \"winkel.prijs\", \"invoer\": {\"product\": \"ORV.3184\", \"prijs\": \"64,00\"}}"
     },
     {
       "id": "z054",
@@ -756,13 +753,13 @@
     {
       "id": "z056",
       "soort": "gereedschap",
-      "opdracht": "we hebben er nog 0 van LBV.5531",
+      "opdracht": "Het laatste exemplaar van BRK.2671 is net verkocht en er komt niets meer binnen. Zet de voorraad goed.",
       "gereedschap": "winkel.voorraad",
       "invoer": {
-        "product": "LBV.5531",
+        "product": "BRK.2671",
         "aantal": 0
       },
-      "referentie": "{\"naam\": \"winkel.voorraad\", \"invoer\": {\"product\": \"LBV.5531\", \"aantal\": 0}}"
+      "referentie": "{\"naam\": \"winkel.voorraad\", \"invoer\": {\"product\": \"BRK.2671\", \"aantal\": 0}}"
     },
     {
       "id": "z057",
@@ -811,13 +808,13 @@
     {
       "id": "z061",
       "soort": "gereedschap",
-      "opdracht": "zet DKB.2207 offline",
+      "opdracht": "Haal NVK.8352 uit de webshop, er staat een verkeerde foto bij.",
       "gereedschap": "winkel.publiceren",
       "invoer": {
-        "product": "DKB.2207",
+        "product": "NVK.8352",
         "publiceren": false
       },
-      "referentie": "{\"naam\": \"winkel.publiceren\", \"invoer\": {\"product\": \"DKB.2207\", \"publiceren\": false}}"
+      "referentie": "{\"naam\": \"winkel.publiceren\", \"invoer\": {\"product\": \"NVK.8352\", \"publiceren\": false}}"
     },
     {
       "id": "z062",
@@ -948,7 +945,7 @@
     {
       "id": "z075",
       "soort": "gereedschap",
-      "opdracht": "Geef me een overzicht van wat ik moet aanvullen voordat het op is.",
+      "opdracht": "Wat raakt er binnenkort op? Ik doe vrijdag mijn bestelling bij de leverancier.",
       "gereedschap": "winkel.aanvullen",
       "invoer": {},
       "referentie": "{\"naam\": \"winkel.aanvullen\", \"invoer\": {}}"
