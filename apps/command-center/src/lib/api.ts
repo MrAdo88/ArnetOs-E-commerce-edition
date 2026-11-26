@@ -300,6 +300,7 @@ import type {
   WooStatus,
   AmazonItem,
   AmazonStatus,
+  ShopRights,
   StockSyncConfig,
   RestockSuggestion,
   StockSyncOutcome,
@@ -807,6 +808,9 @@ export interface Backend {
   amazonSyncNow(): Promise<AmazonStatus>;
   amazonItems(): Promise<AmazonItem[]>;
   amazonChange(kind: "prijs" | "voorraad", sku: string, value: string): Promise<BusinessProposed>;
+  /** Rechten per winkel (B321). */
+  shopRights(): Promise<ShopRights[]>;
+  shopRightsCheck(): Promise<ShopRights[]>;
   /** Aanvulvoorstel (B222): alleen advies. */
   restockSuggestions(): Promise<RestockSuggestion[]>;
   /** Voorraad gelijk houden (B212). */
@@ -1481,6 +1485,8 @@ export const tauriBackend: Backend = {
   amazonSyncNow: () => invoke("amazon_sync_now"),
   amazonItems: () => invoke("amazon_items"),
   amazonChange: (kind, sku, value) => invoke("amazon_change", { kind, sku, value }),
+  shopRights: () => invoke("shop_rights"),
+  shopRightsCheck: () => invoke("shop_rights_check"),
   restockSuggestions: () => invoke("restock_suggestions"),
   stockSyncGet: () => invoke("stock_sync_get"),
   stockSyncSet: (enabled, master) => invoke("stock_sync_set", { enabled, master }),

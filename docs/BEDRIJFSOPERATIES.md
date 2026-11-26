@@ -28,7 +28,7 @@ in een gekoppelde winkel. Dat gebeurt altijd met jouw goedkeuring, of als routin
 |---|---|---|
 | 1 | Audit van wat er al is | ✅ Shopify: lezen + product als concept (B202). Geen bol.com, Amazon of WooCommerce. Routinewerk zonder te vragen bestond niet. |
 | 2 | Bedrijfscontext per winkel | ⏳ Volgt. Nu: de Shopify-momentopname (producten, varianten, bestellingen). |
-| 3 | Schrijfrechten ontdekken | 🔄 ARNET meldt precies welk Shopify-recht ontbreekt (`write_products`, `write_inventory`). Automatisch alle rechten uitlezen volgt. |
+| 3 | Schrijfrechten ontdekken | ✅ (B321) Webshop → Rechten per winkel: Shopify-rechten worden uitgelezen (ja/nee per handeling, met wat ontbreekt). bol.com, WooCommerce en Amazon geven geen lijst: eerlijk "onbekend", of "nee" na een geweigerde wijziging. Getest tegen een nagebootste Shopify. |
 | 4 | Rechten van het platform gekoppeld aan agents | ✅ Recht "winkel: schrijven" per agent, autonomie, routineregels (B204). |
 | 5 | Business Action Orchestrator | ✅ `bedrijfsacties.rs` (B204). |
 | 6 | Shopify-schrijfacties | ✅ Code: prijs, voorraad, publiceren/concept, nieuw product als concept. **Getest tegen een nagebootste Shopify-server, nog niet tegen je echte winkel.** |
