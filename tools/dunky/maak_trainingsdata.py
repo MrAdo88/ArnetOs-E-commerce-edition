@@ -19,6 +19,8 @@ Eerlijk over wat dit is:
 
 Gebruik:  python3 tools/dunky/maak_trainingsdata.py            (schrijft de bestanden)
           python3 tools/dunky/maak_trainingsdata.py --controleer (faalt als de bestanden niet kloppen)
+          python3 tools/dunky/maak_trainingsdata.py --met-leerbank dataset.jsonl /buiten/de/repo/train-met-leerbank.jsonl
+              (echte opdrachten uit de Leerbank erbij, na de lekcontrole; nooit in de repository, B326)
 """
 import difflib
 import json
@@ -651,7 +653,7 @@ def controleer_lek(sets):
             verboden.add(t["regel"]["bron"].split("voorbeeld.example/")[1].split("/")[0])
     fouten = []
     meting_producten = {norm(t["opdracht"]).split(".")[0].replace("product:", "").strip() for t in meting if t["soort"] == "beschrijving"}
-    train_vragen = {norm(r["messages"][1]["content"]) for r in sets["train"]}
+    train_vragen = {norm(r["messages"][1]["content"]) for r in sets.get("train", [])}
     for deel, rijen in sets.items():
         for r in rijen:
             vraag = norm(r["messages"][1]["content"])
@@ -699,7 +701,33 @@ def tekst(rijen):
     return "".join(json.dumps(r, ensure_ascii=False) + "\n" for r in rijen)
 
 
+def met_leerbank(pad_in, pad_uit):
+    """Echte opdrachten uit de Leerbank (B302, `tools/leerbank/export.py` → dataset.jsonl) bij de trainingsvoorbeelden
+    voegen (B326). Alleen na dezelfde lekcontrole als de eigen voorbeelden, en nooit in de repository: het zijn
+    gegevens van gebruikers (met hun toestemming), die horen niet in git. Geeft het aantal toegevoegde voorbeelden."""
+    repo = REPO.resolve()
+    uit = Path(pad_uit).resolve()
+    if uit == repo or repo in uit.parents:
+        sys.exit(f"{uit} ligt in de repository; schrijf echte opdrachten naar een map erbuiten (ze horen niet in git)")
+    rijen = [json.loads(regel) for regel in Path(pad_in).read_text(encoding="utf-8").splitlines() if regel.strip()]
+    for r in rijen:
+        rollen = [m.get("role") for m in r.get("messages", [])]
+        if r.get("soort") != "leerbank" or rollen != ["system", "user", "assistant"]:
+            sys.exit(f"{pad_in}: geen Leerbank-export (verwacht soort 'leerbank' met systeem, gebruiker en assistent)")
+    fouten = controleer_lek({"leerbank": rijen})
+    if fouten:
+        print("\n".join(fouten[:20]), file=sys.stderr)
+        sys.exit(f"{len(fouten)} probleem/problemen: echte opdrachten overlappen met de meting; er is niets geschreven")
+    uit.write_text(tekst(maak()["train"] + rijen), encoding="utf-8")
+    print(f"{uit}: {len(rijen)} echte opdrachten toegevoegd aan de trainingsvoorbeelden")
+    return len(rijen)
+
+
 def main():
+    if "--met-leerbank" in sys.argv:
+        i = sys.argv.index("--met-leerbank")
+        met_leerbank(sys.argv[i + 1], sys.argv[i + 2])
+        return
     sets = maak()
     fouten = controleer_lek(sets)
     if fouten:

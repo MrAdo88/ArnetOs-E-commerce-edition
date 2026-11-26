@@ -44,6 +44,10 @@ Daar zit dus de winst: gereedschap kiezen, en eerlijk zeggen dat er geen regel i
   **stijl lijkt op elkaar**. De lekcontrole vergelijkt alleen tekst: een vraag met dezelfde inhoud in andere woorden
   (bijv. "refund-termijn" tegenover "terugbetalen na een retour") glipt erdoor. Een hogere score na het trainen kan daardoor gunstiger uitvallen dan bij echte
   opdrachten. Echte opdrachten (via de Leerbank, met toestemming) zijn daarom de volgende stap.
+- Echte opdrachten toevoegen (B326): `python3 tools/leerbank/export.py <download> <map>` maakt `dataset.jsonl`;
+  `python3 tools/dunky/maak_trainingsdata.py --met-leerbank <map>/dataset.jsonl <buiten-de-repo>/train.jsonl` voegt die
+  bij de voorbeelden na dezelfde lekcontrole en weigert te schrijven in de repository. Train daarna met `--train` op dat
+  bestand. Nog niet gebruikt: de Leerbank is leeg.
 - Verdeling van de 615 trainingsvoorbeelden (v0.6): gereedschap kiezen 237, geen regel 112, regel gebruiken 72,
   verlopen regel 24, doorsturen 100, productbeschrijving 70. De "geen regel"-vragen zijn uit onderdelen samengesteld (bijvoorbeeld
   "Welk btw-tarief geldt voor …" met twintig verschillende zaken); dat is veel van hetzelfde soort zin.

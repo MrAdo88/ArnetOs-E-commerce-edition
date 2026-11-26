@@ -171,6 +171,40 @@ class Trainingsdata(unittest.TestCase):
         self.assertFalse([r["messages"][1]["content"] for r in val if r["messages"][1]["content"] in vragen])
 
 
+class Leerbank(unittest.TestCase):
+    """Echte opdrachten uit de Leerbank erbij (B326): alleen na de lekcontrole en nooit in de repository."""
+
+    def rij(self, vraag, antwoord):
+        return {"soort": "leerbank", "messages": [{"role": "system", "content": "Je bent ARIA."},
+                                                    {"role": "user", "content": vraag}, {"role": "assistant", "content": antwoord}]}
+
+    def test_voegt_schone_opdrachten_toe_en_weigert_lek_en_repository(self):
+        import tempfile
+        with tempfile.TemporaryDirectory() as map_:
+            invoer, uit = Path(map_) / "dataset.jsonl", Path(map_) / "train-met-leerbank.jsonl"
+            # Verzonnen voorbeeld, geen echte gebruiker.
+            invoer.write_text(json.dumps(self.rij("Zet de openingstijden van de kerstdagen op de site", "Gedaan: 24 en 31 december tot 17.00 uur.")) + "\n", encoding="utf-8")
+            self.assertEqual(maak.met_leerbank(invoer, uit), 1)
+            regels = uit.read_text(encoding="utf-8").splitlines()
+            self.assertEqual(len(regels), len(maak.maak()["train"]) + 1)
+            self.assertEqual(json.loads(regels[-1])["soort"], "leerbank")
+            # Nooit in de repository schrijven.
+            with self.assertRaises(SystemExit):
+                maak.met_leerbank(invoer, HIER / "data" / "train-met-leerbank.jsonl")
+            self.assertFalse((HIER / "data" / "train-met-leerbank.jsonl").exists())
+            # Een opdracht uit de meting: geweigerd, en er wordt niets geschreven.
+            meting = json.loads(maak.METING_APART.read_text(encoding="utf-8"))["taken"]
+            invoer.write_text(json.dumps(self.rij(meting[0]["opdracht"], "x")) + "\n", encoding="utf-8")
+            uit.unlink()
+            with self.assertRaises(SystemExit):
+                maak.met_leerbank(invoer, uit)
+            self.assertFalse(uit.exists())
+            # Iets anders dan een Leerbank-export: geweigerd.
+            invoer.write_text(json.dumps({"soort": "route", "messages": []}) + "\n", encoding="utf-8")
+            with self.assertRaises(SystemExit):
+                maak.met_leerbank(invoer, uit)
+
+
 class Meetserver(unittest.TestCase):
     """Wat zonder model te testen is: de server weigert alles wat de meting oneerlijk zou maken."""
 
