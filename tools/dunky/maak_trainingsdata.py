@@ -219,14 +219,14 @@ ROUTE = {
     "klacht": {
         "train": ["Ik ben erg ontevreden over jullie service.", "Jullie klantenservice hangt steeds op, schandalig.", "Ik voel me niet serieus genomen.", "Zo ga je niet met klanten om.", "Ik dien hierbij een klacht in over de afhandeling.",
                   "Ik ben teleurgesteld: de vaas had een barst en jullie doen niets.", "Al twee weken wacht ik op een reactie, dit is echt slecht.", "Het product ging na een dag stuk, ik ben er klaar mee.", "Jullie hebben me verkeerd geholpen en nu zit ik met de kosten. Ik wil dat iemand dit oplost.", "De medewerker aan de telefoon was onbeleefd.", "Ik ben niet tevreden over hoe mijn vraag is behandeld.", "Mijn bestelling was incompleet en niemand neemt verantwoordelijkheid.", "Wat een slechte ervaring, ik bestel hier nooit meer.", "Ik wil een formele klacht indienen over jullie bezorger.", "Het verschil met de foto is enorm, ik voel me misleid.",
-                  # v0.7 (B326): klachten over andere zaken dan een kapot of verkeerd product (privacy, een verwijderde recensie,
-                  # een opmerking aan de balie, schade door de bezorger, een advertentie die niet klopt). Ze vervangen 5
+                  # v0.7 (B326): klachten over andere zaken dan een kapot of verkeerd product (een verwijderde recensie, een
+                  # opmerking aan de balie, schade of overlast door de bezorger, een medewerker online). Ze vervangen 5
                   # klachtzinnen die te veel op taken r04 en r09 van de gewone set leken, zodat er 20 per keuze blijven.
                   "Mijn recensie over de kinderstoel is zonder uitleg van jullie website verwijderd. Dat vind ik oneerlijk.",
                   "Jullie medewerker bij de afhaalbalie maakte een grap over mijn accent toen ik mijn vloerkleed ophaalde. Dat vond ik kwetsend.",
-                  "Jullie hebben mijn adres zonder te vragen aan een ander bedrijf doorgegeven. Ik vind dat onbehoorlijk.",
+                  "Jullie bezorgers parkeren elke dag op de stoep voor mijn deur. Ik heb dat al twee keer gemeld en ik ben het spuugzat.",
                   "De bezorger reed met de bestelbus over mijn border met tulpen. Ik wil dat jullie dit serieus nemen.",
-                  "In de advertentie heeft de boekenkast vijf planken, de mijne maar drie, en nu zeggen jullie dat dat zo hoort. Ik voel me bekocht."],
+                  "Een medewerker maakte mijn vraag over de kinderstoel belachelijk in jullie Facebookgroep. Dat accepteer ik niet."],
         "validatie": ["Ik ben het zat, niemand lost dit op.", "Dit is een klacht: het product is totaal anders dan beloofd.", "Ik ben boos: de stoel wiebelt en jullie reageren niet."],
     },
     "betaling": {
