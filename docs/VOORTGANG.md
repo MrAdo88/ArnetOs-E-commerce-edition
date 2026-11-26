@@ -34,7 +34,7 @@ Amazon. ⏳ Open: jouw ontwikkelaarsapp bij Amazon aanvragen en een echte test.
 - Taak voor de founder: in de app "zoek op internet naar racefietsen" typen en daarna "welke site stond als eerste?".
   ARIA kent van de treffers de titel, een stukje tekst en het adres, niet de hele pagina.
 
-## Computertoegang fase 10: getest op Windows en macOS (B311) (26-11)
+## Computertoegang fase 10: getest op Windows en macOS (B318) (26-11)
 
 - De tests van de computertoegang draaien nu ook op een Windows- en een Mac-machine van GitHub, niet alleen op Linux:
   40 tests (mappen, opdrachten, programma's openen, websites, bedienen, goedkeuringen) slagen op Linux en macOS,

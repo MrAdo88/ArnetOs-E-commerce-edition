@@ -47,7 +47,7 @@ jobs:
         env:
           ARNET_BEELD_UIT: ${{ runner.temp }}\venster.png
         run: cargo test --locked bediening_echt -- --ignored --nocapture
-      # Fase 10 (B311): de regels van de computertoegang in de kern (paden, vrijgeven, opdrachten, bedienen,
+      # Fase 10 (B318): de regels van de computertoegang in de kern (paden, vrijgeven, opdrachten, bedienen,
       # programma's en websites openen) ook op Windows, niet alleen op Linux.
       - name: Computertoegang in de kern op Windows
         if: github.event_name == 'workflow_dispatch'
@@ -83,7 +83,7 @@ jobs:
         env:
           ARNET_BEELD_UIT: ${{ runner.temp }}/venster.png
         run: cargo test --locked bediening_echt -- --ignored --nocapture
-      # Fase 10 (B311): dezelfde regels van de computertoegang in de kern op macOS.
+      # Fase 10 (B318): dezelfde regels van de computertoegang in de kern op macOS.
       - name: Computertoegang in de kern op macOS
         working-directory: crates/arnet-core
         run: >-
