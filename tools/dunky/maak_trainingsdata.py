@@ -240,7 +240,7 @@ ROUTE = {
     },
 }
 
-# v0.8 (B327): 3 extra doorstuurvoorbeelden per keuze (23 in plaats van 20), met een situatie erbij. v0.7 stuurde
+# v0.8 (B328): 3 extra doorstuurvoorbeelden per keuze (23 in plaats van 20), met een situatie erbij. v0.7 stuurde
 # drie duidelijke vragen over de bestelstatus naar "betaling"; de oorzaak is niet bekend. Twee aparte controles legden
 # de nieuwe zinnen naast de meettaken; alle zinnen die in betekenis leken of twijfelachtig waren, zijn weggelaten (niet
 # opnieuw geschreven, om niet steeds dichter naar de aparte set toe te schrijven). Voor elke keuze evenveel.

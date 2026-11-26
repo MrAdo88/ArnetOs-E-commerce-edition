@@ -1,4 +1,4 @@
-# Taaloordeel ronde 1: welke productbeschrijving is het best? (B327)
+# Taaloordeel ronde 1: welke productbeschrijving is het best? (B328)
 
 Tien producten uit de gewone testset. Bij elk product staan drie beschrijvingen, door drie verschillende modellen
 geschreven, in willekeurige volgorde. Je weet niet welk model wat schreef; zo telt alleen de tekst.
