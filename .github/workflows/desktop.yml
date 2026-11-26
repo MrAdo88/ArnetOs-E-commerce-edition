@@ -879,6 +879,13 @@ jobs:
             of je verzendtijd) blijven staan. Voorraad gelijk houden werkt ook met Amazon. Getest met tests en een
             nagebootste Amazon; nog niet met een echt Amazon-account en nog niet op Windows of Mac.
 
+            v0.24.43: ARIA onthoudt het gesprek beter. Vervolgvragen zoals "En vergelijk dat met vorige week" of "maak dat
+            idee goedkoper" begrijpt ze nu: bij een online AI zoals GPT-4.1 gaat het gesprek als echte berichten mee.
+            Wat ARIA in het scherm deed (zoeken op internet, een pagina lezen, het weer, bestanden zoeken) staat met de
+            uitkomst in het gesprek, ook na herladen. En "zoek dat op internet" of "zijn die uitverkocht?" gaat over waar
+            je het net over had, in plaats van te zoeken naar het woord "dat". Getest met tests en met het echte GPT-4.1;
+            niet door een mens in de app op Windows, Mac of Linux.
+
             **Let op:** de app is nog niet ondertekend. Windows toont "Onbekende uitgever"
             (kies *Meer info* → *Toch uitvoeren*); macOS zegt "onbekende ontwikkelaar"
             (klik met rechts op de app → *Open*). Linux: `.deb` (Ubuntu/Debian) of `.AppImage`.
