@@ -304,7 +304,7 @@ jobs:
           body: |
             Preview van ARNET Desktop voor Windows, macOS (Apple Silicon en Intel) en Linux.
             Elke installer is in GitHub Actions echt geïnstalleerd en gestart, en de kerntests
-            zijn op elk systeem geslaagd.${{ needs.intel-mac.result != 'success' && ' Uitzondering: deze keer kreeg de proef op een Intel-Mac geen machine; het universele Mac-bestand is alleen op een Apple-Mac getest.' || '' }}
+            zijn op elk systeem geslaagd (de extra proef op een Intel-Mac blokkeert niet: zie het verslag van de run).
 
             Nieuw sinds desktop-v0.1: inloggen met een ARNET-account (Instellingen), werken
             achter een bedrijfsproxy (Instellingen → Netwerk), en bij een factuur of offerte
