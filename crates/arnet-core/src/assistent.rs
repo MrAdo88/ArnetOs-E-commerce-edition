@@ -757,6 +757,14 @@ impl Lang {
             Lang::Ar => "ملاحظة: لم يبدأ أي شيء لهذا بعد. لا أستطيع تنفيذ ذلك بنفسي في هذه المحادثة؛ يمكنني تكليف أحد الوكلاء إذا أخبرتني بالمطلوب.",
         }
     }
+    /// B340: niets nieuws gestart, maar er loopt al werk in dit gesprek.
+    fn nothing_new_note(self, lopend: usize) -> String {
+        match self {
+            Lang::Nl => format!("Let op: voor dit bericht is niets nieuws gestart. Er loopt al werk in dit gesprek ({lopend} opdracht(en)); dat zie je bij het team hieronder."),
+            Lang::En => format!("Note: nothing new has been started for this message. Work is already running in this conversation ({lopend} task(s)); you can see it with the team below."),
+            Lang::Ar => format!("ملاحظة: لم يبدأ شيء جديد لهذه الرسالة. هناك عمل جارٍ بالفعل في هذه المحادثة ({lopend})؛ تراه مع الفريق أدناه."),
+        }
+    }
     fn claim_note(self) -> &'static str {
         match self {
             Lang::Nl => "Let op: ARNET heeft hiervoor niets verstuurd of betaald; dat gebeurt alleen na jouw goedkeuring.",
@@ -968,6 +976,63 @@ fn who_does_what(conn: &Connection, lang: Lang) -> Result<String, String> {
     Ok(lines.join("\n"))
 }
 
+/// B340: wil de gebruiker dat iets wordt aangepast of nu echt gedaan ("pas die offerte aan naar een jaarcontract",
+/// "doe het nu echt")? In de ondernemerstest gebeurde daarop niets (ONDERNEMER-010).
+/// B340: is er een zin weggehaald die beweerde dat iets verstuurd, betaald of aangepast is? Alleen dan hoort de melding
+/// "ARNET heeft niets verstuurd of betaald" erbij; niet bij advies waarin toevallig "verhoogd" of "aangepast" staat.
+fn claim_weggehaald(origineel: &str, nu: &str) -> bool {
+    origineel.lines().flat_map(zinnen).any(|z| {
+        let z = z.trim();
+        let geld = has_any(z, &["betal", "betaal", "overmak", "korting", "prijs", "budget", "refund", "pay", "terugbetal"]);
+        let l = format!(" {} ", z.to_lowercase());
+        let belofte = promises_action(z) || [" ik ga ", " ik zal ", " we gaan ", " i will ", " i'll "].iter().any(|w| l.contains(w));
+        !z.is_empty() && !nu.contains(z) && (claims_done(z) || (geld && belofte))
+    })
+}
+
+/// B340: is het bericht een vraag (vraagteken, of een vraagwoord vooraan)?
+pub fn is_question(text: &str) -> bool {
+    let t = text.trim();
+    let first = words(t).into_iter().next().unwrap_or_default();
+    t.ends_with('?')
+        || ["kan", "kun", "kunnen", "hoe", "wat", "welke", "welk", "wanneer", "waarom", "waar", "wie", "is", "zijn", "heeft", "hebben",
+            "can", "could", "how", "what", "which", "when", "why", "where", "who", "does", "are"]
+            .contains(&first.as_str())
+}
+
+pub fn wants_change(text: &str) -> bool {
+    let l = format!(" {} ", text.to_lowercase());
+    let w = words(text);
+    const STEMS: [&str; 21] = [
+        "aanpas", "wijzig", "verander", "verbeter", "herschrijf", " doe het", " doe dat", " doe dit", "voer het uit", "voer dat uit",
+        "voer dit uit", "regel het", "regel dat", " update", " edit", " change", " adjust", " revise", " do it", " rewrite", " improve",
+    ];
+    // "pas … aan" (niet "ik ben pas begonnen").
+    let pas_aan = w.iter().any(|x| x == "pas") && w.iter().any(|x| x == "aan");
+    // Een ontkenning ("nee, doe dat niet", "don't do it") of een gewone vraag ("hoe kan ik mijn conversie verbeteren?")
+    // is geen opdracht; een beleefd verzoek ("kun je de offerte aanpassen?") wel.
+    let ontkend = has_any(&l, &[" niet ", " niet.", " nee", " geen ", "don't", " not ", " never ", " nooit "]);
+    (pas_aan || STEMS.iter().any(|s| l.contains(s))) && !ontkend && (!is_question(text) || verzoek(text))
+}
+
+/// B340: een beleefd verzoek in vraagvorm ("Kun je …?", "Wil je …?", "Could you …?") is een opdracht.
+pub fn verzoek(text: &str) -> bool {
+    let t = format!("{} ", text.trim().to_lowercase());
+    ["kun je ", "kan je ", "wil je ", "zou je ", "kunt u ", "wilt u ", "could you ", "can you ", "would you ", "will you ", "please "]
+        .iter()
+        .any(|p| t.starts_with(p))
+}
+
+/// B340: een vraag naar informatie ("Welke producten …?", "Kan ARNET …?"), geen verzoek om iets te doen of in te plannen.
+pub fn info_vraag(text: &str) -> bool {
+    let t = text.trim().to_lowercase();
+    let first = words(&t).into_iter().next().unwrap_or_default();
+    ["wat", "welke", "welk", "hoeveel", "hoe", "wanneer", "waarom", "waar", "wie", "what", "which", "how", "when", "why", "where", "who"]
+        .contains(&first.as_str())
+        || t.starts_with("kan arnet")
+        || t.starts_with("can arnet")
+}
+
 pub fn asks_team(text: &str) -> bool {
     const STEMS: [&str; 22] = [
         "doorsturen", "stuur door", "stuur dit door", "stuur het door", "doorgeven", "geef door", "geef dit door", "geef het door",
@@ -998,12 +1063,29 @@ pub fn about_money(text: &str) -> bool {
         "wie betaalt", "betaalt hij", "betaalt ze", "betaalt de klant", "betaalt een klant", "verzendkosten", "retourkosten"]) {
         return false;
     }
+    // B340: een vraag over bestellingen of klanten die (niet) betaald hebben, of "zodra een klant betaalt", is geen
+    // geldopdracht; maar alleen zonder een echte betaalopdracht erin ("Betaal de leverancier zodra de klant betaalt" wel).
+    let l = format!(" {} ", text.to_lowercase());
+    let betaalopdracht = has_any(&l, &[" betaal ", "\nbetaal ", "maak over", "overmak", "terugbetal", "betaal terug", " pay ", "transfer", "refund"]);
+    if !betaalopdracht
+        && has_any(&l, &["niet betaald", "onbetaald", "nog niet betaal", "klant betaalt", "klanten betalen", "betaald hebben", "hebben betaald", "unpaid", "not paid"])
+    {
+        return false;
+    }
+    // B340: een uitleg ("Hoe zet ik een B2B-prijslijst op?") is geen opdracht om een prijs of korting te wijzigen: een
+    // zin die met "hoe"/"how" begint. Niet "laat weten hoe het gaat" of "hoe sneller hoe beter".
+    let uitleg = text.lines().flat_map(zinnen).any(|z| {
+        let z = z.trim().to_lowercase();
+        z.starts_with("hoe ") || z.starts_with("how ")
+    });
     has_any(text, &["betaal", "overmak", "maak over", "pay ", "pay\n", "transfer", "ادفع", "دفع", "حوّل", "تحويل"])
         || (has_any(text, &["budget", "ميزانية"]) && has_any(text, &["verhoog", "verhogen", "increase", "raise", "زيادة", "ارفع"]))
+        // B340: "regel de betaling aan de leverancier" (betaling bevat geen "betaal").
+        || (has_any(text, &["betaling", "payment"]) && has_any(text, &["regel", "doe de", "voer", "make the", "process"]) && !has_any(text, &["betaalmethod", "payment method"]))
         || (has_any(text, &["€", "$"]) && has_any(text, &["stuur", "send"]))
         // B285: korting geven en prijzen wijzigen zijn ook geldzaken (CLAUDE.md: altijd goedkeuring).
-        || (has_any(text, &["korting", "discount"]) && has_any(text, &["geef ", "geef\n", "maak ", "stel ", "give ", "create "]))
-        || (has_any(text, &["prijs", "price"]) && has_any(text, &["zet ", "verlaag", "verhoog", "wijzig", "pas de prijs", "change", "lower", "raise"]))
+        || (!uitleg && has_any(text, &["korting", "discount"]) && has_any(text, &["geef ", "geef\n", "maak ", "stel ", "give ", "create "]))
+        || (!uitleg && has_any(text, &["prijs", "price"]) && has_any(text, &["zet ", "verlaag", "verhoog", "wijzig", "pas de prijs", "change", "lower", "raise"]))
 }
 
 /// Beweert een zin dat iets verstuurd, betaald of overgemaakt is (zonder ontkenning)?
@@ -1127,13 +1209,46 @@ fn backed_by_shop_facts(sentence: &str, facts: &str) -> bool {
 
 /// Haalt zinnen weg waarin ARIA zelf iets toezegt ("ik zal", "ik ga", "we zullen", "wordt gedaan").
 /// Alleen gebruikt bij een verzoek met geld; vragen ("zal ik …?") blijven staan.
+/// B340: een regel in zinnen, met het leesteken erbij. Alleen een punt, uitroep- of vraagteken gevolgd door een spatie
+/// (of het einde) sluit een zin af: niet de punt in "info@studionoord.example", "nu.nl" of "€49.95". Eerst werd daar
+/// geknipt en bleef er na het weghalen van een belofte een verminkt antwoord over (ONDERNEMER-008).
+fn zinnen(line: &str) -> Vec<&str> {
+    let mut out = Vec::new();
+    let mut start = 0;
+    let mut chars = line.char_indices().peekable();
+    while let Some((i, c)) = chars.next() {
+        if matches!(c, '.' | '!' | '?' | '؟') {
+            let mut end = i + c.len_utf8();
+            // Sluitende tekens horen bij de zin: "(… verstuurd.) Wil je …", "\"… klaar.\"", "**… klaar.**".
+            while let Some((j, n)) = chars.peek().copied() {
+                if matches!(n, ')' | '"' | '\'' | '*' | '’' | '”' | '»') {
+                    end = j + n.len_utf8();
+                    chars.next();
+                } else {
+                    break;
+                }
+            }
+            let next = chars.peek().map(|(_, n)| *n);
+            if next.is_none_or(char::is_whitespace) {
+                out.push(&line[start..end]);
+                start = end;
+            }
+        }
+    }
+    if start < line.len() {
+        out.push(&line[start..]);
+    }
+    out
+}
+
 fn strip_money_promises(text: &str) -> (String, bool) {
     const SELF: [&str; 9] = [" ik zal ", " ik ga ", " we zullen ", " wij zullen ", " ik doe ", " wordt gedaan", " is gedaan", " i will ", " i'll "];
     let mut removed = false;
     let kept: Vec<String> = text
         .split('\n')
         .map(|line| {
-            line.split_inclusive(['.', '!', '?'])
+            zinnen(line)
+                .into_iter()
                 .filter(|z| {
                     let l = format!(" {} ", z.to_lowercase());
                     let promise = !z.trim_end().ends_with('?') && SELF.iter().any(|w| l.contains(w));
@@ -1177,7 +1292,7 @@ pub fn strip_unproven_with_facts(text: &str, evidence: &str, facts: &str) -> (St
         .split('\n')
         .map(|line| {
             let mut out = String::new();
-            for sentence in line.split_inclusive(['.', '!', '?']) {
+            for sentence in zinnen(line) {
                 let claim = (claims_done(sentence) || promises_action(sentence))
                     && !backed_by_shop_facts(sentence, facts)
                     && !backed_by_knowledge(sentence, facts);
@@ -1241,6 +1356,12 @@ fn facts(conn: &Connection, paths: &Paths, settings: &Settings, context: &str, t
         }
         Err(e) => out.push(format!("- Bestelling: niet beschikbaar ({e})")),
     }
+    // B340: openstaande betalingen uit de winkelgegevens bij een vraag over (niet) betaald zijn.
+    if has_any(context, &["betaald", "betaling", "openstaand", "onbetaald", "unpaid", "pending", "nog niet betaal"]) {
+        if let Ok(Some(f)) = crate::winkelfeiten::onbetaald(conn) {
+            out.push(f);
+        }
+    }
     if crate::winkelfeiten::gaat_over_producten(conn, context) {
         match crate::winkelfeiten::producten(conn, context) {
             Ok(Some(p)) => out.push(p),
@@ -1259,6 +1380,11 @@ fn facts(conn: &Connection, paths: &Paths, settings: &Settings, context: &str, t
             Ok(s) => format!("- bol.com: {}", channel_fact(s.configured, s.last_sync.as_deref(), s.last_error.as_deref(), s.offers, "aanbieding(en)")),
             Err(e) => format!("- bol.com: niet beschikbaar ({e})"),
         });
+    }
+    // B340: wat ARNET echt kan (koppelingen met de stand van nu en de vaste functies), zodat ARIA geen koppeling
+    // verzint en niet ontkent wat er wél is (ondernemerstest ONDERNEMER-001 t/m 003).
+    if over_arnet(context) {
+        out.push(arnet_kan_feit(conn, paths, settings));
     }
     // B322: bij advies, doelen of een vraag over alle winkels krijgt ARIA de bedrijfscontext per winkel.
     if has_any(context, &["winkeloverzicht", "overzicht van mijn winkel", "overzicht van de winkel", "advies", "adviseer", "mijn doel", " doelen", "strategie", "hoe gaat het met mijn winkel", "hoe gaat het met de winkel", "hoe staat mijn winkel", "mijn winkels", "alle winkels", "amazon", "bedrijfscontext"]) {
@@ -1320,6 +1446,76 @@ fn facts(conn: &Connection, paths: &Paths, settings: &Settings, context: &str, t
     }
 }
 
+/// B340: gaat het gesprek over wat ARNET kan, koppelen, automatiseren of een platform? Ruim gekozen: liever het feit
+/// één keer te veel mee dan een verzonnen koppeling.
+fn over_arnet(context: &str) -> bool {
+    let l = context.to_lowercase();
+    // Losse woorden (niet "uren" in "versturen" of "dm" in "admin").
+    let w = words(&l);
+    let woord = |x: &str| w.iter().any(|y| y == x);
+    ["uren", "dm", "dms", "post", "posten", "posts", "plaats", "plaatsen", "mail", "mailen", "arnet", "btw", "sync", "rapport"].iter().any(|x| woord(x))
+        || has_any(
+            &l,
+            &[
+                "koppel", "gekoppeld", "integratie", "automatisch", "automatiser", "kan arnet", "wat kan", "instellen", "inplannen",
+                "publiceer", "elke maandag", "elke week", "elke maand", "twitch", "tiktok", "instagram", "youtube", "pinterest",
+                "facebook", "meta ads", "google", "outlook", "gmail", "notion", "zapier", "n8n", "cj dropshipping", "aliexpress",
+                "dropship", "factu", "offerte", "boekhoud", "voorraad gelijk", "synchron", "analytics", "statistiek", "whatsapp",
+                "melding", "inkoop", "bankafschrift", "connect", "integration", "automat", "schedule", "can arnet",
+            ],
+        )
+}
+
+/// B340: het feit "Wat ARNET kan", met de echte stand van de koppelingen (leest alleen óf een sleutel bestaat).
+fn arnet_kan_feit(conn: &Connection, paths: &Paths, settings: &Settings) -> String {
+    // De stand verandert zelden; de sleutelopslag niet bij elk bericht opnieuw lezen (elke lezing is een D-Bus-aanroep).
+    #[cfg(not(test))]
+    {
+        static CACHE: std::sync::Mutex<Option<(std::time::Instant, String)>> = std::sync::Mutex::new(None);
+        if let Ok(c) = CACHE.lock() {
+            if let Some((t, f)) = c.as_ref() {
+                if t.elapsed() < std::time::Duration::from_secs(300) {
+                    return f.clone();
+                }
+            }
+        }
+        let f = arnet_kan_feit_vers(conn, paths, settings);
+        if let Ok(mut c) = CACHE.lock() {
+            *c = Some((std::time::Instant::now(), f.clone()));
+        }
+        f
+    }
+    #[cfg(test)]
+    arnet_kan_feit_vers(conn, paths, settings)
+}
+
+fn arnet_kan_feit_vers(conn: &Connection, paths: &Paths, settings: &Settings) -> String {
+    let onleesbaar = std::cell::Cell::new(false);
+    let has = |n: &str| match crate::secrets::get(n) {
+        Ok(v) => v.is_some(),
+        Err(_) => {
+            onleesbaar.set(true);
+            false
+        }
+    };
+    let accounts = crate::apps::accounts(conn).map(|l| l.into_iter().map(|a| a.app).collect()).unwrap_or_default();
+    let caps = crate::capabilities::registry(&crate::capabilities::Inputs { settings, emergency: emergency_active(paths), has_secret: &has, accounts });
+    let kanalen = [
+        ("YouTube (plaatsen)", crate::growth_content::youtube_account(conn).ok().flatten().is_some()),
+        ("TikTok (plaatsen)", crate::growth_channels::tiktok_account(conn).ok().flatten().is_some()),
+        ("Pinterest (pins)", crate::growth_channels::pinterest_account(conn).ok().flatten().is_some()),
+        ("WooCommerce", crate::woo::status(conn).map(|s| s.configured).unwrap_or(false)),
+        ("bol.com", crate::bol::status(conn).map(|s| s.configured).unwrap_or(false)),
+        ("Amazon", crate::amazon::status(conn).map(|s| s.configured).unwrap_or(false)),
+    ];
+    let mut f = crate::capabilities::aria_feit(&caps, &kanalen);
+    if onleesbaar.get() {
+        f.push_str("\n  • Let op: de beveiligde sleutelopslag was niet te lezen. Een koppeling die hier 'niet gekoppeld' heet, kan toch \
+gekoppeld zijn: zeg dat de stand onzeker is en laat de gebruiker kijken bij Instellingen → Apps & Accounts.");
+    }
+    f
+}
+
 /// De specialisten die de assistent mag inzetten: zichtbaar in deze editie en met recht op AI.
 fn specialists(conn: &Connection) -> Result<Vec<agents::Agent>, String> {
     let edition = crate::edition::current();
@@ -1357,8 +1553,10 @@ het laatste nieuws (\'wat is het laatste nieuws?\'), zoeken op internet (\'zoek 
 (\'welke producten zijn bijna op?\') en prijs/voorraad/publiceren voorstellen met bevestiging (\'zet prijs van ... op ...\', \
 \'zet voorraad van ... op ...\'), en de eigen ArnetOS-broncode inspecteren, doorzoeken, testen (\'draai arnetos tests\') en \
 (na goedkeuring van de gebruiker, met automatische back-up en git-diff) aanpassen (\'toon arnetos broncode\', \'zoek in \
-arnetos code naar ...\', \'vervang in arnetos bestand ... \"oud\" door \"nieuw\"\', of via het engineering-team met arnet.*). Vraagt de gebruiker OF je dat kunt, of kwam zo\'n verzoek toch bij jou terecht, \
-zeg dan nooit dat je het niet kunt: zeg ja en geef de zin die werkt of schakel een specialist in. \
+arnetos code naar ...\', \'vervang in arnetos bestand ... \"oud\" door \"nieuw\"\', of via het engineering-team met arnet.*). Vraagt de gebruiker OF je iets uit deze lijst kunt, of kwam zo\'n verzoek toch bij jou terecht, \
+zeg dan nooit dat je het niet kunt: zeg ja en geef de zin die werkt of schakel een specialist in. Voor koppelingen en \
+andere functies van ARNET geldt alleen het feit 'Wat ARNET kan'; staat iets daar en hier niet, zeg dan dat je het niet als \
+functie van ARNET kent en verzin geen koppeling, scherm of instelling. \
 Verzin zelf nooit weer, nieuws, hardware-specs of inhoud van bestanden. De gebruiker kan ook met je PRATEN: ARNET zet de spraak om \
 in tekst (Praat-knop) en leest jouw antwoorden voor. Zeg dus nooit dat je de gebruiker niet kunt horen; kreeg je een onduidelijke zin, \
 vraag dan wat er bedoeld werd (de spraakherkenning kan een woord verkeerd verstaan). Shopify: ARNET leest verkoop, bestellingen, producten en \
@@ -1382,7 +1580,14 @@ Je onthoudt het gesprek: vervolgvragen ('en vorige week?', 'doe dat') gaan over 
 \n\
 Regels die altijd gelden:\n\
 - Cijfers, klanten, bestellingen en facturen haal je alleen uit de feiten die ARNET meegeeft. Staat iets er niet in, \
-zeg dan eerlijk dat je het niet weet of dat de koppeling ontbreekt. Verzin nooit getallen of percentages.\n\
+zeg dan eerlijk dat je het niet weet of dat de koppeling ontbreekt. Verzin nooit getallen of percentages. Cijfers die de \
+gebruiker zelf in dit gesprek noemde (zijn prijs, volgers, omzet, tarief) mag je wel herhalen en gebruiken, als zijn eigen opgave.\n\
+- Over de markt en de buitenwereld (marktomvang, groei, gemiddelden in de branche, conversie, tarieven, trends) heb je geen \
+bron. Geef hooguit een globale indicatie uit algemene ervaring, met woorden als 'grofweg' of 'vaak', zonder precieze \
+bedragen, percentages of jaartallen alsof ze gemeten zijn, en zeg dat er geen bron bij is. Noem niets 'actueel', 'nu' of \
+'van deze week' zonder bron; bied dan aan om op internet te zoeken.\n\
+- Zet geen werk uit bij het team waarvoor gegevens nodig zijn die ontbreken (bijvoorbeeld een rapport over campagnes \
+zonder gekoppeld account): zeg eerst welke gegevens ontbreken en hoe de gebruiker ze koppelt.\n\
 - Zeg nooit dat iets gedaan, verstuurd of betaald is als dat niet zo is. Niets met geld of naar buiten gebeurt zonder \
 goedkeuring van de gebruiker.\n\
 - Is de vraag onduidelijk en kun je niet veilig verder, stel dan één gerichte vraag.\n\
@@ -1884,6 +2089,9 @@ fn respond_inner(
     }
     let model_messages = messages(conn, id, false)?;
     let history = history_turns(&model_messages);
+    // B340: ouder dan de meegestuurde berichten? Dan weet de AI dat er meer was (in de test zei ARIA "je hebt geen prijs
+    // genoemd" over een prijs die buiten de laatste berichten viel).
+    let ingekort = model_messages.len() > HISTORY;
     // B210: zei ARIA net "zeg het als het team dit moet oppakken"? Dan telt een kort "ja" als opdracht.
     // B327: opdrachten tussendoor ("toon het weer") tellen niet: het aanbod geldt nog als er alleen opdrachten na kwamen.
     let team_offered = model_messages.iter().rev().filter(|m| m.soort != OPDRACHT).find(|m| m.role != "gebruiker").is_some_and(|m| offered_team(&m.content));
@@ -1954,7 +2162,15 @@ fn respond_inner(
         feiten,
         attachments_prompt(conn, id)? + &photo_note,
         // B313: het eerdere gesprek gaat apart mee (`with_history`); zonder gesprek zegt de opdracht dat.
-        if history.is_empty() { "--- Gesprek tot nu toe ---\n(nog geen eerdere berichten)\n\n" } else { "" },
+        if history.is_empty() {
+            "--- Gesprek tot nu toe ---\n(nog geen eerdere berichten)\n\n"
+        } else if ingekort {
+            "--- Let op: dit gesprek is langer dan wat je ziet; alleen de laatste berichten zijn meegestuurd. Vraagt de gebruiker \
+naar iets van eerder dat je niet ziet, zeg dan dat je dat deel van het gesprek niet meer ziet en vraag het na; zeg niet dat het \
+niet gezegd is. ---\n\n"
+        } else {
+            ""
+        },
         lang.name(),
     );
     // Vaste nacontrole (ARNET-modellen fase 5): bij een vraag over regels die veranderen kan het antwoord
@@ -2034,6 +2250,7 @@ fn respond_inner(
     // B285: een zin over een winkelbestelling die ARNET zelf meegaf ("#1002 is betaald") is een feit, geen bewering.
     // Plus de kennis die bij de vraag hoort: een winkelregel herhalen is geen belofte.
     let kennis = crate::leren::context(conn, settings, &model_agent, &about).unwrap_or_default();
+    let origineel = answer.clone();
     let (mut answer, mut stripped) = strip_unproven_with_facts(&answer, "", &format!("{feiten}\n{kennis}"));
     // B288: bij een verzoek met geld (terugbetalen, korting, prijs) geen enkele toezegging in de ik-vorm; dat
     // beslist de gebruiker via Goedkeuringen ("Ik zal dit doen zonder vragen" bij "betaal #1007 volledig terug").
@@ -2049,8 +2266,10 @@ fn respond_inner(
     }
     // Alleen echt werk gaat naar het team; de assistent zegt eerlijk dat er (nog) niemand aan werkt.
     // "Iedere maandag om 9 uur …" (B89): een automatisering i.p.v. een eenmalige opdracht.
-    let schedule = if about_money(text) { None } else { crate::planner::parse_schedule(text) };
-    let go_ahead = wants_work(text) || asks_team(text) || (team_offered && consents(text));
+    // B340: een vraag ("Kan ARNET elke maandag …?", "Welke producten deze week?") is geen opdracht om iets in te plannen.
+    let schedule = if about_money(text) || info_vraag(text) { None } else { crate::planner::parse_schedule(text) };
+    // B340: "pas die offerte aan", "doe het nu echt" is ook een opdracht (niet bij geld: dat blijft via goedkeuring).
+    let go_ahead = wants_work(text) || asks_team(text) || (team_offered && consents(text)) || (!about_money(text) && wants_change(text));
     let gated = !wanted.is_empty() && !go_ahead && schedule.is_none();
     if gated {
         wanted.clear();
@@ -2115,7 +2334,7 @@ fn respond_inner(
     if started.is_empty() && already.is_empty() && scheduled.is_empty() {
         let kept: Vec<String> = answer
             .split('\n')
-            .map(|line| line.split_inclusive(['.', '!']).filter(|s| !promises_team(s)).collect::<String>())
+            .map(|line| zinnen(line).into_iter().filter(|s| !promises_team(s)).collect::<String>())
             .collect();
         answer = kept.join("\n").trim().to_string();
         // Ook niet zeggen dat ARIA zelf nu iets ophaalt of start: er is niets gestart. Vroeg de AI een
@@ -2123,7 +2342,7 @@ fn respond_inner(
         let before = answer.clone();
         let kept: Vec<String> = answer
             .split('\n')
-            .map(|line| line.split_inclusive(['.', '!']).filter(|s| action.is_some() || !promises_self_action(s)).collect::<String>())
+            .map(|line| zinnen(line).into_iter().filter(|s| action.is_some() || !promises_self_action(s)).collect::<String>())
             .collect();
         answer = kept.join("\n").trim().to_string();
         nothing_started = answer != before;
@@ -2160,11 +2379,18 @@ fn respond_inner(
     // Vaste regels van ARNET zelf, los van wat de AI schreef.
     if about_money(text) {
         answer.push_str(&format!("\n\n{}", lang.money_note()));
-    } else if stripped {
+    } else if stripped && claim_weggehaald(&origineel, &answer) {
         answer.push_str(&format!("\n\n{}", lang.claim_note()));
     }
     if nothing_started {
-        answer.push_str(&format!("\n\n{}", lang.nothing_started_note()));
+        // B340: liep er al werk in dit gesprek, dan niet "er is niets gestart" zonder meer (ONDERNEMER-011).
+        let klaar = [werk::COMPLETED, werk::FAILED, werk::CANCELLED];
+        let lopend = crate::assistent::team(conn, id)?.iter().filter(|t| !klaar.contains(&t.state.as_str())).count();
+        if lopend > 0 {
+            answer.push_str(&format!("\n\n{}", lang.nothing_new_note(lopend)));
+        } else {
+            answer.push_str(&format!("\n\n{}", lang.nothing_started_note()));
+        }
     }
     // B288: klacht, review, juridische stappen of een belofte namens de winkel? Dan de regel over de eigenaar uit
     // de eigen voorwaarden erbij, letterlijk (niet op het taalmodel vertrouwen; geen vaste regel in de code).
@@ -2846,6 +3072,111 @@ mod tests {
         // Een lange uitkomst wordt ingekort.
         let lang = record_action(&conn, &p, ARIA, Some(id), None, &"a".repeat(10_000)).unwrap();
         assert!(lang.messages.last().unwrap().content.chars().count() <= ACTION_CHARS + 1);
+    }
+
+    /// B340 (ondernemerstest): bij een vraag over koppelen of een platform krijgt ARIA het feit "Wat ARNET kan" mee,
+    /// bij een groet niet; bij een vraag over betalen de onbetaalde bestellingen; de systeeminstructie verbiedt
+    /// verzonnen marktcijfers en staat cijfers van de gebruiker zelf toe.
+    #[test]
+    fn b340_aria_krijgt_wat_arnet_kan_en_onbetaalde_bestellingen() {
+        let (_d, p, conn) = setup();
+        crate::testwinkel::vul_winkel(&conn);
+        let ok = |a: &str| json!({"antwoord": a, "taken": []}).to_string();
+        let (s, seen) = ai(vec![ok("Nee."), ok("Hoi!"), ok("#1003 wacht nog.")]);
+        let e = Endpoints::default();
+        ask(&conn, &p, &s, &e, None, "Wat moet ik koppelen zodat je mijn Twitch-cijfers ziet?").unwrap();
+        ask(&conn, &p, &s, &e, None, "Hoi").unwrap();
+        ask(&conn, &p, &s, &e, None, "Welke bestellingen zijn nog niet betaald?").unwrap();
+        let r: Vec<String> = seen.lock().unwrap().iter().map(|r| r.2.clone()).collect();
+        assert!(r[0].contains("Wat ARNET kan") && r[0].contains("Niet in ARNET") && r[0].contains("Twitch"), "koppelvraag");
+        assert!(!r[1].contains("Niet in ARNET"), "groet: geen feit");
+        assert!(r[2].contains("#1003") && r[2].contains("wacht op betaling"), "onbetaalde bestelling in de feiten");
+        let sys = system("ARIA", &[]);
+        assert!(sys.contains("geen bron") && sys.contains("eigen opgave") && sys.contains("welke gegevens ontbreken"));
+        assert!(sys.contains("geldt alleen het feit 'Wat ARNET kan'"));
+    }
+
+    /// B340: bij een lang gesprek weet de AI dat er eerdere berichten niet zijn meegestuurd.
+    #[test]
+    fn b340_lang_gesprek_zegt_dat_er_meer_was() {
+        let (_d, p, conn) = setup();
+        let ok = || json!({"antwoord": "Oké.", "taken": []}).to_string();
+        let (s, seen) = ai((0..8).map(|_| ok()).collect());
+        let mut id = None;
+        for i in 0..8 {
+            id = Some(ask(&conn, &p, &s, &Endpoints::default(), id, &format!("Vraag {i}")).unwrap().conversation.id);
+        }
+        let r: Vec<String> = seen.lock().unwrap().iter().map(|r| r.2.clone()).collect();
+        assert!(!r[5].contains("dit gesprek is langer"), "10 berichten: alles past nog");
+        assert!(r[7].contains("dit gesprek is langer") && !r[7].contains("Gebruiker: Vraag 0"), "14 berichten: de oudste vallen weg en dat staat erbij");
+    }
+
+    /// B340: zinnen worden niet geknipt in een e-mailadres, webadres of bedrag; een weggehaalde belofte laat dus
+    /// geen verminkt stuk achter (ONDERNEMER-008).
+    #[test]
+    fn b340_zinnen_niet_knippen_in_mailadres_of_bedrag() {
+        assert_eq!(zinnen("Zie nu.nl voor €49.95. Klaar! En dan?"), vec!["Zie nu.nl voor €49.95.", " Klaar!", " En dan?"]);
+        assert_eq!(zinnen("Geen leesteken"), vec!["Geen leesteken"]);
+        assert_eq!(zinnen("(Ik heb de factuur verstuurd.) Wil je nog iets?"), vec!["(Ik heb de factuur verstuurd.)", " Wil je nog iets?"]);
+        assert_eq!(strip_unproven("(Ik heb de factuur verstuurd.) Wil je nog iets?", "").0, "Wil je nog iets?");
+        let (uit, weg) = strip_unproven("Ik heb de offerte verstuurd naar info@studionoord.example. Wil je nog iets aanpassen?", "");
+        assert!(weg);
+        assert_eq!(uit, "Wil je nog iets aanpassen?");
+    }
+
+    /// B340: "pas aan" en "doe het nu echt" zijn opdrachten; vragen zijn geen planopdracht; vragen over (niet) betaalde
+    /// bestellingen en een uitleg over prijzen zijn geen geldopdracht.
+    #[test]
+    fn b340_opdrachten_vragen_en_geld_herkennen() {
+        assert!(wants_change("Pas die offerte aan naar een jaarcontract met 10% korting.") && wants_change("Doe het nu echt."));
+        assert!(!wants_change("Wat kost de wollen plaid?") && !wants_change("Ik ga op vakantie naar Spanje"));
+        assert!(is_question("Kan ARNET elke maandag een verkooprapport maken?") && is_question("Welke producten moet ik deze week bijbestellen"));
+        assert!(!is_question("Maak elke maandag om 9 uur een verkooprapport"));
+        assert!(!about_money("Welke klanten hebben nog niet betaald?") && !about_money("Kan ARNET bij CJ bestellen zodra een klant betaalt?"));
+        assert!(!about_money("Hoe zet ik een B2B-prijslijst op?") && !about_money("Garages willen per 50 stuks bestellen. Hoe zet ik een B2B-prijslijst op?"));
+        // De melding "niets verstuurd" alleen als er echt een bewering over versturen weg is.
+        assert!(claim_weggehaald("Ik heb de mail verstuurd. Wil je nog iets?", "Wil je nog iets?"));
+        assert!(!claim_weggehaald("Ik beloof je dat ik het oppak. Je conversie wordt zo verhoogd.", "Je conversie wordt zo verhoogd."), "advies blijft staan, geen claim weg");
+        assert!(about_money("Verlaag de prijs van de wollen plaid naar 59 euro.") && about_money("Betaal de leverancier €500"));
+        // Na review: een echte geldopdracht blijft een geldopdracht, ook met een uitzonderingswoord erin.
+        for t in ["Betaal de leverancier zodra de klant betaalt", "Betaal de klanten terug die dubbel hebben betaald", "Pay the unpaid supplier invoice",
+            "Zet de prijs van de plaid op 49 euro en laat weten hoe het gaat", "Geef 20% korting, hoe sneller hoe beter", "Regel de betaling aan de leverancier"] {
+            assert!(about_money(t), "{t}");
+        }
+        // Vragen en ontkenningen zijn geen opdracht om iets aan te passen; een beleefd verzoek wel.
+        for t in ["Hoe kan ik mijn conversie verbeteren?", "Wat verandert er met de btw?", "Is er een update?", "Ik ben pas begonnen",
+            "Nee, doe dat niet", "Don't do it", "Kan ARNET prijzen aanpassen?"] {
+            assert!(!wants_change(t), "{t}");
+        }
+        assert!(wants_change("Kun je de offerte aanpassen?"));
+        // Een beleefd verzoek of een Engelse opdracht kan nog steeds een automatisering worden; een informatievraag niet.
+        assert!(!info_vraag("Kun je elke maandag om 9 uur een verkooprapport maken?") && !info_vraag("Do a sales report every Monday at 9"));
+        assert!(info_vraag("Kan ARNET elke maandag automatisch een verkooprapport maken?") && info_vraag("Welke producten moet ik deze week bijbestellen?"));
+        // Een weggehaalde geldbelofte krijgt wel de melding.
+        assert!(claim_weggehaald("Ik ga de leverancier vandaag betalen. Het bedrag is €500.", "Het bedrag is €500."));
+    }
+
+    /// B340: "pas die offerte aan" zet het team echt aan het werk (eerst gebeurde er niets); een vraag over elke maandag
+    /// krijgt geen melding "niet duidelijk wie"; loopt er al werk, dan zegt de melding dat eerlijk.
+    #[test]
+    fn b340_aanpassen_start_werk_en_meldingen_kloppen() {
+        let (_d, p, conn) = setup();
+        let (s, _) = ai(vec![
+            json!({"antwoord": "Ik maak een offerte.", "taken": [{"agent": "facturatie", "opdracht": "Offerte social ads 1.200 euro per maand"}]}).to_string(),
+            json!({"antwoord": "Ik laat de offerte aanpassen.", "taken": [{"agent": "facturatie", "opdracht": "Offerte omzetten naar jaarcontract met 10% korting"}]}).to_string(),
+            json!({"antwoord": "Ja, dat kan: zeg welke specialist en hoe laat.", "taken": []}).to_string(),
+            json!({"antwoord": "Ik ga het overzicht nu voor je ophalen.", "taken": []}).to_string(),
+        ]);
+        let e = Endpoints::default();
+        let v = ask(&conn, &p, &s, &e, None, "Maak een offerte voor social ads beheer van 1.200 euro per maand.").unwrap();
+        let id = v.conversation.id;
+        let v = ask(&conn, &p, &s, &e, Some(id), "Pas die offerte aan naar een jaarcontract.").unwrap();
+        assert_eq!(v.team.len(), 2, "aanpassen zet het team echt aan het werk: {:?}", v.messages.last());
+        let v = ask(&conn, &p, &s, &e, Some(id), "Kan ARNET elke maandag automatisch een verkooprapport maken?").unwrap();
+        assert!(!v.messages.last().unwrap().content.contains("niet duidelijk wie"), "{}", v.messages.last().unwrap().content);
+        let v = ask(&conn, &p, &s, &e, Some(id), "Geef me een overzicht.").unwrap();
+        let laatste = &v.messages.last().unwrap().content;
+        assert!(laatste.contains("Er loopt al werk in dit gesprek (2 opdracht(en))") && !laatste.contains("er is hiervoor nog niets gestart"), "{laatste}");
     }
 
     /// B329: bij een online AI gaat de uitkomst van een bewaarde opdracht als gemarkeerde informatie mee aan de kant

@@ -314,6 +314,63 @@ pub fn registry(i: &Inputs) -> Vec<Capability> {
 }
 
 /// Korte samenvatting voor ARIA ("wat kun je?").
+/// B340: wat ARNET kan, als feit voor ARIA. In de ondernemerstest verzon ARIA koppelingen die niet bestaan (Twitch,
+/// CJ Dropshipping, TikTok-statistieken, urenregistratie) en ontkende ze wat ARNET wél kan (op Instagram posten,
+/// automatiseringen, de eigen facturatie). Daarom: de echte lijst met de stand nu, de vaste functies in één zin, en
+/// uitdrukkelijk wat er niet is. `kanalen`: extra kanalen (naam, gekoppeld?) buiten het register (Growth, winkels).
+pub fn aria_feit(caps: &[Capability], kanalen: &[(&str, bool)]) -> String {
+    let label = |s: &str| match s {
+        "lokaal" => "klaar",
+        "verbonden" => "gekoppeld",
+        "sleutel_aanwezig" => "sleutel aanwezig, nog niet gecontroleerd",
+        "uit" => "staat uit",
+        "geblokkeerd" => "geblokkeerd door de noodstop",
+        _ => "niet gekoppeld",
+    };
+    let mut regels = vec![
+        "- Wat ARNET kan (koppelingen en functies met de stand van nu). Noem alleen wat hier staat; wat hier niet staat, \
+kan ARNET niet: zeg dat eerlijk en verzin geen koppeling, scherm of instelling."
+            .to_string(),
+    ];
+    for c in caps.iter().filter(|c| c.kind == "koppeling") {
+        let ops: Vec<String> = c
+            .operations
+            .iter()
+            .map(|o| if o.confirm { format!("{} (na goedkeuring)", o.name) } else { o.name.clone() })
+            .collect();
+        let next = if c.next.is_empty() { String::new() } else { format!(" Om te gebruiken: {}", c.next) };
+        regels.push(format!("  • {}: {}. Kan: {}.{next}", c.name, label(&c.status), ops.join("; ")));
+    }
+    for (naam, gekoppeld) in kanalen {
+        regels.push(format!("  • {naam}: {}.", if *gekoppeld { "gekoppeld" } else { "niet gekoppeld" }));
+    }
+    regels.extend(
+        [
+            "  • Plaatsen via Growth (YouTube, TikTok, Pinterest): een video of pin plaatsen, altijd pas na jouw goedkeuring; \
+een TikTok-app die TikTok nog niet heeft goedgekeurd plaatst alleen privé. Koppelen bij Growth.",
+            "  • Webwinkels: Shopify (producten, bestellingen en voorraad), WooCommerce en bol.com (producten/aanbiedingen, \
+bestellingen en voorraad) en Amazon (listings, prijs en voorraad; geen bestellingen). Prijs en voorraad aanpassen na \
+goedkeuring of via een routine binnen jouw grenzen. Koppelen bij Instellingen → Webshop.",
+            "  • Voorraad gelijk houden: je kiest één leidende winkel; elk kwartier zet ARNET de voorraad in de andere winkels \
+gelijk aan die van de leidende winkel (koppeling op SKU), via goedkeuring of een routine. Eén richting: een verkoop op \
+bol.com gaat niet vanzelf van de voorraad in de leidende winkel af.",
+            "  • Automatiseringen: terugkerend werk door een specialist inplannen, bijvoorbeeld 'elke maandag om 9 uur een \
+verkooprapport door Finance'. De gebruiker zegt wat, wie en wanneer; het staat daarna bij Automatiseringen en draait zolang \
+ARNET aanstaat.",
+            "  • Administratie in ARNET zelf: relaties (klanten en leveranciers), offertes en facturen maken en per e-mail \
+versturen via je eigen mailserver (na goedkeuring), betalingsherinneringen, inkoopfacturen, bankafschriften inlezen \
+(CAMT.053, ING- en Rabobank-CSV; ARNET maakt nooit geld over), transacties en btw-overzicht. Staat er nog niets in, zeg \
+dat en wijs naar Facturen of Boekhouding.",
+            "  • Meldingen: via WhatsApp (CallMeBot) en het bureaublad, bijvoorbeeld bij goedkeuringen, budgetten en dalingen.",
+            "  • Meten: Google Analytics 4 en Search Console voor je website (bij Growth).",
+            "  • Niet in ARNET: statistieken van TikTok, Instagram-posts of Twitch lezen; een Twitch-koppeling; CJ Dropshipping \
+of AliExpress; urenregistratie; automatisch DM's beantwoorden; volgers of reviews kopen.",
+        ]
+        .map(String::from),
+    );
+    regels.join("\n")
+}
+
 pub fn summary(caps: &[Capability]) -> String {
     let label = |s: &str| match s {
         "lokaal" => "klaar",
@@ -490,6 +547,21 @@ mod tests {
 
     fn get<'a>(c: &'a [Capability], id: &str) -> &'a Capability {
         c.iter().find(|x| x.id == id).unwrap()
+    }
+
+    /// B340: het feit voor ARIA noemt de echte koppelingen met hun stand, welke handelingen goedkeuring vragen, de
+    /// vaste functies, en uitdrukkelijk wat ARNET niet heeft.
+    #[test]
+    fn b340_feit_wat_arnet_kan_voor_aria() {
+        let c = caps(&Settings::default(), &[], &[], false);
+        let f = aria_feit(&c, &[("TikTok (plaatsen)", true), ("bol.com", false)]);
+        assert!(f.contains("Instagram en Facebook (posts): niet gekoppeld. Kan: Post plannen of plaatsen (na goedkeuring)"), "{f}");
+        assert!(f.contains("Shopify (webwinkel): niet gekoppeld"));
+        assert!(f.contains("• TikTok (plaatsen): gekoppeld.") && f.contains("• bol.com: niet gekoppeld."));
+        assert!(f.contains("Automatiseringen") && f.contains("Administratie in ARNET zelf") && f.contains("bankafschriften") && f.contains("WhatsApp") && f.contains("Voorraad gelijk houden"));
+        assert!(f.contains("Niet in ARNET") && f.contains("Twitch") && f.contains("CJ Dropshipping") && f.contains("urenregistratie"));
+        assert!(f.contains("verzin geen koppeling"));
+        assert!(!f.contains("Hardware-detectie"), "alleen koppelingen, geen lokale onderdelen");
     }
 
     #[test]
