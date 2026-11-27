@@ -4025,6 +4025,46 @@ describe("Command Center", () => {
     expect(screen.getByText("Les toegevoegd aan het groeigeheugen")).toBeTruthy();
   });
 
+  it("B350: cijfers van TikTok en Instagram alleen op verzoek, demo duidelijk gelabeld en nooit een verzonnen 0", async () => {
+    const backend = createMockBackend("e-commerce");
+    render(<App backend={backend} />);
+    nav("Groei");
+    const card = within(await screen.findByRole("region", { name: "Cijfers van TikTok en Instagram" }));
+    expect(await card.findByText(/TikTok:/)).toBeTruthy();
+    expect(card.getAllByText(/niet gekoppeld/)).toHaveLength(2);
+    // Niets gekoppeld: ophalen geeft een duidelijke melding, geen nullen.
+    fireEvent.click(card.getByRole("button", { name: /Cijfers ophalen/ }));
+    expect(await card.findByText(/Koppel eerst TikTok/)).toBeTruthy();
+    expect(card.queryByText(/0 volgers/)).toBeNull();
+    cleanup();
+    // TikTok gekoppeld: nog niet opgehaald, daarna voorbeeldcijfers met het label "Demo".
+    await backend.saveSettings({ ...(await backend.getSettings()), tiktok_client_key: "key" });
+    await backend.setSecret("tiktok_client_secret", "geheim");
+    await backend.growthTiktokConnect();
+    render(<App backend={backend} />);
+    nav("Groei");
+    const c2 = within(await screen.findByRole("region", { name: "Cijfers van TikTok en Instagram" }));
+    expect(await c2.findByText(/gekoppeld, nog niet opgehaald/)).toBeTruthy();
+    // Gewoon gekoppeld (zonder cijferrechten): duidelijke melding met het recht, geen nullen.
+    fireEvent.click(c2.getByRole("button", { name: /Cijfers ophalen/ }));
+    expect(await c2.findByText(/Niet opgehaald: TikTok mislukte/)).toBeTruthy();
+    expect(c2.getByText(/user\.info\.stats/)).toBeTruthy();
+    expect(c2.queryByText(/0 volgers/)).toBeNull();
+    // Koppel opnieuw met cijfers
+    fireEvent.click(screen.getByRole("button", { name: /Koppel opnieuw met cijfers/ }));
+    await screen.findByText(/nu ook met de rechten voor cijfers/);
+    fireEvent.click(c2.getByRole("button", { name: /Cijfers ophalen/ }));
+    expect(await c2.findByText(/Cijfers opgehaald \(alleen gelezen/)).toBeTruthy();
+    expect(c2.getByText(/1\.250 volgers/)).toBeTruthy();
+    expect(c2.getByText(/Demo: dit zijn voorbeeldcijfers/)).toBeTruthy();
+    expect(c2.getByText(/onbekend likes/)).toBeTruthy();
+    // Ontkoppelen: de oude cijfers zijn geen huidige stand meer.
+    await backend.growthTiktokDisconnect();
+    expect((await backend.growthSocialStats()).stand.tiktok).toBeNull();
+    nav("Actielogboek");
+    expect((await screen.findAllByText("Cijfers van sociale media opgehaald (alleen lezen)")).length).toBe(2);
+  });
+
   it("Groei: in E-commerce en Marketing, niet in Business", async () => {
     render(<App backend={createMockBackend("business")} />);
     await screen.findByText("Jouw week");

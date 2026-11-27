@@ -175,6 +175,7 @@ import type {
   Playbook,
   TiktokAccount,
   TiktokState,
+  SocialStats,
   AdAction,
   MeasureOverview,
   StopLossHit,
@@ -367,9 +368,14 @@ export interface Backend {
   /** Growth Commander 10.5 */
   growthPlaybooks(): Promise<Playbook[]>;
   growthTiktokState(): Promise<TiktokState>;
-  growthTiktokConnect(): Promise<TiktokAccount>;
+  /** `withStats` (B350): ook de rechten om cijfers te lezen vragen (user.info.stats, video.list). */
+  growthTiktokConnect(withStats?: boolean): Promise<TiktokAccount>;
   growthTiktokDisconnect(): Promise<void>;
   growthProposeTiktok(assetId: number, caption: string, privacy: "private" | "public"): Promise<GrowthPublication>;
+  /** B350: bewaarde cijfers van TikTok en Instagram (alleen lezen). */
+  growthSocialStats(): Promise<SocialStats>;
+  /** B350: cijfers nu ophalen bij de gekoppelde kanalen (nooit iets plaatsen). */
+  growthSocialStatsFetch(): Promise<SocialStats>;
   growthPinterestState(): Promise<PinterestState>;
   growthPinterestConnect(): Promise<PinterestAccount>;
   growthPinterestDisconnect(): Promise<void>;
@@ -1154,9 +1160,11 @@ export const tauriBackend: Backend = {
   growthTrends: () => invoke("growth_trends"),
   growthPlaybooks: () => invoke("growth_playbooks"),
   growthTiktokState: () => invoke("growth_tiktok_state"),
-  growthTiktokConnect: () => invoke("growth_tiktok_connect"),
+  growthTiktokConnect: (withStats) => invoke("growth_tiktok_connect", { withStats: !!withStats }),
   growthTiktokDisconnect: () => invoke("growth_tiktok_disconnect"),
   growthProposeTiktok: (assetId, caption, privacy) => invoke("growth_propose_tiktok", { assetId, caption, privacy }),
+  growthSocialStats: () => invoke("growth_social_stats"),
+  growthSocialStatsFetch: () => invoke("growth_social_stats_fetch"),
   growthPinterestState: () => invoke("growth_pinterest_state"),
   growthPinterestConnect: () => invoke("growth_pinterest_connect"),
   growthPinterestDisconnect: () => invoke("growth_pinterest_disconnect"),
