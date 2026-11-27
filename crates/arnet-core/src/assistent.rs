@@ -1161,6 +1161,30 @@ pub fn claims_done(text: &str) -> bool {
     })
 }
 
+/// B354: een uitleg over hoe verzenden in het algemeen werkt ("Bestellingen na dinsdag worden donderdag verstuurd",
+/// "een bestelling is onderweg voordat deze verstuurd wordt") is geen bewering of belofte van ARIA. Gezien in een
+/// gesprek met GPT-4.1: goed levertijd-advies werd weggehaald en kreeg "ARNET heeft niets verstuurd" eronder.
+/// Alleen zonder ik/wij/ARNET/team als doener, zonder bestelnummer en zonder "is/zijn verstuurd" (dat is wél een bewering).
+fn uitleg_over_verzenden(sentence: &str) -> bool {
+    let l = format!(" {} ", sentence.to_lowercase());
+    let w = words(&l);
+    let algemeen = w.iter().any(|x| ["bestellingen", "pakketten", "orders", "zendingen", "levertijd", "verzenddag", "verzenddagen"].contains(&x.as_str()))
+        || l.contains(" een bestelling") || l.contains(" een pakket") || l.contains(" een order")
+        // Eén pakket of bestelling als voorbeeld, met een verzenddag of voorwaarde ("bestel je woensdag, dan gaat je pakket
+        // donderdag weg"): ook uitleg. Zonder dag of voorwaarde ("het pakket wordt verstuurd") blijft het een bewering.
+        || (w.iter().any(|x| ["pakket", "bestelling", "order"].contains(&x.as_str()))
+            && w.iter().any(|x| {
+                ["maandag", "dinsdag", "woensdag", "donderdag", "vrijdag", "zaterdag", "zondag", "als", "dan", "zodra", "voordat", "gemiddeld"]
+                    .contains(&x.as_str())
+            }));
+    let doener = w.iter().any(|x| ["ik", "we", "wij", "arnet", "aria", "team", "specialist", "i", "we'll"].contains(&x.as_str()));
+    let bewering = [" is verstuurd", " zijn verstuurd", " is verzonden", " zijn verzonden", " is betaald", " zijn betaald", " has been sent", " have been sent"]
+        .iter()
+        .any(|b| l.contains(b));
+    let geld = has_any(&l, &["betaal", "betaling", "terugbetal", "overmak", "korting", "budget", "refund", "pay"]);
+    algemeen && !doener && !bewering && !geld && !l.contains('#')
+}
+
 /// Belooft een zin dat er iets naar buiten of met geld gaat gebeuren ("zal worden verhoogd", "ik
 /// stuur het", "will be sent")? ARIA zelf voert zulke acties nooit uit; alleen goedkeuringen doen dat.
 pub fn promises_action(sentence: &str) -> bool {
@@ -1340,6 +1364,7 @@ pub fn strip_unproven_with_facts(text: &str, evidence: &str, facts: &str) -> (St
             let mut out = String::new();
             for sentence in zinnen(line) {
                 let claim = (claims_done(sentence) || promises_action(sentence))
+                    && !uitleg_over_verzenden(sentence)
                     && !backed_by_shop_facts(sentence, facts)
                     && !backed_by_knowledge(sentence, facts);
                 // Bewijs: een uitkomst van het echte werk noemt dezelfde handeling.
@@ -3412,6 +3437,24 @@ mod tests {
         assert!(uit_eigen_woorden("De gebruiker verstuurt alleen op vrijdag", "ik verstuur alleen op vrijdag"));
         assert!(!uit_eigen_woorden("De gebruiker woont in Gent en heeft een hond", "ik verstuur alleen op vrijdag"));
         assert!(read_memory(r#"{"antwoord":"x","onthouden":["kort","a\nb is een lange zin","Een goede zin.","Tweede zin hier","Derde"]}"#) == vec!["Een goede zin".to_string(), "Tweede zin hier".to_string()]);
+    }
+
+    #[test]
+    fn b354_uitleg_over_verzenden_blijft_staan() {
+        let goed = [
+            "Bestellingen geplaatst na donderdag worden pas de dinsdag daarop verzonden.",
+            "Bestellingen na dinsdag worden donderdag verstuurd.",
+            "Omdat je alleen op dinsdag en donderdag verzendt, kan het zijn dat een bestelling enkele dagen onderweg is voordat deze verstuurd wordt.",
+            "Bestelt een klant op woensdag, dan wordt het pakket donderdag verstuurd.",
+        ];
+        for z in goed {
+            let (uit, weg) = strip_unproven_with_facts(z, "", "");
+            assert!(!weg && uit == z, "{z}");
+        }
+        // Wél een bewering of belofte van ARIA: blijft weg.
+        for z in ["Ik heb je bestellingen verstuurd.", "Bestelling #1002 is verstuurd.", "Je bestellingen zijn verstuurd.", "We gaan de pakketten morgen versturen.", "De bestellingen worden terugbetaald.", "Het pakket wordt verstuurd."] {
+            assert!(strip_unproven_with_facts(z, "", "").1, "{z}");
+        }
     }
 
     #[test]
