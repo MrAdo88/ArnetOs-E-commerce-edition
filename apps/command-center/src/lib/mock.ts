@@ -2122,6 +2122,7 @@ export function createMockBackend(
     });
   }
 
+  let vadInstalled = false;
   let weergave: Weergave = { ...DEFAULT_WEERGAVE };
   const api: Backend = {
     onDataChange(fn) {
@@ -6213,12 +6214,21 @@ export function createMockBackend(
         tts_engine_size: 26_460_462,
         voices,
         tts_ready: (piperInstalled && hasPiperVoice) || hasSupertonic,
+        vad: { id: "vad" as const, label: "Spraakdetectie Silero VAD (1 MB, lokaal)", size: 643_854 + (installedModels.has("parakeet") ? 0 : 29_936_514), installed: vadInstalled, downloading: null },
       };
     },
     async voiceInstallStt(model) {
+      if (model === "vad") {
+        // Zelfde regel als spraak_sherpa::install_vad: na een klik, met controlesom.
+        vadInstalled = true;
+        append("Spraakdetectie Silero VAD geïnstalleerd", "controlesom klopt (MIT)");
+        return;
+      }
       if (model !== "base" && model !== "small" && model !== "turbo" && model !== "parakeet") throw "Onbekend taalmodel";
       installedModels.add(model);
       if (model === "parakeet") {
+        // Spraakdetectie gaat mee met Parakeet (B366).
+        vadInstalled = true;
         append("Spraakmodel Parakeet TDT v3 geïnstalleerd", "controlesom klopt (CC-BY-4.0)");
       } else {
         append("Taalmodel ondertitels geïnstalleerd", `${model} (controlesom klopt)`, "Video-editing");
@@ -6317,7 +6327,7 @@ export function createMockBackend(
       const sttTaal = lang === "auto" || !lang ? sttLang(weergave) : lang;
       const useParakeet = settings.voice_stt_model === "parakeet" || (!settings.voice_stt_model && installedModels.has("parakeet") && sttTaal !== "ar");
       // Demo: geen echte meting; eerlijk 0 ms en motor "demo" (of sherpa-parakeet).
-      return { text, model: useParakeet ? "parakeet" : settings.voice_stt_model || [...installedModels][0] || "base", engine: useParakeet ? "sherpa-parakeet" : "demo", ms: 0, fallback: "" };
+      return { text, model: useParakeet ? "parakeet" : settings.voice_stt_model || [...installedModels][0] || "base", engine: useParakeet ? "sherpa-parakeet" : "demo", ms: 0, fallback: "", vad: vadInstalled ? "silero" : "" };
     },
     async voiceSpeak(text, voice, speed) {
       const hasSupertonic = [...installedVoices].some((id) => id.startsWith("supertonic-"));

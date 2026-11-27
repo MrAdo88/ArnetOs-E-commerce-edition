@@ -102,12 +102,9 @@ Parakeet bij gebrabbel "Het hoeft niet.".
    zien. Losse tikken zijn alleen met een kerntest gecontroleerd (drie tikken van 60 ms = geen spraak).
 3. **Whisper small in modus "snel" doet het hier slecht (34 %) door het "venster op maat" (B177).** Met het volle
    venster haalt small 7 %. Fouten: woorden dubbel ("Nee Nee") of de zin afgekapt ("Stuur de offert de naarbakken.").
-   **Nog niet aangepast**: gemeten met whisper.cpp 1.8.5 via PyPI, niet met het programma dat de app meelevert, en
-   B177 mat destijds juist minder fouten. Eerst nameten met de echte app-whisper (`spraak-test.yml`) – voorstel voor
-   een volgende fase.
+   Nagemeten met de echte whisper.cpp v1.9.5 en aangepast in fase 2: zie hieronder.
 4. **Whisper base/small verzinnen bij ruis zonder spraak hele zinnen** die geen bekende spookzin zijn; het filter
-   vangt alleen bekende zinnen en korte losse woorden. Een echte oplossing is spraakdetectie vóór de herkenning
-   (VAD) – voorstel voor een volgende fase.
+   vangt alleen bekende zinnen en korte losse woorden. Opgelost met spraakdetectie in fase 2: zie hieronder.
 5. **Parakeet maakt van "Ja" vaak "Yeah"** (6 van 7 keer): het model kiest zelf de taal. ARIA begrijpt "yeah"
    waarschijnlijk, maar het is een bekend zwak punt.
 6. **Gebrabbel (mensen die door elkaar praten) blijft voor alle motoren moeilijk** (41–53 %).
@@ -122,6 +119,73 @@ Parakeet bij gebrabbel "Het hoeft niet.".
 - Het nieuwe resamplen in de interface (fase 1, punt 3): de testopnames zijn al 16 kHz. Dat is alleen met een
   Vitest-test op testtonen gecontroleerd.
 
+## Fase 2 (27-11-2026): venster van Whisper "snel" en spraakdetectie
+
+Zelfde testset en computer, plus twee nieuwe soorten opnames: **tikken** (zinnen met korte klikken van
+toetsenbord/muis erdoorheen) en, zonder spraak, **alleen tikken** (8×) en **ver geroezemoes** (8×, gedempt
+gepraat van anderen, zoals uit een andere kamer). Whisper draaide nu als het **echte programma `whisper-cli` van
+whisper.cpp v1.9.5** (commit d1be6fd), hier gebouwd met dezelfde opties als `third_party/whisper/build.sh` (AVX2),
+met precies de argumenten van de app. De spraakdetectie is Silero VAD via sherpa-onnx 2.0.3 (Python), met dezelfde
+instellingen als de kern (drempel 0,5; 0,5 s stilte; spraak vanaf 0,1 s).
+
+### A. Het "venster op maat" van Whisper small (B177)
+
+| small "snel" met | schoon | witte ruis | telefoon | tikken | korte antwoorden (schoon) | tijd/zin |
+|---|---|---|---|---|---|---|
+| venster = opnameduur (B177, tot nu toe) | 12 % | 17 % | 15 % | 10 % | 20 % | 1,33 s |
+| **venster = 2 × opnameduur (nu)** | **11 %** | **14 %** | **12 %** | 14 % | **7 %** | **1,27 s** |
+| vol venster (30 s) | 9 % | 14 % | 9 % | 9 % | 0 % | 3,40 s |
+
+Met het echte programma is het effect kleiner dan met de PyPI-versie (12 % tegen 34 %), maar het is er: vooral korte
+antwoorden gaan mis (woorden dubbel, zin afgekapt). **Aangepast:** het venster is nu twee keer de opnameduur plus
+2,5 s marge (`audio_ctx_for`). Even snel als voorheen, korte antwoorden 20 % → 7 %. Het volle venster is nog iets
+beter maar 2,7× zo traag; dat blijft de modus "nauwkeurig". Tijden gemeten terwijl er niets anders draaide.
+
+### B. Spraakdetectie (Silero VAD) vóór de herkenning
+
+**Opnames zonder spraak waarbij tekst verzonnen werd** (na het filter van de app), van 32 (4 zachte ruis, 4 harde
+ruis, 4 gebrabbel, 4 muziek, 8 tikken, 8 geroezemoes; de 4 stille opnames weigert de app al):
+
+| Motor | zonder spraakdetectie | met spraakdetectie |
+|---|---|---|
+| Whisper small "snel" (2× venster) | 32 | **8** (4 gebrabbel, 4 geroezemoes) |
+| Whisper base "snel" | 23 | **8** (4 gebrabbel, 4 geroezemoes) |
+| Parakeet | 4 | **2** (geroezemoes) |
+
+Ruis, muziek en tikken worden nu allemaal herkend als "geen spraak": de motor start niet en de app zegt eerlijk
+"niets verstaan". Mensen die op de achtergrond praten zijn wél spraak voor de detectie; dan kan er nog tekst
+verzonnen worden (gebrabbel 4 van 4, ver geroezemoes 4 van 8).
+
+**Echte zinnen die verloren gingen door de spraakdetectie: 0 van 256** (32 zinnen × 8 varianten, bij elke motor).
+Let op: gemeten met de Python-versie van sherpa-onnx, waarin de meting het laatste stuk zelf afsluit (`flush`).
+Het programma in de app doet dat volgens zijn bron ook; daarnaast plakt de kern 0,5 s stilte achter de opname,
+zodat een woord vlak voor het loslaten zeker wordt afgesloten.
+
+**Hele opname of alleen de spraakstukken naar de motor?** Gemeten met Parakeet (woordfouten):
+
+| Wat gaat naar de motor | schoon | gebrabbel | zacht | telefoon | korte antwoorden (schoon) |
+|---|---|---|---|---|---|
+| hele opname (detectie alleen als poort) | 7 % | 34 % | 19 % | 9 % | 13 % |
+| alleen de spraakstukken (met 0,25 s rand) | 8 % | 26 % | 23 % | 9 % | 27 % |
+
+Alleen de stukken helpt bij gebrabbel, maar maakt korte antwoorden twee keer zo slecht (de detectie knipt het
+begin of eind van een kort woord af). Whisper ging zonder rand ook achteruit (small schoon 11 % → 14 %). **Gekozen:
+de detectie is een poort**: geen spraak = geen motor; wel spraak = de hele opname gaat naar de motor
+(`VAD_SEND_PIECES = false` in spraak.rs). Daarmee zijn de woordfouten precies gelijk aan zonder detectie.
+
+### Wat in fase 2 niet gemeten is
+
+- Het programma `sherpa-onnx-vad` dat de app gebruikt: dat mocht hier niet draaien. De kern is getest met een
+  nagebootst programma (kerntests), de meting gebruikte dezelfde Silero-detectie via de Python-versie van
+  sherpa-onnx 2.0.3. Hoe het echte programma zijn uitvoer schrijft, is uit de bron gelezen (`sherpa-onnx-vad.cc`
+  in v2.0.3): altijd een WAV met alleen de spraakstukken, per stuk een regel "start -- eind" en tot slot "Saved to
+  …". De kern besluit alleen tot "geen spraak" als dat allemaal klopt en er geen (of < 0,1 s) spraak in staat.
+  Ontbreekt het bestand, ontbreekt "Saved to", meldt het programma spraak zonder geluid, of loopt het langer dan
+  15 s, dan is dat een fout en gebruikt de kern de eigen controle (B362); de stemdiagnose meldt "spraakdetectie
+  mislukt: …".
+- whisper-server (de blijvend geladen variant): alleen whisper-cli is gemeten.
+- Echte microfoon, echte tikken en echte mensen op de achtergrond; Windows en macOS.
+
 ## Opnieuw meten
 
 ```sh
@@ -130,6 +194,10 @@ python3 -m venv venv && venv/bin/pip install piper-tts==1.8.0 pywhispercpp==1.5.
 venv/bin/python tools/spraaktest/meet.py maak --modellen MAP
 venv/bin/python tools/spraaktest/meet.py herken --modellen MAP --motor parakeet --motor base-snel --motor small-snel
 venv/bin/python tools/spraaktest/meet.py rapport
+# fase 2: het echte whisper-cli (third_party/whisper/build.sh) en spraakdetectie (silero_vad.onnx)
+venv/bin/python tools/spraaktest/meet.py herken --map fase2 --whisper-cli PAD/whisper-cli --modellen MAP --motor cli-small-snel-2x
+venv/bin/python tools/spraaktest/meet.py herken --map fase2-vad --vad MAP/silero_vad.onnx --vad-modus poort --modellen MAP --motor parakeet
+venv/bin/python tools/spraaktest/meet.py rapport --map fase2-vad
 python3 -m unittest discover -s tools/spraaktest     # tests van het rekenwerk (WER, filterkopie)
 ```
 

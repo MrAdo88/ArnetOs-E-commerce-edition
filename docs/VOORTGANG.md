@@ -19,6 +19,20 @@ Legenda: ✅ klaar · 🔄 bezig · ⏳ nog niet gestart · ⛔ geblokkeerd
 
 
 
+
+## Spraakplan fase 2: spraakdetectie en Whisper-venster (B366) (27-11)
+
+⏳ Op de werktak `claude/spraak-fase-2`. Projectakkoord voor spraakplan fase 2–6 (fase 7 online, grote downloads en
+releases apart). **Veranderd:** ARNET luistert eerst of er echt gesproken wordt (spraakdetectie Silero VAD, 1 MB, na
+een klik in Voice Studio of samen met Parakeet). Bij stilte, ruis, muziek of tikken start de spraakherkenning niet en
+zegt ARIA eerlijk "niets verstaan". Whisper small "snel" kijkt nu naar een ruimer stuk van de opname, zodat korte
+antwoorden niet meer half of dubbel worden verstaan. **Gemeten** (computerstemmen): verzonnen tekst bij opnames
+zonder spraak 32 → 8 (Whisper small) en 4 → 2 (Parakeet), geen enkele echte zin verloren; korte antwoorden bij small
+20 % → 7 % woordfouten, even snel. Getest: kerntests (met nagebootst detectieprogramma), Vitest, meting met het echte
+whisper-cli v1.9.5. Niet getest: het echte detectieprogramma in de app, echte microfoon, Windows/macOS.
+Achtergrondgepraat van anderen telt nog als spraak. **Hoe test je het zelf:** Voice Studio → Snelheid van gesprekken
+→ "Spraakdetectie downloaden"; houd de praatknop in zonder iets te zeggen (of tik op het toetsenbord): ARIA zegt
+"niets verstaan"; zeg daarna "ja": dat komt door. Bij Stemprestaties staat "spraakdetectie" bij de herkenning.
 ## Spraakplan fase 0 en 1 (B362) (27-11)
 
 ⏳ Op de werktak `claude/spraak-fase-0-1`. **Gemeten** (`docs/SPRAAK-METING.md`, met computerstemmen, geen echte
