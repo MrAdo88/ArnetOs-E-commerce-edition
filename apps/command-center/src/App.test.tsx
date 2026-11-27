@@ -3719,6 +3719,29 @@ describe("Command Center", () => {
     expect(bol.rights.map((r) => `${r.action}:${r.state}`)).toEqual(["lezen:onbekend", "prijs:onbekend", "voorraad:onbekend", "publiceren:nee"]);
   });
 
+  it("B351: proefwijziging: +1 klaarzetten, wacht op goedkeuring, demo noemt niets gecontroleerd", async () => {
+    const backend = createMockBackend("e-commerce");
+    await backend.saveSettings({ ...(await backend.getSettings()), shopify_shop: "testwinkel" });
+    await backend.shopifySyncNow();
+    render(<App backend={backend} />);
+    await screen.findByText("Systeemstatus");
+    nav("Webshop");
+    const box = within(await screen.findByRole("region", { name: "Proefwijziging" }));
+    expect((await box.findAllByText("C: nog niet")).length).toBe(1);
+    await waitFor(() => expect((box.getByRole("button", { name: "Proef starten (+1)" }) as HTMLButtonElement).disabled).toBe(false));
+    expect((box.getByRole("button", { name: "Terugzetten" }) as HTMLButtonElement).disabled).toBe(true);
+    fireEvent.click(box.getByRole("button", { name: "Proef starten (+1)" }));
+    expect(await box.findByText(/Keur het goed bij Goedkeuringen/)).toBeTruthy();
+    const wait = (await backend.listApprovals("wacht", 100)).find((a) => a.title.startsWith("Proefwijziging: voorraad"))!;
+    expect(wait.title).toMatch(/ → /);
+    await expect(backend.proofStart("x")).rejects.toMatch(/loopt al een proef/);
+    await backend.decideApproval(wait.id, true);
+    const p = await backend.proofStatus();
+    expect(p.checks.map((c) => c.state)).toEqual(["ja", "nog niet", "nog niet", "nog niet"]);
+    expect(p.can_revert).toBe(false);
+    await expect(backend.proofRevert()).rejects.toMatch(/geen uitgevoerde/);
+  });
+
   it("B331: vanzelf bij lage voorraad: standaard uit, aanzetten met daglimiet", async () => {
     const backend = createMockBackend("e-commerce");
     await backend.saveSettings({ ...(await backend.getSettings()), shopify_shop: "testwinkel" });

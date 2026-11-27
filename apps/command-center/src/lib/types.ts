@@ -489,6 +489,34 @@ export interface ShopRights {
   note: string;
 }
 
+/** Proefwijziging met de echte winkel (B351). state: "ja", "nee" of "nog niet". */
+export interface ProofStep {
+  action_id: number;
+  approval_id: number;
+  title: string;
+  status: string;
+  result: string | null;
+  error: string | null;
+  created_at: string;
+  routine: boolean;
+  approval: string;
+}
+
+export interface ProofCheck {
+  code: string;
+  label: string;
+  state: "ja" | "nee" | "nog niet";
+}
+
+export interface Proof {
+  up: ProofStep | null;
+  back: ProofStep | null;
+  checks: ProofCheck[];
+  can_start: boolean;
+  can_revert: boolean;
+  evidence: string;
+}
+
 /** Gebeurtenis: lage voorraad zet het team in (B331). Standaard uit. */
 export interface EventConfig {
   enabled: boolean;

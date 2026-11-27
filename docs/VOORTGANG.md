@@ -18,6 +18,14 @@ Legenda: ✅ klaar · 🔄 bezig · ⏳ nog niet gestart · ⛔ geblokkeerd
 
 
 
+## Proefwijziging met je echte winkel (B351) (27-11)
+
+✅ Webshop → Proefwijziging met je echte winkel: kies een testproduct en klik "Proef starten (+1)", keur goed bij
+Goedkeuringen, en ARNET voert het uit in Shopify en leest terug of het klopt. Daarna "Terugzetten". Een checklist laat
+per stap ja / nee / nog niet zien, met een bewijstekst. Getest met tests (ook tegen een nagebootste Shopify) en in de
+demo (die voert niets uit); nog niet met je echte winkel. Taak voor de founder: deze proef één keer doen en een foto
+van de checklist sturen.
+
 ## Voorraad in twee richtingen (B349) (27-11)
 
 ⏳ Op de werktak `claude/voorraad-twee-richtingen-b349` (nog geen PR). Nieuwe schakelaar bij Webshop → Voorraad gelijk
