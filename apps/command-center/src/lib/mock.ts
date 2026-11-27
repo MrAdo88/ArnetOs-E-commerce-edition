@@ -687,7 +687,7 @@ export function describeSchedule(s: Schedule, zone: string): string {
   return `${when} (${zone})`;
 }
 
-/** B366: zelfde regel als `assistent::geld_opdracht_zin` in de kern (vereenvoudigd): een zin die met een geld-werkwoord in
+/** B370: zelfde regel als `assistent::geld_opdracht_zin` in de kern (vereenvoudigd): een zin die met een geld-werkwoord in
  * de gebiedende wijs begint, met het bijbehorende onderwerp. Vragen en overzichten tellen niet. */
 export function geldOpdracht(text: string): boolean {
   const delen = text.split(/(?<=[.!?])\s+|\n/).flatMap((z) => [z, ...z.split(/[:;]/).slice(1)]);

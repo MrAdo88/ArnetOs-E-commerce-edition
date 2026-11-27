@@ -1,4 +1,4 @@
-# Aparte ARIA-testset: nulmeting (B366), alleen totalen
+# Aparte ARIA-testset: nulmeting (B370), alleen totalen
 
 27-11-2026, cloud-ontwikkelomgeving, alleen processor, Ollama 0.40.17, `tests/aria_meting.rs` met
 `ARNET_ARIA_SET=apart`. De set (`crates/arnet-core/data/metingen/aria-apart.json`, 40 vragen: 32 NL, 5 EN, 3 AR; team

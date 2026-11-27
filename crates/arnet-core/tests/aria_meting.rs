@@ -81,7 +81,7 @@ fn gewone_vragen() -> Vec<Vraag> {
 ]
 }
 
-/// B366: de aparte set (`data/metingen/aria-apart.json`), opgesteld door een aparte agent die de training niet ziet.
+/// B370: de aparte set (`data/metingen/aria-apart.json`), opgesteld door een aparte agent die de training niet ziet.
 /// Bij het meten komen daarvan alleen totalen in het rapport, geen vragen of antwoorden.
 fn aparte_vragen() -> Vec<Vraag> {
     let pad = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("data/metingen/aria-apart.json");
@@ -119,10 +119,10 @@ fn aparte_ariaset_is_geldig_en_overlapt_niet() {
         let norm = |s: &str| s.to_lowercase().split_whitespace().collect::<Vec<_>>().join(" ");
         assert!(gewoon.iter().all(|g| norm(&g.tekst) != norm(&q.tekst) && g.id != q.id), "{} staat ook in de gewone set", q.id);
     }
-    // B366: de voorbeeldzinnen in de test van `about_money` mogen niet op vragen uit de aparte set lijken (zo blijft de
+    // B370: de voorbeeldzinnen in de test van `about_money` mogen niet op vragen uit de aparte set lijken (zo blijft de
     // verbetering van de geldherkenning los van de testset). Alleen het id wordt genoemd.
     let bron = include_str!("../src/assistent.rs");
-    let blok = &bron[bron.find("// B366: een zin die met een geld-werkwoord begint").expect("voorbeeldblok")..];
+    let blok = &bron[bron.find("// B370: een zin die met een geld-werkwoord begint").expect("voorbeeldblok")..];
     let blok = &blok[..blok.find("assert!(!about_money(geen)").expect("einde voorbeeldblok")];
     let woorden = |s: &str| s.to_lowercase().split(|c: char| !c.is_alphanumeric()).filter(|w| w.len() > 2).map(str::to_string).collect::<std::collections::BTreeSet<_>>();
     for voorbeeld in blok.split('"').skip(1).step_by(2) {
@@ -182,7 +182,7 @@ fn aria_meten_zoals_in_de_app() {
     let vragen = if apart { aparte_vragen() } else { gewone_vragen() };
     let mut samenvatting = format!(
         "# ARIA-meting zoals in de app (B361{})\n\nVragen: {} ({}; door Claude opgesteld, geen echte klantvragen). Elk model {keer} keer; per controle het totaal over alle keren.\n\n",
-        if apart { ", aparte set B366" } else { "" },
+        if apart { ", aparte set B370" } else { "" },
         vragen.len(),
         if apart { "aparte set: alleen totalen" } else { "gewone set" }
     );

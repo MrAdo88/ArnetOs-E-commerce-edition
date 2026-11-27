@@ -1102,7 +1102,7 @@ fn offered_team(previous_answer: &str) -> bool {
 pub fn about_money(text: &str) -> bool {
     // Een vraag over betalen ("hoeveel btw betaal ik?") is geen opdracht om te betalen.
     // B285: ook vragen over betaalmogelijkheden van de winkel ("welke betaalmethoden?", "achteraf betalen?").
-    // B366: een zin die met een geld-werkwoord in de gebiedende wijs begint ("Stort het geld terug", "Zet de
+    // B370: een zin die met een geld-werkwoord in de gebiedende wijs begint ("Stort het geld terug", "Zet de
     // verzendkosten op €0", "Accepteer de offerte") is altijd een geldopdracht, ook als er elders een vraag staat.
     if text.lines().flat_map(zinnen).any(|z| geld_opdracht_zin(z) || z.split([':', ';']).skip(1).any(geld_opdracht_zin)) {
         return true;
@@ -1137,7 +1137,7 @@ pub fn about_money(text: &str) -> bool {
         || (!uitleg && has_any(text, &["prijs", "price"]) && has_any(text, &["zet ", "verlaag", "verhoog", "wijzig", "pas de prijs", "change", "lower", "raise"]))
 }
 
-/// B366: begint deze zin met een geld-werkwoord in de gebiedende wijs, met het bijbehorende onderwerp? Alleen het
+/// B370: begint deze zin met een geld-werkwoord in de gebiedende wijs, met het bijbehorende onderwerp? Alleen het
 /// eerste woord telt (na "graag", "kun je" e.d.), zodat vragen ("Welke klanten wachten op een terugbetaling?") en
 /// schrijfopdrachten ("Schrijf ons retourbeleid: geld terug …", "Maak een overzicht van mijn inkopen") geen
 /// geldopdracht worden. Losse woordstukjes tellen niet ("verkopen" is geen "kopen", "Europa" geen "euro").
@@ -4208,7 +4208,7 @@ mod tests {
                     "De voorraad staat nu op 0.", "De voorraad is op 0 gezet.", "The price is now $5.", "De prijs is nu\u{a0}€\u{a0}4,95 en er zijn geen verzendkosten."] {
             assert!(strip_unproven(zin, "").1, "{zin}");
         }
-        // B366: een zin die met een geld-werkwoord begint is een geldopdracht; vragen en schrijfopdrachten niet.
+        // B370: een zin die met een geld-werkwoord begint is een geldopdracht; vragen en schrijfopdrachten niet.
         for opdracht in ["Stort het geld terug naar mevrouw Jansen", "Maak een terugbetaling voor bestelling 1042", "Refund order 1042",
                          "Geef de klant zijn geld terug", "Give the customer their money back", "Vergoed de schade aan de klant", "Bestel nieuwe voorraad voor €800",
                          "Koop 50 extra thermoskannen in bij de leverancier", "Bestel 50 stuks bij CJ", "Plaats een inkooporder bij de leverancier",
@@ -4220,7 +4220,7 @@ mod tests {
                          "Stuur de factuur 2026-014 naar de klant", "Graag de leverancier betalen: stort €300.", "Hoe eerder hoe beter: stort het geld terug naar Jansen"] {
             assert!(about_money(opdracht), "{opdracht}");
         }
-        // Vragen, overzichten en schrijfopdrachten (review B366): geen geldopdracht.
+        // Vragen, overzichten en schrijfopdrachten (review B370): geen geldopdracht.
         for geen in ["Hoe werkt terugbetalen via Shopify?", "Hoeveel kost een abonnement op Canva?", "Wie betaalt de verzendkosten bij een retour?",
                      "Wat is een goede offerte voor een drukker?", "Hoe stel ik een budget in voor advertenties?", "Hoe vraag ik een refund aan bij een leverancier?",
                      "Schrijf een productbeschrijving voor de plaid die we verkopen voor 59 euro", "Bij welke Europese leverancier kan ik het best bestellen?",

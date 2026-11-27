@@ -685,7 +685,7 @@ def controleer_lek(sets):
     meting = json.loads(METING.read_text(encoding="utf-8"))["taken"]
     # Ontbreekt de aparte testset, dan stopt de controle (anders zou hij stil worden overgeslagen).
     apart = json.loads(METING_APART.read_text(encoding="utf-8"))["taken"]
-    # B366: ook de aparte ARIA-testset; ontbreekt die, dan stopt de controle ook.
+    # B370: ook de aparte ARIA-testset; ontbreekt die, dan stopt de controle ook.
     aria = [{"id": q["id"], "opdracht": q["tekst"], "soort": "aria"} for q in json.loads(METING_ARIA_APART.read_text(encoding="utf-8"))["vragen"]]
     meting = meting + apart + aria
     opdrachten = {norm(t["opdracht"]) for t in meting}

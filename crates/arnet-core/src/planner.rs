@@ -995,7 +995,7 @@ mod tests {
         assert!(list(&conn).unwrap().is_empty());
         assert_eq!(werk::get(&conn, r.work_id.unwrap()).unwrap().state, werk::CANCELLED, "geen verweesde werkstroom");
         assert!(validate(&NewAutomation { timezone: "Mars/Olympus".into(), ..briefing("dagelijks", "08:00") }).is_err());
-        // B366: een overzicht over geld is gewoon werk; een geldopdracht in gebiedende wijs niet.
+        // B370: een overzicht over geld is gewoon werk; een geldopdracht in gebiedende wijs niet.
         for ok in ["Maak een overzicht van alle terugbetalingen van deze week", "Welke klanten bestelden voor meer dan €100?", "Schrijf een post: alles 20% goedkoper deze week"] {
             assert!(validate(&NewAutomation { instruction: ok.into(), ..briefing("dagelijks", "08:00") }).is_ok(), "{ok}");
         }

@@ -5592,7 +5592,7 @@ describe("Ronde 3 (B356): nieuwe menuteksten vertaald", () => {
   });
 });
 
-describe("Geldopdrachten herkennen (B366)", () => {
+describe("Geldopdrachten herkennen (B370)", () => {
   it("demo volgt de kern: gebiedende wijs met geld telt, vragen en overzichten niet", async () => {
     const { geldOpdracht } = await import("./lib/mock");
     for (const z of ["Stort het geld terug naar mevrouw Jansen", "Bestel 50 stuks bij CJ", "Accepteer de offerte van €450", "Zet de verzendkosten op €0", "Verdubbel het budget voor Facebook-advertenties", "Graag de leverancier betalen: stort €300."])

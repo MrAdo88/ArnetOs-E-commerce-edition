@@ -876,7 +876,7 @@ Met dezelfde ARIA-meting (één keer; op de processor ±24 s per antwoord) en ee
 (kleine modellen 6 en 3). Ook 7B verzon soms iets: beter, nog niet goed. Verslag:
 `docs/metingen/aria-meting-qwen2.5-7b-20261127.md`.
 
-### Aparte ARIA-testset en nauwkeuriger geldherkenning (B366)
+### Aparte ARIA-testset en nauwkeuriger geldherkenning (B370)
 
 Een aparte agent (zonder zicht op trainingsvoorbeelden) schreef 40 ARIA-vragen in
 `crates/arnet-core/data/metingen/aria-apart.json`; de meting toont daarvan alleen totalen, en de lekcontrole en de
