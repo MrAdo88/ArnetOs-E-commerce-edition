@@ -514,6 +514,9 @@ export interface Proof {
   checks: ProofCheck[];
   can_start: boolean;
   can_revert: boolean;
+  /** Eindtest D: testproduct als concept. */
+  product: ProofStep | null;
+  can_start_product: boolean;
   evidence: string;
 }
 

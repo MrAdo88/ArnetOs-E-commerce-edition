@@ -56,6 +56,9 @@ pub struct Proof {
     pub checks: Vec<Check>,
     /// Kan nu (opnieuw) een proef starten / terugzetten.
     pub can_start: bool,
+    /// Eindtest D: het testproduct als concept (laatste poging).
+    pub product: Option<Step>,
+    pub can_start_product: bool,
     pub can_revert: bool,
     /// Tekst om als bewijs te bewaren (alleen echte uitkomsten).
     pub evidence: String,
@@ -91,6 +94,8 @@ fn state(ok: bool, bad: bool) -> String {
 }
 
 pub fn status(conn: &Connection) -> Result<Proof, String> {
+    let product = product_step(conn)?;
+    let can_start_product = product.as_ref().is_none_or(|s| s.status != "wacht_op_goedkeuring" && s.status != "bezig");
     let up = step(conn, "proef:op:")?;
     // Het terugzetten hoort bij de laatste proef: zelfde sleutel-staart (variant:oud:nieuw).
     let back = match &up {
@@ -106,19 +111,51 @@ pub fn status(conn: &Connection) -> Result<Proof, String> {
         Check { code: "E".into(), label: "Uitgevoerd in Shopify".into(), state: state(up.as_ref().is_some_and(|s| s.status == "gedaan"), up.as_ref().is_some_and(|s| matches!(s.status.as_str(), "mislukt" | "afgewezen"))) },
         Check { code: "H".into(), label: "Teruggelezen: het nieuwe aantal staat echt in Shopify".into(), state: state(up.as_ref().is_some_and(done), up.as_ref().is_some_and(failed)) },
         Check { code: "T".into(), label: "Teruggezet naar het oude aantal (en gecontroleerd)".into(), state: state(back.as_ref().is_some_and(done), back.as_ref().is_some_and(failed)) },
+        Check {
+            code: "D".into(),
+            label: "Testproduct als concept aangemaakt en teruggelezen".into(),
+            state: state(product.as_ref().is_some_and(product_done), product.as_ref().is_some_and(|s| matches!(s.status.as_str(), "mislukt" | "onzeker" | "afgewezen") || (s.status == "gedaan" && !product_done(s)))),
+        },
     ];
     let finished = |s: &Option<Step>| s.as_ref().is_none_or(|s| s.status != "wacht_op_goedkeuring" && s.status != "bezig");
     let can_revert = up.as_ref().is_some_and(done) && back.as_ref().is_none_or(|b| matches!(b.status.as_str(), "mislukt" | "afgewezen"));
     // Opnieuw starten mag als de vorige proef klaar is: teruggezet, of niet gelukt (dan valt er niets terug te zetten).
     let can_start = finished(&up) && finished(&back) && (up.is_none() || back.as_ref().is_some_and(done) || up.as_ref().is_some_and(|s| !done(s)));
     let mut lines = Vec::new();
-    for (label, s) in [("Wijziging", &up), ("Terugzetten", &back)] {
+    for (label, s) in [("Wijziging", &up), ("Terugzetten", &back), ("Testproduct", &product)] {
         if let Some(s) = s {
             let outcome = s.result.clone().or_else(|| s.error.clone()).unwrap_or_else(|| s.status.replace('_', " "));
             lines.push(format!("{label} ({} UTC, actie #{}, {}): {} — {outcome}", s.created_at, s.action_id, if s.routine { "routine" } else { "met goedkeuring" }, s.title));
         }
     }
-    Ok(Proof { up, back, checks, can_start, can_revert, evidence: lines.join("\n") })
+    Ok(Proof { up, back, checks, can_start, can_revert, product, can_start_product, evidence: lines.join("\n") })
+}
+
+/// Titel van het testproduct (eindtest D); herkenbaar en "mag weg".
+pub const TEST_PRODUCT: &str = "ARNET-proef (mag weg)";
+
+fn product_done(s: &Step) -> bool {
+    s.status == "gedaan" && s.result.as_deref().is_some_and(|r| r.contains("aangemaakt en gecontroleerd"))
+}
+
+fn product_step(conn: &Connection) -> Result<Option<Step>, String> {
+    conn.query_row(
+        "SELECT a.id, a.approval_id, a.title, a.status, a.result, a.error, a.created_at, COALESCE(g.status, '')
+         FROM app_actions a LEFT JOIN approvals g ON g.id = a.approval_id WHERE a.app = ?1 AND a.kind = ?2 AND a.title = ?3 ORDER BY a.id DESC LIMIT 1",
+        params![shopify_schrijven::APP, shopify_schrijven::KIND, format!("Product als concept in Shopify: {TEST_PRODUCT}")],
+        |r| Ok(Step { action_id: r.get(0)?, approval_id: r.get(1)?, title: r.get(2)?, status: r.get(3)?, result: r.get(4)?, error: r.get(5)?, created_at: r.get(6)?, routine: false, approval: r.get(7)? }),
+    )
+    .optional()
+    .map_err(err)
+}
+
+/// Eindtest D: het testproduct als concept (niet zichtbaar voor klanten; wacht altijd op goedkeuring).
+/// Verwijderen doet ARNET nooit; dat doe je zelf in Shopify.
+pub fn start_product(conn: &Connection, paths: &Paths, settings: &Settings) -> Result<crate::apps::Action, String> {
+    if !status(conn)?.can_start_product {
+        return Err("Het testproduct staat al klaar: keur het goed of af bij Goedkeuringen".into());
+    }
+    shopify_schrijven::propose_product(conn, paths, settings, AGENT_ID, TEST_PRODUCT, "Testproduct van ARNET voor de eindtest. Staat als concept, niet zichtbaar voor klanten; je kunt het verwijderen.", "", &[], &["arnet-proef".to_string()])
 }
 
 #[allow(clippy::too_many_arguments)]
@@ -213,7 +250,7 @@ mod tests {
         // Goedgekeurd en uitgevoerd, maar niet teruggelezen: H is "nee", nooit "ja".
         finish(&conn, up.action.id, "gedaan", Some("Onzeker: kijk in Shopify"));
         let st = status(&conn).unwrap();
-        assert_eq!(st.checks.iter().map(|c| c.state.as_str()).collect::<Vec<_>>(), vec![JA, JA, NEE, NOG_NIET]);
+        assert_eq!(st.checks.iter().map(|c| c.state.as_str()).collect::<Vec<_>>(), vec![JA, JA, NEE, NOG_NIET, NOG_NIET]);
         assert!(!st.can_revert && st.can_start);
         // Echt gecontroleerd.
         finish(&conn, up.action.id, "gedaan", Some("Voorraad Testmok aangepast en gecontroleerd in Shopify (Magazijn): 7 → 8"));
@@ -228,8 +265,27 @@ mod tests {
         assert!(revert(&conn, &p, &s).is_err(), "niet dubbel terugzetten");
         finish(&conn, back.action.id, "gedaan", Some("Voorraad Testmok aangepast en gecontroleerd in Shopify (Magazijn): 8 → 7"));
         let st = status(&conn).unwrap();
-        assert!(st.checks.iter().all(|c| c.state == JA), "{:?}", st.checks);
+        assert!(st.checks.iter().filter(|c| c.code != "D").all(|c| c.state == JA), "{:?}", st.checks);
         assert!(st.can_start && !st.can_revert);
+    }
+
+    #[test]
+    fn testproduct_als_concept_alleen_gecontroleerd_is_ja() {
+        let (_d, p, conn) = setup();
+        assert!(start_product(&conn, &p, &Settings::default()).is_err(), "zonder winkel");
+        let s = shop(&conn);
+        let a = start_product(&conn, &p, &s).unwrap();
+        assert!(a.title.ends_with(TEST_PRODUCT));
+        assert_eq!(a.status, "wacht_op_goedkeuring", "altijd met goedkeuring");
+        assert!(start_product(&conn, &p, &s).is_err(), "niet twee keer tegelijk");
+        let d = |conn: &Connection| status(conn).unwrap().checks.into_iter().find(|c| c.code == "D").unwrap().state;
+        assert_eq!(d(&conn), NOG_NIET);
+        finish(&conn, a.id, "gedaan", Some("concept aangemaakt (teruglezen lukte niet: time-out; kijk in Shopify) in Shopify: ARNET-proef (mag weg)"));
+        assert_eq!(d(&conn), NEE, "niet teruggelezen is nooit ja");
+        let b = start_product(&conn, &p, &s).unwrap();
+        finish(&conn, b.id, "gedaan", Some("concept aangemaakt en gecontroleerd in Shopify: ARNET-proef (mag weg) (niet zichtbaar voor klanten)"));
+        assert_eq!(d(&conn), JA);
+        assert!(status(&conn).unwrap().evidence.contains("Testproduct"));
     }
 
     #[test]

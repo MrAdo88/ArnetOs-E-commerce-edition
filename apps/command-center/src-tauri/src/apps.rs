@@ -325,6 +325,13 @@ pub async fn proof_start(variant: String) -> Result<Proposed, String> {
     blocking(move || arnet_core::proef::start(&db::open(&p)?, &p, &arnet_core::store::load_settings(&p)?, &variant)).await
 }
 
+/// Eindtest D: testproduct als concept (wacht altijd op goedkeuring).
+#[tauri::command]
+pub async fn proof_product() -> Result<arnet_core::apps::Action, String> {
+    let p = paths()?;
+    blocking(move || arnet_core::proef::start_product(&db::open(&p)?, &p, &arnet_core::store::load_settings(&p)?)).await
+}
+
 #[tauri::command]
 pub async fn proof_revert() -> Result<Proposed, String> {
     let p = paths()?;

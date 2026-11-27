@@ -388,7 +388,13 @@ impl ShopifyWriter {
                 Err(e) => note = format!(" (prijs niet gezet: {e}; vul hem in Shopify in)"),
             }
         }
-        Ok(format!("concept aangemaakt in Shopify: {} (niet zichtbaar voor klanten){note}{link}", p["title"].as_str().unwrap_or("")))
+        // B353 (eindtest D/H): teruglezen of het product er echt als concept staat; alleen dan "gecontroleerd".
+        let check = match self.post(READ_STATUS, json!({ "id": id })) {
+            Ok(d) if d["product"]["status"].as_str() == Some("DRAFT") => " en gecontroleerd".to_string(),
+            Ok(d) => format!(" (bij teruglezen stond het niet als concept maar als {}; kijk in Shopify)", d["product"]["status"].as_str().unwrap_or("onbekend")),
+            Err(e) => format!(" (teruglezen lukte niet: {e}; kijk in Shopify)"),
+        };
+        Ok(format!("concept aangemaakt{check} in Shopify: {} (niet zichtbaar voor klanten){note}{link}", p["title"].as_str().unwrap_or("")))
     }
 }
 
@@ -602,10 +608,16 @@ mod tests {
     fn maakt_een_concept_en_zet_de_prijs() {
         let created = r#"{"data":{"productCreate":{"product":{"id":"gid://shopify/Product/7","legacyResourceId":"7","title":"Zomershirt","variants":{"nodes":[{"id":"gid://shopify/ProductVariant/70"}]}},"userErrors":[]}}}"#;
         let priced = r#"{"data":{"productVariantsBulkUpdate":{"userErrors":[]}}}"#;
-        let (base, seen) = server(vec![created.into(), priced.into()]);
+        let draft = r#"{"data":{"product":{"id":"gid://shopify/Product/7","status":"DRAFT"}}}"#;
+        let (base, seen) = server(vec![created.into(), priced.into(), draft.into()]);
         let w = ShopifyWriter { base: base.clone(), token: "t".into() };
         let out = w.perform(KIND, &json!({ "title": "Zomershirt", "description": "Katoen", "price": "19.95", "images": ["https://cdn.x.nl/s.jpg"], "tags": ["zomer"] })).unwrap();
-        assert!(out.contains("concept aangemaakt") && out.contains("niet zichtbaar voor klanten") && out.ends_with(&format!("{base}/admin/products/7")), "{out}");
+        assert!(out.contains("concept aangemaakt en gecontroleerd") && out.contains("niet zichtbaar voor klanten") && out.ends_with(&format!("{base}/admin/products/7")), "{out}");
+        // B353: teruggelezen staat het niet als concept: nooit "gecontroleerd".
+        let active = r#"{"data":{"product":{"id":"gid://shopify/Product/7","status":"ACTIVE"}}}"#;
+        let (base2, _) = server(vec![created.into(), priced.into(), active.into()]);
+        let out2 = ShopifyWriter { base: base2, token: "t".into() }.perform(KIND, &json!({ "title": "Zomershirt", "description": "", "price": "19.95", "images": [], "tags": [] })).unwrap();
+        assert!(!out2.contains("gecontroleerd") && out2.contains("niet als concept maar als ACTIVE"), "{out2}");
         let reqs = seen.lock().unwrap();
         let first = reqs[0].to_ascii_lowercase();
         assert!(first.contains("\"status\":\"draft\"") && first.contains("productcreate") && first.contains("x-shopify-access-token: t"), "{first}");
@@ -909,14 +921,14 @@ mod tests {
         assert_eq!(todo.len(), 1);
         assert!(apps::execute(&conn, &p, &todo[0], &make).unwrap());
         let st = crate::proef::status(&conn).unwrap();
-        assert_eq!(st.checks.iter().map(|c| c.state.as_str()).collect::<Vec<_>>(), vec!["ja", "ja", "ja", "nog niet"], "{:?}", st.up);
+        assert_eq!(st.checks.iter().map(|c| c.state.as_str()).collect::<Vec<_>>(), vec!["ja", "ja", "ja", "nog niet", "nog niet"], "{:?}", st.up);
         assert!(st.evidence.contains("3 → 4") && st.evidence.contains("gecontroleerd in Shopify"), "{}", st.evidence);
         let back = crate::proef::revert(&conn, &p, &s).unwrap();
         crate::approvals::decide(&conn, &p, back.action.approval_id, true, "gebruiker").unwrap();
         let todo = crate::approvals::to_execute(&conn).unwrap();
         assert!(apps::execute(&conn, &p, &todo[0], &make).unwrap());
         let st = crate::proef::status(&conn).unwrap();
-        assert!(st.checks.iter().all(|c| c.state == "ja"), "{:?} {:?}", st.checks, st.back);
+        assert!(st.checks.iter().filter(|c| c.code != "D").all(|c| c.state == "ja"), "{:?} {:?}", st.checks, st.back);
         let reqs = seen.lock().unwrap();
         assert_eq!(reqs.len(), 6);
         assert!(reqs[4].contains("changeFromQuantity") && reqs[4].contains(":4"), "terugzetten verwacht 4 als huidige stand: {}", reqs[4]);
