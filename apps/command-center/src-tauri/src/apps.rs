@@ -311,6 +311,26 @@ pub async fn woo_change(kind: String, item: String, value: String) -> Result<Pro
     .await
 }
 
+// --- Proefwijziging met de echte winkel (B342): +1, controleren, terugzetten ---
+
+#[tauri::command]
+pub async fn proof_status() -> Result<arnet_core::proef::Proof, String> {
+    let p = paths()?;
+    blocking(move || arnet_core::proef::status(&db::open(&p)?)).await
+}
+
+#[tauri::command]
+pub async fn proof_start(variant: String) -> Result<Proposed, String> {
+    let p = paths()?;
+    blocking(move || arnet_core::proef::start(&db::open(&p)?, &p, &arnet_core::store::load_settings(&p)?, &variant)).await
+}
+
+#[tauri::command]
+pub async fn proof_revert() -> Result<Proposed, String> {
+    let p = paths()?;
+    blocking(move || arnet_core::proef::revert(&db::open(&p)?, &p, &arnet_core::store::load_settings(&p)?)).await
+}
+
 // --- Gebeurtenis: lage voorraad zet het team in (B331) ---
 
 #[tauri::command]

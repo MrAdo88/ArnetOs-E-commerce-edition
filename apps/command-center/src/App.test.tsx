@@ -23,7 +23,7 @@ afterEach(() => {
 
 // Naar een pagina via het menu (B92): eerst de groep, dan de pagina in die groep. Instellingen
 // staat in de bovenbalk. Oude namen blijven werken: Home = Dashboard, Apps = Koppelingen.
-// Oude namen in tests → huidige paginanaam (B92, B335: gewone woorden).
+// Oude namen in tests → huidige paginanaam (B92, B342: gewone woorden).
 const RENAMED: Record<string, string> = {
   Home: "Overzicht",
   Dashboard: "Overzicht",
@@ -1699,7 +1699,7 @@ describe("Command Center", () => {
     fireEvent.click(rail.getByRole("tab", { name: /ARIA/ }));
     fireEvent.click(rail.getByRole("button", { name: "Modellen" }));
     expect(rail.getByRole("dialog", { name: "Modellen" }).textContent).toMatch(/gratis, geen kosten per vraag|kan geld kosten/);
-    // De linkerkolom en de tegels gaan naar echte pagina's (de zwevende balk is weg, B335).
+    // De linkerkolom en de tegels gaan naar echte pagina's (de zwevende balk is weg, B342).
     nav("Bestanden");
     expect(await screen.findByRole("heading", { level: 1, name: "Bestanden" })).toBeTruthy();
     expect(screen.getByText(/Nog geen bestanden/)).toBeTruthy();
@@ -3695,6 +3695,29 @@ describe("Command Center", () => {
     expect(bol.rights.map((r) => `${r.action}:${r.state}`)).toEqual(["lezen:onbekend", "prijs:onbekend", "voorraad:onbekend", "publiceren:nee"]);
   });
 
+  it("B342: proefwijziging: +1 klaarzetten, wacht op goedkeuring, demo noemt niets gecontroleerd", async () => {
+    const backend = createMockBackend("e-commerce");
+    await backend.saveSettings({ ...(await backend.getSettings()), shopify_shop: "testwinkel" });
+    await backend.shopifySyncNow();
+    render(<App backend={backend} />);
+    await screen.findByText("Systeemstatus");
+    nav("Webshop");
+    const box = within(await screen.findByRole("region", { name: "Proefwijziging" }));
+    expect((await box.findAllByText("C: nog niet")).length).toBe(1);
+    await waitFor(() => expect((box.getByRole("button", { name: "Proef starten (+1)" }) as HTMLButtonElement).disabled).toBe(false));
+    expect((box.getByRole("button", { name: "Terugzetten" }) as HTMLButtonElement).disabled).toBe(true);
+    fireEvent.click(box.getByRole("button", { name: "Proef starten (+1)" }));
+    expect(await box.findByText(/Keur het goed bij Goedkeuringen/)).toBeTruthy();
+    const wait = (await backend.listApprovals("wacht", 100)).find((a) => a.title.startsWith("Proefwijziging: voorraad"))!;
+    expect(wait.title).toMatch(/ → /);
+    await expect(backend.proofStart("x")).rejects.toMatch(/loopt al een proef/);
+    await backend.decideApproval(wait.id, true);
+    const p = await backend.proofStatus();
+    expect(p.checks.map((c) => c.state)).toEqual(["ja", "nog niet", "nog niet", "nog niet"]);
+    expect(p.can_revert).toBe(false);
+    await expect(backend.proofRevert()).rejects.toMatch(/geen uitgevoerde/);
+  });
+
   it("B331: vanzelf bij lage voorraad: standaard uit, aanzetten met daglimiet", async () => {
     const backend = createMockBackend("e-commerce");
     await backend.saveSettings({ ...(await backend.getSettings()), shopify_shop: "testwinkel" });
@@ -4542,7 +4565,7 @@ describe("Nieuwe schil en Home (B73)", () => {
     // Zelfde overzichtelijke dashboard (B92), met de wachtende goedkeuring bij Hulpjes (B332).
     expect(screen.getByRole("region", { name: "Mijn Taken" })).toBeTruthy();
     expect(within(mainMenu()).getByRole("button", { name: "Hulpjes, 1 wachtend" })).toBeTruthy();
-    // De Browser heeft ook in eenvoudige modus een zichtbare ingang (Gereedschap, B332/B335).
+    // De Browser heeft ook in eenvoudige modus een zichtbare ingang (Gereedschap, B332/B342).
     nav("Browser");
     expect(await screen.findByRole("region", { name: "Adresbalk" })).toBeTruthy();
     // Ook in de eenvoudige modus alles bereikbaar: via "⋯" bij Gereedschap naar Alle onderdelen (B332)
@@ -5177,7 +5200,7 @@ describe("Onder één dak (B332)", () => {
   });
 });
 
-describe("Rustig en in gewone woorden (B335)", () => {
+describe("Rustig en in gewone woorden (B342)", () => {
   it("menu in gewone woorden; geen zwevende knoppenbalk meer onderaan", async () => {
     render(<App backend={createMockBackend()} />);
     await screen.findByText("Systeemstatus");

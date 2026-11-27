@@ -2,7 +2,7 @@ import { useCallback, useEffect, useState } from "react";
 import { ChevronDown, RefreshCw, ShieldCheck } from "lucide-react";
 import { useApp } from "../App";
 import { errorText } from "../lib/api";
-import type { EventConfig, EventRun, ShopContext as ShopContextT, ShopRights as ShopRightsT, AmazonItem, AmazonStatus, RestockSuggestion, BolOffer, BolStatus, BusinessOverview, BusinessRule, ShopVariant, StockSyncConfig, StockSyncPlan, WooItem, WooStatus } from "../lib/types";
+import type { EventConfig, EventRun, Proof, ShopContext as ShopContextT, ShopRights as ShopRightsT, AmazonItem, AmazonStatus, RestockSuggestion, BolOffer, BolStatus, BusinessOverview, BusinessRule, ShopVariant, StockSyncConfig, StockSyncPlan, WooItem, WooStatus } from "../lib/types";
 import { formatDateTime, formatMoney } from "../lib/format";
 import { usePolled } from "../lib/hooks";
 import { readOrDash } from "../lib/rules";
@@ -119,6 +119,8 @@ export function Webshop() {
       <Restock />
 
       <EventCard />
+
+      <ProofCard />
 
       <ShopContextCard />
       <ShopRightsCard />
@@ -838,6 +840,92 @@ function StockSync() {
       )}
       {plan && plan.skipped.length > 0 && <p className="muted small">Overgeslagen: {plan.skipped.join("; ")}</p>}
       </details>
+    </section>
+  );
+}
+
+/** B342: proefwijziging met je echte winkel (eindtest C, E, H): voorraad +1, controleren, terugzetten. */
+function ProofCard() {
+  const { backend, navigate, onChange } = useApp();
+  const [proof, setProof] = useState<Proof | null>(null);
+  const [variants, setVariants] = useState<ShopVariant[]>([]);
+  const [variant, setVariant] = useState("");
+  const [note, setNote] = useState<{ ok: boolean; text: string } | null>(null);
+  const reload = useCallback(async () => {
+    const [p, v] = await Promise.all([backend.proofStatus(), backend.shopifyVariants()]);
+    setProof(p);
+    setVariants(v.filter((x) => x.inventory !== null && x.inventory_item_id));
+  }, [backend]);
+  useEffect(() => {
+    void reload().catch(() => setProof(null));
+    const t = setInterval(() => void reload().catch(() => undefined), 5000);
+    return () => clearInterval(t);
+  }, [reload]);
+  if (!proof) return null;
+  const act = async (f: () => Promise<{ waits_because: string | null }>, what: string) => {
+    setNote(null);
+    try {
+      const r = await f();
+      setNote({ ok: true, text: r.waits_because ? `${what} klaargezet. Keur het goed bij Goedkeuringen; daarna voert ARNET het uit en leest Shopify terug.` : `${what} gaat als routine door (binnen jouw regels).` });
+      onChange();
+      await reload();
+    } catch (e) {
+      setNote({ ok: false, text: errorText(e) });
+    }
+  };
+  const mark: Record<string, string> = { ja: "ok", nee: "off", "nog niet": "via" };
+  const chosen = variant || variants[0]?.id || "";
+  return (
+    <section className="card stack" role="region" aria-label="Proefwijziging">
+      <h2 className="section-title">Proefwijziging met je echte winkel</h2>
+      <p className="muted">
+        Laat zien dat ARNET echt iets in Shopify kan wijzigen én controleren. Kies een testproduct: de voorraad gaat 1 omhoog (na jouw goedkeuring),
+        ARNET leest in Shopify terug of het klopt, en daarna zet je hem met één klik terug. Er wordt niets verkocht of betaald.
+      </p>
+      <div className="row">
+        <select aria-label="Testproduct" value={chosen} onChange={(e) => setVariant(e.target.value)} disabled={!proof.can_start || variants.length === 0}>
+          {variants.map((v) => (
+            <option key={v.id} value={v.id}>
+              {v.title && v.title !== "Default Title" ? `${v.product_title} – ${v.title}` : v.product_title} ({v.inventory})
+            </option>
+          ))}
+        </select>
+        <button className="btn" disabled={!proof.can_start || !chosen} onClick={() => void act(() => backend.proofStart(chosen), "Proefwijziging (+1)")}>
+          Proef starten (+1)
+        </button>
+        <button className="btn ghost" disabled={!proof.can_revert} onClick={() => void act(() => backend.proofRevert(), "Terugzetten")}>
+          Terugzetten
+        </button>
+        {proof.up?.approval === "wacht" || proof.back?.approval === "wacht" ? (
+          <button className="link" onClick={() => navigate("approvals")}>
+            Naar Goedkeuringen
+          </button>
+        ) : null}
+      </div>
+      {variants.length === 0 && <p className="muted small">Nog geen producten met bekende voorraad; haal eerst de winkelgegevens op.</p>}
+      {note && (
+        <p className={note.ok ? "ok-text" : "error-text"} role="status">
+          {note.text}
+        </p>
+      )}
+      <ul className="cm-list" aria-label="Eindtest">
+        {proof.checks.map((c) => (
+          <li key={c.code} className="row">
+            <span className={`sw-st ${mark[c.state] ?? "off"}`}>
+              {c.code}: {c.state}
+            </span>
+            <span className="small">{c.label}</span>
+          </li>
+        ))}
+      </ul>
+      {proof.evidence && (
+        <details>
+          <summary>Bewijs (om te bewaren of door te sturen)</summary>
+          <pre className="small" style={{ whiteSpace: "pre-wrap" }}>
+            {proof.evidence}
+          </pre>
+        </details>
+      )}
     </section>
   );
 }

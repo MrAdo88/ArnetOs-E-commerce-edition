@@ -893,6 +893,35 @@ mod tests {
         assert!(propose_status(&conn, &p, &s, AGENT_ID, "HOES-1", false).unwrap_err().contains("al een concept"));
     }
 
+    /// B342: de proefwijziging met de echte uitvoercode tegen een nagebootste Shopify: +1 goedkeuren, uitvoeren en
+    /// teruglezen (C, E, H), daarna terugzetten (T), ook al staat lokaal nog het oude aantal.
+    #[test]
+    fn b342_proefwijziging_van_goedkeuren_tot_teruggezet() {
+        let (_d, p, conn) = setup();
+        let s = Settings { shopify_shop: "mijnwinkel".into(), ..Settings::default() };
+        seed_variant(&conn);
+        let up = crate::proef::start(&conn, &p, &s, "HOES-1").unwrap();
+        assert!(up.waits_because.is_some());
+        crate::approvals::decide(&conn, &p, up.action.approval_id, true, "gebruiker").unwrap();
+        let (base, seen) = server(vec![levels(&[("1", 3)]), OK_SET.into(), levels(&[("1", 4)]), levels(&[("1", 4)]), OK_SET.into(), levels(&[("1", 3)])]);
+        let make = |_: &str| -> Result<Box<dyn Performer>, String> { Ok(Box::new(ShopifyWriter { base: base.clone(), token: "t".into() })) };
+        let todo = crate::approvals::to_execute(&conn).unwrap();
+        assert_eq!(todo.len(), 1);
+        assert!(apps::execute(&conn, &p, &todo[0], &make).unwrap());
+        let st = crate::proef::status(&conn).unwrap();
+        assert_eq!(st.checks.iter().map(|c| c.state.as_str()).collect::<Vec<_>>(), vec!["ja", "ja", "ja", "nog niet"], "{:?}", st.up);
+        assert!(st.evidence.contains("3 → 4") && st.evidence.contains("gecontroleerd in Shopify"), "{}", st.evidence);
+        let back = crate::proef::revert(&conn, &p, &s).unwrap();
+        crate::approvals::decide(&conn, &p, back.action.approval_id, true, "gebruiker").unwrap();
+        let todo = crate::approvals::to_execute(&conn).unwrap();
+        assert!(apps::execute(&conn, &p, &todo[0], &make).unwrap());
+        let st = crate::proef::status(&conn).unwrap();
+        assert!(st.checks.iter().all(|c| c.state == "ja"), "{:?} {:?}", st.checks, st.back);
+        let reqs = seen.lock().unwrap();
+        assert_eq!(reqs.len(), 6);
+        assert!(reqs[4].contains("changeFromQuantity") && reqs[4].contains(":4"), "terugzetten verwacht 4 als huidige stand: {}", reqs[4]);
+    }
+
     #[test]
     fn routine_voorraad_gaat_zelf_door_gecontroleerd_en_maar_een_keer() {
         let (_d, p, conn) = setup();

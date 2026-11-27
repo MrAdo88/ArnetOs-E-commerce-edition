@@ -19,6 +19,7 @@ pub mod amazon;
 pub mod winkelrechten;
 pub mod bedrijfscontext;
 pub mod gebeurtenissen;
+pub mod proef;
 pub mod agentconfig;
 pub mod agents;
 pub mod ai;

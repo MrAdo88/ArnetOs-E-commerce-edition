@@ -303,6 +303,7 @@ import type {
   ShopRights,
   ShopContext,
   EventConfig,
+  Proof,
   EventRun,
   StockSyncConfig,
   RestockSuggestion,
@@ -811,6 +812,10 @@ export interface Backend {
   amazonSyncNow(): Promise<AmazonStatus>;
   amazonItems(): Promise<AmazonItem[]>;
   amazonChange(kind: "prijs" | "voorraad", sku: string, value: string): Promise<BusinessProposed>;
+  /** Proefwijziging met de echte winkel (B342): voorraad +1, controleren, terugzetten. */
+  proofStatus(): Promise<Proof>;
+  proofStart(variant: string): Promise<BusinessProposed>;
+  proofRevert(): Promise<BusinessProposed>;
   /** Gebeurtenis (B331): bij lage voorraad vanzelf het team inzetten. */
   eventConfig(): Promise<EventConfig>;
   eventConfigSet(enabled: boolean, maxPerDay: number): Promise<EventConfig>;
@@ -1495,6 +1500,9 @@ export const tauriBackend: Backend = {
   amazonItems: () => invoke("amazon_items"),
   amazonChange: (kind, sku, value) => invoke("amazon_change", { kind, sku, value }),
   shopContext: () => invoke("shop_context"),
+  proofStatus: () => invoke("proof_status"),
+  proofStart: (variant) => invoke("proof_start", { variant }),
+  proofRevert: () => invoke("proof_revert"),
   eventConfig: () => invoke("event_config"),
   eventConfigSet: (enabled, maxPerDay) => invoke("event_config_set", { enabled, maxPerDay }),
   eventRuns: () => invoke("event_runs"),
