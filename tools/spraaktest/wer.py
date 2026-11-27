@@ -117,6 +117,12 @@ def has_clear_speech(pcm: "array.array[int]") -> bool:
     return voiced >= 8 and longest >= 5
 
 
+def is_hallucination(text: str) -> bool:
+    """Kopie van `is_hallucination` (spraak.rs): leeg, een spookzin of een losse "you"."""
+    t = _norm_filter(clean_transcript(text))
+    return not t or t == "you" or any(h in t for h in HALLUCINATIONS)
+
+
 def new_rejects(text: str, pcm: "array.array[int]") -> bool:
     """Filter sinds B362: spookzinnen altijd weg; een kort "ja"/"oké" alleen als er geen duidelijke spraak was."""
     t = _norm_filter(clean_transcript(text))

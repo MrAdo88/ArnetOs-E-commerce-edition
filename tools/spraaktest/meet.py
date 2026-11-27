@@ -38,8 +38,8 @@ import wer as W  # noqa: E402
 WERK = HIER / "werk"
 RATE = 16_000
 STEMMEN = ["nl_NL-pim-medium", "nl_BE-nathalie-medium", "nl_NL-ronnie-medium"]  # om de beurt
-VARIANTEN = ["schoon", "witte-ruis", "gebrabbel", "muziek", "zacht", "hard", "telefoon"]
-ZONDER_SPRAAK = ["stilte", "zachte-ruis", "ruis", "gebrabbel-alleen", "muziek-alleen"]
+VARIANTEN = ["schoon", "witte-ruis", "gebrabbel", "muziek", "zacht", "hard", "telefoon", "tikken"]
+ZONDER_SPRAAK = ["stilte", "zachte-ruis", "ruis", "gebrabbel-alleen", "muziek-alleen", "tikken-alleen", "geroezemoes-alleen"]
 
 
 def zinnen() -> list[dict]:
@@ -116,6 +116,16 @@ def gebrabbel(schoon: dict[str, np.ndarray], eigen: str, n: int, rng: np.random.
     return out
 
 
+def tikken(n: int, rng: np.random.Generator, per_seconde: float = 3.0) -> np.ndarray:
+    """Korte klikken (toetsenbord, muis, tafel): 3–10 ms uitstervende ruis, op willekeurige momenten (B366)."""
+    out = np.zeros(n)
+    for _ in range(max(1, int(rng.poisson(per_seconde * n / RATE)))):
+        lengte = int(RATE * rng.uniform(0.003, 0.010))
+        start = int(rng.integers(0, max(1, n - lengte)))
+        out[start : start + lengte] += rng.normal(0, 1, lengte) * np.exp(-np.arange(lengte) / (lengte / 4)) * rng.uniform(0.3, 0.8)
+    return out
+
+
 def telefoon(x: np.ndarray) -> np.ndarray:
     p = subprocess.run(
         ["ffmpeg", "-v", "error", "-f", "f32le", "-ar", str(RATE), "-ac", "1", "-i", "-",
@@ -158,6 +168,9 @@ def maak(args) -> None:
             "hard": np.clip(x * 10 ** (18 / 20), -1, 1),  # oversturing: afgekapte toppen
             "telefoon": telefoon(x),
         }
+        # Fase 2 (B366): eigen toevalsreeks, zodat de oudere varianten precies gelijk blijven.
+        rng2 = np.random.default_rng(362 + int.from_bytes(id_.encode(), "big") % 1000)
+        v["tikken"] = x + tikken(n, rng2) * 0.5
         for naam, y in v.items():
             y = np.clip(y / max(1.0, float(np.max(np.abs(y)))), -1, 1) if naam not in ("zacht", "hard") else y
             schrijf(WERK / "audio" / naam / f"{id_}.wav", y)
@@ -173,7 +186,14 @@ def maak(args) -> None:
         }
         for naam, y in leeg.items():
             schrijf(WERK / "audio" / naam / f"leeg{i}.wav", y)
-    print(f"{len(schoon)} zinnen × {len(VARIANTEN)} varianten + {len(ZONDER_SPRAAK) * 4} opnames zonder spraak in {WERK / 'audio'}")
+    # Fase 2 (B366): klikken zonder spraak en ver geroezemoes (zacht, gedempt), 8 van elk.
+    rng3 = np.random.default_rng(362)
+    for i in range(8):
+        schrijf(WERK / "audio" / "tikken-alleen" / f"leeg{i}.wav", np.clip(tikken(n, rng3, 4.0) + rng3.normal(0, 10 ** (-60 / 20), n), -1, 1))
+        rumoer = gebrabbel(schoon, "", n, rng3) + gebrabbel(schoon, "", n, rng3)
+        rumoer = telefoon(rumoer / (np.max(np.abs(rumoer)) or 1))  # gedempt: geen heldere hoge tonen, zoals uit een andere kamer
+        schrijf(WERK / "audio" / "geroezemoes-alleen" / f"leeg{i}.wav", rumoer * 0.03)
+    print(f"{len(schoon)} zinnen × {len(VARIANTEN)} varianten + opnames zonder spraak in {WERK / 'audio'}")
 
 
 # ---------------------------------------------------------------------------------------------
@@ -210,6 +230,35 @@ class Whisper:
         return " ".join(s.text for s in segs)
 
 
+class WhisperCli:
+    """Het whisper-cli-programma zelf (zoals de app het meelevert, whisper.cpp v1.9.5), met de argumenten van
+    `transcribe_with`/`plan_args` in spraak.rs. Venster: "kort" = audio_ctx_for (B177), "2x" = twee keer de
+    opnameduur + marge, "vol" = geen -ac."""
+
+    def __init__(self, exe: str, modellen: Path, model: str, snel: bool, threads: int, venster: str):
+        self.exe, self.model = exe, str(modellen / WHISPER[model])
+        self.model_id, self.snel, self.threads, self.venster = model, snel, threads, venster
+
+    def __call__(self, pcm: np.ndarray) -> str:
+        import tempfile
+
+        secs = len(pcm) / RATE
+        args = ["-t", str(self.threads)]
+        if self.snel:
+            args += ["-bs", "1", "-bo", "1"]
+        if self.snel and self.model_id == "small" and self.venster != "vol":
+            ctx = audio_ctx_for(secs) if self.venster == "kort" else audio_ctx_for(2 * secs)
+            args += ["-ac", str(ctx)]
+        args.append("-ng")
+        with tempfile.TemporaryDirectory() as d:
+            wav = Path(d) / "opname.wav"
+            schrijf(wav, pcm)
+            base = Path(d) / "tekst"
+            subprocess.run([self.exe, "-m", self.model, "-f", str(wav), "-l", "nl", "-nt", "-np", "-sns", "-otxt", "-of", str(base), *args],
+                           capture_output=True, check=True)
+            return base.with_suffix(".txt").read_text(encoding="utf-8")
+
+
 class Parakeet:
     def __init__(self, modellen: Path, threads: int):
         import sherpa_onnx
@@ -226,15 +275,55 @@ class Parakeet:
         return s.result.text
 
 
+WHISPER_CLI = ""
+
+
 def motor(naam: str, modellen: Path, threads: int):
     if naam == "parakeet":
         return Parakeet(modellen, threads)
+    if naam.startswith("cli-"):  # "cli-small-snel[-vol|-2x]": het echte whisper-cli-programma
+        if not WHISPER_CLI:
+            raise SystemExit("Geef --whisper-cli PAD voor de cli-motoren")
+        _, model, modus, *rest = naam.split("-")
+        return WhisperCli(WHISPER_CLI, modellen, model, modus == "snel", threads, rest[0] if rest else "kort")
     model, modus, *rest = naam.split("-")  # "small-snel-vol" = snel, maar zonder venster op maat
     return Whisper(modellen, model, modus == "snel", threads, venster="vol" not in rest)
 
 
+class Vad:
+    """Silero VAD via sherpa-onnx, met dezelfde instellingen als de kern (spraak_sherpa.rs, VAD_ARGS)."""
+
+    def __init__(self, model: str, min_spraak: float):
+        import sherpa_onnx
+
+        cfg = sherpa_onnx.VadModelConfig()
+        cfg.silero_vad.model = model
+        cfg.silero_vad.threshold = 0.5
+        cfg.silero_vad.min_silence_duration = 0.5
+        cfg.silero_vad.min_speech_duration = min_spraak
+        cfg.sample_rate = RATE
+        self.cfg = cfg
+
+    def __call__(self, x: np.ndarray) -> list[np.ndarray]:
+        import sherpa_onnx
+
+        v = sherpa_onnx.VoiceActivityDetector(self.cfg, buffer_size_in_seconds=150)
+        w = self.cfg.silero_vad.window_size
+        for i in range(0, len(x) - w + 1, w):
+            v.accept_waveform(x[i : i + w])
+        v.flush()
+        out = []
+        while not v.empty():
+            out.append(np.array(v.front.samples, dtype=np.float32))
+            v.pop()
+        return out
+
+
 def herken(args) -> None:
+    global WHISPER_CLI
+    WHISPER_CLI = args.whisper_cli
     modellen = Path(args.modellen)
+    vad = Vad(args.vad, args.vad_min_spraak) if args.vad else None
     bestanden = sorted((WERK / "audio").glob("*/*.wav"))
     if args.varianten:
         bestanden = [b for b in bestanden if b.parent.name in args.varianten]
@@ -252,15 +341,26 @@ def herken(args) -> None:
                     continue
                 pcm16 = array.array("h", np.clip(np.round(lees(b) * 32767), -32768, 32767).astype(np.int16).tobytes())
                 prepared = W.prepare(pcm16)  # zoals de app: stilte weigeren, zacht luider maken
+                stukken = None
+                if prepared is not None and vad is not None:
+                    stukken = vad(np.array(prepared, dtype=np.float32) / 32768.0)
                 if prepared is None:
                     rec = {"variant": b.parent.name, "id": b.stem, "tekst": None, "geweigerd": "stilte", "ms": 0}
+                elif stukken is not None and len(stukken) == 0:
+                    rec = {"variant": b.parent.name, "id": b.stem, "tekst": None, "geweigerd": "vad", "ms": 0}
                 else:
                     x = np.array(prepared, dtype=np.float32) / 32768.0
+                    if stukken is not None and args.vad_modus == "stukken":
+                        # Zoals de kern: de spraakstukken achter elkaar (sherpa-onnx-vad), met 0,25 s stilte ervoor en erna.
+                        pad = np.zeros(RATE // 4, dtype=np.float32)
+                        x = np.concatenate([pad, *stukken, pad])
                     t0 = time.perf_counter()
                     tekst = m(x)
                     ms = round((time.perf_counter() - t0) * 1000)
                     rec = {"variant": b.parent.name, "id": b.stem, "tekst": tekst, "ms": ms,
-                           "oud_weg": W.old_rejects(tekst), "nieuw_weg": W.new_rejects(tekst, prepared),
+                           "oud_weg": W.old_rejects(tekst),
+                           # Zoals de kern: de eigen controle op korte woorden blijft, ook met spraakdetectie.
+                           "nieuw_weg": W.new_rejects(tekst, prepared),
                            "spraak": W.has_clear_speech(prepared)}
                 f.write(json.dumps(rec, ensure_ascii=False) + "\n")
                 f.flush()
@@ -274,8 +374,8 @@ def herken(args) -> None:
 
 def rapport(args) -> None:
     refs = {z["id"]: z for z in zinnen()}
-    motoren = sorted(p.stem for p in (WERK / "uitkomst").glob("*.jsonl"))
-    data = {m: [json.loads(l) for l in (WERK / "uitkomst" / f"{m}.jsonl").read_text().splitlines()] for m in motoren}
+    motoren = sorted(p.stem for p in (WERK / args.map).glob("*.jsonl"))
+    data = {m: [json.loads(l) for l in (WERK / args.map / f"{m}.jsonl").read_text().splitlines()] for m in motoren}
     pct = lambda v: "–" if v != v else f"{v * 100:.0f} %"  # noqa: E731
 
     def errs(rec, filt: str | None) -> tuple[int, int]:
@@ -309,7 +409,7 @@ def rapport(args) -> None:
             cel.append(pct(W.wer(rows)) if rows else "–")
         print(f"| {m} | " + " | ".join(cel) + " |")
 
-    print("\n### Korte antwoorden (9 zinnen × 7 varianten): weggegooid door het filter, oud → nieuw\n")
+    print("\n### Korte antwoorden (9 zinnen × alle varianten): weggegooid door het filter, oud → nieuw\n")
     print("| Motor | goed herkend | weggegooid oud | weggegooid nieuw | waarvan goed herkend: oud weg → nieuw weg |")
     print("|---|---|---|---|---|")
     for m in motoren:
@@ -328,7 +428,7 @@ def rapport(args) -> None:
             door_oud = sum(1 for r in rs if r["tekst"] is not None and not r["oud_weg"])
             door_nieuw = sum(1 for r in rs if r["tekst"] is not None and not r["nieuw_weg"])
             geweigerd = sum(1 for r in rs if r["tekst"] is None)
-            cel.append(f"{door_oud} → {door_nieuw} van {len(rs)}" + (f" ({geweigerd} stil)" if geweigerd else "") if rs else "–")
+            cel.append(f"{door_oud} → {door_nieuw} van {len(rs)}" + (f" ({geweigerd} geweigerd)" if geweigerd else "") if rs else "–")
         print(f"| {m} | " + " | ".join(cel) + " |")
     verzonnen = sorted({(m, r["tekst"].strip()) for m in motoren for r in data[m] if r["variant"] in ZONDER_SPRAAK and r["tekst"] and r["tekst"].strip()})
     if verzonnen:
@@ -343,11 +443,17 @@ def main() -> None:
     a = sub.add_parser("herken")
     a.add_argument("--modellen", required=True)
     a.add_argument("--motor", action="append", required=True,
-                   help="base-snel, small-snel, small-snel-vol, turbo-snel, turbo-nauwkeurig, small-nauwkeurig, parakeet")
+                   help="base-snel, small-snel, small-snel-vol, turbo-snel, turbo-nauwkeurig, small-nauwkeurig, parakeet, cli-small-snel, cli-small-snel-vol, cli-small-snel-2x")
     a.add_argument("--varianten", nargs="*")
     a.add_argument("--threads", type=int, default=4)
+    a.add_argument("--vad", default="", help="pad naar silero_vad.onnx: eerst spraakdetectie (fase 2)")
+    a.add_argument("--vad-modus", choices=["stukken", "poort"], default="stukken",
+                   help="stukken = alleen de spraakstukken naar de motor; poort = alleen weigeren als er geen spraak is")
+    a.add_argument("--vad-min-spraak", type=float, default=0.1)
+    a.add_argument("--whisper-cli", default="", help="pad naar whisper-cli (voor de motoren cli-…)")
     a.add_argument("--map", default="uitkomst", help="uitvoermap in werk/; 'tijd' = aparte tijdmeting op een rustige computer")
-    sub.add_parser("rapport")
+    a = sub.add_parser("rapport")
+    a.add_argument("--map", default="uitkomst")
     args = ap.parse_args()
     {"maak": maak, "herken": herken, "rapport": rapport}[args.stap](args)
 

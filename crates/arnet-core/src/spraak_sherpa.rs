@@ -28,6 +28,19 @@ const PARAKEET_URL: &str = "https://github.com/k2-fsa/sherpa-onnx/releases/downl
 pub const PARAKEET_SIZE: u64 = 487_211_443;
 pub const PARAKEET_SHA256: &str = "1495e91b59d7fc53ddca91f3431758ec99f8fa253fdb0e1e851be0f72b14b0f9";
 
+/// Silero VAD (spraakdetectie, B366): herkent waar in een opname echt gesproken wordt, zodat de
+/// motor geen tekst verzint bij stilte, tikken of ruis. MIT-licentie, 0,6 MB, na een klik of samen met
+/// Parakeet gedownload en met SHA-256 gecontroleerd.
+pub const VAD_ID: &str = "vad";
+pub const VAD_LABEL: &str = "Spraakdetectie Silero VAD (1 MB, lokaal)";
+const VAD_FILE: &str = "silero_vad.onnx";
+const VAD_URL: &str = "https://github.com/k2-fsa/sherpa-onnx/releases/download/asr-models/silero_vad.onnx";
+pub const VAD_SIZE: u64 = 643_854;
+pub const VAD_SHA256: &str = "9e2449e1087496d8d4caba907f23e0bd3f78d91fa552479bb9c23ac09cbb1fd6";
+/// Instellingen voor sherpa-onnx-vad (zelfde als de meting in tools/spraaktest/meet.py): een stuk spraak
+/// telt vanaf 0,1 s (een kort "ja"), en pas na 0,5 s stilte begint een nieuw stuk.
+pub const VAD_ARGS: [&str; 3] = ["--silero-vad-threshold=0.5", "--silero-vad-min-silence-duration=0.5", "--silero-vad-min-speech-duration=0.1"];
+
 const SUPERTONIC_DIR: &str = "sherpa-onnx-supertonic-3-tts-int8-2026-05-11";
 const SUPERTONIC_FILE: &str = "sherpa-onnx-supertonic-3-tts-int8-2026-05-11.tar.bz2";
 const SUPERTONIC_URL: &str = "https://github.com/k2-fsa/sherpa-onnx/releases/download/tts-models/sherpa-onnx-supertonic-3-tts-int8-2026-05-11.tar.bz2";
@@ -135,6 +148,168 @@ pub fn offline_tts_exe(paths: &Paths) -> PathBuf {
     sherpa_bin_dir(paths).join(format!("sherpa-onnx-offline-tts{}", std::env::consts::EXE_SUFFIX))
 }
 
+pub fn vad_exe(paths: &Paths) -> PathBuf {
+    sherpa_bin_dir(paths).join(format!("sherpa-onnx-vad{}", std::env::consts::EXE_SUFFIX))
+}
+
+pub fn vad_model(paths: &Paths) -> PathBuf {
+    models_root(paths).join(VAD_FILE)
+}
+
+/// Spraakdetectie kan: het programma (zit in het Sherpa-ONNX-pakket) en het volledige model.
+pub fn vad_installed(paths: &Paths) -> bool {
+    vad_exe(paths).is_file() && std::fs::metadata(vad_model(paths)).is_ok_and(|m| m.len() == VAD_SIZE)
+}
+
+/// Het tijdelijke bestand dat `subtitles::download_checked` tijdens het downloaden schrijft.
+fn part_file(work: &Path, file: &str) -> PathBuf {
+    work.join(file).with_extension("bin.part")
+}
+
+/// Status van de spraakdetectie; `size` = wat er nog gedownload moet worden (model, plus Sherpa-ONNX als
+/// dat er nog niet is).
+pub fn vad_status(paths: &Paths) -> subtitles::ModelStatus {
+    let part = part_file(&paths.data_dir.join("sherpa-download").join("vad"), VAD_FILE);
+    let engine = if engine_installed(paths) { 0 } else { sherpa_build().map_or(0, |b| b.size) };
+    subtitles::ModelStatus {
+        id: VAD_ID.into(),
+        label: VAD_LABEL.into(),
+        size: VAD_SIZE + engine,
+        installed: vad_installed(paths),
+        downloading: std::fs::metadata(part).ok().map(|f| f.len()),
+    }
+}
+
+/// Silero VAD installeren (installeert zo nodig eerst Sherpa-ONNX).
+pub fn install_vad(paths: &Paths) -> Result<(), String> {
+    install_engine(paths)?;
+    if !vad_exe(paths).is_file() {
+        return Err("Het Sherpa-ONNX-pakket op deze computer heeft geen spraakdetectie (sherpa-onnx-vad)".into());
+    }
+    if vad_installed(paths) {
+        return Ok(());
+    }
+    let work = paths.data_dir.join("sherpa-download").join("vad");
+    if part_file(&work, VAD_FILE).exists() {
+        return Err("De spraakdetectie wordt al gedownload".into());
+    }
+    append_log(paths, "gebruiker", "Spraakdetectie Silero VAD downloaden", &format!("{VAD_FILE} ({} kB, MIT)", VAD_SIZE / 1000))?;
+    let _ = std::fs::remove_dir_all(&work);
+    let file = work.join(VAD_FILE);
+    subtitles::download_checked(VAD_URL, &file, VAD_SIZE, VAD_SHA256)?;
+    std::fs::create_dir_all(models_root(paths)).map_err(|e| e.to_string())?;
+    std::fs::rename(&file, vad_model(paths)).map_err(|e| e.to_string())?;
+    let _ = std::fs::remove_dir_all(&work);
+    append_log(paths, "gebruiker", "Spraakdetectie Silero VAD geïnstalleerd", "controlesom klopt (MIT)")
+}
+
+/// Uitkomst van de spraakdetectie.
+#[derive(Debug, PartialEq)]
+pub enum Vad {
+    /// Geen spraak gevonden: niet naar een motor sturen.
+    NoSpeech,
+    /// Alleen de spraakstukken, achter elkaar (16 kHz mono WAV).
+    Speech(Vec<u8>),
+}
+
+/// Spraakdetectie op een (voorbereide) 16 kHz-opname met sherpa-onnx-vad. `Err` = het programma werkte
+/// niet; de kern valt dan terug op de eigen controle (`has_clear_speech`).
+pub fn detect_speech(paths: &Paths, wav: &[u8]) -> Result<Vad, String> {
+    if !vad_installed(paths) {
+        return Err("Spraakdetectie is niet geïnstalleerd".into());
+    }
+    let work = tempfile::tempdir().map_err(|e| e.to_string())?;
+    let input = work.path().join("opname.wav");
+    let output = work.path().join("spraak.wav");
+    // 0,5 s stilte erachter: zo sluit de detectie ook een woord vlak voor het loslaten netjes af.
+    let mut padded = wav_samples_16k(wav)?;
+    padded.extend(std::iter::repeat_n(0i16, 8_000));
+    std::fs::write(&input, wav_16k(&padded)).map_err(|e| e.to_string())?;
+    let mut cmd = crate::proces::stil(vad_exe(paths));
+    configure_lib_env(&mut cmd, paths);
+    cmd.arg(format!("--silero-vad-model={}", vad_model(paths).display())).args(VAD_ARGS).arg(&input).arg(&output);
+    let out = crate::proces::output_binnen(&mut cmd, std::time::Duration::from_secs(15)).map_err(|e| format!("Spraakdetectie: {e}"))?;
+    let log = String::from_utf8_lossy(&out.stderr);
+    if !out.status.success() {
+        return Err(format!("Spraakdetectie gaf een fout: {}", log.lines().last().unwrap_or("onbekend").trim()));
+    }
+    vad_outcome(std::fs::read(&output).ok().as_deref(), &log)
+}
+
+/// Uitvoer van sherpa-onnx-vad beoordelen. Volgens de bron (sherpa-onnx v2.0.3, `sherpa-onnx-vad.cc`) schrijft
+/// het programma altijd een WAV met alleen de spraakstukken, meldt het elk stuk als "start -- eind" en sluit
+/// het af met "Saved to …". "Geen spraak" alleen als dat allemaal klopt en er geen stuk is; een ontbrekend
+/// of onverwacht bestand is een fout (de kern valt dan terug op de eigen controle, B362).
+pub fn vad_outcome(output: Option<&[u8]>, log: &str) -> Result<Vad, String> {
+    let bytes = output.ok_or("Spraakdetectie schreef geen uitvoer")?;
+    let samples = wav_samples_16k(bytes)?;
+    if !log.lines().any(|l| l.trim_start().starts_with("Saved to")) {
+        return Err("Spraakdetectie meldde niet dat ze klaar was".into());
+    }
+    let pieces = log.lines().filter(|l| l.split(" -- ").count() == 2 && l.split(" -- ").all(|x| x.trim().parse::<f64>().is_ok())).count();
+    if samples.is_empty() && pieces > 0 {
+        return Err("Spraakdetectie meldde spraak maar schreef geen geluid".into());
+    }
+    // Geen stuk, of minder dan 0,1 s spraak: niets gezegd.
+    if samples.len() < 1_600 {
+        return Ok(Vad::NoSpeech);
+    }
+    // 0,25 s stilte ervoor en erna: de motoren verstaan een woord slechter als het precies op de rand begint.
+    let pad = vec![0i16; 4_000];
+    Ok(Vad::Speech(wav_16k(&[pad.as_slice(), &samples, &pad].concat())))
+}
+
+/// Samples uit een 16 kHz mono WAV (16-bit PCM of 32-bit float), met een eerlijke fout bij iets anders.
+pub fn wav_samples_16k(bytes: &[u8]) -> Result<Vec<i16>, String> {
+    if bytes.len() < 12 || &bytes[0..4] != b"RIFF" || &bytes[8..12] != b"WAVE" {
+        return Err("Spraakdetectie gaf geen geldig geluidsbestand".into());
+    }
+    let (mut pos, mut fmt) = (12usize, None);
+    while pos + 8 <= bytes.len() {
+        let id = &bytes[pos..pos + 4];
+        let len = u32::from_le_bytes([bytes[pos + 4], bytes[pos + 5], bytes[pos + 6], bytes[pos + 7]]) as usize;
+        let body = &bytes[pos + 8..(pos + 8 + len).min(bytes.len())];
+        if id == b"fmt " && body.len() >= 16 {
+            let u16_at = |i: usize| u16::from_le_bytes([body[i], body[i + 1]]);
+            let rate = u32::from_le_bytes([body[4], body[5], body[6], body[7]]);
+            fmt = Some((u16_at(0), u16_at(2), rate, u16_at(14)));
+        } else if id == b"data" {
+            return match fmt {
+                Some((1, 1, 16_000, 16)) => Ok(body.chunks_exact(2).map(|c| i16::from_le_bytes([c[0], c[1]])).collect()),
+                Some((3, 1, 16_000, 32)) => Ok(body
+                    .chunks_exact(4)
+                    .map(|c| (f32::from_le_bytes([c[0], c[1], c[2], c[3]]).clamp(-1.0, 1.0) * 32767.0).round() as i16)
+                    .collect()),
+                _ => Err("Spraakdetectie gaf een onverwacht geluidsformaat".into()),
+            };
+        }
+        pos += 8 + len + (len & 1);
+    }
+    Err("Spraakdetectie gaf geen geluid terug".into())
+}
+
+/// 16 kHz mono 16-bit WAV van samples.
+pub fn wav_16k(samples: &[i16]) -> Vec<u8> {
+    let data = samples.len() * 2;
+    let mut v = Vec::with_capacity(44 + data);
+    v.extend_from_slice(b"RIFF");
+    v.extend_from_slice(&(36 + data as u32).to_le_bytes());
+    v.extend_from_slice(b"WAVEfmt ");
+    v.extend_from_slice(&16u32.to_le_bytes());
+    v.extend_from_slice(&1u16.to_le_bytes());
+    v.extend_from_slice(&1u16.to_le_bytes());
+    v.extend_from_slice(&16_000u32.to_le_bytes());
+    v.extend_from_slice(&32_000u32.to_le_bytes());
+    v.extend_from_slice(&2u16.to_le_bytes());
+    v.extend_from_slice(&16u16.to_le_bytes());
+    v.extend_from_slice(b"data");
+    v.extend_from_slice(&(data as u32).to_le_bytes());
+    for s in samples {
+        v.extend_from_slice(&s.to_le_bytes());
+    }
+    v
+}
+
 pub fn models_root(paths: &Paths) -> PathBuf {
     paths.data_dir.join("sherpa-modellen")
 }
@@ -183,7 +358,7 @@ pub fn supertonic_installed(paths: &Paths) -> bool {
 }
 
 pub fn parakeet_status(paths: &Paths) -> subtitles::ModelStatus {
-    let part = paths.data_dir.join("sherpa-download").join(format!("{PARAKEET_FILE}.part"));
+    let part = part_file(&paths.data_dir.join("sherpa-download").join("parakeet"), PARAKEET_FILE);
     subtitles::ModelStatus {
         id: PARAKEET_ID.into(),
         label: PARAKEET_LABEL.into(),
@@ -282,6 +457,9 @@ pub fn install_engine(paths: &Paths) -> Result<(), String> {
     let b = sherpa_build().ok_or("Sherpa-ONNX is op dit systeem niet beschikbaar")?;
     append_log(paths, "gebruiker", "Spraakmotor Sherpa-ONNX downloaden", &format!("{} ({} MB)", b.file, b.size / 1_000_000))?;
     let work = paths.data_dir.join("sherpa-download").join("engine");
+    if part_file(&work, b.file).exists() {
+        return Err("Sherpa-ONNX wordt al gedownload".into());
+    }
     let _ = std::fs::remove_dir_all(&work);
     let archive = work.join(b.file);
     subtitles::download_checked(&format!("{SHERPA_RELEASE_URL}/{}", b.file), &archive, b.size, b.sha256)?;
@@ -303,11 +481,18 @@ pub fn install_engine(paths: &Paths) -> Result<(), String> {
 /// NVIDIA Parakeet TDT 0.6B v3 installeren (installeert zo nodig eerst Sherpa-ONNX).
 pub fn install_parakeet(paths: &Paths) -> Result<(), String> {
     install_engine(paths)?;
+    // Spraakdetectie (0,6 MB) gaat mee met Parakeet (B366); lukt dat niet, dan werkt Parakeet gewoon zonder.
+    if let Err(e) = install_vad(paths) {
+        append_log(paths, "gebruiker", "Spraakdetectie Silero VAD niet geïnstalleerd", &e)?;
+    }
     if parakeet_files_present(paths) {
         return Ok(());
     }
-    append_log(paths, "gebruiker", "Spraakmodel Parakeet TDT v3 downloaden", &format!("{PARAKEET_FILE} ({} MB, CC-BY-4.0)", PARAKEET_SIZE / 1_000_000))?;
     let work = paths.data_dir.join("sherpa-download").join("parakeet");
+    if part_file(&work, PARAKEET_FILE).exists() {
+        return Err("Parakeet TDT v3 wordt al gedownload".into());
+    }
+    append_log(paths, "gebruiker", "Spraakmodel Parakeet TDT v3 downloaden", &format!("{PARAKEET_FILE} ({} MB, CC-BY-4.0)", PARAKEET_SIZE / 1_000_000))?;
     let _ = std::fs::remove_dir_all(&work);
     let archive = work.join(PARAKEET_FILE);
     subtitles::download_checked(PARAKEET_URL, &archive, PARAKEET_SIZE, PARAKEET_SHA256)?;
@@ -421,11 +606,9 @@ pub fn transcribe_parakeet(paths: &Paths, wav: &[u8], lang: &str) -> Result<Stri
         &format!("--tokens={}", dir.join("tokens.txt").display()),
         &format!("--num-threads={threads}"),
     ])
-    .arg(&input)
-    .stdin(Stdio::null())
-    .stdout(Stdio::piped())
-    .stderr(Stdio::piped());
-    let out = cmd.output().map_err(|e| format!("Parakeet kon niet starten: {e}"))?;
+    .arg(&input);
+    // Tijdgrens: een vastgelopen Parakeet mag ARIA niet eeuwig laten wachten (2 minuten opname ≈ ruim binnen 2 min).
+    let out = crate::proces::output_binnen(&mut cmd, std::time::Duration::from_secs(120)).map_err(|e| format!("Parakeet: {e}"))?;
     if !out.status.success() {
         let err = String::from_utf8_lossy(&out.stderr);
         return Err(format!("Parakeet gaf een fout: {}", err.lines().last().unwrap_or("onbekend").trim()));
@@ -569,5 +752,182 @@ mod tests {
         assert_eq!(tr.engine, "sherpa-parakeet");
         let lower = tr.text.to_lowercase();
         assert!(lower.contains("verkoop") && lower.contains("week"), "{}", tr.text);
+    }
+
+    /// Nagebootste Sherpa-ONNX (B366). `sherpa-onnx-vad` gedraagt zich zoals de echte (bron v2.0.3): "stil" =
+    /// lege WAV + "Saved to"; "spraak" = een stuk + "Saved to"; "geen-bestand" = klaar zonder uitvoer;
+    /// "zonder-melding" = lege WAV zonder "Saved to"; "kapot" = fout. `sherpa-onnx-offline` (Parakeet)
+    /// antwoordt met `motor`, of met de grootte van wat hij kreeg.
+    #[cfg(unix)]
+    fn fake_sherpa(vad: &str, with_model: bool, motor: Option<&str>) -> (tempfile::TempDir, Paths) {
+        use std::os::unix::fs::PermissionsExt;
+        let d = tempfile::tempdir().unwrap();
+        let p = Paths { config_dir: d.path().join("c"), data_dir: d.path().join("d") };
+        let bin = sherpa_bin_dir(&p);
+        std::fs::create_dir_all(&bin).unwrap();
+        let script = |name: &str, body: &str| {
+            let f = bin.join(name);
+            std::fs::write(&f, format!("#!/bin/sh\n{body}\n")).unwrap();
+            std::fs::set_permissions(&f, std::fs::Permissions::from_mode(0o755)).unwrap();
+        };
+        // Een halve seconde "spraak", en een lege WAV, als uitvoer van de spraakdetectie.
+        let bron = d.path().join("spraak-bron.wav");
+        std::fs::write(&bron, wav_16k(&vec![3_000i16; 8_000])).unwrap();
+        let leeg = d.path().join("leeg.wav");
+        std::fs::write(&leeg, wav_16k(&[])).unwrap();
+        let marker = d.path().join("motor-gestart");
+        let out = "for a; do out=$a; done";
+        let vad_body = match vad {
+            "stil" => format!("{out}; cp '{}' \"$out\"; echo \"Saved to $out\" >&2", leeg.display()),
+            "spraak" => format!("{out}; cp '{}' \"$out\"; echo '0.500 -- 1.000' >&2; echo \"Saved to $out\" >&2", bron.display()),
+            "geen-bestand" => "exit 0".to_string(),
+            "zonder-melding" => format!("{out}; cp '{}' \"$out\"", leeg.display()),
+            _ => "echo 'kapot model' >&2; exit 1".to_string(),
+        };
+        script("sherpa-onnx-vad", &vad_body);
+        let answer = match motor {
+            Some(t) => format!("echo '{{\"text\": \"{t}\"}}'"),
+            None => "for a; do f=$a; done; n=$(wc -c < \"$f\" | tr -d ' '); echo \"{\\\"text\\\": \\\"grootte $n\\\"}\"".to_string(),
+        };
+        script("sherpa-onnx-offline", &format!("touch '{}'; {answer}", marker.display()));
+        script("sherpa-onnx-offline-tts", "exit 0");
+        let dir = parakeet_dir(&p);
+        std::fs::create_dir_all(&dir).unwrap();
+        for f in ["encoder.int8.onnx", "decoder.int8.onnx", "joiner.int8.onnx", "tokens.txt"] {
+            std::fs::write(dir.join(f), "x").unwrap();
+        }
+        if with_model {
+            std::fs::write(vad_model(&p), vec![0u8; VAD_SIZE as usize]).unwrap();
+        }
+        (d, p)
+    }
+
+    /// Twee seconden luide toon: komt door de eigen stiltecontrole.
+    #[cfg(unix)]
+    fn loud_recording() -> Vec<u8> {
+        wav_16k(&(0..32_000).map(|i| ((i as f32 / 16_000.0 * 220.0 * std::f32::consts::TAU).sin() * 12_000.0) as i16).collect::<Vec<_>>())
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn spraakdetectie_zonder_spraak_roept_geen_motor_aan() {
+        let (d, p) = fake_sherpa("stil", true, None);
+        assert!(vad_installed(&p));
+        let s = crate::store::Settings::default();
+        let err = crate::spraak::transcribe_auto(&p, &s, &loud_recording(), "nl").unwrap_err();
+        assert!(err.contains("niets verstaan"), "{err}");
+        assert!(!d.path().join("motor-gestart").exists(), "de motor mag niet starten zonder spraak");
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn spraakdetectie_met_spraak_start_de_motor() {
+        let (_d, p) = fake_sherpa("spraak", true, None);
+        let s = crate::store::Settings::default();
+        let tr = crate::spraak::transcribe_auto(&p, &s, &loud_recording(), "nl").unwrap();
+        assert_eq!(tr.vad, "silero");
+        if crate::spraak::VAD_SEND_PIECES {
+            // 0,5 s spraak + 2 × 0,25 s stilte = 1 s = 32 000 bytes + 44 bytes kop.
+            assert_eq!(tr.text, "grootte 32044");
+        } else {
+            // Gemeten beter: de hele opname (2 s) gaat naar de motor; de detectie is alleen de poort.
+            assert_eq!(tr.text, "grootte 64044");
+        }
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn spraakstukken_krijgen_een_rand_van_stilte() {
+        let (_d, p) = fake_sherpa("spraak", true, None);
+        let crate::spraak_sherpa::Vad::Speech(only) = detect_speech(&p, &loud_recording()).unwrap() else { panic!("spraak verwacht") };
+        assert_eq!(only.len(), 32_044);
+        let samples = wav_samples_16k(&only).unwrap();
+        assert!(samples[..4_000].iter().all(|&s| s == 0) && samples[12_000..].iter().all(|&s| s == 0));
+        assert!(samples[4_000..12_000].iter().all(|&s| s == 3_000));
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn zonder_model_of_bij_twijfel_de_hele_opname_en_eerlijk_gemeld() {
+        let s = crate::store::Settings::default();
+        let (_d, p) = fake_sherpa("spraak", false, None);
+        assert!(!vad_installed(&p));
+        let tr = crate::spraak::transcribe_auto(&p, &s, &loud_recording(), "nl").unwrap();
+        assert_eq!((tr.vad.as_str(), tr.text.as_str()), ("", "grootte 64044"));
+        // Fout, klaar zonder bestand, of een lege WAV zonder "Saved to": nooit "geen spraak", maar terugval.
+        for (mode, why) in [("kapot", "kapot model"), ("geen-bestand", "geen uitvoer"), ("zonder-melding", "niet dat ze klaar was")] {
+            let (_d, p) = fake_sherpa(mode, true, None);
+            let tr = crate::spraak::transcribe_auto(&p, &s, &loud_recording(), "nl").unwrap();
+            assert!(tr.vad.starts_with("mislukt: ") && tr.vad.contains(why), "{mode}: {}", tr.vad);
+            assert_eq!(tr.text, "grootte 64044", "{mode}");
+        }
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn kort_opvulwoord_bij_gelijkmatige_ruis_blijft_weg_ook_met_spraakdetectie() {
+        // De detectie zegt "spraak" (bijv. achtergrondgepraat), de motor zegt "Ja.", maar de opname is gelijkmatige
+        // ruis: de eigen controle (B362) houdt het tegen.
+        let (_d, p) = fake_sherpa("spraak", true, Some("Ja."));
+        let mut seed: u32 = 366;
+        let hum: Vec<i16> = (0..32_000)
+            .map(|_| {
+                seed = seed.wrapping_mul(1_664_525).wrapping_add(1_013_904_223);
+                ((seed >> 16) as i32 - 32_768).clamp(-3_000, 3_000) as i16
+            })
+            .collect();
+        let s = crate::store::Settings::default();
+        let err = crate::spraak::transcribe_auto(&p, &s, &wav_16k(&hum), "nl").unwrap_err();
+        assert!(err.contains("niets verstaan"), "{err}");
+        // Met echte spraak (een duidelijk luider stuk) komt hetzelfde "Ja." wel door.
+        let mut spoken = vec![50i16; 32_000];
+        for (i, x) in spoken.iter_mut().enumerate().skip(12_000).take(4_000) {
+            *x = ((i as f32 / 16_000.0 * 150.0 * std::f32::consts::TAU).sin() * 9_000.0) as i16;
+        }
+        assert_eq!(crate::spraak::transcribe_auto(&p, &s, &wav_16k(&spoken), "nl").unwrap().text, "Ja.");
+    }
+
+    #[test]
+    fn uitvoer_van_de_detectie_wordt_streng_beoordeeld() {
+        let leeg = wav_16k(&[]);
+        assert_eq!(vad_outcome(Some(&leeg), "Saved to x.wav").unwrap(), Vad::NoSpeech);
+        assert!(vad_outcome(None, "Saved to x.wav").is_err());
+        assert!(vad_outcome(Some(&leeg), "").is_err());
+        assert!(vad_outcome(Some(&leeg), "0.100 -- 0.900\nSaved to x.wav").is_err());
+        assert!(vad_outcome(Some(b"rommel"), "Saved to x.wav").is_err());
+        let kort = wav_16k(&[100; 800]);
+        assert_eq!(vad_outcome(Some(&kort), "0.1 -- 0.15\nSaved to x.wav").unwrap(), Vad::NoSpeech);
+        let echt = wav_16k(&[100; 8_000]);
+        assert!(matches!(vad_outcome(Some(&echt), "0.000 -- 0.500\nSaved to x.wav").unwrap(), Vad::Speech(_)));
+    }
+
+    #[test]
+    fn deelbestand_heet_zoals_bij_het_downloaden() {
+        let d = tempfile::tempdir().unwrap();
+        assert_eq!(part_file(d.path(), VAD_FILE), d.path().join("silero_vad.bin.part"));
+        let p = Paths { config_dir: d.path().join("c"), data_dir: d.path().join("d") };
+        // Sherpa-ONNX nog niet geïnstalleerd: de grootte telt het pakket mee (waar het bestaat).
+        assert_eq!(vad_status(&p).size, VAD_SIZE + sherpa_build().map_or(0, |b| b.size));
+    }
+
+    #[test]
+    fn wav_van_de_spraakdetectie_wordt_gelezen_of_eerlijk_geweigerd() {
+        let w = wav_16k(&[1, -2, 3]);
+        assert_eq!(wav_samples_16k(&w).unwrap(), vec![1, -2, 3]);
+        // 32-bit float (zoals sommige versies schrijven) wordt omgezet.
+        let mut f = w[..44].to_vec();
+        f[20] = 3;
+        f[34] = 32;
+        f[40..44].copy_from_slice(&8u32.to_le_bytes());
+        f.extend_from_slice(&0.5f32.to_le_bytes());
+        f.extend_from_slice(&(-1.0f32).to_le_bytes());
+        assert_eq!(wav_samples_16k(&f).unwrap(), vec![16_384, -32_767]);
+        // 8 kHz: onverwacht formaat, geen stille aanname.
+        let mut slow = w.clone();
+        slow[24..28].copy_from_slice(&8_000u32.to_le_bytes());
+        assert!(wav_samples_16k(&slow).unwrap_err().contains("onverwacht"));
+        assert!(wav_samples_16k(b"geen wav").is_err());
+        assert_eq!(VAD_SHA256.len(), 64);
+        assert!(VAD_ARGS.iter().any(|a| a.starts_with("--silero-vad-min-speech-duration=")));
     }
 }
