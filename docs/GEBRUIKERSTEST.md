@@ -53,8 +53,8 @@ Datum: 26-11-2026 · Versie: `main` 86de6ffb (na 0.24.45) · Er is niets aan de 
 - **Browser:** drie soorten browser plus "AI HUB" plus "Agent bij deze pagina": te veel keuzes.
 - **Creative Studio / Video / Voice Studio:** veel technische modelnamen en downloadgroottes; "Engels werkt het best" past niet.
 - **Instellingen:** "Herstel standaardinstellingen" staat los als gewone knop, makkelijk per ongeluk aan te klikken.
-  **Tekstgrootte** (Normaal / Groot / Extra groot) bestaat wel, maar zit verstopt achter de profielknop rechtsboven ("JI"),
-  niet bij Instellingen. De metingen zijn gedaan met de standaard "Groot".
+  **Tekstgrootte** (Normaal / Groot / Extra groot) staat achter de profielknop rechtsboven ("JI") én bij Instellingen ›
+  Algemeen › Weergave (correctie in fase 4: eerst gemist), maar was niet te vinden met zoeken; dat kan nu wel. De metingen zijn gedaan met de standaard "Groot".
 - Niet als fout meegenomen: Amerikaanse datums (11/26/2026) bleken door de taal van de testbrowser te komen; met
   Nederlandse taal staan ze goed.
 

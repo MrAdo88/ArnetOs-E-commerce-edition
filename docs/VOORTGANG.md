@@ -27,6 +27,13 @@ nieuwe voorraad. Een andere winkelwijziging wacht op jouw goedkeuring (of gaat a
 alleen zolang ARNET of de achtergronddienst draait. Getest met tests en in de demo (de demo start zelf
 niets); nog niet met een echt taalmodel of je echte winkel.
 
+## Eenvoud fase 4: rustig en in gewone woorden (B335) (27-11)
+
+- Gewone paginanamen: Overzicht, Gesprekken, Plannen, Mijn hulpjes, Hulpjes instellen, Kennis en leren, AI kiezen, Alle onderdelen.
+- De zwevende knoppenbalk onderaan is weg; zoeken en opdracht geven zit bovenin. "Licht" maakt nu de hele app licht.
+- Tekstgrootte: Instellingen › Algemeen › Weergave (ook te vinden door te zoeken op "tekstgrootte").
+- Getest met schermtests en in de browser-demo; niet in de echte app op Windows/Mac.
+
 ## Eenvoud fase 3: alles onder één dak (B332) (26-11)
 
 - Linkerkolom met zeven onderdelen: Vandaag, ARIA, Winkel, Geld, Klanten en reclame, Hulpjes, Gereedschap. Met "⋯" zie je alles
