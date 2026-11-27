@@ -518,6 +518,39 @@ def vergelijk(args) -> None:
     del varianten
 
 
+def koud_warm(args) -> None:
+    """Fase 4a: tijd per vraag voor Parakeet met elke keer opnieuw laden (zoals nu: een nieuw programma per vraag)
+    tegenover één keer laden (blijvend geladen). Via Python sherpa-onnx; het opstarten van een los programma zelf
+    (proces, bibliotheken) zit hier níet in, de echte winst in de app is dus eerder groter."""
+    global HOTWORDS
+    modellen = Path(args.modellen)
+    if args.woorden:
+        HOTWORDS = lees_woorden(args.woorden)
+    bestanden = sorted((WERK / "audio" / "schoon").glob("*.wav"))[: args.aantal]
+    audio = [lees(b) for b in bestanden]
+    koud_laden, koud_herkennen = [], []
+    for x in audio[: args.koud]:
+        t0 = time.perf_counter()
+        m = Parakeet(modellen, args.threads)
+        t1 = time.perf_counter()
+        m(x)
+        t2 = time.perf_counter()
+        koud_laden.append(t1 - t0)
+        koud_herkennen.append(t2 - t1)
+        del m
+    m = Parakeet(modellen, args.threads)
+    m(audio[0])  # opwarmen
+    warm = []
+    for x in audio:
+        t0 = time.perf_counter()
+        m(x)
+        warm.append(time.perf_counter() - t0)
+    secs = [len(x) / RATE for x in audio]
+    print(f"Parakeet{' met hotwords' if HOTWORDS else ''}: {len(audio)} zinnen, gemiddeld {np.mean(secs):.1f} s spraak")
+    print(f"koud (model laden + herkennen): {np.mean(koud_laden):.2f} s laden + {np.mean(koud_herkennen):.2f} s herkennen = {np.mean(koud_laden) + np.mean(koud_herkennen):.2f} s per vraag (n={len(koud_laden)})")
+    print(f"warm (model blijft geladen):   {np.mean(warm):.2f} s per vraag (mediaan {np.median(warm):.2f} s, max {np.max(warm):.2f} s)")
+
+
 def main() -> None:
     ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     sub = ap.add_subparsers(dest="stap", required=True)
@@ -541,11 +574,17 @@ def main() -> None:
     a.add_argument("--map", default="uitkomst", help="uitvoermap in werk/; 'tijd' = aparte tijdmeting op een rustige computer")
     a = sub.add_parser("rapport")
     a.add_argument("--map", default="uitkomst")
+    a = sub.add_parser("koud-warm")
+    a.add_argument("--modellen", required=True)
+    a.add_argument("--woorden", default="")
+    a.add_argument("--aantal", type=int, default=42)
+    a.add_argument("--koud", type=int, default=8)
+    a.add_argument("--threads", type=int, default=4)
     a = sub.add_parser("vergelijk")
     a.add_argument("--maps", nargs="+", required=True)
     a.add_argument("--varianten", nargs="+", default=["schoon", "witte-ruis", "muziek"])
     args = ap.parse_args()
-    {"maak": maak, "herken": herken, "rapport": rapport, "vergelijk": vergelijk}[args.stap](args)
+    {"maak": maak, "herken": herken, "rapport": rapport, "vergelijk": vergelijk, "koud-warm": koud_warm}[args.stap](args)
 
 
 if __name__ == "__main__":
