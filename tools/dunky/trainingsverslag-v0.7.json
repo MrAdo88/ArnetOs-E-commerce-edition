@@ -49,5 +49,5 @@
   "invoer_git_commit": "f1b09293",
   "adapter_sha256": "0e79b90db2171895c8c198dcfe7a4d844178b84d1a9041c7c9ad29a08caf6bb0",
   "gguf_q8_0_sha256": "44da71b17d8b6c74d518f2ce7811ef218572c8309190c24a75a5b1d6302084e0",
-  "adapter_bewaard": "Nee: niet uitgebracht. Haalt de uitbrengregel op beide sets op het gemiddelde van drie metingen met opwarmen (B326), maar alleen met die nieuwe methode gemeten, de score beoordeelt geen taal, en doorsturen is zwakker dan bij v0.5. Uitbrengen vraagt eerst een taaloordeel en apart akkoord. Opnieuw te maken met dezelfde gegevens en hetzelfde startgetal (of het resultaat dan bit voor bit gelijk is, is niet getest)."
+  "adapter_bewaard": "Ja: tools/dunky/modellen/dunky-v0.7-adapter/ (B334). Niet uitgebracht; uitbrengen vraagt apart akkoord."
 }
