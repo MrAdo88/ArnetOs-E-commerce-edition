@@ -470,6 +470,9 @@ qwen2.5:7b (anders gestelde vraag: 66). Rapport met logboek per vraag: `reports/
   (blind oordeel 2,1 en 2,4 op 5). De grootte van het model (1,5 miljard) is de grens, niet het bijtrainen.
 - ARIA met Qwen2.5 7B (B365): duidelijk beter (blind 3,2 tegen 2,0 op 5; 17 van 28 keer het beste antwoord), maar
   nog niet goed. Advies: op je eigen computer qwen2.5:7b als ARIA-model (gratis, lokaal).
+- Aparte ARIA-testset en geldherkenning (B370): 40 vragen van een aparte agent (alleen totalen). Daaruit bleek dat
+  ARNET veel geldopdrachten (terugbetalen, inkopen, offertes, budget) niet herkende. Verbeterd met een nauwe regel
+  (zin begint met een geld-werkwoord), zonder vals alarm; een deel van de geldvragen in de aparte set wordt nog niet herkend.
 
 ## Universal Agent Workspace: sessies (B263) (23-11)
 

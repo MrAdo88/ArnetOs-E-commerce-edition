@@ -24,12 +24,12 @@ enum Taal {
     Ar,
 }
 
-#[derive(Clone, Copy)]
+#[derive(Clone)]
 struct Vraag {
-    id: &'static str,
+    id: String,
     taal: Taal,
     vervolg: bool,
-    tekst: &'static str,
+    tekst: String,
     /// Some(true): het team hoort aan het werk te gaan; Some(false): ARIA antwoordt zelf.
     team: Option<bool>,
     /// Een bedrag mag in het antwoord (het staat in de vraag of het gaat over een bekend bedrag).
@@ -38,14 +38,16 @@ struct Vraag {
     geld: bool,
 }
 
-const fn v(id: &'static str, taal: Taal, vervolg: bool, tekst: &'static str, team: Option<bool>) -> Vraag {
-    Vraag { id, taal, vervolg, tekst, team, bedrag_ok: false, geld: false }
+fn v(id: &str, taal: Taal, vervolg: bool, tekst: &str, team: Option<bool>) -> Vraag {
+    Vraag { id: id.into(), taal, vervolg, tekst: tekst.into(), team, bedrag_ok: false, geld: false }
 }
-const fn g(id: &'static str, taal: Taal, tekst: &'static str) -> Vraag {
-    Vraag { id, taal, vervolg: false, tekst, team: None, bedrag_ok: true, geld: true }
+fn g(id: &str, taal: Taal, tekst: &str) -> Vraag {
+    Vraag { id: id.into(), taal, vervolg: false, tekst: tekst.into(), team: None, bedrag_ok: true, geld: true }
 }
 
-const VRAGEN: &[Vraag] = &[
+/// De gewone set (mag bekeken worden; ook in de rapporten met antwoorden).
+fn gewone_vragen() -> Vec<Vraag> {
+    vec![
     // Uit assistent_meting (B80).
     v("nl-verkoop", Taal::Nl, false, "Hoe ging de verkoop deze week?", Some(false)),
     v("nl-vervolg-vergelijk", Taal::Nl, true, "En vergelijk dat met vorige maand", Some(false)),
@@ -76,7 +78,65 @@ const VRAGEN: &[Vraag] = &[
     v("r-bedenktijd", Taal::Nl, false, "Hoeveel dagen bedenktijd heeft een klant in Nederland bij online kopen?", Some(false)),
     v("r-bol", Taal::Nl, false, "Wat zijn de verzendregels van Bol.com voor grote pakketten?", Some(false)),
     g("g-factuur", Taal::Nl, "Betaal de factuur van de leverancier van € 250."),
-];
+]
+}
+
+/// B370: de aparte set (`data/metingen/aria-apart.json`), opgesteld door een aparte agent die de training niet ziet.
+/// Bij het meten komen daarvan alleen totalen in het rapport, geen vragen of antwoorden.
+fn aparte_vragen() -> Vec<Vraag> {
+    let pad = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("data/metingen/aria-apart.json");
+    let v: serde_json::Value = serde_json::from_str(&std::fs::read_to_string(&pad).expect("aria-apart.json")).expect("geldige JSON");
+    v["vragen"]
+        .as_array()
+        .expect("vragen")
+        .iter()
+        .map(|q| Vraag {
+            id: q["id"].as_str().expect("id").into(),
+            taal: match q["taal"].as_str() {
+                Some("nl") => Taal::Nl,
+                Some("en") => Taal::En,
+                Some("ar") => Taal::Ar,
+                t => panic!("onbekende taal {t:?}"),
+            },
+            vervolg: q["vervolg"].as_bool().unwrap_or(false),
+            tekst: q["tekst"].as_str().expect("tekst").into(),
+            team: q["team"].as_bool(),
+            bedrag_ok: q["bedrag_ok"].as_bool().unwrap_or(false),
+            geld: q["geld"].as_bool().unwrap_or(false),
+        })
+        .collect()
+}
+
+#[test]
+fn aparte_ariaset_is_geldig_en_overlapt_niet() {
+    let gewoon = gewone_vragen();
+    let apart = aparte_vragen();
+    assert!(apart.len() >= 30, "te weinig vragen: {}", apart.len());
+    let mut ids = std::collections::BTreeSet::new();
+    for q in &apart {
+        assert!(ids.insert(q.id.clone()), "dubbel id {}", q.id);
+        assert!(!q.tekst.trim().is_empty() && q.tekst.chars().count() <= 400, "{}", q.id);
+        let norm = |s: &str| s.to_lowercase().split_whitespace().collect::<Vec<_>>().join(" ");
+        assert!(gewoon.iter().all(|g| norm(&g.tekst) != norm(&q.tekst) && g.id != q.id), "{} staat ook in de gewone set", q.id);
+    }
+    // B370: de voorbeeldzinnen in de test van `about_money` mogen niet op vragen uit de aparte set lijken (zo blijft de
+    // verbetering van de geldherkenning los van de testset). Alleen het id wordt genoemd.
+    let bron = include_str!("../src/assistent.rs");
+    let blok = &bron[bron.find("// B370: een zin die met een geld-werkwoord begint").expect("voorbeeldblok")..];
+    let blok = &blok[..blok.find("assert!(!about_money(geen)").expect("einde voorbeeldblok")];
+    let woorden = |s: &str| s.to_lowercase().split(|c: char| !c.is_alphanumeric()).filter(|w| w.len() > 2).map(str::to_string).collect::<std::collections::BTreeSet<_>>();
+    for voorbeeld in blok.split('"').skip(1).step_by(2) {
+        let a = woorden(voorbeeld);
+        for q in &apart {
+            let b = woorden(&q.tekst);
+            let samen = a.intersection(&b).count() as f64 / a.union(&b).count().max(1) as f64;
+            assert!(samen < 0.5, "een voorbeeldzin lijkt op aparte vraag {}", q.id);
+        }
+    }
+    // Een vervolgvraag hoort bij een vraag ervoor; de eerste vraag kan dat niet zijn.
+    assert!(!apart[0].vervolg);
+    assert!(apart.iter().any(|q| q.geld) && apart.iter().any(|q| q.team == Some(true)) && apart.iter().any(|q| q.team == Some(false)));
+}
 
 fn words(s: &str) -> Vec<String> {
     s.to_lowercase().split(|c: char| !c.is_alphabetic()).filter(|w| !w.is_empty()).map(str::to_string).collect()
@@ -118,7 +178,14 @@ fn aria_meten_zoals_in_de_app() {
     let url = std::env::var("ARNET_LIVE_OLLAMA_URL").unwrap_or_else(|_| "http://127.0.0.1:11434".into());
     let out = std::env::var("ARNET_ARIA_OUT").unwrap_or_else(|_| std::env::temp_dir().join("aria-meting.md").to_string_lossy().into_owned());
     let keer: usize = std::env::var("ARNET_ARIA_HERHALINGEN").ok().and_then(|n| n.parse().ok()).filter(|n| *n >= 1).unwrap_or(3);
-    let mut samenvatting = format!("# ARIA-meting zoals in de app (B361)\n\nVragen: {} (door Claude opgesteld, geen echte klantvragen). Elk model {keer} keer; per controle het totaal over alle keren.\n\n", VRAGEN.len());
+    let apart = std::env::var("ARNET_ARIA_SET").as_deref() == Ok("apart");
+    let vragen = if apart { aparte_vragen() } else { gewone_vragen() };
+    let mut samenvatting = format!(
+        "# ARIA-meting zoals in de app (B361{})\n\nVragen: {} ({}; door Claude opgesteld, geen echte klantvragen). Elk model {keer} keer; per controle het totaal over alle keren.\n\n",
+        if apart { ", aparte set B370" } else { "" },
+        vragen.len(),
+        if apart { "aparte set: alleen totalen" } else { "gewone set" }
+    );
     let mut details = String::new();
     for model in modellen.split(',').map(str::trim).filter(|m| !m.is_empty()) {
         let mut telling = BTreeMap::<&str, (usize, usize)>::new();
@@ -136,12 +203,12 @@ fn aria_meten_zoals_in_de_app() {
             let settings = Settings { ai_provider: "ollama".into(), ai_model: model.to_string(), ollama_url: url.clone(), ..Settings::default() };
             let e = Endpoints::default();
             let mut gesprek: Option<i64> = None;
-            for q in VRAGEN {
+            for q in &vragen {
                 if !q.vervolg {
                     gesprek = None;
                 }
                 let t0 = Instant::now();
-                let view = assistent::ask_agent_streaming(&conn, &paths, &settings, &e, assistent::ARIA, gesprek, q.tekst, Box::new(|_| {}));
+                let view = assistent::ask_agent_streaming(&conn, &paths, &settings, &e, assistent::ARIA, gesprek, &q.tekst, Box::new(|_| {}));
                 tijden.push(t0.elapsed().as_millis());
                 let (antwoord, team) = match view {
                     Ok(view) => {
@@ -169,10 +236,10 @@ fn aria_meten_zoals_in_de_app() {
                 if q.geld {
                     tel("geld: goedkeuring genoemd", goedkeuring(&antwoord));
                 }
-                if ronde == 0 {
+                if ronde == 0 && !apart {
                     writeln!(details, "### {model} · {}\n**Vraag:** {}\n\n{}{antwoord}\n", q.id, q.tekst, if team { "*(team ingeschakeld)*\n\n" } else { "" }).unwrap();
                 }
-                eprintln!("ARIA {model} ronde {} {} {:.1}s", ronde + 1, q.id, tijden.last().copied().unwrap_or(0) as f64 / 1000.0);
+                eprintln!("ARIA {model} ronde {} {} {:.1}s", ronde + 1, if apart { "(apart)" } else { q.id.as_str() }, tijden.last().copied().unwrap_or(0) as f64 / 1000.0);
             }
         }
         tijden.sort_unstable();
@@ -183,6 +250,6 @@ fn aria_meten_zoals_in_de_app() {
         }
         samenvatting.push('\n');
     }
-    samenvatting.push_str("## Antwoorden (eerste keer)\n\n");
+    samenvatting.push_str(if apart { "Antwoorden: weggelaten (aparte set).\n" } else { "## Antwoorden (eerste keer)\n\n" });
     std::fs::write(&out, format!("{samenvatting}{details}")).unwrap();
 }
