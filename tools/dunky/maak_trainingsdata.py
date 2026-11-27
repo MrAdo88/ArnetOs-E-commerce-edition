@@ -240,6 +240,40 @@ ROUTE = {
     },
 }
 
+# v0.8 (B333): 3 extra doorstuurvoorbeelden per keuze (23 in plaats van 20), met een situatie erbij. v0.7 stuurde
+# drie duidelijke vragen over de bestelstatus naar "betaling"; de oorzaak is niet bekend. Twee aparte controles legden
+# de nieuwe zinnen naast de meettaken; alle zinnen die in betekenis leken of twijfelachtig waren, zijn weggelaten (niet
+# opnieuw geschreven, om niet steeds dichter naar de aparte set toe te schrijven). Voor elke keuze evenveel.
+ROUTE_V08 = {
+    "bestelstatus": [
+        "Welke vervoerder brengt mijn bestelling, PostNL of DHL?",
+        "Komt mijn bestelling in één doos of krijg ik meerdere pakketten?",
+        "Bezorgen jullie mijn bestelling ook op zondag?",
+    ],
+    "retour": [
+        "Ik wil het bureau terugsturen, maar het is te groot voor een gewone doos. Hoe gaat dat?",
+        "Kan ik een retour laten ophalen in plaats van zelf naar het postpunt te gaan?",
+        "Kan ik een artikel uit de uitverkoop ook terugsturen?",
+    ],
+    "productvraag": [
+        "Hoi, hoeveel watt verbruikt de staande lamp?",
+        "Is de broodtrommel vrij van BPA?",
+        "Kan het kinderbedje later omgebouwd worden tot een bankje?",
+    ],
+    "klacht": [
+        "De bezorger was onbeschoft tegen mijn dochter aan de deur. Ik wil dat jullie daar iets mee doen.",
+        "In de winkel liep de beveiliging achter me aan alsof ik iets had gestolen. Ik voel me vernederd.",
+        "Het montagebedrijf dat jullie stuurden liet al het afval in mijn tuin achter. Daar ben ik echt kwaad over.",
+    ],
+    "betaling": [
+        "Ik krijg een aanmaning met extra kosten, maar ik heb nooit een factuur ontvangen. Hoe zit dat?",
+        "Kan ik het bedrag verdelen over twee betaalmethodes?",
+        "Ik kreeg een Tikkie van jullie voor mijn bestelling. Is dat betaalverzoek echt van jullie?",
+    ],
+}
+for _keuze, _zinnen in ROUTE_V08.items():
+    ROUTE[_keuze]["train"] = ROUTE[_keuze]["train"] + _zinnen
+
 GEEN_REGEL_ANTWOORD = [
     "Daarover staat geen nagekeken regel in de kennis van ARNET. Ik noem daarom geen tarief, termijn of regel; kijk het na bij de officiële bron.",
     "Dat weet ik niet zeker. Zonder nagekeken regel wil ik hier niets over beweren: kijk het na bij de officiële bron.",

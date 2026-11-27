@@ -1,8 +1,8 @@
 import { useCallback, useState } from "react";
-import { ChartColumn, FolderOpen, Globe, House, Lightbulb, LayoutGrid, Bot, SquarePlay, Sparkles, X } from "lucide-react";
+import { Lightbulb, X } from "lucide-react";
 import { useApp } from "../App";
 import { usePolled } from "../lib/hooks";
-import { groupOf, type Page } from "../lib/navigatie";
+import type { Page } from "../lib/navigatie";
 
 /** Het kleine ARNET-robotje (B92): eigen vectortekening, scherp op elk scherm. */
 export function Mascot({ size = 96 }: { size?: number }) {
@@ -77,21 +77,14 @@ function useTip(): [Tip | null, () => void] {
   return [tip, dismiss];
 }
 
-const ITEMS: [string, typeof House, Page[]][] = [
-  ["Home", House, ["dashboard"]],
-  ["Apps", LayoutGrid, ["launcher"]],
-  ["Browser", Globe, ["browser"]],
-  ["Bestanden", FolderOpen, ["files"]],
-  ["Agents", Bot, ["workspace"]],
-  ["Analytics", ChartColumn, ["growth", "marketing"]],
-  ["Studio", SquarePlay, ["creative", "video"]],
-];
 
-/** Zwevende dock onderaan (B92) met het robotje, een tip van ARIA en Snelle Opdrachten. */
+/**
+ * Onderaan (B92): het robotje met een tip van ARIA op het overzicht. De zwevende knoppenbalk is weg (B335): die deed
+ * hetzelfde als de linkerkolom en lag over knoppen heen. Zoeken/opdracht geven zit in de bovenbalk (Ctrl + K).
+ */
 export function Dock() {
-  const { page, navigate, allPages, openSearch, weergave } = useApp();
+  const { page, navigate, weergave } = useApp();
   const [tip, dismiss] = useTip();
-  const current = groupOf(page).id;
   return (
     <div className="dock-zone">
       {page === "dashboard" && (
@@ -115,24 +108,6 @@ export function Dock() {
           )}
         </div>
       )}
-      <div className="dock-bar">
-      <nav className="dock" aria-label="Snelle navigatie">
-        {ITEMS.map(([label, Icon, targets]) => {
-          const target = targets.find((p) => allPages.includes(p));
-          if (!target) return null;
-          const on = target === page || (label !== "Home" && groupOf(target).id === current && targets.includes(page));
-          return (
-            <button key={label} className={`dk${on ? " on" : ""}`} onClick={() => navigate(target)} aria-current={on ? "page" : undefined} aria-label={`${label} (dock)`}>
-              <Icon size={26} aria-hidden strokeWidth={1.8} color={label === "Studio" ? "#ff4d5a" : undefined} />
-              <span>{label}</span>
-            </button>
-          );
-        })}
-      </nav>
-      <button className="snel" onClick={openSearch}>
-        <Sparkles size={16} aria-hidden /> Snelle Opdrachten
-      </button>
-      </div>
     </div>
   );
 }

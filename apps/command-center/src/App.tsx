@@ -499,7 +499,7 @@ export function App({ backend = defaultBackend }: { backend?: Backend }) {
                     {tl(`group.${group.id}`, group.label)} › {tl(`nav.${page}`, info.label)}
                   </div>
                 )}
-                <h1>{page === "workspace" ? tl("nav.workspace", "Alle agents") : page === "launcher" ? "Applicaties" : tl(`nav.${page}`, info.label)}</h1>
+                <h1>{tl(`nav.${page}`, info.label)}</h1>
               </header>
             )}
             {!showWizard && <PageErrorBoundary key={page}>

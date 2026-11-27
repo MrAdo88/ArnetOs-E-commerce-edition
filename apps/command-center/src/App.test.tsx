@@ -23,7 +23,21 @@ afterEach(() => {
 
 // Naar een pagina via het menu (B92): eerst de groep, dan de pagina in die groep. Instellingen
 // staat in de bovenbalk. Oude namen blijven werken: Home = Dashboard, Apps = Koppelingen.
-const RENAMED: Record<string, string> = { Home: "Dashboard", Apps: "Koppelingen", "AI Workspace": "Overzicht", Applicaties: "Alle applicaties" };
+// Oude namen in tests → huidige paginanaam (B92, B335: gewone woorden).
+const RENAMED: Record<string, string> = {
+  Home: "Overzicht",
+  Dashboard: "Overzicht",
+  Apps: "Koppelingen",
+  "AI Workspace": "Mijn hulpjes",
+  Applicaties: "Alle onderdelen",
+  "Alle applicaties": "Alle onderdelen",
+  Agents: "Hulpjes instellen",
+  "AI Connect": "AI kiezen",
+  "Task Commander": "Plannen",
+  "Learning Studio": "Kennis en leren",
+  Connectors: "Koppelingen (gevorderd)",
+  Sessies: "Gesprekken",
+};
 const exact = (n: string) => new RegExp(`^${n.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")}(, \\d+ wachtend)?$`);
 const mainMenu = () => screen.getByRole("navigation", { name: "Hoofdmenu" });
 const nav = (name: string) => {
@@ -1682,11 +1696,11 @@ describe("Command Center", () => {
     fireEvent.click(rail.getByRole("tab", { name: /ARIA/ }));
     fireEvent.click(rail.getByRole("button", { name: "Modellen" }));
     expect(rail.getByRole("dialog", { name: "Modellen" }).textContent).toMatch(/gratis, geen kosten per vraag|kan geld kosten/);
-    // Dock en tegels gaan naar echte pagina's.
-    fireEvent.click(screen.getByRole("button", { name: "Bestanden (dock)" }));
+    // De linkerkolom en de tegels gaan naar echte pagina's (de zwevende balk is weg, B335).
+    nav("Bestanden");
     expect(await screen.findByRole("heading", { level: 1, name: "Bestanden" })).toBeTruthy();
     expect(screen.getByText(/Nog geen bestanden/)).toBeTruthy();
-    fireEvent.click(screen.getByRole("button", { name: "Home (dock)" }));
+    nav("Overzicht");
     fireEvent.click(await screen.findByRole("button", { name: "Automatiseren" }));
     expect(await screen.findByRole("heading", { level: 1, name: "Automatiseringen" })).toBeTruthy();
   });
@@ -3361,7 +3375,7 @@ describe("Command Center", () => {
   it("Learning Studio staat in elke editie", async () => {
     render(<App backend={createMockBackend("business")} />);
     await screen.findByText("Jouw week");
-    expect(menuLabels().has("Learning Studio")).toBe(true);
+    expect(menuLabels().has("Kennis en leren")).toBe(true);
   });
 
   it("FFmpeg-uitleg past bij het besturingssysteem", () => {
@@ -4474,7 +4488,7 @@ describe("Nieuwe schil en Home (B73)", () => {
     expect(within(document.querySelector(".topbar") as HTMLElement).getByRole("button", { name: "Instellingen" })).toBeTruthy();
     // Alle 28 oude pagina's zitten in een groep
     const all = menuLabels();
-    for (const old of ["Creative Studio", "Learning Studio", "Koppelingen", "AI Connect", "Browser", "Groei", "Agents", "Taken", "Goedkeuringen", "Webshop", "Financiën", "Boekhouding", "Bank", "Grootboek", "Facturen", "Inkoop", "Offertes", "Uren", "Relaties", "Klantenservice", "Marketing", "Dropshipping", "Video", "Livestream", "Meldingen", "Actielogboek", "Automatiseringen", "Bestanden"])
+    for (const old of ["Creative Studio", "Kennis en leren", "Koppelingen", "AI kiezen", "Browser", "Groei", "Hulpjes instellen", "Taken", "Goedkeuringen", "Webshop", "Financiën", "Boekhouding", "Bank", "Grootboek", "Facturen", "Inkoop", "Offertes", "Uren", "Relaties", "Klantenservice", "Marketing", "Dropshipping", "Video", "Livestream", "Meldingen", "Actielogboek", "Automatiseringen", "Bestanden"])
       expect(all.has(old), old).toBe(true);
   });
 
@@ -4525,11 +4539,12 @@ describe("Nieuwe schil en Home (B73)", () => {
     // Zelfde overzichtelijke dashboard (B92), met de wachtende goedkeuring bij Hulpjes (B332).
     expect(screen.getByRole("region", { name: "Mijn Taken" })).toBeTruthy();
     expect(within(mainMenu()).getByRole("button", { name: "Hulpjes, 1 wachtend" })).toBeTruthy();
-    // De Browser heeft ook in eenvoudige modus een zichtbare ingang (dock).
-    fireEvent.click(screen.getByRole("button", { name: "Browser (dock)" }));
+    // De Browser heeft ook in eenvoudige modus een zichtbare ingang (Gereedschap, B332/B335).
+    nav("Browser");
     expect(await screen.findByRole("region", { name: "Adresbalk" })).toBeTruthy();
-    // Ook in de eenvoudige modus alles bereikbaar via Applicaties
-    fireEvent.click(screen.getByRole("button", { name: "Apps (dock)" }));
+    // Ook in de eenvoudige modus alles bereikbaar: via "⋯" bij Gereedschap naar Alle onderdelen (B332)
+    fireEvent.click(within(mainMenu()).getByRole("button", { name: "Alles onder Gereedschap" }));
+    fireEvent.click(within(await screen.findByRole("dialog", { name: "Alles onder Gereedschap" })).getAllByRole("button", { name: /^Alle onderdelen/ })[0]);
     expect(await screen.findByRole("button", { name: "Boekhouding vastpinnen" })).toBeTruthy();
     fireEvent.click(within(screen.getByRole("group", { name: "Modus" })).getByRole("button", { name: "Professioneel" }));
     await waitFor(async () => expect((await backend.getSettings()).simple_view).toBe(false));
@@ -5123,7 +5138,7 @@ describe("Onder één dak (B332)", () => {
       }
     }
     // Alle pagina's die vroeger in de elf groepen stonden (B92) en wat de functielijst noemt.
-    for (const page of ["Dashboard", "Meldingen", "Actielogboek", "Sessies", "Taken", "Task Commander", "Webshop", "Klantenservice", "Dropshipping", "Inkoop", "Livestream", "Facturen", "Offertes", "Bank", "Financiën", "Boekhouding", "Grootboek", "Uren", "Relaties", "Marketing", "Groei", "Creative Studio", "Video", "Voice Studio", "Overzicht", "Goedkeuringen", "Agents", "Automatiseringen", "Learning Studio", "Projecten", "Bestanden", "Browser", "Downloads", "Alle applicaties", "Koppelingen", "Connectors", "Software-register", "Server-pakket", "AI Connect"])
+    for (const page of ["Overzicht", "Meldingen", "Actielogboek", "Gesprekken", "Taken", "Plannen", "Webshop", "Klantenservice", "Dropshipping", "Inkoop", "Livestream", "Facturen", "Offertes", "Bank", "Financiën", "Boekhouding", "Grootboek", "Uren", "Relaties", "Marketing", "Groei", "Creative Studio", "Video", "Voice Studio", "Mijn hulpjes", "Goedkeuringen", "Hulpjes instellen", "Automatiseringen", "Kennis en leren", "Projecten", "Bestanden", "Browser", "Downloads", "Alle onderdelen", "Koppelingen", "Koppelingen (gevorderd)", "Software-register", "Server-pakket", "AI kiezen"])
       expect(seen.has(page), `${page} in ${[...seen].join(", ")}`).toBe(true);
   });
 
@@ -5156,5 +5171,29 @@ describe("Onder één dak (B332)", () => {
     expect(await within(mainMenu()).findByRole("button", { name: "Bank (vastgepind)" })).toBeTruthy();
     await waitFor(async () => expect((await backend.weergaveGet()).pinned).toContain("bank"));
     expect(geld.getByRole("button", { name: "Bank losmaken" }).getAttribute("aria-pressed")).toBe("true");
+  });
+});
+
+describe("Rustig en in gewone woorden (B335)", () => {
+  it("menu in gewone woorden; geen zwevende knoppenbalk meer onderaan", async () => {
+    render(<App backend={createMockBackend()} />);
+    await screen.findByText("Systeemstatus");
+    const labels = menuLabels();
+    for (const name of ["Overzicht", "Gesprekken", "Plannen", "Mijn hulpjes", "Hulpjes instellen", "Kennis en leren", "AI kiezen", "Alle onderdelen"]) expect(labels.has(name), name).toBe(true);
+    for (const old of ["Dashboard", "Sessies", "Task Commander", "Learning Studio", "AI Connect", "Connectors", "Alle applicaties"]) expect(labels.has(old), old).toBe(false);
+    expect(screen.queryByRole("navigation", { name: "Snelle navigatie" })).toBeNull();
+    // Zoeken en opdracht geven blijft bovenin (Ctrl + K), wat de knop Snelle Opdrachten ook deed.
+    expect(screen.getByRole("button", { name: /Zoeken in ARNET/ })).toBeTruthy();
+  });
+
+  it("tekstgrootte is te vinden door in Instellingen te zoeken op 'tekstgrootte' of 'letters groter'", async () => {
+    render(<App backend={createMockBackend()} />);
+    await screen.findByText("Systeemstatus");
+    nav("Instellingen");
+    for (const q of ["tekstgrootte", "letters groter"]) {
+      fireEvent.change(await screen.findByLabelText("Zoek in instellingen"), { target: { value: q } });
+      expect((await screen.findAllByText("Weergave")).length).toBeGreaterThan(0);
+      expect(screen.queryByText(/Niets gevonden/)).toBeNull();
+    }
   });
 });

@@ -19,7 +19,7 @@ export const CATS: { id: SettingsCat; label: string; text: string; icon: LucideI
 
 /** Elk blok: tegel, titel en zoekwoorden (in gewone taal, ook Engels). */
 export const SECTIONS: Record<string, { cat: SettingsCat; title: string; keywords: string }> = {
-  weergave: { cat: "algemeen", title: "Weergave", keywords: "thema donker licht naam assistent ruimte compact beweging animatie standaard herstellen taal language engels arabisch tijdzone" },
+  weergave: { cat: "algemeen", title: "Weergave", keywords: "tekstgrootte lettergrootte letters groter kleiner leesbaar thema donker licht naam assistent ruimte compact beweging animatie standaard herstellen taal language engels arabisch tijdzone" },
   algemeen: { cat: "algemeen", title: "Demo en eenvoudige modus", keywords: "demo voorbeeld eenvoudig simpel modus wissen" },
   editie: { cat: "algemeen", title: "Editie", keywords: "editie e-commerce business marketing creators developer education" },
   meldingen: { cat: "algemeen", title: "Meldingen", keywords: "melding whatsapp telegram ntfy e-mail stille uren briefing notificatie" },

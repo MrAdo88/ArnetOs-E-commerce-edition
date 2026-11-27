@@ -1,12 +1,11 @@
 # Dunky v0.1: voorbereiding van het bijtrainen
 
-**Stand (26-11-2026): Dunky v0.1 tot v0.7 zijn getraind (op de processor) en in Ollama gemeten. Niet uitgebracht. Sinds B326 meten we
-elke versie drie keer, met opwarmen. Zo gemeten halen v0.3, v0.5 en v0.7 de uitbrengregel op beide sets, maar die methode
-verlaagt vooral het basismodel: alleen v0.5 haalt het ook zonder opwarmen. v0.7 heeft de ruimste voorsprong bij
-beschrijvingen op de aparte set, maar is zwakker in doorsturen dan v0.5, en de score beoordeelt geen taal (B326).
+**Stand (27-11-2026): Dunky v0.1 tot v0.8 zijn getraind (op de processor) en in Ollama gemeten. Niet uitgebracht. Sinds B326 meten we
+elke versie drie keer, met opwarmen. Zo gemeten halen v0.3, v0.5 en v0.7 de uitbrengregel op beide sets (alleen v0.5 ook zonder
+opwarmen); v0.8 is slechter dan v0.7 (B333). De score beoordeelt geen taal: eerst het taaloordeel (`docs/metingen/taaloordeel-ronde1.md`).
 Uitbrengen vraagt apart akkoord.** Uitkomst en
-uitleg: `docs/ARNET_MODELS_PROGRESS.md` (fase 6) en `docs/metingen/e-commerce-v4-dunky-v0.1-20261125.md`. De adapter
-staat in `modellen/dunky-v0.1-adapter/`; het trainingsverslag met controlegetallen in `trainingsverslag-v0.1.json`. De GPU-stand van
+uitleg: `docs/ARNET_MODELS_PROGRESS.md` (fase 6) en `docs/metingen/e-commerce-v4-dunky-v0.1-20261125.md`. De adapters
+van v0.1, v0.5 en v0.7 staan in `modellen/` (v0.5 en v0.7 sinds B334); het trainingsverslag met controlegetallen in `trainingsverslag-v0.1.json`. De GPU-stand van
 het script (QLoRA) is **nog nooit op een GPU gedraaid**.
 
 Dunky wordt een bestaand open model (`Qwen/Qwen2.5-1.5B-Instruct`, licentie Apache-2.0) dat we bijtrainen
@@ -32,7 +31,7 @@ Daar zit dus de winst: gereedschap kiezen, en eerlijk zeggen dat er geen regel i
 |---|---|
 | `instructies.json` | De instructies die een model krijgt. Geschreven door de kern zelf; een test houdt het gelijk aan de code |
 | `maak_trainingsdata.py` | Maakt de voorbeelden (altijd dezelfde uitkomst) en controleert dat er niets uit de meting in zit |
-| `data/train.jsonl` | 615 voorbeelden om op te trainen (v0.7; sinds v0.6: 20 doorstuurvoorbeelden per keuze; 70 beschrijvingen van 35 tot 44 woorden, de bekende verzonnen beloften eruit (een paar zitten er nog in, B325); extra gereedschapszinnen voor prijs, ook actie- en kortingsprijs, voorraad naar nul en aanvullen) |
+| `data/train.jsonl` | 630 voorbeelden om op te trainen (v0.8: 23 doorstuurvoorbeelden per keuze; sinds v0.6: 20 doorstuurvoorbeelden per keuze; 70 beschrijvingen van 35 tot 44 woorden, de bekende verzonnen beloften eruit (een paar zitten er nog in, B325); extra gereedschapszinnen voor prijs, ook actie- en kortingsprijs, voorraad naar nul en aanvullen) |
 | `data/validatie.jsonl` | 88 voorbeelden met andere zinsvormen, om tijdens het trainen op te letten |
 | `train_dunky.py` | Het trainingsscript (QLoRA) |
 | `test_dunky.py` | Controle van de gegevens en van de proefstand van het script |
@@ -49,10 +48,10 @@ Daar zit dus de winst: gereedschap kiezen, en eerlijk zeggen dat er geen regel i
   `python3 tools/dunky/maak_trainingsdata.py --met-leerbank <map>/dataset.jsonl <buiten-de-repo>/train.jsonl` voegt die
   bij de voorbeelden na dezelfde lekcontrole (plus een productcontrole op de vrije tekst) en weigert te schrijven in de repository. Train daarna met `--train` op dat
   bestand. Nog niet gebruikt: de Leerbank is leeg.
-- Verdeling van de 615 trainingsvoorbeelden (v0.6 en v0.7): gereedschap kiezen 237, geen regel 112, regel gebruiken 72,
-  verlopen regel 24, doorsturen 100, productbeschrijving 70. De "geen regel"-vragen zijn uit onderdelen samengesteld (bijvoorbeeld
+- Verdeling van de 630 trainingsvoorbeelden (v0.8): gereedschap kiezen 237, geen regel 112, regel gebruiken 72,
+  verlopen regel 24, doorsturen 115, productbeschrijving 70. De "geen regel"-vragen zijn uit onderdelen samengesteld (bijvoorbeeld
   "Welk btw-tarief geldt voor …" met twintig verschillende zaken); dat is veel van hetzelfde soort zin.
-- Doorsturen zit erbij (sinds v0.4 20 per keuze, daarvoor 10) om te voorkomen dat het bijtrainen die taak slechter
+- Doorsturen zit erbij (sinds v0.8 23 per keuze, v0.4 tot v0.7 20, daarvoor 10) om te voorkomen dat het bijtrainen die taak slechter
   maakt. In v0.4 ging doorsturen op de gewone set en set v2 foutloos (set v3: 24 van 25); v0.5 houdt dezelfde voorbeelden.
 - Productbeschrijvingen: met de hand geschreven. In set v3 gingen 7 taken (vrije tekst) over dezelfde soort product;
   de lekcontrole ziet dat sinds B324 en die taken zijn vervangen (set v4). In v0.6 zijn 33 voorbeelden herschreven zonder de gevonden verzonnen beloften, met een controle. In v0.7 is die controle strenger (ook vervoegingen, losse getallen en telwoorden) en eist een tweede controle dat elke beschrijving alle gegeven kenmerken noemt; 21 beschrijvingen herschreven. Beloften in heel eigen woorden kan geen woordcontrole vangen. In v0.2 te kort (17 woorden);

@@ -47,7 +47,13 @@
 }
 
 html[data-kleur="licht"] .main,
-html[data-kleur="licht"] .main-light {
+html[data-kleur="licht"] .main-light,
+/* B335: licht is nu helemaal licht (ook bovenbalk, linkerkolom en rechterpaneel), niet alleen het midden. */
+html[data-kleur="licht"] .topbar,
+html[data-kleur="licht"] .sidebar,
+html[data-kleur="licht"] .rail,
+html[data-kleur="licht"] .group-menu,
+html[data-kleur="licht"] .dialog {
   --bg: #f3f6fb;
   --bg-2: #eaf0f8;
   --surface: #ffffff;
