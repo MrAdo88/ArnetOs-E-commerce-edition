@@ -394,6 +394,14 @@ fn run(conn: &Connection, paths: &Paths, opts: &Options, report: &mut Report) ->
         };
     }
 
+    // 2a3. Zakelijke gebeurtenissen (B348): factuur betaald, offerte geaccepteerd, nieuwe klant. Alleen wat de gebruiker
+    // aanzette; er wordt een conceptopdracht klaargezet, nooit iets verstuurd.
+    guard(paths)?;
+    match crate::gebeurtenissen::check_business(conn, paths) {
+        Ok(r) => report.events += r.iter().filter(|r| r.root_id > 0).count(),
+        Err(e) => append_log(paths, "Gebeurtenis", "Gebeurtenissen controleren mislukt", &e)?,
+    }
+
     // 2b. Finance-agent: één keer per dag het financiële overzicht (rekent alleen, betaalt niets).
     guard(paths)?;
     report.finance_report = finance::daily_report(conn, paths)?.is_some();

@@ -28,6 +28,13 @@ rechten `user.info.stats` en `video.list` aanzetten (product Display API) en daa
 opnieuw met cijfers" klikken (de gewone koppeling vraagt die rechten niet, zodat plaatsen blijft werken); voor
 Instagram zijn de bestaande rechten genoeg.
 
+## Vanzelf na een gebeurtenis: factuur, offerte, nieuwe klant (B348) (27-11)
+
+⏳ Op de werktak. Bij Automatiseringen staat een nieuwe kaart "Vanzelf na een gebeurtenis". Zet je "Factuur betaald",
+"Offerte geaccepteerd" of "Nieuwe klant in Relaties" aan, dan zet ARNET daarbij zelf een opdracht klaar voor een
+specialist (een bedank-, bevestigings- of welkomstmail als concept). Versturen gaat altijd via Goedkeuringen. Getest:
+kerntest met echte facturen, offertes en relaties in een testdatabase, en een schermtest; niet in het echte venster.
+
 ## ARIA stelt zelf herinneringen voor (B347) (27-11)
 
 ⏳ Op de werktak. Zegt de gebruiker iets blijvends ("ik verstuur alleen op dinsdag en donderdag"), dan stelt ARIA voor

@@ -187,6 +187,7 @@ import type {
   ShopRights,
   ShopContext,
   EventConfig,
+  EventKind,
   ShopContextShop,
   StockSyncConfig,
   RestockSuggestion,
@@ -1815,6 +1816,12 @@ export function createMockBackend(
   };
   // Gebeurtenis (B331): standaard uit. De demo heeft geen agent-runtime, dus start hier nooit vanzelf iets.
   let eventCfg: EventConfig = { enabled: false, max_per_day: 3, updated_at: null };
+  // B348: zelfde soorten en regels als gebeurtenissen::ZAKELIJK (standaard uit, 1–10 per dag, startmoment blijft bij wijzigen).
+  const eventKinds: EventKind[] = [
+    { kind: "factuur_betaald", name: "Factuur betaald", enabled: false, max_per_day: 3, updated_at: null, agent: "facturatie" },
+    { kind: "offerte_geaccepteerd", name: "Offerte geaccepteerd", enabled: false, max_per_day: 3, updated_at: null, agent: "facturatie" },
+    { kind: "nieuwe_klant", name: "Nieuwe klant in Relaties", enabled: false, max_per_day: 3, updated_at: null, agent: "klantenservice" },
+  ];
   // Rechten per winkel (B321): moment van de laatste demo-controle.
   let shopRightsChecked: string | null = null;
   // Amazon (B312): demo-listings na "Nu ophalen"; er gaat niets naar Amazon.
@@ -5257,6 +5264,20 @@ export function createMockBackend(
     },
     async eventRuns() {
       return [];
+    },
+    async eventKinds() {
+      return eventKinds.map((k) => ({ ...k }));
+    },
+    async eventKindSet(kind, enabled, maxPerDay) {
+      const k = eventKinds.find((x) => x.kind === kind);
+      if (!k) throw `Onbekende gebeurtenis: ${kind}`;
+      const valid = Number.isInteger(maxPerDay) && maxPerDay >= 1 && maxPerDay <= 10;
+      if (!valid && enabled) throw "Hooguit 1 tot 10 keer per dag";
+      if (!(k.enabled && enabled)) k.updated_at = now();
+      k.enabled = enabled;
+      k.max_per_day = valid ? maxPerDay : k.max_per_day;
+      append(enabled ? "Gebeurtenis aangezet" : "Gebeurtenis uitgezet", `${k.name}: specialist inzetten (hooguit ${k.max_per_day} per dag)`, "Gebruiker");
+      return { ...k };
     },
     async shopContext() {
       // Zelfde regels als bedrijfscontext.rs: vers uitgerekend, geen gegevens = null (nooit 0), doelen alleen
