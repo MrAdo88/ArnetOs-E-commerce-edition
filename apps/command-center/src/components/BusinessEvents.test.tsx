@@ -23,5 +23,12 @@ describe("Vanzelf na een gebeurtenis (B348)", () => {
     expect(await card.findByText(/Factuur betaald: aan\. Vanaf nu/)).toBeTruthy();
     expect(factuur.getByText("aan (hooguit 2 per dag)")).toBeTruthy();
     expect((await backend.eventKinds()).find((k) => k.kind === "factuur_betaald")?.enabled).toBe(true);
+    expect(factuur.getByText("specialist: Facturatie")).toBeTruthy();
+    // Alleen de daglimiet wijzigen: het startmoment blijft staan.
+    const start = (await backend.eventKinds()).find((k) => k.kind === "factuur_betaald")?.updated_at;
+    fireEvent.change(factuur.getByLabelText("Hooguit per dag: Factuur betaald"), { target: { value: "4" } });
+    fireEvent.click(factuur.getByRole("button", { name: "Daglimiet opslaan" }));
+    expect(await card.findByText("Factuur betaald: daglimiet 4 bewaard.")).toBeTruthy();
+    expect((await backend.eventKinds()).find((k) => k.kind === "factuur_betaald")?.updated_at).toBe(start);
   });
 });

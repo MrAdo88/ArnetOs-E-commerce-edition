@@ -1578,12 +1578,18 @@ fn brein_feit(
                 .iter()
                 .map(|c| match (c.enabled, c.agent.is_empty()) {
                     (_, true) => format!("{}: niet in deze editie", c.name),
-                    (true, false) => format!("{}: aan (zet een conceptopdracht klaar voor {}, hooguit {} per dag)", c.name, c.agent, c.max_per_day),
+                    (true, false) => format!(
+                        "{}: aan (zet een opdracht klaar voor {}, hooguit {} per dag)",
+                        c.name,
+                        agents::get(conn, &c.agent).map(|a| a.name).unwrap_or_else(|_| c.agent.clone()),
+                        c.max_per_day
+                    ),
                     (false, false) => format!("{}: uit", c.name),
                 })
                 .collect();
-            format!(" Verder: {}. Aan te zetten bij Automatiseringen → Vanzelf na een gebeurtenis; er wordt dan alleen een opdracht \
-klaargezet, versturen gaat via Goedkeuringen. Een betaling telt pas vanaf het moment van aanzetten.", delen.join("; "))
+            format!(" Verder: {}. Aan te zetten bij Automatiseringen → Vanzelf na een gebeurtenis; de specialist schrijft dan een \
+concepttekst (bijv. een bedankmail) die de gebruiker bij Taken leest en zelf verstuurt. ARNET verstuurt niets. Alleen wat \
+na het aanzetten gebeurt telt.", delen.join("; "))
         }
         Err(_) => " Andere gebeurtenissen: stand onbekend (niet te lezen).".to_string(),
     };

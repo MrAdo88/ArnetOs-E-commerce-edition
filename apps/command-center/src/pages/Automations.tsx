@@ -82,6 +82,8 @@ function Runs({ id }: { id: number }) {
  */
 export function BusinessEvents() {
   const { backend } = useApp();
+  const agents = usePolled(useCallback(() => backend.listAgents(), [backend]));
+  const agentName = (id: string) => (agents.data ?? []).find((a) => a.id === id)?.name ?? id;
   const [kinds, setKinds] = useState<EventKind[] | null>(null);
   const [max, setMax] = useState<Record<string, string>>({});
   const [note, setNote] = useState<{ ok: boolean; text: string } | null>(null);
@@ -95,12 +97,15 @@ export function BusinessEvents() {
       .catch(() => setKinds(null));
   }, [backend]);
   if (!kinds) return null;
-  const save = async (k: EventKind, enabled: boolean) => {
+  const save = async (k: EventKind, enabled: boolean, onlyLimit = false) => {
     setNote(null);
     try {
       const c = await backend.eventKindSet(k.kind, enabled, Number(max[k.kind] ?? k.max_per_day));
       setKinds((all) => (all ?? []).map((x) => (x.kind === c.kind ? c : x)));
-      setNote({ ok: true, text: enabled ? `${c.name}: aan. Vanaf nu zet ARNET daarbij een conceptopdracht klaar.` : `${c.name}: uit.` });
+      setNote({
+        ok: true,
+        text: onlyLimit ? `${c.name}: daglimiet ${c.max_per_day} bewaard.` : enabled ? `${c.name}: aan. Vanaf nu zet ARNET daarbij een opdracht klaar.` : `${c.name}: uit.`,
+      });
     } catch (e) {
       setNote({ ok: false, text: errorText(e) });
     }
@@ -109,9 +114,9 @@ export function BusinessEvents() {
     <section className="card stack" role="region" aria-label="Vanzelf na een gebeurtenis">
       <h2 className="section-title">Vanzelf na een gebeurtenis</h2>
       <p className="muted">
-        Kies waarbij ARNET zelf een specialist aan het werk zet. Er komt alleen een concept klaar (bijvoorbeeld een bedankmail); versturen gaat altijd
-        via Goedkeuringen. Alleen wat gebeurt nadat je iets aanzet telt, per factuur, offerte of klant één keer. Werkt alleen zolang ARNET of de
-        achtergronddienst draait; de noodstop geldt altijd.
+        Kies waarbij ARNET zelf een specialist aan het werk zet. De specialist schrijft alleen een concepttekst (bijvoorbeeld een bedankmail), die je
+        bij Taken leest en zelf verstuurt; ARNET verstuurt niets. Alleen wat gebeurt nadat je iets aanzet telt, per factuur, offerte of klant één
+        keer. Werkt alleen zolang ARNET of de achtergronddienst draait; de noodstop geldt altijd.
       </p>
       <ul className="cm-list">
         {kinds.map((k) => (
@@ -119,7 +124,7 @@ export function BusinessEvents() {
             <strong>{k.name}</strong>
             {k.agent ? (
               <>
-                <span className="muted small">specialist: {k.agent}</span>
+                <span className="muted small">specialist: {agentName(k.agent)}</span>
                 <label className="row">
                   Hooguit per dag
                   <input
@@ -132,6 +137,11 @@ export function BusinessEvents() {
                     style={{ width: 64 }}
                   />
                 </label>
+                {k.enabled && String(k.max_per_day) !== (max[k.kind] ?? "") && (
+                  <button className="btn" onClick={() => void save(k, true, true)}>
+                    Daglimiet opslaan
+                  </button>
+                )}
                 <button className="btn" onClick={() => void save(k, !k.enabled)}>
                   {k.enabled ? `${k.name} uitzetten` : `${k.name} aanzetten`}
                 </button>

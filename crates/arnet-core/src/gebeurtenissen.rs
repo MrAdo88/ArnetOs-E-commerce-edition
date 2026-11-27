@@ -89,7 +89,7 @@ pub fn set_config(conn: &Connection, paths: &Paths, enabled: bool, max_per_day: 
 }
 
 pub fn recent(conn: &Connection, limit: usize) -> Result<Vec<EventRun>, String> {
-    let mut stmt = conn.prepare("SELECT id, kind, subject, name, root_id, started_at, error FROM event_runs ORDER BY id DESC LIMIT ?1").map_err(err)?;
+    let mut stmt = conn.prepare("SELECT id, kind, subject, name, root_id, started_at, error FROM event_runs WHERE root_id >= 0 ORDER BY id DESC LIMIT ?1").map_err(err)?;
     let rows = stmt
         .query_map([limit as i64], |r| Ok(EventRun { id: r.get(0)?, kind: r.get(1)?, subject: r.get(2)?, name: r.get(3)?, root_id: r.get(4)?, started_at: r.get(5)?, error: r.get(6)? }))
         .map_err(err)?;
@@ -179,9 +179,11 @@ pub fn check_low_stock(conn: &Connection, paths: &Paths) -> Result<Vec<EventRun>
 
 // ---------------------------------------------------------------------------------------------------------------
 // B348: meer gebeurtenissen als startpunt (wens van ARIA uit het feedbackgesprek, B345). Zelfde tabellen en regels als
-// lage voorraad: standaard uit, alleen de gebruiker zet het aan, per onderwerp nooit dubbel, daglimiet, noodstop en
-// pauze gelden, alles in het logboek. Er wordt alleen een **opdracht** voor één specialist klaargezet (een concept
-// schrijven of voorbereiden); versturen, betalen of iets wijzigen gaat daarna gewoon via Goedkeuringen.
+// lage voorraad: standaard uit, alleen de gebruiker zet het aan, per onderwerp nooit dubbel, daglimiet, noodstop geldt
+// (de winkelpauze niet: dit zijn geen winkelacties), alles in het logboek. Er wordt alleen een **opdracht** voor één
+// specialist klaargezet: een concepttekst die de gebruiker bij Taken leest en zelf verstuurt. Niets gaat naar buiten.
+// Wat er bij het aanzetten al was (betaalde facturen, geaccepteerde offertes, klanten), wordt dan als "bestond al"
+// vastgelegd (`root_id` = -1), zodat een later ingelezen bankafschrift met een oudere boekdatum wél telt.
 
 pub const FACTUUR_BETAALD: &str = "factuur_betaald";
 pub const OFFERTE_GEACCEPTEERD: &str = "offerte_geaccepteerd";
@@ -207,14 +209,14 @@ fn naam(kind: &str) -> Result<&'static str, String> {
 }
 
 /// Wie het werk krijgt: de eerste agent uit de voorkeur die in deze editie zichtbaar is.
-fn agent_voor(kind: &str) -> String {
+fn agent_voor(conn: &Connection, kind: &str) -> String {
     let voorkeur: &[&str] = match kind {
         FACTUUR_BETAALD => &["facturatie", "klantenservice", "assistent"],
         OFFERTE_GEACCEPTEERD => &["facturatie", "assistent"],
         _ => &["klantenservice", "marketing", "assistent"],
     };
-    let ed = crate::edition::current();
-    voorkeur.iter().find(|a| ed.shows_agent(a)).map(|a| a.to_string()).unwrap_or_default()
+    // Zelfde regel als de takenmotor (B208): zichtbaar in deze editie en niet gearchiveerd, anders blijft werk liggen.
+    voorkeur.iter().find(|a| crate::werk::available(conn, a)).map(|a| a.to_string()).unwrap_or_default()
 }
 
 pub fn kind_config(conn: &Connection, kind: &str) -> Result<KindConfig, String> {
@@ -224,7 +226,7 @@ pub fn kind_config(conn: &Connection, kind: &str) -> Result<KindConfig, String> 
         .optional()
         .map_err(err)?;
     let (enabled, max_per_day, updated_at) = row.unwrap_or((false, DEFAULT_MAX_PER_DAY, None));
-    Ok(KindConfig { kind: kind.to_string(), name: name.to_string(), enabled, max_per_day, updated_at, agent: agent_voor(kind) })
+    Ok(KindConfig { kind: kind.to_string(), name: name.to_string(), enabled, max_per_day, updated_at, agent: agent_voor(conn, kind) })
 }
 
 pub fn kind_configs(conn: &Connection) -> Result<Vec<KindConfig>, String> {
@@ -240,7 +242,7 @@ pub fn set_kind_config(conn: &Connection, paths: &Paths, kind: &str, enabled: bo
     } else {
         kind_config(conn, kind)?.max_per_day
     };
-    if enabled && agent_voor(kind).is_empty() {
+    if enabled && agent_voor(conn, kind).is_empty() {
         return Err("In deze editie is er geen specialist voor deze gebeurtenis".into());
     }
     conn.execute(
@@ -250,6 +252,17 @@ pub fn set_kind_config(conn: &Connection, paths: &Paths, kind: &str, enabled: bo
         params![kind, enabled, max_per_day, now()],
     )
     .map_err(err)?;
+    if enabled {
+        // Wat er nu al is, telt niet als nieuwe gebeurtenis (eenmalig vastgelegd; een tweede keer aanzetten doet niets dubbel).
+        for (subject, naam) in onderwerpen(conn, kind)? {
+            conn.execute(
+                "INSERT INTO event_runs (kind, subject, name, root_id, started_at) SELECT ?1, ?2, ?3, -1, ?4
+                 WHERE NOT EXISTS (SELECT 1 FROM event_runs WHERE kind = ?1 AND subject = ?2)",
+                params![kind, subject, naam, now()],
+            )
+            .map_err(err)?;
+        }
+    }
     append_log(
         paths,
         crate::agentconfig::USER,
@@ -259,62 +272,70 @@ pub fn set_kind_config(conn: &Connection, paths: &Paths, kind: &str, enabled: bo
     kind_config(conn, kind)
 }
 
+/// Alle onderwerpen van een soort die nu "gebeurd" zijn: (onderwerp, naam). Een offerte die al een factuur werd, telt ook.
+fn onderwerpen(conn: &Connection, kind: &str) -> Result<Vec<(String, String)>, String> {
+    let sql = match kind {
+        FACTUUR_BETAALD => "SELECT 'factuur:' || id, customer_name FROM invoices WHERE status = 'betaald' ORDER BY id",
+        OFFERTE_GEACCEPTEERD => "SELECT 'offerte:' || id, number FROM quotes WHERE status IN ('geaccepteerd', 'gefactureerd') ORDER BY id",
+        NIEUWE_KLANT => "SELECT 'relatie:' || id, name FROM relations WHERE kind IN ('klant', 'beide') AND archived = 0 ORDER BY id",
+        other => return Err(format!("Onbekende gebeurtenis: {other}")),
+    };
+    let mut stmt = conn.prepare(sql).map_err(err)?;
+    let rows = stmt.query_map([], |r| Ok((r.get(0)?, r.get(1)?))).map_err(err)?;
+    rows.collect::<Result<_, _>>().map_err(err)
+}
+
 /// Eén gebeurtenis die werk kan starten: (onderwerp, naam voor mensen, opdrachttekst).
 type Kandidaat = (String, String, String);
 
-fn kandidaten(conn: &Connection, kind: &str, sinds: &str) -> Result<Vec<Kandidaat>, String> {
-    let ids = |sql: &str| -> Result<Vec<i64>, String> {
-        let mut stmt = conn.prepare(sql).map_err(err)?;
-        let rows = stmt.query_map([sinds], |r| r.get(0)).map_err(err)?;
-        rows.collect::<Result<_, _>>().map_err(err)
+/// De onderwerpen die nog niet in `event_runs` staan (nieuw sinds het aanzetten), met hun opdracht.
+fn kandidaten(conn: &Connection, kind: &str) -> Result<Vec<Kandidaat>, String> {
+    let gezien = |subject: &str| -> Result<bool, String> {
+        conn.query_row("SELECT EXISTS (SELECT 1 FROM event_runs WHERE kind = ?1 AND subject = ?2)", params![kind, subject], |r| r.get(0)).map_err(err)
     };
     let mut out = Vec::new();
-    match kind {
-        FACTUUR_BETAALD => {
-            for id in ids("SELECT id FROM invoices WHERE status = 'betaald' AND paid_at >= ?1 ORDER BY paid_at")? {
+    for (subject, _) in onderwerpen(conn, kind)? {
+        if gezien(&subject)? {
+            continue;
+        }
+        let id: i64 = subject.split(':').nth(1).and_then(|x| x.parse().ok()).ok_or("onderwerp zonder nummer")?;
+        out.push(match kind {
+            FACTUUR_BETAALD => {
                 let f = crate::facturatie::get(conn, id)?;
                 let nummer = f.number.clone().unwrap_or_else(|| format!("#{id}"));
-                out.push((
-                    format!("factuur:{id}"),
+                (
+                    subject,
                     format!("Factuur {nummer} van {} betaald", f.customer_name),
                     format!(
-                        "Factuur {nummer} van {} ({}) is betaald. Schrijf een korte, persoonlijke bedankmail als concept. Versturen \
-gebeurt pas na goedkeuring van de gebruiker; boek of verstuur zelf niets.",
+                        "Factuur {nummer} van {} ({}) is betaald. Schrijf een korte, persoonlijke bedankmail als concepttekst in je \
+resultaat. Verstuur, boek of maak zelf niets; de gebruiker leest het concept bij Taken en verstuurt het zelf.",
                         f.customer_name,
                         crate::db::euro(f.totals.total_cents)
                     ),
-                ));
+                )
             }
-        }
-        OFFERTE_GEACCEPTEERD => {
-            for id in ids("SELECT id FROM quotes WHERE status = 'geaccepteerd' AND decided_at >= ?1 ORDER BY decided_at")? {
+            OFFERTE_GEACCEPTEERD => {
                 let q = crate::offertes::get(conn, id)?;
-                out.push((
-                    format!("offerte:{id}"),
+                (
+                    subject,
                     format!("Offerte {} van {} geaccepteerd", q.number, q.relation_name),
                     format!(
-                        "Offerte {} ({}) voor {} is geaccepteerd. Zet op een rij wat er nu moet gebeuren (planning, wat de klant \
-nog moet aanleveren) en schrijf een bevestigingsmail als concept. De conceptfactuur maakt de gebruiker bij Offertes → Factuur \
-maken; versturen gebeurt pas na goedkeuring.",
+                        "Offerte {} ({}) voor {} is geaccepteerd. Zet op een rij wat er nu moet gebeuren (planning, wat de klant nog \
+moet aanleveren) en schrijf een bevestigingsmail als concepttekst in je resultaat. Maak géén factuur of conceptfactuur: dat doet \
+de gebruiker zelf bij Offertes → Factuur maken. Verstuur niets.",
                         q.number, q.title, q.relation_name
                     ),
-                ));
+                )
             }
-        }
-        NIEUWE_KLANT => {
-            let mut stmt = conn
-                .prepare("SELECT id, name FROM relations WHERE kind IN ('klant', 'beide') AND archived = 0 AND created_at >= ?1 ORDER BY created_at")
-                .map_err(err)?;
-            let rows: Vec<(i64, String)> = stmt.query_map([sinds], |r| Ok((r.get(0)?, r.get(1)?))).map_err(err)?.collect::<Result<_, _>>().map_err(err)?;
-            for (id, name) in rows {
-                out.push((
-                    format!("relatie:{id}"),
+            _ => {
+                let name: String = conn.query_row("SELECT name FROM relations WHERE id = ?1", [id], |r| r.get(0)).map_err(err)?;
+                (
+                    subject,
                     format!("Nieuwe klant {name}"),
-                    format!("{name} is nieuw als klant in Relaties. Schrijf een korte welkomstmail als concept. Versturen gebeurt pas na goedkeuring van de gebruiker."),
-                ));
+                    format!("{name} is nieuw als klant in Relaties. Schrijf een korte welkomstmail als concepttekst in je resultaat. Verstuur niets; de gebruiker leest het concept bij Taken en verstuurt het zelf."),
+                )
             }
-        }
-        other => return Err(format!("Onbekende gebeurtenis: {other}")),
+        });
     }
     Ok(out)
 }
@@ -341,12 +362,11 @@ pub fn check_business(conn: &Connection, paths: &Paths) -> Result<Vec<EventRun>,
     }
     let mut out = Vec::new();
     for cfg in kind_configs(conn)?.into_iter().filter(|c| c.enabled && !c.agent.is_empty()) {
-        let Some(sinds) = cfg.updated_at.clone() else { continue };
         let today: i64 = conn
-            .query_row("SELECT COUNT(*) FROM event_runs WHERE kind = ?1 AND started_at >= ?2", params![cfg.kind, crate::db::local_day_start()], |r| r.get(0))
+            .query_row("SELECT COUNT(*) FROM event_runs WHERE kind = ?1 AND root_id >= 0 AND started_at >= ?2", params![cfg.kind, crate::db::local_day_start()], |r| r.get(0))
             .map_err(err)?;
         let mut room = (cfg.max_per_day - today).max(0) as usize;
-        for (subject, name, task) in kandidaten(conn, &cfg.kind, &sinds)? {
+        for (subject, name, task) in kandidaten(conn, &cfg.kind)? {
             if room == 0 {
                 break;
             }
@@ -356,7 +376,7 @@ pub fn check_business(conn: &Connection, paths: &Paths) -> Result<Vec<EventRun>,
                 agent_id: cfg.agent.clone(),
                 title: name.chars().take(80).collect(),
                 description: task,
-                required_outputs: "een concepttekst (niet versturen)".into(),
+                required_outputs: "een concepttekst in het resultaat (niets versturen of aanmaken)".into(),
                 acceptance_criteria: String::new(),
                 priority: 2,
             };
@@ -406,49 +426,78 @@ mod tests {
         }
     }
 
+    fn klant(conn: &Connection, p: &Paths, name: &str) -> crate::relaties::Relation {
+        use crate::relaties::{create, RelationInput, KLANT};
+        create(conn, p, &RelationInput { kind: KLANT.into(), name: name.into(), email: "info@voorbeeld.nl".into(), payment_days: 14, ..Default::default() }).unwrap()
+    }
+
+    fn betaalde_factuur(conn: &Connection, p: &Paths, nummer: &str, paid_at: &str) -> i64 {
+        let inv = crate::facturatie::create_concept(conn, p, &crate::facturatie::NewInvoice {
+            customer_vat_id: String::new(), customer_name: "Bakkerij De Vries".into(), customer_email: "info@devries.nl".into(),
+            customer_address: String::new(), notes: String::new(),
+            lines: vec![crate::facturatie::Line { description: "Advies".into(), quantity: 1, unit_cents: 10_000, vat_code: "hoog".into() }],
+        }).unwrap();
+        conn.execute("UPDATE invoices SET status = 'verstuurd', number = ?2 WHERE id = ?1", params![inv.id, nummer]).unwrap();
+        crate::facturatie::mark_paid_at(conn, p, inv.id, paid_at).unwrap();
+        inv.id
+    }
+
     #[test]
     fn b348_factuur_offerte_en_klant_zetten_een_opdracht_klaar() {
         let (_d, p, conn) = setup();
-        use crate::relaties::{create, RelationInput, KLANT};
-        let oud = create(&conn, &p, &RelationInput { kind: KLANT.into(), name: "Oude Klant".into(), payment_days: 14, ..Default::default() }).unwrap();
+        let oud = klant(&conn, &p, "Oude Klant");
+        betaalde_factuur(&conn, &p, "2025-0099", "2025-12-01T12:00:00Z");
         assert!(check_business(&conn, &p).unwrap().is_empty(), "standaard uit");
         for k in [FACTUUR_BETAALD, OFFERTE_GEACCEPTEERD, NIEUWE_KLANT] {
             assert!(set_kind_config(&conn, &p, k, true, 0).is_err());
             set_kind_config(&conn, &p, k, true, 2).unwrap();
         }
         assert!(set_kind_config(&conn, &p, "onzin", true, 2).is_err());
-        // Wat er al was vóór het aanzetten, telt niet.
-        conn.execute("UPDATE relations SET created_at = '2020-01-01T00:00:00Z' WHERE id = ?1", [oud.id]).unwrap();
-        std::thread::sleep(std::time::Duration::from_millis(1100));
-        let klant = create(&conn, &p, &RelationInput { kind: KLANT.into(), name: "Bakkerij De Vries".into(), email: "info@devries.nl".into(), payment_days: 14, ..Default::default() }).unwrap();
-        let inv = crate::facturatie::create_concept(&conn, &p, &crate::facturatie::NewInvoice {
-            customer_vat_id: String::new(), customer_name: "Bakkerij De Vries".into(), customer_email: "info@devries.nl".into(),
-            customer_address: String::new(), notes: String::new(),
-            lines: vec![crate::facturatie::Line { description: "Advies".into(), quantity: 1, unit_cents: 10_000, vat_code: "hoog".into() }],
-        }).unwrap();
-        conn.execute("UPDATE invoices SET status = 'verstuurd', number = '2026-0001' WHERE id = ?1", [inv.id]).unwrap();
-        crate::facturatie::mark_paid(&conn, &p, inv.id).unwrap();
+        assert!(check_business(&conn, &p).unwrap().is_empty(), "wat er al was bij het aanzetten telt niet");
+        assert!(recent(&conn, 10).unwrap().is_empty(), "'bestond al' staat niet in de lijst");
+        let nieuw = klant(&conn, &p, "Bakkerij De Vries");
+        // Een bankafschrift dat later wordt ingelezen, met een boekdatum van vóór het aanzetten: telt wél.
+        betaalde_factuur(&conn, &p, "2026-0001", "2020-01-01T12:00:00Z");
+        // Offerte geaccepteerd en meteen gefactureerd, vóór de volgende ronde: telt ook.
         let q = crate::offertes::create(&conn, &p, &crate::offertes::NewQuote {
-            relation_id: klant.id, title: "Nieuwe website".into(), intro: String::new(), valid_days: 30,
+            relation_id: nieuw.id, title: "Nieuwe website".into(), intro: String::new(), valid_days: 30,
             lines: vec![crate::facturatie::Line { description: "Website".into(), quantity: 1, unit_cents: 50_000, vat_code: "hoog".into() }],
         }).unwrap();
         crate::offertes::set_status(&conn, &p, q.id, crate::offertes::GEACCEPTEERD).unwrap();
+        crate::offertes::to_invoice(&conn, &p, q.id).unwrap();
         let runs = check_business(&conn, &p).unwrap();
         let kinds: Vec<&str> = runs.iter().map(|r| r.kind.as_str()).collect();
         assert_eq!(kinds, [FACTUUR_BETAALD, OFFERTE_GEACCEPTEERD, NIEUWE_KLANT], "{runs:?}");
         assert!(runs.iter().all(|r| r.root_id > 0 && r.error.is_none()));
         let w = crate::werk::get(&conn, runs[0].root_id).unwrap();
         assert_eq!(w.agent_id, "facturatie");
-        assert!(w.description.contains("2026-0001") && w.description.contains("als concept") && w.description.contains("pas na goedkeuring"), "{}", w.description);
-        assert!(!runs.iter().any(|r| r.name.contains("Oude Klant")), "geen oude geschiedenis");
+        assert!(w.description.contains("2026-0001") && w.description.contains("concepttekst") && w.description.contains("Verstuur, boek of maak zelf niets"), "{}", w.description);
+        assert!(crate::werk::get(&conn, runs[1].root_id).unwrap().description.contains("Maak géén factuur"));
+        assert!(!runs.iter().any(|r| r.name.contains("Oude Klant") || r.name.contains(&oud.name)), "geen oude geschiedenis");
         assert!(check_business(&conn, &p).unwrap().is_empty(), "nooit dubbel");
+        // Daglimiet: 2 per dag; er is er vandaag al 1 per soort, dus nog 1.
+        for n in ["A", "B", "C"] {
+            klant(&conn, &p, &format!("Klant {n}"));
+        }
+        assert_eq!(check_business(&conn, &p).unwrap().len(), 1, "daglimiet");
         // Daglimiet wijzigen houdt het startmoment; uitzetten stopt alles.
         let voor = kind_config(&conn, NIEUWE_KLANT).unwrap().updated_at;
         assert_eq!(set_kind_config(&conn, &p, NIEUWE_KLANT, true, 5).unwrap().updated_at, voor);
+        // Noodstop: niets.
+        crate::store::set_emergency_stop(&p, true, "test").unwrap();
+        assert!(check_business(&conn, &p).unwrap().is_empty(), "noodstop");
+        crate::store::set_emergency_stop(&p, false, "test").unwrap();
         set_kind_config(&conn, &p, NIEUWE_KLANT, false, 5).unwrap();
-        create(&conn, &p, &RelationInput { kind: KLANT.into(), name: "Nog Een".into(), payment_days: 14, ..Default::default() }).unwrap();
-        assert!(check_business(&conn, &p).unwrap().is_empty());
-        assert!(crate::store::read_log(&p, 50).unwrap().iter().any(|l| l.action == "Factuur betaald: specialist ingezet"));
+        assert!(check_business(&conn, &p).unwrap().is_empty(), "uit");
+        assert!(crate::store::read_log(&p, 80).unwrap().iter().any(|l| l.action == "Factuur betaald: specialist ingezet"));
+    }
+
+    #[test]
+    fn b348_gearchiveerde_specialist_krijgt_geen_werk() {
+        let (_d, p, conn) = setup();
+        conn.execute("UPDATE agents SET status = 'gearchiveerd' WHERE id IN ('klantenservice', 'marketing', 'assistent')", []).unwrap();
+        assert_eq!(kind_config(&conn, NIEUWE_KLANT).unwrap().agent, "");
+        assert!(set_kind_config(&conn, &p, NIEUWE_KLANT, true, 2).is_err());
     }
 
     #[test]
