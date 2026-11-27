@@ -158,7 +158,7 @@ class Trainingsdata(unittest.TestCase):
         for r in train:
             if r["soort"] == "route":
                 per_keuze[r["messages"][2]["content"]] = per_keuze.get(r["messages"][2]["content"], 0) + 1
-        self.assertEqual(set(per_keuze.values()), {20}, per_keuze)
+        self.assertEqual(set(per_keuze.values()), {23}, per_keuze)  # v0.8 (B333): 23 per keuze
         # v0.5 (B318): 70 beschrijvingen, elk 35 tot 44 woorden; voorraad op nul is voorraad met aantal 0, een
         # actie- of kortingsprijs is winkel.prijs.
         beschr = [r for r in train if r["soort"] == "beschrijving"]
@@ -262,7 +262,7 @@ class Trainingsscript(unittest.TestCase):
     def test_proefstand_leest_de_gegevens_zonder_model_of_gpu(self):
         uit = subprocess.run([sys.executable, str(HIER / "train_dunky.py"), "--proef"], capture_output=True, text=True)
         self.assertEqual(uit.returncode, 0, uit.stderr)
-        self.assertIn("train: 615 voorbeelden", uit.stdout)
+        self.assertIn("train: 630 voorbeelden", uit.stdout)
         self.assertIn("validatie: 88 voorbeelden", uit.stdout)
         self.assertIn("er is niets getraind", uit.stdout)
 
@@ -281,12 +281,21 @@ class Trainingsscript(unittest.TestCase):
         self.assertTrue(modelfile.splitlines()[3].startswith("FROM ./"), "geen pad van een andere computer in het Modelfile")
         # Elk verslag hoort bij precies de gegevens van zijn run: die staan in git bij de commit uit het verslag
         # (latere versies hebben andere gegevens).
-        for versie in ("v0.1", "v0.2", "v0.3", "v0.4", "v0.5", "v0.6", "v0.7"):
+        for versie in ("v0.1", "v0.2", "v0.3", "v0.4", "v0.5", "v0.6", "v0.7", "v0.8"):
             verslag = json.loads((HIER / f"trainingsverslag-{versie}.json").read_text(encoding="utf-8"))
             for naam in ("data/train.jsonl", "data/validatie.jsonl"):
                 oud = subprocess.run(["git", "show", f"{verslag['invoer_git_commit']}:tools/dunky/{naam}"], cwd=REPO, capture_output=True, check=True).stdout
                 self.assertEqual(verslag["invoer_sha256"][naam], hashlib.sha256(oud).hexdigest(), f"{versie} {naam}")
         self.assertEqual((verslag["basis"], verslag["basis_licentie"]), ("Qwen/Qwen2.5-1.5B-Instruct", "Apache-2.0"))
+        # Bewaarde adapters (B334): de gewichten zijn precies die uit het trainingsverslag, zonder pad van een computer.
+        for versie in ("v0.1", "v0.5", "v0.7"):
+            map_ = HIER / "modellen" / f"dunky-{versie}-adapter"
+            gewichten = (map_ / "adapter_model.safetensors").read_bytes()
+            verslag = json.loads((HIER / f"trainingsverslag-{versie}.json").read_text(encoding="utf-8"))
+            self.assertEqual(hashlib.sha256(gewichten).hexdigest(), verslag["adapter_sha256"], versie)
+            config = json.loads((map_ / "adapter_config.json").read_text(encoding="utf-8"))
+            self.assertEqual(config["base_model_name_or_path"], "Qwen/Qwen2.5-1.5B-Instruct", versie)
+            self.assertTrue((map_ / "LEESMIJ.md").exists(), versie)
         self.assertIn("alleen als Dunky beter is dan het basismodel", leesmij)
 
 

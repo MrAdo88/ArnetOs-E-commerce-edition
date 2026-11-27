@@ -305,6 +305,11 @@ qwen2.5:7b (anders gestelde vraag: 66). Rapport met logboek per vraag: `reports/
   methode verlaagt vooral het basismodel; alleen v0.5 haalt het met beide methoden, v0.7 heeft de ruimste voorsprong
   bij beschrijvingen. De score ziet geen taalfouten, en die maken alle modellen. Echte opdrachten uit de Leerbank
   kunnen erbij (na lekcontrole, buiten git); de Leerbank is nog leeg. Niets uitgebracht: eerst een taaloordeel.
+- Dunky in `main` en v0.8 (B333): samengevoegd (PR #532). Taaloordeel klaargezet: tien beschrijvingen blind naast
+  elkaar, wacht op de founder. v0.8 (extra doorstuurvoorbeelden) is slechter dan v0.7 (gewoon 69 tegen 74, apart 80 tegen
+  88; gereedschap zakt): niet uitgebracht. Kleine wijzigingen verschuiven het gedrag onvoorspelbaar.
+- Adapters bewaard (B334): Dunky v0.5 en v0.7 staan in `tools/dunky/modellen/`, met controlegetal en uitleg, zodat
+  ze na het taaloordeel nog kunnen worden uitgebracht (apart akkoord).
 
 ## Universal Agent Workspace: sessies (B263) (23-11)
 

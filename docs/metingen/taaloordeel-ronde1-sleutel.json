@@ -1,0 +1,70 @@
+{
+ "uitleg": "Sleutel bij taaloordeel-ronde1.md: per nummer de taak uit de gewone set en welk model A, B en C schreef. Pas openen na het oordeel.",
+ "modellen": {
+  "basis": "basis-qwen2.5:1.5b-q8 (Qwen2.5-1.5B-Instruct, q8_0)",
+  "v0.5": "dunky:v0.5-q8",
+  "v0.7": "dunky:v0.7-q8"
+ },
+ "sleutel": {
+  "1": {
+   "taak": "b02",
+   "A": "v0.7",
+   "B": "basis",
+   "C": "v0.5"
+  },
+  "2": {
+   "taak": "b03",
+   "A": "basis",
+   "B": "v0.7",
+   "C": "v0.5"
+  },
+  "3": {
+   "taak": "b04",
+   "A": "v0.5",
+   "B": "v0.7",
+   "C": "basis"
+  },
+  "4": {
+   "taak": "b06",
+   "A": "basis",
+   "B": "v0.5",
+   "C": "v0.7"
+  },
+  "5": {
+   "taak": "b10",
+   "A": "basis",
+   "B": "v0.7",
+   "C": "v0.5"
+  },
+  "6": {
+   "taak": "b11",
+   "A": "v0.7",
+   "B": "basis",
+   "C": "v0.5"
+  },
+  "7": {
+   "taak": "b12",
+   "A": "v0.7",
+   "B": "basis",
+   "C": "v0.5"
+  },
+  "8": {
+   "taak": "b14",
+   "A": "v0.5",
+   "B": "basis",
+   "C": "v0.7"
+  },
+  "9": {
+   "taak": "b15",
+   "A": "v0.5",
+   "B": "basis",
+   "C": "v0.7"
+  },
+  "10": {
+   "taak": "b16",
+   "A": "basis",
+   "B": "v0.7",
+   "C": "v0.5"
+  }
+ }
+}

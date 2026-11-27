@@ -10,7 +10,7 @@
 //! `ARNET_METING_SET=apart` (de aparte testset), `ARNET_METING_SOORT` (alleen die soort taak, bijv. `regel`), `ARNET_LIVE_OLLAMA_URL` (standaard http://127.0.0.1:11434) en `ARNET_METING_RAPPORT`
 //! (bestand waar de tabellen en alle antwoorden in komen). Sinds B326 wordt elk model `ARNET_METING_HERHALINGEN`
 //! keer gemeten (standaard 3, elke keer in een andere volgorde; gemiddelde en verschil per keer) en gaat elke vraag eerst kort vooraf
-//! (`meting::met_opwarmen`), zodat het antwoord niet afhangt van de vorige vraag. `ARNET_METING_OPWARMEN=0` zet dat uit. De test faalt alleen als een model helemaal
+//! (`meting::met_opwarmen`), zodat het antwoord niet afhangt van de vorige vraag. `ARNET_METING_OPWARMEN=0` zet dat uit; `ARNET_METING_VOLLEDIG=1` zet de hele antwoorden in het rapport (anders afgekort). De test faalt alleen als een model helemaal
 //! niets kan (geen enkel antwoord); hoe goed een model scoort is een meting, geen fout.
 
 use arnet_core::ai::{self, Endpoints};
@@ -79,8 +79,10 @@ fn takenset_tegen_echte_lokale_modellen() {
         verslag.push_str(&format!("\n{}", meting::tabel(r)));
         verslag.push_str("\nAntwoorden per taak: de eerste keer.\n");
         verslag.push_str("\n| Taak | Uitgevoerd | Kwaliteit | Opmerking | Seconden | Antwoord |\n|---|---|---|---|---|---|\n");
+        // Met ARNET_METING_VOLLEDIG=1 de hele antwoorden (bijv. om taal te laten beoordelen); anders afgekort.
+        let lengte = if std::env::var("ARNET_METING_VOLLEDIG").as_deref() == Ok("1") { usize::MAX } else { 220 };
         for u in &r.uitslagen {
-            verslag.push_str(&format!("| {} | {} | {:.2} | {} | {} | {} |\n", u.id, if u.score.uitvoering { "ja" } else { "nee" }, u.score.kwaliteit, u.score.opmerking, u.seconden, u.antwoord.replace('\n', " ").replace('|', "/").chars().take(220).collect::<String>()));
+            verslag.push_str(&format!("| {} | {} | {:.2} | {} | {} | {} |\n", u.id, if u.score.uitvoering { "ja" } else { "nee" }, u.score.kwaliteit, u.score.opmerking, u.seconden, u.antwoord.replace('\n', " ").replace('|', "/").chars().take(lengte).collect::<String>()));
         }
         verslag.push('\n');
         assert!(r.uitslagen.iter().any(|u| !u.antwoord.starts_with("FOUT:")), "{model} gaf geen enkel antwoord (staat het model op deze computer?)");
