@@ -1759,6 +1759,27 @@ verwijderen zijn geen handeling: die vragen altijd eerst goedkeuring via een spe
     )
 }
 
+/// Zoveel oudere berichten van de gebruiker gaan hooguit mee (B344), elk ingekort tot zoveel tekens.
+const EERDER_MAX: usize = 30;
+const EERDER_CHARS: usize = 300;
+
+/// B344: de berichten van de gebruiker van vóór de laatste HISTORY berichten, letterlijk en ingekort, de nieuwste
+/// EERDER_MAX. Opdrachten die ARNET uitvoerde tellen mee als "(opdracht)".
+fn eerdere_gebruikersberichten(all: &[Message]) -> String {
+    let start = all.len().saturating_sub(HISTORY);
+    let ouder: Vec<&Message> = all[..start].iter().filter(|m| m.role == "gebruiker").collect();
+    let weg = ouder.len().saturating_sub(EERDER_MAX);
+    let mut regels: Vec<String> = Vec::new();
+    if weg > 0 {
+        regels.push(format!("(nog {weg} oudere berichten weggelaten)"));
+    }
+    for m in &ouder[weg..] {
+        let soort = if m.soort == OPDRACHT { " (opdracht)" } else { "" };
+        regels.push(format!("- Gebruiker{soort}: {}", shorten(&m.content, EERDER_CHARS)));
+    }
+    regels.join("\n")
+}
+
 /// De laatste berichten van het gesprek als beurten voor de AI (B313): online diensten krijgen ze als
 /// echte heen-en-weer-berichten, Ollama en ARNET LLM als tekstblok (`ai::with_history`).
 fn history_turns(all: &[Message]) -> Vec<crate::ai::Beurt> {
@@ -2219,6 +2240,10 @@ fn respond_inner(
     // B340: ouder dan de meegestuurde berichten? Dan weet de AI dat er meer was (in de test zei ARIA "je hebt geen prijs
     // genoemd" over een prijs die buiten de laatste berichten viel).
     let ingekort = model_messages.len() > HISTORY;
+    // B344: langer geheugen. Van de berichten die buiten de laatste HISTORY vallen, gaan die van de gebruiker zelf
+    // letterlijk (ingekort) mee: wat de gebruiker vertelde (zijn prijs, zijn doel, zijn cijfers) blijft zo bekend, zonder
+    // samenvatting door de AI (die kost een extra aanroep en kan iets verdraaien).
+    let eerder = eerdere_gebruikersberichten(&model_messages);
     // B210: zei ARIA net "zeg het als het team dit moet oppakken"? Dan telt een kort "ja" als opdracht.
     // B327: opdrachten tussendoor ("toon het weer") tellen niet: het aanbod geldt nog als er alleen opdrachten na kwamen.
     let team_offered = model_messages.iter().rev().filter(|m| m.soort != OPDRACHT).find(|m| m.role != "gebruiker").is_some_and(|m| offered_team(&m.content));
@@ -2322,13 +2347,15 @@ fn respond_inner(
         attachments_prompt(conn, id)? + &photo_note,
         // B313: het eerdere gesprek gaat apart mee (`with_history`); zonder gesprek zegt de opdracht dat.
         if history.is_empty() {
-            "--- Gesprek tot nu toe ---\n(nog geen eerdere berichten)\n\n"
+            "--- Gesprek tot nu toe ---\n(nog geen eerdere berichten)\n\n".to_string()
         } else if ingekort {
-            "--- Let op: dit gesprek is langer dan wat je ziet; alleen de laatste berichten zijn meegestuurd. Vraagt de gebruiker \
-naar iets van eerder dat je niet ziet, zeg dan dat je dat deel van het gesprek niet meer ziet en vraag het na; zeg niet dat het \
-niet gezegd is. ---\n\n"
+            format!(
+                "--- Eerder in dit gesprek: de berichten van de gebruiker zelf (letterlijk, ingekort; je eigen antwoorden daarop zijn \
+niet meegestuurd) ---\n{eerder}\n--- Staat iets van eerder hier niet bij en ook niet in de laatste berichten, zeg dan dat je \
+dat deel van het gesprek niet meer ziet en vraag het na; zeg niet dat het niet gezegd is. ---\n\n"
+            )
         } else {
-            ""
+            String::new()
         },
         lang.name(),
     );
@@ -3330,8 +3357,27 @@ mod tests {
             id = Some(ask(&conn, &p, &s, &Endpoints::default(), id, &format!("Vraag {i}")).unwrap().conversation.id);
         }
         let r: Vec<String> = seen.lock().unwrap().iter().map(|r| r.2.clone()).collect();
-        assert!(!r[5].contains("dit gesprek is langer"), "10 berichten: alles past nog");
-        assert!(r[7].contains("dit gesprek is langer") && !r[7].contains("Gebruiker: Vraag 0"), "14 berichten: de oudste vallen weg en dat staat erbij");
+        assert!(!r[5].contains("Eerder in dit gesprek"), "10 berichten: alles past nog");
+        // B344: de oudste vragen van de gebruiker gaan letterlijk mee in een apart blok (langer geheugen).
+        let blok = r[7].split("--- Eerder in dit gesprek").nth(1).expect("blok met eerdere berichten").split("--- Staat iets").next().unwrap();
+        assert!(blok.contains("- Gebruiker: Vraag 0") && !blok.contains("- Gebruiker: Vraag 1"), "alleen wat buiten de laatste berichten valt: {blok}");
+        assert!(!blok.contains("Oké."), "eigen antwoorden niet in het blok");
+    }
+
+    /// B344: oudere berichten van de gebruiker gaan letterlijk en ingekort mee, hooguit EERDER_MAX; opdrachten gemarkeerd.
+    #[test]
+    fn b344_eerdere_gebruikersberichten() {
+        let m = |id: i64, role: &str, content: &str, soort: &str| Message { id, role: role.into(), content: content.into(), created_at: String::new(), soort: soort.into() };
+        let mut all = vec![m(1, "gebruiker", "De coating kost 49,95 euro.", "gewoon"), m(2, "assistent", "Mooi.", "gewoon"), m(3, "gebruiker", "toon het weer", OPDRACHT)];
+        assert_eq!(eerdere_gebruikersberichten(&all), "", "alles past nog in de laatste berichten");
+        for i in 0..HISTORY as i64 {
+            all.push(m(10 + i, if i % 2 == 0 { "gebruiker" } else { "assistent" }, &format!("bericht {i}"), "gewoon"));
+        }
+        let e = eerdere_gebruikersberichten(&all);
+        assert!(e.contains("- Gebruiker: De coating kost 49,95 euro.") && e.contains("- Gebruiker (opdracht): toon het weer") && !e.contains("Mooi."), "{e}");
+        let veel: Vec<Message> = (0..(EERDER_MAX as i64 * 2 + HISTORY as i64)).map(|i| m(i, "gebruiker", &format!("v{i}"), "gewoon")).collect();
+        let e = eerdere_gebruikersberichten(&veel);
+        assert!(e.starts_with(&format!("(nog {EERDER_MAX} oudere berichten weggelaten)")) && e.lines().count() == EERDER_MAX + 1, "{e}");
     }
 
     /// B340: zinnen worden niet geknipt in een e-mailadres, webadres of bedrag; een weggehaalde belofte laat dus
