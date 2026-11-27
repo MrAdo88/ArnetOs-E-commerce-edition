@@ -936,7 +936,24 @@ function ProofCard() {
         <button className="btn ghost" disabled={!proof.can_revert} onClick={() => void act(() => backend.proofRevert(), "Terugzetten")}>
           Terugzetten
         </button>
-        {proof.up?.approval === "wacht" || proof.back?.approval === "wacht" ? (
+        <button
+          className="btn ghost"
+          disabled={!proof.can_start_product}
+          onClick={async () => {
+            setNote(null);
+            try {
+              await backend.proofProduct();
+              setNote({ ok: true, text: "Testproduct klaargezet. Keur het goed bij Goedkeuringen; daarna maakt ARNET het als concept aan (niet zichtbaar voor klanten) en leest het terug. Verwijderen doe je zelf in Shopify." });
+              onChange();
+              await reload();
+            } catch (e) {
+              setNote({ ok: false, text: errorText(e) });
+            }
+          }}
+        >
+          Testproduct als concept (D)
+        </button>
+        {proof.up?.approval === "wacht" || proof.back?.approval === "wacht" || proof.product?.approval === "wacht" ? (
           <button className="link" onClick={() => navigate("approvals")}>
             Naar Goedkeuringen
           </button>

@@ -38,9 +38,13 @@ describe("ARIA-uitvoer in de balk (B284)", () => {
     expect(first.getAttribute("aria-label")).toMatch(/^Weer in .* \(1 van 2\)$/);
     expect(within(first).getByText(/Bron: Open-Meteo/)).toBeTruthy();
     expect(out.getAllByRole("tab")[0].getAttribute("aria-selected")).toBe("true");
-    // Bladeren: naar het kladblok en terug.
-    fireEvent.click(out.getByRole("button", { name: "Volgende kaart" }));
-    expect(out.getAllByRole("tab")[1].getAttribute("aria-selected")).toBe("true");
+    // Bladeren: naar het kladblok en terug. Komt er tijdens het klikken nog iets nieuws binnen (het antwoord van
+    // ARIA), dan springt de kaart bewust terug naar het nieuwste; daarom klikken en controleren we samen tot het
+    // vaststaat (op een trage testmachine faalde dit anders soms).
+    await waitFor(() => {
+      if (out.getAllByRole("tab")[1].getAttribute("aria-selected") !== "true") fireEvent.click(out.getByRole("button", { name: "Volgende kaart" }));
+      expect(out.getAllByRole("tab")[1].getAttribute("aria-selected")).toBe("true");
+    });
     expect(out.getByRole("button", { name: "Volgende kaart" }).hasAttribute("disabled")).toBe(true);
     fireEvent.click(out.getByRole("button", { name: "Vorige kaart" }));
     expect(out.getAllByRole("tab")[0].getAttribute("aria-selected")).toBe("true");

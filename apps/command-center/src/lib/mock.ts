@@ -5279,6 +5279,10 @@ export function createMockBackend(
       const b = u ? last(u.key.replace("proef:op:", "proef:terug:")) : null;
       // De demo voert niets echt uit: een "demo:"-uitkomst telt als nog niet uitgevoerd (in de kern bestaat die niet).
       const real = (s: ProofStepT | null) => (s && s.status === "gedaan" && s.result?.startsWith("demo:") ? { ...s, status: "goedgekeurd (demo)", result: null } : s);
+      const pa = appActions.find((x) => x.app === "shopify" && x.kind === "product_concept" && x.title === "Product als concept in Shopify: ARNET-proef (mag weg)");
+      const pg = pa ? approvals.find((x) => x.id === pa.approval_id) : undefined;
+      const product = real(pa ? { action_id: pa.id, approval_id: pa.approval_id, title: pa.title, status: pa.status, result: pa.result, error: pa.error, created_at: pa.created_at, routine: false, approval: pg?.status ?? "" } : null);
+      const productDone = (s: typeof product) => !!s && s.status === "gedaan" && !!s.result?.includes("aangemaakt en gecontroleerd");
       const up = real(u?.step ?? null);
       const back = real(b?.step ?? null);
       // Een demo-uitkomst ("demo: niets naar Shopify gestuurd") is nooit een gecontroleerde wijziging.
@@ -5290,7 +5294,7 @@ export function createMockBackend(
       const finished = (s: typeof up) => !s || (s.status !== "wacht_op_goedkeuring" && s.status !== "bezig");
       const canRevert = done(up) && (!back || ["mislukt", "afgewezen"].includes(back.status));
       const canStart = finished(up) && finished(back) && (!up || done(back) || !done(up));
-      const lines = ([["Wijziging", up], ["Terugzetten", back]] as const)
+      const lines = ([["Wijziging", up], ["Terugzetten", back], ["Testproduct", product]] as const)
         .filter(([, s]) => s)
         .map(([l, s]) => `${l} (${s!.created_at} UTC, actie #${s!.action_id}, ${s!.routine ? "routine" : "met goedkeuring"}): ${s!.title} — ${s!.result ?? s!.error ?? s!.status.replace(/_/g, " ")}`);
       const out: Proof = {
@@ -5301,7 +5305,10 @@ export function createMockBackend(
           { code: "E", label: "Uitgevoerd in Shopify", state: st(up?.status === "gedaan", !!up && ["mislukt", "afgewezen"].includes(up.status)) },
           { code: "H", label: "Teruggelezen: het nieuwe aantal staat echt in Shopify", state: st(done(up), failed(up)) },
           { code: "T", label: "Teruggezet naar het oude aantal (en gecontroleerd)", state: st(done(back), failed(back)) },
+          { code: "D", label: "Testproduct als concept aangemaakt en teruggelezen", state: st(productDone(product), !!product && (["mislukt", "onzeker", "afgewezen"].includes(product.status) || (product.status === "gedaan" && !productDone(product)))) },
         ],
+        product,
+        can_start_product: !product || (product.status !== "wacht_op_goedkeuring" && product.status !== "bezig"),
         can_start: canStart,
         can_revert: canRevert,
         evidence: lines.join("\n"),
@@ -5317,6 +5324,10 @@ export function createMockBackend(
       const n = businessOps.filter((o) => o.op_key.startsWith("proef:op:")).length + 1;
       const title = `Proefwijziging: voorraad ${v.product_title} ${old} → ${old + 1}`;
       return bizPropose("shopify.voorraad", "voorraad", title, `Proef met je echte winkel (in Shopify, beschikbare voorraad). ${title}`, { inventory_item_id: v.inventory_item_id, old, new: old + 1 }, { kind: "voorraad", old, next: old + 1 }, `proef:op:${v.inventory_item_id}:${old}:${old + 1}:${n}`);
+    },
+    async proofProduct() {
+      if (!(await api.proofStatus()).can_start_product) throw "Het testproduct staat al klaar: keur het goed of af bij Goedkeuringen";
+      return api.shopifyProductPropose("ARNET-proef (mag weg)", "Testproduct van ARNET voor de eindtest. Staat als concept, niet zichtbaar voor klanten; je kunt het verwijderen.", "", [], ["arnet-proef"]);
     },
     async proofRevert() {
       if (!settings.shopify_shop.trim()) throw "Koppel eerst je Shopify-winkel bij Instellingen → Webshop";

@@ -18,6 +18,13 @@ Legenda: ✅ klaar · 🔄 bezig · ⏳ nog niet gestart · ⛔ geblokkeerd
 
 
 
+## Eindtest D: testproduct als concept (B353) (27-11)
+
+✅ Webshop → Proefwijziging: nieuwe knop "Testproduct als concept (D)". Na je goedkeuring maakt ARNET "ARNET-proef (mag
+weg)" aan als concept in Shopify (niet zichtbaar voor klanten) en leest terug of het er echt staat; alleen dan wordt D
+"ja". Verwijderen doe je zelf in Shopify. Ook bij gewone nieuwe producten leest ARNET nu terug. Getest met tests en in de
+demo; nog niet met je echte winkel.
+
 ## Proefwijziging met je echte winkel (B351) (27-11)
 
 ✅ Webshop → Proefwijziging met je echte winkel: kies een testproduct en klik "Proef starten (+1)", keur goed bij

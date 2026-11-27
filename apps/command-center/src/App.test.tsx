@@ -3737,9 +3737,16 @@ describe("Command Center", () => {
     await expect(backend.proofStart("x")).rejects.toMatch(/loopt al een proef/);
     await backend.decideApproval(wait.id, true);
     const p = await backend.proofStatus();
-    expect(p.checks.map((c) => c.state)).toEqual(["ja", "nog niet", "nog niet", "nog niet"]);
+    expect(p.checks.map((c) => c.state)).toEqual(["ja", "nog niet", "nog niet", "nog niet", "nog niet"]);
     expect(p.can_revert).toBe(false);
     await expect(backend.proofRevert()).rejects.toMatch(/geen uitgevoerde/);
+    // Eindtest D: testproduct als concept, wacht altijd op goedkeuring; de demo noemt het niet gecontroleerd.
+    fireEvent.click(box.getByRole("button", { name: "Testproduct als concept (D)" }));
+    expect(await box.findByText(/Testproduct klaargezet/)).toBeTruthy();
+    await expect(backend.proofProduct()).rejects.toMatch(/staat al klaar/);
+    const prod = (await backend.listApprovals("wacht", 100)).find((a) => a.title === "Product als concept in Shopify: ARNET-proef (mag weg)")!;
+    await backend.decideApproval(prod.id, true);
+    expect((await backend.proofStatus()).checks.find((c) => c.code === "D")!.state).toBe("nog niet");
   });
 
   it("B331: vanzelf bij lage voorraad: standaard uit, aanzetten met daglimiet", async () => {
