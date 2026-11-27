@@ -1568,6 +1568,18 @@ fn arnet_kan_feit_vers(conn: &Connection, paths: &Paths, settings: &Settings) ->
         ("Amazon", crate::amazon::status(conn).map(|s| s.configured).unwrap_or(false)),
     ];
     let mut f = crate::capabilities::aria_feit(&caps, &kanalen);
+    // B349: de stand van de optie "verkopen elders van de leidende voorraad afhalen", zodat ARIA weet welke richting geldt.
+    f.push_str(&match (crate::voorraadsync::aftrek_config(conn), crate::voorraadsync::config(conn)) {
+        (Ok(a), Ok(c)) if a.enabled => format!(
+            "\n  • Voorraad in twee richtingen staat aan: nieuwe verkopen op bol.com en WooCommerce (niet in de leidende winkel zelf) gaan \
+(na goedkeuring of als routine) ook van de voorraad in de leidende winkel ({}) af, elke verkoopregel één keer. Shopify- en \
+Amazon-verkopen tellen niet mee; een later geannuleerde bestelling komt niet vanzelf terug op de voorraad; een wijziging die \
+'onzeker' afliep, blijft meegeteld (de gebruiker moet zelf kijken).",
+            crate::voorraadsync::platform_name(&c.master)
+        ),
+        (Ok(_), Ok(_)) => "\n  • Voorraad in twee richtingen staat uit: verkopen in andere winkels gaan niet vanzelf van de leidende voorraad af.".to_string(),
+        _ => "\n  • Voorraad in twee richtingen: stand onbekend (niet te lezen).".to_string(),
+    });
     if onleesbaar.get() {
         f.push_str("\n  • Let op: de beveiligde sleutelopslag was niet te lezen. Een koppeling die hier 'niet gekoppeld' heet, kan toch \
 gekoppeld zijn: zeg dat de stand onzeker is en laat de gebruiker kijken bij Instellingen → Apps & Accounts.");
@@ -3470,6 +3482,19 @@ mod tests {
         let sys = system("ARIA", &[]);
         assert!(sys.contains("geen bron") && sys.contains("eigen opgave") && sys.contains("welke gegevens ontbreken"));
         assert!(sys.contains("geldt alleen het feit 'Wat ARNET kan'"));
+    }
+
+    /// B349: ARIA kent de stand van "voorraad in twee richtingen" (standaard uit).
+    #[test]
+    fn b349_aria_kent_de_stand_van_voorraad_in_twee_richtingen() {
+        let (_d, p, conn) = setup();
+        let s = Settings::default();
+        let f = arnet_kan_feit_vers(&conn, &p, &s);
+        assert!(f.contains("Voorraad in twee richtingen staat uit") && f.contains("Standaard één richting"), "{f}");
+        crate::voorraadsync::set_config(&conn, &p, false, "bol").unwrap();
+        crate::voorraadsync::set_aftrek(&conn, &p, true).unwrap();
+        let f = arnet_kan_feit_vers(&conn, &p, &s);
+        assert!(f.contains("Voorraad in twee richtingen staat aan") && f.contains("leidende winkel (bol.com)"), "{f}");
     }
 
     /// B340: bij een lang gesprek weet de AI dat er eerdere berichten niet zijn meegestuurd.

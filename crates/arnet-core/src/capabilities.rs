@@ -352,8 +352,11 @@ een TikTok-app die TikTok nog niet heeft goedgekeurd plaatst alleen privé. Kopp
 bestellingen en voorraad) en Amazon (listings, prijs en voorraad; geen bestellingen). Prijs en voorraad aanpassen na \
 goedkeuring of via een routine binnen jouw grenzen. Koppelen bij Instellingen → Webshop.",
             "  • Voorraad gelijk houden: je kiest één leidende winkel; elk kwartier zet ARNET de voorraad in de andere winkels \
-gelijk aan die van de leidende winkel (koppeling op SKU), via goedkeuring of een routine. Eén richting: een verkoop op \
-bol.com gaat niet vanzelf van de voorraad in de leidende winkel af.",
+gelijk aan die van de leidende winkel (koppeling op SKU), via goedkeuring of een routine. Standaard één richting: een \
+verkoop op bol.com gaat dan niet vanzelf van de voorraad in de leidende winkel af. Met de optie 'Verkopen in andere winkels \
+ook van de leidende voorraad afhalen' (Webshop, standaard uit) zet ARNET bij nieuwe verkopen op bol.com of WooCommerce ook \
+een voorraadwijziging in de leidende winkel klaar (goedkeuring of routine). Verkopen in Shopify en Amazon telt die optie niet, \
+en een later geannuleerde bestelling komt niet vanzelf terug op de voorraad.",
             "  • Automatiseringen: terugkerend werk door een specialist inplannen, bijvoorbeeld 'elke maandag om 9 uur een \
 verkooprapport door Finance'. De gebruiker zegt wat, wie en wanneer; het staat daarna bij Automatiseringen en draait zolang \
 ARNET aanstaat.",

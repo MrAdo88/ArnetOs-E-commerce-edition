@@ -3626,6 +3626,30 @@ describe("Command Center", () => {
     await expect(backend.stockSyncSet(true, "amazon")).rejects.toMatch(/Onbekende winkel/);
   });
 
+  it("B349: schakelaar 'verkopen in andere winkels ook van de leidende voorraad afhalen' staat standaard uit", async () => {
+    const backend = createMockBackend("e-commerce");
+    render(<App backend={backend} />);
+    await screen.findByText("Systeemstatus");
+    nav("Webshop");
+    const box = within(await screen.findByRole("region", { name: "Voorraad gelijk houden" }));
+    const toggle = (await box.findByLabelText("Verkopen in andere winkels ook van de leidende voorraad afhalen")) as HTMLInputElement;
+    expect(toggle.checked).toBe(false);
+    expect(box.getByText(/Standaard werkt dit in één richting/)).toBeTruthy();
+    expect(box.getByText(/nooit onder 0/)).toBeTruthy();
+    expect((await backend.stockDeductGet()).since).toBeNull();
+    fireEvent.click(toggle);
+    expect(await box.findByText(/Aan: nieuwe verkopen in andere winkels gaan vanaf nu ook van de voorraad in Shopify af/)).toBeTruthy();
+    const on = await backend.stockDeductGet();
+    expect(on.enabled && on.since !== null).toBe(true);
+    // Andere leidende winkel: tellen begint opnieuw.
+    await new Promise((r) => setTimeout(r, 20));
+    await backend.stockSyncSet(false, "bol");
+    expect((await backend.stockDeductGet()).since! > on.since!).toBe(true);
+    fireEvent.click(box.getByLabelText("Verkopen in andere winkels ook van de leidende voorraad afhalen"));
+    expect(await box.findByText(/Uit: verkopen in andere winkels gaan niet meer/)).toBeTruthy();
+    expect((await backend.stockDeductGet()).enabled).toBe(false);
+  });
+
   it("B222: aanvulvoorstel (alleen advies) en winkelacties live in de Live Shell", async () => {
     const backend = createMockBackend("e-commerce");
     await backend.saveSettings({ ...(await backend.getSettings()), shopify_shop: "testwinkel" });

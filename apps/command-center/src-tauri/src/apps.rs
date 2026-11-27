@@ -441,6 +441,19 @@ pub async fn stock_sync_set(enabled: bool, master: String) -> Result<arnet_core:
     blocking(move || arnet_core::voorraadsync::set_config(&db::open(&p)?, &p, enabled, &master)).await
 }
 
+/// B349: verkopen in andere winkels ook van de leidende voorraad afhalen (optie, standaard uit).
+#[tauri::command]
+pub async fn stock_deduct_get() -> Result<arnet_core::voorraadsync::Aftrek, String> {
+    let p = paths()?;
+    blocking(move || arnet_core::voorraadsync::aftrek_config(&db::open(&p)?)).await
+}
+
+#[tauri::command]
+pub async fn stock_deduct_set(enabled: bool) -> Result<arnet_core::voorraadsync::Aftrek, String> {
+    let p = paths()?;
+    blocking(move || arnet_core::voorraadsync::set_aftrek(&db::open(&p)?, &p, enabled)).await
+}
+
 #[tauri::command]
 pub async fn stock_sync_plan(master: String) -> Result<arnet_core::voorraadsync::Plan, String> {
     let p = paths()?;
