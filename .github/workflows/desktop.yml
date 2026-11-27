@@ -928,6 +928,12 @@ jobs:
             Instagram lezen. Getest met tests, nagebootste winkels/TikTok/Instagram en het echte GPT-4.1; niet met je echte
             winkel en niet door een mens op Windows, Mac of Linux.
 
+            v0.24.51: Proefwijziging met je echte winkel. In Webshop staat een nieuwe kaart: kies een testproduct en klik
+            "Proef starten (+1)". Na jouw goedkeuring zet ARNET de voorraad in Shopify 1 hoger en leest terug of het echt
+            klopt; daarna zet je hem met één klik terug. Een checklist laat per stap ja, nee of nog niet zien, met een
+            bewijstekst. Getest met tests en een nagebootste Shopify; nog niet met je echte winkel en niet door een mens op
+            Windows, Mac of Linux.
+
             **Let op:** de app is nog niet ondertekend. Windows toont "Onbekende uitgever"
             (kies *Meer info* → *Toch uitvoeren*); macOS zegt "onbekende ontwikkelaar"
             (klik met rechts op de app → *Open*). Linux: `.deb` (Ubuntu/Debian) of `.AppImage`.
