@@ -497,18 +497,18 @@ export function App({ backend = defaultBackend }: { backend?: Backend }) {
               <header className="page-head">
                 {group.id !== "settings" && (
                   <div className="crumbs">
-                    {tl(`group.${group.id}`, group.label)} › {merged ? merged.title : tl(`nav.${page}`, info.label)}
+                    {tl(`group.${group.id}`, group.label)} › {merged ? tl(`merged.${merged.id}`, merged.title) : tl(`nav.${page}`, info.label)}
                   </div>
                 )}
-                <h1>{merged ? merged.title : tl(`nav.${page}`, info.label)}</h1>
+                <h1>{merged ? tl(`merged.${merged.id}`, merged.title) : tl(`nav.${page}`, info.label)}</h1>
                 {/* Samengevoegd scherm (B352): de vroegere losse pagina's als tabbladen. */}
                 {merged && (
-                  <div className="page-tabs" role="tablist" aria-label={merged.title}>
+                  <div className="page-tabs" role="tablist" aria-label={tl(`merged.${merged.id}`, merged.title)}>
                     {merged.tabs
                       .filter((t) => editionPages.includes(t.page))
                       .map((t) => (
                         <button key={t.page} role="tab" aria-selected={t.page === page} className={t.page === page ? "on" : ""} onClick={() => navigate(t.page)}>
-                          {t.label}
+                          {tl(`tab.${t.page}`, t.label)}
                         </button>
                       ))}
                   </div>

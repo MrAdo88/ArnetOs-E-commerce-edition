@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useState } from "react";
 import { useApp } from "../App";
+import { Uitleg } from "../components/Uitleg";
 import { errorText } from "../lib/api";
 import type { ServerPackStatus } from "../lib/types";
 
@@ -41,7 +42,12 @@ export function ServerPack() {
   return (
     <div className="stack" role="region" aria-label="Server-pakket">
       <p className="lead">
-        Programma's die je zelf host, op je eigen computer (in containers). Optioneel: ARNET werkt ook zonder. Alleen wat met echte containers is getest, zit erin.
+        <b>Voor gevorderden, optioneel.</b> Extra programma's (zoals n8n voor automatiseringen) die op je eigen computer draaien in plaats van bij een bedrijf op
+        internet. ARNET werkt ook zonder.
+      </p>
+      <p className="muted">
+        Ze draaien in "containers"; alleen wat daarmee echt getest is, zit erin.
+        <Uitleg term="een container">Een afgesloten doosje op je computer waarin een programma draait, los van de rest. Daarvoor is het gratis programma Docker of Podman nodig; zonder kan hier niets geïnstalleerd worden.</Uitleg>
       </p>
       <p className={st?.runtime ? "cm-ok" : "muted"}>{st ? st.runtime_note : "Controleren…"}</p>
       {note && (
@@ -109,7 +115,8 @@ export function ServerPack() {
         </section>
       )}
       <p className="muted small">
-        De programma's zijn alleen op deze computer bereikbaar (127.0.0.1). Wachtwoorden voor de databases maakt ARNET zelf en bewaart ze in de keyring; ze staan niet in
+        De programma's zijn alleen op deze computer bereikbaar, niet vanaf internet (127.0.0.1). Wachtwoorden voor de databases maakt ARNET zelf en bewaart ze in
+        de sleutelkluis van je computer (keyring); ze staan niet in
         bestanden of het logboek.
       </p>
     </div>

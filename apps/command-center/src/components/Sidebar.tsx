@@ -184,7 +184,7 @@ function useNarrow() {
 
 function GroupMenu({ title, items, at, onClose }: { title: string; items: Page[]; at: MenuAt; onClose: (escape?: boolean) => void }) {
   const { navigate, weergave, setWeergave } = useApp();
-  const { label } = useT();
+  const { label, t } = useT();
   const box = useRef<HTMLDivElement>(null);
   useEffect(() => {
     box.current?.querySelector<HTMLButtonElement>("button")?.focus();
@@ -202,8 +202,8 @@ function GroupMenu({ title, items, at, onClose }: { title: string; items: Page[]
   const togglePin = (p: Page) =>
     setWeergave({ pinned: pinned.includes(p) ? pinned.filter((x) => x !== p) : [...pinned, p].slice(-MAX_PINNED) });
   return (
-    <div className="group-menu" role="dialog" aria-label={`Alles onder ${title}`} ref={box} style={{ top: at.top, left: at.left, right: at.right, maxHeight: at.maxHeight }}>
-      <div className="group-menu-title">Alles onder {title}</div>
+    <div className="group-menu" role="dialog" aria-label={t("side.allUnder", { name: title })} ref={box} style={{ top: at.top, left: at.left, right: at.right, maxHeight: at.maxHeight }}>
+      <div className="group-menu-title">{t("side.allUnder", { name: title })}</div>
       <ul>
         {items.map((p) => {
           const Icon = PAGES[p].icon;
@@ -216,7 +216,7 @@ function GroupMenu({ title, items, at, onClose }: { title: string; items: Page[]
                 <span>{name}</span>
                 <small>{PAGES[p].hint}</small>
               </button>
-              <button className={`group-menu-pin${on ? " on" : ""}`} onClick={() => togglePin(p)} aria-pressed={on} aria-label={on ? `${name} losmaken` : `${name} vastzetten`} title={on ? "Losmaken" : "Vastzetten bovenaan"}>
+              <button className={`group-menu-pin${on ? " on" : ""}`} onClick={() => togglePin(p)} aria-pressed={on} aria-label={on ? t("side.unpin", { name }) : t("side.pin", { name })} title={on ? t("side.unpinTitle") : t("side.pinTitle")}>
                 {on ? <PinOff size={16} aria-hidden /> : <Pin size={16} aria-hidden />}
               </button>
             </li>
@@ -273,18 +273,18 @@ export function Sidebar({ editionPages }: { editionPages: Page[] }) {
       <nav aria-label={t("nav.menu")}>
         {pinned.length > 0 && (
           <>
-            <div className="nav-label">Vastgezet</div>
+            <div className="nav-label">{t("side.pinned")}</div>
             {pinned.map((p) => {
               const PIcon = PAGES[p].icon;
               return (
-                <button key={p} className={`nav-item${page === p ? " active" : ""}`} onClick={() => navigate(p)} aria-label={`${pl(p)} (vastgepind)`} title={iconOnly ? pl(p) : undefined}>
+                <button key={p} className={`nav-item${page === p ? " active" : ""}`} onClick={() => navigate(p)} aria-label={t("side.pinnedItem", { name: pl(p) })} title={iconOnly ? pl(p) : undefined}>
                   <PIcon size={18} aria-hidden />
                   <span className="nav-text">{pl(p)}</span>
                   <Pin size={12} className="nav-pin" aria-hidden />
                 </button>
               );
             })}
-            <div className="nav-label">Menu</div>
+            <div className="nav-label">{t("side.menu")}</div>
           </>
         )}
         {GROUPS.map((g) => {
@@ -341,8 +341,8 @@ export function Sidebar({ editionPages }: { editionPages: Page[] }) {
                     onClick={(e) => openMenu(g.id, e.currentTarget)}
                     aria-expanded={menu?.id === g.id}
                     aria-haspopup="dialog"
-                    aria-label={`Alles onder ${gl(g)}`}
-                    title={`Alles onder ${gl(g)}`}
+                    aria-label={t("side.allUnder", { name: gl(g) })}
+                    title={t("side.allUnder", { name: gl(g) })}
                   >
                     <Ellipsis size={20} aria-hidden />
                   </button>
@@ -369,7 +369,7 @@ export function Sidebar({ editionPages }: { editionPages: Page[] }) {
                   ))}
                   {more > 0 && (
                     <button className="nav-item sub nav-more" onClick={(e) => openMenu(g.id, e.currentTarget)} aria-haspopup="dialog">
-                      <span className="nav-text">Meer… ({more})</span>
+                      <span className="nav-text">{t("side.more", { n: more })}</span>
                     </button>
                   )}
                 </div>
@@ -382,14 +382,14 @@ export function Sidebar({ editionPages }: { editionPages: Page[] }) {
       <div className="sidebar-foot">
         {/* Alleen pictogrammen: geen ruimte; de weergave kies je dan via de profielknop (Modus). */}
         {!iconOnly && (
-          <div className="view-switch" role="group" aria-label="Weergave van het menu">
-            <span className="view-switch-label">Weergave</span>
+          <div className="view-switch" role="group" aria-label={t("side.viewGroup")}>
+            <span className="view-switch-label">{t("side.view")}</span>
             <div>
-              <button className={simple ? "on" : ""} aria-pressed={simple} onClick={() => void setSimple(true)} title="Per onderdeel de belangrijkste pagina's; de rest onder ⋯">
-                Eenvoudig
+              <button className={simple ? "on" : ""} aria-pressed={simple} onClick={() => void setSimple(true)} title={t("side.simpleHint")}>
+                {t("side.simple")}
               </button>
-              <button className={simple ? "" : "on"} aria-pressed={!simple} onClick={() => void setSimple(false)} title="Alle pagina's direct in het menu">
-                Alle functies
+              <button className={simple ? "" : "on"} aria-pressed={!simple} onClick={() => void setSimple(false)} title={t("side.allHint")}>
+                {t("side.all")}
               </button>
             </div>
           </div>
@@ -398,11 +398,11 @@ export function Sidebar({ editionPages }: { editionPages: Page[] }) {
         <button
           className="nav-item collapse-btn"
           onClick={() => setWeergave({ sidebar_collapsed: !collapsed })}
-          aria-label={collapsed ? "Zijbalk uitklappen" : "Zijbalk inklappen"}
-          title={collapsed ? "Zijbalk uitklappen" : "Zijbalk inklappen"}
+          aria-label={collapsed ? t("side.expand") : t("side.collapse")}
+          title={collapsed ? t("side.expand") : t("side.collapse")}
         >
           {collapsed ? <ChevronsRight size={18} aria-hidden /> : <ChevronsLeft size={18} aria-hidden />}
-          <span className="nav-text">Inklappen</span>
+          <span className="nav-text">{t("side.collapseShort")}</span>
         </button>
       </div>
     </aside>
