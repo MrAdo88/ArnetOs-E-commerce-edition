@@ -13,7 +13,7 @@ import { agentState, DONE_WINDOW_MS } from "./components/AgentAvatar";
 import type { Approval, WorkItem } from "./lib/types";
 import { ffmpegHint } from "./pages/Video";
 import { createMockBackend, EMPTY_GROWTH_INPUT } from "./lib/api";
-import { budgetPercent, centsToInput, formatEuro, formatMoney, parseEuroInput } from "./lib/format";
+import { budgetPercent, centsToInput, formatEuro, formatMoney, parseEuroInput, plainMissing, quarterLabel } from "./lib/format";
 
 afterEach(() => {
   cleanup();
@@ -5313,6 +5313,34 @@ describe("Review fase 5 (B341)", () => {
     fireEvent.keyDown(window, { key: "Escape" });
     await waitFor(() => expect(screen.queryByRole("dialog", { name: "Alles onder Geld" })).toBeNull());
     await waitFor(() => expect(document.activeElement).toBe(geld));
+  });
+});
+
+describe("Ronde 2, deel B: gewone woorden in de geldschermen (B343)", () => {
+  it("kwartaal in gewone woorden; uitleg bij verlegde btw; het label hoort bij het invoerveld", async () => {
+    render(<App backend={createMockBackend()} />);
+    await screen.findByText("Systeemstatus");
+    nav("Boekhouding");
+    const q = (await screen.findByRole("combobox", { name: "Kwartaal" })) as HTMLSelectElement;
+    expect(q.options[0].textContent).toMatch(/^(jan–mrt|apr–jun|jul–sep|okt–dec) \d{4}$/);
+    expect(q.value).toMatch(/^\d{4}-Q[1-4]$/);
+    nav("Facturen");
+    const btn = await screen.findByRole("button", { name: "Wat is verlegde btw?" });
+    expect(btn.getAttribute("aria-expanded")).toBe("false");
+    fireEvent.click(btn);
+    expect(btn.getAttribute("aria-expanded")).toBe("true");
+    expect(document.getElementById(btn.getAttribute("aria-controls") ?? "")?.textContent).toMatch(/ander EU-land/);
+    expect(screen.getAllByLabelText(/Btw-nummer klant \(verplicht/).map((e) => e.tagName)).toEqual(["INPUT"]);
+    // De kern noemt "e-mailserver (SMTP)"; op het scherm staat gewone taal.
+    expect(screen.getByText(/Om te kunnen versturen ontbreekt nog/).textContent).not.toMatch(/SMTP/);
+  });
+
+  it("quarterLabel en plainMissing", () => {
+    expect(quarterLabel("2026-Q4")).toBe("okt–dec 2026");
+    expect(quarterLabel("2027-Q1")).toBe("jan–mrt 2027");
+    expect(quarterLabel("iets anders")).toBe("iets anders");
+    expect(plainMissing("e-mailserver (SMTP)")).not.toMatch(/SMTP/);
+    expect(plainMissing("IBAN")).toBe("IBAN");
   });
 });
 
