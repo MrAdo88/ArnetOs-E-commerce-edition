@@ -939,6 +939,11 @@ jobs:
             daardoor korter; er is niets verdwenen: zoeken op een oude naam (zoals "Grootboek" of "Financiën") opent het
             juiste tabblad. Getest met de automatische tests en in de browserversie; niet door een mens op Windows, Mac of Linux.
 
+            v0.24.53: Een concept dat een specialist schrijft na een betaalde factuur, geaccepteerde offerte of nieuwe klant
+            zet je met één klik als mail klaar bij Goedkeuringen; pas na jouw goedkeuring gaat hij via Gmail of Outlook weg.
+            Zulke opdrachten komen nu ook echt op "klaar". ARIA's advies over verzenden en levertijd blijft heel, zonder
+            onterechte "Let op"-melding. Getest met tests en het echte GPT-4.1; niet met echte mail en niet door een mens in de app.
+
             **Let op:** de app is nog niet ondertekend. Windows toont "Onbekende uitgever"
             (kies *Meer info* → *Toch uitvoeren*); macOS zegt "onbekende ontwikkelaar"
             (klik met rechts op de app → *Open*). Linux: `.deb` (Ubuntu/Debian) of `.AppImage`.
