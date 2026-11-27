@@ -360,7 +360,7 @@ pub mod tests {
                 reader.read_exact(&mut buf).unwrap();
                 let mut parts = first.split_whitespace();
                 let (m, p) = (parts.next().unwrap_or("").to_string(), parts.next().unwrap_or("").to_string());
-                log.lock().unwrap().push((m, p, format!("{head}\n{}", String::from_utf8_lossy(&buf[..buf.len().min(2000)])), len));
+                log.lock().unwrap().push((m, p, format!("{head}\n{}", String::from_utf8_lossy(&buf[..buf.len().min(200_000)])), len));
                 let extra: String = headers.iter().map(|(k, v)| format!("{k}: {}\r\n", v.replace("{base}", &base))).collect();
                 let resp = format!("HTTP/1.1 {status}\r\nContent-Type: application/json\r\n{extra}Content-Length: {}\r\nConnection: close\r\n\r\n{body}", body.len());
                 stream.write_all(resp.as_bytes()).unwrap();
