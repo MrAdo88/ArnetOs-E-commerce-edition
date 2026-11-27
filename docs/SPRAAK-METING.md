@@ -319,6 +319,53 @@ officiële Banafo-bestand boven de mirror), naast wat ARNET nu al doet: bij pauz
 "meeschrijvend"), wat met Parakeet warm (0,24 s per stuk) al bijna live aanvoelt. CC-BY-SA vraagt naamsvermelding
 en dat aanpassingen van het model onder dezelfde licentie blijven; gebruik in de app mag.
 
+## Fase 4b gemeten (27-11-2026): Kroko-ASR NL Community (B374)
+
+Na akkoord van de founder alleen in de testomgeving gedownload, gemeten en weer verwijderd; **niet in de app**.
+
+- **Bron:** Banafo, Hugging Face `Banafo/Kroko-ASR`, versie (commit) `d45212aeb212dd66083dd22710c9954f40ff8cc1`,
+  bestand `Kroko-NL-Community-64-L-Streaming-001.data` (155 839 361 bytes, SHA-256
+  `df37f612613d3e18ee339df8a24c196f0990e5889d725ea8160acc8f65504182`). Licentie: **CC-BY-SA** (community-model).
+- **Formaat:** een eigen containerformaat van Banafo: stukken van [4 bytes lengte][inhoud]: een kop (JSON:
+  "zipformer2", "Dutch"), encoder (155 MB, int8), decoder, joiner en tokens. Uitgepakt (`meet.py kroko_uitpakken`)
+  werkt het direct als streaming-zipformer in sherpa-onnx 2.0.3 (Python). De officiële sherpa-onnx-downloads hebben
+  geen Nederlandse Kroko; de officiële Banafo-bron kon dus wel gebruikt worden, zonder de mirror van een derde.
+- **Gemeten:** dezelfde 42 zinnen (computerstemmen), gevoed in stukjes van 0,1 s zoals een microfoon, met 0,8 s stilte
+  erachter; vergeleken met Parakeet (los, zonder eigen woorden) op dezelfde opnames.
+
+**Woordfouten** (na het filter van de app):
+
+| Motor | schoon | witte ruis | gebrabbel | muziek | zacht | telefoon | alle (schoon+ruis+muziek+telefoon) |
+|---|---|---|---|---|---|---|---|
+| **Kroko NL (streaming)** | 11 % | 13 % | **24 %** | 10 % | 26 % | 11 % | **11,0 %** |
+| Parakeet TDT v3 | 12 % | 20 % | 36 % | 11 % | 28 % | 11 % | 13,3 % |
+
+| Soort zin (schoon+ruis+muziek+telefoon) | Kroko | Parakeet |
+|---|---|---|
+| gewone vragen | 0 % | 2 % |
+| korte antwoorden | **15 %** | 40 % ("Ja" → "Yeah", lege uitkomsten) |
+| winkelzinnen | 11 % | 11 % |
+| eigen namen (zonder woordenlijst) | 22 % | 24 % |
+
+- **Snelheid:** rekentijd ±0,05 × de duur van de opname (0,17 s voor een zin van 3,4 s, verspreid over het praten),
+  Parakeet 0,25 s ná het praten.
+- **Meeschrijven:** de eerste woorden staan er gemiddeld **1,1 s na het begin van het praten** (mediaan, schoon,
+  ruis en telefoon gelijk), en de tussenuitkomst werd in 125 van de 125 zinnen alleen aangevuld, nooit herschreven.
+  Bruikbaar voor live tekst tijdens het praten.
+- **Verzonnen tekst zonder spraak** (32 opnames, zonder spraakdetectie): Kroko 4 (bij gebrabbel/geroezemoes, hele
+  zinnen), Parakeet 8 (vooral "Yeah", "Okay"). De spraakdetectie (B366) blijft ervoor.
+- Kroko schrijft getallen meestal in woorden ("negendertig euro vijfennegentig"), en leestekens/hoofdletters niet altijd.
+
+**Advies:** wél inbouwen, maar als **extra keuze voor meeschrijven**, na een test met de echte stem van de founder:
+1. Kroko NL als optionele download (156 MB, na een klik, SHA-256, naamsvermelding CC-BY-SA in de licentielijst), met
+   live tekst tijdens het praten (de huidige "meeschrijvende" stukken bij pauzes, B183, worden dan echt doorlopend).
+2. De eindtekst bij voorkeur nog met Parakeet + eigen woorden (B371/B373) laten maken, of Kroko gebruiken als Parakeet
+   er niet is; vergelijken met echte opnames voordat we kiezen. Eigen woorden (hotwords) voor Kroko zijn niet gemeten.
+3. Niet nodig: de mirror van een derde; de officiële Banafo-bron werkt met een kleine uitpakstap in de kern.
+
+Niet gemeten: echte microfoon en echte stemmen, het gedrag in de app (niets ingebouwd), Windows/macOS, eigen woorden
+bij Kroko, de 128 ms-variant van het model.
+
 ## Opnieuw meten
 
 ```sh
