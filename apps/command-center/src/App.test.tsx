@@ -5318,6 +5318,8 @@ describe("Ronde 2, deel B: gewone woorden in de geldschermen (B343)", () => {
     expect(quarterLabel("iets anders")).toBe("iets anders");
     expect(plainMissing("e-mailserver (SMTP)")).not.toMatch(/SMTP/);
     expect(plainMissing("IBAN")).toBe("IBAN");
+  });
+});
 
 describe("Dunky toevoegen (B346)", () => {
   it("Dunky-bestand toevoegen zet het model op de computer en in de rol Klein; fout bestand geeft een duidelijke melding", async () => {
