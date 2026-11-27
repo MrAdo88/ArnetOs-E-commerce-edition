@@ -52,7 +52,7 @@ in een gekoppelde winkel. Dat gebeurt altijd met jouw goedkeuring, of als routin
 | D Aanmaken | 🔄 Product als concept (B202): code klaar, nog niet tegen de echte winkel |
 | E Uitvoeren | 🔄 Zoals C |
 | F Samenwerken | 🔄 Code (B328): werkstroom "Winkeltaak met het team" (Growth → Finance → Shopify-agent → directeur, via het teambord). Getest met vastgelegde AI-antwoorden; echt bewijs wacht op een ronde met een echt taalmodel en je winkel. |
-| G Zelfstandig na een gebeurtenis | ⏳ |
+| G Zelfstandig na een gebeurtenis | 🔄 Code (B331): lage voorraad start vanzelf de werkstroom "Winkeltaak met het team" (aan te zetten in Webshop, nooit dubbel, daglimiet); het team rondt af met een aanvulvoorstel en verhoogt de voorraad niet zonder echte nieuwe voorraad. Getest met vastgelegde AI-antwoorden; echt bewijs wacht op een echte winkel en een echt taalmodel. |
 | H Controleren | ✅ in code (teruglezen na elke wijziging); echt bewijs zoals C |
 | I Herstel | ✅ in code: afgebroken = "onzeker", nooit vanzelf opnieuw; vaste sleutel; getest tegen de nagebootste server |
 | J Controle | ✅ Goedkeuring, routinegrenzen, pauze, noodstop en logboek zijn getest |

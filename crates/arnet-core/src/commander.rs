@@ -493,6 +493,14 @@ fn plan_fields(p: &Plan) -> Vec<String> {
     fields(&text)
 }
 
+fn short_title(t: &str) -> String {
+    if t.chars().count() <= 200 {
+        t.to_string()
+    } else {
+        format!("{}…", t.chars().take(199).collect::<String>().trim_end())
+    }
+}
+
 fn plan_fill(p: &Plan, values: &BTreeMap<String, String>) -> Plan {
     Plan {
         goal: fill(&p.goal, values),
@@ -500,7 +508,8 @@ fn plan_fill(p: &Plan, values: &BTreeMap<String, String>) -> Plan {
         steps: p
             .steps
             .iter()
-            .map(|s| PlanStep { title: fill(&s.title, values), description: fill(&s.description, values), criteria: fill(&s.criteria, values), ..s.clone() })
+            // Een lang ingevuld veld maakt de titel niet ongeldig: de titel wordt ingekort, de omschrijving blijft volledig.
+            .map(|s| PlanStep { title: short_title(&fill(&s.title, values)), description: fill(&s.description, values), criteria: fill(&s.criteria, values), ..s.clone() })
             .collect(),
     }
 }

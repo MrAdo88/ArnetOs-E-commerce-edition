@@ -82,10 +82,13 @@ export function checkValues(names: string[], values: Record<string, string>) {
 
 export const fieldsOfPlan = (p: CommanderPlan) => planFields([p.goal, ...p.steps.flatMap((s) => [s.title, s.description, s.criteria ?? ""])].join(" "));
 
+/** Zelfde als short_title in commander.rs: een lang ingevuld veld maakt de titel niet ongeldig. */
+const shortTitle = (t: string) => ([...t].length <= 200 ? t : `${[...t].slice(0, 199).join("").trimEnd()}…`);
+
 export const fillPlan = (p: CommanderPlan, values: Record<string, string>): CommanderPlan => ({
   goal: fillText(p.goal, values),
   coordinator: p.coordinator,
-  steps: p.steps.map((s) => ({ ...s, title: fillText(s.title, values), description: fillText(s.description, values), criteria: fillText(s.criteria ?? "", values) })),
+  steps: p.steps.map((s) => ({ ...s, title: shortTitle(fillText(s.title, values)), description: fillText(s.description, values), criteria: fillText(s.criteria ?? "", values) })),
 });
 
 /** Teksten van de hoofdopdracht en de stappen, zoals commander::start ze maakt. */

@@ -227,7 +227,7 @@
             "key": "3",
             "agent": "shopify",
             "title": "Uitvoeren: [taak]",
-            "description": "Lees analyse en geldcheck op het teambord. Alleen bij akkoord: controleer met winkel.rechten of het mag en zet precies die ene wijziging klaar met winkel.prijs, winkel.voorraad of winkel.publiceren. Die wacht op goedkeuring van de gebruiker, of gaat als routine binnen diens grenzen. Bij bezwaar, zonder recht of zonder concreet voorstel: niets wijzigen. Zet op het teambord (naam: uitvoering) wat er klaarstaat (met goedkeuringsnummer) of waarom niets.",
+            "description": "Lees analyse en geldcheck op het teambord. Alleen bij akkoord: controleer met winkel.rechten of het mag en zet precies die ene wijziging klaar met winkel.prijs, winkel.voorraad of winkel.publiceren. Die wacht op goedkeuring van de gebruiker, of gaat als routine binnen diens grenzen. Zet nooit een hoger voorraadaantal klaar zonder dat vaststaat dat er echt nieuwe voorraad binnen is (anders verkoopt de winkel wat er niet is). Bij bezwaar, zonder recht of zonder concreet voorstel: niets wijzigen. Zet op het teambord (naam: uitvoering) wat er klaarstaat (met goedkeuringsnummer) of waarom niets.",
             "criteria": "Eén wijziging klaargezet met goedkeuringsnummer of als routine, of met reden niets gewijzigd; staat op het teambord",
             "after": [
               "2"

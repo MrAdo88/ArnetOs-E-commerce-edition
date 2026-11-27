@@ -18,7 +18,7 @@ describe("Gesprek blijft open (B283)", () => {
     fireEvent.click(within(document.querySelector(".topbar") as HTMLElement).getByRole("button", { name: "Instellingen" }));
     await screen.findByRole("heading", { name: /Instellingen/ });
     expect(screen.queryByRole("region", { name: "Werkplek met ARIA" })).toBeNull();
-    fireEvent.click(screen.getAllByRole("button", { name: /^Home$|^Dashboard$/ })[0]);
+    fireEvent.click(screen.getAllByRole("button", { name: /^Home$|^Dashboard$|^Vandaag$/ })[0]);
     work = within(await screen.findByRole("region", { name: "Werkplek met ARIA" }));
     expect(await work.findByText("Onthoud dit gesprek graag")).toBeTruthy();
     expect(work.getByText(/Dit is de demo/)).toBeTruthy();
