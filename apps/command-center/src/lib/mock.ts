@@ -49,6 +49,7 @@ import {
   ruleError,
 } from "./rules";
 import STARTSET from "../../../../crates/arnet-core/data/regels-startset.json";
+import type { EigenModel } from "./types";
 import type {
   AssistantTurn,
   ComputerBackup,
@@ -135,6 +136,7 @@ import type {
   GrowthFinding,
   GrowthPlanItem,
   GrowthProduct,
+  SocialStats,
   GrowthRun,
   Experiment,
   TrendRadar,
@@ -187,8 +189,10 @@ import type {
   EventConfig,
   Proof,
   ProofStep as ProofStepT,
+  EventKind,
   ShopContextShop,
   StockSyncConfig,
+  StockDeductConfig,
   RestockSuggestion,
   StockSyncDiff,
   BusinessRule,
@@ -864,6 +868,16 @@ const REVOKE: Record<string, { app?: string; keys: string[] }> = {
   automatisering: { app: "webhook", keys: ["webhook_url_1", "webhook_url_2", "webhook_url_3", "webhook_url_4", "webhook_url_5", "n8n_api_key", "n8n_base_url"] },
 };
 
+/** B345: wat de gebruiker laat onthouden ("onthoud dat …"), alleen aan het begin; zelfde regel als `assistent::onthoud_verzoek`. */
+export function onthoudVerzoek(text: string): string | null {
+  const voor = ["onthoud goed dat ", "onthoud even dat ", "onthoud dat ", "onthoud: ", "kun je onthouden dat ", "wil je onthouden dat ", "please remember that ", "remember that ", "remember: ", "onthoud:"];
+  const t = text.trim();
+  const p = voor.find((v) => t.toLowerCase().startsWith(v));
+  if (!p) return null;
+  const rest = t.slice(p.length).trim().replace(/[.!?]+$/, "").trim();
+  return rest.length >= 3 ? rest : null;
+}
+
 export function createMockBackend(
   editionId = "e-commerce",
   {
@@ -1442,6 +1456,8 @@ export function createMockBackend(
   let oauthClients: { id: string; name: string; redirect_hosts: string[]; created_at: string; approved_at: string | null; last_used_at: string | null }[] = [];
   const llmModels: { name: string; sha256: string; size_bytes: number; registered_at: string; verified_at_import: boolean; license_acknowledged: boolean }[] = [];
   let llmProgress = { id: "", done: 0, total: 0, running: false, error: null as string | null };
+  // B350: bewaarde stand van de cijfers van TikTok en Instagram (demo: voorbeeldcijfers, duidelijk gelabeld).
+  const socialStand: SocialStats["stand"] = { tiktok: null, instagram: null };
   const growth = {
     products: [] as GrowthProduct[],
     runs: [] as GrowthRun[],
@@ -1451,6 +1467,8 @@ export function createMockBackend(
     pubs: [] as GrowthPublication[],
     youtube: null as YoutubeAccount | null,
     tiktok: null as TiktokAccount | null,
+    /** B350: gekoppeld met de rechten om cijfers te lezen. */
+    tiktokStats: false,
     pinterest: null as PinterestAccount | null,
     lessons: [] as Lesson[],
     measureConnected: false,
@@ -1693,6 +1711,15 @@ export function createMockBackend(
     return { ...tab };
   };
   const ollamaPulls: { name: string; status: string; completed: number; total: number; done: boolean; error: string | null }[] = [];
+  /** B346: zelfde als `ollama_beheer::DUNKY` in de kern (een kerntest controleert naam, grootte, controlegetal en uitleg). */
+  const DUNKY: EigenModel = {
+    naam: "dunky:v0.7",
+    bestand: "dunky-v0.7-q8_0.gguf",
+    sha256: "44da71b17d8b6c74d518f2ce7811ef218572c8309190c24a75a5b1d6302084e0",
+    bytes: 1_646_572_736,
+    uitleg: "Dunky v0.7 (proefversie): ARNET's eigen bijgetrainde kleine model op basis van Qwen2.5-1.5B (Apache-2.0). In onze proefmeting kiest het gereedschap en volgt het regels veel beter dan het basismodel; productteksten zijn nog zwak, dus altijd nalezen.",
+    download: "https://github.com/MrAdo88/ArnetOs-E-commerce-edition/releases/tag/dunky-v0.7",
+  };
   // Zelfde lijst als ollama_beheer::CATALOG (B221); de laatste waarde: aanrader voor agents mogelijk.
   const OLLAMA_CATALOG: [string, string, number, number, boolean][] = [
     ["qwen2.5:3b", "Qwen · klein, goed in Nederlands en gestructureerde antwoorden", 1900, 3500, true],
@@ -1756,6 +1783,9 @@ export function createMockBackend(
   const demoOrderLines: Record<string, [string, number][]> = { "1": [["Bamboe telefoonhoes", 2]] };
   // Voorraad gelijk houden (B212): zelfde regels als voorraadsync.rs (koppelen op SKU; bol.com hooguit 999).
   const stockSync: StockSyncConfig = { enabled: false, master: "shopify", last_run: null, last_note: null };
+  // B349: zelfde als voorraadsync::set_aftrek: standaard uit; aanzetten (of een andere leidende winkel) telt vanaf nu.
+  // De aftrek zelf draait in de agent-runtime; die is er in de demo niet, dus hier alleen de instelling.
+  const stockDeduct: StockDeductConfig = { enabled: false, since: null, last_run: null, last_note: null };
   const stockPlan = (master: string) => {
     type R = { platform: string; id: string; name: string; stock: number };
     const by = new Map<string, R[]>();
@@ -1792,6 +1822,12 @@ export function createMockBackend(
   };
   // Gebeurtenis (B331): standaard uit. De demo heeft geen agent-runtime, dus start hier nooit vanzelf iets.
   let eventCfg: EventConfig = { enabled: false, max_per_day: 3, updated_at: null };
+  // B348: zelfde soorten en regels als gebeurtenissen::ZAKELIJK (standaard uit, 1–10 per dag, startmoment blijft bij wijzigen).
+  const eventKinds: EventKind[] = [
+    { kind: "factuur_betaald", name: "Factuur betaald", enabled: false, max_per_day: 3, updated_at: null, agent: "facturatie" },
+    { kind: "offerte_geaccepteerd", name: "Offerte geaccepteerd", enabled: false, max_per_day: 3, updated_at: null, agent: "facturatie" },
+    { kind: "nieuwe_klant", name: "Nieuwe klant in Relaties", enabled: false, max_per_day: 3, updated_at: null, agent: "klantenservice" },
+  ];
   // Rechten per winkel (B321): moment van de laatste demo-controle.
   let shopRightsChecked: string | null = null;
   // Amazon (B312): demo-listings na "Nu ophalen"; er gaat niets naar Amazon.
@@ -2357,7 +2393,19 @@ export function createMockBackend(
         ollama: { running: true, version: "demo", models: ollamaModels.map((m) => ({ ...m })), loaded: [], message: `Voorbeeld (demo): zo ziet het eruit als Ollama draait met ${ollamaModels.length} model(len). In de demo is er geen echte AI.` },
         hardware,
         recommendations: recs,
+        dunky: DUNKY,
       };
+    },
+    async dunkyToevoegen(alsKlein) {
+      // Demo: er wordt geen bestand gekozen of gecontroleerd; zo ziet het eruit als het juiste bestand is gekozen.
+      if (!ollamaModels.some((m) => m.name === DUNKY.naam)) ollamaModels.push({ name: DUNKY.naam, size_mb: Math.round(DUNKY.bytes / 1024 / 1024), modified: now(), parameters: "1.5B", quantization: "Q8_0" });
+      append("Eigen AI-model toegevoegd", `${DUNKY.naam} uit ${DUNKY.bestand} (demo)`);
+      // Net als de kern: de rol pas na het toevoegen, alleen dat ene veld, met de gewone logregel.
+      if (alsKlein && settings.ai_rol_klein !== DUNKY.naam) {
+        append("Instelling gewijzigd", `Model voor rol klein: ${settings.ai_rol_klein || "(automatisch)"} → ${DUNKY.naam}`);
+        settings = { ...settings, ai_rol_klein: DUNKY.naam };
+      }
+      return { naam: DUNKY.naam, rol_klein: alsKlein, melding: null };
     },
     async ollamaPull(name) {
       if (!/^[A-Za-z0-9._:/-]{1,100}$/.test(name.trim()) || name.includes("..")) throw "Geef een modelnaam zoals qwen2.5:7b (zie ollama.com/library)";
@@ -3583,6 +3631,7 @@ export function createMockBackend(
     async appsDisconnect(app) {
       const i = appAccounts.findIndex((x) => x.app === app);
       if (i >= 0) appAccounts.splice(i, 1);
+      if (app === "meta") socialStand.instagram = null;
       append("App ontkoppeld", appName[app] ?? app);
     },
     async appsInbox() {
@@ -5180,9 +5229,19 @@ export function createMockBackend(
     },
     async stockSyncSet(enabled, master) {
       if (!["shopify", "bol", "woo"].includes(master)) throw `Onbekende winkel: ${master}`;
+      if (master !== stockSync.master && stockDeduct.enabled) stockDeduct.since = now();
       Object.assign(stockSync, { enabled, master });
       append(enabled ? "Voorraad gelijk houden aangezet" : "Voorraad gelijk houden uitgezet", `Leidende winkel: ${appName[master] ?? master}`, "Gebruiker");
       return { ...stockSync };
+    },
+    async stockDeductGet() {
+      return { ...stockDeduct };
+    },
+    async stockDeductSet(enabled) {
+      if (enabled && !stockDeduct.enabled) stockDeduct.since = now();
+      stockDeduct.enabled = enabled;
+      append(enabled ? "Verkopen elders van de leidende voorraad afhalen: aan" : "Verkopen elders van de leidende voorraad afhalen: uit", `Leidende winkel: ${appName[stockSync.master] ?? stockSync.master}`, "Gebruiker");
+      return { ...stockDeduct };
     },
     async stockSyncPlan(master) {
       return stockPlan(master);
@@ -5277,6 +5336,20 @@ export function createMockBackend(
     },
     async eventRuns() {
       return [];
+    },
+    async eventKinds() {
+      return eventKinds.map((k) => ({ ...k }));
+    },
+    async eventKindSet(kind, enabled, maxPerDay) {
+      const k = eventKinds.find((x) => x.kind === kind);
+      if (!k) throw `Onbekende gebeurtenis: ${kind}`;
+      const valid = Number.isInteger(maxPerDay) && maxPerDay >= 1 && maxPerDay <= 10;
+      if (!valid && enabled) throw "Hooguit 1 tot 10 keer per dag";
+      if (!(k.enabled && enabled)) k.updated_at = now();
+      k.enabled = enabled;
+      k.max_per_day = valid ? maxPerDay : k.max_per_day;
+      append(enabled ? "Gebeurtenis aangezet" : "Gebeurtenis uitgezet", `${k.name}: specialist inzetten (hooguit ${k.max_per_day} per dag)`, "Gebruiker");
+      return { ...k };
     },
     async shopContext() {
       // Zelfde regels als bedrijfscontext.rs: vers uitgerekend, geen gegevens = null (nooit 0), doelen alleen
@@ -7102,16 +7175,19 @@ export function createMockBackend(
     async growthTiktokState() {
       return { client_key: settings.tiktok_client_key, secret_saved: secrets.has("tiktok_client_secret"), account: growth.tiktok ? { ...growth.tiktok } : null };
     },
-    async growthTiktokConnect() {
+    async growthTiktokConnect(withStats) {
       if (!settings.tiktok_client_key.trim()) throw "Vul eerst de client key van je TikTok-app in";
       if (!secrets.has("tiktok_client_secret")) throw "Sla eerst het client secret van je TikTok-app op";
       growth.tiktok = { open_id: "demo", display_name: "Demo-account", connected_at: now() };
+      growth.tiktokStats = !!withStats;
       secrets.add("tiktok_refresh_token");
       append("TikTok gekoppeld", "account Demo-account (plaatsen alleen na goedkeuring)");
       return { ...growth.tiktok };
     },
     async growthTiktokDisconnect() {
       growth.tiktok = null;
+      growth.tiktokStats = false;
+      socialStand.tiktok = null;
       secrets.delete("tiktok_refresh_token");
       append("TikTok ontkoppeld", "toegang ingetrokken");
     },
@@ -7124,6 +7200,68 @@ export function createMockBackend(
       if (!c || c.length > 2200) throw "De tekst onder de video is 1 tot 2200 tekens";
       if (/[[\]]/.test(c)) throw "Vul eerst de woorden tussen [haken] in";
       return mockPropose(asset, "tiktok", c, "", privacy, null, null, `Video plaatsen op TikTok: "${c.slice(0, 60)}"`, `Account "${growth.tiktok.display_name}" · zichtbaarheid: ${privacy === "public" ? "openbaar" : "privé (alleen jij)"}. Let op: zolang je TikTok-app niet door TikTok is gecontroleerd (audit), plaatst TikTok alles privé en alleen op een privé-account.`);
+    },
+    async growthSocialStats() {
+      return { tiktok_gekoppeld: !!growth.tiktok, instagram_gekoppeld: appAccounts.some((a) => a.app === "meta"), stand: structuredClone(socialStand), demo: true };
+    },
+    async growthSocialStatsFetch() {
+      const tt = !!growth.tiktok;
+      const ig = appAccounts.some((a) => a.app === "meta");
+      if (!tt && !ig) throw "Koppel eerst TikTok (Groei → Koppelingen voor Groei) of Instagram (pagina Apps → Meta); dan kan ARNET de cijfers lezen";
+      const t = now();
+      const lines: string[] = [];
+      if (tt && !growth.tiktokStats) {
+        const fout = (wat: string, recht: string) =>
+          `TikTok gaf geen toestemming om ${wat} te lezen: het recht ${recht} ontbreekt. Zet ${recht} aan in je app op developers.tiktok.com (product Display API) en klik daarna bij Groei → Koppelingen voor Groei → TikTok op "Koppel opnieuw met cijfers".`;
+        const prev = socialStand.tiktok;
+        socialStand.tiktok = {
+          poging_op: t,
+          opgehaald_op: prev?.opgehaald_op ?? null,
+          fout: `${fout("volgers en likes", "user.info.stats")} Ook de video's lukten niet: ${fout("je video's", "video.list")}`,
+          cijfers: prev?.cijfers ?? null,
+        };
+        lines.push(`TikTok mislukt: ${socialStand.tiktok.fout}`);
+      } else if (tt) {
+        // Demo: voorbeeldcijfers, niet van het echte TikTok. Een ontbrekend getal blijft null (onbekend), nooit 0.
+        socialStand.tiktok = {
+          poging_op: t,
+          opgehaald_op: t,
+          fout: null,
+          cijfers: {
+            account: growth.tiktok!.display_name,
+            volgers: 1250,
+            volgend: 3,
+            likes: 9800,
+            aantal_videos: 42,
+            profiel_fout: null,
+            videos: [
+              { id: "demo-1", titel: "Demo: bamboe hoes in 15 seconden", geplaatst_op: t, link: null, weergaven: 3000, likes: 120, reacties: 8, gedeeld: 4 },
+              { id: "demo-2", titel: "Demo: zo val je telefoon niet kapot", geplaatst_op: t, link: null, weergaven: 850, likes: null, reacties: 2, gedeeld: 0 },
+            ],
+            videos_fout: null,
+          },
+        };
+        lines.push("TikTok gelezen");
+      }
+      if (ig) {
+        socialStand.instagram = {
+          poging_op: t,
+          opgehaald_op: t,
+          fout: null,
+          cijfers: {
+            account: "demowinkel",
+            volgers: 830,
+            volgend: 12,
+            aantal_posts: 57,
+            profiel_fout: null,
+            posts: [{ id: "demo-m1", tekst: "Demo: nieuw, bamboe!", soort: "IMAGE", geplaatst_op: t, link: null, likes: 64, reacties: 5 }],
+            posts_fout: null,
+          },
+        };
+        lines.push("Instagram gelezen");
+      }
+      append("Cijfers van sociale media opgehaald (alleen lezen)", `${lines.join("; ")} (demo: voorbeeldcijfers)`);
+      return { tiktok_gekoppeld: tt, instagram_gekoppeld: ig, stand: structuredClone(socialStand), demo: true };
     },
     async growthPinterestState() {
       return { app_id: settings.pinterest_app_id, secret_saved: secrets.has("pinterest_app_secret"), sandbox: settings.pinterest_sandbox, account: growth.pinterest ? { ...growth.pinterest } : null };
@@ -7681,6 +7819,25 @@ export function createMockBackend(
       };
       const userMsg = add("gebruiker", t);
       for (const a of staged) Object.assign(a!, { conversation_id: conv.id, message_id: userMsg });
+      // B345: "onthoud dat …" bewaart meteen gedeelde kennis, zonder AI (zelfde regel als de kern).
+      const onthoud = staged.length ? null : onthoudVerzoek(t);
+      if (onthoud) {
+        const en = /^(please remember|remember)/i.test(t);
+        let reply: string;
+        try {
+          await api.memoryAdd({ agent_id: null, kind: "voorkeur", project: "", title: onthoud.length > 60 ? `${onthoud.slice(0, 60)}…` : onthoud, content: t, source: `Gesprek met ${speaker ? speaker.name : "ARIA"} (#${conv.id})`, checked_at: null });
+          reply = en
+            ? `Saved in my memory: “${t}”. I'll use this in all my conversations from now on, and so will the team. You can view, change or delete it under Agents → Settings → Memory.`
+            : `Genoteerd in mijn geheugen: “${t}”. Dit gebruik ik voortaan in al mijn gesprekken, en het team ook. Je ziet, wijzigt of wist het bij Agents → Instellingen → Geheugen.`;
+        } catch (e) {
+          reply = en ? `I didn't remember that: ${String(e)}` : `Dat heb ik niet onthouden: ${String(e)}`;
+        }
+        // Zelfde regel als de kern: zat er ook een opdracht in, dan eerlijk zeggen dat die niet is uitgevoerd.
+        if (/\b(elke|iedere|every|each)\b/i.test(onthoud) || / (en|and) (plan|maak|stuur|zet|send|make) /i.test(` ${onthoud} `))
+          reply += en ? "\n\nNote: I only remembered this, I didn't carry it out. Send the task itself as a separate message." : "\n\nLet op: ik heb dit alleen onthouden, niet uitgevoerd. Stuur de opdracht zelf als apart bericht.";
+        add("assistent", reply);
+        return api.assistantView(conv.id);
+      }
       // Werkstappen zoals de kern ze meldt (B263); de demo zegt eerlijk dat er geen echte AI draait.
       // B274: de kern bewaart de werkstappen bij het antwoord; de demo doet hetzelfde.
       const turnStart = Date.now();

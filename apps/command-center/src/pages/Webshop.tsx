@@ -2,7 +2,7 @@ import { useCallback, useEffect, useState } from "react";
 import { ChevronDown, RefreshCw, ShieldCheck } from "lucide-react";
 import { useApp } from "../App";
 import { errorText } from "../lib/api";
-import type { EventConfig, EventRun, Proof, ShopContext as ShopContextT, ShopRights as ShopRightsT, AmazonItem, AmazonStatus, RestockSuggestion, BolOffer, BolStatus, BusinessOverview, BusinessRule, ShopVariant, StockSyncConfig, StockSyncPlan, WooItem, WooStatus } from "../lib/types";
+import type { EventConfig, EventRun, Proof, ShopContext as ShopContextT, ShopRights as ShopRightsT, AmazonItem, AmazonStatus, RestockSuggestion, BolOffer, BolStatus, BusinessOverview, BusinessRule, ShopVariant, StockDeductConfig, StockSyncConfig, StockSyncPlan, WooItem, WooStatus } from "../lib/types";
 import { formatDateTime, formatMoney } from "../lib/format";
 import { usePolled } from "../lib/hooks";
 import { readOrDash } from "../lib/rules";
@@ -749,10 +749,12 @@ function StockSync() {
   const { backend, onChange } = useApp();
   const [cfg, setCfg] = useState<StockSyncConfig | null>(null);
   const [plan, setPlan] = useState<StockSyncPlan | null>(null);
+  const [deduct, setDeduct] = useState<StockDeductConfig | null>(null);
   const [busy, setBusy] = useState(false);
   const [note, setNote] = useState<{ ok: boolean; text: string } | null>(null);
   useEffect(() => {
     void backend.stockSyncGet().then(setCfg).catch(() => undefined);
+    void backend.stockDeductGet().then(setDeduct).catch(() => setDeduct(null));
   }, [backend]);
   const run = async (f: () => Promise<string>) => {
     setBusy(true);
@@ -772,7 +774,17 @@ function StockSync() {
       const c = await backend.stockSyncSet(enabled, master);
       setCfg(c);
       setPlan(null);
+      // Andere leidende winkel: de aftrek telt vanaf nu (B349); de nieuwe stand opnieuw lezen.
+      setDeduct(await backend.stockDeductGet());
       return c.enabled ? `Aan: ${shopName(c.master)} is leidend. ARNET vergelijkt na elke nieuwe momentopname.` : "Uit: ARNET vergelijkt niet meer vanzelf.";
+    });
+  const saveDeduct = (enabled: boolean) =>
+    run(async () => {
+      const d = await backend.stockDeductSet(enabled);
+      setDeduct(d);
+      return d.enabled
+        ? `Aan: nieuwe verkopen in andere winkels gaan vanaf nu ook van de voorraad in ${shopName(cfg.master)} af (met jouw goedkeuring of als routine).`
+        : "Uit: verkopen in andere winkels gaan niet meer van de leidende voorraad af.";
     });
   return (
     <section className="card stack" role="region" aria-label="Voorraad gelijk houden">
@@ -783,8 +795,8 @@ function StockSync() {
         </summary>
       <p className="muted">
         Kies de winkel waar je voorraad klopt. Staat een product (zelfde SKU; bij bol.com je referentie) in een andere winkel met een ander aantal, dan zet
-        ARNET daar een voorraadwijziging klaar: met jouw goedkeuring, of als routine binnen je grenzen. Let op: dit werkt in één richting. Verkopen op
-        bol.com gaan niet vanzelf van de voorraad in de leidende winkel af.
+        ARNET daar een voorraadwijziging klaar: met jouw goedkeuring, of als routine binnen je grenzen. Standaard werkt dit in één richting: verkopen op
+        bol.com gaan dan niet vanzelf van de voorraad in de leidende winkel af.
       </p>
       <div className="row">
         <label className="field">
@@ -802,6 +814,34 @@ function StockSync() {
           <span>Vanzelf gelijk houden (na elke nieuwe momentopname)</span>
         </label>
       </div>
+      {deduct && (
+        <div className="stack">
+          <label className="row">
+            <input
+              type="checkbox"
+              aria-label="Verkopen in andere winkels ook van de leidende voorraad afhalen"
+              checked={deduct.enabled}
+              disabled={busy}
+              onChange={(e) => void saveDeduct(e.target.checked)}
+            />
+            <span>Verkopen in andere winkels ook van de leidende voorraad afhalen</span>
+          </label>
+          <p className="muted small">
+            Staat dit aan, dan telt ARNET elke nieuwe verkoop op bol.com of WooCommerce (besteld ná het aanzetten, niet in {shopName(cfg.master)} zelf)
+            één keer, en zet per product één voorraadwijziging klaar in {shopName(cfg.master)}: huidige voorraad min verkocht, nooit onder 0. Met jouw
+            goedkeuring, of als routine binnen je grenzen. Wacht er voor dat product nog een wijziging, dan telt ARNET de verkopen later samen, en zolang
+            slaat "gelijk houden" dat product over (anders zou het de verkoop elders terugdraaien). Eerlijk: verkopen in Shopify en Amazon telt dit (nog)
+            niet mee; een later geannuleerde bestelling komt niet vanzelf terug op de voorraad; liep een wijziging "onzeker" af, dan blijft die verkoop
+            meegeteld (kijk dan zelf in je winkel); en valt ARNET precies tijdens het klaarzetten weg, dan wordt die ene verkoop niet afgehaald (liever te
+            weinig dan dubbel).
+          </p>
+          {deduct.last_note && (
+            <p className="muted small">
+              Laatste keer klaargezet{deduct.last_run ? ` ${formatDateTime(deduct.last_run)}` : ""}: {deduct.last_note}
+            </p>
+          )}
+        </div>
+      )}
       {cfg.last_note && (
         <p className="muted small">
           Laatste keer{cfg.last_run ? ` ${formatDateTime(cfg.last_run)}` : ""}: {cfg.last_note}

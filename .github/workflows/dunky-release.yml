@@ -1,0 +1,63 @@
+# Dunky-modelbestand uitbrengen (B346): bouwt dunky-v0.7-q8_0.gguf opnieuw uit de bewaarde adapter, controleert dat
+# het bit voor bit het gemeten bestand is (controlegetal), en zet het bij een (proef)release. Alleen handmatig.
+# Eén Linux-taak (±20-30 minuten); geen Windows of macOS.
+name: Dunky uitbrengen
+
+on:
+  workflow_dispatch:
+    inputs:
+      release:
+        description: "Releasenaam (bijv. dunky-v0.7)"
+        type: string
+        default: "dunky-v0.7"
+
+permissions:
+  contents: write
+
+jobs:
+  bouwen:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 90
+    env:
+      VERWACHT: "44da71b17d8b6c74d518f2ce7811ef218572c8309190c24a75a5b1d6302084e0"
+      BASIS_REVISIE: "989aa7980e4cf806f80c7fef2b1adb7bc71aa306"
+      LLAMACPP: "a28feb45892a417176f5c3665c786715aff3c12a"
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.13"
+      - name: Gereedschap (vaste versies)
+        run: |
+          python -m pip install --upgrade pip
+          python -m pip install --extra-index-url https://download.pytorch.org/whl/cpu -r tools/dunky/requirements-omzetten.txt
+          git clone --filter=blob:none https://github.com/ggml-org/llama.cpp "$RUNNER_TEMP/llama.cpp"
+          git -C "$RUNNER_TEMP/llama.cpp" checkout "$LLAMACPP"
+      - name: Basismodel ophalen (Qwen2.5-1.5B-Instruct, Apache-2.0)
+        run: |
+          python -c "from huggingface_hub import snapshot_download; print(snapshot_download('Qwen/Qwen2.5-1.5B-Instruct', revision='$BASIS_REVISIE', local_dir='$RUNNER_TEMP/basis'))"
+      - name: Samenvoegen en omzetten
+        run: |
+          # De mapnaam bepaalt de naam in het bestand: hij moet dunky-v0.7-adapter blijven.
+          mkdir -p "$RUNNER_TEMP/werk"
+          cp -r tools/dunky/modellen/dunky-v0.7-adapter "$RUNNER_TEMP/werk/"
+          HF_HUB_OFFLINE=1 python tools/dunky/train_dunky.py --samenvoegen --cpu --basis "$RUNNER_TEMP/basis" --uit "$RUNNER_TEMP/werk/dunky-v0.7-adapter"
+          python "$RUNNER_TEMP/llama.cpp/convert_hf_to_gguf.py" "$RUNNER_TEMP/werk/dunky-v0.7-adapter-samengevoegd" --outtype q8_0 --outfile "$RUNNER_TEMP/dunky-v0.7-q8_0.gguf"
+      - name: Controlegetal moet precies kloppen
+        run: |
+          echo "$VERWACHT  $RUNNER_TEMP/dunky-v0.7-q8_0.gguf" | sha256sum -c -
+          ls -l "$RUNNER_TEMP/dunky-v0.7-q8_0.gguf"
+      - name: Proefrelease met het bestand
+        env:
+          GH_TOKEN: ${{ github.token }}
+          RELEASE: ${{ inputs.release }}
+        run: |
+          cat > "$RUNNER_TEMP/notities.md" <<NOTITIES
+          Dunky v0.7 (proefversie): ARNET's eigen bijgetrainde kleine model op basis van Qwen2.5-1.5B-Instruct (Apache-2.0).
+
+          - Bestand: dunky-v0.7-q8_0.gguf (1,6 GB), controlegetal SHA-256 $VERWACHT.
+          - Toevoegen: ARNET → AI kiezen → Ollama → "Dunky (proefversie)" → het bestand kiezen. ARNET controleert het controlegetal.
+          - In onze proefmeting sterk in gereedschap kiezen en regels volgen; productteksten zijn nog zwak, dus altijd nalezen.
+          - Opnieuw gebouwd uit tools/dunky/modellen/dunky-v0.7-adapter (commit $GITHUB_SHA); zie docs/BESLISSINGEN.md (B346).
+          NOTITIES
+          gh release create "$RELEASE" "$RUNNER_TEMP/dunky-v0.7-q8_0.gguf" --prerelease --title "Dunky v0.7 (proefversie)" --notes-file "$RUNNER_TEMP/notities.md" --target "$GITHUB_SHA"

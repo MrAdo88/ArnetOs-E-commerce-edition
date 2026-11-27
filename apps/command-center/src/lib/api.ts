@@ -91,6 +91,7 @@ import type {
   BrowserWorkspace,
   PageAnswer,
   AiConnectOverview,
+  DunkyToegevoegd,
   ArnetLlmModel,
   ArnetLlmCatalogEntry,
   AssistantAttachment,
@@ -174,6 +175,7 @@ import type {
   Playbook,
   TiktokAccount,
   TiktokState,
+  SocialStats,
   AdAction,
   MeasureOverview,
   StopLossHit,
@@ -305,7 +307,9 @@ import type {
   EventConfig,
   Proof,
   EventRun,
+  EventKind,
   StockSyncConfig,
+  StockDeductConfig,
   RestockSuggestion,
   StockSyncOutcome,
   StockSyncPlan,
@@ -365,9 +369,14 @@ export interface Backend {
   /** Growth Commander 10.5 */
   growthPlaybooks(): Promise<Playbook[]>;
   growthTiktokState(): Promise<TiktokState>;
-  growthTiktokConnect(): Promise<TiktokAccount>;
+  /** `withStats` (B350): ook de rechten om cijfers te lezen vragen (user.info.stats, video.list). */
+  growthTiktokConnect(withStats?: boolean): Promise<TiktokAccount>;
   growthTiktokDisconnect(): Promise<void>;
   growthProposeTiktok(assetId: number, caption: string, privacy: "private" | "public"): Promise<GrowthPublication>;
+  /** B350: bewaarde cijfers van TikTok en Instagram (alleen lezen). */
+  growthSocialStats(): Promise<SocialStats>;
+  /** B350: cijfers nu ophalen bij de gekoppelde kanalen (nooit iets plaatsen). */
+  growthSocialStatsFetch(): Promise<SocialStats>;
   growthPinterestState(): Promise<PinterestState>;
   growthPinterestConnect(): Promise<PinterestAccount>;
   growthPinterestDisconnect(): Promise<void>;
@@ -422,6 +431,8 @@ export interface Backend {
   arnetLlmCatalogProgress(): Promise<ArnetLlmCatalogProgress>;
   arnetLlmCatalogCancel(): Promise<void>;
   ollamaPull(name: string): Promise<void>;
+  /** B346: Dunky-bestand kiezen, controleren en aan Ollama toevoegen; null = niets gekozen. */
+  dunkyToevoegen(alsKlein: boolean): Promise<DunkyToegevoegd | null>;
   ollamaPullProgress(): Promise<PullProgress[]>;
   ollamaDelete(name: string): Promise<void>;
   ollamaUnload(name: string): Promise<void>;
@@ -820,6 +831,8 @@ export interface Backend {
   eventConfig(): Promise<EventConfig>;
   eventConfigSet(enabled: boolean, maxPerDay: number): Promise<EventConfig>;
   eventRuns(): Promise<EventRun[]>;
+  eventKinds(): Promise<EventKind[]>;
+  eventKindSet(kind: string, enabled: boolean, maxPerDay: number): Promise<EventKind>;
   /** Bedrijfscontext per winkel (B322): vers uitgerekend, schrijft niets. */
   shopContext(): Promise<ShopContext>;
   /** Rechten per winkel (B321). */
@@ -831,6 +844,9 @@ export interface Backend {
   stockSyncGet(): Promise<StockSyncConfig>;
   stockSyncSet(enabled: boolean, master: string): Promise<StockSyncConfig>;
   stockSyncPlan(master: string): Promise<StockSyncPlan>;
+  /** B349: verkopen in andere winkels ook van de leidende voorraad afhalen (optie, standaard uit). */
+  stockDeductGet(): Promise<StockDeductConfig>;
+  stockDeductSet(enabled: boolean): Promise<StockDeductConfig>;
   stockSyncRun(master: string): Promise<StockSyncOutcome>;
   listNotifications(limit: number): Promise<Notification[]>;
   sendTestNotification(): Promise<ChannelResult[]>;
@@ -1149,9 +1165,11 @@ export const tauriBackend: Backend = {
   growthTrends: () => invoke("growth_trends"),
   growthPlaybooks: () => invoke("growth_playbooks"),
   growthTiktokState: () => invoke("growth_tiktok_state"),
-  growthTiktokConnect: () => invoke("growth_tiktok_connect"),
+  growthTiktokConnect: (withStats) => invoke("growth_tiktok_connect", { withStats: !!withStats }),
   growthTiktokDisconnect: () => invoke("growth_tiktok_disconnect"),
   growthProposeTiktok: (assetId, caption, privacy) => invoke("growth_propose_tiktok", { assetId, caption, privacy }),
+  growthSocialStats: () => invoke("growth_social_stats"),
+  growthSocialStatsFetch: () => invoke("growth_social_stats_fetch"),
   growthPinterestState: () => invoke("growth_pinterest_state"),
   growthPinterestConnect: () => invoke("growth_pinterest_connect"),
   growthPinterestDisconnect: () => invoke("growth_pinterest_disconnect"),
@@ -1199,6 +1217,7 @@ export const tauriBackend: Backend = {
   arnetLlmCatalogProgress: () => invoke("arnet_llm_catalog_progress"),
   arnetLlmCatalogCancel: () => invoke("arnet_llm_catalog_cancel"),
   ollamaPull: (name) => invoke("ollama_pull", { name }),
+  dunkyToevoegen: (alsKlein) => invoke("dunky_toevoegen", { alsKlein }),
   ollamaPullProgress: () => invoke("ollama_pull_progress"),
   ollamaDelete: (name) => invoke("ollama_delete", { name }),
   ollamaUnload: (name) => invoke("ollama_unload", { name }),
@@ -1505,6 +1524,8 @@ export const tauriBackend: Backend = {
   proofRevert: () => invoke("proof_revert"),
   eventConfig: () => invoke("event_config"),
   eventConfigSet: (enabled, maxPerDay) => invoke("event_config_set", { enabled, maxPerDay }),
+  eventKinds: () => invoke("event_kinds"),
+  eventKindSet: (kind, enabled, maxPerDay) => invoke("event_kind_set", { kind, enabled, maxPerDay }),
   eventRuns: () => invoke("event_runs"),
   shopRights: () => invoke("shop_rights"),
   shopRightsCheck: () => invoke("shop_rights_check"),
@@ -1512,6 +1533,8 @@ export const tauriBackend: Backend = {
   stockSyncGet: () => invoke("stock_sync_get"),
   stockSyncSet: (enabled, master) => invoke("stock_sync_set", { enabled, master }),
   stockSyncPlan: (master) => invoke("stock_sync_plan", { master }),
+  stockDeductGet: () => invoke("stock_deduct_get"),
+  stockDeductSet: (enabled) => invoke("stock_deduct_set", { enabled }),
   stockSyncRun: (master) => invoke("stock_sync_run", { master }),
   listNotifications: (limit) => invoke("list_notifications", { limit }),
   sendTestNotification: () => invoke("send_test_notification"),

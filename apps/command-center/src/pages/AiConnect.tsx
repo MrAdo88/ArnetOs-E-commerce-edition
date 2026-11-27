@@ -6,7 +6,7 @@ import { errorText } from "../lib/api";
 import { AI_PROVIDERS, ARNET_LLM_FIT_LABEL, formatLlmMetrics } from "../lib/rules";
 import { centsToInput, parseEuroInput, formatCents } from "../lib/format";
 import { parseFxRatePpm } from "../lib/finopsFx";
-import type { AiConnectOverview, AiModelUsage, ArnetLlmCatalogEntry, ArnetLlmCatalogProgress, ArnetLlmModel, ArnetLlmRuntimeInfo, ArnetLlmPlan, ArnetLlmPreview, Benchmark, PullProgress, SecretStatus, FinopsPolicy, FinopsReservation, PublicPriceReference, FinopsReconcileCandidate, FinopsAccountCostSnapshot, FinopsAuditReport, ToolLatency, ToolEntry } from "../lib/types";
+import type { AiConnectOverview, AiModelUsage, EigenModel, ArnetLlmCatalogEntry, ArnetLlmCatalogProgress, ArnetLlmModel, ArnetLlmRuntimeInfo, ArnetLlmPlan, ArnetLlmPreview, Benchmark, PullProgress, SecretStatus, FinopsPolicy, FinopsReservation, PublicPriceReference, FinopsReconcileCandidate, FinopsAccountCostSnapshot, FinopsAuditReport, ToolLatency, ToolEntry } from "../lib/types";
 import { McpCard } from "./SettingsPage";
 import { BrandIcon } from "../components/BrandIcon";
 
@@ -356,7 +356,70 @@ function Ollama({ o, reload }: { o: AiConnectOverview; reload: () => void }) {
           {note.text}
         </p>
       )}
+      {o.dunky && o.ollama.running && <Dunky o={o} model={o.dunky} reload={reload} />}
     </section>
+  );
+}
+
+/**
+ * B346: ARNET's eigen model (Dunky, proefversie) toevoegen uit een gedownload bestand. De kern controleert het
+ * controlegetal voordat er iets naar Ollama gaat; met het vinkje wordt Dunky het model voor de rol "klein".
+ */
+function Dunky({ o, model, reload }: { o: AiConnectOverview; model: EigenModel; reload: () => void }) {
+  const { backend } = useApp();
+  const [klein, setKlein] = useState(true);
+  const [busy, setBusy] = useState(false);
+  const [note, setNote] = useState<Note>(null);
+  const installed = o.ollama.models.some((m) => m.name === model.naam);
+  const add = async () => {
+    setBusy(true);
+    setNote(null);
+    try {
+      const r = await backend.dunkyToevoegen(klein);
+      if (r) {
+        setNote(
+          r.melding
+            ? { ok: false, text: r.melding }
+            : { ok: true, text: `${r.naam} staat nu op deze computer${r.rol_klein ? " en is ingesteld voor de rol Klein (eenvoudige taken, als een agent automatisch een model op deze computer kiest)" : ""}.` },
+        );
+        reload();
+      }
+    } catch (e) {
+      setNote({ ok: false, text: errorText(e) });
+    } finally {
+      setBusy(false);
+    }
+  };
+  return (
+    <div className="ac-note stack" role="region" aria-label="Dunky (proefversie)">
+      <b>Dunky (proefversie): ARNET's eigen model</b>
+      <span>{model.uitleg}</span>
+      <span className="muted">
+        Je hebt het Dunky-bestand van ARNET nodig: {model.bestand} (± {(model.bytes / 1e9).toFixed(1).replace(".", ",")} GB). Download het van de
+        releasepagina: <span className="mono">{model.download}</span>.
+        ARNET controleert het controlegetal voordat het wordt toegevoegd, en geeft het bestand alleen aan je eigen Ollama (niet aan ARNET
+        of een AI-dienst). Daarna mag het gedownloade bestand weg; Ollama heeft dan zijn eigen kopie.
+      </span>
+      {installed ? (
+        <span className="badge ok">{model.naam} staat op deze computer</span>
+      ) : (
+        <>
+          <label className="row">
+            <input type="checkbox" checked={klein} onChange={(e) => setKlein(e.target.checked)} /> Gebruik Dunky voor eenvoudige taken (rol Klein, als een agent automatisch kiest)
+          </label>
+          <div className="row">
+            <button className="btn primary" disabled={busy} onClick={() => void add()}>
+              {busy ? "Bezig met controleren en toevoegen…" : "Dunky-bestand kiezen en toevoegen"}
+            </button>
+          </div>
+        </>
+      )}
+      {note && (
+        <p className={note.ok ? "ok-text" : "error-text"} role="status">
+          {note.text}
+        </p>
+      )}
+    </div>
   );
 }
 
