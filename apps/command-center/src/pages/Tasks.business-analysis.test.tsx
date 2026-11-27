@@ -8,7 +8,7 @@ const backend = vi.hoisted(() => ({
   localReasoning: vi.fn(),
 }));
 vi.mock("../App", () => ({ useApp: () => ({ backend, settings: { autonomous_reasoning_local: true } }) }));
-vi.mock("./Automations", () => ({ Automations: () => null }));
+vi.mock("./Automations", () => ({ Automations: () => null, BusinessEvents: () => null }));
 
 afterEach(cleanup);
 

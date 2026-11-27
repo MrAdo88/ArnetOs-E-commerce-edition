@@ -4,7 +4,7 @@ import { useApp } from "../App";
 import { errorText } from "../lib/api";
 import { formatCents, formatDateTime } from "../lib/format";
 import { usePolled } from "../lib/hooks";
-import type { Automation, AutomationRun, CatchUp, NewAutomation, RunState, ScheduleKind } from "../lib/types";
+import type { Automation, AutomationRun, CatchUp, EventKind, NewAutomation, RunState, ScheduleKind } from "../lib/types";
 
 // Planner (B89): terugkerende en geplande taken. Elke uitvoering is een gewone werkstroom met
 // dezelfde rechten, goedkeuringen en budgetten; een planning geeft nooit extra rechten.
@@ -73,6 +73,82 @@ function Runs({ id }: { id: number }) {
         </li>
       ))}
     </ul>
+  );
+}
+
+/**
+ * B348: vanzelf na een gebeurtenis (factuur betaald, offerte geaccepteerd, nieuwe klant). Standaard uit; er wordt alleen een
+ * conceptopdracht voor één specialist klaargezet. Versturen gaat altijd via Goedkeuringen.
+ */
+export function BusinessEvents() {
+  const { backend } = useApp();
+  const [kinds, setKinds] = useState<EventKind[] | null>(null);
+  const [max, setMax] = useState<Record<string, string>>({});
+  const [note, setNote] = useState<{ ok: boolean; text: string } | null>(null);
+  useEffect(() => {
+    void backend
+      .eventKinds()
+      .then((k) => {
+        setKinds(k);
+        setMax(Object.fromEntries(k.map((x) => [x.kind, String(x.max_per_day)])));
+      })
+      .catch(() => setKinds(null));
+  }, [backend]);
+  if (!kinds) return null;
+  const save = async (k: EventKind, enabled: boolean) => {
+    setNote(null);
+    try {
+      const c = await backend.eventKindSet(k.kind, enabled, Number(max[k.kind] ?? k.max_per_day));
+      setKinds((all) => (all ?? []).map((x) => (x.kind === c.kind ? c : x)));
+      setNote({ ok: true, text: enabled ? `${c.name}: aan. Vanaf nu zet ARNET daarbij een conceptopdracht klaar.` : `${c.name}: uit.` });
+    } catch (e) {
+      setNote({ ok: false, text: errorText(e) });
+    }
+  };
+  return (
+    <section className="card stack" role="region" aria-label="Vanzelf na een gebeurtenis">
+      <h2 className="section-title">Vanzelf na een gebeurtenis</h2>
+      <p className="muted">
+        Kies waarbij ARNET zelf een specialist aan het werk zet. Er komt alleen een concept klaar (bijvoorbeeld een bedankmail); versturen gaat altijd
+        via Goedkeuringen. Alleen wat gebeurt nadat je iets aanzet telt, per factuur, offerte of klant één keer. Werkt alleen zolang ARNET of de
+        achtergronddienst draait; de noodstop geldt altijd.
+      </p>
+      <ul className="cm-list">
+        {kinds.map((k) => (
+          <li key={k.kind} className="row" aria-label={`Gebeurtenis ${k.name}`}>
+            <strong>{k.name}</strong>
+            {k.agent ? (
+              <>
+                <span className="muted small">specialist: {k.agent}</span>
+                <label className="row">
+                  Hooguit per dag
+                  <input
+                    aria-label={`Hooguit per dag: ${k.name}`}
+                    type="number"
+                    min={1}
+                    max={10}
+                    value={max[k.kind] ?? ""}
+                    onChange={(e) => setMax((m) => ({ ...m, [k.kind]: e.target.value }))}
+                    style={{ width: 64 }}
+                  />
+                </label>
+                <button className="btn" onClick={() => void save(k, !k.enabled)}>
+                  {k.enabled ? `${k.name} uitzetten` : `${k.name} aanzetten`}
+                </button>
+                <span className={`sw-st ${k.enabled ? "ok" : "off"}`}>{k.enabled ? `aan (hooguit ${k.max_per_day} per dag)` : "uit"}</span>
+              </>
+            ) : (
+              <span className="muted small">niet in deze editie</span>
+            )}
+          </li>
+        ))}
+      </ul>
+      {note && (
+        <p className={note.ok ? "ok-text" : "error-text"} role="status">
+          {note.text}
+        </p>
+      )}
+    </section>
   );
 }
 

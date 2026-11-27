@@ -496,6 +496,16 @@ export interface EventConfig {
   updated_at: string | null;
 }
 
+/** B348: een zakelijke gebeurtenis die een conceptopdracht klaarzet. `agent` leeg = niet in deze editie. */
+export interface EventKind {
+  kind: string;
+  name: string;
+  enabled: boolean;
+  max_per_day: number;
+  updated_at: string | null;
+  agent: string;
+}
+
 export interface EventRun {
   id: number;
   kind: string;
