@@ -5351,6 +5351,18 @@ export function createMockBackend(
     async eventKinds() {
       return eventKinds.map((k) => ({ ...k }));
     },
+    // B355: de demo heeft geen agent-runtime en dus geen werk uit een gebeurtenis (zoals eventRuns). Zelfde eerste
+    // controle als gebeurtenissen::mail_concept / mail_klaarzetten; er wordt nooit iets verstuurd.
+    async eventMailWork() {
+      return [];
+    },
+    async eventMailConcept() {
+      throw "Dit werk komt niet uit een gebeurtenis (factuur betaald, offerte geaccepteerd of nieuwe klant)";
+    },
+    async eventMailPropose(workId) {
+      await api.eventMailConcept(workId);
+      throw "Dit werk komt niet uit een gebeurtenis (factuur betaald, offerte geaccepteerd of nieuwe klant)";
+    },
     async eventKindSet(kind, enabled, maxPerDay) {
       const k = eventKinds.find((x) => x.kind === kind);
       if (!k) throw `Onbekende gebeurtenis: ${kind}`;
