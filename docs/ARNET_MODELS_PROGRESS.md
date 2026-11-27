@@ -764,6 +764,48 @@ Waar je op moet letten:
 - v0.5 leerde van voorbeelden met verzonnen beloften; v0.7 heeft de schoonste voorbeelden.
 - Beide sets zijn door Claude gemaakt, geen echte winkeltaken.
 
+### Samengevoegd, taaloordeel klaargezet, Dunky v0.8 (B332)
+
+Akkoord founder ("Akkoord op alles", 26-11): samenvoegen, taaloordeel, v0.8. Uitbrengen niet: dat komt pas na het
+taaloordeel en vraagt apart akkoord.
+
+**Samengevoegd** in `main` (PR #532), na een groene lokale controle op `d7244b24`.
+
+**Taaloordeel ronde 1 klaargezet:** `docs/metingen/taaloordeel-ronde1.md`. Tien productbeschrijvingen van de gewone set,
+per product drie teksten (basis, v0.5, v0.7) blind door elkaar; de founder kiest per product de beste of "geen" en geeft
+aan of die tekst zo geplaatst kan worden. De sleutel staat apart (`taaloordeel-ronde1-sleutel.json`). De meting kan daarvoor de hele
+antwoorden wegschrijven (`ARNET_METING_VOLLEDIG=1`). **Wacht op de founder.**
+
+**Dunky v0.8:** zelfde instellingen als v0.7, 3 extra doorstuurvoorbeelden per keuze (630 voorbeelden), om de
+bestelstatus-vragen te herstellen die v0.7 naar "betaling" stuurde.
+- Een aparte controle vond dat 15 van mijn eerste 25 nieuwe zinnen in betekenis op meettaken leken, vooral uit de
+  aparte set; een tweede controle (alleen nummers, zonder uitleg) vond er nog 5. Die zijn allemaal weggelaten, niet
+  herschreven, om niet steeds dichter naar de aparte set toe te schrijven.
+- **Maar:** de eerste controle gaf korte omschrijvingen van zo'n 15 doorstuurtaken van de aparte set. Daarmee zijn die
+  taken voor Claude niet meer onbekend. Doorsturen op de aparte set is dus niet meer hard (dat was al zwak, B325).
+
+**Gemeten** (drie keer, nieuwe volgorde; de oudere versies gaven precies dezelfde cijfers als eerder):
+
+| Soort | Gewone set (77): v0.5 → v0.7 → v0.8 | Aparte set v5 (100): v0.5 → v0.7 → v0.8 |
+|---|---|---|
+| Beschrijving | 20 / 0,920 → 20 / 0,937 → 20 / 0,929 | 24 / 0,852 → 25 / 0,925 → 24 / 0,875 |
+| Doorsturen | 15 → 12 → 13 | 24 → 19 → 21 |
+| Gereedschap | 28 → 30 → **24** | 22 → 21 → **14** |
+| Regels | 12 → 12 → 12 | 24 → 23 → 21 |
+| **Alles** | **75 → 74 → 69** | **94 → 88 → 80** |
+
+(Basis: gewoon 44,7, apart 49.) Verslagen: `docs/metingen/e-commerce-v4-dunky-v0.8-herhaald-ollama-20261126.md` en
+`docs/metingen/e-commerce-apart-v5-dunky-v0.8-herhaald-ollama-20261127.md` (alleen totalen).
+
+**Uitkomst: v0.8 is slechter dan v0.7, niet uitgebracht.** Op de cijfers haalt v0.8 de regel nog net tegen het
+basismodel, maar bij 6 gereedschapstaken van de gewone set kiest het "winkel.aanvullen" zonder gegevens, en ook op de
+aparte set zakt gereedschap van 21 naar 14. Alleen de doorstuurvoorbeelden zijn veranderd. Doorsturen werd maar één
+taak beter (gewoon 13 tegen 12; r01 en r06 gaan nog steeds fout, nu naar "klacht" en "productvraag").
+
+**Wat dit leert:** met zo'n klein model en zo weinig voorbeelden geeft een kleine wijziging in de gegevens grote,
+onvoorspelbare verschuivingen elders. Verder bijschaven aan losse zinnen helpt waarschijnlijk niet; meer en echtere
+voorbeelden (Leerbank) of een groter basismodel wel.
+
 ## Hardware
 
 - Computer van de founder: 16 GB geheugen, 8 GB videogeheugen. Genoeg om modellen tot ±7–8 miljard parameters
@@ -780,13 +822,11 @@ Waar je op moet letten:
 
 ## Volgende stap (keuze van de founder)
 
-1. **Eerst een taaloordeel (aanbevolen, geen training):** de founder leest 10 productbeschrijvingen van de gewone set
-   van het basismodel, v0.5 en v0.7 door elkaar, zonder te weten welk model wat schreef, en kiest per product de
-   beste of "geen van drie bruikbaar". Claude zet die lijst klaar (±15 minuten lezen). Zonder dit oordeel is
-   uitbrengen niet verantwoord: de regels-score ziet taalfouten niet.
-2. **Daarna eventueel v0.8 (±1,5 uur trainen):** doorsturen naar bestelstatus herstellen, en de nieuwe volgorde in één
-   keer opnieuw meten.
-3. **v0.7 of v0.5 uitbrengen (apart akkoord):** pas na punt 1. Eerst kiezen wat "uitbrengen" betekent: als keuze in de
-   app via Ollama op de eigen computer (geen geld, geen sleutel), of ook publiceren (bijv. Hugging Face: vraagt een
-   account en een sleutel).
-4. **Echte opdrachten verzamelen** (Leerbank, met toestemming): de brug staat klaar; de Leerbank is nog leeg.
+1. **Het taaloordeel invullen** (`docs/metingen/taaloordeel-ronde1.md`, ±15 minuten): per nummer de beste tekst
+   (A, B, C of geen) en of je die zo zou plaatsen. Dit beslist of v0.7 (of v0.5) het uitbrengen waard is.
+2. **Daarna, als een versie duidelijk wint: uitbrengen (apart akkoord).** Eerst kiezen wat dat betekent: als keuze in
+   de app via Ollama op de eigen computer (geen geld, geen sleutel), of ook publiceren (vraagt een account en sleutel).
+3. **Geen v0.9 met losse zinnen** (aanbevolen): elke kleine wijziging verschuift het gedrag onvoorspelbaar. Beter:
+   echte opdrachten via de Leerbank (met toestemming), of later een groter basismodel trainen met een gratis GPU.
+4. **De doorstuurtaken van de aparte set vervangen** door een nieuwe aparte agent (set versie 6), voordat we weer iets
+   over doorsturen beweren.

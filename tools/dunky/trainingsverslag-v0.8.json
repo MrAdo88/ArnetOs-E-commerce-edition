@@ -49,5 +49,5 @@
   "invoer_git_commit": "a60dddf2",
   "adapter_sha256": "0003ca13d8bee69fe1c5291cbf5c258fe48e8eb85953e6d9228df7d33624248d",
   "gguf_q8_0_sha256": "2a414fb568263595894111a6c38d5570ff3ad30c1448d1240a8939aaf3b0c743",
-  "adapter_bewaard": "Nog niet bepaald: de meting (drie keer, beide sets) loopt nog."
+  "adapter_bewaard": "Nee: niet uitgebracht. Slechter dan v0.7 (gewone set 69 tegen 74, aparte set 80 tegen 88; gereedschap zakt), B332. Opnieuw te maken met dezelfde gegevens en hetzelfde startgetal (of het resultaat dan bit voor bit gelijk is, is niet getest)."
 }
