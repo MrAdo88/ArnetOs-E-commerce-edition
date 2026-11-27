@@ -242,7 +242,7 @@ pub fn pull(paths: &Paths, url: &str, name: &str, progress: &mut dyn FnMut(&str,
     Err("De download stopte voordat Ollama 'klaar' meldde; probeer opnieuw (Ollama gaat verder waar hij was)".into())
 }
 
-// --- Eigen model toevoegen: Dunky (B341) ---
+// --- Eigen model toevoegen: Dunky (B346) ---
 
 /// Een ARNET-model dat niet uit de Ollama-bibliotheek komt maar als los bestand (GGUF) wordt aangeleverd.
 /// Ollama kan geen losse adapters meer laden ("LoRA adapters are no longer supported", gezien met Ollama
@@ -320,7 +320,7 @@ fn eigen_err(e: ureq::Error) -> String {
     }
 }
 
-/// Een eigen model aan Ollama toevoegen vanuit een bestand op deze computer (B341): eerst grootte en
+/// Een eigen model aan Ollama toevoegen vanuit een bestand op deze computer (B346): eerst grootte en
 /// controlegetal (een ander of beschadigd bestand wordt geweigerd, zonder iets naar Ollama te sturen), dan het
 /// bestand aan Ollama geven (`/api/blobs`, alleen als Ollama het nog niet heeft) en het model maken
 /// (`/api/create`) met het gespreksformaat uit het Modelfile. Het bestand gaat alleen naar de ingestelde Ollama
@@ -382,7 +382,7 @@ pub fn eigen_model_toevoegen(paths: &Paths, url: &str, model: &EigenModel, pad: 
     }
 }
 
-/// Uitkomst van Dunky toevoegen (B341).
+/// Uitkomst van Dunky toevoegen (B346).
 #[derive(Clone, Debug, PartialEq, Serialize)]
 pub struct DunkyToegevoegd {
     pub naam: String,

@@ -2899,10 +2899,10 @@ export interface AiConnectOverview {
   recommendations: ModelRecommendation[];
   /** B253: waarschuwing over de snelheid zonder videokaart (null = niets te melden). */
   speed_note?: string | null;
-  /** B341: ARNET's eigen model (proefversie), toe te voegen uit een bestand. */
+  /** B346: ARNET's eigen model (proefversie), toe te voegen uit een bestand. */
   dunky?: EigenModel;
 }
-/** B341: een ARNET-model dat als los bestand komt (niet uit de Ollama-bibliotheek). */
+/** B346: een ARNET-model dat als los bestand komt (niet uit de Ollama-bibliotheek). */
 export interface EigenModel {
   naam: string;
   bestand: string;

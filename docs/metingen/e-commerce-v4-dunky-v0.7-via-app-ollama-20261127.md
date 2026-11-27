@@ -1,4 +1,4 @@
-# Meting e-commerce v4 (77 taken): Dunky v0.7 toegevoegd zoals de app het doet (B341)
+# Meting e-commerce v4 (77 taken): Dunky v0.7 toegevoegd zoals de app het doet (B346)
 
 27-11-2026, cloud-ontwikkelomgeving, alleen processor, Ollama 0.40.17, temperatuur 0, met opwarmen, drie keer.
 Het model `dunky:v0.7` is aangemaakt met `ollama_beheer::eigen_model_toevoegen` (dezelfde functie als de knop in de

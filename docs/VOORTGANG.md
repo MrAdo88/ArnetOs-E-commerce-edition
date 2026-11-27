@@ -326,7 +326,7 @@ qwen2.5:7b (anders gestelde vraag: 66). Rapport met logboek per vraag: `reports/
   ze na het taaloordeel nog kunnen worden uitgebracht (apart akkoord).
 - Taaloordeel ronde 1 (B336): blind door een aparte Claude-agent (op verzoek van de founder). v0.7 schrijft het best
   (6 van 10, cijfer 4,0 tegen 2,8 basis), maar geen tekst kan zo online. v0.7 is de kandidaat; uitbrengen apart akkoord.
-- Dunky in de app (B341): bij AI kiezen → Ollama het blok "Dunky (proefversie)". Je kiest het Dunky-bestand; ARNET
+- Dunky in de app (B346): bij AI kiezen → Ollama het blok "Dunky (proefversie)". Je kiest het Dunky-bestand; ARNET
   controleert het en zet het in Ollama, en op verzoek in de rol Klein. Getest met een echte Ollama (zelfde cijfers als
   de meting); de knop zelf nog niet in de echte desktopapp. Het bestand moet nog op de releasepagina (apart akkoord).
 

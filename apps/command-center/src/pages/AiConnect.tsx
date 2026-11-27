@@ -362,7 +362,7 @@ function Ollama({ o, reload }: { o: AiConnectOverview; reload: () => void }) {
 }
 
 /**
- * B341: ARNET's eigen model (Dunky, proefversie) toevoegen uit een gedownload bestand. De kern controleert het
+ * B346: ARNET's eigen model (Dunky, proefversie) toevoegen uit een gedownload bestand. De kern controleert het
  * controlegetal voordat er iets naar Ollama gaat; met het vinkje wordt Dunky het model voor de rol "klein".
  */
 function Dunky({ o, model, reload }: { o: AiConnectOverview; model: EigenModel; reload: () => void }) {

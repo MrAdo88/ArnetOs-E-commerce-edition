@@ -832,7 +832,7 @@ met de lijst. **v0.7 schrijft het best** (6 van de 10 keer de beste tekst; gemid
 2,8 voor het basismodel), **maar geen enkele tekst kan zo online** (0 van 10): alle drie maken taalfouten en verzinnen
 soms iets. Dit is een AI-oordeel, geen menselijk. Uitslag: `docs/metingen/taaloordeel-ronde1-uitslag.md`.
 
-### Dunky in de app (B341)
+### Dunky in de app (B346)
 
 - **Ollama laadt geen losse adapters meer** ("LoRA adapters are no longer supported", Ollama 0.40). Op de computer van
   de gebruiker moet dus het hele samengevoegde modelbestand komen: `dunky-v0.7-q8_0.gguf`, 1,6 GB, controlegetal

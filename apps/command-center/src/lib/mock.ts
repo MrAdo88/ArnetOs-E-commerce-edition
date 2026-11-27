@@ -1692,7 +1692,7 @@ export function createMockBackend(
     return { ...tab };
   };
   const ollamaPulls: { name: string; status: string; completed: number; total: number; done: boolean; error: string | null }[] = [];
-  /** B341: zelfde als `ollama_beheer::DUNKY` in de kern (een kerntest controleert naam, grootte, controlegetal en uitleg). */
+  /** B346: zelfde als `ollama_beheer::DUNKY` in de kern (een kerntest controleert naam, grootte, controlegetal en uitleg). */
   const DUNKY: EigenModel = {
     naam: "dunky:v0.7",
     bestand: "dunky-v0.7-q8_0.gguf",

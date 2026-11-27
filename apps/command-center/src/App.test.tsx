@@ -5198,7 +5198,7 @@ describe("Rustig en in gewone woorden (B335)", () => {
   });
 });
 
-describe("Dunky toevoegen (B341)", () => {
+describe("Dunky toevoegen (B346)", () => {
   it("Dunky-bestand toevoegen zet het model op de computer en in de rol Klein; fout bestand geeft een duidelijke melding", async () => {
     const backend = createMockBackend();
     render(<App backend={backend} />);

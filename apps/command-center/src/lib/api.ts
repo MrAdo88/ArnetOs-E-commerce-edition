@@ -422,7 +422,7 @@ export interface Backend {
   arnetLlmCatalogProgress(): Promise<ArnetLlmCatalogProgress>;
   arnetLlmCatalogCancel(): Promise<void>;
   ollamaPull(name: string): Promise<void>;
-  /** B341: Dunky-bestand kiezen, controleren en aan Ollama toevoegen; null = niets gekozen. */
+  /** B346: Dunky-bestand kiezen, controleren en aan Ollama toevoegen; null = niets gekozen. */
   dunkyToevoegen(alsKlein: boolean): Promise<DunkyToegevoegd | null>;
   ollamaPullProgress(): Promise<PullProgress[]>;
   ollamaDelete(name: string): Promise<void>;

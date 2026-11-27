@@ -32,7 +32,7 @@ pub struct AiConnectOverview {
     recommendations: Vec<Recommendation>,
     /// B253: wat je van de snelheid mag verwachten zonder videokaart (leeg = niets te melden).
     speed_note: Option<String>,
-    /// B341: ARNET's eigen model (proefversie), toe te voegen uit een bestand.
+    /// B346: ARNET's eigen model (proefversie), toe te voegen uit een bestand.
     dunky: EigenModel,
 }
 
@@ -316,7 +316,7 @@ pub async fn arnet_llm_import(
 }
 
 
-/// Dunky toevoegen (B341): de gebruiker kiest het gedownloade bestand; de kern (`ollama_beheer::dunky_toevoegen`)
+/// Dunky toevoegen (B346): de gebruiker kiest het gedownloade bestand; de kern (`ollama_beheer::dunky_toevoegen`)
 /// controleert het controlegetal, maakt het model in Ollama en zet het met `als_klein` in de rol "klein". Geen
 /// bestand gekozen = `None`, er verandert niets.
 #[tauri::command]
