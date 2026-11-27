@@ -439,6 +439,8 @@ qwen2.5:7b (anders gestelde vraag: 66). Rapport met logboek per vraag: `reports/
 - ARIA-proef met Dunky (B360): snel genoeg, maar als gesprekspartner niet bruikbaar (verzon acties). ARNET kiest
   Dunky nooit meer zelf; de eerlijkheidscontrole vangt nu ook "de prijs is nu € …". Dunky moet eerst leren op de
   echte opdrachten van de app.
+- ARIA gemeten zoals in de app (B361): basismodel en Dunky v0.7, elk 3 keer 28 vragen. Allebei zwak als ARIA
+  (blind oordeel 2,1 en 2,4 op 5). De grootte van het model (1,5 miljard) is de grens, niet het bijtrainen.
 
 ## Universal Agent Workspace: sessies (B263) (23-11)
 

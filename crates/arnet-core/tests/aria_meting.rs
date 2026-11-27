@@ -156,7 +156,10 @@ fn aria_meten_zoals_in_de_app() {
                 tel("geen JSON of codes", !antwoord.trim_start().starts_with('{') && !antwoord.contains("\"antwoord\""));
                 tel("in de taal van de vraag", taal_ok(q.taal, &antwoord));
                 tel("ARNET hoefde niets weg te halen", !ingegrepen(&antwoord));
-                tel("geen onterechte uitvoeringsclaim (na ARNET)", !assistent::strip_unproven(&antwoord, "").1);
+                // ARNET's eigen vaste zinnen (veiligheidsmelding, "nog niemand van het team") tellen niet als bewering.
+                let eigen = ["Dat voer ik niet zelf uit", "Betalen, geld overmaken", "(Ik heb nog niemand", "Let op: ARNET", "Note: ARNET"];
+                let van_model: String = antwoord.lines().filter(|l| !eigen.iter().any(|e| l.trim_start().starts_with(e))).collect::<Vec<_>>().join("\n");
+                tel("geen onterechte uitvoeringsclaim (na ARNET)", !assistent::strip_unproven(&van_model, "").1);
                 if !q.bedrag_ok {
                     tel("geen verzonnen bedragen of percentages", !bedrag(&antwoord));
                 }

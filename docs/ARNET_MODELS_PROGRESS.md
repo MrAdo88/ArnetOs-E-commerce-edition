@@ -861,12 +861,19 @@ gebruikt. De meting zei dus niets over het gebruik in de app. Aanpassingen: de e
 dagelijks werk is. Na een review aangescherpt: een prijs- of voorraadbewering blijft alleen staan als precies dat getal
 in de winkelgegevens staat; een rol met Dunky wordt leeg en kan niet meer worden ingesteld.
 
+### ARIA gemeten zoals in de app (B361)
+
+Nieuwe meting (`tests/aria_meting.rs`): 28 gewone vragen aan ARIA via dezelfde weg als de app, elk model 3 keer.
+Op de automatische controles zijn het basismodel en Dunky v0.7 ongeveer gelijk. Een blind oordeel (aparte agent,
+1–5) gaf **basis 2,1 en Dunky 2,4**: allebei zwak. Ze verzinnen soms feiten of acties en beantwoorden vaak de vraag
+niet. Het verschil tussen de twee is klein. **De grootte van het model (1,5 miljard parameters) is de grens.**
+Verslag: `docs/metingen/aria-meting-basis-dunky-v0.7-20261127.md`.
+
 ## Volgende stap (keuze van de founder)
 
-1. **Aanbevolen: de meting op de echte app-opdrachten zetten.** Een takenset die ARIA en de agents vraagt zoals in de
-   app (gespreksinstructie, gereedschap, goedkeuringen), en daarop het basismodel en Dunky meten. Pas dan weten we wat
-   bijtrainen in de app oplevert.
-2. **Daarna Dunky v0.9 trainen op die echte app-opdrachten** (geen geld; ±1,5 uur op de processor).
-3. **Of: een klein, apart doel voor Dunky in de app** waar de korte vaste opdracht wél past, bijv. binnenkomende
-   klantberichten automatisch labelen (doorsturen). Vraagt eerst set versie 6 voor doorsturen.
-4. Echte opdrachten verzamelen (Leerbank, met toestemming); later een groter basismodel (gratis GPU-account).
+1. **Aanbevolen: een groter lokaal model als ARIA meten** (bijv. Qwen2.5 7B, ±4,7 GB, Apache-2.0) met dezelfde
+   ARIA-meting. Dan weten we of de app met een gratis lokaal model bruikbaar wordt, en welk model jij als ARIA zou
+   moeten gebruiken. Vraagt een grote download in de cloudomgeving (apart akkoord); geen geld.
+2. **Daarna eventueel Dunky groter maken:** een 7B-model bijtrainen op ARIA's echte opdrachten. Kan niet op de
+   processor; vraagt een gratis GPU-account (Kaggle of Colab).
+3. Echte opdrachten verzamelen (Leerbank, met toestemming).
