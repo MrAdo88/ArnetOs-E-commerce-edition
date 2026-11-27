@@ -441,6 +441,8 @@ qwen2.5:7b (anders gestelde vraag: 66). Rapport met logboek per vraag: `reports/
   echte opdrachten van de app.
 - ARIA gemeten zoals in de app (B361): basismodel en Dunky v0.7, elk 3 keer 28 vragen. Allebei zwak als ARIA
   (blind oordeel 2,1 en 2,4 op 5). De grootte van het model (1,5 miljard) is de grens, niet het bijtrainen.
+- ARIA met Qwen2.5 7B (B365): duidelijk beter (blind 3,2 tegen 2,0 op 5; 17 van 28 keer het beste antwoord), maar
+  nog niet goed. Advies: op je eigen computer qwen2.5:7b als ARIA-model (gratis, lokaal).
 
 ## Universal Agent Workspace: sessies (B263) (23-11)
 
