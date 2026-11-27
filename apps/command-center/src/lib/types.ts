@@ -496,6 +496,16 @@ export interface EventConfig {
   updated_at: string | null;
 }
 
+/** B348: een zakelijke gebeurtenis die een conceptopdracht klaarzet. `agent` leeg = niet in deze editie. */
+export interface EventKind {
+  kind: string;
+  name: string;
+  enabled: boolean;
+  max_per_day: number;
+  updated_at: string | null;
+  agent: string;
+}
+
 export interface EventRun {
   id: number;
   kind: string;
@@ -584,6 +594,15 @@ export interface StockSyncConfig {
   enabled: boolean;
   /** shopify | bol | woo */
   master: string;
+  last_run: string | null;
+  last_note: string | null;
+}
+
+/** B349: verkopen in andere winkels ook van de leidende voorraad afhalen (standaard uit). */
+export interface StockDeductConfig {
+  enabled: boolean;
+  /** Vanaf dit moment (UTC) tellen verkopen mee. */
+  since: string | null;
   last_run: string | null;
   last_note: string | null;
 }
@@ -1846,6 +1865,43 @@ export interface TiktokState {
   account: TiktokAccount | null;
 }
 
+/** B350: cijfers van TikTok en Instagram (alleen lezen). `null` = onbekend (niet gegeven), nooit 0. */
+export interface SocialChannel<T> {
+  poging_op: string;
+  opgehaald_op: string | null;
+  fout: string | null;
+  cijfers: T | null;
+}
+
+export interface TiktokStats {
+  account: string;
+  volgers: number | null;
+  volgend: number | null;
+  likes: number | null;
+  aantal_videos: number | null;
+  profiel_fout: string | null;
+  videos: { id: string; titel: string; geplaatst_op: string | null; link: string | null; weergaven: number | null; likes: number | null; reacties: number | null; gedeeld: number | null }[];
+  videos_fout: string | null;
+}
+
+export interface InstagramStats {
+  account: string;
+  volgers: number | null;
+  volgend: number | null;
+  aantal_posts: number | null;
+  profiel_fout: string | null;
+  posts: { id: string; tekst: string; soort: string; geplaatst_op: string | null; link: string | null; likes: number | null; reacties: number | null }[];
+  posts_fout: string | null;
+}
+
+export interface SocialStats {
+  tiktok_gekoppeld: boolean;
+  instagram_gekoppeld: boolean;
+  stand: { tiktok: SocialChannel<TiktokStats> | null; instagram: SocialChannel<InstagramStats> | null };
+  /** Alleen in de demo-backend: voorbeeldcijfers, niet echt. */
+  demo?: boolean;
+}
+
 export interface PinterestBoard {
   id: string;
   name: string;
@@ -2899,6 +2955,25 @@ export interface AiConnectOverview {
   recommendations: ModelRecommendation[];
   /** B253: waarschuwing over de snelheid zonder videokaart (null = niets te melden). */
   speed_note?: string | null;
+  /** B346: ARNET's eigen model (proefversie), toe te voegen uit een bestand. */
+  dunky?: EigenModel;
+}
+/** B346: een ARNET-model dat als los bestand komt (niet uit de Ollama-bibliotheek). */
+export interface EigenModel {
+  naam: string;
+  bestand: string;
+  sha256: string;
+  bytes: number;
+  uitleg: string;
+  /** Waar het bestand te downloaden is. */
+  download: string;
+}
+export interface DunkyToegevoegd {
+  naam: string;
+  /** Staat Dunky nu ingesteld voor de rol "klein"? */
+  rol_klein: boolean;
+  /** Iets om te melden terwijl het model wel is toegevoegd (bijv. de rol kon niet worden ingesteld). */
+  melding: string | null;
 }
 export interface PullProgress {
   name: string;

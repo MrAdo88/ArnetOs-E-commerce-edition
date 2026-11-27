@@ -40,6 +40,10 @@ pub fn connect(conn: &Connection, paths: &Paths, graph: &str, page_id: &str, tok
     let ig = &v["instagram_business_account"];
     match (ig["id"].as_str(), ig["username"].as_str()) {
         (Some(id), Some(user)) => {
+            // B350: een ander Instagram-account? Dan horen de bewaarde cijfers er niet meer bij.
+            if instagram(conn)?.is_some_and(|(oud, _)| oud != id) {
+                crate::sociale_cijfers::vergeet(paths, "instagram")?;
+            }
             conn.execute(
                 "INSERT INTO app_accounts (app, account, detail, connected_at) VALUES ('meta_instagram', ?1, ?2, ?3) ON CONFLICT(app) DO UPDATE SET account = ?1, detail = ?2, connected_at = ?3",
                 rusqlite::params![user, id, now()],
@@ -49,6 +53,7 @@ pub fn connect(conn: &Connection, paths: &Paths, graph: &str, page_id: &str, tok
         }
         _ => {
             conn.execute("DELETE FROM app_accounts WHERE app = 'meta_instagram'", []).map_err(crate::db::err)?;
+            crate::sociale_cijfers::vergeet(paths, "instagram")?;
             apps::set_account(conn, paths, "meta", name, &format!("Facebook-pagina \"{name}\" (geen Instagram-bedrijfsaccount aan deze pagina gekoppeld); elke post na goedkeuring"))
         }
     }
@@ -56,6 +61,8 @@ pub fn connect(conn: &Connection, paths: &Paths, graph: &str, page_id: &str, tok
 
 pub fn disconnect(conn: &Connection, paths: &Paths) -> Result<(), String> {
     conn.execute("DELETE FROM app_accounts WHERE app = 'meta_instagram'", []).map_err(crate::db::err)?;
+    // B350: de oude Instagram-cijfers niet meer als huidige stand tonen.
+    crate::sociale_cijfers::vergeet(paths, "instagram")?;
     apps::disconnect(conn, paths, "meta", &[SECRET])
 }
 
@@ -236,6 +243,13 @@ mod tests {
         assert_eq!(instagram(&conn).unwrap(), Some(("1784".to_string(), "groenetanden".to_string())));
         connect(&conn, &p, &url, "123", "tok").unwrap();
         assert_eq!(instagram(&conn).unwrap(), None, "Instagram losgekoppeld van de pagina");
+        // B350: ontkoppelen haalt ook de bewaarde Instagram-cijfers weg.
+        std::fs::create_dir_all(&p.data_dir).unwrap();
+        std::fs::write(p.data_dir.join(crate::sociale_cijfers::BESTAND), r#"{"tiktok":null,"instagram":{"poging_op":"x","opgehaald_op":"x","fout":null,"cijfers":null}}"#).unwrap();
+        assert!(crate::sociale_cijfers::lees(&p).instagram.is_some());
+        // In de testomgeving is er geen keyring; het wissen van de sleutel mag daar mislukken.
+        let _ = disconnect(&conn, &p);
+        assert!(crate::sociale_cijfers::lees(&p).instagram.is_none());
         assert!(seen.lock().unwrap()[0].1.contains("instagram_business_account"));
     }
 

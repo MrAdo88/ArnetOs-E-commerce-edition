@@ -832,14 +832,28 @@ met de lijst. **v0.7 schrijft het best** (6 van de 10 keer de beste tekst; gemid
 2,8 voor het basismodel), **maar geen enkele tekst kan zo online** (0 van 10): alle drie maken taalfouten en verzinnen
 soms iets. Dit is een AI-oordeel, geen menselijk. Uitslag: `docs/metingen/taaloordeel-ronde1-uitslag.md`.
 
+### Dunky in de app (B346)
+
+- **Ollama laadt geen losse adapters meer** ("LoRA adapters are no longer supported", Ollama 0.40). Op de computer van
+  de gebruiker moet dus het hele samengevoegde modelbestand komen: `dunky-v0.7-q8_0.gguf`, 1,6 GB, controlegetal
+  `44da71b1…` (het gemeten bestand).
+- **Toevoegen in de app:** AI kiezen → Ollama → "Dunky (proefversie)". De kern (`ollama_beheer::eigen_model_toevoegen`)
+  controleert grootte en controlegetal (een ander bestand wordt geweigerd, er gaat dan niets naar Ollama), geeft het
+  bestand aan Ollama en maakt het model `dunky:v0.7` met het gespreksformaat van de meting. Met het vinkje wordt Dunky
+  het model voor de rol Klein: dat telt alleen als een agent automatisch een model op deze computer kiest (modelkeuze
+  "auto" met Ollama). Het bestand gaat alleen naar je eigen Ollama. Productteksten naar Shopify blijven, zoals al in
+  ARNET, concepten die je goedkeurt (bestaand gedrag, geen eigenschap van Dunky).
+- **Bewezen:** kerntest tegen een nagebootste server, schermtest, en met een echte lokale Ollama toegevoegd (ook de stap
+  "bestand aan Ollama geven"). Daarna drie keer gemeten op de gewone set: precies dezelfde cijfers als v0.7 (74 van
+  77; `docs/metingen/e-commerce-v4-dunky-v0.7-via-app-ollama-20261127.md`). Opnieuw bouwen uit de bewaarde adapter geeft dezelfde 338 gewichtenblokken; alleen het naamveld verschilt.
+- **Niet getest:** de knop in de echte desktopapp op Windows, macOS of Linux (het venster om een bestand te kiezen).
+
 ## Volgende stap (keuze van de founder)
 
-1. **Advies: v0.7 uitbrengen als proefversie, alleen op de eigen computer (apart akkoord).** Waar v0.7 sterk is
-   (gereedschap kiezen 30 van 30 tegen 8 bij het basismodel, regels 12 van 12 tegen 6) helpt het de agents; productteksten
-   blijven altijd een concept dat de gebruiker naleest. Dat vraagt eerst een fase "Dunky in de app": v0.7 als keuze in
-   het modelregister, het modelbestand (±1,6 GB) op de computer van de founder maken of downloaden (grote download:
-   apart akkoord), en een test in de echte app. Niet publiceren (geen Hugging Face) zonder apart akkoord.
-2. **Echte opdrachten verzamelen** (Leerbank, met toestemming): nodig om te weten of Dunky echt werk beter doet; de sets
-   zijn door Claude gemaakt.
-3. **Later een groter basismodel** (bijv. 7 miljard parameters) voor betere teksten: vraagt een gratis GPU-account.
-4. De doorstuurtaken van de aparte set vervangen (set versie 6) voordat we iets over doorsturen beweren.
+1. ✅ **Het Dunky-bestand is uitgebracht** als proefrelease `dunky-v0.7` van deze repository
+   (`dunky-v0.7-q8_0.gguf`, 1,6 GB, controlegetal `44da71b1…`, gebouwd door `.github/workflows/dunky-release.yml` uit
+   de bewaarde adapter). De repository is privé: alleen wie toegang heeft, kan het downloaden.
+2. **Proef op je eigen computer:** Dunky toevoegen, rol Klein aan, een paar gewone opdrachten aan ARIA geven, en
+   productteksten nalezen. Daarmee is de knop ook in de echte app getest.
+3. **Echte opdrachten verzamelen** (Leerbank, met toestemming).
+4. Later een groter basismodel (vraagt een gratis GPU-account); set versie 6 voor doorsturen.

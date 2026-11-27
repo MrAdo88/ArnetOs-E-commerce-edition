@@ -242,6 +242,181 @@ pub fn pull(paths: &Paths, url: &str, name: &str, progress: &mut dyn FnMut(&str,
     Err("De download stopte voordat Ollama 'klaar' meldde; probeer opnieuw (Ollama gaat verder waar hij was)".into())
 }
 
+// --- Eigen model toevoegen: Dunky (B346) ---
+
+/// Een ARNET-model dat niet uit de Ollama-bibliotheek komt maar als los bestand (GGUF) wordt aangeleverd.
+/// Ollama kan geen losse adapters meer laden ("LoRA adapters are no longer supported", gezien met Ollama
+/// 0.40), dus het hele samengevoegde model gaat erin. Alleen een bestand met precies dit controlegetal wordt
+/// toegevoegd: dat is het bestand dat gemeten is (`tools/dunky/trainingsverslag-v0.7.json`).
+#[derive(Clone, Copy, Debug, PartialEq, Serialize)]
+pub struct EigenModel {
+    /// Naam in Ollama, bijv. "dunky:v0.7".
+    pub naam: &'static str,
+    /// Verwachte bestandsnaam (alleen ter uitleg; de inhoud telt).
+    pub bestand: &'static str,
+    pub sha256: &'static str,
+    pub bytes: u64,
+    pub uitleg: &'static str,
+    /// Waar het bestand te downloaden is (de proefrelease, B346).
+    pub download: &'static str,
+    /// Het Modelfile met gespreksformaat (TEMPLATE) en instructie (SYSTEM) van dit model.
+    #[serde(skip)]
+    pub modelfile: &'static str,
+}
+
+/// Dunky v0.7 (B326, B336): proefversie, niet uitgebracht. In onze proefmeting sterk in gereedschap kiezen en
+/// regels volgen; productteksten altijd nalezen (taaloordeel B336: geen tekst kon zo online).
+pub const DUNKY: EigenModel = EigenModel {
+    naam: "dunky:v0.7",
+    bestand: "dunky-v0.7-q8_0.gguf",
+    sha256: "44da71b17d8b6c74d518f2ce7811ef218572c8309190c24a75a5b1d6302084e0",
+    bytes: 1_646_572_736,
+    uitleg: "Dunky v0.7 (proefversie): ARNET's eigen bijgetrainde kleine model op basis van Qwen2.5-1.5B (Apache-2.0). In onze proefmeting kiest het gereedschap en volgt het regels veel beter dan het basismodel; productteksten zijn nog zwak, dus altijd nalezen.",
+    download: "https://github.com/MrAdo88/ArnetOs-E-commerce-edition/releases/tag/dunky-v0.7",
+    // Zelfde gespreksformaat en instructie als bij de meting (B300).
+    modelfile: include_str!("../../../tools/dunky/Modelfile.dunky-v0.1"),
+};
+
+/// TEMPLATE en SYSTEM uit een Modelfile halen (de rest, zoals FROM, regelt `eigen_model_toevoegen`).
+/// PARAMETER-regels worden niet overgenomen; het Dunky-Modelfile heeft er geen.
+pub fn modelfile_delen(modelfile: &str) -> Result<(String, String), String> {
+    let template = modelfile
+        .split_once("TEMPLATE \"\"\"")
+        .and_then(|(_, rest)| rest.split_once("\"\"\""))
+        .map(|(t, _)| t.to_string())
+        .ok_or("Het Modelfile heeft geen TEMPLATE")?;
+    let system = modelfile
+        .lines()
+        .find_map(|l| l.strip_prefix("SYSTEM "))
+        .map(|s| s.trim().trim_matches('"').to_string())
+        .ok_or("Het Modelfile heeft geen SYSTEM")?;
+    Ok((template, system))
+}
+
+fn sha256_bestand(pad: &std::path::Path) -> Result<String, String> {
+    use sha2::{Digest, Sha256};
+    use std::io::Read;
+    let mut f = std::fs::File::open(pad).map_err(|e| format!("Bestand openen: {e}"))?;
+    let mut hasher = Sha256::new();
+    let mut buf = vec![0u8; 1 << 20];
+    loop {
+        let n = f.read(&mut buf).map_err(|e| format!("Bestand lezen: {e}"))?;
+        if n == 0 {
+            break;
+        }
+        hasher.update(&buf[..n]);
+    }
+    Ok(hasher.finalize().iter().map(|b| format!("{b:02x}")).collect())
+}
+
+/// Foutmelding bij het toevoegen van een eigen model: een 404 betekent hier niet "onbekende modelnaam" maar dat
+/// deze Ollama het niet kan (te oud).
+fn eigen_err(e: ureq::Error) -> String {
+    match e {
+        ureq::Error::Status(404 | 405, _) => "Deze Ollama kan geen eigen modelbestand toevoegen (te oud?). Werk Ollama bij via ollama.com/download en probeer opnieuw.".into(),
+        ureq::Error::Status(code, r) => {
+            let v: Value = r.into_json().unwrap_or(Value::Null);
+            let detail = v["error"].as_str().map(|e| format!(" ({e})")).unwrap_or_default();
+            format!("Ollama kon het model niet toevoegen, foutcode {code}{detail}. Is er genoeg vrije schijfruimte (± 2 GB) en is Ollama bijgewerkt?")
+        }
+        other => err(other),
+    }
+}
+
+/// Een eigen model aan Ollama toevoegen vanuit een bestand op deze computer (B346): eerst grootte en
+/// controlegetal (een ander of beschadigd bestand wordt geweigerd, zonder iets naar Ollama te sturen), dan het
+/// bestand aan Ollama geven (`/api/blobs`, alleen als Ollama het nog niet heeft) en het model maken
+/// (`/api/create`) met het gespreksformaat uit het Modelfile. Het bestand gaat alleen naar de ingestelde Ollama
+/// (`url`), niet naar ARNET of een AI-dienst. `voortgang` krijgt de stap. Start, weigering, fout en succes staan
+/// in het logboek.
+pub fn eigen_model_toevoegen(paths: &Paths, url: &str, model: &EigenModel, pad: &std::path::Path, voortgang: &mut dyn FnMut(&str)) -> Result<String, String> {
+    let naam = check_name(model.naam)?;
+    let grootte = std::fs::metadata(pad).map_err(|_| format!("Bestand niet gevonden: {}", pad.display()))?.len();
+    if grootte != model.bytes {
+        return Err(format!("Dit is niet het juiste bestand: verwacht {} ({} bytes), gekregen {grootte} bytes", model.bestand, model.bytes));
+    }
+    append_log(paths, "gebruiker", "Eigen AI-model toevoegen", &format!("{naam} uit {} (lokaal bestand)", model.bestand))?;
+    voortgang("controleren");
+    let sha = sha256_bestand(pad)?;
+    if sha != model.sha256 {
+        append_log(paths, "gebruiker", "Eigen AI-model geweigerd", &format!("{naam}: controlegetal klopt niet ({}…)", &sha[..12]))?;
+        return Err(format!("Het controlegetal klopt niet: dit is niet {} of het bestand is beschadigd. Download het opnieuw.", model.bestand));
+    }
+    let uitkomst = (|| -> Result<(), String> {
+        let (template, system) = modelfile_delen(model.modelfile)?;
+        let digest = format!("sha256:{sha}");
+        let blob = format!("{}/api/blobs/{digest}", base(url));
+        let heeft = match crate::http::agent(Duration::from_secs(30)).request("HEAD", &blob).call() {
+            Ok(_) => true,
+            Err(ureq::Error::Status(404, _)) => false,
+            Err(e) => return Err(eigen_err(e)),
+        };
+        if !heeft {
+            voortgang("aan Ollama geven");
+            let f = std::fs::File::open(pad).map_err(|e| format!("Bestand openen: {e}"))?;
+            // Content-Length zelf zetten: zo stuurt ureq het bestand in één stuk (niet "chunked"), en streamt het
+            // vanaf schijf zonder het in het geheugen te laden.
+            crate::http::agent_with(|b| b.timeout_connect(Duration::from_secs(10)).timeout_write(Duration::from_secs(1800)).timeout_read(Duration::from_secs(600)))
+                .post(&blob)
+                .set("Content-Length", &grootte.to_string())
+                .send(f)
+                .map_err(eigen_err)?;
+        }
+        voortgang("model maken");
+        let r = crate::http::agent(Duration::from_secs(600))
+            .post(&format!("{}/api/create", base(url)))
+            .send_json(json!({ "model": naam, "files": { model.bestand: digest }, "template": template, "system": system, "stream": false }))
+            .map_err(eigen_err)?;
+        let v: Value = r.into_json().map_err(|e| format!("Antwoord van Ollama onleesbaar: {e}"))?;
+        if let Some(e) = v["error"].as_str() {
+            return Err(format!("Ollama kon het model niet toevoegen: {e}"));
+        }
+        Ok(())
+    })();
+    match uitkomst {
+        Ok(()) => {
+            append_log(paths, "gebruiker", "Eigen AI-model toegevoegd", &format!("{naam} uit {} (controlegetal klopt)", model.bestand))?;
+            Ok(naam)
+        }
+        Err(e) => {
+            append_log(paths, "gebruiker", "Eigen AI-model toevoegen mislukt", &format!("{naam}: {e}"))?;
+            Err(e)
+        }
+    }
+}
+
+/// Uitkomst van Dunky toevoegen (B346).
+#[derive(Clone, Debug, PartialEq, Serialize)]
+pub struct DunkyToegevoegd {
+    pub naam: String,
+    /// Staat Dunky nu ingesteld voor de rol "klein" (modelkeuze "automatisch" met Ollama)?
+    pub rol_klein: bool,
+    /// Iets om te melden terwijl het model wel is toegevoegd (bijv. de rol kon niet worden ingesteld).
+    pub melding: Option<String>,
+}
+
+/// Dunky toevoegen vanuit een gekozen bestand, en met `als_klein` het model voor de rol "klein" maken. De
+/// instelling wordt pas ná het (minutenlange) toevoegen bijgewerkt, en alleen dat ene veld (`patch_settings`),
+/// zodat wijzigingen die de gebruiker intussen deed blijven staan. Lukt de rol niet, dan staat het model er
+/// wél en zegt `melding` dat.
+pub fn dunky_toevoegen(paths: &Paths, pad: &std::path::Path, als_klein: bool, voortgang: &mut dyn FnMut(&str)) -> Result<DunkyToegevoegd, String> {
+    toevoegen_in_rol(paths, &DUNKY, pad, als_klein, voortgang)
+}
+
+fn toevoegen_in_rol(paths: &Paths, model: &EigenModel, pad: &std::path::Path, als_klein: bool, voortgang: &mut dyn FnMut(&str)) -> Result<DunkyToegevoegd, String> {
+    let url = crate::store::load_settings(paths)?.ollama_url;
+    let naam = eigen_model_toevoegen(paths, &url, model, pad, voortgang)?;
+    if !als_klein {
+        return Ok(DunkyToegevoegd { naam, rol_klein: false, melding: None });
+    }
+    let mut patch = serde_json::Map::new();
+    patch.insert("ai_rol_klein".into(), Value::String(naam.clone()));
+    Ok(match crate::store::patch_settings(paths, &patch) {
+        Ok(_) => DunkyToegevoegd { naam, rol_klein: true, melding: None },
+        Err(e) => DunkyToegevoegd { naam, rol_klein: false, melding: Some(format!("Dunky staat op deze computer, maar de rol Klein kon niet worden ingesteld ({e}). Stel hem in bij Instellingen › AI & Agents.")) },
+    })
+}
+
 pub fn delete(paths: &Paths, url: &str, name: &str) -> Result<(), String> {
     let name = check_name(name)?;
     crate::http::agent(Duration::from_secs(30)).delete(&format!("{}/api/delete", base(url))).send_json(json!({ "model": name })).map_err(err)?;
@@ -425,6 +600,89 @@ mod tests {
             assert!(check_name(bad).is_err(), "{bad}");
         }
         assert!(crate::store::read_log(&p, 10).unwrap().iter().any(|l| l.action == "AI-model gedownload"));
+    }
+
+    #[test]
+    fn eigen_model_alleen_met_het_juiste_controlegetal() {
+        use sha2::{Digest, Sha256};
+        let (d, p) = paths();
+        let inhoud = b"nep-gguf voor de test";
+        let pad = d.path().join("dunky-test.gguf");
+        std::fs::write(&pad, inhoud).unwrap();
+        let sha: &'static str = Box::leak(format!("{:x}", Sha256::digest(inhoud)).into_boxed_str());
+        let model = EigenModel { naam: "dunky:test", bestand: "dunky-test.gguf", sha256: sha, bytes: inhoud.len() as u64, uitleg: "", download: "", modelfile: DUNKY.modelfile };
+        // Verkeerde grootte of verkeerd controlegetal: geweigerd, en er gaat niets naar Ollama (geen server nodig).
+        let anders = EigenModel { bytes: 3, ..model };
+        assert!(eigen_model_toevoegen(&p, "http://127.0.0.1:9", &anders, &pad, &mut |_| {}).unwrap_err().contains("niet het juiste bestand"));
+        let vals = EigenModel { sha256: "00", ..model };
+        assert!(eigen_model_toevoegen(&p, "http://127.0.0.1:9", &vals, &pad, &mut |_| {}).unwrap_err().contains("controlegetal klopt niet"));
+        assert!(crate::store::read_log(&p, 10).unwrap().iter().any(|l| l.action == "Eigen AI-model geweigerd"));
+        // Juist bestand: Ollama kent het nog niet (404), dus eerst het bestand geven, dan het model maken.
+        let (url, seen) = server(vec![("404 Not Found", vec![], String::new()), ok(json!({})), ok(json!({"status": "success"}))]);
+        let mut stappen = Vec::new();
+        assert_eq!(eigen_model_toevoegen(&p, &url, &model, &pad, &mut |s| stappen.push(s.to_string())).unwrap(), "dunky:test");
+        assert_eq!(stappen, ["controleren", "aan Ollama geven", "model maken"]);
+        let reqs = seen.lock().unwrap();
+        assert_eq!((reqs[0].0.as_str(), reqs[0].1.as_str()), ("HEAD", format!("/api/blobs/sha256:{sha}").as_str()));
+        assert!(reqs[1].0 == "POST" && reqs[1].2.contains("nep-gguf voor de test"), "het bestand zelf gaat naar Ollama");
+        let create = &reqs[2].2;
+        assert!(reqs[2].1 == "/api/create" && create.contains("\"model\":\"dunky:test\"") && create.contains(&format!("\"dunky-test.gguf\":\"sha256:{sha}\"")));
+        assert!(create.contains("<|im_start|>") && create.contains("You are Qwen"), "gespreksformaat en instructie uit het Modelfile");
+        drop(reqs);
+        assert!(crate::store::read_log(&p, 10).unwrap().iter().any(|l| l.action == "Eigen AI-model toegevoegd"));
+        // Heeft Ollama het bestand al: niet opnieuw sturen.
+        let (url, seen) = server(vec![ok(json!({})), ok(json!({"status": "success"}))]);
+        eigen_model_toevoegen(&p, &url, &model, &pad, &mut |_| {}).unwrap();
+        assert_eq!(seen.lock().unwrap().iter().map(|r| r.1.clone()).collect::<Vec<_>>(), [format!("/api/blobs/sha256:{sha}"), "/api/create".to_string()]);
+        // Het echte Dunky-Modelfile is leesbaar, en DUNKY wijst naar het gemeten bestand.
+        let (template, system) = modelfile_delen(DUNKY.modelfile).unwrap();
+        assert!(template.contains("<|im_start|>assistant") && system.starts_with("You are Qwen"));
+        assert_eq!(DUNKY.sha256.len(), 64);
+        // De demo-backend kent hetzelfde bestand (CLAUDE.md: mock.ts volgt de kern).
+        let mock = include_str!("../../../apps/command-center/src/lib/mock.ts");
+        assert!(mock.contains(DUNKY.sha256) && mock.contains(&format!("naam: \"{}\"", DUNKY.naam)) && mock.contains("bytes: 1_646_572_736") && DUNKY.bytes == 1_646_572_736 && mock.contains(DUNKY.uitleg) && mock.contains(DUNKY.download));
+        assert!(modelfile_delen("FROM x").is_err());
+    }
+
+    #[test]
+    fn eigen_model_fouten_in_gewone_taal_en_rol_klein_pas_na_toevoegen() {
+        use sha2::{Digest, Sha256};
+        let (d, p) = paths();
+        let inhoud = b"nep-gguf voor de rol";
+        let pad = d.path().join("dunky-test.gguf");
+        std::fs::write(&pad, inhoud).unwrap();
+        let sha: &'static str = Box::leak(format!("{:x}", Sha256::digest(inhoud)).into_boxed_str());
+        let model = EigenModel { naam: "dunky:test", bestand: "dunky-test.gguf", sha256: sha, bytes: inhoud.len() as u64, uitleg: "", download: "", modelfile: DUNKY.modelfile };
+        let leeg = || -> (&'static str, Vec<(&'static str, String)>, String) { ("404 Not Found", vec![], String::new()) };
+        // Oude Ollama zonder /api/create met bestanden: geen "onbekende modelnaam", maar "werk Ollama bij".
+        let (url, _) = server(vec![ok(json!({})), ("404 Not Found", vec![], "{\"error\":\"not found\"}".into())]);
+        assert!(eigen_model_toevoegen(&p, &url, &model, &pad, &mut |_| {}).unwrap_err().contains("Werk Ollama bij"));
+        // Ollama weigert (bijv. schijf vol), ook als het antwoord 200 is met een foutmelding erin.
+        let (url, _) = server(vec![leeg(), ("500 Internal Server Error", vec![], "{\"error\":\"no space left on device\"}".into())]);
+        let e = eigen_model_toevoegen(&p, &url, &model, &pad, &mut |_| {}).unwrap_err();
+        assert!(e.contains("foutcode 500") && e.contains("no space left") && e.contains("schijfruimte"), "{e}");
+        let (url, _) = server(vec![ok(json!({})), ok(json!({"error": "unsupported architecture"}))]);
+        assert!(eigen_model_toevoegen(&p, &url, &model, &pad, &mut |_| {}).unwrap_err().contains("unsupported architecture"));
+        let log = crate::store::read_log(&p, 50).unwrap();
+        assert!(log.iter().filter(|l| l.action == "Eigen AI-model toevoegen mislukt").count() == 3 && log.iter().any(|l| l.action == "Eigen AI-model toevoegen"));
+        // Rol Klein: alleen met het vinkje, en pas na het toevoegen, op de nieuwste instellingen.
+        let mut s = crate::store::load_settings(&p).unwrap();
+        let (url, _) = server(vec![ok(json!({})), ok(json!({"status": "success"})), ok(json!({})), ok(json!({"status": "success"}))]);
+        s.ollama_url = url;
+        crate::store::save_settings(&p, &s).unwrap();
+        let r = toevoegen_in_rol(&p, &model, &pad, false, &mut |_| {}).unwrap();
+        assert_eq!((r.rol_klein, r.melding.clone()), (false, None));
+        assert_eq!(crate::store::load_settings(&p).unwrap().ai_rol_klein, "");
+        let r = toevoegen_in_rol(&p, &model, &pad, true, &mut |_| {}).unwrap();
+        assert!(r.rol_klein && r.melding.is_none());
+        assert_eq!(crate::store::load_settings(&p).unwrap().ai_rol_klein, "dunky:test");
+        // Mislukt toevoegen: de rol blijft zoals hij was.
+        let mut s = crate::store::load_settings(&p).unwrap();
+        s.ai_rol_klein = "qwen2.5:1.5b".into();
+        s.ollama_url = "http://127.0.0.1:9".into();
+        crate::store::save_settings(&p, &s).unwrap();
+        assert!(toevoegen_in_rol(&p, &model, &pad, true, &mut |_| {}).is_err());
+        assert_eq!(crate::store::load_settings(&p).unwrap().ai_rol_klein, "qwen2.5:1.5b");
     }
 
     #[test]

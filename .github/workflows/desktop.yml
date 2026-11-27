@@ -920,6 +920,14 @@ jobs:
             v0.24.49: ARIA onthoudt een lang gesprek beter. Wat je eerder zelf vertelde (een prijs, je doel, je cijfers) blijft
             ze weten, ook na veel berichten. Getest met tests en met het echte GPT-4.1; niet door een mens in de app.
 
+            v0.24.50: ARIA kent zichzelf en wordt zelfstandiger. Ze weet wat ze kan (geheugen, model, gebeurtenissen) en
+            onthoudt iets als je zegt "onthoud dat …"; zeg je iets blijvends, dan stelt ze voor het te onthouden (jij keurt
+            goed). Bij Automatiseringen: vanzelf een concept laten schrijven als een factuur betaald is, een offerte
+            geaccepteerd of er een nieuwe klant is (jij verstuurt het zelf). Bij Webshop: verkopen in andere winkels ook van
+            de leidende voorraad afhalen (standaard uit, via goedkeuring of routine). Bij Groei: cijfers van TikTok en
+            Instagram lezen. Getest met tests, nagebootste winkels/TikTok/Instagram en het echte GPT-4.1; niet met je echte
+            winkel en niet door een mens op Windows, Mac of Linux.
+
             **Let op:** de app is nog niet ondertekend. Windows toont "Onbekende uitgever"
             (kies *Meer info* → *Toch uitvoeren*); macOS zegt "onbekende ontwikkelaar"
             (klik met rechts op de app → *Open*). Linux: `.deb` (Ubuntu/Debian) of `.AppImage`.

@@ -89,6 +89,10 @@ pub fn tiktok_finish_connect(
     let t = tiktok::exchange_code(api, client_key, secret, code, verifier, redirect)?;
     store_refresh(&t.refresh)?;
     let name = tiktok::display_name(api, &t.access)?;
+    // B350: een ander account? Dan horen de bewaarde cijfers niet meer bij dit account.
+    if tiktok_account(conn)?.is_some_and(|a| a.open_id != t.open_id) {
+        crate::sociale_cijfers::vergeet(paths, "tiktok")?;
+    }
     conn.execute(
         "INSERT INTO tiktok_account (id, open_id, display_name, connected_at) VALUES (1, ?1, ?2, ?3)
          ON CONFLICT(id) DO UPDATE SET open_id = ?1, display_name = ?2, connected_at = ?3",
@@ -99,7 +103,10 @@ pub fn tiktok_finish_connect(
     tiktok_account(conn).map(|a| a.expect("net opgeslagen"))
 }
 
-pub fn tiktok_connect(conn: &Connection, paths: &Paths, settings: &Settings, endpoints: &crate::ai::Endpoints, open_browser: &dyn Fn(&str) -> Result<(), String>) -> Result<TiktokAccount, String> {
+/// `met_cijfers` (B350): ook de rechten om cijfers te lezen vragen (`tiktok::STATS_SCOPES`).
+pub fn tiktok_connect(
+    conn: &Connection, paths: &Paths, settings: &Settings, endpoints: &crate::ai::Endpoints, met_cijfers: bool, open_browser: &dyn Fn(&str) -> Result<(), String>,
+) -> Result<TiktokAccount, String> {
     if settings.tiktok_client_key.trim().is_empty() {
         return Err("Vul eerst de client key van je TikTok-app in".into());
     }
@@ -108,7 +115,7 @@ pub fn tiktok_connect(conn: &Connection, paths: &Paths, settings: &Settings, end
     let redirect = format!("http://127.0.0.1:{}{}", listener.local_addr().map_err(|e| e.to_string())?.port(), tiktok::CALLBACK_PATH);
     let (verifier, challenge) = tiktok::pkce();
     let state = tiktok::pkce().0;
-    open_browser(&tiktok::auth_url(settings.tiktok_client_key.trim(), &redirect, &challenge, &state))?;
+    open_browser(&tiktok::auth_url(settings.tiktok_client_key.trim(), &redirect, &challenge, &state, met_cijfers))?;
     let code = crate::youtube::wait_for_code_from(&listener, &state, crate::youtube::LOGIN_TIMEOUT, "TikTok", "TikTok")?;
     tiktok_finish_connect(conn, paths, &endpoints.tiktok, settings.tiktok_client_key.trim(), &secret, &code, &verifier, &redirect, &|r| {
         crate::secrets::set("tiktok_refresh_token", r)
@@ -123,6 +130,8 @@ pub fn tiktok_disconnect(conn: &Connection, paths: &Paths, settings: &Settings, 
     }
     let _ = crate::secrets::delete("tiktok_refresh_token");
     conn.execute("DELETE FROM tiktok_account", []).map_err(err)?;
+    // B350: de oude cijfers niet meer als huidige stand tonen.
+    crate::sociale_cijfers::vergeet(paths, "tiktok")?;
     append_log(paths, "gebruiker", "TikTok ontkoppeld", "toegang ingetrokken")
 }
 
@@ -201,8 +210,8 @@ pub trait TikTokApi {
 }
 
 pub struct TikTokClient {
-    api: String,
-    token: String,
+    pub(crate) api: String,
+    pub(crate) token: String,
 }
 
 impl TikTokApi for TikTokClient {
@@ -791,6 +800,21 @@ mod tests {
         })
         .unwrap();
         assert_eq!((a.display_name.as_str(), stored.borrow().as_str()), ("Bamboe Shop", "rft"));
+        // B350: hetzelfde account opnieuw koppelen houdt de cijfers; een ander account niet.
+        std::fs::create_dir_all(&p.data_dir).unwrap();
+        let stand = r#"{"tiktok":{"poging_op":"x","opgehaald_op":"x","fout":null,"cijfers":null},"instagram":null}"#;
+        std::fs::write(p.data_dir.join(crate::sociale_cijfers::BESTAND), stand).unwrap();
+        let opnieuw = |open_id: &str| {
+            let (api, _) = server(vec![
+                ("200 OK", vec![], json!({"access_token": "act", "refresh_token": "rft", "open_id": open_id}).to_string()),
+                ("200 OK", vec![], json!({"data": {"user": {"display_name": "Bamboe Shop"}}, "error": {"code": "ok"}}).to_string()),
+            ]);
+            tiktok_finish_connect(&conn, &p, &api, "key", "sec", "code", "ver", "http://127.0.0.1:1/callback/", &|_| Ok(())).unwrap();
+        };
+        opnieuw("o9");
+        assert!(crate::sociale_cijfers::lees(&p).tiktok.is_some());
+        opnieuw("o10");
+        assert!(crate::sociale_cijfers::lees(&p).tiktok.is_none());
         // Pinterest in de sandbox: nog geen bord → ARNET maakt "ARNET test"
         let (pin_api, seen) = server(vec![
             ("200 OK", vec![], json!({"access_token": "pina", "refresh_token": "pinr"}).to_string()),

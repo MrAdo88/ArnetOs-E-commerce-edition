@@ -2501,7 +2501,7 @@ fn route_specialist(conn: &Connection, title: &str, description: &str, criteria:
 /// Kan deze agent werk krijgen? Alleen teamleden (actief of gepauzeerd) die in deze editie
 /// zichtbaar zijn: nooit een gearchiveerde agent of een losse template, want daar blijft werk
 /// eeuwig liggen.
-fn available(conn: &Connection, id: &str) -> bool {
+pub(crate) fn available(conn: &Connection, id: &str) -> bool {
     agents::get(conn, id).is_ok_and(|a| (a.status == "actief" || a.status == "gepauzeerd") && crate::edition::current().shows(&a))
 }
 

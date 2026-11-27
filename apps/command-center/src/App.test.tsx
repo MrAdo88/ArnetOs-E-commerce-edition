@@ -3626,6 +3626,30 @@ describe("Command Center", () => {
     await expect(backend.stockSyncSet(true, "amazon")).rejects.toMatch(/Onbekende winkel/);
   });
 
+  it("B349: schakelaar 'verkopen in andere winkels ook van de leidende voorraad afhalen' staat standaard uit", async () => {
+    const backend = createMockBackend("e-commerce");
+    render(<App backend={backend} />);
+    await screen.findByText("Systeemstatus");
+    nav("Webshop");
+    const box = within(await screen.findByRole("region", { name: "Voorraad gelijk houden" }));
+    const toggle = (await box.findByLabelText("Verkopen in andere winkels ook van de leidende voorraad afhalen")) as HTMLInputElement;
+    expect(toggle.checked).toBe(false);
+    expect(box.getByText(/Standaard werkt dit in één richting/)).toBeTruthy();
+    expect(box.getByText(/nooit onder 0/)).toBeTruthy();
+    expect((await backend.stockDeductGet()).since).toBeNull();
+    fireEvent.click(toggle);
+    expect(await box.findByText(/Aan: nieuwe verkopen in andere winkels gaan vanaf nu ook van de voorraad in Shopify af/)).toBeTruthy();
+    const on = await backend.stockDeductGet();
+    expect(on.enabled && on.since !== null).toBe(true);
+    // Andere leidende winkel: tellen begint opnieuw.
+    await new Promise((r) => setTimeout(r, 20));
+    await backend.stockSyncSet(false, "bol");
+    expect((await backend.stockDeductGet()).since! > on.since!).toBe(true);
+    fireEvent.click(box.getByLabelText("Verkopen in andere winkels ook van de leidende voorraad afhalen"));
+    expect(await box.findByText(/Uit: verkopen in andere winkels gaan niet meer/)).toBeTruthy();
+    expect((await backend.stockDeductGet()).enabled).toBe(false);
+  });
+
   it("B222: aanvulvoorstel (alleen advies) en winkelacties live in de Live Shell", async () => {
     const backend = createMockBackend("e-commerce");
     await backend.saveSettings({ ...(await backend.getSettings()), shopify_shop: "testwinkel" });
@@ -3999,6 +4023,46 @@ describe("Command Center", () => {
     nav("Actielogboek");
     expect(await screen.findByText("TikTok gekoppeld")).toBeTruthy();
     expect(screen.getByText("Les toegevoegd aan het groeigeheugen")).toBeTruthy();
+  });
+
+  it("B350: cijfers van TikTok en Instagram alleen op verzoek, demo duidelijk gelabeld en nooit een verzonnen 0", async () => {
+    const backend = createMockBackend("e-commerce");
+    render(<App backend={backend} />);
+    nav("Groei");
+    const card = within(await screen.findByRole("region", { name: "Cijfers van TikTok en Instagram" }));
+    expect(await card.findByText(/TikTok:/)).toBeTruthy();
+    expect(card.getAllByText(/niet gekoppeld/)).toHaveLength(2);
+    // Niets gekoppeld: ophalen geeft een duidelijke melding, geen nullen.
+    fireEvent.click(card.getByRole("button", { name: /Cijfers ophalen/ }));
+    expect(await card.findByText(/Koppel eerst TikTok/)).toBeTruthy();
+    expect(card.queryByText(/0 volgers/)).toBeNull();
+    cleanup();
+    // TikTok gekoppeld: nog niet opgehaald, daarna voorbeeldcijfers met het label "Demo".
+    await backend.saveSettings({ ...(await backend.getSettings()), tiktok_client_key: "key" });
+    await backend.setSecret("tiktok_client_secret", "geheim");
+    await backend.growthTiktokConnect();
+    render(<App backend={backend} />);
+    nav("Groei");
+    const c2 = within(await screen.findByRole("region", { name: "Cijfers van TikTok en Instagram" }));
+    expect(await c2.findByText(/gekoppeld, nog niet opgehaald/)).toBeTruthy();
+    // Gewoon gekoppeld (zonder cijferrechten): duidelijke melding met het recht, geen nullen.
+    fireEvent.click(c2.getByRole("button", { name: /Cijfers ophalen/ }));
+    expect(await c2.findByText(/Niet opgehaald: TikTok mislukte/)).toBeTruthy();
+    expect(c2.getByText(/user\.info\.stats/)).toBeTruthy();
+    expect(c2.queryByText(/0 volgers/)).toBeNull();
+    // Koppel opnieuw met cijfers
+    fireEvent.click(screen.getByRole("button", { name: /Koppel opnieuw met cijfers/ }));
+    await screen.findByText(/nu ook met de rechten voor cijfers/);
+    fireEvent.click(c2.getByRole("button", { name: /Cijfers ophalen/ }));
+    expect(await c2.findByText(/Cijfers opgehaald \(alleen gelezen/)).toBeTruthy();
+    expect(c2.getByText(/1\.250 volgers/)).toBeTruthy();
+    expect(c2.getByText(/Demo: dit zijn voorbeeldcijfers/)).toBeTruthy();
+    expect(c2.getByText(/onbekend likes/)).toBeTruthy();
+    // Ontkoppelen: de oude cijfers zijn geen huidige stand meer.
+    await backend.growthTiktokDisconnect();
+    expect((await backend.growthSocialStats()).stand.tiktok).toBeNull();
+    nav("Actielogboek");
+    expect((await screen.findAllByText("Cijfers van sociale media opgehaald (alleen lezen)")).length).toBe(2);
   });
 
   it("Groei: in E-commerce en Marketing, niet in Business", async () => {
@@ -5226,5 +5290,66 @@ describe("Review fase 5 (B341)", () => {
     fireEvent.keyDown(window, { key: "Escape" });
     await waitFor(() => expect(screen.queryByRole("dialog", { name: "Alles onder Geld" })).toBeNull());
     await waitFor(() => expect(document.activeElement).toBe(geld));
+  });
+});
+
+describe("Dunky toevoegen (B346)", () => {
+  it("Dunky-bestand toevoegen zet het model op de computer en in de rol Klein; fout bestand geeft een duidelijke melding", async () => {
+    const backend = createMockBackend();
+    render(<App backend={backend} />);
+    await screen.findByText("Systeemstatus");
+    nav("AI Connect");
+    const blok = within(await screen.findByRole("region", { name: "Dunky (proefversie)" }));
+    expect(blok.getByText(/altijd nalezen/)).toBeTruthy();
+    expect(blok.getByText(/dunky-v0\.7-q8_0\.gguf \(± 1,6 GB\)\. Download het van de/)).toBeTruthy();
+    expect(blok.getByText("https://github.com/MrAdo88/ArnetOs-E-commerce-edition/releases/tag/dunky-v0.7")).toBeTruthy();
+    fireEvent.click(blok.getByRole("button", { name: "Dunky-bestand kiezen en toevoegen" }));
+    expect((await blok.findByRole("status")).textContent).toContain("dunky:v0.7 staat nu op deze computer en is ingesteld voor de rol Klein");
+    expect((await backend.getSettings()).ai_rol_klein).toBe("dunky:v0.7");
+    expect(await within(await screen.findByRole("region", { name: "Dunky (proefversie)" })).findByText("dunky:v0.7 staat op deze computer")).toBeTruthy();
+    cleanup();
+    // Een fout bestand: de melding van de kern komt in beeld.
+    const base = createMockBackend();
+    const fout = { ...base, dunkyToevoegen: async () => { throw "Het controlegetal klopt niet: dit is niet dunky-v0.7-q8_0.gguf of het bestand is beschadigd. Download het opnieuw."; } };
+    render(<App backend={fout} />);
+    await screen.findByText("Systeemstatus");
+    nav("AI Connect");
+    const b2 = within(await screen.findByRole("region", { name: "Dunky (proefversie)" }));
+    fireEvent.click(b2.getByRole("button", { name: "Dunky-bestand kiezen en toevoegen" }));
+    expect((await b2.findByRole("status")).textContent).toContain("controlegetal klopt niet");
+  });
+
+  it("zonder vinkje blijft de rol Klein staan; niets gekozen = niets veranderd; rol mislukt = eerlijke melding", async () => {
+    const backend = createMockBackend();
+    render(<App backend={backend} />);
+    await screen.findByText("Systeemstatus");
+    nav("AI Connect");
+    const blok = within(await screen.findByRole("region", { name: "Dunky (proefversie)" }));
+    fireEvent.click(blok.getByRole("checkbox"));
+    fireEvent.click(blok.getByRole("button", { name: "Dunky-bestand kiezen en toevoegen" }));
+    const status = (await blok.findByRole("status")).textContent ?? "";
+    expect(status).toContain("dunky:v0.7 staat nu op deze computer.");
+    expect(status).not.toContain("rol Klein");
+    expect((await backend.getSettings()).ai_rol_klein).toBe("");
+    cleanup();
+    let gevraagd = 0;
+    const base = createMockBackend();
+    const annuleren = { ...base, dunkyToevoegen: async () => { gevraagd++; return null; } };
+    render(<App backend={annuleren} />);
+    await screen.findByText("Systeemstatus");
+    nav("AI Connect");
+    const b2 = within(await screen.findByRole("region", { name: "Dunky (proefversie)" }));
+    fireEvent.click(b2.getByRole("button", { name: "Dunky-bestand kiezen en toevoegen" }));
+    await waitFor(() => expect(gevraagd).toBe(1));
+    expect(b2.queryByRole("status")).toBeNull();
+    expect((await base.aiconnectOverview()).ollama.models.some((m) => m.name === "dunky:v0.7")).toBe(false);
+    cleanup();
+    const half = { ...createMockBackend(), dunkyToevoegen: async () => ({ naam: "dunky:v0.7", rol_klein: false, melding: "Dunky staat op deze computer, maar de rol Klein kon niet worden ingesteld (test). Stel hem in bij Instellingen › AI & Agents." }) };
+    render(<App backend={half} />);
+    await screen.findByText("Systeemstatus");
+    nav("AI Connect");
+    const b3 = within(await screen.findByRole("region", { name: "Dunky (proefversie)" }));
+    fireEvent.click(b3.getByRole("button", { name: "Dunky-bestand kiezen en toevoegen" }));
+    expect((await b3.findByRole("status")).textContent).toContain("rol Klein kon niet worden ingesteld");
   });
 });

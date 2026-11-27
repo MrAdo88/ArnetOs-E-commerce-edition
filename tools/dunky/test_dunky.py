@@ -297,6 +297,13 @@ class Trainingsscript(unittest.TestCase):
             self.assertEqual(config["base_model_name_or_path"], "Qwen/Qwen2.5-1.5B-Instruct", versie)
             self.assertTrue((map_ / "LEESMIJ.md").exists(), versie)
         self.assertIn("alleen als Dunky beter is dan het basismodel", leesmij)
+        # B346: het uitbreng-werkschema, de app en het trainingsverslag noemen hetzelfde gemeten modelbestand.
+        gguf = json.loads((HIER / "trainingsverslag-v0.7.json").read_text(encoding="utf-8"))["gguf_q8_0_sha256"]
+        werkschema = (REPO / ".github" / "workflows" / "dunky-release.yml").read_text(encoding="utf-8")
+        kern = (REPO / "crates" / "arnet-core" / "src" / "ollama_beheer.rs").read_text(encoding="utf-8")
+        self.assertIn(f'VERWACHT: "{gguf}"', werkschema)
+        self.assertIn(f'sha256: "{gguf}"', kern)
+        self.assertIn("tools/dunky/modellen/dunky-v0.7-adapter", werkschema)
 
 
 if __name__ == "__main__":

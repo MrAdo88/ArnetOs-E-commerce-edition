@@ -270,7 +270,8 @@ fn parse_time(l: &str) -> Option<String> {
 pub fn parse_schedule(text: &str) -> Option<Schedule> {
     let l = format!(" {} ", text.to_lowercase().replace(['.', '!', '?'], " "));
     let time = parse_time(&l).unwrap_or_else(|| "09:00".into());
-    let every = ["iedere ", "elke ", "every ", "each "].iter().any(|k| l.contains(k));
+    // Hele woorden (B345): "welke" bevat "elke", maar is geen herhaling.
+    let every = l.split(|c: char| !c.is_alphanumeric()).any(|w| ["iedere", "elke", "every", "each"].contains(&w));
     let mut s = Schedule { time, ..Schedule::default() };
     let days: Vec<u8> = (0..7u8)
         .filter(|i| {
@@ -791,6 +792,14 @@ pub fn run_now(conn: &Connection, paths: &Paths, id: i64, at: DateTime<Utc>) -> 
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn b345_welke_is_geen_elke() {
+        // Uit het gesprek met ARIA: een gewone vraag kreeg de melding "nog geen automatisering gemaakt".
+        assert!(parse_schedule("Welke stappen zou je zetten voor de producten van vorige maand?").is_none());
+        assert_eq!(parse_schedule("Elke maand een rapport").map(|s| s.kind).as_deref(), Some("maandelijks"));
+        assert_eq!(parse_schedule("stuur elke week om 10:00 het overzicht").map(|s| s.kind).as_deref(), Some("wekelijks"));
+    }
 
     fn utc(s: &str) -> DateTime<Utc> {
         parse_ts(s).unwrap()

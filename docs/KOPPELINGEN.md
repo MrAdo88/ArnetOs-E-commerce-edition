@@ -92,7 +92,10 @@ dan aan staan. Sleutels alleen in de keyring; webhook-adressen ook (ze zijn gehe
 3. **Facebook/Instagram**: een Meta-app (developers.facebook.com) met de rechten `pages_manage_posts`,
    `pages_read_engagement`, `instagram_basic`, `instagram_content_publish`; een paginasleutel (Page
    access token) maken en in Apps bewaren, plus het pagina-ID. Instagram moet een bedrijfs- of
-   creatoraccount zijn dat aan de pagina hangt.
+   creatoraccount zijn dat aan de pagina hangt. Voor de cijfers (B350, alleen lezen: volgers, likes en reacties)
+   zijn `instagram_basic` en `pages_read_engagement` nodig, en meestal ook `pages_show_list` (al nodig voor het
+   plaatsen); bereik en vertoningen zou `instagram_manage_insights`
+   vragen en leest ARNET niet.
 4. **Notion**: notion.so/my-integrations → nieuwe interne integratie → sleutel in Apps bewaren; daarna
    in Notion de pagina's delen met die integratie.
 5. **Zapier/Make/n8n**: een "Catch Hook" / "Custom webhook" / "Webhook"-stap maken en het adres in Apps
