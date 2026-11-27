@@ -2735,7 +2735,12 @@ describe("Command Center", () => {
     fireEvent.click(box.getByRole("button", { name: /Toevoegen/ }));
     expect(await box.findByRole("button", { name: "Lumora lamp verwijderen" })).toBeTruthy();
     expect(box.getByLabelText("Woorden bij de volgende vraag").textContent).toContain("Kasteel Wonen, Lumora lamp");
-    expect((await backend.voiceWords()).hint).toBe("Woorden: Kasteel Wonen, Lumora lamp.");
+    // Belangrijkste achteraan in de Whisper-hint.
+    expect((await backend.voiceWords()).hint).toBe("Woorden: Lumora lamp, Kasteel Wonen.");
+    // Keuze uit: geen hint meer (de woorden zelf blijven).
+    fireEvent.click(box.getByLabelText(/Woordenlijst meegeven aan Whisper/));
+    await waitFor(async () => expect((await backend.voiceWords()).whisper_hint).toBe(false));
+    expect((await backend.voiceWords()).hint).toBe("");
     // Ongeldig woord: eerlijke melding, niets opgeslagen.
     fireEvent.change(box.getByLabelText("Nieuw woord"), { target: { value: "1" } });
     fireEvent.click(box.getByRole("button", { name: /Toevoegen/ }));

@@ -170,9 +170,32 @@ pub fn tokenizer_path(paths: &Paths) -> PathBuf {
     parakeet_dir(paths).join(TOKENIZER_FILE)
 }
 
-/// Eigen woorden voor Parakeet kunnen: model én tokenbestand (volledig).
+/// Eigen woorden voor Parakeet kunnen: model én tokenbestand (juiste grootte en SHA-256; de controle wordt
+/// onthouden zolang het bestand niet verandert).
 pub fn parakeet_words_ready(paths: &Paths) -> bool {
-    parakeet_installed(paths) && std::fs::metadata(tokenizer_path(paths)).is_ok_and(|m| m.len() == TOKENIZER_SIZE)
+    parakeet_installed(paths) && file_matches(&tokenizer_path(paths), TOKENIZER_SIZE, TOKENIZER_SHA256)
+}
+
+type CheckKey = (PathBuf, u64, Option<std::time::SystemTime>);
+static CHECKED: std::sync::Mutex<Vec<(CheckKey, bool)>> = std::sync::Mutex::new(Vec::new());
+
+/// Heeft dit bestand precies deze grootte en SHA-256? Uitkomst per (pad, grootte, wijzigingstijd) onthouden.
+pub fn file_matches(path: &Path, size: u64, sha256: &str) -> bool {
+    let Ok(meta) = std::fs::metadata(path) else { return false };
+    if meta.len() != size {
+        return false;
+    }
+    let key: CheckKey = (path.to_path_buf(), meta.len(), meta.modified().ok());
+    if let Some(ok) = CHECKED.lock().ok().and_then(|c| c.iter().find(|(k, _)| *k == key).map(|(_, ok)| *ok)) {
+        return ok;
+    }
+    use sha2::{Digest, Sha256};
+    let ok = std::fs::read(path).map(|b| format!("{:x}", Sha256::digest(&b)) == sha256).unwrap_or(false);
+    if let Ok(mut c) = CHECKED.lock() {
+        c.retain(|(k, _)| k.0 != key.0);
+        c.push((key, ok));
+    }
+    ok
 }
 
 /// Tokenbestand downloaden (na een klik, of samen met Parakeet), met SHA-256-controle.
@@ -202,7 +225,7 @@ pub fn hotword_lines(paths: &Paths, words: &[String]) -> Option<Vec<String>> {
     if words.is_empty() || !parakeet_words_ready(paths) {
         return None;
     }
-    let bpe = crate::spraakwoorden::Bpe::load(&tokenizer_path(paths), &parakeet_dir(paths).join("tokens.txt")).ok()?;
+    let bpe = crate::spraakwoorden::Bpe::cached(&tokenizer_path(paths), &parakeet_dir(paths).join("tokens.txt")).ok()?;
     let lines: Vec<String> = words.iter().filter_map(|w| bpe.phrase(w)).collect();
     (!lines.is_empty()).then_some(lines)
 }
@@ -966,6 +989,13 @@ mod tests {
         bytes.resize(TOKENIZER_SIZE as usize, b' ');
         std::fs::write(tokenizer_path(p), bytes).unwrap();
         std::fs::write(parakeet_dir(p).join("tokens.txt"), "<unk> 0\n▁Lum 1\nora 2\n▁lamp 3\n▁L 4\n").unwrap();
+        // Het nepbestand heeft niet de echte SHA-256: als gecontroleerd onthouden (alleen in deze test).
+        let path = tokenizer_path(p);
+        assert!(!file_matches(&path, TOKENIZER_SIZE, TOKENIZER_SHA256), "verkeerde inhoud telt niet");
+        let meta = std::fs::metadata(&path).unwrap();
+        let mut c = CHECKED.lock().unwrap();
+        c.retain(|(k, _)| k.0 != path);
+        c.push(((path, meta.len(), meta.modified().ok()), true));
     }
 
     #[cfg(unix)]
@@ -985,6 +1015,21 @@ mod tests {
         let args = std::fs::read_to_string(d.path().join("motor-args.txt")).unwrap();
         assert!(args.contains("--decoding-method=modified_beam_search") && args.contains("--hotwords-score=1.5"), "{args}");
         assert_eq!(std::fs::read_to_string(d.path().join("hotwords-kopie.txt")).unwrap(), "▁Lum ora ▁lamp\n");
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn verkeerd_verstane_naam_wordt_eind_tot_eind_verbeterd() {
+        // Parakeet (nagebootst) hoort "loe mora lampen"; met "Lumora lamp" in de lijst wordt het "Lumora lampen",
+        // en de oorspronkelijke tekst staat erbij voor de stemdiagnose.
+        let (_d, p) = fake_sherpa("spraak", true, Some("Hoeveel loe mora lampen hebben we?"));
+        let s = crate::store::Settings::default();
+        let tr = crate::spraak::transcribe_auto(&p, &s, &loud_recording(), "nl").unwrap();
+        assert_eq!((tr.text.as_str(), tr.corrected_from.as_str()), ("Hoeveel loe mora lampen hebben we?", ""), "zonder lijst niets veranderd");
+        crate::spraakwoorden::add(&p, "Lumora lamp").unwrap();
+        let tr = crate::spraak::transcribe_auto(&p, &s, &loud_recording(), "nl").unwrap();
+        assert_eq!(tr.text, "Hoeveel Lumora lampen hebben we?");
+        assert_eq!(tr.corrected_from, "Hoeveel loe mora lampen hebben we?");
     }
 
     #[test]

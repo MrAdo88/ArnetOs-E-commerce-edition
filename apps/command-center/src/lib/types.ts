@@ -4121,8 +4121,12 @@ export interface VoiceWords {
   own: string[];
   /** Woorden die bij de volgende vraag meegaan (max. 50, belangrijkste eerst). */
   used: string[];
-  /** De hint zoals Whisper hem krijgt. */
+  /** De hint zoals Whisper hem krijgt bij een opname van minstens 3 s; leeg = geen hint. */
   hint: string;
+  /** Keuze: woordenlijst als hint aan Whisper meegeven (standaard aan). */
+  whisper_hint: boolean;
+  /** Keuze: namen van klanten en leveranciers meenemen (standaard aan). */
+  relaties: boolean;
   parakeet_installed: boolean;
   /** Parakeet kan eigen woorden gebruiken (tokenbestand aanwezig). */
   parakeet_ready: boolean;
@@ -4140,6 +4144,8 @@ export interface Transcript {
   ms: number;
   /** Leeg, of wat er eerst misging voordat deze motor het overnam (B362), bijv. "Parakeet TDT v3 mislukte (…); Whisper gebruikt". */
   fallback?: string;
+  /** De tekst zoals de motor hem gaf, als de nacorrectie met eigen woorden iets veranderde (B371). */
+  corrected_from?: string;
   /** Spraakdetectie (B366): "silero", "" (niet geïnstalleerd) of "mislukt: …". */
   vad?: string;
 }

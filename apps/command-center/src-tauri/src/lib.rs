@@ -2812,6 +2812,7 @@ pub fn run() {
             spraak::voice_words,
             spraak::voice_words_add,
             spraak::voice_words_remove,
+            spraak::voice_words_options,
             spraak::voice_install_engine,
             spraak::voice_install_voice,
             spraak::voice_install_custom,

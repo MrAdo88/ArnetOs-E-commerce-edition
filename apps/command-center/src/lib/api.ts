@@ -984,6 +984,7 @@ export interface Backend {
   voiceWords(): Promise<VoiceWords>;
   voiceWordsAdd(word: string): Promise<VoiceWords>;
   voiceWordsRemove(word: string): Promise<VoiceWords>;
+  voiceWordsOptions(whisperHint: boolean, relaties: boolean): Promise<VoiceWords>;
   /** Tekst → WAV als base64. */
   voiceSpeak(text: string, voice: string, speed: number): Promise<string>;
   /** Voice-over als WAV bewaren in de ARNET-videomap; geeft het pad. */
@@ -1730,6 +1731,7 @@ export const tauriBackend: Backend = {
   voiceWords: () => invoke("voice_words"),
   voiceWordsAdd: (word) => invoke("voice_words_add", { word }),
   voiceWordsRemove: (word) => invoke("voice_words_remove", { word }),
+  voiceWordsOptions: (whisperHint, relaties) => invoke("voice_words_options", { whisperHint, relaties }),
   voiceSpeakStream: (text, lang, speed, onAudio, voice) => {
     const channel = new Channel<string>();
     channel.onmessage = onAudio;

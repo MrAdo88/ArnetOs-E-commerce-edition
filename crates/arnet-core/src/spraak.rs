@@ -1095,7 +1095,8 @@ fn whisper_cli_raw(whisper: &Path, plan: &SttPlan, wav: &[u8], lang: &str) -> Re
     if !out.status.success() || !txt.is_file() {
         return Err("Spraakherkenning is mislukt".into());
     }
-    std::fs::read_to_string(&txt).map_err(|e| e.to_string())
+    // whisper.cpp kan een letter midden in een UTF-8-teken afknippen (bijv. "ë"): dan geen fout, maar een vervangteken.
+    std::fs::read(&txt).map(|b| String::from_utf8_lossy(&b).into_owned()).map_err(|e| e.to_string())
 }
 
 /// Uitkomst van een gesproken vraag, met wat er gebruikt is en hoe lang het duurde (B177).
@@ -1112,6 +1113,9 @@ pub struct Transcript {
     /// Whisper gebruikt"). Zo ziet de gebruiker de terugval in de stemdiagnose (B362).
     #[serde(default)]
     pub fallback: String,
+    /// Leeg, of de tekst zoals de motor hem gaf als de nacorrectie met eigen woorden iets veranderde (B371).
+    #[serde(default)]
+    pub corrected_from: String,
     /// Spraakdetectie (B366): "silero" (spraak gevonden; de opname ging naar de motor), "" (niet
     /// geïnstalleerd: de eigen controle) of "mislukt: …" (programma werkte niet; de eigen controle).
     #[serde(default)]
@@ -1142,7 +1146,8 @@ pub fn transcribe_auto(paths: &Paths, settings: &Settings, wav: &[u8], lang: &st
         }
     };
     // B371: eigen woorden (bedrijfsnaam, woordenlijst, producten, relaties) voor hint, hotwords en nacorrectie.
-    let words = crate::spraakwoorden::collect(paths, &settings.company_name);
+    let collected = crate::spraakwoorden::collect(paths, &settings.company_name);
+    let words = collected.words.clone();
     let parakeet_chosen = settings.voice_stt_model == crate::spraak_sherpa::PARAKEET_ID;
     let parakeet_ready = crate::spraak_sherpa::parakeet_installed(paths);
     // Parakeet TDT v3: als de gebruiker hem kiest, of automatisch wanneer hij geïnstalleerd is en de taal niet Arabisch is.
@@ -1151,8 +1156,8 @@ pub fn transcribe_auto(paths: &Paths, settings: &Settings, wav: &[u8], lang: &st
         let start = std::time::Instant::now();
         match crate::spraak_sherpa::transcribe_parakeet(paths, &prepared, lang, &words) {
             Ok(raw) => {
-                let text = own_words(finish_transcript(&raw, &prepared)?, &words, CORRECT_PARAKEET);
-                return Ok(Transcript { text, model: crate::spraak_sherpa::PARAKEET_ID.into(), engine: "sherpa-parakeet".into(), ms: start.elapsed().as_millis() as u64, fallback: String::new(), vad });
+                let (text, corrected_from) = own_words(finish_transcript(&raw, &prepared)?, &words, CORRECT_PARAKEET);
+                return Ok(Transcript { text, model: crate::spraak_sherpa::PARAKEET_ID.into(), engine: "sherpa-parakeet".into(), ms: start.elapsed().as_millis() as u64, fallback: String::new(), vad, corrected_from });
             }
             Err(e) if parakeet_chosen => return Err(e),
             // B362: niet alleen in het terminalvenster, maar ook terug naar de app (stemdiagnose).
@@ -1164,15 +1169,15 @@ pub fn transcribe_auto(paths: &Paths, settings: &Settings, wav: &[u8], lang: &st
     }
     // B362: mislukt ook Whisper, dan staat de eerdere Parakeet-fout in de melding.
     let mut plan = stt_plan(paths, settings, wav_seconds(&prepared)).map_err(|e| with_earlier(e, &fallback))?;
-    plan.prompt = crate::spraakwoorden::whisper_hint(&words);
+    plan.prompt = crate::spraakwoorden::whisper_prompt(paths, &collected, wav_seconds(&prepared));
     let dir = subtitles::whisper_dir();
     let start = std::time::Instant::now();
     if crate::spraak_server::server_bin(&dir, false).is_some() {
         match crate::spraak_server::transcribe_in(&dir, &plan, &prepared, lang) {
             Ok((raw, on_gpu)) => {
-                let text = own_words(finish_transcript(&raw, &prepared).map_err(|e| with_earlier(e, &fallback))?, &words, CORRECT_WHISPER);
+                let (text, corrected_from) = own_words(finish_transcript(&raw, &prepared).map_err(|e| with_earlier(e, &fallback))?, &words, CORRECT_WHISPER);
                 let engine = if on_gpu { "whisper-server-gpu" } else { "whisper-server" };
-                return Ok(Transcript { text, model: plan.model_id.into(), engine: engine.into(), ms: start.elapsed().as_millis() as u64, fallback: fallback_note(&fallback), vad });
+                return Ok(Transcript { text, model: plan.model_id.into(), engine: engine.into(), ms: start.elapsed().as_millis() as u64, fallback: fallback_note(&fallback), vad, corrected_from });
             }
             // Server kapot of niet te starten: gewoon whisper-cli, en dat eerlijk melden in de diagnose.
             Err(e) => {
@@ -1184,8 +1189,8 @@ pub fn transcribe_auto(paths: &Paths, settings: &Settings, wav: &[u8], lang: &st
     let cli = subtitles::whisper_bin(&dir).map_err(|e| with_earlier(e, &fallback))?;
     let start = std::time::Instant::now();
     let raw = whisper_cli_raw(&cli, &plan, &prepared, lang).map_err(|e| with_earlier(e, &fallback))?;
-    let text = own_words(finish_transcript(&raw, &prepared).map_err(|e| with_earlier(e, &fallback))?, &words, CORRECT_WHISPER);
-    Ok(Transcript { text, model: plan.model_id.into(), engine: "whisper-cli".into(), ms: start.elapsed().as_millis() as u64, fallback: fallback_note(&fallback), vad })
+    let (text, corrected_from) = own_words(finish_transcript(&raw, &prepared).map_err(|e| with_earlier(e, &fallback))?, &words, CORRECT_WHISPER);
+    Ok(Transcript { text, model: plan.model_id.into(), engine: "whisper-cli".into(), ms: start.elapsed().as_millis() as u64, fallback: fallback_note(&fallback), vad, corrected_from })
 }
 
 /// Nacorrectie met eigen woorden na Parakeet en na Whisper (B371); gekozen op de meting in
@@ -1193,8 +1198,13 @@ pub fn transcribe_auto(paths: &Paths, settings: &Settings, wav: &[u8], lang: &st
 pub const CORRECT_PARAKEET: bool = true;
 pub const CORRECT_WHISPER: bool = true;
 
-fn own_words(text: String, words: &[String], on: bool) -> String {
-    if on && !words.is_empty() { crate::spraakwoorden::correct(&text, words) } else { text }
+/// (tekst, oorspronkelijke tekst als de nacorrectie iets veranderde; anders leeg).
+fn own_words(text: String, words: &[String], on: bool) -> (String, String) {
+    if !on || words.is_empty() {
+        return (text, String::new());
+    }
+    let fixed = crate::spraakwoorden::correct(&text, words);
+    if fixed == text { (text, String::new()) } else { (fixed, text) }
 }
 
 /// Foutmelding van Whisper, met wat er eerder misging (bijv. Parakeet), zodat geen van beide fouten verdwijnt (B362).

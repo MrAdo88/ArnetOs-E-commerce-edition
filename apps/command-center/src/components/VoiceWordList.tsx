@@ -66,6 +66,30 @@ export function VoiceWordList() {
           ))}
         </ul>
       )}
+      <label>
+        <input
+          type="checkbox"
+          checked={data.relaties}
+          disabled={!!busy}
+          onChange={(e) => run("opt", () => backend.voiceWordsOptions(data.whisper_hint, e.target.checked))}
+        />{" "}
+        Namen van klanten en leveranciers meenemen
+      </label>
+      <label>
+        <input
+          type="checkbox"
+          checked={data.whisper_hint}
+          disabled={!!busy}
+          onChange={(e) => run("opt", () => backend.voiceWordsOptions(e.target.checked, data.relaties))}
+        />{" "}
+        Woordenlijst meegeven aan Whisper
+        <small>
+          {" "}
+          Alleen bij vragen van 3 seconden of langer, en als er eigen woorden of producten zijn. Namen worden daardoor beter verstaan; gewone korte zinnen soms iets
+          slechter (gemeten). Parakeet gebruikt de lijst altijd, zonder dat nadeel. Let op: tijdens het verstaan staat de lijst in de opdrachtregel van het
+          spraakprogramma, zichtbaar voor andere gebruikers op deze computer.
+        </small>
+      </label>
       <p className="muted small-text" aria-label="Woorden bij de volgende vraag">
         Bij de volgende vraag gaan mee: {data.used.length ? data.used.join(", ") : "geen"}.
       </p>

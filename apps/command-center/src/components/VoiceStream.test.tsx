@@ -269,6 +269,23 @@ describe("Welke spraakherkenning echt gebruikt werd (B362)", () => {
   }, 20000);
 });
 
+describe("Eigen woorden in de stemdiagnose (B371)", () => {
+  it("een verbeterde naam staat met de oorspronkelijke tekst in de stemdiagnose", async () => {
+    metrics.clearVoiceMetrics();
+    const t = await setup(async (b) => {
+      const st = await b.getSettings();
+      await b.patchSettings({ revision: st.revision ?? "", voice_stt_mode: "nauwkeurig" });
+    });
+    const orig = t.backend.voiceTranscribeTimed.bind(t.backend);
+    t.backend.voiceTranscribeTimed = async (a, l) => ({ ...(await orig(a, l)), text: "Hoeveel Lumora lampen?", corrected_from: "Hoeveel loe mora lampen?" });
+    await t.talk();
+    await waitFor(() => expect(t.asked).toHaveLength(1));
+    expect(t.asked[0]).toBe("Hoeveel Lumora lampen?");
+    expect(metrics.voiceTurns().at(-1)?.stt).toContain('verbeterd: "Hoeveel loe mora lampen?" → "Hoeveel Lumora lampen?"');
+    t.release();
+  }, 20000);
+});
+
 describe("Meeschrijvende herkenning (B183)", () => {
   it("bij een pauze wordt het eerste stuk al herkend terwijl je praat; daarna alleen het laatste stukje", async () => {
     metrics.clearVoiceMetrics();

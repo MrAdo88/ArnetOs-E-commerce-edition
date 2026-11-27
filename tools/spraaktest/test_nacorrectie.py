@@ -24,9 +24,12 @@ class Nacorrectie(unittest.TestCase):
             self.skipTest("numpy ontbreekt (alleen nodig voor de meting)")
         import meet
 
-        self.assertEqual(meet.whisper_hint(["Kasteel Wonen", "Lumora lamp"]), "Woorden: Kasteel Wonen, Lumora lamp.")
+        # Belangrijkste achteraan (whisper.cpp kort een te lange hint van voren in).
+        self.assertEqual(meet.whisper_hint(["Kasteel Wonen", "Lumora lamp"]), "Woorden: Lumora lamp, Kasteel Wonen.")
         self.assertEqual(meet.whisper_hint([]), "")
-        self.assertLessEqual(len(meet.whisper_hint([f"Productnaam nummer {i}" for i in range(100)])), 400)
+        lang = meet.whisper_hint([f"Productnaam nummer {i}" for i in range(100)])
+        self.assertLessEqual(len(lang), 280)
+        self.assertTrue(lang.endswith("Productnaam nummer 0."))
 
 
 if __name__ == "__main__":

@@ -226,7 +226,7 @@ class Whisper:
     def __call__(self, pcm: np.ndarray) -> str:
         # Zoals stt_plan: alleen bij "snel" + small een venster op maat van de opname.
         ctx = audio_ctx_for(len(pcm) / RATE) if (self.venster and self.snel and self.model_id == "small") else 0
-        segs = self.m.transcribe(pcm.astype(np.float32), audio_ctx=ctx, initial_prompt=HINT)
+        segs = self.m.transcribe(pcm.astype(np.float32), audio_ctx=ctx, initial_prompt=hint_voor(pcm))
         return " ".join(s.text for s in segs)
 
 
@@ -250,15 +250,15 @@ class WhisperCli:
             ctx = audio_ctx_for(secs) if self.venster == "kort" else audio_ctx_for(2 * secs)
             args += ["-ac", str(ctx)]
         args.append("-ng")
-        if HINT:
-            args += ["--prompt", HINT]
+        if hint_voor(pcm):
+            args += ["--prompt", hint_voor(pcm)]
         with tempfile.TemporaryDirectory() as d:
             wav = Path(d) / "opname.wav"
             schrijf(wav, pcm)
             base = Path(d) / "tekst"
             subprocess.run([self.exe, "-m", self.model, "-f", str(wav), "-l", "nl", "-nt", "-np", "-sns", "-otxt", "-of", str(base), *args],
                            capture_output=True, check=True)
-            return base.with_suffix(".txt").read_text(encoding="utf-8")
+            return base.with_suffix(".txt").read_bytes().decode("utf-8", errors="replace")  # zoals de kern: geen fout bij een afgeknipt teken
 
 
 class Parakeet:
@@ -297,8 +297,8 @@ NACORRECTIE: list[str] = []  # fase 3: nacorrectie op de herkende tekst
 HINT_KOP = "Woorden: "
 
 
-def whisper_hint(woorden: list[str], max_tekens: int = 400) -> str:
-    """Kopie van `spraakwoorden::whisper_hint`: de belangrijkste woorden, tot ±400 tekens."""
+def whisper_hint(woorden: list[str], max_tekens: int = 280) -> str:
+    """Kopie van `spraakwoorden::whisper_hint`: de belangrijkste woorden tot ±280 tekens, belangrijkste achteraan."""
     gekozen = []
     lengte = len(HINT_KOP) + 1
     for w in woorden:
@@ -306,7 +306,13 @@ def whisper_hint(woorden: list[str], max_tekens: int = 400) -> str:
             break
         gekozen.append(w)
         lengte += len(w) + 2
+    gekozen.reverse()
     return f"{HINT_KOP}{', '.join(gekozen)}." if gekozen else ""
+
+
+def hint_voor(pcm: np.ndarray) -> str:
+    """Zoals `spraakwoorden::hint_for`: geen hint bij opnames korter dan 3 s (daar zitten "ja", "doe maar")."""
+    return HINT if len(pcm) / RATE >= 3.0 else ""
 
 
 def lees_woorden(pad: str) -> list[str]:

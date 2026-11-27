@@ -1,15 +1,30 @@
 """Kopie van de nacorrectie in de kern (`crates/arnet-core/src/spraakwoorden.rs`, B371): verkeerd verstane
 eigen woorden ("loe mora lampen") terugzetten naar de schrijfwijze uit de woordenlijst ("Lumora lampen"),
-alleen bij hoge gelijkenis. Houd gelijk met de Rust-code; de gedeelde testgevallen staan in
-`nacorrectie-gevallen.tsv` (beide testen ze).
+alleen bij hoge gelijkenis en nooit met andere getallen. Houd gelijk met de Rust-code; de gedeelde
+testgevallen staan in `nacorrectie-gevallen.tsv` (beide testen ze).
 """
 
 from __future__ import annotations
 
+import re
 import unicodedata
+from pathlib import Path
 
 DREMPEL = 0.8  # minimale gelijkenis (0–1) na klankgelijk maken
-MIN_LETTERS = 5  # kortere woorden worden nooit vervangen
+DREMPEL_EEN_WOORD = 0.9
+MIN_LETTERS = 5  # kortere namen worden nooit ingevuld
+MIN_LETTERS_EEN_WOORD = 7
+ACHTERVOEGSELS = ["en", "s", "je", "tje", "jes"]
+
+
+def _gewone_woorden() -> set[str]:
+    """De lijst COMMON uit spraakwoorden.rs (gelezen uit de Rust-bron, zodat ze gelijk blijven)."""
+    rs = (Path(__file__).resolve().parents[2] / "crates/arnet-core/src/spraakwoorden.rs").read_text(encoding="utf-8")
+    blok = rs[rs.index("const COMMON: &[&str] = &[") : rs.index("];", rs.index("const COMMON"))]
+    return set(re.findall(r'"([^"]+)"', blok))
+
+
+GEWOON = _gewone_woorden()
 
 
 def letters(s: str) -> str:
@@ -18,17 +33,21 @@ def letters(s: str) -> str:
     return "".join(c for c in t if c.isascii() and c.isalnum())
 
 
+def cijfers(s: str) -> str:
+    return "".join(c for c in s if c in "0123456789")
+
+
 KLANK = [("ij", "ei"), ("au", "ou"), ("dt", "t"), ("ch", "g"), ("ck", "k"), ("ph", "f"), ("th", "t"), ("c", "k"), ("y", "i"), ("z", "s")]
 
 
 def klank(s: str) -> str:
-    """Grof klankgelijk: Nederlandse spellingvarianten gelijktrekken en dubbele letters enkel maken."""
+    """Grof klankgelijk: Nederlandse spellingvarianten gelijktrekken en dubbele letters (geen cijfers) enkel maken."""
     t = letters(s)
     for a, b in KLANK:
         t = t.replace(a, b)
     out = []
     for c in t:
-        if not out or out[-1] != c:
+        if not out or out[-1] != c or c.isdigit():  # cijfers niet samenvoegen ("2000" blijft 2000)
             out.append(c)
     return "".join(out)
 
@@ -59,51 +78,71 @@ def _rand(token: str) -> tuple[str, str, str]:
     return token[:i], token[i:j], token[j:]
 
 
+def achtervoegsel(kern: str, basis: str) -> str | None:
+    """Het toegestane achtervoegsel na de naam ("lampen" na "lamp" → "en", "mok's" → "'s"), anders None."""
+    b = letters(basis)
+    gezien = 0
+    for i, c in enumerate(kern):
+        if gezien == len(b):
+            staart = kern[i:]
+            return staart if letters(kern[:i]) == b and letters(staart) in ACHTERVOEGSELS else None
+        if c.isalnum():
+            gezien += 1
+    return None
+
+
 def corrigeer(tekst: str, woorden: list[str]) -> str:
     tokens = tekst.split()
     if not tokens:
         return tekst
-    kandidaten = []  # (gelijkenis, start, eind, vervanging)
+    kandidaten = []  # (gelijkenis, voorrang, start, eind, vervanging; None = staat al goed)
     for frase in woorden:
         fw = frase.split()
-        sleutel = klank(frase)
-        if not fw or len(letters(frase)) < MIN_LETTERS:
+        een = len(fw) == 1
+        fl = letters(frase)
+        if not fw or len(fl) < (MIN_LETTERS_EEN_WOORD if een else MIN_LETTERS):
             continue
+        sleutel = klank(frase)
+        laatste_woord = fw[-1]
         for n in range(max(1, len(fw) - 1), len(fw) + 2):
             for start in range(0, len(tokens) - n + 1):
                 stuk = tokens[start : start + n]
                 kern = [_rand(t)[1] for t in stuk]
                 if not all(kern):
                     continue
-                lw = letters(fw[-1])
-                laatste = letters(kern[-1])
-                # Meervoud of verkleinwoord van het laatste woord ("lampen", "mokje") mag blijven.
-                achter = ""
-                if len(laatste) > len(lw) and laatste.startswith(lw[: max(1, len(lw) - 1)]) and len(laatste) - len(lw) <= 3:
-                    achter = kern[-1][len(kern[-1]) - (len(laatste) - len(lw)) :]
-                vergelijk = "".join(kern)
-                if achter:
-                    vergelijk = vergelijk[: len(vergelijk) - len(achter)]
-                if " ".join(kern).lower() == frase.lower() or (achter and " ".join(kern).lower() == (frase + achter).lower()):
-                    kandidaten.append((1.0, start, start + n, None))  # staat er al goed: niets aan veranderen
+                staart = achtervoegsel(kern[-1], laatste_woord) or ""
+                lc, lw = letters(kern[-1]), letters(laatste_woord)
+                if not staart and len(lc) > len(lw) and lc.startswith(lw):
+                    continue  # ander achtervoegsel ("mokken"): niet aankomen
+                gesproken = " ".join(kern)
+                if gesproken.lower() == frase.lower() or (staart and gesproken.lower() == (frase + staart).lower()):
+                    kandidaten.append((1.0, n, start, start + n, None))
                     continue
-                g = 1.0 if letters(vergelijk) == letters(frase) else gelijkenis(klank(vergelijk), sleutel)
-                lengte = len(letters(vergelijk)) / max(1, len(letters(frase)))
+                samen = "".join(kern)
+                vergelijk = samen[: len(samen) - len(staart)]
+                if cijfers(vergelijk) != cijfers(frase):
+                    continue  # nooit andere getallen
+                exact = letters(vergelijk) == fl
+                g = 1.0 if exact else gelijkenis(klank(vergelijk), sleutel)
+                if not exact and een and (g < DREMPEL_EEN_WOORD or any(letters(k) in GEWOON for k in kern)):
+                    continue
+                lengte = len(letters(vergelijk)) / max(1, len(fl))
                 if g >= DREMPEL and 0.75 <= lengte <= 1.34:
                     voor = _rand(stuk[0])[0]
                     na = _rand(stuk[-1])[2]
-                    kandidaten.append((g, start, start + n, f"{voor}{frase}{achter}{na}"))
-    # Beste eerst, niet overlappend.
-    kandidaten.sort(key=lambda k: (-k[0], k[2] - k[1] if k[3] is None else 99, k[1]))
+                    kandidaten.append((g, 99, start, start + n, f"{voor}{frase}{staart}{na}"))
+    kandidaten.sort(key=lambda k: (-k[0], k[1], k[2]))
     gebruikt = [False] * len(tokens)
     vervang = {}
-    for g, a, b, nieuw in kandidaten:
+    for g, voorrang, a, b, nieuw in kandidaten:
         if any(gebruikt[a:b]):
             continue
         for i in range(a, b):
             gebruikt[i] = True
         if nieuw is not None:
             vervang[a] = (b, nieuw)
+    if not vervang:
+        return tekst
     uit = []
     i = 0
     while i < len(tokens):

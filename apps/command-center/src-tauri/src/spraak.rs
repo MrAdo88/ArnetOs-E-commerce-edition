@@ -35,6 +35,18 @@ pub async fn voice_words_add(word: String) -> Result<arnet_core::spraakwoorden::
     .await
 }
 
+/// Keuzes: hint voor Whisper, namen uit Relaties (B371).
+#[tauri::command]
+pub async fn voice_words_options(whisper_hint: bool, relaties: bool) -> Result<arnet_core::spraakwoorden::VoiceWords, String> {
+    let p = paths()?;
+    let settings = store::load_settings(&p)?;
+    blocking(move || {
+        arnet_core::spraakwoorden::set_options(&p, whisper_hint, relaties)?;
+        arnet_core::spraakwoorden::overview(&p, &settings.company_name)
+    })
+    .await
+}
+
 #[tauri::command]
 pub async fn voice_words_remove(word: String) -> Result<arnet_core::spraakwoorden::VoiceWords, String> {
     let p = paths()?;
