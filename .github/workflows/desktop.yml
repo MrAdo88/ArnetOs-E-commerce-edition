@@ -898,6 +898,14 @@ jobs:
             Biedt ARIA aan het team in te zetten en vraag je tussendoor eerst bijvoorbeeld het weer op, dan telt "ja" daarna
             nog steeds. Getest met tests en met het echte GPT-4.1; niet door een mens in de app op Windows, Mac of Linux.
 
+            v0.24.46: Het team werkt samen aan je winkel. Nieuwe werkstroom "Winkeltaak met het team": Growth bekijkt de echte
+            cijfers, Finance toetst aan je doelen, de Shopify-agent zet één wijziging klaar die op jouw goedkeuring wacht, en de
+            directeur vat samen. Nieuw in Webshop: "Vanzelf bij lage voorraad" (standaard uit). Zet je het aan, dan start ARNET
+            zelf die werkstroom als een product bijna op raakt, hooguit één keer per week per product; je krijgt een
+            aanvulvoorstel en ARNET bestelt niets. Verder een rustigere app: een linkerkolom met zeven onderdelen, en niets meer
+            onder de onderbalk of buiten beeld. Getest met tests en in de demo; nog niet met je echte winkel en niet door een
+            mens op Windows, Mac of Linux.
+
             **Let op:** de app is nog niet ondertekend. Windows toont "Onbekende uitgever"
             (kies *Meer info* → *Toch uitvoeren*); macOS zegt "onbekende ontwikkelaar"
             (klik met rechts op de app → *Open*). Linux: `.deb` (Ubuntu/Debian) of `.AppImage`.
