@@ -5,7 +5,7 @@
  */
 import type { Settings, SpeechStatus, Transcript, Weergave } from "./types";
 
-export type SttUsed = Pick<Transcript, "model" | "engine" | "fallback">;
+export type SttUsed = Pick<Transcript, "model" | "engine" | "fallback" | "vad">;
 
 /**
  * Taal voor de spraakherkenning, zoals de kern (`Weergave::stt_lang`, B239): de eigen keuze, anders de

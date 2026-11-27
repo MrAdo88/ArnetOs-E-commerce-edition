@@ -3633,6 +3633,8 @@ export interface SpeechStatus {
   tts_engine_size: number;
   voices: VoiceInfo[];
   tts_ready: boolean;
+  /** Spraakdetectie Silero VAD (B366); null waar Sherpa-ONNX niet bestaat. */
+  vad?: ModelStatus<"vad"> | null;
 }
 
 
@@ -4125,6 +4127,8 @@ export interface Transcript {
   ms: number;
   /** Leeg, of wat er eerst misging voordat deze motor het overnam (B362), bijv. "Parakeet TDT v3 mislukte (…); Whisper gebruikt". */
   fallback?: string;
+  /** Spraakdetectie (B366): "silero", "" (niet geïnstalleerd) of "mislukt: …". */
+  vad?: string;
 }
 
 /** ElevenLabs (B177). */

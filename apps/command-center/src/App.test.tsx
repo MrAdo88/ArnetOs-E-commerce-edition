@@ -2723,6 +2723,22 @@ describe("Command Center", () => {
     await waitFor(async () => expect((await backend.weergaveGet()).voice_id).toBe("supertonic-m1"));
   });
 
+  it("Voice Studio: spraakdetectie (Silero VAD) na een klik downloaden; daarna meldt de herkenning dat ze gebruikt is (B366)", async () => {
+    const backend = createMockBackend();
+    render(<App backend={backend} />);
+    await screen.findByText("Systeemstatus");
+    nav("Voice Studio");
+    const box = within(await screen.findByRole("group", { name: "Snelheid van gesprekken" }));
+    // Niets vanzelf: pas na de klik geïnstalleerd.
+    expect((await backend.voiceStatus()).vad?.installed).toBe(false);
+    fireEvent.click(box.getByRole("button", { name: /Spraakdetectie downloaden \(1 MB\)/ }));
+    await waitFor(async () => expect((await backend.voiceStatus()).vad?.installed).toBe(true));
+    await waitFor(() => expect(box.queryByRole("button", { name: /Spraakdetectie downloaden/ })).toBeNull());
+    await backend.voiceInstallStt("base");
+    const wav = toBase64(encodeWav16k([new Float32Array(16000).fill(0.3)], 16000));
+    expect((await backend.voiceTranscribeTimed(wav, "nl")).vad).toBe("silero");
+  });
+
   it("Rechterbalk: rode teller telt wachtende goedkeuringen en nieuw klaar werk (B82)", () => {
     const w = (id: number, agent: string, state: string, updated: string) => ({ id, agent_id: agent, parent_id: null, state, updated_at: updated }) as unknown as WorkItem;
     const ap = [{ agent_id: "facturatie", status: "wacht" }, { agent_id: "facturatie", status: "goedgekeurd" }] as unknown as Approval[];

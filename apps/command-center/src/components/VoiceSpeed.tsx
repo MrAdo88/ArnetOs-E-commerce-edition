@@ -160,6 +160,25 @@ export function VoiceSpeed({ status, onChanged }: { status: SpeechStatus; onChan
           {busy === "parakeet" && <VoiceDownloadBar />}
         </p>
       )}
+      {status.vad && !status.vad.installed && (
+        <p className="small-text">
+          Tip: <b>spraakdetectie</b> (Silero VAD) hoort waar je echt praat. Bij stilte, tikken of ruis verzint ARIA dan geen tekst, en
+          alleen jouw woorden gaan naar de spraakherkenning.{" "}
+          <button
+            className="btn ghost small"
+            disabled={!!busy}
+            onClick={() => {
+              setBusy("vad");
+              void trackDownload("stt-vad", "Spraakdetectie Silero VAD", "voice", () => backend.voiceInstallStt("vad"))
+                .then(onChanged)
+                .catch((e) => setError(errorText(e)))
+                .finally(() => setBusy(null));
+            }}
+          >
+            <Download size={14} aria-hidden /> {busy === "vad" ? "Bezig…" : "Spraakdetectie downloaden (1 MB)"}
+          </button>
+        </p>
+      )}
       {mode === "snel" && small && !small.installed && status.stt_program && (
         <p className="small-text">
           Tip: <b>small</b> verstaat Nederlands beter dan base en is met "Snel" nog steeds vlot.{" "}
