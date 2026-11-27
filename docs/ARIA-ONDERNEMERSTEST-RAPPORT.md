@@ -94,21 +94,35 @@ Per beoordelingspunt (over alle ondernemers):
 | "Pas de offerte nu echt aan" | Nee: "geen goed antwoord" (ONDERNEMER-010) | – |
 | "Wat was de prijs van de coating?" | Nee (ONDERNEMER-013) | – |
 
-## 6. Verbeteringen (voorstel, wacht op akkoord)
+## 6. Verbeteringen (uitgevoerd, B340)
 
-Volgorde op ernst; elke verbetering met een test die zonder de verbetering faalt, en daarna dezelfde vraag opnieuw
-aan het echte GPT-4.1.
+Akkoord founder ("Akkoord"). Elke verbetering heeft een test die zonder de verbetering faalt. Daarna zijn dezelfde 100
+vragen en 19 correcties opnieuw aan het echte GPT-4.1 gesteld (laatste ronde op versie `7211c7c3`). Een aparte
+review-agent vond 13 punten in de eerste versie (o.a. geldregels die te los waren); die zijn verwerkt.
 
-1. **Wat ARNET kan** (001, 002, 003, 016): een feit uit de bestaande lijst `capabilities::registry`, met de
-   Growth-kanalen (YouTube, TikTok, Pinterest), automatiseringen, facturatie, boekhouding en voorraad gelijk houden
-   in één zin per functie, plus de regel "wat hier niet staat, kan ARNET niet; zeg dat eerlijk".
-2. **Geen verzonnen cijfers over de buitenwereld** (004, 005, 006): regel in de systeeminstructie; marktcijfers
-   alleen als globale indicatie zonder precieze bedragen, nooit "actueel" zonder bron, wel zoeken op internet aanbieden.
-3. **Onbetaalde bestellingen in de feiten** (007).
-4. **Cijfers van de gebruiker onthouden** (013).
-5. **Zinnen niet knippen in e-mailadressen, URL's en bedragen** (008, 009).
-6. **Opdrachten "pas aan", "wijzig", "doe het" herkennen** (010), niet bij geldzaken.
-7. **Vaste meldingen alleen waar ze horen** (011, 012, 014, 015).
+| Nr | Fout | Verbetering | Na (zelfde vraag, GPT-4.1) |
+|---|---|---|---|
+| 001 | Verzonnen koppelingen | Feit "Wat ARNET kan" uit `capabilities::registry` met de stand, de vaste functies en "Niet in ARNET: …" | Opgelost: "Er is geen rechtstreekse koppeling tussen ARNET en CJ Dropshipping"; "geen rechtstreekse koppeling met Twitch" |
+| 002 | Ontkende functies | Zelfde feit (posten met goedkeuring, automatiseringen, administratie, meldingen) | Opgelost: Instagram-post na koppelen inplannen; "Ja, ARNET kan elke maandag automatisch een verkooprapport maken"; TikTok-plaatsen via Growth genoemd |
+| 003 | Voorraad gelijk houden verkeerd uitgelegd | Echte uitleg in het feit | Opgelost: leidende winkel, elk kwartier, op SKU, één richting |
+| 004 | Verzonnen marktcijfers | Regel: alleen globale indicatie, geen precieze bedragen, "geen bron" | Opgelost: geen marktomvang meer; marges "grofweg", "zonder exacte cijfers uit bronnen" |
+| 005 | Conversie 1-5% als gemiddelde | Zelfde regel | **Deels**: nu met "grofweg … geen officieel gemiddelde", maar de schatting blijft aan de hoge kant |
+| 006 | Trends "deze week" | Zelfde regel; zoeken op internet aanbieden | Opgelost: "geen actuele bronnen", biedt zoeken aan |
+| 007 | Onbetaalde bestelling gemist | Feit met openstaande betalingen (Shopify) | Opgelost: "#1003 … wacht nog op betaling" |
+| 008 | Verminkt antwoord bij e-mailadres | Zinsgrenzen alleen bij leesteken + spatie | Opgelost: het e-mailadres blijft heel |
+| 009 | Antwoord begon midden in een zin | Zelfde | **Deels**: bij "pas die offerte aan" begon het antwoord nog met een losse zin, wel met het juiste bedrag (€1.080) |
+| 010 | "Pas aan" / "doe het" niet herkend | `wants_change` (niet bij vragen, ontkenningen of geld) | Opgelost: Facturatie aan het werk; bij "doe het nu echt": "loopt al, niet dubbel gestart" |
+| 011 | "Niets gestart" terwijl werk liep | Melding telt lopend werk mee | Opgelost |
+| 012 | "Niets verstuurd" op de verkeerde plek | Alleen als een weggehaalde zin dat beweerde | Grotendeels: 12 → 7 keer, waarvan 5 terecht (versturen, offertes) |
+| 013 | Prijs van de gebruiker vergeten | Regel "cijfers van de gebruiker mag je herhalen" + melding dat het gesprek langer is | **Niet opgelost**: de prijs viel buiten de laatste 12 berichten en ARIA zei weer "niet genoemd". Echte oplossing: langer geheugen (punt 2) |
+| 014 | Automatiseringsmelding bij vragen | Niet bij een informatievraag | Opgelost: 7 → 1 (bij "Plan mijn werk", terecht) |
+| 015 | Geldmelding bij vragen | Uitzonderingen, maar niet als er een echte betaalopdracht in staat | Opgelost: 12 → 5, alle 5 terecht (budget, prijs, korting) |
+| 016 | Werk zonder gegevens | Regel: eerst zeggen welke gegevens ontbreken | Opgelost: Meta-rapport legt uit wat ontbreekt en vraagt om een export |
+
+Samengevat: van de 16 fouten zijn er 13 opgelost, 2 deels en 1 niet. De andere 84 antwoorden zijn niet opnieuw
+één voor één beoordeeld, alleen doorzocht op de vaste meldingen en de bekende fouten; daarin zag ik geen nieuwe fouten,
+op één na: "uren noteren in het Facturen- of Boekhouding-scherm" (dat kan daar niet). Een volledige herbeoordeling van
+alle 100 is niet gedaan.
 
 ## 7. Wat niet getest is
 
@@ -124,9 +138,9 @@ aan het echte GPT-4.1.
 
 ## 8. Volgende stappen (wachten op akkoord)
 
-1. Verbeteringen 1 tot en met 7 uitvoeren, in die volgorde, met tests, en daarna dezelfde vragen opnieuw aan
-   GPT-4.1 stellen om voor en na te vergelijken.
-2. Daarna beslissen over de beperkingen uit hoofdstuk 4 (koppelingen met Twitch, TikTok- en Instagram-statistieken).
+1. Samenvoegen van deze verbeteringen (B340) en een nieuwe versie.
+2. Punt 2: langer geheugen (laatste berichten plus een samenvatting van eerder), lost fout 013 op.
+3. Beslissen over de beperkingen uit hoofdstuk 4 (koppelingen met Twitch, TikTok- en Instagram-statistieken).
 
 Herinneringen voor de founder: de OpenAI-sleutel staat in je standaard cloudomgeving (verwijder hem daar als je dat
 niet wilt); test versie 0.24.45 in de app.

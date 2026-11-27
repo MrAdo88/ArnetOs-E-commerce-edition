@@ -314,7 +314,7 @@ pub fn registry(i: &Inputs) -> Vec<Capability> {
 }
 
 /// Korte samenvatting voor ARIA ("wat kun je?").
-/// B335: wat ARNET kan, als feit voor ARIA. In de ondernemerstest verzon ARIA koppelingen die niet bestaan (Twitch,
+/// B340: wat ARNET kan, als feit voor ARIA. In de ondernemerstest verzon ARIA koppelingen die niet bestaan (Twitch,
 /// CJ Dropshipping, TikTok-statistieken, urenregistratie) en ontkende ze wat ARNET wél kan (op Instagram posten,
 /// automatiseringen, de eigen facturatie). Daarom: de echte lijst met de stand nu, de vaste functies in één zin, en
 /// uitdrukkelijk wat er niet is. `kanalen`: extra kanalen (naam, gekoppeld?) buiten het register (Growth, winkels).
@@ -549,10 +549,10 @@ mod tests {
         c.iter().find(|x| x.id == id).unwrap()
     }
 
-    /// B335: het feit voor ARIA noemt de echte koppelingen met hun stand, welke handelingen goedkeuring vragen, de
+    /// B340: het feit voor ARIA noemt de echte koppelingen met hun stand, welke handelingen goedkeuring vragen, de
     /// vaste functies, en uitdrukkelijk wat ARNET niet heeft.
     #[test]
-    fn b335_feit_wat_arnet_kan_voor_aria() {
+    fn b340_feit_wat_arnet_kan_voor_aria() {
         let c = caps(&Settings::default(), &[], &[], false);
         let f = aria_feit(&c, &[("TikTok (plaatsen)", true), ("bol.com", false)]);
         assert!(f.contains("Instagram en Facebook (posts): niet gekoppeld. Kan: Post plannen of plaatsen (na goedkeuring)"), "{f}");

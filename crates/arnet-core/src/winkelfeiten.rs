@@ -73,7 +73,7 @@ fn betaalstatus(status: &str) -> &'static str {
     }
 }
 
-/// B335: feitenregel met de bestellingen die nog niet (helemaal) betaald zijn, uit de opgehaalde winkelgegevens. In de
+/// B340: feitenregel met de bestellingen die nog niet (helemaal) betaald zijn, uit de opgehaalde winkelgegevens. In de
 /// ondernemerstest zei ARIA "alle bestellingen zijn betaald" terwijl #1003 op betaling wachtte (ONDERNEMER-007).
 /// `None` = geen winkelgegevens opgehaald (dan weet ARNET het niet; niet "alles betaald").
 pub fn onbetaald(conn: &Connection) -> Result<Option<String>, String> {
@@ -394,9 +394,9 @@ pub fn escalatieregel(kennis: &str) -> Option<String> {
 mod tests {
     use super::*;
 
-    /// B335: openstaande betalingen uit de winkelgegevens; zonder gegevens geen "alles betaald".
+    /// B340: openstaande betalingen uit de winkelgegevens; zonder gegevens geen "alles betaald".
     #[test]
-    fn b335_onbetaalde_bestellingen() {
+    fn b340_onbetaalde_bestellingen() {
         let conn = open_in_memory().unwrap();
         assert_eq!(onbetaald(&conn).unwrap(), None, "zonder winkelgegevens weet ARNET het niet");
         crate::testwinkel::vul_winkel(&conn);

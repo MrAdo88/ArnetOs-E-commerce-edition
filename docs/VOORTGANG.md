@@ -66,6 +66,13 @@ zegt per handeling (lezen, prijs, voorraad, publiceren) ja of nee, met wat er on
 Amazon staat "onbekend" (die geven geen lijst). ARIA en de agents kunnen dit ook opvragen. Getest tegen een
 nagebootste Shopify; nog niet met je echte winkel.
 
+## ARIA-ondernemerstest en verbeteringen (B340) (27-11)
+
+- 8 ondernemers stelden 100 vragen aan ARIA (GPT-4.1): 60 goed, 24 matig, 16 fout. Rapport:
+  `docs/ARIA-ONDERNEMERSTEST-RAPPORT.md`. Daarna 7 verbeteringen; met dezelfde vragen: 13 van de 16 fouten opgelost,
+  2 deels, 1 niet (langer geheugen nodig).
+- Getest in de kern en met het echte GPT-4.1 op testdatabases. Niet in de app, niet met Claude of Ollama.
+
 ## ARIA: uitkomsten van opdrachten gemarkeerd naar de AI (B329) (26-11)
 
 - Zoektreffers, paginatekst en het weer gaan naar de AI als informatie van buiten (met een vaste kop), niet meer
