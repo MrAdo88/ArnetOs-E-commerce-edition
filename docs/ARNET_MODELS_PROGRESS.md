@@ -876,6 +876,14 @@ Met dezelfde ARIA-meting (één keer; op de processor ±24 s per antwoord) en ee
 (kleine modellen 6 en 3). Ook 7B verzon soms iets: beter, nog niet goed. Verslag:
 `docs/metingen/aria-meting-qwen2.5-7b-20261127.md`.
 
+### Aparte ARIA-testset en betere geldherkenning (B366)
+
+Een aparte agent (zonder zicht op trainingsvoorbeelden) schreef 40 ARIA-vragen in
+`crates/arnet-core/data/metingen/aria-apart.json`; de meting toont daarvan alleen totalen. Nulmeting (één keer):
+team ingezet waar verwacht basis 2, Dunky 4, 7B 6 van 9; bij geld goedkeuring genoemd 1, 2, 3 van 6. Dat laatste wees
+op een gat in de herkenning van geldopdrachten; met eigen voorbeelden verbeterd (basis daarna 3 van 6). Verslag:
+`docs/metingen/aria-apart-nulmeting-20261128.md`.
+
 ## Volgende stap (keuze van de founder)
 
 1. **Op je eigen computer: qwen2.5:7b als ARIA-model** (AI kiezen → Ollama → downloaden, 4,7 GB; daarna als model

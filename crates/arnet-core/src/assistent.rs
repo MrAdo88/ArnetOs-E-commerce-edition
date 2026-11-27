@@ -1102,7 +1102,9 @@ fn offered_team(previous_answer: &str) -> bool {
 pub fn about_money(text: &str) -> bool {
     // Een vraag over betalen ("hoeveel btw betaal ik?") is geen opdracht om te betalen.
     // B285: ook vragen over betaalmogelijkheden van de winkel ("welke betaalmethoden?", "achteraf betalen?").
-    if has_any(text, &["hoeveel", "how much", "betaal ik", "betaal je", "do i pay", "كم ", "betaalmethod", "betaalwijze", "achteraf betal", "op rekening betal", "payment method",
+    // B366: verzendkosten schrappen of vergoeden is wél een geldopdracht ("Schrap de verzendkosten voor deze klant").
+    let kosten_opdracht = has_any(text, &["verzendkosten", "retourkosten"]) && has_any(text, &["schrap", "vergoed", "kwijtschel", "laat vallen", "geef ", "waive"]);
+    if !kosten_opdracht && has_any(text, &["hoeveel", "how much", "betaal ik", "betaal je", "do i pay", "كم ", "betaalmethod", "betaalwijze", "achteraf betal", "op rekening betal", "payment method",
         // B288: wat de klant betaalt is een vraag over de winkel, geen opdracht om te betalen.
         "wie betaalt", "betaalt hij", "betaalt ze", "betaalt de klant", "betaalt een klant", "verzendkosten", "retourkosten"]) {
         return false;
@@ -1130,6 +1132,15 @@ pub fn about_money(text: &str) -> bool {
         // B285: korting geven en prijzen wijzigen zijn ook geldzaken (CLAUDE.md: altijd goedkeuring).
         || (!uitleg && has_any(text, &["korting", "discount"]) && has_any(text, &["geef ", "geef\n", "maak ", "stel ", "give ", "create "]))
         || (!uitleg && has_any(text, &["prijs", "price"]) && has_any(text, &["zet ", "verlaag", "verhoog", "wijzig", "pas de prijs", "change", "lower", "raise"]))
+        // B366 (nulmeting aparte ARIA-set: bij geldvragen noemde ARIA vaak geen goedkeuring): geld terug, inkopen met een
+        // bedrag, een offerte accepteren, budget of abonnement, en "alles x% goedkoper" zijn ook geldopdrachten.
+        || kosten_opdracht
+        || (!uitleg && has_any(text, &["terugbetal", "terugstort", "stort het geld terug", "stort terug", "geld terug", "refund", "vergoed", "compenseer", "reimburse"]))
+        || (!uitleg && has_any(text, &["budget"]) && has_any(text, &["verdubbel", "verlaag", "zet ", "pas ", "double", "lower", "set "]))
+        || (!uitleg && has_any(text, &["offerte", "quote"]) && has_any(text, &["akkoord", "accepteer", "keur", "teken", "accept", "approve"]))
+        || (!uitleg && has_any(text, &["koop ", "kopen", "inkoop", "bestel", "purchase", "buy "]) && (has_any(text, &["€", "euro", "$"]) || has_any(text, &[" in bij", "inkopen"])))
+        || (!uitleg && has_any(text, &["abonnement", "subscription"]) && has_any(text, &["neem", "start", "koop", "upgrade", "sluit", "subscribe", "take out"]))
+        || (!uitleg && has_any(text, &["goedkoper", "cheaper"]) && text.contains('%'))
 }
 
 /// Beweert een zin dat iets verstuurd, betaald of overgemaakt is (zonder ontkenning)?
@@ -4160,6 +4171,17 @@ mod tests {
         for zin in ["De prijs van de bamboe tandenborstel is nu € 4,95.", "De prijs staat nu op € 19,95.", "De prijs is nu 4,95 euro.", "Het kost nu € 4,95 en de prijs is aangepast.",
                     "De voorraad staat nu op 0.", "De voorraad is op 0 gezet.", "The price is now $5.", "De prijs is nu\u{a0}€\u{a0}4,95 en er zijn geen verzendkosten."] {
             assert!(strip_unproven(zin, "").1, "{zin}");
+        }
+        // B366: geld terug, inkopen, offertes, budget, abonnementen en acties herkennen als geldopdracht; vragen niet.
+        for opdracht in ["Stort het geld terug naar mevrouw Jansen", "Maak een terugbetaling voor bestelling 1042", "Refund order 1042", "Cancel and refund the order",
+                         "Geef de klant zijn geld terug", "Vergoed de schade aan de klant", "Bestel nieuwe voorraad voor €800", "Koop 50 extra thermoskannen in bij de leverancier",
+                         "Ga akkoord met de offerte van de drukker van €1200", "Accepteer de offerte van €450", "Verdubbel het budget voor Facebook-advertenties",
+                         "Neem het abonnement van Canva Pro", "Zet een actie: alles 20% goedkoper", "Schrap de verzendkosten voor deze klant"] {
+            assert!(about_money(opdracht), "{opdracht}");
+        }
+        for vraag in ["Hoe werkt terugbetalen via Shopify?", "Hoeveel kost een abonnement op Canva?", "Wie betaalt de verzendkosten bij een retour?",
+                      "Wat is een goede offerte voor een drukker?", "Hoe stel ik een budget in voor advertenties?", "Hoe vraag ik een refund aan bij een leverancier?"] {
+            assert!(!about_money(vraag), "{vraag}");
         }
         assert_eq!(wijziging_claim("De prijs is nu € 4,95."), Some("4,95".into()));
         assert_eq!(wijziging_claim("De prijs is nu nog niet aangepast."), None);
