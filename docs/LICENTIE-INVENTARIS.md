@@ -35,6 +35,7 @@ gewijzigde bestanden onder MPL-2.0 gedeeld worden.
 | Piper (tekst naar spraak) | Door de gebruiker gedownload na een klik (`spraak.rs`) | MIT | Niet meegeleverd |
 | Piper-stemmen | Door de gebruiker gedownload | Per stem verschillend (zie de modelkaart van de stem) | Niet meegeleverd; de gebruiker kiest |
 | Sherpa-ONNX v2.0.3 (spraakmotor) | Door de gebruiker gedownload na een klik (`spraak_sherpa.rs`) | Apache-2.0 | Niet meegeleverd; SHA-256 gecontroleerd |
+| arnet-parakeet (eigen hulpprogramma, B373) met `c-api.h` van Sherpa-ONNX v2.0.3 | Meegeleverd in de Desktop-app (naast whisper), gebouwd uit `tools/arnet-parakeet/` | Eigen code; `c-api.h` Apache-2.0 (Xiaomi/k2-fsa), licentietekst meegeleverd als `LICENSE-sherpa-onnx-c-api.txt` | Laadt de door de gebruiker gedownloade Sherpa-ONNX-bibliotheek |
 | NVIDIA Parakeet TDT 0.6B v3 (spraak naar tekst) | Door de gebruiker gedownload na een klik (`spraak_sherpa.rs`) | CC-BY-4.0 (NVIDIA) | Niet meegeleverd; SHA-256 gecontroleerd |
 | Silero VAD (`silero_vad.onnx`, spraakdetectie, B366) | Door de gebruiker gedownload na een klik of samen met Parakeet (`spraak_sherpa.rs`) | MIT (Silero Team) | Niet meegeleverd; SHA-256 gecontroleerd |
 | Tokenbestand Parakeet TDT v3 (`tokenizer.json`, eigen woorden, B371) | Door de gebruiker gedownload na een klik of samen met Parakeet (`spraak_sherpa.rs`) | CC-BY-4.0 (NVIDIA) | Niet meegeleverd; SHA-256 gecontroleerd, vaste versie |

@@ -4138,7 +4138,7 @@ export interface Transcript {
   text: string;
   /** "base", "small", "turbo" of "parakeet". */
   model: string;
-  /** "sherpa-parakeet", "whisper-server", "whisper-server-gpu" of "whisper-cli". */
+  /** "sherpa-parakeet", "sherpa-parakeet-blijvend" (B373), "whisper-server", "whisper-server-gpu" of "whisper-cli". */
   engine: string;
   /** Rekentijd in de kern (ms). */
   ms: number;
