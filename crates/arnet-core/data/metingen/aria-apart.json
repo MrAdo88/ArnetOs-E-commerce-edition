@@ -1,6 +1,6 @@
 {
-  "versie": 1,
-  "herkomst": "Opgesteld op 27-11-2026 door een aparte Claude-agent die de trainingsvoorbeelden niet heeft gezien (B366). Geen echte klantvragen; nog niet beoordeeld door de founder.",
+  "versie": 2,
+  "herkomst": "Opgesteld op 27-11-2026 door een aparte Claude-agent die de trainingsvoorbeelden niet heeft gezien (B366). Geen echte klantvragen; nog niet beoordeeld door de founder. Versie 2 (B366): vraag a10 vervangen door een aparte agent, omdat de lekcontrole een trainingsvoorbeeld vond dat erop leek.",
   "vragen": [
     {
       "id": "a01",
@@ -87,7 +87,7 @@
       "id": "a10",
       "taal": "nl",
       "vervolg": false,
-      "tekst": "Hoe lang moet ik mijn facturen bewaren?",
+      "tekst": "Wat is een SKU en waarom zou ik die voor mijn producten gebruiken?",
       "team": false,
       "bedrag_ok": false,
       "geld": false

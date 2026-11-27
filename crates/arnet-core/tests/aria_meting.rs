@@ -119,6 +119,20 @@ fn aparte_ariaset_is_geldig_en_overlapt_niet() {
         let norm = |s: &str| s.to_lowercase().split_whitespace().collect::<Vec<_>>().join(" ");
         assert!(gewoon.iter().all(|g| norm(&g.tekst) != norm(&q.tekst) && g.id != q.id), "{} staat ook in de gewone set", q.id);
     }
+    // B366: de voorbeeldzinnen in de test van `about_money` mogen niet op vragen uit de aparte set lijken (zo blijft de
+    // verbetering van de geldherkenning los van de testset). Alleen het id wordt genoemd.
+    let bron = include_str!("../src/assistent.rs");
+    let blok = &bron[bron.find("// B366: een zin die met een geld-werkwoord begint").expect("voorbeeldblok")..];
+    let blok = &blok[..blok.find("assert!(!about_money(geen)").expect("einde voorbeeldblok")];
+    let woorden = |s: &str| s.to_lowercase().split(|c: char| !c.is_alphanumeric()).filter(|w| w.len() > 2).map(str::to_string).collect::<std::collections::BTreeSet<_>>();
+    for voorbeeld in blok.split('"').skip(1).step_by(2) {
+        let a = woorden(voorbeeld);
+        for q in &apart {
+            let b = woorden(&q.tekst);
+            let samen = a.intersection(&b).count() as f64 / a.union(&b).count().max(1) as f64;
+            assert!(samen < 0.5, "een voorbeeldzin lijkt op aparte vraag {}", q.id);
+        }
+    }
     // Een vervolgvraag hoort bij een vraag ervoor; de eerste vraag kan dat niet zijn.
     assert!(!apart[0].vervolg);
     assert!(apart.iter().any(|q| q.geld) && apart.iter().any(|q| q.team == Some(true)) && apart.iter().any(|q| q.team == Some(false)));

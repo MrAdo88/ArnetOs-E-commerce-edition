@@ -876,13 +876,16 @@ Met dezelfde ARIA-meting (één keer; op de processor ±24 s per antwoord) en ee
 (kleine modellen 6 en 3). Ook 7B verzon soms iets: beter, nog niet goed. Verslag:
 `docs/metingen/aria-meting-qwen2.5-7b-20261127.md`.
 
-### Aparte ARIA-testset en betere geldherkenning (B366)
+### Aparte ARIA-testset en nauwkeuriger geldherkenning (B366)
 
 Een aparte agent (zonder zicht op trainingsvoorbeelden) schreef 40 ARIA-vragen in
-`crates/arnet-core/data/metingen/aria-apart.json`; de meting toont daarvan alleen totalen. Nulmeting (één keer):
-team ingezet waar verwacht basis 2, Dunky 4, 7B 6 van 9; bij geld goedkeuring genoemd 1, 2, 3 van 6. Dat laatste wees
-op een gat in de herkenning van geldopdrachten; met eigen voorbeelden verbeterd (basis daarna 3 van 6). Verslag:
-`docs/metingen/aria-apart-nulmeting-20261128.md`.
+`crates/arnet-core/data/metingen/aria-apart.json`; de meting toont daarvan alleen totalen, en de lekcontrole en de
+Leerbank-export houden de set buiten de training (vraag a10 vervangen omdat een trainingsvoorbeeld erop leek).
+Nulmeting (één keer): team ingezet waar verwacht basis 2, Dunky 4, 7B 6 van 9. Bij geldvragen kwam ARNET's vaste
+goedkeuringsmelding er maar 1 tot 3 van de 6 keer onder: ARNET herkende veel geldopdrachten niet. Verbeterd met een
+nauwe regel (een zin die met een geld-werkwoord in de gebiedende wijs begint); een eerste, ruimere poging gaf vals
+alarm en is vervangen. Daarna basis 2 van 6: nog niet alles wordt herkend. Verslag:
+`docs/metingen/aria-apart-nulmeting-20261127.md`.
 
 ## Volgende stap (keuze van de founder)
 

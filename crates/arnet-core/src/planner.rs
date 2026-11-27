@@ -995,6 +995,13 @@ mod tests {
         assert!(list(&conn).unwrap().is_empty());
         assert_eq!(werk::get(&conn, r.work_id.unwrap()).unwrap().state, werk::CANCELLED, "geen verweesde werkstroom");
         assert!(validate(&NewAutomation { timezone: "Mars/Olympus".into(), ..briefing("dagelijks", "08:00") }).is_err());
+        // B366: een overzicht over geld is gewoon werk; een geldopdracht in gebiedende wijs niet.
+        for ok in ["Maak een overzicht van alle terugbetalingen van deze week", "Welke klanten bestelden voor meer dan €100?", "Schrijf een post: alles 20% goedkoper deze week"] {
+            assert!(validate(&NewAutomation { instruction: ok.into(), ..briefing("dagelijks", "08:00") }).is_ok(), "{ok}");
+        }
+        for nee in ["Stort elke vrijdag €100 terug naar Jansen", "Bestel elke maandag 20 thermoskannen bij de leverancier", "Verdubbel elke week het advertentiebudget"] {
+            assert!(validate(&NewAutomation { instruction: nee.into(), ..briefing("dagelijks", "08:00") }).unwrap_err().contains("kan niet automatisch"), "{nee}");
+        }
         assert!(validate(&NewAutomation { schedule: Schedule { kind: "wekelijks".into(), time: "08:00".into(), ..Schedule::default() }, ..briefing("wekelijks", "08:00") }).is_err());
     }
 

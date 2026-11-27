@@ -137,6 +137,9 @@ def main(argv: list) -> int:
         return 2
     bron, map_ = Path(argv[1]), Path(argv[2])
     meting = [t.get("opdracht", "") for t in json.loads(METING.read_text(encoding="utf-8"))["taken"]]
+    # B366: ook de aparte testsets mogen niet in een trainingsbestand belanden.
+    meting += [t.get("opdracht", "") for t in json.loads(METING.with_name("e-commerce-apart.json").read_text(encoding="utf-8"))["taken"]]
+    meting += [q.get("tekst", "") for q in json.loads(METING.with_name("aria-apart.json").read_text(encoding="utf-8"))["vragen"]]
     uit = maak(lees(bron), json.loads(VRAGENLIJST.read_text(encoding="utf-8")), meting)
     map_.mkdir(parents=True, exist_ok=True)
     (map_ / "vragen-kandidaten.json").write_text(json.dumps(uit["vragen"], ensure_ascii=False, indent=1) + "\n", encoding="utf-8")

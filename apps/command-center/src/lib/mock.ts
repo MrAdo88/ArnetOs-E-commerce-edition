@@ -687,10 +687,55 @@ export function describeSchedule(s: Schedule, zone: string): string {
   return `${when} (${zone})`;
 }
 
+/** B366: zelfde regel als `assistent::geld_opdracht_zin` in de kern (vereenvoudigd): een zin die met een geld-werkwoord in
+ * de gebiedende wijs begint, met het bijbehorende onderwerp. Vragen en overzichten tellen niet. */
+export function geldOpdracht(text: string): boolean {
+  const delen = text.split(/(?<=[.!?])\s+|\n/).flatMap((z) => [z, ...z.split(/[:;]/).slice(1)]);
+  return delen.some((zin) => {
+    let rest = zin.trim().replace(/[.!?]+$/, "").toLowerCase();
+    for (const voor of ["graag ", "alsjeblieft ", "please ", "kun je ", "kan je ", "wil je ", "zou je ", "can you ", "could you "]) if (rest.startsWith(voor)) rest = rest.slice(voor.length).trimStart();
+    const eerste = rest.split(/[^\p{L}\p{N}€%$]+/u).filter(Boolean)[0] ?? "";
+    const bevat = (s: string) => rest.includes(s);
+    const bedrag = /[€$]|\beuro\b|\beur\b/.test(rest);
+    const actie = rest.includes("%") && (bevat("korting") || bevat("goedkoper") || bevat("% off"));
+    const kosten = bevat("verzendkosten") || bevat("retourkosten") || bevat("shipping cost") || bevat("shipping fee");
+    switch (eerste) {
+      case "stort": case "refund": case "vergoed": case "compenseer": case "reimburse": case "terugbetalen": case "betaal": case "pay": case "transfer": case "bestel": case "koop": case "buy": case "purchase":
+        return true;
+      case "maak": case "make":
+        return ["maak een terugbetaling", "maak de terugbetaling", "make a refund", "make the refund"].some((b) => rest.startsWith(b)) || ((bevat("cadeaubon") || bevat("gift card")) && bedrag) || (actie && !["overzicht", "tekst", "banner", "post"].some(bevat));
+      case "geef": case "give":
+        return ["geld terug", "money back", "terugbetaling", "refund"].some(bevat);
+      case "order":
+        return bedrag || /\bfrom\b/.test(rest) || /^order \d+\b/.test(rest);
+      case "plaats": case "place":
+        return bevat("inkooporder") || bevat("purchase order");
+      case "accepteer": case "teken": case "accept": case "sign":
+        return ["offerte", "contract", "quote", "offer"].some(bevat);
+      case "keur": case "approve":
+        return bevat("offerte") || bevat("quote");
+      case "ga":
+        return bevat("akkoord met") && ["offerte", "contract", "quote"].some(bevat);
+      case "neem": case "verleng": case "upgrade": case "sluit": case "renew": case "subscribe":
+        return ["abonnement", "subscription", "plan", "shopify plus", "pakket"].some(bevat);
+      case "verdubbel": case "verhoog": case "verlaag": case "zet": case "double": case "raise": case "lower": case "increase": case "set":
+        return bevat("budget") || kosten || actie;
+      case "schrap": case "laat": case "scheld": case "waive": case "remove": case "drop":
+        return kosten;
+      case "start": case "lanceer": case "boost": case "launch":
+        return bedrag || actie;
+      case "stuur": case "send":
+        return bevat("factuur") || bevat("invoice") || (bedrag && (bevat(" naar ") || bevat(" to ")));
+      default:
+        return false;
+    }
+  });
+}
+
 function validateAutomation(n: NewAutomation) {
   if (!n.title.trim() || n.title.trim().length > 80) throw "De naam van een automatisering is 1 tot 80 tekens";
   if (!n.instruction.trim()) throw "Beschrijf wat er moet gebeuren (hooguit 4000 tekens)";
-  if (/\b(betaal|betalen|overmaken|maak .* over|pay|transfer)\b/i.test(n.instruction)) throw "Betalen of geld overmaken kan niet automatisch; dat gaat altijd via een goedkeuring per keer";
+  if (/\b(betaal|betalen|overmaken|maak .* over|pay|transfer)\b/i.test(n.instruction) || geldOpdracht(n.instruction)) throw "Betalen of geld overmaken kan niet automatisch; dat gaat altijd via een goedkeuring per keer";
   if (!/^([01]\d|2[0-3]):[0-5]\d$/.test(n.schedule.time)) throw "Een tijd is bijv. 08:00";
   if (n.schedule.kind === "wekelijks" && n.schedule.days.length === 0) throw "Kies minstens één dag (maandag t/m zondag)";
   if (n.schedule.kind === "eenmalig" && !/^\d{4}-\d{2}-\d{2}$/.test(n.schedule.date)) throw "Kies een datum";

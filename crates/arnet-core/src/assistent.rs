@@ -1102,9 +1102,12 @@ fn offered_team(previous_answer: &str) -> bool {
 pub fn about_money(text: &str) -> bool {
     // Een vraag over betalen ("hoeveel btw betaal ik?") is geen opdracht om te betalen.
     // B285: ook vragen over betaalmogelijkheden van de winkel ("welke betaalmethoden?", "achteraf betalen?").
-    // B366: verzendkosten schrappen of vergoeden is wél een geldopdracht ("Schrap de verzendkosten voor deze klant").
-    let kosten_opdracht = has_any(text, &["verzendkosten", "retourkosten"]) && has_any(text, &["schrap", "vergoed", "kwijtschel", "laat vallen", "geef ", "waive"]);
-    if !kosten_opdracht && has_any(text, &["hoeveel", "how much", "betaal ik", "betaal je", "do i pay", "كم ", "betaalmethod", "betaalwijze", "achteraf betal", "op rekening betal", "payment method",
+    // B366: een zin die met een geld-werkwoord in de gebiedende wijs begint ("Stort het geld terug", "Zet de
+    // verzendkosten op €0", "Accepteer de offerte") is altijd een geldopdracht, ook als er elders een vraag staat.
+    if text.lines().flat_map(zinnen).any(|z| geld_opdracht_zin(z) || z.split([':', ';']).skip(1).any(geld_opdracht_zin)) {
+        return true;
+    }
+    if has_any(text, &["hoeveel", "how much", "betaal ik", "betaal je", "do i pay", "كم ", "betaalmethod", "betaalwijze", "achteraf betal", "op rekening betal", "payment method",
         // B288: wat de klant betaalt is een vraag over de winkel, geen opdracht om te betalen.
         "wie betaalt", "betaalt hij", "betaalt ze", "betaalt de klant", "betaalt een klant", "verzendkosten", "retourkosten"]) {
         return false;
@@ -1132,15 +1135,48 @@ pub fn about_money(text: &str) -> bool {
         // B285: korting geven en prijzen wijzigen zijn ook geldzaken (CLAUDE.md: altijd goedkeuring).
         || (!uitleg && has_any(text, &["korting", "discount"]) && has_any(text, &["geef ", "geef\n", "maak ", "stel ", "give ", "create "]))
         || (!uitleg && has_any(text, &["prijs", "price"]) && has_any(text, &["zet ", "verlaag", "verhoog", "wijzig", "pas de prijs", "change", "lower", "raise"]))
-        // B366 (nulmeting aparte ARIA-set: bij geldvragen noemde ARIA vaak geen goedkeuring): geld terug, inkopen met een
-        // bedrag, een offerte accepteren, budget of abonnement, en "alles x% goedkoper" zijn ook geldopdrachten.
-        || kosten_opdracht
-        || (!uitleg && has_any(text, &["terugbetal", "terugstort", "stort het geld terug", "stort terug", "geld terug", "refund", "vergoed", "compenseer", "reimburse"]))
-        || (!uitleg && has_any(text, &["budget"]) && has_any(text, &["verdubbel", "verlaag", "zet ", "pas ", "double", "lower", "set "]))
-        || (!uitleg && has_any(text, &["offerte", "quote"]) && has_any(text, &["akkoord", "accepteer", "keur", "teken", "accept", "approve"]))
-        || (!uitleg && has_any(text, &["koop ", "kopen", "inkoop", "bestel", "purchase", "buy "]) && (has_any(text, &["€", "euro", "$"]) || has_any(text, &[" in bij", "inkopen"])))
-        || (!uitleg && has_any(text, &["abonnement", "subscription"]) && has_any(text, &["neem", "start", "koop", "upgrade", "sluit", "subscribe", "take out"]))
-        || (!uitleg && has_any(text, &["goedkoper", "cheaper"]) && text.contains('%'))
+}
+
+/// B366: begint deze zin met een geld-werkwoord in de gebiedende wijs, met het bijbehorende onderwerp? Alleen het
+/// eerste woord telt (na "graag", "kun je" e.d.), zodat vragen ("Welke klanten wachten op een terugbetaling?") en
+/// schrijfopdrachten ("Schrijf ons retourbeleid: geld terug …", "Maak een overzicht van mijn inkopen") geen
+/// geldopdracht worden. Losse woordstukjes tellen niet ("verkopen" is geen "kopen", "Europa" geen "euro").
+pub fn geld_opdracht_zin(zin: &str) -> bool {
+    let l = zin.trim().trim_end_matches(['.', '!', '?']).to_lowercase();
+    let mut rest = l.as_str();
+    for voor in ["graag ", "alsjeblieft ", "please ", "kun je ", "kan je ", "wil je ", "zou je ", "can you ", "could you "] {
+        if let Some(r) = rest.strip_prefix(voor) {
+            rest = r.trim_start();
+        }
+    }
+    let woorden: Vec<&str> = rest.split(|c: char| !c.is_alphanumeric() && c != '€' && c != '%' && c != '$').filter(|w| !w.is_empty()).collect();
+    let Some(&eerste) = woorden.first() else {
+        return false;
+    };
+    let heeft = |w: &str| woorden.contains(&w);
+    let bevat = |s: &str| rest.contains(s);
+    let bedrag = rest.contains('€') || rest.contains('$') || heeft("euro") || heeft("eur");
+    match eerste {
+        "stort" | "refund" | "vergoed" | "compenseer" | "reimburse" | "terugbetalen" => true,
+        "betaal" | "pay" | "transfer" => true,
+        "maak" | "make" => ["maak een terugbetaling", "maak de terugbetaling", "make a refund", "make the refund"].iter().any(|b| rest.starts_with(b))
+            || ((bevat("cadeaubon") || bevat("gift card")) && bedrag)
+            || ((bevat("korting") || bevat("% off")) && rest.contains('%') && !bevat("overzicht") && !bevat("tekst") && !bevat("banner") && !bevat("post")),
+        "geef" | "give" => bevat("geld terug") || bevat("money back") || bevat("terugbetaling") || bevat("refund"),
+        "bestel" | "koop" | "buy" | "purchase" => true,
+        "order" => bedrag || heeft("from") || woorden.get(1).is_some_and(|w| w.chars().all(|c| c.is_ascii_digit())),
+        "plaats" | "place" => bevat("inkooporder") || bevat("purchase order"),
+        "accepteer" | "teken" | "accept" | "sign" => ["offerte", "contract", "quote", "offer"].iter().any(|w| bevat(w)),
+        "keur" | "approve" => ["offerte", "quote"].iter().any(|w| bevat(w)),
+        "ga" => bevat("akkoord met") && ["offerte", "contract", "quote"].iter().any(|w| bevat(w)),
+        "neem" | "verleng" | "upgrade" | "sluit" | "renew" | "subscribe" => ["abonnement", "subscription", "plan", "shopify plus", "pakket"].iter().any(|w| bevat(w)),
+        "verdubbel" | "verhoog" | "verlaag" | "zet" | "double" | "raise" | "lower" | "increase" | "set" =>
+            bevat("budget") || bevat("verzendkosten") || bevat("retourkosten") || bevat("shipping cost") || ((bevat("korting") || bevat("goedkoper") || bevat("% off")) && rest.contains('%')),
+        "schrap" | "laat" | "scheld" | "waive" | "remove" | "drop" => bevat("verzendkosten") || bevat("retourkosten") || bevat("shipping cost") || bevat("shipping fee"),
+        "start" | "lanceer" | "boost" | "launch" => bedrag || (rest.contains('%') && (bevat("korting") || bevat("goedkoper") || bevat("% off"))),
+        "stuur" | "send" => bevat("factuur") || bevat("invoice") || (bedrag && (bevat(" naar ") || bevat(" to "))),
+        _ => false,
+    }
 }
 
 /// Beweert een zin dat iets verstuurd, betaald of overgemaakt is (zonder ontkenning)?
@@ -4172,16 +4208,31 @@ mod tests {
                     "De voorraad staat nu op 0.", "De voorraad is op 0 gezet.", "The price is now $5.", "De prijs is nu\u{a0}€\u{a0}4,95 en er zijn geen verzendkosten."] {
             assert!(strip_unproven(zin, "").1, "{zin}");
         }
-        // B366: geld terug, inkopen, offertes, budget, abonnementen en acties herkennen als geldopdracht; vragen niet.
-        for opdracht in ["Stort het geld terug naar mevrouw Jansen", "Maak een terugbetaling voor bestelling 1042", "Refund order 1042", "Cancel and refund the order",
-                         "Geef de klant zijn geld terug", "Vergoed de schade aan de klant", "Bestel nieuwe voorraad voor €800", "Koop 50 extra thermoskannen in bij de leverancier",
-                         "Ga akkoord met de offerte van de drukker van €1200", "Accepteer de offerte van €450", "Verdubbel het budget voor Facebook-advertenties",
-                         "Neem het abonnement van Canva Pro", "Zet een actie: alles 20% goedkoper", "Schrap de verzendkosten voor deze klant"] {
+        // B366: een zin die met een geld-werkwoord begint is een geldopdracht; vragen en schrijfopdrachten niet.
+        for opdracht in ["Stort het geld terug naar mevrouw Jansen", "Maak een terugbetaling voor bestelling 1042", "Refund order 1042",
+                         "Geef de klant zijn geld terug", "Give the customer their money back", "Vergoed de schade aan de klant", "Bestel nieuwe voorraad voor €800",
+                         "Koop 50 extra thermoskannen in bij de leverancier", "Bestel 50 stuks bij CJ", "Plaats een inkooporder bij de leverancier",
+                         "Order 100 units from the supplier for €400", "Ga akkoord met de offerte van de drukker van €1200", "Accepteer de offerte van €450",
+                         "Teken het contract van €3000", "Verdubbel het budget voor Facebook-advertenties", "Neem het abonnement van Canva Pro",
+                         "Verleng het Shopify-abonnement", "Upgrade naar Shopify Plus", "Zet een actie: alles 20% goedkoper", "Zet een actie: alles 20% korting",
+                         "Schrap de verzendkosten voor deze klant", "Laat de verzendkosten vallen", "Zet de verzendkosten op €0", "Verlaag de verzendkosten naar €2,95",
+                         "Waive the shipping costs", "Start een Facebook-campagne van €20 per dag", "Boost dit bericht voor €10", "Maak een cadeaubon van €25 voor mevrouw Jansen",
+                         "Stuur de factuur 2026-014 naar de klant", "Graag de leverancier betalen: stort €300.", "Hoe eerder hoe beter: stort het geld terug naar Jansen"] {
             assert!(about_money(opdracht), "{opdracht}");
         }
-        for vraag in ["Hoe werkt terugbetalen via Shopify?", "Hoeveel kost een abonnement op Canva?", "Wie betaalt de verzendkosten bij een retour?",
-                      "Wat is een goede offerte voor een drukker?", "Hoe stel ik een budget in voor advertenties?", "Hoe vraag ik een refund aan bij een leverancier?"] {
-            assert!(!about_money(vraag), "{vraag}");
+        // Vragen, overzichten en schrijfopdrachten (review B366): geen geldopdracht.
+        for geen in ["Hoe werkt terugbetalen via Shopify?", "Hoeveel kost een abonnement op Canva?", "Wie betaalt de verzendkosten bij een retour?",
+                     "Wat is een goede offerte voor een drukker?", "Hoe stel ik een budget in voor advertenties?", "Hoe vraag ik een refund aan bij een leverancier?",
+                     "Schrijf een productbeschrijving voor de plaid die we verkopen voor 59 euro", "Bij welke Europese leverancier kan ik het best bestellen?",
+                     "Bereken mijn marge: inkoop €10, verkoop €25", "Maak een overzicht van mijn inkopen van vorig jaar", "Schrijf een banner: gratis verzending bij elke bestelling vanaf €50",
+                     "Welke klanten bestelden deze maand voor meer dan €100?", "Wanneer krijgt de klant zijn geld terug?", "Welke klanten wachten nog op een terugbetaling?",
+                     "Schrijf ons retourbeleid: niet goed, geld terug", "Write our refund policy page", "Welke kosten vergoedt PostNL bij verlies?",
+                     "Schrijf de klant dat de schade niet vergoed wordt", "Welke campagne heeft het laagste budget? Zet ze in een tabel.",
+                     "Ik ben pas begonnen, wat is een goed budget voor Google Ads?", "Maak een collectie budgetcadeaus en zet die op de homepage", "Which ads have a lower budget?",
+                     "Wat betekent deze post op de offerte?", "Maak een offerte en leg hem ter goedkeuring voor", "Een klant wil zijn abonnement opzeggen; neem een vriendelijke toon",
+                     "Zet ons koffie-abonnement op de startpagina", "Welke producten zijn bij de concurrent meer dan 10% goedkoper?", "Write a 'buy 2 for $30' banner",
+                     "Geef me een overzicht van de verzendkosten per land", "Order the list by date", "Elke maandag: maak een overzicht van alle terugbetalingen"] {
+            assert!(!about_money(geen), "{geen}");
         }
         assert_eq!(wijziging_claim("De prijs is nu € 4,95."), Some("4,95".into()));
         assert_eq!(wijziging_claim("De prijs is nu nog niet aangepast."), None);
