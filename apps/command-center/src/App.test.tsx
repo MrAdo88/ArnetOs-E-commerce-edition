@@ -2348,7 +2348,9 @@ describe("Command Center", () => {
     }
     console.info(`resampleTo16k: 115 s bij 48 kHz in ${Math.round(ms)} ms`);
     expect(res.length).toBe(16000 * 115);
-    expect(ms).toBeLessThan(300);
+    // Lokaal gemeten: ±222 ms (B362, docs/SPRAAK-METING.md). Ruime grens, zodat een drukke CI-machine of
+    // parallel draaiende tests geen valse fout geven; de test vangt alleen een echte vertraging (bijv. 10×).
+    expect(ms).toBeLessThan(2000);
     // Al 16 kHz: ongewijzigd.
     expect(Array.from(resampleTo16k(Float32Array.from([0.1, 0.2, 0.3]), 16000)).length).toBe(3);
   });
