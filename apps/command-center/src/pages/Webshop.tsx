@@ -884,7 +884,7 @@ function StockSync() {
   );
 }
 
-/** B342: proefwijziging met je echte winkel (eindtest C, E, H): voorraad +1, controleren, terugzetten. */
+/** B351: proefwijziging met je echte winkel (eindtest C, E, H): voorraad +1, controleren, terugzetten. */
 function ProofCard() {
   const { backend, navigate, onChange } = useApp();
   const [proof, setProof] = useState<Proof | null>(null);

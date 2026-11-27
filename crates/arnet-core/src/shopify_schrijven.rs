@@ -893,10 +893,10 @@ mod tests {
         assert!(propose_status(&conn, &p, &s, AGENT_ID, "HOES-1", false).unwrap_err().contains("al een concept"));
     }
 
-    /// B342: de proefwijziging met de echte uitvoercode tegen een nagebootste Shopify: +1 goedkeuren, uitvoeren en
+    /// B351: de proefwijziging met de echte uitvoercode tegen een nagebootste Shopify: +1 goedkeuren, uitvoeren en
     /// teruglezen (C, E, H), daarna terugzetten (T), ook al staat lokaal nog het oude aantal.
     #[test]
-    fn b342_proefwijziging_van_goedkeuren_tot_teruggezet() {
+    fn b351_proefwijziging_van_goedkeuren_tot_teruggezet() {
         let (_d, p, conn) = setup();
         let s = Settings { shopify_shop: "mijnwinkel".into(), ..Settings::default() };
         seed_variant(&conn);

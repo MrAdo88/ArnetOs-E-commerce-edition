@@ -489,7 +489,7 @@ export interface ShopRights {
   note: string;
 }
 
-/** Proefwijziging met de echte winkel (B342). state: "ja", "nee" of "nog niet". */
+/** Proefwijziging met de echte winkel (B351). state: "ja", "nee" of "nog niet". */
 export interface ProofStep {
   action_id: number;
   approval_id: number;

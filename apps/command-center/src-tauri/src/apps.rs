@@ -311,7 +311,7 @@ pub async fn woo_change(kind: String, item: String, value: String) -> Result<Pro
     .await
 }
 
-// --- Proefwijziging met de echte winkel (B342): +1, controleren, terugzetten ---
+// --- Proefwijziging met de echte winkel (B351): +1, controleren, terugzetten ---
 
 #[tauri::command]
 pub async fn proof_status() -> Result<arnet_core::proef::Proof, String> {

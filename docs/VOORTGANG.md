@@ -18,7 +18,7 @@ Legenda: ✅ klaar · 🔄 bezig · ⏳ nog niet gestart · ⛔ geblokkeerd
 
 
 
-## Proefwijziging met je echte winkel (B342) (27-11)
+## Proefwijziging met je echte winkel (B351) (27-11)
 
 ✅ Webshop → Proefwijziging met je echte winkel: kies een testproduct en klik "Proef starten (+1)", keur goed bij
 Goedkeuringen, en ARNET voert het uit in Shopify en leest terug of het klopt. Daarna "Terugzetten". Een checklist laat

@@ -3719,7 +3719,7 @@ describe("Command Center", () => {
     expect(bol.rights.map((r) => `${r.action}:${r.state}`)).toEqual(["lezen:onbekend", "prijs:onbekend", "voorraad:onbekend", "publiceren:nee"]);
   });
 
-  it("B342: proefwijziging: +1 klaarzetten, wacht op goedkeuring, demo noemt niets gecontroleerd", async () => {
+  it("B351: proefwijziging: +1 klaarzetten, wacht op goedkeuring, demo noemt niets gecontroleerd", async () => {
     const backend = createMockBackend("e-commerce");
     await backend.saveSettings({ ...(await backend.getSettings()), shopify_shop: "testwinkel" });
     await backend.shopifySyncNow();

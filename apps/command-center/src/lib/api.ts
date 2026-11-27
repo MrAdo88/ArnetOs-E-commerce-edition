@@ -823,7 +823,7 @@ export interface Backend {
   amazonSyncNow(): Promise<AmazonStatus>;
   amazonItems(): Promise<AmazonItem[]>;
   amazonChange(kind: "prijs" | "voorraad", sku: string, value: string): Promise<BusinessProposed>;
-  /** Proefwijziging met de echte winkel (B342): voorraad +1, controleren, terugzetten. */
+  /** Proefwijziging met de echte winkel (B351): voorraad +1, controleren, terugzetten. */
   proofStatus(): Promise<Proof>;
   proofStart(variant: string): Promise<BusinessProposed>;
   proofRevert(): Promise<BusinessProposed>;

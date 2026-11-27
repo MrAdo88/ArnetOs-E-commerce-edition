@@ -1,4 +1,4 @@
-//! Proefwijziging met de echte winkel (B342): eindtest C (wijzigen), E (uitvoeren) en H (controleren) uit het
+//! Proefwijziging met de echte winkel (B351): eindtest C (wijzigen), E (uitvoeren) en H (controleren) uit het
 //! plan Autonomous Business OS, in een paar klikken voor de gebruiker.
 //!
 //! 1. Starten: de voorraad van één gekozen Shopify-variant gaat **+1**. Dat is een gewone winkelactie
