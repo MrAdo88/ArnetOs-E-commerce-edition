@@ -91,6 +91,7 @@ import type {
   BrowserWorkspace,
   PageAnswer,
   AiConnectOverview,
+  DunkyToegevoegd,
   ArnetLlmModel,
   ArnetLlmCatalogEntry,
   AssistantAttachment,
@@ -421,6 +422,8 @@ export interface Backend {
   arnetLlmCatalogProgress(): Promise<ArnetLlmCatalogProgress>;
   arnetLlmCatalogCancel(): Promise<void>;
   ollamaPull(name: string): Promise<void>;
+  /** B346: Dunky-bestand kiezen, controleren en aan Ollama toevoegen; null = niets gekozen. */
+  dunkyToevoegen(alsKlein: boolean): Promise<DunkyToegevoegd | null>;
   ollamaPullProgress(): Promise<PullProgress[]>;
   ollamaDelete(name: string): Promise<void>;
   ollamaUnload(name: string): Promise<void>;
@@ -1194,6 +1197,7 @@ export const tauriBackend: Backend = {
   arnetLlmCatalogProgress: () => invoke("arnet_llm_catalog_progress"),
   arnetLlmCatalogCancel: () => invoke("arnet_llm_catalog_cancel"),
   ollamaPull: (name) => invoke("ollama_pull", { name }),
+  dunkyToevoegen: (alsKlein) => invoke("dunky_toevoegen", { alsKlein }),
   ollamaPullProgress: () => invoke("ollama_pull_progress"),
   ollamaDelete: (name) => invoke("ollama_delete", { name }),
   ollamaUnload: (name) => invoke("ollama_unload", { name }),

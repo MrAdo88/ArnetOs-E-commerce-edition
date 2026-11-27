@@ -1,0 +1,13 @@
+# Precies de versies waarmee Dunky v0.7 is samengevoegd en omgezet (B346). Met deze versies, de adapter in
+# modellen/dunky-v0.7-adapter, Qwen2.5-1.5B-Instruct revisie 989aa79 en llama.cpp a28feb4 komt er bit voor bit
+# hetzelfde bestand uit (controlegetal 44da71b1…; getest met een ander pad voor het basismodel). torch van
+# https://download.pytorch.org/whl/cpu.
+accelerate==1.16.0
+huggingface_hub==2.4.0
+numpy==2.5.5
+peft==0.22.0
+safetensors==0.8.0
+sentencepiece==0.2.3
+tokenizers==0.23.3
+torch==2.15.0+cpu
+transformers==5.24.1

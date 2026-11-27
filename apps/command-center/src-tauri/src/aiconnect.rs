@@ -2,7 +2,7 @@
 //! de kern (arnet-core/ollama_beheer.rs); downloaden loopt op de achtergrond met voortgang.
 
 use super::{blocking, paths};
-use arnet_core::ollama_beheer::{self as ob, Benchmark, Billing, Recommendation, Status};
+use arnet_core::ollama_beheer::{self as ob, Benchmark, Billing, EigenModel, Recommendation, Status};
 use arnet_core::studio_engine::{self, Hardware};
 use arnet_core::{db, store};
 use serde::Serialize;
@@ -32,6 +32,8 @@ pub struct AiConnectOverview {
     recommendations: Vec<Recommendation>,
     /// B253: wat je van de snelheid mag verwachten zonder videokaart (leeg = niets te melden).
     speed_note: Option<String>,
+    /// B346: ARNET's eigen model (proefversie), toe te voegen uit een bestand.
+    dunky: EigenModel,
 }
 
 #[tauri::command]
@@ -45,7 +47,7 @@ pub async fn aiconnect_overview() -> Result<AiConnectOverview, String> {
         let names: Vec<String> = ollama.models.iter().map(|m| m.name.clone()).collect();
         let recommendations = ob::recommend(&hardware, &names);
         let speed_note = ob::speed_note(&hardware);
-        Ok(AiConnectOverview { billing, ollama, hardware, recommendations, speed_note })
+        Ok(AiConnectOverview { billing, ollama, hardware, recommendations, speed_note, dunky: ob::DUNKY })
     })
     .await
 }
@@ -313,6 +315,22 @@ pub async fn arnet_llm_import(
     }).await
 }
 
+
+/// Dunky toevoegen (B346): de gebruiker kiest het gedownloade bestand; de kern (`ollama_beheer::dunky_toevoegen`)
+/// controleert het controlegetal, maakt het model in Ollama en zet het met `als_klein` in de rol "klein". Geen
+/// bestand gekozen = `None`, er verandert niets.
+#[tauri::command]
+pub async fn dunky_toevoegen(app: tauri::AppHandle, als_klein: bool) -> Result<Option<ob::DunkyToegevoegd>, String> {
+    use tauri_plugin_dialog::DialogExt;
+    let p = paths()?;
+    blocking(move || {
+        let Some(pad) = app.dialog().file().set_title("Kies het Dunky-bestand").add_filter("Dunky (GGUF)", &["gguf"]).blocking_pick_file().and_then(|f| f.into_path().ok()) else {
+            return Ok(None);
+        };
+        ob::dunky_toevoegen(&p, &pad, als_klein, &mut |_| {}).map(Some)
+    })
+    .await
+}
 
 /// Voortgang van de (ene) catalogusdownload van ARNET LLM; de interface vraagt dit elke seconde op.
 #[derive(Clone, Default, Serialize)]

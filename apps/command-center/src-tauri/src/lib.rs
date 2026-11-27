@@ -2991,6 +2991,7 @@ pub fn run() {
             aiconnect::arnet_llm_catalog_progress,
             aiconnect::arnet_llm_catalog_cancel,
             aiconnect::ollama_pull,
+            aiconnect::dunky_toevoegen,
             aiconnect::ollama_pull_progress,
             aiconnect::ollama_delete,
             aiconnect::ollama_unload,

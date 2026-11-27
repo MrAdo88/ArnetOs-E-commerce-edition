@@ -49,6 +49,7 @@ import {
   ruleError,
 } from "./rules";
 import STARTSET from "../../../../crates/arnet-core/data/regels-startset.json";
+import type { EigenModel } from "./types";
 import type {
   AssistantTurn,
   ComputerBackup,
@@ -1701,6 +1702,14 @@ export function createMockBackend(
     return { ...tab };
   };
   const ollamaPulls: { name: string; status: string; completed: number; total: number; done: boolean; error: string | null }[] = [];
+  /** B346: zelfde als `ollama_beheer::DUNKY` in de kern (een kerntest controleert naam, grootte, controlegetal en uitleg). */
+  const DUNKY: EigenModel = {
+    naam: "dunky:v0.7",
+    bestand: "dunky-v0.7-q8_0.gguf",
+    sha256: "44da71b17d8b6c74d518f2ce7811ef218572c8309190c24a75a5b1d6302084e0",
+    bytes: 1_646_572_736,
+    uitleg: "Dunky v0.7 (proefversie): ARNET's eigen bijgetrainde kleine model op basis van Qwen2.5-1.5B (Apache-2.0). In onze proefmeting kiest het gereedschap en volgt het regels veel beter dan het basismodel; productteksten zijn nog zwak, dus altijd nalezen.",
+  };
   // Zelfde lijst als ollama_beheer::CATALOG (B221); de laatste waarde: aanrader voor agents mogelijk.
   const OLLAMA_CATALOG: [string, string, number, number, boolean][] = [
     ["qwen2.5:3b", "Qwen · klein, goed in Nederlands en gestructureerde antwoorden", 1900, 3500, true],
@@ -2365,7 +2374,19 @@ export function createMockBackend(
         ollama: { running: true, version: "demo", models: ollamaModels.map((m) => ({ ...m })), loaded: [], message: `Voorbeeld (demo): zo ziet het eruit als Ollama draait met ${ollamaModels.length} model(len). In de demo is er geen echte AI.` },
         hardware,
         recommendations: recs,
+        dunky: DUNKY,
       };
+    },
+    async dunkyToevoegen(alsKlein) {
+      // Demo: er wordt geen bestand gekozen of gecontroleerd; zo ziet het eruit als het juiste bestand is gekozen.
+      if (!ollamaModels.some((m) => m.name === DUNKY.naam)) ollamaModels.push({ name: DUNKY.naam, size_mb: Math.round(DUNKY.bytes / 1024 / 1024), modified: now(), parameters: "1.5B", quantization: "Q8_0" });
+      append("Eigen AI-model toegevoegd", `${DUNKY.naam} uit ${DUNKY.bestand} (demo)`);
+      // Net als de kern: de rol pas na het toevoegen, alleen dat ene veld, met de gewone logregel.
+      if (alsKlein && settings.ai_rol_klein !== DUNKY.naam) {
+        append("Instelling gewijzigd", `Model voor rol klein: ${settings.ai_rol_klein || "(automatisch)"} → ${DUNKY.naam}`);
+        settings = { ...settings, ai_rol_klein: DUNKY.naam };
+      }
+      return { naam: DUNKY.naam, rol_klein: alsKlein, melding: null };
     },
     async ollamaPull(name) {
       if (!/^[A-Za-z0-9._:/-]{1,100}$/.test(name.trim()) || name.includes("..")) throw "Geef een modelnaam zoals qwen2.5:7b (zie ollama.com/library)";
