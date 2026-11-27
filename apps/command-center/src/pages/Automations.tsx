@@ -4,7 +4,7 @@ import { useApp } from "../App";
 import { errorText } from "../lib/api";
 import { formatCents, formatDateTime } from "../lib/format";
 import { usePolled } from "../lib/hooks";
-import type { Automation, AutomationRun, CatchUp, EventKind, NewAutomation, RunState, ScheduleKind } from "../lib/types";
+import type { Automation, AutomationRun, CatchUp, EventKind, EventMailConcept, EventMailWork, NewAutomation, RunState, ScheduleKind } from "../lib/types";
 
 // Planner (B89): terugkerende en geplande taken. Elke uitvoering is een gewone werkstroom met
 // dezelfde rechten, goedkeuringen en budgetten; een planning geeft nooit extra rechten.
@@ -80,6 +80,115 @@ function Runs({ id }: { id: number }) {
  * B348: vanzelf na een gebeurtenis (factuur betaald, offerte geaccepteerd, nieuwe klant). Standaard uit; er wordt alleen een
  * conceptopdracht voor één specialist klaargezet. Versturen gaat altijd via Goedkeuringen.
  */
+const MAIL_APP: Record<string, string> = { google: "Gmail", microsoft: "Outlook" };
+
+/** B355: de mailtekst van afgerond gebeurteniswerk als goedkeuringskaart klaarzetten. Er wordt niets verstuurd. */
+function EventMail() {
+  const { backend } = useApp();
+  const list = usePolled(useCallback(() => backend.eventMailWork(), [backend]), 10000);
+  const [form, setForm] = useState<(EventMailConcept & { app: string }) | null>(null);
+  const [note, setNote] = useState<{ ok: boolean; text: string } | null>(null);
+  const [busy, setBusy] = useState(false);
+  if (!list.data || list.data.length === 0) return null;
+  const open = async (w: EventMailWork) => {
+    setNote(null);
+    setForm(null);
+    try {
+      const c = await backend.eventMailConcept(w.work_id);
+      setForm({ ...c, app: c.apps[0] ?? "" });
+    } catch (e) {
+      setNote({ ok: false, text: errorText(e) });
+    }
+  };
+  const send = async () => {
+    if (!form) return;
+    setBusy(true);
+    setNote(null);
+    try {
+      await backend.eventMailPropose(form.work_id, form.app, form.to, form.subject, form.body);
+      setForm(null);
+      setNote({ ok: true, text: "Staat bij Goedkeuringen; er is nog niets verstuurd." });
+      list.reload();
+    } catch (e) {
+      setNote({ ok: false, text: errorText(e) });
+    } finally {
+      setBusy(false);
+    }
+  };
+  const stand = (w: EventMailWork) =>
+    w.state === "COMPLETED" ? "klaar" : w.state === "FAILED" ? "mislukt" : w.state === "CANCELLED" ? "geannuleerd" : "nog bezig";
+  return (
+    <div className="stack" role="group" aria-label="Werk uit een gebeurtenis">
+      <h3>Werk uit een gebeurtenis</h3>
+      <p className="muted small">
+        Is de tekst klaar, dan zet je hem met één knop als mail klaar via Gmail of Outlook. Die mail staat daarna bij Goedkeuringen en gaat pas
+        weg als jij hem goedkeurt.
+      </p>
+      <ul className="cm-list">
+        {list.data.map((w) => (
+          <li key={w.run_id} className="row" aria-label={`Werk ${w.name}`}>
+            <strong>{w.name}</strong>
+            <span className="muted small">
+              werk #{w.work_id}: {stand(w)}
+            </span>
+            {w.mail_action_id != null ? (
+              <span className="sw-st ok">mail staat bij Goedkeuringen</span>
+            ) : (
+              w.state === "COMPLETED" && (
+                <button className="btn" disabled={busy} onClick={() => void open(w)}>
+                  Als mail klaarzetten
+                </button>
+              )
+            )}
+          </li>
+        ))}
+      </ul>
+      {form && (
+        <div className="card stack" role="form" aria-label="Mail klaarzetten">
+          {form.apps.length > 1 && (
+            <label className="field">
+              <span>Versturen met</span>
+              <select aria-label="Versturen met" value={form.app} onChange={(e) => setForm({ ...form, app: e.target.value })}>
+                {form.apps.map((a) => (
+                  <option key={a} value={a}>
+                    {MAIL_APP[a] ?? a}
+                  </option>
+                ))}
+              </select>
+            </label>
+          )}
+          <label className="field">
+            <span>Aan</span>
+            <input aria-label="Ontvanger" type="email" value={form.to} onChange={(e) => setForm({ ...form, to: e.target.value })} />
+          </label>
+          <label className="field">
+            <span>Onderwerp</span>
+            <input aria-label="Onderwerp" maxLength={200} value={form.subject} onChange={(e) => setForm({ ...form, subject: e.target.value })} />
+          </label>
+          <label className="field">
+            <span>Tekst</span>
+            <textarea aria-label="Tekst van de mail" rows={8} value={form.body} onChange={(e) => setForm({ ...form, body: e.target.value })} />
+          </label>
+          <p className="muted small">Lees de tekst na en pas hem aan waar nodig. Woorden tussen [haken] vul je eerst zelf in.</p>
+          <div className="row">
+            <button className="btn primary" disabled={busy || !form.to.trim() || !form.subject.trim() || !form.body.trim()} onClick={() => void send()}>
+              Klaarzetten voor goedkeuring
+            </button>
+            <button className="btn ghost" disabled={busy} onClick={() => setForm(null)}>
+              Annuleren
+            </button>
+          </div>
+        </div>
+      )}
+      {note && (
+        <p className={note.ok ? "ok-text" : "error-text"} role={note.ok ? "status" : "alert"}>
+          {note.text}
+        </p>
+      )}
+    </div>
+  );
+}
+
 export function BusinessEvents() {
   const { backend } = useApp();
   const agents = usePolled(useCallback(() => backend.listAgents(), [backend]));
@@ -114,9 +223,10 @@ export function BusinessEvents() {
     <section className="card stack" role="region" aria-label="Vanzelf na een gebeurtenis">
       <h2 className="section-title">Vanzelf na een gebeurtenis</h2>
       <p className="muted">
-        Kies waarbij ARNET zelf een specialist aan het werk zet. De specialist schrijft alleen een concepttekst (bijvoorbeeld een bedankmail), die je
-        bij Taken leest en zelf verstuurt; ARNET verstuurt niets. Alleen wat gebeurt nadat je iets aanzet telt, per factuur, offerte of klant één
-        keer. Werkt alleen zolang ARNET of de achtergronddienst draait; de noodstop geldt altijd.
+        Kies waarbij ARNET zelf een specialist aan het werk zet. De specialist schrijft alleen een mailtekst (bijvoorbeeld een bedankmail), die je
+        hier leest. Met "Als mail klaarzetten" komt die als mail bij Goedkeuringen; ARNET verstuurt niets zonder jouw goedkeuring. Alleen wat
+        gebeurt nadat je iets aanzet telt, per factuur, offerte of klant één keer. Werkt alleen zolang ARNET of de achtergronddienst draait; de
+        noodstop geldt altijd.
       </p>
       <ul className="cm-list">
         {kinds.map((k) => (
@@ -158,6 +268,7 @@ export function BusinessEvents() {
           {note.text}
         </p>
       )}
+      <EventMail />
     </section>
   );
 }

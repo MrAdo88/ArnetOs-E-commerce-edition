@@ -308,6 +308,8 @@ import type {
   Proof,
   EventRun,
   EventKind,
+  EventMailWork,
+  EventMailConcept,
   StockSyncConfig,
   StockDeductConfig,
   RestockSuggestion,
@@ -834,6 +836,10 @@ export interface Backend {
   eventRuns(): Promise<EventRun[]>;
   eventKinds(): Promise<EventKind[]>;
   eventKindSet(kind: string, enabled: boolean, maxPerDay: number): Promise<EventKind>;
+  /** B355: afgerond gebeurteniswerk als mail klaarzetten (kaart bij Goedkeuringen; er wordt niets verstuurd). */
+  eventMailWork(): Promise<EventMailWork[]>;
+  eventMailConcept(workId: number): Promise<EventMailConcept>;
+  eventMailPropose(workId: number, app: string, to: string, subject: string, body: string): Promise<AppAction>;
   /** Bedrijfscontext per winkel (B322): vers uitgerekend, schrijft niets. */
   shopContext(): Promise<ShopContext>;
   /** Rechten per winkel (B321). */
@@ -1529,6 +1535,9 @@ export const tauriBackend: Backend = {
   eventKinds: () => invoke("event_kinds"),
   eventKindSet: (kind, enabled, maxPerDay) => invoke("event_kind_set", { kind, enabled, maxPerDay }),
   eventRuns: () => invoke("event_runs"),
+  eventMailWork: () => invoke("event_mail_work"),
+  eventMailConcept: (workId) => invoke("event_mail_concept", { workId }),
+  eventMailPropose: (workId, app, to, subject, body) => invoke("event_mail_propose", { workId, app, to, subject, body }),
   shopRights: () => invoke("shop_rights"),
   shopRightsCheck: () => invoke("shop_rights_check"),
   restockSuggestions: () => invoke("restock_suggestions"),
