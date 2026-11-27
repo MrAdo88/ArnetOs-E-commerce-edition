@@ -1,8 +1,9 @@
-import { useCallback, useState } from "react";
+import { useCallback, useId, useState } from "react";
 import { FileText, Plus, Send, ShieldCheck, Trash2, X } from "lucide-react";
 import { useApp } from "../App";
 import { errorText, invoiceTotals } from "../lib/api";
-import { formatCents, parseEuroInput, pdfMessage } from "../lib/format";
+import { formatCents, parseEuroInput, pdfMessage, plainMissing } from "../lib/format";
+import { Uitleg } from "../components/Uitleg";
 import { usePolled } from "../lib/hooks";
 import type { Invoice, InvoiceLine } from "../lib/types";
 
@@ -29,6 +30,8 @@ function NewInvoiceForm({ onCreated }: { onCreated: () => void }) {
   const [email, setEmail] = useState("");
   const [address, setAddress] = useState("");
   const [vatId, setVatId] = useState("");
+  // Het label hoort bij het invoerveld; de "?"-knop staat ernaast, niet in het label (B343).
+  const vatField = useId();
   const relations = usePolled(useCallback(() => backend.relationsList(false), [backend]), 60000);
   const customers = relations.data?.filter((r) => r.kind !== "leverancier") ?? [];
   // Klant uit Relaties gekozen → e-mail en adres invullen (alleen lege velden)
@@ -104,10 +107,13 @@ function NewInvoiceForm({ onCreated }: { onCreated: () => void }) {
           <span>Adres klant (optioneel)</span>
           <textarea rows={2} value={address} onChange={(e) => setAddress(e.target.value)} />
         </label>
-        <label className="field">
-          <span>Btw-nummer klant (verplicht bij verlegde btw)</span>
-          <input placeholder="bijv. DE123456789" value={vatId} onChange={(e) => setVatId(e.target.value)} />
-        </label>
+        <div className="field">
+          <span className="field-head">
+            <label htmlFor={vatField}>Btw-nummer klant (verplicht bij verlegde btw)</label>
+            <Uitleg term="verlegde btw">Verkoop je aan een bedrijf in een ander EU-land, dan rekent de klant zelf de btw af. Op jouw factuur staat dan 0% btw en het btw-nummer van de klant.</Uitleg>
+          </span>
+          <input id={vatField} placeholder="bijv. DE123456789" value={vatId} onChange={(e) => setVatId(e.target.value)} />
+        </div>
       </div>
 
       <table className="log-table compact line-table">
@@ -226,7 +232,7 @@ export function Invoices() {
       {missing.data && missing.data.length > 0 && (
         <div className="card warning" role="note">
           <span>
-            Om te kunnen versturen ontbreekt nog: {missing.data.join(", ")}.{" "}
+            Om te kunnen versturen ontbreekt nog: {missing.data.map(plainMissing).join(", ")}.{" "}
             <button className="link" onClick={() => navigate("settings", "facturen")}>
               Vul dit in bij Instellingen
             </button>

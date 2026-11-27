@@ -448,7 +448,7 @@ function Auditfile() {
   };
   return (
     <section className="card">
-      <h3>Auditfile voor je accountant</h3>
+      <h3>Bestand voor je accountant (auditfile)</h3>
       <p className="muted">
         Een auditfile (XAF 3.2) is de standaard waarmee je accountant of de Belastingdienst je hele administratie van een jaar in één
         bestand inleest: relaties, rekeningschema, beginbalans en alle boekingen per dagboek. Je bestand blijft op je eigen pc; jij
