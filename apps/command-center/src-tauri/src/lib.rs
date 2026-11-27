@@ -3249,6 +3249,7 @@ pub fn run() {
             // Blijvende spraakherkenning (B177) netjes stoppen; geen los proces achterlaten.
             if let tauri::RunEvent::Exit = event {
                 arnet_core::spraak_server::stop();
+                arnet_core::spraak_parakeet::HELPER.stop();
                 arnet_core::spraak::piper_worker::stop();
             }
         });

@@ -140,6 +140,7 @@ pub mod spraak;
 pub mod stembibliotheek;
 pub mod spraak_server;
 pub mod spraak_sherpa;
+pub mod spraak_parakeet;
 pub mod spraakwoorden;
 pub mod elevenlabs;
 pub mod subtitles;
