@@ -318,18 +318,38 @@ pub struct LaatsteKeuze {
     pub time: String,
 }
 
-static LAATSTE: LazyLock<std::sync::Mutex<std::collections::BTreeMap<String, LaatsteKeuze>>> = LazyLock::new(Default::default);
+type Keuzes = std::collections::BTreeMap<String, LaatsteKeuze>;
+
+#[cfg(not(test))]
+static LAATSTE: LazyLock<std::sync::Mutex<Keuzes>> = LazyLock::new(Default::default);
+
+#[cfg(not(test))]
+fn met_keuzes<R>(f: impl FnOnce(&mut Keuzes) -> R) -> Option<R> {
+    LAATSTE.lock().ok().map(|mut m| f(&mut m))
+}
+
+// In tests: per test (thread) een eigen lijst. Met één gedeelde lijst overschreven tests die tegelijk dezelfde
+// agent gebruiken elkaars keuze, en faalde soms een test die niets fout deed.
+#[cfg(test)]
+thread_local! {
+    static LAATSTE: std::cell::RefCell<Keuzes> = const { std::cell::RefCell::new(Keuzes::new()) };
+}
+
+#[cfg(test)]
+fn met_keuzes<R>(f: impl FnOnce(&mut Keuzes) -> R) -> Option<R> {
+    Some(LAATSTE.with(|m| f(&mut m.borrow_mut())))
+}
 
 /// Onthoud welke keuze "auto" voor deze agent maakte (voor ARIA: "welk model gebruik je?").
 pub fn onthoud(agent: &str, keuze: &Keuze) {
-    if let Ok(mut m) = LAATSTE.lock() {
-        m.insert(agent.to_string(), LaatsteKeuze { agent: agent.to_string(), model: keuze.model.clone(), reden: keuze.reden.clone(), time: crate::store::now() });
-    }
+    met_keuzes(|m| {
+        m.insert(agent.to_string(), LaatsteKeuze { agent: agent.to_string(), model: keuze.model.clone(), reden: keuze.reden.clone(), time: crate::store::now() })
+    });
 }
 
 /// De laatste keuzes van "auto", per agent.
 pub fn laatste() -> Vec<LaatsteKeuze> {
-    LAATSTE.lock().map(|m| m.values().cloned().collect()).unwrap_or_default()
+    met_keuzes(|m| m.values().cloned().collect()).unwrap_or_default()
 }
 
 #[cfg(test)]
@@ -373,6 +393,18 @@ mod tests {
         let l = laatste().into_iter().find(|x| x.agent == "test-agent-modelkeuze").unwrap();
         assert_eq!(l.model, "llama3.2:1b");
         assert!(l.reden.contains("kleinste"));
+    }
+
+    /// Een andere test die tegelijk dezelfde agent gebruikt, overschrijft de laatste keuze van deze test niet
+    /// meer (die botsing liet soms een goede test falen in de volledige ronde).
+    #[test]
+    fn laatste_keuze_botst_niet_met_een_andere_test() {
+        let models = vec![k("qwen2.5:7b", 7.6), k("llama3.2:1b", 1.2)];
+        onthoud("klantenservice", &kies("Hoi!", &models, &[]).unwrap());
+        let ander = kies("Leg stap voor stap uit waarom de omzet daalt en bereken de marge per product.", &models, &[]).unwrap();
+        assert_ne!(ander.model, "llama3.2:1b");
+        std::thread::spawn(move || onthoud("klantenservice", &ander)).join().unwrap();
+        assert_eq!(laatste().into_iter().find(|l| l.agent == "klantenservice").unwrap().model, "llama3.2:1b");
     }
 
     #[test]

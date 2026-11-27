@@ -184,6 +184,7 @@ import type {
   AmazonItem,
   ShopRights,
   ShopContext,
+  EventConfig,
   ShopContextShop,
   StockSyncConfig,
   RestockSuggestion,
@@ -1787,6 +1788,8 @@ export function createMockBackend(
     }
     return { master, diffs, in_sync, skipped };
   };
+  // Gebeurtenis (B331): standaard uit. De demo heeft geen agent-runtime, dus start hier nooit vanzelf iets.
+  let eventCfg: EventConfig = { enabled: false, max_per_day: 3, updated_at: null };
   // Rechten per winkel (B321): moment van de laatste demo-controle.
   let shopRightsChecked: string | null = null;
   // Amazon (B312): demo-listings na "Nu ophalen"; er gaat niets naar Amazon.
@@ -2349,7 +2352,7 @@ export function createMockBackend(
             : "De standaard-AI is een betaalde aanbieder: elk gebruik kost geld bij die aanbieder. Stel per agent een budget in.";
       return {
         billing: { mode, default_provider: settings.ai_provider, paid: allPaid, explanation },
-        ollama: { running: true, version: "demo", models: ollamaModels.map((m) => ({ ...m })), loaded: [], message: `Ollama draait met ${ollamaModels.length} model(len) (demo)` },
+        ollama: { running: true, version: "demo", models: ollamaModels.map((m) => ({ ...m })), loaded: [], message: `Voorbeeld (demo): zo ziet het eruit als Ollama draait met ${ollamaModels.length} model(len). In de demo is er geen echte AI.` },
         hardware,
         recommendations: recs,
       };
@@ -5201,6 +5204,21 @@ export function createMockBackend(
       stockSync.last_run = now();
       stockSync.last_note = `${p.diffs.length} verschil(len): ${out.routine} als routine, ${out.waiting} wacht op jou, ${out.skipped.length} overgeslagen`;
       return out;
+    },
+    async eventConfig() {
+      return { ...eventCfg };
+    },
+    async eventConfigSet(enabled, maxPerDay) {
+      // Zelfde als gebeurtenissen::set_config: uitzetten lukt altijd (ongeldig aantal → het bewaarde aantal).
+      const valid = Number.isInteger(maxPerDay) && maxPerDay >= 1 && maxPerDay <= 10;
+      if (!valid && enabled) throw "Hooguit 1 tot 10 keer per dag";
+      maxPerDay = valid ? maxPerDay : eventCfg.max_per_day;
+      eventCfg = { enabled, max_per_day: maxPerDay, updated_at: now() };
+      append(enabled ? "Gebeurtenis aangezet" : "Gebeurtenis uitgezet", `Bij lage voorraad het team inzetten (hooguit ${maxPerDay} per dag)`, "Gebruiker");
+      return { ...eventCfg };
+    },
+    async eventRuns() {
+      return [];
     },
     async shopContext() {
       // Zelfde regels als bedrijfscontext.rs: vers uitgerekend, geen gegevens = null (nooit 0), doelen alleen

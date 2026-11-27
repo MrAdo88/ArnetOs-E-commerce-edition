@@ -18,6 +18,32 @@ Legenda: ✅ klaar · 🔄 bezig · ⏳ nog niet gestart · ⛔ geblokkeerd
 
 
 
+## Vanzelf bij lage voorraad (B331) (26-11)
+
+✅ Webshop → Vanzelf bij lage voorraad: als jij dit aanzet, start ARNET na nieuwe Shopify-gegevens zelf de werkstroom
+"Winkeltaak met het team" voor een product dat bijna op raakt. Per product hooguit één keer per week, met een daglimiet
+die jij kiest. Je krijgt een aanvulvoorstel (bijbestellen doe je zelf); het team verhoogt de voorraad niet zonder echte
+nieuwe voorraad. Een andere winkelwijziging wacht op jouw goedkeuring (of gaat als routine als je dat aanzette). Werkt
+alleen zolang ARNET of de achtergronddienst draait. Getest met tests en in de demo (de demo start zelf
+niets); nog niet met een echt taalmodel of je echte winkel.
+
+## Eenvoud en stabiliteit, fase 1 en 2 (B330) (26-11)
+
+- Fase 1: gebruikerstest van alle 40 pagina's en 10 taken, rapport met verbeteringen (`docs/GEBRUIKERSTEST.md`) en functielijst
+  (`docs/FUNCTIELIJST.md`): alles wat de app nu kan, als controlelijst voor de nieuwe indeling.
+- Fase 2: niets meer onder de onderbalk of buiten beeld (tekstgrootte schaalt de vensterhoogte mee), melding bij een lege factuur
+  weer zichtbaar, AI-status in gewone en gelijke woorden, noodstop-venster en tabellen binnen het kader.
+- Getest met schermtests (633) en in de browser-demo op twee schermgroottes; niet in de echte app op Windows/Mac.
+- Volgende: fase 3, alles onder één dak (wacht op akkoord).
+
+## Winkeltaak met het team (B328) (26-11)
+
+✅ Nieuwe werkstroom "Winkeltaak met het team" (Task Commander → werkstromen): je typt één winkeltaak, bijvoorbeeld
+"zorg dat de bamboe hoes niet uitverkocht raakt". Growth analyseert met de echte cijfers, Finance toetst aan je doelen,
+de Shopify-agent zet één wijziging klaar die op jouw goedkeuring wacht, en de directeur vat samen. Ze delen hun
+bevindingen via het teambord. Getest met tests (vastgelegde AI-antwoorden) en in de demo; nog niet met een echt
+taalmodel of je echte winkel. Voor de directeur moet autonomie 4 aan staan om werk door te geven.
+
 ## Bedrijfscontext per winkel (B322) (26-11)
 
 ✅ Webshop → Bedrijfscontext per winkel: per gekoppelde winkel de verkoop van de laatste 30 dagen, best verkocht,
@@ -31,6 +57,19 @@ de kern en met de demo-versie; nog niet met je echte winkels.
 zegt per handeling (lezen, prijs, voorraad, publiceren) ja of nee, met wat er ontbreekt. Bij bol.com, WooCommerce en
 Amazon staat "onbekend" (die geven geen lijst). ARIA en de agents kunnen dit ook opvragen. Getest tegen een
 nagebootste Shopify; nog niet met je echte winkel.
+
+## ARIA: uitkomsten van opdrachten gemarkeerd naar de AI (B329) (26-11)
+
+- Zoektreffers, paginatekst en het weer gaan naar de AI als informatie van buiten (met een vaste kop), niet meer
+  alsof ARIA het zelf zei. Veiliger tegen websites die de AI proberen te sturen.
+- Getest in de kern en in een proef met het echte GPT-4.1 (verstopte opdracht in een zoektreffer niet opgevolgd).
+  Niet getest in de app en niet met Claude zelf.
+
+## ARIA: "ja" op het teamaanbod na een opdracht tussendoor; test die soms faalde (B327) (26-11)
+
+- Biedt ARIA aan om het team in te zetten en vraag je tussendoor eerst het weer op, dan telt "ja" daarna nog
+  steeds. Een test die af en toe faalde door botsende tests, faalt niet meer. Databaseversie 79 (kolom `soort`).
+- Getest in de kern. Niet getest in de app. Volgende stap (punt 1: uitkomsten apart aan de AI) wacht op akkoord.
 
 ## ARIA: vervolgzinnen als "zoek dat op internet" gaan naar de AI, fase 3 (B320) (26-11)
 
