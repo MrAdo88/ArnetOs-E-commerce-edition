@@ -48,7 +48,7 @@ in een gekoppelde winkel. Dat gebeurt altijd met jouw goedkeuring, of als routin
 |---|---|
 | A Koppelen | ✅ Shopify (al eerder met de echte testwinkel `arnet-test`) |
 | B Lezen | ✅ Shopify (echt) |
-| C Wijzigen | 🔄 Code klaar; echt bewijs wacht op jouw akkoord voor één testwijziging en het Shopify-recht `write_inventory`/`write_products` |
+| C Wijzigen | 🔄 Code klaar; akkoord voor één testwijziging gegeven. Webshop → Proefwijziging (B351) doet C, E en H in een paar klikken; wacht op jouw proef in de app en het Shopify-recht `write_inventory` |
 | D Aanmaken | 🔄 Product als concept (B202): code klaar, nog niet tegen de echte winkel |
 | E Uitvoeren | 🔄 Zoals C |
 | F Samenwerken | 🔄 Code (B328): werkstroom "Winkeltaak met het team" (Growth → Finance → Shopify-agent → directeur, via het teambord). Getest met vastgelegde AI-antwoorden; echt bewijs wacht op een ronde met een echt taalmodel en je winkel. |

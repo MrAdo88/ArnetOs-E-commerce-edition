@@ -236,7 +236,7 @@ function GroupMenu({ title, items, at, onClose }: { title: string; items: Page[]
 export function Sidebar({ editionPages }: { editionPages: Page[] }) {
   const { page, pages, navigate, pendingApprovals, weergave, setWeergave, backend, simple, setSimple } = useApp();
   const current = groupOf(page);
-  // Een tabblad van een samengevoegd scherm (B351) licht op als de menuregel van dat scherm.
+  // Een tabblad van een samengevoegd scherm (B352) licht op als de menuregel van dat scherm.
   const menuPage = menuPageOf(page);
   const collapsed = weergave.sidebar_collapsed;
   const [wsOpen, setWsOpen] = useState(true);

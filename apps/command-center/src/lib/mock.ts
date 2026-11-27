@@ -187,6 +187,8 @@ import type {
   ShopRights,
   ShopContext,
   EventConfig,
+  Proof,
+  ProofStep as ProofStepT,
   EventKind,
   ShopContextShop,
   StockSyncConfig,
@@ -5263,6 +5265,62 @@ export function createMockBackend(
       stockSync.last_run = now();
       stockSync.last_note = `${p.diffs.length} verschil(len): ${out.routine} als routine, ${out.waiting} wacht op jou, ${out.skipped.length} overgeslagen`;
       return out;
+    },
+    async proofStatus() {
+      // Zelfde regels als proef::status. De demo voert niets uit in Shopify, dus E en H blijven "nog niet".
+      const last = (prefix: string) => {
+        const o = businessOps.find((x) => x.op_key.startsWith(prefix));
+        if (!o) return null;
+        const a = appActions.find((x) => x.id === o.action_id)!;
+        const g = approvals.find((x) => x.id === a.approval_id);
+        return { key: o.op_key, step: { action_id: a.id, approval_id: a.approval_id, title: a.title, status: a.status, result: a.result, error: a.error, created_at: o.created_at, routine: o.routine, approval: g?.status ?? "" } };
+      };
+      const u = last("proef:op:");
+      const b = u ? last(u.key.replace("proef:op:", "proef:terug:")) : null;
+      // De demo voert niets echt uit: een "demo:"-uitkomst telt als nog niet uitgevoerd (in de kern bestaat die niet).
+      const real = (s: ProofStepT | null) => (s && s.status === "gedaan" && s.result?.startsWith("demo:") ? { ...s, status: "goedgekeurd (demo)", result: null } : s);
+      const up = real(u?.step ?? null);
+      const back = real(b?.step ?? null);
+      // Een demo-uitkomst ("demo: niets naar Shopify gestuurd") is nooit een gecontroleerde wijziging.
+      const done = (s: typeof up) => !!s && s.status === "gedaan" && !!s.result?.includes("gecontroleerd");
+      const failed = (s: typeof up) => !!s && (["mislukt", "onzeker", "afgewezen"].includes(s.status) || (s.status === "gedaan" && !done(s)));
+      const st = (ok: boolean, bad: boolean) => (ok ? "ja" : bad ? "nee" : "nog niet") as "ja" | "nee" | "nog niet";
+      const approved = !!up && ["goedgekeurd", "automatisch"].includes(up.approval);
+      const rejected = !!up && (up.approval === "afgewezen" || up.status === "afgewezen");
+      const finished = (s: typeof up) => !s || (s.status !== "wacht_op_goedkeuring" && s.status !== "bezig");
+      const canRevert = done(up) && (!back || ["mislukt", "afgewezen"].includes(back.status));
+      const canStart = finished(up) && finished(back) && (!up || done(back) || !done(up));
+      const lines = ([["Wijziging", up], ["Terugzetten", back]] as const)
+        .filter(([, s]) => s)
+        .map(([l, s]) => `${l} (${s!.created_at} UTC, actie #${s!.action_id}, ${s!.routine ? "routine" : "met goedkeuring"}): ${s!.title} — ${s!.result ?? s!.error ?? s!.status.replace(/_/g, " ")}`);
+      const out: Proof = {
+        up,
+        back,
+        checks: [
+          { code: "C", label: "Wijziging klaargezet en goedgekeurd", state: st(approved, rejected) },
+          { code: "E", label: "Uitgevoerd in Shopify", state: st(up?.status === "gedaan", !!up && ["mislukt", "afgewezen"].includes(up.status)) },
+          { code: "H", label: "Teruggelezen: het nieuwe aantal staat echt in Shopify", state: st(done(up), failed(up)) },
+          { code: "T", label: "Teruggezet naar het oude aantal (en gecontroleerd)", state: st(done(back), failed(back)) },
+        ],
+        can_start: canStart,
+        can_revert: canRevert,
+        evidence: lines.join("\n"),
+      };
+      return out;
+    },
+    async proofStart(variant) {
+      if (!settings.shopify_shop.trim()) throw "Koppel eerst je Shopify-winkel bij Instellingen → Webshop";
+      if (!(await api.proofStatus()).can_start) throw "Er loopt al een proef: rond die eerst af (goedkeuren of afwijzen, daarna terugzetten)";
+      const v = findVariant(variant);
+      if (v.inventory === null) throw `Huidige voorraad van ${v.product_title} onbekend; haal eerst de winkelgegevens op`;
+      const old = v.inventory;
+      const n = businessOps.filter((o) => o.op_key.startsWith("proef:op:")).length + 1;
+      const title = `Proefwijziging: voorraad ${v.product_title} ${old} → ${old + 1}`;
+      return bizPropose("shopify.voorraad", "voorraad", title, `Proef met je echte winkel (in Shopify, beschikbare voorraad). ${title}`, { inventory_item_id: v.inventory_item_id, old, new: old + 1 }, { kind: "voorraad", old, next: old + 1 }, `proef:op:${v.inventory_item_id}:${old}:${old + 1}:${n}`);
+    },
+    async proofRevert() {
+      if (!settings.shopify_shop.trim()) throw "Koppel eerst je Shopify-winkel bij Instellingen → Webshop";
+      throw "Er is geen uitgevoerde en gecontroleerde proef om terug te zetten";
     },
     async eventConfig() {
       return { ...eventCfg };

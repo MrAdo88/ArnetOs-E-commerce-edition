@@ -187,7 +187,7 @@ export function allowedPages(editionPages: string[] | null): Page[] {
 }
 
 /**
- * Samengevoegde schermen (B351): één pagina met tabbladen in plaats van losse, overlappende pagina's. De oude pagina's
+ * Samengevoegde schermen (B352): één pagina met tabbladen in plaats van losse, overlappende pagina's. De oude pagina's
  * blijven bestaan (zoeken, vastzetten, links); ze openen als tabblad. De eerste is waar het menu naartoe gaat.
  */
 export interface Merged {

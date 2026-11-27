@@ -8,7 +8,7 @@ import { bandLevels, closeAudio, encodeWav16k, smooth, fromBase64, toBase64 } fr
 import { resetTracked, trackDownload } from "./lib/downloads";
 import { INTEGRATIONS } from "./lib/integraties";
 import { GROUPS, groupOf, MERGED, mergedOf, PAGES, type Page } from "./lib/navigatie";
-// Pagina's die een tabblad zijn van een samengevoegd scherm (B351): bereikbaar via dat scherm, niet als eigen menuregel.
+// Pagina's die een tabblad zijn van een samengevoegd scherm (B352): bereikbaar via dat scherm, niet als eigen menuregel.
 const TAB_PAGES = new Set(MERGED.flatMap((m) => m.tabs.slice(1).map((x) => PAGES[x.page].label)));
 import { AGENT_AVATARS, avatarMotion } from "./lib/avatars";
 import { agentState, DONE_WINDOW_MS } from "./components/AgentAvatar";
@@ -47,7 +47,7 @@ const nav = (name: string) => {
   const menu = mainMenu();
   const page = (Object.keys(PAGES) as Page[]).find((p) => PAGES[p].label === label);
   if (page === "settings") return fireEvent.click(within(document.querySelector(".topbar") as HTMLElement).getByRole("button", { name: "Instellingen" }));
-  // Samengevoegd scherm (B351): eerst naar de menuregel, dan het tabblad kiezen.
+  // Samengevoegd scherm (B352): eerst naar de menuregel, dan het tabblad kiezen.
   const set = page ? mergedOf(page) : undefined;
   if (page && set && set.tabs[0].page !== page) {
     nav(PAGES[set.tabs[0].page].label);
@@ -3729,6 +3729,29 @@ describe("Command Center", () => {
     expect(bol.rights.map((r) => `${r.action}:${r.state}`)).toEqual(["lezen:onbekend", "prijs:onbekend", "voorraad:onbekend", "publiceren:nee"]);
   });
 
+  it("B351: proefwijziging: +1 klaarzetten, wacht op goedkeuring, demo noemt niets gecontroleerd", async () => {
+    const backend = createMockBackend("e-commerce");
+    await backend.saveSettings({ ...(await backend.getSettings()), shopify_shop: "testwinkel" });
+    await backend.shopifySyncNow();
+    render(<App backend={backend} />);
+    await screen.findByText("Systeemstatus");
+    nav("Webshop");
+    const box = within(await screen.findByRole("region", { name: "Proefwijziging" }));
+    expect((await box.findAllByText("C: nog niet")).length).toBe(1);
+    await waitFor(() => expect((box.getByRole("button", { name: "Proef starten (+1)" }) as HTMLButtonElement).disabled).toBe(false));
+    expect((box.getByRole("button", { name: "Terugzetten" }) as HTMLButtonElement).disabled).toBe(true);
+    fireEvent.click(box.getByRole("button", { name: "Proef starten (+1)" }));
+    expect(await box.findByText(/Keur het goed bij Goedkeuringen/)).toBeTruthy();
+    const wait = (await backend.listApprovals("wacht", 100)).find((a) => a.title.startsWith("Proefwijziging: voorraad"))!;
+    expect(wait.title).toMatch(/ → /);
+    await expect(backend.proofStart("x")).rejects.toMatch(/loopt al een proef/);
+    await backend.decideApproval(wait.id, true);
+    const p = await backend.proofStatus();
+    expect(p.checks.map((c) => c.state)).toEqual(["ja", "nog niet", "nog niet", "nog niet"]);
+    expect(p.can_revert).toBe(false);
+    await expect(backend.proofRevert()).rejects.toMatch(/geen uitgevoerde/);
+  });
+
   it("B331: vanzelf bij lage voorraad: standaard uit, aanzetten met daglimiet", async () => {
     const backend = createMockBackend("e-commerce");
     await backend.saveSettings({ ...(await backend.getSettings()), shopify_shop: "testwinkel" });
@@ -5234,7 +5257,7 @@ describe("Onder één dak (B332)", () => {
     const all = within(await screen.findByRole("dialog", { name: "Alles onder Geld" }));
     fireEvent.click(all.getAllByRole("button", { name: /^Boekhouding/ })[0]);
     expect(await screen.findByRole("heading", { level: 1, name: "Boekhouding" })).toBeTruthy();
-    // Grootboek is een tabblad van Boekhouding (B351).
+    // Grootboek is een tabblad van Boekhouding (B352).
     fireEvent.click(screen.getByRole("tab", { name: "Grootboek" }));
     await waitFor(() => expect(screen.getByRole("tab", { name: "Grootboek" }).getAttribute("aria-selected")).toBe("true"));
     fireEvent.click(within(screen.getByRole("group", { name: "Weergave van het menu" })).getByRole("button", { name: "Alle functies" }));
@@ -5395,7 +5418,7 @@ describe("Dunky toevoegen (B346)", () => {
   });
 });
 
-describe("Samengevoegde schermen met tabbladen (B351)", () => {
+describe("Samengevoegde schermen met tabbladen (B352)", () => {
   it("Boekhouding en Koppelingen: elk tabblad opent zijn eigen inhoud; zoeken komt in het juiste tabblad uit", async () => {
     render(<App backend={createMockBackend()} />);
     await screen.findByText("Systeemstatus");

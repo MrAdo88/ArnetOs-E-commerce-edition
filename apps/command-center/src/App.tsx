@@ -501,7 +501,7 @@ export function App({ backend = defaultBackend }: { backend?: Backend }) {
                   </div>
                 )}
                 <h1>{merged ? merged.title : tl(`nav.${page}`, info.label)}</h1>
-                {/* Samengevoegd scherm (B351): de vroegere losse pagina's als tabbladen. */}
+                {/* Samengevoegd scherm (B352): de vroegere losse pagina's als tabbladen. */}
                 {merged && (
                   <div className="page-tabs" role="tablist" aria-label={merged.title}>
                     {merged.tabs

@@ -18,6 +18,14 @@ Legenda: ✅ klaar · 🔄 bezig · ⏳ nog niet gestart · ⛔ geblokkeerd
 
 
 
+## Proefwijziging met je echte winkel (B351) (27-11)
+
+✅ Webshop → Proefwijziging met je echte winkel: kies een testproduct en klik "Proef starten (+1)", keur goed bij
+Goedkeuringen, en ARNET voert het uit in Shopify en leest terug of het klopt. Daarna "Terugzetten". Een checklist laat
+per stap ja / nee / nog niet zien, met een bewijstekst. Getest met tests (ook tegen een nagebootste Shopify) en in de
+demo (die voert niets uit); nog niet met je echte winkel. Taak voor de founder: deze proef één keer doen en een foto
+van de checklist sturen.
+
 ## Voorraad in twee richtingen (B349) (27-11)
 
 ⏳ Op de werktak `claude/voorraad-twee-richtingen-b349` (nog geen PR). Nieuwe schakelaar bij Webshop → Voorraad gelijk
@@ -74,7 +82,7 @@ niets); nog niet met een echt taalmodel of je echte winkel.
 
 - Kleine letters in alle pagina's groter; piepkleine tekst van 1.753 naar 196 stukjes (gemeten op 40 pagina's).
 - Volgende: deel B (gewone woorden in de pagina's) en C (overlappende schermen samenvoegen), elk eerst met schermafbeeldingen.
-## Eenvoud ronde 2, deel C: samengevoegde schermen (B351) (27-11)
+## Eenvoud ronde 2, deel C: samengevoegde schermen (B352) (27-11)
 
 - Boekhouding met tabbladen (Btw en kasboek, Winst en kosten, Grootboek) en Koppelingen met tabbladen (Apps koppelen, Gevorderd,
   Software-overzicht, Eigen server). Oude pagina's openen als tabblad; zoeken en vastzetten werken nog. Getest met schermtests.
