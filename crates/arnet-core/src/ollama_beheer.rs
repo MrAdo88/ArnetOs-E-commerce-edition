@@ -271,7 +271,7 @@ pub const DUNKY: EigenModel = EigenModel {
     bestand: "dunky-v0.7-q8_0.gguf",
     sha256: "44da71b17d8b6c74d518f2ce7811ef218572c8309190c24a75a5b1d6302084e0",
     bytes: 1_646_572_736,
-    uitleg: "Dunky v0.7 (proefversie): ARNET's eigen bijgetrainde kleine model op basis van Qwen2.5-1.5B (Apache-2.0). In onze proefmeting kiest het gereedschap en volgt het regels veel beter dan het basismodel; productteksten zijn nog zwak, dus altijd nalezen.",
+    uitleg: "Dunky v0.7 (proefversie): ARNET's eigen bijgetrainde kleine model op basis van Qwen2.5-1.5B (Apache-2.0). Alleen getraind op korte vaste meetopdrachten; in gesprekken met ARIA nog niet bruikbaar. Alleen om te proberen, en altijd nalezen.",
     download: "https://github.com/MrAdo88/ArnetOs-E-commerce-edition/releases/tag/dunky-v0.7",
     // Zelfde gespreksformaat en instructie als bij de meting (B300).
     modelfile: include_str!("../../../tools/dunky/Modelfile.dunky-v0.1"),
@@ -385,36 +385,11 @@ pub fn eigen_model_toevoegen(paths: &Paths, url: &str, model: &EigenModel, pad: 
     }
 }
 
-/// Uitkomst van Dunky toevoegen (B346).
-#[derive(Clone, Debug, PartialEq, Serialize)]
-pub struct DunkyToegevoegd {
-    pub naam: String,
-    /// Staat Dunky nu ingesteld voor de rol "klein" (modelkeuze "automatisch" met Ollama)?
-    pub rol_klein: bool,
-    /// Iets om te melden terwijl het model wel is toegevoegd (bijv. de rol kon niet worden ingesteld).
-    pub melding: Option<String>,
-}
-
-/// Dunky toevoegen vanuit een gekozen bestand, en met `als_klein` het model voor de rol "klein" maken. De
-/// instelling wordt pas ná het (minutenlange) toevoegen bijgewerkt, en alleen dat ene veld (`patch_settings`),
-/// zodat wijzigingen die de gebruiker intussen deed blijven staan. Lukt de rol niet, dan staat het model er
-/// wél en zegt `melding` dat.
-pub fn dunky_toevoegen(paths: &Paths, pad: &std::path::Path, als_klein: bool, voortgang: &mut dyn FnMut(&str)) -> Result<DunkyToegevoegd, String> {
-    toevoegen_in_rol(paths, &DUNKY, pad, als_klein, voortgang)
-}
-
-fn toevoegen_in_rol(paths: &Paths, model: &EigenModel, pad: &std::path::Path, als_klein: bool, voortgang: &mut dyn FnMut(&str)) -> Result<DunkyToegevoegd, String> {
+/// Dunky toevoegen vanuit een gekozen bestand (B346). Geen rol (B356): in een ARIA-proef verzon Dunky acties, dus
+/// ARNET kiest het nooit zelf; wie het wil proberen, kiest het zelf bij een agent.
+pub fn dunky_toevoegen(paths: &Paths, pad: &std::path::Path, voortgang: &mut dyn FnMut(&str)) -> Result<String, String> {
     let url = crate::store::load_settings(paths)?.ollama_url;
-    let naam = eigen_model_toevoegen(paths, &url, model, pad, voortgang)?;
-    if !als_klein {
-        return Ok(DunkyToegevoegd { naam, rol_klein: false, melding: None });
-    }
-    let mut patch = serde_json::Map::new();
-    patch.insert("ai_rol_klein".into(), Value::String(naam.clone()));
-    Ok(match crate::store::patch_settings(paths, &patch) {
-        Ok(_) => DunkyToegevoegd { naam, rol_klein: true, melding: None },
-        Err(e) => DunkyToegevoegd { naam, rol_klein: false, melding: Some(format!("Dunky staat op deze computer, maar de rol Klein kon niet worden ingesteld ({e}). Stel hem in bij Instellingen › AI & Agents.")) },
-    })
+    eigen_model_toevoegen(paths, &url, &DUNKY, pad, voortgang)
 }
 
 pub fn delete(paths: &Paths, url: &str, name: &str) -> Result<(), String> {
@@ -645,7 +620,7 @@ mod tests {
     }
 
     #[test]
-    fn eigen_model_fouten_in_gewone_taal_en_rol_klein_pas_na_toevoegen() {
+    fn eigen_model_fouten_in_gewone_taal_en_rollen_blijven_staan() {
         use sha2::{Digest, Sha256};
         let (d, p) = paths();
         let inhoud = b"nep-gguf voor de rol";
@@ -665,23 +640,13 @@ mod tests {
         assert!(eigen_model_toevoegen(&p, &url, &model, &pad, &mut |_| {}).unwrap_err().contains("unsupported architecture"));
         let log = crate::store::read_log(&p, 50).unwrap();
         assert!(log.iter().filter(|l| l.action == "Eigen AI-model toevoegen mislukt").count() == 3 && log.iter().any(|l| l.action == "Eigen AI-model toevoegen"));
-        // Rol Klein: alleen met het vinkje, en pas na het toevoegen, op de nieuwste instellingen.
+        // Toevoegen raakt de rollen niet (B356).
         let mut s = crate::store::load_settings(&p).unwrap();
-        let (url, _) = server(vec![ok(json!({})), ok(json!({"status": "success"})), ok(json!({})), ok(json!({"status": "success"}))]);
+        let (url, _) = server(vec![ok(json!({})), ok(json!({"status": "success"}))]);
         s.ollama_url = url;
-        crate::store::save_settings(&p, &s).unwrap();
-        let r = toevoegen_in_rol(&p, &model, &pad, false, &mut |_| {}).unwrap();
-        assert_eq!((r.rol_klein, r.melding.clone()), (false, None));
-        assert_eq!(crate::store::load_settings(&p).unwrap().ai_rol_klein, "");
-        let r = toevoegen_in_rol(&p, &model, &pad, true, &mut |_| {}).unwrap();
-        assert!(r.rol_klein && r.melding.is_none());
-        assert_eq!(crate::store::load_settings(&p).unwrap().ai_rol_klein, "dunky:test");
-        // Mislukt toevoegen: de rol blijft zoals hij was.
-        let mut s = crate::store::load_settings(&p).unwrap();
         s.ai_rol_klein = "qwen2.5:1.5b".into();
-        s.ollama_url = "http://127.0.0.1:9".into();
         crate::store::save_settings(&p, &s).unwrap();
-        assert!(toevoegen_in_rol(&p, &model, &pad, true, &mut |_| {}).is_err());
+        assert_eq!(eigen_model_toevoegen(&p, &crate::store::load_settings(&p).unwrap().ollama_url, &model, &pad, &mut |_| {}).unwrap(), "dunky:test");
         assert_eq!(crate::store::load_settings(&p).unwrap().ai_rol_klein, "qwen2.5:1.5b");
     }
 

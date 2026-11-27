@@ -317,17 +317,17 @@ pub async fn arnet_llm_import(
 
 
 /// Dunky toevoegen (B346): de gebruiker kiest het gedownloade bestand; de kern (`ollama_beheer::dunky_toevoegen`)
-/// controleert het controlegetal, maakt het model in Ollama en zet het met `als_klein` in de rol "klein". Geen
-/// bestand gekozen = `None`, er verandert niets.
+/// controleert het controlegetal en maakt het model in Ollama (geen rol, B356). Geen bestand gekozen = `None`, er
+/// verandert niets.
 #[tauri::command]
-pub async fn dunky_toevoegen(app: tauri::AppHandle, als_klein: bool) -> Result<Option<ob::DunkyToegevoegd>, String> {
+pub async fn dunky_toevoegen(app: tauri::AppHandle) -> Result<Option<String>, String> {
     use tauri_plugin_dialog::DialogExt;
     let p = paths()?;
     blocking(move || {
         let Some(pad) = app.dialog().file().set_title("Kies het Dunky-bestand").add_filter("Dunky (GGUF)", &["gguf"]).blocking_pick_file().and_then(|f| f.into_path().ok()) else {
             return Ok(None);
         };
-        ob::dunky_toevoegen(&p, &pad, als_klein, &mut |_| {}).map(Some)
+        ob::dunky_toevoegen(&p, &pad, &mut |_| {}).map(Some)
     })
     .await
 }

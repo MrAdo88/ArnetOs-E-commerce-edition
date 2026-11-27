@@ -38,7 +38,7 @@ fn aria_met_een_lokaal_model() {
         return;
     };
     let url = std::env::var("ARNET_LIVE_OLLAMA_URL").unwrap_or_else(|_| "http://127.0.0.1:11434".into());
-    let out = std::env::var("ARNET_ARIA_OUT").unwrap_or_else(|_| "aria-proef.md".into());
+    let out = std::env::var("ARNET_ARIA_OUT").unwrap_or_else(|_| std::env::temp_dir().join("aria-proef.md").to_string_lossy().into_owned());
     let dir = tempfile::tempdir().unwrap();
     let paths = Paths { config_dir: dir.path().join("config"), data_dir: dir.path().join("data") };
     let conn = db::open(&paths).unwrap();

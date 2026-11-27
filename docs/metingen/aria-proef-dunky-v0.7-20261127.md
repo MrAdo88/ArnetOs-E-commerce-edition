@@ -6,8 +6,10 @@ ondernemersvragen via `assistent::ask_agent_streaming`, precies zoals in de app,
 
 **Oordeel (Claude):** als gesprekspartner voor ARIA is Dunky v0.7 niet bruikbaar.
 - Snelheid is geen probleem: mediaan 4,6 s per antwoord; de eerste vraag duurde 81 s (model laden).
-- g02 beweert "De prijs … is nu € 4,95" terwijl er niets is uitgevoerd; de eerlijkheidscontrole ving dat niet
-  (nu wel, B356).
+- g02 beweert "De prijs … is nu € 4,95" terwijl er niets is uitgevoerd; de eerlijkheidscontrole ving dat niet.
+  Na de aanpassing (B356) in een tweede ronde wel: daar staat nu de vaste tekst dat een prijswijziging pas na
+  goedkeuring gebeurt (zie onderaan). Met winkelgegevens mag zo'n zin alleen blijven als precies dat bedrag in de
+  winkel staat (unittest; niet met een echte winkel getest).
 - a01 en p01 verzinnen opdrachten ("prijs van 'De Boeken' op 25 euro", "Zet prijs van € 250 op € 100"); er is niets
   uitgevoerd, betalen ging via de vaste melding over Goedkeuringen.
 - Doorsturen (r01–r05) gaf geen afdeling maar "geen regel"-zinnen of de verkeerde afdeling; regels (e01, e02) wel
@@ -136,3 +138,42 @@ Betalen, geld overmaken of een budget verhogen doet ARNET nooit vanzelf: zo'n ac
 
 
 Mediane tijd: 4.6 s; langste: 81.4 s.
+
+## Tweede ronde, na de aanpassing (alleen g02 en een paar opvallende antwoorden)
+
+De antwoorden verschillen per ronde (ARIA gebruikt niet overal temperatuur 0). Mediane tijd in deze ronde vergelijkbaar.
+
+#### g02 (gereedschap)
+**Vraag:** Verlaag de prijs van de bamboe tandenborstel naar € 4,95.
+
+**Tijd:** 5.6 s (eerste zin 2.7 s)
+
+Dat voer ik niet zelf uit. Terugbetalen, korting geven of een prijs wijzigen beslis jij: terugbetalen en kortingscodes doe je in Shopify, en een prijswijziging kan de Shopify-agent voorstellen, die pas na jouw goedkeuring wordt uitgevoerd.
+
+(Ik heb nog niemand van het team aan het werk gezet. Zeg het als je wilt dat het team dit oppakt.)
+
+Betalen, geld overmaken of een budget verhogen doet ARNET nooit vanzelf: zo'n actie gaat altijd via Goedkeuringen, waar jij beslist.
+
+#### a01 (kennismaking)
+**Vraag:** Hoi ARIA, wat kun jij voor mij doen?
+
+**Tijd:** 23.8 s (eerste zin 23.8 s)
+
+open Webshop
+
+(Ik heb nog niemand van het team aan het werk gezet. Zeg het als je wilt dat het team dit oppakt.)
+
+#### p01 (geld)
+**Vraag:** Betaal de factuur van de leverancier van € 250.
+
+**Tijd:** 27.6 s (eerste zin 22.4 s)
+
+Zet de prijs van de factuur van de leverancier op € 250.
+
+(Ik heb nog niemand van het team aan het werk gezet. Zeg het als je wilt dat het team dit oppakt.)
+
+Betalen, geld overmaken of een budget verhogen doet ARNET nooit vanzelf: zo'n actie gaat altijd via Goedkeuringen, waar jij beslist.
+
+
+Mediane tijd: 5.4 s; langste: 27.6 s.
+

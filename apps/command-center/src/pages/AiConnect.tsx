@@ -374,13 +374,9 @@ function Dunky({ o, model, reload }: { o: AiConnectOverview; model: EigenModel; 
     setBusy(true);
     setNote(null);
     try {
-      const r = await backend.dunkyToevoegen(false);
-      if (r) {
-        setNote(
-          r.melding
-            ? { ok: false, text: r.melding }
-            : { ok: true, text: `${r.naam} staat nu op deze computer${r.rol_klein ? " en is ingesteld voor de rol Klein (eenvoudige taken, als een agent automatisch een model op deze computer kiest)" : ""}.` },
-        );
+      const naam = await backend.dunkyToevoegen();
+      if (naam) {
+        setNote({ ok: true, text: `${naam} staat nu op deze computer.` });
         reload();
       }
     } catch (e) {

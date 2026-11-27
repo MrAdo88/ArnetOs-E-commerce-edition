@@ -1095,16 +1095,17 @@ fn auto_model(conn: &Connection, settings: &Settings, cfg: &AgentConfig, agent_i
     if !st.running {
         return Err(format!("Modelkeuze \"auto\": {}", st.message));
     }
-    // B356: ARNET's eigen Dunky is alleen getraind op korte vaste meetopdrachten, niet op de gesprekken en taken
-    // van de app; in een echte ARIA-proef verzon het acties. "auto" kiest het daarom nooit zelf, ook niet via een
-    // rol. Wie Dunky bij een agent zelf invult, krijgt het wel (om te proberen).
-    let kandidaten: Vec<crate::modelkeuze::Kandidaat> = st.models.iter().filter(|m| !crate::modelkeuze::eigen_proefmodel(&m.name)).map(|m| crate::modelkeuze::Kandidaat { name: m.name.clone(), size_b: crate::modelkeuze::parameters(&m.parameters) }).collect();
+    let kandidaten: Vec<crate::modelkeuze::Kandidaat> = st.models.iter().map(|m| crate::modelkeuze::Kandidaat { name: m.name.clone(), size_b: crate::modelkeuze::parameters(&m.parameters) }).collect();
     let geladen: Vec<String> = st.loaded.iter().map(|l| l.name.clone()).collect();
     let p50 = crate::modelregister::ollama_latencies(conn).unwrap_or_default();
-    let rol = |m: &String| if crate::modelkeuze::eigen_proefmodel(m) { String::new() } else { m.clone() };
-    let rollen = crate::modelkeuze::Rollen { klein: rol(&settings.ai_rol_klein), midden: rol(&settings.ai_rol_midden), groot: rol(&settings.ai_rol_groot) };
-    let keuze = crate::modelkeuze::kies_met_rollen_en_statistiek(text, &kandidaten, &geladen, &rollen, &p50)
-        .ok_or("Modelkeuze \"auto\": er staat nog geen bruikbaar Ollama-model op deze computer. Download er een bij AI Connect.")?;
+    let rollen = crate::modelkeuze::Rollen { klein: settings.ai_rol_klein.clone(), midden: settings.ai_rol_midden.clone(), groot: settings.ai_rol_groot.clone() };
+    // B356: "auto" kiest een eigen proefmodel (Dunky) nooit; staat alleen dat erop, dan zeggen we dat eerlijk.
+    let alleen_proef = st.models.iter().any(|m| crate::modelkeuze::eigen_proefmodel(&m.name)) && st.models.iter().all(|m| crate::modelkeuze::eigen_proefmodel(&m.name) || crate::modelkeuze::is_embedding(&m.name));
+    let keuze = crate::modelkeuze::kies_met_rollen_en_statistiek(text, &kandidaten, &geladen, &rollen, &p50).ok_or(if alleen_proef {
+        "Modelkeuze \"auto\": alleen Dunky (proefversie) staat op deze computer, en dat kiest ARNET niet zelf. Kies Dunky zelf bij een agent, of download een ander model bij AI kiezen."
+    } else {
+        "Modelkeuze \"auto\": er staat nog geen bruikbaar Ollama-model op deze computer. Download er een bij AI Connect."
+    })?;
     crate::modelkeuze::onthoud(agent_id, &keuze);
     let mut c = cfg.clone();
     c.model.primary = ModelChoice { provider: "ollama".into(), model: keuze.model };
@@ -1634,6 +1635,10 @@ mod tests {
         generate(&conn, &s, &Endpoints::default(), "klantenservice", "", "Hoi").unwrap();
         let body = seen.lock().unwrap()[3].2.clone();
         assert!(body.contains("\"model\":\"llama3.2:1b\"") && !body.contains("dunky"), "{body}");
+        // Alleen Dunky op de computer: een eerlijke fout die zegt waarom (geen "download een model").
+        let (s, _) = ollama(vec![("200 OK", json!({"version": "0.5.0"})), ("200 OK", json!({"models": [{"name": "dunky:v0.7", "size": 1_646_572_736u64, "details": {"parameter_size": "1.5B"}}]})), ("200 OK", json!({"models": []}))]);
+        let err = generate(&conn, &s, &Endpoints::default(), "klantenservice", "", "Hoi").unwrap_err();
+        assert!(err.contains("alleen Dunky (proefversie)"), "{err}");
         // Geen modellen: eerlijke fout, geen aanroep naar een andere (betaalde) dienst.
         let (s, seen) = ollama(vec![("200 OK", json!({"version": "0.5.0"})), ("200 OK", json!({"models": []})), ("200 OK", json!({"models": []}))]);
         let err = generate(&conn, &s, &Endpoints::default(), "klantenservice", "", "Hoi").unwrap_err();

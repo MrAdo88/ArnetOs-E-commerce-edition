@@ -858,7 +858,8 @@ klantberichten niet bruikbaar door. Verslag: `docs/metingen/aria-proef-dunky-v0.
 **De echte les:** Dunky is getraind en gemeten op korte vaste opdrachten (`meting::systeem`) die de app nergens
 gebruikt. De meting zei dus niets over het gebruik in de app. Aanpassingen: de eerlijkheidscontrole vangt nu ook "is nu
 € …"; modelkeuze "auto" kiest Dunky nooit (ook niet via een rol); het Dunky-blok waarschuwt dat het nog niet voor
-dagelijks werk is.
+dagelijks werk is. Na een review aangescherpt: een prijs- of voorraadbewering blijft alleen staan als precies dat getal
+in de winkelgegevens staat; een rol met Dunky wordt leeg en kan niet meer worden ingesteld.
 
 ## Volgende stap (keuze van de founder)
 

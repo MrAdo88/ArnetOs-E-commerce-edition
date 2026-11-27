@@ -5392,10 +5392,17 @@ describe("Dunky toevoegen (B346, B356)", () => {
     expect((await b2.findByRole("status")).textContent).toContain("controlegetal klopt niet");
   });
 
+  it("Dunky als rol wordt geweigerd, met uitleg (B356)", async () => {
+    const backend = createMockBackend();
+    const s = await backend.getSettings();
+    await expect(backend.saveSettings({ ...s, ai_rol_klein: "dunky:v0.7" })).rejects.toContain("Dunky (proefversie) kan geen rol krijgen");
+    expect((await backend.getSettings()).ai_rol_klein).toBe("");
+  });
+
   it("niets gekozen = niets veranderd", async () => {
     let gevraagd = 0;
     const base = createMockBackend();
-    const annuleren = { ...base, dunkyToevoegen: async (alsKlein: boolean) => { gevraagd++; expect(alsKlein).toBe(false); return null; } };
+    const annuleren = { ...base, dunkyToevoegen: async () => { gevraagd++; return null; } };
     render(<App backend={annuleren} />);
     await screen.findByText("Systeemstatus");
     nav("AI Connect");
