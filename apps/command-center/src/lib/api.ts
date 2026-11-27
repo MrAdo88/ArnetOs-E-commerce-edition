@@ -305,6 +305,7 @@ import type {
   ShopContext,
   EventConfig,
   EventRun,
+  EventKind,
   StockSyncConfig,
   StockDeductConfig,
   RestockSuggestion,
@@ -819,6 +820,8 @@ export interface Backend {
   eventConfig(): Promise<EventConfig>;
   eventConfigSet(enabled: boolean, maxPerDay: number): Promise<EventConfig>;
   eventRuns(): Promise<EventRun[]>;
+  eventKinds(): Promise<EventKind[]>;
+  eventKindSet(kind: string, enabled: boolean, maxPerDay: number): Promise<EventKind>;
   /** Bedrijfscontext per winkel (B322): vers uitgerekend, schrijft niets. */
   shopContext(): Promise<ShopContext>;
   /** Rechten per winkel (B321). */
@@ -1505,6 +1508,8 @@ export const tauriBackend: Backend = {
   shopContext: () => invoke("shop_context"),
   eventConfig: () => invoke("event_config"),
   eventConfigSet: (enabled, maxPerDay) => invoke("event_config_set", { enabled, maxPerDay }),
+  eventKinds: () => invoke("event_kinds"),
+  eventKindSet: (kind, enabled, maxPerDay) => invoke("event_kind_set", { kind, enabled, maxPerDay }),
   eventRuns: () => invoke("event_runs"),
   shopRights: () => invoke("shop_rights"),
   shopRightsCheck: () => invoke("shop_rights_check"),

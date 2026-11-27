@@ -28,6 +28,13 @@ winkel af, per verkoopregel één keer. Databaseversie 81. Getest: kerntests, Vi
 niets dubbel). Niet getest tegen echte winkels. Nog niet: verkopen in Shopify en Amazon meetellen; geannuleerde
 bestellingen terugzetten.
 
+## Vanzelf na een gebeurtenis: factuur, offerte, nieuwe klant (B348) (27-11)
+
+⏳ Op de werktak. Bij Automatiseringen staat een nieuwe kaart "Vanzelf na een gebeurtenis". Zet je "Factuur betaald",
+"Offerte geaccepteerd" of "Nieuwe klant in Relaties" aan, dan zet ARNET daarbij zelf een opdracht klaar voor een
+specialist (een bedank-, bevestigings- of welkomstmail als concept). Versturen gaat altijd via Goedkeuringen. Getest:
+kerntest met echte facturen, offertes en relaties in een testdatabase, en een schermtest; niet in het echte venster.
+
 ## ARIA stelt zelf herinneringen voor (B347) (27-11)
 
 ⏳ Op de werktak. Zegt de gebruiker iets blijvends ("ik verstuur alleen op dinsdag en donderdag"), dan stelt ARIA voor

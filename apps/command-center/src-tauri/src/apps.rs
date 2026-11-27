@@ -325,6 +325,19 @@ pub async fn event_config_set(enabled: bool, max_per_day: i64) -> Result<arnet_c
     blocking(move || arnet_core::gebeurtenissen::set_config(&db::open(&p)?, &p, enabled, max_per_day)).await
 }
 
+/// B348: factuur betaald, offerte geaccepteerd, nieuwe klant.
+#[tauri::command]
+pub async fn event_kinds() -> Result<Vec<arnet_core::gebeurtenissen::KindConfig>, String> {
+    let p = paths()?;
+    blocking(move || arnet_core::gebeurtenissen::kind_configs(&db::open(&p)?)).await
+}
+
+#[tauri::command]
+pub async fn event_kind_set(kind: String, enabled: bool, max_per_day: i64) -> Result<arnet_core::gebeurtenissen::KindConfig, String> {
+    let p = paths()?;
+    blocking(move || arnet_core::gebeurtenissen::set_kind_config(&db::open(&p)?, &p, &kind, enabled, max_per_day)).await
+}
+
 #[tauri::command]
 pub async fn event_runs() -> Result<Vec<arnet_core::gebeurtenissen::EventRun>, String> {
     let p = paths()?;

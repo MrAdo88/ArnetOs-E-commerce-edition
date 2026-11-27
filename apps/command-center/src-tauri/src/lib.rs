@@ -2780,6 +2780,8 @@ pub fn run() {
             apps::event_config,
             apps::event_config_set,
             apps::event_runs,
+            apps::event_kinds,
+            apps::event_kind_set,
             apps::shop_rights_check,
             apps::stock_sync_get,
             apps::restock_suggestions,
