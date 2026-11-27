@@ -21,6 +21,15 @@ Legenda: ✅ klaar · 🔄 bezig · ⏳ nog niet gestart · ⛔ geblokkeerd
 
 
 
+
+## Spraakplan fase 4a/4b: onderzocht (B372) (27-11)
+
+⏳ Op de werktak `claude/spraak-fase-4` (alleen documentatie en het meetscript). **Gemeten:** Parakeet blijvend
+geladen zou per vraag ±1,6 s schelen (1,81 s → 0,24 s; met eigen woorden 2,28 s → 0,43 s; Python-benadering).
+**Niet gebouwd:** de server die in het Sherpa-ONNX-pakket zit, luistert op het hele netwerk en kan niet beperkt worden
+tot alleen deze computer; dat past niet bij "spraak blijft lokaal". **Voorstel (wacht op akkoord):** een eigen klein
+hulpprogramma `arnet-parakeet` zonder netwerkpoort. Voor meeschrijven (fase 4b) is Kroko-ASR NL (CC-BY-SA, ±125–156 MB)
+het enige Nederlandse streamingmodel; eerst meten, na akkoord voor die download.
 ## Spraakplan fase 3: je eigen woorden (B371) (27-11)
 
 ⏳ Op de werktak `claude/spraak-fase-3`. ARIA verstaat namen uit je eigen winkel beter: je bedrijfsnaam, je best

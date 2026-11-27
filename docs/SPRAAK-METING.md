@@ -245,6 +245,56 @@ Niet gemeten in fase 3: het echte `sherpa-onnx-offline`-programma met `--hotword
 de kern is getest met een nagebootst programma), whisper-server met de hint (alleen whisper-cli), een woordenlijst
 van 50 woorden uit een echte winkel, echte microfoon, Windows en macOS.
 
+## Fase 4a (27-11-2026): Parakeet blijvend geladen? (B372, onderzocht, niet gebouwd)
+
+**Wat het zou opleveren** (`meet.py koud-warm`, Python sherpa-onnx 2.0.3, 42 schone zinnen van gemiddeld 3,4 s,
+4 rekenkernen; het model stond al in het geheugen van het besturingssysteem):
+
+| Parakeet | koud (elke vraag opnieuw laden, zoals nu) | warm (één keer laden) |
+|---|---|---|
+| zonder eigen woorden | 1,56 s laden + 0,25 s herkennen = **1,81 s** | **0,24 s** |
+| met hotwords (B371) | 1,88 s laden + 0,40 s herkennen = **2,28 s** | **0,43 s** |
+
+Per vraag dus ±1,6 s sneller. In de app is de winst eerder groter: daar komt het starten van een nieuw programma
+en het laden van de bibliotheken er nog bij, en na een herstart van de computer staat het model niet in het
+geheugen (dan duurt laden langer). Dat is hier niet gemeten (het programma mocht hier niet draaien).
+
+**Waarom niet gebouwd.** Het Sherpa-ONNX-pakket dat ARNET al downloadt (v2.0.3) heeft één server die hiervoor in
+aanmerking komt: `sherpa-onnx-offline-websocket-server`. Uit de bron (`offline-websocket-server.cc` en
+`offline-websocket-server-impl.cc`):
+- hij luistert op **alle netwerkkaarten** (`listen(asio::ip::tcp::v4(), port)`), er is geen optie om hem alleen
+  op 127.0.0.1 te laten luisteren, en hij zet `reuse_addr` aan. Iedereen in hetzelfde (wifi-)netwerk kan er dan
+  geluid naartoe sturen, en Windows en macOS vragen de gebruiker om toestemming voor binnenkomende verbindingen;
+- eigen woorden kunnen alleen bij het starten worden meegegeven (`--hotwords-file`); bij elke wijziging van de
+  woordenlijst zou de server opnieuw moeten starten;
+- de andere servers in het pakket zijn voor streamingmodellen of zijn Python-voorbeelden.
+Dat past niet bij de afspraak dat spraak lokaal blijft (whisper-server luistert wél alleen op 127.0.0.1).
+
+**Voorstel (niet gebouwd):** een klein eigen hulpprogramma `arnet-parakeet`, net zo gebouwd als de meegeleverde
+whisper (in CI), dat de C-bibliotheek uit hetzelfde pakket gebruikt (`libsherpa-onnx-c-api`, op Linux gezien in
+`lib/`; voor Windows en macOS verwacht, niet gecontroleerd). Het laadt het model één keer en praat met ARNET via
+stdin/stdout, dus zonder netwerkpoort. Eigen woorden per vraag kunnen via
+`SherpaOnnxCreateOfflineStreamWithHotwords` (staat in `c-api.h` van v2.0.3), dus zonder herstart. Verder zoals
+whisper-server: stopt na 10 minuten niets doen, tijdslimiet per vraag, start zonder zwart venster (`proces::stil`),
+bij een fout terug naar het losse `sherpa-onnx-offline`. Risico: de C-structuren moeten precies passen bij v2.0.3
+(versie vastzetten en testen). Spraakdetectie (B366) blijft een los programma vooraf.
+
+## Fase 4b: echt meeschrijven (streaming) – voorstel, niet gedownload
+
+Meeschrijven terwijl je praat vraagt een **streamingmodel**; Parakeet TDT v3 en Whisper zijn dat niet. Gevonden
+(Hugging Face, 27-11-2026):
+
+| Model | Nederlands | Grootte | Licentie | Kwaliteit volgens de bron |
+|---|---|---|---|---|
+| Kroko-ASR NL Community (Banafo), streaming zipformer, 64 of 128 ms | ja | 156 MB (eigen `.data`-formaat); als sherpa-onnx-pakket 124 MB, alleen via een mirror van een derde (`R4kSo1997/sherpa-onnx-streaming-zipformer-nl-kroko-2025-08-06`), niet in de officiële sherpa-onnx-downloads | CC-BY-SA (community); betere modellen alleen commercieel | geen woordfoutcijfers gepubliceerd |
+| NVIDIA parakeet-unified (streaming, door sherpa-onnx ondersteund) | nee, alleen Engels | 0,6 B | – | – |
+| sherpa-onnx streaming zipformers (k2-fsa) | nee (en, zh, fr, de, es, it, …) | – | – | – |
+
+**Voorstel:** eerst Kroko NL meten met de testset (na akkoord voor een download van ±125–156 MB; voorkeur voor het
+officiële Banafo-bestand boven de mirror), naast wat ARNET nu al doet: bij pauzes stukken herkennen (B183,
+"meeschrijvend"), wat met Parakeet warm (0,24 s per stuk) al bijna live aanvoelt. CC-BY-SA vraagt naamsvermelding
+en dat aanpassingen van het model onder dezelfde licentie blijven; gebruik in de app mag.
+
 ## Opnieuw meten
 
 ```sh
@@ -260,6 +310,8 @@ venv/bin/python tools/spraaktest/meet.py rapport --map fase2-vad
 # fase 3: eigen woorden (hint voor Whisper, hotwords voor Parakeet: tokenizer.json in MAP/pk/, nacorrectie)
 venv/bin/python tools/spraaktest/meet.py herken --map f3 --woorden tools/spraaktest/woorden.txt --eigen hotwords nacorrectie --modellen MAP --motor parakeet
 venv/bin/python tools/spraaktest/meet.py vergelijk --maps f3
+# fase 4a: koude start tegenover blijvend geladen (Parakeet)
+venv/bin/python tools/spraaktest/meet.py koud-warm --modellen MAP [--woorden tools/spraaktest/woorden.txt]
 python3 -m unittest discover -s tools/spraaktest     # tests van het rekenwerk (WER, filterkopie)
 ```
 
