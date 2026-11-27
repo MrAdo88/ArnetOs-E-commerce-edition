@@ -911,6 +911,9 @@ jobs:
             geen verzonnen marktcijfers meer als feit, ziet onbetaalde bestellingen, en "pas die offerte aan" zet het team echt aan
             het werk. Getest met tests en met 100 vragen aan het echte GPT-4.1; niet door een mens in de app.
 
+            v0.24.48: ARIA onthoudt een lang gesprek beter. Wat je eerder zelf vertelde (een prijs, je doel, je cijfers) blijft
+            ze weten, ook na veel berichten. Getest met tests en met het echte GPT-4.1; niet door een mens in de app.
+
             **Let op:** de app is nog niet ondertekend. Windows toont "Onbekende uitgever"
             (kies *Meer info* → *Toch uitvoeren*); macOS zegt "onbekende ontwikkelaar"
             (klik met rechts op de app → *Open*). Linux: `.deb` (Ubuntu/Debian) of `.AppImage`.
