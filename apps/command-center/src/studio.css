@@ -214,7 +214,7 @@ html[data-studio] .shell.with-rail > .main {
   border: 0;
   border-radius: 0;
   box-shadow: none;
-  padding-bottom: 72px; /* ruimte voor de zwevende balk onderin */
+  padding-bottom: 32px; /* de zwevende balk is weg (B335) */
 }
 html[data-studio] .content { padding: 14px 16px; }
 html[data-studio] .page-head { margin: 0 0 12px; }
@@ -623,3 +623,29 @@ html[data-studio] .sidebar .nav-item.sub { height: auto; min-height: 32px; font-
 .view-switch > div { display: flex; gap: 4px; }
 .view-switch button { flex: 1; min-height: 34px; padding: 4px 6px; border-radius: 8px; border: 1px solid var(--st-line, var(--border)); background: none; color: var(--text); font: inherit; font-size: 13px; cursor: pointer; }
 .view-switch button.on { background: var(--act); border-color: var(--act); color: var(--act-ink, #03170d); font-weight: 650; }
+
+/* Helemaal licht (B335): de zijkanten volgen het lichte midden; tekst donker, vlakken wit. */
+html[data-studio][data-kleur="licht"] body,
+html[data-studio][data-kleur="licht"] .shell { background: #eef2f8; color-scheme: light; }
+html[data-studio][data-kleur="licht"] .topbar,
+html[data-studio][data-kleur="licht"] .sidebar,
+html[data-studio][data-kleur="licht"] .shell.with-rail > .rail { background: #f8fafc; color: var(--text); border-color: var(--border); }
+html[data-studio][data-kleur="licht"] .topbar { border-bottom: 1px solid var(--border); }
+html[data-studio][data-kleur="licht"] .sidebar .nav-item,
+html[data-studio][data-kleur="licht"] .sidebar .nav-label,
+html[data-studio][data-kleur="licht"] .topbar .brand,
+html[data-studio][data-kleur="licht"] .topbar button { color: var(--text); }
+html[data-studio][data-kleur="licht"] .sidebar .nav-item:hover,
+html[data-studio][data-kleur="licht"] .sidebar .nav-item.active,
+html[data-studio][data-kleur="licht"] .nav-dots:hover,
+html[data-studio][data-kleur="licht"] .nav-dots.on { background: #e6ecf5; border-color: var(--border); box-shadow: none; }
+html[data-studio][data-kleur="licht"] .ws-box,
+html[data-studio][data-kleur="licht"] .sys-card,
+html[data-studio][data-kleur="licht"] .view-switch { background: #ffffff; border-color: var(--border); color: var(--text); }
+html[data-studio][data-kleur="licht"] .view-switch button.on { color: #ffffff; }
+/* Het ARIA-kaartje heeft een donkere foto: daar blijft het donker, met lichte tekst (ook in de lichte weergave). */
+html[data-studio][data-kleur="licht"] .rail-profile {
+  --text: #f3f5f9; --muted: #b8c2d3; --border: rgba(255, 255, 255, 0.12);
+  background: radial-gradient(80% 90% at 70% 40%, #14223f, #0f172a); color: var(--text);
+}
+html[data-studio][data-kleur="licht"] .avatar-btn .avatar-me { color: #1d4ed8; background: #eef2ff; }

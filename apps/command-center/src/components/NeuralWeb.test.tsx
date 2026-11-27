@@ -23,7 +23,7 @@ describe("Knoppen in de vergrote weergave (B297)", () => {
     render(<App backend={backend} />);
     for (const [node, button, heading] of [
       ["geheugen", "Geheugen openen", "Instellingen"],
-      ["kennis", "Learning Studio openen", "Learning Studio"],
+      ["kennis", "Kennis en leren openen", "Kennis en leren"],
     ] as const) {
       const big = await openBig();
       fireEvent.click(big.querySelector<HTMLElement>(`[data-node="${node}"]`)!);
@@ -73,8 +73,8 @@ describe("Neuraal web op het dashboard (B157)", () => {
     fireEvent.keyDown(window, { key: "Escape" });
     await waitFor(() => expect(screen.queryByTestId("neural-web-big")).toBeNull());
     // Doorklikken gebruikt de bestaande navigatie.
-    fireEvent.click(within(detail).getByRole("button", { name: "Agents openen" }));
-    expect(await screen.findByRole("heading", { level: 1, name: /Agents/ })).toBeTruthy();
+    fireEvent.click(within(detail).getByRole("button", { name: "Hulpjes openen" }));
+    expect(await screen.findByRole("heading", { level: 1, name: /Hulpjes instellen/ })).toBeTruthy();
   });
 
   it("echt werk: wachtrij → afgerond, met het verloop eronder", async () => {
