@@ -928,9 +928,11 @@ pub fn is_short_filler(text: &str) -> bool {
     SHORT_FILLERS.contains(&normalized(text).as_str())
 }
 
-/// Bevat de opname (16 kHz mono WAV) duidelijk spraak? Telt stukjes van 20 ms die ruim boven de
-/// ruisvloer van de opname uitkomen (4× de stilste 10 %, en minstens ~-36 dB). Bij stilte of gelijkmatige
-/// ruis is dat (bijna) niets; een echt "ja" geeft minstens 0,15 s spraak (B362).
+/// Bevat de opname (16 kHz mono WAV) duidelijk spraak? Kijkt naar stukjes van 20 ms die ruim boven de
+/// ruisvloer van de opname uitkomen (4× de stilste 10 %, en minstens ~-36 dB). Spraak = samen minstens
+/// 8 stukjes (0,16 s) én minstens 5 aaneengesloten (0,1 s): een echt "ja" duurt ±0,25 s, losse tikken
+/// (toetsenbord, klik) tellen dan niet mee. Bij stilte of gelijkmatige ruis is er niets; ander geroezemoes
+/// (mensen op de achtergrond) telt wél als spraak (B362).
 pub fn has_clear_speech(wav: &[u8]) -> bool {
     const FRAME: usize = 320;
     let start = wav.windows(4).position(|w| w == b"data").map(|i| i + 8).unwrap_or(44).min(wav.len());
@@ -942,8 +944,18 @@ pub fn has_clear_speech(wav: &[u8]) -> bool {
     let loud: Vec<f64> = frames.clone();
     frames.sort_by(|a, b| a.total_cmp(b));
     let floor = frames[frames.len() / 10].max(1.0);
-    let voiced = loud.iter().filter(|&&r| r >= (floor * 4.0).max(500.0)).count();
-    voiced * FRAME >= 16_000 * 15 / 100
+    let level = (floor * 4.0).max(500.0);
+    let (mut voiced, mut run, mut longest) = (0usize, 0usize, 0usize);
+    for &r in &loud {
+        if r >= level {
+            voiced += 1;
+            run += 1;
+            longest = longest.max(run);
+        } else {
+            run = 0;
+        }
+    }
+    voiced >= 8 && longest >= 5
 }
 
 /// Whisper-uitvoer opschonen: geen tijdcodes, geen "[BLANK_AUDIO]" of "(muziek)".
@@ -1111,13 +1123,14 @@ pub fn transcribe_auto(paths: &Paths, settings: &Settings, wav: &[u8], lang: &st
             }
         }
     }
-    let plan = stt_plan(paths, settings, wav_seconds(&prepared))?;
+    // B362: mislukt ook Whisper, dan staat de eerdere Parakeet-fout in de melding.
+    let plan = stt_plan(paths, settings, wav_seconds(&prepared)).map_err(|e| with_earlier(e, &fallback))?;
     let dir = subtitles::whisper_dir();
     let start = std::time::Instant::now();
     if crate::spraak_server::server_bin(&dir, false).is_some() {
         match crate::spraak_server::transcribe_in(&dir, &plan, &prepared, lang) {
             Ok((raw, on_gpu)) => {
-                let text = finish_transcript(&raw, &prepared)?;
+                let text = finish_transcript(&raw, &prepared).map_err(|e| with_earlier(e, &fallback))?;
                 let engine = if on_gpu { "whisper-server-gpu" } else { "whisper-server" };
                 return Ok(Transcript { text, model: plan.model_id.into(), engine: engine.into(), ms: start.elapsed().as_millis() as u64, fallback: fallback_note(&fallback) });
             }
@@ -1128,10 +1141,19 @@ pub fn transcribe_auto(paths: &Paths, settings: &Settings, wav: &[u8], lang: &st
             }
         }
     }
-    let cli = subtitles::whisper_bin(&dir)?;
+    let cli = subtitles::whisper_bin(&dir).map_err(|e| with_earlier(e, &fallback))?;
     let start = std::time::Instant::now();
-    let text = transcribe_with(&cli, &plan, &prepared, lang)?;
+    let text = transcribe_with(&cli, &plan, &prepared, lang).map_err(|e| with_earlier(e, &fallback))?;
     Ok(Transcript { text, model: plan.model_id.into(), engine: "whisper-cli".into(), ms: start.elapsed().as_millis() as u64, fallback: fallback_note(&fallback) })
+}
+
+/// Foutmelding van Whisper, met wat er eerder misging (bijv. Parakeet), zodat geen van beide fouten verdwijnt (B362).
+pub fn with_earlier(e: String, failures: &[String]) -> String {
+    if failures.is_empty() {
+        e
+    } else {
+        format!("{e} (eerder: {})", failures.join("; "))
+    }
 }
 
 /// Eén zin voor de stemdiagnose: wat er misging, en dat Whisper het overnam (B362).
@@ -1344,6 +1366,19 @@ mod tests {
         v
     }
 
+    /// Klinkerachtig "ja" van 0,25 s vanaf `at` s: 120 Hz met boventonen (formantachtig), sinus-envelop.
+    fn ja(seconds: f32, at: f32) -> Vec<u8> {
+        let mut v = noisy(seconds, 80.0, None, 0.0);
+        for i in (at * 16_000.0) as usize..((at + 0.25) * 16_000.0) as usize {
+            let t = i as f32 / 16_000.0;
+            let env = ((t - at) / 0.25 * std::f32::consts::PI).sin();
+            let s: f32 = [(1.0, 1.0f32), (0.6, 6.0), (0.4, 10.0), (0.2, 20.0)].iter().map(|(a, k)| a * (t * 120.0 * k * std::f32::consts::TAU).sin()).sum();
+            let old = i16::from_le_bytes([v[44 + i * 2], v[45 + i * 2]]) as f32;
+            v[44 + i * 2..46 + i * 2].copy_from_slice(&((old + s * env * 5_000.0).clamp(-32768.0, 32767.0) as i16).to_le_bytes());
+        }
+        v
+    }
+
     #[test]
     fn clear_speech_is_told_apart_from_silence_and_steady_noise() {
         // Kort "ja" (0,3 s) in een rustige kamer: duidelijk spraak.
@@ -1351,6 +1386,18 @@ mod tests {
         // Zachte kamer en luide gelijkmatige ruis (ventilator): geen spraak, hoe hard ook.
         assert!(!has_clear_speech(&noisy(1.5, 100.0, None, 0.0)));
         assert!(!has_clear_speech(&noisy(1.5, 6_000.0, None, 0.0)));
+        // Drie losse tikken van 60 ms (samen 0,18 s) zijn geen woord: er moet ±0,1 s aaneengesloten spraak zijn.
+        let mut ticks = noisy(1.5, 100.0, Some((0.3, 0.36)), 8_000.0);
+        for (a, b) in [(0.6f32, 0.66f32), (0.9, 0.96)] {
+            let extra = noisy(1.5, 0.0, Some((a, b)), 8_000.0);
+            for i in (44..ticks.len()).step_by(2) {
+                let v = i16::from_le_bytes([ticks[i], ticks[i + 1]]).saturating_add(i16::from_le_bytes([extra[i], extra[i + 1]]));
+                ticks[i..i + 2].copy_from_slice(&v.to_le_bytes());
+            }
+        }
+        assert!(!has_clear_speech(&ticks));
+        // Een kort "ja" (±0,25 s): grondtoon 120 Hz met boventonen en een aan- en uitzwellende sterkte.
+        assert!(has_clear_speech(&ja(1.5, 0.6)));
         // Een tik van 60 ms is geen woord; te kort om iets te zeggen ook niet.
         assert!(!has_clear_speech(&noisy(1.5, 100.0, Some((0.6, 0.66)), 8_000.0)));
         assert!(!has_clear_speech(&noisy(0.05, 100.0, Some((0.0, 0.05)), 8_000.0)));
@@ -1358,7 +1405,7 @@ mod tests {
 
     #[test]
     fn short_real_answers_pass_but_invented_ones_at_silence_do_not() {
-        let spoken = noisy(1.5, 100.0, Some((0.6, 0.9)), 8_000.0);
+        let spoken = ja(1.5, 0.6);
         let hum = noisy(1.5, 3_000.0, None, 0.0);
         // B362: "ja", "oké", "dank je" komen door als er echt iets gezegd is (voorheen altijd weggegooid).
         for kort in ["Ja.", "Oké.", "Dank je."] {
@@ -1374,6 +1421,8 @@ mod tests {
 
     #[test]
     fn fallback_is_reported_in_one_sentence() {
+        assert_eq!(with_earlier("Whisper mislukt".into(), &[]), "Whisper mislukt");
+        assert_eq!(with_earlier("Whisper mislukt".into(), &["Parakeet TDT v3 mislukte (kapot)".into()]), "Whisper mislukt (eerder: Parakeet TDT v3 mislukte (kapot))");
         assert_eq!(fallback_note(&[]), "");
         assert_eq!(fallback_note(&["Parakeet TDT v3 mislukte (kapot)".into()]), "Parakeet TDT v3 mislukte (kapot); Whisper gebruikt");
     }

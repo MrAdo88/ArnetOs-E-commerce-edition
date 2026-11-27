@@ -49,38 +49,59 @@ export function smooth(prev: Levels, next: Levels, attack = 0.6, release = 0.18)
  * Omzetten naar 16 kHz met een laagdoorlaatfilter ervoor (B362). Alleen middelen (zoals vóór B362) liet
  * tonen boven 8 kHz (sisklanken, ruis van ventilatoren) als vervormde lagere tonen terugkomen
  * ("aliasing"). Nu: per uitvoersample een gewogen som van de omliggende invoer (windowed sinc, Blackman,
- * kantelpunt 7,2 kHz); wat boven 8 kHz zit valt weg, spraak tot ±7 kHz blijft gelijk.
+ * kantelpunt 7,2 kHz). Gemeten in de Vitest-test: 1–5 kHz blijft gelijk (±3 %), 9 kHz en hoger minstens
+ * 40 dB zachter.
  */
 export function resampleTo16k(all: Float32Array, inRate: number): Float32Array {
-  const ratio = inRate / 16000;
-  const out = new Float32Array(Math.floor(all.length / ratio));
+  const gcd = (a: number, b: number): number => (b === 0 ? a : gcd(b, a % b));
+  const rate = Math.round(inRate);
+  const g = gcd(rate, 16000);
+  // Uitvoersample i ligt op invoerpositie i·M/L; na L uitvoersamples herhaalt het patroon zich.
+  const L = 16000 / g;
+  const M = rate / g;
+  const out = new Float32Array(Math.floor((all.length * L) / M));
   // Kantelpunt in cycli per invoersample: 7,2 kHz, of lager als de invoer zelf minder dan 16 kHz is.
-  const fc = (Math.min(inRate, 16000) * 0.45) / inRate;
-  const half = Math.ceil(8 / fc); // 8 nuldoorgangen aan elke kant
-  // Filtervorm vooraf in een tabel (256 punten per invoersample), zodat een lange opname snel blijft.
-  const steps = 256;
-  const table = new Float32Array(half * steps + 2);
-  for (let k = 0; k < table.length; k++) {
-    const x = k / steps;
-    const sinc = x === 0 ? 1 : Math.sin(2 * Math.PI * fc * x) / (2 * Math.PI * fc * x);
-    const w = x >= half ? 0 : 0.42 + 0.5 * Math.cos((Math.PI * x) / half) + 0.08 * Math.cos((2 * Math.PI * x) / half);
-    table[k] = sinc * w;
-  }
-  for (let i = 0; i < out.length; i++) {
-    const center = i * ratio;
-    const from = Math.max(0, Math.ceil(center - half));
-    const to = Math.min(all.length - 1, Math.floor(center + half));
+  const fc = (Math.min(rate, 16000) * 0.45) / rate;
+  const half = Math.ceil(6 / fc); // 12 nuldoorgangen van de sinc aan elke kant van het midden
+  const taps = 2 * half + 1;
+  // Filtergewichten vooraf, één rij per fase (bij 48 kHz maar één, bij 44,1 kHz 160): zo blijft een
+  // opname van 2 minuten snel (zie de test).
+  const bank = new Float32Array(L * taps);
+  for (let ph = 0; ph < L; ph++) {
+    const frac = ph / L;
     let sum = 0;
-    let weight = 0;
-    for (let j = from; j <= to; j++) {
-      const t = Math.abs(j - center) * steps;
-      const k = Math.floor(t);
-      const h = table[k] + (table[k + 1] - table[k]) * (t - k);
-      sum += all[j] * h;
-      weight += h;
+    for (let k = 0; k < taps; k++) {
+      const x = k - half - frac;
+      const sinc = x === 0 ? 1 : Math.sin(2 * Math.PI * fc * x) / (2 * Math.PI * fc * x);
+      const ax = Math.abs(x);
+      const w = ax >= half ? 0 : 0.42 + 0.5 * Math.cos((Math.PI * x) / half) + 0.08 * Math.cos((2 * Math.PI * x) / half);
+      bank[ph * taps + k] = sinc * w;
+      sum += sinc * w;
     }
-    // Delen door de som van de gewichten: een constante blijft precies gelijk, ook aan de randen.
-    out[i] = weight > 0 ? sum / weight : 0;
+    // Som 1: een constante blijft precies gelijk.
+    for (let k = 0; k < taps; k++) bank[ph * taps + k] /= sum;
+  }
+  const n = all.length;
+  for (let i = 0; i < out.length; i++) {
+    const pos = i * M;
+    const j0 = Math.floor(pos / L);
+    const row = (pos - j0 * L) * taps;
+    const from = j0 - half;
+    let acc = 0;
+    if (from >= 0 && from + taps <= n) {
+      for (let k = 0; k < taps; k++) acc += all[from + k] * bank[row + k];
+    } else {
+      // Aan de randen: alleen de bestaande samples, opnieuw genormaliseerd.
+      let weight = 0;
+      for (let k = 0; k < taps; k++) {
+        const j = from + k;
+        if (j < 0 || j >= n) continue;
+        acc += all[j] * bank[row + k];
+        weight += bank[row + k];
+      }
+      acc = weight !== 0 ? acc / weight : 0;
+    }
+    out[i] = acc;
   }
   return out;
 }

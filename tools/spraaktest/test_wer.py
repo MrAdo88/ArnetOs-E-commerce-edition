@@ -49,6 +49,12 @@ class Filter(unittest.TestCase):
         self.assertFalse(W.has_clear_speech(opname(1.5, 100)))
         self.assertFalse(W.has_clear_speech(opname(1.5, 6000)))
         self.assertFalse(W.has_clear_speech(opname(1.5, 100, (0.6, 0.66))))
+        # Drie losse tikken van 60 ms tellen niet als spraak (geen 0,1 s aaneengesloten).
+        tikken = opname(1.5, 100, (0.3, 0.36))
+        for a, b in [(0.6, 0.66), (0.9, 0.96)]:
+            for i, s in enumerate(opname(1.5, 0, (a, b))):
+                tikken[i] = max(-32768, min(32767, tikken[i] + s))
+        self.assertFalse(W.has_clear_speech(tikken))
 
     def test_kort_antwoord_oud_altijd_weg_nieuw_alleen_zonder_spraak(self):
         spraak, ruis = opname(1.5, 100, (0.6, 0.9)), opname(1.5, 3000)

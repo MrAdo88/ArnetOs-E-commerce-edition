@@ -64,9 +64,19 @@ Herhalen kan met `tools/spraaktest/meet.py` (uitleg bovenin dat bestand).
 | parakeet | 31 van 59 | 4 → 0 |
 | base-snel | 47 van 59 | 18 → 0 |
 | small-snel | 37 van 59 | 19 → 0 |
+| small-snel-vol | 18 van 18 | 6 → 0 |
 | turbo-snel | 16 van 18 | 6 → 0 |
+| turbo-nauwkeurig | 8 van 9 | 3 → 0 |
 
-(59 = 9 korte zinnen × 7 varianten, min 4 zachte opnames die de app terecht als stilte weigert.)
+(59 = 9 korte zinnen × 7 varianten, min 4 zachte opnames die de app als stilte weigert. Gerekend met de strengere
+spraakcontrole na de review: minstens 0,16 s spraak, waarvan 0,1 s aaneengesloten.)
+
+**Wat de spraakcontrole (`has_clear_speech`) op deze opnames zegt** (opnieuw gemaakte opnames, zelfde script):
+korte antwoorden met echte spraak tellen als spraak in 56 van 63 gevallen (de 7 andere: 4 te zachte opnames die
+de app al als stilte weigert, en 3 waarin ruis of muziek het woord overstemt; dan gooit de app een los "ja" weg).
+Opnames zonder spraak: stilte, zachte en harde ruis en alleen muziek nooit; **alleen gebrabbel 1 van 4 keer** (vóór
+de review 2 van 4). Mensen die op de achtergrond praten zien er voor deze controle uit als spraak; komt daar een
+verzonnen "ja" uit, dan gaat het door. Dat is bewust geaccepteerd.
 
 ### Opnames zonder spraak: hoe vaak komt verzonnen tekst door (van 4), oud → nieuw filter
 
@@ -86,8 +96,10 @@ Parakeet bij gebrabbel "Het hoeft niet.".
    oversturing, en ±70× sneller (0,25 s per zin tegen 18 s). Het verzint bij ruis vrijwel niets. Dat bevestigt de
    automatische keuze voor Parakeet (B362, zie BESLISSINGEN).
 2. **Korte antwoorden komen nu door (fase 1, punt 1).** Van de goed herkende korte antwoorden gooide het oude filter
-   er 47 weg (alle motoren samen); met het nieuwe filter **0**. Bij de 20 opnames zonder spraak komt er met het
-   nieuwe filter **niets extra** door (gelijk aan oud).
+   er 56 weg (alle motoren samen); met het nieuwe filter **0**. **Niet gemeten** is of de bescherming tegen
+   een verzonnen kort woord ("Ja.") bij tikken of ander achtergrondgeluid werkt: de meetruis hier is gelijkmatig en
+   geen enkele motor verzon bij de opnames zonder spraak een los kort woord, dus deze meting kan dat niet laten
+   zien. Losse tikken zijn alleen met een kerntest gecontroleerd (drie tikken van 60 ms = geen spraak).
 3. **Whisper small in modus "snel" doet het hier slecht (34 %) door het "venster op maat" (B177).** Met het volle
    venster haalt small 7 %. Fouten: woorden dubbel ("Nee Nee") of de zin afgekapt ("Stuur de offert de naarbakken.").
    **Nog niet aangepast**: gemeten met whisper.cpp 1.8.5 via PyPI, niet met het programma dat de app meelevert, en
@@ -113,7 +125,7 @@ Parakeet bij gebrabbel "Het hoeft niet.".
 ## Opnieuw meten
 
 ```sh
-python3 -m venv venv && venv/bin/pip install piper-tts pywhispercpp sherpa-onnx numpy
+python3 -m venv venv && venv/bin/pip install piper-tts==1.8.0 pywhispercpp==1.5.1 sherpa-onnx==2.0.3 numpy==2.5.5
 # modellen (open, van huggingface) in één map: zie de uitleg bovenin tools/spraaktest/meet.py
 venv/bin/python tools/spraaktest/meet.py maak --modellen MAP
 venv/bin/python tools/spraaktest/meet.py herken --modellen MAP --motor parakeet --motor base-snel --motor small-snel

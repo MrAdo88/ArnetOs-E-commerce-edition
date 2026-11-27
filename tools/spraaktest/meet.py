@@ -9,7 +9,7 @@ Stappen (alles lokaal, niets naar buiten):
                "snel" = rechtdoor zoeken, "nauwkeurig" = 5 kandidaten).
   3. rapport – WER (woordfoutpercentage) en tijd per motor en variant, als Markdown-tabel.
 
-Gebruik (in een venv met `pip install piper-tts pywhispercpp sherpa-onnx numpy`):
+Gebruik (in een venv met `pip install piper-tts==1.8.0 pywhispercpp==1.5.1 sherpa-onnx==2.0.3 numpy==2.5.5`):
   python meet.py maak    --modellen MAP
   python meet.py herken  --modellen MAP --motor small-snel [--motor parakeet ...]
   python meet.py rapport

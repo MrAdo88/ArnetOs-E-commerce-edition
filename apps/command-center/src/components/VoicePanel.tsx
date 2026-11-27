@@ -21,7 +21,7 @@ import { createBargeIn } from "../lib/bargeIn";
 import { createLiveTranscriber, createPauseCutter, type LiveTranscriber, type PauseCutter } from "../lib/liveStt";
 import { createSegmenter, parseWake, WAKE_ARMED_MS, WAKE_IDLE_MS, WAKE_SILENCE_MS } from "../lib/wakeword";
 import { translate } from "../i18n";
-import { sttStatusText, type SttUsed } from "../lib/sttMotor";
+import { sttLang, sttStatusText, type SttUsed } from "../lib/sttMotor";
 
 const MB = (b: number) => `${Math.round(b / 1_000_000)} MB`;
 /** Motornamen voor de stemdiagnose (B177). */
@@ -870,7 +870,7 @@ export function VoicePanel({
 
   const provider = AI_PROVIDERS.find((p) => p.id === settings?.ai_provider)?.label ?? settings?.ai_provider ?? "onbekend";
   const chosenVoice = status?.voices.find((v) => v.id === profile.voice_id && v.installed) ?? status?.voices.find((v) => v.installed);
-  const sttText = sttStatusText(status, settings ?? null, weergave.voice_lang, lastStt);
+  const sttText = sttStatusText(status, settings ?? null, sttLang(weergave), lastStt);
   const ttsText = !status
     ? "controleren…"
     : status.tts_ready

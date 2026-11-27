@@ -22,13 +22,15 @@ Legenda: ✅ klaar · 🔄 bezig · ⏳ nog niet gestart · ⛔ geblokkeerd
 ## Spraakplan fase 0 en 1 (B362) (27-11)
 
 ⏳ Op de werktak `claude/spraak-fase-0-1`. **Gemeten** (`docs/SPRAAK-METING.md`, met computerstemmen, geen echte
-microfoon): Parakeet verstaat 95 % van de woorden in schone zinnen in 0,25 s per zin, Whisper base 85 %, Whisper turbo
-95 % maar ±18 s; het oude filter gooide 47 goed herkende korte antwoorden weg, het nieuwe geen. **Veranderd:** een kort
+microfoon): Parakeet maakt 5 % woordfouten in schone zinnen in 0,25 s per zin, Whisper base 15 %, Whisper turbo
+5 % maar ±18 s; het oude filter gooide 56 goed herkende korte antwoorden weg, het nieuwe geen. Niet gemeten: of een
+verzonnen los "ja" bij tikken of achtergrondgeluid nog wordt tegengehouden (alleen een kerntest met tikken). **Veranderd:** een kort
 "ja", "oké" of "dank je" komt nu door als je echt iets zei; de regel "Spraak" in het spraakpaneel toont de motor die
 echt gebruikt werd (en een mislukte Parakeet met terugval naar Whisper); de opname wordt netter naar 16 kHz omgezet.
 Getest: kerntests (Rust), Vitest en de meting in Python; niet getest met een echte microfoon, op Windows/macOS of met de
 whisper die de app meelevert. Volgende stap (wacht op akkoord): small "snel" zonder venster op maat nameten met de
 app-whisper, en spraakdetectie (VAD) tegen verzonnen zinnen bij ruis.
+
 ## Gebeurteniswerk als mail klaarzetten (B355) (27-11)
 
 ⏳ Op de werktak `claude/mail-via-goedkeuring-b355`. Bij afgerond werk uit een gebeurtenis (factuur betaald, offerte

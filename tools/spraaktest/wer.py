@@ -98,7 +98,8 @@ def old_rejects(text: str) -> bool:
 
 
 def has_clear_speech(pcm: "array.array[int]") -> bool:
-    """Kopie van `has_clear_speech` (spraak.rs): stukjes van 20 ms ruim boven de ruisvloer, samen ≥ 0,15 s."""
+    """Kopie van `has_clear_speech` (spraak.rs): stukjes van 20 ms ruim boven de ruisvloer, samen ≥ 0,16 s
+    en minstens 0,1 s aaneengesloten."""
     frame = 320
     frames = []
     for i in range(0, len(pcm) - frame + 1, frame):
@@ -107,8 +108,13 @@ def has_clear_speech(pcm: "array.array[int]") -> bool:
     if len(frames) < 5:
         return False
     floor = max(sorted(frames)[len(frames) // 10], 1.0)
-    voiced = sum(1 for r in frames if r >= max(floor * 4.0, 500.0))
-    return voiced * frame >= 16_000 * 15 // 100
+    level = max(floor * 4.0, 500.0)
+    voiced = run = longest = 0
+    for r in frames:
+        run = run + 1 if r >= level else 0
+        voiced += r >= level
+        longest = max(longest, run)
+    return voiced >= 8 and longest >= 5
 
 
 def new_rejects(text: str, pcm: "array.array[int]") -> bool:
