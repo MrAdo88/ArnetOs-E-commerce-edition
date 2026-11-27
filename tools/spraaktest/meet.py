@@ -1,0 +1,356 @@
+"""Spraakmeting (B356, fase 0): hoe goed verstaan de spraakmotoren van ARNET Nederlands?
+
+Stappen (alles lokaal, niets naar buiten):
+  1. maak    – Piper (computerstem) spreekt de zinnen uit zinnen.tsv in; daarvan worden varianten gemaakt
+               (schoon, witte ruis, gebrabbel, muziekachtig, zacht, hard/oversturing, telefoon 8 kHz) en een
+               paar opnames zonder spraak (stilte, ruis) om verzonnen tekst te tellen.
+  2. herken  – per motor (whisper base/small/turbo via pywhispercpp, Parakeet TDT v3 via sherpa-onnx) elke
+               opname herkennen, met dezelfde instellingen als de app (taal nl, niet-spraak onderdrukken,
+               "snel" = rechtdoor zoeken, "nauwkeurig" = 5 kandidaten).
+  3. rapport – WER (woordfoutpercentage) en tijd per motor en variant, als Markdown-tabel.
+
+Gebruik (in een venv met `pip install piper-tts pywhispercpp sherpa-onnx numpy`):
+  python meet.py maak    --modellen MAP
+  python meet.py herken  --modellen MAP --motor small-snel [--motor parakeet ...]
+  python meet.py rapport
+MAP bevat de Piper-stemmen uit STEMMEN (.onnx + .onnx.json), ggml-base.bin,
+ggml-small.bin, ggml-large-v3-turbo-q5_0.bin en een map parakeet/ (encoder/decoder/joiner.int8.onnx,
+tokens.txt). Uitvoer komt in werk/ (staat in .gitignore).
+"""
+
+from __future__ import annotations
+
+import argparse
+import array
+import json
+import subprocess
+import sys
+import time
+import wave
+from pathlib import Path
+
+import numpy as np
+
+HIER = Path(__file__).resolve().parent
+sys.path.insert(0, str(HIER))
+import wer as W  # noqa: E402
+
+WERK = HIER / "werk"
+RATE = 16_000
+STEMMEN = ["nl_NL-pim-medium", "nl_BE-nathalie-medium", "nl_NL-ronnie-medium"]  # om de beurt
+VARIANTEN = ["schoon", "witte-ruis", "gebrabbel", "muziek", "zacht", "hard", "telefoon"]
+ZONDER_SPRAAK = ["stilte", "zachte-ruis", "ruis", "gebrabbel-alleen", "muziek-alleen"]
+
+
+def zinnen() -> list[dict]:
+    rows = []
+    for line in (HIER / "zinnen.tsv").read_text(encoding="utf-8").splitlines():
+        if not line.strip() or line.startswith("#"):
+            continue
+        id_, soort, gesproken, alt = (line.split("\t") + [""])[:4]
+        rows.append({"id": id_, "soort": soort, "gesproken": gesproken, "refs": [gesproken] + [a for a in alt.split("|") if a]})
+    return rows
+
+
+def lees(path: Path) -> np.ndarray:
+    with wave.open(str(path)) as w:
+        assert w.getnchannels() == 1 and w.getsampwidth() == 2, path
+        data = np.frombuffer(w.readframes(w.getnframes()), dtype=np.int16).astype(np.float32) / 32768.0
+        rate = w.getframerate()
+    if rate != RATE:
+        data = resample(data, rate, RATE)
+    return data
+
+
+def schrijf(path: Path, x: np.ndarray, rate: int = RATE) -> None:
+    path.parent.mkdir(parents=True, exist_ok=True)
+    pcm = np.clip(np.round(x * 32767), -32768, 32767).astype(np.int16)
+    with wave.open(str(path), "wb") as w:
+        w.setnchannels(1)
+        w.setsampwidth(2)
+        w.setframerate(rate)
+        w.writeframes(pcm.tobytes())
+
+
+def resample(x: np.ndarray, src: int, dst: int) -> np.ndarray:
+    """Via ffmpeg (met goed filter), zodat de meting niet afhangt van eigen rekenwerk."""
+    p = subprocess.run(
+        ["ffmpeg", "-v", "error", "-f", "f32le", "-ar", str(src), "-ac", "1", "-i", "-", "-f", "f32le", "-ar", str(dst), "-"],
+        input=x.astype(np.float32).tobytes(), capture_output=True, check=True)
+    return np.frombuffer(p.stdout, dtype=np.float32)
+
+
+def rms(x: np.ndarray) -> float:
+    return float(np.sqrt(np.mean(x.astype(np.float64) ** 2))) if len(x) else 0.0
+
+
+def meng(spraak: np.ndarray, ruis: np.ndarray, snr_db: float) -> np.ndarray:
+    ruis = np.resize(ruis, len(spraak))
+    factor = rms(spraak) / (rms(ruis) * 10 ** (snr_db / 20)) if rms(ruis) else 0.0
+    return spraak + ruis * factor
+
+
+def muziek(n: int, rng: np.random.Generator) -> np.ndarray:
+    """Zelfgemaakte muziekachtige ruis: wisselende akkoorden met boventonen en een tik op de tel."""
+    t = np.arange(n) / RATE
+    out = np.zeros(n)
+    for start in range(0, n, RATE // 2):
+        grond = 110 * 2 ** (rng.integers(0, 12) / 12)
+        seg = slice(start, min(n, start + RATE // 2))
+        for interval in (0, 4, 7, 12):
+            f = grond * 2 ** (interval / 12)
+            for k in (1, 2, 3):
+                out[seg] += np.sin(2 * np.pi * f * k * t[seg]) / k
+        out[start : start + 400] += rng.normal(0, 2, min(400, n - start))
+    return out / (np.max(np.abs(out)) or 1)
+
+
+def gebrabbel(schoon: dict[str, np.ndarray], eigen: str, n: int, rng: np.random.Generator) -> np.ndarray:
+    """Vier andere testzinnen tegelijk, verschoven: klinkt als mensen die door elkaar praten."""
+    andere = [k for k in schoon if k != eigen]
+    out = np.zeros(n)
+    for k in rng.choice(andere, 4, replace=False):
+        z = np.tile(schoon[k], 2 + n // max(1, len(schoon[k])))
+        start = int(rng.integers(0, len(schoon[k])))
+        out += z[start : start + n]
+    return out
+
+
+def telefoon(x: np.ndarray) -> np.ndarray:
+    p = subprocess.run(
+        ["ffmpeg", "-v", "error", "-f", "f32le", "-ar", str(RATE), "-ac", "1", "-i", "-",
+         "-af", "highpass=f=300,lowpass=f=3400,aresample=8000,aresample=16000", "-f", "f32le", "-"],
+        input=x.astype(np.float32).tobytes(), capture_output=True, check=True)
+    return np.frombuffer(p.stdout, dtype=np.float32)
+
+
+def stuk(x: np.ndarray) -> np.ndarray:
+    """0,4 s stilte ervoor en erna, zoals bij een knop indrukken en loslaten."""
+    pad = np.zeros(int(0.4 * RATE))
+    return np.concatenate([pad, x, pad])
+
+
+def maak(args) -> None:
+    from piper import PiperVoice
+
+    m = Path(args.modellen)
+    stemmen = [PiperVoice.load(str(m / f"{s}.onnx")) for s in STEMMEN]
+    rng = np.random.default_rng(356)
+    schoon: dict[str, np.ndarray] = {}
+    for i, z in enumerate(zinnen()):
+        stem = stemmen[i % len(stemmen)]
+        ruw = WERK / "piper" / f"{z['id']}.wav"
+        ruw.parent.mkdir(parents=True, exist_ok=True)
+        with wave.open(str(ruw), "wb") as w:
+            stem.synthesize_wav(z["gesproken"], w)
+        x = lees(ruw)
+        x = x / (np.max(np.abs(x)) or 1) * 0.5  # piek op -6 dB, zoals een normale microfoon na de app
+        schoon[z["id"]] = x
+    for id_, x in schoon.items():
+        x = stuk(x)
+        n = len(x)
+        v = {
+            "schoon": x,
+            "witte-ruis": meng(x, rng.normal(0, 1, n), 10),
+            "gebrabbel": meng(x, gebrabbel(schoon, id_, n, rng), 5),
+            "muziek": meng(x, muziek(n, rng), 10),
+            "zacht": x * 10 ** (-30 / 20),  # 30 dB zachter: de app maakt het max. 8× (18 dB) luider
+            "hard": np.clip(x * 10 ** (18 / 20), -1, 1),  # oversturing: afgekapte toppen
+            "telefoon": telefoon(x),
+        }
+        for naam, y in v.items():
+            y = np.clip(y / max(1.0, float(np.max(np.abs(y)))), -1, 1) if naam not in ("zacht", "hard") else y
+            schrijf(WERK / "audio" / naam / f"{id_}.wav", y)
+    # Opnames zonder spraak (2 s): telt hoe vaak een motor tekst verzint.
+    n = 2 * RATE
+    for i in range(4):
+        leeg = {
+            "stilte": rng.normal(0, 10 ** (-70 / 20), n),
+            "zachte-ruis": rng.normal(0, 10 ** (-45 / 20), n),
+            "ruis": rng.normal(0, 10 ** (-25 / 20), n),
+            "gebrabbel-alleen": gebrabbel(schoon, "", n, rng) * 0.05,
+            "muziek-alleen": muziek(n, rng) * 0.3,
+        }
+        for naam, y in leeg.items():
+            schrijf(WERK / "audio" / naam / f"leeg{i}.wav", y)
+    print(f"{len(schoon)} zinnen × {len(VARIANTEN)} varianten + {len(ZONDER_SPRAAK) * 4} opnames zonder spraak in {WERK / 'audio'}")
+
+
+# ---------------------------------------------------------------------------------------------
+# Motoren
+# ---------------------------------------------------------------------------------------------
+
+WHISPER = {"base": "ggml-base.bin", "small": "ggml-small.bin", "turbo": "ggml-large-v3-turbo-q5_0.bin"}
+
+
+def audio_ctx_for(secs: float) -> int:
+    """Kopie van `audio_ctx_for` (spraak.rs): venster = lengte + 2,5 s marge, 256–1500 frames."""
+    return max(256, min(1500, int(np.ceil(max(secs, 0) * 50)) + 128))
+
+
+class Whisper:
+    def __init__(self, modellen: Path, model: str, snel: bool, threads: int):
+        from pywhispercpp.model import Model
+
+        self.model_id, self.snel = model, snel
+        params = dict(n_threads=threads, language="nl", print_progress=False, print_realtime=False, no_timestamps=True,
+                      suppress_nst=True, translate=False)
+        if snel:
+            params.update(greedy={"best_of": 1})
+            self.strategy = 0
+        else:
+            params.update(beam_search={"beam_size": 5, "patience": -1.0}, greedy={"best_of": 5})
+            self.strategy = 1
+        self.m = Model(str(modellen / WHISPER[model]), params_sampling_strategy=self.strategy, redirect_whispercpp_logs_to=None, **params)
+
+    def __call__(self, pcm: np.ndarray) -> str:
+        # Zoals stt_plan: alleen bij "snel" + small een venster op maat van de opname.
+        ctx = audio_ctx_for(len(pcm) / RATE) if (self.snel and self.model_id == "small") else 0
+        segs = self.m.transcribe(pcm.astype(np.float32), audio_ctx=ctx)
+        return " ".join(s.text for s in segs)
+
+
+class Parakeet:
+    def __init__(self, modellen: Path, threads: int):
+        import sherpa_onnx
+
+        d = modellen / "parakeet"
+        self.r = sherpa_onnx.OfflineRecognizer.from_transducer(
+            encoder=str(d / "encoder.int8.onnx"), decoder=str(d / "decoder.int8.onnx"), joiner=str(d / "joiner.int8.onnx"),
+            tokens=str(d / "tokens.txt"), num_threads=threads, model_type="nemo_transducer")
+
+    def __call__(self, pcm: np.ndarray) -> str:
+        s = self.r.create_stream()
+        s.accept_waveform(RATE, pcm.astype(np.float32))
+        self.r.decode_stream(s)
+        return s.result.text
+
+
+def motor(naam: str, modellen: Path, threads: int):
+    if naam == "parakeet":
+        return Parakeet(modellen, threads)
+    model, modus = naam.split("-")
+    return Whisper(modellen, model, modus == "snel", threads)
+
+
+def herken(args) -> None:
+    modellen = Path(args.modellen)
+    bestanden = sorted((WERK / "audio").glob("*/*.wav"))
+    if args.varianten:
+        bestanden = [b for b in bestanden if b.parent.name in args.varianten]
+    for naam in args.motor:
+        uit = WERK / args.map / f"{naam}.jsonl"
+        uit.parent.mkdir(parents=True, exist_ok=True)
+        klaar = set()
+        if uit.exists():
+            klaar = {(r["variant"], r["id"]) for r in map(json.loads, uit.read_text().splitlines())}
+        m = motor(naam, modellen, args.threads)
+        m(np.zeros(RATE, dtype=np.float32) + 1e-4)  # opwarmen (model laden telt niet mee)
+        with uit.open("a") as f:
+            for b in bestanden:
+                if (b.parent.name, b.stem) in klaar:
+                    continue
+                pcm16 = array.array("h", np.clip(np.round(lees(b) * 32767), -32768, 32767).astype(np.int16).tobytes())
+                prepared = W.prepare(pcm16)  # zoals de app: stilte weigeren, zacht luider maken
+                if prepared is None:
+                    rec = {"variant": b.parent.name, "id": b.stem, "tekst": None, "geweigerd": "stilte", "ms": 0}
+                else:
+                    x = np.array(prepared, dtype=np.float32) / 32768.0
+                    t0 = time.perf_counter()
+                    tekst = m(x)
+                    ms = round((time.perf_counter() - t0) * 1000)
+                    rec = {"variant": b.parent.name, "id": b.stem, "tekst": tekst, "ms": ms,
+                           "oud_weg": W.old_rejects(tekst), "nieuw_weg": W.new_rejects(tekst, prepared),
+                           "spraak": W.has_clear_speech(prepared)}
+                f.write(json.dumps(rec, ensure_ascii=False) + "\n")
+                f.flush()
+                print(naam, rec["variant"], rec["id"], rec.get("ms"), repr(rec["tekst"]), flush=True)
+
+
+# ---------------------------------------------------------------------------------------------
+# Rapport
+# ---------------------------------------------------------------------------------------------
+
+
+def rapport(args) -> None:
+    refs = {z["id"]: z for z in zinnen()}
+    motoren = sorted(p.stem for p in (WERK / "uitkomst").glob("*.jsonl"))
+    data = {m: [json.loads(l) for l in (WERK / "uitkomst" / f"{m}.jsonl").read_text().splitlines()] for m in motoren}
+    pct = lambda v: "–" if v != v else f"{v * 100:.0f} %"  # noqa: E731
+
+    def errs(rec, filt: str | None) -> tuple[int, int]:
+        tekst = rec["tekst"] or ""
+        if rec["tekst"] is None or (filt and rec[filt]):
+            tekst = ""  # weggegooid door de app = niets verstaan
+        return W.best_errors(refs[rec["id"]]["refs"], tekst)
+
+    print("### WER per motor en variant (na het filter van de app sinds B356)\n")
+    print("| Motor | " + " | ".join(VARIANTEN) + " | gem. tijd/zin |")
+    print("|---|" + "---|" * (len(VARIANTEN) + 1))
+    for m in motoren:
+        cel = []
+        for v in VARIANTEN:
+            rows = [errs(r, "nieuw_weg") for r in data[m] if r["variant"] == v and r["id"] in refs]
+            cel.append(pct(W.wer(rows)) if rows else "–")
+        tijd = WERK / "tijd" / f"{m}.jsonl"  # aparte meting zonder ander werk op de computer, als die er is
+        bron = [json.loads(l) for l in tijd.read_text().splitlines()] if tijd.exists() else data[m]
+        ms = [r["ms"] for r in bron if r["variant"] == "schoon" and r["id"] in refs]
+        cel.append(f"{np.mean(ms) / 1000:.2f} s" if ms else "–")
+        print(f"| {m} | " + " | ".join(cel) + " |")
+
+    print("\n### WER per soort zin (schone opname, zonder filter)\n")
+    soorten = ["vraag", "kort", "winkel"]
+    print("| Motor | " + " | ".join(soorten) + " |")
+    print("|---|" + "---|" * len(soorten))
+    for m in motoren:
+        cel = []
+        for s in soorten:
+            rows = [errs(r, None) for r in data[m] if r["variant"] == "schoon" and r["id"] in refs and refs[r["id"]]["soort"] == s]
+            cel.append(pct(W.wer(rows)) if rows else "–")
+        print(f"| {m} | " + " | ".join(cel) + " |")
+
+    print("\n### Korte antwoorden (9 zinnen × 7 varianten): weggegooid door het filter, oud → nieuw\n")
+    print("| Motor | goed herkend | weggegooid oud | weggegooid nieuw | waarvan goed herkend: oud weg → nieuw weg |")
+    print("|---|---|---|---|---|")
+    for m in motoren:
+        kort = [r for r in data[m] if r["id"] in refs and refs[r["id"]]["soort"] == "kort" and r["tekst"] is not None]
+        goed = [r for r in kort if errs(r, None)[0] == 0]
+        print(f"| {m} | {len(goed)}/{len(kort)} | {sum(r['oud_weg'] for r in kort)} | {sum(r['nieuw_weg'] for r in kort)} | "
+              f"{sum(r['oud_weg'] for r in goed)} → {sum(r['nieuw_weg'] for r in goed)} |")
+
+    print("\n### Opnames zonder spraak: verzonnen tekst die doorkomt, oud → nieuw filter\n")
+    print("| Motor | " + " | ".join(ZONDER_SPRAAK) + " |")
+    print("|---|" + "---|" * len(ZONDER_SPRAAK))
+    for m in motoren:
+        cel = []
+        for v in ZONDER_SPRAAK:
+            rs = [r for r in data[m] if r["variant"] == v]
+            door_oud = sum(1 for r in rs if r["tekst"] is not None and not r["oud_weg"])
+            door_nieuw = sum(1 for r in rs if r["tekst"] is not None and not r["nieuw_weg"])
+            geweigerd = sum(1 for r in rs if r["tekst"] is None)
+            cel.append(f"{door_oud} → {door_nieuw} van {len(rs)}" + (f" ({geweigerd} stil)" if geweigerd else "") if rs else "–")
+        print(f"| {m} | " + " | ".join(cel) + " |")
+    verzonnen = sorted({(m, r["tekst"].strip()) for m in motoren for r in data[m] if r["variant"] in ZONDER_SPRAAK and r["tekst"] and r["tekst"].strip()})
+    if verzonnen:
+        print("\nVerzonnen teksten bij opnames zonder spraak: " + "; ".join(f"{m}: \"{t}\"" for m, t in verzonnen[:20]))
+
+
+def main() -> None:
+    ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
+    sub = ap.add_subparsers(dest="stap", required=True)
+    a = sub.add_parser("maak")
+    a.add_argument("--modellen", required=True)
+    a = sub.add_parser("herken")
+    a.add_argument("--modellen", required=True)
+    a.add_argument("--motor", action="append", required=True,
+                   help="base-snel, small-snel, turbo-snel, turbo-nauwkeurig, small-nauwkeurig, parakeet")
+    a.add_argument("--varianten", nargs="*")
+    a.add_argument("--threads", type=int, default=4)
+    a.add_argument("--map", default="uitkomst", help="uitvoermap in werk/; 'tijd' = aparte tijdmeting op een rustige computer")
+    sub.add_parser("rapport")
+    args = ap.parse_args()
+    {"maak": maak, "herken": herken, "rapport": rapport}[args.stap](args)
+
+
+if __name__ == "__main__":
+    main()

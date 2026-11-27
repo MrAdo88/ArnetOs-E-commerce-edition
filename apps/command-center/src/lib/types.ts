@@ -4124,12 +4124,14 @@ export interface AnalysisPreview {
 /** Spraakherkenning met meetgegevens (B177). */
 export interface Transcript {
   text: string;
-  /** "base", "small" of "turbo". */
+  /** "base", "small", "turbo" of "parakeet". */
   model: string;
-  /** "whisper-server" (model blijft geladen) of "whisper-cli". */
+  /** "sherpa-parakeet", "whisper-server", "whisper-server-gpu" of "whisper-cli". */
   engine: string;
   /** Rekentijd in de kern (ms). */
   ms: number;
+  /** Leeg, of wat er eerst misging voordat deze motor het overnam (B356), bijv. "Parakeet TDT v3 mislukte (…); Whisper gebruikt". */
+  fallback?: string;
 }
 
 /** ElevenLabs (B177). */

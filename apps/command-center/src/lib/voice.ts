@@ -45,11 +45,58 @@ export function smooth(prev: Levels, next: Levels, attack = 0.6, release = 0.18)
   }) as Levels;
 }
 
+/**
+ * Omzetten naar 16 kHz met een laagdoorlaatfilter ervoor (B356). Alleen middelen (zoals vóór B356) liet
+ * tonen boven 8 kHz (sisklanken, ruis van ventilatoren) als vervormde lagere tonen terugkomen
+ * ("aliasing"). Nu: per uitvoersample een gewogen som van de omliggende invoer (windowed sinc, Blackman,
+ * kantelpunt 7,2 kHz); wat boven 8 kHz zit valt weg, spraak tot ±7 kHz blijft gelijk.
+ */
+export function resampleTo16k(all: Float32Array, inRate: number): Float32Array {
+  const ratio = inRate / 16000;
+  const out = new Float32Array(Math.floor(all.length / ratio));
+  // Kantelpunt in cycli per invoersample: 7,2 kHz, of lager als de invoer zelf minder dan 16 kHz is.
+  const fc = (Math.min(inRate, 16000) * 0.45) / inRate;
+  const half = Math.ceil(8 / fc); // 8 nuldoorgangen aan elke kant
+  // Filtervorm vooraf in een tabel (256 punten per invoersample), zodat een lange opname snel blijft.
+  const steps = 256;
+  const table = new Float32Array(half * steps + 2);
+  for (let k = 0; k < table.length; k++) {
+    const x = k / steps;
+    const sinc = x === 0 ? 1 : Math.sin(2 * Math.PI * fc * x) / (2 * Math.PI * fc * x);
+    const w = x >= half ? 0 : 0.42 + 0.5 * Math.cos((Math.PI * x) / half) + 0.08 * Math.cos((2 * Math.PI * x) / half);
+    table[k] = sinc * w;
+  }
+  for (let i = 0; i < out.length; i++) {
+    const center = i * ratio;
+    const from = Math.max(0, Math.ceil(center - half));
+    const to = Math.min(all.length - 1, Math.floor(center + half));
+    let sum = 0;
+    let weight = 0;
+    for (let j = from; j <= to; j++) {
+      const t = Math.abs(j - center) * steps;
+      const k = Math.floor(t);
+      const h = table[k] + (table[k + 1] - table[k]) * (t - k);
+      sum += all[j] * h;
+      weight += h;
+    }
+    // Delen door de som van de gewichten: een constante blijft precies gelijk, ook aan de randen.
+    out[i] = weight > 0 ? sum / weight : 0;
+  }
+  return out;
+}
+
 /** Opname (Float32, elke frequentie) → WAV 16 kHz, mono, 16 bit, zoals whisper.cpp hem wil. */
 export function encodeWav16k(chunks: Float32Array[], inRate: number): Uint8Array {
   const total = chunks.reduce((n, c) => n + c.length, 0);
-  const ratio = inRate / 16000;
-  const out = Math.floor(total / ratio);
+  // Samples achter elkaar zetten over de losse stukken heen.
+  const all = new Float32Array(total);
+  let pos = 0;
+  for (const c of chunks) {
+    all.set(c, pos);
+    pos += c.length;
+  }
+  const samples = inRate === 16000 ? all : resampleTo16k(all, inRate);
+  const out = samples.length;
   const buf = new Uint8Array(44 + out * 2);
   const dv = new DataView(buf.buffer);
   const text = (o: number, t: string) => [...t].forEach((c, i) => dv.setUint8(o + i, c.charCodeAt(0)));
@@ -65,19 +112,8 @@ export function encodeWav16k(chunks: Float32Array[], inRate: number): Uint8Array
   dv.setUint16(34, 16, true);
   text(36, "data");
   dv.setUint32(40, out * 2, true);
-  // Samples achter elkaar lezen over de losse stukken heen, en per uitvoersample middelen.
-  const all = new Float32Array(total);
-  let pos = 0;
-  for (const c of chunks) {
-    all.set(c, pos);
-    pos += c.length;
-  }
   for (let i = 0; i < out; i++) {
-    const a = Math.floor(i * ratio);
-    const b = Math.max(a + 1, Math.floor((i + 1) * ratio));
-    let s = 0;
-    for (let j = a; j < b && j < total; j++) s += all[j];
-    const v = Math.max(-1, Math.min(1, s / (b - a)));
+    const v = Math.max(-1, Math.min(1, samples[i]));
     dv.setInt16(44 + i * 2, Math.round(v * 32767), true);
   }
   return buf;
