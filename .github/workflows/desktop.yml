@@ -911,7 +911,13 @@ jobs:
             geen verzonnen marktcijfers meer als feit, ziet onbetaalde bestellingen, en "pas die offerte aan" zet het team echt aan
             het werk. Getest met tests en met 100 vragen aan het echte GPT-4.1; niet door een mens in de app.
 
-            v0.24.48: ARIA onthoudt een lang gesprek beter. Wat je eerder zelf vertelde (een prijs, je doel, je cijfers) blijft
+            v0.24.48: De vereenvoudigde app is nu ook op een smal venster en in de lichte weergave goed te gebruiken. Op een
+            smal scherm (of een laptop met grote letters) tik je op een pictogram en zie je alles wat eronder valt; eerder
+            ontbrak daar het menu. In de lichte weergave is het noodstop-venster weer goed leesbaar. Zoeken op een oude naam
+            (zoals "AI Connect" of "Dashboard") vindt de pagina onder de nieuwe naam, en de AI-status bovenin zegt hetzelfde
+            als ARIA. Getest met de automatische tests en in de browserversie; niet door een mens op Windows, Mac of Linux.
+
+            v0.24.49: ARIA onthoudt een lang gesprek beter. Wat je eerder zelf vertelde (een prijs, je doel, je cijfers) blijft
             ze weten, ook na veel berichten. Getest met tests en met het echte GPT-4.1; niet door een mens in de app.
 
             **Let op:** de app is nog niet ondertekend. Windows toont "Onbekende uitgever"
