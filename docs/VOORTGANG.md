@@ -18,6 +18,12 @@ Legenda: ✅ klaar · 🔄 bezig · ⏳ nog niet gestart · ⛔ geblokkeerd
 
 
 
+## Uitleg over verzenden blijft staan (B354) (27-11)
+
+⏳ Op de werktak. ARIA's levertijd-advies ("bestellingen na dinsdag worden donderdag verstuurd") werd soms weggehaald,
+met een onterechte waarschuwing "ARNET heeft niets verstuurd". Nu blijft zo'n uitleg staan; een echte bewering ("ik heb
+je bestelling verstuurd") gaat er nog steeds uit. Getest: kerntest en 6 gesprekken met het echte GPT-4.1 via de kern.
+
 ## Eindtest D: testproduct als concept (B353) (27-11)
 
 ✅ Webshop → Proefwijziging: nieuwe knop "Testproduct als concept (D)". Na je goedkeuring maakt ARNET "ARNET-proef (mag
