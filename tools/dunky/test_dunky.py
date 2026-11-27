@@ -158,7 +158,7 @@ class Trainingsdata(unittest.TestCase):
         for r in train:
             if r["soort"] == "route":
                 per_keuze[r["messages"][2]["content"]] = per_keuze.get(r["messages"][2]["content"], 0) + 1
-        self.assertEqual(set(per_keuze.values()), {23}, per_keuze)  # v0.8 (B328): 23 per keuze
+        self.assertEqual(set(per_keuze.values()), {23}, per_keuze)  # v0.8 (B332): 23 per keuze
         # v0.5 (B318): 70 beschrijvingen, elk 35 tot 44 woorden; voorraad op nul is voorraad met aantal 0, een
         # actie- of kortingsprijs is winkel.prijs.
         beschr = [r for r in train if r["soort"] == "beschrijving"]

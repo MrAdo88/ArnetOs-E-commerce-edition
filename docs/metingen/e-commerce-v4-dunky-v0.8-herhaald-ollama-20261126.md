@@ -1,6 +1,6 @@
 # Meting e-commerce v4 (77 taken): Dunky v0.8 naast basis, v0.3, v0.5 en v0.7, drie keer per model
 
-**Gewone set, nieuwe volgorde (B328)** (26-11-2026, cloud-ontwikkelomgeving, alleen processor, Ollama 0.40.17,
+**Gewone set, nieuwe volgorde (B332)** (26-11-2026, cloud-ontwikkelomgeving, alleen processor, Ollama 0.40.17,
 temperatuur 0, met opwarmen, zonder de nacontrole van ARNET). Elk model drie keer: zoals de set is, omgekeerd, en in
 sprongen (eerst de even, dan de oneven taken), zodat bijna elke taak per keer een andere vorige vraag heeft.
 Basis, v0.3, v0.5 en v0.7 geven precies dezelfde cijfers als met de oude volgorde (B326).
