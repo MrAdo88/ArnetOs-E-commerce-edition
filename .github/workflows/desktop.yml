@@ -934,6 +934,11 @@ jobs:
             bewijstekst. Getest met tests en een nagebootste Shopify; nog niet met je echte winkel en niet door een mens op
             Windows, Mac of Linux.
 
+            v0.24.52: Minder losse schermen. Boekhouding heeft nu tabbladen (Btw en kasboek, Winst en kosten, Grootboek) en
+            Koppelingen ook (Apps koppelen, Gevorderd, Software-overzicht, Eigen server). Het menu bij Geld en Gereedschap is
+            daardoor korter; er is niets verdwenen: zoeken op een oude naam (zoals "Grootboek" of "Financiën") opent het
+            juiste tabblad. Getest met de automatische tests en in de browserversie; niet door een mens op Windows, Mac of Linux.
+
             **Let op:** de app is nog niet ondertekend. Windows toont "Onbekende uitgever"
             (kies *Meer info* → *Toch uitvoeren*); macOS zegt "onbekende ontwikkelaar"
             (klik met rechts op de app → *Open*). Linux: `.deb` (Ubuntu/Debian) of `.AppImage`.
