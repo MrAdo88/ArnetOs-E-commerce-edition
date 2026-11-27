@@ -3,7 +3,7 @@
 **Gewone set, nieuwe volgorde (B332)** (26-11-2026, cloud-ontwikkelomgeving, alleen processor, Ollama 0.40.17,
 temperatuur 0, met opwarmen, zonder de nacontrole van ARNET). Elk model drie keer: zoals de set is, omgekeerd, en in
 sprongen (eerst de even, dan de oneven taken), zodat bijna elke taak per keer een andere vorige vraag heeft.
-Basis, v0.3, v0.5 en v0.7 geven precies dezelfde cijfers als met de oude volgorde (B326).
+Basis, v0.3, v0.5 en v0.7 geven precies dezelfde cijfers als met de oude volgorde (B326): met opwarmen maakt de volgorde geen verschil meer.
 Controlegetal dunky-v0.8-q8_0.gguf: `2a414fb5…b0c743`.
 
 De score volgt vaste regels en beoordeelt geen taal.

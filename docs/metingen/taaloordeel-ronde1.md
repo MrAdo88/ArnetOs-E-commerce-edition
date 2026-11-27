@@ -12,6 +12,10 @@ Voorbeeld: `1 B ja, 2 geen, 3 A nee, …`. Twijfel je tussen twee, kies er toch 
 
 Let op taal (klopt het Nederlands?), of het waar is (staat er niets in dat niet bij de kenmerken staat?) en of het
 verkoopt. Open het bestand `taaloordeel-ronde1-sleutel.json` pas als je klaar bent: daarin staat welk model wat schreef.
+Lees vóór je oordeel ook de andere meetverslagen in deze map en `docs/ARNET_MODELS_PROGRESS.md` niet: daarin staan
+stukken van dezelfde teksten met de modelnaam erbij.
+
+De tien producten zijn met een vast startgetal gekozen uit de twintig beschrijvingstaken, vóór het lezen van de teksten.
 
 Herkomst: de taken zijn door Claude opgesteld; de teksten zijn gemaakt op 26-11-2026 in Ollama (temperatuur 0, met
 opwarmen), zonder nalezen of verbeteren.

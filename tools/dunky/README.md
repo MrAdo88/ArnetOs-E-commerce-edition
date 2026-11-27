@@ -51,7 +51,7 @@ Daar zit dus de winst: gereedschap kiezen, en eerlijk zeggen dat er geen regel i
 - Verdeling van de 630 trainingsvoorbeelden (v0.8): gereedschap kiezen 237, geen regel 112, regel gebruiken 72,
   verlopen regel 24, doorsturen 115, productbeschrijving 70. De "geen regel"-vragen zijn uit onderdelen samengesteld (bijvoorbeeld
   "Welk btw-tarief geldt voor …" met twintig verschillende zaken); dat is veel van hetzelfde soort zin.
-- Doorsturen zit erbij (sinds v0.4 20 per keuze, daarvoor 10) om te voorkomen dat het bijtrainen die taak slechter
+- Doorsturen zit erbij (sinds v0.8 23 per keuze, v0.4 tot v0.7 20, daarvoor 10) om te voorkomen dat het bijtrainen die taak slechter
   maakt. In v0.4 ging doorsturen op de gewone set en set v2 foutloos (set v3: 24 van 25); v0.5 houdt dezelfde voorbeelden.
 - Productbeschrijvingen: met de hand geschreven. In set v3 gingen 7 taken (vrije tekst) over dezelfde soort product;
   de lekcontrole ziet dat sinds B324 en die taken zijn vervangen (set v4). In v0.6 zijn 33 voorbeelden herschreven zonder de gevonden verzonnen beloften, met een controle. In v0.7 is die controle strenger (ook vervoegingen, losse getallen en telwoorden) en eist een tweede controle dat elke beschrijving alle gegeven kenmerken noemt; 21 beschrijvingen herschreven. Beloften in heel eigen woorden kan geen woordcontrole vangen. In v0.2 te kort (17 woorden);
