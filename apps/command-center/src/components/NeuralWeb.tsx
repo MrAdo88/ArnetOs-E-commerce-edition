@@ -77,7 +77,7 @@ const ICONS: Record<NodeId, LucideIcon> = {
 /** Waar een klik op een onderdeel naartoe gaat (bestaande schermen; niets dubbel bouwen). */
 const OPEN: Record<NodeId, { label: string; page?: Page; focus?: string; rail?: boolean }> = {
   aria: { label: "Praat met ARIA", rail: true },
-  agents: { label: "Hulpjes openen", page: "agents" },
+  agents: { label: "Opdrachten openen", page: "agents" },
   kennis: { label: "Kennis en leren openen", page: "learning" },
   tools: { label: "Werk en tools openen", page: "workspace" },
   integraties: { label: "Koppelingen openen", page: "apps" },

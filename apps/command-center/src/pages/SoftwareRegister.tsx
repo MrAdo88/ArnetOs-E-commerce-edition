@@ -344,7 +344,7 @@ export function SoftwareRegister() {
       {reg && tab === "editie" && <PerEdition reg={reg} />}
       {reg && tab === "agent" && <PerAgent reg={reg} />}
       <p className="muted small">
-        "Verbonden" alleen met een gekoppeld account én een sleutel in de keyring. "Niet gevonden" = niet op deze computer aangetroffen. Via Zapier, Make of n8n kan ARNET
+        "Verbonden" alleen met een gekoppeld account én een sleutel in de sleutelkluis van je computer (keyring). "Niet gevonden" = niet op deze computer aangetroffen. Via Zapier, Make of n8n kan ARNET
         alleen versturen (met jouw akkoord), niet lezen; of een app daar zit, controleer je in je eigen account.
       </p>
     </div>

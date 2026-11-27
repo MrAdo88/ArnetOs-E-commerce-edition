@@ -1,6 +1,7 @@
 import { Fragment, useCallback, useEffect, useRef, useState } from "react";
 import { Cpu, Download, Gauge, Trash2 } from "lucide-react";
 import { useApp } from "../App";
+import { Uitleg } from "../components/Uitleg";
 import { Fold } from "../components/Fold";
 import { errorText } from "../lib/api";
 import { AI_PROVIDERS, ARNET_LLM_FIT_LABEL, formatLlmMetrics } from "../lib/rules";
@@ -178,7 +179,10 @@ function Ollama({ o, reload }: { o: AiConnectOverview; reload: () => void }) {
   return (
     <section className="card stack" role="region" aria-label="Ollama">
       <h2 className="section-title">Gratis AI op deze computer (Ollama)</h2>
-      <p className="muted">Geen AI-rekening, je gegevens blijven op je computer. Het kost wel schijfruimte, stroom en geheugen.</p>
+      <p className="muted">
+        Geen AI-rekening, je gegevens blijven op je computer. Het kost wel schijfruimte, stroom en geheugen.
+        <Uitleg term="een model">Het "brein" dat de AI gebruikt: een groot bestand dat je één keer downloadt. Groter is slimmer maar trager; ARNET raadt er hieronder één aan dat goed past bij jouw computer.</Uitleg>
+      </p>
       {/* B221: eerst de computercheck en één aanbevolen model met één knop; de hele lijst staat eronder. */}
       <div className="ac-note stack" role="region" aria-label="Computercheck">
         <b>Computercheck</b>

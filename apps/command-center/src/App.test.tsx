@@ -12,7 +12,7 @@ import { GROUPS, groupOf, MERGED, mergedOf, PAGES, type Page } from "./lib/navig
 const TAB_PAGES = new Set(MERGED.flatMap((m) => m.tabs.slice(1).map((x) => PAGES[x.page].label)));
 import { AGENT_AVATARS, avatarMotion } from "./lib/avatars";
 import { agentState, DONE_WINDOW_MS } from "./components/AgentAvatar";
-import type { Approval, WorkItem } from "./lib/types";
+import type { AppAction, Approval, EventMailStatus, WorkItem } from "./lib/types";
 import { ffmpegHint } from "./pages/Video";
 import { createMockBackend, EMPTY_GROWTH_INPUT } from "./lib/api";
 import { budgetPercent, centsToInput, formatEuro, formatMoney, parseEuroInput, plainMissing, quarterLabel } from "./lib/format";
@@ -30,10 +30,10 @@ const RENAMED: Record<string, string> = {
   Home: "Overzicht",
   Dashboard: "Overzicht",
   Apps: "Koppelingen",
-  "AI Workspace": "Mijn hulpjes",
+  "AI Workspace": "Alle hulpjes",
   Applicaties: "Alle onderdelen",
   "Alle applicaties": "Alle onderdelen",
-  Agents: "Hulpjes instellen",
+  Agents: "Opdrachten en instellingen",
   "AI Connect": "AI kiezen",
   "Task Commander": "Plannen",
   "Learning Studio": "Kennis en leren",
@@ -1630,6 +1630,68 @@ describe("Command Center", () => {
     expect(await screen.findByText("Leverancier zoeken")).toBeTruthy();
     expect(screen.getByText("Mislukt")).toBeTruthy();
     expect(screen.getAllByText("Demo").length).toBe(2);
+  });
+
+  it("B355: afgerond gebeurteniswerk als mail klaarzetten via Goedkeuringen, aanpasbaar, niets verstuurd", async () => {
+    const base = createMockBackend();
+    // De demo heeft geen gebeurteniswerk en zegt dat eerlijk.
+    expect(await base.eventMailWork()).toEqual([]);
+    await expect(base.eventMailConcept(1)).rejects.toMatch(/niet uit een gebeurtenis/);
+    await expect(base.eventMailPropose(1, "google", "a@b.nl", "x", "y")).rejects.toMatch(/niet uit een gebeurtenis/);
+    let card: number | null = null;
+    let status: EventMailStatus | null = null;
+    const proposed: unknown[][] = [];
+    const backend = {
+      ...base,
+      // Nagebootst: een betaalde factuur (werk klaar), een nieuwe klant (werk nog bezig) en een offerte waarvan de
+      // mail werd afgewezen (er mag een nieuwe).
+      eventMailWork: async () => [
+        { run_id: 2, kind: "factuur_betaald", name: "Factuur 2026-0001 van Bakkerij De Vries betaald", work_id: 7, state: "COMPLETED" as const, mail_action_id: card, mail_status: status },
+        { run_id: 1, kind: "nieuwe_klant", name: "Nieuwe klant Jansen", work_id: 6, state: "RUNNING" as const, mail_action_id: null, mail_status: null },
+        { run_id: 0, kind: "offerte_geaccepteerd", name: "Offerte 2026-003 van Jansen geaccepteerd", work_id: 5, state: "COMPLETED" as const, mail_action_id: 12, mail_status: "afgewezen" as const },
+      ],
+      eventMailConcept: async (workId: number) => ({
+        work_id: workId, kind: "factuur_betaald", to: "info@devries.nl", subject: "Bedankt voor je betaling – factuur 2026-0001",
+        body: "Beste klant,\n\nDank voor je betaling.\n\nGroet", apps: ["google", "microsoft"],
+      }),
+      eventMailPropose: async (...args: [number, string, string, string, string]) => {
+        proposed.push(args);
+        if (args[4].includes("[")) throw "Vul eerst de woorden tussen [haken] in";
+        card = 31;
+        status = "wacht_op_goedkeuring";
+        const action: AppAction = { id: 31, app: "microsoft", kind: "mail_versturen", title: `Mail versturen aan ${args[2]}`, payload: {}, status: "wacht_op_goedkeuring", due_at: null, result: null, error: null, approval_id: 900, task_id: 0, created_at: "", updated_at: "" };
+        return action;
+      },
+    };
+    render(<App backend={backend} />);
+    await screen.findByText("Systeemstatus");
+    nav("Taken");
+    const group = within(await screen.findByRole("group", { name: "Werk uit een gebeurtenis" }));
+    // Alleen afgerond werk krijgt de knop.
+    expect(within(group.getByRole("listitem", { name: "Werk Nieuwe klant Jansen" })).queryByRole("button")).toBeNull();
+    // Afgewezen: de echte stand, en opnieuw klaarzetten mag.
+    const afgewezen = within(group.getByRole("listitem", { name: "Werk Offerte 2026-003 van Jansen geaccepteerd" }));
+    expect(afgewezen.getByText("mail #12: afgewezen, niet verstuurd")).toBeTruthy();
+    expect(afgewezen.getByRole("button", { name: "Opnieuw als mail klaarzetten" })).toBeTruthy();
+    fireEvent.click(group.getByRole("button", { name: "Als mail klaarzetten" }));
+    const form = within(await group.findByRole("form", { name: "Mail klaarzetten" }));
+    expect((form.getByLabelText("Ontvanger") as HTMLInputElement).value).toBe("info@devries.nl");
+    expect((form.getByLabelText("Onderwerp") as HTMLInputElement).value).toBe("Bedankt voor je betaling – factuur 2026-0001");
+    expect((form.getByLabelText("Tekst van de mail") as HTMLTextAreaElement).value).toContain("Dank voor je betaling.");
+    // [haken]: geweigerd, met een eerlijke fout; het formulier blijft staan.
+    fireEvent.change(form.getByLabelText("Tekst van de mail"), { target: { value: "Beste [naam]," } });
+    fireEvent.click(form.getByRole("button", { name: "Klaarzetten voor goedkeuring" }));
+    expect(await group.findByText("Vul eerst de woorden tussen [haken] in")).toBeTruthy();
+    // Aangepast en bevestigd: precies dat gaat naar de goedkeuringskaart.
+    fireEvent.change(form.getByLabelText("Versturen met"), { target: { value: "microsoft" } });
+    fireEvent.change(form.getByLabelText("Ontvanger"), { target: { value: "jan@devries.nl" } });
+    fireEvent.change(form.getByLabelText("Tekst van de mail"), { target: { value: "Beste Jan,\n\nDank!" } });
+    fireEvent.click(form.getByRole("button", { name: "Klaarzetten voor goedkeuring" }));
+    expect(await group.findByText("Staat bij Goedkeuringen; er is nog niets verstuurd.")).toBeTruthy();
+    expect(proposed[1]).toEqual([7, "microsoft", "jan@devries.nl", "Bedankt voor je betaling – factuur 2026-0001", "Beste Jan,\n\nDank!"]);
+    expect(group.queryByRole("form", { name: "Mail klaarzetten" })).toBeNull();
+    expect(await group.findByText("mail #31: wacht op goedkeuring (nog niet verstuurd)")).toBeTruthy();
+    expect(group.queryByRole("button", { name: "Als mail klaarzetten" })).toBeNull();
   });
 
   it("Automatiseringen: maken, nu uitvoeren, pauzeren en verwijderen; geld nooit automatisch", async () => {
@@ -4595,7 +4657,7 @@ describe("Nieuwe schil en Home (B73)", () => {
     expect(within(document.querySelector(".topbar") as HTMLElement).getByRole("button", { name: "Instellingen" })).toBeTruthy();
     // Alle 28 oude pagina's zitten in een groep
     const all = menuLabels();
-    for (const old of ["Creative Studio", "Kennis en leren", "Koppelingen", "AI kiezen", "Browser", "Groei", "Hulpjes instellen", "Taken", "Goedkeuringen", "Webshop", "Financiën", "Boekhouding", "Bank", "Grootboek", "Facturen", "Inkoop", "Offertes", "Uren", "Relaties", "Klantenservice", "Marketing", "Dropshipping", "Video", "Livestream", "Meldingen", "Actielogboek", "Automatiseringen", "Bestanden"])
+    for (const old of ["Creative Studio", "Kennis en leren", "Koppelingen", "AI kiezen", "Browser", "Groei", "Opdrachten en instellingen", "Taken", "Goedkeuringen", "Webshop", "Financiën", "Boekhouding", "Bank", "Grootboek", "Facturen", "Inkoop", "Offertes", "Uren", "Relaties", "Klantenservice", "Marketing", "Dropshipping", "Video", "Livestream", "Meldingen", "Actielogboek", "Automatiseringen", "Bestanden"])
       expect(all.has(old) || TAB_PAGES.has(old), old).toBe(true);
   });
 
@@ -5245,7 +5307,7 @@ describe("Onder één dak (B332)", () => {
       }
     }
     // Alle pagina's die vroeger in de elf groepen stonden (B92) en wat de functielijst noemt.
-    for (const page of ["Overzicht", "Meldingen", "Actielogboek", "Gesprekken", "Taken", "Plannen", "Webshop", "Klantenservice", "Dropshipping", "Inkoop", "Livestream", "Facturen", "Offertes", "Bank", "Financiën", "Boekhouding", "Grootboek", "Uren", "Relaties", "Marketing", "Groei", "Creative Studio", "Video", "Voice Studio", "Mijn hulpjes", "Goedkeuringen", "Hulpjes instellen", "Automatiseringen", "Kennis en leren", "Projecten", "Bestanden", "Browser", "Downloads", "Alle onderdelen", "Koppelingen", "Koppelingen (gevorderd)", "Software-register", "Server-pakket", "AI kiezen"])
+    for (const page of ["Overzicht", "Meldingen", "Actielogboek", "Gesprekken", "Taken", "Plannen", "Webshop", "Klantenservice", "Dropshipping", "Inkoop", "Livestream", "Facturen", "Offertes", "Bank", "Financiën", "Boekhouding", "Grootboek", "Uren", "Relaties", "Marketing", "Groei", "Creative Studio", "Video", "Voice Studio", "Alle hulpjes", "Goedkeuringen", "Opdrachten en instellingen", "Automatiseringen", "Kennis en leren", "Projecten", "Bestanden", "Browser", "Downloads", "Alle onderdelen", "Koppelingen", "Koppelingen (gevorderd)", "Software-register", "Server-pakket", "AI kiezen"])
       expect(seen.has(page) || TAB_PAGES.has(page), `${page} in ${[...seen].join(", ")}`).toBe(true);
   });
 
@@ -5289,7 +5351,7 @@ describe("Rustig en in gewone woorden (B335)", () => {
     render(<App backend={createMockBackend()} />);
     await screen.findByText("Systeemstatus");
     const labels = menuLabels();
-    for (const name of ["Overzicht", "Gesprekken", "Plannen", "Mijn hulpjes", "Hulpjes instellen", "Kennis en leren", "AI kiezen", "Alle onderdelen"]) expect(labels.has(name), name).toBe(true);
+    for (const name of ["Overzicht", "Gesprekken", "Plannen", "Alle hulpjes", "Opdrachten en instellingen", "Kennis en leren", "AI kiezen", "Alle onderdelen"]) expect(labels.has(name), name).toBe(true);
     for (const old of ["Dashboard", "Sessies", "Task Commander", "Learning Studio", "AI Connect", "Connectors", "Alle applicaties"]) expect(labels.has(old), old).toBe(false);
     expect(screen.queryByRole("navigation", { name: "Snelle navigatie" })).toBeNull();
     // Zoeken en opdracht geven blijft bovenin (Ctrl + K), wat de knop Snelle Opdrachten ook deed.
@@ -5437,5 +5499,24 @@ describe("Samengevoegde schermen met tabbladen (B352)", () => {
     fireEvent.keyDown(box, { key: "Enter" });
     expect(await screen.findByRole("heading", { level: 1, name: "Boekhouding" })).toBeTruthy();
     expect(screen.getByRole("tab", { name: "Grootboek" }).getAttribute("aria-selected")).toBe("true");
+  });
+});
+
+describe("Ronde 3 (B356): nieuwe menuteksten vertaald", () => {
+  it("in het Engels: onderdelen, '⋯', weergave en tabbladen in het Engels", async () => {
+    const backend = createMockBackend();
+    await backend.weergaveSave({ ...(await backend.weergaveGet()), ui_language: "en" });
+    render(<App backend={backend} />);
+    const menu = within(await screen.findByRole("navigation", { name: "Main menu" }));
+    expect(await menu.findByRole("button", { name: "Everything under Money" })).toBeTruthy();
+    const view = within(screen.getByRole("group", { name: "Menu view" }));
+    expect(view.getByRole("button", { name: "Simple" })).toBeTruthy();
+    expect(view.getByRole("button", { name: "All features" })).toBeTruthy();
+    fireEvent.click(menu.getByRole("button", { name: "Everything under Money" }));
+    const dlg = within(await screen.findByRole("dialog", { name: "Everything under Money" }));
+    // De knop van de pagina Boekhouding (in het Engels), niet de vastzetknop ernaast.
+    fireEvent.click(dlg.getAllByRole("button").find((b) => !b.getAttribute("aria-label") && /bookkeeping|accounting/i.test(b.textContent ?? ""))!);
+    const tabs = within(await screen.findByRole("tablist", { name: "Accounting" }));
+    expect(tabs.getAllByRole("tab").map((x) => x.textContent)).toEqual(["VAT and cash book", "Profit and costs", "General ledger"]);
   });
 });

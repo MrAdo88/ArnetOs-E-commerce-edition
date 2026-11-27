@@ -18,6 +18,17 @@ Legenda: ✅ klaar · 🔄 bezig · ⏳ nog niet gestart · ⛔ geblokkeerd
 
 
 
+## Gebeurteniswerk als mail klaarzetten (B355) (27-11)
+
+⏳ Op de werktak `claude/mail-via-goedkeuring-b355`. Bij afgerond werk uit een gebeurtenis (factuur betaald, offerte
+geaccepteerd, nieuwe klant) staat op Taken → "Vanzelf na een gebeurtenis" → "Werk uit een gebeurtenis" de knop "Als mail
+klaarzetten". Je ziet ontvanger, onderwerp en tekst, past ze aan en drukt "Klaarzetten voor goedkeuring": de mail staat
+dan bij Goedkeuringen en gaat pas via Gmail of Outlook weg als jij hem goedkeurt. Per werk staat hooguit één mail open; is die
+afgewezen of mislukt, dan kun je opnieuw een mail klaarzetten. Taken toont de echte stand (wacht, verstuurd, afgewezen,
+mislukt, onzeker). Ook opgelost: een schrijfopdracht van een gebeurtenis kon niet "klaar" worden zonder gereedschap.
+Getest: kerntest
+(nagebootste Google-koppeling, niets verstuurd) en Vitest; niet getest met een echt Gmail/Outlook-account.
+
 ## Uitleg over verzenden blijft staan (B354) (27-11)
 
 ⏳ Op de werktak. ARIA's levertijd-advies ("bestellingen na dinsdag worden donderdag verstuurd") werd soms weggehaald,
@@ -95,6 +106,11 @@ niets); nog niet met een echt taalmodel of je echte winkel.
 
 - Kleine letters in alle pagina's groter; piepkleine tekst van 1.753 naar 196 stukjes (gemeten op 40 pagina's).
 - Volgende: deel B (gewone woorden in de pagina's) en C (overlappende schermen samenvoegen), elk eerst met schermafbeeldingen.
+## Eenvoud ronde 3 (B356) (27-11)
+
+- Duidelijke namen: Alle hulpjes, Opdrachten en instellingen. Nieuwe menuteksten ook in het Engels en Arabisch.
+- Technische schermen (Gevorderd, Eigen server, AI kiezen) met een gewone inleiding en "?"-uitleg.
+
 ## Eenvoud ronde 2, deel C: samengevoegde schermen (B352) (27-11)
 
 - Boekhouding met tabbladen (Btw en kasboek, Winst en kosten, Grootboek) en Koppelingen met tabbladen (Apps koppelen, Gevorderd,

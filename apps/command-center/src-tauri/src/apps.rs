@@ -371,6 +371,27 @@ pub async fn event_runs() -> Result<Vec<arnet_core::gebeurtenissen::EventRun>, S
     blocking(move || arnet_core::gebeurtenissen::recent(&db::open(&p)?, 10)).await
 }
 
+/// B355: werk uit een zakelijke gebeurtenis, met of er al een mailkaart klaarstaat.
+#[tauri::command]
+pub async fn event_mail_work() -> Result<Vec<arnet_core::gebeurtenissen::MailWerk>, String> {
+    let p = paths()?;
+    blocking(move || arnet_core::gebeurtenissen::mail_werk(&db::open(&p)?, 50)).await
+}
+
+/// B355: het voorstel voor het formulier (ontvanger, onderwerp, tekst). Schrijft niets.
+#[tauri::command]
+pub async fn event_mail_concept(work_id: i64) -> Result<arnet_core::gebeurtenissen::MailConcept, String> {
+    let p = paths()?;
+    blocking(move || arnet_core::gebeurtenissen::mail_concept(&db::open(&p)?, &store::load_settings(&p)?, work_id)).await
+}
+
+/// B355: de bevestigde mail als goedkeuringskaart klaarzetten (via `propose_mail`); er wordt niets verstuurd.
+#[tauri::command]
+pub async fn event_mail_propose(work_id: i64, app: String, to: String, subject: String, body: String) -> Result<Action, String> {
+    let p = paths()?;
+    blocking(move || arnet_core::gebeurtenissen::mail_klaarzetten(&db::open(&p)?, &p, &store::load_settings(&p)?, work_id, &app, &to, &subject, &body)).await
+}
+
 // --- Bedrijfscontext per winkel (B322): vers uitgerekend, schrijft niets ---
 
 #[tauri::command]
