@@ -1571,6 +1571,28 @@ fn brein_feit(
     let wacht: i64 = telling.iter().map(|t| t.voorstellen).sum();
     let wacht = if wacht > 0 { format!(", en {wacht} voorstel(len) wachten op goedkeuring") } else { String::new() };
     let winkel = edition.pages.contains(&"webshop");
+    // B348: factuur betaald, offerte geaccepteerd, nieuwe klant: per stuk aan of uit, met wie het werk krijgt.
+    let zakelijk = match crate::gebeurtenissen::kind_configs(conn) {
+        Ok(l) => {
+            let delen: Vec<String> = l
+                .iter()
+                .map(|c| match (c.enabled, c.agent.is_empty()) {
+                    (_, true) => format!("{}: niet in deze editie", c.name),
+                    (true, false) => format!(
+                        "{}: aan (zet een opdracht klaar voor {}, hooguit {} per dag)",
+                        c.name,
+                        agents::get(conn, &c.agent).map(|a| a.name).unwrap_or_else(|_| c.agent.clone()),
+                        c.max_per_day
+                    ),
+                    (false, false) => format!("{}: uit", c.name),
+                })
+                .collect();
+            format!(" Verder: {}. Aan te zetten bij Automatiseringen → Vanzelf na een gebeurtenis; de specialist schrijft dan een \
+concepttekst (bijv. een bedankmail) die de gebruiker bij Taken leest en zelf verstuurt. ARNET verstuurt niets. Alleen wat \
+na het aanzetten gebeurt telt.", delen.join("; "))
+        }
+        Err(_) => " Andere gebeurtenissen: stand onbekend (niet te lezen).".to_string(),
+    };
     let gebeurtenis = if winkel {
         let voorraad = match crate::gebeurtenissen::config(conn) {
             Ok(c) if c.enabled => format!("staat aan (hooguit {} per dag)", c.max_per_day),
@@ -1579,12 +1601,10 @@ fn brein_feit(
         };
         format!(
             "  • Vanzelf na een gebeurtenis: bij lage voorraad het team inzetten {voorraad}; aan te zetten bij Webshop → Vanzelf bij lage \
-voorraad. Andere gebeurtenissen (betaling binnen, nieuwe lead, offerte geaccepteerd) kan ARNET nog niet als startpunt gebruiken."
+voorraad. {zakelijk}"
         )
     } else {
-        "  • Vanzelf na een gebeurtenis: in deze editie start niets vanzelf na een gebeurtenis (betaling binnen, nieuwe lead, offerte \
-geaccepteerd kan ARNET nog niet); wel terugkerend werk via Automatiseringen."
-            .to_string()
+        format!("  • Vanzelf na een gebeurtenis:{zakelijk}")
     };
     // Het model zoals de kern het echt kiest (B345-review): het sessiemodel, anders dat van de agent, anders de instellingen.
     let cfg = agentconfig::get(conn, agent_id).ok().map(|c| c.config.model);
