@@ -227,6 +227,8 @@ pub fn hotword_lines(paths: &Paths, words: &[String]) -> Option<Vec<String>> {
     }
     let bpe = crate::spraakwoorden::Bpe::cached(&tokenizer_path(paths), &parakeet_dir(paths).join("tokens.txt")).ok()?;
     let lines: Vec<String> = words.iter().filter_map(|w| bpe.phrase(w)).collect();
+    // Zelfde filter als het blijvend geladen hulpprogramma (geen "/", tab of regeleinde).
+    let lines = crate::spraak_parakeet::usable_hotwords(&lines);
     (!lines.is_empty()).then_some(lines)
 }
 
@@ -701,7 +703,8 @@ pub fn transcribe_parakeet_info(paths: &Paths, wav: &[u8], lang: &str, words: &[
             format!("blijvend geladen Parakeet mislukte ({e}); los programma gebruikt")
         }
     };
-    let text = transcribe_parakeet_once(paths, wav, &hotwords)?;
+    // Mislukken beide, dan blijft ook de fout van het hulpprogramma in de melding staan.
+    let text = transcribe_parakeet_once(paths, wav, &hotwords).map_err(|e| if note.is_empty() { e } else { format!("{e} (eerder: {note})") })?;
     Ok(ParakeetOut { text, engine: "sherpa-parakeet", note })
 }
 
@@ -910,6 +913,7 @@ mod tests {
         };
         script("sherpa-onnx-vad", &vad_body);
         let answer = match motor {
+            Some("!kapot") => "echo 'kapot programma' >&2; exit 1".to_string(),
             Some(t) => format!("echo '{{\"text\": \"{t}\"}}'"),
             None => "for a; do f=$a; done; n=$(wc -c < \"$f\" | tr -d ' '); echo \"{\\\"text\\\": \\\"grootte $n\\\"}\"".to_string(),
         };
@@ -1080,6 +1084,11 @@ mod tests {
         let tr = crate::spraak::transcribe_auto(&p2, &s, &loud_recording(), "nl").unwrap();
         assert_eq!((tr.text.as_str(), tr.engine.as_str()), ("grootte 64044", "sherpa-parakeet"));
         assert!(tr.fallback.contains("blijvend geladen Parakeet mislukte (geheugen vol)"), "{}", tr.fallback);
+        // Mislukken beide: de fout van het hulpprogramma staat nog in de melding.
+        let (_d4, p4) = fake_sherpa("spraak", true, Some("!kapot"));
+        fake_helper(&p4, false);
+        let err = crate::spraak::transcribe_auto(&p4, &s, &loud_recording(), "nl").unwrap_err();
+        assert!(err.contains("kapot programma") && err.contains("geheugen vol"), "{err}");
         // Zonder hulpprogramma: gewoon het losse programma, zonder melding.
         let (_d3, p3) = fake_sherpa("spraak", true, None);
         let tr = crate::spraak::transcribe_auto(&p3, &s, &loud_recording(), "nl").unwrap();

@@ -3,8 +3,10 @@
 //! Het losse `sherpa-onnx-offline` laadt bij elke vraag het hele model opnieuw (gemeten 1,8 s per vraag tegen
 //! 0,25 s als het geladen blijft). Het meegeleverde hulpprogramma `arnet-parakeet` (tools/arnet-parakeet, C) laadt
 //! de C-bibliotheek uit het Sherpa-ONNX-pakket dat ARNET al downloadt, houdt het model geladen en praat via
-//! stdin/stdout: geen netwerkpoort. Eén vraag tegelijk, tijdslimiet per vraag, na 10 minuten niets doen stopt
-//! het (geheugen vrij), bij afsluiten van de app ook. Lukt iets niet, dan gebruikt de kern het losse programma.
+//! stdin/stdout: geen netwerkpoort. Eén vraag tegelijk, tijdslimieten, na 10 minuten niets doen stopt het (geheugen
+//! vrij), bij afsluiten van de app ook (zonder te wachten op een lopende vraag). Lukt starten of laden niet, dan
+//! probeert de kern het met dezelfde instellingen niet opnieuw tot de app herstart, en gebruikt hij meteen het losse
+//! programma (rem tegen een terugkerende fout).
 
 use std::io::{BufRead, Write};
 use std::path::{Path, PathBuf};
@@ -15,10 +17,10 @@ use std::time::{Duration, Instant};
 
 /// Na zoveel stilte stopt het hulpprogramma.
 pub const IDLE: Duration = Duration::from_secs(10 * 60);
-/// Zo lang mag het laden van het model duren.
-pub const START_TIMEOUT: Duration = Duration::from_secs(60);
-/// Langste herkenning van één vraag (een opname van 2 minuten is ruim binnen een minuut klaar).
-pub const ASK_TIMEOUT: Duration = Duration::from_secs(90);
+/// Zo lang mag starten + het model laden duren.
+pub const START_TIMEOUT: Duration = Duration::from_secs(30);
+/// Basis-tijdslimiet per vraag; daar komt de duur van de opname bij.
+pub const ASK_TIMEOUT: Duration = Duration::from_secs(30);
 
 /// Wat het hulpprogramma geladen heeft; anders = opnieuw starten.
 #[derive(Clone, Debug, PartialEq)]
@@ -32,24 +34,20 @@ pub struct Key {
 }
 
 struct Running {
-    child: Child,
     stdin: ChildStdin,
     lines: Receiver<String>,
     key: Key,
     last_used: Instant,
 }
 
-impl Running {
-    fn kill(mut self) {
-        drop(self.stdin);
-        let _ = self.child.kill();
-        let _ = self.child.wait();
-    }
-}
-
 /// Eén blijvend hulpprogramma (in de app: `HELPER`; tests maken hun eigen).
 pub struct Helper {
     state: Mutex<Option<Running>>,
+    /// Apart van `state`, zodat stoppen nooit hoeft te wachten op een lopende vraag.
+    child: Mutex<Option<Child>>,
+    /// Instellingen waarmee starten of laden mislukte (met de reden): niet opnieuw proberen.
+    failed: Mutex<Vec<(Key, String)>>,
+    start_timeout: Duration,
 }
 
 impl Default for Helper {
@@ -61,7 +59,7 @@ impl Default for Helper {
 pub static HELPER: Helper = Helper::new();
 static REAPER: std::sync::Once = std::sync::Once::new();
 
-/// De naam van de C-bibliotheek in de `lib`-map van het Sherpa-ONNX-pakket v2.0.3.
+/// Mogelijke namen van de C-bibliotheek in het Sherpa-ONNX-pakket v2.0.3 (`lib/`, op Windows soms ook `bin/`).
 pub fn c_api_name() -> &'static str {
     if cfg!(windows) {
         "sherpa-onnx-c-api.dll"
@@ -72,10 +70,21 @@ pub fn c_api_name() -> &'static str {
     }
 }
 
+/// De C-bibliotheek in het geïnstalleerde pakket: eerst `lib/`, dan `bin/`.
+pub fn c_api_lib(paths: &crate::store::Paths) -> Option<PathBuf> {
+    [crate::spraak_sherpa::sherpa_lib_dir(paths), crate::spraak_sherpa::sherpa_bin_dir(paths)].into_iter().map(|d| d.join(c_api_name())).find(|p| p.is_file())
+}
+
 /// Het meegeleverde hulpprogramma (naast whisper), of anders in de Sherpa-ONNX-map; `None` als het er niet is.
 pub fn helper_bin(paths: &crate::store::Paths) -> Option<PathBuf> {
     let name = format!("arnet-parakeet{}", std::env::consts::EXE_SUFFIX);
     [crate::subtitles::whisper_dir().join(&name), crate::spraak_sherpa::sherpa_bin_dir(paths).join(&name)].into_iter().find(|p| p.is_file())
+}
+
+/// Woorden die het protocol zouden breken (tab, regeleinde) of waar "/" in staat (scheidt de woorden): weg.
+/// Zelfde filter voor het hulpprogramma en het losse programma.
+pub fn usable_hotwords(lines: &[String]) -> Vec<String> {
+    lines.iter().filter(|w| !w.trim().is_empty() && !w.contains(['\t', '\n', '\r', '/'])).cloned().collect()
 }
 
 /// Opname (16 kHz mono WAV) als rauwe 16-bit samples voor het hulpprogramma.
@@ -94,17 +103,35 @@ pub fn pcm_file(dir: &Path, wav: &[u8]) -> Result<PathBuf, String> {
 fn line(lines: &Receiver<String>, timeout: Duration) -> Result<String, String> {
     match lines.recv_timeout(timeout) {
         Ok(l) => Ok(l),
-        Err(RecvTimeoutError::Timeout) => Err(format!("gaf binnen {} seconden geen antwoord", timeout.as_secs())),
+        Err(RecvTimeoutError::Timeout) => Err(format!("gaf binnen {} seconden geen antwoord", timeout.as_secs_f32().ceil())),
         Err(RecvTimeoutError::Disconnected) => Err("stopte onverwacht".into()),
     }
 }
 
 impl Helper {
     pub const fn new() -> Self {
-        Helper { state: Mutex::new(None) }
+        Self::with_start_timeout(START_TIMEOUT)
     }
 
-    fn start(key: &Key, configure: &dyn Fn(&mut std::process::Command)) -> Result<Running, String> {
+    /// Met een andere laadtijdslimiet (tests).
+    pub const fn with_start_timeout(start_timeout: Duration) -> Self {
+        Helper { state: Mutex::new(None), child: Mutex::new(None), failed: Mutex::new(Vec::new()), start_timeout }
+    }
+
+    fn kill_child(&self) {
+        if let Ok(mut c) = self.child.lock() {
+            if let Some(mut child) = c.take() {
+                let _ = child.kill();
+                let _ = child.wait();
+            }
+        }
+    }
+
+    fn alive(&self) -> bool {
+        self.child.lock().map(|mut c| c.as_mut().is_some_and(|ch| matches!(ch.try_wait(), Ok(None)))).unwrap_or(false)
+    }
+
+    fn start(&self, key: &Key, configure: &dyn Fn(&mut std::process::Command)) -> Result<Running, String> {
         let dir = &key.model_dir;
         let mut cmd = crate::proces::stil(&key.bin);
         configure(&mut cmd);
@@ -132,6 +159,9 @@ impl Helper {
         };
         let stdin = child.stdin.take().ok_or("geen invoer")?;
         let stdout = child.stdout.take().ok_or("geen uitvoer")?;
+        if let Ok(mut c) = self.child.lock() {
+            *c = Some(child);
+        }
         let (tx, lines) = std::sync::mpsc::channel();
         std::thread::spawn(move || {
             for l in std::io::BufReader::new(stdout).lines().map_while(Result::ok) {
@@ -140,45 +170,51 @@ impl Helper {
                 }
             }
         });
-        let mut r = Running { child, stdin, lines, key: key.clone(), last_used: Instant::now() };
-        match line(&r.lines, START_TIMEOUT) {
-            Ok(l) if l.trim_end() == "KLAAR" || l.starts_with("KLAAR\t") => Ok(r),
+        match line(&lines, self.start_timeout) {
+            Ok(l) if l.trim_end() == "KLAAR" || l.starts_with("KLAAR\t") => Ok(Running { stdin, lines, key: key.clone(), last_used: Instant::now() }),
             Ok(l) => {
-                let why = l.strip_prefix("FOUT\t").unwrap_or(&l).to_string();
-                r.stdin.flush().ok();
-                r.kill();
-                Err(format!("kon het model niet laden: {why}"))
+                self.kill_child();
+                Err(format!("kon het model niet laden: {}", l.strip_prefix("FOUT\t").unwrap_or(&l)))
             }
             Err(e) => {
-                r.kill();
+                self.kill_child();
                 Err(format!("laden {e}"))
             }
         }
     }
 
-    /// Eén herkenning. `hotwords`: regels met modeltokens (eigen woorden), leeg = geen. Bij elke fout wordt het
-    /// hulpprogramma gestopt, zodat de volgende vraag schoon begint.
+    /// Eén herkenning. `hotwords`: regels met modeltokens (eigen woorden), leeg = geen. Bij een fout tijdens een
+    /// vraag stopt het hulpprogramma (de volgende vraag begint schoon); mislukt starten of laden, dan onthoudt het
+    /// dat voor deze instellingen en probeert het niet opnieuw.
     pub fn ask(&self, key: &Key, configure: &dyn Fn(&mut std::process::Command), pcm: &Path, hotwords: &[String], timeout: Duration) -> Result<String, String> {
+        if let Some((_, why)) = self.failed.lock().ok().and_then(|f| f.iter().find(|(k, _)| k == key).cloned()) {
+            return Err(format!("niet opnieuw geprobeerd (eerder: {why})"));
+        }
         let mut guard = self.state.lock().map_err(|_| "interne fout".to_string())?;
-        let reuse = guard.as_mut().is_some_and(|r| matches!(r.child.try_wait(), Ok(None)) && r.key == *key);
+        let reuse = guard.as_ref().is_some_and(|r| r.key == *key) && self.alive();
         if !reuse {
-            if let Some(old) = guard.take() {
-                old.kill();
+            guard.take();
+            self.kill_child();
+            match self.start(key, configure) {
+                Ok(r) => *guard = Some(r),
+                Err(e) => {
+                    if let Ok(mut f) = self.failed.lock() {
+                        f.push((key.clone(), e.clone()));
+                    }
+                    return Err(e);
+                }
             }
-            *guard = Some(Self::start(key, configure)?);
         }
         let r = guard.as_mut().expect("net gestart");
-        // Een tab of regeleinde zou het protocol breken; "/" scheidt de woorden.
-        let words: Vec<&String> = hotwords.iter().filter(|w| !w.contains(['\t', '\n', '\r', '/'])).collect();
-        let request = format!("HERKEN\t{}\t{}\n", pcm.display(), words.iter().map(|w| w.as_str()).collect::<Vec<_>>().join("/"));
+        let words = usable_hotwords(hotwords);
+        let request = format!("HERKEN\t{}\t{}\n", pcm.display(), words.join("/"));
         let answer = r.stdin.write_all(request.as_bytes()).and_then(|_| r.stdin.flush()).map_err(|e| format!("vraag niet verstuurd: {e}")).and_then(|_| line(&r.lines, timeout));
         r.last_used = Instant::now();
         match answer {
             Ok(l) if l.starts_with("TEKST\t") || l == "TEKST" => Ok(l.strip_prefix("TEKST").unwrap_or("").trim_start_matches('\t').trim().to_string()),
             other => {
-                if let Some(old) = guard.take() {
-                    old.kill();
-                }
+                guard.take();
+                self.kill_child();
                 match other {
                     Ok(l) => Err(l.strip_prefix("FOUT\t").unwrap_or(&l).to_string()),
                     Err(e) => Err(e),
@@ -187,29 +223,28 @@ impl Helper {
         }
     }
 
-    /// Stopt het hulpprogramma als het langer dan `idle` niet gebruikt is.
+    /// Stopt het hulpprogramma als het langer dan `idle` niet gebruikt is (niet tijdens een vraag).
     pub fn stop_if_idle(&self, idle: Duration) {
         if let Ok(mut guard) = self.state.try_lock() {
             if guard.as_ref().is_some_and(|r| r.last_used.elapsed() >= idle) {
-                if let Some(old) = guard.take() {
-                    old.kill();
-                }
+                guard.take();
+                self.kill_child();
             }
         }
     }
 
-    /// Stopt het hulpprogramma (bij afsluiten van de app).
+    /// Stopt het hulpprogramma (bij afsluiten van de app). Wacht niet op een lopende vraag: die krijgt dan een
+    /// fout en de kern valt terug op het losse programma.
     pub fn stop(&self) {
-        if let Ok(mut guard) = self.state.lock() {
-            if let Some(old) = guard.take() {
-                old.kill();
-            }
+        self.kill_child();
+        if let Ok(mut guard) = self.state.try_lock() {
+            guard.take();
         }
     }
 
     /// Draait het nu? (diagnose en tests)
     pub fn running(&self) -> bool {
-        self.state.lock().map(|mut g| g.as_mut().is_some_and(|r| matches!(r.child.try_wait(), Ok(None)))).unwrap_or(false)
+        self.alive()
     }
 }
 
@@ -217,17 +252,15 @@ impl Helper {
 /// niet beschikbaar (dan gewoon het losse programma); `Some(Err)` = het ging mis (ook dan het losse programma).
 pub fn transcribe(paths: &crate::store::Paths, wav: &[u8], hotwords: &[String]) -> Option<Result<String, String>> {
     let bin = helper_bin(paths)?;
-    let lib = crate::spraak_sherpa::sherpa_lib_dir(paths).join(c_api_name());
-    if !lib.is_file() {
-        return None;
-    }
+    let lib = c_api_lib(paths)?;
     REAPER.call_once(|| {
         std::thread::spawn(|| loop {
             std::thread::sleep(Duration::from_secs(30));
             HELPER.stop_if_idle(IDLE);
         });
     });
-    let key = Key { bin, lib, model_dir: crate::spraak_sherpa::parakeet_dir(paths), threads: crate::spraak::stt_threads(), beam: !hotwords.is_empty() };
+    let words = usable_hotwords(hotwords);
+    let key = Key { bin, lib, model_dir: crate::spraak_sherpa::parakeet_dir(paths), threads: crate::spraak::stt_threads(), beam: !words.is_empty() };
     let work = match tempfile::tempdir() {
         Ok(w) => w,
         Err(e) => return Some(Err(e.to_string())),
@@ -236,8 +269,9 @@ pub fn transcribe(paths: &crate::store::Paths, wav: &[u8], hotwords: &[String]) 
         Ok(p) => p,
         Err(e) => return Some(Err(e)),
     };
+    let timeout = ASK_TIMEOUT + Duration::from_secs_f32(crate::spraak::wav_seconds(wav));
     let configure = |cmd: &mut std::process::Command| crate::spraak_sherpa::configure_lib_env(cmd, paths);
-    Some(HELPER.ask(&key, &configure, &pcm, hotwords, ASK_TIMEOUT))
+    Some(HELPER.ask(&key, &configure, &pcm, &words, timeout))
 }
 
 #[cfg(all(test, unix))]
@@ -246,14 +280,16 @@ mod tests {
     use std::os::unix::fs::PermissionsExt;
 
     /// Nagebootst hulpprogramma met hetzelfde protocol. `mode`: "goed", "fout" (antwoordt FOUT), "traag"
-    /// (antwoordt niet), "laadfout" (model niet te laden).
+    /// (antwoordt niet), "laadfout" (model niet te laden), "traagladen" (meldt nooit KLAAR), "eenmalig"
+    /// (beantwoordt één vraag en stopt dan, als een crash). Elke start komt in `starts.txt`.
     fn fake(dir: &Path, mode: &str) -> Key {
         let bin = dir.join(format!("arnet-parakeet-{mode}"));
+        let d = dir.display();
         let body = match mode {
-            "laadfout" => "echo 'FOUT\tmodel kapot'; exit 1".to_string(),
+            "laadfout" => format!("echo x >> '{d}/starts.txt'; printf 'FOUT\\tmodel kapot\\n'; exit 1"),
+            "traagladen" => format!("echo x >> '{d}/starts.txt'; exec sleep 30"),
             _ => format!(
-                "echo \"$7\" > '{d}/beam.txt'; echo KLAAR\nwhile IFS= read -r l; do\n  echo \"$l\" >> '{d}/vragen.txt'\n  case \"{mode}\" in\n    fout) printf 'FOUT\\tde opname kon niet gelezen worden\\n';;\n    traag) sleep 30;;\n    *) p=$(printf '%s' \"$l\" | cut -f2); printf 'TEKST\\tgrootte %s\\n' $(wc -c < \"$p\" | tr -d ' ');;\n  esac\ndone\n",
-                d = dir.display()
+                "echo x >> '{d}/starts.txt'; echo \"$7\" > '{d}/beam.txt'; echo KLAAR\nwhile IFS= read -r l; do\n  echo \"$l\" >> '{d}/vragen.txt'\n  case \"{mode}\" in\n    fout) printf 'FOUT\\tde opname kon niet gelezen worden\\n';;\n    traag) exec sleep 30;;\n    *) p=$(printf '%s' \"$l\" | cut -f2); printf 'TEKST\\tgrootte %s\\n' $(wc -c < \"$p\" | tr -d ' ');;\n  esac\n  [ \"{mode}\" = eenmalig ] && exit 0\ndone"
             ),
         };
         std::fs::write(&bin, format!("#!/bin/sh\n{body}\n")).unwrap();
@@ -261,10 +297,16 @@ mod tests {
         Key { bin, lib: dir.join("lib.so"), model_dir: dir.join("model"), threads: 2, beam: false }
     }
 
+    fn starts(dir: &Path) -> usize {
+        std::fs::read_to_string(dir.join("starts.txt")).map(|s| s.lines().count()).unwrap_or(0)
+    }
+
     fn pcm(dir: &Path) -> PathBuf {
         let wav = crate::spraak_sherpa::wav_16k(&[1, 2, 3, 4]);
         pcm_file(dir, &wav).unwrap()
     }
+
+    const T: Duration = Duration::from_secs(5);
 
     #[test]
     fn vraag_en_antwoord_en_het_model_blijft_geladen() {
@@ -273,50 +315,111 @@ mod tests {
         let key = fake(d.path(), "goed");
         let p = pcm(d.path());
         assert_eq!(std::fs::read(&p).unwrap(), vec![1, 0, 2, 0, 3, 0, 4, 0]);
-        assert_eq!(h.ask(&key, &|_| {}, &p, &[], Duration::from_secs(5)).unwrap(), "grootte 8");
+        assert_eq!(h.ask(&key, &|_| {}, &p, &[], T).unwrap(), "grootte 8");
         // Tweede vraag: zelfde programma (niet opnieuw gestart), eigen woorden gescheiden door "/".
-        let words = vec!["▁L um ora".to_string(), "fout/woord".to_string(), "▁Ze eb".to_string()];
-        assert_eq!(h.ask(&key, &|_| {}, &p, &words, Duration::from_secs(5)).unwrap(), "grootte 8");
+        let words = vec!["▁L um ora".to_string(), "fout/woord".to_string(), "tab\twoord".to_string(), "▁Ze eb".to_string()];
+        assert_eq!(h.ask(&key, &|_| {}, &p, &words, T).unwrap(), "grootte 8");
+        assert_eq!(starts(d.path()), 1);
         let asked = std::fs::read_to_string(d.path().join("vragen.txt")).unwrap();
         assert_eq!(asked.lines().count(), 2);
         assert!(asked.lines().nth(1).unwrap().ends_with("\t▁L um ora/▁Ze eb"), "{asked}");
         assert!(h.running());
         // Andere instelling (eigen woorden = beam): opnieuw gestart met beam 1.
         let beam = Key { beam: true, ..key.clone() };
-        h.ask(&beam, &|_| {}, &p, &words, Duration::from_secs(5)).unwrap();
+        h.ask(&beam, &|_| {}, &p, &words, T).unwrap();
         assert_eq!(std::fs::read_to_string(d.path().join("beam.txt")).unwrap().trim(), "1");
-        // Stoppen: invoer dicht, programma weg.
         h.stop();
         assert!(!h.running());
-        std::thread::sleep(Duration::from_millis(200));
     }
 
     #[test]
-    fn fout_tijdslimiet_en_laadfout_stoppen_het_hulpprogramma() {
+    fn woorden_eenduidig_gefilterd() {
+        let w = vec!["▁a b".to_string(), "x/y".to_string(), "x\ty".to_string(), "x\ny".to_string(), " ".to_string()];
+        assert_eq!(usable_hotwords(&w), vec!["▁a b".to_string()]);
+    }
+
+    #[test]
+    fn fout_en_tijdslimiet_stoppen_het_hulpprogramma() {
         let d = tempfile::tempdir().unwrap();
         let p = pcm(d.path());
         let h = Helper::new();
-        let err = h.ask(&fake(d.path(), "fout"), &|_| {}, &p, &[], Duration::from_secs(5)).unwrap_err();
+        let err = h.ask(&fake(d.path(), "fout"), &|_| {}, &p, &[], T).unwrap_err();
         assert!(err.contains("niet gelezen"), "{err}");
         assert!(!h.running(), "na een fout gestopt: de volgende vraag begint schoon");
         let t = Instant::now();
         let err = h.ask(&fake(d.path(), "traag"), &|_| {}, &p, &[], Duration::from_millis(300)).unwrap_err();
         assert!(err.contains("geen antwoord") && t.elapsed() < Duration::from_secs(5), "{err}");
         assert!(!h.running());
-        let err = h.ask(&fake(d.path(), "laadfout"), &|_| {}, &p, &[], Duration::from_secs(5)).unwrap_err();
-        assert!(err.contains("model kapot"), "{err}");
     }
 
     #[test]
-    fn stopt_na_niets_doen() {
+    fn mislukt_laden_wordt_niet_steeds_opnieuw_geprobeerd() {
+        let d = tempfile::tempdir().unwrap();
+        let p = pcm(d.path());
+        let h = Helper::new();
+        let key = fake(d.path(), "laadfout");
+        let err = h.ask(&key, &|_| {}, &p, &[], T).unwrap_err();
+        assert!(err.contains("model kapot"), "{err}");
+        let err = h.ask(&key, &|_| {}, &p, &[], T).unwrap_err();
+        assert!(err.contains("niet opnieuw geprobeerd") && err.contains("model kapot"), "{err}");
+        assert_eq!(starts(d.path()), 1, "de tweede vraag start het hulpprogramma niet opnieuw");
+        // Andere instellingen: wél weer proberen.
+        let other = Key { beam: true, ..key };
+        let _ = h.ask(&other, &|_| {}, &p, &[], T);
+        assert_eq!(starts(d.path()), 2);
+    }
+
+    #[test]
+    fn laadtijdslimiet() {
+        let d = tempfile::tempdir().unwrap();
+        let h = Helper::with_start_timeout(Duration::from_millis(300));
+        let t = Instant::now();
+        let err = h.ask(&fake(d.path(), "traagladen"), &|_| {}, &pcm(d.path()), &[], T).unwrap_err();
+        assert!(err.contains("laden") && err.contains("geen antwoord") && t.elapsed() < Duration::from_secs(5), "{err}");
+        assert!(!h.running());
+    }
+
+    #[test]
+    fn herstart_na_een_crash_tussen_vragen() {
         let d = tempfile::tempdir().unwrap();
         let h = Helper::new();
+        let key = fake(d.path(), "eenmalig");
+        let p = pcm(d.path());
+        assert_eq!(h.ask(&key, &|_| {}, &p, &[], T).unwrap(), "grootte 8");
+        // Het hulpprogramma is intussen gestopt (crash): de volgende vraag start het gewoon opnieuw.
+        let deadline = Instant::now() + T;
+        while h.running() && Instant::now() < deadline {
+            std::thread::sleep(Duration::from_millis(20));
+        }
+        assert_eq!(h.ask(&key, &|_| {}, &p, &[], T).unwrap(), "grootte 8");
+        assert_eq!(starts(d.path()), 2);
+        h.stop();
+    }
+
+    #[test]
+    fn stopt_na_niets_doen_en_stoppen_wacht_niet() {
+        let d = tempfile::tempdir().unwrap();
+        let h = std::sync::Arc::new(Helper::new());
         let key = fake(d.path(), "goed");
-        h.ask(&key, &|_| {}, &pcm(d.path()), &[], Duration::from_secs(5)).unwrap();
+        h.ask(&key, &|_| {}, &pcm(d.path()), &[], T).unwrap();
         h.stop_if_idle(Duration::from_secs(600));
         assert!(h.running(), "nog niet lang genoeg stil");
         h.stop_if_idle(Duration::ZERO);
         assert!(!h.running());
+        // Een vraag die blijft hangen: stop() wacht er niet op, de vraag krijgt een fout.
+        let slow = fake(d.path(), "traag");
+        let p = pcm(d.path());
+        let h2 = h.clone();
+        let asking = std::thread::spawn(move || h2.ask(&slow, &|_| {}, &p, &[], Duration::from_secs(20)));
+        let deadline = Instant::now() + T;
+        while !h.running() && Instant::now() < deadline {
+            std::thread::sleep(Duration::from_millis(20));
+        }
+        std::thread::sleep(Duration::from_millis(200));
+        let t = Instant::now();
+        h.stop();
+        assert!(t.elapsed() < Duration::from_secs(2), "stoppen wachtte");
+        assert!(asking.join().unwrap().is_err());
     }
 
     /// Echte run (handmatig): ARNET_PARAKEET_BIN (zelf gebouwd uit tools/arnet-parakeet), ARNET_PARAKEET_LIB

@@ -285,7 +285,8 @@ Na akkoord van de founder is het voorstel van B372 gebouwd: `tools/arnet-parakee
 `c-api.h` van Sherpa-ONNX v2.0.3 (controlesom in `build.sh`) en laadt de C-bibliotheek uit het pakket dat de
 gebruiker al downloadt. Geen netwerkpoort: ARNET praat via stdin/stdout. De kern (`spraak_parakeet.rs`) start het
 bij de eerste Parakeet-vraag, stopt het na 10 minuten niets doen en bij afsluiten, geeft eigen woorden per vraag mee
-en valt bij elke fout terug op het losse `sherpa-onnx-offline`.
+en valt bij elke fout terug op het losse `sherpa-onnx-offline`. Mislukt starten of laden, dan wordt het hulpprogramma
+met dezelfde instellingen niet opnieuw geprobeerd tot de app herstart (rem tegen een terugkerende fout).
 
 **Echt gemeten** (hier gebouwd met gcc, geladen met de C-bibliotheek uit pip `sherpa-onnx` 2.0.3, zelfde versie als
 het pakket; 42 schone zinnen, 4 rekenkernen):

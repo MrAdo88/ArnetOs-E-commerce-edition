@@ -114,6 +114,15 @@ jobs:
         timeout-minutes: 10
         run: bash tools/arnet-parakeet/build.sh
 
+      - name: Meegeleverd voor Parakeet (samenvatting)
+        if: always()
+        run: |
+          if ls apps/command-center/src-tauri/whisper-bundle/arnet-parakeet* > /dev/null 2>&1; then
+            echo "arnet-parakeet (${{ matrix.name }}): meegeleverd, Parakeet blijft geladen" >> "$GITHUB_STEP_SUMMARY"
+          else
+            echo "arnet-parakeet (${{ matrix.name }}): NIET meegeleverd, Parakeet laadt per vraag (zoals voorheen)" >> "$GITHUB_STEP_SUMMARY"
+          fi
+
       - name: App bouwen (${{ matrix.bundles }})
         working-directory: apps/command-center
         env:

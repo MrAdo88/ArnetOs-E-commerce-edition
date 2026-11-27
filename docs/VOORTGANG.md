@@ -28,7 +28,8 @@ Legenda: ✅ klaar · 🔄 bezig · ⏳ nog niet gestart · ⛔ geblokkeerd
 ⏳ Op de werktak `claude/spraak-fase-4a`. ARIA verstaat je met Parakeet na de eerste vraag veel sneller: het model
 blijft geladen in een klein eigen hulpprogramma (`arnet-parakeet`, zonder netwerk). **Gemeten** (echt, hier gebouwd):
 eerste vraag ±2 s, daarna 0,25 s per vraag (met eigen woorden 0,46 s), tegen ±1,8–2,3 s per vraag nu. Na 10 minuten
-niets doen ruimt ARNET het weer op; gaat er iets mis, dan gebruikt ARNET het oude losse programma. Getest: kerntests met
+niets doen ruimt ARNET het weer op; gaat er iets mis, dan gebruikt ARNET het oude losse programma (lukt het
+laden niet, dan probeert ARNET het pas na een herstart van de app opnieuw). Getest: kerntests met
 een nagebootst hulpprogramma (vraag/antwoord, fout, tijdslimiet, opruimen, niets doen), een echte run op Linux.
 Niet getest: Windows en macOS (pas in de volgende release-bouw), de geïnstalleerde app. **Zelf testen** (na de
 volgende release, met Parakeet): stel ARIA twee vragen achter elkaar; bij Stemprestaties staat bij de tweede
