@@ -27,6 +27,14 @@ nieuwe voorraad. Een andere winkelwijziging wacht op jouw goedkeuring (of gaat a
 alleen zolang ARNET of de achtergronddienst draait. Getest met tests en in de demo (de demo start zelf
 niets); nog niet met een echt taalmodel of je echte winkel.
 
+## Eenvoud fase 3: alles onder één dak (B332) (26-11)
+
+- Linkerkolom met zeven onderdelen: Vandaag, ARIA, Winkel, Geld, Klanten en reclame, Hulpjes, Gereedschap. Met "⋯" zie je alles
+  wat eronder valt en zet je een pagina vast (bovenaan). Onderaan: "Eenvoudig" (drie per onderdeel + "Meer…") of "Alle functies".
+- Niets verdwenen: een test opent elk "⋯" en vindt alle pagina's uit de functielijst terug.
+- Getest met schermtests (636) en in de browser-demo; niet in de echte app op Windows/Mac.
+- Volgende: fase 4, rustige look en gewone woorden (wacht op akkoord).
+
 ## Eenvoud en stabiliteit, fase 1 en 2 (B330) (26-11)
 
 - Fase 1: gebruikerstest van alle 40 pagina's en 10 taken, rapport met verbeteringen (`docs/GEBRUIKERSTEST.md`) en functielijst

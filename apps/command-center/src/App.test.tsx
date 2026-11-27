@@ -64,7 +64,7 @@ const menuLabels = () => {
     if (h1) labels.add(h1);
   }
   if (document.querySelector(".topbar")?.querySelector('[aria-label="Instellingen"]')) labels.add("Instellingen");
-  fireEvent.click(within(mainMenu()).getByRole("button", { name: "Dashboard" }));
+  fireEvent.click(within(mainMenu()).getByRole("button", { name: "Vandaag" }));
   return labels;
 };
 
@@ -367,8 +367,8 @@ describe("Command Center", () => {
     await tracked;
     fireEvent.click(within(list).getByRole("tab", { name: /Voltooid/ }));
     expect(within(await screen.findByRole("listitem", { name: "Spraakherkenning Whisper (test)" })).getByText("Klaar")).toBeTruthy();
-    // Teller in de zijbalk bij Bestanden
-    await waitFor(() => expect(within(mainMenu()).getAllByRole("button", { name: "Bestanden" })[0].getAttribute("aria-description")).toMatch(/^\d download\(s\) bezig$/), { timeout: 6000 });
+    // Teller in de zijbalk bij Gereedschap (daar staan Bestanden en Downloads, B332)
+    await waitFor(() => expect(within(mainMenu()).getAllByRole("button", { name: "Gereedschap" })[0].getAttribute("aria-description")).toMatch(/^\d download\(s\) bezig$/), { timeout: 6000 });
   });
 
   it("Koppelingen: elke koppeling opent dezelfde console in eigen stijl; onbekend = ARNET-stijl (B99)", async () => {
@@ -782,7 +782,7 @@ describe("Command Center", () => {
     expect(labels.has("Klantenservice")).toBe(true);
     nav("Uren");
     const field = (label: string) => screen.getByLabelText(new RegExp(label));
-    fireEvent.change(await screen.findByLabelText(/Klant/), { target: { value: "Bakkerij De Molen" } });
+    fireEvent.change(await screen.findByLabelText(/^Klant/), { target: { value: "Bakkerij De Molen" } });
     fireEvent.change(field("Project"), { target: { value: "Website" } });
     fireEvent.change(field("Uurtarief"), { target: { value: "85" } });
     // Foute tijd → duidelijke melding, niets bewaard
@@ -1585,7 +1585,7 @@ describe("Command Center", () => {
     const backend = createMockBackend();
     render(<App backend={backend} />);
     await screen.findByText("Systeemstatus");
-    await screen.findByRole("button", { name: "Mijn Werk, 1 wachtend" });
+    await screen.findByRole("button", { name: "Hulpjes, 1 wachtend" });
     nav("Goedkeuringen");
 
     expect(await screen.findByText("Meta Ads-dagbudget verhogen")).toBeTruthy();
@@ -4465,11 +4465,11 @@ describe("Command Center", () => {
 });
 
 describe("Nieuwe schil en Home (B73)", () => {
-  it("menu volgens het goedgekeurde ontwerp; elke bestaande pagina blijft bereikbaar (B92)", async () => {
+  it("menu onder één dak (B332, vervangt B92); elke bestaande pagina blijft bereikbaar", async () => {
     render(<App backend={createMockBackend()} />);
     await screen.findByText("Systeemstatus");
     const menu = mainMenu();
-    for (const g of ["Dashboard", "Mijn Werk", "Agents", "Apps", "Browser", "Projecten", "Automatiseringen", "Analytics", "Bestanden", "AI Studio", "Workspaces"]) expect(within(menu).getAllByRole("button", { name: exact(g) }).length).toBeGreaterThan(0);
+    for (const g of ["Vandaag", "ARIA", "Winkel", "Geld", "Klanten en reclame", "Hulpjes", "Gereedschap", "Workspaces"]) expect(within(menu).getAllByRole("button", { name: exact(g) }).length).toBeGreaterThan(0);
     // Instellingen: tandwiel in de bovenbalk
     expect(within(document.querySelector(".topbar") as HTMLElement).getByRole("button", { name: "Instellingen" })).toBeTruthy();
     // Alle 28 oude pagina's zitten in een groep
@@ -4522,9 +4522,9 @@ describe("Nieuwe schil en Home (B73)", () => {
     fireEvent.click(screen.getByRole("button", { name: /Profiel en weergave/ }));
     fireEvent.click(within(screen.getByRole("group", { name: "Modus" })).getByRole("button", { name: "Eenvoudig" }));
     await waitFor(async () => expect((await backend.getSettings()).simple_view).toBe(true));
-    // Zelfde overzichtelijke dashboard (B92), met de wachtende goedkeuring in Mijn Werk.
+    // Zelfde overzichtelijke dashboard (B92), met de wachtende goedkeuring bij Hulpjes (B332).
     expect(screen.getByRole("region", { name: "Mijn Taken" })).toBeTruthy();
-    expect(within(mainMenu()).getByRole("button", { name: "Mijn Werk, 1 wachtend" })).toBeTruthy();
+    expect(within(mainMenu()).getByRole("button", { name: "Hulpjes, 1 wachtend" })).toBeTruthy();
     // De Browser heeft ook in eenvoudige modus een zichtbare ingang (dock).
     fireEvent.click(screen.getByRole("button", { name: "Browser (dock)" }));
     expect(await screen.findByRole("region", { name: "Adresbalk" })).toBeTruthy();
@@ -5098,5 +5098,63 @@ describe("Stabiliteit fase 2: niets meer buiten beeld, één AI-status", () => {
     fireEvent.click(screen.getByRole("button", { name: "Concept opslaan" }));
     expect(await screen.findByText(/Vul de naam van de klant in/)).toBeTruthy();
     expect(await backend.invoicesList()).toHaveLength(before);
+  });
+});
+
+describe("Onder één dak (B332)", () => {
+  const groupMenu = async (group: string) => {
+    fireEvent.click(within(mainMenu()).getByRole("button", { name: `Alles onder ${group}` }));
+    return within(await screen.findByRole("dialog", { name: `Alles onder ${group}` }));
+  };
+
+  it("zeven onderdelen; via '⋯' is elke pagina van het menu bereikbaar, niets is verdwenen", async () => {
+    render(<App backend={createMockBackend()} />);
+    await screen.findByText("Systeemstatus");
+    const seen = new Set<string>();
+    for (const g of GROUPS) {
+      if (g.id === "workspaces" || g.id === "settings") continue;
+      const label = g.label;
+      if (g.pages.length > 1) {
+        const m = await groupMenu(label);
+        for (const b of m.getAllByRole("button").filter((b) => !/vastzetten|losmaken/.test(b.getAttribute("aria-label") ?? ""))) seen.add(b.querySelector("span")?.textContent ?? "");
+        fireEvent.keyDown(window, { key: "Escape" });
+      } else {
+        seen.add(label);
+      }
+    }
+    // Alle pagina's die vroeger in de elf groepen stonden (B92) en wat de functielijst noemt.
+    for (const page of ["Dashboard", "Meldingen", "Actielogboek", "Sessies", "Taken", "Task Commander", "Webshop", "Klantenservice", "Dropshipping", "Inkoop", "Livestream", "Facturen", "Offertes", "Bank", "Financiën", "Boekhouding", "Grootboek", "Uren", "Relaties", "Marketing", "Groei", "Creative Studio", "Video", "Voice Studio", "Overzicht", "Goedkeuringen", "Agents", "Automatiseringen", "Learning Studio", "Projecten", "Bestanden", "Browser", "Downloads", "Alle applicaties", "Koppelingen", "Connectors", "Software-register", "Server-pakket", "AI Connect"])
+      expect(seen.has(page), `${page} in ${[...seen].join(", ")}`).toBe(true);
+  });
+
+  it("eenvoudige weergave: per onderdeel drie pagina's en 'Meer…'; 'Alle functies' toont alles", async () => {
+    const backend = createMockBackend();
+    render(<App backend={backend} />);
+    await screen.findByText("Systeemstatus");
+    const menu = within(mainMenu());
+    fireEvent.click(within(screen.getByRole("group", { name: "Weergave van het menu" })).getByRole("button", { name: "Eenvoudig" }));
+    await waitFor(async () => expect((await backend.getSettings()).simple_view).toBe(true));
+    fireEvent.click(menu.getByRole("button", { name: "Geld" }));
+    expect(await screen.findByRole("heading", { level: 1, name: "Facturen" })).toBeTruthy();
+    for (const p of ["Facturen", "Offertes", "Bank"]) expect(menu.getAllByRole("button", { name: exact(p) }).length).toBeGreaterThan(0);
+    expect(menu.queryByRole("button", { name: exact("Grootboek") })).toBeNull();
+    fireEvent.click(menu.getByRole("button", { name: "Meer… (4)" }));
+    const all = within(await screen.findByRole("dialog", { name: "Alles onder Geld" }));
+    fireEvent.click(all.getAllByRole("button", { name: /^Grootboek/ })[0]);
+    expect(await screen.findByRole("heading", { level: 1, name: "Grootboek" })).toBeTruthy();
+    fireEvent.click(within(screen.getByRole("group", { name: "Weergave van het menu" })).getByRole("button", { name: "Alle functies" }));
+    await waitFor(async () => expect((await backend.getSettings()).simple_view).toBe(false));
+    for (const p of ["Financiën", "Boekhouding", "Uren"]) expect(await menu.findByRole("button", { name: exact(p) })).toBeTruthy();
+  });
+
+  it("vastzetten via '⋯': de pagina staat bovenaan en blijft bewaard", async () => {
+    const backend = createMockBackend();
+    render(<App backend={backend} />);
+    await screen.findByText("Systeemstatus");
+    const geld = await groupMenu("Geld");
+    fireEvent.click(geld.getByRole("button", { name: "Bank vastzetten" }));
+    expect(await within(mainMenu()).findByRole("button", { name: "Bank (vastgepind)" })).toBeTruthy();
+    await waitFor(async () => expect((await backend.weergaveGet()).pinned).toContain("bank"));
+    expect(geld.getByRole("button", { name: "Bank losmaken" }).getAttribute("aria-pressed")).toBe("true");
   });
 });

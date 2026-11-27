@@ -117,6 +117,8 @@ interface AppState {
   weergave: Weergave;
   /** Weergave aanpassen (wordt meteen bewaard). */
   setWeergave: (patch: Partial<Weergave>) => void;
+  /** Eenvoudige weergave aan (instelling simple_view): korter menu, de rest onder "⋯" (B69, B332). */
+  simple: boolean;
   /** Eenvoudige of professionele modus (instelling simple_view). */
   setSimple: (simple: boolean) => Promise<void>;
   openSearch: () => void;
@@ -401,6 +403,7 @@ export function App({ backend = defaultBackend }: { backend?: Backend }) {
     onChange: refreshPending,
     weergave,
     setWeergave,
+    simple,
     setSimple,
     openSearch: () => setSearchOpen(true),
     openHub: () => setHubOpen(true),
@@ -491,7 +494,7 @@ export function App({ backend = defaultBackend }: { backend?: Backend }) {
             )}
             {!showWizard && page !== "dashboard" && (
               <header className="page-head">
-                {group.id !== "settings" && group.id !== "projects" && (
+                {group.id !== "settings" && (
                   <div className="crumbs">
                     {tl(`group.${group.id}`, group.label)} › {tl(`nav.${page}`, info.label)}
                   </div>

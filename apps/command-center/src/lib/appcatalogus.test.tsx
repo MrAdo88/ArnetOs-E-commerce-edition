@@ -45,7 +45,7 @@ describe("App-catalogus (B101)", () => {
     render(<App backend={createMockBackend("e-commerce")} />);
     await screen.findByText("Systeemstatus");
     const menu = screen.getByRole("navigation", { name: "Hoofdmenu" });
-    fireEvent.click(within(menu).getAllByRole("button", { name: /^Apps/ })[0]);
+    fireEvent.click(within(menu).getAllByRole("button", { name: /^Gereedschap/ })[0]);
     fireEvent.click(within(menu).getByRole("button", { name: "Koppelingen" }));
     const cat = within(await screen.findByRole("region", { name: "Meer apps" }));
     expect(cat.getByText(`Meer apps (${CATALOG.length})`)).toBeTruthy();
