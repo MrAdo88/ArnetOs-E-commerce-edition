@@ -316,32 +316,18 @@ pub async fn arnet_llm_import(
 }
 
 
-/// Uitkomst van Dunky toevoegen (B341).
-#[derive(Clone, Serialize)]
-pub struct DunkyToegevoegd {
-    naam: String,
-    /// Staat Dunky nu ingesteld voor de rol "klein" (modelkeuze "auto")?
-    rol_klein: bool,
-}
-
-/// Dunky toevoegen (B341): de gebruiker kiest het gedownloade bestand; de kern controleert het controlegetal en
-/// maakt het model in Ollama. Met `als_klein` wordt Dunky ook het model voor de rol "klein". Geen bestand gekozen
-/// = `None`, er verandert niets.
+/// Dunky toevoegen (B341): de gebruiker kiest het gedownloade bestand; de kern (`ollama_beheer::dunky_toevoegen`)
+/// controleert het controlegetal, maakt het model in Ollama en zet het met `als_klein` in de rol "klein". Geen
+/// bestand gekozen = `None`, er verandert niets.
 #[tauri::command]
-pub async fn dunky_toevoegen(app: tauri::AppHandle, als_klein: bool) -> Result<Option<DunkyToegevoegd>, String> {
+pub async fn dunky_toevoegen(app: tauri::AppHandle, als_klein: bool) -> Result<Option<ob::DunkyToegevoegd>, String> {
     use tauri_plugin_dialog::DialogExt;
     let p = paths()?;
     blocking(move || {
         let Some(pad) = app.dialog().file().set_title("Kies het Dunky-bestand").add_filter("Dunky (GGUF)", &["gguf"]).blocking_pick_file().and_then(|f| f.into_path().ok()) else {
             return Ok(None);
         };
-        let mut settings = store::load_settings(&p)?;
-        let naam = ob::eigen_model_toevoegen(&p, &settings.ollama_url, &ob::DUNKY, &pad, &mut |_| {})?;
-        if als_klein {
-            settings.ai_rol_klein = naam.clone();
-            store::save_settings(&p, &settings)?;
-        }
-        Ok(Some(DunkyToegevoegd { naam, rol_klein: als_klein }))
+        ob::dunky_toevoegen(&p, &pad, als_klein, &mut |_| {}).map(Some)
     })
     .await
 }

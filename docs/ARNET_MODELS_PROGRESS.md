@@ -840,10 +840,12 @@ soms iets. Dit is een AI-oordeel, geen menselijk. Uitslag: `docs/metingen/taaloo
 - **Toevoegen in de app:** AI kiezen → Ollama → "Dunky (proefversie)". De kern (`ollama_beheer::eigen_model_toevoegen`)
   controleert grootte en controlegetal (een ander bestand wordt geweigerd, er gaat dan niets naar Ollama), geeft het
   bestand aan Ollama en maakt het model `dunky:v0.7` met het gespreksformaat van de meting. Met het vinkje wordt Dunky
-  het model voor de rol Klein (modelkeuze "auto"). Alles lokaal; productteksten blijven concepten die je goedkeurt.
+  het model voor de rol Klein: dat telt alleen als een agent automatisch een model op deze computer kiest (modelkeuze
+  "auto" met Ollama). Het bestand gaat alleen naar je eigen Ollama. Productteksten naar Shopify blijven, zoals al in
+  ARNET, concepten die je goedkeurt (bestaand gedrag, geen eigenschap van Dunky).
 - **Bewezen:** kerntest tegen een nagebootste server, schermtest, en met een echte lokale Ollama toegevoegd (ook de stap
   "bestand aan Ollama geven"). Daarna drie keer gemeten op de gewone set: precies dezelfde cijfers als v0.7 (74 van
-  77). Opnieuw bouwen uit de bewaarde adapter geeft dezelfde 338 gewichtenblokken; alleen het naamveld verschilt.
+  77; `docs/metingen/e-commerce-v4-dunky-v0.7-via-app-ollama-20261127.md`). Opnieuw bouwen uit de bewaarde adapter geeft dezelfde 338 gewichtenblokken; alleen het naamveld verschilt.
 - **Niet getest:** de knop in de echte desktopapp op Windows, macOS of Linux (het venster om een bestand te kiezen).
 
 ## Volgende stap (keuze van de founder)

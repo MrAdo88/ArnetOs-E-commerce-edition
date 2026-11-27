@@ -2914,6 +2914,8 @@ export interface DunkyToegevoegd {
   naam: string;
   /** Staat Dunky nu ingesteld voor de rol "klein"? */
   rol_klein: boolean;
+  /** Iets om te melden terwijl het model wel is toegevoegd (bijv. de rol kon niet worden ingesteld). */
+  melding: string | null;
 }
 export interface PullProgress {
   name: string;

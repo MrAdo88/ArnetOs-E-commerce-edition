@@ -377,7 +377,11 @@ function Dunky({ o, model, reload }: { o: AiConnectOverview; model: EigenModel; 
     try {
       const r = await backend.dunkyToevoegen(klein);
       if (r) {
-        setNote({ ok: true, text: `${r.naam} staat nu op deze computer${r.rol_klein ? " en doet de eenvoudige taken (rol Klein)" : ""}.` });
+        setNote(
+          r.melding
+            ? { ok: false, text: r.melding }
+            : { ok: true, text: `${r.naam} staat nu op deze computer${r.rol_klein ? " en is ingesteld voor de rol Klein (eenvoudige taken, als een agent automatisch een model op deze computer kiest)" : ""}.` },
+        );
         reload();
       }
     } catch (e) {
@@ -391,15 +395,16 @@ function Dunky({ o, model, reload }: { o: AiConnectOverview; model: EigenModel; 
       <b>Dunky (proefversie): ARNET's eigen model</b>
       <span>{model.uitleg}</span>
       <span className="muted">
-        Bestand: {model.bestand} (± {gb(model.bytes / 1024 / 1024)}). Het bestand staat na de volgende uitgave op de releasepagina van ARNET. ARNET controleert het
-        controlegetal voordat het wordt toegevoegd; alles blijft op je computer.
+        Je hebt het Dunky-bestand van ARNET nodig: {model.bestand} (± {(model.bytes / 1e9).toFixed(1).replace(".", ",")} GB). Het is nog niet te downloaden.
+        ARNET controleert het controlegetal voordat het wordt toegevoegd, en geeft het bestand alleen aan je eigen Ollama (niet aan ARNET
+        of een AI-dienst). Daarna mag het gedownloade bestand weg; Ollama heeft dan zijn eigen kopie.
       </span>
       {installed ? (
         <span className="badge ok">{model.naam} staat op deze computer</span>
       ) : (
         <>
           <label className="row">
-            <input type="checkbox" checked={klein} onChange={(e) => setKlein(e.target.checked)} /> Gebruik Dunky voor eenvoudige taken (rol Klein)
+            <input type="checkbox" checked={klein} onChange={(e) => setKlein(e.target.checked)} /> Gebruik Dunky voor eenvoudige taken (rol Klein, als een agent automatisch kiest)
           </label>
           <div className="row">
             <button className="btn primary" disabled={busy} onClick={() => void add()}>
