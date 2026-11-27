@@ -825,14 +825,21 @@ voorbeelden (Leerbank) of een groter basismodel wel.
 | Geen gratis GPU-account (Kaggle/Colab) | Nodig vanaf fase 6 | Founder, later |
 | Geen echte winkel en geen Studio-motor in de testomgeving | Fase 2 alleen bewezen tegen nagebootste diensten | Founder: proef op de eigen pc met dev-store `arnet-test` |
 
+### Taaloordeel ronde 1 (B335)
+
+De founder liet het oordeel aan Claude. Omdat Claude de sleutel kende, oordeelde een aparte Claude-agent blind, alleen
+met de lijst. **v0.7 schrijft het best** (6 van de 10 keer de beste tekst; gemiddeld cijfer 4,0 tegen 3,0 voor v0.5 en
+2,8 voor het basismodel), **maar geen enkele tekst kan zo online** (0 van 10): alle drie maken taalfouten en verzinnen
+soms iets. Dit is een AI-oordeel, geen menselijk. Uitslag: `docs/metingen/taaloordeel-ronde1-uitslag.md`.
+
 ## Volgende stap (keuze van de founder)
 
-1. **Het taaloordeel invullen** (`docs/metingen/taaloordeel-ronde1.md`, ±15 minuten, zonder eerst de meetverslagen te
-   lezen): per nummer de beste tekst (A, B, C of geen) en of die zo geplaatst kan worden.
-2. ✅ **Adapters van v0.5 en v0.7 bewaard** in `tools/dunky/modellen/` (B334).
-3. **Daarna, als een versie duidelijk wint: uitbrengen (apart akkoord).** Eerst kiezen wat dat betekent: als keuze in
-   de app via Ollama op de eigen computer (geen geld, geen sleutel), of ook publiceren (vraagt een account en sleutel).
-4. **Geen v0.9 met losse zinnen** (aanbevolen): elke kleine wijziging verschuift het gedrag onvoorspelbaar. Beter:
-   echte opdrachten via de Leerbank (met toestemming), of later een groter basismodel trainen met een gratis GPU.
-5. **De doorstuurtaken van de aparte set vervangen** door een nieuwe aparte agent (set versie 6), voordat we weer iets
-   over doorsturen beweren.
+1. **Advies: v0.7 uitbrengen als proefversie, alleen op de eigen computer (apart akkoord).** Waar v0.7 sterk is
+   (gereedschap kiezen 30 van 30 tegen 8 bij het basismodel, regels 12 van 12 tegen 6) helpt het de agents; productteksten
+   blijven altijd een concept dat de gebruiker naleest. Dat vraagt eerst een fase "Dunky in de app": v0.7 als keuze in
+   het modelregister, het modelbestand (±1,6 GB) op de computer van de founder maken of downloaden (grote download:
+   apart akkoord), en een test in de echte app. Niet publiceren (geen Hugging Face) zonder apart akkoord.
+2. **Echte opdrachten verzamelen** (Leerbank, met toestemming): nodig om te weten of Dunky echt werk beter doet; de sets
+   zijn door Claude gemaakt.
+3. **Later een groter basismodel** (bijv. 7 miljard parameters) voor betere teksten: vraagt een gratis GPU-account.
+4. De doorstuurtaken van de aparte set vervangen (set versie 6) voordat we iets over doorsturen beweren.
