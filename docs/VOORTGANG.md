@@ -317,6 +317,8 @@ qwen2.5:7b (anders gestelde vraag: 66). Rapport met logboek per vraag: `reports/
   88; gereedschap zakt): niet uitgebracht. Kleine wijzigingen verschuiven het gedrag onvoorspelbaar.
 - Adapters bewaard (B334): Dunky v0.5 en v0.7 staan in `tools/dunky/modellen/`, met controlegetal en uitleg, zodat
   ze na het taaloordeel nog kunnen worden uitgebracht (apart akkoord).
+- Taaloordeel ronde 1 (B336): blind door een aparte Claude-agent (op verzoek van de founder). v0.7 schrijft het best
+  (6 van 10, cijfer 4,0 tegen 2,8 basis), maar geen tekst kan zo online. v0.7 is de kandidaat; uitbrengen apart akkoord.
 
 ## Universal Agent Workspace: sessies (B263) (23-11)
 
