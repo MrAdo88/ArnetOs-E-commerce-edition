@@ -1154,10 +1154,10 @@ pub fn transcribe_auto(paths: &Paths, settings: &Settings, wav: &[u8], lang: &st
     let mut fallback = Vec::new();
     if parakeet_chosen || (settings.voice_stt_model.is_empty() && parakeet_ready && lang != "ar") {
         let start = std::time::Instant::now();
-        match crate::spraak_sherpa::transcribe_parakeet(paths, &prepared, lang, &words) {
-            Ok(raw) => {
-                let (text, corrected_from) = own_words(finish_transcript(&raw, &prepared)?, &words, CORRECT_PARAKEET);
-                return Ok(Transcript { text, model: crate::spraak_sherpa::PARAKEET_ID.into(), engine: "sherpa-parakeet".into(), ms: start.elapsed().as_millis() as u64, fallback: String::new(), vad, corrected_from });
+        match crate::spraak_sherpa::transcribe_parakeet_info(paths, &prepared, lang, &words) {
+            Ok(out) => {
+                let (text, corrected_from) = own_words(finish_transcript(&out.text, &prepared)?, &words, CORRECT_PARAKEET);
+                return Ok(Transcript { text, model: crate::spraak_sherpa::PARAKEET_ID.into(), engine: out.engine.into(), ms: start.elapsed().as_millis() as u64, fallback: out.note, vad, corrected_from });
             }
             Err(e) if parakeet_chosen => return Err(e),
             // B362: niet alleen in het terminalvenster, maar ook terug naar de app (stemdiagnose).

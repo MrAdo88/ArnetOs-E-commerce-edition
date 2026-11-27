@@ -630,7 +630,7 @@ pub fn remove_supertonic(paths: &Paths) -> Result<(), String> {
     append_log(paths, "gebruiker", "Stemmodel Supertonic 3 verwijderd", "alle Supertonic 3-stemmen")
 }
 
-fn configure_lib_env(cmd: &mut std::process::Command, paths: &Paths) {
+pub(crate) fn configure_lib_env(cmd: &mut std::process::Command, paths: &Paths) {
     let lib = sherpa_lib_dir(paths);
     let bin = sherpa_bin_dir(paths);
     cmd.current_dir(&bin);
@@ -670,12 +670,43 @@ pub fn parse_offline_output(stdout: &str, stderr: &str) -> Result<String, String
 /// Opname (al voorbereid: 16 kHz mono WAV) omzetten naar tekst met Parakeet TDT v3.
 /// `words`: eigen woorden (B371); als het tokenbestand er is, gaan ze als "hotwords" mee.
 pub fn transcribe_parakeet(paths: &Paths, wav: &[u8], lang: &str, words: &[String]) -> Result<String, String> {
+    transcribe_parakeet_info(paths, wav, lang, words).map(|p| p.text)
+}
+
+/// Uitkomst van Parakeet, met welke weg gebruikt is (B373).
+#[derive(Debug, PartialEq)]
+pub struct ParakeetOut {
+    pub text: String,
+    /// "sherpa-parakeet-blijvend" (hulpprogramma, model blijft geladen) of "sherpa-parakeet" (los programma).
+    pub engine: &'static str,
+    /// Leeg, of waarom het blijvend geladen hulpprogramma niet werkte (dan het losse programma).
+    pub note: String,
+}
+
+/// Zoals `transcribe_parakeet`: eerst het blijvend geladen hulpprogramma (als het meegeleverd is), bij elke fout
+/// het losse `sherpa-onnx-offline`.
+pub fn transcribe_parakeet_info(paths: &Paths, wav: &[u8], lang: &str, words: &[String]) -> Result<ParakeetOut, String> {
     if lang == "ar" {
         return Err("Parakeet TDT v3 ondersteunt geen Arabisch; kies een Whisper-model voor Arabisch".into());
     }
     if !parakeet_installed(paths) {
         return Err("Download eerst het spraakmodel Parakeet TDT v3 in Voice Studio".into());
     }
+    let hotwords = hotword_lines(paths, words).unwrap_or_default();
+    let note = match crate::spraak_parakeet::transcribe(paths, wav, &hotwords) {
+        None => String::new(),
+        Some(Ok(text)) => return Ok(ParakeetOut { text, engine: "sherpa-parakeet-blijvend", note: String::new() }),
+        Some(Err(e)) => {
+            eprintln!("arnet-parakeet: {e}; terug naar het losse programma");
+            format!("blijvend geladen Parakeet mislukte ({e}); los programma gebruikt")
+        }
+    };
+    let text = transcribe_parakeet_once(paths, wav, &hotwords)?;
+    Ok(ParakeetOut { text, engine: "sherpa-parakeet", note })
+}
+
+/// Het losse `sherpa-onnx-offline`: laadt het model voor deze ene vraag.
+fn transcribe_parakeet_once(paths: &Paths, wav: &[u8], hotwords: &[String]) -> Result<String, String> {
     let exe = offline_asr_exe(paths);
     let dir = parakeet_dir(paths);
     let work = tempfile::tempdir().map_err(|e| e.to_string())?;
@@ -694,9 +725,9 @@ pub fn transcribe_parakeet(paths: &Paths, wav: &[u8], lang: &str, words: &[Strin
     ]);
     // B371: eigen woorden als hotwords (contextgewicht in "modified beam search"); alleen woorden die
     // volledig uit tokens van het model bestaan.
-    if let Some(lines) = hotword_lines(paths, words) {
+    if !hotwords.is_empty() {
         let file = work.path().join("hotwords.txt");
-        std::fs::write(&file, lines.join("\n") + "\n").map_err(|e| e.to_string())?;
+        std::fs::write(&file, hotwords.join("\n") + "\n").map_err(|e| e.to_string())?;
         cmd.args(HOTWORD_ARGS).arg(format!("--hotwords-file={}", file.display()));
     }
     cmd.arg(&input);
@@ -1015,6 +1046,45 @@ mod tests {
         let args = std::fs::read_to_string(d.path().join("motor-args.txt")).unwrap();
         assert!(args.contains("--decoding-method=modified_beam_search") && args.contains("--hotwords-score=1.5"), "{args}");
         assert_eq!(std::fs::read_to_string(d.path().join("hotwords-kopie.txt")).unwrap(), "▁Lum ora ▁lamp\n");
+    }
+
+    /// Nagebootst hulpprogramma arnet-parakeet (B373) naast de nagebootste Sherpa-ONNX.
+    #[cfg(unix)]
+    fn fake_helper(p: &Paths, works: bool) {
+        use std::os::unix::fs::PermissionsExt;
+        let lib = sherpa_lib_dir(p);
+        std::fs::create_dir_all(&lib).unwrap();
+        std::fs::write(lib.join(crate::spraak_parakeet::c_api_name()), "x").unwrap();
+        let bin = sherpa_bin_dir(p).join("arnet-parakeet");
+        let body = if works {
+            "echo KLAAR\nwhile IFS= read -r l; do p=$(printf '%s' \"$l\" | cut -f2); printf 'TEKST\\tblijvend %s\\n' $(wc -c < \"$p\" | tr -d ' '); done"
+        } else {
+            "echo KLAAR\nwhile IFS= read -r l; do printf 'FOUT\\tgeheugen vol\\n'; done"
+        };
+        std::fs::write(&bin, format!("#!/bin/sh\n{body}\n")).unwrap();
+        std::fs::set_permissions(&bin, std::fs::Permissions::from_mode(0o755)).unwrap();
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn parakeet_blijvend_geladen_en_terugval_op_het_losse_programma() {
+        let s = crate::store::Settings::default();
+        // Hulpprogramma werkt: de opname gaat als rauwe samples (2 s = 64 000 bytes) naar het blijvende programma.
+        let (_d, p) = fake_sherpa("spraak", true, None);
+        fake_helper(&p, true);
+        let tr = crate::spraak::transcribe_auto(&p, &s, &loud_recording(), "nl").unwrap();
+        assert_eq!((tr.text.as_str(), tr.engine.as_str(), tr.fallback.as_str()), ("blijvend 64000", "sherpa-parakeet-blijvend", ""));
+        // Hulpprogramma faalt: het losse programma neemt het over, en dat staat eerlijk in de diagnose.
+        let (_d2, p2) = fake_sherpa("spraak", true, None);
+        fake_helper(&p2, false);
+        let tr = crate::spraak::transcribe_auto(&p2, &s, &loud_recording(), "nl").unwrap();
+        assert_eq!((tr.text.as_str(), tr.engine.as_str()), ("grootte 64044", "sherpa-parakeet"));
+        assert!(tr.fallback.contains("blijvend geladen Parakeet mislukte (geheugen vol)"), "{}", tr.fallback);
+        // Zonder hulpprogramma: gewoon het losse programma, zonder melding.
+        let (_d3, p3) = fake_sherpa("spraak", true, None);
+        let tr = crate::spraak::transcribe_auto(&p3, &s, &loud_recording(), "nl").unwrap();
+        assert_eq!((tr.engine.as_str(), tr.fallback.as_str()), ("sherpa-parakeet", ""));
+        crate::spraak_parakeet::HELPER.stop();
     }
 
     #[cfg(unix)]

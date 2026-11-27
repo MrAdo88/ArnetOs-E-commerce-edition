@@ -107,6 +107,13 @@ jobs:
           ARNET_WHISPER_VULKAN: ${{ matrix.name == 'windows' && '1' || '0' }}
         run: bash tools/whisper-desktop.sh
 
+      - name: Parakeet blijvend geladen meeleveren (arnet-parakeet, B373)
+        # Klein hulpprogramma (C, ±20 kB) naast whisper; zonder werkt de app zoals voorheen, dus een fout
+        # stopt de release niet. Geen extra workflow-run: alleen in deze bouwstap (B367).
+        continue-on-error: true
+        timeout-minutes: 10
+        run: bash tools/arnet-parakeet/build.sh
+
       - name: App bouwen (${{ matrix.bundles }})
         working-directory: apps/command-center
         env:

@@ -279,6 +279,29 @@ whisper-server: stopt na 10 minuten niets doen, tijdslimiet per vraag, start zon
 bij een fout terug naar het losse `sherpa-onnx-offline`. Risico: de C-structuren moeten precies passen bij v2.0.3
 (versie vastzetten en testen). Spraakdetectie (B366) blijft een los programma vooraf.
 
+## Fase 4a gebouwd (27-11-2026): arnet-parakeet (B373)
+
+Na akkoord van de founder is het voorstel van B372 gebouwd: `tools/arnet-parakeet/` (C, ±15 kB), compileert tegen
+`c-api.h` van Sherpa-ONNX v2.0.3 (controlesom in `build.sh`) en laadt de C-bibliotheek uit het pakket dat de
+gebruiker al downloadt. Geen netwerkpoort: ARNET praat via stdin/stdout. De kern (`spraak_parakeet.rs`) start het
+bij de eerste Parakeet-vraag, stopt het na 10 minuten niets doen en bij afsluiten, geeft eigen woorden per vraag mee
+en valt bij elke fout terug op het losse `sherpa-onnx-offline`.
+
+**Echt gemeten** (hier gebouwd met gcc, geladen met de C-bibliotheek uit pip `sherpa-onnx` 2.0.3, zelfde versie als
+het pakket; 42 schone zinnen, 4 rekenkernen):
+
+| | eerste vraag (starten + laden + herkennen) | elke volgende vraag |
+|---|---|---|
+| zonder eigen woorden | 2,0–2,6 s | **0,25 s** (gemiddeld over 42 zinnen) |
+| met eigen woorden (hotwords) | 1,9–2,3 s | **0,46 s** |
+
+Ter vergelijking: het losse programma laadt het model bij élke vraag (±1,8–2,3 s per vraag, zie fase 4a hierboven).
+De herkende teksten zijn gelijk aan die van het losse programma/Python (zelfde model en instellingen); met eigen woorden
+werd bijvoorbeeld "Grotan Delverbeek" → "Groothandel Verbeek".
+
+Niet getest: de bouw op Windows en macOS (gebeurt pas in de release-bouw), de bibliotheek uit het gedownloade
+pakket zelf (hier de pip-versie), en het hulpprogramma in de geïnstalleerde app.
+
 ## Fase 4b: echt meeschrijven (streaming) – voorstel, niet gedownload
 
 Meeschrijven terwijl je praat vraagt een **streamingmodel**; Parakeet TDT v3 en Whisper zijn dat niet. Gevonden

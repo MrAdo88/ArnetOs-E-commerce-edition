@@ -25,7 +25,7 @@ import { sttLang, sttStatusText, type SttUsed } from "../lib/sttMotor";
 
 const MB = (b: number) => `${Math.round(b / 1_000_000)} MB`;
 /** Motornamen voor de stemdiagnose (B177). */
-const ENGINE: Record<string, string> = { "whisper-server": "blijvend geladen", "whisper-server-gpu": "blijvend geladen, videokaart", "whisper-cli": "per vraag gestart", "sherpa-parakeet": "Parakeet TDT v3 (Sherpa-ONNX)", demo: "demo" };
+const ENGINE: Record<string, string> = { "whisper-server": "blijvend geladen", "whisper-server-gpu": "blijvend geladen, videokaart", "whisper-cli": "per vraag gestart", "sherpa-parakeet": "Parakeet TDT v3 (Sherpa-ONNX, per vraag geladen)", "sherpa-parakeet-blijvend": "Parakeet TDT v3 (blijvend geladen)", demo: "demo" };
 /** Regel voor de stemdiagnose: model, motor en een eventuele terugval (B362). */
 const sttNote = (t: { model: string; engine: string; fallback?: string; vad?: string; text?: string; corrected_from?: string }) =>
   `${t.model} · ${ENGINE[t.engine] ?? t.engine}${t.vad === "silero" ? " · spraakdetectie" : t.vad ? ` · spraakdetectie ${t.vad}` : ""}${t.fallback ? ` · terugval: ${t.fallback}` : ""}${
