@@ -166,15 +166,31 @@ const MAX_PINNED = 6;
  * "⋯" bij een onderdeel (B332): alles wat eronder valt, ook in de eenvoudige weergave. Met 📌 zet je een pagina
  * vast (bovenaan de zijbalk en in Snel starten, B69). Zo verdwijnt er nooit iets uit het menu.
  */
-function GroupMenu({ title, items, at, onClose }: { title: string; items: Page[]; at: { top: number; left: number }; onClose: () => void }) {
+type MenuAt = { id: string; top: number; left?: number; right?: number; maxHeight: number; opener: HTMLElement };
+
+/** Smal venster (tablet, laptop met grote letters, telefoon): de zijbalk toont alleen pictogrammen. */
+function useNarrow() {
+  const query = "(max-width: 1199px)";
+  const [narrow, setNarrow] = useState(() => typeof window !== "undefined" && !!window.matchMedia?.(query).matches);
+  useEffect(() => {
+    const mq = typeof window !== "undefined" ? window.matchMedia?.(query) : undefined;
+    if (!mq) return;
+    const on = () => setNarrow(mq.matches);
+    mq.addEventListener?.("change", on);
+    return () => mq.removeEventListener?.("change", on);
+  }, []);
+  return narrow;
+}
+
+function GroupMenu({ title, items, at, onClose }: { title: string; items: Page[]; at: MenuAt; onClose: (escape?: boolean) => void }) {
   const { navigate, weergave, setWeergave } = useApp();
   const { label } = useT();
   const box = useRef<HTMLDivElement>(null);
   useEffect(() => {
     box.current?.querySelector<HTMLButtonElement>("button")?.focus();
-    const key = (e: KeyboardEvent) => e.key === "Escape" && onClose();
+    const key = (e: KeyboardEvent) => e.key === "Escape" && onClose(true);
     // Klik buiten het menu sluit het; een klik op "⋯" of "Meer…" regelt dat zelf (anders gaat het meteen weer open).
-    const click = (e: MouseEvent) => box.current && !box.current.contains(e.target as Node) && !(e.target as Element).closest?.(".nav-dots, .nav-more") && onClose();
+    const click = (e: MouseEvent) => box.current && !box.current.contains(e.target as Node) && !(e.target as Element).closest?.(".nav-dots, .nav-more, .nav-item.group") && onClose();
     window.addEventListener("keydown", key);
     window.addEventListener("mousedown", click);
     return () => {
@@ -186,7 +202,7 @@ function GroupMenu({ title, items, at, onClose }: { title: string; items: Page[]
   const togglePin = (p: Page) =>
     setWeergave({ pinned: pinned.includes(p) ? pinned.filter((x) => x !== p) : [...pinned, p].slice(-MAX_PINNED) });
   return (
-    <div className="group-menu" role="dialog" aria-label={`Alles onder ${title}`} ref={box} style={{ top: at.top, left: at.left }}>
+    <div className="group-menu" role="dialog" aria-label={`Alles onder ${title}`} ref={box} style={{ top: at.top, left: at.left, right: at.right, maxHeight: at.maxHeight }}>
       <div className="group-menu-title">Alles onder {title}</div>
       <ul>
         {items.map((p) => {
@@ -222,15 +238,23 @@ export function Sidebar({ editionPages }: { editionPages: Page[] }) {
   const current = groupOf(page);
   const collapsed = weergave.sidebar_collapsed;
   const [wsOpen, setWsOpen] = useState(true);
-  const [menu, setMenu] = useState<{ id: string; top: number; left: number } | null>(null);
+  const [menu, setMenu] = useState<MenuAt | null>(null);
+  const narrow = useNarrow();
+  // Alleen pictogrammen (ingeklapt of smal venster): een klik op een onderdeel opent meteen "alles onder …".
+  const iconOnly = collapsed || narrow;
   // Het menu ligt over de pagina heen (position: fixed), anders valt het weg achter de rand van de zijbalk.
-  // Bij tekstgrootte via CSS-zoom zijn schermmaten groter dan CSS-maten: daarom delen door de zoom.
+  // Bij tekstgrootte via CSS-zoom zijn schermmaten groter dan CSS-maten: daarom delen door de zoom. Het menu past
+  // altijd in het venster (hoogte) en staat in een rechts-naar-links-taal links van de zijbalk.
   const openMenu = (id: string, el: HTMLElement) => {
     if (menu?.id === id) return setMenu(null);
     const z = Number.parseFloat(getComputedStyle(document.documentElement).zoom || "1") || 1;
     const r = el.closest(".nav-group")?.getBoundingClientRect() ?? el.getBoundingClientRect();
-    const maxTop = window.innerHeight / z - 420;
-    setMenu({ id, top: Math.max(8, Math.min(r.top / z, maxTop)), left: r.right / z + 6 });
+    const vh = window.innerHeight / z;
+    let top = Math.max(8, r.top / z);
+    if (vh - top - 8 < 320) top = Math.max(8, vh - 8 - Math.min(560, vh - 16));
+    const maxHeight = Math.max(160, vh - top - 8);
+    const rtl = document.documentElement.dir === "rtl";
+    setMenu(rtl ? { id, top, right: (window.innerWidth - r.left) / z + 6, maxHeight, opener: el } : { id, top, left: r.right / z + 6, maxHeight, opener: el });
   };
   const pinned = weergave.pinned.filter((p): p is Page => p in PAGES && editionPages.includes(p as Page)).slice(0, MAX_PINNED);
   const downloads = useDownloads(backend, 4000);
@@ -239,7 +263,8 @@ export function Sidebar({ editionPages }: { editionPages: Page[] }) {
   const { t, label } = useT();
   const gl = (g: { id: string; label: string }) => label(`group.${g.id}`, g.label);
   const pl = (p: Page) => label(`nav.${p}`, PAGES[p].label);
-  const closeMenu = useCallback(() => setMenu(null), []);
+  // Na Escape gaat de focus terug naar de knop waarmee het menu openging (toetsenbord).
+  const closeMenu = useCallback((escape?: boolean) => setMenu((m) => { if (escape) setTimeout(() => m?.opener.focus(), 0); return null; }), []);
 
   return (
     <aside className="sidebar">
@@ -250,7 +275,7 @@ export function Sidebar({ editionPages }: { editionPages: Page[] }) {
             {pinned.map((p) => {
               const PIcon = PAGES[p].icon;
               return (
-                <button key={p} className={`nav-item${page === p ? " active" : ""}`} onClick={() => navigate(p)} aria-label={`${pl(p)} (vastgepind)`} title={collapsed ? pl(p) : undefined}>
+                <button key={p} className={`nav-item${page === p ? " active" : ""}`} onClick={() => navigate(p)} aria-label={`${pl(p)} (vastgepind)`} title={iconOnly ? pl(p) : undefined}>
                   <PIcon size={18} aria-hidden />
                   <span className="nav-text">{pl(p)}</span>
                   <Pin size={12} className="nav-pin" aria-hidden />
@@ -266,7 +291,7 @@ export function Sidebar({ editionPages }: { editionPages: Page[] }) {
           if (g.id === "workspaces") {
             return (
               <div key={g.id} className="nav-group">
-                <button className="nav-item group" onClick={() => setWsOpen(!wsOpen)} aria-expanded={wsOpen} title={collapsed ? gl(g) : undefined}>
+                <button className="nav-item group" onClick={() => setWsOpen(!wsOpen)} aria-expanded={wsOpen} aria-label={iconOnly ? gl(g) : undefined} title={iconOnly ? gl(g) : undefined}>
                   <Icon size={21} aria-hidden />
                   <span className="nav-text">{gl(g)}</span>
                   <ChevronDown size={17} className="nav-text nav-chev" aria-hidden style={{ transform: wsOpen ? "none" : "rotate(-90deg)" }} />
@@ -291,12 +316,14 @@ export function Sidebar({ editionPages }: { editionPages: Page[] }) {
               <div className="nav-row">
                 <button
                   className={`nav-item group${open ? " active" : ""}`}
-                  onClick={() => navigate(start)}
+                  onClick={(e) => (iconOnly && all.length > 1 ? openMenu(g.id, e.currentTarget) : navigate(start))}
+                  aria-haspopup={iconOnly && all.length > 1 ? "dialog" : undefined}
                   aria-current={open && all.length === 1 ? "page" : undefined}
                   aria-expanded={all.length > 1 ? open : undefined}
-                  aria-label={waiting ? `${gl(g)}, ${count} wachtend` : undefined}
+                  // Alleen pictogrammen: de tekst is verborgen, dus de naam staat in het label en de tooltip (B341).
+                  aria-label={waiting ? `${gl(g)}, ${count} wachtend` : iconOnly ? gl(g) : undefined}
                   aria-description={g.id === "gereedschap" && count > 0 ? `${count} download(s) bezig` : undefined}
-                  title={collapsed ? gl(g) : undefined}
+                  title={iconOnly ? gl(g) : undefined}
                 >
                   <Icon size={21} aria-hidden />
                   <span className="nav-text">{gl(g)}</span>
@@ -351,7 +378,8 @@ export function Sidebar({ editionPages }: { editionPages: Page[] }) {
       </nav>
       {wsOpen && !collapsed && <Workspaces />}
       <div className="sidebar-foot">
-        {!collapsed && (
+        {/* Alleen pictogrammen: geen ruimte; de weergave kies je dan via de profielknop (Modus). */}
+        {!iconOnly && (
           <div className="view-switch" role="group" aria-label="Weergave van het menu">
             <span className="view-switch-label">Weergave</span>
             <div>

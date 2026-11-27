@@ -27,6 +27,12 @@ nieuwe voorraad. Een andere winkelwijziging wacht op jouw goedkeuring (of gaat a
 alleen zolang ARNET of de achtergronddienst draait. Getest met tests en in de demo (de demo start zelf
 niets); nog niet met een echt taalmodel of je echte winkel.
 
+## Eenvoud fase 5: opnieuw getest en beoordeeld (B341) (27-11)
+
+- Zelfde test als fase 1: alle 40 pagina's en 480 knoppen nog aanwezig, geen fouten, alle gebruikerstaken lukken (`docs/GEBRUIKERSTEST.md`).
+- Een aparte beoordeling vond o.a. dat op een smal venster het menu ontbrak en dat het noodstop-venster in de lichte weergave onleesbaar was; opgelost met tests.
+- Nog open: kleine letters en vaktaal binnen de pagina's, vertaling van de nieuwe menuteksten, test in de echte app.
+
 ## Eenvoud fase 4: rustig en in gewone woorden (B335) (27-11)
 
 - Gewone paginanamen: Overzicht, Gesprekken, Plannen, Mijn hulpjes, Hulpjes instellen, Kennis en leren, AI kiezen, Alle onderdelen.
@@ -72,6 +78,12 @@ de kern en met de demo-versie; nog niet met je echte winkels.
 zegt per handeling (lezen, prijs, voorraad, publiceren) ja of nee, met wat er ontbreekt. Bij bol.com, WooCommerce en
 Amazon staat "onbekend" (die geven geen lijst). ARIA en de agents kunnen dit ook opvragen. Getest tegen een
 nagebootste Shopify; nog niet met je echte winkel.
+
+## ARIA: langer geheugen (B344) (27-11)
+
+- Bij een lang gesprek gaan je eigen eerdere berichten letterlijk mee naar de AI, naast de laatste 12 berichten.
+  ARIA weet zo nog wat je eerder vertelde (in de test: de prijs van je product na 15 berichten).
+- Getest in de kern en met het echte GPT-4.1. Niet in de app.
 
 ## ARIA-ondernemerstest en verbeteringen (B340) (27-11)
 
