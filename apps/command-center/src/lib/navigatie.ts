@@ -164,11 +164,11 @@ export const GROUPS: Group[] = [
   { id: "vandaag", label: "Vandaag", icon: House, pages: ["dashboard", "notifications", "log"] },
   { id: "aria", label: "ARIA", icon: MessagesSquare, pages: ["sessies", "tasks", "commander"] },
   { id: "winkel", label: "Winkel", icon: Store, pages: ["webshop", "support", "dropshipping", "purchases", "stream"] },
-  { id: "geld", label: "Geld", icon: Wallet, pages: ["invoices", "quotes", "bank", "finance", "bookkeeping", "ledger", "hours"] },
+  { id: "geld", label: "Geld", icon: Wallet, pages: ["invoices", "quotes", "bank", "bookkeeping", "hours"] },
   { id: "klanten", label: "Klanten en reclame", icon: Megaphone, pages: ["relations", "marketing", "growth", "creative", "video", "voice"] },
   // B211: "Mijn team" (toevoegen/archiveren) zit in het agentscherm achter een knop; geen aparte menuregel.
   { id: "hulpjes", label: "Hulpjes", icon: Bot, pages: ["workspace", "approvals", "agents", "automations", "learning", "projects"] },
-  { id: "gereedschap", label: "Gereedschap", icon: Wrench, pages: ["files", "browser", "downloads", "launcher", "apps", "connectors", "software", "serverpack", "aiconnect"] },
+  { id: "gereedschap", label: "Gereedschap", icon: Wrench, pages: ["files", "browser", "downloads", "launcher", "apps", "aiconnect"] },
   /** Workspaces heeft geen eigen pagina: de knop klapt de lijst met workspaces open (zijbalk). */
   { id: "workspaces", label: "Workspaces", icon: LayoutDashboard, pages: [] },
   /** Instellingen: tandwiel in de bovenbalk (niet in de zijbalk). */
@@ -184,6 +184,44 @@ export const SIMPLE_PAGES: Page[] = ["koppeling", "dashboard", "team", "welkom",
 export function allowedPages(editionPages: string[] | null): Page[] {
   const all = Object.keys(PAGES) as Page[];
   return editionPages ? all.filter((p) => CORE.includes(p) || editionPages.includes(p)) : all;
+}
+
+/**
+ * Samengevoegde schermen (B351): één pagina met tabbladen in plaats van losse, overlappende pagina's. De oude pagina's
+ * blijven bestaan (zoeken, vastzetten, links); ze openen als tabblad. De eerste is waar het menu naartoe gaat.
+ */
+export interface Merged {
+  title: string;
+  tabs: { page: Page; label: string }[];
+}
+export const MERGED: Merged[] = [
+  {
+    title: "Boekhouding",
+    tabs: [
+      { page: "bookkeeping", label: "Btw en kasboek" },
+      { page: "finance", label: "Winst en kosten" },
+      { page: "ledger", label: "Grootboek" },
+    ],
+  },
+  {
+    title: "Koppelingen",
+    tabs: [
+      { page: "apps", label: "Apps koppelen" },
+      { page: "connectors", label: "Gevorderd" },
+      { page: "software", label: "Software-overzicht" },
+      { page: "serverpack", label: "Eigen server" },
+    ],
+  },
+];
+
+/** Het samengevoegde scherm waar deze pagina een tabblad van is (of niets). */
+export function mergedOf(page: Page): Merged | undefined {
+  return MERGED.find((m) => m.tabs.some((t) => t.page === page));
+}
+
+/** De pagina die in het menu staat voor deze pagina (het eerste tabblad), of de pagina zelf. */
+export function menuPageOf(page: Page): Page {
+  return mergedOf(page)?.tabs[0].page ?? page;
 }
 
 export function groupOf(page: Page): Group {

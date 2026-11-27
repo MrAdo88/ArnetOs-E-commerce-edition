@@ -2,7 +2,7 @@ import { createContext, useCallback, useContext, useEffect, useMemo, useRef, use
 import { backend as defaultBackend, errorText, type Backend } from "./lib/api";
 import { DEFAULT_WEERGAVE } from "./lib/rules";
 import type { AriaNews, AriaWeather, Edition, EmergencyStop, Settings, Weergave } from "./lib/types";
-import { allowedPages, groupOf, PAGES, SIMPLE_PAGES, type Page } from "./lib/navigatie";
+import { allowedPages, groupOf, mergedOf, PAGES, SIMPLE_PAGES, type Page } from "./lib/navigatie";
 import { rememberRecent } from "./lib/recent";
 import { Sidebar } from "./components/Sidebar";
 import { PageErrorBoundary } from "./components/PageErrorBoundary";
@@ -443,6 +443,7 @@ export function App({ backend = defaultBackend }: { backend?: Backend }) {
 
   const info = PAGES[page];
   const group = groupOf(page);
+  const merged = mergedOf(page);
   const tl = (key: string, fallback: string) => (uiLang === "nl" || !hasKey(key) ? fallback : translate(uiLang, key));
   // Openingswizard (B100): voor een nieuwe gebruiker, of vrijwillig via "Mijn team personaliseren".
   const showWizard = !!settings && (!settings.welcome_done || page === "welkom");
@@ -496,10 +497,22 @@ export function App({ backend = defaultBackend }: { backend?: Backend }) {
               <header className="page-head">
                 {group.id !== "settings" && (
                   <div className="crumbs">
-                    {tl(`group.${group.id}`, group.label)} › {tl(`nav.${page}`, info.label)}
+                    {tl(`group.${group.id}`, group.label)} › {merged ? merged.title : tl(`nav.${page}`, info.label)}
                   </div>
                 )}
-                <h1>{tl(`nav.${page}`, info.label)}</h1>
+                <h1>{merged ? merged.title : tl(`nav.${page}`, info.label)}</h1>
+                {/* Samengevoegd scherm (B351): de vroegere losse pagina's als tabbladen. */}
+                {merged && (
+                  <div className="page-tabs" role="tablist" aria-label={merged.title}>
+                    {merged.tabs
+                      .filter((t) => editionPages.includes(t.page))
+                      .map((t) => (
+                        <button key={t.page} role="tab" aria-selected={t.page === page} className={t.page === page ? "on" : ""} onClick={() => navigate(t.page)}>
+                          {t.label}
+                        </button>
+                      ))}
+                  </div>
+                )}
               </header>
             )}
             {!showWizard && <PageErrorBoundary key={page}>

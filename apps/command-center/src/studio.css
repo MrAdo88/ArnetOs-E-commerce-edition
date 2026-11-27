@@ -677,3 +677,10 @@ html[data-studio][data-kleur="licht"] .topbar .btn.stop { color: #b91c1c; backgr
 .uitleg-btn:focus-visible { outline: 2px solid var(--act); outline-offset: 2px; }
 .uitleg-tekst { display: block; margin: 6px 0 4px; padding: 8px 10px; border-radius: 8px; border: 1px solid var(--border); background: var(--surface-2, rgba(255, 255, 255, 0.04)); color: var(--text); font-size: 14px; font-weight: 400; line-height: 1.45; white-space: normal; text-transform: none; letter-spacing: 0; }
 .field > .field-head { display: block; }
+
+/* Samengevoegde schermen (B351): tabbladen onder de paginakop. */
+.page-tabs { display: flex; flex-wrap: wrap; gap: 6px; margin-top: 10px; }
+.page-tabs button { min-height: 38px; padding: 6px 14px; border-radius: 999px; border: 1px solid var(--border); background: transparent; color: var(--text); font: inherit; font-size: 14.5px; cursor: pointer; }
+.page-tabs button:hover { background: var(--st-raised, var(--surface-2)); }
+.page-tabs button.on { background: var(--act); border-color: var(--act); color: var(--act-ink, #03170d); font-weight: 650; }
+.page-tabs button:focus-visible { outline: 2px solid var(--act); outline-offset: 2px; }

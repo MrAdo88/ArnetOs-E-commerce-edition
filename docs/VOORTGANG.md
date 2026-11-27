@@ -74,6 +74,11 @@ niets); nog niet met een echt taalmodel of je echte winkel.
 
 - Kleine letters in alle pagina's groter; piepkleine tekst van 1.753 naar 196 stukjes (gemeten op 40 pagina's).
 - Volgende: deel B (gewone woorden in de pagina's) en C (overlappende schermen samenvoegen), elk eerst met schermafbeeldingen.
+## Eenvoud ronde 2, deel C: samengevoegde schermen (B351) (27-11)
+
+- Boekhouding met tabbladen (Btw en kasboek, Winst en kosten, Grootboek) en Koppelingen met tabbladen (Apps koppelen, Gevorderd,
+  Software-overzicht, Eigen server). Oude pagina's openen als tabblad; zoeken en vastzetten werken nog. Getest met schermtests.
+
 ## Eenvoud ronde 2, deel B: gewone woorden in de geldschermen (B343) (27-11)
 
 - Kwartalen als "okt–dec 2026", een "?"-knop met uitleg bij vaktermen (verlegde btw, CAMT.053), en gewone woorden in Facturen, Bank,
