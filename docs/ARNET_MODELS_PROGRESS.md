@@ -825,7 +825,7 @@ voorbeelden (Leerbank) of een groter basismodel wel.
 | Geen gratis GPU-account (Kaggle/Colab) | Nodig vanaf fase 6 | Founder, later |
 | Geen echte winkel en geen Studio-motor in de testomgeving | Fase 2 alleen bewezen tegen nagebootste diensten | Founder: proef op de eigen pc met dev-store `arnet-test` |
 
-### Taaloordeel ronde 1 (B335)
+### Taaloordeel ronde 1 (B336)
 
 De founder liet het oordeel aan Claude. Omdat Claude de sleutel kende, oordeelde een aparte Claude-agent blind, alleen
 met de lijst. **v0.7 schrijft het best** (6 van de 10 keer de beste tekst; gemiddeld cijfer 4,0 tegen 3,0 voor v0.5 en

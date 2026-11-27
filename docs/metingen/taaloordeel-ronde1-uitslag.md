@@ -1,4 +1,4 @@
-# Taaloordeel ronde 1: uitslag (B335)
+# Taaloordeel ronde 1: uitslag (B336)
 
 **Wie oordeelde:** de founder liet het oordeel aan Claude over ("Ik neem jouw keuzes over het taaloordeel"). Claude kende
 de sleutel, dus een **aparte Claude-agent** heeft blind geoordeeld: alleen `taaloordeel-ronde1.md`, geen sleutel en geen

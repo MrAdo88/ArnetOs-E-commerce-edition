@@ -21,7 +21,7 @@ async function openSessions() {
   await screen.findByText("Systeemstatus");
   const menu = screen.getByRole("navigation", { name: "Hoofdmenu" });
   fireEvent.click(within(menu).getAllByRole("button", { name: /^ARIA/ })[0]);
-  fireEvent.click(within(menu).getAllByRole("button", { name: /^Sessies/ }).at(-1)!);
+  fireEvent.click(within(menu).getAllByRole("button", { name: /^Gesprekken/ }).at(-1)!);
   const side = within(await screen.findByRole("complementary", { name: "Sessies" }));
   const main = within(screen.getByRole("region", { name: "Gesprek" }));
   const say = async (text: string) => {

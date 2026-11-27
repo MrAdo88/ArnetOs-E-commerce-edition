@@ -77,16 +77,16 @@ const ICONS: Record<NodeId, LucideIcon> = {
 /** Waar een klik op een onderdeel naartoe gaat (bestaande schermen; niets dubbel bouwen). */
 const OPEN: Record<NodeId, { label: string; page?: Page; focus?: string; rail?: boolean }> = {
   aria: { label: "Praat met ARIA", rail: true },
-  agents: { label: "Agents openen", page: "agents" },
-  kennis: { label: "Learning Studio openen", page: "learning" },
+  agents: { label: "Hulpjes openen", page: "agents" },
+  kennis: { label: "Kennis en leren openen", page: "learning" },
   tools: { label: "Werk en tools openen", page: "workspace" },
   integraties: { label: "Koppelingen openen", page: "apps" },
   n8n: { label: "n8n openen", page: "koppeling", focus: "n8n" },
   studio: { label: "Creative Studio openen", page: "creative" },
   ecommerce: { label: "Webshop openen", page: "webshop" },
-  router: { label: "AI Connect openen", page: "aiconnect" },
+  router: { label: "AI kiezen openen", page: "aiconnect" },
   geheugen: { label: "Geheugen openen", page: "settings", focus: "geheugen" },
-  computer: { label: "Applicaties openen", page: "launcher" },
+  computer: { label: "Alle onderdelen openen", page: "launcher" },
   planning: { label: "Taken openen", page: "tasks" },
   web: { label: "Browser openen", page: "browser" },
 };

@@ -27,6 +27,13 @@ nieuwe voorraad. Een andere winkelwijziging wacht op jouw goedkeuring (of gaat a
 alleen zolang ARNET of de achtergronddienst draait. Getest met tests en in de demo (de demo start zelf
 niets); nog niet met een echt taalmodel of je echte winkel.
 
+## Eenvoud fase 4: rustig en in gewone woorden (B335) (27-11)
+
+- Gewone paginanamen: Overzicht, Gesprekken, Plannen, Mijn hulpjes, Hulpjes instellen, Kennis en leren, AI kiezen, Alle onderdelen.
+- De zwevende knoppenbalk onderaan is weg; zoeken en opdracht geven zit bovenin. "Licht" maakt nu de hele app licht.
+- Tekstgrootte: Instellingen › Algemeen › Weergave (ook te vinden door te zoeken op "tekstgrootte").
+- Getest met schermtests en in de browser-demo; niet in de echte app op Windows/Mac.
+
 ## Eenvoud fase 3: alles onder één dak (B332) (26-11)
 
 - Linkerkolom met zeven onderdelen: Vandaag, ARIA, Winkel, Geld, Klanten en reclame, Hulpjes, Gereedschap. Met "⋯" zie je alles
@@ -310,7 +317,7 @@ qwen2.5:7b (anders gestelde vraag: 66). Rapport met logboek per vraag: `reports/
   88; gereedschap zakt): niet uitgebracht. Kleine wijzigingen verschuiven het gedrag onvoorspelbaar.
 - Adapters bewaard (B334): Dunky v0.5 en v0.7 staan in `tools/dunky/modellen/`, met controlegetal en uitleg, zodat
   ze na het taaloordeel nog kunnen worden uitgebracht (apart akkoord).
-- Taaloordeel ronde 1 (B335): blind door een aparte Claude-agent (op verzoek van de founder). v0.7 schrijft het best
+- Taaloordeel ronde 1 (B336): blind door een aparte Claude-agent (op verzoek van de founder). v0.7 schrijft het best
   (6 van 10, cijfer 4,0 tegen 2,8 basis), maar geen tekst kan zo online. v0.7 is de kandidaat; uitbrengen apart akkoord.
 
 ## Universal Agent Workspace: sessies (B263) (23-11)
