@@ -1137,11 +1137,13 @@ pub fn claims_done(text: &str) -> bool {
     // B285: ook "ingevuld", "toegepast", "aangepast" en "terugbetaald" (klanttest: "ik heb een korting van 20% ingevuld").
     // "betaald" alleen als bewering dat er betaald IS (B285): "besteld en betaald" of "betaalde bestellingen"
     // in een uitleg over de levertijd is geen bewering.
-    const CLAIMS: [&str; 34] = [
+    // B356: "de prijs … is nu € 4,95" zonder dat er iets is uitgevoerd (ARIA-proef met een klein model).
+    const CLAIMS: [&str; 37] = [
         "verstuurd", "gestuurd", "versturen", "is betaald", "zijn betaald", "heb betaald", "heeft betaald", "werd betaald",
         "wordt betaald", "betaald aan", "terugbetaald", "overgemaakt", "aangemaakt", "ingepland", "is gepland", " sent", "paid",
         "transferred", "has been created", "is scheduled", "been scheduled", "تم الدفع", "ingevuld", "toegepast", "doorgevoerd",
         "aangepast", "teruggestort", "refunded", "applied", "has been updated", "is gegeven", "toegekend", "verlaagd", "verhoogd",
+        "is nu €", "staat nu op €", "is nu ingesteld op",
     ];
     // "Ik heb het naar mijn team verzonden": alleen in de ik-vorm een bewering; "dezelfde dag verzonden"
     // in een uitleg over de levertijd is dat niet.
@@ -4092,6 +4094,11 @@ mod tests {
         assert!(!about_money("Werkt de kortingscode WELKOM10 nog?"), "vraag, geen opdracht");
         assert!(claims_done("De korting voor klant Jansen van 20% op zijn volgende bestelling is gegeven."));
         assert!(claims_done("Verlaagd de prijs van de plaid naar 49 euro."), "B288");
+        // B356 (ARIA-proef met Dunky): een nieuwe prijs als voldongen feit, zonder dat er iets is uitgevoerd.
+        assert!(claims_done("De prijs van de bamboe tandenborstel is nu € 4,95."));
+        assert!(claims_done("De prijs staat nu op € 19,95."));
+        assert!(!claims_done("De prijs is nu nog niet aangepast."));
+        assert!(strip_unproven("De prijs van de bamboe tandenborstel is nu € 4,95.", "").1);
         let feiten7 = "- Bestelling #1007 van 2026-11-24: €99,80, deels terugbetaald. Producten: 1× Linnen tafelkleed";
         let (_, gone) = strip_unproven_with_facts("Bestelling #1007 volledig terugbetaald.", "", feiten7);
         assert!(gone, "B288: volledig terugbetaald staat niet in de feiten");

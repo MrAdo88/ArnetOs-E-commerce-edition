@@ -363,11 +363,10 @@ function Ollama({ o, reload }: { o: AiConnectOverview; reload: () => void }) {
 
 /**
  * B346: ARNET's eigen model (Dunky, proefversie) toevoegen uit een gedownload bestand. De kern controleert het
- * controlegetal voordat er iets naar Ollama gaat; met het vinkje wordt Dunky het model voor de rol "klein".
+ * controlegetal voordat er iets naar Ollama gaat. Geen rol Klein meer (B356): in de ARIA-proef verzon Dunky acties.
  */
 function Dunky({ o, model, reload }: { o: AiConnectOverview; model: EigenModel; reload: () => void }) {
   const { backend } = useApp();
-  const [klein, setKlein] = useState(true);
   const [busy, setBusy] = useState(false);
   const [note, setNote] = useState<Note>(null);
   const installed = o.ollama.models.some((m) => m.name === model.naam);
@@ -375,7 +374,7 @@ function Dunky({ o, model, reload }: { o: AiConnectOverview; model: EigenModel; 
     setBusy(true);
     setNote(null);
     try {
-      const r = await backend.dunkyToevoegen(klein);
+      const r = await backend.dunkyToevoegen(false);
       if (r) {
         setNote(
           r.melding
@@ -394,6 +393,10 @@ function Dunky({ o, model, reload }: { o: AiConnectOverview; model: EigenModel; 
     <div className="ac-note stack" role="region" aria-label="Dunky (proefversie)">
       <b>Dunky (proefversie): ARNET's eigen model</b>
       <span>{model.uitleg}</span>
+      <span className="warn-text" role="note" aria-label="Nog niet voor dagelijks werk">
+        Nog niet voor dagelijks werk: in een proef met ARIA gaf Dunky verwarrende antwoorden en beweerde het soms iets te hebben gedaan wat niet
+        gebeurd was. ARNET kiest Dunky daarom nooit zelf. Wil je het proberen, kies het dan zelf als model bij een agent en lees alles na.
+      </span>
       <span className="muted">
         Je hebt het Dunky-bestand van ARNET nodig: {model.bestand} (± {(model.bytes / 1e9).toFixed(1).replace(".", ",")} GB). Download het van de
         releasepagina: <span className="mono">{model.download}</span>.
@@ -404,9 +407,6 @@ function Dunky({ o, model, reload }: { o: AiConnectOverview; model: EigenModel; 
         <span className="badge ok">{model.naam} staat op deze computer</span>
       ) : (
         <>
-          <label className="row">
-            <input type="checkbox" checked={klein} onChange={(e) => setKlein(e.target.checked)} /> Gebruik Dunky voor eenvoudige taken (rol Klein, als een agent automatisch kiest)
-          </label>
           <div className="row">
             <button className="btn primary" disabled={busy} onClick={() => void add()}>
               {busy ? "Bezig met controleren en toevoegen…" : "Dunky-bestand kiezen en toevoegen"}

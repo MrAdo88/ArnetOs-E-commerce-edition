@@ -848,12 +848,24 @@ soms iets. Dit is een AI-oordeel, geen menselijk. Uitslag: `docs/metingen/taaloo
   77; `docs/metingen/e-commerce-v4-dunky-v0.7-via-app-ollama-20261127.md`). Opnieuw bouwen uit de bewaarde adapter geeft dezelfde 338 gewichtenblokken; alleen het naamveld verschilt.
 - **Niet getest:** de knop in de echte desktopapp op Windows, macOS of Linux (het venster om een bestand te kiezen).
 
+### ARIA-proef met Dunky (B356)
+
+Op verzoek van de founder kreeg ARIA 14 gewone ondernemersvragen met `dunky:v0.7` als model, precies zoals in de app.
+**Snel genoeg** (mediaan 4,6 s op de processor), **maar als gesprekspartner niet bruikbaar**: het beweerde een
+prijswijziging die niet gebeurd was, verzon opdrachten bij een kennismakings- en een betaalvraag, en stuurde
+klantberichten niet bruikbaar door. Verslag: `docs/metingen/aria-proef-dunky-v0.7-20261127.md`.
+
+**De echte les:** Dunky is getraind en gemeten op korte vaste opdrachten (`meting::systeem`) die de app nergens
+gebruikt. De meting zei dus niets over het gebruik in de app. Aanpassingen: de eerlijkheidscontrole vangt nu ook "is nu
+€ …"; modelkeuze "auto" kiest Dunky nooit (ook niet via een rol); het Dunky-blok waarschuwt dat het nog niet voor
+dagelijks werk is.
+
 ## Volgende stap (keuze van de founder)
 
-1. ✅ **Het Dunky-bestand is uitgebracht** als proefrelease `dunky-v0.7` van deze repository
-   (`dunky-v0.7-q8_0.gguf`, 1,6 GB, controlegetal `44da71b1…`, gebouwd door `.github/workflows/dunky-release.yml` uit
-   de bewaarde adapter). De repository is privé: alleen wie toegang heeft, kan het downloaden.
-2. **Proef op je eigen computer:** Dunky toevoegen, rol Klein aan, een paar gewone opdrachten aan ARIA geven, en
-   productteksten nalezen. Daarmee is de knop ook in de echte app getest.
-3. **Echte opdrachten verzamelen** (Leerbank, met toestemming).
-4. Later een groter basismodel (vraagt een gratis GPU-account); set versie 6 voor doorsturen.
+1. **Aanbevolen: de meting op de echte app-opdrachten zetten.** Een takenset die ARIA en de agents vraagt zoals in de
+   app (gespreksinstructie, gereedschap, goedkeuringen), en daarop het basismodel en Dunky meten. Pas dan weten we wat
+   bijtrainen in de app oplevert.
+2. **Daarna Dunky v0.9 trainen op die echte app-opdrachten** (geen geld; ±1,5 uur op de processor).
+3. **Of: een klein, apart doel voor Dunky in de app** waar de korte vaste opdracht wél past, bijv. binnenkomende
+   klantberichten automatisch labelen (doorsturen). Vraagt eerst set versie 6 voor doorsturen.
+4. Echte opdrachten verzamelen (Leerbank, met toestemming); later een groter basismodel (gratis GPU-account).

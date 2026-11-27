@@ -414,6 +414,9 @@ qwen2.5:7b (anders gestelde vraag: 66). Rapport met logboek per vraag: `reports/
   controleert het en zet het in Ollama, en op verzoek in de rol Klein. Getest met een echte Ollama (zelfde cijfers als
   de meting); de knop zelf nog niet in de echte desktopapp. Het bestand staat bij de proefrelease `dunky-v0.7`
   (zelfde controlegetal als gemeten); de app noemt het downloadadres.
+- ARIA-proef met Dunky (B356): snel genoeg, maar als gesprekspartner niet bruikbaar (verzon acties). ARNET kiest
+  Dunky nooit meer zelf; de eerlijkheidscontrole vangt nu ook "de prijs is nu € …". Dunky moet eerst leren op de
+  echte opdrachten van de app.
 
 ## Universal Agent Workspace: sessies (B263) (23-11)
 
