@@ -4,7 +4,8 @@ import { App } from "./App";
 import { BotText, RichText } from "./components/Chat";
 import { isComputerRequest, unreadFor } from "./components/RightRail";
 import { litSegments } from "./components/KittMeter";
-import { bandLevels, closeAudio, encodeWav16k, smooth, fromBase64, toBase64 } from "./lib/voice";
+import { bandLevels, closeAudio, encodeWav16k, resampleTo16k, smooth, fromBase64, toBase64 } from "./lib/voice";
+import { expectedStt, sttLang, sttMotorName, sttStatusText } from "./lib/sttMotor";
 import { resetTracked, trackDownload } from "./lib/downloads";
 import { INTEGRATIONS } from "./lib/integraties";
 import { GROUPS, groupOf, MERGED, mergedOf, PAGES, type Page } from "./lib/navigatie";
@@ -2313,6 +2314,76 @@ describe("Command Center", () => {
     expect(wav.length).toBe(44 + 16000 * 2);
     expect(dv.getInt16(44, true)).toBe(Math.round(0.5 * 32767));
     expect(Array.from(fromBase64(toBase64(wav.slice(0, 50))))).toEqual(Array.from(wav.slice(0, 50)));
+  });
+
+  it("Spraak: omzetten naar 16 kHz zonder vervorming boven 8 kHz (B362)", () => {
+    const tone = (hz: number, rate: number, secs = 1) => Float32Array.from({ length: rate * secs }, (_, i) => 0.5 * Math.sin((2 * Math.PI * hz * i) / rate));
+    // Sterkte in het midden (de randen buiten beschouwing): RMS van de uitvoer.
+    const rms = (x: Float32Array) => {
+      const mid = x.subarray(800, x.length - 800);
+      return Math.sqrt(mid.reduce((s, v) => s + v * v, 0) / mid.length);
+    };
+    const clean = 0.5 / Math.SQRT2;
+    for (const rate of [48000, 44100, 32000]) {
+      // Spraak (1 en 5 kHz) blijft even sterk.
+      for (const hz of [1000, 5000]) expect(Math.abs(rms(resampleTo16k(tone(hz, rate), rate)) / clean - 1), `${hz} Hz bij ${rate}`).toBeLessThan(0.03);
+      // Boven 8 kHz: weg (minstens 40 dB zachter), en dus niet als vervormde lage toon terug.
+      for (const hz of [9000, 12000, 15000]) expect(rms(resampleTo16k(tone(hz, rate), rate)) / clean, `${hz} Hz bij ${rate}`).toBeLessThan(0.01);
+    }
+    // Ook in het WAV-bestand: 12 kHz bij 48 kHz levert (bijna) stilte op.
+    const wav = encodeWav16k([tone(12000, 48000)], 48000);
+    const dv = new DataView(wav.buffer);
+    let peak = 0;
+    for (let i = 200; i < 15800; i++) peak = Math.max(peak, Math.abs(dv.getInt16(44 + i * 2, true)));
+    expect(peak).toBeLessThan(300);
+    // Een opname van 115 s (de langste) bij 48 kHz blijft snel genoeg om niet te merken.
+    // Beste van twee keer: de eerste keer telt het opwarmen van JavaScript mee.
+    const long = tone(1000, 48000, 115);
+    let ms = Infinity;
+    let res: Float32Array = new Float32Array();
+    for (let k = 0; k < 2; k++) {
+      const t0 = performance.now();
+      res = resampleTo16k(long, 48000);
+      ms = Math.min(ms, performance.now() - t0);
+    }
+    console.info(`resampleTo16k: 115 s bij 48 kHz in ${Math.round(ms)} ms`);
+    expect(res.length).toBe(16000 * 115);
+    // Lokaal gemeten: ±222 ms (B362, docs/SPRAAK-METING.md). Ruime grens, zodat een drukke CI-machine of
+    // parallel draaiende tests geen valse fout geven; de test vangt alleen een echte vertraging (bijv. 10×).
+    expect(ms).toBeLessThan(2000);
+    // Al 16 kHz: ongewijzigd.
+    expect(Array.from(resampleTo16k(Float32Array.from([0.1, 0.2, 0.3]), 16000)).length).toBe(3);
+  });
+
+  it("Spraak: de statusregel noemt de motor die echt gebruikt werd, en een terugval (B362)", () => {
+    const status = (ids: string[]) => ({
+      stt_program: true,
+      stt_ready: true,
+      stt_models: ["base", "small", "turbo", "parakeet"].map((id) => ({ id, label: id, size: 1, installed: ids.includes(id), downloading: null })),
+      tts_engine: "piper",
+      tts_engine_installed: true,
+      tts_engine_size: 1,
+      voices: [],
+      tts_ready: true,
+    }) as unknown as Parameters<typeof sttStatusText>[0] & object;
+    const snel = { voice_stt_model: "", voice_stt_mode: "snel" as const };
+    expect(sttStatusText(null, snel, "nl", null)).toBe("controleren…");
+    // Vóór de eerste vraag: wat de kern zal kiezen (Parakeet als die er is, behalve bij Arabisch).
+    expect(sttStatusText(status(["base", "parakeet"]), snel, "nl", null)).toBe("Parakeet TDT v3 (lokaal)");
+    expect(expectedStt(status(["base", "parakeet"]), snel, "ar")).toBe("Whisper base");
+    expect(expectedStt(status(["base", "small", "turbo"]), { ...snel, voice_stt_mode: "nauwkeurig" }, "nl")).toBe("Whisper turbo");
+    expect(expectedStt(status(["base", "parakeet"]), { ...snel, voice_stt_model: "base" }, "nl")).toBe("Whisper base");
+    // Na een vraag: wat de kern meldde, met een eerlijke terugval.
+    expect(sttStatusText(status(["parakeet"]), snel, "nl", { model: "parakeet", engine: "sherpa-parakeet", fallback: "" })).toBe("Parakeet TDT v3 (lokaal, laatst gebruikt)");
+    expect(sttStatusText(status(["small", "parakeet"]), snel, "nl", { model: "small", engine: "whisper-server", fallback: "Parakeet TDT v3 mislukte (kapot); Whisper gebruikt" })).toBe(
+      "Whisper small (lokaal, laatst gebruikt) · Parakeet TDT v3 mislukte (kapot); Whisper gebruikt",
+    );
+    expect(sttMotorName({ model: "turbo", engine: "whisper-cli" })).toBe("Whisper turbo");
+    // "auto" volgt de kern (B239): eigen keuze, anders de gesprekstaal; Arabisch → Whisper.
+    expect(sttLang({ voice_lang: "auto", chat_language: "ar", ui_language: "nl" })).toBe("ar");
+    expect(sttLang({ voice_lang: "auto", chat_language: "", ui_language: "en" })).toBe("en");
+    expect(sttLang({ voice_lang: "nl", chat_language: "ar", ui_language: "ar" })).toBe("nl");
+    expect(expectedStt(status(["base", "parakeet"]), snel, sttLang({ voice_lang: "auto", chat_language: "ar", ui_language: "nl" }))).toBe("Whisper base");
   });
 
   it("Spraak: instellen na klik, toestemming, indrukken om te praten, antwoord voorlezen; meter alleen op echt geluid (B83)", async () => {

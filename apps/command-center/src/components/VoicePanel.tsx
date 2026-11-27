@@ -21,11 +21,15 @@ import { createBargeIn } from "../lib/bargeIn";
 import { createLiveTranscriber, createPauseCutter, type LiveTranscriber, type PauseCutter } from "../lib/liveStt";
 import { createSegmenter, parseWake, WAKE_ARMED_MS, WAKE_IDLE_MS, WAKE_SILENCE_MS } from "../lib/wakeword";
 import { translate } from "../i18n";
+import { sttLang, sttStatusText, type SttUsed } from "../lib/sttMotor";
 
 const MB = (b: number) => `${Math.round(b / 1_000_000)} MB`;
 /** Motornamen voor de stemdiagnose (B177). */
 const ENGINE: Record<string, string> = { "whisper-server": "blijvend geladen", "whisper-server-gpu": "blijvend geladen, videokaart", "whisper-cli": "per vraag gestart", "sherpa-parakeet": "Parakeet TDT v3 (Sherpa-ONNX)", demo: "demo" };
-/** Langer dan 2 minuten neemt de app niet op (zelfde grens als de kern). */
+/** Regel voor de stemdiagnose: model, motor en een eventuele terugval (B362). */
+const sttNote = (t: { model: string; engine: string; fallback?: string }) =>
+  `${t.model} · ${ENGINE[t.engine] ?? t.engine}${t.fallback ? ` · terugval: ${t.fallback}` : ""}`;
+/** Langste opname in seconden: 115 s, net onder de grens van 2 minuten in de kern (MAX_RECORDING_BYTES). */
 const MAX_SECONDS = 115;
 /** Langste tijd (ms) voor het maken van de stem van één zin; daarna gaat ARIA door zonder die zin. */
 const SPEAK_LIMIT_MS = 45_000;
@@ -184,6 +188,8 @@ export function VoicePanel({
 }) {
   const { backend, settings, weergave, setWeergave, navigate } = useApp();
   const [status, setStatus] = useState<SpeechStatus | null>(null);
+  /** Motor van de laatste herkenning, zoals de kern die meldt (B362). */
+  const [lastStt, setLastStt] = useState<SttUsed | null>(null);
   const [state, setState] = useState<VoiceState>("niet_ingesteld");
   const [levels, setLevels] = useState<Levels>(SILENT);
   const [error, setError] = useState<string | null>(null);
@@ -191,7 +197,7 @@ export function VoicePanel({
   const [micHint, setMicHint] = useState(false);
   const rec = useRef<Recording | null>(null);
   // Meeschrijvende herkenning (B183): stukken bij pauzes al herkennen terwijl je praat.
-  const live = useRef<{ tr: LiveTranscriber; cutter: PauseCutter; anchor: number; info: { model: string; engine: string } | null } | null>(null);
+  const live = useRef<{ tr: LiveTranscriber; cutter: PauseCutter; anchor: number; info: SttUsed | null } | null>(null);
   const [liveText, setLiveText] = useState("");
   const own = weergave.voice_profiles?.[agentId];
   // Voice Library (B178): een zelf gekozen lokale stem gaat voor; anders die van het stemprofiel (per taal).
@@ -256,13 +262,14 @@ export function VoicePanel({
     const slot = {
       cutter: createPauseCutter(),
       anchor: performance.now() - r.seconds() * 1000,
-      info: null as { model: string; engine: string } | null,
+      info: null as SttUsed | null,
       tr: null as unknown as LiveTranscriber,
     };
     slot.tr = createLiveTranscriber(
       (wav) =>
         backend.voiceTranscribeTimed(toBase64(wav), weergave.voice_lang).then((t) => {
-          slot.info = { model: t.model, engine: t.engine };
+          slot.info = { model: t.model, engine: t.engine, fallback: t.fallback };
+          setLastStt(t);
           return t.text;
         }),
       (from, to) => r.slice(from, to),
@@ -390,12 +397,13 @@ export function VoicePanel({
         const n = lv.tr.parts() + 1;
         text = await lv.tr.finish();
         if (gen !== sttGen.current) return;
-        if (text && lv.info) metrics.note({ stt: `${lv.info.model} · ${ENGINE[lv.info.engine] ?? lv.info.engine} · meeschrijvend (${n} stukken)`, sttMs: Math.round(performance.now() - t0) });
+        if (text && lv.info) metrics.note({ stt: `${sttNote(lv.info)} · meeschrijvend (${n} stukken)`, sttMs: Math.round(performance.now() - t0) });
       }
       if (!text) {
         const t = await backend.voiceTranscribeTimed(toBase64(wav), weergave.voice_lang);
         if (gen !== sttGen.current) return; // intussen opnieuw ingedrukt of gestopt: verouderd
-        metrics.note({ stt: `${t.model} · ${ENGINE[t.engine] ?? t.engine}`, sttMs: t.ms });
+        setLastStt(t);
+        metrics.note({ stt: sttNote(t), sttMs: t.ms });
         text = t.text;
       }
       setLiveText("");
@@ -755,7 +763,8 @@ export function VoicePanel({
       try {
         const t = await backend.voiceTranscribeTimed(toBase64(wav), weergave.voice_lang);
         text = t.text;
-        sttInfo = `${t.model} · ${ENGINE[t.engine] ?? t.engine}`;
+        setLastStt(t);
+        sttInfo = sttNote(t);
         sttMs = t.ms;
       } catch {
         return;
@@ -861,7 +870,7 @@ export function VoicePanel({
 
   const provider = AI_PROVIDERS.find((p) => p.id === settings?.ai_provider)?.label ?? settings?.ai_provider ?? "onbekend";
   const chosenVoice = status?.voices.find((v) => v.id === profile.voice_id && v.installed) ?? status?.voices.find((v) => v.installed);
-  const sttText = !status ? "controleren…" : status.stt_ready ? "Whisper (lokaal)" : "nog in te stellen";
+  const sttText = sttStatusText(status, settings ?? null, sttLang(weergave), lastStt);
   const ttsText = !status
     ? "controleren…"
     : status.tts_ready

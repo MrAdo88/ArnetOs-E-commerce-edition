@@ -49,6 +49,7 @@ import {
   ruleError,
 } from "./rules";
 import STARTSET from "../../../../crates/arnet-core/data/regels-startset.json";
+import { sttLang } from "./sttMotor";
 import type { EigenModel } from "./types";
 import type {
   AssistantTurn,
@@ -6312,9 +6313,11 @@ export function createMockBackend(
     },
     async voiceTranscribeTimed(audio, lang) {
       const text = await api.voiceTranscribe(audio, lang);
-      const useParakeet = settings.voice_stt_model === "parakeet" || (!settings.voice_stt_model && installedModels.has("parakeet") && lang !== "ar");
+      // Zelfde taalkeuze als de kern (B239/B362): "auto" wordt de eigen of gesprekstaal; Arabisch → Whisper.
+      const sttTaal = lang === "auto" || !lang ? sttLang(weergave) : lang;
+      const useParakeet = settings.voice_stt_model === "parakeet" || (!settings.voice_stt_model && installedModels.has("parakeet") && sttTaal !== "ar");
       // Demo: geen echte meting; eerlijk 0 ms en motor "demo" (of sherpa-parakeet).
-      return { text, model: useParakeet ? "parakeet" : settings.voice_stt_model || [...installedModels][0] || "base", engine: useParakeet ? "sherpa-parakeet" : "demo", ms: 0 };
+      return { text, model: useParakeet ? "parakeet" : settings.voice_stt_model || [...installedModels][0] || "base", engine: useParakeet ? "sherpa-parakeet" : "demo", ms: 0, fallback: "" };
     },
     async voiceSpeak(text, voice, speed) {
       const hasSupertonic = [...installedVoices].some((id) => id.startsWith("supertonic-"));

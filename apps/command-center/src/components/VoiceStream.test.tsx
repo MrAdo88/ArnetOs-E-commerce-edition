@@ -247,6 +247,28 @@ describe("Onderbreken met je stem (B183)", () => {
    }, 20000);
 });
 
+describe("Welke spraakherkenning echt gebruikt werd (B362)", () => {
+  it("de statusregel en de stemdiagnose noemen de motor van de kern, en een mislukte Parakeet eerlijk", async () => {
+    metrics.clearVoiceMetrics();
+    const t = await setup();
+    const info = () => t.rail.getByText("Spraak", { selector: "dt" }).nextElementSibling?.textContent;
+    // Vóór de eerste vraag: wat de kern zal kiezen (in de demo is alleen Whisper base geïnstalleerd).
+    expect(info()).toBe("Whisper base (lokaal)");
+    const orig = t.backend.voiceTranscribeTimed.bind(t.backend);
+    t.backend.voiceTranscribeTimed = async (a, l) => ({
+      ...(await orig(a, l)),
+      model: "small",
+      engine: "whisper-server",
+      fallback: "Parakeet TDT v3 mislukte (Parakeet gaf een fout: kapot); Whisper gebruikt",
+    });
+    await t.talk();
+    await waitFor(() => expect(t.asked).toHaveLength(1));
+    expect(info()).toBe("Whisper small (lokaal, laatst gebruikt) · Parakeet TDT v3 mislukte (Parakeet gaf een fout: kapot); Whisper gebruikt");
+    expect(metrics.voiceTurns().at(-1)?.stt).toMatch(/^small · blijvend geladen · terugval: Parakeet TDT v3 mislukte/);
+    t.release();
+  }, 20000);
+});
+
 describe("Meeschrijvende herkenning (B183)", () => {
   it("bij een pauze wordt het eerste stuk al herkend terwijl je praat; daarna alleen het laatste stukje", async () => {
     metrics.clearVoiceMetrics();

@@ -56,3 +56,7 @@ third_party/whisper/out/
 apps/command-center/src-tauri/whisper-bundle/
 __pycache__/
 .claude/worktrees/
+
+# Spraakmeting (B362): opnames, uitkomsten en modellen niet in git
+tools/spraaktest/werk/
+tools/spraaktest/__pycache__/
