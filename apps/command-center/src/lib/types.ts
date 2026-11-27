@@ -4130,7 +4130,7 @@ export interface Transcript {
   engine: string;
   /** Rekentijd in de kern (ms). */
   ms: number;
-  /** Leeg, of wat er eerst misging voordat deze motor het overnam (B356), bijv. "Parakeet TDT v3 mislukte (…); Whisper gebruikt". */
+  /** Leeg, of wat er eerst misging voordat deze motor het overnam (B362), bijv. "Parakeet TDT v3 mislukte (…); Whisper gebruikt". */
   fallback?: string;
 }
 

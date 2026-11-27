@@ -1,0 +1,125 @@
+# Spraakmeting: hoe goed verstaat ARNET Nederlands? (B362, fase 0)
+
+**Gemeten op 27-11-2026** in de testomgeving van Claude (Linux, 4 rekenkernen Intel Xeon 2,3 GHz, geen videokaart).
+Herhalen kan met `tools/spraaktest/meet.py` (uitleg bovenin dat bestand).
+
+> **Let op, eerlijk:** dit zijn **computerstemmen** (Piper: Pim en Ronnie uit Nederland, Nathalie uit Vlaanderen),
+> geen echte microfoon en geen echte mensen. Ruis, gebrabbel en muziek zijn zelf nagebootst. Echte stemmen, accenten,
+> een echte kamer en een echte microfoon zijn meestal moeilijker. Gebruik de cijfers om motoren en instellingen
+> **met elkaar te vergelijken**, niet als belofte voor jouw microfoon.
+
+## Wat is gemeten
+
+- **32 zinnen** (`tools/spraaktest/zinnen.tsv`): 12 gewone vragen aan ARIA, 9 korte antwoorden ("ja", "nee", "oké",
+  "dank je", "klopt", "stop", …) en 11 winkelzinnen (productcode, bedragen, bestelnummer, datums, merknamen).
+- **7 varianten** van elke zin: schoon; witte ruis (10 dB onder de spraak); gebrabbel (4 andere zinnen door elkaar,
+  5 dB); muziekachtig (akkoorden met een tik, 10 dB); zacht (30 dB zachter); hard (oversturing, afgekapte toppen);
+  telefoon (300–3400 Hz, 8 kHz).
+- **20 opnames zonder spraak** (stilte, zachte ruis, harde ruis, alleen gebrabbel, alleen muziek): verzint een motor
+  dan tekst?
+- **Motoren**, met de instellingen van de app (taal nl, niet-spraak onderdrukken, opname eerst door dezelfde
+  stiltecontrole en versterking als de kern):
+  - `parakeet`: Parakeet TDT 0.6B v3 (int8) via sherpa-onnx 2.0.3, dezelfde modelbestanden als de app.
+  - `base-snel`, `small-snel`: Whisper rechtdoor zoeken (modus "snel"); bij small met het "venster op maat" van
+    B177 (`audio_ctx`), precies zoals `stt_plan` doet.
+  - `small-snel-vol`: small rechtdoor, maar met het volle venster (ter vergelijking).
+  - `turbo-snel` (rechtdoor) en `turbo-nauwkeurig` (5 kandidaten, modus "nauwkeurig"): large-v3-turbo q5_0.
+  - Whisper draaide via `pywhispercpp` 1.5.1 (whisper.cpp 1.8.5, van PyPI), **niet** via het whisper-programma dat
+    de app meelevert. Uitkomsten kunnen per whisper.cpp-versie verschillen.
+- **WER** = woordfoutpercentage: fouten (verkeerd, weggelaten, toegevoegd) gedeeld door het aantal woorden, na
+  hoofdletters, accenten en leestekens gelijk te trekken. Getallen tellen goed als woorden én als cijfers
+  ("tien procent" = "10%"). Een opname die de app weggooit telt als "niets verstaan" (alle woorden fout).
+- **Tijd** = rekentijd per schone zin, zonder het laden van het model. Parakeet, base en small zijn apart gemeten
+  terwijl er niets anders draaide.
+
+## Uitkomst
+
+### WER per motor en variant (met het filter van de app sinds B362)
+
+| Motor | schoon | witte ruis | gebrabbel | muziek | zacht | hard | telefoon | tijd/zin |
+|---|---|---|---|---|---|---|---|---|
+| **parakeet** | **5 %** | **18 %** | **41 %** | **7 %** | **17 %** | **8 %** | 7 % | **0,25 s** |
+| base-snel | 15 % | 27 % | 53 % | 17 % | 24 % | 21 % | 16 % | 0,88 s |
+| small-snel (zoals de app nu) | 34 % | 34 % | 46 % | 22 % | 47 % | 34 % | 41 % | 0,99 s |
+| small-snel-vol | 7 % | – | – | – | – | – | 8 % | 3,18 s |
+| turbo-snel | 5 % | – | – | – | – | – | **4 %** | 18,5 s |
+| turbo-nauwkeurig | 5 % | – | – | – | – | – | – | 18,1 s |
+
+"–" = niet gemeten (turbo kost ±18 s per zin; alleen schoon en telefoon gedaan).
+
+### WER per soort zin (schone opname)
+
+| Motor | vragen | korte antwoorden | winkelzinnen |
+|---|---|---|---|
+| parakeet | 1 % | 7 % | 8 % |
+| base-snel | 16 % | 0 % | 18 % |
+| small-snel | 24 % | 27 % | 44 % |
+| small-snel-vol | 5 % | 0 % | 10 % |
+| turbo-snel / -nauwkeurig | 1 % | 7 % | 8 % |
+
+### Korte antwoorden: weggegooid door het filter, oud (vóór B362) → nieuw
+
+| Motor | goed herkend | goed herkend maar weggegooid: oud → nieuw |
+|---|---|---|
+| parakeet | 31 van 59 | 4 → 0 |
+| base-snel | 47 van 59 | 18 → 0 |
+| small-snel | 37 van 59 | 19 → 0 |
+| turbo-snel | 16 van 18 | 6 → 0 |
+
+(59 = 9 korte zinnen × 7 varianten, min 4 zachte opnames die de app terecht als stilte weigert.)
+
+### Opnames zonder spraak: hoe vaak komt verzonnen tekst door (van 4), oud → nieuw filter
+
+| Motor | stilte | zachte ruis | harde ruis | alleen gebrabbel | alleen muziek |
+|---|---|---|---|---|---|
+| parakeet | 0 (app weigert) | 0 → 0 | 0 → 0 | 2 → 2 | 0 → 0 |
+| base-snel | 0 (app weigert) | 4 → 4 | 4 → 4 | 4 → 4 | 4 → 4 |
+| small-snel | 0 (app weigert) | 2 → 2 | 4 → 4 | 4 → 4 | 1 → 1 |
+| turbo-snel | – | 0 → 0 | 0 → 0 | 4 → 4 | 0 → 0 |
+
+Voorbeelden van verzonnen tekst: base "Het is een stodendig verwaard.", small "Ik ben op de bank.", base "MUZIEK.",
+Parakeet bij gebrabbel "Het hoeft niet.".
+
+## Wat we eruit leren
+
+1. **Parakeet is hier de beste keuze**: net zo weinig fouten als Whisper turbo (5 % schoon), robuuster bij ruis en
+   oversturing, en ±70× sneller (0,25 s per zin tegen 18 s). Het verzint bij ruis vrijwel niets. Dat bevestigt de
+   automatische keuze voor Parakeet (B362, zie BESLISSINGEN).
+2. **Korte antwoorden komen nu door (fase 1, punt 1).** Van de goed herkende korte antwoorden gooide het oude filter
+   er 47 weg (alle motoren samen); met het nieuwe filter **0**. Bij de 20 opnames zonder spraak komt er met het
+   nieuwe filter **niets extra** door (gelijk aan oud).
+3. **Whisper small in modus "snel" doet het hier slecht (34 %) door het "venster op maat" (B177).** Met het volle
+   venster haalt small 7 %. Fouten: woorden dubbel ("Nee Nee") of de zin afgekapt ("Stuur de offert de naarbakken.").
+   **Nog niet aangepast**: gemeten met whisper.cpp 1.8.5 via PyPI, niet met het programma dat de app meelevert, en
+   B177 mat destijds juist minder fouten. Eerst nameten met de echte app-whisper (`spraak-test.yml`) – voorstel voor
+   een volgende fase.
+4. **Whisper base/small verzinnen bij ruis zonder spraak hele zinnen** die geen bekende spookzin zijn; het filter
+   vangt alleen bekende zinnen en korte losse woorden. Een echte oplossing is spraakdetectie vóór de herkenning
+   (VAD) – voorstel voor een volgende fase.
+5. **Parakeet maakt van "Ja" vaak "Yeah"** (6 van 7 keer): het model kiest zelf de taal. ARIA begrijpt "yeah"
+   waarschijnlijk, maar het is een bekend zwak punt.
+6. **Gebrabbel (mensen die door elkaar praten) blijft voor alle motoren moeilijk** (41–53 %).
+
+## Wat niet gemeten is
+
+- Echte mensen, echte microfoon, echte kamer; andere accenten dan de drie computerstemmen.
+- Het whisper-programma dat de app meelevert (whisper-server/whisper-cli) en de app zelf; alleen dezelfde modellen
+  en instellingen via Python.
+- Windows en macOS, videokaart (`voice_stt_gpu`).
+- Turbo bij ruis, gebrabbel, muziek, zacht en hard (te traag voor deze ronde); small-snel-vol bij ruis.
+- Het nieuwe resamplen in de interface (fase 1, punt 3): de testopnames zijn al 16 kHz. Dat is alleen met een
+  Vitest-test op testtonen gecontroleerd.
+
+## Opnieuw meten
+
+```sh
+python3 -m venv venv && venv/bin/pip install piper-tts pywhispercpp sherpa-onnx numpy
+# modellen (open, van huggingface) in één map: zie de uitleg bovenin tools/spraaktest/meet.py
+venv/bin/python tools/spraaktest/meet.py maak --modellen MAP
+venv/bin/python tools/spraaktest/meet.py herken --modellen MAP --motor parakeet --motor base-snel --motor small-snel
+venv/bin/python tools/spraaktest/meet.py rapport
+python3 -m unittest discover -s tools/spraaktest     # tests van het rekenwerk (WER, filterkopie)
+```
+
+Opnames, uitkomsten en modellen komen in `tools/spraaktest/werk/` en staan niet in git (±30 MB audio, ±1,9 GB
+modellen buiten de repo).

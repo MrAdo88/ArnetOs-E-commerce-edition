@@ -46,7 +46,7 @@ export function smooth(prev: Levels, next: Levels, attack = 0.6, release = 0.18)
 }
 
 /**
- * Omzetten naar 16 kHz met een laagdoorlaatfilter ervoor (B356). Alleen middelen (zoals vóór B356) liet
+ * Omzetten naar 16 kHz met een laagdoorlaatfilter ervoor (B362). Alleen middelen (zoals vóór B362) liet
  * tonen boven 8 kHz (sisklanken, ruis van ventilatoren) als vervormde lagere tonen terugkomen
  * ("aliasing"). Nu: per uitvoersample een gewogen som van de omliggende invoer (windowed sinc, Blackman,
  * kantelpunt 7,2 kHz); wat boven 8 kHz zit valt weg, spraak tot ±7 kHz blijft gelijk.

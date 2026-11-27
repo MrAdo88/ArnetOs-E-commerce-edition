@@ -1,4 +1,4 @@
-"""Spraakmeting (B356, fase 0): hoe goed verstaan de spraakmotoren van ARNET Nederlands?
+"""Spraakmeting (B362, fase 0): hoe goed verstaan de spraakmotoren van ARNET Nederlands?
 
 Stappen (alles lokaal, niets naar buiten):
   1. maak    – Piper (computerstem) spreekt de zinnen uit zinnen.tsv in; daarvan worden varianten gemaakt
@@ -189,10 +189,10 @@ def audio_ctx_for(secs: float) -> int:
 
 
 class Whisper:
-    def __init__(self, modellen: Path, model: str, snel: bool, threads: int):
+    def __init__(self, modellen: Path, model: str, snel: bool, threads: int, venster: bool = True):
         from pywhispercpp.model import Model
 
-        self.model_id, self.snel = model, snel
+        self.model_id, self.snel, self.venster = model, snel, venster
         params = dict(n_threads=threads, language="nl", print_progress=False, print_realtime=False, no_timestamps=True,
                       suppress_nst=True, translate=False)
         if snel:
@@ -205,7 +205,7 @@ class Whisper:
 
     def __call__(self, pcm: np.ndarray) -> str:
         # Zoals stt_plan: alleen bij "snel" + small een venster op maat van de opname.
-        ctx = audio_ctx_for(len(pcm) / RATE) if (self.snel and self.model_id == "small") else 0
+        ctx = audio_ctx_for(len(pcm) / RATE) if (self.venster and self.snel and self.model_id == "small") else 0
         segs = self.m.transcribe(pcm.astype(np.float32), audio_ctx=ctx)
         return " ".join(s.text for s in segs)
 
@@ -229,8 +229,8 @@ class Parakeet:
 def motor(naam: str, modellen: Path, threads: int):
     if naam == "parakeet":
         return Parakeet(modellen, threads)
-    model, modus = naam.split("-")
-    return Whisper(modellen, model, modus == "snel", threads)
+    model, modus, *rest = naam.split("-")  # "small-snel-vol" = snel, maar zonder venster op maat
+    return Whisper(modellen, model, modus == "snel", threads, venster="vol" not in rest)
 
 
 def herken(args) -> None:
@@ -284,7 +284,7 @@ def rapport(args) -> None:
             tekst = ""  # weggegooid door de app = niets verstaan
         return W.best_errors(refs[rec["id"]]["refs"], tekst)
 
-    print("### WER per motor en variant (na het filter van de app sinds B356)\n")
+    print("### WER per motor en variant (na het filter van de app sinds B362)\n")
     print("| Motor | " + " | ".join(VARIANTEN) + " | gem. tijd/zin |")
     print("|---|" + "---|" * (len(VARIANTEN) + 1))
     for m in motoren:
@@ -343,7 +343,7 @@ def main() -> None:
     a = sub.add_parser("herken")
     a.add_argument("--modellen", required=True)
     a.add_argument("--motor", action="append", required=True,
-                   help="base-snel, small-snel, turbo-snel, turbo-nauwkeurig, small-nauwkeurig, parakeet")
+                   help="base-snel, small-snel, small-snel-vol, turbo-snel, turbo-nauwkeurig, small-nauwkeurig, parakeet")
     a.add_argument("--varianten", nargs="*")
     a.add_argument("--threads", type=int, default=4)
     a.add_argument("--map", default="uitkomst", help="uitvoermap in werk/; 'tijd' = aparte tijdmeting op een rustige computer")

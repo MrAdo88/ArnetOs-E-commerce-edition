@@ -1,4 +1,4 @@
-# Testzinnen voor de spraakmeting (B356, fase 0). Kolommen gescheiden door een tab:
+# Testzinnen voor de spraakmeting (B362, fase 0). Kolommen gescheiden door een tab:
 # id, soort (vraag/kort/winkel), gesproken (wat de computerstem zegt, ook een goed antwoord),
 # alternatief (andere goede schrijfwijzen, gescheiden door |; leeg = geen).
 # WER telt de beste van gesproken en alternatieven, na normaliseren (hoofdletters, leestekens).

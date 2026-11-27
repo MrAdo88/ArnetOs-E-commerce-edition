@@ -909,7 +909,7 @@ const HALLUCINATIONS: [&str; 18] = [
 ];
 
 /// Korte antwoorden die Whisper bij stilte of ruis ook vaak verzint ("Dank je.", "Ja."). Ze zijn alleen
-/// echt als de opname duidelijk spraak bevat (`has_clear_speech`, B356); "you" is bij Nederlands altijd verzonnen.
+/// echt als de opname duidelijk spraak bevat (`has_clear_speech`, B362); "you" is bij Nederlands altijd verzonnen.
 const SHORT_FILLERS: [&str; 10] = ["dank je", "dank u", "bedankt", "thank you", "thanks", "ja", "oké", "oke", "ok", "okay"];
 
 fn normalized(text: &str) -> String {
@@ -930,7 +930,7 @@ pub fn is_short_filler(text: &str) -> bool {
 
 /// Bevat de opname (16 kHz mono WAV) duidelijk spraak? Telt stukjes van 20 ms die ruim boven de
 /// ruisvloer van de opname uitkomen (4× de stilste 10 %, en minstens ~-36 dB). Bij stilte of gelijkmatige
-/// ruis is dat (bijna) niets; een echt "ja" geeft minstens 0,15 s spraak (B356).
+/// ruis is dat (bijna) niets; een echt "ja" geeft minstens 0,15 s spraak (B362).
 pub fn has_clear_speech(wav: &[u8]) -> bool {
     const FRAME: usize = 320;
     let start = wav.windows(4).position(|w| w == b"data").map(|i| i + 8).unwrap_or(44).min(wav.len());
@@ -1075,7 +1075,7 @@ pub struct Transcript {
     /// Rekentijd van de spraakherkenning in milliseconden (gemeten in de kern).
     pub ms: u64,
     /// Leeg, of wat er eerst misging voordat deze motor het overnam (bijv. "Parakeet TDT v3 mislukte: …;
-    /// Whisper gebruikt"). Zo ziet de gebruiker de terugval in de stemdiagnose (B356).
+    /// Whisper gebruikt"). Zo ziet de gebruiker de terugval in de stemdiagnose (B362).
     #[serde(default)]
     pub fallback: String,
 }
@@ -1104,7 +1104,7 @@ pub fn transcribe_auto(paths: &Paths, settings: &Settings, wav: &[u8], lang: &st
                 return Ok(Transcript { text, model: crate::spraak_sherpa::PARAKEET_ID.into(), engine: "sherpa-parakeet".into(), ms: start.elapsed().as_millis() as u64, fallback: String::new() });
             }
             Err(e) if parakeet_chosen => return Err(e),
-            // B356: niet alleen in het terminalvenster, maar ook terug naar de app (stemdiagnose).
+            // B362: niet alleen in het terminalvenster, maar ook terug naar de app (stemdiagnose).
             Err(e) => {
                 eprintln!("Parakeet TDT v3: {e}; terug naar whisper");
                 fallback.push(format!("Parakeet TDT v3 mislukte ({e})"));
@@ -1134,7 +1134,7 @@ pub fn transcribe_auto(paths: &Paths, settings: &Settings, wav: &[u8], lang: &st
     Ok(Transcript { text, model: plan.model_id.into(), engine: "whisper-cli".into(), ms: start.elapsed().as_millis() as u64, fallback: fallback_note(&fallback) })
 }
 
-/// Eén zin voor de stemdiagnose: wat er misging, en dat Whisper het overnam (B356).
+/// Eén zin voor de stemdiagnose: wat er misging, en dat Whisper het overnam (B362).
 pub fn fallback_note(failures: &[String]) -> String {
     if failures.is_empty() {
         return String::new();
@@ -1143,7 +1143,7 @@ pub fn fallback_note(failures: &[String]) -> String {
 }
 
 /// Ruwe tekst → nette tekst, of een eerlijke melding als het verzonnen lijkt. `wav` is de (voorbereide)
-/// opname: een kort "ja" of "oké" telt alleen als daarin duidelijk spraak zat (B356).
+/// opname: een kort "ja" of "oké" telt alleen als daarin duidelijk spraak zat (B362).
 fn finish_transcript(raw: &str, wav: &[u8]) -> Result<String, String> {
     let text = clean_transcript(raw);
     if text.is_empty() || is_hallucination(&text) || (is_short_filler(&text) && !has_clear_speech(wav)) {
@@ -1315,7 +1315,7 @@ mod tests {
         for h in ["Ondertiteling TV Gelderland 2021", "TV GELDERLAND 2020", "Ondertiteling: Amara",  "Ondertiteld door de Amara.org gemeenschap", "Bedankt voor het kijken!", "Thanks for watching.", "You.", "  ", "اشتركوا في القناة"] {
             assert!(is_hallucination(h), "{h}");
         }
-        // B356: een kort antwoord is geen spookzin op zich; alleen zonder duidelijke spraak (zie finish_transcript).
+        // B362: een kort antwoord is geen spookzin op zich; alleen zonder duidelijke spraak (zie finish_transcript).
         for kort in ["Dank je.", "Ja.", "Oké", "OK!"] {
             assert!(!is_hallucination(kort) && is_short_filler(kort), "{kort}");
         }
@@ -1360,7 +1360,7 @@ mod tests {
     fn short_real_answers_pass_but_invented_ones_at_silence_do_not() {
         let spoken = noisy(1.5, 100.0, Some((0.6, 0.9)), 8_000.0);
         let hum = noisy(1.5, 3_000.0, None, 0.0);
-        // B356: "ja", "oké", "dank je" komen door als er echt iets gezegd is (voorheen altijd weggegooid).
+        // B362: "ja", "oké", "dank je" komen door als er echt iets gezegd is (voorheen altijd weggegooid).
         for kort in ["Ja.", "Oké.", "Dank je."] {
             assert_eq!(finish_transcript(kort, &spoken).unwrap(), kort);
             assert!(finish_transcript(kort, &hum).unwrap_err().contains("niets verstaan"), "{kort}");

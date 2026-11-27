@@ -1,4 +1,4 @@
-"""Rekenwerk voor de spraakmeting (B356): tekst normaliseren, woordfoutpercentage (WER) en een kopie
+"""Rekenwerk voor de spraakmeting (B362): tekst normaliseren, woordfoutpercentage (WER) en een kopie
 van het spookzinnenfilter van de kern (`crates/arnet-core/src/spraak.rs`), oud en nieuw.
 
 Alleen de standaardbibliotheek, zodat de tests (`python3 -m unittest` in deze map) overal draaien.
@@ -92,7 +92,7 @@ def clean_transcript(raw: str) -> str:
 
 
 def old_rejects(text: str) -> bool:
-    """Filter van vóór B356: elk los "ja"/"oké"/"dank je" werd weggegooid."""
+    """Filter van vóór B362: elk los "ja"/"oké"/"dank je" werd weggegooid."""
     t = _norm_filter(clean_transcript(text))
     return not t or t in OLD_FILLERS or any(h in t for h in HALLUCINATIONS)
 
@@ -112,7 +112,7 @@ def has_clear_speech(pcm: "array.array[int]") -> bool:
 
 
 def new_rejects(text: str, pcm: "array.array[int]") -> bool:
-    """Filter sinds B356: spookzinnen altijd weg; een kort "ja"/"oké" alleen als er geen duidelijke spraak was."""
+    """Filter sinds B362: spookzinnen altijd weg; een kort "ja"/"oké" alleen als er geen duidelijke spraak was."""
     t = _norm_filter(clean_transcript(text))
     if not t or t == "you" or any(h in t for h in HALLUCINATIONS):
         return True

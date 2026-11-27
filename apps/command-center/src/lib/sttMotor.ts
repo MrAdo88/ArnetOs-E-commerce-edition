@@ -1,5 +1,5 @@
 /**
- * Welke spraakherkenning ARNET echt gebruikt (B356). De kern geeft bij elke herkenning model, motor en
+ * Welke spraakherkenning ARNET echt gebruikt (B362). De kern geeft bij elke herkenning model, motor en
  * een eventuele terugval terug (`voice_transcribe_timed`); de statusregel in het spraakpaneel toont dat,
  * in plaats van altijd "Whisper (lokaal)".
  */

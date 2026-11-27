@@ -26,7 +26,7 @@ import { sttStatusText, type SttUsed } from "../lib/sttMotor";
 const MB = (b: number) => `${Math.round(b / 1_000_000)} MB`;
 /** Motornamen voor de stemdiagnose (B177). */
 const ENGINE: Record<string, string> = { "whisper-server": "blijvend geladen", "whisper-server-gpu": "blijvend geladen, videokaart", "whisper-cli": "per vraag gestart", "sherpa-parakeet": "Parakeet TDT v3 (Sherpa-ONNX)", demo: "demo" };
-/** Regel voor de stemdiagnose: model, motor en een eventuele terugval (B356). */
+/** Regel voor de stemdiagnose: model, motor en een eventuele terugval (B362). */
 const sttNote = (t: { model: string; engine: string; fallback?: string }) =>
   `${t.model} · ${ENGINE[t.engine] ?? t.engine}${t.fallback ? ` · terugval: ${t.fallback}` : ""}`;
 /** Langste opname in seconden: 115 s, net onder de grens van 2 minuten in de kern (MAX_RECORDING_BYTES). */
@@ -188,7 +188,7 @@ export function VoicePanel({
 }) {
   const { backend, settings, weergave, setWeergave, navigate } = useApp();
   const [status, setStatus] = useState<SpeechStatus | null>(null);
-  /** Motor van de laatste herkenning, zoals de kern die meldt (B356). */
+  /** Motor van de laatste herkenning, zoals de kern die meldt (B362). */
   const [lastStt, setLastStt] = useState<SttUsed | null>(null);
   const [state, setState] = useState<VoiceState>("niet_ingesteld");
   const [levels, setLevels] = useState<Levels>(SILENT);

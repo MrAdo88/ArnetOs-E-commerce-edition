@@ -247,7 +247,7 @@ describe("Onderbreken met je stem (B183)", () => {
    }, 20000);
 });
 
-describe("Welke spraakherkenning echt gebruikt werd (B356)", () => {
+describe("Welke spraakherkenning echt gebruikt werd (B362)", () => {
   it("de statusregel en de stemdiagnose noemen de motor van de kern, en een mislukte Parakeet eerlijk", async () => {
     metrics.clearVoiceMetrics();
     const t = await setup();

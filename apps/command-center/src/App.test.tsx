@@ -2316,7 +2316,7 @@ describe("Command Center", () => {
     expect(Array.from(fromBase64(toBase64(wav.slice(0, 50))))).toEqual(Array.from(wav.slice(0, 50)));
   });
 
-  it("Spraak: omzetten naar 16 kHz zonder vervorming boven 8 kHz (B356)", () => {
+  it("Spraak: omzetten naar 16 kHz zonder vervorming boven 8 kHz (B362)", () => {
     const tone = (hz: number, rate: number, secs = 1) => Float32Array.from({ length: rate * secs }, (_, i) => 0.5 * Math.sin((2 * Math.PI * hz * i) / rate));
     // Sterkte in het midden (de randen buiten beschouwing): RMS van de uitvoer.
     const rms = (x: Float32Array) => {
@@ -2340,7 +2340,7 @@ describe("Command Center", () => {
     expect(Array.from(resampleTo16k(Float32Array.from([0.1, 0.2, 0.3]), 16000)).length).toBe(3);
   });
 
-  it("Spraak: de statusregel noemt de motor die echt gebruikt werd, en een terugval (B356)", () => {
+  it("Spraak: de statusregel noemt de motor die echt gebruikt werd, en een terugval (B362)", () => {
     const status = (ids: string[]) => ({
       stt_program: true,
       stt_ready: true,
