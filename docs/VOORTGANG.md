@@ -18,6 +18,14 @@ Legenda: ✅ klaar · 🔄 bezig · ⏳ nog niet gestart · ⛔ geblokkeerd
 
 
 
+## ARIA kent haar eigen brein, en "onthoud dat …" (B345) (27-11)
+
+⏳ Op de werktak. ARIA is gevraagd hoe zij, ARNET Brain en haar autonomie beter kunnen (verslag:
+`docs/ARIA-FEEDBACK-GESPREK.md`). Ze kende haar eigen onderdelen niet en zei daardoor dingen die niet kloppen. Nu
+krijgt ze de echte stand van haar geheugen, gebeurtenissen, model, routinewerk en urenregistratie mee, kan de
+gebruiker zeggen "onthoud dat …", en krijgt een gewone vraag met "welke" geen nepmelding over automatiseringen
+meer. Getest: kerntests en schermtest, plus een gesprek met het echte GPT-4.1 via de kern (niet in het venster zelf).
+
 ## Vanzelf bij lage voorraad (B331) (26-11)
 
 ✅ Webshop → Vanzelf bij lage voorraad: als jij dit aanzet, start ARNET na nieuwe Shopify-gegevens zelf de werkstroom

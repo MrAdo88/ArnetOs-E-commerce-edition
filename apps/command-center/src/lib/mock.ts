@@ -862,6 +862,16 @@ const REVOKE: Record<string, { app?: string; keys: string[] }> = {
   automatisering: { app: "webhook", keys: ["webhook_url_1", "webhook_url_2", "webhook_url_3", "webhook_url_4", "webhook_url_5", "n8n_api_key", "n8n_base_url"] },
 };
 
+/** B345: wat de gebruiker laat onthouden ("onthoud dat …"), alleen aan het begin; zelfde regel als `assistent::onthoud_verzoek`. */
+export function onthoudVerzoek(text: string): string | null {
+  const voor = ["onthoud goed dat ", "onthoud even dat ", "onthoud dat ", "onthoud: ", "kun je onthouden dat ", "wil je onthouden dat ", "please remember that ", "remember that ", "remember: ", "onthoud:"];
+  const t = text.trim();
+  const p = voor.find((v) => t.toLowerCase().startsWith(v));
+  if (!p) return null;
+  const rest = t.slice(p.length).trim().replace(/[.!?]+$/, "").trim();
+  return rest.length >= 3 ? rest : null;
+}
+
 export function createMockBackend(
   editionId = "e-commerce",
   {
@@ -7623,6 +7633,19 @@ export function createMockBackend(
       };
       const userMsg = add("gebruiker", t);
       for (const a of staged) Object.assign(a!, { conversation_id: conv.id, message_id: userMsg });
+      // B345: "onthoud dat …" bewaart meteen gedeelde kennis, zonder AI (zelfde regel als de kern).
+      const onthoud = staged.length ? null : onthoudVerzoek(t);
+      if (onthoud) {
+        let reply: string;
+        try {
+          await api.memoryAdd({ agent_id: null, kind: "voorkeur", project: "", title: onthoud.length > 60 ? `${onthoud.slice(0, 60)}…` : onthoud, content: t, source: `Gesprek met ARIA (#${conv.id})`, checked_at: null });
+          reply = `Genoteerd in mijn geheugen: “${t}”. Dit gebruik ik voortaan in al mijn gesprekken, en het team ook. Je ziet, wijzigt of wist het bij Agents → Instellingen → Geheugen.`;
+        } catch (e) {
+          reply = `Dat heb ik niet onthouden: ${String(e)}`;
+        }
+        add("assistent", reply);
+        return api.assistantView(conv.id);
+      }
       // Werkstappen zoals de kern ze meldt (B263); de demo zegt eerlijk dat er geen echte AI draait.
       // B274: de kern bewaart de werkstappen bij het antwoord; de demo doet hetzelfde.
       const turnStart = Date.now();

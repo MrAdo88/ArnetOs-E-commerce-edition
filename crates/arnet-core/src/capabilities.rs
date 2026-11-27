@@ -364,7 +364,7 @@ dat en wijs naar Facturen of Boekhouding.",
             "  • Meldingen: via WhatsApp (CallMeBot) en het bureaublad, bijvoorbeeld bij goedkeuringen, budgetten en dalingen.",
             "  • Meten: Google Analytics 4 en Search Console voor je website (bij Growth).",
             "  • Niet in ARNET: statistieken van TikTok, Instagram-posts of Twitch lezen; een Twitch-koppeling; CJ Dropshipping \
-of AliExpress; urenregistratie; automatisch DM's beantwoorden; volgers of reviews kopen.",
+of AliExpress; automatisch DM's beantwoorden; volgers of reviews kopen.",
         ]
         .map(String::from),
     );
@@ -559,7 +559,9 @@ mod tests {
         assert!(f.contains("Shopify (webwinkel): niet gekoppeld"));
         assert!(f.contains("• TikTok (plaatsen): gekoppeld.") && f.contains("• bol.com: niet gekoppeld."));
         assert!(f.contains("Automatiseringen") && f.contains("Administratie in ARNET zelf") && f.contains("bankafschriften") && f.contains("WhatsApp") && f.contains("Voorraad gelijk houden"));
-        assert!(f.contains("Niet in ARNET") && f.contains("Twitch") && f.contains("CJ Dropshipping") && f.contains("urenregistratie"));
+        assert!(f.contains("Niet in ARNET") && f.contains("Twitch") && f.contains("CJ Dropshipping"));
+        // B345: urenregistratie bestaat wel (pagina Uren); dat staat per editie in het brein-feit van ARIA.
+        assert!(!f.contains("urenregistratie"), "{f}");
         assert!(f.contains("verzin geen koppeling"));
         assert!(!f.contains("Hardware-detectie"), "alleen koppelingen, geen lokale onderdelen");
     }

@@ -765,6 +765,20 @@ impl Lang {
             Lang::Ar => format!("ملاحظة: لم يبدأ شيء جديد لهذه الرسالة. هناك عمل جارٍ بالفعل في هذه المحادثة ({lopend})؛ تراه مع الفريق أدناه."),
         }
     }
+    fn remembered(self, wat: &str) -> String {
+        match self {
+            Lang::Nl => format!("Genoteerd in mijn geheugen: “{wat}”. Dit gebruik ik voortaan in al mijn gesprekken, en het team ook. Je ziet, wijzigt of wist het bij Agents → Instellingen → Geheugen."),
+            Lang::En => format!("Saved in my memory: “{wat}”. I'll use this in all my conversations from now on, and so will the team. You can view, change or delete it under Agents → Settings → Memory."),
+            Lang::Ar => format!("تم الحفظ: “{wat}”. سأستخدم هذا في جميع محادثاتي من الآن، وكذلك الفريق. يمكنك عرضه أو تعديله أو حذفه في الوكلاء ← الإعدادات ← الذاكرة."),
+        }
+    }
+    fn not_remembered(self, error: &str) -> String {
+        match self {
+            Lang::Nl => format!("Dat heb ik niet onthouden: {error}"),
+            Lang::En => format!("I didn't remember that: {error}"),
+            Lang::Ar => format!("لم أحفظ ذلك: {error}"),
+        }
+    }
     fn claim_note(self) -> &'static str {
         match self {
             Lang::Nl => "Let op: ARNET heeft hiervoor niets verstuurd of betaald; dat gebeurt alleen na jouw goedkeuring.",
@@ -1024,6 +1038,20 @@ pub fn verzoek(text: &str) -> bool {
 }
 
 /// B340: een vraag naar informatie ("Welke producten …?", "Kan ARNET …?"), geen verzoek om iets te doen of in te plannen.
+/// B345: wat de gebruiker ARIA laat onthouden ("onthoud dat ik altijd in euro's reken"), of `None`.
+/// Alleen aan het begin van het bericht, zodat "ik vergeet steeds te onthouden dat …" geen opdracht is.
+pub fn onthoud_verzoek(text: &str) -> Option<String> {
+    const VOOR: [&str; 10] = [
+        "onthoud goed dat ", "onthoud even dat ", "onthoud dat ", "onthoud: ", "kun je onthouden dat ", "wil je onthouden dat ",
+        "please remember that ", "remember that ", "remember: ", "onthoud:",
+    ];
+    let t = text.trim();
+    let lower = t.to_lowercase();
+    let p = VOOR.iter().find(|p| lower.starts_with(*p))?;
+    let rest = t.get(p.len()..)?.trim().trim_end_matches(['.', '!', '?']).trim();
+    (rest.chars().count() >= 3).then(|| rest.to_string())
+}
+
 pub fn info_vraag(text: &str) -> bool {
     let t = text.trim().to_lowercase();
     let first = words(&t).into_iter().next().unwrap_or_default();
@@ -1509,11 +1537,61 @@ fn arnet_kan_feit_vers(conn: &Connection, paths: &Paths, settings: &Settings) ->
         ("Amazon", crate::amazon::status(conn).map(|s| s.configured).unwrap_or(false)),
     ];
     let mut f = crate::capabilities::aria_feit(&caps, &kanalen);
+    f.push('\n');
+    f.push_str(&brein_feit(conn, settings, &crate::edition::current()));
     if onleesbaar.get() {
         f.push_str("\n  • Let op: de beveiligde sleutelopslag was niet te lezen. Een koppeling die hier 'niet gekoppeld' heet, kan toch \
 gekoppeld zijn: zeg dat de stand onzeker is en laat de gebruiker kijken bij Instellingen → Apps & Accounts.");
     }
     f
+}
+
+/// B345: hoe ARNET Brain zelf werkt, met de stand van nu. In het gesprek over verbeteren zei ARIA dat ze alleen dit
+/// gesprek onthoudt, niet op gebeurtenissen kan reageren, maar één model kent en dat urenregistratie ontbreekt: allemaal
+/// onjuist of half waar, omdat ze haar eigen onderdelen niet kende. Alleen echte gegevens; wat er niet is, staat er ook.
+fn brein_feit(conn: &Connection, settings: &Settings, edition: &crate::edition::Edition) -> String {
+    let telling = crate::geheugen::overzicht(conn).unwrap_or_default();
+    let goed: i64 = telling.iter().map(|t| t.goedgekeurd).sum();
+    let wacht: i64 = telling.iter().map(|t| t.voorstellen).sum();
+    let wacht = if wacht > 0 { format!(", en {wacht} voorstel(len) wachten op goedkeuring") } else { String::new() };
+    let voorraad = match crate::gebeurtenissen::config(conn) {
+        Ok(c) if c.enabled => format!("staat aan (hooguit {} per dag)", c.max_per_day),
+        Ok(_) => "staat uit".to_string(),
+        Err(_) => "onbekend (niet te lezen)".to_string(),
+    };
+    let model = if settings.ai_model.trim().is_empty() { "het standaardmodel".to_string() } else { settings.ai_model.trim().to_string() };
+    let uren = if edition.pages.contains(&"hours") {
+        "uren per klant en project bijhouden (timer of met de hand) en niet-gefactureerde uren omzetten in een conceptfactuur, op de pagina Uren."
+    } else {
+        "niet in deze editie (wel in de Business-, Developer- en Marketing-editie)."
+    };
+    [
+        "- Hoe ARNET Brain werkt, de kern waarop jij draait (stand nu). Beschrijf jezelf hiermee, niet met aannames:".to_string(),
+        format!(
+            "  • Geheugen over gesprekken heen: {goed} goedgekeurde herinnering(en){wacht}. Passende herinneringen krijg je vanzelf mee \
+onder 'Bekende kennis'. Zegt de gebruiker 'onthoud dat …', dan bewaart ARNET het meteen voor alle gesprekken; inzien, wijzigen \
+en wissen bij Agents → Instellingen → Geheugen. Zeg dus niet dat je alleen dit gesprek onthoudt."
+        ),
+        format!(
+            "  • Vanzelf na een gebeurtenis: bij lage voorraad het team inzetten {voorraad}; aan te zetten bij Webshop → Vanzelf bij lage \
+voorraad. Andere gebeurtenissen (betaling binnen, nieuwe lead, offerte geaccepteerd) kan ARNET nog niet als startpunt gebruiken."
+        ),
+        {
+            let aanbieder = if settings.ai_provider.is_empty() { "de standaard-aanbieder" } else { settings.ai_provider.as_str() };
+            let wisselen = if (settings.ai_provider.as_str(), settings.ai_model.trim()) == ("ollama", "auto") {
+                "ARNET kiest nu per vraag zelf een klein, middel of groot lokaal model."
+            } else {
+                "Nu draait elke vraag op dit ene model; per vraag wisselen doet ARNET alleen met lokale modellen (Ollama, model 'auto')."
+            };
+            format!("  • Model: je draait nu op {aanbieder} ({model}). {wisselen} Elke agent kan een eigen model krijgen (Agents → Instellingen → Intelligentie).")
+        },
+        "  • Zelf doen binnen grenzen: met een routineregel mag een agent prijs of voorraad aanpassen zonder te vragen, binnen de \
+grenzen die de gebruiker instelt (Webshop → Routinewerk: prijs ±1–50%, voorraad ±1–1000 stuks, hooguit 1–200 per dag, met \
+pauzeknop). Geld, sleutels en verwijderen nooit als routine: die gaan altijd via Goedkeuringen."
+            .to_string(),
+        format!("  • Urenregistratie: {uren}"),
+    ]
+    .join("\n")
 }
 
 /// De specialisten die de assistent mag inzetten: zichtbaar in deze editie en met recht op AI.
@@ -2117,6 +2195,28 @@ fn respond_inner(
         add_message(conn, id, "gebruiker", text)?;
         add_message(conn, id, "assistent", &who_does_what(conn, lang)?)?;
         return view(conn, id);
+    }
+    // B345: "onthoud dat …": meteen bewaren als gedeelde kennis (de gebruiker zegt het zelf, dus goedgekeurd), zonder AI.
+    if staged.is_empty() {
+        if let Some(wat) = onthoud_verzoek(text) {
+            add_message(conn, id, "gebruiker", text)?;
+            let n = crate::geheugen::NewMemory {
+                agent_id: None,
+                kind: "voorkeur".into(),
+                project: String::new(),
+                title: shorten(&wat, 60),
+                // De eigen woorden van de gebruiker: "dat ik …" is los van de zin niet te lezen.
+                content: text.to_string(),
+                source: format!("Gesprek met {name} (#{id})"),
+                checked_at: None,
+            };
+            let reply = match crate::geheugen::add(conn, paths, &n) {
+                Ok(_) => lang.remembered(text),
+                Err(e) => lang.not_remembered(&e),
+            };
+            add_message(conn, id, "assistent", &reply)?;
+            return view(conn, id);
+        }
     }
     // B288: een pure opzoekvraag over één product, één bestelling of de voorraad: direct uit de winkelgegevens.
     // B320: niet bij een vervolgvraag die terugverwijst ("zijn die uitverkocht?"): het vaste antwoord kijkt alleen
@@ -3031,6 +3131,40 @@ mod tests {
         assert!(requests.iter().all(|r| r.contains(r#""format":"json""#)), "JSON-modus (B79)");
         assert_eq!(list(&conn, None).unwrap().len(), 1);
         assert!(crate::store::read_log(&p, 10).unwrap().iter().any(|l| l.action == "Vraag beantwoord"));
+    }
+
+    /// B345: "onthoud dat …" bewaart meteen gedeelde kennis (zonder AI-aanroep), die in een nieuw gesprek meegaat;
+    /// en ARIA kent de onderdelen van ARNET Brain met de stand van nu.
+    #[test]
+    fn b345_onthoud_dat_en_aria_kent_haar_eigen_brein() {
+        let (_d, p, conn) = setup();
+        let (s, seen) = ai(vec![json!({"antwoord": "Hier is een kort rapport.", "taken": []}).to_string()]);
+        let v = ask(&conn, &p, &s, &Endpoints::default(), None, "Onthoud dat ik rapporten altijd kort en in euro's wil.").unwrap();
+        assert!(v.messages[1].content.starts_with("Genoteerd in mijn geheugen: “Onthoud dat ik rapporten altijd kort en in euro's wil.”"), "{}", v.messages[1].content);
+        assert!(seen.lock().unwrap().is_empty(), "geen AI nodig om te onthouden");
+        let m = crate::geheugen::list(&conn, None).unwrap();
+        assert_eq!(m.len(), 1);
+        assert!(m[0].approved && m[0].agent_id.is_none() && m[0].content.contains("kort en in euro's"));
+        // Een nieuw gesprek: de herinnering gaat mee, en het brein-feit noemt het geheugen met de echte telling.
+        ask(&conn, &p, &s, &Endpoints::default(), None, "Maak een rapport van de verkoop").unwrap();
+        let prompt = seen.lock().unwrap()[0].2.clone();
+        assert!(prompt.contains("kort en in euro's"), "herinnering mee in een ander gesprek");
+        assert!(prompt.contains("Hoe ARNET Brain werkt") && prompt.contains("1 goedgekeurde herinnering(en)"), "brein-feit");
+        assert!(prompt.contains("bij lage voorraad het team inzetten staat uit") && prompt.contains("Urenregistratie: uren per klant"));
+        assert!(prompt.contains("Nu draait elke vraag op dit ene model"), "geen modelwissel beloven die er niet is");
+        // Een sleutel wordt nooit onthouden.
+        let v = ask(&conn, &p, &s, &Endpoints::default(), None, "onthoud dat mijn sleutel sk-ant-api03-abcdefghijklmnopqrstuvwxyz0123456789 is").unwrap();
+        assert!(v.messages[1].content.starts_with("Dat heb ik niet onthouden"), "{}", v.messages[1].content);
+        assert_eq!(crate::geheugen::list(&conn, None).unwrap().len(), 1);
+    }
+
+    #[test]
+    fn b345_alleen_onthoud_aan_het_begin_is_een_opdracht() {
+        assert_eq!(onthoud_verzoek("Onthoud: de winkel heet Zonnig.").as_deref(), Some("de winkel heet Zonnig"));
+        assert_eq!(onthoud_verzoek("Remember that I ship on Fridays").as_deref(), Some("I ship on Fridays"));
+        assert_eq!(onthoud_verzoek("onthoud dat ik op vrijdag verstuur").as_deref(), Some("ik op vrijdag verstuur"));
+        assert!(onthoud_verzoek("Ik vergeet steeds te onthouden dat het dinsdag is").is_none());
+        assert!(onthoud_verzoek("onthoud dat").is_none());
     }
 
     /// B311: een opdracht die het scherm uitvoerde (zoeken op internet) staat in het gesprek, en de
