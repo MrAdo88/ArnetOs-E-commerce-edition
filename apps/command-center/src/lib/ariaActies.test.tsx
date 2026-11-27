@@ -1228,4 +1228,63 @@ describe("ARIA-acties (B102)", () => {
     expect(ambig.outcome).toBe("geblokkeerd");
     expect(ambig.confirm).toBeUndefined();
   });
+
+  it("B341: koppelingsvoorkeuren onthouden/opvragen en proactieve workflow-suggesties via ARIA", async () => {
+    const backend = createMockBackend();
+    const t = await backend.ariaTargets();
+    const p = (q: string) => parseAriaCommand(q, PAGES_ALL, t);
+    const d = deps(backend);
+
+    // 1. Koppelingsvoorkeur opslaan via chat en opvragen.
+    expect(p("onthoud voor Shopify dat prijzen altijd op ,95 eindigen")).toEqual([
+      { type: "connectorPrefSave", connector: "Shopify", content: "prijzen altijd op ,95 eindigen" },
+    ]);
+    const [saved] = await runAriaSteps(p("onthoud voor Shopify dat prijzen altijd op ,95 eindigen")!, d);
+    expect(saved.outcome).toBe("gelukt");
+    expect(saved.message).toContain("Onthouden voor Shopify");
+
+    const [listed] = await runAriaSteps(p("wat zijn mijn voorkeuren voor shopify?")!, d);
+    expect(listed.outcome).toBe("gelukt");
+    expect(listed.message).toContain("[Shopify]");
+    expect(listed.message).toContain(",95");
+
+    const [allPrefs] = await runAriaSteps(p("toon mijn koppelingsvoorkeuren")!, d);
+    expect(allPrefs.outcome).toBe("gelukt");
+    expect(allPrefs.message).toContain("[Shopify]");
+
+    // Sleutel in voorkeur wordt altijd geweigerd.
+    const [secretRejected] = await runAriaSteps(p("onthoud voor Shopify: token shpat_1234567890")!, d);
+    expect(secretRejected.outcome).toBe("mislukt");
+
+    // 2. Proactieve workflow-suggesties op basis van echte herhaalde afgeronde opdrachten.
+    const [noneYet] = await runAriaSteps(p("welke taken kan ik automatiseren?")!, d);
+    expect(noneYet.outcome).toBe("gelukt");
+    expect(noneYet.message).toContain("nog geen terugkerende");
+
+    // Maak 2 herhaalde werkstromen aan en rond ze af in de mock.
+    for (const label of ["Wekelijks verkooprapport (week 47)", "Wekelijks verkooprapport (week 48)"]) {
+      await backend.workCreate({
+        agent_id: "finance",
+        title: label,
+        description: "Maak een kort verkoopoverzicht",
+        required_outputs: "",
+        acceptance_criteria: "",
+        priority: 2,
+      });
+    }
+    await backend.workRunNow();
+    await backend.workRunNow();
+    const sugs = await backend.automationSuggestions();
+    expect(sugs.length).toBeGreaterThanOrEqual(1);
+    expect(sugs[0].title).toBe("Wekelijks verkooprapport");
+    expect(sugs[0].count).toBe(2);
+
+    const [foundSugs] = await runAriaSteps(p("welke taken kan ik automatiseren?")!, d);
+    expect(foundSugs.outcome).toBe("gelukt");
+    expect(foundSugs.message).toContain("Wekelijks verkooprapport");
+
+    // Negeren verwijdert het voorstel.
+    await backend.automationSuggestionDismiss(sugs[0].key);
+    expect((await backend.automationSuggestions()).some((x) => x.key === sugs[0].key)).toBe(false);
+  });
 });

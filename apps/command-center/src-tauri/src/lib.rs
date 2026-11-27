@@ -755,6 +755,17 @@ fn memory_delete(id: i64) -> Result<(), String> {
     geheugen::delete(&conn()?, &paths()?, id)
 }
 
+/// B341: voorkeuren per koppeling (opgeslagen in het bestaande geheugen als soort `voorkeur`).
+#[tauri::command]
+fn connector_preferences_list(connector: Option<String>) -> Result<Vec<geheugen::Memory>, String> {
+    geheugen::list_connector_preferences(&conn()?, connector.as_deref())
+}
+
+#[tauri::command]
+fn connector_preference_save(connector: String, title: String, content: String) -> Result<geheugen::Memory, String> {
+    geheugen::save_connector_preference(&conn()?, &paths()?, &connector, &title, &content, true, "gebruiker")
+}
+
 /// B151: hoeveel kennis per agent (één scherm).
 #[tauri::command]
 fn memory_overview() -> Result<Vec<geheugen::Telling>, String> {
@@ -1251,6 +1262,18 @@ fn automation_run_now(id: i64) -> Result<arnet_core::planner::Run, String> {
 #[tauri::command]
 fn automation_timezone() -> String {
     arnet_core::planner::local_timezone()
+}
+
+/// B341: proactieve voorstellen op basis van echt herhaalde afgeronde hoofdopdrachten.
+#[tauri::command]
+fn automation_suggestions() -> Result<Vec<arnet_core::planner::WorkflowSuggestion>, String> {
+    let tz = arnet_core::planner::local_timezone();
+    arnet_core::planner::suggest_automations(&conn()?, &paths()?, &tz, arnet_core::planner::utc_now())
+}
+
+#[tauri::command]
+fn automation_suggestion_dismiss(key: String) -> Result<(), String> {
+    arnet_core::planner::dismiss_suggestion(&paths()?, &key)
 }
 
 #[tauri::command]
@@ -3116,6 +3139,10 @@ pub fn run() {
             automation_set_status,
             automation_run_now,
             automation_timezone,
+            automation_suggestions,
+            automation_suggestion_dismiss,
+            connector_preferences_list,
+            connector_preference_save,
             agent_settings_save,
             agent_settings_restore,
             agent_settings_reset,

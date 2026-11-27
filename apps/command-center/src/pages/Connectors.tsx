@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useState } from "react";
 import { useApp } from "../App";
 import { errorText } from "../lib/api";
-import type { ConnectorServer, NewConnector, SecretStatus } from "../lib/types";
+import type { ConnectorServer, Memory, NewConnector, SecretStatus } from "../lib/types";
 import { SecretField } from "./SettingsPage";
 
 /**
@@ -109,14 +109,31 @@ function Server({ s, reload, setNote }: { s: ConnectorServer; reload: () => void
 export function Connectors() {
   const { backend, navigate } = useApp();
   const [list, setList] = useState<ConnectorServer[] | null>(null);
+  const [prefs, setPrefs] = useState<Memory[] | null>(null);
+  const [prefConnector, setPrefConnector] = useState("Shopify");
+  const [prefTitle, setPrefTitle] = useState("");
+  const [prefContent, setPrefContent] = useState("");
   const [secrets, setSecrets] = useState<SecretStatus[]>([]);
   const [note, setNote] = useState<Note>(null);
   const [form, setForm] = useState<NewConnector>({ name: "", kind: "programma", command: "", args: [], url: "", token_slot: null });
   const [argsText, setArgsText] = useState("");
   const reload = useCallback(() => void backend.connectorsList().then(setList).catch((e) => setNote({ ok: false, text: errorText(e) })), [backend]);
+  const reloadPrefs = useCallback(() => void backend.connectorPreferencesList(null).then(setPrefs).catch(() => setPrefs([])), [backend]);
   const reloadSecrets = useCallback(() => void backend.secretStatus().then(setSecrets).catch(() => setSecrets([])), [backend]);
   useEffect(reload, [reload]);
+  useEffect(reloadPrefs, [reloadPrefs]);
   useEffect(reloadSecrets, [reloadSecrets]);
+  const savePref = async () => {
+    try {
+      const m = await backend.connectorPreferenceSave(prefConnector, prefTitle, prefContent);
+      setNote({ ok: true, text: `Voorkeur opgeslagen voor ${m.project}: "${m.title}". ARIA en je agents nemen die voortaan automatisch mee.` });
+      setPrefTitle("");
+      setPrefContent("");
+      reloadPrefs();
+    } catch (e) {
+      setNote({ ok: false, text: errorText(e) });
+    }
+  };
   const slot = form.kind === "https" && form.token_slot ? secrets.find((x) => x.name === `connector_token_${form.token_slot}`) : undefined;
   const add = async () => {
     try {
@@ -190,6 +207,78 @@ export function Connectors() {
             Toevoegen
           </button>
         </div>
+      </section>
+      <section className="card stack" role="group" aria-label="Voorkeuren per koppeling">
+        <h2 className="section-title">Voorkeuren per koppeling</h2>
+        <p className="muted small">
+          Bewaar vaste afspraken per koppeling (bijv. prijsafspraken voor Shopify of toon voor WhatsApp). ARIA en je agents nemen goedgekeurde voorkeuren automatisch mee.
+          Je kunt ze ook direct in de chat opgeven: <i>“onthoud voor Shopify dat prijzen altijd op ,95 eindigen”</i>. Sleutels en wachtwoorden worden geweigerd.
+        </p>
+        <div className="grid three">
+          <label className="field">
+            <span>Koppeling</span>
+            <input type="text" aria-label="Koppeling voor voorkeur" placeholder="bijv. Shopify, bol.com, WhatsApp" value={prefConnector} onChange={(e) => setPrefConnector(e.target.value)} />
+          </label>
+          <label className="field">
+            <span>Korte naam (optioneel)</span>
+            <input type="text" aria-label="Titel van voorkeur" placeholder="bijv. Prijzen" value={prefTitle} onChange={(e) => setPrefTitle(e.target.value)} />
+          </label>
+          <label className="field">
+            <span>Voorkeur</span>
+            <input type="text" aria-label="Inhoud van voorkeur" placeholder="bijv. Prijzen eindigen altijd op ,95" value={prefContent} onChange={(e) => setPrefContent(e.target.value)} />
+          </label>
+        </div>
+        <div className="row">
+          <button className="btn" disabled={!prefConnector.trim() || !prefContent.trim()} onClick={savePref}>
+            Voorkeur opslaan
+          </button>
+        </div>
+        {prefs && prefs.length === 0 && <p className="muted small">Nog geen koppelingsvoorkeuren opgeslagen.</p>}
+        {prefs && prefs.length > 0 && (
+          <ul className="cm-list" aria-label="Lijst koppelingsvoorkeuren">
+            {prefs.map((p) => (
+              <li key={p.id} className="cm-item">
+                <div className="row between" style={{ gap: 8, flexWrap: "wrap" }}>
+                  <div>
+                    <span className="badge ok">{p.project}</span> <b>{p.title}</b>
+                    {!p.approved && <span className="badge demo"> Wacht op goedkeuring</span>}
+                    <div className="muted small">{p.content}</div>
+                  </div>
+                  <div className="row">
+                    {!p.approved && (
+                      <button
+                        className="btn small primary"
+                        onClick={async () => {
+                          try {
+                            await backend.memoryApprove(p.id);
+                            reloadPrefs();
+                          } catch (e) {
+                            setNote({ ok: false, text: errorText(e) });
+                          }
+                        }}
+                      >
+                        Goedkeuren
+                      </button>
+                    )}
+                    <button
+                      className="btn small ghost"
+                      onClick={async () => {
+                        try {
+                          await backend.memoryDelete(p.id);
+                          reloadPrefs();
+                        } catch (e) {
+                          setNote({ ok: false, text: errorText(e) });
+                        }
+                      }}
+                    >
+                      Verwijderen
+                    </button>
+                  </div>
+                </div>
+              </li>
+            ))}
+          </ul>
+        )}
       </section>
       <section className="card stack" role="group" aria-label="Mijn connectors">
         <h2 className="section-title">Mijn connectors</h2>

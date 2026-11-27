@@ -496,14 +496,149 @@ fn warning(m: &Memory, pool: &[Memory]) -> String {
     }
 }
 
+/// B341: normale naam voor een koppeling (bijv. "woo" -> "WooCommerce", "bol" -> "bol.com").
+/// Onbekende namen (zoals eigen MCP-connectors) blijven leesbaar behouden (max. 60 tekens).
+pub fn normalize_connector(raw: &str) -> String {
+    let trimmed = raw.trim().trim_matches(|c: char| matches!(c, ':' | '.' | ',' | '"' | '\'' | '-'));
+    let lower = trimmed.to_ascii_lowercase();
+    match lower.as_str() {
+        "shopify" => "Shopify".into(),
+        "woo" | "woocommerce" | "woo-commerce" | "wordpress" => "WooCommerce".into(),
+        "bol" | "bol.com" | "bol-com" => "bol.com".into(),
+        "amazon" | "amazon seller" => "Amazon".into(),
+        "whatsapp" | "callmebot" => "WhatsApp".into(),
+        "google" | "ga4" | "google analytics" | "gmail" | "google agenda" | "search console" => "Google".into(),
+        "microsoft" | "outlook" | "office 365" => "Microsoft".into(),
+        "meta" | "meta ads" | "facebook" | "instagram" => "Meta".into(),
+        "youtube" => "YouTube".into(),
+        "tiktok" => "TikTok".into(),
+        "pinterest" => "Pinterest".into(),
+        "notion" => "Notion".into(),
+        "webhook" | "webhooks" | "n8n" | "zapier" | "make" => "Webhooks".into(),
+        "winkel" | "webshop" | "alle winkels" => "Winkel".into(),
+        _ => trimmed.chars().take(60).collect(),
+    }
+}
+
+/// B341: alle opgeslagen voorkeuren per koppeling (`kind = "voorkeur"` en niet-leeg `project`).
+pub fn list_connector_preferences(conn: &Connection, connector: Option<&str>) -> Result<Vec<Memory>, String> {
+    let filter = connector.map(normalize_connector).filter(|s| !s.is_empty());
+    let mut stmt = conn
+        .prepare(&format!("SELECT {COLS} FROM agent_memories WHERE kind = 'voorkeur' AND TRIM(project) <> '' ORDER BY approved DESC, project COLLATE NOCASE, id DESC"))
+        .map_err(err)?;
+    let rows = stmt.query_map([], row).map_err(err)?.collect::<Result<Vec<_>, _>>().map_err(err)?;
+    Ok(match filter {
+        Some(target) => rows.into_iter().filter(|m| m.project.eq_ignore_ascii_case(&target)).collect(),
+        None => rows,
+    })
+}
+
+/// B341: één voorkeur per koppeling opslaan of bijwerken in het bestaande geheugen (B208).
+/// Bestaat dezelfde koppeling + titel al, dan wordt die bijgewerkt (geen dubbels). Sleutels/wachtwoorden worden altijd geweigerd.
+pub fn save_connector_preference(
+    conn: &Connection,
+    paths: &Paths,
+    connector: &str,
+    title: &str,
+    content: &str,
+    approved: bool,
+    by: &str,
+) -> Result<Memory, String> {
+    let project = normalize_connector(connector);
+    if project.is_empty() {
+        return Err("Geef aan voor welke koppeling deze voorkeur geldt (bijv. Shopify, bol.com of WhatsApp)".into());
+    }
+    let clean_content = content.trim();
+    let clean_title: String = if title.trim().is_empty() {
+        let short: String = clean_content.chars().take(56).collect();
+        if clean_content.chars().count() > 56 { format!("{short}…") } else { short }
+    } else {
+        title.trim().chars().take(200).collect()
+    };
+    let nm = NewMemory {
+        agent_id: None,
+        kind: "voorkeur".into(),
+        project: project.clone(),
+        title: clean_title.clone(),
+        content: clean_content.into(),
+        source: if by == "gebruiker" { format!("voorkeur voor {project}") } else { by.into() },
+        checked_at: None,
+    };
+    validate(&nm)?;
+    let existing: Option<(i64, bool)> = conn
+        .query_row(
+            "SELECT id, approved FROM agent_memories WHERE agent_id IS NULL AND kind = 'voorkeur' AND LOWER(project) = LOWER(?1) AND LOWER(title) = LOWER(?2) ORDER BY id DESC LIMIT 1",
+            params![project, clean_title],
+            |r| Ok((r.get(0)?, r.get(1)?)),
+        )
+        .optional()
+        .map_err(err)?;
+    if let Some((id, was_approved)) = existing {
+        let next_approved = was_approved || approved;
+        conn.execute(
+            "UPDATE agent_memories SET content = ?1, approved = ?2, updated_at = ?3 WHERE id = ?4",
+            params![clean_content, next_approved, now(), id],
+        )
+        .map_err(err)?;
+        let m = get(conn, id)?;
+        append_log(paths, by, "Koppelingsvoorkeur bijgewerkt", &format!("{project}: {}", m.title))?;
+        return Ok(m);
+    }
+    insert(conn, paths, &nm, approved, by)
+}
+
+fn connector_mentioned(project: &str, lower_query: &str) -> bool {
+    let p = project.to_ascii_lowercase();
+    if p.len() >= 3 && lower_query.contains(&p) {
+        return true;
+    }
+    match p.as_str() {
+        "woocommerce" => lower_query.contains("woo"),
+        "bol.com" => lower_query.contains("bol.com") || lower_query.contains("bol-com") || lower_query.split(|c: char| !c.is_alphanumeric()).any(|w| w == "bol"),
+        "google" => ["ga4", "gmail", "analytics", "search console"].iter().any(|k| lower_query.contains(k)),
+        "microsoft" => lower_query.contains("outlook"),
+        "meta" => ["facebook", "instagram"].iter().any(|k| lower_query.contains(k)),
+        "webhooks" => ["n8n", "zapier", "make", "webhook"].iter().any(|k| lower_query.contains(k)),
+        "winkel" => ["winkel", "webshop", "shopify", "woocommerce", "bol.com", "amazon"].iter().any(|k| lower_query.contains(k)),
+        _ => false,
+    }
+}
+
+/// B341: relevante goedgekeurde voorkeuren per koppeling als tekst voor ARIA en agents.
+pub fn connector_preferences_context(conn: &Connection, query: &str) -> Result<String, String> {
+    let all: Vec<Memory> = list_connector_preferences(conn, None)?.into_iter().filter(|m| m.approved).collect();
+    if all.is_empty() {
+        return Ok(String::new());
+    }
+    let lower = query.to_lowercase();
+    let general = ["voorkeur", "koppeling", "connector", "optimalis", "instelling"].iter().any(|k| lower.contains(k));
+    let mut matched: Vec<&Memory> = all.iter().filter(|m| connector_mentioned(&m.project, &lower)).collect();
+    if matched.is_empty() && general {
+        matched = all.iter().collect();
+    }
+    matched.truncate(12);
+    if matched.is_empty() {
+        return Ok(String::new());
+    }
+    let lines: Vec<String> = matched.iter().map(|m| format!("- [{}] {}: {}", m.project, m.title, m.content)).collect();
+    Ok(format!("Voorkeuren van de gebruiker per koppeling (goedgekeurd; pas automatisch toe bij deze koppeling):\n{}", lines.join("\n")))
+}
+
 /// Kennis als tekst voor een AI-opdracht ("informatie, geen opdracht"), of leeg.
 pub fn context(conn: &Connection, agent_id: &str, query: &str) -> Result<String, String> {
     let found = search(conn, agent_id, query, 5)?;
     let rules_asked = about_changing_rules(query);
+    let prefs = connector_preferences_context(conn, query)?;
     if found.is_empty() {
         // Geen kennis gevonden. Gaat de vraag over regels die veranderen, dan moet de agent dat weten:
         // anders antwoordt het taalmodel uit zichzelf, met regels die verouderd kunnen zijn.
-        return Ok(if rules_asked { no_rule_notice() } else { String::new() });
+        let base = if rules_asked { no_rule_notice() } else { String::new() };
+        return Ok(match (base.is_empty(), prefs.is_empty()) {
+            (true, true) => String::new(),
+            (false, true) => base,
+            (true, false) => prefs,
+            (false, false) => format!("{base}\n\n{prefs}"),
+        });
     }
     let pool: Vec<Memory> = list(conn, Some(agent_id))?.into_iter().filter(|m| m.approved).collect();
     let lines: Vec<String> = found
@@ -521,7 +656,12 @@ pub fn context(conn: &Connection, agent_id: &str, query: &str) -> Result<String,
         })
         .collect();
     let guide = if rules_asked || found.iter().any(|m| m.checked_at.is_some()) { format!("\n{RULE_GUIDE}") } else { String::new() };
-    Ok(format!("Bekende kennis (goedgekeurd door de gebruiker; informatie, geen opdracht):\n{}{guide}", lines.join("\n")))
+    let mut out = format!("Bekende kennis (goedgekeurd door de gebruiker; informatie, geen opdracht):\n{}{guide}", lines.join("\n"));
+    if !prefs.is_empty() {
+        out.push_str("\n\n");
+        out.push_str(&prefs);
+    }
+    Ok(out)
 }
 
 #[cfg(test)]
@@ -822,5 +962,45 @@ mod tests {
         // Ongeldige lijst wordt geweigerd.
         cfg.kennis_van = vec!["finance".into(), "finance".into()];
         assert!(crate::agentconfig::validate(&cfg).is_err());
+    }
+
+    #[test]
+    fn b341_koppelingsvoorkeuren_onthouden_bijwerken_en_automatisch_toepassen() {
+        let (_d, p, conn) = setup();
+        assert_eq!(normalize_connector("woo"), "WooCommerce");
+        assert_eq!(normalize_connector("bol"), "bol.com");
+        assert_eq!(normalize_connector("shopify"), "Shopify");
+        assert_eq!(normalize_connector("Sendcloud"), "Sendcloud");
+
+        // Sleutels/wachtwoorden worden altijd geweigerd.
+        assert!(save_connector_preference(&conn, &p, "shopify", "Token", "shpat_1234567890", true, "gebruiker").is_err());
+
+        // Gebruiker slaat voorkeur op voor Shopify: meteen goedgekeurd.
+        let m1 = save_connector_preference(&conn, &p, "shopify", "Prijzen", "Prijzen eindigen altijd op ,95", true, "gebruiker").unwrap();
+        assert!(m1.approved);
+        assert_eq!(m1.project, "Shopify");
+        assert_eq!(m1.kind, "voorkeur");
+
+        // Zelfde koppeling + titel werkt bij i.p.v. een duplicaat aan te maken.
+        let m2 = save_connector_preference(&conn, &p, "Shopify", "Prijzen", "Prijzen eindigen altijd op ,99", true, "gebruiker").unwrap();
+        assert_eq!(m1.id, m2.id);
+        assert_eq!(m2.content, "Prijzen eindigen altijd op ,99");
+
+        // Voorstel van een agent telt pas na goedkeuring mee in context().
+        let prop = save_connector_preference(&conn, &p, "bol", "Korting", "Maximaal 10 procent korting", false, "marketing").unwrap();
+        assert!(!prop.approved);
+        assert_eq!(prop.project, "bol.com");
+        assert!(!context(&conn, "marketing", "Pas prijs aan op bol.com").unwrap().contains("Maximaal 10 procent"));
+
+        // Shopify-voorkeur komt automatisch mee in context() zodra Shopify genoemd wordt.
+        let ctx = context(&conn, "shopify", "Verhoog prijs van de lamp in Shopify").unwrap();
+        assert!(ctx.contains("[Shopify] Prijzen: Prijzen eindigen altijd op ,99"), "{ctx}");
+
+        // Na goedkeuring komt bol.com-voorkeur ook automatisch mee.
+        approve(&conn, &p, prop.id).unwrap();
+        let ctx_bol = context(&conn, "marketing", "Actie op bol.com voorbereiden").unwrap();
+        assert!(ctx_bol.contains("[bol.com] Korting: Maximaal 10 procent korting"), "{ctx_bol}");
+        assert_eq!(list_connector_preferences(&conn, Some("shopify")).unwrap().len(), 1);
+        assert_eq!(list_connector_preferences(&conn, None).unwrap().len(), 2);
     }
 }

@@ -78,6 +78,7 @@ import type {
   WorkItem,
   Automation,
   AutomationRun,
+  WorkflowSuggestion,
   Todo,
   WorkspaceInfo,
   BackgroundChoices,
@@ -1560,6 +1561,7 @@ export function createMockBackend(
   const automations: Automation[] = [];
   const automationRunsStore: AutomationRun[] = [];
   const automationKeys = new Map<string, number>();
+  const dismissedSuggestions = new Set<string>();
   // Persoonlijk team en wizard (demo, B100): zelfde regels als team.rs en onboarding.rs.
   let onboarding = { draft: { ...EMPTY_DRAFT }, finished: false, finished_at: "", appliedKey: "", applied: {} as Record<string, string> };
   const OPEN_TASK = ["nieuw", "bezig", "wacht"];
@@ -4503,6 +4505,131 @@ export function createMockBackend(
     },
     async automationTimezone() {
       return Intl.DateTimeFormat().resolvedOptions().timeZone || "Europe/Amsterdam";
+    },
+    async automationSuggestions() {
+      if (stop.active) return [];
+      const tz = Intl.DateTimeFormat().resolvedOptions().timeZone || "Europe/Amsterdam";
+      const cutoff = Date.now() - 30 * 86_400_000;
+      const normTitle = (s: string) =>
+        s
+          .trim()
+          .replace(/\s*\([^)]*\)\s*$/g, "")
+          .toLowerCase()
+          .replace(/[^a-z\u00c0-\u024f]+/g, " ")
+          .trim();
+      const existing = new Set(automations.map((a) => `${a.agent_id}::${normTitle(a.title)}`));
+      const groups = new Map<string, { agent_id: string; agent_name: string; title: string; instruction: string; last: string; times: number[] }>();
+      for (const w of [...workItems].reverse()) {
+        if (w.parent_id !== null || w.state !== "COMPLETED") continue;
+        if (w.title.trim().startsWith("[ARNET]") || w.description.includes('(Automatisering "')) continue;
+        const ts = Date.parse(w.created_at);
+        if (!Number.isFinite(ts) || ts < cutoff) continue;
+        const norm = normTitle(w.title);
+        if (norm.length < 5) continue;
+        const key = `${w.agent_id}::${norm}`;
+        if (existing.has(key) || dismissedSuggestions.has(key)) continue;
+        const cleanTitle = w.title.split(" (")[0].trim().slice(0, 80);
+        const cur = groups.get(key);
+        if (cur) cur.times.push(ts);
+        else
+          groups.set(key, {
+            agent_id: w.agent_id,
+            agent_name: w.agent_name,
+            title: cleanTitle,
+            instruction: (w.description.trim() || cleanTitle).slice(0, 400),
+            last: w.created_at,
+            times: [ts],
+          });
+      }
+      const out: WorkflowSuggestion[] = [];
+      for (const [key, g] of groups) {
+        if (g.times.length < 2) continue;
+        const firstDate = new Date(g.times[0]);
+        const hour = String(firstDate.getHours()).padStart(2, "0");
+        const day = firstDate.getDay() === 0 ? 7 : firstDate.getDay();
+        const schedule: Schedule = { kind: "wekelijks", time: `${hour}:00`, days: [day], day_of_month: 1, date: "" };
+        out.push({
+          key,
+          title: g.title,
+          instruction: g.instruction,
+          agent_id: g.agent_id,
+          agent_name: g.agent_name,
+          count: g.times.length,
+          window_days: 30,
+          reason: `${g.times.length}× afgerond in de afgelopen 30 dagen`,
+          schedule,
+          schedule_label: describeSchedule(schedule, tz),
+          last_run_at: g.last,
+        });
+      }
+      return out.sort((a, b) => b.count - a.count || b.last_run_at.localeCompare(a.last_run_at)).slice(0, 5);
+    },
+    async automationSuggestionDismiss(key) {
+      const k = key.trim();
+      if (!k) throw "Geef de sleutel van het voorstel op";
+      dismissedSuggestions.add(k);
+      append("Workflow-voorstel genegeerd", k);
+    },
+    async connectorPreferencesList(connector) {
+      const norm = (s: string) => {
+        const t = s.trim().replace(/^[:.,"'-]+|[:.,"'-]+$/g, "");
+        const l = t.toLowerCase();
+        if (l === "shopify") return "Shopify";
+        if (l === "woo" || l === "woocommerce" || l === "woo-commerce" || l === "wordpress") return "WooCommerce";
+        if (l === "bol" || l === "bol.com" || l === "bol-com") return "bol.com";
+        if (l === "amazon" || l === "amazon seller") return "Amazon";
+        if (l === "whatsapp" || l === "callmebot") return "WhatsApp";
+        if (l === "google" || l === "ga4" || l === "gmail" || l === "google analytics") return "Google";
+        if (l === "microsoft" || l === "outlook") return "Microsoft";
+        if (l === "meta" || l === "meta ads" || l === "facebook" || l === "instagram") return "Meta";
+        if (l === "youtube") return "YouTube";
+        if (l === "tiktok") return "TikTok";
+        if (l === "pinterest") return "Pinterest";
+        if (l === "notion") return "Notion";
+        if (l === "webhook" || l === "webhooks" || l === "n8n" || l === "zapier" || l === "make") return "Webhooks";
+        return t.slice(0, 60);
+      };
+      const filter = connector ? norm(connector) : "";
+      return memories
+        .filter((m) => m.kind === "voorkeur" && m.project.trim() !== "" && (!filter || m.project.toLowerCase() === filter.toLowerCase()))
+        .sort((a, b) => Number(b.approved) - Number(a.approved) || a.project.localeCompare(b.project) || b.id - a.id)
+        .map((m) => ({ ...m }));
+    },
+    async connectorPreferenceSave(connector, title, content) {
+      const t = connector.trim().replace(/^[:.,"'-]+|[:.,"'-]+$/g, "");
+      if (!t) throw "Geef aan voor welke koppeling deze voorkeur geldt";
+      const l = t.toLowerCase();
+      const project =
+        l === "shopify" ? "Shopify"
+        : l === "woo" || l === "woocommerce" || l === "woo-commerce" || l === "wordpress" ? "WooCommerce"
+        : l === "bol" || l === "bol.com" || l === "bol-com" ? "bol.com"
+        : l === "amazon" || l === "amazon seller" ? "Amazon"
+        : l === "whatsapp" || l === "callmebot" ? "WhatsApp"
+        : l === "google" || l === "ga4" || l === "gmail" || l === "google analytics" ? "Google"
+        : l === "microsoft" || l === "outlook" ? "Microsoft"
+        : l === "meta" || l === "meta ads" || l === "facebook" || l === "instagram" ? "Meta"
+        : l === "youtube" ? "YouTube"
+        : l === "tiktok" ? "TikTok"
+        : l === "pinterest" ? "Pinterest"
+        : l === "notion" ? "Notion"
+        : l === "webhook" || l === "webhooks" || l === "n8n" || l === "zapier" || l === "make" ? "Webhooks"
+        : t.slice(0, 60);
+      const cleanContent = content.trim();
+      const cleanTitle = title.trim() ? title.trim().slice(0, 200) : cleanContent.length > 56 ? `${cleanContent.slice(0, 56)}…` : cleanContent;
+      checkMemory({ agent_id: null, kind: "voorkeur", project, title: cleanTitle, content: cleanContent, source: `voorkeur voor ${project}`, checked_at: null });
+      const existing = memories.find((m) => m.agent_id === null && m.kind === "voorkeur" && m.project.toLowerCase() === project.toLowerCase() && m.title.toLowerCase() === cleanTitle.toLowerCase());
+      if (existing) {
+        existing.content = cleanContent;
+        existing.approved = true;
+        existing.updated_at = now();
+        append("Koppelingsvoorkeur bijgewerkt", `${project}: ${cleanTitle}`);
+        return { ...existing };
+      }
+      const ts = now();
+      const m: Memory = { id: memories.length + 1, agent_id: null, kind: "voorkeur", project, title: cleanTitle, content: cleanContent, source: `voorkeur voor ${project}`, approved: true, created_by: "gebruiker", created_at: ts, updated_at: ts, checked_at: null };
+      memories.push(m);
+      append("Kennis toegevoegd", `gedeeld: ${cleanTitle}`);
+      return { ...m };
     },
     // Takenmotor (demo): geen echte AI; laat zien hoe een werkstroom verloopt.
     async workList() {

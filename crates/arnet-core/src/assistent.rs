@@ -1417,6 +1417,19 @@ fn facts(conn: &Connection, paths: &Paths, settings: &Settings, context: &str, t
     if automations {
         out.push(fact("Automatiseringen & routines", "automatiseringen", ""));
     }
+    // B341: voorkeuren per koppeling automatisch meenemen en echte workflow-suggesties tonen bij optimalisatievragen.
+    if let Ok(prefs) = crate::geheugen::connector_preferences_context(conn, context) {
+        if !prefs.is_empty() {
+            out.push(format!("- {prefs}"));
+        }
+    }
+    if automations || has_any(context, &["optimalis", "workflow", "terugkerend", "herhal", "suggestie", "voorstel"]) {
+        if let Ok(sug) = crate::planner::suggestions_summary(conn, paths, &crate::planner::local_timezone(), crate::planner::utc_now()) {
+            if !sug.is_empty() {
+                out.push(format!("- {sug}"));
+            }
+        }
+    }
     let about_code = has_any(
         context,
         &[
@@ -1551,7 +1564,9 @@ geïnstalleerde programma\'s starten na Toestaan (\'open Blender\'), \
 hardware-detectie (\'welke hardware heb ik?\': CPU, GPU/VRAM, RAM, schijf), het weer (\'wat is het weer in Utrecht?\'), \
 het laatste nieuws (\'wat is het laatste nieuws?\'), zoeken op internet (\'zoek op internet naar ...\'), webshop-aanvuladvies \
 (\'welke producten zijn bijna op?\') en prijs/voorraad/publiceren voorstellen met bevestiging (\'zet prijs van ... op ...\', \
-\'zet voorraad van ... op ...\'), en de eigen ArnetOS-broncode inspecteren, doorzoeken, testen (\'draai arnetos tests\') en \
+\'zet voorraad van ... op ...\'), voorkeuren per koppeling onthouden en bekijken (\'onthoud voor Shopify dat ...\', \
+\'toon mijn koppelingsvoorkeuren\'), terugkerende taken voorstellen om te automatiseren (\'welke taken kan ik automatiseren?\'), \
+en de eigen ArnetOS-broncode inspecteren, doorzoeken, testen (\'draai arnetos tests\') en \
 (na goedkeuring van de gebruiker, met automatische back-up en git-diff) aanpassen (\'toon arnetos broncode\', \'zoek in \
 arnetos code naar ...\', \'vervang in arnetos bestand ... \"oud\" door \"nieuw\"\', of via het engineering-team met arnet.*). Vraagt de gebruiker OF je iets uit deze lijst kunt, of kwam zo\'n verzoek toch bij jou terecht, \
 zeg dan nooit dat je het niet kunt: zeg ja en geef de zin die werkt of schakel een specialist in. Voor koppelingen en \
