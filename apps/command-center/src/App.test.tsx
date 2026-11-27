@@ -2731,7 +2731,8 @@ describe("Command Center", () => {
     const box = within(await screen.findByRole("group", { name: "Snelheid van gesprekken" }));
     // Niets vanzelf: pas na de klik geïnstalleerd.
     expect((await backend.voiceStatus()).vad?.installed).toBe(false);
-    fireEvent.click(box.getByRole("button", { name: /Spraakdetectie downloaden \(1 MB\)/ }));
+    // Sherpa-ONNX staat er nog niet: de knop noemt eerlijk de hele download (model + pakket).
+    fireEvent.click(box.getByRole("button", { name: /Spraakdetectie downloaden \(31 MB, met Sherpa-ONNX\)/ }));
     await waitFor(async () => expect((await backend.voiceStatus()).vad?.installed).toBe(true));
     await waitFor(() => expect(box.queryByRole("button", { name: /Spraakdetectie downloaden/ })).toBeNull());
     await backend.voiceInstallStt("base");

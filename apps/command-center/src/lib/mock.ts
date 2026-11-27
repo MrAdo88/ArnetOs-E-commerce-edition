@@ -6214,7 +6214,7 @@ export function createMockBackend(
         tts_engine_size: 26_460_462,
         voices,
         tts_ready: (piperInstalled && hasPiperVoice) || hasSupertonic,
-        vad: { id: "vad" as const, label: "Spraakdetectie Silero VAD (1 MB, lokaal)", size: 643_854, installed: vadInstalled, downloading: null },
+        vad: { id: "vad" as const, label: "Spraakdetectie Silero VAD (1 MB, lokaal)", size: 643_854 + (installedModels.has("parakeet") ? 0 : 29_936_514), installed: vadInstalled, downloading: null },
       };
     },
     async voiceInstallStt(model) {

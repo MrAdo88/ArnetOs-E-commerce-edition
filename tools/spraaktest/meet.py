@@ -359,8 +359,8 @@ def herken(args) -> None:
                     ms = round((time.perf_counter() - t0) * 1000)
                     rec = {"variant": b.parent.name, "id": b.stem, "tekst": tekst, "ms": ms,
                            "oud_weg": W.old_rejects(tekst),
-                           # Zoals de kern: vond de spraakdetectie spraak, dan alleen nog de spookzinnen weg.
-                           "nieuw_weg": W.is_hallucination(tekst) if stukken else W.new_rejects(tekst, prepared),
+                           # Zoals de kern: de eigen controle op korte woorden blijft, ook met spraakdetectie.
+                           "nieuw_weg": W.new_rejects(tekst, prepared),
                            "spraak": W.has_clear_speech(prepared)}
                 f.write(json.dumps(rec, ensure_ascii=False) + "\n")
                 f.flush()

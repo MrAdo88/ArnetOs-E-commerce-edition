@@ -162,8 +162,9 @@ export function VoiceSpeed({ status, onChanged }: { status: SpeechStatus; onChan
       )}
       {status.vad && !status.vad.installed && (
         <p className="small-text">
-          Tip: <b>spraakdetectie</b> (Silero VAD) hoort waar je echt praat. Bij stilte, tikken of ruis verzint ARIA dan geen tekst, en
-          alleen jouw woorden gaan naar de spraakherkenning.{" "}
+          Tip: <b>spraakdetectie</b> (Silero VAD) luistert eerst of je echt iets zegt. Zonder spraak (stilte, tikken, ruis) wordt
+          niets herkend en verzint ARIA geen tekst; met spraak gaat de hele opname naar de spraakherkenning. Gepraat van anderen op
+          de achtergrond telt wel als spraak.{" "}
           <button
             className="btn ghost small"
             disabled={!!busy}
@@ -175,7 +176,7 @@ export function VoiceSpeed({ status, onChanged }: { status: SpeechStatus; onChan
                 .finally(() => setBusy(null));
             }}
           >
-            <Download size={14} aria-hidden /> {busy === "vad" ? "Bezig…" : "Spraakdetectie downloaden (1 MB)"}
+            <Download size={14} aria-hidden /> {busy === "vad" ? "Bezig…" : `Spraakdetectie downloaden (${Math.max(1, Math.round(status.vad.size / 1_000_000))} MB${status.vad.size > 5_000_000 ? ", met Sherpa-ONNX" : ""})`}
           </button>
         </p>
       )}

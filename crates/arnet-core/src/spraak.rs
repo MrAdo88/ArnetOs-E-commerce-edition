@@ -1068,7 +1068,7 @@ pub fn transcribe(whisper: &Path, model: &Path, wav: &[u8], lang: &str) -> Resul
 pub fn transcribe_with(whisper: &Path, plan: &SttPlan, wav: &[u8], lang: &str) -> Result<String, String> {
     let wav = prepare_recording(wav)?;
     let raw = whisper_cli_raw(whisper, plan, &wav, lang)?;
-    finish_transcript(&raw, &wav, false)
+    finish_transcript(&raw, &wav)
 }
 
 /// whisper-cli draaien op een voorbereide opname; ruwe tekst terug.
@@ -1124,13 +1124,13 @@ pub fn transcribe_auto(paths: &Paths, settings: &Settings, wav: &[u8], lang: &st
     let full = prepare_recording(wav)?;
     // B366: eerst spraakdetectie. Geen spraak = eerlijk "niets verstaan", zonder motor; anders gaat
     // de opname naar de motor (zie VAD_SEND_PIECES). Zonder model (of als het programma faalt) de eigen controle.
-    let (prepared, vad_speech, vad) = match crate::spraak_sherpa::detect_speech(paths, &full) {
+    let (prepared, vad) = match crate::spraak_sherpa::detect_speech(paths, &full) {
         Ok(crate::spraak_sherpa::Vad::NoSpeech) => return Err(NOTHING_HEARD.into()),
-        Ok(crate::spraak_sherpa::Vad::Speech(only)) => (if VAD_SEND_PIECES { only } else { full }, true, "silero".to_string()),
-        Err(_) if !crate::spraak_sherpa::vad_installed(paths) => (full, false, String::new()),
+        Ok(crate::spraak_sherpa::Vad::Speech(only)) => (if VAD_SEND_PIECES { only } else { full }, "silero".to_string()),
+        Err(_) if !crate::spraak_sherpa::vad_installed(paths) => (full, String::new()),
         Err(e) => {
             eprintln!("Spraakdetectie: {e}; eigen controle gebruikt");
-            (full, false, format!("mislukt: {e}"))
+            (full, format!("mislukt: {e}"))
         }
     };
     let parakeet_chosen = settings.voice_stt_model == crate::spraak_sherpa::PARAKEET_ID;
@@ -1141,7 +1141,7 @@ pub fn transcribe_auto(paths: &Paths, settings: &Settings, wav: &[u8], lang: &st
         let start = std::time::Instant::now();
         match crate::spraak_sherpa::transcribe_parakeet(paths, &prepared, lang) {
             Ok(raw) => {
-                let text = finish_transcript(&raw, &prepared, vad_speech)?;
+                let text = finish_transcript(&raw, &prepared)?;
                 return Ok(Transcript { text, model: crate::spraak_sherpa::PARAKEET_ID.into(), engine: "sherpa-parakeet".into(), ms: start.elapsed().as_millis() as u64, fallback: String::new(), vad });
             }
             Err(e) if parakeet_chosen => return Err(e),
@@ -1159,7 +1159,7 @@ pub fn transcribe_auto(paths: &Paths, settings: &Settings, wav: &[u8], lang: &st
     if crate::spraak_server::server_bin(&dir, false).is_some() {
         match crate::spraak_server::transcribe_in(&dir, &plan, &prepared, lang) {
             Ok((raw, on_gpu)) => {
-                let text = finish_transcript(&raw, &prepared, vad_speech).map_err(|e| with_earlier(e, &fallback))?;
+                let text = finish_transcript(&raw, &prepared).map_err(|e| with_earlier(e, &fallback))?;
                 let engine = if on_gpu { "whisper-server-gpu" } else { "whisper-server" };
                 return Ok(Transcript { text, model: plan.model_id.into(), engine: engine.into(), ms: start.elapsed().as_millis() as u64, fallback: fallback_note(&fallback), vad });
             }
@@ -1173,7 +1173,7 @@ pub fn transcribe_auto(paths: &Paths, settings: &Settings, wav: &[u8], lang: &st
     let cli = subtitles::whisper_bin(&dir).map_err(|e| with_earlier(e, &fallback))?;
     let start = std::time::Instant::now();
     let raw = whisper_cli_raw(&cli, &plan, &prepared, lang).map_err(|e| with_earlier(e, &fallback))?;
-    let text = finish_transcript(&raw, &prepared, vad_speech).map_err(|e| with_earlier(e, &fallback))?;
+    let text = finish_transcript(&raw, &prepared).map_err(|e| with_earlier(e, &fallback))?;
     Ok(Transcript { text, model: plan.model_id.into(), engine: "whisper-cli".into(), ms: start.elapsed().as_millis() as u64, fallback: fallback_note(&fallback), vad })
 }
 
@@ -1204,11 +1204,11 @@ pub const VAD_SEND_PIECES: bool = false;
 const NOTHING_HEARD: &str = "Ik heb niets verstaan. Houd de knop ingedrukt terwijl je praat, en praat iets dichter bij de microfoon";
 
 /// Ruwe tekst → nette tekst, of een eerlijke melding als het verzonnen lijkt. `wav` is de (voorbereide)
-/// opname: een kort "ja" of "oké" telt alleen als daarin duidelijk spraak zat (B362). `vad_speech`: de
-/// spraakdetectie vond al spraak, dan is de eigen controle niet nodig.
-fn finish_transcript(raw: &str, wav: &[u8], vad_speech: bool) -> Result<String, String> {
+/// opname: een kort "ja" of "oké" telt alleen als daarin duidelijk spraak zat (B362). Dat blijft zo, ook als
+/// de spraakdetectie (B366) spraak vond: die ziet achtergrondgepraat ook als spraak.
+fn finish_transcript(raw: &str, wav: &[u8]) -> Result<String, String> {
     let text = clean_transcript(raw);
-    if text.is_empty() || is_hallucination(&text) || (is_short_filler(&text) && !vad_speech && !has_clear_speech(wav)) {
+    if text.is_empty() || is_hallucination(&text) || (is_short_filler(&text) && !has_clear_speech(wav)) {
         return Err(NOTHING_HEARD.into());
     }
     Ok(text)
@@ -1452,14 +1452,14 @@ mod tests {
         let hum = noisy(1.5, 3_000.0, None, 0.0);
         // B362: "ja", "oké", "dank je" komen door als er echt iets gezegd is (voorheen altijd weggegooid).
         for kort in ["Ja.", "Oké.", "Dank je."] {
-            assert_eq!(finish_transcript(kort, &spoken, false).unwrap(), kort);
-            assert!(finish_transcript(kort, &hum, false).unwrap_err().contains("niets verstaan"), "{kort}");
+            assert_eq!(finish_transcript(kort, &spoken).unwrap(), kort);
+            assert!(finish_transcript(kort, &hum).unwrap_err().contains("niets verstaan"), "{kort}");
         }
         // "Nee"/"Klopt"/"Stop" waren nooit een spookzin; die blijven gewoon door komen.
-        assert_eq!(finish_transcript("Nee.", &hum, false).unwrap(), "Nee.");
+        assert_eq!(finish_transcript("Nee.", &hum).unwrap(), "Nee.");
         // De echte spookzinnen blijven altijd weg, ook als er geluid was.
-        assert!(finish_transcript("Ondertiteling TV Gelderland 2021", &spoken, false).is_err());
-        assert!(finish_transcript("[BLANK_AUDIO]", &spoken, false).is_err());
+        assert!(finish_transcript("Ondertiteling TV Gelderland 2021", &spoken).is_err());
+        assert!(finish_transcript("[BLANK_AUDIO]", &spoken).is_err());
     }
 
     #[test]

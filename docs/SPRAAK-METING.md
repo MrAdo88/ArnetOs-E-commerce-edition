@@ -157,6 +157,9 @@ Ruis, muziek en tikken worden nu allemaal herkend als "geen spraak": de motor st
 verzonnen worden (gebrabbel 4 van 4, ver geroezemoes 4 van 8).
 
 **Echte zinnen die verloren gingen door de spraakdetectie: 0 van 256** (32 zinnen × 8 varianten, bij elke motor).
+Let op: gemeten met de Python-versie van sherpa-onnx, waarin de meting het laatste stuk zelf afsluit (`flush`).
+Het programma in de app doet dat volgens zijn bron ook; daarnaast plakt de kern 0,5 s stilte achter de opname,
+zodat een woord vlak voor het loslaten zeker wordt afgesloten.
 
 **Hele opname of alleen de spraakstukken naar de motor?** Gemeten met Parakeet (woordfouten):
 
@@ -174,9 +177,12 @@ de detectie is een poort**: geen spraak = geen motor; wel spraak = de hele opnam
 
 - Het programma `sherpa-onnx-vad` dat de app gebruikt: dat mocht hier niet draaien. De kern is getest met een
   nagebootst programma (kerntests), de meting gebruikte dezelfde Silero-detectie via de Python-versie van
-  sherpa-onnx 2.0.3. De manier waarop het echte programma zijn uitvoer schrijft (welk WAV-formaat, wat bij geen
-  spraak) is uit de bron/hulptekst afgeleid en in de kern ruim afgevangen (16-bit en 32-bit float; bij een fout de
-  eigen controle).
+  sherpa-onnx 2.0.3. Hoe het echte programma zijn uitvoer schrijft, is uit de bron gelezen (`sherpa-onnx-vad.cc`
+  in v2.0.3): altijd een WAV met alleen de spraakstukken, per stuk een regel "start -- eind" en tot slot "Saved to
+  …". De kern besluit alleen tot "geen spraak" als dat allemaal klopt en er geen (of < 0,1 s) spraak in staat.
+  Ontbreekt het bestand, ontbreekt "Saved to", meldt het programma spraak zonder geluid, of loopt het langer dan
+  15 s, dan is dat een fout en gebruikt de kern de eigen controle (B362); de stemdiagnose meldt "spraakdetectie
+  mislukt: …".
 - whisper-server (de blijvend geladen variant): alleen whisper-cli is gemeten.
 - Echte microfoon, echte tikken en echte mensen op de achtergrond; Windows en macOS.
 
