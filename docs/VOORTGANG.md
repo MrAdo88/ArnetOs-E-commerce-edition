@@ -23,7 +23,10 @@ Legenda: ✅ klaar · 🔄 bezig · ⏳ nog niet gestart · ⛔ geblokkeerd
 ⏳ Op de werktak `claude/mail-via-goedkeuring-b355`. Bij afgerond werk uit een gebeurtenis (factuur betaald, offerte
 geaccepteerd, nieuwe klant) staat op Taken → "Vanzelf na een gebeurtenis" → "Werk uit een gebeurtenis" de knop "Als mail
 klaarzetten". Je ziet ontvanger, onderwerp en tekst, past ze aan en drukt "Klaarzetten voor goedkeuring": de mail staat
-dan bij Goedkeuringen en gaat pas via Gmail of Outlook weg als jij hem goedkeurt. Eén mail per werk. Getest: kerntest
+dan bij Goedkeuringen en gaat pas via Gmail of Outlook weg als jij hem goedkeurt. Per werk staat hooguit één mail open; is die
+afgewezen of mislukt, dan kun je opnieuw een mail klaarzetten. Taken toont de echte stand (wacht, verstuurd, afgewezen,
+mislukt, onzeker). Ook opgelost: een schrijfopdracht van een gebeurtenis kon niet "klaar" worden zonder gereedschap.
+Getest: kerntest
 (nagebootste Google-koppeling, niets verstuurd) en Vitest; niet getest met een echt Gmail/Outlook-account.
 
 ## Uitleg over verzenden blijft staan (B354) (27-11)

@@ -548,7 +548,19 @@ export interface EventRun {
   error: string | null;
 }
 
-/** B355: werk uit een zakelijke gebeurtenis; `mail_action_id` = de al klaargezette mailkaart. */
+/** B355: de echte stand van een mailkaart. Bij "afgewezen" en "mislukt" mag er een nieuwe kaart. */
+export type EventMailStatus =
+  | "wordt_klaargezet"
+  | "wacht_op_goedkeuring"
+  | "goedgekeurd"
+  | "bezig"
+  | "gedaan"
+  | "onzeker"
+  | "mislukt"
+  | "afgewezen"
+  | "onbekend";
+
+/** B355: werk uit een zakelijke gebeurtenis; `mail_action_id` = de laatste mailkaart (0 = wordt klaargezet). */
 export interface EventMailWork {
   run_id: number;
   kind: string;
@@ -556,6 +568,7 @@ export interface EventMailWork {
   work_id: number;
   state: WorkState;
   mail_action_id: number | null;
+  mail_status: EventMailStatus | null;
 }
 
 /** B355: wat het formulier vooraf invult (aanpasbaar). `apps`: gekoppelde mail-apps, de eerste is de standaard. */

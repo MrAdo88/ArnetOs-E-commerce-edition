@@ -12,7 +12,7 @@ import { GROUPS, groupOf, MERGED, mergedOf, PAGES, type Page } from "./lib/navig
 const TAB_PAGES = new Set(MERGED.flatMap((m) => m.tabs.slice(1).map((x) => PAGES[x.page].label)));
 import { AGENT_AVATARS, avatarMotion } from "./lib/avatars";
 import { agentState, DONE_WINDOW_MS } from "./components/AgentAvatar";
-import type { AppAction, Approval, WorkItem } from "./lib/types";
+import type { AppAction, Approval, EventMailStatus, WorkItem } from "./lib/types";
 import { ffmpegHint } from "./pages/Video";
 import { createMockBackend, EMPTY_GROWTH_INPUT } from "./lib/api";
 import { budgetPercent, centsToInput, formatEuro, formatMoney, parseEuroInput, plainMissing, quarterLabel } from "./lib/format";
@@ -1639,13 +1639,16 @@ describe("Command Center", () => {
     await expect(base.eventMailConcept(1)).rejects.toMatch(/niet uit een gebeurtenis/);
     await expect(base.eventMailPropose(1, "google", "a@b.nl", "x", "y")).rejects.toMatch(/niet uit een gebeurtenis/);
     let card: number | null = null;
+    let status: EventMailStatus | null = null;
     const proposed: unknown[][] = [];
     const backend = {
       ...base,
-      // Nagebootst: een betaalde factuur (werk klaar) en een nieuwe klant (werk nog bezig).
+      // Nagebootst: een betaalde factuur (werk klaar), een nieuwe klant (werk nog bezig) en een offerte waarvan de
+      // mail werd afgewezen (er mag een nieuwe).
       eventMailWork: async () => [
-        { run_id: 2, kind: "factuur_betaald", name: "Factuur 2026-0001 van Bakkerij De Vries betaald", work_id: 7, state: "COMPLETED" as const, mail_action_id: card },
-        { run_id: 1, kind: "nieuwe_klant", name: "Nieuwe klant Jansen", work_id: 6, state: "RUNNING" as const, mail_action_id: null },
+        { run_id: 2, kind: "factuur_betaald", name: "Factuur 2026-0001 van Bakkerij De Vries betaald", work_id: 7, state: "COMPLETED" as const, mail_action_id: card, mail_status: status },
+        { run_id: 1, kind: "nieuwe_klant", name: "Nieuwe klant Jansen", work_id: 6, state: "RUNNING" as const, mail_action_id: null, mail_status: null },
+        { run_id: 0, kind: "offerte_geaccepteerd", name: "Offerte 2026-003 van Jansen geaccepteerd", work_id: 5, state: "COMPLETED" as const, mail_action_id: 12, mail_status: "afgewezen" as const },
       ],
       eventMailConcept: async (workId: number) => ({
         work_id: workId, kind: "factuur_betaald", to: "info@devries.nl", subject: "Bedankt voor je betaling – factuur 2026-0001",
@@ -1655,6 +1658,7 @@ describe("Command Center", () => {
         proposed.push(args);
         if (args[4].includes("[")) throw "Vul eerst de woorden tussen [haken] in";
         card = 31;
+        status = "wacht_op_goedkeuring";
         const action: AppAction = { id: 31, app: "microsoft", kind: "mail_versturen", title: `Mail versturen aan ${args[2]}`, payload: {}, status: "wacht_op_goedkeuring", due_at: null, result: null, error: null, approval_id: 900, task_id: 0, created_at: "", updated_at: "" };
         return action;
       },
@@ -1665,6 +1669,10 @@ describe("Command Center", () => {
     const group = within(await screen.findByRole("group", { name: "Werk uit een gebeurtenis" }));
     // Alleen afgerond werk krijgt de knop.
     expect(within(group.getByRole("listitem", { name: "Werk Nieuwe klant Jansen" })).queryByRole("button")).toBeNull();
+    // Afgewezen: de echte stand, en opnieuw klaarzetten mag.
+    const afgewezen = within(group.getByRole("listitem", { name: "Werk Offerte 2026-003 van Jansen geaccepteerd" }));
+    expect(afgewezen.getByText("mail #12: afgewezen, niet verstuurd")).toBeTruthy();
+    expect(afgewezen.getByRole("button", { name: "Opnieuw als mail klaarzetten" })).toBeTruthy();
     fireEvent.click(group.getByRole("button", { name: "Als mail klaarzetten" }));
     const form = within(await group.findByRole("form", { name: "Mail klaarzetten" }));
     expect((form.getByLabelText("Ontvanger") as HTMLInputElement).value).toBe("info@devries.nl");
@@ -1682,7 +1690,7 @@ describe("Command Center", () => {
     expect(await group.findByText("Staat bij Goedkeuringen; er is nog niets verstuurd.")).toBeTruthy();
     expect(proposed[1]).toEqual([7, "microsoft", "jan@devries.nl", "Bedankt voor je betaling – factuur 2026-0001", "Beste Jan,\n\nDank!"]);
     expect(group.queryByRole("form", { name: "Mail klaarzetten" })).toBeNull();
-    expect(await group.findByText("mail staat bij Goedkeuringen")).toBeTruthy();
+    expect(await group.findByText("mail #31: wacht op goedkeuring (nog niet verstuurd)")).toBeTruthy();
     expect(group.queryByRole("button", { name: "Als mail klaarzetten" })).toBeNull();
   });
 

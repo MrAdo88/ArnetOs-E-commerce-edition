@@ -4,7 +4,7 @@ import { useApp } from "../App";
 import { errorText } from "../lib/api";
 import { formatCents, formatDateTime } from "../lib/format";
 import { usePolled } from "../lib/hooks";
-import type { Automation, AutomationRun, CatchUp, EventKind, EventMailConcept, EventMailWork, NewAutomation, RunState, ScheduleKind } from "../lib/types";
+import type { Automation, AutomationRun, CatchUp, EventKind, EventMailConcept, EventMailStatus, EventMailWork, NewAutomation, RunState, ScheduleKind } from "../lib/types";
 
 // Planner (B89): terugkerende en geplande taken. Elke uitvoering is een gewone werkstroom met
 // dezelfde rechten, goedkeuringen en budgetten; een planning geeft nooit extra rechten.
@@ -82,6 +82,19 @@ function Runs({ id }: { id: number }) {
  */
 const MAIL_APP: Record<string, string> = { google: "Gmail", microsoft: "Outlook" };
 
+// Zelfde standen als gebeurtenissen::kaart_stand; bij afgewezen en mislukt mag er een nieuwe kaart.
+const MAIL_STATUS: Record<EventMailStatus, { label: string; tone: string }> = {
+  wordt_klaargezet: { label: "wordt klaargezet", tone: "off" },
+  wacht_op_goedkeuring: { label: "wacht op goedkeuring (nog niet verstuurd)", tone: "off" },
+  goedgekeurd: { label: "goedgekeurd, wordt verstuurd", tone: "off" },
+  bezig: { label: "wordt verstuurd", tone: "off" },
+  gedaan: { label: "verstuurd", tone: "ok" },
+  onzeker: { label: "onzeker of hij verstuurd is: kijk in je verzonden mail", tone: "off" },
+  mislukt: { label: "mislukt, niet verstuurd", tone: "off" },
+  afgewezen: { label: "afgewezen, niet verstuurd", tone: "off" },
+  onbekend: { label: "stand onbekend", tone: "off" },
+};
+
 /** B355: de mailtekst van afgerond gebeurteniswerk als goedkeuringskaart klaarzetten. Er wordt niets verstuurd. */
 function EventMail() {
   const { backend } = useApp();
@@ -121,8 +134,8 @@ function EventMail() {
     <div className="stack" role="group" aria-label="Werk uit een gebeurtenis">
       <h3>Werk uit een gebeurtenis</h3>
       <p className="muted small">
-        Is de tekst klaar, dan zet je hem met één knop als mail klaar via Gmail of Outlook. Die mail staat daarna bij Goedkeuringen en gaat pas
-        weg als jij hem goedkeurt.
+        Klik op "Als mail klaarzetten" om de tekst te lezen en aan te passen. Daarna staat de mail bij Goedkeuringen en gaat hij pas weg als jij hem
+        goedkeurt. Per werk staat er hooguit één mail open; is die afgewezen of mislukt, dan kun je opnieuw een mail klaarzetten.
       </p>
       <ul className="cm-list">
         {list.data.map((w) => (
@@ -131,14 +144,15 @@ function EventMail() {
             <span className="muted small">
               werk #{w.work_id}: {stand(w)}
             </span>
-            {w.mail_action_id != null ? (
-              <span className="sw-st ok">mail staat bij Goedkeuringen</span>
-            ) : (
-              w.state === "COMPLETED" && (
-                <button className="btn" disabled={busy} onClick={() => void open(w)}>
-                  Als mail klaarzetten
-                </button>
-              )
+            {w.mail_status && (
+              <span className={`sw-st ${MAIL_STATUS[w.mail_status].tone}`}>
+                mail{w.mail_action_id ? ` #${w.mail_action_id}` : ""}: {MAIL_STATUS[w.mail_status].label}
+              </span>
+            )}
+            {w.state === "COMPLETED" && (!w.mail_status || w.mail_status === "afgewezen" || w.mail_status === "mislukt") && (
+              <button className="btn" disabled={busy} onClick={() => void open(w)}>
+                {w.mail_status ? "Opnieuw als mail klaarzetten" : "Als mail klaarzetten"}
+              </button>
             )}
           </li>
         ))}
@@ -223,8 +237,8 @@ export function BusinessEvents() {
     <section className="card stack" role="region" aria-label="Vanzelf na een gebeurtenis">
       <h2 className="section-title">Vanzelf na een gebeurtenis</h2>
       <p className="muted">
-        Kies waarbij ARNET zelf een specialist aan het werk zet. De specialist schrijft alleen een mailtekst (bijvoorbeeld een bedankmail), die je
-        hier leest. Met "Als mail klaarzetten" komt die als mail bij Goedkeuringen; ARNET verstuurt niets zonder jouw goedkeuring. Alleen wat
+        Kies waarbij ARNET zelf een specialist aan het werk zet. De specialist schrijft alleen een mailtekst (bijvoorbeeld een bedankmail). Is die
+        klaar, dan staat het werk hieronder; met "Als mail klaarzetten" lees en verbeter je de tekst en zet je hem bij Goedkeuringen. ARNET verstuurt niets zonder jouw goedkeuring. Alleen wat
         gebeurt nadat je iets aanzet telt, per factuur, offerte of klant één keer. Werkt alleen zolang ARNET of de achtergronddienst draait; de
         noodstop geldt altijd.
       </p>

@@ -375,7 +375,7 @@ pub async fn event_runs() -> Result<Vec<arnet_core::gebeurtenissen::EventRun>, S
 #[tauri::command]
 pub async fn event_mail_work() -> Result<Vec<arnet_core::gebeurtenissen::MailWerk>, String> {
     let p = paths()?;
-    blocking(move || arnet_core::gebeurtenissen::mail_werk(&db::open(&p)?, 10)).await
+    blocking(move || arnet_core::gebeurtenissen::mail_werk(&db::open(&p)?, 50)).await
 }
 
 /// B355: het voorstel voor het formulier (ontvanger, onderwerp, tekst). Schrijft niets.

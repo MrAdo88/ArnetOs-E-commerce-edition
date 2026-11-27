@@ -386,7 +386,10 @@ pub fn check_business(conn: &Connection, paths: &Paths) -> Result<Vec<EventRun>,
                 agent_id: cfg.agent.clone(),
                 title: name.chars().take(80).collect(),
                 description: task,
-                required_outputs: "alleen de mailtekst in het resultaat, van aanhef tot groet (niets versturen of aanmaken)".into(),
+                // Leeg (B355-review): met een vereist resultaat keurt `werk::finish` een klaarmelding zonder gereedschap af,
+                // terwijl een schrijfopdracht geen gereedschap nodig heeft. De eisen staan in de omschrijving (`MAIL_REGELS`);
+                // afgerond werk krijgt dan eerlijk de stap "Afgerond zonder controle".
+                required_outputs: String::new(),
                 acceptance_criteria: String::new(),
                 priority: 2,
             };
@@ -409,13 +412,17 @@ pub fn check_business(conn: &Connection, paths: &Paths) -> Result<Vec<EventRun>,
 // ---------------------------------------------------------------------------------------------------------------
 // B355: de concepttekst van een afgerond gebeurteniswerk met één knop als mail klaarzetten, via de bestaande route
 // `apps_gebruik::propose_mail` (Gmail of Outlook, kaart bij Goedkeuringen, uitvoering pas na goedkeuring). Geen tweede
-// manier van versturen. Per werk hooguit één kaart: vastgelegd in `event_runs` als soort `MAIL_KLAARGEZET`, onderwerp
-// "werk:<id>", `root_id` = de klaargezette actie (0 = wordt nu klaargezet). Geen databasewijziging nodig.
+// manier van versturen. Per werk hooguit één **lopende** kaart: vastgelegd in `event_runs` als soort `MAIL_KLAARGEZET`,
+// onderwerp "werk:<id>", `name` = de ontvanger, `root_id` = de klaargezette actie (0 = wordt nu klaargezet). Is de
+// laatste kaart afgewezen of mislukt, dan mag er een nieuwe; wacht hij, wordt hij verstuurd, is hij verstuurd of
+// onzeker, dan niet. Geen databasewijziging nodig.
 
-/// Vastlegging in `event_runs`: voor dit werk staat al een mailkaart klaar (geen gebeurtenis; niet in `recent`).
+/// Vastlegging in `event_runs`: voor dit werk is een mailkaart klaargezet (geen gebeurtenis; niet in `recent`).
 pub const MAIL_KLAARGEZET: &str = "mail_klaargezet";
 /// Een claim die zo lang op 0 blijft staan, is onderbroken (bijv. de app viel weg) en mag opnieuw.
 const MAIL_CLAIM_MINUTEN: i64 = 10;
+/// Stand van een claim zonder kaart (nog bezig met klaarzetten).
+const WORDT_KLAARGEZET: &str = "wordt_klaargezet";
 
 /// Afgerond (of nog lopend) werk uit een zakelijke gebeurtenis, voor de knop "Als mail klaarzetten".
 #[derive(Clone, Debug, PartialEq, Serialize)]
@@ -426,8 +433,11 @@ pub struct MailWerk {
     pub work_id: i64,
     /// De stand van het werk (`werk::COMPLETED` = klaar om als mail klaar te zetten).
     pub state: String,
-    /// De al klaargezette mailactie (kaart bij Goedkeuringen), als die er is.
+    /// De laatste mailkaart voor dit werk, als die er is (0 = wordt nu klaargezet).
     pub mail_action_id: Option<i64>,
+    /// De echte stand van die kaart: wordt_klaargezet, wacht_op_goedkeuring, goedgekeurd, bezig, gedaan (verstuurd),
+    /// onzeker, mislukt, afgewezen of onbekend. Bij afgewezen en mislukt mag er een nieuwe kaart.
+    pub mail_status: Option<String>,
 }
 
 /// Wat het formulier vooraf invult; de gebruiker past het aan en bevestigt.
@@ -446,46 +456,104 @@ fn werk_subject(work_id: i64) -> String {
     format!("werk:{work_id}")
 }
 
-/// Het zakelijke gebeurteniswerk van de laatste tijd (nieuwste eerst).
-pub fn mail_werk(conn: &Connection, limit: usize) -> Result<Vec<MailWerk>, String> {
-    let mut stmt = conn
-        .prepare(
-            "SELECT e.id, e.kind, e.name, e.root_id, w.state,
-                    (SELECT m.root_id FROM event_runs m WHERE m.kind = ?1 AND m.subject = 'werk:' || e.root_id AND m.root_id > 0 ORDER BY m.id DESC LIMIT 1)
-             FROM event_runs e JOIN work_items w ON w.id = e.root_id
-             WHERE e.kind IN (?2, ?3, ?4) AND e.root_id > 0 ORDER BY e.id DESC LIMIT ?5",
-        )
-        .map_err(err)?;
-    let rows = stmt
-        .query_map(params![MAIL_KLAARGEZET, FACTUUR_BETAALD, OFFERTE_GEACCEPTEERD, NIEUWE_KLANT, limit as i64], |r| {
-            Ok(MailWerk { run_id: r.get(0)?, kind: r.get(1)?, name: r.get(2)?, work_id: r.get(3)?, state: r.get(4)?, mail_action_id: r.get(5)? })
-        })
-        .map_err(err)?;
-    rows.collect::<Result<_, _>>().map_err(err)
-}
-
 fn claim_verlopen() -> String {
     (chrono::Utc::now() - chrono::Duration::minutes(MAIL_CLAIM_MINUTEN)).to_rfc3339_opts(chrono::SecondsFormat::Secs, true)
 }
 
-/// De mailactie die voor dit werk al klaarstaat (of nu klaargezet wordt: Some(0); een onderbroken claim telt niet).
-fn mail_al_klaar(conn: &Connection, work_id: i64) -> Result<Option<i64>, String> {
-    conn.query_row(
-        "SELECT root_id FROM event_runs WHERE kind = ?1 AND subject = ?2 AND (root_id > 0 OR (root_id = 0 AND started_at >= ?3))
-         ORDER BY root_id DESC LIMIT 1",
-        params![MAIL_KLAARGEZET, werk_subject(work_id), claim_verlopen()],
-        |r| r.get(0),
-    )
-    .optional()
-    .map_err(err)
+/// De echte stand van een mailactie. De goedkeuring wordt eerder bijgewerkt dan de actie (`apps::step`), dus een
+/// afgewezen of geblokkeerde goedkeuring telt meteen als afgewezen.
+fn kaart_stand(conn: &Connection, action_id: i64) -> Result<String, String> {
+    Ok(conn
+        .query_row(
+            "SELECT CASE WHEN ap.status IN ('afgewezen', 'geblokkeerd') AND a.status = 'wacht_op_goedkeuring' THEN 'afgewezen'
+                         WHEN ap.status IN ('goedgekeurd', 'automatisch') AND a.status = 'wacht_op_goedkeuring' THEN 'goedgekeurd'
+                         ELSE a.status END
+             FROM app_actions a LEFT JOIN approvals ap ON ap.id = a.approval_id WHERE a.id = ?1",
+            [action_id],
+            |r| r.get(0),
+        )
+        .optional()
+        .map_err(err)?
+        .unwrap_or_else(|| "onbekend".into()))
 }
 
-fn al_klaar_fout(action_id: i64) -> String {
+/// Mag er naast deze kaart een nieuwe komen? Alleen als hij afgewezen of mislukt is (er ging dan zeker niets weg).
+fn kaart_vrij(stand: &str) -> bool {
+    stand == "afgewezen" || stand == "mislukt"
+}
+
+/// De laatste mailkaart voor dit werk: (claimregel, actie-ID of 0, stand). Een verlopen claim zonder kaart telt niet,
+/// tenzij er na de claim toch een mailactie aan dezelfde ontvanger ontstond (de app viel weg na het klaarzetten).
+fn laatste_kaart(conn: &Connection, work_id: i64) -> Result<Option<(i64, i64, String)>, String> {
+    let row: Option<(i64, i64, String, String)> = conn
+        .query_row(
+            "SELECT id, root_id, name, started_at FROM event_runs WHERE kind = ?1 AND subject = ?2 AND root_id >= 0 ORDER BY id DESC LIMIT 1",
+            params![MAIL_KLAARGEZET, werk_subject(work_id)],
+            |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?, r.get(3)?)),
+        )
+        .optional()
+        .map_err(err)?;
+    let Some((claim, action_id, to, started_at)) = row else { return Ok(None) };
     if action_id > 0 {
-        format!("Voor dit werk staat al een mail klaar bij Goedkeuringen (actie #{action_id}). Er is maar één mail per werk.")
-    } else {
-        "Voor dit werk wordt al een mail klaargezet. Kijk bij Goedkeuringen.".into()
+        return Ok(Some((claim, action_id, kaart_stand(conn, action_id)?)));
     }
+    let gevonden: Option<i64> = conn
+        .query_row(
+            "SELECT id FROM app_actions WHERE kind = 'mail_versturen' AND created_at >= ?1 AND lower(json_extract(payload, '$.to')) = lower(?2)
+             ORDER BY id LIMIT 1",
+            params![started_at, to],
+            |r| r.get(0),
+        )
+        .optional()
+        .map_err(err)?;
+    if let Some(a) = gevonden {
+        return Ok(Some((claim, a, kaart_stand(conn, a)?)));
+    }
+    Ok((started_at >= claim_verlopen()).then(|| (claim, 0, WORDT_KLAARGEZET.to_string())))
+}
+
+/// Een eerlijke uitleg waarom er geen nieuwe kaart komt; None = er mag een (nieuwe) kaart.
+fn kaart_blokkeert(conn: &Connection, work_id: i64) -> Result<Option<String>, String> {
+    let Some((_, a, stand)) = laatste_kaart(conn, work_id)? else { return Ok(None) };
+    if kaart_vrij(&stand) {
+        return Ok(None);
+    }
+    Ok(Some(match stand.as_str() {
+        WORDT_KLAARGEZET => "Voor dit werk wordt al een mail klaargezet. Kijk bij Goedkeuringen.".to_string(),
+        "wacht_op_goedkeuring" => format!("Voor dit werk wacht al een mail bij Goedkeuringen (actie #{a}). Keur die goed of wijs hem af."),
+        "goedgekeurd" | "bezig" => format!("De mail voor dit werk is goedgekeurd en wordt verstuurd (actie #{a})."),
+        "gedaan" => format!("De mail voor dit werk is al verstuurd (actie #{a})."),
+        "onzeker" => format!(
+            "De mail voor dit werk is misschien verstuurd (actie #{a}, onzeker). Kijk eerst in je verzonden mail; ARNET zet geen tweede klaar."
+        ),
+        other => format!("Voor dit werk is al een mail klaargezet (actie #{a}, stand {other})."),
+    }))
+}
+
+/// Het zakelijke gebeurteniswerk van de laatste tijd (nieuwste eerst), met de echte stand van de mailkaart.
+pub fn mail_werk(conn: &Connection, limit: usize) -> Result<Vec<MailWerk>, String> {
+    let mut stmt = conn
+        .prepare(
+            "SELECT e.id, e.kind, e.name, e.root_id, w.state FROM event_runs e JOIN work_items w ON w.id = e.root_id
+             WHERE e.kind IN (?1, ?2, ?3) AND e.root_id > 0 ORDER BY e.id DESC LIMIT ?4",
+        )
+        .map_err(err)?;
+    let rows: Vec<MailWerk> = stmt
+        .query_map(params![FACTUUR_BETAALD, OFFERTE_GEACCEPTEERD, NIEUWE_KLANT, limit as i64], |r| {
+            Ok(MailWerk { run_id: r.get(0)?, kind: r.get(1)?, name: r.get(2)?, work_id: r.get(3)?, state: r.get(4)?, mail_action_id: None, mail_status: None })
+        })
+        .map_err(err)?
+        .collect::<Result<_, _>>()
+        .map_err(err)?;
+    rows.into_iter()
+        .map(|mut m| {
+            if let Some((_, a, stand)) = laatste_kaart(conn, m.work_id)? {
+                m.mail_action_id = Some(a);
+                m.mail_status = Some(stand);
+            }
+            Ok(m)
+        })
+        .collect()
 }
 
 /// Tot `max` tekens, voor het onderwerp (een titel kan lang zijn).
@@ -496,6 +564,24 @@ fn kort(s: &str, max: usize) -> String {
     } else {
         format!("{}…", s.chars().take(max - 1).collect::<String>().trim_end())
     }
+}
+
+/// Maakt van het resultaat een mailtekst: Markdown-vet (`**`) weg, en een onderwerpregel bovenaan
+/// ("Onderwerp: …" of "Subject: …") weg uit de tekst; die wordt dan het voorgestelde onderwerp.
+fn mailtekst(result: &str) -> (Option<String>, String) {
+    let text = result.replace("**", "");
+    let text = text.trim();
+    let mut lines = text.lines();
+    let first = lines.next().unwrap_or("").trim();
+    let lower = first.to_lowercase();
+    for label in ["onderwerp:", "subject:"] {
+        if lower.starts_with(label) {
+            let subject = first.get(label.len()..).unwrap_or("").trim().to_string();
+            let rest = lines.collect::<Vec<_>>().join("\n").trim().to_string();
+            return ((!subject.is_empty()).then_some(subject), rest);
+        }
+    }
+    (None, text.to_string())
 }
 
 /// Stelt de mail voor bij afgerond gebeurteniswerk: ontvanger uit de factuur, offerte of relatie, een passend
@@ -510,14 +596,14 @@ pub fn mail_concept(conn: &Connection, settings: &crate::store::Settings, work_i
         .optional()
         .map_err(err)?;
     let (kind, subject) = run.ok_or("Dit werk komt niet uit een gebeurtenis (factuur betaald, offerte geaccepteerd of nieuwe klant)")?;
-    if let Some(a) = mail_al_klaar(conn, work_id)? {
-        return Err(al_klaar_fout(a));
+    if let Some(waarom) = kaart_blokkeert(conn, work_id)? {
+        return Err(waarom);
     }
     let werk = crate::werk::get(conn, work_id)?;
     if werk.state != crate::werk::COMPLETED {
         return Err(format!("Het werk is nog niet klaar (stand: {}). Wacht tot de specialist klaar is.", werk.state));
     }
-    let body = werk.result.as_deref().unwrap_or("").trim().to_string();
+    let (eigen_onderwerp, body) = mailtekst(werk.result.as_deref().unwrap_or(""));
     if body.is_empty() {
         return Err("Het werk heeft geen tekst om als mail klaar te zetten".into());
     }
@@ -548,11 +634,12 @@ pub fn mail_concept(conn: &Connection, settings: &crate::store::Settings, work_i
     if to.is_empty() {
         return Err(format!("Er is geen e-mailadres bekend {waar}. Vul het daar eerst in; er is niets verstuurd."));
     }
-    Ok(MailConcept { work_id, kind, to, subject: onderwerp, body, apps })
+    let subject = eigen_onderwerp.map(|s| kort(&s, 200)).unwrap_or(onderwerp);
+    Ok(MailConcept { work_id, kind, to, subject, body, apps })
 }
 
 /// Zet de (eventueel aangepaste) mail klaar als goedkeuringskaart via `apps_gebruik::propose_mail`. Er wordt niets
-/// verstuurd: dat gebeurt pas na goedkeuring, door de gewone uitvoerder. Per werk hooguit één kaart.
+/// verstuurd: dat gebeurt pas na goedkeuring, door de gewone uitvoerder. Per werk hooguit één lopende kaart.
 #[allow(clippy::too_many_arguments)]
 pub fn mail_klaarzetten(
     conn: &Connection,
@@ -564,24 +651,27 @@ pub fn mail_klaarzetten(
     subject: &str,
     body: &str,
 ) -> Result<crate::apps::Action, String> {
-    // Dezelfde controles als het formulier (werk klaar, uit een gebeurtenis, nog geen kaart, gekoppelde mail-app).
+    // Dezelfde controles als het formulier (werk klaar, uit een gebeurtenis, geen lopende kaart, gekoppelde mail-app).
     let concept = mail_concept(conn, settings, work_id)?;
     if !concept.apps.iter().any(|a| a == app) {
         return Err("Kies Gmail of Outlook (gekoppeld bij Apps)".into());
+    }
+    if crate::growth_content::has_placeholder(subject) {
+        return Err("Vul eerst de woorden tussen [haken] in het onderwerp in".into());
     }
     // Eerst claimen (één schrijftransactie), dan de kaart: twee klikken tegelijk maken nooit twee kaarten.
     // `propose_mail` opent zelf een transactie, dus die valt buiten de claim.
     let ws = werk_subject(work_id);
     conn.execute_batch("BEGIN IMMEDIATE").map_err(err)?;
     let claim = (|| -> Result<i64, String> {
+        if let Some(waarom) = kaart_blokkeert(conn, work_id)? {
+            return Err(waarom);
+        }
         conn.execute("DELETE FROM event_runs WHERE kind = ?1 AND subject = ?2 AND root_id = 0 AND started_at < ?3", params![MAIL_KLAARGEZET, ws, claim_verlopen()])
             .map_err(err)?;
-        if let Some(a) = mail_al_klaar(conn, work_id)? {
-            return Err(al_klaar_fout(a));
-        }
         conn.execute(
             "INSERT INTO event_runs (kind, subject, name, root_id, started_at) VALUES (?1, ?2, ?3, 0, ?4)",
-            params![MAIL_KLAARGEZET, ws, subject.trim().chars().take(200).collect::<String>(), now()],
+            params![MAIL_KLAARGEZET, ws, to.trim(), now()],
         )
         .map_err(err)?;
         Ok(conn.last_insert_rowid())
@@ -591,7 +681,8 @@ pub fn mail_klaarzetten(
     match crate::apps_gebruik::propose_mail(conn, paths, app, to, subject, body, None) {
         Ok(action) => {
             conn.execute("UPDATE event_runs SET root_id = ?1 WHERE id = ?2", params![action.id, claim]).map_err(err)?;
-            append_log(paths, ACTOR, "Mail klaargezet voor goedkeuring", &format!("Werk #{work_id}: \"{}\" (actie #{}); nog niets verstuurd", subject.trim(), action.id))?;
+            // De kaart staat er; een logboek dat niet lukt, maakt dat niet ongedaan (propose_mail logde al zelf).
+            let _ = append_log(paths, ACTOR, "Mail klaargezet voor goedkeuring", &format!("Werk #{work_id}: \"{}\" (actie #{}); nog niets verstuurd", subject.trim(), action.id));
             Ok(action)
         }
         Err(e) => {
@@ -718,7 +809,7 @@ mod tests {
         // De opdracht vraagt alleen de mailtekst, zonder uitleg en zonder [haken] tenzij echt onbekend.
         let w = crate::werk::get(&conn, factuur).unwrap();
         assert!(w.description.contains("alleen de tekst van de mail") && w.description.contains("[haken]"), "{}", w.description);
-        assert!(w.required_outputs.contains("alleen de mailtekst"));
+        assert!(w.required_outputs.is_empty(), "een schrijfopdracht zonder gereedschap moet klaar kunnen komen");
         let lijst = mail_werk(&conn, 10).unwrap();
         assert_eq!(lijst.len(), 3);
         assert!(lijst.iter().all(|m| m.state == crate::werk::QUEUED && m.mail_action_id.is_none()));
@@ -758,22 +849,91 @@ mod tests {
         assert_eq!((a.app.as_str(), a.kind.as_str(), a.status.as_str()), ("google", "mail_versturen", "wacht_op_goedkeuring"));
         assert_eq!((a.payload["to"].as_str(), a.payload["subject"].as_str(), a.payload["body"].as_str()), (Some("jan@devries.nl"), Some("Dank je wel"), Some("Beste Jan,\n\nDank!")));
         assert_eq!(crate::approvals::get(&conn, a.approval_id).unwrap().status, crate::approvals::WACHT);
-        // Niet twee kaarten voor hetzelfde werk.
-        assert!(mail_klaarzetten(&conn, &p, &s, factuur, "google", "jan@devries.nl", "Nog eens", "Hoi").unwrap_err().contains("al een mail klaar"));
-        assert!(mail_concept(&conn, &s, factuur).unwrap_err().contains("al een mail klaar"));
-        let n: i64 = conn.query_row("SELECT COUNT(*) FROM app_actions WHERE kind = 'mail_versturen'", [], |r| r.get(0)).unwrap();
-        assert_eq!(n, 1);
-        assert_eq!(mail_werk(&conn, 10).unwrap().iter().find(|m| m.work_id == factuur).unwrap().mail_action_id, Some(a.id));
+        // Niet twee lopende kaarten voor hetzelfde werk.
+        let e = mail_klaarzetten(&conn, &p, &s, factuur, "google", "jan@devries.nl", "Nog eens", "Hoi").unwrap_err();
+        assert!(e.contains("wacht al een mail bij Goedkeuringen"), "{e}");
+        assert!(mail_concept(&conn, &s, factuur).unwrap_err().contains("wacht al een mail"));
+        let aantal = || -> i64 { conn.query_row("SELECT COUNT(*) FROM app_actions WHERE kind = 'mail_versturen'", [], |r| r.get(0)).unwrap() };
+        assert_eq!(aantal(), 1);
+        let stand = |work: i64| {
+            let m = mail_werk(&conn, 50).unwrap().into_iter().find(|m| m.work_id == work).unwrap();
+            (m.mail_action_id, m.mail_status)
+        };
+        assert_eq!(stand(factuur), (Some(a.id), Some("wacht_op_goedkeuring".to_string())));
+        // [haken] in het onderwerp: ook geweigerd.
+        assert!(mail_klaarzetten(&conn, &p, &s, offerte, "google", "info@voorbeeld.nl", "Offerte [nummer]", "Hoi").unwrap_err().contains("onderwerp"));
+        // Afgewezen: de echte stand, en er mag een nieuwe kaart (er ging niets weg).
+        crate::approvals::decide(&conn, &p, a.approval_id, false, "test").unwrap();
+        assert_eq!(stand(factuur).1.as_deref(), Some("afgewezen"));
+        let c = mail_concept(&conn, &s, factuur).unwrap();
+        let b = mail_klaarzetten(&conn, &p, &s, factuur, "google", &c.to, &c.subject, &c.body).unwrap();
+        assert_eq!((aantal(), stand(factuur)), (2, (Some(b.id), Some("wacht_op_goedkeuring".to_string()))));
+        // Goedgekeurd (nog niet uitgevoerd), bezig, verstuurd of onzeker: geen nieuwe kaart, met een eerlijke uitleg.
+        crate::approvals::decide(&conn, &p, b.approval_id, true, "test").unwrap();
+        assert_eq!(stand(factuur).1.as_deref(), Some("goedgekeurd"));
+        assert!(mail_concept(&conn, &s, factuur).unwrap_err().contains("wordt verstuurd"));
+        for (status, melding) in [("bezig", "wordt verstuurd"), ("gedaan", "al verstuurd"), ("onzeker", "misschien verstuurd")] {
+            conn.execute("UPDATE app_actions SET status = ?1 WHERE id = ?2", params![status, b.id]).unwrap();
+            assert!(mail_concept(&conn, &s, factuur).unwrap_err().contains(melding), "{status}");
+            assert_eq!(stand(factuur).1.as_deref(), Some(status));
+        }
+        // Mislukt: er ging zeker niets weg, dus een nieuwe kaart mag.
+        conn.execute("UPDATE app_actions SET status = 'mislukt' WHERE id = ?1", [b.id]).unwrap();
+        assert!(mail_concept(&conn, &s, factuur).is_ok());
         // De vastlegging is geen gebeurtenis.
         assert!(recent(&conn, 10).unwrap().iter().all(|r| r.kind != MAIL_KLAARGEZET));
         // Een onderbroken claim (app viel weg) blokkeert niet voor altijd; een verse wel.
-        conn.execute("INSERT INTO event_runs (kind, subject, name, root_id, started_at) VALUES (?1, ?2, 'x', 0, '2020-01-01T00:00:00Z')", params![MAIL_KLAARGEZET, format!("werk:{offerte}")]).unwrap();
+        conn.execute("INSERT INTO event_runs (kind, subject, name, root_id, started_at) VALUES (?1, ?2, 'x@y.nl', 0, '2020-01-01T00:00:00Z')", params![MAIL_KLAARGEZET, format!("werk:{offerte}")]).unwrap();
         assert!(mail_concept(&conn, &s, offerte).is_ok());
-        conn.execute("INSERT INTO event_runs (kind, subject, name, root_id, started_at) VALUES (?1, ?2, 'x', 0, ?3)", params![MAIL_KLAARGEZET, format!("werk:{relatie}"), now()]).unwrap();
+        conn.execute("INSERT INTO event_runs (kind, subject, name, root_id, started_at) VALUES (?1, ?2, 'x@y.nl', 0, ?3)", params![MAIL_KLAARGEZET, format!("werk:{relatie}"), now()]).unwrap();
         let e = mail_concept(&conn, &s, relatie).unwrap_err();
         assert!(e.contains("wordt al een mail klaargezet"), "{e}");
         assert!(mail_klaarzetten(&conn, &p, &s, offerte, "google", "info@voorbeeld.nl", "Bevestiging", "Beste klant,").is_ok());
         assert!(crate::store::read_log(&p, 80).unwrap().iter().any(|l| l.action == "Mail klaargezet voor goedkeuring"));
+        // Een verlopen claim waarna toch een mail aan dezelfde ontvanger klaarstond (de app viel weg ná het klaarzetten):
+        // die kaart telt, dus geen tweede.
+        conn.execute("DELETE FROM event_runs WHERE kind = ?1 AND subject = ?2", params![MAIL_KLAARGEZET, format!("werk:{relatie}")]).unwrap();
+        conn.execute("INSERT INTO event_runs (kind, subject, name, root_id, started_at) VALUES (?1, ?2, 'Welkom@X.nl', 0, '2020-01-01T00:00:00Z')", params![MAIL_KLAARGEZET, format!("werk:{relatie}")]).unwrap();
+        let wees = crate::apps_gebruik::propose_mail(&conn, &p, "google", "welkom@x.nl", "Welkom", "Hoi", None).unwrap();
+        assert!(mail_concept(&conn, &s, relatie).unwrap_err().contains("wacht al een mail"));
+        assert_eq!(stand(relatie).0, Some(wees.id));
+    }
+
+    /// B355-review: een "Onderwerp:"-regel bovenaan wordt het onderwerp, Markdown-vet verdwijnt.
+    #[test]
+    fn b355_mailtekst_zonder_onderwerpregel_en_sterretjes() {
+        assert_eq!(
+            mailtekst("**Onderwerp:** Fijn dat je betaald hebt\n\nBeste **klant**,\n\nDank!"),
+            (Some("Fijn dat je betaald hebt".to_string()), "Beste klant,\n\nDank!".to_string())
+        );
+        assert_eq!(mailtekst("Subject: Hi\nBeste Jan,"), (Some("Hi".to_string()), "Beste Jan,".to_string()));
+        assert_eq!(mailtekst("  Beste Jan,\n\nGroet  "), (None, "Beste Jan,\n\nGroet".to_string()));
+        assert_eq!(mailtekst("Onderwerp:\nBeste Jan,"), (None, "Beste Jan,".to_string()));
+    }
+
+    /// B355-review: een B348-opdracht (alleen een tekst schrijven, geen gereedschap) komt via de echte takenmotor
+    /// klaar met een nagebootst model, en het resultaat wordt de mailtekst.
+    #[test]
+    fn b355_schrijfopdracht_komt_via_de_takenmotor_klaar() {
+        use crate::youtube::tests::server;
+        let (_d, p, conn) = setup();
+        set_kind_config(&conn, &p, NIEUWE_KLANT, true, 5).unwrap();
+        klant(&conn, &p, "Bakkerij De Vries");
+        let run = check_business(&conn, &p).unwrap().remove(0);
+        let antwoord = serde_json::json!({"actie": "klaar", "resultaat": "Onderwerp: Welkom!\n\nBeste Bakkerij De Vries,\n\nWelkom als klant.\n\nGroet", "bewijs": []});
+        let (url, _) = server(vec![(
+            "200 OK",
+            vec![("Content-Type", "application/json".to_string())],
+            serde_json::json!({"response": antwoord.to_string(), "prompt_eval_count": 10, "eval_count": 5}).to_string(),
+        )]);
+        let s = crate::store::Settings { ai_provider: "ollama".into(), ai_model: "test".into(), ollama_url: url, ..Default::default() };
+        crate::werk::step(&conn, &p, &s, &crate::ai::Endpoints::default()).unwrap();
+        let w = crate::werk::get(&conn, run.root_id).unwrap();
+        assert_eq!(w.state, crate::werk::COMPLETED, "{:?}", crate::werk::steps(&conn, w.id).unwrap());
+        assert!(crate::werk::steps(&conn, w.id).unwrap().iter().any(|x| x.output == crate::werk::UNCHECKED), "eerlijk: niet nagekeken");
+        crate::apps::set_account(&conn, &p, "google", "ik@gmail.com", "").unwrap();
+        let c = mail_concept(&conn, &s, run.root_id).unwrap();
+        assert_eq!((c.subject.as_str(), c.body.as_str()), ("Welkom!", "Beste Bakkerij De Vries,\n\nWelkom als klant.\n\nGroet"));
     }
 
     #[test]
