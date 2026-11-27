@@ -7636,13 +7636,19 @@ export function createMockBackend(
       // B345: "onthoud dat …" bewaart meteen gedeelde kennis, zonder AI (zelfde regel als de kern).
       const onthoud = staged.length ? null : onthoudVerzoek(t);
       if (onthoud) {
+        const en = /^(please remember|remember)/i.test(t);
         let reply: string;
         try {
-          await api.memoryAdd({ agent_id: null, kind: "voorkeur", project: "", title: onthoud.length > 60 ? `${onthoud.slice(0, 60)}…` : onthoud, content: t, source: `Gesprek met ARIA (#${conv.id})`, checked_at: null });
-          reply = `Genoteerd in mijn geheugen: “${t}”. Dit gebruik ik voortaan in al mijn gesprekken, en het team ook. Je ziet, wijzigt of wist het bij Agents → Instellingen → Geheugen.`;
+          await api.memoryAdd({ agent_id: null, kind: "voorkeur", project: "", title: onthoud.length > 60 ? `${onthoud.slice(0, 60)}…` : onthoud, content: t, source: `Gesprek met ${speaker ? speaker.name : "ARIA"} (#${conv.id})`, checked_at: null });
+          reply = en
+            ? `Saved in my memory: “${t}”. I'll use this in all my conversations from now on, and so will the team. You can view, change or delete it under Agents → Settings → Memory.`
+            : `Genoteerd in mijn geheugen: “${t}”. Dit gebruik ik voortaan in al mijn gesprekken, en het team ook. Je ziet, wijzigt of wist het bij Agents → Instellingen → Geheugen.`;
         } catch (e) {
-          reply = `Dat heb ik niet onthouden: ${String(e)}`;
+          reply = en ? `I didn't remember that: ${String(e)}` : `Dat heb ik niet onthouden: ${String(e)}`;
         }
+        // Zelfde regel als de kern: zat er ook een opdracht in, dan eerlijk zeggen dat die niet is uitgevoerd.
+        if (/\b(elke|iedere|every|each)\b/i.test(onthoud) || / (en|and) (plan|maak|stuur|zet|send|make) /i.test(` ${onthoud} `))
+          reply += en ? "\n\nNote: I only remembered this, I didn't carry it out. Send the task itself as a separate message." : "\n\nLet op: ik heb dit alleen onthouden, niet uitgevoerd. Stuur de opdracht zelf als apart bericht.";
         add("assistent", reply);
         return api.assistantView(conv.id);
       }
