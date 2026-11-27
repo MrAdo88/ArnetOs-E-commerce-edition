@@ -201,8 +201,8 @@ pub trait TikTokApi {
 }
 
 pub struct TikTokClient {
-    api: String,
-    token: String,
+    pub(crate) api: String,
+    pub(crate) token: String,
 }
 
 impl TikTokApi for TikTokClient {

@@ -136,6 +136,7 @@ import type {
   GrowthFinding,
   GrowthPlanItem,
   GrowthProduct,
+  SocialStats,
   GrowthRun,
   Experiment,
   TrendRadar,
@@ -1451,6 +1452,8 @@ export function createMockBackend(
   let oauthClients: { id: string; name: string; redirect_hosts: string[]; created_at: string; approved_at: string | null; last_used_at: string | null }[] = [];
   const llmModels: { name: string; sha256: string; size_bytes: number; registered_at: string; verified_at_import: boolean; license_acknowledged: boolean }[] = [];
   let llmProgress = { id: "", done: 0, total: 0, running: false, error: null as string | null };
+  // B350: bewaarde stand van de cijfers van TikTok en Instagram (demo: voorbeeldcijfers, duidelijk gelabeld).
+  const socialStand: SocialStats["stand"] = { tiktok: null, instagram: null };
   const growth = {
     products: [] as GrowthProduct[],
     runs: [] as GrowthRun[],
@@ -7098,6 +7101,57 @@ export function createMockBackend(
       if (!c || c.length > 2200) throw "De tekst onder de video is 1 tot 2200 tekens";
       if (/[[\]]/.test(c)) throw "Vul eerst de woorden tussen [haken] in";
       return mockPropose(asset, "tiktok", c, "", privacy, null, null, `Video plaatsen op TikTok: "${c.slice(0, 60)}"`, `Account "${growth.tiktok.display_name}" · zichtbaarheid: ${privacy === "public" ? "openbaar" : "privé (alleen jij)"}. Let op: zolang je TikTok-app niet door TikTok is gecontroleerd (audit), plaatst TikTok alles privé en alleen op een privé-account.`);
+    },
+    async growthSocialStats() {
+      return { tiktok_gekoppeld: !!growth.tiktok, instagram_gekoppeld: appAccounts.some((a) => a.app === "meta"), stand: structuredClone(socialStand), demo: true };
+    },
+    async growthSocialStatsFetch() {
+      const tt = !!growth.tiktok;
+      const ig = appAccounts.some((a) => a.app === "meta");
+      if (!tt && !ig) throw "Koppel eerst TikTok (Groei → Koppelingen voor Groei) of Instagram (pagina Apps → Meta); dan kan ARNET de cijfers lezen";
+      const t = now();
+      const lines: string[] = [];
+      if (tt) {
+        // Demo: voorbeeldcijfers, niet van het echte TikTok. Een ontbrekend getal blijft null (onbekend), nooit 0.
+        socialStand.tiktok = {
+          poging_op: t,
+          opgehaald_op: t,
+          fout: null,
+          cijfers: {
+            account: growth.tiktok!.display_name,
+            volgers: 1250,
+            volgend: 3,
+            likes: 9800,
+            aantal_videos: 42,
+            profiel_fout: null,
+            videos: [
+              { id: "demo-1", titel: "Demo: bamboe hoes in 15 seconden", geplaatst_op: t, link: null, weergaven: 3000, likes: 120, reacties: 8, gedeeld: 4 },
+              { id: "demo-2", titel: "Demo: zo val je telefoon niet kapot", geplaatst_op: t, link: null, weergaven: 850, likes: null, reacties: 2, gedeeld: 0 },
+            ],
+            videos_fout: null,
+          },
+        };
+        lines.push("TikTok gelezen");
+      }
+      if (ig) {
+        socialStand.instagram = {
+          poging_op: t,
+          opgehaald_op: t,
+          fout: null,
+          cijfers: {
+            account: "demowinkel",
+            volgers: 830,
+            volgend: 12,
+            aantal_posts: 57,
+            profiel_fout: null,
+            posts: [{ id: "demo-m1", tekst: "Demo: nieuw, bamboe!", soort: "IMAGE", geplaatst_op: t, link: null, likes: 64, reacties: 5 }],
+            posts_fout: null,
+          },
+        };
+        lines.push("Instagram gelezen");
+      }
+      append("Cijfers van sociale media opgehaald (alleen lezen)", `${lines.join("; ")} (demo: voorbeeldcijfers)`);
+      return { tiktok_gekoppeld: tt, instagram_gekoppeld: ig, stand: structuredClone(socialStand), demo: true };
     },
     async growthPinterestState() {
       return { app_id: settings.pinterest_app_id, secret_saved: secrets.has("pinterest_app_secret"), sandbox: settings.pinterest_sandbox, account: growth.pinterest ? { ...growth.pinterest } : null };

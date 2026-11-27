@@ -12,6 +12,7 @@ use arnet_core::growth_memory::{self, Lesson, Memory};
 use arnet_core::pinterest::Board;
 use arnet_core::growth_content::{self, Asset as GrowthAsset, CalendarEntry, Publication, YoutubeAccount};
 use arnet_core::growth::{self, Channel as GrowthChannel, GrowthProduct, PlanItem, ProductInput, ProductOverview, Run as GrowthRun};
+use arnet_core::sociale_cijfers;
 use arnet_core::store;
 use arnet_core::{secrets, video};
 use serde::Serialize;
@@ -286,6 +287,25 @@ pub async fn growth_tiktok_disconnect() -> Result<(), String> {
     let p = paths()?;
     let settings = store::load_settings(&p)?;
     blocking(move || growth_channels::tiktok_disconnect(&db::open(&p)?, &p, &settings, &Endpoints::default())).await
+}
+
+/// B350: bewaarde cijfers van TikTok en Instagram (alleen lezen, geen netwerk).
+#[tauri::command]
+pub fn growth_social_stats() -> Result<sociale_cijfers::Overzicht, String> {
+    Ok(sociale_cijfers::overzicht(&conn()?, &paths()?))
+}
+
+/// B350: knop "Cijfers ophalen": leest de gekoppelde kanalen (nooit iets plaatsen of wijzigen).
+#[tauri::command]
+pub async fn growth_social_stats_fetch() -> Result<sociale_cijfers::Overzicht, String> {
+    let p = paths()?;
+    let settings = store::load_settings(&p)?;
+    blocking(move || {
+        let conn = db::open(&p)?;
+        sociale_cijfers::ophalen(&conn, &p, &settings, &Endpoints::default())?;
+        Ok(sociale_cijfers::overzicht(&conn, &p))
+    })
+    .await
 }
 
 #[tauri::command]

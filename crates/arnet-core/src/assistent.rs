@@ -1430,6 +1430,10 @@ fn facts(conn: &Connection, paths: &Paths, settings: &Settings, context: &str, t
     if over_arnet(context) {
         out.push(arnet_kan_feit(conn, paths, settings));
     }
+    // B350: de bewaarde cijfers van TikTok en Instagram (met ophaaldatum; "nog niet opgehaald" is geen 0).
+    if over_sociale_cijfers(context) {
+        out.push(crate::sociale_cijfers::feit(conn, paths));
+    }
     // B322: bij advies, doelen of een vraag over alle winkels krijgt ARIA de bedrijfscontext per winkel.
     if has_any(context, &["winkeloverzicht", "overzicht van mijn winkel", "overzicht van de winkel", "advies", "adviseer", "mijn doel", " doelen", "strategie", "hoe gaat het met mijn winkel", "hoe gaat het met de winkel", "hoe staat mijn winkel", "mijn winkels", "alle winkels", "amazon", "bedrijfscontext"]) {
         out.push(match crate::bedrijfscontext::text(conn, settings) {
@@ -1488,6 +1492,17 @@ fn facts(conn: &Connection, paths: &Paths, settings: &Settings, context: &str, t
     } else {
         out.join("\n")
     }
+}
+
+/// B350: gaat het gesprek over TikTok, Instagram of cijfers als volgers en weergaven?
+fn over_sociale_cijfers(context: &str) -> bool {
+    has_any(
+        context,
+        &[
+            "tiktok", "instagram", "insta ", "volger", "follower", "views", "weergave", "bekeken", "likes", "reacties op mijn",
+            "sociale media", "social media", "socials",
+        ],
+    )
 }
 
 /// B340: gaat het gesprek over wat ARNET kan, koppelen, automatiseren of een platform? Ruim gekozen: liever het feit
@@ -4313,6 +4328,19 @@ mod tests {
         crate::modelregister::TEST_KEYS.with(|k| *k.borrow_mut() = None);
         let reply = &v.messages.last().unwrap().content;
         assert!(reply.contains("geen verstuurde, onbetaalde facturen"), "{reply}");
+    }
+
+    #[test]
+    fn b350_aria_krijgt_sociale_cijfers_met_datum_en_nooit_nul() {
+        let (_d, p, conn) = setup();
+        let q = "Hoeveel volgers heb ik op TikTok?";
+        let f = facts(&conn, &p, &Settings::default(), q, q);
+        assert!(f.contains("Cijfers van TikTok en Instagram") && f.contains("TikTok: niet gekoppeld; geen cijfers"), "{f}");
+        conn.execute("INSERT INTO tiktok_account (id, open_id, display_name, connected_at) VALUES (1, 'o1', 'groenetanden', 'x')", []).unwrap();
+        let f = facts(&conn, &p, &Settings::default(), q, q);
+        assert!(f.contains("gekoppeld, maar nog niet opgehaald") && !f.contains("0 volgers"), "{f}");
+        let q = "Wat zijn de openstaande facturen?";
+        assert!(!facts(&conn, &p, &Settings::default(), q, q).contains("Cijfers van TikTok"), "alleen als het gesprek erover gaat");
     }
 
     #[test]

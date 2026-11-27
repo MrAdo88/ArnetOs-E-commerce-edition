@@ -1846,6 +1846,43 @@ export interface TiktokState {
   account: TiktokAccount | null;
 }
 
+/** B350: cijfers van TikTok en Instagram (alleen lezen). `null` = onbekend (niet gegeven), nooit 0. */
+export interface SocialChannel<T> {
+  poging_op: string;
+  opgehaald_op: string | null;
+  fout: string | null;
+  cijfers: T | null;
+}
+
+export interface TiktokStats {
+  account: string;
+  volgers: number | null;
+  volgend: number | null;
+  likes: number | null;
+  aantal_videos: number | null;
+  profiel_fout: string | null;
+  videos: { id: string; titel: string; geplaatst_op: string | null; link: string | null; weergaven: number | null; likes: number | null; reacties: number | null; gedeeld: number | null }[];
+  videos_fout: string | null;
+}
+
+export interface InstagramStats {
+  account: string;
+  volgers: number | null;
+  volgend: number | null;
+  aantal_posts: number | null;
+  profiel_fout: string | null;
+  posts: { id: string; tekst: string; soort: string; geplaatst_op: string | null; link: string | null; likes: number | null; reacties: number | null }[];
+  posts_fout: string | null;
+}
+
+export interface SocialStats {
+  tiktok_gekoppeld: boolean;
+  instagram_gekoppeld: boolean;
+  stand: { tiktok: SocialChannel<TiktokStats> | null; instagram: SocialChannel<InstagramStats> | null };
+  /** Alleen in de demo-backend: voorbeeldcijfers, niet echt. */
+  demo?: boolean;
+}
+
 export interface PinterestBoard {
   id: string;
   name: string;

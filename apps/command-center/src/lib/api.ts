@@ -175,6 +175,7 @@ import type {
   Playbook,
   TiktokAccount,
   TiktokState,
+  SocialStats,
   AdAction,
   MeasureOverview,
   StopLossHit,
@@ -368,6 +369,10 @@ export interface Backend {
   growthTiktokConnect(): Promise<TiktokAccount>;
   growthTiktokDisconnect(): Promise<void>;
   growthProposeTiktok(assetId: number, caption: string, privacy: "private" | "public"): Promise<GrowthPublication>;
+  /** B350: bewaarde cijfers van TikTok en Instagram (alleen lezen). */
+  growthSocialStats(): Promise<SocialStats>;
+  /** B350: cijfers nu ophalen bij de gekoppelde kanalen (nooit iets plaatsen). */
+  growthSocialStatsFetch(): Promise<SocialStats>;
   growthPinterestState(): Promise<PinterestState>;
   growthPinterestConnect(): Promise<PinterestAccount>;
   growthPinterestDisconnect(): Promise<void>;
@@ -1150,6 +1155,8 @@ export const tauriBackend: Backend = {
   growthTiktokConnect: () => invoke("growth_tiktok_connect"),
   growthTiktokDisconnect: () => invoke("growth_tiktok_disconnect"),
   growthProposeTiktok: (assetId, caption, privacy) => invoke("growth_propose_tiktok", { assetId, caption, privacy }),
+  growthSocialStats: () => invoke("growth_social_stats"),
+  growthSocialStatsFetch: () => invoke("growth_social_stats_fetch"),
   growthPinterestState: () => invoke("growth_pinterest_state"),
   growthPinterestConnect: () => invoke("growth_pinterest_connect"),
   growthPinterestDisconnect: () => invoke("growth_pinterest_disconnect"),

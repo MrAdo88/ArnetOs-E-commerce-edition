@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useState } from "react";
+import { useCallback, useEffect, useState, type ReactNode } from "react";
 import { CalendarDays, Clapperboard, Compass, ExternalLink, FlaskConical, PlusCircle, Radar, RefreshCw, Search, ShieldCheck, Trash2, Upload } from "lucide-react";
 import { useApp } from "../App";
 import { Fold } from "../components/Fold";
@@ -23,6 +23,8 @@ import type {
   Lesson,
   PinterestBoard,
   Playbook,
+  SocialChannel,
+  SocialStats,
   YoutubePrivacy,
 } from "../lib/types";
 
@@ -1640,6 +1642,119 @@ function useCredentialRunner<T>(reload: () => Promise<T | void>) {
   return { busy, feedback, run };
 }
 
+// B350: cijfers van TikTok en Instagram lezen (alleen lezen). Onbekend is "onbekend", nooit 0.
+const num = (n: number | null) => (n === null ? "onbekend" : n.toLocaleString("nl-NL"));
+
+function ChannelStats<T>({ name, connected, channel, children }: { name: string; connected: boolean; channel: SocialChannel<T> | null; children: (c: T) => ReactNode }) {
+  if (!channel)
+    return (
+      <p className="muted">
+        <strong>{name}:</strong> {connected ? "gekoppeld, nog niet opgehaald (dus nog geen cijfers)" : "niet gekoppeld"}
+      </p>
+    );
+  return (
+    <div>
+      <p>
+        <strong>{name}</strong>
+        {channel.opgehaald_op ? ` · opgehaald op ${formatDateTime(channel.opgehaald_op)}` : " · nog nooit gelukt"}
+      </p>
+      {channel.fout && (
+        <p className="error-text">
+          Laatste poging ({formatDateTime(channel.poging_op)}) mislukt: {channel.fout}
+        </p>
+      )}
+      {channel.cijfers && children(channel.cijfers)}
+    </div>
+  );
+}
+
+function SocialStatsCard() {
+  const { backend } = useApp();
+  const state = usePolled(useCallback(() => backend.growthSocialStats(), [backend]), 60000);
+  const [fresh, setFresh] = useState<SocialStats | null>(null);
+  const { busy, feedback, run } = useCredentialRunner(state.reload);
+  const s = fresh ?? state.data;
+  const fetchNow = () =>
+    run(async () => {
+      const r = await backend.growthSocialStatsFetch();
+      setFresh(r);
+      const failed = [r.stand.tiktok?.fout ? "TikTok" : "", r.stand.instagram?.fout ? "Instagram" : ""].filter(Boolean);
+      return failed.length ? `Opgehaald, maar ${failed.join(" en ")} mislukte (zie hieronder)` : "Cijfers opgehaald (alleen gelezen, er is niets geplaatst of gewijzigd)";
+    });
+  return (
+    <section className="card" aria-label="Cijfers van TikTok en Instagram">
+      <div className="card-label">
+        <Radar size={14} aria-hidden /> Cijfers van TikTok en Instagram
+      </div>
+      <p className="muted">
+        ARNET leest alleen: volgers, likes en per video of post de weergaven, likes en reacties. Op verzoek met de knop, en één keer per dag als een kanaal gekoppeld is. Bereik en
+        vertoningen van Instagram leest ARNET niet.
+      </p>
+      {s?.demo && <p className="muted">Demo: dit zijn voorbeeldcijfers, niet je echte cijfers.</p>}
+      {s && (
+        <>
+          <ChannelStats name="TikTok" connected={s.tiktok_gekoppeld} channel={s.stand.tiktok}>
+            {(c) => (
+              <>
+                {c.profiel_fout ? (
+                  <p className="error-text">Volgers en likes niet gelezen: {c.profiel_fout}</p>
+                ) : (
+                  <p>
+                    @{c.account}: {num(c.volgers)} volgers · {num(c.likes)} likes · {num(c.aantal_videos)} video's
+                  </p>
+                )}
+                {c.videos_fout ? (
+                  <p className="error-text">Video's niet gelezen: {c.videos_fout}</p>
+                ) : (
+                  <ul aria-label="Laatste TikTok-video's">
+                    {c.videos.map((v) => (
+                      <li key={v.id}>
+                        {v.titel || "(zonder titel)"}: {num(v.weergaven)} weergaven, {num(v.likes)} likes, {num(v.reacties)} reacties, {num(v.gedeeld)} keer gedeeld
+                      </li>
+                    ))}
+                  </ul>
+                )}
+              </>
+            )}
+          </ChannelStats>
+          <ChannelStats name="Instagram" connected={s.instagram_gekoppeld} channel={s.stand.instagram}>
+            {(c) => (
+              <>
+                {c.profiel_fout ? (
+                  <p className="error-text">Volgers niet gelezen: {c.profiel_fout}</p>
+                ) : (
+                  <p>
+                    @{c.account}: {num(c.volgers)} volgers · {num(c.aantal_posts)} posts
+                  </p>
+                )}
+                {c.posts_fout ? (
+                  <p className="error-text">Posts niet gelezen: {c.posts_fout}</p>
+                ) : (
+                  <ul aria-label="Laatste Instagram-posts">
+                    {c.posts.map((p) => (
+                      <li key={p.id}>
+                        {p.tekst || "(zonder tekst)"}: {num(p.likes)} likes, {num(p.reacties)} reacties
+                      </li>
+                    ))}
+                  </ul>
+                )}
+              </>
+            )}
+          </ChannelStats>
+        </>
+      )}
+      <button className="btn ghost" disabled={busy} onClick={fetchNow}>
+        <RefreshCw size={14} aria-hidden /> {busy ? "Bezig met ophalen…" : "Cijfers ophalen"}
+      </button>
+      {feedback && (
+        <p className={feedback.ok ? "ok-text" : "error-text"} role="status">
+          {feedback.text}
+        </p>
+      )}
+    </section>
+  );
+}
+
 function TiktokCard() {
   const { backend, settings, reloadSettings } = useApp();
   const state = usePolled(useCallback(() => backend.growthTiktokState(), [backend]), 30000);
@@ -1665,7 +1780,8 @@ function TiktokCard() {
         <>
           <p>
             Gekoppeld met <strong>{s.account.display_name}</strong> sinds {formatDateTime(s.account.connected_at)}. ARNET plaatst alleen na jouw goedkeuring. Zolang je
-            TikTok-app niet door TikTok is gecontroleerd (audit), wordt alles privé geplaatst en alleen op een privé-account.
+            TikTok-app niet door TikTok is gecontroleerd (audit), wordt alles privé geplaatst en alleen op een privé-account. Koppelde je vóór 27-11-2026? Ontkoppel en koppel
+            opnieuw, zodat ARNET ook de cijfers mag lezen (rechten user.info.stats en video.list).
           </p>
           <button className="btn ghost" disabled={busy} onClick={() => run(async () => (await backend.growthTiktokDisconnect(), "TikTok ontkoppeld en toegang ingetrokken"))}>
             Ontkoppelen
@@ -1674,7 +1790,10 @@ function TiktokCard() {
       ) : (
         <>
           <ol className="muted">
-            <li>Maak gratis een app op developers.tiktok.com met de producten "Login Kit" (Desktop) en "Content Posting API" (Direct Post aan).</li>
+            <li>
+              Maak gratis een app op developers.tiktok.com met de producten "Login Kit" (Desktop) en "Content Posting API" (Direct Post aan). Voor de cijfers ook "Display API", met
+              de rechten user.info.stats en video.list aan.
+            </li>
             <li>
               Zet bij Login Kit als terugkeeradres: <code>http://127.0.0.1:*/callback/</code>
             </li>
@@ -1888,6 +2007,7 @@ export function Growth() {
 
       <TrendCard />
       <CalendarCard />
+      <SocialStatsCard />
       <Fold title="Advertenties: pauzeren en stop-loss (Meta)" hint="ARNET kan alleen pauzeren, nooit een budget verhogen">
         <AdsCard />
       </Fold>

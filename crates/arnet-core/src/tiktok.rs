@@ -3,7 +3,8 @@
 //!
 //! - Inloggen met Login Kit for Desktop: browser naar TikTok, terug naar 127.0.0.1 op deze pc, met
 //!   PKCE (S256). Let op: TikTok wil de challenge **hex**-gecodeerd (niet base64url zoals Google).
-//! - Rechten: `user.info.basic` (naam van het account) en `video.publish` (plaatsen).
+//! - Rechten: `user.info.basic` (naam van het account), `video.publish` (plaatsen) en, voor de cijfers
+//!   (B350, alleen lezen), `user.info.stats` en `video.list`.
 //! - Zolang de TikTok-app van de gebruiker niet door TikTok is gecontroleerd ("audit"), zijn alle
 //!   plaatsingen **privé** (alleen zichtbaar voor de maker) en kan alleen naar een privé-account
 //!   geplaatst worden. Dat zeggen we eerlijk.
@@ -19,7 +20,8 @@ use std::time::Duration;
 
 pub const AUTH_URL: &str = "https://www.tiktok.com/v2/auth/authorize/";
 pub const API_BASE: &str = "https://open.tiktokapis.com";
-pub const SCOPES: &str = "user.info.basic,video.publish";
+/// B350: ook `user.info.stats` (volgers, likes) en `video.list` (cijfers per video), alleen lezen.
+pub const SCOPES: &str = "user.info.basic,user.info.stats,video.list,video.publish";
 /// Pad van het terugkeeradres; registreer in TikTok: http://127.0.0.1:*/callback/
 pub const CALLBACK_PATH: &str = "/callback/";
 pub const MAX_BYTES: u64 = 512 * 1024 * 1024;
@@ -34,7 +36,7 @@ fn agent(timeout_secs: u64) -> crate::http::Http {
 }
 
 /// Foutmelding uit een TikTok-antwoord: `{"error": {"code": "...", "message": "..."}}`.
-fn api_error(code: &str, message: &str) -> String {
+pub(crate) fn api_error(code: &str, message: &str) -> String {
     match code {
         "access_token_invalid" | "invalid_grant" => "De TikTok-toegang is verlopen of ingetrokken — koppel TikTok opnieuw".into(),
         "scope_not_authorized" => "TikTok gaf geen toestemming om te plaatsen (video.publish); koppel opnieuw en sta plaatsen toe".into(),
@@ -292,7 +294,7 @@ mod tests {
         let (v, c) = pkce();
         assert_eq!((v.len(), c.len()), (64, 64));
         let url = auth_url("key1", "http://127.0.0.1:5000/callback/", &c, "st");
-        assert!(url.starts_with("https://www.tiktok.com/v2/auth/authorize/?client_key=key1&scope=user.info.basic%2Cvideo.publish"));
+        assert!(url.starts_with("https://www.tiktok.com/v2/auth/authorize/?client_key=key1&scope=user.info.basic%2Cuser.info.stats%2Cvideo.list%2Cvideo.publish"));
         assert!(url.contains("redirect_uri=http%3A%2F%2F127.0.0.1%3A5000%2Fcallback%2F") && url.contains("code_challenge_method=S256"));
     }
 

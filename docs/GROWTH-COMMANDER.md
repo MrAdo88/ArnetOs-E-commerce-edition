@@ -362,6 +362,25 @@ Veiligheid van de autopilot:
 - **Niet echt getest:** GA4 met echte experimentlinks en de autopilot met een echte YouTube-upload.
   Dat wacht op het Google Cloud-project van de founder.
 
+## 12b. Cijfers van TikTok en Instagram lezen (B350) — `sociale_cijfers.rs`
+
+- **Alleen lezen.** ARNET plaatst of wijzigt hiermee niets.
+- **TikTok:** volgers, likes en aantal video's (`GET /v2/user/info/`, recht `user.info.stats`) en de laatste 10
+  video's met weergaven, likes, reacties en keren gedeeld (`POST /v2/video/list/`, recht `video.list`).
+- **Instagram:** volgers en aantal posts van het bedrijfs- of creatoraccount (`/{ig-id}?fields=…`) en de laatste 10
+  posts met likes, reacties, moment en link (`/{ig-id}/media`). Zelfde paginasleutel en Graph-adres als bij het
+  plaatsen (`meta_posts.rs`); rechten `instagram_basic` en `pages_read_engagement`. **Bereik en vertoningen
+  (insights) leest ARNET niet**: daarvoor is het extra recht `instagram_manage_insights` nodig.
+- **Wanneer:** op verzoek (Groei → "Cijfers ophalen") en één keer per dag in de agent-runtime, per gekoppeld kanaal.
+- **Bewaard** in `sociale-cijfers.json` in de gegevensmap (geen databasewijziging): per kanaal het moment van de
+  laatste poging, van de laatste geslaagde poging en de fout. Bij een fout blijft de vorige stand staan.
+- **Eerlijk:** een getal dat TikTok of Instagram niet geeft (bijv. verborgen likes) is "onbekend", nooit 0. Ontbreekt
+  een recht, dan zegt ARNET welk recht en dat je opnieuw moet koppelen. Elke ophaalronde staat in het actielogboek.
+- **ARIA** krijgt de bewaarde stand mee als het gesprek over TikTok, Instagram, volgers, views of likes gaat, met de
+  ophaaldatum, en "nog niet opgehaald" als er niets is.
+- **Getest:** tegen de nagebootste server (`youtube::tests::server`), ook fouten en ontbrekende rechten. **Niet getest**
+  tegen het echte TikTok of Instagram.
+
 ## 13. Fase 10.5: TikTok, Pinterest, groeigeheugen en playbooks
 
 ### TikTok — `tiktok.rs`, `growth_channels.rs`
@@ -369,7 +388,9 @@ Veiligheid van de autopilot:
 - **Koppelen:**
   - officiële Login Kit for Desktop: de browser opent bij TikTok en keert terug naar `http://127.0.0.1:<poort>/callback/`;
   - met PKCE; TikTok wil de controlewaarde **hex**-gecodeerd, anders dan Google;
-  - rechten: `user.info.basic` en `video.publish`;
+  - rechten: `user.info.basic` en `video.publish`; sinds B350 ook `user.info.stats` (volgers, likes) en
+    `video.list` (cijfers per video), alleen lezen. Die moeten aan staan in de eigen app op developers.tiktok.com
+    (`video.list` hoort bij het product Display API), en wie eerder koppelde, moet ontkoppelen en opnieuw koppelen;
   - het client secret en de vernieuwingssleutel staan in de keyring;
   - TikTok kan bij het vernieuwen een nieuwe sleutel geven; die wordt meteen bewaard.
 - **Plaatsen:**

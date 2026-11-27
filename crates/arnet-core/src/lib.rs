@@ -116,6 +116,7 @@ pub mod hulpagent;
 pub mod http;
 pub mod pinterest;
 pub mod tiktok;
+pub mod sociale_cijfers;
 pub mod grootboek;
 pub mod inkoop;
 pub mod klantenservice;

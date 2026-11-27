@@ -210,6 +210,8 @@ pub struct Report {
     pub obs: Option<Result<(), String>>,
     /// Advertentiecijfers gelezen in deze ronde: Some(Ok(aantal adviezen)) of Some(Err).
     pub marketing: Option<Result<usize, String>>,
+    /// B350: cijfers van TikTok/Instagram in deze ronde gelezen (één keer per dag, alleen als gekoppeld).
+    pub social_stats: bool,
     /// Aantal meldingen dat de Executive Assistant verstuurd heeft.
     pub notified: usize,
     /// Growth Commander: geplande analyse gedaan in deze ronde (stand Geassisteerd of Autopilot).
@@ -423,6 +425,17 @@ fn run(conn: &Connection, paths: &Paths, opts: &Options, report: &mut Report) ->
             let _ = conn.execute("INSERT INTO ga_sync (id, last_error) VALUES (1, ?1) ON CONFLICT(id) DO UPDATE SET last_error = ?1", [&e]);
         }
     }
+
+    // 2d2b. B350: cijfers van TikTok en Instagram lezen (alleen lezen), één keer per dag per gekoppeld kanaal.
+    // Een fout per kanaal staat in het bestand met de stand; alleen een schrijffout komt in het logboek.
+    guard(paths)?;
+    report.social_stats = match crate::sociale_cijfers::dagelijks(conn, paths, &settings, &opts.endpoints) {
+        Ok(done) => done,
+        Err(e) => {
+            append_log(paths, crate::growth::AGENT_ID, "Cijfers van sociale media bewaren mislukt", &e)?;
+            false
+        }
+    };
 
     // 2d3. Growth Commander: dagelijkse analyse en experimenten beoordelen (Geassisteerd en Autopilot),
     // en de autopilot (geplande video's privé naar YouTube, binnen de daglimiet; nooit iets dat geld kost).
