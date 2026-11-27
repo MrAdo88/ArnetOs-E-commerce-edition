@@ -3,7 +3,7 @@
 **Stand (27-11-2026): Dunky v0.1 tot v0.8 zijn getraind (op de processor) en in Ollama gemeten. Niet uitgebracht. Sinds B326 meten we
 elke versie drie keer, met opwarmen. Zo gemeten halen v0.3, v0.5 en v0.7 de uitbrengregel op beide sets (alleen v0.5 ook zonder
 opwarmen); v0.8 is slechter dan v0.7 (B333). De score beoordeelt geen taal: eerst het taaloordeel (`docs/metingen/taaloordeel-ronde1.md`).
-Uitbrengen vraagt apart akkoord.** Uitkomst en
+Uitbrengen vraagt apart akkoord.** In de app voeg je Dunky toe bij AI kiezen → Ollama → "Dunky (proefversie)" met het bestand `dunky-v0.7-q8_0.gguf` (B341). Uitkomst en
 uitleg: `docs/ARNET_MODELS_PROGRESS.md` (fase 6) en `docs/metingen/e-commerce-v4-dunky-v0.1-20261125.md`. De adapters
 van v0.1, v0.5 en v0.7 staan in `modellen/` (v0.5 en v0.7 sinds B334); het trainingsverslag met controlegetallen in `trainingsverslag-v0.1.json`. De GPU-stand van
 het script (QLoRA) is **nog nooit op een GPU gedraaid**.
