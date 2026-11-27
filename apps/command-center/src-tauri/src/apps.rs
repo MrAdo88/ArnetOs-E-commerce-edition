@@ -325,6 +325,19 @@ pub async fn event_config_set(enabled: bool, max_per_day: i64) -> Result<arnet_c
     blocking(move || arnet_core::gebeurtenissen::set_config(&db::open(&p)?, &p, enabled, max_per_day)).await
 }
 
+/// B348: factuur betaald, offerte geaccepteerd, nieuwe klant.
+#[tauri::command]
+pub async fn event_kinds() -> Result<Vec<arnet_core::gebeurtenissen::KindConfig>, String> {
+    let p = paths()?;
+    blocking(move || arnet_core::gebeurtenissen::kind_configs(&db::open(&p)?)).await
+}
+
+#[tauri::command]
+pub async fn event_kind_set(kind: String, enabled: bool, max_per_day: i64) -> Result<arnet_core::gebeurtenissen::KindConfig, String> {
+    let p = paths()?;
+    blocking(move || arnet_core::gebeurtenissen::set_kind_config(&db::open(&p)?, &p, &kind, enabled, max_per_day)).await
+}
+
 #[tauri::command]
 pub async fn event_runs() -> Result<Vec<arnet_core::gebeurtenissen::EventRun>, String> {
     let p = paths()?;
@@ -426,6 +439,19 @@ pub async fn stock_sync_get() -> Result<arnet_core::voorraadsync::Config, String
 pub async fn stock_sync_set(enabled: bool, master: String) -> Result<arnet_core::voorraadsync::Config, String> {
     let p = paths()?;
     blocking(move || arnet_core::voorraadsync::set_config(&db::open(&p)?, &p, enabled, &master)).await
+}
+
+/// B349: verkopen in andere winkels ook van de leidende voorraad afhalen (optie, standaard uit).
+#[tauri::command]
+pub async fn stock_deduct_get() -> Result<arnet_core::voorraadsync::Aftrek, String> {
+    let p = paths()?;
+    blocking(move || arnet_core::voorraadsync::aftrek_config(&db::open(&p)?)).await
+}
+
+#[tauri::command]
+pub async fn stock_deduct_set(enabled: bool) -> Result<arnet_core::voorraadsync::Aftrek, String> {
+    let p = paths()?;
+    blocking(move || arnet_core::voorraadsync::set_aftrek(&db::open(&p)?, &p, enabled)).await
 }
 
 #[tauri::command]

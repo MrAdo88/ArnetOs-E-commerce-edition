@@ -6,7 +6,7 @@ import { usePolled } from "../lib/hooks";
 import { TASK_STATUS } from "../lib/labels";
 import type { AnalysisPreview } from "../lib/types";
 import { BrainAdviceReport } from "../components/BrainAdviceReport";
-import { Automations } from "./Automations";
+import { Automations, BusinessEvents } from "./Automations";
 
 export function Tasks() {
   const { backend, settings } = useApp();
@@ -40,6 +40,7 @@ export function Tasks() {
         met het label "Demo" zijn voorbeelden: er is niets echt gebeurd.
       </p>
       <Automations />
+      <BusinessEvents />
       {error && <div className="error-banner">{error}</div>}
       {adviceError && <div role="alert" className="error-banner">{adviceError}</div>}
       {data && data.length === 0 && (

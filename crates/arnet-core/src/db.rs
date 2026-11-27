@@ -1879,8 +1879,33 @@ CREATE TABLE IF NOT EXISTS event_runs (
 CREATE INDEX IF NOT EXISTS event_runs_subject ON event_runs (kind, subject, started_at);
 ";
 
+/// V81 (B349): voorraad in twee richtingen. Optie (standaard uit) om verkopen in andere winkels ook van de
+/// leidende voorraad af te halen, en per verkoopregel (kanaal + regel-ID) dat die al is meegeteld (één keer).
+/// `action_id`: de klaargezette wijziging; 0 = werd klaargezet (onderbroken = niet afgehaald); NULL = niets af te halen.
+pub const SCHEMA_V81: &str = "
+CREATE TABLE IF NOT EXISTS voorraad_aftrek (
+    id         INTEGER PRIMARY KEY CHECK (id = 1),
+    enabled    INTEGER NOT NULL DEFAULT 0,
+    since      TEXT,
+    last_run   TEXT,
+    last_note  TEXT,
+    updated_at TEXT NOT NULL
+);
+CREATE TABLE IF NOT EXISTS voorraad_aftrek_regels (
+    channel    TEXT NOT NULL,
+    line_id    TEXT NOT NULL,
+    sku        TEXT NOT NULL,
+    quantity   INTEGER NOT NULL,
+    master     TEXT NOT NULL,
+    action_id  INTEGER,
+    counted_at TEXT NOT NULL,
+    PRIMARY KEY (channel, line_id)
+);
+CREATE INDEX IF NOT EXISTS voorraad_aftrek_regels_action ON voorraad_aftrek_regels (action_id);
+";
+
 /// Nieuwste databaseversie.
-pub const LATEST: i64 = 80;
+pub const LATEST: i64 = 81;
 
 const SCHEMA_V46: &str = "
 CREATE TABLE IF NOT EXISTS todos (
@@ -2273,6 +2298,9 @@ fn migrate_locked(conn: &Connection) -> Result<(), String> {
     if version < 80 {
         conn.execute_batch(&format!("{SCHEMA_V80} PRAGMA user_version = 80;")).map_err(err)?;
     }
+    if version < 81 {
+        conn.execute_batch(&format!("{SCHEMA_V81} PRAGMA user_version = 81;")).map_err(err)?;
+    }
     Ok(())
 }
 
@@ -2493,9 +2521,12 @@ mod tests {
         assert_eq!(oauth, 3, "V53: tabellen voor de online AI-koppeling");
         // V57–V60 (B204–B212): winkelacties, bol.com, WooCommerce en voorraad gelijk houden.
         let shops: i64 = conn
-            .query_row("SELECT COUNT(*) FROM sqlite_master WHERE name IN ('shopify_variants', 'routine_rules', 'business_ops', 'bol_offers', 'woo_items', 'voorraad_sync', 'kanaal_pogingen', 'channel_sales', 'amazon_items', 'shop_caps', 'event_triggers', 'event_runs')", [], |r| r.get(0))
+            .query_row("SELECT COUNT(*) FROM sqlite_master WHERE name IN ('shopify_variants', 'routine_rules', 'business_ops', 'bol_offers', 'woo_items', 'voorraad_sync', 'kanaal_pogingen', 'channel_sales', 'amazon_items', 'shop_caps', 'event_triggers', 'event_runs', 'voorraad_aftrek', 'voorraad_aftrek_regels')", [], |r| r.get(0))
             .unwrap();
-        assert_eq!(shops, 12, "V57–V80: tabellen voor winkelacties, voorraad, verkopen, Amazon, rechten en gebeurtenissen");
+        assert_eq!(shops, 14, "V57–V81: tabellen voor winkelacties, voorraad (ook aftrek, B349), verkopen, Amazon, rechten en gebeurtenissen");
+        // V81 (B349): verkopen elders van de leidende voorraad afhalen staat na de upgrade uit; niets meegeteld.
+        let aftrek: i64 = conn.query_row("SELECT (SELECT COUNT(*) FROM voorraad_aftrek WHERE enabled = 1) + (SELECT COUNT(*) FROM voorraad_aftrek_regels)", [], |r| r.get(0)).unwrap();
+        assert_eq!(aftrek, 0, "V81: optie standaard uit");
         // V61 (B208): het modelregister bestaat en is leeg na de upgrade.
         let providers: i64 = conn.query_row("SELECT COUNT(*) FROM ai_provider_status", [], |r| r.get(0)).unwrap();
         assert_eq!(providers, 0, "V61: modelregister");

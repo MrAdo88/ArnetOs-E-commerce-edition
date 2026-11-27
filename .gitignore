@@ -55,3 +55,4 @@ third_party/whisper/build-*/
 third_party/whisper/out/
 apps/command-center/src-tauri/whisper-bundle/
 __pycache__/
+.claude/worktrees/

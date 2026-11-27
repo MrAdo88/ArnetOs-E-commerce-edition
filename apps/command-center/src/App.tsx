@@ -51,7 +51,7 @@ import { Launcher } from "./pages/Launcher";
 import { Projects } from "./pages/Projects";
 import { Workspace } from "./pages/Workspace";
 import { Sessions } from "./pages/Sessions";
-import { Automations } from "./pages/Automations";
+import { Automations, BusinessEvents } from "./pages/Automations";
 import { Files } from "./pages/Files";
 import { Downloads } from "./pages/Downloads";
 import { Koppeling } from "./pages/Koppeling";
@@ -507,7 +507,7 @@ export function App({ backend = defaultBackend }: { backend?: Backend }) {
             {page === "team" && <MyTeam />}
             {page === "workspace" && <Workspace />}
             {page === "sessies" && <Sessions />}
-            {page === "automations" && <Automations />}
+            {page === "automations" && <><Automations /><BusinessEvents /></>}
             {page === "files" && <Files />}
             {page === "downloads" && <Downloads />}
             {page === "koppeling" && <Koppeling />}

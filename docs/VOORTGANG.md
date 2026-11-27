@@ -18,6 +18,49 @@ Legenda: ✅ klaar · 🔄 bezig · ⏳ nog niet gestart · ⛔ geblokkeerd
 
 
 
+## Voorraad in twee richtingen (B349) (27-11)
+
+⏳ Op de werktak `claude/voorraad-twee-richtingen-b349` (nog geen PR). Nieuwe schakelaar bij Webshop → Voorraad gelijk
+houden: "Verkopen in andere winkels ook van de leidende voorraad afhalen" (standaard uit). Aan: een nieuwe verkoop op
+bol.com of WooCommerce gaat (na jouw goedkeuring of als routine binnen je grenzen) ook van de voorraad in de leidende
+winkel af, per verkoopregel één keer. Databaseversie 81. Getest: kerntests, Vitest-test voor de schakelaar en
+`arnet-agentd --once` op een testdatabase (WooCommerce-verkoop van 2 → bol.com-voorraad 5 → 3 klaargezet, tweede ronde
+niets dubbel). Aparte review verwerkt: gelijk houden draait een verkoop elders niet meer terug, klaarzetten is
+"eerst meetellen, bij fout terugdraaien", negatieve voorraad gaat nooit omhoog. Niet getest tegen echte winkels. Nog niet: verkopen in Shopify en Amazon meetellen; geannuleerde
+bestellingen terugzetten.
+
+## Cijfers van TikTok en Instagram (B350) (27-11)
+
+⏳ Op de werktak `claude/sociale-cijfers-b350`. Bij Groei staat een kaart "Cijfers van TikTok en Instagram" met de knop
+"Cijfers ophalen": volgers, likes en per video of post de weergaven, likes en reacties (alleen lezen). De runtime haalt
+ze ook één keer per dag op als een kanaal gekoppeld is; ARIA kent de stand met datum. Getest tegen een nagebootste
+server, **niet** tegen het echte TikTok of Instagram. **Voor de founder:** in je TikTok-app (developers.tiktok.com) de
+rechten `user.info.stats` en `video.list` aanzetten (product Display API) en daarna bij Groei → TikTok op "Koppel
+opnieuw met cijfers" klikken (de gewone koppeling vraagt die rechten niet, zodat plaatsen blijft werken); voor
+Instagram zijn de bestaande rechten genoeg.
+
+## Vanzelf na een gebeurtenis: factuur, offerte, nieuwe klant (B348) (27-11)
+
+⏳ Op de werktak. Bij Automatiseringen staat een nieuwe kaart "Vanzelf na een gebeurtenis". Zet je "Factuur betaald",
+"Offerte geaccepteerd" of "Nieuwe klant in Relaties" aan, dan zet ARNET daarbij zelf een opdracht klaar voor een
+specialist (een bedank-, bevestigings- of welkomstmail als concept). Versturen gaat altijd via Goedkeuringen. Getest:
+kerntest met echte facturen, offertes en relaties in een testdatabase, en een schermtest; niet in het echte venster.
+
+## ARIA stelt zelf herinneringen voor (B347) (27-11)
+
+⏳ Op de werktak. Zegt de gebruiker iets blijvends ("ik verstuur alleen op dinsdag en donderdag"), dan stelt ARIA voor
+om dat te onthouden. Het voorstel wordt pas gebruikt na goedkeuring (Agents → Instellingen → Geheugen); verzonnen,
+dubbele of geheime voorstellen bewaart ARNET niet. Getest: kerntests en een gesprek met het echte GPT-4.1 via de kern.
+Volgende stappen (akkoord gegeven): meer gebeurtenissen, voorraad in twee richtingen, TikTok/Instagram-cijfers.
+
+## ARIA kent haar eigen brein, en "onthoud dat …" (B345) (27-11)
+
+⏳ Op de werktak. ARIA is gevraagd hoe zij, ARNET Brain en haar autonomie beter kunnen (verslag:
+`docs/ARIA-FEEDBACK-GESPREK.md`). Ze kende haar eigen onderdelen niet en zei daardoor dingen die niet kloppen. Nu
+krijgt ze de echte stand van haar geheugen, gebeurtenissen, model, routinewerk en urenregistratie mee, kan de
+gebruiker zeggen "onthoud dat …", en krijgt een gewone vraag met "welke" geen nepmelding over automatiseringen
+meer. Getest: kerntests en schermtest, plus een gesprek met het echte GPT-4.1 via de kern (niet in het venster zelf).
+
 ## Vanzelf bij lage voorraad (B331) (26-11)
 
 ✅ Webshop → Vanzelf bij lage voorraad: als jij dit aanzet, start ARNET na nieuwe Shopify-gegevens zelf de werkstroom
@@ -27,6 +70,10 @@ nieuwe voorraad. Een andere winkelwijziging wacht op jouw goedkeuring (of gaat a
 alleen zolang ARNET of de achtergronddienst draait. Getest met tests en in de demo (de demo start zelf
 niets); nog niet met een echt taalmodel of je echte winkel.
 
+## Eenvoud ronde 2, deel A: grotere letters in de pagina's (B342) (27-11)
+
+- Kleine letters in alle pagina's groter; piepkleine tekst van 1.753 naar 196 stukjes (gemeten op 40 pagina's).
+- Volgende: deel B (gewone woorden in de pagina's) en C (overlappende schermen samenvoegen), elk eerst met schermafbeeldingen.
 ## Eenvoud ronde 2, deel B: gewone woorden in de geldschermen (B343) (27-11)
 
 - Kwartalen als "okt–dec 2026", een "?"-knop met uitleg bij vaktermen (verlegde btw, CAMT.053), en gewone woorden in Facturen, Bank,
@@ -343,6 +390,10 @@ qwen2.5:7b (anders gestelde vraag: 66). Rapport met logboek per vraag: `reports/
   ze na het taaloordeel nog kunnen worden uitgebracht (apart akkoord).
 - Taaloordeel ronde 1 (B336): blind door een aparte Claude-agent (op verzoek van de founder). v0.7 schrijft het best
   (6 van 10, cijfer 4,0 tegen 2,8 basis), maar geen tekst kan zo online. v0.7 is de kandidaat; uitbrengen apart akkoord.
+- Dunky in de app (B346): bij AI kiezen → Ollama het blok "Dunky (proefversie)". Je kiest het Dunky-bestand; ARNET
+  controleert het en zet het in Ollama, en op verzoek in de rol Klein. Getest met een echte Ollama (zelfde cijfers als
+  de meting); de knop zelf nog niet in de echte desktopapp. Het bestand staat bij de proefrelease `dunky-v0.7`
+  (zelfde controlegetal als gemeten); de app noemt het downloadadres.
 
 ## Universal Agent Workspace: sessies (B263) (23-11)
 
@@ -922,6 +973,7 @@ Inventaris en plan: [`P2-AUDIT-20261105.md`](P2-AUDIT-20261105.md).
 
 - [x] Nieuw Supabase-project `arnet-os` aangemaakt in Paris (B14)
 - [ ] ISO testen in VirtualBox (Fase 1–3), vooral een **volledige installatie**
+- [ ] TikTok-cijfers (B350): in je TikTok-app de rechten `user.info.stats` en `video.list` (Display API) aanzetten, daarna bij Groei → TikTok op "Koppel opnieuw met cijfers" klikken
 - [x] Shopify: Dev Dashboard-app + dev-store `arnet-test` gemaakt en gekoppeld
 - [ ] Shopify: een paar testproducten (één met voorraad ≤ 5) en een testbestelling toevoegen
 - [x] Shopify Client-secret vernieuwd (29-10)
