@@ -18,6 +18,13 @@ Legenda: ✅ klaar · 🔄 bezig · ⏳ nog niet gestart · ⛔ geblokkeerd
 
 
 
+## ARIA stelt zelf herinneringen voor (B347) (27-11)
+
+⏳ Op de werktak. Zegt de gebruiker iets blijvends ("ik verstuur alleen op dinsdag en donderdag"), dan stelt ARIA voor
+om dat te onthouden. Het voorstel wordt pas gebruikt na goedkeuring (Agents → Instellingen → Geheugen); verzonnen,
+dubbele of geheime voorstellen bewaart ARNET niet. Getest: kerntests en een gesprek met het echte GPT-4.1 via de kern.
+Volgende stappen (akkoord gegeven): meer gebeurtenissen, voorraad in twee richtingen, TikTok/Instagram-cijfers.
+
 ## ARIA kent haar eigen brein, en "onthoud dat …" (B345) (27-11)
 
 ⏳ Op de werktak. ARIA is gevraagd hoe zij, ARNET Brain en haar autonomie beter kunnen (verslag:

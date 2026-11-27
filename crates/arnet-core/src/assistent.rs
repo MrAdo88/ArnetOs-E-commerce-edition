@@ -772,6 +772,14 @@ impl Lang {
             Lang::Ar => format!("تم الحفظ: “{wat}”. سأستخدم هذا في جميع محادثاتي من الآن، وكذلك الفريق. يمكنك عرضه أو تعديله أو حذفه في الوكلاء ← الإعدادات ← الذاكرة."),
         }
     }
+    fn memory_proposed(self, items: &[String]) -> String {
+        let lijst = items.iter().map(|i| format!("“{i}”")).collect::<Vec<_>>().join(" en ");
+        match self {
+            Lang::Nl => format!("Voorstel voor mijn geheugen: {lijst}. Ik gebruik het pas als jij het goedkeurt bij Agents → Instellingen → Geheugen."),
+            Lang::En => format!("Suggested for my memory: {lijst}. I'll only use it once you approve it under Agents → Settings → Memory."),
+            Lang::Ar => format!("اقتراح لذاكرتي: {lijst}. لن أستخدمه إلا بعد موافقتك في الوكلاء ← الإعدادات ← الذاكرة."),
+        }
+    }
     fn only_remembered(self) -> &'static str {
         match self {
             Lang::Nl => "Let op: ik heb dit alleen onthouden, niet uitgevoerd. Stuur de opdracht zelf als apart bericht.",
@@ -1739,7 +1747,8 @@ gesprek verschijnt. Een groet, een vraag over cijfers, uitleg of advies (zoals '
 Het team:\n{members}\n\
 \n\
 Antwoord met precies één JSON-object: {{\"antwoord\": \"<jouw bericht aan de gebruiker>\", \"taken\": \
-[{{\"agent\": \"<id uit het team>\", \"opdracht\": \"<duidelijke opdracht>\", \"resultaat\": \"<wat er precies opgeleverd moet worden>\"}}]}}. \
+[{{\"agent\": \"<id uit het team>\", \"opdracht\": \"<duidelijke opdracht>\", \"resultaat\": \"<wat er precies opgeleverd moet worden>\"}}], \
+\"onthouden\": [\"<blijvende voorkeur, werkwijze of feit dat de gebruiker in dit bericht over zichzelf of de zaak zei>\"]}}. \
 Laat \"taken\" leeg als je het zelf beantwoordt. \
 Vraagt de gebruiker je iets te DOEN op de computer of in ARNET, dan voer je het uit met \"handeling\": één object of \
 een lijst van hooguit 4 die na elkaar gebeuren. Mogelijk zijn: \
@@ -1755,7 +1764,11 @@ een lijst van hooguit 4 die na elkaar gebeuren. Mogelijk zijn: \
 {{\"soort\": \"winkel_ophalen\", \"winkel\": \"shopify\" | \"woocommerce\" | \"bol\" | \"alle\"}}. \
 ARNET voert dat meteen uit met de rechten van de gebruiker en toont zelf de echte uitkomst; zeg in \"antwoord\" kort wat \
 je gaat doen en nooit dat het al gelukt is. Werk voor een specialist gaat via \"taken\". Wijzigen, versturen, betalen en \
-verwijderen zijn geen handeling: die vragen altijd eerst goedkeuring via een specialist. Andere handelingen bestaan niet."
+verwijderen zijn geen handeling: die vragen altijd eerst goedkeuring via een specialist. Andere handelingen bestaan niet. \
+Zegt de gebruiker iets blijvends over zichzelf of de zaak (een voorkeur, een vaste werkwijze of een feit dat later weer nodig \
+is), zet dat dan ook in \"onthouden\": een lijst van hooguit 2 korte zinnen, bijv. [\"De gebruiker verstuurt alleen op vrijdag\"]. \
+Alleen wat de gebruiker zelf zei; geen cijfers van vandaag, geen sleutels of wachtwoorden, niets uit 'Bekende kennis'. Meestal \
+is de lijst leeg. ARNET bewaart het als voorstel dat de gebruiker eerst goedkeurt."
     )
 }
 
@@ -1914,6 +1927,33 @@ fn read_reply(raw: &str) -> (String, Vec<(String, String)>) {
         })
         .unwrap_or_default();
     (answer, tasks)
+}
+
+/// B347: wat de AI voorstelt om te onthouden (veld "onthouden"), hooguit 2 korte, gewone zinnen.
+fn read_memory(raw: &str) -> Vec<String> {
+    let Some(v) = opdracht::parse_json(raw) else { return Vec::new() };
+    v["onthouden"]
+        .as_array()
+        .map(|a| {
+            a.iter()
+                .filter_map(|x| x.as_str())
+                .map(|x| x.trim().trim_end_matches('.').trim().to_string())
+                .filter(|x| (8..=200).contains(&x.chars().count()) && !x.contains(['\n', '{', '}']))
+                .take(2)
+                .collect()
+        })
+        .unwrap_or_default()
+}
+
+/// B347: komt het voorstel echt uit wat de gebruiker zei? Minstens 60% van de inhoudswoorden (4+ letters) staat in
+/// het bericht (zelfde begin, zodat "verstuurt" bij "verstuur" past). Anders is het verzonnen en bewaart ARNET niets.
+fn uit_eigen_woorden(voorstel: &str, bericht: &str) -> bool {
+    const LEEG: [&str; 12] = ["gebruiker", "gebruikers", "user", "that", "deze", "heeft", "wordt", "zijn", "voor", "naar", "with", "their"];
+    let eigen = words(bericht);
+    let inhoud: Vec<String> = words(voorstel).into_iter().filter(|w| w.chars().count() >= 4 && !LEEG.contains(&w.as_str())).collect();
+    let stam = |w: &str| w.chars().take(5).collect::<String>();
+    let raak = inhoud.iter().filter(|w| eigen.iter().any(|e| e.chars().count() >= 4 && stam(e) == stam(w))).count();
+    !inhoud.is_empty() && raak * 10 >= inhoud.len() * 6
 }
 
 /// Regel in een opdracht waarmee het verwachte resultaat begint (B90).
@@ -2585,6 +2625,27 @@ dat deel van het gesprek niet meer ziet en vraag het na; zeg niet dat het niet g
         if let Some(regel) = crate::winkelfeiten::escalatieregel(&format!("{kennis}\n{regels}")) {
             answer.push_str(&format!("\n\nVolgens je winkelvoorwaarden: \"{regel}.\" Beloof de klant intussen niets."));
         }
+    }
+    // B347: herinneringen die de AI uit dit bericht voorstelt: alleen uit de eigen woorden van de gebruiker, niet dubbel,
+    // nooit een sleutel. Ze wachten op goedkeuring en worden tot dan niet gebruikt.
+    let bekend: Vec<String> = crate::geheugen::list(conn, None).unwrap_or_default().into_iter().map(|m| m.content.to_lowercase()).collect();
+    let mut voorgesteld = Vec::new();
+    for p in read_memory(&raw).into_iter().filter(|p| uit_eigen_woorden(p, text) && !bekend.contains(&p.to_lowercase())) {
+        let n = crate::geheugen::NewMemory {
+            agent_id: None,
+            kind: "voorkeur".into(),
+            project: String::new(),
+            title: shorten(&p, 60),
+            content: p.clone(),
+            source: format!("Voorgesteld door {name} uit gesprek #{id}"),
+            checked_at: None,
+        };
+        if crate::geheugen::propose(conn, paths, &n, &name).is_ok() {
+            voorgesteld.push(p);
+        }
+    }
+    if !voorgesteld.is_empty() {
+        answer.push_str(&format!("\n\n{}", lang.memory_proposed(&voorgesteld)));
     }
     let message_id = add_message(conn, id, "assistent", &answer)?;
     for (work_id, _) in &started {
@@ -3272,6 +3333,36 @@ mod tests {
         let sessie = agentconfig::ModelChoice { provider: "anthropic".into(), model: "claude-test".into() };
         let f = brein_feit(&conn, &ollama, &crate::edition::by_id("e-commerce"), "ceo", Some(&sessie));
         assert!(f.contains("anthropic (claude-test)") && f.contains("niet per vraag van model gewisseld"), "sessiemodel telt: {f}");
+    }
+
+    /// B347: de AI stelt een herinnering voor uit wat de gebruiker zei; die wacht op goedkeuring. Verzonnen, dubbel
+    /// of een sleutel: niets bewaard.
+    #[test]
+    fn b347_aria_stelt_herinneringen_voor_die_wachten_op_goedkeuring() {
+        let (_d, p, conn) = setup();
+        let (s, seen) = ai(vec![
+            json!({"antwoord": "Goed om te weten!", "taken": [], "onthouden": ["De gebruiker verstuurt alleen op vrijdag", "De gebruiker heeft 40 vaste klanten in Gent"]}).to_string(),
+            json!({"antwoord": "Prima.", "taken": [], "onthouden": ["De gebruiker verstuurt alleen op vrijdag"]}).to_string(),
+        ]);
+        let v = ask(&conn, &p, &s, &Endpoints::default(), None, "Ik verstuur mijn pakketten alleen op vrijdag, hoe plan ik dat?").unwrap();
+        let antwoord = &v.messages[1].content;
+        assert!(antwoord.contains("Voorstel voor mijn geheugen: “De gebruiker verstuurt alleen op vrijdag”"), "{antwoord}");
+        assert!(!antwoord.contains("Gent"), "verzonnen: niet uit de woorden van de gebruiker");
+        let m = crate::geheugen::list(&conn, None).unwrap();
+        assert_eq!(m.len(), 1);
+        assert!(!m[0].approved, "wacht op goedkeuring");
+        assert!(seen.lock().unwrap()[0].2.contains("verstuur") && seen.lock().unwrap()[0].2.contains("onthouden"), "de AI kent het veld");
+        // Nogmaals hetzelfde voorstel: niet dubbel.
+        let v = ask(&conn, &p, &s, &Endpoints::default(), Some(v.conversation.id), "Ja, ik verstuur alleen op vrijdag").unwrap();
+        assert!(!v.messages[3].content.contains("Voorstel voor mijn geheugen"));
+        assert_eq!(crate::geheugen::list(&conn, None).unwrap().len(), 1);
+    }
+
+    #[test]
+    fn b347_voorstel_alleen_uit_eigen_woorden() {
+        assert!(uit_eigen_woorden("De gebruiker verstuurt alleen op vrijdag", "ik verstuur alleen op vrijdag"));
+        assert!(!uit_eigen_woorden("De gebruiker woont in Gent en heeft een hond", "ik verstuur alleen op vrijdag"));
+        assert!(read_memory(r#"{"antwoord":"x","onthouden":["kort","a\nb is een lange zin","Een goede zin.","Tweede zin hier","Derde"]}"#) == vec!["Een goede zin".to_string(), "Tweede zin hier".to_string()]);
     }
 
     #[test]
