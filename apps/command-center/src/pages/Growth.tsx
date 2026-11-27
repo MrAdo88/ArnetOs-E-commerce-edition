@@ -1646,10 +1646,10 @@ function useCredentialRunner<T>(reload: () => Promise<T | void>) {
 const num = (n: number | null) => (n === null ? "onbekend" : n.toLocaleString("nl-NL"));
 
 function ChannelStats<T>({ name, connected, channel, children }: { name: string; connected: boolean; channel: SocialChannel<T> | null; children: (c: T) => ReactNode }) {
-  if (!channel)
+  if (!connected || !channel)
     return (
       <p className="muted">
-        <strong>{name}:</strong> {connected ? "gekoppeld, nog niet opgehaald (dus nog geen cijfers)" : "niet gekoppeld"}
+        <strong>{name}:</strong> {connected ? "gekoppeld, nog niet opgehaald (dus nog geen cijfers)" : channel ? "niet meer gekoppeld (oude cijfers worden niet getoond)" : "niet gekoppeld"}
       </p>
     );
   return (
@@ -1668,18 +1668,33 @@ function ChannelStats<T>({ name, connected, channel, children }: { name: string;
   );
 }
 
+/** Eerlijke melding na "Cijfers ophalen": mislukt, deels (profiel of video's/posts niet) of gelukt. */
+function socialFetchText(r: SocialStats): string {
+  const failed: string[] = [];
+  const partly: string[] = [];
+  const tt = r.tiktok_gekoppeld ? r.stand.tiktok : null;
+  const ig = r.instagram_gekoppeld ? r.stand.instagram : null;
+  if (tt?.fout) failed.push("TikTok");
+  else if (tt?.cijfers?.profiel_fout) partly.push("TikTok: volgers en likes niet");
+  else if (tt?.cijfers?.videos_fout) partly.push("TikTok: video's niet");
+  if (ig?.fout) failed.push("Instagram");
+  else if (ig?.cijfers?.profiel_fout) partly.push("Instagram: volgers niet");
+  else if (ig?.cijfers?.posts_fout) partly.push("Instagram: posts niet");
+  const parts = [failed.length ? `${failed.join(" en ")} mislukt` : "", partly.join("; ")].filter(Boolean);
+  if (failed.length && failed.length === [tt, ig].filter(Boolean).length) return `Niet opgehaald: ${failed.join(" en ")} mislukte (zie hieronder). Er is niets veranderd.`;
+  return parts.length ? `Deels opgehaald: ${parts.join("; ")} (zie hieronder). Er is niets geplaatst of gewijzigd.` : "Cijfers opgehaald (alleen gelezen, er is niets geplaatst of gewijzigd)";
+}
+
 function SocialStatsCard() {
   const { backend } = useApp();
   const state = usePolled(useCallback(() => backend.growthSocialStats(), [backend]), 60000);
-  const [fresh, setFresh] = useState<SocialStats | null>(null);
+  // Na de knop ververst `run` de gepeilde stand; zo telt altijd de nieuwste.
   const { busy, feedback, run } = useCredentialRunner(state.reload);
-  const s = fresh ?? state.data;
+  const s = state.data;
   const fetchNow = () =>
     run(async () => {
       const r = await backend.growthSocialStatsFetch();
-      setFresh(r);
-      const failed = [r.stand.tiktok?.fout ? "TikTok" : "", r.stand.instagram?.fout ? "Instagram" : ""].filter(Boolean);
-      return failed.length ? `Opgehaald, maar ${failed.join(" en ")} mislukte (zie hieronder)` : "Cijfers opgehaald (alleen gelezen, er is niets geplaatst of gewijzigd)";
+      return socialFetchText(r);
     });
   return (
     <section className="card" aria-label="Cijfers van TikTok en Instagram">
@@ -1780,19 +1795,25 @@ function TiktokCard() {
         <>
           <p>
             Gekoppeld met <strong>{s.account.display_name}</strong> sinds {formatDateTime(s.account.connected_at)}. ARNET plaatst alleen na jouw goedkeuring. Zolang je
-            TikTok-app niet door TikTok is gecontroleerd (audit), wordt alles privé geplaatst en alleen op een privé-account. Koppelde je vóór 27-11-2026? Ontkoppel en koppel
-            opnieuw, zodat ARNET ook de cijfers mag lezen (rechten user.info.stats en video.list).
+            TikTok-app niet door TikTok is gecontroleerd (audit), wordt alles privé geplaatst en alleen op een privé-account. Cijfers lezen (volgers, weergaven) vraagt twee
+            extra rechten: zet in je TikTok-app de Display API aan met user.info.stats en video.list, en klik dan op "Koppel opnieuw met cijfers". Zonder die rechten blijven
+            koppelen en plaatsen gewoon werken.
           </p>
-          <button className="btn ghost" disabled={busy} onClick={() => run(async () => (await backend.growthTiktokDisconnect(), "TikTok ontkoppeld en toegang ingetrokken"))}>
-            Ontkoppelen
-          </button>
+          <div className="row">
+            <button className="btn ghost" disabled={busy} onClick={() => run(async () => `Opnieuw gekoppeld met ${(await backend.growthTiktokConnect(true)).display_name}, nu ook met de rechten voor cijfers`)}>
+              {busy ? "Wacht op TikTok…" : "Koppel opnieuw met cijfers"}
+            </button>
+            <button className="btn ghost" disabled={busy} onClick={() => run(async () => (await backend.growthTiktokDisconnect(), "TikTok ontkoppeld en toegang ingetrokken"))}>
+              Ontkoppelen
+            </button>
+          </div>
         </>
       ) : (
         <>
           <ol className="muted">
             <li>
-              Maak gratis een app op developers.tiktok.com met de producten "Login Kit" (Desktop) en "Content Posting API" (Direct Post aan). Voor de cijfers ook "Display API", met
-              de rechten user.info.stats en video.list aan.
+              Maak gratis een app op developers.tiktok.com met de producten "Login Kit" (Desktop) en "Content Posting API" (Direct Post aan). Wil je later ook cijfers lezen? Zet dan
+              ook "Display API" aan met de rechten user.info.stats en video.list (niet nodig om te plaatsen).
             </li>
             <li>
               Zet bij Login Kit als terugkeeradres: <code>http://127.0.0.1:*/callback/</code>

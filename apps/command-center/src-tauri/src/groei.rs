@@ -276,10 +276,12 @@ pub fn growth_tiktok_state() -> Result<TiktokState, String> {
 }
 
 #[tauri::command]
-pub async fn growth_tiktok_connect() -> Result<TiktokAccount, String> {
+pub async fn growth_tiktok_connect(with_stats: Option<bool>) -> Result<TiktokAccount, String> {
     let p = paths()?;
     let settings = store::load_settings(&p)?;
-    blocking(move || growth_channels::tiktok_connect(&db::open(&p)?, &p, &settings, &Endpoints::default(), &open_browser)).await
+    // B350: alleen met `with_stats` ook de rechten om cijfers te lezen vragen.
+    let met_cijfers = with_stats.unwrap_or(false);
+    blocking(move || growth_channels::tiktok_connect(&db::open(&p)?, &p, &settings, &Endpoints::default(), met_cijfers, &open_browser)).await
 }
 
 #[tauri::command]

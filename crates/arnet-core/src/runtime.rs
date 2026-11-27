@@ -432,7 +432,8 @@ fn run(conn: &Connection, paths: &Paths, opts: &Options, report: &mut Report) ->
     report.social_stats = match crate::sociale_cijfers::dagelijks(conn, paths, &settings, &opts.endpoints) {
         Ok(done) => done,
         Err(e) => {
-            append_log(paths, crate::growth::AGENT_ID, "Cijfers van sociale media bewaren mislukt", &e)?;
+            // Hooguit eens per ±2 uur (sociale_cijfers onthoudt het); een volle schijf mag de rest van de ronde niet stoppen.
+            let _ = append_log(paths, crate::growth::AGENT_ID, "Cijfers van sociale media bewaren mislukt", &e);
             false
         }
     };

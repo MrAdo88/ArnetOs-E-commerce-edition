@@ -366,12 +366,20 @@ Veiligheid van de autopilot:
 
 - **Alleen lezen.** ARNET plaatst of wijzigt hiermee niets.
 - **TikTok:** volgers, likes en aantal video's (`GET /v2/user/info/`, recht `user.info.stats`) en de laatste 10
-  video's met weergaven, likes, reacties en keren gedeeld (`POST /v2/video/list/`, recht `video.list`).
+  video's met weergaven, likes, reacties en keren gedeeld (`POST /v2/video/list/`, recht `video.list`). Die rechten
+  vraagt ARNET alleen bij "Koppel opnieuw met cijfers" (`tiktok::STATS_SCOPES`); de gewone koppeling vraagt alleen
+  `user.info.basic,video.publish`, zodat wie de Display API niet heeft gewoon kan blijven plaatsen.
 - **Instagram:** volgers en aantal posts van het bedrijfs- of creatoraccount (`/{ig-id}?fields=…`) en de laatste 10
   posts met likes, reacties, moment en link (`/{ig-id}/media`). Zelfde paginasleutel en Graph-adres als bij het
-  plaatsen (`meta_posts.rs`); rechten `instagram_basic` en `pages_read_engagement`. **Bereik en vertoningen
+  plaatsen (`meta_posts.rs`); rechten `instagram_basic`, `pages_read_engagement` en meestal ook `pages_show_list`
+  (die heb je al voor het plaatsen). **Bereik en vertoningen
   (insights) leest ARNET niet**: daarvoor is het extra recht `instagram_manage_insights` nodig.
-- **Wanneer:** op verzoek (Groei → "Cijfers ophalen") en één keer per dag in de agent-runtime, per gekoppeld kanaal.
+- **Wanneer:** op verzoek (Groei → "Cijfers ophalen") en één keer per dag in de agent-runtime, per gekoppeld kanaal;
+  na een mislukte poging opnieuw na ±2 uur. Mislukt het bewaren zelf (bijv. schijf vol), dan wacht de runtime ook
+  ±2 uur (in het geheugen onthouden), zodat hij niet elke ronde het netwerk op gaat.
+- **Ontkoppelen** (of een ander account koppelen) haalt de bewaarde stand van dat kanaal weg; een niet (meer)
+  gekoppeld kanaal toont nooit oude cijfers als huidige stand, ook niet aan ARIA.
+- Een ronde leest het bestand na het ophalen opnieuw en vervangt alleen de eigen kanalen.
 - **Bewaard** in `sociale-cijfers.json` in de gegevensmap (geen databasewijziging): per kanaal het moment van de
   laatste poging, van de laatste geslaagde poging en de fout. Bij een fout blijft de vorige stand staan.
 - **Eerlijk:** een getal dat TikTok of Instagram niet geeft (bijv. verborgen likes) is "onbekend", nooit 0. Ontbreekt
@@ -388,9 +396,10 @@ Veiligheid van de autopilot:
 - **Koppelen:**
   - officiële Login Kit for Desktop: de browser opent bij TikTok en keert terug naar `http://127.0.0.1:<poort>/callback/`;
   - met PKCE; TikTok wil de controlewaarde **hex**-gecodeerd, anders dan Google;
-  - rechten: `user.info.basic` en `video.publish`; sinds B350 ook `user.info.stats` (volgers, likes) en
-    `video.list` (cijfers per video), alleen lezen. Die moeten aan staan in de eigen app op developers.tiktok.com
-    (`video.list` hoort bij het product Display API), en wie eerder koppelde, moet ontkoppelen en opnieuw koppelen;
+  - rechten: `user.info.basic` en `video.publish`. Alleen met de knop "Koppel opnieuw met cijfers" (B350) vraagt
+    ARNET ook `user.info.stats` (volgers, likes) en `video.list` (cijfers per video), alleen lezen. Die moeten dan aan
+    staan in de eigen app op developers.tiktok.com (product Display API); zonder die rechten blijven gewoon koppelen
+    en plaatsen werken;
   - het client secret en de vernieuwingssleutel staan in de keyring;
   - TikTok kan bij het vernieuwen een nieuwe sleutel geven; die wordt meteen bewaard.
 - **Plaatsen:**

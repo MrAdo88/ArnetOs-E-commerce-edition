@@ -2,11 +2,11 @@
 //!
 //! - TikTok: volgers, likes en aantal video's (`GET /v2/user/info/`, recht `user.info.stats`) en de
 //!   laatste video's met weergaven, likes, reacties en keren gedeeld (`POST /v2/video/list/`, recht
-//!   `video.list`). Die rechten staan in `tiktok::SCOPES`; wie eerder koppelde, moet opnieuw koppelen,
-//!   en de rechten moeten aan staan in de eigen app op developers.tiktok.com.
+//!   `video.list`). Die rechten vraagt ARNET alleen bij "Koppel opnieuw met cijfers" (`tiktok::STATS_SCOPES`),
+//!   zodat gewoon koppelen en plaatsen blijft werken voor wie de Display API niet heeft.
 //! - Instagram: volgers en aantal posts van het bedrijfs- of creatoraccount en de laatste posts met
 //!   likes, reacties, moment en link (Graph API, met de paginasleutel uit `meta_posts`; recht
-//!   `instagram_basic` en `pages_read_engagement`). Bereik en vertoningen (insights) leest ARNET niet:
+//!   `instagram_basic`, `pages_read_engagement` en meestal `pages_show_list`). Bereik en vertoningen (insights) leest ARNET niet:
 //!   die vragen een extra recht (`instagram_manage_insights`).
 //! - De laatste stand staat in `sociale-cijfers.json` in de gegevensmap (geen databasewijziging), per
 //!   kanaal met het moment van ophalen en een eventuele fout. Een mislukte poging laat de vorige
@@ -105,7 +105,7 @@ fn agent() -> crate::http::Http {
 fn tiktok_fout(code: &str, message: &str, wat: &str, recht: &str) -> String {
     match code {
         "scope_not_authorized" | "scope_permission_missed" => format!(
-            "TikTok gaf geen toestemming om {wat} te lezen: het recht {recht} ontbreekt. Zet {recht} aan in je app op developers.tiktok.com en koppel TikTok daarna opnieuw (Groei → Koppelingen voor Groei → TikTok)."
+            "TikTok gaf geen toestemming om {wat} te lezen: het recht {recht} ontbreekt. Zet {recht} aan in je app op developers.tiktok.com (product Display API) en klik daarna bij Groei → Koppelingen voor Groei → TikTok op \"Koppel opnieuw met cijfers\"."
         ),
         _ => crate::tiktok::api_error(code, message),
     }
@@ -329,19 +329,23 @@ type Haal<'a, T> = Option<&'a dyn Fn() -> Result<T, String>>;
 
 /// Eén ophaalronde voor de gegeven kanalen; schrijft de stand en een regel in het actielogboek.
 fn ronde(paths: &Paths, wie: &str, tiktok: Haal<TiktokCijfers>, instagram: Haal<InstagramCijfers>) -> Result<Stand, String> {
-    let mut stand = lees(paths);
     let moment = now();
+    // Eerst ophalen (dat duurt), dan het bestand opnieuw lezen en alleen de eigen kanalen vervangen:
+    // zo overschrijft deze ronde geen kanaal dat een andere ronde of een ontkoppeling intussen bijwerkte.
+    let tt = tiktok.map(|f| f());
+    let ig = instagram.map(|f| f());
+    let mut stand = lees(paths);
     let mut regels = Vec::new();
-    if let Some(f) = tiktok {
-        let k = werk_bij(stand.tiktok.take(), f(), &moment);
+    if let Some(r) = tt {
+        let k = werk_bij(stand.tiktok.take(), r, &moment);
         regels.push(match &k.fout {
             Some(e) => format!("TikTok mislukt: {e}"),
             None => "TikTok gelezen".to_string(),
         });
         stand.tiktok = Some(k);
     }
-    if let Some(f) = instagram {
-        let k = werk_bij(stand.instagram.take(), f(), &moment);
+    if let Some(r) = ig {
+        let k = werk_bij(stand.instagram.take(), r, &moment);
         regels.push(match &k.fout {
             Some(e) => format!("Instagram mislukt: {e}"),
             None => "Instagram gelezen".to_string(),
@@ -351,6 +355,23 @@ fn ronde(paths: &Paths, wie: &str, tiktok: Haal<TiktokCijfers>, instagram: Haal<
     bewaar(paths, &stand)?;
     append_log(paths, wie, "Cijfers van sociale media opgehaald (alleen lezen)", &regels.join("; "))?;
     Ok(stand)
+}
+
+/// Kanaal ontkoppeld: de oude stand weghalen, zodat die nooit als huidige stand getoond wordt.
+pub fn vergeet(paths: &Paths, kanaal: &str) -> Result<(), String> {
+    if !bestand(paths).exists() {
+        return Ok(());
+    }
+    let mut stand = lees(paths);
+    let weg = match kanaal {
+        "tiktok" => stand.tiktok.take().is_some(),
+        "instagram" => stand.instagram.take().is_some(),
+        _ => false,
+    };
+    if weg {
+        bewaar(paths, &stand)?;
+    }
+    Ok(())
 }
 
 fn echte_tiktok<'a>(settings: &'a Settings, endpoints: &'a crate::ai::Endpoints, naam: String) -> impl Fn() -> Result<TiktokCijfers, String> + 'a {
@@ -378,24 +399,52 @@ pub fn ophalen(conn: &Connection, paths: &Paths, settings: &Settings, endpoints:
     ronde(paths, "gebruiker", t.as_ref().map(|f| f as &dyn Fn() -> _), i.as_ref().map(|f| f as &dyn Fn() -> _))
 }
 
-/// Heeft een gekoppeld kanaal vandaag (lokale dag) nog geen poging gehad?
-fn vandaag_nodig<T>(k: &Option<Kanaal<T>>) -> bool {
-    k.as_ref().is_none_or(|k| k.poging_op < crate::db::local_day_start())
+/// Na een mislukte poging (of mislukt bewaren) zoveel minuten wachten voor de volgende.
+pub const OPNIEUW_NA_FOUT_MIN: i64 = 120;
+
+/// Moet de runtime dit kanaal nu lezen? Ja als er vandaag (lokale dag) nog geen poging was, of als de
+/// laatste poging mislukte en al ±2 uur geleden is (een fout blokkeert dus niet de hele dag).
+fn nodig<T>(k: &Option<Kanaal<T>>) -> bool {
+    k.as_ref().is_none_or(|k| k.poging_op < crate::db::local_day_start() || (k.fout.is_some() && k.poging_op < crate::store::minutes_ago(OPNIEUW_NA_FOUT_MIN)))
 }
 
-/// Agent-runtime: één keer per dag de gekoppelde kanalen lezen. Geeft `true` als er een ronde was.
+/// Mislukt bewaren (bijv. schijf vol)? Dan staat de poging niet in het bestand; onthoud haar in het geheugen
+/// per gegevensmap, zodat de runtime niet elke ronde opnieuw het netwerk op gaat en het logboek volschrijft.
+static BEWAREN_MISLUKT: std::sync::Mutex<std::collections::BTreeMap<std::path::PathBuf, String>> = std::sync::Mutex::new(std::collections::BTreeMap::new());
+
+fn bewaren_onlangs_mislukt(paths: &Paths) -> bool {
+    BEWAREN_MISLUKT.lock().map(|m| m.get(&paths.data_dir).is_some_and(|t| *t >= crate::store::minutes_ago(OPNIEUW_NA_FOUT_MIN))).unwrap_or(false)
+}
+
+/// Agent-runtime: één keer per dag de gekoppelde kanalen lezen (na een fout opnieuw na ±2 uur).
+/// Geeft `true` als er een ronde was.
 pub fn dagelijks(conn: &Connection, paths: &Paths, settings: &Settings, endpoints: &crate::ai::Endpoints) -> Result<bool, String> {
+    if bewaren_onlangs_mislukt(paths) {
+        return Ok(false);
+    }
     let (tt, ig) = gekoppeld(conn);
     let stand = lees(paths);
-    let tt = tt.filter(|_| vandaag_nodig(&stand.tiktok));
-    let ig = ig.filter(|_| vandaag_nodig(&stand.instagram));
+    let tt = tt.filter(|_| nodig(&stand.tiktok));
+    let ig = ig.filter(|_| nodig(&stand.instagram));
     if tt.is_none() && ig.is_none() {
         return Ok(false);
     }
     let t = tt.map(|n| echte_tiktok(settings, endpoints, n));
     let i = ig.map(|x| echte_instagram(endpoints, x));
-    ronde(paths, crate::growth::AGENT_ID, t.as_ref().map(|f| f as &dyn Fn() -> _), i.as_ref().map(|f| f as &dyn Fn() -> _))?;
-    Ok(true)
+    match ronde(paths, crate::growth::AGENT_ID, t.as_ref().map(|f| f as &dyn Fn() -> _), i.as_ref().map(|f| f as &dyn Fn() -> _)) {
+        Ok(_) => {
+            if let Ok(mut m) = BEWAREN_MISLUKT.lock() {
+                m.remove(&paths.data_dir);
+            }
+            Ok(true)
+        }
+        Err(e) => {
+            if let Ok(mut m) = BEWAREN_MISLUKT.lock() {
+                m.insert(paths.data_dir.clone(), now());
+            }
+            Err(e)
+        }
+    }
 }
 
 // --- Feit voor ARIA ---
@@ -468,8 +517,8 @@ fn instagram_tekst(c: &InstagramCijfers) -> String {
 
 fn kanaal_tekst<T>(naam: &str, gekoppeld: bool, k: &Option<Kanaal<T>>, tekst: impl Fn(&T) -> String) -> String {
     match k {
-        None if gekoppeld => format!("  • {naam}: gekoppeld, maar nog niet opgehaald; er zijn dus nog geen cijfers (knop \"Cijfers ophalen\" bij Groei)."),
-        None => format!("  • {naam}: niet gekoppeld; geen cijfers."),
+        _ if !gekoppeld => format!("  • {naam}: niet (meer) gekoppeld; geen actuele cijfers."),
+        None => format!("  • {naam}: gekoppeld, maar nog niet opgehaald; er zijn dus nog geen cijfers (knop \"Cijfers ophalen\" bij Groei)."),
         Some(k) => {
             let laatst = match (&k.opgehaald_op, &k.cijfers) {
                 (Some(t), Some(c)) => format!("stand van {}: {}", lokaal(t), tekst(c)),
@@ -543,7 +592,7 @@ mod tests {
         let c = haal_tiktok(&api, "tok", "acc").unwrap();
         assert_eq!((c.volgers, c.likes), (None, None));
         let e = c.profiel_fout.unwrap();
-        assert!(e.contains("user.info.stats") && e.contains("koppel TikTok daarna opnieuw") && e.contains("developers.tiktok.com"), "{e}");
+        assert!(e.contains("user.info.stats") && e.contains("Koppel opnieuw met cijfers") && e.contains("developers.tiktok.com"), "{e}");
         assert!(c.videos_fout.is_none());
         // Beide rechten missen (ook als fout in een 200-antwoord): geen cijfers, één duidelijke fout.
         let (api, _) = server(vec![
@@ -600,7 +649,7 @@ mod tests {
         let conn = crate::db::open_in_memory().unwrap();
         // Niets gekoppeld, niets opgehaald: geen nullen.
         let f = feit(&conn, &p);
-        assert!(f.contains("TikTok: niet gekoppeld; geen cijfers") && f.contains("Instagram: niet gekoppeld") && !f.contains(" 0 "), "{f}");
+        assert!(f.contains("TikTok: niet (meer) gekoppeld; geen actuele cijfers") && f.contains("Instagram: niet (meer) gekoppeld") && !f.contains(" 0 "), "{f}");
         assert!(ophalen(&conn, &p, &Settings::default(), &crate::ai::Endpoints::default()).unwrap_err().contains("Koppel eerst"));
         conn.execute("INSERT INTO tiktok_account (id, open_id, display_name, connected_at) VALUES (1, 'o1', 'groenetanden', 'x')", []).unwrap();
         assert!(feit(&conn, &p).contains("TikTok: gekoppeld, maar nog niet opgehaald"));
@@ -627,7 +676,18 @@ mod tests {
         // Nooit gelukt
         let (_d2, p2) = paths();
         ronde(&p2, "gebruiker", None, Some(&|| Err("Meta gaf geen toestemming".into()))).unwrap();
+        conn.execute("INSERT INTO app_accounts (app, account, detail, connected_at) VALUES ('meta_instagram', 'groenetanden', '1784', 'x')", []).unwrap();
         assert!(feit(&conn, &p2).contains("Instagram: laatste poging") && feit(&conn, &p2).contains("nog nooit gelukt"));
+        // Ontkoppeld: de oude stand telt niet meer als huidig, ook als die nog in het bestand staat ...
+        conn.execute("DELETE FROM tiktok_account", []).unwrap();
+        let f = feit(&conn, &p);
+        assert!(f.contains("TikTok: niet (meer) gekoppeld") && !f.contains("1250 volgers"), "{f}");
+        // ... en vergeten haalt hem uit het bestand.
+        vergeet(&p, "tiktok").unwrap();
+        assert!(lees(&p).tiktok.is_none());
+        let (_d3, p3) = paths();
+        vergeet(&p3, "tiktok").unwrap();
+        assert!(!p3.data_dir.join(BESTAND).exists(), "geen bestand aanmaken bij vergeten");
     }
 
     #[test]
@@ -642,8 +702,32 @@ mod tests {
         conn.execute("INSERT INTO tiktok_account (id, open_id, display_name, connected_at) VALUES (1, 'o1', 'g', 'x')", []).unwrap();
         bewaar(&p, &Stand { tiktok: Some(werk_bij(None, Err::<TiktokCijfers, _>("x".into()), &now())), instagram: None }).unwrap();
         assert!(!dagelijks(&conn, &p, &s, &e).unwrap());
-        assert!(!vandaag_nodig(&lees(&p).tiktok));
-        assert!(vandaag_nodig(&Some(werk_bij(None, Err::<TiktokCijfers, _>("x".into()), "2020-01-01T00:00:00Z"))));
-        assert!(vandaag_nodig::<TiktokCijfers>(&None));
+        assert!(!nodig(&lees(&p).tiktok), "net mislukt: nog niet opnieuw");
+        assert!(nodig(&Some(werk_bij(None, Err::<TiktokCijfers, _>("x".into()), "2020-01-01T00:00:00Z"))));
+        assert!(nodig::<TiktokCijfers>(&None));
+        // Na een fout opnieuw na ±2 uur, ook op dezelfde dag; na een geslaagde poging vandaag niet.
+        let drie_uur = crate::store::minutes_ago(180);
+        let fout = werk_bij(None, Err::<TiktokCijfers, _>("x".into()), &drie_uur);
+        assert!(nodig(&Some(fout)));
+        if crate::store::minutes_ago(60) >= crate::db::local_day_start() {
+            let goed = werk_bij(None, Ok(TiktokCijfers::default()), &crate::store::minutes_ago(1));
+            assert!(!nodig(&Some(goed)));
+            let uur = werk_bij(None, Err::<TiktokCijfers, _>("x".into()), &crate::store::minutes_ago(60));
+            assert!(!nodig(&Some(uur)), "binnen 2 uur na een fout niet opnieuw");
+        }
+    }
+
+    #[test]
+    fn mislukt_bewaren_geeft_geen_ronde_per_tick() {
+        // De gegevensmap is een bestand: bewaren mislukt. Daarna niet elke ronde opnieuw (geen netwerk, geen logstroom).
+        let d = tempfile::tempdir().unwrap();
+        std::fs::write(d.path().join("d"), b"geen map").unwrap();
+        let p = Paths { config_dir: d.path().join("c"), data_dir: d.path().join("d") };
+        let conn = crate::db::open_in_memory().unwrap();
+        conn.execute("INSERT INTO tiktok_account (id, open_id, display_name, connected_at) VALUES (1, 'o1', 'g', 'x')", []).unwrap();
+        // Zonder client key faalt TikTok al lokaal (geen netwerk); daarna faalt het bewaren.
+        let (s, e) = (Settings::default(), crate::ai::Endpoints::default());
+        assert!(dagelijks(&conn, &p, &s, &e).is_err());
+        assert!(!dagelijks(&conn, &p, &s, &e).unwrap(), "binnen 2 uur geen nieuwe poging");
     }
 }

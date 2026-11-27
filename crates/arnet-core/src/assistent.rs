@@ -4335,7 +4335,7 @@ mod tests {
         let (_d, p, conn) = setup();
         let q = "Hoeveel volgers heb ik op TikTok?";
         let f = facts(&conn, &p, &Settings::default(), q, q);
-        assert!(f.contains("Cijfers van TikTok en Instagram") && f.contains("TikTok: niet gekoppeld; geen cijfers"), "{f}");
+        assert!(f.contains("Cijfers van TikTok en Instagram") && f.contains("TikTok: niet (meer) gekoppeld; geen actuele cijfers"), "{f}");
         conn.execute("INSERT INTO tiktok_account (id, open_id, display_name, connected_at) VALUES (1, 'o1', 'groenetanden', 'x')", []).unwrap();
         let f = facts(&conn, &p, &Settings::default(), q, q);
         assert!(f.contains("gekoppeld, maar nog niet opgehaald") && !f.contains("0 volgers"), "{f}");

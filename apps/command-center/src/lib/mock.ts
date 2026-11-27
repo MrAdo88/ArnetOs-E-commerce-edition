@@ -1463,6 +1463,8 @@ export function createMockBackend(
     pubs: [] as GrowthPublication[],
     youtube: null as YoutubeAccount | null,
     tiktok: null as TiktokAccount | null,
+    /** B350: gekoppeld met de rechten om cijfers te lezen. */
+    tiktokStats: false,
     pinterest: null as PinterestAccount | null,
     lessons: [] as Lesson[],
     measureConnected: false,
@@ -3616,6 +3618,7 @@ export function createMockBackend(
     async appsDisconnect(app) {
       const i = appAccounts.findIndex((x) => x.app === app);
       if (i >= 0) appAccounts.splice(i, 1);
+      if (app === "meta") socialStand.instagram = null;
       append("App ontkoppeld", appName[app] ?? app);
     },
     async appsInbox() {
@@ -7079,16 +7082,19 @@ export function createMockBackend(
     async growthTiktokState() {
       return { client_key: settings.tiktok_client_key, secret_saved: secrets.has("tiktok_client_secret"), account: growth.tiktok ? { ...growth.tiktok } : null };
     },
-    async growthTiktokConnect() {
+    async growthTiktokConnect(withStats) {
       if (!settings.tiktok_client_key.trim()) throw "Vul eerst de client key van je TikTok-app in";
       if (!secrets.has("tiktok_client_secret")) throw "Sla eerst het client secret van je TikTok-app op";
       growth.tiktok = { open_id: "demo", display_name: "Demo-account", connected_at: now() };
+      growth.tiktokStats = !!withStats;
       secrets.add("tiktok_refresh_token");
       append("TikTok gekoppeld", "account Demo-account (plaatsen alleen na goedkeuring)");
       return { ...growth.tiktok };
     },
     async growthTiktokDisconnect() {
       growth.tiktok = null;
+      growth.tiktokStats = false;
+      socialStand.tiktok = null;
       secrets.delete("tiktok_refresh_token");
       append("TikTok ontkoppeld", "toegang ingetrokken");
     },
@@ -7111,7 +7117,18 @@ export function createMockBackend(
       if (!tt && !ig) throw "Koppel eerst TikTok (Groei → Koppelingen voor Groei) of Instagram (pagina Apps → Meta); dan kan ARNET de cijfers lezen";
       const t = now();
       const lines: string[] = [];
-      if (tt) {
+      if (tt && !growth.tiktokStats) {
+        const fout = (wat: string, recht: string) =>
+          `TikTok gaf geen toestemming om ${wat} te lezen: het recht ${recht} ontbreekt. Zet ${recht} aan in je app op developers.tiktok.com (product Display API) en klik daarna bij Groei → Koppelingen voor Groei → TikTok op "Koppel opnieuw met cijfers".`;
+        const prev = socialStand.tiktok;
+        socialStand.tiktok = {
+          poging_op: t,
+          opgehaald_op: prev?.opgehaald_op ?? null,
+          fout: `${fout("volgers en likes", "user.info.stats")} Ook de video's lukten niet: ${fout("je video's", "video.list")}`,
+          cijfers: prev?.cijfers ?? null,
+        };
+        lines.push(`TikTok mislukt: ${socialStand.tiktok.fout}`);
+      } else if (tt) {
         // Demo: voorbeeldcijfers, niet van het echte TikTok. Een ontbrekend getal blijft null (onbekend), nooit 0.
         socialStand.tiktok = {
           poging_op: t,
