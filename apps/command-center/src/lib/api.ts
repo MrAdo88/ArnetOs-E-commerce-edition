@@ -292,6 +292,7 @@ import type {
   MetaTokenCheck,
   WorkToday,
   Transcript,
+  VoiceWords,
   ElevenStats,
   ElevenUsage,
   BusinessOverview,
@@ -979,6 +980,10 @@ export interface Backend {
   elevenlabsUsage(): Promise<ElevenUsage>;
   /** Zoals voiceTranscribe, met model, motor en rekentijd voor de stemdiagnose (B177). */
   voiceTranscribeTimed(audio: string, lang: string): Promise<Transcript>;
+  /** Eigen woorden voor de spraakherkenning (B371). */
+  voiceWords(): Promise<VoiceWords>;
+  voiceWordsAdd(word: string): Promise<VoiceWords>;
+  voiceWordsRemove(word: string): Promise<VoiceWords>;
   /** Tekst → WAV als base64. */
   voiceSpeak(text: string, voice: string, speed: number): Promise<string>;
   /** Voice-over als WAV bewaren in de ARNET-videomap; geeft het pad. */
@@ -1722,6 +1727,9 @@ export const tauriBackend: Backend = {
   voiceRemoveVoice: (id) => invoke("voice_remove_voice", { id }),
   voiceTranscribe: (audio, lang) => invoke("voice_transcribe", { audio, lang }),
   voiceTranscribeTimed: (audio, lang) => invoke("voice_transcribe_timed", { audio, lang }),
+  voiceWords: () => invoke("voice_words"),
+  voiceWordsAdd: (word) => invoke("voice_words_add", { word }),
+  voiceWordsRemove: (word) => invoke("voice_words_remove", { word }),
   voiceSpeakStream: (text, lang, speed, onAudio, voice) => {
     const channel = new Channel<string>();
     channel.onmessage = onAudio;

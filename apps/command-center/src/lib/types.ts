@@ -4116,6 +4116,19 @@ export interface AnalysisPreview {
   evidence: string;
 }
 
+/** Eigen woorden voor de spraakherkenning (B371). */
+export interface VoiceWords {
+  own: string[];
+  /** Woorden die bij de volgende vraag meegaan (max. 50, belangrijkste eerst). */
+  used: string[];
+  /** De hint zoals Whisper hem krijgt. */
+  hint: string;
+  parakeet_installed: boolean;
+  /** Parakeet kan eigen woorden gebruiken (tokenbestand aanwezig). */
+  parakeet_ready: boolean;
+  tokenizer_size: number;
+}
+
 /** Spraakherkenning met meetgegevens (B177). */
 export interface Transcript {
   text: string;

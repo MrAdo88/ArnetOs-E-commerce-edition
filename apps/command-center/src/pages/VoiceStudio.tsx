@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 import { VoiceSpeed } from "../components/VoiceSpeed";
+import { VoiceWordList } from "../components/VoiceWordList";
 import { trackDownload } from "../lib/downloads";
 import { VoiceDownloadBar } from "../components/VoiceDownloadBar";
 import { ChevronDown, Download, FolderOpen, Play, Save, ShieldCheck, Square, Trash2 } from "lucide-react";
@@ -420,6 +421,18 @@ export function VoiceStudio() {
               <ChevronDown size={18} aria-hidden className="fold-chev" />
             </summary>
           <VoiceSpeed status={status} onChanged={refresh} />
+          </details>
+        </section>
+      )}
+
+      {status && (
+        <section className="card panel" aria-labelledby="vs-woorden">
+          <details className="fold">
+            <summary className="fold-sum">
+              <h2 id="vs-woorden">Eigen woorden</h2>
+              <ChevronDown size={18} aria-hidden className="fold-chev" />
+            </summary>
+            <VoiceWordList />
           </details>
         </section>
       )}

@@ -2167,6 +2167,8 @@ export function createMockBackend(
     });
   }
 
+  let voiceWords: string[] = [];
+  let parakeetWords = false;
   let vadInstalled = false;
   let weergave: Weergave = { ...DEFAULT_WEERGAVE };
   const api: Backend = {
@@ -6263,6 +6265,12 @@ export function createMockBackend(
       };
     },
     async voiceInstallStt(model) {
+      if (model === "parakeet-woorden") {
+        if (!installedModels.has("parakeet")) throw "Download eerst Parakeet TDT v3";
+        parakeetWords = true;
+        append("Tokenbestand Parakeet geïnstalleerd", "controlesom klopt (CC-BY-4.0)");
+        return;
+      }
       if (model === "vad") {
         // Zelfde regel als spraak_sherpa::install_vad: na een klik, met controlesom.
         vadInstalled = true;
@@ -6274,6 +6282,7 @@ export function createMockBackend(
       if (model === "parakeet") {
         // Spraakdetectie gaat mee met Parakeet (B366).
         vadInstalled = true;
+        parakeetWords = true; // tokenbestand voor eigen woorden gaat mee (B371)
         append("Spraakmodel Parakeet TDT v3 geïnstalleerd", "controlesom klopt (CC-BY-4.0)");
       } else {
         append("Taalmodel ondertitels geïnstalleerd", `${model} (controlesom klopt)`, "Video-editing");
@@ -6365,6 +6374,42 @@ export function createMockBackend(
     },
     async elevenlabsUsage() {
       return { month: new Date().toISOString().slice(0, 7), chars: elevenChars };
+    },
+    async voiceWords() {
+      // Zelfde regels als spraakwoorden::collect: bedrijfsnaam, eigen lijst, producten, relaties; max. 50.
+      const clean = (t: string) => t.split(/ - | – | — | \| |\(|\/|,/)[0].split(/\s+/).filter(Boolean).slice(0, 5).join(" ");
+      const products = (shopSynced ? shopProducts.map((p) => clean(p.title)) : []).filter((t) => t.length <= 40);
+      const rels = relations.filter((r) => !r.archived).sort((a, b) => b.id - a.id).map((r) => clean(r.name));
+      const seen = new Set<string>();
+      const used = [settings.company_name.trim(), ...voiceWords, ...products.slice(0, 20), ...rels.slice(0, 15), ...products.slice(20)]
+        .filter((w) => w && !seen.has(w.toLowerCase()) && seen.add(w.toLowerCase()))
+        .slice(0, 50);
+      const chosen: string[] = [];
+      let len = "Woorden: .".length;
+      for (const w of used) {
+        if (len + w.length + 2 > 400) break;
+        len += w.length + 2;
+        chosen.push(w);
+      }
+      const parakeet = installedModels.has("parakeet");
+      return { own: [...voiceWords], used, hint: chosen.length ? `Woorden: ${chosen.join(", ")}.` : "", parakeet_installed: parakeet, parakeet_ready: parakeet && parakeetWords, tokenizer_size: 1_159_960 };
+    },
+    async voiceWordsAdd(word) {
+      const w = word.split(/\s+/).filter(Boolean).join(" ");
+      if ([...w].length < 2 || [...w].length > 60) throw "Een woord moet 2 tot 60 tekens lang zijn";
+      if (!/\p{L}/u.test(w) || /\p{Cc}/u.test(w)) throw "Gebruik gewone letters, cijfers en leestekens";
+      if (!voiceWords.some((x) => x.toLowerCase() === w.toLowerCase())) {
+        if (voiceWords.length >= 200) throw "De woordenlijst is vol (maximaal 200 woorden)";
+        voiceWords.push(w);
+        append("Woord toegevoegd aan de spraakwoordenlijst", w);
+      }
+      return api.voiceWords();
+    },
+    async voiceWordsRemove(word) {
+      const before = voiceWords.length;
+      voiceWords = voiceWords.filter((x) => x.toLowerCase() !== word.trim().toLowerCase());
+      if (voiceWords.length !== before) append("Woord verwijderd uit de spraakwoordenlijst", word.trim());
+      return api.voiceWords();
     },
     async voiceTranscribeTimed(audio, lang) {
       const text = await api.voiceTranscribe(audio, lang);

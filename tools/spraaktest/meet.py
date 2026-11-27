@@ -226,7 +226,7 @@ class Whisper:
     def __call__(self, pcm: np.ndarray) -> str:
         # Zoals stt_plan: alleen bij "snel" + small een venster op maat van de opname.
         ctx = audio_ctx_for(len(pcm) / RATE) if (self.venster and self.snel and self.model_id == "small") else 0
-        segs = self.m.transcribe(pcm.astype(np.float32), audio_ctx=ctx)
+        segs = self.m.transcribe(pcm.astype(np.float32), audio_ctx=ctx, initial_prompt=HINT)
         return " ".join(s.text for s in segs)
 
 
@@ -250,6 +250,8 @@ class WhisperCli:
             ctx = audio_ctx_for(secs) if self.venster == "kort" else audio_ctx_for(2 * secs)
             args += ["-ac", str(ctx)]
         args.append("-ng")
+        if HINT:
+            args += ["--prompt", HINT]
         with tempfile.TemporaryDirectory() as d:
             wav = Path(d) / "opname.wav"
             schrijf(wav, pcm)
@@ -264,9 +266,19 @@ class Parakeet:
         import sherpa_onnx
 
         d = modellen / "parakeet"
+        extra = {}
+        if HOTWORDS:
+            # Eigen woorden als tokens (BPE van Parakeet), via "modified beam search" met contextgewicht.
+            from bpe import Bpe
+
+            b = Bpe(modellen / "pk" / "tokenizer.json", d / "tokens.txt")
+            regels = [t for t in (b.frase(w) for w in HOTWORDS) if t]
+            f = WERK / "hotwords.txt"
+            f.write_text("\n".join(regels) + "\n", encoding="utf-8")
+            extra = dict(decoding_method="modified_beam_search", hotwords_file=str(f), hotwords_score=HOTWORDS_SCORE, max_active_paths=4)
         self.r = sherpa_onnx.OfflineRecognizer.from_transducer(
             encoder=str(d / "encoder.int8.onnx"), decoder=str(d / "decoder.int8.onnx"), joiner=str(d / "joiner.int8.onnx"),
-            tokens=str(d / "tokens.txt"), num_threads=threads, model_type="nemo_transducer")
+            tokens=str(d / "tokens.txt"), num_threads=threads, model_type="nemo_transducer", **extra)
 
     def __call__(self, pcm: np.ndarray) -> str:
         s = self.r.create_stream()
@@ -276,6 +288,29 @@ class Parakeet:
 
 
 WHISPER_CLI = ""
+HINT = ""  # fase 3: korte hint voor Whisper (zoals spraakwoorden::whisper_hint)
+HOTWORDS: list[str] = []  # fase 3: eigen woorden voor Parakeet
+HOTWORDS_SCORE = 1.5
+NACORRECTIE: list[str] = []  # fase 3: nacorrectie op de herkende tekst
+
+
+HINT_KOP = "Woorden: "
+
+
+def whisper_hint(woorden: list[str], max_tekens: int = 400) -> str:
+    """Kopie van `spraakwoorden::whisper_hint`: de belangrijkste woorden, tot ±400 tekens."""
+    gekozen = []
+    lengte = len(HINT_KOP) + 1
+    for w in woorden:
+        if lengte + len(w) + 2 > max_tekens:
+            break
+        gekozen.append(w)
+        lengte += len(w) + 2
+    return f"{HINT_KOP}{', '.join(gekozen)}." if gekozen else ""
+
+
+def lees_woorden(pad: str) -> list[str]:
+    return [l.strip() for l in Path(pad).read_text(encoding="utf-8").splitlines() if l.strip() and not l.startswith("#")]
 
 
 def motor(naam: str, modellen: Path, threads: int):
@@ -320,8 +355,16 @@ class Vad:
 
 
 def herken(args) -> None:
-    global WHISPER_CLI
+    global WHISPER_CLI, HINT, HOTWORDS, NACORRECTIE, HOTWORDS_SCORE, HINT_KOP
+    if args.hint_kop is not None:
+        HINT_KOP = args.hint_kop
     WHISPER_CLI = args.whisper_cli
+    if args.woorden:
+        woorden = lees_woorden(args.woorden)
+        HINT = whisper_hint(woorden) if "hint" in args.eigen else ""
+        HOTWORDS = woorden if "hotwords" in args.eigen else []
+        NACORRECTIE = woorden if "nacorrectie" in args.eigen else []
+        HOTWORDS_SCORE = args.hotwords_score
     modellen = Path(args.modellen)
     vad = Vad(args.vad, args.vad_min_spraak) if args.vad else None
     bestanden = sorted((WERK / "audio").glob("*/*.wav"))
@@ -356,6 +399,10 @@ def herken(args) -> None:
                         x = np.concatenate([pad, *stukken, pad])
                     t0 = time.perf_counter()
                     tekst = m(x)
+                    if NACORRECTIE:
+                        from nacorrectie import corrigeer
+
+                        tekst = corrigeer(tekst, NACORRECTIE)
                     ms = round((time.perf_counter() - t0) * 1000)
                     rec = {"variant": b.parent.name, "id": b.stem, "tekst": tekst, "ms": ms,
                            "oud_weg": W.old_rejects(tekst),
@@ -399,7 +446,7 @@ def rapport(args) -> None:
         print(f"| {m} | " + " | ".join(cel) + " |")
 
     print("\n### WER per soort zin (schone opname, zonder filter)\n")
-    soorten = ["vraag", "kort", "winkel"]
+    soorten = ["vraag", "kort", "winkel", "eigen"]
     print("| Motor | " + " | ".join(soorten) + " |")
     print("|---|" + "---|" * len(soorten))
     for m in motoren:
@@ -435,6 +482,36 @@ def rapport(args) -> None:
         print("\nVerzonnen teksten bij opnames zonder spraak: " + "; ".join(f"{m}: \"{t}\"" for m, t in verzonnen[:20]))
 
 
+def vergelijk(args) -> None:
+    """Fase 3: WER per soort zin en variant, per motor en per map (bijv. zonder/hint/nacorrectie)."""
+    refs = {z["id"]: z for z in zinnen()}
+    soorten = ["eigen", "winkel", "vraag", "kort"]
+    varianten = [v for v in VARIANTEN if any((WERK / m).exists() for m in args.maps)]
+    print("| Motor | Instelling | " + " | ".join(f"{s} ({v})" for s in soorten[:2] for v in args.varianten) + " | vraag+kort (alle) | verzonnen bij geen spraak | tijd/zin |")
+    print("|---|---|" + "---|" * (len(args.varianten) * 2 + 3))
+    for m in args.maps:
+        for f in sorted((WERK / m).glob("*.jsonl")):
+            data = [json.loads(l) for l in f.read_text().splitlines()]
+
+            def w(sel):
+                rows = []
+                for r in data:
+                    if r["id"] in refs and sel(r):
+                        t = "" if r["tekst"] is None or r.get("nieuw_weg") else r["tekst"]
+                        rows.append(W.best_errors(refs[r["id"]]["refs"], t))
+                return f"{W.wer(rows) * 100:.0f} %" if rows else "–"
+
+            cel = [w(lambda r, s=s, v=v: refs[r["id"]]["soort"] == s and r["variant"] == v) for s in soorten[:2] for v in args.varianten]
+            cel.append(w(lambda r: refs[r["id"]]["soort"] in ("vraag", "kort") and r["variant"] in args.varianten))
+            leeg = [r for r in data if r["id"].startswith("leeg") and r["variant"] != "stilte"]
+            door = sum(1 for r in leeg if r["tekst"] is not None and not r.get("nieuw_weg"))
+            cel.append(f"{door} van {len(leeg)}" if leeg else "–")
+            ms = [r["ms"] for r in data if r["variant"] == "schoon" and r["id"] in refs]
+            cel.append(f"{np.mean(ms) / 1000:.2f} s" if ms else "–")
+            print(f"| {f.stem} | {m} | " + " | ".join(cel) + " |")
+    del varianten
+
+
 def main() -> None:
     ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     sub = ap.add_subparsers(dest="stap", required=True)
@@ -450,12 +527,19 @@ def main() -> None:
     a.add_argument("--vad-modus", choices=["stukken", "poort"], default="stukken",
                    help="stukken = alleen de spraakstukken naar de motor; poort = alleen weigeren als er geen spraak is")
     a.add_argument("--vad-min-spraak", type=float, default=0.1)
+    a.add_argument("--woorden", default="", help="fase 3: woordenlijst (bijv. woorden.txt)")
+    a.add_argument("--eigen", nargs="*", default=[], choices=["hint", "hotwords", "nacorrectie"], help="wat er met de woordenlijst gebeurt")
+    a.add_argument("--hotwords-score", type=float, default=1.5)
+    a.add_argument("--hint-kop", default=None, help="begin van de Whisper-hint (standaard 'Woorden: ')")
     a.add_argument("--whisper-cli", default="", help="pad naar whisper-cli (voor de motoren cli-…)")
     a.add_argument("--map", default="uitkomst", help="uitvoermap in werk/; 'tijd' = aparte tijdmeting op een rustige computer")
     a = sub.add_parser("rapport")
     a.add_argument("--map", default="uitkomst")
+    a = sub.add_parser("vergelijk")
+    a.add_argument("--maps", nargs="+", required=True)
+    a.add_argument("--varianten", nargs="+", default=["schoon", "witte-ruis", "muziek"])
     args = ap.parse_args()
-    {"maak": maak, "herken": herken, "rapport": rapport}[args.stap](args)
+    {"maak": maak, "herken": herken, "rapport": rapport, "vergelijk": vergelijk}[args.stap](args)
 
 
 if __name__ == "__main__":

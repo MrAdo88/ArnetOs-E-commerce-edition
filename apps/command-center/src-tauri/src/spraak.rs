@@ -16,6 +16,36 @@ pub async fn voice_status() -> Result<SpeechStatus, String> {
     blocking(move || Ok(spraak::status(&p))).await
 }
 
+/// Eigen woorden voor de spraakherkenning (B371): overzicht, toevoegen, verwijderen.
+#[tauri::command]
+pub async fn voice_words() -> Result<arnet_core::spraakwoorden::VoiceWords, String> {
+    let p = paths()?;
+    let settings = store::load_settings(&p)?;
+    blocking(move || arnet_core::spraakwoorden::overview(&p, &settings.company_name)).await
+}
+
+#[tauri::command]
+pub async fn voice_words_add(word: String) -> Result<arnet_core::spraakwoorden::VoiceWords, String> {
+    let p = paths()?;
+    let settings = store::load_settings(&p)?;
+    blocking(move || {
+        arnet_core::spraakwoorden::add(&p, &word)?;
+        arnet_core::spraakwoorden::overview(&p, &settings.company_name)
+    })
+    .await
+}
+
+#[tauri::command]
+pub async fn voice_words_remove(word: String) -> Result<arnet_core::spraakwoorden::VoiceWords, String> {
+    let p = paths()?;
+    let settings = store::load_settings(&p)?;
+    blocking(move || {
+        arnet_core::spraakwoorden::remove(&p, &word)?;
+        arnet_core::spraakwoorden::overview(&p, &settings.company_name)
+    })
+    .await
+}
+
 /// Taalmodel voor spraakherkenning downloaden (na een klik: Whisper-modellen of Parakeet TDT v3).
 #[tauri::command]
 pub async fn voice_install_stt(model: String) -> Result<(), String> {

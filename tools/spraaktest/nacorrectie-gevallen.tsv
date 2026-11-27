@@ -1,0 +1,15 @@
+# Gedeelde testgevallen voor de nacorrectie (Rust: spraakwoorden.rs, Python: nacorrectie.py). Tab-gescheiden:
+# herkende tekst, woordenlijst (gescheiden door ;), verwachte tekst.
+loe mora lampen hebben we nog?	Lumora lamp;Zeebries kaars	Lumora lampen hebben we nog?
+Zet de zee bries kaars in de aanbieding.	Lumora lamp;Zeebries kaars	Zet de Zeebries kaars in de aanbieding.
+Stuur een factuur naar Femke Haaksma.	Femke Haagsma	Stuur een factuur naar Femke Haagsma.
+Wat kost de Mirela mok?	Mirella mok	Wat kost de Mirella mok?
+Hoeveel lampen hebben we nog?	Lumora lamp	Hoeveel lampen hebben we nog?
+Wat kost de mijn mok?	Mirella mok	Wat kost de mijn mok?
+Stuur een factuur naar Femke Haagsma.	Femke Haagsma	Stuur een factuur naar Femke Haagsma.
+Hoe ging de verkoop deze week?	Velora sjaal;Kroonvelt;Brindle rugzak	Hoe ging de verkoop deze week?
+Ja.	Jansen	Ja.
+Bel de klant terug.	Kroonvelt	Bel de klant terug.
+Wat is de zomer collectie?	zomercollectie	Wat is de zomercollectie?
+Bestel bij Kronfelt.	Kroonvelt	Bestel bij Kroonvelt.
+Bestel bij de groothandel.	Groothandel Verbeek	Bestel bij de groothandel.

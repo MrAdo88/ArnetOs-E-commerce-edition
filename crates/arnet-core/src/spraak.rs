@@ -106,6 +106,9 @@ pub fn install_stt(paths: &Paths, model: &str) -> Result<(), String> {
     if model == crate::spraak_sherpa::VAD_ID {
         return crate::spraak_sherpa::install_vad(paths);
     }
+    if model == crate::spraak_sherpa::PARAKEET_WORDS_ID {
+        return crate::spraak_sherpa::install_parakeet_words(paths);
+    }
     subtitles::download_model(paths, model)
 }
 
@@ -991,6 +994,8 @@ pub struct SttPlan {
     pub threads: usize,
     /// Videokaart gebruiken als die er is (B183, instelling `voice_stt_gpu`); anders `-ng`.
     pub gpu: bool,
+    /// Korte hint met eigen woorden (B371, `spraakwoorden::whisper_hint`); leeg = geen.
+    pub prompt: String,
 }
 
 /// Volgorde per modus: snel = het eerste geïnstalleerde van small, base, turbo; nauwkeurig = turbo,
@@ -1035,7 +1040,7 @@ pub fn stt_plan(paths: &Paths, settings: &Settings, secs: f32) -> Result<SttPlan
     // Venster op maat alleen voor small (sinds B366 twee keer de opnameduur, zie audio_ctx_for). Bij base en turbo ging whisper
     // daarmee soms tekst verzinnen (herhalingen), dus die rekenen het volle venster.
     let window = fast && info.id == "small";
-    Ok(SttPlan { model, model_id: info.id, greedy: fast, audio_ctx: if window { audio_ctx_for(secs) } else { 0 }, threads: stt_threads(), gpu: settings.voice_stt_gpu })
+    Ok(SttPlan { prompt: String::new(), model, model_id: info.id, greedy: fast, audio_ctx: if window { audio_ctx_for(secs) } else { 0 }, threads: stt_threads(), gpu: settings.voice_stt_gpu })
 }
 
 /// Het taalmodel voor spraak (B86/B177): zie `stt_plan`.
@@ -1055,12 +1060,15 @@ pub fn plan_args(plan: &SttPlan) -> Vec<String> {
     if !plan.gpu {
         a.push("-ng".into());
     }
+    if !plan.prompt.is_empty() {
+        a.extend(["--prompt".to_string(), plan.prompt.clone()]);
+    }
     a
 }
 
 /// Opname omzetten naar tekst met whisper.cpp. `lang`: "nl", "en", "ar" of "auto".
 pub fn transcribe(whisper: &Path, model: &Path, wav: &[u8], lang: &str) -> Result<String, String> {
-    let plan = SttPlan { model: model.to_path_buf(), model_id: "", greedy: false, audio_ctx: 0, threads: stt_threads(), gpu: false };
+    let plan = SttPlan { prompt: String::new(), model: model.to_path_buf(), model_id: "", greedy: false, audio_ctx: 0, threads: stt_threads(), gpu: false };
     transcribe_with(whisper, &plan, wav, lang)
 }
 
@@ -1133,15 +1141,17 @@ pub fn transcribe_auto(paths: &Paths, settings: &Settings, wav: &[u8], lang: &st
             (full, format!("mislukt: {e}"))
         }
     };
+    // B371: eigen woorden (bedrijfsnaam, woordenlijst, producten, relaties) voor hint, hotwords en nacorrectie.
+    let words = crate::spraakwoorden::collect(paths, &settings.company_name);
     let parakeet_chosen = settings.voice_stt_model == crate::spraak_sherpa::PARAKEET_ID;
     let parakeet_ready = crate::spraak_sherpa::parakeet_installed(paths);
     // Parakeet TDT v3: als de gebruiker hem kiest, of automatisch wanneer hij geïnstalleerd is en de taal niet Arabisch is.
     let mut fallback = Vec::new();
     if parakeet_chosen || (settings.voice_stt_model.is_empty() && parakeet_ready && lang != "ar") {
         let start = std::time::Instant::now();
-        match crate::spraak_sherpa::transcribe_parakeet(paths, &prepared, lang) {
+        match crate::spraak_sherpa::transcribe_parakeet(paths, &prepared, lang, &words) {
             Ok(raw) => {
-                let text = finish_transcript(&raw, &prepared)?;
+                let text = own_words(finish_transcript(&raw, &prepared)?, &words, CORRECT_PARAKEET);
                 return Ok(Transcript { text, model: crate::spraak_sherpa::PARAKEET_ID.into(), engine: "sherpa-parakeet".into(), ms: start.elapsed().as_millis() as u64, fallback: String::new(), vad });
             }
             Err(e) if parakeet_chosen => return Err(e),
@@ -1153,13 +1163,14 @@ pub fn transcribe_auto(paths: &Paths, settings: &Settings, wav: &[u8], lang: &st
         }
     }
     // B362: mislukt ook Whisper, dan staat de eerdere Parakeet-fout in de melding.
-    let plan = stt_plan(paths, settings, wav_seconds(&prepared)).map_err(|e| with_earlier(e, &fallback))?;
+    let mut plan = stt_plan(paths, settings, wav_seconds(&prepared)).map_err(|e| with_earlier(e, &fallback))?;
+    plan.prompt = crate::spraakwoorden::whisper_hint(&words);
     let dir = subtitles::whisper_dir();
     let start = std::time::Instant::now();
     if crate::spraak_server::server_bin(&dir, false).is_some() {
         match crate::spraak_server::transcribe_in(&dir, &plan, &prepared, lang) {
             Ok((raw, on_gpu)) => {
-                let text = finish_transcript(&raw, &prepared).map_err(|e| with_earlier(e, &fallback))?;
+                let text = own_words(finish_transcript(&raw, &prepared).map_err(|e| with_earlier(e, &fallback))?, &words, CORRECT_WHISPER);
                 let engine = if on_gpu { "whisper-server-gpu" } else { "whisper-server" };
                 return Ok(Transcript { text, model: plan.model_id.into(), engine: engine.into(), ms: start.elapsed().as_millis() as u64, fallback: fallback_note(&fallback), vad });
             }
@@ -1173,8 +1184,17 @@ pub fn transcribe_auto(paths: &Paths, settings: &Settings, wav: &[u8], lang: &st
     let cli = subtitles::whisper_bin(&dir).map_err(|e| with_earlier(e, &fallback))?;
     let start = std::time::Instant::now();
     let raw = whisper_cli_raw(&cli, &plan, &prepared, lang).map_err(|e| with_earlier(e, &fallback))?;
-    let text = finish_transcript(&raw, &prepared).map_err(|e| with_earlier(e, &fallback))?;
+    let text = own_words(finish_transcript(&raw, &prepared).map_err(|e| with_earlier(e, &fallback))?, &words, CORRECT_WHISPER);
     Ok(Transcript { text, model: plan.model_id.into(), engine: "whisper-cli".into(), ms: start.elapsed().as_millis() as u64, fallback: fallback_note(&fallback), vad })
+}
+
+/// Nacorrectie met eigen woorden na Parakeet en na Whisper (B371); gekozen op de meting in
+/// docs/SPRAAK-METING.md (fase 3).
+pub const CORRECT_PARAKEET: bool = true;
+pub const CORRECT_WHISPER: bool = true;
+
+fn own_words(text: String, words: &[String], on: bool) -> String {
+    if on && !words.is_empty() { crate::spraakwoorden::correct(&text, words) } else { text }
 }
 
 /// Foutmelding van Whisper, met wat er eerder misging (bijv. Parakeet), zodat geen van beide fouten verdwijnt (B362).
@@ -1320,9 +1340,12 @@ mod tests {
         assert_eq!(audio_ctx_for(14.0), 1500);
         assert_eq!(audio_ctx_for(60.0), 1500);
         assert_eq!(wav_seconds(&vec![0u8; 44 + 32_000 * 2]), 2.0);
-        let plan = SttPlan { model: PathBuf::from("m"), model_id: "small", greedy: true, audio_ctx: 300, threads: 4, gpu: false };
+        let plan = SttPlan { prompt: String::new(), model: PathBuf::from("m"), model_id: "small", greedy: true, audio_ctx: 300, threads: 4, gpu: false };
         assert_eq!(plan_args(&plan), ["-t", "4", "-bs", "1", "-bo", "1", "-ac", "300", "-ng"]);
-        assert!(!plan_args(&SttPlan { gpu: true, ..plan }).contains(&"-ng".to_string()));
+        assert!(!plan_args(&SttPlan { gpu: true, ..plan.clone() }).contains(&"-ng".to_string()));
+        // B371: eigen woorden als hint achteraan, als één argument.
+        let hinted = plan_args(&SttPlan { prompt: "Woorden: Lumora lamp, Kroonvelt.".into(), ..plan });
+        assert_eq!(&hinted[hinted.len() - 2..], ["--prompt", "Woorden: Lumora lamp, Kroonvelt."]);
         assert!((1..=8).contains(&stt_threads()));
     }
 
