@@ -125,9 +125,15 @@ pub struct Keuze {
     pub rol: &'static str,
 }
 
+/// B360: ARNET's eigen proefmodellen (Dunky) zijn alleen getraind op de korte vaste meetopdrachten, niet op de
+/// gesprekken en taken van de app. Modelkeuze "auto" kiest ze nooit zelf, ook niet via een rol.
+pub fn eigen_proefmodel(model: &str) -> bool {
+    model.trim().to_lowercase().starts_with("dunky")
+}
+
 /// De drie rollen van de ARNET-modelfamilie. Een rol is een **plek** in de router, geen model: de
-/// gebruiker vult er een open model in dat al op de computer staat. Eigen (bijgetrainde) ARNET-modellen
-/// bestaan nog niet; als ze er komen, worden ze hier op dezelfde manier ingevuld.
+/// gebruiker vult er een open model in dat al op de computer staat. ARNET's eigen proefmodel Dunky (B346) hoort hier
+/// (nog) niet: het is alleen getraind op vaste meetopdrachten en verzon in een ARIA-proef acties (B360).
 #[derive(Clone, Copy, Debug, Serialize, PartialEq, Eq)]
 pub enum Rol {
     /// ARNET Dunky: herkennen, doorsturen, eenvoudige taken.
@@ -241,7 +247,10 @@ pub fn kies_met_rollen_en_statistiek(
     rollen: &Rollen,
     p50_ms: &std::collections::BTreeMap<String, i64>,
 ) -> Option<Keuze> {
-    let mut models: Vec<&Kandidaat> = kandidaten.iter().filter(|k| !k.name.is_empty() && !is_embedding(&k.name)).collect();
+    // B360: eigen proefmodellen (Dunky) kiest "auto" nooit, ook niet als rol (zie `eigen_proefmodel`).
+    let mut models: Vec<&Kandidaat> = kandidaten.iter().filter(|k| !k.name.is_empty() && !is_embedding(&k.name) && !eigen_proefmodel(&k.name)).collect();
+    let zonder_proef = |m: &String| if eigen_proefmodel(m) { String::new() } else { m.clone() };
+    let rollen = &Rollen { klein: zonder_proef(&rollen.klein), midden: zonder_proef(&rollen.midden), groot: zonder_proef(&rollen.groot) };
     if models.is_empty() {
         return None;
     }
@@ -467,6 +476,22 @@ mod tests {
         // Geen enkel bruikbaar model: geen keuze (de aanroeper geeft een eerlijke fout), ook met rollen.
         assert!(kies_met_rollen(eenvoudig, &[], &[], &rollen).is_none());
         assert!(geldige_rolnaam("") && geldige_rolnaam("qwen2.5:7b") && !geldige_rolnaam("qwen 7b") && !geldige_rolnaam(&"x".repeat(101)));
+    }
+
+    #[test]
+    fn eigen_proefmodel_wordt_nooit_vanzelf_gekozen() {
+        // B360: Dunky verzon in een ARIA-proef acties. Als kleinste model (zonder rol) niet gekozen...
+        let models = [k("dunky:v0.7", 1.5), k("qwen2.5:3b", 3.1)];
+        let leeg = Rollen { klein: String::new(), midden: String::new(), groot: String::new() };
+        assert_eq!(kies_met_rollen("Hoi", &models, &[], &leeg).unwrap().model, "qwen2.5:3b");
+        // ...en ook niet als het in een rol staat (dan valt de rol weg, met de gewone keuze).
+        let rol = Rollen { klein: "dunky:v0.7".into(), midden: "dunky:v0.7".into(), groot: "dunky:v0.7".into() };
+        for t in ["Hoi", "Leg stap voor stap uit waarom de marge daalt en bereken de kostprijs per product."] {
+            assert_eq!(kies_met_rollen(t, &models, &[], &rol).unwrap().model, "qwen2.5:3b", "{t}");
+        }
+        // Alleen Dunky: geen keuze (de aanroeper zegt eerlijk waarom).
+        assert!(kies_met_rollen("Hoi", &[k("dunky:v0.7", 1.5)], &[], &leeg).is_none());
+        assert!(eigen_proefmodel("Dunky:v0.8") && !eigen_proefmodel("qwen2.5:1.5b"));
     }
 
     #[test]

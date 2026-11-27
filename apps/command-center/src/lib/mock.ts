@@ -1717,7 +1717,7 @@ export function createMockBackend(
     bestand: "dunky-v0.7-q8_0.gguf",
     sha256: "44da71b17d8b6c74d518f2ce7811ef218572c8309190c24a75a5b1d6302084e0",
     bytes: 1_646_572_736,
-    uitleg: "Dunky v0.7 (proefversie): ARNET's eigen bijgetrainde kleine model op basis van Qwen2.5-1.5B (Apache-2.0). In onze proefmeting kiest het gereedschap en volgt het regels veel beter dan het basismodel; productteksten zijn nog zwak, dus altijd nalezen.",
+    uitleg: "Dunky v0.7 (proefversie): ARNET's eigen bijgetrainde kleine model op basis van Qwen2.5-1.5B (Apache-2.0). Alleen getraind op korte vaste meetopdrachten; in gesprekken met ARIA nog niet bruikbaar. Alleen om te proberen, en altijd nalezen.",
     download: "https://github.com/MrAdo88/ArnetOs-E-commerce-edition/releases/tag/dunky-v0.7",
   };
   // Zelfde lijst als ollama_beheer::CATALOG (B221); de laatste waarde: aanrader voor agents mogelijk.
@@ -2224,6 +2224,10 @@ export function createMockBackend(
       if ([next.ai_rol_klein, next.ai_rol_midden, next.ai_rol_groot].some((m) => (m ?? "").length > 100 || /\s/.test(m ?? ""))) {
         throw "Een model voor een rol (klein, midden, groot) heeft geen spaties en is hooguit 100 tekens";
       }
+      // Zelfde regel als Settings::validate (B360): Dunky krijgt geen rol.
+      if ([next.ai_rol_klein, next.ai_rol_midden, next.ai_rol_groot].some((m) => (m ?? "").trim().toLowerCase().startsWith("dunky"))) {
+        throw "Dunky (proefversie) kan geen rol krijgen: ARNET kiest het niet zelf, omdat het in een proef met ARIA acties verzon. Kies Dunky zelf bij een agent om het te proberen.";
+      }
       // Zelfde regel als store::save_settings_locked: een model hoort bij één aanbieder (CORE-004).
       if (next.ai_provider !== settings.ai_provider && next.ai_model === settings.ai_model && next.ai_model.trim()) next = { ...next, ai_model: "" };
       const changes: string[] = [];
@@ -2396,16 +2400,11 @@ export function createMockBackend(
         dunky: DUNKY,
       };
     },
-    async dunkyToevoegen(alsKlein) {
-      // Demo: er wordt geen bestand gekozen of gecontroleerd; zo ziet het eruit als het juiste bestand is gekozen.
+    async dunkyToevoegen() {
+      // Demo: er wordt geen bestand gekozen of gecontroleerd; zo ziet het eruit als het juiste bestand is gekozen. Geen rol (B360).
       if (!ollamaModels.some((m) => m.name === DUNKY.naam)) ollamaModels.push({ name: DUNKY.naam, size_mb: Math.round(DUNKY.bytes / 1024 / 1024), modified: now(), parameters: "1.5B", quantization: "Q8_0" });
       append("Eigen AI-model toegevoegd", `${DUNKY.naam} uit ${DUNKY.bestand} (demo)`);
-      // Net als de kern: de rol pas na het toevoegen, alleen dat ene veld, met de gewone logregel.
-      if (alsKlein && settings.ai_rol_klein !== DUNKY.naam) {
-        append("Instelling gewijzigd", `Model voor rol klein: ${settings.ai_rol_klein || "(automatisch)"} → ${DUNKY.naam}`);
-        settings = { ...settings, ai_rol_klein: DUNKY.naam };
-      }
-      return { naam: DUNKY.naam, rol_klein: alsKlein, melding: null };
+      return DUNKY.naam;
     },
     async ollamaPull(name) {
       if (!/^[A-Za-z0-9._:/-]{1,100}$/.test(name.trim()) || name.includes("..")) throw "Geef een modelnaam zoals qwen2.5:7b (zie ollama.com/library)";

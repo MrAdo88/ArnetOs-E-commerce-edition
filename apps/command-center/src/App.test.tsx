@@ -1334,10 +1334,10 @@ describe("Command Center", () => {
     settingsTile("AI & Agents");
     const group = await screen.findByRole("group", { name: "Lokaal model per rol" });
     expect(group.textContent).toContain("nooit een betaalde AI");
-    expect(group.textContent).toContain("eigen getrainde ARNET-modellen zijn er nog niet");
+    expect(group.textContent).toContain("eigen proefmodel Dunky kan hier (nog) niet");
     const inputs = within(group).getAllByRole("textbox") as HTMLInputElement[];
     expect(inputs.length).toBe(3);
-    fireEvent.change(within(group).getByLabelText(/Klein \(Dunky\)/), { target: { value: "qwen2.5:1.5b" } });
+    fireEvent.change(within(group).getByLabelText(/^Klein:/), { target: { value: "qwen2.5:1.5b" } });
     fireEvent.change(within(group).getByLabelText(/Groot \(Dark Horse\)/), { target: { value: "qwen2.5:7b" } });
     fireEvent.click(within(group).getByRole("button", { name: /Rollen opslaan/ }));
     await waitFor(async () => {
@@ -5426,19 +5426,21 @@ describe("Ronde 2, deel B: gewone woorden in de geldschermen (B343)", () => {
   });
 });
 
-describe("Dunky toevoegen (B346)", () => {
-  it("Dunky-bestand toevoegen zet het model op de computer en in de rol Klein; fout bestand geeft een duidelijke melding", async () => {
+describe("Dunky toevoegen (B346, B360)", () => {
+  it("Dunky-bestand toevoegen zet het model op de computer, zonder rol; eerlijke waarschuwing; fout bestand geeft een duidelijke melding", async () => {
     const backend = createMockBackend();
     render(<App backend={backend} />);
     await screen.findByText("Systeemstatus");
     nav("AI Connect");
     const blok = within(await screen.findByRole("region", { name: "Dunky (proefversie)" }));
     expect(blok.getByText(/altijd nalezen/)).toBeTruthy();
+    expect(blok.getByRole("note", { name: "Nog niet voor dagelijks werk" }).textContent).toContain("ARNET kiest Dunky daarom nooit zelf");
     expect(blok.getByText(/dunky-v0\.7-q8_0\.gguf \(± 1,6 GB\)\. Download het van de/)).toBeTruthy();
     expect(blok.getByText("https://github.com/MrAdo88/ArnetOs-E-commerce-edition/releases/tag/dunky-v0.7")).toBeTruthy();
+    expect(blok.queryByRole("checkbox")).toBeNull();
     fireEvent.click(blok.getByRole("button", { name: "Dunky-bestand kiezen en toevoegen" }));
-    expect((await blok.findByRole("status")).textContent).toContain("dunky:v0.7 staat nu op deze computer en is ingesteld voor de rol Klein");
-    expect((await backend.getSettings()).ai_rol_klein).toBe("dunky:v0.7");
+    expect((await blok.findByRole("status")).textContent).toBe("dunky:v0.7 staat nu op deze computer.");
+    expect((await backend.getSettings()).ai_rol_klein).toBe("");
     expect(await within(await screen.findByRole("region", { name: "Dunky (proefversie)" })).findByText("dunky:v0.7 staat op deze computer")).toBeTruthy();
     cleanup();
     // Een fout bestand: de melding van de kern komt in beeld.
@@ -5452,19 +5454,14 @@ describe("Dunky toevoegen (B346)", () => {
     expect((await b2.findByRole("status")).textContent).toContain("controlegetal klopt niet");
   });
 
-  it("zonder vinkje blijft de rol Klein staan; niets gekozen = niets veranderd; rol mislukt = eerlijke melding", async () => {
+  it("Dunky als rol wordt geweigerd, met uitleg (B360)", async () => {
     const backend = createMockBackend();
-    render(<App backend={backend} />);
-    await screen.findByText("Systeemstatus");
-    nav("AI Connect");
-    const blok = within(await screen.findByRole("region", { name: "Dunky (proefversie)" }));
-    fireEvent.click(blok.getByRole("checkbox"));
-    fireEvent.click(blok.getByRole("button", { name: "Dunky-bestand kiezen en toevoegen" }));
-    const status = (await blok.findByRole("status")).textContent ?? "";
-    expect(status).toContain("dunky:v0.7 staat nu op deze computer.");
-    expect(status).not.toContain("rol Klein");
+    const s = await backend.getSettings();
+    await expect(backend.saveSettings({ ...s, ai_rol_klein: "dunky:v0.7" })).rejects.toContain("Dunky (proefversie) kan geen rol krijgen");
     expect((await backend.getSettings()).ai_rol_klein).toBe("");
-    cleanup();
+  });
+
+  it("niets gekozen = niets veranderd", async () => {
     let gevraagd = 0;
     const base = createMockBackend();
     const annuleren = { ...base, dunkyToevoegen: async () => { gevraagd++; return null; } };
@@ -5476,16 +5473,9 @@ describe("Dunky toevoegen (B346)", () => {
     await waitFor(() => expect(gevraagd).toBe(1));
     expect(b2.queryByRole("status")).toBeNull();
     expect((await base.aiconnectOverview()).ollama.models.some((m) => m.name === "dunky:v0.7")).toBe(false);
-    cleanup();
-    const half = { ...createMockBackend(), dunkyToevoegen: async () => ({ naam: "dunky:v0.7", rol_klein: false, melding: "Dunky staat op deze computer, maar de rol Klein kon niet worden ingesteld (test). Stel hem in bij Instellingen › AI & Agents." }) };
-    render(<App backend={half} />);
-    await screen.findByText("Systeemstatus");
-    nav("AI Connect");
-    const b3 = within(await screen.findByRole("region", { name: "Dunky (proefversie)" }));
-    fireEvent.click(b3.getByRole("button", { name: "Dunky-bestand kiezen en toevoegen" }));
-    expect((await b3.findByRole("status")).textContent).toContain("rol Klein kon niet worden ingesteld");
   });
 });
+
 
 describe("Samengevoegde schermen met tabbladen (B352)", () => {
   it("Boekhouding en Koppelingen: elk tabblad opent zijn eigen inhoud; zoeken komt in het juiste tabblad uit", async () => {

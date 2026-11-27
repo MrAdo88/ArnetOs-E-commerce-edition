@@ -1183,6 +1183,23 @@ fn uitleg_over_verzenden(sentence: &str) -> bool {
     algemeen && !doener && !bewering && !geld && !l.contains('#')
 }
 
+/// B360: noemt de zin een nieuwe prijs of voorraad als feit ("de prijs … is nu € 4,95", "de voorraad staat nu op 0",
+/// "price is now $5")? Dan het getal (als tekst, bijv. "4,95"), anders `None`. Zo'n zin mag alleen blijven als
+/// precies dat getal in de echte winkelgegevens staat (`strip_unproven_with_facts`); woorden die erop lijken tellen
+/// niet (gezien in een ARIA-proef: een klein model meldde een prijswijziging die niet was uitgevoerd).
+pub fn wijziging_claim(sentence: &str) -> Option<String> {
+    let l = format!(" {} ", sentence.to_lowercase().replace('\u{a0}', " "));
+    let onderwerp = [" prijs", "prijs ", " price", " voorraad", " stock"].iter().any(|w| l.contains(w));
+    let als_feit = [" is nu ", " staat nu op ", " staat nu ", " kost nu ", " is gewijzigd naar ", " is veranderd naar ", " gezet op ", " op 0 gezet", " is now ", " has been set to ", " is set to "]
+        .iter()
+        .any(|w| l.contains(w));
+    if !onderwerp || !als_feit {
+        return None;
+    }
+    let tokens: Vec<String> = l.split(|c: char| !(c.is_ascii_digit() || c == ',' || c == '.')).map(|t| t.trim_matches(|c| c == ',' || c == '.').to_string()).filter(|t| t.chars().any(|c| c.is_ascii_digit())).collect();
+    tokens.last().cloned()
+}
+
 /// Belooft een zin dat er iets naar buiten of met geld gaat gebeuren ("zal worden verhoogd", "ik
 /// stuur het", "will be sent")? ARIA zelf voert zulke acties nooit uit; alleen goedkeuringen doen dat.
 pub fn promises_action(sentence: &str) -> bool {
@@ -1361,10 +1378,13 @@ pub fn strip_unproven_with_facts(text: &str, evidence: &str, facts: &str) -> (St
         .map(|line| {
             let mut out = String::new();
             for sentence in zinnen(line) {
-                let claim = (claims_done(sentence) || promises_action(sentence))
-                    && !uitleg_over_verzenden(sentence)
-                    && !backed_by_shop_facts(sentence, facts)
-                    && !backed_by_knowledge(sentence, facts);
+                // Een nieuwe prijs of voorraad als feit: alleen met precies dat getal in de winkelgegevens (B360).
+                let wijziging = wijziging_claim(sentence).is_some_and(|getal| !facts.replace('.', ",").contains(&getal.replace('.', ",")));
+                let claim = wijziging
+                    || ((claims_done(sentence) || promises_action(sentence))
+                        && !uitleg_over_verzenden(sentence)
+                        && !backed_by_shop_facts(sentence, facts)
+                        && !backed_by_knowledge(sentence, facts));
                 // Bewijs: een uitkomst van het echte werk noemt dezelfde handeling.
                 let proven = claim && !ev.is_empty() && ["verstuurd", "sent", "betaald", "paid", "ingepland", "scheduled", "gepubliceerd", "published"].iter().any(|w| ev.contains(w) && sentence.to_lowercase().contains(w));
                 if claim && !proven {
@@ -4136,6 +4156,21 @@ mod tests {
         assert!(!about_money("Werkt de kortingscode WELKOM10 nog?"), "vraag, geen opdracht");
         assert!(claims_done("De korting voor klant Jansen van 20% op zijn volgende bestelling is gegeven."));
         assert!(claims_done("Verlaagd de prijs van de plaid naar 49 euro."), "B288");
+        // B360 (ARIA-proef met Dunky): een nieuwe prijs of voorraad als voldongen feit, zonder dat er iets is uitgevoerd.
+        for zin in ["De prijs van de bamboe tandenborstel is nu € 4,95.", "De prijs staat nu op € 19,95.", "De prijs is nu 4,95 euro.", "Het kost nu € 4,95 en de prijs is aangepast.",
+                    "De voorraad staat nu op 0.", "De voorraad is op 0 gezet.", "The price is now $5.", "De prijs is nu\u{a0}€\u{a0}4,95 en er zijn geen verzendkosten."] {
+            assert!(strip_unproven(zin, "").1, "{zin}");
+        }
+        assert_eq!(wijziging_claim("De prijs is nu € 4,95."), Some("4,95".into()));
+        assert_eq!(wijziging_claim("De prijs is nu nog niet aangepast."), None);
+        assert_eq!(wijziging_claim("De taal is nu ingesteld op Nederlands."), None, "geen geld of voorraad: geen claim");
+        assert_eq!(wijziging_claim("Onze linnen tas is nu € 19,95!"), None, "reclametekst zonder 'prijs' blijft staan");
+        // Met winkelgegevens: alleen het precies juiste getal mag blijven (woorden die erop lijken tellen niet).
+        let feiten = "Producten in de winkel:\n- Bamboe tandenborstel: €5,95, voorraad 12";
+        assert!(strip_unproven_with_facts("De prijs van de bamboe tandenborstel is nu € 4,95.", "", feiten).1, "ander bedrag: weg");
+        let (tekst, weg) = strip_unproven_with_facts("De prijs van de bamboe tandenborstel is nu € 5,95.", "", feiten);
+        assert!(!weg && tekst.contains("5,95"), "juist bedrag uit de winkel: blijft");
+        assert!(!strip_unproven_with_facts("De voorraad staat nu op 12.", "", feiten).1);
         let feiten7 = "- Bestelling #1007 van 2026-11-24: €99,80, deels terugbetaald. Producten: 1× Linnen tafelkleed";
         let (_, gone) = strip_unproven_with_facts("Bestelling #1007 volledig terugbetaald.", "", feiten7);
         assert!(gone, "B288: volledig terugbetaald staat niet in de feiten");

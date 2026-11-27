@@ -440,6 +440,9 @@ impl Settings {
         if [&self.ai_rol_klein, &self.ai_rol_midden, &self.ai_rol_groot].iter().any(|m| !crate::modelkeuze::geldige_rolnaam(m)) {
             return Err("Een model voor een rol (klein, midden, groot) heeft geen spaties en is hooguit 100 tekens".into());
         }
+        if [&self.ai_rol_klein, &self.ai_rol_midden, &self.ai_rol_groot].iter().any(|m| crate::modelkeuze::eigen_proefmodel(m)) {
+            return Err("Dunky (proefversie) kan geen rol krijgen: ARNET kiest het niet zelf, omdat het in een proef met ARIA acties verzon. Kies Dunky zelf bij een agent om het te proberen.".into());
+        }
         if !self.shopify_shop.is_empty() && !cfg!(test) {
             crate::shopify::normalize_shop(&self.shopify_shop)?;
         }
@@ -827,11 +830,22 @@ fn settings_from(conn: &rusqlite::Connection, paths: &Paths) -> Result<Settings,
     if exists {
         let raw: Option<String> = conn.query_row("SELECT payload FROM settings_state WHERE id=1", [], |r| r.get(0)).optional().map_err(crate::db::err)?;
         if let Some(raw) = raw {
-            return serde_json::from_str(&raw).map_err(|e| format!("Instellingen in de database zijn beschadigd: {e}"));
+            return serde_json::from_str(&raw).map(zonder_proefrollen).map_err(|e| format!("Instellingen in de database zijn beschadigd: {e}"));
         }
     }
     // Alleen de eerste keer: oudere installaties gebruiken instellingen.json.
-    read_json(&paths.settings_file())
+    read_json(&paths.settings_file()).map(zonder_proefrollen)
+}
+
+/// B360: een eigen proefmodel (Dunky) als rol werd vroeger ingesteld (B346), maar "auto" kiest het niet meer. Zo'n
+/// rol wordt bij het inlezen leeg, zodat de instellingen niet tonen wat niet gebeurt; opslaan bewaart dan de lege rol.
+fn zonder_proefrollen(mut s: Settings) -> Settings {
+    for rol in [&mut s.ai_rol_klein, &mut s.ai_rol_midden, &mut s.ai_rol_groot] {
+        if crate::modelkeuze::eigen_proefmodel(rol) {
+            rol.clear();
+        }
+    }
+    s
 }
 
 pub(crate) fn store_settings_in(conn: &rusqlite::Connection, settings: &Settings) -> Result<(), String> {
@@ -1038,6 +1052,21 @@ mod tests {
             data_dir: dir.path().join("data"),
         };
         (dir, paths)
+    }
+
+    #[test]
+    fn dunky_als_rol_wordt_bij_inlezen_leeg_en_nieuw_geweigerd() {
+        // B360: een rol "dunky:v0.7" uit B346 (het vinkje) blokkeert niets en toont niet wat niet gebeurt.
+        let (_d, p) = temp_paths();
+        save_settings(&p, &load_settings(&p).unwrap()).unwrap();
+        let conn = crate::db::open(&p).unwrap();
+        let oud = Settings { ai_rol_klein: "dunky:v0.7".into(), ai_rol_midden: "qwen2.5:7b".into(), ..load_settings(&p).unwrap() };
+        store_settings_in(&conn, &oud).unwrap();
+        let s = load_settings(&p).unwrap();
+        assert_eq!((s.ai_rol_klein.as_str(), s.ai_rol_midden.as_str()), ("", "qwen2.5:7b"));
+        save_settings(&p, &s).unwrap();
+        let nieuw = Settings { ai_rol_klein: "dunky:v0.7".into(), ..load_settings(&p).unwrap() };
+        assert!(nieuw.validate().unwrap_err().contains("Dunky (proefversie) kan geen rol krijgen"));
     }
 
     #[test]
