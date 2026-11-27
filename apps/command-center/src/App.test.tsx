@@ -50,6 +50,9 @@ const nav = (name: string) => {
     const groupBtn = within(menu).queryAllByRole("button", { name: exact(g.label) })[0];
     if (groupBtn) {
       fireEvent.click(groupBtn);
+      // Alleen pictogrammen (ingeklapt of smal venster, B341): de klik opent "Alles onder …"; kies daar de pagina.
+      const menuDialog = screen.queryByRole("dialog", { name: `Alles onder ${g.label}` });
+      if (menuDialog) return fireEvent.click(within(menuDialog).getAllByRole("button", { name: new RegExp(`^${label.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")}`) })[0]);
       const subs = within(menu).queryAllByRole("button", { name: exact(label) });
       if (subs.length && (g.label !== label || subs.length > 1)) fireEvent.click(subs[subs.length - 1]);
       return;
@@ -5195,5 +5198,33 @@ describe("Rustig en in gewone woorden (B335)", () => {
       expect((await screen.findAllByText("Weergave")).length).toBeGreaterThan(0);
       expect(screen.queryByText(/Niets gevonden/)).toBeNull();
     }
+  });
+});
+
+describe("Review fase 5 (B341)", () => {
+  it("zoeken op een oude paginanaam vindt de pagina onder de nieuwe naam", async () => {
+    render(<App backend={createMockBackend()} />);
+    await screen.findByText("Systeemstatus");
+    for (const [oud, nieuw] of [["AI Connect", "AI kiezen"], ["Task Commander", "Plannen"], ["Learning Studio", "Kennis en leren"], ["Dashboard", "Overzicht"], ["Connectors", "Koppelingen (gevorderd)"], ["Alle applicaties", "Alle onderdelen"]]) {
+      fireEvent.keyDown(window, { key: "k", ctrlKey: true });
+      const box = await screen.findByRole("combobox", { name: /Zoek een app/ });
+      fireEvent.change(box, { target: { value: oud } });
+      expect(screen.getAllByRole("option").some((o) => o.textContent?.startsWith(nieuw)), `${oud} → ${nieuw}`).toBe(true);
+      fireEvent.keyDown(box, { key: "Escape" });
+    }
+  });
+
+  it("alleen pictogrammen (ingeklapt): een klik op een onderdeel opent 'alles onder …'; Escape zet de focus terug", async () => {
+    render(<App backend={createMockBackend()} />);
+    await screen.findByText("Systeemstatus");
+    fireEvent.click(screen.getByRole("button", { name: "Zijbalk inklappen" }));
+    const geld = await within(mainMenu()).findByRole("button", { name: "Geld" });
+    expect(geld.getAttribute("aria-haspopup")).toBe("dialog");
+    fireEvent.click(geld);
+    const m = within(await screen.findByRole("dialog", { name: "Alles onder Geld" }));
+    expect(m.getAllByRole("button", { name: /^Grootboek/ }).length).toBeGreaterThan(0);
+    fireEvent.keyDown(window, { key: "Escape" });
+    await waitFor(() => expect(screen.queryByRole("dialog", { name: "Alles onder Geld" })).toBeNull());
+    await waitFor(() => expect(document.activeElement).toBe(geld));
   });
 });
