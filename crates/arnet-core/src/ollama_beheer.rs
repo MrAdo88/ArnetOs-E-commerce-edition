@@ -385,7 +385,7 @@ pub fn eigen_model_toevoegen(paths: &Paths, url: &str, model: &EigenModel, pad: 
     }
 }
 
-/// Dunky toevoegen vanuit een gekozen bestand (B346). Geen rol (B356): in een ARIA-proef verzon Dunky acties, dus
+/// Dunky toevoegen vanuit een gekozen bestand (B346). Geen rol (B360): in een ARIA-proef verzon Dunky acties, dus
 /// ARNET kiest het nooit zelf; wie het wil proberen, kiest het zelf bij een agent.
 pub fn dunky_toevoegen(paths: &Paths, pad: &std::path::Path, voortgang: &mut dyn FnMut(&str)) -> Result<String, String> {
     let url = crate::store::load_settings(paths)?.ollama_url;
@@ -640,7 +640,7 @@ mod tests {
         assert!(eigen_model_toevoegen(&p, &url, &model, &pad, &mut |_| {}).unwrap_err().contains("unsupported architecture"));
         let log = crate::store::read_log(&p, 50).unwrap();
         assert!(log.iter().filter(|l| l.action == "Eigen AI-model toevoegen mislukt").count() == 3 && log.iter().any(|l| l.action == "Eigen AI-model toevoegen"));
-        // Toevoegen raakt de rollen niet (B356).
+        // Toevoegen raakt de rollen niet (B360).
         let mut s = crate::store::load_settings(&p).unwrap();
         let (url, _) = server(vec![ok(json!({})), ok(json!({"status": "success"}))]);
         s.ollama_url = url;

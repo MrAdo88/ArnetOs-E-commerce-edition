@@ -1099,7 +1099,7 @@ fn auto_model(conn: &Connection, settings: &Settings, cfg: &AgentConfig, agent_i
     let geladen: Vec<String> = st.loaded.iter().map(|l| l.name.clone()).collect();
     let p50 = crate::modelregister::ollama_latencies(conn).unwrap_or_default();
     let rollen = crate::modelkeuze::Rollen { klein: settings.ai_rol_klein.clone(), midden: settings.ai_rol_midden.clone(), groot: settings.ai_rol_groot.clone() };
-    // B356: "auto" kiest een eigen proefmodel (Dunky) nooit; staat alleen dat erop, dan zeggen we dat eerlijk.
+    // B360: "auto" kiest een eigen proefmodel (Dunky) nooit; staat alleen dat erop, dan zeggen we dat eerlijk.
     let alleen_proef = st.models.iter().any(|m| crate::modelkeuze::eigen_proefmodel(&m.name)) && st.models.iter().all(|m| crate::modelkeuze::eigen_proefmodel(&m.name) || crate::modelkeuze::is_embedding(&m.name));
     let keuze = crate::modelkeuze::kies_met_rollen_en_statistiek(text, &kandidaten, &geladen, &rollen, &p50).ok_or(if alleen_proef {
         "Modelkeuze \"auto\": alleen Dunky (proefversie) staat op deze computer, en dat kiest ARNET niet zelf. Kies Dunky zelf bij een agent, of download een ander model bij AI kiezen."
@@ -1626,7 +1626,7 @@ mod tests {
         let last = crate::modelkeuze::laatste().into_iter().find(|l| l.agent == "klantenservice").unwrap();
         assert_eq!(last.model, "qwen2.5:7b");
         assert!(last.reden.contains("grootste model"));
-        // B356: Dunky staat erop en is zelfs de rol Klein, maar "auto" kiest het niet (verzon acties in de ARIA-proef).
+        // B360: Dunky staat erop en is zelfs de rol Klein, maar "auto" kiest het niet (verzon acties in de ARIA-proef).
         let met_dunky = json!({"models": [
             {"name": "dunky:v0.7", "size": 1_646_572_736u64, "details": {"parameter_size": "1.5B"}},
             {"name": "llama3.2:1b", "size": 1_300_000_000u64, "details": {"parameter_size": "1.2B"}}]});

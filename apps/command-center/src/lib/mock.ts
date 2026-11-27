@@ -2224,7 +2224,7 @@ export function createMockBackend(
       if ([next.ai_rol_klein, next.ai_rol_midden, next.ai_rol_groot].some((m) => (m ?? "").length > 100 || /\s/.test(m ?? ""))) {
         throw "Een model voor een rol (klein, midden, groot) heeft geen spaties en is hooguit 100 tekens";
       }
-      // Zelfde regel als Settings::validate (B356): Dunky krijgt geen rol.
+      // Zelfde regel als Settings::validate (B360): Dunky krijgt geen rol.
       if ([next.ai_rol_klein, next.ai_rol_midden, next.ai_rol_groot].some((m) => (m ?? "").trim().toLowerCase().startsWith("dunky"))) {
         throw "Dunky (proefversie) kan geen rol krijgen: ARNET kiest het niet zelf, omdat het in een proef met ARIA acties verzon. Kies Dunky zelf bij een agent om het te proberen.";
       }
@@ -2401,7 +2401,7 @@ export function createMockBackend(
       };
     },
     async dunkyToevoegen() {
-      // Demo: er wordt geen bestand gekozen of gecontroleerd; zo ziet het eruit als het juiste bestand is gekozen. Geen rol (B356).
+      // Demo: er wordt geen bestand gekozen of gecontroleerd; zo ziet het eruit als het juiste bestand is gekozen. Geen rol (B360).
       if (!ollamaModels.some((m) => m.name === DUNKY.naam)) ollamaModels.push({ name: DUNKY.naam, size_mb: Math.round(DUNKY.bytes / 1024 / 1024), modified: now(), parameters: "1.5B", quantization: "Q8_0" });
       append("Eigen AI-model toegevoegd", `${DUNKY.naam} uit ${DUNKY.bestand} (demo)`);
       return DUNKY.naam;

@@ -5364,7 +5364,7 @@ describe("Ronde 2, deel B: gewone woorden in de geldschermen (B343)", () => {
   });
 });
 
-describe("Dunky toevoegen (B346, B356)", () => {
+describe("Dunky toevoegen (B346, B360)", () => {
   it("Dunky-bestand toevoegen zet het model op de computer, zonder rol; eerlijke waarschuwing; fout bestand geeft een duidelijke melding", async () => {
     const backend = createMockBackend();
     render(<App backend={backend} />);
@@ -5392,7 +5392,7 @@ describe("Dunky toevoegen (B346, B356)", () => {
     expect((await b2.findByRole("status")).textContent).toContain("controlegetal klopt niet");
   });
 
-  it("Dunky als rol wordt geweigerd, met uitleg (B356)", async () => {
+  it("Dunky als rol wordt geweigerd, met uitleg (B360)", async () => {
     const backend = createMockBackend();
     const s = await backend.getSettings();
     await expect(backend.saveSettings({ ...s, ai_rol_klein: "dunky:v0.7" })).rejects.toContain("Dunky (proefversie) kan geen rol krijgen");

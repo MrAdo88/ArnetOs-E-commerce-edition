@@ -848,7 +848,7 @@ soms iets. Dit is een AI-oordeel, geen menselijk. Uitslag: `docs/metingen/taaloo
   77; `docs/metingen/e-commerce-v4-dunky-v0.7-via-app-ollama-20261127.md`). Opnieuw bouwen uit de bewaarde adapter geeft dezelfde 338 gewichtenblokken; alleen het naamveld verschilt.
 - **Niet getest:** de knop in de echte desktopapp op Windows, macOS of Linux (het venster om een bestand te kiezen).
 
-### ARIA-proef met Dunky (B356)
+### ARIA-proef met Dunky (B360)
 
 Op verzoek van de founder kreeg ARIA 14 gewone ondernemersvragen met `dunky:v0.7` als model, precies zoals in de app.
 **Snel genoeg** (mediaan 4,6 s op de processor), **maar als gesprekspartner niet bruikbaar**: het beweerde een

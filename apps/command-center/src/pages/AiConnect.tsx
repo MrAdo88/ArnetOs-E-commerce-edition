@@ -363,7 +363,7 @@ function Ollama({ o, reload }: { o: AiConnectOverview; reload: () => void }) {
 
 /**
  * B346: ARNET's eigen model (Dunky, proefversie) toevoegen uit een gedownload bestand. De kern controleert het
- * controlegetal voordat er iets naar Ollama gaat. Geen rol Klein meer (B356): in de ARIA-proef verzon Dunky acties.
+ * controlegetal voordat er iets naar Ollama gaat. Geen rol Klein meer (B360): in de ARIA-proef verzon Dunky acties.
  */
 function Dunky({ o, model, reload }: { o: AiConnectOverview; model: EigenModel; reload: () => void }) {
   const { backend } = useApp();

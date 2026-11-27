@@ -1,4 +1,4 @@
-//! Proef (B356): ARIA krijgt gewone ondernemersvragen met een lokaal model (bijv. Dunky), precies via
+//! Proef (B360): ARIA krijgt gewone ondernemersvragen met een lokaal model (bijv. Dunky), precies via
 //! `assistent::ask_agent_streaming` zoals in de app. Draait alleen met de hand:
 //!
 //!   ARNET_ARIA_MODEL=dunky:v0.7 ARNET_ARIA_OUT=proef.md cargo test --test aria_dunky_proef -- --ignored --nocapture

@@ -417,10 +417,10 @@ qwen2.5:7b (anders gestelde vraag: 66). Rapport met logboek per vraag: `reports/
 - Taaloordeel ronde 1 (B336): blind door een aparte Claude-agent (op verzoek van de founder). v0.7 schrijft het best
   (6 van 10, cijfer 4,0 tegen 2,8 basis), maar geen tekst kan zo online. v0.7 is de kandidaat; uitbrengen apart akkoord.
 - Dunky in de app (B346): bij AI kiezen → Ollama het blok "Dunky (proefversie)". Je kiest het Dunky-bestand; ARNET
-  controleert het en zet het in Ollama (sinds B356 zonder rol Klein). Getest met een echte Ollama (zelfde cijfers als
+  controleert het en zet het in Ollama (sinds B360 zonder rol Klein). Getest met een echte Ollama (zelfde cijfers als
   de meting); de knop zelf nog niet in de echte desktopapp. Het bestand staat bij de proefrelease `dunky-v0.7`
   (zelfde controlegetal als gemeten); de app noemt het downloadadres.
-- ARIA-proef met Dunky (B356): snel genoeg, maar als gesprekspartner niet bruikbaar (verzon acties). ARNET kiest
+- ARIA-proef met Dunky (B360): snel genoeg, maar als gesprekspartner niet bruikbaar (verzon acties). ARNET kiest
   Dunky nooit meer zelf; de eerlijkheidscontrole vangt nu ook "de prijs is nu € …". Dunky moet eerst leren op de
   echte opdrachten van de app.
 

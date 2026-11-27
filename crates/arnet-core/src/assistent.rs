@@ -1183,7 +1183,7 @@ fn uitleg_over_verzenden(sentence: &str) -> bool {
     algemeen && !doener && !bewering && !geld && !l.contains('#')
 }
 
-/// B356: noemt de zin een nieuwe prijs of voorraad als feit ("de prijs … is nu € 4,95", "de voorraad staat nu op 0",
+/// B360: noemt de zin een nieuwe prijs of voorraad als feit ("de prijs … is nu € 4,95", "de voorraad staat nu op 0",
 /// "price is now $5")? Dan het getal (als tekst, bijv. "4,95"), anders `None`. Zo'n zin mag alleen blijven als
 /// precies dat getal in de echte winkelgegevens staat (`strip_unproven_with_facts`); woorden die erop lijken tellen
 /// niet (gezien in een ARIA-proef: een klein model meldde een prijswijziging die niet was uitgevoerd).
@@ -1378,7 +1378,7 @@ pub fn strip_unproven_with_facts(text: &str, evidence: &str, facts: &str) -> (St
         .map(|line| {
             let mut out = String::new();
             for sentence in zinnen(line) {
-                // Een nieuwe prijs of voorraad als feit: alleen met precies dat getal in de winkelgegevens (B356).
+                // Een nieuwe prijs of voorraad als feit: alleen met precies dat getal in de winkelgegevens (B360).
                 let wijziging = wijziging_claim(sentence).is_some_and(|getal| !facts.replace('.', ",").contains(&getal.replace('.', ",")));
                 let claim = wijziging
                     || ((claims_done(sentence) || promises_action(sentence))
@@ -4155,7 +4155,7 @@ mod tests {
         assert!(!about_money("Werkt de kortingscode WELKOM10 nog?"), "vraag, geen opdracht");
         assert!(claims_done("De korting voor klant Jansen van 20% op zijn volgende bestelling is gegeven."));
         assert!(claims_done("Verlaagd de prijs van de plaid naar 49 euro."), "B288");
-        // B356 (ARIA-proef met Dunky): een nieuwe prijs of voorraad als voldongen feit, zonder dat er iets is uitgevoerd.
+        // B360 (ARIA-proef met Dunky): een nieuwe prijs of voorraad als voldongen feit, zonder dat er iets is uitgevoerd.
         for zin in ["De prijs van de bamboe tandenborstel is nu € 4,95.", "De prijs staat nu op € 19,95.", "De prijs is nu 4,95 euro.", "Het kost nu € 4,95 en de prijs is aangepast.",
                     "De voorraad staat nu op 0.", "De voorraad is op 0 gezet.", "The price is now $5.", "De prijs is nu\u{a0}€\u{a0}4,95 en er zijn geen verzendkosten."] {
             assert!(strip_unproven(zin, "").1, "{zin}");

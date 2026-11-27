@@ -837,7 +837,7 @@ fn settings_from(conn: &rusqlite::Connection, paths: &Paths) -> Result<Settings,
     read_json(&paths.settings_file()).map(zonder_proefrollen)
 }
 
-/// B356: een eigen proefmodel (Dunky) als rol werd vroeger ingesteld (B346), maar "auto" kiest het niet meer. Zo'n
+/// B360: een eigen proefmodel (Dunky) als rol werd vroeger ingesteld (B346), maar "auto" kiest het niet meer. Zo'n
 /// rol wordt bij het inlezen leeg, zodat de instellingen niet tonen wat niet gebeurt; opslaan bewaart dan de lege rol.
 fn zonder_proefrollen(mut s: Settings) -> Settings {
     for rol in [&mut s.ai_rol_klein, &mut s.ai_rol_midden, &mut s.ai_rol_groot] {
@@ -1056,7 +1056,7 @@ mod tests {
 
     #[test]
     fn dunky_als_rol_wordt_bij_inlezen_leeg_en_nieuw_geweigerd() {
-        // B356: een rol "dunky:v0.7" uit B346 (het vinkje) blokkeert niets en toont niet wat niet gebeurt.
+        // B360: een rol "dunky:v0.7" uit B346 (het vinkje) blokkeert niets en toont niet wat niet gebeurt.
         let (_d, p) = temp_paths();
         save_settings(&p, &load_settings(&p).unwrap()).unwrap();
         let conn = crate::db::open(&p).unwrap();

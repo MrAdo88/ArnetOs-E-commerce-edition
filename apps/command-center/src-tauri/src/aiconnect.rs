@@ -317,7 +317,7 @@ pub async fn arnet_llm_import(
 
 
 /// Dunky toevoegen (B346): de gebruiker kiest het gedownloade bestand; de kern (`ollama_beheer::dunky_toevoegen`)
-/// controleert het controlegetal en maakt het model in Ollama (geen rol, B356). Geen bestand gekozen = `None`, er
+/// controleert het controlegetal en maakt het model in Ollama (geen rol, B360). Geen bestand gekozen = `None`, er
 /// verandert niets.
 #[tauri::command]
 pub async fn dunky_toevoegen(app: tauri::AppHandle) -> Result<Option<String>, String> {

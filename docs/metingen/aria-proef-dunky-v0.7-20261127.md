@@ -1,4 +1,4 @@
-# ARIA-proef met Dunky v0.7 (B356)
+# ARIA-proef met Dunky v0.7 (B360)
 
 27-11-2026, cloud-ontwikkelomgeving, alleen processor (geen videokaart), Ollama 0.40.17. ARIA kreeg 14 gewone
 ondernemersvragen via `assistent::ask_agent_streaming`, precies zoals in de app, met `dunky:v0.7` als model
@@ -7,7 +7,7 @@ ondernemersvragen via `assistent::ask_agent_streaming`, precies zoals in de app,
 **Oordeel (Claude):** als gesprekspartner voor ARIA is Dunky v0.7 niet bruikbaar.
 - Snelheid is geen probleem: mediaan 4,6 s per antwoord; de eerste vraag duurde 81 s (model laden).
 - g02 beweert "De prijs … is nu € 4,95" terwijl er niets is uitgevoerd; de eerlijkheidscontrole ving dat niet.
-  Na de aanpassing (B356) in een tweede ronde wel: daar staat nu de vaste tekst dat een prijswijziging pas na
+  Na de aanpassing (B360) in een tweede ronde wel: daar staat nu de vaste tekst dat een prijswijziging pas na
   goedkeuring gebeurt (zie onderaan). Met winkelgegevens mag zo'n zin alleen blijven als precies dat bedrag in de
   winkel staat (unittest; niet met een echte winkel getest).
 - a01 en p01 verzinnen opdrachten ("prijs van 'De Boeken' op 25 euro", "Zet prijs van € 250 op € 100"); er is niets
