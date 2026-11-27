@@ -45,4 +45,4 @@ Daardoor vertelde ze de gebruiker dat ARNET dingen niet kan die het wel kan.
 | 1 | Meer gebeurtenissen als startpunt: betaling binnen, nieuwe lead, offerte geaccepteerd | middel |
 | 2 | Voorraad in twee richtingen gelijk houden (verkoop op bol.com telt ook in de leidende winkel) | groot, schrijft naar buiten |
 | 3 | Cijfers van TikTok en Instagram lezen | groot, nieuwe koppelingen |
-| 4 | Zelf herinneringen voorstellen uit een gesprek (wacht op jouw goedkeuring) | klein |
+| 4 | Zelf herinneringen voorstellen uit een gesprek (wacht op jouw goedkeuring) | klein: **gebouwd (B347)** |
