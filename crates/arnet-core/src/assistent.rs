@@ -757,6 +757,14 @@ impl Lang {
             Lang::Ar => "ملاحظة: لم يبدأ أي شيء لهذا بعد. لا أستطيع تنفيذ ذلك بنفسي في هذه المحادثة؛ يمكنني تكليف أحد الوكلاء إذا أخبرتني بالمطلوب.",
         }
     }
+    /// B335: niets nieuws gestart, maar er loopt al werk in dit gesprek.
+    fn nothing_new_note(self, lopend: usize) -> String {
+        match self {
+            Lang::Nl => format!("Let op: voor dit bericht is niets nieuws gestart. Er loopt al werk in dit gesprek ({lopend} opdracht(en)); dat zie je bij het team hieronder."),
+            Lang::En => format!("Note: nothing new has been started for this message. Work is already running in this conversation ({lopend} task(s)); you can see it with the team below."),
+            Lang::Ar => format!("ملاحظة: لم يبدأ شيء جديد لهذه الرسالة. هناك عمل جارٍ بالفعل في هذه المحادثة ({lopend})؛ تراه مع الفريق أدناه."),
+        }
+    }
     fn claim_note(self) -> &'static str {
         match self {
             Lang::Nl => "Let op: ARNET heeft hiervoor niets verstuurd of betaald; dat gebeurt alleen na jouw goedkeuring.",
@@ -975,7 +983,10 @@ fn who_does_what(conn: &Connection, lang: Lang) -> Result<String, String> {
 fn claim_weggehaald(origineel: &str, nu: &str) -> bool {
     origineel.lines().flat_map(zinnen).any(|z| {
         let z = z.trim();
-        !z.is_empty() && !nu.contains(z) && claims_done(z)
+        let geld = has_any(z, &["betal", "betaal", "overmak", "korting", "prijs", "budget", "refund", "pay", "terugbetal"]);
+        let l = format!(" {} ", z.to_lowercase());
+        let belofte = promises_action(z) || [" ik ga ", " ik zal ", " we gaan ", " i will ", " i'll "].iter().any(|w| l.contains(w));
+        !z.is_empty() && !nu.contains(z) && (claims_done(z) || (geld && belofte))
     })
 }
 
@@ -985,18 +996,41 @@ pub fn is_question(text: &str) -> bool {
     let first = words(t).into_iter().next().unwrap_or_default();
     t.ends_with('?')
         || ["kan", "kun", "kunnen", "hoe", "wat", "welke", "welk", "wanneer", "waarom", "waar", "wie", "is", "zijn", "heeft", "hebben",
-            "can", "could", "how", "what", "which", "when", "why", "where", "who", "does", "do", "are"]
+            "can", "could", "how", "what", "which", "when", "why", "where", "who", "does", "are"]
             .contains(&first.as_str())
 }
 
 pub fn wants_change(text: &str) -> bool {
     let l = format!(" {} ", text.to_lowercase());
-    const STEMS: [&str; 22] = [
-        " pas ", "aanpas", "wijzig", "verander", "verbeter", "herschrijf", " doe het", " doe dat", " doe dit", "voer het uit",
-        "voer dat uit", "voer dit uit", "regel het", "regel dat", " update", " edit", " change", " adjust", " revise", " do it",
-        " rewrite", " improve",
+    let w = words(text);
+    const STEMS: [&str; 21] = [
+        "aanpas", "wijzig", "verander", "verbeter", "herschrijf", " doe het", " doe dat", " doe dit", "voer het uit", "voer dat uit",
+        "voer dit uit", "regel het", "regel dat", " update", " edit", " change", " adjust", " revise", " do it", " rewrite", " improve",
     ];
-    STEMS.iter().any(|w| l.contains(w))
+    // "pas … aan" (niet "ik ben pas begonnen").
+    let pas_aan = w.iter().any(|x| x == "pas") && w.iter().any(|x| x == "aan");
+    // Een ontkenning ("nee, doe dat niet", "don't do it") of een gewone vraag ("hoe kan ik mijn conversie verbeteren?")
+    // is geen opdracht; een beleefd verzoek ("kun je de offerte aanpassen?") wel.
+    let ontkend = has_any(&l, &[" niet ", " niet.", " nee", " geen ", "don't", " not ", " never ", " nooit "]);
+    (pas_aan || STEMS.iter().any(|s| l.contains(s))) && !ontkend && (!is_question(text) || verzoek(text))
+}
+
+/// B335: een beleefd verzoek in vraagvorm ("Kun je …?", "Wil je …?", "Could you …?") is een opdracht.
+pub fn verzoek(text: &str) -> bool {
+    let t = format!("{} ", text.trim().to_lowercase());
+    ["kun je ", "kan je ", "wil je ", "zou je ", "kunt u ", "wilt u ", "could you ", "can you ", "would you ", "will you ", "please "]
+        .iter()
+        .any(|p| t.starts_with(p))
+}
+
+/// B335: een vraag naar informatie ("Welke producten …?", "Kan ARNET …?"), geen verzoek om iets te doen of in te plannen.
+pub fn info_vraag(text: &str) -> bool {
+    let t = text.trim().to_lowercase();
+    let first = words(&t).into_iter().next().unwrap_or_default();
+    ["wat", "welke", "welk", "hoeveel", "hoe", "wanneer", "waarom", "waar", "wie", "what", "which", "how", "when", "why", "where", "who"]
+        .contains(&first.as_str())
+        || t.starts_with("kan arnet")
+        || t.starts_with("can arnet")
 }
 
 pub fn asks_team(text: &str) -> bool {
@@ -1026,16 +1060,28 @@ pub fn about_money(text: &str) -> bool {
     // B285: ook vragen over betaalmogelijkheden van de winkel ("welke betaalmethoden?", "achteraf betalen?").
     if has_any(text, &["hoeveel", "how much", "betaal ik", "betaal je", "do i pay", "كم ", "betaalmethod", "betaalwijze", "achteraf betal", "op rekening betal", "payment method",
         // B288: wat de klant betaalt is een vraag over de winkel, geen opdracht om te betalen.
-        "wie betaalt", "betaalt hij", "betaalt ze", "betaalt de klant", "betaalt een klant", "verzendkosten", "retourkosten",
-        // B335: een vraag over bestellingen of klanten die (niet) betaald hebben, of "zodra een klant betaalt", is geen geldopdracht.
-        "niet betaald", "onbetaald", "nog niet betaal", "klant betaalt", "klanten betalen", "betaald hebben", "hebben betaald", "unpaid",
-        "not paid"]) {
+        "wie betaalt", "betaalt hij", "betaalt ze", "betaalt de klant", "betaalt een klant", "verzendkosten", "retourkosten"]) {
         return false;
     }
-    // B335: een uitleg ("Hoe zet ik een B2B-prijslijst op?") is geen opdracht om een prijs of korting te wijzigen.
-    let uitleg = has_any(&format!(" {} ", text.to_lowercase()), &[" hoe ", " how "]);
+    // B335: een vraag over bestellingen of klanten die (niet) betaald hebben, of "zodra een klant betaalt", is geen
+    // geldopdracht; maar alleen zonder een echte betaalopdracht erin ("Betaal de leverancier zodra de klant betaalt" wel).
+    let l = format!(" {} ", text.to_lowercase());
+    let betaalopdracht = has_any(&l, &[" betaal ", "\nbetaal ", "maak over", "overmak", "terugbetal", "betaal terug", " pay ", "transfer", "refund"]);
+    if !betaalopdracht
+        && has_any(&l, &["niet betaald", "onbetaald", "nog niet betaal", "klant betaalt", "klanten betalen", "betaald hebben", "hebben betaald", "unpaid", "not paid"])
+    {
+        return false;
+    }
+    // B335: een uitleg ("Hoe zet ik een B2B-prijslijst op?") is geen opdracht om een prijs of korting te wijzigen: een
+    // zin die met "hoe"/"how" begint. Niet "laat weten hoe het gaat" of "hoe sneller hoe beter".
+    let uitleg = text.lines().flat_map(zinnen).any(|z| {
+        let z = z.trim().to_lowercase();
+        z.starts_with("hoe ") || z.starts_with("how ")
+    });
     has_any(text, &["betaal", "overmak", "maak over", "pay ", "pay\n", "transfer", "ادفع", "دفع", "حوّل", "تحويل"])
         || (has_any(text, &["budget", "ميزانية"]) && has_any(text, &["verhoog", "verhogen", "increase", "raise", "زيادة", "ارفع"]))
+        // B335: "regel de betaling aan de leverancier" (betaling bevat geen "betaal").
+        || (has_any(text, &["betaling", "payment"]) && has_any(text, &["regel", "doe de", "voer", "make the", "process"]) && !has_any(text, &["betaalmethod", "payment method"]))
         || (has_any(text, &["€", "$"]) && has_any(text, &["stuur", "send"]))
         // B285: korting geven en prijzen wijzigen zijn ook geldzaken (CLAUDE.md: altijd goedkeuring).
         || (!uitleg && has_any(text, &["korting", "discount"]) && has_any(text, &["geef ", "geef\n", "maak ", "stel ", "give ", "create "]))
@@ -1171,10 +1217,19 @@ fn zinnen(line: &str) -> Vec<&str> {
     let mut start = 0;
     let mut chars = line.char_indices().peekable();
     while let Some((i, c)) = chars.next() {
-        if matches!(c, '.' | '!' | '?') {
+        if matches!(c, '.' | '!' | '?' | '؟') {
+            let mut end = i + c.len_utf8();
+            // Sluitende tekens horen bij de zin: "(… verstuurd.) Wil je …", "\"… klaar.\"", "**… klaar.**".
+            while let Some((j, n)) = chars.peek().copied() {
+                if matches!(n, ')' | '"' | '\'' | '*' | '’' | '”' | '»') {
+                    end = j + n.len_utf8();
+                    chars.next();
+                } else {
+                    break;
+                }
+            }
             let next = chars.peek().map(|(_, n)| *n);
             if next.is_none_or(char::is_whitespace) {
-                let end = i + c.len_utf8();
                 out.push(&line[start..end]);
                 start = end;
             }
@@ -1394,22 +1449,55 @@ fn facts(conn: &Connection, paths: &Paths, settings: &Settings, context: &str, t
 /// B335: gaat het gesprek over wat ARNET kan, koppelen, automatiseren of een platform? Ruim gekozen: liever het feit
 /// één keer te veel mee dan een verzonnen koppeling.
 fn over_arnet(context: &str) -> bool {
-    has_any(
-        context,
-        &[
-            "koppel", "gekoppeld", "integratie", "integrat", "automatisch", "automatiser", "kan arnet", "kun je", "kan je", "wat kan",
-            "arnet", "instellen", "inplannen", "plannen", "plaats", "post", "publiceer", "elke maandag", "elke week", "elke maand",
-            "twitch", "tiktok", "instagram", "youtube", "pinterest", "facebook", "meta", "google", "outlook", "gmail", "mail",
-            "notion", "zapier", "n8n", "make.com", "cj ", "cjdropshipping", "aliexpress", "dropship", "factu", "offerte",
-            "boekhoud", "btw", "uren", "voorraad gelijk", "synchron", "sync", "dm", "analytics", "statistiek", "rapport",
-            "connect", "integration", "automat", "schedule", "can arnet", "can you",
-        ],
-    )
+    let l = context.to_lowercase();
+    // Losse woorden (niet "uren" in "versturen" of "dm" in "admin").
+    let w = words(&l);
+    let woord = |x: &str| w.iter().any(|y| y == x);
+    ["uren", "dm", "dms", "post", "posten", "posts", "plaats", "plaatsen", "mail", "mailen", "arnet", "btw", "sync", "rapport"].iter().any(|x| woord(x))
+        || has_any(
+            &l,
+            &[
+                "koppel", "gekoppeld", "integratie", "automatisch", "automatiser", "kan arnet", "wat kan", "instellen", "inplannen",
+                "publiceer", "elke maandag", "elke week", "elke maand", "twitch", "tiktok", "instagram", "youtube", "pinterest",
+                "facebook", "meta ads", "google", "outlook", "gmail", "notion", "zapier", "n8n", "cj dropshipping", "aliexpress",
+                "dropship", "factu", "offerte", "boekhoud", "voorraad gelijk", "synchron", "analytics", "statistiek", "whatsapp",
+                "melding", "inkoop", "bankafschrift", "connect", "integration", "automat", "schedule", "can arnet",
+            ],
+        )
 }
 
 /// B335: het feit "Wat ARNET kan", met de echte stand van de koppelingen (leest alleen óf een sleutel bestaat).
 fn arnet_kan_feit(conn: &Connection, paths: &Paths, settings: &Settings) -> String {
-    let has = |n: &str| crate::secrets::get(n).ok().flatten().is_some();
+    // De stand verandert zelden; de sleutelopslag niet bij elk bericht opnieuw lezen (elke lezing is een D-Bus-aanroep).
+    #[cfg(not(test))]
+    {
+        static CACHE: std::sync::Mutex<Option<(std::time::Instant, String)>> = std::sync::Mutex::new(None);
+        if let Ok(c) = CACHE.lock() {
+            if let Some((t, f)) = c.as_ref() {
+                if t.elapsed() < std::time::Duration::from_secs(300) {
+                    return f.clone();
+                }
+            }
+        }
+        let f = arnet_kan_feit_vers(conn, paths, settings);
+        if let Ok(mut c) = CACHE.lock() {
+            *c = Some((std::time::Instant::now(), f.clone()));
+        }
+        f
+    }
+    #[cfg(test)]
+    arnet_kan_feit_vers(conn, paths, settings)
+}
+
+fn arnet_kan_feit_vers(conn: &Connection, paths: &Paths, settings: &Settings) -> String {
+    let onleesbaar = std::cell::Cell::new(false);
+    let has = |n: &str| match crate::secrets::get(n) {
+        Ok(v) => v.is_some(),
+        Err(_) => {
+            onleesbaar.set(true);
+            false
+        }
+    };
     let accounts = crate::apps::accounts(conn).map(|l| l.into_iter().map(|a| a.app).collect()).unwrap_or_default();
     let caps = crate::capabilities::registry(&crate::capabilities::Inputs { settings, emergency: emergency_active(paths), has_secret: &has, accounts });
     let kanalen = [
@@ -1420,7 +1508,12 @@ fn arnet_kan_feit(conn: &Connection, paths: &Paths, settings: &Settings) -> Stri
         ("bol.com", crate::bol::status(conn).map(|s| s.configured).unwrap_or(false)),
         ("Amazon", crate::amazon::status(conn).map(|s| s.configured).unwrap_or(false)),
     ];
-    crate::capabilities::aria_feit(&caps, &kanalen)
+    let mut f = crate::capabilities::aria_feit(&caps, &kanalen);
+    if onleesbaar.get() {
+        f.push_str("\n  • Let op: de beveiligde sleutelopslag was niet te lezen. Een koppeling die hier 'niet gekoppeld' heet, kan toch \
+gekoppeld zijn: zeg dat de stand onzeker is en laat de gebruiker kijken bij Instellingen → Apps & Accounts.");
+    }
+    f
 }
 
 /// De specialisten die de assistent mag inzetten: zichtbaar in deze editie en met recht op AI.
@@ -1462,7 +1555,8 @@ het laatste nieuws (\'wat is het laatste nieuws?\'), zoeken op internet (\'zoek 
 (na goedkeuring van de gebruiker, met automatische back-up en git-diff) aanpassen (\'toon arnetos broncode\', \'zoek in \
 arnetos code naar ...\', \'vervang in arnetos bestand ... \"oud\" door \"nieuw\"\', of via het engineering-team met arnet.*). Vraagt de gebruiker OF je iets uit deze lijst kunt, of kwam zo\'n verzoek toch bij jou terecht, \
 zeg dan nooit dat je het niet kunt: zeg ja en geef de zin die werkt of schakel een specialist in. Voor koppelingen en \
-andere functies van ARNET geldt alleen het feit 'Wat ARNET kan'; staat iets daar en hier niet, dan kan ARNET het niet. \
+andere functies van ARNET geldt alleen het feit 'Wat ARNET kan'; staat iets daar en hier niet, zeg dan dat je het niet als \
+functie van ARNET kent en verzin geen koppeling, scherm of instelling. \
 Verzin zelf nooit weer, nieuws, hardware-specs of inhoud van bestanden. De gebruiker kan ook met je PRATEN: ARNET zet de spraak om \
 in tekst (Praat-knop) en leest jouw antwoorden voor. Zeg dus nooit dat je de gebruiker niet kunt horen; kreeg je een onduidelijke zin, \
 vraag dan wat er bedoeld werd (de spraakherkenning kan een woord verkeerd verstaan). Shopify: ARNET leest verkoop, bestellingen, producten en \
@@ -2173,7 +2267,7 @@ niet gezegd is. ---\n\n"
     // Alleen echt werk gaat naar het team; de assistent zegt eerlijk dat er (nog) niemand aan werkt.
     // "Iedere maandag om 9 uur …" (B89): een automatisering i.p.v. een eenmalige opdracht.
     // B335: een vraag ("Kan ARNET elke maandag …?", "Welke producten deze week?") is geen opdracht om iets in te plannen.
-    let schedule = if about_money(text) || is_question(text) { None } else { crate::planner::parse_schedule(text) };
+    let schedule = if about_money(text) || info_vraag(text) { None } else { crate::planner::parse_schedule(text) };
     // B335: "pas die offerte aan", "doe het nu echt" is ook een opdracht (niet bij geld: dat blijft via goedkeuring).
     let go_ahead = wants_work(text) || asks_team(text) || (team_offered && consents(text)) || (!about_money(text) && wants_change(text));
     let gated = !wanted.is_empty() && !go_ahead && schedule.is_none();
@@ -2290,9 +2384,10 @@ niet gezegd is. ---\n\n"
     }
     if nothing_started {
         // B335: liep er al werk in dit gesprek, dan niet "er is niets gestart" zonder meer (ONDERNEMER-011).
-        let lopend = crate::assistent::team(conn, id)?.iter().filter(|t| !matches!(t.state.as_str(), "COMPLETED" | "FAILED" | "CANCELLED")).count();
-        if lopend > 0 && lang == Lang::Nl {
-            answer.push_str(&format!("\n\nLet op: voor dit bericht is niets nieuws gestart. Er loopt al werk in dit gesprek ({lopend} opdracht(en)); dat zie je bij het team hieronder."));
+        let klaar = [werk::COMPLETED, werk::FAILED, werk::CANCELLED];
+        let lopend = crate::assistent::team(conn, id)?.iter().filter(|t| !klaar.contains(&t.state.as_str())).count();
+        if lopend > 0 {
+            answer.push_str(&format!("\n\n{}", lang.nothing_new_note(lopend)));
         } else {
             answer.push_str(&format!("\n\n{}", lang.nothing_started_note()));
         }
@@ -3022,6 +3117,8 @@ mod tests {
     fn b335_zinnen_niet_knippen_in_mailadres_of_bedrag() {
         assert_eq!(zinnen("Zie nu.nl voor €49.95. Klaar! En dan?"), vec!["Zie nu.nl voor €49.95.", " Klaar!", " En dan?"]);
         assert_eq!(zinnen("Geen leesteken"), vec!["Geen leesteken"]);
+        assert_eq!(zinnen("(Ik heb de factuur verstuurd.) Wil je nog iets?"), vec!["(Ik heb de factuur verstuurd.)", " Wil je nog iets?"]);
+        assert_eq!(strip_unproven("(Ik heb de factuur verstuurd.) Wil je nog iets?", "").0, "Wil je nog iets?");
         let (uit, weg) = strip_unproven("Ik heb de offerte verstuurd naar info@studionoord.example. Wil je nog iets aanpassen?", "");
         assert!(weg);
         assert_eq!(uit, "Wil je nog iets aanpassen?");
@@ -3041,6 +3138,22 @@ mod tests {
         assert!(claim_weggehaald("Ik heb de mail verstuurd. Wil je nog iets?", "Wil je nog iets?"));
         assert!(!claim_weggehaald("Ik beloof je dat ik het oppak. Je conversie wordt zo verhoogd.", "Je conversie wordt zo verhoogd."), "advies blijft staan, geen claim weg");
         assert!(about_money("Verlaag de prijs van de wollen plaid naar 59 euro.") && about_money("Betaal de leverancier €500"));
+        // Na review: een echte geldopdracht blijft een geldopdracht, ook met een uitzonderingswoord erin.
+        for t in ["Betaal de leverancier zodra de klant betaalt", "Betaal de klanten terug die dubbel hebben betaald", "Pay the unpaid supplier invoice",
+            "Zet de prijs van de plaid op 49 euro en laat weten hoe het gaat", "Geef 20% korting, hoe sneller hoe beter", "Regel de betaling aan de leverancier"] {
+            assert!(about_money(t), "{t}");
+        }
+        // Vragen en ontkenningen zijn geen opdracht om iets aan te passen; een beleefd verzoek wel.
+        for t in ["Hoe kan ik mijn conversie verbeteren?", "Wat verandert er met de btw?", "Is er een update?", "Ik ben pas begonnen",
+            "Nee, doe dat niet", "Don't do it", "Kan ARNET prijzen aanpassen?"] {
+            assert!(!wants_change(t), "{t}");
+        }
+        assert!(wants_change("Kun je de offerte aanpassen?"));
+        // Een beleefd verzoek of een Engelse opdracht kan nog steeds een automatisering worden; een informatievraag niet.
+        assert!(!info_vraag("Kun je elke maandag om 9 uur een verkooprapport maken?") && !info_vraag("Do a sales report every Monday at 9"));
+        assert!(info_vraag("Kan ARNET elke maandag automatisch een verkooprapport maken?") && info_vraag("Welke producten moet ik deze week bijbestellen?"));
+        // Een weggehaalde geldbelofte krijgt wel de melding.
+        assert!(claim_weggehaald("Ik ga de leverancier vandaag betalen. Het bedrag is €500.", "Het bedrag is €500."));
     }
 
     /// B335: "pas die offerte aan" zet het team echt aan het werk (eerst gebeurde er niets); een vraag over elke maandag

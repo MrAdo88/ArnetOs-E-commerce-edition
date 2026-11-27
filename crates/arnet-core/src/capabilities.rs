@@ -348,16 +348,20 @@ kan ARNET niet: zeg dat eerlijk en verzin geen koppeling, scherm of instelling."
         [
             "  • Plaatsen via Growth (YouTube, TikTok, Pinterest): een video of pin plaatsen, altijd pas na jouw goedkeuring; \
 een TikTok-app die TikTok nog niet heeft goedgekeurd plaatst alleen privé. Koppelen bij Growth.",
-            "  • Webwinkels (Shopify, WooCommerce, bol.com, Amazon): producten, bestellingen en voorraad lezen; prijs en \
-voorraad aanpassen na goedkeuring of via een routine binnen jouw grenzen. Koppelen bij Instellingen → Webshop.",
+            "  • Webwinkels: Shopify (producten, bestellingen en voorraad), WooCommerce en bol.com (producten/aanbiedingen, \
+bestellingen en voorraad) en Amazon (listings, prijs en voorraad; geen bestellingen). Prijs en voorraad aanpassen na \
+goedkeuring of via een routine binnen jouw grenzen. Koppelen bij Instellingen → Webshop.",
             "  • Voorraad gelijk houden: je kiest één leidende winkel; elk kwartier zet ARNET de voorraad in de andere winkels \
 gelijk aan die van de leidende winkel (koppeling op SKU), via goedkeuring of een routine. Eén richting: een verkoop op \
 bol.com gaat niet vanzelf van de voorraad in de leidende winkel af.",
             "  • Automatiseringen: terugkerend werk door een specialist inplannen, bijvoorbeeld 'elke maandag om 9 uur een \
 verkooprapport door Finance'. De gebruiker zegt wat, wie en wanneer; het staat daarna bij Automatiseringen en draait zolang \
 ARNET aanstaat.",
-            "  • Facturatie en boekhouding in ARNET zelf: offertes en facturen maken, versturen (na goedkeuring) en \
-betalingsherinneringen; transacties en btw-overzicht. Staat er nog niets in, zeg dat en wijs naar Facturen of Boekhouding.",
+            "  • Administratie in ARNET zelf: relaties (klanten en leveranciers), offertes en facturen maken en per e-mail \
+versturen via je eigen mailserver (na goedkeuring), betalingsherinneringen, inkoopfacturen, bankafschriften inlezen \
+(CAMT.053, ING- en Rabobank-CSV; ARNET maakt nooit geld over), transacties en btw-overzicht. Staat er nog niets in, zeg \
+dat en wijs naar Facturen of Boekhouding.",
+            "  • Meldingen: via WhatsApp (CallMeBot) en het bureaublad, bijvoorbeeld bij goedkeuringen, budgetten en dalingen.",
             "  • Meten: Google Analytics 4 en Search Console voor je website (bij Growth).",
             "  • Niet in ARNET: statistieken van TikTok, Instagram-posts of Twitch lezen; een Twitch-koppeling; CJ Dropshipping \
 of AliExpress; urenregistratie; automatisch DM's beantwoorden; volgers of reviews kopen.",
@@ -554,7 +558,7 @@ mod tests {
         assert!(f.contains("Instagram en Facebook (posts): niet gekoppeld. Kan: Post plannen of plaatsen (na goedkeuring)"), "{f}");
         assert!(f.contains("Shopify (webwinkel): niet gekoppeld"));
         assert!(f.contains("• TikTok (plaatsen): gekoppeld.") && f.contains("• bol.com: niet gekoppeld."));
-        assert!(f.contains("Automatiseringen") && f.contains("Facturatie en boekhouding") && f.contains("Voorraad gelijk houden"));
+        assert!(f.contains("Automatiseringen") && f.contains("Administratie in ARNET zelf") && f.contains("bankafschriften") && f.contains("WhatsApp") && f.contains("Voorraad gelijk houden"));
         assert!(f.contains("Niet in ARNET") && f.contains("Twitch") && f.contains("CJ Dropshipping") && f.contains("urenregistratie"));
         assert!(f.contains("verzin geen koppeling"));
         assert!(!f.contains("Hardware-detectie"), "alleen koppelingen, geen lokale onderdelen");

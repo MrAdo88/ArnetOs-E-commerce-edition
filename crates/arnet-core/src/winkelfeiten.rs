@@ -81,26 +81,45 @@ pub fn onbetaald(conn: &Connection) -> Result<Option<String>, String> {
     if totaal == 0 {
         return Ok(None);
     }
-    let mut stmt = conn
-        .prepare(
-            "SELECT name, day, total_cents, financial_status FROM shopify_orders
-             WHERE cancelled = 0 AND financial_status IN ('PENDING', 'AUTHORIZED', 'PARTIALLY_PAID', '')
-             ORDER BY day, name",
-        )
-        .map_err(err)?;
-    let open: Vec<String> = stmt
-        .query_map([], |r| {
-            let status: String = r.get(3)?;
-            Ok(format!("{} van {} ({}, {})", r.get::<_, String>(0)?, r.get::<_, String>(1)?, euro(r.get::<_, i64>(2)?), betaalstatus(&status)))
-        })
-        .map_err(err)?
-        .collect::<Result<_, _>>()
-        .map_err(err)?;
-    Ok(Some(if open.is_empty() {
-        format!("- Nog niet betaald: geen; alle {totaal} opgehaalde bestellingen zijn betaald, terugbetaald of geannuleerd.")
+    let rijen = |sql: &str| -> Result<Vec<String>, String> {
+        let mut stmt = conn.prepare(sql).map_err(err)?;
+        let v = stmt
+            .query_map([], |r| {
+                let status: String = r.get(3)?;
+                Ok(format!("{} van {} ({}, {})", r.get::<_, String>(0)?, r.get::<_, String>(1)?, euro(r.get::<_, i64>(2)?), betaalstatus(&status)))
+            })
+            .map_err(err)?
+            .collect::<Result<_, _>>()
+            .map_err(err)?;
+        Ok(v)
+    };
+    const MAX: usize = 20;
+    let open = rijen(
+        "SELECT name, day, total_cents, financial_status FROM shopify_orders
+         WHERE cancelled = 0 AND financial_status IN ('PENDING', 'AUTHORIZED', 'PARTIALLY_PAID') ORDER BY day DESC, name",
+    )?;
+    let onbekend = rijen(
+        "SELECT name, day, total_cents, financial_status FROM shopify_orders
+         WHERE cancelled = 0 AND financial_status NOT IN ('PAID', 'PENDING', 'AUTHORIZED', 'PARTIALLY_PAID', 'REFUNDED', 'PARTIALLY_REFUNDED', 'VOIDED') ORDER BY day DESC, name",
+    )?;
+    let lijst = |v: &[String]| {
+        let meer = v.len().saturating_sub(MAX);
+        let mut t = v.iter().take(MAX).cloned().collect::<Vec<_>>().join("; ");
+        if meer > 0 {
+            t.push_str(&format!("; en nog {meer} oudere"));
+        }
+        t
+    };
+    let mut out = if open.is_empty() {
+        format!("- Nog niet betaald (Shopify): geen van de {totaal} opgehaalde bestellingen wacht op betaling.")
     } else {
-        format!("- Nog niet (helemaal) betaald: {}. (Uit de winkelgegevens van de laatste ophaalronde.)", open.join("; "))
-    }))
+        format!("- Nog niet (helemaal) betaald (Shopify, {} bestelling(en)): {}.", open.len(), lijst(&open))
+    };
+    if !onbekend.is_empty() {
+        out.push_str(&format!(" Betaalstatus onbekend: {}.", lijst(&onbekend)));
+    }
+    out.push_str(" (Uit de winkelgegevens van de laatste ophaalronde; andere winkels zijn hierin niet bekeken.)");
+    Ok(Some(out))
 }
 
 /// Wat ARNET weet over één bestelling (uit de Shopify-momentopname), of `None` als hij er niet in staat.
@@ -384,6 +403,13 @@ mod tests {
         let f = onbetaald(&conn).unwrap().unwrap();
         assert!(f.contains("#1003") && f.contains("wacht op betaling"), "{f}");
         assert!(!f.contains("#1001") && !f.contains("#1004"), "betaald en terugbetaald horen er niet bij: {f}");
+        assert!(f.contains("andere winkels zijn hierin niet bekeken"));
+        // Onbekende status apart, niet als "nog niet betaald"; alles betaald = "geen".
+        conn.execute("INSERT INTO shopify_orders (id, name, created_at, day, financial_status, cancelled, total_cents) VALUES ('x1', '#9001', '2026-11-01T10:00:00Z', '2026-11-01', '', 0, 1000)", []).unwrap();
+        let f = onbetaald(&conn).unwrap().unwrap();
+        assert!(f.contains("Betaalstatus onbekend: #9001"), "{f}");
+        conn.execute("UPDATE shopify_orders SET financial_status = 'PAID'", []).unwrap();
+        assert!(onbetaald(&conn).unwrap().unwrap().contains("geen van de 9 opgehaalde bestellingen wacht op betaling"));
     }
     use crate::db::open_in_memory;
 
