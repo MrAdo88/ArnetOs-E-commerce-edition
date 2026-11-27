@@ -287,6 +287,62 @@ class Parakeet:
         return s.result.text
 
 
+class Kroko:
+    """Fase 4b (B374): streamingmodel Kroko-ASR NL Community (zipformer2), uit het .data-bestand van Banafo
+    gesplitst in encoder/decoder/joiner/tokens (zie `kroko_uitpakken`). Gevoed in stukjes van 0,1 s zoals een
+    microfoon; houdt bij wanneer de eerste tussenuitkomst verschijnt en hoe vaak die nog verandert."""
+
+    def __init__(self, modellen: Path, threads: int):
+        import sherpa_onnx
+
+        d = modellen / "kroko"
+        self.r = sherpa_onnx.OnlineRecognizer.from_transducer(
+            tokens=str(d / "tokens.txt"), encoder=str(d / "encoder.onnx"), decoder=str(d / "decoder.onnx"),
+            joiner=str(d / "joiner.onnx"), num_threads=threads, sample_rate=RATE, feature_dim=80)
+        self.extra: dict = {}
+
+    def __call__(self, pcm: np.ndarray) -> str:
+        s = self.r.create_stream()
+        stap = RATE // 10
+        eerste = None
+        vorige = ""
+        herzien = 0
+        x = np.concatenate([pcm.astype(np.float32), np.zeros(int(0.8 * RATE), dtype=np.float32)])  # staart: laatste woord afmaken
+        for i in range(0, len(x), stap):
+            s.accept_waveform(RATE, x[i : i + stap])
+            while self.r.is_ready(s):
+                self.r.decode_stream(s)
+            t = self.r.get_result(s).strip()
+            if t and eerste is None:
+                eerste = (i + stap) / RATE
+            if vorige and not t.startswith(vorige):
+                herzien += 1  # tussenuitkomst veranderde iets wat er al stond
+            vorige = t
+        s.input_finished()
+        while self.r.is_ready(s):
+            self.r.decode_stream(s)
+        tekst = self.r.get_result(s).strip()
+        self.extra = {"eerste_tussen_s": eerste, "herzien": herzien}
+        return tekst
+
+
+def kroko_uitpakken(data: Path, doel: Path) -> None:
+    """Het .data-bestand van Banafo: stukken van [lengte (4 bytes, little-endian)][inhoud]: kop (JSON), encoder,
+    decoder, joiner, tokens."""
+    import struct
+
+    d = data.read_bytes()
+    delen, pos = [], 0
+    while pos < len(d):
+        n = struct.unpack("<I", d[pos : pos + 4])[0]
+        delen.append(d[pos + 4 : pos + 4 + n])
+        pos += 4 + n
+    assert len(delen) == 5 and pos == len(d), "onverwacht formaat"
+    doel.mkdir(parents=True, exist_ok=True)
+    for naam, inhoud in zip(["kop.json", "encoder.onnx", "decoder.onnx", "joiner.onnx", "tokens.txt"], delen):
+        (doel / naam).write_bytes(inhoud)
+
+
 WHISPER_CLI = ""
 HINT = ""  # fase 3: korte hint voor Whisper (zoals spraakwoorden::whisper_hint)
 HOTWORDS: list[str] = []  # fase 3: eigen woorden voor Parakeet
@@ -322,6 +378,8 @@ def lees_woorden(pad: str) -> list[str]:
 def motor(naam: str, modellen: Path, threads: int):
     if naam == "parakeet":
         return Parakeet(modellen, threads)
+    if naam == "kroko":
+        return Kroko(modellen, threads)
     if naam.startswith("cli-"):  # "cli-small-snel[-vol|-2x]": het echte whisper-cli-programma
         if not WHISPER_CLI:
             raise SystemExit("Geef --whisper-cli PAD voor de cli-motoren")
@@ -405,6 +463,7 @@ def herken(args) -> None:
                         x = np.concatenate([pad, *stukken, pad])
                     t0 = time.perf_counter()
                     tekst = m(x)
+                    extra = dict(getattr(m, "extra", {}))
                     if NACORRECTIE:
                         from nacorrectie import corrigeer
 
@@ -414,7 +473,7 @@ def herken(args) -> None:
                            "oud_weg": W.old_rejects(tekst),
                            # Zoals de kern: de eigen controle op korte woorden blijft, ook met spraakdetectie.
                            "nieuw_weg": W.new_rejects(tekst, prepared),
-                           "spraak": W.has_clear_speech(prepared)}
+                           "spraak": W.has_clear_speech(prepared), **extra}
                 f.write(json.dumps(rec, ensure_ascii=False) + "\n")
                 f.flush()
                 print(naam, rec["variant"], rec["id"], rec.get("ms"), repr(rec["tekst"]), flush=True)

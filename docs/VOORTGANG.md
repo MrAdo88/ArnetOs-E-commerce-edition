@@ -22,6 +22,14 @@ Legenda: ✅ klaar · 🔄 bezig · ⏳ nog niet gestart · ⛔ geblokkeerd
 
 
 
+
+## Spraakplan fase 4b: Kroko NL gemeten (B374) (27-11)
+
+⏳ Op de werktak `claude/spraak-fase-4b` (alleen meetscript en documentatie). Het Nederlandse meeschrijfmodel Kroko-ASR NL
+(Banafo, CC-BY-SA, 156 MB) is in de testomgeving gemeten en weer verwijderd. **Uitkomst** (computerstemmen): iets minder
+woordfouten dan Parakeet (11,0 % tegen 13,3 %), veel beter bij korte antwoorden (15 % tegen 40 %), de eerste woorden
+staan er 1,1 s na het begin van het praten en worden niet meer herschreven. **Advies (wacht op akkoord):** inbouwen als
+extra keuze voor meeschrijven, maar eerst testen met jouw eigen stem. Niets in de app veranderd.
 ## Spraakplan fase 4a/4b: onderzocht (B372) (27-11)
 
 ⏳ Op de werktak `claude/spraak-fase-4` (alleen documentatie en het meetscript). **Gemeten:** Parakeet blijvend
