@@ -45,11 +45,79 @@ export function smooth(prev: Levels, next: Levels, attack = 0.6, release = 0.18)
   }) as Levels;
 }
 
+/**
+ * Omzetten naar 16 kHz met een laagdoorlaatfilter ervoor (B362). Alleen middelen (zoals vóór B362) liet
+ * tonen boven 8 kHz (sisklanken, ruis van ventilatoren) als vervormde lagere tonen terugkomen
+ * ("aliasing"). Nu: per uitvoersample een gewogen som van de omliggende invoer (windowed sinc, Blackman,
+ * kantelpunt 7,2 kHz). Gemeten in de Vitest-test: 1–5 kHz blijft gelijk (±3 %), 9 kHz en hoger minstens
+ * 40 dB zachter.
+ */
+export function resampleTo16k(all: Float32Array, inRate: number): Float32Array {
+  const gcd = (a: number, b: number): number => (b === 0 ? a : gcd(b, a % b));
+  const rate = Math.round(inRate);
+  const g = gcd(rate, 16000);
+  // Uitvoersample i ligt op invoerpositie i·M/L; na L uitvoersamples herhaalt het patroon zich.
+  const L = 16000 / g;
+  const M = rate / g;
+  const out = new Float32Array(Math.floor((all.length * L) / M));
+  // Kantelpunt in cycli per invoersample: 7,2 kHz, of lager als de invoer zelf minder dan 16 kHz is.
+  const fc = (Math.min(rate, 16000) * 0.45) / rate;
+  const half = Math.ceil(6 / fc); // 12 nuldoorgangen van de sinc aan elke kant van het midden
+  const taps = 2 * half + 1;
+  // Filtergewichten vooraf, één rij per fase (bij 48 kHz maar één, bij 44,1 kHz 160): zo blijft een
+  // opname van 2 minuten snel (zie de test).
+  const bank = new Float32Array(L * taps);
+  for (let ph = 0; ph < L; ph++) {
+    const frac = ph / L;
+    let sum = 0;
+    for (let k = 0; k < taps; k++) {
+      const x = k - half - frac;
+      const sinc = x === 0 ? 1 : Math.sin(2 * Math.PI * fc * x) / (2 * Math.PI * fc * x);
+      const ax = Math.abs(x);
+      const w = ax >= half ? 0 : 0.42 + 0.5 * Math.cos((Math.PI * x) / half) + 0.08 * Math.cos((2 * Math.PI * x) / half);
+      bank[ph * taps + k] = sinc * w;
+      sum += sinc * w;
+    }
+    // Som 1: een constante blijft precies gelijk.
+    for (let k = 0; k < taps; k++) bank[ph * taps + k] /= sum;
+  }
+  const n = all.length;
+  for (let i = 0; i < out.length; i++) {
+    const pos = i * M;
+    const j0 = Math.floor(pos / L);
+    const row = (pos - j0 * L) * taps;
+    const from = j0 - half;
+    let acc = 0;
+    if (from >= 0 && from + taps <= n) {
+      for (let k = 0; k < taps; k++) acc += all[from + k] * bank[row + k];
+    } else {
+      // Aan de randen: alleen de bestaande samples, opnieuw genormaliseerd.
+      let weight = 0;
+      for (let k = 0; k < taps; k++) {
+        const j = from + k;
+        if (j < 0 || j >= n) continue;
+        acc += all[j] * bank[row + k];
+        weight += bank[row + k];
+      }
+      acc = weight !== 0 ? acc / weight : 0;
+    }
+    out[i] = acc;
+  }
+  return out;
+}
+
 /** Opname (Float32, elke frequentie) → WAV 16 kHz, mono, 16 bit, zoals whisper.cpp hem wil. */
 export function encodeWav16k(chunks: Float32Array[], inRate: number): Uint8Array {
   const total = chunks.reduce((n, c) => n + c.length, 0);
-  const ratio = inRate / 16000;
-  const out = Math.floor(total / ratio);
+  // Samples achter elkaar zetten over de losse stukken heen.
+  const all = new Float32Array(total);
+  let pos = 0;
+  for (const c of chunks) {
+    all.set(c, pos);
+    pos += c.length;
+  }
+  const samples = inRate === 16000 ? all : resampleTo16k(all, inRate);
+  const out = samples.length;
   const buf = new Uint8Array(44 + out * 2);
   const dv = new DataView(buf.buffer);
   const text = (o: number, t: string) => [...t].forEach((c, i) => dv.setUint8(o + i, c.charCodeAt(0)));
@@ -65,19 +133,8 @@ export function encodeWav16k(chunks: Float32Array[], inRate: number): Uint8Array
   dv.setUint16(34, 16, true);
   text(36, "data");
   dv.setUint32(40, out * 2, true);
-  // Samples achter elkaar lezen over de losse stukken heen, en per uitvoersample middelen.
-  const all = new Float32Array(total);
-  let pos = 0;
-  for (const c of chunks) {
-    all.set(c, pos);
-    pos += c.length;
-  }
   for (let i = 0; i < out; i++) {
-    const a = Math.floor(i * ratio);
-    const b = Math.max(a + 1, Math.floor((i + 1) * ratio));
-    let s = 0;
-    for (let j = a; j < b && j < total; j++) s += all[j];
-    const v = Math.max(-1, Math.min(1, s / (b - a)));
+    const v = Math.max(-1, Math.min(1, samples[i]));
     dv.setInt16(44 + i * 2, Math.round(v * 32767), true);
   }
   return buf;
