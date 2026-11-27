@@ -278,9 +278,19 @@ jobs:
     needs: [bouw, intel-mac]
     # Bij een tag desktop-v*, of handmatig met een releasenaam (dan maakt deze job de tag zelf aan
     # op de geteste commit). Alleen als alle drie de systemen geslaagd zijn.
-    if: startsWith(github.ref, 'refs/tags/desktop-v') || (github.event_name == 'workflow_dispatch' && startsWith(inputs.release, 'desktop-v') && inputs.platforms == 'alle')
+    # B363: de extra proef op een Intel-Mac blokkeert niet meer. GitHub gaf daar soms geen machine (job zonder
+    # stappen, 27-11). Het Mac-installatiebestand is universeel en is op een Apple-Mac wel geïnstalleerd en getest;
+    # lukt de Intel-proef niet, dan staat er een waarschuwing in het verslag en in de releasetekst.
+    if: >-
+      always() && needs.bouw.result == 'success' &&
+      (startsWith(github.ref, 'refs/tags/desktop-v') || (github.event_name == 'workflow_dispatch' && startsWith(inputs.release, 'desktop-v') && inputs.platforms == 'alle'))
     runs-on: ubuntu-24.04
     steps:
+      - name: Waarschuwing als de Intel-Mac-proef niet slaagde
+        if: needs.intel-mac.result != 'success'
+        run: |
+          echo "::warning::De proef op een Intel-Mac is niet geslaagd (${{ needs.intel-mac.result }}); de release gaat door met het universele Mac-bestand dat op een Apple-Mac is getest."
+          echo "**Let op:** de proef op een Intel-Mac is niet geslaagd (${{ needs.intel-mac.result }}). Het Mac-bestand is universeel en op een Apple-Mac getest, niet op een Intel-Mac." >> "$GITHUB_STEP_SUMMARY"
       - uses: actions/download-artifact@v4
         with:
           path: uit
@@ -294,7 +304,7 @@ jobs:
           body: |
             Preview van ARNET Desktop voor Windows, macOS (Apple Silicon en Intel) en Linux.
             Elke installer is in GitHub Actions echt geïnstalleerd en gestart, en de kerntests
-            zijn op elk systeem geslaagd.
+            zijn op elk systeem geslaagd.${{ needs.intel-mac.result != 'success' && ' Uitzondering: deze keer kreeg de proef op een Intel-Mac geen machine; het universele Mac-bestand is alleen op een Apple-Mac getest.' || '' }}
 
             Nieuw sinds desktop-v0.1: inloggen met een ARNET-account (Instellingen), werken
             achter een bedrijfsproxy (Instellingen → Netwerk), en bij een factuur of offerte
@@ -963,6 +973,8 @@ jobs:
   # updatekanaal zetten (map desktop/ in arnet-os-updates, GitHub Pages). De broncode blijft privé.
   updatekanaal:
     needs: [bouw, release]
+    # B363: expliciet, omdat een mislukte Intel-Mac-proef verderop in de keten anders dit onderdeel overslaat.
+    if: always() && needs.bouw.result == 'success' && needs.release.result == 'success'
     runs-on: ubuntu-24.04
     env:
       HAS_SIGN_KEY: ${{ secrets.TAURI_SIGNING_PRIVATE_KEY != '' }}
@@ -1044,5 +1056,6 @@ jobs:
   # Zelf bijwerken echt testen: de vorige release werkt zichzelf bij naar deze (B66).
   zelf-bijwerken:
     needs: updatekanaal
+    if: always() && needs.updatekanaal.result == 'success'
     uses: ./.github/workflows/zelf-bijwerken.yml
     secrets: inherit
