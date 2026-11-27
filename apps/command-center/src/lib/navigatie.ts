@@ -112,10 +112,10 @@ export const PAGES: Record<Page, PageInfo> = {
   files: { label: "Bestanden", icon: FolderOpen, group: "gereedschap", hint: "Wat ARNET voor je maakte en bewaarde", keywords: "documenten pdf export map", color: "#3b82f6" },
   downloads: { label: "Downloads", icon: HardDriveDownload, group: "gereedschap", hint: "Downloads en installaties met voortgang", keywords: "download installeren voortgang model update wachtrij", color: "#14b8a6" },
   sessies: { label: "Gesprekken", icon: MessagesSquare, group: "aria", hint: "Werksessies met ARIA en je agents: zoeken, vastpinnen, archiveren en live meekijken", keywords: "sessies sessie gesprek chat werkplek uaw geschiedenis zoeken archief" },
-  workspace: { label: "Mijn hulpjes", icon: BotMessageSquare, group: "hulpjes", hint: "Al je agents en wat ze doen", keywords: "overzicht agents ai workspace ai workspace agents status" },
+  workspace: { label: "Alle hulpjes", icon: BotMessageSquare, group: "hulpjes", hint: "Al je agents en wat ze doen", keywords: "mijn hulpjes overzicht agents ai workspace ai workspace agents status" },
   team: { label: "Mijn team", icon: UsersRound, group: "hulpjes", hint: "Je eigen team: agents toevoegen, aanpassen, pauzeren en archiveren", keywords: "team persoonlijk agent toevoegen dupliceren archiveren specialist" },
   welkom: { label: "Mijn team personaliseren", icon: WandSparkles, group: "hulpjes", hint: "De openingswizard: taal, account, bedrijf, doelen en je team", keywords: "wizard welkom onboarding taal account personaliseren" },
-  agents: { label: "Hulpjes instellen", icon: Bot, group: "hulpjes", hint: "Agents instellen, opdrachten en limieten", keywords: "agents opdracht budget limiet autonomie" },
+  agents: { label: "Opdrachten en instellingen", icon: Bot, group: "hulpjes", hint: "Agents instellen, opdrachten en limieten", keywords: "hulpjes instellen agents opdracht budget limiet autonomie" },
   learning: { label: "Kennis en leren", icon: GraduationCap, group: "hulpjes", hint: "Agents slimmer maken met je eigen kennis", keywords: "learning studio kennis leren bronnen", color: "#8b5cf6" },
   voice: { label: "Voice Studio", icon: AudioLines, group: "klanten", hint: "Praten met je agents, stemmen en voice-overs", keywords: "spraak stem microfoon voorlezen voice-over whisper piper", color: "#dc2626" },
   aiconnect: { label: "AI kiezen", icon: Cpu, group: "gereedschap", hint: "Kies je AI, lokale modellen, AI-koppeling", keywords: "ai connect ollama openai claude gemini mcp model", color: "#6366f1" },
@@ -191,11 +191,14 @@ export function allowedPages(editionPages: string[] | null): Page[] {
  * blijven bestaan (zoeken, vastzetten, links); ze openen als tabblad. De eerste is waar het menu naartoe gaat.
  */
 export interface Merged {
+  /** Sleutel voor de vertaling (merged.<id>). */
+  id: string;
   title: string;
   tabs: { page: Page; label: string }[];
 }
 export const MERGED: Merged[] = [
   {
+    id: "boekhouding",
     title: "Boekhouding",
     tabs: [
       { page: "bookkeeping", label: "Btw en kasboek" },
@@ -204,6 +207,7 @@ export const MERGED: Merged[] = [
     ],
   },
   {
+    id: "koppelingen",
     title: "Koppelingen",
     tabs: [
       { page: "apps", label: "Apps koppelen" },

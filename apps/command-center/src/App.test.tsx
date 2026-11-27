@@ -31,10 +31,10 @@ const RENAMED: Record<string, string> = {
   Home: "Overzicht",
   Dashboard: "Overzicht",
   Apps: "Koppelingen",
-  "AI Workspace": "Mijn hulpjes",
+  "AI Workspace": "Alle hulpjes",
   Applicaties: "Alle onderdelen",
   "Alle applicaties": "Alle onderdelen",
-  Agents: "Hulpjes instellen",
+  Agents: "Opdrachten en instellingen",
   "AI Connect": "AI kiezen",
   "Task Commander": "Plannen",
   "Learning Studio": "Kennis en leren",
@@ -1335,10 +1335,10 @@ describe("Command Center", () => {
     settingsTile("AI & Agents");
     const group = await screen.findByRole("group", { name: "Lokaal model per rol" });
     expect(group.textContent).toContain("nooit een betaalde AI");
-    expect(group.textContent).toContain("eigen getrainde ARNET-modellen zijn er nog niet");
+    expect(group.textContent).toContain("eigen proefmodel Dunky kan hier (nog) niet");
     const inputs = within(group).getAllByRole("textbox") as HTMLInputElement[];
     expect(inputs.length).toBe(3);
-    fireEvent.change(within(group).getByLabelText(/Klein \(Dunky\)/), { target: { value: "qwen2.5:1.5b" } });
+    fireEvent.change(within(group).getByLabelText(/^Klein:/), { target: { value: "qwen2.5:1.5b" } });
     fireEvent.change(within(group).getByLabelText(/Groot \(Dark Horse\)/), { target: { value: "qwen2.5:7b" } });
     fireEvent.click(within(group).getByRole("button", { name: /Rollen opslaan/ }));
     await waitFor(async () => {
@@ -4708,7 +4708,7 @@ describe("Nieuwe schil en Home (B73)", () => {
     expect(within(document.querySelector(".topbar") as HTMLElement).getByRole("button", { name: "Instellingen" })).toBeTruthy();
     // Alle 28 oude pagina's zitten in een groep
     const all = menuLabels();
-    for (const old of ["Creative Studio", "Kennis en leren", "Koppelingen", "AI kiezen", "Browser", "Groei", "Hulpjes instellen", "Taken", "Goedkeuringen", "Webshop", "Financiën", "Boekhouding", "Bank", "Grootboek", "Facturen", "Inkoop", "Offertes", "Uren", "Relaties", "Klantenservice", "Marketing", "Dropshipping", "Video", "Livestream", "Meldingen", "Actielogboek", "Automatiseringen", "Bestanden"])
+    for (const old of ["Creative Studio", "Kennis en leren", "Koppelingen", "AI kiezen", "Browser", "Groei", "Opdrachten en instellingen", "Taken", "Goedkeuringen", "Webshop", "Financiën", "Boekhouding", "Bank", "Grootboek", "Facturen", "Inkoop", "Offertes", "Uren", "Relaties", "Klantenservice", "Marketing", "Dropshipping", "Video", "Livestream", "Meldingen", "Actielogboek", "Automatiseringen", "Bestanden"])
       expect(all.has(old) || TAB_PAGES.has(old), old).toBe(true);
   });
 
@@ -5358,7 +5358,7 @@ describe("Onder één dak (B332)", () => {
       }
     }
     // Alle pagina's die vroeger in de elf groepen stonden (B92) en wat de functielijst noemt.
-    for (const page of ["Overzicht", "Meldingen", "Actielogboek", "Gesprekken", "Taken", "Plannen", "Webshop", "Klantenservice", "Dropshipping", "Inkoop", "Livestream", "Facturen", "Offertes", "Bank", "Financiën", "Boekhouding", "Grootboek", "Uren", "Relaties", "Marketing", "Groei", "Creative Studio", "Video", "Voice Studio", "Mijn hulpjes", "Goedkeuringen", "Hulpjes instellen", "Automatiseringen", "Kennis en leren", "Projecten", "Bestanden", "Browser", "Downloads", "Alle onderdelen", "Koppelingen", "Koppelingen (gevorderd)", "Software-register", "Server-pakket", "AI kiezen"])
+    for (const page of ["Overzicht", "Meldingen", "Actielogboek", "Gesprekken", "Taken", "Plannen", "Webshop", "Klantenservice", "Dropshipping", "Inkoop", "Livestream", "Facturen", "Offertes", "Bank", "Financiën", "Boekhouding", "Grootboek", "Uren", "Relaties", "Marketing", "Groei", "Creative Studio", "Video", "Voice Studio", "Alle hulpjes", "Goedkeuringen", "Opdrachten en instellingen", "Automatiseringen", "Kennis en leren", "Projecten", "Bestanden", "Browser", "Downloads", "Alle onderdelen", "Koppelingen", "Koppelingen (gevorderd)", "Software-register", "Server-pakket", "AI kiezen"])
       expect(seen.has(page) || TAB_PAGES.has(page), `${page} in ${[...seen].join(", ")}`).toBe(true);
   });
 
@@ -5402,7 +5402,7 @@ describe("Rustig en in gewone woorden (B335)", () => {
     render(<App backend={createMockBackend()} />);
     await screen.findByText("Systeemstatus");
     const labels = menuLabels();
-    for (const name of ["Overzicht", "Gesprekken", "Plannen", "Mijn hulpjes", "Hulpjes instellen", "Kennis en leren", "AI kiezen", "Alle onderdelen"]) expect(labels.has(name), name).toBe(true);
+    for (const name of ["Overzicht", "Gesprekken", "Plannen", "Alle hulpjes", "Opdrachten en instellingen", "Kennis en leren", "AI kiezen", "Alle onderdelen"]) expect(labels.has(name), name).toBe(true);
     for (const old of ["Dashboard", "Sessies", "Task Commander", "Learning Studio", "AI Connect", "Connectors", "Alle applicaties"]) expect(labels.has(old), old).toBe(false);
     expect(screen.queryByRole("navigation", { name: "Snelle navigatie" })).toBeNull();
     // Zoeken en opdracht geven blijft bovenin (Ctrl + K), wat de knop Snelle Opdrachten ook deed.
@@ -5477,19 +5477,21 @@ describe("Ronde 2, deel B: gewone woorden in de geldschermen (B343)", () => {
   });
 });
 
-describe("Dunky toevoegen (B346)", () => {
-  it("Dunky-bestand toevoegen zet het model op de computer en in de rol Klein; fout bestand geeft een duidelijke melding", async () => {
+describe("Dunky toevoegen (B346, B360)", () => {
+  it("Dunky-bestand toevoegen zet het model op de computer, zonder rol; eerlijke waarschuwing; fout bestand geeft een duidelijke melding", async () => {
     const backend = createMockBackend();
     render(<App backend={backend} />);
     await screen.findByText("Systeemstatus");
     nav("AI Connect");
     const blok = within(await screen.findByRole("region", { name: "Dunky (proefversie)" }));
     expect(blok.getByText(/altijd nalezen/)).toBeTruthy();
+    expect(blok.getByRole("note", { name: "Nog niet voor dagelijks werk" }).textContent).toContain("ARNET kiest Dunky daarom nooit zelf");
     expect(blok.getByText(/dunky-v0\.7-q8_0\.gguf \(± 1,6 GB\)\. Download het van de/)).toBeTruthy();
     expect(blok.getByText("https://github.com/MrAdo88/ArnetOs-E-commerce-edition/releases/tag/dunky-v0.7")).toBeTruthy();
+    expect(blok.queryByRole("checkbox")).toBeNull();
     fireEvent.click(blok.getByRole("button", { name: "Dunky-bestand kiezen en toevoegen" }));
-    expect((await blok.findByRole("status")).textContent).toContain("dunky:v0.7 staat nu op deze computer en is ingesteld voor de rol Klein");
-    expect((await backend.getSettings()).ai_rol_klein).toBe("dunky:v0.7");
+    expect((await blok.findByRole("status")).textContent).toBe("dunky:v0.7 staat nu op deze computer.");
+    expect((await backend.getSettings()).ai_rol_klein).toBe("");
     expect(await within(await screen.findByRole("region", { name: "Dunky (proefversie)" })).findByText("dunky:v0.7 staat op deze computer")).toBeTruthy();
     cleanup();
     // Een fout bestand: de melding van de kern komt in beeld.
@@ -5503,19 +5505,14 @@ describe("Dunky toevoegen (B346)", () => {
     expect((await b2.findByRole("status")).textContent).toContain("controlegetal klopt niet");
   });
 
-  it("zonder vinkje blijft de rol Klein staan; niets gekozen = niets veranderd; rol mislukt = eerlijke melding", async () => {
+  it("Dunky als rol wordt geweigerd, met uitleg (B360)", async () => {
     const backend = createMockBackend();
-    render(<App backend={backend} />);
-    await screen.findByText("Systeemstatus");
-    nav("AI Connect");
-    const blok = within(await screen.findByRole("region", { name: "Dunky (proefversie)" }));
-    fireEvent.click(blok.getByRole("checkbox"));
-    fireEvent.click(blok.getByRole("button", { name: "Dunky-bestand kiezen en toevoegen" }));
-    const status = (await blok.findByRole("status")).textContent ?? "";
-    expect(status).toContain("dunky:v0.7 staat nu op deze computer.");
-    expect(status).not.toContain("rol Klein");
+    const s = await backend.getSettings();
+    await expect(backend.saveSettings({ ...s, ai_rol_klein: "dunky:v0.7" })).rejects.toContain("Dunky (proefversie) kan geen rol krijgen");
     expect((await backend.getSettings()).ai_rol_klein).toBe("");
-    cleanup();
+  });
+
+  it("niets gekozen = niets veranderd", async () => {
     let gevraagd = 0;
     const base = createMockBackend();
     const annuleren = { ...base, dunkyToevoegen: async () => { gevraagd++; return null; } };
@@ -5527,16 +5524,9 @@ describe("Dunky toevoegen (B346)", () => {
     await waitFor(() => expect(gevraagd).toBe(1));
     expect(b2.queryByRole("status")).toBeNull();
     expect((await base.aiconnectOverview()).ollama.models.some((m) => m.name === "dunky:v0.7")).toBe(false);
-    cleanup();
-    const half = { ...createMockBackend(), dunkyToevoegen: async () => ({ naam: "dunky:v0.7", rol_klein: false, melding: "Dunky staat op deze computer, maar de rol Klein kon niet worden ingesteld (test). Stel hem in bij Instellingen › AI & Agents." }) };
-    render(<App backend={half} />);
-    await screen.findByText("Systeemstatus");
-    nav("AI Connect");
-    const b3 = within(await screen.findByRole("region", { name: "Dunky (proefversie)" }));
-    fireEvent.click(b3.getByRole("button", { name: "Dunky-bestand kiezen en toevoegen" }));
-    expect((await b3.findByRole("status")).textContent).toContain("rol Klein kon niet worden ingesteld");
   });
 });
+
 
 describe("Samengevoegde schermen met tabbladen (B352)", () => {
   it("Boekhouding en Koppelingen: elk tabblad opent zijn eigen inhoud; zoeken komt in het juiste tabblad uit", async () => {
@@ -5560,5 +5550,24 @@ describe("Samengevoegde schermen met tabbladen (B352)", () => {
     fireEvent.keyDown(box, { key: "Enter" });
     expect(await screen.findByRole("heading", { level: 1, name: "Boekhouding" })).toBeTruthy();
     expect(screen.getByRole("tab", { name: "Grootboek" }).getAttribute("aria-selected")).toBe("true");
+  });
+});
+
+describe("Ronde 3 (B356): nieuwe menuteksten vertaald", () => {
+  it("in het Engels: onderdelen, '⋯', weergave en tabbladen in het Engels", async () => {
+    const backend = createMockBackend();
+    await backend.weergaveSave({ ...(await backend.weergaveGet()), ui_language: "en" });
+    render(<App backend={backend} />);
+    const menu = within(await screen.findByRole("navigation", { name: "Main menu" }));
+    expect(await menu.findByRole("button", { name: "Everything under Money" })).toBeTruthy();
+    const view = within(screen.getByRole("group", { name: "Menu view" }));
+    expect(view.getByRole("button", { name: "Simple" })).toBeTruthy();
+    expect(view.getByRole("button", { name: "All features" })).toBeTruthy();
+    fireEvent.click(menu.getByRole("button", { name: "Everything under Money" }));
+    const dlg = within(await screen.findByRole("dialog", { name: "Everything under Money" }));
+    // De knop van de pagina Boekhouding (in het Engels), niet de vastzetknop ernaast.
+    fireEvent.click(dlg.getAllByRole("button").find((b) => !b.getAttribute("aria-label") && /bookkeeping|accounting/i.test(b.textContent ?? ""))!);
+    const tabs = within(await screen.findByRole("tablist", { name: "Accounting" }));
+    expect(tabs.getAllByRole("tab").map((x) => x.textContent)).toEqual(["VAT and cash book", "Profit and costs", "General ledger"]);
   });
 });

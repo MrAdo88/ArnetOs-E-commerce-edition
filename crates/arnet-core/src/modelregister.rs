@@ -402,7 +402,8 @@ fn ready(conn: &Connection, settings: &Settings, provider: &str, model: &str) ->
     let st = crate::ollama_beheer::status(&settings.ollama_url);
     let names: Vec<String> = st.models.iter().map(|m| m.name.clone()).filter(|n| !crate::modelkeuze::is_embedding(n)).collect();
     let _ = record(conn, settings, provider, if st.running { Status::Available } else { Status::Offline }, &st.message, Some(&names));
-    st.running && if model.is_empty() || model == "auto" { !names.is_empty() } else { listed(&names, model) }
+    // B360: "auto" kiest geen eigen proefmodel (Dunky); alleen dat op de computer = niet klaar voor "auto".
+    st.running && if model.is_empty() || model == "auto" { names.iter().any(|n| !crate::modelkeuze::eigen_proefmodel(n)) } else { listed(&names, model) }
 }
 
 /// B247 (Harness 2.0): gemeten reactietijd (mediaan ms) en gemiddelde kosten per aanroep uit `ai_usage`.

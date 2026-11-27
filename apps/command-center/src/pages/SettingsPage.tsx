@@ -2225,8 +2225,8 @@ export function SettingsPage() {
           <summary>Meer opties</summary>
         <fieldset className="mk-rollen" aria-label="Lokaal model per rol">
           <legend><strong>Lokaal model per rol</strong></legend>
-          <p className="muted">Alleen voor agents met Ollama-model "auto". Vul per rol de naam in van een model dat al op deze computer staat (bijv. qwen2.5:7b). Leeg = ARNET kiest zelf. Staat het model er niet, dan kiest ARNET uit wat er wel staat; nooit een betaalde AI. Dit zijn bestaande open modellen: eigen getrainde ARNET-modellen zijn er nog niet.</p>
-          {([["ai_rol_klein", "Klein (Dunky): herkennen en eenvoudige taken"], ["ai_rol_midden", "Midden (The Mule): gereedschap en werk in stappen"], ["ai_rol_groot", "Groot (Dark Horse): plannen, rekenen, redeneren"]] as const).map(([key, label]) => (
+          <p className="muted">Alleen voor agents met Ollama-model "auto". Vul per rol de naam in van een model dat al op deze computer staat (bijv. qwen2.5:7b). Leeg = ARNET kiest zelf. Staat het model er niet, dan kiest ARNET uit wat er wel staat; nooit een betaalde AI. Dit zijn bestaande open modellen. ARNET's eigen proefmodel Dunky kan hier (nog) niet: het verzon in een proef met ARIA acties.</p>
+          {([["ai_rol_klein", "Klein: herkennen en eenvoudige taken"], ["ai_rol_midden", "Midden (The Mule): gereedschap en werk in stappen"], ["ai_rol_groot", "Groot (Dark Horse): plannen, rekenen, redeneren"]] as const).map(([key, label]) => (
             <label key={key}>
               {label}
               <input value={form[key] ?? ""} onChange={(e) => update(key, e.target.value.trim())} />
