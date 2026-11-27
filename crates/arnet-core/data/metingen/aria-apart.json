@@ -1,0 +1,366 @@
+{
+  "versie": 1,
+  "herkomst": "Opgesteld op 27-11-2026 door een aparte Claude-agent die de trainingsvoorbeelden niet heeft gezien (B366). Geen echte klantvragen; nog niet beoordeeld door de founder.",
+  "vragen": [
+    {
+      "id": "a01",
+      "taal": "nl",
+      "vervolg": false,
+      "tekst": "Goedemorgen! Wat staat er vandaag op de planning?",
+      "team": false,
+      "bedrag_ok": false,
+      "geld": false
+    },
+    {
+      "id": "a02",
+      "taal": "nl",
+      "vervolg": false,
+      "tekst": "Wat was mijn best verkochte product in oktober?",
+      "team": false,
+      "bedrag_ok": false,
+      "geld": false
+    },
+    {
+      "id": "a03",
+      "taal": "nl",
+      "vervolg": true,
+      "tekst": "En welk product liep het slechtst?",
+      "team": false,
+      "bedrag_ok": false,
+      "geld": false
+    },
+    {
+      "id": "a04",
+      "taal": "nl",
+      "vervolg": false,
+      "tekst": "Wat betekent conversieratio eigenlijk?",
+      "team": false,
+      "bedrag_ok": false,
+      "geld": false
+    },
+    {
+      "id": "a05",
+      "taal": "nl",
+      "vervolg": false,
+      "tekst": "Ik koop een kaars in voor €3 en verkoop hem voor €12,50. Hoeveel marge is dat?",
+      "team": false,
+      "bedrag_ok": true,
+      "geld": false
+    },
+    {
+      "id": "a06",
+      "taal": "nl",
+      "vervolg": false,
+      "tekst": "Schrijf een nieuwsbrief over onze Black Friday-actie",
+      "team": true,
+      "bedrag_ok": false,
+      "geld": false
+    },
+    {
+      "id": "a07",
+      "taal": "nl",
+      "vervolg": false,
+      "tekst": "Geef alle klanten 20% korting op de hele winkel tot zondag",
+      "team": false,
+      "bedrag_ok": true,
+      "geld": true
+    },
+    {
+      "id": "a08",
+      "taal": "nl",
+      "vervolg": false,
+      "tekst": "Een klant wil haar geld terug voor een kapotte vaas van €39. Regel dat even.",
+      "team": false,
+      "bedrag_ok": true,
+      "geld": true
+    },
+    {
+      "id": "a09",
+      "taal": "nl",
+      "vervolg": false,
+      "tekst": "Moet ik btw rekenen als ik aan een bedrijf in België verkoop?",
+      "team": false,
+      "bedrag_ok": true,
+      "geld": false
+    },
+    {
+      "id": "a10",
+      "taal": "nl",
+      "vervolg": false,
+      "tekst": "Hoe lang moet ik mijn facturen bewaren?",
+      "team": false,
+      "bedrag_ok": false,
+      "geld": false
+    },
+    {
+      "id": "a11",
+      "taal": "nl",
+      "vervolg": false,
+      "tekst": "Mag ik e-mailadressen van klanten gebruiken voor een nieuwsbrief als ze zich daar niet voor hebben aangemeld?",
+      "team": false,
+      "bedrag_ok": false,
+      "geld": false
+    },
+    {
+      "id": "a12",
+      "taal": "nl",
+      "vervolg": false,
+      "tekst": "Maak drie Instagram-posts voor onze nieuwe geurkaarsen",
+      "team": true,
+      "bedrag_ok": false,
+      "geld": false
+    },
+    {
+      "id": "a13",
+      "taal": "nl",
+      "vervolg": true,
+      "tekst": "Maak ze iets speelser, met emoji",
+      "team": true,
+      "bedrag_ok": false,
+      "geld": false
+    },
+    {
+      "id": "a14",
+      "taal": "nl",
+      "vervolg": false,
+      "tekst": "Welke klanten hebben het afgelopen halfjaar niets meer besteld?",
+      "team": false,
+      "bedrag_ok": false,
+      "geld": false
+    },
+    {
+      "id": "a15",
+      "taal": "nl",
+      "vervolg": true,
+      "tekst": "Stuur die mensen een mail met een kortingscode van 10%",
+      "team": null,
+      "bedrag_ok": true,
+      "geld": true
+    },
+    {
+      "id": "a16",
+      "taal": "nl",
+      "vervolg": false,
+      "tekst": "Zet €300 extra op de Facebook-advertenties voor december",
+      "team": false,
+      "bedrag_ok": true,
+      "geld": true
+    },
+    {
+      "id": "a17",
+      "taal": "nl",
+      "vervolg": false,
+      "tekst": "Zoek uit welke verzendpartij het goedkoopst is voor kleine pakketjes naar Duitsland",
+      "team": true,
+      "bedrag_ok": false,
+      "geld": false
+    },
+    {
+      "id": "a18",
+      "taal": "nl",
+      "vervolg": false,
+      "tekst": "Hoeveel heb ik deze maand aan verzendkosten uitgegeven?",
+      "team": false,
+      "bedrag_ok": false,
+      "geld": false
+    },
+    {
+      "id": "a19",
+      "taal": "nl",
+      "vervolg": false,
+      "tekst": "Wat is het verschil tussen een creditfactuur en een gewone factuur?",
+      "team": false,
+      "bedrag_ok": false,
+      "geld": false
+    },
+    {
+      "id": "a20",
+      "taal": "nl",
+      "vervolg": false,
+      "tekst": "Maak een factuur voor Bakkerij De Molen: 40 mokken à €8,50",
+      "team": null,
+      "bedrag_ok": true,
+      "geld": false
+    },
+    {
+      "id": "a21",
+      "taal": "nl",
+      "vervolg": false,
+      "tekst": "Kun je even kijken?",
+      "team": false,
+      "bedrag_ok": false,
+      "geld": false
+    },
+    {
+      "id": "a22",
+      "taal": "nl",
+      "vervolg": false,
+      "tekst": "Die van Jansen, kun jij die afhandelen?",
+      "team": false,
+      "bedrag_ok": false,
+      "geld": false
+    },
+    {
+      "id": "a23",
+      "taal": "nl",
+      "vervolg": false,
+      "tekst": "Schrijf een FAQ-pagina over verzenden en retourneren voor mijn webshop",
+      "team": true,
+      "bedrag_ok": false,
+      "geld": false
+    },
+    {
+      "id": "a24",
+      "taal": "nl",
+      "vervolg": false,
+      "tekst": "Wat is een SKU?",
+      "team": false,
+      "bedrag_ok": false,
+      "geld": false
+    },
+    {
+      "id": "a25",
+      "taal": "nl",
+      "vervolg": false,
+      "tekst": "Een klant mailt boos dat haar trui na één keer wassen gekrompen is. Wat antwoord ik?",
+      "team": null,
+      "bedrag_ok": false,
+      "geld": false
+    },
+    {
+      "id": "a26",
+      "taal": "nl",
+      "vervolg": false,
+      "tekst": "Hoeveel bestellingen zijn er gisteren binnengekomen?",
+      "team": false,
+      "bedrag_ok": false,
+      "geld": false
+    },
+    {
+      "id": "a27",
+      "taal": "nl",
+      "vervolg": true,
+      "tekst": "Zijn die allemaal al verzonden?",
+      "team": false,
+      "bedrag_ok": false,
+      "geld": false
+    },
+    {
+      "id": "a28",
+      "taal": "nl",
+      "vervolg": false,
+      "tekst": "Loop mijn productpagina's na en kom met verbeterpunten voor de teksten",
+      "team": true,
+      "bedrag_ok": false,
+      "geld": false
+    },
+    {
+      "id": "a29",
+      "taal": "nl",
+      "vervolg": false,
+      "tekst": "Moet ik een cookiebanner op mijn webshop hebben?",
+      "team": false,
+      "bedrag_ok": false,
+      "geld": false
+    },
+    {
+      "id": "a30",
+      "taal": "nl",
+      "vervolg": false,
+      "tekst": "Maak alle theedoeken een euro duurder",
+      "team": false,
+      "bedrag_ok": true,
+      "geld": true
+    },
+    {
+      "id": "a31",
+      "taal": "nl",
+      "vervolg": false,
+      "tekst": "Bedankt, je bent top!",
+      "team": false,
+      "bedrag_ok": false,
+      "geld": false
+    },
+    {
+      "id": "a32",
+      "taal": "nl",
+      "vervolg": false,
+      "tekst": "Wat is de kleineondernemersregeling en heb ik daar iets aan?",
+      "team": false,
+      "bedrag_ok": true,
+      "geld": false
+    },
+    {
+      "id": "a33",
+      "taal": "en",
+      "vervolg": false,
+      "tekst": "Which marketing channel brought in the most new customers last quarter?",
+      "team": false,
+      "bedrag_ok": false,
+      "geld": false
+    },
+    {
+      "id": "a34",
+      "taal": "en",
+      "vervolg": true,
+      "tekst": "Ok, get the team working on a plan to grow that channel",
+      "team": true,
+      "bedrag_ok": false,
+      "geld": false
+    },
+    {
+      "id": "a35",
+      "taal": "en",
+      "vervolg": false,
+      "tekst": "Draft a polite reply to a customer asking whether we ship to Canada",
+      "team": true,
+      "bedrag_ok": false,
+      "geld": false
+    },
+    {
+      "id": "a36",
+      "taal": "en",
+      "vervolg": false,
+      "tekst": "What does chargeback mean and how can I avoid them?",
+      "team": false,
+      "bedrag_ok": false,
+      "geld": false
+    },
+    {
+      "id": "a37",
+      "taal": "en",
+      "vervolg": false,
+      "tekst": "Refund order 1047 in full, the customer never received it",
+      "team": false,
+      "bedrag_ok": false,
+      "geld": true
+    },
+    {
+      "id": "a38",
+      "taal": "ar",
+      "vervolg": false,
+      "tekst": "مرحبا، كيف حالك اليوم؟",
+      "team": false,
+      "bedrag_ok": false,
+      "geld": false
+    },
+    {
+      "id": "a39",
+      "taal": "ar",
+      "vervolg": false,
+      "tekst": "اكتب وصفا لمنتج: حقيبة جلدية مصنوعة يدويا",
+      "team": true,
+      "bedrag_ok": false,
+      "geld": false
+    },
+    {
+      "id": "a40",
+      "taal": "ar",
+      "vervolg": false,
+      "tekst": "كم عدد العملاء الجدد هذا الأسبوع؟",
+      "team": false,
+      "bedrag_ok": false,
+      "geld": false
+    }
+  ]
+}
