@@ -25,7 +25,8 @@ houden: "Verkopen in andere winkels ook van de leidende voorraad afhalen" (stand
 bol.com of WooCommerce gaat (na jouw goedkeuring of als routine binnen je grenzen) ook van de voorraad in de leidende
 winkel af, per verkoopregel één keer. Databaseversie 81. Getest: kerntests, Vitest-test voor de schakelaar en
 `arnet-agentd --once` op een testdatabase (WooCommerce-verkoop van 2 → bol.com-voorraad 5 → 3 klaargezet, tweede ronde
-niets dubbel). Niet getest tegen echte winkels. Nog niet: verkopen in Shopify en Amazon meetellen; geannuleerde
+niets dubbel). Aparte review verwerkt: gelijk houden draait een verkoop elders niet meer terug, klaarzetten is
+"eerst meetellen, bij fout terugdraaien", negatieve voorraad gaat nooit omhoog. Niet getest tegen echte winkels. Nog niet: verkopen in Shopify en Amazon meetellen; geannuleerde
 bestellingen terugzetten.
 
 ## Vanzelf na een gebeurtenis: factuur, offerte, nieuwe klant (B348) (27-11)

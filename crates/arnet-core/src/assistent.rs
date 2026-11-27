@@ -1557,7 +1557,9 @@ fn arnet_kan_feit_vers(conn: &Connection, paths: &Paths, settings: &Settings) ->
     f.push_str(&match (crate::voorraadsync::aftrek_config(conn), crate::voorraadsync::config(conn)) {
         (Ok(a), Ok(c)) if a.enabled => format!(
             "\n  • Voorraad in twee richtingen staat aan: nieuwe verkopen op bol.com en WooCommerce (niet in de leidende winkel zelf) gaan \
-(na goedkeuring of als routine) ook van de voorraad in de leidende winkel ({}) af. Shopify- en Amazon-verkopen tellen niet mee.",
+(na goedkeuring of als routine) ook van de voorraad in de leidende winkel ({}) af, elke verkoopregel één keer. Shopify- en \
+Amazon-verkopen tellen niet mee; een later geannuleerde bestelling komt niet vanzelf terug op de voorraad; een wijziging die \
+'onzeker' afliep, blijft meegeteld (de gebruiker moet zelf kijken).",
             crate::voorraadsync::platform_name(&c.master)
         ),
         (Ok(_), Ok(_)) => "\n  • Voorraad in twee richtingen staat uit: verkopen in andere winkels gaan niet vanzelf van de leidende voorraad af.".to_string(),

@@ -16,8 +16,14 @@
 //!   WooCommerce; besteld ná het aanzetten, kanaal ≠ leidende winkel) één keer, en zet per SKU één wijziging klaar
 //!   in de leidende winkel: huidige voorraad − verkocht (niet onder 0). Wacht er voor dat product al een wijziging
 //!   of is die net gedaan maar nog niet in een nieuwe momentopname te zien, dan wacht de SKU een ronde en worden
-//!   de verkopen later samengeteld. Mislukt de wijziging, dan tellen de regels opnieuw mee; afgewezen = jouw keuze.
-//!   Verkopen in Shopify en Amazon bewaart ARNET (nog) niet per regel; die tellen hier dus niet mee.
+//!   de verkopen later samengeteld. Mislukt de wijziging, dan tellen de regels opnieuw mee; afgewezen = jouw keuze;
+//!   onzeker blijft meegeteld (ARNET weet niet of het gelukt is: kijk zelf). Zolang een SKU nog verkopen heeft die
+//!   niet af zijn, slaat het gelijk houden die SKU over (anders zou het de verkoop elders terugdraaien).
+//! - Eerlijk: een verkoopregel telt één keer; de regels worden vóór het klaarzetten vastgelegd, dus valt ARNET precies
+//!   daartussen weg, dan wordt die verkoop niet afgehaald (liever te weinig dan dubbel). Een later geannuleerde
+//!   bestelling komt niet vanzelf terug op de voorraad. Verkopen in Shopify en Amazon bewaart ARNET (nog) niet per
+//!   regel; die tellen hier dus niet mee. Een SKU die een week niet (eenduidig) in de leidende winkel staat, telt
+//!   als overgeslagen. Een leidende voorraad van 0 of minder gaat nooit omhoog door een verkoop.
 
 use crate::store::{append_log, now, Paths};
 use rusqlite::{params, Connection, OptionalExtension};
@@ -204,7 +210,15 @@ pub fn run(conn: &Connection, paths: &Paths, settings: &crate::store::Settings, 
     }
     let p = plan(conn, master)?;
     let mut out = Outcome { skipped: p.skipped.clone(), ..Outcome::default() };
+    // B349: staat de aftrek aan, dan zou deze ronde een verkoop elders terugdraaien (bol.com 4 → 5) zolang die verkoop
+    // nog niet van de leidende voorraad af is. Zo'n SKU wacht dus tot de aftrek klaar is en in een momentopname staat.
+    let hold = held_skus(conn, master)?;
+    let mut held = 0;
     for d in &p.diffs {
+        if hold.contains(&d.sku) {
+            held += 1;
+            continue;
+        }
         let k = format!("{}:{}:{}:{}", d.platform, d.item, d.current, d.target);
         if recently_tried(conn, &k)? {
             continue;
@@ -216,6 +230,9 @@ pub fn run(conn: &Connection, paths: &Paths, settings: &crate::store::Settings, 
             Ok(_) => out.waiting += 1,
             Err(e) => out.skipped.push(format!("{} ({}): {e}", d.name, platform_name(&d.platform))),
         }
+    }
+    if held > 0 {
+        out.skipped.push(format!("{held} verschil(len) wachten tot verkopen elders van de leidende voorraad af zijn"));
     }
     let note = format!("{} verschil(len): {} als routine, {} wacht op jou, {} overgeslagen", p.diffs.len(), out.routine, out.waiting, out.skipped.len());
     conn.execute("UPDATE voorraad_sync SET last_run = ?1, last_note = ?2 WHERE id = 1", params![now(), note]).map_err(err)?;
@@ -350,8 +367,9 @@ pub fn set_aftrek(conn: &Connection, paths: &Paths, enabled: bool) -> Result<Aft
     aftrek_config(conn)
 }
 
-/// Wacht er voor dit product in de leidende winkel nog een voorraadwijziging (op goedkeuring of bezig), of is er
-/// één gedaan/onzeker die nog niet in een nieuwere momentopname te zien is? Dan is de bekende voorraad niet zeker
+/// Wacht er voor dit product in de leidende winkel nog een voorraadwijziging (op goedkeuring of bezig), wordt er net
+/// één klaargezet (sleutel zonder actie, jonger dan een uur; een oudere is een onderbroken poging en blokkeert niet), of
+/// is er één gedaan/onzeker die nog niet in een nieuwere momentopname te zien is? Dan is de bekende voorraad niet zeker
 /// en wacht de aftrek een ronde (de verkopen blijven staan en tellen later samen mee).
 fn master_busy(conn: &Connection, master: &str, op: &str) -> Result<bool, String> {
     let (action, sync_table) = match master {
@@ -367,43 +385,87 @@ fn master_busy(conn: &Connection, master: &str, op: &str) -> Result<bool, String
         .query_row(
             "SELECT COUNT(*) FROM business_ops b LEFT JOIN app_actions a ON a.id = b.action_id
              WHERE b.action = ?1 AND substr(b.op_key, 1, length(?2)) = ?2
-               AND (a.id IS NULL OR a.status IN ('wacht_op_goedkeuring', 'bezig')
+               AND ((a.id IS NULL AND b.created_at >= ?4) OR a.status IN ('wacht_op_goedkeuring', 'bezig')
                     OR (a.status IN ('gedaan', 'onzeker') AND (?3 IS NULL OR a.updated_at >= ?3)))",
-            params![action, prefix, last_sync],
+            params![action, prefix, last_sync, crate::store::minutes_ago(60)],
             |r| r.get(0),
         )
         .map_err(err)?;
     Ok(n > 0)
 }
 
-/// Eén verkoopregel: (kanaal, regel-ID, SKU, aantal).
-type Line = (String, String, String, i64);
+/// Eén verkoopregel: (kanaal, regel-ID, SKU, aantal, besteltijdstip).
+type Line = (String, String, String, i64, String);
+
+/// SKU's (kleine letters) die het eenrichtingsgelijkhouden nu moet overslaan omdat de aftrek aan staat: er zijn nog
+/// niet-meegetelde verkopen elders, of er loopt een voorraadwijziging in de leidende winkel (`master_busy`).
+fn held_skus(conn: &Connection, master: &str) -> Result<std::collections::HashSet<String>, String> {
+    let mut out = std::collections::HashSet::new();
+    let cfg = aftrek_config(conn)?;
+    let (true, Some(since)) = (cfg.enabled, cfg.since) else {
+        return Ok(out);
+    };
+    for l in new_lines(conn, master, &since)? {
+        if !l.2.trim().is_empty() {
+            out.insert(key(&l.2));
+        }
+    }
+    for (sku, list) in rows(conn)? {
+        for r in list.iter().filter(|r| r.platform == master) {
+            if master_busy(conn, master, &r.op)? {
+                out.insert(sku.clone());
+            }
+        }
+    }
+    Ok(out)
+}
 
 /// Verkoopregels in andere winkels, besteld ná het aanzetten, die nog niet zijn meegeteld. Bewust op het
 /// besteltijdstip (`at`): `seen_at` schuift bij elke leesronde op (WooCommerce leest 30 dagen terug).
 fn new_lines(conn: &Connection, master: &str, since: &str) -> Result<Vec<Line>, String> {
     let mut stmt = conn
         .prepare(
-            "SELECT c.channel, c.line_id, c.sku, c.quantity FROM channel_sales c
+            "SELECT c.channel, c.line_id, c.sku, c.quantity, c.at FROM channel_sales c
              WHERE c.channel <> ?1 AND c.quantity > 0 AND c.at >= ?2 AND c.seen_at >= ?2
                AND NOT EXISTS (SELECT 1 FROM voorraad_aftrek_regels r WHERE r.channel = c.channel AND r.line_id = c.line_id)
              ORDER BY c.at, c.channel, c.line_id",
         )
         .map_err(err)?;
-    let rows = stmt.query_map(params![master, since], |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?, r.get(3)?))).map_err(err)?.collect::<Result<Vec<_>, _>>().map_err(err)?;
+    let rows = stmt.query_map(params![master, since], |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?, r.get(3)?, r.get(4)?))).map_err(err)?.collect::<Result<Vec<_>, _>>().map_err(err)?;
     Ok(rows)
 }
 
+fn set_action(conn: &Connection, lines: &[Line], action_id: i64) -> Result<(), String> {
+    let tx = conn.unchecked_transaction().map_err(err)?;
+    for (channel, line_id, ..) in lines {
+        tx.execute("UPDATE voorraad_aftrek_regels SET action_id = ?1 WHERE channel = ?2 AND line_id = ?3", params![action_id, channel, line_id]).map_err(err)?;
+    }
+    tx.commit().map_err(err)
+}
+
+fn unmark(conn: &Connection, lines: &[Line]) -> Result<(), String> {
+    let tx = conn.unchecked_transaction().map_err(err)?;
+    for (channel, line_id, ..) in lines {
+        tx.execute("DELETE FROM voorraad_aftrek_regels WHERE channel = ?1 AND line_id = ?2", params![channel, line_id]).map_err(err)?;
+    }
+    tx.commit().map_err(err)
+}
+
+/// Regels voor een SKU die niet (eenduidig) in de leidende winkel staat, tellen na zoveel dagen als overgeslagen mee.
+const STALE_DAYS: i64 = 7;
+
 fn mark_counted(conn: &Connection, lines: &[Line], master: &str, action_id: Option<i64>) -> Result<(), String> {
     let t = now();
-    for (channel, line_id, sku, qty) in lines {
-        conn.execute(
+    // Alles of niets: een halve set meegetelde regels kan niet ontstaan.
+    let tx = conn.unchecked_transaction().map_err(err)?;
+    for (channel, line_id, sku, qty, _) in lines {
+        tx.execute(
             "INSERT OR IGNORE INTO voorraad_aftrek_regels (channel, line_id, sku, quantity, master, action_id, counted_at) VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7)",
             params![channel, line_id, sku, qty, master, action_id, t],
         )
         .map_err(err)?;
     }
-    Ok(())
+    tx.commit().map_err(err)
 }
 
 /// Agent-runtime (B349): nieuwe verkopen in andere winkels per SKU optellen en één voorraadwijziging in de leidende
@@ -440,45 +502,61 @@ pub fn aftrek_run(conn: &Connection, paths: &Paths, settings: &crate::store::Set
         out.skipped.push(format!("{no_sku} verkoopregel(s) zonder SKU; die kan ARNET niet koppelen"));
     }
     let all = rows(conn)?;
+    let stale = (chrono::Utc::now() - chrono::Duration::days(STALE_DAYS)).to_rfc3339_opts(chrono::SecondsFormat::Secs, true);
     let mut skus: Vec<_> = per_sku.into_iter().collect();
     skus.sort_by(|a, b| a.0.cmp(&b.0));
     let (mut counted, mut attempts) = (0, 0);
     for (sku, ls) in skus {
         let sold: i64 = ls.iter().map(|l| l.3).sum();
         let found: Vec<&Row> = all.get(&sku).map(|v| v.iter().filter(|r| r.platform == master).collect()).unwrap_or_default();
-        let m = match found.as_slice() {
-            [] => {
-                out.skipped.push(format!("SKU {sku}: {sold} verkocht, maar niet (met bekende voorraad) in {}", platform_name(master)));
-                continue;
-            }
-            [one] => *one,
-            more => {
-                out.skipped.push(format!("SKU {sku} staat {} keer in {}; niet eenduidig", more.len(), platform_name(master)));
-                continue;
-            }
+        let why = match found.as_slice() {
+            [] => Some(format!("SKU {sku}: {sold} verkocht, maar niet (met bekende voorraad) in {}", platform_name(master))),
+            [_] => None,
+            more => Some(format!("SKU {sku} staat {} keer in {}; niet eenduidig", more.len(), platform_name(master))),
         };
+        if let Some(why) = why {
+            // Na een week tellen zulke regels als "overgeslagen" mee: wordt de SKU later gekoppeld, dan gaan oude
+            // verkopen er niet alsnog allemaal af.
+            let old: Vec<Line> = ls.iter().filter(|l| l.4 < stale).cloned().collect();
+            if !old.is_empty() {
+                mark_counted(conn, &old, master, None)?;
+                out.skipped.push(format!("{why}; {} regel(s) ouder dan {STALE_DAYS} dagen niet meer afgehaald", old.len()));
+            } else {
+                out.skipped.push(why);
+            }
+            continue;
+        }
+        let m = found[0];
         if master_busy(conn, master, &m.op)? {
             out.skipped.push(format!("{}: er wacht al een voorraadwijziging; {sold} verkocht telt later mee", m.name));
             continue;
         }
-        let target = if master == "bol" { (m.stock - sold).clamp(0, 999) } else { (m.stock - sold).max(0) };
-        if target == m.stock {
-            // Stond al op 0: er valt niets af te halen (nooit onder 0). Wel meegeteld, zodat het niet blijft terugkomen.
+        if m.stock <= 0 {
+            // Staat al op 0 (of minder): er valt niets af te halen, en een verkoop mag de voorraad nooit verhogen.
+            // Wel meegeteld, zodat het niet blijft terugkomen.
             mark_counted(conn, &ls, master, None)?;
             counted += ls.len();
-            out.skipped.push(format!("{}: {sold} verkocht, maar de voorraad staat al op {}", m.name, m.stock));
+            out.skipped.push(format!("{}: {sold} verkocht, maar de voorraad staat al op {}; niets afgehaald", m.name, m.stock));
             continue;
+        }
+        // Nooit onder 0, nooit hoger dan nu (bol.com hooguit 999).
+        let mut target = m.stock.min((m.stock - sold).max(0));
+        if master == "bol" {
+            target = target.min(999);
         }
         let k = format!("aftrek:{master}:{}:{}:{target}", m.id, m.stock);
         if recently_tried(conn, &k)? {
             continue;
         }
         attempts += 1;
+        // Eerst meetellen (action_id 0 = wordt klaargezet), dan pas klaarzetten. Valt ARNET hier weg, dan blijven de
+        // regels meegeteld zonder wijziging: liever één aftrek te weinig (zichtbaar in het logboek) dan dubbel.
+        mark_counted(conn, &ls, master, Some(0))?;
         let r = propose_stock(conn, paths, settings, agent_id, master, &m.id, target);
         conn.execute("INSERT INTO voorraad_sync_tries (try_key, at) VALUES (?1, ?2) ON CONFLICT(try_key) DO UPDATE SET at = ?2", params![k, now()]).map_err(err)?;
         match r {
             Ok(x) => {
-                mark_counted(conn, &ls, master, Some(x.action.id))?;
+                set_action(conn, &ls, x.action.id)?;
                 counted += ls.len();
                 if x.waits_because.is_none() {
                     out.routine += 1;
@@ -486,17 +564,18 @@ pub fn aftrek_run(conn: &Connection, paths: &Paths, settings: &crate::store::Set
                     out.waiting += 1;
                 }
             }
-            Err(e) => out.skipped.push(format!("{} ({}): {e}", m.name, platform_name(master))),
+            Err(e) => {
+                // Niets klaargezet: de regels zijn weer vrij en tellen een volgende keer mee.
+                unmark(conn, &ls)?;
+                out.skipped.push(format!("{} ({}): {e}", m.name, platform_name(master)));
+            }
         }
     }
-    let note = if counted > 0 || attempts > 0 {
-        format!("{counted} verkoopregel(s) meegeteld: {} als routine, {} wacht op jou, {} overgeslagen", out.routine, out.waiting, out.skipped.len())
-    } else if out.skipped.is_empty() {
-        "Niets klaargezet: dezelfde wijziging is onlangs al geprobeerd; later opnieuw".to_string()
-    } else {
-        format!("Niets klaargezet; nog niet meegeteld: {}", out.skipped.join("; "))
-    };
-    conn.execute("UPDATE voorraad_aftrek SET last_run = ?1, last_note = ?2 WHERE id = 1", params![now(), note]).map_err(err)?;
+    let note = format!("{counted} verkoopregel(s) meegeteld: {} als routine, {} wacht op jou, {} overgeslagen", out.routine, out.waiting, out.skipped.len());
+    // "Laatste keer" alleen als er echt een wijziging is klaargezet.
+    if out.routine + out.waiting > 0 {
+        conn.execute("UPDATE voorraad_aftrek SET last_run = ?1, last_note = ?2 WHERE id = 1", params![now(), note]).map_err(err)?;
+    }
     // Alleen loggen als er echt iets gebeurde (geen regel per ronde voor een SKU die blijft wachten).
     if counted > 0 || attempts > 0 {
         append_log(paths, "Shopify", "Verkopen elders van de leidende voorraad afhalen", &format!("Leidend: {}. {note}", platform_name(master)))?;
@@ -653,7 +732,7 @@ mod tests {
         assert_eq!(stock_ops(&conn).len(), 1);
         let counted: i64 = conn.query_row("SELECT COUNT(*) FROM voorraad_aftrek_regels", [], |r| r.get(0)).unwrap();
         assert_eq!(counted, 2);
-        assert!(aftrek_config(&conn).unwrap().last_note.unwrap().contains("niet eenduidig"), "wat blijft liggen, staat erbij");
+        assert!(aftrek_config(&conn).unwrap().last_note.unwrap().contains("2 verkoopregel"), "'laatste keer' alleen bij echt klaarzetten");
     }
 
     #[test]
@@ -728,6 +807,106 @@ mod tests {
         crate::store::set_emergency_stop(&p, false, "").unwrap();
         // Na de pauze gaat de verkoop alsnog af (niets kwijt).
         assert_eq!(aftrek_run(&conn, &p, &shop(), "shopify", "shopify").unwrap().waiting, 1);
+    }
+
+    #[test]
+    fn b349_gelijk_houden_draait_een_verkoop_elders_niet_terug() {
+        let (_d, p, conn) = setup();
+        seed(&conn);
+        set_config(&conn, &p, true, "shopify").unwrap();
+        set_aftrek(&conn, &p, true).unwrap();
+        // bol.com verkocht 1 (bol.com 5 → 4 bij bol zelf); Shopify (leidend) staat nog op 3.
+        conn.execute("UPDATE bol_offers SET stock = 4 WHERE offer_id = 'b1'", []).unwrap();
+        sale(&conn, "bol", "A", "HOES-1", 1, LATER);
+        let o = run(&conn, &p, &shop(), "shopify", "shopify").unwrap();
+        assert_eq!((o.routine, o.waiting), (0, 0), "nog niet afgehaald: bol.com niet terugzetten: {o:?}");
+        assert!(o.skipped.iter().any(|s| s.contains("wachten tot verkopen elders")), "{o:?}");
+        assert_eq!(crate::approvals::pending_count(&conn).unwrap(), 0);
+        aftrek_run(&conn, &p, &shop(), "shopify", "shopify").unwrap();
+        let ops = stock_ops(&conn);
+        assert!(ops[0].1.contains("3 → 2"), "{ops:?}");
+        // Wijziging wacht op goedkeuring: gelijk houden wacht nog steeds.
+        assert_eq!(run(&conn, &p, &shop(), "shopify", "shopify").unwrap().waiting, 0);
+        // Uitgevoerd en in een nieuwe momentopname (Shopify 2): nu gaan bol.com 4 → 2 en WooCommerce 3 → 2.
+        conn.execute("UPDATE app_actions SET status = 'gedaan', updated_at = ?1 WHERE id = ?2", params![now(), ops[0].0]).unwrap();
+        conn.execute("UPDATE shopify_variants SET inventory = 2 WHERE sku = 'HOES-1'", []).unwrap();
+        conn.execute("INSERT INTO shopify_sync (id, shop_name, currency, last_sync) VALUES (1, 'Winkel', 'EUR', ?1)", [LATER]).unwrap();
+        let o = run(&conn, &p, &shop(), "shopify", "shopify").unwrap();
+        assert_eq!(o.waiting, 2, "{o:?}");
+        let bol: i64 = conn.query_row("SELECT COUNT(*) FROM app_actions WHERE title LIKE 'bol.com voorraad%4 → 2'", [], |r| r.get(0)).unwrap();
+        assert_eq!(bol, 1);
+    }
+
+    #[test]
+    fn b349_fout_bij_klaarzetten_maakt_regels_weer_vrij_zonder_dubbel() {
+        let (_d, p, conn) = setup();
+        seed(&conn);
+        set_aftrek(&conn, &p, true).unwrap();
+        sale(&conn, "bol", "A", "HOES-1", 1, LATER);
+        // Zonder gekoppelde Shopify-winkel weigert propose_stock: niets meegeteld.
+        let o = aftrek_run(&conn, &p, &Settings::default(), "shopify", "shopify").unwrap();
+        assert!(o.skipped.iter().any(|s| s.contains("Koppel eerst")), "{o:?}");
+        let n = |c: &Connection| c.query_row("SELECT COUNT(*) FROM voorraad_aftrek_regels", [], |r| r.get::<_, i64>(0)).unwrap();
+        assert_eq!(n(&conn), 0, "regels weer vrij");
+        conn.execute("DELETE FROM voorraad_sync_tries", []).unwrap();
+        assert_eq!(aftrek_run(&conn, &p, &shop(), "shopify", "shopify").unwrap().waiting, 1);
+        assert_eq!(n(&conn), 1);
+        let id: i64 = conn.query_row("SELECT action_id FROM voorraad_aftrek_regels", [], |r| r.get(0)).unwrap();
+        assert_eq!(id, stock_ops(&conn)[0].0, "na het klaarzetten hoort de regel bij de wijziging");
+        // Onderbroken klaarzetten (regel met action_id 0): blijft meegeteld, nooit een tweede aftrek.
+        conn.execute("UPDATE voorraad_aftrek_regels SET action_id = 0", []).unwrap();
+        conn.execute("DELETE FROM business_ops", []).unwrap();
+        conn.execute("DELETE FROM voorraad_sync_tries", []).unwrap();
+        assert_eq!(aftrek_run(&conn, &p, &shop(), "shopify", "shopify").unwrap(), Outcome::default());
+        assert_eq!(stock_ops(&conn).len(), 0);
+    }
+
+    #[test]
+    fn b349_negatieve_voorraad_gaat_nooit_omhoog() {
+        let (_d, p, conn) = setup();
+        seed(&conn);
+        conn.execute("UPDATE shopify_variants SET inventory = -2 WHERE sku = 'HOES-1'", []).unwrap();
+        set_aftrek(&conn, &p, true).unwrap();
+        sale(&conn, "bol", "A", "HOES-1", 1, LATER);
+        let o = aftrek_run(&conn, &p, &shop(), "shopify", "shopify").unwrap();
+        assert_eq!((o.routine, o.waiting), (0, 0));
+        assert!(o.skipped.iter().any(|s| s.contains("staat al op -2")), "{o:?}");
+        assert!(stock_ops(&conn).is_empty());
+        let n: i64 = conn.query_row("SELECT COUNT(*) FROM voorraad_aftrek_regels WHERE action_id IS NULL", [], |r| r.get(0)).unwrap();
+        assert_eq!(n, 1, "wel meegeteld");
+    }
+
+    #[test]
+    fn b349_sleutel_zonder_actie_blokkeert_alleen_kort() {
+        let (_d, p, conn) = setup();
+        seed(&conn);
+        set_aftrek(&conn, &p, true).unwrap();
+        sale(&conn, "bol", "A", "HOES-1", 1, LATER);
+        // Een andere agent zet net een Shopify-voorraadwijziging klaar (sleutel vastgelegd, actie nog 0).
+        conn.execute(
+            "INSERT INTO business_ops (op_key, action_id, agent_id, action, routine, created_at) VALUES ('shopify.voorraad:gid://shopify/ProductVariant/11:3:9', 0, 'shopify', 'shopify.voorraad', 0, ?1)",
+            [now()],
+        )
+        .unwrap();
+        let o = aftrek_run(&conn, &p, &shop(), "shopify", "shopify").unwrap();
+        assert!(o.skipped.iter().any(|s| s.contains("wacht al")), "{o:?}");
+        // Ouder dan een uur: een onderbroken poging, die blokkeert niet meer.
+        conn.execute("UPDATE business_ops SET created_at = '2000-01-01T00:00:00Z'", []).unwrap();
+        assert_eq!(aftrek_run(&conn, &p, &shop(), "shopify", "shopify").unwrap().waiting, 1);
+    }
+
+    #[test]
+    fn b349_onkoppelbare_sku_telt_na_een_week_als_overgeslagen() {
+        let (_d, p, conn) = setup();
+        seed(&conn);
+        set_aftrek(&conn, &p, true).unwrap();
+        conn.execute("UPDATE voorraad_aftrek SET since = '2000-01-01T00:00:00Z'", []).unwrap();
+        sale(&conn, "bol", "OUD", "ONBEKEND", 1, "2001-01-01T00:00:00Z");
+        sale(&conn, "bol", "NIEUW", "ONBEKEND", 1, LATER);
+        let o = aftrek_run(&conn, &p, &shop(), "shopify", "shopify").unwrap();
+        assert!(o.skipped.iter().any(|s| s.contains("ouder dan 7 dagen")), "{o:?}");
+        let ids: Vec<String> = conn.prepare("SELECT line_id FROM voorraad_aftrek_regels").unwrap().query_map([], |r| r.get(0)).unwrap().map(Result::unwrap).collect();
+        assert_eq!(ids, vec!["OUD".to_string()], "alleen de oude regel als overgeslagen meegeteld");
     }
 
     #[test]

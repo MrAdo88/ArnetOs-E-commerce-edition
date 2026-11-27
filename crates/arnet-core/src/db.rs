@@ -1880,7 +1880,8 @@ CREATE INDEX IF NOT EXISTS event_runs_subject ON event_runs (kind, subject, star
 ";
 
 /// V81 (B349): voorraad in twee richtingen. Optie (standaard uit) om verkopen in andere winkels ook van de
-/// leidende voorraad af te halen, en per verkoopregel (kanaal + regel-ID) dat die al is meegeteld: nooit dubbel.
+/// leidende voorraad af te halen, en per verkoopregel (kanaal + regel-ID) dat die al is meegeteld (één keer).
+/// `action_id`: de klaargezette wijziging; 0 = werd klaargezet (onderbroken = niet afgehaald); NULL = niets af te halen.
 pub const SCHEMA_V81: &str = "
 CREATE TABLE IF NOT EXISTS voorraad_aftrek (
     id         INTEGER PRIMARY KEY CHECK (id = 1),

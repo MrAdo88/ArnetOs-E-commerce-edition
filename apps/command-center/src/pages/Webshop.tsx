@@ -772,6 +772,8 @@ function StockSync() {
       const c = await backend.stockSyncSet(enabled, master);
       setCfg(c);
       setPlan(null);
+      // Andere leidende winkel: de aftrek telt vanaf nu (B349); de nieuwe stand opnieuw lezen.
+      setDeduct(await backend.stockDeductGet());
       return c.enabled ? `Aan: ${shopName(c.master)} is leidend. ARNET vergelijkt na elke nieuwe momentopname.` : "Uit: ARNET vergelijkt niet meer vanzelf.";
     });
   const saveDeduct = (enabled: boolean) =>
@@ -825,12 +827,15 @@ function StockSync() {
           <p className="muted small">
             Staat dit aan, dan telt ARNET elke nieuwe verkoop op bol.com of WooCommerce (besteld ná het aanzetten, niet in {shopName(cfg.master)} zelf)
             één keer, en zet per product één voorraadwijziging klaar in {shopName(cfg.master)}: huidige voorraad min verkocht, nooit onder 0. Met jouw
-            goedkeuring, of als routine binnen je grenzen. Wacht er voor dat product nog een wijziging, dan telt ARNET de verkopen later samen. Verkopen in
-            Shopify en Amazon telt dit (nog) niet mee, en een later geannuleerde bestelling komt niet vanzelf terug op de voorraad.
+            goedkeuring, of als routine binnen je grenzen. Wacht er voor dat product nog een wijziging, dan telt ARNET de verkopen later samen, en zolang
+            slaat "gelijk houden" dat product over (anders zou het de verkoop elders terugdraaien). Eerlijk: verkopen in Shopify en Amazon telt dit (nog)
+            niet mee; een later geannuleerde bestelling komt niet vanzelf terug op de voorraad; liep een wijziging "onzeker" af, dan blijft die verkoop
+            meegeteld (kijk dan zelf in je winkel); en valt ARNET precies tijdens het klaarzetten weg, dan wordt die ene verkoop niet afgehaald (liever te
+            weinig dan dubbel).
           </p>
           {deduct.last_note && (
             <p className="muted small">
-              Laatste keer afgehaald{deduct.last_run ? ` ${formatDateTime(deduct.last_run)}` : ""}: {deduct.last_note}
+              Laatste keer klaargezet{deduct.last_run ? ` ${formatDateTime(deduct.last_run)}` : ""}: {deduct.last_note}
             </p>
           )}
         </div>
