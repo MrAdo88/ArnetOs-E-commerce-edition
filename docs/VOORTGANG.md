@@ -79,6 +79,12 @@ zegt per handeling (lezen, prijs, voorraad, publiceren) ja of nee, met wat er on
 Amazon staat "onbekend" (die geven geen lijst). ARIA en de agents kunnen dit ook opvragen. Getest tegen een
 nagebootste Shopify; nog niet met je echte winkel.
 
+## ARIA: langer geheugen (B344) (27-11)
+
+- Bij een lang gesprek gaan je eigen eerdere berichten letterlijk mee naar de AI, naast de laatste 12 berichten.
+  ARIA weet zo nog wat je eerder vertelde (in de test: de prijs van je product na 15 berichten).
+- Getest in de kern en met het echte GPT-4.1. Niet in de app.
+
 ## ARIA-ondernemerstest en verbeteringen (B340) (27-11)
 
 - 8 ondernemers stelden 100 vragen aan ARIA (GPT-4.1): 60 goed, 24 matig, 16 fout. Rapport:
