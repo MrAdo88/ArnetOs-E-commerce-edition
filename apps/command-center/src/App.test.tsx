@@ -23,7 +23,7 @@ afterEach(() => {
 
 // Naar een pagina via het menu (B92): eerst de groep, dan de pagina in die groep. Instellingen
 // staat in de bovenbalk. Oude namen blijven werken: Home = Dashboard, Apps = Koppelingen.
-// Oude namen in tests → huidige paginanaam (B92, B342: gewone woorden).
+// Oude namen in tests → huidige paginanaam (B92, B335: gewone woorden).
 const RENAMED: Record<string, string> = {
   Home: "Overzicht",
   Dashboard: "Overzicht",
@@ -1699,7 +1699,7 @@ describe("Command Center", () => {
     fireEvent.click(rail.getByRole("tab", { name: /ARIA/ }));
     fireEvent.click(rail.getByRole("button", { name: "Modellen" }));
     expect(rail.getByRole("dialog", { name: "Modellen" }).textContent).toMatch(/gratis, geen kosten per vraag|kan geld kosten/);
-    // De linkerkolom en de tegels gaan naar echte pagina's (de zwevende balk is weg, B342).
+    // De linkerkolom en de tegels gaan naar echte pagina's (de zwevende balk is weg, B335).
     nav("Bestanden");
     expect(await screen.findByRole("heading", { level: 1, name: "Bestanden" })).toBeTruthy();
     expect(screen.getByText(/Nog geen bestanden/)).toBeTruthy();
@@ -4629,7 +4629,7 @@ describe("Nieuwe schil en Home (B73)", () => {
     // Zelfde overzichtelijke dashboard (B92), met de wachtende goedkeuring bij Hulpjes (B332).
     expect(screen.getByRole("region", { name: "Mijn Taken" })).toBeTruthy();
     expect(within(mainMenu()).getByRole("button", { name: "Hulpjes, 1 wachtend" })).toBeTruthy();
-    // De Browser heeft ook in eenvoudige modus een zichtbare ingang (Gereedschap, B332/B342).
+    // De Browser heeft ook in eenvoudige modus een zichtbare ingang (Gereedschap, B332/B335).
     nav("Browser");
     expect(await screen.findByRole("region", { name: "Adresbalk" })).toBeTruthy();
     // Ook in de eenvoudige modus alles bereikbaar: via "⋯" bij Gereedschap naar Alle onderdelen (B332)
@@ -5264,7 +5264,7 @@ describe("Onder één dak (B332)", () => {
   });
 });
 
-describe("Rustig en in gewone woorden (B342)", () => {
+describe("Rustig en in gewone woorden (B335)", () => {
   it("menu in gewone woorden; geen zwevende knoppenbalk meer onderaan", async () => {
     render(<App backend={createMockBackend()} />);
     await screen.findByText("Systeemstatus");
