@@ -2919,6 +2919,8 @@ export interface EigenModel {
   sha256: string;
   bytes: number;
   uitleg: string;
+  /** Waar het bestand te downloaden is. */
+  download: string;
 }
 export interface DunkyToegevoegd {
   naam: string;

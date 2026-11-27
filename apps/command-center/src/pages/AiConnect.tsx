@@ -395,7 +395,8 @@ function Dunky({ o, model, reload }: { o: AiConnectOverview; model: EigenModel; 
       <b>Dunky (proefversie): ARNET's eigen model</b>
       <span>{model.uitleg}</span>
       <span className="muted">
-        Je hebt het Dunky-bestand van ARNET nodig: {model.bestand} (± {(model.bytes / 1e9).toFixed(1).replace(".", ",")} GB). Het is nog niet te downloaden.
+        Je hebt het Dunky-bestand van ARNET nodig: {model.bestand} (± {(model.bytes / 1e9).toFixed(1).replace(".", ",")} GB). Download het van de
+        releasepagina: <span className="mono">{model.download}</span>.
         ARNET controleert het controlegetal voordat het wordt toegevoegd, en geeft het bestand alleen aan je eigen Ollama (niet aan ARNET
         of een AI-dienst). Daarna mag het gedownloade bestand weg; Ollama heeft dan zijn eigen kopie.
       </span>
