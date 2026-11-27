@@ -70,6 +70,11 @@ nieuwe voorraad. Een andere winkelwijziging wacht op jouw goedkeuring (of gaat a
 alleen zolang ARNET of de achtergronddienst draait. Getest met tests en in de demo (de demo start zelf
 niets); nog niet met een echt taalmodel of je echte winkel.
 
+## Eenvoud ronde 2, deel A: grotere letters in de pagina's (B342) (27-11)
+
+- Kleine letters in alle pagina's groter; piepkleine tekst van 1.753 naar 196 stukjes (gemeten op 40 pagina's).
+- Volgende: deel B (gewone woorden in de pagina's) en C (overlappende schermen samenvoegen), elk eerst met schermafbeeldingen.
+
 ## Eenvoud fase 5: opnieuw getest en beoordeeld (B341) (27-11)
 
 - Zelfde test als fase 1: alle 40 pagina's en 480 knoppen nog aanwezig, geen fouten, alle gebruikerstaken lukken (`docs/GEBRUIKERSTEST.md`).
