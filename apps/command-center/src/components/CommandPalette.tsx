@@ -33,7 +33,7 @@ export function CommandPalette({ onClose }: { onClose: () => void }) {
     const q = query.trim().toLowerCase();
     const pageItem = (p: Page): Item => ({
       key: `p-${p}`,
-      label: PAGES[p].label === "Overzicht" ? "AI Workspace" : PAGES[p].label,
+      label: PAGES[p].label,
       hint: `${groupOf(p).label} · ${PAGES[p].hint}`,
       icon: PAGES[p].icon,
       run: () => navigate(p),

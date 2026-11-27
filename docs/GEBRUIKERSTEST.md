@@ -99,7 +99,52 @@ AI-status, één goedkeuringsteller.
 - Na de reparatie op 1440 × 900 en 1366 × 768 alle 40 pagina's opnieuw gecontroleerd: niets meer buiten het middenvlak
   behalve de tabel van het Software-register, die bewust binnen zijn kader zijwaarts schuift.
 
+## Fase 5: opnieuw getest, voor en na (B341)
+
+Dezelfde metingen en taken als in fase 1, op `main` na fase 4, in de browser-demo (1440 × 900 en 1366 × 768, plus
+1100 × 720 en 700 × 900 voor smalle vensters).
+
+| | Voor (fase 1) | Na (fase 5) |
+|---|---|---|
+| Pagina's / knoppen en tabbladen | 40 / 480 | 40 / 480 (dezelfde 374 unieke knoppen; alleen 9 pagina's hebben een nieuwe naam) |
+| Fouten op de achtergrond | 0 | 0 |
+| Onderdelen in de linkerkolom | 11 (Apps met 18 pagina's) | 7 + "⋯" per onderdeel |
+| "Concept opslaan" op een laptop | niet te bereiken | zichtbaar, melding bij lege factuur zichtbaar |
+| Tweede schuifbalk / bovenbalk schuift weg | ja | nee |
+| Tekst buiten het kader (noodstop, statusregel, factuurtabel) | ja | nee |
+| Zwevende onderbalk over knoppen | ja | weg |
+| AI-status | sprak zichzelf tegen | één bron, gewone woorden |
+| Lichte weergave | alleen het midden | hele app |
+| Tekstgrootte vindbaar via zoeken | nee | ja |
+| Kleine letters (< 14 px) en kleine knoppen binnen de pagina's | 4.592 / 672 | 4.713 / 699 (niet aangepakt) |
+
+Alle taken lukten: factuur (leeg en ingevuld), ARIA een vraag stellen, goedkeuren (teller verdwijnt), noodstop,
+zoeken op "btw", tekstgrootte zoeken, Grootboek via "⋯" in de eenvoudige weergave, lichte weergave, toetsenbord.
+
+**Aparte beoordeling.** Een aparte agent heeft de wijzigingen van fase 2–4 nagekeken zonder mijn conclusies. Opgelost
+na de beoordeling:
+- smal venster (telefoonbreed): er was geen menu meer na het weghalen van de onderbalk; nu blijft een smalle kolom
+  met pictogrammen staan;
+- pictogrammenstand (tablet, laptop met grote letters): een klik op een pictogram opent nu "alles onder …"
+  (anders waren de pagina's onder een onderdeel daar niet te bereiken); de pictogrammen hebben een naam voor
+  schermlezers;
+- het "⋯"-menu past altijd in het venster, staat goed bij rechts-naar-links (Arabisch), en Escape zet de focus terug;
+- zoeken op een oude naam ("AI Connect", "Task Commander", "Dashboard" …) vindt de pagina onder de nieuwe naam;
+  het zoekvenster noemde het nieuwe "Overzicht" ten onrechte "AI Workspace";
+- verwijzingen naar "Mijn Werk" en "AI Connect" in de app gebruiken de nieuwe namen;
+- de AI-status bovenin gebruikt dezelfde bron als ARIA rechts (de gekozen aanbieder, niet alleen Ollama);
+- lichte weergave: het noodstop-venster was donker met donkere tekst (in fase 4 ontstaan), de noodstopknop en het
+  tellertje bij Gereedschap waren slecht zichtbaar;
+- "Plannen" heeft een eigen pictogram; schermhoogtes van vensters schalen mee met de tekstgrootte.
+
+**Nog open (eerlijk):**
+- de inhoud van de pagina's zelf: veel kleine, grijze tekst en vaktaal (SMTP, CAMT.053, MCP, FFmpeg …) en
+  overlappende schermen (vijf voor koppelen, vijf voor geld) — volgende ronde;
+- de nieuwe menuteksten ("Vastgezet", "Alles onder …", "Eenvoudig") zijn nog niet vertaald naar Engels en Arabisch;
+- namen die nog op elkaar lijken: "Hulpjes", "Mijn hulpjes", "Hulpjes instellen"; "Koppelingen" en "Koppelingen (gevorderd)";
+- niet getest in de echte Desktop-app op Windows/Mac/Linux en niet door een echte oudere gebruiker.
+
 ## Volgende stap (wacht op akkoord)
 
-Fase 3: de nieuwe indeling
-bouwen; die laat ik eerst op schermafbeeldingen zien.
+Een nieuwe versie met fase 4 en 5, zodat de gebruiker dit echt ziet. Daarna een volgende ronde: de inhoud van de
+pagina's (zie "Nog open"), weer eerst met schermafbeeldingen.

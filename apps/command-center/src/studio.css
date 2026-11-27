@@ -608,7 +608,7 @@ html[data-studio] .sidebar .nav-item.sub { height: auto; min-height: 32px; font-
 .nav-dots:focus-visible { outline: 2px solid var(--act); outline-offset: 1px; }
 .sidebar .nav-more .nav-text { color: var(--act); font-weight: 600; }
 .nav-group { position: relative; }
-.group-menu { position: fixed; z-index: 60; width: 320px; max-height: min(70vh, 560px); overflow-y: auto; padding: 6px; border-radius: 12px; background: var(--surface); border: 1px solid var(--border); box-shadow: 0 18px 50px rgba(0, 0, 0, 0.45); }
+.group-menu { position: fixed; z-index: 60; width: 320px; max-height: min(calc(var(--app-vh, 100vh) * 0.70), 560px); overflow-y: auto; padding: 6px; border-radius: 12px; background: var(--surface); border: 1px solid var(--border); box-shadow: 0 18px 50px rgba(0, 0, 0, 0.45); }
 .group-menu-title { padding: 8px 10px 6px; font-size: 12.5px; color: var(--muted); }
 .group-menu ul { list-style: none; margin: 0; padding: 0; display: grid; gap: 2px; }
 .group-menu li { display: flex; align-items: stretch; gap: 2px; }
@@ -634,7 +634,7 @@ html[data-studio][data-kleur="licht"] .topbar { border-bottom: 1px solid var(--b
 html[data-studio][data-kleur="licht"] .sidebar .nav-item,
 html[data-studio][data-kleur="licht"] .sidebar .nav-label,
 html[data-studio][data-kleur="licht"] .topbar .brand,
-html[data-studio][data-kleur="licht"] .topbar button { color: var(--text); }
+html[data-studio][data-kleur="licht"] .topbar button:not(.btn) { color: var(--text); }
 html[data-studio][data-kleur="licht"] .sidebar .nav-item:hover,
 html[data-studio][data-kleur="licht"] .sidebar .nav-item.active,
 html[data-studio][data-kleur="licht"] .nav-dots:hover,
@@ -649,3 +649,24 @@ html[data-studio][data-kleur="licht"] .rail-profile {
   background: radial-gradient(80% 90% at 70% 40%, #14223f, #0f172a); color: var(--text);
 }
 html[data-studio][data-kleur="licht"] .avatar-btn .avatar-me { color: #1d4ed8; background: #eef2ff; }
+
+/* Review fase 5 (B341): smal venster en lichte weergave. */
+/* Pictogrammenstand (≤ 1199 px): geen aparte "⋯"; een klik op het pictogram opent "alles onder …". */
+@media (max-width: 1199px) {
+  html[data-studio] .nav-dots { display: none; }
+}
+/* Telefoonbreed: de zijbalk blijft als smalle kolom met pictogrammen (de zwevende balk is weg, B335). */
+@media (max-width: 767px) {
+  html[data-studio] .shell.with-rail,
+  html[data-studio] .shell.with-rail.rail-collapsed,
+  html[data-studio] .shell.with-rail.collapsed,
+  html[data-studio] .shell.with-rail.collapsed.rail-collapsed { grid-template-columns: 52px minmax(0, 1fr); }
+  html[data-studio] .shell.with-rail > .sidebar { display: flex; }
+  html[data-studio] .shell.with-rail > .main { grid-column: 2; }
+}
+html[data-studio][data-kleur="licht"] .sidebar .nav-count { color: var(--text); background: #e2e8f0; }
+html[data-studio][data-kleur="licht"] .sidebar .nav-count.warn { color: #ffffff; background: #b45309; }
+/* Vensters (noodstop e.d.) en de noodstopknop in de lichte weergave: wit vlak, donkere tekst, duidelijk rood (B341). */
+html[data-studio][data-kleur="licht"] .dialog { background: #ffffff; color: var(--text); border-color: var(--border); }
+html[data-studio][data-kleur="licht"] .btn.stop,
+html[data-studio][data-kleur="licht"] .topbar .btn.stop { color: #b91c1c; background: #fef2f2; border-color: #f87171; }

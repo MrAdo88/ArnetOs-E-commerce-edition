@@ -14,7 +14,7 @@ export function AppTile({ page, large = false }: { page: Page; large?: boolean }
   const { navigate } = useApp();
   const info = PAGES[page];
   const Icon = info.icon;
-  const label = page === "workspace" ? "AI Workspace" : info.label;
+  const label = info.label;
   return (
     <button className={`app-tile${large ? " large" : ""}`} onClick={() => navigate(page)} title={info.hint}>
       <span className="app-icon" style={{ backgroundColor: info.color ?? "var(--violet)" }} aria-hidden>
