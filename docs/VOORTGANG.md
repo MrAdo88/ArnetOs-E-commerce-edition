@@ -106,6 +106,11 @@ niets); nog niet met een echt taalmodel of je echte winkel.
 
 - Kleine letters in alle pagina's groter; piepkleine tekst van 1.753 naar 196 stukjes (gemeten op 40 pagina's).
 - Volgende: deel B (gewone woorden in de pagina's) en C (overlappende schermen samenvoegen), elk eerst met schermafbeeldingen.
+## Eenvoud ronde 3 (B356) (27-11)
+
+- Duidelijke namen: Alle hulpjes, Opdrachten en instellingen. Nieuwe menuteksten ook in het Engels en Arabisch.
+- Technische schermen (Gevorderd, Eigen server, AI kiezen) met een gewone inleiding en "?"-uitleg.
+
 ## Eenvoud ronde 2, deel C: samengevoegde schermen (B352) (27-11)
 
 - Boekhouding met tabbladen (Btw en kasboek, Winst en kosten, Grootboek) en Koppelingen met tabbladen (Apps koppelen, Gevorderd,

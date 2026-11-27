@@ -1,4 +1,5 @@
 import { useId, useState } from "react";
+import { useT } from "../i18n";
 
 /**
  * Kleine "?"-knop met uitleg in gewone woorden (B343), voor een vakterm die moet blijven staan (bijv. "verlegde btw").
@@ -6,13 +7,14 @@ import { useId, useState } from "react";
  */
 export function Uitleg({ term, children }: { term: string; children: string }) {
   const [open, setOpen] = useState(false);
+  const { t } = useT();
   const id = useId();
   return (
     <span className="uitleg">
       <button
         type="button"
         className="uitleg-btn"
-        aria-label={`Wat is ${term}?`}
+        aria-label={t("uitleg.what", { term })}
         aria-expanded={open}
         aria-controls={id}
         title={children}

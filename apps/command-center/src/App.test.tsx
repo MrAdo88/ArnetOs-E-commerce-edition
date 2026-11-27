@@ -30,10 +30,10 @@ const RENAMED: Record<string, string> = {
   Home: "Overzicht",
   Dashboard: "Overzicht",
   Apps: "Koppelingen",
-  "AI Workspace": "Mijn hulpjes",
+  "AI Workspace": "Alle hulpjes",
   Applicaties: "Alle onderdelen",
   "Alle applicaties": "Alle onderdelen",
-  Agents: "Hulpjes instellen",
+  Agents: "Opdrachten en instellingen",
   "AI Connect": "AI kiezen",
   "Task Commander": "Plannen",
   "Learning Studio": "Kennis en leren",
@@ -4657,7 +4657,7 @@ describe("Nieuwe schil en Home (B73)", () => {
     expect(within(document.querySelector(".topbar") as HTMLElement).getByRole("button", { name: "Instellingen" })).toBeTruthy();
     // Alle 28 oude pagina's zitten in een groep
     const all = menuLabels();
-    for (const old of ["Creative Studio", "Kennis en leren", "Koppelingen", "AI kiezen", "Browser", "Groei", "Hulpjes instellen", "Taken", "Goedkeuringen", "Webshop", "Financiën", "Boekhouding", "Bank", "Grootboek", "Facturen", "Inkoop", "Offertes", "Uren", "Relaties", "Klantenservice", "Marketing", "Dropshipping", "Video", "Livestream", "Meldingen", "Actielogboek", "Automatiseringen", "Bestanden"])
+    for (const old of ["Creative Studio", "Kennis en leren", "Koppelingen", "AI kiezen", "Browser", "Groei", "Opdrachten en instellingen", "Taken", "Goedkeuringen", "Webshop", "Financiën", "Boekhouding", "Bank", "Grootboek", "Facturen", "Inkoop", "Offertes", "Uren", "Relaties", "Klantenservice", "Marketing", "Dropshipping", "Video", "Livestream", "Meldingen", "Actielogboek", "Automatiseringen", "Bestanden"])
       expect(all.has(old) || TAB_PAGES.has(old), old).toBe(true);
   });
 
@@ -5307,7 +5307,7 @@ describe("Onder één dak (B332)", () => {
       }
     }
     // Alle pagina's die vroeger in de elf groepen stonden (B92) en wat de functielijst noemt.
-    for (const page of ["Overzicht", "Meldingen", "Actielogboek", "Gesprekken", "Taken", "Plannen", "Webshop", "Klantenservice", "Dropshipping", "Inkoop", "Livestream", "Facturen", "Offertes", "Bank", "Financiën", "Boekhouding", "Grootboek", "Uren", "Relaties", "Marketing", "Groei", "Creative Studio", "Video", "Voice Studio", "Mijn hulpjes", "Goedkeuringen", "Hulpjes instellen", "Automatiseringen", "Kennis en leren", "Projecten", "Bestanden", "Browser", "Downloads", "Alle onderdelen", "Koppelingen", "Koppelingen (gevorderd)", "Software-register", "Server-pakket", "AI kiezen"])
+    for (const page of ["Overzicht", "Meldingen", "Actielogboek", "Gesprekken", "Taken", "Plannen", "Webshop", "Klantenservice", "Dropshipping", "Inkoop", "Livestream", "Facturen", "Offertes", "Bank", "Financiën", "Boekhouding", "Grootboek", "Uren", "Relaties", "Marketing", "Groei", "Creative Studio", "Video", "Voice Studio", "Alle hulpjes", "Goedkeuringen", "Opdrachten en instellingen", "Automatiseringen", "Kennis en leren", "Projecten", "Bestanden", "Browser", "Downloads", "Alle onderdelen", "Koppelingen", "Koppelingen (gevorderd)", "Software-register", "Server-pakket", "AI kiezen"])
       expect(seen.has(page) || TAB_PAGES.has(page), `${page} in ${[...seen].join(", ")}`).toBe(true);
   });
 
@@ -5351,7 +5351,7 @@ describe("Rustig en in gewone woorden (B335)", () => {
     render(<App backend={createMockBackend()} />);
     await screen.findByText("Systeemstatus");
     const labels = menuLabels();
-    for (const name of ["Overzicht", "Gesprekken", "Plannen", "Mijn hulpjes", "Hulpjes instellen", "Kennis en leren", "AI kiezen", "Alle onderdelen"]) expect(labels.has(name), name).toBe(true);
+    for (const name of ["Overzicht", "Gesprekken", "Plannen", "Alle hulpjes", "Opdrachten en instellingen", "Kennis en leren", "AI kiezen", "Alle onderdelen"]) expect(labels.has(name), name).toBe(true);
     for (const old of ["Dashboard", "Sessies", "Task Commander", "Learning Studio", "AI Connect", "Connectors", "Alle applicaties"]) expect(labels.has(old), old).toBe(false);
     expect(screen.queryByRole("navigation", { name: "Snelle navigatie" })).toBeNull();
     // Zoeken en opdracht geven blijft bovenin (Ctrl + K), wat de knop Snelle Opdrachten ook deed.
@@ -5509,5 +5509,24 @@ describe("Samengevoegde schermen met tabbladen (B352)", () => {
     fireEvent.keyDown(box, { key: "Enter" });
     expect(await screen.findByRole("heading", { level: 1, name: "Boekhouding" })).toBeTruthy();
     expect(screen.getByRole("tab", { name: "Grootboek" }).getAttribute("aria-selected")).toBe("true");
+  });
+});
+
+describe("Ronde 3 (B356): nieuwe menuteksten vertaald", () => {
+  it("in het Engels: onderdelen, '⋯', weergave en tabbladen in het Engels", async () => {
+    const backend = createMockBackend();
+    await backend.weergaveSave({ ...(await backend.weergaveGet()), ui_language: "en" });
+    render(<App backend={backend} />);
+    const menu = within(await screen.findByRole("navigation", { name: "Main menu" }));
+    expect(await menu.findByRole("button", { name: "Everything under Money" })).toBeTruthy();
+    const view = within(screen.getByRole("group", { name: "Menu view" }));
+    expect(view.getByRole("button", { name: "Simple" })).toBeTruthy();
+    expect(view.getByRole("button", { name: "All features" })).toBeTruthy();
+    fireEvent.click(menu.getByRole("button", { name: "Everything under Money" }));
+    const dlg = within(await screen.findByRole("dialog", { name: "Everything under Money" }));
+    // De knop van de pagina Boekhouding (in het Engels), niet de vastzetknop ernaast.
+    fireEvent.click(dlg.getAllByRole("button").find((b) => !b.getAttribute("aria-label") && /bookkeeping|accounting/i.test(b.textContent ?? ""))!);
+    const tabs = within(await screen.findByRole("tablist", { name: "Accounting" }));
+    expect(tabs.getAllByRole("tab").map((x) => x.textContent)).toEqual(["VAT and cash book", "Profit and costs", "General ledger"]);
   });
 });
