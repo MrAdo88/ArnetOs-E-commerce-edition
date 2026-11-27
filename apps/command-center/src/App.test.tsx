@@ -7,7 +7,9 @@ import { litSegments } from "./components/KittMeter";
 import { bandLevels, closeAudio, encodeWav16k, smooth, fromBase64, toBase64 } from "./lib/voice";
 import { resetTracked, trackDownload } from "./lib/downloads";
 import { INTEGRATIONS } from "./lib/integraties";
-import { GROUPS, groupOf, PAGES, type Page } from "./lib/navigatie";
+import { GROUPS, groupOf, MERGED, mergedOf, PAGES, type Page } from "./lib/navigatie";
+// Pagina's die een tabblad zijn van een samengevoegd scherm (B352): bereikbaar via dat scherm, niet als eigen menuregel.
+const TAB_PAGES = new Set(MERGED.flatMap((m) => m.tabs.slice(1).map((x) => PAGES[x.page].label)));
 import { AGENT_AVATARS, avatarMotion } from "./lib/avatars";
 import { agentState, DONE_WINDOW_MS } from "./components/AgentAvatar";
 import type { Approval, WorkItem } from "./lib/types";
@@ -45,6 +47,14 @@ const nav = (name: string) => {
   const menu = mainMenu();
   const page = (Object.keys(PAGES) as Page[]).find((p) => PAGES[p].label === label);
   if (page === "settings") return fireEvent.click(within(document.querySelector(".topbar") as HTMLElement).getByRole("button", { name: "Instellingen" }));
+  // Samengevoegd scherm (B352): eerst naar de menuregel, dan het tabblad kiezen.
+  const set = page ? mergedOf(page) : undefined;
+  if (page && set && set.tabs[0].page !== page) {
+    nav(PAGES[set.tabs[0].page].label);
+    const tab = set.tabs.find((x) => x.page === page)!;
+    const tabBtn = screen.queryAllByRole("tab", { name: tab.label })[0];
+    if (tabBtn) return fireEvent.click(tabBtn);
+  }
   if (page) {
     const g = groupOf(page);
     const groupBtn = within(menu).queryAllByRole("button", { name: exact(g.label) })[0];
@@ -4579,7 +4589,7 @@ describe("Nieuwe schil en Home (B73)", () => {
     // Alle 28 oude pagina's zitten in een groep
     const all = menuLabels();
     for (const old of ["Creative Studio", "Kennis en leren", "Koppelingen", "AI kiezen", "Browser", "Groei", "Hulpjes instellen", "Taken", "Goedkeuringen", "Webshop", "Financiën", "Boekhouding", "Bank", "Grootboek", "Facturen", "Inkoop", "Offertes", "Uren", "Relaties", "Klantenservice", "Marketing", "Dropshipping", "Video", "Livestream", "Meldingen", "Actielogboek", "Automatiseringen", "Bestanden"])
-      expect(all.has(old), old).toBe(true);
+      expect(all.has(old) || TAB_PAGES.has(old), old).toBe(true);
   });
 
   it("zoeken met Ctrl+K vindt pagina's en agents, ook zonder AI", async () => {
@@ -5229,7 +5239,7 @@ describe("Onder één dak (B332)", () => {
     }
     // Alle pagina's die vroeger in de elf groepen stonden (B92) en wat de functielijst noemt.
     for (const page of ["Overzicht", "Meldingen", "Actielogboek", "Gesprekken", "Taken", "Plannen", "Webshop", "Klantenservice", "Dropshipping", "Inkoop", "Livestream", "Facturen", "Offertes", "Bank", "Financiën", "Boekhouding", "Grootboek", "Uren", "Relaties", "Marketing", "Groei", "Creative Studio", "Video", "Voice Studio", "Mijn hulpjes", "Goedkeuringen", "Hulpjes instellen", "Automatiseringen", "Kennis en leren", "Projecten", "Bestanden", "Browser", "Downloads", "Alle onderdelen", "Koppelingen", "Koppelingen (gevorderd)", "Software-register", "Server-pakket", "AI kiezen"])
-      expect(seen.has(page), `${page} in ${[...seen].join(", ")}`).toBe(true);
+      expect(seen.has(page) || TAB_PAGES.has(page), `${page} in ${[...seen].join(", ")}`).toBe(true);
   });
 
   it("eenvoudige weergave: per onderdeel drie pagina's en 'Meer…'; 'Alle functies' toont alles", async () => {
@@ -5243,13 +5253,16 @@ describe("Onder één dak (B332)", () => {
     expect(await screen.findByRole("heading", { level: 1, name: "Facturen" })).toBeTruthy();
     for (const p of ["Facturen", "Offertes", "Bank"]) expect(menu.getAllByRole("button", { name: exact(p) }).length).toBeGreaterThan(0);
     expect(menu.queryByRole("button", { name: exact("Grootboek") })).toBeNull();
-    fireEvent.click(menu.getByRole("button", { name: "Meer… (4)" }));
+    fireEvent.click(menu.getByRole("button", { name: "Meer… (2)" }));
     const all = within(await screen.findByRole("dialog", { name: "Alles onder Geld" }));
-    fireEvent.click(all.getAllByRole("button", { name: /^Grootboek/ })[0]);
-    expect(await screen.findByRole("heading", { level: 1, name: "Grootboek" })).toBeTruthy();
+    fireEvent.click(all.getAllByRole("button", { name: /^Boekhouding/ })[0]);
+    expect(await screen.findByRole("heading", { level: 1, name: "Boekhouding" })).toBeTruthy();
+    // Grootboek is een tabblad van Boekhouding (B352).
+    fireEvent.click(screen.getByRole("tab", { name: "Grootboek" }));
+    await waitFor(() => expect(screen.getByRole("tab", { name: "Grootboek" }).getAttribute("aria-selected")).toBe("true"));
     fireEvent.click(within(screen.getByRole("group", { name: "Weergave van het menu" })).getByRole("button", { name: "Alle functies" }));
     await waitFor(async () => expect((await backend.getSettings()).simple_view).toBe(false));
-    for (const p of ["Financiën", "Boekhouding", "Uren"]) expect(await menu.findByRole("button", { name: exact(p) })).toBeTruthy();
+    for (const p of ["Boekhouding", "Uren"]) expect(await menu.findByRole("button", { name: exact(p) })).toBeTruthy();
   });
 
   it("vastzetten via '⋯': de pagina staat bovenaan en blijft bewaard", async () => {
@@ -5309,7 +5322,7 @@ describe("Review fase 5 (B341)", () => {
     expect(geld.getAttribute("aria-haspopup")).toBe("dialog");
     fireEvent.click(geld);
     const m = within(await screen.findByRole("dialog", { name: "Alles onder Geld" }));
-    expect(m.getAllByRole("button", { name: /^Grootboek/ }).length).toBeGreaterThan(0);
+    expect(m.getAllByRole("button", { name: /^Boekhouding/ }).length).toBeGreaterThan(0);
     fireEvent.keyDown(window, { key: "Escape" });
     await waitFor(() => expect(screen.queryByRole("dialog", { name: "Alles onder Geld" })).toBeNull());
     await waitFor(() => expect(document.activeElement).toBe(geld));
@@ -5402,5 +5415,30 @@ describe("Dunky toevoegen (B346)", () => {
     const b3 = within(await screen.findByRole("region", { name: "Dunky (proefversie)" }));
     fireEvent.click(b3.getByRole("button", { name: "Dunky-bestand kiezen en toevoegen" }));
     expect((await b3.findByRole("status")).textContent).toContain("rol Klein kon niet worden ingesteld");
+  });
+});
+
+describe("Samengevoegde schermen met tabbladen (B352)", () => {
+  it("Boekhouding en Koppelingen: elk tabblad opent zijn eigen inhoud; zoeken komt in het juiste tabblad uit", async () => {
+    render(<App backend={createMockBackend()} />);
+    await screen.findByText("Systeemstatus");
+    for (const set of MERGED) {
+      nav(PAGES[set.tabs[0].page].label);
+      expect(await screen.findByRole("heading", { level: 1, name: set.title })).toBeTruthy();
+      const list = within(screen.getByRole("tablist", { name: set.title }));
+      expect(list.getAllByRole("tab").map((x) => x.textContent)).toEqual(set.tabs.map((x) => x.label));
+      for (const tab of set.tabs) {
+        fireEvent.click(list.getByRole("tab", { name: tab.label }));
+        await waitFor(() => expect(within(screen.getByRole("tablist", { name: set.title })).getByRole("tab", { name: tab.label }).getAttribute("aria-selected")).toBe("true"));
+        // De menuregel van het samengevoegde scherm blijft gemarkeerd.
+        expect(within(mainMenu()).getAllByRole("button", { name: exact(PAGES[set.tabs[0].page].label) }).some((b) => b.getAttribute("aria-current") === "page")).toBe(true);
+      }
+    }
+    fireEvent.keyDown(window, { key: "k", ctrlKey: true });
+    const box = await screen.findByRole("combobox", { name: /Zoek een app/ });
+    fireEvent.change(box, { target: { value: "Grootboek" } });
+    fireEvent.keyDown(box, { key: "Enter" });
+    expect(await screen.findByRole("heading", { level: 1, name: "Boekhouding" })).toBeTruthy();
+    expect(screen.getByRole("tab", { name: "Grootboek" }).getAttribute("aria-selected")).toBe("true");
   });
 });

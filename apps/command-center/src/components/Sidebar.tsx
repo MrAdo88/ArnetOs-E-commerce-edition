@@ -4,7 +4,7 @@ import { useApp } from "../App";
 import { errorText } from "../lib/api";
 import { usePolled } from "../lib/hooks";
 import { formatCents } from "../lib/format";
-import { GROUPS, groupOf, PAGES, type Page } from "../lib/navigatie";
+import { GROUPS, groupOf, menuPageOf, PAGES, type Page } from "../lib/navigatie";
 import type { WorkspaceInfo } from "../lib/types";
 import { isActive, useDownloads } from "../lib/downloads";
 import { useT } from "../i18n";
@@ -236,6 +236,8 @@ function GroupMenu({ title, items, at, onClose }: { title: string; items: Page[]
 export function Sidebar({ editionPages }: { editionPages: Page[] }) {
   const { page, pages, navigate, pendingApprovals, weergave, setWeergave, backend, simple, setSimple } = useApp();
   const current = groupOf(page);
+  // Een tabblad van een samengevoegd scherm (B352) licht op als de menuregel van dat scherm.
+  const menuPage = menuPageOf(page);
   const collapsed = weergave.sidebar_collapsed;
   const [wsOpen, setWsOpen] = useState(true);
   const [menu, setMenu] = useState<MenuAt | null>(null);
@@ -306,7 +308,7 @@ export function Sidebar({ editionPages }: { editionPages: Page[] }) {
           const open = g.id === current.id;
           // Eenvoudig: de eerste drie van het onderdeel (de volgorde in GROUPS), de rest onder "Meer…"/"⋯".
           let shown = simple ? all.slice(0, SIMPLE_SHOWN) : visible;
-          if (open && !shown.includes(page) && all.includes(page)) shown = [...shown, page];
+          if (open && !shown.includes(menuPage) && all.includes(menuPage)) shown = [...shown, menuPage];
           const more = all.length - shown.length;
           const count = counts[g.id] ?? 0;
           const waiting = g.id === "hulpjes" && count > 0;
@@ -352,9 +354,9 @@ export function Sidebar({ editionPages }: { editionPages: Page[] }) {
                   {shown.map((p) => (
                     <button
                       key={p}
-                      className={`nav-item sub${page === p ? " active" : ""}`}
+                      className={`nav-item sub${menuPage === p ? " active" : ""}`}
                       onClick={() => navigate(p)}
-                      aria-current={page === p ? "page" : undefined}
+                      aria-current={menuPage === p ? "page" : undefined}
                       aria-label={p === "approvals" && pendingApprovals ? `${pl(p)}, ${pendingApprovals} wachtend` : undefined}
                     >
                       <span className="nav-text">{pl(p)}</span>
