@@ -2,7 +2,7 @@
 //! de kern (arnet-core/ollama_beheer.rs); downloaden loopt op de achtergrond met voortgang.
 
 use super::{blocking, paths};
-use arnet_core::ollama_beheer::{self as ob, Benchmark, Billing, Recommendation, Status};
+use arnet_core::ollama_beheer::{self as ob, Benchmark, Billing, EigenModel, Recommendation, Status};
 use arnet_core::studio_engine::{self, Hardware};
 use arnet_core::{db, store};
 use serde::Serialize;
@@ -32,6 +32,8 @@ pub struct AiConnectOverview {
     recommendations: Vec<Recommendation>,
     /// B253: wat je van de snelheid mag verwachten zonder videokaart (leeg = niets te melden).
     speed_note: Option<String>,
+    /// B341: ARNET's eigen model (proefversie), toe te voegen uit een bestand.
+    dunky: EigenModel,
 }
 
 #[tauri::command]
@@ -45,7 +47,7 @@ pub async fn aiconnect_overview() -> Result<AiConnectOverview, String> {
         let names: Vec<String> = ollama.models.iter().map(|m| m.name.clone()).collect();
         let recommendations = ob::recommend(&hardware, &names);
         let speed_note = ob::speed_note(&hardware);
-        Ok(AiConnectOverview { billing, ollama, hardware, recommendations, speed_note })
+        Ok(AiConnectOverview { billing, ollama, hardware, recommendations, speed_note, dunky: ob::DUNKY })
     })
     .await
 }
@@ -313,6 +315,36 @@ pub async fn arnet_llm_import(
     }).await
 }
 
+
+/// Uitkomst van Dunky toevoegen (B341).
+#[derive(Clone, Serialize)]
+pub struct DunkyToegevoegd {
+    naam: String,
+    /// Staat Dunky nu ingesteld voor de rol "klein" (modelkeuze "auto")?
+    rol_klein: bool,
+}
+
+/// Dunky toevoegen (B341): de gebruiker kiest het gedownloade bestand; de kern controleert het controlegetal en
+/// maakt het model in Ollama. Met `als_klein` wordt Dunky ook het model voor de rol "klein". Geen bestand gekozen
+/// = `None`, er verandert niets.
+#[tauri::command]
+pub async fn dunky_toevoegen(app: tauri::AppHandle, als_klein: bool) -> Result<Option<DunkyToegevoegd>, String> {
+    use tauri_plugin_dialog::DialogExt;
+    let p = paths()?;
+    blocking(move || {
+        let Some(pad) = app.dialog().file().set_title("Kies het Dunky-bestand").add_filter("Dunky (GGUF)", &["gguf"]).blocking_pick_file().and_then(|f| f.into_path().ok()) else {
+            return Ok(None);
+        };
+        let mut settings = store::load_settings(&p)?;
+        let naam = ob::eigen_model_toevoegen(&p, &settings.ollama_url, &ob::DUNKY, &pad, &mut |_| {})?;
+        if als_klein {
+            settings.ai_rol_klein = naam.clone();
+            store::save_settings(&p, &settings)?;
+        }
+        Ok(Some(DunkyToegevoegd { naam, rol_klein: als_klein }))
+    })
+    .await
+}
 
 /// Voortgang van de (ene) catalogusdownload van ARNET LLM; de interface vraagt dit elke seconde op.
 #[derive(Clone, Default, Serialize)]

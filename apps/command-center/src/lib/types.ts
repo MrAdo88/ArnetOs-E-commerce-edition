@@ -2899,6 +2899,21 @@ export interface AiConnectOverview {
   recommendations: ModelRecommendation[];
   /** B253: waarschuwing over de snelheid zonder videokaart (null = niets te melden). */
   speed_note?: string | null;
+  /** B341: ARNET's eigen model (proefversie), toe te voegen uit een bestand. */
+  dunky?: EigenModel;
+}
+/** B341: een ARNET-model dat als los bestand komt (niet uit de Ollama-bibliotheek). */
+export interface EigenModel {
+  naam: string;
+  bestand: string;
+  sha256: string;
+  bytes: number;
+  uitleg: string;
+}
+export interface DunkyToegevoegd {
+  naam: string;
+  /** Staat Dunky nu ingesteld voor de rol "klein"? */
+  rol_klein: boolean;
 }
 export interface PullProgress {
   name: string;

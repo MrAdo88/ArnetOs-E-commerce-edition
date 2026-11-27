@@ -5197,3 +5197,31 @@ describe("Rustig en in gewone woorden (B335)", () => {
     }
   });
 });
+
+describe("Dunky toevoegen (B341)", () => {
+  it("Dunky-bestand toevoegen zet het model op de computer en in de rol Klein; fout bestand geeft een duidelijke melding", async () => {
+    const backend = createMockBackend();
+    render(<App backend={backend} />);
+    await screen.findByText("Systeemstatus");
+    nav("AI Connect");
+    const blok = within(await screen.findByRole("region", { name: "Dunky (proefversie)" }));
+    expect(blok.getByText(/altijd nalezen/)).toBeTruthy();
+    expect(blok.getByText(/dunky-v0\.7-q8_0\.gguf \(± 1,5 GB\)/)).toBeTruthy();
+    fireEvent.click(blok.getByRole("button", { name: "Dunky-bestand kiezen en toevoegen" }));
+    expect((await blok.findByRole("status")).textContent).toContain("dunky:v0.7 staat nu op deze computer en doet de eenvoudige taken (rol Klein)");
+    expect((await backend.getSettings()).ai_rol_klein).toBe("dunky:v0.7");
+    expect(await within(await screen.findByRole("region", { name: "Dunky (proefversie)" })).findByText("dunky:v0.7 staat op deze computer")).toBeTruthy();
+    cleanup();
+    // Zonder vinkje: de rol blijft zoals hij was. Een fout bestand: de melding van de kern komt in beeld.
+    const base = createMockBackend();
+    const fout = { ...base, dunkyToevoegen: async () => { throw "Het controlegetal klopt niet: dit is niet dunky-v0.7-q8_0.gguf of het bestand is beschadigd. Download het opnieuw."; } };
+    render(<App backend={fout} />);
+    await screen.findByText("Systeemstatus");
+    nav("AI Connect");
+    const b2 = within(await screen.findByRole("region", { name: "Dunky (proefversie)" }));
+    fireEvent.click(b2.getByRole("checkbox"));
+    fireEvent.click(b2.getByRole("button", { name: "Dunky-bestand kiezen en toevoegen" }));
+    expect((await b2.findByRole("status")).textContent).toContain("controlegetal klopt niet");
+    expect((await base.getSettings()).ai_rol_klein).toBe("");
+  });
+});
