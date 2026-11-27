@@ -953,6 +953,11 @@ jobs:
             zet je met één klik als mail klaar bij Goedkeuringen; pas na jouw goedkeuring gaat hij via Gmail of Outlook weg.
             Zulke opdrachten komen nu ook echt op "klaar". ARIA's advies over verzenden en levertijd blijft heel, zonder
             onterechte "Let op"-melding. Getest met tests en het echte GPT-4.1; niet met echte mail en niet door een mens in de app.
+            Spraak: korte antwoorden zoals "ja" en "oké" worden niet meer weggegooid; je ziet welke spraakmotor werkte;
+            met de spraakdetectie (1 MB, na een klik in Voice Studio) verzint ARIA geen tekst meer bij ruis of tikken;
+            Whisper "snel" verstaat korte antwoorden beter; en bij "Eigen woorden" verstaat ARIA je winkelnaam,
+            producten en klanten beter (getallen worden nooit aangepast). Gemeten met computerstemmen; niet met een
+            echte microfoon en niet op Windows of Mac.
 
             **Let op:** de app is nog niet ondertekend. Windows toont "Onbekende uitgever"
             (kies *Meer info* → *Toch uitvoeren*); macOS zegt "onbekende ontwikkelaar"
