@@ -363,7 +363,10 @@ versturen via je eigen mailserver (na goedkeuring), betalingsherinneringen, inko
 dat en wijs naar Facturen of Boekhouding.",
             "  • Meldingen: via WhatsApp (CallMeBot) en het bureaublad, bijvoorbeeld bij goedkeuringen, budgetten en dalingen.",
             "  • Meten: Google Analytics 4 en Search Console voor je website (bij Growth).",
-            "  • Niet in ARNET: statistieken van TikTok, Instagram-posts of Twitch lezen; een Twitch-koppeling; CJ Dropshipping \
+            "  • Cijfers lezen (B350, alleen lezen): TikTok (volgers, likes, en weergaven, likes, reacties en keren gedeeld per \
+video) en Instagram (volgers, aantal posts, likes en reacties per post), op verzoek met de knop Cijfers ophalen bij Groei en \
+één keer per dag als het kanaal gekoppeld is. Bereik en vertoningen van Instagram leest ARNET niet.",
+            "  • Niet in ARNET: statistieken van Twitch lezen; een Twitch-koppeling; CJ Dropshipping \
 of AliExpress; automatisch DM's beantwoorden; volgers of reviews kopen.",
         ]
         .map(String::from),
@@ -560,6 +563,8 @@ mod tests {
         assert!(f.contains("• TikTok (plaatsen): gekoppeld.") && f.contains("• bol.com: niet gekoppeld."));
         assert!(f.contains("Automatiseringen") && f.contains("Administratie in ARNET zelf") && f.contains("bankafschriften") && f.contains("WhatsApp") && f.contains("Voorraad gelijk houden"));
         assert!(f.contains("Niet in ARNET") && f.contains("Twitch") && f.contains("CJ Dropshipping"));
+        // B350: cijfers van TikTok en Instagram lezen kan wel; dat staat niet meer onder "Niet in ARNET".
+        assert!(f.contains("Cijfers lezen (B350") && !f.contains("statistieken van TikTok"), "{f}");
         // B345: urenregistratie bestaat wel (pagina Uren); dat staat per editie in het brein-feit van ARIA.
         assert!(!f.contains("urenregistratie"), "{f}");
         assert!(f.contains("verzin geen koppeling"));

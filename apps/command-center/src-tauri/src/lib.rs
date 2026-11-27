@@ -2883,6 +2883,8 @@ pub fn run() {
             groei::growth_tiktok_connect,
             groei::growth_tiktok_disconnect,
             groei::growth_propose_tiktok,
+            groei::growth_social_stats,
+            groei::growth_social_stats_fetch,
             groei::growth_pinterest_state,
             groei::growth_pinterest_connect,
             groei::growth_pinterest_disconnect,

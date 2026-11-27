@@ -18,6 +18,16 @@ Legenda: ✅ klaar · 🔄 bezig · ⏳ nog niet gestart · ⛔ geblokkeerd
 
 
 
+## Cijfers van TikTok en Instagram (B350) (27-11)
+
+⏳ Op de werktak `claude/sociale-cijfers-b350`. Bij Groei staat een kaart "Cijfers van TikTok en Instagram" met de knop
+"Cijfers ophalen": volgers, likes en per video of post de weergaven, likes en reacties (alleen lezen). De runtime haalt
+ze ook één keer per dag op als een kanaal gekoppeld is; ARIA kent de stand met datum. Getest tegen een nagebootste
+server, **niet** tegen het echte TikTok of Instagram. **Voor de founder:** in je TikTok-app (developers.tiktok.com) de
+rechten `user.info.stats` en `video.list` aanzetten (product Display API) en daarna bij Groei → TikTok op "Koppel
+opnieuw met cijfers" klikken (de gewone koppeling vraagt die rechten niet, zodat plaatsen blijft werken); voor
+Instagram zijn de bestaande rechten genoeg.
+
 ## Vanzelf na een gebeurtenis: factuur, offerte, nieuwe klant (B348) (27-11)
 
 ⏳ Op de werktak. Bij Automatiseringen staat een nieuwe kaart "Vanzelf na een gebeurtenis". Zet je "Factuur betaald",
@@ -943,6 +953,7 @@ Inventaris en plan: [`P2-AUDIT-20261105.md`](P2-AUDIT-20261105.md).
 
 - [x] Nieuw Supabase-project `arnet-os` aangemaakt in Paris (B14)
 - [ ] ISO testen in VirtualBox (Fase 1–3), vooral een **volledige installatie**
+- [ ] TikTok-cijfers (B350): in je TikTok-app de rechten `user.info.stats` en `video.list` (Display API) aanzetten, daarna bij Groei → TikTok op "Koppel opnieuw met cijfers" klikken
 - [x] Shopify: Dev Dashboard-app + dev-store `arnet-test` gemaakt en gekoppeld
 - [ ] Shopify: een paar testproducten (één met voorraad ≤ 5) en een testbestelling toevoegen
 - [x] Shopify Client-secret vernieuwd (29-10)
