@@ -2781,6 +2781,7 @@ pub fn run() {
             apps::proof_status,
             apps::proof_start,
             apps::proof_revert,
+            apps::proof_product,
             apps::event_config_set,
             apps::event_runs,
             apps::event_kinds,

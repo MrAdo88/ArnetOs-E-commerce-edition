@@ -827,6 +827,7 @@ export interface Backend {
   proofStatus(): Promise<Proof>;
   proofStart(variant: string): Promise<BusinessProposed>;
   proofRevert(): Promise<BusinessProposed>;
+  proofProduct(): Promise<AppAction>;
   /** Gebeurtenis (B331): bij lage voorraad vanzelf het team inzetten. */
   eventConfig(): Promise<EventConfig>;
   eventConfigSet(enabled: boolean, maxPerDay: number): Promise<EventConfig>;
@@ -1522,6 +1523,7 @@ export const tauriBackend: Backend = {
   proofStatus: () => invoke("proof_status"),
   proofStart: (variant) => invoke("proof_start", { variant }),
   proofRevert: () => invoke("proof_revert"),
+  proofProduct: () => invoke("proof_product"),
   eventConfig: () => invoke("event_config"),
   eventConfigSet: (enabled, maxPerDay) => invoke("event_config_set", { enabled, maxPerDay }),
   eventKinds: () => invoke("event_kinds"),
