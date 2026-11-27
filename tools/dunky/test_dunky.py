@@ -158,7 +158,7 @@ class Trainingsdata(unittest.TestCase):
         for r in train:
             if r["soort"] == "route":
                 per_keuze[r["messages"][2]["content"]] = per_keuze.get(r["messages"][2]["content"], 0) + 1
-        self.assertEqual(set(per_keuze.values()), {23}, per_keuze)  # v0.8 (B332): 23 per keuze
+        self.assertEqual(set(per_keuze.values()), {23}, per_keuze)  # v0.8 (B333): 23 per keuze
         # v0.5 (B318): 70 beschrijvingen, elk 35 tot 44 woorden; voorraad op nul is voorraad met aantal 0, een
         # actie- of kortingsprijs is winkel.prijs.
         beschr = [r for r in train if r["soort"] == "beschrijving"]
@@ -287,6 +287,15 @@ class Trainingsscript(unittest.TestCase):
                 oud = subprocess.run(["git", "show", f"{verslag['invoer_git_commit']}:tools/dunky/{naam}"], cwd=REPO, capture_output=True, check=True).stdout
                 self.assertEqual(verslag["invoer_sha256"][naam], hashlib.sha256(oud).hexdigest(), f"{versie} {naam}")
         self.assertEqual((verslag["basis"], verslag["basis_licentie"]), ("Qwen/Qwen2.5-1.5B-Instruct", "Apache-2.0"))
+        # Bewaarde adapters (B334): de gewichten zijn precies die uit het trainingsverslag, zonder pad van een computer.
+        for versie in ("v0.1", "v0.5", "v0.7"):
+            map_ = HIER / "modellen" / f"dunky-{versie}-adapter"
+            gewichten = (map_ / "adapter_model.safetensors").read_bytes()
+            verslag = json.loads((HIER / f"trainingsverslag-{versie}.json").read_text(encoding="utf-8"))
+            self.assertEqual(hashlib.sha256(gewichten).hexdigest(), verslag["adapter_sha256"], versie)
+            config = json.loads((map_ / "adapter_config.json").read_text(encoding="utf-8"))
+            self.assertEqual(config["base_model_name_or_path"], "Qwen/Qwen2.5-1.5B-Instruct", versie)
+            self.assertTrue((map_ / "LEESMIJ.md").exists(), versie)
         self.assertIn("alleen als Dunky beter is dan het basismodel", leesmij)
 
 

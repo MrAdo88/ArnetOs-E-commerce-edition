@@ -27,6 +27,14 @@ nieuwe voorraad. Een andere winkelwijziging wacht op jouw goedkeuring (of gaat a
 alleen zolang ARNET of de achtergronddienst draait. Getest met tests en in de demo (de demo start zelf
 niets); nog niet met een echt taalmodel of je echte winkel.
 
+## Eenvoud fase 3: alles onder één dak (B332) (26-11)
+
+- Linkerkolom met zeven onderdelen: Vandaag, ARIA, Winkel, Geld, Klanten en reclame, Hulpjes, Gereedschap. Met "⋯" zie je alles
+  wat eronder valt en zet je een pagina vast (bovenaan). Onderaan: "Eenvoudig" (drie per onderdeel + "Meer…") of "Alle functies".
+- Niets verdwenen: een test opent elk "⋯" en vindt alle pagina's uit de functielijst terug.
+- Getest met schermtests (636) en in de browser-demo; niet in de echte app op Windows/Mac.
+- Volgende: fase 4, rustige look en gewone woorden (wacht op akkoord).
+
 ## Eenvoud en stabiliteit, fase 1 en 2 (B330) (26-11)
 
 - Fase 1: gebruikerstest van alle 40 pagina's en 10 taken, rapport met verbeteringen (`docs/GEBRUIKERSTEST.md`) en functielijst
@@ -297,9 +305,11 @@ qwen2.5:7b (anders gestelde vraag: 66). Rapport met logboek per vraag: `reports/
   methode verlaagt vooral het basismodel; alleen v0.5 haalt het met beide methoden, v0.7 heeft de ruimste voorsprong
   bij beschrijvingen. De score ziet geen taalfouten, en die maken alle modellen. Echte opdrachten uit de Leerbank
   kunnen erbij (na lekcontrole, buiten git); de Leerbank is nog leeg. Niets uitgebracht: eerst een taaloordeel.
-- Dunky in `main` en v0.8 (B332): samengevoegd (PR #532). Taaloordeel klaargezet: tien beschrijvingen blind naast
+- Dunky in `main` en v0.8 (B333): samengevoegd (PR #532). Taaloordeel klaargezet: tien beschrijvingen blind naast
   elkaar, wacht op de founder. v0.8 (extra doorstuurvoorbeelden) is slechter dan v0.7 (gewoon 69 tegen 74, apart 80 tegen
   88; gereedschap zakt): niet uitgebracht. Kleine wijzigingen verschuiven het gedrag onvoorspelbaar.
+- Adapters bewaard (B334): Dunky v0.5 en v0.7 staan in `tools/dunky/modellen/`, met controlegetal en uitleg, zodat
+  ze na het taaloordeel nog kunnen worden uitgebracht (apart akkoord).
 
 ## Universal Agent Workspace: sessies (B263) (23-11)
 

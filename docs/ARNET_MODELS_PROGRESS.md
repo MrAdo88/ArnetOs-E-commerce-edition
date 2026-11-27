@@ -763,7 +763,7 @@ Waar je op moet letten:
 - v0.5 leerde van voorbeelden met verzonnen beloften; v0.7 heeft de schoonste voorbeelden.
 - Beide sets zijn door Claude gemaakt, geen echte winkeltaken.
 
-### Samengevoegd, taaloordeel klaargezet, Dunky v0.8 (B332)
+### Samengevoegd, taaloordeel klaargezet, Dunky v0.8 (B333)
 
 Akkoord founder ("Akkoord op alles", 26-11): samenvoegen, taaloordeel, v0.8. Uitbrengen niet: dat komt pas na het
 taaloordeel en vraagt apart akkoord.
@@ -829,10 +829,7 @@ voorbeelden (Leerbank) of een groter basismodel wel.
 
 1. **Het taaloordeel invullen** (`docs/metingen/taaloordeel-ronde1.md`, ±15 minuten, zonder eerst de meetverslagen te
    lezen): per nummer de beste tekst (A, B, C of geen) en of die zo geplaatst kan worden.
-2. **De adapters van v0.5 en v0.7 bewaren (apart akkoord):** ze staan alleen in de tijdelijke cloudomgeving (±71 MB
-   per stuk). Of opnieuw trainen precies hetzelfde model geeft, is niet getest; zonder bewaren kan een uitkomst van het
-   taaloordeel later misschien niet meer worden uitgebracht. Gratis: in de repository zetten (groot bestand in git).
-   Anders: opnieuw trainen en het controlegetal van het modelbestand vergelijken (v0.7 GGUF `44da71b1…`).
+2. ✅ **Adapters van v0.5 en v0.7 bewaard** in `tools/dunky/modellen/` (B334).
 3. **Daarna, als een versie duidelijk wint: uitbrengen (apart akkoord).** Eerst kiezen wat dat betekent: als keuze in
    de app via Ollama op de eigen computer (geen geld, geen sleutel), of ook publiceren (vraagt een account en sleutel).
 4. **Geen v0.9 met losse zinnen** (aanbevolen): elke kleine wijziging verschuift het gedrag onvoorspelbaar. Beter:

@@ -1,6 +1,6 @@
 # Meting e-commerce-apart v5 (100 taken): Dunky v0.8 naast basis, v0.3, v0.5 en v0.7, drie keer per model: alleen de totalen
 
-**Aparte testset versie 5, nieuwe volgorde (B332)** (26/27-11-2026, cloud-ontwikkelomgeving, alleen processor,
+**Aparte testset versie 5, nieuwe volgorde (B333)** (26/27-11-2026, cloud-ontwikkelomgeving, alleen processor,
 Ollama 0.40.17, temperatuur 0, met opwarmen, zonder de nacontrole van ARNET). Het rapport bevat vanzelf alleen
 totalen (`meting::alleen_totalen`). Basis, v0.3, v0.5 en v0.7 geven precies dezelfde cijfers als met de oude volgorde
 (B326). Controlegetal dunky-v0.8-q8_0.gguf: `2a414fb5…b0c743`.
@@ -8,7 +8,7 @@ totalen (`meting::alleen_totalen`). Basis, v0.3, v0.5 en v0.7 geven precies deze
 **Let op bij het lezen:**
 - De score beoordeelt geen taal.
 - Doorsturen is op deze set niet hard bewezen: ±7 doorstuurtaken leken al op training (B325), en bij het controleren
-  van nieuwe v0.8-zinnen (B332) heeft Claude korte omschrijvingen van zo'n 15 doorstuurtaken van deze set te zien
+  van nieuwe v0.8-zinnen (B333) heeft Claude korte omschrijvingen van zo'n 15 doorstuurtaken van deze set te zien
   gekregen. Die zinnen zijn weggelaten, maar de doorstuurtaken van deze set zijn daarmee niet meer echt onbekend.
 - De set is door een aparte Claude-agent gemaakt, niet door mensen en niet uit echte winkeltaken.
 
