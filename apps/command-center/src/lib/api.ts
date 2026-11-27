@@ -306,6 +306,7 @@ import type {
   EventConfig,
   EventRun,
   StockSyncConfig,
+  StockDeductConfig,
   RestockSuggestion,
   StockSyncOutcome,
   StockSyncPlan,
@@ -829,6 +830,9 @@ export interface Backend {
   stockSyncGet(): Promise<StockSyncConfig>;
   stockSyncSet(enabled: boolean, master: string): Promise<StockSyncConfig>;
   stockSyncPlan(master: string): Promise<StockSyncPlan>;
+  /** B349: verkopen in andere winkels ook van de leidende voorraad afhalen (optie, standaard uit). */
+  stockDeductGet(): Promise<StockDeductConfig>;
+  stockDeductSet(enabled: boolean): Promise<StockDeductConfig>;
   stockSyncRun(master: string): Promise<StockSyncOutcome>;
   listNotifications(limit: number): Promise<Notification[]>;
   sendTestNotification(): Promise<ChannelResult[]>;
@@ -1508,6 +1512,8 @@ export const tauriBackend: Backend = {
   stockSyncGet: () => invoke("stock_sync_get"),
   stockSyncSet: (enabled, master) => invoke("stock_sync_set", { enabled, master }),
   stockSyncPlan: (master) => invoke("stock_sync_plan", { master }),
+  stockDeductGet: () => invoke("stock_deduct_get"),
+  stockDeductSet: (enabled) => invoke("stock_deduct_set", { enabled }),
   stockSyncRun: (master) => invoke("stock_sync_run", { master }),
   listNotifications: (limit) => invoke("list_notifications", { limit }),
   sendTestNotification: () => invoke("send_test_notification"),

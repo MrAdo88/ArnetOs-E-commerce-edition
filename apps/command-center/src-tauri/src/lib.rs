@@ -2784,6 +2784,8 @@ pub fn run() {
             apps::stock_sync_get,
             apps::restock_suggestions,
             apps::stock_sync_set,
+            apps::stock_deduct_get,
+            apps::stock_deduct_set,
             apps::stock_sync_plan,
             apps::stock_sync_run,
             apps::apps_meta_propose,

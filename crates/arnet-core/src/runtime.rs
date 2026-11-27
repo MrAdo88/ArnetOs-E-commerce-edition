@@ -187,6 +187,8 @@ pub struct Report {
     pub channels: Vec<&'static str>,
     /// Voorraad gelijk houden (B212): uitkomst als er in deze ronde vergeleken is.
     pub stock_sync: Option<Result<crate::voorraadsync::Outcome, String>>,
+    /// Verkopen elders van de leidende voorraad afhalen (B349): uitkomst als de optie aan staat.
+    pub stock_deduct: Option<Result<crate::voorraadsync::Outcome, String>>,
     /// Werkstromen die een gebeurtenis (lage voorraad, B331) in deze ronde startte.
     pub events: usize,
     pub demo_task: Option<i64>,
@@ -377,6 +379,12 @@ fn run(conn: &Connection, paths: &Paths, opts: &Options, report: &mut Report) ->
     if crate::voorraadsync::triggered(cfg.enabled, matches!(report.shopify, Some(Ok(()))), &report.channels) {
         guard(paths)?;
         report.stock_sync = Some(crate::voorraadsync::run(conn, paths, &settings, crate::shopify_schrijven::AGENT_ID, &cfg.master));
+    }
+    // 2a1. Twee richtingen (B349): alleen als de gebruiker de optie aanzette. Nieuwe verkoopregels in andere winkels
+    // (elk één keer) per SKU van de leidende voorraad afhalen; via de gewone regels (goedkeuring of routine).
+    if crate::voorraadsync::aftrek_config(conn)?.enabled {
+        guard(paths)?;
+        report.stock_deduct = Some(crate::voorraadsync::aftrek_run(conn, paths, &settings, crate::shopify_schrijven::AGENT_ID, &cfg.master));
     }
     // 2a2. Gebeurtenis (B331): na nieuwe Shopify-gegevens het team inzetten voor producten die bijna op zijn,
     // alleen als de gebruiker dat aanzette (nooit dubbel, met daglimiet). Het werk loopt daarna via de takenmotor.
@@ -791,7 +799,25 @@ mod tests {
         crate::voorraadsync::set_config(&conn, &p, true, "shopify").unwrap();
         let r = tick(&conn, &p, &opts).unwrap();
         assert!(r.channels.is_empty() && r.stock_sync.is_none(), "geen gekoppelde winkels of nieuwe gegevens: niets klaargezet");
+        assert!(r.stock_deduct.is_none(), "B349: verkopen elders afhalen staat standaard uit");
         assert_eq!(crate::approvals::pending_count(&conn).unwrap(), 0);
+    }
+
+    /// B349: met de optie aan haalt de runtime een nieuwe WooCommerce-verkoop één keer van de bol.com-voorraad af.
+    #[test]
+    fn b349_runtime_haalt_verkoop_elders_een_keer_af() {
+        let (_d, p, conn, opts) = setup();
+        save_settings(&p, &Settings { demo_mode: false, ..load_settings(&p).unwrap() }).unwrap();
+        conn.execute("INSERT INTO bol_offers (offer_id, ean, reference, price_cents, tiered, stock, corrected_stock, on_hold) VALUES ('b1', '871', 'HOES-1', 2495, 0, 5, 5, 0)", []).unwrap();
+        crate::voorraadsync::set_config(&conn, &p, false, "bol").unwrap();
+        crate::voorraadsync::set_aftrek(&conn, &p, true).unwrap();
+        conn.execute("INSERT INTO channel_sales (channel, line_id, order_id, at, day, sku, ean, quantity, seen_at) VALUES ('woo', 'L1', 'O1', ?1, '2099-01-01', 'hoes-1', '', 2, ?1)", ["2099-01-01T00:00:00Z"]).unwrap();
+        let r = tick(&conn, &p, &opts).unwrap();
+        let o = r.stock_deduct.expect("optie aan: aftrek gedraaid").unwrap();
+        assert_eq!((o.routine, o.waiting), (0, 1), "{o:?}");
+        assert_eq!(crate::approvals::pending_count(&conn).unwrap(), 1);
+        let o2 = tick(&conn, &p, &opts).unwrap().stock_deduct.unwrap().unwrap();
+        assert_eq!((o2.routine, o2.waiting), (0, 0), "nooit dubbel");
     }
 
     #[test]

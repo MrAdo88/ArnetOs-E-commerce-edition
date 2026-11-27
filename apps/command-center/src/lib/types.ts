@@ -588,6 +588,15 @@ export interface StockSyncConfig {
   last_note: string | null;
 }
 
+/** B349: verkopen in andere winkels ook van de leidende voorraad afhalen (standaard uit). */
+export interface StockDeductConfig {
+  enabled: boolean;
+  /** Vanaf dit moment (UTC) tellen verkopen mee. */
+  since: string | null;
+  last_run: string | null;
+  last_note: string | null;
+}
+
 export interface StockSyncDiff {
   sku: string;
   platform: string;

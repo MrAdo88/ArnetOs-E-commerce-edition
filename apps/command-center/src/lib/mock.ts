@@ -188,6 +188,7 @@ import type {
   EventConfig,
   ShopContextShop,
   StockSyncConfig,
+  StockDeductConfig,
   RestockSuggestion,
   StockSyncDiff,
   BusinessRule,
@@ -1774,6 +1775,9 @@ export function createMockBackend(
   const demoOrderLines: Record<string, [string, number][]> = { "1": [["Bamboe telefoonhoes", 2]] };
   // Voorraad gelijk houden (B212): zelfde regels als voorraadsync.rs (koppelen op SKU; bol.com hooguit 999).
   const stockSync: StockSyncConfig = { enabled: false, master: "shopify", last_run: null, last_note: null };
+  // B349: zelfde als voorraadsync::set_aftrek: standaard uit; aanzetten (of een andere leidende winkel) telt vanaf nu.
+  // De aftrek zelf draait in de agent-runtime; die is er in de demo niet, dus hier alleen de instelling.
+  const stockDeduct: StockDeductConfig = { enabled: false, since: null, last_run: null, last_note: null };
   const stockPlan = (master: string) => {
     type R = { platform: string; id: string; name: string; stock: number };
     const by = new Map<string, R[]>();
@@ -5210,9 +5214,19 @@ export function createMockBackend(
     },
     async stockSyncSet(enabled, master) {
       if (!["shopify", "bol", "woo"].includes(master)) throw `Onbekende winkel: ${master}`;
+      if (master !== stockSync.master && stockDeduct.enabled) stockDeduct.since = now();
       Object.assign(stockSync, { enabled, master });
       append(enabled ? "Voorraad gelijk houden aangezet" : "Voorraad gelijk houden uitgezet", `Leidende winkel: ${appName[master] ?? master}`, "Gebruiker");
       return { ...stockSync };
+    },
+    async stockDeductGet() {
+      return { ...stockDeduct };
+    },
+    async stockDeductSet(enabled) {
+      if (enabled && !stockDeduct.enabled) stockDeduct.since = now();
+      stockDeduct.enabled = enabled;
+      append(enabled ? "Verkopen elders van de leidende voorraad afhalen: aan" : "Verkopen elders van de leidende voorraad afhalen: uit", `Leidende winkel: ${appName[stockSync.master] ?? stockSync.master}`, "Gebruiker");
+      return { ...stockDeduct };
     },
     async stockSyncPlan(master) {
       return stockPlan(master);

@@ -18,6 +18,16 @@ Legenda: ✅ klaar · 🔄 bezig · ⏳ nog niet gestart · ⛔ geblokkeerd
 
 
 
+## Voorraad in twee richtingen (B349) (27-11)
+
+⏳ Op de werktak `claude/voorraad-twee-richtingen-b349` (nog geen PR). Nieuwe schakelaar bij Webshop → Voorraad gelijk
+houden: "Verkopen in andere winkels ook van de leidende voorraad afhalen" (standaard uit). Aan: een nieuwe verkoop op
+bol.com of WooCommerce gaat (na jouw goedkeuring of als routine binnen je grenzen) ook van de voorraad in de leidende
+winkel af, per verkoopregel één keer. Databaseversie 81. Getest: kerntests, Vitest-test voor de schakelaar en
+`arnet-agentd --once` op een testdatabase (WooCommerce-verkoop van 2 → bol.com-voorraad 5 → 3 klaargezet, tweede ronde
+niets dubbel). Niet getest tegen echte winkels. Nog niet: verkopen in Shopify en Amazon meetellen; geannuleerde
+bestellingen terugzetten.
+
 ## ARIA stelt zelf herinneringen voor (B347) (27-11)
 
 ⏳ Op de werktak. Zegt de gebruiker iets blijvends ("ik verstuur alleen op dinsdag en donderdag"), dan stelt ARIA voor
