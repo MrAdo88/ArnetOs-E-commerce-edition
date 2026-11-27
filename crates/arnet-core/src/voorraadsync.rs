@@ -18,12 +18,13 @@
 //!   of is die net gedaan maar nog niet in een nieuwe momentopname te zien, dan wacht de SKU een ronde en worden
 //!   de verkopen later samengeteld. Mislukt de wijziging, dan tellen de regels opnieuw mee; afgewezen = jouw keuze;
 //!   onzeker blijft meegeteld (ARNET weet niet of het gelukt is: kijk zelf). Zolang een SKU nog verkopen heeft die
-//!   niet af zijn, slaat het gelijk houden die SKU over (anders zou het de verkoop elders terugdraaien).
+//!   niet af zijn, slaat het gelijk houden die SKU over (anders zou het de verkoop elders terugdraaien), en zolang de
+//!   bestellingen van bol.com/WooCommerce niet minstens zo vers gelezen zijn als hun voorraad, die winkel ook.
 //! - Eerlijk: een verkoopregel telt één keer; de regels worden vóór het klaarzetten vastgelegd, dus valt ARNET precies
 //!   daartussen weg, dan wordt die verkoop niet afgehaald (liever te weinig dan dubbel). Een later geannuleerde
 //!   bestelling komt niet vanzelf terug op de voorraad. Verkopen in Shopify en Amazon bewaart ARNET (nog) niet per
-//!   regel; die tellen hier dus niet mee. Een SKU die een week niet (eenduidig) in de leidende winkel staat, telt
-//!   als overgeslagen. Een leidende voorraad van 0 of minder gaat nooit omhoog door een verkoop.
+//!   regel; die tellen hier dus niet mee. Een SKU die een week niet (eenduidig) in de leidende winkel staat, en een
+//!   regel die een week zonder SKU is, telt als overgeslagen. Een leidende voorraad van 0 of minder gaat nooit omhoog door een verkoop.
 
 use crate::store::{append_log, now, Paths};
 use rusqlite::{params, Connection, OptionalExtension};
@@ -212,11 +213,19 @@ pub fn run(conn: &Connection, paths: &Paths, settings: &crate::store::Settings, 
     let mut out = Outcome { skipped: p.skipped.clone(), ..Outcome::default() };
     // B349: staat de aftrek aan, dan zou deze ronde een verkoop elders terugdraaien (bol.com 4 → 5) zolang die verkoop
     // nog niet van de leidende voorraad af is. Zo'n SKU wacht dus tot de aftrek klaar is en in een momentopname staat.
-    let hold = held_skus(conn, master)?;
-    let mut held = 0;
+    let diff_skus: std::collections::HashSet<String> = p.diffs.iter().map(|d| d.sku.clone()).collect();
+    let hold = held_skus(conn, master, &diff_skus)?;
+    let unread = if aftrek_config(conn)?.enabled { orders_behind(conn)? } else { Vec::new() };
+    let (mut held, mut behind) = (0, 0);
     for d in &p.diffs {
         if hold.contains(&d.sku) {
             held += 1;
+            continue;
+        }
+        // Zijn de bestellingen van die winkel niet minstens zo vers gelezen als zijn voorraad (bijv. de bestellingen
+        // lezen mislukte), dan kan een verkoop daar nog onbekend zijn: niet terugzetten naar de leidende voorraad.
+        if unread.contains(&d.platform.as_str()) {
+            behind += 1;
             continue;
         }
         let k = format!("{}:{}:{}:{}", d.platform, d.item, d.current, d.target);
@@ -233,6 +242,10 @@ pub fn run(conn: &Connection, paths: &Paths, settings: &crate::store::Settings, 
     }
     if held > 0 {
         out.skipped.push(format!("{held} verschil(len) wachten tot verkopen elders van de leidende voorraad af zijn"));
+    }
+    if behind > 0 {
+        let names: Vec<&str> = unread.iter().map(|c| platform_name(c)).collect();
+        out.skipped.push(format!("{behind} verschil(len) wachten tot de bestellingen van {} opnieuw gelezen zijn", names.join(" en ")));
     }
     let note = format!("{} verschil(len): {} als routine, {} wacht op jou, {} overgeslagen", p.diffs.len(), out.routine, out.waiting, out.skipped.len());
     conn.execute("UPDATE voorraad_sync SET last_run = ?1, last_note = ?2 WHERE id = 1", params![now(), note]).map_err(err)?;
@@ -399,22 +412,36 @@ type Line = (String, String, String, i64, String);
 
 /// SKU's (kleine letters) die het eenrichtingsgelijkhouden nu moet overslaan omdat de aftrek aan staat: er zijn nog
 /// niet-meegetelde verkopen elders, of er loopt een voorraadwijziging in de leidende winkel (`master_busy`).
-fn held_skus(conn: &Connection, master: &str) -> Result<std::collections::HashSet<String>, String> {
+fn held_skus(conn: &Connection, master: &str, only: &std::collections::HashSet<String>) -> Result<std::collections::HashSet<String>, String> {
     let mut out = std::collections::HashSet::new();
     let cfg = aftrek_config(conn)?;
     let (true, Some(since)) = (cfg.enabled, cfg.since) else {
         return Ok(out);
     };
     for l in new_lines(conn, master, &since)? {
-        if !l.2.trim().is_empty() {
+        if !l.2.trim().is_empty() && only.contains(&key(&l.2)) {
             out.insert(key(&l.2));
         }
     }
-    for (sku, list) in rows(conn)? {
+    for (sku, list) in rows(conn)?.into_iter().filter(|(sku, _)| only.contains(sku)) {
         for r in list.iter().filter(|r| r.platform == master) {
             if master_busy(conn, master, &r.op)? {
                 out.insert(sku.clone());
             }
+        }
+    }
+    Ok(out)
+}
+
+/// Winkels (bol.com, WooCommerce) waarvan de bestellingen niet minstens zo vers zijn gelezen als de voorraad.
+/// Alleen die twee: van hun verkopen haalt de aftrek iets af.
+fn orders_behind(conn: &Connection) -> Result<Vec<&'static str>, String> {
+    let mut out = Vec::new();
+    for (ch, table) in [("bol", "bol_sync"), ("woo", "woo_sync")] {
+        let stock: Option<String> = conn.query_row(&format!("SELECT last_sync FROM {table} WHERE id = 1"), [], |r| r.get(0)).optional().map_err(err)?.flatten();
+        let Some(stock) = stock else { continue };
+        if crate::verkopen::last_read(conn, ch)?.is_none_or(|read| read < stock) {
+            out.push(ch);
         }
     }
     Ok(out)
@@ -489,20 +516,24 @@ pub fn aftrek_run(conn: &Connection, paths: &Paths, settings: &crate::store::Set
     if lines.is_empty() {
         return Ok(out);
     }
+    let stale = (chrono::Utc::now() - chrono::Duration::days(STALE_DAYS)).to_rfc3339_opts(chrono::SecondsFormat::Secs, true);
     let mut per_sku: HashMap<String, Vec<Line>> = HashMap::new();
-    let mut no_sku = 0;
+    let mut no_sku_old = Vec::new();
     for l in lines {
-        if l.2.trim().is_empty() {
-            no_sku += 1;
-        } else {
+        if !l.2.trim().is_empty() {
             per_sku.entry(key(&l.2)).or_default().push(l);
+        } else if l.4 < stale {
+            no_sku_old.push(l);
         }
+        // Een verse regel zonder SKU wacht stil (de SKU kan nog komen, bijv. bol.com via je referentie).
     }
-    if no_sku > 0 {
-        out.skipped.push(format!("{no_sku} verkoopregel(s) zonder SKU; die kan ARNET niet koppelen"));
+    if !no_sku_old.is_empty() {
+        // Eén keer melden en als overgeslagen meetellen: krijgt de regel later een SKU, dan gaat een oude verkoop er niet
+        // alsnog af.
+        mark_counted(conn, &no_sku_old, master, None)?;
+        out.skipped.push(format!("{} verkoopregel(s) zonder SKU, ouder dan {STALE_DAYS} dagen: niet afgehaald", no_sku_old.len()));
     }
     let all = rows(conn)?;
-    let stale = (chrono::Utc::now() - chrono::Duration::days(STALE_DAYS)).to_rfc3339_opts(chrono::SecondsFormat::Secs, true);
     let mut skus: Vec<_> = per_sku.into_iter().collect();
     skus.sort_by(|a, b| a.0.cmp(&b.0));
     let (mut counted, mut attempts) = (0, 0);
@@ -550,7 +581,7 @@ pub fn aftrek_run(conn: &Connection, paths: &Paths, settings: &crate::store::Set
         }
         attempts += 1;
         // Eerst meetellen (action_id 0 = wordt klaargezet), dan pas klaarzetten. Valt ARNET hier weg, dan blijven de
-        // regels meegeteld zonder wijziging: liever één aftrek te weinig (zichtbaar in het logboek) dan dubbel.
+        // regels meegeteld zonder wijziging: liever één aftrek te weinig dan dubbel.
         mark_counted(conn, &ls, master, Some(0))?;
         let r = propose_stock(conn, paths, settings, agent_id, master, &m.id, target);
         conn.execute("INSERT INTO voorraad_sync_tries (try_key, at) VALUES (?1, ?2) ON CONFLICT(try_key) DO UPDATE SET at = ?2", params![k, now()]).map_err(err)?;
@@ -907,6 +938,46 @@ mod tests {
         assert!(o.skipped.iter().any(|s| s.contains("ouder dan 7 dagen")), "{o:?}");
         let ids: Vec<String> = conn.prepare("SELECT line_id FROM voorraad_aftrek_regels").unwrap().query_map([], |r| r.get(0)).unwrap().map(Result::unwrap).collect();
         assert_eq!(ids, vec!["OUD".to_string()], "alleen de oude regel als overgeslagen meegeteld");
+    }
+
+    #[test]
+    fn b349_niet_terugzetten_zolang_bestellingen_niet_gelezen_zijn() {
+        let (_d, p, conn) = setup();
+        seed(&conn);
+        set_config(&conn, &p, true, "shopify").unwrap();
+        set_aftrek(&conn, &p, true).unwrap();
+        // bol.com-voorraad is net gelezen, de bestellingen (nog) niet: een verkoop daar kan nog onbekend zijn.
+        conn.execute("INSERT INTO bol_sync (id, last_sync) VALUES (1, ?1)", [now()]).unwrap();
+        let o = run(&conn, &p, &shop(), "shopify", "shopify").unwrap();
+        assert_eq!((o.routine, o.waiting), (0, 0), "{o:?}");
+        assert!(o.skipped.iter().any(|s| s.contains("bestellingen van bol.com")), "{o:?}");
+        // Bestellingen gelezen (minstens zo vers): nu gaat bol.com 5 → 3.
+        crate::verkopen::mark_read(&conn, "bol").unwrap();
+        assert_eq!(run(&conn, &p, &shop(), "shopify", "shopify").unwrap().waiting, 1);
+        // Met de aftrek uit verandert er niets aan het gewone gelijk houden.
+        conn.execute("UPDATE bol_sync SET last_sync = ?1", [LATER]).unwrap();
+        set_aftrek(&conn, &p, false).unwrap();
+        assert!(!run(&conn, &p, &shop(), "shopify", "shopify").unwrap().skipped.iter().any(|s| s.contains("bestellingen")));
+    }
+
+    #[test]
+    fn b349_regels_zonder_sku_na_een_week_eenmalig_overgeslagen() {
+        let (_d, p, conn) = setup();
+        seed(&conn);
+        set_aftrek(&conn, &p, true).unwrap();
+        conn.execute("UPDATE voorraad_aftrek SET since = '2000-01-01T00:00:00Z'", []).unwrap();
+        sale(&conn, "bol", "OUD", "", 1, "2001-01-01T00:00:00Z");
+        sale(&conn, "bol", "NIEUW", "", 1, LATER);
+        let o = aftrek_run(&conn, &p, &shop(), "shopify", "shopify").unwrap();
+        assert!(o.skipped.iter().any(|s| s.contains("zonder SKU, ouder dan 7 dagen")), "{o:?}");
+        let ids: Vec<String> = conn.prepare("SELECT line_id FROM voorraad_aftrek_regels").unwrap().query_map([], |r| r.get(0)).unwrap().map(Result::unwrap).collect();
+        assert_eq!(ids, vec!["OUD".to_string()]);
+        // Volgende ronde: niet opnieuw gemeld; de verse regel wacht stil.
+        assert_eq!(aftrek_run(&conn, &p, &shop(), "shopify", "shopify").unwrap(), Outcome::default());
+        // Krijgt de oude regel later een SKU, dan gaat die oude verkoop er niet alsnog af.
+        conn.execute("UPDATE channel_sales SET sku = 'HOES-1' WHERE line_id = 'OUD'", []).unwrap();
+        aftrek_run(&conn, &p, &shop(), "shopify", "shopify").unwrap();
+        assert!(stock_ops(&conn).is_empty());
     }
 
     #[test]
