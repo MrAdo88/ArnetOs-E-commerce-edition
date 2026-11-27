@@ -869,11 +869,18 @@ Op de automatische controles zijn het basismodel en Dunky v0.7 ongeveer gelijk. 
 niet. Het verschil tussen de twee is klein. **De grootte van het model (1,5 miljard parameters) is de grens.**
 Verslag: `docs/metingen/aria-meting-basis-dunky-v0.7-20261127.md`.
 
+### ARIA met Qwen2.5 7B (B365)
+
+Met dezelfde ARIA-meting (één keer; op de processor ±24 s per antwoord) en een blind oordeel over alle drie:
+**basis 2,0, Dunky 2,0, Qwen2.5 7B 3,2** op 5; 7B gaf 17 van de 28 keer het beste antwoord en 14 goede antwoorden
+(kleine modellen 6 en 3). Ook 7B verzon soms iets: beter, nog niet goed. Verslag:
+`docs/metingen/aria-meting-qwen2.5-7b-20261127.md`.
+
 ## Volgende stap (keuze van de founder)
 
-1. **Aanbevolen: een groter lokaal model als ARIA meten** (bijv. Qwen2.5 7B, ±4,7 GB, Apache-2.0) met dezelfde
-   ARIA-meting. Dan weten we of de app met een gratis lokaal model bruikbaar wordt, en welk model jij als ARIA zou
-   moeten gebruiken. Vraagt een grote download in de cloudomgeving (apart akkoord); geen geld.
-2. **Daarna eventueel Dunky groter maken:** een 7B-model bijtrainen op ARIA's echte opdrachten. Kan niet op de
-   processor; vraagt een gratis GPU-account (Kaggle of Colab).
-3. Echte opdrachten verzamelen (Leerbank, met toestemming).
+1. **Op je eigen computer: qwen2.5:7b als ARIA-model** (AI kiezen → Ollama → downloaden, 4,7 GB; daarna als model
+   kiezen). Gratis en lokaal; met je videokaart (8 GB) sneller dan hier. Laat weten hoe de antwoorden voelen.
+2. **Dunky groter maken:** Qwen2.5 7B bijtrainen op ARIA's echte opdrachten (gesprekken, gereedschap, goedkeuringen)
+   en met deze ARIA-meting vergelijken. Vraagt een gratis GPU-account (Kaggle of Colab); op de processor kan het niet.
+3. Een aparte ARIA-testset (opgesteld door een agent die de training niet ziet) voordat er getraind wordt.
+4. Echte opdrachten verzamelen (Leerbank, met toestemming).
