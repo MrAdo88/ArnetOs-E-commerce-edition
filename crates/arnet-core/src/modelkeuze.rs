@@ -125,16 +125,15 @@ pub struct Keuze {
     pub rol: &'static str,
 }
 
-/// De drie rollen van de ARNET-modelfamilie. Een rol is een **plek** in de router, geen model: de
-/// gebruiker vult er een open model in dat al op de computer staat. ARNET's eigen proefmodel Dunky (B346) hoort hier
-/// (nog) niet: het is alleen getraind op vaste meetopdrachten en verzon in een ARIA-proef acties (B356).
-
 /// B356: ARNET's eigen proefmodellen (Dunky) zijn alleen getraind op de korte vaste meetopdrachten, niet op de
 /// gesprekken en taken van de app. Modelkeuze "auto" kiest ze nooit zelf, ook niet via een rol.
 pub fn eigen_proefmodel(model: &str) -> bool {
     model.trim().to_lowercase().starts_with("dunky")
 }
 
+/// De drie rollen van de ARNET-modelfamilie. Een rol is een **plek** in de router, geen model: de
+/// gebruiker vult er een open model in dat al op de computer staat. ARNET's eigen proefmodel Dunky (B346) hoort hier
+/// (nog) niet: het is alleen getraind op vaste meetopdrachten en verzon in een ARIA-proef acties (B356).
 #[derive(Clone, Copy, Debug, Serialize, PartialEq, Eq)]
 pub enum Rol {
     /// ARNET Dunky: herkennen, doorsturen, eenvoudige taken.

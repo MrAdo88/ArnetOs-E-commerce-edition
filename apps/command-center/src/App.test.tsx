@@ -1334,10 +1334,10 @@ describe("Command Center", () => {
     settingsTile("AI & Agents");
     const group = await screen.findByRole("group", { name: "Lokaal model per rol" });
     expect(group.textContent).toContain("nooit een betaalde AI");
-    expect(group.textContent).toContain("eigen getrainde ARNET-modellen zijn er nog niet");
+    expect(group.textContent).toContain("eigen proefmodel Dunky kan hier (nog) niet");
     const inputs = within(group).getAllByRole("textbox") as HTMLInputElement[];
     expect(inputs.length).toBe(3);
-    fireEvent.change(within(group).getByLabelText(/Klein \(Dunky\)/), { target: { value: "qwen2.5:1.5b" } });
+    fireEvent.change(within(group).getByLabelText(/^Klein:/), { target: { value: "qwen2.5:1.5b" } });
     fireEvent.change(within(group).getByLabelText(/Groot \(Dark Horse\)/), { target: { value: "qwen2.5:7b" } });
     fireEvent.click(within(group).getByRole("button", { name: /Rollen opslaan/ }));
     await waitFor(async () => {
