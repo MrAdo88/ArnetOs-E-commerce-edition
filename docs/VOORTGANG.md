@@ -18,6 +18,14 @@ Legenda: ✅ klaar · 🔄 bezig · ⏳ nog niet gestart · ⛔ geblokkeerd
 
 
 
+## Proefwijziging met je echte winkel (B342) (27-11)
+
+✅ Webshop → Proefwijziging met je echte winkel: kies een testproduct en klik "Proef starten (+1)", keur goed bij
+Goedkeuringen, en ARNET voert het uit in Shopify en leest terug of het klopt. Daarna "Terugzetten". Een checklist laat
+per stap ja / nee / nog niet zien, met een bewijstekst. Getest met tests (ook tegen een nagebootste Shopify) en in de
+demo (die voert niets uit); nog niet met je echte winkel. Taak voor de founder: deze proef één keer doen en een foto
+van de checklist sturen.
+
 ## Vanzelf bij lage voorraad (B331) (26-11)
 
 ✅ Webshop → Vanzelf bij lage voorraad: als jij dit aanzet, start ARNET na nieuwe Shopify-gegevens zelf de werkstroom
