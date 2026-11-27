@@ -433,7 +433,7 @@ export function AgentSettings({ agent, onClose }: { agent: Agent; onClose: () =>
           {draft.model.primary.provider === "arnet_llm" ? (
             <p className="card-note">ARNET LLM draait lokaal. Zolang tokenmeting ontbreekt, kun je geen token- of eurobudgetlimieten opslaan; ongekende tokenaantallen worden niet als nul geboekt.</p>
           ) : (
-            <p className="card-note">Deze grenzen gelden per agent. De organisatiebrede limieten staan bij AI Connect. Betaalde AI met budget vereist een maximale antwoordlengte en geldige EUR-prijzen. Kosten zijn schattingen, geen factuurgarantie. Ollama blijft lokaal en gratis.</p>
+            <p className="card-note">Deze grenzen gelden per agent. De organisatiebrede limieten staan bij AI kiezen. Betaalde AI met budget vereist een maximale antwoordlengte en geldige EUR-prijzen. Kosten zijn schattingen, geen factuurgarantie. Ollama blijft lokaal en gratis.</p>
           )}
         </div>
       )}
@@ -574,11 +574,11 @@ export function AgentSettings({ agent, onClose }: { agent: Agent; onClose: () =>
           <label className="field">
             <span>Geïmporteerd lokaal model</span>
             <select value={localModel} disabled={busy} onChange={(e) => { setLocalModel(e.target.value); setLocalResult(null); }}>
-              <option value="">Selecteer een model uit AI Connect</option>
+              <option value="">Selecteer een model uit AI kiezen</option>
               {localModels.map((model) => <option key={model.sha256} value={model.name}>{model.name}</option>)}
             </select>
           </label>
-          {localModels.length === 0 && <p className="muted">Importeer eerst een GGUF-model bij AI Connect.</p>}
+          {localModels.length === 0 && <p className="muted">Importeer eerst een GGUF-model bij AI kiezen.</p>}
           <label className="toggle">
             <input type="checkbox" checked={localAccepted} disabled={busy} onChange={(e) => setLocalAccepted(e.target.checked)} />
             Ik start deze lokale agenttest zelf, zonder automatische routering of betaalde fallback.

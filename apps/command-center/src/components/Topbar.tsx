@@ -1,11 +1,11 @@
-import { useCallback, useState } from "react";
+import { useState } from "react";
 import { Bell, CircleQuestionMark, LayoutGrid, Search, Settings, Sparkles } from "lucide-react";
-import { usePolled } from "../lib/hooks";
 import { WindowControls } from "./studio/WindowControls";
 import { useApp } from "../App";
 import { EmergencyButton } from "./EmergencyButton";
 import { ProfileMenu } from "./ProfileMenu";
 import { Logo } from "./Sidebar";
+import { useAiStatus } from "../pages/Dashboard";
 
 /** Ctrl + K op Windows en Linux, ⌘ K op de Mac. */
 export const searchShortcut = () => (typeof navigator !== "undefined" && /Mac|iPhone|iPad/.test(navigator.platform) ? "⌘ K" : "Ctrl + K");
@@ -28,7 +28,7 @@ function Help({ onClose }: { onClose: () => void }) {
             <b>Klik op een agent</b> om rechtstreeks met die agent te praten. Terug naar {weergave.assistant_name} via "Terug".
           </li>
           <li>
-            <b>Goedkeuringen.</b> Betalen, versturen en publiceren gebeurt nooit vanzelf: dat wacht bij Mijn Werk → Goedkeuringen op jou.
+            <b>Goedkeuringen.</b> Betalen, versturen en publiceren gebeurt nooit vanzelf: dat wacht bij Hulpjes → Goedkeuringen op jou.
           </li>
           <li>
             <b>Noodstop.</b> Rode knop bovenaan: alle agents stoppen direct.
@@ -46,13 +46,13 @@ function Help({ onClose }: { onClose: () => void }) {
 
 /** Bovenbalk (B92): logo en versie, Command Workspace, zoeken/opdracht, noodstop, meldingen, help, instellingen, profiel. */
 export function Topbar() {
-  const { settings, pendingApprovals, navigate, openSearch, openHub, appVersion, page, backend } = useApp();
+  const { settings, pendingApprovals, navigate, openSearch, openHub, appVersion, page } = useApp();
   const [help, setHelp] = useState(false);
   const waiting = pendingApprovals ?? 0;
-  // Status van de lokale AI (Ollama) in de titelbalk; elke minuut opnieuw, net als elders in de app.
-  const ai = usePolled(useCallback(() => backend.checkOllama(), [backend]), 60000);
-  const aiState = ai.data === null ? (ai.error ? "uit" : "laden") : ai.data.ok ? "aan" : "uit";
-  // Gewone taal en dezelfde woorden als ARIA rechts ("AI niet klaar"); de technische uitleg staat in de tooltip.
+  // AI-status in de titelbalk: dezelfde bron als ARIA rechts en de statusregel (gekozen aanbieder, niet alleen
+  // Ollama), zodat ze elkaar nooit tegenspreken. Gewone taal; de technische uitleg staat in de tooltip.
+  const ai = useAiStatus();
+  const aiState = ai.aiReady === null ? "laden" : ai.aiReady ? "aan" : "uit";
   const aiText = aiState === "laden" ? "AI: controleren…" : aiState === "aan" ? "AI staat aan" : "AI niet klaar";
 
   return (
@@ -74,7 +74,7 @@ export function Topbar() {
         <Sparkles size={18} className="search-spark" aria-hidden />
       </button>
       <div className="topbar-right" data-tauri-drag-region>
-        <span className={`ai-pill ${aiState}`} title={ai.data?.message ?? aiText}>
+        <span className={`ai-pill ${aiState}`} title={ai.aiNote || aiText}>
           <i aria-hidden />
           <span className="mono">{aiText}</span>
         </span>

@@ -84,7 +84,7 @@ function ModelsPopover({ onClose }: { onClose: () => void }) {
       <p className={local ? "ok-text" : "warn-text"}>
         {!settings?.ai_provider ? "Nog geen AI gekozen." : local ? "Lokaal op deze computer: gratis, geen kosten per vraag." : "Eigen API-sleutel: elke vraag kan geld kosten bij de aanbieder. Grenzen stel je in bij AI Connect."}
       </p>
-      <p className="small-text">Beschikbaar: {ai.aiReady === null ? "controleren…" : ai.aiReady ? "ja" : "nee, kies of start je AI bij AI Connect"}</p>
+      <p className="small-text">Beschikbaar: {ai.aiReady === null ? "controleren…" : ai.aiReady ? "ja" : "nee, kies of start je AI bij AI kiezen"}</p>
       <p className="small-text muted">ARNET schakelt nooit stil over naar een betaalde AI.</p>
       <div className="row">
         <button
@@ -94,7 +94,7 @@ function ModelsPopover({ onClose }: { onClose: () => void }) {
             navigate("aiconnect");
           }}
         >
-          AI Connect openen
+          AI kiezen openen
         </button>
         <button className="btn ghost small" onClick={onClose}>
           Sluiten
