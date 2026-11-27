@@ -850,9 +850,9 @@ soms iets. Dit is een AI-oordeel, geen menselijk. Uitslag: `docs/metingen/taaloo
 
 ## Volgende stap (keuze van de founder)
 
-1. **Het Dunky-bestand beschikbaar maken (apart akkoord: uitbrengen en grote download).** Voorstel: het bestand
-   (1,6 GB) bij een GitHub-release van deze repository zetten. Daarna download je het op je eigen computer en voeg je
-   het toe met de knop. Geen Hugging Face of ander publiek kanaal.
+1. ✅ **Het Dunky-bestand is uitgebracht** als proefrelease `dunky-v0.7` van deze repository
+   (`dunky-v0.7-q8_0.gguf`, 1,6 GB, controlegetal `44da71b1…`, gebouwd door `.github/workflows/dunky-release.yml` uit
+   de bewaarde adapter). De repository is privé: alleen wie toegang heeft, kan het downloaden.
 2. **Proef op je eigen computer:** Dunky toevoegen, rol Klein aan, een paar gewone opdrachten aan ARIA geven, en
    productteksten nalezen. Daarmee is de knop ook in de echte app getest.
 3. **Echte opdrachten verzamelen** (Leerbank, met toestemming).

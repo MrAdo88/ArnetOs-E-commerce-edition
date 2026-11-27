@@ -1709,6 +1709,7 @@ export function createMockBackend(
     sha256: "44da71b17d8b6c74d518f2ce7811ef218572c8309190c24a75a5b1d6302084e0",
     bytes: 1_646_572_736,
     uitleg: "Dunky v0.7 (proefversie): ARNET's eigen bijgetrainde kleine model op basis van Qwen2.5-1.5B (Apache-2.0). In onze proefmeting kiest het gereedschap en volgt het regels veel beter dan het basismodel; productteksten zijn nog zwak, dus altijd nalezen.",
+    download: "https://github.com/MrAdo88/ArnetOs-E-commerce-edition/releases/tag/dunky-v0.7",
   };
   // Zelfde lijst als ollama_beheer::CATALOG (B221); de laatste waarde: aanrader voor agents mogelijk.
   const OLLAMA_CATALOG: [string, string, number, number, boolean][] = [

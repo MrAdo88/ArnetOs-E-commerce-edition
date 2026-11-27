@@ -5237,7 +5237,8 @@ describe("Dunky toevoegen (B346)", () => {
     nav("AI Connect");
     const blok = within(await screen.findByRole("region", { name: "Dunky (proefversie)" }));
     expect(blok.getByText(/altijd nalezen/)).toBeTruthy();
-    expect(blok.getByText(/dunky-v0\.7-q8_0\.gguf \(± 1,6 GB\)\. Het is nog niet te downloaden/)).toBeTruthy();
+    expect(blok.getByText(/dunky-v0\.7-q8_0\.gguf \(± 1,6 GB\)\. Download het van de/)).toBeTruthy();
+    expect(blok.getByText("https://github.com/MrAdo88/ArnetOs-E-commerce-edition/releases/tag/dunky-v0.7")).toBeTruthy();
     fireEvent.click(blok.getByRole("button", { name: "Dunky-bestand kiezen en toevoegen" }));
     expect((await blok.findByRole("status")).textContent).toContain("dunky:v0.7 staat nu op deze computer en is ingesteld voor de rol Klein");
     expect((await backend.getSettings()).ai_rol_klein).toBe("dunky:v0.7");

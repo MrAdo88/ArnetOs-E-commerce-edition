@@ -355,7 +355,8 @@ qwen2.5:7b (anders gestelde vraag: 66). Rapport met logboek per vraag: `reports/
   (6 van 10, cijfer 4,0 tegen 2,8 basis), maar geen tekst kan zo online. v0.7 is de kandidaat; uitbrengen apart akkoord.
 - Dunky in de app (B346): bij AI kiezen → Ollama het blok "Dunky (proefversie)". Je kiest het Dunky-bestand; ARNET
   controleert het en zet het in Ollama, en op verzoek in de rol Klein. Getest met een echte Ollama (zelfde cijfers als
-  de meting); de knop zelf nog niet in de echte desktopapp. Het bestand moet nog op de releasepagina (apart akkoord).
+  de meting); de knop zelf nog niet in de echte desktopapp. Het bestand staat bij de proefrelease `dunky-v0.7`
+  (zelfde controlegetal als gemeten); de app noemt het downloadadres.
 
 ## Universal Agent Workspace: sessies (B263) (23-11)
 

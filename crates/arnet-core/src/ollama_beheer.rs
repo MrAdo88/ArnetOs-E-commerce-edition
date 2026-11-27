@@ -257,6 +257,8 @@ pub struct EigenModel {
     pub sha256: &'static str,
     pub bytes: u64,
     pub uitleg: &'static str,
+    /// Waar het bestand te downloaden is (de proefrelease, B346).
+    pub download: &'static str,
     /// Het Modelfile met gespreksformaat (TEMPLATE) en instructie (SYSTEM) van dit model.
     #[serde(skip)]
     pub modelfile: &'static str,
@@ -270,6 +272,7 @@ pub const DUNKY: EigenModel = EigenModel {
     sha256: "44da71b17d8b6c74d518f2ce7811ef218572c8309190c24a75a5b1d6302084e0",
     bytes: 1_646_572_736,
     uitleg: "Dunky v0.7 (proefversie): ARNET's eigen bijgetrainde kleine model op basis van Qwen2.5-1.5B (Apache-2.0). In onze proefmeting kiest het gereedschap en volgt het regels veel beter dan het basismodel; productteksten zijn nog zwak, dus altijd nalezen.",
+    download: "https://github.com/MrAdo88/ArnetOs-E-commerce-edition/releases/tag/dunky-v0.7",
     // Zelfde gespreksformaat en instructie als bij de meting (B300).
     modelfile: include_str!("../../../tools/dunky/Modelfile.dunky-v0.1"),
 };
@@ -607,7 +610,7 @@ mod tests {
         let pad = d.path().join("dunky-test.gguf");
         std::fs::write(&pad, inhoud).unwrap();
         let sha: &'static str = Box::leak(format!("{:x}", Sha256::digest(inhoud)).into_boxed_str());
-        let model = EigenModel { naam: "dunky:test", bestand: "dunky-test.gguf", sha256: sha, bytes: inhoud.len() as u64, uitleg: "", modelfile: DUNKY.modelfile };
+        let model = EigenModel { naam: "dunky:test", bestand: "dunky-test.gguf", sha256: sha, bytes: inhoud.len() as u64, uitleg: "", download: "", modelfile: DUNKY.modelfile };
         // Verkeerde grootte of verkeerd controlegetal: geweigerd, en er gaat niets naar Ollama (geen server nodig).
         let anders = EigenModel { bytes: 3, ..model };
         assert!(eigen_model_toevoegen(&p, "http://127.0.0.1:9", &anders, &pad, &mut |_| {}).unwrap_err().contains("niet het juiste bestand"));
@@ -637,7 +640,7 @@ mod tests {
         assert_eq!(DUNKY.sha256.len(), 64);
         // De demo-backend kent hetzelfde bestand (CLAUDE.md: mock.ts volgt de kern).
         let mock = include_str!("../../../apps/command-center/src/lib/mock.ts");
-        assert!(mock.contains(DUNKY.sha256) && mock.contains(&format!("naam: \"{}\"", DUNKY.naam)) && mock.contains("bytes: 1_646_572_736") && DUNKY.bytes == 1_646_572_736 && mock.contains(DUNKY.uitleg));
+        assert!(mock.contains(DUNKY.sha256) && mock.contains(&format!("naam: \"{}\"", DUNKY.naam)) && mock.contains("bytes: 1_646_572_736") && DUNKY.bytes == 1_646_572_736 && mock.contains(DUNKY.uitleg) && mock.contains(DUNKY.download));
         assert!(modelfile_delen("FROM x").is_err());
     }
 
@@ -649,7 +652,7 @@ mod tests {
         let pad = d.path().join("dunky-test.gguf");
         std::fs::write(&pad, inhoud).unwrap();
         let sha: &'static str = Box::leak(format!("{:x}", Sha256::digest(inhoud)).into_boxed_str());
-        let model = EigenModel { naam: "dunky:test", bestand: "dunky-test.gguf", sha256: sha, bytes: inhoud.len() as u64, uitleg: "", modelfile: DUNKY.modelfile };
+        let model = EigenModel { naam: "dunky:test", bestand: "dunky-test.gguf", sha256: sha, bytes: inhoud.len() as u64, uitleg: "", download: "", modelfile: DUNKY.modelfile };
         let leeg = || -> (&'static str, Vec<(&'static str, String)>, String) { ("404 Not Found", vec![], String::new()) };
         // Oude Ollama zonder /api/create met bestanden: geen "onbekende modelnaam", maar "werk Ollama bij".
         let (url, _) = server(vec![ok(json!({})), ("404 Not Found", vec![], "{\"error\":\"not found\"}".into())]);
