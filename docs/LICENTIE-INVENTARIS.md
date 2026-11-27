@@ -37,6 +37,7 @@ gewijzigde bestanden onder MPL-2.0 gedeeld worden.
 | Sherpa-ONNX v2.0.3 (spraakmotor) | Door de gebruiker gedownload na een klik (`spraak_sherpa.rs`) | Apache-2.0 | Niet meegeleverd; SHA-256 gecontroleerd |
 | NVIDIA Parakeet TDT 0.6B v3 (spraak naar tekst) | Door de gebruiker gedownload na een klik (`spraak_sherpa.rs`) | CC-BY-4.0 (NVIDIA) | Niet meegeleverd; SHA-256 gecontroleerd |
 | Silero VAD (`silero_vad.onnx`, spraakdetectie, B366) | Door de gebruiker gedownload na een klik of samen met Parakeet (`spraak_sherpa.rs`) | MIT (Silero Team) | Niet meegeleverd; SHA-256 gecontroleerd |
+| Tokenbestand Parakeet TDT v3 (`tokenizer.json`, eigen woorden, B371) | Door de gebruiker gedownload na een klik of samen met Parakeet (`spraak_sherpa.rs`) | CC-BY-4.0 (NVIDIA) | Niet meegeleverd; SHA-256 gecontroleerd, vaste versie |
 | Supertone Supertonic 3 (tekst naar spraak) | Door de gebruiker gedownload na een klik (`spraak_sherpa.rs`) | OpenRAIL-M (model) / MIT (SDK) | Niet meegeleverd; SHA-256 gecontroleerd |
 | Ollama en modellen (Llama, Qwen, Mistral, …) | Door de gebruiker zelf geïnstalleerd of gedownload | Ollama: MIT; modellen: eigen licenties (bijv. Llama Community License, Apache-2.0) | Niet meegeleverd; ARNET verspreidt geen modellen |
 | OpenJarvis-code | Overgenomen in de ARNET-kern | Apache-2.0 | Zie `THIRD_PARTY_NOTICES.md` en `licenses/OpenJarvis-LICENSE.txt` |

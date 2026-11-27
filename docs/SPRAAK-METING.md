@@ -186,6 +186,65 @@ de detectie is een poort**: geen spraak = geen motor; wel spraak = de hele opnam
 - whisper-server (de blijvend geladen variant): alleen whisper-cli is gemeten.
 - Echte microfoon, echte tikken en echte mensen op de achtergrond; Windows en macOS.
 
+## Fase 3 (27-11-2026): eigen woorden (B371)
+
+Testset uitgebreid met **10 zinnen met verzonnen namen** (soort "eigen": Lumora lamp, Zeebries kaars, Nordlicht plaid,
+Mirella mok, Tijmhof thee, Velora sjaal, Brindle rugzak, Femke Haagsma, Groothandel Verbeek, Solvanto Interieur,
+Kroonvelt). Die namen staan alleen in de woordenlijst `tools/spraaktest/woorden.txt` (20 woorden, zoals de app hem
+opbouwt: bedrijfsnaam, eigen woorden, producten, relaties). Gemeten op schoon, witte ruis en muziekachtige ruis,
+met het echte whisper-cli v1.9.5 en Parakeet via sherpa-onnx 2.0.3 (Python). Zonder spraakdetectie, zodat ook te
+zien is of de hint verzonnen tekst uitlokt. Dit is de tweede meting, na de review (strengere nacorrectie, hint
+alleen bij opnames van minstens 3 s).
+
+- **Whisper: hint.** De belangrijkste woorden gaan als `--prompt` mee ("Woorden: …, Lumora lamp, Kasteel Wonen.",
+  belangrijkste achteraan, hooguit 280 tekens), **alleen bij opnames van minstens 3 s** (daar zitten geen "ja",
+  "nee", "doe maar") en alleen als er eigen woorden of producten zijn. Uit te zetten in Voice Studio.
+- **Parakeet: hotwords.** sherpa-onnx v2.0.3 ondersteunt voor NeMo-transducers (ook Parakeet TDT) "hotwords" via
+  `--decoding-method=modified_beam_search` (bron gelezen: `offline-recognizer-transducer-nemo-impl.h`). De woorden
+  moeten dan als modeltokens worden aangeleverd; ARNET zet ze om met de BPE-regels uit `tokenizer.json` van
+  NVIDIA (1,2 MB, CC-BY-4.0, SHA-256). Dat bestand komt mee bij het installeren van Parakeet, of na een klik bij
+  "Eigen woorden" als Parakeet er al was.
+- **Nacorrectie** (beide motoren): een verkeerd verstane naam terug naar de schrijfwijze uit de lijst, alleen bij
+  gelijkenis ≥ 0,8 na klankgelijk maken (namen van één woord: ≥ 0,9, minstens 7 letters en nooit over een gewoon
+  woord als "jassen"), met **precies dezelfde cijfers** ("set van 4" wordt nooit "Set van 3"), en alleen een
+  meervoud of verkleinwoord (-en, -s, -je, -tje, -jes, 's) blijft erachter staan.
+
+**Woordfouten** (alle 42 zinnen, schoon + witte ruis + muziek):
+
+| Motor | zonder | met nacorrectie | hint/hotwords + nacorrectie (nu in de app) |
+|---|---|---|---|
+| Parakeet | 13,8 % | 9,2 % | **7,6 %** |
+| Whisper small "snel" | 16,4 % | 11,8 % | **9,0 %** |
+
+**Per soort zin** (schoon / witte ruis / muziek):
+
+| Motor, instelling | zinnen met eigen namen | winkelzinnen | gewone vragen + korte antwoorden |
+|---|---|---|---|
+| Parakeet zonder | 20 / 34 / 20 % | 7 / 17 / 9 % | 9 % |
+| Parakeet hotwords + nacorrectie | **6 / 18 / 4 %** | **3 / 10 / 2 %** | 9 % |
+| Whisper small zonder | 31 / 39 / 31 % | 13 / 14 / 11 % | 7 % |
+| Whisper small hint + nacorrectie | **15 / 21 / 11 %** | **7 / 4 / 5 %** | 7 % |
+
+- **Korte antwoorden en gewone vragen gaan niet meer achteruit** (Whisper 7 % → 7 %; in de eerste meting met hint
+  bij elke opname was dat 9 % → 13 %). Eén zin ging wel slechter: "Plan een bericht …" werd "Plannenbericht …".
+- **Nacorrectie: 53 vervangingen, alle 53 een verbetering, 0 onterecht** (Parakeet 28, Whisper 25, alle varianten).
+  Getallen worden nooit aangepast; een naam van één woord vervangt geen gewoon woord (testgevallen in
+  `nacorrectie-gevallen.tsv`, gedeeld door Rust en Python). Let op: in deze testset komen de namen uit de lijst
+  alleen voor in de zinnen met verzonnen namen en de winkelzinnen; de 63 opnames met gewone vragen en korte
+  antwoorden bevatten geen namen uit de lijst, dus "0 onterecht" zegt vooral dat er daar niets wordt verzonnen.
+- **Verzonnen tekst bij opnames zonder spraak** (32, zonder spraakdetectie): Whisper small 32 → 32, Parakeet 9 → 7.
+  De hint lokt dus niet meer verzonnen tekst uit; de spraakdetectie (B366) blijft ervoor.
+- Parakeet met hotwords kost ±0,45 s per zin (zonder ±0,24 s).
+- Let op: 10 van de 42 zinnen bevatten namen uit de lijst; in een gewoon gesprek is de winst kleiner.
+- Gevonden en opgelost: whisper-cli kan een letter midden in een UTF-8-teken afknippen (een "ë"); de kern leest de
+  uitvoer nu zonder te struikelen (vervangteken), in plaats van "Spraakherkenning is mislukt".
+- Privacy: tijdens het verstaan staat de Whisper-hint in de opdrachtregel van whisper-cli; andere gebruikers op
+  dezelfde computer kunnen die zien (bijv. met Taakbeheer). Daarom is de hint uit te zetten.
+
+Niet gemeten in fase 3: het echte `sherpa-onnx-offline`-programma met `--hotwords-file` (Python-versie gebruikt;
+de kern is getest met een nagebootst programma), whisper-server met de hint (alleen whisper-cli), een woordenlijst
+van 50 woorden uit een echte winkel, echte microfoon, Windows en macOS.
+
 ## Opnieuw meten
 
 ```sh
@@ -198,6 +257,9 @@ venv/bin/python tools/spraaktest/meet.py rapport
 venv/bin/python tools/spraaktest/meet.py herken --map fase2 --whisper-cli PAD/whisper-cli --modellen MAP --motor cli-small-snel-2x
 venv/bin/python tools/spraaktest/meet.py herken --map fase2-vad --vad MAP/silero_vad.onnx --vad-modus poort --modellen MAP --motor parakeet
 venv/bin/python tools/spraaktest/meet.py rapport --map fase2-vad
+# fase 3: eigen woorden (hint voor Whisper, hotwords voor Parakeet: tokenizer.json in MAP/pk/, nacorrectie)
+venv/bin/python tools/spraaktest/meet.py herken --map f3 --woorden tools/spraaktest/woorden.txt --eigen hotwords nacorrectie --modellen MAP --motor parakeet
+venv/bin/python tools/spraaktest/meet.py vergelijk --maps f3
 python3 -m unittest discover -s tools/spraaktest     # tests van het rekenwerk (WER, filterkopie)
 ```
 

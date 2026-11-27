@@ -20,6 +20,20 @@ Legenda: ✅ klaar · 🔄 bezig · ⏳ nog niet gestart · ⛔ geblokkeerd
 
 
 
+
+## Spraakplan fase 3: je eigen woorden (B371) (27-11)
+
+⏳ Op de werktak `claude/spraak-fase-3`. ARIA verstaat namen uit je eigen winkel beter: je bedrijfsnaam, je best
+verkopende producten, klanten en leveranciers uit Relaties, en een eigen woordenlijst (Voice Studio → Eigen woorden).
+Parakeet krijgt ze als "hotwords" (met een klein extra bestand van 1 MB), Whisper als korte hint bij vragen van
+3 seconden of langer, en daarna zet ARNET een verkeerd verstane naam voorzichtig terug ("humora lampen" → "Lumora
+lampen"; nooit andere getallen, nooit over gewone woorden). **Gemeten** (computerstemmen): woordfouten met Parakeet
+13,8 % → 7,6 %, met Whisper small 16,4 % → 9,0 %; gewone korte zinnen niet slechter; 53 verbeteringen, 0 onterecht.
+Getest: kerntests (nagebootst Parakeet-programma, ook eind-tot-eind), Vitest, meting in Python met het echte
+whisper-cli. Niet getest: het echte Parakeet-programma met hotwords in de app, echte microfoon, Windows/macOS.
+**Zelf testen:** Voice Studio → Eigen woorden → voeg een productnaam toe (bijv. een merknaam die ARIA nu fout
+verstaat), zeg hem daarna in een zin tegen ARIA; bij Stemprestaties zie je "verbeterd: … → …" als ARNET hem
+rechtzette. Heb je Parakeet al, druk dan bij Eigen woorden op "Downloaden (1 MB)".
 ## Spraakplan fase 2: spraakdetectie en Whisper-venster (B366) (27-11)
 
 ⏳ Op de werktak `claude/spraak-fase-2`. Projectakkoord voor spraakplan fase 2–6 (fase 7 online, grote downloads en

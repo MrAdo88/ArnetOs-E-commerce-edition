@@ -156,6 +156,80 @@ pub fn vad_model(paths: &Paths) -> PathBuf {
     models_root(paths).join(VAD_FILE)
 }
 
+/// Tokenbestand van Parakeet TDT v3 (B371), nodig om eigen woorden als hotwords mee te geven. CC-BY-4.0
+/// (NVIDIA), 1,2 MB, vaste versie van nvidia/parakeet-tdt-0.6b-v3 op Hugging Face.
+pub const PARAKEET_WORDS_ID: &str = "parakeet-woorden";
+const TOKENIZER_FILE: &str = "tokenizer.json";
+const TOKENIZER_URL: &str = "https://huggingface.co/nvidia/parakeet-tdt-0.6b-v3/resolve/541d1f99c6b0c3cd0b11a95167540bb8edefd82b/tokenizer.json";
+pub const TOKENIZER_SIZE: u64 = 1_159_960;
+pub const TOKENIZER_SHA256: &str = "bd321b096832a3f270bd3b2a88823957920f1a5c5ada71114a26ea729d0cbe91";
+/// Zelfde instellingen als de meting (tools/spraaktest/meet.py).
+pub const HOTWORD_ARGS: [&str; 3] = ["--decoding-method=modified_beam_search", "--max-active-paths=4", "--hotwords-score=1.5"];
+
+pub fn tokenizer_path(paths: &Paths) -> PathBuf {
+    parakeet_dir(paths).join(TOKENIZER_FILE)
+}
+
+/// Eigen woorden voor Parakeet kunnen: model én tokenbestand (juiste grootte en SHA-256; de controle wordt
+/// onthouden zolang het bestand niet verandert).
+pub fn parakeet_words_ready(paths: &Paths) -> bool {
+    parakeet_installed(paths) && file_matches(&tokenizer_path(paths), TOKENIZER_SIZE, TOKENIZER_SHA256)
+}
+
+type CheckKey = (PathBuf, u64, Option<std::time::SystemTime>);
+static CHECKED: std::sync::Mutex<Vec<(CheckKey, bool)>> = std::sync::Mutex::new(Vec::new());
+
+/// Heeft dit bestand precies deze grootte en SHA-256? Uitkomst per (pad, grootte, wijzigingstijd) onthouden.
+pub fn file_matches(path: &Path, size: u64, sha256: &str) -> bool {
+    let Ok(meta) = std::fs::metadata(path) else { return false };
+    if meta.len() != size {
+        return false;
+    }
+    let key: CheckKey = (path.to_path_buf(), meta.len(), meta.modified().ok());
+    if let Some(ok) = CHECKED.lock().ok().and_then(|c| c.iter().find(|(k, _)| *k == key).map(|(_, ok)| *ok)) {
+        return ok;
+    }
+    use sha2::{Digest, Sha256};
+    let ok = std::fs::read(path).map(|b| format!("{:x}", Sha256::digest(&b)) == sha256).unwrap_or(false);
+    if let Ok(mut c) = CHECKED.lock() {
+        c.retain(|(k, _)| k.0 != key.0);
+        c.push((key, ok));
+    }
+    ok
+}
+
+/// Tokenbestand downloaden (na een klik, of samen met Parakeet), met SHA-256-controle.
+pub fn install_parakeet_words(paths: &Paths) -> Result<(), String> {
+    if !parakeet_installed(paths) {
+        return Err("Download eerst Parakeet TDT v3".into());
+    }
+    if parakeet_words_ready(paths) {
+        return Ok(());
+    }
+    let work = paths.data_dir.join("sherpa-download").join("woorden");
+    if part_file(&work, TOKENIZER_FILE).exists() {
+        return Err("Het tokenbestand wordt al gedownload".into());
+    }
+    append_log(paths, "gebruiker", "Tokenbestand Parakeet (eigen woorden) downloaden", &format!("{TOKENIZER_FILE} ({} MB, CC-BY-4.0)", TOKENIZER_SIZE / 1_000_000))?;
+    let _ = std::fs::remove_dir_all(&work);
+    let file = work.join(TOKENIZER_FILE);
+    subtitles::download_checked(TOKENIZER_URL, &file, TOKENIZER_SIZE, TOKENIZER_SHA256)?;
+    std::fs::rename(&file, tokenizer_path(paths)).map_err(|e| e.to_string())?;
+    let _ = std::fs::remove_dir_all(&work);
+    append_log(paths, "gebruiker", "Tokenbestand Parakeet geïnstalleerd", "controlesom klopt (CC-BY-4.0)")
+}
+
+/// De eigen woorden als regels voor het hotwords-bestand; `None` als het niet kan (geen tokenbestand,
+/// geen woorden of geen enkel woord om te zetten).
+pub fn hotword_lines(paths: &Paths, words: &[String]) -> Option<Vec<String>> {
+    if words.is_empty() || !parakeet_words_ready(paths) {
+        return None;
+    }
+    let bpe = crate::spraakwoorden::Bpe::cached(&tokenizer_path(paths), &parakeet_dir(paths).join("tokens.txt")).ok()?;
+    let lines: Vec<String> = words.iter().filter_map(|w| bpe.phrase(w)).collect();
+    (!lines.is_empty()).then_some(lines)
+}
+
 /// Spraakdetectie kan: het programma (zit in het Sherpa-ONNX-pakket) en het volledige model.
 pub fn vad_installed(paths: &Paths) -> bool {
     vad_exe(paths).is_file() && std::fs::metadata(vad_model(paths)).is_ok_and(|m| m.len() == VAD_SIZE)
@@ -488,6 +562,17 @@ pub fn install_parakeet(paths: &Paths) -> Result<(), String> {
     if parakeet_files_present(paths) {
         return Ok(());
     }
+    let result = install_parakeet_model(paths);
+    // Tokenbestand voor eigen woorden (1,2 MB, B371) gaat mee; lukt dat niet, dan werkt Parakeet zonder.
+    if result.is_ok() {
+        if let Err(e) = install_parakeet_words(paths) {
+            append_log(paths, "gebruiker", "Tokenbestand Parakeet niet geïnstalleerd", &e)?;
+        }
+    }
+    result
+}
+
+fn install_parakeet_model(paths: &Paths) -> Result<(), String> {
     let work = paths.data_dir.join("sherpa-download").join("parakeet");
     if part_file(&work, PARAKEET_FILE).exists() {
         return Err("Parakeet TDT v3 wordt al gedownload".into());
@@ -583,7 +668,8 @@ pub fn parse_offline_output(stdout: &str, stderr: &str) -> Result<String, String
 }
 
 /// Opname (al voorbereid: 16 kHz mono WAV) omzetten naar tekst met Parakeet TDT v3.
-pub fn transcribe_parakeet(paths: &Paths, wav: &[u8], lang: &str) -> Result<String, String> {
+/// `words`: eigen woorden (B371); als het tokenbestand er is, gaan ze als "hotwords" mee.
+pub fn transcribe_parakeet(paths: &Paths, wav: &[u8], lang: &str, words: &[String]) -> Result<String, String> {
     if lang == "ar" {
         return Err("Parakeet TDT v3 ondersteunt geen Arabisch; kies een Whisper-model voor Arabisch".into());
     }
@@ -605,8 +691,15 @@ pub fn transcribe_parakeet(paths: &Paths, wav: &[u8], lang: &str) -> Result<Stri
         &format!("--joiner={}", dir.join("joiner.int8.onnx").display()),
         &format!("--tokens={}", dir.join("tokens.txt").display()),
         &format!("--num-threads={threads}"),
-    ])
-    .arg(&input);
+    ]);
+    // B371: eigen woorden als hotwords (contextgewicht in "modified beam search"); alleen woorden die
+    // volledig uit tokens van het model bestaan.
+    if let Some(lines) = hotword_lines(paths, words) {
+        let file = work.path().join("hotwords.txt");
+        std::fs::write(&file, lines.join("\n") + "\n").map_err(|e| e.to_string())?;
+        cmd.args(HOTWORD_ARGS).arg(format!("--hotwords-file={}", file.display()));
+    }
+    cmd.arg(&input);
     // Tijdgrens: een vastgelopen Parakeet mag ARIA niet eeuwig laten wachten (2 minuten opname ≈ ruim binnen 2 min).
     let out = crate::proces::output_binnen(&mut cmd, std::time::Duration::from_secs(120)).map_err(|e| format!("Parakeet: {e}"))?;
     if !out.status.success() {
@@ -694,7 +787,7 @@ mod tests {
     fn parakeet_weigert_arabisch_eerlijk() {
         let d = tempfile::tempdir().unwrap();
         let p = Paths { config_dir: d.path().join("c"), data_dir: d.path().join("d") };
-        assert!(transcribe_parakeet(&p, b"wav", "ar").unwrap_err().contains("Arabisch"));
+        assert!(transcribe_parakeet(&p, b"wav", "ar", &[]).unwrap_err().contains("Arabisch"));
     }
 
     #[test]
@@ -789,7 +882,8 @@ mod tests {
             Some(t) => format!("echo '{{\"text\": \"{t}\"}}'"),
             None => "for a; do f=$a; done; n=$(wc -c < \"$f\" | tr -d ' '); echo \"{\\\"text\\\": \\\"grootte $n\\\"}\"".to_string(),
         };
-        script("sherpa-onnx-offline", &format!("touch '{}'; {answer}", marker.display()));
+        let args = d.path().join("motor-args.txt");
+        script("sherpa-onnx-offline", &format!("touch '{}'; echo \"$@\" > '{}'; for a; do case $a in --hotwords-file=*) cp \"${{a#--hotwords-file=}}\" '{}';; esac; done; {answer}", marker.display(), args.display(), d.path().join("hotwords-kopie.txt").display()));
         script("sherpa-onnx-offline-tts", "exit 0");
         let dir = parakeet_dir(&p);
         std::fs::create_dir_all(&dir).unwrap();
@@ -885,6 +979,57 @@ mod tests {
             *x = ((i as f32 / 16_000.0 * 150.0 * std::f32::consts::TAU).sin() * 9_000.0) as i16;
         }
         assert_eq!(crate::spraak::transcribe_auto(&p, &s, &wav_16k(&spoken), "nl").unwrap().text, "Ja.");
+    }
+
+    /// Klein nep-tokenbestand met precies de grootte van het echte (de controle kijkt naar de grootte).
+    #[cfg(unix)]
+    fn fake_tokenizer(p: &Paths) {
+        let json = r#"{"model": {"type": "BPE", "merges": [["▁", "L"], ["u", "m"], ["o", "r"], ["or", "a"], ["▁L", "um"], ["▁", "l"], ["a", "m"], ["am", "p"], ["▁l", "amp"]]}}"#;
+        let mut bytes = json.as_bytes().to_vec();
+        bytes.resize(TOKENIZER_SIZE as usize, b' ');
+        std::fs::write(tokenizer_path(p), bytes).unwrap();
+        std::fs::write(parakeet_dir(p).join("tokens.txt"), "<unk> 0\n▁Lum 1\nora 2\n▁lamp 3\n▁L 4\n").unwrap();
+        // Het nepbestand heeft niet de echte SHA-256: als gecontroleerd onthouden (alleen in deze test).
+        let path = tokenizer_path(p);
+        assert!(!file_matches(&path, TOKENIZER_SIZE, TOKENIZER_SHA256), "verkeerde inhoud telt niet");
+        let meta = std::fs::metadata(&path).unwrap();
+        let mut c = CHECKED.lock().unwrap();
+        c.retain(|(k, _)| k.0 != path);
+        c.push(((path, meta.len(), meta.modified().ok()), true));
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn eigen_woorden_gaan_als_hotwords_naar_parakeet() {
+        let (d, p) = fake_sherpa("spraak", true, Some("Hoeveel Lumora lampen?"));
+        let s = crate::store::Settings::default();
+        crate::spraakwoorden::add(&p, "Lumora lamp").unwrap();
+        crate::spraakwoorden::add(&p, "Qxz woord").unwrap(); // niet in tokens om te zetten: overgeslagen
+        // Zonder tokenbestand: gewone herkenning, geen hotwords.
+        crate::spraak::transcribe_auto(&p, &s, &loud_recording(), "nl").unwrap();
+        assert!(!std::fs::read_to_string(d.path().join("motor-args.txt")).unwrap().contains("--hotwords-file"));
+        fake_tokenizer(&p);
+        assert!(parakeet_words_ready(&p));
+        let tr = crate::spraak::transcribe_auto(&p, &s, &loud_recording(), "nl").unwrap();
+        assert_eq!(tr.text, "Hoeveel Lumora lampen?");
+        let args = std::fs::read_to_string(d.path().join("motor-args.txt")).unwrap();
+        assert!(args.contains("--decoding-method=modified_beam_search") && args.contains("--hotwords-score=1.5"), "{args}");
+        assert_eq!(std::fs::read_to_string(d.path().join("hotwords-kopie.txt")).unwrap(), "▁Lum ora ▁lamp\n");
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn verkeerd_verstane_naam_wordt_eind_tot_eind_verbeterd() {
+        // Parakeet (nagebootst) hoort "loe mora lampen"; met "Lumora lamp" in de lijst wordt het "Lumora lampen",
+        // en de oorspronkelijke tekst staat erbij voor de stemdiagnose.
+        let (_d, p) = fake_sherpa("spraak", true, Some("Hoeveel loe mora lampen hebben we?"));
+        let s = crate::store::Settings::default();
+        let tr = crate::spraak::transcribe_auto(&p, &s, &loud_recording(), "nl").unwrap();
+        assert_eq!((tr.text.as_str(), tr.corrected_from.as_str()), ("Hoeveel loe mora lampen hebben we?", ""), "zonder lijst niets veranderd");
+        crate::spraakwoorden::add(&p, "Lumora lamp").unwrap();
+        let tr = crate::spraak::transcribe_auto(&p, &s, &loud_recording(), "nl").unwrap();
+        assert_eq!(tr.text, "Hoeveel Lumora lampen hebben we?");
+        assert_eq!(tr.corrected_from, "Hoeveel loe mora lampen hebben we?");
     }
 
     #[test]

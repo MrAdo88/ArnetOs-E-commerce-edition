@@ -2167,6 +2167,10 @@ export function createMockBackend(
     });
   }
 
+  let voiceWords: string[] = [];
+  let voiceWordsHint = true;
+  let voiceWordsRelaties = true;
+  let parakeetWords = false;
   let vadInstalled = false;
   let weergave: Weergave = { ...DEFAULT_WEERGAVE };
   const api: Backend = {
@@ -6263,6 +6267,12 @@ export function createMockBackend(
       };
     },
     async voiceInstallStt(model) {
+      if (model === "parakeet-woorden") {
+        if (!installedModels.has("parakeet")) throw "Download eerst Parakeet TDT v3";
+        parakeetWords = true;
+        append("Tokenbestand Parakeet geïnstalleerd", "controlesom klopt (CC-BY-4.0)");
+        return;
+      }
       if (model === "vad") {
         // Zelfde regel als spraak_sherpa::install_vad: na een klik, met controlesom.
         vadInstalled = true;
@@ -6274,6 +6284,7 @@ export function createMockBackend(
       if (model === "parakeet") {
         // Spraakdetectie gaat mee met Parakeet (B366).
         vadInstalled = true;
+        parakeetWords = true; // tokenbestand voor eigen woorden gaat mee (B371)
         append("Spraakmodel Parakeet TDT v3 geïnstalleerd", "controlesom klopt (CC-BY-4.0)");
       } else {
         append("Taalmodel ondertitels geïnstalleerd", `${model} (controlesom klopt)`, "Video-editing");
@@ -6366,13 +6377,70 @@ export function createMockBackend(
     async elevenlabsUsage() {
       return { month: new Date().toISOString().slice(0, 7), chars: elevenChars };
     },
+    async voiceWords() {
+      // Zelfde regels als spraakwoorden::collect: bedrijfsnaam, eigen lijst, 20 best verkopende producten, 15 relaties,
+      // 5 leveranciers (als die keuze aan staat), overige producten; zonder stuurtekens, hooguit 5 woorden/40 tekens; max. 50.
+      const tidy = (t: string) => t.replace(/\p{Cc}/gu, " ").split(/\s+/).filter(Boolean).join(" ");
+      const short = (t: string) => {
+        const name = tidy(t).split(/ - | – | — | \| |\(|\/|,/)[0].split(/\s+/).filter(Boolean).slice(0, 5).join(" ");
+        return [...name].filter((c) => /\p{L}/u.test(c)).length >= 2 && [...name].length <= 40 ? name : null;
+      };
+      const sold = (id: string) => (demoSold30 as Record<string, number>)[id] ?? 0;
+      const products = (shopSynced ? shopProducts.filter((p) => p.status.toLowerCase() !== "archived").sort((a, b) => sold(b.id) - sold(a.id) || a.title.localeCompare(b.title)) : [])
+        .map((p) => short(p.title))
+        .filter((t): t is string => !!t);
+      const rels = voiceWordsRelaties ? relations.filter((r) => !r.archived).sort((a, b) => b.id - a.id).map((r) => short(r.name)).filter((t): t is string => !!t) : [];
+      const sups = voiceWordsRelaties ? [...new Set([...suppliers.values()].map((x) => x.supplier))].map((x) => short(x)).filter((t): t is string => !!t) : [];
+      const own = voiceWords.map(tidy).filter(Boolean);
+      const seen = new Set<string>();
+      const used = [tidy(settings.company_name), ...own, ...products.slice(0, 20), ...rels.slice(0, 15), ...sups.slice(0, 5), ...products.slice(20)]
+        .filter((w) => w && !seen.has(w.toLowerCase()) && seen.add(w.toLowerCase()))
+        .slice(0, 50);
+      // Zoals hint_for/whisper_hint: alleen met eigen woorden of producten, max. 280 tekens, belangrijkste achteraan.
+      const chosen: string[] = [];
+      let len = [..."Woorden: ."].length;
+      for (const w of used) {
+        if (len + [...w].length + 2 > 280) break;
+        len += [...w].length + 2;
+        chosen.push(w);
+      }
+      chosen.reverse();
+      const hint = voiceWordsHint && (own.length > 0 || products.length > 0) && chosen.length ? `Woorden: ${chosen.join(", ")}.` : "";
+      const parakeet = installedModels.has("parakeet");
+      return { own: [...voiceWords], used, hint, whisper_hint: voiceWordsHint, relaties: voiceWordsRelaties, parakeet_installed: parakeet, parakeet_ready: parakeet && parakeetWords, tokenizer_size: 1_159_960 };
+    },
+    async voiceWordsOptions(whisperHint, relaties) {
+      if (voiceWordsHint !== whisperHint || voiceWordsRelaties !== relaties) {
+        voiceWordsHint = whisperHint;
+        voiceWordsRelaties = relaties;
+        append("Keuzes spraakwoordenlijst gewijzigd", `hint voor Whisper ${whisperHint ? "aan" : "uit"}, namen uit Relaties ${relaties ? "aan" : "uit"}`);
+      }
+      return api.voiceWords();
+    },
+    async voiceWordsAdd(word) {
+      const w = word.split(/\s+/).filter(Boolean).join(" ");
+      if ([...w].length < 2 || [...w].length > 60) throw "Een woord moet 2 tot 60 tekens lang zijn";
+      if (!/\p{L}/u.test(w) || /\p{Cc}/u.test(word.replace(/\s/g, " "))) throw "Gebruik gewone letters, cijfers en leestekens";
+      if (!voiceWords.some((x) => x.toLowerCase() === w.toLowerCase())) {
+        if (voiceWords.length >= 200) throw "De woordenlijst is vol (maximaal 200 woorden)";
+        voiceWords.push(w);
+        append("Woord toegevoegd aan de spraakwoordenlijst", w);
+      }
+      return api.voiceWords();
+    },
+    async voiceWordsRemove(word) {
+      const before = voiceWords.length;
+      voiceWords = voiceWords.filter((x) => x.toLowerCase() !== word.trim().toLowerCase());
+      if (voiceWords.length !== before) append("Woord verwijderd uit de spraakwoordenlijst", word.trim());
+      return api.voiceWords();
+    },
     async voiceTranscribeTimed(audio, lang) {
       const text = await api.voiceTranscribe(audio, lang);
       // Zelfde taalkeuze als de kern (B239/B362): "auto" wordt de eigen of gesprekstaal; Arabisch → Whisper.
       const sttTaal = lang === "auto" || !lang ? sttLang(weergave) : lang;
       const useParakeet = settings.voice_stt_model === "parakeet" || (!settings.voice_stt_model && installedModels.has("parakeet") && sttTaal !== "ar");
       // Demo: geen echte meting; eerlijk 0 ms en motor "demo" (of sherpa-parakeet).
-      return { text, model: useParakeet ? "parakeet" : settings.voice_stt_model || [...installedModels][0] || "base", engine: useParakeet ? "sherpa-parakeet" : "demo", ms: 0, fallback: "", vad: vadInstalled ? "silero" : "" };
+      return { text, model: useParakeet ? "parakeet" : settings.voice_stt_model || [...installedModels][0] || "base", engine: useParakeet ? "sherpa-parakeet" : "demo", ms: 0, fallback: "", vad: vadInstalled ? "silero" : "", corrected_from: "" };
     },
     async voiceSpeak(text, voice, speed) {
       const hasSupertonic = [...installedVoices].some((id) => id.startsWith("supertonic-"));

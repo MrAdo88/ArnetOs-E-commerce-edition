@@ -27,8 +27,10 @@ const MB = (b: number) => `${Math.round(b / 1_000_000)} MB`;
 /** Motornamen voor de stemdiagnose (B177). */
 const ENGINE: Record<string, string> = { "whisper-server": "blijvend geladen", "whisper-server-gpu": "blijvend geladen, videokaart", "whisper-cli": "per vraag gestart", "sherpa-parakeet": "Parakeet TDT v3 (Sherpa-ONNX)", demo: "demo" };
 /** Regel voor de stemdiagnose: model, motor en een eventuele terugval (B362). */
-const sttNote = (t: { model: string; engine: string; fallback?: string; vad?: string }) =>
-  `${t.model} · ${ENGINE[t.engine] ?? t.engine}${t.vad === "silero" ? " · spraakdetectie" : t.vad ? ` · spraakdetectie ${t.vad}` : ""}${t.fallback ? ` · terugval: ${t.fallback}` : ""}`;
+const sttNote = (t: { model: string; engine: string; fallback?: string; vad?: string; text?: string; corrected_from?: string }) =>
+  `${t.model} · ${ENGINE[t.engine] ?? t.engine}${t.vad === "silero" ? " · spraakdetectie" : t.vad ? ` · spraakdetectie ${t.vad}` : ""}${t.fallback ? ` · terugval: ${t.fallback}` : ""}${
+    t.corrected_from && t.text ? ` · verbeterd: "${t.corrected_from}" → "${t.text}"` : ""
+  }`;
 /** Langste opname in seconden: 115 s, net onder de grens van 2 minuten in de kern (MAX_RECORDING_BYTES). */
 const MAX_SECONDS = 115;
 /** Langste tijd (ms) voor het maken van de stem van één zin; daarna gaat ARIA door zonder die zin. */

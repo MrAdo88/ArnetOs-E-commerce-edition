@@ -2723,6 +2723,33 @@ describe("Command Center", () => {
     await waitFor(async () => expect((await backend.weergaveGet()).voice_id).toBe("supertonic-m1"));
   });
 
+  it("Voice Studio: eigen woorden toevoegen en verwijderen; ze gaan mee met de bedrijfsnaam (B371)", async () => {
+    const backend = createMockBackend();
+    const st = await backend.getSettings();
+    await backend.patchSettings({ revision: st.revision ?? "", company_name: "Kasteel Wonen" });
+    render(<App backend={backend} />);
+    await screen.findByText("Systeemstatus");
+    nav("Voice Studio");
+    const box = within(await screen.findByRole("group", { name: "Eigen woorden" }));
+    fireEvent.change(box.getByLabelText("Nieuw woord"), { target: { value: "  Lumora   lamp " } });
+    fireEvent.click(box.getByRole("button", { name: /Toevoegen/ }));
+    expect(await box.findByRole("button", { name: "Lumora lamp verwijderen" })).toBeTruthy();
+    expect(box.getByLabelText("Woorden bij de volgende vraag").textContent).toContain("Kasteel Wonen, Lumora lamp");
+    // Belangrijkste achteraan in de Whisper-hint.
+    expect((await backend.voiceWords()).hint).toBe("Woorden: Lumora lamp, Kasteel Wonen.");
+    // Keuze uit: geen hint meer (de woorden zelf blijven).
+    fireEvent.click(box.getByLabelText(/Woordenlijst meegeven aan Whisper/));
+    await waitFor(async () => expect((await backend.voiceWords()).whisper_hint).toBe(false));
+    expect((await backend.voiceWords()).hint).toBe("");
+    // Ongeldig woord: eerlijke melding, niets opgeslagen.
+    fireEvent.change(box.getByLabelText("Nieuw woord"), { target: { value: "1" } });
+    fireEvent.click(box.getByRole("button", { name: /Toevoegen/ }));
+    expect((await box.findByRole("alert")).textContent).toMatch(/2 tot 60 tekens/);
+    fireEvent.click(box.getByRole("button", { name: "Lumora lamp verwijderen" }));
+    await waitFor(() => expect(box.queryByRole("button", { name: "Lumora lamp verwijderen" })).toBeNull());
+    expect((await backend.voiceWords()).own).toEqual([]);
+  });
+
   it("Voice Studio: spraakdetectie (Silero VAD) na een klik downloaden; daarna meldt de herkenning dat ze gebruikt is (B366)", async () => {
     const backend = createMockBackend();
     render(<App backend={backend} />);
