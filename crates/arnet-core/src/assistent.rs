@@ -1640,8 +1640,9 @@ fn brein_feit(
                 })
                 .collect();
             format!(" Verder: {}. Aan te zetten bij Automatiseringen → Vanzelf na een gebeurtenis; de specialist schrijft dan een \
-concepttekst (bijv. een bedankmail) die de gebruiker bij Taken leest en zelf verstuurt. ARNET verstuurt niets. Alleen wat \
-na het aanzetten gebeurt telt.", delen.join("; "))
+mailtekst (bijv. een bedankmail) die de gebruiker bij Taken leest. Met de knop \"Als mail klaarzetten\" komt die als mail \
+via Gmail of Outlook bij Goedkeuringen; pas na goedkeuring gaat hij weg, ARNET verstuurt niets vanzelf. Alleen wat na het \
+aanzetten gebeurt telt.", delen.join("; "))
         }
         Err(_) => " Andere gebeurtenissen: stand onbekend (niet te lezen).".to_string(),
     };
