@@ -372,7 +372,7 @@ export function Purchases() {
           </div>
         </div>
         <div className="card">
-          <div className="card-label">Ouderdom (dagen sinds factuurdatum)</div>
+          <div className="card-label">Hoe lang staan ze open (dagen sinds factuurdatum)</div>
           {s && (
             <table className="log-table compact">
               <tbody>

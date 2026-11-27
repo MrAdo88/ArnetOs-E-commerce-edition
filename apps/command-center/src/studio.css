@@ -670,3 +670,10 @@ html[data-studio][data-kleur="licht"] .sidebar .nav-count.warn { color: #ffffff;
 html[data-studio][data-kleur="licht"] .dialog { background: #ffffff; color: var(--text); border-color: var(--border); }
 html[data-studio][data-kleur="licht"] .btn.stop,
 html[data-studio][data-kleur="licht"] .topbar .btn.stop { color: #b91c1c; background: #fef2f2; border-color: #f87171; }
+
+/* Uitleg-knop "?" bij een vakterm (B343). */
+.uitleg { display: inline; }
+.uitleg-btn { display: inline-grid; place-items: center; width: 22px; height: 22px; margin-left: 6px; border-radius: 50%; border: 1px solid var(--border); background: var(--surface-2, transparent); color: var(--text); font: 600 13px/1 inherit; cursor: pointer; vertical-align: middle; }
+.uitleg-btn:focus-visible { outline: 2px solid var(--act); outline-offset: 2px; }
+.uitleg-tekst { display: block; margin: 6px 0 4px; padding: 8px 10px; border-radius: 8px; border: 1px solid var(--border); background: var(--surface-2, rgba(255, 255, 255, 0.04)); color: var(--text); font-size: 14px; font-weight: 400; line-height: 1.45; white-space: normal; text-transform: none; letter-spacing: 0; }
+.field > .field-head { display: block; }

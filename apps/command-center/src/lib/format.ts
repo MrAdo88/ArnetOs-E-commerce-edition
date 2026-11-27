@@ -67,3 +67,16 @@ export function readBase64(file: File): Promise<string> {
 export function pdfMessage(saved: { path: string; opened: boolean }): string {
   return saved.opened ? `PDF bewaard en geopend: ${saved.path}` : `PDF bewaard in ${saved.path} (niet automatisch geopend)`;
 }
+
+/** Kwartaal in gewone woorden (B343): "2026-Q4" → "okt–dec 2026". Onbekende vorm blijft zoals hij is. */
+export function quarterLabel(q: string): string {
+  const m = /^(\d{4})-Q([1-4])$/.exec(q.trim());
+  if (!m) return q;
+  const names = ["jan–mrt", "apr–jun", "jul–sep", "okt–dec"];
+  return `${names[Number(m[2]) - 1]} ${m[1]}`;
+}
+
+/** Ontbrekende instellingen uit de kern in gewone woorden (B343); de kern zelf houdt zijn vaste namen. */
+export function plainMissing(item: string): string {
+  return item === "e-mailserver (SMTP)" ? "de gegevens van je e-mailprovider (om e-mail te versturen)" : item;
+}
