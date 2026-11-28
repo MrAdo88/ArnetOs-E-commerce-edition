@@ -249,6 +249,7 @@ export function VoicePanel({
     rec.current?.cancel();
     rec.current = null;
     live.current = null;
+    stopKroko();
     setLiveText("");
     play.current?.stop();
     play.current = null;
@@ -256,6 +257,59 @@ export function VoicePanel({
     setLevels(SILENT);
     setState(ready ? "stil" : "niet_ingesteld");
   };
+
+  // ---- Meeschrijven met Kroko NL (B375): tussentekst tijdens het praten, alleen voor op het scherm. ----
+  const krokoLive = useRef<{ sent: number; busy: boolean; iv: ReturnType<typeof setInterval> } | null>(null);
+  /** Wat er met meeschrijven gebeurde, voor de stemdiagnose ("meeschrijven: Kroko NL" of "… mislukt: …"). */
+  const krokoNote = useRef("");
+  const stopKroko = () => {
+    const k = krokoLive.current;
+    krokoLive.current = null;
+    if (k) {
+      clearInterval(k.iv);
+      void backend.voiceLiveEnd().catch(() => undefined);
+    }
+  };
+  const startKroko = (r: Recording) => {
+    krokoNote.current = "";
+    if (!weergave.voice_live_kroko || !status?.kroko?.installed || !status.kroko_program) return;
+    const gen = sttGen.current;
+    const k = { sent: 0, busy: true, iv: setInterval(() => tick(), 400) };
+    const fail = (e: unknown) => {
+      if (krokoLive.current === k) {
+        clearInterval(k.iv);
+        krokoLive.current = null;
+      }
+      // Eerlijk in de diagnose; het gesprek gaat gewoon door, zonder tussentekst.
+      krokoNote.current = `meeschrijven mislukt: ${errorText(e)}`;
+    };
+    const tick = () => {
+      if (k.busy || krokoLive.current !== k) return;
+      const now = r.seconds();
+      if (now - k.sent < 0.2) return;
+      const wav = r.slice(k.sent, now);
+      k.sent = now;
+      k.busy = true;
+      backend
+        .voiceLivePush(toBase64(wav))
+        .then((t) => {
+          if (krokoLive.current === k && gen === sttGen.current && t) setLiveText(t);
+        })
+        .catch(fail)
+        .finally(() => {
+          k.busy = false;
+        });
+    };
+    krokoLive.current = k;
+    backend
+      .voiceLiveBegin()
+      .then(() => {
+        k.busy = false;
+        krokoNote.current = "meeschrijven: Kroko NL";
+      })
+      .catch(fail);
+  };
+  const krokoSuffix = () => (krokoNote.current ? ` · ${krokoNote.current}` : "");
 
   /** Meeschrijven starten voor deze opname (niet in de stand "nauwkeurig": dan één keer het geheel). */
   const startLive = (r: Recording) => {
@@ -276,7 +330,8 @@ export function VoicePanel({
         }),
       (from, to) => r.slice(from, to),
       (sofar) => {
-        if (gen === sttGen.current && live.current === slot) setLiveText(sofar);
+        // Met Kroko (B375) komt de tussentekst daarvandaan; deze stukken versnellen dan alleen de eindtekst.
+        if (gen === sttGen.current && live.current === slot && !krokoLive.current) setLiveText(sofar);
       },
     );
     live.current = slot;
@@ -301,6 +356,7 @@ export function VoicePanel({
     rec.current?.cancel();
     rec.current = null;
     live.current = null;
+    stopKroko();
     if (timer.current) clearTimeout(timer.current);
     setLiveText("");
     setLevels(SILENT);
@@ -349,6 +405,7 @@ export function VoicePanel({
         else if (!heard && now - opened > GESPREK_IDLE_MS) quietStop();
       });
       startLive(rec.current);
+      startKroko(rec.current);
       setState("luistert");
       timer.current = setTimeout(() => void finish(), MAX_SECONDS * 1000);
     } catch (e) {
@@ -369,6 +426,7 @@ export function VoicePanel({
     if (!r) return;
     const lv = live.current;
     live.current = null;
+    stopKroko();
     const whole = r.stop();
     // Gesprek: alleen het gesproken stuk (zie `spoke`); anders de hele opname.
     const part = spoke.current;
@@ -399,13 +457,13 @@ export function VoicePanel({
         const n = lv.tr.parts() + 1;
         text = await lv.tr.finish();
         if (gen !== sttGen.current) return;
-        if (text && lv.info) metrics.note({ stt: `${sttNote(lv.info)} · meeschrijvend (${n} stukken)`, sttMs: Math.round(performance.now() - t0) });
+        if (text && lv.info) metrics.note({ stt: `${sttNote(lv.info)} · meeschrijvend (${n} stukken)${krokoSuffix()}`, sttMs: Math.round(performance.now() - t0) });
       }
       if (!text) {
         const t = await backend.voiceTranscribeTimed(toBase64(wav), weergave.voice_lang);
         if (gen !== sttGen.current) return; // intussen opnieuw ingedrukt of gestopt: verouderd
         setLastStt(t);
-        metrics.note({ stt: sttNote(t), sttMs: t.ms });
+        metrics.note({ stt: `${sttNote(t)}${krokoSuffix()}`, sttMs: t.ms });
         text = t.text;
       }
       setLiveText("");
@@ -869,6 +927,8 @@ export function VoicePanel({
     void listenNext();
   };
   useEffect(() => () => stopWake(), [stopWake]);
+  // Meeschrijven (B375) niet laten doorlopen als het paneel verdwijnt.
+  useEffect(() => () => stopKroko(), []);
 
   const provider = AI_PROVIDERS.find((p) => p.id === settings?.ai_provider)?.label ?? settings?.ai_provider ?? "onbekend";
   const chosenVoice = status?.voices.find((v) => v.id === profile.voice_id && v.installed) ?? status?.voices.find((v) => v.installed);

@@ -2813,6 +2813,9 @@ pub fn run() {
             spraak::voice_words_add,
             spraak::voice_words_remove,
             spraak::voice_words_options,
+            spraak::voice_live_begin,
+            spraak::voice_live_push,
+            spraak::voice_live_end,
             spraak::voice_install_engine,
             spraak::voice_install_voice,
             spraak::voice_install_custom,
@@ -3250,6 +3253,7 @@ pub fn run() {
             if let tauri::RunEvent::Exit = event {
                 arnet_core::spraak_server::stop();
                 arnet_core::spraak_parakeet::HELPER.stop();
+                arnet_core::spraak_kroko::KROKO.stop();
                 arnet_core::spraak::piper_worker::stop();
             }
         });

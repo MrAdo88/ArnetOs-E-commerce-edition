@@ -3421,6 +3421,8 @@ export interface Weergave {
   voice_mic_ok: boolean;
   /** Onderbreken met je stem (B183): microfoon luistert ook terwijl ARIA spreekt. Standaard uit. */
   voice_barge_in?: boolean;
+  /** Meeschrijven met Kroko NL (B375): tussentekst tijdens het praten. Standaard uit. */
+  voice_live_kroko?: boolean;
   /** Eigen stem en tempo per agent (sleutel = agent-id of "aria"). */
   voice_profiles: Record<string, VoiceProfile>;
   /** Voice Library (B178). */
@@ -3635,6 +3637,10 @@ export interface SpeechStatus {
   tts_ready: boolean;
   /** Spraakdetectie Silero VAD (B366); null waar Sherpa-ONNX niet bestaat. */
   vad?: ModelStatus<"vad"> | null;
+  /** Meeschrijven met Kroko-ASR NL (B375, optioneel); null waar Sherpa-ONNX niet bestaat. */
+  kroko?: ModelStatus<"kroko"> | null;
+  /** Het meeschrijfprogramma arnet-kroko zit in deze versie van de app. */
+  kroko_program?: boolean;
 }
 
 

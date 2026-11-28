@@ -366,6 +366,18 @@ Na akkoord van de founder alleen in de testomgeving gedownload, gemeten en weer 
 Niet gemeten: echte microfoon en echte stemmen, het gedrag in de app (niets ingebouwd), Windows/macOS, eigen woorden
 bij Kroko, de 128 ms-variant van het model.
 
+## Fase 4b ingebouwd (28-11-2026): meeschrijven met Kroko NL (B375)
+
+Volgens het advies hierboven: optioneel (standaard uit), download na een klik, tussentekst van Kroko via het nieuwe
+hulpprogramma `arnet-kroko` (stdin/stdout, geen netwerk), eindtekst van Parakeet/Whisper.
+
+**Echte run** (hier gebouwd, C-bibliotheek uit pip sherpa-onnx 2.0.3, het officiële Kroko-bestand opnieuw gedownload
+en gecontroleerd, één computerstem-zin van 2,8 s in stukken van 0,4 s zoals de app ze stuurt): starten + laden 4,8 s
+(eenmalig, bij het begin van de eerste opname), daarna per stuk 0,2–70 ms. De tussentekst kwam in sprongen:
+"Hoeveel klanten hebben" na 1,6 s spraak, de rest ("deze maand iets gekocht") pas bij het loslaten. Kroko rekent in
+blokken en heeft wat vooruitkijken nodig; bij korte zinnen loopt de tussentekst dus ±1 s achter. De kern is daarnaast
+getest tegen een nagebootst programma (opname, tussentekst, einde, fout, opruimen).
+
 ## Opnieuw meten
 
 ```sh

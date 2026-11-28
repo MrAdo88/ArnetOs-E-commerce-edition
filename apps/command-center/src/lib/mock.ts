@@ -2171,6 +2171,8 @@ export function createMockBackend(
   let voiceWordsHint = true;
   let voiceWordsRelaties = true;
   let parakeetWords = false;
+  let krokoInstalled = false;
+  let liveChunks = 0;
   let vadInstalled = false;
   let weergave: Weergave = { ...DEFAULT_WEERGAVE };
   const api: Backend = {
@@ -6264,6 +6266,8 @@ export function createMockBackend(
         voices,
         tts_ready: (piperInstalled && hasPiperVoice) || hasSupertonic,
         vad: { id: "vad" as const, label: "Spraakdetectie Silero VAD (1 MB, lokaal)", size: 643_854 + (installedModels.has("parakeet") ? 0 : 29_936_514), installed: vadInstalled, downloading: null },
+        kroko: { id: "kroko" as const, label: "Meeschrijven: Kroko-ASR NL (156 MB, Banafo, CC-BY-SA, lokaal)", size: 155_839_361 + (installedModels.has("parakeet") ? 0 : 29_936_514), installed: krokoInstalled, downloading: null },
+        kroko_program: true,
       };
     },
     async voiceInstallStt(model) {
@@ -6271,6 +6275,12 @@ export function createMockBackend(
         if (!installedModels.has("parakeet")) throw "Download eerst Parakeet TDT v3";
         parakeetWords = true;
         append("Tokenbestand Parakeet geïnstalleerd", "controlesom klopt (CC-BY-4.0)");
+        return;
+      }
+      if (model === "kroko") {
+        // Zelfde regel als spraak_kroko::install_kroko: na een klik, met controlesom, naamsvermelding CC-BY-SA.
+        krokoInstalled = true;
+        append("Meeschrijfmodel Kroko-ASR NL geïnstalleerd", "controlesom klopt (CC-BY-SA, Banafo)");
         return;
       }
       if (model === "vad") {
@@ -6433,6 +6443,20 @@ export function createMockBackend(
       voiceWords = voiceWords.filter((x) => x.toLowerCase() !== word.trim().toLowerCase());
       if (voiceWords.length !== before) append("Woord verwijderd uit de spraakwoordenlijst", word.trim());
       return api.voiceWords();
+    },
+    async voiceLiveBegin() {
+      if (!krokoInstalled) throw "Kroko NL is niet gedownload";
+      liveChunks = 0;
+    },
+    async voiceLivePush(audio) {
+      if (!krokoInstalled) throw "Kroko NL is niet gedownload";
+      if (!atob(audio).startsWith("RIFF")) throw "De opname is geen geldig geluidsbestand";
+      // Demo: er draait geen echt model; de tussentekst groeit per stuk mee (alleen voor op het scherm).
+      liveChunks++;
+      return ["hoe", "hoe ging", "hoe ging de", "hoe ging de verkoop", "hoe ging de verkoop deze week"][Math.min(liveChunks, 5) - 1];
+    },
+    async voiceLiveEnd() {
+      return liveChunks ? "hoe ging de verkoop deze week" : "";
     },
     async voiceTranscribeTimed(audio, lang) {
       const text = await api.voiceTranscribe(audio, lang);

@@ -22,23 +22,23 @@ case "$(uname -s)" in
   Linux)
     cmake -S "$SRC" -B "$WORK" -DCMAKE_BUILD_TYPE=Release > /dev/null
     cmake --build "$WORK" -j 2 > /dev/null
-    cp "$WORK/arnet-parakeet" "$OUT/"
-    strip "$OUT/arnet-parakeet" || true
+    cp "$WORK/arnet-parakeet" "$WORK/arnet-kroko" "$OUT/"
+    strip "$OUT/arnet-parakeet" "$OUT/arnet-kroko" || true
     ;;
   Darwin)
     # Eén programma voor Apple-chip en Intel, zoals de app (B66).
     cmake -S "$SRC" -B "$WORK" -DCMAKE_BUILD_TYPE=Release -DCMAKE_OSX_ARCHITECTURES="arm64;x86_64" -DCMAKE_OSX_DEPLOYMENT_TARGET=11.0 > /dev/null
     cmake --build "$WORK" -j 2 > /dev/null
-    cp "$WORK/arnet-parakeet" "$OUT/"
+    cp "$WORK/arnet-parakeet" "$WORK/arnet-kroko" "$OUT/"
     lipo -info "$OUT/arnet-parakeet"
     ;;
   MINGW*|MSYS*|CYGWIN*)
     cmake -S "$SRC" -B "$WORK" -A x64 -DCMAKE_POLICY_DEFAULT_CMP0091=NEW > /dev/null
     cmake --build "$WORK" --config Release > /dev/null
-    cp "$WORK/Release/arnet-parakeet.exe" "$OUT/"
+    cp "$WORK/Release/arnet-parakeet.exe" "$WORK/Release/arnet-kroko.exe" "$OUT/"
     ;;
   *)
     echo "Onbekend systeem: $(uname -s)" >&2; exit 1 ;;
 esac
 cp "$SRC/LICENSE-sherpa-onnx-c-api.txt" "$OUT/"
-ls -l "$OUT"/arnet-parakeet*
+ls -l "$OUT"/arnet-parakeet* "$OUT"/arnet-kroko*

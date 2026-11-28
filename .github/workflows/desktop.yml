@@ -122,6 +122,11 @@ jobs:
           else
             echo "arnet-parakeet (${{ matrix.name }}): NIET meegeleverd, Parakeet laadt per vraag (zoals voorheen)" >> "$GITHUB_STEP_SUMMARY"
           fi
+          if ls apps/command-center/src-tauri/whisper-bundle/arnet-kroko* > /dev/null 2>&1; then
+            echo "arnet-kroko (${{ matrix.name }}): meegeleverd, meeschrijven met Kroko NL kan (B375)" >> "$GITHUB_STEP_SUMMARY"
+          else
+            echo "arnet-kroko (${{ matrix.name }}): NIET meegeleverd, geen meeschrijven met Kroko" >> "$GITHUB_STEP_SUMMARY"
+          fi
 
       - name: App bouwen (${{ matrix.bundles }})
         working-directory: apps/command-center

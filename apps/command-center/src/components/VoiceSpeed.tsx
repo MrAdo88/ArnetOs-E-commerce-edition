@@ -160,6 +160,39 @@ export function VoiceSpeed({ status, onChanged }: { status: SpeechStatus; onChan
           {busy === "parakeet" && <VoiceDownloadBar />}
         </p>
       )}
+      {status.kroko && (
+        <div className="small-text" role="group" aria-label="Meeschrijven">
+          <b>Meeschrijven</b> (Kroko-ASR NL): terwijl je praat zie je al wat ARIA verstaat. De eindtekst blijft van Parakeet of Whisper, met je eigen woorden.
+          {status.kroko.installed ? (
+            <label className="toggle">
+              <input
+                type="checkbox"
+                checked={!!weergave.voice_live_kroko}
+                disabled={!status.kroko_program}
+                onChange={(e) => setWeergave({ voice_live_kroko: e.target.checked })}
+              />{" "}
+              <span>Meeschrijven aan</span>
+            </label>
+          ) : (
+            <button
+              className="btn ghost small"
+              disabled={!!busy}
+              onClick={() => {
+                setBusy("kroko");
+                void trackDownload("stt-kroko", "Meeschrijven: Kroko-ASR NL", "voice", () => backend.voiceInstallStt("kroko"))
+                  .then(onChanged)
+                  .catch((e) => setError(errorText(e)))
+                  .finally(() => setBusy(null));
+              }}
+            >
+              <Download size={14} aria-hidden />{" "}
+              {busy === "kroko" ? "Bezig…" : `Kroko NL downloaden (${Math.round(status.kroko.size / 1_000_000)} MB${status.kroko.size > 160_000_000 ? ", met Sherpa-ONNX" : ""})`}
+            </button>
+          )}
+          {!status.kroko_program && <small> Het meeschrijfprogramma zit nog niet in deze versie van ARNET.</small>}
+          <small> Model: Kroko-ASR NL Community © Banafo, licentie CC-BY-SA 4.0 (huggingface.co/Banafo/Kroko-ASR). Alles blijft op deze computer.</small>
+        </div>
+      )}
       {status.vad && !status.vad.installed && (
         <p className="small-text">
           Tip: <b>spraakdetectie</b> (Silero VAD) luistert eerst of je echt iets zegt. Zonder spraak (stilte, tikken, ruis) wordt

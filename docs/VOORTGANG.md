@@ -23,6 +23,16 @@ Legenda: ✅ klaar · 🔄 bezig · ⏳ nog niet gestart · ⛔ geblokkeerd
 
 
 
+
+## Spraakplan fase 4b: meeschrijven met Kroko NL (B375) (28-11)
+
+⏳ Op de werktak `claude/spraak-fase-4b-inbouw`. Nieuwe keuze in Voice Studio → Snelheid van gesprekken → Meeschrijven:
+na een klik downloadt ARNET Kroko-ASR NL (156 MB, Banafo, CC-BY-SA) en daarna zie je tijdens het praten al wat ARIA
+verstaat ("Voorlopig: …"). De tekst die ARIA echt gebruikt, komt nog steeds van Parakeet of Whisper, met je eigen woorden.
+Standaard uit. Getest: kerntests met een nagebootst meeschrijfprogramma, Vitest, een echte run op Linux (de tekst loopt ±1 s
+achter op wat je zegt). Niet getest: Windows/macOS, de geïnstalleerde app, een echte microfoon. **Zelf testen** (na de volgende release): Voice Studio → Meeschrijven →
+"Kroko NL downloaden", dan "Meeschrijven aan", houd de praatknop in en praat: onder de knop verschijnt de tekst al
+terwijl je praat; bij Stemprestaties staat "meeschrijven: Kroko NL".
 ## Spraakplan fase 4b: Kroko NL gemeten (B374) (27-11)
 
 ⏳ Op de werktak `claude/spraak-fase-4b` (alleen meetscript en documentatie). Het Nederlandse meeschrijfmodel Kroko-ASR NL
