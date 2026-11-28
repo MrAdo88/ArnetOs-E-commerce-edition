@@ -15,7 +15,7 @@ import glob, hashlib, json, os, subprocess, sys, time
 BASIS = "Qwen/Qwen2.5-7B-Instruct"
 REVISIE = os.environ.get("MULE_REVISIE", "main")
 RONDES = int(os.environ.get("MULE_RONDES", "2"))
-MAX_TOKENS = int(os.environ.get("MULE_MAX_TOKENS", "4096"))
+MAX_TOKENS = int(os.environ.get("MULE_MAX_TOKENS", "6144"))
 STARTGETAL = 20261127
 UIT = "/kaggle/working"
 
@@ -57,6 +57,8 @@ def main():
     def lees(naam):
         return [json.loads(l) for l in open(vind(naam), encoding="utf-8") if l.strip()]
 
+    te_lang = []
+
     def maak(rijen):
         uit = []
         for r in rijen:
@@ -64,14 +66,20 @@ def main():
             vraagdeel = tok.apply_chat_template(m[:2], tokenize=False, add_generation_prompt=True)
             geheel = vraagdeel + m[2]["content"] + "<|im_end|>\n"
             ids_vraag = tok(vraagdeel, add_special_tokens=False)["input_ids"]
-            ids = tok(geheel, add_special_tokens=False)["input_ids"][:MAX_TOKENS]
-            labels = [-100] * min(len(ids_vraag), len(ids)) + ids[len(ids_vraag):]
-            uit.append({"input_ids": ids, "attention_mask": [1] * len(ids), "labels": labels[: len(ids)]})
+            ids = tok(geheel, add_special_tokens=False)["input_ids"]
+            if len(ids) > MAX_TOKENS:
+                # Niet afkappen: dan valt juist het antwoord weg. Te lang = niet meetrainen (staat in het verslag).
+                te_lang.append(r["id"])
+                continue
+            labels = [-100] * len(ids_vraag) + ids[len(ids_vraag):]
+            uit.append({"input_ids": ids, "attention_mask": [1] * len(ids), "labels": labels})
         return Dataset.from_list(uit)
 
     train, val = lees("train.jsonl"), lees("validatie.jsonl")
     ds_train, ds_val = maak(train), maak(val)
-    print(f"train {len(train)}, validatie {len(val)}, langste {max(len(x) for x in ds_train['input_ids'])} tokens", flush=True)
+    print(f"train {len(ds_train)} van {len(train)}, validatie {len(ds_val)} van {len(val)}, te lang (weggelaten): {te_lang}, "
+          f"langste {max(len(x) for x in ds_train['input_ids'])} tokens", flush=True)
+    print("GPU:", torch.cuda.get_device_name(0) if torch.cuda.is_available() else "geen", flush=True)
 
     bf16 = torch.cuda.is_available() and torch.cuda.is_bf16_supported()
     model = AutoModelForCausalLM.from_pretrained(
@@ -92,7 +100,7 @@ def main():
                 for k in ("input_ids", "attention_mask", "labels")}
 
     args = TrainingArguments(output_dir=f"{UIT}/tmp", per_device_train_batch_size=1, gradient_accumulation_steps=8,
-                             num_train_epochs=RONDES, learning_rate=2e-4, lr_scheduler_type="cosine", warmup_ratio=0.05,
+                             num_train_epochs=RONDES, learning_rate=2e-4, lr_scheduler_type="cosine", warmup_steps=5,
                              logging_steps=5, eval_strategy="epoch", save_strategy="no", bf16=bf16, fp16=not bf16,
                              gradient_checkpointing=True, report_to=[], seed=STARTGETAL, remove_unused_columns=False)
     t0 = time.time()
@@ -122,7 +130,7 @@ def main():
         "methode": "QLoRA (4-bit nf4) op alle lineaire lagen, alleen antwoorden in het verlies", "rang": 16, "rondes": RONDES,
         "leertempo": 2e-4, "partij": 8, "max_tokens": MAX_TOKENS, "startgetal": STARTGETAL, "bf16": bf16,
         "gpu": torch.cuda.get_device_name(0) if torch.cuda.is_available() else None,
-        "train": len(train), "validatie": len(val), "minuten_training": minuten, "verlies": verlies,
+        "train": len(ds_train), "validatie": len(ds_val), "te_lang_weggelaten": te_lang, "minuten_training": minuten, "verlies": verlies,
         "invoer_sha256": {"train.jsonl": sha256(vind("train.jsonl")), "validatie.jsonl": sha256(vind("validatie.jsonl"))},
         "adapter_sha256": sha256(f"{UIT}/adapter/adapter_model.safetensors"),
         "gguf_q4_k_m_sha256": sha256(f"{UIT}/mule-v0.1-q4_k_m.gguf"),
