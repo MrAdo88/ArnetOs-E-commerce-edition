@@ -985,6 +985,10 @@ export interface Backend {
   voiceWordsAdd(word: string): Promise<VoiceWords>;
   voiceWordsRemove(word: string): Promise<VoiceWords>;
   voiceWordsOptions(whisperHint: boolean, relaties: boolean): Promise<VoiceWords>;
+  /** Meeschrijven met Kroko NL (B375): nieuwe opname, stuk opname (WAV, base64) → tussentekst, einde (stream vrijgeven zonder te rekenen; geeft "" terug). */
+  voiceLiveBegin(): Promise<void>;
+  voiceLivePush(audio: string): Promise<string>;
+  voiceLiveEnd(): Promise<string>;
   /** Tekst → WAV als base64. */
   voiceSpeak(text: string, voice: string, speed: number): Promise<string>;
   /** Voice-over als WAV bewaren in de ARNET-videomap; geeft het pad. */
@@ -1732,6 +1736,9 @@ export const tauriBackend: Backend = {
   voiceWordsAdd: (word) => invoke("voice_words_add", { word }),
   voiceWordsRemove: (word) => invoke("voice_words_remove", { word }),
   voiceWordsOptions: (whisperHint, relaties) => invoke("voice_words_options", { whisperHint, relaties }),
+  voiceLiveBegin: () => invoke("voice_live_begin"),
+  voiceLivePush: (audio) => invoke("voice_live_push", { audio }),
+  voiceLiveEnd: () => invoke("voice_live_end"),
   voiceSpeakStream: (text, lang, speed, onAudio, voice) => {
     const channel = new Channel<string>();
     channel.onmessage = onAudio;

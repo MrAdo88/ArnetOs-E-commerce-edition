@@ -302,6 +302,58 @@ describe("Parakeet blijvend geladen in de stemdiagnose (B373)", () => {
   }, 20000);
 });
 
+describe("Meeschrijven met Kroko NL (B375)", () => {
+  it("tijdens het praten staat de tussentekst van Kroko er; de eindtekst blijft van de gewone herkenning", async () => {
+    metrics.clearVoiceMetrics();
+    const t = await setup(async (b) => {
+      await b.voiceInstallStt("kroko");
+      await b.weergaveSave({ ...(await b.weergaveGet()), voice_live_kroko: true });
+    });
+    const pushed: number[] = [];
+    let ended = 0;
+    const end = t.backend.voiceLiveEnd.bind(t.backend);
+    t.backend.voiceLiveEnd = async () => {
+      ended++;
+      return end();
+    };
+    const push = t.backend.voiceLivePush.bind(t.backend);
+    t.backend.voiceLivePush = async (a) => {
+      pushed.push(a.length);
+      return push(a);
+    };
+    fireEvent.pointerDown(t.ptt);
+    await t.rail.findByText("Microfoon aan");
+    const proc = t.procs.at(-1)!;
+    t.mic.level = 255;
+    for (let i = 0; i < 10; i++) proc.onaudioprocess?.({ inputBuffer: { getChannelData: () => new Float32Array(4800).fill(0.2) } });
+    expect(await t.rail.findByLabelText("Voorlopig verstaan", {}, { timeout: 3000 })).toHaveProperty("textContent", expect.stringMatching(/Voorlopig: hoe/));
+    fireEvent.pointerUp(t.ptt);
+    await waitFor(() => expect(t.asked).toHaveLength(1));
+    expect(t.asked[0]).toBe("Hoe ging de verkoop deze week?");
+    expect(pushed.length).toBeGreaterThan(0);
+    expect(metrics.voiceTurns().at(-1)?.stt).toMatch(/meeschrijven: Kroko NL/);
+    // Bij loslaten wordt de stream één keer vrijgegeven; daarna weigert de demo-backend (net als arnet-kroko) een los stuk.
+    await waitFor(() => expect(ended).toBe(1));
+    await expect(push("UklGRg==")).rejects.toBe("eerst BEGIN");
+    t.release();
+  }, 20000);
+
+  it("valt Kroko uit, dan gaat het gesprek gewoon door en staat het eerlijk in de diagnose", async () => {
+    metrics.clearVoiceMetrics();
+    const t = await setup(async (b) => {
+      await b.voiceInstallStt("kroko");
+      await b.weergaveSave({ ...(await b.weergaveGet()), voice_live_kroko: true });
+    });
+    t.backend.voiceLiveBegin = async () => {
+      throw "het meeschrijfprogramma stopte";
+    };
+    await t.talk();
+    await waitFor(() => expect(t.asked).toHaveLength(1));
+    expect(metrics.voiceTurns().at(-1)?.stt).toMatch(/meeschrijven mislukt: het meeschrijfprogramma stopte/);
+    t.release();
+  }, 20000);
+});
+
 describe("Meeschrijvende herkenning (B183)", () => {
   it("bij een pauze wordt het eerste stuk al herkend terwijl je praat; daarna alleen het laatste stukje", async () => {
     metrics.clearVoiceMetrics();

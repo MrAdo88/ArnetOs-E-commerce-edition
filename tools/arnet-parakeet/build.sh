@@ -18,27 +18,32 @@ mkdir -p "$OUT" "$WORK"
 sum=$( (sha256sum "$SRC/c-api.h" 2>/dev/null || shasum -a 256 "$SRC/c-api.h") | cut -d' ' -f1)
 [ "$sum" = "$C_API_SHA256" ] || { echo "c-api.h is niet die van Sherpa-ONNX $SHERPA_VERSION" >&2; exit 1; }
 
+# Elk programma los bouwen en kopiëren: lukt arnet-kroko niet, dan komt arnet-parakeet er toch in (en andersom).
+bouw() {
+  prog=$1
+  case "$(uname -s)" in
+    Linux)
+      cmake --build "$WORK" --target "$prog" -j 2 > "$WORK/$prog.log" 2>&1 && cp "$WORK/$prog" "$OUT/" && { strip "$OUT/$prog" || true; } ;;
+    Darwin)
+      cmake --build "$WORK" --target "$prog" -j 2 > "$WORK/$prog.log" 2>&1 && cp "$WORK/$prog" "$OUT/" && lipo -info "$OUT/$prog" ;;
+    MINGW*|MSYS*|CYGWIN*)
+      cmake --build "$WORK" --config Release --target "$prog" > "$WORK/$prog.log" 2>&1 && cp "$WORK/Release/$prog.exe" "$OUT/" ;;
+  esac || { echo "Let op: $prog niet gebouwd (zie hieronder); de rest gaat door." >&2; tail -20 "$WORK/$prog.log" >&2 || true; }
+}
+
 case "$(uname -s)" in
   Linux)
-    cmake -S "$SRC" -B "$WORK" -DCMAKE_BUILD_TYPE=Release > /dev/null
-    cmake --build "$WORK" -j 2 > /dev/null
-    cp "$WORK/arnet-parakeet" "$OUT/"
-    strip "$OUT/arnet-parakeet" || true
-    ;;
+    cmake -S "$SRC" -B "$WORK" -DCMAKE_BUILD_TYPE=Release > /dev/null ;;
   Darwin)
     # Eén programma voor Apple-chip en Intel, zoals de app (B66).
-    cmake -S "$SRC" -B "$WORK" -DCMAKE_BUILD_TYPE=Release -DCMAKE_OSX_ARCHITECTURES="arm64;x86_64" -DCMAKE_OSX_DEPLOYMENT_TARGET=11.0 > /dev/null
-    cmake --build "$WORK" -j 2 > /dev/null
-    cp "$WORK/arnet-parakeet" "$OUT/"
-    lipo -info "$OUT/arnet-parakeet"
-    ;;
+    cmake -S "$SRC" -B "$WORK" -DCMAKE_BUILD_TYPE=Release -DCMAKE_OSX_ARCHITECTURES="arm64;x86_64" -DCMAKE_OSX_DEPLOYMENT_TARGET=11.0 > /dev/null ;;
   MINGW*|MSYS*|CYGWIN*)
-    cmake -S "$SRC" -B "$WORK" -A x64 -DCMAKE_POLICY_DEFAULT_CMP0091=NEW > /dev/null
-    cmake --build "$WORK" --config Release > /dev/null
-    cp "$WORK/Release/arnet-parakeet.exe" "$OUT/"
-    ;;
+    cmake -S "$SRC" -B "$WORK" -A x64 -DCMAKE_POLICY_DEFAULT_CMP0091=NEW > /dev/null ;;
   *)
     echo "Onbekend systeem: $(uname -s)" >&2; exit 1 ;;
 esac
+bouw arnet-parakeet
+bouw arnet-kroko
+ls "$OUT"/arnet-parakeet* > /dev/null 2>&1 || ls "$OUT"/arnet-kroko* > /dev/null 2>&1 || { echo "Niets gebouwd" >&2; exit 1; }
 cp "$SRC/LICENSE-sherpa-onnx-c-api.txt" "$OUT/"
-ls -l "$OUT"/arnet-parakeet*
+ls -l "$OUT"/arnet-* || true

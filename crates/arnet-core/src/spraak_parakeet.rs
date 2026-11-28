@@ -22,15 +22,25 @@ pub const START_TIMEOUT: Duration = Duration::from_secs(30);
 /// Basis-tijdslimiet per vraag; daar komt de duur van de opname bij.
 pub const ASK_TIMEOUT: Duration = Duration::from_secs(30);
 
-/// Wat het hulpprogramma geladen heeft; anders = opnieuw starten.
+/// Welk programma met welke argumenten draait; anders = opnieuw starten. Ook gebruikt voor arnet-kroko (B375).
 #[derive(Clone, Debug, PartialEq)]
 pub struct Key {
     pub bin: PathBuf,
-    pub lib: PathBuf,
-    pub model_dir: PathBuf,
-    pub threads: usize,
-    /// "modified beam search" (nodig voor eigen woorden).
-    pub beam: bool,
+    pub args: Vec<PathBuf>,
+}
+
+/// De argumenten van arnet-parakeet: bibliotheek, modelbestanden, rekenkernen, beam (nodig voor eigen woorden).
+pub fn parakeet_key(bin: PathBuf, lib: PathBuf, model_dir: &Path, threads: usize, beam: bool) -> Key {
+    let args = vec![
+        lib,
+        model_dir.join("encoder.int8.onnx"),
+        model_dir.join("decoder.int8.onnx"),
+        model_dir.join("joiner.int8.onnx"),
+        model_dir.join("tokens.txt"),
+        PathBuf::from(threads.to_string()),
+        PathBuf::from(if beam { "1" } else { "0" }),
+    ];
+    Key { bin, args }
 }
 
 struct Running {
@@ -132,16 +142,9 @@ impl Helper {
     }
 
     fn start(&self, key: &Key, configure: &dyn Fn(&mut std::process::Command)) -> Result<Running, String> {
-        let dir = &key.model_dir;
         let mut cmd = crate::proces::stil(&key.bin);
         configure(&mut cmd);
-        cmd.arg(&key.lib)
-            .arg(dir.join("encoder.int8.onnx"))
-            .arg(dir.join("decoder.int8.onnx"))
-            .arg(dir.join("joiner.int8.onnx"))
-            .arg(dir.join("tokens.txt"))
-            .arg(key.threads.to_string())
-            .arg(if key.beam { "1" } else { "0" })
+        cmd.args(&key.args)
             .stdin(Stdio::piped())
             .stdout(Stdio::piped())
             .stderr(Stdio::null());
@@ -183,15 +186,42 @@ impl Helper {
         }
     }
 
-    /// Eén herkenning. `hotwords`: regels met modeltokens (eigen woorden), leeg = geen. Bij een fout tijdens een
-    /// vraag stopt het hulpprogramma (de volgende vraag begint schoon); mislukt starten of laden, dan onthoudt het
-    /// dat voor deze instellingen en probeert het niet opnieuw.
+    /// Eén herkenning met arnet-parakeet. `hotwords`: regels met modeltokens (eigen woorden), leeg = geen.
     pub fn ask(&self, key: &Key, configure: &dyn Fn(&mut std::process::Command), pcm: &Path, hotwords: &[String], timeout: Duration) -> Result<String, String> {
+        let words = usable_hotwords(hotwords);
+        let request = format!("HERKEN\t{}\t{}", pcm.display(), words.join("/"));
+        let l = self.request(key, configure, &request, timeout)?;
+        match l.strip_prefix("TEKST") {
+            Some(t) if t.is_empty() || t.starts_with('\t') => Ok(t.trim_start_matches('\t').trim().to_string()),
+            _ => {
+                self.stop();
+                Err(format!("onverwacht antwoord: {l}"))
+            }
+        }
+    }
+
+    /// Eén regel heen, één regel terug. Bij een fout tijdens een vraag (ook een antwoord "FOUT") stopt het
+    /// hulpprogramma (de volgende vraag begint schoon); mislukt starten of laden, dan onthoudt het dat voor deze
+    /// instellingen en probeert het niet opnieuw.
+    pub fn request(&self, key: &Key, configure: &dyn Fn(&mut std::process::Command), request: &str, timeout: Duration) -> Result<String, String> {
+        self.request_with(key, configure, request, timeout, true)
+    }
+
+    /// Zoals `request`, maar alleen als het programma met deze instellingen al draait: geen nieuwe laadronde
+    /// (B375: een stuk opname of het einde heeft zonder lopende opname geen zin).
+    pub fn request_running(&self, key: &Key, request: &str, timeout: Duration) -> Result<String, String> {
+        self.request_with(key, &|_| {}, request, timeout, false)
+    }
+
+    fn request_with(&self, key: &Key, configure: &dyn Fn(&mut std::process::Command), request: &str, timeout: Duration, may_start: bool) -> Result<String, String> {
         if let Some((_, why)) = self.failed.lock().ok().and_then(|f| f.iter().find(|(k, _)| k == key).cloned()) {
             return Err(format!("niet opnieuw geprobeerd (eerder: {why})"));
         }
         let mut guard = self.state.lock().map_err(|_| "interne fout".to_string())?;
         let reuse = guard.as_ref().is_some_and(|r| r.key == *key) && self.alive();
+        if !reuse && !may_start {
+            return Err("draait niet (meer)".into());
+        }
         if !reuse {
             guard.take();
             self.kill_child();
@@ -206,12 +236,10 @@ impl Helper {
             }
         }
         let r = guard.as_mut().expect("net gestart");
-        let words = usable_hotwords(hotwords);
-        let request = format!("HERKEN\t{}\t{}\n", pcm.display(), words.join("/"));
-        let answer = r.stdin.write_all(request.as_bytes()).and_then(|_| r.stdin.flush()).map_err(|e| format!("vraag niet verstuurd: {e}")).and_then(|_| line(&r.lines, timeout));
+        let answer = r.stdin.write_all(format!("{request}\n").as_bytes()).and_then(|_| r.stdin.flush()).map_err(|e| format!("vraag niet verstuurd: {e}")).and_then(|_| line(&r.lines, timeout));
         r.last_used = Instant::now();
         match answer {
-            Ok(l) if l.starts_with("TEKST\t") || l == "TEKST" => Ok(l.strip_prefix("TEKST").unwrap_or("").trim_start_matches('\t').trim().to_string()),
+            Ok(l) if !l.starts_with("FOUT") => Ok(l),
             other => {
                 guard.take();
                 self.kill_child();
@@ -260,7 +288,7 @@ pub fn transcribe(paths: &crate::store::Paths, wav: &[u8], hotwords: &[String]) 
         });
     });
     let words = usable_hotwords(hotwords);
-    let key = Key { bin, lib, model_dir: crate::spraak_sherpa::parakeet_dir(paths), threads: crate::spraak::stt_threads(), beam: !words.is_empty() };
+    let key = parakeet_key(bin, lib, &crate::spraak_sherpa::parakeet_dir(paths), crate::spraak::stt_threads(), !words.is_empty());
     let work = match tempfile::tempdir() {
         Ok(w) => w,
         Err(e) => return Some(Err(e.to_string())),
@@ -294,7 +322,7 @@ mod tests {
         };
         std::fs::write(&bin, format!("#!/bin/sh\n{body}\n")).unwrap();
         std::fs::set_permissions(&bin, std::fs::Permissions::from_mode(0o755)).unwrap();
-        Key { bin, lib: dir.join("lib.so"), model_dir: dir.join("model"), threads: 2, beam: false }
+        parakeet_key(bin, dir.join("lib.so"), &dir.join("model"), 2, false)
     }
 
     fn starts(dir: &Path) -> usize {
@@ -325,7 +353,7 @@ mod tests {
         assert!(asked.lines().nth(1).unwrap().ends_with("\t▁L um ora/▁Ze eb"), "{asked}");
         assert!(h.running());
         // Andere instelling (eigen woorden = beam): opnieuw gestart met beam 1.
-        let beam = Key { beam: true, ..key.clone() };
+        let beam = parakeet_key(key.bin.clone(), d.path().join("lib.so"), &d.path().join("model"), 2, true);
         h.ask(&beam, &|_| {}, &p, &words, T).unwrap();
         assert_eq!(std::fs::read_to_string(d.path().join("beam.txt")).unwrap().trim(), "1");
         h.stop();
@@ -364,7 +392,7 @@ mod tests {
         assert!(err.contains("niet opnieuw geprobeerd") && err.contains("model kapot"), "{err}");
         assert_eq!(starts(d.path()), 1, "de tweede vraag start het hulpprogramma niet opnieuw");
         // Andere instellingen: wél weer proberen.
-        let other = Key { beam: true, ..key };
+        let other = parakeet_key(key.bin.clone(), d.path().join("lib.so"), &d.path().join("model"), 2, true);
         let _ = h.ask(&other, &|_| {}, &p, &[], T);
         assert_eq!(starts(d.path()), 2);
     }
@@ -430,7 +458,7 @@ mod tests {
     fn echte_arnet_parakeet() {
         let var = |k: &str| PathBuf::from(std::env::var_os(k).unwrap_or_else(|| panic!("{k} ontbreekt")));
         let lib = var("ARNET_PARAKEET_LIB");
-        let key = Key { bin: var("ARNET_PARAKEET_BIN"), lib: lib.clone(), model_dir: var("ARNET_PARAKEET_MODEL"), threads: 4, beam: false };
+        let key = parakeet_key(var("ARNET_PARAKEET_BIN"), lib.clone(), &var("ARNET_PARAKEET_MODEL"), 4, false);
         let d = tempfile::tempdir().unwrap();
         let p = pcm_file(d.path(), &std::fs::read(var("ARNET_PARAKEET_WAV")).unwrap()).unwrap();
         let env = |c: &mut std::process::Command| {

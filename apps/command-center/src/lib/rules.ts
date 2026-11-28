@@ -454,6 +454,7 @@ export const DEFAULT_WEERGAVE: Weergave = {
   voice_lang: "auto",
   voice_mic_ok: false,
   voice_barge_in: false,
+  voice_live_kroko: false,
   voice_profiles: {},
   voice_library: {},
   voice_default: "",

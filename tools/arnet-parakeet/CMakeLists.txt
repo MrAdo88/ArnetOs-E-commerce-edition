@@ -2,11 +2,15 @@
 # is nodig bij het bouwen; de bibliotheek zelf laadt het programma pas tijdens gebruik.
 cmake_minimum_required(VERSION 3.16)
 project(arnet_parakeet C)
-add_executable(arnet-parakeet arnet-parakeet.c)
-if(MSVC)
-  set_property(TARGET arnet-parakeet PROPERTY MSVC_RUNTIME_LIBRARY "MultiThreaded")
-  target_compile_options(arnet-parakeet PRIVATE /W3)
-else()
-  target_compile_options(arnet-parakeet PRIVATE -O2 -Wall)
-  target_link_libraries(arnet-parakeet PRIVATE ${CMAKE_DL_LIBS})
-endif()
+# arnet-kroko (B375): meeschrijven met Kroko-ASR NL, zelfde opzet. Elk programma is een eigen doel, zodat build.sh
+# ze los kan bouwen (een fout in het ene houdt het andere niet tegen).
+foreach(prog arnet-parakeet arnet-kroko)
+  add_executable(${prog} ${prog}.c)
+  if(MSVC)
+    set_property(TARGET ${prog} PROPERTY MSVC_RUNTIME_LIBRARY "MultiThreaded")
+    target_compile_options(${prog} PRIVATE /W3)
+  else()
+    target_compile_options(${prog} PRIVATE -O2 -Wall)
+    target_link_libraries(${prog} PRIVATE ${CMAKE_DL_LIBS})
+  endif()
+endforeach()

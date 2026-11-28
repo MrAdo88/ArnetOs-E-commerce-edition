@@ -2723,6 +2723,33 @@ describe("Command Center", () => {
     await waitFor(async () => expect((await backend.weergaveGet()).voice_id).toBe("supertonic-m1"));
   });
 
+  it("Voice Studio: meeschrijven met Kroko NL na een klik downloaden en aanzetten, met naamsvermelding (B375)", async () => {
+    const backend = createMockBackend();
+    render(<App backend={backend} />);
+    await screen.findByText("Systeemstatus");
+    nav("Voice Studio");
+    const box = within(await screen.findByRole("group", { name: "Meeschrijven" }));
+    expect(box.getByText(/© Banafo, licentie CC-BY-SA \(/)).toBeTruthy();
+    // Standaard uit en niet gedownload: eerst downloaden (eerlijke grootte, Sherpa-ONNX nog niet aanwezig).
+    expect((await backend.weergaveGet()).voice_live_kroko).toBe(false);
+    fireEvent.click(box.getByRole("button", { name: /Kroko NL downloaden \(186 MB, met Sherpa-ONNX\)/ }));
+    await waitFor(async () => expect((await backend.voiceStatus()).kroko?.installed).toBe(true));
+    fireEvent.click(await box.findByLabelText("Meeschrijven aan"));
+    await waitFor(async () => expect((await backend.weergaveGet()).voice_live_kroko).toBe(true));
+  });
+
+  it("Voice Studio: zonder meeschrijfprogramma geen downloadknop voor Kroko (B375-review)", async () => {
+    const backend = createMockBackend();
+    const orig = backend.voiceStatus.bind(backend);
+    backend.voiceStatus = async () => ({ ...(await orig()), kroko_program: false });
+    render(<App backend={backend} />);
+    await screen.findByText("Systeemstatus");
+    nav("Voice Studio");
+    const box = within(await screen.findByRole("group", { name: "Meeschrijven" }));
+    expect(box.getByText(/Het meeschrijfprogramma zit nog niet in deze versie/)).toBeTruthy();
+    expect(box.queryByRole("button", { name: /Kroko NL downloaden/ })).toBeNull();
+  });
+
   it("Voice Studio: eigen woorden toevoegen en verwijderen; ze gaan mee met de bedrijfsnaam (B371)", async () => {
     const backend = createMockBackend();
     const st = await backend.getSettings();

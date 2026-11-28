@@ -16,6 +16,27 @@ pub async fn voice_status() -> Result<SpeechStatus, String> {
     blocking(move || Ok(spraak::status(&p))).await
 }
 
+/// Meeschrijven met Kroko NL (B375): nieuwe opname, stuk opname (WAV als base64) → tussentekst, einde.
+#[tauri::command]
+pub async fn voice_live_begin() -> Result<(), String> {
+    let p = paths()?;
+    blocking(move || arnet_core::spraak_kroko::begin(&p)).await
+}
+
+#[tauri::command]
+pub async fn voice_live_push(audio: String) -> Result<String, String> {
+    let wav = b64().decode(audio.as_bytes()).map_err(|_| "De opname is beschadigd".to_string())?;
+    let p = paths()?;
+    blocking(move || arnet_core::spraak_kroko::push(&p, &wav)).await
+}
+
+/// Opname klaar: de stream goedkoop vrijgeven (de eindtekst komt van Parakeet of Whisper).
+#[tauri::command]
+pub async fn voice_live_end() -> Result<String, String> {
+    let p = paths()?;
+    blocking(move || arnet_core::spraak_kroko::stop(&p).map(|_| String::new())).await
+}
+
 /// Eigen woorden voor de spraakherkenning (B371): overzicht, toevoegen, verwijderen.
 #[tauri::command]
 pub async fn voice_words() -> Result<arnet_core::spraakwoorden::VoiceWords, String> {

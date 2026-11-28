@@ -39,6 +39,17 @@ de huidige manier van onderbreken mist veel (7–16 van 21 keer) omdat de galm v
 Echo-onderdrukking plus de spraakdetectie die ARNET al heeft, werkt veel beter: nooit te vroeg, nooit gemist, binnen
 ±0,45 s, zolang de luidsprekers niet even hard zijn als jij. Ruisonderdrukking helpt niet. **Voorstel (wacht op
 akkoord):** onderbreken op spraakdetectie bouwen; met harde luidsprekers dichtbij blijft een koptelefoon het advies.
+## Spraakplan fase 4b: meeschrijven met Kroko NL (B375) (28-11)
+
+⏳ Op de werktak `claude/spraak-fase-4b-inbouw`. Nieuwe keuze in Voice Studio → Snelheid van gesprekken → Meeschrijven:
+na een klik downloadt ARNET Kroko-ASR NL (156 MB, Banafo, CC-BY-SA) en daarna zie je tijdens het praten al wat ARIA
+verstaat ("Voorlopig: …"). De tekst die ARIA echt gebruikt, komt nog steeds van Parakeet of Whisper, met je eigen woorden.
+Standaard uit. Getest: kerntests met een nagebootst meeschrijfprogramma, Vitest, een echte run op Linux (de tekst loopt ±1 s
+achter op wat je zegt). Niet getest: Windows/macOS, de geïnstalleerde app, een echte microfoon. **Zelf testen** (na de volgende release): Voice Studio → Meeschrijven →
+"Kroko NL downloaden", dan "Meeschrijven aan", houd de praatknop in en praat: onder de knop verschijnt de tekst al
+terwijl je praat; bij Stemprestaties staat "meeschrijven: Kroko NL".
+Na de review: loslaten geeft de opname goedkoop vrij (`STOP`), het hulpprogramma weigert stukken na het einde, geen
+herstart midden in een opname, de downloadknop alleen als het programma er is, licentie overal "CC-BY-SA".
 ## Spraakplan fase 4b: Kroko NL gemeten (B374) (27-11)
 
 ⏳ Op de werktak `claude/spraak-fase-4b` (alleen meetscript en documentatie). Het Nederlandse meeschrijfmodel Kroko-ASR NL
