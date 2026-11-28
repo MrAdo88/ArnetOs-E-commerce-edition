@@ -27,6 +27,9 @@ export interface Settings {
   projects_dir: string;
   /** Lokale broncodemap van ArnetOS zelf (B245); leeg = automatisch herkennen. */
   arnet_source_dir?: string;
+  /** B381: zonder lokale map de broncode alleen lezen via GitHub (`eigenaar/repo`, leeg = uit) en de tak. */
+  arnet_source_github?: string;
+  arnet_source_github_branch?: string;
   /** Map voor de AI-modellen van de Creative Studio (leeg = gegevensmap van ARNET). */
   studio_models_dir: string;
   studio_output_dir: string;
@@ -172,6 +175,7 @@ export type SecretName =
   | "mcp_access_token"
   | "brave_search_api_key"
   | "github_token"
+  | "arnet_broncode_github_token"
   | "bol_client_id"
   | "bol_client_secret"
   | "woo_url"
@@ -3734,6 +3738,8 @@ export interface AssistantView {
   turns?: AssistantTurn[];
   /** Handeling uit de vaste lijst die de AI in deze beurt aanvroeg (opdrachtzin voor de ARIA-router). */
   action?: string | null;
+  /** B382: voorgestelde wijziging in de lokale broncode (eerst diff, dan pas "Toepassen"). */
+  code_wijziging?: { bestand: string; oud: string; nieuw: string; reden: string } | null;
 }
 
 /** ARIA-acties (B102): vaste doelen uit de kern. */

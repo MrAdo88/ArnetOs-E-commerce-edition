@@ -77,7 +77,8 @@ export type AriaStep =
   /** B245: ArnetOS eigen broncode inspecteren, doorzoeken, lezen, diff, direct aanpassen en back-ups beheren. */
   | { type: "arnetSourceStatus" }
   | { type: "arnetSourceSearch"; query: string }
-  | { type: "arnetSourceRead"; path: string }
+  /** B382: met `from`/`to` een stuk van hooguit 300 regels. */
+  | { type: "arnetSourceRead"; path: string; from?: number; to?: number }
   | { type: "arnetSourceDiff" }
   | { type: "arnetSourceEdit"; path: string; oldText: string; newText: string; reason: string }
   | { type: "arnetSourceBackups" }
@@ -256,6 +257,13 @@ export interface AriaContext {
   usedPath?: string | null;
   /** B277: veilige links van de laatst gelezen webpagina (voor "open link 1"). */
   links?: { text: string; url: string }[];
+  /** B380: het gesprek gaat over de eigen broncode: "zoek naar bugs" zoekt dan in de code, niet in je mappen. */
+  codeTopic?: boolean;
+}
+
+/** B380: gaat dit (of het recente gesprek) over de eigen broncode van ARNET? */
+export function aboutSourceCode(texts: string[]): boolean {
+  return texts.some((t) => /\b(?:broncode|source\s*code|arnetos|arnet\s+os)\b|\bin\s+(?:de|je|jouw)\s+code\b|arnetos code|arnet_code_/i.test(t));
 }
 
 // B126: "laat Marketing drie posts bedenken", "vraag Finance om de cashflow te checken", "ask Marketing to …".
@@ -434,7 +442,12 @@ const ARNET_SRC_SEARCH_RE =
   /^(?:zoek\s+in\s+(?:(?:de|mijn)\s+)?(?:(?:arnetos|arnet\s*os)\s+(?:bron)?code|eigen\s+broncode)\s+(?:naar\s+)?(.{2,120})|search\s+(?:the\s+)?(?:arnetos|arnet\s*os)\s+(?:source(?:\s+code)?|code)\s+(?:for\s+)?(.{2,120}))$/i;
 
 const ARNET_SRC_READ_RE =
-  /^(?:(?:lees|toon|open|read|show)\s+(?:(?:het|de|the)\s+)?(?:arnetos|arnet\s*os)\s+(?:broncode\s+)?(?:bestand|file)\s+([a-z0-9_./\\-]{3,160}))$/i;
+  /^(?:(?:lees|toon|open|read|show)\s+(?:(?:het|de|the)\s+)?(?:arnetos|arnet\s*os)\s+(?:broncode\s+)?(?:bestand|file)\s+([a-z0-9_./\\-]{3,160})(?:\s+(?:regels?|lines?)\s+(\d{1,7})\s*(?:-|tot|t\/m|to)\s*(\d{1,7}))?)$/i;
+
+/** B380: "zoek naar bugs" als het gesprek over de broncode gaat (niet op internet, niet naar een bestand). */
+/** Een vraag ("zoek in je broncode waar …", "zoek uit hoe …") gaat naar de AI, die zelf zoekt, leest en uitlegt. */
+const CODE_TOPIC_SEARCH_RE =
+  /^(?:zoek|doorzoek|search)\s+(?:(?:naar|op|for)\s+)?(?!(?:op\s+)?internet\b|in\s|uit\s|waar\b|hoe\b|of\b|(?:het\s+|een\s+|mijn\s+)?(?:bestand|map|document|foto|file)\b)((?:\S+\s*){1,6})$/i;
 
 const ARNET_SRC_BACKUPS_RE =
   /^(?:(?:toon|laat(?:\s+me)?\s+zien|welke|show|list)\s+(?:(?:de|mijn|the)\s+)?(?:arnetos|arnet\s*os)\s+(?:code\s+)?back-?ups?(?:\s+zijn\s+er)?|(?:arnetos|arnet\s*os)\s+(?:code\s+)?back-?ups?)\??$/;
@@ -697,7 +710,15 @@ function manage(body: string, text: string, targets: AriaTargets, ctx: AriaConte
   const srcSearch = ARNET_SRC_SEARCH_RE.exec(rawBody);
   if (srcSearch) return { type: "arnetSourceSearch", query: (srcSearch[1] ?? srcSearch[2] ?? "").trim() };
   const srcRead = ARNET_SRC_READ_RE.exec(rawBody);
-  if (srcRead) return { type: "arnetSourceRead", path: srcRead[1].trim() };
+  if (srcRead) {
+    const from = srcRead[2] ? Number(srcRead[2]) : undefined;
+    const to = srcRead[3] ? Number(srcRead[3]) : undefined;
+    return { type: "arnetSourceRead", path: srcRead[1].trim(), ...(from !== undefined ? { from, to } : {}) };
+  }
+  if (ctx?.codeTopic) {
+    const codeSearch = CODE_TOPIC_SEARCH_RE.exec(rawBody);
+    if (codeSearch) return { type: "arnetSourceSearch", query: codeSearch[1].trim() };
+  }
   const created = createFileStep(text);
   if (created) return created;
   const freeUrl = openUrlStep(text, targets);
@@ -826,6 +847,9 @@ export function parseAriaCommand(text: string, pages: Page[], targets: AriaTarge
   if (!body || body.length > 200) return null;
   const managed = manage(body, text, targets, ctx);
   if (managed) return [managed];
+  // B380: "zoek in je broncode waar …" is een vraag over de code, geen bestand in je mappen: dat beantwoordt de AI
+  // (die zelf zoekt en leest). Zonder dit zocht ARIA een bestand met die naam in Documenten.
+  if (ctx?.codeTopic && /^(?:zoek|doorzoek|search)\s+(?:in|uit|waar|hoe|of|naar\s+(?:waar|hoe))\b/.test(body)) return null;
   // Een opdracht aan een agent ("laat Marketing posts bedenken en inplannen") is één zin: niet splitsen.
   const whole = delegation(body, targets);
   if (whole) return [whole];
@@ -1068,9 +1092,15 @@ export async function runAriaSteps(steps: AriaStep[], d: AriaDeps): Promise<Aria
         const hits = await d.backend.ariaArnetSourceSearch(step.query);
         r = { step, outcome: "gelukt", message: hits };
       } else if (step.type === "arnetSourceRead") {
-        const body = await d.backend.ariaArnetSourceRead(step.path);
-        const clipped = body.length > 3_500 ? `${body.slice(0, 3_500)}\n(… ingekort)` : body;
-        r = { step, outcome: "gelukt", message: `${step.path}:\n${clipped}` };
+        if (step.from !== undefined) {
+          // B382: een stuk (de kern geeft hooguit 300 regels, met regelnummers en waar het vandaan komt).
+          const body = await d.backend.ariaArnetSourceRead(step.path, step.from, step.to);
+          r = { step, outcome: "gelukt", message: body };
+        } else {
+          const body = await d.backend.ariaArnetSourceRead(step.path);
+          const clipped = body.length > 3_500 ? `${body.slice(0, 3_500)}\n(… ingekort)` : body;
+          r = { step, outcome: "gelukt", message: `${step.path}:\n${clipped}` };
+        }
       } else if (step.type === "arnetSourceDiff") {
         const diff = await d.backend.ariaArnetSourceDiff();
         r = { step, outcome: "gelukt", message: diff };
@@ -1792,7 +1822,7 @@ export function ariaSummary(results: AriaResult[]): string {
 }
 
 /** Langste uitkomst die in het gesprek wordt bewaard (B311); de kern kort ook zelf in. */
-const RECORD_CHARS = 3000;
+const RECORD_CHARS = 12000;
 const RECORD_MESSAGE = 600;
 
 /**

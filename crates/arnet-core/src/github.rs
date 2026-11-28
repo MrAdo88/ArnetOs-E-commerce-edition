@@ -80,13 +80,13 @@ pub fn check_path(path: &str) -> Result<String, String> {
 }
 
 /// Procent-codering voor één padstuk (RFC 3986, alleen 'unreserved' blijft staan).
-fn enc(s: &str) -> String {
+pub(crate) fn enc(s: &str) -> String {
     s.bytes()
         .map(|b| if b.is_ascii_alphanumeric() || b"-._~".contains(&b) { (b as char).to_string() } else { format!("%{b:02X}") })
         .collect()
 }
 
-fn enc_path(p: &str) -> String {
+pub(crate) fn enc_path(p: &str) -> String {
     p.split('/').map(enc).collect::<Vec<_>>().join("/")
 }
 
@@ -130,10 +130,15 @@ pub fn token() -> Option<String> {
 
 /// Een verzoek aan de GitHub-API, met de sleutel alleen als die er is (en alleen naar dit API-adres).
 pub(crate) fn request(method: &str, api: &str, path: &str) -> ureq::Request {
+    request_with(method, api, path, token().as_deref())
+}
+
+/// Zoals `request`, met een eigen (of geen) sleutel; B381 leest de ARNET-broncode met een aparte leessleutel.
+pub(crate) fn request_with(method: &str, api: &str, path: &str, token: Option<&str>) -> ureq::Request {
     let url = format!("{}{path}", api.trim_end_matches('/'));
     let req = if method == "POST" { agent().post(&url) } else { agent().get(&url) };
     let req = req.set("Accept", "application/vnd.github+json").set("X-GitHub-Api-Version", "2022-11-28").set("User-Agent", "ARNET-Desktop");
-    match token() {
+    match token {
         Some(t) => req.set("Authorization", &format!("Bearer {}", t.trim())),
         None => req,
     }

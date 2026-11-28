@@ -546,7 +546,8 @@ export interface Backend {
   /** B245: ArnetOS eigen broncode inspecteren, zoeken, lezen, direct aanpassen (met back-up) en terugzetten. */
   ariaArnetSourceStatus(): Promise<ArnetSourceStatus>;
   ariaArnetSourceFiles(sub: string): Promise<string>;
-  ariaArnetSourceRead(path: string): Promise<string>;
+  /** B382: met `from`/`to` een stuk van hooguit 300 regels (ook uit een groot bestand). */
+  ariaArnetSourceRead(path: string, from?: number, to?: number): Promise<string>;
   ariaArnetSourceSearch(query: string): Promise<string>;
   ariaArnetSourceDiff(): Promise<string>;
   ariaArnetSourceEdit(path: string, oldText: string | null, newText: string, reason: string, confirmed: boolean): Promise<ArnetCodeEditReport>;
@@ -1315,7 +1316,7 @@ export const tauriBackend: Backend = {
   ariaOpenUrl: (input) => invoke("aria_open_url", { input }),
   ariaArnetSourceStatus: () => invoke("aria_arnet_source_status"),
   ariaArnetSourceFiles: (sub) => invoke("aria_arnet_source_files", { sub }),
-  ariaArnetSourceRead: (path) => invoke("aria_arnet_source_read", { path }),
+  ariaArnetSourceRead: (path, from, to) => invoke("aria_arnet_source_read", { path, from: from ?? null, to: to ?? null }),
   ariaArnetSourceSearch: (query) => invoke("aria_arnet_source_search", { query }),
   ariaArnetSourceDiff: () => invoke("aria_arnet_source_diff"),
   ariaArnetSourceEdit: (path, oldText, newText, reason, confirmed) => invoke("aria_arnet_source_edit", { path, oldText, newText, reason, confirmed }),
