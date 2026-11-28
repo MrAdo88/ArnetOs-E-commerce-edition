@@ -985,6 +985,12 @@ jobs:
             producten en klanten beter (getallen worden nooit aangepast). Gemeten met computerstemmen; niet met een
             echte microfoon en niet op Windows of Mac.
 
+            v0.24.54: Spraak sneller en slimmer. ARIA verstaat je na de eerste vraag in ±0,25 s (Parakeet blijft geladen).
+            Nieuw in Voice Studio: "Meeschrijven" met Kroko NL (optioneel, 156 MB, CC-BY-SA, Banafo): je ziet je woorden al
+            tijdens het praten. "Onderbreken met je stem" gebruikt nu spraakdetectie met vangnetten (op Linux voorlopig uit).
+            Gemeten met computerstemmen en nagebootste echo; niet met een echte microfoon of luidspreker en niet door een mens
+            op Windows of Mac.
+
             **Let op:** de app is nog niet ondertekend. Windows toont "Onbekende uitgever"
             (kies *Meer info* → *Toch uitvoeren*); macOS zegt "onbekende ontwikkelaar"
             (klik met rechts op de app → *Open*). Linux: `.deb` (Ubuntu/Debian) of `.AppImage`.
