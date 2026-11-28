@@ -80,6 +80,44 @@ fn find_upward(start: &Path) -> Option<PathBuf> {
     None
 }
 
+/// B380: een gekozen of gesleepte map omzetten naar de echte ArnetOS-broncodemap. Werkt ook als je een map
+/// erboven sleept (bijv. de uitgepakte ZIP met één submap erin) of een map erin (bijv. `crates/arnet-core`).
+/// Leest alleen; wijzigt niets.
+pub fn locate(dir: &Path) -> Result<PathBuf, String> {
+    let shown = dir.display().to_string();
+    if !dir.is_dir() {
+        return Err(format!("{shown} is geen map (sleep of kies de map met de broncode, niet een los bestand)"));
+    }
+    if let Some(found) = find_upward(dir) {
+        return Ok(found);
+    }
+    let mut hits: Vec<PathBuf> = std::fs::read_dir(dir)
+        .map_err(|e| format!("Map {shown} niet leesbaar: {e}"))?
+        .flatten()
+        .map(|e| e.path())
+        .filter(|p| p.is_dir() && is_arnet_repo(p))
+        .filter_map(|p| p.canonicalize().ok())
+        .collect();
+    match hits.len() {
+        1 => Ok(hits.remove(0)),
+        0 => Err(format!("In {shown} staat geen ArnetOS-broncode (verwacht crates/arnet-core en apps/command-center)")),
+        n => Err(format!("In {shown} staan {n} ArnetOS-broncodemappen; kies de juiste zelf")),
+    }
+}
+
+/// B380: de gekozen of gesleepte map instellen als ArnetOS-broncodemap (alleen als het echt de broncode is) en de
+/// stand teruggeven. In het logboek staat welke map de gebruiker koos. Geeft ARIA geen extra rechten: aanpassen
+/// blijft niveau 4 met goedkeuring, back-up en diff.
+pub fn set_root(paths: &crate::store::Paths, dir: &str) -> Result<SourceStatus, String> {
+    let root = locate(Path::new(dir.trim()))?;
+    let text = root.to_string_lossy().into_owned();
+    let mut patch = serde_json::Map::new();
+    patch.insert("arnet_source_dir".into(), serde_json::Value::String(text.clone()));
+    crate::store::patch_settings(paths, &patch)?;
+    crate::store::append_log(paths, crate::agentconfig::USER, "ArnetOS-broncodemap ingesteld", &text)?;
+    Ok(status_at(&root))
+}
+
 /// Zoekt de lokale ArnetOS-broncodemap:
 /// 1. Ingesteld in `Settings.arnet_source_dir`
 /// 2. Omgevingsvariabele `ARNET_SOURCE_DIR`
@@ -705,6 +743,44 @@ pub fn run_tests(root: &Path, target: &str) -> Result<String, String> {
         return Err(format!("Onderdeel niet gevonden: {}", dir.display()));
     }
     crate::engineering::run_checks_at(&dir, false)
+}
+
+#[cfg(test)]
+mod tests_locate {
+    use super::*;
+
+    fn repo(at: &Path) {
+        std::fs::create_dir_all(at.join("crates/arnet-core/src")).unwrap();
+        std::fs::create_dir_all(at.join("apps/command-center")).unwrap();
+        std::fs::write(at.join("crates/arnet-core/Cargo.toml"), "[package]\nname = \"arnet-core\"\n").unwrap();
+        std::fs::write(at.join("apps/command-center/package.json"), "{}").unwrap();
+    }
+
+    #[test]
+    fn b380_gesleepte_map_wordt_de_broncodemap() {
+        let d = tempfile::tempdir().unwrap();
+        let root = d.path().join("ArnetOs-main");
+        repo(&root);
+        let real = root.canonicalize().unwrap();
+        assert_eq!(locate(&root).unwrap(), real, "de map zelf");
+        assert_eq!(locate(&root.join("crates/arnet-core")).unwrap(), real, "een map erin");
+        assert_eq!(locate(d.path()).unwrap(), real, "de map erboven met één broncodemap");
+        repo(&d.path().join("tweede"));
+        assert!(locate(d.path()).unwrap_err().contains("2 ArnetOS-broncodemappen"));
+        let leeg = tempfile::tempdir().unwrap();
+        assert!(locate(leeg.path()).unwrap_err().contains("geen ArnetOS-broncode"));
+        // Instellen: opgeslagen als de echte broncodemap, met logboekregel; een verkeerde map verandert niets.
+        let p = crate::store::Paths { config_dir: d.path().join("c"), data_dir: d.path().join("dd") };
+        assert!(set_root(&p, leeg.path().to_str().unwrap()).is_err());
+        assert_eq!(crate::store::load_settings(&p).unwrap().arnet_source_dir, "");
+        let st = set_root(&p, root.join("apps").to_str().unwrap()).unwrap();
+        assert!(st.found && st.root == real.to_string_lossy());
+        assert_eq!(crate::store::load_settings(&p).unwrap().arnet_source_dir, real.to_string_lossy());
+        assert!(crate::store::read_log(&p, 10).unwrap().iter().any(|e| e.action == "ArnetOS-broncodemap ingesteld"));
+        let f = leeg.path().join("a.txt");
+        std::fs::write(&f, "x").unwrap();
+        assert!(locate(&f).unwrap_err().contains("geen map"));
+    }
 }
 
 #[cfg(test)]

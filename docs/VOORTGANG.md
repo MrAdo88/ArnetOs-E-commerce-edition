@@ -24,6 +24,13 @@ Legenda: ✅ klaar · 🔄 bezig · ⏳ nog niet gestart · ⛔ geblokkeerd
 
 
 
+## Broncodemap kiezen of slepen (B380) (28-11)
+
+✅ Instellingen → AI & Agents → ARIA-acties: bij "ArnetOS-broncodemap" staat nu een knop "Map kiezen…" en een vak
+waar je de map op sleept. ARNET controleert meteen of het echt de ArnetOS-broncode is (ook als je de map erboven of
+erin kiest) en laat zien wat het vond. Daarna kan ARIA haar eigen code lezen; aanpassen kan alleen met niveau 4, na jouw
+goedkeuring, met back-up. Getest met tests en in de demo; nog niet in de geïnstalleerde app. Een ZIP eerst uitpakken.
+
 ## Spraakplan fase 5: onderbreken op spraakdetectie gebouwd (B377) (28-11)
 
 ⏳ Op de werktak `claude/spraak-fase-5-inbouw`. Staat "Onderbreken met je stem" aan en is de spraakdetectie gedownload,

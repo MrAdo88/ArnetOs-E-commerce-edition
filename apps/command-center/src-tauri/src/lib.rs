@@ -2679,6 +2679,8 @@ pub fn run() {
             aria::aria_create_file,
             aria::aria_open_url,
             aria::aria_arnet_source_status,
+            aria::aria_arnet_source_pick,
+            aria::aria_arnet_source_set,
             aria::aria_arnet_source_files,
             aria::aria_arnet_source_read,
             aria::aria_arnet_source_search,

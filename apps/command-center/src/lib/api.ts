@@ -545,6 +545,9 @@ export interface Backend {
   ariaOpenUrl(input: string): Promise<[string, string]>;
   /** B245: ArnetOS eigen broncode inspecteren, zoeken, lezen, direct aanpassen (met back-up) en terugzetten. */
   ariaArnetSourceStatus(): Promise<ArnetSourceStatus>;
+  /** B380: broncodemap kiezen met het mapvenster (null = geannuleerd) of een gesleepte map instellen. */
+  ariaArnetSourcePick(): Promise<ArnetSourceStatus | null>;
+  ariaArnetSourceSet(path: string): Promise<ArnetSourceStatus>;
   ariaArnetSourceFiles(sub: string): Promise<string>;
   ariaArnetSourceRead(path: string): Promise<string>;
   ariaArnetSourceSearch(query: string): Promise<string>;
@@ -1314,6 +1317,8 @@ export const tauriBackend: Backend = {
   ariaCreateFile: (folder, name, content, overwrite, confirmed) => invoke("aria_create_file", { folder, name, content, overwrite, confirmed }),
   ariaOpenUrl: (input) => invoke("aria_open_url", { input }),
   ariaArnetSourceStatus: () => invoke("aria_arnet_source_status"),
+  ariaArnetSourcePick: () => invoke("aria_arnet_source_pick"),
+  ariaArnetSourceSet: (path) => invoke("aria_arnet_source_set", { path }),
   ariaArnetSourceFiles: (sub) => invoke("aria_arnet_source_files", { sub }),
   ariaArnetSourceRead: (path) => invoke("aria_arnet_source_read", { path }),
   ariaArnetSourceSearch: (query) => invoke("aria_arnet_source_search", { query }),
