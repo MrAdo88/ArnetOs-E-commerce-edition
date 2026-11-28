@@ -45,6 +45,9 @@ Getest: kerntests (ook tegen een nagebootste GitHub-server: succes, 401, 403, 40
 echte GPT-4.1 via `assistent::ask` op Linux (zonder map, via de openbare GitHub-repository en met een lokale map; de
 schermstappen nagebootst in een tijdelijk programma). Niet getest: de geïnstalleerde app zelf, Windows/macOS, het
 echte klikken op Toepassen in de app, en een eigen GitHub-leessleutel tegen het echte GitHub.
+Na de review (zelfde werktak) zijn 14 punten verholpen, elk met een test (zie B382). Nog open, voor later: oude
+cachemappen van een andere repository (na het wijzigen van de instelling) worden niet opgeruimd; alleen oude commits
+van dezelfde repository.
 
 **Zelf testen** (na een release of eigen build): 1) Vraag ARIA "Kun je je eigen broncode lezen?" zonder map: ze zegt dat
 ze alleen kan lezen via GitHub. 2) "Zoek in je broncode waar de noodstop wordt gecontroleerd": ARIA zoekt en antwoordt

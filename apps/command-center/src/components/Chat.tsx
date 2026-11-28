@@ -4,7 +4,7 @@ import { useApp } from "../App";
 import { errorText, type Backend } from "../lib/api";
 import type { AriaTargets, AssistantAttachment, AssistantConversation, AssistantMessage, AssistantTeamTask, AssistantView } from "../lib/types";
 import { classifyReply, refersBack } from "../lib/ariaIntent";
-import { aboutSourceCode, allowAndLaunch, ariaAnnounce, ariaRecordText, ariaSummary, confirmAction, contextFrom, mergeContext, openFoundFile, openWithProgram, parseAriaCommand, resumeIndex, runAriaSteps, undoCodeEdit, undoMove, type AriaContext, type AriaResult, type AriaStep } from "../lib/ariaActies";
+import { aboutSourceCode, onlySourceActions, allowAndLaunch, ariaAnnounce, ariaRecordText, ariaSummary, confirmAction, contextFrom, mergeContext, openFoundFile, openWithProgram, parseAriaCommand, resumeIndex, runAriaSteps, undoCodeEdit, undoMove, type AriaContext, type AriaResult, type AriaStep } from "../lib/ariaActies";
 import type { AriaItem } from "../lib/types";
 import { parseN8nDraftRequest } from "../lib/n8nDraft";
 import { PAGES } from "../lib/navigatie";
@@ -441,7 +441,8 @@ export function Chat({
     const tg: AriaTargets = targets.current ?? { folders: [], destinations: [], apps: [] };
     // B380: gaat het gesprek over de broncode, dan zoekt "zoek naar bugs" in de code (niet in je mappen).
     const recent = (view?.messages ?? []).filter((m) => m.role === "gebruiker").slice(-3).map((m) => m.content);
-    const ctx: AriaContext = { ...(ariaCtx.current ?? { files: [], openWith: null }), codeTopic: aboutSourceCode([...recent, raw]) };
+    // Review B382: alleen bij getypte tekst; een handeling van de AI ("bestand_zoeken") blijft wat hij is.
+    const ctx: AriaContext = { ...(ariaCtx.current ?? { files: [], openWith: null }), codeTopic: !fromAi && aboutSourceCode([...recent, raw]) };
     // B380: de AI vraagt soms meer handelingen tegelijk ("zoek …; lees …"): elk deel apart herkennen.
     const parts = fromAi && raw.includes("; ") ? raw.split("; ") : [raw];
     const parsed = parts.map((part) => parseAriaCommand(part, allPages, tg, ctx));
@@ -695,13 +696,15 @@ export function Chat({
     }
   };
   /** Wat de AI in een antwoord aanvroeg: een handeling uit de vaste lijst, of een codevoorstel (B382). */
-  const afterAnswer = async (v: AssistantView) => {
+  const afterAnswer = async (v: AssistantView, followUpTurn = false) => {
+    // Review B382: in een vervolgstap alleen broncode-handelingen (de kern filtert ook; dubbel is hier veilig).
+    const action = v.action && followUpTurn ? onlySourceActions(v.action) : v.action;
     // De AI vroeg een handeling uit de vaste lijst aan (winkelgegevens ophalen, bestand openen): die loopt
     // via dezelfde route als een getypte opdracht, met dezelfde rechten, en toont de echte uitkomst.
-    if (v.action && !(await tryAction(v.action, false, true))) {
+    if (action && !(await tryAction(action, false, true))) {
       // B282: wat de AI wilde doen, kon ARIA hier niet uitvoeren: eerlijk zeggen, niet stil laten.
-      const result: AriaResult = { step: { type: "page", page: "dashboard" }, outcome: "mislukt", message: `Dit kon ik niet uitvoeren: "${v.action}". Misschien staat het programma of de map niet bij Instellingen → ARIA-acties.` };
-      setActs((a) => [...a.slice(-5), { after: lastMsgIdRef.current, id: Date.now() + Math.random(), text: v.action!, fromAi: true, results: [result] }]);
+      const result: AriaResult = { step: { type: "page", page: "dashboard" }, outcome: "mislukt", message: `Dit kon ik niet uitvoeren: "${action}". Misschien staat het programma of de map niet bij Instellingen → ARIA-acties.` };
+      setActs((a) => [...a.slice(-5), { after: lastMsgIdRef.current, id: Date.now() + Math.random(), text: action, fromAi: true, results: [result] }]);
     }
     // B382: een voorgestelde codewijziging: eerst de diff met "Toepassen" / "Niet doen"; er wordt nog niets geschreven.
     const c = v.code_wijziging;
@@ -753,7 +756,7 @@ export function Chat({
       }
       setPending(null);
       setStreamed("");
-      await afterAnswer(v);
+      await afterAnswer(v, true);
       await refreshList().catch(() => undefined);
     } catch (e) {
       setError(errorText(e));
@@ -1095,6 +1098,12 @@ export function Chat({
                     >
                       {t("aria.undo")}
                     </button>
+                  )}
+                  {r.diff && (
+                    <details className="aria-diff">
+                      <summary>Volledige diff</summary>
+                      <pre>{r.diff}</pre>
+                    </details>
                   )}
                   {r.links && r.links.length > 0 && (
                     <ul className="aria-files" aria-label="Links op deze pagina">

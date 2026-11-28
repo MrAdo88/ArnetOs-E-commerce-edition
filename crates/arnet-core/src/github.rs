@@ -70,7 +70,13 @@ pub fn check_path(path: &str) -> Result<String, String> {
     if p.is_empty() {
         return Ok(String::new());
     }
-    if p.starts_with('/') || p.contains('\\') || p.split('/').any(|s| s.is_empty() || s == ".." || s == ".") {
+    // Geen ':' (op Windows is "C:" een stationsnaam: dan wijst het pad buiten de cachemap) en alleen gewone padstukken.
+    if p.starts_with('/')
+        || p.contains('\\')
+        || p.contains(':')
+        || p.split('/').any(|s| s.is_empty() || s == ".." || s == ".")
+        || !Path::new(p).components().all(|c| matches!(c, std::path::Component::Normal(_)))
+    {
         return Err("Alleen paden binnen de repository (geen .. of absolute paden)".into());
     }
     if is_secret_file(Path::new(p)) {

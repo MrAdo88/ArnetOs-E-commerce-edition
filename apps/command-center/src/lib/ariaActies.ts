@@ -136,6 +136,8 @@ export interface AriaResult {
   undo?: AriaItem[];
   /** B277: automatische back-up van een ArnetOS-codewijziging, voor 1-klik "Ongedaan maken". */
   codeBackupId?: string;
+  /** Review B382: de volledige diff van een codevoorstel (uitklapbaar op de kaart; het bericht kapt hem af). */
+  diff?: string;
   /** B277: veilige openbare links op een gelezen webpagina, om aan te klikken of per stem te volgen. */
   links?: { text: string; url: string }[];
   /** B129: taaknummer in het actielogboek. */
@@ -259,6 +261,12 @@ export interface AriaContext {
   links?: { text: string; url: string }[];
   /** B380: het gesprek gaat over de eigen broncode: "zoek naar bugs" zoekt dan in de code, niet in je mappen. */
   codeTopic?: boolean;
+}
+
+/** Review B382: alleen de broncode-handelingen uit een opdrachtzin van de AI (voor een vervolgstap); `null` als er geen zijn. */
+export function onlySourceActions(action: string): string | null {
+  const parts = action.split("; ").filter((p) => /^(?:zoek in arnetos code naar |lees arnetos bestand )/.test(p) || p === "toon arnetos broncode");
+  return parts.length ? parts.join("; ") : null;
 }
 
 /** B380: gaat dit (of het recente gesprek) over de eigen broncode van ARNET? */
@@ -1112,6 +1120,7 @@ export async function runAriaSteps(steps: AriaStep[], d: AriaDeps): Promise<Aria
           outcome,
           message: rep.message,
           taskId: rep.task_id,
+          ...(rep.diff ? { diff: rep.diff } : {}),
           ...(rep.permission === "bevestigen" ? { confirm: { kind: "arnetEdit" as const, path: step.path, oldText: step.oldText, newText: step.newText, reason: step.reason } } : {}),
         };
       } else if (step.type === "arnetSourceBackups") {

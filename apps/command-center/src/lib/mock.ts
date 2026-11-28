@@ -1420,6 +1420,8 @@ export function createMockBackend(
   const conversations: { id: number; agent_id: string; title: string; created_at: string; updated_at: string; pinned: boolean; archived: boolean; model_provider: string; model_name: string }[] = [];
   let conversationSeq = 0;
   const convMessages: { id: number; conversation_id: number; role: "gebruiker" | "assistent"; content: string; created_at: string }[] = [];
+  // Zoals de kolom `soort` in de kern (B327): welke berichten een bewaarde opdracht of uitkomst zijn.
+  const opdrachtIds = new Set<number>();
   const convWork: { conversation_id: number; message_id: number; work_id: number; reported?: number }[] = [];
   // Bijlagen (B263), zoals conversation_attachments in de kern: alleen tekst, eerst klaargezet.
   const convAttachments: { id: number; conversation_id: number | null; message_id: number | null; name: string; kind: string; text: string; chars: number; truncated: boolean }[] = [];
@@ -8053,6 +8055,14 @@ export function createMockBackend(
       // gebruiker erbij; alleen in een bestaand ARIA-gesprek. De demo heeft geen echte AI.
       if (t === "/vervolg") {
         if (agent !== "aria" || conversationId === null || attachments.length) throw "Een vervolgstap kan alleen in een bestaand gesprek met ARIA";
+        // Zelfde regels als `assistent::vervolg_vraag`: hooguit 3 per vraag, en alleen na een nieuwe uitkomst.
+        const msgs = convMessages.filter((m) => m.conversation_id === conv.id);
+        const pos = msgs.map((m) => m.role === "gebruiker" && !opdrachtIds.has(m.id)).lastIndexOf(true);
+        if (pos < 0) throw "Er is geen vraag om op verder te gaan";
+        const na = msgs.slice(pos + 1);
+        if (na.filter((m) => m.role === "assistent" && !opdrachtIds.has(m.id)).length > 3) throw "ARIA deed al 3 automatische stappen voor deze vraag; stel een nieuwe vraag als je verder wilt.";
+        const last = na[na.length - 1];
+        if (!last || last.role !== "assistent" || !opdrachtIds.has(last.id)) throw "Er is geen nieuwe uitkomst om op verder te gaan";
         add("assistent", "Dit is de demo: hier draait geen echte AI, dus ik kan de uitkomst hierboven niet echt bekijken.");
         return api.assistantView(conv.id);
       }
@@ -8243,6 +8253,7 @@ export function createMockBackend(
         conversations.push(conv);
       }
       const add = (role: "gebruiker" | "assistent", content: string) => {
+        opdrachtIds.add(messageSeq + 1);
         convMessages.push({ id: ++messageSeq, conversation_id: conv!.id, role, content, created_at: now() });
         conv!.updated_at = now();
         conv!.archived = false;

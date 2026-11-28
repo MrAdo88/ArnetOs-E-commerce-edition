@@ -106,4 +106,95 @@ describe("ARIA en de eigen broncode (B380)", () => {
     expect(work.queryByRole("button", { name: "Toepassen" })).toBeNull();
     expect(edit.mock.calls.some((c) => c[4] === true)).toBe(false);
   });
+
+  it("Toepassen schrijft pas na de klik, één keer, en de volledige diff is uitklapbaar", async () => {
+    const backend = createMockBackend();
+    const s = await backend.getSettings();
+    await backend.patchSettings({ revision: s.revision ?? "", aria_beheren: true });
+    const real = backend.assistantAsk.bind(backend);
+    const edit = vi.spyOn(backend, "ariaArnetSourceEdit");
+    vi.spyOn(backend, "assistantAsk").mockImplementation(async (...args) => {
+      const v = await real(...args);
+      return { ...v, code_wijziging: { bestand: "apps/command-center/src/i18n/nl.ts", oud: "Hulpjes", nieuw: "Agents", reden: "Naam in het menu" } } as AssistantView;
+    });
+    render(<App backend={backend} />);
+    await screen.findByText("Systeemstatus");
+    const work = within(await screen.findByRole("region", { name: "Werkplek met ARIA" }));
+    fireEvent.change(work.getByLabelText(/^Bericht aan/), { target: { value: "verander de naam Hulpjes in het menu naar Agents" } });
+    fireEvent.click(work.getByRole("button", { name: "Bericht versturen" }));
+    const apply = await work.findByRole("button", { name: "Toepassen" }, { timeout: 5000 });
+    expect(work.getByText("Volledige diff")).toBeTruthy();
+    expect(edit.mock.calls.filter((c) => c[4] === true)).toHaveLength(0);
+    fireEvent.click(apply);
+    await waitFor(() => expect(edit.mock.calls.filter((c) => c[4] === true)).toHaveLength(1));
+    expect(edit.mock.calls.find((c) => c[4] === true)!.slice(0, 4)).toEqual(["apps/command-center/src/i18n/nl.ts", "Hulpjes", "Agents", "Naam in het menu"]);
+    expect(work.queryByRole("button", { name: "Toepassen" })).toBeNull();
+  });
+
+  it("geen vervolgstap op de oude vraag als er intussen een nieuwe vraag is", async () => {
+    const backend = createMockBackend();
+    const realAsk = backend.assistantAsk.bind(backend);
+    const realRecord = backend.assistantRecordAction.bind(backend);
+    let release: () => void = () => {};
+    const gate = new Promise<void>((r) => (release = r));
+    vi.spyOn(backend, "assistantRecordAction").mockImplementation(async (...args) => {
+      await gate;
+      return realRecord(...args);
+    });
+    let first = true;
+    const ask = vi.spyOn(backend, "assistantAsk").mockImplementation(async (...args) => {
+      const v = await realAsk(...args);
+      const action = first && args[2] !== "/vervolg" ? "zoek in arnetos code naar noodstop" : null;
+      first = false;
+      return { ...v, action } as AssistantView;
+    });
+    render(<App backend={backend} />);
+    await screen.findByText("Systeemstatus");
+    const work = within(await screen.findByRole("region", { name: "Werkplek met ARIA" }));
+    const say = (t: string) => {
+      fireEvent.change(work.getByLabelText(/^Bericht aan/), { target: { value: t } });
+      fireEvent.click(work.getByRole("button", { name: "Bericht versturen" }));
+    };
+    say("Kun je in je broncode de noodstop vinden?");
+    await waitFor(() => expect(ask).toHaveBeenCalledTimes(1), { timeout: 5000 });
+    await new Promise((r) => setTimeout(r, 200));
+    say("Hoe gaat het met de verkoop?");
+    await new Promise((r) => setTimeout(r, 100));
+    release();
+    await waitFor(() => expect(ask.mock.calls.length).toBeGreaterThanOrEqual(2), { timeout: 5000 });
+    await new Promise((r) => setTimeout(r, 800));
+    expect(ask.mock.calls.filter((c) => c[2] === "/vervolg")).toHaveLength(0);
+  }, 15000);
+
+  it("de demo-backend volgt de kern bij /vervolg: alleen na een uitkomst, hooguit 3, niet bij de noodstop", async () => {
+    const backend = createMockBackend();
+    const v = await backend.assistantAsk("aria", null, "Zoek in je broncode naar guard", undefined, []);
+    const id = v.conversation.id;
+    await expect(backend.assistantAsk("aria", id, "/vervolg", undefined, [])).rejects.toContain("geen nieuwe uitkomst");
+    for (let i = 0; i < 3; i++) {
+      await backend.assistantRecordAction("aria", id, null, `uitkomst ${i}`);
+      await backend.assistantAsk("aria", id, "/vervolg", undefined, []);
+    }
+    await backend.assistantRecordAction("aria", id, null, "nog een uitkomst");
+    await expect(backend.assistantAsk("aria", id, "/vervolg", undefined, [])).rejects.toContain("automatische stappen");
+    const user = (await backend.assistantView(id)).messages.filter((m) => m.role === "gebruiker");
+    expect(user.map((m) => m.content)).toEqual(["Zoek in je broncode naar guard"]);
+    await backend.setEmergencyStop(true, "test");
+    await expect(backend.assistantAsk("aria", id, "/vervolg", undefined, [])).rejects.toContain("Noodstop");
+  });
+
+  it("een handeling van de AI (bestand zoeken) wordt geen broncode-zoekopdracht", async () => {
+    const backend = createMockBackend();
+    const real = backend.assistantAsk.bind(backend);
+    const src = vi.spyOn(backend, "ariaArnetSourceSearch");
+    vi.spyOn(backend, "assistantAsk").mockImplementation(async (...args) => ({ ...(await real(...args)), action: "zoek bugs" }) as AssistantView);
+    render(<App backend={backend} />);
+    await screen.findByText("Systeemstatus");
+    const work = within(await screen.findByRole("region", { name: "Werkplek met ARIA" }));
+    fireEvent.change(work.getByLabelText(/^Bericht aan/), { target: { value: "Kun je je eigen broncode lezen?" } });
+    fireEvent.click(work.getByRole("button", { name: "Bericht versturen" }));
+    await waitFor(() => expect(work.getAllByText(/bugs/).length).toBeGreaterThan(0), { timeout: 5000 });
+    await new Promise((r) => setTimeout(r, 300));
+    expect(src).not.toHaveBeenCalled();
+  });
 });

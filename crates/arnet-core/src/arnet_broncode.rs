@@ -150,6 +150,28 @@ fn nested_note(settings: &Settings, root: &Path) -> String {
     format!("Let op: de ingestelde map ({configured}) bevat de broncode in een submap; ARNET gebruikt {}. Je kunt dat pad zelf instellen bij {INSTELLING}.\n", root.display())
 }
 
+/// Hooguit zoveel tekens diff in het bericht; de volledige diff staat in `EditReport.diff` (uitklapbaar op de kaart).
+const DIFF_IN_BERICHT: usize = 4_000;
+
+/// De diff voor in het bericht: hele regels tot DIFF_IN_BERICHT tekens, en eerlijk hoeveel regels er niet bij staan.
+pub(crate) fn diff_kort(diff: &str) -> String {
+    if diff.chars().count() <= DIFF_IN_BERICHT {
+        return diff.to_string();
+    }
+    let mut out = String::new();
+    let mut shown = 0;
+    let lines: Vec<&str> = diff.lines().collect();
+    for l in &lines {
+        if out.chars().count() + l.chars().count() + 1 > DIFF_IN_BERICHT {
+            break;
+        }
+        out.push_str(l);
+        out.push('\n');
+        shown += 1;
+    }
+    format!("{out}(… diff afgekapt, {} regels niet getoond; open \"Volledige diff\" op de kaart)", lines.len() - shown)
+}
+
 /// B382: een wijziging in de broncode verandert de geïnstalleerde app niet vanzelf.
 pub const OPNIEUW_BOUWEN: &str = "Let op: dit verandert de broncode in je map, niet de app die nu draait; je ziet het pas na opnieuw bouwen (een eigen build of een nieuwe release).";
 
@@ -796,7 +818,8 @@ pub fn edit_file(
                 rep.message = rep.error.clone();
                 return rep;
             }
-            match before.matches(old).count() {
+            // Ook overlappende plekken tellen ("aa" komt in "aaa" twee keer voor): anders lijkt een plek uniek die het niet is.
+            match (0..before.len()).filter(|&i| before.is_char_boundary(i) && before[i..].starts_with(old)).count() {
                 0 => {
                     rep.state = "mislukt".into();
                     rep.error = "De te vervangen code staat niet (precies zo) in het bestand; lees het bestand opnieuw".into();
@@ -837,7 +860,7 @@ pub fn edit_file(
         rep.message = format!(
             "Klaar om \"{}\" in ArnetOS aan te passen (met automatische back-up vóór schrijven). Bevestig dit eerst.{warn} {OPNIEUW_BOUWEN}\n```diff\n{}\n```",
             rep.path,
-            rep.diff.chars().take(4_000).collect::<String>()
+            diff_kort(&rep.diff)
         );
         return rep;
     }
@@ -880,7 +903,7 @@ pub fn edit_file(
         format!(
             "ArnetOS-bestand \"{}\" bijgewerkt (gecontroleerd op schijf). Automatische back-up: {backup_id}. {OPNIEUW_BOUWEN}\n```diff\n{}\n```",
             rep.path,
-            rep.diff.chars().take(4_000).collect::<String>()
+            diff_kort(&rep.diff)
         )
     } else {
         format!("Schrijven kon niet worden geverifieerd; zet eventueel back-up {backup_id} terug.")
@@ -1081,5 +1104,20 @@ mod tests {
         std::fs::write(repo.join("crates/arnet-core/src/groot.rs"), groot).unwrap();
         let stuk = read_range(&repo, "crates/arnet-core/src/groot.rs", 10, 0).unwrap();
         assert!(stuk.contains("regels 10-309 van 1000") && stuk.contains("lees verder vanaf regel 310"), "{}", stuk.lines().next().unwrap());
+    }
+
+    #[test]
+    fn review_b382_overlappende_plekken_en_afgekapte_diff() {
+        let (_d, paths, repo) = fake_repo();
+        std::fs::write(repo.join("crates/arnet-core/src/x.rs"), "aaa\n").unwrap();
+        // "aa" staat op twee (overlappende) plekken: niet uniek, dus niet vervangen.
+        let rep = edit_file(&paths, &repo, "crates/arnet-core/src/x.rs", Some("aa"), "b", "test", false);
+        assert!(rep.error.contains("2 keer"), "{rep:?}");
+        // Een lange diff: hele regels, en eerlijk hoeveel er niet getoond zijn; de volledige diff blijft in `diff`.
+        let lang: String = (0..400).map(|i| format!("regel nummer {i} met wat tekst\n")).collect();
+        let rep = edit_file(&paths, &repo, "crates/arnet-core/src/lang.rs", None, &lang, "test", false);
+        assert!(rep.message.contains("diff afgekapt") && rep.message.contains("regels niet getoond"), "{}", rep.message.lines().last().unwrap_or(""));
+        assert!(rep.diff.contains("regel nummer 399"));
+        assert_eq!(diff_kort("kort"), "kort");
     }
 }

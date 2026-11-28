@@ -1322,15 +1322,19 @@ pub fn promises_self_action(sentence: &str) -> bool {
 /// Belooft een zin dat ARIA later terugkomt met een uitkomst ("ik zoek het voor je en kom zo bij je terug", "I'll get
 /// back to you")? Dat is nooit waar: ARIA werkt niet op de achtergrond; alleen een agent of handeling doet iets (B380).
 pub fn promises_later(sentence: &str) -> bool {
-    const LATER: [&str; 22] = [
+    // Altijd een belofte om later terug te komen.
+    const STERK: [&str; 15] = [
         "kom zo bij je terug", "kom ik bij je terug", "kom later bij je terug", "kom ik later", "kom er zo op terug", "kom erop terug",
-        "kom bij je terug", "laat het je zo weten", "laat ik het je weten", "hoor je zo van me", "je hoort van me", "meld me zo",
-        "laat ik weten", "laat ik je weten", "zodra het is verwerkt", "krijg je een update", "ik zet het voorstel klaar", "binnenkort kun je",
-        "get back to you", "i'll come back", "i will come back", "you'll hear from me",
+        "kom bij je terug", "laat het je zo weten", "hoor je zo van me", "je hoort van me", "meld me zo", "get back to you", "i'll come back",
+        "i will come back", "you'll hear from me",
     ];
+    // Alleen een belofte in de toekomstvorm ("zodra …", "straks …"): "Hierbij laat ik je weten dat …" is gewoon een mededeling.
+    const ZWAK: [&str; 7] = ["laat ik het je weten", "laat ik weten", "laat ik je weten", "krijg je een update", "ik zet het voorstel klaar", "binnenkort kun je", "zodra het is verwerkt"];
+    const TOEKOMST: [&str; 8] = ["zodra", "straks", " zo ", "later", "binnenkort", "wanneer ik", "als ik klaar", "als het klaar"];
     const NOT_A_PROMISE: [&str; 4] = [" als je", "?", " if you", " zal ik"];
     let l = format!(" {} ", sentence.to_lowercase().replace(['\u{2018}', '\u{2019}'], "'"));
-    LATER.iter().any(|d| l.contains(d)) && !NOT_A_PROMISE.iter().any(|n| l.contains(n))
+    let belofte = STERK.iter().any(|d| l.contains(d)) || (ZWAK.iter().any(|d| l.contains(d)) && TOEKOMST.iter().any(|t| l.contains(t)));
+    belofte && !NOT_A_PROMISE.iter().any(|n| l.contains(n))
 }
 
 /// Haalt zinnen weg die iets beweren of beloven zonder bewijs (B88): uitvoering mag alleen worden
@@ -1607,25 +1611,41 @@ fn facts(conn: &Connection, paths: &Paths, settings: &Settings, context: &str, t
     }
 }
 
-/// Gaat het gesprek over de eigen broncode van ARNET (B245)?
-fn over_broncode(context: &str) -> bool {
-    has_any(
-        context,
-        &[
-            "broncode", "source code", "arnetos", "arnet os", "code aanpass", "code wijzig", "code lezen", "software aanpass",
-            "in de code", "rust", "react", "tauri", "module", "bug", "functie toevoeg", "verander in arnet", "pas arnet aan",
-            // B382: iets aan ARNET zelf veranderen (naam in het menu, knoppen, scherm) is ook een broncodevraag.
-            "knop", "avatar", "verander naam", "hernoem", "in het menu", "in de app", "interface", "layout", "lay-out",
-        ],
-    )
+/// Komt een van deze woorden als heel woord voor? Een sleutel die op `*` eindigt mag langer doorlopen ("aanpass*" →
+/// aanpassen). Zo is "reacties" geen "react", "rustig" geen "rust" en "debug" geen "bug" (review B380).
+fn has_word(text: &str, keys: &[&str]) -> bool {
+    let l = text.to_lowercase();
+    let grens = |c: Option<char>| c.is_none_or(|c| !c.is_alphanumeric() && c != '_');
+    keys.iter().any(|k| {
+        let (k, open) = match k.strip_suffix('*') {
+            Some(stam) => (stam, true),
+            None => (*k, false),
+        };
+        l.match_indices(k).any(|(i, _)| grens(l[..i].chars().next_back()) && (open || grens(l[i + k.len()..].chars().next())))
+    })
 }
 
-/// B380: zegt een zin dat een instelling "niet beschikbaar is in jouw versie"? Over de broncodemap is dat nooit waar
-/// (het model nam het in de test over uit zijn eigen eerdere antwoord).
+/// Gaat het gesprek over de eigen broncode van ARNET (B245)? Hele woorden; iets in ARNET zelf veranderen (een naam
+/// in het menu, een knop) telt alleen met een werkwoord voor veranderen erbij (B382).
+fn over_broncode(context: &str) -> bool {
+    has_word(
+        context,
+        &[
+            "broncode*", "source code", "sourcecode", "arnetos", "arnet os", "code aanpass*", "code wijzig*", "code lezen", "software aanpass*",
+            "in de code", "in je code", "rust-code", "rust", "react-component*", "tauri", "bug", "bugs", "functie toevoeg*", "verander in arnet",
+            "pas arnet aan", "arnet_code_*",
+        ],
+    ) || (has_word(context, &["verander*", "hernoem*", "wijzig*", "maak van", "pas", "aanpass*"]) && has_word(context, &["knop", "knoppen", "menu", "avatar", "menu-item*", "in het menu", "naam"]))
+}
+
+/// B380: zegt een zin dat de broncode-instelling "niet beschikbaar is in jouw versie"? Dat is nooit waar (het model nam
+/// het in de test over uit zijn eigen eerdere antwoord). Alleen een zin die zelf over de map, de instelling of de
+/// broncode gaat: "deze functie van de TikTok-API is nog niet beschikbaar in deze versie" blijft staan.
 fn ontkent_broncode_instelling(sentence: &str) -> bool {
     let l = sentence.to_lowercase();
-    (l.contains("versie") || l.contains("version"))
-        && ["niet beschikbaar", "nog niet", "bestaat niet", "zit niet", "ontbreekt", "not available", "isn't available"].iter().any(|w| l.contains(w))
+    has_word(&l, &["versie", "version"])
+        && ["niet beschikbaar", "nog niet beschikbaar", "bestaat niet", "bestaat nog niet", "zit niet", "ontbreekt", "not available", "isn't available"].iter().any(|w| l.contains(w))
+        && has_word(&l, &["instelling*", "map", "broncode*", "broncodemap", "source_dir", "arnet_source_dir", "setting*", "source code"])
 }
 
 /// B350: gaat het gesprek over TikTok, Instagram of cijfers als volgers en weergaven?
@@ -1956,7 +1976,7 @@ Broncode (B382): zoek met woorden die in de code staan (Engels, namen van bestan
 zoek- of leeshandeling krijg je automatisch de uitkomst terug en mag je verder (hooguit 3 stappen): lees dan het juiste stuk \
 met arnet_code_lezen en antwoord pas als je de code echt zag. arnet_code_wijzigen is alleen een VOORSTEL: ARNET toont de \
 diff en de gebruiker klikt zelf op Toepassen; zeg nooit dat het al veranderd is, en zeg dat de app pas verandert na opnieuw \
-bouwen. Gebruik bij \"oud\" letterlijk tekst die je in een leesuitkomst zag. Vraagt de gebruiker iets in ARNET zelf te \
+bouwen. Gebruik bij \"oud\" letterlijk tekst die je in een leesuitkomst zag, zonder de regelnummers (\"12: \") ervoor. Vraagt de gebruiker iets in ARNET zelf te \
 veranderen (een naam in het menu, een knop, een scherm, een tekst), dan is dat een wijziging in de broncode: zoek het (bijv. \
 de tekst zelf of de naam van de component), lees het stuk en stel het voor met arnet_code_wijzigen; zet dat niet bij het team \
 en beloof niet dat het later gebeurt. Bij een brede vraag (\"zoek naar bugs\") begin je zelf: zoek op woorden als unwrap \
@@ -2029,6 +2049,15 @@ pub fn read_action(raw: &str) -> Option<String> {
     (!sentences.is_empty()).then(|| sentences.join("; "))
 }
 
+/// Review B382: alleen de broncode-handelingen uit een opdrachtzin (voor een vervolgstap); de rest valt weg.
+pub fn alleen_broncode(action: &str) -> Option<String> {
+    let delen: Vec<&str> = action
+        .split("; ")
+        .filter(|d| d.starts_with("zoek in arnetos code naar ") || d.starts_with("lees arnetos bestand ") || *d == "toon arnetos broncode")
+        .collect();
+    (!delen.is_empty()).then(|| delen.join("; "))
+}
+
 /// Een pad binnen de broncode zoals de router het accepteert: geen spaties, `..` of rare tekens.
 fn code_pad(v: &serde_json::Value) -> Option<String> {
     let p = v.as_str()?.trim().trim_start_matches("./").replace('\\', "/");
@@ -2049,13 +2078,28 @@ pub fn read_code_edit(raw: &str) -> Option<CodeWijziging> {
     };
     let h = list.into_iter().find(|h| h["soort"].as_str().map(str::trim) == Some("arnet_code_wijzigen"))?;
     let bestand = code_pad(&h["bestand"])?;
-    let oud = h["oud"].as_str().unwrap_or("").to_string();
-    let nieuw = h["nieuw"].as_str()?.to_string();
+    let oud = zonder_regelnummers(h["oud"].as_str().unwrap_or(""));
+    let nieuw = zonder_regelnummers(h["nieuw"].as_str()?);
     if oud.chars().count() > 6_000 || nieuw.chars().count() > 12_000 || (oud.trim().is_empty() && nieuw.trim().is_empty()) || oud == nieuw {
         return None;
     }
     let reden = plain(&h["reden"], 200).unwrap_or_else(|| "Voorgesteld door ARIA in de chat".into());
     Some(CodeWijziging { bestand, oud, nieuw, reden })
+}
+
+/// Heeft elke niet-lege regel een regelnummer zoals in een leesuitkomst ("12: code"), dan dat voorvoegsel weghalen:
+/// zo staat het niet in het bestand (review B382). Anders blijft de tekst zoals hij is.
+fn zonder_regelnummers(t: &str) -> String {
+    let nummer = |l: &str| {
+        let d = l.chars().take_while(char::is_ascii_digit).count();
+        (d > 0 && l[d..].starts_with(": ")).then(|| d + 2)
+    };
+    let regels: Vec<&str> = t.split('\n').collect();
+    if regels.iter().all(|l| l.trim().is_empty() || nummer(l).is_some()) && regels.iter().any(|l| nummer(l).is_some()) {
+        regels.iter().map(|l| nummer(l).map_or(*l, |n| &l[n..])).collect::<Vec<_>>().join("\n")
+    } else {
+        t.to_string()
+    }
 }
 
 /// B382: tekst waarmee de interface na de uitkomst van een broncode-handeling één vervolgbeurt vraagt. Er komt geen
@@ -2066,7 +2110,8 @@ pub const MAX_VERVOLG: usize = 3;
 
 /// De vraag waarop een vervolgbeurt antwoordt, en de uitkomsten die er sindsdien bij kwamen.
 fn vervolg_vraag(conn: &Connection, id: i64) -> Result<(String, String, usize), String> {
-    let all = messages(conn, id, false)?;
+    // Ook berichten die alleen getoond worden (een mislukte beurt) tellen mee voor de grens van MAX_VERVOLG.
+    let all = messages(conn, id, true)?;
     let Some(pos) = all.iter().rposition(|m| m.role == "gebruiker" && m.soort != OPDRACHT) else {
         return Err("Er is geen vraag om op verder te gaan".into());
     };
@@ -2127,7 +2172,7 @@ fn one_action(h: &serde_json::Value) -> Option<String> {
         }
         "bestand_openen" => {
             let name = h["naam"].as_str()?.trim();
-            let safe = !name.is_empty() && name.chars().count() <= 120 && !name.chars().any(|c| c.is_control() || matches!(c, '/' | '\\' | '"'));
+            let safe = !name.is_empty() && name.chars().count() <= 120 && !name.chars().any(|c| c.is_control() || matches!(c, '/' | '\\' | '"' | ';'));
             safe.then(|| format!("open het bestand {name}"))
         }
         "hardware_tonen" => Some("welke hardware heb ik".into()),
@@ -2763,7 +2808,19 @@ dat deel van het gesprek niet meer ziet en vraag het na; zeg niet dat het niet g
     crate::ai::stage("controleren", "ARNET controleert het antwoord (geen verzonnen beloftes of cijfers)");
     let (answer, mut wanted) = read_reply(&raw);
     let action = read_action(&raw);
-    let code_edit = if speaker == ARIA { read_code_edit(&raw) } else { None };
+    // Review B382: in een vervolgstap alleen broncode-handelingen (geen website openen of winkel ophalen op grond van
+    // tekst uit de broncode).
+    let action = if vervolg_beurt { action.and_then(|a| alleen_broncode(&a)) } else { action };
+    let mut code_edit = if speaker == ARIA { read_code_edit(&raw) } else { None };
+    // Een bestaand bestand wijzigen kan alleen met de exacte oude tekst; een leeg "oud" zou het hele bestand vervangen.
+    let mut geweigerd_voorstel = false;
+    if let Some(c) = code_edit.as_ref().filter(|c| c.oud.trim().is_empty()) {
+        let bestaat = crate::arnet_broncode::resolve_root(settings).map(|r| r.join(&c.bestand).exists()).unwrap_or(false);
+        if bestaat {
+            code_edit = None;
+            geweigerd_voorstel = true;
+        }
+    }
     let handelt = action.is_some() || code_edit.is_some();
     // ARIA voert in dit antwoord zelf niets uit: elke bewering of belofte over versturen, betalen,
     // inplannen of verhogen gaat eruit; de echte stand komt hieronder van ARNET zelf (B88).
@@ -2801,7 +2858,11 @@ dat deel van het gesprek niet meer ziet en vraag het na; zeg niet dat het niet g
     // Alleen echt werk gaat naar het team; de assistent zegt eerlijk dat er (nog) niemand aan werkt.
     // "Iedere maandag om 9 uur …" (B89): een automatisering i.p.v. een eenmalige opdracht.
     // B340: een vraag ("Kan ARNET elke maandag …?", "Welke producten deze week?") is geen opdracht om iets in te plannen.
-    let schedule = if about_money(text) || info_vraag(text) { None } else { crate::planner::parse_schedule(text) };
+    // Review B382: een vervolgstap doet het nawerk van de vraag niet opnieuw (geen tweede automatisering, geen team).
+    let schedule = if vervolg_beurt || about_money(text) || info_vraag(text) { None } else { crate::planner::parse_schedule(text) };
+    if vervolg_beurt {
+        wanted.clear();
+    }
     // B340: "pas die offerte aan", "doe het nu echt" is ook een opdracht (niet bij geld: dat blijft via goedkeuring).
     let go_ahead = wants_work(text) || asks_team(text) || (team_offered && consents(text)) || (!about_money(text) && wants_change(text));
     let gated = !wanted.is_empty() && !go_ahead && schedule.is_none();
@@ -2894,7 +2955,7 @@ dat deel van het gesprek niet meer ziet en vraag het na; zeg niet dat het niet g
             .map(|line| {
                 zinnen(line)
                     .into_iter()
-                    .filter(|s| (handelt || !promises_self_action(s)) && !promises_later(s) && !noemt_onbekend(s))
+                    .filter(|s| (handelt || !promises_self_action(s)) && (code_edit.is_some() || !promises_later(s)) && !noemt_onbekend(s))
                     .collect::<String>()
             })
             .collect();
@@ -2931,8 +2992,11 @@ dat deel van het gesprek niet meer ziet en vraag het na; zeg niet dat het niet g
     if gated && started.is_empty() {
         answer.push_str(&format!("\n\n{}", lang.no_team_note()));
     }
+    if geweigerd_voorstel {
+        answer.push_str("\n\n(Het voorgestelde codevoorstel is niet getoond: om een bestaand bestand te wijzigen is de exacte oude tekst nodig, anders zou het hele bestand vervangen worden.)");
+    }
     // Vaste regels van ARNET zelf, los van wat de AI schreef.
-    if about_money(text) {
+    if about_money(text) && !vervolg_beurt {
         answer.push_str(&format!("\n\n{}", lang.money_note()));
     } else if stripped && claim_weggehaald(&origineel, &answer) {
         answer.push_str(&format!("\n\n{}", lang.claim_note()));
@@ -2956,7 +3020,7 @@ dat deel van het gesprek niet meer ziet en vraag het na; zeg niet dat het niet g
     }
     // B288: klacht, review, juridische stappen of een belofte namens de winkel? Dan de regel over de eigenaar uit
     // de eigen voorwaarden erbij, letterlijk (niet op het taalmodel vertrouwen; geen vaste regel in de code).
-    if lang == Lang::Nl && crate::winkelfeiten::vraagt_om_escalatie(text) && !answer.to_lowercase().contains("eigenaar") {
+    if !vervolg_beurt && lang == Lang::Nl && crate::winkelfeiten::vraagt_om_escalatie(text) && !answer.to_lowercase().contains("eigenaar") {
         let regels = crate::leren::context(conn, settings, &model_agent, &format!("{text} escalatie naar de eigenaar")).unwrap_or_default();
         if let Some(regel) = crate::winkelfeiten::escalatieregel(&format!("{kennis}\n{regels}")) {
             answer.push_str(&format!("\n\nVolgens je winkelvoorwaarden: \"{regel}.\" Beloof de klant intussen niets."));
@@ -2966,7 +3030,8 @@ dat deel van het gesprek niet meer ziet en vraag het na; zeg niet dat het niet g
     // nooit een sleutel. Ze wachten op goedkeuring en worden tot dan niet gebruikt.
     let bekend: Vec<String> = crate::geheugen::list(conn, None).unwrap_or_default().into_iter().map(|m| m.content.to_lowercase()).collect();
     let mut voorgesteld = Vec::new();
-    for p in read_memory(&raw).into_iter().filter(|p| uit_eigen_woorden(p, text) && !bekend.contains(&p.to_lowercase())) {
+    let voorstellen = if vervolg_beurt { Vec::new() } else { read_memory(&raw) };
+    for p in voorstellen.into_iter().filter(|p| uit_eigen_woorden(p, text) && !bekend.contains(&p.to_lowercase())) {
         let n = crate::geheugen::NewMemory {
             agent_id: None,
             kind: "voorkeur".into(),
@@ -4156,6 +4221,81 @@ mod tests {
         assert!(a.contains("De instelling bestaat wel") && a.contains("ARIA-acties"), "{a}");
         let req = seen.lock().unwrap()[1].2.clone();
         assert!(req.contains("gaan altijd vóór wat jij eerder in dit gesprek zei") && req.contains("NIET beschikbaar"), "regel en feit gaan mee bij een vervolgvraag");
+    }
+
+    #[test]
+    fn review_b382_woorden_en_beloftes_niet_te_breed() {
+        // Hele woorden: "reacties", "rustig" en "debug" gaan niet over de broncode.
+        assert!(!over_broncode("Hoeveel reacties kreeg mijn post? Het was rustig. Debug-modus van de printer."));
+        assert!(over_broncode("Zoek een bug in de broncode") && over_broncode("Kun je React-componenten lezen in de code?"));
+        assert!(over_broncode("maak van de knoppen onder de avatar één knop") && !over_broncode("Klik op de knop Verzenden"));
+        // Alleen een zin over de map of instelling wordt weggehaald.
+        assert!(!ontkent_broncode_instelling("Die functie is nog niet beschikbaar in deze versie van de TikTok-API."));
+        assert!(!ontkent_broncode_instelling("In versie 0.24 is dit nog niet opgelost."));
+        assert!(ontkent_broncode_instelling("Die instelling is niet beschikbaar in jouw versie."));
+        // Brede woorden zijn alleen een belofte in de toekomstvorm.
+        assert!(!promises_later("Hierbij laat ik je weten dat de code in store.rs staat."));
+        assert!(!promises_later("Na opnieuw bouwen krijg je een update van de app."));
+        assert!(promises_later("Zodra het klaar is, laat ik je weten wat ik vond."));
+        // Regelnummers uit een leesuitkomst horen niet bij de tekst; gewone tekst blijft zoals hij is.
+        assert_eq!(zonder_regelnummers("12: fn a() {\n13:     b();\n14: }"), "fn a() {\n    b();\n}");
+        assert_eq!(zonder_regelnummers("let x = 12: 3;"), "let x = 12: 3;");
+        assert_eq!(zonder_regelnummers("12: a\nb"), "12: a\nb", "niet elke regel heeft een nummer: niets weghalen");
+        // Een ';' in een bestandsnaam knipt de opdrachtzin niet in stukken.
+        assert!(read_action(&json!({"handeling": {"soort": "bestand_openen", "naam": "a;open google"}}).to_string()).is_none());
+        assert_eq!(alleen_broncode("open nu.nl; zoek in arnetos code naar guard").as_deref(), Some("zoek in arnetos code naar guard"));
+        assert!(alleen_broncode("open nu.nl").is_none());
+    }
+
+    #[test]
+    fn review_b382_vervolgbeurt_doet_geen_nawerk_en_telt_mislukte_beurten() {
+        let (_d, p, conn) = setup();
+        let antwoord = json!({"antwoord": "Ik zoek het.", "taken": [{"agent": "finance", "opdracht": "Controleer de facturen"}],
+            "handeling": [{"soort": "arnet_code_zoeken", "tekst": "todo"}, {"soort": "website_openen", "url": "https://nu.nl"}],
+            "onthouden": ["De gebruiker werkt elke maandag aan de code"]}).to_string();
+        let (s, _) = ai(vec![antwoord.clone(), antwoord.clone(), antwoord]);
+        let e = Endpoints::default();
+        let v = ask(&conn, &p, &s, &e, None, "Zoek elke maandag om 9 uur in je broncode naar todo").unwrap();
+        let id = v.conversation.id;
+        assert_eq!(crate::planner::list(&conn).unwrap().len(), 1, "de vraag zelf maakt één automatisering");
+        let voorstellen = crate::geheugen::list(&conn, None).unwrap().len();
+        for _ in 0..2 {
+            record_action(&conn, &p, ARIA, Some(id), None, "crates/arnet-core/src/a.rs:1: // todo").unwrap();
+            let w = ask(&conn, &p, &s, &e, Some(id), VERVOLG).unwrap();
+            assert_eq!(w.action.as_deref(), Some("zoek in arnetos code naar todo"), "in een vervolgstap alleen broncode-handelingen");
+        }
+        assert_eq!(crate::planner::list(&conn).unwrap().len(), 1, "geen tweede of derde automatisering door een vervolgstap");
+        assert_eq!(crate::geheugen::list(&conn, None).unwrap().len(), voorstellen, "geen geheugenvoorstel uit een vervolgstap");
+        // Een mislukte beurt (alleen getoond) telt mee voor de grens van 3.
+        let (_d2, p2, conn2) = setup();
+        let (s2, _) = ai(vec![json!({"antwoord": "Ik zoek.", "handeling": {"soort": "arnet_code_zoeken", "tekst": "guard"}}).to_string()]);
+        let v = ask(&conn2, &p2, &s2, &e, None, "Zoek in je broncode naar guard").unwrap();
+        let id2 = v.conversation.id;
+        for _ in 0..MAX_VERVOLG {
+            insert_message(&conn2, id2, "assistent", "Het lukte me nu niet om te antwoorden", true).unwrap();
+        }
+        record_action(&conn2, &p2, ARIA, Some(id2), None, "uitkomst").unwrap();
+        assert!(ask(&conn2, &p2, &s2, &e, Some(id2), VERVOLG).unwrap_err().contains("automatische stappen"));
+    }
+
+    #[test]
+    fn review_b382_geen_leeg_oud_voor_een_bestaand_bestand() {
+        let (d, p, conn) = setup();
+        let repo = d.path().join("repo");
+        std::fs::create_dir_all(repo.join("crates/arnet-core/src")).unwrap();
+        std::fs::create_dir_all(repo.join("apps/command-center")).unwrap();
+        std::fs::write(repo.join("crates/arnet-core/Cargo.toml"), "").unwrap();
+        std::fs::write(repo.join("apps/command-center/package.json"), "{}").unwrap();
+        std::fs::write(repo.join("crates/arnet-core/src/a.rs"), "fn a() {}\n").unwrap();
+        let (s, _) = ai(vec![
+            json!({"antwoord": "Hier is mijn voorstel.", "handeling": {"soort": "arnet_code_wijzigen", "bestand": "crates/arnet-core/src/a.rs", "oud": "", "nieuw": "alles weg"}}).to_string(),
+            json!({"antwoord": "Een nieuw bestand.", "handeling": {"soort": "arnet_code_wijzigen", "bestand": "crates/arnet-core/src/nieuw.rs", "oud": "", "nieuw": "fn b() {}"}}).to_string(),
+        ]);
+        let s = Settings { arnet_source_dir: repo.to_string_lossy().into(), ..s };
+        let v = ask(&conn, &p, &s, &Endpoints::default(), None, "verander de broncode van a.rs").unwrap();
+        assert!(v.code_wijziging.is_none() && v.messages.last().unwrap().content.contains("exacte oude tekst"), "{:?}", v.messages);
+        let v = ask(&conn, &p, &s, &Endpoints::default(), Some(v.conversation.id), "maak een nieuw broncodebestand").unwrap();
+        assert_eq!(v.code_wijziging.map(|c| c.bestand).as_deref(), Some("crates/arnet-core/src/nieuw.rs"), "een nieuw bestand mag");
     }
 
     #[test]

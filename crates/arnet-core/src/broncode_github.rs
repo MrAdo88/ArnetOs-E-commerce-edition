@@ -223,7 +223,9 @@ pub fn tree(ctx: &Ctx, bron: &Bron, sha: &str) -> Result<(Vec<Entry>, bool), Str
 
 /// Eén bestand van deze commit (ruw, van raw.githubusercontent.com), per commit bewaard.
 fn raw_file(ctx: &Ctx, bron: &Bron, sha: &str, rel: &str) -> Result<String, String> {
-    let cached = repo_dir(ctx, bron).join(sha).join("files").join(rel);
+    // Review B382: niet het pad zelf als bestandsnaam (op Windows en macOS zijn "Foo.rs" en "foo.rs" hetzelfde
+    // bestand), maar een hash ervan; het pad is al gecontroleerd (`check_path`).
+    let cached = repo_dir(ctx, bron).join(sha).join("files").join(cache_name(rel));
     if let Ok(t) = std::fs::read_to_string(&cached) {
         return Ok(t);
     }
@@ -232,7 +234,11 @@ fn raw_file(ctx: &Ctx, bron: &Bron, sha: &str, rel: &str) -> Result<String, Stri
     if let Some(t) = &ctx.token {
         req = req.set("Authorization", &format!("Bearer {}", t.trim()));
     }
-    let resp = req.call().map_err(|e| fout(e, bron, ctx.token.is_some()))?;
+    let resp = req.call().map_err(|e| match e {
+        // Eén bestand niet gevonden is geen fout van de hele repository.
+        ureq::Error::Status(404, _) => format!("GitHub: bestand {rel} niet gevonden (tak {})", bron.branch),
+        other => fout(other, bron, ctx.token.is_some()),
+    })?;
     let mut body = Vec::new();
     resp.into_reader()
         .take(MAX_RAW + 1)
@@ -250,9 +256,24 @@ fn raw_file(ctx: &Ctx, bron: &Bron, sha: &str, rel: &str) -> Result<String, Stri
     Ok(text)
 }
 
-/// Vermelding boven elke uitkomst: waar het vandaan komt en dat het alleen lezen is.
+/// Bestandsnaam in de cache voor een pad: hoofdletterveilig en zonder mappen.
+fn cache_name(rel: &str) -> String {
+    use sha2::{Digest, Sha256};
+    Sha256::digest(rel.as_bytes()).iter().map(|b| format!("{b:02x}")).collect()
+}
+
+/// Vermelding boven elke uitkomst: dat het informatie is (geen opdracht), waar het vandaan komt en dat het alleen lezen is.
 pub fn label(bron: &Bron, sha: &str) -> String {
-    format!("Via GitHub (alleen lezen): {}, tak {}, commit {}", bron.name(), bron.branch, &sha[..7.min(sha.len())])
+    format!("{}\nVia GitHub (alleen lezen): {}, tak {}, commit {}", crate::github::UNTRUSTED, bron.name(), bron.branch, &sha[..7.min(sha.len())])
+}
+
+/// Staat een bestand niet in de lijst, dan eerlijk zeggen of die lijst wel volledig was.
+fn niet_in_lijst(rel: &str, bron: &Bron, truncated: bool) -> String {
+    if truncated {
+        format!("Bestand {rel} staat niet in de bestandenlijst van GitHub, maar die lijst is onvolledig (GitHub kapte hem af); het kan dus wel bestaan")
+    } else {
+        format!("Bestand {rel} staat niet in de ArnetOS-broncode op GitHub (tak {})", bron.branch)
+    }
 }
 
 fn version(ctx: &Ctx, bron: &Bron, sha: &str) -> String {
@@ -333,9 +354,9 @@ pub fn read_file(ctx: &Ctx, bron: &Bron, rel: &str) -> Result<String, String> {
         return Err("Geef een bestandspad binnen de ArnetOS-broncode (bijv. crates/arnet-core/src/assistent.rs)".into());
     }
     let sha = head_sha(ctx, bron)?;
-    let (entries, _) = tree(ctx, bron, &sha)?;
+    let (entries, truncated) = tree(ctx, bron, &sha)?;
     let Some(entry) = entries.iter().find(|e| e.path == rel) else {
-        return Err(format!("Bestand {rel} staat niet in de ArnetOS-broncode op GitHub (tak {})", bron.branch));
+        return Err(niet_in_lijst(&rel, bron, truncated));
     };
     if entry.size > MAX_FILE {
         return Err(format!("Bestand is groter dan {} KB; gebruik zoeken om het juiste deel te vinden", MAX_FILE / 1024));
@@ -354,9 +375,9 @@ pub fn read_range(ctx: &Ctx, bron: &Bron, rel: &str, van: usize, tot: usize) -> 
         return Err("Geef een bestandspad binnen de ArnetOS-broncode".into());
     }
     let sha = head_sha(ctx, bron)?;
-    let (entries, _) = tree(ctx, bron, &sha)?;
+    let (entries, truncated) = tree(ctx, bron, &sha)?;
     let Some(entry) = entries.iter().find(|e| e.path == rel) else {
-        return Err(format!("Bestand {rel} staat niet in de ArnetOS-broncode op GitHub (tak {})", bron.branch));
+        return Err(niet_in_lijst(&rel, bron, truncated));
     };
     if entry.size > MAX_RAW {
         return Err(format!("Bestand is groter dan {} MB", MAX_RAW / 1024 / 1024));
@@ -369,7 +390,7 @@ pub fn read_range(ctx: &Ctx, bron: &Bron, rel: &str, van: usize, tot: usize) -> 
 pub fn search(ctx: &Ctx, bron: &Bron, needle: &str) -> Result<String, String> {
     let words = crate::arnet_broncode::zoekwoorden(needle)?;
     let sha = head_sha(ctx, bron)?;
-    let (entries, _) = tree(ctx, bron, &sha)?;
+    let (entries, truncated) = tree(ctx, bron, &sha)?;
     let mut files: Vec<&Entry> = entries.iter().filter(|e| SEARCH_ROOTS.iter().any(|r| e.path.starts_with(r))).collect();
     if files.is_empty() {
         files = entries.iter().collect();
@@ -407,6 +428,9 @@ pub fn search(ctx: &Ctx, bron: &Bron, needle: &str) -> Result<String, String> {
     if overgeslagen > 0 {
         out.push_str(&format!("\n({overgeslagen} bestand(en) niet doorzocht: hooguit {MAX_SEARCH_FILES} per zoekopdracht)"));
     }
+    if truncated {
+        out.push_str("\n(Let op: de bestandenlijst van GitHub is onvolledig; niet alle bestanden zijn doorzocht)");
+    }
     Ok(out)
 }
 
@@ -434,7 +458,8 @@ fn fetch_all(ctx: &Ctx, bron: &Bron, sha: &str, files: &[&Entry]) -> Vec<Result<
                         }
                         let r = raw_file(ctx, bron, sha, &e.path);
                         if let Err(msg) = &r {
-                            if msg.contains("limiet") || msg.contains("sleutel") || msg.contains("niet bereikbaar") {
+                            // Alleen bij limiet, sleutel of geen internet stoppen; één ontbrekend bestand (404) niet.
+                            if ["limiet", "weigert de leessleutel", "vraagt om een sleutel", "geen leesrecht", "toegang geweigerd", "niet bereikbaar"].iter().any(|w| msg.contains(w)) {
                                 if let Ok(mut g) = stop_error.lock() {
                                     if g.is_empty() {
                                         *g = msg.clone();
@@ -524,14 +549,14 @@ mod tests {
         assert!(st.summary.contains("via GitHub, alleen lezen") && st.summary.contains("v0.24.54") && st.summary.contains("commit 0123456"), "{}", st.summary);
         assert_eq!((st.core_modules, st.ui_pages), (2, 1));
         let out = search(&c, &bron(), "noodstop").unwrap();
-        assert!(out.starts_with("Via GitHub (alleen lezen): MrAdo88/ArnetOs-E-commerce-edition, tak main, commit 0123456"), "{out}");
+        assert!(out.starts_with(&format!("{}\nVia GitHub (alleen lezen): MrAdo88/ArnetOs-E-commerce-edition, tak main, commit 0123456", crate::github::UNTRUSTED)), "{out}");
         assert!(out.contains("crates/arnet-core/src/runtime.rs:2: guard::noodstop_check()?;") && out.contains("apps/command-center/src/App.tsx:1: // Noodstop-knop"), "{out}");
         assert!(out.contains("1 bestand(en) groter dan 256 KB zijn niet doorzocht"), "eerlijk over wat niet doorzocht is: {out}");
         // Tweede keer: alles uit de cache, geen enkel verzoek meer.
         let again = search(&c, &bron(), "Home").unwrap();
         assert!(again.contains("apps/command-center/src/pages/Home.tsx:1"), "{again}");
         let body = read_file(&c, &bron(), "crates/arnet-core/src/runtime.rs").unwrap();
-        assert!(body.contains("noodstop_check") && body.starts_with("Via GitHub (alleen lezen)"));
+        assert!(body.contains("noodstop_check") && body.starts_with(crate::github::UNTRUSTED) && body.contains("Via GitHub (alleen lezen)"));
         let s = seen.lock().unwrap();
         assert_eq!(s.len(), 6, "{:?}", s.iter().map(|x| &x.1).collect::<Vec<_>>());
         assert_eq!(s[0].1, "/repos/MrAdo88/ArnetOs-E-commerce-edition/branches/main");
@@ -596,5 +621,36 @@ mod tests {
         let out = search(&c, &bron(), "noodstop").unwrap();
         assert!(out.contains("runtime.rs:1: noodstop hier"), "{out}");
         assert!(out.contains("2 bestand(en) konden niet worden gelezen") && out.contains("limiet"), "{out}");
+    }
+
+    #[test]
+    fn review_paden_cache_onvolledige_lijst_en_404_stopt_niet() {
+        // Een stationsnaam (Windows) of iets anders dan gewone padstukken: geweigerd, zonder verzoek.
+        for bad in ["C:/Windows/x.rs", "a/C:x", "c:", "a/b:c.rs"] {
+            assert!(check_path(bad).is_err(), "{bad}");
+        }
+        // Cachenaam: hoofdletterveilig, geen mappen.
+        assert_ne!(cache_name("Foo.rs"), cache_name("foo.rs"));
+        assert!(!cache_name("a/b.rs").contains('/') && cache_name("a/b.rs").len() == 64);
+        let d = tempfile::tempdir().unwrap();
+        let tree = serde_json::json!({"truncated": true, "tree": [
+            {"path": "crates/arnet-core/src/a.rs", "type": "blob", "size": 10},
+            {"path": "crates/arnet-core/src/b.rs", "type": "blob", "size": 10}
+        ]})
+        .to_string();
+        let (url, _) = server(vec![
+            ("200 OK", vec![], branch()),
+            ("200 OK", vec![], tree),
+            ("404 Not Found", vec![], "{}".into()),
+            ("200 OK", vec![], "fn noodstop() {}\n".into()),
+        ]);
+        let c = ctx(&url, d.path(), None);
+        // Eén bestand weg (404): de rest wordt nog doorzocht, en eerlijk gemeld.
+        let out = search(&c, &bron(), "noodstop").unwrap();
+        assert!(out.contains("b.rs:1: fn noodstop() {}") && out.contains("1 bestand(en) konden niet worden gelezen") && out.contains("bestand crates/arnet-core/src/a.rs niet gevonden"), "{out}");
+        assert!(out.contains("bestandenlijst van GitHub is onvolledig"), "{out}");
+        // Onvolledige lijst: niet "staat niet in de broncode".
+        let e = read_file(&c, &bron(), "crates/arnet-core/src/ontbreekt.rs").unwrap_err();
+        assert!(e.contains("onvolledig") && !e.contains("staat niet in de ArnetOS-broncode"), "{e}");
     }
 }
