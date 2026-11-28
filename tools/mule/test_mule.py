@@ -4,6 +4,7 @@ from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 import maak_data  # noqa: E402
+import kaggle_train  # noqa: E402
 
 
 def rij(rid, vraag, antwoord="Goed, ik help je.", taken=None, vervolg=False, **extra):
@@ -37,6 +38,21 @@ class Controles(unittest.TestCase):
     def test_gesprek_blijft_bij_elkaar(self):
         g = maak_data.gesprekken([rij("a", "Eerste"), rij("b", "Vervolg", vervolg=True), rij("c", "Los")])
         self.assertEqual([[r["id"] for r in x] for x in g], [["a", "b"], ["c"]])
+
+
+
+class Trainingsdata(unittest.TestCase):
+    def test_vastgelegde_controlegetallen_horen_bij_de_data_in_de_repo(self):
+        for naam in kaggle_train.DATA_SHA256:
+            pad = Path(__file__).resolve().parent / "data" / naam
+            self.assertEqual(kaggle_train.controleer(str(pad), naam), str(pad))
+
+    def test_gewijzigde_data_stopt_de_training(self):
+        import tempfile
+        with tempfile.NamedTemporaryFile("w", suffix=".jsonl", delete=False) as f:
+            f.write('{"id": "x"}\n')
+        with self.assertRaises(SystemExit):
+            kaggle_train.controleer(f.name, "train.jsonl")
 
 
 if __name__ == "__main__":

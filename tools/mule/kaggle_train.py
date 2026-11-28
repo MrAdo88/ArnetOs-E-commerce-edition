@@ -1,6 +1,6 @@
 """The Mule v0.1 (B371): Qwen2.5-7B-Instruct bijtrainen op ARIA-voorbeelden, op een gratis Kaggle-GPU.
 
-Draait als Kaggle-script (GPU aan, internet aan). Invoer: een Kaggle-dataset met `train.jsonl` en `validatie.jsonl`
+Draait als Kaggle-script (GPU aan, internet aan). Invoer: `train.jsonl` en `validatie.jsonl` uit een Kaggle-dataset of anders van GitHub (vaste versie, controlegetal)
 (regels {"id", "messages": [system, user, assistant]}, gemaakt met `crates/arnet-core/tests/aria_trainingsdata.rs`,
 dus precies in de vorm van de app). Uitvoer in /kaggle/working:
   - adapter/                  de LoRA-adapter (klein; bewaren)
@@ -11,6 +11,9 @@ Alleen de antwoorden van ARIA tellen mee in het verlies (de instructie en de vra
 Qwen/Qwen2.5-7B-Instruct (Apache-2.0), vaste revisie.
 """
 import glob, hashlib, json, os, subprocess, sys, time
+
+# Minder versnippering van het GPU-geheugen (vóór het laden van torch).
+os.environ.setdefault("PYTORCH_CUDA_ALLOC_CONF", "expandable_segments:True")
 
 BASIS = "Qwen/Qwen2.5-7B-Instruct"
 REVISIE = os.environ.get("MULE_REVISIE", "main")
@@ -33,11 +36,33 @@ def sha256(pad):
     return h.hexdigest()
 
 
+# Zonder Kaggle-dataset: de data uit de (openbare) repo op een vaste versie, met controle op de inhoud.
+DATA_VERSIE = "f9742d52ef83c92f95de93d94245c47ee5c16db1"
+DATA_URL = "https://raw.githubusercontent.com/MrAdo88/ArnetOs-E-commerce-edition/{versie}/tools/mule/data/{naam}"
+DATA_SHA256 = {
+    "train.jsonl": "c3cdbf55d25373c3c4385f72bd1ceeb82a7f988c8543a241b94962d3abef59a1",
+    "validatie.jsonl": "abeeee4fd099f6b9fd16d39047b49b4015de3ef055e83ccbff94a3aa82bdf2bf",
+}
+
+
+def controleer(pad, naam):
+    """Stopt als het bestand niet precies de vastgelegde trainingsdata is."""
+    gezien = sha256(pad)
+    if gezien != DATA_SHA256[naam]:
+        raise SystemExit(f"{naam}: controlegetal klopt niet ({gezien[:12]}…), training gestopt")
+    return pad
+
+
 def vind(naam):
     gevonden = glob.glob(f"/kaggle/input/**/{naam}", recursive=True)
-    if not gevonden:
-        sys.exit(f"{naam} niet gevonden in /kaggle/input")
-    return gevonden[0]
+    if gevonden:
+        return controleer(gevonden[0], naam)
+    pad = f"{UIT}/data/{naam}"
+    if not os.path.exists(pad):
+        import urllib.request
+        os.makedirs(f"{UIT}/data", exist_ok=True)
+        urllib.request.urlretrieve(DATA_URL.format(versie=DATA_VERSIE, naam=naam), pad)
+    return controleer(pad, naam)
 
 
 def main():
@@ -86,7 +111,7 @@ def main():
         BASIS, revision=revisie, device_map={"": 0},
         quantization_config=BitsAndBytesConfig(load_in_4bit=True, bnb_4bit_quant_type="nf4", bnb_4bit_use_double_quant=True,
                                                bnb_4bit_compute_dtype=torch.bfloat16 if bf16 else torch.float16),
-        torch_dtype=torch.bfloat16 if bf16 else torch.float16,
+        torch_dtype=torch.bfloat16 if bf16 else torch.float16, attn_implementation="sdpa",
     )
     model = prepare_model_for_kbit_training(model, use_gradient_checkpointing=True)
     lora = LoraConfig(r=16, lora_alpha=32, lora_dropout=0.05, task_type="CAUSAL_LM",
@@ -99,13 +124,17 @@ def main():
         return {k: torch.tensor([pad(x[k], tok.pad_token_id if k == "input_ids" else (0 if k == "attention_mask" else -100)) for x in batch])
                 for k in ("input_ids", "attention_mask", "labels")}
 
-    args = TrainingArguments(output_dir=f"{UIT}/tmp", per_device_train_batch_size=1, gradient_accumulation_steps=8,
+    args = TrainingArguments(output_dir=f"{UIT}/tmp", per_device_train_batch_size=1, per_device_eval_batch_size=1, gradient_accumulation_steps=8,
                              num_train_epochs=RONDES, learning_rate=2e-4, lr_scheduler_type="cosine", warmup_steps=5,
                              logging_steps=5, eval_strategy="epoch", save_strategy="no", bf16=bf16, fp16=not bf16,
                              gradient_checkpointing=True, report_to=[], seed=STARTGETAL, remove_unused_columns=False)
     t0 = time.time()
     trainer = Trainer(model=model, args=args, train_dataset=ds_train, eval_dataset=ds_val, data_collator=samen)
-    trainer.train()
+    # Run 4 liep vast op de T4 (15 GB): de standaardberekening bouwt bij 5551 tokens een aandachtsmatrix van 5,8 GB.
+    # De geheugenzuinige berekening doet hetzelfde in stukken; de trage volle variant staat bewust uit.
+    from torch.nn.attention import SDPBackend, sdpa_kernel
+    with sdpa_kernel([SDPBackend.EFFICIENT_ATTENTION, SDPBackend.FLASH_ATTENTION]):
+        trainer.train()
     minuten = round((time.time() - t0) / 60, 1)
     verlies = [x for x in trainer.state.log_history if "eval_loss" in x or "loss" in x]
     model.save_pretrained(f"{UIT}/adapter")
