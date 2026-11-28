@@ -23,6 +23,14 @@ Legenda: ✅ klaar · 🔄 bezig · ⏳ nog niet gestart · ⛔ geblokkeerd
 
 
 
+
+## Spraakplan fase 5: onderbreken met je stem – onderzocht (B376) (28-11)
+
+⏳ Op de werktak `claude/spraak-fase-5` (meetscript en documentatie, niets in de app). **Gemeten** (nagebootste echo):
+de huidige manier van onderbreken mist veel (7–16 van 21 keer) omdat de galm van ARIA's stem hem in de war brengt.
+Echo-onderdrukking plus de spraakdetectie die ARNET al heeft, werkt veel beter: nooit te vroeg, nooit gemist, binnen
+±0,45 s, zolang de luidsprekers niet even hard zijn als jij. Ruisonderdrukking helpt niet. **Voorstel (wacht op
+akkoord):** onderbreken op spraakdetectie bouwen; met harde luidsprekers dichtbij blijft een koptelefoon het advies.
 ## Spraakplan fase 4b: Kroko NL gemeten (B374) (27-11)
 
 ⏳ Op de werktak `claude/spraak-fase-4b` (alleen meetscript en documentatie). Het Nederlandse meeschrijfmodel Kroko-ASR NL
