@@ -247,6 +247,92 @@ describe("Onderbreken met je stem (B183)", () => {
    }, 20000);
 });
 
+describe("Onderbreken op spraakdetectie (B377)", () => {
+  /** Microfoon waarvan de webweergave meldt dat de echo-onderdrukking aan staat (of niets meldt). */
+  const micWithAec = (aec: boolean | undefined) =>
+    Object.defineProperty(navigator, "mediaDevices", {
+      configurable: true,
+      value: { getUserMedia: async () => ({ getTracks: () => [{ stop() {} }], getAudioTracks: () => [{ label: "", getSettings: () => (aec === undefined ? {} : { echoCancellation: aec }) }] }) },
+    });
+  const chunk = (t: Awaited<ReturnType<typeof setup>>, v: number) => t.procs.at(-1)!.onaudioprocess?.({ inputBuffer: { getChannelData: () => new Float32Array(4800).fill(v) } });
+
+  it("met gemelde echo-onderdrukking: zachte maar echte spraak onderbreekt via de spraakdetectie in de kern", async () => {
+    metrics.clearVoiceMetrics();
+    const t = await setup((b) => b.voiceInstallStt("vad"), { voice_barge_in: true });
+    let pushes = 0;
+    const push = t.backend.voiceBargePush.bind(t.backend);
+    t.backend.voiceBargePush = async (a) => {
+      pushes++;
+      return push(a);
+    };
+    micWithAec(true);
+    await t.talk();
+    await waitFor(() => expect(t.sources[0]?.started).toBe(true));
+    await t.rail.findByText("Microfoon luistert mee");
+    // Alleen zachte echo (onder de niveaudetector, en stil voor de spraakdetectie): niet onderbreken.
+    t.mic.level = 40;
+    for (let i = 0; i < 6; i++) {
+      chunk(t, 0.01);
+      await new Promise((r) => setTimeout(r, 110));
+    }
+    expect(t.sources[0].stopped).toBe(false);
+    expect(pushes).toBeGreaterThan(0);
+    expect(metrics.voiceTurns().at(-1)?.barge).toBe("spraakdetectie (echo-onderdrukking aan) + geluidsniveau");
+    // De gebruiker praat erdoorheen, net zo zacht als de echo voor de niveaudetector: de spraakdetectie hoort het.
+    for (let i = 0; i < 20 && !t.sources[0].stopped; i++) {
+      chunk(t, 0.2);
+      await new Promise((r) => setTimeout(r, 110));
+    }
+    expect(t.sources[0].stopped).toBe(true);
+    expect(metrics.voiceTurns().at(-1)?.interrupted).toBe(true);
+    expect(metrics.voiceTurns().at(-1)?.bargeVia).toBe("spraakdetectie");
+    // Stemprestaties: eerlijk hoe het onderbreken werkte.
+    const perf = within(await screen.findByRole("region", { name: "Stemprestaties" }));
+    expect(perf.getByText("Onderbreken", { selector: "dt" }).nextElementSibling?.textContent).toBe(
+      "spraakdetectie (echo-onderdrukking aan) + geluidsniveau · laatst opgemerkt door spraakdetectie",
+    );
+    t.release();
+  }, 20000);
+
+  it("zonder gemelde echo-onderdrukking: geen spraakdetectie (die zou ARIA zelf horen), alleen het geluidsniveau, eerlijk in de diagnose", async () => {
+    metrics.clearVoiceMetrics();
+    const t = await setup((b) => b.voiceInstallStt("vad"), { voice_barge_in: true });
+    let begun = 0;
+    t.backend.voiceBargeBegin = async () => {
+      begun++;
+    };
+    micWithAec(undefined);
+    await t.talk();
+    await waitFor(() => expect(t.sources[0]?.started).toBe(true));
+    await t.rail.findByText("Microfoon luistert mee");
+    await waitFor(() => expect(metrics.voiceTurns().at(-1)?.barge).toBe("alleen geluidsniveau: echo-onderdrukking niet gemeld door de webweergave"));
+    expect(begun).toBe(0);
+    t.release();
+  }, 20000);
+
+  it("valt de spraakdetectie uit, dan blijft de niveaudetector werken en staat het in de diagnose", async () => {
+    metrics.clearVoiceMetrics();
+    const t = await setup((b) => b.voiceInstallStt("vad"), { voice_barge_in: true });
+    t.backend.voiceBargePush = async () => {
+      throw "het onderbreekprogramma stopte";
+    };
+    micWithAec(true);
+    await t.talk();
+    await waitFor(() => expect(t.sources[0]?.started).toBe(true));
+    await t.rail.findByText("Microfoon luistert mee");
+    t.mic.level = 40;
+    // Eén stuk geluid naar de (kapotte) detectie; daarna even alleen echo, zoals in de test van B183.
+    chunk(t, 0.01);
+    await new Promise((r) => setTimeout(r, 700));
+    expect(metrics.voiceTurns().at(-1)?.barge).toBe("alleen geluidsniveau: spraakdetectie mislukt (het onderbreekprogramma stopte)");
+    expect(t.sources[0].stopped).toBe(false);
+    t.mic.level = 255;
+    await waitFor(() => expect(t.sources[0].stopped).toBe(true));
+    expect(metrics.voiceTurns().at(-1)?.bargeVia).toBe("geluidsniveau");
+    t.release();
+  }, 20000);
+});
+
 describe("Welke spraakherkenning echt gebruikt werd (B362)", () => {
   it("de statusregel en de stemdiagnose noemen de motor van de kern, en een mislukte Parakeet eerlijk", async () => {
     metrics.clearVoiceMetrics();

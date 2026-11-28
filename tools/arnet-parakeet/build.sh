@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# Bouwt arnet-parakeet (B373) voor de Desktop-release, naast de meegeleverde whisper (zelfde uitvoermap).
+# Bouwt arnet-parakeet (B373), arnet-kroko (B375) en arnet-vad (B377) voor de Desktop-release, naast de meegeleverde whisper (zelfde uitvoermap).
 # Alleen c-api.h van Sherpa-ONNX v2.0.3 is nodig (in deze map, controlesom hieronder); de bibliotheek zelf
 # laadt het programma pas bij gebruik uit het pakket dat de gebruiker na een klik downloadt.
 # Lukt het bouwen niet, dan levert de release het programma gewoon niet mee en werkt alles zoals voorheen.
@@ -44,6 +44,7 @@ case "$(uname -s)" in
 esac
 bouw arnet-parakeet
 bouw arnet-kroko
-ls "$OUT"/arnet-parakeet* > /dev/null 2>&1 || ls "$OUT"/arnet-kroko* > /dev/null 2>&1 || { echo "Niets gebouwd" >&2; exit 1; }
+bouw arnet-vad
+ls "$OUT"/arnet-parakeet* > /dev/null 2>&1 || ls "$OUT"/arnet-kroko* > /dev/null 2>&1 || ls "$OUT"/arnet-vad* > /dev/null 2>&1 || { echo "Niets gebouwd" >&2; exit 1; }
 cp "$SRC/LICENSE-sherpa-onnx-c-api.txt" "$OUT/"
 ls -l "$OUT"/arnet-* || true

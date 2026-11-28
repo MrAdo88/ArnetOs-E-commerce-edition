@@ -190,6 +190,8 @@ export function VoicePanel({
 }) {
   const { backend, settings, weergave, setWeergave, navigate } = useApp();
   const [status, setStatus] = useState<SpeechStatus | null>(null);
+  const statusRef = useRef<SpeechStatus | null>(null);
+  statusRef.current = status;
   /** Motor van de laatste herkenning, zoals de kern die meldt (B362). */
   const [lastStt, setLastStt] = useState<SttUsed | null>(null);
   const [state, setState] = useState<VoiceState>("niet_ingesteld");
@@ -735,6 +737,67 @@ export function VoicePanel({
     let seg: ReturnType<typeof createSegmenter> | null = null;
     const det = createBargeIn();
     let trimmed = performance.now();
+    // Onderbreken op spraakdetectie in de kern (B377), naast de niveaudetector. Alleen als de webweergave meldt
+    // dat haar echo-onderdrukking aan staat: zonder die onderdrukking hoort de detectie ARIA's eigen echo als spraak.
+    let vad: { sent: number; busy: boolean; iv: ReturnType<typeof setInterval>; open: boolean } | null = null;
+    let heard = false;
+    const stopVad = () => {
+      const v = vad;
+      vad = null;
+      if (!v) return;
+      clearInterval(v.iv);
+      if (v.open) void backend.voiceBargeEnd().catch(() => undefined);
+    };
+    const startVad = (r: Recording) => {
+      const aec = r.echoCancellation();
+      if (aec !== true) {
+        metrics.note({ barge: `alleen geluidsniveau: echo-onderdrukking ${aec === false ? "staat uit" : "niet gemeld"} door de webweergave` });
+        return;
+      }
+      if (!statusRef.current?.barge_vad) {
+        metrics.note({ barge: "alleen geluidsniveau: spraakdetectie niet beschikbaar (echo-onderdrukking aan)" });
+        return;
+      }
+      const v = { sent: r.seconds(), busy: true, iv: setInterval(() => tick(), 100), open: false };
+      vad = v;
+      const fail = (e: unknown) => {
+        if (vad !== v) return;
+        clearInterval(v.iv);
+        vad = null;
+        // Eerlijk in de diagnose; de niveaudetector werkt gewoon door.
+        metrics.note({ barge: `alleen geluidsniveau: spraakdetectie mislukt (${errorText(e)})` });
+      };
+      const tick = () => {
+        if (v.busy || vad !== v || cancelled || seg) return;
+        const now = r.seconds();
+        if (now - v.sent < 0.08) return;
+        const wav = r.slice(v.sent, now);
+        v.sent = now;
+        v.busy = true;
+        backend
+          .voiceBargePush(toBase64(wav))
+          .then((speech) => {
+            if (speech && vad === v) heard = true;
+          })
+          .catch(fail)
+          .finally(() => {
+            v.busy = false;
+          });
+      };
+      backend
+        .voiceBargeBegin()
+        .then(() => {
+          v.open = true;
+          if (vad !== v) {
+            void backend.voiceBargeEnd().catch(() => undefined);
+            return;
+          }
+          v.sent = r.seconds();
+          v.busy = false;
+          metrics.note({ barge: "spraakdetectie (echo-onderdrukking aan) + geluidsniveau" });
+        })
+        .catch(fail);
+    };
     void startRecording(
       (l) => {
         const mic = Math.max(l[0], l[1], l[2]);
@@ -752,10 +815,18 @@ export function VoicePanel({
           mine.trim(1.5);
           trimmed = now;
         }
-        if (!det.feed(mic, playLvl.current, now) || rec.current) return;
+        // De niveaudetector leert altijd mee; de spraakdetectie meldt zich via `heard`.
+        const byLevel = det.feed(mic, playLvl.current, now);
+        if (rec.current) {
+          // Er loopt al een andere opname (bijv. de knop): een oude melding mag straks niet alsnog onderbreken.
+          heard = false;
+          return;
+        }
+        if (!(byLevel || heard)) return;
+        stopVad();
         const t0 = performance.now();
         speechInterrupt();
-        metrics.interrupted(performance.now() - t0);
+        metrics.interrupted(performance.now() - t0, byLevel ? "geluidsniveau" : "spraakdetectie");
         sttGen.current++;
         // Het begin van wat je zei (de detector wacht ±0,2 s) hoort bij de vraag; de echo daarvoor niet.
         mine.trim(0.6);
@@ -780,12 +851,14 @@ export function VoicePanel({
         else {
           mine = r;
           setBargeLive(true);
+          startVad(r);
         }
       })
       // Geen microfoon of toestemming: onderbreken met de knop blijft gewoon werken.
       .catch(() => undefined);
     return () => {
       cancelled = true;
+      stopVad();
       if (mine && rec.current !== mine) mine.cancel();
       setBargeLive(false);
     };

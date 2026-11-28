@@ -989,6 +989,10 @@ export interface Backend {
   voiceLiveBegin(): Promise<void>;
   voiceLivePush(audio: string): Promise<string>;
   voiceLiveEnd(): Promise<string>;
+  /** Onderbreken op spraakdetectie (B377): ARIA begint te praten, stuk microfoongeluid (WAV, base64) → praat er iemand, klaar. */
+  voiceBargeBegin(): Promise<void>;
+  voiceBargePush(audio: string): Promise<boolean>;
+  voiceBargeEnd(): Promise<void>;
   /** Tekst → WAV als base64. */
   voiceSpeak(text: string, voice: string, speed: number): Promise<string>;
   /** Voice-over als WAV bewaren in de ARNET-videomap; geeft het pad. */
@@ -1739,6 +1743,9 @@ export const tauriBackend: Backend = {
   voiceLiveBegin: () => invoke("voice_live_begin"),
   voiceLivePush: (audio) => invoke("voice_live_push", { audio }),
   voiceLiveEnd: () => invoke("voice_live_end"),
+  voiceBargeBegin: () => invoke("voice_barge_begin"),
+  voiceBargePush: (audio) => invoke("voice_barge_push", { audio }),
+  voiceBargeEnd: () => invoke("voice_barge_end"),
   voiceSpeakStream: (text, lang, speed, onAudio, voice) => {
     const channel = new Channel<string>();
     channel.onmessage = onAudio;

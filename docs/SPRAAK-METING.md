@@ -452,6 +452,34 @@ echo vanaf de eerste seconde. Ruisonderdrukking = **GTCRN** (sherpa-onnx, model 
 
 Niet gemeten: een echte luidspreker, kamer en microfoon; de echo-onderdrukking van de webweergaven zelf; macOS/Linux.
 
+## Fase 5 gebouwd (28-11-2026): onderbreken op spraakdetectie (B377)
+
+Volgens het voorstel hierboven. Tijdens ARIA's antwoord gaat elke 0,1 s het nieuwe stuk microfoongeluid naar het
+nieuwe hulpprogramma `arnet-vad` (Silero VAD, zelfde drempel 0,5 en 0,1 s minimale spraak als de meting); zegt dat
+"spraak", dan onderbreekt ARIA. De niveaudetector doet altijd mee. De spraakdetectie wordt **alleen** gebruikt als de
+webweergave meldt dat haar echo-onderdrukking aan staat (`MediaStreamTrack.getSettings().echoCancellation`); dat is
+een melding, geen meting.
+
+**Echo-onderdrukking per webweergave** (nagezocht, niet getest):
+
+| Systeem | Webweergave | Echo-onderdrukking bij `echoCancellation: true` |
+|---|---|---|
+| Windows | WebView2 (Chromium/Edge) | ja, de WebRTC-echo-onderdrukking van Chromium |
+| macOS | WKWebView (WebKit) | volgens een antwoord van Apple op hun ontwikkelaarsforum staat ze in WebKit op macOS standaard aan; niet nagegaan welke techniek |
+| Linux | WebKitGTK (GStreamer) | onzeker: GStreamer heeft een WebRTC-echo-onderdrukker (`webrtcdsp`, gst-plugins-bad), maar niet gevonden dat WebKitGTK die voor de microfoon gebruikt |
+
+Bronnen: bugs.webkit.org (bug 257495, "Set echoCancellation to true if not explicitly set"), developer.apple.com
+forums (Safari/macOS echoCancellation standaard aan), gstreamer.freedesktop.org (webrtcdsp). Daarom kijkt ARNET niet
+naar het systeem maar naar wat de webweergave meldt, en toont het dat bij Stemprestaties ("Onderbreken").
+
+**Echte run** `arnet-vad` (hier gebouwd, C-bibliotheek uit pip sherpa-onnx 2.0.3, officieel `silero_vad.onnx`,
+SHA-256 klopt; een opgenomen zin van 3,8 s met 1 s stilte ervoor en erna, in stukken van 0,1 s): starten en laden
+0,05 s, per stuk gemiddeld 0,3 ms (hoogste 3 ms); "spraak" vanaf 1,8 s, het geluid begint rond 1,6 s; stilte geeft
+"stil"; na STOP weigert het programma een los stuk ("eerst BEGIN"); een te lange regel wordt weggegooid.
+
+Een eigen hulpprogramma met WebRTC AEC3 (voor webweergaven zonder echo-onderdrukking) is **niet** gebouwd: dat vraagt
+dat microfoon en afspelen in de tijd gelijk lopen en moet eerst met een echte opstelling gemeten worden.
+
 ## Opnieuw meten
 
 ```sh

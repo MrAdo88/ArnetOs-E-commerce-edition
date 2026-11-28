@@ -142,6 +142,7 @@ pub mod spraak_server;
 pub mod spraak_sherpa;
 pub mod spraak_parakeet;
 pub mod spraak_kroko;
+pub mod spraak_onderbreken;
 pub mod spraakwoorden;
 pub mod elevenlabs;
 pub mod subtitles;

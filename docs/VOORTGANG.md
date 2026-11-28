@@ -32,6 +32,18 @@ insturen naar Kaggle werd door de toestemmingscontrole van de omgeving tegengeho
 stap:** toestemming geven om de notebook (privé, ±20–30 min GPU) in te sturen, of het script zelf op Kaggle draaien en
 de laatste regel ("UITKOMST…") terugsturen.
 
+## Spraakplan fase 5: onderbreken op spraakdetectie gebouwd (B377) (28-11)
+
+⏳ Op de werktak `claude/spraak-fase-5-inbouw` (bouwt voort op `claude/spraak-fase-4b-inbouw`). Staat "Onderbreken met
+je stem" aan en is de spraakdetectie gedownload, dan luistert tijdens ARIA's antwoord ook de spraakdetectie mee: ARIA
+stopt al als je gewoon praat, niet pas als je harder praat dan haar echo. Dat gebeurt alleen als de webweergave meldt dat
+haar echo-onderdrukking werkt; anders werkt het zoals voorheen (op geluidsniveau). Bij Stemprestaties staat onder
+"Onderbreken" hoe het bij jou werkte. Getest: kerntests met een nagebootst programma, Vitest, een echte run van het
+nieuwe hulpprogramma op Linux (zonder microfoon). Niet getest: een echte luidspreker en microfoon, Windows/macOS, de
+geïnstalleerde app. **Zelf testen** (na de volgende release): Voice Studio → "Onderbreken met je stem" aan, spraakdetectie
+downloaden, iets vragen en tijdens het antwoord gewoon praten; daarna op het dashboard bij Stemprestaties kijken wat er
+bij "Onderbreken" staat (graag doorgeven, per computer).
+
 ## Spraakplan fase 5: onderbreken met je stem – onderzocht (B376) (28-11)
 
 ⏳ Op de werktak `claude/spraak-fase-5` (meetscript en documentatie, niets in de app). **Gemeten** (nagebootste echo):

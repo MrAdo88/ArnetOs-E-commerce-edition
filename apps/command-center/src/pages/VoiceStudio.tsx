@@ -236,8 +236,11 @@ export function VoiceStudio() {
         </div>
         <p className="muted small-text">
           De microfoon staat aan zolang je de knop ingedrukt houdt, of als je "Hey ARIA" aanzet. Zet je onderbreken met je stem aan, dan luistert de microfoon ook mee terwijl ARIA
-          antwoordt (je ziet dan "Microfoon luistert mee"). De echo-onderdrukking van je computer staat dan aan, en ARIA leert hoeveel van haar eigen stem de microfoon terug
-          hoort; pas als jij duidelijk harder praat dan die echo, stopt ze. Met een koptelefoon werkt dit het best. Er wordt niets bewaard. Voor Nederlands en Engels werken zowel
+          antwoordt (je ziet dan "Microfoon luistert mee"). De echo-onderdrukking van de webweergave staat dan aan, en ARIA leert hoeveel van haar eigen stem de microfoon terug
+          hoort; pas als jij duidelijk harder praat dan die echo, stopt ze. Meldt de webweergave dat haar echo-onderdrukking werkt en is de spraakdetectie gedownload, dan
+          luistert ook de spraakdetectie mee en stopt ARIA al als je gewoon praat. Wat er bij jou gebeurt, staat bij Stemprestaties onder "Onderbreken". Echo-onderdrukking per
+          systeem: Windows (WebView2) heeft die van Chromium; op de Mac (WebKit) staat ze volgens Apple standaard aan; bij Linux (WebKitGTK) is het onzeker. Met een koptelefoon
+          werkt dit het best. Er wordt niets bewaard. Voor Nederlands en Engels werken zowel
           Parakeet TDT v3 als Whisper; voor Arabisch verstaan kiest ARNET Whisper, en met Supertonic 3 kun je ook Arabisch lokaal laten voorlezen.
         </p>
         <button className="btn small" onClick={() => setWeergave({ rail_collapsed: false })}>

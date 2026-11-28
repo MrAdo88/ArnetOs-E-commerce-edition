@@ -2816,6 +2816,9 @@ pub fn run() {
             spraak::voice_live_begin,
             spraak::voice_live_push,
             spraak::voice_live_end,
+            spraak::voice_barge_begin,
+            spraak::voice_barge_push,
+            spraak::voice_barge_end,
             spraak::voice_install_engine,
             spraak::voice_install_voice,
             spraak::voice_install_custom,
@@ -3254,6 +3257,7 @@ pub fn run() {
                 arnet_core::spraak_server::stop();
                 arnet_core::spraak_parakeet::HELPER.stop();
                 arnet_core::spraak_kroko::KROKO.stop();
+                arnet_core::spraak_onderbreken::VAD_LIVE.stop();
                 arnet_core::spraak::piper_worker::stop();
             }
         });
