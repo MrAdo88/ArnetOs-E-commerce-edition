@@ -24,6 +24,14 @@ Legenda: ✅ klaar · 🔄 bezig · ⏳ nog niet gestart · ⛔ geblokkeerd
 
 
 
+## Spraakplan fase 6: videokaart – voorbereid (28-11)
+
+⏳ Op de werktak `claude/spraak-fase-6`. Een meetscript voor een korte Kaggle-notebook met videokaart staat klaar
+(`tools/spraaktest/gpu_kaggle.py`: whisper en Parakeet op processor, CUDA en Vulkan). **Nog niet gemeten:** het
+insturen naar Kaggle werd door de toestemmingscontrole van de omgeving tegengehouden. **Taak buiten Claude / volgende
+stap:** toestemming geven om de notebook (privé, ±20–30 min GPU) in te sturen, of het script zelf op Kaggle draaien en
+de laatste regel ("UITKOMST…") terugsturen.
+
 ## Spraakplan fase 5: onderbreken met je stem – onderzocht (B376) (28-11)
 
 ⏳ Op de werktak `claude/spraak-fase-5` (meetscript en documentatie, niets in de app). **Gemeten** (nagebootste echo):
