@@ -24,6 +24,43 @@ Legenda: ✅ klaar · 🔄 bezig · ⏳ nog niet gestart · ⛔ geblokkeerd
 
 
 
+## ARIA en de eigen broncode: eerlijk, via GitHub, lezen en wijzigen in de chat (B380–B382) (28-11)
+
+⏳ Op de werktak `claude/aria-broncode-eerlijk` (niet samengevoegd, geen release).
+
+- **Eerlijk (B380):** zonder broncodemap zegt ARIA niet meer "ja, ik kan dat", belooft ze niet "ik kom zo bij je terug",
+  zet ze geen verzonnen teamlid ("arnet") in en noemt ze de schermnaam: Instellingen → AI & Agents → ARIA-acties →
+  "ArnetOS-broncodemap". "Die instelling is niet beschikbaar in jouw versie" wordt weggehaald, ook bij een vervolgvraag.
+  Een zip met een binnenmap werkt nu ook. Zoeken in de code gaat op losse woorden ("microfoon knop aria avatar" vindt nu
+  iets). "Zoek naar bugs" zoekt in de code als het gesprek daarover gaat. Zoeken op "broncode" bij Instellingen vindt het blok.
+- **Via GitHub, alleen lezen (B381):** zonder map leest ARIA de broncode van de openbare repository
+  (standaard `MrAdo88/ArnetOs-E-commerce-edition`, tak `main`; instelbaar in hetzelfde blok, leeg = uit). Zonder sleutel
+  60 verzoeken per uur; ARNET bewaart wat al gelezen is. Aanpassen kan via GitHub nooit.
+- **Lezen en wijzigen in de chat (B382):** ARIA kan zelf zoeken → een stuk lezen (hooguit 300 regels) → verder denken
+  (hooguit 3 automatische stappen per vraag) → een wijziging voorstellen. Je ziet eerst de diff met **Toepassen** en
+  **Niet doen**; pas na Toepassen schrijft ARNET (met back-up en Ongedaan maken). Alleen met een lokale map. Je ziet de
+  wijziging in de app pas na opnieuw bouwen (een eigen build of een nieuwe release).
+
+Getest: kerntests (ook tegen een nagebootste GitHub-server: succes, 401, 403, 404, te groot, limiet), Vitest, en met het
+echte GPT-4.1 via `assistent::ask` op Linux (zonder map, via de openbare GitHub-repository en met een lokale map; de
+schermstappen nagebootst in een tijdelijk programma). Niet getest: de geïnstalleerde app zelf, Windows/macOS, het
+echte klikken op Toepassen in de app, en een eigen GitHub-leessleutel tegen het echte GitHub.
+Na de review (zelfde werktak) zijn 14 punten verholpen, elk met een test (zie B382). Nog open, voor later: oude
+cachemappen van een andere repository (na het wijzigen van de instelling) worden niet opgeruimd; alleen oude commits
+van dezelfde repository.
+
+**Zelf testen** (na een release of eigen build): 1) Vraag ARIA "Kun je je eigen broncode lezen?" zonder map: ze zegt dat
+ze alleen kan lezen via GitHub. 2) "Zoek in je broncode waar de noodstop wordt gecontroleerd": ARIA zoekt en antwoordt
+daarna zelf met de plek (`emergency_active` in `store.rs`). 3) Zet bij ARIA-acties een broncodemap (git-kopie of
+uitgepakte zip) en zet niveau 4 aan; vraag "verander naam Hulpjes in het menu naar Agents": je krijgt een diff met
+Toepassen / Niet doen. Klik Niet doen: er verandert niets.
+
+**Optioneel: eigen GitHub-leessleutel** (alleen voor een hogere limiet; de repository is openbaar): ga op github.com naar
+Settings → Developer settings → Personal access tokens → Fine-grained tokens → *Generate new token*
+(github.com/settings/personal-access-tokens/new). Kies bij *Repository access* "Only select repositories" en alleen
+`ArnetOs-E-commerce-edition`; bij *Repository permissions* alleen **Contents: Read-only** (Metadata: Read-only komt
+vanzelf). Plak de sleutel in ARNET bij Instellingen → AI & Agents → ARIA-acties → "GitHub-leessleutel", **nooit in de chat**.
+
 ## Spraakplan fase 5: onderbreken op spraakdetectie gebouwd (B377) (28-11)
 
 ⏳ Op de werktak `claude/spraak-fase-5-inbouw`. Staat "Onderbreken met je stem" aan en is de spraakdetectie gedownload,
@@ -1156,6 +1193,8 @@ Inventaris en plan: [`P2-AUDIT-20261105.md`](P2-AUDIT-20261105.md).
 - [x] Desktop-updatesleutel laten maken in GitHub ([`DESKTOP-UPDATES.md`](DESKTOP-UPDATES.md)) en het tijdelijke token + `ARNET_SETUP_TOKEN` weer verwijderd (29-10)
 - [ ] Autonome ontwikkelaar echt laten repareren (optie B, B189): op je pc 1) Node.js LTS installeren (nodejs.org), 2) Ollama installeren (ollama.com), 3) in ARNET de pagina AI Connect openen (AI-regel in de zijbalk) → "Gratis AI op deze computer (Ollama)" → het model `qwen2.5-coder:14b` downloaden (±9 GB; bij minder dan 16 GB geheugen `qwen2.5-coder:7b`), en bij Instellingen → AI & Agents → AI-aanbieder Ollama met dat model kiezen, 4) Dashboard → Jouw werkplek → AI-codeerhulp → "AI-proef starten", 5) in Goedkeuringen de testrun goedkeuren. Of: een eigen AI-sleutel in ARNET (de echte AI-route op GitHub-machines lukte niet met kleine modellen, B185) (GitHub Models is sinds 30-07-2026 door GitHub stopgezet, B188; dat alternatief vervalt)
 - [ ] Optioneel: GitHub-sleutel (fine-grained, alleen jouw repositories) invullen in Dashboard → Jouw werkplek → AI-codeerhulp, en daar één codeerhulp (bijv. Aider) laten installeren
+- [ ] Optioneel (B381): eigen GitHub-leessleutel voor de broncode (alleen Contents: Read-only op `ArnetOs-E-commerce-edition`) invullen bij Instellingen → AI & Agents → ARIA-acties; alleen nodig als de limiet van 60 verzoeken per uur te krap is
+- [ ] Na de volgende release (B380–B382): ARIA en de broncode testen zoals beschreven bij "ARIA en de eigen broncode" hierboven
 - [ ] ARNET Desktop v0.4 (of nieuwer) op de eigen pc installeren en proberen: YouTube koppelen, opdrachtbalk met Ollama, factuur-PDF, inloggen, automatische update
 
 

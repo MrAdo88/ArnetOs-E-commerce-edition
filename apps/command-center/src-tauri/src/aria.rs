@@ -591,6 +591,14 @@ pub fn aria_open_url(input: String) -> Result<(String, String), String> {
     aria_acties::open_url(&input)
 }
 
+/// B381: zonder lokale broncodemap leest ARIA via GitHub (internet): dat valt onder "lezen via koppelingen".
+fn github_lezen(p: &store::Paths, settings: &store::Settings) -> Result<(), String> {
+    if matches!(arnet_core::arnet_broncode::resolve(settings), Ok(arnet_core::arnet_broncode::Bron::GitHub(_))) {
+        aria_acties::check(p, settings, "lezen")?;
+    }
+    Ok(())
+}
+
 /// Status en architectuuroverzicht van de lokale ArnetOS-broncode zelf.
 #[tauri::command]
 pub async fn aria_arnet_source_status() -> Result<arnet_core::arnet_broncode::SourceStatus, String> {
@@ -598,7 +606,8 @@ pub async fn aria_arnet_source_status() -> Result<arnet_core::arnet_broncode::So
         let p = paths()?;
         let settings = store::load_settings(&p)?;
         aria_acties::check(&p, &settings, "navigeren")?;
-        let st = arnet_core::arnet_broncode::status(&settings);
+        github_lezen(&p, &settings)?;
+        let st = arnet_core::arnet_broncode::status_any(&p, &settings, &arnet_core::ai::Endpoints::default());
         let _ = aria_acties::record(&p, "lezen", "ArnetOS broncode (status)", if st.found { "gelukt" } else { "mislukt" }, &st.version);
         Ok(st)
     })
@@ -612,21 +621,27 @@ pub async fn aria_arnet_source_files(sub: String) -> Result<String, String> {
         let p = paths()?;
         let settings = store::load_settings(&p)?;
         aria_acties::check(&p, &settings, "navigeren")?;
-        let root = arnet_core::arnet_broncode::resolve_root(&settings)?;
-        arnet_core::arnet_broncode::list_files(&root, &sub)
+        github_lezen(&p, &settings)?;
+        arnet_core::arnet_broncode::list_any(&p, &settings, &arnet_core::ai::Endpoints::default(), &sub)
     })
     .await
 }
 
 /// Een bestand uit de lokale ArnetOS-broncode lezen.
 #[tauri::command]
-pub async fn aria_arnet_source_read(path: String) -> Result<String, String> {
+pub async fn aria_arnet_source_read(path: String, from: Option<usize>, to: Option<usize>) -> Result<String, String> {
     crate::blocking_task(move || {
         let p = paths()?;
         let settings = store::load_settings(&p)?;
         aria_acties::check(&p, &settings, "navigeren")?;
-        let root = arnet_core::arnet_broncode::resolve_root(&settings)?;
-        let r = arnet_core::arnet_broncode::read_file(&root, &path);
+        github_lezen(&p, &settings)?;
+        let ep = arnet_core::ai::Endpoints::default();
+        // B382: een stuk (regels van-tot, hooguit 300) kan ook uit een groot bestand.
+        let r = if from.is_some() || to.is_some() {
+            arnet_core::arnet_broncode::read_range_any(&p, &settings, &ep, &path, from.unwrap_or(1), to.unwrap_or(0))
+        } else {
+            arnet_core::arnet_broncode::read_any(&p, &settings, &ep, &path)
+        };
         let _ = aria_acties::record(&p, "lezen", &format!("ArnetOS code: {path}"), if r.is_ok() { "gelukt" } else { "mislukt" }, r.as_ref().err().map(String::as_str).unwrap_or(""));
         r
     })
@@ -640,8 +655,8 @@ pub async fn aria_arnet_source_search(query: String) -> Result<String, String> {
         let p = paths()?;
         let settings = store::load_settings(&p)?;
         aria_acties::check(&p, &settings, "navigeren")?;
-        let root = arnet_core::arnet_broncode::resolve_root(&settings)?;
-        let r = arnet_core::arnet_broncode::search(&root, &query);
+        github_lezen(&p, &settings)?;
+        let r = arnet_core::arnet_broncode::search_any(&p, &settings, &arnet_core::ai::Endpoints::default(), &query);
         let _ = aria_acties::record(&p, "zoeken", &format!("ArnetOS code: {query}"), if r.is_ok() { "gelukt" } else { "mislukt" }, r.as_ref().err().map(String::as_str).unwrap_or(""));
         r
     })
@@ -655,7 +670,7 @@ pub async fn aria_arnet_source_diff() -> Result<String, String> {
         let p = paths()?;
         let settings = store::load_settings(&p)?;
         aria_acties::check(&p, &settings, "navigeren")?;
-        let root = arnet_core::arnet_broncode::resolve_root(&settings)?;
+        let root = arnet_core::arnet_broncode::resolve_local_for_edit(&settings)?;
         arnet_core::arnet_broncode::git_diff(&root)
     })
     .await
@@ -674,7 +689,7 @@ pub async fn aria_arnet_source_edit(
         let p = paths()?;
         let settings = store::load_settings(&p)?;
         aria_acties::check(&p, &settings, "beheren")?;
-        let root = arnet_core::arnet_broncode::resolve_root(&settings)?;
+        let root = arnet_core::arnet_broncode::resolve_local_for_edit(&settings)?;
         Ok(arnet_core::arnet_broncode::edit_file(&p, &root, &path, old_text.as_deref(), &new_text, &reason, confirmed))
     })
     .await
@@ -687,7 +702,7 @@ pub async fn aria_arnet_source_restore(backup_id: String) -> Result<String, Stri
         let p = paths()?;
         let settings = store::load_settings(&p)?;
         aria_acties::check(&p, &settings, "beheren")?;
-        let root = arnet_core::arnet_broncode::resolve_root(&settings)?;
+        let root = arnet_core::arnet_broncode::resolve_local_for_edit(&settings)?;
         arnet_core::arnet_broncode::restore_backup(&p, &root, &backup_id)
     })
     .await
@@ -708,7 +723,7 @@ pub async fn aria_arnet_source_test(target: String) -> Result<String, String> {
         let p = paths()?;
         let settings = store::load_settings(&p)?;
         aria_acties::check(&p, &settings, "beheren")?;
-        let root = arnet_core::arnet_broncode::resolve_root(&settings)?;
+        let root = arnet_core::arnet_broncode::resolve_local_for_edit(&settings)?;
         let r = arnet_core::arnet_broncode::run_tests(&root, &target);
         let _ = aria_acties::record(&p, "bestand", &format!("ArnetOS tests ({target})"), if r.is_ok() { "gelukt" } else { "mislukt" }, r.as_ref().err().map(String::as_str).unwrap_or("ok"));
         r

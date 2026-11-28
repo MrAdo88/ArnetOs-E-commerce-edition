@@ -69,6 +69,8 @@ pub struct Endpoints {
     pub notion: String,
     /// GitHub REST API (alleen lezen, openbare repositories).
     pub github: String,
+    /// Ruwe bestanden van GitHub (B381: de ARNET-broncode alleen lezen); telt niet mee voor de API-limiet.
+    pub github_raw: String,
     /// Alleen in tests: één adres voor crates.io, npm en PyPI (/crates, /npm, /pypi); anders de echte registers.
     pub pakketregisters: Option<String>,
     /// Alleen in tests: één adres voor alle OpenAI-compatibele aanbieders.
@@ -90,6 +92,7 @@ impl Default for Endpoints {
             graph: crate::microsoft::GRAPH_URL.into(),
             notion: crate::notion::API_URL.into(),
             github: crate::github::API_URL.into(),
+            github_raw: crate::broncode_github::RAW_URL.into(),
             pakketregisters: None,
             compatible: None,
             live: None,

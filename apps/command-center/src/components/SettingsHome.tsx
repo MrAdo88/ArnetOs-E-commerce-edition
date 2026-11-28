@@ -27,7 +27,7 @@ export const SECTIONS: Record<string, { cat: SettingsCat; title: string; keyword
   "ai-aanbieder": { cat: "ai", title: "AI-aanbieder", keywords: "ai model ollama openai claude gemini mistral openrouter groq deepseek grok sleutel api" },
   "ai-modellen": { cat: "ai", title: "AI-modellen: wat werkt nu", keywords: "ai model modellen gekoppeld werkt controleren gezondheid status sleutel geweigerd tegoed ollama overnemen" },
   stemmen: { cat: "ai", title: "Voice Library (stemmen)", keywords: "stem stemmen voice library elevenlabs piper voorlezen documentary jarvis atlas aria sophia cinematic casual spraak" },
-  aria: { cat: "ai", title: "ARIA-acties", keywords: "aria acties openen navigeren mappen websites browser meta ads campagnes spraak opdracht computer" },
+  aria: { cat: "ai", title: "ARIA-acties", keywords: "aria acties openen navigeren mappen websites browser meta ads campagnes spraak opdracht computer broncode source code arnetos code map github leessleutel" },
   computer: { cat: "ai", title: "Computertoegang (mappen en programma's)", keywords: "computer toegang mappen map bestanden files lezen wijzigen schrijven programma opdrachten git npm python reservekopie terugzetten access" },
   achtergrond: { cat: "ai", title: "Achtergrond", keywords: "achtergrond doorwerken klok tray starten inloggen autostart" },
   projecten: { cat: "ai", title: "Projecten (engineering-team)", keywords: "projecten map code engineering developer" },

@@ -115,6 +115,12 @@ pub struct Settings {
     /// Lokale broncodemap van ArnetOS zelf (B245); leeg = automatisch herkennen.
     #[serde(default)]
     pub arnet_source_dir: String,
+    /// B381: zonder lokale broncodemap leest ARIA de broncode via GitHub (alleen lezen): `eigenaar/repo`, leeg = uit.
+    #[serde(default = "arnet_github_repo")]
+    pub arnet_source_github: String,
+    /// Tak op GitHub voor het lezen van de broncode (standaard main).
+    #[serde(default = "arnet_github_branch")]
+    pub arnet_source_github_branch: String,
     /// Map voor de AI-modellen van de Creative Studio (B65); leeg = in de gegevensmap van ARNET.
     pub studio_models_dir: String,
     /// Map voor gemaakte afbeeldingen en video's; leeg = ~/Afbeeldingen/ARNET Studio.
@@ -275,6 +281,14 @@ fn welcome_seen() -> bool {
     true
 }
 
+fn arnet_github_repo() -> String {
+    crate::broncode_github::DEFAULT_REPO.into()
+}
+
+fn arnet_github_branch() -> String {
+    "main".into()
+}
+
 impl Default for Settings {
     fn default() -> Self {
         Self {
@@ -294,6 +308,8 @@ impl Default for Settings {
             proxy_url: String::new(),
             projects_dir: String::new(),
             arnet_source_dir: String::new(),
+            arnet_source_github: arnet_github_repo(),
+            arnet_source_github_branch: arnet_github_branch(),
             studio_models_dir: String::new(),
             studio_output_dir: String::new(),
             studio_low_memory: false,
@@ -547,6 +563,10 @@ impl Settings {
         if !self.arnet_source_dir.trim().is_empty() && !std::path::Path::new(self.arnet_source_dir.trim()).is_absolute() {
             return Err("ArnetOS-broncodemap: geef een volledig pad naar de lokale ArnetOS-repository".into());
         }
+        if !self.arnet_source_github.trim().is_empty() {
+            crate::github::check_repo(&self.arnet_source_github).map_err(|e| format!("ArnetOS-broncode op GitHub: {e}"))?;
+        }
+        crate::broncode_github::check_branch(&self.arnet_source_github_branch).map_err(|e| format!("ArnetOS-broncode op GitHub: {e}"))?;
         Ok(())
     }
 
@@ -608,6 +628,8 @@ impl Settings {
         cmp("Eigen AI-adres", old, new_url);
         cmp("Projectmap", self.projects_dir.clone(), new.projects_dir.clone());
         cmp("ArnetOS-broncodemap", self.arnet_source_dir.clone(), new.arnet_source_dir.clone());
+        cmp("ArnetOS-broncode via GitHub", self.arnet_source_github.clone(), new.arnet_source_github.clone());
+        cmp("Tak voor de ArnetOS-broncode", self.arnet_source_github_branch.clone(), new.arnet_source_github_branch.clone());
         cmp("Modelmap Studio", self.studio_models_dir.clone(), new.studio_models_dir.clone());
         cmp("Uitvoermap Studio", self.studio_output_dir.clone(), new.studio_output_dir.clone());
         cmp("Studio zuinig met videogeheugen", onoff(self.studio_low_memory), onoff(new.studio_low_memory));
