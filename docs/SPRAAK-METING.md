@@ -366,6 +366,22 @@ Na akkoord van de founder alleen in de testomgeving gedownload, gemeten en weer 
 Niet gemeten: echte microfoon en echte stemmen, het gedrag in de app (niets ingebouwd), Windows/macOS, eigen woorden
 bij Kroko, de 128 ms-variant van het model.
 
+## Fase 6 (28-11-2026): videokaart – voorbereid, nog niet gemeten
+
+**Stand in de app:** de keuze "Videokaart gebruiken voor verstaan" (`voice_stt_gpu`, B183) geldt alleen voor Whisper:
+op Windows via een Vulkan-variant van whisper-server, op een Mac met Apple-chip via Metal; anders de processor.
+Parakeet, Kroko en de spraakdetectie rekenen altijd op de processor (de meegeleverde Sherpa-ONNX-pakketten zijn de
+processorversies). Op een echte videokaart is dit nooit getest.
+
+**Klaar om te meten:** `tools/spraaktest/gpu_kaggle.py` is een zelfstandig script voor een korte, privé
+Kaggle-notebook met een T4-videokaart: het maakt de computerstem-testzinnen zelf (Piper), bouwt whisper.cpp v1.9.5 voor
+processor, CUDA en (als het lukt) Vulkan, en meet whisper small/turbo en Parakeet (sherpa-onnx, processor en CUDA):
+tijd per zin, woordfouten en of de videokaart echt meedeed. Er gaat niets anders naar Kaggle dan dit script.
+
+**Niet uitgevoerd:** het insturen van de notebook naar Kaggle werd in deze sessie door de toestemmingscontrole van de
+omgeving geweigerd (schrijven naar een externe dienst). Zonder uitdrukkelijke toestemming in de sessie zelf is het niet
+opnieuw geprobeerd. Er zijn dus nog geen meetcijfers voor de videokaart.
+
 ## Opnieuw meten
 
 ```sh
