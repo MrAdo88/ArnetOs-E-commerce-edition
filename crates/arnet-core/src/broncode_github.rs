@@ -209,9 +209,16 @@ pub fn tree(ctx: &Ctx, bron: &Bron, sha: &str) -> Result<(Vec<Entry>, bool), Str
             (!skip).then(|| Entry { path: p, size: e["size"].as_u64().unwrap_or(u64::MAX) })
         })
         .collect();
-    // Alleen de nieuwste commit bewaren: oude mappen weg.
+    // Alleen de nieuwste commit van de ingestelde repository bewaren: oude commits en mappen van een
+    // eerder ingestelde repository weg (er is steeds maar één bron tegelijk ingesteld).
     if let Ok(rd) = std::fs::read_dir(repo_dir(ctx, bron)) {
         for old in rd.flatten().filter(|e| e.path().is_dir() && e.file_name().to_str() != Some(sha)) {
+            let _ = std::fs::remove_dir_all(old.path());
+        }
+    }
+    let huidige = repo_dir(ctx, bron);
+    if let Ok(rd) = std::fs::read_dir(&ctx.cache) {
+        for old in rd.flatten().filter(|e| e.path().is_dir() && e.path() != huidige && e.file_name().to_string_lossy().contains("__")) {
             let _ = std::fs::remove_dir_all(old.path());
         }
     }
@@ -529,6 +536,22 @@ mod tests {
         assert!(check_branch("release/desktop-v0.24").is_ok());
         let v = Settings { arnet_source_github: "a/b/c".into(), ..Settings::default() };
         assert!(v.validate().unwrap_err().contains("GitHub"));
+    }
+
+    #[test]
+    fn cache_van_een_eerder_ingestelde_repository_wordt_opgeruimd() {
+        let d = tempfile::tempdir().unwrap();
+        let oud = d.path().join("Iemand__oude-repo").join("abc");
+        std::fs::create_dir_all(&oud).unwrap();
+        std::fs::write(oud.join("tree.json"), "{}").unwrap();
+        let ander = d.path().join("los-bestand-of-map");
+        std::fs::create_dir_all(&ander).unwrap();
+        let (url, _seen) = server(vec![("200 OK", vec![], tree_json())]);
+        let c = ctx(&url, d.path(), None);
+        tree(&c, &bron(), SHA).unwrap();
+        assert!(!d.path().join("Iemand__oude-repo").exists(), "oude repository opgeruimd");
+        assert!(d.path().join("MrAdo88__ArnetOs-E-commerce-edition").join(SHA).join("tree.json").exists(), "huidige blijft");
+        assert!(ander.exists(), "alleen repository-mappen (eigenaar__naam) worden weggehaald");
     }
 
     #[test]
