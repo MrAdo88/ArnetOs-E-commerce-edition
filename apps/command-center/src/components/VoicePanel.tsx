@@ -18,6 +18,7 @@ import { currentTurn, done as speechDone, interrupt as speechInterrupt, isLive, 
 import { VOICE_STATE_TEXT, type VoiceState } from "./KittMeter";
 import { VoiceVisualizer } from "./VoiceVisualizer";
 import { createBargeIn } from "../lib/bargeIn";
+import { createVadGate, noteBargeInterrupt, serialBarge, vadPlatformBlock, vadSessionOff } from "../lib/bargeVad";
 import { createLiveTranscriber, createPauseCutter, type LiveTranscriber, type PauseCutter } from "../lib/liveStt";
 import { createSegmenter, parseWake, WAKE_ARMED_MS, WAKE_IDLE_MS, WAKE_SILENCE_MS } from "../lib/wakeword";
 import { translate } from "../i18n";
@@ -738,34 +739,38 @@ export function VoicePanel({
     const det = createBargeIn();
     let trimmed = performance.now();
     // Onderbreken op spraakdetectie in de kern (B377), naast de niveaudetector. Alleen als de webweergave meldt
-    // dat haar echo-onderdrukking aan staat: zonder die onderdrukking hoort de detectie ARIA's eigen echo als spraak.
+    // dat haar echo-onderdrukking aan staat (gemeld, niet gemeten): zonder die onderdrukking hoort de detectie ARIA's
+    // eigen echo als spraak. Vangnetten (bargeVad.ts): niet in de eerste 0,5 s, twee stukken "spraak" achter elkaar,
+    // uit op Linux, en uit voor de sessie als ARIA zich twee keer vlak na het begin liet onderbreken.
+    const started = performance.now();
     let vad: { sent: number; busy: boolean; iv: ReturnType<typeof setInterval>; open: boolean } | null = null;
     let heard = false;
+    const gate = createVadGate();
+    const endVad = () => void serialBarge(() => backend.voiceBargeEnd()).catch(() => undefined);
     const stopVad = () => {
       const v = vad;
       vad = null;
       if (!v) return;
       clearInterval(v.iv);
-      if (v.open) void backend.voiceBargeEnd().catch(() => undefined);
+      if (v.open) endVad();
     };
     const startVad = (r: Recording) => {
+      const off = (why: string) => metrics.note({ barge: `alleen geluidsniveau: ${why}` });
+      const platform = vadPlatformBlock(typeof navigator !== "undefined" ? navigator.userAgent : "");
+      if (platform) return off(platform);
+      if (vadSessionOff()) return off("spraakdetectie uit voor deze sessie (ARIA werd twee keer vlak na het begin onderbroken, mogelijk door haar eigen echo)");
       const aec = r.echoCancellation();
-      if (aec !== true) {
-        metrics.note({ barge: `alleen geluidsniveau: echo-onderdrukking ${aec === false ? "staat uit" : "niet gemeld"} door de webweergave` });
-        return;
-      }
-      if (!statusRef.current?.barge_vad) {
-        metrics.note({ barge: "alleen geluidsniveau: spraakdetectie niet beschikbaar (echo-onderdrukking aan)" });
-        return;
-      }
+      if (aec !== true) return off(`echo-onderdrukking ${aec === false ? "staat uit" : "niet gemeld"} door de webweergave`);
+      if (!statusRef.current?.barge_vad) return off("spraakdetectie niet beschikbaar");
       const v = { sent: r.seconds(), busy: true, iv: setInterval(() => tick(), 100), open: false };
       vad = v;
       const fail = (e: unknown) => {
         if (vad !== v) return;
         clearInterval(v.iv);
         vad = null;
+        if (v.open) endVad();
         // Eerlijk in de diagnose; de niveaudetector werkt gewoon door.
-        metrics.note({ barge: `alleen geluidsniveau: spraakdetectie mislukt (${errorText(e)})` });
+        off(`spraakdetectie mislukt (${errorText(e)})`);
       };
       const tick = () => {
         if (v.busy || vad !== v || cancelled || seg) return;
@@ -774,27 +779,25 @@ export function VoicePanel({
         const wav = r.slice(v.sent, now);
         v.sent = now;
         v.busy = true;
-        backend
-          .voiceBargePush(toBase64(wav))
+        serialBarge(() => backend.voiceBargePush(toBase64(wav)))
           .then((speech) => {
-            if (speech && vad === v) heard = true;
+            if (vad === v && gate.feed(speech, performance.now() - started)) heard = true;
           })
           .catch(fail)
           .finally(() => {
             v.busy = false;
           });
       };
-      backend
-        .voiceBargeBegin()
+      serialBarge(() => backend.voiceBargeBegin())
         .then(() => {
           v.open = true;
           if (vad !== v) {
-            void backend.voiceBargeEnd().catch(() => undefined);
+            endVad();
             return;
           }
           v.sent = r.seconds();
           v.busy = false;
-          metrics.note({ barge: "spraakdetectie (echo-onderdrukking aan) + geluidsniveau" });
+          metrics.note({ barge: "spraakdetectie + geluidsniveau (echo-onderdrukking aan volgens de webweergave, niet gemeten)" });
         })
         .catch(fail);
     };
@@ -825,8 +828,10 @@ export function VoicePanel({
         if (!(byLevel || heard)) return;
         stopVad();
         const t0 = performance.now();
+        const via = byLevel ? "geluidsniveau" : "spraakdetectie";
+        noteBargeInterrupt(via, t0 - started);
         speechInterrupt();
-        metrics.interrupted(performance.now() - t0, byLevel ? "geluidsniveau" : "spraakdetectie");
+        metrics.interrupted(performance.now() - t0, via);
         sttGen.current++;
         // Het begin van wat je zei (de detector wacht ±0,2 s) hoort bij de vraag; de echo daarvoor niet.
         mine.trim(0.6);

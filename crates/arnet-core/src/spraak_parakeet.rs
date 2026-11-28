@@ -270,6 +270,11 @@ impl Helper {
         }
     }
 
+    /// Waarom starten met deze instellingen eerder mislukte (dan wordt het niet opnieuw geprobeerd).
+    pub fn start_failed(&self, key: &Key) -> Option<String> {
+        self.failed.lock().ok().and_then(|f| f.iter().find(|(k, _)| k == key).map(|(_, why)| why.clone()))
+    }
+
     /// Draait het nu? (diagnose en tests)
     pub fn running(&self) -> bool {
         self.alive()

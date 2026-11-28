@@ -2175,6 +2175,7 @@ export function createMockBackend(
   let liveChunks = 0;
   let liveOpen = false;
   let bargeOpen = false;
+  let bargeRunning = false;
   let vadInstalled = false;
   let weergave: Weergave = { ...DEFAULT_WEERGAVE };
   const api: Backend = {
@@ -6470,26 +6471,34 @@ export function createMockBackend(
       liveOpen = false;
       return "";
     },
+    // Zelfde regels als spraak_onderbreken.rs + arnet-vad: BEGIN start (zo nodig) het programma; een stuk of STOP
+    // zonder lopend programma: "draait niet (meer)"; een FOUT (stuk zonder BEGIN) stopt het programma; STOP is OK.
     async voiceBargeBegin() {
       if (!vadInstalled) throw "Spraakdetectie is niet geïnstalleerd";
+      bargeRunning = true;
       bargeOpen = true;
     },
     async voiceBargePush(audio) {
       if (!vadInstalled) throw "Spraakdetectie is niet geïnstalleerd";
-      if (!bargeOpen) throw "eerst BEGIN";
       const raw = atob(audio);
-      if (!raw.startsWith("RIFF")) throw "Het geluid is beschadigd";
+      if (!raw.startsWith("RIFF")) throw "Spraakdetectie gaf geen geldig geluidsbestand";
+      if ((raw.length - 44) / 2 > 5 * 16_000) throw "stuk geluid te lang (meer dan 5 s)";
+      if (!bargeRunning) throw "draait niet (meer)";
+      if (!bargeOpen) {
+        bargeRunning = false;
+        throw "eerst BEGIN";
+      }
       // Demo: er draait geen echte detectie; "spraak" = duidelijk geluid in het stuk (16-bit samples na de kop).
       let peak = 0;
       for (let i = 44; i + 1 < raw.length; i += 2) {
-        const v = (raw.charCodeAt(i) | (raw.charCodeAt(i + 1) << 8)) << 16 >> 16;
+        const v = ((raw.charCodeAt(i) | (raw.charCodeAt(i + 1) << 8)) << 16) >> 16;
         peak = Math.max(peak, Math.abs(v));
       }
       return peak > 3000;
     },
     async voiceBargeEnd() {
       if (!vadInstalled) throw "Spraakdetectie is niet geïnstalleerd";
-      if (!bargeOpen) throw "eerst BEGIN";
+      if (!bargeRunning) throw "draait niet (meer)";
       bargeOpen = false;
     },
     async voiceTranscribeTimed(audio, lang) {

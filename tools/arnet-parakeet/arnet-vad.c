@@ -175,9 +175,10 @@ static int run(int argc, char **argv) {
     int32_t k = (int32_t)(n / 2);
     for (int32_t i = 0; i < k; ++i) samples[i] = (int16_t)(raw[2 * i] | (raw[2 * i + 1] << 8)) / 32768.0f;
     accept(vad, samples, k);
-    /* Nu spraak, of een kort stuk spraak dat in dit stuk al begon en weer ophield. */
-    int speech = detected(vad) || !empty(vad);
-    clear(vad);
+    /* Alleen "nu spraak": een los kort stukje dat al weer voorbij is (een tik, een stukje echo) telt niet (B377-review).
+       Afgesloten stukken worden weggegooid; ARNET bewaart niets. */
+    int speech = detected(vad);
+    if (!empty(vad)) clear(vad);
     reply(speech ? "SPRAAK" : "STIL", NULL);
   }
   return 0;

@@ -386,21 +386,35 @@ weggegooid. Een stuk opname, het einde en stoppen starten het programma nooit op
 `arnet-parakeet` en `arnet-kroko` los, zodat een bouwfout in het ene het andere niet tegenhoudt. De downloadknop staat
 er alleen als het programma `arnet-kroko` in deze versie zit (de kern weigert de download anders ook). Licentie: de
 modelkaart zegt "CC-BY-SA" zonder versienummer; zo staat het nu ook overal in de app en de documenten.
-## Fase 6 (28-11-2026): videokaart – voorbereid, nog niet gemeten
+## Fase 6 (28-11-2026): videokaart (B378, gemeten)
 
 **Stand in de app:** de keuze "Videokaart gebruiken voor verstaan" (`voice_stt_gpu`, B183) geldt alleen voor Whisper:
 op Windows via een Vulkan-variant van whisper-server, op een Mac met Apple-chip via Metal; anders de processor.
 Parakeet, Kroko en de spraakdetectie rekenen altijd op de processor (de meegeleverde Sherpa-ONNX-pakketten zijn de
-processorversies). Op een echte videokaart is dit nooit getest.
+processorversies).
 
-**Klaar om te meten:** `tools/spraaktest/gpu_kaggle.py` is een zelfstandig script voor een korte, privé
-Kaggle-notebook met een T4-videokaart: het maakt de computerstem-testzinnen zelf (Piper), bouwt whisper.cpp v1.9.5 voor
-processor, CUDA en (als het lukt) Vulkan, en meet whisper small/turbo en Parakeet (sherpa-onnx, processor en CUDA):
-tijd per zin, woordfouten en of de videokaart echt meedeed. Er gaat niets anders naar Kaggle dan dit script.
+**Meting** (Kaggle, NVIDIA T4, 16 computerstem-zinnen, `tools/spraaktest/gpu_kaggle.py`; uitgevoerd buiten deze
+sessie, de cijfers zijn aangeleverd door de coördinator):
 
-**Niet uitgevoerd:** het insturen van de notebook naar Kaggle werd in deze sessie door de toestemmingscontrole van de
-omgeving geweigerd (schrijven naar een externe dienst). Zonder uitdrukkelijke toestemming in de sessie zelf is het niet
-opnieuw geprobeerd. Er zijn dus nog geen meetcijfers voor de videokaart.
+| Motor | Op | Tijd per zin | Woordfouten | Videokaart echt gebruikt? |
+|---|---|---|---|---|
+| Parakeet TDT v3 (sherpa-onnx) | processor | 0,65 s | 5,5 % | – |
+| Parakeet TDT v3 (sherpa-onnx) | CUDA | 0,68 s | 2,7 % | ja |
+| Whisper small (whisper.cpp v1.9.5) | processor | 3,2 s | – | – |
+| Whisper small (whisper.cpp v1.9.5) | Vulkan | 3,1 s | – | **nee**: geen NVIDIA-Vulkan-ICD op Kaggle, dus toch de processor |
+| Whisper turbo | (zoals aangeleverd) | 56 s | – | – |
+
+De CUDA-bouw van whisper.cpp mislukte: met CUDA 13 vond CMake `CUDA::cuda_driver` niet, ook niet met de
+driverbibliotheek erbij.
+
+**Wat we eruit leren**
+1. Parakeet op de processor is al snel genoeg (0,65 s per zin); CUDA maakt het niet sneller (0,68 s).
+2. Het verschil in woordfouten bij Parakeet (5,5 % op de processor, 2,7 % met CUDA) komt uit maar 16 zinnen; dat is
+   te weinig om op te bouwen en kan toeval zijn.
+3. Over Vulkan voor Whisper zegt deze meting niets: de videokaart deed niet mee.
+
+**Advies:** de videokaart standaard uit laten; Parakeet op de processor blijft de standaard. Geen verdere Kaggle-runs.
+Niet gemeten: Vulkan op een echte videokaart, een Mac met Apple-chip (Metal), Windows met een NVIDIA- of AMD-kaart.
 
 ## Fase 5 (28-11-2026): onderbreken met je stem – echo- en ruisonderdrukking (B376, onderzoek en meting)
 
@@ -440,6 +454,12 @@ echo vanaf de eerste seconde. Ruisonderdrukking = **GTCRN** (sherpa-onnx, model 
    (Parakeet kan zelf goed tegen ruis). Niet inbouwen voor de herkenning.
 5. Echo-onderdrukking maakt de herkenning zelf niet beter (27 % → 29 %); ze is nodig voor het onderbreken.
 
+**Hoe smal deze meting is:** "nooit te vroeg" betekent hier: in het stuk van 2 s alleen echo vóór de gebruiker begon,
+bij één antwoord (één stem), één nagebootste kamer en twee echoniveaus. Niet meegemeten: de automatische
+versterking (AGC) en de ruisonderdrukking van de webweergave (die de app aanzet), een echte luidspreker en microfoon,
+en hoe lang de echo-onderdrukking van een webweergave nodig heeft om in te regelen. Daarom bouwt de app er vangnetten
+omheen (B377).
+
 **Voorstel (fase 5, bouwen – wacht op akkoord):**
 - Onderbreken op **spraakdetectie (Silero VAD, al aanwezig, B366)** in plaats van alleen op niveau: tijdens ARIA's
   antwoord stuurt de interface de microfoon in stukjes naar de kern (zoals meeschrijven, B375); zegt de detectie 0,1 s
@@ -455,10 +475,19 @@ Niet gemeten: een echte luidspreker, kamer en microfoon; de echo-onderdrukking v
 ## Fase 5 gebouwd (28-11-2026): onderbreken op spraakdetectie (B377)
 
 Volgens het voorstel hierboven. Tijdens ARIA's antwoord gaat elke 0,1 s het nieuwe stuk microfoongeluid naar het
-nieuwe hulpprogramma `arnet-vad` (Silero VAD, zelfde drempel 0,5 en 0,1 s minimale spraak als de meting); zegt dat
-"spraak", dan onderbreekt ARIA. De niveaudetector doet altijd mee. De spraakdetectie wordt **alleen** gebruikt als de
-webweergave meldt dat haar echo-onderdrukking aan staat (`MediaStreamTrack.getSettings().echoCancellation`); dat is
-een melding, geen meting.
+nieuwe hulpprogramma `arnet-vad` (Silero VAD, zelfde drempel 0,5 en 0,1 s minimale spraak als de meting). De
+niveaudetector doet altijd mee. De spraakdetectie wordt **alleen** gebruikt als de webweergave meldt dat haar
+echo-onderdrukking aan staat (`MediaStreamTrack.getSettings().echoCancellation`); dat is een melding, geen meting.
+
+**Vangnetten** (na de review, `bargeIn`/`bargeVad.ts`):
+- in de eerste 0,5 s na het begin van het afspelen telt "spraak" niet (de echo-onderdrukking moet nog inregelen);
+- pas twee stukken "spraak" achter elkaar (±0,2 s) onderbreken; `arnet-vad` meldt alleen "nu spraak", geen al
+  afgesloten korte stukjes (een tik of een stukje echo);
+- op Linux (WebKitGTK) staat de spraakdetectie uit tot gemeten is dat de echo-onderdrukking daar werkt;
+- laat ARIA zich in een sessie twee keer binnen 1,5 s na het begin door de spraakdetectie onderbreken, dan gaat die
+  voor de rest van de sessie uit (waarschijnlijk hoorde ze ARIA zelf); dat staat dan bij Stemprestaties.
+Deze vangnetten zijn niet gemeten: ze maken het onderbreken iets trager (±0,1 s), in ruil voor minder kans dat ARIA
+zichzelf onderbreekt.
 
 **Echo-onderdrukking per webweergave** (nagezocht, niet getest):
 

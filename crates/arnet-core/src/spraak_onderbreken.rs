@@ -26,9 +26,10 @@ pub fn vad_live_bin(paths: &Paths) -> Option<PathBuf> {
     [crate::subtitles::whisper_dir().join(&name), crate::spraak_sherpa::sherpa_bin_dir(paths).join(&name)].into_iter().find(|p| p.is_file())
 }
 
-/// Kan onderbreken op spraakdetectie hier: hulpprogramma, spraakdetectie en Sherpa-bibliotheek zijn er.
+/// Kan onderbreken op spraakdetectie hier: hulpprogramma, spraakdetectie en Sherpa-bibliotheek zijn er, en het
+/// starten is niet eerder mislukt (dan probeert de kern het niet opnieuw, dus is het eerlijker "niet beschikbaar").
 pub fn available(paths: &Paths) -> bool {
-    key(paths).is_ok()
+    key(paths).is_ok_and(|k| VAD_LIVE.start_failed(&k).is_none())
 }
 
 fn key(paths: &Paths) -> Result<Key, String> {
@@ -170,6 +171,23 @@ mod tests {
         begin(&p).unwrap();
         assert!(push(&p, &crate::spraak_sherpa::wav_16k(&[3_000; 1_600])).unwrap_err().contains("kapot"));
         assert!(!VAD_LIVE.running());
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn mislukt_starten_maakt_het_eerlijk_niet_beschikbaar() {
+        use std::os::unix::fs::PermissionsExt;
+        let _guard = LOCK.lock().unwrap_or_else(|e| e.into_inner());
+        let (_d, p) = paths();
+        fake(&p, true);
+        let bin = crate::spraak_sherpa::sherpa_bin_dir(&p).join("arnet-vad");
+        std::fs::write(&bin, "#!/bin/sh\nprintf 'FOUT\\tmodel kapot\\n'\nexit 1\n").unwrap();
+        std::fs::set_permissions(&bin, std::fs::Permissions::from_mode(0o755)).unwrap();
+        assert!(available(&p));
+        assert!(begin(&p).is_err());
+        // De kern probeert het niet opnieuw; de status zegt dan ook eerlijk "niet beschikbaar".
+        assert!(!available(&p));
+        assert!(begin(&p).unwrap_err().contains("niet opnieuw geprobeerd"));
     }
 
     /// Echte run: `ARNET_VAD_BIN`, `ARNET_SHERPA_LIB` en `ARNET_VAD_MODEL` wijzen naar het gebouwde programma, de
