@@ -26,7 +26,7 @@ Legenda: ✅ klaar · 🔄 bezig · ⏳ nog niet gestart · ⛔ geblokkeerd
 
 ## ARIA en de eigen broncode: eerlijk, via GitHub, lezen en wijzigen in de chat (B380–B382) (28-11)
 
-⏳ Op de werktak `claude/aria-broncode-eerlijk` (niet samengevoegd, geen release).
+✅ Samengevoegd (PR #587, 28-11), nog geen release.
 
 - **Eerlijk (B380):** zonder broncodemap zegt ARIA niet meer "ja, ik kan dat", belooft ze niet "ik kom zo bij je terug",
   zet ze geen verzonnen teamlid ("arnet") in en noemt ze de schermnaam: Instellingen → AI & Agents → ARIA-acties →
@@ -45,9 +45,15 @@ Getest: kerntests (ook tegen een nagebootste GitHub-server: succes, 401, 403, 40
 echte GPT-4.1 via `assistent::ask` op Linux (zonder map, via de openbare GitHub-repository en met een lokale map; de
 schermstappen nagebootst in een tijdelijk programma). Niet getest: de geïnstalleerde app zelf, Windows/macOS, het
 echte klikken op Toepassen in de app, en een eigen GitHub-leessleutel tegen het echte GitHub.
-Na de review (zelfde werktak) zijn 14 punten verholpen, elk met een test (zie B382). Nog open, voor later: oude
-cachemappen van een andere repository (na het wijzigen van de instelling) worden niet opgeruimd; alleen oude commits
-van dezelfde repository.
+Na de review (zelfde werktak) zijn 14 punten verholpen, elk met een test (zie B382). Oude cachemappen van een eerder
+ingestelde repository worden sinds B383 ook opgeruimd.
+
+**Meting na de review (B383, 28-11, echte GPT-4.1, op Linux via de kern; schermstappen nagebootst):** "zoek waar de noodstop
+wordt gecontroleerd" → ARIA zoekt zelf en noemt daarna de juiste bestanden en `emergency_active`. "Verander in het menu de
+naam Helpers naar Agents" (lokale kopie) → zoeken, lezen, en in de 3e stap een echt voorstel (`group.hulpjes` in
+`i18n/nl.ts`, Toepassen niet geklikt). "Maak van de knoppen onder de ARIA-avatar één uitklapknop" → zoeken en twee keer lezen
+zonder voorstel; daarna was het OpenAI-tegoed op, dus de laatste stap is niet gemeten. Daarop B383 gebouwd (laatste stap
+zegt eerlijk dat ARIA stopt); B383 zelf is alleen met kerntests getest, niet met het echte model.
 
 **Zelf testen** (na een release of eigen build): 1) Vraag ARIA "Kun je je eigen broncode lezen?" zonder map: ze zegt dat
 ze alleen kan lezen via GitHub. 2) "Zoek in je broncode waar de noodstop wordt gecontroleerd": ARIA zoekt en antwoordt
