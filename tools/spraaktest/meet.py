@@ -403,6 +403,21 @@ class Vad:
         cfg.sample_rate = RATE
         self.cfg = cfg
 
+    def starts(self, x: np.ndarray) -> list[float]:
+        """Begintijden (s) van de spraakstukken (fase 5: onderbreken op spraakdetectie)."""
+        import sherpa_onnx
+
+        v = sherpa_onnx.VoiceActivityDetector(self.cfg, buffer_size_in_seconds=150)
+        w = self.cfg.silero_vad.window_size
+        for i in range(0, len(x) - w + 1, w):
+            v.accept_waveform(x[i : i + w])
+        v.flush()
+        out = []
+        while not v.empty():
+            out.append(v.front.start / RATE)
+            v.pop()
+        return out
+
     def __call__(self, x: np.ndarray) -> list[np.ndarray]:
         import sherpa_onnx
 

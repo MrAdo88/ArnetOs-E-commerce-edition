@@ -382,6 +382,56 @@ tijd per zin, woordfouten en of de videokaart echt meedeed. Er gaat niets anders
 omgeving geweigerd (schrijven naar een externe dienst). Zonder uitdrukkelijke toestemming in de sessie zelf is het niet
 opnieuw geprobeerd. Er zijn dus nog geen meetcijfers voor de videokaart.
 
+## Fase 5 (28-11-2026): onderbreken met je stem – echo- en ruisonderdrukking (B376, onderzoek en meting)
+
+**Hoe het nu werkt** (B183, `bargeIn.ts`): terwijl ARIA praat staat de microfoon open met de echo-onderdrukking van
+de webweergave aan (`echoCancellation`, `noiseSuppression`); een detector vergelijkt het geluidsniveau van de microfoon
+met wat ARIA afspeelt en onderbreekt pas als de microfoon 1,8× harder is dan de geleerde echo, 0,22 s lang. Of de
+webweergave echt echo onderdrukt verschilt per systeem: op Windows (WebView2/Chromium) is dat WebRTC AEC3; voor macOS
+(WKWebView) en Linux (WebKitGTK) is het in deze sessie niet nagegaan.
+
+**Meting** (`tools/spraaktest/echo.py`, nagebootst): ARIA's antwoord (computerstem Ronnie, ±8 s) komt via "luidspreker
+en kamer" terug in de microfoon (30 ms vertraging, 0,3 s galm, licht vervormd); na 2 s praat de gebruiker erdoorheen
+(21 testzinnen: vragen, korte antwoorden, winkelzinnen). Twee niveaus: echo even hard als de gebruiker (luidsprekers
+dichtbij en hard) en echo 10 dB zachter. Echo-onderdrukking = **WebRTC AEC3** (dezelfde familie als in Chromium; hier
+via pip `livekit` 1.3.0, Apache-2.0, alleen voor de meting) met het afgespeelde geluid als referentie: ±25 dB minder
+echo vanaf de eerste seconde. Ruisonderdrukking = **GTCRN** (sherpa-onnx, model 0,5 MB, MIT). Herkenning met Parakeet.
+
+| Echo | Bewerking | woordfouten | onderbreken zoals nu (niveau): gemist / te vroeg / vertraging | onderbreken op spraakdetectie: "spraak" in alleen-echo / gemist / vertraging |
+|---|---|---|---|---|
+| even hard | geen | 117 % | 16/21 / 0 / 1,0 s | 21/21 / (niet te onderscheiden) |
+| even hard | WebRTC AEC3 | 92 % | 12/21 / 0 / 1,1 s | 12/21 / 9/21 / 0,45 s |
+| even hard | GTCRN | 124 % | 16/21 / 0 / 1,0 s | 21/21 / (niet te onderscheiden) |
+| 10 dB zachter | geen | 27 % | 7/21 / 0 / 0,9 s | 21/21 / (niet te onderscheiden) |
+| 10 dB zachter | **WebRTC AEC3** | 29 % | 9/21 / 0 / 1,0 s | **0/21 / 0/21 / 0,43 s** |
+| 10 dB zachter | AEC3 + GTCRN | 49 % | 9/21 / 0 / 1,0 s | 1/21 / 1/21 / 0,43 s |
+
+(De galm verschilt per opname; een tweede ronde gaf dezelfde orde van grootte.)
+
+**Wat we eruit leren**
+1. **De huidige detector (op niveau) mist veel onderbrekingen** (7–16 van 21), ook als de echo zachter is: door de
+   galm leert hij een hoge "koppeling" en moet je daarna heel hard praten. Hij onderbreekt wel nooit te vroeg.
+2. **Echo-onderdrukking + spraakdetectie werkt veel beter** bij een normale opstelling (echo 10 dB zachter): nooit te
+   vroeg, nooit gemist, binnen ±0,45 s. Zonder echo-onderdrukking kan de spraakdetectie jou niet van ARIA's echo
+   onderscheiden (de echo is ook spraak).
+3. **Bij hele harde luidsprekers dichtbij** (echo even hard) lukt het met geen enkele bewerking goed; daar blijft een
+   koptelefoon het advies.
+4. **Ruisonderdrukking (GTCRN) helpt niet**: tegen echo doet ze niets en de herkenning gaat er juist op achteruit
+   (Parakeet kan zelf goed tegen ruis). Niet inbouwen voor de herkenning.
+5. Echo-onderdrukking maakt de herkenning zelf niet beter (27 % → 29 %); ze is nodig voor het onderbreken.
+
+**Voorstel (fase 5, bouwen – wacht op akkoord):**
+- Onderbreken op **spraakdetectie (Silero VAD, al aanwezig, B366)** in plaats van alleen op niveau: tijdens ARIA's
+  antwoord stuurt de interface de microfoon in stukjes naar de kern (zoals meeschrijven, B375); zegt de detectie 0,1 s
+  "spraak", dan onderbreekt ARIA. De huidige niveaudetector blijft als terugval.
+- **Echo-onderdrukking**: de webweergave doet die al op Windows (AEC3). Voor macOS en Linux eerst nagaan of de
+  webweergave het doet; zo niet, dan WebRTC AEC3 in een klein hulpprogramma met het afgespeelde geluid als referentie
+  (de kern maakt dat geluid zelf, dus de referentie is er). Dat vraagt dat microfoon en afspelen in de tijd gelijk
+  lopen; eerst meten met een echte opstelling.
+- Geen grote downloads nodig (VAD is er al; GTCRN 0,5 MB is niet nodig).
+
+Niet gemeten: een echte luidspreker, kamer en microfoon; de echo-onderdrukking van de webweergaven zelf; macOS/Linux.
+
 ## Opnieuw meten
 
 ```sh
@@ -399,6 +449,8 @@ venv/bin/python tools/spraaktest/meet.py herken --map f3 --woorden tools/spraakt
 venv/bin/python tools/spraaktest/meet.py vergelijk --maps f3
 # fase 4a: koude start tegenover blijvend geladen (Parakeet)
 venv/bin/python tools/spraaktest/meet.py koud-warm --modellen MAP [--woorden tools/spraaktest/woorden.txt]
+# fase 5: onderbreken met je stem (nagebootste echo; pip livekit voor WebRTC AEC3, GTCRN in MAP/denoise/)
+venv/bin/python tools/spraaktest/echo.py --modellen MAP
 python3 -m unittest discover -s tools/spraaktest     # tests van het rekenwerk (WER, filterkopie)
 ```
 
