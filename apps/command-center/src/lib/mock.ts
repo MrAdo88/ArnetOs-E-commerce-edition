@@ -2174,6 +2174,8 @@ export function createMockBackend(
   let krokoInstalled = false;
   let liveChunks = 0;
   let liveOpen = false;
+  let bargeOpen = false;
+  let bargeRunning = false;
   let vadInstalled = false;
   let weergave: Weergave = { ...DEFAULT_WEERGAVE };
   const api: Backend = {
@@ -6269,6 +6271,8 @@ export function createMockBackend(
         vad: { id: "vad" as const, label: "Spraakdetectie Silero VAD (1 MB, lokaal)", size: 643_854 + (installedModels.has("parakeet") ? 0 : 29_936_514), installed: vadInstalled, downloading: null },
         kroko: { id: "kroko" as const, label: "Meeschrijven: Kroko-ASR NL (156 MB, Banafo, CC-BY-SA, lokaal)", size: 155_839_361 + (installedModels.has("parakeet") ? 0 : 29_936_514), installed: krokoInstalled, downloading: null },
         kroko_program: true,
+        // Zelfde regel als spraak_onderbreken::available: arnet-vad (zit in de demo "erin") plus spraakdetectie.
+        barge_vad: vadInstalled,
       };
     },
     async voiceInstallStt(model) {
@@ -6466,6 +6470,36 @@ export function createMockBackend(
       if (!liveOpen) throw "eerst BEGIN";
       liveOpen = false;
       return "";
+    },
+    // Zelfde regels als spraak_onderbreken.rs + arnet-vad: BEGIN start (zo nodig) het programma; een stuk of STOP
+    // zonder lopend programma: "draait niet (meer)"; een FOUT (stuk zonder BEGIN) stopt het programma; STOP is OK.
+    async voiceBargeBegin() {
+      if (!vadInstalled) throw "Spraakdetectie is niet geïnstalleerd";
+      bargeRunning = true;
+      bargeOpen = true;
+    },
+    async voiceBargePush(audio) {
+      if (!vadInstalled) throw "Spraakdetectie is niet geïnstalleerd";
+      const raw = atob(audio);
+      if (!raw.startsWith("RIFF")) throw "Spraakdetectie gaf geen geldig geluidsbestand";
+      if ((raw.length - 44) / 2 > 5 * 16_000) throw "stuk geluid te lang (meer dan 5 s)";
+      if (!bargeRunning) throw "draait niet (meer)";
+      if (!bargeOpen) {
+        bargeRunning = false;
+        throw "eerst BEGIN";
+      }
+      // Demo: er draait geen echte detectie; "spraak" = duidelijk geluid in het stuk (16-bit samples na de kop).
+      let peak = 0;
+      for (let i = 44; i + 1 < raw.length; i += 2) {
+        const v = ((raw.charCodeAt(i) | (raw.charCodeAt(i + 1) << 8)) << 16) >> 16;
+        peak = Math.max(peak, Math.abs(v));
+      }
+      return peak > 3000;
+    },
+    async voiceBargeEnd() {
+      if (!vadInstalled) throw "Spraakdetectie is niet geïnstalleerd";
+      if (!bargeRunning) throw "draait niet (meer)";
+      bargeOpen = false;
     },
     async voiceTranscribeTimed(audio, lang) {
       const text = await api.voiceTranscribe(audio, lang);

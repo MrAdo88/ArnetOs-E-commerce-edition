@@ -3641,6 +3641,8 @@ export interface SpeechStatus {
   kroko?: ModelStatus<"kroko"> | null;
   /** Het meeschrijfprogramma arnet-kroko zit in deze versie van de app. */
   kroko_program?: boolean;
+  /** Onderbreken op spraakdetectie kan (B377): arnet-vad, spraakdetectie en Sherpa-ONNX zijn er. */
+  barge_vad?: boolean;
 }
 
 

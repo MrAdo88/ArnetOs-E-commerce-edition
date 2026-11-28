@@ -66,6 +66,15 @@ export function VoicePerformance() {
         </dd>
         <dt>Stem</dt>
         <dd>{status ? (status.tts_ready ? `${voice?.id.startsWith("supertonic-") ? "Supertonic 3" : status.tts_engine === "macos" ? "Mac-stem" : "Piper"} · ${voice?.label ?? ""}` : "niet ingesteld") : "–"}</dd>
+        {weergave.voice_barge_in && (
+          <>
+            <dt>Onderbreken</dt>
+            <dd>
+              {last.barge ?? "nog niet gebruikt"}
+              {last.interrupted && last.bargeVia ? ` · laatst opgemerkt door ${last.bargeVia}` : ""}
+            </dd>
+          </>
+        )}
         <dt>Verbinding</dt>
         <dd>{local ? "Alles op deze computer" : "AI via internet; spraak en stem lokaal"}</dd>
         <dt>Nu</dt>

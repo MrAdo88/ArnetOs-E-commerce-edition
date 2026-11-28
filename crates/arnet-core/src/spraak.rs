@@ -250,6 +250,8 @@ pub struct SpeechStatus {
     pub kroko: Option<subtitles::ModelStatus>,
     /// Het meeschrijfprogramma arnet-kroko zit in deze versie van de app.
     pub kroko_program: bool,
+    /// Onderbreken op spraakdetectie kan (B377): arnet-vad, spraakdetectie en Sherpa-ONNX zijn er.
+    pub barge_vad: bool,
 }
 
 /// Mac-stemmen (`say -v ?`): naam, taalcode. Alleen Nederlands en Engels.
@@ -310,7 +312,8 @@ pub fn status(paths: &Paths) -> SpeechStatus {
     let vad = crate::spraak_sherpa::sherpa_build().map(|_| crate::spraak_sherpa::vad_status(paths));
     let kroko = crate::spraak_sherpa::sherpa_build().map(|_| crate::spraak_kroko::kroko_status(paths));
     let kroko_program = crate::spraak_kroko::kroko_bin(paths).is_some();
-    SpeechStatus { stt_program, stt_models, stt_ready, tts_engine: tts_engine.into(), tts_engine_installed, tts_engine_size, voices, tts_ready, vad, kroko, kroko_program }
+    let barge_vad = crate::spraak_onderbreken::available(paths);
+    SpeechStatus { stt_program, stt_models, stt_ready, tts_engine: tts_engine.into(), tts_engine_installed, tts_engine_size, voices, tts_ready, vad, kroko, kroko_program, barge_vad }
 }
 
 /// Een uitgepakt bestand mag nooit buiten de doelmap terechtkomen.
@@ -1537,7 +1540,7 @@ mod tests {
     #[test]
     fn voice_choice_follows_choice_then_language() {
         let mk = |id: &str, lang: &str, installed: bool| VoiceInfo { id: id.into(), label: id.into(), lang: lang.into(), size: 1, license: "CC0".into(), installed };
-        let st = SpeechStatus { stt_program: true, stt_models: vec![], stt_ready: true, tts_engine: "piper".into(), tts_engine_installed: true, tts_engine_size: 1, voices: vec![mk("nl_NL-ronnie-medium", "nl", true), mk("en_GB-cori-medium", "en", true), mk("nl_NL-pim-medium", "nl", false), mk("supertonic-f1", "multi", true)], tts_ready: true, vad: None, kroko: None, kroko_program: false };
+        let st = SpeechStatus { stt_program: true, stt_models: vec![], stt_ready: true, tts_engine: "piper".into(), tts_engine_installed: true, tts_engine_size: 1, voices: vec![mk("nl_NL-ronnie-medium", "nl", true), mk("en_GB-cori-medium", "en", true), mk("nl_NL-pim-medium", "nl", false), mk("supertonic-f1", "multi", true)], tts_ready: true, vad: None, kroko: None, kroko_program: false, barge_vad: false };
         assert_eq!(pick_voice(&st, "en_GB-cori-medium", "Hallo daar").as_deref(), Some("en_GB-cori-medium"));
         assert_eq!(pick_voice(&st, "supertonic-f1", "Hallo daar").as_deref(), Some("supertonic-f1"));
         assert_eq!(pick_voice(&st, "", "What are the sales this week?").as_deref(), Some("en_GB-cori-medium"));

@@ -24,13 +24,25 @@ Legenda: ✅ klaar · 🔄 bezig · ⏳ nog niet gestart · ⛔ geblokkeerd
 
 
 
-## Spraakplan fase 6: videokaart – voorbereid (28-11)
+## Spraakplan fase 5: onderbreken op spraakdetectie gebouwd (B377) (28-11)
 
-⏳ Op de werktak `claude/spraak-fase-6`. Een meetscript voor een korte Kaggle-notebook met videokaart staat klaar
-(`tools/spraaktest/gpu_kaggle.py`: whisper en Parakeet op processor, CUDA en Vulkan). **Nog niet gemeten:** het
-insturen naar Kaggle werd door de toestemmingscontrole van de omgeving tegengehouden. **Taak buiten Claude / volgende
-stap:** toestemming geven om de notebook (privé, ±20–30 min GPU) in te sturen, of het script zelf op Kaggle draaien en
-de laatste regel ("UITKOMST…") terugsturen.
+⏳ Op de werktak `claude/spraak-fase-5-inbouw`. Staat "Onderbreken met je stem" aan en is de spraakdetectie gedownload,
+dan luistert tijdens ARIA's antwoord ook de spraakdetectie mee: dan kan ARIA ook stoppen als je niet harder praat dan haar
+echo. Dat gebeurt alleen als de webweergave meldt dat
+haar echo-onderdrukking aan staat (gemeld, niet gemeten), niet in de eerste halve seconde van een antwoord, en (nog) niet
+op Linux; anders werkt het zoals voorheen (op geluidsniveau). Onderbreekt de spraakdetectie ARIA twee keer vlak na het
+begin, dan zet ARNET haar voor de rest van de sessie uit. Bij Stemprestaties staat onder
+"Onderbreken" hoe het bij jou werkte. Getest: kerntests met een nagebootst programma, Vitest, een echte run van het
+nieuwe hulpprogramma op Linux (zonder microfoon). Niet getest: een echte luidspreker en microfoon, Windows/macOS, de
+geïnstalleerde app. **Zelf testen** (na de volgende release): Voice Studio → "Onderbreken met je stem" aan, spraakdetectie
+downloaden, iets vragen en tijdens het antwoord gewoon praten; daarna op het dashboard bij Stemprestaties kijken wat er
+bij "Onderbreken" staat (graag doorgeven, per computer).
+
+## Spraakplan fase 6: videokaart gemeten (B378) (28-11)
+
+✅ Gemeten op Kaggle (videokaart NVIDIA T4, 16 testzinnen). Parakeet is op de processor al snel genoeg (0,65 s per zin);
+met de videokaart niet sneller (0,68 s). Whisper kon de videokaart daar niet gebruiken (Vulkan zonder NVIDIA-stuurprogramma,
+CUDA-bouw mislukte). **Advies:** de videokaart standaard uit laten. Er komen geen verdere Kaggle-runs.
 
 ## Spraakplan fase 5: onderbreken met je stem – onderzocht (B376) (28-11)
 

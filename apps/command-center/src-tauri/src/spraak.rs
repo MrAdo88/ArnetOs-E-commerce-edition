@@ -37,6 +37,26 @@ pub async fn voice_live_end() -> Result<String, String> {
     blocking(move || arnet_core::spraak_kroko::stop(&p).map(|_| String::new())).await
 }
 
+/// Onderbreken op spraakdetectie (B377): ARIA begint te praten, stuk microfoongeluid → praat er iemand, klaar.
+#[tauri::command]
+pub async fn voice_barge_begin() -> Result<(), String> {
+    let p = paths()?;
+    blocking(move || arnet_core::spraak_onderbreken::begin(&p)).await
+}
+
+#[tauri::command]
+pub async fn voice_barge_push(audio: String) -> Result<bool, String> {
+    let wav = b64().decode(audio.as_bytes()).map_err(|_| "Het geluid is beschadigd".to_string())?;
+    let p = paths()?;
+    blocking(move || arnet_core::spraak_onderbreken::push(&p, &wav)).await
+}
+
+#[tauri::command]
+pub async fn voice_barge_end() -> Result<(), String> {
+    let p = paths()?;
+    blocking(move || arnet_core::spraak_onderbreken::stop(&p)).await
+}
+
 /// Eigen woorden voor de spraakherkenning (B371): overzicht, toevoegen, verwijderen.
 #[tauri::command]
 pub async fn voice_words() -> Result<arnet_core::spraakwoorden::VoiceWords, String> {
