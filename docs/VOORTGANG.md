@@ -24,7 +24,7 @@ Legenda: ✅ klaar · 🔄 bezig · ⏳ nog niet gestart · ⛔ geblokkeerd
 
 
 
-## Broncodemap kiezen of slepen (B379) (28-11)
+## Broncodemap kiezen of slepen (B380) (28-11)
 
 ✅ Instellingen → AI & Agents → ARIA-acties: bij "ArnetOS-broncodemap" staat nu een knop "Map kiezen…" en een vak
 waar je de map op sleept. ARNET controleert meteen of het echt de ArnetOS-broncode is (ook als je de map erboven of

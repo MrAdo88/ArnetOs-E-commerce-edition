@@ -545,7 +545,7 @@ export interface Backend {
   ariaOpenUrl(input: string): Promise<[string, string]>;
   /** B245: ArnetOS eigen broncode inspecteren, zoeken, lezen, direct aanpassen (met back-up) en terugzetten. */
   ariaArnetSourceStatus(): Promise<ArnetSourceStatus>;
-  /** B379: broncodemap kiezen met het mapvenster (null = geannuleerd) of een gesleepte map instellen. */
+  /** B380: broncodemap kiezen met het mapvenster (null = geannuleerd) of een gesleepte map instellen. */
   ariaArnetSourcePick(): Promise<ArnetSourceStatus | null>;
   ariaArnetSourceSet(path: string): Promise<ArnetSourceStatus>;
   ariaArnetSourceFiles(sub: string): Promise<string>;

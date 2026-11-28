@@ -760,7 +760,7 @@ function AriaHistoryCard() {
   );
 }
 
-/** B379: de ArnetOS-broncodemap kiezen (mapvenster), erop slepen of intypen. ARNET controleert of het de broncode is. */
+/** B380: de ArnetOS-broncodemap kiezen (mapvenster), erop slepen of intypen. ARNET controleert of het de broncode is. */
 function SourceDirField() {
   const { backend, settings, reloadSettings } = useApp();
   const [note, setNote] = useState<{ ok: boolean; text: string } | null>(null);

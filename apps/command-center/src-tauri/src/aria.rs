@@ -605,7 +605,7 @@ pub async fn aria_arnet_source_status() -> Result<arnet_core::arnet_broncode::So
     .await
 }
 
-/// B379: de ArnetOS-broncodemap kiezen met het mapvenster van het systeem (None = geannuleerd).
+/// B380: de ArnetOS-broncodemap kiezen met het mapvenster van het systeem (None = geannuleerd).
 #[tauri::command]
 pub async fn aria_arnet_source_pick(app: tauri::AppHandle) -> Result<Option<arnet_core::arnet_broncode::SourceStatus>, String> {
     use tauri_plugin_dialog::DialogExt;
@@ -619,7 +619,7 @@ pub async fn aria_arnet_source_pick(app: tauri::AppHandle) -> Result<Option<arne
     .await
 }
 
-/// B379: een gesleepte map instellen als ArnetOS-broncodemap.
+/// B380: een gesleepte map instellen als ArnetOS-broncodemap.
 #[tauri::command]
 pub async fn aria_arnet_source_set(path: String) -> Result<arnet_core::arnet_broncode::SourceStatus, String> {
     crate::blocking_task(move || arnet_core::arnet_broncode::set_root(&paths()?, &path)).await

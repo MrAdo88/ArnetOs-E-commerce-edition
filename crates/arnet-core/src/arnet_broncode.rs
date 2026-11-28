@@ -80,7 +80,7 @@ fn find_upward(start: &Path) -> Option<PathBuf> {
     None
 }
 
-/// B379: een gekozen of gesleepte map omzetten naar de echte ArnetOS-broncodemap. Werkt ook als je een map
+/// B380: een gekozen of gesleepte map omzetten naar de echte ArnetOS-broncodemap. Werkt ook als je een map
 /// erboven sleept (bijv. de uitgepakte ZIP met één submap erin) of een map erin (bijv. `crates/arnet-core`).
 /// Leest alleen; wijzigt niets.
 pub fn locate(dir: &Path) -> Result<PathBuf, String> {
@@ -105,7 +105,7 @@ pub fn locate(dir: &Path) -> Result<PathBuf, String> {
     }
 }
 
-/// B379: de gekozen of gesleepte map instellen als ArnetOS-broncodemap (alleen als het echt de broncode is) en de
+/// B380: de gekozen of gesleepte map instellen als ArnetOS-broncodemap (alleen als het echt de broncode is) en de
 /// stand teruggeven. In het logboek staat welke map de gebruiker koos. Geeft ARIA geen extra rechten: aanpassen
 /// blijft niveau 4 met goedkeuring, back-up en diff.
 pub fn set_root(paths: &crate::store::Paths, dir: &str) -> Result<SourceStatus, String> {
@@ -757,7 +757,7 @@ mod tests_locate {
     }
 
     #[test]
-    fn b379_gesleepte_map_wordt_de_broncodemap() {
+    fn b380_gesleepte_map_wordt_de_broncodemap() {
         let d = tempfile::tempdir().unwrap();
         let root = d.path().join("ArnetOs-main");
         repo(&root);

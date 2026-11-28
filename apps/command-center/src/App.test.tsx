@@ -1154,7 +1154,7 @@ describe("Command Center", () => {
     expect(await card.findByRole("button", { name: "Niet meer vrijgeven: /home/demo/Documenten" })).toBeTruthy();
   });
 
-  it("B379: broncodemap kiezen of slepen; de demo zegt eerlijk dat ze je schijf niet kan lezen", async () => {
+  it("B380: broncodemap kiezen of slepen; de demo zegt eerlijk dat ze je schijf niet kan lezen", async () => {
     const backend = createMockBackend("e-commerce");
     render(<App backend={backend} />);
     await screen.findByText("Systeemstatus");
