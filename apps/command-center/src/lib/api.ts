@@ -985,7 +985,7 @@ export interface Backend {
   voiceWordsAdd(word: string): Promise<VoiceWords>;
   voiceWordsRemove(word: string): Promise<VoiceWords>;
   voiceWordsOptions(whisperHint: boolean, relaties: boolean): Promise<VoiceWords>;
-  /** Meeschrijven met Kroko NL (B375): nieuwe opname, stuk opname (WAV, base64) → tussentekst, einde. */
+  /** Meeschrijven met Kroko NL (B375): nieuwe opname, stuk opname (WAV, base64) → tussentekst, einde (stream vrijgeven zonder te rekenen; geeft "" terug). */
   voiceLiveBegin(): Promise<void>;
   voiceLivePush(audio: string): Promise<string>;
   voiceLiveEnd(): Promise<string>;

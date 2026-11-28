@@ -204,11 +204,24 @@ impl Helper {
     /// hulpprogramma (de volgende vraag begint schoon); mislukt starten of laden, dan onthoudt het dat voor deze
     /// instellingen en probeert het niet opnieuw.
     pub fn request(&self, key: &Key, configure: &dyn Fn(&mut std::process::Command), request: &str, timeout: Duration) -> Result<String, String> {
+        self.request_with(key, configure, request, timeout, true)
+    }
+
+    /// Zoals `request`, maar alleen als het programma met deze instellingen al draait: geen nieuwe laadronde
+    /// (B375: een stuk opname of het einde heeft zonder lopende opname geen zin).
+    pub fn request_running(&self, key: &Key, request: &str, timeout: Duration) -> Result<String, String> {
+        self.request_with(key, &|_| {}, request, timeout, false)
+    }
+
+    fn request_with(&self, key: &Key, configure: &dyn Fn(&mut std::process::Command), request: &str, timeout: Duration, may_start: bool) -> Result<String, String> {
         if let Some((_, why)) = self.failed.lock().ok().and_then(|f| f.iter().find(|(k, _)| k == key).cloned()) {
             return Err(format!("niet opnieuw geprobeerd (eerder: {why})"));
         }
         let mut guard = self.state.lock().map_err(|_| "interne fout".to_string())?;
         let reuse = guard.as_ref().is_some_and(|r| r.key == *key) && self.alive();
+        if !reuse && !may_start {
+            return Err("draait niet (meer)".into());
+        }
         if !reuse {
             guard.take();
             self.kill_child();

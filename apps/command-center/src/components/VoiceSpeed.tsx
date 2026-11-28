@@ -174,7 +174,7 @@ export function VoiceSpeed({ status, onChanged }: { status: SpeechStatus; onChan
               <span>Meeschrijven aan</span>
             </label>
           ) : (
-            <button
+            status.kroko_program && <button
               className="btn ghost small"
               disabled={!!busy}
               onClick={() => {
@@ -190,7 +190,7 @@ export function VoiceSpeed({ status, onChanged }: { status: SpeechStatus; onChan
             </button>
           )}
           {!status.kroko_program && <small> Het meeschrijfprogramma zit nog niet in deze versie van ARNET.</small>}
-          <small> Model: Kroko-ASR NL Community © Banafo, licentie CC-BY-SA 4.0 (huggingface.co/Banafo/Kroko-ASR). Alles blijft op deze computer.</small>
+          <small> Model: Kroko-ASR NL Community © Banafo, licentie CC-BY-SA (huggingface.co/Banafo/Kroko-ASR). Alles blijft op deze computer.</small>
         </div>
       )}
       {status.vad && !status.vad.installed && (

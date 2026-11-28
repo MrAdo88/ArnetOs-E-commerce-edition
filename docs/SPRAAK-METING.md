@@ -377,6 +377,15 @@ en gecontroleerd, één computerstem-zin van 2,8 s in stukken van 0,4 s zoals de
 "Hoeveel klanten hebben" na 1,6 s spraak, de rest ("deze maand iets gekocht") pas bij het loslaten. Kroko rekent in
 blokken en heeft wat vooruitkijken nodig; bij korte zinnen loopt de tussentekst dus ±1 s achter. De kern is daarnaast
 getest tegen een nagebootst programma (opname, tussentekst, einde, fout, opruimen).
+
+**Na de review** (zelfde B375): bij loslaten geeft ARNET de opname vrij met `STOP` (geen 0,8 s stilte meer laten
+doorrekenen; de eindtekst komt toch van Parakeet/Whisper). Na `EINDE` of `STOP` weigert `arnet-kroko` een los stuk
+opname ("eerst BEGIN") in plaats van door te rekenen op een afgesloten opname; een te lange regel wordt helemaal
+weggegooid. Een stuk opname, het einde en stoppen starten het programma nooit opnieuw als het intussen gestopt is
+(geen nutteloze laadronde van 4,8 s); een stuk van meer dan 30 s weigert de kern meteen. `build.sh` bouwt
+`arnet-parakeet` en `arnet-kroko` los, zodat een bouwfout in het ene het andere niet tegenhoudt. De downloadknop staat
+er alleen als het programma `arnet-kroko` in deze versie zit (de kern weigert de download anders ook). Licentie: de
+modelkaart zegt "CC-BY-SA" zonder versienummer; zo staat het nu ook overal in de app en de documenten.
 ## Fase 6 (28-11-2026): videokaart – voorbereid, nog niet gemeten
 
 **Stand in de app:** de keuze "Videokaart gebruiken voor verstaan" (`voice_stt_gpu`, B183) geldt alleen voor Whisper:

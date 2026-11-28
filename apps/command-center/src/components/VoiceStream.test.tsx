@@ -310,6 +310,12 @@ describe("Meeschrijven met Kroko NL (B375)", () => {
       await b.weergaveSave({ ...(await b.weergaveGet()), voice_live_kroko: true });
     });
     const pushed: number[] = [];
+    let ended = 0;
+    const end = t.backend.voiceLiveEnd.bind(t.backend);
+    t.backend.voiceLiveEnd = async () => {
+      ended++;
+      return end();
+    };
     const push = t.backend.voiceLivePush.bind(t.backend);
     t.backend.voiceLivePush = async (a) => {
       pushed.push(a.length);
@@ -326,6 +332,9 @@ describe("Meeschrijven met Kroko NL (B375)", () => {
     expect(t.asked[0]).toBe("Hoe ging de verkoop deze week?");
     expect(pushed.length).toBeGreaterThan(0);
     expect(metrics.voiceTurns().at(-1)?.stt).toMatch(/meeschrijven: Kroko NL/);
+    // Bij loslaten wordt de stream één keer vrijgegeven; daarna weigert de demo-backend (net als arnet-kroko) een los stuk.
+    await waitFor(() => expect(ended).toBe(1));
+    await expect(push("UklGRg==")).rejects.toBe("eerst BEGIN");
     t.release();
   }, 20000);
 

@@ -280,7 +280,9 @@ export function VoicePanel({
         clearInterval(k.iv);
         krokoLive.current = null;
       }
-      // Eerlijk in de diagnose; het gesprek gaat gewoon door, zonder tussentekst.
+      // Eerlijk in de diagnose; het gesprek gaat gewoon door, zonder tussentekst. Een late fout van een
+      // vorige opname overschrijft de melding van de huidige niet.
+      if (krokoLive.current !== k && krokoLive.current !== null) return;
       krokoNote.current = `meeschrijven mislukt: ${errorText(e)}`;
     };
     const tick = () => {
@@ -305,7 +307,7 @@ export function VoicePanel({
       .voiceLiveBegin()
       .then(() => {
         k.busy = false;
-        krokoNote.current = "meeschrijven: Kroko NL";
+        if (krokoLive.current === k) krokoNote.current = "meeschrijven: Kroko NL";
       })
       .catch(fail);
   };

@@ -2173,6 +2173,7 @@ export function createMockBackend(
   let parakeetWords = false;
   let krokoInstalled = false;
   let liveChunks = 0;
+  let liveOpen = false;
   let vadInstalled = false;
   let weergave: Weergave = { ...DEFAULT_WEERGAVE };
   const api: Backend = {
@@ -6447,16 +6448,24 @@ export function createMockBackend(
     async voiceLiveBegin() {
       if (!krokoInstalled) throw "Kroko NL is niet gedownload";
       liveChunks = 0;
+      liveOpen = true;
     },
     async voiceLivePush(audio) {
       if (!krokoInstalled) throw "Kroko NL is niet gedownload";
+      // Zelfde volgorde als arnet-kroko: na het einde eerst weer BEGIN.
+      if (!liveOpen) throw "eerst BEGIN";
       if (!atob(audio).startsWith("RIFF")) throw "De opname is geen geldig geluidsbestand";
       // Demo: er draait geen echt model; de tussentekst groeit per stuk mee (alleen voor op het scherm).
       liveChunks++;
       return ["hoe", "hoe ging", "hoe ging de", "hoe ging de verkoop", "hoe ging de verkoop deze week"][Math.min(liveChunks, 5) - 1];
     },
     async voiceLiveEnd() {
-      return liveChunks ? "hoe ging de verkoop deze week" : "";
+      // Zelfde als de kern (spraak_kroko::stop): stream vrijgeven zonder nog te rekenen; de eindtekst komt van
+      // Parakeet of Whisper.
+      if (!krokoInstalled) throw "Kroko NL is niet gedownload";
+      if (!liveOpen) throw "eerst BEGIN";
+      liveOpen = false;
+      return "";
     },
     async voiceTranscribeTimed(audio, lang) {
       const text = await api.voiceTranscribe(audio, lang);

@@ -30,10 +30,11 @@ pub async fn voice_live_push(audio: String) -> Result<String, String> {
     blocking(move || arnet_core::spraak_kroko::push(&p, &wav)).await
 }
 
+/// Opname klaar: de stream goedkoop vrijgeven (de eindtekst komt van Parakeet of Whisper).
 #[tauri::command]
 pub async fn voice_live_end() -> Result<String, String> {
     let p = paths()?;
-    blocking(move || arnet_core::spraak_kroko::end(&p)).await
+    blocking(move || arnet_core::spraak_kroko::stop(&p).map(|_| String::new())).await
 }
 
 /// Eigen woorden voor de spraakherkenning (B371): overzicht, toevoegen, verwijderen.

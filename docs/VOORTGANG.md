@@ -48,6 +48,8 @@ Standaard uit. Getest: kerntests met een nagebootst meeschrijfprogramma, Vitest,
 achter op wat je zegt). Niet getest: Windows/macOS, de geïnstalleerde app, een echte microfoon. **Zelf testen** (na de volgende release): Voice Studio → Meeschrijven →
 "Kroko NL downloaden", dan "Meeschrijven aan", houd de praatknop in en praat: onder de knop verschijnt de tekst al
 terwijl je praat; bij Stemprestaties staat "meeschrijven: Kroko NL".
+Na de review: loslaten geeft de opname goedkoop vrij (`STOP`), het hulpprogramma weigert stukken na het einde, geen
+herstart midden in een opname, de downloadknop alleen als het programma er is, licentie overal "CC-BY-SA".
 ## Spraakplan fase 4b: Kroko NL gemeten (B374) (27-11)
 
 ⏳ Op de werktak `claude/spraak-fase-4b` (alleen meetscript en documentatie). Het Nederlandse meeschrijfmodel Kroko-ASR NL

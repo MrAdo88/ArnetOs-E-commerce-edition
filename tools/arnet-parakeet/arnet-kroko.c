@@ -9,6 +9,8 @@
  * Vragen:   "BEGIN"                      → nieuwe opname; antwoord "OK"
  *           "AUDIO\t<base64 van 16 kHz mono 16-bit samples>" → antwoord "TEKST\t<tussentekst tot nu toe>"
  *           "EINDE"                      → opname klaar; antwoord "TEKST\t<laatste tekst>"
+ *           "STOP"                       → opname weggooien zonder nog te rekenen; antwoord "OK"
+ * Na EINDE of STOP eerst weer BEGIN. Een te lange regel wordt helemaal weggegooid (antwoord FOUT).
  * Einde van stdin: stoppen.
  */
 #include <stdint.h>
@@ -142,16 +144,33 @@ static int run(int argc, char **argv) {
   static unsigned char raw[3 << 20];        /* ±3 MB */
   static float samples[(3 << 20) / 2];
   const SherpaOnnxOnlineStream *s = NULL;
+  int ended = 1; /* geen open opname: eerst BEGIN */
   while (fgets(line, sizeof(line), stdin)) {
     size_t len = strlen(line);
+    if (len && line[len - 1] != '\n' && !feof(stdin)) {
+      /* Te lang voor de buffer: de rest van deze regel weggooien, anders wordt die als nieuwe vraag gelezen. */
+      int c;
+      while ((c = fgetc(stdin)) != EOF && c != '\n') {
+      }
+      reply("FOUT", "regel te lang");
+      continue;
+    }
     while (len && (line[len - 1] == '\n' || line[len - 1] == '\r')) line[--len] = 0;
     if (strcmp(line, "BEGIN") == 0) {
       if (s) free_stream(s);
       s = create_stream(rec);
+      ended = s ? 0 : 1;
       reply(s ? "OK" : "FOUT", s ? NULL : "kon geen opname starten");
       continue;
     }
-    if (!s) {
+    if (strcmp(line, "STOP") == 0) {
+      if (s) free_stream(s);
+      s = NULL;
+      ended = 1;
+      reply("OK", NULL);
+      continue;
+    }
+    if (!s || ended) {
       reply("FOUT", "eerst BEGIN");
       continue;
     }
@@ -169,6 +188,7 @@ static int run(int argc, char **argv) {
       static float zeros[12800];
       accept(s, 16000, zeros, 12800);
       finished(s);
+      ended = 1;
     } else {
       reply("FOUT", "onbekende vraag");
       continue;
