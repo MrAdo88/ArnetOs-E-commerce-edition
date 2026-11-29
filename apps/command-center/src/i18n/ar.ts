@@ -354,6 +354,8 @@ export const ar: Record<Key, string> = {
   "aria.say.more": "ثم {n} خطوة أخرى.",
   "aria.wake": "Hey ARIA",
   "aria.wakeOn": "أستمع إلى \"Hey ARIA\" (على هذا الجهاز فقط). اضغط مرة أخرى للإيقاف.",
+  "aria.voiceFold": "الصوت",
+  "aria.voiceFoldHint": "إظهار أزرار الصوت أو إخفاؤها",
   "aria.wakeAck": "نعم؟",
   "aria.wakeOff": "توقف \"Hey ARIA\" بعد 10 دقائق بلا أمر.",
   "aria.delegated": "أُعطيت المهمة #{id} إلى {name}. يعمل {name} بصلاحياته وموافقاته الخاصة؛ اسأل \"ما الوضع؟\" لمعرفة التقدم.",

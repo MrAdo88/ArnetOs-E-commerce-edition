@@ -67,6 +67,14 @@ repository):** 3 voorstellen toegepast, ARIA zei "af", maar 32 van de 685 tests 
 testuitslag zette ARIA de knoppen standaard open (eerlijk gemeld): 685 groen, bouw en typecontrole groen, schermafbeelding
 open/dicht. Daarop B385: ARIA vraagt zelf de tests (na jouw Bevestigen) en zegt pas "af" na geslaagde tests.
 
+**Tweede proef met B385 (29-11, Claude Opus 5.5, testkopie):** opdracht "één knop Spraak, standaard dicht, woord leesbaar,
+tests bijwerken zonder ze zwakker te maken, alle tests moeten slagen". ARIA zocht en las (3 stappen), deed 2 voorstellen
+(toegepast), vroeg zelf `arnet_code_testen` ui (Bevestigen nagebootst): 686 geslaagd, en zei pas daarna "af". In de browser
+(demomodus, Linux) gecontroleerd: dicht alleen "Spraak", open de knoppen. Wat ARIA miste: een test voor het uitklappen zelf
+(de bestaande tests vinden knoppen ook in een dicht blok), vertaling en opmaak buiten de code; dat is aangevuld en als B386
+in de app gezet. **Zelf testen** (na de volgende release): rechts onder de avatar staat één knop "Spraak"; klik erop en
+Praat, Afbeelding, Video en Taken klappen uit; nog een klik klapt ze in. Niet getest: Windows/macOS en de geïnstalleerde app.
+
 **Zelf testen** (na een release of eigen build): 1) Vraag ARIA "Kun je je eigen broncode lezen?" zonder map: ze zegt dat
 ze alleen kan lezen via GitHub. 2) "Zoek in je broncode waar de noodstop wordt gecontroleerd": ARIA zoekt en antwoordt
 daarna zelf met de plek (`emergency_active` in `store.rs`). 3) Zet bij ARIA-acties een broncodemap (git-kopie of

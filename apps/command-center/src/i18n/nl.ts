@@ -358,6 +358,8 @@ export const nl = {
   "aria.say.more": "Daarna nog {n} stap(pen).",
   "aria.wake": "Hey ARIA",
   "aria.wakeOn": "Luistert naar \"Hey ARIA\" (alleen op deze computer). Druk nogmaals om te stoppen.",
+  "aria.voiceFold": "Spraak",
+  "aria.voiceFoldHint": "Spraakknoppen tonen of verbergen",
   "aria.wakeAck": "Ja?",
   "aria.wakeOff": "\"Hey ARIA\" is uit gegaan na 10 minuten zonder opdracht.",
   "aria.delegated": "Opdracht #{id} gegeven aan {name}. {name} werkt met eigen rechten en goedkeuringen; vraag \"hoe staat het ermee?\" voor de stand.",

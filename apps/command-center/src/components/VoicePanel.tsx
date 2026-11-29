@@ -1095,6 +1095,12 @@ export function VoicePanel({
           </button>
         </div>
       )}
+      {/* B386 (gebouwd door ARIA, B385): de spraakknoppen onder één uitklapknop, standaard dicht. */}
+      <details className="quick-actions-fold">
+        <summary className="qa spraak-toggle" title={translate(lang, "aria.voiceFoldHint")}>
+          <Mic size={22} aria-hidden />
+          <span>{translate(lang, "aria.voiceFold")}</span>
+        </summary>
       <div className="quick-actions">
         {ready && !consent ? (
           <button
@@ -1148,6 +1154,7 @@ export function VoicePanel({
         )}
         {quick}
       </div>
+      </details>
       {wake && (
         <p className="mic-live small-text" role="status">
           <span className="mic-dot" aria-hidden /> {translate(lang, "aria.wakeOn")}
