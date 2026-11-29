@@ -68,6 +68,20 @@ class Trainingsdata(unittest.TestCase):
         overlap = functies & lokaal
         self.assertEqual(overlap, set(), f"main() overschrijft modulefunctie(s): {sorted(overlap)}")
 
+    def test_mag_bf16_weigert_t4_sm75_en_staat_sm80_toe(self):
+        class NepCuda:
+            def __init__(self, cap, bf16_ok=True, avail=True):
+                self._cap, self._bf16, self._avail = cap, bf16_ok, avail
+            def is_available(self): return self._avail
+            def get_device_capability(self, idx=0): return self._cap
+            def is_bf16_supported(self): return self._bf16
+        class NepTorch:
+            def __init__(self, cuda): self.cuda = cuda
+        self.assertFalse(kaggle_train.mag_bf16(NepTorch(NepCuda((7, 5), True))), "T4 sm_75 mag geen bf16-emulatie gebruiken")
+        self.assertTrue(kaggle_train.mag_bf16(NepTorch(NepCuda((8, 0), True))), "Ampere sm_80 mag wel echte bf16")
+        self.assertFalse(kaggle_train.mag_bf16(NepTorch(NepCuda((8, 0), False))))
+        self.assertFalse(kaggle_train.mag_bf16(NepTorch(NepCuda((8, 0), True, False))))
+
 
 class ColabNotebook(unittest.TestCase):
     """Het Colab-notebook werkt volledig zonder Kaggle-account of -sleutel, via Google Drive."""
@@ -87,7 +101,7 @@ class ColabNotebook(unittest.TestCase):
         self.assertIn("drive.mount", alle_code, "notebook moet Google Drive koppelen")
         self.assertIn("disk_usage", alle_code, "notebook moet vooraf vrije ruimte op Google Drive controleren")
         verwachte_hash = kaggle_train.sha256(str(Path(__file__).resolve().parent / "kaggle_train.py"))
-        self.assertIn("db0bc8ab6a83dac731adaac05dd632fe2fe6e6e6", alle_code, "vaste script-commit")
+        self.assertIn("004c1f58692c6e41db4c9d8ca541c4ac511330ec", alle_code, "vaste script-commit")
         self.assertIn(verwachte_hash, alle_code, "vaste script-hash moet gelijk zijn aan kaggle_train.py")
         self.assertIn("gguf_q4_k_m_sha256", alle_code, "hashcontrole op Google Drive na kopieren")
         for i, code in enumerate(code_cellen, 1):
