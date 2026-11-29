@@ -157,6 +157,16 @@ def antwoord_verlies(model, inputs, num_items_in_batch=None):
     return som / noemer, out
 
 
+def mag_bf16(torch):
+    """Alleen echte hardware-bf16 (Ampere sm_80+); op een Tesla T4 (sm_75) geeft is_bf16_supported()
+    in nieuwere PyTorch True via software-emulatie, maar EFFICIENT_ATTENTION ondersteunt op T4
+    alleen float16 (Half)."""
+    if not torch.cuda.is_available():
+        return False
+    major, _ = torch.cuda.get_device_capability(0)
+    return major >= 8 and torch.cuda.is_bf16_supported()
+
+
 def train(torch, ds_train, ds_val, tok, revisie, bf16):
     """QLoRA-training op de GPU; bewaart de adapter in UIT/adapter. Geeft (minuten, verloop van het verlies)."""
     from peft import LoraConfig, prepare_model_for_kbit_training, get_peft_model
@@ -250,9 +260,8 @@ def main():
     ds_train, ds_val = maak(train_rijen), maak(val_rijen)
     print(f"train {len(ds_train)} van {len(train_rijen)}, validatie {len(ds_val)} van {len(val_rijen)}, te lang (weggelaten): {te_lang}, "
           f"langste {max(len(x) for x in ds_train['input_ids'])} tokens", flush=True)
-    print("GPU:", torch.cuda.get_device_name(0) if torch.cuda.is_available() else "geen", flush=True)
-
-    bf16 = torch.cuda.is_available() and torch.cuda.is_bf16_supported()
+    bf16 = mag_bf16(torch)
+    print(f"GPU: {torch.cuda.get_device_name(0) if torch.cuda.is_available() else 'geen'}, bf16={bf16}", flush=True)
     stand = f"{UIT}/training.json"
     if os.path.exists(f"{UIT}/adapter/adapter_model.safetensors") and os.path.exists(stand):
         # Hervatten (bijvoorbeeld "Run all" opnieuw in dezelfde Colab-sessie): niet nog eens 1,5 uur trainen.
