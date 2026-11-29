@@ -4,11 +4,11 @@ import { useApp } from "../App";
 import { errorText } from "../lib/api";
 import { trackDownload } from "../lib/downloads";
 import { VoiceDownloadBar } from "./VoiceDownloadBar";
-import type { ElevenUsage, SecretStatus, Settings, SpeechStatus } from "../lib/types";
+import type { ElevenUsage, OnlineSttUsage, SecretStatus, Settings, SpeechStatus } from "../lib/types";
 import { SecretField } from "../pages/SettingsPage";
 import { useT } from "../i18n";
 
-type Patch = Partial<Pick<Settings, "voice_stt_mode" | "voice_stt_model" | "voice_tts_provider" | "elevenlabs_ok" | "elevenlabs_voice_id" | "elevenlabs_max_chars" | "voice_stt_gpu" | "voice_stt_online" | "voice_stt_online_model">>;
+type Patch = Partial<Pick<Settings, "voice_stt_mode" | "voice_stt_model" | "voice_tts_provider" | "elevenlabs_ok" | "elevenlabs_voice_id" | "elevenlabs_max_chars" | "voice_stt_gpu" | "voice_stt_online" | "voice_stt_online_model" | "voice_stt_online_max_min">>;
 
 /** Transcriptiemodellen van OpenAI die de kern kent (`spraak_online::MODELS`). */
 const ONLINE_MODELS = ["gpt-4o-mini-transcribe", "gpt-4o-transcribe", "whisper-1"];
@@ -39,6 +39,8 @@ export function VoiceSpeed({ status, onChanged }: { status: SpeechStatus; onChan
   const [keySlot, setKeySlot] = useState<SecretStatus | null>(null);
   const [keyRev, setKeyRev] = useState(0);
   const [openaiSlot, setOpenaiSlot] = useState<SecretStatus | null>(null);
+  const [onlineUsage, setOnlineUsage] = useState<OnlineSttUsage | null>(null);
+  const [onlineLimit, setOnlineLimit] = useState(String(settings?.voice_stt_online_max_min ?? 60));
   const [usage, setUsage] = useState<ElevenUsage | null>(null);
   const [voiceId, setVoiceId] = useState(settings?.elevenlabs_voice_id ?? "");
   const [limit, setLimit] = useState(String(settings?.elevenlabs_max_chars ?? 10000));
@@ -52,6 +54,10 @@ export function VoiceSpeed({ status, onChanged }: { status: SpeechStatus; onChan
         setOpenaiSlot(all.find((x) => x.name === "openai_api_key") ?? null);
       })
       .catch(() => setHasKey(null));
+    backend
+      .voiceOnlineUsage()
+      .then(setOnlineUsage)
+      .catch(() => setOnlineUsage(null));
     backend
       .elevenlabsUsage()
       .then(setUsage)
@@ -181,6 +187,18 @@ export function VoiceSpeed({ status, onChanged }: { status: SpeechStatus; onChan
             ))}
           </select>
         </label>
+        <label className="voice-speed-model">
+          {t("voice.online.limit")}
+          <input type="number" min={0} max={10000} value={onlineLimit} onChange={(e) => setOnlineLimit(e.target.value)} aria-label={t("voice.online.limit")} />
+        </label>
+        <button className="btn small" disabled={!!busy} onClick={() => void save({ voice_stt_online_max_min: Math.max(0, Math.min(10_000, Math.round(Number(onlineLimit) || 0))) })}>
+          {t("voice.online.limitSave")}
+        </button>
+        <small role="status" aria-label={t("voice.online.usedLabel")}>
+          {onlineUsage
+            ? t("voice.online.used", { used: (onlineUsage.seconds / 60).toFixed(1).replace(".", ","), max: settings.voice_stt_online_max_min ?? 60 })
+            : t("voice.online.usedUnknown")}
+        </small>
         {/* Dezelfde sleutel als bij Instellingen → AI; gaat alleen naar de keyring van deze computer. */}
         {openaiSlot && <SecretField status={openaiSlot} onChanged={() => setKeyRev((n) => n + 1)} />}
         <small>{openaiKey ? t("voice.online.keyStored") : t("voice.online.keyMissing")}</small>

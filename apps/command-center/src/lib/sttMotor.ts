@@ -17,6 +17,15 @@ export function sttLang(w: Pick<Weergave, "voice_lang" | "chat_language" | "ui_l
   return ok(w.voice_lang) ? w.voice_lang : ok(chat) ? chat : "nl";
 }
 
+/**
+ * Tussenstukken herkennen terwijl je praat (meeschrijven, B183)? Niet bij "nauwkeurig" (één keer het geheel),
+ * en niet met online herkenning (B388): dan gaat alleen de hele opname één keer naar OpenAI, in plaats van elk
+ * stuk apart (en bij een fout nog eens het geheel: dubbel betaald en dubbel wachten).
+ */
+export function liveSttPieces(settings: Pick<Settings, "voice_stt_mode" | "voice_stt_online"> | null): boolean {
+  return settings?.voice_stt_mode !== "nauwkeurig" && !settings?.voice_stt_online;
+}
+
 /** "Parakeet TDT v3" of "Whisper small". */
 export function sttMotorName(used: Pick<Transcript, "model" | "engine">): string {
   if (used.engine === "openai") return `OpenAI ${used.model}`;

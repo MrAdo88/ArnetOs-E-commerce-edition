@@ -5,7 +5,7 @@ import { BotText, RichText } from "./components/Chat";
 import { isComputerRequest, unreadFor } from "./components/RightRail";
 import { litSegments } from "./components/KittMeter";
 import { bandLevels, closeAudio, encodeWav16k, resampleTo16k, smooth, fromBase64, toBase64 } from "./lib/voice";
-import { expectedStt, sttLang, sttMotorName, sttStatusText } from "./lib/sttMotor";
+import { expectedStt, liveSttPieces, sttLang, sttMotorName, sttStatusText } from "./lib/sttMotor";
 import { resetTracked, trackDownload } from "./lib/downloads";
 import { INTEGRATIONS } from "./lib/integraties";
 import { GROUPS, groupOf, MERGED, mergedOf, PAGES, type Page } from "./lib/navigatie";
@@ -2393,6 +2393,10 @@ describe("Command Center", () => {
       "Whisper small (lokaal, laatst gebruikt) · Parakeet TDT v3 mislukte (kapot); Whisper gebruikt",
     );
     expect(sttMotorName({ model: "turbo", engine: "whisper-cli" })).toBe("Whisper turbo");
+    // B388: met online aan geen meeschrijfstukken (één keer de hele opname), net als bij "nauwkeurig".
+    expect(liveSttPieces(snel)).toBe(true);
+    expect(liveSttPieces({ ...snel, voice_stt_online: true })).toBe(false);
+    expect(liveSttPieces({ ...snel, voice_stt_mode: "nauwkeurig" })).toBe(false);
     // B388: online aan = eerst OpenAI, anders lokaal; na een vraag eerlijk online of lokaal (met de reden).
     expect(expectedStt(status(["parakeet"]), { ...snel, voice_stt_online: true }, "nl")).toBe("OpenAI (online), anders Parakeet TDT v3 (lokaal)");
     expect(sttStatusText(status(["parakeet"]), { ...snel, voice_stt_online: true }, "nl", { model: "gpt-4o-mini-transcribe", engine: "openai", fallback: "" })).toBe(
@@ -2707,6 +2711,24 @@ describe("Command Center", () => {
     expect(t.fallback).toMatch(/online herkenning \(OpenAI\) mislukte.*Whisper gebruikt/);
     const log = await backend.readLog(20);
     expect(log.some((e) => e.action === "Spraakherkenning online (OpenAI)" && e.detail.startsWith("mislukt") && !e.detail.includes("verkoop"))).toBe(true);
+    // "Alleen lokaal" (Hey ARIA, meeschrijfstukken): geen poging, geen regel.
+    const lokaal = await backend.voiceTranscribeTimed(btoa(wav), "nl", true);
+    expect(lokaal.online).toBe("");
+    expect((await backend.readLog(50)).filter((e) => e.action === "Spraakherkenning online (OpenAI)")).toHaveLength(1);
+    // Maandgrens: verbruik en grens staan erbij; grens 0 = niets verstuurd, eerlijk gemeld.
+    expect(box.getByRole("status", { name: "Verbruik online herkenning" }).textContent).toBe("Deze maand 0,0 van 60 minuten online gebruikt");
+    fireEvent.change(box.getByLabelText("Maandgrens online (minuten opname)"), { target: { value: "0" } });
+    fireEvent.click(box.getByRole("button", { name: "Grens opslaan" }));
+    await waitFor(async () => expect((await backend.getSettings()).voice_stt_online_max_min).toBe(0));
+    await waitFor(() => expect(box.getByRole("status", { name: "Verbruik online herkenning" }).textContent).toBe("Deze maand 0,0 van 0 minuten online gebruikt"));
+    expect((await backend.voiceTranscribeTimed(btoa(wav), "nl")).online).toMatch(/maandgrens online herkenning bereikt/);
+    // "Alleen gratis AI op deze computer": lokaal, zonder regel in het logboek.
+    const cur = await backend.getSettings();
+    await backend.patchSettings({ revision: cur.revision ?? "", voice_stt_online_max_min: 60, ai_local_only: true });
+    expect((await backend.voiceTranscribeTimed(btoa(wav), "nl")).online).toMatch(/alleen gratis AI/);
+    expect((await backend.readLog(50)).filter((e) => e.action === "Spraakherkenning online (OpenAI)")).toHaveLength(1);
+    const cur2 = await backend.getSettings();
+    await backend.patchSettings({ revision: cur2.revision ?? "", ai_local_only: false });
     // Met online aan is het geen "lokaal"-profiel meer; een lokaal profiel kiezen zet online weer uit.
     await waitFor(() => expect(speed.getByRole("button", { name: "Gebalanceerd" }).getAttribute("aria-pressed")).toBe("false"));
     fireEvent.click(speed.getByRole("button", { name: "Gebalanceerd" }));

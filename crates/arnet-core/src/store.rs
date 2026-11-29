@@ -264,6 +264,8 @@ pub struct Settings {
     pub voice_stt_online: bool,
     /// Transcriptiemodel van OpenAI (`spraak_online::MODELS`); leeg = `gpt-4o-mini-transcribe`.
     pub voice_stt_online_model: String,
+    /// Harde maandgrens voor online herkenning in minuten opname (B388); daarboven verstaat ARNET lokaal.
+    pub voice_stt_online_max_min: u32,
     /// Stem voor ARIA (B177): "lokaal" (Piper of Mac-stem, gratis) of "elevenlabs" (betaald, optioneel).
     pub voice_tts_provider: String,
     /// ElevenLabs: de gebruiker heeft bevestigd dat dit geld kost. Zonder dit vinkje nooit een aanvraag.
@@ -365,6 +367,7 @@ impl Default for Settings {
             voice_stt_gpu: false,
             voice_stt_online: false,
             voice_stt_online_model: String::new(),
+            voice_stt_online_max_min: 60,
             voice_tts_provider: "lokaal".into(),
             elevenlabs_ok: false,
             elevenlabs_voice_id: String::new(),
@@ -489,6 +492,9 @@ impl Settings {
         }
         if !self.voice_stt_online_model.is_empty() && !crate::spraak_online::valid_model(&self.voice_stt_online_model) {
             return Err("Onbekend OpenAI-model voor spraakherkenning".into());
+        }
+        if self.voice_stt_online_max_min > crate::spraak_online::MAX_LIMIT_MIN {
+            return Err(format!("Maandgrens online herkenning: maximaal {} minuten", crate::spraak_online::MAX_LIMIT_MIN));
         }
         if !["lokaal", "elevenlabs"].contains(&self.voice_tts_provider.as_str()) {
             return Err("Stem: kies lokaal of ElevenLabs".into());
@@ -711,6 +717,7 @@ impl Settings {
         cmp("ElevenLabs-maandgrens (tekens)", self.elevenlabs_max_chars.to_string(), new.elevenlabs_max_chars.to_string());
         cmp("Online spraakherkenning (OpenAI)", onoff(self.voice_stt_online), onoff(new.voice_stt_online));
         cmp("OpenAI-model voor spraak", if self.voice_stt_online_model.is_empty() { crate::spraak_online::DEFAULT_MODEL.into() } else { self.voice_stt_online_model.clone() }, if new.voice_stt_online_model.is_empty() { crate::spraak_online::DEFAULT_MODEL.into() } else { new.voice_stt_online_model.clone() });
+        cmp("Maandgrens online spraakherkenning (minuten)", self.voice_stt_online_max_min.to_string(), new.voice_stt_online_max_min.to_string());
         cmp("Spraakherkenning op de videokaart", onoff(self.voice_stt_gpu), onoff(new.voice_stt_gpu));
         cmp("Taalmodel voor spraak", if self.voice_stt_model.is_empty() { "automatisch".into() } else { self.voice_stt_model.clone() }, if new.voice_stt_model.is_empty() { "automatisch".into() } else { new.voice_stt_model.clone() });
         cmp("AI-koppeling (MCP)", onoff(self.mcp_enabled), onoff(new.mcp_enabled));
@@ -967,6 +974,10 @@ fn save_settings_locked(paths: &Paths, new: &Settings) -> Result<Vec<String>, St
         new
     };
     online_needs_key(&old, new, &|| Ok(crate::secrets::get(crate::spraak_online::SECRET)?.is_some_and(|k| !k.trim().is_empty())))?;
+    // Aan- of uitzetten heft een pauze na een geweigerde sleutel of "geen tegoed" op (zelf opnieuw proberen).
+    if new.voice_stt_online != old.voice_stt_online {
+        crate::spraak_online::clear_pause(paths);
+    }
     let changes = old.diff(new);
     // Importeer ook ongewijzigde oude JSON, zodat volgende restores één bron hebben.
     if !changes.is_empty() || old.revision.is_empty() {
@@ -1389,6 +1400,8 @@ mod tests {
         assert!(online_needs_key(&uit, &Settings { company_name: "X".into(), ..uit.clone() }, &nooit).is_ok());
         assert!(Settings { voice_stt_online_model: "gpt-4o".into(), ..Settings::default() }.validate().unwrap_err().contains("OpenAI-model"));
         assert!(Settings { voice_stt_online_model: "whisper-1".into(), ..Settings::default() }.validate().is_ok());
+        assert!(Settings { voice_stt_online_max_min: 10_001, ..Settings::default() }.validate().unwrap_err().contains("Maandgrens online"));
+        assert!(Settings { voice_stt_online_max_min: 0, ..Settings::default() }.validate().is_ok(), "0 = nooit online");
         assert!(uit.diff(&aan).iter().any(|c| c.contains("Online spraakherkenning (OpenAI)")));
     }
 

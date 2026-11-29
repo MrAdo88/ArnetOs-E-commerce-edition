@@ -22,7 +22,7 @@ import { createVadGate, noteBargeInterrupt, serialBarge, vadPlatformBlock, vadSe
 import { createLiveTranscriber, createPauseCutter, type LiveTranscriber, type PauseCutter } from "../lib/liveStt";
 import { createSegmenter, parseWake, WAKE_ARMED_MS, WAKE_IDLE_MS, WAKE_SILENCE_MS } from "../lib/wakeword";
 import { translate } from "../i18n";
-import { sttLang, sttStatusText, type SttUsed } from "../lib/sttMotor";
+import { liveSttPieces, sttLang, sttStatusText, type SttUsed } from "../lib/sttMotor";
 
 const MB = (b: number) => `${Math.round(b / 1_000_000)} MB`;
 /** Motornamen voor de stemdiagnose (B177). */
@@ -316,9 +316,9 @@ export function VoicePanel({
   };
   const krokoSuffix = () => (krokoNote.current ? ` · ${krokoNote.current}` : "");
 
-  /** Meeschrijven starten voor deze opname (niet in de stand "nauwkeurig": dan één keer het geheel). */
+  /** Meeschrijven starten voor deze opname (niet bij "nauwkeurig" of online herkenning: dan één keer het geheel). */
   const startLive = (r: Recording) => {
-    if (settings?.voice_stt_mode === "nauwkeurig") return;
+    if (!liveSttPieces(settings ?? null)) return;
     const gen = sttGen.current;
     const slot = {
       cutter: createPauseCutter(),
@@ -901,7 +901,8 @@ export function VoicePanel({
       let sttInfo = "";
       let sttMs = 0;
       try {
-        const t = await backend.voiceTranscribeTimed(toBase64(wav), weergave.voice_lang);
+        // B388: "Hey ARIA" luistert naar elk luid stukje in de kamer: dat blijft altijd op deze computer.
+        const t = await backend.voiceTranscribeTimed(toBase64(wav), weergave.voice_lang, true);
         text = t.text;
         setLastStt(t);
         sttInfo = sttNote(t);

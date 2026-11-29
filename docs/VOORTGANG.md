@@ -28,16 +28,22 @@ Legenda: ✅ klaar · 🔄 bezig · ⏳ nog niet gestart · ⛔ geblokkeerd
 
 ⏳ Op de werktak `claude/spraak-fase-7` (niet samengevoegd, geen release). **Veranderd:** in Voice Studio → Snelheid van
 gesprekken staat een nieuw blok **Online herkenning (OpenAI)**, standaard uit. Aanzetten kan pas als je OpenAI-sleutel in de
-keyring staat. Erbij staat eerlijk dat je opname naar OpenAI in de VS gaat, dat het geld kost per minuut (zie de prijzen van
-OpenAI) en dat het alleen met internet werkt. Staat het aan, dan verstaat OpenAI je vraag; lukt dat niet (geen internet,
-sleutel geweigerd, geen tegoed, te traag), dan verstaat ARNET je gewoon lokaal (Parakeet of Whisper) en zie je bij
-Stemprestaties waarom. Elke poging staat in het actielogboek (zonder wat je zei). Een stemprofiel als "Gebalanceerd" kiezen zet online weer uit. **Getest:** kerntests tegen een nagebootste
-server (gelukt, 401, 429, te groot, time-out, geen internet, geen sleutel) en eind-tot-eind met een nagebootste Parakeet als
-terugval; Vitest (scherm, regels van de demo, statusregel). **Niet getest:** tegen het echte OpenAI (tegoed is op en het kost
-geld), met een echte microfoon, op Windows/macOS. **Zelf testen** (pas met tegoed bij OpenAI): Voice Studio → Snelheid van
+keyring staat. Erbij staat eerlijk dat de opname van je vraag naar OpenAI in de VS gaat, dat het geld kost per minuut (zie de
+prijzen van OpenAI) en dat het alleen met internet werkt. Je stelt een **maandgrens in minuten** in (standaard 60) en ziet hoeveel
+je deze maand gebruikte; boven de grens verstaat ARNET je lokaal. Staat het aan, dan verstaat OpenAI je vraag, één keer in zijn
+geheel na het loslaten. **"Hey ARIA" en het meeschrijven tijdens het praten blijven altijd op je computer.** Je eigen woorden gaan
+alleen mee als hint als "Woordenlijst meegeven aan Whisper" aan staat (zelfde regel als Whisper). Lukt het niet (geen internet,
+sleutel geweigerd, geen tegoed, te traag), dan verstaat ARNET je gewoon lokaal (Parakeet of Whisper) en zie je bij Stemprestaties
+waarom; na een geweigerde sleutel of "geen tegoed" probeert ARNET het 10 minuten niet. Bij een time-out staat erbij dat OpenAI het
+mogelijk toch rekende. Elke echte aanvraag staat in het actielogboek (zonder wat je zei). Een stemprofiel als "Gebalanceerd" kiezen
+zet online weer uit. **Getest:** kerntests tegen een nagebootste server (gelukt, 401, 429, te groot, time-out, geen internet, geen
+sleutel, maandgrens, pauze, hint uit, alleen lokaal, alleen gratis AI) en eind-tot-eind met een nagebootste Parakeet als terugval;
+Vitest (scherm, regels van de demo, meeschrijven en Hey ARIA met online aan). **Niet getest:** tegen het echte OpenAI (tegoed is op en
+het kost geld), met een echte microfoon, op Windows/macOS. **Zelf testen** (pas met tegoed bij OpenAI): Voice Studio → Snelheid van
 gesprekken → Online herkenning (OpenAI): zonder sleutel is de schakelaar grijs; vul je OpenAI-sleutel in, zet de schakelaar aan
 en stel ARIA een vraag met de praatknop. Bij Stemprestaties staat "online via OpenAI", of "terugval: online herkenning (OpenAI)
-mislukte (…)". Haal je internet weg (of zet de sleutel uit): ARIA verstaat je dan lokaal, met de reden erbij.
+mislukte (…)", en bij het blok "Deze maand x van 60 minuten online gebruikt". Haal je internet weg: ARIA verstaat je lokaal, met de
+reden erbij.
 
 ## ARIA en de eigen broncode: eerlijk, via GitHub, lezen en wijzigen in de chat (B380–B382) (28-11)
 

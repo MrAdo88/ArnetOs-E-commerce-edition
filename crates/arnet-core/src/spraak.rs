@@ -1142,13 +1142,19 @@ pub struct Transcript {
 /// Spraak naar tekst voor een gesprek: plan uit de instellingen, eerst de blijvende server (als die
 /// meegeleverd is), anders whisper-cli.
 pub fn transcribe_auto(paths: &Paths, settings: &Settings, wav: &[u8], lang: &str) -> Result<Transcript, String> {
-    let openai = crate::ai::Endpoints::default().openai;
-    transcribe_auto_at(paths, settings, &openai, &|| crate::secrets::get(crate::spraak_online::SECRET), wav, lang)
+    transcribe_auto_opts(paths, settings, wav, lang, false)
 }
 
-/// Zoals `transcribe_auto`, met het OpenAI-adres en de sleutelbron als argument (tests: een nagebootste
-/// server en een nepsleutel). De sleutel wordt alleen gelezen als online herkenning aan staat.
-pub fn transcribe_auto_at(paths: &Paths, settings: &Settings, openai: &str, key: &dyn Fn() -> Result<Option<String>, String>, wav: &[u8], lang: &str) -> Result<Transcript, String> {
+/// Zoals `transcribe_auto`; `only_local` = nooit online, ook als online herkenning aan staat (B388). Voor
+/// "Hey ARIA" (elk luid stukje uit de kamer wordt gecontroleerd) en tussenstukken van het meeschrijven.
+pub fn transcribe_auto_opts(paths: &Paths, settings: &Settings, wav: &[u8], lang: &str, only_local: bool) -> Result<Transcript, String> {
+    let openai = crate::ai::Endpoints::default().openai;
+    transcribe_auto_at(paths, settings, &openai, &|| crate::secrets::get(crate::spraak_online::SECRET), wav, lang, only_local)
+}
+
+/// Zoals `transcribe_auto_opts`, met het OpenAI-adres en de sleutelbron als argument (tests: een
+/// nagebootste server en een nepsleutel). De sleutel wordt alleen gelezen als er echt online geprobeerd wordt.
+pub fn transcribe_auto_at(paths: &Paths, settings: &Settings, openai: &str, key: &dyn Fn() -> Result<Option<String>, String>, wav: &[u8], lang: &str, only_local: bool) -> Result<Transcript, String> {
     // B239: "auto" wordt de taal van ARNET (anders Nederlands); Whisper liet per stukje de taal wisselen.
     let resolved;
     let lang = if lang == "auto" || lang.is_empty() {
@@ -1176,24 +1182,20 @@ pub fn transcribe_auto_at(paths: &Paths, settings: &Settings, openai: &str, key:
     // B388: online herkenning (OpenAI) als de gebruiker die aanzette. Pas na de spraakdetectie: bij stilte gaat
     // er niets naar internet (en kost het niets). Mislukt het, dan de lokale motoren hieronder, eerlijk gemeld.
     let mut online = String::new();
-    if settings.voice_stt_online {
+    // Dezelfde hint als Whisper krijgt (B371): uit als de gebruiker hem uitzette, alleen bij eigen woorden of
+    // producten (niet alleen relatienamen) en bij opnames van minstens 3 s.
+    let hint = crate::spraakwoorden::whisper_prompt(paths, &collected, wav_seconds(&prepared));
+    if settings.voice_stt_online && !only_local {
         let start = std::time::Instant::now();
         let model = crate::spraak_online::model(settings);
-        let secs = wav_seconds(&prepared);
-        let attempt = key().and_then(|k| {
-            crate::spraak_online::allowed(settings, k.as_deref())?;
-            let hint = if words.is_empty() { String::new() } else { crate::spraakwoorden::whisper_hint(&words) };
-            crate::spraak_online::transcribe(openai, k.as_deref().unwrap_or_default(), model, &prepared, lang, &hint, crate::spraak_online::TIMEOUT)
-        });
-        match attempt {
+        // Controles, verbruik, pauze en logboek zitten in spraak_online::run.
+        match crate::spraak_online::run(paths, settings, openai, key, &prepared, lang, &hint) {
             Ok(raw) => {
-                crate::spraak_online::record(paths, model, secs, Ok(()));
                 // Ook online: niets gehoord of verzonnen tekst = eerlijk "niets verstaan" (geen lokale tweede poging).
                 let (text, corrected_from) = own_words(finish_transcript(&raw, &prepared)?, &words, CORRECT_WHISPER);
                 return Ok(Transcript { text, model: model.into(), engine: "openai".into(), ms: start.elapsed().as_millis() as u64, fallback: String::new(), vad, corrected_from, online: "openai".into() });
             }
             Err(e) => {
-                crate::spraak_online::record(paths, model, secs, Err(&e));
                 eprintln!("Online spraakherkenning: {e}; lokale herkenning gebruikt");
                 online = format!("mislukt: {e}");
                 fallback.push(format!("online herkenning (OpenAI) mislukte ({e})"));
@@ -1225,7 +1227,7 @@ pub fn transcribe_auto_at(paths: &Paths, settings: &Settings, openai: &str, key:
     }
     // B362: mislukt ook Whisper, dan staat de eerdere Parakeet-fout in de melding.
     let mut plan = stt_plan(paths, settings, wav_seconds(&prepared)).map_err(|e| with_earlier(e, &fallback))?;
-    plan.prompt = crate::spraakwoorden::whisper_prompt(paths, &collected, wav_seconds(&prepared));
+    plan.prompt = hint;
     let dir = subtitles::whisper_dir();
     let start = std::time::Instant::now();
     if crate::spraak_server::server_bin(&dir, false).is_some() {
