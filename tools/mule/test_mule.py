@@ -120,6 +120,40 @@ class Samenvoegen(unittest.TestCase):
         import torch
         self.vergelijk(torch.bfloat16, 2e-2)
 
+    def test_antwoordverlies_gelijk_aan_standaardverlies(self):
+        import tempfile, torch
+        from peft import LoraConfig, get_peft_model
+        from transformers import Qwen2ForCausalLM
+        with tempfile.TemporaryDirectory() as d:
+            self.maak(d, torch.float32)
+            m = get_peft_model(Qwen2ForCausalLM.from_pretrained(f"{d}/basis"), LoraConfig(r=4, lora_alpha=8, target_modules=["q_proj"]))
+            m.eval()
+            torch.manual_seed(2)
+            ids = torch.randint(0, 64, (1, 30))
+            labels = ids.clone()
+            labels[0, :22] = -100  # vraag; de laatste 8 tokens zijn het antwoord
+            invoer = {"input_ids": ids, "attention_mask": torch.ones_like(ids), "labels": labels}
+            standaard = m(**invoer).loss
+            ons, out = kaggle_train.antwoord_verlies(m, invoer)
+            self.assertTrue(torch.allclose(ons, standaard, atol=1e-5), (ons, standaard))
+            self.assertEqual(out.logits.shape[1], 9)  # alleen de laatste 8+1 posities uitgerekend
+            # Met het totaal van een accumulatie (bijv. 16 antwoordtokens): som gedeeld door 16.
+            ons16, _ = kaggle_train.antwoord_verlies(m, invoer, torch.tensor(16))
+            self.assertTrue(torch.allclose(ons16, standaard * 8 / 16, atol=1e-5))
+            # Gradiënten zijn gelijk aan die van de standaardberekening.
+            m.zero_grad(); m(**invoer).loss.backward()
+            g1 = [p.grad.clone() for p in m.parameters() if p.requires_grad]
+            m.zero_grad(); kaggle_train.antwoord_verlies(m, invoer)[0].backward()
+            g2 = [p.grad.clone() for p in m.parameters() if p.requires_grad]
+            self.assertTrue(all(torch.allclose(a, b, atol=1e-5) for a, b in zip(g1, g2)))
+
+    def test_antwoordverlies_weigert_antwoord_niet_achteraan(self):
+        import torch
+        labels = torch.full((1, 10), -100)
+        labels[0, 3:6] = 5
+        with self.assertRaises(ValueError):
+            kaggle_train.antwoord_verlies(None, {"input_ids": labels, "attention_mask": labels, "labels": labels})
+
     def test_schaal_met_en_zonder_rslora(self):
         self.assertEqual(kaggle_train.lora_schaal({"r": 16, "lora_alpha": 32}), 2.0)
         self.assertEqual(kaggle_train.lora_schaal({"r": 16, "lora_alpha": 32, "use_rslora": True}), 8.0)

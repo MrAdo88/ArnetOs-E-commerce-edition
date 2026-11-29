@@ -24,6 +24,8 @@ STARTGETAL = 20261127
 UIT = os.environ.get("MULE_UIT", "/kaggle/working")
 WERK = os.environ.get("MULE_WERK", "/tmp")
 # Vaste versies, zodat Kaggle en Colab hetzelfde draaien.
+# llama.cpp-versie waarmee Dunky v0.7 bit voor bit reproduceerbaar is omgezet (B346).
+LLAMACPP = "a28feb45892a417176f5c3665c786715aff3c12a"
 PAKKETTEN = "'transformers==4.57.6' 'peft==0.17.1' 'bitsandbytes>=0.45' 'accelerate>=1.0' datasets safetensors"
 
 
@@ -127,12 +129,94 @@ def samenvoegen(basis_map, adapter_map, uit_map):
     return len(gebruikt)
 
 
+def antwoord_verlies(model, inputs, num_items_in_batch=None):
+    """Het verlies over alleen het antwoord van ARIA, zonder de logits van de hele vraag te berekenen.
+
+    De vraag (met de lange systeeminstructie) is tot 5000+ tokens; het antwoord staat achteraan en is kort.
+    De standaardberekening maakt logits voor élke positie (5551 x 152064 getallen, in fp32 3,4 GB, plus nog
+    eens zoveel voor softmax): dat past niet op een T4. Hier rekent het model alleen de laatste n posities uit
+    (logits_to_keep). Werkt met partijgrootte 1 en zonder opvulling, zoals deze training draait.
+    """
+    import torch.nn.functional as F
+    labels = inputs["labels"]
+    if labels.shape[0] != 1:
+        raise ValueError("antwoord_verlies verwacht partijgrootte 1")
+    doelen = (labels[0] != -100).nonzero().flatten()
+    eerste = int(doelen[0])
+    if int(doelen[-1]) != labels.shape[1] - 1 or len(doelen) != labels.shape[1] - eerste:
+        raise ValueError("het antwoord moet aaneengesloten achteraan staan")
+    n = labels.shape[1] - eerste + 1  # logits vanaf de positie vóór het eerste antwoordtoken
+    out = model(input_ids=inputs["input_ids"], attention_mask=inputs["attention_mask"], logits_to_keep=n)
+    logits = out.logits[:, :-1, :].float()
+    doel = labels[:, eerste:]
+    som = F.cross_entropy(logits.reshape(-1, logits.shape[-1]), doel.reshape(-1), reduction="sum")
+    # Bij gradient-accumulatie geeft de Trainer het totaal aantal antwoordtokens mee; zonder: gemiddelde.
+    noemer = num_items_in_batch if num_items_in_batch is not None else doel.numel()
+    if hasattr(noemer, "to"):
+        noemer = noemer.to(som.device)
+    return som / noemer, out
+
+
+def train(torch, ds_train, ds_val, tok, revisie, bf16):
+    """QLoRA-training op de GPU; bewaart de adapter in UIT/adapter. Geeft (minuten, verloop van het verlies)."""
+    from peft import LoraConfig, prepare_model_for_kbit_training, get_peft_model
+    from transformers import AutoModelForCausalLM, BitsAndBytesConfig, Trainer, TrainingArguments
+
+    model = AutoModelForCausalLM.from_pretrained(
+        BASIS, revision=revisie, device_map={"": 0},
+        quantization_config=BitsAndBytesConfig(load_in_4bit=True, bnb_4bit_quant_type="nf4", bnb_4bit_use_double_quant=True,
+                                               bnb_4bit_compute_dtype=torch.bfloat16 if bf16 else torch.float16),
+        torch_dtype=torch.bfloat16 if bf16 else torch.float16, attn_implementation="sdpa",
+    )
+    model = prepare_model_for_kbit_training(model, use_gradient_checkpointing=True)
+    # prepare_... zet ook embed_tokens en lm_head (elk 152064 x 3584) om naar fp32: 4,4 GB. Ze leren niet mee,
+    # dus terug naar fp16/bf16 scheelt 2,2 GB op de T4.
+    halfdtype = torch.bfloat16 if bf16 else torch.float16
+    model.get_input_embeddings().to(halfdtype)
+    model.get_output_embeddings().to(halfdtype)
+    lora = LoraConfig(r=16, lora_alpha=32, lora_dropout=0.05, task_type="CAUSAL_LM",
+                      target_modules=["q_proj", "k_proj", "v_proj", "o_proj", "gate_proj", "up_proj", "down_proj"])
+    model = get_peft_model(model, lora)
+
+    def samen(batch):
+        n = max(len(x["input_ids"]) for x in batch)
+        pad = lambda xs, v: xs + [v] * (n - len(xs))
+        return {k: torch.tensor([pad(x[k], tok.pad_token_id if k == "input_ids" else (0 if k == "attention_mask" else -100)) for x in batch])
+                for k in ("input_ids", "attention_mask", "labels")}
+
+    args = TrainingArguments(output_dir=f"{UIT}/tmp", per_device_train_batch_size=1, per_device_eval_batch_size=1, gradient_accumulation_steps=8,
+                             num_train_epochs=RONDES, learning_rate=2e-4, lr_scheduler_type="cosine", warmup_steps=5,
+                             logging_steps=5, eval_strategy="epoch", save_strategy="no", bf16=bf16, fp16=not bf16,
+                             gradient_checkpointing=True, report_to=[], seed=STARTGETAL, remove_unused_columns=False)
+    class AntwoordTrainer(Trainer):
+        def compute_loss(self, model, inputs, return_outputs=False, num_items_in_batch=None):
+            verlies, out = antwoord_verlies(model, inputs, num_items_in_batch)
+            return (verlies, out) if return_outputs else verlies
+
+    trainer = AntwoordTrainer(model=model, args=args, train_dataset=ds_train, eval_dataset=ds_val, data_collator=samen)
+    # antwoord_verlies deelt zelf door het totaal aantal antwoordtokens van de accumulatie; de Trainer mag dan niet
+    # nóg eens door gradient_accumulation_steps delen.
+    trainer.model_accepts_loss_kwargs = True
+    t0 = time.time()
+    # Run 4 liep vast op de T4 (15 GB): de standaardberekening bouwt bij 5551 tokens een aandachtsmatrix van 5,8 GB.
+    # De geheugenzuinige berekening doet hetzelfde in stukken; de trage volle variant staat bewust uit.
+    from torch.nn.attention import SDPBackend, sdpa_kernel
+    with sdpa_kernel([SDPBackend.EFFICIENT_ATTENTION, SDPBackend.FLASH_ATTENTION]):
+        trainer.train()
+    minuten = round((time.time() - t0) / 60, 1)
+    verlies = [x for x in trainer.state.log_history if "eval_loss" in x or "loss" in x]
+    model.save_pretrained(f"{UIT}/adapter")
+    tok.save_pretrained(f"{UIT}/adapter")
+    del model, trainer
+    return minuten, verlies
+
+
+
 def main():
     sh(f"pip install -q {PAKKETTEN}")
     import torch
     from datasets import Dataset
-    from peft import LoraConfig, prepare_model_for_kbit_training, get_peft_model
-    from transformers import AutoModelForCausalLM, AutoTokenizer, BitsAndBytesConfig, Trainer, TrainingArguments
+    from transformers import AutoTokenizer
 
     torch.manual_seed(STARTGETAL)
     # De precieze versie van het basismodel vastleggen (commit op Hugging Face), voor het verslag.
@@ -169,47 +253,29 @@ def main():
     print("GPU:", torch.cuda.get_device_name(0) if torch.cuda.is_available() else "geen", flush=True)
 
     bf16 = torch.cuda.is_available() and torch.cuda.is_bf16_supported()
-    model = AutoModelForCausalLM.from_pretrained(
-        BASIS, revision=revisie, device_map={"": 0},
-        quantization_config=BitsAndBytesConfig(load_in_4bit=True, bnb_4bit_quant_type="nf4", bnb_4bit_use_double_quant=True,
-                                               bnb_4bit_compute_dtype=torch.bfloat16 if bf16 else torch.float16),
-        torch_dtype=torch.bfloat16 if bf16 else torch.float16, attn_implementation="sdpa",
-    )
-    model = prepare_model_for_kbit_training(model, use_gradient_checkpointing=True)
-    lora = LoraConfig(r=16, lora_alpha=32, lora_dropout=0.05, task_type="CAUSAL_LM",
-                      target_modules=["q_proj", "k_proj", "v_proj", "o_proj", "gate_proj", "up_proj", "down_proj"])
-    model = get_peft_model(model, lora)
-
-    def samen(batch):
-        n = max(len(x["input_ids"]) for x in batch)
-        pad = lambda xs, v: xs + [v] * (n - len(xs))
-        return {k: torch.tensor([pad(x[k], tok.pad_token_id if k == "input_ids" else (0 if k == "attention_mask" else -100)) for x in batch])
-                for k in ("input_ids", "attention_mask", "labels")}
-
-    args = TrainingArguments(output_dir=f"{UIT}/tmp", per_device_train_batch_size=1, per_device_eval_batch_size=1, gradient_accumulation_steps=8,
-                             num_train_epochs=RONDES, learning_rate=2e-4, lr_scheduler_type="cosine", warmup_steps=5,
-                             logging_steps=5, eval_strategy="epoch", save_strategy="no", bf16=bf16, fp16=not bf16,
-                             gradient_checkpointing=True, report_to=[], seed=STARTGETAL, remove_unused_columns=False)
-    t0 = time.time()
-    trainer = Trainer(model=model, args=args, train_dataset=ds_train, eval_dataset=ds_val, data_collator=samen)
-    # Run 4 liep vast op de T4 (15 GB): de standaardberekening bouwt bij 5551 tokens een aandachtsmatrix van 5,8 GB.
-    # De geheugenzuinige berekening doet hetzelfde in stukken; de trage volle variant staat bewust uit.
-    from torch.nn.attention import SDPBackend, sdpa_kernel
-    with sdpa_kernel([SDPBackend.EFFICIENT_ATTENTION, SDPBackend.FLASH_ATTENTION]):
-        trainer.train()
-    minuten = round((time.time() - t0) / 60, 1)
-    verlies = [x for x in trainer.state.log_history if "eval_loss" in x or "loss" in x]
-    model.save_pretrained(f"{UIT}/adapter")
-    tok.save_pretrained(f"{UIT}/adapter")
-    del model, trainer
+    stand = f"{UIT}/training.json"
+    if os.path.exists(f"{UIT}/adapter/adapter_model.safetensors") and os.path.exists(stand):
+        # Hervatten (bijvoorbeeld "Run all" opnieuw in dezelfde Colab-sessie): niet nog eens 1,5 uur trainen.
+        print("adapter bestaat al; training overgeslagen", flush=True)
+        with open(stand) as f:
+            minuten, verlies = (lambda d: (d["minuten"], d["verlies"]))(json.load(f))
+    else:
+        minuten, verlies = train(torch, ds_train, ds_val, tok, revisie, bf16)
+        with open(stand, "w") as f:
+            json.dump({"minuten": minuten, "verlies": verlies}, f)
+    import gc
+    gc.collect()
     torch.cuda.empty_cache()
 
     # Samenvoegen tensor voor tensor (past ook in het kleinere werkgeheugen van Colab) en omzetten naar GGUF q4_K_M.
     from huggingface_hub import snapshot_download
     basis_map = snapshot_download(BASIS, revision=revisie, allow_patterns=["*.json", "*.safetensors", "*.txt", "*.model"])
     print("samengevoegde lagen:", samenvoegen(basis_map, f"{UIT}/adapter", f"{WERK}/mule"), flush=True)
-    sh(f"git clone --depth 1 https://github.com/ggml-org/llama.cpp {WERK}/llama.cpp")
-    sh(f"pip install -q -r {WERK}/llama.cpp/requirements/requirements-convert_hf_to_gguf.txt || true")
+    if not os.path.exists(f"{WERK}/llama.cpp/convert_hf_to_gguf.py"):
+        sh(f"git clone --filter=blob:none https://github.com/ggml-org/llama.cpp {WERK}/llama.cpp")
+    sh(f"git -C {WERK}/llama.cpp checkout -q {LLAMACPP}")
+    # Alleen wat de omzetting nodig heeft; de volledige requirements zouden torch/numpy van de GPU-omgeving vervangen.
+    sh(f"pip install -q {WERK}/llama.cpp/gguf-py sentencepiece protobuf")
     sh(f"python {WERK}/llama.cpp/convert_hf_to_gguf.py {WERK}/mule --outtype f16 --outfile {WERK}/mule-f16.gguf")
     sh(f"cmake -S {WERK}/llama.cpp -B {WERK}/build -DGGML_CUDA=OFF -DLLAMA_CURL=OFF >/dev/null && cmake --build {WERK}/build --target llama-quantize -j 4 >/dev/null")
     sh(f"{WERK}/build/bin/llama-quantize {WERK}/mule-f16.gguf {UIT}/mule-v0.1-q4_k_m.gguf Q4_K_M")
