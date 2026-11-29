@@ -1053,7 +1053,18 @@ export function Chat({
                         const key = `${a.id}-${i}`;
                         setConfirmed((c) => ({ ...c, [key]: true }));
                         const res = await confirmAction(backend, r.confirm!);
-                        noteResult(key, res.message, a.id);
+                        const kind = r.confirm!.kind;
+                        if (a.fromAi && agent === "aria" && (kind === "arnetEdit" || kind === "arnetTest")) {
+                          // B385: jouw klik (Toepassen, tests Bevestigen) komt als jouw opdracht in het gesprek; daarna gaat
+                          // ARIA verder met de uitkomst (weer hooguit MAX_AUTO stappen), bijv. tests voorstellen of de fout oplossen.
+                          setFileNote((n) => ({ ...n, [key]: res.message }));
+                          const label = kind === "arnetEdit" ? `Toepassen: ${r.confirm!.kind === "arnetEdit" ? r.confirm!.path : ""}` : `Tests laten draaien (${r.confirm!.kind === "arnetTest" ? r.confirm!.target : ""})`;
+                          queueRecord(label, res.message, a.id);
+                          autoSteps.current = 0;
+                          void followUpRef.current();
+                        } else {
+                          noteResult(key, res.message, a.id);
+                        }
                         if (res.undo) setUndoItems((u) => ({ ...u, [key]: res.undo! }));
                         if (res.codeBackupId) setUndoCodeIds((u) => ({ ...u, [key]: res.codeBackupId! }));
                       }}

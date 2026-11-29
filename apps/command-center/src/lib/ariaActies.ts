@@ -265,7 +265,7 @@ export interface AriaContext {
 
 /** Review B382: alleen de broncode-handelingen uit een opdrachtzin van de AI (voor een vervolgstap); `null` als er geen zijn. */
 export function onlySourceActions(action: string): string | null {
-  const parts = action.split("; ").filter((p) => /^(?:zoek in arnetos code naar |lees arnetos bestand )/.test(p) || p === "toon arnetos broncode");
+  const parts = action.split("; ").filter((p) => /^(?:zoek in arnetos code naar |lees arnetos bestand |test arnetos (?:ui|core|tauri)$)/.test(p) || p === "toon arnetos broncode");
   return parts.length ? parts.join("; ") : null;
 }
 

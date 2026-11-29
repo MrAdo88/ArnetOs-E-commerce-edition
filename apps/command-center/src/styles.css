@@ -2860,6 +2860,12 @@ html[data-kleur="licht"] .main .cw-check { border-color: #94a3b8; }
 .rail-voice-state .icon-btn { margin-left: auto; width: 28px; height: 28px; }
 .rail-voice-state .mic-live { margin-left: 0; }
 .quick-actions { display: grid; grid-template-columns: repeat(auto-fit, minmax(64px, 1fr)); gap: 8px; margin: 8px 0 10px; }
+/* B386: de spraakknoppen onder één uitklapknop; het woord op de knop past altijd helemaal. */
+.quick-actions-fold { margin: 8px 0 10px; }
+.quick-actions-fold > summary { list-style: none; cursor: pointer; width: 100%; }
+.quick-actions-fold > summary::-webkit-details-marker { display: none; }
+.quick-actions-fold > summary span { white-space: nowrap; overflow: visible; text-overflow: clip; }
+.quick-actions-fold > .quick-actions { margin-top: 8px; }
 /* B239: zelfde stijl als de rest van de software (donker glas met paarse rand), niet meer wit. */
 .qa { background: rgba(255, 255, 255, 0.06); color: #e7ebff; border: 1px solid rgba(132, 81, 255, 0.35); border-radius: 14px; height: 62px; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 3px; font-size: 14px; font-weight: 650; cursor: pointer; touch-action: none; user-select: none; -webkit-user-select: none; transition: background 0.15s, box-shadow 0.15s; }
 .qa svg { color: #a99bff; }

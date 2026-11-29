@@ -556,6 +556,20 @@ describe("Command Center", () => {
     await waitFor(async () => expect((await backend.getSettings()).meta_ad_account_id).toBe("act_1234567"));
   });
 
+  it("B386: de spraakknoppen onder de avatar zitten onder één knop Spraak, standaard dicht, en klappen uit na een klik", async () => {
+    render(<App backend={createMockBackend()} />);
+    await screen.findByText("Systeemstatus");
+    const rail = within(screen.getByRole("complementary", { name: "Agents, stem en gesprek" }));
+    const fold = (await rail.findByText("Spraak", { selector: "summary span" })).closest("details")!;
+    expect(fold.open).toBe(false);
+    expect(fold.querySelector(".quick-actions")).toBeTruthy();
+    expect(fold.querySelector("summary")!.getAttribute("title")).toBe("Spraakknoppen tonen of verbergen");
+    fireEvent.click(fold.querySelector("summary")!);
+    expect(fold.open).toBe(true);
+    fireEvent.click(fold.querySelector("summary")!);
+    expect(fold.open).toBe(false);
+  });
+
   it("Hey ARIA (B127): alleen na een klik; zonder microfoon gaat het netjes weer uit met uitleg", async () => {
     const backend = createMockBackend();
     await backend.voiceInstallStt("base");

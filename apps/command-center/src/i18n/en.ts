@@ -353,6 +353,8 @@ export const en: Record<Key, string> = {
   "aria.say.more": "Then {n} more step(s).",
   "aria.wake": "Hey ARIA",
   "aria.wakeOn": "Listening for \"Hey ARIA\" (on this computer only). Press again to stop.",
+  "aria.voiceFold": "Voice",
+  "aria.voiceFoldHint": "Show or hide the voice buttons",
   "aria.wakeAck": "Yes?",
   "aria.wakeOff": "\"Hey ARIA\" turned off after 10 minutes without a command.",
   "aria.delegated": "Task #{id} given to {name}. {name} works with its own permissions and approvals; ask \"what's the status?\" for progress.",
