@@ -55,6 +55,13 @@ naam Helpers naar Agents" (lokale kopie) → zoeken, lezen, en in de 3e stap een
 zonder voorstel; daarna was het OpenAI-tegoed op, dus de laatste stap is niet gemeten. Daarop B383 gebouwd (laatste stap
 zegt eerlijk dat ARIA stopt); B383 zelf is alleen met kerntests getest, niet met het echte model.
 
+**Meting met Claude Opus 5.5 (29-11, zelfde opstelling, op B383):** noodstop → zoeken, lezen, en daarna een juist antwoord
+(`emergency_active` in `store.rs`, `guard` in `runtime.rs`, met uitleg). Helpers → Agents → voorstel in `i18n/en.ts`, met de
+waarschuwing dat één test op "Helpers" let en de vraag of "Hulpjes" (Nederlands) ook moet; het voorstel kwam twee keer
+(daarop B384). Uitklapknop → binnen 3 stappen een voorstel (`<details>` om de knoppen in `VoicePanel.tsx`), door ARIA zelf
+"(begin)" genoemd: alleen het eerste deel; niet toegepast en niet gebouwd, dus niet bekend of het zo compileert.
+Toepassen is in geen van de metingen geklikt. Duidelijk beter dan GPT-4.1, dat bij de uitklapknop geen voorstel deed.
+
 **Zelf testen** (na een release of eigen build): 1) Vraag ARIA "Kun je je eigen broncode lezen?" zonder map: ze zegt dat
 ze alleen kan lezen via GitHub. 2) "Zoek in je broncode waar de noodstop wordt gecontroleerd": ARIA zoekt en antwoordt
 daarna zelf met de plek (`emergency_active` in `store.rs`). 3) Zet bij ARIA-acties een broncodemap (git-kopie of
