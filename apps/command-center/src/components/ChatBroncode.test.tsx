@@ -88,7 +88,7 @@ describe("ARIA en de eigen broncode (B380)", () => {
     await backend.patchSettings({ revision: s.revision ?? "", aria_beheren: true });
     const real = backend.assistantAsk.bind(backend);
     const edit = vi.spyOn(backend, "ariaArnetSourceEdit");
-    vi.spyOn(backend, "assistantAsk").mockImplementation(async (...args) => {
+    const ask = vi.spyOn(backend, "assistantAsk").mockImplementation(async (...args) => {
       const v = await real(...args);
       return { ...v, code_wijziging: { bestand: "apps/command-center/src/i18n/nl.ts", oud: "Helpers", nieuw: "Agents", reden: "Naam in het menu" } } as AssistantView;
     });
@@ -105,6 +105,9 @@ describe("ARIA en de eigen broncode (B380)", () => {
     expect(await work.findByText("Niet toegepast: er is niets veranderd.")).toBeTruthy();
     expect(work.queryByRole("button", { name: "Toepassen" })).toBeNull();
     expect(edit.mock.calls.some((c) => c[4] === true)).toBe(false);
+    // Review B385: "Niet doen" geeft geen automatische vervolgstap.
+    await new Promise((r) => setTimeout(r, 300));
+    expect(ask.mock.calls.filter((c) => c[2] === "/vervolg")).toHaveLength(0);
   });
 
   it("Toepassen schrijft pas na de klik, één keer, en de volledige diff is uitklapbaar", async () => {
@@ -208,6 +211,13 @@ describe("ARIA en de eigen broncode (B380)", () => {
     await expect(backend.assistantAsk("aria", id, "/vervolg", undefined, [])).rejects.toContain("automatische stappen");
     const user = (await backend.assistantView(id)).messages.filter((m) => m.role === "gebruiker");
     expect(user.map((m) => m.content)).toEqual(["Zoek in je broncode naar guard"]);
+    // B385: na een klik (Toepassen) weer precies 3 stappen.
+    await backend.assistantRecordAction("aria", id, "Toepassen: apps/command-center/src/a.tsx", "ArnetOS-bestand bijgewerkt");
+    for (let i = 0; i < 3; i++) {
+      await backend.assistantAsk("aria", id, "/vervolg", undefined, []);
+      await backend.assistantRecordAction("aria", id, null, `uitkomst na klik ${i}`);
+    }
+    await expect(backend.assistantAsk("aria", id, "/vervolg", undefined, [])).rejects.toContain("automatische stappen");
     await backend.setEmergencyStop(true, "test");
     await expect(backend.assistantAsk("aria", id, "/vervolg", undefined, [])).rejects.toContain("Noodstop");
   });

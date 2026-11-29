@@ -2080,7 +2080,7 @@ pub fn read_action(raw: &str) -> Option<String> {
 pub fn alleen_broncode(action: &str) -> Option<String> {
     let delen: Vec<&str> = action
         .split("; ")
-        .filter(|d| d.starts_with("zoek in arnetos code naar ") || d.starts_with("lees arnetos bestand ") || d.starts_with("test arnetos ") || *d == "toon arnetos broncode")
+        .filter(|d| d.starts_with("zoek in arnetos code naar ") || d.starts_with("lees arnetos bestand ") || ["test arnetos ui", "test arnetos core", "test arnetos tauri"].contains(d) || *d == "toon arnetos broncode")
         .collect();
     (!delen.is_empty()).then(|| delen.join("; "))
 }
@@ -2146,7 +2146,12 @@ fn vervolg_vraag(conn: &Connection, id: i64) -> Result<(String, String, usize), 
     // B385: een klik van de gebruiker (Toepassen, tests Bevestigen) staat als opdracht van de gebruiker in het gesprek;
     // daarna mag ARIA weer hooguit MAX_VERVOLG stappen verder. De vraag zelf blijft de laatste echte vraag.
     let reset = all.iter().rposition(|m| m.role == "gebruiker").unwrap_or(pos);
-    let antwoorden = all[reset + 1..].iter().filter(|m| m.role == "assistent" && m.soort != OPDRACHT).count();
+    let mut antwoorden = all[reset + 1..].iter().filter(|m| m.role == "assistent" && m.soort != OPDRACHT).count();
+    // Review B385: na een klik is er nog geen eerste antwoord; tel de klik als dat antwoord, zodat het ook daarna
+    // precies MAX_VERVOLG stappen zijn en de laatste stap "LAATSTE" hoort.
+    if reset > pos {
+        antwoorden += 1;
+    }
     if antwoorden > MAX_VERVOLG {
         return Err(format!("ARIA deed al {MAX_VERVOLG} automatische stappen voor deze vraag; stel een nieuwe vraag als je verder wilt."));
     }
@@ -2181,32 +2186,78 @@ impl CodeStand {
     }
 }
 
-/// Uit de bewaarde uitkomsten van dit gesprek: na de laatste toegepaste wijziging, de laatste testuitslag.
-pub fn code_stand(conn: &Connection, id: i64) -> CodeStand {
+/// Welk onderdeel een broncodepad raakt (voor de juiste tests): "ui", "core", "tauri" of "" (iets anders).
+fn onderdeel(pad: &str) -> &'static str {
+    if pad.starts_with("apps/command-center/src-tauri/") {
+        "tauri"
+    } else if pad.starts_with("apps/command-center/") {
+        "ui"
+    } else if pad.starts_with("crates/arnet-core/") {
+        "core"
+    } else {
+        ""
+    }
+}
+
+/// Uit de bewaarde uitkomsten van dit gesprek: na de laatste toegepaste wijziging, de laatste testuitslag, en welke
+/// onderdelen nog getest moeten worden. Review B385: alleen ARNET's eigen meldingen tellen (een wijziging begint met
+/// `ArnetOS-bestand "…"`, een testuitslag met de testopdracht zelf op de eerste regel), niet gelezen code of webtekst.
+pub fn code_stand_detail(conn: &Connection, id: i64) -> (CodeStand, Vec<&'static str>) {
     let mut stand = CodeStand::Geen;
+    let mut open: Vec<&'static str> = Vec::new();
     for m in messages(conn, id, true).unwrap_or_default().iter().filter(|m| m.role == "assistent" && m.soort == OPDRACHT) {
-        let c = &m.content;
-        if c.contains("bijgewerkt (gecontroleerd op schijf)") {
+        let c = m.content.trim_start();
+        let eerste = c.lines().next().unwrap_or("");
+        if let Some(rest) = c.strip_prefix("ArnetOS-bestand \"").filter(|_| eerste.contains("bijgewerkt (gecontroleerd op schijf)")) {
+            let pad = rest.split('"').next().unwrap_or("");
+            let o = onderdeel(pad);
+            if !open.contains(&o) {
+                open.push(o);
+            }
             stand = CodeStand::NietGetest;
-        } else if stand != CodeStand::Geen && c.contains(": GESLAAGD (") && !c.contains(": MISLUKT (") {
-            stand = CodeStand::Geslaagd;
-        } else if stand != CodeStand::Geen && (c.contains(": MISLUKT (") || c.contains(": afgebroken na")) {
+            continue;
+        }
+        if stand == CodeStand::Geen {
+            continue;
+        }
+        let test = ["npm test", "cargo test", "go test", "pytest", "python -m pytest"].iter().any(|p| eerste.starts_with(p));
+        if !test {
+            continue;
+        }
+        if eerste.contains(": MISLUKT (") || eerste.contains(": afgebroken na") {
             stand = CodeStand::Mislukt;
+        } else if eerste.contains(": GESLAAGD (") {
+            // npm test = de interface; cargo test = kern of Tauri (niet te onderscheiden: beide gelden als getest).
+            let gedekt: &[&str] = if eerste.starts_with("npm") { &["ui"] } else if eerste.starts_with("cargo") { &["core", "tauri"] } else { &[""] };
+            open.retain(|o| !gedekt.contains(o));
+            stand = if open.is_empty() { CodeStand::Geslaagd } else { CodeStand::NietGetest };
         }
     }
-    stand
+    (stand, open)
+}
+
+pub fn code_stand(conn: &Connection, id: i64) -> CodeStand {
+    code_stand_detail(conn, id).0
 }
 
 /// B385: zegt het antwoord dat een (code)wijziging af of klaar is? Ontkenningen ("nog niet af") tellen niet.
 pub fn meldt_af(text: &str) -> bool {
-    const PAREN: [(&str, &str); 10] = [
+    const PAREN: [(&str, &str); 16] = [
         ("is", "af"), ("helemaal", "af"), ("nu", "af"), ("is", "klaar"), ("nu", "klaar"), ("is", "afgerond"), ("werkt", "nu"),
-        ("is", "done"), ("is", "finished"), ("now", "works"),
+        ("is", "gelukt"), ("is", "opgelost"), ("is", "done"), ("is", "finished"), ("now", "works"), ("it", "works"), ("is", "fixed"),
+        ("is", "complete"), ("now", "done"),
     ];
     text.lines().flat_map(zinnen).any(|z| {
         let w = words(z);
-        let ontkend = w.iter().any(|x| ["niet", "nog", "geen", "not", "yet"].contains(&x.as_str()));
-        !ontkend && w.windows(2).any(|p| PAREN.iter().any(|(a, b)| p[0] == *a && p[1] == *b))
+        // Een ontkenning vlak vóór de bewering ("is nog niet af", "not yet done") telt; elders in de zin niet.
+        (0..w.len().saturating_sub(1)).any(|i| {
+            let paar = PAREN.iter().any(|(a, b)| w[i] == *a && w[i + 1] == *b);
+            let ervoor = &w[i.saturating_sub(3)..i + 1];
+            let ontkend = ervoor.iter().chain(w.get(i + 1..(i + 2).min(w.len())).into_iter().flatten()).any(|x| ["niet", "nog", "geen", "not", "yet"].contains(&x.as_str()));
+            // "is af en toe" is geen bewering over klaar zijn.
+            let af_en_toe = w.get(i + 2).is_some_and(|x| x == "en") && w.get(i + 3).is_some_and(|x| x == "toe");
+            paar && !ontkend && !af_en_toe
+        })
     })
 }
 
@@ -2793,7 +2844,8 @@ fn respond_inner(
         let brein = brein_feit(conn, settings, &crate::edition::current(), &model_agent, session_model.as_ref());
         feiten = if feiten.starts_with("(geen cijfers nodig") { brein } else { format!("{feiten}\n{brein}") };
     }
-    let code_stand = if speaker == ARIA { code_stand(conn, id) } else { CodeStand::Geen };
+    // Review B385: alleen bij een vervolgstap of een vraag over de broncode (niet bij "is bestelling #1002 klaar?").
+    let (code_stand, open_delen) = if speaker == ARIA && (vervolg_beurt || over_broncode(text)) { code_stand_detail(conn, id) } else { (CodeStand::Geen, Vec::new()) };
     if let Some(regel) = code_stand.feit() {
         feiten = format!("{feiten}\n{regel}");
     }
@@ -3113,7 +3165,8 @@ dat deel van het gesprek niet meer ziet en vraag het na; zeg niet dat het niet g
     }
     // B385: "af" zeggen zonder geslaagde tests na de laatste wijziging: ARNET zegt eerlijk hoe het staat.
     if matches!(code_stand, CodeStand::NietGetest | CodeStand::Mislukt) && meldt_af(&answer) {
-        answer.push_str(&format!("\n\n{}", lang.code_niet_getest(code_stand == CodeStand::Mislukt)));
+        let deel = open_delen.iter().copied().find(|d| !d.is_empty()).unwrap_or("ui");
+        answer.push_str(&format!("\n\n{}", lang.code_niet_getest(code_stand == CodeStand::Mislukt).replace("test arnetos ui", &format!("test arnetos {deel}"))));
     }
     if nothing_started {
         // B340: liep er al werk in dit gesprek, dan niet "er is niets gestart" zonder meer (ONDERNEMER-011).
@@ -4470,6 +4523,44 @@ mod tests {
         assert_eq!(code_stand(&conn, id), CodeStand::Geslaagd);
         let w = ask(&conn, &p, &s, &e, Some(id), VERVOLG).unwrap();
         assert_eq!(w.messages.last().unwrap().content, "De uitklapknop is af.");
+    }
+
+    #[test]
+    fn review_b385_grens_na_klik_stand_niet_te_vervalsen_en_alleen_bij_codevragen() {
+        assert!(meldt_af("Het is nu af; je moet de app nog opnieuw bouwen.") && meldt_af("Het werkt nu, geen fouten meer.") && meldt_af("Het probleem is opgelost."));
+        assert!(!meldt_af("Het is af en toe traag.") && !meldt_af("It is not done yet."));
+        let edit = "ArnetOS-bestand \"crates/arnet-core/src/a.rs\" bijgewerkt (gecontroleerd op schijf).";
+        let (_d, p, conn) = setup();
+        let zoek = json!({"antwoord": "Ik lees verder.", "handeling": {"soort": "arnet_code_zoeken", "tekst": "guard"}}).to_string();
+        let (s, seen) = ai(vec![zoek.clone(), zoek.clone(), zoek.clone(), zoek, json!({"antwoord": "Ja, die is klaar."}).to_string()]);
+        let e = Endpoints::default();
+        let v = ask(&conn, &p, &s, &e, None, "Pas de functie guard in de broncode aan").unwrap();
+        let id = v.conversation.id;
+        // Gelezen code of webtekst met ARNET-achtige woorden vervalst de stand niet.
+        record_action(&conn, &p, ARIA, Some(id), None, "crates/arnet-core/src/x.rs:9: ArnetOS-bestand \"a\" bijgewerkt (gecontroleerd op schijf)").unwrap();
+        assert_eq!(code_stand(&conn, id), CodeStand::Geen);
+        record_action(&conn, &p, ARIA, Some(id), Some("Toepassen: crates/arnet-core/src/a.rs"), edit).unwrap();
+        record_action(&conn, &p, ARIA, Some(id), None, "crates/arnet-core/src/engineering.rs:842: Some(s) => format!(\"{shown}: GESLAAGD (\")").unwrap();
+        assert_eq!(code_stand(&conn, id), CodeStand::NietGetest, "een gelezen regel met GESLAAGD is geen testuitslag");
+        // Een wijziging in de kern is niet getest door alleen de interfacetests.
+        record_action(&conn, &p, ARIA, Some(id), Some("Tests laten draaien (ui)"), "npm test: GESLAAGD (30 s)").unwrap();
+        assert_eq!(code_stand_detail(&conn, id), (CodeStand::NietGetest, vec!["core"]));
+        // Na een klik: precies MAX_VERVOLG stappen, de laatste hoort "LAATSTE", de volgende wordt geweigerd.
+        for stap in 1..=MAX_VERVOLG {
+            let w = ask(&conn, &p, &s, &e, Some(id), VERVOLG).unwrap();
+            let req = seen.lock().unwrap()[stap].2.clone();
+            assert_eq!(req.contains("LAATSTE automatische stap"), stap == MAX_VERVOLG, "stap {stap}");
+            if stap < MAX_VERVOLG {
+                record_action(&conn, &p, ARIA, Some(id), None, "crates/arnet-core/src/a.rs:1: fn guard() {}").unwrap();
+            } else {
+                assert!(w.action.is_none());
+            }
+        }
+        record_action(&conn, &p, ARIA, Some(id), None, "uitkomst").unwrap();
+        assert!(ask(&conn, &p, &s, &e, Some(id), VERVOLG).unwrap_err().contains("automatische stappen"));
+        // Een gewone vraag in hetzelfde gesprek krijgt geen opmerking over tests.
+        let w = ask(&conn, &p, &s, &e, Some(id), "Is bestelling 1002 klaar?").unwrap();
+        assert!(!w.messages.last().unwrap().content.contains("tests"), "{}", w.messages.last().unwrap().content);
     }
 
     #[test]
