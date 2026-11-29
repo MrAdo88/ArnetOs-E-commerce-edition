@@ -1,5 +1,5 @@
 """Tests voor de ARIA-voorbeelden van The Mule (B371). Draaien: python3 -m unittest tools/mule/test_mule.py"""
-import json, sys, unittest
+import json, os, sys, unittest
 from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
@@ -53,6 +53,76 @@ class Trainingsdata(unittest.TestCase):
             f.write('{"id": "x"}\n')
         with self.assertRaises(SystemExit):
             kaggle_train.controleer(f.name, "train.jsonl")
+
+
+
+try:
+    import torch, peft, transformers  # noqa: F401
+    ML = True
+except ImportError:
+    ML = False
+
+
+@unittest.skipUnless(ML, "torch/peft/transformers niet geïnstalleerd")
+class Samenvoegen(unittest.TestCase):
+    """De tensor-voor-tensor-samenvoeging moet precies hetzelfde opleveren als PEFT's merge_and_unload."""
+
+    def maak(self, map_, dtype):
+        import torch
+        from peft import LoraConfig, get_peft_model
+        from transformers import Qwen2Config, Qwen2ForCausalLM
+        torch.manual_seed(1)
+        cfg = Qwen2Config(vocab_size=64, hidden_size=32, intermediate_size=64, num_hidden_layers=2,
+                          num_attention_heads=4, num_key_value_heads=2, max_position_embeddings=64)
+        basis = Qwen2ForCausalLM(cfg).to(dtype)
+        basis.save_pretrained(f"{map_}/basis", max_shard_size="20KB")  # meerdere deelbestanden, zoals het echte model
+        lora = LoraConfig(r=4, lora_alpha=8, target_modules=["q_proj", "k_proj", "v_proj", "o_proj", "gate_proj", "up_proj", "down_proj"])
+        m = get_peft_model(Qwen2ForCausalLM.from_pretrained(f"{map_}/basis", torch_dtype=dtype), lora)
+        with torch.no_grad():
+            for n, p in m.named_parameters():
+                if "lora_B" in n:
+                    p.normal_(0, 0.5)  # standaard staat B op nul; dan zou de test niets bewijzen
+        m.save_pretrained(f"{map_}/adapter")
+        return m
+
+    def vergelijk(self, dtype, tol):
+        import tempfile, torch
+        from safetensors.torch import load_file
+        with tempfile.TemporaryDirectory() as d:
+            m = self.maak(d, dtype)
+            n = kaggle_train.samenvoegen(f"{d}/basis", f"{d}/adapter", f"{d}/uit")
+            self.assertEqual(n, 2 * 7)
+            ref = {k: v for k, v in m.merge_and_unload().state_dict().items()}
+            ons = {}
+            for f in os.listdir(f"{d}/uit"):
+                if f.endswith(".safetensors"):
+                    ons.update(load_file(f"{d}/uit/{f}"))
+            self.assertTrue(os.path.exists(f"{d}/uit/config.json"))
+            self.assertTrue(len(ons) > 1)
+            verschil = 0
+            for k, v in ons.items():
+                self.assertEqual(v.dtype, dtype, k)
+                if not torch.allclose(v.float(), ref[k].float(), atol=tol):
+                    verschil += 1
+            self.assertEqual(verschil, 0)
+            # En de adapter deed echt iets: minstens één gewicht wijkt af van het basismodel.
+            basis = {}
+            for f in os.listdir(f"{d}/basis"):
+                if f.endswith(".safetensors"):
+                    basis.update(load_file(f"{d}/basis/{f}"))
+            self.assertTrue(any(not torch.equal(basis[k], ons[k]) for k in ons))
+
+    def test_gelijk_aan_peft_float32(self):
+        import torch
+        self.vergelijk(torch.float32, 1e-5)
+
+    def test_gelijk_aan_peft_bfloat16(self):
+        import torch
+        self.vergelijk(torch.bfloat16, 2e-2)
+
+    def test_schaal_met_en_zonder_rslora(self):
+        self.assertEqual(kaggle_train.lora_schaal({"r": 16, "lora_alpha": 32}), 2.0)
+        self.assertEqual(kaggle_train.lora_schaal({"r": 16, "lora_alpha": 32, "use_rslora": True}), 8.0)
 
 
 if __name__ == "__main__":

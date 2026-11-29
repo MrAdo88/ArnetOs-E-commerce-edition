@@ -20,7 +20,11 @@ REVISIE = os.environ.get("MULE_REVISIE", "main")
 RONDES = int(os.environ.get("MULE_RONDES", "2"))
 MAX_TOKENS = int(os.environ.get("MULE_MAX_TOKENS", "6144"))
 STARTGETAL = 20261127
-UIT = "/kaggle/working"
+# Uitvoer en werkmap: Kaggle als standaard; het Colab-notebook zet ze op /content/...
+UIT = os.environ.get("MULE_UIT", "/kaggle/working")
+WERK = os.environ.get("MULE_WERK", "/tmp")
+# Vaste versies, zodat Kaggle en Colab hetzelfde draaien.
+PAKKETTEN = "'transformers==4.57.6' 'peft==0.17.1' 'bitsandbytes>=0.45' 'accelerate>=1.0' datasets safetensors"
 
 
 def sh(cmd):
@@ -65,8 +69,66 @@ def vind(naam):
     return controleer(pad, naam)
 
 
+def lora_schaal(cfg):
+    """De factor waarmee PEFT B@A optelt: alpha/r, of alpha/sqrt(r) met rsLoRA."""
+    r, alpha = cfg["r"], cfg["lora_alpha"]
+    return alpha / (r ** 0.5) if cfg.get("use_rslora") else alpha / r
+
+
+def samenvoegen(basis_map, adapter_map, uit_map):
+    """Telt de LoRA-adapter op bij het basismodel, tensor voor tensor.
+
+    Zo past het ook op een machine met minder werkgeheugen dan het hele model (Colab: 12,7 GB, model 15 GB):
+    er staat nooit meer dan een deelbestand (shard) tegelijk in het geheugen. Rekent in float32 en schrijft
+    terug in het oorspronkelijke formaat. Stopt als er een adapterdeel overblijft dat nergens bij hoort.
+    """
+    import shutil
+    import torch
+    from safetensors import safe_open
+    from safetensors.torch import load_file, save_file
+
+    with open(f"{adapter_map}/adapter_config.json") as f:
+        cfg = json.load(f)
+    if cfg.get("fan_in_fan_out") or cfg.get("modules_to_save"):
+        raise SystemExit("adapter heeft fan_in_fan_out of modules_to_save; deze samenvoeging kent dat niet")
+    schaal = lora_schaal(cfg)
+    lora = load_file(f"{adapter_map}/adapter_model.safetensors")
+    paren = {}
+    for sleutel in lora:
+        if ".lora_A." in sleutel:
+            naam = sleutel.split("base_model.model.", 1)[1].replace(".lora_A.weight", ".weight")
+            paren[naam] = (sleutel, sleutel.replace(".lora_A.", ".lora_B."))
+    over = set(lora) - {k for p in paren.values() for k in p}
+    if over:
+        raise SystemExit(f"onbekende adapterdelen: {sorted(over)[:3]}")
+
+    os.makedirs(uit_map, exist_ok=True)
+    gebruikt = set()
+    for bestand in sorted(os.listdir(basis_map)):
+        bron = f"{basis_map}/{bestand}"
+        if not bestand.endswith(".safetensors"):
+            if os.path.isfile(bron):
+                shutil.copy(bron, f"{uit_map}/{bestand}")
+            continue
+        uit = {}
+        with safe_open(bron, framework="pt") as f:
+            for naam in f.keys():
+                t = f.get_tensor(naam)
+                if naam in paren:
+                    a, b = lora[paren[naam][0]].float(), lora[paren[naam][1]].float()
+                    t = (t.float() + schaal * (b @ a)).to(t.dtype)
+                    gebruikt.add(naam)
+                uit[naam] = t
+        save_file(uit, f"{uit_map}/{bestand}", metadata={"format": "pt"})
+        del uit
+    ontbreekt = set(paren) - gebruikt
+    if ontbreekt:
+        raise SystemExit(f"adapterdelen zonder basisgewicht: {sorted(ontbreekt)[:3]}")
+    return len(gebruikt)
+
+
 def main():
-    sh("pip install -q 'peft==0.13.2' 'bitsandbytes>=0.43' 'accelerate>=0.34'")
+    sh(f"pip install -q {PAKKETTEN}")
     import torch
     from datasets import Dataset
     from peft import LoraConfig, prepare_model_for_kbit_training, get_peft_model
@@ -142,18 +204,15 @@ def main():
     del model, trainer
     torch.cuda.empty_cache()
 
-    # Samenvoegen op de processor (Kaggle heeft genoeg werkgeheugen) en omzetten naar GGUF q4_K_M.
-    from peft import PeftModel
-    basis = AutoModelForCausalLM.from_pretrained(BASIS, revision=revisie, torch_dtype=torch.float16, device_map={"": "cpu"}, low_cpu_mem_usage=True)
-    samengevoegd = PeftModel.from_pretrained(basis, f"{UIT}/adapter").merge_and_unload()
-    samengevoegd.save_pretrained("/tmp/mule", safe_serialization=True)
-    tok.save_pretrained("/tmp/mule")
-    del basis, samengevoegd
-    sh("git clone --depth 1 https://github.com/ggml-org/llama.cpp /tmp/llama.cpp")
-    sh("pip install -q -r /tmp/llama.cpp/requirements/requirements-convert_hf_to_gguf.txt || true")
-    sh("python /tmp/llama.cpp/convert_hf_to_gguf.py /tmp/mule --outtype f16 --outfile /tmp/mule-f16.gguf")
-    sh("cmake -S /tmp/llama.cpp -B /tmp/build -DGGML_CUDA=OFF -DLLAMA_CURL=OFF >/dev/null && cmake --build /tmp/build --target llama-quantize -j 4 >/dev/null")
-    sh(f"/tmp/build/bin/llama-quantize /tmp/mule-f16.gguf {UIT}/mule-v0.1-q4_k_m.gguf Q4_K_M")
+    # Samenvoegen tensor voor tensor (past ook in het kleinere werkgeheugen van Colab) en omzetten naar GGUF q4_K_M.
+    from huggingface_hub import snapshot_download
+    basis_map = snapshot_download(BASIS, revision=revisie, allow_patterns=["*.json", "*.safetensors", "*.txt", "*.model"])
+    print("samengevoegde lagen:", samenvoegen(basis_map, f"{UIT}/adapter", f"{WERK}/mule"), flush=True)
+    sh(f"git clone --depth 1 https://github.com/ggml-org/llama.cpp {WERK}/llama.cpp")
+    sh(f"pip install -q -r {WERK}/llama.cpp/requirements/requirements-convert_hf_to_gguf.txt || true")
+    sh(f"python {WERK}/llama.cpp/convert_hf_to_gguf.py {WERK}/mule --outtype f16 --outfile {WERK}/mule-f16.gguf")
+    sh(f"cmake -S {WERK}/llama.cpp -B {WERK}/build -DGGML_CUDA=OFF -DLLAMA_CURL=OFF >/dev/null && cmake --build {WERK}/build --target llama-quantize -j 4 >/dev/null")
+    sh(f"{WERK}/build/bin/llama-quantize {WERK}/mule-f16.gguf {UIT}/mule-v0.1-q4_k_m.gguf Q4_K_M")
     verslag = {
         "model": "The Mule v0.1 (adapter)", "basis": BASIS, "basis_revisie": revisie, "basis_licentie": "Apache-2.0",
         "methode": "QLoRA (4-bit nf4) op alle lineaire lagen, alleen antwoorden in het verlies", "rang": 16, "rondes": RONDES,
