@@ -2845,6 +2845,9 @@ dat deel van het gesprek niet meer ziet en vraag het na; zeg niet dat het niet g
             geweigerd_voorstel = true;
         }
     }
+    // Ligt er een codevoorstel, dan eerst de keuze van de gebruiker (Toepassen / Niet doen): geen nieuwe zoek- of
+    // leesstap ernaast, anders volgt een vervolgbeurt die hetzelfde voorstel nog eens doet (gezien bij Claude, B384).
+    let action = if code_edit.is_some() { None } else { action };
     let handelt = action.is_some() || code_edit.is_some();
     // ARIA voert in dit antwoord zelf niets uit: elke bewering of belofte over versturen, betalen,
     // inplannen of verhogen gaat eruit; de echte stand komt hieronder van ARNET zelf (B88).
@@ -4331,6 +4334,18 @@ mod tests {
         // Bij codewerk geen melding over versturen of betalen.
         assert_ne!(Lang::Nl.code_claim_note(), Lang::Nl.claim_note());
         assert!(Lang::Nl.code_claim_note().contains("Toepassen"));
+    }
+
+    #[test]
+    fn b384_bij_een_codevoorstel_geen_extra_handeling() {
+        let (_d, p, conn) = setup();
+        let (s, _) = ai(vec![json!({"antwoord": "Hier is mijn voorstel.", "handeling": [
+            {"soort": "arnet_code_wijzigen", "bestand": "apps/command-center/src/i18n/en.ts", "oud": "\"group.hulpjes\": \"Helpers\",", "nieuw": "\"group.hulpjes\": \"Agents\",", "reden": "Menunaam"},
+            {"soort": "arnet_code_zoeken", "tekst": "group.hulpjes"}
+        ]}).to_string()]);
+        let v = ask(&conn, &p, &s, &Endpoints::default(), None, "Verander in het menu de naam Helpers naar Agents").unwrap();
+        assert!(v.code_wijziging.is_some(), "het voorstel blijft");
+        assert!(v.action.is_none(), "geen zoekstap naast een voorstel: eerst Toepassen of Niet doen");
     }
 
     #[test]
