@@ -259,6 +259,11 @@ pub struct Settings {
     /// Spraakherkenning op de videokaart (B183): Metal op een Mac met Apple-chip, Vulkan op Windows en
     /// Linux. Standaard uit (nog niet op een echte videokaart getest); werkt hij niet, dan de processor.
     pub voice_stt_gpu: bool,
+    /// Online spraakherkenning via OpenAI (B388, spraakplan fase 7). Standaard uit; alleen aan te zetten met
+    /// een OpenAI-sleutel in de keyring. Mislukt het, dan de lokale herkenning (`spraak_online`).
+    pub voice_stt_online: bool,
+    /// Transcriptiemodel van OpenAI (`spraak_online::MODELS`); leeg = `gpt-4o-mini-transcribe`.
+    pub voice_stt_online_model: String,
     /// Stem voor ARIA (B177): "lokaal" (Piper of Mac-stem, gratis) of "elevenlabs" (betaald, optioneel).
     pub voice_tts_provider: String,
     /// ElevenLabs: de gebruiker heeft bevestigd dat dit geld kost. Zonder dit vinkje nooit een aanvraag.
@@ -358,6 +363,8 @@ impl Default for Settings {
             voice_stt_mode: "snel".into(),
             voice_stt_model: String::new(),
             voice_stt_gpu: false,
+            voice_stt_online: false,
+            voice_stt_online_model: String::new(),
             voice_tts_provider: "lokaal".into(),
             elevenlabs_ok: false,
             elevenlabs_voice_id: String::new(),
@@ -479,6 +486,9 @@ impl Settings {
         }
         if !self.voice_stt_model.is_empty() && !crate::spraak::valid_stt_model(&self.voice_stt_model) {
             return Err("Onbekend taalmodel voor spraak".into());
+        }
+        if !self.voice_stt_online_model.is_empty() && !crate::spraak_online::valid_model(&self.voice_stt_online_model) {
+            return Err("Onbekend OpenAI-model voor spraakherkenning".into());
         }
         if !["lokaal", "elevenlabs"].contains(&self.voice_tts_provider.as_str()) {
             return Err("Stem: kies lokaal of ElevenLabs".into());
@@ -699,6 +709,8 @@ impl Settings {
         cmp("ElevenLabs bevestigd (kost geld)", onoff(self.elevenlabs_ok), onoff(new.elevenlabs_ok));
         cmp("ElevenLabs-stem", self.elevenlabs_voice_id.clone(), new.elevenlabs_voice_id.clone());
         cmp("ElevenLabs-maandgrens (tekens)", self.elevenlabs_max_chars.to_string(), new.elevenlabs_max_chars.to_string());
+        cmp("Online spraakherkenning (OpenAI)", onoff(self.voice_stt_online), onoff(new.voice_stt_online));
+        cmp("OpenAI-model voor spraak", if self.voice_stt_online_model.is_empty() { crate::spraak_online::DEFAULT_MODEL.into() } else { self.voice_stt_online_model.clone() }, if new.voice_stt_online_model.is_empty() { crate::spraak_online::DEFAULT_MODEL.into() } else { new.voice_stt_online_model.clone() });
         cmp("Spraakherkenning op de videokaart", onoff(self.voice_stt_gpu), onoff(new.voice_stt_gpu));
         cmp("Taalmodel voor spraak", if self.voice_stt_model.is_empty() { "automatisch".into() } else { self.voice_stt_model.clone() }, if new.voice_stt_model.is_empty() { "automatisch".into() } else { new.voice_stt_model.clone() });
         cmp("AI-koppeling (MCP)", onoff(self.mcp_enabled), onoff(new.mcp_enabled));
@@ -927,6 +939,15 @@ pub fn patch_settings(paths: &Paths, patch: &serde_json::Map<String, serde_json:
     save_settings_locked(paths, &next)
 }
 
+/// B388: online spraakherkenning stuurt je stem naar OpenAI en kost geld; aanzetten kan alleen als de
+/// OpenAI-sleutel er is. De keyring wordt alleen gelezen bij aanzetten, niet bij elke andere wijziging.
+fn online_needs_key(old: &Settings, new: &Settings, has_key: &dyn Fn() -> Result<bool, String>) -> Result<(), String> {
+    if new.voice_stt_online && !old.voice_stt_online && !has_key()? {
+        return Err("Zet eerst je OpenAI-sleutel in de keyring (Instellingen → AI) voordat je online herkenning aanzet".into());
+    }
+    Ok(())
+}
+
 fn save_settings_locked(paths: &Paths, new: &Settings) -> Result<Vec<String>, String> {
     new.validate()?;
     let conn = crate::db::open(paths)?;
@@ -945,6 +966,7 @@ fn save_settings_locked(paths: &Paths, new: &Settings) -> Result<Vec<String>, St
     } else {
         new
     };
+    online_needs_key(&old, new, &|| Ok(crate::secrets::get(crate::spraak_online::SECRET)?.is_some_and(|k| !k.trim().is_empty())))?;
     let changes = old.diff(new);
     // Importeer ook ongewijzigde oude JSON, zodat volgende restores één bron hebben.
     if !changes.is_empty() || old.revision.is_empty() {
@@ -1351,6 +1373,23 @@ mod tests {
         // Een model kiezen bij dezelfde aanbieder blijft gewoon werken.
         patch(&[("ai_model", "qwen2.5:3b")]);
         assert_eq!(load_settings(&paths).unwrap().ai_model, "qwen2.5:3b");
+    }
+
+    #[test]
+    fn online_spraakherkenning_alleen_aan_met_openai_sleutel() {
+        let uit = Settings::default();
+        let aan = Settings { voice_stt_online: true, ..Settings::default() };
+        assert!(online_needs_key(&uit, &aan, &|| Ok(false)).unwrap_err().contains("OpenAI-sleutel"));
+        assert!(online_needs_key(&uit, &aan, &|| Err("keyring dicht".into())).is_err(), "bij twijfel niet aan");
+        assert!(online_needs_key(&uit, &aan, &|| Ok(true)).is_ok());
+        // Al aan, of uitzetten: de keyring wordt niet gelezen.
+        let nooit = || -> Result<bool, String> { panic!("keyring gelezen") };
+        assert!(online_needs_key(&aan, &aan, &nooit).is_ok());
+        assert!(online_needs_key(&aan, &uit, &nooit).is_ok());
+        assert!(online_needs_key(&uit, &Settings { company_name: "X".into(), ..uit.clone() }, &nooit).is_ok());
+        assert!(Settings { voice_stt_online_model: "gpt-4o".into(), ..Settings::default() }.validate().unwrap_err().contains("OpenAI-model"));
+        assert!(Settings { voice_stt_online_model: "whisper-1".into(), ..Settings::default() }.validate().is_ok());
+        assert!(uit.diff(&aan).iter().any(|c| c.contains("Online spraakherkenning (OpenAI)")));
     }
 
     #[test]

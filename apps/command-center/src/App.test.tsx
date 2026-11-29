@@ -2393,6 +2393,14 @@ describe("Command Center", () => {
       "Whisper small (lokaal, laatst gebruikt) · Parakeet TDT v3 mislukte (kapot); Whisper gebruikt",
     );
     expect(sttMotorName({ model: "turbo", engine: "whisper-cli" })).toBe("Whisper turbo");
+    // B388: online aan = eerst OpenAI, anders lokaal; na een vraag eerlijk online of lokaal (met de reden).
+    expect(expectedStt(status(["parakeet"]), { ...snel, voice_stt_online: true }, "nl")).toBe("OpenAI (online), anders Parakeet TDT v3 (lokaal)");
+    expect(sttStatusText(status(["parakeet"]), { ...snel, voice_stt_online: true }, "nl", { model: "gpt-4o-mini-transcribe", engine: "openai", fallback: "" })).toBe(
+      "OpenAI gpt-4o-mini-transcribe (online, laatst gebruikt)",
+    );
+    expect(
+      sttStatusText(status(["parakeet"]), { ...snel, voice_stt_online: true }, "nl", { model: "parakeet", engine: "sherpa-parakeet", fallback: "online herkenning (OpenAI) mislukte (geen tegoed); Parakeet TDT v3 gebruikt" }),
+    ).toBe("Parakeet TDT v3 (lokaal, laatst gebruikt) · online herkenning (OpenAI) mislukte (geen tegoed); Parakeet TDT v3 gebruikt");
     // "auto" volgt de kern (B239): eigen keuze, anders de gesprekstaal; Arabisch → Whisper.
     expect(sttLang({ voice_lang: "auto", chat_language: "ar", ui_language: "nl" })).toBe("ar");
     expect(sttLang({ voice_lang: "auto", chat_language: "", ui_language: "en" })).toBe("en");
@@ -2663,6 +2671,46 @@ describe("Command Center", () => {
     expect(barge.checked).toBe(false);
     fireEvent.click(barge);
     await waitFor(async () => expect((await backend.weergaveGet()).voice_barge_in).toBe(true));
+  });
+
+  it("Voice Studio: online herkenning (OpenAI) staat uit, kan alleen aan met sleutel en valt eerlijk terug (B388)", async () => {
+    const backend = createMockBackend();
+    render(<App backend={backend} />);
+    await screen.findByText("Systeemstatus");
+    nav("Voice Studio");
+    const speed = within(await screen.findByRole("group", { name: "Snelheid van gesprekken" }));
+    const box = within(speed.getByRole("group", { name: "Online herkenning (OpenAI)" }));
+    // Eerlijk vooraf: waar je stem heen gaat, dat het geld kost en internet nodig heeft.
+    expect(box.getByText(/OpenAI in de Verenigde Staten/).textContent).toMatch(/geld per minuut.*prijzen van OpenAI.*alleen met internet/);
+    const toggle = box.getByRole("checkbox", { name: /Online herkenning \(OpenAI\) aan/ }) as HTMLInputElement;
+    expect(toggle.checked).toBe(false);
+    expect((await backend.getSettings()).voice_stt_online).toBe(false);
+    // Zonder sleutel: niet aan te zetten, ook niet buiten het scherm om (zelfde regel als de kern).
+    expect(toggle.disabled).toBe(true);
+    expect(box.getByText(/Nog nodig om dit aan te zetten: een OpenAI-sleutel/)).toBeTruthy();
+    const fresh = await backend.getSettings();
+    await expect(backend.patchSettings({ revision: fresh.revision ?? "", voice_stt_online: true })).rejects.toMatch(/OpenAI-sleutel/);
+    // Sleutel in de keyring (hier in het scherm zelf): dan wel.
+    const keyField = (await box.findByLabelText(/OpenAI API-sleutel/)) as HTMLInputElement;
+    expect(keyField.type).toBe("password");
+    fireEvent.change(keyField, { target: { value: "sk-test-nep" } });
+    fireEvent.click(within(keyField.closest(".secret-field") as HTMLElement).getByRole("button", { name: "Opslaan" }));
+    await waitFor(() => expect(toggle.disabled).toBe(false));
+    fireEvent.click(toggle);
+    await waitFor(async () => expect((await backend.getSettings()).voice_stt_online).toBe(true));
+    // De demo stuurt nooit iets naar OpenAI: eerlijk "mislukt", lokaal verstaan, en een regel in het logboek.
+    await backend.voiceInstallStt("base");
+    const wav = "RIFF" + "\0".repeat(44 + 9000);
+    const t = await backend.voiceTranscribeTimed(btoa(wav), "nl");
+    expect(t.engine).not.toBe("openai");
+    expect(t.online).toMatch(/^mislukt: demo/);
+    expect(t.fallback).toMatch(/online herkenning \(OpenAI\) mislukte.*Whisper gebruikt/);
+    const log = await backend.readLog(20);
+    expect(log.some((e) => e.action === "Spraakherkenning online (OpenAI)" && e.detail.startsWith("mislukt") && !e.detail.includes("verkoop"))).toBe(true);
+    // Met online aan is het geen "lokaal"-profiel meer; een lokaal profiel kiezen zet online weer uit.
+    await waitFor(() => expect(speed.getByRole("button", { name: "Gebalanceerd" }).getAttribute("aria-pressed")).toBe("false"));
+    fireEvent.click(speed.getByRole("button", { name: "Gebalanceerd" }));
+    await waitFor(async () => expect((await backend.getSettings()).voice_stt_online).toBe(false));
   });
 
   it("Voice Studio: modellen, stem per agent en voice-over opslaan (B83)", async () => {

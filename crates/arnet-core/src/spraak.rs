@@ -1132,11 +1132,23 @@ pub struct Transcript {
     /// geïnstalleerd: de eigen controle) of "mislukt: …" (programma werkte niet; de eigen controle).
     #[serde(default)]
     pub vad: String,
+    /// Online herkenning (B388): "" (uit), "openai" (de opname ging naar OpenAI en die tekst is gebruikt) of
+    /// "mislukt: …" (online geprobeerd of geweigerd; de lokale motor nam het over). Altijd zichtbaar in de
+    /// stemdiagnose, nooit stil.
+    #[serde(default)]
+    pub online: String,
 }
 
 /// Spraak naar tekst voor een gesprek: plan uit de instellingen, eerst de blijvende server (als die
 /// meegeleverd is), anders whisper-cli.
 pub fn transcribe_auto(paths: &Paths, settings: &Settings, wav: &[u8], lang: &str) -> Result<Transcript, String> {
+    let openai = crate::ai::Endpoints::default().openai;
+    transcribe_auto_at(paths, settings, &openai, &|| crate::secrets::get(crate::spraak_online::SECRET), wav, lang)
+}
+
+/// Zoals `transcribe_auto`, met het OpenAI-adres en de sleutelbron als argument (tests: een nagebootste
+/// server en een nepsleutel). De sleutel wordt alleen gelezen als online herkenning aan staat.
+pub fn transcribe_auto_at(paths: &Paths, settings: &Settings, openai: &str, key: &dyn Fn() -> Result<Option<String>, String>, wav: &[u8], lang: &str) -> Result<Transcript, String> {
     // B239: "auto" wordt de taal van ARNET (anders Nederlands); Whisper liet per stukje de taal wisselen.
     let resolved;
     let lang = if lang == "auto" || lang.is_empty() {
@@ -1160,18 +1172,50 @@ pub fn transcribe_auto(paths: &Paths, settings: &Settings, wav: &[u8], lang: &st
     // B371: eigen woorden (bedrijfsnaam, woordenlijst, producten, relaties) voor hint, hotwords en nacorrectie.
     let collected = crate::spraakwoorden::collect(paths, &settings.company_name);
     let words = collected.words.clone();
+    let mut fallback = Vec::new();
+    // B388: online herkenning (OpenAI) als de gebruiker die aanzette. Pas na de spraakdetectie: bij stilte gaat
+    // er niets naar internet (en kost het niets). Mislukt het, dan de lokale motoren hieronder, eerlijk gemeld.
+    let mut online = String::new();
+    if settings.voice_stt_online {
+        let start = std::time::Instant::now();
+        let model = crate::spraak_online::model(settings);
+        let secs = wav_seconds(&prepared);
+        let attempt = key().and_then(|k| {
+            crate::spraak_online::allowed(settings, k.as_deref())?;
+            let hint = if words.is_empty() { String::new() } else { crate::spraakwoorden::whisper_hint(&words) };
+            crate::spraak_online::transcribe(openai, k.as_deref().unwrap_or_default(), model, &prepared, lang, &hint, crate::spraak_online::TIMEOUT)
+        });
+        match attempt {
+            Ok(raw) => {
+                crate::spraak_online::record(paths, model, secs, Ok(()));
+                // Ook online: niets gehoord of verzonnen tekst = eerlijk "niets verstaan" (geen lokale tweede poging).
+                let (text, corrected_from) = own_words(finish_transcript(&raw, &prepared)?, &words, CORRECT_WHISPER);
+                return Ok(Transcript { text, model: model.into(), engine: "openai".into(), ms: start.elapsed().as_millis() as u64, fallback: String::new(), vad, corrected_from, online: "openai".into() });
+            }
+            Err(e) => {
+                crate::spraak_online::record(paths, model, secs, Err(&e));
+                eprintln!("Online spraakherkenning: {e}; lokale herkenning gebruikt");
+                online = format!("mislukt: {e}");
+                fallback.push(format!("online herkenning (OpenAI) mislukte ({e})"));
+            }
+        }
+    }
     let parakeet_chosen = settings.voice_stt_model == crate::spraak_sherpa::PARAKEET_ID;
     let parakeet_ready = crate::spraak_sherpa::parakeet_installed(paths);
     // Parakeet TDT v3: als de gebruiker hem kiest, of automatisch wanneer hij geïnstalleerd is en de taal niet Arabisch is.
-    let mut fallback = Vec::new();
     if parakeet_chosen || (settings.voice_stt_model.is_empty() && parakeet_ready && lang != "ar") {
         let start = std::time::Instant::now();
         match crate::spraak_sherpa::transcribe_parakeet_info(paths, &prepared, lang, &words) {
             Ok(out) => {
-                let (text, corrected_from) = own_words(finish_transcript(&out.text, &prepared)?, &words, CORRECT_PARAKEET);
-                return Ok(Transcript { text, model: crate::spraak_sherpa::PARAKEET_ID.into(), engine: out.engine.into(), ms: start.elapsed().as_millis() as u64, fallback: out.note, vad, corrected_from });
+                let (text, corrected_from) = own_words(finish_transcript(&out.text, &prepared).map_err(|e| with_earlier(e, &fallback))?, &words, CORRECT_PARAKEET);
+                let note = match (fallback.is_empty(), out.note.is_empty()) {
+                    (true, _) => out.note,
+                    (false, true) => format!("{}; Parakeet TDT v3 gebruikt", fallback.join("; ")),
+                    (false, false) => format!("{}; Parakeet TDT v3 gebruikt; {}", fallback.join("; "), out.note),
+                };
+                return Ok(Transcript { text, model: crate::spraak_sherpa::PARAKEET_ID.into(), engine: out.engine.into(), ms: start.elapsed().as_millis() as u64, fallback: note, vad, corrected_from, online });
             }
-            Err(e) if parakeet_chosen => return Err(e),
+            Err(e) if parakeet_chosen => return Err(with_earlier(e, &fallback)),
             // B362: niet alleen in het terminalvenster, maar ook terug naar de app (stemdiagnose).
             Err(e) => {
                 eprintln!("Parakeet TDT v3: {e}; terug naar whisper");
@@ -1189,7 +1233,7 @@ pub fn transcribe_auto(paths: &Paths, settings: &Settings, wav: &[u8], lang: &st
             Ok((raw, on_gpu)) => {
                 let (text, corrected_from) = own_words(finish_transcript(&raw, &prepared).map_err(|e| with_earlier(e, &fallback))?, &words, CORRECT_WHISPER);
                 let engine = if on_gpu { "whisper-server-gpu" } else { "whisper-server" };
-                return Ok(Transcript { text, model: plan.model_id.into(), engine: engine.into(), ms: start.elapsed().as_millis() as u64, fallback: fallback_note(&fallback), vad, corrected_from });
+                return Ok(Transcript { text, model: plan.model_id.into(), engine: engine.into(), ms: start.elapsed().as_millis() as u64, fallback: fallback_note(&fallback), vad, corrected_from, online });
             }
             // Server kapot of niet te starten: gewoon whisper-cli, en dat eerlijk melden in de diagnose.
             Err(e) => {
@@ -1202,7 +1246,7 @@ pub fn transcribe_auto(paths: &Paths, settings: &Settings, wav: &[u8], lang: &st
     let start = std::time::Instant::now();
     let raw = whisper_cli_raw(&cli, &plan, &prepared, lang).map_err(|e| with_earlier(e, &fallback))?;
     let (text, corrected_from) = own_words(finish_transcript(&raw, &prepared).map_err(|e| with_earlier(e, &fallback))?, &words, CORRECT_WHISPER);
-    Ok(Transcript { text, model: plan.model_id.into(), engine: "whisper-cli".into(), ms: start.elapsed().as_millis() as u64, fallback: fallback_note(&fallback), vad, corrected_from })
+    Ok(Transcript { text, model: plan.model_id.into(), engine: "whisper-cli".into(), ms: start.elapsed().as_millis() as u64, fallback: fallback_note(&fallback), vad, corrected_from, online })
 }
 
 /// Nacorrectie met eigen woorden na Parakeet en na Whisper (B371); gekozen op de meting in

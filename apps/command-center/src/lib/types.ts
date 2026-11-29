@@ -101,6 +101,10 @@ export interface Settings {
   voice_stt_model: string;
   /** Spraakherkenning op de videokaart (B183); standaard uit. */
   voice_stt_gpu?: boolean;
+  /** Online spraakherkenning via OpenAI (B388); standaard uit, alleen aan te zetten met een OpenAI-sleutel. */
+  voice_stt_online?: boolean;
+  /** Transcriptiemodel van OpenAI; leeg = gpt-4o-mini-transcribe. */
+  voice_stt_online_model?: string;
   /** Stem voor ARIA (B177): "lokaal" (gratis) of "elevenlabs" (betaald, optioneel). */
   voice_tts_provider: "lokaal" | "elevenlabs";
   /** Bevestigd dat ElevenLabs geld kost; zonder dit nooit een aanvraag. */
@@ -4162,6 +4166,8 @@ export interface Transcript {
   corrected_from?: string;
   /** Spraakdetectie (B366): "silero", "" (niet geïnstalleerd) of "mislukt: …". */
   vad?: string;
+  /** Online herkenning (B388): "" (uit), "openai" (gebruikt) of "mislukt: …" (lokaal nam het over). */
+  online?: string;
 }
 
 /** ElevenLabs (B177). */

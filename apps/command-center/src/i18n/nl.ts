@@ -558,6 +558,14 @@ export const nl = {
   "agent.eng_performance.role": "Snelheid, geheugen en schaalbaarheid",
   "agent.eng_release.name": "Release-manager",
   "agent.eng_release.role": "Versies, wijzigingslijsten en opleveren",
+  "voice.online.title": "Online herkenning (OpenAI)",
+  "voice.online.toggle": "Online herkenning (OpenAI) aan",
+  "voice.online.warning": "Standaard uit. Zet je dit aan, dan gaat je stem (de opname) naar OpenAI in de Verenigde Staten. Dat kost geld per minuut opname (zie de prijzen van OpenAI) en werkt alleen met internet. Je eigen woorden (woordenlijst, productnamen en, als dat aan staat, namen van relaties) gaan mee als hint. Lukt het niet (geen internet, sleutel geweigerd, geen tegoed, te traag), dan verstaat ARNET je gewoon lokaal; bij Stemprestaties zie je welke herkenning het werd en waarom.",
+  "voice.online.needKey": "Nog nodig om dit aan te zetten: een OpenAI-sleutel in de keyring (hieronder of bij Instellingen → AI).",
+  "voice.online.localOnly": "\"Alleen gratis AI op deze computer\" staat aan (Instellingen → AI): ARNET stuurt niets naar OpenAI en verstaat je lokaal.",
+  "voice.online.model": "OpenAI-model",
+  "voice.online.keyStored": "OpenAI-sleutel: staat in de keyring",
+  "voice.online.keyMissing": "OpenAI-sleutel: nog niet ingesteld",
 };
 
 export type Key = keyof typeof nl;

@@ -552,4 +552,12 @@ export const en: Record<Key, string> = {
   "agent.eng_performance.role": "Speed, memory and scalability",
   "agent.eng_release.name": "Release manager",
   "agent.eng_release.role": "Versions, change lists and delivery",
+  "voice.online.title": "Online recognition (OpenAI)",
+  "voice.online.toggle": "Online recognition (OpenAI) on",
+  "voice.online.warning": "Off by default. If you turn this on, your voice (the recording) is sent to OpenAI in the United States. It costs money per minute of recording (see OpenAI's prices) and only works with internet. Your own words (word list, product names and, if enabled, names of contacts) are sent along as a hint. If it fails (no internet, key refused, no credit, too slow), ARNET understands you locally; Voice performance shows which recognition was used and why.",
+  "voice.online.needKey": "Needed to turn this on: an OpenAI key in the keyring (below or under Settings → AI).",
+  "voice.online.localOnly": "\"Only free AI on this computer\" is on (Settings → AI): ARNET sends nothing to OpenAI and understands you locally.",
+  "voice.online.model": "OpenAI model",
+  "voice.online.keyStored": "OpenAI key: stored in the keyring",
+  "voice.online.keyMissing": "OpenAI key: not set yet",
 };
