@@ -822,6 +822,14 @@ impl Lang {
             Lang::Ar => "ملاحظة: لم يغيّر ARNET أي شيء في الشيفرة المصدرية بعد؛ يحدث ذلك فقط بعد نقرك على تطبيق.",
         }
     }
+    fn code_niet_getest(self, mislukt: bool) -> &'static str {
+        match (self, mislukt) {
+            (Lang::Nl, false) => "(Let op: na de laatste wijziging zijn de tests nog niet gedraaid. Of het echt werkt, is dus nog niet zeker; zeg \"test arnetos ui\" of laat ARIA de tests voorstellen.)",
+            (Lang::Nl, true) => "(Let op: de laatste tests na deze wijziging zijn MISLUKT. Het is dus nog niet af.)",
+            (_, false) => "(Note: the tests have not been run since the last change, so it is not yet certain that it works.)",
+            (_, true) => "(Note: the last tests after this change FAILED, so it is not done yet.)",
+        }
+    }
     fn vervolg_grens(self) -> String {
         match self {
             Lang::Nl => format!("(ARIA heeft de {MAX_VERVOLG} automatische stappen voor deze vraag gebruikt en leest nu niet verder. Zeg \"ga verder\" als ze door moet gaan.)"),
@@ -1983,14 +1991,19 @@ een lijst van hooguit 4 die na elkaar gebeuren. Mogelijk zijn: \
 {{\"soort\": \"hardware_tonen\"}}, {{\"soort\": \"arnet_code_status\"}}, \
 {{\"soort\": \"arnet_code_zoeken\", \"tekst\": \"<zoekwoorden>\"}}, \
 {{\"soort\": \"arnet_code_lezen\", \"bestand\": \"<pad uit een zoekuitkomst>\", \"van\": <regel>, \"tot\": <regel>}} (hooguit 300 regels), \
-{{\"soort\": \"arnet_code_wijzigen\", \"bestand\": \"<pad>\", \"oud\": \"<exacte bestaande tekst>\", \"nieuw\": \"<nieuwe tekst>\", \"reden\": \"<waarom>\"}} en \
+{{\"soort\": \"arnet_code_wijzigen\", \"bestand\": \"<pad>\", \"oud\": \"<exacte bestaande tekst>\", \"nieuw\": \"<nieuwe tekst>\", \"reden\": \"<waarom>\"}}, \
+{{\"soort\": \"arnet_code_testen\", \"onderdeel\": \"ui\" | \"core\" | \"tauri\"}} (de vaste tests; de gebruiker bevestigt eerst) en \
 {{\"soort\": \"winkel_ophalen\", \"winkel\": \"shopify\" | \"woocommerce\" | \"bol\" | \"alle\"}}. \
 Broncode (B382): zoek met woorden die in de code staan (Engels, namen van bestanden, componenten en functies, bijv. \
 \"VoicePanel AriaAvatar\" of \"emergency_active guard\"), gerust 2 tot 4 zoekopdrachten na elkaar in één lijst. Na een \
 zoek- of leeshandeling krijg je automatisch de uitkomst terug en mag je verder (hooguit 3 stappen): lees dan het juiste stuk \
 met arnet_code_lezen en antwoord pas als je de code echt zag. arnet_code_wijzigen is alleen een VOORSTEL: ARNET toont de \
 diff en de gebruiker klikt zelf op Toepassen; zeg nooit dat het al veranderd is, en zeg dat de app pas verandert na opnieuw \
-bouwen. Gebruik bij \"oud\" letterlijk tekst die je in een leesuitkomst zag, zonder de regelnummers (\"12: \") ervoor. Vraagt de gebruiker iets in ARNET zelf te \
+bouwen. Na Toepassen (of na de testuitslag) krijg je de uitkomst terug en mag je verder. Zeg pas dat een wijziging af is als \
+de tests daarna geslaagd zijn: vraag na je laatste wijziging arnet_code_testen (\"ui\" voor apps/command-center, \"core\" voor \
+crates/arnet-core, \"tauri\" voor src-tauri); mislukken ze, lees de fout en stel een oplossing voor. Maak tests nooit zwakker \
+om ze te laten slagen; past een test niet meer bij wat de gebruiker vroeg, stel dan voor die test bij te werken en zeg dat. \
+Gebruik bij \"oud\" letterlijk tekst die je in een leesuitkomst zag, zonder de regelnummers (\"12: \") ervoor. Vraagt de gebruiker iets in ARNET zelf te \
 veranderen (een naam in het menu, een knop, een scherm, een tekst), dan is dat een wijziging in de broncode: zoek het (bijv. \
 de tekst zelf of de naam van de component), lees het stuk en stel het voor met arnet_code_wijzigen; zet dat niet bij het team \
 en beloof niet dat het later gebeurt. Bij een brede vraag (\"zoek naar bugs\") begin je zelf: zoek op woorden als unwrap \
@@ -2067,7 +2080,7 @@ pub fn read_action(raw: &str) -> Option<String> {
 pub fn alleen_broncode(action: &str) -> Option<String> {
     let delen: Vec<&str> = action
         .split("; ")
-        .filter(|d| d.starts_with("zoek in arnetos code naar ") || d.starts_with("lees arnetos bestand ") || *d == "toon arnetos broncode")
+        .filter(|d| d.starts_with("zoek in arnetos code naar ") || d.starts_with("lees arnetos bestand ") || d.starts_with("test arnetos ") || *d == "toon arnetos broncode")
         .collect();
     (!delen.is_empty()).then(|| delen.join("; "))
 }
@@ -2130,7 +2143,10 @@ fn vervolg_vraag(conn: &Connection, id: i64) -> Result<(String, String, usize), 
         return Err("Er is geen vraag om op verder te gaan".into());
     };
     let na = &all[pos + 1..];
-    let antwoorden = na.iter().filter(|m| m.role == "assistent" && m.soort != OPDRACHT).count();
+    // B385: een klik van de gebruiker (Toepassen, tests Bevestigen) staat als opdracht van de gebruiker in het gesprek;
+    // daarna mag ARIA weer hooguit MAX_VERVOLG stappen verder. De vraag zelf blijft de laatste echte vraag.
+    let reset = all.iter().rposition(|m| m.role == "gebruiker").unwrap_or(pos);
+    let antwoorden = all[reset + 1..].iter().filter(|m| m.role == "assistent" && m.soort != OPDRACHT).count();
     if antwoorden > MAX_VERVOLG {
         return Err(format!("ARIA deed al {MAX_VERVOLG} automatische stappen voor deze vraag; stel een nieuwe vraag als je verder wilt."));
     }
@@ -2138,8 +2154,60 @@ fn vervolg_vraag(conn: &Connection, id: i64) -> Result<(String, String, usize), 
         return Err("Er is geen nieuwe uitkomst om op verder te gaan".into());
     }
     let start = na.iter().rposition(|m| !(m.soort == OPDRACHT && m.role == "assistent")).map(|i| i + 1).unwrap_or(0);
-    let uitkomst = na[start..].iter().map(|m| m.content.as_str()).collect::<Vec<_>>().join("\n\n");
+    let mut uitkomst = na[start..].iter().map(|m| m.content.as_str()).collect::<Vec<_>>().join("\n\n");
+    if let Some(klik) = start.checked_sub(1).map(|i| &na[i]).filter(|m| m.role == "gebruiker" && m.soort == OPDRACHT) {
+        uitkomst = format!("De gebruiker klikte: {}\n{uitkomst}", klik.content);
+    }
     Ok((all[pos].content.clone(), shorten(&uitkomst, ACTION_CHARS), antwoorden))
+}
+
+/// B385: stand van de broncode in dit gesprek: is er iets toegepast, en wat zeiden de tests daarna?
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub enum CodeStand {
+    Geen,
+    NietGetest,
+    Geslaagd,
+    Mislukt,
+}
+
+impl CodeStand {
+    fn feit(self) -> Option<&'static str> {
+        match self {
+            CodeStand::Geen => None,
+            CodeStand::NietGetest => Some("- Broncode in dit gesprek (B385): er is een wijziging toegepast; de tests zijn daarna nog NIET gedraaid."),
+            CodeStand::Geslaagd => Some("- Broncode in dit gesprek (B385): wijziging(en) toegepast; de tests daarna zijn GESLAAGD."),
+            CodeStand::Mislukt => Some("- Broncode in dit gesprek (B385): wijziging(en) toegepast; de tests daarna zijn MISLUKT."),
+        }
+    }
+}
+
+/// Uit de bewaarde uitkomsten van dit gesprek: na de laatste toegepaste wijziging, de laatste testuitslag.
+pub fn code_stand(conn: &Connection, id: i64) -> CodeStand {
+    let mut stand = CodeStand::Geen;
+    for m in messages(conn, id, true).unwrap_or_default().iter().filter(|m| m.role == "assistent" && m.soort == OPDRACHT) {
+        let c = &m.content;
+        if c.contains("bijgewerkt (gecontroleerd op schijf)") {
+            stand = CodeStand::NietGetest;
+        } else if stand != CodeStand::Geen && c.contains(": GESLAAGD (") && !c.contains(": MISLUKT (") {
+            stand = CodeStand::Geslaagd;
+        } else if stand != CodeStand::Geen && (c.contains(": MISLUKT (") || c.contains(": afgebroken na")) {
+            stand = CodeStand::Mislukt;
+        }
+    }
+    stand
+}
+
+/// B385: zegt het antwoord dat een (code)wijziging af of klaar is? Ontkenningen ("nog niet af") tellen niet.
+pub fn meldt_af(text: &str) -> bool {
+    const PAREN: [(&str, &str); 10] = [
+        ("is", "af"), ("helemaal", "af"), ("nu", "af"), ("is", "klaar"), ("nu", "klaar"), ("is", "afgerond"), ("werkt", "nu"),
+        ("is", "done"), ("is", "finished"), ("now", "works"),
+    ];
+    text.lines().flat_map(zinnen).any(|z| {
+        let w = words(z);
+        let ontkend = w.iter().any(|x| ["niet", "nog", "geen", "not", "yet"].contains(&x.as_str()));
+        !ontkend && w.windows(2).any(|p| PAREN.iter().any(|(a, b)| p[0] == *a && p[1] == *b))
+    })
 }
 
 /// Hooguit zoveel handelingen per antwoord (zoals een getypte ARIA-opdracht).
@@ -2198,6 +2266,12 @@ fn one_action(h: &serde_json::Value) -> Option<String> {
         "arnet_code_zoeken" => {
             let schoon: String = h["tekst"].as_str()?.chars().map(|c| if matches!(c, ';' | ',' | '"' | '<' | '>') { ' ' } else { c }).collect();
             plain(&serde_json::Value::String(schoon), 120).filter(|q| q.chars().count() >= 2).map(|q| format!("zoek in arnetos code naar {q}"))
+        }
+        // B385: de vaste tests op de lokale broncode; de gebruiker bevestigt eerst, daarna ziet ARIA de uitslag.
+        "arnet_code_testen" => {
+            let o = h["onderdeel"].as_str().unwrap_or("ui").trim().to_ascii_lowercase();
+            let o = match o.as_str() { "ui" | "interface" | "frontend" => "ui", "core" | "kern" | "rust" => "core", "tauri" => "tauri", _ => return None };
+            Some(format!("test arnetos {o}"))
         }
         // B382: een stuk van een bestand lezen (hooguit MAX_FRAGMENT regels); ARIA krijgt daarna een vervolgbeurt.
         "arnet_code_lezen" => {
@@ -2719,6 +2793,10 @@ fn respond_inner(
         let brein = brein_feit(conn, settings, &crate::edition::current(), &model_agent, session_model.as_ref());
         feiten = if feiten.starts_with("(geen cijfers nodig") { brein } else { format!("{feiten}\n{brein}") };
     }
+    let code_stand = if speaker == ARIA { code_stand(conn, id) } else { CodeStand::Geen };
+    if let Some(regel) = code_stand.feit() {
+        feiten = format!("{feiten}\n{regel}");
+    }
     let bericht = match &vervolg_uitkomst {
         Some((uitkomst, over)) => format!(
             "--- Vervolgstap (automatisch; geen nieuw bericht van de gebruiker). ARNET voerde jouw handeling uit; dit is de echte \
@@ -3032,6 +3110,10 @@ dat deel van het gesprek niet meer ziet en vraag het na; zeg niet dat het niet g
     }
     if grens_bereikt {
         answer.push_str(&format!("\n\n{}", lang.vervolg_grens()));
+    }
+    // B385: "af" zeggen zonder geslaagde tests na de laatste wijziging: ARNET zegt eerlijk hoe het staat.
+    if matches!(code_stand, CodeStand::NietGetest | CodeStand::Mislukt) && meldt_af(&answer) {
+        answer.push_str(&format!("\n\n{}", lang.code_niet_getest(code_stand == CodeStand::Mislukt)));
     }
     if nothing_started {
         // B340: liep er al werk in dit gesprek, dan niet "er is niets gestart" zonder meer (ONDERNEMER-011).
@@ -4346,6 +4428,48 @@ mod tests {
         let v = ask(&conn, &p, &s, &Endpoints::default(), None, "Verander in het menu de naam Helpers naar Agents").unwrap();
         assert!(v.code_wijziging.is_some(), "het voorstel blijft");
         assert!(v.action.is_none(), "geen zoekstap naast een voorstel: eerst Toepassen of Niet doen");
+    }
+
+    #[test]
+    fn b385_aria_vraagt_zelf_tests_en_zegt_pas_af_na_geslaagde_tests() {
+        assert_eq!(read_action(&json!({"handeling": {"soort": "arnet_code_testen", "onderdeel": "ui"}}).to_string()).as_deref(), Some("test arnetos ui"));
+        assert_eq!(read_action(&json!({"handeling": {"soort": "arnet_code_testen", "onderdeel": "kern"}}).to_string()).as_deref(), Some("test arnetos core"));
+        assert!(read_action(&json!({"handeling": {"soort": "arnet_code_testen", "onderdeel": "alles; open nu.nl"}}).to_string()).is_none());
+        assert_eq!(alleen_broncode("open nu.nl; test arnetos ui").as_deref(), Some("test arnetos ui"), "testen mag in een vervolgstap");
+        assert!(meldt_af("De uitklapknop is af.") && meldt_af("Het werkt nu.") && meldt_af("The change is done."));
+        assert!(!meldt_af("Het is nog niet af.") && !meldt_af("Dit is afhankelijk van de instelling.") && !meldt_af("Is het klaar? Nee."), "geen ontkenning of 'afhankelijk'");
+
+        let (_d, p, conn) = setup();
+        let af = json!({"antwoord": "De uitklapknop is af."}).to_string();
+        let zoek = json!({"antwoord": "Ik zoek.", "handeling": {"soort": "arnet_code_zoeken", "tekst": "VoicePanel"}}).to_string();
+        let (s, seen) = ai(vec![zoek.clone(), zoek.clone(), zoek.clone(), zoek, af.clone(), af.clone(), af]);
+        let e = Endpoints::default();
+        let v = ask(&conn, &p, &s, &e, None, "Maak één uitklapknop van de spraakknoppen").unwrap();
+        let id = v.conversation.id;
+        for _ in 0..MAX_VERVOLG {
+            record_action(&conn, &p, ARIA, Some(id), None, "apps/command-center/src/components/VoicePanel.tsx:1: x").unwrap();
+            ask(&conn, &p, &s, &e, Some(id), VERVOLG).unwrap();
+        }
+        assert_eq!(code_stand(&conn, id), CodeStand::Geen);
+        // Na een klik op Toepassen mag ARIA weer verder (de grens van 3 begint opnieuw), en weet ze dat er niet getest is.
+        record_action(&conn, &p, ARIA, Some(id), Some("Toepassen: apps/command-center/src/components/VoicePanel.tsx"),
+            "ArnetOS-bestand \"apps/command-center/src/components/VoicePanel.tsx\" bijgewerkt (gecontroleerd op schijf).").unwrap();
+        assert_eq!(code_stand(&conn, id), CodeStand::NietGetest);
+        let w = ask(&conn, &p, &s, &e, Some(id), VERVOLG).unwrap();
+        let req = seen.lock().unwrap()[4].2.clone();
+        assert!(req.contains("De gebruiker klikte: Toepassen") && req.contains("de tests zijn daarna nog NIET gedraaid"), "{req}");
+        let a = &w.messages.last().unwrap().content;
+        assert!(a.contains("tests nog niet gedraaid"), "geen 'af' zonder tests: {a}");
+        // Tests mislukt: nog steeds niet af.
+        record_action(&conn, &p, ARIA, Some(id), Some("Tests laten draaien (ui)"), "npm test: MISLUKT (code 1)\n32 failed").unwrap();
+        assert_eq!(code_stand(&conn, id), CodeStand::Mislukt);
+        let w = ask(&conn, &p, &s, &e, Some(id), VERVOLG).unwrap();
+        assert!(w.messages.last().unwrap().content.contains("MISLUKT"));
+        // Tests geslaagd: "af" mag zonder opmerking.
+        record_action(&conn, &p, ARIA, Some(id), Some("Tests laten draaien (ui)"), "npm test: GESLAAGD (40 s)").unwrap();
+        assert_eq!(code_stand(&conn, id), CodeStand::Geslaagd);
+        let w = ask(&conn, &p, &s, &e, Some(id), VERVOLG).unwrap();
+        assert_eq!(w.messages.last().unwrap().content, "De uitklapknop is af.");
     }
 
     #[test]

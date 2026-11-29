@@ -113,8 +113,9 @@ describe("ARIA en de eigen broncode (B380)", () => {
     await backend.patchSettings({ revision: s.revision ?? "", aria_beheren: true });
     const real = backend.assistantAsk.bind(backend);
     const edit = vi.spyOn(backend, "ariaArnetSourceEdit");
-    vi.spyOn(backend, "assistantAsk").mockImplementation(async (...args) => {
+    const ask = vi.spyOn(backend, "assistantAsk").mockImplementation(async (...args) => {
       const v = await real(...args);
+      if (args[2] === "/vervolg") return v;
       return { ...v, code_wijziging: { bestand: "apps/command-center/src/i18n/nl.ts", oud: "Hulpjes", nieuw: "Agents", reden: "Naam in het menu" } } as AssistantView;
     });
     render(<App backend={backend} />);
@@ -129,7 +130,35 @@ describe("ARIA en de eigen broncode (B380)", () => {
     await waitFor(() => expect(edit.mock.calls.filter((c) => c[4] === true)).toHaveLength(1));
     expect(edit.mock.calls.find((c) => c[4] === true)!.slice(0, 4)).toEqual(["apps/command-center/src/i18n/nl.ts", "Hulpjes", "Agents", "Naam in het menu"]);
     expect(work.queryByRole("button", { name: "Toepassen" })).toBeNull();
+    // B385: na Toepassen gaat ARIA één stap verder met de uitkomst (bijv. de tests voorstellen).
+    await waitFor(() => expect(ask.mock.calls.filter((c) => c[2] === "/vervolg")).toHaveLength(1), { timeout: 5000 });
   });
+
+  it("B385: ARIA vraagt zelf de tests; pas na Bevestigen draaien ze, en daarna gaat ARIA verder met de uitslag", async () => {
+    const backend = createMockBackend();
+    const s = await backend.getSettings();
+    await backend.patchSettings({ revision: s.revision ?? "", aria_beheren: true });
+    const real = backend.assistantAsk.bind(backend);
+    const tests = vi.spyOn(backend, "ariaArnetSourceTest").mockResolvedValue("npm test: MISLUKT (code 1)\n32 failed");
+    const record = vi.spyOn(backend, "assistantRecordAction");
+    const ask = vi.spyOn(backend, "assistantAsk").mockImplementation(async (...args) => {
+      const v = await real(...args);
+      return { ...v, action: args[2] === "/vervolg" ? undefined : "test arnetos ui" } as AssistantView;
+    });
+    render(<App backend={backend} />);
+    await screen.findByText("Systeemstatus");
+    const work = within(await screen.findByRole("region", { name: "Werkplek met ARIA" }));
+    fireEvent.change(work.getByLabelText(/^Bericht aan/), { target: { value: "Test of de uitklapknop in de broncode werkt" } });
+    fireEvent.click(work.getByRole("button", { name: "Bericht versturen" }));
+    const ok = await work.findByRole("button", { name: "Bevestigen" }, { timeout: 5000 });
+    await new Promise((r) => setTimeout(r, 200));
+    expect(tests).not.toHaveBeenCalled();
+    expect(ask.mock.calls.filter((c) => c[2] === "/vervolg")).toHaveLength(0);
+    fireEvent.click(ok);
+    await waitFor(() => expect(tests).toHaveBeenCalledWith("ui"));
+    await waitFor(() => expect(record.mock.calls.some((c) => c[2] === "Tests laten draaien (ui)" && String(c[3]).includes("MISLUKT"))).toBe(true));
+    await waitFor(() => expect(ask.mock.calls.filter((c) => c[2] === "/vervolg")).toHaveLength(1), { timeout: 5000 });
+  }, 15000);
 
   it("geen vervolgstap op de oude vraag als er intussen een nieuwe vraag is", async () => {
     const backend = createMockBackend();

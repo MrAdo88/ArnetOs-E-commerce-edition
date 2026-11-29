@@ -8060,7 +8060,9 @@ export function createMockBackend(
         const pos = msgs.map((m) => m.role === "gebruiker" && !opdrachtIds.has(m.id)).lastIndexOf(true);
         if (pos < 0) throw "Er is geen vraag om op verder te gaan";
         const na = msgs.slice(pos + 1);
-        if (na.filter((m) => m.role === "assistent" && !opdrachtIds.has(m.id)).length > 3) throw "ARIA deed al 3 automatische stappen voor deze vraag; stel een nieuwe vraag als je verder wilt.";
+        // B385: na een klik van de gebruiker (Toepassen, tests Bevestigen) begint de grens van 3 opnieuw.
+        const reset = msgs.map((m) => m.role === "gebruiker").lastIndexOf(true);
+        if (msgs.slice(reset + 1).filter((m) => m.role === "assistent" && !opdrachtIds.has(m.id)).length > 3) throw "ARIA deed al 3 automatische stappen voor deze vraag; stel een nieuwe vraag als je verder wilt.";
         const last = na[na.length - 1];
         if (!last || last.role !== "assistent" || !opdrachtIds.has(last.id)) throw "Er is geen nieuwe uitkomst om op verder te gaan";
         add("assistent", "Dit is de demo: hier draait geen echte AI, dus ik kan de uitkomst hierboven niet echt bekijken.");

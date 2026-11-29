@@ -62,6 +62,11 @@ waarschuwing dat één test op "Helpers" let en de vraag of "Hulpjes" (Nederland
 "(begin)" genoemd: alleen het eerste deel; niet toegepast en niet gebouwd, dus niet bekend of het zo compileert.
 Toepassen is in geen van de metingen geklikt. Duidelijk beter dan GPT-4.1, dat bij de uitklapknop geen voorstel deed.
 
+**Proef: ARIA bouwt de uitklapknop in een testkopie (29-11, Claude Opus 5.5, Toepassen nagebootst in de kopie, niet in de
+repository):** 3 voorstellen toegepast, ARIA zei "af", maar 32 van de 685 tests faalden (knoppen standaard dicht). Na de
+testuitslag zette ARIA de knoppen standaard open (eerlijk gemeld): 685 groen, bouw en typecontrole groen, schermafbeelding
+open/dicht. Daarop B385: ARIA vraagt zelf de tests (na jouw Bevestigen) en zegt pas "af" na geslaagde tests.
+
 **Zelf testen** (na een release of eigen build): 1) Vraag ARIA "Kun je je eigen broncode lezen?" zonder map: ze zegt dat
 ze alleen kan lezen via GitHub. 2) "Zoek in je broncode waar de noodstop wordt gecontroleerd": ARIA zoekt en antwoordt
 daarna zelf met de plek (`emergency_active` in `store.rs`). 3) Zet bij ARIA-acties een broncodemap (git-kopie of
