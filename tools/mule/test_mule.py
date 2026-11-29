@@ -55,6 +55,30 @@ class Trainingsdata(unittest.TestCase):
             kaggle_train.controleer(f.name, "train.jsonl")
 
 
+class ColabNotebook(unittest.TestCase):
+    """Het Colab-notebook werkt volledig zonder Kaggle-account of -sleutel, via Google Drive."""
+
+    def lees(self):
+        pad = Path(__file__).resolve().parent / "colab_train.ipynb"
+        return json.loads(pad.read_text(encoding="utf-8"))
+
+    def test_geen_kaggle_sleutel_of_upload_maar_google_drive_met_hashcontrole(self):
+        nb = self.lees()
+        code_cellen = ["".join(c.get("source", [])) for c in nb["cells"] if c.get("cell_type") == "code"]
+        alle_tekst = "\n".join("".join(c.get("source", [])) for c in nb["cells"])
+        alle_code = "\n".join(code_cellen)
+        self.assertGreaterEqual(len(code_cellen), 4)
+        for verboden in ["KAGGLE_API_TOKEN", "KGAT_", "kaggle datasets", "pip install -q kaggle", "wikiruter"]:
+            self.assertNotIn(verboden, alle_tekst, f"Kaggle-verwijzing hoort niet meer in colab_train.ipynb: {verboden}")
+        self.assertIn("drive.mount", alle_code, "notebook moet Google Drive koppelen")
+        self.assertIn("disk_usage", alle_code, "notebook moet vooraf vrije ruimte op Google Drive controleren")
+        self.assertIn("4145ed291320a405830d4a0e3fd3e68395b219ee", alle_code, "vaste script-commit")
+        self.assertIn("4a3b01fb58da21c86b8570374a3b9738d40677e7e06c4bc0d408c1847957121c", alle_code, "vaste script-hash")
+        self.assertIn("gguf_q4_k_m_sha256", alle_code, "hashcontrole op Google Drive na kopieren")
+        for i, code in enumerate(code_cellen, 1):
+            compile(code, f"colab_train.ipynb cel {i}", "exec")
+
+
 
 try:
     import torch, peft, transformers  # noqa: F401
