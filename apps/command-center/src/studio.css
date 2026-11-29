@@ -505,7 +505,8 @@ html[data-studio] .rail-aria-slot .aria-3d-stage { width: 196px; height: 100%; }
 html[data-studio] .rail-voice { padding: 0 8px; }
 html[data-studio] .rail-voice .kitt-house { margin-top: 8px; height: 34px; border-radius: 6px; box-shadow: none; border-color: var(--st-line-strong, var(--border)); }
 html[data-studio] .rail-voice-state { font-size: 12.5px; }
-html[data-studio] .quick-actions { grid-template-columns: repeat(5, minmax(0, 1fr)); gap: 4px; margin: 6px 0 8px; }
+/* B387: zo breed dat "Afbeelding" en "Hey ARIA" helemaal passen (niet afgekapt); in de rechterbalk 3 naast elkaar. */
+html[data-studio] .quick-actions { grid-template-columns: repeat(auto-fill, minmax(78px, 1fr)); gap: 4px; margin: 6px 0 8px; }
 html[data-studio] .qa { height: 44px; gap: 2px; border-radius: 5px; font-size: 12px; font-weight: 550; background: var(--st-raised, var(--surface-2)); border: 1px solid var(--st-line, var(--border)); box-shadow: var(--st-hi, none); color: var(--text); }
 html[data-studio] .qa span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; max-width: 100%; padding: 0 2px; }
 html[data-studio] .qa svg { width: 16px; height: 16px; color: var(--muted); }
