@@ -246,9 +246,9 @@ def main():
             uit.append({"input_ids": ids, "attention_mask": [1] * len(ids), "labels": labels})
         return Dataset.from_list(uit)
 
-    train, val = lees("train.jsonl"), lees("validatie.jsonl")
-    ds_train, ds_val = maak(train), maak(val)
-    print(f"train {len(ds_train)} van {len(train)}, validatie {len(ds_val)} van {len(val)}, te lang (weggelaten): {te_lang}, "
+    train_rijen, val_rijen = lees("train.jsonl"), lees("validatie.jsonl")
+    ds_train, ds_val = maak(train_rijen), maak(val_rijen)
+    print(f"train {len(ds_train)} van {len(train_rijen)}, validatie {len(ds_val)} van {len(val_rijen)}, te lang (weggelaten): {te_lang}, "
           f"langste {max(len(x) for x in ds_train['input_ids'])} tokens", flush=True)
     print("GPU:", torch.cuda.get_device_name(0) if torch.cuda.is_available() else "geen", flush=True)
 
@@ -277,8 +277,12 @@ def main():
     # Alleen wat de omzetting nodig heeft; de volledige requirements zouden torch/numpy van de GPU-omgeving vervangen.
     sh(f"pip install -q {WERK}/llama.cpp/gguf-py sentencepiece protobuf")
     sh(f"python {WERK}/llama.cpp/convert_hf_to_gguf.py {WERK}/mule --outtype f16 --outfile {WERK}/mule-f16.gguf")
+    import shutil
+    shutil.rmtree(f"{WERK}/mule", ignore_errors=True)
     sh(f"cmake -S {WERK}/llama.cpp -B {WERK}/build -DGGML_CUDA=OFF -DLLAMA_CURL=OFF >/dev/null && cmake --build {WERK}/build --target llama-quantize -j 4 >/dev/null")
     sh(f"{WERK}/build/bin/llama-quantize {WERK}/mule-f16.gguf {UIT}/mule-v0.1-q4_k_m.gguf Q4_K_M")
+    if os.path.exists(f"{WERK}/mule-f16.gguf"):
+        os.remove(f"{WERK}/mule-f16.gguf")
     verslag = {
         "model": "The Mule v0.1 (adapter)", "basis": BASIS, "basis_revisie": revisie, "basis_licentie": "Apache-2.0",
         "methode": "QLoRA (4-bit nf4) op alle lineaire lagen, alleen antwoorden in het verlies", "rang": 16, "rondes": RONDES,
