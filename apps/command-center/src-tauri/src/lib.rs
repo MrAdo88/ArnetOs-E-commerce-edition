@@ -2832,6 +2832,7 @@ pub fn run() {
             spraak::voice_design_save,
             spraak::voice_speak_cancel,
             spraak::elevenlabs_usage,
+            spraak::voice_online_usage,
             spraak::voice_speak,
             spraak::voice_save,
             leren::learn_overview,

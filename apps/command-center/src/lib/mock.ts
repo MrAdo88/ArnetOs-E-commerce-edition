@@ -1132,6 +1132,9 @@ export function createMockBackend(
     voice_stt_mode: "snel",
     voice_stt_model: "",
     voice_stt_gpu: false,
+    voice_stt_online: false,
+    voice_stt_online_model: "",
+    voice_stt_online_max_min: 60,
     voice_tts_provider: "lokaal",
     elevenlabs_ok: false,
     elevenlabs_voice_id: "",
@@ -2329,6 +2332,13 @@ export function createMockBackend(
       if (next.mcp_http_port < 1024) throw "Kies voor de AI-koppeling een poort van 1024 of hoger";
       if (!["snel", "nauwkeurig"].includes(next.voice_stt_mode)) throw "Spraakherkenning: kies snel of nauwkeurig";
       if (next.voice_stt_model && !["base", "small", "turbo", "parakeet"].includes(next.voice_stt_model)) throw "Onbekend taalmodel voor spraak";
+      // Zelfde regels als de kern (B388, store::online_needs_key en Settings::validate).
+      if (next.voice_stt_online_model && !["gpt-4o-mini-transcribe", "gpt-4o-transcribe", "whisper-1"].includes(next.voice_stt_online_model)) throw "Onbekend OpenAI-model voor spraakherkenning";
+      if ((next.voice_stt_online_max_min ?? 60) > 10_000 || (next.voice_stt_online_max_min ?? 60) < 0) throw "Maandgrens online herkenning: maximaal 10000 minuten";
+      if ((next.voice_stt_online_max_min ?? 60) !== (settings.voice_stt_online_max_min ?? 60)) changes.push(`Maandgrens online spraakherkenning (minuten): ${settings.voice_stt_online_max_min ?? 60} → ${next.voice_stt_online_max_min ?? 60}`);
+      if (next.voice_stt_online && !settings.voice_stt_online && !secrets.has("openai_api_key")) throw "Zet eerst je OpenAI-sleutel in de keyring (Instellingen → AI) voordat je online herkenning aanzet";
+      if (!!next.voice_stt_online !== !!settings.voice_stt_online) changes.push(`Online spraakherkenning (OpenAI): ${onoff(!!settings.voice_stt_online)} → ${onoff(!!next.voice_stt_online)}`);
+      if ((next.voice_stt_online_model ?? "") !== (settings.voice_stt_online_model ?? "")) changes.push(`OpenAI-model voor spraak: ${settings.voice_stt_online_model || "gpt-4o-mini-transcribe"} → ${next.voice_stt_online_model || "gpt-4o-mini-transcribe"}`);
       if (!["lokaal", "elevenlabs"].includes(next.voice_tts_provider)) throw "Stem: kies lokaal of ElevenLabs";
       if (next.elevenlabs_voice_id && !/^[A-Za-z0-9]{10,40}$/.test(next.elevenlabs_voice_id)) throw "Ongeldige ElevenLabs-stem-ID (alleen letters en cijfers)";
       if (next.elevenlabs_max_chars > 1_000_000) throw "Maandgrens ElevenLabs: maximaal 1.000.000 tekens";
@@ -6520,13 +6530,37 @@ export function createMockBackend(
       if (!bargeRunning) throw "draait niet (meer)";
       bargeOpen = false;
     },
-    async voiceTranscribeTimed(audio, lang) {
+    async voiceOnlineUsage() {
+      // De demo stuurt nooit iets naar OpenAI: er is niets verbruikt.
+      return { month: new Date().toISOString().slice(0, 7), seconds: 0 };
+    },
+    async voiceTranscribeTimed(audio, lang, localOnly) {
       const text = await api.voiceTranscribe(audio, lang);
       // Zelfde taalkeuze als de kern (B239/B362): "auto" wordt de eigen of gesprekstaal; Arabisch → Whisper.
       const sttTaal = lang === "auto" || !lang ? sttLang(weergave) : lang;
       const useParakeet = settings.voice_stt_model === "parakeet" || (!settings.voice_stt_model && installedModels.has("parakeet") && sttTaal !== "ar");
+      // B388: online (OpenAI) aan? De demo stuurt nooit iets naar OpenAI: eerlijk "mislukt" en lokaal, zoals de
+      // kern bij een fout (spraak::transcribe_auto), met een regel in het actielogboek (zonder tekst).
+      let online = "";
+      let fallback = "";
+      // Zelfde volgorde als spraak_online::run; "Hey ARIA" en meeschrijfstukken (localOnly) nooit online.
+      if (settings.voice_stt_online && !localOnly) {
+        const sent = !settings.ai_local_only && secrets.has("openai_api_key") && (settings.voice_stt_online_max_min ?? 60) > 0;
+        const why = settings.ai_local_only
+          ? '"alleen gratis AI op deze computer" staat aan; niets naar internet gestuurd'
+          : !secrets.has("openai_api_key")
+            ? "geen OpenAI-sleutel in de keyring; niets verstuurd"
+            : !sent
+              ? `maandgrens online herkenning bereikt (0,0 van ${settings.voice_stt_online_max_min} min); niets verstuurd`
+              : "demo: geen echte aanvraag naar OpenAI";
+        const model = settings.voice_stt_online_model || "gpt-4o-mini-transcribe";
+        online = `mislukt: ${why}`;
+        fallback = `online herkenning (OpenAI) mislukte (${why}); ${useParakeet ? "Parakeet TDT v3" : "Whisper"} gebruikt`;
+        // Zoals de kern: alleen een regel als er (in het echt) een aanvraag zou zijn verstuurd.
+        if (sent) append("Spraakherkenning online (OpenAI)", `mislukt: ${why} · ${model} · lokale herkenning gebruikt`, "ARIA");
+      }
       // Demo: geen echte meting; eerlijk 0 ms en motor "demo" (of sherpa-parakeet).
-      return { text, model: useParakeet ? "parakeet" : settings.voice_stt_model || [...installedModels][0] || "base", engine: useParakeet ? "sherpa-parakeet" : "demo", ms: 0, fallback: "", vad: vadInstalled ? "silero" : "", corrected_from: "" };
+      return { text, model: useParakeet ? "parakeet" : settings.voice_stt_model || [...installedModels][0] || "base", engine: useParakeet ? "sherpa-parakeet" : "demo", ms: 0, fallback, vad: vadInstalled ? "silero" : "", corrected_from: "", online };
     },
     async voiceSpeak(text, voice, speed) {
       const hasSupertonic = [...installedVoices].some((id) => id.startsWith("supertonic-"));

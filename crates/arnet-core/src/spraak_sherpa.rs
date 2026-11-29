@@ -1096,6 +1096,108 @@ mod tests {
         crate::spraak_parakeet::HELPER.stop();
     }
 
+    /// B388: online herkenning (OpenAI, nagebootste server) eind-tot-eind: gebruikt als het lukt, en bij elke
+    /// fout eerlijk terug naar de lokale motor (hier de nagebootste Parakeet), met melding en logboekregel.
+    #[cfg(unix)]
+    #[test]
+    fn online_herkenning_met_eerlijke_terugval_naar_lokaal() {
+        use crate::youtube::tests::server;
+        let nep = || Ok(Some("sk-test-nep-sleutel".to_string()));
+        let aan = crate::store::Settings { voice_stt_online: true, ..crate::store::Settings::default() };
+        let log = |p: &Paths| crate::store::read_log(p, 10).unwrap().into_iter().filter(|e| e.action == "Spraakherkenning online (OpenAI)").collect::<Vec<_>>();
+
+        // Lukt: tekst van OpenAI, de lokale motor start niet, één logboekregel zonder de tekst. Opname van 4 s:
+        // dan krijgt ook Whisper de hint met eigen woorden (B371), en online dus ook.
+        let (d, p) = fake_sherpa("spraak", true, None);
+        crate::spraakwoorden::add(&p, "Lumora lamp").unwrap();
+        let (url, seen) = server(vec![("200 OK", vec![], r#"{"text":"Hoeveel Lumora lampen?"}"#.into())]);
+        let tr = crate::spraak::transcribe_auto_at(&p, &aan, &url, &nep, &long_recording(), "nl", false).unwrap();
+        assert_eq!((tr.text.as_str(), tr.engine.as_str(), tr.model.as_str(), tr.online.as_str(), tr.fallback.as_str()), ("Hoeveel Lumora lampen?", "openai", "gpt-4o-mini-transcribe", "openai", ""));
+        assert!(!d.path().join("motor-gestart").exists(), "lokaal niet nodig");
+        let body = seen.lock().unwrap()[0].2.clone();
+        assert!(body.contains("name=\"language\"\r\n\r\nnl") && body.contains("name=\"prompt\"\r\n\r\nWoorden: Lumora lamp."), "taal en eigen woorden als hint");
+        let l = log(&p);
+        assert_eq!(l.len(), 1);
+        assert!(l[0].detail.starts_with("gelukt") && !l[0].detail.contains("Hoeveel"), "{}", l[0].detail);
+        assert!(crate::spraak_online::usage(&p).seconds > 3.9, "4 s opname geteld");
+
+        // Hint uit (Voice Studio → Eigen woorden) of een korte opname: geen prompt, net als bij Whisper.
+        crate::spraakwoorden::set_options(&p, false, true).unwrap();
+        let (url, seen) = server(vec![("200 OK", vec![], r#"{"text":"Hoeveel lampen?"}"#.into())]);
+        crate::spraak::transcribe_auto_at(&p, &aan, &url, &nep, &long_recording(), "nl", false).unwrap();
+        assert!(!seen.lock().unwrap()[0].2.contains("name=\"prompt\""), "hint uit = geen prompt");
+        crate::spraakwoorden::set_options(&p, true, true).unwrap();
+        let (url, seen) = server(vec![("200 OK", vec![], r#"{"text":"Hoeveel lampen nog?"}"#.into())]);
+        crate::spraak::transcribe_auto_at(&p, &aan, &url, &nep, &loud_recording(), "nl", false).unwrap();
+        assert!(!seen.lock().unwrap()[0].2.contains("name=\"prompt\""), "korte opname = geen prompt");
+
+        // Alleen lokaal (Hey ARIA, meeschrijfstukken): niets naar de server, sleutel niet gelezen, geen regel.
+        let before = log(&p).len();
+        let (url, seen) = server(vec![]);
+        let tr = crate::spraak::transcribe_auto_at(&p, &aan, &url, &|| panic!("sleutel gelezen bij alleen lokaal"), &loud_recording(), "nl", true).unwrap();
+        assert_eq!((tr.engine.as_str(), tr.online.as_str()), ("sherpa-parakeet", ""));
+        assert!(seen.lock().unwrap().is_empty());
+        assert_eq!(log(&p).len(), before);
+
+        // Sleutel geweigerd (401) of geen tegoed (429): lokaal, eerlijk gemeld; daarna 10 min pauze zonder aanvragen.
+        for (code, why) in [("401 Unauthorized", "weigert de sleutel"), ("429 Too Many Requests", "geen tegoed")] {
+            let (d, p) = fake_sherpa("spraak", true, None);
+            let (url, seen) = server(vec![(code, vec![], "{}".into())]);
+            let tr = crate::spraak::transcribe_auto_at(&p, &aan, &url, &nep, &loud_recording(), "nl", false).unwrap();
+            assert_eq!((tr.text.as_str(), tr.engine.as_str()), ("grootte 64044", "sherpa-parakeet"), "{code}");
+            assert!(tr.online.starts_with("mislukt: ") && tr.online.contains(why) && tr.online.contains("10 minuten"), "{code}: {}", tr.online);
+            assert!(tr.fallback.contains("online herkenning (OpenAI) mislukte") && tr.fallback.contains("Parakeet TDT v3 gebruikt"), "{}", tr.fallback);
+            assert!(d.path().join("motor-gestart").exists());
+            assert!(log(&p)[0].detail.starts_with("mislukt") && log(&p)[0].detail.contains(why));
+            let tr = crate::spraak::transcribe_auto_at(&p, &aan, &url, &nep, &loud_recording(), "nl", false).unwrap();
+            assert!(tr.online.contains("gepauzeerd") && tr.engine == "sherpa-parakeet", "{}", tr.online);
+            assert_eq!((seen.lock().unwrap().len(), log(&p).len()), (1, 1), "één aanvraag en één regel per pauze");
+        }
+
+        // Geen internet: ook lokaal. Geen sleutel: er wordt niets verstuurd.
+        let (_d, p) = fake_sherpa("spraak", true, None);
+        let tr = crate::spraak::transcribe_auto_at(&p, &aan, "http://127.0.0.1:9", &nep, &loud_recording(), "nl", false).unwrap();
+        assert!(tr.online.contains("niet bereikbaar") && tr.engine == "sherpa-parakeet", "{}", tr.online);
+        let (url, seen) = server(vec![]);
+        let tr = crate::spraak::transcribe_auto_at(&p, &aan, &url, &|| Ok(None), &loud_recording(), "nl", false).unwrap();
+        assert!(tr.online.contains("geen OpenAI-sleutel") && tr.engine == "sherpa-parakeet", "{}", tr.online);
+        assert!(seen.lock().unwrap().is_empty(), "zonder sleutel geen aanvraag");
+
+        // "Alleen gratis AI op deze computer": lokaal, sleutel niet gelezen, geen aanvraag en geen "mislukt"-regel.
+        let (_d, p) = fake_sherpa("spraak", true, None);
+        let (url, seen) = server(vec![]);
+        let gratis = crate::store::Settings { ai_local_only: true, ..aan.clone() };
+        let tr = crate::spraak::transcribe_auto_at(&p, &gratis, &url, &|| panic!("sleutel gelezen bij alleen gratis AI"), &loud_recording(), "nl", false).unwrap();
+        assert!(tr.online.contains("alleen gratis AI") && tr.engine == "sherpa-parakeet" && tr.fallback.contains("alleen gratis AI"), "{}", tr.online);
+        assert!(seen.lock().unwrap().is_empty() && log(&p).is_empty());
+
+        // Maandgrens bereikt: lokaal, eerlijk gemeld, niets verstuurd.
+        let (_d, p) = fake_sherpa("spraak", true, None);
+        let (url, seen) = server(vec![]);
+        let nul = crate::store::Settings { voice_stt_online_max_min: 0, ..aan.clone() };
+        let tr = crate::spraak::transcribe_auto_at(&p, &nul, &url, &nep, &loud_recording(), "nl", false).unwrap();
+        assert!(tr.online.contains("maandgrens online herkenning bereikt") && tr.engine == "sherpa-parakeet", "{}", tr.online);
+        assert!(seen.lock().unwrap().is_empty());
+
+        // Stilte: de spraakdetectie houdt het tegen, er gaat niets naar OpenAI (kost niets).
+        let (_d, p) = fake_sherpa("stil", true, None);
+        let asked = std::cell::Cell::new(false);
+        let err = crate::spraak::transcribe_auto_at(&p, &aan, "http://127.0.0.1:9", &|| { asked.set(true); Ok(None) }, &loud_recording(), "nl", false).unwrap_err();
+        assert!(err.contains("niets verstaan") && !asked.get(), "{err}");
+
+        // Uit (standaard): de sleutel wordt niet eens gelezen.
+        let (_d, p) = fake_sherpa("spraak", true, None);
+        let tr = crate::spraak::transcribe_auto_at(&p, &crate::store::Settings::default(), "http://127.0.0.1:9", &|| panic!("sleutel gelezen terwijl online uit staat"), &loud_recording(), "nl", false).unwrap();
+        assert_eq!((tr.online.as_str(), tr.engine.as_str()), ("", "sherpa-parakeet"));
+        assert!(log(&p).is_empty());
+    }
+
+    /// Vier seconden luide toon (lang genoeg voor de hint met eigen woorden).
+    #[cfg(unix)]
+    fn long_recording() -> Vec<u8> {
+        wav_16k(&(0..64_000).map(|i| ((i as f32 / 16_000.0 * 220.0 * std::f32::consts::TAU).sin() * 12_000.0) as i16).collect::<Vec<_>>())
+    }
+
     #[cfg(unix)]
     #[test]
     fn verkeerd_verstane_naam_wordt_eind_tot_eind_verbeterd() {

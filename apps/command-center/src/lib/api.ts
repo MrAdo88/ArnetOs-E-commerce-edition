@@ -295,6 +295,7 @@ import type {
   VoiceWords,
   ElevenStats,
   ElevenUsage,
+  OnlineSttUsage,
   BusinessOverview,
   BolOffer,
   BolStatus,
@@ -980,7 +981,10 @@ export interface Backend {
   voiceSpeakCancel(): Promise<void>;
   elevenlabsUsage(): Promise<ElevenUsage>;
   /** Zoals voiceTranscribe, met model, motor en rekentijd voor de stemdiagnose (B177). */
-  voiceTranscribeTimed(audio: string, lang: string): Promise<Transcript>;
+  /** `localOnly` (B388): nooit online, ook als online herkenning aan staat (Hey ARIA, meeschrijfstukken). */
+  voiceTranscribeTimed(audio: string, lang: string, localOnly?: boolean): Promise<Transcript>;
+  /** Verbruik van online spraakherkenning (OpenAI) deze maand (B388). */
+  voiceOnlineUsage(): Promise<OnlineSttUsage>;
   /** Eigen woorden voor de spraakherkenning (B371). */
   voiceWords(): Promise<VoiceWords>;
   voiceWordsAdd(word: string): Promise<VoiceWords>;
@@ -1736,7 +1740,8 @@ export const tauriBackend: Backend = {
   voiceDownloadProgress: () => invoke("voice_download_progress"),
   voiceRemoveVoice: (id) => invoke("voice_remove_voice", { id }),
   voiceTranscribe: (audio, lang) => invoke("voice_transcribe", { audio, lang }),
-  voiceTranscribeTimed: (audio, lang) => invoke("voice_transcribe_timed", { audio, lang }),
+  voiceTranscribeTimed: (audio, lang, localOnly) => invoke("voice_transcribe_timed", { audio, lang, localOnly: localOnly ?? false }),
+  voiceOnlineUsage: () => invoke("voice_online_usage"),
   voiceWords: () => invoke("voice_words"),
   voiceWordsAdd: (word) => invoke("voice_words_add", { word }),
   voiceWordsRemove: (word) => invoke("voice_words_remove", { word }),

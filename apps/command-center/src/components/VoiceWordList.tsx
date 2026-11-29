@@ -82,7 +82,7 @@ export function VoiceWordList() {
           disabled={!!busy}
           onChange={(e) => run("opt", () => backend.voiceWordsOptions(e.target.checked, data.relaties))}
         />{" "}
-        Woordenlijst meegeven aan Whisper
+        Woordenlijst meegeven aan Whisper (en aan online herkenning)
         <small>
           {" "}
           Alleen bij vragen van 3 seconden of langer, en als er eigen woorden of producten zijn. Namen worden daardoor beter verstaan; gewone korte zinnen soms iets

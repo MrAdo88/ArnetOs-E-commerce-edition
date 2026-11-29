@@ -149,16 +149,17 @@ pub async fn voice_transcribe(audio: String, lang: String) -> Result<String, Str
     blocking(move || spraak::transcribe_auto(&p, &settings, &wav, &lang).map(|t| t.text)).await
 }
 
-/// Zoals `voice_transcribe`, met model, motor en rekentijd voor de stemdiagnose (B177).
+/// Zoals `voice_transcribe`, met model, motor en rekentijd voor de stemdiagnose (B177). `local_only` (B388):
+/// nooit online, ook als online herkenning aan staat ("Hey ARIA" en tussenstukken van het meeschrijven).
 #[tauri::command]
-pub async fn voice_transcribe_timed(audio: String, lang: String) -> Result<spraak::Transcript, String> {
+pub async fn voice_transcribe_timed(audio: String, lang: String, local_only: Option<bool>) -> Result<spraak::Transcript, String> {
     if audio.len() > spraak::MAX_RECORDING_BYTES * 4 / 3 + 8 {
         return Err("De opname is te lang (maximaal 2 minuten)".into());
     }
     let wav = b64().decode(audio.as_bytes()).map_err(|_| "De opname is beschadigd".to_string())?;
     let p = paths()?;
     let settings = store::load_settings(&p)?;
-    blocking(move || spraak::transcribe_auto(&p, &settings, &wav, &lang)).await
+    blocking(move || spraak::transcribe_auto_opts(&p, &settings, &wav, &lang, local_only.unwrap_or(false))).await
 }
 
 /// Tekst voorlezen; geeft WAV (base64) terug om in de app af te spelen.
@@ -205,6 +206,12 @@ pub fn voice_speak_cancel() {
 #[tauri::command]
 pub fn elevenlabs_usage() -> Result<arnet_core::elevenlabs::Usage, String> {
     Ok(arnet_core::elevenlabs::usage(&paths()?))
+}
+
+/// Verbruik van online spraakherkenning (OpenAI) deze maand (seconden opname, B388).
+#[tauri::command]
+pub fn voice_online_usage() -> Result<arnet_core::spraak_online::Usage, String> {
+    Ok(arnet_core::spraak_online::usage(&paths()?))
 }
 
 // --- Voice Library (B178) ---

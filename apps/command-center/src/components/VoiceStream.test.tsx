@@ -639,6 +639,68 @@ describe("Meeschrijvende herkenning (B183)", () => {
   }, 20000);
 });
 
+describe("Online herkenning (OpenAI) en wat lokaal blijft (B388)", () => {
+  const online = async (b: ReturnType<typeof createMockBackend>) => {
+    await b.setSecret("openai_api_key", "sk-test-nep");
+    const st = await b.getSettings();
+    await b.patchSettings({ revision: st.revision ?? "", voice_stt_online: true });
+  };
+
+  it("meeschrijven: met online aan geen tussenstukken; de hele opname gaat één keer, eerlijk teruggevallen in de diagnose", async () => {
+    metrics.clearVoiceMetrics();
+    const t = await setup(online);
+    const calls: (boolean | undefined)[] = [];
+    const orig = t.backend.voiceTranscribeTimed.bind(t.backend);
+    t.backend.voiceTranscribeTimed = async (a, l, localOnly) => {
+      calls.push(localOnly);
+      return orig(a, l, localOnly);
+    };
+    fireEvent.pointerDown(t.ptt);
+    await t.rail.findByText("Microfoon aan");
+    const proc = t.procs.at(-1)!;
+    const chunk = () => proc.onaudioprocess?.({ inputBuffer: { getChannelData: () => new Float32Array(4800).fill(0.2) } });
+    // Zelfde opname als bij het meeschrijven hierboven: praten, pauze, weer praten.
+    t.mic.level = 255;
+    for (let i = 0; i < 18; i++) chunk();
+    await new Promise((r) => setTimeout(r, 1800));
+    t.mic.level = 0;
+    for (let i = 0; i < 5; i++) chunk();
+    await new Promise((r) => setTimeout(r, 600));
+    expect(calls).toHaveLength(0);
+    t.mic.level = 255;
+    for (let i = 0; i < 10; i++) chunk();
+    fireEvent.pointerUp(t.ptt);
+    await waitFor(() => expect(t.asked).toHaveLength(1));
+    expect(calls).toHaveLength(1);
+    expect(calls[0]).not.toBe(true);
+    expect(t.asked[0]).toBe("Hoe ging de verkoop deze week?");
+    expect(metrics.voiceTurns().at(-1)?.stt).toMatch(/terugval: online herkenning \(OpenAI\) mislukte \(demo/);
+    t.release();
+  }, 20000);
+
+  it("Hey ARIA: elk stukje uit de kamer wordt altijd lokaal gecontroleerd, ook met online aan", async () => {
+    const t = await setup(online);
+    const calls: (boolean | undefined)[] = [];
+    const orig = t.backend.voiceTranscribeTimed.bind(t.backend);
+    t.backend.voiceTranscribeTimed = async (a, l, localOnly) => {
+      calls.push(localOnly);
+      return orig(a, l, localOnly);
+    };
+    fireEvent.click(await t.rail.findByRole("button", { name: "Hey ARIA aanzetten" }));
+    await t.rail.findByRole("button", { name: "Hey ARIA staat aan" });
+    await waitFor(() => expect(t.procs.length).toBeGreaterThan(0));
+    const proc = t.procs.at(-1)!;
+    t.mic.level = 255;
+    await new Promise((r) => setTimeout(r, 400));
+    proc.onaudioprocess?.({ inputBuffer: { getChannelData: () => new Float32Array(48000).fill(0.2) } });
+    t.mic.level = 0;
+    await waitFor(() => expect(calls.length).toBeGreaterThan(0), { timeout: 3000 });
+    expect(calls.every((c) => c === true)).toBe(true);
+    expect((await t.backend.readLog(50)).some((e) => e.action === "Spraakherkenning online (OpenAI)")).toBe(false);
+    fireEvent.click(t.rail.getByRole("button", { name: "Hey ARIA staat aan" }));
+  }, 20000);
+});
+
 describe("ElevenLabs en stemprofielen (B177)", () => {
   const eleven = async (b: ReturnType<typeof createMockBackend>, limit = 10000) => {
     await b.setSecret("elevenlabs_api_key", "test-sleutel");

@@ -4189,7 +4189,7 @@ html[data-beweging="uit"] .vviz-bar { transition: none; }
 .rail-neural .nw.compact .nw-head h3 { font-size: 13px; margin: 0; }
 .rail-neural .nw.compact .nw-body { display: block; height: calc(100% - 40px); }
 .rail-neural .nw.compact .nw-center { height: 100%; width: 100%; }
-.rail .quick-actions { grid-template-columns: repeat(auto-fit, minmax(58px, 1fr)); }
+.rail .quick-actions { grid-template-columns: repeat(auto-fill, minmax(78px, 1fr)); }
 .rail-chat-toggle { margin-left: auto; width: 26px; height: 26px; border-radius: 8px; border: 1px solid var(--border); background: transparent; color: var(--muted); display: inline-flex; align-items: center; justify-content: center; cursor: pointer; }
 .rail-chat-toggle[aria-expanded="false"] svg { transform: rotate(-90deg); }
 .rail .rail-chat.closed, .shell.with-rail > .rail .rail-chat.closed { flex: 0 0 auto; min-height: 0; }

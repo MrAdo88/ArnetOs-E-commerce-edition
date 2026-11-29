@@ -558,6 +558,19 @@ export const nl = {
   "agent.eng_performance.role": "Snelheid, geheugen en schaalbaarheid",
   "agent.eng_release.name": "Release-manager",
   "agent.eng_release.role": "Versies, wijzigingslijsten en opleveren",
+  "voice.online.title": "Online herkenning (OpenAI)",
+  "voice.online.toggle": "Online herkenning (OpenAI) aan",
+  "voice.online.needKey": "Nog nodig om dit aan te zetten: een OpenAI-sleutel in de keyring (hieronder of bij Instellingen → AI).",
+  "voice.online.localOnly": "\"Alleen gratis AI op deze computer\" staat aan (Instellingen → AI): ARNET stuurt niets naar OpenAI en verstaat je lokaal.",
+  "voice.online.model": "OpenAI-model",
+  "voice.online.keyStored": "OpenAI-sleutel: staat in de keyring",
+  "voice.online.keyMissing": "OpenAI-sleutel: nog niet ingesteld",
+  "voice.online.warning": "Standaard uit. Zet je dit aan, dan gaat je stem (de opname van je vraag) naar OpenAI in de Verenigde Staten. Dat kost geld per minuut opname (zie de prijzen van OpenAI) en werkt alleen met internet. Staat bij Eigen woorden \"Woordenlijst meegeven aan Whisper\" aan en is je vraag 3 seconden of langer, dan gaan je eigen woorden (woordenlijst, productnamen en, als dat aan staat, namen van klanten en leveranciers) mee als hint, net als bij Whisper. \"Hey ARIA\" en het meeschrijven terwijl je praat blijven altijd op deze computer; met online aan gaat je vraag pas na het loslaten, één keer in zijn geheel. ARNET stopt bij je maandgrens. Lukt het niet (geen internet, sleutel geweigerd, geen tegoed, te traag), dan verstaat ARNET je gewoon lokaal; na een geweigerde sleutel of geen tegoed 10 minuten lang. Bij Stemprestaties zie je welke herkenning het werd en waarom.",
+  "voice.online.limit": "Maandgrens online (minuten opname)",
+  "voice.online.limitSave": "Grens opslaan",
+  "voice.online.usedLabel": "Verbruik online herkenning",
+  "voice.online.used": "Deze maand {used} van {max} minuten online gebruikt",
+  "voice.online.usedUnknown": "Verbruik deze maand: onbekend",
 };
 
 export type Key = keyof typeof nl;
