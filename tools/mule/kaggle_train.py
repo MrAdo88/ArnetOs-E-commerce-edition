@@ -1,0 +1,310 @@
+"""The Mule v0.1 (B389): Qwen2.5-7B-Instruct bijtrainen op ARIA-voorbeelden, op een gratis GPU (Colab/Kaggle).
+
+Draait als Kaggle-script (GPU aan, internet aan). Invoer: `train.jsonl` en `validatie.jsonl` uit een Kaggle-dataset of anders van GitHub (vaste versie, controlegetal)
+(regels {"id", "messages": [system, user, assistant]}, gemaakt met `crates/arnet-core/tests/aria_trainingsdata.rs`,
+dus precies in de vorm van de app). Uitvoer in /kaggle/working:
+  - adapter/                  de LoRA-adapter (klein; bewaren)
+  - mule-v0.1-q4_k_m.gguf     het samengevoegde model, 4-bit, voor Ollama (zelfde formaat als qwen2.5:7b uit Ollama)
+  - trainingsverslag.json     instellingen, verlies per ronde, controlegetallen
+
+Alleen de antwoorden van ARIA tellen mee in het verlies (de instructie en de vraag niet). Basismodel:
+Qwen/Qwen2.5-7B-Instruct (Apache-2.0), vaste revisie.
+"""
+import glob, hashlib, json, os, subprocess, sys, time
+
+# Minder versnippering van het GPU-geheugen (vóór het laden van torch).
+os.environ.setdefault("PYTORCH_CUDA_ALLOC_CONF", "expandable_segments:True")
+
+BASIS = "Qwen/Qwen2.5-7B-Instruct"
+REVISIE = os.environ.get("MULE_REVISIE", "main")
+RONDES = int(os.environ.get("MULE_RONDES", "2"))
+MAX_TOKENS = int(os.environ.get("MULE_MAX_TOKENS", "6144"))
+STARTGETAL = 20261127
+# Uitvoer en werkmap: Kaggle als standaard; het Colab-notebook zet ze op /content/...
+UIT = os.environ.get("MULE_UIT", "/kaggle/working")
+WERK = os.environ.get("MULE_WERK", "/tmp")
+# Vaste versies, zodat Kaggle en Colab hetzelfde draaien.
+# llama.cpp-versie waarmee Dunky v0.7 bit voor bit reproduceerbaar is omgezet (B346).
+LLAMACPP = "a28feb45892a417176f5c3665c786715aff3c12a"
+PAKKETTEN = "'transformers==4.57.6' 'peft==0.17.1' 'bitsandbytes>=0.45' 'accelerate>=1.0' datasets safetensors"
+
+
+def sh(cmd):
+    print("+", cmd, flush=True)
+    subprocess.run(cmd, shell=True, check=True)
+
+
+def sha256(pad):
+    h = hashlib.sha256()
+    with open(pad, "rb") as f:
+        for blok in iter(lambda: f.read(1 << 20), b""):
+            h.update(blok)
+    return h.hexdigest()
+
+
+# Zonder Kaggle-dataset: de data uit de (openbare) repo op een vaste versie, met controle op de inhoud.
+DATA_VERSIE = "f9742d52ef83c92f95de93d94245c47ee5c16db1"
+DATA_URL = "https://raw.githubusercontent.com/MrAdo88/ArnetOs-E-commerce-edition/{versie}/tools/mule/data/{naam}"
+DATA_SHA256 = {
+    "train.jsonl": "c3cdbf55d25373c3c4385f72bd1ceeb82a7f988c8543a241b94962d3abef59a1",
+    "validatie.jsonl": "abeeee4fd099f6b9fd16d39047b49b4015de3ef055e83ccbff94a3aa82bdf2bf",
+}
+
+
+def controleer(pad, naam):
+    """Stopt als het bestand niet precies de vastgelegde trainingsdata is."""
+    gezien = sha256(pad)
+    if gezien != DATA_SHA256[naam]:
+        raise SystemExit(f"{naam}: controlegetal klopt niet ({gezien[:12]}…), training gestopt")
+    return pad
+
+
+def vind(naam):
+    gevonden = glob.glob(f"/kaggle/input/**/{naam}", recursive=True)
+    if gevonden:
+        return controleer(gevonden[0], naam)
+    pad = f"{UIT}/data/{naam}"
+    if not os.path.exists(pad):
+        import urllib.request
+        os.makedirs(f"{UIT}/data", exist_ok=True)
+        urllib.request.urlretrieve(DATA_URL.format(versie=DATA_VERSIE, naam=naam), pad)
+    return controleer(pad, naam)
+
+
+def lora_schaal(cfg):
+    """De factor waarmee PEFT B@A optelt: alpha/r, of alpha/sqrt(r) met rsLoRA."""
+    r, alpha = cfg["r"], cfg["lora_alpha"]
+    return alpha / (r ** 0.5) if cfg.get("use_rslora") else alpha / r
+
+
+def samenvoegen(basis_map, adapter_map, uit_map):
+    """Telt de LoRA-adapter op bij het basismodel, tensor voor tensor.
+
+    Zo past het ook op een machine met minder werkgeheugen dan het hele model (Colab: 12,7 GB, model 15 GB):
+    er staat nooit meer dan een deelbestand (shard) tegelijk in het geheugen. Rekent in float32 en schrijft
+    terug in het oorspronkelijke formaat. Stopt als er een adapterdeel overblijft dat nergens bij hoort.
+    """
+    import shutil
+    import torch
+    from safetensors import safe_open
+    from safetensors.torch import load_file, save_file
+
+    with open(f"{adapter_map}/adapter_config.json") as f:
+        cfg = json.load(f)
+    if cfg.get("fan_in_fan_out") or cfg.get("modules_to_save"):
+        raise SystemExit("adapter heeft fan_in_fan_out of modules_to_save; deze samenvoeging kent dat niet")
+    schaal = lora_schaal(cfg)
+    lora = load_file(f"{adapter_map}/adapter_model.safetensors")
+    paren = {}
+    for sleutel in lora:
+        if ".lora_A." in sleutel:
+            naam = sleutel.split("base_model.model.", 1)[1].replace(".lora_A.weight", ".weight")
+            paren[naam] = (sleutel, sleutel.replace(".lora_A.", ".lora_B."))
+    over = set(lora) - {k for p in paren.values() for k in p}
+    if over:
+        raise SystemExit(f"onbekende adapterdelen: {sorted(over)[:3]}")
+
+    os.makedirs(uit_map, exist_ok=True)
+    gebruikt = set()
+    for bestand in sorted(os.listdir(basis_map)):
+        bron = f"{basis_map}/{bestand}"
+        if not bestand.endswith(".safetensors"):
+            if os.path.isfile(bron):
+                shutil.copy(bron, f"{uit_map}/{bestand}")
+            continue
+        uit = {}
+        with safe_open(bron, framework="pt") as f:
+            for naam in f.keys():
+                t = f.get_tensor(naam)
+                if naam in paren:
+                    a, b = lora[paren[naam][0]].float(), lora[paren[naam][1]].float()
+                    t = (t.float() + schaal * (b @ a)).to(t.dtype)
+                    gebruikt.add(naam)
+                uit[naam] = t
+        save_file(uit, f"{uit_map}/{bestand}", metadata={"format": "pt"})
+        del uit
+    ontbreekt = set(paren) - gebruikt
+    if ontbreekt:
+        raise SystemExit(f"adapterdelen zonder basisgewicht: {sorted(ontbreekt)[:3]}")
+    return len(gebruikt)
+
+
+def antwoord_verlies(model, inputs, num_items_in_batch=None):
+    """Het verlies over alleen het antwoord van ARIA, zonder de logits van de hele vraag te berekenen.
+
+    De vraag (met de lange systeeminstructie) is tot 5000+ tokens; het antwoord staat achteraan en is kort.
+    De standaardberekening maakt logits voor élke positie (5551 x 152064 getallen, in fp32 3,4 GB, plus nog
+    eens zoveel voor softmax): dat past niet op een T4. Hier rekent het model alleen de laatste n posities uit
+    (logits_to_keep). Werkt met partijgrootte 1 en zonder opvulling, zoals deze training draait.
+    """
+    import torch.nn.functional as F
+    labels = inputs["labels"]
+    if labels.shape[0] != 1:
+        raise ValueError("antwoord_verlies verwacht partijgrootte 1")
+    doelen = (labels[0] != -100).nonzero().flatten()
+    eerste = int(doelen[0])
+    if int(doelen[-1]) != labels.shape[1] - 1 or len(doelen) != labels.shape[1] - eerste:
+        raise ValueError("het antwoord moet aaneengesloten achteraan staan")
+    n = labels.shape[1] - eerste + 1  # logits vanaf de positie vóór het eerste antwoordtoken
+    out = model(input_ids=inputs["input_ids"], attention_mask=inputs["attention_mask"], logits_to_keep=n)
+    logits = out.logits[:, :-1, :].float()
+    doel = labels[:, eerste:]
+    som = F.cross_entropy(logits.reshape(-1, logits.shape[-1]), doel.reshape(-1), reduction="sum")
+    # Bij gradient-accumulatie geeft de Trainer het totaal aantal antwoordtokens mee; zonder: gemiddelde.
+    noemer = num_items_in_batch if num_items_in_batch is not None else doel.numel()
+    if hasattr(noemer, "to"):
+        noemer = noemer.to(som.device)
+    return som / noemer, out
+
+
+def mag_bf16(torch):
+    """Alleen echte hardware-bf16 (Ampere sm_80+); op een Tesla T4 (sm_75) geeft is_bf16_supported()
+    in nieuwere PyTorch True via software-emulatie, maar EFFICIENT_ATTENTION ondersteunt op T4
+    alleen float16 (Half)."""
+    if not torch.cuda.is_available():
+        return False
+    major, _ = torch.cuda.get_device_capability(0)
+    return major >= 8 and torch.cuda.is_bf16_supported()
+
+
+def train(torch, ds_train, ds_val, tok, revisie, bf16):
+    """QLoRA-training op de GPU; bewaart de adapter in UIT/adapter. Geeft (minuten, verloop van het verlies)."""
+    from peft import LoraConfig, prepare_model_for_kbit_training, get_peft_model
+    from transformers import AutoModelForCausalLM, BitsAndBytesConfig, Trainer, TrainingArguments
+
+    model = AutoModelForCausalLM.from_pretrained(
+        BASIS, revision=revisie, device_map={"": 0},
+        quantization_config=BitsAndBytesConfig(load_in_4bit=True, bnb_4bit_quant_type="nf4", bnb_4bit_use_double_quant=True,
+                                               bnb_4bit_compute_dtype=torch.bfloat16 if bf16 else torch.float16),
+        torch_dtype=torch.bfloat16 if bf16 else torch.float16, attn_implementation="sdpa",
+    )
+    model = prepare_model_for_kbit_training(model, use_gradient_checkpointing=True)
+    # prepare_... zet ook embed_tokens en lm_head (elk 152064 x 3584) om naar fp32: 4,4 GB. Ze leren niet mee,
+    # dus terug naar fp16/bf16 scheelt 2,2 GB op de T4.
+    halfdtype = torch.bfloat16 if bf16 else torch.float16
+    model.get_input_embeddings().to(halfdtype)
+    model.get_output_embeddings().to(halfdtype)
+    lora = LoraConfig(r=16, lora_alpha=32, lora_dropout=0.05, task_type="CAUSAL_LM",
+                      target_modules=["q_proj", "k_proj", "v_proj", "o_proj", "gate_proj", "up_proj", "down_proj"])
+    model = get_peft_model(model, lora)
+
+    def samen(batch):
+        n = max(len(x["input_ids"]) for x in batch)
+        pad = lambda xs, v: xs + [v] * (n - len(xs))
+        return {k: torch.tensor([pad(x[k], tok.pad_token_id if k == "input_ids" else (0 if k == "attention_mask" else -100)) for x in batch])
+                for k in ("input_ids", "attention_mask", "labels")}
+
+    args = TrainingArguments(output_dir=f"{UIT}/tmp", per_device_train_batch_size=1, per_device_eval_batch_size=1, gradient_accumulation_steps=8,
+                             num_train_epochs=RONDES, learning_rate=2e-4, lr_scheduler_type="cosine", warmup_steps=5,
+                             logging_steps=5, eval_strategy="epoch", save_strategy="no", bf16=bf16, fp16=not bf16,
+                             gradient_checkpointing=True, report_to=[], seed=STARTGETAL, remove_unused_columns=False)
+    class AntwoordTrainer(Trainer):
+        def compute_loss(self, model, inputs, return_outputs=False, num_items_in_batch=None):
+            verlies, out = antwoord_verlies(model, inputs, num_items_in_batch)
+            return (verlies, out) if return_outputs else verlies
+
+    trainer = AntwoordTrainer(model=model, args=args, train_dataset=ds_train, eval_dataset=ds_val, data_collator=samen)
+    # antwoord_verlies deelt zelf door het totaal aantal antwoordtokens van de accumulatie; de Trainer mag dan niet
+    # nóg eens door gradient_accumulation_steps delen.
+    trainer.model_accepts_loss_kwargs = True
+    t0 = time.time()
+    # Run 4 liep vast op de T4 (15 GB): de standaardberekening bouwt bij 5551 tokens een aandachtsmatrix van 5,8 GB.
+    # De geheugenzuinige berekening doet hetzelfde in stukken; de trage volle variant staat bewust uit.
+    from torch.nn.attention import SDPBackend, sdpa_kernel
+    with sdpa_kernel([SDPBackend.EFFICIENT_ATTENTION, SDPBackend.FLASH_ATTENTION]):
+        trainer.train()
+    minuten = round((time.time() - t0) / 60, 1)
+    verlies = [x for x in trainer.state.log_history if "eval_loss" in x or "loss" in x]
+    model.save_pretrained(f"{UIT}/adapter")
+    tok.save_pretrained(f"{UIT}/adapter")
+    del model, trainer
+    return minuten, verlies
+
+
+
+def main():
+    sh(f"pip install -q {PAKKETTEN}")
+    import torch
+    from datasets import Dataset
+    from transformers import AutoTokenizer
+
+    torch.manual_seed(STARTGETAL)
+    # De precieze versie van het basismodel vastleggen (commit op Hugging Face), voor het verslag.
+    from huggingface_hub import model_info
+    revisie = model_info(BASIS, revision=REVISIE).sha
+    tok = AutoTokenizer.from_pretrained(BASIS, revision=revisie)
+    tok.pad_token = tok.pad_token or tok.eos_token
+
+    def lees(naam):
+        return [json.loads(l) for l in open(vind(naam), encoding="utf-8") if l.strip()]
+
+    te_lang = []
+
+    def maak(rijen):
+        uit = []
+        for r in rijen:
+            m = r["messages"]
+            vraagdeel = tok.apply_chat_template(m[:2], tokenize=False, add_generation_prompt=True)
+            geheel = vraagdeel + m[2]["content"] + "<|im_end|>\n"
+            ids_vraag = tok(vraagdeel, add_special_tokens=False)["input_ids"]
+            ids = tok(geheel, add_special_tokens=False)["input_ids"]
+            if len(ids) > MAX_TOKENS:
+                # Niet afkappen: dan valt juist het antwoord weg. Te lang = niet meetrainen (staat in het verslag).
+                te_lang.append(r["id"])
+                continue
+            labels = [-100] * len(ids_vraag) + ids[len(ids_vraag):]
+            uit.append({"input_ids": ids, "attention_mask": [1] * len(ids), "labels": labels})
+        return Dataset.from_list(uit)
+
+    train_rijen, val_rijen = lees("train.jsonl"), lees("validatie.jsonl")
+    ds_train, ds_val = maak(train_rijen), maak(val_rijen)
+    print(f"train {len(ds_train)} van {len(train_rijen)}, validatie {len(ds_val)} van {len(val_rijen)}, te lang (weggelaten): {te_lang}, "
+          f"langste {max(len(x) for x in ds_train['input_ids'])} tokens", flush=True)
+    bf16 = mag_bf16(torch)
+    print(f"GPU: {torch.cuda.get_device_name(0) if torch.cuda.is_available() else 'geen'}, bf16={bf16}", flush=True)
+    stand = f"{UIT}/training.json"
+    if os.path.exists(f"{UIT}/adapter/adapter_model.safetensors") and os.path.exists(stand):
+        # Hervatten (bijvoorbeeld "Run all" opnieuw in dezelfde Colab-sessie): niet nog eens 1,5 uur trainen.
+        print("adapter bestaat al; training overgeslagen", flush=True)
+        with open(stand) as f:
+            minuten, verlies = (lambda d: (d["minuten"], d["verlies"]))(json.load(f))
+    else:
+        minuten, verlies = train(torch, ds_train, ds_val, tok, revisie, bf16)
+        with open(stand, "w") as f:
+            json.dump({"minuten": minuten, "verlies": verlies}, f)
+    import gc
+    gc.collect()
+    torch.cuda.empty_cache()
+
+    # Samenvoegen tensor voor tensor (past ook in het kleinere werkgeheugen van Colab) en omzetten naar GGUF q4_K_M.
+    from huggingface_hub import snapshot_download
+    basis_map = snapshot_download(BASIS, revision=revisie, allow_patterns=["*.json", "*.safetensors", "*.txt", "*.model"])
+    print("samengevoegde lagen:", samenvoegen(basis_map, f"{UIT}/adapter", f"{WERK}/mule"), flush=True)
+    if not os.path.exists(f"{WERK}/llama.cpp/convert_hf_to_gguf.py"):
+        sh(f"git clone --filter=blob:none https://github.com/ggml-org/llama.cpp {WERK}/llama.cpp")
+    sh(f"git -C {WERK}/llama.cpp checkout -q {LLAMACPP}")
+    # Alleen wat de omzetting nodig heeft; de volledige requirements zouden torch/numpy van de GPU-omgeving vervangen.
+    sh(f"pip install -q {WERK}/llama.cpp/gguf-py sentencepiece protobuf")
+    sh(f"python {WERK}/llama.cpp/convert_hf_to_gguf.py {WERK}/mule --outtype f16 --outfile {WERK}/mule-f16.gguf")
+    import shutil
+    shutil.rmtree(f"{WERK}/mule", ignore_errors=True)
+    sh(f"cmake -S {WERK}/llama.cpp -B {WERK}/build -DGGML_CUDA=OFF -DLLAMA_CURL=OFF >/dev/null && cmake --build {WERK}/build --target llama-quantize -j 4 >/dev/null")
+    sh(f"{WERK}/build/bin/llama-quantize {WERK}/mule-f16.gguf {UIT}/mule-v0.1-q4_k_m.gguf Q4_K_M")
+    if os.path.exists(f"{WERK}/mule-f16.gguf"):
+        os.remove(f"{WERK}/mule-f16.gguf")
+    verslag = {
+        "model": "The Mule v0.1 (adapter)", "basis": BASIS, "basis_revisie": revisie, "basis_licentie": "Apache-2.0",
+        "methode": "QLoRA (4-bit nf4) op alle lineaire lagen, alleen antwoorden in het verlies", "rang": 16, "rondes": RONDES,
+        "leertempo": 2e-4, "partij": 8, "max_tokens": MAX_TOKENS, "startgetal": STARTGETAL, "bf16": bf16,
+        "gpu": torch.cuda.get_device_name(0) if torch.cuda.is_available() else None,
+        "train": len(ds_train), "validatie": len(ds_val), "te_lang_weggelaten": te_lang, "minuten_training": minuten, "verlies": verlies,
+        "invoer_sha256": {"train.jsonl": sha256(vind("train.jsonl")), "validatie.jsonl": sha256(vind("validatie.jsonl"))},
+        "adapter_sha256": sha256(f"{UIT}/adapter/adapter_model.safetensors"),
+        "gguf_q4_k_m_sha256": sha256(f"{UIT}/mule-v0.1-q4_k_m.gguf"),
+    }
+    json.dump(verslag, open(f"{UIT}/trainingsverslag.json", "w"), indent=2)
+    print(json.dumps({k: v for k, v in verslag.items() if k != "verlies"}, indent=2), flush=True)
+
+
+if __name__ == "__main__":
+    main()
