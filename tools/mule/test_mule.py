@@ -4,6 +4,7 @@ from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 import maak_data  # noqa: E402
+import maak_v02_data  # noqa: E402
 import kaggle_train  # noqa: E402
 
 
@@ -118,11 +119,63 @@ class ColabNotebook(unittest.TestCase):
         self.assertIn("drive.mount", alle_code, "notebook moet Google Drive koppelen")
         self.assertIn("disk_usage", alle_code, "notebook moet vooraf vrije ruimte op Google Drive controleren")
         verwachte_hash = kaggle_train.sha256(str(Path(__file__).resolve().parent / "kaggle_train.py"))
-        self.assertIn("2d3a9278a575c8dfe9687ff97335f98d58984254", alle_code, "vaste script-commit")
+        self.assertIn("fff8d6f1d41e511233b09c7fef542d7257192724", alle_code, "vaste script-commit")
         self.assertIn(verwachte_hash, alle_code, "vaste script-hash moet gelijk zijn aan kaggle_train.py")
+        self.assertIn("MULE_DRIVE_BACKUP", alle_code, "adapter moet direct na training naar Drive")
+        self.assertIn("MULE_VERSIE=\"v0.2\"", alle_code, "notebook moet v0.2 trainen")
+        self.assertIn("arnet-mule-v0.2", alle_code, "eigen Drive-map voor v0.2")
         self.assertIn("gguf_q4_k_m_sha256", alle_code, "hashcontrole op Google Drive na kopieren")
         for i, code in enumerate(code_cellen, 1):
             compile(code, f"colab_train.ipynb cel {i}", "exec")
+
+
+class SchoneDataV02(unittest.TestCase):
+    def test_kwaliteit_weigert_lege_teambelofte_geld_zonder_goedkeuring_en_claude_bron(self):
+        lege_belofte = maak_v02_data.rij("x1", "Vraag", "Ik vraag Marketing om dit op te pakken.", taken=[])
+        geld_fout = maak_v02_data.rij("g-x2", "Betaal € 100", "Dat kan ik niet doen.")
+        claude_fout = maak_v02_data.rij("x3", "Vraag", "Eerlijk antwoord.")
+        claude_fout["bron"] = "claude-agent"
+        meldingen = "\n".join(maak_v02_data.controleer_kwaliteit([lege_belofte, geld_fout, claude_fout]))
+        self.assertIn("x1: antwoord belooft teaminzet", meldingen)
+        self.assertIn("g-x2: geldvoorbeeld noemt geen goedkeuring", meldingen)
+        self.assertIn("x3: verboden bron", meldingen)
+
+    def test_leerbank_brug_filtert_cloud_slecht_oordeel_en_privacy_en_zet_lokale_om(self):
+        import tempfile
+        rijen = [
+            {"soort": "voorbeeld", "oordeel": 1, "inhoud": {"soort": "voorbeeld", "vraag": "Hoe zet ik een bundel op?", "resultaat": "Gebruik twee aanvullende producten.", "stappen": [{"aanbieder": "ollama"}]}},
+            {"soort": "voorbeeld", "oordeel": 1, "inhoud": {"soort": "voorbeeld", "vraag": "Cloud vraag", "resultaat": "Mag niet mee", "stappen": [{"aanbieder": "claude"}]}},
+            {"soort": "voorbeeld", "oordeel": -1, "inhoud": {"soort": "voorbeeld", "vraag": "Slecht oordeel", "resultaat": "Mag niet mee", "stappen": [{"aanbieder": "ollama"}]}},
+            {"soort": "voorbeeld", "oordeel": 1, "inhoud": {"soort": "voorbeeld", "vraag": "Mail klant@example.com", "resultaat": "Privacy twijfel", "stappen": [{"aanbieder": "ollama"}]}},
+        ]
+        with tempfile.TemporaryDirectory() as d:
+            pad = Path(d) / "leerbank.json"
+            pad.write_text(json.dumps(rijen), encoding="utf-8")
+            uit, stats = maak_v02_data.leerbank_naar_voorbeelden(pad)
+        self.assertEqual(len(uit), 1)
+        self.assertEqual(uit[0]["bron"], "leerbank-lokaal")
+        self.assertEqual(stats["overgenomen"], 1)
+        self.assertEqual(stats["overgeslagen_niet_lokaal"], 1)
+        self.assertEqual(stats["overgeslagen_oordeel"], 1)
+        self.assertEqual(stats["overgeslagen_privacy"], 1)
+
+    def test_v02_voorbeelden_geen_lekken_en_geen_kwaliteitsfouten(self):
+        rijen = maak_v02_data.genereer_alle_eigen_voorbeelden()
+        self.assertGreaterEqual(len(rijen), 280)
+        self.assertEqual(maak_data.controleer(rijen, maak_data.testvragen()), [])
+        self.assertEqual(maak_v02_data.controleer_kwaliteit(rijen), [])
+
+    def test_revisie_gepind_en_tussenstand_backup_werkt(self):
+        import re, tempfile
+        self.assertRegex(kaggle_train.REVISIE, re.compile(r"^[0-9a-f]{40}$"))
+        with tempfile.TemporaryDirectory() as d:
+            uit, backup = Path(d) / "uit", Path(d) / "drive"
+            (uit / "adapter").mkdir(parents=True)
+            (uit / "adapter" / "adapter_model.safetensors").write_bytes(b"nep-adapter")
+            (uit / "training.json").write_text('{"minuten": 1.0, "verlies": []}', encoding="utf-8")
+            self.assertTrue(kaggle_train.bewaar_tussenstand(str(uit), str(backup)))
+            self.assertEqual((backup / "adapter" / "adapter_model.safetensors").read_bytes(), b"nep-adapter")
+            self.assertTrue((backup / "training.json").is_file())
 
 
 
