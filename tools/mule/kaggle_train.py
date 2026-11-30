@@ -96,15 +96,17 @@ def vind(naam, data_versie=None):
 def bewaar_tussenstand(uit_map, backup_map):
     """Kopieer de net getrainde adapter en training.json direct naar een veilige map (bijv. Google Drive),
     nog vóór samenvoegen en GGUF-omzetting, zodat hervatten altijd werkt na een verbroken Colab-sessie."""
-    if not backup_map:
+    if not backup_map or os.path.abspath(uit_map) == os.path.abspath(backup_map):
+        return False
+    adapter_bron = os.path.join(uit_map, "adapter")
+    adapter_gewichten = os.path.join(adapter_bron, "adapter_model.safetensors")
+    adapter_cfg = os.path.join(adapter_bron, "adapter_config.json")
+    stand_bron = os.path.join(uit_map, "training.json")
+    if not (os.path.isfile(adapter_gewichten) and os.path.isfile(adapter_cfg) and os.path.isfile(stand_bron)):
         return False
     os.makedirs(backup_map, exist_ok=True)
-    adapter_bron = os.path.join(uit_map, "adapter")
-    stand_bron = os.path.join(uit_map, "training.json")
-    if os.path.isdir(adapter_bron):
-        shutil.copytree(adapter_bron, os.path.join(backup_map, "adapter"), dirs_exist_ok=True)
-    if os.path.isfile(stand_bron):
-        shutil.copy2(stand_bron, os.path.join(backup_map, "training.json"))
+    shutil.copytree(adapter_bron, os.path.join(backup_map, "adapter"), dirs_exist_ok=True)
+    shutil.copy2(stand_bron, os.path.join(backup_map, "training.json"))
     return True
 
 
@@ -308,17 +310,31 @@ def main():
     print(f"[{MULE_VERSIE}] train {len(ds_train)} van {len(train_rijen)}, validatie {len(ds_val)} van {len(val_rijen)}, te lang (weggelaten): {te_lang}, "
           f"langste {max(len(x) for x in ds_train['input_ids'])} tokens", flush=True)
     bf16 = mag_bf16(torch)
-    print(f"GPU: {torch.cuda.get_device_name(0) if torch.cuda.is_available() else 'geen'}, bf16={bf16}", flush=True)
+    gpu_naam = torch.cuda.get_device_name(0) if torch.cuda.is_available() else None
+    print(f"GPU: {gpu_naam or 'geen'}, bf16={bf16}", flush=True)
     stand = f"{UIT}/training.json"
-    if os.path.exists(f"{UIT}/adapter/adapter_model.safetensors") and os.path.exists(stand):
-        # Hervatten (bijvoorbeeld "Run all" opnieuw in dezelfde Colab-sessie): niet nog eens 1,5 uur trainen.
-        print("adapter bestaat al; training overgeslagen", flush=True)
+    adapter_gewichten = f"{UIT}/adapter/adapter_model.safetensors"
+    adapter_cfg = f"{UIT}/adapter/adapter_config.json"
+    hervat = False
+    if os.path.isfile(adapter_gewichten) and os.path.isfile(adapter_cfg) and os.path.isfile(stand):
         with open(stand, encoding="utf-8") as f:
-            minuten, verlies = (lambda d: (d["minuten"], d["verlies"]))(json.load(f))
-    else:
+            vorige = json.load(f)
+        verwacht_hash = vorige.get("adapter_sha256")
+        if not verwacht_hash or sha256(adapter_gewichten) == verwacht_hash:
+            print("adapter bestaat al en is geldig; training overgeslagen", flush=True)
+            minuten, verlies = vorige["minuten"], vorige["verlies"]
+            bf16 = vorige.get("bf16", bf16)
+            gpu_naam = vorige.get("gpu", gpu_naam)
+            hervat = True
+        else:
+            print("opgeslagen adapter beschadigd (hash wijkt af); training start opnieuw", flush=True)
+    if not hervat:
         minuten, verlies = train(torch, ds_train, ds_val, tok, revisie, bf16)
         with open(stand, "w", encoding="utf-8") as f:
-            json.dump({"minuten": minuten, "verlies": verlies}, f)
+            json.dump({
+                "minuten": minuten, "verlies": verlies, "bf16": bf16, "gpu": gpu_naam,
+                "adapter_sha256": sha256(adapter_gewichten),
+            }, f)
         if bewaar_tussenstand(UIT, DRIVE_BACKUP):
             print(f"Adapter en training.json direct veiliggesteld in {DRIVE_BACKUP}", flush=True)
     import gc
@@ -346,7 +362,7 @@ def main():
         "herkomst": cfg["herkomst"],
         "methode": "QLoRA (4-bit nf4) op alle lineaire lagen, alleen antwoorden in het verlies", "rang": 16, "rondes": RONDES,
         "leertempo": 2e-4, "partij": 8, "max_tokens": MAX_TOKENS, "startgetal": STARTGETAL, "bf16": bf16,
-        "gpu": torch.cuda.get_device_name(0) if torch.cuda.is_available() else None,
+        "gpu": gpu_naam,
         "train": len(ds_train), "validatie": len(ds_val), "te_lang_weggelaten": te_lang, "minuten_training": minuten, "verlies": verlies,
         "invoer_sha256": {train_naam: sha256(vind(train_naam, cfg["data_versie"])), val_naam: sha256(vind(val_naam, cfg["data_versie"]))},
         "adapter_sha256": sha256(f"{UIT}/adapter/adapter_model.safetensors"),

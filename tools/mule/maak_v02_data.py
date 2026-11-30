@@ -20,6 +20,7 @@ Gebruik:
 """
 import argparse
 import csv
+import io
 import json
 import random
 import re
@@ -39,9 +40,10 @@ PRIVACY_TWIJFEL = re.compile(
 
 # Patronen die duiden op een teambelofte in de tekst; verboden als `taken` leeg is.
 TEAMBELOFTE_RE = re.compile(
-    r"\b(?:ik vraag (?:marketing|klantenservice|growth|creative|shopify|dropshipping|finance|boekhouding|facturatie|video|stream)|"
-    r"ik zet [a-z ]+ aan het werk|ik schakel [a-z ]+ in|i will ask (?:the )?(?:marketing|creative|growth|customer|shopify|finance)|"
-    r"i'm assigning|i have assigned)\b",
+    r"(?:\b(?:ik vraag (?:de )?(?:marketing|klantenservice|growth|creative|shopify(?:-agent)?|dropshipping|finance|boekhouding|facturatie|video|stream)|"
+    r"ik zet [a-z-]+(?: [a-z-]+)* (?:aan het werk|op )|ik schakel [a-z-]+(?: [a-z-]+)* in|"
+    r"i will ask (?:the )?(?:marketing|creative|growth|customer|shopify|finance|video|dropshipping|stream)|"
+    r"i'm assigning|i have assigned)\b|سأطلب من|سأكلّف)",
     re.IGNORECASE,
 )
 
@@ -98,7 +100,7 @@ def leerbank_naar_voorbeelden(pad: Path) -> tuple[list, dict]:
     if pad.suffix.lower() == ".json":
         ruw = json.loads(tekst)
     else:
-        ruw = list(csv.DictReader(tekst.splitlines()))
+        ruw = list(csv.DictReader(io.StringIO(tekst)))
 
     uit = []
     stats = {"totaal": len(ruw), "overgenomen": 0, "overgeslagen_niet_lokaal": 0, "overgeslagen_oordeel": 0, "overgeslagen_privacy": 0, "overgeslagen_leeg": 0}
