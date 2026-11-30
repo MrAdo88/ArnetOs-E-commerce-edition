@@ -1,4 +1,4 @@
-"""The Mule (B371): ARIA-voorbeelden samenvoegen, controleren en verdelen in train en validatie.
+"""The Mule (B389): ARIA-voorbeelden samenvoegen, controleren en verdelen in train en validatie.
 
   python3 tools/mule/maak_data.py DEEL1.jsonl DEEL2.jsonl ... --uit MAP
 

@@ -1,4 +1,4 @@
-//! Trainingsvoorbeelden in precies de vorm van de app (B371): ARIA stelt elke voorbeeldvraag via `assistent::ask_agent`,
+//! Trainingsvoorbeelden in precies de vorm van de app (B389): ARIA stelt elke voorbeeldvraag via `assistent::ask_agent`,
 //! zoals in de app, aan een nagebootste Ollama die de echte opdracht (systeeminstructie + vraag, met het eerdere
 //! gesprek erin) opneemt en het gegeven ideale antwoord (JSON) teruggeeft. Zo komen de trainingsvoorbeelden exact
 //! overeen met wat het model in de app krijgt, en zie je of ARNET's eigen controles het ideale antwoord ongemoeid laten.

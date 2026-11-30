@@ -1,4 +1,4 @@
-"""The Mule v0.1 (B371): Qwen2.5-7B-Instruct bijtrainen op ARIA-voorbeelden, op een gratis Kaggle-GPU.
+"""The Mule v0.1 (B389): Qwen2.5-7B-Instruct bijtrainen op ARIA-voorbeelden, op een gratis GPU (Colab/Kaggle).
 
 Draait als Kaggle-script (GPU aan, internet aan). Invoer: `train.jsonl` en `validatie.jsonl` uit een Kaggle-dataset of anders van GitHub (vaste versie, controlegetal)
 (regels {"id", "messages": [system, user, assistant]}, gemaakt met `crates/arnet-core/tests/aria_trainingsdata.rs`,
