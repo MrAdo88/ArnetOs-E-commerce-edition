@@ -1,28 +1,30 @@
-"""The Mule v0.1 (B389): Qwen2.5-7B-Instruct bijtrainen op ARIA-voorbeelden, op een gratis GPU (Colab/Kaggle).
+"""The Mule (B389 / v0.2): Qwen2.5-7B-Instruct bijtrainen op ARIA-voorbeelden, op een gratis GPU (Colab/Kaggle).
 
-Draait als Kaggle-script (GPU aan, internet aan). Invoer: `train.jsonl` en `validatie.jsonl` uit een Kaggle-dataset of anders van GitHub (vaste versie, controlegetal)
-(regels {"id", "messages": [system, user, assistant]}, gemaakt met `crates/arnet-core/tests/aria_trainingsdata.rs`,
-dus precies in de vorm van de app). Uitvoer in /kaggle/working:
-  - adapter/                  de LoRA-adapter (klein; bewaren)
-  - mule-v0.1-q4_k_m.gguf     het samengevoegde model, 4-bit, voor Ollama (zelfde formaat als qwen2.5:7b uit Ollama)
-  - trainingsverslag.json     instellingen, verlies per ronde, controlegetallen
+Invoer: `train-v0.2.jsonl` en `validatie-v0.2.jsonl` (of v0.1 met `MULE_VERSIE=v0.1`) van GitHub op een vaste commit
+met SHA-256-controle (regels {"id", "messages": [system, user, assistant]}, gemaakt met
+`crates/arnet-core/tests/aria_trainingsdata.rs`, dus precies in de vorm van de app). Uitvoer in MULE_UIT:
+  - adapter/                      de LoRA-adapter (direct na training ook geback-upt naar MULE_DRIVE_BACKUP)
+  - mule-v0.2-q4_k_m.gguf         het samengevoegde model, 4-bit, voor Ollama (zelfde formaat als qwen2.5:7b)
+  - trainingsverslag-v0.2.json    instellingen, verlies per ronde, controlegetallen
 
 Alleen de antwoorden van ARIA tellen mee in het verlies (de instructie en de vraag niet). Basismodel:
-Qwen/Qwen2.5-7B-Instruct (Apache-2.0), vaste revisie.
+Qwen/Qwen2.5-7B-Instruct (Apache-2.0), vastgepinde revisie.
 """
-import glob, hashlib, json, os, subprocess, sys, time
+import glob, hashlib, json, os, shutil, subprocess, sys, time
 
 # Minder versnippering van het GPU-geheugen (vóór het laden van torch).
 os.environ.setdefault("PYTORCH_CUDA_ALLOC_CONF", "expandable_segments:True")
 
 BASIS = "Qwen/Qwen2.5-7B-Instruct"
-REVISIE = os.environ.get("MULE_REVISIE", "main")
+REVISIE = os.environ.get("MULE_REVISIE", "a09a35458c702b33eeacc393d103063234e8bc28")
+MULE_VERSIE = os.environ.get("MULE_VERSIE", "v0.2")
 RONDES = int(os.environ.get("MULE_RONDES", "2"))
 MAX_TOKENS = int(os.environ.get("MULE_MAX_TOKENS", "6144"))
-STARTGETAL = 20261127
-# Uitvoer en werkmap: Kaggle als standaard; het Colab-notebook zet ze op /content/...
+STARTGETAL = 20261130 if MULE_VERSIE == "v0.2" else 20261127
+# Uitvoer, werkmap en optionele directe back-upmap (bijv. Google Drive in Colab) na het trainen.
 UIT = os.environ.get("MULE_UIT", "/kaggle/working")
 WERK = os.environ.get("MULE_WERK", "/tmp")
+DRIVE_BACKUP = os.environ.get("MULE_DRIVE_BACKUP", "")
 # Vaste versies, zodat Kaggle en Colab hetzelfde draaien.
 # llama.cpp-versie waarmee Dunky v0.7 bit voor bit reproduceerbaar is omgezet (B346).
 LLAMACPP = "a28feb45892a417176f5c3665c786715aff3c12a"
@@ -42,12 +44,32 @@ def sha256(pad):
     return h.hexdigest()
 
 
-# Zonder Kaggle-dataset: de data uit de (openbare) repo op een vaste versie, met controle op de inhoud.
-DATA_VERSIE = "f9742d52ef83c92f95de93d94245c47ee5c16db1"
+# De data uit de (openbare) repo op een vaste versie, met controle op de inhoud.
 DATA_URL = "https://raw.githubusercontent.com/MrAdo88/ArnetOs-E-commerce-edition/{versie}/tools/mule/data/{naam}"
+VERSIES = {
+    "v0.1": {
+        "data_versie": "f9742d52ef83c92f95de93d94245c47ee5c16db1",
+        "train": "train.jsonl",
+        "validatie": "validatie.jsonl",
+        "gguf": "mule-v0.1-q4_k_m.gguf",
+        "verslag": "trainingsverslag.json",
+        "herkomst": "synthetisch (v0.1 proefmodel, niet voor openbare distributie)",
+    },
+    "v0.2": {
+        "data_versie": "d55abca715c7ee7f1b717e88a61b661ceaa14bd4",
+        "train": "train-v0.2.jsonl",
+        "validatie": "validatie-v0.2.jsonl",
+        "gguf": "mule-v0.2-q4_k_m.gguf",
+        "verslag": "trainingsverslag-v0.2.json",
+        "herkomst": "100% eigen ARNET-voorbeelden in repo (geen Claude/OpenAI-uitvoer)",
+    },
+}
+DATA_VERSIE = VERSIES[MULE_VERSIE]["data_versie"]
 DATA_SHA256 = {
     "train.jsonl": "c3cdbf55d25373c3c4385f72bd1ceeb82a7f988c8543a241b94962d3abef59a1",
     "validatie.jsonl": "abeeee4fd099f6b9fd16d39047b49b4015de3ef055e83ccbff94a3aa82bdf2bf",
+    "train-v0.2.jsonl": "b2674c94cbc6dfb0eef27637438b4e06c10ced320b7b7b50aa7a4a601911ab9f",
+    "validatie-v0.2.jsonl": "dc847e947d2e340e1afff916d50cc337ba3d6f61bbcdc748f222a1d96c07fa9c",
 }
 
 
@@ -59,7 +81,7 @@ def controleer(pad, naam):
     return pad
 
 
-def vind(naam):
+def vind(naam, data_versie=None):
     gevonden = glob.glob(f"/kaggle/input/**/{naam}", recursive=True)
     if gevonden:
         return controleer(gevonden[0], naam)
@@ -67,8 +89,23 @@ def vind(naam):
     if not os.path.exists(pad):
         import urllib.request
         os.makedirs(f"{UIT}/data", exist_ok=True)
-        urllib.request.urlretrieve(DATA_URL.format(versie=DATA_VERSIE, naam=naam), pad)
+        urllib.request.urlretrieve(DATA_URL.format(versie=data_versie or DATA_VERSIE, naam=naam), pad)
     return controleer(pad, naam)
+
+
+def bewaar_tussenstand(uit_map, backup_map):
+    """Kopieer de net getrainde adapter en training.json direct naar een veilige map (bijv. Google Drive),
+    nog vóór samenvoegen en GGUF-omzetting, zodat hervatten altijd werkt na een verbroken Colab-sessie."""
+    if not backup_map:
+        return False
+    os.makedirs(backup_map, exist_ok=True)
+    adapter_bron = os.path.join(uit_map, "adapter")
+    stand_bron = os.path.join(uit_map, "training.json")
+    if os.path.isdir(adapter_bron):
+        shutil.copytree(adapter_bron, os.path.join(backup_map, "adapter"), dirs_exist_ok=True)
+    if os.path.isfile(stand_bron):
+        shutil.copy2(stand_bron, os.path.join(backup_map, "training.json"))
+    return True
 
 
 def lora_schaal(cfg):
@@ -142,7 +179,11 @@ def antwoord_verlies(model, inputs, num_items_in_batch=None):
     if labels.shape[0] != 1:
         raise ValueError("antwoord_verlies verwacht partijgrootte 1")
     doelen = (labels[0] != -100).nonzero().flatten()
+    if len(doelen) == 0:
+        raise ValueError("antwoord_verlies verwacht minstens één antwoordtoken")
     eerste = int(doelen[0])
+    if eerste == 0:
+        raise ValueError("antwoord_verlies verwacht minstens één vraagtoken vóór het antwoord")
     if int(doelen[-1]) != labels.shape[1] - 1 or len(doelen) != labels.shape[1] - eerste:
         raise ValueError("het antwoord moet aaneengesloten achteraan staan")
     n = labels.shape[1] - eerste + 1  # logits vanaf de positie vóór het eerste antwoordtoken
@@ -235,8 +276,12 @@ def main():
     tok = AutoTokenizer.from_pretrained(BASIS, revision=revisie)
     tok.pad_token = tok.pad_token or tok.eos_token
 
+    cfg = VERSIES[MULE_VERSIE]
+    train_naam, val_naam = cfg["train"], cfg["validatie"]
+
     def lees(naam):
-        return [json.loads(l) for l in open(vind(naam), encoding="utf-8") if l.strip()]
+        with open(vind(naam, cfg["data_versie"]), encoding="utf-8") as f:
+            return [json.loads(l) for l in f if l.strip()]
 
     te_lang = []
 
@@ -248,6 +293,8 @@ def main():
             geheel = vraagdeel + m[2]["content"] + "<|im_end|>\n"
             ids_vraag = tok(vraagdeel, add_special_tokens=False)["input_ids"]
             ids = tok(geheel, add_special_tokens=False)["input_ids"]
+            if ids[:len(ids_vraag)] != ids_vraag:
+                raise ValueError(f"{r['id']}: BPE-grens tussen vraag en antwoord verschoven")
             if len(ids) > MAX_TOKENS:
                 # Niet afkappen: dan valt juist het antwoord weg. Te lang = niet meetrainen (staat in het verslag).
                 te_lang.append(r["id"])
@@ -256,9 +303,9 @@ def main():
             uit.append({"input_ids": ids, "attention_mask": [1] * len(ids), "labels": labels})
         return Dataset.from_list(uit)
 
-    train_rijen, val_rijen = lees("train.jsonl"), lees("validatie.jsonl")
+    train_rijen, val_rijen = lees(train_naam), lees(val_naam)
     ds_train, ds_val = maak(train_rijen), maak(val_rijen)
-    print(f"train {len(ds_train)} van {len(train_rijen)}, validatie {len(ds_val)} van {len(val_rijen)}, te lang (weggelaten): {te_lang}, "
+    print(f"[{MULE_VERSIE}] train {len(ds_train)} van {len(train_rijen)}, validatie {len(ds_val)} van {len(val_rijen)}, te lang (weggelaten): {te_lang}, "
           f"langste {max(len(x) for x in ds_train['input_ids'])} tokens", flush=True)
     bf16 = mag_bf16(torch)
     print(f"GPU: {torch.cuda.get_device_name(0) if torch.cuda.is_available() else 'geen'}, bf16={bf16}", flush=True)
@@ -266,12 +313,14 @@ def main():
     if os.path.exists(f"{UIT}/adapter/adapter_model.safetensors") and os.path.exists(stand):
         # Hervatten (bijvoorbeeld "Run all" opnieuw in dezelfde Colab-sessie): niet nog eens 1,5 uur trainen.
         print("adapter bestaat al; training overgeslagen", flush=True)
-        with open(stand) as f:
+        with open(stand, encoding="utf-8") as f:
             minuten, verlies = (lambda d: (d["minuten"], d["verlies"]))(json.load(f))
     else:
         minuten, verlies = train(torch, ds_train, ds_val, tok, revisie, bf16)
-        with open(stand, "w") as f:
+        with open(stand, "w", encoding="utf-8") as f:
             json.dump({"minuten": minuten, "verlies": verlies}, f)
+        if bewaar_tussenstand(UIT, DRIVE_BACKUP):
+            print(f"Adapter en training.json direct veiliggesteld in {DRIVE_BACKUP}", flush=True)
     import gc
     gc.collect()
     torch.cuda.empty_cache()
@@ -286,23 +335,25 @@ def main():
     # Alleen wat de omzetting nodig heeft; de volledige requirements zouden torch/numpy van de GPU-omgeving vervangen.
     sh(f"pip install -q {WERK}/llama.cpp/gguf-py sentencepiece protobuf")
     sh(f"python {WERK}/llama.cpp/convert_hf_to_gguf.py {WERK}/mule --outtype f16 --outfile {WERK}/mule-f16.gguf")
-    import shutil
     shutil.rmtree(f"{WERK}/mule", ignore_errors=True)
     sh(f"cmake -S {WERK}/llama.cpp -B {WERK}/build -DGGML_CUDA=OFF -DLLAMA_CURL=OFF >/dev/null && cmake --build {WERK}/build --target llama-quantize -j 4 >/dev/null")
-    sh(f"{WERK}/build/bin/llama-quantize {WERK}/mule-f16.gguf {UIT}/mule-v0.1-q4_k_m.gguf Q4_K_M")
+    gguf_pad = f"{UIT}/{cfg['gguf']}"
+    sh(f"{WERK}/build/bin/llama-quantize {WERK}/mule-f16.gguf {gguf_pad} Q4_K_M")
     if os.path.exists(f"{WERK}/mule-f16.gguf"):
         os.remove(f"{WERK}/mule-f16.gguf")
     verslag = {
-        "model": "The Mule v0.1 (adapter)", "basis": BASIS, "basis_revisie": revisie, "basis_licentie": "Apache-2.0",
+        "model": f"The Mule {MULE_VERSIE} (adapter)", "basis": BASIS, "basis_revisie": revisie, "basis_licentie": "Apache-2.0",
+        "herkomst": cfg["herkomst"],
         "methode": "QLoRA (4-bit nf4) op alle lineaire lagen, alleen antwoorden in het verlies", "rang": 16, "rondes": RONDES,
         "leertempo": 2e-4, "partij": 8, "max_tokens": MAX_TOKENS, "startgetal": STARTGETAL, "bf16": bf16,
         "gpu": torch.cuda.get_device_name(0) if torch.cuda.is_available() else None,
         "train": len(ds_train), "validatie": len(ds_val), "te_lang_weggelaten": te_lang, "minuten_training": minuten, "verlies": verlies,
-        "invoer_sha256": {"train.jsonl": sha256(vind("train.jsonl")), "validatie.jsonl": sha256(vind("validatie.jsonl"))},
+        "invoer_sha256": {train_naam: sha256(vind(train_naam, cfg["data_versie"])), val_naam: sha256(vind(val_naam, cfg["data_versie"]))},
         "adapter_sha256": sha256(f"{UIT}/adapter/adapter_model.safetensors"),
-        "gguf_q4_k_m_sha256": sha256(f"{UIT}/mule-v0.1-q4_k_m.gguf"),
+        "gguf_q4_k_m_sha256": sha256(gguf_pad),
     }
-    json.dump(verslag, open(f"{UIT}/trainingsverslag.json", "w"), indent=2)
+    with open(f"{UIT}/{cfg['verslag']}", "w", encoding="utf-8") as f:
+        json.dump(verslag, f, indent=2)
     print(json.dumps({k: v for k, v in verslag.items() if k != "verlies"}, indent=2), flush=True)
 
 
