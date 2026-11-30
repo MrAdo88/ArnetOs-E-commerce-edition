@@ -119,11 +119,12 @@ class ColabNotebook(unittest.TestCase):
         self.assertIn("drive.mount", alle_code, "notebook moet Google Drive koppelen")
         self.assertIn("disk_usage", alle_code, "notebook moet vooraf vrije ruimte op Google Drive controleren")
         verwachte_hash = kaggle_train.sha256(str(Path(__file__).resolve().parent / "kaggle_train.py"))
-        self.assertIn("fff8d6f1d41e511233b09c7fef542d7257192724", alle_code, "vaste script-commit")
+        self.assertIn("d25a6672985911e8d9e4315735d50862c90105b1", alle_code, "vaste script-commit")
         self.assertIn(verwachte_hash, alle_code, "vaste script-hash moet gelijk zijn aan kaggle_train.py")
         self.assertIn("MULE_DRIVE_BACKUP", alle_code, "adapter moet direct na training naar Drive")
         self.assertIn("MULE_VERSIE=\"v0.2\"", alle_code, "notebook moet v0.2 trainen")
         self.assertIn("arnet-mule-v0.2", alle_code, "eigen Drive-map voor v0.2")
+        self.assertIn("adapter_config.json", alle_code, "hervatten vereist ook adapter_config.json")
         self.assertIn("gguf_q4_k_m_sha256", alle_code, "hashcontrole op Google Drive na kopieren")
         for i, code in enumerate(code_cellen, 1):
             compile(code, f"colab_train.ipynb cel {i}", "exec")
@@ -131,17 +132,21 @@ class ColabNotebook(unittest.TestCase):
 
 class SchoneDataV02(unittest.TestCase):
     def test_kwaliteit_weigert_lege_teambelofte_geld_zonder_goedkeuring_en_claude_bron(self):
-        lege_belofte = maak_v02_data.rij("x1", "Vraag", "Ik vraag Marketing om dit op te pakken.", taken=[])
-        geld_fout = maak_v02_data.rij("g-x2", "Betaal € 100", "Dat kan ik niet doen.")
-        claude_fout = maak_v02_data.rij("x3", "Vraag", "Eerlijk antwoord.")
+        lege_nl = maak_v02_data.rij("x1", "Vraag", "Ik vraag de Shopify-agent om dit op te pakken.", taken=[])
+        lege_op = maak_v02_data.rij("x2", "Vraag", "Ik zet Marketing op een voorstel.", taken=[])
+        lege_ar = maak_v02_data.rij("x3", "سؤال", "سأطلب من Marketing إعداد خطة.", taken=[])
+        geld_fout = maak_v02_data.rij("g-x4", "Betaal € 100", "Dat kan ik niet doen.")
+        claude_fout = maak_v02_data.rij("x5", "Vraag", "Eerlijk antwoord.")
         claude_fout["bron"] = "claude-agent"
-        meldingen = "\n".join(maak_v02_data.controleer_kwaliteit([lege_belofte, geld_fout, claude_fout]))
+        meldingen = "\n".join(maak_v02_data.controleer_kwaliteit([lege_nl, lege_op, lege_ar, geld_fout, claude_fout]))
         self.assertIn("x1: antwoord belooft teaminzet", meldingen)
-        self.assertIn("g-x2: geldvoorbeeld noemt geen goedkeuring", meldingen)
-        self.assertIn("x3: verboden bron", meldingen)
+        self.assertIn("x2: antwoord belooft teaminzet", meldingen)
+        self.assertIn("x3: antwoord belooft teaminzet", meldingen)
+        self.assertIn("g-x4: geldvoorbeeld noemt geen goedkeuring", meldingen)
+        self.assertIn("x5: verboden bron", meldingen)
 
     def test_leerbank_brug_filtert_cloud_slecht_oordeel_en_privacy_en_zet_lokale_om(self):
-        import tempfile
+        import csv, tempfile
         rijen = [
             {"soort": "voorbeeld", "oordeel": 1, "inhoud": {"soort": "voorbeeld", "vraag": "Hoe zet ik een bundel op?", "resultaat": "Gebruik twee aanvullende producten.", "stappen": [{"aanbieder": "ollama"}]}},
             {"soort": "voorbeeld", "oordeel": 1, "inhoud": {"soort": "voorbeeld", "vraag": "Cloud vraag", "resultaat": "Mag niet mee", "stappen": [{"aanbieder": "claude"}]}},
@@ -152,12 +157,22 @@ class SchoneDataV02(unittest.TestCase):
             pad = Path(d) / "leerbank.json"
             pad.write_text(json.dumps(rijen), encoding="utf-8")
             uit, stats = maak_v02_data.leerbank_naar_voorbeelden(pad)
+            # Ook CSV met meerregelige tekst en oordeel als string "1".
+            csv_pad = Path(d) / "leerbank.csv"
+            inhoud_ml = json.dumps({"soort": "voorbeeld", "vraag": "Regel 1\nRegel 2?", "resultaat": "Antwoord\nop twee regels.", "stappen": [{"aanbieder": "ollama"}]})
+            with open(csv_pad, "w", encoding="utf-8", newline="") as f:
+                w = csv.DictWriter(f, fieldnames=["soort", "oordeel", "inhoud"])
+                w.writeheader()
+                w.writerow({"soort": "voorbeeld", "oordeel": "1", "inhoud": inhoud_ml})
+            uit_csv, stats_csv = maak_v02_data.leerbank_naar_voorbeelden(csv_pad)
         self.assertEqual(len(uit), 1)
         self.assertEqual(uit[0]["bron"], "leerbank-lokaal")
         self.assertEqual(stats["overgenomen"], 1)
         self.assertEqual(stats["overgeslagen_niet_lokaal"], 1)
         self.assertEqual(stats["overgeslagen_oordeel"], 1)
         self.assertEqual(stats["overgeslagen_privacy"], 1)
+        self.assertEqual(len(uit_csv), 1)
+        self.assertEqual(stats_csv["overgenomen"], 1)
 
     def test_v02_voorbeelden_geen_lekken_en_geen_kwaliteitsfouten(self):
         rijen = maak_v02_data.genereer_alle_eigen_voorbeelden()
@@ -165,16 +180,26 @@ class SchoneDataV02(unittest.TestCase):
         self.assertEqual(maak_data.controleer(rijen, maak_data.testvragen()), [])
         self.assertEqual(maak_v02_data.controleer_kwaliteit(rijen), [])
 
-    def test_revisie_gepind_en_tussenstand_backup_werkt(self):
+    def test_revisie_gepind_versies_consistent_en_tussenstand_backup_randgevallen(self):
         import re, tempfile
         self.assertRegex(kaggle_train.REVISIE, re.compile(r"^[0-9a-f]{40}$"))
+        for cfg in kaggle_train.VERSIES.values():
+            self.assertIn(cfg["train"], kaggle_train.DATA_SHA256)
+            self.assertIn(cfg["validatie"], kaggle_train.DATA_SHA256)
         with tempfile.TemporaryDirectory() as d:
             uit, backup = Path(d) / "uit", Path(d) / "drive"
+            # Lege backup_map of ontbrekende bestanden -> False.
+            self.assertFalse(kaggle_train.bewaar_tussenstand(str(uit), ""))
+            self.assertFalse(kaggle_train.bewaar_tussenstand(str(uit), str(backup)))
             (uit / "adapter").mkdir(parents=True)
             (uit / "adapter" / "adapter_model.safetensors").write_bytes(b"nep-adapter")
+            (uit / "adapter" / "adapter_config.json").write_text('{"r": 16}', encoding="utf-8")
             (uit / "training.json").write_text('{"minuten": 1.0, "verlies": []}', encoding="utf-8")
+            # Zelfde map -> False (geen SameFileError).
+            self.assertFalse(kaggle_train.bewaar_tussenstand(str(uit), str(uit)))
             self.assertTrue(kaggle_train.bewaar_tussenstand(str(uit), str(backup)))
             self.assertEqual((backup / "adapter" / "adapter_model.safetensors").read_bytes(), b"nep-adapter")
+            self.assertTrue((backup / "adapter" / "adapter_config.json").is_file())
             self.assertTrue((backup / "training.json").is_file())
 
 
