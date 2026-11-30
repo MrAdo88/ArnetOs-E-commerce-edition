@@ -5,7 +5,7 @@ import { BotText, RichText } from "./components/Chat";
 import { isComputerRequest, unreadFor } from "./components/RightRail";
 import { litSegments } from "./components/KittMeter";
 import { bandLevels, closeAudio, encodeWav16k, resampleTo16k, smooth, fromBase64, toBase64 } from "./lib/voice";
-import { expectedStt, sttLang, sttMotorName, sttStatusText } from "./lib/sttMotor";
+import { expectedStt, liveSttPieces, sttLang, sttMotorName, sttStatusText } from "./lib/sttMotor";
 import { resetTracked, trackDownload } from "./lib/downloads";
 import { INTEGRATIONS } from "./lib/integraties";
 import { GROUPS, groupOf, MERGED, mergedOf, PAGES, type Page } from "./lib/navigatie";
@@ -554,6 +554,20 @@ describe("Command Center", () => {
     expect(buttons.map((b) => b.disabled)).toEqual([false, true]);
     fireEvent.click(buttons[0]);
     await waitFor(async () => expect((await backend.getSettings()).meta_ad_account_id).toBe("act_1234567"));
+  });
+
+  it("B386: de spraakknoppen onder de avatar zitten onder één knop Spraak, standaard dicht, en klappen uit na een klik", async () => {
+    render(<App backend={createMockBackend()} />);
+    await screen.findByText("Systeemstatus");
+    const rail = within(screen.getByRole("complementary", { name: "Agents, stem en gesprek" }));
+    const fold = (await rail.findByText("Spraak", { selector: "summary span" })).closest("details")!;
+    expect(fold.open).toBe(false);
+    expect(fold.querySelector(".quick-actions")).toBeTruthy();
+    expect(fold.querySelector("summary")!.getAttribute("title")).toBe("Spraakknoppen tonen of verbergen");
+    fireEvent.click(fold.querySelector("summary")!);
+    expect(fold.open).toBe(true);
+    fireEvent.click(fold.querySelector("summary")!);
+    expect(fold.open).toBe(false);
   });
 
   it("Hey ARIA (B127): alleen na een klik; zonder microfoon gaat het netjes weer uit met uitleg", async () => {
@@ -2379,6 +2393,18 @@ describe("Command Center", () => {
       "Whisper small (lokaal, laatst gebruikt) · Parakeet TDT v3 mislukte (kapot); Whisper gebruikt",
     );
     expect(sttMotorName({ model: "turbo", engine: "whisper-cli" })).toBe("Whisper turbo");
+    // B388: met online aan geen meeschrijfstukken (één keer de hele opname), net als bij "nauwkeurig".
+    expect(liveSttPieces(snel)).toBe(true);
+    expect(liveSttPieces({ ...snel, voice_stt_online: true })).toBe(false);
+    expect(liveSttPieces({ ...snel, voice_stt_mode: "nauwkeurig" })).toBe(false);
+    // B388: online aan = eerst OpenAI, anders lokaal; na een vraag eerlijk online of lokaal (met de reden).
+    expect(expectedStt(status(["parakeet"]), { ...snel, voice_stt_online: true }, "nl")).toBe("OpenAI (online), anders Parakeet TDT v3 (lokaal)");
+    expect(sttStatusText(status(["parakeet"]), { ...snel, voice_stt_online: true }, "nl", { model: "gpt-4o-mini-transcribe", engine: "openai", fallback: "" })).toBe(
+      "OpenAI gpt-4o-mini-transcribe (online, laatst gebruikt)",
+    );
+    expect(
+      sttStatusText(status(["parakeet"]), { ...snel, voice_stt_online: true }, "nl", { model: "parakeet", engine: "sherpa-parakeet", fallback: "online herkenning (OpenAI) mislukte (geen tegoed); Parakeet TDT v3 gebruikt" }),
+    ).toBe("Parakeet TDT v3 (lokaal, laatst gebruikt) · online herkenning (OpenAI) mislukte (geen tegoed); Parakeet TDT v3 gebruikt");
     // "auto" volgt de kern (B239): eigen keuze, anders de gesprekstaal; Arabisch → Whisper.
     expect(sttLang({ voice_lang: "auto", chat_language: "ar", ui_language: "nl" })).toBe("ar");
     expect(sttLang({ voice_lang: "auto", chat_language: "", ui_language: "en" })).toBe("en");
@@ -2651,6 +2677,64 @@ describe("Command Center", () => {
     await waitFor(async () => expect((await backend.weergaveGet()).voice_barge_in).toBe(true));
   });
 
+  it("Voice Studio: online herkenning (OpenAI) staat uit, kan alleen aan met sleutel en valt eerlijk terug (B388)", async () => {
+    const backend = createMockBackend();
+    render(<App backend={backend} />);
+    await screen.findByText("Systeemstatus");
+    nav("Voice Studio");
+    const speed = within(await screen.findByRole("group", { name: "Snelheid van gesprekken" }));
+    const box = within(speed.getByRole("group", { name: "Online herkenning (OpenAI)" }));
+    // Eerlijk vooraf: waar je stem heen gaat, dat het geld kost en internet nodig heeft.
+    expect(box.getByText(/OpenAI in de Verenigde Staten/).textContent).toMatch(/geld per minuut.*prijzen van OpenAI.*alleen met internet/);
+    const toggle = box.getByRole("checkbox", { name: /Online herkenning \(OpenAI\) aan/ }) as HTMLInputElement;
+    expect(toggle.checked).toBe(false);
+    expect((await backend.getSettings()).voice_stt_online).toBe(false);
+    // Zonder sleutel: niet aan te zetten, ook niet buiten het scherm om (zelfde regel als de kern).
+    expect(toggle.disabled).toBe(true);
+    expect(box.getByText(/Nog nodig om dit aan te zetten: een OpenAI-sleutel/)).toBeTruthy();
+    const fresh = await backend.getSettings();
+    await expect(backend.patchSettings({ revision: fresh.revision ?? "", voice_stt_online: true })).rejects.toMatch(/OpenAI-sleutel/);
+    // Sleutel in de keyring (hier in het scherm zelf): dan wel.
+    const keyField = (await box.findByLabelText(/OpenAI API-sleutel/)) as HTMLInputElement;
+    expect(keyField.type).toBe("password");
+    fireEvent.change(keyField, { target: { value: "sk-test-nep" } });
+    fireEvent.click(within(keyField.closest(".secret-field") as HTMLElement).getByRole("button", { name: "Opslaan" }));
+    await waitFor(() => expect(toggle.disabled).toBe(false));
+    fireEvent.click(toggle);
+    await waitFor(async () => expect((await backend.getSettings()).voice_stt_online).toBe(true));
+    // De demo stuurt nooit iets naar OpenAI: eerlijk "mislukt", lokaal verstaan, en een regel in het logboek.
+    await backend.voiceInstallStt("base");
+    const wav = "RIFF" + "\0".repeat(44 + 9000);
+    const t = await backend.voiceTranscribeTimed(btoa(wav), "nl");
+    expect(t.engine).not.toBe("openai");
+    expect(t.online).toMatch(/^mislukt: demo/);
+    expect(t.fallback).toMatch(/online herkenning \(OpenAI\) mislukte.*Whisper gebruikt/);
+    const log = await backend.readLog(20);
+    expect(log.some((e) => e.action === "Spraakherkenning online (OpenAI)" && e.detail.startsWith("mislukt") && !e.detail.includes("verkoop"))).toBe(true);
+    // "Alleen lokaal" (Hey ARIA, meeschrijfstukken): geen poging, geen regel.
+    const lokaal = await backend.voiceTranscribeTimed(btoa(wav), "nl", true);
+    expect(lokaal.online).toBe("");
+    expect((await backend.readLog(50)).filter((e) => e.action === "Spraakherkenning online (OpenAI)")).toHaveLength(1);
+    // Maandgrens: verbruik en grens staan erbij; grens 0 = niets verstuurd, eerlijk gemeld.
+    expect(box.getByRole("status", { name: "Verbruik online herkenning" }).textContent).toBe("Deze maand 0,0 van 60 minuten online gebruikt");
+    fireEvent.change(box.getByLabelText("Maandgrens online (minuten opname)"), { target: { value: "0" } });
+    fireEvent.click(box.getByRole("button", { name: "Grens opslaan" }));
+    await waitFor(async () => expect((await backend.getSettings()).voice_stt_online_max_min).toBe(0));
+    await waitFor(() => expect(box.getByRole("status", { name: "Verbruik online herkenning" }).textContent).toBe("Deze maand 0,0 van 0 minuten online gebruikt"));
+    expect((await backend.voiceTranscribeTimed(btoa(wav), "nl")).online).toMatch(/maandgrens online herkenning bereikt/);
+    // "Alleen gratis AI op deze computer": lokaal, zonder regel in het logboek.
+    const cur = await backend.getSettings();
+    await backend.patchSettings({ revision: cur.revision ?? "", voice_stt_online_max_min: 60, ai_local_only: true });
+    expect((await backend.voiceTranscribeTimed(btoa(wav), "nl")).online).toMatch(/alleen gratis AI/);
+    expect((await backend.readLog(50)).filter((e) => e.action === "Spraakherkenning online (OpenAI)")).toHaveLength(1);
+    const cur2 = await backend.getSettings();
+    await backend.patchSettings({ revision: cur2.revision ?? "", ai_local_only: false });
+    // Met online aan is het geen "lokaal"-profiel meer; een lokaal profiel kiezen zet online weer uit.
+    await waitFor(() => expect(speed.getByRole("button", { name: "Gebalanceerd" }).getAttribute("aria-pressed")).toBe("false"));
+    fireEvent.click(speed.getByRole("button", { name: "Gebalanceerd" }));
+    await waitFor(async () => expect((await backend.getSettings()).voice_stt_online).toBe(false));
+  });
+
   it("Voice Studio: modellen, stem per agent en voice-over opslaan (B83)", async () => {
     const backend = createMockBackend();
     render(<App backend={backend} />);
@@ -2721,6 +2805,60 @@ describe("Command Center", () => {
     await waitFor(() => expect(within(voiceSelect).queryByRole("option", { name: /Supertonic 3 · M1/ })).toBeTruthy());
     fireEvent.change(voiceSelect, { target: { value: "supertonic-m1" } });
     await waitFor(async () => expect((await backend.weergaveGet()).voice_id).toBe("supertonic-m1"));
+  });
+
+  it("Voice Studio: meeschrijven met Kroko NL na een klik downloaden en aanzetten, met naamsvermelding (B375)", async () => {
+    const backend = createMockBackend();
+    render(<App backend={backend} />);
+    await screen.findByText("Systeemstatus");
+    nav("Voice Studio");
+    const box = within(await screen.findByRole("group", { name: "Meeschrijven" }));
+    expect(box.getByText(/© Banafo, licentie CC-BY-SA \(/)).toBeTruthy();
+    // Standaard uit en niet gedownload: eerst downloaden (eerlijke grootte, Sherpa-ONNX nog niet aanwezig).
+    expect((await backend.weergaveGet()).voice_live_kroko).toBe(false);
+    fireEvent.click(box.getByRole("button", { name: /Kroko NL downloaden \(186 MB, met Sherpa-ONNX\)/ }));
+    await waitFor(async () => expect((await backend.voiceStatus()).kroko?.installed).toBe(true));
+    fireEvent.click(await box.findByLabelText("Meeschrijven aan"));
+    await waitFor(async () => expect((await backend.weergaveGet()).voice_live_kroko).toBe(true));
+  });
+
+  it("Voice Studio: zonder meeschrijfprogramma geen downloadknop voor Kroko (B375-review)", async () => {
+    const backend = createMockBackend();
+    const orig = backend.voiceStatus.bind(backend);
+    backend.voiceStatus = async () => ({ ...(await orig()), kroko_program: false });
+    render(<App backend={backend} />);
+    await screen.findByText("Systeemstatus");
+    nav("Voice Studio");
+    const box = within(await screen.findByRole("group", { name: "Meeschrijven" }));
+    expect(box.getByText(/Het meeschrijfprogramma zit nog niet in deze versie/)).toBeTruthy();
+    expect(box.queryByRole("button", { name: /Kroko NL downloaden/ })).toBeNull();
+  });
+
+  it("Voice Studio: eigen woorden toevoegen en verwijderen; ze gaan mee met de bedrijfsnaam (B371)", async () => {
+    const backend = createMockBackend();
+    const st = await backend.getSettings();
+    await backend.patchSettings({ revision: st.revision ?? "", company_name: "Kasteel Wonen" });
+    render(<App backend={backend} />);
+    await screen.findByText("Systeemstatus");
+    nav("Voice Studio");
+    const box = within(await screen.findByRole("group", { name: "Eigen woorden" }));
+    fireEvent.change(box.getByLabelText("Nieuw woord"), { target: { value: "  Lumora   lamp " } });
+    fireEvent.click(box.getByRole("button", { name: /Toevoegen/ }));
+    expect(await box.findByRole("button", { name: "Lumora lamp verwijderen" })).toBeTruthy();
+    expect(box.getByLabelText("Woorden bij de volgende vraag").textContent).toContain("Kasteel Wonen, Lumora lamp");
+    // Belangrijkste achteraan in de Whisper-hint.
+    expect((await backend.voiceWords()).hint).toBe("Woorden: Lumora lamp, Kasteel Wonen.");
+    // Keuze uit: geen hint meer (de woorden zelf blijven).
+    fireEvent.click(box.getByLabelText(/Woordenlijst meegeven aan Whisper/));
+    await waitFor(async () => expect((await backend.voiceWords()).whisper_hint).toBe(false));
+    expect((await backend.voiceWords()).hint).toBe("");
+    // Ongeldig woord: eerlijke melding, niets opgeslagen.
+    fireEvent.change(box.getByLabelText("Nieuw woord"), { target: { value: "1" } });
+    fireEvent.click(box.getByRole("button", { name: /Toevoegen/ }));
+    expect((await box.findByRole("alert")).textContent).toMatch(/2 tot 60 tekens/);
+    fireEvent.click(box.getByRole("button", { name: "Lumora lamp verwijderen" }));
+    await waitFor(() => expect(box.queryByRole("button", { name: "Lumora lamp verwijderen" })).toBeNull());
+    expect((await backend.voiceWords()).own).toEqual([]);
   });
 
   it("Voice Studio: spraakdetectie (Silero VAD) na een klik downloaden; daarna meldt de herkenning dat ze gebruikt is (B366)", async () => {

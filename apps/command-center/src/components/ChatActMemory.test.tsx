@@ -92,7 +92,7 @@ describe("Handelingen in het gespreksgeheugen (B311)", () => {
     expect(text).toContain("1. Racefietsen (https://voorbeeld.nl/race)");
     expect(text).toContain("1. factuur-jansen.pdf (Documenten)");
     expect(ariaRecordText([{ ...results[0], message: "Zie https://voorbeeld.nl/race" }])).not.toContain("1. Racefietsen");
-    expect(ariaRecordText([{ step: results[0].step, outcome: "gelukt", message: "x".repeat(5000) }]).length).toBeLessThanOrEqual(3001);
+    expect(ariaRecordText([{ step: results[0].step, outcome: "gelukt", message: "x".repeat(15000) }]).length).toBeLessThanOrEqual(12001);
     // Een lange paginatekst wordt ingekort, zodat de links binnen wat de AI meekrijgt (1.500 tekens) blijven.
     const long = ariaRecordText([{ ...results[0], message: "y".repeat(5000) }]);
     expect(long.indexOf("https://voorbeeld.nl/race")).toBeLessThan(1500);

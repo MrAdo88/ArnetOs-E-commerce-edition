@@ -38,7 +38,7 @@ fn service(name: &str) -> String {
 }
 
 /// Toegestane sleutels met hun naam voor het actielogboek.
-pub const SECRETS: [(&str, &str); 58] = [
+pub const SECRETS: [(&str, &str); 59] = [
     ("openai_api_key", "OpenAI API-sleutel"),
     ("openai_admin_api_key", "OpenAI organisatiekosten — aparte admin-API-sleutel"),
     ("anthropic_api_key", "Claude (Anthropic) API-sleutel"),
@@ -87,6 +87,7 @@ pub const SECRETS: [(&str, &str); 58] = [
     ("brave_search_api_key", "Brave Search API-sleutel (zoeken op internet, optioneel)"),
     ("elevenlabs_api_key", "ElevenLabs API-sleutel (stem voor ARIA, optioneel en betaald)"),
     ("github_token", "GitHub-sleutel (fine-grained, alleen jouw repositories; optioneel)"),
+    ("arnet_broncode_github_token", "GitHub-leessleutel voor de ARNET-broncode (alleen lezen, optioneel: hogere limiet)"),
     ("bol_client_id", "bol.com Client ID (Retailer API)"),
     ("bol_client_secret", "bol.com Client secret (Retailer API)"),
     ("woo_url", "WooCommerce winkeladres"),

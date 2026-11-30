@@ -156,6 +156,82 @@ pub fn vad_model(paths: &Paths) -> PathBuf {
     models_root(paths).join(VAD_FILE)
 }
 
+/// Tokenbestand van Parakeet TDT v3 (B371), nodig om eigen woorden als hotwords mee te geven. CC-BY-4.0
+/// (NVIDIA), 1,2 MB, vaste versie van nvidia/parakeet-tdt-0.6b-v3 op Hugging Face.
+pub const PARAKEET_WORDS_ID: &str = "parakeet-woorden";
+const TOKENIZER_FILE: &str = "tokenizer.json";
+const TOKENIZER_URL: &str = "https://huggingface.co/nvidia/parakeet-tdt-0.6b-v3/resolve/541d1f99c6b0c3cd0b11a95167540bb8edefd82b/tokenizer.json";
+pub const TOKENIZER_SIZE: u64 = 1_159_960;
+pub const TOKENIZER_SHA256: &str = "bd321b096832a3f270bd3b2a88823957920f1a5c5ada71114a26ea729d0cbe91";
+/// Zelfde instellingen als de meting (tools/spraaktest/meet.py).
+pub const HOTWORD_ARGS: [&str; 3] = ["--decoding-method=modified_beam_search", "--max-active-paths=4", "--hotwords-score=1.5"];
+
+pub fn tokenizer_path(paths: &Paths) -> PathBuf {
+    parakeet_dir(paths).join(TOKENIZER_FILE)
+}
+
+/// Eigen woorden voor Parakeet kunnen: model én tokenbestand (juiste grootte en SHA-256; de controle wordt
+/// onthouden zolang het bestand niet verandert).
+pub fn parakeet_words_ready(paths: &Paths) -> bool {
+    parakeet_installed(paths) && file_matches(&tokenizer_path(paths), TOKENIZER_SIZE, TOKENIZER_SHA256)
+}
+
+type CheckKey = (PathBuf, u64, Option<std::time::SystemTime>);
+static CHECKED: std::sync::Mutex<Vec<(CheckKey, bool)>> = std::sync::Mutex::new(Vec::new());
+
+/// Heeft dit bestand precies deze grootte en SHA-256? Uitkomst per (pad, grootte, wijzigingstijd) onthouden.
+pub fn file_matches(path: &Path, size: u64, sha256: &str) -> bool {
+    let Ok(meta) = std::fs::metadata(path) else { return false };
+    if meta.len() != size {
+        return false;
+    }
+    let key: CheckKey = (path.to_path_buf(), meta.len(), meta.modified().ok());
+    if let Some(ok) = CHECKED.lock().ok().and_then(|c| c.iter().find(|(k, _)| *k == key).map(|(_, ok)| *ok)) {
+        return ok;
+    }
+    use sha2::{Digest, Sha256};
+    let ok = std::fs::read(path).map(|b| format!("{:x}", Sha256::digest(&b)) == sha256).unwrap_or(false);
+    if let Ok(mut c) = CHECKED.lock() {
+        c.retain(|(k, _)| k.0 != key.0);
+        c.push((key, ok));
+    }
+    ok
+}
+
+/// Tokenbestand downloaden (na een klik, of samen met Parakeet), met SHA-256-controle.
+pub fn install_parakeet_words(paths: &Paths) -> Result<(), String> {
+    if !parakeet_installed(paths) {
+        return Err("Download eerst Parakeet TDT v3".into());
+    }
+    if parakeet_words_ready(paths) {
+        return Ok(());
+    }
+    let work = paths.data_dir.join("sherpa-download").join("woorden");
+    if part_file(&work, TOKENIZER_FILE).exists() {
+        return Err("Het tokenbestand wordt al gedownload".into());
+    }
+    append_log(paths, "gebruiker", "Tokenbestand Parakeet (eigen woorden) downloaden", &format!("{TOKENIZER_FILE} ({} MB, CC-BY-4.0)", TOKENIZER_SIZE / 1_000_000))?;
+    let _ = std::fs::remove_dir_all(&work);
+    let file = work.join(TOKENIZER_FILE);
+    subtitles::download_checked(TOKENIZER_URL, &file, TOKENIZER_SIZE, TOKENIZER_SHA256)?;
+    std::fs::rename(&file, tokenizer_path(paths)).map_err(|e| e.to_string())?;
+    let _ = std::fs::remove_dir_all(&work);
+    append_log(paths, "gebruiker", "Tokenbestand Parakeet geïnstalleerd", "controlesom klopt (CC-BY-4.0)")
+}
+
+/// De eigen woorden als regels voor het hotwords-bestand; `None` als het niet kan (geen tokenbestand,
+/// geen woorden of geen enkel woord om te zetten).
+pub fn hotword_lines(paths: &Paths, words: &[String]) -> Option<Vec<String>> {
+    if words.is_empty() || !parakeet_words_ready(paths) {
+        return None;
+    }
+    let bpe = crate::spraakwoorden::Bpe::cached(&tokenizer_path(paths), &parakeet_dir(paths).join("tokens.txt")).ok()?;
+    let lines: Vec<String> = words.iter().filter_map(|w| bpe.phrase(w)).collect();
+    // Zelfde filter als het blijvend geladen hulpprogramma (geen "/", tab of regeleinde).
+    let lines = crate::spraak_parakeet::usable_hotwords(&lines);
+    (!lines.is_empty()).then_some(lines)
+}
+
 /// Spraakdetectie kan: het programma (zit in het Sherpa-ONNX-pakket) en het volledige model.
 pub fn vad_installed(paths: &Paths) -> bool {
     vad_exe(paths).is_file() && std::fs::metadata(vad_model(paths)).is_ok_and(|m| m.len() == VAD_SIZE)
@@ -488,6 +564,17 @@ pub fn install_parakeet(paths: &Paths) -> Result<(), String> {
     if parakeet_files_present(paths) {
         return Ok(());
     }
+    let result = install_parakeet_model(paths);
+    // Tokenbestand voor eigen woorden (1,2 MB, B371) gaat mee; lukt dat niet, dan werkt Parakeet zonder.
+    if result.is_ok() {
+        if let Err(e) = install_parakeet_words(paths) {
+            append_log(paths, "gebruiker", "Tokenbestand Parakeet niet geïnstalleerd", &e)?;
+        }
+    }
+    result
+}
+
+fn install_parakeet_model(paths: &Paths) -> Result<(), String> {
     let work = paths.data_dir.join("sherpa-download").join("parakeet");
     if part_file(&work, PARAKEET_FILE).exists() {
         return Err("Parakeet TDT v3 wordt al gedownload".into());
@@ -545,7 +632,7 @@ pub fn remove_supertonic(paths: &Paths) -> Result<(), String> {
     append_log(paths, "gebruiker", "Stemmodel Supertonic 3 verwijderd", "alle Supertonic 3-stemmen")
 }
 
-fn configure_lib_env(cmd: &mut std::process::Command, paths: &Paths) {
+pub(crate) fn configure_lib_env(cmd: &mut std::process::Command, paths: &Paths) {
     let lib = sherpa_lib_dir(paths);
     let bin = sherpa_bin_dir(paths);
     cmd.current_dir(&bin);
@@ -583,13 +670,46 @@ pub fn parse_offline_output(stdout: &str, stderr: &str) -> Result<String, String
 }
 
 /// Opname (al voorbereid: 16 kHz mono WAV) omzetten naar tekst met Parakeet TDT v3.
-pub fn transcribe_parakeet(paths: &Paths, wav: &[u8], lang: &str) -> Result<String, String> {
+/// `words`: eigen woorden (B371); als het tokenbestand er is, gaan ze als "hotwords" mee.
+pub fn transcribe_parakeet(paths: &Paths, wav: &[u8], lang: &str, words: &[String]) -> Result<String, String> {
+    transcribe_parakeet_info(paths, wav, lang, words).map(|p| p.text)
+}
+
+/// Uitkomst van Parakeet, met welke weg gebruikt is (B373).
+#[derive(Debug, PartialEq)]
+pub struct ParakeetOut {
+    pub text: String,
+    /// "sherpa-parakeet-blijvend" (hulpprogramma, model blijft geladen) of "sherpa-parakeet" (los programma).
+    pub engine: &'static str,
+    /// Leeg, of waarom het blijvend geladen hulpprogramma niet werkte (dan het losse programma).
+    pub note: String,
+}
+
+/// Zoals `transcribe_parakeet`: eerst het blijvend geladen hulpprogramma (als het meegeleverd is), bij elke fout
+/// het losse `sherpa-onnx-offline`.
+pub fn transcribe_parakeet_info(paths: &Paths, wav: &[u8], lang: &str, words: &[String]) -> Result<ParakeetOut, String> {
     if lang == "ar" {
         return Err("Parakeet TDT v3 ondersteunt geen Arabisch; kies een Whisper-model voor Arabisch".into());
     }
     if !parakeet_installed(paths) {
         return Err("Download eerst het spraakmodel Parakeet TDT v3 in Voice Studio".into());
     }
+    let hotwords = hotword_lines(paths, words).unwrap_or_default();
+    let note = match crate::spraak_parakeet::transcribe(paths, wav, &hotwords) {
+        None => String::new(),
+        Some(Ok(text)) => return Ok(ParakeetOut { text, engine: "sherpa-parakeet-blijvend", note: String::new() }),
+        Some(Err(e)) => {
+            eprintln!("arnet-parakeet: {e}; terug naar het losse programma");
+            format!("blijvend geladen Parakeet mislukte ({e}); los programma gebruikt")
+        }
+    };
+    // Mislukken beide, dan blijft ook de fout van het hulpprogramma in de melding staan.
+    let text = transcribe_parakeet_once(paths, wav, &hotwords).map_err(|e| if note.is_empty() { e } else { format!("{e} (eerder: {note})") })?;
+    Ok(ParakeetOut { text, engine: "sherpa-parakeet", note })
+}
+
+/// Het losse `sherpa-onnx-offline`: laadt het model voor deze ene vraag.
+fn transcribe_parakeet_once(paths: &Paths, wav: &[u8], hotwords: &[String]) -> Result<String, String> {
     let exe = offline_asr_exe(paths);
     let dir = parakeet_dir(paths);
     let work = tempfile::tempdir().map_err(|e| e.to_string())?;
@@ -605,8 +725,15 @@ pub fn transcribe_parakeet(paths: &Paths, wav: &[u8], lang: &str) -> Result<Stri
         &format!("--joiner={}", dir.join("joiner.int8.onnx").display()),
         &format!("--tokens={}", dir.join("tokens.txt").display()),
         &format!("--num-threads={threads}"),
-    ])
-    .arg(&input);
+    ]);
+    // B371: eigen woorden als hotwords (contextgewicht in "modified beam search"); alleen woorden die
+    // volledig uit tokens van het model bestaan.
+    if !hotwords.is_empty() {
+        let file = work.path().join("hotwords.txt");
+        std::fs::write(&file, hotwords.join("\n") + "\n").map_err(|e| e.to_string())?;
+        cmd.args(HOTWORD_ARGS).arg(format!("--hotwords-file={}", file.display()));
+    }
+    cmd.arg(&input);
     // Tijdgrens: een vastgelopen Parakeet mag ARIA niet eeuwig laten wachten (2 minuten opname ≈ ruim binnen 2 min).
     let out = crate::proces::output_binnen(&mut cmd, std::time::Duration::from_secs(120)).map_err(|e| format!("Parakeet: {e}"))?;
     if !out.status.success() {
@@ -694,7 +821,7 @@ mod tests {
     fn parakeet_weigert_arabisch_eerlijk() {
         let d = tempfile::tempdir().unwrap();
         let p = Paths { config_dir: d.path().join("c"), data_dir: d.path().join("d") };
-        assert!(transcribe_parakeet(&p, b"wav", "ar").unwrap_err().contains("Arabisch"));
+        assert!(transcribe_parakeet(&p, b"wav", "ar", &[]).unwrap_err().contains("Arabisch"));
     }
 
     #[test]
@@ -786,10 +913,12 @@ mod tests {
         };
         script("sherpa-onnx-vad", &vad_body);
         let answer = match motor {
+            Some("!kapot") => "echo 'kapot programma' >&2; exit 1".to_string(),
             Some(t) => format!("echo '{{\"text\": \"{t}\"}}'"),
             None => "for a; do f=$a; done; n=$(wc -c < \"$f\" | tr -d ' '); echo \"{\\\"text\\\": \\\"grootte $n\\\"}\"".to_string(),
         };
-        script("sherpa-onnx-offline", &format!("touch '{}'; {answer}", marker.display()));
+        let args = d.path().join("motor-args.txt");
+        script("sherpa-onnx-offline", &format!("touch '{}'; echo \"$@\" > '{}'; for a; do case $a in --hotwords-file=*) cp \"${{a#--hotwords-file=}}\" '{}';; esac; done; {answer}", marker.display(), args.display(), d.path().join("hotwords-kopie.txt").display()));
         script("sherpa-onnx-offline-tts", "exit 0");
         let dir = parakeet_dir(&p);
         std::fs::create_dir_all(&dir).unwrap();
@@ -885,6 +1014,203 @@ mod tests {
             *x = ((i as f32 / 16_000.0 * 150.0 * std::f32::consts::TAU).sin() * 9_000.0) as i16;
         }
         assert_eq!(crate::spraak::transcribe_auto(&p, &s, &wav_16k(&spoken), "nl").unwrap().text, "Ja.");
+    }
+
+    /// Klein nep-tokenbestand met precies de grootte van het echte (de controle kijkt naar de grootte).
+    #[cfg(unix)]
+    fn fake_tokenizer(p: &Paths) {
+        let json = r#"{"model": {"type": "BPE", "merges": [["▁", "L"], ["u", "m"], ["o", "r"], ["or", "a"], ["▁L", "um"], ["▁", "l"], ["a", "m"], ["am", "p"], ["▁l", "amp"]]}}"#;
+        let mut bytes = json.as_bytes().to_vec();
+        bytes.resize(TOKENIZER_SIZE as usize, b' ');
+        std::fs::write(tokenizer_path(p), bytes).unwrap();
+        std::fs::write(parakeet_dir(p).join("tokens.txt"), "<unk> 0\n▁Lum 1\nora 2\n▁lamp 3\n▁L 4\n").unwrap();
+        // Het nepbestand heeft niet de echte SHA-256: als gecontroleerd onthouden (alleen in deze test).
+        let path = tokenizer_path(p);
+        assert!(!file_matches(&path, TOKENIZER_SIZE, TOKENIZER_SHA256), "verkeerde inhoud telt niet");
+        let meta = std::fs::metadata(&path).unwrap();
+        let mut c = CHECKED.lock().unwrap();
+        c.retain(|(k, _)| k.0 != path);
+        c.push(((path, meta.len(), meta.modified().ok()), true));
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn eigen_woorden_gaan_als_hotwords_naar_parakeet() {
+        let (d, p) = fake_sherpa("spraak", true, Some("Hoeveel Lumora lampen?"));
+        let s = crate::store::Settings::default();
+        crate::spraakwoorden::add(&p, "Lumora lamp").unwrap();
+        crate::spraakwoorden::add(&p, "Qxz woord").unwrap(); // niet in tokens om te zetten: overgeslagen
+        // Zonder tokenbestand: gewone herkenning, geen hotwords.
+        crate::spraak::transcribe_auto(&p, &s, &loud_recording(), "nl").unwrap();
+        assert!(!std::fs::read_to_string(d.path().join("motor-args.txt")).unwrap().contains("--hotwords-file"));
+        fake_tokenizer(&p);
+        assert!(parakeet_words_ready(&p));
+        let tr = crate::spraak::transcribe_auto(&p, &s, &loud_recording(), "nl").unwrap();
+        assert_eq!(tr.text, "Hoeveel Lumora lampen?");
+        let args = std::fs::read_to_string(d.path().join("motor-args.txt")).unwrap();
+        assert!(args.contains("--decoding-method=modified_beam_search") && args.contains("--hotwords-score=1.5"), "{args}");
+        assert_eq!(std::fs::read_to_string(d.path().join("hotwords-kopie.txt")).unwrap(), "▁Lum ora ▁lamp\n");
+    }
+
+    /// Nagebootst hulpprogramma arnet-parakeet (B373) naast de nagebootste Sherpa-ONNX.
+    #[cfg(unix)]
+    fn fake_helper(p: &Paths, works: bool) {
+        use std::os::unix::fs::PermissionsExt;
+        let lib = sherpa_lib_dir(p);
+        std::fs::create_dir_all(&lib).unwrap();
+        std::fs::write(lib.join(crate::spraak_parakeet::c_api_name()), "x").unwrap();
+        let bin = sherpa_bin_dir(p).join("arnet-parakeet");
+        let body = if works {
+            "echo KLAAR\nwhile IFS= read -r l; do p=$(printf '%s' \"$l\" | cut -f2); printf 'TEKST\\tblijvend %s\\n' $(wc -c < \"$p\" | tr -d ' '); done"
+        } else {
+            "echo KLAAR\nwhile IFS= read -r l; do printf 'FOUT\\tgeheugen vol\\n'; done"
+        };
+        std::fs::write(&bin, format!("#!/bin/sh\n{body}\n")).unwrap();
+        std::fs::set_permissions(&bin, std::fs::Permissions::from_mode(0o755)).unwrap();
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn parakeet_blijvend_geladen_en_terugval_op_het_losse_programma() {
+        let s = crate::store::Settings::default();
+        // Hulpprogramma werkt: de opname gaat als rauwe samples (2 s = 64 000 bytes) naar het blijvende programma.
+        let (_d, p) = fake_sherpa("spraak", true, None);
+        fake_helper(&p, true);
+        let tr = crate::spraak::transcribe_auto(&p, &s, &loud_recording(), "nl").unwrap();
+        assert_eq!((tr.text.as_str(), tr.engine.as_str(), tr.fallback.as_str()), ("blijvend 64000", "sherpa-parakeet-blijvend", ""));
+        // Hulpprogramma faalt: het losse programma neemt het over, en dat staat eerlijk in de diagnose.
+        let (_d2, p2) = fake_sherpa("spraak", true, None);
+        fake_helper(&p2, false);
+        let tr = crate::spraak::transcribe_auto(&p2, &s, &loud_recording(), "nl").unwrap();
+        assert_eq!((tr.text.as_str(), tr.engine.as_str()), ("grootte 64044", "sherpa-parakeet"));
+        assert!(tr.fallback.contains("blijvend geladen Parakeet mislukte (geheugen vol)"), "{}", tr.fallback);
+        // Mislukken beide: de fout van het hulpprogramma staat nog in de melding.
+        let (_d4, p4) = fake_sherpa("spraak", true, Some("!kapot"));
+        fake_helper(&p4, false);
+        let err = crate::spraak::transcribe_auto(&p4, &s, &loud_recording(), "nl").unwrap_err();
+        assert!(err.contains("kapot programma") && err.contains("geheugen vol"), "{err}");
+        // Zonder hulpprogramma: gewoon het losse programma, zonder melding.
+        let (_d3, p3) = fake_sherpa("spraak", true, None);
+        let tr = crate::spraak::transcribe_auto(&p3, &s, &loud_recording(), "nl").unwrap();
+        assert_eq!((tr.engine.as_str(), tr.fallback.as_str()), ("sherpa-parakeet", ""));
+        crate::spraak_parakeet::HELPER.stop();
+    }
+
+    /// B388: online herkenning (OpenAI, nagebootste server) eind-tot-eind: gebruikt als het lukt, en bij elke
+    /// fout eerlijk terug naar de lokale motor (hier de nagebootste Parakeet), met melding en logboekregel.
+    #[cfg(unix)]
+    #[test]
+    fn online_herkenning_met_eerlijke_terugval_naar_lokaal() {
+        use crate::youtube::tests::server;
+        let nep = || Ok(Some("sk-test-nep-sleutel".to_string()));
+        let aan = crate::store::Settings { voice_stt_online: true, ..crate::store::Settings::default() };
+        let log = |p: &Paths| crate::store::read_log(p, 10).unwrap().into_iter().filter(|e| e.action == "Spraakherkenning online (OpenAI)").collect::<Vec<_>>();
+
+        // Lukt: tekst van OpenAI, de lokale motor start niet, één logboekregel zonder de tekst. Opname van 4 s:
+        // dan krijgt ook Whisper de hint met eigen woorden (B371), en online dus ook.
+        let (d, p) = fake_sherpa("spraak", true, None);
+        crate::spraakwoorden::add(&p, "Lumora lamp").unwrap();
+        let (url, seen) = server(vec![("200 OK", vec![], r#"{"text":"Hoeveel Lumora lampen?"}"#.into())]);
+        let tr = crate::spraak::transcribe_auto_at(&p, &aan, &url, &nep, &long_recording(), "nl", false).unwrap();
+        assert_eq!((tr.text.as_str(), tr.engine.as_str(), tr.model.as_str(), tr.online.as_str(), tr.fallback.as_str()), ("Hoeveel Lumora lampen?", "openai", "gpt-4o-mini-transcribe", "openai", ""));
+        assert!(!d.path().join("motor-gestart").exists(), "lokaal niet nodig");
+        let body = seen.lock().unwrap()[0].2.clone();
+        assert!(body.contains("name=\"language\"\r\n\r\nnl") && body.contains("name=\"prompt\"\r\n\r\nWoorden: Lumora lamp."), "taal en eigen woorden als hint");
+        let l = log(&p);
+        assert_eq!(l.len(), 1);
+        assert!(l[0].detail.starts_with("gelukt") && !l[0].detail.contains("Hoeveel"), "{}", l[0].detail);
+        assert!(crate::spraak_online::usage(&p).seconds > 3.9, "4 s opname geteld");
+
+        // Hint uit (Voice Studio → Eigen woorden) of een korte opname: geen prompt, net als bij Whisper.
+        crate::spraakwoorden::set_options(&p, false, true).unwrap();
+        let (url, seen) = server(vec![("200 OK", vec![], r#"{"text":"Hoeveel lampen?"}"#.into())]);
+        crate::spraak::transcribe_auto_at(&p, &aan, &url, &nep, &long_recording(), "nl", false).unwrap();
+        assert!(!seen.lock().unwrap()[0].2.contains("name=\"prompt\""), "hint uit = geen prompt");
+        crate::spraakwoorden::set_options(&p, true, true).unwrap();
+        let (url, seen) = server(vec![("200 OK", vec![], r#"{"text":"Hoeveel lampen nog?"}"#.into())]);
+        crate::spraak::transcribe_auto_at(&p, &aan, &url, &nep, &loud_recording(), "nl", false).unwrap();
+        assert!(!seen.lock().unwrap()[0].2.contains("name=\"prompt\""), "korte opname = geen prompt");
+
+        // Alleen lokaal (Hey ARIA, meeschrijfstukken): niets naar de server, sleutel niet gelezen, geen regel.
+        let before = log(&p).len();
+        let (url, seen) = server(vec![]);
+        let tr = crate::spraak::transcribe_auto_at(&p, &aan, &url, &|| panic!("sleutel gelezen bij alleen lokaal"), &loud_recording(), "nl", true).unwrap();
+        assert_eq!((tr.engine.as_str(), tr.online.as_str()), ("sherpa-parakeet", ""));
+        assert!(seen.lock().unwrap().is_empty());
+        assert_eq!(log(&p).len(), before);
+
+        // Sleutel geweigerd (401) of geen tegoed (429): lokaal, eerlijk gemeld; daarna 10 min pauze zonder aanvragen.
+        for (code, why) in [("401 Unauthorized", "weigert de sleutel"), ("429 Too Many Requests", "geen tegoed")] {
+            let (d, p) = fake_sherpa("spraak", true, None);
+            let (url, seen) = server(vec![(code, vec![], "{}".into())]);
+            let tr = crate::spraak::transcribe_auto_at(&p, &aan, &url, &nep, &loud_recording(), "nl", false).unwrap();
+            assert_eq!((tr.text.as_str(), tr.engine.as_str()), ("grootte 64044", "sherpa-parakeet"), "{code}");
+            assert!(tr.online.starts_with("mislukt: ") && tr.online.contains(why) && tr.online.contains("10 minuten"), "{code}: {}", tr.online);
+            assert!(tr.fallback.contains("online herkenning (OpenAI) mislukte") && tr.fallback.contains("Parakeet TDT v3 gebruikt"), "{}", tr.fallback);
+            assert!(d.path().join("motor-gestart").exists());
+            assert!(log(&p)[0].detail.starts_with("mislukt") && log(&p)[0].detail.contains(why));
+            let tr = crate::spraak::transcribe_auto_at(&p, &aan, &url, &nep, &loud_recording(), "nl", false).unwrap();
+            assert!(tr.online.contains("gepauzeerd") && tr.engine == "sherpa-parakeet", "{}", tr.online);
+            assert_eq!((seen.lock().unwrap().len(), log(&p).len()), (1, 1), "één aanvraag en één regel per pauze");
+        }
+
+        // Geen internet: ook lokaal. Geen sleutel: er wordt niets verstuurd.
+        let (_d, p) = fake_sherpa("spraak", true, None);
+        let tr = crate::spraak::transcribe_auto_at(&p, &aan, "http://127.0.0.1:9", &nep, &loud_recording(), "nl", false).unwrap();
+        assert!(tr.online.contains("niet bereikbaar") && tr.engine == "sherpa-parakeet", "{}", tr.online);
+        let (url, seen) = server(vec![]);
+        let tr = crate::spraak::transcribe_auto_at(&p, &aan, &url, &|| Ok(None), &loud_recording(), "nl", false).unwrap();
+        assert!(tr.online.contains("geen OpenAI-sleutel") && tr.engine == "sherpa-parakeet", "{}", tr.online);
+        assert!(seen.lock().unwrap().is_empty(), "zonder sleutel geen aanvraag");
+
+        // "Alleen gratis AI op deze computer": lokaal, sleutel niet gelezen, geen aanvraag en geen "mislukt"-regel.
+        let (_d, p) = fake_sherpa("spraak", true, None);
+        let (url, seen) = server(vec![]);
+        let gratis = crate::store::Settings { ai_local_only: true, ..aan.clone() };
+        let tr = crate::spraak::transcribe_auto_at(&p, &gratis, &url, &|| panic!("sleutel gelezen bij alleen gratis AI"), &loud_recording(), "nl", false).unwrap();
+        assert!(tr.online.contains("alleen gratis AI") && tr.engine == "sherpa-parakeet" && tr.fallback.contains("alleen gratis AI"), "{}", tr.online);
+        assert!(seen.lock().unwrap().is_empty() && log(&p).is_empty());
+
+        // Maandgrens bereikt: lokaal, eerlijk gemeld, niets verstuurd.
+        let (_d, p) = fake_sherpa("spraak", true, None);
+        let (url, seen) = server(vec![]);
+        let nul = crate::store::Settings { voice_stt_online_max_min: 0, ..aan.clone() };
+        let tr = crate::spraak::transcribe_auto_at(&p, &nul, &url, &nep, &loud_recording(), "nl", false).unwrap();
+        assert!(tr.online.contains("maandgrens online herkenning bereikt") && tr.engine == "sherpa-parakeet", "{}", tr.online);
+        assert!(seen.lock().unwrap().is_empty());
+
+        // Stilte: de spraakdetectie houdt het tegen, er gaat niets naar OpenAI (kost niets).
+        let (_d, p) = fake_sherpa("stil", true, None);
+        let asked = std::cell::Cell::new(false);
+        let err = crate::spraak::transcribe_auto_at(&p, &aan, "http://127.0.0.1:9", &|| { asked.set(true); Ok(None) }, &loud_recording(), "nl", false).unwrap_err();
+        assert!(err.contains("niets verstaan") && !asked.get(), "{err}");
+
+        // Uit (standaard): de sleutel wordt niet eens gelezen.
+        let (_d, p) = fake_sherpa("spraak", true, None);
+        let tr = crate::spraak::transcribe_auto_at(&p, &crate::store::Settings::default(), "http://127.0.0.1:9", &|| panic!("sleutel gelezen terwijl online uit staat"), &loud_recording(), "nl", false).unwrap();
+        assert_eq!((tr.online.as_str(), tr.engine.as_str()), ("", "sherpa-parakeet"));
+        assert!(log(&p).is_empty());
+    }
+
+    /// Vier seconden luide toon (lang genoeg voor de hint met eigen woorden).
+    #[cfg(unix)]
+    fn long_recording() -> Vec<u8> {
+        wav_16k(&(0..64_000).map(|i| ((i as f32 / 16_000.0 * 220.0 * std::f32::consts::TAU).sin() * 12_000.0) as i16).collect::<Vec<_>>())
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn verkeerd_verstane_naam_wordt_eind_tot_eind_verbeterd() {
+        // Parakeet (nagebootst) hoort "loe mora lampen"; met "Lumora lamp" in de lijst wordt het "Lumora lampen",
+        // en de oorspronkelijke tekst staat erbij voor de stemdiagnose.
+        let (_d, p) = fake_sherpa("spraak", true, Some("Hoeveel loe mora lampen hebben we?"));
+        let s = crate::store::Settings::default();
+        let tr = crate::spraak::transcribe_auto(&p, &s, &loud_recording(), "nl").unwrap();
+        assert_eq!((tr.text.as_str(), tr.corrected_from.as_str()), ("Hoeveel loe mora lampen hebben we?", ""), "zonder lijst niets veranderd");
+        crate::spraakwoorden::add(&p, "Lumora lamp").unwrap();
+        let tr = crate::spraak::transcribe_auto(&p, &s, &loud_recording(), "nl").unwrap();
+        assert_eq!(tr.text, "Hoeveel Lumora lampen hebben we?");
+        assert_eq!(tr.corrected_from, "Hoeveel loe mora lampen hebben we?");
     }
 
     #[test]

@@ -292,8 +292,10 @@ import type {
   MetaTokenCheck,
   WorkToday,
   Transcript,
+  VoiceWords,
   ElevenStats,
   ElevenUsage,
+  OnlineSttUsage,
   BusinessOverview,
   BolOffer,
   BolStatus,
@@ -545,7 +547,8 @@ export interface Backend {
   /** B245: ArnetOS eigen broncode inspecteren, zoeken, lezen, direct aanpassen (met back-up) en terugzetten. */
   ariaArnetSourceStatus(): Promise<ArnetSourceStatus>;
   ariaArnetSourceFiles(sub: string): Promise<string>;
-  ariaArnetSourceRead(path: string): Promise<string>;
+  /** B382: met `from`/`to` een stuk van hooguit 300 regels (ook uit een groot bestand). */
+  ariaArnetSourceRead(path: string, from?: number, to?: number): Promise<string>;
   ariaArnetSourceSearch(query: string): Promise<string>;
   ariaArnetSourceDiff(): Promise<string>;
   ariaArnetSourceEdit(path: string, oldText: string | null, newText: string, reason: string, confirmed: boolean): Promise<ArnetCodeEditReport>;
@@ -978,7 +981,23 @@ export interface Backend {
   voiceSpeakCancel(): Promise<void>;
   elevenlabsUsage(): Promise<ElevenUsage>;
   /** Zoals voiceTranscribe, met model, motor en rekentijd voor de stemdiagnose (B177). */
-  voiceTranscribeTimed(audio: string, lang: string): Promise<Transcript>;
+  /** `localOnly` (B388): nooit online, ook als online herkenning aan staat (Hey ARIA, meeschrijfstukken). */
+  voiceTranscribeTimed(audio: string, lang: string, localOnly?: boolean): Promise<Transcript>;
+  /** Verbruik van online spraakherkenning (OpenAI) deze maand (B388). */
+  voiceOnlineUsage(): Promise<OnlineSttUsage>;
+  /** Eigen woorden voor de spraakherkenning (B371). */
+  voiceWords(): Promise<VoiceWords>;
+  voiceWordsAdd(word: string): Promise<VoiceWords>;
+  voiceWordsRemove(word: string): Promise<VoiceWords>;
+  voiceWordsOptions(whisperHint: boolean, relaties: boolean): Promise<VoiceWords>;
+  /** Meeschrijven met Kroko NL (B375): nieuwe opname, stuk opname (WAV, base64) → tussentekst, einde (stream vrijgeven zonder te rekenen; geeft "" terug). */
+  voiceLiveBegin(): Promise<void>;
+  voiceLivePush(audio: string): Promise<string>;
+  voiceLiveEnd(): Promise<string>;
+  /** Onderbreken op spraakdetectie (B377): ARIA begint te praten, stuk microfoongeluid (WAV, base64) → praat er iemand, klaar. */
+  voiceBargeBegin(): Promise<void>;
+  voiceBargePush(audio: string): Promise<boolean>;
+  voiceBargeEnd(): Promise<void>;
   /** Tekst → WAV als base64. */
   voiceSpeak(text: string, voice: string, speed: number): Promise<string>;
   /** Voice-over als WAV bewaren in de ARNET-videomap; geeft het pad. */
@@ -1301,7 +1320,7 @@ export const tauriBackend: Backend = {
   ariaOpenUrl: (input) => invoke("aria_open_url", { input }),
   ariaArnetSourceStatus: () => invoke("aria_arnet_source_status"),
   ariaArnetSourceFiles: (sub) => invoke("aria_arnet_source_files", { sub }),
-  ariaArnetSourceRead: (path) => invoke("aria_arnet_source_read", { path }),
+  ariaArnetSourceRead: (path, from, to) => invoke("aria_arnet_source_read", { path, from: from ?? null, to: to ?? null }),
   ariaArnetSourceSearch: (query) => invoke("aria_arnet_source_search", { query }),
   ariaArnetSourceDiff: () => invoke("aria_arnet_source_diff"),
   ariaArnetSourceEdit: (path, oldText, newText, reason, confirmed) => invoke("aria_arnet_source_edit", { path, oldText, newText, reason, confirmed }),
@@ -1721,7 +1740,18 @@ export const tauriBackend: Backend = {
   voiceDownloadProgress: () => invoke("voice_download_progress"),
   voiceRemoveVoice: (id) => invoke("voice_remove_voice", { id }),
   voiceTranscribe: (audio, lang) => invoke("voice_transcribe", { audio, lang }),
-  voiceTranscribeTimed: (audio, lang) => invoke("voice_transcribe_timed", { audio, lang }),
+  voiceTranscribeTimed: (audio, lang, localOnly) => invoke("voice_transcribe_timed", { audio, lang, localOnly: localOnly ?? false }),
+  voiceOnlineUsage: () => invoke("voice_online_usage"),
+  voiceWords: () => invoke("voice_words"),
+  voiceWordsAdd: (word) => invoke("voice_words_add", { word }),
+  voiceWordsRemove: (word) => invoke("voice_words_remove", { word }),
+  voiceWordsOptions: (whisperHint, relaties) => invoke("voice_words_options", { whisperHint, relaties }),
+  voiceLiveBegin: () => invoke("voice_live_begin"),
+  voiceLivePush: (audio) => invoke("voice_live_push", { audio }),
+  voiceLiveEnd: () => invoke("voice_live_end"),
+  voiceBargeBegin: () => invoke("voice_barge_begin"),
+  voiceBargePush: (audio) => invoke("voice_barge_push", { audio }),
+  voiceBargeEnd: () => invoke("voice_barge_end"),
   voiceSpeakStream: (text, lang, speed, onAudio, voice) => {
     const channel = new Channel<string>();
     channel.onmessage = onAudio;

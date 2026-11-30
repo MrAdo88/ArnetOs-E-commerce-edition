@@ -86,6 +86,11 @@ jobs:
           path: ~/apt-cache
           key: apt-${{ hashFiles('.github/workflows/command-center.yml') }}
 
+      # Alleen een compileercontrole (seconden), zodat een fout niet pas bij een release opvalt (B373).
+      - name: arnet-parakeet compileren (controle)
+        working-directory: tools/arnet-parakeet
+        run: gcc -fsyntax-only -Wall -Wextra -Werror arnet-parakeet.c && gcc -fsyntax-only -Wall -Wextra -Werror arnet-kroko.c && gcc -fsyntax-only -Wall -Wextra -Werror arnet-vad.c
+
       - name: Interface
         run: |
           npm ci

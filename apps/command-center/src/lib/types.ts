@@ -27,6 +27,9 @@ export interface Settings {
   projects_dir: string;
   /** Lokale broncodemap van ArnetOS zelf (B245); leeg = automatisch herkennen. */
   arnet_source_dir?: string;
+  /** B381: zonder lokale map de broncode alleen lezen via GitHub (`eigenaar/repo`, leeg = uit) en de tak. */
+  arnet_source_github?: string;
+  arnet_source_github_branch?: string;
   /** Map voor de AI-modellen van de Creative Studio (leeg = gegevensmap van ARNET). */
   studio_models_dir: string;
   studio_output_dir: string;
@@ -98,6 +101,12 @@ export interface Settings {
   voice_stt_model: string;
   /** Spraakherkenning op de videokaart (B183); standaard uit. */
   voice_stt_gpu?: boolean;
+  /** Online spraakherkenning via OpenAI (B388); standaard uit, alleen aan te zetten met een OpenAI-sleutel. */
+  voice_stt_online?: boolean;
+  /** Transcriptiemodel van OpenAI; leeg = gpt-4o-mini-transcribe. */
+  voice_stt_online_model?: string;
+  /** Harde maandgrens in minuten opname (standaard 60); daarboven lokaal. */
+  voice_stt_online_max_min?: number;
   /** Stem voor ARIA (B177): "lokaal" (gratis) of "elevenlabs" (betaald, optioneel). */
   voice_tts_provider: "lokaal" | "elevenlabs";
   /** Bevestigd dat ElevenLabs geld kost; zonder dit nooit een aanvraag. */
@@ -172,6 +181,7 @@ export type SecretName =
   | "mcp_access_token"
   | "brave_search_api_key"
   | "github_token"
+  | "arnet_broncode_github_token"
   | "bol_client_id"
   | "bol_client_secret"
   | "woo_url"
@@ -3421,6 +3431,8 @@ export interface Weergave {
   voice_mic_ok: boolean;
   /** Onderbreken met je stem (B183): microfoon luistert ook terwijl ARIA spreekt. Standaard uit. */
   voice_barge_in?: boolean;
+  /** Meeschrijven met Kroko NL (B375): tussentekst tijdens het praten. Standaard uit. */
+  voice_live_kroko?: boolean;
   /** Eigen stem en tempo per agent (sleutel = agent-id of "aria"). */
   voice_profiles: Record<string, VoiceProfile>;
   /** Voice Library (B178). */
@@ -3635,6 +3647,12 @@ export interface SpeechStatus {
   tts_ready: boolean;
   /** Spraakdetectie Silero VAD (B366); null waar Sherpa-ONNX niet bestaat. */
   vad?: ModelStatus<"vad"> | null;
+  /** Meeschrijven met Kroko-ASR NL (B375, optioneel); null waar Sherpa-ONNX niet bestaat. */
+  kroko?: ModelStatus<"kroko"> | null;
+  /** Het meeschrijfprogramma arnet-kroko zit in deze versie van de app. */
+  kroko_program?: boolean;
+  /** Onderbreken op spraakdetectie kan (B377): arnet-vad, spraakdetectie en Sherpa-ONNX zijn er. */
+  barge_vad?: boolean;
 }
 
 
@@ -3726,6 +3744,8 @@ export interface AssistantView {
   turns?: AssistantTurn[];
   /** Handeling uit de vaste lijst die de AI in deze beurt aanvroeg (opdrachtzin voor de ARIA-router). */
   action?: string | null;
+  /** B382: voorgestelde wijziging in de lokale broncode (eerst diff, dan pas "Toepassen"). */
+  code_wijziging?: { bestand: string; oud: string; nieuw: string; reden: string } | null;
 }
 
 /** ARIA-acties (B102): vaste doelen uit de kern. */
@@ -4116,19 +4136,40 @@ export interface AnalysisPreview {
   evidence: string;
 }
 
+/** Eigen woorden voor de spraakherkenning (B371). */
+export interface VoiceWords {
+  own: string[];
+  /** Woorden die bij de volgende vraag meegaan (max. 50, belangrijkste eerst). */
+  used: string[];
+  /** De hint zoals Whisper hem krijgt bij een opname van minstens 3 s; leeg = geen hint. */
+  hint: string;
+  /** Keuze: woordenlijst als hint aan Whisper meegeven (standaard aan). */
+  whisper_hint: boolean;
+  /** Keuze: namen van klanten en leveranciers meenemen (standaard aan). */
+  relaties: boolean;
+  parakeet_installed: boolean;
+  /** Parakeet kan eigen woorden gebruiken (tokenbestand aanwezig). */
+  parakeet_ready: boolean;
+  tokenizer_size: number;
+}
+
 /** Spraakherkenning met meetgegevens (B177). */
 export interface Transcript {
   text: string;
   /** "base", "small", "turbo" of "parakeet". */
   model: string;
-  /** "sherpa-parakeet", "whisper-server", "whisper-server-gpu" of "whisper-cli". */
+  /** "sherpa-parakeet", "sherpa-parakeet-blijvend" (B373), "whisper-server", "whisper-server-gpu" of "whisper-cli". */
   engine: string;
   /** Rekentijd in de kern (ms). */
   ms: number;
   /** Leeg, of wat er eerst misging voordat deze motor het overnam (B362), bijv. "Parakeet TDT v3 mislukte (…); Whisper gebruikt". */
   fallback?: string;
+  /** De tekst zoals de motor hem gaf, als de nacorrectie met eigen woorden iets veranderde (B371). */
+  corrected_from?: string;
   /** Spraakdetectie (B366): "silero", "" (niet geïnstalleerd) of "mislukt: …". */
   vad?: string;
+  /** Online herkenning (B388): "" (uit), "openai" (gebruikt) of "mislukt: …" (lokaal nam het over). */
+  online?: string;
 }
 
 /** ElevenLabs (B177). */
@@ -4139,6 +4180,14 @@ export interface ElevenStats {
   sample_rate: number;
   month_chars: number;
 }
+/** Verbruik van online spraakherkenning deze maand (B388). */
+export interface OnlineSttUsage {
+  /** "2026-11" */
+  month: string;
+  /** Seconden opname naar OpenAI (gelukt, of time-out: mogelijk gerekend). */
+  seconds: number;
+}
+
 export interface ElevenUsage {
   month: string;
   chars: number;

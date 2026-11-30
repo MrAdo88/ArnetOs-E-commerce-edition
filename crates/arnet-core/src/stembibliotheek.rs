@@ -261,7 +261,7 @@ mod tests {
         let settings = crate::store::Settings::default();
         let mut w = crate::weergave::Weergave::default();
         w.voice_library.insert("voice_01".into(), crate::weergave::LibraryVoice { elevenlabs_voice_id: "21m00Tcm4TlvDq8ikWAM".into(), ..Default::default() });
-        let st = |engine: &str, voices: Vec<spraak::VoiceInfo>| spraak::SpeechStatus { stt_program: true, stt_models: vec![], stt_ready: true, tts_engine: engine.into(), tts_engine_installed: true, tts_engine_size: 0, voices, tts_ready: true, vad: None };
+        let st = |engine: &str, voices: Vec<spraak::VoiceInfo>| spraak::SpeechStatus { stt_program: true, stt_models: vec![], stt_ready: true, tts_engine: engine.into(), tts_engine_installed: true, tts_engine_size: 0, voices, tts_ready: true, vad: None, kroko: None, kroko_program: false, barge_vad: false };
         let vi = |id: &str, lang: &str| spraak::VoiceInfo { id: id.into(), label: id.into(), lang: lang.into(), size: 0, license: "x".into(), installed: true };
         let o = overview(&paths, &settings, &w, &st("piper", vec![vi("nl_NL-pim-medium", "nl")]), false);
         assert_eq!(o.profiles.len(), 8);

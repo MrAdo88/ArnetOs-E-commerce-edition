@@ -2809,6 +2809,16 @@ pub fn run() {
             n8n_bridge::n8n_create_draft,
             spraak::voice_status,
             spraak::voice_install_stt,
+            spraak::voice_words,
+            spraak::voice_words_add,
+            spraak::voice_words_remove,
+            spraak::voice_words_options,
+            spraak::voice_live_begin,
+            spraak::voice_live_push,
+            spraak::voice_live_end,
+            spraak::voice_barge_begin,
+            spraak::voice_barge_push,
+            spraak::voice_barge_end,
             spraak::voice_install_engine,
             spraak::voice_install_voice,
             spraak::voice_install_custom,
@@ -2822,6 +2832,7 @@ pub fn run() {
             spraak::voice_design_save,
             spraak::voice_speak_cancel,
             spraak::elevenlabs_usage,
+            spraak::voice_online_usage,
             spraak::voice_speak,
             spraak::voice_save,
             leren::learn_overview,
@@ -3245,6 +3256,9 @@ pub fn run() {
             // Blijvende spraakherkenning (B177) netjes stoppen; geen los proces achterlaten.
             if let tauri::RunEvent::Exit = event {
                 arnet_core::spraak_server::stop();
+                arnet_core::spraak_parakeet::HELPER.stop();
+                arnet_core::spraak_kroko::KROKO.stop();
+                arnet_core::spraak_onderbreken::VAD_LIVE.stop();
                 arnet_core::spraak::piper_worker::stop();
             }
         });

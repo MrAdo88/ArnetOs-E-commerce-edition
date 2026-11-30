@@ -237,6 +237,11 @@ export interface Recording {
   trim(keepSeconds: number): void;
   /** Stuk van de opname (seconden vanaf het begin) als WAV, zonder te stoppen (B183). */
   slice(fromSec: number, toSec?: number): Uint8Array;
+  /**
+   * Of de webweergave meldt dat haar echo-onderdrukking aan staat (B377, `getSettings().echoCancellation`):
+   * `null` = de webweergave zegt het niet. Een melding is geen meting: het zegt alleen dat ze het probeert.
+   */
+  echoCancellation(): boolean | null;
 }
 
 export interface RecordOptions {
@@ -393,6 +398,14 @@ export async function startRecording(onLevels: (l: Levels) => void, deviceId: st
       seconds: () => (dropped + chunks.reduce((n, c) => n + c.length, 0)) / rate,
       peak: () => peak,
       label: () => stream.getAudioTracks?.()[0]?.label ?? "",
+      echoCancellation() {
+        try {
+          const v = stream.getAudioTracks?.()[0]?.getSettings?.().echoCancellation;
+          return typeof v === "boolean" ? v : null;
+        } catch {
+          return null;
+        }
+      },
       trim(keepSeconds) {
         const keep = Math.max(0, Math.round(keepSeconds * rate));
         let total = chunks.reduce((n, c) => n + c.length, 0);
