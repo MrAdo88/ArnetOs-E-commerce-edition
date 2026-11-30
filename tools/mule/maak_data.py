@@ -17,9 +17,9 @@ REPO = HIER.parent.parent
 sys.path.insert(0, str(REPO / "tools" / "dunky"))
 import maak_trainingsdata as dunky  # noqa: E402
 
-TEAM = {"assistent", "boekhouding", "dropshipping", "facturatie", "finance", "klantenservice", "marketing", "stream", "video", "growth", "creative"}
+TEAM = {"assistent", "boekhouding", "dropshipping", "facturatie", "finance", "klantenservice", "marketing", "shopify", "stream", "video", "growth", "creative"}
 HANDELINGEN = {"website_openen", "zoeken_op_internet", "web_zoeken", "programma_openen", "scherm_openen", "bestand_zoeken", "bestand_openen",
-               "hardware_tonen", "arnet_code_status", "arnet_code_zoeken", "winkel_ophalen"}
+               "hardware_tonen", "arnet_code_status", "arnet_code_zoeken", "arnet_code_lezen", "arnet_code_testen", "winkel_ophalen"}
 METINGEN = REPO / "crates" / "arnet-core" / "data" / "metingen"
 
 

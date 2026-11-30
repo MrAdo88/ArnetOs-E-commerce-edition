@@ -1,4 +1,4 @@
-"""Tests voor de ARIA-voorbeelden van The Mule (B371). Draaien: python3 -m unittest tools/mule/test_mule.py"""
+"""Tests voor de ARIA-voorbeelden van The Mule (B389). Draaien: python3 -m unittest tools/mule/test_mule.py"""
 import json, os, sys, unittest
 from pathlib import Path
 
@@ -39,6 +39,15 @@ class Controles(unittest.TestCase):
         g = maak_data.gesprekken([rij("a", "Eerste"), rij("b", "Vervolg", vervolg=True), rij("c", "Los")])
         self.assertEqual([[r["id"] for r in x] for x in g], [["a", "b"], ["c"]])
 
+    def test_accepteert_shopify_teamlid(self):
+        self.assertEqual(
+            maak_data.controleer(
+                [rij("s1", "Zet een productconcept klaar voor de linnen tas", taken=[{"agent": "shopify", "opdracht": "Concept klaarzetten", "resultaat": "Productconcept"}])],
+                self.tests,
+            ),
+            [],
+        )
+
 
 
 class Trainingsdata(unittest.TestCase):
@@ -51,8 +60,16 @@ class Trainingsdata(unittest.TestCase):
         import tempfile
         with tempfile.NamedTemporaryFile("w", suffix=".jsonl", delete=False) as f:
             f.write('{"id": "x"}\n')
-        with self.assertRaises(SystemExit):
-            kaggle_train.controleer(f.name, "train.jsonl")
+            naam = f.name
+        try:
+            with self.assertRaises(SystemExit):
+                kaggle_train.controleer(naam, "train.jsonl")
+        finally:
+            os.unlink(naam)
+
+    def test_schaal_met_en_zonder_rslora(self):
+        self.assertEqual(kaggle_train.lora_schaal({"r": 16, "lora_alpha": 32}), 2.0)
+        self.assertEqual(kaggle_train.lora_schaal({"r": 16, "lora_alpha": 32, "use_rslora": True}), 8.0)
 
     def test_main_overschrijft_geen_modulefuncties(self):
         import ast
@@ -101,7 +118,7 @@ class ColabNotebook(unittest.TestCase):
         self.assertIn("drive.mount", alle_code, "notebook moet Google Drive koppelen")
         self.assertIn("disk_usage", alle_code, "notebook moet vooraf vrije ruimte op Google Drive controleren")
         verwachte_hash = kaggle_train.sha256(str(Path(__file__).resolve().parent / "kaggle_train.py"))
-        self.assertIn("004c1f58692c6e41db4c9d8ca541c4ac511330ec", alle_code, "vaste script-commit")
+        self.assertIn("2d3a9278a575c8dfe9687ff97335f98d58984254", alle_code, "vaste script-commit")
         self.assertIn(verwachte_hash, alle_code, "vaste script-hash moet gelijk zijn aan kaggle_train.py")
         self.assertIn("gguf_q4_k_m_sha256", alle_code, "hashcontrole op Google Drive na kopieren")
         for i, code in enumerate(code_cellen, 1):
@@ -207,9 +224,26 @@ class Samenvoegen(unittest.TestCase):
         with self.assertRaises(ValueError):
             kaggle_train.antwoord_verlies(None, {"input_ids": labels, "attention_mask": labels, "labels": labels})
 
-    def test_schaal_met_en_zonder_rslora(self):
-        self.assertEqual(kaggle_train.lora_schaal({"r": 16, "lora_alpha": 32}), 2.0)
-        self.assertEqual(kaggle_train.lora_schaal({"r": 16, "lora_alpha": 32, "use_rslora": True}), 8.0)
+
+class Trainingsverslag(unittest.TestCase):
+    def test_trainingsverslag_klopt_met_data_en_hashes(self):
+        import hashlib, re
+        pad = Path(__file__).resolve().parent / "trainingsverslag.json"
+        v = json.loads(pad.read_text(encoding="utf-8"))
+        self.assertEqual(v["basis"], "Qwen/Qwen2.5-7B-Instruct")
+        self.assertEqual(v["basis_licentie"], "Apache-2.0")
+        self.assertEqual(v["train"], 247)
+        self.assertEqual(v["validatie"], 28)
+        self.assertEqual(v["te_lang_weggelaten"], [])
+        data_map = Path(__file__).resolve().parent / "data"
+        for naam in ("train.jsonl", "validatie.jsonl"):
+            gezien = hashlib.sha256((data_map / naam).read_bytes()).hexdigest()
+            self.assertEqual(v["invoer_sha256"][naam], gezien)
+        for sleutel in ("adapter_sha256", "gguf_q4_k_m_sha256"):
+            self.assertRegex(v[sleutel], re.compile(r"^[0-9a-f]{64}$"))
+        evals = [r["eval_loss"] for r in v["verlies"] if "eval_loss" in r]
+        self.assertEqual(len(evals), 2)
+        self.assertLess(evals[1], evals[0])
 
 
 if __name__ == "__main__":
