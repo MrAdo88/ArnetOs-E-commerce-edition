@@ -21,7 +21,7 @@ use serde::Serialize;
 use serde_json::Value;
 use std::path::PathBuf;
 
-pub const VERSIE: u32 = 2;
+pub const VERSIE: u32 = 3;
 /// Wat er wel en niet is afgeschermd; staat in elk verslag, zodat niemand meer aanneemt dan waar is.
 pub const AFGESCHERMD: &str = "sleutels en wachtwoorden, e-mailadressen, telefoonnummers, IBAN's, kaartnummers en de eigen gebruikersmap; namen en adressen van mensen NIET";
 const EINDE: [&str; 3] = [werk::COMPLETED, werk::FAILED, werk::CANCELLED];
@@ -85,6 +85,8 @@ pub struct Verslag {
     pub mislukte_stappen: usize,
     /// De hoofdopdracht eerst, daarna de deelopdrachten (het plan).
     pub opdrachten: Vec<Opdracht>,
+    /// Versie 3 (Brain Core fase 5): tijd, tokens, kosten en modellen van de hele opdracht in één overzicht.
+    pub verbruik: crate::brain_core::Verbruik,
 }
 
 fn err(e: rusqlite::Error) -> String {
@@ -204,6 +206,11 @@ pub fn build(conn: &Connection, settings: &Settings, id: i64, sleutels: &[String
         gereedschap,
         mislukte_stappen: opdrachten.iter().flat_map(|o| &o.stappen).filter(|s| !s.gelukt).count(),
         opdrachten,
+        verbruik: {
+            let mut v = crate::brain_core::verbruik(conn, root_id)?;
+            v.titel = schoon(&v.titel, sleutels, thuis);
+            v
+        },
     })
 }
 

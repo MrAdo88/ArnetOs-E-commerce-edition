@@ -1,6 +1,6 @@
 # Brain Core — de bank achter ARIA
 
-Status: **fase 1 t/m 4 gebouwd** (akkoord founder 30-11-2026), branch `feature/brain-core-fase1`; fase 5 wacht op akkoord.
+Status: **fase 1 t/m 5 gebouwd** (akkoord founder 30-11 en 1-12-2026), branch `feature/brain-core-fase1`. Nog open: ARIA's eigen feiten naar Brain Core, en de overige werkmakers (planner, gebeurtenissen, MCP) via de regisseur.
 Datum: 2026-11-30. Bron: wens van de founder ("Brain regelt alles binnen de software, het zou een
 bank moeten zijn; ARIA is de gesprekspartner") en het ChatGPT-document *ARNET OS — Brain & ARIA
 Architectuur*, naast de echte code gelegd.
@@ -193,10 +193,22 @@ antwoord te formuleren, via de bestaande AI-poort met rechten, budget en "alleen
   lijst en het register precies dezelfde handelingen kennen (een nieuwe handeling zonder
   registerregel laat de test falen). Typecontrole van de app slaagt.
 
-### Fase 5 — Bewaking en verslag per verzoek
-- Per verzoek: kosten, tijd, gebruikt model en uitkomst in één overzicht (bouwt op `werkverslag.rs`
-  en het spoor per opdracht, B233). Vult ook de open punten "kosten en tijd per opdracht" en
-  "latency/kosten per model" uit `docs/harness/PROGRESS.md`.
+### Fase 5 — Bewaking en verslag per verzoek (gebouwd)
+- **Bevinding:** per werkstroom werden tijd, tokens en kosten al gemeten en getoond (B247,
+  `WorkPanel.tsx`), en de modelkeuze weegt al gemeten snelheid en kosten mee. Die open punten in
+  `docs/harness/PROGRESS.md` waren op main al dicht.
+- **Wat ontbrak:** één overzicht over een **hele opdracht** (hoofdopdracht met al haar stappen).
+- **Gebouwd:** `brain_core::verbruik(id)`: doorlooptijd (start tot laatste wijziging, inclusief
+  wachten op goedkeuring), gemeten werktijd van AI en gereedschap, tokens, kosten, welke modellen
+  hoeveel stappen deden, en hoeveel stappen mislukten. Vraag je naar een deelopdracht, dan krijg je
+  het overzicht van de hele opdracht. Eén AI-aanroep zonder bekende prijs maakt de kosten
+  "onbekend", nooit een te laag getal. Leest alleen bestaande metingen; niets extra's opgeslagen.
+- Het **werkverslag** (export) heeft nu dit overzicht als onderdeel `verbruik` (versie 3); de titel
+  wordt daarin net zo afgeschermd als de rest van het verslag.
+- **Niet gedaan:** een eigen scherm in de app. Het overzicht staat in het geëxporteerde verslag en is
+  via Brain Core op te vragen; een weergave in de app is een volgende stap.
+- Proof: test met een plan van drie opdrachten (optellen, onbekende kosten, model per stap, vragen
+  via een deelopdracht); bestaande werkverslag-tests slagen.
 
 ## Wat de founder zelf kan testen (na fase 1)
 

@@ -27,6 +27,10 @@
 //! poort van Brain Core: alleen wat in het register staat, nooit iets dat iets verandert, en niets bij de
 //! noodstop. De agents gebruikten hun gereedschap al via het register (`werk.rs`).
 //!
+//! Fase 5 (bewaking per verzoek): [`verbruik`] geeft per opdracht (hoofdopdracht met al haar stappen)
+//! één overzicht: hoe lang, hoeveel AI-tokens, wat het kostte, welke modellen en hoeveel stappen
+//! mislukten. Leest alleen wat de takenmotor al meet (B247/B298); er wordt niets extra's opgeslagen.
+//!
 //! De feiten die ARIA voor haar antwoord verzamelt (winkelcijfers, koppelingen) volgen later apart.
 
 use crate::ai::Endpoints;
@@ -58,6 +62,8 @@ pub enum Verzoek<'a> {
     Kennis { settings: &'a Settings, agent_id: &'a str, vraag: &'a str },
     /// Alleen het goedgekeurde geheugen bij een vraag (voor het kleine ingebouwde model).
     Geheugen { agent_id: &'a str, vraag: &'a str },
+    /// Het overzicht van één opdracht: tijd, tokens, kosten, modellen, stappen.
+    Verbruik { id: i64 },
 
     // --- Doen: veranderen ---
     /// Een specialist aan het werk zetten (`werk::create_by`), tenzij hetzelfde al loopt.
@@ -86,6 +92,43 @@ pub enum Antwoord {
     Herinnering(Memory),
     Herinneringen(Vec<Memory>),
     Kennis(Kennis),
+    Verbruik(Verbruik),
+}
+
+/// Welk model hoe vaak een antwoord gaf binnen een opdracht.
+#[derive(Debug, Clone, PartialEq, serde::Serialize)]
+pub struct ModelGebruik {
+    pub aanbieder: String,
+    pub model: String,
+    /// Aantal stappen die uit een antwoord van dit model voortkwamen.
+    pub stappen: i64,
+}
+
+/// Eén overzicht per opdracht (fase 5). Getallen komen uit de echte metingen van de takenmotor;
+/// onbekend blijft onbekend (`None`), nooit 0.
+#[derive(Debug, Clone, PartialEq, serde::Serialize)]
+pub struct Verbruik {
+    /// De hoofdopdracht (ook als je naar een deelopdracht vroeg).
+    pub id: i64,
+    pub titel: String,
+    pub status: String,
+    /// Is de hoofdopdracht klaar, mislukt of geannuleerd?
+    pub afgerond: bool,
+    /// Aantal opdrachten: de hoofdopdracht plus haar stappen.
+    pub opdrachten: usize,
+    pub gestart: String,
+    pub bijgewerkt: String,
+    /// Doorlooptijd van start tot laatste wijziging, in seconden (inclusief wachten op goedkeuring).
+    pub doorlooptijd_s: Option<i64>,
+    /// Gemeten werktijd van AI en gereedschap samen, in milliseconden.
+    pub werktijd_ms: i64,
+    pub input_tokens: i64,
+    pub output_tokens: i64,
+    /// Kosten in duizendsten van een cent. `None` = minstens één AI-aanroep had geen bekende prijs.
+    pub kosten_millicents: Option<i64>,
+    pub modellen: Vec<ModelGebruik>,
+    pub stappen: usize,
+    pub mislukte_stappen: usize,
 }
 
 /// De kennis bij één vraag.
@@ -145,7 +188,7 @@ pub fn verzoek(conn: &Connection, paths: &Paths, v: Verzoek) -> Result<Antwoord,
         Verzoek::StelHerinneringVoor { herinnering, door } =>
             crate::geheugen::propose(conn, paths, herinnering, door).map(Antwoord::Herinnering),
         stand @ (Verzoek::Werk { .. } | Verzoek::Werklijst { .. } | Verzoek::Herinneringen { .. }
-            | Verzoek::Kennis { .. } | Verzoek::Geheugen { .. }) => lees(conn, stand),
+            | Verzoek::Kennis { .. } | Verzoek::Geheugen { .. } | Verzoek::Verbruik { .. }) => lees(conn, stand),
     }
 }
 
@@ -165,6 +208,7 @@ pub fn lees(conn: &Connection, v: Verzoek) -> Result<Antwoord, String> {
             Ok(Antwoord::Kennis(Kennis { eigen, openbaar }))
         }
         Verzoek::Geheugen { agent_id, vraag } => crate::geheugen::context(conn, agent_id, vraag).map(Antwoord::Tekst),
+        Verzoek::Verbruik { id } => meet(conn, id).map(Antwoord::Verbruik),
         _ => Err("Dit verzoek is meer dan lezen; gebruik brain_core::verzoek".into()),
     }
 }
@@ -187,6 +231,75 @@ pub fn loopt_al(conn: &Connection, agent_id: &str, titel: &str) -> Result<Option
 /// De melding als er niets gestart is omdat het al loopt.
 pub fn loopt_al_melding(w: &WorkItem) -> String {
     format!("Dit loopt al bij {} (#{}: {}). Er is niets dubbel gestart.", w.agent_name, w.id, w.title)
+}
+
+/// Het overzicht samenstellen uit `work_items` (gemeten tijd, tokens, kosten) en `work_steps` (modellen).
+fn meet(conn: &Connection, id: i64) -> Result<Verbruik, String> {
+    let eerste = crate::werk::get(conn, id).map_err(|_| format!("Opdracht #{id} bestaat niet"))?;
+    let hoofd_id = if eerste.parent_id.is_some() { eerste.root_id } else { eerste.id };
+    let hoofd = crate::werk::get(conn, hoofd_id)?;
+    let mut items = vec![hoofd.clone()];
+    let mut stmt = conn
+        .prepare("SELECT id FROM work_items WHERE root_id = ?1 AND id <> ?1 ORDER BY id")
+        .map_err(crate::db::err)?;
+    let ids: Vec<i64> = stmt
+        .query_map([hoofd_id], |r| r.get(0))
+        .map_err(crate::db::err)?
+        .collect::<Result<_, _>>()
+        .map_err(crate::db::err)?;
+    for i in ids {
+        items.push(crate::werk::get(conn, i)?);
+    }
+    // Kosten: onbekend zodra één opdracht AI gebruikte zonder bekende prijs; zonder AI-gebruik telt 0.
+    let kosten = items.iter().try_fold(0i64, |som, w| match w.cost_millicents {
+        Some(c) => Some(som + c),
+        None if w.input_tokens + w.output_tokens == 0 => Some(som),
+        None => None,
+    });
+    let mut modellen: Vec<ModelGebruik> = Vec::new();
+    let (mut stappen, mut mislukt) = (0usize, 0usize);
+    let mut bijgewerkt = hoofd.updated_at.clone();
+    for w in &items {
+        for s in crate::werk::steps(conn, w.id)? {
+            stappen += 1;
+            mislukt += usize::from(!s.ok);
+            if s.at > bijgewerkt {
+                bijgewerkt = s.at.clone();
+            }
+            if s.provider.is_empty() {
+                continue;
+            }
+            match modellen.iter_mut().find(|m| m.aanbieder == s.provider && m.model == s.model) {
+                Some(m) => m.stappen += 1,
+                None => modellen.push(ModelGebruik { aanbieder: s.provider, model: s.model, stappen: 1 }),
+            }
+        }
+        if w.updated_at > bijgewerkt {
+            bijgewerkt = w.updated_at.clone();
+        }
+    }
+    let tijd = |t: &str| chrono::DateTime::parse_from_rfc3339(t).ok();
+    let doorlooptijd_s = match (tijd(&hoofd.created_at), tijd(&bijgewerkt)) {
+        (Some(a), Some(b)) => Some((b - a).num_seconds().max(0)),
+        _ => None,
+    };
+    Ok(Verbruik {
+        id: hoofd.id,
+        titel: hoofd.title.clone(),
+        afgerond: [COMPLETED, FAILED, CANCELLED].contains(&hoofd.state.as_str()),
+        status: hoofd.state.clone(),
+        opdrachten: items.len(),
+        gestart: hoofd.created_at.clone(),
+        bijgewerkt,
+        doorlooptijd_s,
+        werktijd_ms: items.iter().map(|w| w.duration_ms).sum(),
+        input_tokens: items.iter().map(|w| w.input_tokens).sum(),
+        output_tokens: items.iter().map(|w| w.output_tokens).sum(),
+        kosten_millicents: kosten,
+        modellen,
+        stappen,
+        mislukte_stappen: mislukt,
+    })
 }
 
 /// Eén handeling die ARIA zelf mag aanvragen; de interface voert hem uit en toont de echte uitkomst.
@@ -324,6 +437,11 @@ pub fn herinneringen(conn: &Connection, agent_id: Option<&str>) -> Result<Vec<Me
 /// Alle kennis bij een vraag (eigen en openbaar), voor ARIA en elke agent.
 pub fn kennis(conn: &Connection, settings: &Settings, agent_id: &str, vraag: &str) -> Result<Kennis, String> {
     match lees(conn, Verzoek::Kennis { settings, agent_id, vraag })? { Antwoord::Kennis(k) => Ok(k), a => Err(onverwacht(a)) }
+}
+
+/// Het overzicht van één opdracht (tijd, tokens, kosten, modellen, stappen).
+pub fn verbruik(conn: &Connection, id: i64) -> Result<Verbruik, String> {
+    match lees(conn, Verzoek::Verbruik { id })? { Antwoord::Verbruik(v) => Ok(v), a => Err(onverwacht(a)) }
 }
 
 /// Alleen goedgekeurd geheugen bij een vraag.
@@ -565,6 +683,39 @@ mod tests {
                 }
             }
         }
+    }
+
+    #[test]
+    fn verbruik_telt_een_plan_met_al_zijn_stappen_op() {
+        let (_d, paths, conn) = setup();
+        let hoofd = NewWork { agent_id: "ceo".into(), title: "Plan: zomeractie".into(), ..opdracht() };
+        let finance = NewWork { agent_id: "finance".into(), title: "Marge".into(), ..opdracht() };
+        let Start::Nieuw((h, s)) = plan(&conn, &paths, &hoofd, &[(opdracht(), None), (finance, None)], "gebruiker").unwrap() else { panic!() };
+        let zet = |id: i64, ms: i64, inp: i64, out: i64, kosten: Option<i64>| {
+            conn.execute(
+                "UPDATE work_items SET duration_ms = ?1, input_tokens = ?2, output_tokens = ?3, cost_millicents = ?4 WHERE id = ?5",
+                params![ms, inp, out, kosten, id],
+            ).unwrap();
+        };
+        zet(h.id, 100, 10, 5, Some(30));
+        zet(s[0].id, 2_000, 200, 50, Some(700));
+        zet(s[1].id, 500, 0, 0, None); // alleen gereedschap, geen AI: telt als 0
+        conn.execute(
+            "INSERT INTO work_steps (item_id, at, kind, tool, input, output, ok, provider, model) VALUES (?1, ?2, 'model', NULL, NULL, 'x', 1, 'ollama', 'llama3'), (?1, ?2, 'gereedschap', 'web.lezen', NULL, 'mis', 0, 'ollama', 'llama3')",
+            params![s[0].id, crate::store::now()],
+        ).unwrap();
+        // Vragen naar een deelopdracht geeft het overzicht van de hele opdracht.
+        let v = verbruik(&conn, s[1].id).unwrap();
+        assert_eq!((v.id, v.opdrachten), (h.id, 3));
+        assert_eq!((v.werktijd_ms, v.input_tokens, v.output_tokens), (2_600, 210, 55));
+        assert_eq!(v.kosten_millicents, Some(730));
+        assert!(!v.afgerond && v.doorlooptijd_s.is_some());
+        assert_eq!(v.modellen, vec![ModelGebruik { aanbieder: "ollama".into(), model: "llama3".into(), stappen: 2 }]);
+        assert!(v.stappen >= 2 && v.mislukte_stappen >= 1);
+        // Eén AI-aanroep zonder bekende prijs: dan zijn de kosten onbekend, nooit een te laag getal.
+        zet(s[1].id, 500, 40, 10, None);
+        assert_eq!(verbruik(&conn, h.id).unwrap().kosten_millicents, None);
+        assert!(verbruik(&conn, 999_999).unwrap_err().contains("bestaat niet"));
     }
 
     /// Fase 1 (docs/BRAIN-CORE.md): het loket loopt niet meer zelf de kluis in. ARIA maakt geen werk,
