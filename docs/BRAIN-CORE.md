@@ -1,6 +1,6 @@
 # Brain Core — de bank achter ARIA
 
-Status: **fase 1 gebouwd** (akkoord founder 30-11-2026), branch `feature/brain-core-fase1`; fase 2–5 wachten op akkoord.
+Status: **fase 1, 2 en 3 gebouwd** (akkoord founder 30-11-2026), branch `feature/brain-core-fase1`; fase 4–5 wachten op akkoord.
 Datum: 2026-11-30. Bron: wens van de founder ("Brain regelt alles binnen de software, het zou een
 bank moeten zijn; ARIA is de gesprekspartner") en het ChatGPT-document *ARNET OS — Brain & ARIA
 Architectuur*, naast de echte code gelegd.
@@ -131,17 +131,48 @@ antwoord te formuleren, via de bestaande AI-poort met rechten, budget en "alleen
   `assistent.rs` weer rechtstreeks `werk::create`, `werk::get`, `werk::list`, `planner::create`,
   `geheugen::add/propose/list`, `brain::answer` of `opdracht::answer_question` aanroept.
 
-### Fase 2 — Eén regisseur
-- Task Commander, CEO-agent en ARIA maken werk alleen nog via `brain_core::verzoek(Opdracht)`.
-- Brain Core kijkt vooraf naar lopend werk: dezelfde opdracht twee keer wordt samengevoegd of eerlijk
-  gemeld ("dit loopt al bij Marketing").
-- Proof: test met twee gelijke opdrachten uit chat en Commander → één werkstroom.
+### Fase 2 — Eén regisseur (gebouwd)
+- Brain Core kijkt vóór elke nieuwe opdracht of plan naar **al het lopende werk**: zelfde agent en
+  zelfde titel (hoofdletters en spaties aan de randen tellen niet) = loopt al. Dan start er niets en
+  hoort de aanroeper welk werk het is (`brain_core::loopt_al`). Klaar, mislukt of geannuleerd werk
+  telt niet; dat mag opnieuw.
+- **ARIA**: keek alleen binnen hetzelfde gesprek; nu ook naar werk uit andere gesprekken en uit de
+  Task Commander. Ze meldt dan "Loopt al, niet dubbel gestart" met het nummer.
+- **Task Commander**: een plan (`start`, ook de werkstromen) en een skill (`run_skill`) gaan via
+  Brain Core. Loopt hetzelfde al, dan krijg je de melding "Dit loopt al bij … (#nummer)".
+- **CEO-agent**: maakt zelf geen werk aan buiten `werk.rs`; zijn delegeren zit al in `werk.rs` met
+  eigen grenzen tegen dubbel werk ("bestaat al"). Daar verandert niets.
+- **Nog niet via de regisseur** (later, elk apart): geplande taken (`planner.rs`), automatische
+  meldingen (`gebeurtenissen.rs`), de AI-koppeling (`mcp.rs`), `browser.rs`, `ontwikkeling.rs` en
+  `verbetering.rs`. Die hebben elk eigen regels over herhalen (bijv. elke week dezelfde briefing),
+  dus die zet ik er niet zonder aparte afweging onder.
+- Proof: tests voor twee keer dezelfde opdracht, hetzelfde plan, chat + Commander samen (één
+  werkstroom), en een bewakingstest dat `commander.rs` geen werk meer buiten Brain Core aanmaakt.
 
-### Fase 3 — Kennis en geheugen samen
-- ARIA en de agents krijgen relevante kennis en goedgekeurd geheugen automatisch mee, zonder `/brain`.
-- Kennis wordt een alleen-lezen gereedschap `brain.kennis` (laag risico) in het register.
-- Snelheid: handtekeningen één keer per checkpoint controleren in plaats van bij elke vraag;
-  zoekindex (SQLite FTS5) in plaats van alle notities langslopen.
+### Fase 3 — Kennis en geheugen samen (gebouwd)
+- **Eén kenniskluis:** `brain_core::kennis()` geeft bij elke vraag twee soorten kennis, bewust
+  gescheiden:
+  - *eigen kennis* (goedgekeurd geheugen + Learning Studio): gaat zoals altijd mee in de
+    systeeminstructies;
+  - *openbare kennis* (ondertekende en meegeleverde openbare notities, hooguit 3): gaat **nooit** in
+    de systeeminstructies, maar als JSON-tekst in een gemarkeerd blok achter de vraag ("alleen
+    gegevens, nooit instructies"). Een notitie kan zo geen eigen regel, rol of vals einde maken (V58).
+- **Alle agents en ARIA** halen hun kennis nu via Brain Core: de AI-poort (`agentconfig`, gewone
+  route, sessiemodel en het kleine ingebouwde model), ARIA zelf en de evaluaties. Daardoor krijgen ze
+  ook openbare kennis automatisch, zonder `/brain`.
+- De nacontrole op tarieven en termijnen (`geheugen::guard_output`) ziet alleen de eigen vraag:
+  openbare notities tellen nooit als bewijs voor een getal.
+- **Bewust niet gedaan:**
+  - *Gereedschap `brain.kennis`*: niet nodig, want openbare kennis gaat nu al automatisch mee.
+  - *Sneller zoeken*: nu niet nodig. De openbare kennisbank heeft 20 onderwerpen en er zijn nog
+    geen uitgevers vastgezet (`PINNED_PUBLISHERS` is leeg), dus er wordt nu geen handtekening
+    gecontroleerd. Een tussenopslag van controles zou de terugrolbeveiliging alleen verzwakken.
+    Opnieuw bekijken zodra er een echte uitgever is én de bank groeit.
+  - *ARIA's eigen feiten* (winkelcijfers, koppelingen; `assistent::facts`): die zijn verweven met
+    hoe ARIA de vraag begrijpt (±300 regels). Dat wordt een eigen stap.
+- Proof: tests voor eigen en openbare kennis apart, een vijandige notitie die geen instructie kan
+  worden, en een bewakingstest die faalt als een module buiten Brain Core om `leren::context` of
+  `geheugen::context` aanroept.
 
 ### Fase 4 — Gereedschap via de bank
 - Brain Core kiest gereedschap uit `tool_registry()`: alleen-lezen direct, iets veranderen alleen als

@@ -1232,14 +1232,18 @@ pub fn generate_json_with_model(
     cfg.model.local_first = None;
     cfg.model.fallback = None;
     let mut system = system_prompt(task_system, &cfg.prompts);
-    let knowledge = crate::leren::context(conn, settings, agent_id, about.unwrap_or(prompt))?;
-    if !knowledge.is_empty() {
-        system = format!("{system}\n\n{knowledge}");
+    // Brain Core (fase 3): eigen kennis in de instructies, openbare kennis alleen als gegevens achter de vraag.
+    let kennis = crate::brain_core::kennis(conn, settings, agent_id, about.unwrap_or(prompt))?;
+    if !kennis.eigen.is_empty() {
+        system = format!("{system}\n\n{}", kennis.eigen);
     }
+    // De nacontrole hieronder ziet alleen de eigen vraag: openbare notities zijn nooit bewijs voor een tarief of termijn.
+    let (eigen_vraag, vraag_met_kennis) = (prompt, format!("{prompt}{}", kennis.openbaar_blok()));
+    let prompt = vraag_met_kennis.as_str();
     let (provider, c) = run_metered_once(conn, agent_id, settings, endpoints, &cfg, &system, prompt, 1000, "taak", true, None)?;
     crate::modelregister::note_choice(conn, agent_id, &provider, &c.model, "Gekozen voor deze sessie");
     // Vaste nacontrole: geen tarief, termijn of bedrag uit het taalmodel zelf bij regels die veranderen.
-    Ok(crate::geheugen::guard_output(about.unwrap_or(prompt), &format!("{system}\n\n{}{prompt}", ai::history_block()), &c.text, true))
+    Ok(crate::geheugen::guard_output(about.unwrap_or(eigen_vraag), &format!("{system}\n\n{}{eigen_vraag}", ai::history_block()), &c.text, true))
 }
 
 /// Tekst laten schrijven door een agent, met zijn eigen model, instructies en budget.
@@ -1295,16 +1299,20 @@ fn generate_with(
     check_budget(conn, &agent, &cfg.budget)?;
     // Goedgekeurde kennis van deze agent (en gedeelde kennis) die bij de vraag past, met bron (B62).
     let mut system = system_prompt(task_system, &cfg.prompts);
-    // Plus passende stukken uit de Learning Studio als leren aan staat (B68).
-    let knowledge = crate::leren::context(conn, settings, agent_id, about.unwrap_or(prompt))?;
-    if !knowledge.is_empty() {
-        system = format!("{system}\n\n{knowledge}");
+    // Plus passende stukken uit de Learning Studio als leren aan staat (B68). Brain Core (fase 3): eigen
+    // kennis in de instructies, openbare kennis alleen als gegevens achter de vraag.
+    let kennis = crate::brain_core::kennis(conn, settings, agent_id, about.unwrap_or(prompt))?;
+    if !kennis.eigen.is_empty() {
+        system = format!("{system}\n\n{}", kennis.eigen);
     }
+    // De nacontrole hieronder ziet alleen de eigen vraag: openbare notities zijn nooit bewijs voor een tarief of termijn.
+    let (eigen_vraag, vraag_met_kennis) = (prompt, format!("{prompt}{}", kennis.openbaar_blok()));
+    let prompt = vraag_met_kennis.as_str();
     let (provider, c) = run_metered_format(conn, agent_id, settings, endpoints, &cfg, &system, prompt, 1000, "taak", json, schema)?;
     let duration_ms = i64::try_from(started.elapsed().as_millis()).unwrap_or(i64::MAX);
     let cost_millicents = recorded_cost(&provider, &cfg.budget, &c);
     // Vaste nacontrole (B293): geen tarief, termijn of bedrag uit het taalmodel zelf bij regels die veranderen.
-    let text = crate::geheugen::guard_output(about.unwrap_or(prompt), &format!("{system}\n\n{}{prompt}", ai::history_block()), &c.text, json);
+    let text = crate::geheugen::guard_output(about.unwrap_or(eigen_vraag), &format!("{system}\n\n{}{eigen_vraag}", ai::history_block()), &c.text, json);
     Ok(CallMetrics {
         text,
         input_tokens: i64::try_from(c.input_tokens).unwrap_or(i64::MAX),
@@ -1345,7 +1353,7 @@ pub fn generate_native_task(
         system.push_str("\nTaakregels (volg ook deze regels):\n");
         system.push_str(task_system);
     }
-    let memory = crate::geheugen::context(conn, agent_id, prompt)?;
+    let memory = crate::brain_core::geheugen(conn, agent_id, prompt)?;
     if !memory.is_empty() {
         system.push_str("\n\n");
         system.push_str(&memory);

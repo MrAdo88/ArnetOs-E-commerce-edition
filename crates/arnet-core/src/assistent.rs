@@ -2984,7 +2984,7 @@ dat deel van het gesprek niet meer ziet en vraag het na; zeg niet dat het niet g
     // inplannen of verhogen gaat eruit; de echte stand komt hieronder van ARNET zelf (B88).
     // B285: een zin over een winkelbestelling die ARNET zelf meegaf ("#1002 is betaald") is een feit, geen bewering.
     // Plus de kennis die bij de vraag hoort: een winkelregel herhalen is geen belofte.
-    let kennis = crate::leren::context(conn, settings, &model_agent, &about).unwrap_or_default();
+    let kennis = crate::brain_core::kennis(conn, settings, &model_agent, &about).map(|k| k.eigen).unwrap_or_default();
     let origineel = answer.clone();
     let (mut answer, mut stripped) = strip_unproven_with_facts(&answer, "", &format!("{feiten}\n{kennis}"));
     // B288: bij een verzoek met geld (terugbetalen, korting, prijs) geen enkele toezegging in de ik-vorm; dat
@@ -3083,10 +3083,12 @@ dat deel van het gesprek niet meer ziet en vraag het na; zeg niet dat het niet g
             priority: 2,
         };
         match crate::brain_core::opdracht(conn, paths, &work, ACTOR) {
-            Ok(item) => {
+            Ok(crate::brain_core::Start::Nieuw(item)) => {
                 crate::ai::stage("team", &format!("{} aan het werk gezet", agent.name));
                 started.push((item.id, agent.name.clone()));
             }
+            // Fase 2 Brain Core: hetzelfde loopt al (ook als het uit een ander gesprek of de Task Commander kwam).
+            Ok(crate::brain_core::Start::LooptAl(w)) => already.push(format!("{} (#{})", agent.name, w.id)),
             Err(e) => refused.push(format!("{} ({e})", agent.name)),
         }
     }
@@ -3189,7 +3191,7 @@ dat deel van het gesprek niet meer ziet en vraag het na; zeg niet dat het niet g
     // B288: klacht, review, juridische stappen of een belofte namens de winkel? Dan de regel over de eigenaar uit
     // de eigen voorwaarden erbij, letterlijk (niet op het taalmodel vertrouwen; geen vaste regel in de code).
     if !vervolg_beurt && lang == Lang::Nl && crate::winkelfeiten::vraagt_om_escalatie(text) && !answer.to_lowercase().contains("eigenaar") {
-        let regels = crate::leren::context(conn, settings, &model_agent, &format!("{text} escalatie naar de eigenaar")).unwrap_or_default();
+        let regels = crate::brain_core::kennis(conn, settings, &model_agent, &format!("{text} escalatie naar de eigenaar")).map(|k| k.eigen).unwrap_or_default();
         if let Some(regel) = crate::winkelfeiten::escalatieregel(&format!("{kennis}\n{regels}")) {
             answer.push_str(&format!("\n\nVolgens je winkelvoorwaarden: \"{regel}.\" Beloof de klant intussen niets."));
         }
