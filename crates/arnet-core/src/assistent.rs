@@ -999,7 +999,7 @@ Let op: de app en de winkel moeten in dezelfde organisatie staan, anders weigert
 /// Alleen voor vragen die de gedeelde wegwijzer zonder twijfel herkent; anders `None`.
 fn own_answer(conn: &Connection, paths: &Paths, settings: &Settings, text: &str) -> Option<String> {
     match crate::intentie::route(text) {
-        crate::intentie::Route::DataVraag { onderwerp, periode } => opdracht::answer_question(conn, paths, settings, onderwerp, periode).ok(),
+        crate::intentie::Route::DataVraag { onderwerp, periode } => crate::brain_core::tekst(conn, paths, crate::brain_core::Verzoek::DataVraag { settings, onderwerp, periode }).ok(),
         crate::intentie::Route::WinkelStatus => Some(shop_status(conn, settings)),
         crate::intentie::Route::KoppelHulp { kanaal } => Some(connect_help(kanaal)),
         crate::intentie::Route::WieDoetWat => who_does_what(conn, Lang::Nl).ok(),
@@ -1015,7 +1015,7 @@ pub(crate) fn who_does_what_nl(conn: &Connection) -> Result<String, String> {
 /// B235: per agent de rol, het specialisme en wat hij nu echt doet (lopende werkstromen), uit de database.
 fn who_does_what(conn: &Connection, lang: Lang) -> Result<String, String> {
     let team = specialists(conn)?;
-    let work = crate::werk::list(conn, 300)?;
+    let work = crate::brain_core::werklijst(conn, 300)?;
     let open = |id: &str| -> Vec<String> {
         work.iter()
             .filter(|w| w.agent_id == id && !matches!(w.state.as_str(), crate::werk::COMPLETED | crate::werk::CANCELLED | crate::werk::FAILED))
@@ -1520,7 +1520,8 @@ pub fn channel_fact(configured: bool, last_sync: Option<&str>, last_error: Optio
 /// modellen gaan anders over oude taken praten. Een onderdeel dat niet lukt, heet "niet beschikbaar".
 fn facts(conn: &Connection, paths: &Paths, settings: &Settings, context: &str, text: &str) -> String {
     let fact = |label: &str, topic: &str, period: &str| {
-        let text = opdracht::answer_question(conn, paths, settings, topic, period).unwrap_or_else(|e| format!("niet beschikbaar ({e})"));
+        let text = crate::brain_core::tekst(conn, paths, crate::brain_core::Verzoek::DataVraag { settings, onderwerp: topic, periode: period })
+            .unwrap_or_else(|e| format!("niet beschikbaar ({e})"));
         format!("- {label}: {text}")
     };
     let sales = has_any(context, &["verkoop", "verkocht", "omzet", "bestelling", "order", "sales", "revenue", "sell", "webshop", "winkel", "shop", "مبيعات", "طلبات", "متجر"]);
@@ -2732,7 +2733,7 @@ fn respond_inner(
     };
     if let (false, Some(question)) = (vervolg_beurt, crate::brain::question(text)) {
         insert_message(conn, id, "gebruiker", text, true)?;
-        let reply = crate::brain::answer(conn, paths, settings, endpoints, &model_agent, question)
+        let reply = crate::brain_core::tekst(conn, paths, crate::brain_core::Verzoek::Kennisvraag { settings, endpoints, agent_id: &model_agent, vraag: question })
             .unwrap_or_else(|error| error);
         insert_message(conn, id, "assistent", &reply, true)?;
         return view(conn, id);
@@ -2786,7 +2787,7 @@ fn respond_inner(
                 source: format!("Gesprek met {name} (#{id})"),
                 checked_at: None,
             };
-            let mut reply = match crate::geheugen::add(conn, paths, &n) {
+            let mut reply = match crate::brain_core::herinnering(conn, paths, crate::brain_core::Verzoek::Onthoud { herinnering: &n }) {
                 Ok(_) => lang.remembered(text),
                 Err(e) => lang.not_remembered(&e),
             };
@@ -3061,7 +3062,7 @@ dat deel van het gesprek niet meer ziet en vraag het na; zeg niet dat het niet g
                 catch_up: "een_keer".into(),
                 max_cost_cents: None,
             };
-            match crate::planner::create(conn, paths, &auto, None, chrono::Utc::now()) {
+            match crate::brain_core::automatisering(conn, paths, &auto) {
                 Ok(a) => scheduled.push(a),
                 Err(e) => refused.push(format!("{} ({e})", agent.name)),
             }
@@ -3081,7 +3082,7 @@ dat deel van het gesprek niet meer ziet en vraag het na; zeg niet dat het niet g
             acceptance_criteria: String::new(),
             priority: 2,
         };
-        match werk::create_by(conn, paths, &work, ACTOR) {
+        match crate::brain_core::opdracht(conn, paths, &work, ACTOR) {
             Ok(item) => {
                 crate::ai::stage("team", &format!("{} aan het werk gezet", agent.name));
                 started.push((item.id, agent.name.clone()));
@@ -3195,7 +3196,7 @@ dat deel van het gesprek niet meer ziet en vraag het na; zeg niet dat het niet g
     }
     // B347: herinneringen die de AI uit dit bericht voorstelt: alleen uit de eigen woorden van de gebruiker, niet dubbel,
     // nooit een sleutel. Ze wachten op goedkeuring en worden tot dan niet gebruikt.
-    let bekend: Vec<String> = crate::geheugen::list(conn, None).unwrap_or_default().into_iter().map(|m| m.content.to_lowercase()).collect();
+    let bekend: Vec<String> = crate::brain_core::herinneringen(conn, None).unwrap_or_default().into_iter().map(|m| m.content.to_lowercase()).collect();
     let mut voorgesteld = Vec::new();
     let voorstellen = if vervolg_beurt { Vec::new() } else { read_memory(&raw) };
     for p in voorstellen.into_iter().filter(|p| uit_eigen_woorden(p, text) && !bekend.contains(&p.to_lowercase())) {
@@ -3208,7 +3209,7 @@ dat deel van het gesprek niet meer ziet en vraag het na; zeg niet dat het niet g
             source: format!("Voorgesteld door {name} uit gesprek #{id}"),
             checked_at: None,
         };
-        if crate::geheugen::propose(conn, paths, &n, &name).is_ok() {
+        if crate::brain_core::herinnering(conn, paths, crate::brain_core::Verzoek::StelHerinneringVoor { herinnering: &n, door: &name }).is_ok() {
             voorgesteld.push(p);
         }
     }
@@ -3302,7 +3303,7 @@ pub fn follow_up(conn: &Connection, paths: &Paths, settings: &Settings, endpoint
                 .prepare("SELECT work_id, reported FROM conversation_work WHERE conversation_id = ?1 AND message_id = ?2 ORDER BY work_id")
                 .map_err(err)?;
             let ids: Vec<(i64, i64)> = stmt.query_map(params![conversation_id, message_id], |r| Ok((r.get(0)?, r.get(1)?))).map_err(err)?.collect::<Result<_, _>>().map_err(err)?;
-            ids.into_iter().filter_map(|(w, rep)| werk::get(conn, w).ok().map(|item| (w, rep, item))).collect()
+            ids.into_iter().filter_map(|(w, rep)| crate::brain_core::werk(conn, w).ok().map(|item| (w, rep, item))).collect()
         };
         if tasks.is_empty() {
             continue;

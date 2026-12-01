@@ -7,7 +7,7 @@ gaten heeft. Dat volgt uit de verplichte regel "één brein" (B208) en de AUIC-k
 | Harness-onderdeel (masterprompt) | Bestaat al in | Toegevoegd door Harness 2.0 |
 |---|---|---|
 | ARIA (gesprek) | `assistent.rs`, `intentie.rs`, `apps/command-center/src/lib/ariaActies.ts`, `ariaIntent.ts` | verwijzingen "die andere/de laatste/de volgende" (B225) |
-| ARNET Brain / orchestrator | `werk.rs` (werkstromen, delegeren, teambord), `commander.rs` (plan) | — |
+| ARNET Brain / orchestrator | `werk.rs` (werkstromen, delegeren, teambord), `commander.rs` (plan) | ontwerp: één ingang en één regisseur, zie [`../BRAIN-CORE.md`](../BRAIN-CORE.md) |
 | Context Engine | `contextvenster.rs` (alleen Ollama), `geheugen::context`, `assistent.rs` | open: één ingang voor intentie, contextbudget voor alle aanbieders |
 | Memory Engine | `geheugen.rs`, `leren.rs`, `teambord.rs`, `growth_memory.rs` (SQLite) | open: veroudering en conflicten |
 | Capability Registry | `werk::TOOLS` (65 gereedschappen), `capabilities.rs` (per app/koppeling), `mcp.rs`, `connector_tools` | **`werk::profile`/`tool_profiles` (B230)**: risico, kosten, extern schrijven, controlemethode |
