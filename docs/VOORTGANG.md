@@ -24,6 +24,24 @@ Legenda: ✅ klaar · 🔄 bezig · ⏳ nog niet gestart · ⛔ geblokkeerd
 
 
 
+## ARIA's eigen verbeterpunt: geheugenvoorstellen in de chat (B390) (01-12)
+
+⏳ Op de werktak `claude/aria-geheugen-in-chat` (niet samengevoegd, geen release).
+**Veranderd:** ARIA is geïnterviewd over hoe zij, ARNET Brain en haar autonomie beter kunnen (verslag en bouwplan in
+`docs/ARIA-FEEDBACK.md`). Haar eigen nummer 1 is gebouwd: in elk gesprek zeg je **"loop de geheugenvoorstellen door"**,
+ARIA toont de oudste 5 wachtende voorstellen met nummer, en je antwoordt bijvoorbeeld **"goed 12, wis 13, pas 14 aan:
+maandbudget is €1.200, 15 later"**. ARIA herhaalt wat er verandert en voert het pas uit na **"ja"**. Daarnaast komt een
+voorstel dat al (bijna) in het geheugen staat er niet meer bij, en vervallen voorstellen die langer dan 30 dagen wachten.
+
+**Zelf testen:** open ARIA, typ "loop de geheugenvoorstellen door", kies een paar nummers ("goed …, wis …"), controleer
+de samenvatting en zeg "ja". Bij Agents → Instellingen → Geheugen zie je dat het is aangepast.
+
+**Getest:** kerntests `b390_*` (geheugen.rs en assistent.rs) en de Vitest `geheugenChat.test.ts` op Windows (GNU-toolchain).
+**Niet getest:** in de geïnstalleerde app (daarvoor is een nieuwe build nodig); de volledige lokale controle staat in de PR.
+
+**Taken buiten Claude:** de CEO-agent had een wachttijd van 5 s (nu 420 s); het lokale model `dunky:premium` weigert
+vragen over ARIA zelf, iets om mee te nemen bij de volgende training.
+
 ## The Mule v0.1 getraind en eerlijk gemeten (B389) (30-11)
 
 ⏳ Op de werktak `claude/arnet-models-audit-w2kh3x` (niet samengevoegd, nog niet ingebouwd in de app, geen release).

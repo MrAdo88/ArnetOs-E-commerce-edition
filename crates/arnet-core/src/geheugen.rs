@@ -74,7 +74,7 @@ pub fn looks_secret(text: &str) -> bool {
     tokens.iter().any(|t| lower.contains(t)) || lower.contains("wachtwoord:") || lower.contains("password:") || lower.contains("api key:") || lower.contains("api-sleutel:")
 }
 
-fn validate(n: &NewMemory) -> Result<(), String> {
+pub(crate) fn validate(n: &NewMemory) -> Result<(), String> {
     if !KINDS.iter().any(|(k, _)| *k == n.kind) {
         return Err("Kies een soort: feit, les, voorkeur of project".into());
     }
@@ -130,7 +130,7 @@ fn insert(conn: &Connection, paths: &Paths, n: &NewMemory, approved: bool, by: &
     Ok(m)
 }
 
-fn who(conn: &Connection, m: &Memory) -> String {
+pub(crate) fn who(conn: &Connection, m: &Memory) -> String {
     match &m.agent_id {
         Some(a) => agents::get(conn, a).map(|x| x.name).unwrap_or_else(|_| a.clone()),
         None => "gedeeld".into(),
@@ -143,8 +143,197 @@ pub fn add(conn: &Connection, paths: &Paths, n: &NewMemory) -> Result<Memory, St
 }
 
 /// Door een agent: wacht op goedkeuring van de gebruiker voordat hij gebruikt wordt.
+/// B390: verlopen voorstellen gaan eerst weg, en een voorstel dat al (bijna letterlijk) in het geheugen staat of al
+/// wacht, komt er niet nog eens bij. Dat was de oorzaak van de stapel voorstellen die ARIA zelf aanwees.
 pub fn propose(conn: &Connection, paths: &Paths, n: &NewMemory, agent: &str) -> Result<Memory, String> {
+    vervallen(conn, paths)?;
+    if let Some(d) = dubbel(conn, n)? {
+        return Err(format!("Dit staat al in het geheugen (#{})", d.id));
+    }
     insert(conn, paths, n, false, agent)
+}
+
+/// B390: zo lang wacht een voorstel op de gebruiker; daarna vervalt het. Wat na een maand nog niemand heeft
+/// goedgekeurd, was blijkbaar niet nodig, en een eindeloze stapel wordt nooit meer doorgelopen.
+pub const VOORSTEL_DAGEN: i64 = 30;
+
+/// Haal voorstellen weg die langer dan `VOORSTEL_DAGEN` wachten. Goedgekeurde kennis blijft altijd staan.
+pub fn vervallen(conn: &Connection, paths: &Paths) -> Result<usize, String> {
+    let grens = (chrono::Utc::now() - chrono::Duration::days(VOORSTEL_DAGEN)).to_rfc3339_opts(chrono::SecondsFormat::Secs, true);
+    let n = conn.execute("DELETE FROM agent_memories WHERE approved = 0 AND created_at < ?1", [grens]).map_err(err)?;
+    if n > 0 {
+        append_log(paths, "ARNET", "Geheugenvoorstellen vervallen", &format!("{n} voorstel(len) wachtten langer dan {VOORSTEL_DAGEN} dagen"))?;
+    }
+    Ok(n)
+}
+
+/// Alle voorstellen die op de gebruiker wachten, oudste eerst.
+pub fn voorstellen(conn: &Connection) -> Result<Vec<Memory>, String> {
+    let mut stmt = conn.prepare(&format!("SELECT {COLS} FROM agent_memories WHERE approved = 0 ORDER BY id")).map_err(err)?;
+    let rows = stmt.query_map([], row).map_err(err)?;
+    rows.collect::<Result<_, _>>().map_err(err)
+}
+
+/// B390: gaan twee teksten over hetzelfde? Vergelijkt de woorden van 3+ tekens: zit minstens 80% van de kortste
+/// tekst in de langere, dan is het hetzelfde. Bij heel korte teksten (minder dan 3 woorden) alleen bij gelijke woorden.
+pub fn lijkt_op(a: &str, b: &str) -> bool {
+    let wa: std::collections::BTreeSet<String> = words(a).into_iter().collect();
+    let wb: std::collections::BTreeSet<String> = words(b).into_iter().collect();
+    let kortste = wa.len().min(wb.len());
+    if kortste == 0 {
+        return a.trim().eq_ignore_ascii_case(b.trim());
+    }
+    let samen = wa.intersection(&wb).count();
+    if kortste < 3 {
+        return wa == wb;
+    }
+    samen * 10 >= kortste * 8
+}
+
+/// Een bestaande herinnering (goedgekeurd of voorstel) van dezelfde agent en soort die op `n` lijkt.
+fn dubbel(conn: &Connection, n: &NewMemory) -> Result<Option<Memory>, String> {
+    let mut stmt = conn.prepare(&format!("SELECT {COLS} FROM agent_memories WHERE agent_id IS ?1 AND kind = ?2 ORDER BY approved DESC, id")).map_err(err)?;
+    let rows: Vec<Memory> = stmt.query_map(params![n.agent_id, n.kind], row).map_err(err)?.collect::<Result<_, _>>().map_err(err)?;
+    Ok(rows.into_iter().find(|m| lijkt_op(&m.content, &n.content)))
+}
+
+/// Een andere herinnering van dezelfde agent en soort die op `m` lijkt (om te tonen bij het doorlopen).
+pub fn lijkt_op_andere(conn: &Connection, m: &Memory) -> Result<Option<Memory>, String> {
+    let mut stmt = conn
+        .prepare(&format!("SELECT {COLS} FROM agent_memories WHERE agent_id IS ?1 AND kind = ?2 AND id <> ?3 ORDER BY approved DESC, id"))
+        .map_err(err)?;
+    let rows: Vec<Memory> = stmt.query_map(params![m.agent_id, m.kind, m.id], row).map_err(err)?.collect::<Result<_, _>>().map_err(err)?;
+    Ok(rows.into_iter().find(|o| lijkt_op(&o.content, &m.content)))
+}
+
+/// B390: wat de gebruiker in de chat over de voorstellen besluit ("goed 12 en 14, wis 13, pas 15 aan: …").
+#[derive(Clone, Debug, Default, PartialEq)]
+pub struct Besluit {
+    pub goed: Vec<i64>,
+    pub wis: Vec<i64>,
+    /// (nummer, nieuwe tekst): aanpassen en meteen goedkeuren.
+    pub aanpassen: Vec<(i64, String)>,
+    pub later: Vec<i64>,
+}
+
+impl Besluit {
+    pub fn is_leeg(&self) -> bool {
+        self.goed.is_empty() && self.wis.is_empty() && self.aanpassen.is_empty()
+    }
+}
+
+/// Lees een besluit uit een chatbericht. `None` als er geen nummer met een handeling in staat.
+/// Handelingen: goed/goedkeuren/keur/approve, wis/verwijder/weg/afwijzen/delete/reject, later/skip, en
+/// "pas N aan: nieuwe tekst" (de tekst loopt tot een puntkomma, een nieuwe regel of het einde).
+/// Een nummer hoort bij de handeling ervoor; "5 later" zet 5 op later.
+pub fn lees_besluit(text: &str) -> Option<Besluit> {
+    let mut b = Besluit::default();
+    // Eerst de aanpassingen eruit halen: hun tekst kan zelf nummers en woorden als "goed" bevatten.
+    let mut rest = String::new();
+    let mut t = text;
+    while let Some((start, nr, tekst_vanaf)) = zoek_aanpassing(t) {
+        let einde = t[tekst_vanaf..].find([';', '\n']).map(|i| tekst_vanaf + i).unwrap_or(t.len());
+        let einde = komma_voor_handeling(&t[tekst_vanaf..einde]).map(|i| tekst_vanaf + i).unwrap_or(einde);
+        let nieuw = t[tekst_vanaf..einde].trim().trim_end_matches(',').trim();
+        if !nieuw.is_empty() {
+            b.aanpassen.push((nr, nieuw.to_string()));
+        }
+        rest.push_str(&t[..start]);
+        rest.push(' ');
+        t = &t[einde..];
+    }
+    rest.push_str(t);
+    #[derive(Clone, Copy, PartialEq)]
+    enum Doe {
+        Niets,
+        Goed,
+        Wis,
+        Later,
+    }
+    let mut doe = Doe::Niets;
+    let mut vorige: Option<i64> = None;
+    let lower = rest.to_lowercase();
+    for w in lower.split(|c: char| !(c.is_alphanumeric() || c == '#')).filter(|w| !w.is_empty()) {
+        let w = w.trim_start_matches('#');
+        if let Ok(nr) = w.parse::<i64>() {
+            match doe {
+                Doe::Goed => b.goed.push(nr),
+                Doe::Wis => b.wis.push(nr),
+                Doe::Later => b.later.push(nr),
+                Doe::Niets => {}
+            }
+            vorige = Some(nr);
+            continue;
+        }
+        let nieuw = match w {
+            w if GOED_WOORDEN.contains(&w) => Doe::Goed,
+            w if WIS_WOORDEN.contains(&w) => Doe::Wis,
+            w if LATER_WOORDEN.contains(&w) => {
+                // "5 later": het nummer ervoor gaat naar later, niet naar de vorige handeling.
+                if let Some(nr) = vorige.take() {
+                    b.goed.retain(|x| *x != nr);
+                    b.wis.retain(|x| *x != nr);
+                    b.later.push(nr);
+                }
+                Doe::Later
+            }
+            "en" | "and" | "nummer" | "nr" | "nrs" | "ook" | "also" => continue,
+            _ => {
+                vorige = None;
+                continue;
+            }
+        };
+        doe = nieuw;
+        vorige = None;
+    }
+    for v in [&mut b.goed, &mut b.wis, &mut b.later] {
+        let mut gezien = std::collections::BTreeSet::new();
+        v.retain(|x| gezien.insert(*x));
+    }
+    (!b.is_leeg() || !b.later.is_empty()).then_some(b)
+}
+
+const GOED_WOORDEN: [&str; 8] = ["goed", "goedkeuren", "keur", "goedgekeurd", "approve", "ok", "oke", "akkoord"];
+const WIS_WOORDEN: [&str; 10] = ["wis", "wissen", "verwijder", "verwijderen", "weg", "afwijzen", "afgewezen", "delete", "reject", "remove"];
+const LATER_WOORDEN: [&str; 3] = ["later", "skip", "overslaan"];
+
+/// In de nieuwe tekst van een aanpassing: de eerste komma waarna een volgende handeling begint (", wis 2",
+/// ", 5 later", ", pas 6 aan:"). Een gewone komma in de tekst zelf telt niet.
+fn komma_voor_handeling(tekst: &str) -> Option<usize> {
+    tekst.match_indices(',').map(|(i, _)| i).find(|&i| {
+        let na = tekst[i + 1..].to_lowercase();
+        let woorden: Vec<&str> = na.split(|c: char| !(c.is_alphanumeric() || c == '#')).filter(|w| !w.is_empty()).take(2).collect();
+        let eerste = woorden.first().map(|w| w.trim_start_matches('#')).unwrap_or_default();
+        let tweede = woorden.get(1).copied().unwrap_or_default();
+        GOED_WOORDEN.contains(&eerste)
+            || WIS_WOORDEN.contains(&eerste)
+            || eerste == "pas"
+            || (eerste.parse::<i64>().is_ok() && LATER_WOORDEN.contains(&tweede))
+    })
+}
+
+/// Zoek "pas N aan:" (ook "pas #N aan:"). Geeft (begin van "pas", N, begin van de nieuwe tekst) terug.
+/// `to_ascii_lowercase` houdt de bytes even lang, dus posities in de kleine letters gelden ook in het origineel.
+fn zoek_aanpassing(t: &str) -> Option<(usize, i64, usize)> {
+    let lower = t.to_ascii_lowercase();
+    let mut vanaf = 0;
+    while let Some(i) = lower[vanaf..].find("pas ") {
+        let start = vanaf + i;
+        vanaf = start + 4;
+        if start > 0 && lower.as_bytes()[start - 1].is_ascii_alphanumeric() {
+            continue;
+        }
+        let na = lower[start + 4..].trim_start().trim_start_matches('#');
+        let cijfers: String = na.chars().take_while(char::is_ascii_digit).collect();
+        let Ok(nr) = cijfers.parse::<i64>() else { continue };
+        let Some(na_aan) = na[cijfers.len()..].trim_start().strip_prefix("aan") else { continue };
+        let na_aan = na_aan.trim_start();
+        if !na_aan.starts_with(':') {
+            continue;
+        }
+        return Some((start, nr, lower.len() - na_aan.len() + 1));
+    }
+    None
 }
 
 pub fn get(conn: &Connection, id: i64) -> Result<Memory, String> {
@@ -332,8 +521,12 @@ pub fn propose_startset(conn: &Connection, paths: &Paths) -> Result<(usize, usiz
             continue;
         }
         let content = format!("{}\n\nOver deze samenvatting: {} Gelezen op {}.", r.content, r.gelezen, set.gelezen_op);
-        propose(conn, paths, &NewMemory { agent_id: None, kind: "feit".into(), project: String::new(), title: r.title.clone(), content, source: r.source.clone(), checked_at: Some(set.gelezen_op.clone()) }, "startset")?;
-        added += 1;
+        match propose(conn, paths, &NewMemory { agent_id: None, kind: "feit".into(), project: String::new(), title: r.title.clone(), content, source: r.source.clone(), checked_at: Some(set.gelezen_op.clone()) }, "startset") {
+            Ok(_) => added += 1,
+            // B390: staat (bijna) hetzelfde er al, dan is dat geen fout maar overgeslagen.
+            Err(e) if e.starts_with("Dit staat al in het geheugen") => skipped += 1,
+            Err(e) => return Err(e),
+        }
     }
     Ok((added, skipped))
 }
@@ -542,6 +735,63 @@ mod tests {
 
     fn regel(title: &str, content: &str, source: &str, day: &str) -> NewMemory {
         NewMemory { agent_id: None, kind: "feit".into(), project: String::new(), title: title.into(), content: content.into(), source: source.into(), checked_at: Some(day.into()) }
+    }
+
+    /// B390: geen dubbele voorstellen, en wat te lang wacht vervalt (goedgekeurde kennis blijft).
+    #[test]
+    fn b390_geen_dubbele_voorstellen_en_oude_vervallen() {
+        let (_d, p, conn) = setup();
+        add(&conn, &p, &mem(None, "voorkeur", "Vrijdag", "De gebruiker verstuurt alleen op vrijdag")).unwrap();
+        // Bijna letterlijk hetzelfde als goedgekeurde kennis: niet nog eens.
+        let e = propose(&conn, &p, &mem(None, "voorkeur", "Vrijdag", "De gebruiker verstuurt nieuwsbrieven alleen op vrijdag"), "ARIA").unwrap_err();
+        assert!(e.contains("staat al in het geheugen"), "{e}");
+        // Iets anders mag wel, en hetzelfde voorstel twee keer niet.
+        let v = propose(&conn, &p, &mem(None, "voorkeur", "Budget", "Het maandbudget voor marketing is duizend euro"), "ARIA").unwrap();
+        assert!(propose(&conn, &p, &mem(None, "voorkeur", "Budget", "maandbudget voor marketing is duizend euro"), "ARIA").is_err());
+        // Zelfde tekst bij een andere agent of soort is geen dubbel.
+        assert!(propose(&conn, &p, &mem(Some("finance"), "voorkeur", "Budget", "Het maandbudget voor marketing is duizend euro"), "finance").is_ok());
+        assert_eq!(voorstellen(&conn).unwrap().len(), 2);
+        assert_eq!(lijkt_op_andere(&conn, &v).unwrap(), None);
+        // Een voorstel van 31 dagen oud vervalt; goedgekeurde kennis van dezelfde leeftijd niet.
+        let oud = (chrono::Utc::now() - chrono::Duration::days(VOORSTEL_DAGEN + 1)).to_rfc3339_opts(chrono::SecondsFormat::Secs, true);
+        conn.execute("UPDATE agent_memories SET created_at = ?1", [&oud]).unwrap();
+        assert_eq!(vervallen(&conn, &p).unwrap(), 2);
+        assert!(voorstellen(&conn).unwrap().is_empty());
+        assert_eq!(list(&conn, None).unwrap().len(), 1, "goedgekeurde kennis blijft");
+        assert!(read_log(&p, 20).unwrap().iter().any(|e| e.action == "Geheugenvoorstellen vervallen"));
+    }
+
+    #[test]
+    fn b390_lijkt_op() {
+        assert!(lijkt_op("De gebruiker verstuurt alleen op vrijdag", "gebruiker verstuurt alleen op vrijdag."));
+        assert!(!lijkt_op("De gebruiker verstuurt alleen op vrijdag", "De gebruiker rekent altijd in euro's"));
+        // Heel korte teksten: alleen gelijk als de woorden gelijk zijn.
+        assert!(lijkt_op("Gelukt: prima", "gelukt prima"));
+        assert!(!lijkt_op("Gelukt: prima", "Gelukt: mislukt nee"));
+    }
+
+    #[test]
+    fn b390_besluit_uit_de_chat() {
+        // Het voorbeeld dat ARIA zelf gaf.
+        let b = lees_besluit("goed 1 en 3, wis 2, pas 4 aan: maandbudget is €1.200, 5 later").unwrap();
+        assert_eq!(b.goed, vec![1, 3]);
+        assert_eq!(b.wis, vec![2]);
+        assert_eq!(b.aanpassen, vec![(4, "maandbudget is €1.200".to_string())], "de nieuwe tekst stopt bij ', 5 later'");
+        assert_eq!(b.later, vec![5]);
+        // Een komma in de nieuwe tekst zelf blijft staan; een puntkomma sluit af.
+        let b = lees_besluit("Pas #4 aan: maandbudget is €1.200, ook voor ads; goed #7").unwrap();
+        assert_eq!(b.aanpassen, vec![(4, "maandbudget is €1.200, ook voor ads".to_string())]);
+        assert_eq!(b.goed, vec![7]);
+        // "goed 1 2 later": 2 gaat naar later, niet naar goed.
+        let b = lees_besluit("goed 1 2 later").unwrap();
+        assert_eq!((b.goed.clone(), b.later.clone()), (vec![1], vec![2]));
+        assert_eq!(lees_besluit("approve 8, delete 9").unwrap(), Besluit { goed: vec![8], wis: vec![9], ..Default::default() });
+        // Geen nummer of geen handeling: geen besluit.
+        assert_eq!(lees_besluit("ja"), None);
+        assert_eq!(lees_besluit("hoe ging week 12?"), None);
+        assert_eq!(lees_besluit("goed zo"), None);
+        // "pas" in een ander woord ("paspoort") is geen aanpassing.
+        assert_eq!(lees_besluit("paspoort 3 aan: x"), None);
     }
 
     #[test]

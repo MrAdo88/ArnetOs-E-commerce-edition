@@ -1104,6 +1104,235 @@ pub fn onthoud_verzoek(text: &str) -> Option<String> {
     (rest.chars().count() >= 3).then(|| rest.to_string())
 }
 
+/// B390: eerste woorden van ARIA's lijst met geheugenvoorstellen en van haar controlevraag. Daaraan herkent ARNET
+/// dat "goed 12, wis 13" en het "ja" daarna over het geheugen gaan (en niet over iets anders).
+pub const GEHEUGEN_LIJST_KOP: [&str; 2] = ["Geheugenvoorstellen die op jou wachten", "Memory suggestions waiting for you"];
+pub const GEHEUGEN_CHECK_KOP: [&str; 2] = ["Dit ga ik in het geheugen aanpassen", "This is what I'll change in memory"];
+/// Zoveel voorstellen per keer: genoeg om op te schieten, weinig genoeg om te lezen.
+pub const GEHEUGEN_PER_KEER: usize = 5;
+
+/// B390: vraagt de gebruiker om de geheugenvoorstellen door te lopen ("loop de geheugenvoorstellen door",
+/// "welke geheugenvoorstellen wachten?")? Een waarom- of hoe-vraag erover gaat gewoon naar de AI.
+pub fn vraagt_geheugenvoorstellen(text: &str) -> bool {
+    let t = crate::intentie::normalize(text);
+    let over = t.contains("geheugenvoorstel")
+        || (t.contains("voorstel") && t.contains("geheugen"))
+        || t.contains("memory proposal")
+        || t.contains("memory suggestion");
+    let eerste = t.split_whitespace().next().unwrap_or_default();
+    over && !["waarom", "why", "hoe", "how", "hoezo"].contains(&eerste)
+}
+
+fn begint_met(tekst: Option<&str>, koppen: &[&str; 2]) -> bool {
+    tekst.is_some_and(|t| koppen.iter().any(|k| t.starts_with(k)))
+}
+
+/// B390: de geheugenvoorstellen in de chat. `Some(antwoord)` als dit bericht daarover ging.
+fn geheugen_in_gesprek(conn: &Connection, paths: &Paths, text: &str, laatste: Option<&str>, vraag_voor_laatste: Option<&str>, lang: Lang) -> Result<Option<String>, String> {
+    if vraagt_geheugenvoorstellen(text) {
+        return geheugen_lijst(conn, paths, lang).map(Some);
+    }
+    let na_lijst = begint_met(laatste, &GEHEUGEN_LIJST_KOP);
+    let na_check = begint_met(laatste, &GEHEUGEN_CHECK_KOP);
+    if !(na_lijst || na_check) {
+        return Ok(None);
+    }
+    if let Some(b) = crate::geheugen::lees_besluit(text) {
+        return geheugen_controle(conn, &b, lang).map(Some);
+    }
+    if !na_check {
+        return Ok(None);
+    }
+    match crate::intentie::classify(text) {
+        crate::intentie::Reply::Ja => match vraag_voor_laatste.and_then(crate::geheugen::lees_besluit) {
+            Some(b) => geheugen_uitvoeren(conn, paths, &b, lang).map(Some),
+            None => Ok(None),
+        },
+        crate::intentie::Reply::Nee => Ok(Some(if lang == Lang::Nl { "Goed, er is niets in het geheugen veranderd." } else { "Fine, nothing in memory has changed." }.to_string())),
+        crate::intentie::Reply::Anders => Ok(None),
+    }
+}
+
+fn soort_naam(kind: &str) -> &'static str {
+    crate::geheugen::KINDS.iter().find(|(k, _)| *k == kind).map(|(_, n)| *n).unwrap_or("Kennis")
+}
+
+fn geheugen_regel(conn: &Connection, m: &crate::geheugen::Memory) -> String {
+    format!("#{} · {} · {}: “{}” (bron: {})", m.id, soort_naam(&m.kind), crate::geheugen::who(conn, m), shorten(&m.content.replace('\n', " "), 200), m.source)
+}
+
+fn geheugen_lijst(conn: &Connection, paths: &Paths, lang: Lang) -> Result<String, String> {
+    let en = lang != Lang::Nl;
+    let vervallen = crate::geheugen::vervallen(conn, paths)?;
+    let alle = crate::geheugen::voorstellen(conn)?;
+    let dagen = crate::geheugen::VOORSTEL_DAGEN;
+    let vervallen_zin = match (vervallen, en) {
+        (0, _) => String::new(),
+        (n, false) => format!("\n\n{n} voorstel(len) wachtten langer dan {dagen} dagen en zijn vervallen."),
+        (n, true) => format!("\n\n{n} suggestion(s) waited longer than {dagen} days and have expired."),
+    };
+    let Some(eerste) = alle.first() else {
+        return Ok(if en { format!("No memory suggestions are waiting for you.{vervallen_zin}") } else { format!("Er wachten geen geheugenvoorstellen op jou.{vervallen_zin}") });
+    };
+    let mut regels = Vec::new();
+    for m in alle.iter().take(GEHEUGEN_PER_KEER) {
+        let mut r = geheugen_regel(conn, m);
+        if let Some(o) = crate::geheugen::lijkt_op_andere(conn, m)? {
+            r.push_str(&match (o.approved, en) {
+                (true, false) => format!(" — lijkt op #{}, dat al is goedgekeurd", o.id),
+                (false, false) => format!(" — lijkt op voorstel #{}", o.id),
+                (true, true) => format!(" — similar to #{}, which is already approved", o.id),
+                (false, true) => format!(" — similar to suggestion #{}", o.id),
+            });
+        }
+        regels.push(r);
+    }
+    let meer = alle.len().saturating_sub(GEHEUGEN_PER_KEER);
+    let voorbeeld = match (alle.get(1), en) {
+        (Some(b), false) => format!("goed {}, wis {}", eerste.id, b.id),
+        (Some(b), true) => format!("approve {}, delete {}", eerste.id, b.id),
+        (None, false) => format!("goed {}", eerste.id),
+        (None, true) => format!("approve {}", eerste.id),
+    };
+    Ok(if en {
+        format!(
+            "{} ({} in total, oldest first):\n\n{}{}\n\nTell me what to do, for example: \"{voorbeeld}\" or \"pas {} aan: <new text>\", and \"later\" after a number to skip it. I'll repeat the changes first and only make them after your \"yes\". Suggestions that wait longer than {dagen} days expire.{vervallen_zin}",
+            GEHEUGEN_LIJST_KOP[1],
+            alle.len(),
+            regels.join("\n"),
+            if meer > 0 { format!("\n\n{meer} more after these.") } else { String::new() },
+            eerste.id,
+        )
+    } else {
+        format!(
+            "{} ({} in totaal, oudste eerst):\n\n{}{}\n\nZeg wat ermee moet, bijvoorbeeld: \"{voorbeeld}\" of \"pas {} aan: <nieuwe tekst>\", en \"later\" achter een nummer om het over te slaan. Ik herhaal eerst wat er verandert en pas het pas aan na jouw \"ja\". Voorstellen die langer dan {dagen} dagen wachten, vervallen vanzelf.{vervallen_zin}",
+            GEHEUGEN_LIJST_KOP[0],
+            alle.len(),
+            regels.join("\n"),
+            if meer > 0 { format!("\n\nNa deze nog {meer}.") } else { String::new() },
+            eerste.id,
+        )
+    })
+}
+
+/// Zoek een voorstel dat nog wacht; anders een eerlijke reden.
+fn wachtend_voorstel(conn: &Connection, nr: i64, en: bool) -> Result<crate::geheugen::Memory, String> {
+    match crate::geheugen::get(conn, nr) {
+        Ok(m) if !m.approved => Ok(m),
+        Ok(_) => Err(if en { format!("#{nr} is already approved") } else { format!("#{nr} is al goedgekeurd") }),
+        Err(_) => Err(if en { format!("#{nr} does not exist (anymore)") } else { format!("#{nr} bestaat niet (meer)") }),
+    }
+}
+
+fn aangepast(m: &crate::geheugen::Memory, tekst: &str) -> crate::geheugen::NewMemory {
+    crate::geheugen::NewMemory {
+        agent_id: m.agent_id.clone(),
+        kind: m.kind.clone(),
+        project: m.project.clone(),
+        title: shorten(tekst, 60),
+        content: tekst.to_string(),
+        source: m.source.clone(),
+        checked_at: m.checked_at.clone(),
+    }
+}
+
+/// Staat een nummer bij meer dan één handeling ("goed 12, wis 12")? Dan doet ARNET er niets mee.
+fn twee_handelingen(b: &crate::geheugen::Besluit, nr: i64) -> bool {
+    u8::from(b.goed.contains(&nr)) + u8::from(b.wis.contains(&nr)) + u8::from(b.aanpassen.iter().any(|(n, _)| *n == nr)) > 1
+}
+
+fn lijst_zin(items: &[String], nl: &str, en_kop: &str, en: bool) -> String {
+    match (items.is_empty(), en) {
+        (true, _) => String::new(),
+        (false, false) => format!("\n\n{nl}: {}.", items.join("; ")),
+        (false, true) => format!("\n\n{en_kop}: {}.", items.join("; ")),
+    }
+}
+
+/// Wat er gaat veranderen, plus de vraag om "ja". Begint alleen met de controlekop als er echt iets te doen is.
+fn geheugen_controle(conn: &Connection, b: &crate::geheugen::Besluit, lang: Lang) -> Result<String, String> {
+    let en = lang != Lang::Nl;
+    let mut doen = Vec::new();
+    let mut niet = Vec::new();
+    let mut alle: Vec<i64> = b.goed.iter().chain(&b.wis).copied().chain(b.aanpassen.iter().map(|(n, _)| *n)).collect();
+    alle.sort_unstable();
+    alle.dedup();
+    for nr in alle.into_iter().filter(|nr| twee_handelingen(b, *nr)) {
+        niet.push(if en { format!("#{nr} has more than one action; choose one") } else { format!("#{nr} staat bij meer dan één handeling; kies er één") });
+    }
+    let kort = |m: &crate::geheugen::Memory| shorten(&m.content.replace('\n', " "), 120);
+    for nr in b.goed.iter().filter(|nr| !twee_handelingen(b, **nr)) {
+        match wachtend_voorstel(conn, *nr, en) {
+            Ok(m) => doen.push(format!("• {} #{}: “{}”", if en { "approve" } else { "goedkeuren" }, m.id, kort(&m))),
+            Err(e) => niet.push(e),
+        }
+    }
+    for nr in b.wis.iter().filter(|nr| !twee_handelingen(b, **nr)) {
+        match wachtend_voorstel(conn, *nr, en) {
+            Ok(m) => doen.push(format!("• {} #{}: “{}”", if en { "delete" } else { "wissen" }, m.id, kort(&m))),
+            Err(e) => niet.push(e),
+        }
+    }
+    for (nr, tekst) in b.aanpassen.iter().filter(|(nr, _)| !twee_handelingen(b, *nr)) {
+        match wachtend_voorstel(conn, *nr, en).and_then(|m| crate::geheugen::validate(&aangepast(&m, tekst)).map(|_| m)) {
+            Ok(m) => doen.push(if en { format!("• change #{} to “{tekst}” and approve it", m.id) } else { format!("• #{} aanpassen naar “{tekst}” en goedkeuren", m.id) }),
+            Err(e) => niet.push(format!("#{nr}: {e}")),
+        }
+    }
+    let later: Vec<String> = b.later.iter().map(|n| format!("#{n}")).collect();
+    let niet_zin = lijst_zin(&niet, "Niet meegenomen", "Not included", en);
+    let later_zin = lijst_zin(&later, "Later (blijft wachten)", "Later (keeps waiting)", en);
+    if doen.is_empty() {
+        return Ok(if en {
+            format!("I'm not changing anything in memory.{niet_zin}{later_zin}\n\nSay \"loop de geheugenvoorstellen door\" to see the list again.")
+        } else {
+            format!("Ik verander niets in het geheugen.{niet_zin}{later_zin}\n\nZeg \"loop de geheugenvoorstellen door\" om de lijst opnieuw te zien.")
+        });
+    }
+    Ok(if en {
+        format!("{}:\n\n{}{niet_zin}{later_zin}\n\nIs this right? Say \"yes\" and I'll do it, or \"no\" to change nothing.", GEHEUGEN_CHECK_KOP[1], doen.join("\n"))
+    } else {
+        format!("{}:\n\n{}{niet_zin}{later_zin}\n\nKlopt dit? Zeg \"ja\" en ik voer het uit, of \"nee\" om niets te veranderen.", GEHEUGEN_CHECK_KOP[0], doen.join("\n"))
+    })
+}
+
+/// Na het "ja": uitvoeren wat in de controle stond. Wat intussen niet meer wacht, wordt overgeslagen en gemeld.
+fn geheugen_uitvoeren(conn: &Connection, paths: &Paths, b: &crate::geheugen::Besluit, lang: Lang) -> Result<String, String> {
+    let en = lang != Lang::Nl;
+    let (mut goed, mut wis, mut aangepast_n) = (0, 0, 0);
+    let mut niet = Vec::new();
+    for nr in b.goed.iter().filter(|nr| !twee_handelingen(b, **nr)) {
+        match wachtend_voorstel(conn, *nr, en).and_then(|m| crate::geheugen::approve(conn, paths, m.id)) {
+            Ok(_) => goed += 1,
+            Err(e) => niet.push(e),
+        }
+    }
+    for nr in b.wis.iter().filter(|nr| !twee_handelingen(b, **nr)) {
+        match wachtend_voorstel(conn, *nr, en).and_then(|m| crate::geheugen::delete(conn, paths, m.id)) {
+            Ok(()) => wis += 1,
+            Err(e) => niet.push(e),
+        }
+    }
+    for (nr, tekst) in b.aanpassen.iter().filter(|(nr, _)| !twee_handelingen(b, *nr)) {
+        let r = wachtend_voorstel(conn, *nr, en)
+            .and_then(|m| crate::geheugen::update(conn, paths, m.id, &aangepast(&m, tekst)))
+            .and_then(|m| crate::geheugen::approve(conn, paths, m.id));
+        match r {
+            Ok(_) => aangepast_n += 1,
+            Err(e) => niet.push(format!("#{nr}: {e}")),
+        }
+    }
+    let over = crate::geheugen::voorstellen(conn)?.len();
+    let niet_zin = lijst_zin(&niet, "Overgeslagen", "Skipped", en);
+    Ok(if en {
+        let volgende = if over > 0 { " Say \"loop de geheugenvoorstellen door\" for the next ones." } else { "" };
+        format!("Done: {goed} approved, {wis} deleted, {aangepast_n} changed and approved.{niet_zin}\n\n{over} suggestion(s) still waiting.{volgende}")
+    } else {
+        let volgende = if over > 0 { " Zeg \"loop de geheugenvoorstellen door\" voor de volgende." } else { "" };
+        format!("Gedaan: {goed} goedgekeurd, {wis} gewist, {aangepast_n} aangepast en goedgekeurd.{niet_zin}\n\nEr wachten nog {over} voorstel(len).{volgende}")
+    })
+}
+
 pub fn info_vraag(text: &str) -> bool {
     let t = text.trim().to_lowercase();
     let first = words(&t).into_iter().next().unwrap_or_default();
@@ -1853,7 +2082,7 @@ pauzeknop). Geld, sleutels en verwijderen nooit als routine: die gaan altijd via
         format!(
             "  • Geheugen over gesprekken heen: {goed} goedgekeurde herinnering(en){wacht}. Passende herinneringen krijg je vanzelf mee \
 onder 'Bekende kennis'. Zegt de gebruiker 'onthoud dat …', dan bewaart ARNET het meteen voor alle gesprekken; inzien, wijzigen \
-en wissen bij Agents → Instellingen → Geheugen. Zeg dus niet dat je alleen dit gesprek onthoudt."
+en wissen bij Agents → Instellingen → Geheugen. Voorstellen die op goedkeuring wachten loopt de gebruiker ook in dit gesprek door met 'loop de geheugenvoorstellen door'; wat langer dan 30 dagen wacht vervalt. Zeg dus niet dat je alleen dit gesprek onthoudt."
         ),
         gebeurtenis,
         model_regel,
@@ -2749,6 +2978,14 @@ fn respond_inner(
     // B210: zei ARIA net "zeg het als het team dit moet oppakken"? Dan telt een kort "ja" als opdracht.
     // B327: opdrachten tussendoor ("toon het weer") tellen niet: het aanbod geldt nog als er alleen opdrachten na kwamen.
     let team_offered = model_messages.iter().rev().filter(|m| m.soort != OPDRACHT).find(|m| m.role != "gebruiker").is_some_and(|m| offered_team(&m.content));
+    // B390: het laatste antwoord van ARIA en de vraag daarvoor (voor "goed 12, wis 13" en het "ja" daarna).
+    let (laatste_aria, vraag_voor_laatste) = {
+        let gewoon: Vec<&Message> = model_messages.iter().filter(|m| m.soort != OPDRACHT).collect();
+        match gewoon.iter().rposition(|m| m.role != "gebruiker") {
+            Some(i) => (Some(gewoon[i].content.clone()), gewoon[..i].iter().rev().find(|m| m.role == "gebruiker").map(|m| m.content.clone())),
+            None => (None, None),
+        }
+    };
     // Taal en onderwerpen uit dit bericht plus de vorige berichten van de gebruiker (vervolgvragen).
     let earlier: Vec<String> = model_messages.into_iter().filter(|m| m.role == "gebruiker").map(|m| m.content).collect();
     // Bij twijfel (bijv. "Oké") de vorige taal, anders de gekozen gesprekstaal (B100).
@@ -2760,6 +2997,14 @@ fn respond_inner(
     };
     let previous_lang = earlier.last().map(|t| detect_lang(t, preferred)).or(preferred);
     let lang = detect_lang(text, previous_lang);
+    // B390: geheugenvoorstellen doorlopen en afhandelen in de chat, zonder AI-aanroep; wijzigen pas na "ja".
+    if !vervolg_beurt && staged.is_empty() {
+        if let Some(reply) = geheugen_in_gesprek(conn, paths, text, laatste_aria.as_deref(), vraag_voor_laatste.as_deref(), lang)? {
+            add_message(conn, id, "gebruiker", text)?;
+            add_message(conn, id, "assistent", &reply)?;
+            return view(conn, id);
+        }
+    }
     // B211: "nee, laat maar" op het aanbod om het team in te zetten: niemand aan het werk en geen AI-aanroep nodig.
     if !vervolg_beurt && staged.is_empty() && team_offered && crate::intentie::classify(text) == crate::intentie::Reply::Nee {
         add_message(conn, id, "gebruiker", text)?;
@@ -3847,6 +4092,60 @@ mod tests {
         assert!(requests.iter().all(|r| r.contains(r#""format":"json""#)), "JSON-modus (B79)");
         assert_eq!(list(&conn, None).unwrap().len(), 1);
         assert!(crate::store::read_log(&p, 10).unwrap().iter().any(|l| l.action == "Vraag beantwoord"));
+    }
+
+    /// B390 (gevraagd door ARIA zelf): geheugenvoorstellen in de chat doorlopen, beslissen, en pas na "ja" uitvoeren.
+    #[test]
+    fn b390_geheugenvoorstellen_doorlopen_in_de_chat() {
+        let (_d, p, conn) = setup();
+        let (s, seen) = ai(vec![json!({"antwoord": "Gewoon antwoord.", "taken": []}).to_string()]);
+        let voorstel = |t: &str| {
+            crate::geheugen::propose(
+                &conn,
+                &p,
+                &crate::geheugen::NewMemory { agent_id: None, kind: "voorkeur".into(), project: String::new(), title: t.into(), content: t.into(), source: "test".into(), checked_at: None },
+                "ARIA",
+            )
+            .unwrap()
+            .id
+        };
+        let a = voorstel("De gebruiker verstuurt alleen op vrijdag");
+        let b = voorstel("Open liever een nieuw tabblad dan een nieuw venster");
+        let c = voorstel("Het maandbudget voor marketing is duizend euro");
+        // Lijst: zonder AI, oudste eerst, met nummers.
+        let v = ask(&conn, &p, &s, &Endpoints::default(), None, "Loop de geheugenvoorstellen door").unwrap();
+        let id = v.conversation.id;
+        let lijst = &v.messages[1].content;
+        assert!(lijst.starts_with(GEHEUGEN_LIJST_KOP[0]) && lijst.contains("(3 in totaal") && lijst.contains(&format!("#{a} · Voorkeur · gedeeld")), "{lijst}");
+        // Besluit: eerst herhalen, nog niets veranderd.
+        let v = ask(&conn, &p, &s, &Endpoints::default(), Some(id), &format!("goed {a}, wis {b}, pas {c} aan: maandbudget is €1.200, 99 later")).unwrap();
+        let check = &v.messages[3].content;
+        assert!(check.starts_with(GEHEUGEN_CHECK_KOP[0]) && check.contains("goedkeuren") && check.contains("wissen") && check.contains("“maandbudget is €1.200”"), "{check}");
+        assert!(check.contains("Later (blijft wachten): #99"), "{check}");
+        assert_eq!(crate::geheugen::voorstellen(&conn).unwrap().len(), 3, "nog niets veranderd voor het ja");
+        // "ja": uitgevoerd.
+        let v = ask(&conn, &p, &s, &Endpoints::default(), Some(id), "ja").unwrap();
+        assert!(v.messages[5].content.starts_with("Gedaan: 1 goedgekeurd, 1 gewist, 1 aangepast en goedgekeurd."), "{}", v.messages[5].content);
+        assert!(crate::geheugen::get(&conn, a).unwrap().approved);
+        assert!(crate::geheugen::get(&conn, b).is_err());
+        let m = crate::geheugen::get(&conn, c).unwrap();
+        assert!(m.approved && m.content == "maandbudget is €1.200");
+        // Nog een "ja" doet niets meer met het geheugen (gaat gewoon naar de AI).
+        assert!(seen.lock().unwrap().is_empty(), "geen AI nodig voor het geheugen");
+        ask(&conn, &p, &s, &Endpoints::default(), Some(id), "ja").unwrap();
+        assert_eq!(seen.lock().unwrap().len(), 1);
+        // "nee" na een controle: niets veranderd. En een nummer dat al goedgekeurd is, wordt eerlijk overgeslagen.
+        let d = voorstel("Facturen gaan altijd op maandag de deur uit");
+        let v = ask(&conn, &p, &s, &Endpoints::default(), None, "welke geheugenvoorstellen wachten er?").unwrap();
+        let id2 = v.conversation.id;
+        let v = ask(&conn, &p, &s, &Endpoints::default(), Some(id2), &format!("wis {d} en goed {a}")).unwrap();
+        assert!(v.messages[3].content.contains(&format!("#{a} is al goedgekeurd")), "{}", v.messages[3].content);
+        let v = ask(&conn, &p, &s, &Endpoints::default(), Some(id2), "nee").unwrap();
+        assert!(v.messages[5].content.contains("niets in het geheugen veranderd"));
+        assert!(crate::geheugen::get(&conn, d).is_ok());
+        // Een waarom-vraag over de voorstellen gaat gewoon naar de AI.
+        assert!(!vraagt_geheugenvoorstellen("Waarom stapelen de geheugenvoorstellen zich op?"));
+        assert!(vraagt_geheugenvoorstellen("show my memory suggestions"));
     }
 
     /// B345: "onthoud dat …" bewaart meteen gedeelde kennis (zonder AI-aanroep), die in een nieuw gesprek meegaat;
