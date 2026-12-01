@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useState } from "react";
 import { useApp } from "../App";
+import { Uitleg } from "../components/Uitleg";
 import { errorText } from "../lib/api";
 import type { ConnectorServer, Memory, NewConnector, SecretStatus } from "../lib/types";
 import { SecretField } from "./SettingsPage";
@@ -149,8 +150,13 @@ export function Connectors() {
   return (
     <div className="stack" role="region" aria-label="Connectors">
       <p className="lead">
-        Koppel software van buiten via MCP (Model Context Protocol), zodat je agents er tools van kunnen gebruiken. Elke tool staat standaard <b>uit</b>; jij kiest per tool
-        wat mag.
+        <b>Voor gevorderden.</b> Hier geef je je hulpjes toegang tot extra programma's. Twijfel je, dan heb je dit niet nodig: de gewone koppelingen staan bij
+        het tabblad <b>Apps koppelen</b>.
+      </p>
+      <p className="muted">
+        Koppel software van buiten via MCP (Model Context Protocol), zodat je agents er tools van kunnen gebruiken. Elke tool staat standaard <b>uit</b>; jij kiest
+        per tool wat mag.
+        <Uitleg term="MCP">Een afgesproken manier waarop een AI-hulpje een ander programma kan gebruiken, zoals een stekker die overal in past. Het programma moet MCP ondersteunen; de maker vermeldt dat meestal op zijn website.</Uitleg>
       </p>
       <section className="card stack">
         <h2 className="section-title">Drie routes</h2>

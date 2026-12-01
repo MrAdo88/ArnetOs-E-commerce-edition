@@ -73,8 +73,8 @@ describe("Neuraal web op het dashboard (B157)", () => {
     fireEvent.keyDown(window, { key: "Escape" });
     await waitFor(() => expect(screen.queryByTestId("neural-web-big")).toBeNull());
     // Doorklikken gebruikt de bestaande navigatie.
-    fireEvent.click(within(detail).getByRole("button", { name: "Hulpjes openen" }));
-    expect(await screen.findByRole("heading", { level: 1, name: /Hulpjes instellen/ })).toBeTruthy();
+    fireEvent.click(within(detail).getByRole("button", { name: "Opdrachten openen" }));
+    expect(await screen.findByRole("heading", { level: 1, name: /Opdrachten en instellingen/ })).toBeTruthy();
   });
 
   it("echt werk: wachtrij → afgerond, met het verloop eronder", async () => {

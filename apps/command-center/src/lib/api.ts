@@ -175,6 +175,7 @@ import type {
   Playbook,
   TiktokAccount,
   TiktokState,
+  SocialStats,
   AdAction,
   MeasureOverview,
   StopLossHit,
@@ -292,8 +293,10 @@ import type {
   MetaTokenCheck,
   WorkToday,
   Transcript,
+  VoiceWords,
   ElevenStats,
   ElevenUsage,
+  OnlineSttUsage,
   BusinessOverview,
   BolOffer,
   BolStatus,
@@ -304,8 +307,13 @@ import type {
   ShopRights,
   ShopContext,
   EventConfig,
+  Proof,
   EventRun,
+  EventKind,
+  EventMailWork,
+  EventMailConcept,
   StockSyncConfig,
+  StockDeductConfig,
   RestockSuggestion,
   StockSyncOutcome,
   StockSyncPlan,
@@ -365,9 +373,14 @@ export interface Backend {
   /** Growth Commander 10.5 */
   growthPlaybooks(): Promise<Playbook[]>;
   growthTiktokState(): Promise<TiktokState>;
-  growthTiktokConnect(): Promise<TiktokAccount>;
+  /** `withStats` (B350): ook de rechten om cijfers te lezen vragen (user.info.stats, video.list). */
+  growthTiktokConnect(withStats?: boolean): Promise<TiktokAccount>;
   growthTiktokDisconnect(): Promise<void>;
   growthProposeTiktok(assetId: number, caption: string, privacy: "private" | "public"): Promise<GrowthPublication>;
+  /** B350: bewaarde cijfers van TikTok en Instagram (alleen lezen). */
+  growthSocialStats(): Promise<SocialStats>;
+  /** B350: cijfers nu ophalen bij de gekoppelde kanalen (nooit iets plaatsen). */
+  growthSocialStatsFetch(): Promise<SocialStats>;
   growthPinterestState(): Promise<PinterestState>;
   growthPinterestConnect(): Promise<PinterestAccount>;
   growthPinterestDisconnect(): Promise<void>;
@@ -422,6 +435,8 @@ export interface Backend {
   arnetLlmCatalogProgress(): Promise<ArnetLlmCatalogProgress>;
   arnetLlmCatalogCancel(): Promise<void>;
   ollamaPull(name: string): Promise<void>;
+  /** B346: Dunky-bestand kiezen, controleren en aan Ollama toevoegen; de naam in Ollama, null = niets gekozen. */
+  dunkyToevoegen(): Promise<string | null>;
   ollamaPullProgress(): Promise<PullProgress[]>;
   ollamaDelete(name: string): Promise<void>;
   ollamaUnload(name: string): Promise<void>;
@@ -533,7 +548,8 @@ export interface Backend {
   /** B245: ArnetOS eigen broncode inspecteren, zoeken, lezen, direct aanpassen (met back-up) en terugzetten. */
   ariaArnetSourceStatus(): Promise<ArnetSourceStatus>;
   ariaArnetSourceFiles(sub: string): Promise<string>;
-  ariaArnetSourceRead(path: string): Promise<string>;
+  /** B382: met `from`/`to` een stuk van hooguit 300 regels (ook uit een groot bestand). */
+  ariaArnetSourceRead(path: string, from?: number, to?: number): Promise<string>;
   ariaArnetSourceSearch(query: string): Promise<string>;
   ariaArnetSourceDiff(): Promise<string>;
   ariaArnetSourceEdit(path: string, oldText: string | null, newText: string, reason: string, confirmed: boolean): Promise<ArnetCodeEditReport>;
@@ -818,10 +834,21 @@ export interface Backend {
   amazonSyncNow(): Promise<AmazonStatus>;
   amazonItems(): Promise<AmazonItem[]>;
   amazonChange(kind: "prijs" | "voorraad", sku: string, value: string): Promise<BusinessProposed>;
+  /** Proefwijziging met de echte winkel (B351): voorraad +1, controleren, terugzetten. */
+  proofStatus(): Promise<Proof>;
+  proofStart(variant: string): Promise<BusinessProposed>;
+  proofRevert(): Promise<BusinessProposed>;
+  proofProduct(): Promise<AppAction>;
   /** Gebeurtenis (B331): bij lage voorraad vanzelf het team inzetten. */
   eventConfig(): Promise<EventConfig>;
   eventConfigSet(enabled: boolean, maxPerDay: number): Promise<EventConfig>;
   eventRuns(): Promise<EventRun[]>;
+  eventKinds(): Promise<EventKind[]>;
+  eventKindSet(kind: string, enabled: boolean, maxPerDay: number): Promise<EventKind>;
+  /** B355: afgerond gebeurteniswerk als mail klaarzetten (kaart bij Goedkeuringen; er wordt niets verstuurd). */
+  eventMailWork(): Promise<EventMailWork[]>;
+  eventMailConcept(workId: number): Promise<EventMailConcept>;
+  eventMailPropose(workId: number, app: string, to: string, subject: string, body: string): Promise<AppAction>;
   /** Bedrijfscontext per winkel (B322): vers uitgerekend, schrijft niets. */
   shopContext(): Promise<ShopContext>;
   /** Rechten per winkel (B321). */
@@ -833,6 +860,9 @@ export interface Backend {
   stockSyncGet(): Promise<StockSyncConfig>;
   stockSyncSet(enabled: boolean, master: string): Promise<StockSyncConfig>;
   stockSyncPlan(master: string): Promise<StockSyncPlan>;
+  /** B349: verkopen in andere winkels ook van de leidende voorraad afhalen (optie, standaard uit). */
+  stockDeductGet(): Promise<StockDeductConfig>;
+  stockDeductSet(enabled: boolean): Promise<StockDeductConfig>;
   stockSyncRun(master: string): Promise<StockSyncOutcome>;
   listNotifications(limit: number): Promise<Notification[]>;
   sendTestNotification(): Promise<ChannelResult[]>;
@@ -958,7 +988,23 @@ export interface Backend {
   voiceSpeakCancel(): Promise<void>;
   elevenlabsUsage(): Promise<ElevenUsage>;
   /** Zoals voiceTranscribe, met model, motor en rekentijd voor de stemdiagnose (B177). */
-  voiceTranscribeTimed(audio: string, lang: string): Promise<Transcript>;
+  /** `localOnly` (B388): nooit online, ook als online herkenning aan staat (Hey ARIA, meeschrijfstukken). */
+  voiceTranscribeTimed(audio: string, lang: string, localOnly?: boolean): Promise<Transcript>;
+  /** Verbruik van online spraakherkenning (OpenAI) deze maand (B388). */
+  voiceOnlineUsage(): Promise<OnlineSttUsage>;
+  /** Eigen woorden voor de spraakherkenning (B371). */
+  voiceWords(): Promise<VoiceWords>;
+  voiceWordsAdd(word: string): Promise<VoiceWords>;
+  voiceWordsRemove(word: string): Promise<VoiceWords>;
+  voiceWordsOptions(whisperHint: boolean, relaties: boolean): Promise<VoiceWords>;
+  /** Meeschrijven met Kroko NL (B375): nieuwe opname, stuk opname (WAV, base64) → tussentekst, einde (stream vrijgeven zonder te rekenen; geeft "" terug). */
+  voiceLiveBegin(): Promise<void>;
+  voiceLivePush(audio: string): Promise<string>;
+  voiceLiveEnd(): Promise<string>;
+  /** Onderbreken op spraakdetectie (B377): ARIA begint te praten, stuk microfoongeluid (WAV, base64) → praat er iemand, klaar. */
+  voiceBargeBegin(): Promise<void>;
+  voiceBargePush(audio: string): Promise<boolean>;
+  voiceBargeEnd(): Promise<void>;
   /** Tekst → WAV als base64. */
   voiceSpeak(text: string, voice: string, speed: number): Promise<string>;
   /** Voice-over als WAV bewaren in de ARNET-videomap; geeft het pad. */
@@ -1151,9 +1197,11 @@ export const tauriBackend: Backend = {
   growthTrends: () => invoke("growth_trends"),
   growthPlaybooks: () => invoke("growth_playbooks"),
   growthTiktokState: () => invoke("growth_tiktok_state"),
-  growthTiktokConnect: () => invoke("growth_tiktok_connect"),
+  growthTiktokConnect: (withStats) => invoke("growth_tiktok_connect", { withStats: !!withStats }),
   growthTiktokDisconnect: () => invoke("growth_tiktok_disconnect"),
   growthProposeTiktok: (assetId, caption, privacy) => invoke("growth_propose_tiktok", { assetId, caption, privacy }),
+  growthSocialStats: () => invoke("growth_social_stats"),
+  growthSocialStatsFetch: () => invoke("growth_social_stats_fetch"),
   growthPinterestState: () => invoke("growth_pinterest_state"),
   growthPinterestConnect: () => invoke("growth_pinterest_connect"),
   growthPinterestDisconnect: () => invoke("growth_pinterest_disconnect"),
@@ -1201,6 +1249,7 @@ export const tauriBackend: Backend = {
   arnetLlmCatalogProgress: () => invoke("arnet_llm_catalog_progress"),
   arnetLlmCatalogCancel: () => invoke("arnet_llm_catalog_cancel"),
   ollamaPull: (name) => invoke("ollama_pull", { name }),
+  dunkyToevoegen: () => invoke("dunky_toevoegen"),
   ollamaPullProgress: () => invoke("ollama_pull_progress"),
   ollamaDelete: (name) => invoke("ollama_delete", { name }),
   ollamaUnload: (name) => invoke("ollama_unload", { name }),
@@ -1278,7 +1327,7 @@ export const tauriBackend: Backend = {
   ariaOpenUrl: (input) => invoke("aria_open_url", { input }),
   ariaArnetSourceStatus: () => invoke("aria_arnet_source_status"),
   ariaArnetSourceFiles: (sub) => invoke("aria_arnet_source_files", { sub }),
-  ariaArnetSourceRead: (path) => invoke("aria_arnet_source_read", { path }),
+  ariaArnetSourceRead: (path, from, to) => invoke("aria_arnet_source_read", { path, from: from ?? null, to: to ?? null }),
   ariaArnetSourceSearch: (query) => invoke("aria_arnet_source_search", { query }),
   ariaArnetSourceDiff: () => invoke("aria_arnet_source_diff"),
   ariaArnetSourceEdit: (path, oldText, newText, reason, confirmed) => invoke("aria_arnet_source_edit", { path, oldText, newText, reason, confirmed }),
@@ -1506,15 +1555,26 @@ export const tauriBackend: Backend = {
   amazonItems: () => invoke("amazon_items"),
   amazonChange: (kind, sku, value) => invoke("amazon_change", { kind, sku, value }),
   shopContext: () => invoke("shop_context"),
+  proofStatus: () => invoke("proof_status"),
+  proofStart: (variant) => invoke("proof_start", { variant }),
+  proofRevert: () => invoke("proof_revert"),
+  proofProduct: () => invoke("proof_product"),
   eventConfig: () => invoke("event_config"),
   eventConfigSet: (enabled, maxPerDay) => invoke("event_config_set", { enabled, maxPerDay }),
+  eventKinds: () => invoke("event_kinds"),
+  eventKindSet: (kind, enabled, maxPerDay) => invoke("event_kind_set", { kind, enabled, maxPerDay }),
   eventRuns: () => invoke("event_runs"),
+  eventMailWork: () => invoke("event_mail_work"),
+  eventMailConcept: (workId) => invoke("event_mail_concept", { workId }),
+  eventMailPropose: (workId, app, to, subject, body) => invoke("event_mail_propose", { workId, app, to, subject, body }),
   shopRights: () => invoke("shop_rights"),
   shopRightsCheck: () => invoke("shop_rights_check"),
   restockSuggestions: () => invoke("restock_suggestions"),
   stockSyncGet: () => invoke("stock_sync_get"),
   stockSyncSet: (enabled, master) => invoke("stock_sync_set", { enabled, master }),
   stockSyncPlan: (master) => invoke("stock_sync_plan", { master }),
+  stockDeductGet: () => invoke("stock_deduct_get"),
+  stockDeductSet: (enabled) => invoke("stock_deduct_set", { enabled }),
   stockSyncRun: (master) => invoke("stock_sync_run", { master }),
   listNotifications: (limit) => invoke("list_notifications", { limit }),
   sendTestNotification: () => invoke("send_test_notification"),
@@ -1691,7 +1751,18 @@ export const tauriBackend: Backend = {
   voiceDownloadProgress: () => invoke("voice_download_progress"),
   voiceRemoveVoice: (id) => invoke("voice_remove_voice", { id }),
   voiceTranscribe: (audio, lang) => invoke("voice_transcribe", { audio, lang }),
-  voiceTranscribeTimed: (audio, lang) => invoke("voice_transcribe_timed", { audio, lang }),
+  voiceTranscribeTimed: (audio, lang, localOnly) => invoke("voice_transcribe_timed", { audio, lang, localOnly: localOnly ?? false }),
+  voiceOnlineUsage: () => invoke("voice_online_usage"),
+  voiceWords: () => invoke("voice_words"),
+  voiceWordsAdd: (word) => invoke("voice_words_add", { word }),
+  voiceWordsRemove: (word) => invoke("voice_words_remove", { word }),
+  voiceWordsOptions: (whisperHint, relaties) => invoke("voice_words_options", { whisperHint, relaties }),
+  voiceLiveBegin: () => invoke("voice_live_begin"),
+  voiceLivePush: (audio) => invoke("voice_live_push", { audio }),
+  voiceLiveEnd: () => invoke("voice_live_end"),
+  voiceBargeBegin: () => invoke("voice_barge_begin"),
+  voiceBargePush: (audio) => invoke("voice_barge_push", { audio }),
+  voiceBargeEnd: () => invoke("voice_barge_end"),
   voiceSpeakStream: (text, lang, speed, onAudio, voice) => {
     const channel = new Channel<string>();
     channel.onmessage = onAudio;

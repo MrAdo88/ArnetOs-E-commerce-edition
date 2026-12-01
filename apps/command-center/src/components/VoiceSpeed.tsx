@@ -4,21 +4,26 @@ import { useApp } from "../App";
 import { errorText } from "../lib/api";
 import { trackDownload } from "../lib/downloads";
 import { VoiceDownloadBar } from "./VoiceDownloadBar";
-import type { ElevenUsage, SecretStatus, Settings, SpeechStatus } from "../lib/types";
+import type { ElevenUsage, OnlineSttUsage, SecretStatus, Settings, SpeechStatus } from "../lib/types";
 import { SecretField } from "../pages/SettingsPage";
+import { useT } from "../i18n";
 
-type Patch = Partial<Pick<Settings, "voice_stt_mode" | "voice_stt_model" | "voice_tts_provider" | "elevenlabs_ok" | "elevenlabs_voice_id" | "elevenlabs_max_chars" | "voice_stt_gpu">>;
+type Patch = Partial<Pick<Settings, "voice_stt_mode" | "voice_stt_model" | "voice_tts_provider" | "elevenlabs_ok" | "elevenlabs_voice_id" | "elevenlabs_max_chars" | "voice_stt_gpu" | "voice_stt_online" | "voice_stt_online_model" | "voice_stt_online_max_min">>;
+
+/** Transcriptiemodellen van OpenAI die de kern kent (`spraak_online::MODELS`). */
+const ONLINE_MODELS = ["gpt-4o-mini-transcribe", "gpt-4o-transcribe", "whisper-1"];
 
 /** Stemprofielen (B177). "Snel cloud" kan alleen als ElevenLabs al bevestigd, met sleutel en stem. */
 const PROFILES: { id: string; label: string; uitleg: string; patch: Patch }[] = [
-  { id: "lokaal", label: "Gratis lokaal", uitleg: "Snelst: base + Piper. Alles op deze computer.", patch: { voice_stt_mode: "snel", voice_stt_model: "base", voice_tts_provider: "lokaal" } },
-  { id: "gebalanceerd", label: "Gebalanceerd", uitleg: "small (beter Nederlands) + lokale stem. Gratis, lokaal.", patch: { voice_stt_mode: "snel", voice_stt_model: "", voice_tts_provider: "lokaal" } },
-  { id: "sterk", label: "Sterk lokaal", uitleg: "Parakeet TDT v3 (verstaan) + Supertonic 3 / lokale stem. Gratis, lokaal.", patch: { voice_stt_mode: "snel", voice_stt_model: "parakeet", voice_tts_provider: "lokaal" } },
-  { id: "cloud", label: "Snel cloud", uitleg: "Verstaan lokaal, stem via ElevenLabs (betaald, binnen je maandgrens).", patch: { voice_stt_mode: "snel", voice_stt_model: "", voice_tts_provider: "elevenlabs" } },
+  { id: "lokaal", label: "Gratis lokaal", uitleg: "Snelst: base + Piper. Alles op deze computer.", patch: { voice_stt_mode: "snel", voice_stt_model: "base", voice_tts_provider: "lokaal", voice_stt_online: false } },
+  { id: "gebalanceerd", label: "Gebalanceerd", uitleg: "small (beter Nederlands) + lokale stem. Gratis, lokaal.", patch: { voice_stt_mode: "snel", voice_stt_model: "", voice_tts_provider: "lokaal", voice_stt_online: false } },
+  { id: "sterk", label: "Sterk lokaal", uitleg: "Parakeet TDT v3 (verstaan) + Supertonic 3 / lokale stem. Gratis, lokaal.", patch: { voice_stt_mode: "snel", voice_stt_model: "parakeet", voice_tts_provider: "lokaal", voice_stt_online: false } },
+  { id: "cloud", label: "Snel cloud", uitleg: "Verstaan lokaal, stem via ElevenLabs (betaald, binnen je maandgrens).", patch: { voice_stt_mode: "snel", voice_stt_model: "", voice_tts_provider: "elevenlabs", voice_stt_online: false } },
 ];
 
 function profileOf(s: Settings): string {
-  const p = PROFILES.find((x) => Object.entries(x.patch).every(([k, v]) => (s as unknown as Record<string, unknown>)[k] === v));
+  // Een ontbrekend aan/uit-veld (oudere instellingen) telt als uit.
+  const p = PROFILES.find((x) => Object.entries(x.patch).every(([k, v]) => ((s as unknown as Record<string, unknown>)[k] ?? (typeof v === "boolean" ? false : undefined)) === v));
   return p?.id ?? "eigen";
 }
 
@@ -27,11 +32,15 @@ function profileOf(s: Settings): string {
 
 export function VoiceSpeed({ status, onChanged }: { status: SpeechStatus; onChanged: () => void }) {
   const { backend, settings, reloadSettings, weergave, setWeergave } = useApp();
+  const { t } = useT();
   const [busy, setBusy] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [hasKey, setHasKey] = useState<boolean | null>(null);
   const [keySlot, setKeySlot] = useState<SecretStatus | null>(null);
   const [keyRev, setKeyRev] = useState(0);
+  const [openaiSlot, setOpenaiSlot] = useState<SecretStatus | null>(null);
+  const [onlineUsage, setOnlineUsage] = useState<OnlineSttUsage | null>(null);
+  const [onlineLimit, setOnlineLimit] = useState(String(settings?.voice_stt_online_max_min ?? 60));
   const [usage, setUsage] = useState<ElevenUsage | null>(null);
   const [voiceId, setVoiceId] = useState(settings?.elevenlabs_voice_id ?? "");
   const [limit, setLimit] = useState(String(settings?.elevenlabs_max_chars ?? 10000));
@@ -42,8 +51,13 @@ export function VoiceSpeed({ status, onChanged }: { status: SpeechStatus; onChan
         const slot = all.find((x) => x.name === "elevenlabs_api_key") ?? null;
         setKeySlot(slot);
         setHasKey(!!slot?.stored);
+        setOpenaiSlot(all.find((x) => x.name === "openai_api_key") ?? null);
       })
       .catch(() => setHasKey(null));
+    backend
+      .voiceOnlineUsage()
+      .then(setOnlineUsage)
+      .catch(() => setOnlineUsage(null));
     backend
       .elevenlabsUsage()
       .then(setUsage)
@@ -73,6 +87,8 @@ export function VoiceSpeed({ status, onChanged }: { status: SpeechStatus; onChan
     }
   };
   const mode = settings.voice_stt_mode ?? "snel";
+  const onlineOn = !!settings.voice_stt_online;
+  const openaiKey = !!openaiSlot?.stored;
   const current = profileOf(settings);
   const voiceOk = /^[A-Za-z0-9]{10,40}$/.test(settings.elevenlabs_voice_id);
   const elevenReady = !!hasKey && settings.elevenlabs_ok && voiceOk;
@@ -141,6 +157,52 @@ export function VoiceSpeed({ status, onChanged }: { status: SpeechStatus; onChan
           niet op een echte videokaart getest; bij Stemprestaties zie je of de videokaart echt meedeed.
         </small>
       </label>
+      {/* B388 (spraakplan fase 7): online herkenning via OpenAI. Standaard uit; aanzetten alleen met een OpenAI-sleutel. */}
+      <fieldset className="voice-online" aria-label={t("voice.online.title")}>
+        <legend>{t("voice.online.title")}</legend>
+        <p className="small-text">{t("voice.online.warning")}</p>
+        <label className="toggle">
+          <input
+            type="checkbox"
+            checked={onlineOn}
+            disabled={!!busy || (!onlineOn && !openaiKey)}
+            onChange={(e) => void save({ voice_stt_online: e.target.checked })}
+          />{" "}
+          <span>{t("voice.online.toggle")}</span>
+        </label>
+        {!onlineOn && !openaiKey && <small className="voice-eleven-todo">{t("voice.online.needKey")}</small>}
+        {settings.ai_local_only && <small className="voice-eleven-todo">{t("voice.online.localOnly")}</small>}
+        <label className="voice-speed-model">
+          {t("voice.online.model")}
+          <select
+            aria-label={t("voice.online.model")}
+            value={settings.voice_stt_online_model || ONLINE_MODELS[0]}
+            disabled={!!busy}
+            onChange={(e) => void save({ voice_stt_online_model: e.target.value === ONLINE_MODELS[0] ? "" : e.target.value })}
+          >
+            {ONLINE_MODELS.map((m) => (
+              <option key={m} value={m}>
+                {m}
+              </option>
+            ))}
+          </select>
+        </label>
+        <label className="voice-speed-model">
+          {t("voice.online.limit")}
+          <input type="number" min={0} max={10000} value={onlineLimit} onChange={(e) => setOnlineLimit(e.target.value)} aria-label={t("voice.online.limit")} />
+        </label>
+        <button className="btn small" disabled={!!busy} onClick={() => void save({ voice_stt_online_max_min: Math.max(0, Math.min(10_000, Math.round(Number(onlineLimit) || 0))) })}>
+          {t("voice.online.limitSave")}
+        </button>
+        <small role="status" aria-label={t("voice.online.usedLabel")}>
+          {onlineUsage
+            ? t("voice.online.used", { used: (onlineUsage.seconds / 60).toFixed(1).replace(".", ","), max: settings.voice_stt_online_max_min ?? 60 })
+            : t("voice.online.usedUnknown")}
+        </small>
+        {/* Dezelfde sleutel als bij Instellingen → AI; gaat alleen naar de keyring van deze computer. */}
+        {openaiSlot && <SecretField status={openaiSlot} onChanged={() => setKeyRev((n) => n + 1)} />}
+        <small>{openaiKey ? t("voice.online.keyStored") : t("voice.online.keyMissing")}</small>
+      </fieldset>
       {parakeet && !parakeet.installed && (
         <p className="small-text">
           Tip: <b>Parakeet TDT v3</b> verstaat Nederlands en Engels scherper en zet zelf leestekens (via Sherpa-ONNX, lokaal).{" "}
@@ -158,6 +220,59 @@ export function VoiceSpeed({ status, onChanged }: { status: SpeechStatus; onChan
             <Download size={14} aria-hidden /> {busy === "parakeet" ? "Bezig…" : "Parakeet TDT v3 downloaden (487 MB)"}
           </button>
           {busy === "parakeet" && <VoiceDownloadBar />}
+        </p>
+      )}
+      {status.kroko && (
+        <div className="small-text" role="group" aria-label="Meeschrijven">
+          <b>Meeschrijven</b> (Kroko-ASR NL): terwijl je praat zie je al wat ARIA verstaat. De eindtekst blijft van Parakeet of Whisper, met je eigen woorden.
+          {status.kroko.installed ? (
+            <label className="toggle">
+              <input
+                type="checkbox"
+                checked={!!weergave.voice_live_kroko}
+                disabled={!status.kroko_program}
+                onChange={(e) => setWeergave({ voice_live_kroko: e.target.checked })}
+              />{" "}
+              <span>Meeschrijven aan</span>
+            </label>
+          ) : (
+            status.kroko_program && <button
+              className="btn ghost small"
+              disabled={!!busy}
+              onClick={() => {
+                setBusy("kroko");
+                void trackDownload("stt-kroko", "Meeschrijven: Kroko-ASR NL", "voice", () => backend.voiceInstallStt("kroko"))
+                  .then(onChanged)
+                  .catch((e) => setError(errorText(e)))
+                  .finally(() => setBusy(null));
+              }}
+            >
+              <Download size={14} aria-hidden />{" "}
+              {busy === "kroko" ? "Bezig…" : `Kroko NL downloaden (${Math.round(status.kroko.size / 1_000_000)} MB${status.kroko.size > 160_000_000 ? ", met Sherpa-ONNX" : ""})`}
+            </button>
+          )}
+          {!status.kroko_program && <small> Het meeschrijfprogramma zit nog niet in deze versie van ARNET.</small>}
+          <small> Model: Kroko-ASR NL Community © Banafo, licentie CC-BY-SA (huggingface.co/Banafo/Kroko-ASR). Alles blijft op deze computer.</small>
+        </div>
+      )}
+      {status.vad && !status.vad.installed && (
+        <p className="small-text">
+          Tip: <b>spraakdetectie</b> (Silero VAD) luistert eerst of je echt iets zegt. Zonder spraak (stilte, tikken, ruis) wordt
+          niets herkend en verzint ARIA geen tekst; met spraak gaat de hele opname naar de spraakherkenning. Gepraat van anderen op
+          de achtergrond telt wel als spraak.{" "}
+          <button
+            className="btn ghost small"
+            disabled={!!busy}
+            onClick={() => {
+              setBusy("vad");
+              void trackDownload("stt-vad", "Spraakdetectie Silero VAD", "voice", () => backend.voiceInstallStt("vad"))
+                .then(onChanged)
+                .catch((e) => setError(errorText(e)))
+                .finally(() => setBusy(null));
+            }}
+          >
+            <Download size={14} aria-hidden /> {busy === "vad" ? "Bezig…" : `Spraakdetectie downloaden (${Math.max(1, Math.round(status.vad.size / 1_000_000))} MB${status.vad.size > 5_000_000 ? ", met Sherpa-ONNX" : ""})`}
+          </button>
         </p>
       )}
       {mode === "snel" && small && !small.installed && status.stt_program && (

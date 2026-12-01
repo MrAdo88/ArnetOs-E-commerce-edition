@@ -1,6 +1,6 @@
 # ARNET-modellen: voortgang
 
-**Eerst lezen bij elke sessie over de eigen modellen.** Bijgewerkt: 2026-11-25 (B265, B269, B270, B271, B276, B279, B292, B293, B294, B295, B298, B299, B300, B304).
+**Eerst lezen bij elke sessie over de eigen modellen.** Bijgewerkt: 2026-11-30 (t/m B389: The Mule v0.1 getraind en gemeten).
 
 ## Wat het is (eerlijke definitie)
 
@@ -14,10 +14,10 @@ Woorden die we uit elkaar houden: **ontworpen / gebouwd / getest / getraind / ui
 | Model | Ontworpen | Gebouwd | Getest | Getraind | Uitgebracht |
 |---|---|---|---|---|---|
 | Dunky | rol in de router; v0.1: basismodel en doelen gekozen | rol in de router; trainingsvoorbeelden en script | v0.1 gemeten tegen het basismodel (77 taken, in Python en in Ollama) | **ja, v0.1** (25-11, processor; adapter in de repository) | nee (voldoet niet aan de uitbrengregel) |
-| The Mule | rol in de router | rol in de router | rol getest (nagebootste Ollama) | nee | nee |
+| The Mule | rol in de router; v0.1: Qwen2.5-7B-Instruct (Apache-2.0) gekozen voor ARIA | trainingsdata (`aria_trainingsdata.rs`, `maak_data.py`), Colab/Drive-notebook en script (`tools/mule/`) | v0.1 gemeten in Ollama (`aria_meting.rs`: 28 gewone + blind A/B/C + 40 ongeziene vragen) | **ja, v0.1** (30-11, Google Colab Tesla T4; `tools/mule/trainingsverslag.json`, GGUF 4,46 GB op Drive/lokaal) | nee (wacht op akkoord founder voor inbouw zoals Dunky / release) |
 | Dark Horse | rol in de router | rol in de router | rol getest (nagebootste Ollama) | nee | nee |
 
-De rollen worden nu gevuld met **bestaande open modellen** die de gebruiker zelf kiest. Er bestaat nog geen eigen model.
+De rollen worden nu gevuld met **bestaande open modellen** die de gebruiker zelf kiest. Er is nog geen eigen model openbaar uitgebracht (Dunky v0.7 en The Mule v0.1 zijn lokale proefversies).
 
 ## Vaste grenzen
 
@@ -39,7 +39,7 @@ De rollen worden nu gevuld met **bestaande open modellen** die de gebruiker zelf
 | 4 | Metingen per vakgebied (100+ echte taken; werkt het én is het vakwerk) | 🔄 eerste stap gebouwd (23/24-11, B271): 65 zelf opgestelde taken voor e-commerce, meetfunctie, nulmeting. Open: beoordeling door de founder, uitbreiden naar 100+ echte taken, oordeel over vakwerk, andere vakgebieden |
 | 5 | Kennisbibliotheek voor feiten die veranderen (regels van platforms, advertenties, belasting) | ✅ mechanisme gebouwd en getest (24-11); startset van vier regels die als voorstel binnenkomt (B279). Niet in de echte app getest |
 | 6 | Dunky v0.1: basismodellen vergelijken, winnaar bijtrainen op gratis GPU, alleen uitbrengen als hij beter is | 🔄 v0.1 tot v0.4 getraind en in Ollama gemeten (B306). v0.4 stuurt alles goed door, maar schrijft slechtere beschrijvingen dan het basismodel. **Geen versie uitgebracht.** Ook op de nieuwe aparte testset van 100 taken haalt geen versie de regel (B317) |
-| 7 | The Mule en Dark Horse | open; pas na akkoord op budget |
+| 7 | The Mule en Dark Horse | 🔄 The Mule v0.1 (proefmodel, budget nul op gratis Colab T4) getraind en gemeten (B389): beter dan ongetraind `qwen2.5:7b`, maar niet uit te brengen omdat de 247 startvoorbeelden synthetische Claude-data zijn (eerst schone eigen data voor v0.2). Dark Horse nog open |
 
 ## Fase 0: uitkomst van de audit (kort)
 
@@ -832,14 +832,77 @@ met de lijst. **v0.7 schrijft het best** (6 van de 10 keer de beste tekst; gemid
 2,8 voor het basismodel), **maar geen enkele tekst kan zo online** (0 van 10): alle drie maken taalfouten en verzinnen
 soms iets. Dit is een AI-oordeel, geen menselijk. Uitslag: `docs/metingen/taaloordeel-ronde1-uitslag.md`.
 
+### Dunky in de app (B346)
+
+- **Ollama laadt geen losse adapters meer** ("LoRA adapters are no longer supported", Ollama 0.40). Op de computer van
+  de gebruiker moet dus het hele samengevoegde modelbestand komen: `dunky-v0.7-q8_0.gguf`, 1,6 GB, controlegetal
+  `44da71b1…` (het gemeten bestand).
+- **Toevoegen in de app:** AI kiezen → Ollama → "Dunky (proefversie)". De kern (`ollama_beheer::eigen_model_toevoegen`)
+  controleert grootte en controlegetal (een ander bestand wordt geweigerd, er gaat dan niets naar Ollama), geeft het
+  bestand aan Ollama en maakt het model `dunky:v0.7` met het gespreksformaat van de meting. Met het vinkje wordt Dunky
+  het model voor de rol Klein: dat telt alleen als een agent automatisch een model op deze computer kiest (modelkeuze
+  "auto" met Ollama). Het bestand gaat alleen naar je eigen Ollama. Productteksten naar Shopify blijven, zoals al in
+  ARNET, concepten die je goedkeurt (bestaand gedrag, geen eigenschap van Dunky).
+- **Bewezen:** kerntest tegen een nagebootste server, schermtest, en met een echte lokale Ollama toegevoegd (ook de stap
+  "bestand aan Ollama geven"). Daarna drie keer gemeten op de gewone set: precies dezelfde cijfers als v0.7 (74 van
+  77; `docs/metingen/e-commerce-v4-dunky-v0.7-via-app-ollama-20261127.md`). Opnieuw bouwen uit de bewaarde adapter geeft dezelfde 338 gewichtenblokken; alleen het naamveld verschilt.
+- **Niet getest:** de knop in de echte desktopapp op Windows, macOS of Linux (het venster om een bestand te kiezen).
+
+### ARIA-proef met Dunky (B360)
+
+Op verzoek van de founder kreeg ARIA 14 gewone ondernemersvragen met `dunky:v0.7` als model, precies zoals in de app.
+**Snel genoeg** (mediaan 4,6 s op de processor), **maar als gesprekspartner niet bruikbaar**: het beweerde een
+prijswijziging die niet gebeurd was, verzon opdrachten bij een kennismakings- en een betaalvraag, en stuurde
+klantberichten niet bruikbaar door. Verslag: `docs/metingen/aria-proef-dunky-v0.7-20261127.md`.
+
+**De echte les:** Dunky is getraind en gemeten op korte vaste opdrachten (`meting::systeem`) die de app nergens
+gebruikt. De meting zei dus niets over het gebruik in de app. Aanpassingen: de eerlijkheidscontrole vangt nu ook "is nu
+€ …"; modelkeuze "auto" kiest Dunky nooit (ook niet via een rol); het Dunky-blok waarschuwt dat het nog niet voor
+dagelijks werk is. Na een review aangescherpt: een prijs- of voorraadbewering blijft alleen staan als precies dat getal
+in de winkelgegevens staat; een rol met Dunky wordt leeg en kan niet meer worden ingesteld.
+
+### ARIA gemeten zoals in de app (B361)
+
+Nieuwe meting (`tests/aria_meting.rs`): 28 gewone vragen aan ARIA via dezelfde weg als de app, elk model 3 keer.
+Op de automatische controles zijn het basismodel en Dunky v0.7 ongeveer gelijk. Een blind oordeel (aparte agent,
+1–5) gaf **basis 2,1 en Dunky 2,4**: allebei zwak. Ze verzinnen soms feiten of acties en beantwoorden vaak de vraag
+niet. Het verschil tussen de twee is klein. **De grootte van het model (1,5 miljard parameters) is de grens.**
+Verslag: `docs/metingen/aria-meting-basis-dunky-v0.7-20261127.md`.
+
+### ARIA met Qwen2.5 7B (B365)
+
+Met dezelfde ARIA-meting (één keer; op de processor ±24 s per antwoord) en een blind oordeel over alle drie:
+**basis 2,0, Dunky 2,0, Qwen2.5 7B 3,2** op 5; 7B gaf 17 van de 28 keer het beste antwoord en 14 goede antwoorden
+(kleine modellen 6 en 3). Ook 7B verzon soms iets: beter, nog niet goed. Verslag:
+`docs/metingen/aria-meting-qwen2.5-7b-20261127.md`.
+
+### Aparte ARIA-testset en nauwkeuriger geldherkenning (B370)
+
+Een aparte agent (zonder zicht op trainingsvoorbeelden) schreef 40 ARIA-vragen in
+`crates/arnet-core/data/metingen/aria-apart.json`; de meting toont daarvan alleen totalen, en de lekcontrole en de
+Leerbank-export houden de set buiten de training (vraag a10 vervangen omdat een trainingsvoorbeeld erop leek).
+Nulmeting (één keer): team ingezet waar verwacht basis 2, Dunky 4, 7B 6 van 9. Bij geldvragen kwam ARNET's vaste
+goedkeuringsmelding er maar 1 tot 3 van de 6 keer onder: ARNET herkende veel geldopdrachten niet. Verbeterd met een
+nauwe regel (een zin die met een geld-werkwoord in de gebiedende wijs begint); een eerste, ruimere poging gaf vals
+alarm en is vervangen. Daarna basis 2 van 6: nog niet alles wordt herkend. Verslag:
+`docs/metingen/aria-apart-nulmeting-20261127.md`.
+
+### The Mule v0.1: getraind op Colab en eerlijk gemeten (B389)
+
+- **Trainingsdata (eerlijke herkomst):** 247 synthetische trainingsvoorbeelden (`tools/mule/data/train.jsonl`, SHA-256 `c3cdbf55…`) en 28 validatievoorbeelden (`validatie.jsonl`, `abeeee4f…`), in een eerdere sessie (commit `f9742d52`) door Claude-agents geschreven en gevangen met `crates/arnet-core/tests/aria_trainingsdata.rs` in exact de vorm waarin de app ARIA aanspreekt; lekgecontroleerd tegen alle vier de testsets (`tools/mule/maak_data.py`). **Belangrijke licentiegrens:** de voorwaarden van Anthropic verbieden Claude-uitvoer als trainingsdata voor een uit te brengen model. `mule:v0.1` is daarom strikt een **lokaal proefmodel (proof-of-concept)** en mag **niet** openbaar worden uitgebracht of verspreid; voor een uit te brengen v0.2 is schone, eigen data nodig (bijv. Leerbank / zelf geschreven voorbeelden).
+- **Training (zonder Kaggle, via Google Colab + Google Drive):** het Kaggle-testaccount kreeg sinds 28-11 geen GPU meer (de founder gaf eerder uitdrukkelijk toestemming om de Kaggle-sleutel van het testaccount te gebruiken, zonder sleutel in repo/chat; op verzoek van de founder is daarna volledig zonder Kaggle gewerkt). `tools/mule/colab_train.ipynb` slaat nu rechtstreeks met SHA-256-controle op in Google Drive (`arnet-mule-v0.1`). Twee bugs in `tools/mule/kaggle_train.py` opgelost met unit-tests (`tools/mule/test_mule.py`): lokale variabelen overschreven `train()`, en `mag_bf16` gebruikt op Tesla T4 (`sm_75`) nu `float16`.
+- **Verloop van het verlies (Tesla T4, 118,2 min, QLoRA nf4 r16, 2 rondes, lr 2e-4, alleen antwoordverlies):**
+  - Trainverlies: stap 5 `2,0696` → stap 15 `1,3980` → stap 30 `1,1772` → stap 45 `0,8652` → stap 60 `0,8393`.
+  - Validatieverlies (`eval_loss`): ronde 1 **`1,1290`** → ronde 2 **`1,1073`** (dalend, **geen overfitting**).
+  - Uitvoer: `mule-v0.1-q4_k_m.gguf` (4,46 GB, SHA-256 `92ca83c3…`), adapter (`35527fd6…`), verslag in `tools/mule/trainingsverslag.json`.
+- **In Ollama:** geladen als `mule:v0.1` met exact dezelfde Qwen-chattemplate en parameters als `qwen2.5:7b` (één brein, B208).
+- **Gemeten (`tests/aria_meting.rs` op commit `5bcec1b1`, 1 ronde, laptop grotendeels processor, Ollama 0.40.19; baseline was 27-11 op Linux/Ollama 0.40.17 en v1 van de aparte set):**
+  - **Gewone set (28 vragen) + blind A/B/C-oordeel** (`docs/metingen/aria-meting-mule-v0.1-20261130.md`): aparte agent zonder sleutel (1–5, AI-oordeel — let op: kan geflatteerd zijn door Claude-trainingsdata) gaf **Dunky v0.7 `2,00`, Qwen2.5 7B `3,07`, Mule v0.1 `3,64`** (`3,74` zonder 1× CPU-time-out op `k-retour`). Beste antwoord: Mule **18×**, 7B `6×`, Dunky `1×`, `3×` gelijk. Goede antwoorden (4–5): Mule **20/28**, 7B `13/28`, Dunky `3/28`. Automatische controles: ARNET hoefde niets weg te halen **28/28** (7B `26/28`), geen verzonnen bedragen **23/23** (7B `21/23`), taal **28/28** (7B `26/28`), zelf `15/15`, team `3/4` (7B `4/4`).
+  - **Aparte set (40 ongeziene vragen, versie 2, alleen totalen)** (`docs/metingen/aria-apart-mule-v0.1-20261130.md`): team ingeschakeld waar verwacht **8/9** (7B `6/9`, Dunky `4/9`, basis `2/9`), zelf geantwoord `26/28` (gelijk aan 7B; basis v2 `28/28`), ARNET hoefde niets weg te halen **40/40** (7B `38/40`), taal **40/40**, geen verzonnen bedragen `31/31`. Eerlijke verbeterpunten: geld-goedkeuring genoemd `2/6` (7B `3/6`, basis na B370 `2/6`) en 1× uitvoeringsclaim (`39/40`).
+- **Conclusie:** De techniek werkt bewezen: QLoRA op `Qwen2.5-7B-Instruct` in het echte ARIA-promptformaat verbetert kwaliteit en teamdelegatie zichtbaar t.o.v. ongetraind `qwen2.5:7b`. Omdat de 247 startvoorbeelden echter door Claude-agents zijn geschreven, blijft `mule:v0.1` een lokaal proefmodel en volgt **geen** openbare release; een uit te brengen **The Mule v0.2** moet worden getraind op schone, eigen voorbeelden (zonder Claude-uitvoer), met extra aandacht voor geld-goedkeuringen, geen lege teambeloften en natuurlijk Nederlands.
+
 ## Volgende stap (keuze van de founder)
 
-1. **Advies: v0.7 uitbrengen als proefversie, alleen op de eigen computer (apart akkoord).** Waar v0.7 sterk is
-   (gereedschap kiezen 30 van 30 tegen 8 bij het basismodel, regels 12 van 12 tegen 6) helpt het de agents; productteksten
-   blijven altijd een concept dat de gebruiker naleest. Dat vraagt eerst een fase "Dunky in de app": v0.7 als keuze in
-   het modelregister, het modelbestand (±1,6 GB) op de computer van de founder maken of downloaden (grote download:
-   apart akkoord), en een test in de echte app. Niet publiceren (geen Hugging Face) zonder apart akkoord.
-2. **Echte opdrachten verzamelen** (Leerbank, met toestemming): nodig om te weten of Dunky echt werk beter doet; de sets
-   zijn door Claude gemaakt.
-3. **Later een groter basismodel** (bijv. 7 miljard parameters) voor betere teksten: vraagt een gratis GPU-account.
-4. De doorstuurtaken van de aparte set vervangen (set versie 6) voordat we iets over doorsturen beweren.
+1. **Zelf proberen op je eigen laptop:** `mule:v0.1` staat al klaar in jouw lokale Ollama — test hoe hij voelt in ARNET Desktop naast `qwen2.5:7b` (puur voor eigen proefgebruik, niet uitbrengen).
+2. **The Mule v0.2 bouwen op schone, eigen data (aanbevolen vóór inbouw/release):** vervang de 247 Claude-geschreven startvoorbeelden door schone eigen data (bijv. zelf geschreven voorbeelden + echte voorbeelden uit de Leerbank met toestemming, extra focus op geld-goedkeuringen en natuurlijk Nederlands), train opnieuw gratis op Colab T4 en bouw pas dáárna in als `EigenModel` met release.
+3. **Samenvoegen van `claude/arnet-models-audit-w2kh3x` in `main`** — pas na uitdrukkelijk akkoord van de founder.

@@ -18,14 +18,21 @@ import { currentTurn, done as speechDone, interrupt as speechInterrupt, isLive, 
 import { VOICE_STATE_TEXT, type VoiceState } from "./KittMeter";
 import { VoiceVisualizer } from "./VoiceVisualizer";
 import { createBargeIn } from "../lib/bargeIn";
+import { createVadGate, noteBargeInterrupt, serialBarge, vadPlatformBlock, vadSessionOff } from "../lib/bargeVad";
 import { createLiveTranscriber, createPauseCutter, type LiveTranscriber, type PauseCutter } from "../lib/liveStt";
 import { createSegmenter, parseWake, WAKE_ARMED_MS, WAKE_IDLE_MS, WAKE_SILENCE_MS } from "../lib/wakeword";
 import { translate } from "../i18n";
+import { liveSttPieces, sttLang, sttStatusText, type SttUsed } from "../lib/sttMotor";
 
 const MB = (b: number) => `${Math.round(b / 1_000_000)} MB`;
 /** Motornamen voor de stemdiagnose (B177). */
-const ENGINE: Record<string, string> = { "whisper-server": "blijvend geladen", "whisper-server-gpu": "blijvend geladen, videokaart", "whisper-cli": "per vraag gestart", "sherpa-parakeet": "Parakeet TDT v3 (Sherpa-ONNX)", demo: "demo" };
-/** Langer dan 2 minuten neemt de app niet op (zelfde grens als de kern). */
+const ENGINE: Record<string, string> = { "whisper-server": "blijvend geladen", "whisper-server-gpu": "blijvend geladen, videokaart", "whisper-cli": "per vraag gestart", "sherpa-parakeet": "Parakeet TDT v3 (Sherpa-ONNX, per vraag geladen)", "sherpa-parakeet-blijvend": "Parakeet TDT v3 (blijvend geladen)", openai: "online via OpenAI", demo: "demo" };
+/** Regel voor de stemdiagnose: model, motor en een eventuele terugval (B362). */
+const sttNote = (t: { model: string; engine: string; fallback?: string; vad?: string; text?: string; corrected_from?: string }) =>
+  `${t.model} · ${ENGINE[t.engine] ?? t.engine}${t.vad === "silero" ? " · spraakdetectie" : t.vad ? ` · spraakdetectie ${t.vad}` : ""}${t.fallback ? ` · terugval: ${t.fallback}` : ""}${
+    t.corrected_from && t.text ? ` · verbeterd: "${t.corrected_from}" → "${t.text}"` : ""
+  }`;
+/** Langste opname in seconden: 115 s, net onder de grens van 2 minuten in de kern (MAX_RECORDING_BYTES). */
 const MAX_SECONDS = 115;
 /** Langste tijd (ms) voor het maken van de stem van één zin; daarna gaat ARIA door zonder die zin. */
 const SPEAK_LIMIT_MS = 45_000;
@@ -184,6 +191,10 @@ export function VoicePanel({
 }) {
   const { backend, settings, weergave, setWeergave, navigate } = useApp();
   const [status, setStatus] = useState<SpeechStatus | null>(null);
+  const statusRef = useRef<SpeechStatus | null>(null);
+  statusRef.current = status;
+  /** Motor van de laatste herkenning, zoals de kern die meldt (B362). */
+  const [lastStt, setLastStt] = useState<SttUsed | null>(null);
   const [state, setState] = useState<VoiceState>("niet_ingesteld");
   const [levels, setLevels] = useState<Levels>(SILENT);
   const [error, setError] = useState<string | null>(null);
@@ -191,7 +202,7 @@ export function VoicePanel({
   const [micHint, setMicHint] = useState(false);
   const rec = useRef<Recording | null>(null);
   // Meeschrijvende herkenning (B183): stukken bij pauzes al herkennen terwijl je praat.
-  const live = useRef<{ tr: LiveTranscriber; cutter: PauseCutter; anchor: number; info: { model: string; engine: string } | null } | null>(null);
+  const live = useRef<{ tr: LiveTranscriber; cutter: PauseCutter; anchor: number; info: SttUsed | null } | null>(null);
   const [liveText, setLiveText] = useState("");
   const own = weergave.voice_profiles?.[agentId];
   // Voice Library (B178): een zelf gekozen lokale stem gaat voor; anders die van het stemprofiel (per taal).
@@ -241,6 +252,7 @@ export function VoicePanel({
     rec.current?.cancel();
     rec.current = null;
     live.current = null;
+    stopKroko();
     setLiveText("");
     play.current?.stop();
     play.current = null;
@@ -249,25 +261,82 @@ export function VoicePanel({
     setState(ready ? "stil" : "niet_ingesteld");
   };
 
-  /** Meeschrijven starten voor deze opname (niet in de stand "nauwkeurig": dan één keer het geheel). */
+  // ---- Meeschrijven met Kroko NL (B375): tussentekst tijdens het praten, alleen voor op het scherm. ----
+  const krokoLive = useRef<{ sent: number; busy: boolean; iv: ReturnType<typeof setInterval> } | null>(null);
+  /** Wat er met meeschrijven gebeurde, voor de stemdiagnose ("meeschrijven: Kroko NL" of "… mislukt: …"). */
+  const krokoNote = useRef("");
+  const stopKroko = () => {
+    const k = krokoLive.current;
+    krokoLive.current = null;
+    if (k) {
+      clearInterval(k.iv);
+      void backend.voiceLiveEnd().catch(() => undefined);
+    }
+  };
+  const startKroko = (r: Recording) => {
+    krokoNote.current = "";
+    if (!weergave.voice_live_kroko || !status?.kroko?.installed || !status.kroko_program) return;
+    const gen = sttGen.current;
+    const k = { sent: 0, busy: true, iv: setInterval(() => tick(), 400) };
+    const fail = (e: unknown) => {
+      if (krokoLive.current === k) {
+        clearInterval(k.iv);
+        krokoLive.current = null;
+      }
+      // Eerlijk in de diagnose; het gesprek gaat gewoon door, zonder tussentekst. Een late fout van een
+      // vorige opname overschrijft de melding van de huidige niet.
+      if (krokoLive.current !== k && krokoLive.current !== null) return;
+      krokoNote.current = `meeschrijven mislukt: ${errorText(e)}`;
+    };
+    const tick = () => {
+      if (k.busy || krokoLive.current !== k) return;
+      const now = r.seconds();
+      if (now - k.sent < 0.2) return;
+      const wav = r.slice(k.sent, now);
+      k.sent = now;
+      k.busy = true;
+      backend
+        .voiceLivePush(toBase64(wav))
+        .then((t) => {
+          if (krokoLive.current === k && gen === sttGen.current && t) setLiveText(t);
+        })
+        .catch(fail)
+        .finally(() => {
+          k.busy = false;
+        });
+    };
+    krokoLive.current = k;
+    backend
+      .voiceLiveBegin()
+      .then(() => {
+        k.busy = false;
+        if (krokoLive.current === k) krokoNote.current = "meeschrijven: Kroko NL";
+      })
+      .catch(fail);
+  };
+  const krokoSuffix = () => (krokoNote.current ? ` · ${krokoNote.current}` : "");
+
+  /** Meeschrijven starten voor deze opname (niet bij "nauwkeurig" of online herkenning: dan één keer het geheel). */
   const startLive = (r: Recording) => {
-    if (settings?.voice_stt_mode === "nauwkeurig") return;
+    if (!liveSttPieces(settings ?? null)) return;
     const gen = sttGen.current;
     const slot = {
       cutter: createPauseCutter(),
       anchor: performance.now() - r.seconds() * 1000,
-      info: null as { model: string; engine: string } | null,
+      info: null as SttUsed | null,
       tr: null as unknown as LiveTranscriber,
     };
     slot.tr = createLiveTranscriber(
       (wav) =>
         backend.voiceTranscribeTimed(toBase64(wav), weergave.voice_lang).then((t) => {
-          slot.info = { model: t.model, engine: t.engine };
+          slot.info = { model: t.model, engine: t.engine, fallback: t.fallback, vad: t.vad, online: t.online };
+          setLastStt(t);
           return t.text;
         }),
       (from, to) => r.slice(from, to),
       (sofar) => {
-        if (gen === sttGen.current && live.current === slot) setLiveText(sofar);
+        // Met Kroko (B375) komt de tussentekst daarvandaan; deze stukken versnellen dan alleen de eindtekst.
+        if (gen === sttGen.current && live.current === slot && !krokoLive.current) setLiveText(sofar);
       },
     );
     live.current = slot;
@@ -292,6 +361,7 @@ export function VoicePanel({
     rec.current?.cancel();
     rec.current = null;
     live.current = null;
+    stopKroko();
     if (timer.current) clearTimeout(timer.current);
     setLiveText("");
     setLevels(SILENT);
@@ -340,6 +410,7 @@ export function VoicePanel({
         else if (!heard && now - opened > GESPREK_IDLE_MS) quietStop();
       });
       startLive(rec.current);
+      startKroko(rec.current);
       setState("luistert");
       timer.current = setTimeout(() => void finish(), MAX_SECONDS * 1000);
     } catch (e) {
@@ -360,6 +431,7 @@ export function VoicePanel({
     if (!r) return;
     const lv = live.current;
     live.current = null;
+    stopKroko();
     const whole = r.stop();
     // Gesprek: alleen het gesproken stuk (zie `spoke`); anders de hele opname.
     const part = spoke.current;
@@ -390,12 +462,13 @@ export function VoicePanel({
         const n = lv.tr.parts() + 1;
         text = await lv.tr.finish();
         if (gen !== sttGen.current) return;
-        if (text && lv.info) metrics.note({ stt: `${lv.info.model} · ${ENGINE[lv.info.engine] ?? lv.info.engine} · meeschrijvend (${n} stukken)`, sttMs: Math.round(performance.now() - t0) });
+        if (text && lv.info) metrics.note({ stt: `${sttNote(lv.info)} · meeschrijvend (${n} stukken)${krokoSuffix()}`, sttMs: Math.round(performance.now() - t0) });
       }
       if (!text) {
         const t = await backend.voiceTranscribeTimed(toBase64(wav), weergave.voice_lang);
         if (gen !== sttGen.current) return; // intussen opnieuw ingedrukt of gestopt: verouderd
-        metrics.note({ stt: `${t.model} · ${ENGINE[t.engine] ?? t.engine}`, sttMs: t.ms });
+        setLastStt(t);
+        metrics.note({ stt: `${sttNote(t)}${krokoSuffix()}`, sttMs: t.ms });
         text = t.text;
       }
       setLiveText("");
@@ -665,6 +738,69 @@ export function VoicePanel({
     let seg: ReturnType<typeof createSegmenter> | null = null;
     const det = createBargeIn();
     let trimmed = performance.now();
+    // Onderbreken op spraakdetectie in de kern (B377), naast de niveaudetector. Alleen als de webweergave meldt
+    // dat haar echo-onderdrukking aan staat (gemeld, niet gemeten): zonder die onderdrukking hoort de detectie ARIA's
+    // eigen echo als spraak. Vangnetten (bargeVad.ts): niet in de eerste 0,5 s, twee stukken "spraak" achter elkaar,
+    // uit op Linux, en uit voor de sessie als ARIA zich twee keer vlak na het begin liet onderbreken.
+    const started = performance.now();
+    let vad: { sent: number; busy: boolean; iv: ReturnType<typeof setInterval>; open: boolean } | null = null;
+    let heard = false;
+    const gate = createVadGate();
+    const endVad = () => void serialBarge(() => backend.voiceBargeEnd()).catch(() => undefined);
+    const stopVad = () => {
+      const v = vad;
+      vad = null;
+      if (!v) return;
+      clearInterval(v.iv);
+      if (v.open) endVad();
+    };
+    const startVad = (r: Recording) => {
+      const off = (why: string) => metrics.note({ barge: `alleen geluidsniveau: ${why}` });
+      const platform = vadPlatformBlock(typeof navigator !== "undefined" ? navigator.userAgent : "");
+      if (platform) return off(platform);
+      if (vadSessionOff()) return off("spraakdetectie uit voor deze sessie (ARIA werd twee keer vlak na het begin onderbroken, mogelijk door haar eigen echo)");
+      const aec = r.echoCancellation();
+      if (aec !== true) return off(`echo-onderdrukking ${aec === false ? "staat uit" : "niet gemeld"} door de webweergave`);
+      if (!statusRef.current?.barge_vad) return off("spraakdetectie niet beschikbaar");
+      const v = { sent: r.seconds(), busy: true, iv: setInterval(() => tick(), 100), open: false };
+      vad = v;
+      const fail = (e: unknown) => {
+        if (vad !== v) return;
+        clearInterval(v.iv);
+        vad = null;
+        if (v.open) endVad();
+        // Eerlijk in de diagnose; de niveaudetector werkt gewoon door.
+        off(`spraakdetectie mislukt (${errorText(e)})`);
+      };
+      const tick = () => {
+        if (v.busy || vad !== v || cancelled || seg) return;
+        const now = r.seconds();
+        if (now - v.sent < 0.08) return;
+        const wav = r.slice(v.sent, now);
+        v.sent = now;
+        v.busy = true;
+        serialBarge(() => backend.voiceBargePush(toBase64(wav)))
+          .then((speech) => {
+            if (vad === v && gate.feed(speech, performance.now() - started)) heard = true;
+          })
+          .catch(fail)
+          .finally(() => {
+            v.busy = false;
+          });
+      };
+      serialBarge(() => backend.voiceBargeBegin())
+        .then(() => {
+          v.open = true;
+          if (vad !== v) {
+            endVad();
+            return;
+          }
+          v.sent = r.seconds();
+          v.busy = false;
+          metrics.note({ barge: "spraakdetectie + geluidsniveau (echo-onderdrukking aan volgens de webweergave, niet gemeten)" });
+        })
+        .catch(fail);
+    };
     void startRecording(
       (l) => {
         const mic = Math.max(l[0], l[1], l[2]);
@@ -682,10 +818,20 @@ export function VoicePanel({
           mine.trim(1.5);
           trimmed = now;
         }
-        if (!det.feed(mic, playLvl.current, now) || rec.current) return;
+        // De niveaudetector leert altijd mee; de spraakdetectie meldt zich via `heard`.
+        const byLevel = det.feed(mic, playLvl.current, now);
+        if (rec.current) {
+          // Er loopt al een andere opname (bijv. de knop): een oude melding mag straks niet alsnog onderbreken.
+          heard = false;
+          return;
+        }
+        if (!(byLevel || heard)) return;
+        stopVad();
         const t0 = performance.now();
+        const via = byLevel ? "geluidsniveau" : "spraakdetectie";
+        noteBargeInterrupt(via, t0 - started);
         speechInterrupt();
-        metrics.interrupted(performance.now() - t0);
+        metrics.interrupted(performance.now() - t0, via);
         sttGen.current++;
         // Het begin van wat je zei (de detector wacht ±0,2 s) hoort bij de vraag; de echo daarvoor niet.
         mine.trim(0.6);
@@ -710,12 +856,14 @@ export function VoicePanel({
         else {
           mine = r;
           setBargeLive(true);
+          startVad(r);
         }
       })
       // Geen microfoon of toestemming: onderbreken met de knop blijft gewoon werken.
       .catch(() => undefined);
     return () => {
       cancelled = true;
+      stopVad();
       if (mine && rec.current !== mine) mine.cancel();
       setBargeLive(false);
     };
@@ -753,9 +901,11 @@ export function VoicePanel({
       let sttInfo = "";
       let sttMs = 0;
       try {
-        const t = await backend.voiceTranscribeTimed(toBase64(wav), weergave.voice_lang);
+        // B388: "Hey ARIA" luistert naar elk luid stukje in de kamer: dat blijft altijd op deze computer.
+        const t = await backend.voiceTranscribeTimed(toBase64(wav), weergave.voice_lang, true);
         text = t.text;
-        sttInfo = `${t.model} · ${ENGINE[t.engine] ?? t.engine}`;
+        setLastStt(t);
+        sttInfo = sttNote(t);
         sttMs = t.ms;
       } catch {
         return;
@@ -858,10 +1008,12 @@ export function VoicePanel({
     void listenNext();
   };
   useEffect(() => () => stopWake(), [stopWake]);
+  // Meeschrijven (B375) niet laten doorlopen als het paneel verdwijnt.
+  useEffect(() => () => stopKroko(), []);
 
   const provider = AI_PROVIDERS.find((p) => p.id === settings?.ai_provider)?.label ?? settings?.ai_provider ?? "onbekend";
   const chosenVoice = status?.voices.find((v) => v.id === profile.voice_id && v.installed) ?? status?.voices.find((v) => v.installed);
-  const sttText = !status ? "controleren…" : status.stt_ready ? "Whisper (lokaal)" : "nog in te stellen";
+  const sttText = sttStatusText(status, settings ?? null, sttLang(weergave), lastStt);
   const ttsText = !status
     ? "controleren…"
     : status.tts_ready
@@ -944,6 +1096,12 @@ export function VoicePanel({
           </button>
         </div>
       )}
+      {/* B386 (gebouwd door ARIA, B385): de spraakknoppen onder één uitklapknop, standaard dicht. */}
+      <details className="quick-actions-fold">
+        <summary className="qa spraak-toggle" title={translate(lang, "aria.voiceFoldHint")}>
+          <Mic size={22} aria-hidden />
+          <span>{translate(lang, "aria.voiceFold")}</span>
+        </summary>
       <div className="quick-actions">
         {ready && !consent ? (
           <button
@@ -997,6 +1155,7 @@ export function VoicePanel({
         )}
         {quick}
       </div>
+      </details>
       {wake && (
         <p className="mic-live small-text" role="status">
           <span className="mic-dot" aria-hidden /> {translate(lang, "aria.wakeOn")}

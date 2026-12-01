@@ -1,9 +1,10 @@
-import { afterEach, describe, expect, it, vi } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import { App } from "../App";
 import { createMockBackend } from "../lib/api";
 import * as metrics from "../lib/voiceMetrics";
 import { closeAudio } from "../lib/voice";
+import { noteBargeInterrupt, resetVadSession, vadPlatformBlock, vadSessionOff } from "../lib/bargeVad";
 
 // Spraak per zin en onderbreken (B177), met een nagebootste geluidskaart en microfoon.
 
@@ -247,6 +248,338 @@ describe("Onderbreken met je stem (B183)", () => {
    }, 20000);
 });
 
+describe("Onderbreken op spraakdetectie (B377)", () => {
+  beforeEach(() => resetVadSession());
+  /** Microfoon waarvan de webweergave meldt dat de echo-onderdrukking aan staat (of niets meldt). */
+  const micWithAec = (aec: boolean | undefined) =>
+    Object.defineProperty(navigator, "mediaDevices", {
+      configurable: true,
+      value: { getUserMedia: async () => ({ getTracks: () => [{ stop() {} }], getAudioTracks: () => [{ label: "", getSettings: () => (aec === undefined ? {} : { echoCancellation: aec }) }] }) },
+    });
+  const chunk = (t: Awaited<ReturnType<typeof setup>>, v: number) => t.procs.at(-1)!.onaudioprocess?.({ inputBuffer: { getChannelData: () => new Float32Array(4800).fill(v) } });
+  const ON = "spraakdetectie + geluidsniveau (echo-onderdrukking aan volgens de webweergave, niet gemeten)";
+  /** Telt de oproepen naar de spraakdetectie (en laat ze verder door de demo-backend afhandelen). */
+  const count = (t: Awaited<ReturnType<typeof setup>>) => {
+    const n = { begin: 0, push: 0, end: 0 };
+    const b = t.backend;
+    const [begin, push, end] = [b.voiceBargeBegin.bind(b), b.voiceBargePush.bind(b), b.voiceBargeEnd.bind(b)];
+    b.voiceBargeBegin = async () => {
+      n.begin++;
+      return begin();
+    };
+    b.voiceBargePush = async (a) => {
+      n.push++;
+      return push(a);
+    };
+    b.voiceBargeEnd = async () => {
+      n.end++;
+      return end();
+    };
+    return n;
+  };
+  const start = async (aec: boolean | undefined) => {
+    const t = await setup((b) => b.voiceInstallStt("vad"), { voice_barge_in: true });
+    const n = count(t);
+    micWithAec(aec);
+    await t.talk();
+    await waitFor(() => expect(t.sources[0]?.started).toBe(true));
+    await t.rail.findByText("Microfoon luistert mee");
+    return { t, n };
+  };
+
+  it("met gemelde echo-onderdrukking: zachte maar echte spraak onderbreekt via de spraakdetectie in de kern", async () => {
+    metrics.clearVoiceMetrics();
+    const { t, n } = await start(true);
+    // Alleen zachte echo (onder de niveaudetector, en stil voor de spraakdetectie): niet onderbreken.
+    t.mic.level = 40;
+    for (let i = 0; i < 6; i++) {
+      chunk(t, 0.01);
+      await new Promise((r) => setTimeout(r, 110));
+    }
+    expect(t.sources[0].stopped).toBe(false);
+    expect(n.push).toBeGreaterThan(0);
+    expect(metrics.voiceTurns().at(-1)?.barge).toBe(ON);
+    // De gebruiker praat erdoorheen, net zo zacht als de echo voor de niveaudetector: de spraakdetectie hoort het.
+    for (let i = 0; i < 20 && !t.sources[0].stopped; i++) {
+      chunk(t, 0.2);
+      await new Promise((r) => setTimeout(r, 110));
+    }
+    expect(t.sources[0].stopped).toBe(true);
+    expect(metrics.voiceTurns().at(-1)?.interrupted).toBe(true);
+    expect(metrics.voiceTurns().at(-1)?.bargeVia).toBe("spraakdetectie");
+    // Na het onderbreken wordt de detectie vrijgegeven.
+    await waitFor(() => expect(n.end).toBe(1));
+    // Stemprestaties: eerlijk hoe het onderbreken werkte.
+    const perf = within(await screen.findByRole("region", { name: "Stemprestaties" }));
+    expect(perf.getByText("Onderbreken", { selector: "dt" }).nextElementSibling?.textContent).toBe(`${ON} · laatst opgemerkt door spraakdetectie`);
+    t.release();
+  }, 20000);
+
+  it("echo die de detectie in de eerste 0,3 s voor spraak houdt, onderbreekt niet (vangnet: eerste 0,5 s telt niet)", async () => {
+    metrics.clearVoiceMetrics();
+    const t = await setup((b) => b.voiceInstallStt("vad"), { voice_barge_in: true });
+    let first = 0;
+    t.backend.voiceBargePush = async () => {
+      if (!first) first = performance.now();
+      return performance.now() - first < 300;
+    };
+    micWithAec(true);
+    await t.talk();
+    await waitFor(() => expect(t.sources[0]?.started).toBe(true));
+    await t.rail.findByText("Microfoon luistert mee");
+    t.mic.level = 40;
+    for (let i = 0; i < 10; i++) {
+      chunk(t, 0.2);
+      await new Promise((r) => setTimeout(r, 110));
+    }
+    expect(first).toBeGreaterThan(0);
+    expect(t.sources[0].stopped).toBe(false);
+    t.release();
+  }, 20000);
+
+  it("één los stuk \"spraak\" onderbreekt niet; pas twee achter elkaar", async () => {
+    metrics.clearVoiceMetrics();
+    const t = await setup((b) => b.voiceInstallStt("vad"), { voice_barge_in: true });
+    let i = 0;
+    // Na de beginperiode: spraak, stil, spraak, stil, … (nooit twee achter elkaar).
+    t.backend.voiceBargePush = async () => ++i > 8 && i % 2 === 0;
+    micWithAec(true);
+    await t.talk();
+    await waitFor(() => expect(t.sources[0]?.started).toBe(true));
+    await t.rail.findByText("Microfoon luistert mee");
+    t.mic.level = 40;
+    for (let k = 0; k < 16; k++) {
+      chunk(t, 0.2);
+      await new Promise((r) => setTimeout(r, 110));
+    }
+    expect(i).toBeGreaterThan(10);
+    expect(t.sources[0].stopped).toBe(false);
+    t.release();
+  }, 20000);
+
+  it("twee keer vlak na het begin onderbroken: spraakdetectie uit voor de rest van de sessie, eerlijk in de diagnose", async () => {
+    metrics.clearVoiceMetrics();
+    noteBargeInterrupt("spraakdetectie", 900);
+    noteBargeInterrupt("geluidsniveau", 900); // telt niet: dat was de niveaudetector
+    noteBargeInterrupt("spraakdetectie", 2400); // telt niet: niet vlak na het begin
+    expect(vadSessionOff()).toBe(false);
+    noteBargeInterrupt("spraakdetectie", 1200);
+    expect(vadSessionOff()).toBe(true);
+    const { t, n } = await start(true);
+    await waitFor(() =>
+      expect(metrics.voiceTurns().at(-1)?.barge).toBe(
+        "alleen geluidsniveau: spraakdetectie uit voor deze sessie (ARIA werd twee keer vlak na het begin onderbroken, mogelijk door haar eigen echo)",
+      ),
+    );
+    expect(n.begin).toBe(0);
+    t.release();
+  }, 20000);
+
+  it("op Linux (WebKitGTK) staat de spraakdetectie uit tot gemeten", async () => {
+    metrics.clearVoiceMetrics();
+    expect(vadPlatformBlock("Mozilla/5.0 (X11; Linux x86_64) AppleWebKit/605.1.15 (KHTML, like Gecko)")).toBe("spraakdetectie uit op Linux: echo-onderdrukking niet bevestigd");
+    expect(vadPlatformBlock("Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 Edg/131.0")).toBeNull();
+    expect(vadPlatformBlock("Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/605.1.15")).toBeNull();
+    const ua = Object.getOwnPropertyDescriptor(Object.getPrototypeOf(navigator), "userAgent");
+    Object.defineProperty(navigator, "userAgent", { configurable: true, value: "Mozilla/5.0 (X11; Linux x86_64) AppleWebKit/605.1.15 (KHTML, like Gecko)" });
+    try {
+      const { t, n } = await start(true);
+      await waitFor(() => expect(metrics.voiceTurns().at(-1)?.barge).toBe("alleen geluidsniveau: spraakdetectie uit op Linux: echo-onderdrukking niet bevestigd"));
+      expect(n.begin).toBe(0);
+      t.release();
+    } finally {
+      delete (navigator as { userAgent?: string }).userAgent;
+      if (ua) expect(navigator.userAgent).not.toMatch(/X11; Linux/);
+    }
+  }, 20000);
+
+  it("zonder gemelde echo-onderdrukking: geen spraakdetectie (die zou ARIA zelf horen), alleen het geluidsniveau", async () => {
+    metrics.clearVoiceMetrics();
+    const { t, n } = await start(undefined);
+    await waitFor(() => expect(metrics.voiceTurns().at(-1)?.barge).toBe("alleen geluidsniveau: echo-onderdrukking niet gemeld door de webweergave"));
+    expect(n.begin).toBe(0);
+    t.release();
+  }, 20000);
+
+  it("echo-onderdrukking uitdrukkelijk uit: ook geen spraakdetectie", async () => {
+    metrics.clearVoiceMetrics();
+    const { t, n } = await start(false);
+    await waitFor(() => expect(metrics.voiceTurns().at(-1)?.barge).toBe("alleen geluidsniveau: echo-onderdrukking staat uit door de webweergave"));
+    expect(n.begin).toBe(0);
+    t.release();
+  }, 20000);
+
+  it("aan het eind van het antwoord wordt de detectie vrijgegeven", async () => {
+    metrics.clearVoiceMetrics();
+    const { t, n } = await start(true);
+    await waitFor(() => expect(n.begin).toBe(1));
+    await waitFor(() => expect(metrics.voiceTurns().at(-1)?.barge).toBe(ON));
+    t.release();
+    // Het antwoord is klaar met afspelen: de microfoon luistert niet meer mee en de detectie is vrij.
+    for (let i = 0; i < 3; i++) {
+      await waitFor(() => expect(t.sources[i]?.started).toBe(true));
+      t.sources[i].onended?.();
+    }
+    await waitFor(() => expect(t.rail.queryByText("Microfoon luistert mee")).toBeNull(), { timeout: 4000 });
+    await waitFor(() => expect(n.end).toBe(1));
+  }, 20000);
+
+  it("lukt het starten van de detectie niet, dan blijft de niveaudetector werken en staat het in de diagnose", async () => {
+    metrics.clearVoiceMetrics();
+    const t = await setup((b) => b.voiceInstallStt("vad"), { voice_barge_in: true });
+    let ended = 0;
+    t.backend.voiceBargeBegin = async () => {
+      throw "niet opnieuw geprobeerd (eerder: model kapot)";
+    };
+    t.backend.voiceBargeEnd = async () => {
+      ended++;
+    };
+    micWithAec(true);
+    await t.talk();
+    await waitFor(() => expect(t.sources[0]?.started).toBe(true));
+    await t.rail.findByText("Microfoon luistert mee");
+    t.mic.level = 40;
+    await new Promise((r) => setTimeout(r, 700));
+    expect(metrics.voiceTurns().at(-1)?.barge).toBe("alleen geluidsniveau: spraakdetectie mislukt (niet opnieuw geprobeerd (eerder: model kapot))");
+    expect(ended).toBe(0);
+    t.mic.level = 255;
+    await waitFor(() => expect(t.sources[0].stopped).toBe(true));
+    expect(metrics.voiceTurns().at(-1)?.bargeVia).toBe("geluidsniveau");
+    t.release();
+  }, 20000);
+
+  it("valt de detectie onderweg uit, dan wordt ze vrijgegeven en blijft de niveaudetector werken", async () => {
+    metrics.clearVoiceMetrics();
+    const t = await setup((b) => b.voiceInstallStt("vad"), { voice_barge_in: true });
+    const n = count(t);
+    t.backend.voiceBargePush = async () => {
+      throw "het onderbreekprogramma stopte";
+    };
+    micWithAec(true);
+    await t.talk();
+    await waitFor(() => expect(t.sources[0]?.started).toBe(true));
+    await t.rail.findByText("Microfoon luistert mee");
+    t.mic.level = 40;
+    // Eén stuk geluid naar de (kapotte) detectie; daarna even alleen echo, zoals in de test van B183.
+    chunk(t, 0.01);
+    await new Promise((r) => setTimeout(r, 700));
+    expect(metrics.voiceTurns().at(-1)?.barge).toBe("alleen geluidsniveau: spraakdetectie mislukt (het onderbreekprogramma stopte)");
+    expect(n.end).toBe(1);
+    expect(t.sources[0].stopped).toBe(false);
+    t.mic.level = 255;
+    await waitFor(() => expect(t.sources[0].stopped).toBe(true));
+    expect(metrics.voiceTurns().at(-1)?.bargeVia).toBe("geluidsniveau");
+    t.release();
+  }, 20000);
+});
+
+describe("Welke spraakherkenning echt gebruikt werd (B362)", () => {
+  it("de statusregel en de stemdiagnose noemen de motor van de kern, en een mislukte Parakeet eerlijk", async () => {
+    metrics.clearVoiceMetrics();
+    const t = await setup();
+    const info = () => t.rail.getByText("Spraak", { selector: "dt" }).nextElementSibling?.textContent;
+    // Vóór de eerste vraag: wat de kern zal kiezen (in de demo is alleen Whisper base geïnstalleerd).
+    expect(info()).toBe("Whisper base (lokaal)");
+    const orig = t.backend.voiceTranscribeTimed.bind(t.backend);
+    t.backend.voiceTranscribeTimed = async (a, l) => ({
+      ...(await orig(a, l)),
+      model: "small",
+      engine: "whisper-server",
+      fallback: "Parakeet TDT v3 mislukte (Parakeet gaf een fout: kapot); Whisper gebruikt",
+    });
+    await t.talk();
+    await waitFor(() => expect(t.asked).toHaveLength(1));
+    expect(info()).toBe("Whisper small (lokaal, laatst gebruikt) · Parakeet TDT v3 mislukte (Parakeet gaf een fout: kapot); Whisper gebruikt");
+    expect(metrics.voiceTurns().at(-1)?.stt).toMatch(/^small · blijvend geladen · terugval: Parakeet TDT v3 mislukte/);
+    t.release();
+  }, 20000);
+});
+
+describe("Eigen woorden in de stemdiagnose (B371)", () => {
+  it("een verbeterde naam staat met de oorspronkelijke tekst in de stemdiagnose", async () => {
+    metrics.clearVoiceMetrics();
+    const t = await setup(async (b) => {
+      const st = await b.getSettings();
+      await b.patchSettings({ revision: st.revision ?? "", voice_stt_mode: "nauwkeurig" });
+    });
+    const orig = t.backend.voiceTranscribeTimed.bind(t.backend);
+    t.backend.voiceTranscribeTimed = async (a, l) => ({ ...(await orig(a, l)), text: "Hoeveel Lumora lampen?", corrected_from: "Hoeveel loe mora lampen?" });
+    await t.talk();
+    await waitFor(() => expect(t.asked).toHaveLength(1));
+    expect(t.asked[0]).toBe("Hoeveel Lumora lampen?");
+    expect(metrics.voiceTurns().at(-1)?.stt).toContain('verbeterd: "Hoeveel loe mora lampen?" → "Hoeveel Lumora lampen?"');
+    t.release();
+  }, 20000);
+});
+
+describe("Parakeet blijvend geladen in de stemdiagnose (B373)", () => {
+  it("de motor heet 'blijvend geladen' in de stemdiagnose", async () => {
+    metrics.clearVoiceMetrics();
+    const t = await setup(async (b) => {
+      const st = await b.getSettings();
+      await b.patchSettings({ revision: st.revision ?? "", voice_stt_mode: "nauwkeurig" });
+    });
+    const orig = t.backend.voiceTranscribeTimed.bind(t.backend);
+    t.backend.voiceTranscribeTimed = async (a, l) => ({ ...(await orig(a, l)), model: "parakeet", engine: "sherpa-parakeet-blijvend" });
+    await t.talk();
+    await waitFor(() => expect(t.asked).toHaveLength(1));
+    expect(metrics.voiceTurns().at(-1)?.stt).toBe("parakeet · Parakeet TDT v3 (blijvend geladen)");
+    t.release();
+  }, 20000);
+});
+
+describe("Meeschrijven met Kroko NL (B375)", () => {
+  it("tijdens het praten staat de tussentekst van Kroko er; de eindtekst blijft van de gewone herkenning", async () => {
+    metrics.clearVoiceMetrics();
+    const t = await setup(async (b) => {
+      await b.voiceInstallStt("kroko");
+      await b.weergaveSave({ ...(await b.weergaveGet()), voice_live_kroko: true });
+    });
+    const pushed: number[] = [];
+    let ended = 0;
+    const end = t.backend.voiceLiveEnd.bind(t.backend);
+    t.backend.voiceLiveEnd = async () => {
+      ended++;
+      return end();
+    };
+    const push = t.backend.voiceLivePush.bind(t.backend);
+    t.backend.voiceLivePush = async (a) => {
+      pushed.push(a.length);
+      return push(a);
+    };
+    fireEvent.pointerDown(t.ptt);
+    await t.rail.findByText("Microfoon aan");
+    const proc = t.procs.at(-1)!;
+    t.mic.level = 255;
+    for (let i = 0; i < 10; i++) proc.onaudioprocess?.({ inputBuffer: { getChannelData: () => new Float32Array(4800).fill(0.2) } });
+    expect(await t.rail.findByLabelText("Voorlopig verstaan", {}, { timeout: 3000 })).toHaveProperty("textContent", expect.stringMatching(/Voorlopig: hoe/));
+    fireEvent.pointerUp(t.ptt);
+    await waitFor(() => expect(t.asked).toHaveLength(1));
+    expect(t.asked[0]).toBe("Hoe ging de verkoop deze week?");
+    expect(pushed.length).toBeGreaterThan(0);
+    expect(metrics.voiceTurns().at(-1)?.stt).toMatch(/meeschrijven: Kroko NL/);
+    // Bij loslaten wordt de stream één keer vrijgegeven; daarna weigert de demo-backend (net als arnet-kroko) een los stuk.
+    await waitFor(() => expect(ended).toBe(1));
+    await expect(push("UklGRg==")).rejects.toBe("eerst BEGIN");
+    t.release();
+  }, 20000);
+
+  it("valt Kroko uit, dan gaat het gesprek gewoon door en staat het eerlijk in de diagnose", async () => {
+    metrics.clearVoiceMetrics();
+    const t = await setup(async (b) => {
+      await b.voiceInstallStt("kroko");
+      await b.weergaveSave({ ...(await b.weergaveGet()), voice_live_kroko: true });
+    });
+    t.backend.voiceLiveBegin = async () => {
+      throw "het meeschrijfprogramma stopte";
+    };
+    await t.talk();
+    await waitFor(() => expect(t.asked).toHaveLength(1));
+    expect(metrics.voiceTurns().at(-1)?.stt).toMatch(/meeschrijven mislukt: het meeschrijfprogramma stopte/);
+    t.release();
+  }, 20000);
+});
+
 describe("Meeschrijvende herkenning (B183)", () => {
   it("bij een pauze wordt het eerste stuk al herkend terwijl je praat; daarna alleen het laatste stukje", async () => {
     metrics.clearVoiceMetrics();
@@ -303,6 +636,68 @@ describe("Meeschrijvende herkenning (B183)", () => {
     await waitFor(() => expect(t.asked).toHaveLength(1));
     expect(n).toBe(1);
     t.release();
+  }, 20000);
+});
+
+describe("Online herkenning (OpenAI) en wat lokaal blijft (B388)", () => {
+  const online = async (b: ReturnType<typeof createMockBackend>) => {
+    await b.setSecret("openai_api_key", "sk-test-nep");
+    const st = await b.getSettings();
+    await b.patchSettings({ revision: st.revision ?? "", voice_stt_online: true });
+  };
+
+  it("meeschrijven: met online aan geen tussenstukken; de hele opname gaat één keer, eerlijk teruggevallen in de diagnose", async () => {
+    metrics.clearVoiceMetrics();
+    const t = await setup(online);
+    const calls: (boolean | undefined)[] = [];
+    const orig = t.backend.voiceTranscribeTimed.bind(t.backend);
+    t.backend.voiceTranscribeTimed = async (a, l, localOnly) => {
+      calls.push(localOnly);
+      return orig(a, l, localOnly);
+    };
+    fireEvent.pointerDown(t.ptt);
+    await t.rail.findByText("Microfoon aan");
+    const proc = t.procs.at(-1)!;
+    const chunk = () => proc.onaudioprocess?.({ inputBuffer: { getChannelData: () => new Float32Array(4800).fill(0.2) } });
+    // Zelfde opname als bij het meeschrijven hierboven: praten, pauze, weer praten.
+    t.mic.level = 255;
+    for (let i = 0; i < 18; i++) chunk();
+    await new Promise((r) => setTimeout(r, 1800));
+    t.mic.level = 0;
+    for (let i = 0; i < 5; i++) chunk();
+    await new Promise((r) => setTimeout(r, 600));
+    expect(calls).toHaveLength(0);
+    t.mic.level = 255;
+    for (let i = 0; i < 10; i++) chunk();
+    fireEvent.pointerUp(t.ptt);
+    await waitFor(() => expect(t.asked).toHaveLength(1));
+    expect(calls).toHaveLength(1);
+    expect(calls[0]).not.toBe(true);
+    expect(t.asked[0]).toBe("Hoe ging de verkoop deze week?");
+    expect(metrics.voiceTurns().at(-1)?.stt).toMatch(/terugval: online herkenning \(OpenAI\) mislukte \(demo/);
+    t.release();
+  }, 20000);
+
+  it("Hey ARIA: elk stukje uit de kamer wordt altijd lokaal gecontroleerd, ook met online aan", async () => {
+    const t = await setup(online);
+    const calls: (boolean | undefined)[] = [];
+    const orig = t.backend.voiceTranscribeTimed.bind(t.backend);
+    t.backend.voiceTranscribeTimed = async (a, l, localOnly) => {
+      calls.push(localOnly);
+      return orig(a, l, localOnly);
+    };
+    fireEvent.click(await t.rail.findByRole("button", { name: "Hey ARIA aanzetten" }));
+    await t.rail.findByRole("button", { name: "Hey ARIA staat aan" });
+    await waitFor(() => expect(t.procs.length).toBeGreaterThan(0));
+    const proc = t.procs.at(-1)!;
+    t.mic.level = 255;
+    await new Promise((r) => setTimeout(r, 400));
+    proc.onaudioprocess?.({ inputBuffer: { getChannelData: () => new Float32Array(48000).fill(0.2) } });
+    t.mic.level = 0;
+    await waitFor(() => expect(calls.length).toBeGreaterThan(0), { timeout: 3000 });
+    expect(calls.every((c) => c === true)).toBe(true);
+    expect((await t.backend.readLog(50)).some((e) => e.action === "Spraakherkenning online (OpenAI)")).toBe(false);
+    fireEvent.click(t.rail.getByRole("button", { name: "Hey ARIA staat aan" }));
   }, 20000);
 });
 

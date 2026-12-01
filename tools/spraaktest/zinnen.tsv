@@ -1,0 +1,46 @@
+# Testzinnen voor de spraakmeting (B362, fase 0). Kolommen gescheiden door een tab:
+# id, soort (vraag/kort/winkel), gesproken (wat de computerstem zegt, ook een goed antwoord),
+# alternatief (andere goede schrijfwijzen, gescheiden door |; leeg = geen).
+# WER telt de beste van gesproken en alternatieven, na normaliseren (hoofdletters, leestekens).
+v01	vraag	Hoe ging de verkoop deze week?	
+v02	vraag	Welke bestellingen moeten vandaag nog verstuurd worden?	
+v03	vraag	Maak een factuur voor Jansen.	
+v04	vraag	Wat is mijn omzet van vorige maand?	
+v05	vraag	Zet een herinnering voor morgen om negen uur.	Zet een herinnering voor morgen om 9 uur.|Zet een herinnering voor morgen om 9:00.
+v06	vraag	Hoeveel klanten hebben deze maand iets gekocht?	
+v07	vraag	Lees mijn nieuwe e-mails voor.	Lees mijn nieuwe mails voor.
+v08	vraag	Welke producten zijn bijna uitverkocht?	
+v09	vraag	Schrijf een bedankje naar de klant van bestelling twaalf.	Schrijf een bedankje naar de klant van bestelling 12.
+v10	vraag	Wat staat er op mijn agenda voor vrijdag?	
+v11	vraag	Plan een bericht op Instagram voor zaterdag.	
+v12	vraag	Stop met voorlezen.	
+k01	kort	Ja.	
+k02	kort	Nee.	
+k03	kort	Oké.	OK.|Okay.
+k04	kort	Dank je.	Dankje.|Dank je wel.
+k05	kort	Klopt.	
+k06	kort	Stop.	
+k07	kort	Ja, graag.	
+k08	kort	Nee, dat hoeft niet.	
+k09	kort	Doe maar.	
+w01	winkel	Hoeveel stuks hebben we nog van product T S tien tweeënveertig?	Hoeveel stuks hebben we nog van product TS-1042?|Hoeveel stuks hebben we nog van product TS 1042?|Hoeveel stuks hebben we nog van product TS1042?
+w02	winkel	Zet de prijs van de linnen blouse op negenendertig euro vijfennegentig.	Zet de prijs van de linnen blouse op 39,95 euro.|Zet de prijs van de linnen blouse op €39,95.|Zet de prijs van de linnen blouse op 39 euro 95.
+w03	winkel	Bestelling tien zevenentachtig is nog niet betaald.	Bestelling 1087 is nog niet betaald.|Bestelling 10 87 is nog niet betaald.
+w04	winkel	Geef tien procent korting op de zomercollectie.	Geef 10 procent korting op de zomercollectie.|Geef 10% korting op de zomercollectie.
+w05	winkel	Wanneer komt de levering van de Hollandse kaasschaaf binnen?	
+w06	winkel	Voeg twintig stuks toe aan de voorraad van de wollen muts.	Voeg 20 stuks toe aan de voorraad van de wollen muts.
+w07	winkel	Stuur de offerte naar Bakkerij De Vries voor vijftien december.	Stuur de offerte naar Bakkerij De Vries voor 15 december.
+w08	winkel	Wat was de omzet op drie november?	Wat was de omzet op 3 november?
+w09	winkel	Hoeveel retouren hadden we van de Nike Air Max?	
+w10	winkel	Verhoog het advertentiebudget naar vijftig euro per dag.	Verhoog het advertentiebudget naar 50 euro per dag.|Verhoog het advertentiebudget naar €50 per dag.
+w11	winkel	Zoek het product Rotterdamse stroopwafels.	
+e01	eigen	Hoeveel Lumora lampen hebben we nog op voorraad?	
+e02	eigen	Zet de Zeebries kaars in de aanbieding.	
+e03	eigen	Bestel twintig Nordlicht plaids bij Kroonvelt.	Bestel 20 Nordlicht plaids bij Kroonvelt.
+e04	eigen	Wat kost de Mirella mok in het blauw?	
+e05	eigen	Stuur een factuur naar Femke Haagsma.	
+e06	eigen	Is de levering van Groothandel Verbeek al binnen?	
+e07	eigen	Hoeveel Tijmhof thee hebben we deze week verkocht?	
+e08	eigen	Maak een offerte voor Solvanto Interieur.	
+e09	eigen	Zet de Velora sjaal terug op actief.	
+e10	eigen	Wanneer komt de Brindle rugzak weer binnen?	

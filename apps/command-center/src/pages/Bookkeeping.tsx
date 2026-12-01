@@ -3,7 +3,7 @@ import { Plus, ShieldCheck, Trash2 } from "lucide-react";
 import { useApp } from "../App";
 import { VatReturnCard } from "./VatReturn";
 import { errorText } from "../lib/api";
-import { formatCents, parseEuroInput } from "../lib/format";
+import { formatCents, parseEuroInput, quarterLabel } from "../lib/format";
 import { usePolled } from "../lib/hooks";
 import type { BookkeepingMeta, TxKind, VatCode } from "../lib/types";
 
@@ -164,7 +164,9 @@ export function Bookkeeping() {
         </p>
         <select aria-label="Kwartaal" value={quarter} onChange={(e) => setQuarter(e.target.value)}>
           {meta.quarters.map((x) => (
-            <option key={x}>{x}</option>
+            <option key={x} value={x}>
+              {quarterLabel(x)}
+            </option>
           ))}
         </select>
       </div>
@@ -197,7 +199,7 @@ export function Bookkeeping() {
       <AddForm meta={meta} onAdded={reload} />
 
       <section>
-        <h2 className="section-title">Boekingen {quarter}</h2>
+        <h2 className="section-title">Boekingen {quarterLabel(quarter)}</h2>
         {txs.data?.length ? (
           <table className="log-table">
             <thead>

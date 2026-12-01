@@ -167,7 +167,7 @@ export function Hours() {
         <div className="card">
           <div className="card-label">Deze week</div>
           <div className="kpi">{s ? formatMinutes(s.week_minutes) : "–"}</div>
-          <div className="card-note">{s ? `${formatMinutes(s.week_billable_minutes)} declarabel` : ""}</div>
+          <div className="card-note">{s ? `${formatMinutes(s.week_billable_minutes)} te factureren` : ""}</div>
         </div>
         <div className="card">
           <div className="card-label">Nog te factureren</div>
@@ -215,7 +215,7 @@ export function Hours() {
             <input value={project} onChange={(e) => setProject(e.target.value)} placeholder="bijv. Website" />
           </label>
           <label className="field">
-            <span>Uurtarief (€, leeg = niet declarabel)</span>
+            <span>Uurtarief (€, leeg = niet factureren)</span>
             <input value={rate} onChange={(e) => setRate(e.target.value)} placeholder="bijv. 85" />
           </label>
           <label className="field wide">
@@ -306,7 +306,7 @@ export function Hours() {
                       {e.description ? <div className="muted">{e.description}</div> : null}
                     </td>
                     <td className="nowrap">{formatMinutes(e.minutes)}</td>
-                    <td className="nowrap">{e.rate_cents ? formatCents(hoursAmount(e.minutes, e.rate_cents)) : <span className="muted">niet declarabel</span>}</td>
+                    <td className="nowrap">{e.rate_cents ? formatCents(hoursAmount(e.minutes, e.rate_cents)) : <span className="muted">niet factureren</span>}</td>
                     <td>
                       {e.invoice_id !== null ? (
                         <span className="badge ok">op factuur</span>

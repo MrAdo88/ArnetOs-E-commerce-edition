@@ -4,7 +4,7 @@ import { useApp } from "../App";
 import { errorText } from "../lib/api";
 import { formatCents, formatDateTime } from "../lib/format";
 import { usePolled } from "../lib/hooks";
-import type { Automation, AutomationRun, CatchUp, NewAutomation, RunState, ScheduleKind, WorkflowSuggestion } from "../lib/types";
+import type { Automation, AutomationRun, CatchUp, EventKind, EventMailConcept, EventMailStatus, EventMailWork, NewAutomation, RunState, ScheduleKind, WorkflowSuggestion } from "../lib/types";
 
 // Planner (B89): terugkerende en geplande taken. Elke uitvoering is een gewone werkstroom met
 // dezelfde rechten, goedkeuringen en budgetten; een planning geeft nooit extra rechten.
@@ -73,6 +73,217 @@ function Runs({ id }: { id: number }) {
         </li>
       ))}
     </ul>
+  );
+}
+
+/**
+ * B348: vanzelf na een gebeurtenis (factuur betaald, offerte geaccepteerd, nieuwe klant). Standaard uit; er wordt alleen een
+ * conceptopdracht voor één specialist klaargezet. Versturen gaat altijd via Goedkeuringen.
+ */
+const MAIL_APP: Record<string, string> = { google: "Gmail", microsoft: "Outlook" };
+
+// Zelfde standen als gebeurtenissen::kaart_stand; bij afgewezen en mislukt mag er een nieuwe kaart.
+const MAIL_STATUS: Record<EventMailStatus, { label: string; tone: string }> = {
+  wordt_klaargezet: { label: "wordt klaargezet", tone: "off" },
+  wacht_op_goedkeuring: { label: "wacht op goedkeuring (nog niet verstuurd)", tone: "off" },
+  goedgekeurd: { label: "goedgekeurd, wordt verstuurd", tone: "off" },
+  bezig: { label: "wordt verstuurd", tone: "off" },
+  gedaan: { label: "verstuurd", tone: "ok" },
+  onzeker: { label: "onzeker of hij verstuurd is: kijk in je verzonden mail", tone: "off" },
+  mislukt: { label: "mislukt, niet verstuurd", tone: "off" },
+  afgewezen: { label: "afgewezen, niet verstuurd", tone: "off" },
+  onbekend: { label: "stand onbekend", tone: "off" },
+};
+
+/** B355: de mailtekst van afgerond gebeurteniswerk als goedkeuringskaart klaarzetten. Er wordt niets verstuurd. */
+function EventMail() {
+  const { backend } = useApp();
+  const list = usePolled(useCallback(() => backend.eventMailWork(), [backend]), 10000);
+  const [form, setForm] = useState<(EventMailConcept & { app: string }) | null>(null);
+  const [note, setNote] = useState<{ ok: boolean; text: string } | null>(null);
+  const [busy, setBusy] = useState(false);
+  if (!list.data || list.data.length === 0) return null;
+  const open = async (w: EventMailWork) => {
+    setNote(null);
+    setForm(null);
+    try {
+      const c = await backend.eventMailConcept(w.work_id);
+      setForm({ ...c, app: c.apps[0] ?? "" });
+    } catch (e) {
+      setNote({ ok: false, text: errorText(e) });
+    }
+  };
+  const send = async () => {
+    if (!form) return;
+    setBusy(true);
+    setNote(null);
+    try {
+      await backend.eventMailPropose(form.work_id, form.app, form.to, form.subject, form.body);
+      setForm(null);
+      setNote({ ok: true, text: "Staat bij Goedkeuringen; er is nog niets verstuurd." });
+      list.reload();
+    } catch (e) {
+      setNote({ ok: false, text: errorText(e) });
+    } finally {
+      setBusy(false);
+    }
+  };
+  const stand = (w: EventMailWork) =>
+    w.state === "COMPLETED" ? "klaar" : w.state === "FAILED" ? "mislukt" : w.state === "CANCELLED" ? "geannuleerd" : "nog bezig";
+  return (
+    <div className="stack" role="group" aria-label="Werk uit een gebeurtenis">
+      <h3>Werk uit een gebeurtenis</h3>
+      <p className="muted small">
+        Klik op "Als mail klaarzetten" om de tekst te lezen en aan te passen. Daarna staat de mail bij Goedkeuringen en gaat hij pas weg als jij hem
+        goedkeurt. Per werk staat er hooguit één mail open; is die afgewezen of mislukt, dan kun je opnieuw een mail klaarzetten.
+      </p>
+      <ul className="cm-list">
+        {list.data.map((w) => (
+          <li key={w.run_id} className="row" aria-label={`Werk ${w.name}`}>
+            <strong>{w.name}</strong>
+            <span className="muted small">
+              werk #{w.work_id}: {stand(w)}
+            </span>
+            {w.mail_status && (
+              <span className={`sw-st ${MAIL_STATUS[w.mail_status].tone}`}>
+                mail{w.mail_action_id ? ` #${w.mail_action_id}` : ""}: {MAIL_STATUS[w.mail_status].label}
+              </span>
+            )}
+            {w.state === "COMPLETED" && (!w.mail_status || w.mail_status === "afgewezen" || w.mail_status === "mislukt") && (
+              <button className="btn" disabled={busy} onClick={() => void open(w)}>
+                {w.mail_status ? "Opnieuw als mail klaarzetten" : "Als mail klaarzetten"}
+              </button>
+            )}
+          </li>
+        ))}
+      </ul>
+      {form && (
+        <div className="card stack" role="form" aria-label="Mail klaarzetten">
+          {form.apps.length > 1 && (
+            <label className="field">
+              <span>Versturen met</span>
+              <select aria-label="Versturen met" value={form.app} onChange={(e) => setForm({ ...form, app: e.target.value })}>
+                {form.apps.map((a) => (
+                  <option key={a} value={a}>
+                    {MAIL_APP[a] ?? a}
+                  </option>
+                ))}
+              </select>
+            </label>
+          )}
+          <label className="field">
+            <span>Aan</span>
+            <input aria-label="Ontvanger" type="email" value={form.to} onChange={(e) => setForm({ ...form, to: e.target.value })} />
+          </label>
+          <label className="field">
+            <span>Onderwerp</span>
+            <input aria-label="Onderwerp" maxLength={200} value={form.subject} onChange={(e) => setForm({ ...form, subject: e.target.value })} />
+          </label>
+          <label className="field">
+            <span>Tekst</span>
+            <textarea aria-label="Tekst van de mail" rows={8} value={form.body} onChange={(e) => setForm({ ...form, body: e.target.value })} />
+          </label>
+          <p className="muted small">Lees de tekst na en pas hem aan waar nodig. Woorden tussen [haken] vul je eerst zelf in.</p>
+          <div className="row">
+            <button className="btn primary" disabled={busy || !form.to.trim() || !form.subject.trim() || !form.body.trim()} onClick={() => void send()}>
+              Klaarzetten voor goedkeuring
+            </button>
+            <button className="btn ghost" disabled={busy} onClick={() => setForm(null)}>
+              Annuleren
+            </button>
+          </div>
+        </div>
+      )}
+      {note && (
+        <p className={note.ok ? "ok-text" : "error-text"} role={note.ok ? "status" : "alert"}>
+          {note.text}
+        </p>
+      )}
+    </div>
+  );
+}
+
+export function BusinessEvents() {
+  const { backend } = useApp();
+  const agents = usePolled(useCallback(() => backend.listAgents(), [backend]));
+  const agentName = (id: string) => (agents.data ?? []).find((a) => a.id === id)?.name ?? id;
+  const [kinds, setKinds] = useState<EventKind[] | null>(null);
+  const [max, setMax] = useState<Record<string, string>>({});
+  const [note, setNote] = useState<{ ok: boolean; text: string } | null>(null);
+  useEffect(() => {
+    void backend
+      .eventKinds()
+      .then((k) => {
+        setKinds(k);
+        setMax(Object.fromEntries(k.map((x) => [x.kind, String(x.max_per_day)])));
+      })
+      .catch(() => setKinds(null));
+  }, [backend]);
+  if (!kinds) return null;
+  const save = async (k: EventKind, enabled: boolean, onlyLimit = false) => {
+    setNote(null);
+    try {
+      const c = await backend.eventKindSet(k.kind, enabled, Number(max[k.kind] ?? k.max_per_day));
+      setKinds((all) => (all ?? []).map((x) => (x.kind === c.kind ? c : x)));
+      setNote({
+        ok: true,
+        text: onlyLimit ? `${c.name}: daglimiet ${c.max_per_day} bewaard.` : enabled ? `${c.name}: aan. Vanaf nu zet ARNET daarbij een opdracht klaar.` : `${c.name}: uit.`,
+      });
+    } catch (e) {
+      setNote({ ok: false, text: errorText(e) });
+    }
+  };
+  return (
+    <section className="card stack" role="region" aria-label="Vanzelf na een gebeurtenis">
+      <h2 className="section-title">Vanzelf na een gebeurtenis</h2>
+      <p className="muted">
+        Kies waarbij ARNET zelf een specialist aan het werk zet. De specialist schrijft alleen een mailtekst (bijvoorbeeld een bedankmail). Is die
+        klaar, dan staat het werk hieronder; met "Als mail klaarzetten" lees en verbeter je de tekst en zet je hem bij Goedkeuringen. ARNET verstuurt niets zonder jouw goedkeuring. Alleen wat
+        gebeurt nadat je iets aanzet telt, per factuur, offerte of klant één keer. Werkt alleen zolang ARNET of de achtergronddienst draait; de
+        noodstop geldt altijd.
+      </p>
+      <ul className="cm-list">
+        {kinds.map((k) => (
+          <li key={k.kind} className="row" aria-label={`Gebeurtenis ${k.name}`}>
+            <strong>{k.name}</strong>
+            {k.agent ? (
+              <>
+                <span className="muted small">specialist: {agentName(k.agent)}</span>
+                <label className="row">
+                  Hooguit per dag
+                  <input
+                    aria-label={`Hooguit per dag: ${k.name}`}
+                    type="number"
+                    min={1}
+                    max={10}
+                    value={max[k.kind] ?? ""}
+                    onChange={(e) => setMax((m) => ({ ...m, [k.kind]: e.target.value }))}
+                    style={{ width: 64 }}
+                  />
+                </label>
+                {k.enabled && String(k.max_per_day) !== (max[k.kind] ?? "") && (
+                  <button className="btn" onClick={() => void save(k, true, true)}>
+                    Daglimiet opslaan
+                  </button>
+                )}
+                <button className="btn" onClick={() => void save(k, !k.enabled)}>
+                  {k.enabled ? `${k.name} uitzetten` : `${k.name} aanzetten`}
+                </button>
+                <span className={`sw-st ${k.enabled ? "ok" : "off"}`}>{k.enabled ? `aan (hooguit ${k.max_per_day} per dag)` : "uit"}</span>
+              </>
+            ) : (
+              <span className="muted small">niet in deze editie</span>
+            )}
+          </li>
+        ))}
+      </ul>
+      {note && (
+        <p className={note.ok ? "ok-text" : "error-text"} role="status">
+          {note.text}
+        </p>
+      )}
+      <EventMail />
+    </section>
   );
 }
 

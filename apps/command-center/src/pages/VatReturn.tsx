@@ -2,7 +2,7 @@ import { useCallback, useState } from "react";
 import { CheckCircle2, Download, RotateCcw } from "lucide-react";
 import { useApp } from "../App";
 import { errorText } from "../lib/api";
-import { formatCents } from "../lib/format";
+import { formatCents, quarterLabel } from "../lib/format";
 import { usePolled } from "../lib/hooks";
 
 const dateNl = (day: string) => new Date(`${day.slice(0, 10)}T12:00:00`).toLocaleDateString("nl-NL", { day: "numeric", month: "long", year: "numeric" });
@@ -42,7 +42,7 @@ export function VatReturnCard({ quarter, refresh, onChanged }: { quarter: string
   return (
     <div className="card">
       <div className="card-label">
-        Btw-aangifte {v.quarter} · uiterlijk {dateNl(v.deadline)}
+        Btw-aangifte {quarterLabel(v.quarter)} · uiterlijk {dateNl(v.deadline)}
       </div>
       <table className="log-table compact" aria-label={`Btw-aangifte ${v.quarter}`}>
         <thead>

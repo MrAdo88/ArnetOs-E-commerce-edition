@@ -16,6 +16,89 @@ pub async fn voice_status() -> Result<SpeechStatus, String> {
     blocking(move || Ok(spraak::status(&p))).await
 }
 
+/// Meeschrijven met Kroko NL (B375): nieuwe opname, stuk opname (WAV als base64) → tussentekst, einde.
+#[tauri::command]
+pub async fn voice_live_begin() -> Result<(), String> {
+    let p = paths()?;
+    blocking(move || arnet_core::spraak_kroko::begin(&p)).await
+}
+
+#[tauri::command]
+pub async fn voice_live_push(audio: String) -> Result<String, String> {
+    let wav = b64().decode(audio.as_bytes()).map_err(|_| "De opname is beschadigd".to_string())?;
+    let p = paths()?;
+    blocking(move || arnet_core::spraak_kroko::push(&p, &wav)).await
+}
+
+/// Opname klaar: de stream goedkoop vrijgeven (de eindtekst komt van Parakeet of Whisper).
+#[tauri::command]
+pub async fn voice_live_end() -> Result<String, String> {
+    let p = paths()?;
+    blocking(move || arnet_core::spraak_kroko::stop(&p).map(|_| String::new())).await
+}
+
+/// Onderbreken op spraakdetectie (B377): ARIA begint te praten, stuk microfoongeluid → praat er iemand, klaar.
+#[tauri::command]
+pub async fn voice_barge_begin() -> Result<(), String> {
+    let p = paths()?;
+    blocking(move || arnet_core::spraak_onderbreken::begin(&p)).await
+}
+
+#[tauri::command]
+pub async fn voice_barge_push(audio: String) -> Result<bool, String> {
+    let wav = b64().decode(audio.as_bytes()).map_err(|_| "Het geluid is beschadigd".to_string())?;
+    let p = paths()?;
+    blocking(move || arnet_core::spraak_onderbreken::push(&p, &wav)).await
+}
+
+#[tauri::command]
+pub async fn voice_barge_end() -> Result<(), String> {
+    let p = paths()?;
+    blocking(move || arnet_core::spraak_onderbreken::stop(&p)).await
+}
+
+/// Eigen woorden voor de spraakherkenning (B371): overzicht, toevoegen, verwijderen.
+#[tauri::command]
+pub async fn voice_words() -> Result<arnet_core::spraakwoorden::VoiceWords, String> {
+    let p = paths()?;
+    let settings = store::load_settings(&p)?;
+    blocking(move || arnet_core::spraakwoorden::overview(&p, &settings.company_name)).await
+}
+
+#[tauri::command]
+pub async fn voice_words_add(word: String) -> Result<arnet_core::spraakwoorden::VoiceWords, String> {
+    let p = paths()?;
+    let settings = store::load_settings(&p)?;
+    blocking(move || {
+        arnet_core::spraakwoorden::add(&p, &word)?;
+        arnet_core::spraakwoorden::overview(&p, &settings.company_name)
+    })
+    .await
+}
+
+/// Keuzes: hint voor Whisper, namen uit Relaties (B371).
+#[tauri::command]
+pub async fn voice_words_options(whisper_hint: bool, relaties: bool) -> Result<arnet_core::spraakwoorden::VoiceWords, String> {
+    let p = paths()?;
+    let settings = store::load_settings(&p)?;
+    blocking(move || {
+        arnet_core::spraakwoorden::set_options(&p, whisper_hint, relaties)?;
+        arnet_core::spraakwoorden::overview(&p, &settings.company_name)
+    })
+    .await
+}
+
+#[tauri::command]
+pub async fn voice_words_remove(word: String) -> Result<arnet_core::spraakwoorden::VoiceWords, String> {
+    let p = paths()?;
+    let settings = store::load_settings(&p)?;
+    blocking(move || {
+        arnet_core::spraakwoorden::remove(&p, &word)?;
+        arnet_core::spraakwoorden::overview(&p, &settings.company_name)
+    })
+    .await
+}
+
 /// Taalmodel voor spraakherkenning downloaden (na een klik: Whisper-modellen of Parakeet TDT v3).
 #[tauri::command]
 pub async fn voice_install_stt(model: String) -> Result<(), String> {
@@ -66,16 +149,17 @@ pub async fn voice_transcribe(audio: String, lang: String) -> Result<String, Str
     blocking(move || spraak::transcribe_auto(&p, &settings, &wav, &lang).map(|t| t.text)).await
 }
 
-/// Zoals `voice_transcribe`, met model, motor en rekentijd voor de stemdiagnose (B177).
+/// Zoals `voice_transcribe`, met model, motor en rekentijd voor de stemdiagnose (B177). `local_only` (B388):
+/// nooit online, ook als online herkenning aan staat ("Hey ARIA" en tussenstukken van het meeschrijven).
 #[tauri::command]
-pub async fn voice_transcribe_timed(audio: String, lang: String) -> Result<spraak::Transcript, String> {
+pub async fn voice_transcribe_timed(audio: String, lang: String, local_only: Option<bool>) -> Result<spraak::Transcript, String> {
     if audio.len() > spraak::MAX_RECORDING_BYTES * 4 / 3 + 8 {
         return Err("De opname is te lang (maximaal 2 minuten)".into());
     }
     let wav = b64().decode(audio.as_bytes()).map_err(|_| "De opname is beschadigd".to_string())?;
     let p = paths()?;
     let settings = store::load_settings(&p)?;
-    blocking(move || spraak::transcribe_auto(&p, &settings, &wav, &lang)).await
+    blocking(move || spraak::transcribe_auto_opts(&p, &settings, &wav, &lang, local_only.unwrap_or(false))).await
 }
 
 /// Tekst voorlezen; geeft WAV (base64) terug om in de app af te spelen.
@@ -122,6 +206,12 @@ pub fn voice_speak_cancel() {
 #[tauri::command]
 pub fn elevenlabs_usage() -> Result<arnet_core::elevenlabs::Usage, String> {
     Ok(arnet_core::elevenlabs::usage(&paths()?))
+}
+
+/// Verbruik van online spraakherkenning (OpenAI) deze maand (seconden opname, B388).
+#[tauri::command]
+pub fn voice_online_usage() -> Result<arnet_core::spraak_online::Usage, String> {
+    Ok(arnet_core::spraak_online::usage(&paths()?))
 }
 
 // --- Voice Library (B178) ---

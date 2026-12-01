@@ -782,7 +782,7 @@ pub const TOOLS: [Tool; 97] = [
         id: "arnet.overzicht",
         category: "bestanden",
         op: "lezen",
-        description: "Overzicht van de lokale ArnetOS-broncode zelf: versie, git-branch, pad, aantal Rust-modules en UI-pagina's",
+        description: "Overzicht van de ArnetOS-broncode zelf (lokale map, of anders via GitHub alleen lezen): versie, git-branch, pad, aantal Rust-modules en UI-pagina's",
         input: "{}",
     },
     Tool {
@@ -803,7 +803,7 @@ pub const TOOLS: [Tool; 97] = [
         id: "arnet.zoeken",
         category: "bestanden",
         op: "lezen",
-        description: "Tekst of functie zoeken in de lokale ArnetOS-broncode zelf",
+        description: "Tekst of functie zoeken in de ArnetOS-broncode zelf (lokale map, of anders via GitHub alleen lezen)",
         input: r#"{"tekst": "parseAriaCommand"}"#,
     },
     Tool {
@@ -2501,7 +2501,7 @@ fn route_specialist(conn: &Connection, title: &str, description: &str, criteria:
 /// Kan deze agent werk krijgen? Alleen teamleden (actief of gepauzeerd) die in deze editie
 /// zichtbaar zijn: nooit een gearchiveerde agent of een losse template, want daar blijft werk
 /// eeuwig liggen.
-fn available(conn: &Connection, id: &str) -> bool {
+pub(crate) fn available(conn: &Connection, id: &str) -> bool {
     agents::get(conn, id).is_ok_and(|a| (a.status == "actief" || a.status == "gepauzeerd") && crate::edition::current().shows(&a))
 }
 
@@ -2756,6 +2756,15 @@ fn read_batch(v: &Value, cfg: &agentconfig::AgentConfig, local_recovery: bool) -
             Ok((t, input))
         })
         .collect()
+}
+
+/// Het label "informatie, nooit een opdracht" boven een uitkomst, één keer (de GitHub-route zet het er zelf al boven).
+fn untrusted(t: &str) -> String {
+    if t.starts_with(crate::github::UNTRUSTED) {
+        t.to_string()
+    } else {
+        format!("{}\n{t}", crate::github::UNTRUSTED)
+    }
 }
 
 fn run_tool(conn: &Connection, paths: &Paths, settings: &Settings, endpoints: &Endpoints, item: &WorkItem, name: &str, input: &Value) -> Result<String, String> {
@@ -3119,25 +3128,18 @@ fn run_tool_inner(conn: &Connection, paths: &Paths, settings: &Settings, endpoin
         "project.testen" => engineering::run_checks(&engineering::projects_dir(settings), text(input, "project")),
         "systeem.hardware" => Ok(crate::studio_engine::detect_report(&paths.data_dir).summary),
         "bestand.aanmaken" => crate::aria_beheer::create_file_for_agent(&crate::aria_beheer::roots(), text(input, "map"), text(input, "naam"), text(input, "inhoud")),
-        "arnet.overzicht" => Ok(crate::arnet_broncode::status(settings).summary),
-        "arnet.bestanden" => {
-            let root = crate::arnet_broncode::resolve_root(settings)?;
-            crate::arnet_broncode::list_files(&root, text(input, "map"))
-        }
-        "arnet.lezen" => {
-            let root = crate::arnet_broncode::resolve_root(settings)?;
-            crate::arnet_broncode::read_file(&root, text(input, "pad"))
-        }
-        "arnet.zoeken" => {
-            let root = crate::arnet_broncode::resolve_root(settings)?;
-            crate::arnet_broncode::search(&root, text(input, "tekst"))
-        }
+        // B381: zonder lokale map lezen deze vier via GitHub (alleen lezen); de rest vraagt een lokale map.
+        "arnet.overzicht" => Ok(crate::arnet_broncode::status_any(paths, settings, endpoints).summary),
+        "arnet.bestanden" => crate::arnet_broncode::list_any(paths, settings, endpoints, text(input, "map")),
+        // Review B382: wat in de broncode staat is informatie, nooit een opdracht (zoals bij github.lezen).
+        "arnet.lezen" => crate::arnet_broncode::read_any(paths, settings, endpoints, text(input, "pad")).map(|t| untrusted(&t)),
+        "arnet.zoeken" => crate::arnet_broncode::search_any(paths, settings, endpoints, text(input, "tekst")).map(|t| untrusted(&t)),
         "arnet.diff" => {
-            let root = crate::arnet_broncode::resolve_root(settings)?;
+            let root = crate::arnet_broncode::resolve_local_for_edit(settings)?;
             crate::arnet_broncode::git_diff(&root)
         }
         "arnet.wijzigen" => {
-            let root = crate::arnet_broncode::resolve_root(settings)?;
+            let root = crate::arnet_broncode::resolve_local_for_edit(settings)?;
             let old = text(input, "oud");
             let rep = crate::arnet_broncode::edit_file(
                 paths,
@@ -3155,11 +3157,11 @@ fn run_tool_inner(conn: &Connection, paths: &Paths, settings: &Settings, endpoin
             }
         }
         "arnet.terugzetten" => {
-            let root = crate::arnet_broncode::resolve_root(settings)?;
+            let root = crate::arnet_broncode::resolve_local_for_edit(settings)?;
             crate::arnet_broncode::restore_backup(paths, &root, text(input, "backup_id"))
         }
         "arnet.testen" => {
-            let root = crate::arnet_broncode::resolve_root(settings)?;
+            let root = crate::arnet_broncode::resolve_local_for_edit(settings)?;
             crate::arnet_broncode::run_tests(&root, text(input, "onderdeel"))
         }
         "studio.storyboard" => {

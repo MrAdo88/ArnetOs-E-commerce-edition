@@ -585,7 +585,7 @@ function QuickSettings({ line, agent, globalLabel, onChanged, onClose }: { line:
                   const text = task.trim();
                   const w = await backend.workCreate({ agent_id: line.id, title: text.length > 80 ? `${text.slice(0, 77)}…` : text, description: text, required_outputs: "", acceptance_criteria: "", priority: 2 });
                   setTask("");
-                  return `Opdracht #${w.id} staat klaar bij ${w.agent_name}. Je ziet de voortgang bij Mijn Werk.`;
+                  return `Opdracht #${w.id} staat klaar bij ${w.agent_name}. Je ziet de voortgang bij ARIA → Taken.`;
                 })
               }
             >

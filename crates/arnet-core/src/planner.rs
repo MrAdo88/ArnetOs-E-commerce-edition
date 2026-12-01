@@ -270,7 +270,8 @@ fn parse_time(l: &str) -> Option<String> {
 pub fn parse_schedule(text: &str) -> Option<Schedule> {
     let l = format!(" {} ", text.to_lowercase().replace(['.', '!', '?'], " "));
     let time = parse_time(&l).unwrap_or_else(|| "09:00".into());
-    let every = ["iedere ", "elke ", "every ", "each "].iter().any(|k| l.contains(k));
+    // Hele woorden (B345): "welke" bevat "elke", maar is geen herhaling.
+    let every = l.split(|c: char| !c.is_alphanumeric()).any(|w| ["iedere", "elke", "every", "each"].contains(&w));
     let mut s = Schedule { time, ..Schedule::default() };
     let days: Vec<u8> = (0..7u8)
         .filter(|i| {
@@ -1036,6 +1037,14 @@ pub fn suggestions_summary(conn: &Connection, paths: &Paths, tz: &str, at: DateT
 mod tests {
     use super::*;
 
+    #[test]
+    fn b345_welke_is_geen_elke() {
+        // Uit het gesprek met ARIA: een gewone vraag kreeg de melding "nog geen automatisering gemaakt".
+        assert!(parse_schedule("Welke stappen zou je zetten voor de producten van vorige maand?").is_none());
+        assert_eq!(parse_schedule("Elke maand een rapport").map(|s| s.kind).as_deref(), Some("maandelijks"));
+        assert_eq!(parse_schedule("stuur elke week om 10:00 het overzicht").map(|s| s.kind).as_deref(), Some("wekelijks"));
+    }
+
     fn utc(s: &str) -> DateTime<Utc> {
         parse_ts(s).unwrap()
     }
@@ -1230,6 +1239,13 @@ mod tests {
         assert!(list(&conn).unwrap().is_empty());
         assert_eq!(werk::get(&conn, r.work_id.unwrap()).unwrap().state, werk::CANCELLED, "geen verweesde werkstroom");
         assert!(validate(&NewAutomation { timezone: "Mars/Olympus".into(), ..briefing("dagelijks", "08:00") }).is_err());
+        // B370: een overzicht over geld is gewoon werk; een geldopdracht in gebiedende wijs niet.
+        for ok in ["Maak een overzicht van alle terugbetalingen van deze week", "Welke klanten bestelden voor meer dan €100?", "Schrijf een post: alles 20% goedkoper deze week"] {
+            assert!(validate(&NewAutomation { instruction: ok.into(), ..briefing("dagelijks", "08:00") }).is_ok(), "{ok}");
+        }
+        for nee in ["Stort elke vrijdag €100 terug naar Jansen", "Bestel elke maandag 20 thermoskannen bij de leverancier", "Verdubbel elke week het advertentiebudget"] {
+            assert!(validate(&NewAutomation { instruction: nee.into(), ..briefing("dagelijks", "08:00") }).unwrap_err().contains("kan niet automatisch"), "{nee}");
+        }
         assert!(validate(&NewAutomation { schedule: Schedule { kind: "wekelijks".into(), time: "08:00".into(), ..Schedule::default() }, ..briefing("wekelijks", "08:00") }).is_err());
     }
 

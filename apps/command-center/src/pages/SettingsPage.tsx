@@ -765,10 +765,14 @@ function AriaActionsCard() {
   const { backend, settings, reloadSettings } = useApp();
   const [error, setError] = useState<string | null>(null);
   const [brave, setBrave] = useState<SecretStatus | null>(null);
+  const [ghRead, setGhRead] = useState<SecretStatus | null>(null);
   const loadBrave = useCallback(() => {
     backend
       .secretStatus()
-      .then((l) => setBrave(l.find((x) => x.name === "brave_search_api_key") ?? null))
+      .then((l) => {
+        setBrave(l.find((x) => x.name === "brave_search_api_key") ?? null);
+        setGhRead(l.find((x) => x.name === "arnet_broncode_github_token") ?? null);
+      })
       .catch(() => setBrave(null));
   }, [backend]);
   useEffect(loadBrave, [loadBrave]);
@@ -833,7 +837,65 @@ function AriaActionsCard() {
             }
           }}
         />
+        <span className="muted small">
+          Een map met de ARNET-broncode (een git-kopie of een uitgepakte zip). De geïnstalleerde app bevat de broncode niet. Alleen met zo'n map kan ARIA
+          (na jouw klik op Toepassen) iets aanpassen; de app zelf verandert pas na opnieuw bouwen.
+        </span>
       </label>
+      <label className="field">
+        <span>Zonder map: broncode lezen via GitHub (eigenaar/repository, leeg = uit)</span>
+        <input
+          aria-label="ArnetOS-broncode op GitHub"
+          defaultValue={settings.arnet_source_github ?? ""}
+          placeholder="MrAdo88/ArnetOs-E-commerce-edition"
+          maxLength={140}
+          onBlur={async (e) => {
+            const v = e.target.value.trim();
+            if (v === (settings.arnet_source_github ?? "")) return;
+            setError(null);
+            try {
+              await backend.patchSettings({ arnet_source_github: v, revision: settings.revision ?? "" });
+              await reloadSettings();
+            } catch (err) {
+              setError(errorText(err));
+            }
+          }}
+        />
+      </label>
+      <label className="field">
+        <span>Tak op GitHub</span>
+        <input
+          aria-label="Tak voor de ArnetOS-broncode"
+          defaultValue={settings.arnet_source_github_branch ?? "main"}
+          placeholder="main"
+          maxLength={100}
+          onBlur={async (e) => {
+            const v = e.target.value.trim() || "main";
+            if (v === (settings.arnet_source_github_branch ?? "main")) return;
+            setError(null);
+            try {
+              await backend.patchSettings({ arnet_source_github_branch: v, revision: settings.revision ?? "" });
+              await reloadSettings();
+            } catch (err) {
+              setError(errorText(err));
+            }
+          }}
+        />
+        <span className="muted small">
+          Via GitHub kan ARIA de broncode alleen lezen en doorzoeken, nooit aanpassen. Een openbare repository werkt zonder sleutel (GitHub staat dan 60
+          verzoeken per uur toe; ARNET bewaart wat al gelezen is). Wil je een hogere limiet, maak dan een eigen leessleutel hieronder.
+        </span>
+      </label>
+      {ghRead && (
+        <div className="stack">
+          <span>
+            <b>GitHub-leessleutel (optioneel)</b>: maak hem op github.com/settings/personal-access-tokens/new, kies "Only select repositories" met
+            alleen deze repository, en bij Repository permissions alleen Contents: Read-only (Metadata: Read-only komt vanzelf). Plak hem alleen hier,
+            nooit in de chat. De sleutel staat in de beveiligde sleutelopslag van je computer.
+          </span>
+          <SecretField status={ghRead} onChanged={loadBrave} />
+        </div>
+      )}
       <label className="field">
         <span>Plaats voor het weer</span>
         <input
@@ -2225,8 +2287,8 @@ export function SettingsPage() {
           <summary>Meer opties</summary>
         <fieldset className="mk-rollen" aria-label="Lokaal model per rol">
           <legend><strong>Lokaal model per rol</strong></legend>
-          <p className="muted">Alleen voor agents met Ollama-model "auto". Vul per rol de naam in van een model dat al op deze computer staat (bijv. qwen2.5:7b). Leeg = ARNET kiest zelf. Staat het model er niet, dan kiest ARNET uit wat er wel staat; nooit een betaalde AI. Dit zijn bestaande open modellen: eigen getrainde ARNET-modellen zijn er nog niet.</p>
-          {([["ai_rol_klein", "Klein (Dunky): herkennen en eenvoudige taken"], ["ai_rol_midden", "Midden (The Mule): gereedschap en werk in stappen"], ["ai_rol_groot", "Groot (Dark Horse): plannen, rekenen, redeneren"]] as const).map(([key, label]) => (
+          <p className="muted">Alleen voor agents met Ollama-model "auto". Vul per rol de naam in van een model dat al op deze computer staat (bijv. qwen2.5:7b). Leeg = ARNET kiest zelf. Staat het model er niet, dan kiest ARNET uit wat er wel staat; nooit een betaalde AI. Dit zijn bestaande open modellen. ARNET's eigen proefmodel Dunky kan hier (nog) niet: het verzon in een proef met ARIA acties.</p>
+          {([["ai_rol_klein", "Klein: herkennen en eenvoudige taken"], ["ai_rol_midden", "Midden (The Mule): gereedschap en werk in stappen"], ["ai_rol_groot", "Groot (Dark Horse): plannen, rekenen, redeneren"]] as const).map(([key, label]) => (
             <label key={key}>
               {label}
               <input value={form[key] ?? ""} onChange={(e) => update(key, e.target.value.trim())} />
@@ -2894,7 +2956,7 @@ export function SettingsPage() {
           <p className="muted">Modellen en onderdelen download je alleen na een klik; ze staan op deze computer. Beheer ze per onderdeel:</p>
           <div className="row">
             <button className="btn primary" onClick={() => navigate("downloads")}>Downloads en installaties bekijken</button>
-            <button className="btn ghost" onClick={() => navigate("aiconnect")}>AI-modellen (AI Connect)</button>
+            <button className="btn ghost" onClick={() => navigate("aiconnect")}>AI-modellen (AI kiezen)</button>
             <button className="btn ghost" onClick={() => navigate("voice")}>Spraak (Voice Studio)</button>
             <button className="btn ghost" onClick={() => navigate("creative")}>Beeld en video (Creative Studio)</button>
             <button className="btn ghost" onClick={() => navigate("files")}>Bestanden (Documenten/ARNET)</button>

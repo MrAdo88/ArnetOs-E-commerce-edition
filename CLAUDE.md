@@ -104,8 +104,11 @@ Ervaring uit eerdere sessies:
   de lokale controle groen was.
 - Meerdere sessies werken tegelijk: kijk vlak voor je een beslissingsnummer (B…) of versienummer gebruikt op
   `origin/main` welk nummer vrij is.
-- GitHub Actions kost geld: na samenvoegen de dubbele controle van de PR stoppen (de controle op `main` is
-  genoeg); Windows- en macOS-builds (±2× en ±10× zo duur) alleen voor een release of iets nieuws om te testen.
+- GitHub Actions kost geld (founder 27-11: ±$30 per dag was te veel, B367): de controle draait alleen nog op
+  `main` na het samenvoegen, niet bij elke PR. **Hooguit één Desktop-release per dag**, verzameld, en alleen
+  op uitdrukkelijk verzoek van de founder; kijk eerst of een andere sessie vandaag al een release maakte en voeg
+  je werk daaraan toe. Windows- en macOS-builds (±2× en ±10× zo duur) alleen voor zo'n release. Een mislukte
+  release niet blind herhalen: eerst de oorzaak.
   Een release start je met `desktop.yml` (workflow_dispatch op `main`, `release: desktop-vX.Y.Z`). Krijgt de
   Mac-build geen machine (afgebroken zonder stappen), dan één keer de mislukte jobs opnieuw starten.
 - Commitberichten in het Nederlands, met een korte uitleg van het waarom. Installers zijn (nog) niet

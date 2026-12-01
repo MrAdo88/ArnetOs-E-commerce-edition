@@ -311,6 +311,33 @@ pub async fn woo_change(kind: String, item: String, value: String) -> Result<Pro
     .await
 }
 
+// --- Proefwijziging met de echte winkel (B351): +1, controleren, terugzetten ---
+
+#[tauri::command]
+pub async fn proof_status() -> Result<arnet_core::proef::Proof, String> {
+    let p = paths()?;
+    blocking(move || arnet_core::proef::status(&db::open(&p)?)).await
+}
+
+#[tauri::command]
+pub async fn proof_start(variant: String) -> Result<Proposed, String> {
+    let p = paths()?;
+    blocking(move || arnet_core::proef::start(&db::open(&p)?, &p, &arnet_core::store::load_settings(&p)?, &variant)).await
+}
+
+/// Eindtest D: testproduct als concept (wacht altijd op goedkeuring).
+#[tauri::command]
+pub async fn proof_product() -> Result<arnet_core::apps::Action, String> {
+    let p = paths()?;
+    blocking(move || arnet_core::proef::start_product(&db::open(&p)?, &p, &arnet_core::store::load_settings(&p)?)).await
+}
+
+#[tauri::command]
+pub async fn proof_revert() -> Result<Proposed, String> {
+    let p = paths()?;
+    blocking(move || arnet_core::proef::revert(&db::open(&p)?, &p, &arnet_core::store::load_settings(&p)?)).await
+}
+
 // --- Gebeurtenis: lage voorraad zet het team in (B331) ---
 
 #[tauri::command]
@@ -325,10 +352,44 @@ pub async fn event_config_set(enabled: bool, max_per_day: i64) -> Result<arnet_c
     blocking(move || arnet_core::gebeurtenissen::set_config(&db::open(&p)?, &p, enabled, max_per_day)).await
 }
 
+/// B348: factuur betaald, offerte geaccepteerd, nieuwe klant.
+#[tauri::command]
+pub async fn event_kinds() -> Result<Vec<arnet_core::gebeurtenissen::KindConfig>, String> {
+    let p = paths()?;
+    blocking(move || arnet_core::gebeurtenissen::kind_configs(&db::open(&p)?)).await
+}
+
+#[tauri::command]
+pub async fn event_kind_set(kind: String, enabled: bool, max_per_day: i64) -> Result<arnet_core::gebeurtenissen::KindConfig, String> {
+    let p = paths()?;
+    blocking(move || arnet_core::gebeurtenissen::set_kind_config(&db::open(&p)?, &p, &kind, enabled, max_per_day)).await
+}
+
 #[tauri::command]
 pub async fn event_runs() -> Result<Vec<arnet_core::gebeurtenissen::EventRun>, String> {
     let p = paths()?;
     blocking(move || arnet_core::gebeurtenissen::recent(&db::open(&p)?, 10)).await
+}
+
+/// B355: werk uit een zakelijke gebeurtenis, met of er al een mailkaart klaarstaat.
+#[tauri::command]
+pub async fn event_mail_work() -> Result<Vec<arnet_core::gebeurtenissen::MailWerk>, String> {
+    let p = paths()?;
+    blocking(move || arnet_core::gebeurtenissen::mail_werk(&db::open(&p)?, 50)).await
+}
+
+/// B355: het voorstel voor het formulier (ontvanger, onderwerp, tekst). Schrijft niets.
+#[tauri::command]
+pub async fn event_mail_concept(work_id: i64) -> Result<arnet_core::gebeurtenissen::MailConcept, String> {
+    let p = paths()?;
+    blocking(move || arnet_core::gebeurtenissen::mail_concept(&db::open(&p)?, &store::load_settings(&p)?, work_id)).await
+}
+
+/// B355: de bevestigde mail als goedkeuringskaart klaarzetten (via `propose_mail`); er wordt niets verstuurd.
+#[tauri::command]
+pub async fn event_mail_propose(work_id: i64, app: String, to: String, subject: String, body: String) -> Result<Action, String> {
+    let p = paths()?;
+    blocking(move || arnet_core::gebeurtenissen::mail_klaarzetten(&db::open(&p)?, &p, &store::load_settings(&p)?, work_id, &app, &to, &subject, &body)).await
 }
 
 // --- Bedrijfscontext per winkel (B322): vers uitgerekend, schrijft niets ---
@@ -426,6 +487,19 @@ pub async fn stock_sync_get() -> Result<arnet_core::voorraadsync::Config, String
 pub async fn stock_sync_set(enabled: bool, master: String) -> Result<arnet_core::voorraadsync::Config, String> {
     let p = paths()?;
     blocking(move || arnet_core::voorraadsync::set_config(&db::open(&p)?, &p, enabled, &master)).await
+}
+
+/// B349: verkopen in andere winkels ook van de leidende voorraad afhalen (optie, standaard uit).
+#[tauri::command]
+pub async fn stock_deduct_get() -> Result<arnet_core::voorraadsync::Aftrek, String> {
+    let p = paths()?;
+    blocking(move || arnet_core::voorraadsync::aftrek_config(&db::open(&p)?)).await
+}
+
+#[tauri::command]
+pub async fn stock_deduct_set(enabled: bool) -> Result<arnet_core::voorraadsync::Aftrek, String> {
+    let p = paths()?;
+    blocking(move || arnet_core::voorraadsync::set_aftrek(&db::open(&p)?, &p, enabled)).await
 }
 
 #[tauri::command]

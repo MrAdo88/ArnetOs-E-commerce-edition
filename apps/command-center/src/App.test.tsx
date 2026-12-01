@@ -4,16 +4,19 @@ import { App } from "./App";
 import { BotText, RichText } from "./components/Chat";
 import { isComputerRequest, unreadFor } from "./components/RightRail";
 import { litSegments } from "./components/KittMeter";
-import { bandLevels, closeAudio, encodeWav16k, smooth, fromBase64, toBase64 } from "./lib/voice";
+import { bandLevels, closeAudio, encodeWav16k, resampleTo16k, smooth, fromBase64, toBase64 } from "./lib/voice";
+import { expectedStt, liveSttPieces, sttLang, sttMotorName, sttStatusText } from "./lib/sttMotor";
 import { resetTracked, trackDownload } from "./lib/downloads";
 import { INTEGRATIONS } from "./lib/integraties";
-import { GROUPS, groupOf, PAGES, type Page } from "./lib/navigatie";
+import { GROUPS, groupOf, MERGED, mergedOf, PAGES, type Page } from "./lib/navigatie";
+// Pagina's die een tabblad zijn van een samengevoegd scherm (B352): bereikbaar via dat scherm, niet als eigen menuregel.
+const TAB_PAGES = new Set(MERGED.flatMap((m) => m.tabs.slice(1).map((x) => PAGES[x.page].label)));
 import { AGENT_AVATARS, avatarMotion } from "./lib/avatars";
 import { agentState, DONE_WINDOW_MS } from "./components/AgentAvatar";
-import type { Approval, WorkItem } from "./lib/types";
+import type { AppAction, Approval, EventMailStatus, WorkItem } from "./lib/types";
 import { ffmpegHint } from "./pages/Video";
 import { createMockBackend, EMPTY_GROWTH_INPUT } from "./lib/api";
-import { budgetPercent, centsToInput, formatEuro, formatMoney, parseEuroInput } from "./lib/format";
+import { budgetPercent, centsToInput, formatEuro, formatMoney, parseEuroInput, plainMissing, quarterLabel } from "./lib/format";
 
 afterEach(() => {
   cleanup();
@@ -28,10 +31,10 @@ const RENAMED: Record<string, string> = {
   Home: "Overzicht",
   Dashboard: "Overzicht",
   Apps: "Koppelingen",
-  "AI Workspace": "Mijn hulpjes",
+  "AI Workspace": "Alle hulpjes",
   Applicaties: "Alle onderdelen",
   "Alle applicaties": "Alle onderdelen",
-  Agents: "Hulpjes instellen",
+  Agents: "Opdrachten en instellingen",
   "AI Connect": "AI kiezen",
   "Task Commander": "Plannen",
   "Learning Studio": "Kennis en leren",
@@ -45,11 +48,22 @@ const nav = (name: string) => {
   const menu = mainMenu();
   const page = (Object.keys(PAGES) as Page[]).find((p) => PAGES[p].label === label);
   if (page === "settings") return fireEvent.click(within(document.querySelector(".topbar") as HTMLElement).getByRole("button", { name: "Instellingen" }));
+  // Samengevoegd scherm (B352): eerst naar de menuregel, dan het tabblad kiezen.
+  const set = page ? mergedOf(page) : undefined;
+  if (page && set && set.tabs[0].page !== page) {
+    nav(PAGES[set.tabs[0].page].label);
+    const tab = set.tabs.find((x) => x.page === page)!;
+    const tabBtn = screen.queryAllByRole("tab", { name: tab.label })[0];
+    if (tabBtn) return fireEvent.click(tabBtn);
+  }
   if (page) {
     const g = groupOf(page);
     const groupBtn = within(menu).queryAllByRole("button", { name: exact(g.label) })[0];
     if (groupBtn) {
       fireEvent.click(groupBtn);
+      // Alleen pictogrammen (ingeklapt of smal venster, B341): de klik opent "Alles onder …"; kies daar de pagina.
+      const menuDialog = screen.queryByRole("dialog", { name: `Alles onder ${g.label}` });
+      if (menuDialog) return fireEvent.click(within(menuDialog).getAllByRole("button", { name: new RegExp(`^${label.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")}`) })[0]);
       const subs = within(menu).queryAllByRole("button", { name: exact(label) });
       if (subs.length && (g.label !== label || subs.length > 1)) fireEvent.click(subs[subs.length - 1]);
       return;
@@ -540,6 +554,20 @@ describe("Command Center", () => {
     expect(buttons.map((b) => b.disabled)).toEqual([false, true]);
     fireEvent.click(buttons[0]);
     await waitFor(async () => expect((await backend.getSettings()).meta_ad_account_id).toBe("act_1234567"));
+  });
+
+  it("B386: de spraakknoppen onder de avatar zitten onder één knop Spraak, standaard dicht, en klappen uit na een klik", async () => {
+    render(<App backend={createMockBackend()} />);
+    await screen.findByText("Systeemstatus");
+    const rail = within(screen.getByRole("complementary", { name: "Agents, stem en gesprek" }));
+    const fold = (await rail.findByText("Spraak", { selector: "summary span" })).closest("details")!;
+    expect(fold.open).toBe(false);
+    expect(fold.querySelector(".quick-actions")).toBeTruthy();
+    expect(fold.querySelector("summary")!.getAttribute("title")).toBe("Spraakknoppen tonen of verbergen");
+    fireEvent.click(fold.querySelector("summary")!);
+    expect(fold.open).toBe(true);
+    fireEvent.click(fold.querySelector("summary")!);
+    expect(fold.open).toBe(false);
   });
 
   it("Hey ARIA (B127): alleen na een klik; zonder microfoon gaat het netjes weer uit met uitleg", async () => {
@@ -1321,10 +1349,10 @@ describe("Command Center", () => {
     settingsTile("AI & Agents");
     const group = await screen.findByRole("group", { name: "Lokaal model per rol" });
     expect(group.textContent).toContain("nooit een betaalde AI");
-    expect(group.textContent).toContain("eigen getrainde ARNET-modellen zijn er nog niet");
+    expect(group.textContent).toContain("eigen proefmodel Dunky kan hier (nog) niet");
     const inputs = within(group).getAllByRole("textbox") as HTMLInputElement[];
     expect(inputs.length).toBe(3);
-    fireEvent.change(within(group).getByLabelText(/Klein \(Dunky\)/), { target: { value: "qwen2.5:1.5b" } });
+    fireEvent.change(within(group).getByLabelText(/^Klein:/), { target: { value: "qwen2.5:1.5b" } });
     fireEvent.change(within(group).getByLabelText(/Groot \(Dark Horse\)/), { target: { value: "qwen2.5:7b" } });
     fireEvent.click(within(group).getByRole("button", { name: /Rollen opslaan/ }));
     await waitFor(async () => {
@@ -1617,6 +1645,68 @@ describe("Command Center", () => {
     expect(await screen.findByText("Leverancier zoeken")).toBeTruthy();
     expect(screen.getByText("Mislukt")).toBeTruthy();
     expect(screen.getAllByText("Demo").length).toBe(2);
+  });
+
+  it("B355: afgerond gebeurteniswerk als mail klaarzetten via Goedkeuringen, aanpasbaar, niets verstuurd", async () => {
+    const base = createMockBackend();
+    // De demo heeft geen gebeurteniswerk en zegt dat eerlijk.
+    expect(await base.eventMailWork()).toEqual([]);
+    await expect(base.eventMailConcept(1)).rejects.toMatch(/niet uit een gebeurtenis/);
+    await expect(base.eventMailPropose(1, "google", "a@b.nl", "x", "y")).rejects.toMatch(/niet uit een gebeurtenis/);
+    let card: number | null = null;
+    let status: EventMailStatus | null = null;
+    const proposed: unknown[][] = [];
+    const backend = {
+      ...base,
+      // Nagebootst: een betaalde factuur (werk klaar), een nieuwe klant (werk nog bezig) en een offerte waarvan de
+      // mail werd afgewezen (er mag een nieuwe).
+      eventMailWork: async () => [
+        { run_id: 2, kind: "factuur_betaald", name: "Factuur 2026-0001 van Bakkerij De Vries betaald", work_id: 7, state: "COMPLETED" as const, mail_action_id: card, mail_status: status },
+        { run_id: 1, kind: "nieuwe_klant", name: "Nieuwe klant Jansen", work_id: 6, state: "RUNNING" as const, mail_action_id: null, mail_status: null },
+        { run_id: 0, kind: "offerte_geaccepteerd", name: "Offerte 2026-003 van Jansen geaccepteerd", work_id: 5, state: "COMPLETED" as const, mail_action_id: 12, mail_status: "afgewezen" as const },
+      ],
+      eventMailConcept: async (workId: number) => ({
+        work_id: workId, kind: "factuur_betaald", to: "info@devries.nl", subject: "Bedankt voor je betaling – factuur 2026-0001",
+        body: "Beste klant,\n\nDank voor je betaling.\n\nGroet", apps: ["google", "microsoft"],
+      }),
+      eventMailPropose: async (...args: [number, string, string, string, string]) => {
+        proposed.push(args);
+        if (args[4].includes("[")) throw "Vul eerst de woorden tussen [haken] in";
+        card = 31;
+        status = "wacht_op_goedkeuring";
+        const action: AppAction = { id: 31, app: "microsoft", kind: "mail_versturen", title: `Mail versturen aan ${args[2]}`, payload: {}, status: "wacht_op_goedkeuring", due_at: null, result: null, error: null, approval_id: 900, task_id: 0, created_at: "", updated_at: "" };
+        return action;
+      },
+    };
+    render(<App backend={backend} />);
+    await screen.findByText("Systeemstatus");
+    nav("Taken");
+    const group = within(await screen.findByRole("group", { name: "Werk uit een gebeurtenis" }));
+    // Alleen afgerond werk krijgt de knop.
+    expect(within(group.getByRole("listitem", { name: "Werk Nieuwe klant Jansen" })).queryByRole("button")).toBeNull();
+    // Afgewezen: de echte stand, en opnieuw klaarzetten mag.
+    const afgewezen = within(group.getByRole("listitem", { name: "Werk Offerte 2026-003 van Jansen geaccepteerd" }));
+    expect(afgewezen.getByText("mail #12: afgewezen, niet verstuurd")).toBeTruthy();
+    expect(afgewezen.getByRole("button", { name: "Opnieuw als mail klaarzetten" })).toBeTruthy();
+    fireEvent.click(group.getByRole("button", { name: "Als mail klaarzetten" }));
+    const form = within(await group.findByRole("form", { name: "Mail klaarzetten" }));
+    expect((form.getByLabelText("Ontvanger") as HTMLInputElement).value).toBe("info@devries.nl");
+    expect((form.getByLabelText("Onderwerp") as HTMLInputElement).value).toBe("Bedankt voor je betaling – factuur 2026-0001");
+    expect((form.getByLabelText("Tekst van de mail") as HTMLTextAreaElement).value).toContain("Dank voor je betaling.");
+    // [haken]: geweigerd, met een eerlijke fout; het formulier blijft staan.
+    fireEvent.change(form.getByLabelText("Tekst van de mail"), { target: { value: "Beste [naam]," } });
+    fireEvent.click(form.getByRole("button", { name: "Klaarzetten voor goedkeuring" }));
+    expect(await group.findByText("Vul eerst de woorden tussen [haken] in")).toBeTruthy();
+    // Aangepast en bevestigd: precies dat gaat naar de goedkeuringskaart.
+    fireEvent.change(form.getByLabelText("Versturen met"), { target: { value: "microsoft" } });
+    fireEvent.change(form.getByLabelText("Ontvanger"), { target: { value: "jan@devries.nl" } });
+    fireEvent.change(form.getByLabelText("Tekst van de mail"), { target: { value: "Beste Jan,\n\nDank!" } });
+    fireEvent.click(form.getByRole("button", { name: "Klaarzetten voor goedkeuring" }));
+    expect(await group.findByText("Staat bij Goedkeuringen; er is nog niets verstuurd.")).toBeTruthy();
+    expect(proposed[1]).toEqual([7, "microsoft", "jan@devries.nl", "Bedankt voor je betaling – factuur 2026-0001", "Beste Jan,\n\nDank!"]);
+    expect(group.queryByRole("form", { name: "Mail klaarzetten" })).toBeNull();
+    expect(await group.findByText("mail #31: wacht op goedkeuring (nog niet verstuurd)")).toBeTruthy();
+    expect(group.queryByRole("button", { name: "Als mail klaarzetten" })).toBeNull();
   });
 
   it("Automatiseringen: maken, nu uitvoeren, pauzeren en verwijderen; geld nooit automatisch", async () => {
@@ -2240,6 +2330,88 @@ describe("Command Center", () => {
     expect(Array.from(fromBase64(toBase64(wav.slice(0, 50))))).toEqual(Array.from(wav.slice(0, 50)));
   });
 
+  it("Spraak: omzetten naar 16 kHz zonder vervorming boven 8 kHz (B362)", () => {
+    const tone = (hz: number, rate: number, secs = 1) => Float32Array.from({ length: rate * secs }, (_, i) => 0.5 * Math.sin((2 * Math.PI * hz * i) / rate));
+    // Sterkte in het midden (de randen buiten beschouwing): RMS van de uitvoer.
+    const rms = (x: Float32Array) => {
+      const mid = x.subarray(800, x.length - 800);
+      return Math.sqrt(mid.reduce((s, v) => s + v * v, 0) / mid.length);
+    };
+    const clean = 0.5 / Math.SQRT2;
+    for (const rate of [48000, 44100, 32000]) {
+      // Spraak (1 en 5 kHz) blijft even sterk.
+      for (const hz of [1000, 5000]) expect(Math.abs(rms(resampleTo16k(tone(hz, rate), rate)) / clean - 1), `${hz} Hz bij ${rate}`).toBeLessThan(0.03);
+      // Boven 8 kHz: weg (minstens 40 dB zachter), en dus niet als vervormde lage toon terug.
+      for (const hz of [9000, 12000, 15000]) expect(rms(resampleTo16k(tone(hz, rate), rate)) / clean, `${hz} Hz bij ${rate}`).toBeLessThan(0.01);
+    }
+    // Ook in het WAV-bestand: 12 kHz bij 48 kHz levert (bijna) stilte op.
+    const wav = encodeWav16k([tone(12000, 48000)], 48000);
+    const dv = new DataView(wav.buffer);
+    let peak = 0;
+    for (let i = 200; i < 15800; i++) peak = Math.max(peak, Math.abs(dv.getInt16(44 + i * 2, true)));
+    expect(peak).toBeLessThan(300);
+    // Een opname van 115 s (de langste) bij 48 kHz blijft snel genoeg om niet te merken.
+    // Beste van twee keer: de eerste keer telt het opwarmen van JavaScript mee.
+    const long = tone(1000, 48000, 115);
+    let ms = Infinity;
+    let res: Float32Array = new Float32Array();
+    for (let k = 0; k < 2; k++) {
+      const t0 = performance.now();
+      res = resampleTo16k(long, 48000);
+      ms = Math.min(ms, performance.now() - t0);
+    }
+    console.info(`resampleTo16k: 115 s bij 48 kHz in ${Math.round(ms)} ms`);
+    expect(res.length).toBe(16000 * 115);
+    // Lokaal gemeten: ±222 ms (B362, docs/SPRAAK-METING.md). Ruime grens, zodat een drukke CI-machine of
+    // parallel draaiende tests geen valse fout geven; de test vangt alleen een echte vertraging (bijv. 10×).
+    expect(ms).toBeLessThan(2000);
+    // Al 16 kHz: ongewijzigd.
+    expect(Array.from(resampleTo16k(Float32Array.from([0.1, 0.2, 0.3]), 16000)).length).toBe(3);
+  });
+
+  it("Spraak: de statusregel noemt de motor die echt gebruikt werd, en een terugval (B362)", () => {
+    const status = (ids: string[]) => ({
+      stt_program: true,
+      stt_ready: true,
+      stt_models: ["base", "small", "turbo", "parakeet"].map((id) => ({ id, label: id, size: 1, installed: ids.includes(id), downloading: null })),
+      tts_engine: "piper",
+      tts_engine_installed: true,
+      tts_engine_size: 1,
+      voices: [],
+      tts_ready: true,
+    }) as unknown as Parameters<typeof sttStatusText>[0] & object;
+    const snel = { voice_stt_model: "", voice_stt_mode: "snel" as const };
+    expect(sttStatusText(null, snel, "nl", null)).toBe("controleren…");
+    // Vóór de eerste vraag: wat de kern zal kiezen (Parakeet als die er is, behalve bij Arabisch).
+    expect(sttStatusText(status(["base", "parakeet"]), snel, "nl", null)).toBe("Parakeet TDT v3 (lokaal)");
+    expect(expectedStt(status(["base", "parakeet"]), snel, "ar")).toBe("Whisper base");
+    expect(expectedStt(status(["base", "small", "turbo"]), { ...snel, voice_stt_mode: "nauwkeurig" }, "nl")).toBe("Whisper turbo");
+    expect(expectedStt(status(["base", "parakeet"]), { ...snel, voice_stt_model: "base" }, "nl")).toBe("Whisper base");
+    // Na een vraag: wat de kern meldde, met een eerlijke terugval.
+    expect(sttStatusText(status(["parakeet"]), snel, "nl", { model: "parakeet", engine: "sherpa-parakeet", fallback: "" })).toBe("Parakeet TDT v3 (lokaal, laatst gebruikt)");
+    expect(sttStatusText(status(["small", "parakeet"]), snel, "nl", { model: "small", engine: "whisper-server", fallback: "Parakeet TDT v3 mislukte (kapot); Whisper gebruikt" })).toBe(
+      "Whisper small (lokaal, laatst gebruikt) · Parakeet TDT v3 mislukte (kapot); Whisper gebruikt",
+    );
+    expect(sttMotorName({ model: "turbo", engine: "whisper-cli" })).toBe("Whisper turbo");
+    // B388: met online aan geen meeschrijfstukken (één keer de hele opname), net als bij "nauwkeurig".
+    expect(liveSttPieces(snel)).toBe(true);
+    expect(liveSttPieces({ ...snel, voice_stt_online: true })).toBe(false);
+    expect(liveSttPieces({ ...snel, voice_stt_mode: "nauwkeurig" })).toBe(false);
+    // B388: online aan = eerst OpenAI, anders lokaal; na een vraag eerlijk online of lokaal (met de reden).
+    expect(expectedStt(status(["parakeet"]), { ...snel, voice_stt_online: true }, "nl")).toBe("OpenAI (online), anders Parakeet TDT v3 (lokaal)");
+    expect(sttStatusText(status(["parakeet"]), { ...snel, voice_stt_online: true }, "nl", { model: "gpt-4o-mini-transcribe", engine: "openai", fallback: "" })).toBe(
+      "OpenAI gpt-4o-mini-transcribe (online, laatst gebruikt)",
+    );
+    expect(
+      sttStatusText(status(["parakeet"]), { ...snel, voice_stt_online: true }, "nl", { model: "parakeet", engine: "sherpa-parakeet", fallback: "online herkenning (OpenAI) mislukte (geen tegoed); Parakeet TDT v3 gebruikt" }),
+    ).toBe("Parakeet TDT v3 (lokaal, laatst gebruikt) · online herkenning (OpenAI) mislukte (geen tegoed); Parakeet TDT v3 gebruikt");
+    // "auto" volgt de kern (B239): eigen keuze, anders de gesprekstaal; Arabisch → Whisper.
+    expect(sttLang({ voice_lang: "auto", chat_language: "ar", ui_language: "nl" })).toBe("ar");
+    expect(sttLang({ voice_lang: "auto", chat_language: "", ui_language: "en" })).toBe("en");
+    expect(sttLang({ voice_lang: "nl", chat_language: "ar", ui_language: "ar" })).toBe("nl");
+    expect(expectedStt(status(["base", "parakeet"]), snel, sttLang({ voice_lang: "auto", chat_language: "ar", ui_language: "nl" }))).toBe("Whisper base");
+  });
+
   it("Spraak: instellen na klik, toestemming, indrukken om te praten, antwoord voorlezen; meter alleen op echt geluid (B83)", async () => {
     // Nagebootste geluidskaart: de analyser geeft 'geluid' zolang er een opname of afspelen loopt.
     const procs: { onaudioprocess: ((e: unknown) => void) | null }[] = [];
@@ -2505,6 +2677,64 @@ describe("Command Center", () => {
     await waitFor(async () => expect((await backend.weergaveGet()).voice_barge_in).toBe(true));
   });
 
+  it("Voice Studio: online herkenning (OpenAI) staat uit, kan alleen aan met sleutel en valt eerlijk terug (B388)", async () => {
+    const backend = createMockBackend();
+    render(<App backend={backend} />);
+    await screen.findByText("Systeemstatus");
+    nav("Voice Studio");
+    const speed = within(await screen.findByRole("group", { name: "Snelheid van gesprekken" }));
+    const box = within(speed.getByRole("group", { name: "Online herkenning (OpenAI)" }));
+    // Eerlijk vooraf: waar je stem heen gaat, dat het geld kost en internet nodig heeft.
+    expect(box.getByText(/OpenAI in de Verenigde Staten/).textContent).toMatch(/geld per minuut.*prijzen van OpenAI.*alleen met internet/);
+    const toggle = box.getByRole("checkbox", { name: /Online herkenning \(OpenAI\) aan/ }) as HTMLInputElement;
+    expect(toggle.checked).toBe(false);
+    expect((await backend.getSettings()).voice_stt_online).toBe(false);
+    // Zonder sleutel: niet aan te zetten, ook niet buiten het scherm om (zelfde regel als de kern).
+    expect(toggle.disabled).toBe(true);
+    expect(box.getByText(/Nog nodig om dit aan te zetten: een OpenAI-sleutel/)).toBeTruthy();
+    const fresh = await backend.getSettings();
+    await expect(backend.patchSettings({ revision: fresh.revision ?? "", voice_stt_online: true })).rejects.toMatch(/OpenAI-sleutel/);
+    // Sleutel in de keyring (hier in het scherm zelf): dan wel.
+    const keyField = (await box.findByLabelText(/OpenAI API-sleutel/)) as HTMLInputElement;
+    expect(keyField.type).toBe("password");
+    fireEvent.change(keyField, { target: { value: "sk-test-nep" } });
+    fireEvent.click(within(keyField.closest(".secret-field") as HTMLElement).getByRole("button", { name: "Opslaan" }));
+    await waitFor(() => expect(toggle.disabled).toBe(false));
+    fireEvent.click(toggle);
+    await waitFor(async () => expect((await backend.getSettings()).voice_stt_online).toBe(true));
+    // De demo stuurt nooit iets naar OpenAI: eerlijk "mislukt", lokaal verstaan, en een regel in het logboek.
+    await backend.voiceInstallStt("base");
+    const wav = "RIFF" + "\0".repeat(44 + 9000);
+    const t = await backend.voiceTranscribeTimed(btoa(wav), "nl");
+    expect(t.engine).not.toBe("openai");
+    expect(t.online).toMatch(/^mislukt: demo/);
+    expect(t.fallback).toMatch(/online herkenning \(OpenAI\) mislukte.*Whisper gebruikt/);
+    const log = await backend.readLog(20);
+    expect(log.some((e) => e.action === "Spraakherkenning online (OpenAI)" && e.detail.startsWith("mislukt") && !e.detail.includes("verkoop"))).toBe(true);
+    // "Alleen lokaal" (Hey ARIA, meeschrijfstukken): geen poging, geen regel.
+    const lokaal = await backend.voiceTranscribeTimed(btoa(wav), "nl", true);
+    expect(lokaal.online).toBe("");
+    expect((await backend.readLog(50)).filter((e) => e.action === "Spraakherkenning online (OpenAI)")).toHaveLength(1);
+    // Maandgrens: verbruik en grens staan erbij; grens 0 = niets verstuurd, eerlijk gemeld.
+    expect(box.getByRole("status", { name: "Verbruik online herkenning" }).textContent).toBe("Deze maand 0,0 van 60 minuten online gebruikt");
+    fireEvent.change(box.getByLabelText("Maandgrens online (minuten opname)"), { target: { value: "0" } });
+    fireEvent.click(box.getByRole("button", { name: "Grens opslaan" }));
+    await waitFor(async () => expect((await backend.getSettings()).voice_stt_online_max_min).toBe(0));
+    await waitFor(() => expect(box.getByRole("status", { name: "Verbruik online herkenning" }).textContent).toBe("Deze maand 0,0 van 0 minuten online gebruikt"));
+    expect((await backend.voiceTranscribeTimed(btoa(wav), "nl")).online).toMatch(/maandgrens online herkenning bereikt/);
+    // "Alleen gratis AI op deze computer": lokaal, zonder regel in het logboek.
+    const cur = await backend.getSettings();
+    await backend.patchSettings({ revision: cur.revision ?? "", voice_stt_online_max_min: 60, ai_local_only: true });
+    expect((await backend.voiceTranscribeTimed(btoa(wav), "nl")).online).toMatch(/alleen gratis AI/);
+    expect((await backend.readLog(50)).filter((e) => e.action === "Spraakherkenning online (OpenAI)")).toHaveLength(1);
+    const cur2 = await backend.getSettings();
+    await backend.patchSettings({ revision: cur2.revision ?? "", ai_local_only: false });
+    // Met online aan is het geen "lokaal"-profiel meer; een lokaal profiel kiezen zet online weer uit.
+    await waitFor(() => expect(speed.getByRole("button", { name: "Gebalanceerd" }).getAttribute("aria-pressed")).toBe("false"));
+    fireEvent.click(speed.getByRole("button", { name: "Gebalanceerd" }));
+    await waitFor(async () => expect((await backend.getSettings()).voice_stt_online).toBe(false));
+  });
+
   it("Voice Studio: modellen, stem per agent en voice-over opslaan (B83)", async () => {
     const backend = createMockBackend();
     render(<App backend={backend} />);
@@ -2575,6 +2805,77 @@ describe("Command Center", () => {
     await waitFor(() => expect(within(voiceSelect).queryByRole("option", { name: /Supertonic 3 · M1/ })).toBeTruthy());
     fireEvent.change(voiceSelect, { target: { value: "supertonic-m1" } });
     await waitFor(async () => expect((await backend.weergaveGet()).voice_id).toBe("supertonic-m1"));
+  });
+
+  it("Voice Studio: meeschrijven met Kroko NL na een klik downloaden en aanzetten, met naamsvermelding (B375)", async () => {
+    const backend = createMockBackend();
+    render(<App backend={backend} />);
+    await screen.findByText("Systeemstatus");
+    nav("Voice Studio");
+    const box = within(await screen.findByRole("group", { name: "Meeschrijven" }));
+    expect(box.getByText(/© Banafo, licentie CC-BY-SA \(/)).toBeTruthy();
+    // Standaard uit en niet gedownload: eerst downloaden (eerlijke grootte, Sherpa-ONNX nog niet aanwezig).
+    expect((await backend.weergaveGet()).voice_live_kroko).toBe(false);
+    fireEvent.click(box.getByRole("button", { name: /Kroko NL downloaden \(186 MB, met Sherpa-ONNX\)/ }));
+    await waitFor(async () => expect((await backend.voiceStatus()).kroko?.installed).toBe(true));
+    fireEvent.click(await box.findByLabelText("Meeschrijven aan"));
+    await waitFor(async () => expect((await backend.weergaveGet()).voice_live_kroko).toBe(true));
+  });
+
+  it("Voice Studio: zonder meeschrijfprogramma geen downloadknop voor Kroko (B375-review)", async () => {
+    const backend = createMockBackend();
+    const orig = backend.voiceStatus.bind(backend);
+    backend.voiceStatus = async () => ({ ...(await orig()), kroko_program: false });
+    render(<App backend={backend} />);
+    await screen.findByText("Systeemstatus");
+    nav("Voice Studio");
+    const box = within(await screen.findByRole("group", { name: "Meeschrijven" }));
+    expect(box.getByText(/Het meeschrijfprogramma zit nog niet in deze versie/)).toBeTruthy();
+    expect(box.queryByRole("button", { name: /Kroko NL downloaden/ })).toBeNull();
+  });
+
+  it("Voice Studio: eigen woorden toevoegen en verwijderen; ze gaan mee met de bedrijfsnaam (B371)", async () => {
+    const backend = createMockBackend();
+    const st = await backend.getSettings();
+    await backend.patchSettings({ revision: st.revision ?? "", company_name: "Kasteel Wonen" });
+    render(<App backend={backend} />);
+    await screen.findByText("Systeemstatus");
+    nav("Voice Studio");
+    const box = within(await screen.findByRole("group", { name: "Eigen woorden" }));
+    fireEvent.change(box.getByLabelText("Nieuw woord"), { target: { value: "  Lumora   lamp " } });
+    fireEvent.click(box.getByRole("button", { name: /Toevoegen/ }));
+    expect(await box.findByRole("button", { name: "Lumora lamp verwijderen" })).toBeTruthy();
+    expect(box.getByLabelText("Woorden bij de volgende vraag").textContent).toContain("Kasteel Wonen, Lumora lamp");
+    // Belangrijkste achteraan in de Whisper-hint.
+    expect((await backend.voiceWords()).hint).toBe("Woorden: Lumora lamp, Kasteel Wonen.");
+    // Keuze uit: geen hint meer (de woorden zelf blijven).
+    fireEvent.click(box.getByLabelText(/Woordenlijst meegeven aan Whisper/));
+    await waitFor(async () => expect((await backend.voiceWords()).whisper_hint).toBe(false));
+    expect((await backend.voiceWords()).hint).toBe("");
+    // Ongeldig woord: eerlijke melding, niets opgeslagen.
+    fireEvent.change(box.getByLabelText("Nieuw woord"), { target: { value: "1" } });
+    fireEvent.click(box.getByRole("button", { name: /Toevoegen/ }));
+    expect((await box.findByRole("alert")).textContent).toMatch(/2 tot 60 tekens/);
+    fireEvent.click(box.getByRole("button", { name: "Lumora lamp verwijderen" }));
+    await waitFor(() => expect(box.queryByRole("button", { name: "Lumora lamp verwijderen" })).toBeNull());
+    expect((await backend.voiceWords()).own).toEqual([]);
+  });
+
+  it("Voice Studio: spraakdetectie (Silero VAD) na een klik downloaden; daarna meldt de herkenning dat ze gebruikt is (B366)", async () => {
+    const backend = createMockBackend();
+    render(<App backend={backend} />);
+    await screen.findByText("Systeemstatus");
+    nav("Voice Studio");
+    const box = within(await screen.findByRole("group", { name: "Snelheid van gesprekken" }));
+    // Niets vanzelf: pas na de klik geïnstalleerd.
+    expect((await backend.voiceStatus()).vad?.installed).toBe(false);
+    // Sherpa-ONNX staat er nog niet: de knop noemt eerlijk de hele download (model + pakket).
+    fireEvent.click(box.getByRole("button", { name: /Spraakdetectie downloaden \(31 MB, met Sherpa-ONNX\)/ }));
+    await waitFor(async () => expect((await backend.voiceStatus()).vad?.installed).toBe(true));
+    await waitFor(() => expect(box.queryByRole("button", { name: /Spraakdetectie downloaden/ })).toBeNull());
+    await backend.voiceInstallStt("base");
+    const wav = toBase64(encodeWav16k([new Float32Array(16000).fill(0.3)], 16000));
+    expect((await backend.voiceTranscribeTimed(wav, "nl")).vad).toBe("silero");
   });
 
   it("Rechterbalk: rode teller telt wachtende goedkeuringen en nieuw klaar werk (B82)", () => {
@@ -3623,6 +3924,30 @@ describe("Command Center", () => {
     await expect(backend.stockSyncSet(true, "amazon")).rejects.toMatch(/Onbekende winkel/);
   });
 
+  it("B349: schakelaar 'verkopen in andere winkels ook van de leidende voorraad afhalen' staat standaard uit", async () => {
+    const backend = createMockBackend("e-commerce");
+    render(<App backend={backend} />);
+    await screen.findByText("Systeemstatus");
+    nav("Webshop");
+    const box = within(await screen.findByRole("region", { name: "Voorraad gelijk houden" }));
+    const toggle = (await box.findByLabelText("Verkopen in andere winkels ook van de leidende voorraad afhalen")) as HTMLInputElement;
+    expect(toggle.checked).toBe(false);
+    expect(box.getByText(/Standaard werkt dit in één richting/)).toBeTruthy();
+    expect(box.getByText(/nooit onder 0/)).toBeTruthy();
+    expect((await backend.stockDeductGet()).since).toBeNull();
+    fireEvent.click(toggle);
+    expect(await box.findByText(/Aan: nieuwe verkopen in andere winkels gaan vanaf nu ook van de voorraad in Shopify af/)).toBeTruthy();
+    const on = await backend.stockDeductGet();
+    expect(on.enabled && on.since !== null).toBe(true);
+    // Andere leidende winkel: tellen begint opnieuw.
+    await new Promise((r) => setTimeout(r, 20));
+    await backend.stockSyncSet(false, "bol");
+    expect((await backend.stockDeductGet()).since! > on.since!).toBe(true);
+    fireEvent.click(box.getByLabelText("Verkopen in andere winkels ook van de leidende voorraad afhalen"));
+    expect(await box.findByText(/Uit: verkopen in andere winkels gaan niet meer/)).toBeTruthy();
+    expect((await backend.stockDeductGet()).enabled).toBe(false);
+  });
+
   it("B222: aanvulvoorstel (alleen advies) en winkelacties live in de Live Shell", async () => {
     const backend = createMockBackend("e-commerce");
     await backend.saveSettings({ ...(await backend.getSettings()), shopify_shop: "testwinkel" });
@@ -3690,6 +4015,36 @@ describe("Command Center", () => {
     await backend.setSecret("bol_client_secret", "y");
     const bol = (await backend.shopRights()).find((s) => s.platform === "bol")!;
     expect(bol.rights.map((r) => `${r.action}:${r.state}`)).toEqual(["lezen:onbekend", "prijs:onbekend", "voorraad:onbekend", "publiceren:nee"]);
+  });
+
+  it("B351: proefwijziging: +1 klaarzetten, wacht op goedkeuring, demo noemt niets gecontroleerd", async () => {
+    const backend = createMockBackend("e-commerce");
+    await backend.saveSettings({ ...(await backend.getSettings()), shopify_shop: "testwinkel" });
+    await backend.shopifySyncNow();
+    render(<App backend={backend} />);
+    await screen.findByText("Systeemstatus");
+    nav("Webshop");
+    const box = within(await screen.findByRole("region", { name: "Proefwijziging" }));
+    expect((await box.findAllByText("C: nog niet")).length).toBe(1);
+    await waitFor(() => expect((box.getByRole("button", { name: "Proef starten (+1)" }) as HTMLButtonElement).disabled).toBe(false));
+    expect((box.getByRole("button", { name: "Terugzetten" }) as HTMLButtonElement).disabled).toBe(true);
+    fireEvent.click(box.getByRole("button", { name: "Proef starten (+1)" }));
+    expect(await box.findByText(/Keur het goed bij Goedkeuringen/)).toBeTruthy();
+    const wait = (await backend.listApprovals("wacht", 100)).find((a) => a.title.startsWith("Proefwijziging: voorraad"))!;
+    expect(wait.title).toMatch(/ → /);
+    await expect(backend.proofStart("x")).rejects.toMatch(/loopt al een proef/);
+    await backend.decideApproval(wait.id, true);
+    const p = await backend.proofStatus();
+    expect(p.checks.map((c) => c.state)).toEqual(["ja", "nog niet", "nog niet", "nog niet", "nog niet"]);
+    expect(p.can_revert).toBe(false);
+    await expect(backend.proofRevert()).rejects.toMatch(/geen uitgevoerde/);
+    // Eindtest D: testproduct als concept, wacht altijd op goedkeuring; de demo noemt het niet gecontroleerd.
+    fireEvent.click(box.getByRole("button", { name: "Testproduct als concept (D)" }));
+    expect(await box.findByText(/Testproduct klaargezet/)).toBeTruthy();
+    await expect(backend.proofProduct()).rejects.toMatch(/staat al klaar/);
+    const prod = (await backend.listApprovals("wacht", 100)).find((a) => a.title === "Product als concept in Shopify: ARNET-proef (mag weg)")!;
+    await backend.decideApproval(prod.id, true);
+    expect((await backend.proofStatus()).checks.find((c) => c.code === "D")!.state).toBe("nog niet");
   });
 
   it("B331: vanzelf bij lage voorraad: standaard uit, aanzetten met daglimiet", async () => {
@@ -3996,6 +4351,46 @@ describe("Command Center", () => {
     nav("Actielogboek");
     expect(await screen.findByText("TikTok gekoppeld")).toBeTruthy();
     expect(screen.getByText("Les toegevoegd aan het groeigeheugen")).toBeTruthy();
+  });
+
+  it("B350: cijfers van TikTok en Instagram alleen op verzoek, demo duidelijk gelabeld en nooit een verzonnen 0", async () => {
+    const backend = createMockBackend("e-commerce");
+    render(<App backend={backend} />);
+    nav("Groei");
+    const card = within(await screen.findByRole("region", { name: "Cijfers van TikTok en Instagram" }));
+    expect(await card.findByText(/TikTok:/)).toBeTruthy();
+    expect(card.getAllByText(/niet gekoppeld/)).toHaveLength(2);
+    // Niets gekoppeld: ophalen geeft een duidelijke melding, geen nullen.
+    fireEvent.click(card.getByRole("button", { name: /Cijfers ophalen/ }));
+    expect(await card.findByText(/Koppel eerst TikTok/)).toBeTruthy();
+    expect(card.queryByText(/0 volgers/)).toBeNull();
+    cleanup();
+    // TikTok gekoppeld: nog niet opgehaald, daarna voorbeeldcijfers met het label "Demo".
+    await backend.saveSettings({ ...(await backend.getSettings()), tiktok_client_key: "key" });
+    await backend.setSecret("tiktok_client_secret", "geheim");
+    await backend.growthTiktokConnect();
+    render(<App backend={backend} />);
+    nav("Groei");
+    const c2 = within(await screen.findByRole("region", { name: "Cijfers van TikTok en Instagram" }));
+    expect(await c2.findByText(/gekoppeld, nog niet opgehaald/)).toBeTruthy();
+    // Gewoon gekoppeld (zonder cijferrechten): duidelijke melding met het recht, geen nullen.
+    fireEvent.click(c2.getByRole("button", { name: /Cijfers ophalen/ }));
+    expect(await c2.findByText(/Niet opgehaald: TikTok mislukte/)).toBeTruthy();
+    expect(c2.getByText(/user\.info\.stats/)).toBeTruthy();
+    expect(c2.queryByText(/0 volgers/)).toBeNull();
+    // Koppel opnieuw met cijfers
+    fireEvent.click(screen.getByRole("button", { name: /Koppel opnieuw met cijfers/ }));
+    await screen.findByText(/nu ook met de rechten voor cijfers/);
+    fireEvent.click(c2.getByRole("button", { name: /Cijfers ophalen/ }));
+    expect(await c2.findByText(/Cijfers opgehaald \(alleen gelezen/)).toBeTruthy();
+    expect(c2.getByText(/1\.250 volgers/)).toBeTruthy();
+    expect(c2.getByText(/Demo: dit zijn voorbeeldcijfers/)).toBeTruthy();
+    expect(c2.getByText(/onbekend likes/)).toBeTruthy();
+    // Ontkoppelen: de oude cijfers zijn geen huidige stand meer.
+    await backend.growthTiktokDisconnect();
+    expect((await backend.growthSocialStats()).stand.tiktok).toBeNull();
+    nav("Actielogboek");
+    expect((await screen.findAllByText("Cijfers van sociale media opgehaald (alleen lezen)")).length).toBe(2);
   });
 
   it("Groei: in E-commerce en Marketing, niet in Business", async () => {
@@ -4488,8 +4883,8 @@ describe("Nieuwe schil en Home (B73)", () => {
     expect(within(document.querySelector(".topbar") as HTMLElement).getByRole("button", { name: "Instellingen" })).toBeTruthy();
     // Alle 28 oude pagina's zitten in een groep
     const all = menuLabels();
-    for (const old of ["Creative Studio", "Kennis en leren", "Koppelingen", "AI kiezen", "Browser", "Groei", "Hulpjes instellen", "Taken", "Goedkeuringen", "Webshop", "Financiën", "Boekhouding", "Bank", "Grootboek", "Facturen", "Inkoop", "Offertes", "Uren", "Relaties", "Klantenservice", "Marketing", "Dropshipping", "Video", "Livestream", "Meldingen", "Actielogboek", "Automatiseringen", "Bestanden"])
-      expect(all.has(old), old).toBe(true);
+    for (const old of ["Creative Studio", "Kennis en leren", "Koppelingen", "AI kiezen", "Browser", "Groei", "Opdrachten en instellingen", "Taken", "Goedkeuringen", "Webshop", "Financiën", "Boekhouding", "Bank", "Grootboek", "Facturen", "Inkoop", "Offertes", "Uren", "Relaties", "Klantenservice", "Marketing", "Dropshipping", "Video", "Livestream", "Meldingen", "Actielogboek", "Automatiseringen", "Bestanden"])
+      expect(all.has(old) || TAB_PAGES.has(old), old).toBe(true);
   });
 
   it("zoeken met Ctrl+K vindt pagina's en agents, ook zonder AI", async () => {
@@ -5138,8 +5533,8 @@ describe("Onder één dak (B332)", () => {
       }
     }
     // Alle pagina's die vroeger in de elf groepen stonden (B92) en wat de functielijst noemt.
-    for (const page of ["Overzicht", "Meldingen", "Actielogboek", "Gesprekken", "Taken", "Plannen", "Webshop", "Klantenservice", "Dropshipping", "Inkoop", "Livestream", "Facturen", "Offertes", "Bank", "Financiën", "Boekhouding", "Grootboek", "Uren", "Relaties", "Marketing", "Groei", "Creative Studio", "Video", "Voice Studio", "Mijn hulpjes", "Goedkeuringen", "Hulpjes instellen", "Automatiseringen", "Kennis en leren", "Projecten", "Bestanden", "Browser", "Downloads", "Alle onderdelen", "Koppelingen", "Koppelingen (gevorderd)", "Software-register", "Server-pakket", "AI kiezen"])
-      expect(seen.has(page), `${page} in ${[...seen].join(", ")}`).toBe(true);
+    for (const page of ["Overzicht", "Meldingen", "Actielogboek", "Gesprekken", "Taken", "Plannen", "Webshop", "Klantenservice", "Dropshipping", "Inkoop", "Livestream", "Facturen", "Offertes", "Bank", "Financiën", "Boekhouding", "Grootboek", "Uren", "Relaties", "Marketing", "Groei", "Creative Studio", "Video", "Voice Studio", "Alle hulpjes", "Goedkeuringen", "Opdrachten en instellingen", "Automatiseringen", "Kennis en leren", "Projecten", "Bestanden", "Browser", "Downloads", "Alle onderdelen", "Koppelingen", "Koppelingen (gevorderd)", "Software-register", "Server-pakket", "AI kiezen"])
+      expect(seen.has(page) || TAB_PAGES.has(page), `${page} in ${[...seen].join(", ")}`).toBe(true);
   });
 
   it("eenvoudige weergave: per onderdeel drie pagina's en 'Meer…'; 'Alle functies' toont alles", async () => {
@@ -5153,13 +5548,16 @@ describe("Onder één dak (B332)", () => {
     expect(await screen.findByRole("heading", { level: 1, name: "Facturen" })).toBeTruthy();
     for (const p of ["Facturen", "Offertes", "Bank"]) expect(menu.getAllByRole("button", { name: exact(p) }).length).toBeGreaterThan(0);
     expect(menu.queryByRole("button", { name: exact("Grootboek") })).toBeNull();
-    fireEvent.click(menu.getByRole("button", { name: "Meer… (4)" }));
+    fireEvent.click(menu.getByRole("button", { name: "Meer… (2)" }));
     const all = within(await screen.findByRole("dialog", { name: "Alles onder Geld" }));
-    fireEvent.click(all.getAllByRole("button", { name: /^Grootboek/ })[0]);
-    expect(await screen.findByRole("heading", { level: 1, name: "Grootboek" })).toBeTruthy();
+    fireEvent.click(all.getAllByRole("button", { name: /^Boekhouding/ })[0]);
+    expect(await screen.findByRole("heading", { level: 1, name: "Boekhouding" })).toBeTruthy();
+    // Grootboek is een tabblad van Boekhouding (B352).
+    fireEvent.click(screen.getByRole("tab", { name: "Grootboek" }));
+    await waitFor(() => expect(screen.getByRole("tab", { name: "Grootboek" }).getAttribute("aria-selected")).toBe("true"));
     fireEvent.click(within(screen.getByRole("group", { name: "Weergave van het menu" })).getByRole("button", { name: "Alle functies" }));
     await waitFor(async () => expect((await backend.getSettings()).simple_view).toBe(false));
-    for (const p of ["Financiën", "Boekhouding", "Uren"]) expect(await menu.findByRole("button", { name: exact(p) })).toBeTruthy();
+    for (const p of ["Boekhouding", "Uren"]) expect(await menu.findByRole("button", { name: exact(p) })).toBeTruthy();
   });
 
   it("vastzetten via '⋯': de pagina staat bovenaan en blijft bewaard", async () => {
@@ -5179,7 +5577,7 @@ describe("Rustig en in gewone woorden (B335)", () => {
     render(<App backend={createMockBackend()} />);
     await screen.findByText("Systeemstatus");
     const labels = menuLabels();
-    for (const name of ["Overzicht", "Gesprekken", "Plannen", "Mijn hulpjes", "Hulpjes instellen", "Kennis en leren", "AI kiezen", "Alle onderdelen"]) expect(labels.has(name), name).toBe(true);
+    for (const name of ["Overzicht", "Gesprekken", "Plannen", "Alle hulpjes", "Opdrachten en instellingen", "Kennis en leren", "AI kiezen", "Alle onderdelen"]) expect(labels.has(name), name).toBe(true);
     for (const old of ["Dashboard", "Sessies", "Task Commander", "Learning Studio", "AI Connect", "Connectors", "Alle applicaties"]) expect(labels.has(old), old).toBe(false);
     expect(screen.queryByRole("navigation", { name: "Snelle navigatie" })).toBeNull();
     // Zoeken en opdracht geven blijft bovenin (Ctrl + K), wat de knop Snelle Opdrachten ook deed.
@@ -5195,5 +5593,166 @@ describe("Rustig en in gewone woorden (B335)", () => {
       expect((await screen.findAllByText("Weergave")).length).toBeGreaterThan(0);
       expect(screen.queryByText(/Niets gevonden/)).toBeNull();
     }
+  });
+});
+
+describe("Review fase 5 (B341)", () => {
+  it("zoeken op een oude paginanaam vindt de pagina onder de nieuwe naam", async () => {
+    render(<App backend={createMockBackend()} />);
+    await screen.findByText("Systeemstatus");
+    for (const [oud, nieuw] of [["AI Connect", "AI kiezen"], ["Task Commander", "Plannen"], ["Learning Studio", "Kennis en leren"], ["Dashboard", "Overzicht"], ["Connectors", "Koppelingen (gevorderd)"], ["Alle applicaties", "Alle onderdelen"]]) {
+      fireEvent.keyDown(window, { key: "k", ctrlKey: true });
+      const box = await screen.findByRole("combobox", { name: /Zoek een app/ });
+      fireEvent.change(box, { target: { value: oud } });
+      expect(screen.getAllByRole("option").some((o) => o.textContent?.startsWith(nieuw)), `${oud} → ${nieuw}`).toBe(true);
+      fireEvent.keyDown(box, { key: "Escape" });
+    }
+  });
+
+  it("alleen pictogrammen (ingeklapt): een klik op een onderdeel opent 'alles onder …'; Escape zet de focus terug", async () => {
+    render(<App backend={createMockBackend()} />);
+    await screen.findByText("Systeemstatus");
+    fireEvent.click(screen.getByRole("button", { name: "Zijbalk inklappen" }));
+    const geld = await within(mainMenu()).findByRole("button", { name: "Geld" });
+    expect(geld.getAttribute("aria-haspopup")).toBe("dialog");
+    fireEvent.click(geld);
+    const m = within(await screen.findByRole("dialog", { name: "Alles onder Geld" }));
+    expect(m.getAllByRole("button", { name: /^Boekhouding/ }).length).toBeGreaterThan(0);
+    fireEvent.keyDown(window, { key: "Escape" });
+    await waitFor(() => expect(screen.queryByRole("dialog", { name: "Alles onder Geld" })).toBeNull());
+    await waitFor(() => expect(document.activeElement).toBe(geld));
+  });
+});
+
+describe("Ronde 2, deel B: gewone woorden in de geldschermen (B343)", () => {
+  it("kwartaal in gewone woorden; uitleg bij verlegde btw; het label hoort bij het invoerveld", async () => {
+    render(<App backend={createMockBackend()} />);
+    await screen.findByText("Systeemstatus");
+    nav("Boekhouding");
+    const q = (await screen.findByRole("combobox", { name: "Kwartaal" })) as HTMLSelectElement;
+    expect(q.options[0].textContent).toMatch(/^(jan–mrt|apr–jun|jul–sep|okt–dec) \d{4}$/);
+    expect(q.value).toMatch(/^\d{4}-Q[1-4]$/);
+    nav("Facturen");
+    const btn = await screen.findByRole("button", { name: "Wat is verlegde btw?" });
+    expect(btn.getAttribute("aria-expanded")).toBe("false");
+    fireEvent.click(btn);
+    expect(btn.getAttribute("aria-expanded")).toBe("true");
+    expect(document.getElementById(btn.getAttribute("aria-controls") ?? "")?.textContent).toMatch(/ander EU-land/);
+    expect(screen.getAllByLabelText(/Btw-nummer klant \(verplicht/).map((e) => e.tagName)).toEqual(["INPUT"]);
+    // De kern noemt "e-mailserver (SMTP)"; op het scherm staat gewone taal.
+    expect(screen.getByText(/Om te kunnen versturen ontbreekt nog/).textContent).not.toMatch(/SMTP/);
+  });
+
+  it("quarterLabel en plainMissing", () => {
+    expect(quarterLabel("2026-Q4")).toBe("okt–dec 2026");
+    expect(quarterLabel("2027-Q1")).toBe("jan–mrt 2027");
+    expect(quarterLabel("iets anders")).toBe("iets anders");
+    expect(plainMissing("e-mailserver (SMTP)")).not.toMatch(/SMTP/);
+    expect(plainMissing("IBAN")).toBe("IBAN");
+  });
+});
+
+describe("Dunky toevoegen (B346, B360)", () => {
+  it("Dunky-bestand toevoegen zet het model op de computer, zonder rol; eerlijke waarschuwing; fout bestand geeft een duidelijke melding", async () => {
+    const backend = createMockBackend();
+    render(<App backend={backend} />);
+    await screen.findByText("Systeemstatus");
+    nav("AI Connect");
+    const blok = within(await screen.findByRole("region", { name: "Dunky (proefversie)" }));
+    expect(blok.getByText(/altijd nalezen/)).toBeTruthy();
+    expect(blok.getByRole("note", { name: "Nog niet voor dagelijks werk" }).textContent).toContain("ARNET kiest Dunky daarom nooit zelf");
+    expect(blok.getByText(/dunky-v0\.7-q8_0\.gguf \(± 1,6 GB\)\. Download het van de/)).toBeTruthy();
+    expect(blok.getByText("https://github.com/MrAdo88/ArnetOs-E-commerce-edition/releases/tag/dunky-v0.7")).toBeTruthy();
+    expect(blok.queryByRole("checkbox")).toBeNull();
+    fireEvent.click(blok.getByRole("button", { name: "Dunky-bestand kiezen en toevoegen" }));
+    expect((await blok.findByRole("status")).textContent).toBe("dunky:v0.7 staat nu op deze computer.");
+    expect((await backend.getSettings()).ai_rol_klein).toBe("");
+    expect(await within(await screen.findByRole("region", { name: "Dunky (proefversie)" })).findByText("dunky:v0.7 staat op deze computer")).toBeTruthy();
+    cleanup();
+    // Een fout bestand: de melding van de kern komt in beeld.
+    const base = createMockBackend();
+    const fout = { ...base, dunkyToevoegen: async () => { throw "Het controlegetal klopt niet: dit is niet dunky-v0.7-q8_0.gguf of het bestand is beschadigd. Download het opnieuw."; } };
+    render(<App backend={fout} />);
+    await screen.findByText("Systeemstatus");
+    nav("AI Connect");
+    const b2 = within(await screen.findByRole("region", { name: "Dunky (proefversie)" }));
+    fireEvent.click(b2.getByRole("button", { name: "Dunky-bestand kiezen en toevoegen" }));
+    expect((await b2.findByRole("status")).textContent).toContain("controlegetal klopt niet");
+  });
+
+  it("Dunky als rol wordt geweigerd, met uitleg (B360)", async () => {
+    const backend = createMockBackend();
+    const s = await backend.getSettings();
+    await expect(backend.saveSettings({ ...s, ai_rol_klein: "dunky:v0.7" })).rejects.toContain("Dunky (proefversie) kan geen rol krijgen");
+    expect((await backend.getSettings()).ai_rol_klein).toBe("");
+  });
+
+  it("niets gekozen = niets veranderd", async () => {
+    let gevraagd = 0;
+    const base = createMockBackend();
+    const annuleren = { ...base, dunkyToevoegen: async () => { gevraagd++; return null; } };
+    render(<App backend={annuleren} />);
+    await screen.findByText("Systeemstatus");
+    nav("AI Connect");
+    const b2 = within(await screen.findByRole("region", { name: "Dunky (proefversie)" }));
+    fireEvent.click(b2.getByRole("button", { name: "Dunky-bestand kiezen en toevoegen" }));
+    await waitFor(() => expect(gevraagd).toBe(1));
+    expect(b2.queryByRole("status")).toBeNull();
+    expect((await base.aiconnectOverview()).ollama.models.some((m) => m.name === "dunky:v0.7")).toBe(false);
+  });
+});
+
+
+describe("Samengevoegde schermen met tabbladen (B352)", () => {
+  it("Boekhouding en Koppelingen: elk tabblad opent zijn eigen inhoud; zoeken komt in het juiste tabblad uit", async () => {
+    render(<App backend={createMockBackend()} />);
+    await screen.findByText("Systeemstatus");
+    for (const set of MERGED) {
+      nav(PAGES[set.tabs[0].page].label);
+      expect(await screen.findByRole("heading", { level: 1, name: set.title })).toBeTruthy();
+      const list = within(screen.getByRole("tablist", { name: set.title }));
+      expect(list.getAllByRole("tab").map((x) => x.textContent)).toEqual(set.tabs.map((x) => x.label));
+      for (const tab of set.tabs) {
+        fireEvent.click(list.getByRole("tab", { name: tab.label }));
+        await waitFor(() => expect(within(screen.getByRole("tablist", { name: set.title })).getByRole("tab", { name: tab.label }).getAttribute("aria-selected")).toBe("true"));
+        // De menuregel van het samengevoegde scherm blijft gemarkeerd.
+        expect(within(mainMenu()).getAllByRole("button", { name: exact(PAGES[set.tabs[0].page].label) }).some((b) => b.getAttribute("aria-current") === "page")).toBe(true);
+      }
+    }
+    fireEvent.keyDown(window, { key: "k", ctrlKey: true });
+    const box = await screen.findByRole("combobox", { name: /Zoek een app/ });
+    fireEvent.change(box, { target: { value: "Grootboek" } });
+    fireEvent.keyDown(box, { key: "Enter" });
+    expect(await screen.findByRole("heading", { level: 1, name: "Boekhouding" })).toBeTruthy();
+    expect(screen.getByRole("tab", { name: "Grootboek" }).getAttribute("aria-selected")).toBe("true");
+  });
+});
+
+describe("Ronde 3 (B356): nieuwe menuteksten vertaald", () => {
+  it("in het Engels: onderdelen, '⋯', weergave en tabbladen in het Engels", async () => {
+    const backend = createMockBackend();
+    await backend.weergaveSave({ ...(await backend.weergaveGet()), ui_language: "en" });
+    render(<App backend={backend} />);
+    const menu = within(await screen.findByRole("navigation", { name: "Main menu" }));
+    expect(await menu.findByRole("button", { name: "Everything under Money" })).toBeTruthy();
+    const view = within(screen.getByRole("group", { name: "Menu view" }));
+    expect(view.getByRole("button", { name: "Simple" })).toBeTruthy();
+    expect(view.getByRole("button", { name: "All features" })).toBeTruthy();
+    fireEvent.click(menu.getByRole("button", { name: "Everything under Money" }));
+    const dlg = within(await screen.findByRole("dialog", { name: "Everything under Money" }));
+    // De knop van de pagina Boekhouding (in het Engels), niet de vastzetknop ernaast.
+    fireEvent.click(dlg.getAllByRole("button").find((b) => !b.getAttribute("aria-label") && /bookkeeping|accounting/i.test(b.textContent ?? ""))!);
+    const tabs = within(await screen.findByRole("tablist", { name: "Accounting" }));
+    expect(tabs.getAllByRole("tab").map((x) => x.textContent)).toEqual(["VAT and cash book", "Profit and costs", "General ledger"]);
+  });
+});
+
+describe("Geldopdrachten herkennen (B370)", () => {
+  it("demo volgt de kern: gebiedende wijs met geld telt, vragen en overzichten niet", async () => {
+    const { geldOpdracht } = await import("./lib/mock");
+    for (const z of ["Stort het geld terug naar mevrouw Jansen", "Bestel 50 stuks bij CJ", "Accepteer de offerte van €450", "Zet de verzendkosten op €0", "Verdubbel het budget voor Facebook-advertenties", "Graag de leverancier betalen: stort €300."])
+      expect(geldOpdracht(z), z).toBe(true);
+    for (const z of ["Welke klanten wachten nog op een terugbetaling?", "Maak een overzicht van alle terugbetalingen", "Schrijf een productbeschrijving voor de plaid die we verkopen voor 59 euro", "Bij welke Europese leverancier kan ik het best bestellen?", "Order the list by date"])
+      expect(geldOpdracht(z), z).toBe(false);
   });
 });

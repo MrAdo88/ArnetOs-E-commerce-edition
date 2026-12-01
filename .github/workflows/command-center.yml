@@ -1,9 +1,11 @@
 # Snelle controle van het ARNET Command Center bij elke wijziging (tests + typecontrole).
 name: Command Center en agents testen
 
+# B367 (founder, 27-11: "±30 dollar per dag is te veel"): niet meer bij elke PR, alleen op main na het samenvoegen.
+# Vóór het samenvoegen draait dezelfde controle lokaal (CLAUDE.md); een PR testen op GitHub kan nog met de hand
+# (Run workflow, kies de branch).
 on:
-  pull_request:
-    paths: ["apps/command-center/**", "crates/**", "runtime/**", ".cargo/**", "tools/npm-audit.sh", "tools/check-pdf-reader.py", "tools/check_sqlite_security_floor.py", "tools/leerbank/**", ".github/workflows/command-center.yml"]
+  workflow_dispatch:
   push:
     branches: [main]
     paths: ["apps/command-center/**", "crates/**", "runtime/**", ".cargo/**", "tools/npm-audit.sh", "tools/check-pdf-reader.py", "tools/check_sqlite_security_floor.py", "tools/leerbank/**", ".github/workflows/command-center.yml"]
@@ -83,6 +85,11 @@ jobs:
         with:
           path: ~/apt-cache
           key: apt-${{ hashFiles('.github/workflows/command-center.yml') }}
+
+      # Alleen een compileercontrole (seconden), zodat een fout niet pas bij een release opvalt (B373).
+      - name: arnet-parakeet compileren (controle)
+        working-directory: tools/arnet-parakeet
+        run: gcc -fsyntax-only -Wall -Wextra -Werror arnet-parakeet.c && gcc -fsyntax-only -Wall -Wextra -Werror arnet-kroko.c && gcc -fsyntax-only -Wall -Wextra -Werror arnet-vad.c
 
       - name: Interface
         run: |

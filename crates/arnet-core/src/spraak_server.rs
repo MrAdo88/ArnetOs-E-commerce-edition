@@ -154,6 +154,8 @@ pub fn form(boundary: &str, wav: &[u8], plan: &SttPlan, lang: &str) -> Vec<u8> {
     field("beam_size", beam);
     field("best_of", best);
     field("audio_ctx", &plan.audio_ctx.to_string());
+    // B371: eigen woorden als hint (per vraag; de server neemt hem niet mee naar de volgende vraag).
+    field("prompt", &plan.prompt);
     body.extend_from_slice(format!("--{boundary}\r\nContent-Disposition: form-data; name=\"file\"; filename=\"opname.wav\"\r\nContent-Type: audio/wav\r\n\r\n").as_bytes());
     body.extend_from_slice(wav);
     body.extend_from_slice(format!("\r\n--{boundary}--\r\n").as_bytes());
@@ -251,7 +253,7 @@ mod tests {
     use super::*;
 
     fn plan(greedy: bool, ctx: u32) -> SttPlan {
-        SttPlan { model: PathBuf::from("m.bin"), model_id: "small", greedy, audio_ctx: ctx, threads: 4, gpu: false }
+        SttPlan { prompt: String::new(), model: PathBuf::from("m.bin"), model_id: "small", greedy, audio_ctx: ctx, threads: 4, gpu: false }
     }
 
     #[test]
@@ -263,6 +265,9 @@ mod tests {
         }
         assert!(text.ends_with("RIFFxx\r\n--B--\r\n"));
         let nauw = String::from_utf8_lossy(&form("B", b"x", &plan(false, 0), "xx")).to_string();
+        // B371: de hint gaat mee als veld "prompt" (leeg = geen hint).
+        let hinted = String::from_utf8_lossy(&form("B", b"x", &SttPlan { prompt: "Woorden: Lumora lamp.".into(), ..plan(true, 0) }, "nl")).to_string();
+        assert!(hinted.contains("name=\"prompt\"\r\n\r\nWoorden: Lumora lamp.\r\n"));
         assert!(nauw.contains("beam_size\"\r\n\r\n5") && nauw.contains("language\"\r\n\r\nauto"));
     }
 
@@ -329,7 +334,7 @@ mod tests {
             use std::os::unix::fs::PermissionsExt;
             std::fs::set_permissions(&kapot, std::fs::Permissions::from_mode(0o755)).unwrap();
         }
-        let p = SttPlan { model: PathBuf::from(model), model_id: "small", greedy: true, audio_ctx: 400, threads: crate::spraak::stt_threads(), gpu: true };
+        let p = SttPlan { prompt: String::new(), model: PathBuf::from(model), model_id: "small", greedy: true, audio_ctx: 400, threads: crate::spraak::stt_threads(), gpu: true };
         let (text, on_gpu) = transcribe_in(d.path(), &p, &std::fs::read(wav).unwrap(), "nl").unwrap();
         assert!(!text.trim().is_empty());
         assert!(!on_gpu);
@@ -350,7 +355,7 @@ mod tests {
             return;
         };
         let wav = std::fs::read(wav).unwrap();
-        let p = SttPlan { model: PathBuf::from(model), model_id: "small", greedy: true, audio_ctx: 400, threads: crate::spraak::stt_threads(), gpu: false };
+        let p = SttPlan { prompt: String::new(), model: PathBuf::from(model), model_id: "small", greedy: true, audio_ctx: 400, threads: crate::spraak::stt_threads(), gpu: false };
         let a = transcribe(Path::new(&bin), &p, &wav, "nl").unwrap();
         let t = Instant::now();
         let b = transcribe(Path::new(&bin), &p, &wav, "nl").unwrap();

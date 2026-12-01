@@ -68,7 +68,7 @@ export function Finance() {
       <div className="stack">
         <div className="card empty">
           <p>
-            De Finance-agent rekent met je winkelgegevens. {settings?.shopify_shop ? "Die zijn nog niet gelezen." : "Er is nog geen winkel gekoppeld."}{" "}
+            Het financiën-hulpje rekent met je winkelgegevens. {settings?.shopify_shop ? "Die zijn nog niet gelezen." : "Er is nog geen winkel gekoppeld."}{" "}
             <button className="link" onClick={() => navigate(settings?.shopify_shop ? "webshop" : "settings")}>
               {settings?.shopify_shop ? "Ga naar Webshop" : "Koppel je winkel bij Instellingen"}
             </button>
@@ -88,8 +88,8 @@ export function Finance() {
   return (
     <div className="stack">
       <p className="lead">
-        <ShieldCheck size={16} aria-hidden className="inline-icon" /> De Finance-agent <strong>rekent alleen</strong>: hij
-        gebruikt je winkelgegevens van de laatste 30 dagen en de inkoopprijzen die je hieronder invult. Hij doet geen
+        <ShieldCheck size={16} aria-hidden className="inline-icon" /> Het financiën-hulpje <strong>rekent alleen</strong>: het
+        gebruikt je winkelgegevens van de laatste 30 dagen en de inkoopprijzen die je hieronder invult. Het doet geen
         betalingen. Bijgewerkt {o.last_sync ? formatDateTime(o.last_sync) : "–"}.
       </p>
 
@@ -131,7 +131,7 @@ export function Finance() {
 
       {report.data && (
         <div className="card">
-          <div className="card-label">Dagoverzicht van de Finance-agent · {formatDateTime(report.data.created_at)}</div>
+          <div className="card-label">Dagoverzicht van het financiën-hulpje · {formatDateTime(report.data.created_at)}</div>
           <p className="briefing-text">{report.data.text}</p>
         </div>
       )}

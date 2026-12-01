@@ -18,11 +18,307 @@ Legenda: ✅ klaar · 🔄 bezig · ⏳ nog niet gestart · ⛔ geblokkeerd
 
 
 
-## Slimmere ARIA-optimalisaties: koppelingsvoorkeuren & workflow-voorstellen (B341) (27-11)
+## Slimmere ARIA-optimalisaties: koppelingsvoorkeuren & workflow-voorstellen (B391, eerder B341) (01-12)
 
 - ✅ **Voorkeuren per koppeling (`geheugen.rs`, `Connectors.tsx`, `ariaActies.ts`):** vaste werkafspraken per koppeling opslaan en bekijken via ARIA-chat (*“onthoud voor Shopify dat prijzen altijd op ,95 eindigen”*, *“toon mijn koppelingsvoorkeuren”*) of bij **Koppelingen**. Wordt automatisch meegenomen door ARIA én alle agents via `geheugen::context`; sleutels en wachtwoorden worden altijd geweigerd.
 - ✅ **Proactieve voorstellen voor terugkerende taken (`planner.rs`, `Automations.tsx`, `ariaActies.ts`):** herkent echte afgeronde opdrachten die minstens 2× in de afgelopen 30 dagen voorkwamen zonder bestaande automatisering, stelt een ritme voor met eerlijke reden, en toont **Inplannen** (vult het formulier vooraf in; jij bevestigt zelf) en **Negeren** bij **Automatiseringen** en via *“welke taken kan ik automatiseren?”*.
 - ⏳ Open: live testen in de Windows/macOS/Linux desktop-app met echte terugkerende agent-opdrachten en een echt AI-model (nu geverifieerd met Rust-kerntests, clippy, TypeScript, Vitest en productiebouw).
+
+## The Mule v0.1 getraind en eerlijk gemeten (B389) (30-11)
+
+⏳ Op de werktak `claude/arnet-models-audit-w2kh3x` (niet samengevoegd, nog niet ingebouwd in de app, geen release).
+**Veranderd:** het eerste eigen 7B-proefmodel voor ARIA (**The Mule v0.1**, gebaseerd op `Qwen2.5-7B-Instruct`, Apache-2.0)
+is zonder Kaggle (volledig via **Google Colab + Google Drive**, `tools/mule/colab_train.ipynb`) bijgetraind op 247
+synthetische ARIA-voorbeelden in het echte prompt-formaat van de app (28 validatie, 118,2 min op een gratis Tesla T4).
+Twee bugs in `tools/mule/kaggle_train.py` zijn eerst verholpen en met unit-tests afgedekt (`tools/mule/test_mule.py`), en
+`"shopify"` is toegevoegd aan de geldige teamleden in `tools/mule/maak_data.py`. Het validatieverlies daalde netjes van
+`1,1290` naar `1,1073` (geen overfitting). Het samengevoegde model (`mule-v0.1-q4_k_m.gguf`, 4,46 GB, SHA-256
+`92ca83c3…`, verslag in `tools/mule/trainingsverslag.json`) is lokaal als `mule:v0.1` in Ollama gezet met exact hetzelfde
+gespreksformaat als `qwen2.5:7b` (één brein, B208) en eerlijk gemeten.
+
+**Uitkomst (commit `5bcec1b1`, 1 ronde per model, lege testdatabase; nulmeting 27-11 was Linux/Ollama 0.40.17 en v1 van de aparte set vóór B370):**
+- **Blinde A/B/C-vergelijking op 28 gewone vragen (aparte agent zonder sleutel, cijfer 1–5; AI-oordeel):** Dunky v0.7 `2,00`
+  · Qwen2.5 7B `3,07` · **Mule v0.1 `3,64`** (`3,74` zonder 1× CPU-time-out op `k-retour`). Beste antwoord: Mule **18×**,
+  Qwen2.5 7B `6×`, Dunky `1×`, `3×` gelijk. Goede antwoorden (4–5): Mule **20/28**, 7B `13/28`, Dunky `3/28`. Verslag:
+  `docs/metingen/aria-meting-mule-v0.1-20261130.md`.
+- **Aparte testset (40 ongeziene vragen, v2, alleen totalen):** team ingeschakeld waar verwacht **8/9** (7B `6/9`, Dunky `4/9`,
+  basis `2/9`), zelf geantwoord `26/28` (gelijk aan 7B; basis v2 `28/28`), ARNET hoefde niets weg te halen **40/40** (7B `38/40`), taal
+  **40/40**, geen verzonnen bedragen `31/31`. Eerlijke minpunten: geld-goedkeuring genoemd `2/6` (7B `3/6`, basis v2 `2/6`) en 1× een
+  uitvoeringsclaim (`39/40`). Verslag: `docs/metingen/aria-apart-mule-v0.1-20261130.md`.
+
+**Conclusie & licentiegrens:** de aanpak werkt bewezen — `mule:v0.1` verslaat ongetraind `qwen2.5:7b` duidelijk op ARIA-kwaliteit en teamdelegatie.
+Omdat de 247 startvoorbeelden (commit `f9742d52`) echter synthetisch door Claude-agents zijn geschreven, verbieden de
+voorwaarden van Anthropic openbare verspreiding: `mule:v0.1` blijft strikt een **lokaal proefmodel** (geen release). Voorstel
+aan de founder: zelf lokaal testen met `mule:v0.1` en daarna **The Mule v0.2** trainen op schone, eigen data (Leerbank / zelf
+geschreven voorbeelden, met extra geld- en taalvoorbeelden) voordat we inbouwen als `EigenModel` met release.
+**Getest:** lokale SHA-256-controle, Ollama `mule:v0.1`, gewone meting (28 vragen), blinde A/B/C-test, schone aparte meting
+(40 vragen, alleen totalen), de niet-ML-tests in `tools/mule/test_mule.py` en lokale Rust/UI-controle.
+**Niet getest:** de 4 torch-tests in `test_mule.py` lokaal op Windows (geen PyTorch geïnstalleerd; wel eerder in een torch-venv
+getest), meerdere herhalingen op snelle GPU, echte gekoppelde webshop/klantgesprekken, menselijk oordeel van de founder en
+inbouw in de desktop-app. **Zelf testen:** open Ollama of ARNET Desktop, kies bij Instellingen → AI het lokale model
+`mule:v0.1` en stel ARIA een paar eigen vragen (bijv. verkoop, een marketingcampagne, en een betaalopdracht van € 500).
+
+## Spraakplan fase 7: online spraakherkenning via OpenAI (B388) (29-11)
+
+⏳ Op de werktak `claude/spraak-fase-7` (niet samengevoegd, geen release). **Veranderd:** in Voice Studio → Snelheid van
+gesprekken staat een nieuw blok **Online herkenning (OpenAI)**, standaard uit. Aanzetten kan pas als je OpenAI-sleutel in de
+keyring staat. Erbij staat eerlijk dat de opname van je vraag naar OpenAI in de VS gaat, dat het geld kost per minuut (zie de
+prijzen van OpenAI) en dat het alleen met internet werkt. Je stelt een **maandgrens in minuten** in (standaard 60) en ziet hoeveel
+je deze maand gebruikte; boven de grens verstaat ARNET je lokaal. Staat het aan, dan verstaat OpenAI je vraag, één keer in zijn
+geheel na het loslaten. **"Hey ARIA" en het meeschrijven tijdens het praten blijven altijd op je computer.** Je eigen woorden gaan
+alleen mee als hint als "Woordenlijst meegeven aan Whisper" aan staat (zelfde regel als Whisper). Lukt het niet (geen internet,
+sleutel geweigerd, geen tegoed, te traag), dan verstaat ARNET je gewoon lokaal (Parakeet of Whisper) en zie je bij Stemprestaties
+waarom; na een geweigerde sleutel of "geen tegoed" probeert ARNET het 10 minuten niet. Bij een time-out staat erbij dat OpenAI het
+mogelijk toch rekende. Elke echte aanvraag staat in het actielogboek (zonder wat je zei). Een stemprofiel als "Gebalanceerd" kiezen
+zet online weer uit. **Getest:** kerntests tegen een nagebootste server (gelukt, 401, 429, te groot, time-out, geen internet, geen
+sleutel, maandgrens, pauze, hint uit, alleen lokaal, alleen gratis AI) en eind-tot-eind met een nagebootste Parakeet als terugval;
+Vitest (scherm, regels van de demo, meeschrijven en Hey ARIA met online aan). **Niet getest:** tegen het echte OpenAI (tegoed is op en
+het kost geld), met een echte microfoon, op Windows/macOS. **Zelf testen** (pas met tegoed bij OpenAI): Voice Studio → Snelheid van
+gesprekken → Online herkenning (OpenAI): zonder sleutel is de schakelaar grijs; vul je OpenAI-sleutel in, zet de schakelaar aan
+en stel ARIA een vraag met de praatknop. Bij Stemprestaties staat "online via OpenAI", of "terugval: online herkenning (OpenAI)
+mislukte (…)", en bij het blok "Deze maand x van 60 minuten online gebruikt". Haal je internet weg: ARIA verstaat je lokaal, met de
+reden erbij.
+
+## ARIA en de eigen broncode: eerlijk, via GitHub, lezen en wijzigen in de chat (B380–B382) (28-11)
+
+✅ Samengevoegd (PR #587, 28-11), nog geen release.
+
+- **Eerlijk (B380):** zonder broncodemap zegt ARIA niet meer "ja, ik kan dat", belooft ze niet "ik kom zo bij je terug",
+  zet ze geen verzonnen teamlid ("arnet") in en noemt ze de schermnaam: Instellingen → AI & Agents → ARIA-acties →
+  "ArnetOS-broncodemap". "Die instelling is niet beschikbaar in jouw versie" wordt weggehaald, ook bij een vervolgvraag.
+  Een zip met een binnenmap werkt nu ook. Zoeken in de code gaat op losse woorden ("microfoon knop aria avatar" vindt nu
+  iets). "Zoek naar bugs" zoekt in de code als het gesprek daarover gaat. Zoeken op "broncode" bij Instellingen vindt het blok.
+- **Via GitHub, alleen lezen (B381):** zonder map leest ARIA de broncode van de openbare repository
+  (standaard `MrAdo88/ArnetOs-E-commerce-edition`, tak `main`; instelbaar in hetzelfde blok, leeg = uit). Zonder sleutel
+  60 verzoeken per uur; ARNET bewaart wat al gelezen is. Aanpassen kan via GitHub nooit.
+- **Lezen en wijzigen in de chat (B382):** ARIA kan zelf zoeken → een stuk lezen (hooguit 300 regels) → verder denken
+  (hooguit 3 automatische stappen per vraag) → een wijziging voorstellen. Je ziet eerst de diff met **Toepassen** en
+  **Niet doen**; pas na Toepassen schrijft ARNET (met back-up en Ongedaan maken). Alleen met een lokale map. Je ziet de
+  wijziging in de app pas na opnieuw bouwen (een eigen build of een nieuwe release).
+
+Getest: kerntests (ook tegen een nagebootste GitHub-server: succes, 401, 403, 404, te groot, limiet), Vitest, en met het
+echte GPT-4.1 via `assistent::ask` op Linux (zonder map, via de openbare GitHub-repository en met een lokale map; de
+schermstappen nagebootst in een tijdelijk programma). Niet getest: de geïnstalleerde app zelf, Windows/macOS, het
+echte klikken op Toepassen in de app, en een eigen GitHub-leessleutel tegen het echte GitHub.
+Na de review (zelfde werktak) zijn 14 punten verholpen, elk met een test (zie B382). Oude cachemappen van een eerder
+ingestelde repository worden sinds B383 ook opgeruimd.
+
+**Meting na de review (B383, 28-11, echte GPT-4.1, op Linux via de kern; schermstappen nagebootst):** "zoek waar de noodstop
+wordt gecontroleerd" → ARIA zoekt zelf en noemt daarna de juiste bestanden en `emergency_active`. "Verander in het menu de
+naam Helpers naar Agents" (lokale kopie) → zoeken, lezen, en in de 3e stap een echt voorstel (`group.hulpjes` in
+`i18n/nl.ts`, Toepassen niet geklikt). "Maak van de knoppen onder de ARIA-avatar één uitklapknop" → zoeken en twee keer lezen
+zonder voorstel; daarna was het OpenAI-tegoed op, dus de laatste stap is niet gemeten. Daarop B383 gebouwd (laatste stap
+zegt eerlijk dat ARIA stopt); B383 zelf is alleen met kerntests getest, niet met het echte model.
+
+**Meting met Claude Opus 5.5 (29-11, zelfde opstelling, op B383):** noodstop → zoeken, lezen, en daarna een juist antwoord
+(`emergency_active` in `store.rs`, `guard` in `runtime.rs`, met uitleg). Helpers → Agents → voorstel in `i18n/en.ts`, met de
+waarschuwing dat één test op "Helpers" let en de vraag of "Hulpjes" (Nederlands) ook moet; het voorstel kwam twee keer
+(daarop B384). Uitklapknop → binnen 3 stappen een voorstel (`<details>` om de knoppen in `VoicePanel.tsx`), door ARIA zelf
+"(begin)" genoemd: alleen het eerste deel; niet toegepast en niet gebouwd, dus niet bekend of het zo compileert.
+Toepassen is in geen van de metingen geklikt. Duidelijk beter dan GPT-4.1, dat bij de uitklapknop geen voorstel deed.
+
+**Proef: ARIA bouwt de uitklapknop in een testkopie (29-11, Claude Opus 5.5, Toepassen nagebootst in de kopie, niet in de
+repository):** 3 voorstellen toegepast, ARIA zei "af", maar 32 van de 685 tests faalden (knoppen standaard dicht). Na de
+testuitslag zette ARIA de knoppen standaard open (eerlijk gemeld): 685 groen, bouw en typecontrole groen, schermafbeelding
+open/dicht. Daarop B385: ARIA vraagt zelf de tests (na jouw Bevestigen) en zegt pas "af" na geslaagde tests.
+
+**Tweede proef met B385 (29-11, Claude Opus 5.5, testkopie):** opdracht "één knop Spraak, standaard dicht, woord leesbaar,
+tests bijwerken zonder ze zwakker te maken, alle tests moeten slagen". ARIA zocht en las (3 stappen), deed 2 voorstellen
+(toegepast), vroeg zelf `arnet_code_testen` ui (Bevestigen nagebootst): 686 geslaagd, en zei pas daarna "af". In de browser
+(demomodus, Linux) gecontroleerd: dicht alleen "Spraak", open de knoppen. Wat ARIA miste: een test voor het uitklappen zelf
+(de bestaande tests vinden knoppen ook in een dicht blok), vertaling en opmaak buiten de code; dat is aangevuld en als B386
+in de app gezet. **Zelf testen** (na de volgende release): rechts onder de avatar staat één knop "Spraak"; klik erop en
+Praat, Afbeelding, Video en Taken klappen uit; nog een klik klapt ze in. Niet getest: Windows/macOS en de geïnstalleerde app.
+
+**Zelf testen** (na een release of eigen build): 1) Vraag ARIA "Kun je je eigen broncode lezen?" zonder map: ze zegt dat
+ze alleen kan lezen via GitHub. 2) "Zoek in je broncode waar de noodstop wordt gecontroleerd": ARIA zoekt en antwoordt
+daarna zelf met de plek (`emergency_active` in `store.rs`). 3) Zet bij ARIA-acties een broncodemap (git-kopie of
+uitgepakte zip) en zet niveau 4 aan; vraag "verander naam Hulpjes in het menu naar Agents": je krijgt een diff met
+Toepassen / Niet doen. Klik Niet doen: er verandert niets.
+
+**Optioneel: eigen GitHub-leessleutel** (alleen voor een hogere limiet; de repository is openbaar): ga op github.com naar
+Settings → Developer settings → Personal access tokens → Fine-grained tokens → *Generate new token*
+(github.com/settings/personal-access-tokens/new). Kies bij *Repository access* "Only select repositories" en alleen
+`ArnetOs-E-commerce-edition`; bij *Repository permissions* alleen **Contents: Read-only** (Metadata: Read-only komt
+vanzelf). Plak de sleutel in ARNET bij Instellingen → AI & Agents → ARIA-acties → "GitHub-leessleutel", **nooit in de chat**.
+
+## Spraakplan fase 5: onderbreken op spraakdetectie gebouwd (B377) (28-11)
+
+⏳ Op de werktak `claude/spraak-fase-5-inbouw`. Staat "Onderbreken met je stem" aan en is de spraakdetectie gedownload,
+dan luistert tijdens ARIA's antwoord ook de spraakdetectie mee: dan kan ARIA ook stoppen als je niet harder praat dan haar
+echo. Dat gebeurt alleen als de webweergave meldt dat
+haar echo-onderdrukking aan staat (gemeld, niet gemeten), niet in de eerste halve seconde van een antwoord, en (nog) niet
+op Linux; anders werkt het zoals voorheen (op geluidsniveau). Onderbreekt de spraakdetectie ARIA twee keer vlak na het
+begin, dan zet ARNET haar voor de rest van de sessie uit. Bij Stemprestaties staat onder
+"Onderbreken" hoe het bij jou werkte. Getest: kerntests met een nagebootst programma, Vitest, een echte run van het
+nieuwe hulpprogramma op Linux (zonder microfoon). Niet getest: een echte luidspreker en microfoon, Windows/macOS, de
+geïnstalleerde app. **Zelf testen** (na de volgende release): Voice Studio → "Onderbreken met je stem" aan, spraakdetectie
+downloaden, iets vragen en tijdens het antwoord gewoon praten; daarna op het dashboard bij Stemprestaties kijken wat er
+bij "Onderbreken" staat (graag doorgeven, per computer).
+
+## Spraakplan fase 6: videokaart gemeten (B378) (28-11)
+
+✅ Gemeten op Kaggle (videokaart NVIDIA T4, 16 testzinnen). Parakeet is op de processor al snel genoeg (0,65 s per zin);
+met de videokaart niet sneller (0,68 s). Whisper kon de videokaart daar niet gebruiken (Vulkan zonder NVIDIA-stuurprogramma,
+CUDA-bouw mislukte). **Advies:** de videokaart standaard uit laten. Er komen geen verdere Kaggle-runs.
+
+## Spraakplan fase 5: onderbreken met je stem – onderzocht (B376) (28-11)
+
+⏳ Op de werktak `claude/spraak-fase-5` (meetscript en documentatie, niets in de app). **Gemeten** (nagebootste echo):
+de huidige manier van onderbreken mist veel (7–16 van 21 keer) omdat de galm van ARIA's stem hem in de war brengt.
+Echo-onderdrukking plus de spraakdetectie die ARNET al heeft, werkt veel beter: nooit te vroeg, nooit gemist, binnen
+±0,45 s, zolang de luidsprekers niet even hard zijn als jij. Ruisonderdrukking helpt niet. **Voorstel (wacht op
+akkoord):** onderbreken op spraakdetectie bouwen; met harde luidsprekers dichtbij blijft een koptelefoon het advies.
+## Spraakplan fase 4b: meeschrijven met Kroko NL (B375) (28-11)
+
+⏳ Op de werktak `claude/spraak-fase-4b-inbouw`. Nieuwe keuze in Voice Studio → Snelheid van gesprekken → Meeschrijven:
+na een klik downloadt ARNET Kroko-ASR NL (156 MB, Banafo, CC-BY-SA) en daarna zie je tijdens het praten al wat ARIA
+verstaat ("Voorlopig: …"). De tekst die ARIA echt gebruikt, komt nog steeds van Parakeet of Whisper, met je eigen woorden.
+Standaard uit. Getest: kerntests met een nagebootst meeschrijfprogramma, Vitest, een echte run op Linux (de tekst loopt ±1 s
+achter op wat je zegt). Niet getest: Windows/macOS, de geïnstalleerde app, een echte microfoon. **Zelf testen** (na de volgende release): Voice Studio → Meeschrijven →
+"Kroko NL downloaden", dan "Meeschrijven aan", houd de praatknop in en praat: onder de knop verschijnt de tekst al
+terwijl je praat; bij Stemprestaties staat "meeschrijven: Kroko NL".
+Na de review: loslaten geeft de opname goedkoop vrij (`STOP`), het hulpprogramma weigert stukken na het einde, geen
+herstart midden in een opname, de downloadknop alleen als het programma er is, licentie overal "CC-BY-SA".
+## Spraakplan fase 4b: Kroko NL gemeten (B374) (27-11)
+
+⏳ Op de werktak `claude/spraak-fase-4b` (alleen meetscript en documentatie). Het Nederlandse meeschrijfmodel Kroko-ASR NL
+(Banafo, CC-BY-SA, 156 MB) is in de testomgeving gemeten en weer verwijderd. **Uitkomst** (computerstemmen): iets minder
+woordfouten dan Parakeet (11,0 % tegen 13,3 %), veel beter bij korte antwoorden (15 % tegen 40 %), de eerste woorden
+staan er 1,1 s na het begin van het praten en worden niet meer herschreven. **Advies (wacht op akkoord):** inbouwen als
+extra keuze voor meeschrijven, maar eerst testen met jouw eigen stem. Niets in de app veranderd.
+
+## Spraakplan fase 4a: Parakeet blijvend geladen (B373) (27-11)
+
+⏳ Op de werktak `claude/spraak-fase-4a`. ARIA verstaat je met Parakeet na de eerste vraag veel sneller: het model
+blijft geladen in een klein eigen hulpprogramma (`arnet-parakeet`, zonder netwerk). **Gemeten** (echt, hier gebouwd):
+eerste vraag ±2 s, daarna 0,25 s per vraag (met eigen woorden 0,46 s), tegen ±1,8–2,3 s per vraag nu. Na 10 minuten
+niets doen ruimt ARNET het weer op; gaat er iets mis, dan gebruikt ARNET het oude losse programma (lukt het
+laden niet, dan probeert ARNET het pas na een herstart van de app opnieuw). Getest: kerntests met
+een nagebootst hulpprogramma (vraag/antwoord, fout, tijdslimiet, opruimen, niets doen), een echte run op Linux.
+Niet getest: Windows en macOS (pas in de volgende release-bouw), de geïnstalleerde app. **Zelf testen** (na de
+volgende release, met Parakeet): stel ARIA twee vragen achter elkaar; bij Stemprestaties staat bij de tweede
+"Parakeet TDT v3 (blijvend geladen)" en een veel kortere tijd.
+## Spraakplan fase 4a/4b: onderzocht (B372) (27-11)
+
+⏳ Op de werktak `claude/spraak-fase-4` (alleen documentatie en het meetscript). **Gemeten:** Parakeet blijvend
+geladen zou per vraag ±1,6 s schelen (1,81 s → 0,24 s; met eigen woorden 2,28 s → 0,43 s; Python-benadering).
+**Niet gebouwd:** de server die in het Sherpa-ONNX-pakket zit, luistert op het hele netwerk en kan niet beperkt worden
+tot alleen deze computer; dat past niet bij "spraak blijft lokaal". **Voorstel (wacht op akkoord):** een eigen klein
+hulpprogramma `arnet-parakeet` zonder netwerkpoort. Voor meeschrijven (fase 4b) is Kroko-ASR NL (CC-BY-SA, ±125–156 MB)
+het enige Nederlandse streamingmodel; eerst meten, na akkoord voor die download.
+## Spraakplan fase 3: je eigen woorden (B371) (27-11)
+
+⏳ Op de werktak `claude/spraak-fase-3`. ARIA verstaat namen uit je eigen winkel beter: je bedrijfsnaam, je best
+verkopende producten, klanten en leveranciers uit Relaties, en een eigen woordenlijst (Voice Studio → Eigen woorden).
+Parakeet krijgt ze als "hotwords" (met een klein extra bestand van 1 MB), Whisper als korte hint bij vragen van
+3 seconden of langer, en daarna zet ARNET een verkeerd verstane naam voorzichtig terug ("humora lampen" → "Lumora
+lampen"; nooit andere getallen, nooit over gewone woorden). **Gemeten** (computerstemmen): woordfouten met Parakeet
+13,8 % → 7,6 %, met Whisper small 16,4 % → 9,0 %; gewone korte zinnen niet slechter; 53 verbeteringen, 0 onterecht.
+Getest: kerntests (nagebootst Parakeet-programma, ook eind-tot-eind), Vitest, meting in Python met het echte
+whisper-cli. Niet getest: het echte Parakeet-programma met hotwords in de app, echte microfoon, Windows/macOS.
+**Zelf testen:** Voice Studio → Eigen woorden → voeg een productnaam toe (bijv. een merknaam die ARIA nu fout
+verstaat), zeg hem daarna in een zin tegen ARIA; bij Stemprestaties zie je "verbeterd: … → …" als ARNET hem
+rechtzette. Heb je Parakeet al, druk dan bij Eigen woorden op "Downloaden (1 MB)".
+## Spraakplan fase 2: spraakdetectie en Whisper-venster (B366) (27-11)
+
+⏳ Op de werktak `claude/spraak-fase-2`. Projectakkoord voor spraakplan fase 2–6 (fase 7 online, grote downloads en
+releases apart). **Veranderd:** ARNET luistert eerst of er echt gesproken wordt (spraakdetectie Silero VAD, 1 MB, na
+een klik in Voice Studio of samen met Parakeet). Bij stilte, ruis, muziek of tikken start de spraakherkenning niet en
+zegt ARIA eerlijk "niets verstaan". Whisper small "snel" kijkt nu naar een ruimer stuk van de opname, zodat korte
+antwoorden niet meer half of dubbel worden verstaan. **Gemeten** (computerstemmen): verzonnen tekst bij opnames
+zonder spraak 32 → 8 (Whisper small) en 4 → 2 (Parakeet), geen enkele echte zin verloren; korte antwoorden bij small
+20 % → 7 % woordfouten, even snel. Getest: kerntests (met nagebootst detectieprogramma), Vitest, meting met het echte
+whisper-cli v1.9.5. Niet getest: het echte detectieprogramma in de app, echte microfoon, Windows/macOS.
+Achtergrondgepraat van anderen telt nog als spraak. **Hoe test je het zelf:** Voice Studio → Snelheid van gesprekken
+→ "Spraakdetectie downloaden"; houd de praatknop in zonder iets te zeggen (of tik op het toetsenbord): ARIA zegt
+"niets verstaan"; zeg daarna "ja": dat komt door. Bij Stemprestaties staat "spraakdetectie" bij de herkenning.
+## Spraakplan fase 0 en 1 (B362) (27-11)
+
+⏳ Op de werktak `claude/spraak-fase-0-1`. **Gemeten** (`docs/SPRAAK-METING.md`, met computerstemmen, geen echte
+microfoon): Parakeet maakt 5 % woordfouten in schone zinnen in 0,25 s per zin, Whisper base 15 %, Whisper turbo
+5 % maar ±18 s; het oude filter gooide 56 goed herkende korte antwoorden weg, het nieuwe geen. Niet gemeten: of een
+verzonnen los "ja" bij tikken of achtergrondgeluid nog wordt tegengehouden (alleen een kerntest met tikken). **Veranderd:** een kort
+"ja", "oké" of "dank je" komt nu door als je echt iets zei; de regel "Spraak" in het spraakpaneel toont de motor die
+echt gebruikt werd (en een mislukte Parakeet met terugval naar Whisper); de opname wordt netter naar 16 kHz omgezet.
+Getest: kerntests (Rust), Vitest en de meting in Python; niet getest met een echte microfoon, op Windows/macOS of met de
+whisper die de app meelevert. Volgende stap (wacht op akkoord): small "snel" zonder venster op maat nameten met de
+app-whisper, en spraakdetectie (VAD) tegen verzonnen zinnen bij ruis.
+
+## Gebeurteniswerk als mail klaarzetten (B355) (27-11)
+
+⏳ Op de werktak `claude/mail-via-goedkeuring-b355`. Bij afgerond werk uit een gebeurtenis (factuur betaald, offerte
+geaccepteerd, nieuwe klant) staat op Taken → "Vanzelf na een gebeurtenis" → "Werk uit een gebeurtenis" de knop "Als mail
+klaarzetten". Je ziet ontvanger, onderwerp en tekst, past ze aan en drukt "Klaarzetten voor goedkeuring": de mail staat
+dan bij Goedkeuringen en gaat pas via Gmail of Outlook weg als jij hem goedkeurt. Per werk staat hooguit één mail open; is die
+afgewezen of mislukt, dan kun je opnieuw een mail klaarzetten. Taken toont de echte stand (wacht, verstuurd, afgewezen,
+mislukt, onzeker). Ook opgelost: een schrijfopdracht van een gebeurtenis kon niet "klaar" worden zonder gereedschap.
+Getest: kerntest
+(nagebootste Google-koppeling, niets verstuurd) en Vitest; niet getest met een echt Gmail/Outlook-account.
+
+## Uitleg over verzenden blijft staan (B354) (27-11)
+
+⏳ Op de werktak. ARIA's levertijd-advies ("bestellingen na dinsdag worden donderdag verstuurd") werd soms weggehaald,
+met een onterechte waarschuwing "ARNET heeft niets verstuurd". Nu blijft zo'n uitleg staan; een echte bewering ("ik heb
+je bestelling verstuurd") gaat er nog steeds uit. Getest: kerntest en 6 gesprekken met het echte GPT-4.1 via de kern.
+
+## Eindtest D: testproduct als concept (B353) (27-11)
+
+✅ Webshop → Proefwijziging: nieuwe knop "Testproduct als concept (D)". Na je goedkeuring maakt ARNET "ARNET-proef (mag
+weg)" aan als concept in Shopify (niet zichtbaar voor klanten) en leest terug of het er echt staat; alleen dan wordt D
+"ja". Verwijderen doe je zelf in Shopify. Ook bij gewone nieuwe producten leest ARNET nu terug. Getest met tests en in de
+demo; nog niet met je echte winkel.
+
+## Proefwijziging met je echte winkel (B351) (27-11)
+
+✅ Webshop → Proefwijziging met je echte winkel: kies een testproduct en klik "Proef starten (+1)", keur goed bij
+Goedkeuringen, en ARNET voert het uit in Shopify en leest terug of het klopt. Daarna "Terugzetten". Een checklist laat
+per stap ja / nee / nog niet zien, met een bewijstekst. Getest met tests (ook tegen een nagebootste Shopify) en in de
+demo (die voert niets uit); nog niet met je echte winkel. Taak voor de founder: deze proef één keer doen en een foto
+van de checklist sturen.
+
+## Voorraad in twee richtingen (B349) (27-11)
+
+⏳ Op de werktak `claude/voorraad-twee-richtingen-b349` (nog geen PR). Nieuwe schakelaar bij Webshop → Voorraad gelijk
+houden: "Verkopen in andere winkels ook van de leidende voorraad afhalen" (standaard uit). Aan: een nieuwe verkoop op
+bol.com of WooCommerce gaat (na jouw goedkeuring of als routine binnen je grenzen) ook van de voorraad in de leidende
+winkel af, per verkoopregel één keer. Databaseversie 81. Getest: kerntests, Vitest-test voor de schakelaar en
+`arnet-agentd --once` op een testdatabase (WooCommerce-verkoop van 2 → bol.com-voorraad 5 → 3 klaargezet, tweede ronde
+niets dubbel). Aparte review verwerkt: gelijk houden draait een verkoop elders niet meer terug, klaarzetten is
+"eerst meetellen, bij fout terugdraaien", negatieve voorraad gaat nooit omhoog. Niet getest tegen echte winkels. Nog niet: verkopen in Shopify en Amazon meetellen; geannuleerde
+bestellingen terugzetten.
+
+## Cijfers van TikTok en Instagram (B350) (27-11)
+
+⏳ Op de werktak `claude/sociale-cijfers-b350`. Bij Groei staat een kaart "Cijfers van TikTok en Instagram" met de knop
+"Cijfers ophalen": volgers, likes en per video of post de weergaven, likes en reacties (alleen lezen). De runtime haalt
+ze ook één keer per dag op als een kanaal gekoppeld is; ARIA kent de stand met datum. Getest tegen een nagebootste
+server, **niet** tegen het echte TikTok of Instagram. **Voor de founder:** in je TikTok-app (developers.tiktok.com) de
+rechten `user.info.stats` en `video.list` aanzetten (product Display API) en daarna bij Groei → TikTok op "Koppel
+opnieuw met cijfers" klikken (de gewone koppeling vraagt die rechten niet, zodat plaatsen blijft werken); voor
+Instagram zijn de bestaande rechten genoeg.
+
+## Vanzelf na een gebeurtenis: factuur, offerte, nieuwe klant (B348) (27-11)
+
+⏳ Op de werktak. Bij Automatiseringen staat een nieuwe kaart "Vanzelf na een gebeurtenis". Zet je "Factuur betaald",
+"Offerte geaccepteerd" of "Nieuwe klant in Relaties" aan, dan zet ARNET daarbij zelf een opdracht klaar voor een
+specialist (een bedank-, bevestigings- of welkomstmail als concept). Versturen gaat altijd via Goedkeuringen. Getest:
+kerntest met echte facturen, offertes en relaties in een testdatabase, en een schermtest; niet in het echte venster.
+
+## ARIA stelt zelf herinneringen voor (B347) (27-11)
+
+⏳ Op de werktak. Zegt de gebruiker iets blijvends ("ik verstuur alleen op dinsdag en donderdag"), dan stelt ARIA voor
+om dat te onthouden. Het voorstel wordt pas gebruikt na goedkeuring (Agents → Instellingen → Geheugen); verzonnen,
+dubbele of geheime voorstellen bewaart ARNET niet. Getest: kerntests en een gesprek met het echte GPT-4.1 via de kern.
+Volgende stappen (akkoord gegeven): meer gebeurtenissen, voorraad in twee richtingen, TikTok/Instagram-cijfers.
+
+## ARIA kent haar eigen brein, en "onthoud dat …" (B345) (27-11)
+
+⏳ Op de werktak. ARIA is gevraagd hoe zij, ARNET Brain en haar autonomie beter kunnen (verslag:
+`docs/ARIA-FEEDBACK-GESPREK.md`). Ze kende haar eigen onderdelen niet en zei daardoor dingen die niet kloppen. Nu
+krijgt ze de echte stand van haar geheugen, gebeurtenissen, model, routinewerk en urenregistratie mee, kan de
+gebruiker zeggen "onthoud dat …", en krijgt een gewone vraag met "welke" geen nepmelding over automatiseringen
+meer. Getest: kerntests en schermtest, plus een gesprek met het echte GPT-4.1 via de kern (niet in het venster zelf).
 
 ## Vanzelf bij lage voorraad (B331) (26-11)
 
@@ -32,6 +328,31 @@ die jij kiest. Je krijgt een aanvulvoorstel (bijbestellen doe je zelf); het team
 nieuwe voorraad. Een andere winkelwijziging wacht op jouw goedkeuring (of gaat als routine als je dat aanzette). Werkt
 alleen zolang ARNET of de achtergronddienst draait. Getest met tests en in de demo (de demo start zelf
 niets); nog niet met een echt taalmodel of je echte winkel.
+
+## Eenvoud ronde 2, deel A: grotere letters in de pagina's (B342) (27-11)
+
+- Kleine letters in alle pagina's groter; piepkleine tekst van 1.753 naar 196 stukjes (gemeten op 40 pagina's).
+- Volgende: deel B (gewone woorden in de pagina's) en C (overlappende schermen samenvoegen), elk eerst met schermafbeeldingen.
+## Eenvoud ronde 3 (B356) (27-11)
+
+- Duidelijke namen: Alle hulpjes, Opdrachten en instellingen. Nieuwe menuteksten ook in het Engels en Arabisch.
+- Technische schermen (Gevorderd, Eigen server, AI kiezen) met een gewone inleiding en "?"-uitleg.
+
+## Eenvoud ronde 2, deel C: samengevoegde schermen (B352) (27-11)
+
+- Boekhouding met tabbladen (Btw en kasboek, Winst en kosten, Grootboek) en Koppelingen met tabbladen (Apps koppelen, Gevorderd,
+  Software-overzicht, Eigen server). Oude pagina's openen als tabblad; zoeken en vastzetten werken nog. Getest met schermtests.
+
+## Eenvoud ronde 2, deel B: gewone woorden in de geldschermen (B343) (27-11)
+
+- Kwartalen als "okt–dec 2026", een "?"-knop met uitleg bij vaktermen (verlegde btw, CAMT.053), en gewone woorden in Facturen, Bank,
+  Boekhouding, Grootboek, Inkoop, Uren en Financiën. Getest met schermtests en in de browser-demo.
+
+## Eenvoud fase 5: opnieuw getest en beoordeeld (B341) (27-11)
+
+- Zelfde test als fase 1: alle 40 pagina's en 480 knoppen nog aanwezig, geen fouten, alle gebruikerstaken lukken (`docs/GEBRUIKERSTEST.md`).
+- Een aparte beoordeling vond o.a. dat op een smal venster het menu ontbrak en dat het noodstop-venster in de lichte weergave onleesbaar was; opgelost met tests.
+- Nog open: kleine letters en vaktaal binnen de pagina's, vertaling van de nieuwe menuteksten, test in de echte app.
 
 ## Eenvoud fase 4: rustig en in gewone woorden (B335) (27-11)
 
@@ -78,6 +399,12 @@ de kern en met de demo-versie; nog niet met je echte winkels.
 zegt per handeling (lezen, prijs, voorraad, publiceren) ja of nee, met wat er ontbreekt. Bij bol.com, WooCommerce en
 Amazon staat "onbekend" (die geven geen lijst). ARIA en de agents kunnen dit ook opvragen. Getest tegen een
 nagebootste Shopify; nog niet met je echte winkel.
+
+## ARIA: langer geheugen (B344) (27-11)
+
+- Bij een lang gesprek gaan je eigen eerdere berichten letterlijk mee naar de AI, naast de laatste 12 berichten.
+  ARIA weet zo nog wat je eerder vertelde (in de test: de prijs van je product na 15 berichten).
+- Getest in de kern en met het echte GPT-4.1. Niet in de app.
 
 ## ARIA-ondernemerstest en verbeteringen (B340) (27-11)
 
@@ -332,6 +659,20 @@ qwen2.5:7b (anders gestelde vraag: 66). Rapport met logboek per vraag: `reports/
   ze na het taaloordeel nog kunnen worden uitgebracht (apart akkoord).
 - Taaloordeel ronde 1 (B336): blind door een aparte Claude-agent (op verzoek van de founder). v0.7 schrijft het best
   (6 van 10, cijfer 4,0 tegen 2,8 basis), maar geen tekst kan zo online. v0.7 is de kandidaat; uitbrengen apart akkoord.
+- Dunky in de app (B346): bij AI kiezen → Ollama het blok "Dunky (proefversie)". Je kiest het Dunky-bestand; ARNET
+  controleert het en zet het in Ollama (sinds B360 zonder rol Klein). Getest met een echte Ollama (zelfde cijfers als
+  de meting); de knop zelf nog niet in de echte desktopapp. Het bestand staat bij de proefrelease `dunky-v0.7`
+  (zelfde controlegetal als gemeten); de app noemt het downloadadres.
+- ARIA-proef met Dunky (B360): snel genoeg, maar als gesprekspartner niet bruikbaar (verzon acties). ARNET kiest
+  Dunky nooit meer zelf; de eerlijkheidscontrole vangt nu ook "de prijs is nu € …". Dunky moet eerst leren op de
+  echte opdrachten van de app.
+- ARIA gemeten zoals in de app (B361): basismodel en Dunky v0.7, elk 3 keer 28 vragen. Allebei zwak als ARIA
+  (blind oordeel 2,1 en 2,4 op 5). De grootte van het model (1,5 miljard) is de grens, niet het bijtrainen.
+- ARIA met Qwen2.5 7B (B365): duidelijk beter (blind 3,2 tegen 2,0 op 5; 17 van 28 keer het beste antwoord), maar
+  nog niet goed. Advies: op je eigen computer qwen2.5:7b als ARIA-model (gratis, lokaal).
+- Aparte ARIA-testset en geldherkenning (B370): 40 vragen van een aparte agent (alleen totalen). Daaruit bleek dat
+  ARNET veel geldopdrachten (terugbetalen, inkopen, offertes, budget) niet herkende. Verbeterd met een nauwe regel
+  (zin begint met een geld-werkwoord), zonder vals alarm; een deel van de geldvragen in de aparte set wordt nog niet herkend.
 
 ## Universal Agent Workspace: sessies (B263) (23-11)
 
@@ -909,8 +1250,10 @@ Inventaris en plan: [`P2-AUDIT-20261105.md`](P2-AUDIT-20261105.md).
 
 ## Taken buiten Claude (founder)
 
+- [ ] Online spraakherkenning (B388) proberen met het echte OpenAI: eerst tegoed bij OpenAI (kost geld per minuut opname), dan Voice Studio → Online herkenning aan
 - [x] Nieuw Supabase-project `arnet-os` aangemaakt in Paris (B14)
 - [ ] ISO testen in VirtualBox (Fase 1–3), vooral een **volledige installatie**
+- [ ] TikTok-cijfers (B350): in je TikTok-app de rechten `user.info.stats` en `video.list` (Display API) aanzetten, daarna bij Groei → TikTok op "Koppel opnieuw met cijfers" klikken
 - [x] Shopify: Dev Dashboard-app + dev-store `arnet-test` gemaakt en gekoppeld
 - [ ] Shopify: een paar testproducten (één met voorraad ≤ 5) en een testbestelling toevoegen
 - [x] Shopify Client-secret vernieuwd (29-10)
@@ -932,6 +1275,8 @@ Inventaris en plan: [`P2-AUDIT-20261105.md`](P2-AUDIT-20261105.md).
 - [x] Desktop-updatesleutel laten maken in GitHub ([`DESKTOP-UPDATES.md`](DESKTOP-UPDATES.md)) en het tijdelijke token + `ARNET_SETUP_TOKEN` weer verwijderd (29-10)
 - [ ] Autonome ontwikkelaar echt laten repareren (optie B, B189): op je pc 1) Node.js LTS installeren (nodejs.org), 2) Ollama installeren (ollama.com), 3) in ARNET de pagina AI Connect openen (AI-regel in de zijbalk) → "Gratis AI op deze computer (Ollama)" → het model `qwen2.5-coder:14b` downloaden (±9 GB; bij minder dan 16 GB geheugen `qwen2.5-coder:7b`), en bij Instellingen → AI & Agents → AI-aanbieder Ollama met dat model kiezen, 4) Dashboard → Jouw werkplek → AI-codeerhulp → "AI-proef starten", 5) in Goedkeuringen de testrun goedkeuren. Of: een eigen AI-sleutel in ARNET (de echte AI-route op GitHub-machines lukte niet met kleine modellen, B185) (GitHub Models is sinds 30-07-2026 door GitHub stopgezet, B188; dat alternatief vervalt)
 - [ ] Optioneel: GitHub-sleutel (fine-grained, alleen jouw repositories) invullen in Dashboard → Jouw werkplek → AI-codeerhulp, en daar één codeerhulp (bijv. Aider) laten installeren
+- [ ] Optioneel (B381): eigen GitHub-leessleutel voor de broncode (alleen Contents: Read-only op `ArnetOs-E-commerce-edition`) invullen bij Instellingen → AI & Agents → ARIA-acties; alleen nodig als de limiet van 60 verzoeken per uur te krap is
+- [ ] Na de volgende release (B380–B382): ARIA en de broncode testen zoals beschreven bij "ARIA en de eigen broncode" hierboven
 - [ ] ARNET Desktop v0.4 (of nieuwer) op de eigen pc installeren en proberen: YouTube koppelen, opdrachtbalk met Ollama, factuur-PDF, inloggen, automatische update
 
 

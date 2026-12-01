@@ -2801,12 +2801,23 @@ pub fn run() {
             apps::shop_rights,
             apps::shop_context,
             apps::event_config,
+            apps::proof_status,
+            apps::proof_start,
+            apps::proof_revert,
+            apps::proof_product,
             apps::event_config_set,
             apps::event_runs,
+            apps::event_kinds,
+            apps::event_kind_set,
+            apps::event_mail_work,
+            apps::event_mail_concept,
+            apps::event_mail_propose,
             apps::shop_rights_check,
             apps::stock_sync_get,
             apps::restock_suggestions,
             apps::stock_sync_set,
+            apps::stock_deduct_get,
+            apps::stock_deduct_set,
             apps::stock_sync_plan,
             apps::stock_sync_run,
             apps::apps_meta_propose,
@@ -2821,6 +2832,16 @@ pub fn run() {
             n8n_bridge::n8n_create_draft,
             spraak::voice_status,
             spraak::voice_install_stt,
+            spraak::voice_words,
+            spraak::voice_words_add,
+            spraak::voice_words_remove,
+            spraak::voice_words_options,
+            spraak::voice_live_begin,
+            spraak::voice_live_push,
+            spraak::voice_live_end,
+            spraak::voice_barge_begin,
+            spraak::voice_barge_push,
+            spraak::voice_barge_end,
             spraak::voice_install_engine,
             spraak::voice_install_voice,
             spraak::voice_install_custom,
@@ -2834,6 +2855,7 @@ pub fn run() {
             spraak::voice_design_save,
             spraak::voice_speak_cancel,
             spraak::elevenlabs_usage,
+            spraak::voice_online_usage,
             spraak::voice_speak,
             spraak::voice_save,
             leren::learn_overview,
@@ -2904,6 +2926,8 @@ pub fn run() {
             groei::growth_tiktok_connect,
             groei::growth_tiktok_disconnect,
             groei::growth_propose_tiktok,
+            groei::growth_social_stats,
+            groei::growth_social_stats_fetch,
             groei::growth_pinterest_state,
             groei::growth_pinterest_connect,
             groei::growth_pinterest_disconnect,
@@ -3014,6 +3038,7 @@ pub fn run() {
             aiconnect::arnet_llm_catalog_progress,
             aiconnect::arnet_llm_catalog_cancel,
             aiconnect::ollama_pull,
+            aiconnect::dunky_toevoegen,
             aiconnect::ollama_pull_progress,
             aiconnect::ollama_delete,
             aiconnect::ollama_unload,
@@ -3258,6 +3283,9 @@ pub fn run() {
             // Blijvende spraakherkenning (B177) netjes stoppen; geen los proces achterlaten.
             if let tauri::RunEvent::Exit = event {
                 arnet_core::spraak_server::stop();
+                arnet_core::spraak_parakeet::HELPER.stop();
+                arnet_core::spraak_kroko::KROKO.stop();
+                arnet_core::spraak_onderbreken::VAD_LIVE.stop();
                 arnet_core::spraak::piper_worker::stop();
             }
         });

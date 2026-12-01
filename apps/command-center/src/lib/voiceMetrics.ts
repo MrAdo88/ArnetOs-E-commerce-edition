@@ -26,6 +26,10 @@ export interface VoiceTurn {
   interrupted?: boolean;
   /** Hoe snel het voorlezen stopte na onderbreken (ms). */
   stopMs?: number;
+  /** Hoe onderbreken met je stem tijdens dit antwoord werkte (B377), bijv. "spraakdetectie (echo-onderdrukking aan)". */
+  barge?: string;
+  /** Wat het onderbreken opmerkte: "spraakdetectie" of "geluidsniveau". */
+  bargeVia?: string;
 }
 
 export interface Segment {
@@ -77,7 +81,7 @@ export function mark(stage: VoiceStage, at = now(), turnId?: number) {
   changed();
 }
 
-export function note(meta: Partial<Pick<VoiceTurn, "stt" | "sttMs" | "tts" | "ai">>) {
+export function note(meta: Partial<Pick<VoiceTurn, "stt" | "sttMs" | "tts" | "ai" | "barge">>) {
   if (!active) return;
   Object.assign(active, meta);
   changed();
@@ -90,10 +94,11 @@ export function fail(message: string) {
 }
 
 /** Onderbroken door de gebruiker; `stopMs` = hoe snel het geluid stopte. */
-export function interrupted(stopMs: number) {
+export function interrupted(stopMs: number, via?: string) {
   if (!active) return;
   active.interrupted = true;
   active.stopMs = Math.round(stopMs);
+  if (via) active.bargeVia = via;
   changed();
 }
 

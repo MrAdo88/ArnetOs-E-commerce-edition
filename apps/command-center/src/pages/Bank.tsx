@@ -3,6 +3,7 @@ import { BookOpen, Link2, ShieldCheck, Unlink, Upload, X } from "lucide-react";
 import { useApp } from "../App";
 import { errorText } from "../lib/api";
 import { formatCents, readBase64 } from "../lib/format";
+import { Uitleg } from "../components/Uitleg";
 import { usePolled } from "../lib/hooks";
 import type { BankTx, Invoice, Purchase, VatCode } from "../lib/types";
 
@@ -271,7 +272,8 @@ export function Bank() {
     <div className="stack">
       <p className="lead">
         <ShieldCheck size={16} aria-hidden className="inline-icon" /> Download een afschrift in je bankapp en lees het hier in:
-        <strong> CAMT.053</strong> (ING, Rabobank, ABN AMRO, bunq, Knab, Triodos) of de CSV van ING of Rabobank. ARNET heeft
+        <strong> CAMT.053</strong>
+        <Uitleg term="CAMT.053">Een standaard bestand met je bankafschrift. In je bankapp heet dit vaak "afschrift downloaden" of "exporteren"; kies dan CAMT.053 of XML.</Uitleg> (ING, Rabobank, ABN AMRO, bunq, Knab, Triodos) of de CSV van ING of Rabobank. ARNET heeft
         <strong> geen verbinding met je bank</strong> en kan dus nooit geld overmaken. Betalingen met het factuurbedrag én
         -nummer worden vanzelf gekoppeld, ook betalingen aan leveranciers (Inkoop).
       </p>

@@ -114,12 +114,12 @@ review-agent vond 13 punten in de eerste versie (o.a. geldregels die te los ware
 | 010 | "Pas aan" / "doe het" niet herkend | `wants_change` (niet bij vragen, ontkenningen of geld) | Opgelost: Facturatie aan het werk; bij "doe het nu echt": "loopt al, niet dubbel gestart" |
 | 011 | "Niets gestart" terwijl werk liep | Melding telt lopend werk mee | Opgelost |
 | 012 | "Niets verstuurd" op de verkeerde plek | Alleen als een weggehaalde zin dat beweerde | Grotendeels: 12 → 7 keer, waarvan 5 terecht (versturen, offertes) |
-| 013 | Prijs van de gebruiker vergeten | Regel "cijfers van de gebruiker mag je herhalen" + melding dat het gesprek langer is | **Niet opgelost**: de prijs viel buiten de laatste 12 berichten en ARIA zei weer "niet genoemd". Echte oplossing: langer geheugen (punt 2) |
+| 013 | Prijs van de gebruiker vergeten | Regel "cijfers van de gebruiker mag je herhalen"; daarna langer geheugen (B344): oudere berichten van de gebruiker gaan letterlijk mee | **Opgelost met B344**: "De prijs van de 'GlansPro Ceramic 9H' coating … is €49,95. Dit bedrag had je zelf opgegeven in het gesprek." |
 | 014 | Automatiseringsmelding bij vragen | Niet bij een informatievraag | Opgelost: 7 → 1 (bij "Plan mijn werk", terecht) |
 | 015 | Geldmelding bij vragen | Uitzonderingen, maar niet als er een echte betaalopdracht in staat | Opgelost: 12 → 5, alle 5 terecht (budget, prijs, korting) |
 | 016 | Werk zonder gegevens | Regel: eerst zeggen welke gegevens ontbreken | Opgelost: Meta-rapport legt uit wat ontbreekt en vraagt om een export |
 
-Samengevat: van de 16 fouten zijn er 13 opgelost, 2 deels en 1 niet. De andere 84 antwoorden zijn niet opnieuw
+Samengevat: van de 16 fouten zijn er 14 opgelost (013 met het langere geheugen, B344) en 2 deels. De andere 84 antwoorden zijn niet opnieuw
 één voor één beoordeeld, alleen doorzocht op de vaste meldingen en de bekende fouten; daarin zag ik geen nieuwe fouten,
 op één na: "uren noteren in het Facturen- of Boekhouding-scherm" (dat kan daar niet). Een volledige herbeoordeling van
 alle 100 is niet gedaan.

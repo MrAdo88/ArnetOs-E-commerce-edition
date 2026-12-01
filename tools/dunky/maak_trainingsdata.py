@@ -35,6 +35,7 @@ REPO = HIER.parent.parent
 METING = REPO / "crates" / "arnet-core" / "data" / "metingen" / "e-commerce.json"
 # De aparte testset (B304): alleen voor de eindbeslissing. De voorbeelden mogen er net zo min op lijken.
 METING_APART = METING.with_name("e-commerce-apart.json")
+METING_ARIA_APART = METING.with_name("aria-apart.json")
 STARTGETAL = 20261125
 # Vanaf deze gelijkenis (0 tot 1) telt een trainingsvraag als bijna dezelfde als een meettaak.
 BIJNA_GELIJK = 0.75
@@ -684,7 +685,9 @@ def controleer_lek(sets):
     meting = json.loads(METING.read_text(encoding="utf-8"))["taken"]
     # Ontbreekt de aparte testset, dan stopt de controle (anders zou hij stil worden overgeslagen).
     apart = json.loads(METING_APART.read_text(encoding="utf-8"))["taken"]
-    meting = meting + apart
+    # B370: ook de aparte ARIA-testset; ontbreekt die, dan stopt de controle ook.
+    aria = [{"id": q["id"], "opdracht": q["tekst"], "soort": "aria"} for q in json.loads(METING_ARIA_APART.read_text(encoding="utf-8"))["vragen"]]
+    meting = meting + apart + aria
     opdrachten = {norm(t["opdracht"]) for t in meting}
     verboden = set()
     for t in meting:
