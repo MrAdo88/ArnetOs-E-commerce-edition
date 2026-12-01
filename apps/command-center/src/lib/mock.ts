@@ -1003,6 +1003,14 @@ export function leesBesluit(text: string): Besluit | null {
   return b.goed.length || b.wis.length || b.aanpassen.length || b.later.length ? b : null;
 }
 
+// B393: "hoe staan mijn acties?"; zelfde herkenning als `assistent::vraagt_acties`.
+export function vraagtActies(text: string): boolean {
+  const t = text.toLowerCase();
+  const woorden = t.split(/[^\p{L}\p{N}]+/u);
+  const over = ["acties", "actie", "goedkeuringen", "actions", "approvals"].some((w) => woorden.includes(w)) || woorden.some((w) => w.endsWith("wijziging") || w.endsWith("wijzigingen"));
+  return over && ["hoe staan", "hoe staat", "stand van", "status van", "gelukt", "uitgevoerd", "what happened", "status of", "did my", "how are my"].some((w) => t.includes(w));
+}
+
 // B392: "controleer mijn koppelingen"; zelfde herkenning als `koppelingcheck::gevraagd`.
 export const KOPPELINGEN_KOP = "Stand van je koppelingen";
 export function koppelingenGevraagd(text: string): boolean {
@@ -2243,6 +2251,20 @@ export function createMockBackend(
     } catch (e) {
       return `Bewaren als testgeval lukte niet: ${String(e)}`;
     }
+  };
+  const actiesStand = (): string => {
+    const wacht = approvals.filter((a) => a.status === "wacht").length;
+    let t = `Er wachten ${wacht} goedkeuring(en) op jou (Goedkeuringen).`;
+    const laatste = [...appActions].sort((a, b) => b.id - a.id).slice(0, 8);
+    if (!laatste.length) return `${t}\n\nNog geen acties bij apps of winkels.`;
+    const teken: Record<string, string> = { gedaan: "✅", mislukt: "❌", onzeker: "⚠️", afgewezen: "✖", bezig: "⏳" };
+    t += "\n\nLaatste acties bij apps en winkels:\n";
+    for (const a of laatste) {
+      const uitleg = a.error ?? a.result;
+      const status = a.status === "wacht_op_goedkeuring" ? "wacht op goedkeuring" : a.status;
+      t += `\n${teken[a.status] ?? "🕓"} ${status} · ${appName[a.app] ?? a.app}: ${a.title}${uitleg ? `: ${uitleg}` : ""} (${a.updated_at.slice(0, 16).replace("T", " ")})`;
+    }
+    return `${t}\n\n"Onzeker" betekent: de wijziging is verstuurd, maar teruglezen klopte niet of lukte niet. Kijk in de app zelf voordat je het opnieuw probeert.`;
   };
   const geheugenInGesprek = (t: string, laatste: string | null, vraagVoorLaatste: string | null): string | null => {
     if (vraagtGeheugenvoorstellen(t)) {
@@ -8360,10 +8382,9 @@ export function createMockBackend(
       if (!staged.length) {
         const reply =
           geheugenInGesprek(t, laatsteAria, vraagVoorLaatste) ??
+          (vraagtActies(t) ? actiesStand() : null) ??
           (koppelingenGevraagd(t)
-            ? `${KOPPELINGEN_KOP} (demo; alleen gelezen, niets verstuurd of gewijzigd):
-
-Dit is de demo: er is niets echt gekoppeld, dus er valt niets te testen. In de app test ARNET hier elke AI-aanbieder en winkel alleen lezend, en zegt "niet getest" waar ARNET nog geen testaanroep heeft.`
+            ? `${KOPPELINGEN_KOP} (demo; alleen gelezen, niets verstuurd of gewijzigd):\n\nDit is de demo: er is niets echt gekoppeld, dus er valt niets te testen. In de app test ARNET hier elke AI-aanbieder en winkel alleen lezend, en zegt "niet getest" waar ARNET nog geen testaanroep heeft.`
             : null) ??
           (await markeringInGesprek(agent === "aria" ? "ceo" : agent, t, teMarkeren));
         if (reply !== null) {

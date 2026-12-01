@@ -1438,6 +1438,65 @@ fn markering_in_gesprek(conn: &Connection, paths: &Paths, agent_id: &str, text: 
     }))
 }
 
+/// B393: vraagt de gebruiker naar de stand van zijn acties of goedkeuringen ("hoe staan mijn acties?",
+/// "is mijn prijswijziging gelukt?")?
+pub fn vraagt_acties(text: &str) -> bool {
+    let t = crate::intentie::normalize(text);
+    // Hele woorden ("transacties" is geen actie), behalve samenstellingen op -wijziging ("prijswijziging").
+    let over = ["acties", "actie", "goedkeuringen", "actions", "approvals"].iter().any(|w| t.split_whitespace().any(|x| x == *w))
+        || t.split_whitespace().any(|x| x.ends_with("wijziging") || x.ends_with("wijzigingen"));
+    let stand = ["hoe staan", "hoe staat", "stand van", "status van", "gelukt", "uitgevoerd", "what happened", "status of", "did my", "how are my"].iter().any(|w| t.contains(w));
+    over && stand
+}
+
+fn actie_teken(status: &str) -> &'static str {
+    match status {
+        "gedaan" => "✅",
+        "mislukt" => "❌",
+        "onzeker" => "⚠️",
+        "afgewezen" => "✖",
+        "bezig" => "⏳",
+        _ => "🕓",
+    }
+}
+
+/// B393: de stand van de laatste acties bij apps en winkels, met de echte uitkomst of fout.
+fn acties_stand(conn: &Connection, lang: Lang) -> Result<String, String> {
+    let en = lang != Lang::Nl;
+    let wacht = crate::approvals::list(conn, Some(crate::approvals::WACHT), 100)?.len();
+    let acties = crate::apps::actions(conn, 8)?;
+    let mut t = if en {
+        format!("{wacht} approval(s) waiting for you (Approvals).")
+    } else {
+        format!("Er wachten {wacht} goedkeuring(en) op jou (Goedkeuringen).")
+    };
+    if acties.is_empty() {
+        t.push_str(if en { "\n\nNo actions at apps or shops yet." } else { "\n\nNog geen acties bij apps of winkels." });
+        return Ok(t);
+    }
+    t.push_str(if en { "\n\nLatest actions at apps and shops:\n" } else { "\n\nLaatste acties bij apps en winkels:\n" });
+    for a in &acties {
+        let status = match (a.status.as_str(), en) {
+            ("wacht_op_goedkeuring", false) => "wacht op goedkeuring",
+            ("wacht_op_goedkeuring", true) => "waiting for approval",
+            ("gedaan", true) => "done",
+            ("mislukt", true) => "failed",
+            ("onzeker", true) => "uncertain",
+            ("afgewezen", true) => "rejected",
+            ("bezig", true) => "running",
+            (s, _) => s,
+        };
+        let uitleg = a.error.as_deref().or(a.result.as_deref()).map(|x| format!(": {}", shorten(x, 160))).unwrap_or_default();
+        t.push_str(&format!("\n{} {} · {}: {}{uitleg} ({})", actie_teken(&a.status), status, crate::apps::app_name(&a.app), shorten(&a.title, 80), a.updated_at.get(..16).unwrap_or_default().replace('T', " ")));
+    }
+    t.push_str(if en {
+        "\n\n\"Uncertain\" means: the change was sent but reading it back did not match or failed — check in the app itself before trying again."
+    } else {
+        "\n\n\"Onzeker\" betekent: de wijziging is verstuurd, maar teruglezen klopte niet of lukte niet. Kijk in de app zelf voordat je het opnieuw probeert."
+    });
+    Ok(t)
+}
+
 pub fn info_vraag(text: &str) -> bool {
     let t = text.trim().to_lowercase();
     let first = words(&t).into_iter().next().unwrap_or_default();
@@ -2187,8 +2246,13 @@ pauzeknop). Geld, sleutels en verwijderen nooit als routine: die gaan altijd via
         format!(
             "  • Geheugen over gesprekken heen: {goed} goedgekeurde herinnering(en){wacht}. Passende herinneringen krijg je vanzelf mee \
 onder 'Bekende kennis'. Zegt de gebruiker 'onthoud dat …', dan bewaart ARNET het meteen voor alle gesprekken; inzien, wijzigen \
-en wissen bij Agents → Instellingen → Geheugen. Voorstellen die op goedkeuring wachten loopt de gebruiker ook in dit gesprek door met 'loop de geheugenvoorstellen door'; wat langer dan 30 dagen wacht vervalt. Zegt de gebruiker na een antwoord 'dat was fout: …' \nof 'dat was goed', dan wordt dat een testgeval in Evaluaties. Met 'controleer mijn koppelingen' test ARNET elke koppeling alleen lezend. Zeg dus niet dat je alleen dit gesprek onthoudt."
+en wissen bij Agents → Instellingen → Geheugen. Voorstellen die op goedkeuring wachten loopt de gebruiker ook in dit gesprek door met 'loop de geheugenvoorstellen door'; wat langer dan 30 dagen wacht vervalt. Zegt de gebruiker na een antwoord 'dat was fout: …' of 'dat was goed', dan wordt dat een testgeval in Evaluaties. Met 'controleer mijn koppelingen' test ARNET elke koppeling alleen lezend. Zeg dus niet dat je alleen dit gesprek onthoudt."
         ),
+        "  • Na een goedgekeurde wijziging in een winkel (prijs, voorraad, publiceren, nieuw product bij Shopify, WooCommerce, bol.com \
+of Amazon) leest ARNET de nieuwe waarde meteen terug. Klopt die niet of lukt teruglezen niet, dan heet de actie 'onzeker', nooit \
+'gedaan'. Mislukte en onzekere acties komen als melding en worden nooit vanzelf opnieuw geprobeerd (een tweede poging kan dubbel \
+versturen). 'Hoe staan mijn acties?' toont de echte stand van goedkeuringen en uitgevoerde acties."
+            .to_string(),
         gebeurtenis,
         model_regel,
         zelf.to_string(),
@@ -3115,6 +3179,8 @@ fn respond_inner(
     if !vervolg_beurt && staged.is_empty() {
         let reply = match geheugen_in_gesprek(conn, paths, text, laatste_aria.as_deref(), vraag_voor_laatste.as_deref(), lang)? {
             Some(r) => Some(r),
+            // B393: "hoe staan mijn acties?": de echte stand van goedkeuringen en uitgevoerde acties, zonder AI.
+            None if vraagt_acties(text) => Some(acties_stand(conn, lang)?),
             // B392: "controleer mijn koppelingen": alles wat gekoppeld is nu echt (alleen lezend) testen.
             None if crate::koppelingcheck::gevraagd(text) => Some(match crate::koppelingcheck::controleer(conn, paths, settings, endpoints) {
                 Ok(uit) => crate::koppelingcheck::tekst(&uit, &chrono::Local::now().format("%H:%M").to_string()),
@@ -4270,6 +4336,26 @@ mod tests {
         // Een waarom-vraag over de voorstellen gaat gewoon naar de AI.
         assert!(!vraagt_geheugenvoorstellen("Waarom stapelen de geheugenvoorstellen zich op?"));
         assert!(vraagt_geheugenvoorstellen("show my memory suggestions"));
+    }
+
+    /// B393: een mislukte goedgekeurde actie staat met de echte fout in de chat en komt één keer als melding.
+    #[test]
+    fn b393_stand_van_acties_en_melding_bij_mislukken() {
+        let (_d, p, conn) = setup();
+        let (s, seen) = ai(vec![]);
+        let a = crate::apps::propose(&conn, &p, "marketing", "webhook", "webhook", "Bericht naar n8n", "x", &json!({"slot": 1}), None).unwrap();
+        conn.execute("UPDATE app_actions SET status = 'mislukt', error = 'n8n weigerde het verzoek (401)', updated_at = ?1 WHERE id = ?2", params![now(), a.id]).unwrap();
+        let v = ask(&conn, &p, &s, &Endpoints::default(), None, "Hoe staan mijn acties?").unwrap();
+        let t = &v.messages[1].content;
+        assert!(t.contains("❌ mislukt") && t.contains("Bericht naar n8n: n8n weigerde het verzoek (401)"), "{t}");
+        assert!(seen.lock().unwrap().is_empty(), "geen AI nodig");
+        let settings = Settings { notify_approvals: true, ..Settings::default() };
+        crate::notify::collect(&conn, &settings).unwrap();
+        crate::notify::collect(&conn, &settings).unwrap();
+        let meldingen: Vec<_> = crate::notify::list(&conn, 50).unwrap().into_iter().filter(|n| n.text.starts_with("Actie mislukt")).collect();
+        assert_eq!(meldingen.len(), 1, "één melding per actie");
+        assert!(meldingen[0].text.contains("(n8n weigerde het verzoek (401))"), "{}", meldingen[0].text);
+        assert!(vraagt_acties("is mijn prijswijziging gelukt?") && !vraagt_acties("hoe gaat het?"));
     }
 
     /// B392: "controleer mijn koppelingen" geeft het overzicht zonder AI-antwoord, en zegt niets "werkt" zonder test.

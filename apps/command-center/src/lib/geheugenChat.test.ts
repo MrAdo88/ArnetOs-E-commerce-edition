@@ -1,7 +1,19 @@
 // B390 (gevraagd door ARIA zelf): geheugenvoorstellen in de chat doorlopen; de demo volgt dezelfde regels als de kern.
 import { describe, expect, it } from "vitest";
 import { createMockBackend } from "./api";
-import { GEHEUGEN_CHECK_KOP, GEHEUGEN_LIJST_KOP, MARKERING_NAAM, leesBesluit, lijktOp, markering, vraagtGeheugenvoorstellen, vraagtMarkeringen } from "./mock";
+import {
+  GEHEUGEN_CHECK_KOP,
+  GEHEUGEN_LIJST_KOP,
+  KOPPELINGEN_KOP,
+  MARKERING_NAAM,
+  koppelingenGevraagd,
+  leesBesluit,
+  lijktOp,
+  markering,
+  vraagtActies,
+  vraagtGeheugenvoorstellen,
+  vraagtMarkeringen,
+} from "./mock";
 
 describe("Geheugenvoorstellen in de chat (B390)", () => {
   it("leest een besluit zoals de kern", () => {
@@ -44,6 +56,20 @@ describe("Geheugenvoorstellen in de chat (B390)", () => {
     expect(na.find((m) => m.id === a)?.approved).toBe(true);
     expect(na.find((m) => m.id === b)).toBeUndefined();
     expect(na.find((m) => m.id === c)).toMatchObject({ approved: true, content: "eigen tekst over deze regel" });
+  });
+});
+
+describe("Koppelingen en acties in de chat (B392, B393)", () => {
+  it("herkent de vragen zoals de kern en geeft een eerlijk demo-antwoord", async () => {
+    expect(koppelingenGevraagd("Controleer mijn koppelingen")).toBe(true);
+    expect(koppelingenGevraagd("maak een koppeling met notion")).toBe(false);
+    expect(vraagtActies("is mijn prijswijziging gelukt?")).toBe(true);
+    expect(vraagtActies("hoe staan mijn transacties?")).toBe(false);
+    const backend = createMockBackend();
+    let v = await backend.assistantAsk("aria", null, "controleer mijn koppelingen", () => {});
+    expect(v.messages[1].content.startsWith(KOPPELINGEN_KOP)).toBe(true);
+    v = await backend.assistantAsk("aria", null, "hoe staan mijn acties?", () => {});
+    expect(v.messages[1].content).toMatch(/^Er wachten \d+ goedkeuring\(en\) op jou/);
   });
 });
 

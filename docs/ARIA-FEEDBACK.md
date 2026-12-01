@@ -62,7 +62,16 @@ werktak `claude/aria-geheugen-in-chat`; samenvoegen in `main` en een release wac
 | 1 | Geheugenvoorstellen doorlopen in de chat, geen dubbele voorstellen, vervallen na 30 dagen (ARIA's punt 1) | ✅ gebouwd (B390) |
 | 2 | Antwoorden markeren als goed of fout → testgeval in Evaluaties, "welke antwoorden heb ik gemarkeerd?" (ARIA's punt 2) | ✅ gebouwd (B391) |
 | 3 | "Controleer mijn koppelingen" met vier standen (plus "werkt niet") en alleen-lezen testaanroepen (Brain-keuze) | ✅ gebouwd (B392) voor AI-aanbieders en winkels; Meta/Notion/Google: eerlijk "niet getest", eigen testaanroep later |
-| 4 | Nacontrole na elke goedgekeurde of routine-actie (autonomie-keuze) | ⏳ wacht op akkoord |
+| 4 | Nacontrole na elke goedgekeurde of routine-actie (autonomie-keuze) | ✅ (B393): teruglezen bestond al voor de winkels; nu ook melding bij mislukt/onzeker, "hoe staan mijn acties?" en ARIA weet het. Automatisch opnieuw proberen bewust niet |
 | 5 | Bronregel onder antwoorden met cijfers en feiten | ⏳ wacht op akkoord |
 | 6 | Meer leesstappen per vraag (±10) met eerlijke tussenstand | ⏳ wacht op akkoord |
 | later | Modelkeuze per vraag in de cloud, extra gebeurtenissen, concepten als routine, "dit deed ik zelf"-samenvatting | idee |
+
+## Wat bij het bouwen bleek
+
+- **Het teruglezen na een winkelwijziging bestond al** (Shopify, WooCommerce, bol.com, Amazon; status "onzeker" als het niet klopt).
+  ARIA beschreef het als ontbrekend omdat haar beschrijving van zichzelf het niet noemde. Dat is nu aangevuld. Les: ARIA's
+  zelfbeeld komt uit `brein_feit` in `assistent.rs`; wat daar niet staat, weet ze niet.
+- **Automatisch opnieuw proberen** (ARIA: "hooguit één keer bij een vaste waarde") is niet gebouwd. Na een time-out weet ARNET
+  niet of de eerste poging toch gelukt is; het bestaande principe "nooit vanzelf opnieuw" (B204) blijft.
+- **"Dat klopt niet"** telt bewust niet als markering: dat is een gewone correctie waar ARIA gewoon op moet antwoorden.

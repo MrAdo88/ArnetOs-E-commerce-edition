@@ -159,6 +159,21 @@ pub fn collect(conn: &Connection, settings: &Settings) -> Result<usize, String> 
         }
     }
 
+    // B393: een goedgekeurde actie die mislukte of onzeker is (teruglezen klopte niet), van vandaag: één melding per actie.
+    if settings.notify_approvals {
+        let since = crate::db::local_day_start();
+        let mut stmt = conn
+            .prepare("SELECT id, app, title, status, COALESCE(error, '') FROM app_actions WHERE status IN ('mislukt', 'onzeker') AND updated_at >= ?1 ORDER BY id")
+            .map_err(err)?;
+        let rows: Vec<(i64, String, String, String, String)> =
+            stmt.query_map([since], |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?, r.get(3)?, r.get(4)?))).map_err(err)?.collect::<Result<_, _>>().map_err(err)?;
+        for (id, app, title, status, error) in rows {
+            let wat = if status == "mislukt" { "Actie mislukt" } else { "Actie onzeker" };
+            let fout: String = error.chars().take(200).collect();
+            add("actie", format!("actie:{id}"), format!("{wat} — {}: {title}{}", crate::apps::app_name(&app), if fout.is_empty() { String::new() } else { format!(" ({fout})") }))?;
+        }
+    }
+
     if settings.notify_budget {
         let since = crate::db::local_day_start();
         for a in approvals::list(conn, Some(GEBLOKKEERD), 100)? {
