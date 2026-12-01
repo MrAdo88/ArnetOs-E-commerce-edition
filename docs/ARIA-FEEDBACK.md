@@ -61,7 +61,7 @@ werktak `claude/aria-geheugen-in-chat`; samenvoegen in `main` en een release wac
 |---|---|---|
 | 1 | Geheugenvoorstellen doorlopen in de chat, geen dubbele voorstellen, vervallen na 30 dagen (ARIA's punt 1) | ✅ gebouwd (B390) |
 | 2 | Antwoorden markeren als goed of fout → testgeval in Evaluaties, "welke antwoorden heb ik gemarkeerd?" (ARIA's punt 2) | ✅ gebouwd (B391) |
-| 3 | "Controleer mijn koppelingen" met vier standen en alleen-lezen testaanroepen (Brain-keuze) | ⏳ wacht op akkoord |
+| 3 | "Controleer mijn koppelingen" met vier standen (plus "werkt niet") en alleen-lezen testaanroepen (Brain-keuze) | ✅ gebouwd (B392) voor AI-aanbieders en winkels; Meta/Notion/Google: eerlijk "niet getest", eigen testaanroep later |
 | 4 | Nacontrole na elke goedgekeurde of routine-actie (autonomie-keuze) | ⏳ wacht op akkoord |
 | 5 | Bronregel onder antwoorden met cijfers en feiten | ⏳ wacht op akkoord |
 | 6 | Meer leesstappen per vraag (±10) met eerlijke tussenstand | ⏳ wacht op akkoord |

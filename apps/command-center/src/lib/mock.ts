@@ -1003,6 +1003,14 @@ export function leesBesluit(text: string): Besluit | null {
   return b.goed.length || b.wis.length || b.aanpassen.length || b.later.length ? b : null;
 }
 
+// B392: "controleer mijn koppelingen"; zelfde herkenning als `koppelingcheck::gevraagd`.
+export const KOPPELINGEN_KOP = "Stand van je koppelingen";
+export function koppelingenGevraagd(text: string): boolean {
+  const t = text.toLowerCase();
+  const over = ["koppeling", "connections", "integrations", "integraties"].some((w) => t.includes(w));
+  return over && ["controleer", "check", "test", "werken", "werkt", "stand", "status"].some((w) => t.includes(w));
+}
+
 // B391: een antwoord markeren als fout of goed; zelfde regels als `assistent::markering` en `assistent::vraagt_markeringen`.
 export const MARKERING_NAAM = ["Gemarkeerd fout: ", "Gemarkeerd goed: "];
 export function markering(text: string): [boolean, string] | null {
@@ -8350,7 +8358,14 @@ export function createMockBackend(
       const userMsg = add("gebruiker", t);
       for (const a of staged) Object.assign(a!, { conversation_id: conv.id, message_id: userMsg });
       if (!staged.length) {
-        const reply = geheugenInGesprek(t, laatsteAria, vraagVoorLaatste) ?? (await markeringInGesprek(agent === "aria" ? "ceo" : agent, t, teMarkeren));
+        const reply =
+          geheugenInGesprek(t, laatsteAria, vraagVoorLaatste) ??
+          (koppelingenGevraagd(t)
+            ? `${KOPPELINGEN_KOP} (demo; alleen gelezen, niets verstuurd of gewijzigd):
+
+Dit is de demo: er is niets echt gekoppeld, dus er valt niets te testen. In de app test ARNET hier elke AI-aanbieder en winkel alleen lezend, en zegt "niet getest" waar ARNET nog geen testaanroep heeft.`
+            : null) ??
+          (await markeringInGesprek(agent === "aria" ? "ceo" : agent, t, teMarkeren));
         if (reply !== null) {
           add("assistent", reply);
           return api.assistantView(conv.id);

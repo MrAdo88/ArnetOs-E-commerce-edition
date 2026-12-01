@@ -2187,7 +2187,7 @@ pauzeknop). Geld, sleutels en verwijderen nooit als routine: die gaan altijd via
         format!(
             "  • Geheugen over gesprekken heen: {goed} goedgekeurde herinnering(en){wacht}. Passende herinneringen krijg je vanzelf mee \
 onder 'Bekende kennis'. Zegt de gebruiker 'onthoud dat …', dan bewaart ARNET het meteen voor alle gesprekken; inzien, wijzigen \
-en wissen bij Agents → Instellingen → Geheugen. Voorstellen die op goedkeuring wachten loopt de gebruiker ook in dit gesprek door met 'loop de geheugenvoorstellen door'; wat langer dan 30 dagen wacht vervalt. Zegt de gebruiker na een antwoord 'dat was fout: …' \nof 'dat was goed', dan wordt dat een testgeval in Evaluaties. Zeg dus niet dat je alleen dit gesprek onthoudt."
+en wissen bij Agents → Instellingen → Geheugen. Voorstellen die op goedkeuring wachten loopt de gebruiker ook in dit gesprek door met 'loop de geheugenvoorstellen door'; wat langer dan 30 dagen wacht vervalt. Zegt de gebruiker na een antwoord 'dat was fout: …' \nof 'dat was goed', dan wordt dat een testgeval in Evaluaties. Met 'controleer mijn koppelingen' test ARNET elke koppeling alleen lezend. Zeg dus niet dat je alleen dit gesprek onthoudt."
         ),
         gebeurtenis,
         model_regel,
@@ -3115,6 +3115,11 @@ fn respond_inner(
     if !vervolg_beurt && staged.is_empty() {
         let reply = match geheugen_in_gesprek(conn, paths, text, laatste_aria.as_deref(), vraag_voor_laatste.as_deref(), lang)? {
             Some(r) => Some(r),
+            // B392: "controleer mijn koppelingen": alles wat gekoppeld is nu echt (alleen lezend) testen.
+            None if crate::koppelingcheck::gevraagd(text) => Some(match crate::koppelingcheck::controleer(conn, paths, settings, endpoints) {
+                Ok(uit) => crate::koppelingcheck::tekst(&uit, &chrono::Local::now().format("%H:%M").to_string()),
+                Err(e) => format!("Het controleren van de koppelingen lukte niet: {e}"),
+            }),
             // B391: "dat was fout: …" / "dat was goed" na een antwoord: bewaren als testgeval in Evaluaties.
             None => markering_in_gesprek(conn, paths, &model_agent, text, te_markeren.as_ref().map(|(a, _)| a.as_str()), te_markeren.as_ref().map(|(_, v)| v.as_str()), lang)?,
         };
@@ -4265,6 +4270,22 @@ mod tests {
         // Een waarom-vraag over de voorstellen gaat gewoon naar de AI.
         assert!(!vraagt_geheugenvoorstellen("Waarom stapelen de geheugenvoorstellen zich op?"));
         assert!(vraagt_geheugenvoorstellen("show my memory suggestions"));
+    }
+
+    /// B392: "controleer mijn koppelingen" geeft het overzicht zonder AI-antwoord, en zegt niets "werkt" zonder test.
+    #[test]
+    fn b392_controleer_mijn_koppelingen_in_de_chat() {
+        let (_d, p, conn) = setup();
+        let _keys = crate::modelregister::tests::Keys::set(&[]);
+        let (mut s, seen) = ai(vec![]);
+        s.ollama_url = "http://127.0.0.1:9".into();
+        s.shopify_shop = String::new();
+        let v = ask(&conn, &p, &s, &Endpoints::default(), None, "Controleer mijn koppelingen").unwrap();
+        let t = &v.messages[1].content;
+        assert!(t.starts_with(crate::koppelingcheck::KOP), "{t}");
+        assert!(t.contains("Niet gekoppeld (") && t.contains("Shopify"), "{t}");
+        assert!(!t.contains("✅"), "zonder sleutels werkt er niets: {t}");
+        assert!(seen.lock().unwrap().is_empty(), "geen AI-antwoord nodig");
     }
 
     /// B391 (ARIA's verbeterpunt 2): een antwoord markeren als fout of goed wordt een testgeval in Evaluaties.

@@ -24,7 +24,7 @@ Legenda: ✅ klaar · 🔄 bezig · ⏳ nog niet gestart · ⛔ geblokkeerd
 
 
 
-## ARIA's eigen verbeterpunten uit het interview (B390–B391) (01-12)
+## ARIA's eigen verbeterpunten uit het interview (B390–B392) (01-12)
 
 ⏳ Op de werktak `claude/aria-geheugen-in-chat` (niet samengevoegd, geen release).
 **Veranderd:** ARIA is geïnterviewd over hoe zij, ARNET Brain en haar autonomie beter kunnen (verslag en bouwplan in
@@ -36,10 +36,13 @@ voorstel dat al (bijna) in het geheugen staat er niet meer bij, en vervallen voo
 **Ook gebouwd (B391):** direct na een antwoord zeg je **"dat was fout: <wat goed was>"** of **"dat was goed"**; dat wordt
 een testgeval bij Agents → Evaluaties. **"Welke antwoorden heb ik gemarkeerd?"** toont ze.
 
+**Ook gebouwd (B392):** **"controleer mijn koppelingen"** test elke AI-aanbieder en winkel alleen lezend en geeft per
+koppeling: werkt · werkt, maar rechten ontbreken · werkt niet · sleutel aanwezig, niet getest · niet gekoppeld.
+
 **Zelf testen:** open ARIA, typ "loop de geheugenvoorstellen door", kies een paar nummers ("goed …, wis …"), controleer
 de samenvatting en zeg "ja". Bij Agents → Instellingen → Geheugen zie je dat het is aangepast.
 
-**Getest:** kerntests `b390_*` en `b391_*` (geheugen.rs en assistent.rs) en de Vitest `geheugenChat.test.ts` op Windows (GNU-toolchain).
+**Getest:** kerntests `b390_*`, `b391_*` en `b392_*` (geheugen.rs en assistent.rs) en de Vitest `geheugenChat.test.ts` op Windows (GNU-toolchain).
 **Niet getest:** in de geïnstalleerde app (daarvoor is een nieuwe build nodig); de volledige lokale controle staat in de PR.
 
 **Taken buiten Claude:** de CEO-agent had een wachttijd van 5 s (nu 420 s); het lokale model `dunky:premium` weigert
