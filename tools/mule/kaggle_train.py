@@ -107,7 +107,57 @@ def bewaar_tussenstand(uit_map, backup_map):
     os.makedirs(backup_map, exist_ok=True)
     shutil.copytree(adapter_bron, os.path.join(backup_map, "adapter"), dirs_exist_ok=True)
     shutil.copy2(stand_bron, os.path.join(backup_map, "training.json"))
+    # Ruim eventuele tussentijdse epoch-checkpoint op Drive op zodat er ruimte blijft voor de GGUF.
+    shutil.rmtree(os.path.join(backup_map, "checkpoint"), ignore_errors=True)
     return True
+
+
+def laatste_checkpoint(tmp_map):
+    """Vind de nieuwste `checkpoint-<stap>` map met `trainer_state.json` en `adapter_model.safetensors`."""
+    if not tmp_map or not os.path.isdir(tmp_map):
+        return None
+    kandidaten = []
+    for naam in os.listdir(tmp_map):
+        if naam.startswith("checkpoint-") and naam.split("-", 1)[1].isdigit():
+            pad = os.path.join(tmp_map, naam)
+            if os.path.isfile(os.path.join(pad, "trainer_state.json")) and os.path.isfile(os.path.join(pad, "adapter_model.safetensors")):
+                kandidaten.append((int(naam.split("-", 1)[1]), pad))
+    return max(kandidaten)[1] if kandidaten else None
+
+
+def bewaar_checkpoint(tmp_map, backup_map):
+    """Kopieer de nieuwste epoch-checkpoint direct naar Google Drive (`backup_map/checkpoint`),
+    zodat een training die na ~2 uur wordt verbroken op Colab direct bij ronde 2 kan hervatten."""
+    if not backup_map or os.path.abspath(tmp_map) == os.path.abspath(backup_map):
+        return False
+    bron = laatste_checkpoint(tmp_map)
+    if not bron:
+        return False
+    doel = os.path.join(backup_map, "checkpoint")
+    tijdelijk = os.path.join(backup_map, "checkpoint.nieuw")
+    os.makedirs(backup_map, exist_ok=True)
+    shutil.rmtree(tijdelijk, ignore_errors=True)
+    shutil.copytree(bron, tijdelijk)
+    shutil.rmtree(doel, ignore_errors=True)
+    os.replace(tijdelijk, doel)
+    return True
+
+
+def vind_hervat_checkpoint(uit_map, backup_map):
+    """Zoek een geldige checkpoint (lokaal of op Google Drive) om `trainer.train(resume_from_checkpoint=...)` te hervatten."""
+    tmp_map = os.path.join(uit_map, "tmp")
+    lokaal = laatste_checkpoint(tmp_map)
+    if lokaal:
+        return lokaal
+    if backup_map:
+        drive_cp = os.path.join(backup_map, "checkpoint")
+        if os.path.isfile(os.path.join(drive_cp, "trainer_state.json")) and os.path.isfile(os.path.join(drive_cp, "adapter_model.safetensors")):
+            doel = os.path.join(tmp_map, "checkpoint-hervat")
+            os.makedirs(tmp_map, exist_ok=True)
+            shutil.rmtree(doel, ignore_errors=True)
+            shutil.copytree(drive_cp, doel)
+            return doel
+    return None
 
 
 def lora_schaal(cfg):
@@ -213,7 +263,7 @@ def mag_bf16(torch):
 def train(torch, ds_train, ds_val, tok, revisie, bf16):
     """QLoRA-training op de GPU; bewaart de adapter in UIT/adapter. Geeft (minuten, verloop van het verlies)."""
     from peft import LoraConfig, prepare_model_for_kbit_training, get_peft_model
-    from transformers import AutoModelForCausalLM, BitsAndBytesConfig, Trainer, TrainingArguments
+    from transformers import AutoModelForCausalLM, BitsAndBytesConfig, Trainer, TrainerCallback, TrainingArguments
 
     model = AutoModelForCausalLM.from_pretrained(
         BASIS, revision=revisie, device_map={"": 0},
@@ -239,27 +289,37 @@ def train(torch, ds_train, ds_val, tok, revisie, bf16):
 
     args = TrainingArguments(output_dir=f"{UIT}/tmp", per_device_train_batch_size=1, per_device_eval_batch_size=1, gradient_accumulation_steps=8,
                              num_train_epochs=RONDES, learning_rate=2e-4, lr_scheduler_type="cosine", warmup_steps=5,
-                             logging_steps=5, eval_strategy="epoch", save_strategy="no", bf16=bf16, fp16=not bf16,
+                             logging_steps=5, eval_strategy="epoch", save_strategy="epoch", save_total_limit=1, bf16=bf16, fp16=not bf16,
                              gradient_checkpointing=True, report_to=[], seed=STARTGETAL, remove_unused_columns=False)
     class AntwoordTrainer(Trainer):
         def compute_loss(self, model, inputs, return_outputs=False, num_items_in_batch=None):
             verlies, out = antwoord_verlies(model, inputs, num_items_in_batch)
             return (verlies, out) if return_outputs else verlies
 
-    trainer = AntwoordTrainer(model=model, args=args, train_dataset=ds_train, eval_dataset=ds_val, data_collator=samen)
+    class DriveCheckpointCallback(TrainerCallback):
+        def on_save(self, args, state, control, **kwargs):
+            if bewaar_checkpoint(args.output_dir, DRIVE_BACKUP):
+                print(f"Tussentijdse checkpoint (stap {state.global_step}) veiliggesteld op Drive.", flush=True)
+
+    trainer = AntwoordTrainer(model=model, args=args, train_dataset=ds_train, eval_dataset=ds_val, data_collator=samen,
+                              callbacks=[DriveCheckpointCallback()])
     # antwoord_verlies deelt zelf door het totaal aantal antwoordtokens van de accumulatie; de Trainer mag dan niet
     # nóg eens door gradient_accumulation_steps delen.
     trainer.model_accepts_loss_kwargs = True
+    hervat_cp = vind_hervat_checkpoint(UIT, DRIVE_BACKUP)
+    if hervat_cp:
+        print(f"Hervat training vanaf bestaande checkpoint: {hervat_cp}", flush=True)
     t0 = time.time()
     # Run 4 liep vast op de T4 (15 GB): de standaardberekening bouwt bij 5551 tokens een aandachtsmatrix van 5,8 GB.
     # De geheugenzuinige berekening doet hetzelfde in stukken; de trage volle variant staat bewust uit.
     from torch.nn.attention import SDPBackend, sdpa_kernel
     with sdpa_kernel([SDPBackend.EFFICIENT_ATTENTION, SDPBackend.FLASH_ATTENTION]):
-        trainer.train()
+        trainer.train(resume_from_checkpoint=hervat_cp)
     minuten = round((time.time() - t0) / 60, 1)
     verlies = [x for x in trainer.state.log_history if "eval_loss" in x or "loss" in x]
     model.save_pretrained(f"{UIT}/adapter")
     tok.save_pretrained(f"{UIT}/adapter")
+    shutil.rmtree(f"{UIT}/tmp", ignore_errors=True)
     del model, trainer
     return minuten, verlies
 
