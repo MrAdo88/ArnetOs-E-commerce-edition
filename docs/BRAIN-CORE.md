@@ -1,6 +1,6 @@
 # Brain Core — de bank achter ARIA
 
-Status: **fase 1 t/m 5 gebouwd** (akkoord founder 30-11 en 1-12-2026), branch `feature/brain-core-fase1`. Nog open: ARIA's eigen feiten naar Brain Core, en de overige werkmakers (planner, gebeurtenissen, MCP) via de regisseur.
+Status: **fase 1 t/m 5 gebouwd** (akkoord founder 30-11 en 1-12-2026), branch `feature/brain-core-fase1`. ARIA's feiten zitten ook in Brain Core. Nog open: de overige werkmakers (planner, gebeurtenissen, MCP) via de regisseur, en een scherm voor het overzicht per opdracht.
 Datum: 2026-11-30. Bron: wens van de founder ("Brain regelt alles binnen de software, het zou een
 bank moeten zijn; ARIA is de gesprekspartner") en het ChatGPT-document *ARNET OS — Brain & ARIA
 Architectuur*, naast de echte code gelegd.
@@ -169,7 +169,7 @@ antwoord te formuleren, via de bestaande AI-poort met rechten, budget en "alleen
     gecontroleerd. Een tussenopslag van controles zou de terugrolbeveiliging alleen verzwakken.
     Opnieuw bekijken zodra er een echte uitgever is én de bank groeit.
   - *ARIA's eigen feiten* (winkelcijfers, koppelingen; `assistent::facts`): die zijn verweven met
-    hoe ARIA de vraag begrijpt (±300 regels). Dat wordt een eigen stap.
+    hoe ARIA de vraag begrijpt (±300 regels). Dat werd een eigen stap (zie na fase 5).
 - Proof: tests voor eigen en openbare kennis apart, een vijandige notitie die geen instructie kan
   worden, en een bewakingstest die faalt als een module buiten Brain Core om `leren::context` of
   `geheugen::context` aanroept.
@@ -209,6 +209,19 @@ antwoord te formuleren, via de bestaande AI-poort met rechten, budget en "alleen
   via Brain Core op te vragen; een weergave in de app is een volgende stap.
 - Proof: test met een plan van drie opdrachten (optellen, onbekende kosten, model per stap, vragen
   via een deelopdracht); bestaande werkverslag-tests slagen.
+
+### Stap na fase 5 — ARIA's feiten naar Brain Core (gebouwd, 1-12-2026, zelfstandig met toestemming founder)
+- **Gesplitst in begrijpen en ophalen:**
+  - ARIA (`assistent.rs`) bepaalt alleen welke onderwerpen een vraag raakt (`feiten::Onderwerpen`:
+    verkoop, facturen, winkels, verzending, wat ARNET kan, hardware …). Dat is het loket.
+  - Brain Core (`brain_core/feiten.rs`) haalt de feiten op: bestellingen, producten, winkelstand,
+    verkoopcijfers, bedrijfscontext, sociale cijfers, "wat ARNET kan" en "hoe ARNET Brain werkt".
+    Dat is de bank.
+- De tekst van elk feit is **letterlijk overgenomen**; ARIA's antwoorden horen niet te veranderen.
+  `shop_status` en `channel_fact` blijven via `assistent` bruikbaar voor de Commander en de opdrachtbalk.
+- Proof: alle 77 ARIA-tests slagen ongewijzigd; nieuwe tests dat feiten alleen bij de onderwerpen van de
+  vraag komen, en een bewakingstest die faalt zodra ARIA weer zelf winkel-, koppeling- of brein-feiten
+  ophaalt.
 
 ## Wat de founder zelf kan testen (na fase 1)
 

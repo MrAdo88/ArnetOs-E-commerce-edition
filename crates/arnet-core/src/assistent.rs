@@ -16,6 +16,10 @@ use crate::db::err;
 use crate::store::{append_log, emergency_active, now, Paths, Settings};
 use crate::werk::{self, NewWork, APPROVAL_REQUIRED, BLOCKED, CANCELLED, COMPLETED, FAILED};
 use crate::{agentconfig, agents, opdracht};
+// Brain Core: de feiten verhuisden naar de bank; deze namen blijven hier bruikbaar.
+pub use crate::brain_core::feiten::channel_fact;
+pub(crate) use crate::brain_core::feiten::shop_status;
+use crate::brain_core::feiten::brein_feit;
 use rusqlite::{params, Connection, OptionalExtension};
 use serde::{Deserialize, Serialize};
 
@@ -946,22 +950,6 @@ pub fn asks_who_does_what(text: &str) -> bool {
 }
 
 /// B245: de echte stand van de verkoopkanalen (zonder AI). Nooit "werkt" zonder dat er iets gelezen is.
-pub(crate) fn shop_status(conn: &Connection, settings: &Settings) -> String {
-    let shopify = match crate::shopify::summary(conn) {
-        Ok(s) => channel_fact(!settings.shopify_shop.trim().is_empty(), s.last_sync.as_deref(), s.last_error.as_deref(), usize::try_from(s.product_count).unwrap_or(0), "product(en)"),
-        Err(e) => format!("niet beschikbaar ({e})"),
-    };
-    let woo = match crate::woo::status(conn) {
-        Ok(s) => channel_fact(s.configured, s.last_sync.as_deref(), s.last_error.as_deref(), s.items, "product(en)"),
-        Err(e) => format!("niet beschikbaar ({e})"),
-    };
-    let bol = match crate::bol::status(conn) {
-        Ok(s) => channel_fact(s.configured, s.last_sync.as_deref(), s.last_error.as_deref(), s.offers, "aanbieding(en)"),
-        Err(e) => format!("niet beschikbaar ({e})"),
-    };
-    format!("De stand van je winkels (uit ARNET zelf):\n- Shopify: {shopify}\n- WooCommerce: {woo}\n- bol.com: {bol}")
-}
-
 /// B247 (klantsimulatie SHOPIFY-001): hoe je een verkoopkanaal koppelt, in vaste stappen. De Shopify-stappen
 /// zijn dezelfde als in `docs/FASE-4-TESTEN.md` (getest met een echte dev-store) en in Instellingen → Webshop.
 pub fn connect_help(kanaal: &str) -> String {
@@ -1505,133 +1493,38 @@ pub fn strip_unproven_with_facts(text: &str, evidence: &str, facts: &str) -> (St
     (tidy.trim().to_string(), removed)
 }
 
-/// De echte stand van een verkoopkanaal in één zin: niet gekoppeld, laatste poging mislukt (met de
-/// reden), bijgewerkt, of ingesteld maar nog niet opgehaald. Nooit "werkt" zonder dat er iets gelezen is.
-pub fn channel_fact(configured: bool, last_sync: Option<&str>, last_error: Option<&str>, count: usize, unit: &str) -> String {
-    match (configured, last_error.filter(|e| !e.trim().is_empty()), last_sync) {
-        (false, _, _) => "niet gekoppeld (sleutels invullen bij Instellingen → Webshop)".into(),
-        (true, Some(e), _) => format!("ingesteld, maar de laatste poging mislukte: {e}"),
-        (true, None, Some(at)) => format!("gekoppeld, laatst bijgewerkt {at} (UTC), {count} {unit}"),
-        (true, None, None) => "ingesteld, maar nog niet opgehaald; er zijn dus nog geen gegevens".into(),
+/// Brain Core: welke feiten deze vraag nodig heeft. ARIA (het loket) bepaalt de onderwerpen; Brain Core
+/// (`brain_core::feiten`) haalt de cijfers op.
+fn onderwerpen(context: &str) -> crate::brain_core::feiten::Onderwerpen {
+    crate::brain_core::feiten::Onderwerpen {
+        verkoop: has_any(context, &["verkoop", "verkocht", "omzet", "bestelling", "order", "sales", "revenue", "sell", "webshop", "winkel", "shop", "مبيعات", "طلبات", "متجر"]),
+        facturen: has_any(context, &["factu", "invoice", "فاتور"]),
+        goedkeuringen: has_any(context, &["goedkeur", "akkoord", "approv", "موافق"]),
+        taken: has_any(context, &["taak", "taken", "task", "مهام"]),
+        logboek: has_any(context, &["logboek", "actielogboek", "activity log", "action log"]),
+        automatiseringen: has_any(context, &["automatiser", "automation", "routine", "voorraadsync", "voorraad gelijk", "planning", "schedule"]),
+        // Stand van de andere verkoopkanalen, zodat ARIA een probleem zelf kan benoemen in plaats van de
+        // gebruiker om de foutmelding te vragen (klanttest ARIA-007). Alleen als het gesprek erover gaat.
+        woo: has_any(context, &["woocommerce", "woo-commerce", "wordpress", "synchron", "sync"]),
+        bol: has_any(context, &["bol.com", "bol-com", " bol ", "synchron", "sync"]),
+        verzending: has_any(context, &["track", "verzonden", "verstuurd", "waar is", "pakket", "bezorg", "onderweg"]),
+        betaling: has_any(context, &["betaald", "betaling", "openstaand", "onbetaald", "unpaid", "pending", "nog niet betaal"]),
+        arnet: over_arnet(context),
+        sociale_cijfers: over_sociale_cijfers(context),
+        bedrijfscontext: has_any(context, &["winkeloverzicht", "overzicht van mijn winkel", "overzicht van de winkel", "advies", "adviseer", "mijn doel", " doelen", "strategie", "hoe gaat het met mijn winkel", "hoe gaat het met de winkel", "hoe staat mijn winkel", "mijn winkels", "alle winkels", "amazon", "bedrijfscontext"]),
+        bestverkocht: has_any(context, &["best verkop", "bestverkop", "best verkocht", "meest verkocht", "bestseller", "best selling", "best-selling", "top product", "topproduct", "verkoopt het best", "populairst", "loopt het best"]),
+        broncode: over_broncode(context),
+        hardware: has_any(
+            context,
+            &["hardware", "videokaart", "gpu", "vram", "werkgeheugen", "ram", "processor", "cpu", "schijfruimte", "specificaties", "specs"],
+        ),
     }
 }
 
-/// Feiten die ARNET zelf uitrekent (alleen lezen), alleen over de onderwerpen van het gesprek: kleine
-/// modellen gaan anders over oude taken praten. Een onderdeel dat niet lukt, heet "niet beschikbaar".
+/// Feiten die ARNET zelf uitrekent (alleen lezen), alleen over de onderwerpen van het gesprek. Het ophalen
+/// gebeurt in Brain Core (`brain_core::feiten::verzamel`).
 fn facts(conn: &Connection, paths: &Paths, settings: &Settings, context: &str, text: &str) -> String {
-    let fact = |label: &str, topic: &str, period: &str| {
-        let text = crate::brain_core::tekst(conn, paths, crate::brain_core::Verzoek::DataVraag { settings, onderwerp: topic, periode: period })
-            .unwrap_or_else(|e| format!("niet beschikbaar ({e})"));
-        format!("- {label}: {text}")
-    };
-    let sales = has_any(context, &["verkoop", "verkocht", "omzet", "bestelling", "order", "sales", "revenue", "sell", "webshop", "winkel", "shop", "مبيعات", "طلبات", "متجر"]);
-    let invoices = has_any(context, &["factu", "invoice", "فاتور"]);
-    let approvals = has_any(context, &["goedkeur", "akkoord", "approv", "موافق"]);
-    let tasks = has_any(context, &["taak", "taken", "task", "مهام"]);
-    let logboek = has_any(context, &["logboek", "actielogboek", "activity log", "action log"]);
-    let automations = has_any(context, &["automatiser", "automation", "routine", "voorraadsync", "voorraad gelijk", "planning", "schedule"]);
-    // Stand van de andere verkoopkanalen, zodat ARIA een probleem zelf kan benoemen in plaats van de
-    // gebruiker om de foutmelding te vragen (klanttest ARIA-007). Alleen als het gesprek erover gaat.
-    let woo = has_any(context, &["woocommerce", "woo-commerce", "wordpress", "synchron", "sync"]);
-    let bol = has_any(context, &["bol.com", "bol-com", " bol ", "synchron", "sync"]);
-    let mut out = Vec::new();
-    // B285: bestellingen op nummer en producten met prijs, voorraad en varianten, uit de opgehaalde winkelgegevens.
-    // Eerst het nieuwe bericht, anders een nummer uit de vorige berichten (vervolgvraag "en is die betaald?").
-    let bestelling = match crate::winkelfeiten::bestelling_uit_tekst(conn, text) {
-        Ok(None) => crate::winkelfeiten::bestelling_uit_tekst(conn, context),
-        other => other,
-    };
-    match bestelling {
-        Ok(Some(f)) => out.push(format!("- {f}")),
-        Ok(None) => {
-            if has_any(context, &["track", "verzonden", "verstuurd", "waar is", "pakket", "bezorg", "onderweg"]) {
-                out.push("- Verzendstatus en track-and-trace: staan niet in ARNET (alleen in Shopify en bij de vervoerder).".into());
-            }
-        }
-        Err(e) => out.push(format!("- Bestelling: niet beschikbaar ({e})")),
-    }
-    // B340: openstaande betalingen uit de winkelgegevens bij een vraag over (niet) betaald zijn.
-    if has_any(context, &["betaald", "betaling", "openstaand", "onbetaald", "unpaid", "pending", "nog niet betaal"]) {
-        if let Ok(Some(f)) = crate::winkelfeiten::onbetaald(conn) {
-            out.push(f);
-        }
-    }
-    if crate::winkelfeiten::gaat_over_producten(conn, context) {
-        match crate::winkelfeiten::producten(conn, context) {
-            Ok(Some(p)) => out.push(p),
-            Ok(None) => out.push("- Producten: er zijn nog geen producten uit een winkel opgehaald.".into()),
-            Err(e) => out.push(format!("- Producten: niet beschikbaar ({e})")),
-        }
-    }
-    if woo {
-        out.push(match crate::woo::status(conn) {
-            Ok(s) => format!("- WooCommerce: {}", channel_fact(s.configured, s.last_sync.as_deref(), s.last_error.as_deref(), s.items, "product(en)")),
-            Err(e) => format!("- WooCommerce: niet beschikbaar ({e})"),
-        });
-    }
-    if bol {
-        out.push(match crate::bol::status(conn) {
-            Ok(s) => format!("- bol.com: {}", channel_fact(s.configured, s.last_sync.as_deref(), s.last_error.as_deref(), s.offers, "aanbieding(en)")),
-            Err(e) => format!("- bol.com: niet beschikbaar ({e})"),
-        });
-    }
-    // B340: wat ARNET echt kan (koppelingen met de stand van nu en de vaste functies), zodat ARIA geen koppeling
-    // verzint en niet ontkent wat er wél is (ondernemerstest ONDERNEMER-001 t/m 003).
-    if over_arnet(context) {
-        out.push(arnet_kan_feit(conn, paths, settings));
-    }
-    // B350: de bewaarde cijfers van TikTok en Instagram (met ophaaldatum; "nog niet opgehaald" is geen 0).
-    if over_sociale_cijfers(context) {
-        out.push(crate::sociale_cijfers::feit(conn, paths));
-    }
-    // B322: bij advies, doelen of een vraag over alle winkels krijgt ARIA de bedrijfscontext per winkel.
-    if has_any(context, &["winkeloverzicht", "overzicht van mijn winkel", "overzicht van de winkel", "advies", "adviseer", "mijn doel", " doelen", "strategie", "hoe gaat het met mijn winkel", "hoe gaat het met de winkel", "hoe staat mijn winkel", "mijn winkels", "alle winkels", "amazon", "bedrijfscontext"]) {
-        out.push(match crate::bedrijfscontext::text(conn, settings) {
-            Ok(t) => format!("- {t}"),
-            Err(e) => format!("- Bedrijfscontext per winkel: niet beschikbaar ({e})"),
-        });
-    }
-    // B248: bij een doel als "verhoog de verkoop van mijn best verkopende product" krijgt ARIA de echte top 5.
-    if has_any(context, &["best verkop", "bestverkop", "best verkocht", "meest verkocht", "bestseller", "best selling", "best-selling", "top product", "topproduct", "verkoopt het best", "populairst", "loopt het best"]) {
-        out.push(fact("Best verkopende producten", "bestverkocht", "maand"));
-    }
-    if sales {
-        out.push(fact("Verkoop vandaag", "verkoop", "vandaag"));
-        out.push(fact("Verkoop deze week", "verkoop", "week"));
-        out.push(fact("Verkoop deze maand", "verkoop", "maand"));
-    }
-    if invoices {
-        out.push(fact("Facturen", "facturen", ""));
-    }
-    if approvals {
-        out.push(fact("Goedkeuringen", "goedkeuringen", ""));
-    }
-    if tasks {
-        out.push(fact("Taken", "taken", ""));
-    }
-    if logboek {
-        out.push(fact("Actielogboek vandaag", "logboek", "vandaag"));
-    }
-    if automations {
-        out.push(fact("Automatiseringen & routines", "automatiseringen", ""));
-    }
-    if over_broncode(context) {
-        // B380: eerlijk over waar de broncode staat; de geïnstalleerde app bevat haar niet.
-        out.push(crate::arnet_broncode::architecture_context(settings).unwrap_or_else(|| crate::arnet_broncode::niet_lokaal_feit(settings)));
-    }
-    let about_hw = has_any(
-        context,
-        &["hardware", "videokaart", "gpu", "vram", "werkgeheugen", "ram", "processor", "cpu", "schijfruimte", "specificaties", "specs"],
-    );
-    if about_hw {
-        let hw = crate::studio_engine::detect_report(&paths.data_dir);
-        out.push(format!("- Hardware van deze computer:\n{}", hw.summary));
-    }
-    if out.is_empty() {
-        "(geen cijfers nodig voor dit bericht; noem dan ook geen cijfers)".into()
-    } else {
-        out.join("\n")
-    }
+    crate::brain_core::feiten::verzamel(conn, paths, settings, &onderwerpen(context), context, text)
 }
 
 /// Komt een van deze woorden als heel woord voor? Een sleutel die op `*` eindigt mag langer doorlopen ("aanpass*" →
@@ -1700,168 +1593,6 @@ fn over_arnet(context: &str) -> bool {
                 "melding", "inkoop", "bankafschrift", "connect", "integration", "automat", "schedule", "can arnet",
             ],
         )
-}
-
-/// B340: het feit "Wat ARNET kan", met de echte stand van de koppelingen (leest alleen óf een sleutel bestaat).
-fn arnet_kan_feit(conn: &Connection, paths: &Paths, settings: &Settings) -> String {
-    // De stand verandert zelden; de sleutelopslag niet bij elk bericht opnieuw lezen (elke lezing is een D-Bus-aanroep).
-    #[cfg(not(test))]
-    {
-        static CACHE: std::sync::Mutex<Option<(std::time::Instant, String)>> = std::sync::Mutex::new(None);
-        if let Ok(c) = CACHE.lock() {
-            if let Some((t, f)) = c.as_ref() {
-                if t.elapsed() < std::time::Duration::from_secs(300) {
-                    return f.clone();
-                }
-            }
-        }
-        let f = arnet_kan_feit_vers(conn, paths, settings);
-        if let Ok(mut c) = CACHE.lock() {
-            *c = Some((std::time::Instant::now(), f.clone()));
-        }
-        f
-    }
-    #[cfg(test)]
-    arnet_kan_feit_vers(conn, paths, settings)
-}
-
-fn arnet_kan_feit_vers(conn: &Connection, paths: &Paths, settings: &Settings) -> String {
-    let onleesbaar = std::cell::Cell::new(false);
-    let has = |n: &str| match crate::secrets::get(n) {
-        Ok(v) => v.is_some(),
-        Err(_) => {
-            onleesbaar.set(true);
-            false
-        }
-    };
-    let accounts = crate::apps::accounts(conn).map(|l| l.into_iter().map(|a| a.app).collect()).unwrap_or_default();
-    let caps = crate::capabilities::registry(&crate::capabilities::Inputs { settings, emergency: emergency_active(paths), has_secret: &has, accounts });
-    let kanalen = [
-        ("YouTube (plaatsen)", crate::growth_content::youtube_account(conn).ok().flatten().is_some()),
-        ("TikTok (plaatsen)", crate::growth_channels::tiktok_account(conn).ok().flatten().is_some()),
-        ("Pinterest (pins)", crate::growth_channels::pinterest_account(conn).ok().flatten().is_some()),
-        ("WooCommerce", crate::woo::status(conn).map(|s| s.configured).unwrap_or(false)),
-        ("bol.com", crate::bol::status(conn).map(|s| s.configured).unwrap_or(false)),
-        ("Amazon", crate::amazon::status(conn).map(|s| s.configured).unwrap_or(false)),
-    ];
-    let mut f = crate::capabilities::aria_feit(&caps, &kanalen);
-    // B349: de stand van de optie "verkopen elders van de leidende voorraad afhalen", zodat ARIA weet welke richting geldt.
-    f.push_str(&match (crate::voorraadsync::aftrek_config(conn), crate::voorraadsync::config(conn)) {
-        (Ok(a), Ok(c)) if a.enabled => format!(
-            "\n  • Voorraad in twee richtingen staat aan: nieuwe verkopen op bol.com en WooCommerce (niet in de leidende winkel zelf) gaan \
-(na goedkeuring of als routine) ook van de voorraad in de leidende winkel ({}) af, elke verkoopregel één keer. Shopify- en \
-Amazon-verkopen tellen niet mee; een later geannuleerde bestelling komt niet vanzelf terug op de voorraad; een wijziging die \
-'onzeker' afliep, blijft meegeteld (de gebruiker moet zelf kijken).",
-            crate::voorraadsync::platform_name(&c.master)
-        ),
-        (Ok(_), Ok(_)) => "\n  • Voorraad in twee richtingen staat uit: verkopen in andere winkels gaan niet vanzelf van de leidende voorraad af.".to_string(),
-        _ => "\n  • Voorraad in twee richtingen: stand onbekend (niet te lezen).".to_string(),
-    });
-    if onleesbaar.get() {
-        f.push_str("\n  • Let op: de beveiligde sleutelopslag was niet te lezen. Een koppeling die hier 'niet gekoppeld' heet, kan toch \
-gekoppeld zijn: zeg dat de stand onzeker is en laat de gebruiker kijken bij Instellingen → Apps & Accounts.");
-    }
-    f
-}
-
-/// B345: hoe ARNET Brain zelf werkt, met de stand van nu. In het gesprek over verbeteren zei ARIA dat ze alleen dit
-/// gesprek onthoudt, niet op gebeurtenissen kan reageren, maar één model kent en dat urenregistratie ontbreekt: allemaal
-/// onjuist of half waar, omdat ze haar eigen onderdelen niet kende. Alleen echte gegevens; wat er niet is, staat er ook.
-fn brein_feit(
-    conn: &Connection, settings: &Settings, edition: &crate::edition::Edition, agent_id: &str, sessie: Option<&agentconfig::ModelChoice>,
-) -> String {
-    let telling = crate::geheugen::overzicht(conn).unwrap_or_default();
-    let goed: i64 = telling.iter().map(|t| t.goedgekeurd).sum();
-    let wacht: i64 = telling.iter().map(|t| t.voorstellen).sum();
-    let wacht = if wacht > 0 { format!(", en {wacht} voorstel(len) wachten op goedkeuring") } else { String::new() };
-    let winkel = edition.pages.contains(&"webshop");
-    // B348: factuur betaald, offerte geaccepteerd, nieuwe klant: per stuk aan of uit, met wie het werk krijgt.
-    let zakelijk = match crate::gebeurtenissen::kind_configs(conn) {
-        Ok(l) => {
-            let delen: Vec<String> = l
-                .iter()
-                .map(|c| match (c.enabled, c.agent.is_empty()) {
-                    (_, true) => format!("{}: niet in deze editie", c.name),
-                    (true, false) => format!(
-                        "{}: aan (zet een opdracht klaar voor {}, hooguit {} per dag)",
-                        c.name,
-                        agents::get(conn, &c.agent).map(|a| a.name).unwrap_or_else(|_| c.agent.clone()),
-                        c.max_per_day
-                    ),
-                    (false, false) => format!("{}: uit", c.name),
-                })
-                .collect();
-            format!(" Verder: {}. Aan te zetten bij Automatiseringen → Vanzelf na een gebeurtenis; de specialist schrijft dan een \
-mailtekst (bijv. een bedankmail) die de gebruiker bij Taken leest. Met de knop \"Als mail klaarzetten\" komt die als mail \
-via Gmail of Outlook bij Goedkeuringen; pas na goedkeuring gaat hij weg, ARNET verstuurt niets vanzelf. Alleen wat na het \
-aanzetten gebeurt telt.", delen.join("; "))
-        }
-        Err(_) => " Andere gebeurtenissen: stand onbekend (niet te lezen).".to_string(),
-    };
-    let gebeurtenis = if winkel {
-        let voorraad = match crate::gebeurtenissen::config(conn) {
-            Ok(c) if c.enabled => format!("staat aan (hooguit {} per dag)", c.max_per_day),
-            Ok(_) => "staat uit".to_string(),
-            Err(_) => "onbekend (niet te lezen)".to_string(),
-        };
-        format!(
-            "  • Vanzelf na een gebeurtenis: bij lage voorraad het team inzetten {voorraad}; aan te zetten bij Webshop → Vanzelf bij lage \
-voorraad. {zakelijk}"
-        )
-    } else {
-        format!("  • Vanzelf na een gebeurtenis:{zakelijk}")
-    };
-    // Het model zoals de kern het echt kiest (B345-review): het sessiemodel, anders dat van de agent, anders de instellingen.
-    let cfg = agentconfig::get(conn, agent_id).ok().map(|c| c.config.model);
-    let gekozen = sessie.cloned().or_else(|| cfg.as_ref().map(|m| m.primary.clone()));
-    let (aanbieder, model) = match &gekozen {
-        Some(c) => {
-            let (p, m) = agentconfig::resolve(settings, c);
-            (p.to_string(), m.trim().to_string())
-        }
-        None => (settings.ai_provider.clone(), settings.ai_model.trim().to_string()),
-    };
-    let wisselen = if (aanbieder.as_str(), model.as_str()) == ("ollama", "auto") {
-        "ARNET kiest per vraag zelf een klein, middel of groot lokaal model."
-    } else {
-        "Er wordt niet per vraag van model gewisseld; dat doet ARNET alleen met lokale modellen (Ollama, model 'auto')."
-    };
-    let reserve = if sessie.is_none() && cfg.as_ref().is_some_and(|m| m.fallback.is_some() || m.local_first.is_some()) {
-        " Er is ook een reservemodel of 'lokaal eerst' ingesteld, dus een antwoord kan van een ander model komen."
-    } else {
-        ""
-    };
-    let model_regel = format!(
-        "  • Model: je draait nu op {} ({}). {wisselen}{reserve} Elke agent kan een eigen model krijgen (Agents → Instellingen → Intelligentie).",
-        if aanbieder.is_empty() { "de standaard-aanbieder" } else { aanbieder.as_str() },
-        if model.is_empty() { "het standaardmodel" } else { model.as_str() },
-    );
-    let zelf = if winkel {
-        "  • Zelf doen binnen grenzen: met een routineregel mag een agent prijs of voorraad aanpassen zonder te vragen, binnen de \
-grenzen die de gebruiker instelt (Webshop → Routinewerk: prijs ±1–50%, voorraad ±1–1000 stuks, hooguit 1–200 per dag, met \
-pauzeknop). Geld, sleutels en verwijderen nooit als routine: die gaan altijd via Goedkeuringen."
-    } else {
-        "  • Zelf doen binnen grenzen: geld, sleutels, verwijderen en iets naar buiten versturen gaan altijd via Goedkeuringen."
-    };
-    let uren = if edition.pages.contains(&"hours") {
-        "uren per klant en project bijhouden (timer of met de hand) en niet-gefactureerde uren omzetten in een conceptfactuur, op de pagina Uren.".to_string()
-    } else {
-        let wel: Vec<&str> = crate::edition::CHOICES.iter().filter(|(id, _)| crate::edition::by_id(id).pages.contains(&"hours")).map(|(_, n)| *n).collect();
-        format!("niet in deze editie (wel in: {}).", wel.join(", "))
-    };
-    [
-        "- Hoe ARNET Brain werkt, de kern waarop jij draait (stand nu). Beschrijf jezelf hiermee, niet met aannames:".to_string(),
-        format!(
-            "  • Geheugen over gesprekken heen: {goed} goedgekeurde herinnering(en){wacht}. Passende herinneringen krijg je vanzelf mee \
-onder 'Bekende kennis'. Zegt de gebruiker 'onthoud dat …', dan bewaart ARNET het meteen voor alle gesprekken; inzien, wijzigen \
-en wissen bij Agents → Instellingen → Geheugen. Zeg dus niet dat je alleen dit gesprek onthoudt."
-        ),
-        gebeurtenis,
-        model_regel,
-        zelf.to_string(),
-        format!("  • Urenregistratie: {uren}"),
-    ]
-    .join("\n")
 }
 
 /// B345-review: gaat de vraag over ARIA zelf (geheugen, model, autonomie, beter worden)? Dan het brein-feit mee.
@@ -3443,6 +3174,7 @@ fn plain_results(tasks: &[(i64, i64, werk::WorkItem)]) -> String {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::brain_core::feiten::arnet_kan_feit_vers;
     use crate::db::open_in_memory;
     use crate::youtube::tests::{server, Seen};
     use serde_json::json;

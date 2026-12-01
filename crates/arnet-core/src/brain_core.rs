@@ -31,7 +31,10 @@
 //! één overzicht: hoe lang, hoeveel AI-tokens, wat het kostte, welke modellen en hoeveel stappen
 //! mislukten. Leest alleen wat de takenmotor al meet (B247/B298); er wordt niets extra's opgeslagen.
 //!
-//! De feiten die ARIA voor haar antwoord verzamelt (winkelcijfers, koppelingen) volgen later apart.
+//! Feiten (stap na fase 5): wat ARIA bij een vraag aan cijfers en stand meekrijgt, haalt [`feiten`] op.
+//! ARIA bepaalt alleen welke onderwerpen een vraag raakt (`feiten::Onderwerpen`).
+
+pub mod feiten;
 
 use crate::ai::Endpoints;
 use crate::geheugen::{Memory, NewMemory};
@@ -731,6 +734,34 @@ mod tests {
         ] {
             assert!(!loket.contains(verboden), "assistent.rs roept {verboden} rechtstreeks aan; dat moet via brain_core::verzoek");
         }
+    }
+
+    /// Feitenstap: ARIA haalt geen winkel-, koppeling- of brein-feiten meer zelf op; dat doet `brain_core::feiten`.
+    #[test]
+    fn aria_haalt_feiten_alleen_via_brain_core() {
+        let bron = include_str!("assistent.rs");
+        let loket = bron.split("#[cfg(test)]").next().unwrap();
+        assert!(loket.contains("fn respond_inner("), "de bewaking moet het hele loket zien, niet alleen de kop van het bestand");
+        for verboden in [
+            "winkelfeiten::bestelling_uit_tekst(", "winkelfeiten::onbetaald(", "winkelfeiten::producten(",
+            "woo::status(", "bol::status(", "shopify::summary(", "amazon::status(",
+            "sociale_cijfers::feit(", "bedrijfscontext::text(", "studio_engine::detect_report(",
+            "capabilities::registry(", "geheugen::overzicht(", "gebeurtenissen::config(", "gebeurtenissen::kind_configs(",
+        ] {
+            assert!(!loket.contains(verboden), "assistent.rs roept {verboden} rechtstreeks aan; dat moet via brain_core::feiten");
+        }
+    }
+
+    #[test]
+    fn feiten_komen_alleen_bij_de_onderwerpen_van_de_vraag() {
+        let (_d, paths, conn) = setup();
+        let s = Settings::default();
+        let geen = feiten::verzamel(&conn, &paths, &s, &feiten::Onderwerpen::default(), "hallo", "hallo");
+        assert!(geen.starts_with("(geen cijfers nodig"), "{geen}");
+        let o = feiten::Onderwerpen { taken: true, woo: true, ..Default::default() };
+        let f = feiten::verzamel(&conn, &paths, &s, &o, "taken en woocommerce", "taken en woocommerce");
+        assert!(f.contains("- Taken:") && f.contains("- WooCommerce: niet gekoppeld"), "{f}");
+        assert!(!f.contains("Verkoop vandaag") && !f.contains("bol.com"), "{f}");
     }
 
     /// Fase 2: ook de Task Commander maakt geen werk buiten de regisseur om.
