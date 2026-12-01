@@ -119,7 +119,7 @@ class ColabNotebook(unittest.TestCase):
         self.assertIn("drive.mount", alle_code, "notebook moet Google Drive koppelen")
         self.assertIn("disk_usage", alle_code, "notebook moet vooraf vrije ruimte op Google Drive controleren")
         verwachte_hash = kaggle_train.sha256(str(Path(__file__).resolve().parent / "kaggle_train.py"))
-        self.assertIn("d25a6672985911e8d9e4315735d50862c90105b1", alle_code, "vaste script-commit")
+        self.assertIn("410ce18dd0653db51565e0880368e7e06812554f", alle_code, "vaste script-commit")
         self.assertIn(verwachte_hash, alle_code, "vaste script-hash moet gelijk zijn aan kaggle_train.py")
         self.assertIn("MULE_DRIVE_BACKUP", alle_code, "adapter moet direct na training naar Drive")
         self.assertIn("MULE_VERSIE=\"v0.2\"", alle_code, "notebook moet v0.2 trainen")
@@ -201,6 +201,31 @@ class SchoneDataV02(unittest.TestCase):
             self.assertEqual((backup / "adapter" / "adapter_model.safetensors").read_bytes(), b"nep-adapter")
             self.assertTrue((backup / "adapter" / "adapter_config.json").is_file())
             self.assertTrue((backup / "training.json").is_file())
+
+    def test_epoch_checkpoint_bewaren_hervatten_en_opruimen(self):
+        import tempfile
+        with tempfile.TemporaryDirectory() as d:
+            uit, backup = Path(d) / "uit", Path(d) / "drive"
+            tmp = uit / "tmp"
+            cp33 = tmp / "checkpoint-33"
+            cp33.mkdir(parents=True)
+            (cp33 / "trainer_state.json").write_text('{"global_step": 33}', encoding="utf-8")
+            (cp33 / "adapter_model.safetensors").write_bytes(b"cp33")
+            # Bewaar op Drive
+            self.assertTrue(kaggle_train.bewaar_checkpoint(str(tmp), str(backup)))
+            self.assertTrue((backup / "checkpoint" / "trainer_state.json").is_file())
+            # Simuleer verse Colab-sessie (lokale tmp leeg) -> hervat vanaf Drive
+            uit2 = Path(d) / "uit_nieuw"
+            hervat = kaggle_train.vind_hervat_checkpoint(str(uit2), str(backup))
+            self.assertIsNotNone(hervat)
+            self.assertEqual((Path(hervat) / "adapter_model.safetensors").read_bytes(), b"cp33")
+            # Zodra de hele training klaar is ruimt bewaar_tussenstand de tijdelijke checkpoint op Drive op.
+            (uit2 / "adapter").mkdir(parents=True)
+            (uit2 / "adapter" / "adapter_model.safetensors").write_bytes(b"eind")
+            (uit2 / "adapter" / "adapter_config.json").write_text('{"r": 16}', encoding="utf-8")
+            (uit2 / "training.json").write_text('{"minuten": 2.0, "verlies": []}', encoding="utf-8")
+            self.assertTrue(kaggle_train.bewaar_tussenstand(str(uit2), str(backup)))
+            self.assertFalse((backup / "checkpoint").exists())
 
 
 
