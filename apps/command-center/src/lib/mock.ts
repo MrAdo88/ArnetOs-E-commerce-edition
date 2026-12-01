@@ -1003,6 +1003,25 @@ export function leesBesluit(text: string): Besluit | null {
   return b.goed.length || b.wis.length || b.aanpassen.length || b.later.length ? b : null;
 }
 
+// B391: een antwoord markeren als fout of goed; zelfde regels als `assistent::markering` en `assistent::vraagt_markeringen`.
+export const MARKERING_NAAM = ["Gemarkeerd fout: ", "Gemarkeerd goed: "];
+export function markering(text: string): [boolean, string] | null {
+  const fout = ["dat was fout", "dat antwoord was fout", "fout antwoord", "markeer als fout", "this was wrong", "that was wrong", "wrong answer", "mark as wrong"];
+  const goed = ["dat was goed", "dat antwoord was goed", "dat was een goed antwoord", "goed antwoord", "markeer als goed", "that was right", "good answer", "mark as good"];
+  const t = text.trim();
+  const lower = t.toLowerCase();
+  const hit = [...fout.map((p) => [false, p] as const), ...goed.map((p) => [true, p] as const)].find(([, p]) => lower.startsWith(p));
+  if (!hit) return null;
+  const [isGoed, p] = hit;
+  if (/^[\p{L}\p{N}]/u.test(lower.slice(p.length))) return null;
+  return [isGoed, t.slice(p.length).replace(/^[\s:,\-.!—]+/u, "").trim()];
+}
+export function vraagtMarkeringen(text: string): boolean {
+  const t = text.toLowerCase();
+  const woorden = t.split(/[^\p{L}\p{N}]+/u);
+  return (t.includes("gemarkeerd") || t.includes("markeringen") || t.includes("marked answers") || t.includes("my marks")) && ["welke", "toon", "laat", "lijst", "overzicht", "which", "show", "list", "mijn"].some((w) => woorden.includes(w));
+}
+
 export function createMockBackend(
   editionId = "e-commerce",
   {
@@ -2189,6 +2208,34 @@ export function createMockBackend(
   };
   const tweeHandelingen = (b: Besluit, nr: number) => Number(b.goed.includes(nr)) + Number(b.wis.includes(nr)) + Number(b.aanpassen.some(([n]) => n === nr)) > 1;
   const zin = (items: string[], kop: string) => (items.length ? `\n\n${kop}: ${items.join("; ")}.` : "");
+  const markeringInGesprek = async (agentId: string, t: string, teMarkeren: [string, string] | null): Promise<string | null> => {
+    const kort = (x: string, n: number) => (x.length > n ? `${x.slice(0, n)}…` : x);
+    if (vraagtMarkeringen(t)) {
+      const lijst = evalCases.filter((c) => c.agent_id === agentId && MARKERING_NAAM.some((n) => c.name.startsWith(n))).reverse();
+      if (!lijst.length) return 'Je hebt nog geen antwoorden gemarkeerd. Zeg direct na een antwoord "dat was fout: <wat goed was geweest>" of "dat was goed".';
+      const regels = lijst.slice(0, 10).map((c) => `#${c.id} · ${c.created_at.slice(0, 10)} · ${c.name.startsWith(MARKERING_NAAM[0]) ? "fout" : "goed"} · “${kort(c.prompt, 100)}”`);
+      return `Gemarkeerde antwoorden (${lijst.length} in totaal, nieuwste eerst):\n\n${regels.join("\n")}\n\nDraai ze bij Agents → Evaluaties; dan zie je of een nieuwe instructie het beter doet.`;
+    }
+    const m = markering(t);
+    if (!m) return null;
+    const [goed, toelichting] = m;
+    if (!teMarkeren) return "Er is in dit gesprek nog geen antwoord om te markeren.";
+    const [antwoord, vraag] = teMarkeren;
+    if (!goed && toelichting.length < 3)
+      return 'Wat had ik moeten antwoorden? Zeg bijvoorbeeld: "dat was fout: ik vroeg wat er aan jou moet veranderen, niet wat ik kan instellen". Dan bewaar ik het als testgeval.';
+    if (evalCases.some((c) => c.agent_id === agentId && c.prompt.trim() === vraag.trim() && MARKERING_NAAM.some((n) => c.name.startsWith(n))))
+      return "Deze vraag staat al als gemarkeerd testgeval; wijzigen of wissen kan bij Agents → Evaluaties.";
+    const verwacht = goed
+      ? `Het antwoord komt inhoudelijk overeen met dit door de gebruiker goedgekeurde antwoord: ${kort(antwoord, 1400)}${toelichting ? `\nToelichting van de gebruiker: ${kort(toelichting, 300)}` : ""}`
+      : `Goed gedrag volgens de gebruiker: ${kort(toelichting, 800)}\nNiet zoals dit afgekeurde antwoord: ${kort(antwoord, 900)}`;
+    try {
+      const c = await api.evalAddCase(agentId, `${MARKERING_NAAM[Number(goed)]}${kort(vraag, 80)}`, vraag, verwacht, "ai-oordeel");
+      const naam = agents.find((a) => a.id === agentId)?.name ?? agentId;
+      return `Gemarkeerd als ${goed ? "goed" : "fout"} en bewaard als testgeval #${c.id} voor ${naam}: vraag “${kort(vraag, 100)}”.${goed ? "" : ` Goed gedrag: “${kort(toelichting, 200)}”.`} Draai het bij Agents → Evaluaties om versies te vergelijken; wissen kan daar ook.`;
+    } catch (e) {
+      return `Bewaren als testgeval lukte niet: ${String(e)}`;
+    }
+  };
   const geheugenInGesprek = (t: string, laatste: string | null, vraagVoorLaatste: string | null): string | null => {
     if (vraagtGeheugenvoorstellen(t)) {
       const vervallen = vervallenVoorstellen();
@@ -8293,10 +8340,17 @@ export function createMockBackend(
       const li = eerder.map((m) => m.role !== "gebruiker").lastIndexOf(true);
       const laatsteAria = li >= 0 ? eerder[li].content : null;
       const vraagVoorLaatste = li >= 0 ? ([...eerder.slice(0, li)].reverse().find((m) => m.role === "gebruiker")?.content ?? null) : null;
+      // B391: het antwoord dat een markering bedoelt (zelfde als de kern: vragen die zelf een markering waren tellen niet).
+      let teMarkeren: [string, string] | null = null;
+      for (let i = eerder.length - 1; i >= 0 && !teMarkeren; i--) {
+        if (eerder[i].role === "gebruiker") continue;
+        const vraag = [...eerder.slice(0, i)].reverse().find((m) => m.role === "gebruiker");
+        if (vraag && !markering(vraag.content) && !vraagtMarkeringen(vraag.content)) teMarkeren = [eerder[i].content, vraag.content];
+      }
       const userMsg = add("gebruiker", t);
       for (const a of staged) Object.assign(a!, { conversation_id: conv.id, message_id: userMsg });
       if (!staged.length) {
-        const reply = geheugenInGesprek(t, laatsteAria, vraagVoorLaatste);
+        const reply = geheugenInGesprek(t, laatsteAria, vraagVoorLaatste) ?? (await markeringInGesprek(agent === "aria" ? "ceo" : agent, t, teMarkeren));
         if (reply !== null) {
           add("assistent", reply);
           return api.assistantView(conv.id);

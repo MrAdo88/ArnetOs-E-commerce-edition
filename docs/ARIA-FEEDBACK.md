@@ -52,12 +52,15 @@ budgetten, sleutels en verwijderen blijven altijd via Goedkeuringen.
 | Zelf voorstellen om iets aan te zetten | ARIA wacht tot de gebruiker de gebeurtenissen ontdekt. | Na herhaald handmatig vragen één keer voorstellen, eerlijk over wat het doet. |
 | Inzicht en een rem | Wat een routine deed, zie je niet overzichtelijk. | Dagelijkse samenvatting "dit deed ik zelf" met waarom; pauzeknop en vertrouwensniveau per agent. |
 
-## Bouwplan (één fase tegelijk, elke volgende fase op akkoord)
+## Bouwplan
+
+De founder gaf op 1 december akkoord voor het hele plan ("je mag helemaal doorwerken en zelf keuzes maken"). Alles staat op de
+werktak `claude/aria-geheugen-in-chat`; samenvoegen in `main` en een release wachten op een apart akkoord.
 
 | Fase | Wat | Status |
 |---|---|---|
-| 1 | Geheugenvoorstellen doorlopen in de chat, geen dubbele voorstellen, vervallen na 30 dagen (ARIA's punt 1) | ✅ gebouwd op `claude/aria-geheugen-in-chat` (B390), wacht op akkoord om samen te voegen |
-| 2 | Antwoorden markeren als goed of fout → testgeval in Evaluaties, "welke fouten heb ik gemarkeerd?" (ARIA's punt 2) | ⏳ wacht op akkoord |
+| 1 | Geheugenvoorstellen doorlopen in de chat, geen dubbele voorstellen, vervallen na 30 dagen (ARIA's punt 1) | ✅ gebouwd (B390) |
+| 2 | Antwoorden markeren als goed of fout → testgeval in Evaluaties, "welke antwoorden heb ik gemarkeerd?" (ARIA's punt 2) | ✅ gebouwd (B391) |
 | 3 | "Controleer mijn koppelingen" met vier standen en alleen-lezen testaanroepen (Brain-keuze) | ⏳ wacht op akkoord |
 | 4 | Nacontrole na elke goedgekeurde of routine-actie (autonomie-keuze) | ⏳ wacht op akkoord |
 | 5 | Bronregel onder antwoorden met cijfers en feiten | ⏳ wacht op akkoord |

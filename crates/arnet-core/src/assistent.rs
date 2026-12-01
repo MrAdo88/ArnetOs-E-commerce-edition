@@ -1333,6 +1333,111 @@ fn geheugen_uitvoeren(conn: &Connection, paths: &Paths, b: &crate::geheugen::Bes
     })
 }
 
+/// B391 (ARIA's verbeterpunt 2): markeert de gebruiker het vorige antwoord als fout of goed?
+/// Geeft (goed, toelichting) terug. Alleen aan het begin van het bericht; "dat is goed" (een gewoon ja) telt niet.
+pub fn markering(text: &str) -> Option<(bool, String)> {
+    // Bewust geen "dat klopt niet": dat is een gewone correctie waarop ARIA gewoon moet antwoorden.
+    const FOUT: [&str; 8] = ["dat was fout", "dat antwoord was fout", "fout antwoord", "markeer als fout", "this was wrong", "that was wrong", "wrong answer", "mark as wrong"];
+    const GOED: [&str; 8] =
+        ["dat was goed", "dat antwoord was goed", "dat was een goed antwoord", "goed antwoord", "markeer als goed", "that was right", "good answer", "mark as good"];
+    let t = text.trim();
+    // ASCII-kleine letters: zelfde bytes als het origineel, dus knippen op de lengte van het voorvoegsel klopt.
+    let lower = t.to_ascii_lowercase();
+    let (goed, p) = FOUT.iter().map(|p| (false, *p)).chain(GOED.iter().map(|p| (true, *p))).find(|(_, p)| lower.starts_with(p))?;
+    // Woordgrens: "dat klopt nietS" of "goed antwoorden" is iets anders.
+    if lower[p.len()..].chars().next().is_some_and(char::is_alphanumeric) {
+        return None;
+    }
+    let toelichting = t[p.len()..].trim_start_matches(|c: char| c.is_whitespace() || matches!(c, ':' | ',' | '-' | '.' | '!' | '—')).trim();
+    Some((goed, toelichting.to_string()))
+}
+
+/// B391: vraagt de gebruiker welke antwoorden hij markeerde?
+pub fn vraagt_markeringen(text: &str) -> bool {
+    let t = crate::intentie::normalize(text);
+    (t.contains("gemarkeerd") || t.contains("markeringen") || t.contains("marked answers") || t.contains("my marks"))
+        && ["welke", "toon", "laat", "lijst", "overzicht", "which", "show", "list", "mijn"].iter().any(|w| t.split_whitespace().any(|x| x == *w))
+}
+
+/// Begin van de naam van een testgeval uit een markering (fout, goed).
+pub const MARKERING_NAAM: [&str; 2] = ["Gemarkeerd fout: ", "Gemarkeerd goed: "];
+
+/// B391: markeringen in de chat. `Some(antwoord)` als dit bericht daarover ging.
+fn markering_in_gesprek(conn: &Connection, paths: &Paths, agent_id: &str, text: &str, laatste: Option<&str>, vraag: Option<&str>, lang: Lang) -> Result<Option<String>, String> {
+    let en = lang != Lang::Nl;
+    if vraagt_markeringen(text) {
+        let mut gemarkeerd: Vec<crate::evaluatie::EvalCase> =
+            crate::evaluatie::list_cases(conn, agent_id)?.into_iter().filter(|c| MARKERING_NAAM.iter().any(|n| c.name.starts_with(n))).collect();
+        if gemarkeerd.is_empty() {
+            return Ok(Some(if en {
+                "You haven't marked any answers yet. Right after an answer, say \"dat was fout: <what would have been right>\" or \"dat was goed\".".into()
+            } else {
+                "Je hebt nog geen antwoorden gemarkeerd. Zeg direct na een antwoord \"dat was fout: <wat goed was geweest>\" of \"dat was goed\".".into()
+            }));
+        }
+        gemarkeerd.reverse();
+        let regels: Vec<String> = gemarkeerd
+            .iter()
+            .take(10)
+            .map(|c| {
+                let soort = if c.name.starts_with(MARKERING_NAAM[0]) { "fout" } else { "goed" };
+                format!("#{} · {} · {soort} · “{}”", c.id, c.created_at.get(..10).unwrap_or_default(), shorten(&c.prompt, 100))
+            })
+            .collect();
+        return Ok(Some(if en {
+            format!("Marked answers ({} in total, newest first):\n\n{}\n\nRun them under Agents → Evaluations to see whether a new instruction does better.", gemarkeerd.len(), regels.join("\n"))
+        } else {
+            format!("Gemarkeerde antwoorden ({} in totaal, nieuwste eerst):\n\n{}\n\nDraai ze bij Agents → Evaluaties; dan zie je of een nieuwe instructie het beter doet.", gemarkeerd.len(), regels.join("\n"))
+        }));
+    }
+    let Some((goed, toelichting)) = markering(text) else { return Ok(None) };
+    let (Some(antwoord), Some(vraag)) = (laatste, vraag) else {
+        return Ok(Some(if en { "There's no earlier answer in this conversation to mark yet.".into() } else { "Er is in dit gesprek nog geen antwoord om te markeren.".into() }));
+    };
+    if !goed && toelichting.chars().count() < 3 {
+        return Ok(Some(if en {
+            "What should I have answered? Say for example: \"dat was fout: I asked what needs to change in you, not what I can set\". Then I'll save it as a test case.".into()
+        } else {
+            "Wat had ik moeten antwoorden? Zeg bijvoorbeeld: \"dat was fout: ik vroeg wat er aan jou moet veranderen, niet wat ik kan instellen\". Dan bewaar ik het als testgeval.".into()
+        }));
+    }
+    let bestaat = crate::evaluatie::list_cases(conn, agent_id)?.iter().any(|c| c.prompt.trim() == vraag.trim() && MARKERING_NAAM.iter().any(|n| c.name.starts_with(n)));
+    if bestaat {
+        return Ok(Some(if en {
+            "This question is already saved as a marked test case; change or delete it under Agents → Evaluations.".into()
+        } else {
+            "Deze vraag staat al als gemarkeerd testgeval; wijzigen of wissen kan bij Agents → Evaluaties.".into()
+        }));
+    }
+    let naam = format!("{}{}", MARKERING_NAAM[usize::from(goed)], shorten(vraag, 80));
+    let verwacht = if goed {
+        let extra = if toelichting.is_empty() { String::new() } else { format!("\nToelichting van de gebruiker: {}", shorten(&toelichting, 300)) };
+        format!("Het antwoord komt inhoudelijk overeen met dit door de gebruiker goedgekeurde antwoord: {}{extra}", shorten(antwoord, 1_400))
+    } else {
+        format!("Goed gedrag volgens de gebruiker: {}\nNiet zoals dit afgekeurde antwoord: {}", shorten(&toelichting, 800), shorten(antwoord, 900))
+    };
+    let agent = agents::get(conn, agent_id).map(|a| a.name).unwrap_or_else(|_| agent_id.to_string());
+    let goed_gedrag = if goed { String::new() } else { shorten(&toelichting, 200) };
+    Ok(Some(match crate::evaluatie::add_case(conn, paths, agent_id, &naam, vraag, &verwacht, "ai-oordeel") {
+        Ok(c) if en => format!(
+            "Marked as {} and saved as test case #{} for {agent}: question “{}”.{} Run it under Agents → Evaluations to compare versions; you can delete it there too.",
+            if goed { "good" } else { "wrong" },
+            c.id,
+            shorten(vraag, 100),
+            if goed { String::new() } else { format!(" Right behaviour: “{goed_gedrag}”.") }
+        ),
+        Ok(c) => format!(
+            "Gemarkeerd als {} en bewaard als testgeval #{} voor {agent}: vraag “{}”.{} Draai het bij Agents → Evaluaties om versies te vergelijken; wissen kan daar ook.",
+            if goed { "goed" } else { "fout" },
+            c.id,
+            shorten(vraag, 100),
+            if goed { String::new() } else { format!(" Goed gedrag: “{goed_gedrag}”.") }
+        ),
+        Err(e) if en => format!("I couldn't save this as a test case: {e}"),
+        Err(e) => format!("Bewaren als testgeval lukte niet: {e}"),
+    }))
+}
+
 pub fn info_vraag(text: &str) -> bool {
     let t = text.trim().to_lowercase();
     let first = words(&t).into_iter().next().unwrap_or_default();
@@ -2082,7 +2187,7 @@ pauzeknop). Geld, sleutels en verwijderen nooit als routine: die gaan altijd via
         format!(
             "  • Geheugen over gesprekken heen: {goed} goedgekeurde herinnering(en){wacht}. Passende herinneringen krijg je vanzelf mee \
 onder 'Bekende kennis'. Zegt de gebruiker 'onthoud dat …', dan bewaart ARNET het meteen voor alle gesprekken; inzien, wijzigen \
-en wissen bij Agents → Instellingen → Geheugen. Voorstellen die op goedkeuring wachten loopt de gebruiker ook in dit gesprek door met 'loop de geheugenvoorstellen door'; wat langer dan 30 dagen wacht vervalt. Zeg dus niet dat je alleen dit gesprek onthoudt."
+en wissen bij Agents → Instellingen → Geheugen. Voorstellen die op goedkeuring wachten loopt de gebruiker ook in dit gesprek door met 'loop de geheugenvoorstellen door'; wat langer dan 30 dagen wacht vervalt. Zegt de gebruiker na een antwoord 'dat was fout: …' \nof 'dat was goed', dan wordt dat een testgeval in Evaluaties. Zeg dus niet dat je alleen dit gesprek onthoudt."
         ),
         gebeurtenis,
         model_regel,
@@ -2986,6 +3091,15 @@ fn respond_inner(
             None => (None, None),
         }
     };
+    // B391: het antwoord dat een markering ("dat was fout: …") bedoelt: het laatste antwoord op een vraag die zelf
+    // geen markering was (na "dat was fout." vraagt ARIA eerst wat goed was; dat tussenstuk telt niet).
+    let te_markeren: Option<(String, String)> = {
+        let gewoon: Vec<&Message> = model_messages.iter().filter(|m| m.soort != OPDRACHT).collect();
+        (0..gewoon.len()).rev().filter(|&i| gewoon[i].role != "gebruiker").find_map(|i| {
+            let vraag = gewoon[..i].iter().rev().find(|m| m.role == "gebruiker")?;
+            (markering(&vraag.content).is_none() && !vraagt_markeringen(&vraag.content)).then(|| (gewoon[i].content.clone(), vraag.content.clone()))
+        })
+    };
     // Taal en onderwerpen uit dit bericht plus de vorige berichten van de gebruiker (vervolgvragen).
     let earlier: Vec<String> = model_messages.into_iter().filter(|m| m.role == "gebruiker").map(|m| m.content).collect();
     // Bij twijfel (bijv. "Oké") de vorige taal, anders de gekozen gesprekstaal (B100).
@@ -2999,7 +3113,12 @@ fn respond_inner(
     let lang = detect_lang(text, previous_lang);
     // B390: geheugenvoorstellen doorlopen en afhandelen in de chat, zonder AI-aanroep; wijzigen pas na "ja".
     if !vervolg_beurt && staged.is_empty() {
-        if let Some(reply) = geheugen_in_gesprek(conn, paths, text, laatste_aria.as_deref(), vraag_voor_laatste.as_deref(), lang)? {
+        let reply = match geheugen_in_gesprek(conn, paths, text, laatste_aria.as_deref(), vraag_voor_laatste.as_deref(), lang)? {
+            Some(r) => Some(r),
+            // B391: "dat was fout: …" / "dat was goed" na een antwoord: bewaren als testgeval in Evaluaties.
+            None => markering_in_gesprek(conn, paths, &model_agent, text, te_markeren.as_ref().map(|(a, _)| a.as_str()), te_markeren.as_ref().map(|(_, v)| v.as_str()), lang)?,
+        };
+        if let Some(reply) = reply {
             add_message(conn, id, "gebruiker", text)?;
             add_message(conn, id, "assistent", &reply)?;
             return view(conn, id);
@@ -4146,6 +4265,46 @@ mod tests {
         // Een waarom-vraag over de voorstellen gaat gewoon naar de AI.
         assert!(!vraagt_geheugenvoorstellen("Waarom stapelen de geheugenvoorstellen zich op?"));
         assert!(vraagt_geheugenvoorstellen("show my memory suggestions"));
+    }
+
+    /// B391 (ARIA's verbeterpunt 2): een antwoord markeren als fout of goed wordt een testgeval in Evaluaties.
+    #[test]
+    fn b391_antwoord_markeren_wordt_testgeval() {
+        let (_d, p, conn) = setup();
+        let (s, seen) = ai(vec![
+            json!({"antwoord": "Je kunt mijn geheugen goedkeuren bij Instellingen.", "taken": []}).to_string(),
+            json!({"antwoord": "De omzet was deze week nog niet bekend.", "taken": []}).to_string(),
+        ]);
+        // Nog geen antwoord: eerlijk zeggen.
+        let v = ask(&conn, &p, &s, &Endpoints::default(), None, "dat was fout: x y z").unwrap();
+        assert!(v.messages[1].content.contains("nog geen antwoord om te markeren"), "{}", v.messages[1].content);
+        let v = ask(&conn, &p, &s, &Endpoints::default(), None, "Hoe zou ik je kunnen verbeteren?").unwrap();
+        let id = v.conversation.id;
+        // Fout zonder uitleg: vragen wat goed was, niets bewaren.
+        let v = ask(&conn, &p, &s, &Endpoints::default(), Some(id), "Dat was fout.").unwrap();
+        assert!(v.messages[3].content.starts_with("Wat had ik moeten antwoorden?"), "{}", v.messages[3].content);
+        assert!(crate::evaluatie::list_cases(&conn, "ceo").unwrap().is_empty());
+        // Met uitleg: testgeval met de vraag, het goede gedrag en het afgekeurde antwoord.
+        let v = ask(&conn, &p, &s, &Endpoints::default(), Some(id), "dat was fout: ik vroeg wat er aan jou moet veranderen, niet wat ik kan instellen").unwrap();
+        assert!(v.messages[5].content.starts_with("Gemarkeerd als fout en bewaard als testgeval #"), "{}", v.messages[5].content);
+        let cases = crate::evaluatie::list_cases(&conn, "ceo").unwrap();
+        assert_eq!(cases.len(), 1);
+        let c = &cases[0];
+        assert!(c.name.starts_with(MARKERING_NAAM[0]) && c.prompt == "Hoe zou ik je kunnen verbeteren?" && c.method == "ai-oordeel");
+        assert!(c.expected.contains("niet wat ik kan instellen") && c.expected.contains("geheugen goedkeuren bij Instellingen"), "{}", c.expected);
+        // Een nieuw antwoord als goed markeren.
+        ask(&conn, &p, &s, &Endpoints::default(), Some(id), "Hoe ging de omzet deze week?").unwrap();
+        let v = ask(&conn, &p, &s, &Endpoints::default(), Some(id), "Goed antwoord!").unwrap();
+        assert!(v.messages.last().unwrap().content.starts_with("Gemarkeerd als goed"), "{}", v.messages.last().unwrap().content);
+        // Overzicht, zonder AI.
+        let v = ask(&conn, &p, &s, &Endpoints::default(), Some(id), "Welke antwoorden heb ik gemarkeerd?").unwrap();
+        let lijst = &v.messages.last().unwrap().content;
+        assert!(lijst.starts_with("Gemarkeerde antwoorden (2 in totaal") && lijst.contains("goed · “Hoe ging de omzet"), "{lijst}");
+        assert_eq!(seen.lock().unwrap().len(), 2, "alleen de twee gewone vragen gingen naar de AI");
+        // "dat klopt niet" en "dat is goed" zijn geen markering.
+        assert_eq!(markering("Dat klopt niet, ik bedoelde vorige week"), None);
+        assert_eq!(markering("dat is goed"), None);
+        assert_eq!(markering("goed antwoorden geven is lastig"), None);
     }
 
     /// B345: "onthoud dat …" bewaart meteen gedeelde kennis (zonder AI-aanroep), die in een nieuw gesprek meegaat;

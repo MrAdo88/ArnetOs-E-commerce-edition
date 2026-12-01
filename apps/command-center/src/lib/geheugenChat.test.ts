@@ -1,7 +1,7 @@
 // B390 (gevraagd door ARIA zelf): geheugenvoorstellen in de chat doorlopen; de demo volgt dezelfde regels als de kern.
 import { describe, expect, it } from "vitest";
 import { createMockBackend } from "./api";
-import { GEHEUGEN_CHECK_KOP, GEHEUGEN_LIJST_KOP, leesBesluit, lijktOp, vraagtGeheugenvoorstellen } from "./mock";
+import { GEHEUGEN_CHECK_KOP, GEHEUGEN_LIJST_KOP, MARKERING_NAAM, leesBesluit, lijktOp, markering, vraagtGeheugenvoorstellen, vraagtMarkeringen } from "./mock";
 
 describe("Geheugenvoorstellen in de chat (B390)", () => {
   it("leest een besluit zoals de kern", () => {
@@ -44,5 +44,31 @@ describe("Geheugenvoorstellen in de chat (B390)", () => {
     expect(na.find((m) => m.id === a)?.approved).toBe(true);
     expect(na.find((m) => m.id === b)).toBeUndefined();
     expect(na.find((m) => m.id === c)).toMatchObject({ approved: true, content: "eigen tekst over deze regel" });
+  });
+});
+
+describe("Antwoorden markeren (B391)", () => {
+  it("herkent een markering zoals de kern", () => {
+    expect(markering("dat was fout: ik vroeg iets anders")).toEqual([false, "ik vroeg iets anders"]);
+    expect(markering("Goed antwoord!")).toEqual([true, ""]);
+    expect(markering("Dat klopt niet, ik bedoelde vorige week")).toBeNull();
+    expect(markering("dat is goed")).toBeNull();
+    expect(markering("goed antwoorden geven is lastig")).toBeNull();
+    expect(vraagtMarkeringen("Welke antwoorden heb ik gemarkeerd?")).toBe(true);
+  });
+
+  it("een fout gemarkeerd antwoord wordt een testgeval voor de CEO", async () => {
+    const backend = createMockBackend();
+    let v = await backend.assistantAsk("aria", null, "Hoe zou ik je kunnen verbeteren?", () => {});
+    const id = v.conversation.id;
+    v = await backend.assistantAsk("aria", id, "dat was fout.", () => {});
+    expect(v.messages[v.messages.length - 1].content.startsWith("Wat had ik moeten antwoorden?")).toBe(true);
+    v = await backend.assistantAsk("aria", id, "dat was fout: ik vroeg wat er aan jou moet veranderen", () => {});
+    expect(v.messages[v.messages.length - 1].content.startsWith("Gemarkeerd als fout en bewaard als testgeval #")).toBe(true);
+    const cases = (await backend.evalOverview("ceo")).cases.filter((c) => c.name.startsWith(MARKERING_NAAM[0]));
+    expect(cases).toHaveLength(1);
+    expect(cases[0].prompt).toBe("Hoe zou ik je kunnen verbeteren?");
+    v = await backend.assistantAsk("aria", id, "welke antwoorden heb ik gemarkeerd?", () => {});
+    expect(v.messages[v.messages.length - 1].content.startsWith("Gemarkeerde antwoorden (1 in totaal")).toBe(true);
   });
 });
