@@ -1,6 +1,6 @@
 # Brain Core — de bank achter ARIA
 
-Status: **fase 1, 2 en 3 gebouwd** (akkoord founder 30-11-2026), branch `feature/brain-core-fase1`; fase 4–5 wachten op akkoord.
+Status: **fase 1 t/m 4 gebouwd** (akkoord founder 30-11-2026), branch `feature/brain-core-fase1`; fase 5 wacht op akkoord.
 Datum: 2026-11-30. Bron: wens van de founder ("Brain regelt alles binnen de software, het zou een
 bank moeten zijn; ARIA is de gesprekspartner") en het ChatGPT-document *ARNET OS — Brain & ARIA
 Architectuur*, naast de echte code gelegd.
@@ -174,10 +174,24 @@ antwoord te formuleren, via de bestaande AI-poort met rechten, budget en "alleen
   worden, en een bewakingstest die faalt als een module buiten Brain Core om `leren::context` of
   `geheugen::context` aanroept.
 
-### Fase 4 — Gereedschap via de bank
-- Brain Core kiest gereedschap uit `tool_registry()`: alleen-lezen direct, iets veranderen alleen als
-  voorstel bij Goedkeuringen. Begrensd aantal stappen per verzoek; noodstop tussen elke stap.
-- Externe MCP-tools die jij aanzet (`connector.rs`) doen automatisch mee.
+### Fase 4 — Gereedschap via de bank (gebouwd: poort in Brain Core)
+- **Bevinding:** de agents gebruikten hun gereedschap al via één register (`werk.rs`): rechten per
+  agent, goedkeuring voor alles wat iets verandert, hooguit 30 stappen, de noodstop bij elke stap en
+  MCP-koppelingen die jij aanzet (`connector.lezen`/`connector.gebruiken`). Daar hoefde niets bij.
+- **Wat ontbrak:** ARIA's eigen handelingen (website openen, bestand zoeken, winkel ophalen,
+  broncode lezen …) stonden in geen register; de app-interface voert ze uit.
+- **Gebouwd (keuze founder: poort, geen verhuizing van de uitvoering):**
+  - Een register van ARIA's 14 handelingen in Brain Core (`aria_handelingen`), met risico en of de
+    interface eerst bevestiging vraagt. Zichtbaar in AI Connect onder bron "ARIA".
+  - De poort `brain_core::handeling`: ARIA kan alleen handelingen uit het register aanvragen; niets
+    dat iets verandert; midden-risico (broncodetests, codevoorstel) alleen met bevestiging.
+  - Bij de noodstop gaat er geen handeling en geen codevoorstel naar de interface
+    (`handelingen_vrijgeven`), ook niet als de noodstop aanging terwijl het model nog schreef.
+- **Niet gedaan:** de uitvoering zelf blijft in de interface (`ariaActies.ts`); verhuizen naar de kern
+  raakt de app en is hier niet te bouwen of te testen.
+- Proof: tests dat alleen registerhandelingen doorgaan, dat de noodstop ze tegenhoudt, en dat ARIA's
+  lijst en het register precies dezelfde handelingen kennen (een nieuwe handeling zonder
+  registerregel laat de test falen). Typecontrole van de app slaagt.
 
 ### Fase 5 — Bewaking en verslag per verzoek
 - Per verzoek: kosten, tijd, gebruikt model en uitkomst in één overzicht (bouwt op `werkverslag.rs`

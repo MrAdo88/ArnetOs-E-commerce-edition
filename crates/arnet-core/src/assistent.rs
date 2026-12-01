@@ -2099,6 +2099,8 @@ fn code_pad(v: &serde_json::Value) -> Option<String> {
 /// B382: de voorgestelde codewijziging uit het antwoord van de AI (handeling `arnet_code_wijzigen`), gecontroleerd.
 /// Voert niets uit: de interface toont de diff en wacht op "Toepassen".
 pub fn read_code_edit(raw: &str) -> Option<CodeWijziging> {
+    // Brain Core fase 4: ook een codevoorstel gaat door de poort (register, bevestiging).
+    crate::brain_core::handeling("arnet_code_wijzigen").ok()?;
     let v = opdracht::parse_json(raw)?;
     let list: Vec<&serde_json::Value> = match v.get("handeling").or_else(|| v.get("handelingen"))? {
         serde_json::Value::Array(a) => a.iter().take(MAX_ACTIONS).collect(),
@@ -2274,7 +2276,9 @@ fn plain(v: &serde_json::Value, max: usize) -> Option<String> {
 
 /// Eén handeling van de AI naar de opdrachtzin die de ARIA-router uitvoert (dezelfde rechten en logboek).
 fn one_action(h: &serde_json::Value) -> Option<String> {
-    match h["soort"].as_str()?.trim() {
+    // Brain Core fase 4: alleen handelingen uit het register, door de poort van Brain Core.
+    let soort = crate::brain_core::handeling(h["soort"].as_str()?).ok()?.soort;
+    match soort {
         "website_openen" => {
             // Een volledig adres gaat door dezelfde controle als elke vrije URL (`aria_acties::open_url`: alleen http(s),
             // geen adressen in je eigen netwerk); een kale naam of domein ("google", "bol.com/nl") herkent de router.
@@ -2966,7 +2970,10 @@ dat deel van het gesprek niet meer ziet en vraag het na; zeg niet dat het niet g
     // eerlijk zeggen dat ARIA stopt in plaats van "ik lees nu verder" te laten staan.
     let grens_bereikt = matches!(vervolg_uitkomst, Some((_, 0))) && action.is_some();
     let action = if grens_bereikt { None } else { action };
-    let mut code_edit = if speaker == ARIA { read_code_edit(&raw) } else { None };
+    // Brain Core fase 4: bij de noodstop gaat er geen handeling naar de interface.
+    let action = crate::brain_core::handelingen_vrijgeven(paths, action);
+    // Brain Core fase 4: geen codevoorstel tijdens de noodstop.
+    let mut code_edit = if speaker == ARIA && !emergency_active(paths) { read_code_edit(&raw) } else { None };
     // Een bestaand bestand wijzigen kan alleen met de exacte oude tekst; een leeg "oud" zou het hele bestand vervangen.
     let mut geweigerd_voorstel = false;
     if let Some(c) = code_edit.as_ref().filter(|c| c.oud.trim().is_empty()) {

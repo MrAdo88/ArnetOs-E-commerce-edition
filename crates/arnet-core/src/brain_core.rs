@@ -22,6 +22,11 @@
 //! - **openbare kennis**: de ondertekende en meegeleverde openbare notities van ARNET Brain. Die gaat
 //!   NOOIT in de systeeminstructies, maar als onbetrouwbare gegevens (JSON-tekst) achter de vraag (V58).
 //!
+//! Fase 4 (gereedschap via de bank): ARIA's eigen handelingen (website openen, bestand zoeken, winkel
+//! ophalen, broncode lezen …) staan in het gereedschapsregister ([`aria_handelingen`]) en gaan door de
+//! poort van Brain Core: alleen wat in het register staat, nooit iets dat iets verandert, en niets bij de
+//! noodstop. De agents gebruikten hun gereedschap al via het register (`werk.rs`).
+//!
 //! De feiten die ARIA voor haar antwoord verzamelt (winkelcijfers, koppelingen) volgen later apart.
 
 use crate::ai::Endpoints;
@@ -182,6 +187,82 @@ pub fn loopt_al(conn: &Connection, agent_id: &str, titel: &str) -> Result<Option
 /// De melding als er niets gestart is omdat het al loopt.
 pub fn loopt_al_melding(w: &WorkItem) -> String {
     format!("Dit loopt al bij {} (#{}: {}). Er is niets dubbel gestart.", w.agent_name, w.id, w.title)
+}
+
+/// Eén handeling die ARIA zelf mag aanvragen; de interface voert hem uit en toont de echte uitkomst.
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub struct Handeling {
+    /// De naam die de AI gebruikt (`"soort"` in het antwoord).
+    pub soort: &'static str,
+    pub beschrijving: &'static str,
+    /// "laag" of "midden" (zoals `werk::ToolProfile`).
+    pub risico: &'static str,
+    /// Verandert dit iets op je computer of bij een dienst? Dan mag ARIA het nooit zelf (via Goedkeuringen).
+    pub verandert: bool,
+    /// Vraagt de interface eerst jouw bevestiging?
+    pub bevestiging: bool,
+}
+
+const fn h(soort: &'static str, beschrijving: &'static str) -> Handeling {
+    Handeling { soort, beschrijving, risico: "laag", verandert: false, bevestiging: false }
+}
+
+/// Het register van ARIA's handelingen. Wat hier niet staat, kan ARIA niet aanvragen.
+const ARIA_HANDELINGEN: [Handeling; 14] = [
+    h("website_openen", "Een website openen in je browser (alleen http(s), geen adressen in je eigen netwerk)"),
+    h("zoeken_op_internet", "Een zoekpagina openen in je browser"),
+    h("web_zoeken", "Op internet zoeken en de resultaten laten zien"),
+    h("programma_openen", "Een programma uit de vaste lijst openen"),
+    h("scherm_openen", "Een scherm in ARNET openen"),
+    h("bestand_zoeken", "Bestanden op naam zoeken in je bekende mappen (alleen lezen)"),
+    h("bestand_openen", "Een gevonden document, foto, video of geluid openen (nooit programma's of scripts)"),
+    h("winkel_ophalen", "Winkelgegevens ophalen (alleen lezen)"),
+    h("hardware_tonen", "Laten zien welke hardware je computer heeft"),
+    h("arnet_code_status", "De stand van de eigen ArnetOS-broncode tonen"),
+    h("arnet_code_zoeken", "Zoeken in de eigen ArnetOS-broncode (alleen lezen)"),
+    h("arnet_code_lezen", "Een stuk van een broncodebestand lezen (hooguit 300 regels)"),
+    Handeling {
+        soort: "arnet_code_testen",
+        beschrijving: "De vaste tests van de eigen broncode draaien",
+        risico: "midden",
+        verandert: false,
+        bevestiging: true,
+    },
+    // Een codewijziging is alleen een voorstel: de interface toont de diff en wacht op "Toepassen".
+    Handeling {
+        soort: "arnet_code_wijzigen",
+        beschrijving: "Een wijziging in de eigen broncode voorstellen (er gebeurt niets zonder jouw klik op Toepassen)",
+        risico: "midden",
+        verandert: false,
+        bevestiging: true,
+    },
+];
+
+/// Alle handelingen die ARIA kan aanvragen (voor het gereedschapsregister).
+pub fn aria_handelingen() -> &'static [Handeling] {
+    &ARIA_HANDELINGEN
+}
+
+/// De poort: mag ARIA deze handeling aanvragen? Alleen wat in het register staat, nooit iets dat iets
+/// verandert, en midden-risico alleen als de interface eerst bevestiging vraagt.
+pub fn handeling(soort: &str) -> Result<&'static Handeling, String> {
+    let gevonden = ARIA_HANDELINGEN
+        .iter()
+        .find(|x| x.soort == soort.trim())
+        .ok_or_else(|| format!("ARIA kan '{}' niet: die handeling staat niet in het register", soort.trim()))?;
+    if gevonden.verandert {
+        return Err(format!("'{}' verandert iets en loopt daarom altijd via Goedkeuringen", gevonden.soort));
+    }
+    if gevonden.risico != "laag" && !gevonden.bevestiging {
+        return Err(format!("'{}' heeft {} risico en geen bevestiging", gevonden.soort, gevonden.risico));
+    }
+    Ok(gevonden)
+}
+
+/// Laatste controle vóór de interface ARIA's handelingen krijgt: bij de noodstop gaat er niets door.
+/// (Ging de noodstop aan terwijl het taalmodel nog schreef, dan wordt er toch niets geopend.)
+pub fn handelingen_vrijgeven(paths: &Paths, opdrachtzin: Option<String>) -> Option<String> {
+    if emergency_active(paths) { None } else { opdrachtzin }
 }
 
 /// Uitkomst van een opdracht aan de regisseur.
@@ -424,6 +505,64 @@ mod tests {
             let code = bron.split("#[cfg(test)]").next().unwrap();
             for verboden in ["leren::context(", "geheugen::context("] {
                 assert!(!code.contains(verboden), "{naam} roept {verboden} rechtstreeks aan; dat moet via brain_core::kennis");
+            }
+        }
+    }
+
+    #[test]
+    fn poort_laat_alleen_handelingen_uit_het_register_door() {
+        assert!(handeling("website_openen").is_ok());
+        assert!(handeling(" bestand_zoeken ").is_ok());
+        assert!(handeling("arnet_code_testen").unwrap().bevestiging);
+        for onbekend in ["betalen", "mail_versturen", "bestand_verwijderen", "", "WEBSITE_OPENEN"] {
+            assert!(handeling(onbekend).is_err(), "{onbekend}");
+        }
+        // Niets in het register verandert iets, en alles boven laag risico vraagt bevestiging.
+        assert!(aria_handelingen().iter().all(|x| !x.verandert && (x.risico == "laag" || x.bevestiging)));
+    }
+
+    #[test]
+    fn noodstop_houdt_aria_handelingen_tegen() {
+        let (_d, paths, _conn) = setup();
+        assert_eq!(handelingen_vrijgeven(&paths, Some("open google".into())).as_deref(), Some("open google"));
+        noodstop_aan(&paths);
+        assert_eq!(handelingen_vrijgeven(&paths, Some("open google".into())), None);
+    }
+
+    /// Elke handeling die ARIA's router kent, staat in het register, en andersom.
+    #[test]
+    fn register_en_aria_kennen_dezelfde_handelingen() {
+        use serde_json::json;
+        let vraag = |h: serde_json::Value| crate::assistent::read_action(&json!({"antwoord": "x", "handeling": h}).to_string());
+        let voorbeeld = |soort: &str| match soort {
+            "website_openen" => json!({"soort": soort, "url": "https://example.org"}),
+            "zoeken_op_internet" => json!({"soort": soort, "zoekterm": "weer"}),
+            "web_zoeken" | "arnet_code_zoeken" => json!({"soort": soort, "tekst": "weer"}),
+            "programma_openen" => json!({"soort": soort, "naam": "rekenmachine"}),
+            "scherm_openen" => json!({"soort": soort, "scherm": "agenda"}),
+            "bestand_zoeken" => json!({"soort": soort, "zoekterm": "factuur"}),
+            "bestand_openen" => json!({"soort": soort, "naam": "factuur.pdf"}),
+            "winkel_ophalen" => json!({"soort": soort, "winkel": "shopify"}),
+            "arnet_code_lezen" => json!({"soort": soort, "bestand": "src/lib.rs"}),
+            "arnet_code_testen" => json!({"soort": soort, "onderdeel": "core"}),
+            _ => json!({"soort": soort}),
+        };
+        for x in aria_handelingen().iter().filter(|x| x.soort != "arnet_code_wijzigen") {
+            assert!(vraag(voorbeeld(x.soort)).is_some(), "{} staat in het register maar ARIA voert hem niet uit", x.soort);
+        }
+        // Andersom: iets buiten het register kan ARIA niet aanvragen.
+        assert!(vraag(json!({"soort": "betalen", "bedrag": 10})).is_none());
+        let bron = include_str!("assistent.rs");
+        let begin = bron.find("fn one_action(").unwrap();
+        let eind = begin + bron[begin..].find("\n}\n").unwrap();
+        // Alleen de bovenste laag van de lijst (8 spaties inspringing), niet de keuzes binnen een handeling.
+        for regel in bron[begin..eind].lines().filter(|r| r.starts_with("        \"")) {
+            if let Some(rest) = regel.trim_start().strip_prefix('"') {
+                if let Some((soort, na)) = rest.split_once('"') {
+                    if na.trim_start().starts_with("=>") {
+                        assert!(handeling(soort).is_ok(), "ARIA kent '{soort}' maar het register niet");
+                    }
+                }
             }
         }
     }

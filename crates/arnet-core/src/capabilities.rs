@@ -509,6 +509,20 @@ pub fn tool_registry(conn: &rusqlite::Connection, settings: &Settings) -> Result
             });
         }
     }
+    // Brain Core fase 4: ARIA's eigen handelingen, met de poort van Brain Core.
+    for h in crate::brain_core::aria_handelingen() {
+        out.push(ToolEntry {
+            id: format!("aria:{}", h.soort),
+            source: "aria".into(),
+            name: h.soort.into(),
+            description: h.beschrijving.into(),
+            risk: h.risico.into(),
+            external_write: h.verandert,
+            permission: if h.bevestiging { "ARIA, na jouw bevestiging".into() } else { "ARIA, via Brain Core (niet bij de noodstop)".into() },
+            available: crate::brain_core::handeling(h.soort).is_ok(),
+            verification: "De interface toont de echte uitkomst".into(),
+        });
+    }
     Ok(out)
 }
 

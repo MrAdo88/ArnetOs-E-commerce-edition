@@ -2359,7 +2359,7 @@ export interface ShellLine {
 /** B234: één regel in het register van al het gereedschap. */
 export interface ToolEntry {
   id: string;
-  source: "agents" | "ai_koppeling" | "connector";
+  source: "agents" | "ai_koppeling" | "connector" | "aria";
   name: string;
   description: string;
   risk: "laag" | "midden" | "hoog";
