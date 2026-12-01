@@ -24,6 +24,14 @@ Legenda: ✅ klaar · 🔄 bezig · ⏳ nog niet gestart · ⛔ geblokkeerd
 
 
 
+## Uitgebreide rechterkolom voor ARIA-gesprek + directe goedkeurings-popup (B390) (01-12)
+
+🔄 Op de werktak `feat/aria-chat-right-column-and-approval-popup` (PR geopend naar `main`).
+**Veranderd:**
+- **Rechterkolom in het grote ARIA-gesprek (`Sessions.tsx` → `SessionActivityPanel.tsx`):** opgedeeld in 3 rustige tabbladen (**Live**, **Resultaten**, **Context**) met alle 8 gekozen functies — direct 1-klik goedkeuren/afwijzen, live agents en processtappen, samenwerking op het Teambord, belangrijke signalen (alleen als er iets speelt), opgeleverde resultaten/bestanden/links, 1-klik *"Herhaal dit automatisch"* (pas actief na bevestiging), actieve context & voorkeuren per koppeling (zonder geheimen) en AI-model + eerlijke gemeten kosten. De globale rechterbalk (`RightRail.tsx`) blijft rustig en ongewijzigd.
+- **Directe scherm-popup voor goedkeuringen (`ApprovalPopup.tsx` in `App.tsx`):** verschijnt automatisch op het scherm zodra een echte of nieuw binnengekomen goedkeuring op je wacht, met **Goedkeuren**, **Afwijzen** en **Later bekijken** (blijft dan openstaan in de rechterkolom en bij Goedkeuringen).
+**Niet getest:** live in de gebouwde Windows/macOS/Linux desktop-app.
+
 ## The Mule v0.1 getraind en eerlijk gemeten (B389) (30-11)
 
 ⏳ Op de werktak `claude/arnet-models-audit-w2kh3x` (niet samengevoegd, nog niet ingebouwd in de app, geen release).
