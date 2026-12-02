@@ -43,6 +43,7 @@ import type {
   WorkItem,
   LeerbankOverzicht,
   WorkRating,
+  WorkOverview,
   WorkStep,
   ToolLatency,
   ToolEntry,
@@ -587,6 +588,8 @@ export interface Backend {
   workSteps(id: number): Promise<WorkStep[]>;
   /** ARNET-modellen fase 3: werkverslag van één opdracht opslaan (afgeschermd, blijft op deze computer); geeft het pad. */
   workReportExport(id: number): Promise<string>;
+  /** Brain Core fase 5: overzicht van de hele opdracht (tijd, tokens, kosten, modellen, stappen). Alleen lezen. */
+  workOverview(id: number): Promise<WorkOverview>;
   /** Alle afgeronde opdrachten als trainingsbestand; alleen met toestemming bij Instellingen. [pad, aantal]. */
   workTrainingExport(): Promise<[string, number]>;
   /** Leerlogboek (B287): jouw oordeel over een afgeronde hoofdopdracht (1 = goed, -1 = niet goed) met korte toelichting. */
@@ -1353,6 +1356,7 @@ export const tauriBackend: Backend = {
   workNeedsUser: () => invoke("work_needs_user"),
   workSteps: (id) => invoke("work_steps", { id }),
   workReportExport: (id) => invoke("work_report_export", { id }),
+  workOverview: (id) => invoke("work_overview", { id }),
   workTrainingExport: () => invoke("work_training_export"),
   workRate: (id, rating, feedback) => invoke("work_rate", { id, rating, feedback }),
   workRating: (id) => invoke("work_rating", { id }),

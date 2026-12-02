@@ -109,6 +109,7 @@ import type {
   EvalResult,
   LeerbankBijdrage,
   WorkRating,
+  WorkOverview,
   WorkStep,
   ConnectorServer,
   ServerService,
@@ -4701,6 +4702,48 @@ export function createMockBackend(
       const root = w.parent_id == null ? w.id : w.root_id;
       append("Werkverslag geëxporteerd", `Opdracht #${root}; bestand in de map werkverslagen`);
       return `(demo) werkverslagen/opdracht-${root}.json`;
+    },
+    // Zelfde regels als brain_core::verbruik: de hele opdracht optellen; onbekende kosten blijven onbekend.
+    async workOverview(id): Promise<WorkOverview> {
+      const w = workItems.find((x) => x.id === id);
+      if (!w) throw `Opdracht #${id} bestaat niet`;
+      const rootId = w.parent_id == null ? w.id : w.root_id;
+      const root = workItems.find((x) => x.id === rootId) ?? w;
+      const items = [root, ...workItems.filter((x) => x.root_id === rootId && x.id !== rootId)];
+      let kosten: number | null = 0;
+      for (const x of items) {
+        const tokens = (x.input_tokens ?? 0) + (x.output_tokens ?? 0);
+        if (typeof x.cost_millicents === "number") kosten = kosten === null ? null : kosten + x.cost_millicents;
+        else if (tokens > 0) kosten = null;
+      }
+      const stappen = items.flatMap((x) => workSteps.get(x.id) ?? []);
+      const modellen: WorkOverview["modellen"] = [];
+      for (const s of stappen) {
+        if (!s.provider) continue;
+        const m = modellen.find((x) => x.aanbieder === s.provider && x.model === s.model);
+        if (m) m.stappen += 1;
+        else modellen.push({ aanbieder: s.provider, model: s.model ?? "", stappen: 1 });
+      }
+      const bijgewerkt = [root.updated_at, ...items.map((x) => x.updated_at), ...stappen.map((s) => s.at)].sort().at(-1) ?? root.updated_at;
+      const start = Date.parse(root.created_at);
+      const eind = Date.parse(bijgewerkt);
+      return {
+        id: root.id,
+        titel: root.title,
+        status: root.state,
+        afgerond: ["COMPLETED", "FAILED", "CANCELLED"].includes(root.state),
+        opdrachten: items.length,
+        gestart: root.created_at,
+        bijgewerkt,
+        doorlooptijd_s: Number.isFinite(start) && Number.isFinite(eind) ? Math.max(0, Math.round((eind - start) / 1000)) : null,
+        werktijd_ms: items.reduce((n, x) => n + (x.duration_ms ?? 0), 0),
+        input_tokens: items.reduce((n, x) => n + (x.input_tokens ?? 0), 0),
+        output_tokens: items.reduce((n, x) => n + (x.output_tokens ?? 0), 0),
+        kosten_millicents: kosten,
+        modellen,
+        stappen: stappen.length,
+        mislukte_stappen: stappen.filter((s) => !s.ok).length,
+      };
     },
     async workTrainingExport() {
       if (!settings.training_toestemming) throw "Geen toestemming: zet eerst bij Instellingen → AI & Agents \"Mijn opdrachten mogen gebruikt worden om ARNET-modellen te trainen\" aan";

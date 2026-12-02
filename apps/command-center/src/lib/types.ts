@@ -2376,6 +2376,36 @@ export interface ToolLatency {
   p95_ms: number;
   failed: number;
 }
+/** Brain Core fase 5: welk AI-model hoeveel stappen van een opdracht deed. */
+export interface WorkOverviewModel {
+  aanbieder: string;
+  model: string;
+  stappen: number;
+}
+
+/** Brain Core fase 5: het overzicht van een hele opdracht (hoofdopdracht met al haar stappen). */
+export interface WorkOverview {
+  id: number;
+  titel: string;
+  status: WorkState;
+  afgerond: boolean;
+  /** Hoofdopdracht plus stappen. */
+  opdrachten: number;
+  gestart: string;
+  bijgewerkt: string;
+  /** Van start tot laatste wijziging, in seconden (inclusief wachten op goedkeuring); null = onbekend. */
+  doorlooptijd_s: number | null;
+  /** Gemeten werktijd van AI en gereedschap samen. */
+  werktijd_ms: number;
+  input_tokens: number;
+  output_tokens: number;
+  /** Duizendsten van een cent; null = minstens één AI-aanroep zonder bekende prijs (nooit als 0 tonen). */
+  kosten_millicents: number | null;
+  modellen: WorkOverviewModel[];
+  stappen: number;
+  mislukte_stappen: number;
+}
+
 export interface WorkStep {
   id: number;
   at: string;

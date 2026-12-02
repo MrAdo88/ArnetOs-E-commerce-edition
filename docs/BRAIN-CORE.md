@@ -1,6 +1,6 @@
 # Brain Core — de bank achter ARIA
 
-Status: **fase 1 t/m 5 gebouwd** (akkoord founder 30-11 en 1-12-2026), branch `feature/brain-core-fase1`. ARIA's feiten zitten ook in Brain Core, en alle werkmakers lopen via de regisseur (2-12-2026). Nog open: een scherm voor het overzicht per opdracht.
+Status: **fase 1 t/m 5 gebouwd** (akkoord founder 30-11 en 1-12-2026), branch `feature/brain-core-fase1`. ARIA's feiten zitten ook in Brain Core, en alle werkmakers lopen via de regisseur (2-12-2026). Het overzicht per opdracht heeft een scherm in Werkstromen.
 Datum: 2026-11-30. Bron: wens van de founder ("Brain regelt alles binnen de software, het zou een
 bank moeten zijn; ARIA is de gesprekspartner") en het ChatGPT-document *ARNET OS — Brain & ARIA
 Architectuur*, naast de echte code gelegd.
@@ -203,8 +203,10 @@ antwoord te formuleren, via de bestaande AI-poort met rechten, budget en "alleen
   "onbekend", nooit een te laag getal. Leest alleen bestaande metingen; niets extra's opgeslagen.
 - Het **werkverslag** (export) heeft nu dit overzicht als onderdeel `verbruik` (versie 3); de titel
   wordt daarin net zo afgeschermd als de rest van het verslag.
-- **Niet gedaan:** een eigen scherm in de app. Het overzicht staat in het geëxporteerde verslag en is
-  via Brain Core op te vragen; een weergave in de app is een volgende stap.
+- **Scherm (2-12-2026):** bij Opdrachten en instellingen → Werkstromen staat bovenaan elke opengeklapte
+  opdracht "Overzicht van de hele opdracht": doorlooptijd, werktijd, kosten (met tokens), stappen
+  (mislukt, aantal deeltaken) en AI-modellen. Tauri-opdracht `work_overview`, ververst elke 5 seconden.
+  Getest met vitest en in de demo-weergave in de browser; de echte app (Tauri) niet gestart.
 - Proof: test met een plan van drie opdrachten (optellen, onbekende kosten, model per stap, vragen
   via een deelopdracht); bestaande werkverslag-tests slagen.
 
