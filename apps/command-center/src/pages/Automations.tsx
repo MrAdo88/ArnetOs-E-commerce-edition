@@ -4,7 +4,7 @@ import { useApp } from "../App";
 import { errorText } from "../lib/api";
 import { formatCents, formatDateTime } from "../lib/format";
 import { usePolled } from "../lib/hooks";
-import type { Automation, AutomationRun, CatchUp, EventKind, EventMailConcept, EventMailStatus, EventMailWork, NewAutomation, RunState, ScheduleKind } from "../lib/types";
+import type { Automation, AutomationRun, CatchUp, EventKind, EventMailConcept, EventMailStatus, EventMailWork, NewAutomation, RunState, ScheduleKind, WorkflowSuggestion } from "../lib/types";
 
 // Planner (B89): terugkerende en geplande taken. Elke uitvoering is een gewone werkstroom met
 // dezelfde rechten, goedkeuringen en budgetten; een planning geeft nooit extra rechten.
@@ -290,6 +290,7 @@ export function BusinessEvents() {
 export function Automations() {
   const { backend } = useApp();
   const list = usePolled(useCallback(() => backend.automationsList(), [backend]), 10000);
+  const suggestions = usePolled(useCallback(() => backend.automationSuggestions(), [backend]), 15000);
   const agents = usePolled(useCallback(() => backend.listAgents(), [backend]));
   const firstAgent = (agents.data ?? []).find((a) => a.status === "actief")?.id ?? "";
   useEffect(() => {
@@ -319,11 +320,26 @@ export function Automations() {
     try {
       setMessage({ ok: true, text: await f() });
       list.reload();
+      suggestions.reload();
     } catch (e) {
       setMessage({ ok: false, text: errorText(e) });
     } finally {
       setBusy(false);
     }
+  };
+  const adoptSuggestion = (sug: WorkflowSuggestion) => {
+    setEditing(null);
+    setForm({
+      title: sug.title,
+      instruction: sug.instruction,
+      agent_id: sug.agent_id,
+      schedule: sug.schedule,
+      timezone,
+      catch_up: "een_keer",
+      max_cost_cents: null,
+    });
+    setShowForm(true);
+    setMessage({ ok: true, text: `Voorstel "${sug.title}" ingevuld. Controleer het ritme en klik op "Automatisering maken" om het vast te leggen.` });
   };
   const s = form.schedule;
   const setSchedule = (patch: Partial<NewAutomation["schedule"]>) => setForm({ ...form, schedule: { ...s, ...patch } });
@@ -367,6 +383,39 @@ export function Automations() {
             <> Laatst draaide ARNET niet van {formatDateTime(background.data.last_gap_from)} tot {formatDateTime(background.data.last_gap_to)}.</>
           )}
         </p>
+      )}
+
+      {suggestions.data && suggestions.data.length > 0 && (
+        <section className="card stack" aria-label="Voorstellen van ARIA">
+          <h3 className="section-title">Voorstellen van ARIA (terugkerende taken)</h3>
+          <p className="muted small">
+            Gebaseerd op jouw echte afgeronde opdrachten uit de afgelopen 30 dagen. Niets gaat vanzelf aan: jij beslist per voorstel.
+          </p>
+          <ul className="stack">
+            {suggestions.data.map((sug) => (
+              <li key={sug.key} className="row between" style={{ gap: 12, flexWrap: "wrap" }}>
+                <div>
+                  <strong>{sug.title}</strong> <span className="muted">({sug.agent_name})</span>
+                  <div className="muted small">
+                    {sug.reason} · Voorgesteld ritme: {sug.schedule_label}
+                  </div>
+                </div>
+                <div className="row">
+                  <button className="btn primary small" disabled={busy} onClick={() => adoptSuggestion(sug)}>
+                    Inplannen
+                  </button>
+                  <button
+                    className="btn ghost small"
+                    disabled={busy}
+                    onClick={() => void run(async () => (await backend.automationSuggestionDismiss(sug.key), `Voorstel "${sug.title}" genegeerd.`))}
+                  >
+                    Negeren
+                  </button>
+                </div>
+              </li>
+            ))}
+          </ul>
+        </section>
       )}
 
       {showForm && (

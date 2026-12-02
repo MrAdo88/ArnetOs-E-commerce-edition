@@ -18,11 +18,11 @@ Legenda: ✅ klaar · 🔄 bezig · ⏳ nog niet gestart · ⛔ geblokkeerd
 
 
 
+## Slimmere ARIA-optimalisaties: koppelingsvoorkeuren & workflow-voorstellen (B391, eerder B341) (01-12)
 
-
-
-
-
+- ✅ **Voorkeuren per koppeling (`geheugen.rs`, `Connectors.tsx`, `ariaActies.ts`):** vaste werkafspraken per koppeling opslaan en bekijken via ARIA-chat (*“onthoud voor Shopify dat prijzen altijd op ,95 eindigen”*, *“toon mijn koppelingsvoorkeuren”*) of bij **Koppelingen**. Wordt automatisch meegenomen door ARIA én alle agents via `geheugen::context`; sleutels en wachtwoorden worden altijd geweigerd.
+- ✅ **Proactieve voorstellen voor terugkerende taken (`planner.rs`, `Automations.tsx`, `ariaActies.ts`):** herkent echte afgeronde opdrachten die minstens 2× in de afgelopen 30 dagen voorkwamen zonder bestaande automatisering, stelt een ritme voor met eerlijke reden, en toont **Inplannen** (vult het formulier vooraf in; jij bevestigt zelf) en **Negeren** bij **Automatiseringen** en via *“welke taken kan ik automatiseren?”*.
+- ⏳ Open: live testen in de Windows/macOS/Linux desktop-app met echte terugkerende agent-opdrachten en een echt AI-model (nu geverifieerd met Rust-kerntests, clippy, TypeScript, Vitest en productiebouw).
 
 ## Uitgebreide rechterkolom voor ARIA-gesprek + directe goedkeurings-popup (B390) (01-12)
 

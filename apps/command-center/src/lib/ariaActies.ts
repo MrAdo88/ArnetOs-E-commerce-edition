@@ -95,6 +95,10 @@ export type AriaStep =
   /** B251: automatische bedrijfsroutines en geplande automatiseringen pauzeren/hervatten (altijd met bevestiging). */
   | { type: "businessPause"; paused: boolean }
   | { type: "automationToggle"; action: "gepauzeerd" | "actief"; query: string }
+  /** B341: koppelingsvoorkeuren onthouden/bekijken en proactieve voorstellen voor terugkerende taken. */
+  | { type: "connectorPrefSave"; connector: string; content: string }
+  | { type: "connectorPrefList"; connector: string | null }
+  | { type: "workflowSuggestions" }
   /** B134 (v4 fase E): een groter doel ("ga verder met mijn 3D-avatar") wordt eerst een plan dat de gebruiker ziet. */
   | { type: "plan"; goal: string; query: string; apps: { id: string; name: string; project: string[] }[]; agent: { id: string; name: string } | null };
 
@@ -534,6 +538,36 @@ function shopChangeStep(rawText: string): AriaStep | null {
   return null;
 }
 
+/** B341: koppelingsvoorkeur opslaan/opvragen en workflow-suggesties herkennen. */
+function connectorPrefStep(text: string, body: string): AriaStep | null {
+  const cleaned = text.trim().replace(/[.?!]+$/, "").trim();
+  const saveM =
+    /^(?:onthoud|bewaar|sla(?:\s+voorkeur)?\s+op|remember|save(?:\s+preference)?)\s+(?:de\s+voorkeur\s+)?(?:voor|bij|for)\s+([a-z0-9._-]{2,40}(?:\s+(?:ads|analytics|agenda|seller))?)\s*(?::\s*|\s+dat\s+|\s+that\s+|\s*-\s+)(.{4,400})$/i.exec(
+      cleaned,
+    );
+  if (saveM) {
+    return { type: "connectorPrefSave", connector: saveM[1].trim(), content: saveM[2].trim() };
+  }
+  const listOne =
+    /^(?:wat\s+zijn\s+mijn\s+|toon\s+(?:mijn\s+)?|welke\s+|show\s+(?:my\s+)?)(?:koppelings?)?voorkeuren\s+(?:heb\s+ik\s+)?(?:voor|bij|van|for)\s+([a-z0-9._-]{2,40}(?:\s+(?:ads|analytics|agenda|seller))?)$/i.exec(
+      cleaned,
+    );
+  if (listOne) {
+    return { type: "connectorPrefList", connector: listOne[1].trim() };
+  }
+  if (/^(?:toon|laat|wat\s+zijn|welke|show)\s+(?:mijn\s+|alle\s+)?(?:koppelings?voorkeuren|voorkeuren\s+(?:per|voor)\s+koppeling(?:en)?)(?:\s+(?:heb\s+ik|zien))?$/.test(body)) {
+    return { type: "connectorPrefList", connector: null };
+  }
+  if (
+    /^(?:welke\s+taken\s+kan\s+ik\s+automatiseren|wat\s+kan\s+ik\s+automatiseren|geef\s+(?:mij\s+)?(?:workflow|automatiserings?)[- ]?(?:suggesties|voorstellen)|toon\s+(?:mijn\s+)?(?:workflow|automatiserings?)[- ]?(?:suggesties|voorstellen)|suggesties\s+voor\s+automatiseringen|which\s+tasks\s+can\s+i\s+automate|workflow\s+suggestions)$/.test(
+      body,
+    )
+  ) {
+    return { type: "workflowSuggestions" };
+  }
+  return null;
+}
+
 function followLinkStep(body: string, ctx: AriaContext | null | undefined): AriaStep | null {
   const links = ctx?.links;
   if (!links?.length) return null;
@@ -685,6 +719,8 @@ function manage(body: string, text: string, targets: AriaTargets, ctx: AriaConte
   }
   const sc = shopChangeStep(text);
   if (sc) return sc;
+  const prefStep = connectorPrefStep(text, body);
+  if (prefStep) return prefStep;
   // B251: bedrijfsroutines en geplande automatiseringen pauzeren/hervatten (altijd eerst Bevestigen).
   if (
     /^(?:pauzeer|stop|pause)\s+(?:alle\s+)?(?:automatische\s+)?(?:bedrijfs)?routines?$|^zet\s+(?:alle\s+)?(?:automatische\s+)?(?:bedrijfs)?routines?\s+(?:op\s+pauze|uit)$/.test(body)
@@ -848,10 +884,15 @@ function webStep(t: string, raw: string): AriaStep | null {
 }
 
 export function parseAriaCommand(text: string, pages: Page[], targets: AriaTargets, ctx?: AriaContext | null): AriaStep[] | null {
+  const preBody = norm(text).replace(LEAD, "").replace(/^[,\s]+/, "");
+  // B341: expliciete vraag om workflow-suggesties ("welke taken kan ik automatiseren?") mag niet als open-takenlijst eindigen.
+  if (preBody && connectorPrefStep(text, preBody)?.type === "workflowSuggestions") {
+    return [{ type: "workflowSuggestions" }];
+  }
   // B245 (Harness 2.0, "één ingang" stap 2): raadpleeg eerst de gedeelde wegwijzer (gelijk aan intentie::route).
   // Kernvragen ("wie doet wat", eigen gegevens) worden nooit door lokale patronen gekaapt.
   if (routeIntent(text).kind !== "overig") return null;
-  const body = norm(text).replace(LEAD, "").replace(/^[,\s]+/, "");
+  const body = preBody;
   if (!body || body.length > 200) return null;
   const managed = manage(body, text, targets, ctx);
   if (managed) return [managed];
@@ -1042,7 +1083,7 @@ export async function runAriaSteps(steps: AriaStep[], d: AriaDeps): Promise<Aria
   const log = (kind: Parameters<Backend["ariaLog"]>[0], target: string, outcome: AriaOutcome, detail = "") =>
     d.backend.ariaLog(kind, target, outcome === "gestopt" ? "geblokkeerd" : outcome, detail).catch(() => undefined);
   const kindOf = (s: AriaStep): Parameters<Backend["ariaLog"]>[0] =>
-    s.type === "folder" ? "map" : s.type === "site" || s.type === "openUrl" || s.type === "followLink" || s.type === "browserNav" || s.type === "bookmarkSave" || s.type === "bookmarkList" ? "website" : s.type === "theme" ? "weergave" : s.type === "page" ? "scherm" : s.type === "app" || s.type === "program" || s.type === "openLatest" ? "app" : s.type === "latest" ? "zoeken" : s.type === "openFound" || s.type === "readDoc" || s.type === "summarizeDoc" || s.type === "createFile" || s.type === "arnetSourceEdit" || s.type === "arnetSourceRestore" || s.type === "arnetSourceTest" ? "bestand" : s.type === "delegate" || s.type === "workStatus" || s.type === "today" || s.type === "hardware" || s.type === "arnetSourceStatus" || s.type === "arnetSourceRead" || s.type === "arnetSourceDiff" || s.type === "arnetSourceBackups" || s.type === "shopRestock" || s.type === "shopChange" ? "lezen" : s.type === "search" || s.type === "webSearch" || s.type === "arnetSourceSearch" ? "zoeken" : s.type === "project" || s.type === "rename" ? "bestand" : s.type === "close" || s.type === "focus" ? "app" : s.type === "fill" || s.type === "submitForm" ? "website" : "lezen";
+    s.type === "folder" ? "map" : s.type === "site" || s.type === "openUrl" || s.type === "followLink" || s.type === "browserNav" || s.type === "bookmarkSave" || s.type === "bookmarkList" ? "website" : s.type === "theme" ? "weergave" : s.type === "page" ? "scherm" : s.type === "app" || s.type === "program" || s.type === "openLatest" ? "app" : s.type === "latest" ? "zoeken" : s.type === "openFound" || s.type === "readDoc" || s.type === "summarizeDoc" || s.type === "createFile" || s.type === "arnetSourceEdit" || s.type === "arnetSourceRestore" || s.type === "arnetSourceTest" ? "bestand" : s.type === "delegate" || s.type === "workStatus" || s.type === "today" || s.type === "hardware" || s.type === "arnetSourceStatus" || s.type === "arnetSourceRead" || s.type === "arnetSourceDiff" || s.type === "arnetSourceBackups" || s.type === "shopRestock" || s.type === "shopChange" || s.type === "connectorPrefSave" || s.type === "connectorPrefList" || s.type === "workflowSuggestions" ? "lezen" : s.type === "search" || s.type === "webSearch" || s.type === "arnetSourceSearch" ? "zoeken" : s.type === "project" || s.type === "rename" ? "bestand" : s.type === "close" || s.type === "focus" ? "app" : s.type === "fill" || s.type === "submitForm" ? "website" : "lezen";
 
   // Welke pagina: die ARIA in deze opdracht opende, anders het laatst geopende tabblad.
   const activeTab = async () => {
@@ -1247,6 +1288,52 @@ export async function runAriaSteps(steps: AriaStep[], d: AriaDeps): Promise<Aria
             }
           : { step, outcome: "gelukt", message: "Geen producten met lage voorraad gevonden (op basis van de huidige winkelgegevens)." };
         await log("lezen", "aanvuladvies", "gelukt", `${items.length} product(en)`);
+      } else if (step.type === "connectorPrefSave") {
+        const saved = await d.backend.connectorPreferenceSave(step.connector, "", step.content);
+        r = {
+          step,
+          outcome: "gelukt",
+          message: `Onthouden voor ${saved.project}: "${saved.content}". ARIA en je agents nemen deze voorkeur voortaan automatisch mee.`,
+          next: { label: "Open Koppelingen", page: "connectors" },
+        };
+        await log("lezen", `voorkeur ${saved.project}`, "gelukt", saved.title);
+      } else if (step.type === "connectorPrefList") {
+        const prefs = await d.backend.connectorPreferencesList(step.connector);
+        r = prefs.length
+          ? {
+              step,
+              outcome: "gelukt",
+              message: `Opgeslagen koppelingsvoorkeuren${step.connector ? ` voor ${step.connector}` : ""} (${prefs.length}):\n${prefs
+                .slice(0, 12)
+                .map((p) => `• [${p.project}] ${p.title}: ${p.content}${p.approved ? "" : " (wacht op goedkeuring)"}`)
+                .join("\n")}`,
+              next: { label: "Open Koppelingen", page: "connectors" },
+            }
+          : {
+              step,
+              outcome: "gelukt",
+              message: `Nog geen voorkeuren opgeslagen${step.connector ? ` voor ${step.connector}` : ""}. Zeg bijvoorbeeld: "onthoud voor Shopify dat prijzen altijd op ,95 eindigen".`,
+              next: { label: "Open Koppelingen", page: "connectors" },
+            };
+        await log("lezen", "koppelingsvoorkeuren", "gelukt", `${prefs.length} voorkeur(en)`);
+      } else if (step.type === "workflowSuggestions") {
+        const sugs = await d.backend.automationSuggestions();
+        r = sugs.length
+          ? {
+              step,
+              outcome: "gelukt",
+              message: `Terugkerende taken die je kunt automatiseren (${sugs.length}):\n${sugs
+                .map((x) => `• "${x.title}" (${x.agent_name}) — ${x.reason}. Voorgesteld ritme: ${x.schedule_label}.`)
+                .join("\n")}\n\nOpen Automatiseringen om ze met één klik in te plannen of te negeren.`,
+              next: { label: "Open Automatiseringen", page: "tasks" },
+            }
+          : {
+              step,
+              outcome: "gelukt",
+              message: "Ik zie nog geen terugkerende afgeronde taken uit de afgelopen 30 dagen om te automatiseren. Zodra je een opdracht 2× of vaker laat uitvoeren, stel ik hem hier voor.",
+              next: { label: "Open Automatiseringen", page: "tasks" },
+            };
+        await log("lezen", "workflow-suggesties", "gelukt", `${sugs.length} voorstel(len)`);
       } else if (step.type === "browserNav") {
         const tab = await activeTab();
         if (!tab) {
@@ -1904,6 +1991,8 @@ export function ariaAnnounce(steps: AriaStep[], lang: "nl" | "en" | "ar"): strin
       case "arnetSourceBackups":
       case "shopRestock":
       case "bookmarkList":
+      case "connectorPrefList":
+      case "workflowSuggestions":
         return t("aria.say.check");
       case "arnetSourceSearch":
         return t("aria.say.search");
@@ -1918,6 +2007,7 @@ export function ariaAnnounce(steps: AriaStep[], lang: "nl" | "en" | "ar"): strin
       case "shopChange":
       case "businessPause":
       case "automationToggle":
+      case "connectorPrefSave":
         return t("aria.say.ok");
       case "page":
         return t("aria.say.go");
