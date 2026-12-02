@@ -223,6 +223,45 @@ describe("ARIA-gesprek rechterkolom (B390)", () => {
     fireEvent.click(panel.getByRole("button", { name: "Voorkeur verwijderen: Prijzen afronden" }));
     await waitFor(() => expect(panel.queryByText("Altijd eindigen op ,95")).toBeNull());
   });
+
+  it("B393: toont proactieve workflow-voorstellen in Resultaten met Inplannen (pas na bevestiging) en Negeren", async () => {
+    const backend = createMockBackend();
+    vi.spyOn(backend, "automationSuggestions").mockResolvedValue([
+      {
+        key: "finance|weekoverzicht",
+        title: "Weekoverzicht omzet",
+        instruction: "Maak een kort weekoverzicht",
+        agent_id: "finance",
+        agent_name: "Finance",
+        count: 3,
+        window_days: 30,
+        reason: "3× uitgevoerd in de afgelopen 30 dagen",
+        schedule: { kind: "wekelijks", time: "09:00", days: [1], day_of_month: 1, date: "" },
+        schedule_label: "Iedere week (maandag) om 09:00",
+        last_run_at: new Date().toISOString(),
+      },
+    ]);
+    const dismissSpy = vi.spyOn(backend, "automationSuggestionDismiss");
+    const createSpy = vi.spyOn(backend, "automationCreate");
+
+    const { panel } = await openSessionsWith(backend);
+    fireEvent.click(panel.getByRole("tab", { name: /^Resultaten/ }));
+
+    expect(await panel.findByText("Weekoverzicht omzet")).toBeTruthy();
+    expect(panel.getByText(/3× uitgevoerd/)).toBeTruthy();
+
+    // Klik op "Voorstel inplannen": vult formulier vooraf in, maakt nog niets aan vóór bevestiging.
+    fireEvent.click(panel.getByRole("button", { name: "Voorstel inplannen: Weekoverzicht omzet" }));
+    expect(createSpy).not.toHaveBeenCalled();
+
+    // Bevestigen via "Inplannen".
+    fireEvent.click(panel.getByRole("button", { name: "Inplannen" }));
+    await waitFor(() => expect(createSpy).toHaveBeenCalledTimes(1));
+
+    // Negeren roept automationSuggestionDismiss aan.
+    fireEvent.click(panel.getByRole("button", { name: "Voorstel negeren: Weekoverzicht omzet" }));
+    await waitFor(() => expect(dismissSpy).toHaveBeenCalledWith("finance|weekoverzicht"));
+  });
 });
 
 describe("Directe goedkeurings-popup op het scherm (B390)", () => {

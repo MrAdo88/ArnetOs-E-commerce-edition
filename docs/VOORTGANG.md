@@ -18,6 +18,14 @@ Legenda: ✅ klaar · 🔄 bezig · ⏳ nog niet gestart · ⛔ geblokkeerd
 
 
 
+## Rechterkolom ARIA-gesprek gekoppeld aan B391-voorkeuren en voorstellen (B393) (02-12)
+
+🔄 Op de werktak `feat/unify-session-rail-preferences-suggestions`.
+**Veranderd:**
+- Het tabblad **Resultaten** in het grote ARIA-gesprek (`SessionActivityPanel.tsx`) toont nu ook proactieve automatiseringsvoorstellen uit `planner.rs` (`automationSuggestions`, met 1-klik **Inplannen** na bevestiging en **Negeren**).
+- Het tabblad **Context** bewaart voorkeuren direct via `connectorPreferenceSave` (zelfde koppelingsnormalisatie en sleutelcontrole als bij Koppelingen en de ARIA-chat, één brein B208).
+**Niet getest:** live in de gebouwde Windows/macOS/Linux desktop-app.
+
 ## Goedkeuringen via ARIA-chat & weggelegde opdrachten laten uitvoeren (B392) (02-12)
 
 🔄 Op de werktak `feat/aria-chat-approvals-and-execution` (PR geopend naar `main`).

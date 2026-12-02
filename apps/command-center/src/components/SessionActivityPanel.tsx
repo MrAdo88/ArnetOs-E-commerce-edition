@@ -37,6 +37,7 @@ import type {
   ScheduleKind,
   ShopContext,
   StalledWork,
+  WorkflowSuggestion,
   WorkItem,
 } from "../lib/types";
 import { extractReportTitle, ReportReaderModal, reportPreview } from "./ReportCard";
@@ -90,14 +91,15 @@ export function SessionActivityPanel({ view, agentId, agentLabel, onRefreshSessi
   const [copiedId, setCopiedId] = useState<number | null>(null);
   const [reader, setReader] = useState<{ title: string; subtitle: string; content: string } | null>(null);
 
-  // Automatisering-voorstel (alleen na klik op "Herhaal dit automatisch" + expliciete bevestiging).
+  // Automatisering-voorstel (alleen na klik op "Herhaal dit automatisch" of voorstel + expliciete bevestiging).
   const [autoDraft, setAutoDraft] = useState<{
-    workId: number;
+    key: string;
     title: string;
     instruction: string;
     agentId: string;
     kind: ScheduleKind;
     time: string;
+    days?: number[];
   } | null>(null);
   const [autoBusy, setAutoBusy] = useState(false);
   const [autoMsg, setAutoMsg] = useState<{ ok: boolean; text: string } | null>(null);
@@ -285,7 +287,7 @@ export function SessionActivityPanel({ view, agentId, agentLabel, onRefreshSessi
           schedule: {
             kind: autoDraft.kind,
             time: autoDraft.time || "08:30",
-            days: autoDraft.kind === "wekelijks" ? [1] : [],
+            days: autoDraft.kind === "wekelijks" ? (autoDraft.days?.length ? autoDraft.days : [1]) : [],
             day_of_month: 1,
             date: "",
           },
@@ -293,7 +295,7 @@ export function SessionActivityPanel({ view, agentId, agentLabel, onRefreshSessi
           catch_up: "overslaan",
           max_cost_cents: null,
         },
-        `ses-auto-${autoDraft.workId}-${autoDraft.kind}-${autoDraft.time}`,
+        `ses-auto-${autoDraft.key}-${autoDraft.kind}-${autoDraft.time}`,
       );
       setAutoMsg({ ok: true, text: `Ingepland: ${created.title} (${created.description})` });
       setAutoDraft(null);
@@ -642,7 +644,7 @@ export function SessionActivityPanel({ view, agentId, agentLabel, onRefreshSessi
                         onClick={() => {
                           setAutoMsg(null);
                           setAutoDraft({
-                            workId: w.id,
+                            key: `work-${w.id}`,
                             title: w.title,
                             instruction: w.description || w.title,
                             agentId: w.agent_id,
@@ -724,6 +726,22 @@ export function SessionActivityPanel({ view, agentId, agentLabel, onRefreshSessi
               </div>
             )}
           </section>
+
+          {/* B393: Proactieve voorstellen voor terugkerende taken uit planner.rs (B391), pas geladen als Resultaten open is */}
+          <SessionAutomationSuggestions
+            onPlan={(s) => {
+              setAutoMsg(null);
+              setAutoDraft({
+                key: `sug-${s.key}`,
+                title: s.title,
+                instruction: s.instruction,
+                agentId: s.agent_id,
+                kind: s.schedule.kind === "dagelijks" || s.schedule.kind === "wekelijks" || s.schedule.kind === "werkdagen" ? s.schedule.kind : "werkdagen",
+                time: s.schedule.time || "08:30",
+                days: s.schedule.days,
+              });
+            }}
+          />
 
           {/* Gemaakte beelden */}
           {images.length > 0 && (
@@ -815,6 +833,71 @@ export function SessionActivityPanel({ view, agentId, agentLabel, onRefreshSessi
   );
 }
 
+/** B393: Laadt proactieve voorstellen voor terugkerende taken (B391) pas zodra het tabblad Resultaten open is. */
+function SessionAutomationSuggestions({ onPlan }: { onPlan: (s: WorkflowSuggestion) => void }) {
+  const { backend, navigate } = useApp();
+  const suggestions = usePolled(useCallback(() => backend.automationSuggestions(), [backend]), 30000);
+  const [busyKey, setBusyKey] = useState<string | null>(null);
+  const list = suggestions.data ?? [];
+  if (list.length === 0) return null;
+
+  const dismiss = async (key: string) => {
+    setBusyKey(key);
+    try {
+      await backend.automationSuggestionDismiss(key);
+      await suggestions.reload();
+    } finally {
+      setBusyKey(null);
+    }
+  };
+
+  return (
+    <section className="ses-section" aria-label="Voorstellen om te automatiseren">
+      <div className="ses-section-head">
+        <span className="ses-section-title">
+          <Sparkles size={13} aria-hidden /> Voorstel om te automatiseren ({list.length})
+        </span>
+        <button type="button" className="ses-link" onClick={() => navigate("automations")}>
+          Alles
+        </button>
+      </div>
+      <ul className="ses-result-list">
+        {list.slice(0, 4).map((s) => (
+          <li key={s.key} className="ses-result-card">
+            <div className="ses-result-head">
+              <span className="ses-work-who">{s.agent_name}</span>
+              <span className="muted ses-time">{s.count}× / {s.window_days}d</span>
+            </div>
+            <div className="ses-result-title">{s.title}</div>
+            <p className="muted small-text ses-result-preview">
+              {s.reason} · {s.schedule_label}
+            </p>
+            <div className="ses-result-actions">
+              <button
+                type="button"
+                className="btn small"
+                aria-label={`Voorstel inplannen: ${s.title}`}
+                onClick={() => onPlan(s)}
+              >
+                <CalendarClock size={12} aria-hidden /> Inplannen
+              </button>
+              <button
+                type="button"
+                className="btn ghost small"
+                disabled={busyKey === s.key}
+                aria-label={`Voorstel negeren: ${s.title}`}
+                onClick={() => void dismiss(s.key)}
+              >
+                <X size={12} aria-hidden /> Negeren
+              </button>
+            </div>
+          </li>
+        ))}
+      </ul>
+    </section>
+  );
+}
+
 /** Laadt Context-data (voorkeuren, winkels, koppelingen, AI-verbruik) pas wanneer het tabblad Context open is. */
 function SessionContextTab({
   view,
@@ -875,19 +958,11 @@ function SessionContextTab({
     setPrefBusy(true);
     setPrefMsg(null);
     try {
-      await backend.memoryAdd({
-        agent_id: null,
-        kind: "voorkeur",
-        project: prefProject.trim() || "Algemeen",
-        title,
-        content,
-        source: "gebruiker",
-        checked_at: null,
-      });
+      const saved = await backend.connectorPreferenceSave(prefProject.trim() || "Algemeen", title, content);
       setPrefTitle("");
       setPrefContent("");
       setPrefOpen(false);
-      setPrefMsg({ ok: true, text: `Voorkeur opgeslagen: ${title}` });
+      setPrefMsg({ ok: true, text: `Voorkeur opgeslagen (${saved.project}): ${saved.title}` });
       await memories.reload();
     } catch (err) {
       setPrefMsg({ ok: false, text: errorText(err) });
@@ -1040,7 +1115,9 @@ function SessionContextTab({
                   <strong>{m.title}</strong>
                   {m.project && <span className="ses-chip small">{m.project}</span>}
                 </div>
-                <p className="muted small-text">{m.content}</p>
+                {m.content && m.content.trim() !== m.title.trim() && (
+                  <p className="muted small-text">{m.content}</p>
+                )}
                 <div className="ses-pref-actions">
                   {!m.approved && (
                     <button
