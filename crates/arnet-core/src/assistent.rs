@@ -1068,22 +1068,25 @@ pub fn is_question(text: &str) -> bool {
 pub fn wants_change(text: &str) -> bool {
     let l = format!(" {} ", text.to_lowercase());
     let w = words(text);
-    const STEMS: [&str; 21] = [
-        "aanpas", "wijzig", "verander", "verbeter", "herschrijf", " doe het", " doe dat", " doe dit", "voer het uit", "voer dat uit",
-        "voer dit uit", "regel het", "regel dat", " update", " edit", " change", " adjust", " revise", " do it", " rewrite", " improve",
+    const STEMS: [&str; 37] = [
+        "aanpas", "wijzig", "verander", "verbeter", "herschrijf", " doe het", " doe dat", " doe dit", "doe jij", "voer jij", "pak jij",
+        "regel jij", "voer het uit", "voer dat uit", "voer dit uit", "voer het maar uit", "voer dat maar uit", "voer dit maar uit",
+        "voer de opdracht", "pak het op", "pak dat op", "pak dit op", "regel het", "regel dat", "dat doen", "dit doen",
+        "dit uitvoeren", "dat uitvoeren", "het uitvoeren", " update", " edit", " change", " adjust", " revise", " do it", "handle it",
+        "take over",
     ];
     // "pas … aan" (niet "ik ben pas begonnen").
     let pas_aan = w.iter().any(|x| x == "pas") && w.iter().any(|x| x == "aan");
     // Een ontkenning ("nee, doe dat niet", "don't do it") of een gewone vraag ("hoe kan ik mijn conversie verbeteren?")
     // is geen opdracht; een beleefd verzoek ("kun je de offerte aanpassen?") wel.
     let ontkend = has_any(&l, &[" niet ", " niet.", " nee", " geen ", "don't", " not ", " never ", " nooit "]);
-    (pas_aan || STEMS.iter().any(|s| l.contains(s))) && !ontkend && (!is_question(text) || verzoek(text))
+    (pas_aan || STEMS.iter().any(|s| l.contains(s)) || l.contains(" rewrite") || l.contains(" improve") || l.contains("execute this")) && !ontkend && (!is_question(text) || verzoek(text))
 }
 
 /// B340: een beleefd verzoek in vraagvorm ("Kun je …?", "Wil je …?", "Could you …?") is een opdracht.
 pub fn verzoek(text: &str) -> bool {
     let t = format!("{} ", text.trim().to_lowercase());
-    ["kun je ", "kan je ", "wil je ", "zou je ", "kunt u ", "wilt u ", "could you ", "can you ", "would you ", "will you ", "please "]
+    ["kun je ", "kun jij ", "kan je ", "kan jij ", "wil je ", "wil jij ", "zou je ", "zou jij ", "kunt u ", "wilt u ", "could you ", "can you ", "would you ", "will you ", "please "]
         .iter()
         .any(|p| t.starts_with(p))
 }
@@ -1608,6 +1611,19 @@ fn facts(conn: &Connection, paths: &Paths, settings: &Settings, context: &str, t
     if tasks {
         out.push(fact("Taken", "taken", ""));
     }
+    // B392: geblokkeerde opdrachten die bij de gebruiker liggen meegeven als de gebruiker ernaar vraagt of wil dat ARIA ze overneemt.
+    if tasks || has_any(context, &["bij mij", "neergelegd", "weggelegd", "geblokkeerd", "overneem", "overnemen", "hervat", "voer uit", "voer dat uit", "voer dit uit", "doe jij", "pak op", "pak dit op", "pak dat op"]) {
+        if let Ok(items) = crate::werk::needs_user(conn, 10) {
+            if !items.is_empty() {
+                let regels = items
+                    .iter()
+                    .map(|w| format!("  • #{} {}: {} ({})", w.id, w.agent_name, w.title, w.next_action))
+                    .collect::<Vec<_>>()
+                    .join("\n");
+                out.push(format!("- Opdrachten die nu bij de gebruiker liggen ({}):\n{regels}", items.len()));
+            }
+        }
+    }
     if logboek {
         out.push(fact("Actielogboek vandaag", "logboek", "vandaag"));
     }
@@ -1925,6 +1941,10 @@ het laatste nieuws (\'wat is het laatste nieuws?\'), zoeken op internet (\'zoek 
 (\'welke producten zijn bijna op?\') en prijs/voorraad/publiceren voorstellen met bevestiging (\'zet prijs van ... op ...\', \
 \'zet voorraad van ... op ...\'), voorkeuren per koppeling onthouden en bekijken (\'onthoud voor Shopify dat ...\', \
 \'toon mijn koppelingsvoorkeuren\'), terugkerende taken voorstellen om te automatiseren (\'welke taken kan ik automatiseren?\'), \
+openstaande goedkeuringen in de chat tonen en door de gebruiker laten accepteren of afwijzen (\'toon mijn goedkeuringen\', \
+\'keur goed\', \'keur <naam> goed\', \'keur alle goedkeuringen goed\', \'wijs <naam> af\'), \
+opdrachten die bij de gebruiker liggen tonen en op verzoek weer oppakken of hervatten (\'wat ligt er bij mij?\', \
+\'hervat mijn openstaande opdracht\', \'doe jij dat maar\', \'voer dit uit\'), \
 en de eigen ArnetOS-broncode inspecteren, doorzoeken, testen (\'draai arnetos tests\') en \
 (na goedkeuring van de gebruiker, met automatische back-up en git-diff) aanpassen (\'toon arnetos broncode\', \'zoek in \
 arnetos code naar ...\', \'vervang in arnetos bestand ... \"oud\" door \"nieuw\"\'). Vraagt de gebruiker OF je iets uit deze lijst kunt, of kwam zo\'n verzoek toch bij jou terecht, \
@@ -1986,8 +2006,13 @@ een campagne, een tekst, een factuur, een analyse), geef je dat aan 1 tot {MAX_T
 duidelijke opdracht die alle nodige context uit het gesprek bevat; kies de specialist op zijn rol (facturen → facturatie, \
 klantmails → klantenservice, campagnes → marketing). Kies alleen een id uit de teamlijst hieronder; staat er geen passende \
 specialist in, geef dan geen taak en zeg dat eerlijk. Zeg dan kort wie je aan het werk zet en dat de uitkomst later in dit \
-gesprek verschijnt. Een groet, een vraag over cijfers, uitleg of advies (zoals 'geef drie ideeën') beantwoord je ZELF met \
-\"taken\": [].\n\
+gesprek verschijnt. Leg uitvoerbaar werk niet onnodig bij de gebruiker neer: heb je toch stappen, een plan of een opdracht \
+bij de gebruiker weggelegd en vraagt de gebruiker daarna om het zelf uit te voeren ('doe jij dat maar', 'voer dit uit', \
+'pak dit op', 'regel jij dat'), pak die opdracht dan DIRECT op via \"taken\" (met de passende specialist en de volledige \
+context uit je eerdere bericht) of via een \"handeling\" uit de lijst (zoals \"openstaande_opdracht_hervatten\"). Alleen \
+wat echt een wachtwoord, inlog of betaling/goedkeuring van de gebruiker vereist blijft bij de gebruiker; leg dan kort uit \
+wat precies mist en zet de rest wél alvast in gang. Een groet, een vraag over cijfers, uitleg of advies (zoals 'geef drie \
+ideeën') beantwoord je ZELF met \"taken\": [].\n\
 Het team:\n{members}\n\
 \n\
 Antwoord met precies één JSON-object: {{\"antwoord\": \"<jouw bericht aan de gebruiker>\", \"taken\": \
@@ -2007,7 +2032,9 @@ een lijst van hooguit 4 die na elkaar gebeuren. Mogelijk zijn: \
 {{\"soort\": \"arnet_code_zoeken\", \"tekst\": \"<zoekwoorden>\"}}, \
 {{\"soort\": \"arnet_code_lezen\", \"bestand\": \"<pad uit een zoekuitkomst>\", \"van\": <regel>, \"tot\": <regel>}} (hooguit 300 regels), \
 {{\"soort\": \"arnet_code_wijzigen\", \"bestand\": \"<pad>\", \"oud\": \"<exacte bestaande tekst>\", \"nieuw\": \"<nieuwe tekst>\", \"reden\": \"<waarom>\"}}, \
-{{\"soort\": \"arnet_code_testen\", \"onderdeel\": \"ui\" | \"core\" | \"tauri\"}} (de vaste tests; de gebruiker bevestigt eerst) en \
+{{\"soort\": \"arnet_code_testen\", \"onderdeel\": \"ui\" | \"core\" | \"tauri\"}} (de vaste tests; de gebruiker bevestigt eerst), \
+{{\"soort\": \"goedkeuringen_tonen\"}} (toont openstaande goedkeuringen met knoppen in de chat; jij keurt zelf nooit goed), \
+{{\"soort\": \"openstaande_opdracht_hervatten\", \"opdracht\": \"<optionele naam of leeg voor alles>\"}} (pakt een geblokkeerde opdracht die bij de gebruiker lag weer op) en \
 {{\"soort\": \"winkel_ophalen\", \"winkel\": \"shopify\" | \"woocommerce\" | \"bol\" | \"alle\"}}. \
 Broncode (B382): zoek met woorden die in de code staan (Engels, namen van bestanden, componenten en functies, bijv. \
 \"VoicePanel AriaAvatar\" of \"emergency_active guard\"), gerust 2 tot 4 zoekopdrachten na elkaar in één lijst. Na een \
@@ -2346,6 +2373,16 @@ fn one_action(h: &serde_json::Value) -> Option<String> {
             let tot = h["tot"].as_u64().map(|t| t as usize).filter(|t| *t >= van).unwrap_or(van + crate::arnet_broncode::MAX_FRAGMENT - 1);
             let tot = tot.min(van + crate::arnet_broncode::MAX_FRAGMENT - 1);
             Some(format!("lees arnetos bestand {pad} regels {van}-{tot}"))
+        }
+        // B392: openstaande goedkeuringen met knoppen in de chat tonen (alleen lezen; goedkeuren doet altijd de gebruiker zelf).
+        "goedkeuringen_tonen" => Some("toon mijn goedkeuringen".into()),
+        // B392: een opdracht die bij de gebruiker lag opnieuw door het team laten oppakken.
+        "openstaande_opdracht_hervatten" => {
+            if let Some(q) = plain(&h["opdracht"], 80).filter(|s| !s.is_empty()) {
+                Some(format!("hervat opdracht {q}"))
+            } else {
+                Some("hervat mijn openstaande opdracht".into())
+            }
         }
         _ => None,
     }
@@ -5303,5 +5340,25 @@ mod tests {
         crate::modelregister::TEST_KEYS.with(|k| *k.borrow_mut() = None);
         let reply = &v.messages.last().unwrap().content;
         assert!(reply.contains("Geen geplande automatiseringen") && reply.contains("1 automatische routineregel(s) actief"), "{reply}");
+    }
+
+    #[test]
+    fn b392_overname_zinnen_en_veilige_handelingen_voor_goedkeuringen_en_opdrachten() {
+        assert!(wants_change("Doe jij dat maar"));
+        assert!(wants_change("Voer dat maar uit"));
+        assert!(wants_change("Pak jij dit op"));
+        assert!(wants_change("Kun jij dat uitvoeren?"));
+        assert!(!wants_change("Nee, doe jij dat niet"));
+        // AI mag openstaande goedkeuringen tonen of geblokkeerde opdrachten hervatten, nooit zelf goedkeuren.
+        assert_eq!(read_action(r#"{"antwoord":"Ik laat ze zien","handeling":{"soort":"goedkeuringen_tonen"}}"#).as_deref(), Some("toon mijn goedkeuringen"));
+        assert_eq!(
+            read_action(r#"{"antwoord":"Ik pak het op","handeling":{"soort":"openstaande_opdracht_hervatten"}}"#).as_deref(),
+            Some("hervat mijn openstaande opdracht")
+        );
+        assert_eq!(
+            read_action(r#"{"antwoord":"Ik pak het op","handeling":{"soort":"openstaande_opdracht_hervatten","opdracht":"Nieuwsbrief"}}"#).as_deref(),
+            Some("hervat opdracht Nieuwsbrief")
+        );
+        assert_eq!(read_action(r#"{"antwoord":"Keur goed","handeling":{"soort":"goedkeuring_accepteren"}}"#), None);
     }
 }

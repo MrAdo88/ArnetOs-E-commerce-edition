@@ -9,7 +9,7 @@ import type { Backend } from "./api";
 import { routeIntent } from "./ariaIntent";
 import { PAGES, type Page } from "./navigatie";
 import { translate, hasKey } from "../i18n";
-import type { AriaActionReport, AriaFoundFile, AriaItem, AriaNews, AriaTargets, AriaWeather, CampaignStats, EmergencyStop, ThemeChoice } from "./types";
+import type { Approval, AriaActionReport, AriaFoundFile, AriaItem, AriaNews, AriaTargets, AriaWeather, CampaignStats, EmergencyStop, ThemeChoice, WorkItem } from "./types";
 
 export type AriaStep =
   | { type: "page"; page: Page }
@@ -95,10 +95,16 @@ export type AriaStep =
   /** B251: automatische bedrijfsroutines en geplande automatiseringen pauzeren/hervatten (altijd met bevestiging). */
   | { type: "businessPause"; paused: boolean }
   | { type: "automationToggle"; action: "gepauzeerd" | "actief"; query: string }
-  /** B341: koppelingsvoorkeuren onthouden/bekijken en proactieve voorstellen voor terugkerende taken. */
+  /** B391 (eerder B341): koppelingsvoorkeuren onthouden/bekijken en proactieve voorstellen voor terugkerende taken. */
   | { type: "connectorPrefSave"; connector: string; content: string }
   | { type: "connectorPrefList"; connector: string | null }
   | { type: "workflowSuggestions" }
+  /** B392: goedkeuringen bekijken en direct goedkeuren/afwijzen via de chat (alleen door de gebruiker zelf, nooit door de AI). */
+  | { type: "approvalList" }
+  | { type: "approvalDecide"; approve: boolean; target: string | null; all: boolean }
+  /** B392: openstaande/geblokkeerde opdrachten bij de gebruiker tonen of door ARIA/het team laten overnemen/hervatten. */
+  | { type: "userTasksList" }
+  | { type: "takeOverWork"; target: string | null }
   /** B134 (v4 fase E): een groter doel ("ga verder met mijn 3D-avatar") wordt eerst een plan dat de gebruiker ziet. */
   | { type: "plan"; goal: string; query: string; apps: { id: string; name: string; project: string[] }[]; agent: { id: string; name: string } | null };
 
@@ -153,6 +159,10 @@ export interface AriaResult {
   /** B284: het echte weer en nieuws, voor de kaarten van de ARIA-uitvoer in de balk. */
   weather?: AriaWeather;
   news?: AriaNews;
+  /** B392: wachtende goedkeuringen met inline Goedkeuren/Afwijzen-knoppen in het gesprek. */
+  approvals?: Approval[];
+  /** B392: geblokkeerde opdrachten die bij de gebruiker liggen, met 1-klik hervatten. */
+  blockedWork?: WorkItem[];
 }
 
 // Fase 2 (B105): "zoek de factuur van Jansen", "find my invoice jansen".
@@ -265,6 +275,8 @@ export interface AriaContext {
   links?: { text: string; url: string }[];
   /** B380: het gesprek gaat over de eigen broncode: "zoek naar bugs" zoekt dan in de code, niet in je mappen. */
   codeTopic?: boolean;
+  /** B392: laatst getoonde openstaande goedkeuringen (voor "keur 1 goed" / "wijs 2 af"). */
+  approvals?: Approval[];
 }
 
 /** Review B382: alleen de broncode-handelingen uit een opdrachtzin van de AI (voor een vervolgstap); `null` als er geen zijn. */
@@ -883,8 +895,146 @@ function webStep(t: string, raw: string): AriaStep | null {
   return null;
 }
 
+/** B392: goedkeuringen bekijken en accepteren/afwijzen via de chat. */
+const APPROVAL_LIST_RE =
+  /^(?:toon|laat(?:\s+me|\s+mij)?|bekijk|geef|show|list)\s+(?:alle\s+)?(?:mijn\s+|de\s+|my\s+|the\s+)?(?:openstaande\s+|wachtende\s+|pending\s+|open\s+)?(?:goedkeuring(?:en)?|approvals?)(?:\s+zien)?$|^openstaande\s+goedkeuring(?:en)?$|^welke\s+goedkeuring(?:en)?\s+(?:staan\s+(?:er\s+)?open|wachten(?:\s+er)?(?:\s+op\s+mij)?)$|^pending\s+approvals?$|^which\s+approvals?\s+are\s+(?:pending|waiting)$/;
+
+const APPROVAL_ALL_YES_RE =
+  /^(?:keur|approve)\s+(?:alle\s+(?:openstaande\s+|wachtende\s+)?goedkeuring(?:en)?|alles|all(?:\s+pending)?\s+approvals?|all)\s*(?:goed|maar\s+goed)?$|^(?:accepteer|accept)\s+(?:alle\s+(?:openstaande\s+|wachtende\s+)?goedkeuring(?:en)?|alles|all(?:\s+pending)?\s+approvals?)$/;
+
+const APPROVAL_ALL_NO_RE =
+  /^(?:wijs|reject|decline)\s+(?:alle\s+(?:openstaande\s+|wachtende\s+)?goedkeuring(?:en)?|alles|all(?:\s+pending)?\s+approvals?)\s*(?:af)?$|^keur\s+(?:alle\s+(?:openstaande\s+|wachtende\s+)?goedkeuring(?:en)?|alles)\s+af$/;
+
+const APPROVAL_GENERIC_YES_RE =
+  /^(?:(?:ja|oke|ok|prima)\s+)?(?:keur\s+(?:het\s+|deze\s+|die\s+|dat\s+|de\s+goedkeuring\s+|mijn\s+goedkeuring\s+|de\s+openstaande\s+goedkeuring\s+)?(?:maar\s+)?goed|goedkeuring\s+(?:accepteren|goedkeuren)|accepteer\s+(?:de\s+|mijn\s+|deze\s+|die\s+)?goedkeuring(?:en)?|approve(?:\s+(?:the|my|this|pending)\s+approval)?|accept\s+(?:the|my|this)\s+approval)$/;
+
+const APPROVAL_GENERIC_NO_RE =
+  /^(?:(?:nee|oke|ok)\s+)?(?:wijs\s+(?:het\s+|deze\s+|die\s+|dat\s+|de\s+goedkeuring\s+|mijn\s+goedkeuring\s+)?(?:maar\s+)?af|keur\s+(?:het\s+|deze\s+|die\s+|dat\s+|de\s+goedkeuring\s+|mijn\s+goedkeuring\s+)?(?:maar\s+)?af|goedkeuring\s+(?:afwijzen|afkeuren)|reject(?:\s+(?:the|my|this|pending)\s+approval)?|decline\s+(?:the|my|this)\s+approval)$/;
+
+function cleanApprovalTarget(raw: string): string | null {
+  const cleaned = raw
+    .replace(/^(?:de\s+|het\s+|mijn\s+|die\s+|deze\s+|the\s+|my\s+|this\s+)?(?:openstaande\s+|wachtende\s+|pending\s+)?(?:goedkeuring(?:en)?|approval|nr|nummer)\s*/i, "")
+    .replace(/^(?:voor|van|op|over|for|of)\s+/i, "")
+    .replace(/\s+(?:maar|even|nu|direct|meteen|alsjeblieft|please)$/i, "")
+    .trim();
+  return cleaned.length >= 1 && cleaned.length <= 120 ? cleaned : null;
+}
+
+function approvalChatStep(body: string): AriaStep | null {
+  const b = body.replace(/[?!.]+$/, "").trim();
+  if (!b || b.length > 160) return null;
+  if (APPROVAL_LIST_RE.test(b)) return { type: "approvalList" };
+  if (APPROVAL_ALL_YES_RE.test(b)) return { type: "approvalDecide", approve: true, target: null, all: true };
+  if (APPROVAL_ALL_NO_RE.test(b)) return { type: "approvalDecide", approve: false, target: null, all: true };
+  if (APPROVAL_GENERIC_YES_RE.test(b)) return { type: "approvalDecide", approve: true, target: null, all: false };
+  if (APPROVAL_GENERIC_NO_RE.test(b)) return { type: "approvalDecide", approve: false, target: null, all: false };
+
+  // "keur <doel> goed" / "keur <doel> af" (geen "keur offerte goed" — blijft voor geldopdracht-controle als er geen goedkeuring is bedoeld? Nee: "keur ... goed" zoekt eerst in openstaande goedkeuringen).
+  const keurGoed = /^(?:(?:ja|ok|oke|prima)\s+)?keur\s+(.+?)\s+(?:maar\s+)?goed$/.exec(b);
+  if (keurGoed) {
+    const target = cleanApprovalTarget(keurGoed[1]);
+    if (target && !/^(?:offerte|quote)$/.test(target)) {
+      return { type: "approvalDecide", approve: true, target, all: false };
+    }
+  }
+  const keurAf = /^(?:(?:nee|ok|oke)\s+)?(?:keur|wijs)\s+(.+?)\s+(?:maar\s+)?af$/.exec(b);
+  if (keurAf) {
+    const target = cleanApprovalTarget(keurAf[1]);
+    if (target) return { type: "approvalDecide", approve: false, target, all: false };
+  }
+  const acceptTarget = /^(?:(?:ja|ok|oke|prima)\s+)?(?:accepteer|approve)\s+(?:(?:de|mijn|het|the|my)\s+)?(?:goedkeuring(?:en)?|approval)\s+(?:(?:voor|van|for|of)\s+)?(.+)$/.exec(b);
+  if (acceptTarget) {
+    const target = cleanApprovalTarget(acceptTarget[1]);
+    if (target) return { type: "approvalDecide", approve: true, target, all: false };
+  }
+  const acceptNum = /^(?:(?:ja|ok|oke|prima)\s+)?(?:accepteer|approve)\s+(?:nr\s+|nummer\s+)?(\d+|eerste|tweede|derde|first|second|third)$/.exec(b);
+  if (acceptNum) {
+    return { type: "approvalDecide", approve: true, target: acceptNum[1], all: false };
+  }
+  const rejectTarget = /^(?:(?:nee|ok|oke)\s+)?(?:reject|decline)\s+(?:(?:the|my)\s+)?(?:approval\s+(?:(?:for|of)\s+)?)?(.+)$/.exec(b);
+  if (rejectTarget) {
+    const target = cleanApprovalTarget(rejectTarget[1]);
+    if (target) return { type: "approvalDecide", approve: false, target, all: false };
+  }
+  return null;
+}
+
+/** B392: opdrachten die bij de gebruiker liggen tonen of door ARIA/het team laten overnemen/hervatten. */
+const USER_TASKS_LIST_RE =
+  /^(?:welke\s+opdracht(?:en)?\s+(?:liggen|staan)\s+(?:er\s+)?bij\s+mij|wat\s+ligt\s+er\s+(?:nu\s+)?bij\s+mij|wat\s+(?:heb\s+je|hebben\s+jullie)\s+bij\s+mij\s+(?:neergelegd|weggelegd)|toon\s+(?:mijn\s+)?(?:openstaande|geblokkeerde)\s+opdracht(?:en)?|what\s+tasks?\s+(?:are\s+)?waiting\s+on\s+me)$/;
+
+const TAKE_OVER_ALL_RE =
+  /^(?:hervat|pak|voer|probeer|resume|retry)\s+(?:(?:de|alle|mijn|het|the|all|my)\s+)?(?:openstaande|geblokkeerde|wachtende|blocked|pending)?\s*(?:opdracht(?:en)?|werk|taken|tasks?|work)(?:\s+(?:die\s+(?:er\s+)?bij\s+mij\s+(?:ligt|liggen)|die\s+(?:je|jij)\s+bij\s+mij\s+(?:hebt\s+)?(?:neergelegd|weggelegd)))?(?:\s+(?:zelf|maar|weer))?(?:\s+(?:op|uit|opnieuw))?$/;
+
+const TAKE_OVER_TARGET_RE =
+  /^(?:hervat|pak|voer|probeer|resume|retry)\s+(?:de\s+|mijn\s+|the\s+|my\s+)?(?:geblokkeerde\s+|openstaande\s+)?(?:opdracht|taak|task)\s+(.+?)(?:\s+(?:zelf|maar|weer))?(?:\s+(?:op|uit|opnieuw))?$/;
+
+function userTaskChatStep(body: string): AriaStep | null {
+  const b = body.replace(/[?!.]+$/, "").trim();
+  if (!b || b.length > 160) return null;
+  if (USER_TASKS_LIST_RE.test(b)) return { type: "userTasksList" };
+  if (TAKE_OVER_ALL_RE.test(b) && /(?:openstaand|geblokkeerd|wachtend|bij mij|neergelegd|weggelegd|blocked|pending|hervat|opnieuw|resume|retry)/.test(b)) {
+    return { type: "takeOverWork", target: null };
+  }
+  const targeted = TAKE_OVER_TARGET_RE.exec(b);
+  if (targeted) {
+    const t = targeted[1].replace(/\s+(?:opnieuw|uit|op|zelf|maar|weer)$/i, "").trim();
+    if (t.length >= 1 && t.length <= 100) return { type: "takeOverWork", target: t };
+  }
+  return null;
+}
+
+function matchApprovals(list: Approval[], target: string, prev?: Approval[]): Approval[] {
+  const ordMap: Record<string, number> = {
+    "1": 0, eerste: 0, first: 0,
+    "2": 1, tweede: 1, second: 1,
+    "3": 2, derde: 2, third: 2,
+    "4": 3, vierde: 3, fourth: 3,
+    "5": 4, vijfde: 4, fifth: 4,
+  };
+  const q = norm(target);
+  const byOrd = ordMap[q];
+  if (byOrd !== undefined) {
+    const source = prev?.length ? prev : list;
+    const picked = source[byOrd];
+    if (picked) {
+      const live = list.find((a) => a.id === picked.id);
+      if (live) return [live];
+    }
+    const byId = list.find((a) => String(a.id) === q);
+    return byId ? [byId] : [];
+  }
+  if (/^\d+$/.test(q)) {
+    const n = Number(q);
+    const byId = list.find((a) => a.id === n);
+    if (byId) return [byId];
+    if (n >= 1 && n <= list.length) return [list[n - 1]];
+    return [];
+  }
+  return list.filter((a) => {
+    const hay = norm(`${a.title} ${a.agent_name} ${a.platform_label ?? ""} ${a.detail}`);
+    return hay.includes(q);
+  });
+}
+
+function formatApprovalLine(a: Approval, idx: number, lang: string): string {
+  const amount = a.amount_cents !== null ? ` · ${money(a.amount_cents, lang)}` : "";
+  const plat = a.platform_label ? ` (${a.platform_label})` : "";
+  const demo = a.demo ? " [demo]" : "";
+  return `${idx + 1}. ${a.agent_name}: ${a.title}${amount}${plat}${demo}`;
+}
+
 export function parseAriaCommand(text: string, pages: Page[], targets: AriaTargets, ctx?: AriaContext | null): AriaStep[] | null {
   const preBody = norm(text).replace(LEAD, "").replace(/^[,\s]+/, "");
+  // B392: expliciete goedkeuringen via chat ("keur goed", "keur Meta Ads goed", "wijs af", "toon mijn goedkeuringen")
+  // en opdrachten die bij de gebruiker liggen overnemen ("hervat mijn openstaande opdracht") vóór routeIntent.
+  // "Hoeveel goedkeuringen wachten er?" blijft bewust bij routeIntent (B298).
+  if (preBody) {
+    const appStep = approvalChatStep(preBody);
+    if (appStep) return [appStep];
+    const userTask = userTaskChatStep(preBody);
+    if (userTask) return [userTask];
+  }
   // B341: expliciete vraag om workflow-suggesties ("welke taken kan ik automatiseren?") mag niet als open-takenlijst eindigen.
   if (preBody && connectorPrefStep(text, preBody)?.type === "workflowSuggestions") {
     return [{ type: "workflowSuggestions" }];
@@ -1056,6 +1206,12 @@ export interface AriaDeps {
   onStopAll?: (s: EmergencyStop) => void;
   /** B132: het formulier waarin ARIA het laatst iets invulde (uit het geheugen van het gesprek). */
   form?: { label: string; form: number } | null;
+  /** B392: true wanneer de stap door de AI werd aangevraagd (dan is goedkeuren/afwijzen altijd geblokkeerd). */
+  fromAi?: boolean;
+  /** B392: tellers, rechterkolom en ApprovalPopup direct verversen na een goedkeuring via chat. */
+  onApprovalsChanged?: () => void;
+  /** B392: laatst getoonde goedkeuringen uit de chatcontext voor genummerde verwijzingen ("keur 1 goed"). */
+  lastApprovals?: Approval[];
 }
 
 const sleep = (ms: number) => new Promise<void>((r) => setTimeout(r, ms));
@@ -1083,7 +1239,7 @@ export async function runAriaSteps(steps: AriaStep[], d: AriaDeps): Promise<Aria
   const log = (kind: Parameters<Backend["ariaLog"]>[0], target: string, outcome: AriaOutcome, detail = "") =>
     d.backend.ariaLog(kind, target, outcome === "gestopt" ? "geblokkeerd" : outcome, detail).catch(() => undefined);
   const kindOf = (s: AriaStep): Parameters<Backend["ariaLog"]>[0] =>
-    s.type === "folder" ? "map" : s.type === "site" || s.type === "openUrl" || s.type === "followLink" || s.type === "browserNav" || s.type === "bookmarkSave" || s.type === "bookmarkList" ? "website" : s.type === "theme" ? "weergave" : s.type === "page" ? "scherm" : s.type === "app" || s.type === "program" || s.type === "openLatest" ? "app" : s.type === "latest" ? "zoeken" : s.type === "openFound" || s.type === "readDoc" || s.type === "summarizeDoc" || s.type === "createFile" || s.type === "arnetSourceEdit" || s.type === "arnetSourceRestore" || s.type === "arnetSourceTest" ? "bestand" : s.type === "delegate" || s.type === "workStatus" || s.type === "today" || s.type === "hardware" || s.type === "arnetSourceStatus" || s.type === "arnetSourceRead" || s.type === "arnetSourceDiff" || s.type === "arnetSourceBackups" || s.type === "shopRestock" || s.type === "shopChange" || s.type === "connectorPrefSave" || s.type === "connectorPrefList" || s.type === "workflowSuggestions" ? "lezen" : s.type === "search" || s.type === "webSearch" || s.type === "arnetSourceSearch" ? "zoeken" : s.type === "project" || s.type === "rename" ? "bestand" : s.type === "close" || s.type === "focus" ? "app" : s.type === "fill" || s.type === "submitForm" ? "website" : "lezen";
+    s.type === "folder" ? "map" : s.type === "site" || s.type === "openUrl" || s.type === "followLink" || s.type === "browserNav" || s.type === "bookmarkSave" || s.type === "bookmarkList" ? "website" : s.type === "theme" ? "weergave" : s.type === "page" ? "scherm" : s.type === "app" || s.type === "program" || s.type === "openLatest" ? "app" : s.type === "latest" ? "zoeken" : s.type === "openFound" || s.type === "readDoc" || s.type === "summarizeDoc" || s.type === "createFile" || s.type === "arnetSourceEdit" || s.type === "arnetSourceRestore" || s.type === "arnetSourceTest" ? "bestand" : s.type === "delegate" || s.type === "workStatus" || s.type === "today" || s.type === "hardware" || s.type === "arnetSourceStatus" || s.type === "arnetSourceRead" || s.type === "arnetSourceDiff" || s.type === "arnetSourceBackups" || s.type === "shopRestock" || s.type === "shopChange" || s.type === "connectorPrefSave" || s.type === "connectorPrefList" || s.type === "workflowSuggestions" || s.type === "approvalList" || s.type === "approvalDecide" || s.type === "userTasksList" || s.type === "takeOverWork" ? "lezen" : s.type === "search" || s.type === "webSearch" || s.type === "arnetSourceSearch" ? "zoeken" : s.type === "project" || s.type === "rename" ? "bestand" : s.type === "close" || s.type === "focus" ? "app" : s.type === "fill" || s.type === "submitForm" ? "website" : "lezen";
 
   // Welke pagina: die ARIA in deze opdracht opende, anders het laatst geopende tabblad.
   const activeTab = async () => {
@@ -1105,14 +1261,15 @@ export async function runAriaSteps(steps: AriaStep[], d: AriaDeps): Promise<Aria
       await log(kindOf(step), "gestopt door de gebruiker", "geblokkeerd", `${steps.length - i} stap(pen) niet uitgevoerd`);
       break;
     }
-    // Noodstop: alles buiten ARNET staat stil; een ARNET-scherm openen kan nog (om hem uit te zetten).
-    if (d.stopActive && step.type !== "page" && step.type !== "stopAll") {
+    // Noodstop: alles buiten ARNET staat stil; een ARNET-scherm openen en goedkeuringen beoordelen blijft mogelijk
+    // (goedgekeurde acties worden bij noodstop pas uitgevoerd na hervatten — afgedwongen in de kern).
+    if (d.stopActive && step.type !== "page" && step.type !== "stopAll" && step.type !== "approvalList" && step.type !== "approvalDecide" && step.type !== "userTasksList") {
       r = { step, outcome: "geblokkeerd", message: t("aria.stop") };
       out.push(r);
       await log(kindOf(step), "noodstop", "geblokkeerd");
       break;
     }
-    if (!d.navigationOn && step.type !== "campaigns" && step.type !== "stopAll") {
+    if (!d.navigationOn && step.type !== "campaigns" && step.type !== "stopAll" && step.type !== "approvalList" && step.type !== "approvalDecide" && step.type !== "userTasksList" && step.type !== "takeOverWork") {
       r = { step, outcome: "geblokkeerd", message: t("aria.off"), next: { label: t("aria.toSettings"), page: "settings", focus: "aria" } };
       out.push(r);
       break;
@@ -1288,6 +1445,153 @@ export async function runAriaSteps(steps: AriaStep[], d: AriaDeps): Promise<Aria
             }
           : { step, outcome: "gelukt", message: "Geen producten met lage voorraad gevonden (op basis van de huidige winkelgegevens)." };
         await log("lezen", "aanvuladvies", "gelukt", `${items.length} product(en)`);
+      } else if (step.type === "approvalList") {
+        const list = await d.backend.listApprovals("wacht", 50);
+        if (list.length === 0) {
+          r = { step, outcome: "gelukt", message: "Er staan op dit moment geen goedkeuringen open." };
+        } else {
+          const lines = list.slice(0, 10).map((a, idx) => formatApprovalLine(a, idx, d.lang));
+          const stopNote = d.stopActive ? "\nLet op: de noodstop staat aan; wat je goedkeurt wordt pas uitgevoerd na hervatten." : "";
+          r = {
+            step,
+            outcome: "gelukt",
+            message: `Openstaande goedkeuringen (${list.length}):\n${lines.join("\n")}\nZeg bijv. "keur 1 goed", "wijs 1 af", "keur alle goedkeuringen goed" of gebruik de knoppen hieronder.${stopNote}`,
+            approvals: list.slice(0, 10),
+            next: { label: "Open Goedkeuringen", page: "approvals" },
+          };
+        }
+        await log("lezen", "openstaande goedkeuringen", "gelukt", `${list.length} wachtend`);
+      } else if (step.type === "approvalDecide") {
+        if (d.fromAi) {
+          r = { step, outcome: "geblokkeerd", message: "Goedkeuringen kun je alleen zelf geven via je eigen bericht of knop, nooit automatisch door de AI." };
+          await log("lezen", "goedkeuring via AI geblokkeerd", "geblokkeerd");
+        } else {
+          const list = await d.backend.listApprovals("wacht", 50);
+          if (list.length === 0) {
+            r = { step, outcome: "gelukt", message: "Er staan op dit moment geen goedkeuringen open." };
+          } else {
+            let chosen: Approval[] = [];
+            if (step.all) {
+              chosen = list;
+            } else if (step.target) {
+              chosen = matchApprovals(list, step.target, d.lastApprovals);
+            } else if (list.length === 1) {
+              chosen = [list[0]];
+            }
+            if (!step.all && chosen.length === 0 && step.target) {
+              const lines = list.slice(0, 8).map((a, idx) => formatApprovalLine(a, idx, d.lang));
+              r = {
+                step,
+                outcome: "onbekend",
+                message: `Ik vond geen openstaande goedkeuring voor "${step.target}". Openstaand (${list.length}):\n${lines.join("\n")}\nZeg bijv. "keur 1 goed" of kies hieronder.`,
+                approvals: list.slice(0, 8),
+                next: { label: "Open Goedkeuringen", page: "approvals" },
+              };
+            } else if (!step.all && (chosen.length === 0 || chosen.length > 1)) {
+              const show = chosen.length > 1 ? chosen : list;
+              const lines = show.slice(0, 8).map((a, idx) => formatApprovalLine(a, idx, d.lang));
+              r = {
+                step,
+                outcome: "onbekend",
+                message: `Er wachten ${show.length} goedkeuringen; ik gok niet welke je bedoelt:\n${lines.join("\n")}\nZeg bijv. "keur 1 goed", "keur alle goedkeuringen goed" of kies hieronder.`,
+                approvals: show.slice(0, 8),
+                next: { label: "Open Goedkeuringen", page: "approvals" },
+              };
+            } else {
+              const verb = step.approve ? "Goedgekeurd" : "Afgewezen";
+              const lines: string[] = [];
+              let anyBlocked = false;
+              for (const a of chosen) {
+                const res = await d.backend.decideApproval(a.id, step.approve);
+                if (res.status === "geblokkeerd") {
+                  anyBlocked = true;
+                  lines.push(`• Geblokkeerd (${a.title}): ${res.reason ?? "harde limiet"}`);
+                } else {
+                  lines.push(`• ${verb}: ${a.agent_name} — ${a.title}${a.amount_cents !== null ? ` (${money(a.amount_cents, d.lang)})` : ""}`);
+                }
+              }
+              d.onApprovalsChanged?.();
+              const stopNote = d.stopActive && step.approve ? "\nLet op: de noodstop staat aan; uitvoering wacht tot je de agents hervat." : "";
+              r = {
+                step,
+                outcome: anyBlocked && chosen.length === 1 ? "geblokkeerd" : "gelukt",
+                message: `${chosen.length === 1 ? lines[0].replace(/^•\s*/, "") : `${chosen.length} goedkeuringen verwerkt:\n${lines.join("\n")}`}${stopNote}`,
+                next: { label: "Open Goedkeuringen", page: "approvals" },
+              };
+              await log("lezen", `goedkeuring via chat (${verb.toLowerCase()})`, r.outcome, chosen.map((a) => `#${a.id} ${a.title}`).join(", ").slice(0, 140));
+            }
+          }
+        }
+      } else if (step.type === "userTasksList") {
+        const [blocked, waiting] = await Promise.all([d.backend.workNeedsUser(), d.backend.listApprovals("wacht", 50)]);
+        if (blocked.length === 0 && waiting.length === 0) {
+          r = { step, outcome: "gelukt", message: "Er liggen op dit moment geen openstaande opdrachten of goedkeuringen bij jou." };
+        } else {
+          const parts: string[] = [];
+          if (waiting.length > 0) {
+            parts.push(`Goedkeuringen (${waiting.length}):\n${waiting.slice(0, 8).map((a, idx) => formatApprovalLine(a, idx, d.lang)).join("\n")}`);
+          }
+          if (blocked.length > 0) {
+            parts.push(
+              `Opdrachten die op jou wachten (${blocked.length}):\n${blocked
+                .slice(0, 8)
+                .map((w, idx) => `${idx + 1}. ${w.agent_name}: ${w.title}${w.next_action ? ` — ${w.next_action}` : ""}`)
+                .join("\n")}\nZeg "hervat mijn openstaande opdracht" om mij ze opnieuw te laten oppakken.`,
+            );
+          }
+          r = {
+            step,
+            outcome: "gelukt",
+            message: parts.join("\n\n"),
+            ...(waiting.length ? { approvals: waiting.slice(0, 8) } : {}),
+            ...(blocked.length ? { blockedWork: blocked.slice(0, 8) } : {}),
+          };
+        }
+        await log("lezen", "opdrachten bij gebruiker", "gelukt", `${waiting.length} goedkeuring(en), ${blocked.length} opdracht(en)`);
+      } else if (step.type === "takeOverWork") {
+        const blocked = await d.backend.workNeedsUser();
+        if (blocked.length === 0) {
+          r = {
+            step,
+            outcome: "gelukt",
+            message: "Er liggen geen geblokkeerde opdrachten meer bij jou. Wil je dat ik iets nieuws uitvoer? Zeg wat er moet gebeuren, dan zet ik meteen de juiste specialist aan het werk.",
+          };
+        } else {
+          const q = step.target ? norm(step.target) : null;
+          const picks = q
+            ? blocked.filter((w, idx) => String(idx + 1) === q || String(w.id) === q || norm(`${w.title} ${w.agent_name} ${w.next_action}`).includes(q))
+            : blocked;
+          if (picks.length === 0) {
+            r = {
+              step,
+              outcome: "onbekend",
+              message: `Ik vond geen openstaande opdracht voor "${step.target}". Open bij jou (${blocked.length}):\n${blocked.map((w, idx) => `${idx + 1}. ${w.agent_name}: ${w.title}`).join("\n")}`,
+              blockedWork: blocked.slice(0, 8),
+            };
+          } else {
+            const lines: string[] = [];
+            let firstWorkId: number | undefined;
+            for (const w of picks) {
+              const retried = await d.backend.workRetry(w.id);
+              if (firstWorkId === undefined) firstWorkId = retried.id;
+              const hint = /koppeling|sleutel|inlog|wachtwoord/i.test(w.next_action)
+                ? " (let op: als een externe koppeling of inlog nog ontbreekt, moet die eerst bij Koppelingen staan)"
+                : "";
+              lines.push(`• #${retried.id} ${retried.agent_name}: ${retried.title} → opnieuw gestart${hint}`);
+            }
+            d.onApprovalsChanged?.();
+            r = {
+              step,
+              outcome: "gelukt",
+              message: picks.length === 1
+                ? `Ik heb de opdracht opgepakt en opnieuw gestart:\n${lines[0]}`
+                : `Ik heb ${picks.length} opdrachten voor je opgepakt en opnieuw gestart:\n${lines.join("\n")}`,
+              work: firstWorkId,
+              next: { label: "Open Taken", page: "tasks" },
+            };
+            await log("lezen", "opdracht overgenomen via chat", "gelukt", picks.map((w) => `#${w.id} ${w.title}`).join(", ").slice(0, 140));
+          }
+        }
       } else if (step.type === "connectorPrefSave") {
         const saved = await d.backend.connectorPreferenceSave(step.connector, "", step.content);
         r = {
@@ -1861,14 +2165,24 @@ export function resumeIndex(steps: AriaStep[], results: AriaResult[]): number | 
 export function contextFrom(results: AriaResult[]): AriaContext | null {
   const withFiles = [...results].reverse().find((r) => r.files?.length);
   const withLinks = [...results].reverse().find((r) => r.links?.length);
+  const withApprovals = [...results].reverse().find((r) => r.approvals?.length);
   const work = [...results].reverse().find((r) => r.work)?.work ?? null;
   const form = [...results].reverse().find((r) => r.form)?.form ?? null;
   // B225: het bestand dat het laatst gebruikt werd ("open die andere", "lees het voor").
   const used = [...results].reverse().find((r) => r.step.type === "openFound" || r.step.type === "readDoc" || r.step.type === "summarizeDoc")?.step;
   const usedPath = used && "file" in used ? used.file.path : null;
   const idx = usedPath && withFiles?.files ? withFiles.files.findIndex((f) => f.path === usedPath) : -1;
-  if (!withFiles && !withLinks && !work && !form && !usedPath) return null;
-  return { files: withFiles?.files ?? [], openWith: withFiles?.openWith ?? null, work, form, last: idx >= 0 ? idx : null, usedPath, ...(withLinks?.links ? { links: withLinks.links } : {}) };
+  if (!withFiles && !withLinks && !withApprovals && !work && !form && !usedPath) return null;
+  return {
+    files: withFiles?.files ?? [],
+    openWith: withFiles?.openWith ?? null,
+    work,
+    form,
+    last: idx >= 0 ? idx : null,
+    usedPath,
+    ...(withLinks?.links ? { links: withLinks.links } : {}),
+    ...(withApprovals?.approvals ? { approvals: withApprovals.approvals } : {}),
+  };
 }
 
 /** B225: de context van de vorige beurten aanvullen met wat er net gebeurde. */
@@ -1878,6 +2192,7 @@ export function mergeContext(prev: AriaContext | null, next: AriaContext | null)
   const path = next.usedPath ?? null;
   const found = path ? files.findIndex((f) => f.path === path) : -1;
   const links = next.links?.length ? next.links : prev?.links;
+  const approvals = next.approvals?.length ? next.approvals : prev?.approvals;
   return {
     files,
     openWith: next.files.length ? next.openWith : (prev?.openWith ?? null),
@@ -1886,6 +2201,7 @@ export function mergeContext(prev: AriaContext | null, next: AriaContext | null)
     last: found >= 0 ? found : next.files.length ? null : (prev?.last ?? null),
     usedPath: path ?? (next.files.length ? null : (prev?.usedPath ?? null)),
     ...(links?.length ? { links } : {}),
+    ...(approvals?.length ? { approvals } : {}),
   };
 }
 
@@ -1993,7 +2309,12 @@ export function ariaAnnounce(steps: AriaStep[], lang: "nl" | "en" | "ar"): strin
       case "bookmarkList":
       case "connectorPrefList":
       case "workflowSuggestions":
+      case "approvalList":
+      case "userTasksList":
         return t("aria.say.check");
+      case "approvalDecide":
+      case "takeOverWork":
+        return t("aria.say.ok");
       case "arnetSourceSearch":
         return t("aria.say.search");
       case "arnetSourceRead":
