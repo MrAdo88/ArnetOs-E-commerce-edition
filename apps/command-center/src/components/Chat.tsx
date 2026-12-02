@@ -212,7 +212,7 @@ export function Chat({
   agent?: string;
   agentName?: string;
 }) {
-  const { backend, weergave, navigate, page, allPages, setWeergave, stop, setStop, settings, setN8nDraft, reloadSettings, mic, requestMic, pushAriaFeed } = useApp();
+  const { backend, weergave, navigate, page, allPages, setWeergave, stop, setStop, settings, setN8nDraft, reloadSettings, mic, requestMic, pushAriaFeed, onChange } = useApp();
   const { t, lang, label } = useT();
   const name = agent === "aria" ? weergave.assistant_name : agentName ?? agent;
   // ARIA-acties (B102): wat ARIA echt deed (lokaal in dit venster; het logboek bewaart het).
@@ -378,11 +378,15 @@ export function Chat({
   // Bevestigen). Alleen omkeerbare acties (verplaatsen of hernoemen met Ongedaan maken, een plan waarvan elke stap
   // zelf zijn regels volgt) gaan met een getypt ja; een programma sluiten of een formulier versturen blijft de knop.
   const answerPending = async (raw: string, spoken: boolean, fromAi = false): Promise<boolean> => {
+    if (fromAi) return false;
     const last = [...acts].reverse().find((a) => a.results?.some((r, i) => (r.plan && !confirmed[`${a.id}-${i}-plan`]) || (r.confirm && !confirmed[`${a.id}-${i}`])));
     if (!last?.results) return false;
     const i = last.results.findIndex((r, n) => (r.plan && !confirmed[`${last.id}-${n}-plan`]) || (r.confirm && !confirmed[`${last.id}-${n}`]));
     const r = last.results[i];
-    const reply = classifyReply(raw);
+    const normRaw = raw.trim().toLowerCase().replace(/[.!?]+$/, "").trim();
+    const explicitConfirm = /^(?:keur\s+(?:het\s+|dit\s+|deze\s+)?(?:maar\s+)?goed|accepteer(?:\s+(?:het|dit|deze))?|pas\s+(?:het\s+|dit\s+)?toe|bevestig(?:\s+(?:het|dit))?|voer\s+(?:het\s+|dit\s+|dat\s+)?(?:maar\s+)?uit)$/.test(normRaw);
+    const explicitReject = /^(?:wijs\s+(?:het\s+|dit\s+|deze\s+)?af|keur\s+(?:het\s+|dit\s+|deze\s+)?af|niet\s+toepassen)$/.test(normRaw);
+    const reply = explicitConfirm ? "ja" : explicitReject ? "nee" : classifyReply(raw);
     if (reply === "anders") return false;
     const key = r.plan ? `${last.id}-${i}-plan` : `${last.id}-${i}`;
     const say = (message: string, outcome: AriaResult["outcome"]) => {
@@ -399,12 +403,21 @@ export function Chat({
       await runPlan(r.plan, last.text);
       return true;
     }
-    if (r.confirm && (r.confirm.kind === "move" || r.confirm.kind === "rename")) {
+    if (r.confirm && r.confirm.kind !== "close" && r.confirm.kind !== "submit") {
       setConfirmed((c) => ({ ...c, [key]: true }));
       const res = await confirmAction(backend, r.confirm);
       setFileNote((n) => ({ ...n, [key]: res.message }));
       if (res.undo) setUndoItems((u) => ({ ...u, [key]: res.undo! }));
-      say(res.message, res.ok ? "gelukt" : "mislukt");
+      if (res.codeBackupId) setUndoCodeIds((u) => ({ ...u, [key]: res.codeBackupId! }));
+      onChange();
+      if (last.fromAi && agent === "aria" && (r.confirm.kind === "arnetEdit" || r.confirm.kind === "arnetTest")) {
+        const lbl = r.confirm.kind === "arnetEdit" ? `Toepassen: ${r.confirm.path}` : `Tests laten draaien (${r.confirm.target})`;
+        queueRecord(lbl, res.message, last.id);
+        autoSteps.current = 0;
+        void followUpRef.current();
+      } else {
+        say(res.message, res.ok ? "gelukt" : "mislukt");
+      }
       return true;
     }
     say(t("aria.intent.button"), "onbekend");
@@ -458,7 +471,7 @@ export function Chat({
     // B239: wat er ook misgaat, de actie blijft nooit op "bezig" hangen.
     let results: AriaResult[] = [];
     try {
-      results = await executeSteps(id, steps, []);
+      results = await executeSteps(id, steps, [], fromAi);
     } catch (e) {
       const msg = errorText(e);
       setActs((a) => a.map((x) => (x.id === id ? { ...x, running: false, results: [...(x.results ?? []), { step: steps[0], outcome: "mislukt" as const, message: msg }] } : x)));
@@ -473,11 +486,11 @@ export function Chat({
   const runPlan = async (steps: AriaStep[], text: string) => {
     const id = Date.now() + Math.random();
     setActs((a) => [...a.slice(-5), { after: lastMsgIdRef.current, id, text: `${t("aria.planRun")}: ${text}`, fromAi: true, results: null, steps, running: true }]);
-    await executeSteps(id, steps, []);
+    await executeSteps(id, steps, [], true);
   };
 
   /** Stappen uitvoeren met live voortgang en Stop (fase C); `prior` = al gedane stappen bij "Verder". */
-  const executeSteps = async (id: number, steps: AriaStep[], prior: AriaResult[]): Promise<AriaResult[]> => {
+  const executeSteps = async (id: number, steps: AriaStep[], prior: AriaResult[], fromAi = false): Promise<AriaResult[]> => {
     cancelled.current[id] = false;
     setActs((a) => a.map((x) => (x.id === id ? { ...x, running: true } : x)));
     const done = await runAriaSteps(steps, {
@@ -492,6 +505,9 @@ export function Chat({
       pageLabel: (p) => label(`nav.${p}`, PAGES[p].label),
       cancelled: () => !!cancelled.current[id],
       form: ariaCtx.current?.form ?? null,
+      fromAi,
+      onApprovalsChanged: onChange,
+      lastApprovals: ariaCtx.current?.approvals,
       onProgress: (partial) => setActs((a) => a.map((x) => (x.id === id ? { ...x, results: [...prior, ...partial] } : x))),
       onStopAll: (s) => {
         // "Stop alles": ook lopende ARIA-reeksen stoppen.
@@ -1115,6 +1131,92 @@ export function Chat({
                       <summary>Volledige diff</summary>
                       <pre>{r.diff}</pre>
                     </details>
+                  )}
+                  {r.approvals && r.approvals.length > 0 && (
+                    <ul className="aria-files" aria-label="Openstaande goedkeuringen in het gesprek">
+                      {r.approvals.map((ap, idx) => {
+                        const aKey = `ap-${a.id}-${i}-${ap.id}`;
+                        return (
+                          <li key={ap.id}>
+                            <span className="aria-file-name">
+                              {idx + 1}. <strong>{ap.agent_name}</strong>: {ap.title}
+                            </span>
+                            {fileNote[aKey] ? (
+                              <span className="aria-file-note" role="status">{fileNote[aKey]}</span>
+                            ) : (
+                              <>
+                                <button
+                                  type="button"
+                                  className="btn primary small"
+                                  aria-label={`In chat goedkeuren: ${ap.title}`}
+                                  onClick={async () => {
+                                    try {
+                                      const res = await backend.decideApproval(ap.id, true);
+                                      onChange();
+                                      noteResult(aKey, res.status === "geblokkeerd" ? `Geblokkeerd: ${res.reason ?? "limiet"}` : `Goedgekeurd: ${ap.title}`, a.id);
+                                    } catch (e) {
+                                      noteResult(aKey, errorText(e), a.id);
+                                    }
+                                  }}
+                                >
+                                  Goedkeuren
+                                </button>
+                                <button
+                                  type="button"
+                                  className="btn ghost small"
+                                  aria-label={`In chat afwijzen: ${ap.title}`}
+                                  onClick={async () => {
+                                    try {
+                                      await backend.decideApproval(ap.id, false);
+                                      onChange();
+                                      noteResult(aKey, `Afgewezen: ${ap.title}`, a.id);
+                                    } catch (e) {
+                                      noteResult(aKey, errorText(e), a.id);
+                                    }
+                                  }}
+                                >
+                                  Afwijzen
+                                </button>
+                              </>
+                            )}
+                          </li>
+                        );
+                      })}
+                    </ul>
+                  )}
+                  {r.blockedWork && r.blockedWork.length > 0 && (
+                    <ul className="aria-files" aria-label="Opdrachten die bij jou liggen">
+                      {r.blockedWork.map((bw, idx) => {
+                        const bKey = `bw-${a.id}-${i}-${bw.id}`;
+                        return (
+                          <li key={bw.id}>
+                            <span className="aria-file-name">
+                              {idx + 1}. <strong>{bw.agent_name}</strong>: {bw.title}
+                            </span>
+                            {fileNote[bKey] ? (
+                              <span className="aria-file-note" role="status">{fileNote[bKey]}</span>
+                            ) : (
+                              <button
+                                type="button"
+                                className="btn small"
+                                aria-label={`Laat ARIA hervatten: ${bw.title}`}
+                                onClick={async () => {
+                                  try {
+                                    await backend.workRetry(bw.id);
+                                    onChange();
+                                    noteResult(bKey, `Opnieuw gestart: ${bw.title}`, a.id);
+                                  } catch (e) {
+                                    noteResult(bKey, errorText(e), a.id);
+                                  }
+                                }}
+                              >
+                                Laat ARIA uitvoeren
+                              </button>
+                            )}
+                          </li>
+                        );
+                      })}
+                    </ul>
                   )}
                   {r.links && r.links.length > 0 && (
                     <ul className="aria-files" aria-label="Links op deze pagina">
