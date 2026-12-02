@@ -161,7 +161,8 @@ pub fn collect(conn: &Connection, settings: &Settings) -> Result<usize, String> 
 
     // B393: een goedgekeurde actie die mislukte of onzeker is (teruglezen klopte niet), van vandaag: één melding per actie.
     if settings.notify_approvals {
-        let since = crate::db::local_day_start();
+        // Twee dagen terug: een actie die vlak voor middernacht mislukte, wordt zo toch gemeld (de sleutel voorkomt dubbel).
+        let since = crate::store::minutes_ago(2 * 24 * 60);
         let mut stmt = conn
             .prepare("SELECT id, app, title, status, COALESCE(error, '') FROM app_actions WHERE status IN ('mislukt', 'onzeker') AND updated_at >= ?1 ORDER BY id")
             .map_err(err)?;

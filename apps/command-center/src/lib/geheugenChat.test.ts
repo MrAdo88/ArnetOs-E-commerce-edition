@@ -32,6 +32,20 @@ describe("Geheugenvoorstellen in de chat (B390)", () => {
     expect(lijktOp("De gebruiker verstuurt alleen op vrijdag", "De gebruiker rekent altijd in euro's")).toBe(false);
     expect(vraagtGeheugenvoorstellen("Loop de geheugenvoorstellen door")).toBe(true);
     expect(vraagtGeheugenvoorstellen("Waarom stapelen de geheugenvoorstellen zich op?")).toBe(false);
+    // Review: zelfde gevallen als de kern.
+    expect(leesBesluit("ok, en hoe ging week 12?")).toBeNull();
+    expect(leesBesluit("wis 3 niet, goed 4")).toBeNull();
+    expect(leesBesluit("goed 1, later 2")).toEqual({ goed: [1], wis: [], aanpassen: [], later: [2] });
+    expect(leesBesluit("pas 4 aan: verzend op vrijdag, goed verpakt in 2 dozen")).toEqual({ goed: [], wis: [], aanpassen: [[4, "verzend op vrijdag, goed verpakt in 2 dozen"]], later: [] });
+    expect(leesBesluit("pas 4 aan: verzend niet op zondag")?.aanpassen).toEqual([[4, "verzend niet op zondag"]]);
+    expect(lijktOp("Het maandbudget voor marketing is 1000 euro", "Het maandbudget voor marketing is 1500 euro")).toBe(false);
+    expect(lijktOp("De gebruiker wil op vrijdag geen nieuwsbrieven versturen", "De gebruiker wil op vrijdag wel nieuwsbrieven versturen")).toBe(false);
+    expect(vraagtGeheugenvoorstellen("onthoud dat ik geheugenvoorstellen altijd zelf goedkeur")).toBe(false);
+    expect(markering("Dat was goed nieuws! Wat nu?")).toBeNull();
+    expect(markering("Dat was fout van mij, ik bedoelde vorige week")).toBeNull();
+    expect(vraagtActies("Is de Black Friday-actie gelukt?")).toBe(false);
+    expect(koppelingenGevraagd("Hoe werkt een koppeling met Notion?")).toBe(false);
+    expect(koppelingenGevraagd("Welke integraties zijn er standaard?")).toBe(false);
   });
 
   it("lijst, controle en pas na 'ja' uitvoeren", async () => {

@@ -1120,7 +1120,7 @@ pub fn vraagt_geheugenvoorstellen(text: &str) -> bool {
         || t.contains("memory proposal")
         || t.contains("memory suggestion");
     let eerste = t.split_whitespace().next().unwrap_or_default();
-    over && !["waarom", "why", "hoe", "how", "hoezo"].contains(&eerste)
+    over && !["waarom", "why", "hoe", "how", "hoezo"].contains(&eerste) && onthoud_verzoek(text).is_none()
 }
 
 fn begint_met(tekst: Option<&str>, koppen: &[&str; 2]) -> bool {
@@ -1145,12 +1145,33 @@ fn geheugen_in_gesprek(conn: &Connection, paths: &Paths, text: &str, laatste: Op
     }
     match crate::intentie::classify(text) {
         crate::intentie::Reply::Ja => match vraag_voor_laatste.and_then(crate::geheugen::lees_besluit) {
-            Some(b) => geheugen_uitvoeren(conn, paths, &b, lang).map(Some),
+            // Review B390: alleen wat in de controle stond, nooit een nummer dat intussen een nieuw voorstel kreeg.
+            Some(b) => geheugen_uitvoeren(conn, paths, &alleen_getoond(b, laatste.unwrap_or_default()), lang).map(Some),
             None => Ok(None),
         },
         crate::intentie::Reply::Nee => Ok(Some(if lang == Lang::Nl { "Goed, er is niets in het geheugen veranderd." } else { "Fine, nothing in memory has changed." }.to_string())),
         crate::intentie::Reply::Anders => Ok(None),
     }
+}
+
+/// De nummers op de regels "• … #N" van de controlevraag: alleen die mogen na het "ja" veranderen.
+fn getoonde_nummers(controle: &str) -> Vec<i64> {
+    controle
+        .lines()
+        .filter(|r| r.starts_with('•'))
+        .filter_map(|r| {
+            let na = &r[r.find('#')? + 1..];
+            na.chars().take_while(char::is_ascii_digit).collect::<String>().parse().ok()
+        })
+        .collect()
+}
+
+fn alleen_getoond(mut b: crate::geheugen::Besluit, controle: &str) -> crate::geheugen::Besluit {
+    let ok = getoonde_nummers(controle);
+    b.goed.retain(|n| ok.contains(n));
+    b.wis.retain(|n| ok.contains(n));
+    b.aanpassen.retain(|(n, _)| ok.contains(n));
+    b
 }
 
 fn soort_naam(kind: &str) -> &'static str {
@@ -1344,12 +1365,13 @@ pub fn markering(text: &str) -> Option<(bool, String)> {
     // ASCII-kleine letters: zelfde bytes als het origineel, dus knippen op de lengte van het voorvoegsel klopt.
     let lower = t.to_ascii_lowercase();
     let (goed, p) = FOUT.iter().map(|p| (false, *p)).chain(GOED.iter().map(|p| (true, *p))).find(|(_, p)| lower.starts_with(p))?;
-    // Woordgrens: "dat klopt nietS" of "goed antwoorden" is iets anders.
-    if lower[p.len()..].chars().next().is_some_and(char::is_alphanumeric) {
-        return None;
+    // Review B391: alleen het hele bericht ("Dat was fout.", "Goed antwoord!") of met een dubbele punt ("dat was fout: …").
+    // "Dat was goed nieuws!" of "dat was fout van mij, ik bedoelde …" is een gewoon bericht voor de AI.
+    let rest = t[p.len()..].trim_start();
+    if let Some(uitleg) = rest.strip_prefix(':') {
+        return Some((goed, uitleg.trim().to_string()));
     }
-    let toelichting = t[p.len()..].trim_start_matches(|c: char| c.is_whitespace() || matches!(c, ':' | ',' | '-' | '.' | '!' | '—')).trim();
-    Some((goed, toelichting.to_string()))
+    rest.chars().all(|c| matches!(c, '.' | '!' | ' ')).then(|| (goed, String::new()))
 }
 
 /// B391: vraagt de gebruiker welke antwoorden hij markeerde?
@@ -1443,7 +1465,8 @@ fn markering_in_gesprek(conn: &Connection, paths: &Paths, agent_id: &str, text: 
 pub fn vraagt_acties(text: &str) -> bool {
     let t = crate::intentie::normalize(text);
     // Hele woorden ("transacties" is geen actie), behalve samenstellingen op -wijziging ("prijswijziging").
-    let over = ["acties", "actie", "goedkeuringen", "actions", "approvals"].iter().any(|w| t.split_whitespace().any(|x| x == *w))
+    // Review B393: "actie" is ook een aanbieding ("is de Black Friday-actie gelukt?"); daarom alleen "mijn acties".
+    let over = ["mijn acties", "mijn actie", "de acties van arnet", "goedkeuringen", "my actions", "approvals"].iter().any(|w| t.contains(w))
         || t.split_whitespace().any(|x| x.ends_with("wijziging") || x.ends_with("wijzigingen"));
     let stand = ["hoe staan", "hoe staat", "stand van", "status van", "gelukt", "uitgevoerd", "what happened", "status of", "did my", "how are my"].iter().any(|w| t.contains(w));
     over && stand
@@ -4336,6 +4359,17 @@ mod tests {
         // Een waarom-vraag over de voorstellen gaat gewoon naar de AI.
         assert!(!vraagt_geheugenvoorstellen("Waarom stapelen de geheugenvoorstellen zich op?"));
         assert!(vraagt_geheugenvoorstellen("show my memory suggestions"));
+        assert!(!vraagt_geheugenvoorstellen("onthoud dat ik geheugenvoorstellen altijd zelf goedkeur"));
+        // Review: na "ja" alleen wat in de controle stond. Een tikfout (#99) die intussen een nieuw voorstel is, blijft staan.
+        let v = ask(&conn, &p, &s, &Endpoints::default(), None, "loop de geheugenvoorstellen door").unwrap();
+        let id3 = v.conversation.id;
+        let volgende: i64 = conn.query_row("SELECT COALESCE(MAX(id), 0) + 1 FROM agent_memories", [], |r| r.get(0)).unwrap();
+        ask(&conn, &p, &s, &Endpoints::default(), Some(id3), &format!("wis {d}, wis {volgende}")).unwrap();
+        let nieuw = voorstel("Een nieuw voorstel dat de gebruiker nog niet zag");
+        assert_eq!(nieuw, volgende, "SQLite geeft het nummer opnieuw uit");
+        let v = ask(&conn, &p, &s, &Endpoints::default(), Some(id3), "ja").unwrap();
+        assert!(v.messages.last().unwrap().content.starts_with("Gedaan: 0 goedgekeurd, 1 gewist"), "{}", v.messages.last().unwrap().content);
+        assert!(crate::geheugen::get(&conn, nieuw).is_ok(), "het ongeziene voorstel is niet gewist");
     }
 
     /// B393: een mislukte goedgekeurde actie staat met de echte fout in de chat en komt één keer als melding.
@@ -4412,6 +4446,11 @@ mod tests {
         assert_eq!(markering("Dat klopt niet, ik bedoelde vorige week"), None);
         assert_eq!(markering("dat is goed"), None);
         assert_eq!(markering("goed antwoorden geven is lastig"), None);
+        // Review: een gewone zin die zo begint, is geen markering.
+        assert_eq!(markering("Dat was goed nieuws! Wat nu?"), None);
+        assert_eq!(markering("Dat was fout van mij, ik bedoelde vorige week"), None);
+        assert_eq!(markering("Goed antwoord, en hoe zit het met X?"), None);
+        assert!(!vraagt_acties("Is de Black Friday-actie gelukt?") && vraagt_acties("hoe staan mijn acties?"));
     }
 
     /// B345: "onthoud dat …" bewaart meteen gedeelde kennis (zonder AI-aanroep), die in een nieuw gesprek meegaat;

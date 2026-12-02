@@ -176,7 +176,13 @@ pub fn voorstellen(conn: &Connection) -> Result<Vec<Memory>, String> {
 
 /// B390: gaan twee teksten over hetzelfde? Vergelijkt de woorden van 3+ tekens: zit minstens 80% van de kortste
 /// tekst in de langere, dan is het hetzelfde. Bij heel korte teksten (minder dan 3 woorden) alleen bij gelijke woorden.
+///
+/// Review B390: getallen en ontkenningen tellen apart. "Budget is 1000 euro" en "Budget is 1500 euro", of "wil geen
+/// nieuwsbrief" en "wil wel nieuwsbrief", zijn een correctie of het tegendeel en dus nooit hetzelfde.
 pub fn lijkt_op(a: &str, b: &str) -> bool {
+    if getallen(a) != getallen(b) || ontkenningen(a) != ontkenningen(b) {
+        return false;
+    }
     let wa: std::collections::BTreeSet<String> = words(a).into_iter().collect();
     let wb: std::collections::BTreeSet<String> = words(b).into_iter().collect();
     let kortste = wa.len().min(wb.len());
@@ -188,6 +194,21 @@ pub fn lijkt_op(a: &str, b: &str) -> bool {
         return wa == wb;
     }
     samen * 10 >= kortste * 8
+}
+
+fn alle_woorden(s: &str) -> Vec<String> {
+    s.to_lowercase().split(|c: char| !c.is_alphanumeric()).filter(|w| !w.is_empty()).map(str::to_string).collect()
+}
+
+/// Alle getallen in een tekst ("1.200" telt als 1 en 200; dat is genoeg om verschil te zien).
+fn getallen(s: &str) -> std::collections::BTreeSet<String> {
+    alle_woorden(s).into_iter().filter(|w| w.chars().any(|c| c.is_ascii_digit())).collect()
+}
+
+/// Woorden die de betekenis omdraaien of sterk maken.
+fn ontkenningen(s: &str) -> std::collections::BTreeSet<String> {
+    const WOORDEN: [&str; 12] = ["geen", "niet", "wel", "nooit", "altijd", "niets", "no", "not", "never", "always", "don't", "nothing"];
+    alle_woorden(s).into_iter().filter(|w| WOORDEN.contains(&w.as_str())).collect()
 }
 
 /// Een bestaande herinnering (goedgekeurd of voorstel) van dezelfde agent en soort die op `n` lijkt.
@@ -243,6 +264,11 @@ pub fn lees_besluit(text: &str) -> Option<Besluit> {
         t = &t[einde..];
     }
     rest.push_str(t);
+    // Review B390: een vraag ("ok, en hoe ging week 12?") of een ontkenning ("wis 3 niet", "alles behalve 3") is geen
+    // besluit; dan liever niets doen dan het verkeerde voorstellen. De nieuwe tekst van "pas N aan:" telt hier niet mee.
+    if rest.contains('?') || alle_woorden(&rest).iter().any(|w| ["niet", "behalve", "except", "not", "don't", "geen"].contains(&w.as_str())) {
+        return None;
+    }
     #[derive(Clone, Copy, PartialEq)]
     enum Doe {
         Niets,
@@ -253,7 +279,17 @@ pub fn lees_besluit(text: &str) -> Option<Besluit> {
     let mut doe = Doe::Niets;
     let mut vorige: Option<i64> = None;
     let lower = rest.to_lowercase();
-    for w in lower.split(|c: char| !(c.is_alphanumeric() || c == '#')).filter(|w| !w.is_empty()) {
+    // Een komma of puntkomma sluit een deel af: "goed 1, later 2" zet 1 niet op later.
+    let tokens = lower.split_inclusive([',', ';']).flat_map(|deel| {
+        let einde = deel.ends_with([',', ';']);
+        deel.split(|c: char| !(c.is_alphanumeric() || c == '#')).filter(|w| !w.is_empty()).map(str::to_string).chain(einde.then(|| ",".to_string()))
+    });
+    for w in tokens {
+        if w == "," {
+            vorige = None;
+            continue;
+        }
+        let w = w.as_str();
         let w = w.trim_start_matches('#');
         if let Ok(nr) = w.parse::<i64>() {
             match doe {
@@ -304,10 +340,9 @@ fn komma_voor_handeling(tekst: &str) -> Option<usize> {
         let na = tekst[i + 1..].to_lowercase();
         let woorden: Vec<&str> = na.split(|c: char| !(c.is_alphanumeric() || c == '#')).filter(|w| !w.is_empty()).take(2).collect();
         let eerste = woorden.first().map(|w| w.trim_start_matches('#')).unwrap_or_default();
-        let tweede = woorden.get(1).copied().unwrap_or_default();
-        GOED_WOORDEN.contains(&eerste)
-            || WIS_WOORDEN.contains(&eerste)
-            || eerste == "pas"
+        let tweede = woorden.get(1).map(|w| w.trim_start_matches('#')).unwrap_or_default();
+        // Alleen een handeling mét nummer ("wis 2", "5 later"): "goed verpakt in 2 dozen" hoort bij de tekst.
+        ((GOED_WOORDEN.contains(&eerste) || WIS_WOORDEN.contains(&eerste) || eerste == "pas") && tweede.parse::<i64>().is_ok())
             || (eerste.parse::<i64>().is_ok() && LATER_WOORDEN.contains(&tweede))
     })
 }
@@ -768,6 +803,10 @@ mod tests {
         // Heel korte teksten: alleen gelijk als de woorden gelijk zijn.
         assert!(lijkt_op("Gelukt: prima", "gelukt prima"));
         assert!(!lijkt_op("Gelukt: prima", "Gelukt: mislukt nee"));
+        // Review: een ander getal of een ontkenning is een correctie, geen dubbel.
+        assert!(!lijkt_op("Het maandbudget voor marketing is 1000 euro", "Het maandbudget voor marketing is 1500 euro"));
+        assert!(!lijkt_op("De gebruiker wil op vrijdag geen nieuwsbrieven versturen naar klanten", "De gebruiker wil op vrijdag wel nieuwsbrieven versturen naar klanten"));
+        assert!(lijkt_op("Het maandbudget voor marketing is 1000 euro", "maandbudget marketing is 1000 euro"));
     }
 
     #[test]
@@ -792,6 +831,15 @@ mod tests {
         assert_eq!(lees_besluit("goed zo"), None);
         // "pas" in een ander woord ("paspoort") is geen aanpassing.
         assert_eq!(lees_besluit("paspoort 3 aan: x"), None);
+        // Review: vragen en ontkenningen zijn geen besluit; "later" springt niet over een komma; een komma met een
+        // gewoon woord erna hoort bij de nieuwe tekst; een ontkenning in de nieuwe tekst zelf mag wel.
+        assert_eq!(lees_besluit("ok, en hoe ging week 12?"), None);
+        assert_eq!(lees_besluit("wis 3 niet, goed 4"), None);
+        assert_eq!(lees_besluit("wis alles behalve 3"), None);
+        assert_eq!(lees_besluit("goed 1, later 2").unwrap(), Besluit { goed: vec![1], later: vec![2], ..Default::default() });
+        let b = lees_besluit("pas 4 aan: verzend op vrijdag, goed verpakt in 2 dozen").unwrap();
+        assert_eq!((b.aanpassen.clone(), b.goed.clone()), (vec![(4, "verzend op vrijdag, goed verpakt in 2 dozen".to_string())], vec![]));
+        assert_eq!(lees_besluit("pas 4 aan: verzend niet op zondag").unwrap().aanpassen, vec![(4, "verzend niet op zondag".to_string())]);
     }
 
     #[test]

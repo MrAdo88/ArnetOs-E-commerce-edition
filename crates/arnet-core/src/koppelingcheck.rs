@@ -169,7 +169,10 @@ pub const KOP: &str = "Stand van je koppelingen";
 pub fn gevraagd(text: &str) -> bool {
     let t = crate::intentie::normalize(text);
     let over = t.contains("koppeling") || t.contains("connections") || t.contains("integrations") || t.contains("integraties");
-    let actie = ["controleer", "check", "test", "werken", "werkt", "stand", "status"].iter().any(|w| t.contains(w));
+    // Review B392: hele woorden ("standaard" en "bestand" zijn geen "stand"), en "hoe werkt een koppeling?" is uitleg.
+    let woorden: Vec<&str> = t.split_whitespace().collect();
+    let actie = ["controleer", "controleren", "check", "test", "testen", "stand", "status"].iter().any(|w| woorden.contains(w))
+        || ["werken mijn", "werkt mijn", "werken de", "werken al mijn", "are my", "do my"].iter().any(|w| t.contains(w));
     over && actie
 }
 
@@ -218,5 +221,6 @@ mod tests {
         assert!(t.contains("❔ Notion: sleutel aanwezig, niet getest") && t.contains("Niet gekoppeld (1): Gemini."));
         assert!(gevraagd("Controleer mijn koppelingen") && gevraagd("werken mijn koppelingen nog?") && gevraagd("check my connections"));
         assert!(!gevraagd("Hoe ging de verkoop?") && !gevraagd("maak een koppeling met notion"));
+        assert!(!gevraagd("Hoe werkt een koppeling met Notion?") && !gevraagd("Welke integraties zijn er standaard?"));
     }
 }

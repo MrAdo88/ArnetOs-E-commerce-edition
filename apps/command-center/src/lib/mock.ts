@@ -932,7 +932,15 @@ export const GEHEUGEN_CHECK_KOP = ["Dit ga ik in het geheugen aanpassen", "This 
 export const VOORSTEL_DAGEN = 30;
 const memWords = (s: string) => new Set(s.toLowerCase().split(/[^\p{L}\p{N}]+/u).filter((w) => [...w].length > 2));
 
+const alleWoorden = (s: string) => s.toLowerCase().split(/[^\p{L}\p{N}']+/u).filter(Boolean);
+const zelfde = (x: Set<string>, y: Set<string>) => x.size === y.size && [...x].every((w) => y.has(w));
+const ONTKENNINGEN = ["geen", "niet", "wel", "nooit", "altijd", "niets", "no", "not", "never", "always", "don't", "nothing"];
+
 export function lijktOp(a: string, b: string): boolean {
+  // Review B390: een ander getal of een ontkenning is een correctie, geen dubbel.
+  const getallen = (s: string) => new Set(alleWoorden(s).filter((w) => /\d/.test(w)));
+  const ontkend = (s: string) => new Set(alleWoorden(s).filter((w) => ONTKENNINGEN.includes(w)));
+  if (!zelfde(getallen(a), getallen(b)) || !zelfde(ontkend(a), ontkend(b))) return false;
   const wa = memWords(a);
   const wb = memWords(b);
   const kortste = Math.min(wa.size, wb.size);
@@ -946,7 +954,7 @@ export function vraagtGeheugenvoorstellen(text: string): boolean {
   const t = text.toLowerCase();
   const over = t.includes("geheugenvoorstel") || (t.includes("voorstel") && t.includes("geheugen")) || t.includes("memory proposal") || t.includes("memory suggestion");
   const eerste = t.trim().split(/[^\p{L}\p{N}']+/u)[0] ?? "";
-  return over && !["waarom", "why", "hoe", "how", "hoezo"].includes(eerste);
+  return over && !["waarom", "why", "hoe", "how", "hoezo"].includes(eerste) && !onthoudVerzoek(text);
 }
 
 export type Besluit = { goed: number[]; wis: number[]; aanpassen: [number, string][]; later: number[] };
@@ -961,7 +969,9 @@ export function leesBesluit(text: string): Besluit | null {
     let einde = tekst.length;
     for (let i = tekst.indexOf(","); i >= 0; i = tekst.indexOf(",", i + 1)) {
       const w = tekst.slice(i + 1).toLowerCase().split(/[^\p{L}\p{N}#]+/u).filter(Boolean).slice(0, 2).map((x) => x.replace(/^#/, ""));
-      if (GOED_WOORDEN.includes(w[0]) || WIS_WOORDEN.includes(w[0]) || w[0] === "pas" || (/^\d+$/.test(w[0] ?? "") && LATER_WOORDEN.includes(w[1]))) {
+      // Alleen een handeling mét nummer ("wis 2", "5 later"): "goed verpakt in 2 dozen" hoort bij de tekst.
+      const handeling = (GOED_WOORDEN.includes(w[0]) || WIS_WOORDEN.includes(w[0]) || w[0] === "pas") && /^\d+$/.test(w[1] ?? "");
+      if (handeling || (/^\d+$/.test(w[0] ?? "") && LATER_WOORDEN.includes(w[1]))) {
         einde = i;
         break;
       }
@@ -970,9 +980,20 @@ export function leesBesluit(text: string): Besluit | null {
     if (nieuw) b.aanpassen.push([Number(nr), nieuw]);
     return `${voor} ${tekst.slice(einde)}`;
   });
+  // Review B390: een vraag of een ontkenning is geen besluit (de nieuwe tekst van "pas N aan:" telt niet mee).
+  if (rest.includes("?") || alleWoorden(rest).some((w) => ["niet", "behalve", "except", "not", "don't", "geen"].includes(w))) return null;
   let doe: "" | "goed" | "wis" | "later" = "";
   let vorige: number | null = null;
-  for (const raw of rest.toLowerCase().split(/[^\p{L}\p{N}#]+/u).filter(Boolean)) {
+  // Een komma of puntkomma sluit een deel af: "goed 1, later 2" zet 1 niet op later.
+  const tokens = rest
+    .toLowerCase()
+    .split(/([,;])/)
+    .flatMap((deel) => (deel === "," || deel === ";" ? [","] : deel.split(/[^\p{L}\p{N}#]+/u).filter(Boolean)));
+  for (const raw of tokens) {
+    if (raw === ",") {
+      vorige = null;
+      continue;
+    }
     const w = raw.replace(/^#/, "");
     if (/^\d+$/.test(w)) {
       const nr = Number(w);
@@ -1007,7 +1028,9 @@ export function leesBesluit(text: string): Besluit | null {
 export function vraagtActies(text: string): boolean {
   const t = text.toLowerCase();
   const woorden = t.split(/[^\p{L}\p{N}]+/u);
-  const over = ["acties", "actie", "goedkeuringen", "actions", "approvals"].some((w) => woorden.includes(w)) || woorden.some((w) => w.endsWith("wijziging") || w.endsWith("wijzigingen"));
+  // "actie" is ook een aanbieding ("is de Black Friday-actie gelukt?"); daarom alleen "mijn acties".
+  const over =
+    ["mijn acties", "mijn actie", "de acties van arnet", "goedkeuringen", "my actions", "approvals"].some((w) => t.includes(w)) || woorden.some((w) => w.endsWith("wijziging") || w.endsWith("wijzigingen"));
   return over && ["hoe staan", "hoe staat", "stand van", "status van", "gelukt", "uitgevoerd", "what happened", "status of", "did my", "how are my"].some((w) => t.includes(w));
 }
 
@@ -1016,7 +1039,13 @@ export const KOPPELINGEN_KOP = "Stand van je koppelingen";
 export function koppelingenGevraagd(text: string): boolean {
   const t = text.toLowerCase();
   const over = ["koppeling", "connections", "integrations", "integraties"].some((w) => t.includes(w));
-  return over && ["controleer", "check", "test", "werken", "werkt", "stand", "status"].some((w) => t.includes(w));
+  // Hele woorden ("standaard" is geen "stand"), en "hoe werkt een koppeling?" is uitleg.
+  const woorden = t.split(/[^\p{L}\p{N}']+/u);
+  return (
+    over &&
+    (["controleer", "controleren", "check", "test", "testen", "stand", "status"].some((w) => woorden.includes(w)) ||
+      ["werken mijn", "werkt mijn", "werken de", "werken al mijn", "are my", "do my"].some((w) => t.includes(w)))
+  );
 }
 
 // B391: een antwoord markeren als fout of goed; zelfde regels als `assistent::markering` en `assistent::vraagt_markeringen`.
@@ -1029,8 +1058,10 @@ export function markering(text: string): [boolean, string] | null {
   const hit = [...fout.map((p) => [false, p] as const), ...goed.map((p) => [true, p] as const)].find(([, p]) => lower.startsWith(p));
   if (!hit) return null;
   const [isGoed, p] = hit;
-  if (/^[\p{L}\p{N}]/u.test(lower.slice(p.length))) return null;
-  return [isGoed, t.slice(p.length).replace(/^[\s:,\-.!—]+/u, "").trim()];
+  // Alleen het hele bericht of met een dubbele punt: "Dat was goed nieuws!" is een gewoon bericht.
+  const rest = t.slice(p.length).trimStart();
+  if (rest.startsWith(":")) return [isGoed, rest.slice(1).trim()];
+  return /^[.! ]*$/.test(rest) ? [isGoed, ""] : null;
 }
 export function vraagtMarkeringen(text: string): boolean {
   const t = text.toLowerCase();
@@ -2315,8 +2346,11 @@ export function createMockBackend(
     const antwoord = classifyReply(t);
     if (antwoord === "nee") return "Goed, er is niets in het geheugen veranderd.";
     if (antwoord !== "ja") return null;
-    const besluit = vraagVoorLaatste ? leesBesluit(vraagVoorLaatste) : null;
-    if (!besluit) return null;
+    const gelezen = vraagVoorLaatste ? leesBesluit(vraagVoorLaatste) : null;
+    if (!gelezen) return null;
+    // Review B390: alleen wat in de controle stond, nooit een nummer dat intussen een nieuw voorstel kreeg.
+    const getoond = (laatste ?? "").split("\n").filter((r) => r.startsWith("•")).map((r) => Number(/#(\d+)/.exec(r)?.[1])).filter((n) => !Number.isNaN(n));
+    const besluit: Besluit = { goed: gelezen.goed.filter((n) => getoond.includes(n)), wis: gelezen.wis.filter((n) => getoond.includes(n)), aanpassen: gelezen.aanpassen.filter(([n]) => getoond.includes(n)), later: gelezen.later };
     let goed = 0;
     let wis = 0;
     let aangepast = 0;
@@ -3756,7 +3790,7 @@ export function createMockBackend(
     async memoryAdd(n) {
       checkMemory(n);
       const t = now();
-      const m: Memory = { id: memories.length + 1, agent_id: n.agent_id, kind: n.kind, project: n.project.trim(), title: n.title.trim(), content: n.content.trim(), source: n.source.trim() || "gebruiker", approved: true, created_by: "gebruiker", created_at: t, updated_at: t, checked_at: n.checked_at || null };
+      const m: Memory = { id: Math.max(0, ...memories.map((x) => x.id)) + 1, agent_id: n.agent_id, kind: n.kind, project: n.project.trim(), title: n.title.trim(), content: n.content.trim(), source: n.source.trim() || "gebruiker", approved: true, created_by: "gebruiker", created_at: t, updated_at: t, checked_at: n.checked_at || null };
       memories.push(m);
       append("Kennis toegevoegd", `${memoryOwner(m)}: ${m.title}`);
       return { ...m };
@@ -3774,13 +3808,16 @@ export function createMockBackend(
     async memoryProposeStartset() {
       let added = 0;
       let skipped = 0;
+      // Zelfde als de kern (`geheugen::propose`): eerst verlopen voorstellen weg, en (bijna) dubbel = overgeslagen.
+      vervallenVoorstellen();
       for (const r of STARTSET.regels) {
-        if (memories.some((m) => m.title === r.title && m.source === r.source)) {
+        const inhoud = `${r.content}\n\nOver deze samenvatting: ${r.gelezen} Gelezen op ${STARTSET.gelezen_op}.`;
+        if (memories.some((m) => m.title === r.title && m.source === r.source) || dubbeleHerinnering(null, "feit", inhoud)) {
           skipped += 1;
           continue;
         }
         const t = now();
-        const m: Memory = { id: memories.length + 1, agent_id: null, kind: "feit", project: "", title: r.title, content: `${r.content}\n\nOver deze samenvatting: ${r.gelezen} Gelezen op ${STARTSET.gelezen_op}.`, source: r.source, approved: false, created_by: "startset", created_at: t, updated_at: t, checked_at: STARTSET.gelezen_op };
+        const m: Memory = { id: Math.max(0, ...memories.map((x) => x.id)) + 1, agent_id: null, kind: "feit", project: "", title: r.title, content: `${r.content}\n\nOver deze samenvatting: ${r.gelezen} Gelezen op ${STARTSET.gelezen_op}.`, source: r.source, approved: false, created_by: "startset", created_at: t, updated_at: t, checked_at: STARTSET.gelezen_op };
         memories.push(m);
         append("Kennis voorgesteld", `gedeeld: ${m.title}`, "startset");
         added += 1;
