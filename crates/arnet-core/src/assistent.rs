@@ -1503,6 +1503,9 @@ fn onderwerpen(context: &str) -> crate::brain_core::feiten::Onderwerpen {
         taken: has_any(context, &["taak", "taken", "task", "مهام"]),
         logboek: has_any(context, &["logboek", "actielogboek", "activity log", "action log"]),
         automatiseringen: has_any(context, &["automatiser", "automation", "routine", "voorraadsync", "voorraad gelijk", "planning", "schedule"]),
+        // B391 (eerder B341): echte workflow-voorstellen bij vragen over automatiseren of optimaliseren.
+        workflow_voorstellen: has_any(context, &["automatiser", "automation", "routine", "voorraadsync", "voorraad gelijk", "planning", "schedule"])
+            || has_any(context, &["optimalis", "workflow", "terugkerend", "herhal", "suggestie", "voorstel"]),
         // Stand van de andere verkoopkanalen, zodat ARIA een probleem zelf kan benoemen in plaats van de
         // gebruiker om de foutmelding te vragen (klanttest ARIA-007). Alleen als het gesprek erover gaat.
         woo: has_any(context, &["woocommerce", "woo-commerce", "wordpress", "synchron", "sync"]),
@@ -1642,7 +1645,9 @@ geïnstalleerde programma\'s starten na Toestaan (\'open Blender\'), \
 hardware-detectie (\'welke hardware heb ik?\': CPU, GPU/VRAM, RAM, schijf), het weer (\'wat is het weer in Utrecht?\'), \
 het laatste nieuws (\'wat is het laatste nieuws?\'), zoeken op internet (\'zoek op internet naar ...\'), webshop-aanvuladvies \
 (\'welke producten zijn bijna op?\') en prijs/voorraad/publiceren voorstellen met bevestiging (\'zet prijs van ... op ...\', \
-\'zet voorraad van ... op ...\'), en de eigen ArnetOS-broncode inspecteren, doorzoeken, testen (\'draai arnetos tests\') en \
+\'zet voorraad van ... op ...\'), voorkeuren per koppeling onthouden en bekijken (\'onthoud voor Shopify dat ...\', \
+\'toon mijn koppelingsvoorkeuren\'), terugkerende taken voorstellen om te automatiseren (\'welke taken kan ik automatiseren?\'), \
+en de eigen ArnetOS-broncode inspecteren, doorzoeken, testen (\'draai arnetos tests\') en \
 (na goedkeuring van de gebruiker, met automatische back-up en git-diff) aanpassen (\'toon arnetos broncode\', \'zoek in \
 arnetos code naar ...\', \'vervang in arnetos bestand ... \"oud\" door \"nieuw\"\'). Vraagt de gebruiker OF je iets uit deze lijst kunt, of kwam zo\'n verzoek toch bij jou terecht, \
 zeg dan nooit dat je het niet kunt: zeg ja en geef de zin die werkt of schakel een specialist uit het team in. Uitzondering (B380): de \

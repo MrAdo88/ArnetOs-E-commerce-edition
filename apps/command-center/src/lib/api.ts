@@ -32,6 +32,7 @@ import type {
   NewWork,
   Automation,
   AutomationRun,
+  WorkflowSuggestion,
   DashboardKpis,
   FileEntry,
   FilesOverview,
@@ -679,6 +680,12 @@ export interface Backend {
   automationRunNow(id: number): Promise<AutomationRun>;
   /** De tijdzone van deze computer (IANA). */
   automationTimezone(): Promise<string>;
+  /** B341: proactieve voorstellen voor terugkerende echte taken die nog niet geautomatiseerd zijn. */
+  automationSuggestions(): Promise<WorkflowSuggestion[]>;
+  automationSuggestionDismiss(key: string): Promise<void>;
+  /** B341: voorkeuren per koppeling in het bestaande geheugen. */
+  connectorPreferencesList(connector?: string | null): Promise<Memory[]>;
+  connectorPreferenceSave(connector: string, title: string, content: string): Promise<Memory>;
   /** Meteen een ronde van de takenmotor draaien; geeft het aantal bewerkte werkstromen. */
   workRunNow(): Promise<number>;
   memoryList(agentId: string | null): Promise<Memory[]>;
@@ -1420,6 +1427,10 @@ export const tauriBackend: Backend = {
   automationSetStatus: (id, status) => invoke("automation_set_status", { id, status }),
   automationRunNow: (id) => invoke("automation_run_now", { id }),
   automationTimezone: () => invoke("automation_timezone"),
+  automationSuggestions: () => invoke("automation_suggestions"),
+  automationSuggestionDismiss: (key) => invoke("automation_suggestion_dismiss", { key }),
+  connectorPreferencesList: (connector) => invoke("connector_preferences_list", { connector: connector ?? null }),
+  connectorPreferenceSave: (connector, title, content) => invoke("connector_preference_save", { connector, title, content }),
   workRetry: (id) => invoke("work_retry", { id }),
   workRunNow: () => invoke("work_run_now"),
   memoryList: (agentId) => invoke("memory_list", { agentId }),

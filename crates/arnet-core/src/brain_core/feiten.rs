@@ -17,6 +17,8 @@ pub struct Onderwerpen {
     pub taken: bool,
     pub logboek: bool,
     pub automatiseringen: bool,
+    /// B391: echte workflow-voorstellen (bij automatiseren of optimaliseren).
+    pub workflow_voorstellen: bool,
     pub woo: bool,
     pub bol: bool,
     /// Verzendstatus / track-and-trace (als er geen bestelling bij gevonden is).
@@ -132,6 +134,19 @@ pub fn verzamel(conn: &Connection, paths: &Paths, settings: &Settings, o: &Onder
     }
     if o.automatiseringen {
         out.push(fact("Automatiseringen & routines", "automatiseringen", ""));
+    }
+    // B391 (eerder B341): voorkeuren per koppeling automatisch meenemen en echte workflow-suggesties tonen bij optimalisatievragen.
+    if let Ok(prefs) = crate::geheugen::connector_preferences_context(conn, context) {
+        if !prefs.is_empty() {
+            out.push(format!("- {prefs}"));
+        }
+    }
+    if o.workflow_voorstellen {
+        if let Ok(sug) = crate::planner::suggestions_summary(conn, paths, &crate::planner::local_timezone(), crate::planner::utc_now()) {
+            if !sug.is_empty() {
+                out.push(format!("- {sug}"));
+            }
+        }
     }
     if o.broncode {
         // B380: eerlijk over waar de broncode staat; de geïnstalleerde app bevat haar niet.

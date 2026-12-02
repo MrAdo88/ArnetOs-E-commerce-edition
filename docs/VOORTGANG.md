@@ -18,11 +18,53 @@ Legenda: ✅ klaar · 🔄 bezig · ⏳ nog niet gestart · ⛔ geblokkeerd
 
 
 
+## Slimmere ARIA-optimalisaties: koppelingsvoorkeuren & workflow-voorstellen (B391, eerder B341) (01-12)
 
+- ✅ **Voorkeuren per koppeling (`geheugen.rs`, `Connectors.tsx`, `ariaActies.ts`):** vaste werkafspraken per koppeling opslaan en bekijken via ARIA-chat (*“onthoud voor Shopify dat prijzen altijd op ,95 eindigen”*, *“toon mijn koppelingsvoorkeuren”*) of bij **Koppelingen**. Wordt automatisch meegenomen door ARIA én alle agents via `geheugen::context`; sleutels en wachtwoorden worden altijd geweigerd.
+- ✅ **Proactieve voorstellen voor terugkerende taken (`planner.rs`, `Automations.tsx`, `ariaActies.ts`):** herkent echte afgeronde opdrachten die minstens 2× in de afgelopen 30 dagen voorkwamen zonder bestaande automatisering, stelt een ritme voor met eerlijke reden, en toont **Inplannen** (vult het formulier vooraf in; jij bevestigt zelf) en **Negeren** bij **Automatiseringen** en via *“welke taken kan ik automatiseren?”*.
+- ⏳ Open: live testen in de Windows/macOS/Linux desktop-app met echte terugkerende agent-opdrachten en een echt AI-model (nu geverifieerd met Rust-kerntests, clippy, TypeScript, Vitest en productiebouw).
 
+## Uitgebreide rechterkolom voor ARIA-gesprek + directe goedkeurings-popup (B390) (01-12)
 
+🔄 Op de werktak `feat/aria-chat-right-column-and-approval-popup` (PR geopend naar `main`).
+**Veranderd:**
+- **Rechterkolom in het grote ARIA-gesprek (`Sessions.tsx` → `SessionActivityPanel.tsx`):** opgedeeld in 3 rustige tabbladen (**Live**, **Resultaten**, **Context**) met alle 8 gekozen functies — direct 1-klik goedkeuren/afwijzen, live agents en processtappen, samenwerking op het Teambord, belangrijke signalen (alleen als er iets speelt), opgeleverde resultaten/bestanden/links, 1-klik *"Herhaal dit automatisch"* (pas actief na bevestiging), actieve context & voorkeuren per koppeling (zonder geheimen) en AI-model + eerlijke gemeten kosten. De globale rechterbalk (`RightRail.tsx`) blijft rustig en ongewijzigd.
+- **Directe scherm-popup voor goedkeuringen (`ApprovalPopup.tsx` in `App.tsx`):** verschijnt automatisch op het scherm zodra een echte of nieuw binnengekomen goedkeuring op je wacht, met **Goedkeuren**, **Afwijzen** en **Later bekijken** (blijft dan openstaan in de rechterkolom en bij Goedkeuringen).
+**Niet getest:** live in de gebouwde Windows/macOS/Linux desktop-app.
 
+## The Mule v0.1 getraind en eerlijk gemeten (B389) (30-11)
 
+⏳ Op de werktak `claude/arnet-models-audit-w2kh3x` (niet samengevoegd, nog niet ingebouwd in de app, geen release).
+**Veranderd:** het eerste eigen 7B-proefmodel voor ARIA (**The Mule v0.1**, gebaseerd op `Qwen2.5-7B-Instruct`, Apache-2.0)
+is zonder Kaggle (volledig via **Google Colab + Google Drive**, `tools/mule/colab_train.ipynb`) bijgetraind op 247
+synthetische ARIA-voorbeelden in het echte prompt-formaat van de app (28 validatie, 118,2 min op een gratis Tesla T4).
+Twee bugs in `tools/mule/kaggle_train.py` zijn eerst verholpen en met unit-tests afgedekt (`tools/mule/test_mule.py`), en
+`"shopify"` is toegevoegd aan de geldige teamleden in `tools/mule/maak_data.py`. Het validatieverlies daalde netjes van
+`1,1290` naar `1,1073` (geen overfitting). Het samengevoegde model (`mule-v0.1-q4_k_m.gguf`, 4,46 GB, SHA-256
+`92ca83c3…`, verslag in `tools/mule/trainingsverslag.json`) is lokaal als `mule:v0.1` in Ollama gezet met exact hetzelfde
+gespreksformaat als `qwen2.5:7b` (één brein, B208) en eerlijk gemeten.
+
+**Uitkomst (commit `5bcec1b1`, 1 ronde per model, lege testdatabase; nulmeting 27-11 was Linux/Ollama 0.40.17 en v1 van de aparte set vóór B370):**
+- **Blinde A/B/C-vergelijking op 28 gewone vragen (aparte agent zonder sleutel, cijfer 1–5; AI-oordeel):** Dunky v0.7 `2,00`
+  · Qwen2.5 7B `3,07` · **Mule v0.1 `3,64`** (`3,74` zonder 1× CPU-time-out op `k-retour`). Beste antwoord: Mule **18×**,
+  Qwen2.5 7B `6×`, Dunky `1×`, `3×` gelijk. Goede antwoorden (4–5): Mule **20/28**, 7B `13/28`, Dunky `3/28`. Verslag:
+  `docs/metingen/aria-meting-mule-v0.1-20261130.md`.
+- **Aparte testset (40 ongeziene vragen, v2, alleen totalen):** team ingeschakeld waar verwacht **8/9** (7B `6/9`, Dunky `4/9`,
+  basis `2/9`), zelf geantwoord `26/28` (gelijk aan 7B; basis v2 `28/28`), ARNET hoefde niets weg te halen **40/40** (7B `38/40`), taal
+  **40/40**, geen verzonnen bedragen `31/31`. Eerlijke minpunten: geld-goedkeuring genoemd `2/6` (7B `3/6`, basis v2 `2/6`) en 1× een
+  uitvoeringsclaim (`39/40`). Verslag: `docs/metingen/aria-apart-mule-v0.1-20261130.md`.
+
+**Conclusie & licentiegrens:** de aanpak werkt bewezen — `mule:v0.1` verslaat ongetraind `qwen2.5:7b` duidelijk op ARIA-kwaliteit en teamdelegatie.
+Omdat de 247 startvoorbeelden (commit `f9742d52`) echter synthetisch door Claude-agents zijn geschreven, verbieden de
+voorwaarden van Anthropic openbare verspreiding: `mule:v0.1` blijft strikt een **lokaal proefmodel** (geen release). Voorstel
+aan de founder: zelf lokaal testen met `mule:v0.1` en daarna **The Mule v0.2** trainen op schone, eigen data (Leerbank / zelf
+geschreven voorbeelden, met extra geld- en taalvoorbeelden) voordat we inbouwen als `EigenModel` met release.
+**Getest:** lokale SHA-256-controle, Ollama `mule:v0.1`, gewone meting (28 vragen), blinde A/B/C-test, schone aparte meting
+(40 vragen, alleen totalen), de niet-ML-tests in `tools/mule/test_mule.py` en lokale Rust/UI-controle.
+**Niet getest:** de 4 torch-tests in `test_mule.py` lokaal op Windows (geen PyTorch geïnstalleerd; wel eerder in een torch-venv
+getest), meerdere herhalingen op snelle GPU, echte gekoppelde webshop/klantgesprekken, menselijk oordeel van de founder en
+inbouw in de desktop-app. **Zelf testen:** open Ollama of ARNET Desktop, kies bij Instellingen → AI het lokale model
+`mule:v0.1` en stel ARIA een paar eigen vragen (bijv. verkoop, een marketingcampagne, en een betaalopdracht van € 500).
 
 ## Spraakplan fase 7: online spraakherkenning via OpenAI (B388) (29-11)
 
