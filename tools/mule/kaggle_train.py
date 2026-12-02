@@ -151,8 +151,11 @@ def vind_hervat_checkpoint(uit_map, backup_map):
         return lokaal
     if backup_map:
         drive_cp = os.path.join(backup_map, "checkpoint")
-        if os.path.isfile(os.path.join(drive_cp, "trainer_state.json")) and os.path.isfile(os.path.join(drive_cp, "adapter_model.safetensors")):
-            doel = os.path.join(tmp_map, "checkpoint-hervat")
+        state_pad = os.path.join(drive_cp, "trainer_state.json")
+        if os.path.isfile(state_pad) and os.path.isfile(os.path.join(drive_cp, "adapter_model.safetensors")):
+            with open(state_pad, encoding="utf-8") as f:
+                stap = int(json.load(f).get("global_step", 0))
+            doel = os.path.join(tmp_map, f"checkpoint-{stap}")
             os.makedirs(tmp_map, exist_ok=True)
             shutil.rmtree(doel, ignore_errors=True)
             shutil.copytree(drive_cp, doel)
@@ -289,7 +292,7 @@ def train(torch, ds_train, ds_val, tok, revisie, bf16):
 
     args = TrainingArguments(output_dir=f"{UIT}/tmp", per_device_train_batch_size=1, per_device_eval_batch_size=1, gradient_accumulation_steps=8,
                              num_train_epochs=RONDES, learning_rate=2e-4, lr_scheduler_type="cosine", warmup_steps=5,
-                             logging_steps=5, eval_strategy="epoch", save_strategy="epoch", save_total_limit=1, bf16=bf16, fp16=not bf16,
+                             logging_steps=5, eval_strategy="epoch", save_strategy="steps", save_steps=15, save_total_limit=1, bf16=bf16, fp16=not bf16,
                              gradient_checkpointing=True, report_to=[], seed=STARTGETAL, remove_unused_columns=False)
     class AntwoordTrainer(Trainer):
         def compute_loss(self, model, inputs, return_outputs=False, num_items_in_batch=None):
