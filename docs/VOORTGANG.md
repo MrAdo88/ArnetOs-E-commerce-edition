@@ -48,6 +48,34 @@ Legenda: ✅ klaar · 🔄 bezig · ⏳ nog niet gestart · ⛔ geblokkeerd
 - **Directe scherm-popup voor goedkeuringen (`ApprovalPopup.tsx` in `App.tsx`):** verschijnt automatisch op het scherm zodra een echte of nieuw binnengekomen goedkeuring op je wacht, met **Goedkeuren**, **Afwijzen** en **Later bekijken** (blijft dan openstaan in de rechterkolom en bij Goedkeuringen).
 **Niet getest:** live in de gebouwde Windows/macOS/Linux desktop-app.
 
+## ARIA's eigen verbeterpunten uit het interview (B394–B397) (01-12)
+
+⏳ Op de werktak `claude/aria-geheugen-in-chat` (niet samengevoegd, geen release).
+**Veranderd:** ARIA is geïnterviewd over hoe zij, ARNET Brain en haar autonomie beter kunnen (verslag en bouwplan in
+`docs/ARIA-FEEDBACK.md`). Haar eigen nummer 1 is gebouwd: in elk gesprek zeg je **"loop de geheugenvoorstellen door"**,
+ARIA toont de oudste 5 wachtende voorstellen met nummer, en je antwoordt bijvoorbeeld **"goed 12, wis 13, pas 14 aan:
+maandbudget is €1.200, 15 later"**. ARIA herhaalt wat er verandert en voert het pas uit na **"ja"**. Daarnaast komt een
+voorstel dat al (bijna) in het geheugen staat er niet meer bij, en vervallen voorstellen die langer dan 30 dagen wachten.
+
+**Ook gebouwd (B395):** direct na een antwoord zeg je **"dat was fout: <wat goed was>"** of **"dat was goed"**; dat wordt
+een testgeval bij Agents → Evaluaties. **"Welke antwoorden heb ik gemarkeerd?"** toont ze.
+
+**Ook gebouwd (B396):** **"controleer mijn koppelingen"** test elke AI-aanbieder en winkel alleen lezend en geeft per
+koppeling: werkt · werkt, maar rechten ontbreken · werkt niet · sleutel aanwezig, niet getest · niet gekoppeld.
+
+**Ook gebouwd (B397):** **"hoe staan mijn acties?"** toont wachtende goedkeuringen en de laatste acties met hun echte
+uitkomst; een goedgekeurde actie die mislukt of onzeker wordt, komt nu ook als melding. ARIA weet nu dat ARNET na een
+winkelwijziging de waarde terugleest (dat bestond al, maar ze wist het niet).
+
+**Zelf testen:** open ARIA, typ "loop de geheugenvoorstellen door", kies een paar nummers ("goed …, wis …"), controleer
+de samenvatting en zeg "ja". Bij Agents → Instellingen → Geheugen zie je dat het is aangepast.
+
+**Getest:** kerntests `b394_*` t/m `b397_*` (geheugen.rs en assistent.rs) en de Vitest `geheugenChat.test.ts` op Windows (GNU-toolchain).
+**Niet getest:** in de geïnstalleerde app (daarvoor is een nieuwe build nodig); de volledige lokale controle staat in de PR.
+
+**Taken buiten Claude:** de CEO-agent had een wachttijd van 5 s (nu 420 s); het lokale model `dunky:premium` weigert
+vragen over ARIA zelf, iets om mee te nemen bij de volgende training.
+
 ## The Mule v0.1 getraind en eerlijk gemeten (B389) (30-11)
 
 ⏳ Op de werktak `claude/arnet-models-audit-w2kh3x` (niet samengevoegd, nog niet ingebouwd in de app, geen release).

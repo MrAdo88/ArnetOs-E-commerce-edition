@@ -14,7 +14,7 @@ import { buildShellLines } from "./liveShell";
 import { buildRegistry } from "./softwareRegister";
 import { buildOverview } from "./voiceLibrary";
 import { buildDevActivity } from "./devActivity";
-import { routeIntent } from "./ariaIntent";
+import { classifyReply, routeIntent } from "./ariaIntent";
 import { builtinWorkflows, checkValues, describeWorkflow, fillPlan, fillText, planFields, planOrder, planTexts, validatePlan } from "./commander";
 import {
   invoiceTotals,
@@ -924,6 +924,150 @@ export function onthoudVerzoek(text: string): string | null {
   if (!p) return null;
   const rest = t.slice(p.length).trim().replace(/[.!?]+$/, "").trim();
   return rest.length >= 3 ? rest : null;
+}
+
+// B394: geheugenvoorstellen in de chat; zelfde regels als `geheugen::lijkt_op`, `geheugen::lees_besluit` en
+// `assistent::vraagt_geheugenvoorstellen`.
+export const GEHEUGEN_LIJST_KOP = ["Geheugenvoorstellen die op jou wachten", "Memory suggestions waiting for you"];
+export const GEHEUGEN_CHECK_KOP = ["Dit ga ik in het geheugen aanpassen", "This is what I'll change in memory"];
+export const VOORSTEL_DAGEN = 30;
+const memWords = (s: string) => new Set(s.toLowerCase().split(/[^\p{L}\p{N}]+/u).filter((w) => [...w].length > 2));
+
+const alleWoorden = (s: string) => s.toLowerCase().split(/[^\p{L}\p{N}']+/u).filter(Boolean);
+const zelfde = (x: Set<string>, y: Set<string>) => x.size === y.size && [...x].every((w) => y.has(w));
+const ONTKENNINGEN = ["geen", "niet", "wel", "nooit", "altijd", "niets", "no", "not", "never", "always", "don't", "nothing"];
+
+export function lijktOp(a: string, b: string): boolean {
+  // Review B394: een ander getal of een ontkenning is een correctie, geen dubbel.
+  const getallen = (s: string) => new Set(alleWoorden(s).filter((w) => /\d/.test(w)));
+  const ontkend = (s: string) => new Set(alleWoorden(s).filter((w) => ONTKENNINGEN.includes(w)));
+  if (!zelfde(getallen(a), getallen(b)) || !zelfde(ontkend(a), ontkend(b))) return false;
+  const wa = memWords(a);
+  const wb = memWords(b);
+  const kortste = Math.min(wa.size, wb.size);
+  if (kortste === 0) return a.trim().toLowerCase() === b.trim().toLowerCase();
+  const samen = [...wa].filter((w) => wb.has(w)).length;
+  if (kortste < 3) return wa.size === wb.size && samen === wa.size;
+  return samen * 10 >= kortste * 8;
+}
+
+export function vraagtGeheugenvoorstellen(text: string): boolean {
+  const t = text.toLowerCase();
+  const over = t.includes("geheugenvoorstel") || (t.includes("voorstel") && t.includes("geheugen")) || t.includes("memory proposal") || t.includes("memory suggestion");
+  const eerste = t.trim().split(/[^\p{L}\p{N}']+/u)[0] ?? "";
+  return over && !["waarom", "why", "hoe", "how", "hoezo"].includes(eerste) && !onthoudVerzoek(text);
+}
+
+export type Besluit = { goed: number[]; wis: number[]; aanpassen: [number, string][]; later: number[] };
+const GOED_WOORDEN = ["goed", "goedkeuren", "keur", "goedgekeurd", "approve", "ok", "oke", "akkoord"];
+const WIS_WOORDEN = ["wis", "wissen", "verwijder", "verwijderen", "weg", "afwijzen", "afgewezen", "delete", "reject", "remove"];
+const LATER_WOORDEN = ["later", "skip", "overslaan"];
+
+export function leesBesluit(text: string): Besluit | null {
+  const b: Besluit = { goed: [], wis: [], aanpassen: [], later: [] };
+  // "pas N aan: tekst" eerst; de tekst loopt tot ; of een nieuwe regel, of een komma waarna een volgende handeling begint.
+  const rest = text.replace(/(^|[^a-z0-9])pas\s+#?(\d+)\s+aan\s*:([^;\n]*)/gi, (_m, voor: string, nr: string, tekst: string) => {
+    let einde = tekst.length;
+    for (let i = tekst.indexOf(","); i >= 0; i = tekst.indexOf(",", i + 1)) {
+      const w = tekst.slice(i + 1).toLowerCase().split(/[^\p{L}\p{N}#]+/u).filter(Boolean).slice(0, 2).map((x) => x.replace(/^#/, ""));
+      // Alleen een handeling mét nummer ("wis 2", "5 later"): "goed verpakt in 2 dozen" hoort bij de tekst.
+      const handeling = (GOED_WOORDEN.includes(w[0]) || WIS_WOORDEN.includes(w[0]) || w[0] === "pas") && /^\d+$/.test(w[1] ?? "");
+      if (handeling || (/^\d+$/.test(w[0] ?? "") && LATER_WOORDEN.includes(w[1]))) {
+        einde = i;
+        break;
+      }
+    }
+    const nieuw = tekst.slice(0, einde).trim().replace(/,+$/, "").trim();
+    if (nieuw) b.aanpassen.push([Number(nr), nieuw]);
+    return `${voor} ${tekst.slice(einde)}`;
+  });
+  // Review B394: een vraag of een ontkenning is geen besluit (de nieuwe tekst van "pas N aan:" telt niet mee).
+  if (rest.includes("?") || alleWoorden(rest).some((w) => ["niet", "behalve", "except", "not", "don't", "geen"].includes(w))) return null;
+  let doe: "" | "goed" | "wis" | "later" = "";
+  let vorige: number | null = null;
+  // Een komma of puntkomma sluit een deel af: "goed 1, later 2" zet 1 niet op later.
+  const tokens = rest
+    .toLowerCase()
+    .split(/([,;])/)
+    .flatMap((deel) => (deel === "," || deel === ";" ? [","] : deel.split(/[^\p{L}\p{N}#]+/u).filter(Boolean)));
+  for (const raw of tokens) {
+    if (raw === ",") {
+      vorige = null;
+      continue;
+    }
+    const w = raw.replace(/^#/, "");
+    if (/^\d+$/.test(w)) {
+      const nr = Number(w);
+      if (doe) b[doe].push(nr);
+      vorige = nr;
+      continue;
+    }
+    if (GOED_WOORDEN.includes(w)) doe = "goed";
+    else if (WIS_WOORDEN.includes(w)) doe = "wis";
+    else if (LATER_WOORDEN.includes(w)) {
+      if (vorige !== null) {
+        const nr = vorige;
+        b.goed = b.goed.filter((x) => x !== nr);
+        b.wis = b.wis.filter((x) => x !== nr);
+        b.later.push(nr);
+      }
+      doe = "later";
+    } else if (["en", "and", "nummer", "nr", "nrs", "ook", "also"].includes(w)) continue;
+    else {
+      vorige = null;
+      continue;
+    }
+    vorige = null;
+  }
+  b.goed = [...new Set(b.goed)];
+  b.wis = [...new Set(b.wis)];
+  b.later = [...new Set(b.later)];
+  return b.goed.length || b.wis.length || b.aanpassen.length || b.later.length ? b : null;
+}
+
+// B397: "hoe staan mijn acties?"; zelfde herkenning als `assistent::vraagt_acties`.
+export function vraagtActies(text: string): boolean {
+  const t = text.toLowerCase();
+  const woorden = t.split(/[^\p{L}\p{N}]+/u);
+  // "actie" is ook een aanbieding ("is de Black Friday-actie gelukt?"); daarom alleen "mijn acties".
+  const over =
+    ["mijn acties", "mijn actie", "de acties van arnet", "goedkeuringen", "my actions", "approvals"].some((w) => t.includes(w)) || woorden.some((w) => w.endsWith("wijziging") || w.endsWith("wijzigingen"));
+  return over && ["hoe staan", "hoe staat", "stand van", "status van", "gelukt", "uitgevoerd", "what happened", "status of", "did my", "how are my"].some((w) => t.includes(w));
+}
+
+// B396: "controleer mijn koppelingen"; zelfde herkenning als `koppelingcheck::gevraagd`.
+export const KOPPELINGEN_KOP = "Stand van je koppelingen";
+export function koppelingenGevraagd(text: string): boolean {
+  const t = text.toLowerCase();
+  const over = ["koppeling", "connections", "integrations", "integraties"].some((w) => t.includes(w));
+  // Hele woorden ("standaard" is geen "stand"), en "hoe werkt een koppeling?" is uitleg.
+  const woorden = t.split(/[^\p{L}\p{N}']+/u);
+  return (
+    over &&
+    (["controleer", "controleren", "check", "test", "testen", "stand", "status"].some((w) => woorden.includes(w)) ||
+      ["werken mijn", "werkt mijn", "werken de", "werken al mijn", "are my", "do my"].some((w) => t.includes(w)))
+  );
+}
+
+// B395: een antwoord markeren als fout of goed; zelfde regels als `assistent::markering` en `assistent::vraagt_markeringen`.
+export const MARKERING_NAAM = ["Gemarkeerd fout: ", "Gemarkeerd goed: "];
+export function markering(text: string): [boolean, string] | null {
+  const fout = ["dat was fout", "dat antwoord was fout", "fout antwoord", "markeer als fout", "this was wrong", "that was wrong", "wrong answer", "mark as wrong"];
+  const goed = ["dat was goed", "dat antwoord was goed", "dat was een goed antwoord", "goed antwoord", "markeer als goed", "that was right", "good answer", "mark as good"];
+  const t = text.trim();
+  const lower = t.toLowerCase();
+  const hit = [...fout.map((p) => [false, p] as const), ...goed.map((p) => [true, p] as const)].find(([, p]) => lower.startsWith(p));
+  if (!hit) return null;
+  const [isGoed, p] = hit;
+  // Alleen het hele bericht of met een dubbele punt: "Dat was goed nieuws!" is een gewoon bericht.
+  const rest = t.slice(p.length).trimStart();
+  if (rest.startsWith(":")) return [isGoed, rest.slice(1).trim()];
+  return /^[.! ]*$/.test(rest) ? [isGoed, ""] : null;
+}
+export function vraagtMarkeringen(text: string): boolean {
+  const t = text.toLowerCase();
+  const woorden = t.split(/[^\p{L}\p{N}]+/u);
+  return (t.includes("gemarkeerd") || t.includes("markeringen") || t.includes("marked answers") || t.includes("my marks")) && ["welke", "toon", "laat", "lijst", "overzicht", "which", "show", "list", "mijn"].some((w) => woorden.includes(w));
 }
 
 export function createMockBackend(
@@ -2096,6 +2240,153 @@ export function createMockBackend(
     }
   };
   const memoryOwner = (m: Memory) => (m.agent_id ? (agents.find((a) => a.id === m.agent_id)?.name ?? m.agent_id) : "gedeeld");
+  // B394: zelfde regels als geheugen.rs (vervallen, geen dubbele voorstellen) en assistent.rs (doorlopen in de chat).
+  const vervallenVoorstellen = () => {
+    const grens = new Date(Date.now() - VOORSTEL_DAGEN * 86_400_000).toISOString();
+    const oud = memories.filter((m) => !m.approved && m.created_at < grens);
+    for (const m of oud) memories.splice(memories.indexOf(m), 1);
+    if (oud.length) append("Geheugenvoorstellen vervallen", `${oud.length} voorstel(len) wachtten langer dan ${VOORSTEL_DAGEN} dagen`);
+    return oud.length;
+  };
+  const dubbeleHerinnering = (agentId: string | null, kind: string, content: string, behalve = 0) =>
+    [...memories].sort((a, b) => Number(b.approved) - Number(a.approved) || a.id - b.id).find((m) => m.id !== behalve && m.agent_id === agentId && m.kind === kind && lijktOp(m.content, content));
+  const kortMem = (s: string, max: number) => (s.length > max ? `${s.slice(0, max)}…` : s);
+  const wachtend = (nr: number): Memory | string => {
+    const m = memories.find((x) => x.id === nr);
+    return !m ? `#${nr} bestaat niet (meer)` : m.approved ? `#${nr} is al goedgekeurd` : m;
+  };
+  const tweeHandelingen = (b: Besluit, nr: number) => Number(b.goed.includes(nr)) + Number(b.wis.includes(nr)) + Number(b.aanpassen.some(([n]) => n === nr)) > 1;
+  const zin = (items: string[], kop: string) => (items.length ? `\n\n${kop}: ${items.join("; ")}.` : "");
+  const markeringInGesprek = async (agentId: string, t: string, teMarkeren: [string, string] | null): Promise<string | null> => {
+    const kort = (x: string, n: number) => (x.length > n ? `${x.slice(0, n)}…` : x);
+    if (vraagtMarkeringen(t)) {
+      const lijst = evalCases.filter((c) => c.agent_id === agentId && MARKERING_NAAM.some((n) => c.name.startsWith(n))).reverse();
+      if (!lijst.length) return 'Je hebt nog geen antwoorden gemarkeerd. Zeg direct na een antwoord "dat was fout: <wat goed was geweest>" of "dat was goed".';
+      const regels = lijst.slice(0, 10).map((c) => `#${c.id} · ${c.created_at.slice(0, 10)} · ${c.name.startsWith(MARKERING_NAAM[0]) ? "fout" : "goed"} · “${kort(c.prompt, 100)}”`);
+      return `Gemarkeerde antwoorden (${lijst.length} in totaal, nieuwste eerst):\n\n${regels.join("\n")}\n\nDraai ze bij Agents → Evaluaties; dan zie je of een nieuwe instructie het beter doet.`;
+    }
+    const m = markering(t);
+    if (!m) return null;
+    const [goed, toelichting] = m;
+    if (!teMarkeren) return "Er is in dit gesprek nog geen antwoord om te markeren.";
+    const [antwoord, vraag] = teMarkeren;
+    if (!goed && toelichting.length < 3)
+      return 'Wat had ik moeten antwoorden? Zeg bijvoorbeeld: "dat was fout: ik vroeg wat er aan jou moet veranderen, niet wat ik kan instellen". Dan bewaar ik het als testgeval.';
+    if (evalCases.some((c) => c.agent_id === agentId && c.prompt.trim() === vraag.trim() && MARKERING_NAAM.some((n) => c.name.startsWith(n))))
+      return "Deze vraag staat al als gemarkeerd testgeval; wijzigen of wissen kan bij Agents → Evaluaties.";
+    const verwacht = goed
+      ? `Het antwoord komt inhoudelijk overeen met dit door de gebruiker goedgekeurde antwoord: ${kort(antwoord, 1400)}${toelichting ? `\nToelichting van de gebruiker: ${kort(toelichting, 300)}` : ""}`
+      : `Goed gedrag volgens de gebruiker: ${kort(toelichting, 800)}\nNiet zoals dit afgekeurde antwoord: ${kort(antwoord, 900)}`;
+    try {
+      const c = await api.evalAddCase(agentId, `${MARKERING_NAAM[Number(goed)]}${kort(vraag, 80)}`, vraag, verwacht, "ai-oordeel");
+      const naam = agents.find((a) => a.id === agentId)?.name ?? agentId;
+      return `Gemarkeerd als ${goed ? "goed" : "fout"} en bewaard als testgeval #${c.id} voor ${naam}: vraag “${kort(vraag, 100)}”.${goed ? "" : ` Goed gedrag: “${kort(toelichting, 200)}”.`} Draai het bij Agents → Evaluaties om versies te vergelijken; wissen kan daar ook.`;
+    } catch (e) {
+      return `Bewaren als testgeval lukte niet: ${String(e)}`;
+    }
+  };
+  const actiesStand = (): string => {
+    const wacht = approvals.filter((a) => a.status === "wacht").length;
+    let t = `Er wachten ${wacht} goedkeuring(en) op jou (Goedkeuringen).`;
+    const laatste = [...appActions].sort((a, b) => b.id - a.id).slice(0, 8);
+    if (!laatste.length) return `${t}\n\nNog geen acties bij apps of winkels.`;
+    const teken: Record<string, string> = { gedaan: "✅", mislukt: "❌", onzeker: "⚠️", afgewezen: "✖", bezig: "⏳" };
+    t += "\n\nLaatste acties bij apps en winkels:\n";
+    for (const a of laatste) {
+      const uitleg = a.error ?? a.result;
+      const status = a.status === "wacht_op_goedkeuring" ? "wacht op goedkeuring" : a.status;
+      t += `\n${teken[a.status] ?? "🕓"} ${status} · ${appName[a.app] ?? a.app}: ${a.title}${uitleg ? `: ${uitleg}` : ""} (${a.updated_at.slice(0, 16).replace("T", " ")})`;
+    }
+    return `${t}\n\n"Onzeker" betekent: de wijziging is verstuurd, maar teruglezen klopte niet of lukte niet. Kijk in de app zelf voordat je het opnieuw probeert.`;
+  };
+  const geheugenInGesprek = (t: string, laatste: string | null, vraagVoorLaatste: string | null): string | null => {
+    if (vraagtGeheugenvoorstellen(t)) {
+      const vervallen = vervallenVoorstellen();
+      const alle = memories.filter((m) => !m.approved).sort((a, b) => a.id - b.id);
+      const vzin = vervallen ? `\n\n${vervallen} voorstel(len) wachtten langer dan ${VOORSTEL_DAGEN} dagen en zijn vervallen.` : "";
+      if (!alle.length) return `Er wachten geen geheugenvoorstellen op jou.${vzin}`;
+      const soort = (k: string) => ({ feit: "Feit", les: "Les", voorkeur: "Voorkeur", project: "Project" })[k] ?? "Kennis";
+      const regels = alle.slice(0, 5).map((m) => {
+        const o = dubbeleHerinnering(m.agent_id, m.kind, m.content, m.id);
+        const lijkt = o ? (o.approved ? ` — lijkt op #${o.id}, dat al is goedgekeurd` : ` — lijkt op voorstel #${o.id}`) : "";
+        return `#${m.id} · ${soort(m.kind)} · ${memoryOwner(m)}: “${kortMem(m.content.replace(/\n/g, " "), 200)}” (bron: ${m.source})${lijkt}`;
+      });
+      const voorbeeld = alle[1] ? `goed ${alle[0].id}, wis ${alle[1].id}` : `goed ${alle[0].id}`;
+      const meer = alle.length > 5 ? `\n\nNa deze nog ${alle.length - 5}.` : "";
+      return `${GEHEUGEN_LIJST_KOP[0]} (${alle.length} in totaal, oudste eerst):\n\n${regels.join("\n")}${meer}\n\nZeg wat ermee moet, bijvoorbeeld: "${voorbeeld}" of "pas ${alle[0].id} aan: <nieuwe tekst>", en "later" achter een nummer om het over te slaan. Ik herhaal eerst wat er verandert en pas het pas aan na jouw "ja". Voorstellen die langer dan ${VOORSTEL_DAGEN} dagen wachten, vervallen vanzelf.${vzin}`;
+    }
+    const naLijst = !!laatste && GEHEUGEN_LIJST_KOP.some((k) => laatste.startsWith(k));
+    const naCheck = !!laatste && GEHEUGEN_CHECK_KOP.some((k) => laatste.startsWith(k));
+    if (!naLijst && !naCheck) return null;
+    const b = leesBesluit(t);
+    if (b) {
+      const doen: string[] = [];
+      const niet = [...new Set([...b.goed, ...b.wis, ...b.aanpassen.map(([n]) => n)])].sort((x, y) => x - y).filter((nr) => tweeHandelingen(b, nr)).map((nr) => `#${nr} staat bij meer dan één handeling; kies er één`);
+      for (const [lijst, woord] of [[b.goed, "goedkeuren"], [b.wis, "wissen"]] as const)
+        for (const nr of lijst.filter((n) => !tweeHandelingen(b, n))) {
+          const m = wachtend(nr);
+          if (typeof m === "string") niet.push(m);
+          else doen.push(`• ${woord} #${m.id}: “${kortMem(m.content.replace(/\n/g, " "), 120)}”`);
+        }
+      for (const [nr, tekst] of b.aanpassen.filter(([n]) => !tweeHandelingen(b, n))) {
+        const m = wachtend(nr);
+        if (typeof m === "string") niet.push(m);
+        else {
+          try {
+            checkMemory({ agent_id: m.agent_id, kind: m.kind, project: m.project, title: kortMem(tekst, 60), content: tekst, source: m.source, checked_at: m.checked_at ?? null });
+            doen.push(`• #${m.id} aanpassen naar “${tekst}” en goedkeuren`);
+          } catch (e) {
+            niet.push(`#${nr}: ${String(e)}`);
+          }
+        }
+      }
+      const extra = zin(niet, "Niet meegenomen") + zin(b.later.map((n) => `#${n}`), "Later (blijft wachten)");
+      if (!doen.length) return `Ik verander niets in het geheugen.${extra}\n\nZeg "loop de geheugenvoorstellen door" om de lijst opnieuw te zien.`;
+      return `${GEHEUGEN_CHECK_KOP[0]}:\n\n${doen.join("\n")}${extra}\n\nKlopt dit? Zeg "ja" en ik voer het uit, of "nee" om niets te veranderen.`;
+    }
+    if (!naCheck) return null;
+    const antwoord = classifyReply(t);
+    if (antwoord === "nee") return "Goed, er is niets in het geheugen veranderd.";
+    if (antwoord !== "ja") return null;
+    const gelezen = vraagVoorLaatste ? leesBesluit(vraagVoorLaatste) : null;
+    if (!gelezen) return null;
+    // Review B394: alleen wat in de controle stond, nooit een nummer dat intussen een nieuw voorstel kreeg.
+    const getoond = (laatste ?? "").split("\n").filter((r) => r.startsWith("•")).map((r) => Number(/#(\d+)/.exec(r)?.[1])).filter((n) => !Number.isNaN(n));
+    const besluit: Besluit = { goed: gelezen.goed.filter((n) => getoond.includes(n)), wis: gelezen.wis.filter((n) => getoond.includes(n)), aanpassen: gelezen.aanpassen.filter(([n]) => getoond.includes(n)), later: gelezen.later };
+    let goed = 0;
+    let wis = 0;
+    let aangepast = 0;
+    const niet: string[] = [];
+    for (const nr of besluit.goed.filter((n) => !tweeHandelingen(besluit, n))) {
+      const m = wachtend(nr);
+      if (typeof m === "string") niet.push(m);
+      else {
+        Object.assign(m, { approved: true, updated_at: now() });
+        append("Kennis goedgekeurd", `${memoryOwner(m)}: ${m.title}`);
+        goed++;
+      }
+    }
+    for (const nr of besluit.wis.filter((n) => !tweeHandelingen(besluit, n))) {
+      const m = wachtend(nr);
+      if (typeof m === "string") niet.push(m);
+      else {
+        memories.splice(memories.indexOf(m), 1);
+        append("Kennis gewist", `${memoryOwner(m)}: ${m.title}`);
+        wis++;
+      }
+    }
+    for (const [nr, tekst] of besluit.aanpassen.filter(([n]) => !tweeHandelingen(besluit, n))) {
+      const m = wachtend(nr);
+      if (typeof m === "string") niet.push(m);
+      else {
+        Object.assign(m, { title: kortMem(tekst, 60), content: tekst, approved: true, updated_at: now() });
+        append("Kennis gewijzigd", `${memoryOwner(m)}: ${m.title}`);
+        aangepast++;
+      }
+    }
+    const over = memories.filter((m) => !m.approved).length;
+    return `Gedaan: ${goed} goedgekeurd, ${wis} gewist, ${aangepast} aangepast en goedgekeurd.${zin(niet, "Overgeslagen")}\n\nEr wachten nog ${over} voorstel(len).${over ? ' Zeg "loop de geheugenvoorstellen door" voor de volgende.' : ""}`;
+  };
   const containsAll = (output: string, expected: string): [boolean, string] => {
     const out = output.toLowerCase();
     const missing = expected.split(/[,\n]/).map((t) => t.trim()).filter((t) => t && !out.includes(t.toLowerCase()));
@@ -3501,7 +3792,7 @@ export function createMockBackend(
     async memoryAdd(n) {
       checkMemory(n);
       const t = now();
-      const m: Memory = { id: memories.length + 1, agent_id: n.agent_id, kind: n.kind, project: n.project.trim(), title: n.title.trim(), content: n.content.trim(), source: n.source.trim() || "gebruiker", approved: true, created_by: "gebruiker", created_at: t, updated_at: t, checked_at: n.checked_at || null };
+      const m: Memory = { id: Math.max(0, ...memories.map((x) => x.id)) + 1, agent_id: n.agent_id, kind: n.kind, project: n.project.trim(), title: n.title.trim(), content: n.content.trim(), source: n.source.trim() || "gebruiker", approved: true, created_by: "gebruiker", created_at: t, updated_at: t, checked_at: n.checked_at || null };
       memories.push(m);
       append("Kennis toegevoegd", `${memoryOwner(m)}: ${m.title}`);
       return { ...m };
@@ -3519,13 +3810,16 @@ export function createMockBackend(
     async memoryProposeStartset() {
       let added = 0;
       let skipped = 0;
+      // Zelfde als de kern (`geheugen::propose`): eerst verlopen voorstellen weg, en (bijna) dubbel = overgeslagen.
+      vervallenVoorstellen();
       for (const r of STARTSET.regels) {
-        if (memories.some((m) => m.title === r.title && m.source === r.source)) {
+        const inhoud = `${r.content}\n\nOver deze samenvatting: ${r.gelezen} Gelezen op ${STARTSET.gelezen_op}.`;
+        if (memories.some((m) => m.title === r.title && m.source === r.source) || dubbeleHerinnering(null, "feit", inhoud)) {
           skipped += 1;
           continue;
         }
         const t = now();
-        const m: Memory = { id: memories.length + 1, agent_id: null, kind: "feit", project: "", title: r.title, content: `${r.content}\n\nOver deze samenvatting: ${r.gelezen} Gelezen op ${STARTSET.gelezen_op}.`, source: r.source, approved: false, created_by: "startset", created_at: t, updated_at: t, checked_at: STARTSET.gelezen_op };
+        const m: Memory = { id: Math.max(0, ...memories.map((x) => x.id)) + 1, agent_id: null, kind: "feit", project: "", title: r.title, content: `${r.content}\n\nOver deze samenvatting: ${r.gelezen} Gelezen op ${STARTSET.gelezen_op}.`, source: r.source, approved: false, created_by: "startset", created_at: t, updated_at: t, checked_at: STARTSET.gelezen_op };
         memories.push(m);
         append("Kennis voorgesteld", `gedeeld: ${m.title}`, "startset");
         added += 1;
@@ -5267,8 +5561,12 @@ export function createMockBackend(
         w.state = "COMPLETED";
         w.result = "Voorbeeldresultaat (demo): in de echte app plant de agent hier stappen met gereedschap en laat hij het resultaat controleren.";
         append("Werkstroom afgerond", `#${w.id} ${w.title}`, w.agent_name);
-        memories.push({ id: memories.length + 1, agent_id: w.agent_id, kind: "les", project: "", title: w.title, content: `Gelukt: ${w.result}`, source: `werkstroom #${w.id}`, approved: false, created_by: w.agent_id, created_at: now(), updated_at: now() });
-        append("Kennis voorgesteld", `${w.agent_name}: ${w.title}`, w.agent_id);
+        // B394: zelfde als `geheugen::propose`: eerst verlopen voorstellen weg, en geen dubbel voorstel.
+        vervallenVoorstellen();
+        if (!dubbeleHerinnering(w.agent_id, "les", `Gelukt: ${w.result}`)) {
+          memories.push({ id: Math.max(0, ...memories.map((m) => m.id)) + 1, agent_id: w.agent_id, kind: "les", project: "", title: w.title, content: `Gelukt: ${w.result}`, source: `werkstroom #${w.id}`, approved: false, created_by: w.agent_id, created_at: now(), updated_at: now() });
+          append("Kennis voorgesteld", `${w.agent_name}: ${w.title}`, w.agent_id);
+        }
       }
       return todo.length;
     },
@@ -8231,8 +8529,33 @@ export function createMockBackend(
         add("assistent", "Dit is de demo: hier draait geen echte AI, dus ik kan de uitkomst hierboven niet echt bekijken.");
         return api.assistantView(conv.id);
       }
+      // B394: het laatste antwoord en de vraag daarvoor, vóór dit bericht (zelfde als de kern).
+      const eerder = convMessages.filter((m) => m.conversation_id === conv!.id && !opdrachtIds.has(m.id));
+      const li = eerder.map((m) => m.role !== "gebruiker").lastIndexOf(true);
+      const laatsteAria = li >= 0 ? eerder[li].content : null;
+      const vraagVoorLaatste = li >= 0 ? ([...eerder.slice(0, li)].reverse().find((m) => m.role === "gebruiker")?.content ?? null) : null;
+      // B395: het antwoord dat een markering bedoelt (zelfde als de kern: vragen die zelf een markering waren tellen niet).
+      let teMarkeren: [string, string] | null = null;
+      for (let i = eerder.length - 1; i >= 0 && !teMarkeren; i--) {
+        if (eerder[i].role === "gebruiker") continue;
+        const vraag = [...eerder.slice(0, i)].reverse().find((m) => m.role === "gebruiker");
+        if (vraag && !markering(vraag.content) && !vraagtMarkeringen(vraag.content)) teMarkeren = [eerder[i].content, vraag.content];
+      }
       const userMsg = add("gebruiker", t);
       for (const a of staged) Object.assign(a!, { conversation_id: conv.id, message_id: userMsg });
+      if (!staged.length) {
+        const reply =
+          geheugenInGesprek(t, laatsteAria, vraagVoorLaatste) ??
+          (vraagtActies(t) ? actiesStand() : null) ??
+          (koppelingenGevraagd(t)
+            ? `${KOPPELINGEN_KOP} (demo; alleen gelezen, niets verstuurd of gewijzigd):\n\nDit is de demo: er is niets echt gekoppeld, dus er valt niets te testen. In de app test ARNET hier elke AI-aanbieder en winkel alleen lezend, en zegt "niet getest" waar ARNET nog geen testaanroep heeft.`
+            : null) ??
+          (await markeringInGesprek(agent === "aria" ? "ceo" : agent, t, teMarkeren));
+        if (reply !== null) {
+          add("assistent", reply);
+          return api.assistantView(conv.id);
+        }
+      }
       // B345: "onthoud dat …" bewaart meteen gedeelde kennis, zonder AI (zelfde regel als de kern).
       const onthoud = staged.length ? null : onthoudVerzoek(t);
       if (onthoud) {
