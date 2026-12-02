@@ -385,7 +385,7 @@ pub fn handelingen_vrijgeven(paths: &Paths, opdrachtzin: Option<String>) -> Opti
 #[derive(Debug)]
 pub enum Start<T> {
     Nieuw(T),
-    LooptAl(WorkItem),
+    LooptAl(Box<WorkItem>),
 }
 
 // --- Kortere vormen voor het loket. Ze gaan allemaal door `verzoek` of `lees`. ---
@@ -402,7 +402,7 @@ pub fn tekst(conn: &Connection, paths: &Paths, v: Verzoek) -> Result<String, Str
 pub fn opdracht(conn: &Connection, paths: &Paths, werk: &NewWork, door: &str) -> Result<Start<WorkItem>, String> {
     match verzoek(conn, paths, Verzoek::Opdracht { werk, door })? {
         Antwoord::Werk(w) => Ok(Start::Nieuw(w)),
-        Antwoord::LooptAl(w) => Ok(Start::LooptAl(w)),
+        Antwoord::LooptAl(w) => Ok(Start::LooptAl(Box::new(w))),
         a => Err(onverwacht(a)),
     }
 }
@@ -421,7 +421,7 @@ pub fn plan(conn: &Connection, paths: &Paths, hoofd: &NewWork, stappen: &[(NewWo
     -> Result<Start<(WorkItem, Vec<WorkItem>)>, String> {
     match verzoek(conn, paths, Verzoek::Plan { hoofd, stappen, door })? {
         Antwoord::Plan(h, s) => Ok(Start::Nieuw((h, s))),
-        Antwoord::LooptAl(w) => Ok(Start::LooptAl(w)),
+        Antwoord::LooptAl(w) => Ok(Start::LooptAl(Box::new(w))),
         a => Err(onverwacht(a)),
     }
 }
