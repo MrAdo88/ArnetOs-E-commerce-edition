@@ -2593,6 +2593,21 @@ export interface Automation extends NewAutomation {
   description: string;
 }
 
+/** B341: voorstel van ARIA om een echt terugkerende afgeronde opdracht om te zetten in een automatisering. */
+export interface WorkflowSuggestion {
+  key: string;
+  title: string;
+  instruction: string;
+  agent_id: string;
+  agent_name: string;
+  count: number;
+  window_days: number;
+  reason: string;
+  schedule: Schedule;
+  schedule_label: string;
+  last_run_at: string;
+}
+
 export interface NewWork {
   agent_id: string;
   title: string;
