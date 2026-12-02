@@ -159,7 +159,7 @@ pub fn collect(conn: &Connection, settings: &Settings) -> Result<usize, String> 
         }
     }
 
-    // B393: een goedgekeurde actie die mislukte of onzeker is (teruglezen klopte niet), van vandaag: één melding per actie.
+    // B395: een goedgekeurde actie die mislukte of onzeker is (teruglezen klopte niet), van vandaag: één melding per actie.
     if settings.notify_approvals {
         // Twee dagen terug: een actie die vlak voor middernacht mislukte, wordt zo toch gemeld (de sleutel voorkomt dubbel).
         let since = crate::store::minutes_ago(2 * 24 * 60);

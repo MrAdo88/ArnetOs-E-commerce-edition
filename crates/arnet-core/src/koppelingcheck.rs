@@ -1,4 +1,4 @@
-//! "Controleer mijn koppelingen" (B392, ARIA's keuze voor ARNET Brain uit het interview, `docs/ARIA-FEEDBACK.md`).
+//! "Controleer mijn koppelingen" (B394, ARIA's keuze voor ARNET Brain uit het interview, `docs/ARIA-FEEDBACK.md`).
 //!
 //! Eén overzicht met per koppeling één van vijf standen, gemaakt uit de controles die ARNET al heeft (geen tweede
 //! systeem, B208):
@@ -169,7 +169,7 @@ pub const KOP: &str = "Stand van je koppelingen";
 pub fn gevraagd(text: &str) -> bool {
     let t = crate::intentie::normalize(text);
     let over = t.contains("koppeling") || t.contains("connections") || t.contains("integrations") || t.contains("integraties");
-    // Review B392: hele woorden ("standaard" en "bestand" zijn geen "stand"), en "hoe werkt een koppeling?" is uitleg.
+    // Review B394: hele woorden ("standaard" en "bestand" zijn geen "stand"), en "hoe werkt een koppeling?" is uitleg.
     let woorden: Vec<&str> = t.split_whitespace().collect();
     let actie = ["controleer", "controleren", "check", "test", "testen", "stand", "status"].iter().any(|w| woorden.contains(w))
         || ["werken mijn", "werkt mijn", "werken de", "werken al mijn", "are my", "do my"].iter().any(|w| t.contains(w));
@@ -186,7 +186,7 @@ mod tests {
     }
 
     #[test]
-    fn b392_ai_standen() {
+    fn b394_ai_standen() {
         assert_eq!(ai_stand(&entry(Status::Available)).stand, Stand::Werkt);
         assert_eq!(ai_stand(&entry(Status::Unconfigured)).stand, Stand::NietGekoppeld);
         assert_eq!(ai_stand(&entry(Status::Unverified)).stand, Stand::SleutelNietGetest);
@@ -196,7 +196,7 @@ mod tests {
     }
 
     #[test]
-    fn b392_winkel_standen() {
+    fn b394_winkel_standen() {
         use crate::winkelrechten::{Right, ShopRights};
         let r = |a: &str, s: &str| Right { action: a.into(), state: s.into(), hint: format!("hint {a}") };
         let w = |connected, rights, note: &str| ShopRights { platform: "shopify".into(), name: "Shopify".into(), connected, rights, checked_at: None, note: note.into() };
@@ -209,7 +209,7 @@ mod tests {
     }
 
     #[test]
-    fn b392_overzicht_en_vraag() {
+    fn b394_overzicht_en_vraag() {
         let uit = vec![
             u("OpenAI", Stand::WerktNiet, "sleutel geweigerd", "Vervang de sleutel"),
             u("Notion", Stand::SleutelNietGetest, "", ""),

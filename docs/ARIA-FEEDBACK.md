@@ -59,10 +59,10 @@ werktak `claude/aria-geheugen-in-chat`; samenvoegen in `main` en een release wac
 
 | Fase | Wat | Status |
 |---|---|---|
-| 1 | Geheugenvoorstellen doorlopen in de chat, geen dubbele voorstellen, vervallen na 30 dagen (ARIA's punt 1) | ✅ gebouwd (B390) |
-| 2 | Antwoorden markeren als goed of fout → testgeval in Evaluaties, "welke antwoorden heb ik gemarkeerd?" (ARIA's punt 2) | ✅ gebouwd (B391) |
-| 3 | "Controleer mijn koppelingen" met vier standen (plus "werkt niet") en alleen-lezen testaanroepen (Brain-keuze) | ✅ gebouwd (B392) voor AI-aanbieders en winkels; Meta/Notion/Google: eerlijk "niet getest", eigen testaanroep later |
-| 4 | Nacontrole na elke goedgekeurde of routine-actie (autonomie-keuze) | ✅ (B393): teruglezen bestond al voor de winkels; nu ook melding bij mislukt/onzeker, "hoe staan mijn acties?" en ARIA weet het. Automatisch opnieuw proberen bewust niet |
+| 1 | Geheugenvoorstellen doorlopen in de chat, geen dubbele voorstellen, vervallen na 30 dagen (ARIA's punt 1) | ✅ gebouwd (B392) |
+| 2 | Antwoorden markeren als goed of fout → testgeval in Evaluaties, "welke antwoorden heb ik gemarkeerd?" (ARIA's punt 2) | ✅ gebouwd (B393) |
+| 3 | "Controleer mijn koppelingen" met vier standen (plus "werkt niet") en alleen-lezen testaanroepen (Brain-keuze) | ✅ gebouwd (B394) voor AI-aanbieders en winkels; Meta/Notion/Google: eerlijk "niet getest", eigen testaanroep later |
+| 4 | Nacontrole na elke goedgekeurde of routine-actie (autonomie-keuze) | ✅ (B395): teruglezen bestond al voor de winkels; nu ook melding bij mislukt/onzeker, "hoe staan mijn acties?" en ARIA weet het. Automatisch opnieuw proberen bewust niet |
 | 5 | Bronregel onder antwoorden met cijfers en feiten | ⏳ wacht op akkoord |
 | 6 | Meer leesstappen per vraag (±10) met eerlijke tussenstand | ⏳ wacht op akkoord |
 | later | Modelkeuze per vraag in de cloud, extra gebeurtenissen, concepten als routine, "dit deed ik zelf"-samenvatting | idee |
