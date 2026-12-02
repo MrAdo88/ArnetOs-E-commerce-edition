@@ -119,7 +119,7 @@ class ColabNotebook(unittest.TestCase):
         self.assertIn("drive.mount", alle_code, "notebook moet Google Drive koppelen")
         self.assertIn("disk_usage", alle_code, "notebook moet vooraf vrije ruimte op Google Drive controleren")
         verwachte_hash = kaggle_train.sha256(str(Path(__file__).resolve().parent / "kaggle_train.py"))
-        self.assertIn("410ce18dd0653db51565e0880368e7e06812554f", alle_code, "vaste script-commit")
+        self.assertIn("23c913e11618b043d56a09bf890d8568e9a50ca8", alle_code, "vaste script-commit")
         self.assertIn(verwachte_hash, alle_code, "vaste script-hash moet gelijk zijn aan kaggle_train.py")
         self.assertIn("MULE_DRIVE_BACKUP", alle_code, "adapter moet direct na training naar Drive")
         self.assertIn("MULE_VERSIE=\"v0.2\"", alle_code, "notebook moet v0.2 trainen")
@@ -218,6 +218,7 @@ class SchoneDataV02(unittest.TestCase):
             uit2 = Path(d) / "uit_nieuw"
             hervat = kaggle_train.vind_hervat_checkpoint(str(uit2), str(backup))
             self.assertIsNotNone(hervat)
+            self.assertEqual(Path(hervat).name, "checkpoint-33")
             self.assertEqual((Path(hervat) / "adapter_model.safetensors").read_bytes(), b"cp33")
             # Zodra de hele training klaar is ruimt bewaar_tussenstand de tijdelijke checkpoint op Drive op.
             (uit2 / "adapter").mkdir(parents=True)
@@ -226,6 +227,14 @@ class SchoneDataV02(unittest.TestCase):
             (uit2 / "training.json").write_text('{"minuten": 2.0, "verlies": []}', encoding="utf-8")
             self.assertTrue(kaggle_train.bewaar_tussenstand(str(uit2), str(backup)))
             self.assertFalse((backup / "checkpoint").exists())
+
+    def test_modelfile_mule_heeft_geldige_template_en_system(self):
+        tekst = (Path(__file__).resolve().parent / "Modelfile.mule").read_text(encoding="utf-8")
+        self.assertIn('TEMPLATE """', tekst)
+        self.assertIn("<|im_start|>", tekst)
+        self.assertIn("<|im_end|>", tekst)
+        self.assertIn("SYSTEM You are Qwen, created by Alibaba Cloud. You are a helpful assistant.", tekst)
+        self.assertNotIn("PARAMETER ", tekst)
 
 
 
