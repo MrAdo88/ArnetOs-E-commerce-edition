@@ -1098,6 +1098,13 @@ fn work_report_export(id: i64) -> Result<String, String> {
     arnet_core::werkverslag::export(&conn()?, &p, &store::load_settings(&p)?, id).map(|f| f.to_string_lossy().into_owned())
 }
 
+/// Brain Core fase 5: het overzicht van één opdracht (doorlooptijd, werktijd, tokens, kosten, modellen, stappen).
+/// Alleen lezen; vragen naar een deelopdracht geeft het overzicht van de hele opdracht.
+#[tauri::command]
+fn work_overview(id: i64) -> Result<arnet_core::brain_core::Verbruik, String> {
+    arnet_core::brain_core::verbruik(&conn()?, id)
+}
+
 /// ARNET-modellen fase 3: alle afgeronde opdrachten als trainingsbestand; alleen met toestemming bij Instellingen.
 #[tauri::command]
 fn work_training_export() -> Result<(String, usize), String> {
@@ -3112,6 +3119,7 @@ pub fn run() {
             work_needs_user,
             work_steps,
             work_report_export,
+            work_overview,
             work_training_export,
             work_rate,
             work_rating,

@@ -172,11 +172,12 @@ pub fn run(conn: &Connection, paths: &Paths, settings: &Settings, endpoints: &En
         let start = std::time::Instant::now();
         // Zelfde kennis als in het echte werk, zodat de score eerlijk is (B62).
         let mut system = agentconfig::system_prompt(EVAL_SYSTEM, &cfg.prompts);
-        let knowledge = crate::leren::context(conn, settings, agent_id, &c.prompt)?;
-        if !knowledge.is_empty() {
-            system = format!("{system}\n\n{knowledge}");
+        let kennis = crate::brain_core::kennis(conn, settings, agent_id, &c.prompt)?;
+        if !kennis.eigen.is_empty() {
+            system = format!("{system}\n\n{}", kennis.eigen);
         }
-        let (ok, output, reason, used) = match agentconfig::run_metered(conn, agent_id, settings, endpoints, &cfg, &system, &c.prompt, 500, "test") {
+        let prompt = format!("{}{}", c.prompt, kennis.openbaar_blok());
+        let (ok, output, reason, used) = match agentconfig::run_metered(conn, agent_id, settings, endpoints, &cfg, &system, &prompt, 500, "test") {
             Ok((_provider, comp)) => {
                 match agentconfig::cost_millicents(&cfg.budget, &comp) {
                     Some(m) => cost += m,

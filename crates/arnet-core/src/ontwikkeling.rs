@@ -324,7 +324,8 @@ pub fn proef_starten(conn: &Connection, paths: &Paths, settings: &crate::store::
         acceptance_criteria: "kopie.testen geeft GESLAAGD in de werkkopie".into(),
         priority: 2,
     };
-    let item = crate::werk::create(conn, paths, &n)?;
+    // Brain Core: via de regisseur; een tweede klik terwijl de proef nog loopt start niets dubbel.
+    let item = crate::brain_core::opdracht_of_melding(conn, paths, &n, crate::agentconfig::USER)?;
     crate::store::append_log(paths, crate::agentconfig::USER, "AI-proef gestart", &format!("#{} QA-agent repareert {PROEF_PROJECT}", item.id))?;
     Ok(item)
 }

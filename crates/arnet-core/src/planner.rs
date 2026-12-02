@@ -565,7 +565,9 @@ fn start(conn: &Connection, paths: &Paths, a: &Automation, run_id: i64, schedule
         acceptance_criteria: String::new(),
         priority: 2,
     };
-    match werk::create_by(conn, paths, &work, ACTOR) {
+    // Brain Core: via de regisseur. Een volgende uitvoering van dezelfde automatisering start sowieso pas als
+    // de vorige klaar is (`busy` hierboven, keuze founder 2-12-2026).
+    match crate::brain_core::opdracht_of_melding(conn, paths, &work, ACTOR) {
         Ok(item) => {
             conn.execute("UPDATE automation_runs SET state = 'bezig', work_id = ?2 WHERE id = ?1", params![run_id, item.id]).map_err(err)?;
             Ok(())

@@ -48,6 +48,7 @@ Uitleg per onderdeel: [`docs/ARCHITECTUUR.md`](docs/ARCHITECTUUR.md).
 
 - [`docs/VOORTGANG.md`](docs/VOORTGANG.md) — voortgangschecklist per fase
 - [`docs/ARCHITECTUUR.md`](docs/ARCHITECTUUR.md) — hoe de onderdelen samenhangen
+- [`docs/BRAIN-CORE.md`](docs/BRAIN-CORE.md) — Brain Core: de bank achter ARIA (ontwerp, wacht op akkoord)
 - [`docs/BEVEILIGING.md`](docs/BEVEILIGING.md) — beveiliging
 - [`docs/ADMINISTRATIE.md`](docs/ADMINISTRATIE.md) — ARNET Administratie (offertes tot btw-aangifte)
 - [`docs/GROWTH-COMMANDER.md`](docs/GROWTH-COMMANDER.md) — de Growth Commander (fase 10)

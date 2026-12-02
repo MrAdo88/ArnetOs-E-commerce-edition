@@ -393,7 +393,8 @@ pub fn check_business(conn: &Connection, paths: &Paths) -> Result<Vec<EventRun>,
                 acceptance_criteria: String::new(),
                 priority: 2,
             };
-            match crate::werk::create_by(conn, paths, &work, ACTOR) {
+            // Brain Core: via de regisseur, zodat hetzelfde werk niet dubbel start.
+            match crate::brain_core::opdracht_of_melding(conn, paths, &work, ACTOR) {
                 Ok(item) => {
                     conn.execute("UPDATE event_runs SET root_id = ?1 WHERE id = ?2", params![item.id, id]).map_err(err)?;
                     append_log(paths, ACTOR, &format!("{}: specialist ingezet", cfg.name), &format!("{name}: opdracht #{}", item.id))?;
