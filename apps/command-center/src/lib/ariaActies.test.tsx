@@ -1287,4 +1287,93 @@ describe("ARIA-acties (B102)", () => {
     await backend.automationSuggestionDismiss(sugs[0].key);
     expect((await backend.automationSuggestions()).some((x) => x.key === sugs[0].key)).toBe(false);
   });
+
+  it("B392: goedkeuringen via de chat tonen, accepteren en afwijzen (nooit door de AI zelf)", async () => {
+    const backend = createMockBackend("e-commerce", {
+      accessRequest: { path: "/home/demo/Documenten", schrijven: false },
+    });
+    const t = await backend.ariaTargets();
+    const p = (x: string) => parseAriaCommand(x, PAGES_ALL, t);
+    let changed = 0;
+    const d = { ...deps(backend), onApprovalsChanged: () => { changed += 1; } };
+
+    // "Hoeveel goedkeuringen wachten er?" blijft bij routeIntent (B298).
+    expect(p("Hoeveel goedkeuringen wachten er?")).toBeNull();
+
+    // 1. Openstaande goedkeuringen tonen (er zijn er 2: demo Meta Ads + echte maptoegang).
+    const listSteps = p("toon mijn goedkeuringen")!;
+    expect(listSteps).toEqual([{ type: "approvalList" }]);
+    const [listed] = await runAriaSteps(listSteps, d);
+    expect(listed.outcome).toBe("gelukt");
+    expect(listed.approvals?.length).toBe(2);
+
+    // 2. Bij 2 openstaande goedkeuringen gokt "keur goed" niet, maar toont keuzes.
+    const [ambig] = await runAriaSteps(p("keur goed")!, d);
+    expect(ambig.outcome).toBe("onbekend");
+    expect(ambig.message).toContain("ik gok niet");
+    expect((await backend.listApprovals("wacht", 50)).length).toBe(2);
+
+    // 3. Veiligheid: de AI zelf (fromAi: true) mag nooit een goedkeuring accepteren.
+    const [aiBlocked] = await runAriaSteps(p("keur Meta Ads goed")!, { ...d, fromAi: true });
+    expect(aiBlocked.outcome).toBe("geblokkeerd");
+    expect((await backend.listApprovals("wacht", 50)).length).toBe(2);
+
+    // 4. Gericht afwijzen via naam ("wijs Meta Ads af").
+    const [rejected] = await runAriaSteps(p("wijs Meta Ads af")!, d);
+    expect(rejected.outcome).toBe("gelukt");
+    expect(rejected.message).toContain("Afgewezen");
+    expect(changed).toBe(1);
+    expect((await backend.listApprovals("wacht", 50)).length).toBe(1);
+
+    // 5. Met nog 1 openstaande goedkeuring accepteert "keur goed" die direct via dezelfde kern.
+    const [approved] = await runAriaSteps(p("keur goed")!, d);
+    expect(approved.outcome).toBe("gelukt");
+    expect(approved.message).toContain("Goedgekeurd");
+    expect(changed).toBe(2);
+    expect((await backend.listApprovals("wacht", 50)).length).toBe(0);
+    expect((await backend.getSettings()).computer_folders).toEqual([{ path: "/home/demo/Documenten", schrijven: false }]);
+  });
+
+  it("B392: opdrachten die bij mij liggen tonen, hervatten en door ARIA laten overnemen in het gesprek", async () => {
+    const backend = createMockBackend("e-commerce", {
+      blockedWork: "Ontbrekende gegevens voor de nieuwsbrief",
+    });
+    const t = await backend.ariaTargets();
+    const p = (x: string) => parseAriaCommand(x, PAGES_ALL, t);
+    const d = deps(backend);
+
+    // 1. Overzicht van wat bij de gebruiker ligt.
+    const [userList] = await runAriaSteps(p("wat ligt er bij mij?")!, d);
+    expect(userList.outcome).toBe("gelukt");
+    expect(userList.blockedWork?.length).toBe(1);
+    expect(userList.message).toContain("Nieuwsbrief klaarzetten");
+
+    // 2. Geblokkeerde opdracht door ARIA opnieuw laten uitvoeren.
+    const [resumed] = await runAriaSteps(p("hervat mijn openstaande opdracht")!, d);
+    expect(resumed.outcome).toBe("gelukt");
+    expect(resumed.message).toContain("opnieuw gestart");
+    expect((await backend.workNeedsUser()).length).toBe(0);
+
+    // 3. In het gesprek: na een eerdere reactie zegt de gebruiker "doe jij dat maar" → ARIA zet direct een specialist aan het werk.
+    const first = await backend.assistantAsk("aria", null, "Hoe pak ik mijn volgende marketingcampagne aan?");
+    const after = await backend.assistantAsk("aria", first.conversation.id, "Doe jij dat maar");
+    expect(after.team.length).toBeGreaterThanOrEqual(1);
+    expect(after.messages.at(-1)?.content).toContain("pak dit direct voor je op");
+  });
+
+  it("B392: in de chat zelf goedkeuren via getypte opdracht én via inline knoppen", async () => {
+    const backend = createMockBackend();
+    render(<App backend={backend} />);
+    await screen.findByText("Systeemstatus");
+    const rail = screen.getByRole("region", { name: "Werkplek met ARIA" });
+    const say = (text: string) => {
+      const input = within(rail).getByLabelText(/Bericht aan ARIA/);
+      fireEvent.change(input, { target: { value: text } });
+      fireEvent.submit(input.closest("form")!);
+    };
+    say("toon mijn goedkeuringen");
+    const btn = await within(rail).findByRole("button", { name: /In chat goedkeuren: Meta Ads-dagbudget verhogen/ });
+    fireEvent.click(btn);
+    await waitFor(async () => expect((await backend.listApprovals("wacht", 50)).length).toBe(0));
+  });
 });

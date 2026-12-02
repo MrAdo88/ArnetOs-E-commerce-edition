@@ -8595,11 +8595,40 @@ export function createMockBackend(
       }
       const lower = t.toLowerCase();
       const wantsWork = /\b(maak|schrijf|onderzoek|zoek uit|plan|stel .* op)\b/.test(lower);
+      const wantsTakeover =
+        /\b(doe jij|voer jij|pak jij|regel jij|voer (?:het|dat|dit)(?: maar)? uit|doe (?:het|dat|dit) maar|pak (?:het|dat|dit) op|regel (?:het|dat|dit)(?: maar)?|voer de opdracht.*uit)\b/.test(lower);
       const wantsImage = /afbeelding|poster|logo|plaatje|tekening|illustratie/.test(lower);
-      const who = speaker ? speaker.id : wantsImage ? "creative" : lower.includes("factu") ? "facturatie" : lower.includes("campagne") || lower.includes("marketing") ? "marketing" : "ceo";
+      const prevMsgs = convMessages.filter((m) => m.conversation_id === conv!.id);
+      const prevContext = prevMsgs.slice(-3).map((m) => m.content).join(" ").toLowerCase();
+      const topicText = wantsTakeover ? `${lower} ${prevContext}` : lower;
+      const who = speaker
+        ? speaker.id
+        : wantsImage || /afbeelding|poster|logo/.test(topicText)
+          ? "creative"
+          : topicText.includes("factu")
+            ? "facturatie"
+            : topicText.includes("campagne") || topicText.includes("marketing") || topicText.includes("nieuwsbrief")
+              ? "marketing"
+              : wantsTakeover
+                ? (agents.find((a) => a.id !== "ceo")?.id ?? "ceo")
+                : "ceo";
       let answer: string;
       const started: number[] = [];
-      if (wantsWork && who !== "ceo") {
+      if (wantsTakeover && prevMsgs.length > 0 && who !== "ceo") {
+        const lastAssistant = [...prevMsgs].reverse().find((m) => m.role === "assistent")?.content ?? t;
+        const w = await api.workCreate({
+          agent_id: who,
+          title: `Uitvoeren: ${lastAssistant.slice(0, 60)}`,
+          description: `Overgenomen op verzoek van de gebruiker ("${t}"):\n${lastAssistant}`,
+          required_outputs: "",
+          acceptance_criteria: "",
+          priority: 2,
+        });
+        const item = workItems.find((x) => x.id === w.id)!;
+        item.created_by = "assistent";
+        started.push(w.id);
+        answer = `Ik pak dit direct voor je op en heb ${w.agent_name} aan het werk gezet. Zodra er een uitkomst is, meld ik me hier.\n\n(Demo: hier draait geen echte AI.)`;
+      } else if (wantsWork && who !== "ceo") {
         const w = await api.workCreate({ agent_id: who, title: t.slice(0, 80), description: `${t}\n\n(Uit gesprek #${conv.id} met de assistent.)`, required_outputs: "", acceptance_criteria: "", priority: 2 });
         const item = workItems.find((x) => x.id === w.id)!;
         item.created_by = "assistent";

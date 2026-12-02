@@ -18,6 +18,22 @@ Legenda: ✅ klaar · 🔄 bezig · ⏳ nog niet gestart · ⛔ geblokkeerd
 
 
 
+## Rechterkolom ARIA-gesprek gekoppeld aan B391-voorkeuren en voorstellen (B393) (02-12)
+
+🔄 Op de werktak `feat/unify-session-rail-preferences-suggestions`.
+**Veranderd:**
+- Het tabblad **Resultaten** in het grote ARIA-gesprek (`SessionActivityPanel.tsx`) toont nu ook proactieve automatiseringsvoorstellen uit `planner.rs` (`automationSuggestions`, met 1-klik **Inplannen** na bevestiging en **Negeren**).
+- Het tabblad **Context** bewaart voorkeuren direct via `connectorPreferenceSave` (zelfde koppelingsnormalisatie en sleutelcontrole als bij Koppelingen en de ARIA-chat, één brein B208).
+**Niet getest:** live in de gebouwde Windows/macOS/Linux desktop-app.
+
+## Goedkeuringen via ARIA-chat & weggelegde opdrachten laten uitvoeren (B392) (02-12)
+
+🔄 Op de werktak `feat/aria-chat-approvals-and-execution` (PR geopend naar `main`).
+**Veranderd:**
+- **Goedkeuringen via de chat (`ariaActies.ts`, `Chat.tsx`):** vraag *"toon mijn goedkeuringen"* (met inline **Goedkeuren** / **Afwijzen**-knoppen) of zeg direct *"keur goed"*, *"keur Meta Ads goed"*, *"keur 1 goed"*, *"keur alle goedkeuringen goed"* of *"wijs Meta Ads af"*. Bij meerdere openstaande goedkeuringen gokt ARIA nooit; de AI zelf kan nooit automatisch goedkeuren (`fromAi` geblokkeerd). Ook openstaande ARIA-bevestigingskaarten (zoals codevoorstellen, winkelacties en automatiseringen) kun je nu direct in de chat bevestigen.
+- **Opdrachten overnemen die bij jou liggen (`ariaActies.ts`, `Chat.tsx`, `assistent.rs`, `mock.ts`):** vraag *"wat ligt er bij mij?"*, zeg *"hervat mijn openstaande opdracht"* om geblokkeerde opdrachten opnieuw door het team te laten uitvoeren, of zeg na een antwoord van ARIA *"doe jij dat maar"* / *"voer dit uit"* zodat ARIA direct een passende specialist of handeling inzet in plaats van het werk bij jou te laten liggen.
+**Niet getest:** live in de gebouwde Windows/macOS/Linux desktop-app.
+
 ## Slimmere ARIA-optimalisaties: koppelingsvoorkeuren & workflow-voorstellen (B391, eerder B341) (01-12)
 
 - ✅ **Voorkeuren per koppeling (`geheugen.rs`, `Connectors.tsx`, `ariaActies.ts`):** vaste werkafspraken per koppeling opslaan en bekijken via ARIA-chat (*“onthoud voor Shopify dat prijzen altijd op ,95 eindigen”*, *“toon mijn koppelingsvoorkeuren”*) of bij **Koppelingen**. Wordt automatisch meegenomen door ARIA én alle agents via `geheugen::context`; sleutels en wachtwoorden worden altijd geweigerd.
