@@ -1,6 +1,6 @@
 # Brain Core — de bank achter ARIA
 
-Status: **fase 1 t/m 5 gebouwd** (akkoord founder 30-11 en 1-12-2026), branch `feature/brain-core-fase1`. ARIA's feiten zitten ook in Brain Core. Nog open: de overige werkmakers (planner, gebeurtenissen, MCP) via de regisseur, en een scherm voor het overzicht per opdracht.
+Status: **fase 1 t/m 5 gebouwd** (akkoord founder 30-11 en 1-12-2026), branch `feature/brain-core-fase1`. ARIA's feiten zitten ook in Brain Core, en alle werkmakers lopen via de regisseur (2-12-2026). Nog open: een scherm voor het overzicht per opdracht.
 Datum: 2026-11-30. Bron: wens van de founder ("Brain regelt alles binnen de software, het zou een
 bank moeten zijn; ARIA is de gesprekspartner") en het ChatGPT-document *ARNET OS — Brain & ARIA
 Architectuur*, naast de echte code gelegd.
@@ -142,10 +142,8 @@ antwoord te formuleren, via de bestaande AI-poort met rechten, budget en "alleen
   Brain Core. Loopt hetzelfde al, dan krijg je de melding "Dit loopt al bij … (#nummer)".
 - **CEO-agent**: maakt zelf geen werk aan buiten `werk.rs`; zijn delegeren zit al in `werk.rs` met
   eigen grenzen tegen dubbel werk ("bestaat al"). Daar verandert niets.
-- **Nog niet via de regisseur** (later, elk apart): geplande taken (`planner.rs`), automatische
-  meldingen (`gebeurtenissen.rs`), de AI-koppeling (`mcp.rs`), `browser.rs`, `ontwikkeling.rs` en
-  `verbetering.rs`. Die hebben elk eigen regels over herhalen (bijv. elke week dezelfde briefing),
-  dus die zet ik er niet zonder aparte afweging onder.
+- **Later ook via de regisseur** (zie "Alle werkmakers via de regisseur" hieronder): geplande taken,
+  automatische meldingen, de AI-koppeling, de browser en de AI-proef.
 - Proof: tests voor twee keer dezelfde opdracht, hetzelfde plan, chat + Commander samen (één
   werkstroom), en een bewakingstest dat `commander.rs` geen werk meer buiten Brain Core aanmaakt.
 
@@ -222,6 +220,17 @@ antwoord te formuleren, via de bestaande AI-poort met rechten, budget en "alleen
 - Proof: alle 77 ARIA-tests slagen ongewijzigd; nieuwe tests dat feiten alleen bij de onderwerpen van de
   vraag komen, en een bewakingstest die faalt zodra ARIA weer zelf winkel-, koppeling- of brein-feiten
   ophaalt.
+
+### Alle werkmakers via de regisseur (gebouwd, keuze founder 2-12-2026)
+- **Keuze founder:** een terugkerende taak start niet opnieuw zolang de vorige ronde nog loopt.
+  **Bevinding:** de planner deed dat al: een volgende uitvoering van dezelfde automatisering wacht tot de
+  vorige klaar is, en "Nu uitvoeren" weigert dan ("Er loopt al een uitvoering"). Dat gedrag blijft zo.
+- **Nu ook via Brain Core:** geplande taken (`planner.rs`), automatische meldingen
+  (`gebeurtenissen.rs`), de AI-koppeling (`mcp.rs`, `arnet_assign_task`), onderzoek vanaf een pagina
+  (`browser.rs`) en de AI-proef (`ontwikkeling.rs`), via `brain_core::opdracht_of_melding`. Loopt
+  hetzelfde werk al, dan start er niets en krijgt die plek de melding "Dit loopt al bij … (#nummer)".
+- **Bewaking:** een test faalt zodra een bestand in de kern (behalve `werk.rs` zelf en Brain Core) weer
+  rechtstreeks werk aanmaakt.
 
 ## Wat de founder zelf kan testen (na fase 1)
 

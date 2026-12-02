@@ -455,7 +455,8 @@ fn call(sess: &Session, conn: &Connection, name: &str, a: &Value) -> Result<Stri
                 acceptance_criteria: s(a, "acceptance_criteria").into(),
                 priority: 2,
             };
-            let w = crate::werk::create_by(conn, p, &n, &sess.actor())?;
+            // Brain Core: via de regisseur; loopt dezelfde opdracht al, dan zegt de melding welke.
+            let w = crate::brain_core::opdracht_of_melding(conn, p, &n, &sess.actor())?;
             Ok(format!("Opdracht #{} gegeven aan {} (status: {}). De agent werkt hem af zodra ARNET draait; kijk live mee met arnet_wait_for_task (id {}).", w.id, w.agent_name, w.state, w.id))
         }
         "arnet_get_task_status" => {

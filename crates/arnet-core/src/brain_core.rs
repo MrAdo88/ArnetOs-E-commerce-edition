@@ -407,6 +407,15 @@ pub fn opdracht(conn: &Connection, paths: &Paths, werk: &NewWork, door: &str) ->
     }
 }
 
+/// Zoals [`opdracht`], voor plekken die alleen "gestart" of "niet gestart" kennen: loopt hetzelfde al,
+/// dan is dat een fout met een duidelijke melding (er start niets dubbel).
+pub fn opdracht_of_melding(conn: &Connection, paths: &Paths, werk: &NewWork, door: &str) -> Result<WorkItem, String> {
+    match opdracht(conn, paths, werk, door)? {
+        Start::Nieuw(w) => Ok(w),
+        Start::LooptAl(w) => Err(loopt_al_melding(&w)),
+    }
+}
+
 /// Een plan starten, tenzij hetzelfde plan al loopt.
 pub fn plan(conn: &Connection, paths: &Paths, hoofd: &NewWork, stappen: &[(NewWork, Option<usize>)], door: &str)
     -> Result<Start<(WorkItem, Vec<WorkItem>)>, String> {
@@ -762,6 +771,36 @@ mod tests {
         let f = feiten::verzamel(&conn, &paths, &s, &o, "taken en woocommerce", "taken en woocommerce");
         assert!(f.contains("- Taken:") && f.contains("- WooCommerce: niet gekoppeld"), "{f}");
         assert!(!f.contains("Verkoop vandaag") && !f.contains("bol.com"), "{f}");
+    }
+
+    /// Na fase 5 (keuze founder 2-12-2026): in de hele kern maken alleen `werk.rs` zelf en Brain Core werk aan.
+    #[test]
+    fn alleen_brain_core_maakt_werk_aan() {
+        let map = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("src");
+        let vrij = ["werk.rs", "brain_core.rs", "testwinkel.rs"];
+        let mut gezien = 0;
+        for bestand in std::fs::read_dir(&map).unwrap().map(|e| e.unwrap().path()) {
+            let naam = bestand.file_name().unwrap().to_string_lossy().to_string();
+            if !naam.ends_with(".rs") || vrij.contains(&naam.as_str()) {
+                continue;
+            }
+            gezien += 1;
+            let bron = std::fs::read_to_string(&bestand).unwrap();
+            let code = bron.split("#[cfg(test)]").next().unwrap();
+            for verboden in ["werk::create(", "werk::create_by(", "werk::create_plan("] {
+                assert!(!code.contains(verboden), "{naam} roept {verboden} rechtstreeks aan; dat moet via brain_core (de regisseur)");
+            }
+        }
+        assert!(gezien > 100, "de bewaking moet de hele kern zien ({gezien} bestanden)");
+    }
+
+    #[test]
+    fn opdracht_of_melding_start_niets_dubbel() {
+        let (_d, paths, conn) = setup();
+        let eerste = opdracht_of_melding(&conn, &paths, &opdracht(), "gebruiker").unwrap();
+        let fout = opdracht_of_melding(&conn, &paths, &opdracht(), "gebruiker").unwrap_err();
+        assert!(fout.contains("loopt al") && fout.contains(&format!("#{}", eerste.id)), "{fout}");
+        assert_eq!(werklijst(&conn, 10).unwrap().len(), 1);
     }
 
     /// Fase 2: ook de Task Commander maakt geen werk buiten de regisseur om.
