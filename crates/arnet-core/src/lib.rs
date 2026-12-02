@@ -79,6 +79,7 @@ pub mod broncode_github;
 pub mod capabilities;
 pub mod injectie;
 pub mod intentie;
+pub mod koppelingcheck;
 pub mod gevoelig;
 pub mod ai_verbruik;
 pub mod contextvenster;

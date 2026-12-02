@@ -324,7 +324,7 @@ const fn h(soort: &'static str, beschrijving: &'static str) -> Handeling {
 }
 
 /// Het register van ARIA's handelingen. Wat hier niet staat, kan ARIA niet aanvragen.
-const ARIA_HANDELINGEN: [Handeling; 14] = [
+const ARIA_HANDELINGEN: [Handeling; 16] = [
     h("website_openen", "Een website openen in je browser (alleen http(s), geen adressen in je eigen netwerk)"),
     h("zoeken_op_internet", "Een zoekpagina openen in je browser"),
     h("web_zoeken", "Op internet zoeken en de resultaten laten zien"),
@@ -337,6 +337,9 @@ const ARIA_HANDELINGEN: [Handeling; 14] = [
     h("arnet_code_status", "De stand van de eigen ArnetOS-broncode tonen"),
     h("arnet_code_zoeken", "Zoeken in de eigen ArnetOS-broncode (alleen lezen)"),
     h("arnet_code_lezen", "Een stuk van een broncodebestand lezen (hooguit 300 regels)"),
+    // B392: alleen tonen; goedkeuren doet altijd de gebruiker zelf.
+    h("goedkeuringen_tonen", "Openstaande goedkeuringen met knoppen in de chat tonen (ARIA keurt zelf nooit goed)"),
+    h("openstaande_opdracht_hervatten", "Een opdracht die bij jou lag weer door het team laten oppakken"),
     Handeling {
         soort: "arnet_code_testen",
         beschrijving: "De vaste tests van de eigen broncode draaien",

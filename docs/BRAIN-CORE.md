@@ -179,7 +179,7 @@ antwoord te formuleren, via de bestaande AI-poort met rechten, budget en "alleen
 - **Wat ontbrak:** ARIA's eigen handelingen (website openen, bestand zoeken, winkel ophalen,
   broncode lezen …) stonden in geen register; de app-interface voert ze uit.
 - **Gebouwd (keuze founder: poort, geen verhuizing van de uitvoering):**
-  - Een register van ARIA's 14 handelingen in Brain Core (`aria_handelingen`), met risico en of de
+  - Een register van ARIA's 16 handelingen in Brain Core (`aria_handelingen`), met risico en of de
     interface eerst bevestiging vraagt. Zichtbaar in AI Connect onder bron "ARIA".
   - De poort `brain_core::handeling`: ARIA kan alleen handelingen uit het register aanvragen; niets
     dat iets verandert; midden-risico (broncodetests, codevoorstel) alleen met bevestiging.

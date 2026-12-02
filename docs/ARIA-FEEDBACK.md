@@ -1,0 +1,77 @@
+# ARIA over zichzelf: interview en bouwplan (1 december 2026)
+
+Op verzoek van de founder heeft Claude in ARNET Desktop (v0.24.53, Creators Edition) met ARIA gepraat. Drie vragen,
+telkens met doorvragen: **hoe kan ARIA beter, hoe kan ARNET Brain beter, en hoe kan haar autonomie beter?**
+Hieronder staat wat ARIA zei (samengevat, in haar eigen woorden waar het kan) en wat daarvan gebouwd wordt.
+
+## Eerst: twee dingen die het gesprek in de weg zaten
+
+1. **De CEO-agent had een wachttijd van 5 seconden** (Shopify ook). Elk antwoord van Claude werd daardoor afgebroken
+   met "Claude antwoordde niet op tijd". Intussen staat de CEO op 420 s en Shopify op 120 s.
+2. **Op het lokale model `dunky:premium` weigerde ARIA over zichzelf te praten** ("Hierover wil ik niets beweren: ik
+   draai nu op ollama (dunky:premium)"). Die zin staat niet in de code van ARNET; het model zelf zegt dit. Voor het
+   interview is de standaard-AI tijdelijk op Claude Opus 5.5 gezet (met akkoord van de founder) en daarna teruggezet
+   op `dunky:premium`. Dit is ook feedback: het eigen model weigert eerlijke vragen over zichzelf.
+
+## 1. Hoe kan ARIA beter?
+
+Eerste antwoord: vooral dingen die de gebruiker zelf kan instellen (geheugen goedkeuren, rol en stijl via de
+Verbeterlus, model per agent, koppelingen, automatiseringen). Na doorvragen, over haar eigen gedrag en code:
+
+| Punt | Voorbeeld van ARIA | Wat beter moet |
+|---|---|---|
+| Kan niet terugkijken naar eerdere gesprekken | "Je vraagt nu waar het misging, en ik kan dat niet nagaan." | Een doorzoekbaar log van gesprekken en uitkomsten; antwoorden markeren als goed of fout. |
+| Vult een open vraag te snel zelf in | "Hoe verbeter ik je" las ze als "wat kan ik instellen". | Bij een open vraag eerst nagaan of het over gebruik of over het systeem gaat (vast testgeval). |
+| Geheugenvoorstellen stapelen zich op (21) | Te snel voorstellen, dubbels, alleen af te handelen via het Geheugen-scherm, verlopen nooit. | Strengere drempel, dubbels samenvoegen, doorlopen in de chat, voorstellen laten vervallen. |
+| Cijfers zijn een momentopname | "20 voorstellen" in het ene bericht, "21" in het volgende. | Bij elk getal de stand van dat moment noemen. |
+| Ziet niet wat er na het uitzetten van werk gebeurt | Weet pas iets als de uitkomst in het gesprek komt. | Een handeling om de status van taken en goedkeuringen op te vragen. |
+| Geen marktkennis met bron | Bij branchecijfers alleen "grofweg". | Standaard een zoekopdracht voorstellen of uitvoeren. |
+
+**ARIA's eigen top 2:** (1) geheugenvoorstellen doorlopen en opschonen in de chat, (2) antwoorden markeren als goed
+of fout, met terugvinden en evaluaties daarop.
+
+## 2. Hoe kan ARNET Brain beter?
+
+| Punt | Nu | Beter |
+|---|---|---|
+| Modelkeuze per vraag, ook in de cloud | Alleen bij Ollama "auto" per vraag; in de cloud krijgt "hoi" evenveel rekenkracht als een ROAS-berekening. | Korte vragen naar een licht model, rekenwerk en code naar het zware; in de chat zien welk model antwoordde. |
+| Meer gebeurtenissen | Vier gebeurtenissen (lage voorraad, factuur betaald, offerte geaccepteerd, nieuwe klant), alle vier uit. | Ook "bestelling geannuleerd", "factuur te laat", "product uitverkocht"; altijd als voorstel bij Goedkeuringen; aanzetten vanuit de chat. |
+| **Koppelingen zelf controleren** (ARIA's keuze) | Google-sleutel aanwezig maar niet gecontroleerd. | Vier standen: niet gekoppeld · sleutel aanwezig, niet getest · werkt (echte leesaanroep gelukt) · werkt, maar rechten ontbreken. Test leest alleen, verstuurt nooit iets. Draait na koppelen, bij opstarten en vlak voor gebruik als de laatste test oud is. Eén bureaubladmelding bij werkt → kapot. Chatzin: "controleer mijn koppelingen". |
+| Bronregel onder antwoorden | Je ziet niet welke feiten zijn meegegeven. | Bronsoorten: koppeling (met tijd), administratie, winkelvoorwaarden/kennisbank, goedgekeurd geheugen, eigen opgave, internet (met link), eigen inschatting (altijd gemarkeerd). Kort altijd bij cijfers en feiten, weg bij groeten en uitleg, details op "waar komt dat vandaan?". |
+
+## 3. Hoe kan de autonomie beter?
+
+Uitgangspunt van ARIA: meer zelfstandigheid bij lezen, voorbereiden en controleren; **geen** bij geld. Betalingen,
+budgetten, sleutels en verwijderen blijven altijd via Goedkeuringen.
+
+| Punt | Nu | Beter |
+|---|---|---|
+| Langer doorwerken bij alleen-lezen | Hooguit 4 handelingen achter elkaar. | ±10 leesstappen per vraag (inschatting, niet getest); eerder stoppen als er niets nieuws bijkomt; bij de grens eerlijk zeggen wat wel en niet is nagegaan. Geldt alleen voor lezen. |
+| **Na een actie zelf nacontroleren** (ARIA's keuze) | Een geweigerde Shopify-wijziging merk je pas later. | Na elke goedgekeurde of routine-actie de stand teruglezen (meteen; bij acties die doorwerken na een paar minuten nog eens; routines ook aan het eind van de dag). Bij mislukken: hooguit één keer opnieuw bij acties waar herhalen geen kwaad kan (prijs/voorraad op een vaste waarde); **nooit** opnieuw bij mail, facturen, posts of budget — dan alleen melden. Bij twijfel = mislukt. Zichtbaar bij de actie (Gedaan / Mislukt / Onzeker), in de chat waar is goedgekeurd, en bij een routine ook als bureaublad- of WhatsApp-melding. |
+| Routines voor voorbereidend werk | Routines mogen alleen prijs en voorraad aanpassen. | Ook concepten (herinneringen, antwoordmails, rapporten), gebundeld bij Goedkeuringen. |
+| Zelf voorstellen om iets aan te zetten | ARIA wacht tot de gebruiker de gebeurtenissen ontdekt. | Na herhaald handmatig vragen één keer voorstellen, eerlijk over wat het doet. |
+| Inzicht en een rem | Wat een routine deed, zie je niet overzichtelijk. | Dagelijkse samenvatting "dit deed ik zelf" met waarom; pauzeknop en vertrouwensniveau per agent. |
+
+## Bouwplan
+
+De founder gaf op 1 december akkoord voor het hele plan ("je mag helemaal doorwerken en zelf keuzes maken"). Alles staat op de
+werktak `claude/aria-geheugen-in-chat`; samenvoegen in `main` en een release wachten op een apart akkoord.
+
+| Fase | Wat | Status |
+|---|---|---|
+| 1 | Geheugenvoorstellen doorlopen in de chat, geen dubbele voorstellen, vervallen na 30 dagen (ARIA's punt 1) | ✅ gebouwd (B394) |
+| 2 | Antwoorden markeren als goed of fout → testgeval in Evaluaties, "welke antwoorden heb ik gemarkeerd?" (ARIA's punt 2) | ✅ gebouwd (B395) |
+| 3 | "Controleer mijn koppelingen" met vier standen (plus "werkt niet") en alleen-lezen testaanroepen (Brain-keuze) | ✅ gebouwd (B396) voor AI-aanbieders en winkels; Meta/Notion/Google: eerlijk "niet getest", eigen testaanroep later |
+| 4 | Nacontrole na elke goedgekeurde of routine-actie (autonomie-keuze) | ✅ (B397): teruglezen bestond al voor de winkels; nu ook melding bij mislukt/onzeker, "hoe staan mijn acties?" en ARIA weet het. Automatisch opnieuw proberen bewust niet |
+| 5 | Bronregel onder antwoorden met cijfers en feiten | ⏳ wacht op akkoord |
+| 6 | Meer leesstappen per vraag (±10) met eerlijke tussenstand | ⏳ wacht op akkoord |
+| later | Modelkeuze per vraag in de cloud, extra gebeurtenissen, concepten als routine, "dit deed ik zelf"-samenvatting | idee |
+
+## Wat bij het bouwen bleek
+
+- **Het teruglezen na een winkelwijziging bestond al** (Shopify, WooCommerce, bol.com, Amazon; status "onzeker" als het niet klopt).
+  ARIA beschreef het als ontbrekend omdat haar beschrijving van zichzelf het niet noemde. Dat is nu aangevuld. Les: ARIA's
+  zelfbeeld komt uit `brein_feit` in `assistent.rs`; wat daar niet staat, weet ze niet.
+- **Automatisch opnieuw proberen** (ARIA: "hooguit één keer bij een vaste waarde") is niet gebouwd. Na een time-out weet ARNET
+  niet of de eerste poging toch gelukt is; het bestaande principe "nooit vanzelf opnieuw" (B204) blijft.
+- **"Dat klopt niet"** telt bewust niet als markering: dat is een gewone correctie waar ARIA gewoon op moet antwoorden.

@@ -15,6 +15,8 @@ pub struct Onderwerpen {
     pub facturen: bool,
     pub goedkeuringen: bool,
     pub taken: bool,
+    /// B392: opdrachten die nu bij de gebruiker liggen.
+    pub bij_gebruiker: bool,
     pub logboek: bool,
     pub automatiseringen: bool,
     /// B391: echte workflow-voorstellen (bij automatiseren of optimaliseren).
@@ -128,6 +130,21 @@ pub fn verzamel(conn: &Connection, paths: &Paths, settings: &Settings, o: &Onder
     }
     if o.taken {
         out.push(fact("Taken", "taken", ""));
+    }
+    // B392: geblokkeerde opdrachten die bij de gebruiker liggen meegeven als de gebruiker ernaar vraagt of wil dat ARIA ze overneemt.
+    if o.bij_gebruiker {
+        if let Ok(items) = crate::werk::needs_user(conn, 10) {
+            if !items.is_empty() {
+                let regels = items
+                    .iter()
+                    .map(|w| format!("  • #{} {}: {} ({})", w.id, w.agent_name, w.title, w.next_action))
+                    .collect::<Vec<_>>()
+                    .join("
+");
+                out.push(format!("- Opdrachten die nu bij de gebruiker liggen ({}):
+{regels}", items.len()));
+            }
+        }
     }
     if o.logboek {
         out.push(fact("Actielogboek vandaag", "logboek", "vandaag"));
@@ -334,8 +351,10 @@ pauzeknop). Geld, sleutels en verwijderen nooit als routine: die gaan altijd via
         format!(
             "  • Geheugen over gesprekken heen: {goed} goedgekeurde herinnering(en){wacht}. Passende herinneringen krijg je vanzelf mee \
 onder 'Bekende kennis'. Zegt de gebruiker 'onthoud dat …', dan bewaart ARNET het meteen voor alle gesprekken; inzien, wijzigen \
-en wissen bij Agents → Instellingen → Geheugen. Zeg dus niet dat je alleen dit gesprek onthoudt."
+en wissen bij Agents → Instellingen → Geheugen. Voorstellen die op goedkeuring wachten loopt de gebruiker ook in dit gesprek door met 'loop de geheugenvoorstellen door'; wat langer dan 30 dagen wacht vervalt. Zegt de gebruiker na een antwoord 'dat was fout: …' of 'dat was goed', dan wordt dat een testgeval in Evaluaties. Met 'controleer mijn koppelingen' test ARNET elke koppeling alleen lezend. Zeg dus niet dat je alleen dit gesprek onthoudt."
         ),
+        "  • Na een goedgekeurde wijziging in een winkel (prijs, voorraad, publiceren, nieuw product bij Shopify, WooCommerce, bol.com of Amazon) leest ARNET de nieuwe waarde meteen terug. Klopt die niet of lukt teruglezen niet, dan heet de actie 'onzeker', nooit 'gedaan'. Mislukte en onzekere acties komen als melding en worden nooit vanzelf opnieuw geprobeerd (een tweede poging kan dubbel versturen). 'Hoe staan mijn acties?' toont de echte stand van goedkeuringen en uitgevoerde acties."
+            .to_string(),
         gebeurtenis,
         model_regel,
         zelf.to_string(),
