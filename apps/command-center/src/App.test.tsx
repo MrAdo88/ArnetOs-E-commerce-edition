@@ -1891,7 +1891,7 @@ describe("Command Center", () => {
     expect(await screen.findByText(/Verbonden met Testwinkel/)).toBeTruthy();
 
     nav("Agents");
-    expect(await screen.findByText("Actief · alleen lezen")).toBeTruthy();
+    expect(await screen.findByText("Alleen lezen")).toBeTruthy();
 
     nav("Webshop");
     // B204: veranderen alleen na goedkeuring of routine die je zelf aanzet.
@@ -1927,7 +1927,7 @@ describe("Command Center", () => {
     expect(await within(card).findByText("WhatsApp: gelukt · bureaublad: gelukt")).toBeTruthy();
 
     nav("Agents");
-    expect(await screen.findByText("Actief · WhatsApp + bureaublad")).toBeTruthy();
+    expect(await screen.findByText("WhatsApp + bureaublad")).toBeTruthy();
     nav("Actielogboek");
     expect(await screen.findByText("Testmelding verstuurd")).toBeTruthy();
   });
@@ -1990,7 +1990,7 @@ describe("Command Center", () => {
     expect(await screen.findByText("Vul een bedrag in, bijv. 12,50")).toBeTruthy();
 
     nav("Agents");
-    expect(await screen.findByText("Actief · rekent alleen")).toBeTruthy();
+    expect(await screen.findByText("Rekent alleen")).toBeTruthy();
     nav("Actielogboek");
     expect(await screen.findByText("Inkoopprijs ingesteld")).toBeTruthy();
   });
@@ -2186,7 +2186,7 @@ describe("Command Center", () => {
     expect(await screen.findByText("Voorbeeld (demo)")).toBeTruthy();
     expect(screen.getByText(/er gebeurt niets echt en het telt niet mee voor je echte uitgaven/)).toBeTruthy();
     nav("Agents");
-    expect(await screen.findByText(/Plus 1 voorbeeldtaak\/-taken uit de demo-modus \(niet meegeteld\)/)).toBeTruthy();
+    expect(await screen.findByText("+1 demo · telt niet mee")).toBeTruthy();
   });
 
   it("Editie kiezen in ARNET Desktop: menu, agents en kleuren passen zich meteen aan", async () => {
@@ -4626,7 +4626,7 @@ describe("Command Center", () => {
     nav("Klantenservice");
     expect(await screen.findByText("Beantwoord")).toBeTruthy();
     nav("Agents");
-    expect(await screen.findByText("Actief · antwoordt alleen na goedkeuring")).toBeTruthy();
+    expect(await screen.findByTitle("Antwoordt klanten alleen nadat jij het goedkeurt")).toBeTruthy();
   });
 
   it("Klantenservice: time-out bij versturen is onzeker; de gebruiker kijkt en beslist (B93, nagebootste mailserver)", async () => {
@@ -4694,7 +4694,7 @@ describe("Command Center", () => {
     expect(await screen.findByText("Ontdek Bamboe telefoonhoes")).toBeTruthy();
 
     nav("Agents");
-    expect(await screen.findByText("Actief · alleen lezen en advies")).toBeTruthy();
+    expect(await screen.findByText("Lezen + advies")).toBeTruthy();
   });
 
   it("Dropshipping: leverancier, marge, inkooplijst en zelf besteld aanvinken", async () => {
@@ -4751,7 +4751,7 @@ describe("Command Center", () => {
     expect(screen.queryByText(/nog niet bij de leverancier besteld/)).toBeNull();
 
     nav("Agents");
-    expect(await screen.findByText("Actief · bewaakt, bestelt niets")).toBeTruthy();
+    expect(await screen.findByText("Bewaakt, bestelt niets")).toBeTruthy();
   });
 
   it("Video: productvideo, stiltes wegknippen en shorts — niets geplaatst", async () => {
@@ -4782,7 +4782,7 @@ describe("Command Center", () => {
     nav("Actielogboek");
     expect(await screen.findByText("Shorts gemaakt")).toBeTruthy();
     nav("Agents");
-    expect(await screen.findByText(/maakt video's op deze pc, plaatst niets/)).toBeTruthy();
+    expect(await screen.findByText("Lokaal, plaatst niets")).toBeTruthy();
   });
 
   it("Livestream: plannen, OBS meelezen, moment markeren, clips en chatvragen", async () => {
@@ -4828,7 +4828,7 @@ describe("Command Center", () => {
     expect(screen.queryByText(/mooie kleur!/)).toBeNull();
 
     nav("Agents");
-    expect(await screen.findByText("Actief · kijkt en leest mee, doet niets namens jou")).toBeTruthy();
+    expect(await screen.findByText("Kijkt mee, doet niets")).toBeTruthy();
   });
 
   it("Video: ondertitels — eerst taalmodel downloaden, dan maken", async () => {
