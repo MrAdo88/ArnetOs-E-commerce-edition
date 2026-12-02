@@ -926,7 +926,7 @@ export function onthoudVerzoek(text: string): string | null {
   return rest.length >= 3 ? rest : null;
 }
 
-// B392: geheugenvoorstellen in de chat; zelfde regels als `geheugen::lijkt_op`, `geheugen::lees_besluit` en
+// B394: geheugenvoorstellen in de chat; zelfde regels als `geheugen::lijkt_op`, `geheugen::lees_besluit` en
 // `assistent::vraagt_geheugenvoorstellen`.
 export const GEHEUGEN_LIJST_KOP = ["Geheugenvoorstellen die op jou wachten", "Memory suggestions waiting for you"];
 export const GEHEUGEN_CHECK_KOP = ["Dit ga ik in het geheugen aanpassen", "This is what I'll change in memory"];
@@ -938,7 +938,7 @@ const zelfde = (x: Set<string>, y: Set<string>) => x.size === y.size && [...x].e
 const ONTKENNINGEN = ["geen", "niet", "wel", "nooit", "altijd", "niets", "no", "not", "never", "always", "don't", "nothing"];
 
 export function lijktOp(a: string, b: string): boolean {
-  // Review B392: een ander getal of een ontkenning is een correctie, geen dubbel.
+  // Review B394: een ander getal of een ontkenning is een correctie, geen dubbel.
   const getallen = (s: string) => new Set(alleWoorden(s).filter((w) => /\d/.test(w)));
   const ontkend = (s: string) => new Set(alleWoorden(s).filter((w) => ONTKENNINGEN.includes(w)));
   if (!zelfde(getallen(a), getallen(b)) || !zelfde(ontkend(a), ontkend(b))) return false;
@@ -981,7 +981,7 @@ export function leesBesluit(text: string): Besluit | null {
     if (nieuw) b.aanpassen.push([Number(nr), nieuw]);
     return `${voor} ${tekst.slice(einde)}`;
   });
-  // Review B392: een vraag of een ontkenning is geen besluit (de nieuwe tekst van "pas N aan:" telt niet mee).
+  // Review B394: een vraag of een ontkenning is geen besluit (de nieuwe tekst van "pas N aan:" telt niet mee).
   if (rest.includes("?") || alleWoorden(rest).some((w) => ["niet", "behalve", "except", "not", "don't", "geen"].includes(w))) return null;
   let doe: "" | "goed" | "wis" | "later" = "";
   let vorige: number | null = null;
@@ -1025,7 +1025,7 @@ export function leesBesluit(text: string): Besluit | null {
   return b.goed.length || b.wis.length || b.aanpassen.length || b.later.length ? b : null;
 }
 
-// B395: "hoe staan mijn acties?"; zelfde herkenning als `assistent::vraagt_acties`.
+// B397: "hoe staan mijn acties?"; zelfde herkenning als `assistent::vraagt_acties`.
 export function vraagtActies(text: string): boolean {
   const t = text.toLowerCase();
   const woorden = t.split(/[^\p{L}\p{N}]+/u);
@@ -1035,7 +1035,7 @@ export function vraagtActies(text: string): boolean {
   return over && ["hoe staan", "hoe staat", "stand van", "status van", "gelukt", "uitgevoerd", "what happened", "status of", "did my", "how are my"].some((w) => t.includes(w));
 }
 
-// B394: "controleer mijn koppelingen"; zelfde herkenning als `koppelingcheck::gevraagd`.
+// B396: "controleer mijn koppelingen"; zelfde herkenning als `koppelingcheck::gevraagd`.
 export const KOPPELINGEN_KOP = "Stand van je koppelingen";
 export function koppelingenGevraagd(text: string): boolean {
   const t = text.toLowerCase();
@@ -1049,7 +1049,7 @@ export function koppelingenGevraagd(text: string): boolean {
   );
 }
 
-// B393: een antwoord markeren als fout of goed; zelfde regels als `assistent::markering` en `assistent::vraagt_markeringen`.
+// B395: een antwoord markeren als fout of goed; zelfde regels als `assistent::markering` en `assistent::vraagt_markeringen`.
 export const MARKERING_NAAM = ["Gemarkeerd fout: ", "Gemarkeerd goed: "];
 export function markering(text: string): [boolean, string] | null {
   const fout = ["dat was fout", "dat antwoord was fout", "fout antwoord", "markeer als fout", "this was wrong", "that was wrong", "wrong answer", "mark as wrong"];
@@ -2240,7 +2240,7 @@ export function createMockBackend(
     }
   };
   const memoryOwner = (m: Memory) => (m.agent_id ? (agents.find((a) => a.id === m.agent_id)?.name ?? m.agent_id) : "gedeeld");
-  // B392: zelfde regels als geheugen.rs (vervallen, geen dubbele voorstellen) en assistent.rs (doorlopen in de chat).
+  // B394: zelfde regels als geheugen.rs (vervallen, geen dubbele voorstellen) en assistent.rs (doorlopen in de chat).
   const vervallenVoorstellen = () => {
     const grens = new Date(Date.now() - VOORSTEL_DAGEN * 86_400_000).toISOString();
     const oud = memories.filter((m) => !m.approved && m.created_at < grens);
@@ -2350,7 +2350,7 @@ export function createMockBackend(
     if (antwoord !== "ja") return null;
     const gelezen = vraagVoorLaatste ? leesBesluit(vraagVoorLaatste) : null;
     if (!gelezen) return null;
-    // Review B392: alleen wat in de controle stond, nooit een nummer dat intussen een nieuw voorstel kreeg.
+    // Review B394: alleen wat in de controle stond, nooit een nummer dat intussen een nieuw voorstel kreeg.
     const getoond = (laatste ?? "").split("\n").filter((r) => r.startsWith("•")).map((r) => Number(/#(\d+)/.exec(r)?.[1])).filter((n) => !Number.isNaN(n));
     const besluit: Besluit = { goed: gelezen.goed.filter((n) => getoond.includes(n)), wis: gelezen.wis.filter((n) => getoond.includes(n)), aanpassen: gelezen.aanpassen.filter(([n]) => getoond.includes(n)), later: gelezen.later };
     let goed = 0;
@@ -5561,7 +5561,7 @@ export function createMockBackend(
         w.state = "COMPLETED";
         w.result = "Voorbeeldresultaat (demo): in de echte app plant de agent hier stappen met gereedschap en laat hij het resultaat controleren.";
         append("Werkstroom afgerond", `#${w.id} ${w.title}`, w.agent_name);
-        // B392: zelfde als `geheugen::propose`: eerst verlopen voorstellen weg, en geen dubbel voorstel.
+        // B394: zelfde als `geheugen::propose`: eerst verlopen voorstellen weg, en geen dubbel voorstel.
         vervallenVoorstellen();
         if (!dubbeleHerinnering(w.agent_id, "les", `Gelukt: ${w.result}`)) {
           memories.push({ id: Math.max(0, ...memories.map((m) => m.id)) + 1, agent_id: w.agent_id, kind: "les", project: "", title: w.title, content: `Gelukt: ${w.result}`, source: `werkstroom #${w.id}`, approved: false, created_by: w.agent_id, created_at: now(), updated_at: now() });
@@ -8529,12 +8529,12 @@ export function createMockBackend(
         add("assistent", "Dit is de demo: hier draait geen echte AI, dus ik kan de uitkomst hierboven niet echt bekijken.");
         return api.assistantView(conv.id);
       }
-      // B392: het laatste antwoord en de vraag daarvoor, vóór dit bericht (zelfde als de kern).
+      // B394: het laatste antwoord en de vraag daarvoor, vóór dit bericht (zelfde als de kern).
       const eerder = convMessages.filter((m) => m.conversation_id === conv!.id && !opdrachtIds.has(m.id));
       const li = eerder.map((m) => m.role !== "gebruiker").lastIndexOf(true);
       const laatsteAria = li >= 0 ? eerder[li].content : null;
       const vraagVoorLaatste = li >= 0 ? ([...eerder.slice(0, li)].reverse().find((m) => m.role === "gebruiker")?.content ?? null) : null;
-      // B393: het antwoord dat een markering bedoelt (zelfde als de kern: vragen die zelf een markering waren tellen niet).
+      // B395: het antwoord dat een markering bedoelt (zelfde als de kern: vragen die zelf een markering waren tellen niet).
       let teMarkeren: [string, string] | null = null;
       for (let i = eerder.length - 1; i >= 0 && !teMarkeren; i--) {
         if (eerder[i].role === "gebruiker") continue;

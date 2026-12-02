@@ -1104,14 +1104,14 @@ pub fn onthoud_verzoek(text: &str) -> Option<String> {
     (rest.chars().count() >= 3).then(|| rest.to_string())
 }
 
-/// B392: eerste woorden van ARIA's lijst met geheugenvoorstellen en van haar controlevraag. Daaraan herkent ARNET
+/// B394: eerste woorden van ARIA's lijst met geheugenvoorstellen en van haar controlevraag. Daaraan herkent ARNET
 /// dat "goed 12, wis 13" en het "ja" daarna over het geheugen gaan (en niet over iets anders).
 pub const GEHEUGEN_LIJST_KOP: [&str; 2] = ["Geheugenvoorstellen die op jou wachten", "Memory suggestions waiting for you"];
 pub const GEHEUGEN_CHECK_KOP: [&str; 2] = ["Dit ga ik in het geheugen aanpassen", "This is what I'll change in memory"];
 /// Zoveel voorstellen per keer: genoeg om op te schieten, weinig genoeg om te lezen.
 pub const GEHEUGEN_PER_KEER: usize = 5;
 
-/// B392: vraagt de gebruiker om de geheugenvoorstellen door te lopen ("loop de geheugenvoorstellen door",
+/// B394: vraagt de gebruiker om de geheugenvoorstellen door te lopen ("loop de geheugenvoorstellen door",
 /// "welke geheugenvoorstellen wachten?")? Een waarom- of hoe-vraag erover gaat gewoon naar de AI.
 pub fn vraagt_geheugenvoorstellen(text: &str) -> bool {
     let t = crate::intentie::normalize(text);
@@ -1127,7 +1127,7 @@ fn begint_met(tekst: Option<&str>, koppen: &[&str; 2]) -> bool {
     tekst.is_some_and(|t| koppen.iter().any(|k| t.starts_with(k)))
 }
 
-/// B392: de geheugenvoorstellen in de chat. `Some(antwoord)` als dit bericht daarover ging.
+/// B394: de geheugenvoorstellen in de chat. `Some(antwoord)` als dit bericht daarover ging.
 fn geheugen_in_gesprek(conn: &Connection, paths: &Paths, text: &str, laatste: Option<&str>, vraag_voor_laatste: Option<&str>, lang: Lang) -> Result<Option<String>, String> {
     if vraagt_geheugenvoorstellen(text) {
         return geheugen_lijst(conn, paths, lang).map(Some);
@@ -1145,7 +1145,7 @@ fn geheugen_in_gesprek(conn: &Connection, paths: &Paths, text: &str, laatste: Op
     }
     match crate::intentie::classify(text) {
         crate::intentie::Reply::Ja => match vraag_voor_laatste.and_then(crate::geheugen::lees_besluit) {
-            // Review B392: alleen wat in de controle stond, nooit een nummer dat intussen een nieuw voorstel kreeg.
+            // Review B394: alleen wat in de controle stond, nooit een nummer dat intussen een nieuw voorstel kreeg.
             Some(b) => geheugen_uitvoeren(conn, paths, &alleen_getoond(b, laatste.unwrap_or_default()), lang).map(Some),
             None => Ok(None),
         },
@@ -1354,7 +1354,7 @@ fn geheugen_uitvoeren(conn: &Connection, paths: &Paths, b: &crate::geheugen::Bes
     })
 }
 
-/// B393 (ARIA's verbeterpunt 2): markeert de gebruiker het vorige antwoord als fout of goed?
+/// B395 (ARIA's verbeterpunt 2): markeert de gebruiker het vorige antwoord als fout of goed?
 /// Geeft (goed, toelichting) terug. Alleen aan het begin van het bericht; "dat is goed" (een gewoon ja) telt niet.
 pub fn markering(text: &str) -> Option<(bool, String)> {
     // Bewust geen "dat klopt niet": dat is een gewone correctie waarop ARIA gewoon moet antwoorden.
@@ -1365,7 +1365,7 @@ pub fn markering(text: &str) -> Option<(bool, String)> {
     // ASCII-kleine letters: zelfde bytes als het origineel, dus knippen op de lengte van het voorvoegsel klopt.
     let lower = t.to_ascii_lowercase();
     let (goed, p) = FOUT.iter().map(|p| (false, *p)).chain(GOED.iter().map(|p| (true, *p))).find(|(_, p)| lower.starts_with(p))?;
-    // Review B393: alleen het hele bericht ("Dat was fout.", "Goed antwoord!") of met een dubbele punt ("dat was fout: …").
+    // Review B395: alleen het hele bericht ("Dat was fout.", "Goed antwoord!") of met een dubbele punt ("dat was fout: …").
     // "Dat was goed nieuws!" of "dat was fout van mij, ik bedoelde …" is een gewoon bericht voor de AI.
     let rest = t[p.len()..].trim_start();
     if let Some(uitleg) = rest.strip_prefix(':') {
@@ -1374,7 +1374,7 @@ pub fn markering(text: &str) -> Option<(bool, String)> {
     rest.chars().all(|c| matches!(c, '.' | '!' | ' ')).then(|| (goed, String::new()))
 }
 
-/// B393: vraagt de gebruiker welke antwoorden hij markeerde?
+/// B395: vraagt de gebruiker welke antwoorden hij markeerde?
 pub fn vraagt_markeringen(text: &str) -> bool {
     let t = crate::intentie::normalize(text);
     (t.contains("gemarkeerd") || t.contains("markeringen") || t.contains("marked answers") || t.contains("my marks"))
@@ -1384,7 +1384,7 @@ pub fn vraagt_markeringen(text: &str) -> bool {
 /// Begin van de naam van een testgeval uit een markering (fout, goed).
 pub const MARKERING_NAAM: [&str; 2] = ["Gemarkeerd fout: ", "Gemarkeerd goed: "];
 
-/// B393: markeringen in de chat. `Some(antwoord)` als dit bericht daarover ging.
+/// B395: markeringen in de chat. `Some(antwoord)` als dit bericht daarover ging.
 fn markering_in_gesprek(conn: &Connection, paths: &Paths, agent_id: &str, text: &str, laatste: Option<&str>, vraag: Option<&str>, lang: Lang) -> Result<Option<String>, String> {
     let en = lang != Lang::Nl;
     if vraagt_markeringen(text) {
@@ -1460,12 +1460,12 @@ fn markering_in_gesprek(conn: &Connection, paths: &Paths, agent_id: &str, text: 
     }))
 }
 
-/// B395: vraagt de gebruiker naar de stand van zijn acties of goedkeuringen ("hoe staan mijn acties?",
+/// B397: vraagt de gebruiker naar de stand van zijn acties of goedkeuringen ("hoe staan mijn acties?",
 /// "is mijn prijswijziging gelukt?")?
 pub fn vraagt_acties(text: &str) -> bool {
     let t = crate::intentie::normalize(text);
     // Hele woorden ("transacties" is geen actie), behalve samenstellingen op -wijziging ("prijswijziging").
-    // Review B395: "actie" is ook een aanbieding ("is de Black Friday-actie gelukt?"); daarom alleen "mijn acties".
+    // Review B397: "actie" is ook een aanbieding ("is de Black Friday-actie gelukt?"); daarom alleen "mijn acties".
     let over = ["mijn acties", "mijn actie", "de acties van arnet", "goedkeuringen", "my actions", "approvals"].iter().any(|w| t.contains(w))
         || t.split_whitespace().any(|x| x.ends_with("wijziging") || x.ends_with("wijzigingen"));
     let stand = ["hoe staan", "hoe staat", "stand van", "status van", "gelukt", "uitgevoerd", "what happened", "status of", "did my", "how are my"].iter().any(|w| t.contains(w));
@@ -1483,7 +1483,7 @@ fn actie_teken(status: &str) -> &'static str {
     }
 }
 
-/// B395: de stand van de laatste acties bij apps en winkels, met de echte uitkomst of fout.
+/// B397: de stand van de laatste acties bij apps en winkels, met de echte uitkomst of fout.
 fn acties_stand(conn: &Connection, lang: Lang) -> Result<String, String> {
     let en = lang != Lang::Nl;
     let wacht = crate::approvals::list(conn, Some(crate::approvals::WACHT), 100)?.len();
@@ -3185,7 +3185,7 @@ fn respond_inner(
     // B210: zei ARIA net "zeg het als het team dit moet oppakken"? Dan telt een kort "ja" als opdracht.
     // B327: opdrachten tussendoor ("toon het weer") tellen niet: het aanbod geldt nog als er alleen opdrachten na kwamen.
     let team_offered = model_messages.iter().rev().filter(|m| m.soort != OPDRACHT).find(|m| m.role != "gebruiker").is_some_and(|m| offered_team(&m.content));
-    // B392: het laatste antwoord van ARIA en de vraag daarvoor (voor "goed 12, wis 13" en het "ja" daarna).
+    // B394: het laatste antwoord van ARIA en de vraag daarvoor (voor "goed 12, wis 13" en het "ja" daarna).
     let (laatste_aria, vraag_voor_laatste) = {
         let gewoon: Vec<&Message> = model_messages.iter().filter(|m| m.soort != OPDRACHT).collect();
         match gewoon.iter().rposition(|m| m.role != "gebruiker") {
@@ -3193,7 +3193,7 @@ fn respond_inner(
             None => (None, None),
         }
     };
-    // B393: het antwoord dat een markering ("dat was fout: …") bedoelt: het laatste antwoord op een vraag die zelf
+    // B395: het antwoord dat een markering ("dat was fout: …") bedoelt: het laatste antwoord op een vraag die zelf
     // geen markering was (na "dat was fout." vraagt ARIA eerst wat goed was; dat tussenstuk telt niet).
     let te_markeren: Option<(String, String)> = {
         let gewoon: Vec<&Message> = model_messages.iter().filter(|m| m.soort != OPDRACHT).collect();
@@ -3213,18 +3213,18 @@ fn respond_inner(
     };
     let previous_lang = earlier.last().map(|t| detect_lang(t, preferred)).or(preferred);
     let lang = detect_lang(text, previous_lang);
-    // B392: geheugenvoorstellen doorlopen en afhandelen in de chat, zonder AI-aanroep; wijzigen pas na "ja".
+    // B394: geheugenvoorstellen doorlopen en afhandelen in de chat, zonder AI-aanroep; wijzigen pas na "ja".
     if !vervolg_beurt && staged.is_empty() {
         let reply = match geheugen_in_gesprek(conn, paths, text, laatste_aria.as_deref(), vraag_voor_laatste.as_deref(), lang)? {
             Some(r) => Some(r),
-            // B395: "hoe staan mijn acties?": de echte stand van goedkeuringen en uitgevoerde acties, zonder AI.
+            // B397: "hoe staan mijn acties?": de echte stand van goedkeuringen en uitgevoerde acties, zonder AI.
             None if vraagt_acties(text) => Some(acties_stand(conn, lang)?),
-            // B394: "controleer mijn koppelingen": alles wat gekoppeld is nu echt (alleen lezend) testen.
+            // B396: "controleer mijn koppelingen": alles wat gekoppeld is nu echt (alleen lezend) testen.
             None if crate::koppelingcheck::gevraagd(text) => Some(match crate::koppelingcheck::controleer(conn, paths, settings, endpoints) {
                 Ok(uit) => crate::koppelingcheck::tekst(&uit, &chrono::Local::now().format("%H:%M").to_string()),
                 Err(e) => format!("Het controleren van de koppelingen lukte niet: {e}"),
             }),
-            // B393: "dat was fout: …" / "dat was goed" na een antwoord: bewaren als testgeval in Evaluaties.
+            // B395: "dat was fout: …" / "dat was goed" na een antwoord: bewaren als testgeval in Evaluaties.
             None => markering_in_gesprek(conn, paths, &model_agent, text, te_markeren.as_ref().map(|(a, _)| a.as_str()), te_markeren.as_ref().map(|(_, v)| v.as_str()), lang)?,
         };
         if let Some(reply) = reply {
@@ -4322,9 +4322,9 @@ mod tests {
         assert!(crate::store::read_log(&p, 10).unwrap().iter().any(|l| l.action == "Vraag beantwoord"));
     }
 
-    /// B392 (gevraagd door ARIA zelf): geheugenvoorstellen in de chat doorlopen, beslissen, en pas na "ja" uitvoeren.
+    /// B394 (gevraagd door ARIA zelf): geheugenvoorstellen in de chat doorlopen, beslissen, en pas na "ja" uitvoeren.
     #[test]
-    fn b392_geheugenvoorstellen_doorlopen_in_de_chat() {
+    fn b394_geheugenvoorstellen_doorlopen_in_de_chat() {
         let (_d, p, conn) = setup();
         let (s, seen) = ai(vec![json!({"antwoord": "Gewoon antwoord.", "taken": []}).to_string()]);
         let voorstel = |t: &str| {
@@ -4387,9 +4387,9 @@ mod tests {
         assert!(crate::geheugen::get(&conn, nieuw).is_ok(), "het ongeziene voorstel is niet gewist");
     }
 
-    /// B395: een mislukte goedgekeurde actie staat met de echte fout in de chat en komt één keer als melding.
+    /// B397: een mislukte goedgekeurde actie staat met de echte fout in de chat en komt één keer als melding.
     #[test]
-    fn b395_stand_van_acties_en_melding_bij_mislukken() {
+    fn b397_stand_van_acties_en_melding_bij_mislukken() {
         let (_d, p, conn) = setup();
         let (s, seen) = ai(vec![]);
         let a = crate::apps::propose(&conn, &p, "marketing", "webhook", "webhook", "Bericht naar n8n", "x", &json!({"slot": 1}), None).unwrap();
@@ -4407,9 +4407,9 @@ mod tests {
         assert!(vraagt_acties("is mijn prijswijziging gelukt?") && !vraagt_acties("hoe gaat het?"));
     }
 
-    /// B394: "controleer mijn koppelingen" geeft het overzicht zonder AI-antwoord, en zegt niets "werkt" zonder test.
+    /// B396: "controleer mijn koppelingen" geeft het overzicht zonder AI-antwoord, en zegt niets "werkt" zonder test.
     #[test]
-    fn b394_controleer_mijn_koppelingen_in_de_chat() {
+    fn b396_controleer_mijn_koppelingen_in_de_chat() {
         let (_d, p, conn) = setup();
         let _keys = crate::modelregister::tests::Keys::set(&[]);
         let (mut s, seen) = ai(vec![]);
@@ -4423,9 +4423,9 @@ mod tests {
         assert!(seen.lock().unwrap().is_empty(), "geen AI-antwoord nodig");
     }
 
-    /// B393 (ARIA's verbeterpunt 2): een antwoord markeren als fout of goed wordt een testgeval in Evaluaties.
+    /// B395 (ARIA's verbeterpunt 2): een antwoord markeren als fout of goed wordt een testgeval in Evaluaties.
     #[test]
-    fn b393_antwoord_markeren_wordt_testgeval() {
+    fn b395_antwoord_markeren_wordt_testgeval() {
         let (_d, p, conn) = setup();
         let (s, seen) = ai(vec![
             json!({"antwoord": "Je kunt mijn geheugen goedkeuren bij Instellingen.", "taken": []}).to_string(),

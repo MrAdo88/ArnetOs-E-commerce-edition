@@ -143,7 +143,7 @@ pub fn add(conn: &Connection, paths: &Paths, n: &NewMemory) -> Result<Memory, St
 }
 
 /// Door een agent: wacht op goedkeuring van de gebruiker voordat hij gebruikt wordt.
-/// B392: verlopen voorstellen gaan eerst weg, en een voorstel dat al (bijna letterlijk) in het geheugen staat of al
+/// B394: verlopen voorstellen gaan eerst weg, en een voorstel dat al (bijna letterlijk) in het geheugen staat of al
 /// wacht, komt er niet nog eens bij. Dat was de oorzaak van de stapel voorstellen die ARIA zelf aanwees.
 pub fn propose(conn: &Connection, paths: &Paths, n: &NewMemory, agent: &str) -> Result<Memory, String> {
     vervallen(conn, paths)?;
@@ -153,7 +153,7 @@ pub fn propose(conn: &Connection, paths: &Paths, n: &NewMemory, agent: &str) -> 
     insert(conn, paths, n, false, agent)
 }
 
-/// B392: zo lang wacht een voorstel op de gebruiker; daarna vervalt het. Wat na een maand nog niemand heeft
+/// B394: zo lang wacht een voorstel op de gebruiker; daarna vervalt het. Wat na een maand nog niemand heeft
 /// goedgekeurd, was blijkbaar niet nodig, en een eindeloze stapel wordt nooit meer doorgelopen.
 pub const VOORSTEL_DAGEN: i64 = 30;
 
@@ -174,10 +174,10 @@ pub fn voorstellen(conn: &Connection) -> Result<Vec<Memory>, String> {
     rows.collect::<Result<_, _>>().map_err(err)
 }
 
-/// B392: gaan twee teksten over hetzelfde? Vergelijkt de woorden van 3+ tekens: zit minstens 80% van de kortste
+/// B394: gaan twee teksten over hetzelfde? Vergelijkt de woorden van 3+ tekens: zit minstens 80% van de kortste
 /// tekst in de langere, dan is het hetzelfde. Bij heel korte teksten (minder dan 3 woorden) alleen bij gelijke woorden.
 ///
-/// Review B392: getallen en ontkenningen tellen apart. "Budget is 1000 euro" en "Budget is 1500 euro", of "wil geen
+/// Review B394: getallen en ontkenningen tellen apart. "Budget is 1000 euro" en "Budget is 1500 euro", of "wil geen
 /// nieuwsbrief" en "wil wel nieuwsbrief", zijn een correctie of het tegendeel en dus nooit hetzelfde.
 pub fn lijkt_op(a: &str, b: &str) -> bool {
     if getallen(a) != getallen(b) || ontkenningen(a) != ontkenningen(b) {
@@ -227,7 +227,7 @@ pub fn lijkt_op_andere(conn: &Connection, m: &Memory) -> Result<Option<Memory>, 
     Ok(rows.into_iter().find(|o| lijkt_op(&o.content, &m.content)))
 }
 
-/// B392: wat de gebruiker in de chat over de voorstellen besluit ("goed 12 en 14, wis 13, pas 15 aan: …").
+/// B394: wat de gebruiker in de chat over de voorstellen besluit ("goed 12 en 14, wis 13, pas 15 aan: …").
 #[derive(Clone, Debug, Default, PartialEq)]
 pub struct Besluit {
     pub goed: Vec<i64>,
@@ -264,7 +264,7 @@ pub fn lees_besluit(text: &str) -> Option<Besluit> {
         t = &t[einde..];
     }
     rest.push_str(t);
-    // Review B392: een vraag ("ok, en hoe ging week 12?") of een ontkenning ("wis 3 niet", "alles behalve 3") is geen
+    // Review B394: een vraag ("ok, en hoe ging week 12?") of een ontkenning ("wis 3 niet", "alles behalve 3") is geen
     // besluit; dan liever niets doen dan het verkeerde voorstellen. De nieuwe tekst van "pas N aan:" telt hier niet mee.
     if rest.contains('?') || alle_woorden(&rest).iter().any(|w| ["niet", "behalve", "except", "not", "don't", "geen"].contains(&w.as_str())) {
         return None;
@@ -558,7 +558,7 @@ pub fn propose_startset(conn: &Connection, paths: &Paths) -> Result<(usize, usiz
         let content = format!("{}\n\nOver deze samenvatting: {} Gelezen op {}.", r.content, r.gelezen, set.gelezen_op);
         match propose(conn, paths, &NewMemory { agent_id: None, kind: "feit".into(), project: String::new(), title: r.title.clone(), content, source: r.source.clone(), checked_at: Some(set.gelezen_op.clone()) }, "startset") {
             Ok(_) => added += 1,
-            // B392: staat (bijna) hetzelfde er al, dan is dat geen fout maar overgeslagen.
+            // B394: staat (bijna) hetzelfde er al, dan is dat geen fout maar overgeslagen.
             Err(e) if e.starts_with("Dit staat al in het geheugen") => skipped += 1,
             Err(e) => return Err(e),
         }
@@ -912,9 +912,9 @@ mod tests {
         NewMemory { agent_id: None, kind: "feit".into(), project: String::new(), title: title.into(), content: content.into(), source: source.into(), checked_at: Some(day.into()) }
     }
 
-    /// B392: geen dubbele voorstellen, en wat te lang wacht vervalt (goedgekeurde kennis blijft).
+    /// B394: geen dubbele voorstellen, en wat te lang wacht vervalt (goedgekeurde kennis blijft).
     #[test]
-    fn b392_geen_dubbele_voorstellen_en_oude_vervallen() {
+    fn b394_geen_dubbele_voorstellen_en_oude_vervallen() {
         let (_d, p, conn) = setup();
         add(&conn, &p, &mem(None, "voorkeur", "Vrijdag", "De gebruiker verstuurt alleen op vrijdag")).unwrap();
         // Bijna letterlijk hetzelfde als goedgekeurde kennis: niet nog eens.
@@ -937,7 +937,7 @@ mod tests {
     }
 
     #[test]
-    fn b392_lijkt_op() {
+    fn b394_lijkt_op() {
         assert!(lijkt_op("De gebruiker verstuurt alleen op vrijdag", "gebruiker verstuurt alleen op vrijdag."));
         assert!(!lijkt_op("De gebruiker verstuurt alleen op vrijdag", "De gebruiker rekent altijd in euro's"));
         // Heel korte teksten: alleen gelijk als de woorden gelijk zijn.
@@ -950,7 +950,7 @@ mod tests {
     }
 
     #[test]
-    fn b392_besluit_uit_de_chat() {
+    fn b394_besluit_uit_de_chat() {
         // Het voorbeeld dat ARIA zelf gaf.
         let b = lees_besluit("goed 1 en 3, wis 2, pas 4 aan: maandbudget is €1.200, 5 later").unwrap();
         assert_eq!(b.goed, vec![1, 3]);

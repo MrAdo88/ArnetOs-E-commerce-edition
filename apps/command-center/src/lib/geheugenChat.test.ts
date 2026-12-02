@@ -1,4 +1,4 @@
-// B392 (gevraagd door ARIA zelf): geheugenvoorstellen in de chat doorlopen; de demo volgt dezelfde regels als de kern.
+// B394 (gevraagd door ARIA zelf): geheugenvoorstellen in de chat doorlopen; de demo volgt dezelfde regels als de kern.
 import { describe, expect, it } from "vitest";
 import { createMockBackend } from "./api";
 import {
@@ -15,7 +15,7 @@ import {
   vraagtMarkeringen,
 } from "./mock";
 
-describe("Geheugenvoorstellen in de chat (B392)", () => {
+describe("Geheugenvoorstellen in de chat (B394)", () => {
   it("leest een besluit zoals de kern", () => {
     expect(leesBesluit("goed 1 en 3, wis 2, pas 4 aan: maandbudget is €1.200, 5 later")).toEqual({
       goed: [1, 3],
@@ -73,7 +73,7 @@ describe("Geheugenvoorstellen in de chat (B392)", () => {
   });
 });
 
-describe("Koppelingen en acties in de chat (B394, B395)", () => {
+describe("Koppelingen en acties in de chat (B396, B397)", () => {
   it("herkent de vragen zoals de kern en geeft een eerlijk demo-antwoord", async () => {
     expect(koppelingenGevraagd("Controleer mijn koppelingen")).toBe(true);
     expect(koppelingenGevraagd("maak een koppeling met notion")).toBe(false);
@@ -87,7 +87,7 @@ describe("Koppelingen en acties in de chat (B394, B395)", () => {
   });
 });
 
-describe("Antwoorden markeren (B393)", () => {
+describe("Antwoorden markeren (B395)", () => {
   it("herkent een markering zoals de kern", () => {
     expect(markering("dat was fout: ik vroeg iets anders")).toEqual([false, "ik vroeg iets anders"]);
     expect(markering("Goed antwoord!")).toEqual([true, ""]);
