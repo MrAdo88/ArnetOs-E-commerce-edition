@@ -1,7 +1,7 @@
 import { createContext, useCallback, useContext, useEffect, useMemo, useRef, useState } from "react";
 import { backend as defaultBackend, errorText, type Backend } from "./lib/api";
 import { DEFAULT_WEERGAVE } from "./lib/rules";
-import type { AriaNews, AriaWeather, Edition, EmergencyStop, Settings, Weergave } from "./lib/types";
+import type { Approval, AriaNews, AriaWeather, Edition, EmergencyStop, Settings, Weergave } from "./lib/types";
 import { allowedPages, groupOf, mergedOf, PAGES, SIMPLE_PAGES, type Page } from "./lib/navigatie";
 import { rememberRecent } from "./lib/recent";
 import { Sidebar } from "./components/Sidebar";
@@ -9,6 +9,7 @@ import { PageErrorBoundary } from "./components/PageErrorBoundary";
 import { Topbar } from "./components/Topbar";
 import { StartupHub } from "./components/studio/StartupHub";
 import { CommandPalette } from "./components/CommandPalette";
+import { ApprovalPopup } from "./components/ApprovalPopup";
 import { RightRail } from "./components/RightRail";
 import { LiveStrip } from "./components/LiveStrip";
 import { Dashboard } from "./pages/Dashboard";
@@ -112,6 +113,12 @@ interface AppState {
   allPages: Page[];
   /** Aantal goedkeuringen dat op de gebruiker wacht (ververst automatisch). */
   pendingApprovals: number | null;
+  /** Openstaande goedkeuringen uit dezelfde enkele poll (B390, geen dubbele polling). */
+  waitingApprovals: Approval[];
+  /** Teller die oploopt zodra een goedkeuring of actie wijzigt (B390). */
+  approvalChangeTick: number;
+  /** Open de directe goedkeurings-popup voor een specifieke goedkeuring (B390). */
+  openApprovalPopup: (approvalId?: number) => void;
   /** Na een actie: tellers direct verversen. */
   onChange: () => void;
   weergave: Weergave;
@@ -207,6 +214,9 @@ export function App({ backend = defaultBackend }: { backend?: Backend }) {
   );
   const claimed = useRef(0);
   const [pendingApprovals, setPending] = useState<number | null>(null);
+  const [waitingApprovals, setWaitingApprovals] = useState<Approval[]>([]);
+  const [approvalChangeTick, setApprovalChangeTick] = useState(0);
+  const [popupApprovalId, setPopupApprovalId] = useState<number | null>(null);
   const [edition, setEdition] = useState<Edition | null>(null);
   const [weergave, setW] = useState<Weergave>(DEFAULT_WEERGAVE);
   const [searchOpen, setSearchOpen] = useState(false);
@@ -219,13 +229,36 @@ export function App({ backend = defaultBackend }: { backend?: Backend }) {
   const refreshPending = useCallback(() => {
     backend
       .listApprovals("wacht", 1000)
-      .then((list) => setPending(list.length))
+      .then((list) => {
+        setWaitingApprovals(list);
+        setPending(list.length);
+      })
       .catch(() => setPending(null));
   }, [backend]);
 
+  const notifyChange = useCallback(() => {
+    refreshPending();
+    setApprovalChangeTick((t) => t + 1);
+  }, [refreshPending]);
+
+  const openApprovalPopup = useCallback((approvalId?: number) => {
+    if (approvalId !== undefined) {
+      setPopupApprovalId(approvalId);
+      refreshPending();
+    } else {
+      backend
+        .listApprovals("wacht", 10)
+        .then((list) => {
+          setWaitingApprovals(list);
+          if (list[0]) setPopupApprovalId(list[0].id);
+        })
+        .catch(() => undefined);
+    }
+  }, [backend, refreshPending]);
+
   useEffect(() => {
     refreshPending();
-    const id = setInterval(refreshPending, 5000);
+    const id = setInterval(refreshPending, 3000);
     return () => clearInterval(id);
   }, [refreshPending]);
 
@@ -400,7 +433,10 @@ export function App({ backend = defaultBackend }: { backend?: Backend }) {
     pages,
     allPages: editionPages,
     pendingApprovals,
-    onChange: refreshPending,
+    waitingApprovals,
+    approvalChangeTick,
+    openApprovalPopup,
+    onChange: notifyChange,
     weergave,
     setWeergave,
     simple,
@@ -581,6 +617,11 @@ export function App({ backend = defaultBackend }: { backend?: Backend }) {
       )}
       {searchOpen && <CommandPalette onClose={() => setSearchOpen(false)} />}
       {hubOpen && !showWizard && <StartupHub onClose={() => setHubOpen(false)} />}
+      <ApprovalPopup
+        suppressed={showWizard || hubOpen}
+        requestedId={popupApprovalId}
+        onClearRequest={() => setPopupApprovalId(null)}
+      />
      </I18nProvider>
     </AppContext.Provider>
   );

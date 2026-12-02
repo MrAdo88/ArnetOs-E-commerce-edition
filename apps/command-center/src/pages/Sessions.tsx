@@ -1,10 +1,10 @@
-import { useCallback, useEffect, useState } from "react";
-import { Archive, ArchiveRestore, Copy, Hand, MessageSquarePlus, MoreHorizontal, PanelRightClose, PanelRightOpen, Pencil, Pin, PinOff, Search, Trash2 } from "lucide-react";
+import { useCallback, useEffect, useRef, useState } from "react";
+import { Archive, ArchiveRestore, Copy, MessageSquarePlus, MoreHorizontal, PanelRightClose, PanelRightOpen, Pencil, Pin, PinOff, Search, Trash2 } from "lucide-react";
 import { useApp } from "../App";
 import { Chat } from "../components/Chat";
+import { SessionActivityPanel } from "../components/SessionActivityPanel";
 import { currentTurn, say as speechSay } from "../lib/ariaSpeech";
 import { splitSentences } from "../lib/sentences";
-import { WorkProgress } from "../components/WorkProgress";
 import { errorText } from "../lib/api";
 import { formatDateTime } from "../lib/format";
 import { usePolled } from "../lib/hooks";
@@ -18,7 +18,7 @@ import type { AssistantConversation, AssistantView } from "../lib/types";
  * Geen tweede brein of tweede opslag (B208): alles loopt via assistent.rs en werk.rs.
  */
 export function Sessions({ embedded = false }: { embedded?: boolean } = {}) {
-  const { backend, weergave, navigate, dashInbox, lastSession, setLastSession } = useApp();
+  const { backend, weergave, dashInbox, lastSession, setLastSession } = useApp();
   const [query, setQuery] = useState("");
   const [archived, setArchived] = useState(false);
   const [list, setList] = useState<AssistantConversation[]>([]);
@@ -40,8 +40,9 @@ export function Sessions({ embedded = false }: { embedded?: boolean } = {}) {
     return () => document.removeEventListener("mousedown", close);
   }, [menuFor]);
   const [error, setError] = useState<string | null>(null);
-  // Op het dashboard (B263) staat de activiteit standaard dicht: de rechterbalk toont het neurale web al.
+  // Op het dashboard (B263) staat de activiteit standaard dicht, maar opent automatisch zodra agents aan het werk gaan of akkoord vragen (B390).
   const [panel, setPanel] = useState(!embedded);
+  const panelManuallyClosed = useRef(false);
   const [find, setFind] = useState("");
   // Elke klik op een sessie haalt hem vers op, ook als hij al open was.
   const [reloadKey, setReloadKey] = useState(0);
@@ -112,6 +113,11 @@ export function Sessions({ embedded = false }: { embedded?: boolean } = {}) {
   const running = team.filter((t) => !["COMPLETED", "FAILED", "CANCELLED"].includes(t.state));
   // Werk dat op jouw akkoord wacht (echte status uit werk.rs, via de sessie).
   const waiting = team.filter((t) => t.state === "APPROVAL_REQUIRED");
+  useEffect(() => {
+    if ((running.length > 0 || waiting.length > 0) && !panel && !panelManuallyClosed.current) {
+      setPanel(true);
+    }
+  }, [running.length, waiting.length, panel]);
 
   const row = (c: AssistantConversation) => (
     <li key={c.id} className={`ses-item${c.id === selected ? " on" : ""}`}>
@@ -290,7 +296,19 @@ export function Sessions({ embedded = false }: { embedded?: boolean } = {}) {
           {current && (
             <input type="search" className="ses-find" placeholder="Zoek in deze sessie…" aria-label="Zoek in deze sessie" value={find} onChange={(e) => setFind(e.target.value)} />
           )}
-          <button type="button" className="icon-btn small ses-panel-toggle" onClick={() => setPanel((p) => !p)} aria-label={panel ? "Activiteit verbergen" : "Activiteit tonen"} title={panel ? "Activiteit verbergen" : "Activiteit tonen"}>
+          <button
+            type="button"
+            className="icon-btn small ses-panel-toggle"
+            onClick={() =>
+              setPanel((p) => {
+                const next = !p;
+                panelManuallyClosed.current = !next;
+                return next;
+              })
+            }
+            aria-label={panel ? "Activiteit verbergen" : "Activiteit tonen"}
+            title={panel ? "Activiteit verbergen" : "Activiteit tonen"}
+          >
             {panel ? <PanelRightClose size={15} aria-hidden /> : <PanelRightOpen size={15} aria-hidden />}
           </button>
         </div>
@@ -319,29 +337,12 @@ export function Sessions({ embedded = false }: { embedded?: boolean } = {}) {
       </section>
 
       {panel && (
-        <aside className="ses-panel" aria-label="Activiteit in deze sessie">
-          <h3 className="ses-head">Activiteit</h3>
-          {waiting.length > 0 && (
-            <button type="button" className="ses-approval" onClick={() => navigate("approvals")}>
-              <Hand size={14} aria-hidden /> {waiting.length === 1 ? "1 stap wacht op jouw akkoord" : `${waiting.length} stappen wachten op jouw akkoord`}
-            </button>
-          )}
-          {team.length === 0 ? (
-            <p className="muted small-text">In deze sessie is nog geen werk uitgezet. Vraag je iets te maken, schrijven of onderzoeken, dan zie je hier live wie wat doet.</p>
-          ) : (
-            <>
-              <p className="muted small-text">{running.length > 0 ? `${running.length} van ${team.length} opdrachten lopen nog` : `Alle ${team.length} opdrachten zijn afgerond`}</p>
-              <ul className="ses-work">
-                {team.map((t) => (
-                  <li key={t.work_id}>
-                    <span className="ses-work-who">{t.agent_name}</span>
-                    <WorkProgress backend={backend} id={t.work_id} />
-                  </li>
-                ))}
-              </ul>
-            </>
-          )}
-        </aside>
+        <SessionActivityPanel
+          view={view}
+          agentId={agent}
+          agentLabel={agentName(agent)}
+          onRefreshSession={() => setReloadKey((k) => k + 1)}
+        />
       )}
     </div>
     </div>
