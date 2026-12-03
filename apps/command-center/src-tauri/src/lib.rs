@@ -151,7 +151,21 @@ fn refresh_ai_register() {
     std::thread::spawn(|| {
         let _ = (|| -> Result<(), String> {
             let p = paths()?;
-            arnet_core::modelregister::refresh(&db::open(&p)?, &store::load_settings(&p)?, &Endpoints::default(), 30);
+            let conn = db::open(&p)?;
+            let settings = store::load_settings(&p)?;
+            let mut stand = arnet_core::modelregister::refresh(&conn, &settings, &Endpoints::default(), 30);
+            // Ollama start vaak tegelijk met Windows op en is er dan nog net niet: een paar keer opnieuw
+            // kijken (gratis, lokaal), zodat er niet de hele sessie "niet bereikbaar" blijft staan.
+            for _ in 0..4 {
+                let offline = stand.iter().any(|e| e.provider == "ollama" && e.status == arnet_core::modelregister::Status::Offline);
+                if !offline {
+                    break;
+                }
+                std::thread::sleep(std::time::Duration::from_secs(15));
+                if let Ok(e) = arnet_core::modelregister::verify(&conn, &store::load_settings(&p)?, &Endpoints::default(), "ollama") {
+                    stand = vec![e];
+                }
+            }
             Ok(())
         })();
     });
@@ -192,8 +206,17 @@ fn read_log(limit: usize) -> Result<Vec<LogEntry>, String> {
 
 #[tauri::command]
 async fn check_ollama() -> Result<net::CheckResult, String> {
-    let url = store::load_settings(&paths()?)?.ollama_url;
-    blocking(move || Ok(net::check_ollama(&url))).await
+    let settings = store::load_settings(&paths()?)?;
+    blocking(move || {
+        let r = net::check_ollama(&settings.ollama_url);
+        // Ook het AI-register bijwerken: anders bleef daar een oude "niet bereikbaar" staan (bijv. van
+        // het opstarten, toen Ollama zelf nog opstartte), terwijl deze controle net slaagde.
+        if let Ok(conn) = db::open(&paths()?) {
+            let _ = arnet_core::modelregister::record_ollama_check(&conn, &settings, r.ok, &r.message, &r.models);
+        }
+        Ok(r)
+    })
+    .await
 }
 
 /// Verbinding met een betaalde of eigen AI testen: alleen de modellenlijst ophalen (kost niets).

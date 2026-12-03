@@ -35,8 +35,19 @@ struct OllamaModel {
     name: String,
 }
 
+/// Hoe lang de lijst met modellen mag duren. `/api/tags` leest alle modelbestanden; met veel modellen
+/// op een drukke computer duurt dat soms 5–10 seconden. Blijft onder de laadgrens van het scherm (15 s).
+const TAGS_TIMEOUT: Duration = Duration::from_secs(9);
+
 pub fn check_ollama(base_url: &str) -> CheckResult {
-    match agent().get(&join(base_url, "api/tags")).call() {
+    // Eerst of Ollama er is: `/api/version` antwoordt altijd snel, ook als de modellijst traag is.
+    match agent().get(&join(base_url, "api/version")).call() {
+        Ok(resp) if resp.into_json::<serde_json::Value>().is_ok_and(|v| v["version"].is_string()) => {}
+        Ok(_) => return CheckResult::fail("Er antwoordt iets op dit adres, maar het is geen Ollama"),
+        Err(ureq::Error::Status(code, _)) => return CheckResult::fail(format!("Ollama gaf foutcode {code}")),
+        Err(_) => return CheckResult::fail("Ollama is niet bereikbaar (nog niet geïnstalleerd of niet gestart)"),
+    }
+    match arnet_core::http::agent(TAGS_TIMEOUT).get(&join(base_url, "api/tags")).call() {
         Ok(resp) => match resp.into_json::<OllamaTags>() {
             Ok(tags) => {
                 let models: Vec<String> = tags.models.into_iter().map(|m| m.name).collect();
@@ -50,7 +61,12 @@ pub fn check_ollama(base_url: &str) -> CheckResult {
             Err(_) => CheckResult::fail("Er antwoordt iets op dit adres, maar het is geen Ollama"),
         },
         Err(ureq::Error::Status(code, _)) => CheckResult::fail(format!("Ollama gaf foutcode {code}")),
-        Err(_) => CheckResult::fail("Ollama is niet bereikbaar (nog niet geïnstalleerd of niet gestart)"),
+        // Ollama draait (de versie antwoordde), alleen de lijst met modellen kwam niet op tijd.
+        Err(_) => CheckResult {
+            ok: true,
+            message: "Ollama draait, maar de lijst met modellen laadt nu traag (computer druk?). Probeer het zo opnieuw".into(),
+            models: Vec::new(),
+        },
     }
 }
 
@@ -107,13 +123,63 @@ mod tests {
         assert_eq!(join("http://a", "api/tags"), "http://a/api/tags");
     }
 
+    /// Nep-Ollama: beantwoordt `/api/version` direct en `/api/tags` na `tags_delay`.
+    fn fake_ollama(tags_body: &'static str, tags_delay: Duration) -> (String, thread::JoinHandle<Vec<String>>) {
+        let listener = TcpListener::bind("127.0.0.1:0").unwrap();
+        let url = format!("http://{}", listener.local_addr().unwrap());
+        let handle = thread::spawn(move || {
+            let mut seen = Vec::new();
+            for _ in 0..2 {
+                let (mut stream, _) = listener.accept().unwrap();
+                let mut buf = [0u8; 4096];
+                let n = stream.read(&mut buf).unwrap();
+                let req = String::from_utf8_lossy(&buf[..n]).to_string();
+                let body = if req.starts_with("GET /api/version") {
+                    r#"{"version":"0.40.0"}"#
+                } else {
+                    thread::sleep(tags_delay);
+                    tags_body
+                };
+                let _ = stream.write_all(
+                    format!("HTTP/1.1 200 OK\r\nContent-Type: application/json\r\nContent-Length: {}\r\nConnection: close\r\n\r\n{body}", body.len()).as_bytes(),
+                );
+                seen.push(req.lines().next().unwrap_or("").to_string());
+            }
+            seen
+        });
+        (url, handle)
+    }
+
     #[test]
     fn ollama_lists_models() {
-        let (url, h) = serve_once("200 OK", r#"{"models":[{"name":"llama3.2:3b"},{"name":"qwen2.5:7b"}]}"#);
+        let (url, h) = fake_ollama(r#"{"models":[{"name":"llama3.2:3b"},{"name":"qwen2.5:7b"}]}"#, Duration::ZERO);
         let r = check_ollama(&url);
-        assert!(h.join().unwrap().starts_with("GET /api/tags"));
+        let seen = h.join().unwrap();
+        assert!(seen[0].starts_with("GET /api/version") && seen[1].starts_with("GET /api/tags"), "{seen:?}");
         assert!(r.ok);
         assert_eq!(r.models, ["llama3.2:3b", "qwen2.5:7b"]);
+    }
+
+    #[test]
+    fn ollama_met_trage_modellijst_is_wel_bereikbaar() {
+        // Met veel modellen op een drukke computer duurt /api/tags soms langer dan 5 seconden.
+        let (url, h) = fake_ollama(r#"{"models":[{"name":"qwen3:4b"}]}"#, Duration::from_secs(6));
+        let r = check_ollama(&url);
+        h.join().unwrap();
+        assert!(r.ok, "{}", r.message);
+        assert_eq!(r.models, ["qwen3:4b"]);
+    }
+
+    #[test]
+    fn ollama_bereikbaar_via_localhost() {
+        // Ollama luistert standaard alleen op 127.0.0.1; "localhost" moet daar meteen uitkomen.
+        let (url, h) = fake_ollama(r#"{"models":[]}"#, Duration::ZERO);
+        let url = url.replace("127.0.0.1", "localhost");
+        let start = std::time::Instant::now();
+        let r = check_ollama(&url);
+        h.join().unwrap();
+        assert!(r.ok, "{}", r.message);
+        assert!(start.elapsed() < Duration::from_secs(2), "duurde {:?}", start.elapsed());
     }
 
     #[test]

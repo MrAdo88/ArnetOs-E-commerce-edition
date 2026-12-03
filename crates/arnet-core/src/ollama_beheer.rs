@@ -66,7 +66,10 @@ fn mb(v: &Value) -> u64 {
 }
 
 pub fn status(url: &str) -> Status {
-    let get = |path: &str| -> Result<Value, String> { crate::http::agent(Duration::from_secs(5)).get(&format!("{}{path}", base(url))).call().map_err(err)?.into_json().map_err(|_| "Er antwoordt iets, maar het is geen Ollama".to_string()) };
+    // `/api/version` zegt of Ollama draait en is altijd snel; de lijst met modellen (`/api/tags`) leest
+    // alle modelbestanden en duurt met veel modellen op een drukke computer soms 5–10 seconden.
+    let get_within = |path: &str, secs: u64| -> Result<Value, String> { crate::http::agent(Duration::from_secs(secs)).get(&format!("{}{path}", base(url))).call().map_err(err)?.into_json().map_err(|_| "Er antwoordt iets, maar het is geen Ollama".to_string()) };
+    let get = |path: &str| get_within(path, if path == "/api/tags" { 9 } else { 5 });
     let version = match get("/api/version") {
         Ok(v) => v["version"].as_str().map(str::to_string),
         Err(e) => return Status { running: false, version: None, models: vec![], loaded: vec![], message: e },
