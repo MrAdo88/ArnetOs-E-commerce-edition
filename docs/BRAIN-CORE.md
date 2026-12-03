@@ -270,5 +270,9 @@ vragen. Alles moet werken zoals voorheen. Fase 1 is geslaagd als er **niets** an
 - In de echte app (3-12-2026, debug-build van main): dezelfde Commander-opdracht twee keer → de tweede gaf
   "Dit loopt al bij Marketing (#86 …)"; ARIA's feiten kwamen via Brain Core; het overzicht per opdracht stond
   op het scherm.
-- Snelheidswinst van fase 3 is nog niet gemeten.
+- ~~Snelheidswinst van fase 3 is nog niet gemeten.~~ **Gemeten 3-12-2026** (kopie van de echte gegevens,
+  `docs/metingen/brain-core-fase3-snelheid-20261203.md`): `kennis()` kost ±3,1 ms per vraag, waarvan de
+  nieuwe openbare kennis ±0,1 ms. Niet trager, ook geen winst om te claimen (eigen kennis wordt net zo
+  opgehaald als ervoor). Openbare kennis kwam bij geen van de zes vragen mee: de openbare kenniscache van
+  deze installatie is leeg. Opnieuw meten zodra er openbare notities zijn.
 - Alles blijft eerst met tests bewezen; de echte app op Windows/macOS/Linux apart.
