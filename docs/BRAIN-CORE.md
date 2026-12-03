@@ -1,6 +1,6 @@
 # Brain Core — de bank achter ARIA
 
-Status: **fase 1 t/m 5 gebouwd** (akkoord founder 30-11 en 1-12-2026), branch `feature/brain-core-fase1`. ARIA's feiten zitten ook in Brain Core, en alle werkmakers lopen via de regisseur (2-12-2026). Het overzicht per opdracht heeft een scherm in Werkstromen.
+Status: **fase 1 t/m 6 gebouwd en op main** (akkoord founder 30-11, 1-12 en 3-12-2026). ARIA's feiten zitten ook in Brain Core, en alle werkmakers lopen via de regisseur (2-12-2026). Het overzicht per opdracht heeft een scherm in Werkstromen. Fase 6 (3-12-2026): ARIA's geheugenbesluiten uit de chat gaan ook door de bank.
 Datum: 2026-11-30. Bron: wens van de founder ("Brain regelt alles binnen de software, het zou een
 bank moeten zijn; ARIA is de gesprekspartner") en het ChatGPT-document *ARNET OS — Brain & ARIA
 Architectuur*, naast de echte code gelegd.
@@ -233,6 +233,23 @@ antwoord te formuleren, via de bestaande AI-poort met rechten, budget en "alleen
   hetzelfde werk al, dan start er niets en krijgt die plek de melding "Dit loopt al bij … (#nummer)".
 - **Bewaking:** een test faalt zodra een bestand in de kern (behalve `werk.rs` zelf en Brain Core) weer
   rechtstreeks werk aanmaakt.
+
+### Fase 6 — Geheugenbesluiten via de bank (gebouwd, 3-12-2026, zelfstandig met toestemming founder)
+- **Bevinding:** met B394/B395 (PR #597) kan de gebruiker in de chat geheugenvoorstellen goedkeuren, aanpassen
+  en wissen, en een antwoord als "fout" of "goed" markeren (testgeval in Evaluaties). ARIA deed dat
+  **rechtstreeks** in `geheugen.rs` en `evaluatie.rs`, buiten Brain Core om: de noodstop gold daar niet, en de
+  bewakingstest zag het niet omdat die alleen naar `geheugen::add`/`propose`/`list` keek.
+- **Gebouwd:** nieuwe verzoeken in Brain Core: lezen (`Voorstellen`, `HerinneringOpNummer`, `Testgevallen`) en
+  veranderen (`KeurHerinneringGoed`, `PasHerinneringAan`, `WisHerinnering`, `RuimVoorstellenOp`, `Testgeval`),
+  met korte vormen (`brain_core::keur_herinnering_goed` enz.). ARIA's geheugenchat en markeringen gaan daar nu
+  doorheen. Bij de noodstop verandert er niets; de lijst met voorstellen bekijken mag wel (dan vervalt er ook
+  niets).
+- **Gedrag voor de gebruiker:** hetzelfde als voorheen; alleen bij de noodstop krijg je nu de noodstopmelding in
+  plaats van dat het geheugen toch verandert.
+- **Bewaking:** de bewakingstest faalt nu ook als ARIA weer zelf `geheugen::approve/update/delete/vervallen/
+  voorstellen/get` of `evaluatie::add_case/list_cases` aanroept.
+- Proof: test dat elk besluit door de bank gaat, dat de noodstop goedkeuren, aanpassen, wissen en testgevallen
+  tegenhoudt, en dat alles na de noodstop weer werkt; de bestaande B394/B395-tests slagen ongewijzigd.
 
 ## Wat de founder zelf kan testen (na fase 1)
 
