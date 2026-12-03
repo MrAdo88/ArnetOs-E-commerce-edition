@@ -112,7 +112,7 @@ export function OverviewView({ backend, id }: { backend: Backend; id: number }) 
             <td>
               <b>{v.stappen}</b>{" "}
               <div className="card-note">
-                {v.mislukte_stappen > 0 ? `${v.mislukte_stappen} mislukt` : "niets mislukt"} · {v.opdrachten === 1 ? "1 opdracht" : `${v.opdrachten} opdrachten (hoofdopdracht + ${v.opdrachten - 1} deeltaken)`}
+                {stappenNotitie(v)}
               </div>
             </td>
           </tr>
@@ -156,20 +156,46 @@ export function Board({ rootId }: { rootId: number }) {
   );
 }
 
-function Steps({ id }: { id: number }) {
+/** Uitleg onder "Stappen" in het overzicht: het getal telt de stappen van de hoofdopdracht én alle deeltaken samen. */
+export function stappenNotitie(v: WorkOverview): string {
+  const mislukt = v.mislukte_stappen > 0 ? `${v.mislukte_stappen} mislukt` : "niets mislukt";
+  if (v.opdrachten <= 1) return `${mislukt} · 1 opdracht`;
+  return `${mislukt} · samen over ${v.opdrachten} opdrachten (hoofdopdracht + ${v.opdrachten - 1} ${v.opdrachten === 2 ? "deeltaak" : "deeltaken"})`;
+}
+
+/** De stappen van deze ene opdracht zelf (niet die van haar deeltaken; die telt het overzicht hierboven mee). */
+function Steps({ id, deeltaken }: { id: number; deeltaken: number }) {
   const { backend } = useApp();
+  return <StepsView backend={backend} id={id} deeltaken={deeltaken} />;
+}
+
+export function StepsView({ backend, id, deeltaken = 0 }: { backend: Backend; id: number; deeltaken?: number }) {
   const steps = usePolled(useCallback(() => backend.workSteps(id), [backend, id]), 5000);
-  if (!steps.data?.length) return <p className="muted">Nog geen stappen.</p>;
+  const kop = <h4 className="card-note">Stappen van #{id} zelf</h4>;
+  if (!steps.data?.length)
+    return (
+      <>
+        {kop}
+        <p className="muted">
+          {deeltaken > 0
+            ? `#${id} zelf heeft nog geen stappen gezet: het werk gebeurt in ${deeltaken === 1 ? "de deeltaak" : `de ${deeltaken} deeltaken`}. Hun stappen staan bij die deeltaken en tellen mee in het overzicht hierboven.`
+            : `#${id} heeft nog geen stappen gezet.`}
+        </p>
+      </>
+    );
   return (
-    <ol className="stack">
-      {steps.data.map((s: WorkStep) => (
-        <li key={s.id}>
-          <span className={`badge ${s.ok ? "ok" : "danger"}`}>{KIND[s.kind] ?? s.kind}</span> {s.tool && <code>{s.tool}</code>}{" "}
-          <span className="muted">{formatDateTime(s.at)}</span>
-          <div className="pre-line">{s.output}</div>
-        </li>
-      ))}
-    </ol>
+    <>
+      {kop}
+      <ol className="stack">
+        {steps.data.map((s: WorkStep) => (
+          <li key={s.id}>
+            <span className={`badge ${s.ok ? "ok" : "danger"}`}>{KIND[s.kind] ?? s.kind}</span> {s.tool && <code>{s.tool}</code>}{" "}
+            <span className="muted">{formatDateTime(s.at)}</span>
+            <div className="pre-line">{s.output}</div>
+          </li>
+        ))}
+      </ol>
+    </>
   );
 }
 
@@ -361,7 +387,7 @@ export function WorkPanel({ agents }: { agents: Agent[] }) {
                   {w.result && <div className="pre-line">{w.result}</div>}
                   {w.next_action && <div className="card-note">{w.next_action}</div>}
                   {open === w.id && <Overview id={w.id} />}
-                  {open === w.id && <Steps id={w.id} />}
+                  {open === w.id && <Steps id={w.id} deeltaken={(items.data ?? []).filter((d) => d.parent_id === w.id).length} />}
                   {open === w.id && <Board rootId={w.root_id} />}
                   {open === w.id && w.parent_id == null && ["COMPLETED", "FAILED", "CANCELLED"].includes(w.state) && <Verdict id={w.id} />}
                 </td>
