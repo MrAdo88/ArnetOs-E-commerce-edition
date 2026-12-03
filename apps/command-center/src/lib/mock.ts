@@ -2207,6 +2207,7 @@ export function createMockBackend(
   const chatJobs = new Map<number, number>();
   const convTurns = new Map<number, AssistantTurn>();
   const convSources = new Map<number, MessageSources>();
+  const convModels = new Map<number, string>();
   const vraagtBron = (input: string) => {
     const clean = input.trim().toLowerCase().replace(/[?!.\s]+$/, "");
     return [
@@ -8958,6 +8959,7 @@ export function createMockBackend(
         if (item) onStage?.("team", `${item.agent_name} aan het werk gezet`);
       }
       const mid = add("assistent", answer);
+      convModels.set(mid, conv.model_provider && conv.model_name ? `${conv.model_provider} · ${conv.model_name}` : "demo · voorbeeldmodel");
       if (lower.includes("verkoop") || lower.includes("omzet")) {
         convSources.set(mid, {
           short_line: "Bron: Administratie · Eigen inschatting (geen gemeten bron)",
@@ -8987,7 +8989,11 @@ export function createMockBackend(
         conversation: { ...conv },
         messages: convMessages
           .filter((m) => m.conversation_id === id)
-          .map(({ conversation_id: _c, ...m }) => ({ ...m, ...(convSources.has(m.id) ? { sources: convSources.get(m.id) } : {}) })),
+          .map(({ conversation_id: _c, ...m }) => ({
+            ...m,
+            ...(convSources.has(m.id) ? { sources: convSources.get(m.id) } : {}),
+            ...(convModels.has(m.id) ? { model_used: convModels.get(m.id) } : {}),
+          })),
         team: convWork.filter((x) => x.conversation_id === id).flatMap((x) => {
           const w = workItems.find((i) => i.id === x.work_id);
           return w ? [{ work_id: w.id, message_id: x.message_id, agent_id: w.agent_id, agent_name: w.agent_name, title: w.title, state: w.state, reported: x.reported ?? 0 }] : [];

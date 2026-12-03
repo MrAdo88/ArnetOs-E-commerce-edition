@@ -18,6 +18,14 @@ Legenda: ✅ klaar · 🔄 bezig · ⏳ nog niet gestart · ⛔ geblokkeerd
 
 
 
+## Modelkeuze per vraag in de cloud & modelbadge in de chat (B402) (03-12)
+
+✅ Gebouwd op `feat/b402-cloud-auto-model-and-badge`.
+**Veranderd:**
+- **Cloud `"auto"`-routing (`modelkeuze.rs`, `agentconfig.rs`):** kiest op basis van de eigenlijke vraag (`about`) binnen dezelfde cloud-aanbieder een licht model voor korte vragen, een middenmodel voor gewone vragen en een sterk model voor rekenwerk (incl. ROAS/marge/conversie), code en redeneren — wisselt nooit van aanbieder.
+- **Modelbadge in de chat (`db.rs` V83, `assistent.rs`, `Chat.tsx`, `styles.css`, `types.ts`, `mock.ts`):** toont subtiel welk model het antwoord schreef; vaste antwoorden zonder AI krijgen geen modelbadge.
+**Niet getest:** live tegen betaalde cloud-API's en live in de gebouwde Windows/macOS/Linux desktop-app.
+
 ## Extra gebeurtenissen & dagoverzicht "Dit deed ik zelf" (B401) (03-12)
 
 ✅ Gebouwd op `feat/b401-autonomy-summary-and-events`.

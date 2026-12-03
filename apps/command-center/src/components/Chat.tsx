@@ -1400,10 +1400,24 @@ export function Chat({
                   )}
                 </details>
               )}
-              {m.created_at && !compact && !rail && (
-                <time className="chat-time" dateTime={m.created_at}>
-                  {formatDateTime(m.created_at)}
-                </time>
+              {(m.created_at || (m.role === "assistent" && m.model_used)) && !compact && !rail && (
+                <div className="chat-meta">
+                  {m.created_at && (
+                    <time className="chat-time" dateTime={m.created_at}>
+                      {formatDateTime(m.created_at)}
+                    </time>
+                  )}
+                  {m.role === "assistent" && m.model_used && (
+                    <span className="chat-model" title="Model dat dit antwoord schreef">
+                      {m.model_used}
+                    </span>
+                  )}
+                </div>
+              )}
+              {m.role === "assistent" && m.model_used && (compact || rail) && (
+                <span className="chat-model" title="Model dat dit antwoord schreef">
+                  {m.model_used}
+                </span>
               )}
             </div>
             {!compact && editing?.id !== m.id && (
