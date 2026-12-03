@@ -3819,6 +3819,8 @@ export interface AssistantView {
   action?: string | null;
   /** B382: voorgestelde wijziging in de lokale broncode (eerst diff, dan pas "Toepassen"). */
   code_wijziging?: { bestand: string; oud: string; nieuw: string; reden: string } | null;
+  /** B399: voorgestelde terminalopdracht (eerst de exacte opdracht tonen, dan pas "Uitvoeren"). */
+  terminal_opdracht?: { opdracht: string; map?: string | null; reden: string } | null;
 }
 
 /** ARIA-acties (B102): vaste doelen uit de kern. */

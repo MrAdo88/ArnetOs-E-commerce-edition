@@ -463,6 +463,8 @@ export const ar: Record<Key, string> = {
   "aria.apply": "تطبيق",
   "aria.dontApply": "لا تطبّق",
   "aria.notApplied": "لم يُطبَّق: لم يتغير شيء.",
+  "aria.runCommand": "تنفيذ",
+  "aria.notRun": "لم يُنفَّذ: لم يتم تشغيل أي شيء.",
   "aria.undo": "تراجع",
   "aria.task": "مهمة {id}",
   "aria.beheren": "إدارة الملفات وإغلاق البرامج",

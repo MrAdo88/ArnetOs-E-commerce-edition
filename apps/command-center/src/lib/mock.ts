@@ -3568,6 +3568,18 @@ export function createMockBackend(
       append("ArnetOS tests", target, "ARIA");
       return `ArnetOS tests (${target}): GESLAAGD (demo-verificatie).`;
     },
+    async ariaTerminalRun(command, folder) {
+      // Zelfde regels als de kern (`aria_terminal::uitvoeren`): noodstop en "beheren" eerst; de demo voert niets echt uit.
+      await api.ariaCheck("beheren");
+      const c = command.trim();
+      if (!c) throw "Lege opdracht";
+      if (c.length > 2000) throw "Opdracht is langer dan 2000 tekens";
+      append("ARIA-actie: app (gelukt)", `terminal: ${c.slice(0, 120)}`, "ARIA");
+      return `Terminal: klaar (code 0).
+Map: ${folder ?? "~"}
+> ${c}
+(demo: niets echt uitgevoerd)`;
+    },
     async ariaNews(topic) {
       if (!settings.aria_lezen) throw "Dit staat uit bij Instellingen → AI & Agents → ARIA-acties (lezen)";
       append("ARIA: lezen", `nieuws: ${topic}`, "ARIA");

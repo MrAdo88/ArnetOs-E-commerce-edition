@@ -18,6 +18,16 @@ Legenda: ✅ klaar · 🔄 bezig · ⏳ nog niet gestart · ⛔ geblokkeerd
 
 
 
+## ARIA leest documenten en webpagina's en stelt terminalopdrachten voor (B399) (03-12)
+
+🔄 Op de werktak `feature/aria-meer-vaardigheden` (nog niet samengevoegd, geen release).
+**Veranderd:**
+- **Nieuwe handelingen (`brain_core.rs`, `assistent.rs`):** `bestand_lezen`, `webpagina_lezen` en `terminal_opdracht`; ARIA's instructies uitgebreid, vervolgstappen mogen ook verder lezen.
+- **Terminal (`aria_terminal.rs`, `src-tauri/src/aria.rs` → `aria_terminal_run`):** alleen na de klik op Uitvoeren; noodstop, recht "beheren", tijdslimiet 120 s, uitvoer ingekort, actielogboek.
+- **Chat (`ariaActies.ts`, `Chat.tsx`, `mock.ts`, i18n):** kaart met de exacte opdracht en Uitvoeren / Niet doen; na lezen of uitvoeren gaat ARIA zelf verder met de uitkomst.
+**Getest:** UI-tests (`ariaActies.test.tsx`, `ChatBroncode.test.tsx`) en typecontrole groen; Rust-tests voor `aria_terminal`, `assistent` en `brain_core` (zie het rapport van de werktak).
+**Niet getest:** in de gebouwde desktop-app met een echt taalmodel.
+
 ## Proactieve briefings & WhatsApp-meldingen bij belangrijke signalen (B398) (03-12)
 
 🔄 Op de werktak `feat/proactive-briefings-and-signals`.

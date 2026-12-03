@@ -74,6 +74,7 @@ pub mod desktop_apps;
 pub mod aria_beheer;
 pub mod aria_web;
 pub mod aria_form;
+pub mod aria_terminal;
 pub mod arnet_broncode;
 pub mod broncode_github;
 pub mod capabilities;

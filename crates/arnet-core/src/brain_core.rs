@@ -311,7 +311,7 @@ pub struct Handeling {
     /// De naam die de AI gebruikt (`"soort"` in het antwoord).
     pub soort: &'static str,
     pub beschrijving: &'static str,
-    /// "laag" of "midden" (zoals `werk::ToolProfile`).
+    /// "laag", "midden" of "hoog" (zoals `werk::ToolProfile`); alles boven "laag" vraagt bevestiging.
     pub risico: &'static str,
     /// Verandert dit iets op je computer of bij een dienst? Dan mag ARIA het nooit zelf (via Goedkeuringen).
     pub verandert: bool,
@@ -324,7 +324,7 @@ const fn h(soort: &'static str, beschrijving: &'static str) -> Handeling {
 }
 
 /// Het register van ARIA's handelingen. Wat hier niet staat, kan ARIA niet aanvragen.
-const ARIA_HANDELINGEN: [Handeling; 16] = [
+const ARIA_HANDELINGEN: [Handeling; 19] = [
     h("website_openen", "Een website openen in je browser (alleen http(s), geen adressen in je eigen netwerk)"),
     h("zoeken_op_internet", "Een zoekpagina openen in je browser"),
     h("web_zoeken", "Op internet zoeken en de resultaten laten zien"),
@@ -352,6 +352,19 @@ const ARIA_HANDELINGEN: [Handeling; 16] = [
         soort: "arnet_code_wijzigen",
         beschrijving: "Een wijziging in de eigen broncode voorstellen (er gebeurt niets zonder jouw klik op Toepassen)",
         risico: "midden",
+        verandert: false,
+        bevestiging: true,
+    },
+    // B399: de inhoud van een document uit je bekende mappen lezen en erover verder denken (alleen lezen).
+    h("bestand_lezen", "De inhoud van een document uit je bekende mappen lezen (alleen lezen)"),
+    // B399: de tekst van een openbare webpagina lezen en erover verder denken (alleen lezen, geen eigen netwerk).
+    h("webpagina_lezen", "De tekst van een openbare webpagina lezen (alleen lezen)"),
+    // B399: een opdracht in de terminal is alleen een voorstel: de interface toont de exacte opdracht en wacht op
+    // "Uitvoeren"; bij de noodstop gebeurt niets en alles staat in het actielogboek.
+    Handeling {
+        soort: "terminal_opdracht",
+        beschrijving: "Een opdracht in de terminal van je computer voorstellen (er gebeurt niets zonder jouw klik op Uitvoeren)",
+        risico: "hoog",
         verandert: false,
         bevestiging: true,
     },
@@ -678,9 +691,12 @@ mod tests {
             "winkel_ophalen" => json!({"soort": soort, "winkel": "shopify"}),
             "arnet_code_lezen" => json!({"soort": soort, "bestand": "src/lib.rs"}),
             "arnet_code_testen" => json!({"soort": soort, "onderdeel": "core"}),
+            "bestand_lezen" => json!({"soort": soort, "naam": "offerte.docx"}),
+            "webpagina_lezen" => json!({"soort": soort, "url": "https://example.org/blog"}),
             _ => json!({"soort": soort}),
         };
-        for x in aria_handelingen().iter().filter(|x| x.soort != "arnet_code_wijzigen") {
+        // Codewijziging en terminalopdracht zijn voorstellen met een eigen veld (`read_code_edit`, `read_terminal`).
+        for x in aria_handelingen().iter().filter(|x| x.soort != "arnet_code_wijzigen" && x.soort != "terminal_opdracht") {
             assert!(vraag(voorbeeld(x.soort)).is_some(), "{} staat in het register maar ARIA voert hem niet uit", x.soort);
         }
         // Andersom: iets buiten het register kan ARIA niet aanvragen.
