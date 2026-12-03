@@ -5,6 +5,7 @@ import { Channel, invoke } from "@tauri-apps/api/core";
 import { createMockBackend } from "./mock";
 import { announceSecretsChanged } from "./events";
 import type {
+  BrowserDownload,
   ComputerBackup,
   ComputerFolder,
   ComputerProgram,
@@ -446,6 +447,10 @@ export interface Backend {
   /** ARNET Browser (B72): vensters met de systeem-WebView; websites hebben geen toegang tot ARNET. */
   browserOpen(input: string, isPrivate: boolean, profile: string): Promise<BrowserTab>;
   browserExternalOpen(input: string): Promise<string>;
+  /** Downloads uit de ARNET Browser, nieuwste eerst (met voortgang). */
+  browserDownloads(): Promise<BrowserDownload[]>;
+  /** Klaar bestand openen, of (`folder`) de map waar het staat. */
+  browserDownloadOpen(id: number, folder: boolean): Promise<void>;
   browserTabs(): Promise<BrowserTab[]>;
   browserGo(label: string, input: string): Promise<void>;
   browserAction(label: string, action: "terug" | "vooruit" | "herladen" | "voorgrond" | "sluiten"): Promise<void>;
@@ -1260,6 +1265,8 @@ export const tauriBackend: Backend = {
   ollamaOpenDownload: () => invoke("ollama_open_download"),
   browserOpen: (input, isPrivate, profile) => invoke("browser_open", { input, private: isPrivate, profile }),
   browserExternalOpen: (input) => invoke("browser_external_open", { input }),
+  browserDownloads: () => invoke("browser_downloads"),
+  browserDownloadOpen: (id, folder) => invoke("browser_download_open", { id, folder }),
   browserTabs: () => invoke("browser_tabs"),
   browserGo: (label, input) => invoke("browser_go", { label, input }),
   browserAction: (label, action) => invoke("browser_action", { label, action }),

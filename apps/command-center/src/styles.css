@@ -4538,3 +4538,20 @@ button.bubble.action:hover {
   flex: 1;
   min-width: 200px;
 }
+
+/* Klikbare links in het gesprek (openen in de ARNET Browser) */
+.rt-link { color: var(--act); text-decoration: underline; text-underline-offset: 2px; overflow-wrap: anywhere; cursor: pointer; }
+.rt-link:hover { text-decoration-thickness: 2px; }
+.ses-ext-link .rt-link { text-decoration: none; overflow: hidden; text-overflow: ellipsis; }
+.ses-ext-link .rt-link:hover { text-decoration: underline; }
+
+/* Downloads in Activiteit */
+.ses-download { display: flex; flex-direction: column; gap: 4px; }
+.ses-download strong { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.ses-dl-bar { position: relative; height: 6px; border-radius: 3px; background: color-mix(in srgb, var(--act) 15%, transparent); overflow: hidden; }
+.ses-dl-bar > span { display: block; height: 100%; border-radius: 3px; background: var(--act); transition: width 0.4s ease; }
+.ses-dl-bar.klaar > span { background: var(--ok, #2e9d5b); }
+.ses-dl-bar.mislukt > span { background: var(--danger, #d0453b); }
+.ses-dl-bar.onbekend.bezig > span { animation: ses-dl-slide 1.2s ease-in-out infinite; }
+@keyframes ses-dl-slide { 0% { transform: translateX(-100%); } 100% { transform: translateX(300%); } }
+@media (prefers-reduced-motion: reduce) { .ses-dl-bar.onbekend.bezig > span { animation: none; } }

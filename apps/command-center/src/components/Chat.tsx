@@ -19,6 +19,7 @@ import { ChatImages, IMAGE_DONE } from "./ChatImages";
 import { SentenceStream } from "../lib/sentences";
 import * as metrics from "../lib/voiceMetrics";
 import { done as speechDone, newTurn, say as speechSay } from "../lib/ariaSpeech";
+import { linkify } from "./ChatLink";
 import { extractReportTitle, isStructuredReport, QuickReportBar, ReportCard, ReportReaderModal, RichText } from "./ReportCard";
 
 export { RichText };
@@ -993,7 +994,7 @@ export function Chat({
     <div key={a.id} className="chat-msg-group">
       <div className="chat-msg user">
         <div className="chat-bubble">
-          <p>{a.text}</p>
+          <p>{linkify(a.text)}</p>
         </div>
       </div>
       <div className="chat-msg bot">
@@ -1016,7 +1017,7 @@ export function Chat({
               {a.results.map((r, i) => (
                 <li key={i}>
                   <span className={`badge ${r.outcome === "gelukt" ? "ok" : r.outcome === "onbekend" || r.outcome === "inloggen" ? "planned" : "danger"}`}>{t(`aria.state.${r.outcome}`)}</span>
-                  <span className="aria-act-msg">{r.message}</span>
+                  <span className="aria-act-msg">{linkify(r.message)}</span>
                   {r.files && (
                     <ul className="aria-files" aria-label={r.message}>
                       {r.files.map((f) => (
@@ -1366,7 +1367,7 @@ export function Chat({
                 </form>
               ) : m.role === "gebruiker" ? (
                 <>
-                  <p>{m.content}</p>
+                  <p>{linkify(m.content)}</p>
                   {(view?.attachments ?? []).some((a) => a.message_id === m.id) && (
                     <ul className="chat-attached" aria-label="Bijlagen bij dit bericht">
                       {(view?.attachments ?? []).filter((a) => a.message_id === m.id).map((a) => (

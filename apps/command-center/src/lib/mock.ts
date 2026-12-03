@@ -2885,6 +2885,12 @@ export function createMockBackend(
       if (browserHistory[0]?.url !== url) browserHistory.unshift({ id: browserHistory.length + 1, url, title: tab.title, visited_at: now() });
       return { ...tab };
     },
+    async browserDownloads() {
+      return [];
+    },
+    async browserDownloadOpen() {
+      throw "Downloads openen kan alleen in de desktop-app";
+    },
     async browserEmbedMode() {
       return "ingebouwd" as const;
     },

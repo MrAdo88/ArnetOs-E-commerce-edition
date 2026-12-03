@@ -3054,6 +3054,8 @@ pub fn run() {
             browser::browser_open,
             browser::browser_external_open,
             browser::browser_tabs,
+            browser::browser_downloads,
+            browser::browser_download_open,
             browser::browser_go,
             browser::browser_action,
             browser::browser_bookmarks,
