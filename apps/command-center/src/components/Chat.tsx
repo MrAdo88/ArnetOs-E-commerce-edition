@@ -1386,6 +1386,20 @@ export function Chat({
                   <BotText text={m.content} backend={backend} onOpenFiles={openFilesPage} />
                 )
               )}
+              {m.role === "assistent" && m.sources?.short_line && (
+                <details className="chat-sources">
+                  <summary>{m.sources.short_line}</summary>
+                  {m.sources.items.length > 0 && (
+                    <ul>
+                      {m.sources.items.map((src, idx) => (
+                        <li key={`${src.soort}-${idx}`}>
+                          <strong>{src.label}:</strong> {src.detail}
+                        </li>
+                      ))}
+                    </ul>
+                  )}
+                </details>
+              )}
               {m.created_at && !compact && !rail && (
                 <time className="chat-time" dateTime={m.created_at}>
                   {formatDateTime(m.created_at)}
