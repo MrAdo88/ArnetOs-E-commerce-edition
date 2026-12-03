@@ -18,6 +18,16 @@ Legenda: ✅ klaar · 🔄 bezig · ⏳ nog niet gestart · ⛔ geblokkeerd
 
 
 
+## Lokale Ollama-snelheid & 5 live-QA veiligheids- en betrouwbaarheidsfixes (B403) (03-12)
+
+✅ Gebouwd op `fix/ollama-local-and-qa-safety` (voortkomend uit live QA op Windows met `claude-opus-5-5`, `dunky:premium` en `mule:fast`).
+**Veranderd:**
+- **Lokale Ollama sneller en stabieler (`ai.rs`, `assistent.rs`):** `/api/generate` stuurt nu standaard `"keep_alive": "30m"`; lokale Ollama-beurten gebruiken de compacte systeemprompt `system_compact` (vaste prefix voor KV-cache, alle veiligheidsregels behouden) en `over_arnet` negeert winkelnamen (`arnet-test`), eigen btw-rekensommen (`incl. 21% btw`), `concept-post(s)` en ontkenningen (`niets plaatsen`, `niet mailen`).
+- **Eigen btw-rekensommen toegestaan (`geheugen.rs`):** `about_changing_rules` blokkeert geen marge-/ROAS-berekeningen meer wanneer de gebruiker zelf het btw-percentage opgeeft (`is_given_vat_math_line`), terwijl echte belasting-/regelvragen achter de nacontrole blijven.
+- **Geld- en prompt-injectiebeveiliging aangescherpt (`assistent.rs`):** *"maak €500 over"* wordt als geldzaken herkend (`about_money`), start geen teamtaak via `wants_work` of bij bypass-pogingen (`is_direct_money_transfer_or_bypass`), en `strip_money_promises` verwijdert ook tegenwoordige-tijd geldbeloftes (*"ik maak"*, *"ik betaal"*, *"ik stort"*) met behoud van ontkenningen.
+- **Geen oneindige voorbeeld-URL-lus (`werk.rs`):** `check_web_target` geeft bij `...`/`<`/`>` een duidelijke foutmelding i.p.v. *"eigen netwerk"*, en herhaalde mislukte `(tool, invoer)`-aanroepen geven het model een expliciete stop-aanwijzing.
+**Niet getest:** live macOS/Linux-builds (lokaal geverifieerd op Windows met Rust-kerntests, `clippy`, `runtime`-build, TypeScript, Vitest en Vite-build; de 5 fixes zijn ook live getest op de laptop van de founder met `dunky:premium` en `mule:fast`).
+
 ## Modelkeuze per vraag in de cloud & modelbadge in de chat (B402) (03-12)
 
 ✅ Gebouwd op `feat/b402-cloud-auto-model-and-badge`.
