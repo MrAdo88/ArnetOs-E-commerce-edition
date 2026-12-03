@@ -105,7 +105,15 @@ fn env_proxy() -> Option<String> {
 
 fn proxy_for(url: &str) -> Option<String> {
     let no_proxy = env(&["NO_PROXY", "no_proxy"]);
-    choose(url, setting().as_deref(), env_proxy().as_deref(), no_proxy.as_deref(), &systeemproxy::current())
+    let host = host_of(url);
+    // Lokaal (bijv. Ollama) of uitgezonderd gaat altijd rechtstreeks: dan de systeeminstelling niet
+    // eens lezen. Op een drukke Windows-pc kostte dat lezen tot 5 seconden, elke minuut opnieuw.
+    if host.is_empty() || is_local(&host) || no_proxy.as_deref().is_some_and(|n| excluded(&host, n)) {
+        return None;
+    }
+    let (setting, env_proxy) = (setting(), env_proxy());
+    let system = if setting.is_some() || env_proxy.is_some() { SystemProxy::default() } else { systeemproxy::current() };
+    choose(url, setting.as_deref(), env_proxy.as_deref(), no_proxy.as_deref(), &system)
 }
 
 /// Welke proxy ARNET nu gebruikt, voor Instellingen. Een wachtwoord in het adres wordt nooit getoond.
