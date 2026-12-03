@@ -2091,6 +2091,7 @@ de dagelijkse briefing vernieuwen en tonen (\'geef mijn briefing\', \'dagelijkse
 controleren (\'controleer belangrijke signalen\', \'welke belangrijke signalen zijn er?\') en de briefing na bevestiging \
 via WhatsApp of bureaublad sturen (\'stuur mijn briefing via WhatsApp\'), \
 bronnen achter cijfers en feiten tonen (\'waar komt dat vandaan?\', \'welke bronnen heb je gebruikt?\'), \
+het dagoverzicht van zelfstandig uitgevoerde routines, automatiseringen en gebeurtenissen tonen (\'wat deed je zelf vandaag?\', \'dit deed ik zelf\'), \
 en de eigen ArnetOS-broncode inspecteren, doorzoeken, testen (\'draai arnetos tests\') en \
 (na goedkeuring van de gebruiker, met automatische back-up en git-diff) aanpassen (\'toon arnetos broncode\', \'zoek in \
 arnetos code naar ...\', \'vervang in arnetos bestand ... \"oud\" door \"nieuw\"\'). Vraagt de gebruiker OF je iets uit deze lijst kunt, of kwam zo\'n verzoek toch bij jou terecht, \
@@ -2998,6 +2999,11 @@ fn respond_inner(
             None if crate::brain_core::bronnen::vraagt_bron(text) => {
                 let latest = crate::brain_core::bronnen::latest_for_conversation(conn, id)?;
                 Some(crate::brain_core::bronnen::details_tekst(latest.as_ref(), lang == Lang::En))
+            }
+            // B401: "wat deed je zelf vandaag?" / "dit deed ik zelf": dagoverzicht van routines & gebeurtenissen, zonder AI.
+            None if crate::gebeurtenissen::vraagt_dit_deed_ik_zelf(text) => {
+                let summary = crate::gebeurtenissen::self_done_today(conn, paths)?;
+                Some(crate::gebeurtenissen::self_done_text(&summary, lang == Lang::En))
             }
             // B396: "controleer mijn koppelingen": alles wat gekoppeld is nu echt (alleen lezend) testen.
             None if crate::koppelingcheck::gevraagd(text) => Some(match crate::koppelingcheck::controleer(conn, paths, settings, endpoints) {

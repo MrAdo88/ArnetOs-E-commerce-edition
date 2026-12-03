@@ -206,10 +206,12 @@ function EventMail() {
 export function BusinessEvents() {
   const { backend } = useApp();
   const agents = usePolled(useCallback(() => backend.listAgents(), [backend]));
+  const selfDone = usePolled(useCallback(() => backend.selfDoneToday(), [backend]), 15000);
   const agentName = (id: string) => (agents.data ?? []).find((a) => a.id === id)?.name ?? id;
   const [kinds, setKinds] = useState<EventKind[] | null>(null);
   const [max, setMax] = useState<Record<string, string>>({});
   const [note, setNote] = useState<{ ok: boolean; text: string } | null>(null);
+  const [pauseBusy, setPauseBusy] = useState(false);
   useEffect(() => {
     void backend
       .eventKinds()
@@ -281,6 +283,58 @@ export function BusinessEvents() {
         <p className={note.ok ? "ok-text" : "error-text"} role="status">
           {note.text}
         </p>
+      )}
+      {selfDone.data && (
+        <div className="stack" role="region" aria-label="Dit deed ARNET vandaag zelf">
+          <div className="row between wrap">
+            <div>
+              <h3>Dit deed ARNET vandaag zelf ({selfDone.data.day})</h3>
+              <p className="muted small">
+                {selfDone.data.items.length
+                  ? `${selfDone.data.items.length} zelfstandige actie(s) vandaag — elke stap met reden.`
+                  : "Vandaag niets zelfstandig uitgevoerd; alles wacht op jouw goedkeuring of routines staan uit."}
+              </p>
+            </div>
+            <button
+              type="button"
+              className="btn small"
+              disabled={pauseBusy}
+              onClick={async () => {
+                setPauseBusy(true);
+                try {
+                  const next = !selfDone.data!.paused;
+                  await backend.businessPause(next);
+                  await selfDone.reload();
+                  setNote({
+                    ok: true,
+                    text: next ? "Automatische winkelroutines staan nu op pauze." : "Automatische winkelroutines zijn hervat.",
+                  });
+                } catch (e) {
+                  setNote({ ok: false, text: errorText(e) });
+                } finally {
+                  setPauseBusy(false);
+                }
+              }}
+            >
+              {selfDone.data.paused ? "Routines hervatten" : "Routines pauzeren"}
+            </button>
+          </div>
+          {selfDone.data.items.length > 0 && (
+            <ul className="cm-list">
+              {selfDone.data.items.slice(0, 10).map((it, idx) => (
+                <li key={`${it.category}-${idx}`} className="row between wrap">
+                  <div>
+                    <strong>{it.title}</strong>
+                    <span className="muted small block">Waarom: {it.why}</span>
+                  </div>
+                  <span className="muted small nowrap">
+                    {it.status} · {formatDateTime(it.at)}
+                  </span>
+                </li>
+              ))}
+            </ul>
+          )}
+        </div>
       )}
       <EventMail />
     </section>

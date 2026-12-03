@@ -31,4 +31,26 @@ describe("Vanzelf na een gebeurtenis (B348)", () => {
     expect(await card.findByText("Factuur betaald: daglimiet 4 bewaard.")).toBeTruthy();
     expect((await backend.eventKinds()).find((k) => k.kind === "factuur_betaald")?.updated_at).toBe(start);
   });
+
+  it("B401: toont de 3 extra gebeurtenissen (standaard uit) en het overzicht 'Dit deed ARNET vandaag zelf' met pauzeknop", async () => {
+    const backend = createMockBackend();
+    render(<App backend={backend} />);
+    await screen.findByText("Systeemstatus");
+    fireEvent.click((await screen.findAllByRole("button", { name: /^Taken/ }))[0]);
+    const card = within(await screen.findByRole("region", { name: "Vanzelf na een gebeurtenis" }));
+    for (const label of ["Factuur te laat", "Product uitverkocht", "Bestelling geannuleerd"]) {
+      const row = within(card.getByRole("listitem", { name: `Gebeurtenis ${label}` }));
+      expect(row.getByText("uit")).toBeTruthy();
+    }
+    const selfCard = within(await screen.findByRole("region", { name: "Dit deed ARNET vandaag zelf" }));
+    expect(selfCard.getByText(/Vandaag niets zelfstandig uitgevoerd/)).toBeTruthy();
+    fireEvent.click(selfCard.getByRole("button", { name: "Routines pauzeren" }));
+    expect(await card.findByText("Automatische winkelroutines staan nu op pauze.")).toBeTruthy();
+    expect(await selfCard.findByRole("button", { name: "Routines hervatten" })).toBeTruthy();
+
+    // Ook in de chat: "wat deed je zelf vandaag?" zonder AI-aanroep.
+    const v = await backend.assistantAsk("aria", null, "Wat deed je zelf vandaag?");
+    expect(v.messages.at(-1)?.content).toContain("voerde ARNET niets zelfstandig uit");
+    expect(v.messages.at(-1)?.content).toContain("op pauze");
+  });
 });

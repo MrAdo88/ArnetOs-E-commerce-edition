@@ -2077,11 +2077,14 @@ export function createMockBackend(
   };
   // Gebeurtenis (B331): standaard uit. De demo heeft geen agent-runtime, dus start hier nooit vanzelf iets.
   let eventCfg: EventConfig = { enabled: false, max_per_day: 3, updated_at: null };
-  // B348: zelfde soorten en regels als gebeurtenissen::ZAKELIJK (standaard uit, 1–10 per dag, startmoment blijft bij wijzigen).
+  // B348/B401: zelfde soorten en regels als gebeurtenissen::ZAKELIJK (standaard uit, 1–10 per dag, startmoment blijft bij wijzigen).
   const eventKinds: EventKind[] = [
     { kind: "factuur_betaald", name: "Factuur betaald", enabled: false, max_per_day: 3, updated_at: null, agent: "facturatie" },
+    { kind: "factuur_te_laat", name: "Factuur te laat", enabled: false, max_per_day: 3, updated_at: null, agent: "facturatie" },
     { kind: "offerte_geaccepteerd", name: "Offerte geaccepteerd", enabled: false, max_per_day: 3, updated_at: null, agent: "facturatie" },
     { kind: "nieuwe_klant", name: "Nieuwe klant in Relaties", enabled: false, max_per_day: 3, updated_at: null, agent: "klantenservice" },
+    { kind: "product_uitverkocht", name: "Product uitverkocht", enabled: false, max_per_day: 3, updated_at: null, agent: "shopify" },
+    { kind: "bestelling_geannuleerd", name: "Bestelling geannuleerd", enabled: false, max_per_day: 3, updated_at: null, agent: "klantenservice" },
   ];
   // Rechten per winkel (B321): moment van de laatste demo-controle.
   let shopRightsChecked: string | null = null;
@@ -6060,6 +6063,30 @@ export function createMockBackend(
       append(enabled ? "Gebeurtenis aangezet" : "Gebeurtenis uitgezet", `${k.name}: specialist inzetten (hooguit ${k.max_per_day} per dag)`, "Gebruiker");
       return { ...k };
     },
+    async selfDoneToday() {
+      const day = localDay();
+      const items = [
+        ...automationRunsStore
+          .filter((r) => (r.started_at ?? r.scheduled_for).startsWith(day) && r.state !== "gepland")
+          .map((r) => ({
+            category: "automatisering",
+            title: automations.find((a) => a.id === r.automation_id)?.title ?? `Automatisering #${r.automation_id}`,
+            why: "Geplande automatisering",
+            status: r.state,
+            at: r.started_at ?? r.scheduled_for,
+          })),
+        ...approvals
+          .filter((a) => a.status === "automatisch" && a.created_at.startsWith(day))
+          .map((a) => ({
+            category: "auto_goedkeuring",
+            title: `${a.title}${a.amount_cents !== null ? ` (${formatCents(a.amount_cents)})` : ""}`,
+            why: `Binnen automatische daglimiet van ${a.agent_name}`,
+            status: "goedgekeurd",
+            at: a.created_at,
+          })),
+      ].sort((a, b) => b.at.localeCompare(a.at));
+      return { day, paused: businessPaused, emergency_stop: stop.active, items };
+    },
     async shopContext() {
       // Zelfde regels als bedrijfscontext.rs: vers uitgerekend, geen gegevens = null (nooit 0), doelen alleen
       // uit goedgekeurde, gedeelde herinneringen met project "Winkel" of de naam van één winkel.
@@ -8802,6 +8829,27 @@ export function createMockBackend(
           geheugenInGesprek(t, laatsteAria, vraagVoorLaatste) ??
           (vraagtActies(t) ? actiesStand() : null) ??
           (vraagtBron(t) ? bronnenDetailsTekst(conv.id, /^(where|what)/i.test(t.trim())) : null) ??
+          ((() => {
+            const clean = t.trim().toLowerCase().replace(/[?!.\s]+$/, "");
+            const pats = [
+              "dit deed ik zelf",
+              "wat deed je zelf vandaag",
+              "wat deed je vandaag zelf",
+              "wat heeft arnet zelf gedaan",
+              "wat deden de routines vandaag",
+              "wat deden de automatiseringen vandaag",
+              "what did you do automatically today",
+            ];
+            return pats.some((p) => clean === p || clean.endsWith(p));
+          })()
+            ? await api.selfDoneToday().then((sd) => {
+                const lines = sd.items.length
+                  ? [`Dit deed ARNET vandaag zelf (${sd.day}, ${sd.items.length} punt(en)):`, ...sd.items.map((i) => `- ${i.title} — ${i.status} (waarom: ${i.why})`)]
+                  : [`Vandaag (${sd.day}) voerde ARNET niets zelfstandig uit — alles wacht op jouw goedkeuring of routines/gebeurtenissen staan uit.`];
+                if (sd.paused) lines.push("Let op: automatische winkelroutines staan momenteel op pauze.");
+                return lines.join("\n");
+              })
+            : null) ??
           (koppelingenGevraagd(t)
             ? `${KOPPELINGEN_KOP} (demo; alleen gelezen, niets verstuurd of gewijzigd):\n\nDit is de demo: er is niets echt gekoppeld, dus er valt niets te testen. In de app test ARNET hier elke AI-aanbieder en winkel alleen lezend, en zegt "niet getest" waar ARNET nog geen testaanroep heeft.`
             : null) ??

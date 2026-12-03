@@ -18,6 +18,14 @@ Legenda: ✅ klaar · 🔄 bezig · ⏳ nog niet gestart · ⛔ geblokkeerd
 
 
 
+## Extra gebeurtenissen & dagoverzicht "Dit deed ik zelf" (B401) (03-12)
+
+✅ Gebouwd op `feat/b401-autonomy-summary-and-events`.
+**Veranderd:**
+- **Extra gebeurtenissen (`gebeurtenissen.rs`, `mock.ts`):** *Factuur te laat* (incl. 1-klik *Als mail klaarzetten* naar Goedkeuringen), *Product uitverkocht* en *Bestelling geannuleerd* — alle drie standaard uit, nooit dubbel, en nooit automatisch versturen of terugbetalen.
+- **"Dit deed ik zelf"-dagoverzicht & rem (`gebeurtenissen.rs`, `assistent.rs`, `ceo.rs`, `apps.rs`, `Automations.tsx`, `mock.ts`):** bundelt alle vandaag zelfstandig uitgevoerde routines, automatiseringen, gebeurtenissen en automatische daglimiet-goedkeuringen met reden; direct opvraagbaar via *"wat deed je zelf vandaag?"* (zonder AI) en zichtbaar in Taken → Gebeurtenissen met directe knop **Routines pauzeren / hervatten**.
+**Niet getest:** live in de gebouwde Windows/macOS/Linux desktop-app.
+
 ## Bronregel onder antwoorden met cijfers en feiten (B399, ARIA-feedback fase 5) (03-12)
 
 ✅ Gebouwd op `feat/b399-source-citations`.
