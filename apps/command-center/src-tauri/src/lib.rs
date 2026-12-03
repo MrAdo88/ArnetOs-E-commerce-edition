@@ -58,7 +58,7 @@ use arnet_core::facturatie::{self, Invoice, NewInvoice};
 use arnet_core::finance::{self, Overview, Report};
 use arnet_core::klantenservice::{self, SupportMessage};
 use arnet_core::marketing::{self, Concept, SeoIssue};
-use arnet_core::notify::{self, ChannelResult, Notification};
+use arnet_core::notify::{self, BriefingSendReport, ChannelResult, Notification, SignalCheckReport};
 use arnet_core::runtime::{self, RuntimeStatus};
 use arnet_core::secrets;
 use arnet_core::shopify::{self, Order, Product, ShopInfo, Summary};
@@ -477,7 +477,24 @@ fn dev_open_project(path: String) -> Result<(), String> {
 
 #[tauri::command]
 fn set_agent_limits(agent_id: String, auto_limit_cents: Cents, hard_limit_cents: Option<Cents>) -> Result<Agent, String> {
-    agents::set_limits(&conn()?, &paths()?, &agent_id, auto_limit_cents, hard_limit_cents)
+    let p = paths()?;
+    let c = conn()?;
+    let old = agents::get(&c, &agent_id)?;
+    let updated = agents::set_limits(&c, &p, &agent_id, auto_limit_cents, hard_limit_cents)?;
+    if old.auto_limit_cents != updated.auto_limit_cents || old.hard_limit_cents != updated.hard_limit_cents {
+        let fmt_lim = |v: Option<Cents>| v.map(arnet_core::db::euro).unwrap_or_else(|| "geen".into());
+        let detail = format!(
+            "automatisch {} → {}, hard {} → {} per dag",
+            arnet_core::db::euro(old.auto_limit_cents),
+            arnet_core::db::euro(updated.auto_limit_cents),
+            fmt_lim(old.hard_limit_cents),
+            fmt_lim(updated.hard_limit_cents)
+        );
+        if let Ok(settings) = store::load_settings(&p) {
+            let _ = notify::record_budget_change(&c, &settings, &updated.name, &detail);
+        }
+    }
+    Ok(updated)
 }
 
 // --- Instellingen per agent (B60): model, instructies, autonomie, rechten, budget ---
@@ -1303,7 +1320,20 @@ fn list_platforms() -> Result<Vec<Platform>, String> {
 
 #[tauri::command]
 fn set_platform_limit(platform: String, hard_limit_cents: Option<Cents>) -> Result<(), String> {
-    agents::set_platform_limit(&conn()?, &paths()?, &platform, hard_limit_cents)
+    let p = paths()?;
+    let c = conn()?;
+    let prev = agents::platforms(&c)?.into_iter().find(|pl| pl.platform == platform);
+    agents::set_platform_limit(&c, &p, &platform, hard_limit_cents)?;
+    if let Some(old) = prev {
+        if old.hard_limit_cents != hard_limit_cents {
+            let fmt_lim = |v: Option<Cents>| v.map(arnet_core::db::euro).unwrap_or_else(|| "geen".into());
+            let detail = format!("hard {} → {} per dag", fmt_lim(old.hard_limit_cents), fmt_lim(hard_limit_cents));
+            if let Ok(settings) = store::load_settings(&p) {
+                let _ = notify::record_budget_change(&c, &settings, &old.label, &detail);
+            }
+        }
+    }
+    Ok(())
 }
 
 /// Expliciet gebruikersverzoek: maximaal één lokaal, gecontroleerd conceptadvies.
@@ -1419,6 +1449,45 @@ async fn send_test_notification() -> Result<Vec<ChannelResult>, String> {
     blocking(move || {
         let ch = notify::channels(&settings, &Endpoints::default().callmebot, notify::DESKTOP_PROGRAM)?;
         notify::send_test(&p, &ch)
+    })
+    .await
+}
+
+/// B398: controleert direct alle belangrijke signalen en verstuurt wat mag volgens stille uren en daglimiet.
+#[tauri::command]
+async fn notifications_check_now() -> Result<SignalCheckReport, String> {
+    let p = paths()?;
+    let settings = store::load_settings(&p)?;
+    blocking(move || {
+        let c = db::open(&p)?;
+        let ch = notify::channels(&settings, &Endpoints::default().callmebot, notify::DESKTOP_PROGRAM)?;
+        notify::check_and_deliver(&c, &p, &settings, &ch)
+    })
+    .await
+}
+
+/// B398: maakt op verzoek direct een actuele briefing op basis van de laatste echte feiten.
+#[tauri::command]
+async fn briefing_refresh_now() -> Result<Briefing, String> {
+    let p = paths()?;
+    let settings = store::load_settings(&p)?;
+    blocking(move || {
+        let c = db::open(&p)?;
+        ceo::refresh_briefing(&c, &p, &settings, &Endpoints::default())
+    })
+    .await
+}
+
+/// B398: vernieuwt de briefing en verstuurt deze direct via de ingestelde kanalen (WhatsApp / bureaublad).
+#[tauri::command]
+async fn briefing_send_now() -> Result<BriefingSendReport, String> {
+    let p = paths()?;
+    let settings = store::load_settings(&p)?;
+    blocking(move || {
+        let c = db::open(&p)?;
+        let endpoints = Endpoints::default();
+        let ch = notify::channels(&settings, &endpoints.callmebot, notify::DESKTOP_PROGRAM)?;
+        notify::send_briefing_now(&c, &p, &settings, &endpoints, &ch)
     })
     .await
 }
@@ -3208,6 +3277,9 @@ pub fn run() {
             shopify_orders,
             list_notifications,
             send_test_notification,
+            notifications_check_now,
+            briefing_refresh_now,
+            briefing_send_now,
             finance_overview,
             finance_set_cost,
             finance_latest_report,

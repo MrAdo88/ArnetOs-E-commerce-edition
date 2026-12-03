@@ -121,6 +121,7 @@ import type {
   Agent,
   AgentProfileKeys,
   Approval,
+  Briefing,
   Transaction,
   ObsStatus,
   PlannedStream,
@@ -1527,6 +1528,56 @@ export function createMockBackend(
       error: null,
     },
   ];
+  let currentBriefing: Briefing | null = {
+    day: localDay(),
+    source: "sjabloon",
+    text: "Goedemorgen. Dit is de stand van je bedrijf volgens de agents:\n• Goedkeuringen die op de gebruiker wachten: 2\n• Acties met geld wachten altijd op jouw goedkeuring, tenzij je per agent een limiet hebt ingesteld.",
+    created_at: new Date().toISOString(),
+  };
+  const enqueueNotification = (kind: string, text: string): boolean => {
+    if (notifications.some((n) => n.kind === kind && n.text === text && n.status !== "vervallen")) return false;
+    notifications.push({
+      id: (notifications.at(-1)?.id ?? 0) + 1,
+      kind,
+      text,
+      created_at: new Date().toISOString(),
+      status: "wacht",
+      sent_at: null,
+      channels: null,
+      attempts: 0,
+      error: null,
+    });
+    return true;
+  };
+  const buildMockBriefing = (): Briefing => {
+    const waitingApprovals = approvals.filter((a) => a.status === "wacht").length;
+    const blockedToday = approvals.filter((a) => a.status === "geblokkeerd").length;
+    const waitingWork = workItems.filter((w) => w.state === "BLOCKED" && !w.next_action.startsWith("wacht op "));
+    const spent = agents.reduce((sum, a) => sum + a.kpi.spent_today_cents, 0);
+    const done = agents.reduce((sum, a) => sum + a.kpi.done, 0);
+    const failed = agents.reduce((sum, a) => sum + a.kpi.failed, 0);
+    const open = agents.reduce((sum, a) => sum + a.kpi.open, 0);
+    const lines = [
+      `• Goedkeuringen die op de gebruiker wachten: ${waitingApprovals}`,
+      `• Taken afgerond: ${done}, mislukt: ${failed}, nog open: ${open}`,
+      `• Goedgekeurde uitgaven vandaag: ${formatCents(spent)}`,
+    ];
+    if (blockedToday > 0) lines.push(`• Geblokkeerde uitgaven vandaag door budgetlimiet: ${blockedToday}`);
+    if (waitingWork.length > 0) {
+      lines.push(`• Opdrachten die op jouw input wachten: ${waitingWork.length} (${waitingWork.slice(0, 3).map((w) => `${w.agent_name}: ${w.title}`).join("; ")})`);
+    }
+    const lowStock = shopSynced ? shopProducts.filter((p) => p.tracks_inventory && p.inventory !== null && p.inventory <= 5).map((p) => p.title) : [];
+    if (lowStock.length > 0) lines.push(`• Bijna uitverkocht: ${lowStock.join(", ")}`);
+    const hour = new Date().getHours();
+    const hello = hour >= 5 && hour <= 11 ? "Goedemorgen" : hour >= 12 && hour <= 17 ? "Goedemiddag" : "Goedenavond";
+    currentBriefing = {
+      day: localDay(),
+      source: "sjabloon",
+      text: `${hello}. Dit is de stand van je bedrijf volgens de agents:\n${lines.join("\n")}\nActies met geld wachten altijd op jouw goedkeuring, tenzij je per agent een limiet hebt ingesteld.`,
+      created_at: new Date().toISOString(),
+    };
+    return { ...currentBriefing };
+  };
   const emptySummary = (): ShopSummary => ({
     shop_name: null,
     currency: null,
@@ -3781,9 +3832,18 @@ export function createMockBackend(
       if (!a) throw `Onbekende agent: ${agentId}`;
       if (hardLimitCents !== null && autoLimitCents > hardLimitCents)
         throw "De automatische limiet mag niet hoger zijn dan de harde limiet";
+      const oldAuto = a.auto_limit_cents;
+      const oldHard = a.hard_limit_cents;
       a.auto_limit_cents = autoLimitCents;
       a.hard_limit_cents = hardLimitCents;
       append("Limieten gewijzigd", a.name);
+      if (settings.notify_budget && (oldAuto !== autoLimitCents || oldHard !== hardLimitCents)) {
+        const lim = (v: number | null) => (v === null ? "geen" : formatCents(v));
+        enqueueNotification(
+          "budget",
+          `Budget gewijzigd — ${a.name}: automatisch ${formatCents(oldAuto)} → ${formatCents(autoLimitCents)}, hard ${lim(oldHard)} → ${lim(hardLimitCents)} per dag`,
+        );
+      }
       return { ...a };
     },
     async memoryList(agentId) {
@@ -5619,8 +5679,13 @@ export function createMockBackend(
     async setPlatformLimit(platform, hardLimitCents) {
       const p = platforms.find((x) => x.platform === platform);
       if (!p) throw `Onbekend platform: ${platform}`;
+      const oldHard = p.hard_limit_cents;
       p.hard_limit_cents = hardLimitCents;
       append("Platformlimiet gewijzigd", p.label);
+      if (settings.notify_budget && oldHard !== hardLimitCents) {
+        const lim = (v: number | null) => (v === null ? "geen" : formatCents(v));
+        enqueueNotification("budget", `Budget gewijzigd — ${p.label}: hard ${lim(oldHard)} → ${lim(hardLimitCents)} per dag`);
+      }
     },
     async listTasks(limit) {
       return tasks.slice(0, limit).map((t) => ({ ...t }));
@@ -5710,7 +5775,37 @@ export function createMockBackend(
       return { alive: false, status: null };
     },
     async latestBriefing() {
-      return null;
+      return currentBriefing ? { ...currentBriefing } : null;
+    },
+    async briefingRefreshNow() {
+      const b = buildMockBriefing();
+      append("Briefing vernieuwd", `Bron: ${b.source}`, "CEO");
+      return b;
+    },
+    async briefingSendNow() {
+      if (stop.active) throw "Noodstop is actief: er worden geen berichten verstuurd zolang de noodstop aan staat.";
+      const channels: ChannelResult[] = [];
+      if (settings.whatsapp_phone && secrets.has("callmebot_api_key"))
+        channels.push({ channel: "WhatsApp", ok: true, message: "Verstuurd" });
+      if (settings.notify_desktop) channels.push({ channel: "bureaublad", ok: true, message: "Getoond" });
+      if (!channels.length)
+        throw "Er is geen kanaal ingesteld: vul je WhatsApp-nummer en CallMeBot-sleutel in, of zet bureaubladmeldingen aan";
+      const briefing = buildMockBriefing();
+      const sentAt = new Date().toISOString();
+      const via = channels.map((c) => c.channel).join(", ");
+      notifications.push({
+        id: (notifications.at(-1)?.id ?? 0) + 1,
+        kind: "briefing",
+        text: `Briefing van de CEO-agent:\n${briefing.text}`,
+        created_at: sentAt,
+        status: "verstuurd",
+        sent_at: sentAt,
+        channels: via,
+        attempts: 1,
+        error: null,
+      });
+      append("Briefing handmatig verstuurd", channels.map((c) => `${c.channel}: gelukt`).join("; "));
+      return { briefing, channels };
     },
     async clearDemo() {
       tasks.length = 0;
@@ -6211,6 +6306,83 @@ export function createMockBackend(
       if (!results.length) throw "Er is geen kanaal ingesteld: vul je WhatsApp-nummer en CallMeBot-sleutel in, of zet bureaubladmeldingen aan";
       append("Testmelding verstuurd", results.map((r) => `${r.channel}: gelukt`).join("; "));
       return results;
+    },
+    async notificationsCheckNow() {
+      const hasWhatsapp = Boolean(settings.whatsapp_phone && secrets.has("callmebot_api_key"));
+      const hasDesktop = Boolean(settings.notify_desktop);
+      const channelsConfigured = hasWhatsapp || hasDesktop;
+      if (stop.active) {
+        const waitingList = notifications.filter((n) => n.status === "wacht");
+        return {
+          collected: 0,
+          sent: 0,
+          pending: waitingList.length,
+          waiting: "noodstop is actief",
+          channels_configured: channelsConfigured,
+          emergency_stop: true,
+          highlights: waitingList.slice(-5).reverse().map((n) => n.text),
+        };
+      }
+      let collected = 0;
+      if (settings.notify_approvals) {
+        for (const a of approvals.filter((x) => x.status === "wacht")) {
+          const amt = a.amount_cents !== null ? ` (${formatCents(a.amount_cents)})` : "";
+          const demo = a.demo ? " [demo]" : "";
+          if (enqueueNotification("goedkeuring", `Goedkeuring nodig — ${a.agent_name}: ${a.title}${amt}${demo}`)) collected += 1;
+        }
+        for (const w of workItems.filter((x) => x.state === "BLOCKED" && !x.next_action.startsWith("wacht op ") && x.approval_id === null)) {
+          const reason = w.next_action.trim() || "heeft jouw input nodig";
+          if (enqueueNotification("werk", `Opdracht wacht op jou — ${w.agent_name}: ${w.title} (${reason})`)) collected += 1;
+        }
+      }
+      if (settings.notify_budget) {
+        for (const a of approvals.filter((x) => x.status === "geblokkeerd")) {
+          if (enqueueNotification("budget", `Uitgave geblokkeerd — ${a.agent_name}: ${a.title} (${a.reason ?? "harde limiet bereikt"})`)) collected += 1;
+        }
+      }
+      const hour = new Date().getHours();
+      const inQuiet =
+        settings.quiet_from !== settings.quiet_until &&
+        (settings.quiet_from < settings.quiet_until
+          ? hour >= settings.quiet_from && hour < settings.quiet_until
+          : hour >= settings.quiet_from || hour < settings.quiet_until);
+      let sent = 0;
+      let waiting: string | null = null;
+      const queue = notifications.filter((n) => n.status === "wacht");
+      if (queue.length > 0) {
+        if (!channelsConfigured) {
+          waiting = "geen kanaal ingesteld";
+        } else if (inQuiet) {
+          waiting = "stille uren";
+        } else {
+          const via = [hasWhatsapp && "WhatsApp", hasDesktop && "bureaublad"].filter(Boolean).join(", ");
+          const sentAt = new Date().toISOString();
+          for (const n of queue.slice(0, 8)) {
+            n.status = "verstuurd";
+            n.sent_at = sentAt;
+            n.channels = via;
+            n.attempts += 1;
+            sent += 1;
+          }
+          append("Melding verstuurd", `${sent} melding(en) via ${via}`, "Executive Assistant");
+        }
+      }
+      const pendingCount = notifications.filter((n) => n.status === "wacht").length;
+      const highlights = notifications
+        .filter((n) => n.status === "wacht" || n.status === "verstuurd")
+        .slice(-5)
+        .reverse()
+        .map((n) => n.text);
+      append("Signalen gecontroleerd", `${collected} nieuw, ${sent} verstuurd, ${pendingCount} wachtend`, "Executive Assistant");
+      return {
+        collected,
+        sent,
+        pending: pendingCount,
+        waiting,
+        channels_configured: channelsConfigured,
+        emergency_stop: false,
+        highlights,
+      };
     },
     async financeOverview() {
       return financeOverview();

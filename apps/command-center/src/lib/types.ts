@@ -741,6 +741,23 @@ export interface ChannelResult {
   message: string;
 }
 
+/** B398: resultaat van een directe signaalcontrole via de Executive Assistant. */
+export interface SignalCheckReport {
+  collected: number;
+  sent: number;
+  pending: number;
+  waiting: string | null;
+  channels_configured: boolean;
+  emergency_stop: boolean;
+  highlights: string[];
+}
+
+/** B398: resultaat van het direct versturen van de actuele briefing via WhatsApp / bureaublad. */
+export interface BriefingSendReport {
+  briefing: Briefing;
+  channels: ChannelResult[];
+}
+
 // --- Fase 6: Finance-agent ---
 
 export interface FinanceDay {

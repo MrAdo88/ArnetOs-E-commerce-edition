@@ -2073,6 +2073,9 @@ openstaande goedkeuringen in de chat tonen en door de gebruiker laten accepteren
 \'keur goed\', \'keur <naam> goed\', \'keur alle goedkeuringen goed\', \'wijs <naam> af\'), \
 opdrachten die bij de gebruiker liggen tonen en op verzoek weer oppakken of hervatten (\'wat ligt er bij mij?\', \
 \'hervat mijn openstaande opdracht\', \'doe jij dat maar\', \'voer dit uit\'), \
+de dagelijkse briefing vernieuwen en tonen (\'geef mijn briefing\', \'dagelijkse briefing\'), belangrijke signalen \
+controleren (\'controleer belangrijke signalen\', \'welke belangrijke signalen zijn er?\') en de briefing na bevestiging \
+via WhatsApp of bureaublad sturen (\'stuur mijn briefing via WhatsApp\'), \
 en de eigen ArnetOS-broncode inspecteren, doorzoeken, testen (\'draai arnetos tests\') en \
 (na goedkeuring van de gebruiker, met automatische back-up en git-diff) aanpassen (\'toon arnetos broncode\', \'zoek in \
 arnetos code naar ...\', \'vervang in arnetos bestand ... \"oud\" door \"nieuw\"\'). Vraagt de gebruiker OF je iets uit deze lijst kunt, of kwam zo\'n verzoek toch bij jou terecht, \
