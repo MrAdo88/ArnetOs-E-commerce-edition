@@ -84,6 +84,9 @@ pub struct Message {
     /// B399 (ARIA-feedback fase 5): bronregel en brondetails bij cijfers/feiten; weg bij groeten en uitleg.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub sources: Option<crate::brain_core::bronnen::BronOverzicht>,
+    /// B402 (ARIA-feedback): welk AI-model dit antwoord schreef (bijv. "openai · gpt-4o-mini"); leeg zonder AI-aanroep.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub model_used: Option<String>,
 }
 
 /// Een specialist die voor dit gesprek werkt (met de echte status van zijn werkstroom).
@@ -210,11 +213,12 @@ fn conversation(conn: &Connection, id: i64) -> Result<Conversation, String> {
 fn messages(conn: &Connection, id: i64, include_display_only: bool) -> Result<Vec<Message>, String> {
     let mut sources = crate::brain_core::bronnen::load_for_conversation(conn, id)?;
     let mut stmt = conn
-        .prepare("SELECT id, role, content, created_at, soort FROM conversation_messages WHERE conversation_id = ?1 AND (?2 OR display_only = 0) ORDER BY id")
+        .prepare("SELECT id, role, content, created_at, soort, model_used FROM conversation_messages WHERE conversation_id = ?1 AND (?2 OR display_only = 0) ORDER BY id")
         .map_err(err)?;
     let rows = stmt
         .query_map(params![id, include_display_only], |r| {
             let msg_id: i64 = r.get(0)?;
+            let model_raw: String = r.get(5)?;
             Ok(Message {
                 id: msg_id,
                 role: r.get(1)?,
@@ -222,6 +226,7 @@ fn messages(conn: &Connection, id: i64, include_display_only: bool) -> Result<Ve
                 created_at: r.get(3)?,
                 soort: r.get(4)?,
                 sources: sources.remove(&msg_id),
+                model_used: (!model_raw.trim().is_empty()).then_some(model_raw),
             })
         })
         .map_err(err)?
@@ -3217,6 +3222,8 @@ dat deel van het gesprek niet meer ziet en vraag het na; zeg niet dat het niet g
             return view(conn, id);
         }
     };
+    // B402: onthoud welk AI-model dit antwoord schreef (voor de modelbadge in de chat).
+    let used_model = agentconfig::take_last_call().map(|(p, m)| if m.is_empty() { p } else { format!("{p} · {m}") });
     crate::ai::stage("controleren", "ARNET controleert het antwoord (geen verzonnen beloftes of cijfers)");
     let (answer, mut wanted) = read_reply(&raw);
     let action = read_action(&raw);
@@ -3483,6 +3490,9 @@ dat deel van het gesprek niet meer ziet en vraag het na; zeg niet dat het niet g
         answer.push_str(&format!("\n\n{}", lang.memory_proposed(&voorgesteld)));
     }
     let message_id = add_message(conn, id, "assistent", &answer)?;
+    if let Some(ref model_label) = used_model {
+        let _ = conn.execute("UPDATE conversation_messages SET model_used = ?1 WHERE id = ?2", params![model_label, message_id]);
+    }
     if let Some(ov) = crate::brain_core::bronnen::bepaal(conn, &feiten, &kennis, text, &answer, false) {
         let _ = crate::brain_core::bronnen::save(conn, message_id, &ov);
     }
@@ -4481,7 +4491,7 @@ mod tests {
     /// B344: oudere berichten van de gebruiker gaan letterlijk en ingekort mee, hooguit EERDER_MAX; opdrachten gemarkeerd.
     #[test]
     fn b344_eerdere_gebruikersberichten() {
-        let m = |id: i64, role: &str, content: &str, soort: &str| Message { id, role: role.into(), content: content.into(), created_at: String::new(), soort: soort.into(), sources: None };
+        let m = |id: i64, role: &str, content: &str, soort: &str| Message { id, role: role.into(), content: content.into(), created_at: String::new(), soort: soort.into(), sources: None, model_used: None };
         let mut all = vec![m(1, "gebruiker", "De coating kost 49,95 euro.", "gewoon"), m(2, "assistent", "Mooi.", "gewoon"), m(3, "gebruiker", "toon het weer", OPDRACHT)];
         assert_eq!(eerdere_gebruikersberichten(&all), "", "alles past nog in de laatste berichten");
         for i in 0..HISTORY as i64 {
@@ -5756,5 +5766,8 @@ mod tests {
         let reply = &v3.messages.last().unwrap().content;
         assert!(reply.contains("bronnen achter mijn vorige antwoord") && reply.contains("Eigen inschatting"), "{reply}");
         assert_eq!(h.join().unwrap().len(), 2, "geen derde AI-aanroep voor bronvraag");
+        // B402: het AI-antwoord bewaart het gebruikte model; het antwoord zonder AI heeft geen modelbadge.
+        assert_eq!(v1.messages.last().unwrap().model_used.as_deref(), Some("ollama · llama3.2:3b"));
+        assert!(v3.messages.last().unwrap().model_used.is_none());
     }
 }

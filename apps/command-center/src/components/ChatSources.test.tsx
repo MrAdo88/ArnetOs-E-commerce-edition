@@ -12,13 +12,15 @@ describe("Bronregel onder assistentberichten (B399, ARIA-feedback fase 5)", () =
     // Directe backend-controle: groet → geen bron; omzetvraag → bronregel; "waar komt dat vandaan?" → details.
     const v1 = await backend.assistantAsk("aria", null, "Hoi");
     expect(v1.messages.at(-1)?.sources).toBeUndefined();
+    expect(v1.messages.at(-1)?.model_used).toBe("demo · voorbeeldmodel");
     const v2 = await backend.assistantAsk("aria", v1.conversation.id, "Hoe gaat mijn verkoop vandaag?");
     expect(v2.messages.at(-1)?.sources?.short_line).toContain("Bron: Administratie");
     const v3 = await backend.assistantAsk("aria", v1.conversation.id, "Waar komt dat vandaan?");
     expect(v3.messages.at(-1)?.content).toContain("bronnen achter mijn vorige antwoord");
     expect(v3.messages.at(-1)?.content).toContain("Administratie");
+    expect(v3.messages.at(-1)?.model_used).toBeUndefined();
 
-    // UI-controle: uitklapbare bronregel zichtbaar in de chat.
+    // UI-controle: uitklapbare bronregel + modelbadge zichtbaar in de chat.
     const uiBackend = createMockBackend();
     render(<App backend={uiBackend} />);
     await screen.findByText("Systeemstatus");
@@ -33,6 +35,7 @@ describe("Bronregel onder assistentberichten (B399, ARIA-feedback fase 5)", () =
     say("Hoi");
     await within(rail).findByText(/Dit is de demo/, undefined, { timeout: 5000 });
     expect(rail.querySelector(".chat-sources")).toBeNull();
+    expect(await within(rail).findByText("demo · voorbeeldmodel", undefined, { timeout: 5000 })).toBeTruthy();
 
     say("Hoe gaat mijn verkoop vandaag?");
     const summary = await within(rail).findByText(/Bron: Administratie/, undefined, { timeout: 5000 });

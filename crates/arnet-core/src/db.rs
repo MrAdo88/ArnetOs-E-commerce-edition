@@ -1915,8 +1915,11 @@ CREATE TABLE IF NOT EXISTS message_sources (
 );
 ";
 
+/// V83 (B402, ARIA-feedback): bewaar welk AI-model het assistentbericht schreef (leeg bij vaste antwoorden zonder AI).
+pub const SCHEMA_V83: &str = "";
+
 /// Nieuwste databaseversie.
-pub const LATEST: i64 = 82;
+pub const LATEST: i64 = 83;
 
 const SCHEMA_V46: &str = "
 CREATE TABLE IF NOT EXISTS todos (
@@ -2314,6 +2317,10 @@ fn migrate_locked(conn: &Connection) -> Result<(), String> {
     }
     if version < 82 {
         conn.execute_batch(&format!("{SCHEMA_V82} PRAGMA user_version = 82;")).map_err(err)?;
+    }
+    if version < 83 {
+        add_column_once(conn, "conversation_messages", "model_used", "TEXT NOT NULL DEFAULT ''")?;
+        conn.execute_batch(&format!("{SCHEMA_V83} PRAGMA user_version = 83;")).map_err(err)?;
     }
     Ok(())
 }

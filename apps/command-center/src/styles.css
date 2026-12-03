@@ -4575,3 +4575,19 @@ button.bubble.action:hover {
   display: grid;
   gap: 3px;
 }
+
+
+/* B402 (ARIA-feedback): subtiele modelbadge bij assistentberichten */
+.chat-meta {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  flex-wrap: wrap;
+}
+.chat-model {
+  display: inline-block;
+  margin-top: 4px;
+  font-size: 0.72rem;
+  color: var(--muted);
+  opacity: 0.85;
+}

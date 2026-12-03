@@ -3789,6 +3789,8 @@ export interface AssistantMessage {
   created_at: string;
   /** B399 (ARIA-feedback fase 5): bronregel + details bij cijfers en feiten; afwezig bij groeten/uitleg. */
   sources?: MessageSources | null;
+  /** B402 (ARIA-feedback): welk AI-model dit antwoord schreef (afwezig bij vaste antwoorden zonder AI). */
+  model_used?: string | null;
 }
 export interface AssistantTeamTask {
   work_id: number;

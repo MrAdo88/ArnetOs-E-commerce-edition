@@ -887,7 +887,16 @@ pub(crate) fn run_metered_format(
     cfg: &AgentConfig, system: &str, prompt: &str, retry_pause_ms: u64, kind: &str, json: bool,
     schema: Option<&serde_json::Value>,
 ) -> Result<(String, Completion), String> {
-    let first = run_metered_once(conn, agent_id, settings, endpoints, cfg, system, prompt, retry_pause_ms, kind, json, schema);
+    run_metered_format_about(conn, agent_id, settings, endpoints, cfg, system, prompt, retry_pause_ms, kind, json, schema, None)
+}
+
+#[allow(clippy::too_many_arguments)]
+fn run_metered_format_about(
+    conn: &Connection, agent_id: &str, settings: &Settings, endpoints: &Endpoints,
+    cfg: &AgentConfig, system: &str, prompt: &str, retry_pause_ms: u64, kind: &str, json: bool,
+    schema: Option<&serde_json::Value>, routing_text: Option<&str>,
+) -> Result<(String, Completion), String> {
+    let first = run_metered_once(conn, agent_id, settings, endpoints, cfg, system, prompt, retry_pause_ms, kind, json, schema, routing_text);
     let Err(error) = &first else {
         // De eigen keuze werkt (weer): een eerdere overname is voorbij.
         crate::modelregister::clear_takeover(conn, agent_id);
@@ -903,7 +912,7 @@ pub(crate) fn run_metered_format(
         return first;
     }
     let Some((alt, label)) = crate::modelregister::takeover(conn, settings, cfg, money_capped(conn, &cfg.budget)?) else { return first };
-    let done = run_metered_once(conn, agent_id, settings, endpoints, &alt, system, prompt, retry_pause_ms, kind, json, schema)
+    let done = run_metered_once(conn, agent_id, settings, endpoints, &alt, system, prompt, retry_pause_ms, kind, json, schema, routing_text)
         .map_err(|e| format!("{error} Overnemen door {label} lukte ook niet: {e}"))?;
     // Eerlijk tonen welke AI het werk deed (B226): de app laat dit bij de agent zien.
     let own = crate::modelregister::label(resolve(settings, &cfg.model.primary).0);
@@ -914,12 +923,16 @@ pub(crate) fn run_metered_format(
     Ok(done)
 }
 
-/// B230: waarom dit model het werk deed, in gewone woorden (voor het scherm en voor ARIA).
+/// B230/B402: waarom dit model het werk deed, in gewone woorden (voor het scherm en voor ARIA).
 fn choice_reason(settings: &Settings, cfg: &AgentConfig, agent_id: &str, used_model: &str) -> (String, String) {
     let (primary_provider, primary_model) = resolve(settings, &cfg.model.primary);
     if (primary_provider, primary_model) == ("ollama", "auto") {
         let why = crate::modelkeuze::laatste().into_iter().find(|k| k.agent == agent_id).map(|k| k.reden).unwrap_or_default();
         return ("ollama".into(), format!("Automatisch gekozen lokaal model (gratis){}", if why.is_empty() { String::new() } else { format!(": {why}") }));
+    }
+    if primary_model == "auto" && crate::modelkeuze::cloud_provider_auto(primary_provider) {
+        let why = crate::modelkeuze::laatste().into_iter().find(|k| k.agent == agent_id).map(|k| k.reden).unwrap_or_default();
+        return (primary_provider.into(), format!("Automatisch gekozen cloudmodel ({primary_provider}){}", if why.is_empty() { String::new() } else { format!(": {why}") }));
     }
     if let Some(c) = &cfg.model.local_first {
         let (p, m) = resolve(settings, c);
@@ -944,10 +957,11 @@ fn choice_reason(settings: &Settings, cfg: &AgentConfig, agent_id: &str, used_mo
 fn run_metered_once(
     conn: &Connection, agent_id: &str, settings: &Settings, endpoints: &Endpoints,
     cfg: &AgentConfig, system: &str, prompt: &str, retry_pause_ms: u64, kind: &str, json: bool,
-    schema: Option<&serde_json::Value>,
+    schema: Option<&serde_json::Value>, routing_text: Option<&str>,
 ) -> Result<(String, Completion), String> {
-    // Ollama-model "auto" (AUIC fase 2, B138; met gemeten snelheid B247): per taak het passende lokale model kiezen.
-    let auto = auto_model(conn, settings, cfg, agent_id, &format!("{system}\n{prompt}"))?;
+    // Modelkeuze "auto" (B138 lokaal, B402 ook per vraag in de cloud): gebruik de eigenlijke vraag (`about`),
+    // zodat een kort "hoi" niet door de lange systeemtekst als zware vraag wordt gezien.
+    let auto = auto_model(conn, settings, cfg, agent_id, routing_text.unwrap_or(prompt))?;
     let cfg = auto.as_ref().unwrap_or(cfg);
     // Voorcontrole (B208): een AI die niet gekoppeld is, waarvan de sleutel is geweigerd of die uit staat,
     // krijgt de taak niet en wordt ook niet telkens opnieuw geprobeerd (`modelregister`).
@@ -1085,11 +1099,30 @@ pub(crate) fn resolve<'a>(settings: &'a Settings, c: &'a ModelChoice) -> (&'a st
     }
 }
 
-/// Bij Ollama-model "auto": kies per taak een geïnstalleerd lokaal model (B138, `modelkeuze`; met gemeten
-/// reactietijden uit `ai_usage`, B247). Alleen Ollama (lokaal, gratis); geen model = eerlijke fout.
+/// Bij model "auto": kies per vraag een passend model.
+/// - Ollama: kiest een geïnstalleerd lokaal model (B138, met gemeten reactietijden B247; altijd gratis).
+/// - Cloud-aanbieder (B402): kiest binnen diezelfde aanbieder een licht, middel of sterk model (nooit wisselen van aanbieder).
 fn auto_model(conn: &Connection, settings: &Settings, cfg: &AgentConfig, agent_id: &str, text: &str) -> Result<Option<AgentConfig>, String> {
-    if resolve(settings, &cfg.model.primary) != ("ollama", "auto") {
+    let (provider, model) = resolve(settings, &cfg.model.primary);
+    if model != "auto" {
         return Ok(None);
+    }
+    if provider != "ollama" {
+        if !crate::modelkeuze::cloud_provider_auto(provider) {
+            return Ok(None);
+        }
+        let cached = crate::modelregister::overview(conn, settings)
+            .into_iter()
+            .find(|e| e.provider == provider)
+            .map(|e| e.models)
+            .unwrap_or_default();
+        let Some(keuze) = crate::modelkeuze::kies_cloud(provider, text, &cached) else {
+            return Ok(None);
+        };
+        crate::modelkeuze::onthoud(agent_id, &keuze);
+        let mut c = cfg.clone();
+        c.model.primary = ModelChoice { provider: provider.into(), model: keuze.model };
+        return Ok(Some(c));
     }
     let st = crate::ollama_beheer::status(&settings.ollama_url);
     if !st.running {
@@ -1240,8 +1273,9 @@ pub fn generate_json_with_model(
     // De nacontrole hieronder ziet alleen de eigen vraag: openbare notities zijn nooit bewijs voor een tarief of termijn.
     let (eigen_vraag, vraag_met_kennis) = (prompt, format!("{prompt}{}", kennis.openbaar_blok()));
     let prompt = vraag_met_kennis.as_str();
-    let (provider, c) = run_metered_once(conn, agent_id, settings, endpoints, &cfg, &system, prompt, 1000, "taak", true, None)?;
+    let (provider, c) = run_metered_once(conn, agent_id, settings, endpoints, &cfg, &system, prompt, 1000, "taak", true, None, about)?;
     crate::modelregister::note_choice(conn, agent_id, &provider, &c.model, "Gekozen voor deze sessie");
+    LAST_CALL.with(|l| *l.borrow_mut() = Some((provider.clone(), c.model.clone())));
     // Vaste nacontrole: geen tarief, termijn of bedrag uit het taalmodel zelf bij regels die veranderen.
     Ok(crate::geheugen::guard_output(about.unwrap_or(eigen_vraag), &format!("{system}\n\n{}{eigen_vraag}", ai::history_block()), &c.text, true))
 }
@@ -1308,7 +1342,7 @@ fn generate_with(
     // De nacontrole hieronder ziet alleen de eigen vraag: openbare notities zijn nooit bewijs voor een tarief of termijn.
     let (eigen_vraag, vraag_met_kennis) = (prompt, format!("{prompt}{}", kennis.openbaar_blok()));
     let prompt = vraag_met_kennis.as_str();
-    let (provider, c) = run_metered_format(conn, agent_id, settings, endpoints, &cfg, &system, prompt, 1000, "taak", json, schema)?;
+    let (provider, c) = run_metered_format_about(conn, agent_id, settings, endpoints, &cfg, &system, prompt, 1000, "taak", json, schema, about)?;
     let duration_ms = i64::try_from(started.elapsed().as_millis()).unwrap_or(i64::MAX);
     let cost_millicents = recorded_cost(&provider, &cfg.budget, &c);
     // Vaste nacontrole (B293): geen tarief, termijn of bedrag uit het taalmodel zelf bij regels die veranderen.
