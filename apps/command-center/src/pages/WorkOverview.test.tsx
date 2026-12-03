@@ -2,7 +2,7 @@ import { afterEach, describe, expect, it } from "vitest";
 import { cleanup, render, screen, waitFor } from "@testing-library/react";
 import { createMockBackend } from "../lib/api";
 import type { WorkOverview } from "../lib/types";
-import { formatOverviewCost, formatSpan, OverviewView } from "./WorkPanel";
+import { formatOverviewCost, formatSpan, OverviewView, stappenNotitie, StepsView } from "./WorkPanel";
 
 afterEach(cleanup);
 
@@ -35,6 +35,23 @@ describe("Brain Core fase 5: overzicht per opdracht", () => {
     expect(formatOverviewCost({ ...basis, kosten_millicents: 0, input_tokens: 10 })).toBe("€ 0,00 (lokaal)");
     expect(formatOverviewCost({ ...basis, kosten_millicents: 0 })).toBe("€ 0,00");
     expect(formatOverviewCost({ ...basis, kosten_millicents: 1_230 })).toBe("€ 0,0123");
+  });
+
+  it("het aantal stappen telt zichtbaar de hoofdopdracht en alle deeltaken samen", () => {
+    expect(stappenNotitie({ ...basis, stappen: 3 })).toBe("niets mislukt · 1 opdracht");
+    expect(stappenNotitie({ ...basis, opdrachten: 2, stappen: 1, mislukte_stappen: 1 })).toBe("1 mislukt · samen over 2 opdrachten (hoofdopdracht + 1 deeltaak)");
+    expect(stappenNotitie({ ...basis, opdrachten: 4, stappen: 9 })).toBe("niets mislukt · samen over 4 opdrachten (hoofdopdracht + 3 deeltaken)");
+  });
+
+  it("de stappenlijst zegt dat hij alleen over deze opdracht zelf gaat", async () => {
+    const backend = createMockBackend();
+    const w = await backend.workCreate(nieuw);
+    render(<StepsView backend={backend} id={w.id} deeltaken={1} />);
+    expect(await screen.findByText(`Stappen van #${w.id} zelf`)).toBeTruthy();
+    expect((await screen.findByText(/zelf heeft nog geen stappen gezet/)).textContent).toContain("het werk gebeurt in de deeltaak");
+    cleanup();
+    render(<StepsView backend={backend} id={w.id} />);
+    expect((await screen.findByText(/heeft nog geen stappen gezet/)).textContent).toBe(`#${w.id} heeft nog geen stappen gezet.`);
   });
 
   it("doorlooptijd in gewone taal", () => {
