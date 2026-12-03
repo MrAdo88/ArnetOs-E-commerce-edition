@@ -131,7 +131,9 @@ describe("Command Center", () => {
     expect(await screen.findByText("Systeemstatus")).toBeTruthy();
     expect(screen.getByText("Voorbeeldcijfers")).toBeTruthy();
     expect(await screen.findByText("Draait niet")).toBeTruthy();
-    expect(screen.getByText(/Nog geen briefing/)).toBeTruthy();
+    // B398: de demo begint met een briefing van de CEO-agent (vaste tekst, geen AI).
+    expect(await screen.findByText(/Dit is de stand van je bedrijf volgens de agents/)).toBeTruthy();
+    expect(screen.getByText(/vaste tekst \(geen AI beschikbaar\)/)).toBeTruthy();
   });
 
   it("toont per editie alleen de eigen pagina's en agents", async () => {
