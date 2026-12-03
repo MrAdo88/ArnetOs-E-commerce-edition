@@ -200,6 +200,17 @@ pub fn record(conn: &Connection, settings: &Settings, provider: &str, status: St
     Ok(())
 }
 
+/// Uitkomst van een live Ollama-controle (scherm) in het register zetten, zodat daar geen oude
+/// "niet bereikbaar" blijft staan. Een door de gebruiker uitgezette Ollama blijft uit. Een lege
+/// modellijst (bijv. omdat die te traag laadde) overschrijft de eerder opgehaalde lijst niet.
+pub fn record_ollama_check(conn: &Connection, settings: &Settings, ok: bool, message: &str, models: &[String]) -> Result<(), String> {
+    if stored(conn, settings, "ollama")?.is_some_and(|r| r.status == Status::Disabled) {
+        return Ok(());
+    }
+    let status = if ok { Status::Available } else { Status::Offline };
+    record(conn, settings, "ollama", status, message, (!models.is_empty()).then_some(models))
+}
+
 /// Vergeten wat er bekend was (na het opslaan of verwijderen van een sleutel): de volgende taak of
 /// verbindingstest bepaalt de toestand opnieuw.
 pub fn forget(conn: &Connection, provider: &str) -> Result<(), String> {
@@ -804,6 +815,25 @@ pub(crate) mod tests {
         assert_eq!(generate(&conn, &s, &Endpoints::default(), "marketing", "x", "y").unwrap(), "Lokaal antwoord");
         assert_eq!(seen.lock().unwrap().len(), 4);
         assert_eq!(overview(&conn, &s).into_iter().find(|x| x.provider == "ollama").unwrap().status, Status::Available);
+    }
+
+    #[test]
+    fn live_ollama_controle_werkt_het_register_bij() {
+        let (_d, _p, conn) = setup();
+        let s = Settings { ollama_url: "http://localhost:11434".into(), ..Settings::default() };
+        let ollama = |conn: &Connection| overview(conn, &s).into_iter().find(|x| x.provider == "ollama").unwrap();
+        // Bij het opstarten nog niet bereikbaar; daarna slaagt de controle op het scherm.
+        record(&conn, &s, "ollama", Status::Offline, "Ollama is niet bereikbaar", None).unwrap();
+        record_ollama_check(&conn, &s, true, "Ollama draait met 1 model(len)", &["qwen3:4b".to_string()]).unwrap();
+        let e = ollama(&conn);
+        assert_eq!((e.status, e.models.clone()), (Status::Available, vec!["qwen3:4b".to_string()]));
+        // Modellijst te traag (leeg): de eerder opgehaalde lijst blijft staan.
+        record_ollama_check(&conn, &s, true, "Ollama draait, maar de lijst laadt traag", &[]).unwrap();
+        assert_eq!(ollama(&conn).models, ["qwen3:4b"]);
+        // Door de gebruiker uitgezet: een geslaagde controle zet Ollama niet stiekem weer aan.
+        record(&conn, &s, "ollama", Status::Disabled, "Uitgezet", None).unwrap();
+        record_ollama_check(&conn, &s, true, "Ollama draait", &[]).unwrap();
+        assert_eq!(ollama(&conn).status, Status::Disabled);
     }
 
     #[test]
