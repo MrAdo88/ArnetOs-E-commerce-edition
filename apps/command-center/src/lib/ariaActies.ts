@@ -1060,17 +1060,6 @@ function briefingSignalChatStep(body: string): AriaStep | null {
   return null;
 }
 
-/** B399: hooguit zoveel stappen als ze allemaal alleen lezen (zelfde grens als `assistent::MAX_LEES_ACTIONS`). */
-export const MAX_LEES_STAPPEN = 8;
-/** De zinnen die de kern maakt van ARIA's handelingen die alleen lezen (`brain_core::alleen_lezen`, `assistent::one_action`). */
-const LEES_ZIN = /^(?:zoek |haal de winkelgegevens van |welke hardware heb ik$|toon arnetos broncode$|lees arnetos bestand |toon mijn goedkeuringen$)/;
-
-/** B399: een lijst van meer dan 4 stappen die allemaal alleen lezen (zoeken, winkelgegevens, broncode lezen)? */
-export function alleenLezenLijst(body: string): boolean {
-  const delen = body.split(SPLIT).filter(Boolean);
-  return delen.length > 4 && delen.length <= MAX_LEES_STAPPEN && delen.every((d) => LEES_ZIN.test(d));
-}
-
 export function parseAriaCommand(text: string, pages: Page[], targets: AriaTargets, ctx?: AriaContext | null): AriaStep[] | null {
   const preBody = norm(text).replace(LEAD, "").replace(/^[,\s]+/, "");
   // B392: expliciete goedkeuringen via chat ("keur goed", "keur Meta Ads goed", "wijs af", "toon mijn goedkeuringen")
@@ -1092,7 +1081,7 @@ export function parseAriaCommand(text: string, pages: Page[], targets: AriaTarge
   // Kernvragen ("wie doet wat", eigen gegevens) worden nooit door lokale patronen gekaapt.
   if (routeIntent(text).kind !== "overig") return null;
   const body = preBody;
-  if (!body || body.length > (alleenLezenLijst(body) ? 800 : 200)) return null;
+  if (!body || body.length > 200) return null;
   const managed = manage(body, text, targets, ctx);
   if (managed) return [managed];
   // B380: "zoek in je broncode waar …" is een vraag over de code, geen bestand in je mappen: dat beantwoordt de AI
@@ -1105,7 +1094,7 @@ export function parseAriaCommand(text: string, pages: Page[], targets: AriaTarge
   const named = openNamedStep(body);
   if (named) return [named];
   const clauses = body.split(SPLIT).filter(Boolean);
-  if (clauses.length === 0 || clauses.length > (alleenLezenLijst(body) ? MAX_LEES_STAPPEN : 4)) return null;
+  if (clauses.length === 0 || clauses.length > 4) return null;
   const aliases = pageAliases(pages);
   const steps: AriaStep[] = [];
   for (const clause of clauses) {

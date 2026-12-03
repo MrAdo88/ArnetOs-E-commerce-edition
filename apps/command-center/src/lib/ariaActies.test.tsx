@@ -5,21 +5,7 @@ import { cleanup, fireEvent, render, screen, waitFor, within } from "@testing-li
 import { App } from "../App";
 import { createMockBackend } from "./api";
 import { ariaPageStateOf } from "./mock";
-import {
-  alleenLezenLijst,
-  confirmAction,
-  contextFrom,
-  MAX_LEES_STAPPEN,
-  mergeContext,
-  openFoundFile,
-  pickFile,
-  parseAriaCommand,
-  resumeIndex,
-  runAriaSteps,
-  undoMove,
-  type AriaDeps,
-  type AriaStep,
-} from "./ariaActies";
+import { confirmAction, contextFrom, mergeContext, openFoundFile, pickFile, parseAriaCommand, resumeIndex, runAriaSteps, undoMove, type AriaDeps, type AriaStep } from "./ariaActies";
 import { allowedPages, type Page } from "./navigatie";
 import type { Backend } from "./api";
 
@@ -56,22 +42,6 @@ function deps(backend: Backend, over: Partial<AriaDeps> = {}): AriaDeps & { page
   };
   return d;
 }
-
-describe("Meer leesstappen per vraag (B399)", () => {
-  it("een lijst die alleen leest mag tot 8 stappen; iets dat opent houdt de grens op 4", async () => {
-    const t = await targets();
-    const p = (s: string) => parseAriaCommand(s, PAGES_ALL, t);
-    const lezen = Array.from({ length: 6 }, (_, i) => `zoek offerte${i}`).join("; ");
-    expect(alleenLezenLijst(lezen)).toBe(true);
-    expect(p(lezen)?.length).toBe(6);
-    const negen = Array.from({ length: 9 }, (_, i) => `zoek offerte${i}`).join("; ");
-    expect(p(negen)).toBeNull();
-    const gemengd = ["zoek offerte1", "open facturen", "zoek offerte2", "zoek offerte3", "zoek offerte4"].join("; ");
-    expect(alleenLezenLijst(gemengd)).toBe(false);
-    expect(p(gemengd)).toBeNull();
-    expect(MAX_LEES_STAPPEN).toBe(8);
-  });
-});
 
 describe("ARIA opent elke website (B282)", () => {
   it("herkent 'ga naar google', een domein, zoeken op Google en de browser", async () => {

@@ -2150,6 +2150,7 @@ Antwoord met precies één JSON-object: {{\"antwoord\": \"<jouw bericht aan de g
 [{{\"agent\": \"<id uit het team>\", \"opdracht\": \"<duidelijke opdracht>\", \"resultaat\": \"<wat er precies opgeleverd moet worden>\"}}], \
 \"onthouden\": [\"<blijvende voorkeur, werkwijze of feit dat de gebruiker in dit bericht over zichzelf of de zaak zei>\"]}}. \
 Laat \"taken\" leeg als je het zelf beantwoordt. \
+Schrijf zelf geen regel 'Bron: …' onder je antwoord: die zet ARNET eronder, uit de gegevens die het je gaf. \
 Vraagt de gebruiker je iets te DOEN op de computer of in ARNET, dan voer je het uit met \"handeling\": één object of \
 een lijst van hooguit 4 die na elkaar gebeuren (hooguit 8 als ze allemaal alleen lezen: web_zoeken, bestand_zoeken, \
 winkel_ophalen, hardware_tonen, arnet_code_status, arnet_code_zoeken, arnet_code_lezen, goedkeuringen_tonen). Mogelijk zijn: \
@@ -3392,10 +3393,14 @@ dat deel van het gesprek niet meer ziet en vraag het na; zeg niet dat het niet g
     }
     // B400 (ARIA's wens): noemt het antwoord getallen, dan zegt ARNET zelf waar die vandaan kunnen komen (de feiten die
     // ARNET meegaf, kennis, bijlagen of de eigen woorden van de gebruiker), of eerlijk dat het een eigen inschatting is.
+    // Review B400: alleen de tekst van het taalmodel telt (niet wat ARNET er zelf al onder zette, zoals de tijd van een
+    // planning of "#57"); foto's tellen als bijlage; een bronregel die het model zelf schreef, gaat eruit.
     if !vervolg_beurt && code_edit.is_none() {
         let eigen_woorden = format!("{text}\n{}", earlier.join("\n"));
         let opgehaald = crate::brain_core::feiten::winkel_opgehaald(conn);
-        if let Some(r) = crate::bronregel::regel(&answer, &feiten, &kennis, documents, &eigen_woorden, opgehaald.as_deref(), lang != Lang::Nl) {
+        let model_tekst = crate::bronregel::zonder_eigen_bronregel(&origineel);
+        if let Some(r) = crate::bronregel::regel(&model_tekst, &feiten, &kennis, staged.len(), &eigen_woorden, opgehaald.as_deref(), lang != Lang::Nl) {
+            answer = crate::bronregel::zonder_eigen_bronregel(&answer);
             answer.push_str(&format!("\n\n{r}"));
         }
     }
