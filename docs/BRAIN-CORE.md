@@ -258,6 +258,17 @@ vragen. Alles moet werken zoals voorheen. Fase 1 is geslaagd als er **niets** an
 
 ## Niet aangetoond / open
 
-- Of het samenvoegen van dubbel werk (fase 2) in de praktijk goed raadt wat "hetzelfde" is.
+- ~~Of het samenvoegen van dubbel werk (fase 2) in de praktijk goed raadt wat "hetzelfde" is.~~ **Gemeten
+  3-12-2026** op een kopie van de echte gegevens van de founder (85 werkstromen, alleen gelezen):
+  - Echt dubbel werk van vóór Brain Core: #60/#62 ("Plan: Open klantvragen beantwoorden") en #61/#63 werden
+    in dezelfde minuut twee keer gestart, en #6/#7 ook. Alle drie hebben dezelfde agent en precies dezelfde
+    titel, dus de regisseur houdt ze nu tegen.
+  - Losser vergelijken (zonder leestekens, getallen of "Plan:") vond **geen** extra dubbelen. De regel
+    "zelfde agent + zelfde titel" is dus streng genoeg en niet te streng; niets aangepast.
+  - Let op: opdrachten die al weken geblokkeerd staan (o.a. #60 sinds 29-11) houden dezelfde nieuwe opdracht
+    tegen zolang ze openstaan (keuze founder 2-12). Oude blokkades afsluiten of annuleren lost dat op.
+- In de echte app (3-12-2026, debug-build van main): dezelfde Commander-opdracht twee keer → de tweede gaf
+  "Dit loopt al bij Marketing (#86 …)"; ARIA's feiten kwamen via Brain Core; het overzicht per opdracht stond
+  op het scherm.
 - Snelheidswinst van fase 3 is nog niet gemeten.
 - Alles blijft eerst met tests bewezen; de echte app op Windows/macOS/Linux apart.
