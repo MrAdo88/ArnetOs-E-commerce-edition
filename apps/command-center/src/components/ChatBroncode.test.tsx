@@ -56,15 +56,23 @@ describe("ARIA en de eigen broncode (B380)", () => {
     expect(hits.message.startsWith("Gezocht op de woorden: microfoon, knop, avatar")).toBe(true);
   });
 
-  it("zoeken en lezen op verzoek van de AI geeft één vervolgbeurt per uitkomst, hooguit 3 per vraag", async () => {
+  it("zoeken en lezen op verzoek van de AI geeft één vervolgbeurt per uitkomst, hooguit 10 per vraag (B400)", async () => {
     const backend = createMockBackend();
     const real = backend.assistantAsk.bind(backend);
     const search = vi.spyOn(backend, "ariaArnetSourceSearch");
     const read = vi.spyOn(backend, "ariaArnetSourceRead");
+    let stepNum = 0;
     const ask = vi.spyOn(backend, "assistantAsk").mockImplementation(async (...args) => {
       const v = await real(...args);
-      // Elke beurt vraagt de AI weer een zoekopdracht: de interface moet na 3 vervolgbeurten stoppen.
-      return { ...v, action: args[2] === "/vervolg" ? "zoek in arnetos code naar guard" : "zoek in arnetos code naar noodstop; lees arnetos bestand crates/arnet-core/src/runtime.rs regels 1-20" } as AssistantView;
+      // Elke beurt vraagt de AI weer een nieuwe zoekopdracht: de interface moet na 10 vervolgbeurten stoppen.
+      stepNum += 1;
+      return {
+        ...v,
+        action:
+          args[2] === "/vervolg"
+            ? `zoek in arnetos code naar guard_${stepNum}`
+            : "zoek in arnetos code naar noodstop; lees arnetos bestand crates/arnet-core/src/runtime.rs regels 1-20",
+      } as AssistantView;
     });
     render(<App backend={backend} />);
     await screen.findByText("Systeemstatus");
@@ -73,9 +81,9 @@ describe("ARIA en de eigen broncode (B380)", () => {
     fireEvent.click(work.getByRole("button", { name: "Bericht versturen" }));
     await waitFor(() => expect(search).toHaveBeenCalledWith("noodstop"), { timeout: 5000 });
     expect(read).toHaveBeenCalledWith("crates/arnet-core/src/runtime.rs", 1, 20);
-    await waitFor(() => expect(ask.mock.calls.filter((c) => c[2] === "/vervolg").length).toBe(3), { timeout: 8000 });
+    await waitFor(() => expect(ask.mock.calls.filter((c) => c[2] === "/vervolg").length).toBe(10), { timeout: 12000 });
     await new Promise((r) => setTimeout(r, 300));
-    expect(ask.mock.calls.filter((c) => c[2] === "/vervolg").length).toBe(3);
+    expect(ask.mock.calls.filter((c) => c[2] === "/vervolg").length).toBe(10);
     // De vervolgbeurt zet geen bericht van de gebruiker in het gesprek.
     const convId = ask.mock.calls[1][1]!;
     const v = await backend.assistantView(convId);
@@ -198,12 +206,12 @@ describe("ARIA en de eigen broncode (B380)", () => {
     expect(ask.mock.calls.filter((c) => c[2] === "/vervolg")).toHaveLength(0);
   }, 15000);
 
-  it("de demo-backend volgt de kern bij /vervolg: alleen na een uitkomst, hooguit 3, niet bij de noodstop", async () => {
+  it("de demo-backend volgt de kern bij /vervolg: alleen na een uitkomst, hooguit 10, stopt bij stilstand, niet bij de noodstop (B400)", async () => {
     const backend = createMockBackend();
     const v = await backend.assistantAsk("aria", null, "Zoek in je broncode naar guard", undefined, []);
     const id = v.conversation.id;
     await expect(backend.assistantAsk("aria", id, "/vervolg", undefined, [])).rejects.toContain("geen nieuwe uitkomst");
-    for (let i = 0; i < 3; i++) {
+    for (let i = 0; i < 10; i++) {
       await backend.assistantRecordAction("aria", id, null, `uitkomst ${i}`);
       await backend.assistantAsk("aria", id, "/vervolg", undefined, []);
     }
@@ -211,12 +219,19 @@ describe("ARIA en de eigen broncode (B380)", () => {
     await expect(backend.assistantAsk("aria", id, "/vervolg", undefined, [])).rejects.toContain("automatische stappen");
     const user = (await backend.assistantView(id)).messages.filter((m) => m.role === "gebruiker");
     expect(user.map((m) => m.content)).toEqual(["Zoek in je broncode naar guard"]);
-    // B385: na een klik (Toepassen) weer precies 3 stappen.
+    // B385/B400: na een klik (Toepassen) weer precies 10 stappen; dubbele uitkomst meldt stilstand.
     await backend.assistantRecordAction("aria", id, "Toepassen: apps/command-center/src/a.tsx", "ArnetOS-bestand bijgewerkt");
-    for (let i = 0; i < 3; i++) {
-      await backend.assistantAsk("aria", id, "/vervolg", undefined, []);
+    await backend.assistantAsk("aria", id, "/vervolg", undefined, []);
+    await backend.assistantRecordAction("aria", id, null, "zelfde uitkomst");
+    await backend.assistantAsk("aria", id, "/vervolg", undefined, []);
+    await backend.assistantRecordAction("aria", id, null, "zelfde uitkomst");
+    const stag = await backend.assistantAsk("aria", id, "/vervolg", undefined, []);
+    expect(stag.messages.at(-1)?.content).toContain("Eerder gestopt");
+    for (let i = 3; i < 10; i++) {
       await backend.assistantRecordAction("aria", id, null, `uitkomst na klik ${i}`);
+      await backend.assistantAsk("aria", id, "/vervolg", undefined, []);
     }
+    await backend.assistantRecordAction("aria", id, null, "elf");
     await expect(backend.assistantAsk("aria", id, "/vervolg", undefined, [])).rejects.toContain("automatische stappen");
     await backend.setEmergencyStop(true, "test");
     await expect(backend.assistantAsk("aria", id, "/vervolg", undefined, [])).rejects.toContain("Noodstop");

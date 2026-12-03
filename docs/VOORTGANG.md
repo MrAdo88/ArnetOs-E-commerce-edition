@@ -18,6 +18,14 @@ Legenda: ✅ klaar · 🔄 bezig · ⏳ nog niet gestart · ⛔ geblokkeerd
 
 
 
+## Meer leesstappen per vraag (tot 10) met vroegtijdig stoppen & tussenstand (B400, ARIA-feedback fase 6) (03-12)
+
+✅ Gebouwd op `feat/b400-read-steps-limit`.
+**Veranderd:**
+- **Grens verhoogd (alleen-lezen) (`assistent.rs`, `Chat.tsx`, `mock.ts`):** `MAX_VERVOLG` / `MAX_AUTO` van 3 naar 10 voor automatische alleen-lezen vervolgstappen, met live voortgang `Leesstap X van max. 10`.
+- **Stilstanddetectie & eerlijke tussenstand (`assistent.rs`, `mock.ts`):** stopt direct wanneer een leesstap exact dezelfde uitkomst geeft als eerder in dezelfde reeks en meldt zowel bij stilstand als bij de grens concreet wat wél is nagegaan.
+**Niet getest:** live in de gebouwde Windows/macOS/Linux desktop-app.
+
 ## Bronregel onder antwoorden met cijfers en feiten (B399, ARIA-feedback fase 5) (03-12)
 
 ✅ Gebouwd op `feat/b399-source-citations`.

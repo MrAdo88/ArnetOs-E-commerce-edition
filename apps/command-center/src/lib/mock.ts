@@ -8764,23 +8764,32 @@ export function createMockBackend(
         conv!.archived = false;
         return m.id;
       };
-      // B382: een vervolgbeurt na de uitkomst van een broncode-handeling (`assistent::VERVOLG`): geen bericht van de
+      // B382/B400: een vervolgbeurt na de uitkomst van een broncode-handeling (`assistent::VERVOLG`): geen bericht van de
       // gebruiker erbij; alleen in een bestaand ARIA-gesprek. De demo heeft geen echte AI.
       if (t === "/vervolg") {
         if (agent !== "aria" || conversationId === null || attachments.length) throw "Een vervolgstap kan alleen in een bestaand gesprek met ARIA";
-        // Zelfde regels als `assistent::vervolg_vraag`: hooguit 3 per vraag, en alleen na een nieuwe uitkomst.
+        // Zelfde regels als `assistent::vervolg_vraag`: hooguit 10 per vraag (B400), en alleen na een nieuwe uitkomst.
+        const maxAuto = 10;
         const msgs = convMessages.filter((m) => m.conversation_id === conv.id);
         const pos = msgs.map((m) => m.role === "gebruiker" && !opdrachtIds.has(m.id)).lastIndexOf(true);
         if (pos < 0) throw "Er is geen vraag om op verder te gaan";
         const na = msgs.slice(pos + 1);
-        // B385: na een klik van de gebruiker (Toepassen, tests Bevestigen) begint de grens van 3 opnieuw.
+        // B385: na een klik van de gebruiker (Toepassen, tests Bevestigen) begint de grens opnieuw.
         const reset = msgs.map((m) => m.role === "gebruiker").lastIndexOf(true);
-        // Na een klik telt de klik als het eerste antwoord (zelfde als de kern): ook dan precies 3 stappen.
+        // Na een klik telt de klik als het eerste antwoord (zelfde als de kern): ook dan precies maxAuto stappen.
         const gedaan = msgs.slice(reset + 1).filter((m) => m.role === "assistent" && !opdrachtIds.has(m.id)).length + (reset > pos ? 1 : 0);
-        if (gedaan > 3) throw "ARIA deed al 3 automatische stappen voor deze vraag; stel een nieuwe vraag als je verder wilt.";
+        if (gedaan > maxAuto) throw `ARIA deed al ${maxAuto} automatische stappen voor deze vraag; stel een nieuwe vraag als je verder wilt.`;
         const last = na[na.length - 1];
         if (!last || last.role !== "assistent" || !opdrachtIds.has(last.id)) throw "Er is geen nieuwe uitkomst om op verder te gaan";
-        add("assistent", "Dit is de demo: hier draait geen echte AI, dus ik kan de uitkomst hierboven niet echt bekijken.");
+        const reeks = msgs.slice(reset + 1);
+        const earlierOutputs = reeks.slice(0, -1).filter((m) => m.role === "assistent" && opdrachtIds.has(m.id)).map((m) => m.content.trim());
+        const stilstand = Boolean(last.content.trim()) && earlierOutputs.includes(last.content.trim());
+        add(
+          "assistent",
+          stilstand
+            ? `Dit is de demo: de laatste leesstap leverde geen nieuwe informatie op.\n\n(Eerder gestopt na ${gedaan} leesstappen: er kwam geen nieuwe informatie meer bij.)`
+            : "Dit is de demo: hier draait geen echte AI, dus ik kan de uitkomst hierboven niet echt bekijken.",
+        );
         return api.assistantView(conv.id);
       }
       // B394: het laatste antwoord en de vraag daarvoor, vóór dit bericht (zelfde als de kern).

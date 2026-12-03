@@ -24,9 +24,9 @@ import { extractReportTitle, isStructuredReport, QuickReportBar, ReportCard, Rep
 
 export { RichText };
 
-/** B382: tekst waarmee de kern één vervolgbeurt geeft (`assistent::VERVOLG`), en hoeveel per vraag. */
+/** B382/B400 (ARIA-feedback fase 6): tekst waarmee de kern één vervolgbeurt geeft (`assistent::VERVOLG`), en hooguit 10 alleen-lezen stappen per vraag. */
 export const ARIA_VERVOLG = "/vervolg";
-export const MAX_AUTO = 3;
+export const MAX_AUTO = 10;
 
 /** Werkstroomstatus in gewone taal (zelfde staten als werk.rs). */
 const STATE_TEXT: Record<string, string> = {
@@ -761,7 +761,7 @@ export function Chat({
       turnRef.current = turnId;
       setStoppable(true);
       turnStart.current = Date.now();
-      setLiveTurn({ stages: [], thinking: "", ms: 0 });
+      setLiveTurn({ stages: [{ kind: "lezen", detail: `Leesstap ${autoSteps.current} van max. ${MAX_AUTO}`, at: 0 }], thinking: "", ms: 0 });
       const v = await backend.assistantAsk(agent, convId, ARIA_VERVOLG, (vis) => setStreamed(vis), [], turnId, onStage);
       const answered = [...v.messages].reverse().find((m) => m.role === "assistent");
       if (answered) setTyping({ id: answered.id, from: shownRef.current });

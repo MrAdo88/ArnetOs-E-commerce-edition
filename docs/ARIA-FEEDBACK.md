@@ -64,7 +64,7 @@ werktak `claude/aria-geheugen-in-chat`; samenvoegen in `main` en een release wac
 | 3 | "Controleer mijn koppelingen" met vier standen (plus "werkt niet") en alleen-lezen testaanroepen (Brain-keuze) | ✅ gebouwd (B396) voor AI-aanbieders en winkels; Meta/Notion/Google: eerlijk "niet getest", eigen testaanroep later |
 | 4 | Nacontrole na elke goedgekeurde of routine-actie (autonomie-keuze) | ✅ (B397): teruglezen bestond al voor de winkels; nu ook melding bij mislukt/onzeker, "hoe staan mijn acties?" en ARIA weet het. Automatisch opnieuw proberen bewust niet |
 | 5 | Bronregel onder antwoorden met cijfers en feiten | ✅ gebouwd (B399): 7 bronsoorten, uitklapbare bronregel onder berichten met cijfers/feiten (weg bij groeten/uitleg) en direct antwoord op "waar komt dat vandaan?" zonder AI |
-| 6 | Meer leesstappen per vraag (±10) met eerlijke tussenstand | ⏳ wacht op akkoord |
+| 6 | Meer leesstappen per vraag (±10) met eerlijke tussenstand | ✅ gebouwd (B400): 10 alleen-lezen vervolgstappen, vroegtijdig stoppen bij herhaalde uitkomst zonder nieuwe info, en concreet overzicht van wat wél is nagegaan |
 | later | Modelkeuze per vraag in de cloud, extra gebeurtenissen, concepten als routine, "dit deed ik zelf"-samenvatting | idee |
 
 ## Wat bij het bouwen bleek
