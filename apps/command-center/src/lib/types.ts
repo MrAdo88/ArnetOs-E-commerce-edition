@@ -3113,6 +3113,17 @@ export interface BrowserTab {
   /** De pagina laadt nog: `url` kan dan nog het gevraagde adres zijn, niet waar de site uitkomt. */
   loading?: boolean;
 }
+/** Download uit de ARNET Browser (voortgang in Activiteit). `total` 0 = grootte onbekend. */
+export interface BrowserDownload {
+  id: number;
+  url: string;
+  name: string;
+  path: string;
+  received: number;
+  total: number;
+  state: "bezig" | "klaar" | "mislukt";
+  started_at: string;
+}
 /** Plek van het ingebouwde tabblad in het venster (CSS-pixels). */
 export interface EmbedBounds {
   x: number;

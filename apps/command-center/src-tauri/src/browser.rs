@@ -8,7 +8,8 @@
 //! - Navigeren alleen naar http(s) (en about:blank); andere soorten adressen worden geblokkeerd.
 //! - Een profiel per map op Windows en Linux; privévensters bewaren niets (geen geschiedenis, geen
 //!   cookies na sluiten). Op macOS delen gewone vensters één profiel (beperking van het systeem).
-//! - Downloads gaan naar Downloads/ARNET en staan in het logboek.
+//! - Downloads gaan naar Downloads/ARNET, staan in het logboek en met voortgang in Activiteit.
+//! - Links die een nieuw venster willen (target="_blank", window.open) openen in ARNET zelf.
 //!
 //! Ingebouwd op het Dashboard (B72, ontwerp founder): tabbladen als "child webviews" in het
 //! hoofdvenster ("embed-<n>"), op de plek die de interface doorgeeft. Alleen het actieve tabblad is
@@ -17,6 +18,7 @@
 use super::{blocking, paths};
 use arnet_core::ai::Endpoints;
 use arnet_core::browser::{self, Bookmark, PageAnswer, Visit, Workspace};
+use arnet_core::store::Paths;
 use arnet_core::{db, store};
 use serde::Serialize;
 use std::collections::BTreeMap;
@@ -70,25 +72,24 @@ fn open_window(app: &AppHandle, url: &str, private: bool, profile: &str) -> Resu
         .title(format!("ARNET Browser — {}", browser::host(&url)))
         .inner_size(1200.0, 820.0)
         .on_navigation(|u| matches!(u.scheme(), "http" | "https") || u.as_str() == "about:blank")
+        .on_new_window({
+            // Links met target="_blank" of window.open (bijv. de downloadknop van Microsoft) deden niets:
+            // zonder deze afhandeling gooit WebView2 ze stil weg. Nu: nieuw ARNET-venster met dezelfde regels.
+            let app = app.clone();
+            let profile = profile.clone();
+            move |u, _features| {
+                if matches!(u.scheme(), "http" | "https") {
+                    let (app, profile, u) = (app.clone(), profile.clone(), u.to_string());
+                    std::thread::spawn(move || {
+                        let _ = open_window(&app, &u, private, &profile);
+                    });
+                }
+                tauri::webview::NewWindowResponse::Deny
+            }
+        })
         .on_download({
             let p = p.clone();
-            move |_w, event| {
-                match event {
-                    tauri::webview::DownloadEvent::Requested { url, destination } => {
-                        if let Some(dir) = browser::download_dir() {
-                            let _ = std::fs::create_dir_all(&dir);
-                            let name = destination.file_name().map(|n| n.to_owned()).unwrap_or_else(|| "download".into());
-                            *destination = dir.join(name);
-                        }
-                        let _ = store::append_log(&p, "gebruiker", "Download gestart (browser)", url.as_str());
-                    }
-                    tauri::webview::DownloadEvent::Finished { url, success, .. } => {
-                        let _ = store::append_log(&p, "gebruiker", if success { "Download klaar (browser)" } else { "Download mislukt (browser)" }, url.as_str());
-                    }
-                    _ => {}
-                }
-                true
-            }
+            move |_w, event| on_download_event(&p, event)
         })
         .on_document_title_changed({
             let p = p.clone();
@@ -150,6 +151,190 @@ fn open_window(app: &AppHandle, url: &str, private: bool, profile: &str) -> Resu
         }
     });
     Ok(tab)
+}
+
+// --- Downloads (zichtbaar in Activiteit, rechts in het ARIA-gesprek) ---
+//
+// WebView2 meldt alleen "gestart" en "klaar". De voortgang lezen we van de schijf: hoe groot het bestand
+// (of het tijdelijke .crdownload-bestand ernaast) al is. De totale grootte komt uit een HEAD-verzoek als de
+// server die geeft; anders toont de interface alleen hoeveel er al binnen is.
+
+#[derive(Clone, Serialize)]
+pub struct Download {
+    id: u32,
+    url: String,
+    name: String,
+    path: String,
+    received: u64,
+    /// 0 = onbekend.
+    total: u64,
+    /// "bezig", "klaar" of "mislukt".
+    state: String,
+    started_at: String,
+}
+
+fn downloads() -> &'static Mutex<Vec<Download>> {
+    static D: OnceLock<Mutex<Vec<Download>>> = OnceLock::new();
+    D.get_or_init(|| Mutex::new(Vec::new()))
+}
+
+static NEXT_DOWNLOAD: AtomicU32 = AtomicU32::new(1);
+
+fn update_download(id: u32, f: impl FnOnce(&mut Download)) {
+    if let Ok(mut d) = downloads().lock() {
+        if let Some(x) = d.iter_mut().find(|x| x.id == id) {
+            f(x);
+        }
+    }
+}
+
+/// `naam.exe`, en als die al bestaat `naam (1).exe`, `naam (2).exe`, …
+fn unique_path(dir: &std::path::Path, name: &std::ffi::OsStr) -> std::path::PathBuf {
+    let first = dir.join(name);
+    if !first.exists() {
+        return first;
+    }
+    let p = std::path::Path::new(name);
+    let stem = p.file_stem().map(|s| s.to_string_lossy().to_string()).unwrap_or_else(|| "download".into());
+    let ext = p.extension().map(|e| format!(".{}", e.to_string_lossy())).unwrap_or_default();
+    (1..1000).map(|n| dir.join(format!("{stem} ({n}){ext}"))).find(|c| !c.exists()).unwrap_or(first)
+}
+
+/// Hoeveel er al op schijf staat: het doelbestand zelf of een tijdelijk bestand dat sinds de start groeit.
+fn bytes_on_disk(dest: &std::path::Path, since: std::time::SystemTime) -> u64 {
+    let own = std::fs::metadata(dest).map(|m| m.len()).unwrap_or(0);
+    let temp = dest
+        .parent()
+        .and_then(|d| std::fs::read_dir(d).ok())
+        .into_iter()
+        .flatten()
+        .flatten()
+        .filter(|e| {
+            let n = e.file_name().to_string_lossy().to_lowercase();
+            n.ends_with(".crdownload") || n.ends_with(".partial") || n.ends_with(".tmp") || n.starts_with("unconfirmed")
+        })
+        .filter_map(|e| e.metadata().ok())
+        .filter(|m| m.modified().map(|t| t >= since).unwrap_or(false))
+        .map(|m| m.len())
+        .max()
+        .unwrap_or(0);
+    own.max(temp)
+}
+
+fn content_length(url: &str) -> u64 {
+    ureq::AgentBuilder::new()
+        .timeout(std::time::Duration::from_secs(8))
+        .build()
+        .head(url)
+        .call()
+        .ok()
+        .and_then(|r| r.header("Content-Length").and_then(|v| v.parse().ok()))
+        .unwrap_or(0)
+}
+
+fn watch_download(id: u32, url: String, dest: std::path::PathBuf) {
+    std::thread::spawn(move || {
+        let since = std::time::SystemTime::now() - std::time::Duration::from_secs(2);
+        let total = content_length(&url);
+        if total > 0 {
+            update_download(id, |d| d.total = total);
+        }
+        // Hooguit 12 uur volgen; stopt zodra WebView2 "klaar" of "mislukt" meldt.
+        for _ in 0..(12 * 3600 * 2) {
+            std::thread::sleep(std::time::Duration::from_millis(500));
+            let mut running = false;
+            let got = bytes_on_disk(&dest, since);
+            update_download(id, |d| {
+                running = d.state == "bezig";
+                if running && got > d.received {
+                    d.received = got;
+                }
+            });
+            if !running {
+                break;
+            }
+        }
+    });
+}
+
+fn on_download_event(p: &Paths, event: tauri::webview::DownloadEvent<'_>) -> bool {
+    match event {
+        tauri::webview::DownloadEvent::Requested { url, destination } => {
+            if let Some(dir) = browser::download_dir() {
+                let _ = std::fs::create_dir_all(&dir);
+                let name = destination.file_name().map(|n| n.to_owned()).unwrap_or_else(|| "download".into());
+                *destination = unique_path(&dir, &name);
+            }
+            let id = NEXT_DOWNLOAD.fetch_add(1, Ordering::SeqCst);
+            let d = Download {
+                id,
+                url: url.to_string(),
+                name: destination.file_name().map(|n| n.to_string_lossy().to_string()).unwrap_or_else(|| "download".into()),
+                path: destination.to_string_lossy().to_string(),
+                received: 0,
+                total: 0,
+                state: "bezig".into(),
+                started_at: store::now(),
+            };
+            if let Ok(mut list) = downloads().lock() {
+                list.insert(0, d);
+                list.truncate(30);
+            }
+            watch_download(id, url.to_string(), destination.clone());
+            let _ = store::append_log(p, "gebruiker", "Download gestart (browser)", url.as_str());
+        }
+        tauri::webview::DownloadEvent::Finished { url, path, success } => {
+            let url_s = url.to_string();
+            let id = downloads().lock().ok().and_then(|l| l.iter().find(|d| d.url == url_s && d.state == "bezig").map(|d| d.id));
+            if let Some(id) = id {
+                update_download(id, |d| {
+                    d.state = if success { "klaar" } else { "mislukt" }.into();
+                    if let Some(path) = &path {
+                        if !path.as_os_str().is_empty() {
+                            d.path = path.to_string_lossy().to_string();
+                            if let Some(n) = path.file_name() {
+                                d.name = n.to_string_lossy().to_string();
+                            }
+                        }
+                    }
+                    if success {
+                        let size = std::fs::metadata(&d.path).map(|m| m.len()).unwrap_or(d.received);
+                        d.received = size;
+                        if d.total == 0 || d.total < size {
+                            d.total = size;
+                        }
+                    }
+                });
+            }
+            let _ = store::append_log(p, "gebruiker", if success { "Download klaar (browser)" } else { "Download mislukt (browser)" }, url.as_str());
+        }
+        _ => {}
+    }
+    true
+}
+
+/// Downloads van de ARNET Browser in deze sessie van de app (nieuwste eerst).
+#[tauri::command]
+pub fn browser_downloads() -> Vec<Download> {
+    downloads().lock().map(|d| d.clone()).unwrap_or_default()
+}
+
+/// Een klaar gedownload bestand openen, of de map waar het staat (`folder`).
+#[tauri::command]
+pub fn browser_download_open(id: u32, folder: bool) -> Result<(), String> {
+    let d = downloads().lock().map_err(|e| e.to_string())?.iter().find(|d| d.id == id).cloned().ok_or("Deze download staat niet meer in de lijst")?;
+    let path = std::path::PathBuf::from(&d.path);
+    if folder {
+        let dir = path.parent().map(|p| p.to_path_buf()).or_else(browser::download_dir).ok_or("Map niet gevonden")?;
+        return crate::openen::open(dir).map_err(|e| format!("De map kon niet geopend worden: {e}"));
+    }
+    if d.state != "klaar" {
+        return Err("De download is nog niet klaar".into());
+    }
+    if !path.exists() {
+        return Err("Het bestand staat niet meer op die plek".into());
+    }
+    crate::openen::open(path).map_err(|e| format!("Het bestand kon niet geopend worden: {e}"))
 }
 
 /// Bij het starten met `--browser <adres>`.
@@ -371,25 +556,27 @@ fn open_embed(app: AppHandle, input: String, bounds: Bounds) -> Result<Tab, Stri
     #[allow(unused_mut)]
     let mut b = tauri::webview::WebviewBuilder::new(&label, WebviewUrl::External(parsed))
         .on_navigation(|u| matches!(u.scheme(), "http" | "https") || u.as_str() == "about:blank")
+        .on_new_window({
+            // Nieuw-venster-links (target="_blank", window.open) openen in hetzelfde tabblad. Is het een
+            // download, dan blijft de pagina staan en start de download gewoon.
+            let app = app.clone();
+            let label = label.clone();
+            move |u, _features| {
+                if matches!(u.scheme(), "http" | "https") {
+                    let (app, label) = (app.clone(), label.clone());
+                    std::thread::spawn(move || {
+                        if let Some(v) = app.get_webview(&label) {
+                            let _ = v.navigate(u.clone());
+                            update_embed(&label, |t| t.url = u.to_string());
+                        }
+                    });
+                }
+                tauri::webview::NewWindowResponse::Deny
+            }
+        })
         .on_download({
             let p = p.clone();
-            move |_w, event| {
-                match event {
-                    tauri::webview::DownloadEvent::Requested { url, destination } => {
-                        if let Some(dir) = browser::download_dir() {
-                            let _ = std::fs::create_dir_all(&dir);
-                            let name = destination.file_name().map(|n| n.to_owned()).unwrap_or_else(|| "download".into());
-                            *destination = dir.join(name);
-                        }
-                        let _ = store::append_log(&p, "gebruiker", "Download gestart (browser)", url.as_str());
-                    }
-                    tauri::webview::DownloadEvent::Finished { url, success, .. } => {
-                        let _ = store::append_log(&p, "gebruiker", if success { "Download klaar (browser)" } else { "Download mislukt (browser)" }, url.as_str());
-                    }
-                    _ => {}
-                }
-                true
-            }
+            move |_w, event| on_download_event(&p, event)
         })
         .on_document_title_changed({
             let p = p.clone();

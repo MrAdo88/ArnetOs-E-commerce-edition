@@ -42,6 +42,8 @@ import type {
 } from "../lib/types";
 import { extractReportTitle, ReportReaderModal, reportPreview } from "./ReportCard";
 import { WorkProgress } from "./WorkProgress";
+import { BrowserDownloads } from "./BrowserDownloads";
+import { ChatLink } from "./ChatLink";
 
 type PanelTab = "live" | "resultaten" | "context";
 
@@ -428,6 +430,9 @@ export function SessionActivityPanel({ view, agentId, agentLabel, onRefreshSessi
             </section>
           )}
 
+          {/* Downloads uit de ARNET Browser, met voortgang */}
+          <BrowserDownloads backend={backend} />
+
           {/* 2. Live agents aan het werk + stap-voor-stap proces */}
           <section className="ses-section" aria-label="Agents aan het werk">
             <div className="ses-section-head">
@@ -798,10 +803,10 @@ export function SessionActivityPanel({ view, agentId, agentLabel, onRefreshSessi
               <ul className="ses-simple-list">
                 {links.map((url) => (
                   <li key={url} className="ses-simple-item">
-                    <a href={url} target="_blank" rel="noopener noreferrer" className="ses-ext-link">
+                    <span className="ses-ext-link">
                       <ExternalLink size={12} aria-hidden />
-                      <span>{url.replace(/^https:\/\//, "")}</span>
-                    </a>
+                      <ChatLink url={url}>{url.replace(/^https:\/\//, "")}</ChatLink>
+                    </span>
                   </li>
                 ))}
               </ul>

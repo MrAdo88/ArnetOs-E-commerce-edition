@@ -4,21 +4,22 @@ import { Check, Copy, ExternalLink, FileText, Maximize2, Save, X } from "lucide-
 import type { Backend } from "../lib/api";
 import { errorText } from "../lib/api";
 import type { FileEntry } from "../lib/types";
+import { linkify } from "./ChatLink";
 
-/** Inline opmaak (**vet**, `code`, *cursief*) zonder HTML in te voegen. */
+/** Inline opmaak (**vet**, `code`, *cursief*, klikbare links) zonder HTML in te voegen. */
 function renderInline(text: string): ReactNode[] {
   const tokens = text.split(/(\*\*[^*]+\*\*|`[^`]+`|\*[^*\n]+\*)/g);
   return tokens.map((part, i) => {
     if (part.startsWith("**") && part.endsWith("**") && part.length > 4) {
-      return <strong key={i}>{part.slice(2, -2)}</strong>;
+      return <strong key={i}>{linkify(part.slice(2, -2), `b${i}`)}</strong>;
     }
     if (part.startsWith("`") && part.endsWith("`") && part.length > 2) {
       return <code key={i} className="rt-inline-code">{part.slice(1, -1)}</code>;
     }
     if (part.startsWith("*") && part.endsWith("*") && part.length > 2 && !part.startsWith("**")) {
-      return <em key={i}>{part.slice(1, -1)}</em>;
+      return <em key={i}>{linkify(part.slice(1, -1), `e${i}`)}</em>;
     }
-    return <Fragment key={i}>{part}</Fragment>;
+    return <Fragment key={i}>{linkify(part, `p${i}`)}</Fragment>;
   });
 }
 
