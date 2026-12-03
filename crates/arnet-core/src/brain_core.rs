@@ -37,6 +37,7 @@
 pub mod feiten;
 
 use crate::ai::Endpoints;
+use crate::evaluatie::EvalCase;
 use crate::geheugen::{Memory, NewMemory};
 use crate::planner::{Automation, NewAutomation};
 use crate::store::{emergency_active, Paths, Settings};
@@ -67,6 +68,12 @@ pub enum Verzoek<'a> {
     Geheugen { agent_id: &'a str, vraag: &'a str },
     /// Het overzicht van één opdracht: tijd, tokens, kosten, modellen, stappen.
     Verbruik { id: i64 },
+    /// Fase 6: geheugenvoorstellen die op de gebruiker wachten, oudste eerst.
+    Voorstellen,
+    /// Fase 6: één herinnering (of voorstel) op nummer.
+    HerinneringOpNummer { id: i64 },
+    /// Fase 6: de testgevallen (Evaluaties) van een agent.
+    Testgevallen { agent_id: &'a str },
 
     // --- Doen: veranderen ---
     /// Een specialist aan het werk zetten (`werk::create_by`), tenzij hetzelfde al loopt.
@@ -79,6 +86,16 @@ pub enum Verzoek<'a> {
     Onthoud { herinnering: &'a NewMemory },
     /// Een herinnering voorstellen; wacht op goedkeuring van de gebruiker (`geheugen::propose`).
     StelHerinneringVoor { herinnering: &'a NewMemory, door: &'a str },
+    /// Fase 6: een geheugenvoorstel goedkeuren; alleen op verzoek van de gebruiker (`geheugen::approve`).
+    KeurHerinneringGoed { id: i64 },
+    /// Fase 6: de tekst van een herinnering aanpassen (`geheugen::update`).
+    PasHerinneringAan { id: i64, herinnering: &'a NewMemory },
+    /// Fase 6: een herinnering wissen (`geheugen::delete`).
+    WisHerinnering { id: i64 },
+    /// Fase 6: voorstellen die te lang wachten laten vervallen (`geheugen::vervallen`).
+    RuimVoorstellenOp,
+    /// Fase 6: een testgeval in Evaluaties bewaren (`evaluatie::add_case`).
+    Testgeval { agent_id: &'a str, naam: &'a str, vraag: &'a str, verwacht: &'a str, methode: &'a str },
 }
 
 /// Wat Brain Core teruggeeft; de soort past altijd bij het verzoek.
@@ -96,6 +113,12 @@ pub enum Antwoord {
     Herinneringen(Vec<Memory>),
     Kennis(Kennis),
     Verbruik(Verbruik),
+    /// Iets is gewist.
+    Gewist,
+    /// Een aantal (bijv. hoeveel voorstellen vervielen).
+    Aantal(usize),
+    Testgeval(EvalCase),
+    Testgevallen(Vec<EvalCase>),
 }
 
 /// Welk model hoe vaak een antwoord gaf binnen een opdracht.
@@ -160,7 +183,19 @@ impl Kennis {
 impl Verzoek<'_> {
     /// Verandert dit iets in ARNET? Dan houdt de noodstop het tegen.
     pub fn verandert(&self) -> bool {
-        matches!(self, Verzoek::Opdracht { .. } | Verzoek::Plan { .. } | Verzoek::Plannen { .. } | Verzoek::Onthoud { .. } | Verzoek::StelHerinneringVoor { .. })
+        matches!(
+            self,
+            Verzoek::Opdracht { .. }
+                | Verzoek::Plan { .. }
+                | Verzoek::Plannen { .. }
+                | Verzoek::Onthoud { .. }
+                | Verzoek::StelHerinneringVoor { .. }
+                | Verzoek::KeurHerinneringGoed { .. }
+                | Verzoek::PasHerinneringAan { .. }
+                | Verzoek::WisHerinnering { .. }
+                | Verzoek::RuimVoorstellenOp
+                | Verzoek::Testgeval { .. }
+        )
     }
 }
 
@@ -190,8 +225,15 @@ pub fn verzoek(conn: &Connection, paths: &Paths, v: Verzoek) -> Result<Antwoord,
         Verzoek::Onthoud { herinnering } => crate::geheugen::add(conn, paths, herinnering).map(Antwoord::Herinnering),
         Verzoek::StelHerinneringVoor { herinnering, door } =>
             crate::geheugen::propose(conn, paths, herinnering, door).map(Antwoord::Herinnering),
+        Verzoek::KeurHerinneringGoed { id } => crate::geheugen::approve(conn, paths, id).map(Antwoord::Herinnering),
+        Verzoek::PasHerinneringAan { id, herinnering } => crate::geheugen::update(conn, paths, id, herinnering).map(Antwoord::Herinnering),
+        Verzoek::WisHerinnering { id } => crate::geheugen::delete(conn, paths, id).map(|()| Antwoord::Gewist),
+        Verzoek::RuimVoorstellenOp => crate::geheugen::vervallen(conn, paths).map(Antwoord::Aantal),
+        Verzoek::Testgeval { agent_id, naam, vraag, verwacht, methode } =>
+            crate::evaluatie::add_case(conn, paths, agent_id, naam, vraag, verwacht, methode).map(Antwoord::Testgeval),
         stand @ (Verzoek::Werk { .. } | Verzoek::Werklijst { .. } | Verzoek::Herinneringen { .. }
-            | Verzoek::Kennis { .. } | Verzoek::Geheugen { .. } | Verzoek::Verbruik { .. }) => lees(conn, stand),
+            | Verzoek::Kennis { .. } | Verzoek::Geheugen { .. } | Verzoek::Verbruik { .. }
+            | Verzoek::Voorstellen | Verzoek::HerinneringOpNummer { .. } | Verzoek::Testgevallen { .. }) => lees(conn, stand),
     }
 }
 
@@ -212,6 +254,9 @@ pub fn lees(conn: &Connection, v: Verzoek) -> Result<Antwoord, String> {
         }
         Verzoek::Geheugen { agent_id, vraag } => crate::geheugen::context(conn, agent_id, vraag).map(Antwoord::Tekst),
         Verzoek::Verbruik { id } => meet(conn, id).map(Antwoord::Verbruik),
+        Verzoek::Voorstellen => crate::geheugen::voorstellen(conn).map(Antwoord::Herinneringen),
+        Verzoek::HerinneringOpNummer { id } => crate::geheugen::get(conn, id).map(Antwoord::Herinnering),
+        Verzoek::Testgevallen { agent_id } => crate::evaluatie::list_cases(conn, agent_id).map(Antwoord::Testgevallen),
         _ => Err("Dit verzoek is meer dan lezen; gebruik brain_core::verzoek".into()),
     }
 }
@@ -449,6 +494,54 @@ pub fn herinneringen(conn: &Connection, agent_id: Option<&str>) -> Result<Vec<Me
     match lees(conn, Verzoek::Herinneringen { agent_id })? { Antwoord::Herinneringen(l) => Ok(l), a => Err(onverwacht(a)) }
 }
 
+// --- Fase 6: geheugenbesluiten en testgevallen uit het gesprek (B394, B395) ---
+
+/// Geheugenvoorstellen die op de gebruiker wachten, oudste eerst.
+pub fn voorstellen(conn: &Connection) -> Result<Vec<Memory>, String> {
+    match lees(conn, Verzoek::Voorstellen)? { Antwoord::Herinneringen(l) => Ok(l), a => Err(onverwacht(a)) }
+}
+
+/// Eén herinnering (of voorstel) op nummer.
+pub fn herinnering_op_nummer(conn: &Connection, id: i64) -> Result<Memory, String> {
+    match lees(conn, Verzoek::HerinneringOpNummer { id })? { Antwoord::Herinnering(m) => Ok(m), a => Err(onverwacht(a)) }
+}
+
+/// Een voorstel goedkeuren (alleen omdat de gebruiker dat zei). Niet bij de noodstop.
+pub fn keur_herinnering_goed(conn: &Connection, paths: &Paths, id: i64) -> Result<Memory, String> {
+    herinnering(conn, paths, Verzoek::KeurHerinneringGoed { id })
+}
+
+/// De tekst van een herinnering aanpassen. Niet bij de noodstop.
+pub fn pas_herinnering_aan(conn: &Connection, paths: &Paths, id: i64, nieuw: &NewMemory) -> Result<Memory, String> {
+    herinnering(conn, paths, Verzoek::PasHerinneringAan { id, herinnering: nieuw })
+}
+
+/// Een herinnering wissen. Niet bij de noodstop.
+pub fn wis_herinnering(conn: &Connection, paths: &Paths, id: i64) -> Result<(), String> {
+    match verzoek(conn, paths, Verzoek::WisHerinnering { id })? { Antwoord::Gewist => Ok(()), a => Err(onverwacht(a)) }
+}
+
+/// Voorstellen die te lang wachten laten vervallen; geeft het aantal. Bij de noodstop vervalt er niets
+/// (dan 0): opruimen is een verandering, maar de lijst bekijken mag gewoon.
+pub fn ruim_voorstellen_op(conn: &Connection, paths: &Paths) -> Result<usize, String> {
+    match verzoek(conn, paths, Verzoek::RuimVoorstellenOp) {
+        Ok(Antwoord::Aantal(n)) => Ok(n),
+        Ok(a) => Err(onverwacht(a)),
+        Err(e) if e == NOODSTOP => Ok(0),
+        Err(e) => Err(e),
+    }
+}
+
+/// De testgevallen (Evaluaties) van een agent.
+pub fn testgevallen(conn: &Connection, agent_id: &str) -> Result<Vec<EvalCase>, String> {
+    match lees(conn, Verzoek::Testgevallen { agent_id })? { Antwoord::Testgevallen(l) => Ok(l), a => Err(onverwacht(a)) }
+}
+
+/// Een testgeval bewaren in Evaluaties. Niet bij de noodstop.
+pub fn testgeval(conn: &Connection, paths: &Paths, agent_id: &str, naam: &str, vraag: &str, verwacht: &str, methode: &str) -> Result<EvalCase, String> {
+    match verzoek(conn, paths, Verzoek::Testgeval { agent_id, naam, vraag, verwacht, methode })? { Antwoord::Testgeval(c) => Ok(c), a => Err(onverwacht(a)) }
+}
+
 /// Alle kennis bij een vraag (eigen en openbaar), voor ARIA en elke agent.
 pub fn kennis(conn: &Connection, settings: &Settings, agent_id: &str, vraag: &str) -> Result<Kennis, String> {
     match lees(conn, Verzoek::Kennis { settings, agent_id, vraag })? { Antwoord::Kennis(k) => Ok(k), a => Err(onverwacht(a)) }
@@ -536,6 +629,37 @@ mod tests {
         assert_eq!(werklijst(&conn, 10).unwrap().len(), 1);
         assert_eq!(werk(&conn, bestaand.id).unwrap().id, bestaand.id);
         assert!(herinneringen(&conn, None).unwrap().iter().all(|m| m.content != n.content));
+    }
+
+    /// Fase 6: ARIA's geheugenbesluiten en testgevallen uit het gesprek gaan door de bank; de noodstop houdt
+    /// ze tegen, bekijken mag wel.
+    #[test]
+    fn geheugenbesluiten_en_testgevallen_gaan_door_de_bank() {
+        let (_d, paths, conn) = setup();
+        let eerste = herinnering(&conn, &paths, Verzoek::StelHerinneringVoor { herinnering: &voorbeeld(), door: "ARIA" }).unwrap();
+        let tweede_tekst = NewMemory { title: "Levering".into(), content: "Wij leveren binnen 2 werkdagen".into(), ..voorbeeld() };
+        let tweede = herinnering(&conn, &paths, Verzoek::StelHerinneringVoor { herinnering: &tweede_tekst, door: "ARIA" }).unwrap();
+        assert_eq!(voorstellen(&conn).unwrap().iter().map(|m| m.id).collect::<Vec<_>>(), vec![eerste.id, tweede.id]);
+        assert_eq!(herinnering_op_nummer(&conn, eerste.id).unwrap().content, eerste.content);
+
+        noodstop_aan(&paths);
+        let nieuw = NewMemory { content: "Mijn retourtermijn is 14 dagen".into(), ..voorbeeld() };
+        assert_eq!(keur_herinnering_goed(&conn, &paths, eerste.id).unwrap_err(), NOODSTOP);
+        assert_eq!(pas_herinnering_aan(&conn, &paths, eerste.id, &nieuw).unwrap_err(), NOODSTOP);
+        assert_eq!(wis_herinnering(&conn, &paths, tweede.id).unwrap_err(), NOODSTOP);
+        assert_eq!(testgeval(&conn, &paths, "marketing", "Gemarkeerd: x", "vraag", "verwacht", "ai-oordeel").unwrap_err(), NOODSTOP);
+        assert_eq!(ruim_voorstellen_op(&conn, &paths).unwrap(), 0, "bij de noodstop vervalt er niets, maar de lijst mag open");
+        assert_eq!(voorstellen(&conn).unwrap().len(), 2, "niets veranderd bij de noodstop");
+        assert!(!herinnering_op_nummer(&conn, eerste.id).unwrap().approved);
+
+        crate::store::set_emergency_stop(&paths, false, "test").unwrap();
+        assert!(keur_herinnering_goed(&conn, &paths, eerste.id).unwrap().approved);
+        assert_eq!(pas_herinnering_aan(&conn, &paths, eerste.id, &nieuw).unwrap().content, nieuw.content);
+        wis_herinnering(&conn, &paths, tweede.id).unwrap();
+        assert!(voorstellen(&conn).unwrap().is_empty());
+        assert!(herinnering_op_nummer(&conn, tweede.id).is_err());
+        let c = testgeval(&conn, &paths, "marketing", "Gemarkeerd: x", "vraag", "verwacht", "ai-oordeel").unwrap();
+        assert!(testgevallen(&conn, "marketing").unwrap().iter().any(|t| t.id == c.id));
     }
 
     #[test]
@@ -744,6 +868,9 @@ mod tests {
             "werk::create", "werk::get(", "werk::list(", "planner::create(",
             "geheugen::add(", "geheugen::propose(", "geheugen::list(",
             "brain::answer(", "opdracht::answer_question(",
+            // Fase 6: geheugenbesluiten en testgevallen uit het gesprek.
+            "geheugen::approve(", "geheugen::update(", "geheugen::delete(", "geheugen::vervallen(",
+            "geheugen::voorstellen(", "geheugen::get(", "evaluatie::add_case(", "evaluatie::list_cases(",
         ] {
             assert!(!loket.contains(verboden), "assistent.rs roept {verboden} rechtstreeks aan; dat moet via brain_core::verzoek");
         }

@@ -1175,8 +1175,8 @@ fn geheugen_regel(conn: &Connection, m: &crate::geheugen::Memory) -> String {
 
 fn geheugen_lijst(conn: &Connection, paths: &Paths, lang: Lang) -> Result<String, String> {
     let en = lang != Lang::Nl;
-    let vervallen = crate::geheugen::vervallen(conn, paths)?;
-    let alle = crate::geheugen::voorstellen(conn)?;
+    let vervallen = crate::brain_core::ruim_voorstellen_op(conn, paths)?;
+    let alle = crate::brain_core::voorstellen(conn)?;
     let dagen = crate::geheugen::VOORSTEL_DAGEN;
     let vervallen_zin = match (vervallen, en) {
         (0, _) => String::new(),
@@ -1229,7 +1229,7 @@ fn geheugen_lijst(conn: &Connection, paths: &Paths, lang: Lang) -> Result<String
 
 /// Zoek een voorstel dat nog wacht; anders een eerlijke reden.
 fn wachtend_voorstel(conn: &Connection, nr: i64, en: bool) -> Result<crate::geheugen::Memory, String> {
-    match crate::geheugen::get(conn, nr) {
+    match crate::brain_core::herinnering_op_nummer(conn, nr) {
         Ok(m) if !m.approved => Ok(m),
         Ok(_) => Err(if en { format!("#{nr} is already approved") } else { format!("#{nr} is al goedgekeurd") }),
         Err(_) => Err(if en { format!("#{nr} does not exist (anymore)") } else { format!("#{nr} bestaat niet (meer)") }),
@@ -1314,27 +1314,27 @@ fn geheugen_uitvoeren(conn: &Connection, paths: &Paths, b: &crate::geheugen::Bes
     let (mut goed, mut wis, mut aangepast_n) = (0, 0, 0);
     let mut niet = Vec::new();
     for nr in b.goed.iter().filter(|nr| !twee_handelingen(b, **nr)) {
-        match wachtend_voorstel(conn, *nr, en).and_then(|m| crate::geheugen::approve(conn, paths, m.id)) {
+        match wachtend_voorstel(conn, *nr, en).and_then(|m| crate::brain_core::keur_herinnering_goed(conn, paths, m.id)) {
             Ok(_) => goed += 1,
             Err(e) => niet.push(e),
         }
     }
     for nr in b.wis.iter().filter(|nr| !twee_handelingen(b, **nr)) {
-        match wachtend_voorstel(conn, *nr, en).and_then(|m| crate::geheugen::delete(conn, paths, m.id)) {
+        match wachtend_voorstel(conn, *nr, en).and_then(|m| crate::brain_core::wis_herinnering(conn, paths, m.id)) {
             Ok(()) => wis += 1,
             Err(e) => niet.push(e),
         }
     }
     for (nr, tekst) in b.aanpassen.iter().filter(|(nr, _)| !twee_handelingen(b, *nr)) {
         let r = wachtend_voorstel(conn, *nr, en)
-            .and_then(|m| crate::geheugen::update(conn, paths, m.id, &aangepast(&m, tekst)))
-            .and_then(|m| crate::geheugen::approve(conn, paths, m.id));
+            .and_then(|m| crate::brain_core::pas_herinnering_aan(conn, paths, m.id, &aangepast(&m, tekst)))
+            .and_then(|m| crate::brain_core::keur_herinnering_goed(conn, paths, m.id));
         match r {
             Ok(_) => aangepast_n += 1,
             Err(e) => niet.push(format!("#{nr}: {e}")),
         }
     }
-    let over = crate::geheugen::voorstellen(conn)?.len();
+    let over = crate::brain_core::voorstellen(conn)?.len();
     let niet_zin = lijst_zin(&niet, "Overgeslagen", "Skipped", en);
     Ok(if en {
         let volgende = if over > 0 { " Say \"loop de geheugenvoorstellen door\" for the next ones." } else { "" };
@@ -1380,7 +1380,7 @@ fn markering_in_gesprek(conn: &Connection, paths: &Paths, agent_id: &str, text: 
     let en = lang != Lang::Nl;
     if vraagt_markeringen(text) {
         let mut gemarkeerd: Vec<crate::evaluatie::EvalCase> =
-            crate::evaluatie::list_cases(conn, agent_id)?.into_iter().filter(|c| MARKERING_NAAM.iter().any(|n| c.name.starts_with(n))).collect();
+            crate::brain_core::testgevallen(conn, agent_id)?.into_iter().filter(|c| MARKERING_NAAM.iter().any(|n| c.name.starts_with(n))).collect();
         if gemarkeerd.is_empty() {
             return Ok(Some(if en {
                 "You haven't marked any answers yet. Right after an answer, say \"dat was fout: <what would have been right>\" or \"dat was goed\".".into()
@@ -1414,7 +1414,7 @@ fn markering_in_gesprek(conn: &Connection, paths: &Paths, agent_id: &str, text: 
             "Wat had ik moeten antwoorden? Zeg bijvoorbeeld: \"dat was fout: ik vroeg wat er aan jou moet veranderen, niet wat ik kan instellen\". Dan bewaar ik het als testgeval.".into()
         }));
     }
-    let bestaat = crate::evaluatie::list_cases(conn, agent_id)?.iter().any(|c| c.prompt.trim() == vraag.trim() && MARKERING_NAAM.iter().any(|n| c.name.starts_with(n)));
+    let bestaat = crate::brain_core::testgevallen(conn, agent_id)?.iter().any(|c| c.prompt.trim() == vraag.trim() && MARKERING_NAAM.iter().any(|n| c.name.starts_with(n)));
     if bestaat {
         return Ok(Some(if en {
             "This question is already saved as a marked test case; change or delete it under Agents → Evaluations.".into()
@@ -1431,7 +1431,7 @@ fn markering_in_gesprek(conn: &Connection, paths: &Paths, agent_id: &str, text: 
     };
     let agent = agents::get(conn, agent_id).map(|a| a.name).unwrap_or_else(|_| agent_id.to_string());
     let goed_gedrag = if goed { String::new() } else { shorten(&toelichting, 200) };
-    Ok(Some(match crate::evaluatie::add_case(conn, paths, agent_id, &naam, vraag, &verwacht, "ai-oordeel") {
+    Ok(Some(match crate::brain_core::testgeval(conn, paths, agent_id, &naam, vraag, &verwacht, "ai-oordeel") {
         Ok(c) if en => format!(
             "Marked as {} and saved as test case #{} for {agent}: question “{}”.{} Run it under Agents → Evaluations to compare versions; you can delete it there too.",
             if goed { "good" } else { "wrong" },
