@@ -2151,7 +2151,8 @@ Antwoord met precies één JSON-object: {{\"antwoord\": \"<jouw bericht aan de g
 \"onthouden\": [\"<blijvende voorkeur, werkwijze of feit dat de gebruiker in dit bericht over zichzelf of de zaak zei>\"]}}. \
 Laat \"taken\" leeg als je het zelf beantwoordt. \
 Vraagt de gebruiker je iets te DOEN op de computer of in ARNET, dan voer je het uit met \"handeling\": één object of \
-een lijst van hooguit 4 die na elkaar gebeuren. Mogelijk zijn: \
+een lijst van hooguit 4 die na elkaar gebeuren (hooguit 8 als ze allemaal alleen lezen: web_zoeken, bestand_zoeken, \
+winkel_ophalen, hardware_tonen, arnet_code_status, arnet_code_zoeken, arnet_code_lezen, goedkeuringen_tonen). Mogelijk zijn: \
 {{\"soort\": \"website_openen\", \"url\": \"<https://... of bekende site, bijv. google of bol.com>\"}}, \
 {{\"soort\": \"zoeken_op_internet\", \"zoekterm\": \"<wat te zoeken>\"}} (opent Google met de resultaten), \
 {{\"soort\": \"web_zoeken\", \"tekst\": \"<zoekterm>\"}} (ARNET zoekt zelf en toont de treffers), \
@@ -2241,8 +2242,13 @@ fn stops_early(answer: &str) -> bool {
 pub fn read_action(raw: &str) -> Option<String> {
     let v = opdracht::parse_json(raw)?;
     // B282: één handeling of een lijst (hooguit 4) die na elkaar gebeuren; als één ARIA-opdracht met ";" ertussen.
+    // B399: een lijst die alleen leest (zoeken, winkelgegevens, broncode lezen) mag langer zijn; zodra er iets bij zit
+    // dat iets opent of start, blijft de grens 4.
     let list: Vec<&serde_json::Value> = match v.get("handeling").or_else(|| v.get("handelingen"))? {
-        serde_json::Value::Array(a) => a.iter().take(MAX_ACTIONS).collect(),
+        serde_json::Value::Array(a) => {
+            let lezen = a.iter().all(|x| x["soort"].as_str().is_some_and(crate::brain_core::alleen_lezen));
+            a.iter().take(if lezen { MAX_LEES_ACTIONS } else { MAX_ACTIONS }).collect()
+        }
         one => vec![one],
     };
     let sentences: Vec<String> = list.into_iter().filter_map(one_action).collect();
@@ -2438,6 +2444,9 @@ pub fn meldt_af(text: &str) -> bool {
 
 /// Hooguit zoveel handelingen per antwoord (zoals een getypte ARIA-opdracht).
 const MAX_ACTIONS: usize = 4;
+/// B399: hooguit zoveel als ze allemaal alleen lezen (`brain_core::alleen_lezen`). ARIA stelde ±10 voor; 8 omdat elke
+/// uitkomst ook in het gesprek komt. Kost geen AI-aanroepen: de handelingen zelf draaien in ARNET.
+pub const MAX_LEES_ACTIONS: usize = 8;
 
 /// Veilige naam of zoekterm voor in een opdrachtzin: geen besturingstekens, geen scheidingstekens van de router.
 fn plain(v: &serde_json::Value, max: usize) -> Option<String> {
@@ -3381,6 +3390,15 @@ dat deel van het gesprek niet meer ziet en vraag het na; zeg niet dat het niet g
     if geweigerd_voorstel {
         answer.push_str("\n\n(Het voorgestelde codevoorstel is niet getoond: om een bestaand bestand te wijzigen is de exacte oude tekst nodig, anders zou het hele bestand vervangen worden.)");
     }
+    // B400 (ARIA's wens): noemt het antwoord getallen, dan zegt ARNET zelf waar die vandaan kunnen komen (de feiten die
+    // ARNET meegaf, kennis, bijlagen of de eigen woorden van de gebruiker), of eerlijk dat het een eigen inschatting is.
+    if !vervolg_beurt && code_edit.is_none() {
+        let eigen_woorden = format!("{text}\n{}", earlier.join("\n"));
+        let opgehaald = crate::brain_core::feiten::winkel_opgehaald(conn);
+        if let Some(r) = crate::bronregel::regel(&answer, &feiten, &kennis, documents, &eigen_woorden, opgehaald.as_deref(), lang != Lang::Nl) {
+            answer.push_str(&format!("\n\n{r}"));
+        }
+    }
     // Vaste regels van ARNET zelf, los van wat de AI schreef.
     if about_money(text) && !vervolg_beurt {
         answer.push_str(&format!("\n\n{}", lang.money_note()));
@@ -3759,6 +3777,12 @@ mod tests {
         assert_eq!(ask_for(json!({"soort": "programma_openen", "naam": "C:\\Windows\\cmd.exe"})), None);
         let five: Vec<_> = (0..6).map(|_| json!({"soort": "scherm_openen", "scherm": "facturen"})).collect();
         assert_eq!(ask_for(json!(five)).unwrap().matches("open facturen").count(), 4, "hooguit 4");
+        // B399: alleen lezen mag tot 8; zit er iets tussen dat iets opent, dan blijft het 4.
+        let lezen: Vec<_> = (0..10).map(|i| json!({"soort": "bestand_zoeken", "zoekterm": format!("offerte{i}")})).collect();
+        assert_eq!(ask_for(json!(lezen)).unwrap().matches("zoek offerte").count(), MAX_LEES_ACTIONS, "hooguit 8 als alles leest");
+        let mut gemengd = lezen.clone();
+        gemengd.insert(1, json!({"soort": "scherm_openen", "scherm": "facturen"}));
+        assert_eq!(ask_for(json!(gemengd)).unwrap().split("; ").count(), 4, "iets dat opent: hooguit 4");
         // In het gesprek: de handeling komt mee in de uitkomst, de aankondiging blijft staan en er komt geen
         // regel "er is nog niets gestart" bij (ARNET voert de handeling uit en toont de uitkomst).
         let (_d, p, conn) = setup();
@@ -4162,6 +4186,21 @@ mod tests {
         assert_eq!(meldingen.len(), 1, "één melding per actie");
         assert!(meldingen[0].text.contains("(n8n weigerde het verzoek (401))"), "{}", meldingen[0].text);
         assert!(vraagt_acties("is mijn prijswijziging gelukt?") && !vraagt_acties("hoe gaat het?"));
+    }
+
+    /// B400: een antwoord met getallen krijgt een bronregel van ARNET zelf; zonder getallen niet.
+    #[test]
+    fn b400_bronregel_onder_antwoorden_met_getallen() {
+        let (_d, p, conn) = setup();
+        let (s, _seen) = ai(vec![
+            json!({"antwoord": "Een gemiddelde webshop haalt een conversie van 2,5%.", "taken": []}).to_string(),
+            json!({"antwoord": "Graag gedaan!", "taken": []}).to_string(),
+        ]);
+        let v = ask(&conn, &p, &s, &Endpoints::default(), None, "Wat is een normale conversie?").unwrap();
+        let a = &v.messages[1].content;
+        assert!(a.contains("\n\nBron: eigen inschatting van het taalmodel"), "{a}");
+        let v = ask(&conn, &p, &s, &Endpoints::default(), Some(v.conversation.id), "Dank je").unwrap();
+        assert!(!v.messages[3].content.contains("Bron:"), "{}", v.messages[3].content);
     }
 
     /// B396: "controleer mijn koppelingen" geeft het overzicht zonder AI-antwoord, en zegt niets "werkt" zonder test.

@@ -47,6 +47,10 @@ pub fn channel_fact(configured: bool, last_sync: Option<&str>, last_error: Optio
     }
 }
 
+/// B400: wanneer de winkelgegevens voor het laatst zijn opgehaald (UTC), voor de bronregel onder een antwoord.
+pub fn winkel_opgehaald(conn: &Connection) -> Option<String> {
+    crate::shopify::summary(conn).ok().and_then(|s| s.last_sync)
+}
 
 /// Feiten die ARNET zelf uitrekent (alleen lezen), alleen over de onderwerpen van het gesprek: kleine
 /// modellen gaan anders over oude taken praten. Een onderdeel dat niet lukt, heet "niet beschikbaar".
@@ -353,7 +357,9 @@ pauzeknop). Geld, sleutels en verwijderen nooit als routine: die gaan altijd via
 onder 'Bekende kennis'. Zegt de gebruiker 'onthoud dat …', dan bewaart ARNET het meteen voor alle gesprekken; inzien, wijzigen \
 en wissen bij Agents → Instellingen → Geheugen. Voorstellen die op goedkeuring wachten loopt de gebruiker ook in dit gesprek door met 'loop de geheugenvoorstellen door'; wat langer dan 30 dagen wacht vervalt. Zegt de gebruiker na een antwoord 'dat was fout: …' of 'dat was goed', dan wordt dat een testgeval in Evaluaties. Met 'controleer mijn koppelingen' test ARNET elke koppeling alleen lezend. Zeg dus niet dat je alleen dit gesprek onthoudt."
         ),
-        "  • Na een goedgekeurde wijziging in een winkel (prijs, voorraad, publiceren, nieuw product bij Shopify, WooCommerce, bol.com of Amazon) leest ARNET de nieuwe waarde meteen terug. Klopt die niet of lukt teruglezen niet, dan heet de actie 'onzeker', nooit 'gedaan'. Mislukte en onzekere acties komen als melding en worden nooit vanzelf opnieuw geprobeerd (een tweede poging kan dubbel versturen). 'Hoe staan mijn acties?' toont de echte stand van goedkeuringen en uitgevoerde acties."
+        "  • Na een goedgekeurde wijziging in een winkel (prijs, voorraad, publiceren, nieuw product bij Shopify, WooCommerce, bol.com of Amazon) leest ARNET de nieuwe waarde meteen terug. Klopt die niet of lukt teruglezen niet, dan heet de actie 'onzeker', nooit 'gedaan'. Mislukte en onzekere acties komen als melding en worden nooit vanzelf opnieuw geprobeerd (een tweede poging kan dubbel versturen). 'Hoe staan mijn acties?' toont de echte stand van goedkeuringen en uitgevoerde acties. \
+Noemt jouw antwoord getallen, dan zet ARNET er zelf een bronregel onder (welke gegevens het meegaf, of 'eigen inschatting'); \
+schrijf die regel dus niet zelf. Een lijst handelingen die alleen lezen mag 8 stappen hebben, anders 4."
             .to_string(),
         gebeurtenis,
         model_regel,

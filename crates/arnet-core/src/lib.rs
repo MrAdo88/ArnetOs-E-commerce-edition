@@ -180,6 +180,7 @@ pub mod youtube;
 
 pub mod brain;
 pub mod brain_core;
+pub mod bronregel;
 pub mod brain_practice;
 mod brain_shared;
 pub mod brain_sync;

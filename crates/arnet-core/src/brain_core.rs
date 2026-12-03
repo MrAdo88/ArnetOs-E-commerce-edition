@@ -362,6 +362,18 @@ pub fn aria_handelingen() -> &'static [Handeling] {
     &ARIA_HANDELINGEN
 }
 
+/// B399 (ARIA's wens uit het interview, `docs/ARIA-FEEDBACK.md`): handelingen die alleen iets lezen of in de chat laten
+/// zien, zonder iets te openen of te starten. Bestaat een lijst alleen hieruit, dan mag die langer zijn (`MAX_LEES_ACTIONS`
+/// in `assistent.rs`). Website, programma, scherm of bestand openen staat hier bewust niet in: dat gebeurt op je scherm.
+const ALLEEN_LEZEN: [&str; 8] =
+    ["web_zoeken", "bestand_zoeken", "winkel_ophalen", "hardware_tonen", "arnet_code_status", "arnet_code_zoeken", "arnet_code_lezen", "goedkeuringen_tonen"];
+
+/// Leest deze handeling alleen (en staat hij in het register)?
+pub fn alleen_lezen(soort: &str) -> bool {
+    let soort = soort.trim();
+    ALLEEN_LEZEN.contains(&soort) && handeling(soort).is_ok_and(|h| !h.verandert && h.risico == "laag")
+}
+
 /// De poort: mag ARIA deze handeling aanvragen? Alleen wat in het register staat, nooit iets dat iets
 /// verandert, en midden-risico alleen als de interface eerst bevestiging vraagt.
 pub fn handeling(soort: &str) -> Result<&'static Handeling, String> {
@@ -683,6 +695,11 @@ mod tests {
         for x in aria_handelingen().iter().filter(|x| x.soort != "arnet_code_wijzigen") {
             assert!(vraag(voorbeeld(x.soort)).is_some(), "{} staat in het register maar ARIA voert hem niet uit", x.soort);
         }
+        // B399: alles wat "alleen lezen" heet, staat in het register en verandert niets; openen telt niet als lezen.
+        for soort in ALLEEN_LEZEN {
+            assert!(alleen_lezen(soort), "{soort} staat niet (veilig) in het register");
+        }
+        assert!(!alleen_lezen("website_openen") && !alleen_lezen("bestand_openen") && !alleen_lezen("arnet_code_testen") && !alleen_lezen("betalen"));
         // Andersom: iets buiten het register kan ARIA niet aanvragen.
         assert!(vraag(json!({"soort": "betalen", "bedrag": 10})).is_none());
         // Op een Windows-checkout kunnen de regeleinden \r\n zijn; gelijktrekken zodat "\n}\n" hieronder overal gevonden wordt.

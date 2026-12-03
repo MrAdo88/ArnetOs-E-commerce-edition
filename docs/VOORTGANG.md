@@ -57,6 +57,19 @@ Legenda: ✅ klaar · 🔄 bezig · ⏳ nog niet gestart · ⛔ geblokkeerd
 - **Directe scherm-popup voor goedkeuringen (`ApprovalPopup.tsx` in `App.tsx`):** verschijnt automatisch op het scherm zodra een echte of nieuw binnengekomen goedkeuring op je wacht, met **Goedkeuren**, **Afwijzen** en **Later bekijken** (blijft dan openstaan in de rechterkolom en bij Goedkeuringen).
 **Niet getest:** live in de gebouwde Windows/macOS/Linux desktop-app.
 
+## ARIA's verbeterpunten, fase 5 en 6: bronregel en meer leesstappen (B399–B400) (03-12)
+
+⏳ Op de werktak `claude/aria-fase5-6`.
+**Veranderd:** noemt ARIA getallen of bedragen, dan zet ARNET er zelf een regel onder waar die vandaan komen ("Bron:
+Verkoop deze week, winkelgegevens opgehaald 02-12 14:05") of eerlijk "eigen inschatting van het taalmodel". En ARIA mag
+nu 8 stappen na elkaar doen als ze alleen leest (zoeken, winkelgegevens, broncode lezen); iets dat opent blijft 4.
+
+**Zelf testen:** vraag ARIA "wat is een normale conversie voor een webshop?" (verwacht: "Bron: eigen inschatting …") en
+"hoe ging de verkoop deze week?" (verwacht: een bronregel met de verkoopcijfers en het ophaaltijdstip).
+
+**Getest:** kerntests `b399`/`b400`, alle `assistent::`, `bronregel::` en `brain_core::`-tests, Vitest B399 en typecheck
+(Windows, GNU-toolchain). **Niet getest:** tegen een echt model in de app.
+
 ## ARIA's eigen verbeterpunten uit het interview (B394–B397) (01-12)
 
 ⏳ Op de werktak `claude/aria-geheugen-in-chat` (niet samengevoegd, geen release).
