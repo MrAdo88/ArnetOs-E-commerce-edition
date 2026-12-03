@@ -42,8 +42,11 @@ const TAGS_TIMEOUT: Duration = Duration::from_secs(9);
 pub fn check_ollama(base_url: &str) -> CheckResult {
     // Eerst of Ollama er is: `/api/version` antwoordt altijd snel, ook als de modellijst traag is.
     match agent().get(&join(base_url, "api/version")).call() {
-        Ok(resp) if resp.into_json::<serde_json::Value>().is_ok_and(|v| v["version"].is_string()) => {}
-        Ok(_) => return CheckResult::fail("Er antwoordt iets op dit adres, maar het is geen Ollama"),
+        Ok(resp) => {
+            if !resp.into_json::<serde_json::Value>().is_ok_and(|v| v["version"].is_string()) {
+                return CheckResult::fail("Er antwoordt iets op dit adres, maar het is geen Ollama");
+            }
+        }
         Err(ureq::Error::Status(code, _)) => return CheckResult::fail(format!("Ollama gaf foutcode {code}")),
         Err(_) => return CheckResult::fail("Ollama is niet bereikbaar (nog niet geïnstalleerd of niet gestart)"),
     }
@@ -175,6 +178,8 @@ mod tests {
         // Ollama luistert standaard alleen op 127.0.0.1; "localhost" moet daar meteen uitkomen.
         let (url, h) = fake_ollama(r#"{"models":[]}"#, Duration::ZERO);
         let url = url.replace("127.0.0.1", "localhost");
+        // Het eerste verzoek in een proces laadt eenmalig certificaten en proxy-instellingen; niet meten.
+        let _ = arnet_core::http::agent(Duration::from_millis(50)).get("http://127.0.0.1:9/").call();
         let start = std::time::Instant::now();
         let r = check_ollama(&url);
         h.join().unwrap();

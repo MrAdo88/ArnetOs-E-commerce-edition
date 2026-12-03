@@ -421,6 +421,8 @@ mod tests {
             let _ = s.read(&mut buf);
             s.write_all(b"HTTP/1.1 200 OK\r\nContent-Length: 2\r\nConnection: close\r\n\r\nok").unwrap();
         });
+        // Het eerste verzoek in een proces laadt eenmalig certificaten en proxy-instellingen; niet meten.
+        let _ = agent(Duration::from_millis(50)).get("http://127.0.0.1:9/").call();
         let start = std::time::Instant::now();
         let r = agent(Duration::from_secs(5)).get(&format!("http://localhost:{port}/")).call();
         t.join().unwrap();
