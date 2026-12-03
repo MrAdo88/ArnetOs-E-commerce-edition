@@ -3754,11 +3754,24 @@ export interface AssistantConversation {
   model_provider?: string;
   model_name?: string;
 }
+export interface MessageSource {
+  soort: string;
+  label: string;
+  detail: string;
+}
+
+export interface MessageSources {
+  short_line: string;
+  items: MessageSource[];
+}
+
 export interface AssistantMessage {
   id: number;
   role: "gebruiker" | "assistent";
   content: string;
   created_at: string;
+  /** B399 (ARIA-feedback fase 5): bronregel + details bij cijfers en feiten; afwezig bij groeten/uitleg. */
+  sources?: MessageSources | null;
 }
 export interface AssistantTeamTask {
   work_id: number;

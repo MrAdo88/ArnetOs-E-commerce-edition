@@ -4555,3 +4555,23 @@ button.bubble.action:hover {
 .ses-dl-bar.onbekend.bezig > span { animation: ses-dl-slide 1.2s ease-in-out infinite; }
 @keyframes ses-dl-slide { 0% { transform: translateX(-100%); } 100% { transform: translateX(300%); } }
 @media (prefers-reduced-motion: reduce) { .ses-dl-bar.onbekend.bezig > span { animation: none; } }
+
+
+/* B399 (ARIA-feedback fase 5): subtiele bronregel onder assistentberichten met cijfers/feiten */
+.chat-sources {
+  margin-top: 8px;
+  padding-top: 6px;
+  border-top: 1px solid var(--border);
+  font-size: 0.78rem;
+  color: var(--muted);
+}
+.chat-sources summary {
+  cursor: pointer;
+  user-select: none;
+}
+.chat-sources ul {
+  margin: 6px 0 0;
+  padding-left: 16px;
+  display: grid;
+  gap: 3px;
+}

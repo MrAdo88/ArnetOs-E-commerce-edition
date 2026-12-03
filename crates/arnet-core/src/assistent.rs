@@ -81,6 +81,9 @@ pub struct Message {
     /// B327: "opdracht" (bewaarde opdracht en uitkomst, B311) of "gewoon". Alleen voor de kern, niet voor het scherm.
     #[serde(skip)]
     pub soort: String,
+    /// B399 (ARIA-feedback fase 5): bronregel en brondetails bij cijfers/feiten; weg bij groeten en uitleg.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub sources: Option<crate::brain_core::bronnen::BronOverzicht>,
 }
 
 /// Een specialist die voor dit gesprek werkt (met de echte status van zijn werkstroom).
@@ -205,11 +208,22 @@ fn conversation(conn: &Connection, id: i64) -> Result<Conversation, String> {
 }
 
 fn messages(conn: &Connection, id: i64, include_display_only: bool) -> Result<Vec<Message>, String> {
+    let mut sources = crate::brain_core::bronnen::load_for_conversation(conn, id)?;
     let mut stmt = conn
         .prepare("SELECT id, role, content, created_at, soort FROM conversation_messages WHERE conversation_id = ?1 AND (?2 OR display_only = 0) ORDER BY id")
         .map_err(err)?;
     let rows = stmt
-        .query_map(params![id, include_display_only], |r| Ok(Message { id: r.get(0)?, role: r.get(1)?, content: r.get(2)?, created_at: r.get(3)?, soort: r.get(4)? }))
+        .query_map(params![id, include_display_only], |r| {
+            let msg_id: i64 = r.get(0)?;
+            Ok(Message {
+                id: msg_id,
+                role: r.get(1)?,
+                content: r.get(2)?,
+                created_at: r.get(3)?,
+                soort: r.get(4)?,
+                sources: sources.remove(&msg_id),
+            })
+        })
         .map_err(err)?
         .collect::<Result<_, _>>()
         .map_err(err)?;
@@ -1175,8 +1189,8 @@ fn geheugen_regel(conn: &Connection, m: &crate::geheugen::Memory) -> String {
 
 fn geheugen_lijst(conn: &Connection, paths: &Paths, lang: Lang) -> Result<String, String> {
     let en = lang != Lang::Nl;
-    let vervallen = crate::geheugen::vervallen(conn, paths)?;
-    let alle = crate::geheugen::voorstellen(conn)?;
+    let vervallen = crate::brain_core::ruim_voorstellen_op(conn, paths)?;
+    let alle = crate::brain_core::voorstellen(conn)?;
     let dagen = crate::geheugen::VOORSTEL_DAGEN;
     let vervallen_zin = match (vervallen, en) {
         (0, _) => String::new(),
@@ -1229,7 +1243,7 @@ fn geheugen_lijst(conn: &Connection, paths: &Paths, lang: Lang) -> Result<String
 
 /// Zoek een voorstel dat nog wacht; anders een eerlijke reden.
 fn wachtend_voorstel(conn: &Connection, nr: i64, en: bool) -> Result<crate::geheugen::Memory, String> {
-    match crate::geheugen::get(conn, nr) {
+    match crate::brain_core::herinnering_op_nummer(conn, nr) {
         Ok(m) if !m.approved => Ok(m),
         Ok(_) => Err(if en { format!("#{nr} is already approved") } else { format!("#{nr} is al goedgekeurd") }),
         Err(_) => Err(if en { format!("#{nr} does not exist (anymore)") } else { format!("#{nr} bestaat niet (meer)") }),
@@ -1314,27 +1328,27 @@ fn geheugen_uitvoeren(conn: &Connection, paths: &Paths, b: &crate::geheugen::Bes
     let (mut goed, mut wis, mut aangepast_n) = (0, 0, 0);
     let mut niet = Vec::new();
     for nr in b.goed.iter().filter(|nr| !twee_handelingen(b, **nr)) {
-        match wachtend_voorstel(conn, *nr, en).and_then(|m| crate::geheugen::approve(conn, paths, m.id)) {
+        match wachtend_voorstel(conn, *nr, en).and_then(|m| crate::brain_core::keur_herinnering_goed(conn, paths, m.id)) {
             Ok(_) => goed += 1,
             Err(e) => niet.push(e),
         }
     }
     for nr in b.wis.iter().filter(|nr| !twee_handelingen(b, **nr)) {
-        match wachtend_voorstel(conn, *nr, en).and_then(|m| crate::geheugen::delete(conn, paths, m.id)) {
+        match wachtend_voorstel(conn, *nr, en).and_then(|m| crate::brain_core::wis_herinnering(conn, paths, m.id)) {
             Ok(()) => wis += 1,
             Err(e) => niet.push(e),
         }
     }
     for (nr, tekst) in b.aanpassen.iter().filter(|(nr, _)| !twee_handelingen(b, *nr)) {
         let r = wachtend_voorstel(conn, *nr, en)
-            .and_then(|m| crate::geheugen::update(conn, paths, m.id, &aangepast(&m, tekst)))
-            .and_then(|m| crate::geheugen::approve(conn, paths, m.id));
+            .and_then(|m| crate::brain_core::pas_herinnering_aan(conn, paths, m.id, &aangepast(&m, tekst)))
+            .and_then(|m| crate::brain_core::keur_herinnering_goed(conn, paths, m.id));
         match r {
             Ok(_) => aangepast_n += 1,
             Err(e) => niet.push(format!("#{nr}: {e}")),
         }
     }
-    let over = crate::geheugen::voorstellen(conn)?.len();
+    let over = crate::brain_core::voorstellen(conn)?.len();
     let niet_zin = lijst_zin(&niet, "Overgeslagen", "Skipped", en);
     Ok(if en {
         let volgende = if over > 0 { " Say \"loop de geheugenvoorstellen door\" for the next ones." } else { "" };
@@ -1380,7 +1394,7 @@ fn markering_in_gesprek(conn: &Connection, paths: &Paths, agent_id: &str, text: 
     let en = lang != Lang::Nl;
     if vraagt_markeringen(text) {
         let mut gemarkeerd: Vec<crate::evaluatie::EvalCase> =
-            crate::evaluatie::list_cases(conn, agent_id)?.into_iter().filter(|c| MARKERING_NAAM.iter().any(|n| c.name.starts_with(n))).collect();
+            crate::brain_core::testgevallen(conn, agent_id)?.into_iter().filter(|c| MARKERING_NAAM.iter().any(|n| c.name.starts_with(n))).collect();
         if gemarkeerd.is_empty() {
             return Ok(Some(if en {
                 "You haven't marked any answers yet. Right after an answer, say \"dat was fout: <what would have been right>\" or \"dat was goed\".".into()
@@ -1414,7 +1428,7 @@ fn markering_in_gesprek(conn: &Connection, paths: &Paths, agent_id: &str, text: 
             "Wat had ik moeten antwoorden? Zeg bijvoorbeeld: \"dat was fout: ik vroeg wat er aan jou moet veranderen, niet wat ik kan instellen\". Dan bewaar ik het als testgeval.".into()
         }));
     }
-    let bestaat = crate::evaluatie::list_cases(conn, agent_id)?.iter().any(|c| c.prompt.trim() == vraag.trim() && MARKERING_NAAM.iter().any(|n| c.name.starts_with(n)));
+    let bestaat = crate::brain_core::testgevallen(conn, agent_id)?.iter().any(|c| c.prompt.trim() == vraag.trim() && MARKERING_NAAM.iter().any(|n| c.name.starts_with(n)));
     if bestaat {
         return Ok(Some(if en {
             "This question is already saved as a marked test case; change or delete it under Agents → Evaluations.".into()
@@ -1431,7 +1445,7 @@ fn markering_in_gesprek(conn: &Connection, paths: &Paths, agent_id: &str, text: 
     };
     let agent = agents::get(conn, agent_id).map(|a| a.name).unwrap_or_else(|_| agent_id.to_string());
     let goed_gedrag = if goed { String::new() } else { shorten(&toelichting, 200) };
-    Ok(Some(match crate::evaluatie::add_case(conn, paths, agent_id, &naam, vraag, &verwacht, "ai-oordeel") {
+    Ok(Some(match crate::brain_core::testgeval(conn, paths, agent_id, &naam, vraag, &verwacht, "ai-oordeel") {
         Ok(c) if en => format!(
             "Marked as {} and saved as test case #{} for {agent}: question “{}”.{} Run it under Agents → Evaluations to compare versions; you can delete it there too.",
             if goed { "good" } else { "wrong" },
@@ -2076,6 +2090,7 @@ opdrachten die bij de gebruiker liggen tonen en op verzoek weer oppakken of herv
 de dagelijkse briefing vernieuwen en tonen (\'geef mijn briefing\', \'dagelijkse briefing\'), belangrijke signalen \
 controleren (\'controleer belangrijke signalen\', \'welke belangrijke signalen zijn er?\') en de briefing na bevestiging \
 via WhatsApp of bureaublad sturen (\'stuur mijn briefing via WhatsApp\'), \
+bronnen achter cijfers en feiten tonen (\'waar komt dat vandaan?\', \'welke bronnen heb je gebruikt?\'), \
 en de eigen ArnetOS-broncode inspecteren, doorzoeken, testen (\'draai arnetos tests\') en \
 (na goedkeuring van de gebruiker, met automatische back-up en git-diff) aanpassen (\'toon arnetos broncode\', \'zoek in \
 arnetos code naar ...\', \'vervang in arnetos bestand ... \"oud\" door \"nieuw\"\'). Vraagt de gebruiker OF je iets uit deze lijst kunt, of kwam zo\'n verzoek toch bij jou terecht, \
@@ -2151,7 +2166,8 @@ Antwoord met precies één JSON-object: {{\"antwoord\": \"<jouw bericht aan de g
 \"onthouden\": [\"<blijvende voorkeur, werkwijze of feit dat de gebruiker in dit bericht over zichzelf of de zaak zei>\"]}}. \
 Laat \"taken\" leeg als je het zelf beantwoordt. \
 Vraagt de gebruiker je iets te DOEN op de computer of in ARNET, dan voer je het uit met \"handeling\": één object of \
-een lijst van hooguit 4 die na elkaar gebeuren. Mogelijk zijn: \
+een lijst van hooguit 4 die na elkaar gebeuren (hooguit 8 als ze allemaal alleen lezen: web_zoeken, bestand_zoeken, \
+winkel_ophalen, hardware_tonen, arnet_code_status, arnet_code_zoeken, arnet_code_lezen, goedkeuringen_tonen). Mogelijk zijn: \
 {{\"soort\": \"website_openen\", \"url\": \"<https://... of bekende site, bijv. google of bol.com>\"}}, \
 {{\"soort\": \"zoeken_op_internet\", \"zoekterm\": \"<wat te zoeken>\"}} (opent Google met de resultaten), \
 {{\"soort\": \"web_zoeken\", \"tekst\": \"<zoekterm>\"}} (ARNET zoekt zelf en toont de treffers), \
@@ -2241,8 +2257,13 @@ fn stops_early(answer: &str) -> bool {
 pub fn read_action(raw: &str) -> Option<String> {
     let v = opdracht::parse_json(raw)?;
     // B282: één handeling of een lijst (hooguit 4) die na elkaar gebeuren; als één ARIA-opdracht met ";" ertussen.
+    // B400: een lijst die alleen leest (zoeken, winkelgegevens, broncode lezen) mag langer zijn; zodra er iets bij zit
+    // dat iets opent of start, blijft de grens 4. (De interface splitst zo'n lijst al per deel, B380.)
     let list: Vec<&serde_json::Value> = match v.get("handeling").or_else(|| v.get("handelingen"))? {
-        serde_json::Value::Array(a) => a.iter().take(MAX_ACTIONS).collect(),
+        serde_json::Value::Array(a) => {
+            let lezen = a.iter().all(|x| x["soort"].as_str().is_some_and(crate::brain_core::alleen_lezen));
+            a.iter().take(if lezen { MAX_LEES_ACTIONS } else { MAX_ACTIONS }).collect()
+        }
         one => vec![one],
     };
     let sentences: Vec<String> = list.into_iter().filter_map(one_action).collect();
@@ -2438,6 +2459,9 @@ pub fn meldt_af(text: &str) -> bool {
 
 /// Hooguit zoveel handelingen per antwoord (zoals een getypte ARIA-opdracht).
 const MAX_ACTIONS: usize = 4;
+/// B400: hooguit zoveel als ze allemaal alleen lezen (`brain_core::alleen_lezen`). ARIA stelde ±10 voor; 8 omdat elke
+/// uitkomst ook in het gesprek komt. Kost geen AI-aanroepen: de handelingen zelf draaien in ARNET.
+pub const MAX_LEES_ACTIONS: usize = 8;
 
 /// Veilige naam of zoekterm voor in een opdrachtzin: geen besturingstekens, geen scheidingstekens van de router.
 fn plain(v: &serde_json::Value, max: usize) -> Option<String> {
@@ -2970,6 +2994,11 @@ fn respond_inner(
             Some(r) => Some(r),
             // B397: "hoe staan mijn acties?": de echte stand van goedkeuringen en uitgevoerde acties, zonder AI.
             None if vraagt_acties(text) => Some(acties_stand(conn, lang)?),
+            // B399: "waar komt dat vandaan?": gedetailleerde bronnen achter het vorige antwoord, zonder AI.
+            None if crate::brain_core::bronnen::vraagt_bron(text) => {
+                let latest = crate::brain_core::bronnen::latest_for_conversation(conn, id)?;
+                Some(crate::brain_core::bronnen::details_tekst(latest.as_ref(), lang == Lang::En))
+            }
             // B396: "controleer mijn koppelingen": alles wat gekoppeld is nu echt (alleen lezend) testen.
             None if crate::koppelingcheck::gevraagd(text) => Some(match crate::koppelingcheck::controleer(conn, paths, settings, endpoints) {
                 Ok(uit) => crate::koppelingcheck::tekst(&uit, &chrono::Local::now().format("%H:%M").to_string()),
@@ -3030,7 +3059,10 @@ fn respond_inner(
     if !vervolg_beurt && staged.is_empty() && lang == Lang::Nl && !vervolg {
         if let Ok(Some(antwoord)) = crate::winkelfeiten::direct_antwoord(conn, text) {
             add_message(conn, id, "gebruiker", text)?;
-            add_message(conn, id, "assistent", &antwoord)?;
+            let msg_id = add_message(conn, id, "assistent", &antwoord)?;
+            if let Some(ov) = crate::brain_core::bronnen::bepaal(conn, "- Producten: Shopify", "", text, &antwoord, true) {
+                let _ = crate::brain_core::bronnen::save(conn, msg_id, &ov);
+            }
             return view(conn, id);
         }
     }
@@ -3445,6 +3477,9 @@ dat deel van het gesprek niet meer ziet en vraag het na; zeg niet dat het niet g
         answer.push_str(&format!("\n\n{}", lang.memory_proposed(&voorgesteld)));
     }
     let message_id = add_message(conn, id, "assistent", &answer)?;
+    if let Some(ov) = crate::brain_core::bronnen::bepaal(conn, &feiten, &kennis, text, &answer, false) {
+        let _ = crate::brain_core::bronnen::save(conn, message_id, &ov);
+    }
     for (work_id, _) in &started {
         conn.execute(
             "INSERT OR IGNORE INTO conversation_work (conversation_id, message_id, work_id, reported) VALUES (?1, ?2, ?3, 0)",
@@ -3759,6 +3794,12 @@ mod tests {
         assert_eq!(ask_for(json!({"soort": "programma_openen", "naam": "C:\\Windows\\cmd.exe"})), None);
         let five: Vec<_> = (0..6).map(|_| json!({"soort": "scherm_openen", "scherm": "facturen"})).collect();
         assert_eq!(ask_for(json!(five)).unwrap().matches("open facturen").count(), 4, "hooguit 4");
+        // B400: alleen lezen mag tot 8; zit er iets tussen dat iets opent, dan blijft het 4.
+        let lezen: Vec<_> = (0..10).map(|i| json!({"soort": "bestand_zoeken", "zoekterm": format!("offerte{i}")})).collect();
+        assert_eq!(ask_for(json!(lezen)).unwrap().matches("zoek offerte").count(), MAX_LEES_ACTIONS, "hooguit 8 als alles leest");
+        let mut gemengd = lezen.clone();
+        gemengd.insert(1, json!({"soort": "scherm_openen", "scherm": "facturen"}));
+        assert_eq!(ask_for(json!(gemengd)).unwrap().split("; ").count(), 4, "iets dat opent: hooguit 4");
         // In het gesprek: de handeling komt mee in de uitkomst, de aankondiging blijft staan en er komt geen
         // regel "er is nog niets gestart" bij (ARNET voert de handeling uit en toont de uitkomst).
         let (_d, p, conn) = setup();
@@ -4434,7 +4475,7 @@ mod tests {
     /// B344: oudere berichten van de gebruiker gaan letterlijk en ingekort mee, hooguit EERDER_MAX; opdrachten gemarkeerd.
     #[test]
     fn b344_eerdere_gebruikersberichten() {
-        let m = |id: i64, role: &str, content: &str, soort: &str| Message { id, role: role.into(), content: content.into(), created_at: String::new(), soort: soort.into() };
+        let m = |id: i64, role: &str, content: &str, soort: &str| Message { id, role: role.into(), content: content.into(), created_at: String::new(), soort: soort.into(), sources: None };
         let mut all = vec![m(1, "gebruiker", "De coating kost 49,95 euro.", "gewoon"), m(2, "assistent", "Mooi.", "gewoon"), m(3, "gebruiker", "toon het weer", OPDRACHT)];
         assert_eq!(eerdere_gebruikersberichten(&all), "", "alles past nog in de laatste berichten");
         for i in 0..HISTORY as i64 {
@@ -5684,5 +5725,30 @@ mod tests {
             Some("hervat opdracht Nieuwsbrief")
         );
         assert_eq!(read_action(r#"{"antwoord":"Keur goed","handeling":{"soort":"goedkeuring_accepteren"}}"#), None);
+    }
+
+    #[test]
+    fn b399_bronregel_en_waar_komt_dat_vandaan() {
+        let (_d, p, conn) = setup();
+        let (url, h) = crate::ai::tests::serve(vec![
+            ("200 OK", serde_json::json!({"response": r#"{"antwoord":"Hoi! Waarmee kan ik je helpen?"}"#}).to_string()),
+            ("200 OK", serde_json::json!({"response": r#"{"antwoord":"Grofweg ligt de conversie in e-commerce rond de 2%."}"#}).to_string()),
+        ]);
+        let s = Settings { ollama_url: url, ai_model: "llama3.2:3b".into(), ..Settings::default() };
+
+        // 1. Groet → geen bronregel.
+        let v1 = ask(&conn, &p, &s, &Endpoints::default(), None, "Hoi ARIA").unwrap();
+        assert!(v1.messages.last().unwrap().sources.is_none());
+
+        // 2. Cijfers zonder bron → gemarkeerd als eigen inschatting.
+        let v2 = ask(&conn, &p, &s, &Endpoints::default(), Some(v1.conversation.id), "Wat is de gemiddelde conversie?").unwrap();
+        let src = v2.messages.last().unwrap().sources.as_ref().expect("bronregel verwacht");
+        assert!(src.short_line.contains("Eigen inschatting"), "{}", src.short_line);
+
+        // 3. "Waar komt dat vandaan?" → gedetailleerde bronuitleg ZONDER extra AI-aanroep (de mockserver heeft maar 2 antwoorden).
+        let v3 = ask(&conn, &p, &s, &Endpoints::default(), Some(v1.conversation.id), "Waar komt dat vandaan?").unwrap();
+        let reply = &v3.messages.last().unwrap().content;
+        assert!(reply.contains("bronnen achter mijn vorige antwoord") && reply.contains("Eigen inschatting"), "{reply}");
+        assert_eq!(h.join().unwrap().len(), 2, "geen derde AI-aanroep voor bronvraag");
     }
 }

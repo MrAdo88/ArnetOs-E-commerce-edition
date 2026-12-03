@@ -18,6 +18,14 @@ Legenda: ✅ klaar · 🔄 bezig · ⏳ nog niet gestart · ⛔ geblokkeerd
 
 
 
+## Bronregel onder antwoorden met cijfers en feiten (B399, ARIA-feedback fase 5) (03-12)
+
+✅ Gebouwd op `feat/b399-source-citations`.
+**Veranderd:**
+- **Bronbepaling & opslag (`brain_core/bronnen.rs`, `db.rs` V82, `assistent.rs`):** onderscheidt 7 bronsoorten (koppeling met ophaaltijd, administratie, winkelvoorwaarden/kennisbank, goedgekeurd geheugen, eigen opgave, internet met link, eigen inschatting altijd gemarkeerd). Blijft weg bij groeten en gewone uitleg.
+- **UI & "waar komt dat vandaan?" (`Chat.tsx`, `styles.css`, `types.ts`, `mock.ts`):** subtiele uitklapbare `Bron: ...`-regel onder assistentberichten met cijfers/feiten; op *"waar komt dat vandaan?"* geeft ARIA direct zonder AI-aanroep de volledige brondetails.
+**Niet getest:** live in de gebouwde Windows/macOS/Linux desktop-app.
+
 ## Proactieve briefings & WhatsApp-meldingen bij belangrijke signalen (B398) (03-12)
 
 🔄 Op de werktak `feat/proactive-briefings-and-signals`.
@@ -56,6 +64,17 @@ Legenda: ✅ klaar · 🔄 bezig · ⏳ nog niet gestart · ⛔ geblokkeerd
 - **Rechterkolom in het grote ARIA-gesprek (`Sessions.tsx` → `SessionActivityPanel.tsx`):** opgedeeld in 3 rustige tabbladen (**Live**, **Resultaten**, **Context**) met alle 8 gekozen functies — direct 1-klik goedkeuren/afwijzen, live agents en processtappen, samenwerking op het Teambord, belangrijke signalen (alleen als er iets speelt), opgeleverde resultaten/bestanden/links, 1-klik *"Herhaal dit automatisch"* (pas actief na bevestiging), actieve context & voorkeuren per koppeling (zonder geheimen) en AI-model + eerlijke gemeten kosten. De globale rechterbalk (`RightRail.tsx`) blijft rustig en ongewijzigd.
 - **Directe scherm-popup voor goedkeuringen (`ApprovalPopup.tsx` in `App.tsx`):** verschijnt automatisch op het scherm zodra een echte of nieuw binnengekomen goedkeuring op je wacht, met **Goedkeuren**, **Afwijzen** en **Later bekijken** (blijft dan openstaan in de rechterkolom en bij Goedkeuringen).
 **Niet getest:** live in de gebouwde Windows/macOS/Linux desktop-app.
+
+## ARIA's verbeterpunt fase 6: meer leesstappen per vraag (B400) (03-12)
+
+⏳ Op de werktak `claude/aria-fase6`.
+**Veranderd:** ARIA mag nu 8 stappen na elkaar doen als ze alleen leest (zoeken, winkelgegevens, broncode lezen,
+goedkeuringen tonen); zit er iets bij dat iets opent, dan blijft het 4.
+
+**Zelf testen:** vraag ARIA iets waarvoor ze meerdere dingen moet opzoeken, bijvoorbeeld "zoek mijn offertes, facturen,
+contracten, bonnetjes en de winkelgegevens van Shopify op". Ze zoekt dan meer dan 4 dingen in één antwoord.
+
+**Getest:** kerntests (`read_action`, `brain_core::`), Windows, GNU-toolchain. **Niet getest:** tegen een echt model in de app.
 
 ## ARIA's eigen verbeterpunten uit het interview (B394–B397) (01-12)
 
