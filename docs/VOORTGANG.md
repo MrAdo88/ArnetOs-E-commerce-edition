@@ -18,6 +18,15 @@ Legenda: ✅ klaar · 🔄 bezig · ⏳ nog niet gestart · ⛔ geblokkeerd
 
 
 
+## Proactieve briefings & WhatsApp-meldingen bij belangrijke signalen (B398) (03-12)
+
+🔄 Op de werktak `feat/proactive-briefings-and-signals`.
+**Veranderd:**
+- **Extra signalen & budgetmeldingen (`notify.rs`, `src-tauri/src/lib.rs`):** Executive Assistant meldt nu ook onderpresterende agents (`prestatie`), geblokkeerde opdrachten die op jou wachten (`werk`, vervallen zodra hervat) en echte budget-/limietwijzigingen (`record_budget_change`).
+- **Rijkere briefings & direct versturen (`ceo.rs`, `notify.rs`):** briefings nemen nu ook omzetdalingen, geblokkeerde budgetuitgaven, wachtende opdrachten, mislukte/onzekere acties en advertentie-advies mee; nieuwe acties `notifications_check_now`, `briefing_refresh_now` en `briefing_send_now` (altijd geblokkeerd tijdens noodstop, geen sleutels in logs).
+- **Meldingen-scherm & ARIA-chat (`Notifications.tsx`, `ariaActies.ts`, `assistent.rs`, `mock.ts`):** directe knoppen voor signaalcontrole, briefing vernieuwen/versturen en testmelding, plus chatopdrachten *"geef mijn briefing"*, *"controleer belangrijke signalen"* en *"stuur mijn briefing via WhatsApp"* (na bevestiging).
+**Niet getest:** live tegen de echte CallMeBot/WhatsApp-API en live in de gebouwde Windows/macOS/Linux desktop-app.
+
 ## Rechterkolom ARIA-gesprek gekoppeld aan B391-voorkeuren en voorstellen (B393) (02-12)
 
 🔄 Op de werktak `feat/unify-session-rail-preferences-suggestions`.

@@ -105,6 +105,10 @@ export type AriaStep =
   /** B392: openstaande/geblokkeerde opdrachten bij de gebruiker tonen of door ARIA/het team laten overnemen/hervatten. */
   | { type: "userTasksList" }
   | { type: "takeOverWork"; target: string | null }
+  /** B398: proactieve briefing vernieuwen/tonen, belangrijke signalen controleren en briefing (na bevestiging) naar WhatsApp/bureaublad sturen. */
+  | { type: "briefingShow" }
+  | { type: "signalsCheck" }
+  | { type: "briefingSend" }
   /** B134 (v4 fase E): een groter doel ("ga verder met mijn 3D-avatar") wordt eerst een plan dat de gebruiker ziet. */
   | { type: "plan"; goal: string; query: string; apps: { id: string; name: string; project: string[] }[]; agent: { id: string; name: string } | null };
 
@@ -122,7 +126,8 @@ export type AriaConfirm =
   | { kind: "arnetTest"; target: "core" | "ui" | "tauri" }
   | { kind: "shopChange"; shop: ShopId; changeKind: "prijs" | "voorraad" | "status"; product: string; value: string }
   | { kind: "businessPause"; paused: boolean }
-  | { kind: "automationToggle"; id: number; title: string; status: "gepauzeerd" | "actief" };
+  | { kind: "automationToggle"; id: number; title: string; status: "gepauzeerd" | "actief" }
+  | { kind: "briefingSend" };
 
 export type AriaOutcome = "gelukt" | "geblokkeerd" | "mislukt" | "onbekend" | "inloggen" | "gestopt";
 
@@ -1024,6 +1029,37 @@ function formatApprovalLine(a: Approval, idx: number, lang: string): string {
   return `${idx + 1}. ${a.agent_name}: ${a.title}${amount}${plat}${demo}`;
 }
 
+/** B398: proactieve briefing en signaalcontrole via de chat. */
+function briefingSignalChatStep(body: string): AriaStep | null {
+  // Eerst versturen herkennen ("stuur mijn briefing via whatsapp") vóór tonen/vernieuwen.
+  if (
+    /^(?:stuur|verstuur|app|send)\s+(?:me\s+|mij\s+)?(?:mijn\s+|de\s+|een\s+)?(?:dagelijkse\s+|actuele\s+|proactieve\s+|daily\s+)?briefing(?:\s+(?:nu|meteen|direct|via\s+whatsapp|naar\s+whatsapp|op\s+whatsapp|via\s+bureaublad|naar\s+mijn\s+telefoon|to\s+whatsapp))*\??$/.test(
+      body,
+    )
+  ) {
+    return { type: "briefingSend" };
+  }
+  if (
+    /^(?:(?:geef|toon|maak|vernieuw|schrijf|laat|show|give|refresh)\s+(?:me\s+|mij\s+)?(?:mijn\s+|de\s+|een\s+)?)?(?:dagelijkse\s+|actuele\s+|proactieve\s+|daily\s+)?briefing(?:\s+(?:zien|van\s+vandaag|ophalen|maken|vernieuwen))?\??$/.test(
+      body,
+    ) ||
+    /^wat\s+is\s+(?:mijn|de)\s+(?:dagelijkse\s+|actuele\s+)?briefing(?:\s+van\s+vandaag)?\??$/.test(body)
+  ) {
+    return { type: "briefingShow" };
+  }
+  if (
+    /^(?:controleer|check|bekijk|toon|scan|stuur|show)\s+(?:alle\s+|mijn\s+|de\s+|nu\s+)?(?:belangrijke\s+|proactieve\s+|nieuwe\s+|openstaande\s+|important\s+)?(?:signalen|meldingen|waarschuwingen|signals)(?:\s+(?:nu|controleren|via\s+whatsapp|naar\s+whatsapp))?\??$/.test(
+      body,
+    ) ||
+    /^(?:welke|zijn\s+er)\s+(?:belangrijke\s+|nieuwe\s+|openstaande\s+|proactieve\s+)?(?:signalen|meldingen|waarschuwingen)(?:\s+zijn\s+er|\s+vandaag)?\??$/.test(
+      body,
+    )
+  ) {
+    return { type: "signalsCheck" };
+  }
+  return null;
+}
+
 export function parseAriaCommand(text: string, pages: Page[], targets: AriaTargets, ctx?: AriaContext | null): AriaStep[] | null {
   const preBody = norm(text).replace(LEAD, "").replace(/^[,\s]+/, "");
   // B392: expliciete goedkeuringen via chat ("keur goed", "keur Meta Ads goed", "wijs af", "toon mijn goedkeuringen")
@@ -1034,6 +1070,8 @@ export function parseAriaCommand(text: string, pages: Page[], targets: AriaTarge
     if (appStep) return [appStep];
     const userTask = userTaskChatStep(preBody);
     if (userTask) return [userTask];
+    const briefSig = briefingSignalChatStep(preBody);
+    if (briefSig) return [briefSig];
   }
   // B341: expliciete vraag om workflow-suggesties ("welke taken kan ik automatiseren?") mag niet als open-takenlijst eindigen.
   if (preBody && connectorPrefStep(text, preBody)?.type === "workflowSuggestions") {
@@ -1592,6 +1630,79 @@ export async function runAriaSteps(steps: AriaStep[], d: AriaDeps): Promise<Aria
             await log("lezen", "opdracht overgenomen via chat", "gelukt", picks.map((w) => `#${w.id} ${w.title}`).join(", ").slice(0, 140));
           }
         }
+      } else if (step.type === "briefingShow") {
+        const b = await d.backend.briefingRefreshNow();
+        const src = b.source === "sjabloon" ? "vaste tekst" : b.source;
+        r = {
+          step,
+          outcome: "gelukt",
+          message: `Actuele briefing (${b.day}, ${src}):\n\n${b.text}`,
+          next: { label: "Open Meldingen", page: "notifications" },
+        };
+        await log("lezen", "briefing opgehaald", "gelukt", `${b.day} (${src})`);
+      } else if (step.type === "signalsCheck") {
+        const rep = await d.backend.notificationsCheckNow();
+        if (rep.emergency_stop) {
+          r = {
+            step,
+            outcome: "geblokkeerd",
+            message: "De noodstop staat aan: er worden geen signalen verstuurd zolang de noodstop actief is.",
+            next: { label: "Open Meldingen", page: "notifications" },
+          };
+        } else {
+          const summary = [
+            `${rep.collected} nieuwe signalen gevonden`,
+            `${rep.sent} verstuurd`,
+            `${rep.pending} wachtend`,
+          ].join(" · ");
+          const waitLine = rep.waiting ? `\nStatus: wacht vanwege ${rep.waiting}.` : "";
+          const hiLines = rep.highlights.length
+            ? `\n\nBelangrijkste signalen van vandaag:\n${rep.highlights.map((h) => `• ${h}`).join("\n")}`
+            : "\n\nGeen openstaande signalen of waarschuwingen vandaag.";
+          r = {
+            step,
+            outcome: "gelukt",
+            message: `Signaalcontrole afgerond — ${summary}.${waitLine}${hiLines}`,
+            next: rep.channels_configured
+              ? { label: "Open Meldingen", page: "notifications" }
+              : { label: "Meldingen instellen", page: "settings", focus: "meldingen" },
+          };
+        }
+        await log("lezen", "signalen gecontroleerd", r.outcome, `${rep.collected} nieuw, ${rep.sent} verstuurd, ${rep.pending} wachtend`);
+      } else if (step.type === "briefingSend") {
+        if (d.fromAi) {
+          r = {
+            step,
+            outcome: "geblokkeerd",
+            message: "Het versturen van een briefing via WhatsApp of bureaublad gebeurt alleen op jouw eigen verzoek.",
+          };
+        } else if (d.stopActive) {
+          r = {
+            step,
+            outcome: "geblokkeerd",
+            message: "Noodstop is actief: er worden geen berichten verstuurd zolang de noodstop aan staat.",
+          };
+        } else {
+          const s = await d.backend.getSettings();
+          const hasAny = Boolean(s.whatsapp_phone || s.notify_desktop);
+          if (!hasAny) {
+            r = {
+              step,
+              outcome: "geblokkeerd",
+              message: "Er is nog geen kanaal ingesteld voor meldingen. Vul bij Instellingen → Meldingen je WhatsApp-nummer en CallMeBot-sleutel in, of zet bureaubladmeldingen aan.",
+              next: { label: "Meldingen instellen", page: "settings", focus: "meldingen" },
+            };
+          } else {
+            const via = [s.whatsapp_phone && "WhatsApp", s.notify_desktop && "bureaublad"].filter(Boolean).join(" en ");
+            r = {
+              step,
+              outcome: "gelukt",
+              message: `Klaar om je actuele briefing direct te versturen via ${via}. Bevestig hieronder om te verzenden.`,
+              confirm: { kind: "briefingSend" },
+            };
+          }
+        }
+        await log("lezen", "briefing versturen voorgesteld", r.outcome, r.message.slice(0, 140));
       } else if (step.type === "connectorPrefSave") {
         const saved = await d.backend.connectorPreferenceSave(step.connector, "", step.content);
         r = {
@@ -2125,6 +2236,15 @@ export async function confirmAction(backend: Backend, c: AriaConfirm): Promise<{
         message: c.status === "gepauzeerd" ? `Automatisering "${c.title}" is gepauzeerd.` : `Automatisering "${c.title}" is hervat.`,
       };
     }
+    if (c.kind === "briefingSend") {
+      const rep = await backend.briefingSendNow();
+      const summary = rep.channels.map((ch) => `${ch.channel}: ${ch.ok ? ch.message : `mislukt (${ch.message})`}`).join(" · ");
+      const anyOk = rep.channels.some((ch) => ch.ok);
+      return {
+        ok: anyOk,
+        message: anyOk ? `Briefing verstuurd — ${summary}.` : `Briefing versturen mislukt — ${summary}.`,
+      };
+    }
     const rep = c.kind === "move" ? await backend.ariaOrganize(c.name, c.files, "move", true) : await backend.ariaRename(c.path, c.name, true);
     const moved = rep.items.filter((i) => i.state === "verplaatst");
     return { ok: rep.state === "klaar" && rep.verified, message: rep.message, ...(moved.length ? { undo: moved } : {}) };
@@ -2314,7 +2434,11 @@ export function ariaAnnounce(steps: AriaStep[], lang: "nl" | "en" | "ar"): strin
         return t("aria.say.check");
       case "approvalDecide":
       case "takeOverWork":
+      case "briefingSend":
         return t("aria.say.ok");
+      case "briefingShow":
+      case "signalsCheck":
+        return t("aria.say.check");
       case "arnetSourceSearch":
         return t("aria.say.search");
       case "arnetSourceRead":

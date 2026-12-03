@@ -139,6 +139,7 @@ import type {
   Transaction,
   VatOverview,
   Briefing,
+  BriefingSendReport,
   BackupInfo,
   CommandOutcome,
   CommandPlan,
@@ -237,6 +238,7 @@ import type {
   LogEntry,
   NewInvoice,
   Notification,
+  SignalCheckReport,
   Platform,
   RuntimeInfo,
   SecretName,
@@ -814,6 +816,8 @@ export interface Backend {
   decideApproval(id: number, approve: boolean): Promise<Approval>;
   runtimeStatus(): Promise<RuntimeInfo>;
   latestBriefing(): Promise<Briefing | null>;
+  briefingRefreshNow(): Promise<Briefing>;
+  briefingSendNow(): Promise<BriefingSendReport>;
   clearDemo(): Promise<void>;
   shopifyTest(): Promise<ShopInfo>;
   shopifySyncNow(): Promise<ShopSummary>;
@@ -874,6 +878,7 @@ export interface Backend {
   stockSyncRun(master: string): Promise<StockSyncOutcome>;
   listNotifications(limit: number): Promise<Notification[]>;
   sendTestNotification(): Promise<ChannelResult[]>;
+  notificationsCheckNow(): Promise<SignalCheckReport>;
   financeOverview(): Promise<FinanceOverview>;
   financeSetCost(productId: string, costCents: number | null): Promise<void>;
   financeLatestReport(): Promise<FinanceReport | null>;
@@ -1542,6 +1547,8 @@ export const tauriBackend: Backend = {
   decideApproval: (id, approve) => invoke("decide_approval", { id, approve }),
   runtimeStatus: () => invoke("runtime_status"),
   latestBriefing: () => invoke("latest_briefing"),
+  briefingRefreshNow: () => invoke("briefing_refresh_now"),
+  briefingSendNow: () => invoke("briefing_send_now"),
   clearDemo: () => invoke("clear_demo"),
   shopifyTest: () => invoke("shopify_test"),
   shopifySyncNow: () => invoke("shopify_sync_now"),
@@ -1589,6 +1596,7 @@ export const tauriBackend: Backend = {
   stockSyncRun: (master) => invoke("stock_sync_run", { master }),
   listNotifications: (limit) => invoke("list_notifications", { limit }),
   sendTestNotification: () => invoke("send_test_notification"),
+  notificationsCheckNow: () => invoke("notifications_check_now"),
   financeOverview: () => invoke("finance_overview"),
   financeSetCost: (productId, costCents) => invoke("finance_set_cost", { productId, costCents }),
   financeLatestReport: () => invoke("finance_latest_report"),

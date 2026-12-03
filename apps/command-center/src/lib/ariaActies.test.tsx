@@ -1376,4 +1376,49 @@ describe("ARIA-acties (B102)", () => {
     fireEvent.click(btn);
     await waitFor(async () => expect((await backend.listApprovals("wacht", 50)).length).toBe(0));
   });
+
+  it("B398: briefing ophalen, belangrijke signalen controleren en briefing na bevestiging via WhatsApp/bureaublad sturen", async () => {
+    const backend = createMockBackend();
+    const t = await backend.ariaTargets();
+    const p = (x: string) => parseAriaCommand(x, PAGES_ALL, t);
+    const d = deps(backend);
+
+    expect(p("geef mijn briefing")).toEqual([{ type: "briefingShow" }]);
+    expect(p("dagelijkse briefing")).toEqual([{ type: "briefingShow" }]);
+    expect(p("controleer belangrijke signalen")).toEqual([{ type: "signalsCheck" }]);
+    expect(p("welke belangrijke signalen zijn er?")).toEqual([{ type: "signalsCheck" }]);
+    expect(p("stuur mijn briefing via whatsapp")).toEqual([{ type: "briefingSend" }]);
+
+    // 1. Actuele briefing ophalen in de chat.
+    const [briefRes] = await runAriaSteps(p("geef mijn briefing")!, d);
+    expect(briefRes.outcome).toBe("gelukt");
+    expect(briefRes.message).toContain("Actuele briefing");
+    expect(briefRes.message).toContain("Goedkeuringen die op de gebruiker wachten");
+
+    // 2. Budgetwijziging levert een melding op en signaalcontrole pakt die mee.
+    await backend.setAgentLimits("marketing", 5000, 15000);
+    const [sigRes] = await runAriaSteps(p("controleer belangrijke signalen")!, d);
+    expect(sigRes.outcome).toBe("gelukt");
+    expect(sigRes.message).toContain("Signaalcontrole afgerond");
+    expect(sigRes.message).toContain("Budget gewijzigd — Marketing");
+
+    // 3. AI mag nooit zelf een briefing naar buiten sturen.
+    const [aiBlocked] = await runAriaSteps([{ type: "briefingSend" }], { ...d, fromAi: true });
+    expect(aiBlocked.outcome).toBe("geblokkeerd");
+
+    // 4. Gebruiker vraagt om briefing te sturen → eerst bevestigingskaart, na bevestiging echt verstuurd.
+    const [askSend] = await runAriaSteps(p("stuur mijn briefing via whatsapp")!, d);
+    expect(askSend.outcome).toBe("gelukt");
+    expect(askSend.confirm).toEqual({ kind: "briefingSend" });
+    const sent = await confirmAction(backend, askSend.confirm!);
+    expect(sent.ok).toBe(true);
+    expect(sent.message).toContain("Briefing verstuurd");
+
+    // 5. Zonder kanalen: eerlijke blokkade met knop naar Meldingen instellen.
+    const cur = await backend.getSettings();
+    await backend.saveSettings({ ...cur, whatsapp_phone: "", notify_desktop: false });
+    const [noCh] = await runAriaSteps(p("stuur mijn briefing via whatsapp")!, d);
+    expect(noCh.outcome).toBe("geblokkeerd");
+    expect(noCh.next).toEqual({ label: "Meldingen instellen", page: "settings", focus: "meldingen" });
+  });
 });
