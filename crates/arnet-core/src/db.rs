@@ -1904,8 +1904,19 @@ CREATE TABLE IF NOT EXISTS voorraad_aftrek_regels (
 CREATE INDEX IF NOT EXISTS voorraad_aftrek_regels_action ON voorraad_aftrek_regels (action_id);
 ";
 
+/// V82 (B399): bronregel en brondetails per assistentbericht (koppeling met tijd, administratie,
+/// kennisbank, goedgekeurd geheugen, eigen opgave, internet, eigen inschatting).
+pub const SCHEMA_V82: &str = "
+CREATE TABLE IF NOT EXISTS message_sources (
+    message_id    INTEGER PRIMARY KEY REFERENCES conversation_messages(id) ON DELETE CASCADE,
+    short_line    TEXT NOT NULL,
+    details_json  TEXT NOT NULL,
+    created_at    TEXT NOT NULL
+);
+";
+
 /// Nieuwste databaseversie.
-pub const LATEST: i64 = 81;
+pub const LATEST: i64 = 82;
 
 const SCHEMA_V46: &str = "
 CREATE TABLE IF NOT EXISTS todos (
@@ -2300,6 +2311,9 @@ fn migrate_locked(conn: &Connection) -> Result<(), String> {
     }
     if version < 81 {
         conn.execute_batch(&format!("{SCHEMA_V81} PRAGMA user_version = 81;")).map_err(err)?;
+    }
+    if version < 82 {
+        conn.execute_batch(&format!("{SCHEMA_V82} PRAGMA user_version = 82;")).map_err(err)?;
     }
     Ok(())
 }

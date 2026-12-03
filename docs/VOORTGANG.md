@@ -18,6 +18,14 @@ Legenda: ✅ klaar · 🔄 bezig · ⏳ nog niet gestart · ⛔ geblokkeerd
 
 
 
+## Bronregel onder antwoorden met cijfers en feiten (B399, ARIA-feedback fase 5) (03-12)
+
+✅ Gebouwd op `feat/b399-source-citations`.
+**Veranderd:**
+- **Bronbepaling & opslag (`brain_core/bronnen.rs`, `db.rs` V82, `assistent.rs`):** onderscheidt 7 bronsoorten (koppeling met ophaaltijd, administratie, winkelvoorwaarden/kennisbank, goedgekeurd geheugen, eigen opgave, internet met link, eigen inschatting altijd gemarkeerd). Blijft weg bij groeten en gewone uitleg.
+- **UI & "waar komt dat vandaan?" (`Chat.tsx`, `styles.css`, `types.ts`, `mock.ts`):** subtiele uitklapbare `Bron: ...`-regel onder assistentberichten met cijfers/feiten; op *"waar komt dat vandaan?"* geeft ARIA direct zonder AI-aanroep de volledige brondetails.
+**Niet getest:** live in de gebouwde Windows/macOS/Linux desktop-app.
+
 ## Proactieve briefings & WhatsApp-meldingen bij belangrijke signalen (B398) (03-12)
 
 🔄 Op de werktak `feat/proactive-briefings-and-signals`.

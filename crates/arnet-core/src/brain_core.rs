@@ -34,6 +34,7 @@
 //! Feiten (stap na fase 5): wat ARIA bij een vraag aan cijfers en stand meekrijgt, haalt [`feiten`] op.
 //! ARIA bepaalt alleen welke onderwerpen een vraag raakt (`feiten::Onderwerpen`).
 
+pub mod bronnen;
 pub mod feiten;
 
 use crate::ai::Endpoints;

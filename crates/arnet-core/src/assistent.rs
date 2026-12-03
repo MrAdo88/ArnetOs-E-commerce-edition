@@ -81,6 +81,9 @@ pub struct Message {
     /// B327: "opdracht" (bewaarde opdracht en uitkomst, B311) of "gewoon". Alleen voor de kern, niet voor het scherm.
     #[serde(skip)]
     pub soort: String,
+    /// B399 (ARIA-feedback fase 5): bronregel en brondetails bij cijfers/feiten; weg bij groeten en uitleg.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub sources: Option<crate::brain_core::bronnen::BronOverzicht>,
 }
 
 /// Een specialist die voor dit gesprek werkt (met de echte status van zijn werkstroom).
@@ -205,11 +208,22 @@ fn conversation(conn: &Connection, id: i64) -> Result<Conversation, String> {
 }
 
 fn messages(conn: &Connection, id: i64, include_display_only: bool) -> Result<Vec<Message>, String> {
+    let mut sources = crate::brain_core::bronnen::load_for_conversation(conn, id)?;
     let mut stmt = conn
         .prepare("SELECT id, role, content, created_at, soort FROM conversation_messages WHERE conversation_id = ?1 AND (?2 OR display_only = 0) ORDER BY id")
         .map_err(err)?;
     let rows = stmt
-        .query_map(params![id, include_display_only], |r| Ok(Message { id: r.get(0)?, role: r.get(1)?, content: r.get(2)?, created_at: r.get(3)?, soort: r.get(4)? }))
+        .query_map(params![id, include_display_only], |r| {
+            let msg_id: i64 = r.get(0)?;
+            Ok(Message {
+                id: msg_id,
+                role: r.get(1)?,
+                content: r.get(2)?,
+                created_at: r.get(3)?,
+                soort: r.get(4)?,
+                sources: sources.remove(&msg_id),
+            })
+        })
         .map_err(err)?
         .collect::<Result<_, _>>()
         .map_err(err)?;
@@ -2076,6 +2090,7 @@ opdrachten die bij de gebruiker liggen tonen en op verzoek weer oppakken of herv
 de dagelijkse briefing vernieuwen en tonen (\'geef mijn briefing\', \'dagelijkse briefing\'), belangrijke signalen \
 controleren (\'controleer belangrijke signalen\', \'welke belangrijke signalen zijn er?\') en de briefing na bevestiging \
 via WhatsApp of bureaublad sturen (\'stuur mijn briefing via WhatsApp\'), \
+bronnen achter cijfers en feiten tonen (\'waar komt dat vandaan?\', \'welke bronnen heb je gebruikt?\'), \
 en de eigen ArnetOS-broncode inspecteren, doorzoeken, testen (\'draai arnetos tests\') en \
 (na goedkeuring van de gebruiker, met automatische back-up en git-diff) aanpassen (\'toon arnetos broncode\', \'zoek in \
 arnetos code naar ...\', \'vervang in arnetos bestand ... \"oud\" door \"nieuw\"\'). Vraagt de gebruiker OF je iets uit deze lijst kunt, of kwam zo\'n verzoek toch bij jou terecht, \
@@ -2970,6 +2985,11 @@ fn respond_inner(
             Some(r) => Some(r),
             // B397: "hoe staan mijn acties?": de echte stand van goedkeuringen en uitgevoerde acties, zonder AI.
             None if vraagt_acties(text) => Some(acties_stand(conn, lang)?),
+            // B399: "waar komt dat vandaan?": gedetailleerde bronnen achter het vorige antwoord, zonder AI.
+            None if crate::brain_core::bronnen::vraagt_bron(text) => {
+                let latest = crate::brain_core::bronnen::latest_for_conversation(conn, id)?;
+                Some(crate::brain_core::bronnen::details_tekst(latest.as_ref(), lang == Lang::En))
+            }
             // B396: "controleer mijn koppelingen": alles wat gekoppeld is nu echt (alleen lezend) testen.
             None if crate::koppelingcheck::gevraagd(text) => Some(match crate::koppelingcheck::controleer(conn, paths, settings, endpoints) {
                 Ok(uit) => crate::koppelingcheck::tekst(&uit, &chrono::Local::now().format("%H:%M").to_string()),
@@ -3030,7 +3050,10 @@ fn respond_inner(
     if !vervolg_beurt && staged.is_empty() && lang == Lang::Nl && !vervolg {
         if let Ok(Some(antwoord)) = crate::winkelfeiten::direct_antwoord(conn, text) {
             add_message(conn, id, "gebruiker", text)?;
-            add_message(conn, id, "assistent", &antwoord)?;
+            let msg_id = add_message(conn, id, "assistent", &antwoord)?;
+            if let Some(ov) = crate::brain_core::bronnen::bepaal(conn, "- Producten: Shopify", "", text, &antwoord, true) {
+                let _ = crate::brain_core::bronnen::save(conn, msg_id, &ov);
+            }
             return view(conn, id);
         }
     }
@@ -3445,6 +3468,9 @@ dat deel van het gesprek niet meer ziet en vraag het na; zeg niet dat het niet g
         answer.push_str(&format!("\n\n{}", lang.memory_proposed(&voorgesteld)));
     }
     let message_id = add_message(conn, id, "assistent", &answer)?;
+    if let Some(ov) = crate::brain_core::bronnen::bepaal(conn, &feiten, &kennis, text, &answer, false) {
+        let _ = crate::brain_core::bronnen::save(conn, message_id, &ov);
+    }
     for (work_id, _) in &started {
         conn.execute(
             "INSERT OR IGNORE INTO conversation_work (conversation_id, message_id, work_id, reported) VALUES (?1, ?2, ?3, 0)",
@@ -4434,7 +4460,7 @@ mod tests {
     /// B344: oudere berichten van de gebruiker gaan letterlijk en ingekort mee, hooguit EERDER_MAX; opdrachten gemarkeerd.
     #[test]
     fn b344_eerdere_gebruikersberichten() {
-        let m = |id: i64, role: &str, content: &str, soort: &str| Message { id, role: role.into(), content: content.into(), created_at: String::new(), soort: soort.into() };
+        let m = |id: i64, role: &str, content: &str, soort: &str| Message { id, role: role.into(), content: content.into(), created_at: String::new(), soort: soort.into(), sources: None };
         let mut all = vec![m(1, "gebruiker", "De coating kost 49,95 euro.", "gewoon"), m(2, "assistent", "Mooi.", "gewoon"), m(3, "gebruiker", "toon het weer", OPDRACHT)];
         assert_eq!(eerdere_gebruikersberichten(&all), "", "alles past nog in de laatste berichten");
         for i in 0..HISTORY as i64 {
@@ -5684,5 +5710,30 @@ mod tests {
             Some("hervat opdracht Nieuwsbrief")
         );
         assert_eq!(read_action(r#"{"antwoord":"Keur goed","handeling":{"soort":"goedkeuring_accepteren"}}"#), None);
+    }
+
+    #[test]
+    fn b399_bronregel_en_waar_komt_dat_vandaan() {
+        let (_d, p, conn) = setup();
+        let (url, h) = crate::ai::tests::serve(vec![
+            ("200 OK", serde_json::json!({"response": r#"{"antwoord":"Hoi! Waarmee kan ik je helpen?"}"#}).to_string()),
+            ("200 OK", serde_json::json!({"response": r#"{"antwoord":"Grofweg ligt de conversie in e-commerce rond de 2%."}"#}).to_string()),
+        ]);
+        let s = Settings { ollama_url: url, ai_model: "llama3.2:3b".into(), ..Settings::default() };
+
+        // 1. Groet → geen bronregel.
+        let v1 = ask(&conn, &p, &s, &Endpoints::default(), None, "Hoi ARIA").unwrap();
+        assert!(v1.messages.last().unwrap().sources.is_none());
+
+        // 2. Cijfers zonder bron → gemarkeerd als eigen inschatting.
+        let v2 = ask(&conn, &p, &s, &Endpoints::default(), Some(v1.conversation.id), "Wat is de gemiddelde conversie?").unwrap();
+        let src = v2.messages.last().unwrap().sources.as_ref().expect("bronregel verwacht");
+        assert!(src.short_line.contains("Eigen inschatting"), "{}", src.short_line);
+
+        // 3. "Waar komt dat vandaan?" → gedetailleerde bronuitleg ZONDER extra AI-aanroep (de mockserver heeft maar 2 antwoorden).
+        let v3 = ask(&conn, &p, &s, &Endpoints::default(), Some(v1.conversation.id), "Waar komt dat vandaan?").unwrap();
+        let reply = &v3.messages.last().unwrap().content;
+        assert!(reply.contains("bronnen achter mijn vorige antwoord") && reply.contains("Eigen inschatting"), "{reply}");
+        assert_eq!(h.join().unwrap().len(), 2, "geen derde AI-aanroep voor bronvraag");
     }
 }
