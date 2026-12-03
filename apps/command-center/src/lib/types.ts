@@ -547,6 +547,23 @@ export interface EventKind {
   agent: string;
 }
 
+/** B401 (ARIA-feedback): één zelfstandig uitgevoerde routine, automatisering, gebeurtenis of daglimiet-goedkeuring van vandaag. */
+export interface SelfDoneItem {
+  category: string;
+  title: string;
+  why: string;
+  status: string;
+  at: string;
+}
+
+/** B401: dagoverzicht "Dit deed ik zelf" met pauze- en noodstopstatus. */
+export interface SelfDoneSummary {
+  day: string;
+  paused: boolean;
+  emergency_stop: boolean;
+  items: SelfDoneItem[];
+}
+
 export interface EventRun {
   id: number;
   kind: string;

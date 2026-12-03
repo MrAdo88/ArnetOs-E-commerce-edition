@@ -66,7 +66,7 @@ pub fn latest_briefing(conn: &Connection) -> Result<Option<Briefing>, String> {
 }
 
 /// Feiten voor de briefing, als korte regels.
-fn facts(conn: &Connection) -> Result<Vec<String>, String> {
+fn facts(conn: &Connection, paths: &Paths) -> Result<Vec<String>, String> {
     let all = agents::list(conn)?;
     let pending = approvals::pending_count(conn)?;
     let spent: i64 = all.iter().map(|a| a.kpi.spent_today_cents).sum();
@@ -126,6 +126,11 @@ fn facts(conn: &Connection) -> Result<Vec<String>, String> {
     for adv in advices.into_iter().take(3) {
         lines.push(format!("Advertentie-advies: {adv}"));
     }
+    if let Ok(sd) = crate::gebeurtenissen::self_done_today(conn, paths) {
+        if !sd.items.is_empty() {
+            lines.push(format!("Zelfstandig uitgevoerd vandaag (routines/automatiseringen/gebeurtenissen): {}", sd.items.len()));
+        }
+    }
     if let Some(r) = crate::finance::latest_report(conn)?.filter(|r| r.day == crate::db::today()) {
         lines.push(format!("Finance: {}", r.text));
     }
@@ -167,7 +172,7 @@ fn build_and_save_briefing(
     log_action: &str,
 ) -> Result<Briefing, String> {
     let day = today();
-    let lines = facts(conn)?;
+    let lines = facts(conn, paths)?;
     let prompt = format!("Feiten van vandaag ({day}):\n{}", lines.join("\n"));
     let (source, text) = match crate::agentconfig::generate(conn, settings, endpoints, "ceo", SYSTEM, &prompt) {
         Ok(text) => (format!("ai:{}", settings.ai_provider), text),

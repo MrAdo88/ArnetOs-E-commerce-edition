@@ -192,9 +192,19 @@ pub fn check_low_stock(conn: &Connection, paths: &Paths) -> Result<Vec<EventRun>
 pub const FACTUUR_BETAALD: &str = "factuur_betaald";
 pub const OFFERTE_GEACCEPTEERD: &str = "offerte_geaccepteerd";
 pub const NIEUWE_KLANT: &str = "nieuwe_klant";
+/// B401 (ARIA-feedback): drie extra zakelijke/winkel-gebeurtenissen (standaard uit, altijd als concept/voorstel).
+pub const FACTUUR_TE_LAAT: &str = "factuur_te_laat";
+pub const PRODUCT_UITVERKOCHT: &str = "product_uitverkocht";
+pub const BESTELLING_GEANNULEERD: &str = "bestelling_geannuleerd";
 /// De zakelijke gebeurtenissen (naast lage voorraad), met de naam voor mensen.
-pub const ZAKELIJK: [(&str, &str); 3] =
-    [(FACTUUR_BETAALD, "Factuur betaald"), (OFFERTE_GEACCEPTEERD, "Offerte geaccepteerd"), (NIEUWE_KLANT, "Nieuwe klant in Relaties")];
+pub const ZAKELIJK: [(&str, &str); 6] = [
+    (FACTUUR_BETAALD, "Factuur betaald"),
+    (FACTUUR_TE_LAAT, "Factuur te laat"),
+    (OFFERTE_GEACCEPTEERD, "Offerte geaccepteerd"),
+    (NIEUWE_KLANT, "Nieuwe klant in Relaties"),
+    (PRODUCT_UITVERKOCHT, "Product uitverkocht"),
+    (BESTELLING_GEANNULEERD, "Bestelling geannuleerd"),
+];
 
 #[derive(Clone, Debug, PartialEq, Serialize)]
 pub struct KindConfig {
@@ -215,8 +225,10 @@ fn naam(kind: &str) -> Result<&'static str, String> {
 /// Wie het werk krijgt: de eerste agent uit de voorkeur die in deze editie zichtbaar is.
 fn agent_voor(conn: &Connection, kind: &str) -> String {
     let voorkeur: &[&str] = match kind {
-        FACTUUR_BETAALD => &["facturatie", "klantenservice", "assistent"],
+        FACTUUR_BETAALD | FACTUUR_TE_LAAT => &["facturatie", "klantenservice", "assistent"],
         OFFERTE_GEACCEPTEERD => &["facturatie", "assistent"],
+        PRODUCT_UITVERKOCHT => &["shopify", "marketing", "assistent"],
+        BESTELLING_GEANNULEERD => &["klantenservice", "shopify", "assistent"],
         _ => &["klantenservice", "marketing", "assistent"],
     };
     // Zelfde regel als de takenmotor (B208): zichtbaar in deze editie en niet gearchiveerd, anders blijft werk liggen.
@@ -278,10 +290,20 @@ pub fn set_kind_config(conn: &Connection, paths: &Paths, kind: &str, enabled: bo
 
 /// Alle onderwerpen van een soort die nu "gebeurd" zijn: (onderwerp, naam). Een offerte die al een factuur werd, telt ook.
 fn onderwerpen(conn: &Connection, kind: &str) -> Result<Vec<(String, String)>, String> {
+    if kind == FACTUUR_TE_LAAT {
+        let today = crate::db::today();
+        let mut stmt = conn
+            .prepare("SELECT 'factuur_te_laat:' || id, customer_name FROM invoices WHERE status = 'verstuurd' AND due_date IS NOT NULL AND due_date != '' AND due_date < ?1 ORDER BY id")
+            .map_err(err)?;
+        let rows = stmt.query_map([today], |r| Ok((r.get(0)?, r.get(1)?))).map_err(err)?;
+        return rows.collect::<Result<_, _>>().map_err(err);
+    }
     let sql = match kind {
         FACTUUR_BETAALD => "SELECT 'factuur:' || id, customer_name FROM invoices WHERE status = 'betaald' ORDER BY id",
         OFFERTE_GEACCEPTEERD => "SELECT 'offerte:' || id, number FROM quotes WHERE status IN ('geaccepteerd', 'gefactureerd') ORDER BY id",
         NIEUWE_KLANT => "SELECT 'relatie:' || id, name FROM relations WHERE kind IN ('klant', 'beide') AND archived = 0 ORDER BY id",
+        PRODUCT_UITVERKOCHT => "SELECT 'uitverkocht:' || id, title FROM shopify_products WHERE tracks_inventory = 1 AND inventory IS NOT NULL AND inventory <= 0 AND upper(status) = 'ACTIVE' ORDER BY id",
+        BESTELLING_GEANNULEERD => "SELECT 'geannuleerd:' || id, name FROM shopify_orders WHERE cancelled = 1 ORDER BY id",
         other => return Err(format!("Onbekende gebeurtenis: {other}")),
     };
     let mut stmt = conn.prepare(sql).map_err(err)?;
@@ -304,13 +326,13 @@ fn kandidaten(conn: &Connection, kind: &str) -> Result<Vec<Kandidaat>, String> {
         conn.query_row("SELECT EXISTS (SELECT 1 FROM event_runs WHERE kind = ?1 AND subject = ?2)", params![kind, subject], |r| r.get(0)).map_err(err)
     };
     let mut out = Vec::new();
-    for (subject, _) in onderwerpen(conn, kind)? {
+    for (subject, label) in onderwerpen(conn, kind)? {
         if gezien(&subject)? {
             continue;
         }
-        let id: i64 = subject.split(':').nth(1).and_then(|x| x.parse().ok()).ok_or("onderwerp zonder nummer")?;
-        out.push(match kind {
+        let item = match kind {
             FACTUUR_BETAALD => {
+                let id: i64 = subject.split(':').nth(1).and_then(|x| x.parse().ok()).ok_or("onderwerp zonder nummer")?;
                 let f = crate::facturatie::get(conn, id)?;
                 let nummer = f.number.clone().unwrap_or_else(|| format!("#{id}"));
                 (
@@ -324,7 +346,24 @@ Verstuur, boek of maak zelf niets.",
                     ),
                 )
             }
+            FACTUUR_TE_LAAT => {
+                let id: i64 = subject.split(':').nth(1).and_then(|x| x.parse().ok()).ok_or("onderwerp zonder nummer")?;
+                let f = crate::facturatie::get(conn, id)?;
+                let nummer = f.number.clone().unwrap_or_else(|| format!("#{id}"));
+                let verval = f.due_date.clone().unwrap_or_else(|| "onbekend".into());
+                (
+                    subject,
+                    format!("Factuur {nummer} van {} te laat (vervallen {verval})", f.customer_name),
+                    format!(
+                        "Factuur {nummer} van {} ({}, vervaldatum {verval}) is nog niet betaald. Schrijf een vriendelijke, zakelijke \
+betalingsherinnering aan de klant. {MAIL_REGELS} Verstuur of boek zelf niets.",
+                        f.customer_name,
+                        crate::db::euro(f.totals.total_cents)
+                    ),
+                )
+            }
             OFFERTE_GEACCEPTEERD => {
+                let id: i64 = subject.split(':').nth(1).and_then(|x| x.parse().ok()).ok_or("onderwerp zonder nummer")?;
                 let q = crate::offertes::get(conn, id)?;
                 (
                     subject,
@@ -337,7 +376,34 @@ factuur of conceptfactuur: dat doet de gebruiker zelf bij Offertes → Factuur m
                     ),
                 )
             }
+            PRODUCT_UITVERKOCHT => (
+                subject,
+                format!("Product uitverkocht: {label}"),
+                format!(
+                    "Product \"{label}\" staat nog actief in de webshop maar heeft voorraad 0. Maak een kort voorstel: of het product \
+tijdelijk op concept moet en welke aanvulling of klantmelding past. Pas prijs, voorraad of status nooit zelf aan en bestel niets; \
+alle wijzigingen gaan via Goedkeuringen."
+                ),
+            ),
+            BESTELLING_GEANNULEERD => {
+                let order_id = subject.split_once(':').map(|(_, r)| r).unwrap_or("");
+                let (day, total_cents): (String, i64) = conn
+                    .query_row("SELECT day, total_cents FROM shopify_orders WHERE id = ?1", [order_id], |r| Ok((r.get(0)?, r.get(1)?)))
+                    .optional()
+                    .map_err(err)?
+                    .unwrap_or_else(|| (crate::db::today(), 0));
+                (
+                    subject,
+                    format!("Bestelling {label} geannuleerd ({})", crate::db::euro(total_cents)),
+                    format!(
+                        "Bestelling {label} van {day} ({}) is geannuleerd. Stel een kort opvolgoverzicht op (voorraadcontrole + \
+eventuele vriendelijke bevestigingsmail voor de klant). Verstuur niets en betaal niets zelf terug.",
+                        crate::db::euro(total_cents)
+                    ),
+                )
+            }
             _ => {
+                let id: i64 = subject.split(':').nth(1).and_then(|x| x.parse().ok()).ok_or("onderwerp zonder nummer")?;
                 let name: String = conn.query_row("SELECT name FROM relations WHERE id = ?1", [id], |r| r.get(0)).map_err(err)?;
                 (
                     subject,
@@ -345,7 +411,8 @@ factuur of conceptfactuur: dat doet de gebruiker zelf bij Offertes → Factuur m
                     format!("{name} is nieuw als klant in Relaties. Schrijf een korte welkomstmail aan de klant. {MAIL_REGELS} Verstuur niets."),
                 )
             }
-        });
+        };
+        out.push(item);
     }
     Ok(out)
 }
@@ -536,11 +603,11 @@ pub fn mail_werk(conn: &Connection, limit: usize) -> Result<Vec<MailWerk>, Strin
     let mut stmt = conn
         .prepare(
             "SELECT e.id, e.kind, e.name, e.root_id, w.state FROM event_runs e JOIN work_items w ON w.id = e.root_id
-             WHERE e.kind IN (?1, ?2, ?3) AND e.root_id > 0 ORDER BY e.id DESC LIMIT ?4",
+             WHERE e.kind IN (?1, ?2, ?3, ?4) AND e.root_id > 0 ORDER BY e.id DESC LIMIT ?5",
         )
         .map_err(err)?;
     let rows: Vec<MailWerk> = stmt
-        .query_map(params![FACTUUR_BETAALD, OFFERTE_GEACCEPTEERD, NIEUWE_KLANT, limit as i64], |r| {
+        .query_map(params![FACTUUR_BETAALD, FACTUUR_TE_LAAT, OFFERTE_GEACCEPTEERD, NIEUWE_KLANT, limit as i64], |r| {
             Ok(MailWerk { run_id: r.get(0)?, kind: r.get(1)?, name: r.get(2)?, work_id: r.get(3)?, state: r.get(4)?, mail_action_id: None, mail_status: None })
         })
         .map_err(err)?
@@ -590,13 +657,13 @@ fn mailtekst(result: &str) -> (Option<String>, String) {
 pub fn mail_concept(conn: &Connection, settings: &crate::store::Settings, work_id: i64) -> Result<MailConcept, String> {
     let run: Option<(String, String)> = conn
         .query_row(
-            "SELECT kind, subject FROM event_runs WHERE root_id = ?1 AND kind IN (?2, ?3, ?4) ORDER BY id DESC LIMIT 1",
-            params![work_id, FACTUUR_BETAALD, OFFERTE_GEACCEPTEERD, NIEUWE_KLANT],
+            "SELECT kind, subject FROM event_runs WHERE root_id = ?1 AND kind IN (?2, ?3, ?4, ?5) ORDER BY id DESC LIMIT 1",
+            params![work_id, FACTUUR_BETAALD, FACTUUR_TE_LAAT, OFFERTE_GEACCEPTEERD, NIEUWE_KLANT],
             |r| Ok((r.get(0)?, r.get(1)?)),
         )
         .optional()
         .map_err(err)?;
-    let (kind, subject) = run.ok_or("Dit werk komt niet uit een gebeurtenis (factuur betaald, offerte geaccepteerd of nieuwe klant)")?;
+    let (kind, subject) = run.ok_or("Dit werk komt niet uit een gebeurtenis (factuur betaald, factuur te laat, offerte geaccepteerd of nieuwe klant)")?;
     if let Some(waarom) = kaart_blokkeert(conn, work_id)? {
         return Err(waarom);
     }
@@ -619,6 +686,11 @@ pub fn mail_concept(conn: &Connection, settings: &crate::store::Settings, work_i
             let f = crate::facturatie::get(conn, id)?;
             let nummer = f.number.clone().unwrap_or_else(|| format!("#{id}"));
             (f.customer_email.trim().to_string(), format!("Bedankt voor je betaling – factuur {nummer}"), format!("bij factuur {nummer} ({})", f.customer_name))
+        }
+        FACTUUR_TE_LAAT => {
+            let f = crate::facturatie::get(conn, id)?;
+            let nummer = f.number.clone().unwrap_or_else(|| format!("#{id}"));
+            (f.customer_email.trim().to_string(), format!("Betalingsherinnering – factuur {nummer}"), format!("bij factuur {nummer} ({})", f.customer_name))
         }
         OFFERTE_GEACCEPTEERD => {
             let q = crate::offertes::get(conn, id)?;
@@ -692,6 +764,223 @@ pub fn mail_klaarzetten(
             Err(e)
         }
     }
+}
+
+// ---------------------------------------------------------------------------------------------------------------
+// B401 (ARIA-feedback: "Inzicht en een rem"): dagelijkse samenvatting "Dit deed ik zelf" met wat ARNET vandaag
+// zelfstandig uitvoerde (routines, geplande automatiseringen, gebeurtenissen en automatisch goedgekeurde uitgaven
+// binnen de daglimiet) én waarom. Leest alleen uit de bestaande tabellen (B208, geen tweede logboek).
+
+#[derive(Clone, Debug, PartialEq, Serialize)]
+pub struct SelfDoneItem {
+    /// routine | automatisering | gebeurtenis | auto_goedkeuring
+    pub category: String,
+    pub title: String,
+    pub why: String,
+    pub status: String,
+    pub at: String,
+}
+
+#[derive(Clone, Debug, PartialEq, Serialize)]
+pub struct SelfDoneSummary {
+    pub day: String,
+    pub paused: bool,
+    pub emergency_stop: bool,
+    pub items: Vec<SelfDoneItem>,
+}
+
+fn event_kind_label(kind: &str) -> &'static str {
+    if kind == LAGE_VOORRAAD {
+        return "Lage voorraad";
+    }
+    ZAKELIJK.iter().find(|(k, _)| *k == kind).map(|(_, n)| *n).unwrap_or("Gebeurtenis")
+}
+
+/// Alles wat ARNET vandaag (lokale tijd) zelfstandig uitvoerde, nieuwste eerst.
+pub fn self_done_today(conn: &Connection, paths: &Paths) -> Result<SelfDoneSummary, String> {
+    let day = crate::db::today();
+    let day_start = crate::db::local_day_start();
+    let paused = crate::bedrijfsacties::paused(conn)?;
+    let emergency_stop = emergency_active(paths);
+    let mut items: Vec<SelfDoneItem> = Vec::new();
+
+    // 1. Automatische winkelroutines (binnen jouw ingestelde grenzen).
+    {
+        let mut stmt = conn
+            .prepare(
+                "SELECT a.title, b.action, a.status, b.created_at
+                 FROM business_ops b
+                 JOIN app_actions a ON a.id = b.action_id
+                 WHERE b.routine = 1 AND b.created_at >= ?1
+                 ORDER BY b.created_at DESC LIMIT 30",
+            )
+            .map_err(err)?;
+        let rows = stmt
+            .query_map([&day_start], |r| {
+                let title: String = r.get(0)?;
+                let action: String = r.get(1)?;
+                let status: String = r.get(2)?;
+                let at: String = r.get(3)?;
+                Ok(SelfDoneItem {
+                    category: "routine".into(),
+                    title,
+                    why: format!("Routine-regel ({action}, binnen jouw grenzen)"),
+                    status,
+                    at,
+                })
+            })
+            .map_err(err)?;
+        for row in rows {
+            items.push(row.map_err(err)?);
+        }
+    }
+
+    // 2. Geplande automatiseringen die vandaag draaiden.
+    {
+        let mut stmt = conn
+            .prepare(
+                "SELECT au.title, r.state, COALESCE(r.started_at, r.scheduled_for)
+                 FROM automation_runs r
+                 JOIN automations au ON au.id = r.automation_id
+                 WHERE COALESCE(r.started_at, r.scheduled_for) >= ?1 AND r.state != 'gepland'
+                 ORDER BY COALESCE(r.started_at, r.scheduled_for) DESC LIMIT 30",
+            )
+            .map_err(err)?;
+        let rows = stmt
+            .query_map([&day_start], |r| {
+                Ok(SelfDoneItem {
+                    category: "automatisering".into(),
+                    title: r.get(0)?,
+                    why: "Geplande automatisering".into(),
+                    status: r.get(1)?,
+                    at: r.get(2)?,
+                })
+            })
+            .map_err(err)?;
+        for row in rows {
+            items.push(row.map_err(err)?);
+        }
+    }
+
+    // 3. Aangezette gebeurtenissen die vandaag werk startten.
+    {
+        let mut stmt = conn
+            .prepare(
+                "SELECT e.kind, e.name, COALESCE(w.state, 'gestart'), e.started_at
+                 FROM event_runs e
+                 LEFT JOIN work_items w ON w.id = e.root_id
+                 WHERE e.root_id > 0 AND e.kind != ?1 AND e.started_at >= ?2
+                 ORDER BY e.started_at DESC LIMIT 30",
+            )
+            .map_err(err)?;
+        let rows = stmt
+            .query_map(params![MAIL_KLAARGEZET, &day_start], |r| {
+                let kind: String = r.get(0)?;
+                Ok(SelfDoneItem {
+                    category: "gebeurtenis".into(),
+                    title: r.get(1)?,
+                    why: format!("Aangezette gebeurtenis ({})", event_kind_label(&kind)),
+                    status: r.get(2)?,
+                    at: r.get(3)?,
+                })
+            })
+            .map_err(err)?;
+        for row in rows {
+            items.push(row.map_err(err)?);
+        }
+    }
+
+    // 4. Uitgaven automatisch goedgekeurd binnen de ingestelde daglimiet van een agent.
+    {
+        let mut stmt = conn
+            .prepare(
+                "SELECT a.title, ag.name, a.amount_cents, a.created_at
+                 FROM approvals a
+                 JOIN agents ag ON ag.id = a.agent_id
+                 WHERE a.status = 'automatisch' AND a.created_at >= ?1
+                 ORDER BY a.created_at DESC LIMIT 20",
+            )
+            .map_err(err)?;
+        let rows = stmt
+            .query_map([&day_start], |r| {
+                let title: String = r.get(0)?;
+                let agent: String = r.get(1)?;
+                let cents: Option<i64> = r.get(2)?;
+                let at: String = r.get(3)?;
+                let bedrag = cents.map(|c| format!(" ({})", crate::db::euro(c))).unwrap_or_default();
+                Ok(SelfDoneItem {
+                    category: "auto_goedkeuring".into(),
+                    title: format!("{title}{bedrag}"),
+                    why: format!("Binnen automatische daglimiet van {agent}"),
+                    status: "goedgekeurd".into(),
+                    at,
+                })
+            })
+            .map_err(err)?;
+        for row in rows {
+            items.push(row.map_err(err)?);
+        }
+    }
+
+    items.sort_by(|a, b| b.at.cmp(&a.at));
+    Ok(SelfDoneSummary { day, paused, emergency_stop, items })
+}
+
+/// Herkent vragen als "wat deed je zelf vandaag?", "dit deed ik zelf" of "wat deden de routines vandaag?".
+pub fn vraagt_dit_deed_ik_zelf(text: &str) -> bool {
+    let t = text.trim().to_lowercase().trim_end_matches(['?', '!', '.', ' ']).to_string();
+    const PATTERNS: &[&str] = &[
+        "dit deed ik zelf",
+        "wat deed je zelf vandaag",
+        "wat deed je vandaag zelf",
+        "wat heeft arnet zelf gedaan",
+        "wat heeft arnet vandaag zelf gedaan",
+        "wat deden de routines vandaag",
+        "wat hebben de routines vandaag gedaan",
+        "wat deden de automatiseringen vandaag",
+        "wat hebben de automatiseringen vandaag gedaan",
+        "samenvatting dit deed ik zelf",
+        "overzicht routines vandaag",
+        "what did you do automatically today",
+        "what did you do yourself today",
+        "what did routines do today",
+    ];
+    PATTERNS.iter().any(|p| t == *p || t.ends_with(p))
+}
+
+/// Eerlijke menselijke tekst voor "Dit deed ik vandaag zelf" (zonder AI-aanroep).
+pub fn self_done_text(s: &SelfDoneSummary, english: bool) -> String {
+    let mut lines = Vec::new();
+    if s.items.is_empty() {
+        lines.push(if english {
+            format!("Today ({}) ARNET did not execute anything automatically — everything waits for your approval or routines are off.", s.day)
+        } else {
+            format!("Vandaag ({}) voerde ARNET niets zelfstandig uit — alles wacht op jouw goedkeuring of routines/gebeurtenissen staan uit.", s.day)
+        });
+    } else {
+        lines.push(if english {
+            format!("What ARNET did automatically today ({}, {} item(s)):", s.day, s.items.len())
+        } else {
+            format!("Dit deed ARNET vandaag zelf ({}, {} punt(en)):", s.day, s.items.len())
+        });
+        for item in s.items.iter().take(15) {
+            lines.push(format!("- {} — {} (waarom: {})", item.title, item.status, item.why));
+        }
+    }
+    if s.emergency_stop {
+        lines.push(if english {
+            "Note: the emergency stop is currently active; nothing runs automatically.".into()
+        } else {
+            "Let op: de noodstop staat aan; er loopt nu niets automatisch.".into()
+        });
+    } else if s.paused {
+        lines.push(if english {
+            "Note: automatic shop routines are currently paused.".into()
+        } else {
+            "Let op: automatische winkelroutines staan momenteel op pauze.".into()
+        });
+    }
+    lines.join("\n")
 }
 
 #[cfg(test)]
@@ -1008,5 +1297,63 @@ mod tests {
         assert!(check_low_stock(&conn, &p).unwrap().is_empty(), "noodstop");
         crate::store::set_emergency_stop(&p, false, "test").unwrap();
         assert_eq!(check_low_stock(&conn, &p).unwrap().len(), 2);
+    }
+
+    #[test]
+    fn b401_extra_gebeurtenissen_standaard_uit_en_veilig() {
+        let (_d, p, conn) = setup();
+        // Bestaande geschiedenis vóór aanzetten mag niet afgaan.
+        let oud = crate::facturatie::create_concept(&conn, &p, &crate::facturatie::NewInvoice {
+            customer_vat_id: String::new(), customer_name: "Oude Debiteur".into(), customer_email: "oud@voorbeeld.nl".into(),
+            customer_address: String::new(), notes: String::new(),
+            lines: vec![crate::facturatie::Line { description: "Werk".into(), quantity: 1, unit_cents: 5_000, vat_code: "hoog".into() }],
+        }).unwrap();
+        conn.execute("UPDATE invoices SET status = 'verstuurd', number = '2025-001', due_date = '2025-01-01' WHERE id = ?1", [oud.id]).unwrap();
+
+        assert_eq!(kind_configs(&conn).unwrap().len(), 6);
+        assert!(check_business(&conn, &p).unwrap().is_empty(), "standaard staan alle 6 gebeurtenissen uit");
+
+        for k in [FACTUUR_TE_LAAT, PRODUCT_UITVERKOCHT, BESTELLING_GEANNULEERD] {
+            set_kind_config(&conn, &p, k, true, 3).unwrap();
+        }
+        assert!(check_business(&conn, &p).unwrap().is_empty(), "oude verlopen factuur van vóór aanzetten telt niet mee");
+
+        // Nieuwe te late factuur + uitverkocht actief product + geannuleerde bestelling → 3 conceptopdrachten, nooit dubbel.
+        let nieuw = crate::facturatie::create_concept(&conn, &p, &crate::facturatie::NewInvoice {
+            customer_vat_id: String::new(), customer_name: "Klant Jansen".into(), customer_email: "jansen@voorbeeld.nl".into(),
+            customer_address: String::new(), notes: String::new(),
+            lines: vec![crate::facturatie::Line { description: "Abonnement".into(), quantity: 1, unit_cents: 12_000, vat_code: "hoog".into() }],
+        }).unwrap();
+        conn.execute("UPDATE invoices SET status = 'verstuurd', number = '2026-009', due_date = '2025-06-01' WHERE id = ?1", [nieuw.id]).unwrap();
+        conn.execute(
+            "INSERT INTO shopify_products (id, title, status, inventory, tracks_inventory, price_cents) VALUES ('gid://shopify/Product/99', 'Bamboe Bekerset', 'ACTIVE', 0, 1, 2495)",
+            [],
+        ).unwrap();
+        conn.execute(
+            "INSERT INTO shopify_orders (id, name, created_at, day, financial_status, cancelled, total_cents) VALUES ('ord-99', '#1099', ?1, ?2, 'REFUNDED', 1, 4990)",
+            params![now(), crate::db::today()],
+        ).unwrap();
+
+        let runs = check_business(&conn, &p).unwrap();
+        assert_eq!(runs.len(), 3, "{runs:?}");
+        assert!(runs.iter().any(|r| r.kind == FACTUUR_TE_LAAT && r.name.contains("2026-009")));
+        assert!(runs.iter().any(|r| r.kind == PRODUCT_UITVERKOCHT && r.name.contains("Bamboe Bekerset")));
+        assert!(runs.iter().any(|r| r.kind == BESTELLING_GEANNULEERD && r.name.contains("#1099")));
+        assert!(check_business(&conn, &p).unwrap().is_empty(), "niet twee keer voor hetzelfde onderwerp");
+
+        // "Dit deed ik zelf" toont vandaag alle 3 gestarte gebeurtenissen met reden.
+        let summary = self_done_today(&conn, &p).unwrap();
+        assert_eq!(summary.items.len(), 3, "{summary:?}");
+        let text = self_done_text(&summary, false);
+        assert!(text.contains("Dit deed ARNET vandaag zelf") && text.contains("Factuur te laat") && text.contains("Product uitverkocht") && text.contains("Bestelling geannuleerd"), "{text}");
+    }
+
+    #[test]
+    fn b401_herkent_dit_deed_ik_zelf_vragen() {
+        assert!(vraagt_dit_deed_ik_zelf("Wat deed je zelf vandaag?"));
+        assert!(vraagt_dit_deed_ik_zelf("dit deed ik zelf"));
+        assert!(vraagt_dit_deed_ik_zelf("Wat deden de routines vandaag?"));
+        assert!(vraagt_dit_deed_ik_zelf("What did you do automatically today?"));
+        assert!(!vraagt_dit_deed_ik_zelf("Wat is mijn omzet vandaag?"));
     }
 }

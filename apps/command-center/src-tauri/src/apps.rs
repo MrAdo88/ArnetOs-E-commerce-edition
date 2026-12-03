@@ -371,6 +371,13 @@ pub async fn event_runs() -> Result<Vec<arnet_core::gebeurtenissen::EventRun>, S
     blocking(move || arnet_core::gebeurtenissen::recent(&db::open(&p)?, 10)).await
 }
 
+/// B401 (ARIA-feedback): dagoverzicht "Dit deed ik zelf" (routines, automatiseringen, gebeurtenissen en automatische daglimiet-goedkeuringen).
+#[tauri::command]
+pub async fn self_done_today() -> Result<arnet_core::gebeurtenissen::SelfDoneSummary, String> {
+    let p = paths()?;
+    blocking(move || arnet_core::gebeurtenissen::self_done_today(&db::open(&p)?, &p)).await
+}
+
 /// B355: werk uit een zakelijke gebeurtenis, met of er al een mailkaart klaarstaat.
 #[tauri::command]
 pub async fn event_mail_work() -> Result<Vec<arnet_core::gebeurtenissen::MailWerk>, String> {
