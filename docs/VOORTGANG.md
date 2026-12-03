@@ -65,6 +65,17 @@ Legenda: ✅ klaar · 🔄 bezig · ⏳ nog niet gestart · ⛔ geblokkeerd
 - **Directe scherm-popup voor goedkeuringen (`ApprovalPopup.tsx` in `App.tsx`):** verschijnt automatisch op het scherm zodra een echte of nieuw binnengekomen goedkeuring op je wacht, met **Goedkeuren**, **Afwijzen** en **Later bekijken** (blijft dan openstaan in de rechterkolom en bij Goedkeuringen).
 **Niet getest:** live in de gebouwde Windows/macOS/Linux desktop-app.
 
+## ARIA's verbeterpunt fase 6: meer leesstappen per vraag (B400) (03-12)
+
+⏳ Op de werktak `claude/aria-fase6`.
+**Veranderd:** ARIA mag nu 8 stappen na elkaar doen als ze alleen leest (zoeken, winkelgegevens, broncode lezen,
+goedkeuringen tonen); zit er iets bij dat iets opent, dan blijft het 4.
+
+**Zelf testen:** vraag ARIA iets waarvoor ze meerdere dingen moet opzoeken, bijvoorbeeld "zoek mijn offertes, facturen,
+contracten, bonnetjes en de winkelgegevens van Shopify op". Ze zoekt dan meer dan 4 dingen in één antwoord.
+
+**Getest:** kerntests (`read_action`, `brain_core::`), Windows, GNU-toolchain. **Niet getest:** tegen een echt model in de app.
+
 ## ARIA's eigen verbeterpunten uit het interview (B394–B397) (01-12)
 
 ⏳ Op de werktak `claude/aria-geheugen-in-chat` (niet samengevoegd, geen release).
