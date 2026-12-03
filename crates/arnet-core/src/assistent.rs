@@ -2166,7 +2166,8 @@ Antwoord met precies één JSON-object: {{\"antwoord\": \"<jouw bericht aan de g
 \"onthouden\": [\"<blijvende voorkeur, werkwijze of feit dat de gebruiker in dit bericht over zichzelf of de zaak zei>\"]}}. \
 Laat \"taken\" leeg als je het zelf beantwoordt. \
 Vraagt de gebruiker je iets te DOEN op de computer of in ARNET, dan voer je het uit met \"handeling\": één object of \
-een lijst van hooguit 4 die na elkaar gebeuren. Mogelijk zijn: \
+een lijst van hooguit 4 die na elkaar gebeuren (hooguit 8 als ze allemaal alleen lezen: web_zoeken, bestand_zoeken, \
+winkel_ophalen, hardware_tonen, arnet_code_status, arnet_code_zoeken, arnet_code_lezen, goedkeuringen_tonen). Mogelijk zijn: \
 {{\"soort\": \"website_openen\", \"url\": \"<https://... of bekende site, bijv. google of bol.com>\"}}, \
 {{\"soort\": \"zoeken_op_internet\", \"zoekterm\": \"<wat te zoeken>\"}} (opent Google met de resultaten), \
 {{\"soort\": \"web_zoeken\", \"tekst\": \"<zoekterm>\"}} (ARNET zoekt zelf en toont de treffers), \
@@ -2256,8 +2257,13 @@ fn stops_early(answer: &str) -> bool {
 pub fn read_action(raw: &str) -> Option<String> {
     let v = opdracht::parse_json(raw)?;
     // B282: één handeling of een lijst (hooguit 4) die na elkaar gebeuren; als één ARIA-opdracht met ";" ertussen.
+    // B400: een lijst die alleen leest (zoeken, winkelgegevens, broncode lezen) mag langer zijn; zodra er iets bij zit
+    // dat iets opent of start, blijft de grens 4. (De interface splitst zo'n lijst al per deel, B380.)
     let list: Vec<&serde_json::Value> = match v.get("handeling").or_else(|| v.get("handelingen"))? {
-        serde_json::Value::Array(a) => a.iter().take(MAX_ACTIONS).collect(),
+        serde_json::Value::Array(a) => {
+            let lezen = a.iter().all(|x| x["soort"].as_str().is_some_and(crate::brain_core::alleen_lezen));
+            a.iter().take(if lezen { MAX_LEES_ACTIONS } else { MAX_ACTIONS }).collect()
+        }
         one => vec![one],
     };
     let sentences: Vec<String> = list.into_iter().filter_map(one_action).collect();
@@ -2453,6 +2459,9 @@ pub fn meldt_af(text: &str) -> bool {
 
 /// Hooguit zoveel handelingen per antwoord (zoals een getypte ARIA-opdracht).
 const MAX_ACTIONS: usize = 4;
+/// B400: hooguit zoveel als ze allemaal alleen lezen (`brain_core::alleen_lezen`). ARIA stelde ±10 voor; 8 omdat elke
+/// uitkomst ook in het gesprek komt. Kost geen AI-aanroepen: de handelingen zelf draaien in ARNET.
+pub const MAX_LEES_ACTIONS: usize = 8;
 
 /// Veilige naam of zoekterm voor in een opdrachtzin: geen besturingstekens, geen scheidingstekens van de router.
 fn plain(v: &serde_json::Value, max: usize) -> Option<String> {
@@ -3785,6 +3794,12 @@ mod tests {
         assert_eq!(ask_for(json!({"soort": "programma_openen", "naam": "C:\\Windows\\cmd.exe"})), None);
         let five: Vec<_> = (0..6).map(|_| json!({"soort": "scherm_openen", "scherm": "facturen"})).collect();
         assert_eq!(ask_for(json!(five)).unwrap().matches("open facturen").count(), 4, "hooguit 4");
+        // B400: alleen lezen mag tot 8; zit er iets tussen dat iets opent, dan blijft het 4.
+        let lezen: Vec<_> = (0..10).map(|i| json!({"soort": "bestand_zoeken", "zoekterm": format!("offerte{i}")})).collect();
+        assert_eq!(ask_for(json!(lezen)).unwrap().matches("zoek offerte").count(), MAX_LEES_ACTIONS, "hooguit 8 als alles leest");
+        let mut gemengd = lezen.clone();
+        gemengd.insert(1, json!({"soort": "scherm_openen", "scherm": "facturen"}));
+        assert_eq!(ask_for(json!(gemengd)).unwrap().split("; ").count(), 4, "iets dat opent: hooguit 4");
         // In het gesprek: de handeling komt mee in de uitkomst, de aankondiging blijft staan en er komt geen
         // regel "er is nog niets gestart" bij (ARNET voert de handeling uit en toont de uitkomst).
         let (_d, p, conn) = setup();
