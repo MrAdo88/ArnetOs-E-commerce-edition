@@ -685,7 +685,8 @@ mod tests {
         }
         // Andersom: iets buiten het register kan ARIA niet aanvragen.
         assert!(vraag(json!({"soort": "betalen", "bedrag": 10})).is_none());
-        let bron = include_str!("assistent.rs");
+        // Op een Windows-checkout kunnen de regeleinden \r\n zijn; gelijktrekken zodat "\n}\n" hieronder overal gevonden wordt.
+        let bron = include_str!("assistent.rs").replace("\r\n", "\n");
         let begin = bron.find("fn one_action(").unwrap();
         let eind = begin + bron[begin..].find("\n}\n").unwrap();
         // Alleen de bovenste laag van de lijst (8 spaties inspringing), niet de keuzes binnen een handeling.
