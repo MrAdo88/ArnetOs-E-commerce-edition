@@ -567,6 +567,8 @@ export interface Backend {
   ariaArnetSourceRestore(backupId: string): Promise<string>;
   ariaArnetSourceBackups(): Promise<ArnetCodeBackup[]>;
   ariaArnetSourceTest(target: "core" | "ui" | "tauri"): Promise<string>;
+  /** B404: een terminalopdracht uitvoeren, alleen na de klik van de gebruiker op "Uitvoeren". */
+  ariaTerminalRun(command: string, folder: string | null): Promise<string>;
   ariaLog(kind: "scherm" | "map" | "website" | "weergave" | "lezen" | "zoeken" | "bestand" | "app", target: string, outcome: "gelukt" | "geblokkeerd" | "mislukt" | "onbekend" | "inloggen", detail: string): Promise<void>;
   /** B100: welke aanmeldmethoden het ARNET-account (Supabase) echt aanbiedt. */
   accountOptions(): Promise<AuthOptions>;
@@ -865,9 +867,9 @@ export interface Backend {
   eventMailWork(): Promise<EventMailWork[]>;
   eventMailConcept(workId: number): Promise<EventMailConcept>;
   eventMailPropose(workId: number, app: string, to: string, subject: string, body: string): Promise<AppAction>;
-  /** B404: proactieve voorstellen voor gebeurtenissen die nu uit staan (op basis van echte gegevens). */
+  /** B407: proactieve voorstellen voor gebeurtenissen die nu uit staan (op basis van echte gegevens). */
   eventSuggestions(): Promise<EventSuggestion[]>;
-  /** B404: alle klare mailconcepten uit gebeurtenissen in één keer bij Goedkeuringen zetten (verstuurt nooit iets). */
+  /** B407: alle klare mailconcepten uit gebeurtenissen in één keer bij Goedkeuringen zetten (verstuurt nooit iets). */
   eventMailProposeBundle(app?: string | null): Promise<ConceptBundleResult>;
   /** Bedrijfscontext per winkel (B322): vers uitgerekend, schrijft niets. */
   shopContext(): Promise<ShopContext>;
@@ -1357,6 +1359,7 @@ export const tauriBackend: Backend = {
   ariaArnetSourceRestore: (backupId) => invoke("aria_arnet_source_restore", { backupId }),
   ariaArnetSourceBackups: () => invoke("aria_arnet_source_backups"),
   ariaArnetSourceTest: (target) => invoke("aria_arnet_source_test", { target }),
+  ariaTerminalRun: (opdracht, map) => invoke("aria_terminal_run", { opdracht, map }),
   ariaLog: (kind, target, outcome, detail) => invoke("aria_log", { kind, target, outcome, detail }),
   accountSignUp: (email, password) => invoke("account_sign_up", { email, password }),
   accountResend: (email) => invoke("account_resend", { email }),

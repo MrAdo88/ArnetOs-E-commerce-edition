@@ -984,7 +984,7 @@ pub fn self_done_text(s: &SelfDoneSummary, english: bool) -> String {
 }
 
 // ---------------------------------------------------------------------------------------------------------------
-// B404 (ARIA-feedback):
+// B407 (ARIA-feedback):
 // 1) Proactieve gebeurtenis-voorstellen ("zelf voorstellen om iets aan te zetten"): alleen voor gebeurtenissen die
 //    nu UIT staan, gebaseerd op echte metingen of herhaalde gebruikersvragen, hooguit één keer (via bestaande
 //    `planner::dismiss_suggestion` met sleutel `event:<kind>`), leeg bij noodstop.
@@ -1015,7 +1015,7 @@ fn chat_topic_count(conn: &Connection, keywords: &[&str]) -> i64 {
     rows.flatten().filter(|msg| keywords.iter().any(|k| msg.contains(k))).count() as i64
 }
 
-/// B404: echte voorstellen voor gebeurtenissen die nog uit staan. Nooit verzonnen, nooit bij noodstop,
+/// B407: echte voorstellen voor gebeurtenissen die nog uit staan. Nooit verzonnen, nooit bij noodstop,
 /// en genegeerde sleutels (`event:<kind>`) komen niet terug.
 pub fn suggest_events(conn: &Connection, paths: &Paths) -> Result<Vec<EventSuggestion>, String> {
     if emergency_active(paths) {
@@ -1098,7 +1098,7 @@ pub struct ConceptBundleResult {
     pub skipped: Vec<String>,
 }
 
-/// B404 (ARIA-feedback: "concepten als routine, gebundeld bij Goedkeuringen"):
+/// B407 (ARIA-feedback: "concepten als routine, gebundeld bij Goedkeuringen"):
 /// zet alle afgeronde mailconcepten uit gebeurtenissen die nog geen open goedkeuringskaart hebben
 /// in één keer klaar bij Goedkeuringen via `mail_klaarzetten`. Verstuurt NOOIT zelf iets.
 pub fn propose_ready_mail_bundle(
@@ -1523,7 +1523,7 @@ mod tests {
     }
 
     #[test]
-    fn b404_suggest_events_detects_real_signals_and_respects_dismiss_and_stop() {
+    fn b407_suggest_events_detects_real_signals_and_respects_dismiss_and_stop() {
         let (_d, p, conn) = setup();
         // Lege database → geen verzonnen voorstellen.
         assert!(suggest_events(&conn, &p).unwrap().is_empty());
@@ -1557,7 +1557,7 @@ mod tests {
     }
 
     #[test]
-    fn b404_propose_ready_mail_bundle_queues_approvals_and_never_sends() {
+    fn b407_propose_ready_mail_bundle_queues_approvals_and_never_sends() {
         let (_d, p, conn) = setup();
         set_kind_config(&conn, &p, FACTUUR_BETAALD, true, 5).unwrap();
         set_kind_config(&conn, &p, FACTUUR_TE_LAAT, true, 5).unwrap();

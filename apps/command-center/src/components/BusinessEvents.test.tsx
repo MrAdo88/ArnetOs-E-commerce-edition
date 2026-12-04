@@ -54,7 +54,7 @@ describe("Vanzelf na een gebeurtenis (B348)", () => {
     expect(v.messages.at(-1)?.content).toContain("op pauze");
   });
 
-  it("B404: toont proactief voorstel om gebeurtenis aan te zetten en laat gebruiker aanzetten of negeren", async () => {
+  it("B407: toont proactief voorstel om gebeurtenis aan te zetten en laat gebruiker aanzetten of negeren", async () => {
     const backend = createMockBackend();
     render(<App backend={backend} />);
     await screen.findByText("Systeemstatus");

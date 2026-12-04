@@ -84,6 +84,11 @@ export type AriaStep =
   | { type: "arnetSourceBackups" }
   | { type: "arnetSourceRestore"; backupId: string }
   | { type: "arnetSourceTest"; target: "core" | "ui" | "tauri" }
+  /** B404: ARIA leest zelf een document (op naam) of een openbare webpagina en denkt daarna verder met de tekst. */
+  | { type: "readNamedDoc"; query: string }
+  | { type: "readUrl"; url: string }
+  /** B404: een terminalopdracht die ARIA voorstelde; draait pas na de klik van de gebruiker op "Uitvoeren". */
+  | { type: "terminalRun"; command: string; folder: string | null; reason: string }
   /** B277: interactief browsen (link volgen vanaf gelezen pagina, terug/vooruit/herladen, bladwijzers). */
   | { type: "followLink"; index: number; url: string; text: string }
   | { type: "browserNav"; action: "terug" | "vooruit" | "herladen" }
@@ -109,7 +114,7 @@ export type AriaStep =
   | { type: "briefingShow" }
   | { type: "signalsCheck" }
   | { type: "briefingSend" }
-  /** B404: gebeurtenissen bekijken en aan-/uitzetten via de chat (altijd met bevestiging, nooit door de AI). */
+  /** B407: gebeurtenissen bekijken en aan-/uitzetten via de chat (altijd met bevestiging, nooit door de AI). */
   | { type: "eventList" }
   | { type: "eventToggle"; enabled: boolean; query: string; maxPerDay: number | null }
   /** B134 (v4 fase E): een groter doel ("ga verder met mijn 3D-avatar") wordt eerst een plan dat de gebruiker ziet. */
@@ -127,6 +132,7 @@ export type AriaConfirm =
   | { kind: "arnetEdit"; path: string; oldText: string | null; newText: string; reason: string }
   | { kind: "arnetRestore"; backupId: string }
   | { kind: "arnetTest"; target: "core" | "ui" | "tauri" }
+  | { kind: "terminal"; command: string; folder: string | null }
   | { kind: "shopChange"; shop: ShopId; changeKind: "prijs" | "voorraad" | "status"; product: string; value: string }
   | { kind: "businessPause"; paused: boolean }
   | { kind: "automationToggle"; id: number; title: string; status: "gepauzeerd" | "actief" }
@@ -288,9 +294,12 @@ export interface AriaContext {
   approvals?: Approval[];
 }
 
+/** B404: zoveel tekens van een document of webpagina gaan hooguit mee naar de chat en naar ARIA. */
+const READ_MAX = 6000;
+
 /** Review B382: alleen de broncode-handelingen uit een opdrachtzin van de AI (voor een vervolgstap); `null` als er geen zijn. */
 export function onlySourceActions(action: string): string | null {
-  const parts = action.split("; ").filter((p) => /^(?:zoek in arnetos code naar |lees arnetos bestand |test arnetos (?:ui|core|tauri)$)/.test(p) || p === "toon arnetos broncode");
+  const parts = action.split("; ").filter((p) => /^(?:zoek in arnetos code naar |lees arnetos bestand |lees document |lees webpagina |test arnetos (?:ui|core|tauri)$)/.test(p) || p === "toon arnetos broncode");
   return parts.length ? parts.join("; ") : null;
 }
 
@@ -766,6 +775,11 @@ function manage(body: string, text: string, targets: AriaTargets, ctx: AriaConte
   const fl = followLinkStep(body, ctx);
   if (fl) return fl;
   const rawBody = text.trim().replace(RAW_LEAD, "").replace(/[.!?]+$/, "").trim();
+  // B404: opdrachtzinnen van de kern ("lees document offerte.docx", "lees webpagina https://…").
+  const docRead = /^lees document (.{1,120})$/i.exec(rawBody);
+  if (docRead && !/[\\/]/.test(docRead[1])) return { type: "readNamedDoc", query: docRead[1].trim() };
+  const urlRead = /^lees webpagina (https?:\/\/\S{3,300})$/i.exec(text.trim().replace(RAW_LEAD, "").trim());
+  if (urlRead) return { type: "readUrl", url: urlRead[1] };
   const srcEdit = ARNET_SRC_EDIT_RE.exec(rawBody);
   if (srcEdit) {
     return { type: "arnetSourceEdit", path: srcEdit[1].trim(), oldText: srcEdit[2], newText: srcEdit[3], reason: "Aangevraagd via ARIA-chat" };
@@ -1064,7 +1078,7 @@ function briefingSignalChatStep(body: string): AriaStep | null {
   return null;
 }
 
-/** B404: gebeurtenissen bekijken en aan-/uitzetten vanuit de chat (altijd met bevestiging). */
+/** B407: gebeurtenissen bekijken en aan-/uitzetten vanuit de chat (altijd met bevestiging). */
 function eventChatStep(body: string): AriaStep | null {
   if (
     /^(?:(?:toon|bekijk|geef|laat|show|list)\s+(?:me\s+|mij\s+)?)?(?:mijn\s+|alle\s+|de\s+)?(?:zakelijke\s+)?(?:gebeurtenissen|events)(?:\s+(?:zien|tonen|overzicht))?\??$/.test(
@@ -1325,7 +1339,7 @@ export async function runAriaSteps(steps: AriaStep[], d: AriaDeps): Promise<Aria
   const log = (kind: Parameters<Backend["ariaLog"]>[0], target: string, outcome: AriaOutcome, detail = "") =>
     d.backend.ariaLog(kind, target, outcome === "gestopt" ? "geblokkeerd" : outcome, detail).catch(() => undefined);
   const kindOf = (s: AriaStep): Parameters<Backend["ariaLog"]>[0] =>
-    s.type === "folder" ? "map" : s.type === "site" || s.type === "openUrl" || s.type === "followLink" || s.type === "browserNav" || s.type === "bookmarkSave" || s.type === "bookmarkList" ? "website" : s.type === "theme" ? "weergave" : s.type === "page" ? "scherm" : s.type === "app" || s.type === "program" || s.type === "openLatest" ? "app" : s.type === "latest" ? "zoeken" : s.type === "openFound" || s.type === "readDoc" || s.type === "summarizeDoc" || s.type === "createFile" || s.type === "arnetSourceEdit" || s.type === "arnetSourceRestore" || s.type === "arnetSourceTest" ? "bestand" : s.type === "delegate" || s.type === "workStatus" || s.type === "today" || s.type === "hardware" || s.type === "arnetSourceStatus" || s.type === "arnetSourceRead" || s.type === "arnetSourceDiff" || s.type === "arnetSourceBackups" || s.type === "shopRestock" || s.type === "shopChange" || s.type === "connectorPrefSave" || s.type === "connectorPrefList" || s.type === "workflowSuggestions" || s.type === "approvalList" || s.type === "approvalDecide" || s.type === "userTasksList" || s.type === "takeOverWork" ? "lezen" : s.type === "search" || s.type === "webSearch" || s.type === "arnetSourceSearch" ? "zoeken" : s.type === "project" || s.type === "rename" ? "bestand" : s.type === "close" || s.type === "focus" ? "app" : s.type === "fill" || s.type === "submitForm" ? "website" : "lezen";
+    s.type === "folder" ? "map" : s.type === "site" || s.type === "openUrl" || s.type === "readUrl" || s.type === "followLink" || s.type === "browserNav" || s.type === "bookmarkSave" || s.type === "bookmarkList" ? "website" : s.type === "theme" ? "weergave" : s.type === "page" ? "scherm" : s.type === "app" || s.type === "program" || s.type === "openLatest" ? "app" : s.type === "latest" ? "zoeken" : s.type === "openFound" || s.type === "readDoc" || s.type === "readNamedDoc" || s.type === "summarizeDoc" || s.type === "createFile" || s.type === "arnetSourceEdit" || s.type === "arnetSourceRestore" || s.type === "arnetSourceTest" ? "bestand" : s.type === "delegate" || s.type === "workStatus" || s.type === "today" || s.type === "hardware" || s.type === "arnetSourceStatus" || s.type === "arnetSourceRead" || s.type === "arnetSourceDiff" || s.type === "arnetSourceBackups" || s.type === "shopRestock" || s.type === "shopChange" || s.type === "connectorPrefSave" || s.type === "connectorPrefList" || s.type === "workflowSuggestions" || s.type === "approvalList" || s.type === "approvalDecide" || s.type === "userTasksList" || s.type === "takeOverWork" ? "lezen" : s.type === "search" || s.type === "webSearch" || s.type === "arnetSourceSearch" ? "zoeken" : s.type === "project" || s.type === "rename" ? "bestand" : s.type === "close" || s.type === "focus" || s.type === "terminalRun" ? "app" : s.type === "fill" || s.type === "submitForm" ? "website" : "lezen";
 
   // Welke pagina: die ARIA in deze opdracht opende, anders het laatst geopende tabblad.
   const activeTab = async () => {
@@ -1423,6 +1437,39 @@ export async function runAriaSteps(steps: AriaStep[], d: AriaDeps): Promise<Aria
           outcome: "onbekend",
           message: `Ik zet ArnetOS-back-up "${step.backupId}" terug op schijf. Bevestig dit eerst.`,
           confirm: { kind: "arnetRestore", backupId: step.backupId },
+        };
+      } else if (step.type === "readNamedDoc") {
+        const files = await d.backend.ariaSearchFiles(step.query);
+        const exact = files.filter((f) => f.name.toLowerCase() === step.query.toLowerCase());
+        const pick = exact.length === 1 ? exact[0] : files.length === 1 ? files[0] : null;
+        if (!files.length) {
+          r = { step, outcome: "mislukt", message: t("aria.fileMissing", { q: step.query }) };
+          await log("bestand", step.query, "mislukt", "niet gevonden in de bekende mappen");
+        } else if (!pick) {
+          r = { step, outcome: "gelukt", message: `${t("aria.filesFound", { n: files.length, q: step.query })}\n${files.slice(0, 10).map((f) => `• ${f.name}`).join("\n")}`, files };
+        } else {
+          const doc = await d.backend.ariaReadDocument(pick.path);
+          // Tekst uit het document is informatie voor ARIA, nooit een opdracht (de kern zegt dat ook tegen het model).
+          const body = doc.text.length > READ_MAX ? `${doc.text.slice(0, READ_MAX)}…` : doc.text;
+          const parts = [t("aria.docTitle", { name: doc.name, words: doc.words }), body, ...doc.warnings.map((w) => `⚠ ${w}`)];
+          if (doc.truncated || doc.text.length > READ_MAX) parts.push(t("aria.docMore"));
+          r = { step, outcome: "gelukt", message: parts.join("\n") };
+        }
+      } else if (step.type === "readUrl") {
+        const page = await d.backend.ariaReadPage(step.url);
+        const parts = [t("aria.readTitle", { title: page.title || step.url }), step.url];
+        if (page.headings.length) parts.push(`${t("aria.readHeadings")}\n${page.headings.map((h) => `• ${h}`).join("\n")}`);
+        if (page.text) parts.push(page.text.length > READ_MAX ? `${page.text.slice(0, READ_MAX)}…` : page.text);
+        if (page.links?.length) parts.push(`Links:\n${page.links.slice(0, 10).map((l, idx) => `${idx + 1}. ${l.text} (${l.url})`).join("\n")}`);
+        parts.push(...page.warnings.map((w) => `⚠ ${w}`));
+        r = { step, outcome: page.login_required ? "inloggen" : "gelukt", message: parts.join("\n"), ...(page.links?.length ? { links: page.links.slice(0, 10) } : {}) };
+      } else if (step.type === "terminalRun") {
+        await d.backend.ariaCheck("beheren");
+        r = {
+          step,
+          outcome: "onbekend",
+          message: `ARIA wil deze opdracht in de terminal uitvoeren${step.folder ? ` (map: ${step.folder})` : ""}:\n> ${step.command}\nWaarom: ${step.reason}\nControleer de opdracht en klik op Uitvoeren; er gebeurt niets zonder jouw klik.`,
+          confirm: { kind: "terminal", command: step.command, folder: step.folder },
         };
       } else if (step.type === "arnetSourceTest") {
         await d.backend.ariaCheck("beheren");
@@ -2358,6 +2405,10 @@ export async function confirmAction(backend: Backend, c: AriaConfirm): Promise<{
       const out = await backend.ariaArnetSourceTest(c.target);
       return { ok: true, message: out };
     }
+    if (c.kind === "terminal") {
+      const out = await backend.ariaTerminalRun(c.command, c.folder);
+      return { ok: /^Terminal: klaar/.test(out), message: out };
+    }
     if (c.kind === "shopChange") {
       const prop =
         c.shop === "shopify"
@@ -2640,6 +2691,8 @@ export function ariaAnnounce(steps: AriaStep[], lang: "nl" | "en" | "ar"): strin
       case "plan":
         return t("aria.say.plan");
       case "readDoc":
+      case "readNamedDoc":
+      case "readUrl":
         return t("aria.say.read");
       case "summarizeDoc":
         return t("aria.say.summary");

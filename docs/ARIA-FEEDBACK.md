@@ -67,7 +67,8 @@ werktak `claude/aria-geheugen-in-chat`; samenvoegen in `main` en een release wac
 | 6 | Meer leesstappen per vraag | ✅ gebouwd (B400): 8 als alles alleen leest, anders 4; automatische vervolgbeurten (betaalde AI-aanroepen) bewust nog 3 |
 | 7 | Extra gebeurtenissen (*factuur te laat*, *product uitverkocht*, *bestelling geannuleerd*) & "dit deed ik zelf"-samenvatting met pauzerem | ✅ gebouwd (B401): 3 extra gebeurtenissen standaard uit (altijd concept/Goedkeuringen), dagoverzicht `self_done_today` met reden in UI, briefing en chat (*"wat deed je zelf vandaag?"*) |
 | 8 | Modelkeuze per vraag in de cloud (`model = "auto"`) + modelbadge in de chat | ✅ gebouwd (B402): korte vragen naar licht model, ROAS/rekenwerk/code naar sterk model binnen dezelfde aanbieder; model zichtbaar onder elk AI-antwoord (weg zonder AI) |
-| 9 | Gebeurtenissen in de ARIA-chat, proactieve voorstellen om gebeurtenissen aan te zetten & concepten gebundeld naar Goedkeuringen | ✅ gebouwd (B404): *"toon mijn gebeurtenissen"* / *"zet gebeurtenis … aan/uit"* (met bevestiging), proactieve `event_suggestions` op echte data/herhaalde vragen (1-klik Aanzetten of Negeren) en gebundeld klaarzetten bij Goedkeuringen via `event_mail_propose_bundle` (verstuurt nooit zelf) |
+| 9 | Concepten als routine | ✅ (B406): bestond al (herinneringen bij te late facturen, conceptantwoorden op klantmails, dagelijkse briefing, automatiseringen); ARIA weet het nu en wijst je de weg |
+| 10 | Gebeurtenissen in de ARIA-chat, proactieve voorstellen om gebeurtenissen aan te zetten & mailconcepten gebundeld naar Goedkeuringen | ✅ gebouwd (B407): *"toon mijn gebeurtenissen"* / *"zet gebeurtenis … aan/uit"* (met bevestiging), proactieve `event_suggestions` op echte data/herhaalde vragen (1-klik Aanzetten of Negeren) en gebundeld klaarzetten bij Goedkeuringen via `event_mail_propose_bundle` (verstuurt nooit zelf) |
 
 ## Wat bij het bouwen bleek
 

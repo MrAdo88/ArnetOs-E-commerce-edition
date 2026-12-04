@@ -18,14 +18,50 @@ Legenda: ✅ klaar · 🔄 bezig · ⏳ nog niet gestart · ⛔ geblokkeerd
 
 
 
-## Gebeurtenissen in de ARIA-chat, proactieve voorstellen & gebundelde concepten (B404) (04-12)
+## Gebeurtenissen in de ARIA-chat, proactieve voorstellen & gebundelde concepten (B407) (04-12)
 
-✅ Gebouwd op `feat/b404-events-chat-and-suggestions` (slotfase van `docs/ARIA-FEEDBACK.md`).
+✅ Gebouwd op `feat/b407-events-chat-and-suggestions` (aanvulling op B401 en B406 uit `docs/ARIA-FEEDBACK.md`).
 **Veranderd:**
 - **Gebeurtenissen vanuit de ARIA-chat (`ariaActies.ts`, `assistent.rs`, `mock.ts`):** *"toon mijn gebeurtenissen"*, *"zet gebeurtenis factuur te laat aan"* en *"zet lage voorraad uit"* (altijd met bevestigingskaart, nooit door de AI, nooit aanzetten bij noodstop).
 - **Proactieve gebeurtenis-voorstellen (`gebeurtenissen.rs`, `planner.rs`, `apps.rs`, `Automations.tsx`, `mock.ts`):** stelt uitgeschakelde gebeurtenissen voor op basis van echte gegevens of herhaalde vragen, met 1-klik **Aanzetten** en **Negeren** (hergebruikt `workflow-suggesties-genegeerd.json`).
 - **Gebundeld mailconcepten naar Goedkeuringen (`gebeurtenissen.rs`, `apps.rs`, `Automations.tsx`):** knop *"Alle klare concepten naar Goedkeuringen zetten"* plaatst volledige afgeronde gebeurtenis-mailconcepten in één keer bij Goedkeuringen via `mail_klaarzetten` (verstuurt nooit zelf).
 **Niet getest:** live in de gebouwde Windows/macOS/Linux desktop-app.
+
+## Concepten als routine: bestond al, ARIA weet het nu (B406) (04-12)
+
+⏳ Op de werktak `claude/concepten-routine`.
+**Veranderd:** ARIA wist niet dat ARNET al vanzelf concepten klaarzet: betalingsherinneringen voor te late facturen,
+conceptantwoorden op klantmails, de dagelijkse briefing, en alles wat je als automatisering instelt. Ze zei dat routines
+alleen prijs en voorraad kunnen. Nu staat het in haar beschrijving van zichzelf, met de echte stand (bijv. "Klantenservice
+staat uit") en hoe je zelf een terugkerend concept maakt.
+
+**Zelf testen:** vraag ARIA "kun je elke ochtend herinneringen en klantmails voor me klaarzetten?". Ze hoort te zeggen
+dat herinneringen al vanzelf klaarstaan, of Klantenservice aan staat, en hoe je een automatisering maakt.
+
+**Getest:** `b406_*`, `b345_*` en `brain_core::` (Windows, GNU-toolchain). **Niet getest:** tegen een echt model in de app.
+
+## Bronregel eerlijker bij brancheschattingen (B405) (04-12)
+
+⏳ Op de werktak `claude/bronregel-getallen`.
+**Veranderd:** noemt ARIA een getal dat niet uit je gegevens komt (bijvoorbeeld een normale conversie voor de branche),
+dan staat er nu "Eigen inschatting" onder in plaats van "Shopify · Administratie", ook als ARNET wel winkelgegevens meegaf.
+Getallen worden herkend los van de schrijfwijze (€69,00 = €69).
+
+**Zelf testen:** vraag eerst "hoe ging de verkoop deze week?" en daarna "wat is een normale conversie voor een webshop?".
+Onder het tweede antwoord hoort "Bron: Eigen inschatting (geen gemeten bron)".
+
+**Getest:** `bronnen::` (incl. `b405_*`), alle `assistent::` en `brain_core::`-tests en clippy (Windows, GNU-toolchain).
+**Niet getest:** tegen een echt model in de app.
+
+## ARIA leest documenten en webpagina's en stelt terminalopdrachten voor (B404) (04-12)
+
+✅ Samengevoegd in main via PR #606 (akkoord founder); nog geen release.
+**Veranderd:**
+- **Nieuwe handelingen (`brain_core.rs`, `assistent.rs`):** `bestand_lezen`, `webpagina_lezen` en `terminal_opdracht`; ARIA's instructies uitgebreid, vervolgstappen mogen ook verder lezen.
+- **Terminal (`aria_terminal.rs`, `src-tauri/src/aria.rs` → `aria_terminal_run`):** alleen na de klik op Uitvoeren; noodstop, recht "beheren", tijdslimiet 120 s, uitvoer ingekort, actielogboek.
+- **Chat (`ariaActies.ts`, `Chat.tsx`, `mock.ts`, i18n):** kaart met de exacte opdracht en Uitvoeren / Niet doen; na lezen of uitvoeren gaat ARIA zelf verder met de uitkomst.
+**Getest:** UI-tests (`ariaActies.test.tsx`, `ChatBroncode.test.tsx`) en typecontrole groen; Rust-tests voor `aria_terminal`, `assistent` en `brain_core`.
+**Niet getest:** in de gebouwde desktop-app met een echt taalmodel.
 
 ## Lokale Ollama-snelheid & 5 live-QA veiligheids- en betrouwbaarheidsfixes (B403) (03-12)
 

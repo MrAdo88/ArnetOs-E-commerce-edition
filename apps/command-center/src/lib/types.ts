@@ -608,7 +608,7 @@ export interface EventMailConcept {
   apps: string[];
 }
 
-/** B404 (ARIA-feedback): proactief voorstel om een nu uitgeschakelde gebeurtenis aan te zetten, op basis van echte gegevens. */
+/** B407 (ARIA-feedback): proactief voorstel om een nu uitgeschakelde gebeurtenis aan te zetten, op basis van echte gegevens. */
 export interface EventSuggestion {
   key: string;
   kind: string;
@@ -618,7 +618,7 @@ export interface EventSuggestion {
   max_per_day: number;
 }
 
-/** B404: resultaat van het in één keer bij Goedkeuringen zetten van alle klare gebeurtenis-mailconcepten (verstuurt nooit iets). */
+/** B407: resultaat van het in één keer bij Goedkeuringen zetten van alle klare gebeurtenis-mailconcepten (verstuurt nooit iets). */
 export interface ConceptBundleResult {
   queued: number;
   skipped: string[];
@@ -3867,6 +3867,8 @@ export interface AssistantView {
   action?: string | null;
   /** B382: voorgestelde wijziging in de lokale broncode (eerst diff, dan pas "Toepassen"). */
   code_wijziging?: { bestand: string; oud: string; nieuw: string; reden: string } | null;
+  /** B404: voorgestelde terminalopdracht (eerst de exacte opdracht tonen, dan pas "Uitvoeren"). */
+  terminal_opdracht?: { opdracht: string; map?: string | null; reden: string } | null;
 }
 
 /** ARIA-acties (B102): vaste doelen uit de kern. */

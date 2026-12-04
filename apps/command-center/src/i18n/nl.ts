@@ -467,6 +467,8 @@ export const nl = {
   "aria.apply": "Toepassen",
   "aria.dontApply": "Niet doen",
   "aria.notApplied": "Niet toegepast: er is niets veranderd.",
+  "aria.runCommand": "Uitvoeren",
+  "aria.notRun": "Niet uitgevoerd: er is niets gedraaid.",
   "aria.undo": "Ongedaan maken",
   "aria.task": "Taak {id}",
   "aria.beheren": "Bestanden beheren en programma's sluiten",

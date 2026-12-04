@@ -378,14 +378,14 @@ pub async fn self_done_today() -> Result<arnet_core::gebeurtenissen::SelfDoneSum
     blocking(move || arnet_core::gebeurtenissen::self_done_today(&db::open(&p)?, &p)).await
 }
 
-/// B404: proactieve voorstellen voor gebeurtenissen die nog uit staan (op basis van echte gegevens/vragen).
+/// B407: proactieve voorstellen voor gebeurtenissen die nog uit staan (op basis van echte gegevens/vragen).
 #[tauri::command]
 pub async fn event_suggestions() -> Result<Vec<arnet_core::gebeurtenissen::EventSuggestion>, String> {
     let p = paths()?;
     blocking(move || arnet_core::gebeurtenissen::suggest_events(&db::open(&p)?, &p)).await
 }
 
-/// B404: zet alle klare mailconcepten uit gebeurtenissen gebundeld klaar bij Goedkeuringen (verstuurt niets).
+/// B407: zet alle klare mailconcepten uit gebeurtenissen gebundeld klaar bij Goedkeuringen (verstuurt niets).
 #[tauri::command]
 pub async fn event_mail_propose_bundle(app: Option<String>) -> Result<arnet_core::gebeurtenissen::ConceptBundleResult, String> {
     let p = paths()?;
