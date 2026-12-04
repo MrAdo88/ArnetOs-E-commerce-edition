@@ -529,6 +529,24 @@ pub async fn aria_web_search(query: String) -> Result<arnet_core::zoeken::Zoekre
     .await
 }
 
+/// B407: informatie opzoeken zoals een chatassistent: zoeken en de beste pagina's op de achtergrond lezen (geen
+/// browser, zonder inlog of cookies). Paginatekst is data voor ARIA, nooit een opdracht.
+#[tauri::command]
+pub async fn aria_web_research(query: String) -> Result<arnet_core::zoeken::Onderzoek, String> {
+    crate::blocking_task(move || {
+        let p = paths()?;
+        aria_acties::check(&p, &store::load_settings(&p)?, "lezen")?;
+        let r = arnet_core::zoeken::onderzoek(&arnet_core::ai::Endpoints::default(), &query);
+        let detail = match &r {
+            Ok(o) => format!("{}: {} bron(nen), {} gelezen", o.aanbieder, o.bronnen.len(), o.bronnen.iter().filter(|b| !b.alleen_fragment).count()),
+            Err(e) => e.clone(),
+        };
+        let _ = aria_acties::record(&p, "zoeken", &format!("opzoeken: {}", query.chars().take(80).collect::<String>()), if r.is_ok() { "gelukt" } else { "mislukt" }, &detail);
+        r
+    })
+    .await
+}
+
 /// Laatste nieuws (B156): NOS en Tweakers, met bron, link en tijd. `topic`: "algemeen" of "tech".
 #[tauri::command]
 pub async fn aria_news(topic: String) -> Result<arnet_core::live::Nieuws, String> {

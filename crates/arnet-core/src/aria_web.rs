@@ -176,6 +176,11 @@ fn extract_links(html: &str, lower: &str, base_url: &str) -> Vec<PageLink> {
 
 /// Leest titel, koppen, tekst, veilige links en waarschuwingen uit opgehaalde HTML.
 pub fn parse(url: &str, final_url: &str, html: &str) -> PageRead {
+    parse_met(url, final_url, html, MAX_TEXT)
+}
+
+/// Zoals `parse`, met een eigen grens voor de tekst (B407: een bron voor ARIA's onderzoek mag iets langer zijn).
+pub fn parse_met(url: &str, final_url: &str, html: &str, max_text: usize) -> PageRead {
     let cleaned = strip_blocks(html);
     let html = cleaned.as_str();
     // Alleen ASCII omzetten naar kleine letters: zo blijven de posities gelijk aan die in `html`.
@@ -189,7 +194,7 @@ pub fn parse(url: &str, final_url: &str, html: &str) -> PageRead {
             }
         }
     }
-    let text = crate::werk::html_text(html, MAX_TEXT).map(|t| squash(&t)).unwrap_or_default();
+    let text = crate::werk::html_text(html, max_text).map(|t| squash(&t)).unwrap_or_default();
     let links = extract_links(html, &lower, final_url);
     let all = crate::werk::html_text(html, 200_000).unwrap_or_default();
     let warnings = injection_warnings(&all, "De pagina", "de website");

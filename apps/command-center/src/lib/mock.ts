@@ -3470,6 +3470,21 @@ export function createMockBackend(
       const brave = secrets.has("brave_search_api_key");
       return { vraag: q, aanbieder: brave ? "Brave Search" : "Wikipedia", treffers: [{ titel: `Demo: ${q}`, url: brave ? "https://example.com/demo" : "https://nl.wikipedia.org/wiki/Demo", fragment: "Demo-resultaat (niets opgehaald).", tijd: now() }], opgehaald: now() };
     },
+    async ariaWebResearch(query) {
+      if (!settings.aria_lezen) throw "Dit staat uit bij Instellingen → AI & Agents → ARIA-acties (lezen)";
+      const q = query.trim();
+      if (q.length < 2) throw "Zoek op 2 tot 200 tekens";
+      append("ARIA: zoeken", `opzoeken: ${q}`, "ARIA");
+      return {
+        vraag: q,
+        aanbieder: "DuckDuckGo",
+        bronnen: [
+          { nr: 1, titel: `Demo-bron over ${q}`, url: "https://example.com/demo", tekst: "Demo-tekst van een gelezen pagina (niets echt opgehaald).", alleen_fragment: false, waarschuwingen: [] },
+          { nr: 2, titel: "Tweede demo-bron", url: "https://example.org/demo", tekst: "Alleen een zoekfragment.", alleen_fragment: true, waarschuwingen: [] },
+        ],
+        opgehaald: now(),
+      };
+    },
     async ariaHardware() {
       await api.ariaCheck("navigeren");
       append("ARIA: lezen", "hardware", "ARIA");

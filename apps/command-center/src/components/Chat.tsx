@@ -524,7 +524,7 @@ export function Chat({
       const st = r.step;
       if (st.type === "weather") pushAriaFeed({ kind: "weer", title: r.weather?.plaats ? `Weer in ${r.weather.plaats}` : "Weer", text: r.message, weather: r.weather });
       else if (st.type === "news") pushAriaFeed({ kind: "nieuws", title: st.topic === "tech" ? "Technieuws" : "Nieuws", text: r.message, news: r.news });
-      else if (st.type === "webSearch") pushAriaFeed({ kind: "zoeken", title: st.query, text: r.message });
+      else if (st.type === "webSearch" || st.type === "webResearch") pushAriaFeed({ kind: "zoeken", title: st.query, text: r.message });
       else if (st.type === "openUrl") pushAriaFeed({ kind: "link", title: st.url.includes("google.com/search") ? `Google: ${new URL(st.url).searchParams.get("q") ?? ""}` : st.host, text: r.message, url: st.url });
       else if (st.type === "site") pushAriaFeed({ kind: "link", title: st.name, text: r.message });
     }
@@ -867,7 +867,8 @@ export function Chat({
       // Alleen bij het eerste deel de getypte opdracht.
       queueRecord(a.fromAi || done > 0 ? null : a.text, ariaRecordText(a.results.slice(done)), a.id);
       // B382: zocht of las de AI zelf in de broncode, dan mag ze daarna verder met de uitkomst.
-      if (a.fromAi && done === 0 && !cancelled.current[a.id] && (a.steps ?? []).some((st) => st.type === "arnetSourceSearch" || st.type === "arnetSourceRead" || st.type === "readNamedDoc" || st.type === "readUrl")) {
+      // B407: ook na het opzoeken op internet antwoordt ARIA zelf met de gelezen bronnen.
+      if (a.fromAi && done === 0 && !cancelled.current[a.id] && (a.steps ?? []).some((st) => st.type === "arnetSourceSearch" || st.type === "arnetSourceRead" || st.type === "readNamedDoc" || st.type === "readUrl" || st.type === "webResearch")) {
         void followUpRef.current();
       }
     }

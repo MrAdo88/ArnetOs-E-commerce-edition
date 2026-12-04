@@ -18,6 +18,22 @@ Legenda: ✅ klaar · 🔄 bezig · ⏳ nog niet gestart · ⛔ geblokkeerd
 
 
 
+## ARIA zoekt zelf op internet, zonder browser, met bronnen (B407) (04-12)
+
+⏳ Op de werktak `feature/aria-web-zoeken`.
+**Veranderd:** vraag je ARIA iets van buiten ARNET (nieuws, prijzen, producten, bedrijven, regels), dan zoekt ze het nu
+zelf op, zonder te vragen en zonder browser, net als ChatGPT of Grok. ARNET zoekt (Brave met je eigen sleutel, anders
+DuckDuckGo, anders Wikipedia), leest de beste 4 pagina's op de achtergrond (één per website, alleen openbare adressen,
+zonder jouw inlog of cookies) en ARIA antwoordt met [1], [2] in de tekst en een lijst "Bronnen:" met links. In de chat
+zie je alleen een korte lijst van de gelezen bronnen. Google openen in de browser doet ze alleen nog als je daar zelf om vraagt.
+Zonder sleutel zoekt "zoek op internet naar …" nu ook via DuckDuckGo in plaats van alleen Wikipedia.
+
+**Zelf testen:** vraag ARIA "wat kost de nieuwste iPhone in Nederland?" of "wat is er vandaag in het nieuws over AI?".
+Er gaat geen browser open; na een paar seconden antwoordt ze met bronnummers en links.
+
+**Getest:** `zoeken::`, `brain_core::`, `assistent::` (Windows, GNU-toolchain), de echte zoekopdracht `echt_onderzoek`
+(DuckDuckGo + pagina's lezen) en de vitest-tests voor `ariaActies`. **Niet getest:** tegen een echt model in de app.
+
 ## Concepten als routine: bestond al, ARIA weet het nu (B406) (04-12)
 
 ⏳ Op de werktak `claude/concepten-routine`.
