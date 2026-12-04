@@ -3977,6 +3977,48 @@ html[data-beweging="uit"] .fold-chev { transition: none; }
   line-height: 1.45;
 }
 html[data-kleur="licht"] .rt-code { background: rgba(15, 23, 42, 0.06); }
+/* B412: codekaart in de ARIA-chat (taal, Kopiëren, kleuren, regelnummers, diff groen/rood). */
+.cb { margin: 8px 0; border-radius: 14px; background: #1b1d22; border: 1px solid var(--border); overflow: hidden; flex-basis: 100%; min-width: 0; white-space: normal; }
+.cb-head { display: flex; align-items: center; justify-content: space-between; gap: 8px; padding: 8px 10px 8px 14px; font-size: 13px; font-weight: 600; color: #e6e8ee; }
+.cb-lang { display: inline-flex; align-items: center; gap: 7px; min-width: 0; }
+.cb-title { font-weight: 400; color: #9aa3b2; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; max-width: 46ch; }
+.cb-btn { display: inline-flex; align-items: center; gap: 5px; border: 0; background: transparent; color: #c4cad6; font: inherit; font-weight: 500; font-size: 12.5px; padding: 4px 8px; border-radius: 8px; cursor: pointer; }
+.cb-btn:hover, .cb-btn:focus-visible { background: rgba(255, 255, 255, 0.08); color: #fff; }
+.cb-body { margin: 0; padding: 4px 16px 14px; max-height: 440px; overflow: auto; white-space: pre; tab-size: 4;
+  font-family: "JetBrains Mono", "Cascadia Mono", Menlo, Consolas, monospace; font-size: 13px; line-height: 1.6; color: #e6e8ee; }
+.cb-body code { display: block; min-width: max-content; font: inherit; }
+.cb-line { min-height: 1.6em; }
+.cb-num { display: inline-block; min-width: 3.2em; padding-right: 14px; text-align: right; color: #6b7280; user-select: none; }
+.cb-sign { display: inline-block; width: 1.4em; color: #6b7280; user-select: none; }
+.cb-add { background: rgba(46, 160, 67, 0.18); }
+.cb-add .cb-sign { color: #4ade80; }
+.cb-del { background: rgba(248, 81, 73, 0.16); }
+.cb-del .cb-sign { color: #f87171; }
+.cb-file { color: #9aa3b2; }
+.cb-hunk { color: #7dd3fc; }
+.tk-kw { color: #f472b6; }
+.tk-str { color: #a5d6a7; }
+.tk-num { color: #fdba74; }
+.tk-com { color: #7c8594; font-style: italic; }
+.tk-fn { color: #93c5fd; }
+.tk-type { color: #fcd34d; }
+.tk-tag { color: #f87171; }
+.tk-attr { color: #86efac; }
+html[data-kleur="licht"] .cb { background: #f6f8fa; }
+html[data-kleur="licht"] .cb-head, html[data-kleur="licht"] .cb-body { color: #1f2328; }
+html[data-kleur="licht"] .cb-btn { color: #57606a; }
+html[data-kleur="licht"] .cb-btn:hover, html[data-kleur="licht"] .cb-btn:focus-visible { background: rgba(15, 23, 42, 0.07); color: #1f2328; }
+html[data-kleur="licht"] .cb-num, html[data-kleur="licht"] .cb-sign { color: #8c959f; }
+html[data-kleur="licht"] .cb-add { background: rgba(46, 160, 67, 0.14); }
+html[data-kleur="licht"] .cb-del { background: rgba(248, 81, 73, 0.12); }
+html[data-kleur="licht"] .tk-kw { color: #cf222e; }
+html[data-kleur="licht"] .tk-str { color: #0a3069; }
+html[data-kleur="licht"] .tk-num { color: #0550ae; }
+html[data-kleur="licht"] .tk-com { color: #6e7781; }
+html[data-kleur="licht"] .tk-fn { color: #8250df; }
+html[data-kleur="licht"] .tk-type { color: #953800; }
+html[data-kleur="licht"] .tk-tag { color: #116329; }
+html[data-kleur="licht"] .tk-attr { color: #0550ae; }
 .rt-hr { border: 0; border-top: 1px solid var(--border); margin: 10px 0; }
 .rt-table-wrap { overflow-x: auto; margin: 8px 0; border: 1px solid var(--border); border-radius: 8px; }
 .rt-table { width: 100%; border-collapse: collapse; font-size: 13.5px; }

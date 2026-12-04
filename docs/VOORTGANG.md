@@ -18,6 +18,19 @@ Legenda: ✅ klaar · 🔄 bezig · ⏳ nog niet gestart · ⛔ geblokkeerd
 
 
 
+## Code in de ARIA-chat als codekaart (B412) (04-12)
+
+**Veranderd:** code in ARIA's chat ziet er nu uit zoals in andere AI-chats: een donkere kaart met de taal bovenin
+(bijv. "TypeScript"), een knop Kopiëren en kleuren. Dat geldt voor codeblokken in haar antwoorden, de diff van een
+codevoorstel (regels erbij groen, eraf rood), een gelezen stuk broncode (met regelnummers in een eigen kolom) en
+zoektreffers in de broncode.
+
+**Zelf testen:** vraag ARIA "lees arnetos bestand apps/command-center/src/components/AriaOutput.tsx regels 120-160"
+of "geef een voorbeeld van een React-knop in TypeScript". Klik op Kopiëren: de code staat op het klembord, zonder regelnummers.
+
+**Getest:** `CodeBlock.test.tsx` (12) en de chat-tests `ChatBroncode`, `ChatReports`, `ChatLink`, `ChatResearch`,
+`BrainAdviceReport` (33), `tsc`. **Niet getest:** in de echte app (pas na opnieuw bouwen).
+
 ## Windows time-outdetectie voor OpenAI-spraak & schone Windows-clippy (B411) (04-12)
 
 ✅ Gebouwd op `fix/b411-windows-timeout-and-clippy`.
