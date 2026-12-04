@@ -68,7 +68,7 @@ export type AriaStep =
   | { type: "openNamed"; query: string }
   | { type: "news"; topic: "algemeen" | "tech" }
   | { type: "webSearch"; query: string }
-  /** B407: opzoeken zoals een chatassistent: ARNET zoekt en leest de beste pagina's op de achtergrond (geen browser). */
+  /** B410: opzoeken zoals een chatassistent: ARNET zoekt en leest de beste pagina's op de achtergrond (geen browser). */
   | { type: "webResearch"; query: string }
   /** B245: hardware-detectie opvragen via ARIA. */
   | { type: "hardware" }
@@ -147,7 +147,7 @@ export interface AriaResult {
   step: AriaStep;
   outcome: AriaOutcome;
   message: string;
-  /** B407: wat ARIA van deze uitkomst te lezen krijgt als dat meer is dan wat de chat toont (de tekst van de bronnen). */
+  /** B410: wat ARIA van deze uitkomst te lezen krijgt als dat meer is dan wat de chat toont (de tekst van de bronnen). */
   record?: string;
   /** Een vervolgknop, bijv. "Meta Ads koppelen". */
   next?: { label: string; page: Page; focus?: string };
@@ -309,7 +309,7 @@ export const PAGE_MAX = 3000;
 export type AriaWebTrace =
   | { kind: "search"; query: string; provider: string; hits: { title: string; url: string }[] }
   | { kind: "page"; url: string; title: string }
-  /** B409: opzoeken in één stap: de zoekopdracht en de pagina's die ARNET op de achtergrond las. */
+  /** B410: opzoeken in één stap: de zoekopdracht en de pagina's die ARNET op de achtergrond las. */
   | { kind: "research"; query: string; provider: string; pages: { url: string; title: string; ok: boolean }[] };
 
 /**
@@ -334,7 +334,7 @@ export function pageMessage(page: AriaPageRead, url: string): string {
   return parts.join("\n");
 }
 
-/** B407: de opdrachtzin van de kern voor internet_opzoeken (`assistent::OPZOEKEN`). */
+/** B410: de opdrachtzin van de kern voor internet_opzoeken (`assistent::OPZOEKEN`). */
 const RESEARCH_RE = /^zoek bronnen op internet over (.{2,200})$/i;
 
 /** Review B382: alleen de broncode-handelingen uit een opdrachtzin van de AI (voor een vervolgstap); `null` als er geen zijn. */
@@ -1161,7 +1161,7 @@ function eventChatStep(body: string): AriaStep | null {
 }
 
 export function parseAriaCommand(text: string, pages: Page[], targets: AriaTargets, ctx?: AriaContext | null): AriaStep[] | null {
-  // B407: opdrachtzin van de kern voor internet_opzoeken. Vóór de wegwijzer: de vraag zelf ("wat kost …") mag niet
+  // B410: opdrachtzin van de kern voor internet_opzoeken. Vóór de wegwijzer: de vraag zelf ("wat kost …") mag niet
   // als vraag over je eigen gegevens worden opgevat.
   const research = RESEARCH_RE.exec(text.trim().replace(RAW_LEAD, "").trim());
   if (research) return [{ type: "webResearch", query: research[1].trim() }];
@@ -1503,7 +1503,7 @@ export async function runAriaSteps(steps: AriaStep[], d: AriaDeps): Promise<Aria
         const page = await d.backend.ariaReadPage(step.url);
         r = { step, outcome: page.login_required ? "inloggen" : "gelukt", message: pageMessage(page, step.url), web: { kind: "page", url: page.final_url || step.url, title: page.title || step.url }, ...(page.links?.length ? { links: page.links.slice(0, 10) } : {}) };
       } else if (step.type === "webResearch") {
-        // B409: geen browser; ARNET zoekt en leest de bronnen op de achtergrond. De chat toont alleen de lijst, ARIA krijgt de tekst.
+        // B410: geen browser; ARNET zoekt en leest de bronnen op de achtergrond. De chat toont alleen de lijst, ARIA krijgt de tekst.
         const res = await d.backend.ariaWebResearch(step.query);
         const host = (u: string) => u.replace(/^https?:\/\/(?:www\.)?/i, "").split(/[/?#]/)[0];
         const read = res.bronnen.filter((b) => !b.alleen_fragment).length;

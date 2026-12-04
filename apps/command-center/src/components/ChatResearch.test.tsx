@@ -112,7 +112,7 @@ describe("B407: ARIA doet onderzoek op internet en laat zien welke sites ze las"
   });
 });
 
-describe("B409: opzoeken in één stap op de onderzoekskaart", () => {
+describe("B410: opzoeken in één stap op de onderzoekskaart", () => {
   it("toont de zoekopdracht en alleen de echt gelezen sites; de volledige tekst staat ingeklapt", () => {
     const step = { type: "webResearch", query: "hoogste berg europa" } as AriaStep;
     expect(isResearch([step])).toBe(true);

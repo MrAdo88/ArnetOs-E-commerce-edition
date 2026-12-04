@@ -462,6 +462,7 @@ pub fn finish(conn: &Connection, paths: &Paths, draft: &Draft, timezone: &str, a
             timezone: if timezone.is_empty() { planner::local_timezone() } else { timezone.to_string() },
             catch_up: "een_keer".into(),
             max_cost_cents: Some(0),
+            concept: Default::default(),
         };
         automations.push(planner::create(conn, paths, &n, Some(&format!("onboarding:{}:{}", draft.key, idea.id)), at)?);
     }

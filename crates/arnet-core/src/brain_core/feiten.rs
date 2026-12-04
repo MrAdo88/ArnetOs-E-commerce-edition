@@ -286,7 +286,8 @@ pub(crate) fn klaarzetten_feit(settings: &Settings, edition: &crate::edition::Ed
     delen.push(format!("de CEO maakt elke dag een briefing{}", if settings.notify_briefing { " en meldt die" } else { "" }));
     delen.push(
         "voor ander terugkerend voorbereidend werk maakt de gebruiker een automatisering, bijvoorbeeld 'maak elke maandag om 9 uur \
-een concept-nieuwsbrief' of 'zet elke ochtend een overzicht van open offertes klaar'"
+een concept-nieuwsbrief' of 'zet elke ochtend een overzicht van open offertes klaar'; bij die automatisering kan hij kiezen 'Als mail klaarzetten bij \
+Goedkeuringen' (vaste ontvanger, Gmail of Outlook), dan staat het resultaat als mailconcept onder 'Concepten van routines'"
             .to_string(),
     );
     format!(

@@ -40,7 +40,7 @@ function Site({ url, title }: { url: string; title?: string }) {
 export function ResearchCard({ steps, results, running }: { steps: AriaStep[]; results: AriaResult[] | null; running?: boolean }) {
   const [open, setOpen] = useState(false);
   const done = results ?? [];
-  // B409: opzoeken in één stap telt als zoekopdracht én als gelezen pagina's (alleen die echt gelezen zijn).
+  // B410: opzoeken in één stap telt als zoekopdracht én als gelezen pagina's (alleen die echt gelezen zijn).
   const searches = done.flatMap((r) =>
     r.web?.kind === "search" ? [r.web] : r.web?.kind === "research" ? [{ query: r.web.query, provider: r.web.provider, hits: r.web.pages.map((p) => ({ title: p.title, url: p.url })) }] : [],
   );

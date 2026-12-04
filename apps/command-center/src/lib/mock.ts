@@ -745,6 +745,12 @@ function validateAutomation(n: NewAutomation) {
   if (n.schedule.kind === "wekelijks" && n.schedule.days.length === 0) throw "Kies minstens één dag (maandag t/m zondag)";
   if (n.schedule.kind === "eenmalig" && !/^\d{4}-\d{2}-\d{2}$/.test(n.schedule.date)) throw "Kies een datum";
   if (n.max_cost_cents !== null && n.max_cost_cents < 0) throw "Een kostenlimiet kan niet negatief zijn";
+  // B409: zelfde controle als planner::validate_concept.
+  const c = n.concept;
+  if (c && c.soort === "mail") {
+    if (c.app !== "google" && c.app !== "microsoft") throw "Kies Gmail of Outlook voor het mailconcept";
+    if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(c.aan.trim())) throw "Vul een geldig e-mailadres in voor het mailconcept";
+  } else if (c && c.soort !== "") throw "Kies wat er met het resultaat gebeurt: bewaren bij Taken of als mail klaarzetten";
 }
 
 /** Volgende moment na `after`, in de lokale tijd van de browser (demo). */
@@ -5036,7 +5042,7 @@ Map: ${folder ?? "~"}
       validateAutomation(n);
       const agent = agents.find((a) => a.id === n.agent_id);
       if (!agent) throw `Onbekende agent: ${n.agent_id}`;
-      const a: Automation = { ...n, title: n.title.trim(), instruction: n.instruction.trim(), id: automations.length + 1, agent_name: agent.name, status: "actief", blocked_reason: "", next_run_at: nextRun(n.schedule, new Date()), last_run: null, description: describeSchedule(n.schedule, n.timezone) };
+      const a: Automation = { ...n, concept: n.concept ?? { soort: "", aan: "", app: "" }, title: n.title.trim(), instruction: n.instruction.trim(), id: automations.length + 1, agent_name: agent.name, status: "actief", blocked_reason: "", next_run_at: nextRun(n.schedule, new Date()), last_run: null, description: describeSchedule(n.schedule, n.timezone) };
       automations.push(a);
       if (requestKey) automationKeys.set(requestKey, a.id);
       append("Automatisering gemaakt", `${a.title} — ${a.description}`);

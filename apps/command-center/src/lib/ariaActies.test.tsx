@@ -1478,7 +1478,7 @@ describe("ARIA-acties (B102)", () => {
   });
 });
 
-describe("B407: ARIA zoekt informatie zelf op internet op, zonder browser", () => {
+describe("B410: ARIA zoekt informatie zelf op internet op, zonder browser", () => {
   it("herkent de opdrachtzin van de kern, ook bij een vraag over cijfers, en leest bronnen op de achtergrond", async () => {
     const backend = createMockBackend();
     const t = await backend.ariaTargets();

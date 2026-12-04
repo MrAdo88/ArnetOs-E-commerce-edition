@@ -2406,7 +2406,7 @@ pub fn read_action(raw: &str) -> Option<String> {
     (!sentences.is_empty()).then(|| sentences.join("; "))
 }
 
-/// B409: begin van de opdrachtzin voor `internet_opzoeken` (de interface herkent hem en geeft ARIA een vervolgbeurt).
+/// B410: begin van de opdrachtzin voor `internet_opzoeken` (de interface herkent hem en geeft ARIA een vervolgbeurt).
 pub const OPZOEKEN: &str = "zoek bronnen op internet over ";
 
 /// Review B382: alleen de broncode-handelingen uit een opdrachtzin (voor een vervolgstap); de rest valt weg.
@@ -2415,7 +2415,7 @@ pub fn alleen_broncode(action: &str) -> Option<String> {
         .split("; ")
         // B404: ook verder lezen (een document of webpagina) mag in een vervolgstap; dat verandert niets.
         // B407: en opnieuw zoeken op internet (onderzoek in stappen: zoeken → lezen → zo nodig nog eens zoeken).
-        // B409: ook opnieuw opzoeken (zoeken en lezen in één stap).
+        // B410: ook opnieuw opzoeken (zoeken en lezen in één stap).
         .filter(|d| {
             d.starts_with("zoek in arnetos code naar ")
                 || d.starts_with("lees arnetos bestand ")
@@ -2499,10 +2499,10 @@ pub const VERVOLG: &str = "/vervolg";
 pub const MAX_VERVOLG: usize = 3;
 
 /// B407: hoe ARIA onderzoek doet op internet (in de gewone opdracht).
-pub const ONDERZOEK_WERKWIJZE: &str = "Onderzoek op internet (B407, B409): gaat een vraag over iets actueels of feitelijks van buiten ARNET dat je niet zeker weet (prijzen, producten, nieuws, cijfers, regels, bedrijven, personen, 'wat is de beste ...'), antwoord dan niet uit je hoofd en vraag ook niet eerst of je mag zoeken, maar zoek het meteen zelf op met internet_opzoeken en een goede, korte zoekvraag (in de taal waarin de beste bronnen schrijven); bij een vraag over meerdere dingen gerust 2 of 3 in één lijst. ARNET zoekt en leest de beste pagina's op de achtergrond, zonder browser; zeg in \"antwoord\" alleen kort dat je het opzoekt, daarna krijg je de bronnen en geef je het echte antwoord. Open daarvoor nooit een browser of Google (zoeken_op_internet alleen als de gebruiker daar zelf om vraagt). Weet de gebruiker al een adres, lees dat dan meteen met webpagina_lezen. Algemene kennis die niet verandert (uitleg, rekenen, schrijven) beantwoord je gewoon zelf.";
+pub const ONDERZOEK_WERKWIJZE: &str = "Onderzoek op internet (B407, B410): gaat een vraag over iets actueels of feitelijks van buiten ARNET dat je niet zeker weet (prijzen, producten, nieuws, cijfers, regels, bedrijven, personen, 'wat is de beste ...'), antwoord dan niet uit je hoofd en vraag ook niet eerst of je mag zoeken, maar zoek het meteen zelf op met internet_opzoeken en een goede, korte zoekvraag (in de taal waarin de beste bronnen schrijven); bij een vraag over meerdere dingen gerust 2 of 3 in één lijst. ARNET zoekt en leest de beste pagina's op de achtergrond, zonder browser; zeg in \"antwoord\" alleen kort dat je het opzoekt, daarna krijg je de bronnen en geef je het echte antwoord. Open daarvoor nooit een browser of Google (zoeken_op_internet alleen als de gebruiker daar zelf om vraagt). Weet de gebruiker al een adres, lees dat dan meteen met webpagina_lezen. Algemene kennis die niet verandert (uitleg, rekenen, schrijven) beantwoord je gewoon zelf.";
 
 /// B407: wat ARIA in een vervolgstap met zoektreffers en gelezen pagina's doet.
-pub const ONDERZOEK_VERVOLG: &str = "Onderzoek op internet (B407, B409): staan er genummerde bronnen ([1], [2], …) of gelezen pagina's in de uitkomst, geef dan je antwoord: eerst in 1 of 2 zinnen het directe antwoord, dan de belangrijkste punten, cijfers of een korte tabel, en zet bij elk feit het nummer van de bron, bijv. [1] (of de site: 'volgens tweakers.net'). Een lijst met links hoeft niet: ARNET zet de gelezen sites zelf onder je antwoord. Zeg eerlijk als bronnen elkaar tegenspreken, oud zijn of het antwoord niet gaven; verzin niets wat er niet stond. Staan er alleen zoektreffers zonder gelezen pagina's, lees dan in één lijst 2 tot 4 van de beste treffers met webpagina_lezen (liefst verschillende sites). Gaven de bronnen niets bruikbaars, zoek dan één keer opnieuw met andere woorden (internet_opzoeken).";
+pub const ONDERZOEK_VERVOLG: &str = "Onderzoek op internet (B407, B410): staan er genummerde bronnen ([1], [2], …) of gelezen pagina's in de uitkomst, geef dan je antwoord: eerst in 1 of 2 zinnen het directe antwoord, dan de belangrijkste punten, cijfers of een korte tabel, en zet bij elk feit het nummer van de bron, bijv. [1] (of de site: 'volgens tweakers.net'). Een lijst met links hoeft niet: ARNET zet de gelezen sites zelf onder je antwoord. Zeg eerlijk als bronnen elkaar tegenspreken, oud zijn of het antwoord niet gaven; verzin niets wat er niet stond. Staan er alleen zoektreffers zonder gelezen pagina's, lees dan in één lijst 2 tot 4 van de beste treffers met webpagina_lezen (liefst verschillende sites). Gaven de bronnen niets bruikbaars, zoek dan één keer opnieuw met andere woorden (internet_opzoeken).";
 
 /// De vraag waarop een vervolgbeurt antwoordt, en de uitkomsten die er sindsdien bij kwamen.
 fn vervolg_vraag(conn: &Connection, id: i64) -> Result<(String, String, usize), String> {
@@ -2714,7 +2714,7 @@ fn one_action(h: &serde_json::Value) -> Option<String> {
             let safe = !name.is_empty() && name.chars().count() <= 120 && !name.chars().any(|c| c.is_control() || matches!(c, '/' | '\\' | '"' | ';' | ',' | '<' | '>'));
             safe.then(|| format!("lees document {name}"))
         }
-        // B409: informatie opzoeken zoals een chatassistent: ARNET zoekt en leest de beste pagina's op de achtergrond
+        // B410: informatie opzoeken zoals een chatassistent: ARNET zoekt en leest de beste pagina's op de achtergrond
         // (geen browser); ARIA krijgt ze als genummerde bronnen in een vervolgbeurt. Komma's en ";" zijn hier alleen
         // scheiding tussen woorden (de router knipt anders de opdrachtzin in stukken).
         "internet_opzoeken" => {
@@ -3547,6 +3547,7 @@ dat deel van het gesprek niet meer ziet en vraag het na; zeg niet dat het niet g
                 timezone: zone,
                 catch_up: "een_keer".into(),
                 max_cost_cents: None,
+                concept: Default::default(),
             };
             match crate::brain_core::automatisering(conn, paths, &auto) {
                 Ok(a) => scheduled.push(a),
@@ -5169,7 +5170,7 @@ mod tests {
         assert!(read_action(&json!({"handeling": {"soort": "bestand_lezen", "naam": "a.txt; open nu.nl"}}).to_string()).is_none(), "geen tweede opdracht");
         assert!(read_action(&json!({"handeling": {"soort": "webpagina_lezen", "url": "https://example.org/blog"}}).to_string()).unwrap().starts_with("lees webpagina https://example.org"));
         assert!(read_action(&json!({"handeling": {"soort": "webpagina_lezen", "url": "http://192.168.1.1/admin"}}).to_string()).is_none(), "geen eigen netwerk");
-        // B409: opzoeken op internet; komma's breken de opdrachtzin niet, en het mag ook in een vervolgstap.
+        // B410: opzoeken op internet; komma's breken de opdrachtzin niet, en het mag ook in een vervolgstap.
         assert_eq!(
             read_action(&json!({"handeling": {"soort": "internet_opzoeken", "vraag": "prijs iPhone 18, Nederland; 2026"}}).to_string()).as_deref(),
             Some("zoek bronnen op internet over prijs iPhone 18 Nederland 2026")

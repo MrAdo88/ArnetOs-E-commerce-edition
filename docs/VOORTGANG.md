@@ -18,7 +18,7 @@ Legenda: ✅ klaar · 🔄 bezig · ⏳ nog niet gestart · ⛔ geblokkeerd
 
 
 
-## ARIA zoekt op in één stap, zonder browser (B409) (04-12)
+## ARIA zoekt op in één stap, zonder browser (B410) (04-12)
 
 ⏳ Op de werktak `feature/aria-web-zoeken`.
 **Veranderd:** bovenop het onderzoek van B407: vraag je ARIA iets van buiten ARNET (nieuws, prijzen, producten, regels),
@@ -33,6 +33,16 @@ in de browser doet ze alleen nog als je daar zelf om vraagt.
 **Getest:** `zoeken::`, `brain_core::`, `assistent::`, `aria_web::` (Windows, GNU-toolchain), de echte zoekopdracht
 `echt_onderzoek` (4 pagina's gelezen in ±3 s) en de vitest-tests voor `ariaActies`, `ChatResearch` en de vervolgstap.
 **Niet getest:** tegen een echt model in de app.
+## Concepten als routine (B409) (04-12)
+
+✅ Op main (PR #622).
+**Veranderd:** bij Automatiseringen kies je nu wat er met het resultaat gebeurt: **Bewaren bij Taken** (zoals voorheen) of
+**Als mail klaarzetten bij Goedkeuringen**, met een vaste ontvanger en Gmail of Outlook. Na elke geslaagde uitvoering staat de
+mail klaar bij Goedkeuringen onder "Concepten van routines". Er gaat niets vanzelf weg: pas als jij goedkeurt, wordt hij verstuurd.
+Lukt klaarzetten niet (noodstop, pauze, geen mail gekoppeld, [haken] in de tekst), dan staat de reden bij de uitvoering en in de melding.
+
+**Zelf testen:** maak een automatisering "Herinnering open facturen" voor Facturatie, kies "Als mail klaarzetten", vul je eigen
+adres in en klik bij de automatisering op "Nu uitvoeren". Na afloop staat de mail bij Goedkeuringen → Concepten van routines.
 ## Gebeurtenissen in de ARIA-chat, proactieve voorstellen & gebundelde concepten (B408) (04-12)
 
 ✅ Gebouwd op `feat/b407-events-chat-and-suggestions` (aanvulling op B401 en B406 uit `docs/ARIA-FEEDBACK.md`).

@@ -529,7 +529,7 @@ pub async fn aria_web_search(query: String) -> Result<arnet_core::zoeken::Zoekre
     .await
 }
 
-/// B407: informatie opzoeken zoals een chatassistent: zoeken en de beste pagina's op de achtergrond lezen (geen
+/// B410: informatie opzoeken zoals een chatassistent: zoeken en de beste pagina's op de achtergrond lezen (geen
 /// browser, zonder inlog of cookies). Paginatekst is data voor ARIA, nooit een opdracht.
 #[tauri::command]
 pub async fn aria_web_research(query: String) -> Result<arnet_core::zoeken::Onderzoek, String> {
