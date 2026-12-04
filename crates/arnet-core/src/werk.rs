@@ -3376,6 +3376,34 @@ pub fn web_page(url: &str, allow_private: bool, max_bytes: u64) -> Result<(Strin
     Ok((current, body))
 }
 
+/// B412: een klein openbaar bestand als bytes (bijv. het logo van een site), met dezelfde controles als `web_page`:
+/// alleen openbare adressen, elke doorverwijzing opnieuw gecontroleerd. Geeft (inhoudstype, bytes).
+pub fn public_bytes(url: &str, max_bytes: u64) -> Result<(String, Vec<u8>), String> {
+    let u = url.trim();
+    check_web_target(u, false)?;
+    let mut current = u.to_string();
+    let mut hops = 0;
+    let resp = loop {
+        let resp = crate::http::public_web_reader_agent(&current)?.get(&current).call().map_err(|e| format!("Niet bereikbaar: {e}"))?;
+        if !(300..400).contains(&resp.status()) {
+            break resp;
+        }
+        if hops == 5 {
+            return Err("Te veel doorverwijzingen".into());
+        }
+        let location = resp.header("Location").ok_or("Doorverwijzing zonder nieuw adres")?.to_string();
+        current = redirect_target(&current, &location, false)?;
+        hops += 1;
+    };
+    let kind = resp.content_type().to_ascii_lowercase();
+    let mut body = Vec::new();
+    std::io::Read::read_to_end(&mut std::io::Read::take(resp.into_reader(), max_bytes + 1), &mut body).map_err(|_| "Kon niet gelezen worden")?;
+    if body.len() as u64 > max_bytes {
+        return Err("Bestand te groot".into());
+    }
+    Ok((kind, body))
+}
+
 /// Zichtbare tekst uit HTML (zonder script en stijl), hooguit `max_chars` tekens.
 pub fn html_text(body: &str, max_chars: usize) -> Result<String, String> {
     let mut text = String::new();

@@ -1,7 +1,7 @@
-import { ChevronRight, Globe, LoaderCircle, Search } from "lucide-react";
-import { useState } from "react";
+import { ChevronRight, LoaderCircle, Search, TriangleAlert } from "lucide-react";
+import { useEffect, useState } from "react";
+import { backend } from "../lib/api";
 import type { AriaResult, AriaStep } from "../lib/ariaActies";
-import type { MessageSource } from "../lib/types";
 import { ChatLink, linkify } from "./ChatLink";
 
 /** B407: de domeinnaam van een adres zonder "www." ("https://www.tweakers.net/a" → "tweakers.net"). */
@@ -13,120 +13,169 @@ export function domainOf(url: string): string {
   }
 }
 
-/** B407: alleen zoeken op internet en webpagina's lezen: dan toont het gesprek een onderzoekskaart. */
+/** B407: alleen zoeken op internet en webpagina's lezen: dan toont het gesprek het onderzoek als werkstappen. */
 export function isResearch(steps: AriaStep[] | undefined): boolean {
   return !!steps?.length && steps.every((s) => s.type === "webSearch" || s.type === "readUrl" || s.type === "webResearch");
 }
 
-function Site({ url, title }: { url: string; title?: string }) {
+// B412: één keer per site per sessie het logo vragen (ook "geen logo" onthouden).
+const icons = new Map<string, Promise<string | null>>();
+
+function useFavicon(host: string): string | null {
+  const [src, setSrc] = useState<string | null>(null);
+  useEffect(() => {
+    let alive = true;
+    let p = icons.get(host);
+    if (!p) {
+      p = Promise.resolve()
+        .then(() => backend.ariaFavicon(host))
+        .catch(() => null);
+      icons.set(host, p);
+    }
+    void p.then((s) => {
+      if (alive) setSrc(s ?? null);
+    });
+    return () => {
+      alive = false;
+    };
+  }, [host]);
+  return src;
+}
+
+/** B412: het logo van een site (via ARNET opgehaald, als data-adres); zonder logo de eerste letter. */
+export function SiteIcon({ host }: { host: string }) {
+  const src = useFavicon(host);
+  const [broken, setBroken] = useState(false);
+  if (src && !broken) return <img className="site-icon" src={src} alt="" aria-hidden onError={() => setBroken(true)} />;
+  return (
+    <span className="site-icon letter" aria-hidden>
+      {host.charAt(0).toUpperCase()}
+    </span>
+  );
+}
+
+/** Eén bezochte site als kleine werkstap: logo, domein en (gedimd) de titel; klikbaar. */
+function SiteStep({ url, title, live, failed }: { url: string; title?: string; live?: boolean; failed?: boolean }) {
   const host = domainOf(url);
   return (
-    <ChatLink url={url}>
-      <span className="research-site" title={title ? `${title} — ${url}` : url}>
-        <span className="research-site-dot" aria-hidden>
-          {host.charAt(0).toUpperCase()}
-        </span>
-        <span className="research-site-host">{host}</span>
-        {title && <span className="research-site-title">{title}</span>}
+    <div className={live ? "turn-step now research-step" : "turn-step done research-step"}>
+      <SiteIcon host={host} />
+      <span className={live ? "turn-shimmer" : undefined}>
+        {live ? (
+          `${host} lezen…`
+        ) : failed ? (
+          `${host} niet te lezen`
+        ) : (
+          <ChatLink url={url}>
+            <span className="research-host">{host}</span>
+          </ChatLink>
+        )}
       </span>
-    </ChatLink>
+      {!live && title && title !== url && <span className="research-title">{title}</span>}
+    </div>
   );
 }
 
 /**
- * B407: wat ARIA op internet zocht en las, zoals bij ChatGPT en Grok: de zoekopdracht, de sites die ze opende
- * (klikbaar), live tijdens het lezen. De volledige tekst die ze kreeg staat ingeklapt eronder.
+ * B412: wat ARIA op internet doet, als werkstappen in kleine tekst (zoals bij nadenken en redeneren, en zoals
+ * ChatGPT en Grok): live welke zoekopdracht ze doet en welke site ze nu leest, met het logo van die site.
+ * Klaar = ingeklapt tot één regel; uitklappen toont de stappen en de tekst die ze kreeg.
  */
 export function ResearchCard({ steps, results, running }: { steps: AriaStep[]; results: AriaResult[] | null; running?: boolean }) {
   const [open, setOpen] = useState(false);
+  const [readOpen, setReadOpen] = useState(false);
   const done = results ?? [];
-  // B410: opzoeken in één stap telt als zoekopdracht én als gelezen pagina's (alleen die echt gelezen zijn).
-  const searches = done.flatMap((r) =>
-    r.web?.kind === "search" ? [r.web] : r.web?.kind === "research" ? [{ query: r.web.query, provider: r.web.provider, hits: r.web.pages.map((p) => ({ title: p.title, url: p.url })) }] : [],
-  );
-  const pages = done.flatMap((r) =>
-    r.web?.kind === "page" ? [{ ...r.web, ok: r.outcome === "gelukt" }] : r.web?.kind === "research" ? r.web.pages.filter((p) => p.ok) : [],
-  );
-  const failed = done.filter((r) => r.outcome === "mislukt");
   const next = running ? steps[done.length] : undefined;
-  const hits = searches.reduce((n, s) => n + s.hits.length, 0);
-  const title = running
-    ? next?.type === "webSearch"
-      ? `Zoeken op internet naar “${next.query}”…`
-      : next?.type === "readUrl"
-        ? `${domainOf(next.url)} lezen…`
-        : next?.type === "webResearch"
-          ? `Opzoeken op internet: “${next.query}”…`
-          : "Onderzoeken…"
-    : pages.length
-      ? `${pages.length} ${pages.length === 1 ? "website" : "websites"} gelezen`
-      : searches.length
-        ? `Gezocht op internet · ${hits} ${hits === 1 ? "treffer" : "treffers"}`
-        : "Onderzoek";
-  return (
-    <div className={running ? "research-card live" : "research-card"} role="status" aria-label="Onderzoek op internet">
-      <div className="research-head">
-        {running ? <LoaderCircle size={14} aria-hidden className="turn-spin" /> : <Globe size={14} aria-hidden />}
-        <span className={running ? "turn-shimmer" : undefined}>{title}</span>
+
+  const lines = done.flatMap((r, i) => {
+    const w = r.web;
+    if (w?.kind === "search") {
+      return [
+        <div key={`s${i}`} className="turn-step done research-step">
+          <Search size={13} aria-hidden /> <span>Gezocht op internet: “{w.query}”</span>
+          <span className="research-title">
+            {w.hits.length} {w.hits.length === 1 ? "treffer" : "treffers"}
+          </span>
+        </div>,
+      ];
+    }
+    if (w?.kind === "page") return [<SiteStep key={`p${i}`} url={w.url} title={w.title} failed={r.outcome === "mislukt"} />];
+    if (w?.kind === "research") {
+      return [
+        <div key={`r${i}`} className="turn-step done research-step">
+          <Search size={13} aria-hidden /> <span>Opgezocht: “{w.query}”</span>
+        </div>,
+        ...w.pages.map((p, j) => <SiteStep key={`r${i}-${j}`} url={p.url} title={p.title} failed={!p.ok} />),
+      ];
+    }
+    return r.outcome === "mislukt"
+      ? [
+          <div key={`f${i}`} className="turn-step research-step research-fail">
+            <TriangleAlert size={13} aria-hidden /> <span>{r.message}</span>
+          </div>,
+        ]
+      : [];
+  });
+
+  if (running) {
+    const now =
+      next?.type === "readUrl" ? (
+        <SiteStep url={next.url} live />
+      ) : (
+        <div className="turn-step now research-step">
+          <LoaderCircle size={13} aria-hidden className="turn-spin" />
+          <span className="turn-shimmer">
+            {next?.type === "webSearch" ? `Zoeken op internet naar “${next.query}”…` : next?.type === "webResearch" ? `Bronnen zoeken en lezen over “${next.query}”…` : "Onderzoeken…"}
+          </span>
+        </div>
+      );
+    return (
+      <div className="turn-activity live research-process" role="status" aria-live="polite" aria-label="Onderzoek op internet">
+        {lines}
+        {now}
       </div>
-      {searches.map((s, i) => (
-        <div key={`q${i}`} className="research-query">
-          <Search size={12} aria-hidden /> <span>“{s.query}”</span>
-          <span className="muted small"> via {s.provider}</span>
-        </div>
-      ))}
-      {pages.length > 0 && (
-        <div className="research-sites" aria-label="Gelezen websites">
-          {pages.map((p) => (
-            <Site key={p.url} url={p.url} title={p.title !== p.url ? p.title : undefined} />
-          ))}
-        </div>
-      )}
-      {!pages.length && searches.some((s) => s.hits.length > 0) && (
-        <div className="research-sites" aria-label="Gevonden websites">
-          {searches.flatMap((s) => s.hits.slice(0, 6)).map((h) => (
-            <Site key={h.url} url={h.url} title={h.title} />
-          ))}
-        </div>
-      )}
-      {failed.map((r, i) => (
-        <p key={`f${i}`} className="research-fail">
-          ⚠ {r.message}
-        </p>
-      ))}
-      {done.length > 0 && (
-        <>
-          <button type="button" className="turn-summary" aria-expanded={open} onClick={() => setOpen((o) => !o)}>
-            <ChevronRight size={13} aria-hidden className={open ? "turn-chev open" : "turn-chev"} /> Wat ARIA las
-          </button>
-          {open && (
+    );
+  }
+
+  const hosts = [
+    ...new Set(
+      done.flatMap((r) =>
+        r.web?.kind === "page" && r.outcome !== "mislukt" ? [domainOf(r.web.url)] : r.web?.kind === "research" ? r.web.pages.filter((p) => p.ok).map((p) => domainOf(p.url)) : [],
+      ),
+    ),
+  ];
+  const searched = done.some((r) => r.web?.kind === "search" || r.web?.kind === "research");
+  const summary = hosts.length ? `${hosts.length} ${hosts.length === 1 ? "website" : "websites"} onderzocht` : searched ? "Gezocht op internet" : "Onderzoek op internet";
+  return (
+    <div className="turn-activity research-process" role="status" aria-label="Onderzoek op internet">
+      <button type="button" className="turn-summary" aria-expanded={open} onClick={() => setOpen((o) => !o)}>
+        <ChevronRight size={13} aria-hidden className={open ? "turn-chev open" : "turn-chev"} />
+        {hosts.length > 0 && (
+          <span className="site-icons" aria-hidden>
+            {hosts.slice(0, 5).map((h) => (
+              <SiteIcon key={h} host={h} />
+            ))}
+          </span>
+        )}
+        {summary}
+      </button>
+      {open && (
+        <div className="turn-steps">
+          {lines}
+          {done.length > 0 && (
+            <button type="button" className="turn-summary research-read" aria-expanded={readOpen} onClick={() => setReadOpen((o) => !o)}>
+              <ChevronRight size={13} aria-hidden className={readOpen ? "turn-chev open" : "turn-chev"} /> Wat ARIA las
+            </button>
+          )}
+          {readOpen && (
             <div className="research-detail">
               {done.map((r, i) => (
                 <p key={i}>{linkify(r.record ?? r.message, `r${i}`)}</p>
               ))}
             </div>
           )}
-        </>
+        </div>
       )}
-    </div>
-  );
-}
-
-/** B407: bronnen van internet (`detail` = "titel — adres") als klikbare sites onder het antwoord. */
-export function SourceSites({ items }: { items: MessageSource[] }) {
-  const sites = items.flatMap((b) => {
-    if (b.soort !== "internet") return [];
-    const m = b.detail.match(/(https?:\/\/\S+)\s*$/);
-    if (!m) return [];
-    const title = b.detail.slice(0, m.index).replace(/\s*—\s*$/, "").trim();
-    return [{ url: m[1], title }];
-  });
-  if (!sites.length) return null;
-  return (
-    <div className="research-sites sources" aria-label="Websites die ARIA gebruikte">
-      {sites.map((s) => (
-        <Site key={s.url} url={s.url} title={s.title || undefined} />
-      ))}
     </div>
   );
 }
