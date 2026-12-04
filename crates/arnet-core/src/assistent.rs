@@ -3663,7 +3663,10 @@ dat deel van het gesprek niet meer ziet en vraag het na; zeg niet dat het niet g
     if let Some(ref model_label) = used_model {
         let _ = conn.execute("UPDATE conversation_messages SET model_used = ?1 WHERE id = ?2", params![model_label, message_id]);
     }
-    if let Some(ov) = crate::brain_core::bronnen::bepaal(conn, &feiten, &kennis, text, &answer, false) {
+    // B405: alleen de tekst van het taalmodel telt (niet wat ARNET er zelf onder zette, zoals de tijd van een planning of
+    // "#57"), en ook getallen die de gebruiker eerder in dit gesprek gaf.
+    let eigen_woorden = format!("{text}\n{}", earlier.join("\n"));
+    if let Some(ov) = crate::brain_core::bronnen::bepaal(conn, &feiten, &kennis, &eigen_woorden, &origineel, false) {
         let _ = crate::brain_core::bronnen::save(conn, message_id, &ov);
     }
     for (work_id, _) in &started {

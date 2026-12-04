@@ -18,6 +18,19 @@ Legenda: ✅ klaar · 🔄 bezig · ⏳ nog niet gestart · ⛔ geblokkeerd
 
 
 
+## Bronregel eerlijker bij brancheschattingen (B405) (04-12)
+
+⏳ Op de werktak `claude/bronregel-getallen`.
+**Veranderd:** noemt ARIA een getal dat niet uit je gegevens komt (bijvoorbeeld een normale conversie voor de branche),
+dan staat er nu "Eigen inschatting" onder in plaats van "Shopify · Administratie", ook als ARNET wel winkelgegevens meegaf.
+Getallen worden herkend los van de schrijfwijze (€69,00 = €69).
+
+**Zelf testen:** vraag eerst "hoe ging de verkoop deze week?" en daarna "wat is een normale conversie voor een webshop?".
+Onder het tweede antwoord hoort "Bron: Eigen inschatting (geen gemeten bron)".
+
+**Getest:** `bronnen::` (incl. `b405_*`), alle `assistent::` en `brain_core::`-tests en clippy (Windows, GNU-toolchain).
+**Niet getest:** tegen een echt model in de app.
+
 ## ARIA leest documenten en webpagina's en stelt terminalopdrachten voor (B404) (04-12)
 
 ✅ Samengevoegd in main via PR #606 (akkoord founder); nog geen release.

@@ -129,6 +129,82 @@ fn looks_like_estimate(answer_lower: &str) -> bool {
     HINTS.iter().any(|h| answer_lower.contains(h))
 }
 
+/// B405: een getal als vaste tekst, los van de schrijfwijze: "€1.200,50", "1200.5" en "1,200.50" worden "1200.5";
+/// "€69,00", "€69,-" en "69" worden "69". `None` voor iets dat geen getal is.
+fn waarde(ruw: &str) -> Option<String> {
+    let s = ruw.trim_matches(|c: char| !c.is_ascii_digit());
+    if s.is_empty() || !s.chars().all(|c| c.is_ascii_digit() || matches!(c, '.' | ',')) {
+        return None;
+    }
+    let (punten, kommas) = (s.matches('.').count(), s.matches(',').count());
+    let na = |sep: char| s.rsplit(sep).next().map_or(0, str::len);
+    let genormaliseerd = match (punten, kommas) {
+        (0, 0) => s.to_string(),
+        // Nederlands "1.200,50" of Engels "1,200.50": het laatste teken is de decimaal.
+        _ if punten > 0 && kommas > 0 => {
+            if s.rfind(',') > s.rfind('.') { s.replace('.', "").replace(',', ".") } else { s.replace(',', "") }
+        }
+        // Eén soort scheidingsteken met precies 3 cijfers erachter (en niet "0,500"): duizendtallen.
+        _ => {
+            let sep = if kommas > 0 { ',' } else { '.' };
+            let duizend = na(sep) == 3 && (punten + kommas > 1 || !s.starts_with('0'));
+            if duizend {
+                s.replace(sep, "")
+            } else if punten + kommas == 1 {
+                s.replace(',', ".")
+            } else {
+                return None;
+            }
+        }
+    };
+    let n: f64 = genormaliseerd.parse().ok()?;
+    let mut t = format!("{n:.2}");
+    while t.contains('.') && (t.ends_with('0') || t.ends_with('.')) {
+        t.pop();
+    }
+    Some(t)
+}
+
+/// B405: alle getallen in een tekst, los van de schrijfwijze. Een los klein getal (onder de 10, zonder € of %) telt
+/// niet (opsomming, "2 stappen"), een genummerde regel ("10. Kies …") ook niet, net als codes ("B208", "qwen3").
+/// Een datum ("2026-11-19") telt als jaar, maand en dag; vetgedrukt en leestekens eromheen tellen niet.
+pub fn getallen(tekst: &str) -> Vec<String> {
+    let mut uit = Vec::new();
+    for regel in tekst.lines() {
+        let regel = regel.trim_start();
+        let regel = match regel.find(|c: char| !c.is_ascii_digit()) {
+            Some(i) if i > 0 && regel[i..].starts_with(['.', ')']) && regel[i + 1..].starts_with(' ') => &regel[i + 1..],
+            _ => regel,
+        };
+        let tekens: Vec<char> = regel.chars().collect();
+        let mut i = 0;
+        while i < tekens.len() {
+            if !tekens[i].is_ascii_digit() {
+                i += 1;
+                continue;
+            }
+            let begin = i;
+            while i < tekens.len() && (tekens[i].is_ascii_digit() || (matches!(tekens[i], '.' | ',') && tekens.get(i + 1).is_some_and(char::is_ascii_digit))) {
+                i += 1;
+            }
+            if begin > 0 && tekens[begin - 1].is_alphabetic() {
+                continue;
+            }
+            let stuk: String = tekens[begin..i].iter().collect();
+            let ervoor = tekens[..begin].iter().rev().find(|c| !c.is_whitespace() && **c != '*');
+            let erna = tekens[i..].iter().find(|c| !c.is_whitespace() && **c != '*');
+            let bedrag = ervoor.is_some_and(|c| matches!(c, '€' | '$')) || erna.is_some_and(|c| *c == '%');
+            if let Some(w) = waarde(&stuk) {
+                let klein = w.parse::<f64>().is_ok_and(|n| n < 10.0);
+                if (bedrag || !klein) && !uit.contains(&w) {
+                    uit.push(w);
+                }
+            }
+        }
+    }
+    uit
+}
+
 /// Stelt het echte bronoverzicht samen op basis van wat ARNET daadwerkelijk meegaf.
 /// Geeft `None` terug bij groeten en uitleg zonder cijfers of feiten.
 pub fn bepaal(
@@ -265,9 +341,21 @@ pub fn bepaal(
         });
     }
 
+    // B405: komt geen enkel getal uit het antwoord voor in wat ARNET meegaf (of wat de gebruiker in dit gesprek zei),
+    // dan is het een inschatting, ook al gaf ARNET winkelgegevens mee ("normale conversie 2,5%" in een gesprek over
+    // verkoop). Staat er minstens één in, dan blijft het zoals het was: een getal dat het model uit die gegevens
+    // uitrekent (marge, gemiddelde) is geen inschatting. Cijfers in een weblink tellen niet.
+    let zonder_links = extract_urls(answer).iter().fold(answer.to_string(), |t, u| t.replace(u.as_str(), " "));
+    let cijfers = if direct_shop { Vec::new() } else { getallen(&zonder_links) };
+    let bekend = getallen(&format!("{feiten}\n{kennis}\n{user_text}"));
+    let niets_gemeten = !cijfers.is_empty() && cijfers.iter().all(|g| !bekend.contains(g));
+    if niets_gemeten {
+        items.retain(|b| b.soort == "internet");
+    }
+
     // 7. Eigen inschatting (altijd gemarkeerd)
     let has_hard_source = items.iter().any(|b| matches!(b.soort.as_str(), "koppeling" | "administratie" | "kennisbank" | "geheugen" | "internet" | "eigen_opgave"));
-    if !has_hard_source || looks_like_estimate(&answer_lower) {
+    if !has_hard_source || looks_like_estimate(&answer_lower) || niets_gemeten {
         items.push(Bron {
             soort: "eigen_inschatting".into(),
             label: "Eigen inschatting (geen gemeten bron)".into(),
@@ -442,6 +530,34 @@ mod tests {
 
         let net = bepaal(&conn, "(geen cijfers nodig)", "", "zoek nieuws", "Lees meer op https://tweakers.net/nieuws/123.", false).unwrap();
         assert!(net.short_line.contains("Internet (tweakers.net)"), "{}", net.short_line);
+    }
+
+    /// B405: getallen los van de schrijfwijze; geen enkel getal uit de meegegeven gegevens = eigen inschatting.
+    #[test]
+    fn b405_getallen_los_van_de_schrijfwijze() {
+        assert_eq!(getallen("€69,00 en €69,- en 69 euro"), vec!["69"]);
+        assert_eq!(getallen("€1.200,50 of 1,200.50 of 1200.5"), vec!["1200.5"]);
+        assert_eq!(getallen("**€149,85** en **38%**!"), vec!["149.85", "38"]);
+        assert_eq!(getallen("Bestelling #1002 van 2026-11-19"), vec!["1002", "2026", "11", "19"]);
+        assert!(getallen("1. Open de app\n10. Kies Instellingen\nIn 2 stappen, met B208 en qwen3").is_empty());
+        assert_eq!(getallen("Inkoop €5,95 en 2,5%"), vec!["5.95", "2.5"]);
+    }
+
+    #[test]
+    fn b405_geen_enkel_getal_uit_de_gegevens_is_een_inschatting() {
+        let conn = open_in_memory().unwrap();
+        // Facturen meegegeven, maar het antwoord noemt een brancheconversie: geen "Administratie" als bron.
+        let ov = bepaal(&conn, "- Facturen: 3 openstaand (€450,00)", "", "wat is een normale conversie?", "Een normale conversie is 2,5%.", false).unwrap();
+        assert_eq!(ov.short_line, "Bron: Eigen inschatting (geen gemeten bron)");
+        // Een andere schrijfwijze van hetzelfde bedrag telt wel als bron.
+        let ov = bepaal(&conn, "- Facturen: 3 openstaand (€450,00)", "", "hoe staan mijn facturen?", "Er staat **€450** open.", false).unwrap();
+        assert_eq!(ov.short_line, "Bron: Administratie");
+        // Een getal dat de gebruiker eerder in het gesprek gaf, plus een daaruit berekend getal: geen inschatting.
+        let ov = bepaal(&conn, "(geen cijfers nodig)", "", "en de marge?\ninkoop €16, prijs €49,95", "Bij €49,95 en €16 inkoop is je marge €17,25.", false).unwrap();
+        assert_eq!(ov.short_line, "Bron: Eigen opgave");
+        // Cijfers in een weblink tellen niet als getal.
+        let ov = bepaal(&conn, "(geen cijfers nodig)", "", "zoek nieuws", "Lees meer op https://tweakers.net/nieuws/123.", false).unwrap();
+        assert_eq!(ov.short_line, "Bron: Internet (tweakers.net)");
     }
 
     #[test]
