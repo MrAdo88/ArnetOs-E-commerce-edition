@@ -961,7 +961,15 @@ fn run_metered_once(
 ) -> Result<(String, Completion), String> {
     // Modelkeuze "auto" (B138 lokaal, B402 ook per vraag in de cloud): gebruik de eigenlijke vraag (`about`),
     // zodat een kort "hoi" niet door de lange systeemtekst als zware vraag wordt gezien.
-    let auto = auto_model(conn, settings, cfg, agent_id, routing_text.unwrap_or(prompt))?;
+    // Herstel na B402: de aanwijzing voor regels die veranderen staat in de systeemtekst; die moet de keuze wel zien,
+    // anders gaat zo'n vraag naar het kleinste model (gemeten 24-11-2026: kleine modellen verzinnen dan vaker een antwoord).
+    let vraag = routing_text.unwrap_or(prompt);
+    let routing = if system.contains(crate::geheugen::RULE_GUIDE) && !vraag.contains(crate::geheugen::RULE_GUIDE) {
+        format!("{vraag}\n{}", crate::geheugen::RULE_GUIDE)
+    } else {
+        vraag.to_string()
+    };
+    let auto = auto_model(conn, settings, cfg, agent_id, &routing)?;
     let cfg = auto.as_ref().unwrap_or(cfg);
     // Voorcontrole (B208): een AI die niet gekoppeld is, waarvan de sleutel is geweigerd of die uit staat,
     // krijgt de taak niet en wordt ook niet telkens opnieuw geprobeerd (`modelregister`).
@@ -1710,7 +1718,7 @@ mod tests {
             assert_eq!(calls.len(), 4, "alleen de lokale Ollama krijgt verzoeken");
             calls[3].2.clone()
         };
-        let gemiddeld = "Maak een korte productbeschrijving voor een blauwe winterjas met capuchon voor onze webshop.";
+        let gemiddeld = "Maak een korte productbeschrijving voor een blauwe winterjas met capuchon, twee binnenzakken en een warme voering voor onze webshop.";
         // Rol midden ingesteld en aanwezig: dat model (zonder rollen was het het grootste geweest).
         assert!(run(("qwen2.5:1.5b", "qwen2.5:3b", "qwen2.5:7b"), gemiddeld).contains("\"model\":\"qwen2.5:3b\""));
         let last = crate::modelkeuze::laatste().into_iter().find(|l| l.agent == "klantenservice").unwrap();
