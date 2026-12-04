@@ -5,6 +5,7 @@ import type { Backend } from "../lib/api";
 import { errorText } from "../lib/api";
 import type { FileEntry } from "../lib/types";
 import { linkify } from "./ChatLink";
+import { CodeBlock } from "./CodeBlock";
 
 /** Inline opmaak (**vet**, `code`, *cursief*, klikbare links) zonder HTML in te voegen. */
 function renderInline(text: string): ReactNode[] {
@@ -59,6 +60,7 @@ export function RichText({ text }: { text: string }) {
     // Fenced code block (``` ... ```)
     if (trimmed.startsWith("```")) {
       const start = i;
+      const lang = trimmed.slice(3).trim();
       i++;
       const codeLines: string[] = [];
       while (i < lines.length && !lines[i].trim().startsWith("```")) {
@@ -66,11 +68,8 @@ export function RichText({ text }: { text: string }) {
         i++;
       }
       if (i < lines.length) i++;
-      nodes.push(
-        <pre key={`code-${start}`} className="rt-code">
-          <code>{codeLines.join("\n")}</code>
-        </pre>,
-      );
+      // B413: als codekaart (taal, Kopiëren, kleuren), zoals in andere AI-chats.
+      nodes.push(<CodeBlock key={`code-${start}`} code={codeLines.join("\n")} lang={lang} />);
       continue;
     }
 

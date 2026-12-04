@@ -20,6 +20,7 @@ import { SentenceStream } from "../lib/sentences";
 import * as metrics from "../lib/voiceMetrics";
 import { done as speechDone, newTurn, say as speechSay } from "../lib/ariaSpeech";
 import { linkify } from "./ChatLink";
+import { CodeBlock, MessageWithCode } from "./CodeBlock";
 import { isResearch, ResearchCard } from "./ChatResearch";
 import { extractReportTitle, isStructuredReport, QuickReportBar, ReportCard, ReportReaderModal, RichText } from "./ReportCard";
 
@@ -1038,7 +1039,9 @@ export function Chat({
               {a.results.map((r, i) => (
                 <li key={i}>
                   <span className={`badge ${r.outcome === "gelukt" ? "ok" : r.outcome === "onbekend" || r.outcome === "inloggen" ? "planned" : "danger"}`}>{t(`aria.state.${r.outcome}`)}</span>
-                  <span className="aria-act-msg">{linkify(r.message)}</span>
+                  <div className="aria-act-msg">
+                    <MessageWithCode text={r.message} />
+                  </div>
                   {r.files && (
                     <ul className="aria-files" aria-label={r.message}>
                       {r.files.map((f) => (
@@ -1152,7 +1155,7 @@ export function Chat({
                   {r.diff && (
                     <details className="aria-diff">
                       <summary>Volledige diff</summary>
-                      <pre>{r.diff}</pre>
+                      <CodeBlock code={r.diff} lang="diff" />
                     </details>
                   )}
                   {r.approvals && r.approvals.length > 0 && (
