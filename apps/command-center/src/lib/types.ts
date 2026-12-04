@@ -608,6 +608,22 @@ export interface EventMailConcept {
   apps: string[];
 }
 
+/** B407 (ARIA-feedback): proactief voorstel om een nu uitgeschakelde gebeurtenis aan te zetten, op basis van echte gegevens. */
+export interface EventSuggestion {
+  key: string;
+  kind: string;
+  name: string;
+  why: string;
+  what_it_does: string;
+  max_per_day: number;
+}
+
+/** B407: resultaat van het in één keer bij Goedkeuringen zetten van alle klare gebeurtenis-mailconcepten (verstuurt nooit iets). */
+export interface ConceptBundleResult {
+  queued: number;
+  skipped: string[];
+}
+
 /** Bedrijfscontext per winkel (B322). `null` = geen gegevens, nooit 0. */
 export interface ShopSales {
   orders: number;
