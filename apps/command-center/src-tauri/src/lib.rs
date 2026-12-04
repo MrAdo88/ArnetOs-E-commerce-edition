@@ -2911,6 +2911,8 @@ pub fn run() {
             apps::event_kinds,
             apps::event_kind_set,
             apps::self_done_today,
+            apps::event_suggestions,
+            apps::event_mail_propose_bundle,
             apps::event_mail_work,
             apps::event_mail_concept,
             apps::event_mail_propose,

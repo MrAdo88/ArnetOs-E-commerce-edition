@@ -868,7 +868,7 @@ export function Chat({
       // Alleen bij het eerste deel de getypte opdracht.
       queueRecord(a.fromAi || done > 0 ? null : a.text, ariaRecordText(a.results.slice(done)), a.id);
       // B382: zocht of las de AI zelf in de broncode, dan mag ze daarna verder met de uitkomst.
-      // B408: ook na het opzoeken (zoeken + lezen in één stap) antwoordt ARIA zelf met de gelezen bronnen.
+      // B409: ook na het opzoeken (zoeken + lezen in één stap) antwoordt ARIA zelf met de gelezen bronnen.
       if (a.fromAi && done === 0 && !cancelled.current[a.id] && (a.steps ?? []).some((st) => st.type === "arnetSourceSearch" || st.type === "arnetSourceRead" || st.type === "readNamedDoc" || st.type === "readUrl" || st.type === "webSearch" || st.type === "webResearch")) {
         void followUpRef.current();
       }

@@ -6083,6 +6083,59 @@ Map: ${folder ?? "~"}
       await api.eventMailConcept(workId);
       throw "Dit werk komt niet uit een gebeurtenis (factuur betaald, offerte geaccepteerd of nieuwe klant)";
     },
+    async eventSuggestions() {
+      if (stop.active) return [];
+      const out: {
+        key: string;
+        kind: string;
+        name: string;
+        why: string;
+        what_it_does: string;
+        max_per_day: number;
+      }[] = [];
+      const lowThreshold = 5;
+      const lowCount = shopProducts.filter((p) => p.tracks_inventory && p.inventory !== null && p.inventory > 0 && p.inventory <= lowThreshold).length;
+      if (!eventCfg.enabled && lowCount > 0 && !dismissedSuggestions.has("event:lage_voorraad")) {
+        out.push({
+          key: "event:lage_voorraad",
+          kind: "lage_voorraad",
+          name: "Lage voorraad",
+          why: `Er ${lowCount === 1 ? "is" : "zijn"} nu ${lowCount} product${lowCount === 1 ? "" : "en"} met lage voorraad (≤ ${lowThreshold} stuks).`,
+          what_it_does: "Zet een voorstel of aanvulopdracht klaar zodra voorraad laag zakt; past nooit vanzelf iets in je winkel aan.",
+          max_per_day: eventCfg.max_per_day,
+        });
+      }
+      const today = localDay();
+      const overdue = invoices.filter((inv) => inv.status === "verstuurd" && inv.due_date && inv.due_date < today).length;
+      const lateKind = eventKinds.find((x) => x.kind === "factuur_te_laat");
+      if (lateKind && !lateKind.enabled && overdue > 0 && !dismissedSuggestions.has("event:factuur_te_laat")) {
+        out.push({
+          key: "event:factuur_te_laat",
+          kind: "factuur_te_laat",
+          name: lateKind.name,
+          why: `Er ${overdue === 1 ? "staat 1 factuur" : `staan ${overdue} facturen`} over de vervaldatum.`,
+          what_it_does: "Laat Facturatie automatisch een vriendelijke herinneringsmail als concept schrijven; versturen gaat altijd via Goedkeuringen.",
+          max_per_day: lateKind.max_per_day,
+        });
+      }
+      const outCount = shopProducts.filter((p) => p.tracks_inventory && p.inventory !== null && p.inventory <= 0).length;
+      const outKind = eventKinds.find((x) => x.kind === "product_uitverkocht");
+      if (outKind && !outKind.enabled && outCount > 0 && !dismissedSuggestions.has("event:product_uitverkocht")) {
+        out.push({
+          key: "event:product_uitverkocht",
+          kind: "product_uitverkocht",
+          name: outKind.name,
+          why: `Er ${outCount === 1 ? "is 1 product" : `zijn ${outCount} producten`} met 0 op voorraad.`,
+          what_it_does: "Zet een voorstel klaar om voorraad aan te vullen of het product tijdelijk te verbergen; past nooit vanzelf iets aan.",
+          max_per_day: outKind.max_per_day,
+        });
+      }
+      return out;
+    },
+    async eventMailProposeBundle() {
+      if (stop.active) throw "Noodstop actief: geen concepten naar Goedkeuringen gezet.";
+      return { queued: 0, skipped: [] };
+    },
     async eventKindSet(kind, enabled, maxPerDay) {
       const k = eventKinds.find((x) => x.kind === kind);
       if (!k) throw `Onbekende gebeurtenis: ${kind}`;

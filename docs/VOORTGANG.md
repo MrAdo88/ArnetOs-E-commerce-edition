@@ -18,7 +18,7 @@ Legenda: ✅ klaar · 🔄 bezig · ⏳ nog niet gestart · ⛔ geblokkeerd
 
 
 
-## ARIA zoekt op in één stap, zonder browser (B408) (04-12)
+## ARIA zoekt op in één stap, zonder browser (B409) (04-12)
 
 ⏳ Op de werktak `feature/aria-web-zoeken`.
 **Veranderd:** bovenop het onderzoek van B407: vraag je ARIA iets van buiten ARNET (nieuws, prijzen, producten, regels),
@@ -33,6 +33,14 @@ in de browser doet ze alleen nog als je daar zelf om vraagt.
 **Getest:** `zoeken::`, `brain_core::`, `assistent::`, `aria_web::` (Windows, GNU-toolchain), de echte zoekopdracht
 `echt_onderzoek` (4 pagina's gelezen in ±3 s) en de vitest-tests voor `ariaActies`, `ChatResearch` en de vervolgstap.
 **Niet getest:** tegen een echt model in de app.
+## Gebeurtenissen in de ARIA-chat, proactieve voorstellen & gebundelde concepten (B408) (04-12)
+
+✅ Gebouwd op `feat/b407-events-chat-and-suggestions` (aanvulling op B401 en B406 uit `docs/ARIA-FEEDBACK.md`).
+**Veranderd:**
+- **Gebeurtenissen vanuit de ARIA-chat (`ariaActies.ts`, `assistent.rs`, `mock.ts`):** *"toon mijn gebeurtenissen"*, *"zet gebeurtenis factuur te laat aan"* en *"zet lage voorraad uit"* (altijd met bevestigingskaart, nooit door de AI, nooit aanzetten bij noodstop).
+- **Proactieve gebeurtenis-voorstellen (`gebeurtenissen.rs`, `planner.rs`, `apps.rs`, `Automations.tsx`, `mock.ts`):** stelt uitgeschakelde gebeurtenissen voor op basis van echte gegevens of herhaalde vragen, met 1-klik **Aanzetten** en **Negeren** (hergebruikt `workflow-suggesties-genegeerd.json`).
+- **Gebundeld mailconcepten naar Goedkeuringen (`gebeurtenissen.rs`, `apps.rs`, `Automations.tsx`):** knop *"Alle klare concepten naar Goedkeuringen zetten"* plaatst volledige afgeronde gebeurtenis-mailconcepten in één keer bij Goedkeuringen via `mail_klaarzetten` (verstuurt nooit zelf).
+**Niet getest:** live in de gebouwde Windows/macOS/Linux desktop-app.
 
 ## ARIA doet onderzoek op internet en laat de sites zien (B407) (04-12)
 

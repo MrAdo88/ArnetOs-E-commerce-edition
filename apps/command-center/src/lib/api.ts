@@ -318,6 +318,8 @@ import type {
   SelfDoneSummary,
   EventMailWork,
   EventMailConcept,
+  EventSuggestion,
+  ConceptBundleResult,
   StockSyncConfig,
   StockDeductConfig,
   RestockSuggestion,
@@ -868,6 +870,10 @@ export interface Backend {
   eventMailWork(): Promise<EventMailWork[]>;
   eventMailConcept(workId: number): Promise<EventMailConcept>;
   eventMailPropose(workId: number, app: string, to: string, subject: string, body: string): Promise<AppAction>;
+  /** B407: proactieve voorstellen voor gebeurtenissen die nu uit staan (op basis van echte gegevens). */
+  eventSuggestions(): Promise<EventSuggestion[]>;
+  /** B407: alle klare mailconcepten uit gebeurtenissen in één keer bij Goedkeuringen zetten (verstuurt nooit iets). */
+  eventMailProposeBundle(app?: string | null): Promise<ConceptBundleResult>;
   /** Bedrijfscontext per winkel (B322): vers uitgerekend, schrijft niets. */
   shopContext(): Promise<ShopContext>;
   /** Rechten per winkel (B321). */
@@ -1595,6 +1601,8 @@ export const tauriBackend: Backend = {
   eventMailWork: () => invoke("event_mail_work"),
   eventMailConcept: (workId) => invoke("event_mail_concept", { workId }),
   eventMailPropose: (workId, app, to, subject, body) => invoke("event_mail_propose", { workId, app, to, subject, body }),
+  eventSuggestions: () => invoke("event_suggestions"),
+  eventMailProposeBundle: (app) => invoke("event_mail_propose_bundle", { app: app ?? null }),
   shopRights: () => invoke("shop_rights"),
   shopRightsCheck: () => invoke("shop_rights_check"),
   restockSuggestions: () => invoke("restock_suggestions"),

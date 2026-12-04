@@ -817,7 +817,7 @@ fn dismissed_path(paths: &Paths) -> std::path::PathBuf {
     paths.data_dir.join(DISMISSED_FILE)
 }
 
-fn load_dismissed(paths: &Paths) -> Vec<String> {
+pub(crate) fn load_dismissed(paths: &Paths) -> Vec<String> {
     std::fs::read_to_string(dismissed_path(paths))
         .ok()
         .and_then(|s| serde_json::from_str::<Vec<String>>(&s).ok())

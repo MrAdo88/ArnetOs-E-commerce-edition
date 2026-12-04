@@ -11,7 +11,7 @@
 //! Elk resultaat heeft titel, link en (waar de bron die geeft) een tijd. Teksten van buiten zijn data voor het
 //! scherm, nooit opdrachten. Alleen lezen (GET) via `http::agent`; dubbele links één keer.
 //!
-//! B408 `onderzoek`: zoeken én de beste pagina's tegelijk op de achtergrond lezen (geen browser), als genummerde
+//! B409 `onderzoek`: zoeken én de beste pagina's tegelijk op de achtergrond lezen (geen browser), als genummerde
 //! bronnen voor ARIA. Eén stap in plaats van eerst zoeken en daarna pagina voor pagina lezen.
 
 use crate::ai::Endpoints;
@@ -225,7 +225,7 @@ fn duckduckgo(endpoints: &Endpoints, vraag: &str) -> Result<Vec<Treffer>, String
     Ok(ddg_parse(&html))
 }
 
-/// B408: een bron die ARNET voor ARIA op de achtergrond las (zonder browser, zonder jouw inlog of cookies).
+/// B409: een bron die ARNET voor ARIA op de achtergrond las (zonder browser, zonder jouw inlog of cookies).
 #[derive(Debug, Clone, Serialize, PartialEq)]
 pub struct Bron {
     /// Nummer waarmee ARIA de bron in haar antwoord noemt: [1], [2], …
@@ -240,7 +240,7 @@ pub struct Bron {
     pub waarschuwingen: Vec<String>,
 }
 
-/// B408: een vraag opzoeken zoals een chatassistent: zoeken, de beste pagina's lezen en als genummerde bronnen
+/// B409: een vraag opzoeken zoals een chatassistent: zoeken, de beste pagina's lezen en als genummerde bronnen
 /// teruggeven, zodat ARIA erop antwoordt met bronvermelding.
 #[derive(Debug, Clone, Serialize, PartialEq)]
 pub struct Onderzoek {
