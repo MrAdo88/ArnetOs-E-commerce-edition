@@ -9,7 +9,7 @@ import type { Backend } from "./api";
 import { routeIntent } from "./ariaIntent";
 import { PAGES, type Page } from "./navigatie";
 import { translate, hasKey } from "../i18n";
-import type { Approval, AriaActionReport, AriaFoundFile, AriaItem, AriaNews, AriaTargets, AriaWeather, CampaignStats, EmergencyStop, ThemeChoice, WorkItem } from "./types";
+import type { Approval, AriaActionReport, AriaFoundFile, AriaItem, AriaNews, AriaPageRead, AriaTargets, AriaWeather, CampaignStats, EmergencyStop, ThemeChoice, WorkItem } from "./types";
 
 export type AriaStep =
   | { type: "page"; page: Page }
@@ -159,6 +159,8 @@ export interface AriaResult {
   codeBackupId?: string;
   /** Review B382: de volledige diff van een codevoorstel (uitklapbaar op de kaart; het bericht kapt hem af). */
   diff?: string;
+  /** B407: wat ARIA op internet zocht of las, voor de onderzoekskaart in het gesprek (zoals bij ChatGPT/Grok). */
+  web?: AriaWebTrace;
   /** B277: veilige openbare links op een gelezen webpagina, om aan te klikken of per stem te volgen. */
   links?: { text: string; url: string }[];
   /** B129: taaknummer in het actielogboek. */
@@ -292,10 +294,39 @@ export interface AriaContext {
 
 /** B404: zoveel tekens van een document of webpagina gaan hooguit mee naar de chat en naar ARIA. */
 const READ_MAX = 6000;
+/** B407: per gelezen webpagina hoogstens zoveel hoofdtekst, zodat 3–4 pagina's samen in één vervolgstap passen. */
+export const PAGE_MAX = 3000;
+
+/** B407: een zoekopdracht of gelezen pagina, voor de onderzoekskaart. */
+export type AriaWebTrace =
+  | { kind: "search"; query: string; provider: string; hits: { title: string; url: string }[] }
+  | { kind: "page"; url: string; title: string };
+
+/**
+ * B407: de uitkomst van een gelezen pagina voor ARIA. De eerste regel `Gelezen: <titel> (<adres>)` is vast: de kern
+ * haalt daar de bronnen onder het antwoord uit. Daarna de omschrijving, de hoofdtekst (zonder menu's) en tabellen.
+ */
+export function pageMessage(page: AriaPageRead, url: string): string {
+  const where = page.final_url || url;
+  const parts = [`Gelezen: ${(page.title || where).replace(/\s+/g, " ").trim()} (${where})`];
+  if (page.description) parts.push(`Omschrijving: ${page.description}`);
+  const body = page.content || page.text;
+  if (body) parts.push(body.length > PAGE_MAX ? `${body.slice(0, PAGE_MAX)}…` : body);
+  else if (page.headings.length) parts.push(page.headings.map((h) => `# ${h}`).join("\n"));
+  for (const table of (page.tables ?? []).slice(0, 2)) {
+    const [head, ...rows] = table;
+    if (!head) continue;
+    const line = (cells: string[]) => `| ${cells.join(" | ")} |`;
+    parts.push([line(head), line(head.map(() => "---")), ...rows.slice(0, 15).map(line)].join("\n"));
+  }
+  if (page.links?.length) parts.push(`Links:\n${page.links.slice(0, 8).map((l, idx) => `${idx + 1}. ${l.text} (${l.url})`).join("\n")}`);
+  parts.push(...page.warnings.map((w) => `⚠ ${w}`));
+  return parts.join("\n");
+}
 
 /** Review B382: alleen de broncode-handelingen uit een opdrachtzin van de AI (voor een vervolgstap); `null` als er geen zijn. */
 export function onlySourceActions(action: string): string | null {
-  const parts = action.split("; ").filter((p) => /^(?:zoek in arnetos code naar |lees arnetos bestand |lees document |lees webpagina |test arnetos (?:ui|core|tauri)$)/.test(p) || p === "toon arnetos broncode");
+  const parts = action.split("; ").filter((p) => /^(?:zoek in arnetos code naar |lees arnetos bestand |lees document |lees webpagina |zoek op internet naar |test arnetos (?:ui|core|tauri)$)/.test(p) || p === "toon arnetos broncode");
   return parts.length ? parts.join("; ") : null;
 }
 
@@ -1409,12 +1440,7 @@ export async function runAriaSteps(steps: AriaStep[], d: AriaDeps): Promise<Aria
         }
       } else if (step.type === "readUrl") {
         const page = await d.backend.ariaReadPage(step.url);
-        const parts = [t("aria.readTitle", { title: page.title || step.url }), step.url];
-        if (page.headings.length) parts.push(`${t("aria.readHeadings")}\n${page.headings.map((h) => `• ${h}`).join("\n")}`);
-        if (page.text) parts.push(page.text.length > READ_MAX ? `${page.text.slice(0, READ_MAX)}…` : page.text);
-        if (page.links?.length) parts.push(`Links:\n${page.links.slice(0, 10).map((l, idx) => `${idx + 1}. ${l.text} (${l.url})`).join("\n")}`);
-        parts.push(...page.warnings.map((w) => `⚠ ${w}`));
-        r = { step, outcome: page.login_required ? "inloggen" : "gelukt", message: parts.join("\n"), ...(page.links?.length ? { links: page.links.slice(0, 10) } : {}) };
+        r = { step, outcome: page.login_required ? "inloggen" : "gelukt", message: pageMessage(page, step.url), web: { kind: "page", url: page.final_url || step.url, title: page.title || step.url }, ...(page.links?.length ? { links: page.links.slice(0, 10) } : {}) };
       } else if (step.type === "terminalRun") {
         await d.backend.ariaCheck("beheren");
         r = {
@@ -2007,7 +2033,7 @@ export async function runAriaSteps(steps: AriaStep[], d: AriaDeps): Promise<Aria
         const lines = [t("aria.web.title", { q: res.vraag, src: res.aanbieder }), ...res.treffers.map((h) => `• ${h.titel}${h.fragment ? ` — ${h.fragment.slice(0, 160)}` : ""}\n  ${h.url}`)];
         if (!res.treffers.length) lines.push(t("aria.web.none"));
         if (res.aanbieder === "Wikipedia") lines.push(t("aria.web.wikiNote"));
-        r = { step, outcome: "gelukt", message: lines.join("\n") };
+        r = { step, outcome: "gelukt", message: lines.join("\n"), web: { kind: "search", query: res.vraag, provider: res.aanbieder, hits: res.treffers.map((h) => ({ title: h.titel, url: h.url })) } };
       } else if (step.type === "news") {
         const n = await d.backend.ariaNews(step.topic);
         const when = (iso: string | null) => (iso ? new Date(iso).toLocaleString(d.lang === "en" ? "en-GB" : "nl-NL", { day: "numeric", month: "short", hour: "2-digit", minute: "2-digit" }) : "");

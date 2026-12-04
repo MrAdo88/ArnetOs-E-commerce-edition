@@ -242,21 +242,9 @@ pub fn page_state(url: &str) -> PageState {
 /// Mag ARIA dit nu? `niveau`: "navigeren" (schermen, websites, mappen) of "lezen" (via koppelingen).
 /// De noodstop blokkeert alles wat ARNET verlaat; een ARNET-scherm openen blijft kunnen (zodat je de
 /// noodstop zelf kunt uitzetten), dat regelt de app.
+/// Brain Core fase 7a: de controle zelf staat in de kluisdeur van Brain Core (`brain_core::aria_kluisdeur`).
 pub fn check(paths: &Paths, settings: &Settings, niveau: &str) -> Result<(), String> {
-    if crate::store::emergency_active(paths) {
-        return Err("De noodstop staat aan: ARIA voert nu niets uit buiten ARNET".into());
-    }
-    let on = match niveau {
-        "navigeren" => settings.aria_navigeren,
-        "lezen" => settings.aria_lezen,
-        "opdrachten" => settings.aria_opdrachten,
-        "beheren" => settings.aria_beheren,
-        _ => return Err("Onbekend niveau".into()),
-    };
-    if !on {
-        return Err(format!("Dit staat uit bij Instellingen → AI & Agents → ARIA-acties ({niveau})"));
-    }
-    Ok(())
+    crate::brain_core::aria_kluisdeur(paths, settings, niveau)
 }
 
 /// Eén regel in het actielogboek per ARIA-actie (wat, waarop, met welke uitkomst).

@@ -3946,6 +3946,12 @@ export interface AriaPageRead {
   text: string;
   /** Veilige openbare links op de pagina (B245). */
   links?: { text: string; url: string }[];
+  /** B407: meta-omschrijving van de pagina. */
+  description?: string;
+  /** B407: leesbare hoofdtekst zonder menu's ("# " koppen, "• " lijstjes). */
+  content?: string;
+  /** B407: tabellen op de pagina (rijen met cellen; de eerste rij is de kop). */
+  tables?: string[][][];
   /** Zinnen die de pagina gebruikt om een AI te sturen: alleen gemeld, nooit uitgevoerd. */
   warnings: string[];
   note: string;
