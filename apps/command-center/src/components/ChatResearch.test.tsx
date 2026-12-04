@@ -1,7 +1,8 @@
-import { cleanup, fireEvent, render, screen } from "@testing-library/react";
-import { afterEach, describe, expect, it } from "vitest";
+import { cleanup, fireEvent, render, screen, waitFor } from "@testing-library/react";
+import { afterEach, describe, expect, it, vi } from "vitest";
 import { onlySourceActions, pageMessage, PAGE_MAX, type AriaResult, type AriaStep } from "../lib/ariaActies";
-import { domainOf, isResearch, ResearchCard, SourceSites } from "./ChatResearch";
+import { domainOf, isResearch, ResearchCard } from "./ChatResearch";
+import { backend } from "../lib/api";
 import { TurnActivity } from "./TurnActivity";
 
 afterEach(() => cleanup());
@@ -44,51 +45,43 @@ describe("B407: ARIA doet onderzoek op internet en laat zien welke sites ze las"
     expect(domainOf("https://www.tweakers.net/reviews/1?x=1")).toBe("tweakers.net");
   });
 
-  it("toont live wat ARIA zoekt en daarna de gelezen sites als klikbare chips", () => {
-    const { rerender } = render(<ResearchCard steps={[search]} results={[]} running />);
+  it("toont het onderzoek live als kleine werkstappen met het logo van elke site, daarna ingeklapt tot één regel", async () => {
+    const icon = vi.spyOn(backend, "ariaFavicon").mockImplementation(async (host) => (host === "tweakers.net" ? "data:image/png;base64,iVBORw0KGgo=" : null));
+    const { rerender, container } = render(<ResearchCard steps={[search, read1, read2]} results={[]} running />);
     expect(screen.getByText("Zoeken op internet naar “beste laptop 2026”…")).toBeTruthy();
 
-    const found: AriaResult[] = [
-      {
-        step: search,
-        outcome: "gelukt",
-        message: "Gezocht",
-        web: { kind: "search", query: "beste laptop 2026", provider: "DuckDuckGo", hits: [{ title: "Tweakers review", url: "https://www.tweakers.net/reviews/1" }] },
-      },
-    ];
-    rerender(<ResearchCard steps={[search]} results={found} />);
-    expect(screen.getByText("Gezocht op internet · 1 treffer")).toBeTruthy();
-    expect(screen.getByText("tweakers.net")).toBeTruthy();
+    const found: AriaResult = {
+      step: search,
+      outcome: "gelukt",
+      message: "Gezocht",
+      web: { kind: "search", query: "beste laptop 2026", provider: "DuckDuckGo", hits: [{ title: "Tweakers review", url: "https://www.tweakers.net/reviews/1" }] },
+    };
+    rerender(<ResearchCard steps={[search, read1, read2]} results={[found]} running />);
+    expect(screen.getByText("Gezocht op internet: “beste laptop 2026”")).toBeTruthy();
+    expect(screen.getByText("tweakers.net lezen…")).toBeTruthy();
+    // Het logo komt via ARNET (data-adres); zonder logo de eerste letter.
+    await waitFor(() => expect(container.querySelector("img.site-icon")?.getAttribute("src")).toMatch(/^data:image\/png/));
 
-    rerender(<ResearchCard steps={[read1, read2]} results={[{ step: read1, outcome: "gelukt", message: "Gelezen: Tweakers review (https://www.tweakers.net/reviews/1)\nTekst", web: { kind: "page", url: "https://www.tweakers.net/reviews/1", title: "Tweakers review" } }]} running />);
+    const page1: AriaResult = { step: read1, outcome: "gelukt", message: "Gelezen: Tweakers review (https://www.tweakers.net/reviews/1)\nDe winnaar kost €999.", web: { kind: "page", url: "https://www.tweakers.net/reviews/1", title: "Tweakers review" } };
+    rerender(<ResearchCard steps={[search, read1, read2]} results={[found, page1]} running />);
     expect(screen.getByText("consumentenbond.nl lezen…")).toBeTruthy();
+    expect(screen.getByText("tweakers.net").closest("a")?.getAttribute("href")).toBe("https://www.tweakers.net/reviews/1");
+    await waitFor(() => expect(container.querySelector(".site-icon.letter")?.textContent).toBe("C"));
 
-    const pages: AriaResult[] = [
-      { step: read1, outcome: "gelukt", message: "Gelezen: Tweakers review (https://www.tweakers.net/reviews/1)\nDe winnaar kost €999.", web: { kind: "page", url: "https://www.tweakers.net/reviews/1", title: "Tweakers review" } },
-      { step: read2, outcome: "gelukt", message: "Gelezen: Laptop kopen (https://consumentenbond.nl/laptop)", web: { kind: "page", url: "https://consumentenbond.nl/laptop", title: "Laptop kopen" } },
-    ];
-    rerender(<ResearchCard steps={[read1, read2]} results={pages} />);
-    expect(screen.getByText("2 websites gelezen")).toBeTruthy();
-    const chips = screen.getByLabelText("Gelezen websites");
-    expect(chips.querySelectorAll("a").length).toBe(2);
-    expect(chips.querySelector("a")?.getAttribute("href")).toBe("https://www.tweakers.net/reviews/1");
+    const page2: AriaResult = { step: read2, outcome: "gelukt", message: "Gelezen: Laptop kopen (https://consumentenbond.nl/laptop)", web: { kind: "page", url: "https://consumentenbond.nl/laptop", title: "Laptop kopen" } };
+    rerender(<ResearchCard steps={[search, read1, read2]} results={[found, page1, page2]} />);
+    // Klaar: geen lijst achteraf, maar één regel (uitklapbaar) zoals "Nagedacht".
+    const summary = screen.getByRole("button", { name: /2 websites onderzocht/ });
+    expect(screen.queryByText("tweakers.net")).toBeNull();
+    expect(summary.querySelectorAll(".site-icon").length).toBe(2);
+    fireEvent.click(summary);
+    expect(screen.getByText("tweakers.net")).toBeTruthy();
+    expect(screen.getByText("Laptop kopen")).toBeTruthy();
     expect(screen.queryByText(/De winnaar kost/)).toBeNull();
     fireEvent.click(screen.getByRole("button", { name: /Wat ARIA las/ }));
     expect(screen.getByText(/De winnaar kost €999/)).toBeTruthy();
-  });
-
-  it("zet internetbronnen onder het antwoord als klikbare sites", () => {
-    render(
-      <SourceSites
-        items={[
-          { soort: "internet", label: "Internet (tweakers.net)", detail: "Tweakers review — https://www.tweakers.net/reviews/1" },
-          { soort: "administratie", label: "Administratie", detail: "omzet" },
-        ]}
-      />,
-    );
-    const link = screen.getByText("tweakers.net").closest("a");
-    expect(link?.getAttribute("href")).toBe("https://www.tweakers.net/reviews/1");
-    expect(screen.getByText("Tweakers review")).toBeTruthy();
+    expect(icon).toHaveBeenCalledWith("tweakers.net");
+    icon.mockRestore();
   });
 
   it("toont bij het nadenken welke webpagina's ARIA las", () => {
@@ -112,7 +105,7 @@ describe("B407: ARIA doet onderzoek op internet en laat zien welke sites ze las"
   });
 });
 
-describe("B410: opzoeken in één stap op de onderzoekskaart", () => {
+describe("B410: opzoeken in één stap", () => {
   it("toont de zoekopdracht en alleen de echt gelezen sites; de volledige tekst staat ingeklapt", () => {
     const step = { type: "webResearch", query: "hoogste berg europa" } as AriaStep;
     expect(isResearch([step])).toBe(true);
@@ -132,10 +125,10 @@ describe("B410: opzoeken in één stap op de onderzoekskaart", () => {
       },
     };
     render(<ResearchCard steps={[step]} results={[result]} />);
-    expect(screen.getByText("1 website gelezen")).toBeTruthy();
-    expect(screen.getByText("“hoogste berg europa”")).toBeTruthy();
-    expect(screen.getByText("wikipedia.org", { exact: false })).toBeTruthy();
-    expect(screen.queryByText("bergen.nl")).toBeNull();
+    fireEvent.click(screen.getByRole("button", { name: /1 website onderzocht/ }));
+    expect(screen.getByText("Opgezocht: “hoogste berg europa”")).toBeTruthy();
+    expect(screen.getByText("nl.wikipedia.org")).toBeTruthy();
+    expect(screen.getByText("bergen.nl niet te lezen")).toBeTruthy();
     fireEvent.click(screen.getByText("Wat ARIA las"));
     expect(screen.getByText(/De Mont Blanc is 4806 m hoog/)).toBeTruthy();
   });

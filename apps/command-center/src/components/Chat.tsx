@@ -20,7 +20,7 @@ import { SentenceStream } from "../lib/sentences";
 import * as metrics from "../lib/voiceMetrics";
 import { done as speechDone, newTurn, say as speechSay } from "../lib/ariaSpeech";
 import { linkify } from "./ChatLink";
-import { isResearch, ResearchCard, SourceSites } from "./ChatResearch";
+import { isResearch, ResearchCard } from "./ChatResearch";
 import { extractReportTitle, isStructuredReport, QuickReportBar, ReportCard, ReportReaderModal, RichText } from "./ReportCard";
 
 export { RichText };
@@ -1004,7 +1004,7 @@ export function Chat({
 
   // B281: een ARIA-handeling staat in het gesprek waar hij gebeurde, niet vast onderaan.
   const renderAct = (a: (typeof acts)[number]) =>
-    // B407: zocht of las ARIA zelf op internet, dan een compacte onderzoekskaart (zoals bij ChatGPT/Grok) i.p.v. een opdrachtzin.
+    // B407/B412: zocht of las ARIA zelf op internet, dan kleine werkstappen met de sites en hun logo (zoals bij nadenken) i.p.v. een opdrachtzin.
     a.fromAi && isResearch(a.steps) ? (
       <div key={a.id} className="chat-msg-group">
         <div className="chat-msg bot">
@@ -1411,7 +1411,6 @@ export function Chat({
               {m.role === "assistent" && m.sources?.short_line && (
                 <details className="chat-sources">
                   <summary>{m.sources.short_line}</summary>
-                  <SourceSites items={m.sources.items} />
                   {m.sources.items.length > 0 && (
                     <ul>
                       {m.sources.items.map((src, idx) => (
