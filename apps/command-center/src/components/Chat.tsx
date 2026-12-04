@@ -20,6 +20,7 @@ import { SentenceStream } from "../lib/sentences";
 import * as metrics from "../lib/voiceMetrics";
 import { done as speechDone, newTurn, say as speechSay } from "../lib/ariaSpeech";
 import { linkify } from "./ChatLink";
+import { isResearch, ResearchCard, SourceSites } from "./ChatResearch";
 import { extractReportTitle, isStructuredReport, QuickReportBar, ReportCard, ReportReaderModal, RichText } from "./ReportCard";
 
 export { RichText };
@@ -867,8 +868,8 @@ export function Chat({
       // Alleen bij het eerste deel de getypte opdracht.
       queueRecord(a.fromAi || done > 0 ? null : a.text, ariaRecordText(a.results.slice(done)), a.id);
       // B382: zocht of las de AI zelf in de broncode, dan mag ze daarna verder met de uitkomst.
-      // B407: ook na het opzoeken op internet antwoordt ARIA zelf met de gelezen bronnen.
-      if (a.fromAi && done === 0 && !cancelled.current[a.id] && (a.steps ?? []).some((st) => st.type === "arnetSourceSearch" || st.type === "arnetSourceRead" || st.type === "readNamedDoc" || st.type === "readUrl" || st.type === "webResearch")) {
+      // B408: ook na het opzoeken (zoeken + lezen in één stap) antwoordt ARIA zelf met de gelezen bronnen.
+      if (a.fromAi && done === 0 && !cancelled.current[a.id] && (a.steps ?? []).some((st) => st.type === "arnetSourceSearch" || st.type === "arnetSourceRead" || st.type === "readNamedDoc" || st.type === "readUrl" || st.type === "webSearch" || st.type === "webResearch")) {
         void followUpRef.current();
       }
     }
@@ -1002,7 +1003,15 @@ export function Chat({
     !!pending && !!lastShown && lastShown.role === "gebruiker" && lastShown.content.trim() === pending.trim();
 
   // B281: een ARIA-handeling staat in het gesprek waar hij gebeurde, niet vast onderaan.
-  const renderAct = (a: (typeof acts)[number]) => (
+  const renderAct = (a: (typeof acts)[number]) =>
+    // B407: zocht of las ARIA zelf op internet, dan een compacte onderzoekskaart (zoals bij ChatGPT/Grok) i.p.v. een opdrachtzin.
+    a.fromAi && isResearch(a.steps) ? (
+      <div key={a.id} className="chat-msg-group">
+        <div className="chat-msg bot">
+          <ResearchCard steps={a.steps!} results={a.results} running={a.running} />
+        </div>
+      </div>
+    ) : (
     <div key={a.id} className="chat-msg-group">
       <div className="chat-msg user">
         <div className="chat-bubble">
@@ -1402,6 +1411,7 @@ export function Chat({
               {m.role === "assistent" && m.sources?.short_line && (
                 <details className="chat-sources">
                   <summary>{m.sources.short_line}</summary>
+                  <SourceSites items={m.sources.items} />
                   {m.sources.items.length > 0 && (
                     <ul>
                       {m.sources.items.map((src, idx) => (

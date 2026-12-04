@@ -4577,6 +4577,54 @@ button.bubble.action:hover {
 }
 
 
+/* B407: onderzoekskaart (wat ARIA op internet zocht en las) en klikbare websites als bron */
+.research-card {
+  display: grid;
+  gap: 6px;
+  padding: 8px 10px;
+  border: 1px solid var(--border);
+  border-radius: 10px;
+  font-size: 0.82rem;
+  color: var(--muted);
+  max-width: 100%;
+}
+.research-head { display: flex; align-items: center; gap: 6px; color: var(--text); font-weight: 500; }
+.research-query { display: flex; align-items: center; gap: 4px; }
+.research-sites { display: flex; flex-wrap: wrap; gap: 6px; }
+.research-sites.sources { margin-top: 6px; }
+.research-sites.inline { margin-left: 6px; display: inline-flex; gap: 4px; }
+.research-sites a.rt-link { text-decoration: none; }
+.research-site {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  max-width: 260px;
+  padding: 2px 8px 2px 3px;
+  border: 1px solid var(--border);
+  border-radius: 999px;
+  background: var(--panel, transparent);
+  font-size: 0.75rem;
+  color: var(--text);
+}
+.research-sites.inline .research-site { padding: 1px 7px; }
+.research-site:hover { border-color: var(--accent, var(--border)); }
+.research-site-dot {
+  display: inline-grid;
+  place-items: center;
+  width: 16px;
+  height: 16px;
+  border-radius: 50%;
+  background: var(--border);
+  font-size: 0.65rem;
+  font-weight: 600;
+}
+.research-site-host { font-weight: 500; white-space: nowrap; }
+.research-site-title { color: var(--muted); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.research-fail { margin: 0; color: var(--danger, var(--muted)); }
+.research-detail { max-height: 320px; overflow: auto; white-space: pre-wrap; font-size: 0.76rem; }
+.research-detail p { margin: 0 0 8px; }
+
+
 /* B402 (ARIA-feedback): subtiele modelbadge bij assistentberichten */
 .chat-meta {
   display: flex;

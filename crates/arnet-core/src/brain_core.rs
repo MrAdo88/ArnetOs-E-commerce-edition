@@ -405,7 +405,7 @@ const ARIA_HANDELINGEN: [Handeling; 20] = [
     h("bestand_lezen", "De inhoud van een document uit je bekende mappen lezen (alleen lezen)"),
     // B404: de tekst van een openbare webpagina lezen en erover verder denken (alleen lezen, geen eigen netwerk).
     h("webpagina_lezen", "De tekst van een openbare webpagina lezen (alleen lezen)"),
-    // B407: zoals een chatassistent: zoeken en de beste pagina's op de achtergrond lezen (geen browser), als bronnen.
+    // B408: zoals een chatassistent: zoeken en de beste pagina's op de achtergrond lezen (geen browser), als bronnen.
     h("internet_opzoeken", "Informatie op internet opzoeken: zoeken en de beste pagina's op de achtergrond lezen (alleen lezen)"),
     // B404: een opdracht in de terminal is alleen een voorstel: de interface toont de exacte opdracht en wacht op
     // "Uitvoeren"; bij de noodstop gebeurt niets en alles staat in het actielogboek.
@@ -426,8 +426,21 @@ pub fn aria_handelingen() -> &'static [Handeling] {
 /// B400 (ARIA's wens uit het interview, `docs/ARIA-FEEDBACK.md`): handelingen die alleen iets lezen of in de chat laten
 /// zien, zonder iets te openen of te starten. Bestaat een lijst alleen hieruit, dan mag die langer zijn (`MAX_LEES_ACTIONS`
 /// in `assistent.rs`). Website, programma, scherm of bestand openen staat hier bewust niet in: dat gebeurt op je scherm.
-const ALLEEN_LEZEN: [&str; 9] =
-    ["web_zoeken", "internet_opzoeken", "bestand_zoeken", "winkel_ophalen", "hardware_tonen", "arnet_code_status", "arnet_code_zoeken", "arnet_code_lezen", "goedkeuringen_tonen"];
+/// B407: ook pagina's en documenten lezen telt mee (onderzoek: meerdere bronnen in één stap lezen).
+/// B408: en opzoeken (zoeken + de beste pagina's lezen op de achtergrond).
+const ALLEEN_LEZEN: [&str; 11] = [
+    "web_zoeken",
+    "internet_opzoeken",
+    "bestand_zoeken",
+    "winkel_ophalen",
+    "hardware_tonen",
+    "arnet_code_status",
+    "arnet_code_zoeken",
+    "arnet_code_lezen",
+    "goedkeuringen_tonen",
+    "webpagina_lezen",
+    "bestand_lezen",
+];
 
 /// Leest deze handeling alleen (en staat hij veilig in het register)?
 pub fn alleen_lezen(soort: &str) -> bool {

@@ -18,21 +18,36 @@ Legenda: ✅ klaar · 🔄 bezig · ⏳ nog niet gestart · ⛔ geblokkeerd
 
 
 
-## ARIA zoekt zelf op internet, zonder browser, met bronnen (B407) (04-12)
+## ARIA zoekt op in één stap, zonder browser (B408) (04-12)
 
 ⏳ Op de werktak `feature/aria-web-zoeken`.
-**Veranderd:** vraag je ARIA iets van buiten ARNET (nieuws, prijzen, producten, bedrijven, regels), dan zoekt ze het nu
-zelf op, zonder te vragen en zonder browser, net als ChatGPT of Grok. ARNET zoekt (Brave met je eigen sleutel, anders
-DuckDuckGo, anders Wikipedia), leest de beste 4 pagina's op de achtergrond (één per website, alleen openbare adressen,
-zonder jouw inlog of cookies) en ARIA antwoordt met [1], [2] in de tekst en een lijst "Bronnen:" met links. In de chat
-zie je alleen een korte lijst van de gelezen bronnen. Google openen in de browser doet ze alleen nog als je daar zelf om vraagt.
-Zonder sleutel zoekt "zoek op internet naar …" nu ook via DuckDuckGo in plaats van alleen Wikipedia.
+**Veranderd:** bovenop het onderzoek van B407: vraag je ARIA iets van buiten ARNET (nieuws, prijzen, producten, regels),
+dan zoekt ze het meteen zelf op, zonder te vragen en zonder browser. ARNET zoekt en leest de beste 4 pagina's tegelijk
+op de achtergrond (één per website, alleen openbare adressen, zonder jouw inlog of cookies), en ARIA antwoordt in één
+vervolgstap met [1], [2] in de tekst. De gelezen sites staan op de onderzoekskaart en onder het antwoord. Google openen
+in de browser doet ze alleen nog als je daar zelf om vraagt.
 
-**Zelf testen:** vraag ARIA "wat kost de nieuwste iPhone in Nederland?" of "wat is er vandaag in het nieuws over AI?".
-Er gaat geen browser open; na een paar seconden antwoordt ze met bronnummers en links.
+**Zelf testen:** vraag ARIA "wat kost de nieuwste iPhone in Nederland?". Er gaat geen browser open; de kaart toont
+"Opzoeken op internet…" en daarna de gelezen sites, en ARIA antwoordt met bronnummers.
 
-**Getest:** `zoeken::`, `brain_core::`, `assistent::` (Windows, GNU-toolchain), de echte zoekopdracht `echt_onderzoek`
-(DuckDuckGo + pagina's lezen) en de vitest-tests voor `ariaActies`. **Niet getest:** tegen een echt model in de app.
+**Getest:** `zoeken::`, `brain_core::`, `assistent::`, `aria_web::` (Windows, GNU-toolchain), de echte zoekopdracht
+`echt_onderzoek` (4 pagina's gelezen in ±3 s) en de vitest-tests voor `ariaActies`, `ChatResearch` en de vervolgstap.
+**Niet getest:** tegen een echt model in de app.
+
+## ARIA doet onderzoek op internet en laat de sites zien (B407) (04-12)
+
+⏳ Op de werktak `feature/aria-webonderzoek`.
+**Veranderd:** vraag je ARIA iets over de wereld (prijzen, nieuws, een product, een regel), dan zoekt ze eerst op
+internet (DuckDuckGo, daarna Wikipedia), leest ze 2–4 van de beste pagina's en geeft ze dan één duidelijk antwoord: eerst
+de kern, dan de punten of een tabel, met per feit de site. In de chat zie je live wat ze zoekt en welke sites ze leest
+(zoals bij ChatGPT en Grok), en onder het antwoord staan de gelezen sites als klikbare bron. Pagina's worden beter gelezen:
+de echte tekst zonder menu's, met tabellen en de omschrijving.
+
+**Zelf testen:** vraag ARIA "wat is op dit moment de beste budgetlaptop en wat kost hij?". Je hoort een onderzoekskaart te
+zien met de zoekopdracht en daarna 2–4 sites, en onder het antwoord "Bron: Internet (… sites: …)" met klikbare sites.
+
+**Getest:** `aria_web::`, `zoeken::`, `bronnen::`, `brain_core::` en `assistent::` (Windows, GNU-toolchain); UI: tsc en
+`ChatResearch`, `ariaActies`, `ChatBroncode`, `ChatSources`, `ChatFollowUp`. **Niet getest:** tegen een echt model in de app.
 
 ## Concepten als routine: bestond al, ARIA weet het nu (B406) (04-12)
 

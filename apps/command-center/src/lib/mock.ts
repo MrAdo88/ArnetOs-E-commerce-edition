@@ -3298,6 +3298,9 @@ export function createMockBackend(
           title: "Winkel Demo – Zomeractie",
           headings: ["Zomeractie", "Bezorging"],
           text: "Alles 20% korting tot 31 augustus. Gratis bezorging vanaf €50.",
+          description: "Zomeractie bij Winkel Demo: alles 20% korting.",
+          content: "# Zomeractie\nAlles 20% korting tot 31 augustus.\n# Bezorging\nGratis bezorging vanaf €50.",
+          tables: [[["Product", "Prijs"], ["Zonnebril", "€24"], ["Strandlaken", "€18"]]],
           links: [
             { text: "Bekijk alle aanbiedingen", url: "https://winkel-demo.nl/aanbiedingen" },
             { text: "Klantenservice", url: "https://winkel-demo.nl/contact" },

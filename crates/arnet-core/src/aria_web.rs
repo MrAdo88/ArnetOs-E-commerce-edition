@@ -40,11 +40,27 @@ pub struct PageRead {
     /// Gevonden zinnen die op een poging tot sturen lijken (alleen gemeld, nooit uitgevoerd).
     pub warnings: Vec<String>,
     pub note: String,
+    /// B407: korte omschrijving van de site zelf (`<meta name="description">`), als die er is.
+    #[serde(default)]
+    pub description: String,
+    /// B407: de eigenlijke inhoud (artikel/hoofdtekst zonder menu, kop- en voettekst), met alinea's, koppen ("# ")
+    /// en opsommingen ("• "); hooguit `MAX_CONTENT` tekens. Data, nooit een opdracht.
+    #[serde(default)]
+    pub content: String,
+    /// B407: tabellen op de pagina (rij → cellen), hooguit `MAX_TABLES` × `MAX_ROWS` × `MAX_COLS`.
+    #[serde(default)]
+    pub tables: Vec<Vec<Vec<String>>>,
 }
 
 const MAX_TEXT: usize = 1_500;
 const MAX_HEADINGS: usize = 12;
 const MAX_LINKS: usize = 15;
+/// B407: zoveel tekens hoofdtekst gaan hooguit mee (genoeg voor een artikel, niet voor een hele site).
+pub const MAX_CONTENT: usize = 8_000;
+pub const MAX_TABLES: usize = 4;
+pub const MAX_ROWS: usize = 25;
+pub const MAX_COLS: usize = 8;
+const MAX_CELL: usize = 80;
 
 /// Zinnen waarmee een tekst een AI probeert te sturen; alleen gemeld, nooit uitgevoerd.
 /// Sinds AUIC (B137) één bron voor heel ARNET: `injectie::waarschuwingen`.
@@ -53,7 +69,47 @@ pub fn injection_warnings(text: &str, who: &str, source: &str) -> Vec<String> {
 }
 
 fn decode(s: &str) -> String {
-    s.replace("&amp;", "&").replace("&nbsp;", " ").replace("&quot;", "\"").replace("&#39;", "'").replace("&lt;", "<").replace("&gt;", ">")
+    let s = s
+        .replace("&nbsp;", " ")
+        .replace("&quot;", "\"")
+        .replace("&#39;", "'")
+        .replace("&apos;", "'")
+        .replace("&lt;", "<")
+        .replace("&gt;", ">")
+        .replace("&euro;", "€")
+        .replace("&mdash;", "—")
+        .replace("&ndash;", "–")
+        .replace("&hellip;", "…")
+        .replace("&rsquo;", "’")
+        .replace("&lsquo;", "‘")
+        .replace("&rdquo;", "”")
+        .replace("&ldquo;", "“")
+        .replace("&copy;", "©");
+    // Numerieke entiteiten (&#8364; &#x20AC;); &amp; als laatste, zodat "&amp;lt;" niet dubbel wordt omgezet.
+    let mut out = String::with_capacity(s.len());
+    let mut rest = s.as_str();
+    while let Some(i) = rest.find("&#") {
+        out.push_str(&rest[..i]);
+        let after = &rest[i + 2..];
+        let (hex, digits) = match after.strip_prefix(['x', 'X']) {
+            Some(h) => (true, h),
+            None => (false, after),
+        };
+        let len = digits.chars().take_while(|c| if hex { c.is_ascii_hexdigit() } else { c.is_ascii_digit() }).count();
+        let code = (len > 0 && len <= 7).then(|| u32::from_str_radix(&digits[..len], if hex { 16 } else { 10 }).ok()).flatten();
+        match (code.and_then(char::from_u32), digits[len..].starts_with(';')) {
+            (Some(c), true) => {
+                out.push(c);
+                rest = &digits[len + 1..];
+            }
+            _ => {
+                out.push_str("&#");
+                rest = after;
+            }
+        }
+    }
+    out.push_str(rest);
+    out.replace("&amp;", "&")
 }
 
 fn squash(s: &str) -> String {
@@ -90,26 +146,215 @@ fn tag_texts(html: &str, lower: &str, tag: &str) -> Vec<String> {
 
 /// HTML zonder `<script>`-, `<style>`- en `<noscript>`-blokken (die horen niet bij de zichtbare inhoud).
 fn strip_blocks(html: &str) -> String {
+    strip_tags(html, &["script", "style", "noscript"])
+}
+
+/// HTML zonder de blokken van deze tags (met inhoud). Een tag telt alleen als hele naam ("<nav", niet "<navbar").
+fn strip_tags(html: &str, tags: &[&str]) -> String {
     let mut out = String::with_capacity(html.len());
     let lower = html.to_ascii_lowercase();
     let mut pos = 0;
     'outer: while pos < html.len() {
-        let next = ["script", "style", "noscript"].iter().filter_map(|t| lower[pos..].find(&format!("<{t}")).map(|i| (pos + i, *t))).min_by_key(|(i, _)| *i);
+        let next = tags.iter().filter_map(|t| find_open(&lower, pos, t).map(|i| (i, *t))).min_by_key(|(i, _)| *i);
         let Some((start, tag)) = next else {
             out.push_str(&html[pos..]);
             break;
         };
         out.push_str(&html[pos..start]);
+        let Some(open_end) = lower[start..].find('>').map(|g| start + g + 1) else { break 'outer };
+        // `<svg … />` heeft geen sluittag: alleen die tag overslaan, niet de rest van de pagina.
+        if lower[..open_end].ends_with("/>") {
+            pos = open_end;
+            continue;
+        }
         let close = format!("</{tag}");
-        match lower[start..].find(&close) {
-            Some(e) => match lower[start + e..].find('>') {
-                Some(g) => pos = start + e + g + 1,
+        match lower[open_end..].find(&close) {
+            Some(e) => match lower[open_end + e..].find('>') {
+                Some(g) => pos = open_end + e + g + 1,
                 None => break 'outer,
             },
-            None => break 'outer,
+            // Geen sluittag: alleen de openingstag overslaan (anders valt de hele rest van de pagina weg).
+            None => pos = open_end,
         }
     }
     out
+}
+
+/// Plaats van de eerstvolgende openingstag `<tag` (hele naam) vanaf `from`.
+fn find_open(lower: &str, from: usize, tag: &str) -> Option<usize> {
+    let open = format!("<{tag}");
+    let mut pos = from;
+    while let Some(i) = lower[pos..].find(&open) {
+        let start = pos + i;
+        let next = lower[start + open.len()..].chars().next().unwrap_or(' ');
+        if next == '>' || next == '/' || next.is_whitespace() {
+            return Some(start);
+        }
+        pos = start + open.len();
+    }
+    None
+}
+
+/// Binnenkant (HTML) van alle `<tag>…</tag>`-blokken, niet genest.
+fn blocks<'a>(html: &'a str, lower: &str, tag: &str) -> Vec<&'a str> {
+    let mut out = Vec::new();
+    let close = format!("</{tag}");
+    let mut pos = 0;
+    while let Some(start) = find_open(lower, pos, tag) {
+        let Some(gt) = lower[start..].find('>') else { break };
+        let body = start + gt + 1;
+        let Some(end) = lower[body..].find(&close) else { break };
+        out.push(&html[body..body + end]);
+        pos = body + end + close.len();
+    }
+    out
+}
+
+/// Het deel van de pagina met de eigenlijke inhoud: het langste `<article>`, anders `<main>`, anders `<body>`.
+fn main_region<'a>(html: &'a str, lower: &str) -> &'a str {
+    for tag in ["article", "main", "body"] {
+        if let Some(best) = blocks(html, lower, tag).into_iter().max_by_key(|b| b.len()).filter(|b| b.len() > 200 || tag == "body") {
+            return best;
+        }
+    }
+    html
+}
+
+const BLOCK_TAGS: [&str; 22] =
+    ["p", "div", "br", "li", "tr", "section", "article", "table", "ul", "ol", "blockquote", "pre", "dd", "dt", "h1", "h2", "h3", "h4", "h5", "h6", "figcaption", "hr"];
+
+/// Leesbare tekst met regels: alinea's, koppen ("# "), opsommingen ("• ") en tabelcellen (" | ").
+fn readable_text(region: &str, max: usize) -> String {
+    let region = strip_tags(region, &["script", "style", "noscript", "nav", "header", "footer", "aside", "form", "svg", "button", "select", "iframe", "template"]);
+    let mut raw = String::with_capacity(region.len() / 2);
+    let mut rest = region.as_str();
+    while let Some(lt) = rest.find('<') {
+        raw.push_str(&rest[..lt]);
+        let Some(gt) = rest[lt..].find('>') else {
+            rest = "";
+            break;
+        };
+        let tag = rest[lt + 1..lt + gt].trim_start_matches('/').to_ascii_lowercase();
+        let name: String = tag.chars().take_while(|c| c.is_ascii_alphanumeric()).collect();
+        let closing = rest[lt + 1..].starts_with('/');
+        if name == "li" && !closing {
+            raw.push_str("\n• ");
+        } else if matches!(name.as_str(), "h1" | "h2" | "h3") && !closing {
+            raw.push_str("\n# ");
+        } else if matches!(name.as_str(), "td" | "th") && !closing {
+            raw.push_str(" | ");
+        } else if BLOCK_TAGS.contains(&name.as_str()) {
+            raw.push('\n');
+        } else {
+            raw.push(' ');
+        }
+        rest = &rest[lt + gt + 1..];
+    }
+    raw.push_str(rest);
+    let decoded = decode(&raw);
+    let mut lines: Vec<String> = Vec::new();
+    for line in decoded.lines() {
+        let l = line.split_whitespace().collect::<Vec<_>>().join(" ");
+        let l = l.trim_start_matches("| ").trim().to_string();
+        if l.chars().count() < 2 || l == "•" || l == "#" || lines.last() == Some(&l) {
+            continue;
+        }
+        lines.push(l);
+    }
+    let mut out = String::new();
+    for l in lines {
+        if out.chars().count() + l.chars().count() + 1 > max {
+            let room = max.saturating_sub(out.chars().count() + 2);
+            if room > 40 {
+                out.push_str(&l.chars().take(room).collect::<String>());
+                out.push('…');
+            }
+            break;
+        }
+        if !out.is_empty() {
+            out.push('\n');
+        }
+        out.push_str(&l);
+    }
+    out
+}
+
+/// Tabellen als rijen met cellen (alleen echte tabellen: minstens 2 rijen en 2 kolommen).
+fn extract_tables(html: &str, lower: &str) -> Vec<Vec<Vec<String>>> {
+    let mut out = Vec::new();
+    for t in blocks(html, lower, "table") {
+        let tl = t.to_ascii_lowercase();
+        let mut rows = Vec::new();
+        for r in blocks(t, &tl, "tr") {
+            let rl = r.to_ascii_lowercase();
+            let mut cells: Vec<(usize, String)> = Vec::new();
+            for tag in ["td", "th"] {
+                let mut pos = 0;
+                while let Some(start) = find_open(&rl, pos, tag) {
+                    let Some(gt) = rl[start..].find('>') else { break };
+                    let body = start + gt + 1;
+                    let end = ["</td", "</th", "<td", "<th", "</tr"].iter().filter_map(|c| rl[body..].find(c)).min().unwrap_or(rl.len() - body);
+                    let text = crate::werk::html_text(&r[body..body + end], MAX_CELL * 2).map(|x| squash(&x)).unwrap_or_default();
+                    cells.push((start, text.chars().take(MAX_CELL).collect()));
+                    pos = body + end;
+                }
+            }
+            cells.sort_by_key(|(i, _)| *i);
+            let row: Vec<String> = cells.into_iter().map(|(_, c)| c).take(MAX_COLS).collect();
+            if row.iter().any(|c| !c.is_empty()) {
+                rows.push(row);
+            }
+            if rows.len() >= MAX_ROWS {
+                break;
+            }
+        }
+        if rows.len() >= 2 && rows.iter().any(|r| r.len() >= 2) {
+            out.push(rows);
+        }
+        if out.len() >= MAX_TABLES {
+            break;
+        }
+    }
+    out
+}
+
+/// `<meta name="description" content="…">` (of og:description).
+fn meta_description(html: &str, lower: &str) -> String {
+    let mut pos = 0;
+    while let Some(start) = find_open(lower, pos, "meta") {
+        let Some(gt) = lower[start..].find('>') else { break };
+        let tag_l = &lower[start..start + gt];
+        pos = start + gt;
+        if !(tag_l.contains("name=\"description\"") || tag_l.contains("property=\"og:description\"") || tag_l.contains("name='description'")) {
+            continue;
+        }
+        let tag = &html[start..start + gt];
+        if let Some(i) = tag_l.find("content=") {
+            let v = &tag[i + 8..];
+            let q = v.chars().next().unwrap_or('"');
+            let inner = if q == '"' || q == '\'' { v[1..].split(q).next().unwrap_or("") } else { v.split_whitespace().next().unwrap_or("") };
+            let d = squash(inner);
+            if !d.is_empty() {
+                return d.chars().take(300).collect();
+            }
+        }
+    }
+    String::new()
+}
+
+/// Tabellen als Markdown-achtige tekst voor ARIA (eerste rij als kop).
+pub fn tables_text(tables: &[Vec<Vec<String>>], max_tables: usize) -> String {
+    let mut out = String::new();
+    for (n, t) in tables.iter().take(max_tables).enumerate() {
+        out.push_str(&format!("Tabel {}:\n", n + 1));
+        for (i, row) in t.iter().enumerate() {
+            out.push_str(&format!("| {} |\n", row.join(" | ")));
+            if i == 0 {
+                out.push_str(&format!("|{}\n", " --- |".repeat(row.len().max(1))));
+            }
+        }
+    }
+    out.trim_end().to_string()
 }
 
 fn domain(url: &str) -> String {
@@ -176,11 +421,7 @@ fn extract_links(html: &str, lower: &str, base_url: &str) -> Vec<PageLink> {
 
 /// Leest titel, koppen, tekst, veilige links en waarschuwingen uit opgehaalde HTML.
 pub fn parse(url: &str, final_url: &str, html: &str) -> PageRead {
-    parse_met(url, final_url, html, MAX_TEXT)
-}
-
-/// Zoals `parse`, met een eigen grens voor de tekst (B407: een bron voor ARIA's onderzoek mag iets langer zijn).
-pub fn parse_met(url: &str, final_url: &str, html: &str, max_text: usize) -> PageRead {
+    let original = html.to_string();
     let cleaned = strip_blocks(html);
     let html = cleaned.as_str();
     // Alleen ASCII omzetten naar kleine letters: zo blijven de posities gelijk aan die in `html`.
@@ -194,7 +435,7 @@ pub fn parse_met(url: &str, final_url: &str, html: &str, max_text: usize) -> Pag
             }
         }
     }
-    let text = crate::werk::html_text(html, max_text).map(|t| squash(&t)).unwrap_or_default();
+    let text = crate::werk::html_text(html, MAX_TEXT).map(|t| squash(&t)).unwrap_or_default();
     let links = extract_links(html, &lower, final_url);
     let all = crate::werk::html_text(html, 200_000).unwrap_or_default();
     let warnings = injection_warnings(&all, "De pagina", "de website");
@@ -207,7 +448,11 @@ pub fn parse_met(url: &str, final_url: &str, html: &str, max_text: usize) -> Pag
     if redirected_elsewhere {
         note.push_str(&format!(" Let op: de pagina stuurde door naar {}.", crate::browser::host(final_url)));
     }
-    PageRead { url: url.into(), final_url: final_url.into(), redirected_elsewhere, login_required, title, headings, text, links, warnings, note }
+    let description = meta_description(&original, &original.to_ascii_lowercase());
+    let region = main_region(html, &lower);
+    let content = readable_text(region, MAX_CONTENT);
+    let tables = extract_tables(html, &lower);
+    PageRead { url: url.into(), final_url: final_url.into(), redirected_elsewhere, login_required, title, headings, text, links, warnings, note, description, content, tables }
 }
 
 /// Ophalen: (adres waar de pagina uitkwam, HTML).
@@ -279,6 +524,50 @@ mod tests {
         assert_eq!(r.links.len(), 2, "{:?}", r.links);
         assert_eq!(r.links[0], PageLink { text: "Bekijk producten".into(), url: "https://winkel.nl/producten".into() });
         assert_eq!(r.links[1], PageLink { text: "Tweakers".into(), url: "https://tweakers.net/nieuws".into() });
+    }
+
+    #[test]
+    fn b405_hoofdtekst_zonder_menu_met_alineas_tabellen_en_omschrijving() {
+        let html = r#"<html><head><title>Laptoptest 2026</title>
+            <meta name="description" content="De beste laptops van 2026 getest &amp; vergeleken.">
+            <script>var nep = "Koop nu!";</script></head><body>
+            <header><nav><a href="/">Home</a> Menu Login</nav></header>
+            <aside>Advertentie: Koop nu bij ons!</aside>
+            <article>
+              <h1>De beste laptops van 2026</h1>
+              <p>We testten twaalf laptops op snelheid, accu en scherm. De winnaar kost &euro;999 en haalt 14 uur accuduur.</p>
+              <h2>Uitslag</h2>
+              <ul><li>Laptop A – snelste</li><li>Laptop B – beste accu</li></ul>
+              <svg viewBox="0 0 1 1"/>
+              <table><tr><th>Model</th><th>Prijs</th><th>Accu</th></tr>
+                <tr><td>Laptop A</td><td>&euro;1.299</td><td>10 uur</td></tr>
+                <tr><td>Laptop B</td><td>&euro;999</td><td>14 uur</td></tr></table>
+              <p>Conclusie: Laptop B is de beste koop voor de meeste mensen, en dat is een vrij lange zin om de alinea wat groter te maken.</p>
+            </article>
+            <footer>© 2026 Testsite · Privacy</footer></body></html>"#;
+        let r = parse("https://test.nl/laptops", "https://test.nl/laptops", html);
+        assert_eq!(r.description, "De beste laptops van 2026 getest & vergeleken.");
+        assert!(r.content.starts_with("# De beste laptops van 2026"), "{}", r.content);
+        assert!(r.content.contains("De winnaar kost €999 en haalt 14 uur accuduur."), "{}", r.content);
+        assert!(r.content.contains("\n# Uitslag\n• Laptop A – snelste\n• Laptop B – beste accu"), "{}", r.content);
+        assert!(r.content.contains("Conclusie: Laptop B"), "na een <svg/> gaat de tekst door: {}", r.content);
+        for weg in ["Menu Login", "Advertentie", "Privacy", "Koop nu"] {
+            assert!(!r.content.contains(weg), "{weg} hoort niet bij de inhoud: {}", r.content);
+        }
+        assert_eq!(r.tables.len(), 1);
+        assert_eq!(r.tables[0][0], vec!["Model", "Prijs", "Accu"]);
+        assert_eq!(r.tables[0][2], vec!["Laptop B", "€999", "14 uur"]);
+        let t = tables_text(&r.tables, 2);
+        assert!(t.contains("| Model | Prijs | Accu |\n| --- | --- | --- |\n| Laptop A | €1.299 | 10 uur |"), "{t}");
+    }
+
+    #[test]
+    fn b405_lange_inhoud_wordt_netjes_ingekort_en_entiteiten_kloppen() {
+        let html = format!("<body><main>{}</main></body>", "<p>Een alinea met wat tekst erin om de pagina lang te maken.</p>".repeat(500));
+        let r = parse("https://a.nl", "https://a.nl", &html);
+        assert!(r.content.chars().count() <= MAX_CONTENT + 1, "{}", r.content.chars().count());
+        assert!(r.content.ends_with('…') || r.content.ends_with('.'));
+        assert_eq!(decode("&#8364;5 &#x20AC;6 &amp;lt; &#; a&b"), "€5 €6 &lt; &#; a&b");
     }
 
     /// Echte pagina van internet (handmatig: `cargo test --lib aria_web_echt -- --ignored`).
