@@ -636,7 +636,7 @@ fn kort(s: &str, max: usize) -> String {
 
 /// Maakt van het resultaat een mailtekst: Markdown-vet (`**`) weg, en een onderwerpregel bovenaan
 /// ("Onderwerp: …" of "Subject: …") weg uit de tekst; die wordt dan het voorgestelde onderwerp.
-fn mailtekst(result: &str) -> (Option<String>, String) {
+pub(crate) fn mailtekst(result: &str) -> (Option<String>, String) {
     let text = result.replace("**", "");
     let text = text.trim();
     let mut lines = text.lines();

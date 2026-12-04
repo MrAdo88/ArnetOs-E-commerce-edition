@@ -67,7 +67,7 @@ werktak `claude/aria-geheugen-in-chat`; samenvoegen in `main` en een release wac
 | 6 | Meer leesstappen per vraag | ✅ gebouwd (B400): 8 als alles alleen leest, anders 4; automatische vervolgbeurten (betaalde AI-aanroepen) bewust nog 3 |
 | 7 | Extra gebeurtenissen (*factuur te laat*, *product uitverkocht*, *bestelling geannuleerd*) & "dit deed ik zelf"-samenvatting met pauzerem | ✅ gebouwd (B401): 3 extra gebeurtenissen standaard uit (altijd concept/Goedkeuringen), dagoverzicht `self_done_today` met reden in UI, briefing en chat (*"wat deed je zelf vandaag?"*) |
 | 8 | Modelkeuze per vraag in de cloud (`model = "auto"`) + modelbadge in de chat | ✅ gebouwd (B402): korte vragen naar licht model, ROAS/rekenwerk/code naar sterk model binnen dezelfde aanbieder; model zichtbaar onder elk AI-antwoord (weg zonder AI) |
-| later | Concepten als routine | idee |
+| 9 | Concepten als routine: een automatisering zet haar resultaat als mail klaar bij Goedkeuringen | ✅ gebouwd (B408): keuze per automatisering ("Bewaren bij Taken" of "Als mail klaarzetten"), vaste ontvanger + Gmail/Outlook, gebundeld onder "Concepten van routines", versturen alleen na goedkeuring per mail; niet bij noodstop of pauze |
 
 ## Wat bij het bouwen bleek
 

@@ -18,6 +18,16 @@ Legenda: ✅ klaar · 🔄 bezig · ⏳ nog niet gestart · ⛔ geblokkeerd
 
 
 
+## Concepten als routine (B408) (04-12)
+
+⏳ Op de werktak `feature/routine-concepten`.
+**Veranderd:** bij Automatiseringen kies je nu wat er met het resultaat gebeurt: **Bewaren bij Taken** (zoals voorheen) of
+**Als mail klaarzetten bij Goedkeuringen**, met een vaste ontvanger en Gmail of Outlook. Na elke geslaagde uitvoering staat de
+mail klaar bij Goedkeuringen onder "Concepten van routines". Er gaat niets vanzelf weg: pas als jij goedkeurt, wordt hij verstuurd.
+Lukt klaarzetten niet (noodstop, pauze, geen mail gekoppeld, [haken] in de tekst), dan staat de reden bij de uitvoering en in de melding.
+
+**Zelf testen:** maak een automatisering "Herinnering open facturen" voor Facturatie, kies "Als mail klaarzetten", vul je eigen
+adres in en klik bij de automatisering op "Nu uitvoeren". Na afloop staat de mail bij Goedkeuringen → Concepten van routines.
 ## Bronregel eerlijker bij brancheschattingen (B405) (04-12)
 
 ⏳ Op de werktak `claude/bronregel-getallen`.

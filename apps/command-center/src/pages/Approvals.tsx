@@ -5,7 +5,7 @@ import { errorText } from "../lib/api";
 import { formatCents, formatDateTime } from "../lib/format";
 import { usePolled } from "../lib/hooks";
 import { APPROVAL_STATUS } from "../lib/labels";
-import type { Approval } from "../lib/types";
+import { CONCEPT_TITEL, type Approval } from "../lib/types";
 
 function Amount({ a }: { a: Approval }) {
   if (a.amount_cents === null) return null;
@@ -46,6 +46,34 @@ export function Approvals() {
 
   const waiting = data?.filter((a) => a.status === "wacht") ?? [];
   const history = data?.filter((a) => a.status !== "wacht") ?? [];
+  // B408: concepten die routines (automatiseringen) zelf klaarzetten, gebundeld onder een eigen kop.
+  const routineConcepts = waiting.filter((a) => a.title.startsWith(CONCEPT_TITEL));
+  const others = waiting.filter((a) => !a.title.startsWith(CONCEPT_TITEL));
+
+  const card = (a: Approval) => (
+    <div key={a.id} className="card approval">
+      <div>
+        <div className="approval-head">
+          <span className="muted">{a.agent_name}-agent</span>
+          <span className="muted">{formatDateTime(a.created_at)}</span>
+        </div>
+        <h3>
+          {a.title} {a.demo && <span className="badge demo">Voorbeeld (demo)</span>}
+        </h3>
+        {a.demo && <p className="card-note">Voorbeeld uit de demo-modus: er gebeurt niets echt en het telt niet mee voor je echte uitgaven.</p>}
+        <p className="muted pre-line">{a.detail}</p>
+        <Amount a={a} />
+      </div>
+      <div className="approval-actions">
+        <button className="btn ghost" disabled={busy === a.id} onClick={() => decide(a, false)}>
+          <X size={16} aria-hidden /> Afwijzen
+        </button>
+        <button className="btn primary" disabled={busy === a.id} onClick={() => decide(a, true)}>
+          <Check size={16} aria-hidden /> Goedkeuren
+        </button>
+      </div>
+    </div>
+  );
 
   return (
     <div className="stack">
@@ -68,30 +96,18 @@ export function Approvals() {
 
       <h2 className="section-title">Wacht op jou ({waiting.length})</h2>
       {data && waiting.length === 0 && <div className="card empty">Er wachten geen acties op je goedkeuring.</div>}
-      {waiting.map((a) => (
-        <div key={a.id} className="card approval">
-          <div>
-            <div className="approval-head">
-              <span className="muted">{a.agent_name}-agent</span>
-              <span className="muted">{formatDateTime(a.created_at)}</span>
-            </div>
-            <h3>
-              {a.title} {a.demo && <span className="badge demo">Voorbeeld (demo)</span>}
-            </h3>
-            {a.demo && <p className="card-note">Voorbeeld uit de demo-modus: er gebeurt niets echt en het telt niet mee voor je echte uitgaven.</p>}
-            <p className="muted pre-line">{a.detail}</p>
-            <Amount a={a} />
-          </div>
-          <div className="approval-actions">
-            <button className="btn ghost" disabled={busy === a.id} onClick={() => decide(a, false)}>
-              <X size={16} aria-hidden /> Afwijzen
-            </button>
-            <button className="btn primary" disabled={busy === a.id} onClick={() => decide(a, true)}>
-              <Check size={16} aria-hidden /> Goedkeuren
-            </button>
-          </div>
-        </div>
-      ))}
+      {others.map(card)}
+
+      {routineConcepts.length > 0 && (
+        <section className="stack" aria-label="Concepten van routines">
+          <h3 className="section-title">Concepten van routines ({routineConcepts.length})</h3>
+          <p className="muted small">
+            Deze mails zijn door je automatiseringen klaargezet. Er is nog niets verstuurd: keur elke mail apart goed, of wijs hem af. Wil je dit niet
+            meer, zet het dan bij Automatiseringen terug op "Bewaren bij Taken".
+          </p>
+          {routineConcepts.map(card)}
+        </section>
+      )}
 
       {history.length > 0 && (
         <>
