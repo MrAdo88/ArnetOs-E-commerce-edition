@@ -717,6 +717,18 @@ pub fn aria_arnet_source_backups() -> Result<Vec<arnet_core::arnet_broncode::Bac
 }
 
 /// Vaste tests op de lokale ArnetOS-broncode draaien (`core`, `ui` of `tauri`; alleen na bevestiging).
+/// B399: een terminalopdracht die ARIA voorstelde uitvoeren, nadat de gebruiker op "Uitvoeren" klikte.
+/// Noodstop en ARIA-rechten ("beheren") worden in de kern gecontroleerd; de uitkomst staat in het actielogboek.
+#[tauri::command]
+pub async fn aria_terminal_run(opdracht: String, map: Option<String>) -> Result<String, String> {
+    crate::blocking_task(move || {
+        let p = paths()?;
+        let settings = store::load_settings(&p)?;
+        arnet_core::aria_terminal::uitvoeren(&p, &settings, &opdracht, map.as_deref()).map(|u| u.tekst())
+    })
+    .await
+}
+
 #[tauri::command]
 pub async fn aria_arnet_source_test(target: String) -> Result<String, String> {
     crate::blocking_task(move || {
