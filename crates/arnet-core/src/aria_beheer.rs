@@ -91,14 +91,13 @@ pub fn clean_name(name: &str) -> Result<String, String> {
 }
 
 /// Mag ARIA bestanden beheren? Noodstop en de schakelaar in Instellingen.
+/// Brain Core fase 7a: gaat door de kluisdeur van Brain Core (`brain_core::aria_kluisdeur`, niveau "beheren").
 pub fn permission(paths: &Paths, settings: &Settings) -> Result<(), (String, String)> {
-    if crate::store::emergency_active(paths) {
-        return Err(("noodstop".into(), "De noodstop staat aan: ARIA voert nu niets uit buiten ARNET".into()));
+    match crate::brain_core::aria_kluisdeur(paths, settings, "beheren") {
+        Ok(()) => Ok(()),
+        Err(e) if e == crate::brain_core::ARIA_NOODSTOP => Err(("noodstop".into(), e)),
+        Err(_) => Err(("uit".into(), "Bestanden beheren staat uit bij Instellingen → AI & Agents → ARIA-acties".into())),
     }
-    if !settings.aria_beheren {
-        return Err(("uit".into(), "Bestanden beheren staat uit bij Instellingen → AI & Agents → ARIA-acties".into()));
-    }
-    Ok(())
 }
 
 /// Maakt (of hergebruikt) `<base>/<naam>`; geeft het pad en of hij nieuw is.
