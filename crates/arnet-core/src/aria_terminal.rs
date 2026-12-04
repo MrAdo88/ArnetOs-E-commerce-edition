@@ -1,4 +1,4 @@
-//! B399: ARIA kan een opdracht in de terminal van de computer laten uitvoeren (PowerShell op Windows, `sh` op
+//! B404: ARIA kan een opdracht in de terminal van de computer laten uitvoeren (PowerShell op Windows, `sh` op
 //! macOS/Linux). Alleen na een klik van de gebruiker op "Uitvoeren" (de interface toont eerst de exacte opdracht);
 //! bij de noodstop gebeurt niets, en elke opdracht staat met uitkomst in het actielogboek.
 //!

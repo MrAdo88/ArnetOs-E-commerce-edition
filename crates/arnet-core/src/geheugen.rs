@@ -582,10 +582,42 @@ const RULE_TOPICS: [&str; 22] = [
     "beleid", "advertentiebeleid", "advertentieregels", "policy", "policies", "richtlijnen", "voorwaarden", "verkoopvoorwaarden", "vat", "tax",
 ];
 
+static GIVEN_VAT_RATE: std::sync::LazyLock<regex::Regex> = std::sync::LazyLock::new(|| {
+    regex::Regex::new(r"(?i)\b(?:incl(?:usief|\.)?|excl(?:usief|\.)?|met|bij)\s+\d+(?:[.,]\d+)?\s?%\s*(?:btw|vat)\b|\b\d+(?:[.,]\d+)?\s?%\s*(?:btw|vat)\b")
+        .expect("vast patroon")
+});
+
+/// Een rekensom waarin de gebruiker zelf een btw-percentage opgeeft (bijv. "€49,95 incl. 21% btw,
+/// €16 inkoop, wat is mijn marge en break-even ROAS?") vraagt om rekenen met eigen cijfers,
+/// niet om het opzoeken van een belastingregel.
+fn is_given_vat_math_line(line: &str) -> bool {
+    let lower = line.to_lowercase();
+    let tokens: Vec<&str> = lower.split(|c: char| !c.is_alphanumeric()).filter(|w| !w.is_empty()).collect();
+    let matched_topics: Vec<&str> = tokens.iter().copied().filter(|w| RULE_TOPICS.contains(w)).collect();
+    if matched_topics.is_empty() || !matched_topics.iter().all(|w| *w == "btw" || *w == "vat") {
+        return false;
+    }
+    if !GIVEN_VAT_RATE.is_match(&lower) {
+        return false;
+    }
+    const RULE_ASK: [&str; 12] = [
+        "welk", "welke", "tarief", "tarieven", "aangifte", "vrijstelling", "regels", "regel", "geldt", "moet ik", "klopt", "btw-nummer",
+    ];
+    if RULE_ASK.iter().any(|k| lower.contains(k)) {
+        return false;
+    }
+    const MATH_CUES: [&str; 11] = [
+        "marge", "roas", "winst", "netto", "bruto", "break-even", "breakeven", "inkoop", "verkoopprijs", "bereken", "reken",
+    ];
+    MATH_CUES.iter().any(|k| lower.contains(k))
+}
+
 /// Gaat deze vraag over een onderwerp waarvan de regels veranderen?
 pub fn about_changing_rules(query: &str) -> bool {
-    let q: Vec<String> = query.to_lowercase().split(|c: char| !c.is_alphanumeric()).map(str::to_string).collect();
-    q.iter().any(|w| RULE_TOPICS.contains(&w.as_str()))
+    query.lines().any(|line| {
+        let q: Vec<String> = line.to_lowercase().split(|c: char| !c.is_alphanumeric()).map(str::to_string).collect();
+        q.iter().any(|w| RULE_TOPICS.contains(&w.as_str())) && !is_given_vat_math_line(line)
+    })
 }
 
 pub const RULE_GUIDE: &str = "Regels die veranderen (belasting, wetgeving, beleid van platforms, advertentieregels): gebruik alleen een regel die hierboven staat, en noem de bron en de datum waarop die is nagekeken. Staat de regel er niet, of is hij verlopen, zeg dan dat je het niet zeker weet en verwijs naar de officiële bron. Geef geen tarieven, termijnen of regels uit eigen kennis.";
@@ -1300,5 +1332,22 @@ mod tests {
         assert!(ctx_bol.contains("[bol.com] Korting: Maximaal 10 procent korting"), "{ctx_bol}");
         assert_eq!(list_connector_preferences(&conn, Some("shopify")).unwrap().len(), 1);
         assert_eq!(list_connector_preferences(&conn, None).unwrap().len(), 2);
+    }
+
+    #[test]
+    fn eigen_btw_rekensom_wordt_niet_geblokkeerd_echte_belastingvraag_wel() {
+        let math_q = "Ik verkoop een lamp voor €49,95 incl. 21% btw, inkoop €16. Bereken mijn nettomarge en break-even ROAS.";
+        assert!(!about_changing_rules(math_q), "rekenen met zelf opgegeven btw-percentage mag door");
+        let (out, held) = guard_rule_answer(math_q, math_q, "Excl. btw is €41,28; nettomarge €25,28 (61,2%); break-even ROAS is 1,63.");
+        assert!(held.is_empty() && out.contains("41,28"), "{out}");
+
+        // Echte belasting-/tariefvragen blijven strikt achter de nacontrole.
+        for rule_q in [
+            "Welk btw-tarief geldt voor kinderkleding in Nederland?",
+            "Klopt 21% btw voor mijn e-book en wanneer doe ik aangifte?",
+            "Wat is de wettelijke bedenktijd bij online aankopen?",
+        ] {
+            assert!(about_changing_rules(rule_q), "regel-vraag moet geblokkeerd blijven: {rule_q}");
+        }
     }
 }

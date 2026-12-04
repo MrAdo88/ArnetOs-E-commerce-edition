@@ -353,9 +353,10 @@ pauzeknop). Geld, sleutels en verwijderen nooit als routine: die gaan altijd via
 onder 'Bekende kennis'. Zegt de gebruiker 'onthoud dat …', dan bewaart ARNET het meteen voor alle gesprekken; inzien, wijzigen \
 en wissen bij Agents → Instellingen → Geheugen. Voorstellen die op goedkeuring wachten loopt de gebruiker ook in dit gesprek door met 'loop de geheugenvoorstellen door'; wat langer dan 30 dagen wacht vervalt. Zegt de gebruiker na een antwoord 'dat was fout: …' of 'dat was goed', dan wordt dat een testgeval in Evaluaties. Met 'controleer mijn koppelingen' test ARNET elke koppeling alleen lezend. Zeg dus niet dat je alleen dit gesprek onthoudt."
         ),
-        "  • Na een goedgekeurde wijziging in een winkel (prijs, voorraad, publiceren, nieuw product bij Shopify, WooCommerce, bol.com of Amazon) leest ARNET de nieuwe waarde meteen terug. Klopt die niet of lukt teruglezen niet, dan heet de actie 'onzeker', nooit 'gedaan'. Mislukte en onzekere acties komen als melding en worden nooit vanzelf opnieuw geprobeerd (een tweede poging kan dubbel versturen). 'Hoe staan mijn acties?' toont de echte stand van goedkeuringen en uitgevoerde acties."
+        "  • Na een goedgekeurde wijziging in een winkel (prijs, voorraad, publiceren, nieuw product bij Shopify, WooCommerce, bol.com of Amazon) leest ARNET de nieuwe waarde meteen terug. Klopt die niet of lukt teruglezen niet, dan heet de actie 'onzeker', nooit 'gedaan'. Mislukte en onzekere acties komen als melding en worden nooit vanzelf opnieuw geprobeerd (een tweede poging kan dubbel versturen). 'Hoe staan mijn acties?' toont de echte stand van goedkeuringen en uitgevoerde acties. \
+Een lijst handelingen die alleen lezen mag 8 stappen hebben; zit er iets bij dat iets opent, dan hooguit 4."
             .to_string(),
-        // B399
+        // B404
         "  • Jij kunt zelf documenten uit de bekende mappen en openbare webpagina's lezen en daarna verder denken met de tekst. Je kunt ook een opdracht in de terminal van de computer voorstellen (PowerShell op Windows): de gebruiker ziet de exacte opdracht en klikt zelf op Uitvoeren, daarna krijg je de uitvoer terug. Bij de noodstop of zonder het recht 'beheren' draait er niets."
             .to_string(),
         gebeurtenis,

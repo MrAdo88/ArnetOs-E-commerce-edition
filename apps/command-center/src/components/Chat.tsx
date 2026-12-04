@@ -723,7 +723,7 @@ export function Chat({
       const result: AriaResult = { step: { type: "page", page: "dashboard" }, outcome: "mislukt", message: `Dit kon ik niet uitvoeren: "${action}". Misschien staat het programma of de map niet bij Instellingen → ARIA-acties.` };
       setActs((a) => [...a.slice(-5), { after: lastMsgIdRef.current, id: Date.now() + Math.random(), text: action, fromAi: true, results: [result] }]);
     }
-    // B399: een voorgestelde terminalopdracht: eerst de exacte opdracht met "Uitvoeren" / "Niet doen"; er draait nog niets.
+    // B404: een voorgestelde terminalopdracht: eerst de exacte opdracht met "Uitvoeren" / "Niet doen"; er draait nog niets.
     const term = v.terminal_opdracht;
     if (term && agent === "aria") {
       const steps: AriaStep[] = [{ type: "terminalRun", command: term.opdracht, folder: term.map ?? null, reason: term.reden }];
@@ -1398,10 +1398,38 @@ export function Chat({
                   <BotText text={m.content} backend={backend} onOpenFiles={openFilesPage} />
                 )
               )}
-              {m.created_at && !compact && !rail && (
-                <time className="chat-time" dateTime={m.created_at}>
-                  {formatDateTime(m.created_at)}
-                </time>
+              {m.role === "assistent" && m.sources?.short_line && (
+                <details className="chat-sources">
+                  <summary>{m.sources.short_line}</summary>
+                  {m.sources.items.length > 0 && (
+                    <ul>
+                      {m.sources.items.map((src, idx) => (
+                        <li key={`${src.soort}-${idx}`}>
+                          <strong>{src.label}:</strong> {src.detail}
+                        </li>
+                      ))}
+                    </ul>
+                  )}
+                </details>
+              )}
+              {(m.created_at || (m.role === "assistent" && m.model_used)) && !compact && !rail && (
+                <div className="chat-meta">
+                  {m.created_at && (
+                    <time className="chat-time" dateTime={m.created_at}>
+                      {formatDateTime(m.created_at)}
+                    </time>
+                  )}
+                  {m.role === "assistent" && m.model_used && (
+                    <span className="chat-model" title="Model dat dit antwoord schreef">
+                      {m.model_used}
+                    </span>
+                  )}
+                </div>
+              )}
+              {m.role === "assistent" && m.model_used && (compact || rail) && (
+                <span className="chat-model" title="Model dat dit antwoord schreef">
+                  {m.model_used}
+                </span>
               )}
             </div>
             {!compact && editing?.id !== m.id && (

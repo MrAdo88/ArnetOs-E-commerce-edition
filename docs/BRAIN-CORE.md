@@ -1,6 +1,6 @@
 # Brain Core — de bank achter ARIA
 
-Status: **fase 1 t/m 5 gebouwd** (akkoord founder 30-11 en 1-12-2026), branch `feature/brain-core-fase1`. ARIA's feiten zitten ook in Brain Core, en alle werkmakers lopen via de regisseur (2-12-2026). Het overzicht per opdracht heeft een scherm in Werkstromen.
+Status: **fase 1 t/m 6 gebouwd en op main** (akkoord founder 30-11, 1-12 en 3-12-2026). ARIA's feiten zitten ook in Brain Core, en alle werkmakers lopen via de regisseur (2-12-2026). Het overzicht per opdracht heeft een scherm in Werkstromen. Fase 6 (3-12-2026): ARIA's geheugenbesluiten uit de chat gaan ook door de bank.
 Datum: 2026-11-30. Bron: wens van de founder ("Brain regelt alles binnen de software, het zou een
 bank moeten zijn; ARIA is de gesprekspartner") en het ChatGPT-document *ARNET OS — Brain & ARIA
 Architectuur*, naast de echte code gelegd.
@@ -234,6 +234,23 @@ antwoord te formuleren, via de bestaande AI-poort met rechten, budget en "alleen
 - **Bewaking:** een test faalt zodra een bestand in de kern (behalve `werk.rs` zelf en Brain Core) weer
   rechtstreeks werk aanmaakt.
 
+### Fase 6 — Geheugenbesluiten via de bank (gebouwd, 3-12-2026, zelfstandig met toestemming founder)
+- **Bevinding:** met B394/B395 (PR #597) kan de gebruiker in de chat geheugenvoorstellen goedkeuren, aanpassen
+  en wissen, en een antwoord als "fout" of "goed" markeren (testgeval in Evaluaties). ARIA deed dat
+  **rechtstreeks** in `geheugen.rs` en `evaluatie.rs`, buiten Brain Core om: de noodstop gold daar niet, en de
+  bewakingstest zag het niet omdat die alleen naar `geheugen::add`/`propose`/`list` keek.
+- **Gebouwd:** nieuwe verzoeken in Brain Core: lezen (`Voorstellen`, `HerinneringOpNummer`, `Testgevallen`) en
+  veranderen (`KeurHerinneringGoed`, `PasHerinneringAan`, `WisHerinnering`, `RuimVoorstellenOp`, `Testgeval`),
+  met korte vormen (`brain_core::keur_herinnering_goed` enz.). ARIA's geheugenchat en markeringen gaan daar nu
+  doorheen. Bij de noodstop verandert er niets; de lijst met voorstellen bekijken mag wel (dan vervalt er ook
+  niets).
+- **Gedrag voor de gebruiker:** hetzelfde als voorheen; alleen bij de noodstop krijg je nu de noodstopmelding in
+  plaats van dat het geheugen toch verandert.
+- **Bewaking:** de bewakingstest faalt nu ook als ARIA weer zelf `geheugen::approve/update/delete/vervallen/
+  voorstellen/get` of `evaluatie::add_case/list_cases` aanroept.
+- Proof: test dat elk besluit door de bank gaat, dat de noodstop goedkeuren, aanpassen, wissen en testgevallen
+  tegenhoudt, en dat alles na de noodstop weer werkt; de bestaande B394/B395-tests slagen ongewijzigd.
+
 ## Wat de founder zelf kan testen (na fase 1)
 
 Hetzelfde als nu: ARIA een vraag stellen, een opdracht geven, een planning maken, "wat wacht op mij?"
@@ -241,6 +258,21 @@ vragen. Alles moet werken zoals voorheen. Fase 1 is geslaagd als er **niets** an
 
 ## Niet aangetoond / open
 
-- Of het samenvoegen van dubbel werk (fase 2) in de praktijk goed raadt wat "hetzelfde" is.
-- Snelheidswinst van fase 3 is nog niet gemeten.
+- ~~Of het samenvoegen van dubbel werk (fase 2) in de praktijk goed raadt wat "hetzelfde" is.~~ **Gemeten
+  3-12-2026** op een kopie van de echte gegevens van de founder (85 werkstromen, alleen gelezen):
+  - Echt dubbel werk van vóór Brain Core: #60/#62 ("Plan: Open klantvragen beantwoorden") en #61/#63 werden
+    in dezelfde minuut twee keer gestart, en #6/#7 ook. Alle drie hebben dezelfde agent en precies dezelfde
+    titel, dus de regisseur houdt ze nu tegen.
+  - Losser vergelijken (zonder leestekens, getallen of "Plan:") vond **geen** extra dubbelen. De regel
+    "zelfde agent + zelfde titel" is dus streng genoeg en niet te streng; niets aangepast.
+  - Let op: opdrachten die al weken geblokkeerd staan (o.a. #60 sinds 29-11) houden dezelfde nieuwe opdracht
+    tegen zolang ze openstaan (keuze founder 2-12). Oude blokkades afsluiten of annuleren lost dat op.
+- In de echte app (3-12-2026, debug-build van main): dezelfde Commander-opdracht twee keer → de tweede gaf
+  "Dit loopt al bij Marketing (#86 …)"; ARIA's feiten kwamen via Brain Core; het overzicht per opdracht stond
+  op het scherm.
+- ~~Snelheidswinst van fase 3 is nog niet gemeten.~~ **Gemeten 3-12-2026** (kopie van de echte gegevens,
+  `docs/metingen/brain-core-fase3-snelheid-20261203.md`): `kennis()` kost ±3,1 ms per vraag, waarvan de
+  nieuwe openbare kennis ±0,1 ms. Niet trager, ook geen winst om te claimen (eigen kennis wordt net zo
+  opgehaald als ervoor). Openbare kennis kwam bij geen van de zes vragen mee: de openbare kenniscache van
+  deze installatie is leeg. Opnieuw meten zodra er openbare notities zijn.
 - Alles blijft eerst met tests bewezen; de echte app op Windows/macOS/Linux apart.

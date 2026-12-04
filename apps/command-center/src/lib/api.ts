@@ -314,6 +314,7 @@ import type {
   Proof,
   EventRun,
   EventKind,
+  SelfDoneSummary,
   EventMailWork,
   EventMailConcept,
   StockSyncConfig,
@@ -564,7 +565,7 @@ export interface Backend {
   ariaArnetSourceRestore(backupId: string): Promise<string>;
   ariaArnetSourceBackups(): Promise<ArnetCodeBackup[]>;
   ariaArnetSourceTest(target: "core" | "ui" | "tauri"): Promise<string>;
-  /** B399: een terminalopdracht uitvoeren, alleen na de klik van de gebruiker op "Uitvoeren". */
+  /** B404: een terminalopdracht uitvoeren, alleen na de klik van de gebruiker op "Uitvoeren". */
   ariaTerminalRun(command: string, folder: string | null): Promise<string>;
   ariaLog(kind: "scherm" | "map" | "website" | "weergave" | "lezen" | "zoeken" | "bestand" | "app", target: string, outcome: "gelukt" | "geblokkeerd" | "mislukt" | "onbekend" | "inloggen", detail: string): Promise<void>;
   /** B100: welke aanmeldmethoden het ARNET-account (Supabase) echt aanbiedt. */
@@ -859,6 +860,7 @@ export interface Backend {
   eventRuns(): Promise<EventRun[]>;
   eventKinds(): Promise<EventKind[]>;
   eventKindSet(kind: string, enabled: boolean, maxPerDay: number): Promise<EventKind>;
+  selfDoneToday(): Promise<SelfDoneSummary>;
   /** B355: afgerond gebeurteniswerk als mail klaarzetten (kaart bij Goedkeuringen; er wordt niets verstuurd). */
   eventMailWork(): Promise<EventMailWork[]>;
   eventMailConcept(workId: number): Promise<EventMailConcept>;
@@ -1584,6 +1586,7 @@ export const tauriBackend: Backend = {
   eventConfigSet: (enabled, maxPerDay) => invoke("event_config_set", { enabled, maxPerDay }),
   eventKinds: () => invoke("event_kinds"),
   eventKindSet: (kind, enabled, maxPerDay) => invoke("event_kind_set", { kind, enabled, maxPerDay }),
+  selfDoneToday: () => invoke("self_done_today"),
   eventRuns: () => invoke("event_runs"),
   eventMailWork: () => invoke("event_mail_work"),
   eventMailConcept: (workId) => invoke("event_mail_concept", { workId }),

@@ -131,7 +131,9 @@ describe("Command Center", () => {
     expect(await screen.findByText("Systeemstatus")).toBeTruthy();
     expect(screen.getByText("Voorbeeldcijfers")).toBeTruthy();
     expect(await screen.findByText("Draait niet")).toBeTruthy();
-    expect(screen.getByText(/Nog geen briefing/)).toBeTruthy();
+    // B398: de demo begint met een briefing van de CEO-agent (vaste tekst, geen AI).
+    expect(await screen.findByText(/Dit is de stand van je bedrijf volgens de agents/)).toBeTruthy();
+    expect(screen.getByText(/vaste tekst \(geen AI beschikbaar\)/)).toBeTruthy();
   });
 
   it("toont per editie alleen de eigen pagina's en agents", async () => {
@@ -4161,7 +4163,7 @@ describe("Command Center", () => {
     expect(await screen.findByText(/Gekoppeld met kanaal Demokanaal/)).toBeTruthy();
 
     fireEvent.click(screen.getByRole("button", { name: "Goedkeuring vragen" }));
-    await screen.findByText(/Goedkeuring gevraagd/);
+    await screen.findByText(/Goedkeuring gevraagd\. Keur het goed bij Goedkeuringen/);
     expect(await screen.findByText("Wacht op jouw goedkeuring")).toBeTruthy();
     // Nog een keer dezelfde video: geweigerd
     fireEvent.click(screen.getByRole("button", { name: `Video van ${day} op YouTube zetten` }));
@@ -4614,7 +4616,7 @@ describe("Command Center", () => {
     expect(answer.value).toContain("Beste Jan,");
     fireEvent.change(answer, { target: { value: "Beste Jan,\n\nJe pakket komt morgen.\n\nArnet Test BV" } });
     nav("Versturen");
-    expect(await screen.findByText(/Goedkeuring gevraagd/)).toBeTruthy();
+    expect(await screen.findByText(/Goedkeuring gevraagd — keur het antwoord goed/)).toBeTruthy();
     expect((screen.getByLabelText("Antwoord") as HTMLTextAreaElement).disabled).toBe(true);
 
     nav("Goedkeuringen");
@@ -4641,7 +4643,7 @@ describe("Command Center", () => {
     nav("Open Waar is mijn bestelling #1001?");
     await screen.findByLabelText("Antwoord");
     nav("Versturen");
-    await screen.findByText(/Goedkeuring gevraagd/);
+    await screen.findByText(/Goedkeuring gevraagd — keur het antwoord goed/);
     nav("Goedkeuringen");
     const card = (await screen.findByText(/Antwoord sturen aan jan@klant.nl/)).closest(".card") as HTMLElement;
     fireEvent.click(within(card).getByRole("button", { name: "Goedkeuren" }));

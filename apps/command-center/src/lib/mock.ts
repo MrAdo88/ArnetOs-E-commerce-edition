@@ -53,6 +53,7 @@ import { sttLang } from "./sttMotor";
 import type { EigenModel } from "./types";
 import type {
   AssistantTurn,
+  MessageSources,
   ComputerBackup,
   AiModelUsage,
   AriaPageState,
@@ -2076,11 +2077,14 @@ export function createMockBackend(
   };
   // Gebeurtenis (B331): standaard uit. De demo heeft geen agent-runtime, dus start hier nooit vanzelf iets.
   let eventCfg: EventConfig = { enabled: false, max_per_day: 3, updated_at: null };
-  // B348: zelfde soorten en regels als gebeurtenissen::ZAKELIJK (standaard uit, 1–10 per dag, startmoment blijft bij wijzigen).
+  // B348/B401: zelfde soorten en regels als gebeurtenissen::ZAKELIJK (standaard uit, 1–10 per dag, startmoment blijft bij wijzigen).
   const eventKinds: EventKind[] = [
     { kind: "factuur_betaald", name: "Factuur betaald", enabled: false, max_per_day: 3, updated_at: null, agent: "facturatie" },
+    { kind: "factuur_te_laat", name: "Factuur te laat", enabled: false, max_per_day: 3, updated_at: null, agent: "facturatie" },
     { kind: "offerte_geaccepteerd", name: "Offerte geaccepteerd", enabled: false, max_per_day: 3, updated_at: null, agent: "facturatie" },
     { kind: "nieuwe_klant", name: "Nieuwe klant in Relaties", enabled: false, max_per_day: 3, updated_at: null, agent: "klantenservice" },
+    { kind: "product_uitverkocht", name: "Product uitverkocht", enabled: false, max_per_day: 3, updated_at: null, agent: "shopify" },
+    { kind: "bestelling_geannuleerd", name: "Bestelling geannuleerd", enabled: false, max_per_day: 3, updated_at: null, agent: "klantenservice" },
   ];
   // Rechten per winkel (B321): moment van de laatste demo-controle.
   let shopRightsChecked: string | null = null;
@@ -2202,6 +2206,39 @@ export function createMockBackend(
   // B273: Studio-opdrachten uit een gesprek (opdracht → werk), zoals `studio_jobs.work_id` in de kern.
   const chatJobs = new Map<number, number>();
   const convTurns = new Map<number, AssistantTurn>();
+  const convSources = new Map<number, MessageSources>();
+  const convModels = new Map<number, string>();
+  const vraagtBron = (input: string) => {
+    const clean = input.trim().toLowerCase().replace(/[?!.\s]+$/, "");
+    return [
+      "waar komt dat vandaan",
+      "waar komt dit vandaan",
+      "waar komen die cijfers vandaan",
+      "waar komen deze cijfers vandaan",
+      "waar haal je dat vandaan",
+      "waar baseer je dat op",
+      "waarop baseer je dat",
+      "wat is je bron",
+      "wat zijn je bronnen",
+      "welke bron gebruikte je",
+      "welke bronnen gebruikte je",
+      "welke bronnen heb je gebruikt",
+      "welke bron heb je gebruikt",
+      "where does that come from",
+      "what are your sources",
+    ].includes(clean);
+  };
+  const bronnenDetailsTekst = (convId: number, en: boolean) => {
+    const latestMsg = [...convMessages].reverse().find((m) => m.conversation_id === convId && m.role === "assistent" && convSources.has(m.id));
+    const ov = latestMsg ? convSources.get(latestMsg.id) : undefined;
+    if (!ov || !ov.items.length) {
+      return en
+        ? "My previous answer did not use measured figures or external sources — it was general explanation or a conversational reply."
+        : "Bij mijn vorige antwoord zijn geen gemeten cijfers of koppelingen gebruikt — het was een gewone reactie of algemene uitleg.";
+    }
+    const head = en ? "Sources used for my previous answer:" : "Dit zijn de bronnen achter mijn vorige antwoord:";
+    return `${head}\n${ov.items.map((b) => `- ${b.label}: ${b.detail}`).join("\n")}`;
+  };
   const chatImages = (conversationId: number) =>
     [...chatJobs].flatMap(([jobId, workId]) => {
       const link = convWork.find((x) => x.conversation_id === conversationId && x.work_id === workId);
@@ -6039,6 +6076,30 @@ Map: ${folder ?? "~"}
       append(enabled ? "Gebeurtenis aangezet" : "Gebeurtenis uitgezet", `${k.name}: specialist inzetten (hooguit ${k.max_per_day} per dag)`, "Gebruiker");
       return { ...k };
     },
+    async selfDoneToday() {
+      const day = localDay();
+      const items = [
+        ...automationRunsStore
+          .filter((r) => (r.started_at ?? r.scheduled_for).startsWith(day) && r.state !== "gepland")
+          .map((r) => ({
+            category: "automatisering",
+            title: automations.find((a) => a.id === r.automation_id)?.title ?? `Automatisering #${r.automation_id}`,
+            why: "Geplande automatisering",
+            status: r.state,
+            at: r.started_at ?? r.scheduled_for,
+          })),
+        ...approvals
+          .filter((a) => a.status === "automatisch" && a.created_at.startsWith(day))
+          .map((a) => ({
+            category: "auto_goedkeuring",
+            title: `${a.title}${a.amount_cents !== null ? ` (${formatCents(a.amount_cents)})` : ""}`,
+            why: `Binnen automatische daglimiet van ${a.agent_name}`,
+            status: "goedgekeurd",
+            at: a.created_at,
+          })),
+      ].sort((a, b) => b.at.localeCompare(a.at));
+      return { day, paused: businessPaused, emergency_stop: stop.active, items };
+    },
     async shopContext() {
       // Zelfde regels als bedrijfscontext.rs: vers uitgerekend, geen gegevens = null (nooit 0), doelen alleen
       // uit goedgekeurde, gedeelde herinneringen met project "Winkel" of de naam van één winkel.
@@ -8780,6 +8841,28 @@ Map: ${folder ?? "~"}
         const reply =
           geheugenInGesprek(t, laatsteAria, vraagVoorLaatste) ??
           (vraagtActies(t) ? actiesStand() : null) ??
+          (vraagtBron(t) ? bronnenDetailsTekst(conv.id, /^(where|what)/i.test(t.trim())) : null) ??
+          ((() => {
+            const clean = t.trim().toLowerCase().replace(/[?!.\s]+$/, "");
+            const pats = [
+              "dit deed ik zelf",
+              "wat deed je zelf vandaag",
+              "wat deed je vandaag zelf",
+              "wat heeft arnet zelf gedaan",
+              "wat deden de routines vandaag",
+              "wat deden de automatiseringen vandaag",
+              "what did you do automatically today",
+            ];
+            return pats.some((p) => clean === p || clean.endsWith(p));
+          })()
+            ? await api.selfDoneToday().then((sd) => {
+                const lines = sd.items.length
+                  ? [`Dit deed ARNET vandaag zelf (${sd.day}, ${sd.items.length} punt(en)):`, ...sd.items.map((i) => `- ${i.title} — ${i.status} (waarom: ${i.why})`)]
+                  : [`Vandaag (${sd.day}) voerde ARNET niets zelfstandig uit — alles wacht op jouw goedkeuring of routines/gebeurtenissen staan uit.`];
+                if (sd.paused) lines.push("Let op: automatische winkelroutines staan momenteel op pauze.");
+                return lines.join("\n");
+              })
+            : null) ??
           (koppelingenGevraagd(t)
             ? `${KOPPELINGEN_KOP} (demo; alleen gelezen, niets verstuurd of gewijzigd):\n\nDit is de demo: er is niets echt gekoppeld, dus er valt niets te testen. In de app test ARNET hier elke AI-aanbieder en winkel alleen lezend, en zegt "niet getest" waar ARNET nog geen testaanroep heeft.`
             : null) ??
@@ -8888,6 +8971,21 @@ Map: ${folder ?? "~"}
         if (item) onStage?.("team", `${item.agent_name} aan het werk gezet`);
       }
       const mid = add("assistent", answer);
+      convModels.set(mid, conv.model_provider && conv.model_name ? `${conv.model_provider} · ${conv.model_name}` : "demo · voorbeeldmodel");
+      if (lower.includes("verkoop") || lower.includes("omzet")) {
+        convSources.set(mid, {
+          short_line: "Bron: Administratie · Eigen inschatting (geen gemeten bron)",
+          items: [
+            { soort: "administratie", label: "Administratie", detail: "Demo-overzicht zonder echte winkelkoppeling." },
+            { soort: "eigen_inschatting", label: "Eigen inschatting (geen gemeten bron)", detail: "In de demo staan alleen voorbeeldbestellingen." },
+          ],
+        });
+      } else if (/[€%]|\d/.test(t) && !wantsWork) {
+        convSources.set(mid, {
+          short_line: "Bron: Eigen opgave",
+          items: [{ soort: "eigen_opgave", label: "Eigen opgave", detail: "Gebaseerd op de cijfers die je zelf in je bericht opgaf." }],
+        });
+      }
       convTurns.set(mid, { message_id: mid, stages: recorded.filter((r) => r.kind !== "redenering"), thinking: "", ms: Date.now() - turnStart });
       for (const w of started) convWork.push({ conversation_id: conv.id, message_id: mid, work_id: w, reported: 0 });
       append("Vraag beantwoord", `gesprek #${conv.id}: "${t.slice(0, 120)}"`, "assistent");
@@ -8901,7 +8999,13 @@ Map: ${folder ?? "~"}
       if (!conv) throw "Dit gesprek bestaat niet (meer)";
       return {
         conversation: { ...conv },
-        messages: convMessages.filter((m) => m.conversation_id === id).map(({ conversation_id: _c, ...m }) => ({ ...m })),
+        messages: convMessages
+          .filter((m) => m.conversation_id === id)
+          .map(({ conversation_id: _c, ...m }) => ({
+            ...m,
+            ...(convSources.has(m.id) ? { sources: convSources.get(m.id) } : {}),
+            ...(convModels.has(m.id) ? { model_used: convModels.get(m.id) } : {}),
+          })),
         team: convWork.filter((x) => x.conversation_id === id).flatMap((x) => {
           const w = workItems.find((i) => i.id === x.work_id);
           return w ? [{ work_id: w.id, message_id: x.message_id, agent_id: w.agent_id, agent_name: w.agent_name, title: w.title, state: w.state, reported: x.reported ?? 0 }] : [];

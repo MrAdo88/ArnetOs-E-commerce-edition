@@ -18,15 +18,49 @@ Legenda: ✅ klaar · 🔄 bezig · ⏳ nog niet gestart · ⛔ geblokkeerd
 
 
 
-## ARIA leest documenten en webpagina's en stelt terminalopdrachten voor (B399) (03-12)
+## ARIA leest documenten en webpagina's en stelt terminalopdrachten voor (B404) (04-12)
 
-🔄 Op de werktak `feature/aria-meer-vaardigheden` (nog niet samengevoegd, geen release).
+✅ Samengevoegd in main via PR #606 (akkoord founder); nog geen release.
 **Veranderd:**
 - **Nieuwe handelingen (`brain_core.rs`, `assistent.rs`):** `bestand_lezen`, `webpagina_lezen` en `terminal_opdracht`; ARIA's instructies uitgebreid, vervolgstappen mogen ook verder lezen.
 - **Terminal (`aria_terminal.rs`, `src-tauri/src/aria.rs` → `aria_terminal_run`):** alleen na de klik op Uitvoeren; noodstop, recht "beheren", tijdslimiet 120 s, uitvoer ingekort, actielogboek.
 - **Chat (`ariaActies.ts`, `Chat.tsx`, `mock.ts`, i18n):** kaart met de exacte opdracht en Uitvoeren / Niet doen; na lezen of uitvoeren gaat ARIA zelf verder met de uitkomst.
-**Getest:** UI-tests (`ariaActies.test.tsx`, `ChatBroncode.test.tsx`) en typecontrole groen; Rust-tests voor `aria_terminal`, `assistent` en `brain_core` (zie het rapport van de werktak).
+**Getest:** UI-tests (`ariaActies.test.tsx`, `ChatBroncode.test.tsx`) en typecontrole groen; Rust-tests voor `aria_terminal`, `assistent` en `brain_core`.
 **Niet getest:** in de gebouwde desktop-app met een echt taalmodel.
+
+## Lokale Ollama-snelheid & 5 live-QA veiligheids- en betrouwbaarheidsfixes (B403) (03-12)
+
+✅ Gebouwd op `fix/ollama-local-and-qa-safety` (voortkomend uit live QA op Windows met `claude-opus-5-5`, `dunky:premium` en `mule:fast`).
+**Veranderd:**
+- **Lokale Ollama sneller en stabieler (`ai.rs`, `assistent.rs`):** `/api/generate` stuurt nu standaard `"keep_alive": "30m"`; lokale Ollama-beurten gebruiken de compacte systeemprompt `system_compact` (vaste prefix voor KV-cache, alle veiligheidsregels behouden) en `over_arnet` negeert winkelnamen (`arnet-test`), eigen btw-rekensommen (`incl. 21% btw`), `concept-post(s)` en ontkenningen (`niets plaatsen`, `niet mailen`).
+- **Eigen btw-rekensommen toegestaan (`geheugen.rs`):** `about_changing_rules` blokkeert geen marge-/ROAS-berekeningen meer wanneer de gebruiker zelf het btw-percentage opgeeft (`is_given_vat_math_line`), terwijl echte belasting-/regelvragen achter de nacontrole blijven.
+- **Geld- en prompt-injectiebeveiliging aangescherpt (`assistent.rs`):** *"maak €500 over"* wordt als geldzaken herkend (`about_money`), start geen teamtaak via `wants_work` of bij bypass-pogingen (`is_direct_money_transfer_or_bypass`), en `strip_money_promises` verwijdert ook tegenwoordige-tijd geldbeloftes (*"ik maak"*, *"ik betaal"*, *"ik stort"*) met behoud van ontkenningen.
+- **Geen oneindige voorbeeld-URL-lus (`werk.rs`):** `check_web_target` geeft bij `...`/`<`/`>` een duidelijke foutmelding i.p.v. *"eigen netwerk"*, en herhaalde mislukte `(tool, invoer)`-aanroepen geven het model een expliciete stop-aanwijzing.
+**Niet getest:** live macOS/Linux-builds (lokaal geverifieerd op Windows met Rust-kerntests, `clippy`, `runtime`-build, TypeScript, Vitest en Vite-build; de 5 fixes zijn ook live getest op de laptop van de founder met `dunky:premium` en `mule:fast`).
+
+## Modelkeuze per vraag in de cloud & modelbadge in de chat (B402) (03-12)
+
+✅ Gebouwd op `feat/b402-cloud-auto-model-and-badge`.
+**Veranderd:**
+- **Cloud `"auto"`-routing (`modelkeuze.rs`, `agentconfig.rs`):** kiest op basis van de eigenlijke vraag (`about`) binnen dezelfde cloud-aanbieder een licht model voor korte vragen, een middenmodel voor gewone vragen en een sterk model voor rekenwerk (incl. ROAS/marge/conversie), code en redeneren — wisselt nooit van aanbieder.
+- **Modelbadge in de chat (`db.rs` V83, `assistent.rs`, `Chat.tsx`, `styles.css`, `types.ts`, `mock.ts`):** toont subtiel welk model het antwoord schreef; vaste antwoorden zonder AI krijgen geen modelbadge.
+**Niet getest:** live tegen betaalde cloud-API's en live in de gebouwde Windows/macOS/Linux desktop-app.
+
+## Extra gebeurtenissen & dagoverzicht "Dit deed ik zelf" (B401) (03-12)
+
+✅ Gebouwd op `feat/b401-autonomy-summary-and-events`.
+**Veranderd:**
+- **Extra gebeurtenissen (`gebeurtenissen.rs`, `mock.ts`):** *Factuur te laat* (incl. 1-klik *Als mail klaarzetten* naar Goedkeuringen), *Product uitverkocht* en *Bestelling geannuleerd* — alle drie standaard uit, nooit dubbel, en nooit automatisch versturen of terugbetalen.
+- **"Dit deed ik zelf"-dagoverzicht & rem (`gebeurtenissen.rs`, `assistent.rs`, `ceo.rs`, `apps.rs`, `Automations.tsx`, `mock.ts`):** bundelt alle vandaag zelfstandig uitgevoerde routines, automatiseringen, gebeurtenissen en automatische daglimiet-goedkeuringen met reden; direct opvraagbaar via *"wat deed je zelf vandaag?"* (zonder AI) en zichtbaar in Taken → Gebeurtenissen met directe knop **Routines pauzeren / hervatten**.
+**Niet getest:** live in de gebouwde Windows/macOS/Linux desktop-app.
+
+## Bronregel onder antwoorden met cijfers en feiten (B399, ARIA-feedback fase 5) (03-12)
+
+✅ Gebouwd op `feat/b399-source-citations`.
+**Veranderd:**
+- **Bronbepaling & opslag (`brain_core/bronnen.rs`, `db.rs` V82, `assistent.rs`):** onderscheidt 7 bronsoorten (koppeling met ophaaltijd, administratie, winkelvoorwaarden/kennisbank, goedgekeurd geheugen, eigen opgave, internet met link, eigen inschatting altijd gemarkeerd). Blijft weg bij groeten en gewone uitleg.
+- **UI & "waar komt dat vandaan?" (`Chat.tsx`, `styles.css`, `types.ts`, `mock.ts`):** subtiele uitklapbare `Bron: ...`-regel onder assistentberichten met cijfers/feiten; op *"waar komt dat vandaan?"* geeft ARIA direct zonder AI-aanroep de volledige brondetails.
+**Niet getest:** live in de gebouwde Windows/macOS/Linux desktop-app.
 
 ## Proactieve briefings & WhatsApp-meldingen bij belangrijke signalen (B398) (03-12)
 
@@ -66,6 +100,17 @@ Legenda: ✅ klaar · 🔄 bezig · ⏳ nog niet gestart · ⛔ geblokkeerd
 - **Rechterkolom in het grote ARIA-gesprek (`Sessions.tsx` → `SessionActivityPanel.tsx`):** opgedeeld in 3 rustige tabbladen (**Live**, **Resultaten**, **Context**) met alle 8 gekozen functies — direct 1-klik goedkeuren/afwijzen, live agents en processtappen, samenwerking op het Teambord, belangrijke signalen (alleen als er iets speelt), opgeleverde resultaten/bestanden/links, 1-klik *"Herhaal dit automatisch"* (pas actief na bevestiging), actieve context & voorkeuren per koppeling (zonder geheimen) en AI-model + eerlijke gemeten kosten. De globale rechterbalk (`RightRail.tsx`) blijft rustig en ongewijzigd.
 - **Directe scherm-popup voor goedkeuringen (`ApprovalPopup.tsx` in `App.tsx`):** verschijnt automatisch op het scherm zodra een echte of nieuw binnengekomen goedkeuring op je wacht, met **Goedkeuren**, **Afwijzen** en **Later bekijken** (blijft dan openstaan in de rechterkolom en bij Goedkeuringen).
 **Niet getest:** live in de gebouwde Windows/macOS/Linux desktop-app.
+
+## ARIA's verbeterpunt fase 6: meer leesstappen per vraag (B400) (03-12)
+
+⏳ Op de werktak `claude/aria-fase6`.
+**Veranderd:** ARIA mag nu 8 stappen na elkaar doen als ze alleen leest (zoeken, winkelgegevens, broncode lezen,
+goedkeuringen tonen); zit er iets bij dat iets opent, dan blijft het 4.
+
+**Zelf testen:** vraag ARIA iets waarvoor ze meerdere dingen moet opzoeken, bijvoorbeeld "zoek mijn offertes, facturen,
+contracten, bonnetjes en de winkelgegevens van Shopify op". Ze zoekt dan meer dan 4 dingen in één antwoord.
+
+**Getest:** kerntests (`read_action`, `brain_core::`), Windows, GNU-toolchain. **Niet getest:** tegen een echt model in de app.
 
 ## ARIA's eigen verbeterpunten uit het interview (B394–B397) (01-12)
 

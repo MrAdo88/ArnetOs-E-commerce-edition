@@ -63,9 +63,11 @@ werktak `claude/aria-geheugen-in-chat`; samenvoegen in `main` en een release wac
 | 2 | Antwoorden markeren als goed of fout → testgeval in Evaluaties, "welke antwoorden heb ik gemarkeerd?" (ARIA's punt 2) | ✅ gebouwd (B395) |
 | 3 | "Controleer mijn koppelingen" met vier standen (plus "werkt niet") en alleen-lezen testaanroepen (Brain-keuze) | ✅ gebouwd (B396) voor AI-aanbieders en winkels; Meta/Notion/Google: eerlijk "niet getest", eigen testaanroep later |
 | 4 | Nacontrole na elke goedgekeurde of routine-actie (autonomie-keuze) | ✅ (B397): teruglezen bestond al voor de winkels; nu ook melding bij mislukt/onzeker, "hoe staan mijn acties?" en ARIA weet het. Automatisch opnieuw proberen bewust niet |
-| 5 | Bronregel onder antwoorden met cijfers en feiten | ⏳ wacht op akkoord |
-| 6 | Meer leesstappen per vraag (±10) met eerlijke tussenstand | ⏳ wacht op akkoord |
-| later | Modelkeuze per vraag in de cloud, extra gebeurtenissen, concepten als routine, "dit deed ik zelf"-samenvatting | idee |
+| 5 | Bronregel onder antwoorden met cijfers en feiten | ✅ gebouwd (B399): 7 bronsoorten, uitklapbare bronregel onder berichten met cijfers/feiten (weg bij groeten/uitleg) en direct antwoord op "waar komt dat vandaan?" zonder AI |
+| 6 | Meer leesstappen per vraag | ✅ gebouwd (B400): 8 als alles alleen leest, anders 4; automatische vervolgbeurten (betaalde AI-aanroepen) bewust nog 3 |
+| 7 | Extra gebeurtenissen (*factuur te laat*, *product uitverkocht*, *bestelling geannuleerd*) & "dit deed ik zelf"-samenvatting met pauzerem | ✅ gebouwd (B401): 3 extra gebeurtenissen standaard uit (altijd concept/Goedkeuringen), dagoverzicht `self_done_today` met reden in UI, briefing en chat (*"wat deed je zelf vandaag?"*) |
+| 8 | Modelkeuze per vraag in de cloud (`model = "auto"`) + modelbadge in de chat | ✅ gebouwd (B402): korte vragen naar licht model, ROAS/rekenwerk/code naar sterk model binnen dezelfde aanbieder; model zichtbaar onder elk AI-antwoord (weg zonder AI) |
+| later | Concepten als routine | idee |
 
 ## Wat bij het bouwen bleek
 

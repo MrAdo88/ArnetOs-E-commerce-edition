@@ -84,10 +84,10 @@ export type AriaStep =
   | { type: "arnetSourceBackups" }
   | { type: "arnetSourceRestore"; backupId: string }
   | { type: "arnetSourceTest"; target: "core" | "ui" | "tauri" }
-  /** B399: ARIA leest zelf een document (op naam) of een openbare webpagina en denkt daarna verder met de tekst. */
+  /** B404: ARIA leest zelf een document (op naam) of een openbare webpagina en denkt daarna verder met de tekst. */
   | { type: "readNamedDoc"; query: string }
   | { type: "readUrl"; url: string }
-  /** B399: een terminalopdracht die ARIA voorstelde; draait pas na de klik van de gebruiker op "Uitvoeren". */
+  /** B404: een terminalopdracht die ARIA voorstelde; draait pas na de klik van de gebruiker op "Uitvoeren". */
   | { type: "terminalRun"; command: string; folder: string | null; reason: string }
   /** B277: interactief browsen (link volgen vanaf gelezen pagina, terug/vooruit/herladen, bladwijzers). */
   | { type: "followLink"; index: number; url: string; text: string }
@@ -290,7 +290,7 @@ export interface AriaContext {
   approvals?: Approval[];
 }
 
-/** B399: zoveel tekens van een document of webpagina gaan hooguit mee naar de chat en naar ARIA. */
+/** B404: zoveel tekens van een document of webpagina gaan hooguit mee naar de chat en naar ARIA. */
 const READ_MAX = 6000;
 
 /** Review B382: alleen de broncode-handelingen uit een opdrachtzin van de AI (voor een vervolgstap); `null` als er geen zijn. */
@@ -771,7 +771,7 @@ function manage(body: string, text: string, targets: AriaTargets, ctx: AriaConte
   const fl = followLinkStep(body, ctx);
   if (fl) return fl;
   const rawBody = text.trim().replace(RAW_LEAD, "").replace(/[.!?]+$/, "").trim();
-  // B399: opdrachtzinnen van de kern ("lees document offerte.docx", "lees webpagina https://…").
+  // B404: opdrachtzinnen van de kern ("lees document offerte.docx", "lees webpagina https://…").
   const docRead = /^lees document (.{1,120})$/i.exec(rawBody);
   if (docRead && !/[\\/]/.test(docRead[1])) return { type: "readNamedDoc", query: docRead[1].trim() };
   const urlRead = /^lees webpagina (https?:\/\/\S{3,300})$/i.exec(text.trim().replace(RAW_LEAD, "").trim());

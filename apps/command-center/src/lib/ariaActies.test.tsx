@@ -1423,7 +1423,7 @@ describe("ARIA-acties (B102)", () => {
   });
 });
 
-describe("B399: ARIA leest zelf documenten en webpagina's en stelt terminalopdrachten voor", () => {
+describe("B404: ARIA leest zelf documenten en webpagina's en stelt terminalopdrachten voor", () => {
   it("leest een document op naam en een webpagina, zonder bevestiging (alleen lezen)", async () => {
     const backend = createMockBackend();
     const t = await backend.ariaTargets();

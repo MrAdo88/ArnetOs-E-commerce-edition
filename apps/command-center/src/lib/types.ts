@@ -547,6 +547,23 @@ export interface EventKind {
   agent: string;
 }
 
+/** B401 (ARIA-feedback): één zelfstandig uitgevoerde routine, automatisering, gebeurtenis of daglimiet-goedkeuring van vandaag. */
+export interface SelfDoneItem {
+  category: string;
+  title: string;
+  why: string;
+  status: string;
+  at: string;
+}
+
+/** B401: dagoverzicht "Dit deed ik zelf" met pauze- en noodstopstatus. */
+export interface SelfDoneSummary {
+  day: string;
+  paused: boolean;
+  emergency_stop: boolean;
+  items: SelfDoneItem[];
+}
+
 export interface EventRun {
   id: number;
   kind: string;
@@ -3754,11 +3771,26 @@ export interface AssistantConversation {
   model_provider?: string;
   model_name?: string;
 }
+export interface MessageSource {
+  soort: string;
+  label: string;
+  detail: string;
+}
+
+export interface MessageSources {
+  short_line: string;
+  items: MessageSource[];
+}
+
 export interface AssistantMessage {
   id: number;
   role: "gebruiker" | "assistent";
   content: string;
   created_at: string;
+  /** B399 (ARIA-feedback fase 5): bronregel + details bij cijfers en feiten; afwezig bij groeten/uitleg. */
+  sources?: MessageSources | null;
+  /** B402 (ARIA-feedback): welk AI-model dit antwoord schreef (afwezig bij vaste antwoorden zonder AI). */
+  model_used?: string | null;
 }
 export interface AssistantTeamTask {
   work_id: number;
@@ -3819,7 +3851,7 @@ export interface AssistantView {
   action?: string | null;
   /** B382: voorgestelde wijziging in de lokale broncode (eerst diff, dan pas "Toepassen"). */
   code_wijziging?: { bestand: string; oud: string; nieuw: string; reden: string } | null;
-  /** B399: voorgestelde terminalopdracht (eerst de exacte opdracht tonen, dan pas "Uitvoeren"). */
+  /** B404: voorgestelde terminalopdracht (eerst de exacte opdracht tonen, dan pas "Uitvoeren"). */
   terminal_opdracht?: { opdracht: string; map?: string | null; reden: string } | null;
 }
 
