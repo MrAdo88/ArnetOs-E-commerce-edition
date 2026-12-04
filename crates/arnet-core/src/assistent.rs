@@ -2143,6 +2143,7 @@ controleren (\'controleer belangrijke signalen\', \'welke belangrijke signalen z
 via WhatsApp of bureaublad sturen (\'stuur mijn briefing via WhatsApp\'), \
 bronnen achter cijfers en feiten tonen (\'waar komt dat vandaan?\', \'welke bronnen heb je gebruikt?\'), \
 het dagoverzicht van zelfstandig uitgevoerde routines, automatiseringen en gebeurtenissen tonen (\'wat deed je zelf vandaag?\', \'dit deed ik zelf\'), \
+gebeurtenissen bekijken en na bevestiging aan- of uitzetten (\'toon mijn gebeurtenissen\', \'zet gebeurtenis factuur te laat aan\', \'zet lage voorraad uit\'), \
 en de eigen ArnetOS-broncode inspecteren, doorzoeken, testen (\'draai arnetos tests\') en \
 (na goedkeuring van de gebruiker, met automatische back-up en git-diff) aanpassen (\'toon arnetos broncode\', \'zoek in \
 arnetos code naar ...\', \'vervang in arnetos bestand ... \"oud\" door \"nieuw\"\'). Vraagt de gebruiker OF je iets uit deze lijst kunt, of kwam zo\'n verzoek toch bij jou terecht, \

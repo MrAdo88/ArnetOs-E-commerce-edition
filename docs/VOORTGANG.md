@@ -18,6 +18,15 @@ Legenda: ✅ klaar · 🔄 bezig · ⏳ nog niet gestart · ⛔ geblokkeerd
 
 
 
+## Gebeurtenissen in de ARIA-chat, proactieve voorstellen & gebundelde concepten (B404) (04-12)
+
+✅ Gebouwd op `feat/b404-events-chat-and-suggestions` (slotfase van `docs/ARIA-FEEDBACK.md`).
+**Veranderd:**
+- **Gebeurtenissen vanuit de ARIA-chat (`ariaActies.ts`, `assistent.rs`, `mock.ts`):** *"toon mijn gebeurtenissen"*, *"zet gebeurtenis factuur te laat aan"* en *"zet lage voorraad uit"* (altijd met bevestigingskaart, nooit door de AI, nooit aanzetten bij noodstop).
+- **Proactieve gebeurtenis-voorstellen (`gebeurtenissen.rs`, `planner.rs`, `apps.rs`, `Automations.tsx`, `mock.ts`):** stelt uitgeschakelde gebeurtenissen voor op basis van echte gegevens of herhaalde vragen, met 1-klik **Aanzetten** en **Negeren** (hergebruikt `workflow-suggesties-genegeerd.json`).
+- **Gebundeld mailconcepten naar Goedkeuringen (`gebeurtenissen.rs`, `apps.rs`, `Automations.tsx`):** knop *"Alle klare concepten naar Goedkeuringen zetten"* plaatst volledige afgeronde gebeurtenis-mailconcepten in één keer bij Goedkeuringen via `mail_klaarzetten` (verstuurt nooit zelf).
+**Niet getest:** live in de gebouwde Windows/macOS/Linux desktop-app.
+
 ## Lokale Ollama-snelheid & 5 live-QA veiligheids- en betrouwbaarheidsfixes (B403) (03-12)
 
 ✅ Gebouwd op `fix/ollama-local-and-qa-safety` (voortkomend uit live QA op Windows met `claude-opus-5-5`, `dunky:premium` en `mule:fast`).

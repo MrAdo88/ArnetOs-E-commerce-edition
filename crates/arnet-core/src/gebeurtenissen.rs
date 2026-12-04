@@ -983,6 +983,171 @@ pub fn self_done_text(s: &SelfDoneSummary, english: bool) -> String {
     lines.join("\n")
 }
 
+// ---------------------------------------------------------------------------------------------------------------
+// B404 (ARIA-feedback):
+// 1) Proactieve gebeurtenis-voorstellen ("zelf voorstellen om iets aan te zetten"): alleen voor gebeurtenissen die
+//    nu UIT staan, gebaseerd op echte metingen of herhaalde gebruikersvragen, hooguit één keer (via bestaande
+//    `planner::dismiss_suggestion` met sleutel `event:<kind>`), leeg bij noodstop.
+// 2) Concepten bundelen naar Goedkeuringen ("concepten als routine"): zet alle klare mailconcepten in één keer
+//    klaar als losse goedkeuringskaarten via `mail_klaarzetten`; verstuurt nooit zelf iets.
+
+#[derive(Clone, Debug, PartialEq, Serialize)]
+pub struct EventSuggestion {
+    pub key: String,
+    pub kind: String,
+    pub name: String,
+    pub why: String,
+    pub what_it_does: String,
+    pub max_per_day: i64,
+}
+
+fn chat_topic_count(conn: &Connection, keywords: &[&str]) -> i64 {
+    let since = (chrono::Utc::now() - chrono::Duration::days(30)).to_rfc3339_opts(chrono::SecondsFormat::Secs, true);
+    let Ok(mut stmt) = conn.prepare(
+        "SELECT lower(content) FROM conversation_messages WHERE role = 'gebruiker' AND soort != 'opdracht' AND created_at >= ?1 ORDER BY id DESC LIMIT 200",
+    ) else {
+        return 0;
+    };
+    let rows = match stmt.query_map([since], |r| r.get::<_, String>(0)) {
+        Ok(r) => r,
+        Err(_) => return 0,
+    };
+    rows.flatten().filter(|msg| keywords.iter().any(|k| msg.contains(k))).count() as i64
+}
+
+/// B404: echte voorstellen voor gebeurtenissen die nog uit staan. Nooit verzonnen, nooit bij noodstop,
+/// en genegeerde sleutels (`event:<kind>`) komen niet terug.
+pub fn suggest_events(conn: &Connection, paths: &Paths) -> Result<Vec<EventSuggestion>, String> {
+    if emergency_active(paths) {
+        return Ok(vec![]);
+    }
+    let dismissed = crate::planner::load_dismissed(paths);
+    let is_dismissed = |kind: &str| dismissed.iter().any(|k| k == &format!("event:{kind}"));
+    let mut out = Vec::new();
+
+    // 1. Lage voorraad (Shopify-aanvulvoorstellen met echt tekort).
+    let low_cfg = config(conn)?;
+    if !low_cfg.enabled && !is_dismissed(LAGE_VOORRAAD) {
+        let low_count = crate::aanvullen::suggestions(conn)?.into_iter().filter(|s| s.order_qty > 0).count();
+        if low_count > 0 {
+            out.push(EventSuggestion {
+                key: format!("event:{LAGE_VOORRAAD}"),
+                kind: LAGE_VOORRAAD.into(),
+                name: "Lage voorraad".into(),
+                why: format!("Er {word} nu {low_count} product(en) bijna op volgens je winkelgegevens.", word = if low_count == 1 { "is" } else { "zijn" }),
+                what_it_does: "Zet het team aan het werk voor een aanvul- en actieadvies; bestelt en wijzigt niets zonder jouw goedkeuring.".into(),
+                max_per_day: low_cfg.max_per_day,
+            });
+        }
+    }
+
+    // 2. Zakelijke & winkelgebeurtenissen (alleen als uit, specialist beschikbaar in deze editie, niet genegeerd).
+    for cfg in kind_configs(conn)? {
+        if cfg.enabled || cfg.agent.is_empty() || is_dismissed(&cfg.kind) {
+            continue;
+        }
+        let why: Option<String> = match cfg.kind.as_str() {
+            FACTUUR_TE_LAAT => {
+                let n = onderwerpen(conn, FACTUUR_TE_LAAT)?.len();
+                (n > 0).then(|| format!("Er staan nu {n} vervallen factuur/facturen open."))
+            }
+            PRODUCT_UITVERKOCHT => {
+                let n = onderwerpen(conn, PRODUCT_UITVERKOCHT)?.len();
+                (n > 0).then(|| format!("Er staan nu {n} actieve product(en) met voorraad 0 in je webshop."))
+            }
+            BESTELLING_GEANNULEERD => {
+                let n = onderwerpen(conn, BESTELLING_GEANNULEERD)?.len();
+                (n > 0).then(|| format!("Er zijn {n} geannuleerde bestelling(en) gevonden in je winkelgegevens."))
+            }
+            FACTUUR_BETAALD => {
+                let n = chat_topic_count(conn, &["bedankmail", "factuur betaald", "betaling bedanken"]);
+                (n >= 2).then(|| format!("Je vroeg de afgelopen 30 dagen {n}× handmatig om opvolging na een betaalde factuur."))
+            }
+            OFFERTE_GEACCEPTEERD => {
+                let n = chat_topic_count(conn, &["offerte geaccepteerd", "offerte bevestigen", "bevestigingsmail offerte"]);
+                (n >= 2).then(|| format!("Je vroeg de afgelopen 30 dagen {n}× handmatig om opvolging van een geaccepteerde offerte."))
+            }
+            NIEUWE_KLANT => {
+                let n = chat_topic_count(conn, &["welkomstmail", "nieuwe klant", "klant verwelkomen"]);
+                (n >= 2).then(|| format!("Je vroeg de afgelopen 30 dagen {n}× handmatig om een welkomstbericht voor een nieuwe klant."))
+            }
+            _ => None,
+        };
+        if let Some(why) = why {
+            let what_it_does = match cfg.kind.as_str() {
+                PRODUCT_UITVERKOCHT => "Stelt automatisch een kort opvolg- en aanvulvoorstel op; wijzigt nooit zelf prijs, voorraad of status.",
+                BESTELLING_GEANNULEERD => "Maakt een kort opvolg- en voorraadcontrole-overzicht; betaalt nooit zelf terug en verstuurt niets zonder goedkeuring.",
+                _ => "Schrijft automatisch een conceptmail klaar bij Taken; verstuurt nooit iets zonder jouw goedkeuring.",
+            };
+            out.push(EventSuggestion {
+                key: format!("event:{}", cfg.kind),
+                kind: cfg.kind,
+                name: cfg.name,
+                why,
+                what_it_does: what_it_does.into(),
+                max_per_day: cfg.max_per_day,
+            });
+        }
+    }
+    Ok(out)
+}
+
+#[derive(Clone, Debug, PartialEq, Serialize)]
+pub struct ConceptBundleResult {
+    pub queued: usize,
+    pub skipped: Vec<String>,
+}
+
+/// B404 (ARIA-feedback: "concepten als routine, gebundeld bij Goedkeuringen"):
+/// zet alle afgeronde mailconcepten uit gebeurtenissen die nog geen open goedkeuringskaart hebben
+/// in één keer klaar bij Goedkeuringen via `mail_klaarzetten`. Verstuurt NOOIT zelf iets.
+pub fn propose_ready_mail_bundle(
+    conn: &Connection,
+    paths: &Paths,
+    settings: &crate::store::Settings,
+    preferred_app: Option<&str>,
+) -> Result<ConceptBundleResult, String> {
+    if emergency_active(paths) {
+        return Err("Noodstop is actief: er worden geen concepten klaargezet zolang de noodstop aan staat.".into());
+    }
+    let mut queued = 0usize;
+    let mut skipped = Vec::new();
+    for item in mail_werk(conn, 25)? {
+        if item.state != crate::werk::COMPLETED {
+            continue;
+        }
+        if let Some(st) = item.mail_status.as_deref() {
+            if !kaart_vrij(st) {
+                continue;
+            }
+        }
+        let concept = match mail_concept(conn, settings, item.work_id) {
+            Ok(c) => c,
+            Err(why) => {
+                skipped.push(format!("{}: {why}", item.name));
+                continue;
+            }
+        };
+        let app = preferred_app
+            .filter(|p| concept.apps.iter().any(|a| a == p))
+            .map(String::from)
+            .unwrap_or_else(|| concept.apps[0].clone());
+        match mail_klaarzetten(conn, paths, settings, item.work_id, &app, &concept.to, &concept.subject, &concept.body) {
+            Ok(_) => queued += 1,
+            Err(why) => skipped.push(format!("{}: {why}", item.name)),
+        }
+    }
+    if queued > 0 {
+        let _ = append_log(
+            paths,
+            ACTOR,
+            "Concepten gebundeld bij Goedkeuringen",
+            &format!("{queued} mailconcept(en) klaargezet voor goedkeuring ({} overgeslagen)", skipped.len()),
+        );
+    }
+    Ok(ConceptBundleResult { queued, skipped })
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -1355,5 +1520,74 @@ mod tests {
         assert!(vraagt_dit_deed_ik_zelf("Wat deden de routines vandaag?"));
         assert!(vraagt_dit_deed_ik_zelf("What did you do automatically today?"));
         assert!(!vraagt_dit_deed_ik_zelf("Wat is mijn omzet vandaag?"));
+    }
+
+    #[test]
+    fn b404_suggest_events_detects_real_signals_and_respects_dismiss_and_stop() {
+        let (_d, p, conn) = setup();
+        // Lege database → geen verzonnen voorstellen.
+        assert!(suggest_events(&conn, &p).unwrap().is_empty());
+
+        // Echte vervallen factuur + actief uitverkocht product → twee concrete voorstellen.
+        let inv = crate::facturatie::create_concept(&conn, &p, &crate::facturatie::NewInvoice {
+            customer_vat_id: String::new(), customer_name: "Klant Bakker".into(), customer_email: "bakker@voorbeeld.nl".into(),
+            customer_address: String::new(), notes: String::new(),
+            lines: vec![crate::facturatie::Line { description: "Dienst".into(), quantity: 1, unit_cents: 8_000, vat_code: "hoog".into() }],
+        }).unwrap();
+        conn.execute("UPDATE invoices SET status = 'verstuurd', number = '2026-044', due_date = '2025-02-01' WHERE id = ?1", [inv.id]).unwrap();
+        conn.execute(
+            "INSERT INTO shopify_products (id, title, status, inventory, tracks_inventory, price_cents) VALUES ('gid://shopify/Product/404', 'Koffiemok', 'ACTIVE', 0, 1, 1495)",
+            [],
+        ).unwrap();
+
+        let sugs = suggest_events(&conn, &p).unwrap();
+        assert_eq!(sugs.len(), 2, "{sugs:?}");
+        assert!(sugs.iter().any(|s| s.kind == FACTUUR_TE_LAAT && s.what_it_does.contains("zonder jouw goedkeuring")));
+        assert!(sugs.iter().any(|s| s.kind == PRODUCT_UITVERKOCHT));
+
+        // Eén voorstel negeren → komt niet meer terug; de andere blijft wel.
+        crate::planner::dismiss_suggestion(&p, "event:factuur_te_laat").unwrap();
+        let after = suggest_events(&conn, &p).unwrap();
+        assert_eq!(after.len(), 1);
+        assert_eq!(after[0].kind, PRODUCT_UITVERKOCHT);
+
+        // Noodstop aan → altijd leeg.
+        crate::store::set_emergency_stop(&p, true, "test").unwrap();
+        assert!(suggest_events(&conn, &p).unwrap().is_empty());
+    }
+
+    #[test]
+    fn b404_propose_ready_mail_bundle_queues_approvals_and_never_sends() {
+        let (_d, p, conn) = setup();
+        set_kind_config(&conn, &p, FACTUUR_BETAALD, true, 5).unwrap();
+        set_kind_config(&conn, &p, FACTUUR_TE_LAAT, true, 5).unwrap();
+        crate::apps::set_account(&conn, &p, "google", "ik@gmail.com", "").unwrap();
+
+        betaalde_factuur(&conn, &p, "2026-101", "2026-12-01T10:00:00Z");
+        let laat = crate::facturatie::create_concept(&conn, &p, &crate::facturatie::NewInvoice {
+            customer_vat_id: String::new(), customer_name: "Klant Vos".into(), customer_email: "vos@voorbeeld.nl".into(),
+            customer_address: String::new(), notes: String::new(),
+            lines: vec![crate::facturatie::Line { description: "Hosting".into(), quantity: 1, unit_cents: 9_900, vat_code: "hoog".into() }],
+        }).unwrap();
+        conn.execute("UPDATE invoices SET status = 'verstuurd', number = '2026-102', due_date = '2025-01-15' WHERE id = ?1", [laat.id]).unwrap();
+
+        let runs = check_business(&conn, &p).unwrap();
+        assert_eq!(runs.len(), 2);
+        for r in &runs {
+            conn.execute(
+                "UPDATE work_items SET state = 'COMPLETED', result = 'Beste klant,\n\nHierbij een korte update.\n\nMet vriendelijke groet,\nArnet' WHERE id = ?1",
+                [r.root_id],
+            ).unwrap();
+        }
+        let s = crate::store::Settings::default();
+        let bundle = propose_ready_mail_bundle(&conn, &p, &s, None).unwrap();
+        assert_eq!(bundle.queued, 2, "{bundle:?}");
+        assert!(bundle.skipped.is_empty());
+        // Tweede keer bundelen maakt geen dubbele goedkeuringskaarten.
+        let second = propose_ready_mail_bundle(&conn, &p, &s, None).unwrap();
+        assert_eq!(second.queued, 0);
+        // Alles wacht op goedkeuring, niets verstuurd.
+        let waiting: i64 = conn.query_row("SELECT COUNT(*) FROM app_actions WHERE kind = 'mail_versturen' AND status = 'wacht_op_goedkeuring'", [], |r| r.get(0)).unwrap();
+        assert_eq!(waiting, 2);
     }
 }
