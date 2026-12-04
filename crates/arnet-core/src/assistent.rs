@@ -4495,6 +4495,22 @@ mod tests {
         assert_eq!(seen.lock().unwrap().len(), 1, "geen AI voor het onthouden");
     }
 
+    /// B406: ARIA weet welke concepten ARNET al vanzelf klaarzet, met de echte stand, en zegt niet dat routines alleen
+    /// prijs en voorraad kunnen.
+    #[test]
+    fn b406_aria_weet_wat_al_vanzelf_klaarstaat() {
+        let (_d, _p, conn) = setup();
+        let ecom = crate::edition::by_id("e-commerce");
+        let uit = crate::brain_core::feiten::klaarzetten_feit(&Settings::default(), &ecom);
+        assert!(uit.contains("betalingsherinneringen voor te late facturen") && uit.contains("hooguit 2 keer"), "{uit}");
+        assert!(uit.contains("Klantenservice staat uit") && uit.contains("automatisering") && uit.contains("Zeg dus niet dat routines alleen"), "{uit}");
+        let aan = Settings { support_enabled: true, support_ai: true, ..Settings::default() };
+        assert!(crate::brain_core::feiten::klaarzetten_feit(&aan, &ecom).contains("krijgen vanzelf een conceptantwoord (staat aan)"));
+        // Het hoort bij het brein-feit dat ARIA krijgt als het over haarzelf of ARNET gaat.
+        let f = brein_feit(&conn, &Settings::default(), &ecom, "ceo", None);
+        assert!(f.contains("Concepten klaarzetten als routine"), "{f}");
+    }
+
     #[test]
     fn b345_brein_feit_volgt_editie_en_echt_model() {
         let (_d, _p, conn) = setup();
