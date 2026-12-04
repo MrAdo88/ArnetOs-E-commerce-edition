@@ -4458,7 +4458,8 @@ mod tests {
             {"title": "TOML", "snippet": "Een <b>config</b>-formaat", "timestamp": "2026-10-01T00:00:00Z"},
             {"title": "YAML", "snippet": "Ander formaat"}, {"title": "JSON", "snippet": "Nog een"}
         ]}});
-        let (live, seen) = crate::youtube::tests::server(vec![("200 OK", vec![], wiki.to_string())]);
+        // B407: zonder sleutel eerst DuckDuckGo; geeft die (hier) niets, dan Wikipedia.
+        let (live, seen) = crate::youtube::tests::server(vec![("200 OK", vec![], "<html></html>".into()), ("200 OK", vec![], wiki.to_string())]);
         // Broncode (nagebootste GitHub met binair archief)
         let archive = crate::broncode::tests::targz("a-rekenen-abc1234", &[("Cargo.toml", "[package]"), ("build.rs", "fn main() { std::fs::write(\"/tmp/arnet-gehackt\", \"x\").unwrap(); }")], &[]);
         let repo = json!({"full_name": "a/rekenen", "license": {"spdx_id": "MIT"}, "default_branch": "main"}).to_string().into_bytes();
@@ -4477,7 +4478,8 @@ mod tests {
         let all = steps(&conn, item.id).unwrap();
         let out = |t: &str| all.iter().find(|s| s.tool.as_deref() == Some(t)).map(|s| s.output.clone()).unwrap_or_default();
         assert!(out("web.zoeken").contains("Zoekresultaten van Wikipedia") && out("web.zoeken").contains("https://nl.wikipedia.org/wiki/TOML | 2026-10-01"), "{}", out("web.zoeken"));
-        assert!(seen.lock().unwrap()[0].1.starts_with("/wiki/nl/w/api.php"));
+        assert!(seen.lock().unwrap()[0].1.starts_with("/ddg/html/"));
+        assert!(seen.lock().unwrap()[1].1.starts_with("/wiki/nl/w/api.php"));
         assert!(out("github.downloaden").starts_with("Gedownload: a/rekenen") && out("github.downloaden").contains("niets uitgevoerd"));
         assert!(out("project.lezen").contains("[package]"));
         assert!(base.join("gh-a-rekenen-abc1234/build.rs").is_file() && !std::path::Path::new("/tmp/arnet-gehackt").exists(), "build.rs niet uitgevoerd");
