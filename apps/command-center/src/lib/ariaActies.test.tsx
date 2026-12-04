@@ -1422,3 +1422,52 @@ describe("ARIA-acties (B102)", () => {
     expect(noCh.next).toEqual({ label: "Meldingen instellen", page: "settings", focus: "meldingen" });
   });
 });
+
+describe("B404: ARIA leest zelf documenten en webpagina's en stelt terminalopdrachten voor", () => {
+  it("leest een document op naam en een webpagina, zonder bevestiging (alleen lezen)", async () => {
+    const backend = createMockBackend();
+    const t = await backend.ariaTargets();
+    const p = (s: string) => parseAriaCommand(s, PAGES_ALL, t);
+    const d = deps(backend);
+    expect(p("lees webpagina https://winkel-demo.nl/actie")).toEqual([{ type: "readUrl", url: "https://winkel-demo.nl/actie" }]);
+    const [page] = await runAriaSteps(p("lees webpagina https://winkel-demo.nl/actie")!, d);
+    expect(page.outcome).toBe("gelukt");
+    expect(page.message).toContain("20% korting");
+    expect(page.confirm).toBeUndefined();
+
+    const name = "Offerte Jansen.docx";
+    expect(p(`lees document ${name}`)).toEqual([{ type: "readNamedDoc", query: name }]);
+    const [doc] = await runAriaSteps(p(`lees document ${name}`)!, d);
+    expect(doc.outcome).toBe("gelukt");
+    expect(doc.message).toContain("Offerte Jansen");
+    expect(doc.confirm).toBeUndefined();
+    const [missing] = await runAriaSteps(p("lees document bestaat-echt-niet-xyz.docx")!, d);
+    expect(missing.outcome).toBe("mislukt");
+  });
+
+  it("vervolgstappen mogen verder lezen, maar niets openen", async () => {
+    const { onlySourceActions } = await import("./ariaActies");
+    expect(onlySourceActions("open nu.nl; lees document a.txt; lees webpagina https://example.org/")).toBe("lees document a.txt; lees webpagina https://example.org/");
+  });
+
+  it("een terminalopdracht draait pas na Uitvoeren, en niet zonder het recht 'beheren' of bij de noodstop", async () => {
+    const backend = createMockBackend();
+    const d = deps(backend);
+    const step: AriaStep = { type: "terminalRun", command: "Get-ChildItem; whoami", folder: null, reason: "Kijken" };
+    // Recht "beheren" staat standaard uit: dan geen voorstel.
+    const [blocked] = await runAriaSteps([step], d);
+    expect(blocked.confirm).toBeUndefined();
+    await backend.patchSettings({ aria_beheren: true, revision: (await backend.getSettings()).revision ?? "" });
+    const [ask] = await runAriaSteps([step], d);
+    expect(ask.outcome).toBe("onbekend");
+    expect(ask.confirm).toEqual({ kind: "terminal", command: "Get-ChildItem; whoami", folder: null });
+    expect(ask.message).toContain("> Get-ChildItem; whoami");
+    const done = await confirmAction(backend, ask.confirm!);
+    expect(done.ok).toBe(true);
+    expect(done.message).toContain("Terminal: klaar");
+    await backend.setEmergencyStop(true, "test");
+    const stopped = await confirmAction(backend, ask.confirm!);
+    expect(stopped.ok).toBe(false);
+    expect(stopped.message).toContain("noodstop");
+  });
+});

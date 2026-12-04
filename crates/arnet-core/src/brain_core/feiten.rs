@@ -356,6 +356,9 @@ en wissen bij Agents → Instellingen → Geheugen. Voorstellen die op goedkeuri
         "  • Na een goedgekeurde wijziging in een winkel (prijs, voorraad, publiceren, nieuw product bij Shopify, WooCommerce, bol.com of Amazon) leest ARNET de nieuwe waarde meteen terug. Klopt die niet of lukt teruglezen niet, dan heet de actie 'onzeker', nooit 'gedaan'. Mislukte en onzekere acties komen als melding en worden nooit vanzelf opnieuw geprobeerd (een tweede poging kan dubbel versturen). 'Hoe staan mijn acties?' toont de echte stand van goedkeuringen en uitgevoerde acties. \
 Een lijst handelingen die alleen lezen mag 8 stappen hebben; zit er iets bij dat iets opent, dan hooguit 4."
             .to_string(),
+        // B404
+        "  • Jij kunt zelf documenten uit de bekende mappen en openbare webpagina's lezen en daarna verder denken met de tekst. Je kunt ook een opdracht in de terminal van de computer voorstellen (PowerShell op Windows): de gebruiker ziet de exacte opdracht en klikt zelf op Uitvoeren, daarna krijg je de uitvoer terug. Bij de noodstop of zonder het recht 'beheren' draait er niets."
+            .to_string(),
         gebeurtenis,
         model_regel,
         zelf.to_string(),

@@ -18,6 +18,16 @@ Legenda: ✅ klaar · 🔄 bezig · ⏳ nog niet gestart · ⛔ geblokkeerd
 
 
 
+## ARIA leest documenten en webpagina's en stelt terminalopdrachten voor (B404) (04-12)
+
+✅ Samengevoegd in main via PR #606 (akkoord founder); nog geen release.
+**Veranderd:**
+- **Nieuwe handelingen (`brain_core.rs`, `assistent.rs`):** `bestand_lezen`, `webpagina_lezen` en `terminal_opdracht`; ARIA's instructies uitgebreid, vervolgstappen mogen ook verder lezen.
+- **Terminal (`aria_terminal.rs`, `src-tauri/src/aria.rs` → `aria_terminal_run`):** alleen na de klik op Uitvoeren; noodstop, recht "beheren", tijdslimiet 120 s, uitvoer ingekort, actielogboek.
+- **Chat (`ariaActies.ts`, `Chat.tsx`, `mock.ts`, i18n):** kaart met de exacte opdracht en Uitvoeren / Niet doen; na lezen of uitvoeren gaat ARIA zelf verder met de uitkomst.
+**Getest:** UI-tests (`ariaActies.test.tsx`, `ChatBroncode.test.tsx`) en typecontrole groen; Rust-tests voor `aria_terminal`, `assistent` en `brain_core`.
+**Niet getest:** in de gebouwde desktop-app met een echt taalmodel.
+
 ## Lokale Ollama-snelheid & 5 live-QA veiligheids- en betrouwbaarheidsfixes (B403) (03-12)
 
 ✅ Gebouwd op `fix/ollama-local-and-qa-safety` (voortkomend uit live QA op Windows met `claude-opus-5-5`, `dunky:premium` en `mule:fast`).
