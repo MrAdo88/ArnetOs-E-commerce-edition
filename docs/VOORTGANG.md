@@ -18,6 +18,21 @@ Legenda: ✅ klaar · 🔄 bezig · ⏳ nog niet gestart · ⛔ geblokkeerd
 
 
 
+## ARIA zoekt op in één stap, zonder browser (B410) (04-12)
+
+⏳ Op de werktak `feature/aria-web-zoeken`.
+**Veranderd:** bovenop het onderzoek van B407: vraag je ARIA iets van buiten ARNET (nieuws, prijzen, producten, regels),
+dan zoekt ze het meteen zelf op, zonder te vragen en zonder browser. ARNET zoekt en leest de beste 4 pagina's tegelijk
+op de achtergrond (één per website, alleen openbare adressen, zonder jouw inlog of cookies), en ARIA antwoordt in één
+vervolgstap met [1], [2] in de tekst. De gelezen sites staan op de onderzoekskaart en onder het antwoord. Google openen
+in de browser doet ze alleen nog als je daar zelf om vraagt.
+
+**Zelf testen:** vraag ARIA "wat kost de nieuwste iPhone in Nederland?". Er gaat geen browser open; de kaart toont
+"Opzoeken op internet…" en daarna de gelezen sites, en ARIA antwoordt met bronnummers.
+
+**Getest:** `zoeken::`, `brain_core::`, `assistent::`, `aria_web::` (Windows, GNU-toolchain), de echte zoekopdracht
+`echt_onderzoek` (4 pagina's gelezen in ±3 s) en de vitest-tests voor `ariaActies`, `ChatResearch` en de vervolgstap.
+**Niet getest:** tegen een echt model in de app.
 ## Concepten als routine (B409) (04-12)
 
 ✅ Op main (PR #622).

@@ -4236,6 +4236,13 @@ export interface AriaWebSearch {
   treffers: { titel: string; url: string; fragment: string; tijd: string | null }[];
   opgehaald: string;
 }
+/** B410: opzoeken zoals een chatassistent: genummerde bronnen die ARNET op de achtergrond las (geen browser). */
+export interface AriaWebResearch {
+  vraag: string;
+  aanbieder: string;
+  bronnen: { nr: number; titel: string; url: string; tekst: string; alleen_fragment: boolean; waarschuwingen: string[] }[];
+  opgehaald: string;
+}
 /** B156: laatste nieuws (NOS, Tweakers), per bericht bron, link en tijd. */
 export interface AriaNews {
   onderwerp: string;

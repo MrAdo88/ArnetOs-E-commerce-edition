@@ -111,3 +111,36 @@ describe("B407: ARIA doet onderzoek op internet en laat zien welke sites ze las"
     expect(screen.getByText("consumentenbond.nl")).toBeTruthy();
   });
 });
+
+describe("B410: opzoeken in één stap op de onderzoekskaart", () => {
+  it("toont de zoekopdracht en alleen de echt gelezen sites; de volledige tekst staat ingeklapt", () => {
+    const step = { type: "webResearch", query: "hoogste berg europa" } as AriaStep;
+    expect(isResearch([step])).toBe(true);
+    const result: AriaResult = {
+      step,
+      outcome: "gelukt",
+      message: "Opgezocht op internet",
+      record: "Gelezen: Mont Blanc (https://nl.wikipedia.org/wiki/Mont_Blanc)\nDe Mont Blanc is 4806 m hoog.",
+      web: {
+        kind: "research",
+        query: "hoogste berg europa",
+        provider: "DuckDuckGo",
+        pages: [
+          { url: "https://nl.wikipedia.org/wiki/Mont_Blanc", title: "Mont Blanc", ok: true },
+          { url: "https://bergen.nl/x", title: "Niet gelezen", ok: false },
+        ],
+      },
+    };
+    render(<ResearchCard steps={[step]} results={[result]} />);
+    expect(screen.getByText("1 website gelezen")).toBeTruthy();
+    expect(screen.getByText("“hoogste berg europa”")).toBeTruthy();
+    expect(screen.getByText("wikipedia.org", { exact: false })).toBeTruthy();
+    expect(screen.queryByText("bergen.nl")).toBeNull();
+    fireEvent.click(screen.getByText("Wat ARIA las"));
+    expect(screen.getByText(/De Mont Blanc is 4806 m hoog/)).toBeTruthy();
+  });
+
+  it("laat opnieuw opzoeken toe in een vervolgstap", () => {
+    expect(onlySourceActions("open nu.nl; zoek bronnen op internet over mont blanc")).toBe("zoek bronnen op internet over mont blanc");
+  });
+});

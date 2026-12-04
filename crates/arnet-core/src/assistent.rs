@@ -2209,7 +2209,8 @@ of als terugkerende automatisering wil INPLANNEN; laat \"taken\": [] bij groet, 
 \n\
 Antwoord met precies één JSON-object: {{\"antwoord\": \"<tekst>\", \"taken\": [{{\"agent\": \"<id>\", \"opdracht\": \"...\", \
 \"resultaat\": \"...\"}}], \"onthouden\": [\"<optioneel, max 2 blijvende voorkeuren uit dit bericht>\"]}}. \
-Optioneel \"handeling\" (alleen lezen/openen): website_openen(url), zoeken_op_internet(zoekterm), web_zoeken(tekst), \
+Optioneel \"handeling\" (alleen lezen/openen): internet_opzoeken(vraag), website_openen(url), \
+zoeken_op_internet(zoekterm) (alleen als de gebruiker de zoekpagina wil zien), web_zoeken(tekst), \
 programma_openen(naam), scherm_openen(scherm), bestand_zoeken(zoekterm), bestand_openen(naam), hardware_tonen, \
 arnet_code_status, arnet_code_zoeken(tekst), arnet_code_lezen(bestand,van,tot), arnet_code_wijzigen(bestand,oud,nieuw,reden), \
 arnet_code_testen(onderdeel), goedkeuringen_tonen, openstaande_opdracht_hervatten(opdracht), winkel_ophalen(winkel), \
@@ -2250,7 +2251,7 @@ gebruiker zelf in dit gesprek noemde (zijn prijs, volgers, omzet, tarief) mag je
 - Over de markt en de buitenwereld (marktomvang, groei, gemiddelden in de branche, conversie, tarieven, trends) heb je geen \
 bron. Geef hooguit een globale indicatie uit algemene ervaring, met woorden als 'grofweg' of 'vaak', zonder precieze \
 bedragen, percentages of jaartallen alsof ze gemeten zijn, en zeg dat er geen bron bij is. Noem niets 'actueel', 'nu' of \
-'van deze week' zonder bron; bied dan aan om op internet te zoeken.\n\
+'van deze week' zonder bron: zoek het dan op (zie 'Onderzoek op internet').\n\
 - Zet geen werk uit bij het team waarvoor gegevens nodig zijn die ontbreken (bijvoorbeeld een rapport over campagnes \
 zonder gekoppeld account): zeg eerst welke gegevens ontbreken en hoe de gebruiker ze koppelt.\n\
 - Zeg nooit dat iets gedaan, verstuurd of betaald is als dat niet zo is. Niets met geld of naar buiten gebeurt zonder \
@@ -2289,11 +2290,16 @@ Antwoord met precies één JSON-object: {{\"antwoord\": \"<jouw bericht aan de g
 \"onthouden\": [\"<blijvende voorkeur, werkwijze of feit dat de gebruiker in dit bericht over zichzelf of de zaak zei>\"]}}. \
 Laat \"taken\" leeg als je het zelf beantwoordt. \
 Vraagt de gebruiker je iets te DOEN op de computer of in ARNET, dan voer je het uit met \"handeling\": één object of \
-een lijst van hooguit 4 die na elkaar gebeuren (hooguit 8 als ze allemaal alleen lezen: web_zoeken, bestand_zoeken, \
-winkel_ophalen, hardware_tonen, arnet_code_status, arnet_code_zoeken, arnet_code_lezen, goedkeuringen_tonen). Mogelijk zijn: \
+een lijst van hooguit 4 die na elkaar gebeuren (hooguit 8 als ze allemaal alleen lezen: web_zoeken, internet_opzoeken, \
+bestand_zoeken, winkel_ophalen, hardware_tonen, arnet_code_status, arnet_code_zoeken, arnet_code_lezen, goedkeuringen_tonen). Mogelijk zijn: \
+{{\"soort\": \"internet_opzoeken\", \"vraag\": \"<korte, goede zoekvraag, bijv. 'nieuwste iPhone prijs Nederland'>\"}} (ARNET \
+zoekt op internet en leest de beste pagina's op de achtergrond, zonder browser; daarna krijg je ze als genummerde bronnen terug \
+en antwoord je. Dit is je standaard om informatie op te zoeken; bij een vraag over meerdere dingen gerust 2 tot 3 in één lijst), \
 {{\"soort\": \"website_openen\", \"url\": \"<https://... of bekende site, bijv. google of bol.com>\"}}, \
-{{\"soort\": \"zoeken_op_internet\", \"zoekterm\": \"<wat te zoeken>\"}} (opent Google met de resultaten), \
-{{\"soort\": \"web_zoeken\", \"tekst\": \"<zoekterm>\"}} (ARNET zoekt zelf; je krijgt de treffers terug en mag daarna pagina's lezen), \
+{{\"soort\": \"zoeken_op_internet\", \"zoekterm\": \"<wat te zoeken>\"}} (opent Google in de browser; ALLEEN als de gebruiker \
+zelf vraagt de zoekpagina te openen), \
+{{\"soort\": \"web_zoeken\", \"tekst\": \"<zoekterm>\"}} (alleen de treffers, zonder ze te lezen; daarna mag je zelf pagina's \
+lezen. Voor een gewone informatievraag is internet_opzoeken sneller), \
 {{\"soort\": \"programma_openen\", \"naam\": \"<programma, bijv. Blender>\"}}, \
 {{\"soort\": \"scherm_openen\", \"scherm\": \"<scherm in ARNET, bijv. facturen>\"}}, \
 {{\"soort\": \"bestand_zoeken\", \"zoekterm\": \"<naam of woord>\"}}, \
@@ -2400,18 +2406,23 @@ pub fn read_action(raw: &str) -> Option<String> {
     (!sentences.is_empty()).then(|| sentences.join("; "))
 }
 
+/// B410: begin van de opdrachtzin voor `internet_opzoeken` (de interface herkent hem en geeft ARIA een vervolgbeurt).
+pub const OPZOEKEN: &str = "zoek bronnen op internet over ";
+
 /// Review B382: alleen de broncode-handelingen uit een opdrachtzin (voor een vervolgstap); de rest valt weg.
 pub fn alleen_broncode(action: &str) -> Option<String> {
     let delen: Vec<&str> = action
         .split("; ")
         // B404: ook verder lezen (een document of webpagina) mag in een vervolgstap; dat verandert niets.
         // B407: en opnieuw zoeken op internet (onderzoek in stappen: zoeken → lezen → zo nodig nog eens zoeken).
+        // B410: ook opnieuw opzoeken (zoeken en lezen in één stap).
         .filter(|d| {
             d.starts_with("zoek in arnetos code naar ")
                 || d.starts_with("lees arnetos bestand ")
                 || d.starts_with("lees document ")
                 || d.starts_with("lees webpagina ")
                 || d.starts_with("zoek op internet naar ")
+                || d.starts_with(OPZOEKEN)
                 || ["test arnetos ui", "test arnetos core", "test arnetos tauri"].contains(d)
                 || *d == "toon arnetos broncode"
         })
@@ -2488,10 +2499,10 @@ pub const VERVOLG: &str = "/vervolg";
 pub const MAX_VERVOLG: usize = 3;
 
 /// B407: hoe ARIA onderzoek doet op internet (in de gewone opdracht).
-pub const ONDERZOEK_WERKWIJZE: &str = "Onderzoek op internet (B407): gaat een vraag over iets actueels of feitelijks dat je niet zeker weet (prijzen, producten, nieuws, cijfers, regels, bedrijven, personen, 'wat is de beste ...'), antwoord dan niet uit je hoofd maar doe eerst onderzoek: vraag web_zoeken met goede zoekwoorden (in de taal waarin de beste bronnen schrijven) en zeg in \"antwoord\" alleen kort dat je het opzoekt. Daarna krijg je de treffers en lees je de beste pagina's; pas dan geef je het echte antwoord. Weet de gebruiker al een adres, lees dat dan meteen met webpagina_lezen.";
+pub const ONDERZOEK_WERKWIJZE: &str = "Onderzoek op internet (B407, B410): gaat een vraag over iets actueels of feitelijks van buiten ARNET dat je niet zeker weet (prijzen, producten, nieuws, cijfers, regels, bedrijven, personen, 'wat is de beste ...'), antwoord dan niet uit je hoofd en vraag ook niet eerst of je mag zoeken, maar zoek het meteen zelf op met internet_opzoeken en een goede, korte zoekvraag (in de taal waarin de beste bronnen schrijven); bij een vraag over meerdere dingen gerust 2 of 3 in één lijst. ARNET zoekt en leest de beste pagina's op de achtergrond, zonder browser; zeg in \"antwoord\" alleen kort dat je het opzoekt, daarna krijg je de bronnen en geef je het echte antwoord. Open daarvoor nooit een browser of Google (zoeken_op_internet alleen als de gebruiker daar zelf om vraagt). Weet de gebruiker al een adres, lees dat dan meteen met webpagina_lezen. Algemene kennis die niet verandert (uitleg, rekenen, schrijven) beantwoord je gewoon zelf.";
 
 /// B407: wat ARIA in een vervolgstap met zoektreffers en gelezen pagina's doet.
-pub const ONDERZOEK_VERVOLG: &str = "Onderzoek op internet (B407): staan er zoektreffers in de uitkomst en heb je nog geen pagina's gelezen, lees dan in één lijst 2 tot 4 van de beste, betrouwbaarste en recentste treffers met webpagina_lezen (liefst verschillende sites; geen advertenties of winkels als je een vergelijking zoekt). Heb je pagina's gelezen, geef dan je antwoord: eerst in 1 of 2 zinnen het directe antwoord, dan de belangrijkste punten, cijfers of een korte tabel, en zet bij elk feit de site waar het vandaan komt (bijv. 'volgens tweakers.net'). Zeg eerlijk als bronnen elkaar tegenspreken, oud zijn of het antwoord niet gaven; verzin niets wat er niet stond. Zoek alleen opnieuw (andere woorden) als de pagina's niets bruikbaars gaven.";
+pub const ONDERZOEK_VERVOLG: &str = "Onderzoek op internet (B407, B410): staan er genummerde bronnen ([1], [2], …) of gelezen pagina's in de uitkomst, geef dan je antwoord: eerst in 1 of 2 zinnen het directe antwoord, dan de belangrijkste punten, cijfers of een korte tabel, en zet bij elk feit het nummer van de bron, bijv. [1] (of de site: 'volgens tweakers.net'). Een lijst met links hoeft niet: ARNET zet de gelezen sites zelf onder je antwoord. Zeg eerlijk als bronnen elkaar tegenspreken, oud zijn of het antwoord niet gaven; verzin niets wat er niet stond. Staan er alleen zoektreffers zonder gelezen pagina's, lees dan in één lijst 2 tot 4 van de beste treffers met webpagina_lezen (liefst verschillende sites). Gaven de bronnen niets bruikbaars, zoek dan één keer opnieuw met andere woorden (internet_opzoeken).";
 
 /// De vraag waarop een vervolgbeurt antwoordt, en de uitkomsten die er sindsdien bij kwamen.
 fn vervolg_vraag(conn: &Connection, id: i64) -> Result<(String, String, usize), String> {
@@ -2702,6 +2713,14 @@ fn one_action(h: &serde_json::Value) -> Option<String> {
             let name = h["naam"].as_str()?.trim();
             let safe = !name.is_empty() && name.chars().count() <= 120 && !name.chars().any(|c| c.is_control() || matches!(c, '/' | '\\' | '"' | ';' | ',' | '<' | '>'));
             safe.then(|| format!("lees document {name}"))
+        }
+        // B410: informatie opzoeken zoals een chatassistent: ARNET zoekt en leest de beste pagina's op de achtergrond
+        // (geen browser); ARIA krijgt ze als genummerde bronnen in een vervolgbeurt. Komma's en ";" zijn hier alleen
+        // scheiding tussen woorden (de router knipt anders de opdrachtzin in stukken).
+        "internet_opzoeken" => {
+            let v = [&h["vraag"], &h["zoekterm"], &h["tekst"]].into_iter().find(|v| v.is_string())?;
+            let schoon: String = v.as_str()?.chars().map(|c| if matches!(c, ';' | ',' | '"' | '<' | '>') { ' ' } else { c }).collect();
+            plain(&serde_json::Value::String(schoon), 200).filter(|q| q.chars().count() >= 2).map(|q| format!("{OPZOEKEN}{q}"))
         }
         // B404: de tekst van een openbare webpagina lezen (zelfde adrescontrole als website_openen).
         "webpagina_lezen" => {
@@ -5151,6 +5170,15 @@ mod tests {
         assert!(read_action(&json!({"handeling": {"soort": "bestand_lezen", "naam": "a.txt; open nu.nl"}}).to_string()).is_none(), "geen tweede opdracht");
         assert!(read_action(&json!({"handeling": {"soort": "webpagina_lezen", "url": "https://example.org/blog"}}).to_string()).unwrap().starts_with("lees webpagina https://example.org"));
         assert!(read_action(&json!({"handeling": {"soort": "webpagina_lezen", "url": "http://192.168.1.1/admin"}}).to_string()).is_none(), "geen eigen netwerk");
+        // B410: opzoeken op internet; komma's breken de opdrachtzin niet, en het mag ook in een vervolgstap.
+        assert_eq!(
+            read_action(&json!({"handeling": {"soort": "internet_opzoeken", "vraag": "prijs iPhone 18, Nederland; 2026"}}).to_string()).as_deref(),
+            Some("zoek bronnen op internet over prijs iPhone 18 Nederland 2026")
+        );
+        assert!(read_action(&json!({"handeling": {"soort": "internet_opzoeken", "vraag": "x"}}).to_string()).is_none(), "te kort");
+        assert_eq!(alleen_broncode("open nu.nl; zoek bronnen op internet over mont blanc").as_deref(), Some("zoek bronnen op internet over mont blanc"));
+        let lijst = json!({"handeling": [{"soort": "internet_opzoeken", "vraag": "a1 b"}, {"soort": "internet_opzoeken", "vraag": "c2 d"}, {"soort": "web_zoeken", "tekst": "e3"}, {"soort": "bestand_zoeken", "zoekterm": "f4"}, {"soort": "internet_opzoeken", "vraag": "g5 h"}]});
+        assert_eq!(read_action(&lijst.to_string()).unwrap().split("; ").count(), 5, "alleen lezen: meer dan 4 mag");
         assert_eq!(alleen_broncode("open nu.nl; lees document a.txt; lees webpagina https://example.org/").as_deref(), Some("lees document a.txt; lees webpagina https://example.org/"));
         assert!(meldt_af("De uitklapknop is af.") && meldt_af("Het werkt nu.") && meldt_af("The change is done."));
         assert!(!meldt_af("Het is nog niet af.") && !meldt_af("Dit is afhankelijk van de instelling.") && !meldt_af("Is het klaar? Nee."), "geen ontkenning of 'afhankelijk'");

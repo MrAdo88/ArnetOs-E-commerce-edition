@@ -278,6 +278,7 @@ import type {
   AriaWeather,
   AriaNews,
   AriaWebSearch,
+  AriaWebResearch,
   AriaDocSummary,
   AiModelUsage,
   MemoryCount,
@@ -550,6 +551,8 @@ export interface Backend {
   ariaNews(topic: string): Promise<AriaNews>;
   /** B159: zoeken op internet (Brave met eigen sleutel, anders Wikipedia). */
   ariaWebSearch(query: string): Promise<AriaWebSearch>;
+  /** B410: opzoeken zoals een chatassistent: zoeken en de beste pagina's op de achtergrond lezen (geen browser). */
+  ariaWebResearch(query: string): Promise<AriaWebResearch>;
   /** B245: hardware-detectie voor ARIA. */
   ariaHardware(): Promise<AriaHardwareReport>;
   /** B245: nieuw bestand aanmaken in een bekende map (nooit stilzwijgend overschrijven). */
@@ -1347,6 +1350,7 @@ export const tauriBackend: Backend = {
   ariaWeather: (place, day) => invoke("aria_weather", { place, day }),
   ariaNews: (topic) => invoke("aria_news", { topic }),
   ariaWebSearch: (query) => invoke("aria_web_search", { query }),
+  ariaWebResearch: (query) => invoke("aria_web_research", { query }),
   ariaHardware: () => invoke("aria_hardware"),
   ariaCreateFile: (folder, name, content, overwrite, confirmed) => invoke("aria_create_file", { folder, name, content, overwrite, confirmed }),
   ariaOpenUrl: (input) => invoke("aria_open_url", { input }),

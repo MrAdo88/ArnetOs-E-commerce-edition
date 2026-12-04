@@ -370,7 +370,7 @@ const fn h(soort: &'static str, beschrijving: &'static str) -> Handeling {
 }
 
 /// Het register van ARIA's handelingen. Wat hier niet staat, kan ARIA niet aanvragen.
-const ARIA_HANDELINGEN: [Handeling; 19] = [
+const ARIA_HANDELINGEN: [Handeling; 20] = [
     h("website_openen", "Een website openen in je browser (alleen http(s), geen adressen in je eigen netwerk)"),
     h("zoeken_op_internet", "Een zoekpagina openen in je browser"),
     h("web_zoeken", "Op internet zoeken en de resultaten laten zien"),
@@ -405,6 +405,8 @@ const ARIA_HANDELINGEN: [Handeling; 19] = [
     h("bestand_lezen", "De inhoud van een document uit je bekende mappen lezen (alleen lezen)"),
     // B404: de tekst van een openbare webpagina lezen en erover verder denken (alleen lezen, geen eigen netwerk).
     h("webpagina_lezen", "De tekst van een openbare webpagina lezen (alleen lezen)"),
+    // B410: zoals een chatassistent: zoeken en de beste pagina's op de achtergrond lezen (geen browser), als bronnen.
+    h("internet_opzoeken", "Informatie op internet opzoeken: zoeken en de beste pagina's op de achtergrond lezen (alleen lezen)"),
     // B404: een opdracht in de terminal is alleen een voorstel: de interface toont de exacte opdracht en wacht op
     // "Uitvoeren"; bij de noodstop gebeurt niets en alles staat in het actielogboek.
     Handeling {
@@ -425,8 +427,10 @@ pub fn aria_handelingen() -> &'static [Handeling] {
 /// zien, zonder iets te openen of te starten. Bestaat een lijst alleen hieruit, dan mag die langer zijn (`MAX_LEES_ACTIONS`
 /// in `assistent.rs`). Website, programma, scherm of bestand openen staat hier bewust niet in: dat gebeurt op je scherm.
 /// B407: ook pagina's en documenten lezen telt mee (onderzoek: meerdere bronnen in één stap lezen).
-const ALLEEN_LEZEN: [&str; 10] = [
+/// B410: en opzoeken (zoeken + de beste pagina's lezen op de achtergrond).
+const ALLEEN_LEZEN: [&str; 11] = [
     "web_zoeken",
+    "internet_opzoeken",
     "bestand_zoeken",
     "winkel_ophalen",
     "hardware_tonen",
@@ -917,6 +921,7 @@ mod tests {
             "website_openen" => json!({"soort": soort, "url": "https://example.org"}),
             "zoeken_op_internet" => json!({"soort": soort, "zoekterm": "weer"}),
             "web_zoeken" | "arnet_code_zoeken" => json!({"soort": soort, "tekst": "weer"}),
+            "internet_opzoeken" => json!({"soort": soort, "vraag": "hoogste berg van europa"}),
             "programma_openen" => json!({"soort": soort, "naam": "rekenmachine"}),
             "scherm_openen" => json!({"soort": soort, "scherm": "agenda"}),
             "bestand_zoeken" => json!({"soort": soort, "zoekterm": "factuur"}),

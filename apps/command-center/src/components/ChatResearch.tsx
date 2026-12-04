@@ -15,7 +15,7 @@ export function domainOf(url: string): string {
 
 /** B407: alleen zoeken op internet en webpagina's lezen: dan toont het gesprek een onderzoekskaart. */
 export function isResearch(steps: AriaStep[] | undefined): boolean {
-  return !!steps?.length && steps.every((s) => s.type === "webSearch" || s.type === "readUrl");
+  return !!steps?.length && steps.every((s) => s.type === "webSearch" || s.type === "readUrl" || s.type === "webResearch");
 }
 
 function Site({ url, title }: { url: string; title?: string }) {
@@ -40,8 +40,13 @@ function Site({ url, title }: { url: string; title?: string }) {
 export function ResearchCard({ steps, results, running }: { steps: AriaStep[]; results: AriaResult[] | null; running?: boolean }) {
   const [open, setOpen] = useState(false);
   const done = results ?? [];
-  const searches = done.flatMap((r) => (r.web?.kind === "search" ? [r.web] : []));
-  const pages = done.flatMap((r) => (r.web?.kind === "page" ? [{ ...r.web, ok: r.outcome === "gelukt" }] : []));
+  // B410: opzoeken in één stap telt als zoekopdracht én als gelezen pagina's (alleen die echt gelezen zijn).
+  const searches = done.flatMap((r) =>
+    r.web?.kind === "search" ? [r.web] : r.web?.kind === "research" ? [{ query: r.web.query, provider: r.web.provider, hits: r.web.pages.map((p) => ({ title: p.title, url: p.url })) }] : [],
+  );
+  const pages = done.flatMap((r) =>
+    r.web?.kind === "page" ? [{ ...r.web, ok: r.outcome === "gelukt" }] : r.web?.kind === "research" ? r.web.pages.filter((p) => p.ok) : [],
+  );
   const failed = done.filter((r) => r.outcome === "mislukt");
   const next = running ? steps[done.length] : undefined;
   const hits = searches.reduce((n, s) => n + s.hits.length, 0);
@@ -50,7 +55,9 @@ export function ResearchCard({ steps, results, running }: { steps: AriaStep[]; r
       ? `Zoeken op internet naar “${next.query}”…`
       : next?.type === "readUrl"
         ? `${domainOf(next.url)} lezen…`
-        : "Onderzoeken…"
+        : next?.type === "webResearch"
+          ? `Opzoeken op internet: “${next.query}”…`
+          : "Onderzoeken…"
     : pages.length
       ? `${pages.length} ${pages.length === 1 ? "website" : "websites"} gelezen`
       : searches.length
@@ -95,7 +102,7 @@ export function ResearchCard({ steps, results, running }: { steps: AriaStep[]; r
           {open && (
             <div className="research-detail">
               {done.map((r, i) => (
-                <p key={i}>{linkify(r.message, `r${i}`)}</p>
+                <p key={i}>{linkify(r.record ?? r.message, `r${i}`)}</p>
               ))}
             </div>
           )}

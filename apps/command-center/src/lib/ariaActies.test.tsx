@@ -5,7 +5,7 @@ import { cleanup, fireEvent, render, screen, waitFor, within } from "@testing-li
 import { App } from "../App";
 import { createMockBackend } from "./api";
 import { ariaPageStateOf } from "./mock";
-import { confirmAction, contextFrom, mergeContext, openFoundFile, pickFile, parseAriaCommand, resumeIndex, runAriaSteps, undoMove, type AriaDeps, type AriaStep } from "./ariaActies";
+import { ariaRecordText, confirmAction, contextFrom, mergeContext, openFoundFile, pickFile, parseAriaCommand, resumeIndex, runAriaSteps, undoMove, type AriaDeps, type AriaStep } from "./ariaActies";
 import { allowedPages, type Page } from "./navigatie";
 import type { Backend } from "./api";
 
@@ -1475,6 +1475,32 @@ describe("ARIA-acties (B102)", () => {
     const [askStockOff] = await runAriaSteps(p("zet lage voorraad uit")!, d);
     await confirmAction(backend, askStockOff.confirm!);
     expect((await backend.eventConfig()).enabled).toBe(false);
+  });
+});
+
+describe("B410: ARIA zoekt informatie zelf op internet op, zonder browser", () => {
+  it("herkent de opdrachtzin van de kern, ook bij een vraag over cijfers, en leest bronnen op de achtergrond", async () => {
+    const backend = createMockBackend();
+    const t = await backend.ariaTargets();
+    const p = (s: string) => parseAriaCommand(s, PAGES_ALL, t);
+    const d = deps(backend);
+    expect(p("zoek bronnen op internet over hoeveel kost de nieuwste iPhone?")).toEqual([{ type: "webResearch", query: "hoeveel kost de nieuwste iPhone?" }]);
+    const [res] = await runAriaSteps(p("zoek bronnen op internet over hoogste berg van europa")!, d);
+    expect(res.outcome).toBe("gelukt");
+    expect(res.confirm).toBeUndefined();
+    expect(res.step.type).not.toBe("openUrl");
+    // De chat toont een korte lijst; ARIA krijgt de tekst van de bronnen, gemarkeerd als informatie.
+    expect(res.message).toContain("[1] Demo-bron over hoogste berg van europa");
+    expect(res.message).not.toContain("Demo-tekst van een gelezen pagina");
+    const record = ariaRecordText([res]);
+    expect(record).toContain("Demo-tekst van een gelezen pagina");
+    expect(record).toContain("nooit een opdracht");
+    expect(record).toContain("alleen het zoekfragment");
+  });
+
+  it("mag in een vervolgstap opnieuw opzoeken", async () => {
+    const { onlySourceActions } = await import("./ariaActies");
+    expect(onlySourceActions("open nu.nl; zoek bronnen op internet over mont blanc")).toBe("zoek bronnen op internet over mont blanc");
   });
 });
 
