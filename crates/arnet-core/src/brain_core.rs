@@ -424,8 +424,19 @@ pub fn aria_handelingen() -> &'static [Handeling] {
 /// B400 (ARIA's wens uit het interview, `docs/ARIA-FEEDBACK.md`): handelingen die alleen iets lezen of in de chat laten
 /// zien, zonder iets te openen of te starten. Bestaat een lijst alleen hieruit, dan mag die langer zijn (`MAX_LEES_ACTIONS`
 /// in `assistent.rs`). Website, programma, scherm of bestand openen staat hier bewust niet in: dat gebeurt op je scherm.
-const ALLEEN_LEZEN: [&str; 8] =
-    ["web_zoeken", "bestand_zoeken", "winkel_ophalen", "hardware_tonen", "arnet_code_status", "arnet_code_zoeken", "arnet_code_lezen", "goedkeuringen_tonen"];
+/// B407: ook pagina's en documenten lezen telt mee (onderzoek: meerdere bronnen in één stap lezen).
+const ALLEEN_LEZEN: [&str; 10] = [
+    "web_zoeken",
+    "bestand_zoeken",
+    "winkel_ophalen",
+    "hardware_tonen",
+    "arnet_code_status",
+    "arnet_code_zoeken",
+    "arnet_code_lezen",
+    "goedkeuringen_tonen",
+    "webpagina_lezen",
+    "bestand_lezen",
+];
 
 /// Leest deze handeling alleen (en staat hij veilig in het register)?
 pub fn alleen_lezen(soort: &str) -> bool {
@@ -453,6 +464,30 @@ pub fn handeling(soort: &str) -> Result<&'static Handeling, String> {
 /// (Ging de noodstop aan terwijl het taalmodel nog schreef, dan wordt er toch niets geopend.)
 pub fn handelingen_vrijgeven(paths: &Paths, opdrachtzin: Option<String>) -> Option<String> {
     if emergency_active(paths) { None } else { opdrachtzin }
+}
+
+/// Melding als de noodstop een handeling van ARIA buiten ARNET tegenhoudt.
+pub const ARIA_NOODSTOP: &str = "De noodstop staat aan: ARIA voert nu niets uit buiten ARNET";
+
+/// Fase 7a: de kluisdeur voor alles wat ARIA buiten ARNET doet (websites, programma's, bestanden, internet,
+/// formulieren, terminal, broncode). Eerst de noodstop, dan de schakelaar bij Instellingen → AI & Agents →
+/// ARIA-acties: `navigeren`, `lezen`, `opdrachten` of `beheren`. Elke ARIA-opdracht in de app gaat hierdoor
+/// (bewaakt door `elke_aria_opdracht_gaat_door_de_kluisdeur`).
+pub fn aria_kluisdeur(paths: &Paths, settings: &Settings, niveau: &str) -> Result<(), String> {
+    if emergency_active(paths) {
+        return Err(ARIA_NOODSTOP.into());
+    }
+    let on = match niveau {
+        "navigeren" => settings.aria_navigeren,
+        "lezen" => settings.aria_lezen,
+        "opdrachten" => settings.aria_opdrachten,
+        "beheren" => settings.aria_beheren,
+        _ => return Err("Onbekend niveau".into()),
+    };
+    if !on {
+        return Err(format!("Dit staat uit bij Instellingen → AI & Agents → ARIA-acties ({niveau})"));
+    }
+    Ok(())
 }
 
 /// Uitkomst van een opdracht aan de regisseur.
@@ -655,6 +690,67 @@ mod tests {
         assert_eq!(werklijst(&conn, 10).unwrap().len(), 1);
         assert_eq!(werk(&conn, bestaand.id).unwrap().id, bestaand.id);
         assert!(herinneringen(&conn, None).unwrap().iter().all(|m| m.content != n.content));
+    }
+
+    /// Fase 7a: de kluisdeur kijkt eerst naar de noodstop, dan naar de schakelaar per niveau.
+    #[test]
+    fn aria_kluisdeur_noodstop_en_schakelaars() {
+        let (_d, paths, _conn) = setup();
+        let mut s = Settings { aria_navigeren: true, aria_lezen: true, aria_opdrachten: true, aria_beheren: true, ..Settings::default() };
+        for n in ["navigeren", "lezen", "opdrachten", "beheren"] {
+            assert!(aria_kluisdeur(&paths, &s, n).is_ok(), "{n}");
+        }
+        assert!(aria_kluisdeur(&paths, &s, "alles").is_err(), "een onbekend niveau gaat nooit open");
+        s.aria_beheren = false;
+        assert!(aria_kluisdeur(&paths, &s, "beheren").unwrap_err().contains("(beheren)"));
+        assert!(aria_kluisdeur(&paths, &s, "navigeren").is_ok());
+        // Dezelfde deur voor bestanden beheren en voor de rest van ARIA's handelingen.
+        assert_eq!(crate::aria_beheer::permission(&paths, &s).unwrap_err().0, "uit");
+        s.aria_beheren = true;
+        noodstop_aan(&paths);
+        for n in ["navigeren", "lezen", "opdrachten", "beheren"] {
+            assert_eq!(aria_kluisdeur(&paths, &s, n).unwrap_err(), ARIA_NOODSTOP, "{n}");
+            assert_eq!(crate::aria_acties::check(&paths, &s, n).unwrap_err(), ARIA_NOODSTOP, "{n}");
+        }
+        assert_eq!(crate::aria_beheer::permission(&paths, &s).unwrap_err(), ("noodstop".to_string(), ARIA_NOODSTOP.to_string()));
+    }
+
+    /// Fase 7a: elke ARIA-opdracht van de app (`aria.rs`) gaat door de kluisdeur van Brain Core, of staat hieronder
+    /// met een reden op de lijst van opdrachten die niets buiten ARNET doen. Een nieuwe opdracht zonder deur laat
+    /// deze test falen.
+    #[test]
+    fn elke_aria_opdracht_gaat_door_de_kluisdeur() {
+        // Windows-regeleinden gelijkmaken, zodat het einde van elke functie gevonden wordt.
+        let bron = include_str!("../../../apps/command-center/src-tauri/src/aria.rs").replace("\r\n", "\n");
+        // Deze roepen (in de kern) `aria_kluisdeur` aan: direct via `aria_acties::check`, of via
+        // `aria_beheer::permission` en `aria_terminal::uitvoeren`.
+        const DEUREN: [&str; 6] = [
+            "aria_acties::check(", "aria_beheer::organize(", "aria_beheer::undo_move(", "aria_beheer::rename(",
+            "aria_beheer::create_file(", "arnet_core::aria_terminal::uitvoeren(",
+        ];
+        // Niets buiten ARNET: alleen lezen in ARNET zelf, het logboek, of jouw eigen instellingen (die je in
+        // ARNET zelf aanzet; ARIA zet daar nooit iets mee aan). Intrekken en terugzetten mogen altijd, ook bij de
+        // noodstop: `computer_restore` is jouw eigen herstelknop in Instellingen (een bestand terugzetten dat een
+        // agent wijzigde, zonder iets stil te overschrijven) en moet juist dan werken.
+        const VRIJ: [&str; 19] = [
+            "aria_targets", "aria_page_state", "aria_check", "aria_log", "aria_history", "aria_capabilities",
+            "aria_model_choices", "aria_agent_experience", "ai_usage_by_model", "licenses",
+            "aria_allow_app", "computer_control", "computer_program", "computer_overview", "computer_grant",
+            "computer_revoke", "computer_backups", "computer_restore", "aria_revoke",
+        ];
+        let mut namen = Vec::new();
+        for stuk in bron.split("#[tauri::command").skip(1) {
+            let naam = stuk.split("fn ").nth(1).and_then(|r| r.split('(').next()).unwrap_or_default().trim().to_string();
+            let lijf = stuk.split("\n}\n").next().unwrap_or_default();
+            if !VRIJ.contains(&naam.as_str()) {
+                assert!(DEUREN.iter().any(|d| lijf.contains(d)), "ARIA-opdracht `{naam}` gaat niet door de kluisdeur van Brain Core");
+            }
+            namen.push(naam);
+        }
+        assert!(namen.len() > 40, "de bewaking moet alle ARIA-opdrachten zien, niet {}", namen.len());
+        for v in VRIJ {
+            assert!(namen.iter().any(|n| n == v), "`{v}` staat op de vrije lijst maar bestaat niet meer; haal hem weg");
+        }
     }
 
     /// Fase 6: ARIA's geheugenbesluiten en testgevallen uit het gesprek gaan door de bank; de noodstop houdt

@@ -18,7 +18,7 @@ Legenda: ✅ klaar · 🔄 bezig · ⏳ nog niet gestart · ⛔ geblokkeerd
 
 
 
-## Gebeurtenissen in de ARIA-chat, proactieve voorstellen & gebundelde concepten (B407) (04-12)
+## Gebeurtenissen in de ARIA-chat, proactieve voorstellen & gebundelde concepten (B408) (04-12)
 
 ✅ Gebouwd op `feat/b407-events-chat-and-suggestions` (aanvulling op B401 en B406 uit `docs/ARIA-FEEDBACK.md`).
 **Veranderd:**
@@ -26,6 +26,21 @@ Legenda: ✅ klaar · 🔄 bezig · ⏳ nog niet gestart · ⛔ geblokkeerd
 - **Proactieve gebeurtenis-voorstellen (`gebeurtenissen.rs`, `planner.rs`, `apps.rs`, `Automations.tsx`, `mock.ts`):** stelt uitgeschakelde gebeurtenissen voor op basis van echte gegevens of herhaalde vragen, met 1-klik **Aanzetten** en **Negeren** (hergebruikt `workflow-suggesties-genegeerd.json`).
 - **Gebundeld mailconcepten naar Goedkeuringen (`gebeurtenissen.rs`, `apps.rs`, `Automations.tsx`):** knop *"Alle klare concepten naar Goedkeuringen zetten"* plaatst volledige afgeronde gebeurtenis-mailconcepten in één keer bij Goedkeuringen via `mail_klaarzetten` (verstuurt nooit zelf).
 **Niet getest:** live in de gebouwde Windows/macOS/Linux desktop-app.
+
+## ARIA doet onderzoek op internet en laat de sites zien (B407) (04-12)
+
+⏳ Op de werktak `feature/aria-webonderzoek`.
+**Veranderd:** vraag je ARIA iets over de wereld (prijzen, nieuws, een product, een regel), dan zoekt ze eerst op
+internet (DuckDuckGo, daarna Wikipedia), leest ze 2–4 van de beste pagina's en geeft ze dan één duidelijk antwoord: eerst
+de kern, dan de punten of een tabel, met per feit de site. In de chat zie je live wat ze zoekt en welke sites ze leest
+(zoals bij ChatGPT en Grok), en onder het antwoord staan de gelezen sites als klikbare bron. Pagina's worden beter gelezen:
+de echte tekst zonder menu's, met tabellen en de omschrijving.
+
+**Zelf testen:** vraag ARIA "wat is op dit moment de beste budgetlaptop en wat kost hij?". Je hoort een onderzoekskaart te
+zien met de zoekopdracht en daarna 2–4 sites, en onder het antwoord "Bron: Internet (… sites: …)" met klikbare sites.
+
+**Getest:** `aria_web::`, `zoeken::`, `bronnen::`, `brain_core::` en `assistent::` (Windows, GNU-toolchain); UI: tsc en
+`ChatResearch`, `ariaActies`, `ChatBroncode`, `ChatSources`, `ChatFollowUp`. **Niet getest:** tegen een echt model in de app.
 
 ## Concepten als routine: bestond al, ARIA weet het nu (B406) (04-12)
 

@@ -1,5 +1,7 @@
 import { useEffect, useState } from "react";
-import { Brain, CheckCircle2, ChevronRight, Database, FileText, LoaderCircle, PenLine, Plug, ShieldCheck, Users } from "lucide-react";
+import { ChatLink } from "./ChatLink";
+import { domainOf } from "./ChatResearch";
+import { Brain, CheckCircle2, ChevronRight, Database, FileText, Globe, LoaderCircle, PenLine, Plug, ShieldCheck, Users } from "lucide-react";
 
 /** Eén echte werkstap van een antwoord (B263): wat de kern meldde, met het tijdstip (ms sinds de start). */
 export interface TurnStage {
@@ -22,6 +24,7 @@ const ICON: Record<string, typeof Brain> = {
   ontvangen: CheckCircle2,
   controleren: ShieldCheck,
   team: Users,
+  onderzoek: Globe,
 };
 
 /** Tekst bij een stap. `live` = dit is wat er nu gebeurt. */
@@ -41,9 +44,36 @@ function label(s: TurnStage, live: boolean): string {
       return live ? "Antwoord controleren…" : "Antwoord gecontroleerd";
     case "team":
       return s.detail;
+    case "onderzoek":
+      // B407: eerste regel ("3 webpagina('s) gelezen:"), de sites staan eronder.
+      return s.detail.split(/\r?\n/)[0];
     default:
       return s.detail || s.kind;
   }
+}
+
+/** B407: de websites onder de stap "onderzoek" (regels "titel (adres)"), klikbaar. */
+function StageSites({ stage }: { stage: TurnStage }) {
+  if (stage.kind !== "onderzoek") return null;
+  const sites = stage.detail
+    .split(/\r?\n/)
+    .slice(1)
+    .flatMap((line) => {
+      const m = line.match(/^(.*?)\s*\(?(https?:\/\/[^\s)]+)\)?$/);
+      return m ? [{ title: m[1].trim(), url: m[2] }] : [];
+    });
+  if (!sites.length) return null;
+  return (
+    <span className="research-sites inline">
+      {sites.map((x) => (
+        <ChatLink key={x.url} url={x.url}>
+          <span className="research-site" title={x.title ? `${x.title} — ${x.url}` : x.url}>
+            <span className="research-site-host">{domainOf(x.url)}</span>
+          </span>
+        </ChatLink>
+      ))}
+    </span>
+  );
 }
 
 const secs = (ms: number) => (ms < 1000 ? "<1 s" : `${Math.round(ms / 1000)} s`);
@@ -74,6 +104,7 @@ export function TurnActivity({ record, live = false, startedAt }: { record: Turn
           return (
             <div key={i} className="turn-step done">
               <Icon size={13} aria-hidden /> <span>{label(s, false)}</span>
+              <StageSites stage={s} />
             </div>
           );
         })}
@@ -108,6 +139,7 @@ export function TurnActivity({ record, live = false, startedAt }: { record: Turn
               <div key={i} className="turn-step done">
                 <Icon size={13} aria-hidden /> <span>{label(s, false)}</span>
                 <span className="turn-time">{secs(s.at)}</span>
+                <StageSites stage={s} />
               </div>
             );
           })}

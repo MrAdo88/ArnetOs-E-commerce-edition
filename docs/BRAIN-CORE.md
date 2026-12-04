@@ -1,6 +1,6 @@
 # Brain Core — de bank achter ARIA
 
-Status: **fase 1 t/m 6 gebouwd en op main** (akkoord founder 30-11, 1-12 en 3-12-2026). ARIA's feiten zitten ook in Brain Core, en alle werkmakers lopen via de regisseur (2-12-2026). Het overzicht per opdracht heeft een scherm in Werkstromen. Fase 6 (3-12-2026): ARIA's geheugenbesluiten uit de chat gaan ook door de bank.
+Status: **fase 1 t/m 6 en 7a gebouwd** (akkoord founder 30-11, 1-12 en 3-12-2026). ARIA's feiten zitten ook in Brain Core, en alle werkmakers lopen via de regisseur (2-12-2026). Het overzicht per opdracht heeft een scherm in Werkstromen. Fase 6 (3-12-2026): ARIA's geheugenbesluiten uit de chat gaan ook door de bank.
 Datum: 2026-11-30. Bron: wens van de founder ("Brain regelt alles binnen de software, het zou een
 bank moeten zijn; ARIA is de gesprekspartner") en het ChatGPT-document *ARNET OS — Brain & ARIA
 Architectuur*, naast de echte code gelegd.
@@ -250,6 +250,25 @@ antwoord te formuleren, via de bestaande AI-poort met rechten, budget en "alleen
   voorstellen/get` of `evaluatie::add_case/list_cases` aanroept.
 - Proof: test dat elk besluit door de bank gaat, dat de noodstop goedkeuren, aanpassen, wissen en testgevallen
   tegenhoudt, en dat alles na de noodstop weer werkt; de bestaande B394/B395-tests slagen ongewijzigd.
+
+### Fase 7a — Eén kluisdeur voor ARIA's handelingen (gebouwd, 4-12-2026, akkoord founder)
+- **Bevinding:** de 54 ARIA-opdrachten van de app (`apps/command-center/src-tauri/src/aria.rs`) controleerden de
+  noodstop en jouw ARIA-rechten al in de kern, maar op drie plekken los van elkaar: `aria_acties::check`
+  (openen, zoeken, internet, formulieren, broncode), `aria_beheer::permission` (bestanden verplaatsen,
+  hernoemen, aanmaken) en de terminal. Niets bewaakte dat een **nieuwe** opdracht die controle niet vergat.
+  (Een eerste, te snelle scan meldde dat er geen controle was; dat klopte niet en is rechtgezet.)
+- **Gebouwd:** één kluisdeur in Brain Core, `brain_core::aria_kluisdeur(paths, settings, niveau)`: eerst de
+  noodstop, dan de schakelaar per niveau (`navigeren`, `lezen`, `opdrachten`, `beheren`; een onbekend niveau
+  gaat nooit open). `aria_acties::check` en `aria_beheer::permission` gaan daar nu doorheen, met dezelfde
+  meldingen als voorheen.
+- **Bewaking:** `elke_aria_opdracht_gaat_door_de_kluisdeur` leest `aria.rs` en faalt zodra een opdracht niet
+  door de deur gaat en niet op de vaste lijst staat van opdrachten die niets buiten ARNET doen (alleen lezen,
+  het logboek, jouw eigen instellingen, intrekken, en jouw herstelknop `computer_restore`, die juist bij de
+  noodstop moet werken).
+- **Gedrag voor de gebruiker:** niets verandert.
+- **Nog niet (fase 7b/7c):** het afwerken van de stappen en het herkennen van zinnen blijven in de app
+  (`ariaActies.ts`). De opdrachten van de ingebouwde browser (`browser_*` in `lib.rs`) zijn ook van de gebruiker
+  zelf en vallen buiten deze deur.
 
 ## Wat de founder zelf kan testen (na fase 1)
 
