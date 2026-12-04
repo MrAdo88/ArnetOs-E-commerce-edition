@@ -36,6 +36,13 @@ pub struct Tab {
     /// De pagina laadt nog: `url` is dan nog het gevraagde adres, niet waar de site uitkomt
     /// (bijv. een doorverwijzing naar de inlogpagina). ARIA wacht hierop voor "gelukt".
     loading: bool,
+    /// Er is ooit een echte webpagina (http/https) geladen in dit venster.
+    #[serde(skip)]
+    had_page: bool,
+    /// Venster dat alleen voor een download openging (bijv. een downloadknop met target="_blank"):
+    /// verborgen tijdens de download en daarna gesloten, zodat er geen leeg wit venster blijft staan.
+    #[serde(skip)]
+    alleen_download: bool,
 }
 
 fn tabs() -> &'static Mutex<BTreeMap<String, Tab>> {
@@ -89,7 +96,28 @@ fn open_window(app: &AppHandle, url: &str, private: bool, profile: &str) -> Resu
         })
         .on_download({
             let p = p.clone();
-            move |_w, event| on_download_event(&p, event)
+            move |w, event| {
+                let label = w.label().to_string();
+                let app = w.app_handle().clone();
+                let start_leeg = matches!(&event, tauri::webview::DownloadEvent::Requested { url, .. } if leeg_venster(&label, url.as_str()));
+                let klaar = matches!(event, tauri::webview::DownloadEvent::Finished { .. });
+                let door = on_download_event(&p, event);
+                if start_leeg {
+                    update(&label, |t| t.alleen_download = true);
+                    std::thread::spawn(move || {
+                        if let Some(win) = app.get_webview_window(&label) {
+                            let _ = win.hide();
+                        }
+                    });
+                } else if klaar && tabs().lock().map(|t| t.get(&label).is_some_and(|t| t.alleen_download)).unwrap_or(false) {
+                    std::thread::spawn(move || {
+                        if let Some(win) = app.get_webview_window(&label) {
+                            let _ = win.close();
+                        }
+                    });
+                }
+                door
+            }
         })
         .on_document_title_changed({
             let p = p.clone();
@@ -119,9 +147,11 @@ fn open_window(app: &AppHandle, url: &str, private: bool, profile: &str) -> Resu
                 let url = payload.url().to_string();
                 let mut private_tab = true;
                 let mut title = String::new();
+                let echte_pagina = url.starts_with("http://") || url.starts_with("https://");
                 update(&label, |t| {
                     t.url = url.clone();
                     t.loading = false;
+                    t.had_page |= echte_pagina;
                     title = t.title.clone();
                     private_tab = t.private;
                 });
@@ -141,7 +171,7 @@ fn open_window(app: &AppHandle, url: &str, private: bool, profile: &str) -> Resu
         }
     }
     let window = b.build().map_err(|e| format!("Het browservenster kon niet openen: {e}"))?;
-    let tab = Tab { label: label.clone(), url: url.clone(), title: String::new(), private, profile, loading: true };
+    let tab = Tab { label: label.clone(), url: url.clone(), title: String::new(), private, profile, loading: true, had_page: false, alleen_download: false };
     tabs().lock().map_err(|e| e.to_string())?.insert(label.clone(), tab.clone());
     window.on_window_event(move |e| {
         if let tauri::WindowEvent::Destroyed = e {
@@ -255,6 +285,18 @@ fn watch_download(id: u32, url: String, dest: std::path::PathBuf) {
             }
         }
     });
+}
+
+/// Toont dit venster niets anders dan de download? Geen titel en geen echte pagina (of alleen het adres
+/// van het bestand zelf). Een gewone pagina met een downloadknop blijft dus altijd open.
+fn leeg_venster(label: &str, download_url: &str) -> bool {
+    let Ok(t) = tabs().lock() else { return false };
+    let Some(t) = t.get(label) else { return false };
+    leeg(t.title.trim().is_empty(), t.had_page, &t.url, download_url)
+}
+
+fn leeg(geen_titel: bool, had_page: bool, url: &str, download_url: &str) -> bool {
+    geen_titel && (!had_page || url == "about:blank" || url == download_url)
 }
 
 fn on_download_event(p: &Paths, event: tauri::webview::DownloadEvent<'_>) -> bool {
@@ -617,7 +659,7 @@ fn open_embed(app: AppHandle, input: String, bounds: Bounds) -> Result<Tab, Stri
     window
         .add_child(b, tauri::LogicalPosition::new(bounds.x, bounds.y), tauri::LogicalSize::new(bounds.width.max(50.0), bounds.height.max(50.0)))
         .map_err(|e| format!("Het ingebouwde tabblad kon niet openen: {e}. Gebruik het pijltje voor een eigen venster."))?;
-    let tab = Tab { label: label.clone(), url: url.clone(), title: browser::host(&url), private: false, profile: "standaard".into(), loading: false };
+    let tab = Tab { label: label.clone(), url: url.clone(), title: browser::host(&url), private: false, profile: "standaard".into(), loading: false, had_page: true, alleen_download: false };
     embeds().lock().map_err(|e| e.to_string())?.insert(label.clone(), tab.clone());
     show_only(&app, Some(&label), Some(bounds))?;
     Ok(tab)
@@ -692,6 +734,23 @@ fn embed_action(app: AppHandle, label: String, action: String) -> Result<(), Str
             v.close().map_err(|e| e.to_string())
         }
         other => Err(format!("Onbekende actie: {other}")),
+    }
+}
+
+#[cfg(test)]
+mod leeg_venster_tests {
+    use super::leeg;
+
+    #[test]
+    fn alleen_een_leeg_downloadvenster_gaat_dicht() {
+        let f = "https://download.visualstudio.microsoft.com/x/vs_BuildTools.exe";
+        // Downloadknop met target="_blank": nieuw venster zonder pagina of titel.
+        assert!(leeg(true, false, "https://aka.ms/vs/17/release/vs_BuildTools.exe", f));
+        assert!(leeg(true, true, "about:blank", f));
+        assert!(leeg(true, true, f, f));
+        // Gewone pagina met een downloadknop: blijft open.
+        assert!(!leeg(false, true, "https://visualstudio.microsoft.com/visual-cpp-build-tools/", f));
+        assert!(!leeg(true, true, "https://example.com/pagina-zonder-titel", f));
     }
 }
 
