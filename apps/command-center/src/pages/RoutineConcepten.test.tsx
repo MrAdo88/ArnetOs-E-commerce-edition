@@ -4,7 +4,7 @@ import { App } from "../App";
 import { createMockBackend } from "../lib/mock";
 import type { Approval } from "../lib/types";
 
-// B408 (ARIA-feedback, "routines voor voorbereidend werk"): een automatisering kan haar resultaat als mail
+// B409 (ARIA-feedback, "routines voor voorbereidend werk"): een automatisering kan haar resultaat als mail
 // klaarzetten bij Goedkeuringen. Daar staan die kaarten gebundeld; versturen gebeurt alleen na goedkeuren.
 
 /** Naar een pagina in het menu, ook als die onder een ingeklapte groep staat. */
@@ -24,7 +24,7 @@ async function openPagina(label: string) {
   }))[0]);
 }
 
-describe("Concepten als routine (B408)", () => {
+describe("Concepten als routine (B409)", () => {
   // Menustand en startscherm worden in de browseropslag onthouden; elke test begint schoon.
   beforeEach(() => {
     cleanup();

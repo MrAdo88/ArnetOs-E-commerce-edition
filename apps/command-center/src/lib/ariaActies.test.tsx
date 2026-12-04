@@ -1421,6 +1421,61 @@ describe("ARIA-acties (B102)", () => {
     expect(noCh.outcome).toBe("geblokkeerd");
     expect(noCh.next).toEqual({ label: "Meldingen instellen", page: "settings", focus: "meldingen" });
   });
+
+  it("B407: gebeurtenissen bekijken en aan-/uitzetten via de chat (altijd met bevestiging, nooit door de AI)", async () => {
+    const backend = createMockBackend();
+    const t = await backend.ariaTargets();
+    const p = (x: string) => parseAriaCommand(x, PAGES_ALL, t);
+    const d = deps(backend);
+
+    expect(p("toon mijn gebeurtenissen")).toEqual([{ type: "eventList" }]);
+    expect(p("welke gebeurtenissen staan aan?")).toEqual([{ type: "eventList" }]);
+    expect(p("zet gebeurtenis factuur te laat aan")).toEqual([{ type: "eventToggle", enabled: true, query: "factuur te laat", maxPerDay: null }]);
+    expect(p("zet lage voorraad aan, hooguit 5 per dag")).toEqual([{ type: "eventToggle", enabled: true, query: "lage voorraad", maxPerDay: 5 }]);
+    expect(p("zet lage voorraad uit")).toEqual([{ type: "eventToggle", enabled: false, query: "lage voorraad", maxPerDay: null }]);
+
+    // 1. Overzicht toont huidige status én voorstel op basis van demo-voorraad.
+    const [listRes] = await runAriaSteps(p("toon mijn gebeurtenissen")!, d);
+    expect(listRes.outcome).toBe("gelukt");
+    expect(listRes.message).toContain("Lage voorraad: uit");
+    expect(listRes.message).toContain("Factuur te laat: uit");
+    expect(listRes.message).toContain("Voorstellen op basis van jouw gegevens");
+
+    // 2. AI mag nooit zelf een gebeurtenis aanzetten.
+    const [aiBlocked] = await runAriaSteps(p("zet gebeurtenis factuur te laat aan")!, { ...d, fromAi: true });
+    expect(aiBlocked.outcome).toBe("geblokkeerd");
+
+    // 3. Gebruiker vraagt om Factuur te laat aan te zetten → bevestigingskaart, pas daarna actief.
+    const [askOn] = await runAriaSteps(p("zet gebeurtenis factuur te laat aan")!, d);
+    expect(askOn.outcome).toBe("gelukt");
+    expect(askOn.confirm).toEqual({
+      kind: "eventToggle",
+      eventKind: "factuur_te_laat",
+      name: "Factuur te laat",
+      enabled: true,
+      maxPerDay: 3,
+    });
+    expect((await backend.eventKinds()).find((k) => k.kind === "factuur_te_laat")?.enabled).toBe(false);
+    const onDone = await confirmAction(backend, askOn.confirm!);
+    expect(onDone.ok).toBe(true);
+    expect((await backend.eventKinds()).find((k) => k.kind === "factuur_te_laat")?.enabled).toBe(true);
+
+    // 4. Lage voorraad aanzetten met daglimiet 5 en daarna uitzetten.
+    const [askStockOn] = await runAriaSteps(p("zet lage voorraad aan, hooguit 5 per dag")!, d);
+    expect(askStockOn.confirm).toEqual({
+      kind: "eventToggle",
+      eventKind: "lage_voorraad",
+      name: "Lage voorraad",
+      enabled: true,
+      maxPerDay: 5,
+    });
+    await confirmAction(backend, askStockOn.confirm!);
+    expect(await backend.eventConfig()).toMatchObject({ enabled: true, max_per_day: 5 });
+
+    const [askStockOff] = await runAriaSteps(p("zet lage voorraad uit")!, d);
+    await confirmAction(backend, askStockOff.confirm!);
+    expect((await backend.eventConfig()).enabled).toBe(false);
+  });
 });
 
 describe("B404: ARIA leest zelf documenten en webpagina's en stelt terminalopdrachten voor", () => {

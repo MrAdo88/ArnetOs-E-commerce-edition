@@ -2323,7 +2323,7 @@ fn migrate_locked(conn: &Connection) -> Result<(), String> {
         conn.execute_batch(&format!("{SCHEMA_V83} PRAGMA user_version = 83;")).map_err(err)?;
     }
     if version < 84 {
-        // B408: concepten als routine. Een automatisering kan haar resultaat als mail klaarzetten bij Goedkeuringen.
+        // B409: concepten als routine. Een automatisering kan haar resultaat als mail klaarzetten bij Goedkeuringen.
         add_column_once(conn, "automations", "concept", "TEXT NOT NULL DEFAULT ''")?;
         add_column_once(conn, "automations", "concept_to", "TEXT NOT NULL DEFAULT ''")?;
         add_column_once(conn, "automations", "concept_app", "TEXT NOT NULL DEFAULT ''")?;

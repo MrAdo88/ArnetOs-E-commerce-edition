@@ -608,6 +608,22 @@ export interface EventMailConcept {
   apps: string[];
 }
 
+/** B407 (ARIA-feedback): proactief voorstel om een nu uitgeschakelde gebeurtenis aan te zetten, op basis van echte gegevens. */
+export interface EventSuggestion {
+  key: string;
+  kind: string;
+  name: string;
+  why: string;
+  what_it_does: string;
+  max_per_day: number;
+}
+
+/** B407: resultaat van het in één keer bij Goedkeuringen zetten van alle klare gebeurtenis-mailconcepten (verstuurt nooit iets). */
+export interface ConceptBundleResult {
+  queued: number;
+  skipped: string[];
+}
+
 /** Bedrijfscontext per winkel (B322). `null` = geen gegevens, nooit 0. */
 export interface ShopSales {
   orders: number;
@@ -2629,11 +2645,11 @@ export interface NewAutomation {
   catch_up: CatchUp;
   /** Kostenlimiet per uitvoering in eurocent; null = alleen de budgetten van de agent. */
   max_cost_cents: number | null;
-  /** B408: wat er met het resultaat gebeurt. Leeg/ontbrekend = alleen bewaren bij Taken. */
+  /** B409: wat er met het resultaat gebeurt. Leeg/ontbrekend = alleen bewaren bij Taken. */
   concept?: ConceptKeuze;
 }
 
-/** B408: een automatisering kan haar resultaat als mail klaarzetten bij Goedkeuringen (nooit vanzelf versturen). */
+/** B409: een automatisering kan haar resultaat als mail klaarzetten bij Goedkeuringen (nooit vanzelf versturen). */
 export interface ConceptKeuze {
   /** "" = bewaren bij Taken; "mail" = als mail klaarzetten bij Goedkeuringen. */
   soort: "" | "mail";
@@ -2643,7 +2659,7 @@ export interface ConceptKeuze {
   app: "" | "google" | "microsoft";
 }
 
-/** Begin van de titel van een conceptkaart van een routine (B408); Goedkeuringen bundelt deze kaarten. */
+/** Begin van de titel van een conceptkaart van een routine (B409); Goedkeuringen bundelt deze kaarten. */
 export const CONCEPT_TITEL = "Concept van routine";
 
 export interface AutomationRun {
@@ -2658,9 +2674,9 @@ export interface AutomationRun {
   cost_cents: number | null;
   started_at: string | null;
   finished_at: string | null;
-  /** B408: de klaargezette conceptkaart (actie bij Goedkeuringen); 0 = lukte niet. */
+  /** B409: de klaargezette conceptkaart (actie bij Goedkeuringen); 0 = lukte niet. */
   concept_action_id?: number | null;
-  /** B408: wat er met het concept gebeurde, in gewone taal. */
+  /** B409: wat er met het concept gebeurde, in gewone taal. */
   concept_note?: string;
 }
 

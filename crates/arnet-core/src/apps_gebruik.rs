@@ -113,7 +113,7 @@ pub fn propose_mail(conn: &Connection, paths: &Paths, app: &str, to: &str, subje
 }
 
 /// Zoals `propose_mail`, maar namens een andere agent en eventueel met een eigen kaarttitel (bijv. een concept van een
-/// routine, B408). Zelfde controles, zelfde goedkeuringskaart: er gaat niets weg zonder goedkeuring.
+/// routine, B409). Zelfde controles, zelfde goedkeuringskaart: er gaat niets weg zonder goedkeuring.
 #[allow(clippy::too_many_arguments)]
 pub fn propose_mail_door(
     conn: &Connection,

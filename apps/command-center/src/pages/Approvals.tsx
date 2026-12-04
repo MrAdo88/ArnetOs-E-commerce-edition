@@ -46,7 +46,7 @@ export function Approvals() {
 
   const waiting = data?.filter((a) => a.status === "wacht") ?? [];
   const history = data?.filter((a) => a.status !== "wacht") ?? [];
-  // B408: concepten die routines (automatiseringen) zelf klaarzetten, gebundeld onder een eigen kop.
+  // B409: concepten die routines (automatiseringen) zelf klaarzetten, gebundeld onder een eigen kop.
   const routineConcepts = waiting.filter((a) => a.title.startsWith(CONCEPT_TITEL));
   const others = waiting.filter((a) => !a.title.startsWith(CONCEPT_TITEL));
 

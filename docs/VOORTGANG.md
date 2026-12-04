@@ -18,7 +18,7 @@ Legenda: ✅ klaar · 🔄 bezig · ⏳ nog niet gestart · ⛔ geblokkeerd
 
 
 
-## Concepten als routine (B408) (04-12)
+## Concepten als routine (B409) (04-12)
 
 ✅ Op main (PR #622).
 **Veranderd:** bij Automatiseringen kies je nu wat er met het resultaat gebeurt: **Bewaren bij Taken** (zoals voorheen) of
@@ -28,6 +28,15 @@ Lukt klaarzetten niet (noodstop, pauze, geen mail gekoppeld, [haken] in de tekst
 
 **Zelf testen:** maak een automatisering "Herinnering open facturen" voor Facturatie, kies "Als mail klaarzetten", vul je eigen
 adres in en klik bij de automatisering op "Nu uitvoeren". Na afloop staat de mail bij Goedkeuringen → Concepten van routines.
+## Gebeurtenissen in de ARIA-chat, proactieve voorstellen & gebundelde concepten (B408) (04-12)
+
+✅ Gebouwd op `feat/b407-events-chat-and-suggestions` (aanvulling op B401 en B406 uit `docs/ARIA-FEEDBACK.md`).
+**Veranderd:**
+- **Gebeurtenissen vanuit de ARIA-chat (`ariaActies.ts`, `assistent.rs`, `mock.ts`):** *"toon mijn gebeurtenissen"*, *"zet gebeurtenis factuur te laat aan"* en *"zet lage voorraad uit"* (altijd met bevestigingskaart, nooit door de AI, nooit aanzetten bij noodstop).
+- **Proactieve gebeurtenis-voorstellen (`gebeurtenissen.rs`, `planner.rs`, `apps.rs`, `Automations.tsx`, `mock.ts`):** stelt uitgeschakelde gebeurtenissen voor op basis van echte gegevens of herhaalde vragen, met 1-klik **Aanzetten** en **Negeren** (hergebruikt `workflow-suggesties-genegeerd.json`).
+- **Gebundeld mailconcepten naar Goedkeuringen (`gebeurtenissen.rs`, `apps.rs`, `Automations.tsx`):** knop *"Alle klare concepten naar Goedkeuringen zetten"* plaatst volledige afgeronde gebeurtenis-mailconcepten in één keer bij Goedkeuringen via `mail_klaarzetten` (verstuurt nooit zelf).
+**Niet getest:** live in de gebouwde Windows/macOS/Linux desktop-app.
+
 ## ARIA doet onderzoek op internet en laat de sites zien (B407) (04-12)
 
 ⏳ Op de werktak `feature/aria-webonderzoek`.

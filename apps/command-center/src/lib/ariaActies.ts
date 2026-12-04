@@ -114,6 +114,9 @@ export type AriaStep =
   | { type: "briefingShow" }
   | { type: "signalsCheck" }
   | { type: "briefingSend" }
+  /** B407: gebeurtenissen bekijken en aan-/uitzetten via de chat (altijd met bevestiging, nooit door de AI). */
+  | { type: "eventList" }
+  | { type: "eventToggle"; enabled: boolean; query: string; maxPerDay: number | null }
   /** B134 (v4 fase E): een groter doel ("ga verder met mijn 3D-avatar") wordt eerst een plan dat de gebruiker ziet. */
   | { type: "plan"; goal: string; query: string; apps: { id: string; name: string; project: string[] }[]; agent: { id: string; name: string } | null };
 
@@ -133,7 +136,8 @@ export type AriaConfirm =
   | { kind: "shopChange"; shop: ShopId; changeKind: "prijs" | "voorraad" | "status"; product: string; value: string }
   | { kind: "businessPause"; paused: boolean }
   | { kind: "automationToggle"; id: number; title: string; status: "gepauzeerd" | "actief" }
-  | { kind: "briefingSend" };
+  | { kind: "briefingSend" }
+  | { kind: "eventToggle"; eventKind: string; name: string; enabled: boolean; maxPerDay: number };
 
 export type AriaOutcome = "gelukt" | "geblokkeerd" | "mislukt" | "onbekend" | "inloggen" | "gestopt";
 
@@ -1105,6 +1109,48 @@ function briefingSignalChatStep(body: string): AriaStep | null {
   return null;
 }
 
+/** B407: gebeurtenissen bekijken en aan-/uitzetten vanuit de chat (altijd met bevestiging). */
+function eventChatStep(body: string): AriaStep | null {
+  if (
+    /^(?:(?:toon|bekijk|geef|laat|show|list)\s+(?:me\s+|mij\s+)?)?(?:mijn\s+|alle\s+|de\s+)?(?:zakelijke\s+)?(?:gebeurtenissen|events)(?:\s+(?:zien|tonen|overzicht))?\??$/.test(
+      body,
+    ) ||
+    /^welke\s+(?:zakelijke\s+)?gebeurtenissen(?:\s+(?:staan\s+(?:aan|uit)|zijn\s+er|heb\s+ik))?\??$/.test(body) ||
+    /^lijst\s+(?:van|met)\s+(?:mijn\s+|alle\s+|de\s+)?gebeurtenissen\??$/.test(body)
+  ) {
+    return { type: "eventList" };
+  }
+  const KNOWN_TOPIC =
+    /(?:lage\s+voorraad|voorraad\s+laag|factuur\s+(?:betaald|te\s+laat|vervallen)|te\s+late\s+factuur|vervallen\s+factuur|offerte\s+geaccepteerd|nieuwe\s+klant(?:\s+in\s+relaties)?|product\s+uitverkocht|bestelling\s+geannuleerd)/;
+  const parseLimit = (rest: string): { query: string; maxPerDay: number | null } => {
+    const m = rest.match(/^(.*?)(?:[,\s]+(?:met\s+)?(?:max(?:imaal)?|hooguit)\s+(\d{1,2})(?:\s*(?:keer\s+)?per\s+dag)?)?$/);
+    const query = (m?.[1] ?? rest).replace(/^["'“”]+|["'“”]+$/g, "").trim();
+    const n = m?.[2] ? Number(m[2]) : null;
+    return { query, maxPerDay: n !== null && Number.isInteger(n) && n >= 1 && n <= 10 ? n : null };
+  };
+  const mZet = body.match(/^(?:zet|schakel)\s+(?:de\s+)?(?:gebeurtenis\s+)?(.+?)\s+(aan|in|uit)(?:[,\s]+(?:met\s+)?(?:max(?:imaal)?|hooguit)\s+(\d{1,2})(?:\s*(?:keer\s+)?per\s+dag)?)?\.?$/);
+  if (mZet) {
+    const hasWord = /\bgebeurtenis\b/.test(body);
+    const rawTarget = mZet[1].trim();
+    if (hasWord || KNOWN_TOPIC.test(rawTarget)) {
+      const enabled = mZet[2] !== "uit";
+      const lim = mZet[3] ? Number(mZet[3]) : null;
+      const maxPerDay = lim !== null && Number.isInteger(lim) && lim >= 1 && lim <= 10 ? lim : null;
+      return { type: "eventToggle", enabled, query: rawTarget.replace(/^["'“”]+|["'“”]+$/g, "").trim(), maxPerDay };
+    }
+  }
+  const mAct = body.match(/^(activeer|deactiveer|enable|disable)\s+(?:de\s+)?(?:gebeurtenis\s+)?(.+?)\.?$/);
+  if (mAct) {
+    const hasWord = /\bgebeurtenis\b/.test(body);
+    const { query, maxPerDay } = parseLimit(mAct[2].trim());
+    if (hasWord || KNOWN_TOPIC.test(query)) {
+      const enabled = mAct[1] === "activeer" || mAct[1] === "enable";
+      return { type: "eventToggle", enabled, query, maxPerDay };
+    }
+  }
+  return null;
+}
+
 export function parseAriaCommand(text: string, pages: Page[], targets: AriaTargets, ctx?: AriaContext | null): AriaStep[] | null {
   const preBody = norm(text).replace(LEAD, "").replace(/^[,\s]+/, "");
   // B392: expliciete goedkeuringen via chat ("keur goed", "keur Meta Ads goed", "wijs af", "toon mijn goedkeuringen")
@@ -1117,6 +1163,8 @@ export function parseAriaCommand(text: string, pages: Page[], targets: AriaTarge
     if (userTask) return [userTask];
     const briefSig = briefingSignalChatStep(preBody);
     if (briefSig) return [briefSig];
+    const evStep = eventChatStep(preBody);
+    if (evStep) return [evStep];
   }
   // B341: expliciete vraag om workflow-suggesties ("welke taken kan ik automatiseren?") mag niet als open-takenlijst eindigen.
   if (preBody && connectorPrefStep(text, preBody)?.type === "workflowSuggestions") {
@@ -1776,6 +1824,106 @@ export async function runAriaSteps(steps: AriaStep[], d: AriaDeps): Promise<Aria
           }
         }
         await log("lezen", "briefing versturen voorgesteld", r.outcome, r.message.slice(0, 140));
+      } else if (step.type === "eventList") {
+        const [cfg, kinds, sugs] = await Promise.all([
+          d.backend.eventConfig(),
+          d.backend.eventKinds(),
+          d.backend.eventSuggestions().catch(() => []),
+        ]);
+        const lines = [
+          `• Lage voorraad: ${cfg.enabled ? `aan (hooguit ${cfg.max_per_day} per dag)` : "uit"}`,
+          ...kinds.map((k) =>
+            k.agent
+              ? `• ${k.name}: ${k.enabled ? `aan (hooguit ${k.max_per_day} per dag)` : "uit"}`
+              : `• ${k.name}: niet in deze editie`,
+          ),
+        ];
+        const sugBlock = sugs.length
+          ? `\n\nVoorstellen op basis van jouw gegevens:\n${sugs.map((s) => `• ${s.name} — ${s.why}`).join("\n")}\nZeg bijvoorbeeld: "zet gebeurtenis ${sugs[0].name.toLowerCase()} aan".`
+          : '\n\nZeg bijvoorbeeld: "zet gebeurtenis factuur te laat aan" of "zet lage voorraad uit".';
+        r = {
+          step,
+          outcome: "gelukt",
+          message: `Overzicht gebeurtenissen (${lines.length}):\n${lines.join("\n")}${sugBlock}`,
+          next: { label: "Open Taken", page: "tasks" },
+        };
+        await log("lezen", "gebeurtenissen overzicht", "gelukt", `${lines.length} gebeurtenissen`);
+      } else if (step.type === "eventToggle") {
+        if (d.fromAi) {
+          r = {
+            step,
+            outcome: "geblokkeerd",
+            message: "Gebeurtenissen aan- of uitzetten gebeurt alleen op jouw eigen verzoek met jouw bevestiging.",
+          };
+        } else if (d.stopActive && step.enabled) {
+          r = {
+            step,
+            outcome: "geblokkeerd",
+            message: "De noodstop staat aan: zet eerst de noodstop uit voordat je een gebeurtenis aanzet.",
+          };
+        } else {
+          const [cfg, kinds] = await Promise.all([d.backend.eventConfig(), d.backend.eventKinds()]);
+          const candidates = [
+            {
+              kind: "lage_voorraad",
+              name: "Lage voorraad",
+              enabled: cfg.enabled,
+              max_per_day: cfg.max_per_day,
+              available: true,
+              aliases: ["lage voorraad", "lage_voorraad", "voorraad laag", "low stock"],
+            },
+            ...kinds.map((k) => ({
+              kind: k.kind,
+              name: k.name,
+              enabled: k.enabled,
+              max_per_day: k.max_per_day,
+              available: Boolean(k.agent),
+              aliases: [
+                k.kind,
+                k.kind.replace(/_/g, " "),
+                k.name.toLowerCase(),
+                ...(k.kind === "factuur_te_laat" ? ["te late factuur", "factuur vervallen", "vervallen factuur"] : []),
+                ...(k.kind === "nieuwe_klant" ? ["nieuwe klant"] : []),
+              ],
+            })),
+          ];
+          const q = step.query.toLowerCase().trim();
+          const match =
+            candidates.find((c) => c.aliases.some((a) => a === q)) ??
+            candidates.find((c) => c.aliases.some((a) => a.includes(q) || q.includes(a)));
+          if (!match) {
+            r = {
+              step,
+              outcome: "mislukt",
+              message: `Ik ken geen gebeurtenis "${step.query}". Beschikbaar: ${candidates.map((c) => c.name).join(", ")}.`,
+              next: { label: "Open Taken", page: "tasks" },
+            };
+          } else if (!match.available) {
+            r = {
+              step,
+              outcome: "geblokkeerd",
+              message: `De gebeurtenis "${match.name}" is niet beschikbaar in deze editie.`,
+            };
+          } else {
+            const maxPerDay = step.maxPerDay ?? match.max_per_day;
+            const actionText = step.enabled
+              ? `aanzetten (hooguit ${maxPerDay} per dag). ARNET maakt dan alleen een concept of voorstel klaar en verstuurt nooit iets zonder jouw goedkeuring`
+              : "uitzetten";
+            r = {
+              step,
+              outcome: "gelukt",
+              message: `Gebeurtenis "${match.name}" ${actionText}. Bevestig hieronder om door te voeren.`,
+              confirm: {
+                kind: "eventToggle",
+                eventKind: match.kind,
+                name: match.name,
+                enabled: step.enabled,
+                maxPerDay,
+              },
+            };
+          }
+        }
+        await log("lezen", `gebeurtenis ${step.enabled ? "aanzetten" : "uitzetten"}`, r.outcome, step.query);
       } else if (step.type === "connectorPrefSave") {
         const saved = await d.backend.connectorPreferenceSave(step.connector, "", step.content);
         r = {
@@ -2322,6 +2470,24 @@ export async function confirmAction(backend: Backend, c: AriaConfirm): Promise<{
         message: anyOk ? `Briefing verstuurd — ${summary}.` : `Briefing versturen mislukt — ${summary}.`,
       };
     }
+    if (c.kind === "eventToggle") {
+      if (c.eventKind === "lage_voorraad") {
+        const res = await backend.eventConfigSet(c.enabled, c.maxPerDay);
+        return {
+          ok: true,
+          message: res.enabled
+            ? `Gebeurtenis "${c.name}" staat nu aan (hooguit ${res.max_per_day} per dag). Er wordt nooit iets verstuurd of gewijzigd zonder jouw goedkeuring.`
+            : `Gebeurtenis "${c.name}" staat nu uit.`,
+        };
+      }
+      const res = await backend.eventKindSet(c.eventKind, c.enabled, c.maxPerDay);
+      return {
+        ok: true,
+        message: res.enabled
+          ? `Gebeurtenis "${res.name}" staat nu aan (hooguit ${res.max_per_day} per dag). ARNET zet alleen concepten klaar; versturen gaat altijd via Goedkeuringen.`
+          : `Gebeurtenis "${res.name}" staat nu uit.`,
+      };
+    }
     const rep = c.kind === "move" ? await backend.ariaOrganize(c.name, c.files, "move", true) : await backend.ariaRename(c.path, c.name, true);
     const moved = rep.items.filter((i) => i.state === "verplaatst");
     return { ok: rep.state === "klaar" && rep.verified, message: rep.message, ...(moved.length ? { undo: moved } : {}) };
@@ -2512,9 +2678,11 @@ export function ariaAnnounce(steps: AriaStep[], lang: "nl" | "en" | "ar"): strin
       case "approvalDecide":
       case "takeOverWork":
       case "briefingSend":
+      case "eventToggle":
         return t("aria.say.ok");
       case "briefingShow":
       case "signalsCheck":
+      case "eventList":
         return t("aria.say.check");
       case "arnetSourceSearch":
         return t("aria.say.search");

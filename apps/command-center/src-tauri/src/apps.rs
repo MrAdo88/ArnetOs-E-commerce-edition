@@ -378,6 +378,21 @@ pub async fn self_done_today() -> Result<arnet_core::gebeurtenissen::SelfDoneSum
     blocking(move || arnet_core::gebeurtenissen::self_done_today(&db::open(&p)?, &p)).await
 }
 
+/// B407: proactieve voorstellen voor gebeurtenissen die nog uit staan (op basis van echte gegevens/vragen).
+#[tauri::command]
+pub async fn event_suggestions() -> Result<Vec<arnet_core::gebeurtenissen::EventSuggestion>, String> {
+    let p = paths()?;
+    blocking(move || arnet_core::gebeurtenissen::suggest_events(&db::open(&p)?, &p)).await
+}
+
+/// B407: zet alle klare mailconcepten uit gebeurtenissen gebundeld klaar bij Goedkeuringen (verstuurt niets).
+#[tauri::command]
+pub async fn event_mail_propose_bundle(app: Option<String>) -> Result<arnet_core::gebeurtenissen::ConceptBundleResult, String> {
+    let p = paths()?;
+    let settings = store::load_settings(&p)?;
+    blocking(move || arnet_core::gebeurtenissen::propose_ready_mail_bundle(&db::open(&p)?, &p, &settings, app.as_deref())).await
+}
+
 /// B355: werk uit een zakelijke gebeurtenis, met of er al een mailkaart klaarstaat.
 #[tauri::command]
 pub async fn event_mail_work() -> Result<Vec<arnet_core::gebeurtenissen::MailWerk>, String> {

@@ -72,12 +72,12 @@ pub struct NewAutomation {
     /// Kostenlimiet per uitvoering in eurocent (None = alleen de budgetten van de agent).
     #[serde(default)]
     pub max_cost_cents: Option<i64>,
-    /// B408: wat er met het resultaat gebeurt (standaard: alleen bewaren bij Taken).
+    /// B409: wat er met het resultaat gebeurt (standaard: alleen bewaren bij Taken).
     #[serde(default)]
     pub concept: ConceptKeuze,
 }
 
-/// B408 (ARIA-feedback, "routines voor voorbereidend werk"): een automatisering mag haar resultaat zelf als
+/// B409 (ARIA-feedback, "routines voor voorbereidend werk"): een automatisering mag haar resultaat zelf als
 /// **concept** klaarzetten bij Goedkeuringen. Alleen klaarzetten: versturen gebeurt pas na goedkeuring van de
 /// gebruiker, via dezelfde mailkaart als altijd (`apps_gebruik::propose_mail_door`).
 #[derive(Clone, Debug, Serialize, Deserialize, PartialEq, Default)]
@@ -134,9 +134,9 @@ pub struct Run {
     pub cost_cents: Option<i64>,
     pub started_at: Option<String>,
     pub finished_at: Option<String>,
-    /// B408: de klaargezette conceptkaart (actie bij Goedkeuringen); 0 = wordt klaargezet of lukte niet.
+    /// B409: de klaargezette conceptkaart (actie bij Goedkeuringen); 0 = wordt klaargezet of lukte niet.
     pub concept_action_id: Option<i64>,
-    /// B408: in gewone taal wat er met het concept gebeurde ("Klaargezet bij Goedkeuringen …" of waarom niet).
+    /// B409: in gewone taal wat er met het concept gebeurde ("Klaargezet bij Goedkeuringen …" of waarom niet).
     pub concept_note: String,
 }
 
@@ -186,7 +186,7 @@ pub fn validate(n: &NewAutomation) -> Result<(), String> {
     validate_concept(&n.concept)
 }
 
-/// B408: alleen bewaren (leeg) of als mail klaarzetten, met een geldig adres en Gmail of Outlook.
+/// B409: alleen bewaren (leeg) of als mail klaarzetten, met een geldig adres en Gmail of Outlook.
 fn validate_concept(c: &ConceptKeuze) -> Result<(), String> {
     match c.soort.as_str() {
         "" => Ok(()),
@@ -574,7 +574,7 @@ fn refresh_block(conn: &Connection, id: i64) -> Result<(), String> {
 /// automatisering maar één keer (geen herhaalde meldingen).
 fn notify_run(conn: &Connection, automation_id: i64, run_id: i64, state: &str, error: &str) -> Result<(), String> {
     let title: String = conn.query_row("SELECT title FROM automations WHERE id = ?1", [automation_id], |r| r.get(0)).map_err(err)?;
-    // B408: bij een mailconcept zegt de melding of de mail klaarstaat bij Goedkeuringen, of waarom niet.
+    // B409: bij een mailconcept zegt de melding of de mail klaarstaat bij Goedkeuringen, of waarom niet.
     let concept: Option<(Option<i64>, String)> = conn
         .query_row("SELECT concept_action_id, concept_note FROM automation_runs WHERE id = ?1 AND concept_note <> ''", [run_id], |r| Ok((r.get(0)?, r.get(1)?)))
         .optional()
@@ -691,7 +691,7 @@ fn run_cost(conn: &Connection, agent_id: &str, from: &str, to: &str) -> Result<O
     Ok(Some((total + 999) / 1000))
 }
 
-/// B408: na een geslaagde uitvoering het resultaat als mail klaarzetten bij Goedkeuringen, als de gebruiker dat bij
+/// B409: na een geslaagde uitvoering het resultaat als mail klaarzetten bij Goedkeuringen, als de gebruiker dat bij
 /// deze automatisering koos. Alleen **klaarzetten**: de kaart wacht op goedkeuring, ook bij hoge autonomie. Per
 /// uitvoering hooguit één kaart (eerst claimen in de database). Lukt het niet, dan blijft het resultaat gewoon bij
 /// Taken en staat de reden bij de uitvoering en in de melding. De noodstop en de pauzeknop voor routinewerk houden
@@ -948,7 +948,7 @@ fn dismissed_path(paths: &Paths) -> std::path::PathBuf {
     paths.data_dir.join(DISMISSED_FILE)
 }
 
-fn load_dismissed(paths: &Paths) -> Vec<String> {
+pub(crate) fn load_dismissed(paths: &Paths) -> Vec<String> {
     std::fs::read_to_string(dismissed_path(paths))
         .ok()
         .and_then(|s| serde_json::from_str::<Vec<String>>(&s).ok())
@@ -1542,7 +1542,7 @@ mod tests {
         assert!(suggest_automations(&conn, &p, "Europe/Amsterdam", now_t).unwrap().is_empty());
     }
 
-    // ---- B408: concepten als routine ----
+    // ---- B409: concepten als routine ----
 
     fn herinnering(app: &str, aan: &str) -> NewAutomation {
         NewAutomation {
@@ -1572,7 +1572,7 @@ mod tests {
     }
 
     #[test]
-    fn b408_resultaat_wordt_mailconcept_bij_goedkeuringen_en_gaat_nooit_vanzelf_weg() {
+    fn b409_resultaat_wordt_mailconcept_bij_goedkeuringen_en_gaat_nooit_vanzelf_weg() {
         let (_d, p, conn) = setup();
         conn.execute("INSERT INTO app_accounts(app, account, detail, connected_at) VALUES('google', 'ik@bedrijf.nl', '', 'now')", []).unwrap();
         let a = create(&conn, &p, &herinnering("google", "klant@voorbeeld.nl"), None, utc("2026-11-09T06:00:00Z")).unwrap();
@@ -1604,7 +1604,7 @@ mod tests {
     }
 
     #[test]
-    fn b408_zonder_gekoppelde_mail_of_bij_pauze_geen_kaart_maar_een_eerlijke_reden() {
+    fn b409_zonder_gekoppelde_mail_of_bij_pauze_geen_kaart_maar_een_eerlijke_reden() {
         let (_d, p, conn) = setup();
         let a = create(&conn, &p, &herinnering("microsoft", "klant@voorbeeld.nl"), None, utc("2026-11-09T06:00:00Z")).unwrap();
         let run = laat_slagen(&conn, &p, &a, "Beste klant, er staat nog een factuur open.");
@@ -1626,7 +1626,7 @@ mod tests {
     }
 
     #[test]
-    fn b408_tekst_met_haken_wordt_niet_klaargezet_en_zonder_keuze_blijft_alles_als_voorheen() {
+    fn b409_tekst_met_haken_wordt_niet_klaargezet_en_zonder_keuze_blijft_alles_als_voorheen() {
         let (_d, p, conn) = setup();
         conn.execute("INSERT INTO app_accounts(app, account, detail, connected_at) VALUES('google', 'ik@bedrijf.nl', '', 'now')", []).unwrap();
         let a = create(&conn, &p, &herinnering("google", "klant@voorbeeld.nl"), None, utc("2026-11-09T06:00:00Z")).unwrap();
@@ -1644,7 +1644,7 @@ mod tests {
     }
 
     #[test]
-    fn b408_conceptkeuze_wordt_gecontroleerd_en_kan_weer_uit() {
+    fn b409_conceptkeuze_wordt_gecontroleerd_en_kan_weer_uit() {
         let ok = herinnering("google", "klant@voorbeeld.nl");
         assert!(validate(&ok).is_ok());
         assert!(validate(&herinnering("whatsapp", "klant@voorbeeld.nl")).unwrap_err().contains("Gmail of Outlook"));
