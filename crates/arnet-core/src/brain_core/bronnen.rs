@@ -499,6 +499,60 @@ pub fn latest_for_conversation(conn: &Connection, conversation_id: i64) -> Resul
     }))
 }
 
+/// B407: kopregel waarmee de interface een gelezen webpagina in de uitkomst zet: `Gelezen: <titel> (<adres>)`.
+pub const GELEZEN_KOP: &str = "Gelezen: ";
+
+/// B407: de webpagina's die ARIA in deze vraag echt las (titel, adres), uit de uitkomsten van de vervolgstappen.
+pub fn webpaginas(uitkomst: &str) -> Vec<(String, String)> {
+    let mut out: Vec<(String, String)> = Vec::new();
+    for regel in uitkomst.lines() {
+        let Some(rest) = regel.trim().strip_prefix(GELEZEN_KOP) else { continue };
+        let Some(open) = rest.rfind(" (") else { continue };
+        let url = rest[open + 2..].trim_end_matches(')').trim();
+        if !(url.starts_with("https://") || url.starts_with("http://")) || out.iter().any(|(_, u)| u == url) {
+            continue;
+        }
+        out.push((rest[..open].trim().chars().take(120).collect(), url.to_string()));
+    }
+    out.truncate(8);
+    out
+}
+
+fn host_van(url: &str) -> String {
+    url.trim_start_matches("https://").trim_start_matches("http://").split(['/', '?', '#']).next().unwrap_or("").trim_start_matches("www.").to_string()
+}
+
+/// B407: zet de gelezen webpagina's als bronnen onder het antwoord (één per site, klikbaar via het adres in `detail`).
+/// Komen alle getallen uit het antwoord in die pagina's voor, dan is het geen "eigen inschatting" meer.
+pub fn met_webpaginas(ov: Option<BronOverzicht>, paginas: &[(String, String)], uitkomst: &str, answer: &str) -> Option<BronOverzicht> {
+    if paginas.is_empty() {
+        return ov;
+    }
+    let mut items = ov.map(|o| o.items).unwrap_or_default();
+    // De losse "Internet (…)"-regel uit genoemde links gaat op in de lijst van gelezen pagina's.
+    items.retain(|b| b.soort != "internet");
+    let cijfers = getallen(&extract_urls(answer).iter().fold(answer.to_string(), |t, u| t.replace(u.as_str(), " ")));
+    let bekend = getallen(uitkomst);
+    if cijfers.iter().all(|g| bekend.contains(g)) && !looks_like_estimate(&answer.to_lowercase()) {
+        items.retain(|b| b.soort != "eigen_inschatting");
+    }
+    let start = items.len();
+    for (titel, url) in paginas {
+        let label = format!("Internet ({})", host_van(url));
+        let detail = if titel.is_empty() { url.clone() } else { format!("{titel} — {url}") };
+        items.insert(start + (items.len() - start), Bron { soort: "internet".into(), label, detail });
+    }
+    let sites: Vec<String> = paginas.iter().map(|(_, u)| host_van(u)).fold(Vec::new(), |mut v, h| {
+        if !v.contains(&h) {
+            v.push(h);
+        }
+        v
+    });
+    let mut delen: Vec<String> = vec![format!("Internet ({} {}: {})", sites.len(), if sites.len() == 1 { "site" } else { "sites" }, sites.join(", "))];
+    delen.extend(items.iter().filter(|b| b.soort != "internet").map(|b| b.label.clone()));
+    Some(BronOverzicht { short_line: format!("Bron: {}", delen.join(" · ")), items })
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -566,5 +620,25 @@ mod tests {
         assert!(vraagt_bron("welke bronnen heb je gebruikt?"));
         assert!(vraagt_bron("Where does that come from?"));
         assert!(!vraagt_bron("Waar komt bestelling #1001 vandaan?"));
+    }
+
+    #[test]
+    fn b407_gelezen_webpaginas_worden_bronnen() {
+        let uitkomst = "Gelezen: Beste laptops 2026 - Tweakers (https://www.tweakers.net/reviews/1)\nDe winnaar kost €999.\n\n\
+Gelezen: Laptop kopen (https://www.consumentenbond.nl/laptop)\nTest van 120 laptops.\nGelezen: dubbel (https://www.tweakers.net/reviews/1)";
+        let p = webpaginas(uitkomst);
+        assert_eq!(p.len(), 2, "{p:?}");
+        assert_eq!(p[0], ("Beste laptops 2026 - Tweakers".to_string(), "https://www.tweakers.net/reviews/1".to_string()));
+        let answer = "De beste koop is Laptop B voor €999 (volgens tweakers.net).";
+        let ov = met_webpaginas(None, &p, uitkomst, answer).unwrap();
+        assert!(ov.short_line.starts_with("Bron: Internet (2 sites: tweakers.net, consumentenbond.nl)"), "{}", ov.short_line);
+        assert!(!ov.short_line.contains("inschatting"), "€999 stond op de pagina: {}", ov.short_line);
+        assert_eq!(ov.items.iter().filter(|b| b.soort == "internet").count(), 2);
+        assert!(ov.items[0].detail.ends_with("https://www.tweakers.net/reviews/1"));
+        // Een getal dat nergens stond blijft een inschatting.
+        let gok = bepaal(&open_in_memory().unwrap(), "(geen cijfers nodig)", "", "laptop", "Hij kost €1450.", false);
+        let ov2 = met_webpaginas(gok, &p, uitkomst, "Hij kost €1450.").unwrap();
+        assert!(ov2.short_line.contains("Eigen inschatting"), "{}", ov2.short_line);
+        assert!(met_webpaginas(None, &[], uitkomst, answer).is_none());
     }
 }
