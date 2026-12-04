@@ -101,6 +101,7 @@ mod tests {
     }
 
     /// De tests delen het ene hulpprogramma (`VAD_LIVE`): na elkaar.
+    #[cfg(unix)]
     static LOCK: std::sync::Mutex<()> = std::sync::Mutex::new(());
 
     #[test]

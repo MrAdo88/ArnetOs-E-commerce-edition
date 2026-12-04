@@ -507,7 +507,7 @@ fn reason_from_body(raw: &str) -> Option<String> {
 /// antwoord dat te lang duurde; dan zocht de gebruiker het probleem op de verkeerde plek.
 /// Is dit een time-out? Op Linux zegt de tekst "timed out"; op Windows niet ("os error 10060" of een lange
 /// Engelse zin), dus ook de soort fout van het besturingssysteem bekijken (B149, gevonden door de Windows-bouw).
-fn is_timeout(t: &ureq::Transport) -> bool {
+pub(crate) fn is_timeout(t: &ureq::Transport) -> bool {
     let text = t.to_string().to_ascii_lowercase();
     if text.contains("timed out") || text.contains("timeout") || text.contains("10060") || text.contains("did not properly respond") {
         return true;

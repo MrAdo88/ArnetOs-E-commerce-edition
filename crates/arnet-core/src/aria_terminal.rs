@@ -222,8 +222,7 @@ mod tests {
         std::fs::create_dir_all(&paths.data_dir).unwrap();
         std::fs::create_dir_all(&paths.config_dir).unwrap();
         crate::store::set_emergency_stop(&paths, true, "test").unwrap();
-        let mut s = crate::store::Settings::default();
-        s.aria_beheren = true;
+        let s = crate::store::Settings { aria_beheren: true, ..Default::default() };
         let e = uitvoeren(&paths, &s, "echo mag-niet", None).unwrap_err();
         assert!(e.contains("noodstop"), "{e}");
     }
