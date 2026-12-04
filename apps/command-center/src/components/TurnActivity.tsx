@@ -1,6 +1,6 @@
 import { useEffect, useState } from "react";
 import { ChatLink } from "./ChatLink";
-import { domainOf } from "./ChatResearch";
+import { domainOf, SiteIcon } from "./ChatResearch";
 import { Brain, CheckCircle2, ChevronRight, Database, FileText, Globe, LoaderCircle, PenLine, Plug, ShieldCheck, Users } from "lucide-react";
 
 /** Eén echte werkstap van een antwoord (B263): wat de kern meldde, met het tijdstip (ms sinds de start). */
@@ -52,7 +52,7 @@ function label(s: TurnStage, live: boolean): string {
   }
 }
 
-/** B407: de websites onder de stap "onderzoek" (regels "titel (adres)"), klikbaar. */
+/** B407/B412: de websites bij de stap "onderzoek" (regels "titel (adres)"): klein, met logo, klikbaar. */
 function StageSites({ stage }: { stage: TurnStage }) {
   if (stage.kind !== "onderzoek") return null;
   const sites = stage.detail
@@ -64,11 +64,12 @@ function StageSites({ stage }: { stage: TurnStage }) {
     });
   if (!sites.length) return null;
   return (
-    <span className="research-sites inline">
+    <span className="stage-sites">
       {sites.map((x) => (
         <ChatLink key={x.url} url={x.url}>
-          <span className="research-site" title={x.title ? `${x.title} — ${x.url}` : x.url}>
-            <span className="research-site-host">{domainOf(x.url)}</span>
+          <span className="stage-site" title={x.title ? `${x.title} — ${x.url}` : x.url}>
+            <SiteIcon host={domainOf(x.url)} />
+            {domainOf(x.url)}
           </span>
         </ChatLink>
       ))}

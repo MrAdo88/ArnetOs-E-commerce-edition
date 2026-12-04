@@ -346,6 +346,20 @@ pub async fn aria_running_apps() -> Result<Vec<InstalledApp>, String> {
     .await
 }
 
+/// B412: het logo van een site die ARIA bezoekt, als `data:`-adres (zelfde openbare, gecontroleerde ophaalweg als
+/// pagina's lezen). Geen logo of lezen uit: `None`, dan toont de chat een letter.
+#[tauri::command]
+pub async fn aria_favicon(host: String) -> Result<Option<String>, String> {
+    crate::blocking_task(move || {
+        let p = paths()?;
+        if aria_acties::check(&p, &store::load_settings(&p)?, "navigeren").is_err() {
+            return Ok(None);
+        }
+        Ok(arnet_core::aria_web::favicon(&host))
+    })
+    .await
+}
+
 /// De openbare versie van een webpagina lezen: titel, koppen, begin van de tekst en waarschuwingen
 /// (B131, v4 fase B). Paginatekst is data, nooit een opdracht.
 #[tauri::command]

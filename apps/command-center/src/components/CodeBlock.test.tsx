@@ -1,4 +1,4 @@
-// B412: code in de ARIA-chat als codekaart (taal, Kopiëren, kleuren, regelnummers, diff).
+// B413: code in de ARIA-chat als codekaart (taal, Kopiëren, kleuren, regelnummers, diff).
 import { cleanup, fireEvent, render, screen, waitFor } from "@testing-library/react";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { CodeBlock, isDiff, langOf, MessageWithCode, tokenize } from "./CodeBlock";

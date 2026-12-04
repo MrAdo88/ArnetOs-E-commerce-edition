@@ -3,7 +3,7 @@ import { Check, Code2, Copy } from "lucide-react";
 import { linkify } from "./ChatLink";
 
 /**
- * Codekaart in de ARIA-chat (B412): code, diffs en gelezen broncode als code, niet als losse tekst.
+ * Codekaart in de ARIA-chat (B413): code, diffs en gelezen broncode als code, niet als losse tekst.
  * Kop met de taal en een knop Kopiëren, kleuren per soort woord, regelnummers bij gelezen bestanden,
  * groen/rood bij een diff. Alleen opmaak: er wordt niets uitgevoerd en er komt geen HTML uit de tekst in.
  */

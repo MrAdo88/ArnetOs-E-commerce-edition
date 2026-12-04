@@ -470,6 +470,71 @@ pub fn read(url: &str) -> Result<PageRead, String> {
     read_with(url, &|u| crate::werk::web_page(u, false, 2 * 1024 * 1024))
 }
 
+/// B412: hoogstens zo groot mag een sitelogo zijn.
+pub const MAX_ICON: u64 = 64 * 1024;
+
+/// B412: is dit een geldige openbare hostnaam (alleen letters, cijfers, punten en streepjes, met een punt)?
+fn valid_host(host: &str) -> bool {
+    let h = host.trim_end_matches('.');
+    h.len() <= 253 && h.contains('.') && !h.starts_with('.') && !h.starts_with('-') && h.chars().all(|c| c.is_ascii_alphanumeric() || c == '.' || c == '-')
+}
+
+/// B412: welk soort plaatje is dit, op grond van de eerste bytes (niet de opgave van de server)? SVG telt niet mee.
+fn image_kind(bytes: &[u8]) -> Option<&'static str> {
+    if bytes.starts_with(&[0, 0, 1, 0]) {
+        Some("image/x-icon")
+    } else if bytes.starts_with(b"\x89PNG\r\n\x1a\n") {
+        Some("image/png")
+    } else if bytes.starts_with(b"GIF8") {
+        Some("image/gif")
+    } else if bytes.starts_with(&[0xff, 0xd8, 0xff]) {
+        Some("image/jpeg")
+    } else if bytes.len() > 12 && &bytes[..4] == b"RIFF" && &bytes[8..12] == b"WEBP" {
+        Some("image/webp")
+    } else {
+        None
+    }
+}
+
+/// Ophalen van bytes: (inhoudstype, bytes).
+pub type FetchBytes<'a> = &'a dyn Fn(&str) -> Result<(String, Vec<u8>), String>;
+
+/// B412: het logo (favicon) van een site als `data:`-adres, zodat de chat het mag tonen zonder iets van buiten te laden.
+/// Alleen echte plaatjes (gecontroleerd op de bytes), hooguit 64 kB; anders `None` en toont de chat een letter.
+pub fn favicon_with(host: &str, fetch: FetchBytes) -> Option<String> {
+    use base64::Engine;
+    let host = host.trim().trim_start_matches("www.").to_ascii_lowercase();
+    if !valid_host(&host) {
+        return None;
+    }
+    for url in [format!("https://{host}/favicon.ico"), format!("https://www.{host}/favicon.ico")] {
+        if let Ok((_, bytes)) = fetch(&url) {
+            if let Some(kind) = image_kind(&bytes) {
+                return Some(format!("data:{kind};base64,{}", base64::engine::general_purpose::STANDARD.encode(&bytes)));
+            }
+        }
+    }
+    None
+}
+
+static ICONS: std::sync::Mutex<Vec<(String, Option<String>)>> = std::sync::Mutex::new(Vec::new());
+
+/// B412: het logo van een site, één keer per site per sessie opgehaald (ook "geen logo" wordt onthouden).
+pub fn favicon(host: &str) -> Option<String> {
+    let key = host.trim().trim_start_matches("www.").to_ascii_lowercase();
+    if let Some((_, icon)) = ICONS.lock().ok()?.iter().find(|(h, _)| *h == key) {
+        return icon.clone();
+    }
+    let icon = favicon_with(&key, &|u| crate::werk::public_bytes(u, MAX_ICON));
+    if let Ok(mut cache) = ICONS.lock() {
+        if cache.len() > 300 {
+            cache.clear();
+        }
+        cache.push((key, icon.clone()));
+    }
+    icon
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -578,5 +643,30 @@ mod tests {
         assert!(r.title.contains("Example Domain"), "{r:?}");
         assert!(r.headings.iter().any(|h| h.contains("Example Domain")));
         assert!(r.warnings.is_empty() && !r.redirected_elsewhere && !r.login_required);
+    }
+
+    #[test]
+    fn b412_sitelogo_alleen_echte_plaatjes_als_data_adres() {
+        let png = b"\x89PNG\r\n\x1a\nrest".to_vec();
+        let gevraagd = std::cell::RefCell::new(Vec::new());
+        let icon = favicon_with("www.Tweakers.net", &|u| {
+            gevraagd.borrow_mut().push(u.to_string());
+            Ok(("text/html".into(), png.clone()))
+        });
+        assert_eq!(gevraagd.borrow()[0], "https://tweakers.net/favicon.ico");
+        assert_eq!(icon.as_deref(), Some("data:image/png;base64,iVBORw0KGgpyZXN0"));
+        // Een HTML-foutpagina of SVG is geen logo; daarna wordt www. geprobeerd.
+        let n = std::cell::Cell::new(0);
+        let geen = favicon_with("voorbeeld.nl", &|_| {
+            n.set(n.get() + 1);
+            Ok(("image/svg+xml".into(), b"<svg onload=alert(1)>".to_vec()))
+        });
+        assert!(geen.is_none());
+        assert_eq!(n.get(), 2);
+        // Geen geldige hostnaam: niets ophalen.
+        for slecht in ["localhost", "a b.nl", "x.nl/../y", "evil.nl@127.0.0.1", ""] {
+            assert!(favicon_with(slecht, &|_| panic!("mag niet ophalen: {slecht}")).is_none(), "{slecht}");
+        }
+        assert_eq!(image_kind(&[0, 0, 1, 0, 1]), Some("image/x-icon"));
     }
 }

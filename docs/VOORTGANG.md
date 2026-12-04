@@ -18,7 +18,7 @@ Legenda: ✅ klaar · 🔄 bezig · ⏳ nog niet gestart · ⛔ geblokkeerd
 
 
 
-## Code in de ARIA-chat als codekaart (B412) (04-12)
+## Code in de ARIA-chat als codekaart (B413) (04-12)
 
 **Veranderd:** code in ARIA's chat ziet er nu uit zoals in andere AI-chats: een donkere kaart met de taal bovenin
 (bijv. "TypeScript"), een knop Kopiëren en kleuren. Dat geldt voor codeblokken in haar antwoorden, de diff van een
@@ -30,6 +30,20 @@ of "geef een voorbeeld van een React-knop in TypeScript". Klik op Kopiëren: de 
 
 **Getest:** `CodeBlock.test.tsx` (12) en de chat-tests `ChatBroncode`, `ChatReports`, `ChatLink`, `ChatResearch`,
 `BrainAdviceReport` (33), `tsc`. **Niet getest:** in de echte app (pas na opnieuw bouwen).
+
+## Onderzoek als kleine werkstappen met sitelogo's (B412) (04-12)
+
+⏳ Op de werktak `feature/aria-onderzoek-proces`.
+**Veranderd:** zoekt ARIA op internet, dan zie je dat nu als kleine grijze werkstappen, net als bij nadenken: wat ze
+zoekt en welke site ze nu leest, met het logo van die site. Als ze klaar is, klapt het in tot één regel
+("3 websites onderzocht" met de logo's). De lijst met site-knoppen onder het antwoord is weg.
+
+**Zelf testen:** vraag ARIA "wat is op dit moment de beste budgetlaptop?". Tijdens het antwoorden hoort er kleine tekst te
+staan als "tweakers.net lezen…" met het logo van Tweakers; daarna één ingeklapte regel.
+
+**Getest:** `aria_web::` (incl. `b412_*`), `zoeken::`, `bronnen::`; UI: tsc, `ChatResearch`, `ChatSources`,
+`ChatFollowUp`, `ChatAiAction`, `ChatBroncode`, `ariaActies`; uiterlijk gecontroleerd in de browser-preview.
+**Niet getest:** echte logo's ophalen in de geïnstalleerde app.
 
 ## Windows time-outdetectie voor OpenAI-spraak & schone Windows-clippy (B411) (04-12)
 

@@ -68,7 +68,7 @@ export function RichText({ text }: { text: string }) {
         i++;
       }
       if (i < lines.length) i++;
-      // B412: als codekaart (taal, Kopiëren, kleuren), zoals in andere AI-chats.
+      // B413: als codekaart (taal, Kopiëren, kleuren), zoals in andere AI-chats.
       nodes.push(<CodeBlock key={`code-${start}`} code={codeLines.join("\n")} lang={lang} />);
       continue;
     }
