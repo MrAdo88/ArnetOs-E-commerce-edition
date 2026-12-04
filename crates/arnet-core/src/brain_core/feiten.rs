@@ -264,6 +264,38 @@ gekoppeld zijn: zeg dat de stand onzeker is en laat de gebruiker kijken bij Inst
 /// B345: hoe ARNET Brain zelf werkt, met de stand van nu. In het gesprek over verbeteren zei ARIA dat ze alleen dit
 /// gesprek onthoudt, niet op gebeurtenissen kan reageren, maar één model kent en dat urenregistratie ontbreekt: allemaal
 /// onjuist of half waar, omdat ze haar eigen onderdelen niet kende. Alleen echte gegevens; wat er niet is, staat er ook.
+/// B406 (ARIA's wens "concepten als routine", `docs/ARIA-FEEDBACK.md`): wat ARNET al vanzelf klaarzet, met de stand van
+/// nu. Dat bestond al (facturatie, klantenservice, CEO-briefing, automatiseringen); ARIA wist het niet en zei dat routines
+/// alleen prijs en voorraad kunnen. Geen tweede systeem (B208): dit beschrijft alleen wat er is, in deze editie.
+pub(crate) fn klaarzetten_feit(settings: &Settings, edition: &crate::edition::Edition) -> String {
+    let mut delen: Vec<String> = Vec::new();
+    if edition.pages.contains(&"invoices") {
+        delen.push(format!(
+            "betalingsherinneringen voor te late facturen (de dag na de vervaldatum, daarna elke {} dagen, hooguit {} keer) staan vanzelf klaar bij Goedkeuringen",
+            crate::facturatie::REMINDER_INTERVAL_DAYS,
+            crate::facturatie::MAX_REMINDERS
+        ));
+    }
+    if edition.pages.contains(&"support") {
+        delen.push(match (settings.support_enabled, settings.support_ai) {
+            (true, true) => "nieuwe klantmails krijgen vanzelf een conceptantwoord (staat aan)".to_string(),
+            (true, false) => "nieuwe klantmails worden gelezen, maar een conceptantwoord door de AI staat uit (Instellingen → Klantenservice)".to_string(),
+            (false, _) => "conceptantwoorden op klantmails kunnen vanzelf, maar Klantenservice staat uit (Instellingen → Klantenservice)".to_string(),
+        });
+    }
+    delen.push(format!("de CEO maakt elke dag een briefing{}", if settings.notify_briefing { " en meldt die" } else { "" }));
+    delen.push(
+        "voor ander terugkerend voorbereidend werk maakt de gebruiker een automatisering, bijvoorbeeld 'maak elke maandag om 9 uur \
+een concept-nieuwsbrief' of 'zet elke ochtend een overzicht van open offertes klaar'"
+            .to_string(),
+    );
+    format!(
+        "  • Concepten klaarzetten als routine (nooit versturen of betalen zonder goedkeuring): {}. Zeg dus niet dat routines alleen \
+prijs en voorraad kunnen; die winkelroutines zijn iets anders (wijzigen zonder kaart, binnen grenzen).",
+        delen.join("; ")
+    )
+}
+
 pub(crate) fn brein_feit(
     conn: &Connection, settings: &Settings, edition: &crate::edition::Edition, agent_id: &str, sessie: Option<&agentconfig::ModelChoice>,
 ) -> String {
@@ -359,6 +391,7 @@ Een lijst handelingen die alleen lezen mag 8 stappen hebben; zit er iets bij dat
         // B404
         "  • Jij kunt zelf documenten uit de bekende mappen en openbare webpagina's lezen en daarna verder denken met de tekst. Je kunt ook een opdracht in de terminal van de computer voorstellen (PowerShell op Windows): de gebruiker ziet de exacte opdracht en klikt zelf op Uitvoeren, daarna krijg je de uitvoer terug. Bij de noodstop of zonder het recht 'beheren' draait er niets."
             .to_string(),
+        klaarzetten_feit(settings, edition),
         gebeurtenis,
         model_regel,
         zelf.to_string(),

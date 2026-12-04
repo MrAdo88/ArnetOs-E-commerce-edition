@@ -18,6 +18,19 @@ Legenda: ✅ klaar · 🔄 bezig · ⏳ nog niet gestart · ⛔ geblokkeerd
 
 
 
+## Concepten als routine: bestond al, ARIA weet het nu (B406) (04-12)
+
+⏳ Op de werktak `claude/concepten-routine`.
+**Veranderd:** ARIA wist niet dat ARNET al vanzelf concepten klaarzet: betalingsherinneringen voor te late facturen,
+conceptantwoorden op klantmails, de dagelijkse briefing, en alles wat je als automatisering instelt. Ze zei dat routines
+alleen prijs en voorraad kunnen. Nu staat het in haar beschrijving van zichzelf, met de echte stand (bijv. "Klantenservice
+staat uit") en hoe je zelf een terugkerend concept maakt.
+
+**Zelf testen:** vraag ARIA "kun je elke ochtend herinneringen en klantmails voor me klaarzetten?". Ze hoort te zeggen
+dat herinneringen al vanzelf klaarstaan, of Klantenservice aan staat, en hoe je een automatisering maakt.
+
+**Getest:** `b406_*`, `b345_*` en `brain_core::` (Windows, GNU-toolchain). **Niet getest:** tegen een echt model in de app.
+
 ## Bronregel eerlijker bij brancheschattingen (B405) (04-12)
 
 ⏳ Op de werktak `claude/bronregel-getallen`.
