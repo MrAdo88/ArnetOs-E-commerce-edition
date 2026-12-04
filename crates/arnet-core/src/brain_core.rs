@@ -424,8 +424,19 @@ pub fn aria_handelingen() -> &'static [Handeling] {
 /// B400 (ARIA's wens uit het interview, `docs/ARIA-FEEDBACK.md`): handelingen die alleen iets lezen of in de chat laten
 /// zien, zonder iets te openen of te starten. Bestaat een lijst alleen hieruit, dan mag die langer zijn (`MAX_LEES_ACTIONS`
 /// in `assistent.rs`). Website, programma, scherm of bestand openen staat hier bewust niet in: dat gebeurt op je scherm.
-const ALLEEN_LEZEN: [&str; 8] =
-    ["web_zoeken", "bestand_zoeken", "winkel_ophalen", "hardware_tonen", "arnet_code_status", "arnet_code_zoeken", "arnet_code_lezen", "goedkeuringen_tonen"];
+/// B407: ook pagina's en documenten lezen telt mee (onderzoek: meerdere bronnen in één stap lezen).
+const ALLEEN_LEZEN: [&str; 10] = [
+    "web_zoeken",
+    "bestand_zoeken",
+    "winkel_ophalen",
+    "hardware_tonen",
+    "arnet_code_status",
+    "arnet_code_zoeken",
+    "arnet_code_lezen",
+    "goedkeuringen_tonen",
+    "webpagina_lezen",
+    "bestand_lezen",
+];
 
 /// Leest deze handeling alleen (en staat hij veilig in het register)?
 pub fn alleen_lezen(soort: &str) -> bool {
