@@ -1056,6 +1056,7 @@ mod tests {
                 timezone: "Europe/Amsterdam".into(),
                 catch_up: "overslaan".into(),
                 max_cost_cents: Some(5),
+                concept: Default::default(),
             },
             None,
             chrono::Utc::now(),

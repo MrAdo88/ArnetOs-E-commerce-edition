@@ -109,6 +109,23 @@ pub fn summarize(conn: &Connection, settings: &Settings, endpoints: &Endpoints, 
 
 /// Voorstel: mail versturen (wacht op goedkeuring). `reply`: de mail waarop dit een antwoord is.
 pub fn propose_mail(conn: &Connection, paths: &Paths, app: &str, to: &str, subject: &str, body: &str, reply: Option<&MailItem>) -> Result<Action, String> {
+    propose_mail_door(conn, paths, AGENT_ID, None, app, to, subject, body, reply)
+}
+
+/// Zoals `propose_mail`, maar namens een andere agent en eventueel met een eigen kaarttitel (bijv. een concept van een
+/// routine, B409). Zelfde controles, zelfde goedkeuringskaart: er gaat niets weg zonder goedkeuring.
+#[allow(clippy::too_many_arguments)]
+pub fn propose_mail_door(
+    conn: &Connection,
+    paths: &Paths,
+    agent_id: &str,
+    title: Option<&str>,
+    app: &str,
+    to: &str,
+    subject: &str,
+    body: &str,
+    reply: Option<&MailItem>,
+) -> Result<Action, String> {
     let account = apps::require(conn, app)?;
     if app != "google" && app != "microsoft" {
         return Err("Mail gaat via Gmail of Outlook".into());
@@ -128,7 +145,8 @@ pub fn propose_mail(conn: &Connection, paths: &Paths, app: &str, to: &str, subje
         "reply_to": reply.filter(|r| r.app == "microsoft").map(|r| r.id.clone()).unwrap_or_default(),
     });
     let detail = format!("Van {} aan {to}: \"{subject}\" — {}", account.account, body.chars().take(300).collect::<String>());
-    apps::propose(conn, paths, AGENT_ID, app, "mail_versturen", &format!("Mail versturen aan {to}"), &detail, &payload, None)
+    let title = title.map(str::to_string).unwrap_or_else(|| format!("Mail versturen aan {to}"));
+    apps::propose(conn, paths, agent_id, app, "mail_versturen", &title, &detail, &payload, None)
 }
 
 // --- Agenda ---

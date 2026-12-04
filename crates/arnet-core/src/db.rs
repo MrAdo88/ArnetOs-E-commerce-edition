@@ -1919,7 +1919,7 @@ CREATE TABLE IF NOT EXISTS message_sources (
 pub const SCHEMA_V83: &str = "";
 
 /// Nieuwste databaseversie.
-pub const LATEST: i64 = 83;
+pub const LATEST: i64 = 84;
 
 const SCHEMA_V46: &str = "
 CREATE TABLE IF NOT EXISTS todos (
@@ -2321,6 +2321,15 @@ fn migrate_locked(conn: &Connection) -> Result<(), String> {
     if version < 83 {
         add_column_once(conn, "conversation_messages", "model_used", "TEXT NOT NULL DEFAULT ''")?;
         conn.execute_batch(&format!("{SCHEMA_V83} PRAGMA user_version = 83;")).map_err(err)?;
+    }
+    if version < 84 {
+        // B409: concepten als routine. Een automatisering kan haar resultaat als mail klaarzetten bij Goedkeuringen.
+        add_column_once(conn, "automations", "concept", "TEXT NOT NULL DEFAULT ''")?;
+        add_column_once(conn, "automations", "concept_to", "TEXT NOT NULL DEFAULT ''")?;
+        add_column_once(conn, "automations", "concept_app", "TEXT NOT NULL DEFAULT ''")?;
+        add_column_once(conn, "automation_runs", "concept_action_id", "INTEGER")?;
+        add_column_once(conn, "automation_runs", "concept_note", "TEXT NOT NULL DEFAULT ''")?;
+        conn.execute_batch("PRAGMA user_version = 84;").map_err(err)?;
     }
     Ok(())
 }

@@ -4,7 +4,7 @@ import { useApp } from "../App";
 import { errorText } from "../lib/api";
 import { formatCents, formatDateTime } from "../lib/format";
 import { usePolled } from "../lib/hooks";
-import type { Automation, AutomationRun, CatchUp, EventKind, EventMailConcept, EventMailStatus, EventMailWork, EventSuggestion, NewAutomation, RunState, ScheduleKind, WorkflowSuggestion } from "../lib/types";
+import type { Automation, AutomationRun, CatchUp, ConceptKeuze, EventKind, EventMailConcept, EventMailStatus, EventMailWork, EventSuggestion, NewAutomation, RunState, ScheduleKind, WorkflowSuggestion } from "../lib/types";
 
 // Planner (B89): terugkerende en geplande taken. Elke uitvoering is een gewone werkstroom met
 // dezelfde rechten, goedkeuringen en budgetten; een planning geeft nooit extra rechten.
@@ -50,8 +50,12 @@ function emptyForm(timezone: string, agentId = ""): NewAutomation {
     timezone,
     catch_up: "een_keer",
     max_cost_cents: null,
+    concept: GEEN_CONCEPT,
   };
 }
+
+/** B409: standaard alleen bewaren bij Taken, zoals voorheen. */
+const GEEN_CONCEPT: ConceptKeuze = { soort: "", aan: "", app: "" };
 
 function Runs({ id }: { id: number }) {
   const { backend } = useApp();
@@ -64,6 +68,11 @@ function Runs({ id }: { id: number }) {
           <span className={`badge ${RUN_STATE[r.state].tone}`}>{RUN_STATE[r.state].label}</span>{" "}
           {r.scheduled_for.endsWith("#nu") ? `Handmatig, ${formatDateTime(r.started_at ?? "")}` : formatDateTime(r.scheduled_for)} · {runCost(r)}
           {r.error && <div className="muted">{r.error}</div>}
+          {r.concept_note && (
+            <div className={r.concept_action_id ? "ok-text" : "muted"} role="note" aria-label="Concept">
+              Mailconcept: {r.concept_note}
+            </div>
+          )}
           {r.result && (
             <details>
               <summary>Resultaat</summary>
@@ -492,8 +501,20 @@ export function Automations() {
   const edit = (a: Automation) => {
     setEditing(a.id);
     setShowForm(true);
-    setForm({ title: a.title, instruction: a.instruction, agent_id: a.agent_id, schedule: a.schedule, timezone: a.timezone, catch_up: a.catch_up, max_cost_cents: a.max_cost_cents });
+    setForm({
+      title: a.title,
+      instruction: a.instruction,
+      agent_id: a.agent_id,
+      schedule: a.schedule,
+      timezone: a.timezone,
+      catch_up: a.catch_up,
+      max_cost_cents: a.max_cost_cents,
+      concept: a.concept ?? GEEN_CONCEPT,
+    });
   };
+  const concept = form.concept ?? GEEN_CONCEPT;
+  const setConcept = (patch: Partial<ConceptKeuze>) => setForm({ ...form, concept: { ...concept, ...patch } });
+  const conceptOnvolledig = concept.soort === "mail" && (!concept.aan.trim() || !concept.app);
   const save = () =>
     run(async () => {
       const a = editing === null ? await backend.automationCreate(form, requestKey) : await backend.automationUpdate(editing, form);
@@ -657,8 +678,54 @@ export function Automations() {
           {form.max_cost_cents !== null && (
             <p className="muted">Met een kostenlimiet stopt een uitvoering als de kosten hoger worden, of als ze onbekend zijn (betaalde AI zonder bekende prijs).</p>
           )}
+          <fieldset className="field" aria-label="Wat gebeurt er met het resultaat?">
+            <legend>Wat gebeurt er met het resultaat?</legend>
+            <div className="row" style={{ flexWrap: "wrap" }}>
+              <label>
+                <input
+                  type="radio"
+                  name="concept-soort"
+                  aria-label="Bewaren bij Taken"
+                  checked={concept.soort === ""}
+                  onChange={() => setForm({ ...form, concept: GEEN_CONCEPT })}
+                />{" "}
+                Bewaren bij Taken
+              </label>
+              <label>
+                <input
+                  type="radio"
+                  name="concept-soort"
+                  aria-label="Als mail klaarzetten bij Goedkeuringen"
+                  checked={concept.soort === "mail"}
+                  onChange={() => setConcept({ soort: "mail", app: concept.app || "google" })}
+                />{" "}
+                Als mail klaarzetten bij Goedkeuringen
+              </label>
+            </div>
+            {concept.soort === "mail" && (
+              <div className="grid three">
+                <label className="field">
+                  <span>Aan (e-mailadres)</span>
+                  <input aria-label="Concept mail aan" type="email" value={concept.aan} onChange={(e) => setConcept({ aan: e.target.value })} />
+                </label>
+                <label className="field">
+                  <span>Versturen via</span>
+                  <select aria-label="Concept mail via" value={concept.app} onChange={(e) => setConcept({ app: e.target.value as ConceptKeuze["app"] })}>
+                    <option value="google">Gmail</option>
+                    <option value="microsoft">Outlook</option>
+                  </select>
+                </label>
+              </div>
+            )}
+            {concept.soort === "mail" && (
+              <p className="muted small">
+                Na elke geslaagde uitvoering zet ARNET de tekst als mail klaar bij Goedkeuringen (onder "Concepten van routines"). Er gaat niets
+                vanzelf weg: pas als jij goedkeurt, wordt hij verstuurd. Begint het resultaat met "Onderwerp: …", dan wordt dat het onderwerp.
+              </p>
+            )}
+          </fieldset>
           <div className="row">
-            <button className="btn primary" disabled={busy || !form.title.trim() || !form.instruction.trim()} onClick={() => void save()}>
+            <button className="btn primary" disabled={busy || !form.title.trim() || !form.instruction.trim() || conceptOnvolledig} onClick={() => void save()}>
               {editing === null ? "Automatisering maken" : "Opslaan"}
             </button>
             <button

@@ -2645,7 +2645,22 @@ export interface NewAutomation {
   catch_up: CatchUp;
   /** Kostenlimiet per uitvoering in eurocent; null = alleen de budgetten van de agent. */
   max_cost_cents: number | null;
+  /** B409: wat er met het resultaat gebeurt. Leeg/ontbrekend = alleen bewaren bij Taken. */
+  concept?: ConceptKeuze;
 }
+
+/** B409: een automatisering kan haar resultaat als mail klaarzetten bij Goedkeuringen (nooit vanzelf versturen). */
+export interface ConceptKeuze {
+  /** "" = bewaren bij Taken; "mail" = als mail klaarzetten bij Goedkeuringen. */
+  soort: "" | "mail";
+  /** Vaste ontvanger. */
+  aan: string;
+  /** "google" (Gmail) of "microsoft" (Outlook); leeg als soort leeg is. */
+  app: "" | "google" | "microsoft";
+}
+
+/** Begin van de titel van een conceptkaart van een routine (B409); Goedkeuringen bundelt deze kaarten. */
+export const CONCEPT_TITEL = "Concept van routine";
 
 export interface AutomationRun {
   id: number;
@@ -2659,6 +2674,10 @@ export interface AutomationRun {
   cost_cents: number | null;
   started_at: string | null;
   finished_at: string | null;
+  /** B409: de klaargezette conceptkaart (actie bij Goedkeuringen); 0 = lukte niet. */
+  concept_action_id?: number | null;
+  /** B409: wat er met het concept gebeurde, in gewone taal. */
+  concept_note?: string;
 }
 
 export interface Automation extends NewAutomation {

@@ -3528,6 +3528,7 @@ dat deel van het gesprek niet meer ziet en vraag het na; zeg niet dat het niet g
                 timezone: zone,
                 catch_up: "een_keer".into(),
                 max_cost_cents: None,
+                concept: Default::default(),
             };
             match crate::brain_core::automatisering(conn, paths, &auto) {
                 Ok(a) => scheduled.push(a),
