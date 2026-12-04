@@ -18,6 +18,14 @@ Legenda: ✅ klaar · 🔄 bezig · ⏳ nog niet gestart · ⛔ geblokkeerd
 
 
 
+## Windows time-outdetectie voor OpenAI-spraak & schone Windows-clippy (B411) (04-12)
+
+✅ Gebouwd op `fix/b411-windows-timeout-and-clippy`.
+**Veranderd:**
+- **OpenAI-spraak time-out op Windows (`spraak_online.rs`, `ai.rs`):** hergebruikt nu `ai::is_timeout` (controleert `io::ErrorKind::TimedOut`/`WouldBlock` en Windows error `10060`), zodat time-outs op Nederlandstalige Windows niet meer onterecht als *"geen internet?"* gelden en eerlijk bij de maandlimiet (`maybe_billed`) meetellen.
+- **0 Windows-waarschuwingen (`brain_checkpoint_sidecar.rs`, `arnet_llm_native.rs`, `spraak_onderbreken.rs`, `aria_terminal.rs`):** Unix-only imports/test-helpers achter `#[cfg(unix)]` geplaatst en `field_reassign_with_default` in `aria_terminal.rs` opgelost zodat `cargo clippy --all-targets -- -D warnings` op Windows schoon slaagt.
+**Getest:** `spraak_online::tests` + `aria_terminal::tests` (16/16 op Windows), `cargo clippy --all-targets -- -D warnings` in `arnet-core`, `runtime` en `src-tauri`, en `runtime` build. **Niet getest:** tegen het echte OpenAI (kost geld).
+
 ## ARIA zoekt op in één stap, zonder browser (B410) (04-12)
 
 ⏳ Op de werktak `feature/aria-web-zoeken`.
