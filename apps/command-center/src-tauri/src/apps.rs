@@ -437,6 +437,19 @@ pub async fn shop_rights_check() -> Result<Vec<arnet_core::winkelrechten::ShopRi
     blocking(move || arnet_core::winkelrechten::check(&db::open(&p)?, &arnet_core::store::load_settings(&p)?)).await
 }
 
+/// B414: alle koppelingen nu alleen-lezen controleren (AI, winkels, Meta Ads, Notion, Google, Microsoft).
+/// Verstuurt, plaatst of wijzigt nooit iets; legt bij terugval (`werkt` → `werkt_niet`) één melding vast.
+#[tauri::command]
+pub async fn connections_check_now() -> Result<Vec<arnet_core::koppelingcheck::Uitkomst>, String> {
+    let p = paths()?;
+    blocking(move || {
+        let conn = db::open(&p)?;
+        let settings = arnet_core::store::load_settings(&p)?;
+        arnet_core::koppelingcheck::controleer(&conn, &p, &settings, &Endpoints::default())
+    })
+    .await
+}
+
 // --- Amazon (B312) ---
 
 #[tauri::command]

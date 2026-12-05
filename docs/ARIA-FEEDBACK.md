@@ -61,7 +61,7 @@ werktak `claude/aria-geheugen-in-chat`; samenvoegen in `main` en een release wac
 |---|---|---|
 | 1 | Geheugenvoorstellen doorlopen in de chat, geen dubbele voorstellen, vervallen na 30 dagen (ARIA's punt 1) | ✅ gebouwd (B394) |
 | 2 | Antwoorden markeren als goed of fout → testgeval in Evaluaties, "welke antwoorden heb ik gemarkeerd?" (ARIA's punt 2) | ✅ gebouwd (B395) |
-| 3 | "Controleer mijn koppelingen" met vier standen (plus "werkt niet") en alleen-lezen testaanroepen (Brain-keuze) | ✅ gebouwd (B396) voor AI-aanbieders en winkels; Meta/Notion/Google: eerlijk "niet getest", eigen testaanroep later |
+| 3 | "Controleer mijn koppelingen" met vier standen (plus "werkt niet") en alleen-lezen testaanroepen (Brain-keuze) | ✅ gebouwd (B396 + B414): AI-aanbieders, winkels én echte alleen-lezen proeven voor Meta Ads, Notion, Google en Microsoft; eenmalige melding bij `werkt` → `werkt niet`, automatische opstartcontrole (elke 6 uur) en knop **Koppelingen nu controleren** in Apps |
 | 4 | Nacontrole na elke goedgekeurde of routine-actie (autonomie-keuze) | ✅ (B397): teruglezen bestond al voor de winkels; nu ook melding bij mislukt/onzeker, "hoe staan mijn acties?" en ARIA weet het. Automatisch opnieuw proberen bewust niet |
 | 5 | Bronregel onder antwoorden met cijfers en feiten | ✅ gebouwd (B399): 7 bronsoorten, uitklapbare bronregel onder berichten met cijfers/feiten (weg bij groeten/uitleg) en direct antwoord op "waar komt dat vandaan?" zonder AI |
 | 6 | Meer leesstappen per vraag | ✅ gebouwd (B400): 8 als alles alleen leest, anders 4; automatische vervolgbeurten (betaalde AI-aanroepen) bewust nog 3 |

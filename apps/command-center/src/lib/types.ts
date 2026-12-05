@@ -499,6 +499,22 @@ export interface ShopRights {
   note: string;
 }
 
+/** B414 (vervolg B396): vijf eerlijke standen van een koppelingscontrole (alleen lezen). */
+export type ConnectionStand =
+  | "niet_gekoppeld"
+  | "sleutel_niet_getest"
+  | "werkt"
+  | "werkt_rechten_ontbreken"
+  | "werkt_niet";
+
+/** B414: uitkomst per koppeling uit `connections_check_now`. */
+export interface ConnectionCheckResult {
+  naam: string;
+  stand: ConnectionStand;
+  detail: string;
+  actie: string;
+}
+
 /** Proefwijziging met de echte winkel (B351). state: "ja", "nee" of "nog niet". */
 export interface ProofStep {
   action_id: number;
