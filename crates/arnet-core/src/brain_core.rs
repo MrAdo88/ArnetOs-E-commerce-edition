@@ -377,7 +377,7 @@ const fn h(soort: &'static str, beschrijving: &'static str) -> Handeling {
 }
 
 /// Het register van ARIA's handelingen. Wat hier niet staat, kan ARIA niet aanvragen.
-const ARIA_HANDELINGEN: [Handeling; 21] = [
+const ARIA_HANDELINGEN: [Handeling; 25] = [
     h("website_openen", "Een website openen in je browser (alleen http(s), geen adressen in je eigen netwerk)"),
     h("zoeken_op_internet", "Een zoekpagina openen in je browser"),
     h("web_zoeken", "Op internet zoeken en de resultaten laten zien"),
@@ -425,6 +425,17 @@ const ARIA_HANDELINGEN: [Handeling; 21] = [
         verandert: false,
         bevestiging: true,
     },
+    // B420: lokale sessies: werken in de werkmap van de sessie (lezen vrij, wijzigen alleen na Toepassen, met back-up).
+    h("map_bekijken", "De bestanden in de werkmap van deze lokale sessie tonen (alleen lezen)"),
+    h("map_zoeken", "Zoeken in de bestanden van de werkmap van deze lokale sessie (alleen lezen)"),
+    h("map_lezen", "Een stuk van een bestand in de werkmap lezen (hooguit 300 regels)"),
+    Handeling {
+        soort: "map_wijzigen",
+        beschrijving: "Een bestand in de werkmap maken of aanpassen voorstellen (er gebeurt niets zonder jouw klik op Toepassen)",
+        risico: "midden",
+        verandert: false,
+        bevestiging: true,
+    },
 ];
 
 /// Alle handelingen die ARIA kan aanvragen (voor het gereedschapsregister).
@@ -437,7 +448,7 @@ pub fn aria_handelingen() -> &'static [Handeling] {
 /// in `assistent.rs`). Website, programma, scherm of bestand openen staat hier bewust niet in: dat gebeurt op je scherm.
 /// B407: ook pagina's en documenten lezen telt mee (onderzoek: meerdere bronnen in één stap lezen).
 /// B410: en opzoeken (zoeken + de beste pagina's lezen op de achtergrond).
-const ALLEEN_LEZEN: [&str; 12] = [
+const ALLEEN_LEZEN: [&str; 15] = [
     "web_zoeken",
     "internet_opzoeken",
     "bestand_zoeken",
@@ -450,6 +461,9 @@ const ALLEEN_LEZEN: [&str; 12] = [
     "eerdere_gesprekken_zoeken",
     "webpagina_lezen",
     "bestand_lezen",
+    "map_bekijken",
+    "map_zoeken",
+    "map_lezen",
 ];
 
 /// Leest deze handeling alleen (en staat hij veilig in het register)?
@@ -521,7 +535,7 @@ const fn s(soort: &'static str, deur: &'static [&'static str], bevestigen: bool,
     AriaStap { soort, deur, bevestigen, bij_noodstop }
 }
 
-pub const ARIA_STAPPEN: [AriaStap; 71] = [
+pub const ARIA_STAPPEN: [AriaStap; 74] = [
     s("app", &["navigeren"], false, false),
     s("approvalDecide", &["arnet"], false, true),
     s("approvalList", &["arnet"], false, true),
@@ -592,6 +606,10 @@ pub const ARIA_STAPPEN: [AriaStap; 71] = [
     s("webResearch", &["lezen"], false, false),
     s("webSearch", &["lezen"], false, false),
     s("workStatus", &["arnet"], false, false),
+    // B420: de werkmap van een lokale sessie (wijzigen gaat via arnetSourceEdit met `werkmap`: beheren + bevestigen).
+    s("werkmapList", &["lezen"], false, false),
+    s("werkmapRead", &["lezen"], false, false),
+    s("werkmapSearch", &["lezen"], false, false),
     s("workflowSuggestions", &["arnet"], false, false),
 ];
 
@@ -1079,14 +1097,14 @@ mod tests {
         let voorbeeld = |soort: &str| match soort {
             "website_openen" => json!({"soort": soort, "url": "https://example.org"}),
             "zoeken_op_internet" => json!({"soort": soort, "zoekterm": "weer"}),
-            "web_zoeken" | "arnet_code_zoeken" => json!({"soort": soort, "tekst": "weer"}),
+            "web_zoeken" | "arnet_code_zoeken" | "map_zoeken" => json!({"soort": soort, "tekst": "weer"}),
             "internet_opzoeken" => json!({"soort": soort, "vraag": "hoogste berg van europa"}),
             "programma_openen" => json!({"soort": soort, "naam": "rekenmachine"}),
             "scherm_openen" => json!({"soort": soort, "scherm": "agenda"}),
             "bestand_zoeken" => json!({"soort": soort, "zoekterm": "factuur"}),
             "bestand_openen" => json!({"soort": soort, "naam": "factuur.pdf"}),
             "winkel_ophalen" => json!({"soort": soort, "winkel": "shopify"}),
-            "arnet_code_lezen" => json!({"soort": soort, "bestand": "src/lib.rs"}),
+            "arnet_code_lezen" | "map_lezen" => json!({"soort": soort, "bestand": "src/lib.rs"}),
             "arnet_code_testen" => json!({"soort": soort, "onderdeel": "core"}),
             "bestand_lezen" => json!({"soort": soort, "naam": "offerte.docx"}),
             "webpagina_lezen" => json!({"soort": soort, "url": "https://example.org/blog"}),
@@ -1094,7 +1112,7 @@ mod tests {
             _ => json!({"soort": soort}),
         };
         // Codewijziging en terminalopdracht zijn voorstellen met een eigen veld (`read_code_edit`, `read_terminal`).
-        for x in aria_handelingen().iter().filter(|x| x.soort != "arnet_code_wijzigen" && x.soort != "terminal_opdracht") {
+        for x in aria_handelingen().iter().filter(|x| !matches!(x.soort, "arnet_code_wijzigen" | "terminal_opdracht" | "map_wijzigen")) {
             assert!(vraag(voorbeeld(x.soort)).is_some(), "{} staat in het register maar ARIA voert hem niet uit", x.soort);
         }
         // B400: alles wat "alleen lezen" heet, staat in het register en verandert niets; openen telt niet als lezen.

@@ -739,6 +739,17 @@ export function Chat({
         return [];
       });
     }
+    // B420: in een lokale sessie: een voorgestelde wijziging in de werkmap; net als een codewijziging eerst de diff.
+    const wm = v.werkmap_wijziging;
+    if (wm && agent === "aria") {
+      const steps: AriaStep[] = [{ type: "arnetSourceEdit", path: wm.bestand, oldText: wm.oud, newText: wm.nieuw, reason: wm.reden, werkmap: v.conversation.id }];
+      const id = Date.now() + Math.random();
+      setActs((a) => [...a.slice(-5), { after: lastMsgIdRef.current, id, text: `Wijziging in je werkmap: ${wm.bestand}`, fromAi: true, results: null, steps, running: true }]);
+      await executeSteps(id, steps, []).catch((e) => {
+        setActs((a) => a.map((x) => (x.id === id ? { ...x, running: false, results: [{ step: steps[0], outcome: "mislukt" as const, message: errorText(e) }] } : x)));
+        return [];
+      });
+    }
     // B382: een voorgestelde codewijziging: eerst de diff met "Toepassen" / "Niet doen"; er wordt nog niets geschreven.
     const c = v.code_wijziging;
     if (c && agent === "aria") {
@@ -879,7 +890,7 @@ export function Chat({
       // B382: zocht of las de AI zelf in de broncode, dan mag ze daarna verder met de uitkomst.
       // B410: ook na het opzoeken (zoeken + lezen in één stap) antwoordt ARIA zelf met de gelezen bronnen.
       // Ook na het terugkijken in eerdere gesprekken denkt ARIA zelf verder met de gevonden fragmenten.
-      if (a.fromAi && done === 0 && !cancelled.current[a.id] && (a.steps ?? []).some((st) => st.type === "arnetSourceSearch" || st.type === "arnetSourceRead" || st.type === "readNamedDoc" || st.type === "readUrl" || st.type === "webSearch" || st.type === "webResearch" || st.type === "searchPastConversations")) {
+      if (a.fromAi && done === 0 && !cancelled.current[a.id] && (a.steps ?? []).some((st) => st.type === "arnetSourceSearch" || st.type === "arnetSourceRead" || st.type === "werkmapList" || st.type === "werkmapRead" || st.type === "werkmapSearch" || st.type === "readNamedDoc" || st.type === "readUrl" || st.type === "webSearch" || st.type === "webResearch" || st.type === "searchPastConversations")) {
         void followUpRef.current();
       }
     }

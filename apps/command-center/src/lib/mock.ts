@@ -1675,7 +1675,23 @@ export function createMockBackend(
   const mockOrganizations = (): AccountOrganization[] => [{ id: "demo-org", name: "Voorbeeld Winkel", role: "owner" }];
   let stop: EmergencyStop = { active: false, since: null, reason: null };
   // Assistent (B80): gesprekken in het geheugen van de demo.
-  const conversations: { id: number; agent_id: string; title: string; created_at: string; updated_at: string; pinned: boolean; archived: boolean; model_provider: string; model_name: string }[] = [];
+  const conversations: { id: number; agent_id: string; title: string; created_at: string; updated_at: string; pinned: boolean; archived: boolean; model_provider: string; model_name: string; werkmap?: string }[] = [];
+  // B420: lokale sessies in de demo: per werkmap een paar bestanden in het geheugen (zoals `werkmap.rs`, zonder schijf).
+  const werkmapBestanden = new Map<string, Map<string, string>>();
+  const werkmapBackups = new Map<string, { conversation: number; pad: string; voor: string | undefined }>();
+  const werkmapVan = (conv: number) => {
+    const c = conversations.find((x) => x.id === conv);
+    if (!c) throw "Deze sessie bestaat niet (meer)";
+    if (!c.werkmap) throw "Deze sessie heeft geen werkmap. Start een lokale sessie of kies een map voor deze sessie";
+    if (!werkmapBestanden.has(c.werkmap)) werkmapBestanden.set(c.werkmap, new Map());
+    return werkmapBestanden.get(c.werkmap)!;
+  };
+  const werkmapPad = (p: string) => {
+    const pad = p.trim().replace(/\\/g, "/").replace(/^\.\//, "");
+    if (!pad || pad.startsWith("/") || /^[a-z]:/i.test(pad) || pad.split("/").some((d) => d === ".." || d === "")) throw "Alleen paden binnen de werkmap (geen ..)";
+    if (/(^|\/)(\.env|id_rsa|.*\.pem|.*\.key)$/i.test(pad)) throw "Sleutelbestanden worden niet gelezen of geschreven";
+    return pad;
+  };
   let conversationSeq = 0;
   const convMessages: { id: number; conversation_id: number; role: "gebruiker" | "assistent"; content: string; created_at: string }[] = [];
   // Zoals de kolom `soort` in de kern (B327): welke berichten een bewaarde opdracht of uitkomst zijn.
@@ -9025,6 +9041,95 @@ Map: ${folder ?? "~"}
       conv.model_name = provider ? model : "";
       append(provider ? "Sessiemodel gekozen" : "Sessiemodel gewist", `#${id} ${conv.title}`);
       return { ...conv };
+    },
+    async assistantNewLocal(map, nieuw) {
+      const naam = (nieuw ?? "").trim().replace(/[^\p{L}\p{N} _-]+/gu, "-").replace(/\s+/g, " ").replace(/^[-_ ]+|[-_ ]+$/g, "").slice(0, 60);
+      const pad = map?.trim() || (naam ? `/demo/Documenten/ARNET Werk/${naam}` : "");
+      if (!pad) throw map !== null ? "Kies een map of geef een naam voor een nieuwe map" : "Geef de nieuwe map een naam (letters of cijfers)";
+      if (!pad.startsWith("/") && !/^[a-z]:[\\/]/i.test(pad)) throw "Geef het volledige pad van een map (bijv. de map Documenten)";
+      const conv = { id: ++conversationSeq, agent_id: "aria", title: `Lokaal: ${pad.split(/[\\/]/).filter(Boolean).pop() ?? "werkmap"}`, created_at: now(), updated_at: now(), pinned: false, archived: false, model_provider: "", model_name: "", werkmap: pad };
+      conversations.push(conv);
+      werkmapBestanden.set(pad, werkmapBestanden.get(pad) ?? new Map());
+      append("Lokale sessie gestart", `#${conv.id} in ${pad}`);
+      return api.assistantView(conv.id);
+    },
+    async assistantSetWerkmap(id, map) {
+      const conv = conversations.find((c) => c.id === id);
+      if (!conv) throw "Dit gesprek bestaat niet (meer)";
+      if (conv.agent_id !== "aria") throw "Een werkmap kan alleen bij een sessie met ARIA";
+      conv.werkmap = map.trim();
+      append(conv.werkmap ? "Werkmap gekoppeld" : "Werkmap losgekoppeld", `#${id} ${conv.title}${conv.werkmap ? `: ${conv.werkmap}` : ""}`);
+      return { ...conv };
+    },
+    async werkmapBasis() {
+      return "/demo/Documenten/ARNET Werk";
+    },
+    async werkmapKiezen() {
+      return "/demo/Projecten/website";
+    },
+    async werkmapOpenen(conversation) {
+      werkmapVan(conversation);
+    },
+    async werkmapBekijken(conversation, sub) {
+      await api.ariaCheck("lezen");
+      const files = [...werkmapVan(conversation).keys()].filter((f) => !sub || f.startsWith(`${werkmapPad(sub)}/`)).sort();
+      return files.length ? files.join("\n") : "De werkmap is nog leeg.";
+    },
+    async werkmapLezen(conversation, path, from, to) {
+      await api.ariaCheck("lezen");
+      const tekst = werkmapVan(conversation).get(werkmapPad(path));
+      if (tekst === undefined) throw `Bestand "${path}" bestaat niet in je werkmap`;
+      const regels = tekst.split("\n");
+      const n = regels.length;
+      const van = Math.max(1, from);
+      if (van > n) return `${path} heeft maar ${n} regels.`;
+      const tot = Math.min(n, to >= van ? to : van + 299, van + 299);
+      return `${path}, regels ${van}-${tot} van ${n}:\n${regels.slice(van - 1, tot).map((r, i) => `${van + i}: ${r}`).join("\n")}${tot < n ? `\n(… het bestand heeft ${n} regels; lees verder vanaf regel ${tot + 1})` : ""}`;
+    },
+    async werkmapZoeken(conversation, query) {
+      await api.ariaCheck("lezen");
+      if (query.trim().length < 2) throw "Zoek op minstens 2 tekens";
+      const q = query.toLowerCase();
+      const hits: string[] = [];
+      for (const [f, t] of werkmapVan(conversation)) t.split("\n").forEach((r, i) => r.toLowerCase().includes(q) && hits.push(`${f}:${i + 1}: ${r.trim()}`));
+      return hits.length ? hits.slice(0, 50).join("\n") : `Niets gevonden voor "${query}" in je werkmap`;
+    },
+    async werkmapWijzigen(conversation, path, oldText, newText, reason, confirmed) {
+      await api.ariaCheck("beheren");
+      const files = werkmapVan(conversation);
+      const pad = werkmapPad(path);
+      const voor = files.get(pad);
+      const taskId = `aria-werkmap-${Date.now()}`;
+      const fout = (m: string) => ({ task_id: taskId, path: pad, permission: "toegestaan", state: "mislukt", verified: false, sensitive_warning: "", diff: "", backup_id: "", message: m, error: m });
+      let na: string;
+      if (oldText) {
+        if (voor === undefined) return fout(`Bestand "${pad}" bestaat nog niet; laat \`oud\` leeg om een nieuw bestand te maken`);
+        const n = voor.split(oldText).length - 1;
+        if (n === 0) return fout("De te vervangen code staat niet (precies zo) in het bestand; lees het bestand opnieuw");
+        if (n > 1) return fout(`De te vervangen code komt ${n} keer voor; geef meer omliggende regels mee zodat de plek uniek is`);
+        na = voor.replace(oldText, newText);
+      } else {
+        na = newText;
+      }
+      const diff = `--- a/${pad}\n+++ b/${pad}\n@@ regel 1 @@\n${(voor ?? "").split("\n").filter(Boolean).map((r) => `-${r}`).join("\n")}${voor ? "\n" : ""}${na.split("\n").filter(Boolean).map((r) => `+${r}`).join("\n")}`;
+      if (!confirmed) {
+        return { task_id: taskId, path: pad, permission: "bevestigen", state: "niet_uitgevoerd", verified: false, sensitive_warning: "", diff, backup_id: "", message: `Klaar om "${pad}" in je werkmap ${voor === undefined ? "te maken" : "aan te passen"} (met automatische back-up vóór schrijven). Bevestig dit eerst.\n\`\`\`diff\n${diff}\n\`\`\``, error: "" };
+      }
+      const backupId = `arnet-bak-${Date.now()}`;
+      werkmapBackups.set(backupId, { conversation, pad, voor });
+      files.set(pad, na);
+      append("Bestand in werkmap gewijzigd", `${pad} · ${reason} · ${backupId}`, "ARIA");
+      return { task_id: taskId, path: pad, permission: "toegestaan", state: "klaar", verified: true, sensitive_warning: "", diff, backup_id: backupId, message: `Bestand "${pad}" in je werkmap ${voor === undefined ? "gemaakt" : "bijgewerkt"} (gecontroleerd op schijf). Automatische back-up: ${backupId}.`, error: "" };
+    },
+    async werkmapTerugzetten(conversation, backupId) {
+      await api.ariaCheck("beheren");
+      const b = werkmapBackups.get(backupId);
+      const files = werkmapVan(conversation);
+      if (!b || b.conversation !== conversation) throw "Deze back-up hoort bij een andere map; hier wordt hij niet teruggezet";
+      if (b.voor === undefined) files.delete(b.pad);
+      else files.set(b.pad, b.voor);
+      append("Bestand in werkmap teruggezet", `${b.pad} ← back-up ${backupId}`, "ARIA");
+      return `Bestand in werkmap "${b.pad}" is teruggezet vanuit back-up ${backupId} (gecontroleerd op schijf).`;
     },
     async assistantStop(turn) {
       stoppedTurns.add(turn);

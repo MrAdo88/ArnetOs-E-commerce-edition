@@ -3841,6 +3841,8 @@ export interface AssistantConversation {
   /** Eigen AI voor deze sessie (B263); leeg = het model van de agent. */
   model_provider?: string;
   model_name?: string;
+  /** B420: lokale sessie: de werkmap op deze computer waar ARIA in deze sessie werkt (leeg = geen). */
+  werkmap?: string;
 }
 export interface MessageSource {
   soort: string;
@@ -3924,6 +3926,8 @@ export interface AssistantView {
   code_wijziging?: { bestand: string; oud: string; nieuw: string; reden: string } | null;
   /** B404: voorgestelde terminalopdracht (eerst de exacte opdracht tonen, dan pas "Uitvoeren"). */
   terminal_opdracht?: { opdracht: string; map?: string | null; reden: string } | null;
+  /** B420: in een lokale sessie: voorgestelde wijziging in de werkmap (eerst diff, dan pas "Toepassen"). */
+  werkmap_wijziging?: { bestand: string; oud: string; nieuw: string; reden: string } | null;
 }
 
 /** ARIA-acties (B102): vaste doelen uit de kern. */

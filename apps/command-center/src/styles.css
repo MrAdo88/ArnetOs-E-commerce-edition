@@ -4704,3 +4704,11 @@ button.bubble.action:hover {
   color: var(--muted);
   opacity: 0.85;
 }
+
+/* B420: lokale sessies (een sessie met ARIA in een map op deze computer). */
+.ses-local { display: flex; flex-direction: column; gap: 6px; padding: 8px; margin: 6px 0; border: 1px solid var(--border); border-radius: 10px; background: var(--surface-2); }
+.ses-local p { margin: 0; }
+.ses-local-new { display: flex; gap: 6px; }
+.ses-local-new input { flex: 1 1 auto; min-width: 0; }
+.ses-werkmap { display: inline-flex; align-items: center; gap: 5px; max-width: 220px; padding: 2px 9px; border-radius: 999px; border: 1px solid var(--border); background: var(--surface-2); color: var(--text); font: inherit; font-size: 12px; cursor: pointer; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.ses-werkmap:hover, .ses-werkmap:focus-visible { border-color: var(--accent-2); }

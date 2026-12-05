@@ -977,6 +977,21 @@ export interface Backend {
   assistantRecordAction(agent: string, conversationId: number | null, command: string | null, outcome: string): Promise<AssistantView>;
   /** Eigen AI-model voor één sessie (B263); `provider` leeg = weer het model van de agent. */
   assistantSetModel(id: number, provider: string, model: string): Promise<AssistantConversation>;
+  /** B420: een nieuwe lokale sessie met ARIA, in een bestaande map (`map`) of een nieuwe map onder Documenten/ARNET Werk (`nieuw`). */
+  assistantNewLocal(map: string | null, nieuw: string | null): Promise<AssistantView>;
+  /** B420: een werkmap aan een ARIA-sessie koppelen (leeg = loskoppelen). */
+  assistantSetWerkmap(id: number, map: string): Promise<AssistantConversation>;
+  /** B420: waar nieuwe werkmappen komen. */
+  werkmapBasis(): Promise<string>;
+  /** B420: een map kiezen met het systeemvenster (`null` = geannuleerd). */
+  werkmapKiezen(): Promise<string | null>;
+  /** B420: de werkmap van een sessie openen in Verkenner/Finder. */
+  werkmapOpenen(conversation: number): Promise<void>;
+  werkmapBekijken(conversation: number, sub: string): Promise<string>;
+  werkmapLezen(conversation: number, path: string, from: number, to: number): Promise<string>;
+  werkmapZoeken(conversation: number, query: string): Promise<string>;
+  werkmapWijzigen(conversation: number, path: string, oldText: string | null, newText: string, reason: string, confirmed: boolean): Promise<ArnetCodeEditReport>;
+  werkmapTerugzetten(conversation: number, backupId: string): Promise<string>;
   /** Bijlage klaarzetten (B263): de kern leest de tekst (tekst, PDF, Word, Excel, CSV); `data` is base64. */
   assistantAttach(name: string, data: string): Promise<AssistantAttachment>;
   assistantConversations(agent?: string): Promise<AssistantConversation[]>;
@@ -1685,6 +1700,16 @@ export const tauriBackend: Backend = {
   assistantStop: (turn) => invoke("assistant_stop", { turn }),
   assistantRecordAction: (agent, conversationId, command, outcome) => invoke("assistant_record_action", { agent, conversationId, command, outcome }),
   assistantSetModel: (id, provider, model) => invoke("assistant_set_model", { id, provider, model }),
+  assistantNewLocal: (map, nieuw) => invoke("assistant_new_local", { map, nieuw }),
+  assistantSetWerkmap: (id, map) => invoke("assistant_set_werkmap", { id, map }),
+  werkmapBasis: () => invoke("werkmap_basis"),
+  werkmapKiezen: () => invoke("werkmap_kiezen"),
+  werkmapOpenen: (conversation) => invoke("werkmap_openen", { conversation }),
+  werkmapBekijken: (conversation, sub) => invoke("werkmap_bekijken", { conversation, sub }),
+  werkmapLezen: (conversation, path, from, to) => invoke("werkmap_lezen", { conversation, path, from, to }),
+  werkmapZoeken: (conversation, query) => invoke("werkmap_zoeken", { conversation, query }),
+  werkmapWijzigen: (conversation, path, oldText, newText, reason, confirmed) => invoke("werkmap_wijzigen", { conversation, path, oldText, newText, reason, confirmed }),
+  werkmapTerugzetten: (conversation, backupId) => invoke("werkmap_terugzetten", { conversation, backupId }),
   assistantAttach: (name, data) => invoke("assistant_attach", { name, data }),
   assistantConversations: (agent) => invoke("assistant_conversations", { agent: agent ?? null }),
   assistantView: (id) => invoke("assistant_view", { id }),

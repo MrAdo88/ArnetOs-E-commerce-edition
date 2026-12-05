@@ -1919,7 +1919,7 @@ CREATE TABLE IF NOT EXISTS message_sources (
 pub const SCHEMA_V83: &str = "";
 
 /// Nieuwste databaseversie.
-pub const LATEST: i64 = 84;
+pub const LATEST: i64 = 85;
 
 const SCHEMA_V46: &str = "
 CREATE TABLE IF NOT EXISTS todos (
@@ -2330,6 +2330,11 @@ fn migrate_locked(conn: &Connection) -> Result<(), String> {
         add_column_once(conn, "automation_runs", "concept_action_id", "INTEGER")?;
         add_column_once(conn, "automation_runs", "concept_note", "TEXT NOT NULL DEFAULT ''")?;
         conn.execute_batch("PRAGMA user_version = 84;").map_err(err)?;
+    }
+    if version < 85 {
+        // B420: lokale sessies. Een sessie kan bij een werkmap op deze computer horen (leeg = geen).
+        add_column_once(conn, "conversations", "werkmap", "TEXT NOT NULL DEFAULT ''")?;
+        conn.execute_batch("PRAGMA user_version = 85;").map_err(err)?;
     }
     Ok(())
 }
