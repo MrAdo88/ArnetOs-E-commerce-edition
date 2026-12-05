@@ -1544,6 +1544,8 @@ export async function runAriaSteps(steps: AriaStep[], d: AriaDeps): Promise<Aria
           confirm: { kind: "arnetTest", target: step.target },
         };
       } else if (step.type === "bookmarkSave") {
+        // Fase 7b: ook de ingebouwde browser alleen via de kluisdeur (noodstop en schakelaar in de kern).
+        await d.backend.ariaCheck("navigeren");
         const tab = await activeTab();
         if (!tab) {
           r = { step, outcome: "mislukt", message: t("aria.readNoTab") };
@@ -2009,6 +2011,8 @@ export async function runAriaSteps(steps: AriaStep[], d: AriaDeps): Promise<Aria
             };
         await log("lezen", "workflow-suggesties", "gelukt", `${sugs.length} voorstel(len)`);
       } else if (step.type === "browserNav") {
+        // Fase 7b: ook de ingebouwde browser alleen via de kluisdeur (noodstop en schakelaar in de kern).
+        await d.backend.ariaCheck("navigeren");
         const tab = await activeTab();
         if (!tab) {
           r = { step, outcome: "mislukt", message: t("aria.readNoTab") };
