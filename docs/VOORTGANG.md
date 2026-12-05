@@ -18,7 +18,49 @@ Legenda: ✅ klaar · 🔄 bezig · ⏳ nog niet gestart · ⛔ geblokkeerd
 
 
 
+## Productfoto's in de chat (B418) (05-12)
+
+⏳ Op de werktak `feature/aria-productbeelden`.
+**Veranderd:** vraag je ARIA naar een product (bijv. een goedkope laptop), dan krijg je per aanrader de naam, prijs, winkel,
+link én een foto. ARNET haalt de foto's zelf veilig op; klik op een foto om hem in de ARNET Browser te openen.
+
+**Zelf testen:** "zoek een goedkope laptop" → per laptop een kopje met prijs, foto en link.
+
+## Uitgestelde nacontrole & eind-van-de-dagcontrole voor winkelroutines (B417) (05-12)
+
+✅ Gebouwd op `feat/b417-post-action-recheck` (vervolg op B397 uit `docs/ARIA-FEEDBACK.md` fase 4).
+**Veranderd:**
+- **Alleen-lezen `Performer::verify` (`apps.rs`, `shopify_schrijven.rs`, `woo.rs`, `bol.rs`, `amazon.rs`):** leest uitgevoerde prijs-, voorraad- en statusacties terug zonder ooit opnieuw te schrijven.
+- **Uitgestelde controle (≥ 5 min) & avondcontrole voor routines (`bedrijfsacties.rs`, `runtime.rs`, `notify.rs`):** waardeert eerdere `onzeker`-acties die nu kloppen op naar `gedaan`, markeert afwijkingen als `onzeker` met eenmalige melding (`nacontrole:{id}`), controleert vanaf 18:00 alle routines van vandaag, en blokkeert bij noodstop.
+- **Directe knop in Taken (`src-tauri/src/apps.rs`, `Automations.tsx`, `api.ts`, `types.ts`, `mock.ts`):** knop **Nacontrole nu uitvoeren** in *"Dit deed ARNET vandaag zelf"*.
+**Niet getest:** live tegen echte Shopify/WooCommerce/bol.com/Amazon-winkels en live in de gebouwde desktop-app.
+
+## Prompts schrijven en uitvoeren, mails in een eigen venster (B415, B416) (05-12)
+
+⏳ Op de werktak `feature/aria-prompts`.
+**Veranderd:** vraag ARIA om een prompt en je krijgt een promptkaart met Bewerken, Kopiëren en **Uitvoeren** (ARIA voert
+hem dan meteen uit). Vraag je om een mail of bericht, dan staat alleen de tekst voor de ontvanger in een eigen venster met
+Kopiëren (en het onderwerp apart); wat ARIA tegen jou zegt, staat erbuiten. ARIA verstuurt zelf niets.
+
+**Zelf testen:** "schrijf een prompt voor een productbeschrijving" → klik Uitvoeren. "Stel een mail op aan een klant
+wiens bestelling te laat is" → in het venster alleen onderwerp en mailtekst, daaronder wat je nog moet invullen.
+
+**Getest:** `assistent::` (incl. `b415_*`, `b416_*`, compacte opdracht nog ruim kleiner) op Windows (GNU); UI: tsc,
+`PromptCard`, `CodeBlock`, `ChatFollowUp`, `ChatAiAction`, `ChatResearch`, `ChatSources`, `ChatReports`, `ChatBroncode`,
+`ariaActies`; in de browser-preview geklikt (mailvenster, promptkaart, Uitvoeren). **Niet getest:** tegen een echt model.
+
+## Alleen-lezen koppelingsproeven (Meta/Notion/Google/Microsoft), eenmalige terugvalmelding & knop in Apps (B414) (05-12)
+
+✅ Gebouwd op `feat/b414-connection-health-probes` (vervolg op B396 uit `docs/ARIA-FEEDBACK.md`).
+**Veranderd:**
+- **Echte alleen-lezen proeven (`koppelingcheck.rs`, `notion.rs`):** *Controleer mijn koppelingen* test nu ook **Meta Ads** (`ads_read` + account), **Notion** (`/users/me`), **Google** (Gmail-profiel) en **Microsoft** (`/me`) in plaats van *"niet getest"*; verstuurt of wijzigt nooit iets.
+- **Eenmalige melding bij `werkt` → `werkt niet` (`koppelingcheck.rs`, `notify.rs`, `Notifications.tsx`):** bewaart standen in `koppeling-standen.json` en zet bij een echte terugval precies één `koppeling`-melding in de meldingswachtrij (nooit bij noodstop).
+- **Opstartcontrole & Apps-knop (`src-tauri/src/lib.rs`, `src-tauri/src/apps.rs`, `Apps.tsx`, `api.ts`, `types.ts`, `mock.ts`):** `check_if_stale` controleert bij opstarten wanneer de laatste test ouder is dan 6 uur; bij **Apps → Koppelingen** staat de knop **Koppelingen nu controleren** met de vijf eerlijke standen en oplostips.
+**Niet getest:** live tegen echte Meta/Notion/Google/Microsoft-API's en live in de gebouwde Windows/macOS/Linux desktop-app.
+
 ## Code in de ARIA-chat als codekaart (B413) (04-12)
+
+**Bijgewerkt 05-12 (na test in de gebouwde app):** de kaart was soms breder dan de chat, waardoor Kopiëren buiten beeld viel; nu blijft hij binnen de chat en scrollen lange regels in de kaart. Een woord met hoofdletter in JSX-tekst (bijv. "Links" tussen tags) kleurt niet meer als type.
 
 **Veranderd:** code in ARIA's chat ziet er nu uit zoals in andere AI-chats: een donkere kaart met de taal bovenin
 (bijv. "TypeScript"), een knop Kopiëren en kleuren. Dat geldt voor codeblokken in haar antwoorden, de diff van een

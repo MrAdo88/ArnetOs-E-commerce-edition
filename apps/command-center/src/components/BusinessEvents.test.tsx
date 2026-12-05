@@ -44,6 +44,8 @@ describe("Vanzelf na een gebeurtenis (B348)", () => {
     }
     const selfCard = within(await screen.findByRole("region", { name: "Dit deed ARNET vandaag zelf" }));
     expect(selfCard.getByText(/Vandaag niets zelfstandig uitgevoerd/)).toBeTruthy();
+    fireEvent.click(selfCard.getByRole("button", { name: "Nacontrole nu uitvoeren" }));
+    expect(await card.findByText(/Nacontrole klaar: geen uitgevoerde winkelacties/)).toBeTruthy();
     fireEvent.click(selfCard.getByRole("button", { name: "Routines pauzeren" }));
     expect(await card.findByText("Automatische winkelroutines staan nu op pauze.")).toBeTruthy();
     expect(await selfCard.findByRole("button", { name: "Routines hervatten" })).toBeTruthy();

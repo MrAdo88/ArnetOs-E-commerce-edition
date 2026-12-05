@@ -300,6 +300,32 @@ pub fn record_budget_change(conn: &Connection, settings: &Settings, label: &str,
     enqueue(conn, "budget", &key, &text)
 }
 
+/// B414: eenmalige melding zodra een eerder werkende koppeling stuk gaat (`werkt` → `werkt_niet`).
+/// Bezorging verloopt altijd via de bestaande meldingswachtrij (noodstop, stille uren en daglimiet blijven gelden).
+pub fn record_connection_broken(conn: &Connection, name: &str, detail: &str, action: &str) -> Result<bool, String> {
+    let day = today();
+    let key = format!("koppeling-kapot:{day}:{name}");
+    let d: String = detail.chars().take(180).collect();
+    let mut text = if d.trim().is_empty() {
+        format!("Koppeling werkt niet meer — {name}")
+    } else {
+        format!("Koppeling werkt niet meer — {name}: {d}")
+    };
+    if !action.trim().is_empty() {
+        text.push_str(&format!(". Oplossen: {}", action.trim()));
+    }
+    enqueue(conn, "koppeling", &key, &text)
+}
+
+/// B415 (vervolg B397): eenmalige melding wanneer een uitgestelde nacontrole of eind-van-de-dagcontrole
+/// ziet dat een eerder uitgevoerde winkelactie afwijkt of niet te lezen is. Herhaalt nooit de schrijfactie.
+pub fn record_recheck_mismatch(conn: &Connection, action_id: i64, app: &str, title: &str, reason: &str) -> Result<bool, String> {
+    let key = format!("nacontrole:{action_id}");
+    let r: String = reason.chars().take(200).collect();
+    let text = format!("Nacontrole afwijking ({app}) — {title}: {r}");
+    enqueue(conn, "actie", &key, &text)
+}
+
 fn budget_text(name: &str, spent: Cents, limit: Cents) -> Option<String> {
     let pct = spent * 100 / limit;
     (pct >= BUDGET_WARN_PCT).then(|| format!("Budget {name}: {} van {} vandaag gebruikt ({pct}%)", euro(spent), euro(limit)))

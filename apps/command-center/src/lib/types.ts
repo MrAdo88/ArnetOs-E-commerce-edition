@@ -433,6 +433,26 @@ export interface BusinessOverview {
   recent: BusinessOpRow[];
 }
 
+/** B415 (vervolg B397): één gecontroleerde winkelactie uit de nacontrole (alleen lezen). */
+export interface RecheckItem {
+  action_id: number;
+  app: string;
+  title: string;
+  routine: boolean;
+  outcome: "bevestigd" | "opgewaardeerd" | "afwijking" | "overgeslagen";
+  detail: string;
+}
+
+/** B415: uitkomst van `business_recheck_now`. */
+export interface RecheckReport {
+  checked: number;
+  confirmed: number;
+  promoted: number;
+  mismatches: number;
+  skipped: number;
+  items: RecheckItem[];
+}
+
 export interface BusinessProposed {
   action: AppAction;
   /** Waarom het geen routine is (wacht op jou); null = routine. */
@@ -497,6 +517,22 @@ export interface ShopRights {
   rights: ShopRight[];
   checked_at: string | null;
   note: string;
+}
+
+/** B414 (vervolg B396): vijf eerlijke standen van een koppelingscontrole (alleen lezen). */
+export type ConnectionStand =
+  | "niet_gekoppeld"
+  | "sleutel_niet_getest"
+  | "werkt"
+  | "werkt_rechten_ontbreken"
+  | "werkt_niet";
+
+/** B414: uitkomst per koppeling uit `connections_check_now`. */
+export interface ConnectionCheckResult {
+  naam: string;
+  stand: ConnectionStand;
+  detail: string;
+  actie: string;
 }
 
 /** Proefwijziging met de echte winkel (B351). state: "ja", "nee" of "nog niet". */
@@ -4240,7 +4276,8 @@ export interface AriaWebSearch {
 export interface AriaWebResearch {
   vraag: string;
   aanbieder: string;
-  bronnen: { nr: number; titel: string; url: string; tekst: string; alleen_fragment: boolean; waarschuwingen: string[] }[];
+  /** B418: `afbeeldingen` = foto's van wat de pagina laat zien (bijv. het product). */
+  bronnen: { nr: number; titel: string; url: string; tekst: string; alleen_fragment: boolean; waarschuwingen: string[]; afbeeldingen?: { url: string; alt: string }[] }[];
   opgehaald: string;
 }
 /** Terugkijken en zoeken in eerdere gesprekken en uitkomsten (alleen lezen binnen ARNET). */

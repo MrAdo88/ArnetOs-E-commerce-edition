@@ -304,6 +304,7 @@ import type {
   ElevenUsage,
   OnlineSttUsage,
   BusinessOverview,
+  RecheckReport,
   BolOffer,
   BolStatus,
   WooItem,
@@ -311,6 +312,7 @@ import type {
   AmazonItem,
   AmazonStatus,
   ShopRights,
+  ConnectionCheckResult,
   ShopContext,
   EventConfig,
   Proof,
@@ -526,6 +528,8 @@ export interface Backend {
   ariaReadPage(url: string): Promise<AriaPageRead>;
   /** B412: logo van een site als data-adres (of null: dan een letter). */
   ariaFavicon(host: string): Promise<string | null>;
+  /** B418: een afbeelding van internet (productfoto) als data-adres, of null. */
+  ariaImage(url: string): Promise<string | null>;
   /** B132: een veld op de open pagina invullen en controleren (verstuurt nooit). */
   ariaFormFill(label: string, wanted: string, value: string): Promise<AriaFormResult>;
   /** B132: een formulier versturen, alleen met `confirmed`. */
@@ -841,6 +845,8 @@ export interface Backend {
   businessOverview(): Promise<BusinessOverview>;
   businessRuleSet(rule: BusinessRule): Promise<BusinessRule>;
   businessPause(paused: boolean): Promise<void>;
+  /** B415: alleen-lezen nacontrole van winkelacties uit de afgelopen 24 uur (herhaalt nooit een wijziging). */
+  businessRecheckNow(): Promise<RecheckReport>;
   shopifyVariants(): Promise<ShopVariant[]>;
   /** kind: prijs | voorraad | status (value: "26,95" | "8" | "ACTIVE"/"DRAFT"). */
   shopifyChange(kind: "prijs" | "voorraad" | "status", variant: string, value: string): Promise<BusinessProposed>;
@@ -884,6 +890,8 @@ export interface Backend {
   /** Rechten per winkel (B321). */
   shopRights(): Promise<ShopRights[]>;
   shopRightsCheck(): Promise<ShopRights[]>;
+  /** B414: alle koppelingen nu alleen-lezen controleren (AI, winkels, Meta Ads, Notion, Google, Microsoft). */
+  connectionsCheckNow(): Promise<ConnectionCheckResult[]>;
   /** Aanvulvoorstel (B222): alleen advies. */
   restockSuggestions(): Promise<RestockSuggestion[]>;
   /** Voorraad gelijk houden (B212). */
@@ -1342,6 +1350,7 @@ export const tauriBackend: Backend = {
   ariaRunningApps: () => invoke("aria_running_apps"),
   ariaReadPage: (url) => invoke("aria_read_page", { url }),
   ariaFavicon: (host) => invoke("aria_favicon", { host }),
+  ariaImage: (url) => invoke("aria_image", { url }),
   ariaFormFill: (label, wanted, value) => invoke("aria_form_fill", { label, wanted, value }),
   ariaFormSubmit: (label, form, confirmed) => invoke("aria_form_submit", { label, form, confirmed }),
   ariaCapabilities: () => invoke("aria_capabilities"),
@@ -1581,6 +1590,7 @@ export const tauriBackend: Backend = {
   businessOverview: () => invoke("business_overview"),
   businessRuleSet: (rule) => invoke("business_rule_set", { rule }),
   businessPause: (paused) => invoke("business_pause", { paused }),
+  businessRecheckNow: () => invoke("business_recheck_now"),
   shopifyVariants: () => invoke("shopify_variants"),
   shopifyChange: (kind, variant, value) => invoke("shopify_change", { kind, variant, value }),
   bolStatus: () => invoke("bol_status"),
@@ -1613,6 +1623,7 @@ export const tauriBackend: Backend = {
   eventMailProposeBundle: (app) => invoke("event_mail_propose_bundle", { app: app ?? null }),
   shopRights: () => invoke("shop_rights"),
   shopRightsCheck: () => invoke("shop_rights_check"),
+  connectionsCheckNow: () => invoke("connections_check_now"),
   restockSuggestions: () => invoke("restock_suggestions"),
   stockSyncGet: () => invoke("stock_sync_get"),
   stockSyncSet: (enabled, master) => invoke("stock_sync_set", { enabled, master }),

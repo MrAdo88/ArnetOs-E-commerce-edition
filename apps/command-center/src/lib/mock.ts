@@ -3343,6 +3343,10 @@ export function createMockBackend(
       if (!demoRunning.has(id)) return { status: "draaide_niet", name: app.name, message: `${app.name} draait niet. Zeg "open ${app.name}" om hem te starten.` };
       return { status: "voorgrond", name: app.name, message: `${app.name} staat nu vooraan (gecontroleerd).` };
     },
+    async ariaImage() {
+      // Demo: niets van buiten ophalen; de chat toont dan een kaartje met de omschrijving en de link.
+      return null;
+    },
     async ariaFavicon() {
       // Demo: niets van buiten ophalen; de chat toont dan de eerste letter van de site.
       return null;
@@ -6039,6 +6043,26 @@ Map: ${folder ?? "~"}
       businessPaused = paused;
       append(paused ? "Routinewerk gepauzeerd" : "Routinewerk weer toegestaan", "Automatische schrijfacties naar webwinkels", "Gebruiker");
     },
+    async businessRecheckNow() {
+      if (stop.active) throw "Noodstop actief: nacontrole is uitgesteld zolang de noodstop aan staat.";
+      const doneOps = businessOps.filter((op) => {
+        const act = appActions.find((a) => a.id === op.action_id);
+        return act && (act.status === "gedaan" || act.status === "onzeker");
+      });
+      const items = doneOps.map((op) => {
+        const act = appActions.find((a) => a.id === op.action_id)!;
+        return {
+          action_id: act.id,
+          app: act.app,
+          title: act.title,
+          routine: op.routine,
+          outcome: "bevestigd" as const,
+          detail: "Nacontrole demo ok (alleen gelezen)",
+        };
+      });
+      append("Nacontrole uitgevoerd", `${items.length} winkelactie(s) gecontroleerd`, "ARNET");
+      return { checked: items.length, confirmed: items.length, promoted: 0, mismatches: 0, skipped: 0, items };
+    },
     async restockSuggestions() {
       // Zelfde regels als aanvullen.rs: 30 dagen verkoop, levertijd (aanname 14), genoeg voor levertijd + 14 dagen.
       const out: RestockSuggestion[] = [];
@@ -6403,6 +6427,46 @@ Map: ${folder ?? "~"}
     async shopRightsCheck() {
       if (settings.shopify_shop.trim()) shopRightsChecked = now();
       return api.shopRights();
+    },
+    async connectionsCheckNow() {
+      const out: { naam: string; stand: "niet_gekoppeld" | "sleutel_niet_getest" | "werkt" | "werkt_rechten_ontbreken" | "werkt_niet"; detail: string; actie: string }[] = [];
+      out.push(
+        settings.shopify_shop.trim()
+          ? { naam: "Shopify", stand: "werkt", detail: "Lezen lukt; geen ontbrekende rechten bekend", actie: "" }
+          : { naam: "Shopify", stand: "niet_gekoppeld", detail: "", actie: "Koppel bij Apps" },
+      );
+      out.push(
+        secrets.has("meta_access_token")
+          ? { naam: "Meta Ads (Facebook en Instagram advertenties)", stand: "werkt", detail: "Ingelogd; recht ads_read actief", actie: "" }
+          : settings.meta_ad_account_id.trim()
+            ? {
+                naam: "Meta Ads (Facebook en Instagram advertenties)",
+                stand: "werkt_niet",
+                detail: "Advertentieaccount is ingevuld, maar de Meta-sleutel ontbreekt in de keyring",
+                actie: "Sla je Meta-toegangssleutel op bij Instellingen → Marketing",
+              }
+            : { naam: "Meta Ads (Facebook en Instagram advertenties)", stand: "niet_gekoppeld", detail: "", actie: "Koppel bij Instellingen → Marketing" },
+      );
+      out.push(
+        secrets.has("notion_token")
+          ? { naam: "Notion", stand: "werkt", detail: "Werkgebied bereikbaar; alleen gedeelde pagina's leesbaar", actie: "" }
+          : { naam: "Notion", stand: "niet_gekoppeld", detail: "", actie: "Koppel bij Apps" },
+      );
+      out.push(
+        secrets.has("google_workspace_refresh_token")
+          ? { naam: "Google (Gmail, Agenda, Drive)", stand: "werkt", detail: "Gmail/Agenda/Drive bereikbaar", actie: "" }
+          : { naam: "Google (Gmail, Agenda, Drive)", stand: "niet_gekoppeld", detail: "", actie: "Koppel bij Apps" },
+      );
+      out.push(
+        secrets.has("microsoft_refresh_token")
+          ? { naam: "Microsoft (Outlook, Agenda, OneDrive)", stand: "werkt", detail: "Outlook/Agenda/OneDrive bereikbaar", actie: "" }
+          : { naam: "Microsoft (Outlook, Agenda, OneDrive)", stand: "niet_gekoppeld", detail: "", actie: "Koppel bij Apps" },
+      );
+      out.push({ naam: "Ollama (lokaal)", stand: "werkt", detail: "Lokale AI actief in demo", actie: "" });
+      const rank = { werkt_niet: 0, werkt_rechten_ontbreken: 1, sleutel_niet_getest: 2, werkt: 3, niet_gekoppeld: 4 };
+      out.sort((a, b) => rank[a.stand] - rank[b.stand]);
+      append("Koppelingen gecontroleerd", `${out.filter((x) => x.stand === "werkt").length} werkt, ${out.filter((x) => x.stand === "werkt_niet").length} werkt niet`, "ARNET");
+      return out;
     },
     async amazonStatus() {
       const configured = ["amazon_client_id", "amazon_client_secret", "amazon_refresh_token", "amazon_seller_id"].every((n) => secrets.has(n as SecretName));
@@ -9047,6 +9111,48 @@ Map: ${folder ?? "~"}
                 if (sd.paused) lines.push("Let op: automatische winkelroutines staan momenteel op pauze.");
                 return lines.join("\n");
               })
+            : null) ??
+          // B415: een prompt schrijven en uitvoeren (de demo heeft geen echte AI: een vast voorbeeld).
+          (agent === "aria" && /^voer deze prompt uit:/i.test(t)
+            ? "Dit is de demo: hier draait geen echte AI. In de app voert ARIA de prompt nu uit en geeft ze meteen het resultaat."
+            : null) ??
+          // B416: een mail opstellen: alleen de tekst voor de ontvanger in het venster, uitleg erbuiten.
+          (agent === "aria" && /\b(e-?mail|mail)\b/i.test(t) && /\b(stel|schrijf|maak|opstellen|write|draft)\b/i.test(t) && !/\bprompts?\b/i.test(t)
+            ? [
+                "Hier is een concept dat je zo kunt versturen:",
+                "",
+                "```mail",
+                "Onderwerp: Update over je bestelling",
+                "",
+                "Beste [naam],",
+                "",
+                "Bedankt voor je bestelling. Je pakket is vandaag verzonden en komt naar verwachting binnen 2 werkdagen aan.",
+                "",
+                "Met vriendelijke groet,",
+                "[jouw naam]",
+                "```",
+                "",
+                "Vul de naam van de klant en je eigen naam nog in.",
+              ].join("\n")
+            : null) ??
+          (agent === "aria" && /\bprompts?\b/i.test(t) && /\b(schrijf|maak|bedenk|geef|write|create|make)\b/i.test(t)
+            ? [
+                "Hier is een prompt voor een productbeschrijving die je meteen kunt gebruiken:",
+                "",
+                "```prompt",
+                "Rol: je bent een ervaren e-commerce copywriter.",
+                "Doel: een productbeschrijving die bezoekers overtuigt om te kopen.",
+                "Context: product [productnaam] voor [doelgroep]; belangrijkste voordelen: [voordeel 1], [voordeel 2].",
+                "Opdracht:",
+                "1. Schrijf een pakkende titel (max. 60 tekens).",
+                "2. Schrijf 3 korte alinea's: probleem, oplossing, waarom nu.",
+                "3. Sluit af met 4 opsommingstekens met specificaties.",
+                "Eisen: Nederlands, je-vorm, geen overdreven beloftes.",
+                "Uitvoer: titel, tekst en opsomming, samen max. 180 woorden.",
+                "```",
+                "",
+                "Tip: vul de [invulvelden] in via Bewerken en klik op Uitvoeren.",
+              ].join("\n")
             : null) ??
           (koppelingenGevraagd(t)
             ? `${KOPPELINGEN_KOP} (demo; alleen gelezen, niets verstuurd of gewijzigd):\n\nDit is de demo: er is niets echt gekoppeld, dus er valt niets te testen. In de app test ARNET hier elke AI-aanbieder en winkel alleen lezend, en zegt "niet getest" waar ARNET nog geen testaanroep heeft.`

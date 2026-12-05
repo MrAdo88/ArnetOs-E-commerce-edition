@@ -1525,6 +1525,8 @@ export async function runAriaSteps(steps: AriaStep[], d: AriaDeps): Promise<Aria
           [
             `Bron [${b.nr}]`,
             b.alleen_fragment ? `${b.titel} (${b.url})\n(alleen het zoekfragment; de pagina zelf kon niet gelezen worden) ${b.tekst}` : `Gelezen: ${b.titel.replace(/\s+/g, " ").trim()} (${b.url})\n${b.tekst}`,
+            // B418: productfoto's op de pagina, zodat ARIA ze in het antwoord kan tonen (alleen deze adressen).
+            ...(b.afbeeldingen?.length ? [`Afbeeldingen: ${b.afbeeldingen.map((im) => `![${im.alt.replace(/[[\]()]/g, "")}](${im.url})`).join(" ")}`] : []),
             ...b.waarschuwingen.map((w) => `⚠ ${w}`),
           ].join("\n"),
         );
