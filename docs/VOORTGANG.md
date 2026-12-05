@@ -18,6 +18,20 @@ Legenda: ✅ klaar · 🔄 bezig · ⏳ nog niet gestart · ⛔ geblokkeerd
 
 
 
+## Prompts schrijven en uitvoeren, mails in een eigen venster (B415, B416) (05-12)
+
+⏳ Op de werktak `feature/aria-prompts`.
+**Veranderd:** vraag ARIA om een prompt en je krijgt een promptkaart met Bewerken, Kopiëren en **Uitvoeren** (ARIA voert
+hem dan meteen uit). Vraag je om een mail of bericht, dan staat alleen de tekst voor de ontvanger in een eigen venster met
+Kopiëren (en het onderwerp apart); wat ARIA tegen jou zegt, staat erbuiten. ARIA verstuurt zelf niets.
+
+**Zelf testen:** "schrijf een prompt voor een productbeschrijving" → klik Uitvoeren. "Stel een mail op aan een klant
+wiens bestelling te laat is" → in het venster alleen onderwerp en mailtekst, daaronder wat je nog moet invullen.
+
+**Getest:** `assistent::` (incl. `b415_*`, `b416_*`, compacte opdracht nog ruim kleiner) op Windows (GNU); UI: tsc,
+`PromptCard`, `CodeBlock`, `ChatFollowUp`, `ChatAiAction`, `ChatResearch`, `ChatSources`, `ChatReports`, `ChatBroncode`,
+`ariaActies`; in de browser-preview geklikt (mailvenster, promptkaart, Uitvoeren). **Niet getest:** tegen een echt model.
+
 ## Alleen-lezen koppelingsproeven (Meta/Notion/Google/Microsoft), eenmalige terugvalmelding & knop in Apps (B414) (05-12)
 
 ✅ Gebouwd op `feat/b414-connection-health-probes` (vervolg op B396 uit `docs/ARIA-FEEDBACK.md`).
