@@ -321,6 +321,32 @@ impl Performer for Amazon {
             other => Err(format!("Onbekende Amazon-actie: {other}")),
         }
     }
+
+    fn verify(&self, kind: &str, p: &Value) -> Option<Result<String, String>> {
+        match kind {
+            KIND_PRIJS => Some((|| {
+                let sku = p["sku"].as_str().ok_or("SKU ontbreekt")?;
+                let new = p["new_cents"].as_i64().ok_or("Nieuwe prijs ontbreekt")?;
+                let it = self.item(sku)?;
+                if it.price_cents == Some(new) {
+                    Ok(format!("Nacontrole Amazon ok: prijs {sku} is {}", euro(new)))
+                } else {
+                    Err(format!("Nacontrole Amazon: prijs {sku} is nu {}, verwacht {}", it.price_cents.map(euro).unwrap_or_else(|| "onbekend".into()), euro(new)))
+                }
+            })()),
+            KIND_VOORRAAD => Some((|| {
+                let sku = p["sku"].as_str().ok_or("SKU ontbreekt")?;
+                let new = p["new"].as_i64().ok_or("Nieuw aantal ontbreekt")?;
+                let it = self.item(sku)?;
+                if it.quantity == Some(new) {
+                    Ok(format!("Nacontrole Amazon ok: voorraad {sku} is {new}"))
+                } else {
+                    Err(format!("Nacontrole Amazon: voorraad {sku} is nu {}, verwacht {new}", it.quantity.map(|q| q.to_string()).unwrap_or_else(|| "onbekend".into())))
+                }
+            })()),
+            _ => None,
+        }
+    }
 }
 
 /// Leest alle listings en bewaart een momentopname. Schrijft niets naar Amazon.

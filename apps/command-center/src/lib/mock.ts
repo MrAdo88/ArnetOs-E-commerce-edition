@@ -5935,6 +5935,26 @@ Map: ${folder ?? "~"}
       businessPaused = paused;
       append(paused ? "Routinewerk gepauzeerd" : "Routinewerk weer toegestaan", "Automatische schrijfacties naar webwinkels", "Gebruiker");
     },
+    async businessRecheckNow() {
+      if (stop.active) throw "Noodstop actief: nacontrole is uitgesteld zolang de noodstop aan staat.";
+      const doneOps = businessOps.filter((op) => {
+        const act = appActions.find((a) => a.id === op.action_id);
+        return act && (act.status === "gedaan" || act.status === "onzeker");
+      });
+      const items = doneOps.map((op) => {
+        const act = appActions.find((a) => a.id === op.action_id)!;
+        return {
+          action_id: act.id,
+          app: act.app,
+          title: act.title,
+          routine: op.routine,
+          outcome: "bevestigd" as const,
+          detail: "Nacontrole demo ok (alleen gelezen)",
+        };
+      });
+      append("Nacontrole uitgevoerd", `${items.length} winkelactie(s) gecontroleerd`, "ARNET");
+      return { checked: items.length, confirmed: items.length, promoted: 0, mismatches: 0, skipped: 0, items };
+    },
     async restockSuggestions() {
       // Zelfde regels als aanvullen.rs: 30 dagen verkoop, levertijd (aanname 14), genoeg voor levertijd + 14 dagen.
       const out: RestockSuggestion[] = [];

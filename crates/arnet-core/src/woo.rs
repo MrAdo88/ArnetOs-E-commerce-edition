@@ -455,6 +455,42 @@ impl Performer for Woo {
             other => Err(format!("Onbekende WooCommerce-actie: {other}")),
         }
     }
+
+    fn verify(&self, kind: &str, p: &Value) -> Option<Result<String, String>> {
+        match kind {
+            KIND_PRIJS => Some((|| {
+                let (pid, vid) = (p["product_id"].as_i64().ok_or("Product ontbreekt")?, p["variation_id"].as_i64());
+                let new = p["new_cents"].as_i64().ok_or("Nieuwe prijs ontbreekt")?;
+                let name = p["name"].as_str().unwrap_or("");
+                let v = self.read(pid, vid)?;
+                match cents(&v["regular_price"]) {
+                    Some(c) if c == new => Ok(format!("Nacontrole WooCommerce ok: prijs {name} is {}", euro(new))),
+                    other => Err(format!("Nacontrole WooCommerce: prijs {name} is nu {}, verwacht {}", other.map(euro).unwrap_or_else(|| "onbekend".into()), euro(new))),
+                }
+            })()),
+            KIND_VOORRAAD => Some((|| {
+                let (pid, vid) = (p["product_id"].as_i64().ok_or("Product ontbreekt")?, p["variation_id"].as_i64());
+                let new = p["new"].as_i64().ok_or("Nieuw aantal ontbreekt")?;
+                let name = p["name"].as_str().unwrap_or("");
+                let v = self.read(pid, vid)?;
+                match v["stock_quantity"].as_i64() {
+                    Some(q) if q == new => Ok(format!("Nacontrole WooCommerce ok: voorraad {name} is {new}")),
+                    other => Err(format!("Nacontrole WooCommerce: voorraad {name} is nu {}, verwacht {new}", other.map(|x| x.to_string()).unwrap_or_else(|| "onbekend".into()))),
+                }
+            })()),
+            KIND_STATUS => Some((|| {
+                let pid = p["product_id"].as_i64().ok_or("Product ontbreekt")?;
+                let target = p["new"].as_str().filter(|t| *t == "publish" || *t == "draft").ok_or("Status ontbreekt")?;
+                let name = p["name"].as_str().unwrap_or("");
+                let v = self.read(pid, None)?;
+                match v["status"].as_str() {
+                    Some(s) if s == target => Ok(format!("Nacontrole WooCommerce ok: status {name} is {target}")),
+                    other => Err(format!("Nacontrole WooCommerce: status {name} is nu {}, verwacht {target}", other.unwrap_or("onbekend"))),
+                }
+            })()),
+            _ => None,
+        }
+    }
 }
 
 #[derive(Clone, Debug, Serialize)]

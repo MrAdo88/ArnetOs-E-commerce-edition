@@ -499,6 +499,10 @@ fn run(conn: &Connection, paths: &Paths, opts: &Options, report: &mut Report) ->
     guard(paths)?;
     report.briefing = ceo::daily_briefing(conn, paths, &settings, &opts.endpoints)?.is_some();
 
+    // 4b. B415: uitgestelde nacontrole (na ≥ 5 min) en eind-van-de-dagcontrole voor winkelroutines (alleen lezen, nooit opnieuw schrijven).
+    guard(paths)?;
+    let _ = crate::bedrijfsacties::recheck_if_due(conn, paths, &settings, &opts.endpoints);
+
     // 5. Executive Assistant: meldingen verzamelen en (gebundeld) versturen.
     let channels = notify::channels(&settings, &opts.endpoints.callmebot, &opts.desktop_program)?;
     if channels.any() {
