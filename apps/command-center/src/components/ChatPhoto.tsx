@@ -3,7 +3,7 @@ import { useEffect, useState } from "react";
 import { backend } from "../lib/api";
 import { openLink } from "./ChatLink";
 
-/** B417: markdown-afbeelding `![omschrijving](https://…)`. */
+/** B418: markdown-afbeelding `![omschrijving](https://…)`. */
 export const IMAGE_RE = /!\[([^\]\n]{0,200})\]\((https?:\/\/[^\s)]+)\)/g;
 /** Een regel met alleen afbeeldingen (één of meer naast elkaar). */
 export const IMAGE_LINE_RE = /^(?:\s*!\[[^\]\n]{0,200}\]\(https?:\/\/[^\s)]+\)\s*)+$/;
@@ -37,7 +37,7 @@ function usePhoto(url: string): string | null | undefined {
 }
 
 /**
- * B417: een foto in ARIA's antwoord (bijv. van een product dat ze aanraadt). De app laadt zelf niets van buiten:
+ * B418: een foto in ARIA's antwoord (bijv. van een product dat ze aanraadt). De app laadt zelf niets van buiten:
  * ARNET haalt de foto op (alleen openbare adressen, alleen echte foto's) en geeft hem als data-adres. Klik = de foto
  * openen in de ARNET Browser. Lukt ophalen niet, dan een klein kaartje met de omschrijving en de link.
  */
@@ -66,7 +66,7 @@ export function ChatPhoto({ url, alt }: { url: string; alt: string }) {
   );
 }
 
-/** B417: een of meer foto's naast elkaar (een regel met alleen afbeeldingen). */
+/** B418: een of meer foto's naast elkaar (een regel met alleen afbeeldingen). */
 export function ChatPhotos({ images }: { images: { alt: string; url: string }[] }) {
   return (
     <div className="chat-photos">

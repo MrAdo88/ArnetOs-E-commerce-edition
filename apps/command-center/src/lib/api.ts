@@ -303,6 +303,7 @@ import type {
   ElevenUsage,
   OnlineSttUsage,
   BusinessOverview,
+  RecheckReport,
   BolOffer,
   BolStatus,
   WooItem,
@@ -526,7 +527,7 @@ export interface Backend {
   ariaReadPage(url: string): Promise<AriaPageRead>;
   /** B412: logo van een site als data-adres (of null: dan een letter). */
   ariaFavicon(host: string): Promise<string | null>;
-  /** B417: een afbeelding van internet (productfoto) als data-adres, of null. */
+  /** B418: een afbeelding van internet (productfoto) als data-adres, of null. */
   ariaImage(url: string): Promise<string | null>;
   /** B132: een veld op de open pagina invullen en controleren (verstuurt nooit). */
   ariaFormFill(label: string, wanted: string, value: string): Promise<AriaFormResult>;
@@ -841,6 +842,8 @@ export interface Backend {
   businessOverview(): Promise<BusinessOverview>;
   businessRuleSet(rule: BusinessRule): Promise<BusinessRule>;
   businessPause(paused: boolean): Promise<void>;
+  /** B415: alleen-lezen nacontrole van winkelacties uit de afgelopen 24 uur (herhaalt nooit een wijziging). */
+  businessRecheckNow(): Promise<RecheckReport>;
   shopifyVariants(): Promise<ShopVariant[]>;
   /** kind: prijs | voorraad | status (value: "26,95" | "8" | "ACTIVE"/"DRAFT"). */
   shopifyChange(kind: "prijs" | "voorraad" | "status", variant: string, value: string): Promise<BusinessProposed>;
@@ -1582,6 +1585,7 @@ export const tauriBackend: Backend = {
   businessOverview: () => invoke("business_overview"),
   businessRuleSet: (rule) => invoke("business_rule_set", { rule }),
   businessPause: (paused) => invoke("business_pause", { paused }),
+  businessRecheckNow: () => invoke("business_recheck_now"),
   shopifyVariants: () => invoke("shopify_variants"),
   shopifyChange: (kind, variant, value) => invoke("shopify_change", { kind, variant, value }),
   bolStatus: () => invoke("bol_status"),

@@ -13,7 +13,7 @@ import { ChatPhoto, ChatPhotos, IMAGE_LINE_RE, imagesIn } from "./ChatPhoto";
 function renderInline(text: string): ReactNode[] {
   const tokens = text.split(/(!\[[^\]\n]{0,200}\]\(https?:\/\/[^\s)]+\)|\*\*[^*]+\*\*|`[^`]+`|\*[^*\n]+\*)/g);
   return tokens.map((part, i) => {
-    // B417: een foto midden in een zin of opsomming.
+    // B418: een foto midden in een zin of opsomming.
     const img = part.startsWith("![") ? imagesIn(part)[0] : undefined;
     if (img) return <ChatPhoto key={i} url={img.url} alt={img.alt} />;
     if (part.startsWith("**") && part.endsWith("**") && part.length > 4) {
@@ -81,7 +81,7 @@ export function RichText({ text }: { text: string }) {
       continue;
     }
 
-    // B417: regels met alleen foto's (bijv. van een product): naast elkaar, als één galerij.
+    // B418: regels met alleen foto's (bijv. van een product): naast elkaar, als één galerij.
     if (IMAGE_LINE_RE.test(trimmed)) {
       const start = i;
       const images: { alt: string; url: string }[] = [];

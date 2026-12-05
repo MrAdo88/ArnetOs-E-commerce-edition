@@ -346,7 +346,7 @@ pub async fn aria_running_apps() -> Result<Vec<InstalledApp>, String> {
     .await
 }
 
-/// B417: een afbeelding van internet (bijv. een productfoto in ARIA's antwoord) als `data:`-adres, via dezelfde
+/// B418: een afbeelding van internet (bijv. een productfoto in ARIA's antwoord) als `data:`-adres, via dezelfde
 /// openbare, gecontroleerde ophaalweg als pagina's lezen. Geen echte foto of lezen uit: `None`.
 #[tauri::command]
 pub async fn aria_image(url: String) -> Result<Option<String>, String> {

@@ -1,6 +1,6 @@
 # Brain Core — de bank achter ARIA
 
-Status: **fase 1 t/m 6 en 7a gebouwd** (akkoord founder 30-11, 1-12 en 3-12-2026). ARIA's feiten zitten ook in Brain Core, en alle werkmakers lopen via de regisseur (2-12-2026). Het overzicht per opdracht heeft een scherm in Werkstromen. Fase 6 (3-12-2026): ARIA's geheugenbesluiten uit de chat gaan ook door de bank.
+Status: **fase 1 t/m 6, 7a en 7b gebouwd** (akkoord founder 30-11, 1-12, 3-12 en 5-12-2026); fase 7c vervalt. ARIA's feiten zitten ook in Brain Core, en alle werkmakers lopen via de regisseur (2-12-2026). Het overzicht per opdracht heeft een scherm in Werkstromen. Fase 6 (3-12-2026): ARIA's geheugenbesluiten uit de chat gaan ook door de bank.
 Datum: 2026-11-30. Bron: wens van de founder ("Brain regelt alles binnen de software, het zou een
 bank moeten zijn; ARIA is de gesprekspartner") en het ChatGPT-document *ARNET OS — Brain & ARIA
 Architectuur*, naast de echte code gelegd.
@@ -269,6 +269,28 @@ antwoord te formuleren, via de bestaande AI-poort met rechten, budget en "alleen
 - **Nog niet (fase 7b/7c):** het afwerken van de stappen en het herkennen van zinnen blijven in de app
   (`ariaActies.ts`). De opdrachten van de ingebouwde browser (`browser_*` in `lib.rs`) zijn ook van de gebruiker
   zelf en vallen buiten deze deur.
+
+### Fase 7b — Register van ARIA's stappen (gebouwd, 5-12-2026, akkoord founder)
+- **Bevinding:** ARIA's loket (`ariaActies.ts`) kent **70** soorten stappen. Uitvoeren gebeurt in de app en
+  roept ±80 app-opdrachten aan; de opdrachten die buiten ARNET iets doen gaan sinds fase 7a al door de
+  kluisdeur. Welke stap welke deur gebruikt, welke pas na "Bevestigen" gebeurt en welke bij de noodstop nog
+  mag, stond alleen in de app.
+- **Gebouwd:** `brain_core::ARIA_STAPPEN` (met `aria_stap(soort)`): per soort stap de deur (een niveau van
+  de kluisdeur, `arnet` = blijft binnen ARNET, of `browser` = de ingebouwde ARNET Browser), of hij een
+  bevestiging vraagt, en of hij bij de noodstop mag. Vastgesteld uit de code: per stap de aangeroepen
+  app-opdrachten en het niveau dat die in de kern controleren.
+- **Bewaking:** `register_en_app_kennen_dezelfde_aria_stappen` faalt zodra (1) de app een stap heeft die niet
+  in het register staat of omgekeerd, (2) een stap die iets op de computer verandert (`beheren`) geen
+  bevestiging vraagt, (3) een stap die bij de noodstop mag naar buiten ARNET gaat, of (4) de app bij de
+  noodstop andere stappen doorlaat dan het register (nu: scherm openen, goedkeuringen bekijken en
+  beoordelen, openstaand werk bekijken, "stop alles").
+- **Gedrag voor de gebruiker:** niets verandert.
+- **Bewust niet verhuisd:** het uitvoeren van de stappen. Het hangt aan het scherm (wachten op pagina's,
+  tabbladen, voortgang) en er is geen tweede loket dat het nodig heeft; de bescherming zit al in de kern.
+- **Fase 7c vervalt:** zinnen herkennen is ARIA's eigen begrip van het gesprek en hoort bij het loket
+  (afspraak fase 1).
+- **Opgemerkt:** `browserNav`, `bookmarkSave` en `bookmarkList` gaan niet door de kluisdeur (ingebouwde
+  browser van de gebruiker); bij de noodstop houdt de app ze wel tegen.
 
 ## Wat de founder zelf kan testen (na fase 1)
 

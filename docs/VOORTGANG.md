@@ -18,13 +18,22 @@ Legenda: ✅ klaar · 🔄 bezig · ⏳ nog niet gestart · ⛔ geblokkeerd
 
 
 
-## Productfoto's in de chat (B417) (05-12)
+## Productfoto's in de chat (B418) (05-12)
 
 ⏳ Op de werktak `feature/aria-productbeelden`.
 **Veranderd:** vraag je ARIA naar een product (bijv. een goedkope laptop), dan krijg je per aanrader de naam, prijs, winkel,
 link én een foto. ARNET haalt de foto's zelf veilig op; klik op een foto om hem in de ARNET Browser te openen.
 
 **Zelf testen:** "zoek een goedkope laptop" → per laptop een kopje met prijs, foto en link.
+
+## Uitgestelde nacontrole & eind-van-de-dagcontrole voor winkelroutines (B417) (05-12)
+
+✅ Gebouwd op `feat/b417-post-action-recheck` (vervolg op B397 uit `docs/ARIA-FEEDBACK.md` fase 4).
+**Veranderd:**
+- **Alleen-lezen `Performer::verify` (`apps.rs`, `shopify_schrijven.rs`, `woo.rs`, `bol.rs`, `amazon.rs`):** leest uitgevoerde prijs-, voorraad- en statusacties terug zonder ooit opnieuw te schrijven.
+- **Uitgestelde controle (≥ 5 min) & avondcontrole voor routines (`bedrijfsacties.rs`, `runtime.rs`, `notify.rs`):** waardeert eerdere `onzeker`-acties die nu kloppen op naar `gedaan`, markeert afwijkingen als `onzeker` met eenmalige melding (`nacontrole:{id}`), controleert vanaf 18:00 alle routines van vandaag, en blokkeert bij noodstop.
+- **Directe knop in Taken (`src-tauri/src/apps.rs`, `Automations.tsx`, `api.ts`, `types.ts`, `mock.ts`):** knop **Nacontrole nu uitvoeren** in *"Dit deed ARNET vandaag zelf"*.
+**Niet getest:** live tegen echte Shopify/WooCommerce/bol.com/Amazon-winkels en live in de gebouwde desktop-app.
 
 ## Prompts schrijven en uitvoeren, mails in een eigen venster (B415, B416) (05-12)
 

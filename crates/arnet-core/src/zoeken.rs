@@ -238,7 +238,7 @@ pub struct Bron {
     pub alleen_fragment: bool,
     /// Zinnen op de pagina die op een poging tot sturen lijken: alleen gemeld, nooit uitgevoerd.
     pub waarschuwingen: Vec<String>,
-    /// B417: afbeeldingen van wat de pagina laat zien (bijv. de productfoto), voor in het antwoord.
+    /// B418: afbeeldingen van wat de pagina laat zien (bijv. de productfoto), voor in het antwoord.
     #[serde(default)]
     pub afbeeldingen: Vec<crate::aria_web::PageImage>,
 }

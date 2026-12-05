@@ -50,20 +50,20 @@ pub struct PageRead {
     /// B407: tabellen op de pagina (rij → cellen), hooguit `MAX_TABLES` × `MAX_ROWS` × `MAX_COLS`.
     #[serde(default)]
     pub tables: Vec<Vec<Vec<String>>>,
-    /// B417: afbeeldingen van wat de pagina laat zien (eerst `og:image`, dan foto's met een omschrijving uit de
+    /// B418: afbeeldingen van wat de pagina laat zien (eerst `og:image`, dan foto's met een omschrijving uit de
     /// hoofdtekst), hooguit `MAX_IMAGES`; alleen openbare http(s)-adressen, geen logo's of pictogrammen.
     #[serde(default)]
     pub images: Vec<PageImage>,
 }
 
-/// B417: een afbeelding op een pagina: adres en omschrijving (alt-tekst of paginatitel).
+/// B418: een afbeelding op een pagina: adres en omschrijving (alt-tekst of paginatitel).
 #[derive(Debug, Clone, Serialize, serde::Deserialize, PartialEq, Default)]
 pub struct PageImage {
     pub url: String,
     pub alt: String,
 }
 
-/// B417: zoveel afbeeldingen per pagina.
+/// B418: zoveel afbeeldingen per pagina.
 pub const MAX_IMAGES: usize = 4;
 
 const MAX_TEXT: usize = 1_500;
@@ -434,7 +434,7 @@ fn extract_links(html: &str, lower: &str, base_url: &str) -> Vec<PageLink> {
 }
 
 /// Leest titel, koppen, tekst, veilige links en waarschuwingen uit opgehaalde HTML.
-/// B417: de waarde van een attribuut in een (open) tag, met of zonder aanhalingstekens.
+/// B418: de waarde van een attribuut in een (open) tag, met of zonder aanhalingstekens.
 fn attr_in(tag: &str, tag_l: &str, name: &str) -> Option<String> {
     let mut from = 0;
     while let Some(i) = tag_l[from..].find(name) {
@@ -457,7 +457,7 @@ fn attr_in(tag: &str, tag_l: &str, name: &str) -> Option<String> {
     None
 }
 
-/// B417: een (relatief) afbeeldingsadres als volledig openbaar https/http-adres; anders `None`.
+/// B418: een (relatief) afbeeldingsadres als volledig openbaar https/http-adres; anders `None`.
 fn image_url(raw: &str, base_url: &str) -> Option<String> {
     let raw = raw.trim();
     let abs = if raw.starts_with("https://") || raw.starts_with("http://") {
@@ -478,7 +478,7 @@ fn image_url(raw: &str, base_url: &str) -> Option<String> {
     crate::aria_acties::open_url(&abs).ok().map(|(u, _)| u)
 }
 
-/// B417: afbeeldingen van wat de pagina laat zien: eerst `og:image`/`twitter:image`, dan foto's met een
+/// B418: afbeeldingen van wat de pagina laat zien: eerst `og:image`/`twitter:image`, dan foto's met een
 /// omschrijving uit de hoofdtekst (geen kleine pictogrammen). Hooguit `MAX_IMAGES`, zonder dubbele.
 fn extract_images(original: &str, region: &str, base_url: &str, title: &str) -> Vec<PageImage> {
     let mut out: Vec<PageImage> = Vec::new();
@@ -624,10 +624,10 @@ pub fn favicon_with(host: &str, fetch: FetchBytes) -> Option<String> {
     None
 }
 
-/// B417: zo groot mag een afbeelding in de chat zijn.
+/// B418: zo groot mag een afbeelding in de chat zijn.
 pub const MAX_PHOTO: u64 = 3 * 1024 * 1024;
 
-/// B417: een afbeelding van internet als `data:`-adres voor in de chat (de app laadt zelf niets van buiten). Alleen
+/// B418: een afbeelding van internet als `data:`-adres voor in de chat (de app laadt zelf niets van buiten). Alleen
 /// openbare http(s)-adressen, elke doorverwijzing gecontroleerd (`fetch`), en alleen echte foto's op grond van de bytes
 /// (jpeg, png, gif, webp; geen SVG of HTML), hooguit `MAX_PHOTO`.
 pub fn photo_with(url: &str, fetch: FetchBytes) -> Option<String> {
@@ -640,7 +640,7 @@ pub fn photo_with(url: &str, fetch: FetchBytes) -> Option<String> {
 
 static PHOTOS: std::sync::Mutex<Vec<(String, Option<String>)>> = std::sync::Mutex::new(Vec::new());
 
-/// B417: `photo_with` met het veilige ophalen van ARNET; de laatste 24 adressen blijven even bewaard.
+/// B418: `photo_with` met het veilige ophalen van ARNET; de laatste 24 adressen blijven even bewaard.
 pub fn photo(url: &str) -> Option<String> {
     let key = url.trim().to_string();
     if let Some((_, p)) = PHOTOS.lock().ok()?.iter().find(|(u, _)| *u == key) {
@@ -810,7 +810,7 @@ mod tests {
     }
 
     #[test]
-    fn b417_productfotos_van_een_pagina_zonder_logos_of_pictogrammen() {
+    fn b418_productfotos_van_een_pagina_zonder_logos_of_pictogrammen() {
         let html = r#"<html><head><title>Lenovo IdeaPad 3 - Winkel</title>
 <meta property="og:image" content="https://cdn.winkel.nl/p/ideapad-3.jpg?w=800">
 <meta property="og:image" content="https://cdn.winkel.nl/p/ideapad-3.jpg?w=800"></head><body>
@@ -837,7 +837,7 @@ mod tests {
     }
 
     #[test]
-    fn b417_foto_voor_de_chat_alleen_echte_openbare_plaatjes() {
+    fn b418_foto_voor_de_chat_alleen_echte_openbare_plaatjes() {
         let jpg = vec![0xff, 0xd8, 0xff, 0xe0, 1, 2, 3];
         let p = photo_with("https://cdn.winkel.nl/p/a.jpg", &|u| {
             assert_eq!(u, "https://cdn.winkel.nl/p/a.jpg");

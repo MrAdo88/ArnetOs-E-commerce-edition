@@ -433,6 +433,26 @@ export interface BusinessOverview {
   recent: BusinessOpRow[];
 }
 
+/** B415 (vervolg B397): één gecontroleerde winkelactie uit de nacontrole (alleen lezen). */
+export interface RecheckItem {
+  action_id: number;
+  app: string;
+  title: string;
+  routine: boolean;
+  outcome: "bevestigd" | "opgewaardeerd" | "afwijking" | "overgeslagen";
+  detail: string;
+}
+
+/** B415: uitkomst van `business_recheck_now`. */
+export interface RecheckReport {
+  checked: number;
+  confirmed: number;
+  promoted: number;
+  mismatches: number;
+  skipped: number;
+  items: RecheckItem[];
+}
+
 export interface BusinessProposed {
   action: AppAction;
   /** Waarom het geen routine is (wacht op jou); null = routine. */
@@ -4256,7 +4276,7 @@ export interface AriaWebSearch {
 export interface AriaWebResearch {
   vraag: string;
   aanbieder: string;
-  /** B417: `afbeeldingen` = foto's van wat de pagina laat zien (bijv. het product). */
+  /** B418: `afbeeldingen` = foto's van wat de pagina laat zien (bijv. het product). */
   bronnen: { nr: number; titel: string; url: string; tekst: string; alleen_fragment: boolean; waarschuwingen: string[]; afbeeldingen?: { url: string; alt: string }[] }[];
   opgehaald: string;
 }

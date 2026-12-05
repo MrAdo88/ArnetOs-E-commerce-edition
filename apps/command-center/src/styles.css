@@ -4665,7 +4665,7 @@ button.bubble.action:hover {
 .stage-site { display: inline-flex; align-items: center; gap: 4px; }
 
 
-/* B417: foto's in ARIA's antwoord (bijv. van een product): via ARNET opgehaald, klikbaar */
+/* B418: foto's in ARIA's antwoord (bijv. van een product): via ARNET opgehaald, klikbaar */
 .chat-photos { display: flex; flex-wrap: wrap; gap: 8px; margin: 6px 0 10px; }
 .chat-photo {
   display: inline-flex;

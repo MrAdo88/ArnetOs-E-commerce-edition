@@ -1,4 +1,4 @@
-// B417: ARIA toont foto's in de chat (bijv. van een product dat ze aanraadt), via ARNET opgehaald.
+// B418: ARIA toont foto's in de chat (bijv. van een product dat ze aanraadt), via ARNET opgehaald.
 import { cleanup, fireEvent, render, screen, waitFor } from "@testing-library/react";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { backend } from "../lib/api";
@@ -20,7 +20,7 @@ const ANTWOORD = [
   "- Acer Aspire 3 ![Acer Aspire 3](https://cdn.shop.nl/acer.jpg) voor €429",
 ].join("\n");
 
-describe("Foto's in ARIA's antwoord (B417)", () => {
+describe("Foto's in ARIA's antwoord (B418)", () => {
   it("toont productfoto's als galerij en midden in een opsomming, opgehaald via ARNET (data-adres)", async () => {
     const image = vi.spyOn(backend, "ariaImage").mockImplementation(async (url) => (url.includes("zij.jpg") ? null : `data:image/jpeg;base64,${btoa(url)}`));
     const open = vi.spyOn(backend, "browserOpen").mockResolvedValue(undefined as never);
