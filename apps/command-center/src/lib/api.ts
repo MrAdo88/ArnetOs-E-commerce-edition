@@ -527,6 +527,8 @@ export interface Backend {
   ariaReadPage(url: string): Promise<AriaPageRead>;
   /** B412: logo van een site als data-adres (of null: dan een letter). */
   ariaFavicon(host: string): Promise<string | null>;
+  /** B418: een afbeelding van internet (productfoto) als data-adres, of null. */
+  ariaImage(url: string): Promise<string | null>;
   /** B132: een veld op de open pagina invullen en controleren (verstuurt nooit). */
   ariaFormFill(label: string, wanted: string, value: string): Promise<AriaFormResult>;
   /** B132: een formulier versturen, alleen met `confirmed`. */
@@ -1360,6 +1362,7 @@ export const tauriBackend: Backend = {
   ariaRunningApps: () => invoke("aria_running_apps"),
   ariaReadPage: (url) => invoke("aria_read_page", { url }),
   ariaFavicon: (host) => invoke("aria_favicon", { host }),
+  ariaImage: (url) => invoke("aria_image", { url }),
   ariaFormFill: (label, wanted, value) => invoke("aria_form_fill", { label, wanted, value }),
   ariaFormSubmit: (label, form, confirmed) => invoke("aria_form_submit", { label, form, confirmed }),
   ariaCapabilities: () => invoke("aria_capabilities"),

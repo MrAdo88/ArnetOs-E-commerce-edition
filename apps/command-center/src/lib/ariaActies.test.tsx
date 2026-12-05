@@ -1552,3 +1552,42 @@ describe("B404: ARIA leest zelf documenten en webpagina's en stelt terminalopdra
     expect(stopped.message).toContain("noodstop");
   });
 });
+
+describe("fase 7b: browserstappen van ARIA via de kluisdeur", () => {
+  it("terug/herladen en bladwijzer bewaren stoppen als de kern weigert, ook als de app het nog niet weet", async () => {
+    const backend = createMockBackend();
+    await backend.browserOpen("https://winkel-demo.nl/actie", false, "standaard");
+    const acties: string[] = [];
+    const geweigerd: Backend = {
+      ...backend,
+      ariaCheck: async (niveau: string) => {
+        acties.push(`check:${niveau}`);
+        throw "De noodstop staat aan: ARIA voert nu niets uit buiten ARNET";
+      },
+      browserAction: async (...a: Parameters<Backend["browserAction"]>) => {
+        acties.push("browserAction");
+        return backend.browserAction(...a);
+      },
+      browserAddBookmark: async (...a: Parameters<Backend["browserAddBookmark"]>) => {
+        acties.push("bookmark");
+        return backend.browserAddBookmark(...a);
+      },
+    };
+    // De app denkt dat de noodstop uit staat (stopActive: false); de kern is het tweede slot.
+    const d = deps(geweigerd);
+    const [nav] = await runAriaSteps([{ type: "browserNav", action: "herladen" }], d);
+    const [bm] = await runAriaSteps([{ type: "bookmarkSave" }], d);
+    expect(nav.outcome).toBe("geblokkeerd");
+    expect(bm.outcome).toBe("geblokkeerd");
+    expect(acties).toEqual(["check:navigeren", "check:navigeren"]);
+  });
+
+  it("met de kluisdeur open werken ze gewoon", async () => {
+    const backend = createMockBackend();
+    await backend.browserOpen("https://winkel-demo.nl/actie", false, "standaard");
+    const [nav] = await runAriaSteps([{ type: "browserNav", action: "herladen" }], deps(backend));
+    expect(nav.outcome).toBe("gelukt");
+    const [bm] = await runAriaSteps([{ type: "bookmarkSave" }], deps(backend));
+    expect(bm.outcome).toBe("gelukt");
+  });
+});

@@ -510,8 +510,7 @@ pub fn aria_kluisdeur(paths: &Paths, settings: &Settings, niveau: &str) -> Resul
 
 /// Fase 7b: welke soorten stappen ARIA's loket kent (`AriaStep` in `ariaActies.ts`) en door welke deur elk gaat.
 /// `deur`: een niveau van [`aria_kluisdeur`] (`navigeren`, `lezen`, `opdrachten`, `beheren`), `arnet` (blijft
-/// binnen ARNET: eigen schermen, eigen gegevens en koppelingen, met hun eigen regels) of `browser` (de ingebouwde
-/// ARNET Browser van de gebruiker). `bevestigen`: gebeurt pas na de knop "Bevestigen" van de gebruiker.
+/// binnen ARNET: eigen schermen, eigen gegevens en koppelingen, met hun eigen regels). `bevestigen`: gebeurt pas na de knop "Bevestigen" van de gebruiker.
 /// `bij_noodstop`: mag ook als de noodstop aan staat (een ARNET-scherm openen, goedkeuringen, "stop alles").
 /// Het uitvoeren zelf blijft in de app; de bewakingstests houden dit register en de app gelijk.
 #[derive(Debug, Clone, Copy)]
@@ -539,11 +538,11 @@ pub const ARIA_STAPPEN: [AriaStap; 73] = [
     s("arnetSourceStatus", &["navigeren"], false, false),
     s("arnetSourceTest", &["beheren"], true, false),
     s("automationToggle", &["arnet"], true, false),
-    s("bookmarkList", &["browser"], false, false),
-    s("bookmarkSave", &["browser"], false, false),
+    s("bookmarkList", &["arnet"], false, false),
+    s("bookmarkSave", &["navigeren"], false, false),
     s("briefingSend", &["arnet"], true, false),
     s("briefingShow", &["arnet"], false, false),
-    s("browserNav", &["browser"], false, false),
+    s("browserNav", &["navigeren"], false, false),
     s("businessPause", &["arnet"], true, false),
     s("campaigns", &["arnet"], false, false),
     s("capabilities", &["arnet"], false, false),
@@ -859,7 +858,7 @@ mod tests {
         for st in ARIA_STAPPEN.iter() {
             assert!(!st.deur.is_empty(), "{} heeft geen deur", st.soort);
             for d in st.deur {
-                assert!(["navigeren", "lezen", "opdrachten", "beheren", "arnet", "browser"].contains(d), "{}: onbekende deur {d}", st.soort);
+                assert!(["navigeren", "lezen", "opdrachten", "beheren", "arnet"].contains(d), "{}: onbekende deur {d}", st.soort);
             }
             if st.deur.contains(&"beheren") {
                 assert!(st.bevestigen, "{} verandert iets op de computer maar vraagt geen bevestiging", st.soort);

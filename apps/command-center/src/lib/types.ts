@@ -4280,7 +4280,8 @@ export interface AriaWebSearch {
 export interface AriaWebResearch {
   vraag: string;
   aanbieder: string;
-  bronnen: { nr: number; titel: string; url: string; tekst: string; alleen_fragment: boolean; waarschuwingen: string[] }[];
+  /** B418: `afbeeldingen` = foto's van wat de pagina laat zien (bijv. het product). */
+  bronnen: { nr: number; titel: string; url: string; tekst: string; alleen_fragment: boolean; waarschuwingen: string[]; afbeeldingen?: { url: string; alt: string }[] }[];
   opgehaald: string;
 }
 /** B156: laatste nieuws (NOS, Tweakers), per bericht bron, link en tijd. */

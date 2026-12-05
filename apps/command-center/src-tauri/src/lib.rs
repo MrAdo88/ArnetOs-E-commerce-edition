@@ -2910,6 +2910,7 @@ pub fn run() {
             aria::aria_running_apps,
             aria::aria_read_page,
             aria::aria_favicon,
+            aria::aria_image,
             aria::aria_terminal_run,
             aria::aria_form_fill,
             aria::aria_form_submit,

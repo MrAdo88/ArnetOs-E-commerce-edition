@@ -3308,6 +3308,10 @@ export function createMockBackend(
       if (!demoRunning.has(id)) return { status: "draaide_niet", name: app.name, message: `${app.name} draait niet. Zeg "open ${app.name}" om hem te starten.` };
       return { status: "voorgrond", name: app.name, message: `${app.name} staat nu vooraan (gecontroleerd).` };
     },
+    async ariaImage() {
+      // Demo: niets van buiten ophalen; de chat toont dan een kaartje met de omschrijving en de link.
+      return null;
+    },
     async ariaFavicon() {
       // Demo: niets van buiten ophalen; de chat toont dan de eerste letter van de site.
       return null;

@@ -31,6 +31,13 @@ terugzetten, back-up van een andere map geweigerd), `assistent`/`brain_core` (re
 handelingen); frontend `LokaleSessie.test.tsx` (opdrachtzinnen, maken pas na Toepassen, ongedaan maken, rechten, knop in
 Gesprekken), plus de bestaande sessie-, broncode- en ARIA-actietests.
 **Niet getest:** live met een echte AI in de gebouwde desktop-app en het systeemvenster voor map kiezen.
+## Productfoto's in de chat (B418) (05-12)
+
+⏳ Op de werktak `feature/aria-productbeelden`.
+**Veranderd:** vraag je ARIA naar een product (bijv. een goedkope laptop), dan krijg je per aanrader de naam, prijs, winkel,
+link én een foto. ARNET haalt de foto's zelf veilig op; klik op een foto om hem in de ARNET Browser te openen.
+
+**Zelf testen:** "zoek een goedkope laptop" → per laptop een kopje met prijs, foto en link.
 
 ## Uitgestelde nacontrole & eind-van-de-dagcontrole voor winkelroutines (B417) (05-12)
 

@@ -1541,6 +1541,8 @@ export async function runAriaSteps(steps: AriaStep[], d: AriaDeps): Promise<Aria
           [
             `Bron [${b.nr}]`,
             b.alleen_fragment ? `${b.titel} (${b.url})\n(alleen het zoekfragment; de pagina zelf kon niet gelezen worden) ${b.tekst}` : `Gelezen: ${b.titel.replace(/\s+/g, " ").trim()} (${b.url})\n${b.tekst}`,
+            // B418: productfoto's op de pagina, zodat ARIA ze in het antwoord kan tonen (alleen deze adressen).
+            ...(b.afbeeldingen?.length ? [`Afbeeldingen: ${b.afbeeldingen.map((im) => `![${im.alt.replace(/[[\]()]/g, "")}](${im.url})`).join(" ")}`] : []),
             ...b.waarschuwingen.map((w) => `⚠ ${w}`),
           ].join("\n"),
         );
@@ -1571,6 +1573,8 @@ export async function runAriaSteps(steps: AriaStep[], d: AriaDeps): Promise<Aria
           confirm: { kind: "arnetTest", target: step.target },
         };
       } else if (step.type === "bookmarkSave") {
+        // Fase 7b: ook de ingebouwde browser alleen via de kluisdeur (noodstop en schakelaar in de kern).
+        await d.backend.ariaCheck("navigeren");
         const tab = await activeTab();
         if (!tab) {
           r = { step, outcome: "mislukt", message: t("aria.readNoTab") };
@@ -2036,6 +2040,8 @@ export async function runAriaSteps(steps: AriaStep[], d: AriaDeps): Promise<Aria
             };
         await log("lezen", "workflow-suggesties", "gelukt", `${sugs.length} voorstel(len)`);
       } else if (step.type === "browserNav") {
+        // Fase 7b: ook de ingebouwde browser alleen via de kluisdeur (noodstop en schakelaar in de kern).
+        await d.backend.ariaCheck("navigeren");
         const tab = await activeTab();
         if (!tab) {
           r = { step, outcome: "mislukt", message: t("aria.readNoTab") };
