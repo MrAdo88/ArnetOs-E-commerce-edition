@@ -276,7 +276,7 @@ antwoord te formuleren, via de bestaande AI-poort met rechten, budget en "alleen
   kluisdeur. Welke stap welke deur gebruikt, welke pas na "Bevestigen" gebeurt en welke bij de noodstop nog
   mag, stond alleen in de app.
 - **Gebouwd:** `brain_core::ARIA_STAPPEN` (met `aria_stap(soort)`): per soort stap de deur (een niveau van
-  de kluisdeur, `arnet` = blijft binnen ARNET, of `browser` = de ingebouwde ARNET Browser), of hij een
+  de kluisdeur, of `arnet` = blijft binnen ARNET), of hij een
   bevestiging vraagt, en of hij bij de noodstop mag. Vastgesteld uit de code: per stap de aangeroepen
   app-opdrachten en het niveau dat die in de kern controleren.
 - **Bewaking:** `register_en_app_kennen_dezelfde_aria_stappen` faalt zodra (1) de app een stap heeft die niet
@@ -289,8 +289,9 @@ antwoord te formuleren, via de bestaande AI-poort met rechten, budget en "alleen
   tabbladen, voortgang) en er is geen tweede loket dat het nodig heeft; de bescherming zit al in de kern.
 - **Fase 7c vervalt:** zinnen herkennen is ARIA's eigen begrip van het gesprek en hoort bij het loket
   (afspraak fase 1).
-- **Opgemerkt:** `browserNav`, `bookmarkSave` en `bookmarkList` gaan niet door de kluisdeur (ingebouwde
-  browser van de gebruiker); bij de noodstop houdt de app ze wel tegen.
+- **Nagekomen (5-12-2026):** `browserNav` (terug/vooruit/herladen) en `bookmarkSave` gingen alleen langs de
+  noodstopcontrole van de app. Ze gaan nu ook door de kluisdeur (`navigeren`), dus de kern is het tweede slot.
+  `bookmarkList` leest alleen ARNET's eigen bladwijzers (`arnet`). De deur `browser` bestaat daardoor niet meer.
 
 ## Wat de founder zelf kan testen (na fase 1)
 
