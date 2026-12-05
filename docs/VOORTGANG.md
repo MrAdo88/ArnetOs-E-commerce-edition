@@ -20,6 +20,8 @@ Legenda: ✅ klaar · 🔄 bezig · ⏳ nog niet gestart · ⛔ geblokkeerd
 
 ## Code in de ARIA-chat als codekaart (B413) (04-12)
 
+**Bijgewerkt 05-12 (na test in de gebouwde app):** de kaart was soms breder dan de chat, waardoor Kopiëren buiten beeld viel; nu blijft hij binnen de chat en scrollen lange regels in de kaart. Een woord met hoofdletter in JSX-tekst (bijv. "Links" tussen tags) kleurt niet meer als type.
+
 **Veranderd:** code in ARIA's chat ziet er nu uit zoals in andere AI-chats: een donkere kaart met de taal bovenin
 (bijv. "TypeScript"), een knop Kopiëren en kleuren. Dat geldt voor codeblokken in haar antwoorden, de diff van een
 codevoorstel (regels erbij groen, eraf rood), een gelezen stuk broncode (met regelnummers in een eigen kolom) en
