@@ -2243,6 +2243,129 @@ async fn assistant_set_model(id: i64, provider: String, model: String) -> Result
     blocking(move || arnet_core::assistent::set_model(&db::open(&p)?, &p, &settings, id, &provider, &model)).await
 }
 
+/// B418: een nieuwe lokale sessie met ARIA: in een bestaande map (`map`) of in een nieuwe map onder
+/// Documenten/ARNET Werk (`nieuw` = naam).
+#[tauri::command]
+async fn assistant_new_local(map: Option<String>, nieuw: Option<String>) -> Result<arnet_core::assistent::ConversationView, String> {
+    let p = paths()?;
+    blocking(move || {
+        let dir = match (map.as_deref().map(str::trim).filter(|m| !m.is_empty()), nieuw.as_deref().map(str::trim).filter(|n| !n.is_empty())) {
+            (Some(m), _) => arnet_core::werkmap::kies(&p, m)?,
+            (None, Some(n)) => arnet_core::werkmap::maak(&p, n)?,
+            (None, None) => return Err("Kies een map of geef een naam voor een nieuwe map".into()),
+        };
+        arnet_core::assistent::new_local(&db::open(&p)?, &p, &dir)
+    })
+    .await
+}
+
+/// B418: een werkmap aan een sessie koppelen (`map` leeg = loskoppelen).
+#[tauri::command]
+async fn assistant_set_werkmap(id: i64, map: String) -> Result<arnet_core::assistent::Conversation, String> {
+    let p = paths()?;
+    blocking(move || {
+        let dir = if map.trim().is_empty() { None } else { Some(arnet_core::werkmap::kies(&p, &map)?) };
+        arnet_core::assistent::set_werkmap(&db::open(&p)?, &p, id, dir.as_deref())
+    })
+    .await
+}
+
+/// B418: een bestaande map kiezen voor een lokale sessie (het systeemvenster; er wordt nog niets gekoppeld).
+#[tauri::command]
+async fn werkmap_kiezen(app: tauri::AppHandle) -> Result<Option<String>, String> {
+    use tauri_plugin_dialog::DialogExt;
+    blocking(move || Ok(app.dialog().file().set_title("Kies de map voor deze lokale sessie").blocking_pick_folder().and_then(|f| f.into_path().ok()).map(|p| p.to_string_lossy().into_owned()))).await
+}
+
+/// B418: de werkmap van een sessie openen in Verkenner/Finder.
+#[tauri::command]
+async fn werkmap_openen(conversation: i64) -> Result<(), String> {
+    let p = paths()?;
+    blocking(move || {
+        let map = arnet_core::werkmap::vereist(&db::open(&p)?, conversation)?;
+        crate::openen::open(&map).map_err(|e| format!("Openen lukte niet: {e}"))
+    })
+    .await
+}
+
+/// B418: waar nieuwe werkmappen komen (Documenten/ARNET Werk).
+#[tauri::command]
+fn werkmap_basis() -> String {
+    arnet_core::arnet_broncode::toonpad(&arnet_core::werkmap::basis())
+}
+
+/// B418: in de werkmap van een lokale sessie: bekijken, lezen, zoeken (alleen lezen).
+#[tauri::command]
+async fn werkmap_bekijken(conversation: i64, sub: String) -> Result<String, String> {
+    let p = paths()?;
+    blocking(move || {
+        arnet_core::aria_acties::check(&p, &store::load_settings(&p)?, "lezen")?;
+        let map = arnet_core::werkmap::vereist(&db::open(&p)?, conversation)?;
+        let r = arnet_core::werkmap::lijst(&map, &sub);
+        let _ = arnet_core::aria_acties::record(&p, "lezen", &format!("Werkmap: {}", if sub.is_empty() { "." } else { &sub }), if r.is_ok() { "gelukt" } else { "mislukt" }, r.as_ref().err().map(String::as_str).unwrap_or(""));
+        r
+    })
+    .await
+}
+
+#[tauri::command]
+async fn werkmap_lezen(conversation: i64, path: String, from: usize, to: usize) -> Result<String, String> {
+    let p = paths()?;
+    blocking(move || {
+        arnet_core::aria_acties::check(&p, &store::load_settings(&p)?, "lezen")?;
+        let map = arnet_core::werkmap::vereist(&db::open(&p)?, conversation)?;
+        let r = arnet_core::werkmap::lees(&map, &path, from, to);
+        let _ = arnet_core::aria_acties::record(&p, "lezen", &format!("Werkmap: {path}"), if r.is_ok() { "gelukt" } else { "mislukt" }, r.as_ref().err().map(String::as_str).unwrap_or(""));
+        r
+    })
+    .await
+}
+
+#[tauri::command]
+async fn werkmap_zoeken(conversation: i64, query: String) -> Result<String, String> {
+    let p = paths()?;
+    blocking(move || {
+        arnet_core::aria_acties::check(&p, &store::load_settings(&p)?, "lezen")?;
+        let map = arnet_core::werkmap::vereist(&db::open(&p)?, conversation)?;
+        let r = arnet_core::werkmap::zoek(&map, &query);
+        let _ = arnet_core::aria_acties::record(&p, "zoeken", &format!("Werkmap: {query}"), if r.is_ok() { "gelukt" } else { "mislukt" }, r.as_ref().err().map(String::as_str).unwrap_or(""));
+        r
+    })
+    .await
+}
+
+/// B418: een bestand in de werkmap maken of aanpassen. Zonder `confirmed` alleen de diff; met `confirmed` (na de klik
+/// op Toepassen) back-up en schrijven. Zoals een codewijziging: alleen als ARIA mag wijzigen ("beheren").
+#[tauri::command]
+async fn werkmap_wijzigen(
+    conversation: i64,
+    path: String,
+    old_text: Option<String>,
+    new_text: String,
+    reason: String,
+    confirmed: bool,
+) -> Result<arnet_core::arnet_broncode::EditReport, String> {
+    let p = paths()?;
+    blocking(move || {
+        arnet_core::aria_acties::check(&p, &store::load_settings(&p)?, "beheren")?;
+        let map = arnet_core::werkmap::vereist(&db::open(&p)?, conversation)?;
+        Ok(arnet_core::werkmap::wijzig(&p, &map, &path, old_text.as_deref(), &new_text, &reason, confirmed))
+    })
+    .await
+}
+
+/// B418: een wijziging in de werkmap terugzetten (alleen een back-up van déze werkmap).
+#[tauri::command]
+async fn werkmap_terugzetten(conversation: i64, backup_id: String) -> Result<String, String> {
+    let p = paths()?;
+    blocking(move || {
+        arnet_core::aria_acties::check(&p, &store::load_settings(&p)?, "beheren")?;
+        let map = arnet_core::werkmap::vereist(&db::open(&p)?, conversation)?;
+        arnet_core::werkmap::terugzetten(&p, &map, &backup_id)
+    })
+    .await
+}
+
 /// Een lopend antwoord stoppen (B263).
 #[tauri::command]
 fn assistant_stop(turn: u64) {
@@ -3364,6 +3487,16 @@ pub fn run() {
             assistant_attach,
             assistant_stop,
             assistant_set_model,
+            assistant_new_local,
+            assistant_set_werkmap,
+            werkmap_basis,
+            werkmap_kiezen,
+            werkmap_openen,
+            werkmap_bekijken,
+            werkmap_lezen,
+            werkmap_zoeken,
+            werkmap_wijzigen,
+            werkmap_terugzetten,
             command_execute,
             dropship_products,
             dropship_orders,

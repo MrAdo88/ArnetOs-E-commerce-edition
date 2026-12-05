@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useRef, useState } from "react";
-import { Archive, ArchiveRestore, Copy, MessageSquarePlus, MoreHorizontal, PanelRightClose, PanelRightOpen, Pencil, Pin, PinOff, Search, Trash2 } from "lucide-react";
+import { Archive, ArchiveRestore, Copy, Folder, FolderOpen, FolderPlus, FolderX, MessageSquarePlus, MoreHorizontal, PanelRightClose, PanelRightOpen, Pencil, Pin, PinOff, Search, Trash2 } from "lucide-react";
 import { useApp } from "../App";
 import { Chat } from "../components/Chat";
 import { SessionActivityPanel } from "../components/SessionActivityPanel";
@@ -40,6 +40,13 @@ export function Sessions({ embedded = false }: { embedded?: boolean } = {}) {
     return () => document.removeEventListener("mousedown", close);
   }, [menuFor]);
   const [error, setError] = useState<string | null>(null);
+  // B418: lokale sessie starten: een bestaande map kiezen of een nieuwe map maken.
+  const [localOpen, setLocalOpen] = useState(false);
+  const [localName, setLocalName] = useState("");
+  const [localBase, setLocalBase] = useState("");
+  useEffect(() => {
+    if (localOpen && !localBase) void backend.werkmapBasis().then(setLocalBase).catch(() => undefined);
+  }, [localOpen, localBase, backend]);
   // Op het dashboard (B263) staat de activiteit standaard dicht, maar opent automatisch zodra agents aan het werk gaan of akkoord vragen (B390).
   const [panel, setPanel] = useState(!embedded);
   const panelManuallyClosed = useRef(false);
@@ -97,6 +104,25 @@ export function Sessions({ embedded = false }: { embedded?: boolean } = {}) {
     setView(null);
   };
 
+  // B418: een lokale sessie met ARIA in een map (bestaand: `map`; nieuw onder Documenten/ARNET Werk: `nieuw`).
+  const startLocal = (map: string | null, nieuw: string | null) =>
+    act(async () => {
+      const v = await backend.assistantNewLocal(map, nieuw);
+      setNewAgent("aria");
+      setArchived(false);
+      setLocalOpen(false);
+      setLocalName("");
+      openSession(v.conversation.id);
+    });
+  const pickFolder = async (): Promise<string | null> => {
+    try {
+      return await backend.werkmapKiezen();
+    } catch (e) {
+      setError(errorText(e));
+      return null;
+    }
+  };
+
   // Alleen gekoppelde AI-diensten; betaald staat er altijd bij (B263).
   const modelOptions = (register.data ?? [])
     .filter((e) => e.status !== "UNCONFIGURED")
@@ -143,7 +169,7 @@ export function Sessions({ embedded = false }: { embedded?: boolean } = {}) {
           title={`${c.title}\n${agentName(c.agent_id)} · ${formatDateTime(c.updated_at)}`}
         >
           <span className="ses-title">
-            {c.pinned && <Pin size={11} aria-label="Vastgepind" />} {c.title}
+            {c.pinned && <Pin size={11} aria-label="Vastgepind" />} {c.werkmap && <Folder size={11} aria-label="Lokale sessie" />} {c.title}
           </span>
           {c.agent_id !== "aria" && <span className="ses-meta">{agentName(c.agent_id)}</span>}
         </button>
@@ -188,6 +214,24 @@ export function Sessions({ embedded = false }: { embedded?: boolean } = {}) {
               {!c.archived && (
                 <button type="button" role="menuitem" aria-label={c.pinned ? "Losmaken" : "Vastpinnen"} onClick={() => { setMenuFor(null); void act(() => backend.assistantSetPinned(c.id, !c.pinned)); }}>
                   {c.pinned ? <PinOff size={14} aria-hidden /> : <Pin size={14} aria-hidden />} {c.pinned ? "Losmaken" : "Vastpinnen"}
+                </button>
+              )}
+              {c.agent_id === "aria" && !c.archived && (
+                <button
+                  type="button"
+                  role="menuitem"
+                  aria-label={c.werkmap ? "Andere werkmap kiezen" : "Werkmap kiezen"}
+                  onClick={() => {
+                    setMenuFor(null);
+                    void pickFolder().then((map) => (map ? act(() => backend.assistantSetWerkmap(c.id, map)).then(() => setReloadKey((k) => k + 1)) : undefined));
+                  }}
+                >
+                  <FolderOpen size={14} aria-hidden /> {c.werkmap ? "Andere werkmap" : "Werkmap kiezen"}
+                </button>
+              )}
+              {c.werkmap && (
+                <button type="button" role="menuitem" aria-label="Werkmap loskoppelen" onClick={() => { setMenuFor(null); void act(() => backend.assistantSetWerkmap(c.id, "")).then(() => setReloadKey((k) => k + 1)); }}>
+                  <FolderX size={14} aria-hidden /> Werkmap loskoppelen
                 </button>
               )}
               <button
@@ -237,7 +281,39 @@ export function Sessions({ embedded = false }: { embedded?: boolean } = {}) {
           <button type="button" className="btn small" onClick={() => startNew(newAgent)}>
             <MessageSquarePlus size={14} aria-hidden /> Nieuwe sessie
           </button>
+          <button
+            type="button"
+            className={`btn small ghost${localOpen ? " on" : ""}`}
+            aria-expanded={localOpen}
+            title="Een sessie met ARIA in een map op deze computer: ze kan daar bestanden bekijken, lezen en (na jouw klik op Toepassen) maken of aanpassen"
+            onClick={() => setLocalOpen((o) => !o)}
+          >
+            <FolderPlus size={14} aria-hidden /> Lokale sessie
+          </button>
         </div>
+        {localOpen && (
+          <div className="ses-local" role="group" aria-label="Lokale sessie starten">
+            <p className="muted small-text">
+              ARIA werkt dan in één map: bekijken, zoeken en lezen mag vrij; bestanden maken of aanpassen en terminalopdrachten alleen na jouw klik, met een back-up.
+            </p>
+            <button type="button" className="btn small" onClick={() => void pickFolder().then((map) => (map ? startLocal(map, null) : undefined))}>
+              <FolderOpen size={14} aria-hidden /> Bestaande map kiezen…
+            </button>
+            <form
+              className="ses-local-new"
+              onSubmit={(e) => {
+                e.preventDefault();
+                void startLocal(null, localName);
+              }}
+            >
+              <input aria-label="Naam van de nieuwe map" placeholder="Naam nieuwe map, bijv. Mijn website" value={localName} maxLength={60} onChange={(e) => setLocalName(e.target.value)} />
+              <button type="submit" className="btn small" disabled={!localName.trim()}>
+                Map maken
+              </button>
+            </form>
+            {localBase && <p className="muted small-text">Nieuwe mappen komen in {localBase}.</p>}
+          </div>
+        )}
         <label className="ses-search">
           <Search size={13} aria-hidden />
           <input type="search" placeholder="Zoek in sessies…" aria-label="Zoek in sessies" value={query} onChange={(e) => setQuery(e.target.value)} />
@@ -274,6 +350,17 @@ export function Sessions({ embedded = false }: { embedded?: boolean } = {}) {
         <div className="ses-main-head">
           <strong>{current?.title ?? "Nieuwe sessie"}</strong>
           <span className="muted small-text">met {agentName(agent)}</span>
+          {current?.werkmap && (
+            <button
+              type="button"
+              className="ses-werkmap"
+              title={`Lokale sessie in ${current.werkmap}. Klik om de map te openen.`}
+              aria-label={`Werkmap openen: ${current.werkmap}`}
+              onClick={() => void act(() => backend.werkmapOpenen(current.id))}
+            >
+              <Folder size={13} aria-hidden /> {current.werkmap.split(/[\\/]/).filter(Boolean).pop()}
+            </button>
+          )}
           {current && (
             <select
               className="ses-model"

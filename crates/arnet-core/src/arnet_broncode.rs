@@ -60,6 +60,22 @@ pub struct BackupEntry {
     pub existed: bool,
     pub reason: String,
     pub created_at: String,
+    /// B418: de werkmap van een lokale sessie waar dit bestand in staat; leeg = de ArnetOS-broncode.
+    #[serde(default, skip_serializing_if = "String::is_empty")]
+    pub map: String,
+}
+
+/// B418: waar een wijziging plaatsvindt: in de eigen ArnetOS-broncode of in de werkmap van een lokale sessie.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Doel {
+    ArnetOs,
+    Werkmap,
+}
+
+/// Toonbaar pad (zonder het Windows-voorvoegsel `\\?\`), zoals het in een back-up wordt bewaard.
+pub fn toonpad(p: &Path) -> String {
+    let s = p.to_string_lossy();
+    s.strip_prefix(r"\\?\").unwrap_or(&s).to_string()
 }
 
 /// Herkent of `dir` de hoofdmap van de ArnetOS-broncode is.
@@ -672,7 +688,7 @@ fn valid_backup_id(id: &str) -> bool {
     !t.is_empty() && t.len() <= 80 && t.chars().all(|c| c.is_ascii_alphanumeric() || matches!(c, '-' | '_'))
 }
 
-fn create_backup(paths: &Paths, rel: &str, existed: bool, original: Option<&[u8]>, reason: &str) -> Result<String, String> {
+fn create_backup(paths: &Paths, rel: &str, existed: bool, original: Option<&[u8]>, reason: &str, map: &str) -> Result<String, String> {
     let id = new_backup_id();
     let dir = backups_dir(paths).join(&id);
     std::fs::create_dir_all(&dir).map_err(|e| format!("Kan back-upmap niet aanmaken: {e}"))?;
@@ -685,6 +701,7 @@ fn create_backup(paths: &Paths, rel: &str, existed: bool, original: Option<&[u8]
         existed,
         reason: reason.chars().take(240).collect(),
         created_at: now(),
+        map: map.to_string(),
     };
     let json = serde_json::to_string_pretty(&meta).map_err(|e| e.to_string())?;
     std::fs::write(dir.join("meta.json"), json).map_err(|e| format!("Kan back-upmetadata niet opslaan: {e}"))?;
@@ -703,6 +720,22 @@ pub fn edit_file(
     new_text: &str,
     reason: &str,
     confirmed: bool,
+) -> EditReport {
+    edit_file_in(paths, root, rel, old_text, new_text, reason, confirmed, Doel::ArnetOs)
+}
+
+/// B418: zoals `edit_file`, maar ook voor de werkmap van een lokale sessie (zelfde controles, back-up en diff; de
+/// meldingen noemen dan "je werkmap" en niet "opnieuw bouwen", en de back-up onthoudt de map).
+#[allow(clippy::too_many_arguments)]
+pub fn edit_file_in(
+    paths: &Paths,
+    root: &Path,
+    rel: &str,
+    old_text: Option<&str>,
+    new_text: &str,
+    reason: &str,
+    confirmed: bool,
+    doel: Doel,
 ) -> EditReport {
     let task_id = crate::aria_beheer::new_task_id();
     let mut rep = EditReport {
@@ -857,15 +890,24 @@ pub fn edit_file(
     if !confirmed {
         rep.permission = "bevestigen".into();
         let warn = if rep.sensitive_warning.is_empty() { String::new() } else { format!("\n{}", rep.sensitive_warning) };
-        rep.message = format!(
-            "Klaar om \"{}\" in ArnetOS aan te passen (met automatische back-up vóór schrijven). Bevestig dit eerst.{warn} {OPNIEUW_BOUWEN}\n```diff\n{}\n```",
-            rep.path,
-            diff_kort(&rep.diff)
-        );
+        rep.message = match doel {
+            Doel::ArnetOs => format!(
+                "Klaar om \"{}\" in ArnetOS aan te passen (met automatische back-up vóór schrijven). Bevestig dit eerst.{warn} {OPNIEUW_BOUWEN}\n```diff\n{}\n```",
+                rep.path,
+                diff_kort(&rep.diff)
+            ),
+            Doel::Werkmap => format!(
+                "Klaar om \"{}\" in je werkmap {} (met automatische back-up vóór schrijven). Bevestig dit eerst.{warn}\n```diff\n{}\n```",
+                rep.path,
+                if existed { "aan te passen" } else { "te maken" },
+                diff_kort(&rep.diff)
+            ),
+        };
         return rep;
     }
 
-    let backup_id = match create_backup(paths, &rep.path, existed, existed.then_some(before.as_bytes()), reason) {
+    let map = if doel == Doel::Werkmap { toonpad(&real_root) } else { String::new() };
+    let backup_id = match create_backup(paths, &rep.path, existed, existed.then_some(before.as_bytes()), reason, &map) {
         Ok(id) => id,
         Err(e) => {
             rep.state = "mislukt".into();
@@ -899,7 +941,14 @@ pub fn edit_file(
     rep.backup_id = backup_id.clone();
     rep.verified = ok;
     rep.state = if ok { "klaar".into() } else { "mislukt".into() };
-    rep.message = if ok {
+    rep.message = if ok && doel == Doel::Werkmap {
+        format!(
+            "Bestand \"{}\" in je werkmap {} (gecontroleerd op schijf). Automatische back-up: {backup_id}.\n```diff\n{}\n```",
+            rep.path,
+            if existed { "bijgewerkt" } else { "gemaakt" },
+            diff_kort(&rep.diff)
+        )
+    } else if ok {
         format!(
             "ArnetOS-bestand \"{}\" bijgewerkt (gecontroleerd op schijf). Automatische back-up: {backup_id}. {OPNIEUW_BOUWEN}\n```diff\n{}\n```",
             rep.path,
@@ -911,7 +960,7 @@ pub fn edit_file(
     let _ = append_log(
         paths,
         "ARIA",
-        "ArnetOS broncode gewijzigd",
+        if doel == Doel::Werkmap { "Bestand in werkmap gewijzigd" } else { "ArnetOS broncode gewijzigd" },
         &format!("[{}] {} · back-up: {} · reden: {}", rep.task_id, rep.path, backup_id, reason.trim().chars().take(180).collect::<String>()),
     );
     rep
@@ -919,6 +968,12 @@ pub fn edit_file(
 
 /// Zet een automatische back-up van een ArnetOS-codewijziging weer terug en controleert op schijf.
 pub fn restore_backup(paths: &Paths, root: &Path, backup_id: &str) -> Result<String, String> {
+    restore_backup_in(paths, root, backup_id, Doel::ArnetOs)
+}
+
+/// B418: terugzetten in de juiste map: een back-up uit een werkmap gaat alleen terug in díe werkmap, en een back-up van
+/// de ArnetOS-broncode nooit in een werkmap (of andersom).
+pub fn restore_backup_in(paths: &Paths, root: &Path, backup_id: &str, doel: Doel) -> Result<String, String> {
     if emergency_active(paths) {
         return Err("De noodstop staat aan: terugzetten is gepauzeerd".into());
     }
@@ -930,6 +985,10 @@ pub fn restore_backup(paths: &Paths, root: &Path, backup_id: &str) -> Result<Str
     let meta_text = std::fs::read_to_string(dir.join("meta.json")).map_err(|_| format!("Back-up \"{id}\" niet gevonden"))?;
     let meta: BackupEntry = serde_json::from_str(&meta_text).map_err(|e| format!("Back-upmetadata onleesbaar: {e}"))?;
     let real_root = root.canonicalize().map_err(|e| format!("Broncodemap niet bereikbaar: {e}"))?;
+    let verwacht = if doel == Doel::Werkmap { toonpad(&real_root) } else { String::new() };
+    if meta.map != verwacht {
+        return Err("Deze back-up hoort bij een andere map; hier wordt hij niet teruggezet".into());
+    }
     let relp = clean_rel(&meta.path)?;
     let target = real_root.join(&relp);
     if target.symlink_metadata().is_ok_and(|m| m.file_type().is_symlink() || m.is_dir()) {
@@ -950,8 +1009,9 @@ pub fn restore_backup(paths: &Paths, root: &Path, backup_id: &str) -> Result<Str
         check_within(&real_root, &target)?;
         std::fs::remove_file(&target).map_err(|e| format!("Nieuw bestand verwijderen mislukt: {e}"))?;
     }
-    let _ = append_log(paths, "ARIA", "ArnetOS broncode teruggezet", &format!("{} ← back-up {id}", meta.path));
-    Ok(format!("ArnetOS-bestand \"{}\" is teruggezet vanuit back-up {id} (gecontroleerd op schijf).", meta.path))
+    let wat = if doel == Doel::Werkmap { "Bestand in werkmap" } else { "ArnetOS-bestand" };
+    let _ = append_log(paths, "ARIA", if doel == Doel::Werkmap { "Bestand in werkmap teruggezet" } else { "ArnetOS broncode teruggezet" }, &format!("{} ← back-up {id}", meta.path));
+    Ok(format!("{wat} \"{}\" is teruggezet vanuit back-up {id} (gecontroleerd op schijf).", meta.path))
 }
 
 /// Recente automatische back-ups (nieuwste eerst, max 30).
@@ -962,6 +1022,8 @@ pub fn list_backups(paths: &Paths) -> Vec<BackupEntry> {
         .flatten()
         .filter_map(|e| std::fs::read_to_string(e.path().join("meta.json")).ok())
         .filter_map(|s| serde_json::from_str::<BackupEntry>(&s).ok())
+        // B418: back-ups uit de werkmap van een lokale sessie horen niet in de lijst van de ArnetOS-broncode.
+        .filter(|b| b.map.is_empty())
         .collect();
     out.sort_by(|a, b| b.created_at.cmp(&a.created_at).then(b.backup_id.cmp(&a.backup_id)));
     out.truncate(30);

@@ -163,6 +163,7 @@ pub mod weergave;
 pub mod werkruimte;
 pub mod werk;
 pub mod werkkopie;
+pub mod werkmap;
 pub mod ontwikkeling;
 pub mod vaardigheden;
 pub mod proactive;
