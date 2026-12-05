@@ -508,6 +508,102 @@ pub fn aria_kluisdeur(paths: &Paths, settings: &Settings, niveau: &str) -> Resul
     Ok(())
 }
 
+/// Fase 7b: welke soorten stappen ARIA's loket kent (`AriaStep` in `ariaActies.ts`) en door welke deur elk gaat.
+/// `deur`: een niveau van [`aria_kluisdeur`] (`navigeren`, `lezen`, `opdrachten`, `beheren`), `arnet` (blijft
+/// binnen ARNET: eigen schermen, eigen gegevens en koppelingen, met hun eigen regels) of `browser` (de ingebouwde
+/// ARNET Browser van de gebruiker). `bevestigen`: gebeurt pas na de knop "Bevestigen" van de gebruiker.
+/// `bij_noodstop`: mag ook als de noodstop aan staat (een ARNET-scherm openen, goedkeuringen, "stop alles").
+/// Het uitvoeren zelf blijft in de app; de bewakingstests houden dit register en de app gelijk.
+#[derive(Debug, Clone, Copy)]
+pub struct AriaStap {
+    pub soort: &'static str,
+    pub deur: &'static [&'static str],
+    pub bevestigen: bool,
+    pub bij_noodstop: bool,
+}
+
+const fn s(soort: &'static str, deur: &'static [&'static str], bevestigen: bool, bij_noodstop: bool) -> AriaStap {
+    AriaStap { soort, deur, bevestigen, bij_noodstop }
+}
+
+pub const ARIA_STAPPEN: [AriaStap; 70] = [
+    s("app", &["navigeren"], false, false),
+    s("approvalDecide", &["arnet"], false, true),
+    s("approvalList", &["arnet"], false, true),
+    s("arnetSourceBackups", &["navigeren"], false, false),
+    s("arnetSourceDiff", &["navigeren"], false, false),
+    s("arnetSourceEdit", &["beheren"], true, false),
+    s("arnetSourceRead", &["navigeren"], false, false),
+    s("arnetSourceRestore", &["beheren"], true, false),
+    s("arnetSourceSearch", &["navigeren"], false, false),
+    s("arnetSourceStatus", &["navigeren"], false, false),
+    s("arnetSourceTest", &["beheren"], true, false),
+    s("automationToggle", &["arnet"], true, false),
+    s("bookmarkList", &["browser"], false, false),
+    s("bookmarkSave", &["browser"], false, false),
+    s("briefingSend", &["arnet"], true, false),
+    s("briefingShow", &["arnet"], false, false),
+    s("browserNav", &["browser"], false, false),
+    s("businessPause", &["arnet"], true, false),
+    s("campaigns", &["arnet"], false, false),
+    s("capabilities", &["arnet"], false, false),
+    s("close", &["beheren"], true, false),
+    s("connectorPrefList", &["arnet"], false, false),
+    s("connectorPrefSave", &["arnet"], false, false),
+    s("createFile", &["beheren"], true, false),
+    s("delegate", &["opdrachten"], false, false),
+    s("eventList", &["arnet"], false, false),
+    s("eventToggle", &["arnet"], true, false),
+    s("experience", &["arnet"], false, false),
+    s("fill", &["beheren"], true, false),
+    s("focus", &["navigeren"], false, false),
+    s("folder", &["navigeren"], false, false),
+    s("followLink", &["navigeren", "lezen"], false, false),
+    s("hardware", &["navigeren"], false, false),
+    s("history", &["arnet"], false, false),
+    s("latest", &["navigeren"], false, false),
+    s("modelChoice", &["arnet"], false, false),
+    s("news", &["lezen"], false, false),
+    s("openFound", &["navigeren"], false, false),
+    s("openLatest", &["navigeren"], false, false),
+    s("openNamed", &["navigeren"], false, false),
+    s("openUrl", &["navigeren", "lezen"], false, false),
+    s("page", &["arnet"], false, true),
+    s("plan", &["navigeren"], false, false),
+    s("program", &["navigeren"], false, false),
+    s("project", &["beheren"], true, false),
+    s("readDoc", &["navigeren"], false, false),
+    s("readNamedDoc", &["navigeren"], false, false),
+    s("readPage", &["navigeren"], false, false),
+    s("readUrl", &["navigeren"], false, false),
+    s("rename", &["beheren"], true, false),
+    s("runningApps", &["navigeren"], false, false),
+    s("search", &["navigeren"], false, false),
+    s("shopChange", &["arnet"], true, false),
+    s("shopRestock", &["lezen"], false, false),
+    s("shopSync", &["arnet"], false, false),
+    s("signalsCheck", &["arnet"], false, false),
+    s("site", &["navigeren", "lezen"], false, false),
+    s("stopAll", &["arnet"], false, true),
+    s("submitForm", &["beheren"], true, false),
+    s("summarizeDoc", &["navigeren"], false, false),
+    s("takeOverWork", &["arnet"], false, false),
+    s("terminalRun", &["beheren"], true, false),
+    s("theme", &["arnet"], false, false),
+    s("today", &["lezen"], false, false),
+    s("userTasksList", &["arnet"], false, true),
+    s("weather", &["lezen"], false, false),
+    s("webResearch", &["lezen"], false, false),
+    s("webSearch", &["lezen"], false, false),
+    s("workStatus", &["arnet"], false, false),
+    s("workflowSuggestions", &["arnet"], false, false),
+];
+
+/// De registerregel van een soort stap; `None` = onbekend, dan doet ARIA niets.
+pub fn aria_stap(soort: &str) -> Option<&'static AriaStap> {
+    ARIA_STAPPEN.iter().find(|s| s.soort == soort)
+}
+
 /// Uitkomst van een opdracht aan de regisseur.
 #[derive(Debug)]
 pub enum Start<T> {
@@ -736,6 +832,50 @@ mod tests {
     /// Fase 7a: elke ARIA-opdracht van de app (`aria.rs`) gaat door de kluisdeur van Brain Core, of staat hieronder
     /// met een reden op de lijst van opdrachten die niets buiten ARNET doen. Een nieuwe opdracht zonder deur laat
     /// deze test falen.
+    #[test]
+    fn register_en_app_kennen_dezelfde_aria_stappen() {
+        // Fase 7b: elke soort stap in de app staat in het register van de bank, en omgekeerd.
+        let app = include_str!("../../../apps/command-center/src/lib/ariaActies.ts").replace("\r\n", "\n");
+        let begin = app.find("export type AriaStep =").expect("AriaStep staat in ariaActies.ts");
+        let eind = begin + app[begin..].find("export type ShopId").expect("einde van AriaStep");
+        let mut in_app: Vec<&str> = app[begin..eind].split("type: \"").skip(1).filter_map(|r| r.split('"').next()).collect();
+        in_app.sort_unstable();
+        in_app.dedup();
+        let mut register: Vec<&str> = ARIA_STAPPEN.iter().map(|s| s.soort).collect();
+        register.sort_unstable();
+        let dubbel = register.windows(2).find(|w| w[0] == w[1]);
+        assert!(dubbel.is_none(), "dubbel in ARIA_STAPPEN: {dubbel:?}");
+        let mist: Vec<_> = in_app.iter().filter(|t| !register.contains(t)).collect();
+        assert!(mist.is_empty(), "nieuwe ARIA-stap zonder plek in brain_core::ARIA_STAPPEN (kies de deur): {mist:?}");
+        let weg: Vec<_> = register.iter().filter(|t| !in_app.contains(t)).collect();
+        assert!(weg.is_empty(), "staat in ARIA_STAPPEN maar niet meer in de app: {weg:?}");
+        assert!(in_app.len() >= 60, "te weinig stappen gevonden ({}): is AriaStep verhuisd?", in_app.len());
+
+        // Elke deur bestaat, en alles wat iets op de computer verandert gaat pas na "Bevestigen".
+        for st in ARIA_STAPPEN.iter() {
+            assert!(!st.deur.is_empty(), "{} heeft geen deur", st.soort);
+            for d in st.deur {
+                assert!(["navigeren", "lezen", "opdrachten", "beheren", "arnet", "browser"].contains(d), "{}: onbekende deur {d}", st.soort);
+            }
+            if st.deur.contains(&"beheren") {
+                assert!(st.bevestigen, "{} verandert iets op de computer maar vraagt geen bevestiging", st.soort);
+            }
+            if st.bij_noodstop {
+                assert_eq!(st.deur, &["arnet"], "{} mag bij de noodstop maar gaat naar buiten ARNET", st.soort);
+            }
+        }
+        assert!(aria_stap("onzin").is_none());
+        assert_eq!(aria_stap("terminalRun").map(|s| s.bevestigen), Some(true));
+
+        // De noodstop-uitzonderingen van de app zijn precies die van de bank.
+        let regel = app.lines().find(|l| l.contains("if (d.stopActive &&")).expect("noodstopregel in runAriaSteps");
+        let mut app_mag: Vec<&str> = regel.split("step.type !== \"").skip(1).filter_map(|r| r.split('"').next()).collect();
+        app_mag.sort_unstable();
+        let mut bank_mag: Vec<&str> = ARIA_STAPPEN.iter().filter(|s| s.bij_noodstop).map(|s| s.soort).collect();
+        bank_mag.sort_unstable();
+        assert_eq!(app_mag, bank_mag, "de app laat bij de noodstop andere stappen door dan brain_core::ARIA_STAPPEN");
+    }
+
     #[test]
     fn elke_aria_opdracht_gaat_door_de_kluisdeur() {
         // Windows-regeleinden gelijkmaken, zodat het einde van elke functie gevonden wordt.

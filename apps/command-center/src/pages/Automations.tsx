@@ -250,6 +250,7 @@ export function BusinessEvents() {
   const [max, setMax] = useState<Record<string, string>>({});
   const [note, setNote] = useState<{ ok: boolean; text: string } | null>(null);
   const [pauseBusy, setPauseBusy] = useState(false);
+  const [recheckBusy, setRecheckBusy] = useState(false);
   const [sugBusy, setSugBusy] = useState(false);
   useEffect(() => {
     void backend
@@ -396,29 +397,54 @@ export function BusinessEvents() {
                   : "Vandaag niets zelfstandig uitgevoerd; alles wacht op jouw goedkeuring of routines staan uit."}
               </p>
             </div>
-            <button
-              type="button"
-              className="btn small"
-              disabled={pauseBusy}
-              onClick={async () => {
-                setPauseBusy(true);
-                try {
-                  const next = !selfDone.data!.paused;
-                  await backend.businessPause(next);
-                  await selfDone.reload();
-                  setNote({
-                    ok: true,
-                    text: next ? "Automatische winkelroutines staan nu op pauze." : "Automatische winkelroutines zijn hervat.",
-                  });
-                } catch (e) {
-                  setNote({ ok: false, text: errorText(e) });
-                } finally {
-                  setPauseBusy(false);
-                }
-              }}
-            >
-              {selfDone.data.paused ? "Routines hervatten" : "Routines pauzeren"}
-            </button>
+            <div className="row wrap">
+              <button
+                type="button"
+                className="btn ghost small"
+                disabled={recheckBusy || selfDone.data.emergency_stop}
+                onClick={async () => {
+                  setRecheckBusy(true);
+                  try {
+                    const rep = await backend.businessRecheckNow();
+                    await selfDone.reload();
+                    const text =
+                      rep.checked === 0
+                        ? "Nacontrole klaar: geen uitgevoerde winkelacties uit de afgelopen 24 uur om opnieuw terug te lezen."
+                        : `Nacontrole klaar (${rep.checked} gecontroleerd): ${rep.confirmed} bevestigd${rep.promoted ? `, ${rep.promoted} alsnog bevestigd` : ""}${rep.mismatches ? `, ${rep.mismatches} afwijking(en) gemarkeerd als onzeker` : ""}. Er is niets opnieuw gewijzigd.`;
+                    setNote({ ok: rep.mismatches === 0, text });
+                  } catch (e) {
+                    setNote({ ok: false, text: errorText(e) });
+                  } finally {
+                    setRecheckBusy(false);
+                  }
+                }}
+              >
+                {recheckBusy ? "Controleren…" : "Nacontrole nu uitvoeren"}
+              </button>
+              <button
+                type="button"
+                className="btn small"
+                disabled={pauseBusy}
+                onClick={async () => {
+                  setPauseBusy(true);
+                  try {
+                    const next = !selfDone.data!.paused;
+                    await backend.businessPause(next);
+                    await selfDone.reload();
+                    setNote({
+                      ok: true,
+                      text: next ? "Automatische winkelroutines staan nu op pauze." : "Automatische winkelroutines zijn hervat.",
+                    });
+                  } catch (e) {
+                    setNote({ ok: false, text: errorText(e) });
+                  } finally {
+                    setPauseBusy(false);
+                  }
+                }}
+              >
+                {selfDone.data.paused ? "Routines hervatten" : "Routines pauzeren"}
+              </button>
+            </div>
           </div>
           {selfDone.data.items.length > 0 && (
             <ul className="cm-list">

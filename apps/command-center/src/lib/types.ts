@@ -433,6 +433,26 @@ export interface BusinessOverview {
   recent: BusinessOpRow[];
 }
 
+/** B415 (vervolg B397): één gecontroleerde winkelactie uit de nacontrole (alleen lezen). */
+export interface RecheckItem {
+  action_id: number;
+  app: string;
+  title: string;
+  routine: boolean;
+  outcome: "bevestigd" | "opgewaardeerd" | "afwijking" | "overgeslagen";
+  detail: string;
+}
+
+/** B415: uitkomst van `business_recheck_now`. */
+export interface RecheckReport {
+  checked: number;
+  confirmed: number;
+  promoted: number;
+  mismatches: number;
+  skipped: number;
+  items: RecheckItem[];
+}
+
 export interface BusinessProposed {
   action: AppAction;
   /** Waarom het geen routine is (wacht op jou); null = routine. */
