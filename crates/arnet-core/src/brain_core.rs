@@ -526,7 +526,7 @@ const fn s(soort: &'static str, deur: &'static [&'static str], bevestigen: bool,
     AriaStap { soort, deur, bevestigen, bij_noodstop }
 }
 
-pub const ARIA_STAPPEN: [AriaStap; 70] = [
+pub const ARIA_STAPPEN: [AriaStap; 73] = [
     s("app", &["navigeren"], false, false),
     s("approvalDecide", &["arnet"], false, true),
     s("approvalList", &["arnet"], false, true),
@@ -596,6 +596,10 @@ pub const ARIA_STAPPEN: [AriaStap; 70] = [
     s("webResearch", &["lezen"], false, false),
     s("webSearch", &["lezen"], false, false),
     s("workStatus", &["arnet"], false, false),
+    // B418: de werkmap van een lokale sessie (wijzigen gaat via arnetSourceEdit met `werkmap`: beheren + bevestigen).
+    s("werkmapList", &["lezen"], false, false),
+    s("werkmapRead", &["lezen"], false, false),
+    s("werkmapSearch", &["lezen"], false, false),
     s("workflowSuggestions", &["arnet"], false, false),
 ];
 
