@@ -245,12 +245,13 @@ pub fn pull(paths: &Paths, url: &str, name: &str, progress: &mut dyn FnMut(&str,
     Err("De download stopte voordat Ollama 'klaar' meldde; probeer opnieuw (Ollama gaat verder waar hij was)".into())
 }
 
-// --- Eigen model toevoegen: Dunky (B346) ---
+// --- Eigen modellen toevoegen: Dunky (B346) en The Mule (B421) ---
 
 /// Een ARNET-model dat niet uit de Ollama-bibliotheek komt maar als los bestand (GGUF) wordt aangeleverd.
 /// Ollama kan geen losse adapters meer laden ("LoRA adapters are no longer supported", gezien met Ollama
 /// 0.40), dus het hele samengevoegde model gaat erin. Alleen een bestand met precies dit controlegetal wordt
-/// toegevoegd: dat is het bestand dat gemeten is (`tools/dunky/trainingsverslag-v0.7.json`).
+/// toegevoegd: dat is het bestand dat gemeten is (zie `tools/dunky/trainingsverslag-v0.7.json` en
+/// `tools/mule/trainingsverslag-v0.2.json`).
 #[derive(Clone, Copy, Debug, PartialEq, Serialize)]
 pub struct EigenModel {
     /// Naam in Ollama, bijv. "dunky:v0.7".
@@ -280,8 +281,22 @@ pub const DUNKY: EigenModel = EigenModel {
     modelfile: include_str!("../../../tools/dunky/Modelfile.dunky-v0.1"),
 };
 
+/// The Mule v0.2 (B421): ARNET's eigen bijgetrainde 7B-model voor ARIA op basis van Qwen2.5-7B-Instruct
+/// (Apache-2.0) en eigen voorbeelden in `tools/mule/maak_v02_data.py` (zonder Claude/OpenAI-uitvoer). Nog niet
+/// openbaar uitgebracht (wacht op release-besluit); lokaal toe te voegen met SHA-256-controle via `mule_toevoegen`.
+pub const MULE: EigenModel = EigenModel {
+    naam: "mule:v0.2",
+    bestand: "mule-v0.2-q4_k_m.gguf",
+    sha256: "e2d077bf2f0715cbcae166457414c22eeb2d2741c5e91f7912d18dafc7fcc462",
+    bytes: 4_683_073_632,
+    uitleg: "The Mule v0.2 (proefversie, B421): ARNET's eigen bijgetrainde 7B-model voor ARIA op basis van Qwen2.5-7B-Instruct (Apache-2.0) en eigen voorbeelden uit de repo (zonder Claude/OpenAI-uitvoer). Lokaal gemeten als duidelijk sterker dan ongetraind qwen2.5:7b; nog niet openbaar uitgebracht.",
+    download: "",
+    // Exact hetzelfde gespreksformaat en instructie als qwen2.5:7b en de v0.2-meting.
+    modelfile: include_str!("../../../tools/mule/Modelfile.mule"),
+};
+
 /// TEMPLATE en SYSTEM uit een Modelfile halen (de rest, zoals FROM, regelt `eigen_model_toevoegen`).
-/// PARAMETER-regels worden niet overgenomen; het Dunky-Modelfile heeft er geen.
+/// PARAMETER-regels worden niet overgenomen; de eigen Modelfiles (Dunky en The Mule) hebben er geen.
 pub fn modelfile_delen(modelfile: &str) -> Result<(String, String), String> {
     let template = modelfile
         .split_once("TEMPLATE \"\"\"")
@@ -314,13 +329,14 @@ fn sha256_bestand(pad: &std::path::Path) -> Result<String, String> {
 
 /// Foutmelding bij het toevoegen van een eigen model: een 404 betekent hier niet "onbekende modelnaam" maar dat
 /// deze Ollama het niet kan (te oud).
-fn eigen_err(e: ureq::Error) -> String {
+fn eigen_err(e: ureq::Error, bytes: u64) -> String {
+    let ruimte_gb = bytes.div_ceil(1_000_000_000).max(2);
     match e {
         ureq::Error::Status(404 | 405, _) => "Deze Ollama kan geen eigen modelbestand toevoegen (te oud?). Werk Ollama bij via ollama.com/download en probeer opnieuw.".into(),
         ureq::Error::Status(code, r) => {
             let v: Value = r.into_json().unwrap_or(Value::Null);
             let detail = v["error"].as_str().map(|e| format!(" ({e})")).unwrap_or_default();
-            format!("Ollama kon het model niet toevoegen, foutcode {code}{detail}. Is er genoeg vrije schijfruimte (± 2 GB) en is Ollama bijgewerkt?")
+            format!("Ollama kon het model niet toevoegen, foutcode {code}{detail}. Is er genoeg vrije schijfruimte (± {ruimte_gb} GB) en is Ollama bijgewerkt?")
         }
         other => err(other),
     }
@@ -352,7 +368,7 @@ pub fn eigen_model_toevoegen(paths: &Paths, url: &str, model: &EigenModel, pad: 
         let heeft = match crate::http::agent(Duration::from_secs(30)).request("HEAD", &blob).call() {
             Ok(_) => true,
             Err(ureq::Error::Status(404, _)) => false,
-            Err(e) => return Err(eigen_err(e)),
+            Err(e) => return Err(eigen_err(e, model.bytes)),
         };
         if !heeft {
             voortgang("aan Ollama geven");
@@ -363,13 +379,13 @@ pub fn eigen_model_toevoegen(paths: &Paths, url: &str, model: &EigenModel, pad: 
                 .post(&blob)
                 .set("Content-Length", &grootte.to_string())
                 .send(f)
-                .map_err(eigen_err)?;
+                .map_err(|e| eigen_err(e, model.bytes))?;
         }
         voortgang("model maken");
         let r = crate::http::agent(Duration::from_secs(600))
             .post(&format!("{}/api/create", base(url)))
             .send_json(json!({ "model": naam, "files": { model.bestand: digest }, "template": template, "system": system, "stream": false }))
-            .map_err(eigen_err)?;
+            .map_err(|e| eigen_err(e, model.bytes))?;
         let v: Value = r.into_json().map_err(|e| format!("Antwoord van Ollama onleesbaar: {e}"))?;
         if let Some(e) = v["error"].as_str() {
             return Err(format!("Ollama kon het model niet toevoegen: {e}"));
@@ -393,6 +409,13 @@ pub fn eigen_model_toevoegen(paths: &Paths, url: &str, model: &EigenModel, pad: 
 pub fn dunky_toevoegen(paths: &Paths, pad: &std::path::Path, voortgang: &mut dyn FnMut(&str)) -> Result<String, String> {
     let url = crate::store::load_settings(paths)?.ollama_url;
     eigen_model_toevoegen(paths, &url, &DUNKY, pad, voortgang)
+}
+
+/// The Mule v0.2 toevoegen vanuit een gekozen lokaal GGUF-bestand met SHA-256-controle (B421).
+/// Één brein (B208): een gewoon Ollama-model, geen tweede router of geheugen.
+pub fn mule_toevoegen(paths: &Paths, pad: &std::path::Path, voortgang: &mut dyn FnMut(&str)) -> Result<String, String> {
+    let url = crate::store::load_settings(paths)?.ollama_url;
+    eigen_model_toevoegen(paths, &url, &MULE, pad, voortgang)
 }
 
 pub fn delete(paths: &Paths, url: &str, name: &str) -> Result<(), String> {
@@ -616,6 +639,15 @@ mod tests {
         let (template, system) = modelfile_delen(DUNKY.modelfile).unwrap();
         assert!(template.contains("<|im_start|>assistant") && system.starts_with("You are Qwen"));
         assert_eq!(DUNKY.sha256.len(), 64);
+        // Het echte Mule v0.2-Modelfile (B421) is leesbaar en MULE wijst exact naar gguf_q4_k_m_sha256.
+        let (mule_tpl, mule_sys) = modelfile_delen(MULE.modelfile).unwrap();
+        assert!(mule_tpl.contains("<|im_start|>assistant") && mule_sys.starts_with("You are Qwen"));
+        assert_eq!(MULE.sha256.len(), 64);
+        assert_eq!(MULE.bytes, 4_683_073_632);
+        let verslag: Value = serde_json::from_str(include_str!("../../../tools/mule/trainingsverslag-v0.2.json")).unwrap();
+        assert_eq!(verslag["gguf_q4_k_m_sha256"].as_str(), Some(MULE.sha256), "MULE.sha256 moet exact gelijk zijn aan gguf_q4_k_m_sha256");
+        // Directe aanroep op mule_toevoegen weigert een bestand met verkeerde grootte voordat Ollama wordt aangeroepen.
+        assert!(mule_toevoegen(&p, &pad, &mut |_| {}).unwrap_err().contains("niet het juiste bestand"));
         // De demo-backend kent hetzelfde bestand (CLAUDE.md: mock.ts volgt de kern).
         let mock = include_str!("../../../apps/command-center/src/lib/mock.ts");
         assert!(mock.contains(DUNKY.sha256) && mock.contains(&format!("naam: \"{}\"", DUNKY.naam)) && mock.contains("bytes: 1_646_572_736") && DUNKY.bytes == 1_646_572_736 && mock.contains(DUNKY.uitleg) && mock.contains(DUNKY.download));

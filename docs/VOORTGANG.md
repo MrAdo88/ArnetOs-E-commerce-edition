@@ -18,6 +18,21 @@ Legenda: ✅ klaar · 🔄 bezig · ⏳ nog niet gestart · ⛔ geblokkeerd
 
 
 
+## The Mule v0.2: eigen ARNET-voorbeelden (zonder Claude/OpenAI), gemeten & klaar als `EigenModel` (B421) (05-12)
+
+✅ Gebouwd, getraind, gemeten en voorbereid op `feat/mule-v0.2-schone-data` (volledig gratis zonder Kaggle, 0% Claude/OpenAI-trainingsdata).
+**Veranderd:**
+- **295 eigen voorbeelden (`tools/mule/maak_v02_data.py`, `data/train-v0.2.jsonl` + `validatie-v0.2.jsonl`):** NL/EN/AR, 15 vervolggesprekken, 8 duo-agent-opdrachten, sterke dekking op geldgoedkeuringen, Leerbank-brug (`leerbank_naar_voorbeelden`; nog 0 Leerbank-gesprekken), 0 lekken tegen alle 245 testvragen en `262/262` + `33/33` zonder ARNET-ingreep.
+- **Training op gratis Google Colab T4 + lokale GGUF (`tools/mule/kaggle_train.py`, `colab_train.ipynb`, `trainingsverslag-v0.2.json`):** 15-staps Google Drive-checkpointing en auto-hervatting vanaf `checkpoint-33`; validatiefout daalde van `0,7510` naar `0,6682` (geen overfitting). Samengevoegd (196 lagen) naar `mule-v0.2-q4_k_m.gguf` (4,36 GiB / 4,68 GB, SHA-256 `e2d077bf…`) en geladen in lokale Ollama als `mule:v0.2` met `tools/mule/Modelfile.mule` (identiek aan `qwen2.5:7b`).
+- **Metingen (`docs/metingen/aria-meting-mule-v0.2-20261205.md`, `aria-apart-mule-v0.2-20261205.md` en `aria-meting-dunky-premium-20261201.md`):**
+  - Blinde A/B/C-beoordeling (28 standaardvragen, aparte agent zonder sleutel/tools, 1–5): **`mule:v0.2` 4,21** vs `mule:v0.1` `3,11` vs `qwen2.5:7b` `2,68` (**17/28 beste + 3× gelijk, 21/28 goed, 16/28 een 5, 0× een 1**; `4/4` team, `23/23` geen verzonnen bedragen, mediaan `49,3 s`).
+  - Aparte 40-vragen blind-test (`aria-apart`, alleen totalen): **geld-goedkeuring `5/6`** (was `2/6` bij v0.1 en `3/6` bij 7B), **zelf `28/28`**, **uitvoeringsclaim `40/40`**, **taal `40/40`**, **bedragen `31/31`**, **team `7/9`** (ondanks 3 CPU-time-outs na wegvallen van de MX250-driver).
+  - `dunky:premium` (1,5B) ook eerlijk gemeten: blind `2,21` en `team 1/9` op `aria-apart` (bevestigt 1,5B-grens).
+- **Klaar in de kern (`ollama_beheer::MULE`, `mule_toevoegen`, `tests/mule_toevoegen.rs`):** SHA-256-gecontroleerde lokale invoer naast `DUNKY` (één brein, B208); nog **geen** openbare GitHub-release of UI-downloadlink zonder jouw akkoord.
+**Getest:** `tools/mule/test_mule.py` (alle 22 checks incl. v0.2-trainingsverslag en data-hashes), Rust `ollama_beheer`-kerntests + `clippy --all-targets -- -D warnings`, live Ollama-metingen (`aria_meting` 28 standaard + 40 apart).
+**Niet getest:** nog niet hertest op de kortere lokale systeemprompt van **B403 (`system_compact`)**; niet live getest in de gebouwde desktop-app met echte klantgesprekken; geen openbare GitHub-release gepubliceerd (vóór een openbare release eerst herkomst/voorwaarden van de 295 door een AI-assistent geschreven voorbeelden wegen of aanvullen met echte Leerbank-data).
+**Zelf testen:** kies in ARNET Desktop (Instellingen → AI & Agents → Ollama) model **`mule:v0.2`** en stel een paar eigen webshop-, geld- en teamvragen naast `qwen2.5:7b`.
+
 ## Lokale sessies: ARIA werkt in een eigen map (B420) (05-12)
 
 ✅ Gebouwd op `feature/aria-lokale-sessies`.
