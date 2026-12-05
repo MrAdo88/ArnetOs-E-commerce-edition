@@ -4665,6 +4665,31 @@ button.bubble.action:hover {
 .stage-site { display: inline-flex; align-items: center; gap: 4px; }
 
 
+/* B417: foto's in ARIA's antwoord (bijv. van een product): via ARNET opgehaald, klikbaar */
+.chat-photos { display: flex; flex-wrap: wrap; gap: 8px; margin: 6px 0 10px; }
+.chat-photo {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 6px;
+  vertical-align: middle;
+  margin: 4px 6px 4px 0;
+  padding: 0;
+  max-width: 240px;
+  border: 1px solid var(--border);
+  border-radius: 12px;
+  background: #fff;
+  overflow: hidden;
+  cursor: pointer;
+}
+.chat-photos .chat-photo { margin: 0; }
+.chat-photo img { display: block; max-width: 240px; max-height: 200px; width: auto; height: auto; object-fit: contain; }
+.chat-photo:hover { border-color: var(--accent, var(--border)); }
+.chat-photo.loading, .chat-photo.missing { width: 180px; height: 120px; padding: 8px; background: var(--panel, transparent); color: var(--muted); font-size: 0.78rem; text-align: center; }
+.chat-photo.loading { animation: turn-pulse 1.2s ease-in-out infinite; cursor: default; }
+.chat-photo-alt { overflow: hidden; display: -webkit-box; -webkit-line-clamp: 3; -webkit-box-orient: vertical; }
+
+
 /* B402 (ARIA-feedback): subtiele modelbadge bij assistentberichten */
 .chat-meta {
   display: flex;

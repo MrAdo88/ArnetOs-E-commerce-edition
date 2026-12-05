@@ -346,6 +346,20 @@ pub async fn aria_running_apps() -> Result<Vec<InstalledApp>, String> {
     .await
 }
 
+/// B417: een afbeelding van internet (bijv. een productfoto in ARIA's antwoord) als `data:`-adres, via dezelfde
+/// openbare, gecontroleerde ophaalweg als pagina's lezen. Geen echte foto of lezen uit: `None`.
+#[tauri::command]
+pub async fn aria_image(url: String) -> Result<Option<String>, String> {
+    crate::blocking_task(move || {
+        let p = paths()?;
+        if aria_acties::check(&p, &store::load_settings(&p)?, "navigeren").is_err() {
+            return Ok(None);
+        }
+        Ok(arnet_core::aria_web::photo(&url))
+    })
+    .await
+}
+
 /// B412: het logo van een site die ARIA bezoekt, als `data:`-adres (zelfde openbare, gecontroleerde ophaalweg als
 /// pagina's lezen). Geen logo of lezen uit: `None`, dan toont de chat een letter.
 #[tauri::command]

@@ -18,6 +18,14 @@ Legenda: ✅ klaar · 🔄 bezig · ⏳ nog niet gestart · ⛔ geblokkeerd
 
 
 
+## Productfoto's in de chat (B417) (05-12)
+
+⏳ Op de werktak `feature/aria-productbeelden`.
+**Veranderd:** vraag je ARIA naar een product (bijv. een goedkope laptop), dan krijg je per aanrader de naam, prijs, winkel,
+link én een foto. ARNET haalt de foto's zelf veilig op; klik op een foto om hem in de ARNET Browser te openen.
+
+**Zelf testen:** "zoek een goedkope laptop" → per laptop een kopje met prijs, foto en link.
+
 ## Prompts schrijven en uitvoeren, mails in een eigen venster (B415, B416) (05-12)
 
 ⏳ Op de werktak `feature/aria-prompts`.

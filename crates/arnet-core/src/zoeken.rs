@@ -238,6 +238,9 @@ pub struct Bron {
     pub alleen_fragment: bool,
     /// Zinnen op de pagina die op een poging tot sturen lijken: alleen gemeld, nooit uitgevoerd.
     pub waarschuwingen: Vec<String>,
+    /// B417: afbeeldingen van wat de pagina laat zien (bijv. de productfoto), voor in het antwoord.
+    #[serde(default)]
+    pub afbeeldingen: Vec<crate::aria_web::PageImage>,
 }
 
 /// B410: een vraag opzoeken zoals een chatassistent: zoeken, de beste pagina's lezen en als genummerde bronnen
@@ -293,8 +296,8 @@ pub fn onderzoek_met(endpoints: &Endpoints, vraag: &str, brave_key: Option<&str>
         .zip(gelezen)
         .enumerate()
         .map(|(i, (t, p))| match p {
-            Some(p) => Bron { nr: i + 1, titel: if p.title.trim().is_empty() { t.titel } else { p.title }, url: t.url, tekst: p.text, alleen_fragment: false, waarschuwingen: p.warnings },
-            None => Bron { nr: i + 1, titel: t.titel, url: t.url, tekst: t.fragment, alleen_fragment: true, waarschuwingen: Vec::new() },
+            Some(p) => Bron { nr: i + 1, titel: if p.title.trim().is_empty() { t.titel } else { p.title }, url: t.url, tekst: p.text, alleen_fragment: false, waarschuwingen: p.warnings, afbeeldingen: p.images },
+            None => Bron { nr: i + 1, titel: t.titel, url: t.url, tekst: t.fragment, alleen_fragment: true, waarschuwingen: Vec::new(), afbeeldingen: Vec::new() },
         })
         .collect();
     Ok(Onderzoek { vraag: gevonden.vraag, aanbieder: gevonden.aanbieder, bronnen, opgehaald: gevonden.opgehaald })
