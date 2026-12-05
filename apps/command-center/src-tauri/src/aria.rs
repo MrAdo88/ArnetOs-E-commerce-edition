@@ -561,6 +561,26 @@ pub async fn aria_web_research(query: String) -> Result<arnet_core::zoeken::Onde
     .await
 }
 
+/// Terugkijken en zoeken in eerdere gesprekken en uitkomsten van de gebruiker (alleen lezen binnen ARNET).
+#[tauri::command]
+pub fn aria_search_conversations(
+    query: String,
+    exclude_conversation_id: Option<i64>,
+    limit: Option<usize>,
+) -> Result<Vec<arnet_core::assistent::PastConversationHit>, String> {
+    let conn = super::conn()?;
+    let hits = arnet_core::brain_core::zoek_gesprekken(&conn, &query, exclude_conversation_id, limit.unwrap_or(8))?;
+    if let Ok(p) = paths() {
+        let veilig = if arnet_core::geheugen::looks_secret(&query) {
+            "(verborgen zoekterm)".to_string()
+        } else {
+            query.chars().take(80).collect::<String>()
+        };
+        let _ = aria_acties::record(&p, "zoeken", &format!("eerdere gesprekken: {veilig}"), "gelukt", &format!("{} treffer(s)", hits.len()));
+    }
+    Ok(hits)
+}
+
 /// Laatste nieuws (B156): NOS en Tweakers, met bron, link en tijd. `topic`: "algemeen" of "tech".
 #[tauri::command]
 pub async fn aria_news(topic: String) -> Result<arnet_core::live::Nieuws, String> {

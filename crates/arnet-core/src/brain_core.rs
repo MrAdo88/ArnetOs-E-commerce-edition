@@ -75,6 +75,8 @@ pub enum Verzoek<'a> {
     HerinneringOpNummer { id: i64 },
     /// Fase 6: de testgevallen (Evaluaties) van een agent.
     Testgevallen { agent_id: &'a str },
+    /// Terugkijken en zoeken in eerdere gesprekken en uitkomsten (alleen lezen).
+    ZoekGesprekken { vraag: &'a str, zonder_gesprek: Option<i64>, max: usize },
 
     // --- Doen: veranderen ---
     /// Een specialist aan het werk zetten (`werk::create_by`), tenzij hetzelfde al loopt.
@@ -120,6 +122,7 @@ pub enum Antwoord {
     Aantal(usize),
     Testgeval(EvalCase),
     Testgevallen(Vec<EvalCase>),
+    GespreksTreffers(Vec<crate::assistent::PastConversationHit>),
 }
 
 /// Welk model hoe vaak een antwoord gaf binnen een opdracht.
@@ -234,7 +237,8 @@ pub fn verzoek(conn: &Connection, paths: &Paths, v: Verzoek) -> Result<Antwoord,
             crate::evaluatie::add_case(conn, paths, agent_id, naam, vraag, verwacht, methode).map(Antwoord::Testgeval),
         stand @ (Verzoek::Werk { .. } | Verzoek::Werklijst { .. } | Verzoek::Herinneringen { .. }
             | Verzoek::Kennis { .. } | Verzoek::Geheugen { .. } | Verzoek::Verbruik { .. }
-            | Verzoek::Voorstellen | Verzoek::HerinneringOpNummer { .. } | Verzoek::Testgevallen { .. }) => lees(conn, stand),
+            | Verzoek::Voorstellen | Verzoek::HerinneringOpNummer { .. } | Verzoek::Testgevallen { .. }
+            | Verzoek::ZoekGesprekken { .. }) => lees(conn, stand),
     }
 }
 
@@ -258,6 +262,9 @@ pub fn lees(conn: &Connection, v: Verzoek) -> Result<Antwoord, String> {
         Verzoek::Voorstellen => crate::geheugen::voorstellen(conn).map(Antwoord::Herinneringen),
         Verzoek::HerinneringOpNummer { id } => crate::geheugen::get(conn, id).map(Antwoord::Herinnering),
         Verzoek::Testgevallen { agent_id } => crate::evaluatie::list_cases(conn, agent_id).map(Antwoord::Testgevallen),
+        Verzoek::ZoekGesprekken { vraag, zonder_gesprek, max } => {
+            crate::assistent::search_past_messages(conn, vraag, zonder_gesprek, max).map(Antwoord::GespreksTreffers)
+        }
         _ => Err("Dit verzoek is meer dan lezen; gebruik brain_core::verzoek".into()),
     }
 }
@@ -370,7 +377,7 @@ const fn h(soort: &'static str, beschrijving: &'static str) -> Handeling {
 }
 
 /// Het register van ARIA's handelingen. Wat hier niet staat, kan ARIA niet aanvragen.
-const ARIA_HANDELINGEN: [Handeling; 20] = [
+const ARIA_HANDELINGEN: [Handeling; 21] = [
     h("website_openen", "Een website openen in je browser (alleen http(s), geen adressen in je eigen netwerk)"),
     h("zoeken_op_internet", "Een zoekpagina openen in je browser"),
     h("web_zoeken", "Op internet zoeken en de resultaten laten zien"),
@@ -386,6 +393,8 @@ const ARIA_HANDELINGEN: [Handeling; 20] = [
     // B392: alleen tonen; goedkeuren doet altijd de gebruiker zelf.
     h("goedkeuringen_tonen", "Openstaande goedkeuringen met knoppen in de chat tonen (ARIA keurt zelf nooit goed)"),
     h("openstaande_opdracht_hervatten", "Een opdracht die bij jou lag weer door het team laten oppakken"),
+    // Terugkijken en zoeken in eerdere gesprekken en uitkomsten (alleen lezen, binnen ARNET).
+    h("eerdere_gesprekken_zoeken", "Terugkijken en zoeken in eerdere gesprekken en uitkomsten (alleen lezen)"),
     Handeling {
         soort: "arnet_code_testen",
         beschrijving: "De vaste tests van de eigen broncode draaien",
@@ -428,7 +437,7 @@ pub fn aria_handelingen() -> &'static [Handeling] {
 /// in `assistent.rs`). Website, programma, scherm of bestand openen staat hier bewust niet in: dat gebeurt op je scherm.
 /// B407: ook pagina's en documenten lezen telt mee (onderzoek: meerdere bronnen in één stap lezen).
 /// B410: en opzoeken (zoeken + de beste pagina's lezen op de achtergrond).
-const ALLEEN_LEZEN: [&str; 11] = [
+const ALLEEN_LEZEN: [&str; 12] = [
     "web_zoeken",
     "internet_opzoeken",
     "bestand_zoeken",
@@ -438,6 +447,7 @@ const ALLEEN_LEZEN: [&str; 11] = [
     "arnet_code_zoeken",
     "arnet_code_lezen",
     "goedkeuringen_tonen",
+    "eerdere_gesprekken_zoeken",
     "webpagina_lezen",
     "bestand_lezen",
 ];
@@ -617,6 +627,14 @@ pub fn verbruik(conn: &Connection, id: i64) -> Result<Verbruik, String> {
     match lees(conn, Verzoek::Verbruik { id })? { Antwoord::Verbruik(v) => Ok(v), a => Err(onverwacht(a)) }
 }
 
+/// Terugkijken en zoeken in eerdere gesprekken en uitkomsten (alleen lezen).
+pub fn zoek_gesprekken(conn: &Connection, vraag: &str, zonder_gesprek: Option<i64>, max: usize) -> Result<Vec<crate::assistent::PastConversationHit>, String> {
+    match lees(conn, Verzoek::ZoekGesprekken { vraag, zonder_gesprek, max })? {
+        Antwoord::GespreksTreffers(l) => Ok(l),
+        a => Err(onverwacht(a)),
+    }
+}
+
 /// Alleen goedgekeurd geheugen bij een vraag.
 pub fn geheugen(conn: &Connection, agent_id: &str, vraag: &str) -> Result<String, String> {
     match lees(conn, Verzoek::Geheugen { agent_id, vraag })? { Antwoord::Tekst(t) => Ok(t), a => Err(onverwacht(a)) }
@@ -736,8 +754,9 @@ mod tests {
         // ARNET zelf aanzet; ARIA zet daar nooit iets mee aan). Intrekken en terugzetten mogen altijd, ook bij de
         // noodstop: `computer_restore` is jouw eigen herstelknop in Instellingen (een bestand terugzetten dat een
         // agent wijzigde, zonder iets stil te overschrijven) en moet juist dan werken.
-        const VRIJ: [&str; 19] = [
+        const VRIJ: [&str; 20] = [
             "aria_targets", "aria_page_state", "aria_check", "aria_log", "aria_history", "aria_capabilities",
+            "aria_search_conversations",
             "aria_model_choices", "aria_agent_experience", "ai_usage_by_model", "licenses",
             "aria_allow_app", "computer_control", "computer_program", "computer_overview", "computer_grant",
             "computer_revoke", "computer_backups", "computer_restore", "aria_revoke",
@@ -931,6 +950,7 @@ mod tests {
             "arnet_code_testen" => json!({"soort": soort, "onderdeel": "core"}),
             "bestand_lezen" => json!({"soort": soort, "naam": "offerte.docx"}),
             "webpagina_lezen" => json!({"soort": soort, "url": "https://example.org/blog"}),
+            "eerdere_gesprekken_zoeken" => json!({"soort": soort, "vraag": "retourbeleid"}),
             _ => json!({"soort": soort}),
         };
         // Codewijziging en terminalopdracht zijn voorstellen met een eigen veld (`read_code_edit`, `read_terminal`).

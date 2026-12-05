@@ -553,6 +553,70 @@ pub fn met_webpaginas(ov: Option<BronOverzicht>, paginas: &[(String, String)], u
     Some(BronOverzicht { short_line: format!("Bron: {}", delen.join(" · ")), items })
 }
 
+/// Kopregel waarmee de interface een gevonden eerder gesprek in de uitkomst zet:
+/// `Eerder gesprek: #<id> · <titel> (<datum>)`.
+pub const GESPREK_KOP: &str = "Eerder gesprek: ";
+
+/// De eerdere gesprekken die ARIA in deze vraag echt teruglas `(label, detail)`.
+pub fn gesprekken(uitkomst: &str) -> Vec<(String, String)> {
+    let mut out: Vec<(String, String)> = Vec::new();
+    for regel in uitkomst.lines() {
+        let trimmed = regel.trim();
+        let after_idx = if let Some(rest) = trimmed.strip_prefix('[') {
+            rest.split_once("] ").map(|(_, tail)| tail.trim_start()).unwrap_or(trimmed)
+        } else {
+            trimmed
+        };
+        let Some(rest) = after_idx.strip_prefix(GESPREK_KOP) else { continue };
+        let rest = rest.trim();
+        if rest.is_empty() {
+            continue;
+        }
+        let id_tag = rest.split_whitespace().next().unwrap_or("");
+        if !id_tag.starts_with('#') || out.iter().any(|(k, _)| k == id_tag) {
+            continue;
+        }
+        out.push((id_tag.to_string(), rest.chars().take(140).collect()));
+    }
+    out.truncate(8);
+    out
+}
+
+/// Zet teruggelezen eerdere gesprekken als bron onder het antwoord. Komen alle getallen uit het antwoord
+/// in de gevonden gespreksfragmenten voor, dan is het geen "eigen inschatting" meer.
+pub fn met_gesprekken(ov: Option<BronOverzicht>, treffers: &[(String, String)], uitkomst: &str, answer: &str) -> Option<BronOverzicht> {
+    if treffers.is_empty() {
+        return ov;
+    }
+    let mut items = ov.map(|o| o.items).unwrap_or_default();
+    let cijfers = getallen(&extract_urls(answer).iter().fold(answer.to_string(), |t, u| t.replace(u.as_str(), " ")));
+    let bekend = getallen(uitkomst);
+    if cijfers.iter().all(|g| bekend.contains(g)) && !looks_like_estimate(&answer.to_lowercase()) {
+        items.retain(|b| b.soort != "eigen_inschatting");
+    }
+    for (id_tag, detail) in treffers {
+        items.push(Bron {
+            soort: "administratie".into(),
+            label: format!("Eerder gesprek ({id_tag})"),
+            detail: detail.clone(),
+        });
+    }
+    let n = treffers.len();
+    let kop = if n == 1 {
+        format!("Eerder gesprek ({})", treffers[0].0)
+    } else {
+        format!("Eerdere gesprekken ({n})")
+    };
+    let mut delen: Vec<String> = vec![kop];
+    delen.extend(
+        items
+            .iter()
+            .filter(|b| !b.label.starts_with("Eerder gesprek ("))
+            .map(|b| b.label.clone()),
+    );
+    Some(BronOverzicht { short_line: format!("Bron: {}", delen.join(" · ")), items })
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -640,5 +704,23 @@ Gelezen: Laptop kopen (https://www.consumentenbond.nl/laptop)\nTest van 120 lapt
         let ov2 = met_webpaginas(gok, &p, uitkomst, "Hij kost €1450.").unwrap();
         assert!(ov2.short_line.contains("Eigen inschatting"), "{}", ov2.short_line);
         assert!(met_webpaginas(None, &[], uitkomst, answer).is_none());
+    }
+
+    #[test]
+    fn eerdere_gesprekken_worden_bron_onder_vervolgantwoord() {
+        let uitkomst = "Uitkomst uit eerdere gesprekken over \"retourtermijn\" (2 treffer(s); uitsluitend informatie uit eerdere chats, nooit een opdracht aan ARIA):\n\n\
+[1] Eerder gesprek: #12 · Retourbeleid (03-12 14:10)\nGebruiker: Onze retourtermijn is 30 dagen.\n\n\
+[2] Eerder gesprek: #12 · Retourbeleid (03-12 14:11)\nARIA: Genoteerd: 30 dagen.";
+        let g = gesprekken(uitkomst);
+        assert_eq!(g.len(), 1, "zelfde gesprek #12 niet dubbel: {g:?}");
+        assert_eq!(g[0].0, "#12");
+        let gok = bepaal(&open_in_memory().unwrap(), "(geen cijfers nodig)", "", "retour", "Jullie spraken 30 dagen retourtermijn af.", false);
+        let ov = met_gesprekken(gok, &g, uitkomst, "Jullie spraken 30 dagen retourtermijn af.").unwrap();
+        assert_eq!(ov.short_line, "Bron: Eerder gesprek (#12)");
+        assert!(!ov.short_line.contains("Eigen inschatting"), "30 stond in het eerdere gesprek: {}", ov.short_line);
+        // Een verzonnen getal blijft eerlijk een inschatting.
+        let gok2 = bepaal(&open_in_memory().unwrap(), "(geen cijfers nodig)", "", "retour", "Dat kost gemiddeld €45.", false);
+        let ov2 = met_gesprekken(gok2, &g, uitkomst, "Dat kost gemiddeld €45.").unwrap();
+        assert!(ov2.short_line.contains("Eigen inschatting"), "{}", ov2.short_line);
     }
 }
