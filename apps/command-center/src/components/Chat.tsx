@@ -512,7 +512,7 @@ export function Chat({
       fromAi,
       onApprovalsChanged: onChange,
       lastApprovals: ariaCtx.current?.approvals,
-      conversationId: () => activeConvIdRef.current,
+      conversationId: activeConvIdRef.current,
       onProgress: (partial) => setActs((a) => a.map((x) => (x.id === id ? { ...x, results: [...prior, ...partial] } : x))),
       onStopAll: (s) => {
         // "Stop alles": ook lopende ARIA-reeksen stoppen.
@@ -889,7 +889,8 @@ export function Chat({
       queueRecord(a.fromAi || done > 0 ? null : a.text, ariaRecordText(a.results.slice(done)), a.id);
       // B382: zocht of las de AI zelf in de broncode, dan mag ze daarna verder met de uitkomst.
       // B410: ook na het opzoeken (zoeken + lezen in één stap) antwoordt ARIA zelf met de gelezen bronnen.
-      if (a.fromAi && done === 0 && !cancelled.current[a.id] && (a.steps ?? []).some((st) => st.type === "arnetSourceSearch" || st.type === "arnetSourceRead" || st.type === "werkmapList" || st.type === "werkmapRead" || st.type === "werkmapSearch" || st.type === "readNamedDoc" || st.type === "readUrl" || st.type === "webSearch" || st.type === "webResearch")) {
+      // Ook na het terugkijken in eerdere gesprekken denkt ARIA zelf verder met de gevonden fragmenten.
+      if (a.fromAi && done === 0 && !cancelled.current[a.id] && (a.steps ?? []).some((st) => st.type === "arnetSourceSearch" || st.type === "arnetSourceRead" || st.type === "werkmapList" || st.type === "werkmapRead" || st.type === "werkmapSearch" || st.type === "readNamedDoc" || st.type === "readUrl" || st.type === "webSearch" || st.type === "webResearch" || st.type === "searchPastConversations")) {
         void followUpRef.current();
       }
     }
@@ -1176,6 +1177,25 @@ export function Chat({
                       <summary>Volledige diff</summary>
                       <CodeBlock code={r.diff} lang="diff" />
                     </details>
+                  )}
+                  {r.pastHits && r.pastHits.length > 0 && (
+                    <ul className="aria-files" aria-label="Gevonden eerdere gesprekken">
+                      {Array.from(new Map(r.pastHits.map((h) => [h.conversation_id, h])).values()).map((hit) => (
+                        <li key={hit.conversation_id}>
+                          <span className="aria-file-name">
+                            <strong>#{hit.conversation_id} · {hit.title}</strong> ({hit.date_label})
+                          </span>
+                          <button
+                            type="button"
+                            className="btn ghost small"
+                            aria-label={`Open gesprek #${hit.conversation_id}: ${hit.title}`}
+                            onClick={() => void open(hit.conversation_id)}
+                          >
+                            Open gesprek
+                          </button>
+                        </li>
+                      ))}
+                    </ul>
                   )}
                   {r.approvals && r.approvals.length > 0 && (
                     <ul className="aria-files" aria-label="Openstaande goedkeuringen in het gesprek">

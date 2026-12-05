@@ -2921,6 +2921,7 @@ pub fn run() {
             aria::aria_news,
             aria::aria_web_search,
             aria::aria_web_research,
+            aria::aria_search_conversations,
             aria::ai_usage_by_model,
             aria::aria_revoke,
             aria::aria_model_choices,

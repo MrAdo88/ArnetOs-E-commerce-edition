@@ -4284,6 +4284,18 @@ export interface AriaWebResearch {
   bronnen: { nr: number; titel: string; url: string; tekst: string; alleen_fragment: boolean; waarschuwingen: string[]; afbeeldingen?: { url: string; alt: string }[] }[];
   opgehaald: string;
 }
+/** Terugkijken en zoeken in eerdere gesprekken en uitkomsten (alleen lezen binnen ARNET). */
+export interface PastConversationHit {
+  conversation_id: number;
+  title: string;
+  agent_id: string;
+  message_id: number;
+  role: string;
+  created_at: string;
+  date_label: string;
+  snippet: string;
+  archived: boolean;
+}
 /** B156: laatste nieuws (NOS, Tweakers), per bericht bron, link en tijd. */
 export interface AriaNews {
   onderwerp: string;
