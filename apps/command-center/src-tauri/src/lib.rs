@@ -2243,7 +2243,7 @@ async fn assistant_set_model(id: i64, provider: String, model: String) -> Result
     blocking(move || arnet_core::assistent::set_model(&db::open(&p)?, &p, &settings, id, &provider, &model)).await
 }
 
-/// B418: een nieuwe lokale sessie met ARIA: in een bestaande map (`map`) of in een nieuwe map onder
+/// B419: een nieuwe lokale sessie met ARIA: in een bestaande map (`map`) of in een nieuwe map onder
 /// Documenten/ARNET Werk (`nieuw` = naam).
 #[tauri::command]
 async fn assistant_new_local(map: Option<String>, nieuw: Option<String>) -> Result<arnet_core::assistent::ConversationView, String> {
@@ -2259,7 +2259,7 @@ async fn assistant_new_local(map: Option<String>, nieuw: Option<String>) -> Resu
     .await
 }
 
-/// B418: een werkmap aan een sessie koppelen (`map` leeg = loskoppelen).
+/// B419: een werkmap aan een sessie koppelen (`map` leeg = loskoppelen).
 #[tauri::command]
 async fn assistant_set_werkmap(id: i64, map: String) -> Result<arnet_core::assistent::Conversation, String> {
     let p = paths()?;
@@ -2270,14 +2270,14 @@ async fn assistant_set_werkmap(id: i64, map: String) -> Result<arnet_core::assis
     .await
 }
 
-/// B418: een bestaande map kiezen voor een lokale sessie (het systeemvenster; er wordt nog niets gekoppeld).
+/// B419: een bestaande map kiezen voor een lokale sessie (het systeemvenster; er wordt nog niets gekoppeld).
 #[tauri::command]
 async fn werkmap_kiezen(app: tauri::AppHandle) -> Result<Option<String>, String> {
     use tauri_plugin_dialog::DialogExt;
     blocking(move || Ok(app.dialog().file().set_title("Kies de map voor deze lokale sessie").blocking_pick_folder().and_then(|f| f.into_path().ok()).map(|p| p.to_string_lossy().into_owned()))).await
 }
 
-/// B418: de werkmap van een sessie openen in Verkenner/Finder.
+/// B419: de werkmap van een sessie openen in Verkenner/Finder.
 #[tauri::command]
 async fn werkmap_openen(conversation: i64) -> Result<(), String> {
     let p = paths()?;
@@ -2288,13 +2288,13 @@ async fn werkmap_openen(conversation: i64) -> Result<(), String> {
     .await
 }
 
-/// B418: waar nieuwe werkmappen komen (Documenten/ARNET Werk).
+/// B419: waar nieuwe werkmappen komen (Documenten/ARNET Werk).
 #[tauri::command]
 fn werkmap_basis() -> String {
     arnet_core::arnet_broncode::toonpad(&arnet_core::werkmap::basis())
 }
 
-/// B418: in de werkmap van een lokale sessie: bekijken, lezen, zoeken (alleen lezen).
+/// B419: in de werkmap van een lokale sessie: bekijken, lezen, zoeken (alleen lezen).
 #[tauri::command]
 async fn werkmap_bekijken(conversation: i64, sub: String) -> Result<String, String> {
     let p = paths()?;
@@ -2334,7 +2334,7 @@ async fn werkmap_zoeken(conversation: i64, query: String) -> Result<String, Stri
     .await
 }
 
-/// B418: een bestand in de werkmap maken of aanpassen. Zonder `confirmed` alleen de diff; met `confirmed` (na de klik
+/// B419: een bestand in de werkmap maken of aanpassen. Zonder `confirmed` alleen de diff; met `confirmed` (na de klik
 /// op Toepassen) back-up en schrijven. Zoals een codewijziging: alleen als ARIA mag wijzigen ("beheren").
 #[tauri::command]
 async fn werkmap_wijzigen(
@@ -2354,7 +2354,7 @@ async fn werkmap_wijzigen(
     .await
 }
 
-/// B418: een wijziging in de werkmap terugzetten (alleen een back-up van déze werkmap).
+/// B419: een wijziging in de werkmap terugzetten (alleen een back-up van déze werkmap).
 #[tauri::command]
 async fn werkmap_terugzetten(conversation: i64, backup_id: String) -> Result<String, String> {
     let p = paths()?;

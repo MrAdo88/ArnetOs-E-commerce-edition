@@ -1,4 +1,4 @@
-// B418: lokale sessies: een sessie met ARIA in een werkmap, tegen de demo-backend (zelfde regels als werkmap.rs).
+// B419: lokale sessies: een sessie met ARIA in een werkmap, tegen de demo-backend (zelfde regels als werkmap.rs).
 import { afterEach, describe, expect, it } from "vitest";
 import { cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import { App } from "../App";
@@ -34,7 +34,7 @@ async function backendMetRechten() {
   return backend;
 }
 
-describe("Lokale sessies (B418)", () => {
+describe("Lokale sessies (B419)", () => {
   it("de kern-opdrachtzinnen voor de werkmap worden stappen, ook in een vervolgstap", async () => {
     const t = await createMockBackend().ariaTargets();
     const p = (s: string) => parseAriaCommand(s, allowedPages(null), t);

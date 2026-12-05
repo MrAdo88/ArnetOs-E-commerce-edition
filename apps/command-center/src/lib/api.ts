@@ -972,15 +972,15 @@ export interface Backend {
   assistantRecordAction(agent: string, conversationId: number | null, command: string | null, outcome: string): Promise<AssistantView>;
   /** Eigen AI-model voor één sessie (B263); `provider` leeg = weer het model van de agent. */
   assistantSetModel(id: number, provider: string, model: string): Promise<AssistantConversation>;
-  /** B418: een nieuwe lokale sessie met ARIA, in een bestaande map (`map`) of een nieuwe map onder Documenten/ARNET Werk (`nieuw`). */
+  /** B419: een nieuwe lokale sessie met ARIA, in een bestaande map (`map`) of een nieuwe map onder Documenten/ARNET Werk (`nieuw`). */
   assistantNewLocal(map: string | null, nieuw: string | null): Promise<AssistantView>;
-  /** B418: een werkmap aan een ARIA-sessie koppelen (leeg = loskoppelen). */
+  /** B419: een werkmap aan een ARIA-sessie koppelen (leeg = loskoppelen). */
   assistantSetWerkmap(id: number, map: string): Promise<AssistantConversation>;
-  /** B418: waar nieuwe werkmappen komen. */
+  /** B419: waar nieuwe werkmappen komen. */
   werkmapBasis(): Promise<string>;
-  /** B418: een map kiezen met het systeemvenster (`null` = geannuleerd). */
+  /** B419: een map kiezen met het systeemvenster (`null` = geannuleerd). */
   werkmapKiezen(): Promise<string | null>;
-  /** B418: de werkmap van een sessie openen in Verkenner/Finder. */
+  /** B419: de werkmap van een sessie openen in Verkenner/Finder. */
   werkmapOpenen(conversation: number): Promise<void>;
   werkmapBekijken(conversation: number, sub: string): Promise<string>;
   werkmapLezen(conversation: number, path: string, from: number, to: number): Promise<string>;

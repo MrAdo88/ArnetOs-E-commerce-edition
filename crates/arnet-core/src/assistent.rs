@@ -53,7 +53,7 @@ pub struct Conversation {
     pub model_provider: String,
     #[serde(default)]
     pub model_name: String,
-    /// B418: lokale sessie: de werkmap op deze computer waar ARIA in deze sessie werkt (leeg = geen).
+    /// B419: lokale sessie: de werkmap op deze computer waar ARIA in deze sessie werkt (leeg = geen).
     #[serde(default)]
     pub werkmap: String,
 }
@@ -167,7 +167,7 @@ pub struct ConversationView {
     /// met "Uitvoeren" en "Niet doen"; er gebeurt niets zonder die klik.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub terminal_opdracht: Option<TerminalOpdracht>,
-    /// B418: in een lokale sessie: een voorgestelde wijziging in de werkmap (handeling `map_wijzigen`). Zoals
+    /// B419: in een lokale sessie: een voorgestelde wijziging in de werkmap (handeling `map_wijzigen`). Zoals
     /// `code_wijziging`: de interface toont de diff en wacht op "Toepassen".
     #[serde(skip_serializing_if = "Option::is_none")]
     pub werkmap_wijziging: Option<CodeWijziging>,
@@ -405,7 +405,7 @@ pub fn duplicate(conn: &Connection, paths: &Paths, id: i64) -> Result<Conversati
     view(conn, new_id)
 }
 
-/// B418: een nieuwe lokale sessie met ARIA in een werkmap (al gecontroleerd met `werkmap::kies` of `werkmap::maak`).
+/// B419: een nieuwe lokale sessie met ARIA in een werkmap (al gecontroleerd met `werkmap::kies` of `werkmap::maak`).
 pub fn new_local(conn: &Connection, paths: &Paths, map: &std::path::Path) -> Result<ConversationView, String> {
     let t = now();
     let naam = map.file_name().map(|n| n.to_string_lossy().to_string()).unwrap_or_else(|| "werkmap".into());
@@ -420,7 +420,7 @@ pub fn new_local(conn: &Connection, paths: &Paths, map: &std::path::Path) -> Res
     view(conn, id)
 }
 
-/// B418: een werkmap aan een bestaande ARIA-sessie koppelen of weghalen (`None`).
+/// B419: een werkmap aan een bestaande ARIA-sessie koppelen of weghalen (`None`).
 pub fn set_werkmap(conn: &Connection, paths: &Paths, id: i64, map: Option<&std::path::Path>) -> Result<Conversation, String> {
     let c = conversation(conn, id)?;
     if c.agent_id != ARIA {
@@ -2487,7 +2487,7 @@ fn code_pad(v: &serde_json::Value) -> Option<String> {
     ok.then_some(p)
 }
 
-/// B418: een pad binnen de werkmap van een lokale sessie: zoals `code_pad`, maar ook letters met accenten, spaties en
+/// B419: een pad binnen de werkmap van een lokale sessie: zoals `code_pad`, maar ook letters met accenten, spaties en
 /// haakjes (gewone bestandsnamen). Nooit `..`, geen absoluut pad, geen scheidingstekens van de router (`;` `,`).
 fn werkmap_pad(v: &serde_json::Value) -> Option<String> {
     let p = v.as_str()?.trim().trim_start_matches("./").replace('\\', "/");
@@ -2498,7 +2498,7 @@ fn werkmap_pad(v: &serde_json::Value) -> Option<String> {
     ok.then_some(p)
 }
 
-/// B418: de voorgestelde wijziging in de werkmap (handeling `map_wijzigen`), gecontroleerd. Voert niets uit.
+/// B419: de voorgestelde wijziging in de werkmap (handeling `map_wijzigen`), gecontroleerd. Voert niets uit.
 pub fn read_map_edit(raw: &str) -> Option<CodeWijziging> {
     crate::brain_core::handeling("map_wijzigen").ok()?;
     let v = opdracht::parse_json(raw)?;
@@ -2786,7 +2786,7 @@ fn one_action(h: &serde_json::Value) -> Option<String> {
         // Geen ";" of "," in de tekst: die zouden de opdrachtzin in meer opdrachten knippen.
         "web_zoeken" => plain(&h["tekst"], 160).filter(|q| q.chars().count() >= 2).map(|q| format!("zoek op internet naar {q}")),
         "arnet_code_status" => Some("toon arnetos broncode".into()),
-        // B418: lokale sessie: de werkmap bekijken, doorzoeken en lezen (alleen lezen; ARIA krijgt een vervolgbeurt).
+        // B419: lokale sessie: de werkmap bekijken, doorzoeken en lezen (alleen lezen; ARIA krijgt een vervolgbeurt).
         "map_bekijken" => match h.get("map").or_else(|| h.get("pad")).filter(|v| v.as_str().is_some_and(|s| !s.trim().is_empty() && s.trim() != ".")) {
             Some(v) => werkmap_pad(v).map(|p| format!("bekijk werkmap {p}")),
             None => Some("bekijk werkmap".into()),
@@ -3433,7 +3433,7 @@ fn respond_inner(
         let brein = brein_feit(conn, settings, &crate::edition::current(), &model_agent, session_model.as_ref());
         feiten = if feiten.starts_with("(geen cijfers nodig") { brein } else { format!("{feiten}\n{brein}") };
     }
-    // B418: in een lokale sessie weet ARIA in welke map ze werkt, wat erin staat en wat ze daar kan.
+    // B419: in een lokale sessie weet ARIA in welke map ze werkt, wat erin staat en wat ze daar kan.
     let werkmap = if speaker == ARIA { crate::werkmap::van(conn, id) } else { None };
     if let Some(map) = &werkmap {
         feiten = format!("{feiten}\n{}", crate::werkmap::feit(map));
@@ -3578,7 +3578,7 @@ dat deel van het gesprek niet meer ziet en vraag het na; zeg niet dat het niet g
     // leesstap ernaast, anders volgt een vervolgbeurt die hetzelfde voorstel nog eens doet (gezien bij Claude, B384).
     // B404: een terminalvoorstel (niet bij de noodstop, niet naast een codevoorstel). Net als bij een codevoorstel eerst
     // de keuze van de gebruiker (Uitvoeren / Niet doen), geen andere handeling ernaast.
-    // B418: in een lokale sessie: een voorstel voor een bestand in de werkmap (zelfde regel: een bestaand bestand alleen
+    // B419: in een lokale sessie: een voorstel voor een bestand in de werkmap (zelfde regel: een bestaand bestand alleen
     // met de exacte oude tekst).
     let mut map_edit = match &werkmap {
         Some(_) if speaker == ARIA && !emergency_active(paths) && code_edit.is_none() => read_map_edit(&raw),
@@ -3591,7 +3591,7 @@ dat deel van het gesprek niet meer ziet en vraag het na; zeg niet dat het niet g
         }
     }
     let terminal = if speaker == ARIA && !emergency_active(paths) && code_edit.is_none() && map_edit.is_none() && !grens_bereikt { read_terminal(&raw) } else { None };
-    // B418: zonder eigen map draait een terminalopdracht in een lokale sessie in de werkmap.
+    // B419: zonder eigen map draait een terminalopdracht in een lokale sessie in de werkmap.
     let terminal = terminal.map(|mut t| {
         if t.map.is_none() {
             t.map = werkmap.as_deref().map(crate::arnet_broncode::toonpad);

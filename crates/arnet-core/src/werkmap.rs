@@ -1,4 +1,4 @@
-//! Lokale sessies (B418): een ARIA-sessie die bij één map op deze computer hoort, zoals een sessie van een
+//! Lokale sessies (B419): een ARIA-sessie die bij één map op deze computer hoort, zoals een sessie van een
 //! codeerassistent in een projectmap. In die sessie kan ARIA de map bekijken, bestanden lezen en doorzoeken,
 //! bestanden maken of aanpassen (alleen na jouw klik op Toepassen, met automatische back-up) en terminalopdrachten
 //! voorstellen die in die map draaien (alleen na jouw klik op Uitvoeren).
@@ -180,7 +180,7 @@ mod tests {
     }
 
     #[test]
-    fn b418_mapnaam_is_veilig() {
+    fn b419_mapnaam_is_veilig() {
         assert_eq!(mapnaam("  Mijn webshop  ").unwrap(), "Mijn webshop");
         assert_eq!(mapnaam("../../etc").unwrap(), "etc");
         assert_eq!(mapnaam("a/b\\c:d").unwrap(), "a-b-c-d");
@@ -191,7 +191,7 @@ mod tests {
     }
 
     #[test]
-    fn b418_maken_lezen_zoeken_en_wijzigen_alleen_na_bevestiging() {
+    fn b419_maken_lezen_zoeken_en_wijzigen_alleen_na_bevestiging() {
         let d = tmp("werk");
         let p = paths(&d);
         let map = maak_in(&p, &d.join("ARNET Werk"), "Project A").unwrap();
@@ -232,7 +232,7 @@ mod tests {
     }
 
     #[test]
-    fn b418_geen_brede_of_eigen_mappen() {
+    fn b419_geen_brede_of_eigen_mappen() {
         let d = tmp("regels");
         let p = paths(&d);
         std::fs::create_dir_all(&p.data_dir).unwrap();
@@ -245,7 +245,7 @@ mod tests {
     }
 
     #[test]
-    fn b418_feit_noemt_map_en_bestanden() {
+    fn b419_feit_noemt_map_en_bestanden() {
         let d = tmp("feit");
         std::fs::write(d.join("index.html"), "<h1>hoi</h1>").unwrap();
         let f = feit(&d);
@@ -254,7 +254,7 @@ mod tests {
     }
 
     #[test]
-    fn b418_sessie_koppelen() {
+    fn b419_sessie_koppelen() {
         let d = tmp("koppel");
         let conn = Connection::open_in_memory().unwrap();
         conn.execute_batch("CREATE TABLE conversations (id INTEGER PRIMARY KEY, werkmap TEXT NOT NULL DEFAULT ''); INSERT INTO conversations (id) VALUES (1);").unwrap();
