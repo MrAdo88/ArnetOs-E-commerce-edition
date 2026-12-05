@@ -78,3 +78,29 @@ werktak `claude/aria-geheugen-in-chat`; samenvoegen in `main` en een release wac
 - **Automatisch opnieuw proberen** (ARIA: "hooguit één keer bij een vaste waarde") is niet gebouwd. Na een time-out weet ARNET
   niet of de eerste poging toch gelukt is; het bestaande principe "nooit vanzelf opnieuw" (B204) blijft.
 - **"Dat klopt niet"** telt bewust niet als markering: dat is een gewone correctie waar ARIA gewoon op moet antwoorden.
+
+## Ronde 3 (5 december 2026): opnieuw gevraagd, op de nieuwste versie
+
+**Hoe getest:** via de kern van ARNET (`assistent::ask`, dezelfde code als het chatvenster) met Claude Opus 5.5, op een
+testwerkplek zonder koppelingen. Zelfde drie vragen, met doorvragen. Niet in het venster van de app zelf.
+
+**Wat ARIA zei (kort):**
+- *Zichzelf:* ze schuift te vaak door (opzoekvragen, stappenplannen in plaats van een concept, "open het bestand" in plaats
+  van zelf lezen) en ziet niet wat je met haar antwoord deed (opnieuw vragen, afwijzen, inkorten). Ze verbeterde zichzelf in de
+  tweede beurt: markeren als goed/fout (B395) en "onthoud dat" bestaan al.
+- *Brain:* leert alleen van wat je expliciet zegt, niet van wat je doet. Wens: bij een duidelijk patroon (bijv. herhaald
+  afwijzen van herinneringsmails omdat de toon te streng is) een geheugenvoorstel met de reden en de momenten erbij; onthouden /
+  aanpassen / negeren; nooit vanzelf opslaan. Ook: seintje vóór geheugenvoorstellen vervallen, einddatum bij een herinnering,
+  zien welke specialisten een herinnering gebruikten.
+- *Autonomie:* "zelfstandiger voorbereiden, niet zelfstandiger beslissen". Wensen: automatisering voorstellen bij een patroon,
+  eigen werk nakijken vóór het bij Goedkeuringen komt, een stille week opmerken. Grens: geld, naar buiten, verwijderen,
+  sleutels, beloftes namens de winkel, stil opnieuw proberen en eigen grenzen verruimen blijven bij de gebruiker.
+- **ARIA's eigen top 2:** (1) leren van wat je doet (Brain), (2) eigen werk nakijken voordat het bij jou komt.
+
+**Getoetst aan de code:** een afgewezen goedkeuring krijgt geen reden mee (`approvals::decide`), dus ARNET kan niet leren
+waarom je iets afwees. Kwaliteitscontrole bestaat al voor deeltaken binnen het team (`werk.rs`), niet voor concepten naar
+de gebruiker.
+
+**Fout gevonden en hersteld (B414):** op een vraag met "dagelijks gebruik" plakte ARNET "Ik heb hiervoor nog geen
+automatisering gemaakt": een bijvoeglijk "dagelijks/wekelijks/maandelijks" werd als herhaling gelezen (zelfde soort fout als
+"welke"/"elke" in B345).
