@@ -57,6 +57,7 @@ import type {
   VoiceLibraryOverview,
   DesignPreview,
   SoftwareRegistry,
+  PastConversationHit,
   CommanderPlan,
   CommanderProposal,
   CommanderStarted,
@@ -559,6 +560,8 @@ export interface Backend {
   ariaWebSearch(query: string): Promise<AriaWebSearch>;
   /** B410: opzoeken zoals een chatassistent: zoeken en de beste pagina's op de achtergrond lezen (geen browser). */
   ariaWebResearch(query: string): Promise<AriaWebResearch>;
+  /** Terugkijken en zoeken in eerdere gesprekken en uitkomsten (alleen lezen binnen ARNET). */
+  ariaSearchConversations(query: string, excludeConversationId?: number | null, limit?: number): Promise<PastConversationHit[]>;
   /** B245: hardware-detectie voor ARIA. */
   ariaHardware(): Promise<AriaHardwareReport>;
   /** B245: nieuw bestand aanmaken in een bekende map (nooit stilzwijgend overschrijven). */
@@ -1363,6 +1366,8 @@ export const tauriBackend: Backend = {
   ariaNews: (topic) => invoke("aria_news", { topic }),
   ariaWebSearch: (query) => invoke("aria_web_search", { query }),
   ariaWebResearch: (query) => invoke("aria_web_research", { query }),
+  ariaSearchConversations: (query, excludeConversationId, limit) =>
+    invoke("aria_search_conversations", { query, excludeConversationId: excludeConversationId ?? null, limit: limit ?? null }),
   ariaHardware: () => invoke("aria_hardware"),
   ariaCreateFile: (folder, name, content, overwrite, confirmed) => invoke("aria_create_file", { folder, name, content, overwrite, confirmed }),
   ariaOpenUrl: (input) => invoke("aria_open_url", { input }),

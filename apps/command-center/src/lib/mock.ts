@@ -1058,6 +1058,57 @@ export function koppelingenGevraagd(text: string): boolean {
   );
 }
 
+// Terugkijken en zoeken in eerdere gesprekken; zelfde herkenning als `assistent::vraagt_eerdere_gesprekken`.
+export function vraagtEerdereGesprekken(text: string): string | null {
+  let s = text.trim();
+  for (const lead of ["hey aria,", "hey aria ", "aria,", "aria ", "kun je ", "kan je ", "wil je ", "zou je ", "can you ", "could you ", "please "]) {
+    if (s.toLowerCase().startsWith(lead)) s = s.slice(lead.length).trimStart();
+  }
+  const lower = s.toLowerCase();
+  const prefixes = [
+    "zoek in mijn eerdere gesprekken naar ",
+    "zoek in mijn eerdere gesprekken over ",
+    "zoek in eerdere gesprekken naar ",
+    "zoek in eerdere gesprekken over ",
+    "zoek in vorige gesprekken naar ",
+    "zoek in vorige gesprekken over ",
+    "zoek in mijn gesprekken naar ",
+    "zoek in mijn gesprekken over ",
+    "zoek in gesprekken naar ",
+    "zoek in gesprekken over ",
+    "zoek in de chatgeschiedenis naar ",
+    "zoek in mijn chatgeschiedenis naar ",
+    "zoek in chatgeschiedenis naar ",
+    "kijk terug in eerdere gesprekken naar ",
+    "kijk terug in eerdere gesprekken over ",
+    "kijk in eerdere gesprekken naar ",
+    "kijk in eerdere gesprekken over ",
+    "waar hadden we het eerder over bij ",
+    "waar hadden we het eerder over met ",
+    "waar hadden we het eerder over ",
+    "wat bespraken we eerder over ",
+    "wat zeiden we eerder over ",
+    "in welk gesprek hadden we het over ",
+    "in welk gesprek ging het over ",
+    "search my past conversations for ",
+    "search past conversations for ",
+    "search previous conversations for ",
+    "search previous chats for ",
+    "search chat history for ",
+    "what did we discuss earlier about ",
+    "where did we talk about ",
+    "which conversation was about ",
+  ];
+  for (const p of prefixes) {
+    if (lower.startsWith(p)) {
+      const rest = s.slice(p.length).trim().replace(/^["'?!.\s]+|["'?!.\s]+$/g, "").trim();
+      const generiek = ["iets", "alles", "dat", "dit", "het", "something", "anything", "it", "that"].includes(rest.toLowerCase());
+      if (!generiek && rest.length >= 2 && rest.length <= 120) return rest;
+    }
+  }
+  return null;
+}
+
 // B395: een antwoord markeren als fout of goed; zelfde regels als `assistent::markering` en `assistent::vraagt_markeringen`.
 export const MARKERING_NAAM = ["Gemarkeerd fout: ", "Gemarkeerd goed: "];
 export function markering(text: string): [boolean, string] | null {
@@ -3501,6 +3552,59 @@ export function createMockBackend(
         ],
         opgehaald: now(),
       };
+    },
+    async ariaSearchConversations(query, excludeConversationId, limit) {
+      const q = query.trim();
+      if (q.length < 2) return [];
+      const stop = new Set(["de", "het", "een", "van", "voor", "met", "over", "naar", "bij", "uit", "aan", "op", "in", "en", "of", "dat", "die", "dit", "wat", "wie", "waar", "hoe", "we", "wij", "ik", "je", "jij", "mijn", "ons", "onze", "hadden", "eerder", "vorige", "gesprek", "gesprekken", "bespraken", "the", "and", "for", "with", "about", "from", "what", "where", "when", "did", "our", "earlier", "past", "previous", "chat", "chats", "conversation", "conversations"]);
+      const rawTerms = q.toLowerCase().split(/[^\p{L}\p{N}_#-]+/u).filter((w) => w.length >= 2);
+      const filtered = [...new Set(rawTerms.filter((w) => !stop.has(w)))].slice(0, 6);
+      const terms = filtered.length ? filtered : [...new Set(rawTerms)].slice(0, 6);
+      if (!terms.length) return [];
+      const maxHits = Math.max(1, Math.min(15, limit ?? 8));
+      const convById = new Map(conversations.map((c) => [c.id, c]));
+      const scored = convMessages
+        .map((m) => {
+          const c = convById.get(m.conversation_id);
+          if (!c || (excludeConversationId !== null && excludeConversationId !== undefined && c.id === excludeConversationId)) return null;
+          const cl = m.content.toLowerCase();
+          const tl = c.title.toLowerCase();
+          const matched = terms.filter((t) => cl.includes(t) || tl.includes(t)).length;
+          if (!matched) return null;
+          const exact = cl.includes(q.toLowerCase()) || tl.includes(q.toLowerCase()) ? 1 : 0;
+          const clean = m.content.replace(/\s+/g, " ").trim();
+          const snippet = looksSecret(m.content) ? "[verborgen: bevat mogelijk een sleutel of wachtwoord]" : clean.length > 210 ? `${clean.slice(0, 210)}…` : clean;
+          const dateLabel = m.created_at.slice(5, 16).replace("T", " ");
+          return {
+            score: matched * 10 + exact * 5,
+            id: m.id,
+            hit: {
+              conversation_id: c.id,
+              title: c.title,
+              agent_id: c.agent_id,
+              message_id: m.id,
+              role: m.role,
+              created_at: m.created_at,
+              date_label: dateLabel,
+              snippet,
+              archived: c.archived,
+            },
+          };
+        })
+        .filter((x): x is NonNullable<typeof x> => x !== null)
+        .sort((a, b) => b.score - a.score || b.id - a.id);
+      const out = [];
+      const perConv = new Map<number, number>();
+      for (const item of scored) {
+        const count = perConv.get(item.hit.conversation_id) ?? 0;
+        if (count >= 2) continue;
+        perConv.set(item.hit.conversation_id, count + 1);
+        out.push(item.hit);
+        if (out.length >= maxHits) break;
+      }
+      const veilig = looksSecret(q) ? "(verborgen zoekterm)" : q.slice(0, 80);
+      append("ARIA: zoeken", `eerdere gesprekken: ${veilig}`, "ARIA");
+      return out;
     },
     async ariaHardware() {
       await api.ariaCheck("navigeren");
@@ -9053,6 +9157,25 @@ Map: ${folder ?? "~"}
           (koppelingenGevraagd(t)
             ? `${KOPPELINGEN_KOP} (demo; alleen gelezen, niets verstuurd of gewijzigd):\n\nDit is de demo: er is niets echt gekoppeld, dus er valt niets te testen. In de app test ARNET hier elke AI-aanbieder en winkel alleen lezend, en zegt "niet getest" waar ARNET nog geen testaanroep heeft.`
             : null) ??
+          (await (async () => {
+            const q = vraagtEerdereGesprekken(t);
+            if (!q) return null;
+            const en = /^(search|what did we|where did we|which conversation)/i.test(t.trim());
+            const hits = await api.ariaSearchConversations(q, conv.id, 8);
+            if (!hits.length) {
+              return en
+                ? `I searched your earlier conversations for "${q}", but found no matching messages.`
+                : `Ik heb in je eerdere gesprekken gezocht naar "${q}", maar niets gevonden.`;
+            }
+            const head = en
+              ? `Earlier conversations matching "${q}" (${hits.length} ${hits.length === 1 ? "match" : "matches"}, read-only):`
+              : `Eerdere gesprekken over "${q}" (${hits.length} ${hits.length === 1 ? "treffer" : "treffers"}, alleen gelezen):`;
+            const lines = hits.map((h) => `- **#${h.conversation_id} · ${h.title}** (${h.date_label}, ${h.role === "gebruiker" ? (en ? "You" : "Jij") : "ARIA"}): "${h.snippet}"`);
+            const foot = en
+              ? "Open Conversations in the sidebar to read any full conversation."
+              : "Open Gesprekken in de zijbalk om een gesprek helemaal terug te lezen.";
+            return `${head}\n\n${lines.join("\n")}\n\n${foot}`;
+          })()) ??
           (await markeringInGesprek(agent === "aria" ? "ceo" : agent, t, teMarkeren));
         if (reply !== null) {
           add("assistent", reply);

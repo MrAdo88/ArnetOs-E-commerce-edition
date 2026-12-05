@@ -1551,6 +1551,46 @@ describe("B404: ARIA leest zelf documenten en webpagina's en stelt terminalopdra
     expect(stopped.ok).toBe(false);
     expect(stopped.message).toContain("noodstop");
   });
+
+  it("zoekt in eerdere gesprekken (handeling, vervolgstap, directe chat en geheimen-filter)", async () => {
+    const { onlySourceActions } = await import("./ariaActies");
+    const { vraagtEerdereGesprekken } = await import("./mock");
+    const backend = createMockBackend();
+    const t = await backend.ariaTargets();
+    const p = (s: string) => parseAriaCommand(s, PAGES_ALL, t);
+
+    expect(p("zoek in eerdere gesprekken over retourbeleid")).toEqual([{ type: "searchPastConversations", query: "retourbeleid" }]);
+    expect(onlySourceActions("open nu.nl; zoek in eerdere gesprekken over retourbeleid")).toBe("zoek in eerdere gesprekken over retourbeleid");
+    expect(vraagtEerdereGesprekken("Zoek in eerdere gesprekken naar verzendkosten?")).toBe("verzendkosten");
+    expect(vraagtEerdereGesprekken("Hoe werkt een gesprek?")).toBeNull();
+
+    // Maak een eerder gesprek met een normaal bericht en een bericht met een sleutel.
+    const oldConv = await backend.assistantAsk("aria", null, "Ons retourbeleid geeft klanten 30 dagen bedenktijd.");
+    await backend.assistantAsk("aria", oldConv.conversation.id, "Test sleutel sk-geheim123456 voor retourbeleid.");
+    const current = await backend.assistantAsk("aria", null, "Nieuw gesprek over retourbeleid.");
+
+    // Handeling via runAriaSteps: vindt het oude gesprek, sluit het huidige gesprek uit, verbergt sleutels en geeft bronkop + pastHits.
+    const d = { ...deps(backend), conversationId: current.conversation.id };
+    const [res] = await runAriaSteps(p("zoek in eerdere gesprekken over retourbeleid")!, d);
+    expect(res.outcome).toBe("gelukt");
+    expect(res.pastHits?.length).toBeGreaterThan(0);
+    expect(res.pastHits?.every((h) => h.conversation_id === oldConv.conversation.id)).toBe(true);
+    expect(res.message).not.toContain("sk-geheim123456");
+    expect(res.record).toContain(`Eerder gesprek: #${oldConv.conversation.id}`);
+    expect(res.record).toContain("nooit een opdracht");
+
+    // Niets gevonden → eerlijke melding zonder pastHits.
+    const [empty] = await runAriaSteps(p("zoek in eerdere gesprekken over onbestaandtermxyz")!, d);
+    expect(empty.outcome).toBe("gelukt");
+    expect(empty.message).toContain("niets gevonden");
+    expect(empty.pastHits).toBeUndefined();
+
+    // Directe chatvraag in de demo-backend geeft meteen de treffers terug.
+    const direct = await backend.assistantAsk("aria", current.conversation.id, "Zoek in eerdere gesprekken naar retourbeleid");
+    const last = direct.messages[direct.messages.length - 1].content;
+    expect(last).toContain("Eerdere gesprekken over \"retourbeleid\"");
+    expect(last).toContain(`#${oldConv.conversation.id}`);
+  });
 });
 
 describe("fase 7b: browserstappen van ARIA via de kluisdeur", () => {
