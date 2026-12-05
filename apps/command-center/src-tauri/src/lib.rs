@@ -2922,6 +2922,7 @@ pub fn run() {
             apps::event_mail_propose,
             apps::shop_rights_check,
             apps::connections_check_now,
+            apps::business_recheck_now,
             apps::stock_sync_get,
             apps::restock_suggestions,
             apps::stock_sync_set,

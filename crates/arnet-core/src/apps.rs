@@ -202,6 +202,13 @@ pub const ONZEKER: &str = "Onzeker: ";
 
 pub trait Performer {
     fn perform(&self, kind: &str, payload: &Value) -> Result<String, String>;
+
+    /// B415 (vervolg B397): alleen-lezen nacontrole van een eerder uitgevoerde actie (prijs, voorraad, status).
+    /// Geeft `None` voor apps/soorten zonder terugleesbare doelwaarde, `Some(Ok(detail))` als de waarde nog klopt,
+    /// of `Some(Err(reden))` als de waarde afwijkt of niet te lezen is. Wijzigt of herhaalt NOOIT iets.
+    fn verify(&self, _kind: &str, _payload: &Value) -> Option<Result<String, String>> {
+        None
+    }
 }
 
 fn finish(conn: &Connection, paths: &Paths, a: &Action, status: &str, result: Option<&str>, error: Option<&str>) -> Result<(), String> {
