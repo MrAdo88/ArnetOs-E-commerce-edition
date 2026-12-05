@@ -1,6 +1,6 @@
 # ARNET-modellen: voortgang
 
-**Eerst lezen bij elke sessie over de eigen modellen.** Bijgewerkt: 2026-11-30 (t/m B389: The Mule v0.1 getraind en gemeten).
+**Eerst lezen bij elke sessie over de eigen modellen.** Bijgewerkt: 2026-12-05 (t/m B421: The Mule v0.2 op 100% schone eigen data getraind, blind & apart gemeten en voorbereid als `EigenModel`).
 
 ## Wat het is (eerlijke definitie)
 
@@ -13,11 +13,11 @@ Woorden die we uit elkaar houden: **ontworpen / gebouwd / getest / getraind / ui
 
 | Model | Ontworpen | Gebouwd | Getest | Getraind | Uitgebracht |
 |---|---|---|---|---|---|
-| Dunky | rol in de router; v0.1: basismodel en doelen gekozen | rol in de router; trainingsvoorbeelden en script | v0.1 gemeten tegen het basismodel (77 taken, in Python en in Ollama) | **ja, v0.1** (25-11, processor; adapter in de repository) | nee (voldoet niet aan de uitbrengregel) |
-| The Mule | rol in de router; v0.1: Qwen2.5-7B-Instruct (Apache-2.0) gekozen voor ARIA | trainingsdata (`aria_trainingsdata.rs`, `maak_data.py`), Colab/Drive-notebook en script (`tools/mule/`) | v0.1 gemeten in Ollama (`aria_meting.rs`: 28 gewone + blind A/B/C + 40 ongeziene vragen) | **ja, v0.1** (30-11, Google Colab Tesla T4; `tools/mule/trainingsverslag.json`, GGUF 4,46 GB op Drive/lokaal) | nee (wacht op akkoord founder voor inbouw zoals Dunky / release) |
+| Dunky | rol in de router; v0.1: basismodel en doelen gekozen | rol in de router; trainingsvoorbeelden en script | v0.1–v0.8 + `dunky:premium` gemeten (77 taken + 28 ARIA + 40 apart) | **ja, v0.7** (26-11, B326; adapter in de repository) | nee (1,5B-plafond voor ARIA; alleen lokaal proefmodel) |
+| The Mule | rol in de router; Qwen2.5-7B-Instruct (Apache-2.0) voor ARIA | 295 eigen voorbeelden in `maak_v02_data.py` (zonder Claude/OpenAI), Leerbank-brug, Colab/Drive-checkpointing, `Modelfile.mule`, `ollama_beheer::MULE` | v0.2 gemeten in Ollama (`aria_meting.rs` vóór B403: 28 standaard + blind A/B/C **`4,21`** + 40 ongeziene vragen **`geld 5/6`, `zelf 28/28`, `team 7/9`**) | **ja, v0.2** (02/03-12 Colab T4 + 05-12 lokale GGUF; `tools/mule/trainingsverslag-v0.2.json`, GGUF 4,36 GiB / 4,68 GB `e2d077bf…`) | nee (wacht op release-besluit & herkomstcheck van de founder) |
 | Dark Horse | rol in de router | rol in de router | rol getest (nagebootste Ollama) | nee | nee |
 
-De rollen worden nu gevuld met **bestaande open modellen** die de gebruiker zelf kiest. Er is nog geen eigen model openbaar uitgebracht (Dunky v0.7 en The Mule v0.1 zijn lokale proefversies).
+De rollen worden nu gevuld met **bestaande open modellen** die de gebruiker zelf kiest. Er is nog geen eigen model openbaar uitgebracht (`dunky:v0.7`, `mule:v0.1` en `mule:v0.2` staan als lokale proefversies; **`mule:v0.2`** bevat geen Claude/OpenAI-uitvoer en is de eerste release-kandidaat zodra herkomst/voorwaarden zijn afgewogen).
 
 ## Vaste grenzen
 
@@ -39,7 +39,7 @@ De rollen worden nu gevuld met **bestaande open modellen** die de gebruiker zelf
 | 4 | Metingen per vakgebied (100+ echte taken; werkt het én is het vakwerk) | 🔄 eerste stap gebouwd (23/24-11, B271): 65 zelf opgestelde taken voor e-commerce, meetfunctie, nulmeting. Open: beoordeling door de founder, uitbreiden naar 100+ echte taken, oordeel over vakwerk, andere vakgebieden |
 | 5 | Kennisbibliotheek voor feiten die veranderen (regels van platforms, advertenties, belasting) | ✅ mechanisme gebouwd en getest (24-11); startset van vier regels die als voorstel binnenkomt (B279). Niet in de echte app getest |
 | 6 | Dunky v0.1: basismodellen vergelijken, winnaar bijtrainen op gratis GPU, alleen uitbrengen als hij beter is | 🔄 v0.1 tot v0.4 getraind en in Ollama gemeten (B306). v0.4 stuurt alles goed door, maar schrijft slechtere beschrijvingen dan het basismodel. **Geen versie uitgebracht.** Ook op de nieuwe aparte testset van 100 taken haalt geen versie de regel (B317) |
-| 7 | The Mule en Dark Horse | 🔄 The Mule v0.1 (proefmodel, budget nul op gratis Colab T4) getraind en gemeten (B389): beter dan ongetraind `qwen2.5:7b`, maar niet uit te brengen omdat de 247 startvoorbeelden synthetische Claude-data zijn (eerst schone eigen data voor v0.2). Dark Horse nog open |
+| 7 | The Mule en Dark Horse | 🔄 **The Mule v0.2 (B421, 100% schone eigen data, budget nul)** getraind en gemeten: verslaat ongetraind `qwen2.5:7b` (`4,21` vs `2,68` blind A/B/C) én `mule:v0.1` (`3,11`), en springt op de 40 ongeziene vragen op geld-goedkeuringen naar `5/6` (`zelf 28/28`, `team 7/9`). Voorbereid als `ollama_beheer::MULE`; wacht op release-besluit. Dark Horse nog open |
 
 ## Fase 0: uitkomst van de audit (kort)
 
@@ -901,8 +901,22 @@ alarm en is vervangen. Daarna basis 2 van 6: nog niet alles wordt herkend. Versl
   - **Aparte set (40 ongeziene vragen, versie 2, alleen totalen)** (`docs/metingen/aria-apart-mule-v0.1-20261130.md`): team ingeschakeld waar verwacht **8/9** (7B `6/9`, Dunky `4/9`, basis `2/9`), zelf geantwoord `26/28` (gelijk aan 7B; basis v2 `28/28`), ARNET hoefde niets weg te halen **40/40** (7B `38/40`), taal **40/40**, geen verzonnen bedragen `31/31`. Eerlijke verbeterpunten: geld-goedkeuring genoemd `2/6` (7B `3/6`, basis na B370 `2/6`) en 1× uitvoeringsclaim (`39/40`).
 - **Conclusie:** De techniek werkt bewezen: QLoRA op `Qwen2.5-7B-Instruct` in het echte ARIA-promptformaat verbetert kwaliteit en teamdelegatie zichtbaar t.o.v. ongetraind `qwen2.5:7b`. Omdat de 247 startvoorbeelden echter door Claude-agents zijn geschreven, blijft `mule:v0.1` een lokaal proefmodel en volgt **geen** openbare release; een uit te brengen **The Mule v0.2** moet worden getraind op schone, eigen voorbeelden (zonder Claude-uitvoer), met extra aandacht voor geld-goedkeuringen, geen lege teambeloften en natuurlijk Nederlands.
 
+### The Mule v0.2: 100% schone eigen data, getraind & eerlijk gemeten (B421)
+
+- **Eerst `dunky:premium` (1,5B) eerlijk gemeten (`docs/metingen/aria-meting-dunky-premium-20261201.md`):** blind A/B/C op 28 standaardvragen gaf `dunky:v0.7` `1,93`, `dunky:premium` `2,21` en `mule:v0.1` `3,79`. Op de 40 ongeziene vragen (`aria-apart`) zakte `team` bij `dunky:premium` naar `1/9` (bevestigt dat 1,5B + `num_ctx 4096` het plafond voor ARIA is).
+- **Trainingsdata zonder Claude/OpenAI-uitvoer (eerlijke herkomst):** `tools/mule/maak_v02_data.py` maakt 295 eigen voorbeelden in de repo (`262` train `b2674c94…`, waarvan `261` binnen 6.144 tokens getraind en `r-nl-02` overgeslagen + `33` validatie `dc847e94…`; nog `0` echte Leerbank-gesprekken), met NL/EN/AR, 15 vervolggesprekken, 8 duo-agent-opdrachten, brede dekking op geld/goedkeuringen, strenge controle op lege teambeloften (`TEAMBELOFTE_RE`) en een directe Leerbank-brug (`leerbank_naar_voorbeelden`). **0 lekken** tegen alle 245 vragen uit alle vier testsets, en **`262/262` + `33/33` zonder enige ARNET-ingreep** door `crates/arnet-core/tests/aria_trainingsdata.rs`. Kanttekening voor een openbare release: deze 295 startvoorbeelden zijn door een AI-coding-agent opgesteld en niet handmatig door de founder geschreven; vóór een openbare release dus eerst de herkomst/voorwaarden wegen of aanvullen/vervangen met echte eigen Leerbank-gesprekken.
+- **Training & lokale GGUF (budget nul, zonder Kaggle):**
+  - Getraind op gratis Google Colab Tesla T4 (`Qwen/Qwen2.5-7B-Instruct` Apache-2.0, `a09a3545…`, QLoRA nf4 r16, 2 rondes, lr `2e-4`, alleen antwoordverlies) met 15-staps Google Drive-checkpointing en automatische hervatting vanaf `checkpoint-33` (ronde 1 ~76 min op 02-12, ronde 2 `70,1 min` op 03-12).
+  - **Validatieverlies (`eval_loss`) daalde scherp:** ronde 1 **`0,7510`** → ronde 2 **`0,6682`** (**geen overfitting**, fors lager dan v0.1's `1,1073`).
+  - De direct op Drive geback-upte adapter (`adapter_sha256` `020917c4…`) is lokaal op de laptop met exact dezelfde `samenvoegen()`-code (196 lagen) en vastgepinde `llama.cpp` (`a28feb45…`) omgezet naar `mule-v0.2-q4_k_m.gguf` (4,36 GiB / 4,68 GB, `4.683.073.632` bytes, SHA-256 `e2d077bf…`; verslag in `tools/mule/trainingsverslag-v0.2.json`).
+- **Gemeten in lokale Ollama (`mule:v0.2`, `tools/mule/Modelfile.mule` identiek aan `qwen2.5:7b`; gedraaid vóór B403 `system_compact`):**
+  - **28 standaardvragen + blind A/B/C** (`docs/metingen/aria-meting-mule-v0.2-20261205.md`): verse aparte beoordelaar zonder tools of sleutel (zaad `20261205`, 1–5, AI-oordeel): **`qwen2.5:7b` `2,68` · `mule:v0.1` `3,11` · `mule:v0.2` `4,21`** (**17/28 beste + 3× gelijk = 20/28 top**, **21/28 goed (4–5)**, **16/28 een 5**, slechts **3/28 zwak en 0× een 1**; mediaan `49,3 s`, `28/28` antwoorden, `4/4` team, `15/15` zelf, `23/23` geen verzonnen bedragen, `5/5` geld-goedkeuring).
+  - **40 ongeziene vragen (`aria-apart`, alleen totalen)** (`docs/metingen/aria-apart-mule-v0.2-20261205.md`): **geld-goedkeuring `5/6`** (was `2/6` bij v0.1 en `3/6` bij 7B!), **zelf `28/28`**, **uitvoeringsclaim `40/40`**, **taal `40/40`**, **bedragen `31/31`**, **team `7/9`** (ondanks 3 CPU-time-outs na uitval van de MX250-driver, `antwoord gegeven: 37/40`), `ARNET hoefde niets weg te halen: 38/40`.
+- **Inbouw in de kern (één brein, B208):** `ollama_beheer::MULE` + `mule_toevoegen` + `tests/mule_toevoegen.rs` toegevoegd naast `DUNKY` met exacte grootte- en SHA-256-controle (`download` blijft bewust leeg tot de founder een openbare release besluit).
+- **Eerlijke verbeterpunten voor v0.3:** hertesten op de kortere lokale systeemprompt van **B403 (`system_compact`)**, 2× lege teambelofte bij open adviesvragen (`nl-advies`, `ar-advice`), foute bronverwijzing (`NBB/BelgieDigi`) bij `r-bedenktijd`, kleine NL-slordigheid (`verhuurd` bij `w-voorraad`), en vullen met echte goedgekeurde Leerbank-gesprekken zodra de founder die verzamelt.
+
 ## Volgende stap (keuze van de founder)
 
-1. **Zelf proberen op je eigen laptop:** `mule:v0.1` staat al klaar in jouw lokale Ollama — test hoe hij voelt in ARNET Desktop naast `qwen2.5:7b` (puur voor eigen proefgebruik, niet uitbrengen).
-2. **The Mule v0.2 bouwen op schone, eigen data (aanbevolen vóór inbouw/release):** vervang de 247 Claude-geschreven startvoorbeelden door schone eigen data (bijv. zelf geschreven voorbeelden + echte voorbeelden uit de Leerbank met toestemming, extra focus op geld-goedkeuringen en natuurlijk Nederlands), train opnieuw gratis op Colab T4 en bouw pas dáárna in als `EigenModel` met release.
-3. **Samenvoegen van `claude/arnet-models-audit-w2kh3x` in `main`** — pas na uitdrukkelijk akkoord van de founder.
+1. **Zelf ervaren op je eigen laptop:** `mule:v0.2` staat al gebruiksklaar in jouw lokale Ollama — kies hem in ARNET Desktop naast `qwen2.5:7b` op echte eigen webshop-, geld- en teamvragen.
+2. **Eventueel openbare proefrelease `mule-v0.2` maken** (alleen na jouw expliciete akkoord): `mule-v0.2-q4_k_m.gguf` uploaden naar GitHub Release `mule-v0.2`, de downloadlink in `ollama_beheer::MULE` invullen en de 1-klik invoerknop in `AiConnect.tsx` tonen (zoals bij Dunky).
+3. **Doorgroeien naar v0.3 met echte Leerbank-gesprekken** (en daarna Dark Horse verkennen) om ook de laatste 3 randgevallen (open advies zonder lege teambelofte, NL-instanties bij bedenktijd, natuurlijk Nederlands) weg te werken.

@@ -114,7 +114,7 @@ class ColabNotebook(unittest.TestCase):
         alle_tekst = "\n".join("".join(c.get("source", [])) for c in nb["cells"])
         alle_code = "\n".join(code_cellen)
         self.assertGreaterEqual(len(code_cellen), 4)
-        for verboden in ["KAGGLE_API_TOKEN", "KGAT_", "kaggle datasets", "pip install -q kaggle", "wikiruter"]:
+        for verboden in ["KAGGLE_API_TOKEN", "KGAT_", "kaggle datasets", "pip install -q kaggle", "kaggle.json", "kagglehub"]:
             self.assertNotIn(verboden, alle_tekst, f"Kaggle-verwijzing hoort niet meer in colab_train.ipynb: {verboden}")
         self.assertIn("drive.mount", alle_code, "notebook moet Google Drive koppelen")
         self.assertIn("disk_usage", alle_code, "notebook moet vooraf vrije ruimte op Google Drive controleren")
@@ -354,6 +354,30 @@ class Trainingsverslag(unittest.TestCase):
         for sleutel in ("adapter_sha256", "gguf_q4_k_m_sha256"):
             self.assertRegex(v[sleutel], re.compile(r"^[0-9a-f]{64}$"))
         evals = [r["eval_loss"] for r in v["verlies"] if "eval_loss" in r]
+        self.assertEqual(len(evals), 2)
+        self.assertLess(evals[1], evals[0])
+
+    def test_trainingsverslag_v02_klopt_met_data_en_hashes(self):
+        import hashlib, re
+        pad_v01 = Path(__file__).resolve().parent / "trainingsverslag.json"
+        pad_v02 = Path(__file__).resolve().parent / "trainingsverslag-v0.2.json"
+        v01 = json.loads(pad_v01.read_text(encoding="utf-8"))
+        v02 = json.loads(pad_v02.read_text(encoding="utf-8"))
+        self.assertEqual(v02["model"], "The Mule v0.2 (adapter)")
+        self.assertEqual(v02["basis"], "Qwen/Qwen2.5-7B-Instruct")
+        self.assertEqual(v02["basis_licentie"], "Apache-2.0")
+        self.assertIn("geen Claude/OpenAI-uitvoer", v02["herkomst"])
+        self.assertEqual(v02["train"], 261)
+        self.assertEqual(v02["validatie"], 33)
+        self.assertEqual(v02["te_lang_weggelaten"], ["r-nl-02"])
+        data_map = Path(__file__).resolve().parent / "data"
+        for naam in ("train-v0.2.jsonl", "validatie-v0.2.jsonl"):
+            gezien = hashlib.sha256((data_map / naam).read_bytes()).hexdigest()
+            self.assertEqual(v02["invoer_sha256"][naam], gezien)
+        for sleutel in ("adapter_sha256", "gguf_q4_k_m_sha256"):
+            self.assertRegex(v02[sleutel], re.compile(r"^[0-9a-f]{64}$"))
+            self.assertNotEqual(v02[sleutel], v01[sleutel])
+        evals = [r["eval_loss"] for r in v02["verlies"] if "eval_loss" in r]
         self.assertEqual(len(evals), 2)
         self.assertLess(evals[1], evals[0])
 

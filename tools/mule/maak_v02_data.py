@@ -940,7 +940,7 @@ def bouw_uitgebreide_scenarios() -> list:
     for i, (v, a) in enumerate(extra_klas, 1):
         uit.append(rij(f"k-ex-{i:02d}", v, a))
 
-    # 6. Extra meerbeurts gesprekken (5 stuks, 11 beurten)
+    # 6. Extra meerbeurts gesprekken (5 stuks, 10 beurten)
     extra_gesprekken = [
         [
             ("c11-1", False, "Hoeveel openstaande goedkeuringen staan er nu klaar?",
