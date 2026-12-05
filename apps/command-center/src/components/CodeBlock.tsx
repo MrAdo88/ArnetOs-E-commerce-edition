@@ -161,7 +161,11 @@ export function tokenize(code: string, lang: string): Tok[] {
       else if (attr) c = "tk-attr";
       else if (word) {
         const next = code.slice(last).match(/^\s*(\(|!\(|::<)/);
-        c = KW_C.has(s) ? "tk-kw" : next ? "tk-fn" : /^[A-Z][a-z0-9]/.test(s) ? "tk-type" : null;
+        // Een woord met hoofdletter is alleen een type waar code een type verwacht ("x: Foo", "new Foo", "Foo.bar",
+        // "Foo<T>", "Foo::"), niet in gewone tekst tussen JSX-tags ("<button>Back</button>").
+        const before = code.slice(Math.max(0, at - 24), at);
+        const typePlace = /(?:[:<|&,(]\s*|\b(?:new|extends|implements|as|type|interface|class|enum|struct|trait|impl|for|dyn)\s+)$/.test(before) || /^(?:\.|<(?![/\s])|::)/.test(code.slice(last));
+        c = KW_C.has(s) ? "tk-kw" : next ? "tk-fn" : /^[A-Z][a-z0-9]/.test(s) && typePlace ? "tk-type" : null;
       }
     } else if (fam === "hash") {
       const [com, str, num, vr, word] = g;
