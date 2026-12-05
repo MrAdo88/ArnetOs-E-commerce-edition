@@ -23,7 +23,7 @@ function deps(backend: Backend, conversationId: number | null): AriaDeps {
     navigationOn: true,
     pageLabel: (p: Page) => p,
     wait: (ms: number) => new Promise<void>((r) => setTimeout(r, Math.min(ms, 5))),
-    conversationId: () => conversationId,
+    conversationId,
   };
 }
 
