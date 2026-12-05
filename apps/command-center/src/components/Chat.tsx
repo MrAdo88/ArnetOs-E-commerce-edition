@@ -739,7 +739,7 @@ export function Chat({
         return [];
       });
     }
-    // B419: in een lokale sessie: een voorgestelde wijziging in de werkmap; net als een codewijziging eerst de diff.
+    // B420: in een lokale sessie: een voorgestelde wijziging in de werkmap; net als een codewijziging eerst de diff.
     const wm = v.werkmap_wijziging;
     if (wm && agent === "aria") {
       const steps: AriaStep[] = [{ type: "arnetSourceEdit", path: wm.bestand, oldText: wm.oud, newText: wm.nieuw, reason: wm.reden, werkmap: v.conversation.id }];

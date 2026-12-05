@@ -416,7 +416,7 @@ const ARIA_HANDELINGEN: [Handeling; 24] = [
         verandert: false,
         bevestiging: true,
     },
-    // B419: lokale sessies: werken in de werkmap van de sessie (lezen vrij, wijzigen alleen na Toepassen, met back-up).
+    // B420: lokale sessies: werken in de werkmap van de sessie (lezen vrij, wijzigen alleen na Toepassen, met back-up).
     h("map_bekijken", "De bestanden in de werkmap van deze lokale sessie tonen (alleen lezen)"),
     h("map_zoeken", "Zoeken in de bestanden van de werkmap van deze lokale sessie (alleen lezen)"),
     h("map_lezen", "Een stuk van een bestand in de werkmap lezen (hooguit 300 regels)"),
@@ -595,7 +595,7 @@ pub const ARIA_STAPPEN: [AriaStap; 73] = [
     s("webResearch", &["lezen"], false, false),
     s("webSearch", &["lezen"], false, false),
     s("workStatus", &["arnet"], false, false),
-    // B419: de werkmap van een lokale sessie (wijzigen gaat via arnetSourceEdit met `werkmap`: beheren + bevestigen).
+    // B420: de werkmap van een lokale sessie (wijzigen gaat via arnetSourceEdit met `werkmap`: beheren + bevestigen).
     s("werkmapList", &["lezen"], false, false),
     s("werkmapRead", &["lezen"], false, false),
     s("werkmapSearch", &["lezen"], false, false),

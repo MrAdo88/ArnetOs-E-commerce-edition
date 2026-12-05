@@ -40,7 +40,7 @@ export function Sessions({ embedded = false }: { embedded?: boolean } = {}) {
     return () => document.removeEventListener("mousedown", close);
   }, [menuFor]);
   const [error, setError] = useState<string | null>(null);
-  // B419: lokale sessie starten: een bestaande map kiezen of een nieuwe map maken.
+  // B420: lokale sessie starten: een bestaande map kiezen of een nieuwe map maken.
   const [localOpen, setLocalOpen] = useState(false);
   const [localName, setLocalName] = useState("");
   const [localBase, setLocalBase] = useState("");
@@ -104,7 +104,7 @@ export function Sessions({ embedded = false }: { embedded?: boolean } = {}) {
     setView(null);
   };
 
-  // B419: een lokale sessie met ARIA in een map (bestaand: `map`; nieuw onder Documenten/ARNET Werk: `nieuw`).
+  // B420: een lokale sessie met ARIA in een map (bestaand: `map`; nieuw onder Documenten/ARNET Werk: `nieuw`).
   const startLocal = (map: string | null, nieuw: string | null) =>
     act(async () => {
       const v = await backend.assistantNewLocal(map, nieuw);

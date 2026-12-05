@@ -82,8 +82,8 @@ export type AriaStep =
   /** B382: met `from`/`to` een stuk van hooguit 300 regels. */
   | { type: "arnetSourceRead"; path: string; from?: number; to?: number }
   | { type: "arnetSourceDiff" }
-  | { type: "arnetSourceEdit"; path: string; oldText: string; newText: string; reason: string; /** B419: in de werkmap van deze sessie (id) i.p.v. de ArnetOS-broncode. */ werkmap?: number }
-  // B419: lokale sessie: de werkmap van deze sessie bekijken, lezen en doorzoeken (alleen lezen).
+  | { type: "arnetSourceEdit"; path: string; oldText: string; newText: string; reason: string; /** B420: in de werkmap van deze sessie (id) i.p.v. de ArnetOS-broncode. */ werkmap?: number }
+  // B420: lokale sessie: de werkmap van deze sessie bekijken, lezen en doorzoeken (alleen lezen).
   | { type: "werkmapList"; sub: string }
   | { type: "werkmapRead"; path: string; from: number; to: number }
   | { type: "werkmapSearch"; query: string }
@@ -824,7 +824,7 @@ function manage(body: string, text: string, targets: AriaTargets, ctx: AriaConte
   if (docRead && !/[\\/]/.test(docRead[1])) return { type: "readNamedDoc", query: docRead[1].trim() };
   const urlRead = /^lees webpagina (https?:\/\/\S{3,300})$/i.exec(text.trim().replace(RAW_LEAD, "").trim());
   if (urlRead) return { type: "readUrl", url: urlRead[1] };
-  // B419: opdrachtzinnen van de kern voor de werkmap van een lokale sessie.
+  // B420: opdrachtzinnen van de kern voor de werkmap van een lokale sessie.
   const wmList = /^bekijk werkmap(?: (.{1,200}))?$/i.exec(rawBody);
   if (wmList) return { type: "werkmapList", sub: (wmList[1] ?? "").trim() };
   const wmRead = /^lees werkmap bestand (.{1,200}?) regels (\d{1,7})-(\d{1,7})$/i.exec(rawBody);
@@ -1367,7 +1367,7 @@ export interface AriaDeps {
   onApprovalsChanged?: () => void;
   /** B392: laatst getoonde goedkeuringen uit de chatcontext voor genummerde verwijzingen ("keur 1 goed"). */
   lastApprovals?: Approval[];
-  /** B419: de sessie waarin dit gebeurt (voor de werkmap van een lokale sessie). */
+  /** B420: de sessie waarin dit gebeurt (voor de werkmap van een lokale sessie). */
   conversationId?: () => number | null;
 }
 
@@ -2492,7 +2492,7 @@ export async function confirmAction(backend: Backend, c: AriaConfirm): Promise<{
     }
     if (c.kind === "arnetEdit") {
       const rep = c.werkmap !== undefined ? await backend.werkmapWijzigen(c.werkmap, c.path, c.oldText || null, c.newText, c.reason, true) : await backend.ariaArnetSourceEdit(c.path, c.oldText, c.newText, c.reason, true);
-      // B419: een back-up uit een werkmap onthoudt de sessie, zodat Ongedaan maken in dezelfde map terugzet.
+      // B420: een back-up uit een werkmap onthoudt de sessie, zodat Ongedaan maken in dezelfde map terugzet.
       const backup = rep.backup_id ? (c.werkmap !== undefined ? `werkmap:${c.werkmap}:${rep.backup_id}` : rep.backup_id) : "";
       return { ok: rep.state === "klaar" && rep.verified, message: rep.message, ...(backup ? { codeBackupId: backup } : {}) };
     }

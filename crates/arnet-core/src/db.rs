@@ -2332,7 +2332,7 @@ fn migrate_locked(conn: &Connection) -> Result<(), String> {
         conn.execute_batch("PRAGMA user_version = 84;").map_err(err)?;
     }
     if version < 85 {
-        // B419: lokale sessies. Een sessie kan bij een werkmap op deze computer horen (leeg = geen).
+        // B420: lokale sessies. Een sessie kan bij een werkmap op deze computer horen (leeg = geen).
         add_column_once(conn, "conversations", "werkmap", "TEXT NOT NULL DEFAULT ''")?;
         conn.execute_batch("PRAGMA user_version = 85;").map_err(err)?;
     }

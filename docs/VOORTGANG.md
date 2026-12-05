@@ -18,7 +18,7 @@ Legenda: ✅ klaar · 🔄 bezig · ⏳ nog niet gestart · ⛔ geblokkeerd
 
 
 
-## Lokale sessies: ARIA werkt in een eigen map (B419) (05-12)
+## Lokale sessies: ARIA werkt in een eigen map (B420) (05-12)
 
 ✅ Gebouwd op `feature/aria-lokale-sessies`.
 **Veranderd:** in Gesprekken staat een knop **Lokale sessie**: kies een bestaande map of maak een nieuwe map (onder
@@ -26,7 +26,7 @@ Documenten/ARNET Werk). ARIA weet in die sessie welke bestanden er staan en kan 
 nieuw of aangepast bestand stelt ze voor met een diff; pas na **Toepassen** wordt het geschreven (met back-up, Ongedaan
 maken zet het terug in díe map). Terminalopdrachten die ze voorstelt, draaien in de werkmap. Via het menu van een
 sessie kun je een werkmap kiezen of loskoppelen; bovenin staat de map (klik = openen in Verkenner).
-**Getest (door Claude):** Rust `werkmap::b419_*` (maken, kiezen, pad buiten de map geweigerd, lezen/zoeken, wijzigen en
+**Getest (door Claude):** Rust `werkmap::b420_*` (maken, kiezen, pad buiten de map geweigerd, lezen/zoeken, wijzigen en
 terugzetten, back-up van een andere map geweigerd), `assistent`/`brain_core` (register en ARIA kennen dezelfde
 handelingen); frontend `LokaleSessie.test.tsx` (opdrachtzinnen, maken pas na Toepassen, ongedaan maken, rechten, knop in
 Gesprekken), plus de bestaande sessie-, broncode- en ARIA-actietests.

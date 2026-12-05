@@ -60,12 +60,12 @@ pub struct BackupEntry {
     pub existed: bool,
     pub reason: String,
     pub created_at: String,
-    /// B419: de werkmap van een lokale sessie waar dit bestand in staat; leeg = de ArnetOS-broncode.
+    /// B420: de werkmap van een lokale sessie waar dit bestand in staat; leeg = de ArnetOS-broncode.
     #[serde(default, skip_serializing_if = "String::is_empty")]
     pub map: String,
 }
 
-/// B419: waar een wijziging plaatsvindt: in de eigen ArnetOS-broncode of in de werkmap van een lokale sessie.
+/// B420: waar een wijziging plaatsvindt: in de eigen ArnetOS-broncode of in de werkmap van een lokale sessie.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Doel {
     ArnetOs,
@@ -724,7 +724,7 @@ pub fn edit_file(
     edit_file_in(paths, root, rel, old_text, new_text, reason, confirmed, Doel::ArnetOs)
 }
 
-/// B419: zoals `edit_file`, maar ook voor de werkmap van een lokale sessie (zelfde controles, back-up en diff; de
+/// B420: zoals `edit_file`, maar ook voor de werkmap van een lokale sessie (zelfde controles, back-up en diff; de
 /// meldingen noemen dan "je werkmap" en niet "opnieuw bouwen", en de back-up onthoudt de map).
 #[allow(clippy::too_many_arguments)]
 pub fn edit_file_in(
@@ -971,7 +971,7 @@ pub fn restore_backup(paths: &Paths, root: &Path, backup_id: &str) -> Result<Str
     restore_backup_in(paths, root, backup_id, Doel::ArnetOs)
 }
 
-/// B419: terugzetten in de juiste map: een back-up uit een werkmap gaat alleen terug in díe werkmap, en een back-up van
+/// B420: terugzetten in de juiste map: een back-up uit een werkmap gaat alleen terug in díe werkmap, en een back-up van
 /// de ArnetOS-broncode nooit in een werkmap (of andersom).
 pub fn restore_backup_in(paths: &Paths, root: &Path, backup_id: &str, doel: Doel) -> Result<String, String> {
     if emergency_active(paths) {
@@ -1022,7 +1022,7 @@ pub fn list_backups(paths: &Paths) -> Vec<BackupEntry> {
         .flatten()
         .filter_map(|e| std::fs::read_to_string(e.path().join("meta.json")).ok())
         .filter_map(|s| serde_json::from_str::<BackupEntry>(&s).ok())
-        // B419: back-ups uit de werkmap van een lokale sessie horen niet in de lijst van de ArnetOS-broncode.
+        // B420: back-ups uit de werkmap van een lokale sessie horen niet in de lijst van de ArnetOS-broncode.
         .filter(|b| b.map.is_empty())
         .collect();
     out.sort_by(|a, b| b.created_at.cmp(&a.created_at).then(b.backup_id.cmp(&a.backup_id)));

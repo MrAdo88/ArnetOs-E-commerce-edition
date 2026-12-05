@@ -4705,7 +4705,7 @@ button.bubble.action:hover {
   opacity: 0.85;
 }
 
-/* B419: lokale sessies (een sessie met ARIA in een map op deze computer). */
+/* B420: lokale sessies (een sessie met ARIA in een map op deze computer). */
 .ses-local { display: flex; flex-direction: column; gap: 6px; padding: 8px; margin: 6px 0; border: 1px solid var(--border); border-radius: 10px; background: var(--surface-2); }
 .ses-local p { margin: 0; }
 .ses-local-new { display: flex; gap: 6px; }

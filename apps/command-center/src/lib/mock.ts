@@ -1625,7 +1625,7 @@ export function createMockBackend(
   let stop: EmergencyStop = { active: false, since: null, reason: null };
   // Assistent (B80): gesprekken in het geheugen van de demo.
   const conversations: { id: number; agent_id: string; title: string; created_at: string; updated_at: string; pinned: boolean; archived: boolean; model_provider: string; model_name: string; werkmap?: string }[] = [];
-  // B419: lokale sessies in de demo: per werkmap een paar bestanden in het geheugen (zoals `werkmap.rs`, zonder schijf).
+  // B420: lokale sessies in de demo: per werkmap een paar bestanden in het geheugen (zoals `werkmap.rs`, zonder schijf).
   const werkmapBestanden = new Map<string, Map<string, string>>();
   const werkmapBackups = new Map<string, { conversation: number; pad: string; voor: string | undefined }>();
   const werkmapVan = (conv: number) => {
