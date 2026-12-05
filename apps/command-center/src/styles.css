@@ -3996,6 +3996,16 @@ html[data-kleur="licht"] .rt-code { background: rgba(15, 23, 42, 0.06); }
 .cb-del .cb-sign { color: #f87171; }
 .cb-file { color: #9aa3b2; }
 .cb-hunk { color: #7dd3fc; }
+/* B415/B416: tekstvenster (prompt, e-mail, bericht om te versturen): lezen, bewerken, kopiëren; prompt ook uitvoeren. */
+.prompt-actions { display: inline-flex; align-items: center; gap: 2px; flex-wrap: wrap; justify-content: flex-end; }
+.cb-btn.prompt-run { background: rgba(255, 255, 255, 0.1); color: #fff; }
+.cb-btn.prompt-run:hover, .cb-btn.prompt-run:focus-visible { background: rgba(255, 255, 255, 0.18); }
+.cb-btn:disabled { opacity: 0.5; cursor: default; }
+.prompt-body { padding: 4px 16px 14px; max-height: 440px; overflow: auto; white-space: pre-wrap; word-break: break-word; color: #e6e8ee; font-size: 14px; line-height: 1.55; }
+.prompt-note { margin: 0 16px 12px; font-size: 12.5px; color: #fbbf24; }
+.mail-subject { margin: 2px 0 10px; padding-bottom: 8px; border-bottom: 1px solid rgba(255, 255, 255, 0.1); font-weight: 600; }
+.mail-subject-label { font-weight: 400; color: #9aa3b2; margin-right: 6px; }
+.prompt-edit { display: block; box-sizing: border-box; width: calc(100% - 20px); margin: 0 10px 10px; padding: 8px 10px; border-radius: 10px; border: 1px solid rgba(255, 255, 255, 0.18); background: rgba(255, 255, 255, 0.04); color: #e6e8ee; font: inherit; font-size: 14px; line-height: 1.55; resize: vertical; }
 .tk-kw { color: #f472b6; }
 .tk-str { color: #a5d6a7; }
 .tk-num { color: #fdba74; }

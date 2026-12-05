@@ -21,6 +21,7 @@ import * as metrics from "../lib/voiceMetrics";
 import { done as speechDone, newTurn, say as speechSay } from "../lib/ariaSpeech";
 import { linkify } from "./ChatLink";
 import { CodeBlock, MessageWithCode } from "./CodeBlock";
+import { PromptRunContext, runMessage, type PromptRunner } from "./PromptCard";
 import { isResearch, ResearchCard } from "./ChatResearch";
 import { extractReportTitle, isStructuredReport, QuickReportBar, ReportCard, ReportReaderModal, RichText } from "./ReportCard";
 
@@ -615,7 +616,8 @@ export function Chat({
     void backend.assistantStop(t).catch((e) => setError(errorText(e)));
   };
 
-  const send = async (raw: string, spoken = false) => {
+  /** `direct` (B415): rechtstreeks naar de AI, niet eerst langs de vaste opdrachten (een prompt uitvoeren). */
+  const send = async (raw: string, spoken = false, direct = false) => {
     const files = attachedRef.current;
     const t = raw.trim() || (files.length > 0 && !spoken ? "Wat staat er in de bijlage?" : "");
     if (!t) {
@@ -660,7 +662,7 @@ export function Chat({
     await recordChain.current;
     const convId = activeConvIdRef.current;
     try {
-      if (files.length === 0 && !/^\/brain(?:\s|$)/.test(t) && await tryAction(t, spoken)) return;
+      if (!direct && files.length === 0 && !/^\/brain(?:\s|$)/.test(t) && await tryAction(t, spoken)) return;
       const turnId = Date.now() * 1000 + Math.floor(Math.random() * 1000);
       turnRef.current = turnId;
       setStoppable(true);
@@ -833,6 +835,11 @@ export function Chat({
   }, [compact]);
   const sendRef = useRef(send);
   sendRef.current = send;
+  // B415: Uitvoeren op een promptkaart: de prompt gaat rechtstreeks naar de AI (niet langs de vaste opdrachten).
+  const promptRunner = useMemo<PromptRunner | null>(
+    () => (agent === "aria" ? { run: (p: string) => void sendRef.current(runMessage(p), false, true), busy: pending !== null } : null),
+    [agent, pending],
+  );
 
   // B311: een afgeronde handeling (zoeken, openen, weer, bestanden) met de echte uitkomst in het gesprek
   // bewaren, zodat de AI bij een vervolgvraag weet wat ARIA deed en vond. Na elkaar, in volgorde; `send`
@@ -1292,6 +1299,7 @@ export function Chat({
   const messageIds = new Set(messages.map((m) => m.id));
 
   return (
+    <PromptRunContext.Provider value={promptRunner}>
     <div className={`chat${compact ? " compact" : ""}${rail ? " in-rail" : ""}`} role="region" aria-label={`Gesprek met ${name}`}>
       {!compact && !hideBar && (
         <div className="chat-bar">
@@ -1643,5 +1651,6 @@ export function Chat({
         )}
       </form>
     </div>
+    </PromptRunContext.Provider>
   );
 }
