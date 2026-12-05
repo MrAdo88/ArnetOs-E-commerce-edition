@@ -37,10 +37,15 @@ pub fn token() -> Result<String, String> {
     crate::secrets::get(SECRET)?.ok_or_else(|| "Sla eerst de Notion-integratiesleutel op (pagina Apps)".into())
 }
 
+/// Alleen lezen (B414): haalt de naam van het gekoppelde Notion-werkgebied op zonder iets te wijzigen.
+pub fn me(api: &str, token: &str) -> Result<String, String> {
+    let me = json_of(call("GET", api, token, "/users/me").call())?;
+    Ok(me["bot"]["workspace_name"].as_str().or(me["name"].as_str()).unwrap_or("Notion").to_string())
+}
+
 /// Controleert de sleutel en bewaart het gekoppelde werkgebied.
 pub fn connect(conn: &Connection, paths: &Paths, api: &str, token: &str) -> Result<apps::AppAccount, String> {
-    let me = json_of(call("GET", api, token, "/users/me").call())?;
-    let workspace = me["bot"]["workspace_name"].as_str().or(me["name"].as_str()).unwrap_or("Notion").to_string();
+    let workspace = me(api, token)?;
     apps::set_account(conn, paths, "notion", &workspace, "alleen pagina's die je in Notion met de integratie deelt; nieuwe pagina's alleen na goedkeuring")
 }
 

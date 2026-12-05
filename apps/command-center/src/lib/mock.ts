@@ -6300,6 +6300,46 @@ Map: ${folder ?? "~"}
       if (settings.shopify_shop.trim()) shopRightsChecked = now();
       return api.shopRights();
     },
+    async connectionsCheckNow() {
+      const out: { naam: string; stand: "niet_gekoppeld" | "sleutel_niet_getest" | "werkt" | "werkt_rechten_ontbreken" | "werkt_niet"; detail: string; actie: string }[] = [];
+      out.push(
+        settings.shopify_shop.trim()
+          ? { naam: "Shopify", stand: "werkt", detail: "Lezen lukt; geen ontbrekende rechten bekend", actie: "" }
+          : { naam: "Shopify", stand: "niet_gekoppeld", detail: "", actie: "Koppel bij Apps" },
+      );
+      out.push(
+        secrets.has("meta_access_token")
+          ? { naam: "Meta Ads (Facebook en Instagram advertenties)", stand: "werkt", detail: "Ingelogd; recht ads_read actief", actie: "" }
+          : settings.meta_ad_account_id.trim()
+            ? {
+                naam: "Meta Ads (Facebook en Instagram advertenties)",
+                stand: "werkt_niet",
+                detail: "Advertentieaccount is ingevuld, maar de Meta-sleutel ontbreekt in de keyring",
+                actie: "Sla je Meta-toegangssleutel op bij Instellingen → Marketing",
+              }
+            : { naam: "Meta Ads (Facebook en Instagram advertenties)", stand: "niet_gekoppeld", detail: "", actie: "Koppel bij Instellingen → Marketing" },
+      );
+      out.push(
+        secrets.has("notion_token")
+          ? { naam: "Notion", stand: "werkt", detail: "Werkgebied bereikbaar; alleen gedeelde pagina's leesbaar", actie: "" }
+          : { naam: "Notion", stand: "niet_gekoppeld", detail: "", actie: "Koppel bij Apps" },
+      );
+      out.push(
+        secrets.has("google_workspace_refresh_token")
+          ? { naam: "Google (Gmail, Agenda, Drive)", stand: "werkt", detail: "Gmail/Agenda/Drive bereikbaar", actie: "" }
+          : { naam: "Google (Gmail, Agenda, Drive)", stand: "niet_gekoppeld", detail: "", actie: "Koppel bij Apps" },
+      );
+      out.push(
+        secrets.has("microsoft_refresh_token")
+          ? { naam: "Microsoft (Outlook, Agenda, OneDrive)", stand: "werkt", detail: "Outlook/Agenda/OneDrive bereikbaar", actie: "" }
+          : { naam: "Microsoft (Outlook, Agenda, OneDrive)", stand: "niet_gekoppeld", detail: "", actie: "Koppel bij Apps" },
+      );
+      out.push({ naam: "Ollama (lokaal)", stand: "werkt", detail: "Lokale AI actief in demo", actie: "" });
+      const rank = { werkt_niet: 0, werkt_rechten_ontbreken: 1, sleutel_niet_getest: 2, werkt: 3, niet_gekoppeld: 4 };
+      out.sort((a, b) => rank[a.stand] - rank[b.stand]);
+      append("Koppelingen gecontroleerd", `${out.filter((x) => x.stand === "werkt").length} werkt, ${out.filter((x) => x.stand === "werkt_niet").length} werkt niet`, "ARNET");
+      return out;
+    },
     async amazonStatus() {
       const configured = ["amazon_client_id", "amazon_client_secret", "amazon_refresh_token", "amazon_seller_id"].every((n) => secrets.has(n as SecretName));
       return { configured, marketplace: "Nederland", last_sync: amazonSynced, last_error: null, items: amazonSynced ? amazonItems.length : 0 };

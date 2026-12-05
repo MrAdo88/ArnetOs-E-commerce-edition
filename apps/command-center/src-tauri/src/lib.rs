@@ -166,6 +166,9 @@ fn refresh_ai_register() {
                     stand = vec![e];
                 }
             }
+            // B414: gekoppelde diensten (winkels, Meta Ads, Notion, Google, Microsoft) hooguit eens per 6 uur
+            // alleen-lezen controleren bij opstarten; meldt eenmalig als een eerder werkende koppeling stuk ging.
+            let _ = arnet_core::koppelingcheck::check_if_stale(&conn, &p, &settings, &Endpoints::default(), 6 * 3600);
             Ok(())
         })();
     });
@@ -2918,6 +2921,7 @@ pub fn run() {
             apps::event_mail_concept,
             apps::event_mail_propose,
             apps::shop_rights_check,
+            apps::connections_check_now,
             apps::stock_sync_get,
             apps::restock_suggestions,
             apps::stock_sync_set,

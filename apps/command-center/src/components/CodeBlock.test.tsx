@@ -43,6 +43,15 @@ describe("tokenize", () => {
     expect(toks.filter((t) => t.c === "tk-tag").map((t) => t.s)).toEqual(["<button", "</button>"]);
   });
 
+  it("een woord met hoofdletter in JSX-tekst is geen type, in een typeplek wel", () => {
+    const toks = tokenize('<button>Back</button>; const x: Foo = new Bar(); Baz.run;', "tsx");
+    const of = (w: string) => toks.find((t) => t.s === w)?.c ?? null;
+    expect(of("Back")).toBeNull();
+    expect(of("Foo")).toBe("tk-type");
+    expect(of("Bar")).toBe("tk-fn");
+    expect(of("Baz")).toBe("tk-type");
+  });
+
   it("Rust: een lifetime is geen tekst, de rest van de regel blijft gekleurd", () => {
     const toks = tokenize("fn f<'a>(x: &'a str) -> u8 { 3 }", "rs");
     expect(toks.some((t) => t.c === "tk-str")).toBe(false);

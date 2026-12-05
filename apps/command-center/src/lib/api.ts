@@ -310,6 +310,7 @@ import type {
   AmazonItem,
   AmazonStatus,
   ShopRights,
+  ConnectionCheckResult,
   ShopContext,
   EventConfig,
   Proof,
@@ -881,6 +882,8 @@ export interface Backend {
   /** Rechten per winkel (B321). */
   shopRights(): Promise<ShopRights[]>;
   shopRightsCheck(): Promise<ShopRights[]>;
+  /** B414: alle koppelingen nu alleen-lezen controleren (AI, winkels, Meta Ads, Notion, Google, Microsoft). */
+  connectionsCheckNow(): Promise<ConnectionCheckResult[]>;
   /** Aanvulvoorstel (B222): alleen advies. */
   restockSuggestions(): Promise<RestockSuggestion[]>;
   /** Voorraad gelijk houden (B212). */
@@ -1608,6 +1611,7 @@ export const tauriBackend: Backend = {
   eventMailProposeBundle: (app) => invoke("event_mail_propose_bundle", { app: app ?? null }),
   shopRights: () => invoke("shop_rights"),
   shopRightsCheck: () => invoke("shop_rights_check"),
+  connectionsCheckNow: () => invoke("connections_check_now"),
   restockSuggestions: () => invoke("restock_suggestions"),
   stockSyncGet: () => invoke("stock_sync_get"),
   stockSyncSet: (enabled, master) => invoke("stock_sync_set", { enabled, master }),

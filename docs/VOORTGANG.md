@@ -18,7 +18,18 @@ Legenda: ✅ klaar · 🔄 bezig · ⏳ nog niet gestart · ⛔ geblokkeerd
 
 
 
+## Alleen-lezen koppelingsproeven (Meta/Notion/Google/Microsoft), eenmalige terugvalmelding & knop in Apps (B414) (05-12)
+
+✅ Gebouwd op `feat/b414-connection-health-probes` (vervolg op B396 uit `docs/ARIA-FEEDBACK.md`).
+**Veranderd:**
+- **Echte alleen-lezen proeven (`koppelingcheck.rs`, `notion.rs`):** *Controleer mijn koppelingen* test nu ook **Meta Ads** (`ads_read` + account), **Notion** (`/users/me`), **Google** (Gmail-profiel) en **Microsoft** (`/me`) in plaats van *"niet getest"*; verstuurt of wijzigt nooit iets.
+- **Eenmalige melding bij `werkt` → `werkt niet` (`koppelingcheck.rs`, `notify.rs`, `Notifications.tsx`):** bewaart standen in `koppeling-standen.json` en zet bij een echte terugval precies één `koppeling`-melding in de meldingswachtrij (nooit bij noodstop).
+- **Opstartcontrole & Apps-knop (`src-tauri/src/lib.rs`, `src-tauri/src/apps.rs`, `Apps.tsx`, `api.ts`, `types.ts`, `mock.ts`):** `check_if_stale` controleert bij opstarten wanneer de laatste test ouder is dan 6 uur; bij **Apps → Koppelingen** staat de knop **Koppelingen nu controleren** met de vijf eerlijke standen en oplostips.
+**Niet getest:** live tegen echte Meta/Notion/Google/Microsoft-API's en live in de gebouwde Windows/macOS/Linux desktop-app.
+
 ## Code in de ARIA-chat als codekaart (B413) (04-12)
+
+**Bijgewerkt 05-12 (na test in de gebouwde app):** de kaart was soms breder dan de chat, waardoor Kopiëren buiten beeld viel; nu blijft hij binnen de chat en scrollen lange regels in de kaart. Een woord met hoofdletter in JSX-tekst (bijv. "Links" tussen tags) kleurt niet meer als type.
 
 **Veranderd:** code in ARIA's chat ziet er nu uit zoals in andere AI-chats: een donkere kaart met de taal bovenin
 (bijv. "TypeScript"), een knop Kopiëren en kleuren. Dat geldt voor codeblokken in haar antwoorden, de diff van een
