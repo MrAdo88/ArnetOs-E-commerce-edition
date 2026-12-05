@@ -9004,6 +9004,48 @@ Map: ${folder ?? "~"}
                 return lines.join("\n");
               })
             : null) ??
+          // B415: een prompt schrijven en uitvoeren (de demo heeft geen echte AI: een vast voorbeeld).
+          (agent === "aria" && /^voer deze prompt uit:/i.test(t)
+            ? "Dit is de demo: hier draait geen echte AI. In de app voert ARIA de prompt nu uit en geeft ze meteen het resultaat."
+            : null) ??
+          // B416: een mail opstellen: alleen de tekst voor de ontvanger in het venster, uitleg erbuiten.
+          (agent === "aria" && /\b(e-?mail|mail)\b/i.test(t) && /\b(stel|schrijf|maak|opstellen|write|draft)\b/i.test(t) && !/\bprompts?\b/i.test(t)
+            ? [
+                "Hier is een concept dat je zo kunt versturen:",
+                "",
+                "```mail",
+                "Onderwerp: Update over je bestelling",
+                "",
+                "Beste [naam],",
+                "",
+                "Bedankt voor je bestelling. Je pakket is vandaag verzonden en komt naar verwachting binnen 2 werkdagen aan.",
+                "",
+                "Met vriendelijke groet,",
+                "[jouw naam]",
+                "```",
+                "",
+                "Vul de naam van de klant en je eigen naam nog in.",
+              ].join("\n")
+            : null) ??
+          (agent === "aria" && /\bprompts?\b/i.test(t) && /\b(schrijf|maak|bedenk|geef|write|create|make)\b/i.test(t)
+            ? [
+                "Hier is een prompt voor een productbeschrijving die je meteen kunt gebruiken:",
+                "",
+                "```prompt",
+                "Rol: je bent een ervaren e-commerce copywriter.",
+                "Doel: een productbeschrijving die bezoekers overtuigt om te kopen.",
+                "Context: product [productnaam] voor [doelgroep]; belangrijkste voordelen: [voordeel 1], [voordeel 2].",
+                "Opdracht:",
+                "1. Schrijf een pakkende titel (max. 60 tekens).",
+                "2. Schrijf 3 korte alinea's: probleem, oplossing, waarom nu.",
+                "3. Sluit af met 4 opsommingstekens met specificaties.",
+                "Eisen: Nederlands, je-vorm, geen overdreven beloftes.",
+                "Uitvoer: titel, tekst en opsomming, samen max. 180 woorden.",
+                "```",
+                "",
+                "Tip: vul de [invulvelden] in via Bewerken en klik op Uitvoeren.",
+              ].join("\n")
+            : null) ??
           (koppelingenGevraagd(t)
             ? `${KOPPELINGEN_KOP} (demo; alleen gelezen, niets verstuurd of gewijzigd):\n\nDit is de demo: er is niets echt gekoppeld, dus er valt niets te testen. In de app test ARNET hier elke AI-aanbieder en winkel alleen lezend, en zegt "niet getest" waar ARNET nog geen testaanroep heeft.`
             : null) ??
