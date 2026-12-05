@@ -66,7 +66,7 @@ pub fn latest_briefing(conn: &Connection) -> Result<Option<Briefing>, String> {
 }
 
 /// Feiten voor de briefing, als korte regels.
-fn facts(conn: &Connection) -> Result<Vec<String>, String> {
+fn facts(conn: &Connection, paths: &Paths) -> Result<Vec<String>, String> {
     let all = agents::list(conn)?;
     let pending = approvals::pending_count(conn)?;
     let spent: i64 = all.iter().map(|a| a.kpi.spent_today_cents).sum();
@@ -90,8 +90,45 @@ fn facts(conn: &Connection) -> Result<Vec<String>, String> {
             crate::db::money(shop.revenue_today_cents, shop.currency.as_deref().unwrap_or("EUR")),
             shop.orders_today
         ));
+        if let Some(drop) = crate::notify::sales_drop_text(&shop.revenue_last_7_days) {
+            lines.push(format!("Omzetdaling: {drop}"));
+        }
         if !shop.low_stock.is_empty() {
             lines.push(format!("Bijna uitverkocht: {}", shop.low_stock.join(", ")));
+        }
+    }
+    let day_start = crate::db::local_day_start();
+    let blocked_today = approvals::list(conn, Some(approvals::GEBLOKKEERD), 50)?
+        .into_iter()
+        .filter(|a| a.created_at >= day_start || a.decided_at.as_deref().unwrap_or("") >= day_start.as_str())
+        .count();
+    if blocked_today > 0 {
+        lines.push(format!("Geblokkeerde uitgaven vandaag door budgetlimiet: {blocked_today}"));
+    }
+    let waiting_work = crate::werk::needs_user(conn, 10)?;
+    if !waiting_work.is_empty() {
+        let titles: Vec<String> = waiting_work.iter().take(3).map(|w| format!("{}: {}", w.agent_name, w.title)).collect();
+        lines.push(format!("Opdrachten die op jouw input wachten: {} ({})", waiting_work.len(), titles.join("; ")));
+    }
+    let since_24h = crate::store::minutes_ago(24 * 60);
+    let failed_actions: i64 = conn
+        .query_row(
+            "SELECT COUNT(*) FROM app_actions WHERE status IN ('mislukt', 'onzeker') AND updated_at >= ?1",
+            [since_24h],
+            |r| r.get(0),
+        )
+        .map_err(err)?;
+    if failed_actions > 0 {
+        lines.push(format!("Mislukte of onzekere goedgekeurde acties (laatste 24 uur): {failed_actions}"));
+    }
+    let mut adv_stmt = conn.prepare("SELECT text FROM marketing_advice WHERE day = ?1 ORDER BY campaign_id").map_err(err)?;
+    let advices: Vec<String> = adv_stmt.query_map([&today()], |r| r.get(0)).map_err(err)?.collect::<Result<_, _>>().map_err(err)?;
+    for adv in advices.into_iter().take(3) {
+        lines.push(format!("Advertentie-advies: {adv}"));
+    }
+    if let Ok(sd) = crate::gebeurtenissen::self_done_today(conn, paths) {
+        if !sd.items.is_empty() {
+            lines.push(format!("Zelfstandig uitgevoerd vandaag (routines/automatiseringen/gebeurtenissen): {}", sd.items.len()));
         }
     }
     if let Some(r) = crate::finance::latest_report(conn)?.filter(|r| r.day == crate::db::today()) {
@@ -127,17 +164,15 @@ const SYSTEM: &str = "Je bent de CEO-agent van ARNET OS, het besturingssysteem v
 Schrijf een korte dagelijkse briefing in eenvoudig Nederlands (maximaal 6 zinnen). Noem eerst wat aandacht nodig heeft, \
 dan wat goed ging. Verzin geen cijfers: gebruik alleen de feiten die je krijgt.";
 
-/// Maakt de briefing van vandaag als die er nog niet is. Probeert de gekozen AI;
-/// lukt dat niet, dan een vaste tekst (en die keuze komt in het logboek).
-pub fn daily_briefing(conn: &Connection, paths: &Paths, settings: &Settings, endpoints: &Endpoints) -> Result<Option<Briefing>, String> {
+fn build_and_save_briefing(
+    conn: &Connection,
+    paths: &Paths,
+    settings: &Settings,
+    endpoints: &Endpoints,
+    log_action: &str,
+) -> Result<Briefing, String> {
     let day = today();
-    let exists: bool = conn
-        .query_row("SELECT EXISTS(SELECT 1 FROM briefings WHERE day = ?1)", [&day], |r| r.get(0))
-        .map_err(err)?;
-    if exists {
-        return Ok(None);
-    }
-    let lines = facts(conn)?;
+    let lines = facts(conn, paths)?;
     let prompt = format!("Feiten van vandaag ({day}):\n{}", lines.join("\n"));
     let (source, text) = match crate::agentconfig::generate(conn, settings, endpoints, "ceo", SYSTEM, &prompt) {
         Ok(text) => (format!("ai:{}", settings.ai_provider), text),
@@ -152,8 +187,28 @@ pub fn daily_briefing(conn: &Connection, paths: &Paths, settings: &Settings, end
         params![day, source, text, created_at],
     )
     .map_err(err)?;
-    append_log(paths, CEO, "Dagelijkse briefing gemaakt", &format!("Bron: {source}"))?;
-    Ok(Some(Briefing { day, source, text, created_at }))
+    append_log(paths, CEO, log_action, &format!("Bron: {source}"))?;
+    Ok(Briefing { day, source, text, created_at })
+}
+
+/// Maakt de briefing van vandaag als die er nog niet is. Probeert de gekozen AI;
+/// lukt dat niet, dan een vaste tekst (en die keuze komt in het logboek).
+pub fn daily_briefing(conn: &Connection, paths: &Paths, settings: &Settings, endpoints: &Endpoints) -> Result<Option<Briefing>, String> {
+    let day = today();
+    let exists: bool = conn
+        .query_row("SELECT EXISTS(SELECT 1 FROM briefings WHERE day = ?1)", [&day], |r| r.get(0))
+        .map_err(err)?;
+    if exists {
+        return Ok(None);
+    }
+    build_and_save_briefing(conn, paths, settings, endpoints, "Dagelijkse briefing gemaakt").map(Some)
+}
+
+/// B398: maakt op verzoek van de gebruiker direct een actuele briefing met de laatste echte feiten
+/// (na een prestatiecontrole van alle agents).
+pub fn refresh_briefing(conn: &Connection, paths: &Paths, settings: &Settings, endpoints: &Endpoints) -> Result<Briefing, String> {
+    evaluate(conn, paths)?;
+    build_and_save_briefing(conn, paths, settings, endpoints, "Briefing vernieuwd")
 }
 
 #[cfg(test)]
@@ -263,5 +318,58 @@ mod tests {
         assert_eq!((b.source.as_str(), b.text.as_str()), ("ai:ollama", "Twee dingen vragen aandacht."));
         let req = &h.join().unwrap()[0];
         assert!(req.contains("Goedkeuringen die op de gebruiker wachten"), "de AI krijgt de echte feiten");
+    }
+
+    #[test]
+    fn b398_refresh_briefing_includes_blocked_work_and_budget_blocks() {
+        let (_d, p, conn) = setup();
+        // Budget-geblokkeerde uitgave vandaag.
+        agents::set_limits(&conn, &p, "marketing", 0, Some(1_000)).unwrap();
+        let t = tasks::create(&conn, "marketing", "Meta campagne", "", false).unwrap();
+        approvals::request(
+            &conn,
+            &p,
+            approvals::Request {
+                task_id: t.id,
+                agent_id: "marketing",
+                kind: approvals::UITGAVE,
+                title: "Dagbudget verhogen",
+                detail: "",
+                amount_cents: Some(5_000),
+                platform: Some("meta_ads"),
+            },
+        )
+        .unwrap();
+        // Opdracht die op input van de gebruiker wacht.
+        let w = crate::werk::create(
+            &conn,
+            &p,
+            &crate::werk::NewWork {
+                agent_id: "marketing".into(),
+                title: "Nieuwsbrief goedkeuren".into(),
+                description: "Concept klaarzetten".into(),
+                required_outputs: String::new(),
+                acceptance_criteria: String::new(),
+                priority: 2,
+            },
+        )
+        .unwrap();
+        conn.execute(
+            "UPDATE work_items SET state = 'BLOCKED', next_action = 'Kies de verzendlijst' WHERE id = ?1",
+            [w.id],
+        )
+        .unwrap();
+        // Onderpresterende agent → refresh_briefing voert eerst evaluate uit.
+        for s in [tasks::MISLUKT, tasks::MISLUKT, tasks::KLAAR, tasks::KLAAR] {
+            finish(&conn, "dropshipping", s);
+        }
+
+        let settings = Settings { ollama_url: "http://127.0.0.1:9".into(), ..Settings::default() };
+        let b = refresh_briefing(&conn, &p, &settings, &Endpoints::default()).unwrap();
+        assert_eq!(b.source, "sjabloon");
+        assert!(b.text.contains("Geblokkeerde uitgaven vandaag door budgetlimiet: 1"), "{}", b.text);
+        assert!(b.text.contains("Opdrachten die op jouw input wachten: 1 (Marketing: Nieuwsbrief goedkeuren)"), "{}", b.text);
+        assert!(b.text.contains("Dropshipping onderpresteert"), "{}", b.text);
+        assert_eq!(latest_briefing(&conn).unwrap().unwrap(), b);
     }
 }

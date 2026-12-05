@@ -371,6 +371,28 @@ pub async fn event_runs() -> Result<Vec<arnet_core::gebeurtenissen::EventRun>, S
     blocking(move || arnet_core::gebeurtenissen::recent(&db::open(&p)?, 10)).await
 }
 
+/// B401 (ARIA-feedback): dagoverzicht "Dit deed ik zelf" (routines, automatiseringen, gebeurtenissen en automatische daglimiet-goedkeuringen).
+#[tauri::command]
+pub async fn self_done_today() -> Result<arnet_core::gebeurtenissen::SelfDoneSummary, String> {
+    let p = paths()?;
+    blocking(move || arnet_core::gebeurtenissen::self_done_today(&db::open(&p)?, &p)).await
+}
+
+/// B407: proactieve voorstellen voor gebeurtenissen die nog uit staan (op basis van echte gegevens/vragen).
+#[tauri::command]
+pub async fn event_suggestions() -> Result<Vec<arnet_core::gebeurtenissen::EventSuggestion>, String> {
+    let p = paths()?;
+    blocking(move || arnet_core::gebeurtenissen::suggest_events(&db::open(&p)?, &p)).await
+}
+
+/// B407: zet alle klare mailconcepten uit gebeurtenissen gebundeld klaar bij Goedkeuringen (verstuurt niets).
+#[tauri::command]
+pub async fn event_mail_propose_bundle(app: Option<String>) -> Result<arnet_core::gebeurtenissen::ConceptBundleResult, String> {
+    let p = paths()?;
+    let settings = store::load_settings(&p)?;
+    blocking(move || arnet_core::gebeurtenissen::propose_ready_mail_bundle(&db::open(&p)?, &p, &settings, app.as_deref())).await
+}
+
 /// B355: werk uit een zakelijke gebeurtenis, met of er al een mailkaart klaarstaat.
 #[tauri::command]
 pub async fn event_mail_work() -> Result<Vec<arnet_core::gebeurtenissen::MailWerk>, String> {
@@ -413,6 +435,31 @@ pub async fn shop_rights() -> Result<Vec<arnet_core::winkelrechten::ShopRights>,
 pub async fn shop_rights_check() -> Result<Vec<arnet_core::winkelrechten::ShopRights>, String> {
     let p = paths()?;
     blocking(move || arnet_core::winkelrechten::check(&db::open(&p)?, &arnet_core::store::load_settings(&p)?)).await
+}
+
+/// B414: alle koppelingen nu alleen-lezen controleren (AI, winkels, Meta Ads, Notion, Google, Microsoft).
+/// Verstuurt, plaatst of wijzigt nooit iets; legt bij terugval (`werkt` → `werkt_niet`) één melding vast.
+#[tauri::command]
+pub async fn connections_check_now() -> Result<Vec<arnet_core::koppelingcheck::Uitkomst>, String> {
+    let p = paths()?;
+    blocking(move || {
+        let conn = db::open(&p)?;
+        let settings = arnet_core::store::load_settings(&p)?;
+        arnet_core::koppelingcheck::controleer(&conn, &p, &settings, &Endpoints::default())
+    })
+    .await
+}
+
+/// B415 (vervolg B397): directe alleen-lezen nacontrole van winkelacties uit de afgelopen 24 uur (herhaalt nooit een wijziging).
+#[tauri::command]
+pub async fn business_recheck_now() -> Result<arnet_core::bedrijfsacties::RecheckReport, String> {
+    let p = paths()?;
+    blocking(move || {
+        let conn = db::open(&p)?;
+        let settings = arnet_core::store::load_settings(&p)?;
+        arnet_core::bedrijfsacties::recheck_now(&conn, &p, &settings, &Endpoints::default())
+    })
+    .await
 }
 
 // --- Amazon (B312) ---

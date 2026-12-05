@@ -346,6 +346,34 @@ pub async fn aria_running_apps() -> Result<Vec<InstalledApp>, String> {
     .await
 }
 
+/// B418: een afbeelding van internet (bijv. een productfoto in ARIA's antwoord) als `data:`-adres, via dezelfde
+/// openbare, gecontroleerde ophaalweg als pagina's lezen. Geen echte foto of lezen uit: `None`.
+#[tauri::command]
+pub async fn aria_image(url: String) -> Result<Option<String>, String> {
+    crate::blocking_task(move || {
+        let p = paths()?;
+        if aria_acties::check(&p, &store::load_settings(&p)?, "navigeren").is_err() {
+            return Ok(None);
+        }
+        Ok(arnet_core::aria_web::photo(&url))
+    })
+    .await
+}
+
+/// B412: het logo van een site die ARIA bezoekt, als `data:`-adres (zelfde openbare, gecontroleerde ophaalweg als
+/// pagina's lezen). Geen logo of lezen uit: `None`, dan toont de chat een letter.
+#[tauri::command]
+pub async fn aria_favicon(host: String) -> Result<Option<String>, String> {
+    crate::blocking_task(move || {
+        let p = paths()?;
+        if aria_acties::check(&p, &store::load_settings(&p)?, "navigeren").is_err() {
+            return Ok(None);
+        }
+        Ok(arnet_core::aria_web::favicon(&host))
+    })
+    .await
+}
+
 /// De openbare versie van een webpagina lezen: titel, koppen, begin van de tekst en waarschuwingen
 /// (B131, v4 fase B). Paginatekst is data, nooit een opdracht.
 #[tauri::command]
@@ -527,6 +555,44 @@ pub async fn aria_web_search(query: String) -> Result<arnet_core::zoeken::Zoekre
         r
     })
     .await
+}
+
+/// B410: informatie opzoeken zoals een chatassistent: zoeken en de beste pagina's op de achtergrond lezen (geen
+/// browser, zonder inlog of cookies). Paginatekst is data voor ARIA, nooit een opdracht.
+#[tauri::command]
+pub async fn aria_web_research(query: String) -> Result<arnet_core::zoeken::Onderzoek, String> {
+    crate::blocking_task(move || {
+        let p = paths()?;
+        aria_acties::check(&p, &store::load_settings(&p)?, "lezen")?;
+        let r = arnet_core::zoeken::onderzoek(&arnet_core::ai::Endpoints::default(), &query);
+        let detail = match &r {
+            Ok(o) => format!("{}: {} bron(nen), {} gelezen", o.aanbieder, o.bronnen.len(), o.bronnen.iter().filter(|b| !b.alleen_fragment).count()),
+            Err(e) => e.clone(),
+        };
+        let _ = aria_acties::record(&p, "zoeken", &format!("opzoeken: {}", query.chars().take(80).collect::<String>()), if r.is_ok() { "gelukt" } else { "mislukt" }, &detail);
+        r
+    })
+    .await
+}
+
+/// Terugkijken en zoeken in eerdere gesprekken en uitkomsten van de gebruiker (alleen lezen binnen ARNET).
+#[tauri::command]
+pub fn aria_search_conversations(
+    query: String,
+    exclude_conversation_id: Option<i64>,
+    limit: Option<usize>,
+) -> Result<Vec<arnet_core::assistent::PastConversationHit>, String> {
+    let conn = super::conn()?;
+    let hits = arnet_core::brain_core::zoek_gesprekken(&conn, &query, exclude_conversation_id, limit.unwrap_or(8))?;
+    if let Ok(p) = paths() {
+        let veilig = if arnet_core::geheugen::looks_secret(&query) {
+            "(verborgen zoekterm)".to_string()
+        } else {
+            query.chars().take(80).collect::<String>()
+        };
+        let _ = aria_acties::record(&p, "zoeken", &format!("eerdere gesprekken: {veilig}"), "gelukt", &format!("{} treffer(s)", hits.len()));
+    }
+    Ok(hits)
 }
 
 /// Laatste nieuws (B156): NOS en Tweakers, met bron, link en tijd. `topic`: "algemeen" of "tech".
@@ -717,6 +783,18 @@ pub fn aria_arnet_source_backups() -> Result<Vec<arnet_core::arnet_broncode::Bac
 }
 
 /// Vaste tests op de lokale ArnetOS-broncode draaien (`core`, `ui` of `tauri`; alleen na bevestiging).
+/// B399: een terminalopdracht die ARIA voorstelde uitvoeren, nadat de gebruiker op "Uitvoeren" klikte.
+/// Noodstop en ARIA-rechten ("beheren") worden in de kern gecontroleerd; de uitkomst staat in het actielogboek.
+#[tauri::command]
+pub async fn aria_terminal_run(opdracht: String, map: Option<String>) -> Result<String, String> {
+    crate::blocking_task(move || {
+        let p = paths()?;
+        let settings = store::load_settings(&p)?;
+        arnet_core::aria_terminal::uitvoeren(&p, &settings, &opdracht, map.as_deref()).map(|u| u.tekst())
+    })
+    .await
+}
+
 #[tauri::command]
 pub async fn aria_arnet_source_test(target: String) -> Result<String, String> {
     crate::blocking_task(move || {

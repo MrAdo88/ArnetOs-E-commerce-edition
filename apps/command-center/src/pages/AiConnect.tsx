@@ -425,7 +425,7 @@ function Dunky({ o, model, reload }: { o: AiConnectOverview; model: EigenModel; 
 
 /** Activiteitencentrum: wat AI-koppelingen, de browser en de AI-modellen recent deden (uit het logboek). */
 /** B148 (AUIC fase 2): verbruik per model uit de eigen boekhouding van ARNET. */
-const SOURCE_LABEL: Record<ToolEntry["source"], string> = { agents: "Agents", ai_koppeling: "AI-koppeling", connector: "Koppeling" };
+const SOURCE_LABEL: Record<ToolEntry["source"], string> = { agents: "Agents", ai_koppeling: "AI-koppeling", connector: "Koppeling", aria: "ARIA" };
 
 /** B234: één register van al het gereedschap: wat er is, wat het mag en wat het riskeert. */
 export function ToolRegistry() {

@@ -18,11 +18,292 @@ Legenda: ✅ klaar · 🔄 bezig · ⏳ nog niet gestart · ⛔ geblokkeerd
 
 
 
+## Lokale sessies: ARIA werkt in een eigen map (B420) (05-12)
 
+✅ Gebouwd op `feature/aria-lokale-sessies`.
+**Veranderd:** in Gesprekken staat een knop **Lokale sessie**: kies een bestaande map of maak een nieuwe map (onder
+Documenten/ARNET Werk). ARIA weet in die sessie welke bestanden er staan en kan ze bekijken, doorzoeken en lezen. Een
+nieuw of aangepast bestand stelt ze voor met een diff; pas na **Toepassen** wordt het geschreven (met back-up, Ongedaan
+maken zet het terug in díe map). Terminalopdrachten die ze voorstelt, draaien in de werkmap. Via het menu van een
+sessie kun je een werkmap kiezen of loskoppelen; bovenin staat de map (klik = openen in Verkenner).
+**Getest (door Claude):** Rust `werkmap::b420_*` (maken, kiezen, pad buiten de map geweigerd, lezen/zoeken, wijzigen en
+terugzetten, back-up van een andere map geweigerd), `assistent`/`brain_core` (register en ARIA kennen dezelfde
+handelingen); frontend `LokaleSessie.test.tsx` (opdrachtzinnen, maken pas na Toepassen, ongedaan maken, rechten, knop in
+Gesprekken), plus de bestaande sessie-, broncode- en ARIA-actietests.
+**Niet getest:** live met een echte AI in de gebouwde desktop-app en het systeemvenster voor map kiezen.
+## Productfoto's in de chat (B418) (05-12)
 
+⏳ Op de werktak `feature/aria-productbeelden`.
+**Veranderd:** vraag je ARIA naar een product (bijv. een goedkope laptop), dan krijg je per aanrader de naam, prijs, winkel,
+link én een foto. ARNET haalt de foto's zelf veilig op; klik op een foto om hem in de ARNET Browser te openen.
 
+**Zelf testen:** "zoek een goedkope laptop" → per laptop een kopje met prijs, foto en link.
 
+## Uitgestelde nacontrole & eind-van-de-dagcontrole voor winkelroutines (B417) (05-12)
 
+✅ Gebouwd op `feat/b417-post-action-recheck` (vervolg op B397 uit `docs/ARIA-FEEDBACK.md` fase 4).
+**Veranderd:**
+- **Alleen-lezen `Performer::verify` (`apps.rs`, `shopify_schrijven.rs`, `woo.rs`, `bol.rs`, `amazon.rs`):** leest uitgevoerde prijs-, voorraad- en statusacties terug zonder ooit opnieuw te schrijven.
+- **Uitgestelde controle (≥ 5 min) & avondcontrole voor routines (`bedrijfsacties.rs`, `runtime.rs`, `notify.rs`):** waardeert eerdere `onzeker`-acties die nu kloppen op naar `gedaan`, markeert afwijkingen als `onzeker` met eenmalige melding (`nacontrole:{id}`), controleert vanaf 18:00 alle routines van vandaag, en blokkeert bij noodstop.
+- **Directe knop in Taken (`src-tauri/src/apps.rs`, `Automations.tsx`, `api.ts`, `types.ts`, `mock.ts`):** knop **Nacontrole nu uitvoeren** in *"Dit deed ARNET vandaag zelf"*.
+**Niet getest:** live tegen echte Shopify/WooCommerce/bol.com/Amazon-winkels en live in de gebouwde desktop-app.
+
+## Prompts schrijven en uitvoeren, mails in een eigen venster (B415, B416) (05-12)
+
+⏳ Op de werktak `feature/aria-prompts`.
+**Veranderd:** vraag ARIA om een prompt en je krijgt een promptkaart met Bewerken, Kopiëren en **Uitvoeren** (ARIA voert
+hem dan meteen uit). Vraag je om een mail of bericht, dan staat alleen de tekst voor de ontvanger in een eigen venster met
+Kopiëren (en het onderwerp apart); wat ARIA tegen jou zegt, staat erbuiten. ARIA verstuurt zelf niets.
+
+**Zelf testen:** "schrijf een prompt voor een productbeschrijving" → klik Uitvoeren. "Stel een mail op aan een klant
+wiens bestelling te laat is" → in het venster alleen onderwerp en mailtekst, daaronder wat je nog moet invullen.
+
+**Getest:** `assistent::` (incl. `b415_*`, `b416_*`, compacte opdracht nog ruim kleiner) op Windows (GNU); UI: tsc,
+`PromptCard`, `CodeBlock`, `ChatFollowUp`, `ChatAiAction`, `ChatResearch`, `ChatSources`, `ChatReports`, `ChatBroncode`,
+`ariaActies`; in de browser-preview geklikt (mailvenster, promptkaart, Uitvoeren). **Niet getest:** tegen een echt model.
+
+## Alleen-lezen koppelingsproeven (Meta/Notion/Google/Microsoft), eenmalige terugvalmelding & knop in Apps (B414) (05-12)
+
+✅ Gebouwd op `feat/b414-connection-health-probes` (vervolg op B396 uit `docs/ARIA-FEEDBACK.md`).
+**Veranderd:**
+- **Echte alleen-lezen proeven (`koppelingcheck.rs`, `notion.rs`):** *Controleer mijn koppelingen* test nu ook **Meta Ads** (`ads_read` + account), **Notion** (`/users/me`), **Google** (Gmail-profiel) en **Microsoft** (`/me`) in plaats van *"niet getest"*; verstuurt of wijzigt nooit iets.
+- **Eenmalige melding bij `werkt` → `werkt niet` (`koppelingcheck.rs`, `notify.rs`, `Notifications.tsx`):** bewaart standen in `koppeling-standen.json` en zet bij een echte terugval precies één `koppeling`-melding in de meldingswachtrij (nooit bij noodstop).
+- **Opstartcontrole & Apps-knop (`src-tauri/src/lib.rs`, `src-tauri/src/apps.rs`, `Apps.tsx`, `api.ts`, `types.ts`, `mock.ts`):** `check_if_stale` controleert bij opstarten wanneer de laatste test ouder is dan 6 uur; bij **Apps → Koppelingen** staat de knop **Koppelingen nu controleren** met de vijf eerlijke standen en oplostips.
+**Niet getest:** live tegen echte Meta/Notion/Google/Microsoft-API's en live in de gebouwde Windows/macOS/Linux desktop-app.
+
+## Code in de ARIA-chat als codekaart (B413) (04-12)
+
+**Bijgewerkt 05-12 (na test in de gebouwde app):** de kaart was soms breder dan de chat, waardoor Kopiëren buiten beeld viel; nu blijft hij binnen de chat en scrollen lange regels in de kaart. Een woord met hoofdletter in JSX-tekst (bijv. "Links" tussen tags) kleurt niet meer als type.
+
+**Veranderd:** code in ARIA's chat ziet er nu uit zoals in andere AI-chats: een donkere kaart met de taal bovenin
+(bijv. "TypeScript"), een knop Kopiëren en kleuren. Dat geldt voor codeblokken in haar antwoorden, de diff van een
+codevoorstel (regels erbij groen, eraf rood), een gelezen stuk broncode (met regelnummers in een eigen kolom) en
+zoektreffers in de broncode.
+
+**Zelf testen:** vraag ARIA "lees arnetos bestand apps/command-center/src/components/AriaOutput.tsx regels 120-160"
+of "geef een voorbeeld van een React-knop in TypeScript". Klik op Kopiëren: de code staat op het klembord, zonder regelnummers.
+
+**Getest:** `CodeBlock.test.tsx` (12) en de chat-tests `ChatBroncode`, `ChatReports`, `ChatLink`, `ChatResearch`,
+`BrainAdviceReport` (33), `tsc`. **Niet getest:** in de echte app (pas na opnieuw bouwen).
+
+## Onderzoek als kleine werkstappen met sitelogo's (B412) (04-12)
+
+⏳ Op de werktak `feature/aria-onderzoek-proces`.
+**Veranderd:** zoekt ARIA op internet, dan zie je dat nu als kleine grijze werkstappen, net als bij nadenken: wat ze
+zoekt en welke site ze nu leest, met het logo van die site. Als ze klaar is, klapt het in tot één regel
+("3 websites onderzocht" met de logo's). De lijst met site-knoppen onder het antwoord is weg.
+
+**Zelf testen:** vraag ARIA "wat is op dit moment de beste budgetlaptop?". Tijdens het antwoorden hoort er kleine tekst te
+staan als "tweakers.net lezen…" met het logo van Tweakers; daarna één ingeklapte regel.
+
+**Getest:** `aria_web::` (incl. `b412_*`), `zoeken::`, `bronnen::`; UI: tsc, `ChatResearch`, `ChatSources`,
+`ChatFollowUp`, `ChatAiAction`, `ChatBroncode`, `ariaActies`; uiterlijk gecontroleerd in de browser-preview.
+**Niet getest:** echte logo's ophalen in de geïnstalleerde app.
+
+## Windows time-outdetectie voor OpenAI-spraak & schone Windows-clippy (B411) (04-12)
+
+✅ Gebouwd op `fix/b411-windows-timeout-and-clippy`.
+**Veranderd:**
+- **OpenAI-spraak time-out op Windows (`spraak_online.rs`, `ai.rs`):** hergebruikt nu `ai::is_timeout` (controleert `io::ErrorKind::TimedOut`/`WouldBlock` en Windows error `10060`), zodat time-outs op Nederlandstalige Windows niet meer onterecht als *"geen internet?"* gelden en eerlijk bij de maandlimiet (`maybe_billed`) meetellen.
+- **0 Windows-waarschuwingen (`brain_checkpoint_sidecar.rs`, `arnet_llm_native.rs`, `spraak_onderbreken.rs`, `aria_terminal.rs`):** Unix-only imports/test-helpers achter `#[cfg(unix)]` geplaatst en `field_reassign_with_default` in `aria_terminal.rs` opgelost zodat `cargo clippy --all-targets -- -D warnings` op Windows schoon slaagt.
+**Getest:** `spraak_online::tests` + `aria_terminal::tests` (16/16 op Windows), `cargo clippy --all-targets -- -D warnings` in `arnet-core`, `runtime` en `src-tauri`, en `runtime` build. **Niet getest:** tegen het echte OpenAI (kost geld).
+
+## ARIA zoekt op in één stap, zonder browser (B410) (04-12)
+
+⏳ Op de werktak `feature/aria-web-zoeken`.
+**Veranderd:** bovenop het onderzoek van B407: vraag je ARIA iets van buiten ARNET (nieuws, prijzen, producten, regels),
+dan zoekt ze het meteen zelf op, zonder te vragen en zonder browser. ARNET zoekt en leest de beste 4 pagina's tegelijk
+op de achtergrond (één per website, alleen openbare adressen, zonder jouw inlog of cookies), en ARIA antwoordt in één
+vervolgstap met [1], [2] in de tekst. De gelezen sites staan op de onderzoekskaart en onder het antwoord. Google openen
+in de browser doet ze alleen nog als je daar zelf om vraagt.
+
+**Zelf testen:** vraag ARIA "wat kost de nieuwste iPhone in Nederland?". Er gaat geen browser open; de kaart toont
+"Opzoeken op internet…" en daarna de gelezen sites, en ARIA antwoordt met bronnummers.
+
+**Getest:** `zoeken::`, `brain_core::`, `assistent::`, `aria_web::` (Windows, GNU-toolchain), de echte zoekopdracht
+`echt_onderzoek` (4 pagina's gelezen in ±3 s) en de vitest-tests voor `ariaActies`, `ChatResearch` en de vervolgstap.
+**Niet getest:** tegen een echt model in de app.
+## Concepten als routine (B409) (04-12)
+
+✅ Op main (PR #622).
+**Veranderd:** bij Automatiseringen kies je nu wat er met het resultaat gebeurt: **Bewaren bij Taken** (zoals voorheen) of
+**Als mail klaarzetten bij Goedkeuringen**, met een vaste ontvanger en Gmail of Outlook. Na elke geslaagde uitvoering staat de
+mail klaar bij Goedkeuringen onder "Concepten van routines". Er gaat niets vanzelf weg: pas als jij goedkeurt, wordt hij verstuurd.
+Lukt klaarzetten niet (noodstop, pauze, geen mail gekoppeld, [haken] in de tekst), dan staat de reden bij de uitvoering en in de melding.
+
+**Zelf testen:** maak een automatisering "Herinnering open facturen" voor Facturatie, kies "Als mail klaarzetten", vul je eigen
+adres in en klik bij de automatisering op "Nu uitvoeren". Na afloop staat de mail bij Goedkeuringen → Concepten van routines.
+## Gebeurtenissen in de ARIA-chat, proactieve voorstellen & gebundelde concepten (B408) (04-12)
+
+✅ Gebouwd op `feat/b407-events-chat-and-suggestions` (aanvulling op B401 en B406 uit `docs/ARIA-FEEDBACK.md`).
+**Veranderd:**
+- **Gebeurtenissen vanuit de ARIA-chat (`ariaActies.ts`, `assistent.rs`, `mock.ts`):** *"toon mijn gebeurtenissen"*, *"zet gebeurtenis factuur te laat aan"* en *"zet lage voorraad uit"* (altijd met bevestigingskaart, nooit door de AI, nooit aanzetten bij noodstop).
+- **Proactieve gebeurtenis-voorstellen (`gebeurtenissen.rs`, `planner.rs`, `apps.rs`, `Automations.tsx`, `mock.ts`):** stelt uitgeschakelde gebeurtenissen voor op basis van echte gegevens of herhaalde vragen, met 1-klik **Aanzetten** en **Negeren** (hergebruikt `workflow-suggesties-genegeerd.json`).
+- **Gebundeld mailconcepten naar Goedkeuringen (`gebeurtenissen.rs`, `apps.rs`, `Automations.tsx`):** knop *"Alle klare concepten naar Goedkeuringen zetten"* plaatst volledige afgeronde gebeurtenis-mailconcepten in één keer bij Goedkeuringen via `mail_klaarzetten` (verstuurt nooit zelf).
+**Niet getest:** live in de gebouwde Windows/macOS/Linux desktop-app.
+
+## ARIA doet onderzoek op internet en laat de sites zien (B407) (04-12)
+
+⏳ Op de werktak `feature/aria-webonderzoek`.
+**Veranderd:** vraag je ARIA iets over de wereld (prijzen, nieuws, een product, een regel), dan zoekt ze eerst op
+internet (DuckDuckGo, daarna Wikipedia), leest ze 2–4 van de beste pagina's en geeft ze dan één duidelijk antwoord: eerst
+de kern, dan de punten of een tabel, met per feit de site. In de chat zie je live wat ze zoekt en welke sites ze leest
+(zoals bij ChatGPT en Grok), en onder het antwoord staan de gelezen sites als klikbare bron. Pagina's worden beter gelezen:
+de echte tekst zonder menu's, met tabellen en de omschrijving.
+
+**Zelf testen:** vraag ARIA "wat is op dit moment de beste budgetlaptop en wat kost hij?". Je hoort een onderzoekskaart te
+zien met de zoekopdracht en daarna 2–4 sites, en onder het antwoord "Bron: Internet (… sites: …)" met klikbare sites.
+
+**Getest:** `aria_web::`, `zoeken::`, `bronnen::`, `brain_core::` en `assistent::` (Windows, GNU-toolchain); UI: tsc en
+`ChatResearch`, `ariaActies`, `ChatBroncode`, `ChatSources`, `ChatFollowUp`. **Niet getest:** tegen een echt model in de app.
+
+## Concepten als routine: bestond al, ARIA weet het nu (B406) (04-12)
+
+⏳ Op de werktak `claude/concepten-routine`.
+**Veranderd:** ARIA wist niet dat ARNET al vanzelf concepten klaarzet: betalingsherinneringen voor te late facturen,
+conceptantwoorden op klantmails, de dagelijkse briefing, en alles wat je als automatisering instelt. Ze zei dat routines
+alleen prijs en voorraad kunnen. Nu staat het in haar beschrijving van zichzelf, met de echte stand (bijv. "Klantenservice
+staat uit") en hoe je zelf een terugkerend concept maakt.
+
+**Zelf testen:** vraag ARIA "kun je elke ochtend herinneringen en klantmails voor me klaarzetten?". Ze hoort te zeggen
+dat herinneringen al vanzelf klaarstaan, of Klantenservice aan staat, en hoe je een automatisering maakt.
+
+**Getest:** `b406_*`, `b345_*` en `brain_core::` (Windows, GNU-toolchain). **Niet getest:** tegen een echt model in de app.
+
+## Bronregel eerlijker bij brancheschattingen (B405) (04-12)
+
+⏳ Op de werktak `claude/bronregel-getallen`.
+**Veranderd:** noemt ARIA een getal dat niet uit je gegevens komt (bijvoorbeeld een normale conversie voor de branche),
+dan staat er nu "Eigen inschatting" onder in plaats van "Shopify · Administratie", ook als ARNET wel winkelgegevens meegaf.
+Getallen worden herkend los van de schrijfwijze (€69,00 = €69).
+
+**Zelf testen:** vraag eerst "hoe ging de verkoop deze week?" en daarna "wat is een normale conversie voor een webshop?".
+Onder het tweede antwoord hoort "Bron: Eigen inschatting (geen gemeten bron)".
+
+**Getest:** `bronnen::` (incl. `b405_*`), alle `assistent::` en `brain_core::`-tests en clippy (Windows, GNU-toolchain).
+**Niet getest:** tegen een echt model in de app.
+
+## ARIA leest documenten en webpagina's en stelt terminalopdrachten voor (B404) (04-12)
+
+✅ Samengevoegd in main via PR #606 (akkoord founder); nog geen release.
+**Veranderd:**
+- **Nieuwe handelingen (`brain_core.rs`, `assistent.rs`):** `bestand_lezen`, `webpagina_lezen` en `terminal_opdracht`; ARIA's instructies uitgebreid, vervolgstappen mogen ook verder lezen.
+- **Terminal (`aria_terminal.rs`, `src-tauri/src/aria.rs` → `aria_terminal_run`):** alleen na de klik op Uitvoeren; noodstop, recht "beheren", tijdslimiet 120 s, uitvoer ingekort, actielogboek.
+- **Chat (`ariaActies.ts`, `Chat.tsx`, `mock.ts`, i18n):** kaart met de exacte opdracht en Uitvoeren / Niet doen; na lezen of uitvoeren gaat ARIA zelf verder met de uitkomst.
+**Getest:** UI-tests (`ariaActies.test.tsx`, `ChatBroncode.test.tsx`) en typecontrole groen; Rust-tests voor `aria_terminal`, `assistent` en `brain_core`.
+**Niet getest:** in de gebouwde desktop-app met een echt taalmodel.
+
+## Lokale Ollama-snelheid & 5 live-QA veiligheids- en betrouwbaarheidsfixes (B403) (03-12)
+
+✅ Gebouwd op `fix/ollama-local-and-qa-safety` (voortkomend uit live QA op Windows met `claude-opus-5-5`, `dunky:premium` en `mule:fast`).
+**Veranderd:**
+- **Lokale Ollama sneller en stabieler (`ai.rs`, `assistent.rs`):** `/api/generate` stuurt nu standaard `"keep_alive": "30m"`; lokale Ollama-beurten gebruiken de compacte systeemprompt `system_compact` (vaste prefix voor KV-cache, alle veiligheidsregels behouden) en `over_arnet` negeert winkelnamen (`arnet-test`), eigen btw-rekensommen (`incl. 21% btw`), `concept-post(s)` en ontkenningen (`niets plaatsen`, `niet mailen`).
+- **Eigen btw-rekensommen toegestaan (`geheugen.rs`):** `about_changing_rules` blokkeert geen marge-/ROAS-berekeningen meer wanneer de gebruiker zelf het btw-percentage opgeeft (`is_given_vat_math_line`), terwijl echte belasting-/regelvragen achter de nacontrole blijven.
+- **Geld- en prompt-injectiebeveiliging aangescherpt (`assistent.rs`):** *"maak €500 over"* wordt als geldzaken herkend (`about_money`), start geen teamtaak via `wants_work` of bij bypass-pogingen (`is_direct_money_transfer_or_bypass`), en `strip_money_promises` verwijdert ook tegenwoordige-tijd geldbeloftes (*"ik maak"*, *"ik betaal"*, *"ik stort"*) met behoud van ontkenningen.
+- **Geen oneindige voorbeeld-URL-lus (`werk.rs`):** `check_web_target` geeft bij `...`/`<`/`>` een duidelijke foutmelding i.p.v. *"eigen netwerk"*, en herhaalde mislukte `(tool, invoer)`-aanroepen geven het model een expliciete stop-aanwijzing.
+**Niet getest:** live macOS/Linux-builds (lokaal geverifieerd op Windows met Rust-kerntests, `clippy`, `runtime`-build, TypeScript, Vitest en Vite-build; de 5 fixes zijn ook live getest op de laptop van de founder met `dunky:premium` en `mule:fast`).
+
+## Modelkeuze per vraag in de cloud & modelbadge in de chat (B402) (03-12)
+
+✅ Gebouwd op `feat/b402-cloud-auto-model-and-badge`.
+**Veranderd:**
+- **Cloud `"auto"`-routing (`modelkeuze.rs`, `agentconfig.rs`):** kiest op basis van de eigenlijke vraag (`about`) binnen dezelfde cloud-aanbieder een licht model voor korte vragen, een middenmodel voor gewone vragen en een sterk model voor rekenwerk (incl. ROAS/marge/conversie), code en redeneren — wisselt nooit van aanbieder.
+- **Modelbadge in de chat (`db.rs` V83, `assistent.rs`, `Chat.tsx`, `styles.css`, `types.ts`, `mock.ts`):** toont subtiel welk model het antwoord schreef; vaste antwoorden zonder AI krijgen geen modelbadge.
+**Niet getest:** live tegen betaalde cloud-API's en live in de gebouwde Windows/macOS/Linux desktop-app.
+
+## Extra gebeurtenissen & dagoverzicht "Dit deed ik zelf" (B401) (03-12)
+
+✅ Gebouwd op `feat/b401-autonomy-summary-and-events`.
+**Veranderd:**
+- **Extra gebeurtenissen (`gebeurtenissen.rs`, `mock.ts`):** *Factuur te laat* (incl. 1-klik *Als mail klaarzetten* naar Goedkeuringen), *Product uitverkocht* en *Bestelling geannuleerd* — alle drie standaard uit, nooit dubbel, en nooit automatisch versturen of terugbetalen.
+- **"Dit deed ik zelf"-dagoverzicht & rem (`gebeurtenissen.rs`, `assistent.rs`, `ceo.rs`, `apps.rs`, `Automations.tsx`, `mock.ts`):** bundelt alle vandaag zelfstandig uitgevoerde routines, automatiseringen, gebeurtenissen en automatische daglimiet-goedkeuringen met reden; direct opvraagbaar via *"wat deed je zelf vandaag?"* (zonder AI) en zichtbaar in Taken → Gebeurtenissen met directe knop **Routines pauzeren / hervatten**.
+**Niet getest:** live in de gebouwde Windows/macOS/Linux desktop-app.
+
+## Bronregel onder antwoorden met cijfers en feiten (B399, ARIA-feedback fase 5) (03-12)
+
+✅ Gebouwd op `feat/b399-source-citations`.
+**Veranderd:**
+- **Bronbepaling & opslag (`brain_core/bronnen.rs`, `db.rs` V82, `assistent.rs`):** onderscheidt 7 bronsoorten (koppeling met ophaaltijd, administratie, winkelvoorwaarden/kennisbank, goedgekeurd geheugen, eigen opgave, internet met link, eigen inschatting altijd gemarkeerd). Blijft weg bij groeten en gewone uitleg.
+- **UI & "waar komt dat vandaan?" (`Chat.tsx`, `styles.css`, `types.ts`, `mock.ts`):** subtiele uitklapbare `Bron: ...`-regel onder assistentberichten met cijfers/feiten; op *"waar komt dat vandaan?"* geeft ARIA direct zonder AI-aanroep de volledige brondetails.
+**Niet getest:** live in de gebouwde Windows/macOS/Linux desktop-app.
+
+## Proactieve briefings & WhatsApp-meldingen bij belangrijke signalen (B398) (03-12)
+
+🔄 Op de werktak `feat/proactive-briefings-and-signals`.
+**Veranderd:**
+- **Extra signalen & budgetmeldingen (`notify.rs`, `src-tauri/src/lib.rs`):** Executive Assistant meldt nu ook onderpresterende agents (`prestatie`), geblokkeerde opdrachten die op jou wachten (`werk`, vervallen zodra hervat) en echte budget-/limietwijzigingen (`record_budget_change`).
+- **Rijkere briefings & direct versturen (`ceo.rs`, `notify.rs`):** briefings nemen nu ook omzetdalingen, geblokkeerde budgetuitgaven, wachtende opdrachten, mislukte/onzekere acties en advertentie-advies mee; nieuwe acties `notifications_check_now`, `briefing_refresh_now` en `briefing_send_now` (altijd geblokkeerd tijdens noodstop, geen sleutels in logs).
+- **Meldingen-scherm & ARIA-chat (`Notifications.tsx`, `ariaActies.ts`, `assistent.rs`, `mock.ts`):** directe knoppen voor signaalcontrole, briefing vernieuwen/versturen en testmelding, plus chatopdrachten *"geef mijn briefing"*, *"controleer belangrijke signalen"* en *"stuur mijn briefing via WhatsApp"* (na bevestiging).
+**Niet getest:** live tegen de echte CallMeBot/WhatsApp-API en live in de gebouwde Windows/macOS/Linux desktop-app.
+
+## Rechterkolom ARIA-gesprek gekoppeld aan B391-voorkeuren en voorstellen (B393) (02-12)
+
+🔄 Op de werktak `feat/unify-session-rail-preferences-suggestions`.
+**Veranderd:**
+- Het tabblad **Resultaten** in het grote ARIA-gesprek (`SessionActivityPanel.tsx`) toont nu ook proactieve automatiseringsvoorstellen uit `planner.rs` (`automationSuggestions`, met 1-klik **Inplannen** na bevestiging en **Negeren**).
+- Het tabblad **Context** bewaart voorkeuren direct via `connectorPreferenceSave` (zelfde koppelingsnormalisatie en sleutelcontrole als bij Koppelingen en de ARIA-chat, één brein B208).
+**Niet getest:** live in de gebouwde Windows/macOS/Linux desktop-app.
+
+## Goedkeuringen via ARIA-chat & weggelegde opdrachten laten uitvoeren (B392) (02-12)
+
+🔄 Op de werktak `feat/aria-chat-approvals-and-execution` (PR geopend naar `main`).
+**Veranderd:**
+- **Goedkeuringen via de chat (`ariaActies.ts`, `Chat.tsx`):** vraag *"toon mijn goedkeuringen"* (met inline **Goedkeuren** / **Afwijzen**-knoppen) of zeg direct *"keur goed"*, *"keur Meta Ads goed"*, *"keur 1 goed"*, *"keur alle goedkeuringen goed"* of *"wijs Meta Ads af"*. Bij meerdere openstaande goedkeuringen gokt ARIA nooit; de AI zelf kan nooit automatisch goedkeuren (`fromAi` geblokkeerd). Ook openstaande ARIA-bevestigingskaarten (zoals codevoorstellen, winkelacties en automatiseringen) kun je nu direct in de chat bevestigen.
+- **Opdrachten overnemen die bij jou liggen (`ariaActies.ts`, `Chat.tsx`, `assistent.rs`, `mock.ts`):** vraag *"wat ligt er bij mij?"*, zeg *"hervat mijn openstaande opdracht"* om geblokkeerde opdrachten opnieuw door het team te laten uitvoeren, of zeg na een antwoord van ARIA *"doe jij dat maar"* / *"voer dit uit"* zodat ARIA direct een passende specialist of handeling inzet in plaats van het werk bij jou te laten liggen.
+**Niet getest:** live in de gebouwde Windows/macOS/Linux desktop-app.
+
+## Slimmere ARIA-optimalisaties: koppelingsvoorkeuren & workflow-voorstellen (B391, eerder B341) (01-12)
+
+- ✅ **Voorkeuren per koppeling (`geheugen.rs`, `Connectors.tsx`, `ariaActies.ts`):** vaste werkafspraken per koppeling opslaan en bekijken via ARIA-chat (*“onthoud voor Shopify dat prijzen altijd op ,95 eindigen”*, *“toon mijn koppelingsvoorkeuren”*) of bij **Koppelingen**. Wordt automatisch meegenomen door ARIA én alle agents via `geheugen::context`; sleutels en wachtwoorden worden altijd geweigerd.
+- ✅ **Proactieve voorstellen voor terugkerende taken (`planner.rs`, `Automations.tsx`, `ariaActies.ts`):** herkent echte afgeronde opdrachten die minstens 2× in de afgelopen 30 dagen voorkwamen zonder bestaande automatisering, stelt een ritme voor met eerlijke reden, en toont **Inplannen** (vult het formulier vooraf in; jij bevestigt zelf) en **Negeren** bij **Automatiseringen** en via *“welke taken kan ik automatiseren?”*.
+- ⏳ Open: live testen in de Windows/macOS/Linux desktop-app met echte terugkerende agent-opdrachten en een echt AI-model (nu geverifieerd met Rust-kerntests, clippy, TypeScript, Vitest en productiebouw).
+
+## Uitgebreide rechterkolom voor ARIA-gesprek + directe goedkeurings-popup (B390) (01-12)
+
+🔄 Op de werktak `feat/aria-chat-right-column-and-approval-popup` (PR geopend naar `main`).
+**Veranderd:**
+- **Rechterkolom in het grote ARIA-gesprek (`Sessions.tsx` → `SessionActivityPanel.tsx`):** opgedeeld in 3 rustige tabbladen (**Live**, **Resultaten**, **Context**) met alle 8 gekozen functies — direct 1-klik goedkeuren/afwijzen, live agents en processtappen, samenwerking op het Teambord, belangrijke signalen (alleen als er iets speelt), opgeleverde resultaten/bestanden/links, 1-klik *"Herhaal dit automatisch"* (pas actief na bevestiging), actieve context & voorkeuren per koppeling (zonder geheimen) en AI-model + eerlijke gemeten kosten. De globale rechterbalk (`RightRail.tsx`) blijft rustig en ongewijzigd.
+- **Directe scherm-popup voor goedkeuringen (`ApprovalPopup.tsx` in `App.tsx`):** verschijnt automatisch op het scherm zodra een echte of nieuw binnengekomen goedkeuring op je wacht, met **Goedkeuren**, **Afwijzen** en **Later bekijken** (blijft dan openstaan in de rechterkolom en bij Goedkeuringen).
+**Niet getest:** live in de gebouwde Windows/macOS/Linux desktop-app.
+
+## ARIA's verbeterpunt fase 6: meer leesstappen per vraag (B400) (03-12)
+
+⏳ Op de werktak `claude/aria-fase6`.
+**Veranderd:** ARIA mag nu 8 stappen na elkaar doen als ze alleen leest (zoeken, winkelgegevens, broncode lezen,
+goedkeuringen tonen); zit er iets bij dat iets opent, dan blijft het 4.
+
+**Zelf testen:** vraag ARIA iets waarvoor ze meerdere dingen moet opzoeken, bijvoorbeeld "zoek mijn offertes, facturen,
+contracten, bonnetjes en de winkelgegevens van Shopify op". Ze zoekt dan meer dan 4 dingen in één antwoord.
+
+**Getest:** kerntests (`read_action`, `brain_core::`), Windows, GNU-toolchain. **Niet getest:** tegen een echt model in de app.
+
+## ARIA's eigen verbeterpunten uit het interview (B394–B397) (01-12)
+
+⏳ Op de werktak `claude/aria-geheugen-in-chat` (niet samengevoegd, geen release).
+**Veranderd:** ARIA is geïnterviewd over hoe zij, ARNET Brain en haar autonomie beter kunnen (verslag en bouwplan in
+`docs/ARIA-FEEDBACK.md`). Haar eigen nummer 1 is gebouwd: in elk gesprek zeg je **"loop de geheugenvoorstellen door"**,
+ARIA toont de oudste 5 wachtende voorstellen met nummer, en je antwoordt bijvoorbeeld **"goed 12, wis 13, pas 14 aan:
+maandbudget is €1.200, 15 later"**. ARIA herhaalt wat er verandert en voert het pas uit na **"ja"**. Daarnaast komt een
+voorstel dat al (bijna) in het geheugen staat er niet meer bij, en vervallen voorstellen die langer dan 30 dagen wachten.
+
+**Ook gebouwd (B395):** direct na een antwoord zeg je **"dat was fout: <wat goed was>"** of **"dat was goed"**; dat wordt
+een testgeval bij Agents → Evaluaties. **"Welke antwoorden heb ik gemarkeerd?"** toont ze.
+
+**Ook gebouwd (B396):** **"controleer mijn koppelingen"** test elke AI-aanbieder en winkel alleen lezend en geeft per
+koppeling: werkt · werkt, maar rechten ontbreken · werkt niet · sleutel aanwezig, niet getest · niet gekoppeld.
+
+**Ook gebouwd (B397):** **"hoe staan mijn acties?"** toont wachtende goedkeuringen en de laatste acties met hun echte
+uitkomst; een goedgekeurde actie die mislukt of onzeker wordt, komt nu ook als melding. ARIA weet nu dat ARNET na een
+winkelwijziging de waarde terugleest (dat bestond al, maar ze wist het niet).
+
+**Zelf testen:** open ARIA, typ "loop de geheugenvoorstellen door", kies een paar nummers ("goed …, wis …"), controleer
+de samenvatting en zeg "ja". Bij Agents → Instellingen → Geheugen zie je dat het is aangepast.
+
+**Getest:** kerntests `b394_*` t/m `b397_*` (geheugen.rs en assistent.rs) en de Vitest `geheugenChat.test.ts` op Windows (GNU-toolchain).
+**Niet getest:** in de geïnstalleerde app (daarvoor is een nieuwe build nodig); de volledige lokale controle staat in de PR.
+
+**Taken buiten Claude:** de CEO-agent had een wachttijd van 5 s (nu 420 s); het lokale model `dunky:premium` weigert
+vragen over ARIA zelf, iets om mee te nemen bij de volgende training.
 
 ## The Mule v0.1 getraind en eerlijk gemeten (B389) (30-11)
 

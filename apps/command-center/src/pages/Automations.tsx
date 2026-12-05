@@ -4,7 +4,7 @@ import { useApp } from "../App";
 import { errorText } from "../lib/api";
 import { formatCents, formatDateTime } from "../lib/format";
 import { usePolled } from "../lib/hooks";
-import type { Automation, AutomationRun, CatchUp, EventKind, EventMailConcept, EventMailStatus, EventMailWork, NewAutomation, RunState, ScheduleKind } from "../lib/types";
+import type { Automation, AutomationRun, CatchUp, ConceptKeuze, EventKind, EventMailConcept, EventMailStatus, EventMailWork, EventSuggestion, NewAutomation, RunState, ScheduleKind, WorkflowSuggestion } from "../lib/types";
 
 // Planner (B89): terugkerende en geplande taken. Elke uitvoering is een gewone werkstroom met
 // dezelfde rechten, goedkeuringen en budgetten; een planning geeft nooit extra rechten.
@@ -50,8 +50,12 @@ function emptyForm(timezone: string, agentId = ""): NewAutomation {
     timezone,
     catch_up: "een_keer",
     max_cost_cents: null,
+    concept: GEEN_CONCEPT,
   };
 }
+
+/** B409: standaard alleen bewaren bij Taken, zoals voorheen. */
+const GEEN_CONCEPT: ConceptKeuze = { soort: "", aan: "", app: "" };
 
 function Runs({ id }: { id: number }) {
   const { backend } = useApp();
@@ -64,6 +68,11 @@ function Runs({ id }: { id: number }) {
           <span className={`badge ${RUN_STATE[r.state].tone}`}>{RUN_STATE[r.state].label}</span>{" "}
           {r.scheduled_for.endsWith("#nu") ? `Handmatig, ${formatDateTime(r.started_at ?? "")}` : formatDateTime(r.scheduled_for)} · {runCost(r)}
           {r.error && <div className="muted">{r.error}</div>}
+          {r.concept_note && (
+            <div className={r.concept_action_id ? "ok-text" : "muted"} role="note" aria-label="Concept">
+              Mailconcept: {r.concept_note}
+            </div>
+          )}
           {r.result && (
             <details>
               <summary>Resultaat</summary>
@@ -128,11 +137,39 @@ function EventMail() {
       setBusy(false);
     }
   };
+  const ready = list.data.filter((w) => w.state === "COMPLETED" && (!w.mail_status || w.mail_status === "afgewezen" || w.mail_status === "mislukt"));
+  const sendBundle = async () => {
+    setBusy(true);
+    setNote(null);
+    setForm(null);
+    try {
+      const res = await backend.eventMailProposeBundle();
+      const parts = [
+        res.queued > 0
+          ? `${res.queued} concept${res.queued === 1 ? "" : "en"} klaargezet bij Goedkeuringen; er is nog niets verstuurd.`
+          : "Geen volledige concepten kunnen klaarzetten.",
+      ];
+      if (res.skipped.length > 0) parts.push(`Overgeslagen (${res.skipped.length}): ${res.skipped.slice(0, 3).join(" · ")}`);
+      setNote({ ok: res.queued > 0, text: parts.join(" ") });
+      list.reload();
+    } catch (e) {
+      setNote({ ok: false, text: errorText(e) });
+    } finally {
+      setBusy(false);
+    }
+  };
   const stand = (w: EventMailWork) =>
     w.state === "COMPLETED" ? "klaar" : w.state === "FAILED" ? "mislukt" : w.state === "CANCELLED" ? "geannuleerd" : "nog bezig";
   return (
     <div className="stack" role="group" aria-label="Werk uit een gebeurtenis">
-      <h3>Werk uit een gebeurtenis</h3>
+      <div className="row between wrap">
+        <h3>Werk uit een gebeurtenis</h3>
+        {ready.length >= 2 && (
+          <button type="button" className="btn primary small" disabled={busy} onClick={() => void sendBundle()}>
+            Alle klare concepten naar Goedkeuringen zetten ({ready.length})
+          </button>
+        )}
+      </div>
       <p className="muted small">
         Klik op "Als mail klaarzetten" om de tekst te lezen en aan te passen. Daarna staat de mail bij Goedkeuringen en gaat hij pas weg als jij hem
         goedkeurt. Per werk staat er hooguit één mail open; is die afgewezen of mislukt, dan kun je opnieuw een mail klaarzetten.
@@ -206,10 +243,15 @@ function EventMail() {
 export function BusinessEvents() {
   const { backend } = useApp();
   const agents = usePolled(useCallback(() => backend.listAgents(), [backend]));
+  const selfDone = usePolled(useCallback(() => backend.selfDoneToday(), [backend]), 15000);
+  const suggestions = usePolled(useCallback(() => backend.eventSuggestions(), [backend]), 15000);
   const agentName = (id: string) => (agents.data ?? []).find((a) => a.id === id)?.name ?? id;
   const [kinds, setKinds] = useState<EventKind[] | null>(null);
   const [max, setMax] = useState<Record<string, string>>({});
   const [note, setNote] = useState<{ ok: boolean; text: string } | null>(null);
+  const [pauseBusy, setPauseBusy] = useState(false);
+  const [recheckBusy, setRecheckBusy] = useState(false);
+  const [sugBusy, setSugBusy] = useState(false);
   useEffect(() => {
     void backend
       .eventKinds()
@@ -225,12 +267,47 @@ export function BusinessEvents() {
     try {
       const c = await backend.eventKindSet(k.kind, enabled, Number(max[k.kind] ?? k.max_per_day));
       setKinds((all) => (all ?? []).map((x) => (x.kind === c.kind ? c : x)));
+      suggestions.reload();
       setNote({
         ok: true,
         text: onlyLimit ? `${c.name}: daglimiet ${c.max_per_day} bewaard.` : enabled ? `${c.name}: aan. Vanaf nu zet ARNET daarbij een opdracht klaar.` : `${c.name}: uit.`,
       });
     } catch (e) {
       setNote({ ok: false, text: errorText(e) });
+    }
+  };
+  const activateSuggestion = async (s: EventSuggestion) => {
+    setSugBusy(true);
+    setNote(null);
+    try {
+      if (s.kind === "lage_voorraad") {
+        await backend.eventConfigSet(true, s.max_per_day);
+      } else {
+        const c = await backend.eventKindSet(s.kind, true, s.max_per_day);
+        setKinds((all) => (all ?? []).map((x) => (x.kind === c.kind ? c : x)));
+      }
+      suggestions.reload();
+      setNote({
+        ok: true,
+        text: `${s.name}: aangezet (hooguit ${s.max_per_day} per dag). ARNET zet alleen concepten of voorstellen klaar; niets gaat weg zonder jouw goedkeuring.`,
+      });
+    } catch (e) {
+      setNote({ ok: false, text: errorText(e) });
+    } finally {
+      setSugBusy(false);
+    }
+  };
+  const dismissSuggestion = async (s: EventSuggestion) => {
+    setSugBusy(true);
+    setNote(null);
+    try {
+      await backend.automationSuggestionDismiss(s.key);
+      suggestions.reload();
+      setNote({ ok: true, text: `Voorstel "${s.name}" genegeerd.` });
+    } catch (e) {
+      setNote({ ok: false, text: errorText(e) });
+    } finally {
+      setSugBusy(false);
     }
   };
   return (
@@ -242,6 +319,33 @@ export function BusinessEvents() {
         gebeurt nadat je iets aanzet telt, per factuur, offerte of klant één keer. Werkt alleen zolang ARNET of de achtergronddienst draait; de
         noodstop geldt altijd.
       </p>
+      {suggestions.data && suggestions.data.length > 0 && (
+        <div className="card stack" role="region" aria-label="Voorstellen voor gebeurtenissen">
+          <h3>Voorstel van ARIA om aan te zetten</h3>
+          <p className="muted small">
+            Gebaseerd op echte gegevens uit je winkel, facturen of recente vragen. Niets gaat vanzelf aan: jij kiest per voorstel.
+          </p>
+          <ul className="cm-list">
+            {suggestions.data.map((s) => (
+              <li key={s.key} className="row between wrap" style={{ gap: 12 }}>
+                <div>
+                  <strong>{s.name}</strong>
+                  <div className="muted small">{s.why}</div>
+                  <div className="muted small">{s.what_it_does}</div>
+                </div>
+                <div className="row">
+                  <button type="button" className="btn primary small" disabled={sugBusy} onClick={() => void activateSuggestion(s)}>
+                    Aanzetten
+                  </button>
+                  <button type="button" className="btn ghost small" disabled={sugBusy} onClick={() => void dismissSuggestion(s)}>
+                    Negeren
+                  </button>
+                </div>
+              </li>
+            ))}
+          </ul>
+        </div>
+      )}
       <ul className="cm-list">
         {kinds.map((k) => (
           <li key={k.kind} className="row" aria-label={`Gebeurtenis ${k.name}`}>
@@ -282,6 +386,83 @@ export function BusinessEvents() {
           {note.text}
         </p>
       )}
+      {selfDone.data && (
+        <div className="stack" role="region" aria-label="Dit deed ARNET vandaag zelf">
+          <div className="row between wrap">
+            <div>
+              <h3>Dit deed ARNET vandaag zelf ({selfDone.data.day})</h3>
+              <p className="muted small">
+                {selfDone.data.items.length
+                  ? `${selfDone.data.items.length} zelfstandige actie(s) vandaag — elke stap met reden.`
+                  : "Vandaag niets zelfstandig uitgevoerd; alles wacht op jouw goedkeuring of routines staan uit."}
+              </p>
+            </div>
+            <div className="row wrap">
+              <button
+                type="button"
+                className="btn ghost small"
+                disabled={recheckBusy || selfDone.data.emergency_stop}
+                onClick={async () => {
+                  setRecheckBusy(true);
+                  try {
+                    const rep = await backend.businessRecheckNow();
+                    await selfDone.reload();
+                    const text =
+                      rep.checked === 0
+                        ? "Nacontrole klaar: geen uitgevoerde winkelacties uit de afgelopen 24 uur om opnieuw terug te lezen."
+                        : `Nacontrole klaar (${rep.checked} gecontroleerd): ${rep.confirmed} bevestigd${rep.promoted ? `, ${rep.promoted} alsnog bevestigd` : ""}${rep.mismatches ? `, ${rep.mismatches} afwijking(en) gemarkeerd als onzeker` : ""}. Er is niets opnieuw gewijzigd.`;
+                    setNote({ ok: rep.mismatches === 0, text });
+                  } catch (e) {
+                    setNote({ ok: false, text: errorText(e) });
+                  } finally {
+                    setRecheckBusy(false);
+                  }
+                }}
+              >
+                {recheckBusy ? "Controleren…" : "Nacontrole nu uitvoeren"}
+              </button>
+              <button
+                type="button"
+                className="btn small"
+                disabled={pauseBusy}
+                onClick={async () => {
+                  setPauseBusy(true);
+                  try {
+                    const next = !selfDone.data!.paused;
+                    await backend.businessPause(next);
+                    await selfDone.reload();
+                    setNote({
+                      ok: true,
+                      text: next ? "Automatische winkelroutines staan nu op pauze." : "Automatische winkelroutines zijn hervat.",
+                    });
+                  } catch (e) {
+                    setNote({ ok: false, text: errorText(e) });
+                  } finally {
+                    setPauseBusy(false);
+                  }
+                }}
+              >
+                {selfDone.data.paused ? "Routines hervatten" : "Routines pauzeren"}
+              </button>
+            </div>
+          </div>
+          {selfDone.data.items.length > 0 && (
+            <ul className="cm-list">
+              {selfDone.data.items.slice(0, 10).map((it, idx) => (
+                <li key={`${it.category}-${idx}`} className="row between wrap">
+                  <div>
+                    <strong>{it.title}</strong>
+                    <span className="muted small block">Waarom: {it.why}</span>
+                  </div>
+                  <span className="muted small nowrap">
+                    {it.status} · {formatDateTime(it.at)}
+                  </span>
+                </li>
+              ))}
+            </ul>
+          )}
+        </div>
+      )}
       <EventMail />
     </section>
   );
@@ -290,6 +471,7 @@ export function BusinessEvents() {
 export function Automations() {
   const { backend } = useApp();
   const list = usePolled(useCallback(() => backend.automationsList(), [backend]), 10000);
+  const suggestions = usePolled(useCallback(() => backend.automationSuggestions(), [backend]), 15000);
   const agents = usePolled(useCallback(() => backend.listAgents(), [backend]));
   const firstAgent = (agents.data ?? []).find((a) => a.status === "actief")?.id ?? "";
   useEffect(() => {
@@ -319,19 +501,46 @@ export function Automations() {
     try {
       setMessage({ ok: true, text: await f() });
       list.reload();
+      suggestions.reload();
     } catch (e) {
       setMessage({ ok: false, text: errorText(e) });
     } finally {
       setBusy(false);
     }
   };
+  const adoptSuggestion = (sug: WorkflowSuggestion) => {
+    setEditing(null);
+    setForm({
+      title: sug.title,
+      instruction: sug.instruction,
+      agent_id: sug.agent_id,
+      schedule: sug.schedule,
+      timezone,
+      catch_up: "een_keer",
+      max_cost_cents: null,
+    });
+    setShowForm(true);
+    setMessage({ ok: true, text: `Voorstel "${sug.title}" ingevuld. Controleer het ritme en klik op "Automatisering maken" om het vast te leggen.` });
+  };
   const s = form.schedule;
   const setSchedule = (patch: Partial<NewAutomation["schedule"]>) => setForm({ ...form, schedule: { ...s, ...patch } });
   const edit = (a: Automation) => {
     setEditing(a.id);
     setShowForm(true);
-    setForm({ title: a.title, instruction: a.instruction, agent_id: a.agent_id, schedule: a.schedule, timezone: a.timezone, catch_up: a.catch_up, max_cost_cents: a.max_cost_cents });
+    setForm({
+      title: a.title,
+      instruction: a.instruction,
+      agent_id: a.agent_id,
+      schedule: a.schedule,
+      timezone: a.timezone,
+      catch_up: a.catch_up,
+      max_cost_cents: a.max_cost_cents,
+      concept: a.concept ?? GEEN_CONCEPT,
+    });
   };
+  const concept = form.concept ?? GEEN_CONCEPT;
+  const setConcept = (patch: Partial<ConceptKeuze>) => setForm({ ...form, concept: { ...concept, ...patch } });
+  const conceptOnvolledig = concept.soort === "mail" && (!concept.aan.trim() || !concept.app);
   const save = () =>
     run(async () => {
       const a = editing === null ? await backend.automationCreate(form, requestKey) : await backend.automationUpdate(editing, form);
@@ -367,6 +576,39 @@ export function Automations() {
             <> Laatst draaide ARNET niet van {formatDateTime(background.data.last_gap_from)} tot {formatDateTime(background.data.last_gap_to)}.</>
           )}
         </p>
+      )}
+
+      {suggestions.data && suggestions.data.length > 0 && (
+        <section className="card stack" aria-label="Voorstellen van ARIA">
+          <h3 className="section-title">Voorstellen van ARIA (terugkerende taken)</h3>
+          <p className="muted small">
+            Gebaseerd op jouw echte afgeronde opdrachten uit de afgelopen 30 dagen. Niets gaat vanzelf aan: jij beslist per voorstel.
+          </p>
+          <ul className="stack">
+            {suggestions.data.map((sug) => (
+              <li key={sug.key} className="row between" style={{ gap: 12, flexWrap: "wrap" }}>
+                <div>
+                  <strong>{sug.title}</strong> <span className="muted">({sug.agent_name})</span>
+                  <div className="muted small">
+                    {sug.reason} · Voorgesteld ritme: {sug.schedule_label}
+                  </div>
+                </div>
+                <div className="row">
+                  <button className="btn primary small" disabled={busy} onClick={() => adoptSuggestion(sug)}>
+                    Inplannen
+                  </button>
+                  <button
+                    className="btn ghost small"
+                    disabled={busy}
+                    onClick={() => void run(async () => (await backend.automationSuggestionDismiss(sug.key), `Voorstel "${sug.title}" genegeerd.`))}
+                  >
+                    Negeren
+                  </button>
+                </div>
+              </li>
+            ))}
+          </ul>
+        </section>
       )}
 
       {showForm && (
@@ -462,8 +704,54 @@ export function Automations() {
           {form.max_cost_cents !== null && (
             <p className="muted">Met een kostenlimiet stopt een uitvoering als de kosten hoger worden, of als ze onbekend zijn (betaalde AI zonder bekende prijs).</p>
           )}
+          <fieldset className="field" aria-label="Wat gebeurt er met het resultaat?">
+            <legend>Wat gebeurt er met het resultaat?</legend>
+            <div className="row" style={{ flexWrap: "wrap" }}>
+              <label>
+                <input
+                  type="radio"
+                  name="concept-soort"
+                  aria-label="Bewaren bij Taken"
+                  checked={concept.soort === ""}
+                  onChange={() => setForm({ ...form, concept: GEEN_CONCEPT })}
+                />{" "}
+                Bewaren bij Taken
+              </label>
+              <label>
+                <input
+                  type="radio"
+                  name="concept-soort"
+                  aria-label="Als mail klaarzetten bij Goedkeuringen"
+                  checked={concept.soort === "mail"}
+                  onChange={() => setConcept({ soort: "mail", app: concept.app || "google" })}
+                />{" "}
+                Als mail klaarzetten bij Goedkeuringen
+              </label>
+            </div>
+            {concept.soort === "mail" && (
+              <div className="grid three">
+                <label className="field">
+                  <span>Aan (e-mailadres)</span>
+                  <input aria-label="Concept mail aan" type="email" value={concept.aan} onChange={(e) => setConcept({ aan: e.target.value })} />
+                </label>
+                <label className="field">
+                  <span>Versturen via</span>
+                  <select aria-label="Concept mail via" value={concept.app} onChange={(e) => setConcept({ app: e.target.value as ConceptKeuze["app"] })}>
+                    <option value="google">Gmail</option>
+                    <option value="microsoft">Outlook</option>
+                  </select>
+                </label>
+              </div>
+            )}
+            {concept.soort === "mail" && (
+              <p className="muted small">
+                Na elke geslaagde uitvoering zet ARNET de tekst als mail klaar bij Goedkeuringen (onder "Concepten van routines"). Er gaat niets
+                vanzelf weg: pas als jij goedkeurt, wordt hij verstuurd. Begint het resultaat met "Onderwerp: …", dan wordt dat het onderwerp.
+              </p>
+            )}
+          </fieldset>
           <div className="row">
-            <button className="btn primary" disabled={busy || !form.title.trim() || !form.instruction.trim()} onClick={() => void save()}>
+            <button className="btn primary" disabled={busy || !form.title.trim() || !form.instruction.trim() || conceptOnvolledig} onClick={() => void save()}>
               {editing === null ? "Automatisering maken" : "Opslaan"}
             </button>
             <button

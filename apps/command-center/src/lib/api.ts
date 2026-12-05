@@ -5,6 +5,7 @@ import { Channel, invoke } from "@tauri-apps/api/core";
 import { createMockBackend } from "./mock";
 import { announceSecretsChanged } from "./events";
 import type {
+  BrowserDownload,
   ComputerBackup,
   ComputerFolder,
   ComputerProgram,
@@ -32,6 +33,7 @@ import type {
   NewWork,
   Automation,
   AutomationRun,
+  WorkflowSuggestion,
   DashboardKpis,
   FileEntry,
   FilesOverview,
@@ -43,6 +45,7 @@ import type {
   WorkItem,
   LeerbankOverzicht,
   WorkRating,
+  WorkOverview,
   WorkStep,
   ToolLatency,
   ToolEntry,
@@ -54,6 +57,7 @@ import type {
   VoiceLibraryOverview,
   DesignPreview,
   SoftwareRegistry,
+  PastConversationHit,
   CommanderPlan,
   CommanderProposal,
   CommanderStarted,
@@ -136,6 +140,7 @@ import type {
   Transaction,
   VatOverview,
   Briefing,
+  BriefingSendReport,
   BackupInfo,
   CommandOutcome,
   CommandPlan,
@@ -234,6 +239,7 @@ import type {
   LogEntry,
   NewInvoice,
   Notification,
+  SignalCheckReport,
   Platform,
   RuntimeInfo,
   SecretName,
@@ -273,6 +279,7 @@ import type {
   AriaWeather,
   AriaNews,
   AriaWebSearch,
+  AriaWebResearch,
   AriaDocSummary,
   AiModelUsage,
   MemoryCount,
@@ -297,6 +304,7 @@ import type {
   ElevenUsage,
   OnlineSttUsage,
   BusinessOverview,
+  RecheckReport,
   BolOffer,
   BolStatus,
   WooItem,
@@ -304,13 +312,17 @@ import type {
   AmazonItem,
   AmazonStatus,
   ShopRights,
+  ConnectionCheckResult,
   ShopContext,
   EventConfig,
   Proof,
   EventRun,
   EventKind,
+  SelfDoneSummary,
   EventMailWork,
   EventMailConcept,
+  EventSuggestion,
+  ConceptBundleResult,
   StockSyncConfig,
   StockDeductConfig,
   RestockSuggestion,
@@ -444,6 +456,10 @@ export interface Backend {
   /** ARNET Browser (B72): vensters met de systeem-WebView; websites hebben geen toegang tot ARNET. */
   browserOpen(input: string, isPrivate: boolean, profile: string): Promise<BrowserTab>;
   browserExternalOpen(input: string): Promise<string>;
+  /** Downloads uit de ARNET Browser, nieuwste eerst (met voortgang). */
+  browserDownloads(): Promise<BrowserDownload[]>;
+  /** Klaar bestand openen, of (`folder`) de map waar het staat. */
+  browserDownloadOpen(id: number, folder: boolean): Promise<void>;
   browserTabs(): Promise<BrowserTab[]>;
   browserGo(label: string, input: string): Promise<void>;
   browserAction(label: string, action: "terug" | "vooruit" | "herladen" | "voorgrond" | "sluiten"): Promise<void>;
@@ -510,6 +526,10 @@ export interface Backend {
   ariaRunningApps(): Promise<{ id: string; name: string; aliases: string[] }[]>;
   /** B131: de openbare versie van een webpagina lezen (titel, koppen, tekst, waarschuwingen). */
   ariaReadPage(url: string): Promise<AriaPageRead>;
+  /** B412: logo van een site als data-adres (of null: dan een letter). */
+  ariaFavicon(host: string): Promise<string | null>;
+  /** B418: een afbeelding van internet (productfoto) als data-adres, of null. */
+  ariaImage(url: string): Promise<string | null>;
   /** B132: een veld op de open pagina invullen en controleren (verstuurt nooit). */
   ariaFormFill(label: string, wanted: string, value: string): Promise<AriaFormResult>;
   /** B132: een formulier versturen, alleen met `confirmed`. */
@@ -538,6 +558,10 @@ export interface Backend {
   ariaNews(topic: string): Promise<AriaNews>;
   /** B159: zoeken op internet (Brave met eigen sleutel, anders Wikipedia). */
   ariaWebSearch(query: string): Promise<AriaWebSearch>;
+  /** B410: opzoeken zoals een chatassistent: zoeken en de beste pagina's op de achtergrond lezen (geen browser). */
+  ariaWebResearch(query: string): Promise<AriaWebResearch>;
+  /** Terugkijken en zoeken in eerdere gesprekken en uitkomsten (alleen lezen binnen ARNET). */
+  ariaSearchConversations(query: string, excludeConversationId?: number | null, limit?: number): Promise<PastConversationHit[]>;
   /** B245: hardware-detectie voor ARIA. */
   ariaHardware(): Promise<AriaHardwareReport>;
   /** B245: nieuw bestand aanmaken in een bekende map (nooit stilzwijgend overschrijven). */
@@ -555,6 +579,8 @@ export interface Backend {
   ariaArnetSourceRestore(backupId: string): Promise<string>;
   ariaArnetSourceBackups(): Promise<ArnetCodeBackup[]>;
   ariaArnetSourceTest(target: "core" | "ui" | "tauri"): Promise<string>;
+  /** B404: een terminalopdracht uitvoeren, alleen na de klik van de gebruiker op "Uitvoeren". */
+  ariaTerminalRun(command: string, folder: string | null): Promise<string>;
   ariaLog(kind: "scherm" | "map" | "website" | "weergave" | "lezen" | "zoeken" | "bestand" | "app", target: string, outcome: "gelukt" | "geblokkeerd" | "mislukt" | "onbekend" | "inloggen", detail: string): Promise<void>;
   /** B100: welke aanmeldmethoden het ARNET-account (Supabase) echt aanbiedt. */
   accountOptions(): Promise<AuthOptions>;
@@ -587,6 +613,8 @@ export interface Backend {
   workSteps(id: number): Promise<WorkStep[]>;
   /** ARNET-modellen fase 3: werkverslag van één opdracht opslaan (afgeschermd, blijft op deze computer); geeft het pad. */
   workReportExport(id: number): Promise<string>;
+  /** Brain Core fase 5: overzicht van de hele opdracht (tijd, tokens, kosten, modellen, stappen). Alleen lezen. */
+  workOverview(id: number): Promise<WorkOverview>;
   /** Alle afgeronde opdrachten als trainingsbestand; alleen met toestemming bij Instellingen. [pad, aantal]. */
   workTrainingExport(): Promise<[string, number]>;
   /** Leerlogboek (B287): jouw oordeel over een afgeronde hoofdopdracht (1 = goed, -1 = niet goed) met korte toelichting. */
@@ -676,6 +704,12 @@ export interface Backend {
   automationRunNow(id: number): Promise<AutomationRun>;
   /** De tijdzone van deze computer (IANA). */
   automationTimezone(): Promise<string>;
+  /** B341: proactieve voorstellen voor terugkerende echte taken die nog niet geautomatiseerd zijn. */
+  automationSuggestions(): Promise<WorkflowSuggestion[]>;
+  automationSuggestionDismiss(key: string): Promise<void>;
+  /** B341: voorkeuren per koppeling in het bestaande geheugen. */
+  connectorPreferencesList(connector?: string | null): Promise<Memory[]>;
+  connectorPreferenceSave(connector: string, title: string, content: string): Promise<Memory>;
   /** Meteen een ronde van de takenmotor draaien; geeft het aantal bewerkte werkstromen. */
   workRunNow(): Promise<number>;
   memoryList(agentId: string | null): Promise<Memory[]>;
@@ -799,6 +833,8 @@ export interface Backend {
   decideApproval(id: number, approve: boolean): Promise<Approval>;
   runtimeStatus(): Promise<RuntimeInfo>;
   latestBriefing(): Promise<Briefing | null>;
+  briefingRefreshNow(): Promise<Briefing>;
+  briefingSendNow(): Promise<BriefingSendReport>;
   clearDemo(): Promise<void>;
   shopifyTest(): Promise<ShopInfo>;
   shopifySyncNow(): Promise<ShopSummary>;
@@ -809,6 +845,8 @@ export interface Backend {
   businessOverview(): Promise<BusinessOverview>;
   businessRuleSet(rule: BusinessRule): Promise<BusinessRule>;
   businessPause(paused: boolean): Promise<void>;
+  /** B415: alleen-lezen nacontrole van winkelacties uit de afgelopen 24 uur (herhaalt nooit een wijziging). */
+  businessRecheckNow(): Promise<RecheckReport>;
   shopifyVariants(): Promise<ShopVariant[]>;
   /** kind: prijs | voorraad | status (value: "26,95" | "8" | "ACTIVE"/"DRAFT"). */
   shopifyChange(kind: "prijs" | "voorraad" | "status", variant: string, value: string): Promise<BusinessProposed>;
@@ -838,15 +876,22 @@ export interface Backend {
   eventRuns(): Promise<EventRun[]>;
   eventKinds(): Promise<EventKind[]>;
   eventKindSet(kind: string, enabled: boolean, maxPerDay: number): Promise<EventKind>;
+  selfDoneToday(): Promise<SelfDoneSummary>;
   /** B355: afgerond gebeurteniswerk als mail klaarzetten (kaart bij Goedkeuringen; er wordt niets verstuurd). */
   eventMailWork(): Promise<EventMailWork[]>;
   eventMailConcept(workId: number): Promise<EventMailConcept>;
   eventMailPropose(workId: number, app: string, to: string, subject: string, body: string): Promise<AppAction>;
+  /** B407: proactieve voorstellen voor gebeurtenissen die nu uit staan (op basis van echte gegevens). */
+  eventSuggestions(): Promise<EventSuggestion[]>;
+  /** B407: alle klare mailconcepten uit gebeurtenissen in één keer bij Goedkeuringen zetten (verstuurt nooit iets). */
+  eventMailProposeBundle(app?: string | null): Promise<ConceptBundleResult>;
   /** Bedrijfscontext per winkel (B322): vers uitgerekend, schrijft niets. */
   shopContext(): Promise<ShopContext>;
   /** Rechten per winkel (B321). */
   shopRights(): Promise<ShopRights[]>;
   shopRightsCheck(): Promise<ShopRights[]>;
+  /** B414: alle koppelingen nu alleen-lezen controleren (AI, winkels, Meta Ads, Notion, Google, Microsoft). */
+  connectionsCheckNow(): Promise<ConnectionCheckResult[]>;
   /** Aanvulvoorstel (B222): alleen advies. */
   restockSuggestions(): Promise<RestockSuggestion[]>;
   /** Voorraad gelijk houden (B212). */
@@ -859,6 +904,7 @@ export interface Backend {
   stockSyncRun(master: string): Promise<StockSyncOutcome>;
   listNotifications(limit: number): Promise<Notification[]>;
   sendTestNotification(): Promise<ChannelResult[]>;
+  notificationsCheckNow(): Promise<SignalCheckReport>;
   financeOverview(): Promise<FinanceOverview>;
   financeSetCost(productId: string, costCents: number | null): Promise<void>;
   financeLatestReport(): Promise<FinanceReport | null>;
@@ -931,6 +977,21 @@ export interface Backend {
   assistantRecordAction(agent: string, conversationId: number | null, command: string | null, outcome: string): Promise<AssistantView>;
   /** Eigen AI-model voor één sessie (B263); `provider` leeg = weer het model van de agent. */
   assistantSetModel(id: number, provider: string, model: string): Promise<AssistantConversation>;
+  /** B420: een nieuwe lokale sessie met ARIA, in een bestaande map (`map`) of een nieuwe map onder Documenten/ARNET Werk (`nieuw`). */
+  assistantNewLocal(map: string | null, nieuw: string | null): Promise<AssistantView>;
+  /** B420: een werkmap aan een ARIA-sessie koppelen (leeg = loskoppelen). */
+  assistantSetWerkmap(id: number, map: string): Promise<AssistantConversation>;
+  /** B420: waar nieuwe werkmappen komen. */
+  werkmapBasis(): Promise<string>;
+  /** B420: een map kiezen met het systeemvenster (`null` = geannuleerd). */
+  werkmapKiezen(): Promise<string | null>;
+  /** B420: de werkmap van een sessie openen in Verkenner/Finder. */
+  werkmapOpenen(conversation: number): Promise<void>;
+  werkmapBekijken(conversation: number, sub: string): Promise<string>;
+  werkmapLezen(conversation: number, path: string, from: number, to: number): Promise<string>;
+  werkmapZoeken(conversation: number, query: string): Promise<string>;
+  werkmapWijzigen(conversation: number, path: string, oldText: string | null, newText: string, reason: string, confirmed: boolean): Promise<ArnetCodeEditReport>;
+  werkmapTerugzetten(conversation: number, backupId: string): Promise<string>;
   /** Bijlage klaarzetten (B263): de kern leest de tekst (tekst, PDF, Word, Excel, CSV); `data` is base64. */
   assistantAttach(name: string, data: string): Promise<AssistantAttachment>;
   assistantConversations(agent?: string): Promise<AssistantConversation[]>;
@@ -1250,6 +1311,8 @@ export const tauriBackend: Backend = {
   ollamaOpenDownload: () => invoke("ollama_open_download"),
   browserOpen: (input, isPrivate, profile) => invoke("browser_open", { input, private: isPrivate, profile }),
   browserExternalOpen: (input) => invoke("browser_external_open", { input }),
+  browserDownloads: () => invoke("browser_downloads"),
+  browserDownloadOpen: (id, folder) => invoke("browser_download_open", { id, folder }),
   browserTabs: () => invoke("browser_tabs"),
   browserGo: (label, input) => invoke("browser_go", { label, input }),
   browserAction: (label, action) => invoke("browser_action", { label, action }),
@@ -1301,6 +1364,8 @@ export const tauriBackend: Backend = {
   ariaFocusApp: (id) => invoke("aria_focus_app", { id }),
   ariaRunningApps: () => invoke("aria_running_apps"),
   ariaReadPage: (url) => invoke("aria_read_page", { url }),
+  ariaFavicon: (host) => invoke("aria_favicon", { host }),
+  ariaImage: (url) => invoke("aria_image", { url }),
   ariaFormFill: (label, wanted, value) => invoke("aria_form_fill", { label, wanted, value }),
   ariaFormSubmit: (label, form, confirmed) => invoke("aria_form_submit", { label, form, confirmed }),
   ariaCapabilities: () => invoke("aria_capabilities"),
@@ -1315,6 +1380,9 @@ export const tauriBackend: Backend = {
   ariaWeather: (place, day) => invoke("aria_weather", { place, day }),
   ariaNews: (topic) => invoke("aria_news", { topic }),
   ariaWebSearch: (query) => invoke("aria_web_search", { query }),
+  ariaWebResearch: (query) => invoke("aria_web_research", { query }),
+  ariaSearchConversations: (query, excludeConversationId, limit) =>
+    invoke("aria_search_conversations", { query, excludeConversationId: excludeConversationId ?? null, limit: limit ?? null }),
   ariaHardware: () => invoke("aria_hardware"),
   ariaCreateFile: (folder, name, content, overwrite, confirmed) => invoke("aria_create_file", { folder, name, content, overwrite, confirmed }),
   ariaOpenUrl: (input) => invoke("aria_open_url", { input }),
@@ -1327,6 +1395,7 @@ export const tauriBackend: Backend = {
   ariaArnetSourceRestore: (backupId) => invoke("aria_arnet_source_restore", { backupId }),
   ariaArnetSourceBackups: () => invoke("aria_arnet_source_backups"),
   ariaArnetSourceTest: (target) => invoke("aria_arnet_source_test", { target }),
+  ariaTerminalRun: (opdracht, map) => invoke("aria_terminal_run", { opdracht, map }),
   ariaLog: (kind, target, outcome, detail) => invoke("aria_log", { kind, target, outcome, detail }),
   accountSignUp: (email, password) => invoke("account_sign_up", { email, password }),
   accountResend: (email) => invoke("account_resend", { email }),
@@ -1353,6 +1422,7 @@ export const tauriBackend: Backend = {
   workNeedsUser: () => invoke("work_needs_user"),
   workSteps: (id) => invoke("work_steps", { id }),
   workReportExport: (id) => invoke("work_report_export", { id }),
+  workOverview: (id) => invoke("work_overview", { id }),
   workTrainingExport: () => invoke("work_training_export"),
   workRate: (id, rating, feedback) => invoke("work_rate", { id, rating, feedback }),
   workRating: (id) => invoke("work_rating", { id }),
@@ -1416,6 +1486,10 @@ export const tauriBackend: Backend = {
   automationSetStatus: (id, status) => invoke("automation_set_status", { id, status }),
   automationRunNow: (id) => invoke("automation_run_now", { id }),
   automationTimezone: () => invoke("automation_timezone"),
+  automationSuggestions: () => invoke("automation_suggestions"),
+  automationSuggestionDismiss: (key) => invoke("automation_suggestion_dismiss", { key }),
+  connectorPreferencesList: (connector) => invoke("connector_preferences_list", { connector: connector ?? null }),
+  connectorPreferenceSave: (connector, title, content) => invoke("connector_preference_save", { connector, title, content }),
   workRetry: (id) => invoke("work_retry", { id }),
   workRunNow: () => invoke("work_run_now"),
   memoryList: (agentId) => invoke("memory_list", { agentId }),
@@ -1520,6 +1594,8 @@ export const tauriBackend: Backend = {
   decideApproval: (id, approve) => invoke("decide_approval", { id, approve }),
   runtimeStatus: () => invoke("runtime_status"),
   latestBriefing: () => invoke("latest_briefing"),
+  briefingRefreshNow: () => invoke("briefing_refresh_now"),
+  briefingSendNow: () => invoke("briefing_send_now"),
   clearDemo: () => invoke("clear_demo"),
   shopifyTest: () => invoke("shopify_test"),
   shopifySyncNow: () => invoke("shopify_sync_now"),
@@ -1529,6 +1605,7 @@ export const tauriBackend: Backend = {
   businessOverview: () => invoke("business_overview"),
   businessRuleSet: (rule) => invoke("business_rule_set", { rule }),
   businessPause: (paused) => invoke("business_pause", { paused }),
+  businessRecheckNow: () => invoke("business_recheck_now"),
   shopifyVariants: () => invoke("shopify_variants"),
   shopifyChange: (kind, variant, value) => invoke("shopify_change", { kind, variant, value }),
   bolStatus: () => invoke("bol_status"),
@@ -1552,12 +1629,16 @@ export const tauriBackend: Backend = {
   eventConfigSet: (enabled, maxPerDay) => invoke("event_config_set", { enabled, maxPerDay }),
   eventKinds: () => invoke("event_kinds"),
   eventKindSet: (kind, enabled, maxPerDay) => invoke("event_kind_set", { kind, enabled, maxPerDay }),
+  selfDoneToday: () => invoke("self_done_today"),
   eventRuns: () => invoke("event_runs"),
   eventMailWork: () => invoke("event_mail_work"),
   eventMailConcept: (workId) => invoke("event_mail_concept", { workId }),
   eventMailPropose: (workId, app, to, subject, body) => invoke("event_mail_propose", { workId, app, to, subject, body }),
+  eventSuggestions: () => invoke("event_suggestions"),
+  eventMailProposeBundle: (app) => invoke("event_mail_propose_bundle", { app: app ?? null }),
   shopRights: () => invoke("shop_rights"),
   shopRightsCheck: () => invoke("shop_rights_check"),
+  connectionsCheckNow: () => invoke("connections_check_now"),
   restockSuggestions: () => invoke("restock_suggestions"),
   stockSyncGet: () => invoke("stock_sync_get"),
   stockSyncSet: (enabled, master) => invoke("stock_sync_set", { enabled, master }),
@@ -1567,6 +1648,7 @@ export const tauriBackend: Backend = {
   stockSyncRun: (master) => invoke("stock_sync_run", { master }),
   listNotifications: (limit) => invoke("list_notifications", { limit }),
   sendTestNotification: () => invoke("send_test_notification"),
+  notificationsCheckNow: () => invoke("notifications_check_now"),
   financeOverview: () => invoke("finance_overview"),
   financeSetCost: (productId, costCents) => invoke("finance_set_cost", { productId, costCents }),
   financeLatestReport: () => invoke("finance_latest_report"),
@@ -1618,6 +1700,16 @@ export const tauriBackend: Backend = {
   assistantStop: (turn) => invoke("assistant_stop", { turn }),
   assistantRecordAction: (agent, conversationId, command, outcome) => invoke("assistant_record_action", { agent, conversationId, command, outcome }),
   assistantSetModel: (id, provider, model) => invoke("assistant_set_model", { id, provider, model }),
+  assistantNewLocal: (map, nieuw) => invoke("assistant_new_local", { map, nieuw }),
+  assistantSetWerkmap: (id, map) => invoke("assistant_set_werkmap", { id, map }),
+  werkmapBasis: () => invoke("werkmap_basis"),
+  werkmapKiezen: () => invoke("werkmap_kiezen"),
+  werkmapOpenen: (conversation) => invoke("werkmap_openen", { conversation }),
+  werkmapBekijken: (conversation, sub) => invoke("werkmap_bekijken", { conversation, sub }),
+  werkmapLezen: (conversation, path, from, to) => invoke("werkmap_lezen", { conversation, path, from, to }),
+  werkmapZoeken: (conversation, query) => invoke("werkmap_zoeken", { conversation, query }),
+  werkmapWijzigen: (conversation, path, oldText, newText, reason, confirmed) => invoke("werkmap_wijzigen", { conversation, path, oldText, newText, reason, confirmed }),
+  werkmapTerugzetten: (conversation, backupId) => invoke("werkmap_terugzetten", { conversation, backupId }),
   assistantAttach: (name, data) => invoke("assistant_attach", { name, data }),
   assistantConversations: (agent) => invoke("assistant_conversations", { agent: agent ?? null }),
   assistantView: (id) => invoke("assistant_view", { id }),

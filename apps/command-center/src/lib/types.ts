@@ -433,6 +433,26 @@ export interface BusinessOverview {
   recent: BusinessOpRow[];
 }
 
+/** B415 (vervolg B397): één gecontroleerde winkelactie uit de nacontrole (alleen lezen). */
+export interface RecheckItem {
+  action_id: number;
+  app: string;
+  title: string;
+  routine: boolean;
+  outcome: "bevestigd" | "opgewaardeerd" | "afwijking" | "overgeslagen";
+  detail: string;
+}
+
+/** B415: uitkomst van `business_recheck_now`. */
+export interface RecheckReport {
+  checked: number;
+  confirmed: number;
+  promoted: number;
+  mismatches: number;
+  skipped: number;
+  items: RecheckItem[];
+}
+
 export interface BusinessProposed {
   action: AppAction;
   /** Waarom het geen routine is (wacht op jou); null = routine. */
@@ -499,6 +519,22 @@ export interface ShopRights {
   note: string;
 }
 
+/** B414 (vervolg B396): vijf eerlijke standen van een koppelingscontrole (alleen lezen). */
+export type ConnectionStand =
+  | "niet_gekoppeld"
+  | "sleutel_niet_getest"
+  | "werkt"
+  | "werkt_rechten_ontbreken"
+  | "werkt_niet";
+
+/** B414: uitkomst per koppeling uit `connections_check_now`. */
+export interface ConnectionCheckResult {
+  naam: string;
+  stand: ConnectionStand;
+  detail: string;
+  actie: string;
+}
+
 /** Proefwijziging met de echte winkel (B351). state: "ja", "nee" of "nog niet". */
 export interface ProofStep {
   action_id: number;
@@ -547,6 +583,23 @@ export interface EventKind {
   agent: string;
 }
 
+/** B401 (ARIA-feedback): één zelfstandig uitgevoerde routine, automatisering, gebeurtenis of daglimiet-goedkeuring van vandaag. */
+export interface SelfDoneItem {
+  category: string;
+  title: string;
+  why: string;
+  status: string;
+  at: string;
+}
+
+/** B401: dagoverzicht "Dit deed ik zelf" met pauze- en noodstopstatus. */
+export interface SelfDoneSummary {
+  day: string;
+  paused: boolean;
+  emergency_stop: boolean;
+  items: SelfDoneItem[];
+}
+
 export interface EventRun {
   id: number;
   kind: string;
@@ -589,6 +642,22 @@ export interface EventMailConcept {
   subject: string;
   body: string;
   apps: string[];
+}
+
+/** B407 (ARIA-feedback): proactief voorstel om een nu uitgeschakelde gebeurtenis aan te zetten, op basis van echte gegevens. */
+export interface EventSuggestion {
+  key: string;
+  kind: string;
+  name: string;
+  why: string;
+  what_it_does: string;
+  max_per_day: number;
+}
+
+/** B407: resultaat van het in één keer bij Goedkeuringen zetten van alle klare gebeurtenis-mailconcepten (verstuurt nooit iets). */
+export interface ConceptBundleResult {
+  queued: number;
+  skipped: string[];
 }
 
 /** Bedrijfscontext per winkel (B322). `null` = geen gegevens, nooit 0. */
@@ -739,6 +808,23 @@ export interface ChannelResult {
   channel: string;
   ok: boolean;
   message: string;
+}
+
+/** B398: resultaat van een directe signaalcontrole via de Executive Assistant. */
+export interface SignalCheckReport {
+  collected: number;
+  sent: number;
+  pending: number;
+  waiting: string | null;
+  channels_configured: boolean;
+  emergency_stop: boolean;
+  highlights: string[];
+}
+
+/** B398: resultaat van het direct versturen van de actuele briefing via WhatsApp / bureaublad. */
+export interface BriefingSendReport {
+  briefing: Briefing;
+  channels: ChannelResult[];
 }
 
 // --- Fase 6: Finance-agent ---
@@ -2359,7 +2445,7 @@ export interface ShellLine {
 /** B234: één regel in het register van al het gereedschap. */
 export interface ToolEntry {
   id: string;
-  source: "agents" | "ai_koppeling" | "connector";
+  source: "agents" | "ai_koppeling" | "connector" | "aria";
   name: string;
   description: string;
   risk: "laag" | "midden" | "hoog";
@@ -2376,6 +2462,36 @@ export interface ToolLatency {
   p95_ms: number;
   failed: number;
 }
+/** Brain Core fase 5: welk AI-model hoeveel stappen van een opdracht deed. */
+export interface WorkOverviewModel {
+  aanbieder: string;
+  model: string;
+  stappen: number;
+}
+
+/** Brain Core fase 5: het overzicht van een hele opdracht (hoofdopdracht met al haar stappen). */
+export interface WorkOverview {
+  id: number;
+  titel: string;
+  status: WorkState;
+  afgerond: boolean;
+  /** Hoofdopdracht plus stappen. */
+  opdrachten: number;
+  gestart: string;
+  bijgewerkt: string;
+  /** Van start tot laatste wijziging, in seconden (inclusief wachten op goedkeuring); null = onbekend. */
+  doorlooptijd_s: number | null;
+  /** Gemeten werktijd van AI en gereedschap samen. */
+  werktijd_ms: number;
+  input_tokens: number;
+  output_tokens: number;
+  /** Duizendsten van een cent; null = minstens één AI-aanroep zonder bekende prijs (nooit als 0 tonen). */
+  kosten_millicents: number | null;
+  modellen: WorkOverviewModel[];
+  stappen: number;
+  mislukte_stappen: number;
+}
+
 export interface WorkStep {
   id: number;
   at: string;
@@ -2565,7 +2681,22 @@ export interface NewAutomation {
   catch_up: CatchUp;
   /** Kostenlimiet per uitvoering in eurocent; null = alleen de budgetten van de agent. */
   max_cost_cents: number | null;
+  /** B409: wat er met het resultaat gebeurt. Leeg/ontbrekend = alleen bewaren bij Taken. */
+  concept?: ConceptKeuze;
 }
+
+/** B409: een automatisering kan haar resultaat als mail klaarzetten bij Goedkeuringen (nooit vanzelf versturen). */
+export interface ConceptKeuze {
+  /** "" = bewaren bij Taken; "mail" = als mail klaarzetten bij Goedkeuringen. */
+  soort: "" | "mail";
+  /** Vaste ontvanger. */
+  aan: string;
+  /** "google" (Gmail) of "microsoft" (Outlook); leeg als soort leeg is. */
+  app: "" | "google" | "microsoft";
+}
+
+/** Begin van de titel van een conceptkaart van een routine (B409); Goedkeuringen bundelt deze kaarten. */
+export const CONCEPT_TITEL = "Concept van routine";
 
 export interface AutomationRun {
   id: number;
@@ -2579,6 +2710,10 @@ export interface AutomationRun {
   cost_cents: number | null;
   started_at: string | null;
   finished_at: string | null;
+  /** B409: de klaargezette conceptkaart (actie bij Goedkeuringen); 0 = lukte niet. */
+  concept_action_id?: number | null;
+  /** B409: wat er met het concept gebeurde, in gewone taal. */
+  concept_note?: string;
 }
 
 export interface Automation extends NewAutomation {
@@ -2591,6 +2726,21 @@ export interface Automation extends NewAutomation {
   last_run: AutomationRun | null;
   /** "Iedere werkdag om 08:00 (Europe/Amsterdam)" */
   description: string;
+}
+
+/** B341: voorstel van ARIA om een echt terugkerende afgeronde opdracht om te zetten in een automatisering. */
+export interface WorkflowSuggestion {
+  key: string;
+  title: string;
+  instruction: string;
+  agent_id: string;
+  agent_name: string;
+  count: number;
+  window_days: number;
+  reason: string;
+  schedule: Schedule;
+  schedule_label: string;
+  last_run_at: string;
 }
 
 export interface NewWork {
@@ -3067,6 +3217,17 @@ export interface BrowserTab {
   profile: string;
   /** De pagina laadt nog: `url` kan dan nog het gevraagde adres zijn, niet waar de site uitkomt. */
   loading?: boolean;
+}
+/** Download uit de ARNET Browser (voortgang in Activiteit). `total` 0 = grootte onbekend. */
+export interface BrowserDownload {
+  id: number;
+  url: string;
+  name: string;
+  path: string;
+  received: number;
+  total: number;
+  state: "bezig" | "klaar" | "mislukt";
+  started_at: string;
 }
 /** Plek van het ingebouwde tabblad in het venster (CSS-pixels). */
 export interface EmbedBounds {
@@ -3680,12 +3841,29 @@ export interface AssistantConversation {
   /** Eigen AI voor deze sessie (B263); leeg = het model van de agent. */
   model_provider?: string;
   model_name?: string;
+  /** B420: lokale sessie: de werkmap op deze computer waar ARIA in deze sessie werkt (leeg = geen). */
+  werkmap?: string;
 }
+export interface MessageSource {
+  soort: string;
+  label: string;
+  detail: string;
+}
+
+export interface MessageSources {
+  short_line: string;
+  items: MessageSource[];
+}
+
 export interface AssistantMessage {
   id: number;
   role: "gebruiker" | "assistent";
   content: string;
   created_at: string;
+  /** B399 (ARIA-feedback fase 5): bronregel + details bij cijfers en feiten; afwezig bij groeten/uitleg. */
+  sources?: MessageSources | null;
+  /** B402 (ARIA-feedback): welk AI-model dit antwoord schreef (afwezig bij vaste antwoorden zonder AI). */
+  model_used?: string | null;
 }
 export interface AssistantTeamTask {
   work_id: number;
@@ -3746,6 +3924,10 @@ export interface AssistantView {
   action?: string | null;
   /** B382: voorgestelde wijziging in de lokale broncode (eerst diff, dan pas "Toepassen"). */
   code_wijziging?: { bestand: string; oud: string; nieuw: string; reden: string } | null;
+  /** B404: voorgestelde terminalopdracht (eerst de exacte opdracht tonen, dan pas "Uitvoeren"). */
+  terminal_opdracht?: { opdracht: string; map?: string | null; reden: string } | null;
+  /** B420: in een lokale sessie: voorgestelde wijziging in de werkmap (eerst diff, dan pas "Toepassen"). */
+  werkmap_wijziging?: { bestand: string; oud: string; nieuw: string; reden: string } | null;
 }
 
 /** ARIA-acties (B102): vaste doelen uit de kern. */
@@ -3820,6 +4002,12 @@ export interface AriaPageRead {
   text: string;
   /** Veilige openbare links op de pagina (B245). */
   links?: { text: string; url: string }[];
+  /** B407: meta-omschrijving van de pagina. */
+  description?: string;
+  /** B407: leesbare hoofdtekst zonder menu's ("# " koppen, "• " lijstjes). */
+  content?: string;
+  /** B407: tabellen op de pagina (rijen met cellen; de eerste rij is de kop). */
+  tables?: string[][][];
   /** Zinnen die de pagina gebruikt om een AI te sturen: alleen gemeld, nooit uitgevoerd. */
   warnings: string[];
   note: string;
@@ -4087,6 +4275,26 @@ export interface AriaWebSearch {
   aanbieder: string;
   treffers: { titel: string; url: string; fragment: string; tijd: string | null }[];
   opgehaald: string;
+}
+/** B410: opzoeken zoals een chatassistent: genummerde bronnen die ARNET op de achtergrond las (geen browser). */
+export interface AriaWebResearch {
+  vraag: string;
+  aanbieder: string;
+  /** B418: `afbeeldingen` = foto's van wat de pagina laat zien (bijv. het product). */
+  bronnen: { nr: number; titel: string; url: string; tekst: string; alleen_fragment: boolean; waarschuwingen: string[]; afbeeldingen?: { url: string; alt: string }[] }[];
+  opgehaald: string;
+}
+/** Terugkijken en zoeken in eerdere gesprekken en uitkomsten (alleen lezen binnen ARNET). */
+export interface PastConversationHit {
+  conversation_id: number;
+  title: string;
+  agent_id: string;
+  message_id: number;
+  role: string;
+  created_at: string;
+  date_label: string;
+  snippet: string;
+  archived: boolean;
 }
 /** B156: laatste nieuws (NOS, Tweakers), per bericht bron, link en tijd. */
 export interface AriaNews {

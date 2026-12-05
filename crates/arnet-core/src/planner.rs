@@ -72,7 +72,28 @@ pub struct NewAutomation {
     /// Kostenlimiet per uitvoering in eurocent (None = alleen de budgetten van de agent).
     #[serde(default)]
     pub max_cost_cents: Option<i64>,
+    /// B409: wat er met het resultaat gebeurt (standaard: alleen bewaren bij Taken).
+    #[serde(default)]
+    pub concept: ConceptKeuze,
 }
+
+/// B409 (ARIA-feedback, "routines voor voorbereidend werk"): een automatisering mag haar resultaat zelf als
+/// **concept** klaarzetten bij Goedkeuringen. Alleen klaarzetten: versturen gebeurt pas na goedkeuring van de
+/// gebruiker, via dezelfde mailkaart als altijd (`apps_gebruik::propose_mail_door`).
+#[derive(Clone, Debug, Serialize, Deserialize, PartialEq, Default)]
+#[serde(default)]
+pub struct ConceptKeuze {
+    /// "" = alleen bewaren bij Taken (zoals voorheen); "mail" = als mail klaarzetten bij Goedkeuringen.
+    pub soort: String,
+    /// Vaste ontvanger van de mail.
+    pub aan: String,
+    /// "google" (Gmail) of "microsoft" (Outlook).
+    pub app: String,
+}
+
+pub const CONCEPT_MAIL: &str = "mail";
+/// Begin van de titel van een conceptkaart van een routine; Goedkeuringen bundelt kaarten met deze titel.
+pub const CONCEPT_TITEL: &str = "Concept van routine";
 
 fn default_catch_up() -> String {
     "een_keer".into()
@@ -89,6 +110,7 @@ pub struct Automation {
     pub timezone: String,
     pub catch_up: String,
     pub max_cost_cents: Option<i64>,
+    pub concept: ConceptKeuze,
     /// "actief", "gepauzeerd" of "geblokkeerd".
     pub status: String,
     pub blocked_reason: String,
@@ -112,6 +134,10 @@ pub struct Run {
     pub cost_cents: Option<i64>,
     pub started_at: Option<String>,
     pub finished_at: Option<String>,
+    /// B409: de klaargezette conceptkaart (actie bij Goedkeuringen); 0 = wordt klaargezet of lukte niet.
+    pub concept_action_id: Option<i64>,
+    /// B409: in gewone taal wat er met het concept gebeurde ("Klaargezet bij Goedkeuringen …" of waarom niet).
+    pub concept_note: String,
 }
 
 fn shorten(s: &str, max: usize) -> String {
@@ -157,7 +183,21 @@ pub fn validate(n: &NewAutomation) -> Result<(), String> {
         }
         _ => {}
     }
-    Ok(())
+    validate_concept(&n.concept)
+}
+
+/// B409: alleen bewaren (leeg) of als mail klaarzetten, met een geldig adres en Gmail of Outlook.
+fn validate_concept(c: &ConceptKeuze) -> Result<(), String> {
+    match c.soort.as_str() {
+        "" => Ok(()),
+        CONCEPT_MAIL => {
+            if c.app != "google" && c.app != "microsoft" {
+                return Err("Kies Gmail of Outlook voor het mailconcept".into());
+            }
+            crate::apps::email(&c.aan).map(|_| ()).map_err(|_| "Vul een geldig e-mailadres in voor het mailconcept".to_string())
+        }
+        _ => Err("Kies wat er met het resultaat gebeurt: bewaren bij Taken of als mail klaarzetten".into()),
+    }
 }
 
 /// Een lokale datum + tijd in tijdzone `zone` naar UTC. Bestaat de tijd niet (klok vooruit): het
@@ -334,9 +374,11 @@ fn read_run(r: &rusqlite::Row) -> rusqlite::Result<Run> {
         cost_cents: r.get(7)?,
         started_at: r.get(8)?,
         finished_at: r.get(9)?,
+        concept_action_id: r.get(10)?,
+        concept_note: r.get(11)?,
     })
 }
-const RUN_COLS: &str = "id, automation_id, scheduled_for, state, work_id, result, error, cost_cents, started_at, finished_at";
+const RUN_COLS: &str = "id, automation_id, scheduled_for, state, work_id, result, error, cost_cents, started_at, finished_at, concept_action_id, concept_note";
 
 pub fn runs(conn: &Connection, automation_id: i64, limit: usize) -> Result<Vec<Run>, String> {
     let mut stmt = conn
@@ -349,8 +391,8 @@ pub fn runs(conn: &Connection, automation_id: i64, limit: usize) -> Result<Vec<R
 pub fn get(conn: &Connection, id: i64) -> Result<Automation, String> {
     let row = conn
         .query_row(
-            "SELECT id, title, instruction, agent_id, schedule, timezone, catch_up, max_cost_cents, status, blocked_reason, next_run_at \
-             FROM automations WHERE id = ?1 AND status <> 'verwijderd'",
+            "SELECT id, title, instruction, agent_id, schedule, timezone, catch_up, max_cost_cents, status, blocked_reason, next_run_at, \
+             concept, concept_to, concept_app FROM automations WHERE id = ?1 AND status <> 'verwijderd'",
             [id],
             |r| {
                 let schedule: String = r.get(4)?;
@@ -365,6 +407,7 @@ pub fn get(conn: &Connection, id: i64) -> Result<Automation, String> {
                         timezone: r.get(5)?,
                         catch_up: r.get(6)?,
                         max_cost_cents: r.get(7)?,
+                        concept: ConceptKeuze { soort: r.get(11)?, aan: r.get(12)?, app: r.get(13)? },
                         status: r.get(8)?,
                         blocked_reason: r.get(9)?,
                         next_run_at: r.get(10)?,
@@ -430,8 +473,8 @@ pub fn create(conn: &Connection, paths: &Paths, n: &NewAutomation, request_key: 
         None => ("actief", String::new()),
     };
     conn.execute(
-        "INSERT INTO automations (title, instruction, agent_id, schedule, timezone, catch_up, max_cost_cents, status, blocked_reason, next_run_at, request_key, created_at, updated_at) \
-         VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, ?12, ?12)",
+        "INSERT INTO automations (title, instruction, agent_id, schedule, timezone, catch_up, max_cost_cents, status, blocked_reason, next_run_at, request_key, created_at, updated_at, \
+         concept, concept_to, concept_app) VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, ?12, ?12, ?13, ?14, ?15)",
         params![
             n.title.trim(),
             n.instruction.trim(),
@@ -444,7 +487,10 @@ pub fn create(conn: &Connection, paths: &Paths, n: &NewAutomation, request_key: 
             reason,
             next.map(ts),
             request_key,
-            now()
+            now(),
+            n.concept.soort,
+            n.concept.aan.trim(),
+            n.concept.app
         ],
     )
     .map_err(err)?;
@@ -460,8 +506,22 @@ pub fn update(conn: &Connection, paths: &Paths, id: i64, n: &NewAutomation, at: 
     let next = next_after(&n.schedule, &n.timezone, at)?;
     conn.execute(
         "UPDATE automations SET title = ?2, instruction = ?3, agent_id = ?4, schedule = ?5, timezone = ?6, catch_up = ?7, max_cost_cents = ?8, \
-         next_run_at = ?9, updated_at = ?10 WHERE id = ?1",
-        params![id, n.title.trim(), n.instruction.trim(), n.agent_id, serde_json::to_string(&n.schedule).map_err(|e| e.to_string())?, n.timezone, n.catch_up, n.max_cost_cents, next.map(ts), now()],
+         next_run_at = ?9, updated_at = ?10, concept = ?11, concept_to = ?12, concept_app = ?13 WHERE id = ?1",
+        params![
+            id,
+            n.title.trim(),
+            n.instruction.trim(),
+            n.agent_id,
+            serde_json::to_string(&n.schedule).map_err(|e| e.to_string())?,
+            n.timezone,
+            n.catch_up,
+            n.max_cost_cents,
+            next.map(ts),
+            now(),
+            n.concept.soort,
+            n.concept.aan.trim(),
+            n.concept.app
+        ],
     )
     .map_err(err)?;
     refresh_block(conn, id)?;
@@ -514,8 +574,22 @@ fn refresh_block(conn: &Connection, id: i64) -> Result<(), String> {
 /// automatisering maar één keer (geen herhaalde meldingen).
 fn notify_run(conn: &Connection, automation_id: i64, run_id: i64, state: &str, error: &str) -> Result<(), String> {
     let title: String = conn.query_row("SELECT title FROM automations WHERE id = ?1", [automation_id], |r| r.get(0)).map_err(err)?;
+    // B409: bij een mailconcept zegt de melding of de mail klaarstaat bij Goedkeuringen, of waarom niet.
+    let concept: Option<(Option<i64>, String)> = conn
+        .query_row("SELECT concept_action_id, concept_note FROM automation_runs WHERE id = ?1 AND concept_note <> ''", [run_id], |r| Ok((r.get(0)?, r.get(1)?)))
+        .optional()
+        .map_err(err)?;
     let (key, text) = match state {
-        "geslaagd" => (format!("automatisering-{automation_id}-{run_id}"), format!("Automatisering \"{title}\" is klaar. Het resultaat staat bij Taken → Automatiseringen.")),
+        "geslaagd" => (
+            format!("automatisering-{automation_id}-{run_id}"),
+            match concept {
+                Some((Some(a), _)) if a > 0 => format!(
+                    "Automatisering \"{title}\" is klaar. De mail staat klaar bij Goedkeuringen (actie #{a}); er is nog niets verstuurd."
+                ),
+                Some((_, note)) => format!("Automatisering \"{title}\" is klaar, maar de mail is niet klaargezet: {note}"),
+                None => format!("Automatisering \"{title}\" is klaar. Het resultaat staat bij Taken → Automatiseringen."),
+            },
+        ),
         "geannuleerd" => return Ok(()),
         _ => {
             use std::hash::{Hash, Hasher};
@@ -565,7 +639,9 @@ fn start(conn: &Connection, paths: &Paths, a: &Automation, run_id: i64, schedule
         acceptance_criteria: String::new(),
         priority: 2,
     };
-    match werk::create_by(conn, paths, &work, ACTOR) {
+    // Brain Core: via de regisseur. Een volgende uitvoering van dezelfde automatisering start sowieso pas als
+    // de vorige klaar is (`busy` hierboven, keuze founder 2-12-2026).
+    match crate::brain_core::opdracht_of_melding(conn, paths, &work, ACTOR) {
         Ok(item) => {
             conn.execute("UPDATE automation_runs SET state = 'bezig', work_id = ?2 WHERE id = ?1", params![run_id, item.id]).map_err(err)?;
             Ok(())
@@ -615,6 +691,60 @@ fn run_cost(conn: &Connection, agent_id: &str, from: &str, to: &str) -> Result<O
     Ok(Some((total + 999) / 1000))
 }
 
+/// B409: na een geslaagde uitvoering het resultaat als mail klaarzetten bij Goedkeuringen, als de gebruiker dat bij
+/// deze automatisering koos. Alleen **klaarzetten**: de kaart wacht op goedkeuring, ook bij hoge autonomie. Per
+/// uitvoering hooguit één kaart (eerst claimen in de database). Lukt het niet, dan blijft het resultaat gewoon bij
+/// Taken en staat de reden bij de uitvoering en in de melding. De noodstop en de pauzeknop voor routinewerk houden
+/// het klaarzetten tegen.
+fn concept_klaarzetten(conn: &Connection, paths: &Paths, automation_id: i64, run_id: i64, result: &str) -> Result<(), String> {
+    let a = get(conn, automation_id)?;
+    if a.concept.soort != CONCEPT_MAIL {
+        return Ok(());
+    }
+    // Claimen: alleen de eerste die dit doet (app en agent-runtime kunnen tegelijk draaien).
+    let claimed = conn
+        .execute("UPDATE automation_runs SET concept_action_id = 0 WHERE id = ?1 AND concept_action_id IS NULL", [run_id])
+        .map_err(err)?;
+    if claimed == 0 {
+        return Ok(());
+    }
+    let note = |text: &str| -> Result<(), String> {
+        conn.execute("UPDATE automation_runs SET concept_note = ?2 WHERE id = ?1", params![run_id, text]).map_err(err)?;
+        Ok(())
+    };
+    let waarom_niet = if crate::store::emergency_active(paths) {
+        Some("de noodstop staat aan. Het resultaat staat bij Taken → Automatiseringen.".to_string())
+    } else if crate::bedrijfsacties::paused(conn)? {
+        Some("routinewerk staat op pauze. Het resultaat staat bij Taken → Automatiseringen.".to_string())
+    } else if crate::apps::account(conn, &a.concept.app).ok().flatten().is_none() {
+        Some(format!("{} is niet gekoppeld (pagina Apps). Het resultaat staat bij Taken → Automatiseringen.", if a.concept.app == "google" { "Gmail" } else { "Outlook" }))
+    } else {
+        None
+    };
+    if let Some(w) = waarom_niet {
+        return note(&w);
+    }
+    let (eigen_onderwerp, body) = crate::gebeurtenissen::mailtekst(result);
+    if body.is_empty() {
+        return note("de uitvoering gaf geen tekst. Er is niets klaargezet.");
+    }
+    let onderwerp = eigen_onderwerp.unwrap_or_else(|| a.title.clone());
+    let onderwerp = shorten(onderwerp.trim(), 200);
+    let kaart = format!("{CONCEPT_TITEL} \"{}\": mail aan {}", a.title, a.concept.aan.trim());
+    match crate::apps_gebruik::propose_mail_door(conn, paths, &a.agent_id, Some(&kaart), &a.concept.app, &a.concept.aan, &onderwerp, &body, None) {
+        Ok(action) => {
+            conn.execute(
+                "UPDATE automation_runs SET concept_action_id = ?2, concept_note = ?3 WHERE id = ?1",
+                params![run_id, action.id, format!("Klaargezet bij Goedkeuringen (actie #{}); nog niets verstuurd", action.id)],
+            )
+            .map_err(err)?;
+            let _ = append_log(paths, ACTOR, "Concept klaargezet", &format!("{}: mail aan {} (actie #{}); wacht op goedkeuring", a.title, a.concept.aan.trim(), action.id));
+            Ok(())
+        }
+        Err(e) => note(&format!("{e}. Het resultaat staat bij Taken → Automatiseringen.")),
+    }
+}
+
 /// Lopende uitvoeringen bijwerken met de echte stand van hun werkstroom.
 fn sync(conn: &Connection, paths: &Paths) -> Result<(), String> {
     let open: Vec<Run> = conn
@@ -661,6 +791,9 @@ fn sync(conn: &Connection, paths: &Paths) -> Result<(), String> {
             let result = item.result.clone().unwrap_or_default();
             let error = if state == "geslaagd" { String::new() } else { item.next_action.clone() };
             finish_run(conn, r.id, state, &result, &error, cost)?;
+            if state == "geslaagd" {
+                concept_klaarzetten(conn, paths, r.automation_id, r.id, &result)?;
+            }
             notify_run(conn, r.automation_id, r.id, state, &error)?;
         } else if state != r.state {
             conn.execute("UPDATE automation_runs SET state = ?2 WHERE id = ?1", params![r.id, state]).map_err(err)?;
@@ -789,6 +922,250 @@ pub fn run_now(conn: &Connection, paths: &Paths, id: i64, at: DateTime<Utc>) -> 
     runs(conn, id, 50)?.into_iter().find(|r| r.id == run_id).ok_or_else(|| "Uitvoering niet gevonden".into())
 }
 
+/// B341: proactief voorstel om een echt terugkerende opdracht om te zetten in een automatisering.
+/// Wordt altijd vers uitgerekend uit afgeronde echte werkstromen (geen tweede tabel, nooit verzonnen).
+#[derive(Clone, Debug, Serialize, PartialEq)]
+pub struct WorkflowSuggestion {
+    pub key: String,
+    pub title: String,
+    pub instruction: String,
+    pub agent_id: String,
+    pub agent_name: String,
+    pub count: usize,
+    pub window_days: i64,
+    pub reason: String,
+    pub schedule: Schedule,
+    pub schedule_label: String,
+    pub last_run_at: String,
+}
+
+const SUGGESTION_WINDOW_DAYS: i64 = 30;
+const SUGGESTION_MIN_COUNT: usize = 2;
+const SUGGESTION_MAX: usize = 5;
+const DISMISSED_FILE: &str = "workflow-suggesties-genegeerd.json";
+
+fn dismissed_path(paths: &Paths) -> std::path::PathBuf {
+    paths.data_dir.join(DISMISSED_FILE)
+}
+
+pub(crate) fn load_dismissed(paths: &Paths) -> Vec<String> {
+    std::fs::read_to_string(dismissed_path(paths))
+        .ok()
+        .and_then(|s| serde_json::from_str::<Vec<String>>(&s).ok())
+        .unwrap_or_default()
+}
+
+/// B341: één automatiseringsvoorstel negeren zodat ARIA het niet blijft aanbieden.
+pub fn dismiss_suggestion(paths: &Paths, key: &str) -> Result<(), String> {
+    let k = key.trim();
+    if k.is_empty() {
+        return Err("Geef de sleutel van het voorstel op".into());
+    }
+    let mut items = load_dismissed(paths);
+    if !items.iter().any(|x| x == k) {
+        items.push(k.to_string());
+        if items.len() > 200 {
+            let drop = items.len() - 200;
+            items.drain(0..drop);
+        }
+        std::fs::create_dir_all(&paths.data_dir).map_err(|e| format!("Map maken lukte niet: {e}"))?;
+        let json = serde_json::to_string_pretty(&items).map_err(|e| e.to_string())?;
+        std::fs::write(dismissed_path(paths), json).map_err(|e| format!("Opslaan lukte niet: {e}"))?;
+        append_log(paths, "gebruiker", "Workflow-voorstel genegeerd", k)?;
+    }
+    Ok(())
+}
+
+/// Normaliseert een taaktitel zodat herhaalde opdrachten (ook met datum/weeknummer tussen haakjes)
+/// netjes bij elkaar worden geteld.
+fn normalize_task_title(title: &str) -> String {
+    let mut base = title.trim().to_string();
+    while let Some(i) = base.rfind('(') {
+        if base.ends_with(')') && i > 3 {
+            base.truncate(i);
+            base = base.trim_end().to_string();
+        } else {
+            break;
+        }
+    }
+    let mut out = String::new();
+    let mut last_space = true;
+    for ch in base.chars() {
+        if ch.is_alphabetic() {
+            for lc in ch.to_lowercase() {
+                out.push(lc);
+            }
+            last_space = false;
+        } else if !last_space {
+            out.push(' ');
+            last_space = true;
+        }
+    }
+    out.trim().to_string()
+}
+
+fn suggestion_key(agent_id: &str, title: &str) -> String {
+    format!("{}::{}", agent_id.trim(), normalize_task_title(title))
+}
+
+fn infer_schedule(times: &[DateTime<Utc>], tz: &str) -> Schedule {
+    let zone: Tz = tz.parse().unwrap_or(chrono_tz::Europe::Amsterdam);
+    let locals: Vec<DateTime<Tz>> = times.iter().map(|t| t.with_timezone(&zone)).collect();
+    // Meest voorkomende uur, netjes op het hele uur gezet.
+    let mut hour_counts: std::collections::HashMap<u32, usize> = std::collections::HashMap::new();
+    let mut weekday_counts: std::collections::HashMap<u8, usize> = std::collections::HashMap::new();
+    let mut distinct_days: std::collections::BTreeSet<chrono::NaiveDate> = std::collections::BTreeSet::new();
+    let mut has_weekend = false;
+    for l in &locals {
+        *hour_counts.entry(chrono::Timelike::hour(l)).or_insert(0) += 1;
+        let wd = l.weekday().number_from_monday() as u8;
+        if wd >= 6 {
+            has_weekend = true;
+        }
+        *weekday_counts.entry(wd).or_insert(0) += 1;
+        distinct_days.insert(l.date_naive());
+    }
+    let hour = hour_counts
+        .into_iter()
+        .max_by(|a, b| a.1.cmp(&b.1).then_with(|| b.0.cmp(&a.0)))
+        .map(|(h, _)| h)
+        .unwrap_or(9);
+    let time = format!("{hour:02}:00");
+    let span_days = distinct_days
+        .iter()
+        .next()
+        .zip(distinct_days.iter().next_back())
+        .map(|(a, b)| (*b - *a).num_days())
+        .unwrap_or(0);
+    if distinct_days.len() >= 4 && span_days <= 10 {
+        return Schedule {
+            kind: if has_weekend { "dagelijks" } else { "werkdagen" }.into(),
+            time,
+            ..Schedule::default()
+        };
+    }
+    let mut top_days: Vec<(u8, usize)> = weekday_counts.into_iter().collect();
+    top_days.sort_by(|a, b| b.1.cmp(&a.1).then_with(|| a.0.cmp(&b.0)));
+    if let Some(&(best_day, best_count)) = top_days.first() {
+        if best_count >= 2 || span_days >= 5 {
+            let mut days: Vec<u8> = top_days.iter().filter(|&&(_, c)| c == best_count).map(|&(d, _)| d).take(2).collect();
+            days.sort_unstable();
+            if days.is_empty() {
+                days.push(best_day);
+            }
+            return Schedule { kind: "wekelijks".into(), time, days, ..Schedule::default() };
+        }
+    }
+    Schedule { kind: "werkdagen".into(), time, ..Schedule::default() }
+}
+
+/// B341: stelt automatiseringen voor op basis van echt herhaalde afgeronde hoofdopdrachten uit de laatste 30 dagen.
+/// Maakt zelf nooit iets aan; negeert demo-/interne taken, bestaande automatiseringen en genegeerde voorstellen.
+pub fn suggest_automations(conn: &Connection, paths: &Paths, tz: &str, at: DateTime<Utc>) -> Result<Vec<WorkflowSuggestion>, String> {
+    if crate::store::emergency_active(paths) {
+        return Ok(Vec::new());
+    }
+    let cutoff = ts(at - Duration::days(SUGGESTION_WINDOW_DAYS));
+    let mut stmt = conn
+        .prepare(
+            "SELECT w.agent_id, w.title, w.description, w.created_at FROM work_items w \
+             LEFT JOIN tasks t ON t.id = w.task_id \
+             WHERE w.parent_id IS NULL AND w.state = 'COMPLETED' AND w.created_at >= ?1 \
+             AND COALESCE(t.demo, 0) = 0 \
+             ORDER BY w.created_at DESC, w.id DESC LIMIT 400",
+        )
+        .map_err(err)?;
+    let rows: Vec<(String, String, String, String)> = stmt
+        .query_map([cutoff], |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?, r.get(3)?)))
+        .map_err(err)?
+        .collect::<Result<_, _>>()
+        .map_err(err)?;
+
+    let existing_keys: std::collections::HashSet<String> = list(conn)?
+        .into_iter()
+        .map(|a| suggestion_key(&a.agent_id, &a.title))
+        .collect();
+    let dismissed: std::collections::HashSet<String> = load_dismissed(paths).into_iter().collect();
+
+    struct Group {
+        agent_id: String,
+        latest_title: String,
+        latest_instruction: String,
+        latest_created_at: String,
+        times: Vec<DateTime<Utc>>,
+    }
+    let mut groups: std::collections::HashMap<String, Group> = std::collections::HashMap::new();
+    for (agent_id, title, description, created_at) in rows {
+        if title.trim_start().starts_with("[ARNET]") || description.contains("(Automatisering \"") {
+            continue;
+        }
+        let norm = normalize_task_title(&title);
+        if norm.chars().count() < 5 {
+            continue;
+        }
+        let key = format!("{agent_id}::{norm}");
+        if existing_keys.contains(&key) || dismissed.contains(&key) {
+            continue;
+        }
+        let Some(parsed_at) = parse_ts(&created_at) else { continue };
+        let clean_title = title.split(" (").next().unwrap_or(&title).trim().chars().take(80).collect::<String>();
+        let clean_instr = if description.trim().is_empty() { clean_title.clone() } else { description.trim().chars().take(400).collect() };
+        groups
+            .entry(key)
+            .and_modify(|g| g.times.push(parsed_at))
+            .or_insert_with(|| Group {
+                agent_id,
+                latest_title: clean_title,
+                latest_instruction: clean_instr,
+                latest_created_at: created_at,
+                times: vec![parsed_at],
+            });
+    }
+
+    let mut out = Vec::new();
+    for (key, g) in groups {
+        if g.times.len() < SUGGESTION_MIN_COUNT {
+            continue;
+        }
+        let Ok(agent) = agents::get(conn, &g.agent_id) else { continue };
+        let schedule = infer_schedule(&g.times, tz);
+        let schedule_label = describe(&schedule, tz);
+        let reason = format!("{}× afgerond in de afgelopen {} dagen", g.times.len(), SUGGESTION_WINDOW_DAYS);
+        out.push(WorkflowSuggestion {
+            key,
+            title: g.latest_title,
+            instruction: g.latest_instruction,
+            agent_id: g.agent_id,
+            agent_name: agent.name,
+            count: g.times.len(),
+            window_days: SUGGESTION_WINDOW_DAYS,
+            reason,
+            schedule,
+            schedule_label,
+            last_run_at: g.latest_created_at,
+        });
+    }
+    out.sort_by(|a, b| b.count.cmp(&a.count).then_with(|| b.last_run_at.cmp(&a.last_run_at)));
+    out.truncate(SUGGESTION_MAX);
+    Ok(out)
+}
+
+/// B341: korte Nederlandse samenvatting van echte workflow-voorstellen voor ARIA-chat.
+pub fn suggestions_summary(conn: &Connection, paths: &Paths, tz: &str, at: DateTime<Utc>) -> Result<String, String> {
+    let items = suggest_automations(conn, paths, tz, at)?;
+    if items.is_empty() {
+        return Ok(String::new());
+    }
+    let lines: Vec<String> = items
+        .iter()
+        .map(|s| format!("- \"{}\" ({}) — {}; voorgesteld ritme: {}", s.title, s.agent_name, s.reason, s.schedule_label))
+        .collect();
+    Ok(format!(
+        "Voorstellen voor nieuwe automatiseringen (op basis van echte terugkerende taken; gebruiker beslist bij Automatiseringen):\n{}",
+        lines.join("\n")
+    ))
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -821,6 +1198,7 @@ mod tests {
             timezone: "Europe/Amsterdam".into(),
             catch_up: "een_keer".into(),
             max_cost_cents: None,
+            concept: ConceptKeuze::default(),
         }
     }
 
@@ -1078,5 +1456,204 @@ mod tests {
         let run_c = runs(&conn, c.id, 1).unwrap().remove(0);
         assert_eq!((run_c.state.as_str(), run_c.cost_cents), ("geblokkeerd", None));
         assert!(run_c.error.contains("onbekend"), "{}", run_c.error);
+    }
+
+    #[test]
+    fn b341_terugkerende_taken_worden_voorgesteld_zonder_dubbels_en_te_negeren() {
+        let (_d, p, conn) = setup();
+        let now_t = utc("2026-11-27T10:00:00Z");
+        // Zonder echte herhaalde taken: nul voorstellen (nooit verzonnen).
+        assert!(suggest_automations(&conn, &p, "Europe/Amsterdam", now_t).unwrap().is_empty());
+
+        // Voeg 3 echte afgeronde verkooprapporten toe op maandagen om 09:00 Amsterdam (= 08:00 UTC).
+        for (i, when) in ["2026-11-09T08:00:00Z", "2026-11-16T08:00:00Z", "2026-11-23T08:00:00Z"].iter().enumerate() {
+            let w = werk::create(
+                &conn,
+                &p,
+                &NewWork {
+                    agent_id: "finance".into(),
+                    title: format!("Wekelijks verkooprapport (week {})", 46 + i),
+                    description: "Maak een kort overzicht van omzet en bestellingen.".into(),
+                    required_outputs: String::new(),
+                    acceptance_criteria: String::new(),
+                    priority: 2,
+                },
+            )
+            .unwrap();
+            conn.execute("UPDATE work_items SET state = 'COMPLETED', created_at = ?1 WHERE id = ?2", params![when, w.id]).unwrap();
+        }
+        // Een eenmalige taak telt niet mee.
+        let once = werk::create(
+            &conn,
+            &p,
+            &NewWork {
+                agent_id: "ceo".into(),
+                title: "Eenmalige controle".into(),
+                description: "Eenmalig.".into(),
+                required_outputs: String::new(),
+                acceptance_criteria: String::new(),
+                priority: 2,
+            },
+        )
+        .unwrap();
+        conn.execute("UPDATE work_items SET state = 'COMPLETED', created_at = '2026-11-25T09:00:00Z' WHERE id = ?1", [once.id]).unwrap();
+
+        let sugs = suggest_automations(&conn, &p, "Europe/Amsterdam", now_t).unwrap();
+        assert_eq!(sugs.len(), 1, "{sugs:?}");
+        assert_eq!(sugs[0].agent_id, "finance");
+        assert_eq!(sugs[0].count, 3);
+        assert_eq!(sugs[0].schedule.kind, "wekelijks");
+        assert_eq!(sugs[0].schedule.time, "09:00");
+        assert_eq!(sugs[0].schedule.days, vec![1]);
+        assert!(sugs[0].reason.contains("3× afgerond"));
+
+        // Noodstop actief → geen voorstellen.
+        crate::store::set_emergency_stop(&p, true, "test").unwrap();
+        assert!(suggest_automations(&conn, &p, "Europe/Amsterdam", now_t).unwrap().is_empty());
+        crate::store::set_emergency_stop(&p, false, "test").unwrap();
+
+        // Negeren verwijdert het voorstel blijvend.
+        let key = sugs[0].key.clone();
+        dismiss_suggestion(&p, &key).unwrap();
+        assert!(suggest_automations(&conn, &p, "Europe/Amsterdam", now_t).unwrap().is_empty());
+
+        // Bestaande automatisering met vergelijkbare naam wordt nooit opnieuw voorgesteld.
+        let mut a = briefing("wekelijks", "09:00");
+        a.agent_id = "ceo".into();
+        a.title = "Dagstart controle".into();
+        a.schedule.days = vec![1];
+        create(&conn, &p, &a, None, now_t).unwrap();
+        for when in ["2026-11-24T08:00:00Z", "2026-11-25T08:00:00Z"] {
+            let w = werk::create(
+                &conn,
+                &p,
+                &NewWork {
+                    agent_id: "ceo".into(),
+                    title: "Dagstart controle".into(),
+                    description: "Controleer open taken.".into(),
+                    required_outputs: String::new(),
+                    acceptance_criteria: String::new(),
+                    priority: 2,
+                },
+            )
+            .unwrap();
+            conn.execute("UPDATE work_items SET state = 'COMPLETED', created_at = ?1 WHERE id = ?2", params![when, w.id]).unwrap();
+        }
+        assert!(suggest_automations(&conn, &p, "Europe/Amsterdam", now_t).unwrap().is_empty());
+    }
+
+    // ---- B409: concepten als routine ----
+
+    fn herinnering(app: &str, aan: &str) -> NewAutomation {
+        NewAutomation {
+            title: "Herinnering open facturen".into(),
+            instruction: "Schrijf een vriendelijke herinneringsmail over openstaande facturen.".into(),
+            concept: ConceptKeuze { soort: CONCEPT_MAIL.into(), aan: aan.into(), app: app.into() },
+            ..briefing("werkdagen", "08:00")
+        }
+    }
+
+    /// Automatisering starten en de werkstroom laten slagen met `result`; geeft de uitvoering terug.
+    fn laat_slagen(conn: &Connection, p: &Paths, a: &Automation, result: &str) -> Run {
+        assert_eq!(tick(conn, p, utc("2026-11-09T07:00:30Z")).unwrap(), 1);
+        let run = runs(conn, a.id, 1).unwrap().remove(0);
+        conn.execute("UPDATE work_items SET state = 'COMPLETED', result = ?2 WHERE id = ?1", params![run.work_id.unwrap(), result]).unwrap();
+        tick(conn, p, utc("2026-11-09T07:05:00Z")).unwrap();
+        runs(conn, a.id, 1).unwrap().remove(0)
+    }
+
+    fn concept_kaarten(conn: &Connection) -> Vec<(String, String, String)> {
+        conn.prepare("SELECT title, status, agent_id FROM approvals WHERE title LIKE 'Concept van routine%' ORDER BY id")
+            .unwrap()
+            .query_map([], |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?)))
+            .unwrap()
+            .collect::<Result<_, _>>()
+            .unwrap()
+    }
+
+    #[test]
+    fn b409_resultaat_wordt_mailconcept_bij_goedkeuringen_en_gaat_nooit_vanzelf_weg() {
+        let (_d, p, conn) = setup();
+        conn.execute("INSERT INTO app_accounts(app, account, detail, connected_at) VALUES('google', 'ik@bedrijf.nl', '', 'now')", []).unwrap();
+        let a = create(&conn, &p, &herinnering("google", "klant@voorbeeld.nl"), None, utc("2026-11-09T06:00:00Z")).unwrap();
+        assert_eq!(get(&conn, a.id).unwrap().concept, ConceptKeuze { soort: "mail".into(), aan: "klant@voorbeeld.nl".into(), app: "google".into() });
+        let run = laat_slagen(&conn, &p, &a, "**Onderwerp:** Herinnering factuur 2026-014\n\nBeste klant,\n\nFactuur 2026-014 staat nog open.\n\nGroet");
+        assert_eq!(run.state, "geslaagd");
+        let actie = run.concept_action_id.expect("kaart klaargezet");
+        assert!(actie > 0, "{}", run.concept_note);
+        assert!(run.concept_note.contains("Klaargezet bij Goedkeuringen"), "{}", run.concept_note);
+        // Eén kaart, namens de agent van de automatisering, die wacht op goedkeuring (ook niets uitgevoerd).
+        let kaarten = concept_kaarten(&conn);
+        assert_eq!(kaarten.len(), 1);
+        assert_eq!(kaarten[0].0, "Concept van routine \"Herinnering open facturen\": mail aan klant@voorbeeld.nl");
+        assert_eq!((kaarten[0].1.as_str(), kaarten[0].2.as_str()), ("wacht", "ceo"));
+        let (status, payload): (String, String) =
+            conn.query_row("SELECT status, payload FROM app_actions WHERE id = ?1", [actie], |r| Ok((r.get(0)?, r.get(1)?))).unwrap();
+        assert_eq!(status, "wacht_op_goedkeuring");
+        let payload: serde_json::Value = serde_json::from_str(&payload).unwrap();
+        assert_eq!(payload["to"], "klant@voorbeeld.nl");
+        assert_eq!(payload["subject"], "Herinnering factuur 2026-014", "onderwerpregel uit het resultaat");
+        assert!(payload["body"].as_str().unwrap().starts_with("Beste klant,"));
+        // De melding zegt dat het klaarstaat en dat er niets verstuurd is.
+        let meldingen: Vec<_> = crate::notify::list(&conn, 50).unwrap().into_iter().filter(|n| n.text.contains("Herinnering open facturen")).collect();
+        assert_eq!(meldingen.len(), 1);
+        assert!(meldingen[0].text.contains("staat klaar bij Goedkeuringen") && meldingen[0].text.contains("nog niets verstuurd"), "{}", meldingen[0].text);
+        // Nog een ronde: geen tweede kaart.
+        tick(&conn, &p, utc("2026-11-09T07:10:00Z")).unwrap();
+        assert_eq!(concept_kaarten(&conn).len(), 1);
+    }
+
+    #[test]
+    fn b409_zonder_gekoppelde_mail_of_bij_pauze_geen_kaart_maar_een_eerlijke_reden() {
+        let (_d, p, conn) = setup();
+        let a = create(&conn, &p, &herinnering("microsoft", "klant@voorbeeld.nl"), None, utc("2026-11-09T06:00:00Z")).unwrap();
+        let run = laat_slagen(&conn, &p, &a, "Beste klant, er staat nog een factuur open.");
+        assert_eq!(run.state, "geslaagd");
+        assert!(run.concept_note.contains("Outlook is niet gekoppeld"), "{}", run.concept_note);
+        assert!(run.concept_note.contains("Taken"), "het resultaat staat nog bij Taken: {}", run.concept_note);
+        assert!(concept_kaarten(&conn).is_empty());
+        let melding = crate::notify::list(&conn, 50).unwrap().into_iter().find(|n| n.text.contains("Herinnering open facturen")).unwrap();
+        assert!(melding.text.contains("niet klaargezet"), "{}", melding.text);
+
+        // Pauzeknop voor routinewerk: ook met gekoppelde mail niets klaarzetten.
+        let (_d2, p2, conn2) = setup();
+        conn2.execute("INSERT INTO app_accounts(app, account, detail, connected_at) VALUES('google', 'ik@bedrijf.nl', '', 'now')", []).unwrap();
+        crate::bedrijfsacties::set_paused(&conn2, &p2, true).unwrap();
+        let a2 = create(&conn2, &p2, &herinnering("google", "klant@voorbeeld.nl"), None, utc("2026-11-09T06:00:00Z")).unwrap();
+        let run2 = laat_slagen(&conn2, &p2, &a2, "Beste klant, er staat nog een factuur open.");
+        assert!(run2.concept_note.contains("op pauze"), "{}", run2.concept_note);
+        assert!(concept_kaarten(&conn2).is_empty());
+    }
+
+    #[test]
+    fn b409_tekst_met_haken_wordt_niet_klaargezet_en_zonder_keuze_blijft_alles_als_voorheen() {
+        let (_d, p, conn) = setup();
+        conn.execute("INSERT INTO app_accounts(app, account, detail, connected_at) VALUES('google', 'ik@bedrijf.nl', '', 'now')", []).unwrap();
+        let a = create(&conn, &p, &herinnering("google", "klant@voorbeeld.nl"), None, utc("2026-11-09T06:00:00Z")).unwrap();
+        let run = laat_slagen(&conn, &p, &a, "Beste [naam], er staat nog een factuur open.");
+        assert!(run.concept_note.contains("[haken]"), "{}", run.concept_note);
+        assert!(concept_kaarten(&conn).is_empty());
+
+        // Zonder conceptkeuze: geen kaart, de gewone melding.
+        let (_d2, p2, conn2) = setup();
+        conn2.execute("INSERT INTO app_accounts(app, account, detail, connected_at) VALUES('google', 'ik@bedrijf.nl', '', 'now')", []).unwrap();
+        let b = create(&conn2, &p2, &briefing("werkdagen", "08:00"), None, utc("2026-11-09T06:00:00Z")).unwrap();
+        let run2 = laat_slagen(&conn2, &p2, &b, "Gisteren 3 bestellingen.");
+        assert_eq!((run2.concept_action_id, run2.concept_note.as_str()), (None, ""));
+        assert!(concept_kaarten(&conn2).is_empty());
+    }
+
+    #[test]
+    fn b409_conceptkeuze_wordt_gecontroleerd_en_kan_weer_uit() {
+        let ok = herinnering("google", "klant@voorbeeld.nl");
+        assert!(validate(&ok).is_ok());
+        assert!(validate(&herinnering("whatsapp", "klant@voorbeeld.nl")).unwrap_err().contains("Gmail of Outlook"));
+        assert!(validate(&herinnering("google", "geen-adres")).unwrap_err().contains("e-mailadres"));
+        let raar = NewAutomation { concept: ConceptKeuze { soort: "sms".into(), ..ConceptKeuze::default() }, ..briefing("werkdagen", "08:00") };
+        assert!(validate(&raar).is_err());
+        let (_d, p, conn) = setup();
+        let a = create(&conn, &p, &ok, None, utc("2026-11-09T06:00:00Z")).unwrap();
+        let uit = update(&conn, &p, a.id, &NewAutomation { concept: ConceptKeuze::default(), ..ok }, utc("2026-11-09T06:00:00Z")).unwrap();
+        assert_eq!(uit.concept, ConceptKeuze::default());
     }
 }

@@ -1904,8 +1904,22 @@ CREATE TABLE IF NOT EXISTS voorraad_aftrek_regels (
 CREATE INDEX IF NOT EXISTS voorraad_aftrek_regels_action ON voorraad_aftrek_regels (action_id);
 ";
 
+/// V82 (B399): bronregel en brondetails per assistentbericht (koppeling met tijd, administratie,
+/// kennisbank, goedgekeurd geheugen, eigen opgave, internet, eigen inschatting).
+pub const SCHEMA_V82: &str = "
+CREATE TABLE IF NOT EXISTS message_sources (
+    message_id    INTEGER PRIMARY KEY REFERENCES conversation_messages(id) ON DELETE CASCADE,
+    short_line    TEXT NOT NULL,
+    details_json  TEXT NOT NULL,
+    created_at    TEXT NOT NULL
+);
+";
+
+/// V83 (B402, ARIA-feedback): bewaar welk AI-model het assistentbericht schreef (leeg bij vaste antwoorden zonder AI).
+pub const SCHEMA_V83: &str = "";
+
 /// Nieuwste databaseversie.
-pub const LATEST: i64 = 81;
+pub const LATEST: i64 = 85;
 
 const SCHEMA_V46: &str = "
 CREATE TABLE IF NOT EXISTS todos (
@@ -2300,6 +2314,27 @@ fn migrate_locked(conn: &Connection) -> Result<(), String> {
     }
     if version < 81 {
         conn.execute_batch(&format!("{SCHEMA_V81} PRAGMA user_version = 81;")).map_err(err)?;
+    }
+    if version < 82 {
+        conn.execute_batch(&format!("{SCHEMA_V82} PRAGMA user_version = 82;")).map_err(err)?;
+    }
+    if version < 83 {
+        add_column_once(conn, "conversation_messages", "model_used", "TEXT NOT NULL DEFAULT ''")?;
+        conn.execute_batch(&format!("{SCHEMA_V83} PRAGMA user_version = 83;")).map_err(err)?;
+    }
+    if version < 84 {
+        // B409: concepten als routine. Een automatisering kan haar resultaat als mail klaarzetten bij Goedkeuringen.
+        add_column_once(conn, "automations", "concept", "TEXT NOT NULL DEFAULT ''")?;
+        add_column_once(conn, "automations", "concept_to", "TEXT NOT NULL DEFAULT ''")?;
+        add_column_once(conn, "automations", "concept_app", "TEXT NOT NULL DEFAULT ''")?;
+        add_column_once(conn, "automation_runs", "concept_action_id", "INTEGER")?;
+        add_column_once(conn, "automation_runs", "concept_note", "TEXT NOT NULL DEFAULT ''")?;
+        conn.execute_batch("PRAGMA user_version = 84;").map_err(err)?;
+    }
+    if version < 85 {
+        // B420: lokale sessies. Een sessie kan bij een werkmap op deze computer horen (leeg = geen).
+        add_column_once(conn, "conversations", "werkmap", "TEXT NOT NULL DEFAULT ''")?;
+        conn.execute_batch("PRAGMA user_version = 85;").map_err(err)?;
     }
     Ok(())
 }

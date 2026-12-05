@@ -1,10 +1,10 @@
 import { useCallback, useEffect, useState } from "react";
 import { Workflow } from "lucide-react";
 import { useApp } from "../App";
-import { errorText } from "../lib/api";
+import { errorText, type Backend } from "../lib/api";
 import { formatDateTime } from "../lib/format";
 import { usePolled } from "../lib/hooks";
-import type { Agent, BoardEntry, WorkItem, WorkState, WorkStep } from "../lib/types";
+import type { Agent, BoardEntry, WorkItem, WorkOverview, WorkState, WorkStep } from "../lib/types";
 
 const STATE: Record<WorkState, { label: string; tone: string }> = {
   QUEUED: { label: "In de wachtrij", tone: "off" },
@@ -48,6 +48,90 @@ function formatWorkCost(w: WorkItem): string | null {
   return null;
 }
 
+/** Doorlooptijd in gewone taal: "40 s", "12 min", "3 u 5 min", "2 dagen 4 u". */
+export function formatSpan(s: number | null): string {
+  if (s === null) return "onbekend";
+  if (s < 60) return `${s} s`;
+  const min = Math.round(s / 60);
+  if (min < 60) return `${min} min`;
+  const u = Math.floor(min / 60);
+  if (u < 24) return `${u} u ${min % 60} min`;
+  return `${Math.floor(u / 24)} dag${u >= 48 ? "en" : ""} ${u % 24} u`;
+}
+
+/** Kosten van een hele opdracht; onbekend blijft onbekend, nooit € 0. */
+export function formatOverviewCost(o: WorkOverview): string {
+  if (o.kosten_millicents === null) return "onbekend";
+  if (o.kosten_millicents === 0) return o.input_tokens + o.output_tokens > 0 ? "€ 0,00 (lokaal)" : "€ 0,00";
+  return `€ ${(o.kosten_millicents / 100_000).toFixed(4).replace(".", ",")}`;
+}
+
+/** Brain Core fase 5: één overzicht van de hele opdracht (hoofdopdracht met al haar stappen). Alleen lezen. */
+export function Overview({ id }: { id: number }) {
+  const { backend } = useApp();
+  return <OverviewView backend={backend} id={id} />;
+}
+
+/** Het overzicht zelf, met de backend als invoer (zo is het los te testen). */
+export function OverviewView({ backend, id }: { backend: Backend; id: number }) {
+  const o = usePolled(useCallback(() => backend.workOverview(id), [backend, id]), 5000);
+  if (o.error) return <p className="error-text" role="alert">Overzicht niet beschikbaar: {errorText(o.error)}</p>;
+  if (!o.data) return null;
+  const v = o.data;
+  const tokens = v.input_tokens + v.output_tokens;
+  return (
+    <section className="stack" aria-label={`Overzicht van opdracht ${v.id}`}>
+      <h4>Overzicht van de hele opdracht</h4>
+      <table className="log-table">
+        <tbody>
+          <tr>
+            <th scope="row">Doorlooptijd</th>
+            <td>
+              <b>{formatSpan(v.doorlooptijd_s)}</b>{" "}
+              <div className="card-note">{v.afgerond ? "van start tot einde" : "tot nu toe, loopt nog"}; inclusief wachten op goedkeuring</div>
+            </td>
+          </tr>
+          <tr>
+            <th scope="row">Werktijd</th>
+            <td>
+              <b>{formatDuration(v.werktijd_ms) ?? "nog niets gemeten"}</b> <div className="card-note">gemeten tijd van AI en gereedschap</div>
+            </td>
+          </tr>
+          <tr>
+            <th scope="row">Kosten</th>
+            <td>
+              <b>{formatOverviewCost(v)}</b>{" "}
+              <div className="card-note">
+                {tokens > 0 ? `${tokens.toLocaleString("nl-NL")} tokens (${v.input_tokens.toLocaleString("nl-NL")} in, ${v.output_tokens.toLocaleString("nl-NL")} uit)` : "nog geen AI gebruikt"}
+                {v.kosten_millicents === null && "; minstens één AI-aanroep had geen bekende prijs"}
+              </div>
+            </td>
+          </tr>
+          <tr>
+            <th scope="row">Stappen</th>
+            <td>
+              <b>{v.stappen}</b>{" "}
+              <div className="card-note">
+                {stappenNotitie(v)}
+              </div>
+            </td>
+          </tr>
+          <tr>
+            <th scope="row">AI-modellen</th>
+            <td>
+              {v.modellen.length ? (
+                v.modellen.map((m) => `${m.model || "onbekend model"} (${m.aanbieder}, ${m.stappen} ${m.stappen === 1 ? "stap" : "stappen"})`).join(" · ")
+              ) : (
+                <div className="card-note">nog geen stap met een bekend model</div>
+              )}
+            </td>
+          </tr>
+        </tbody>
+      </table>
+    </section>
+  );
+}
+
 /** Teambord (B111): wat de agents van deze opdracht met elkaar delen. Alleen zichtbaar als er iets op staat. */
 export function Board({ rootId }: { rootId: number }) {
   const { backend } = useApp();
@@ -72,20 +156,46 @@ export function Board({ rootId }: { rootId: number }) {
   );
 }
 
-function Steps({ id }: { id: number }) {
+/** Uitleg onder "Stappen" in het overzicht: het getal telt de stappen van de hoofdopdracht én alle deeltaken samen. */
+export function stappenNotitie(v: WorkOverview): string {
+  const mislukt = v.mislukte_stappen > 0 ? `${v.mislukte_stappen} mislukt` : "niets mislukt";
+  if (v.opdrachten <= 1) return `${mislukt} · 1 opdracht`;
+  return `${mislukt} · samen over ${v.opdrachten} opdrachten (hoofdopdracht + ${v.opdrachten - 1} ${v.opdrachten === 2 ? "deeltaak" : "deeltaken"})`;
+}
+
+/** De stappen van deze ene opdracht zelf (niet die van haar deeltaken; die telt het overzicht hierboven mee). */
+function Steps({ id, deeltaken }: { id: number; deeltaken: number }) {
   const { backend } = useApp();
+  return <StepsView backend={backend} id={id} deeltaken={deeltaken} />;
+}
+
+export function StepsView({ backend, id, deeltaken = 0 }: { backend: Backend; id: number; deeltaken?: number }) {
   const steps = usePolled(useCallback(() => backend.workSteps(id), [backend, id]), 5000);
-  if (!steps.data?.length) return <p className="muted">Nog geen stappen.</p>;
+  const kop = <h4 className="card-note">Stappen van #{id} zelf</h4>;
+  if (!steps.data?.length)
+    return (
+      <>
+        {kop}
+        <p className="muted">
+          {deeltaken > 0
+            ? `#${id} zelf heeft nog geen stappen gezet: het werk gebeurt in ${deeltaken === 1 ? "de deeltaak" : `de ${deeltaken} deeltaken`}. Hun stappen staan bij die deeltaken en tellen mee in het overzicht hierboven.`
+            : `#${id} heeft nog geen stappen gezet.`}
+        </p>
+      </>
+    );
   return (
-    <ol className="stack">
-      {steps.data.map((s: WorkStep) => (
-        <li key={s.id}>
-          <span className={`badge ${s.ok ? "ok" : "danger"}`}>{KIND[s.kind] ?? s.kind}</span> {s.tool && <code>{s.tool}</code>}{" "}
-          <span className="muted">{formatDateTime(s.at)}</span>
-          <div className="pre-line">{s.output}</div>
-        </li>
-      ))}
-    </ol>
+    <>
+      {kop}
+      <ol className="stack">
+        {steps.data.map((s: WorkStep) => (
+          <li key={s.id}>
+            <span className={`badge ${s.ok ? "ok" : "danger"}`}>{KIND[s.kind] ?? s.kind}</span> {s.tool && <code>{s.tool}</code>}{" "}
+            <span className="muted">{formatDateTime(s.at)}</span>
+            <div className="pre-line">{s.output}</div>
+          </li>
+        ))}
+      </ol>
+    </>
   );
 }
 
@@ -276,7 +386,8 @@ export function WorkPanel({ agents }: { agents: Agent[] }) {
                   {w.parent_id && <span className="muted"> (deeltaak van #{w.parent_id})</span>}
                   {w.result && <div className="pre-line">{w.result}</div>}
                   {w.next_action && <div className="card-note">{w.next_action}</div>}
-                  {open === w.id && <Steps id={w.id} />}
+                  {open === w.id && <Overview id={w.id} />}
+                  {open === w.id && <Steps id={w.id} deeltaken={(items.data ?? []).filter((d) => d.parent_id === w.id).length} />}
                   {open === w.id && <Board rootId={w.root_id} />}
                   {open === w.id && w.parent_id == null && ["COMPLETED", "FAILED", "CANCELLED"].includes(w.state) && <Verdict id={w.id} />}
                 </td>

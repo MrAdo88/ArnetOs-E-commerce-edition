@@ -507,7 +507,7 @@ fn reason_from_body(raw: &str) -> Option<String> {
 /// antwoord dat te lang duurde; dan zocht de gebruiker het probleem op de verkeerde plek.
 /// Is dit een time-out? Op Linux zegt de tekst "timed out"; op Windows niet ("os error 10060" of een lange
 /// Engelse zin), dus ook de soort fout van het besturingssysteem bekijken (B149, gevonden door de Windows-bouw).
-fn is_timeout(t: &ureq::Transport) -> bool {
+pub(crate) fn is_timeout(t: &ureq::Transport) -> bool {
     let text = t.to_string().to_ascii_lowercase();
     if text.contains("timed out") || text.contains("timeout") || text.contains("10060") || text.contains("did not properly respond") {
         return true;
@@ -871,7 +871,7 @@ fn ollama_with_format(base_url: &str, req: &Request, schema: Option<&Value>) -> 
     }
     let (prompt, _) = if nodig > MAX { inkorten(&full, MAX.saturating_sub(system_tokens + reserve)) } else { (full, false) };
     let stream = streaming();
-    let mut body = json!({ "model": model, "system": req.system, "prompt": prompt, "stream": stream, "options": options });
+    let mut body = json!({ "model": model, "system": req.system, "prompt": prompt, "stream": stream, "keep_alive": "30m", "options": options });
     let b = beelden();
     if !b.is_empty() {
         ollama_ziet_beeld(base, &model)?;
@@ -1780,6 +1780,7 @@ mod verbindingsfouten {
         let bodies: Vec<serde_json::Value> = seen.lock().unwrap().iter().map(|b| serde_json::from_str(b).unwrap()).collect();
         assert_eq!(bodies[0]["options"]["num_predict"], 1024, "JSON zonder eigen limiet krijgt veilige bovengrens");
         assert_eq!(bodies[0]["format"], "json");
+        assert_eq!(bodies[0]["keep_alive"], "30m", "Ollama houdt het lokale model 30 minuten warm");
         assert_eq!(bodies[1]["options"]["num_predict"], 300, "eigen max_output_tokens gaat altijd voor");
         assert!(bodies[2]["options"].get("num_predict").is_none(), "gewone tekst zonder limiet blijft ongemoeid");
         assert_eq!(bodies[3]["format"], schema, "JSON-schema wordt rechtstreeks naar Ollama gestuurd");

@@ -350,6 +350,34 @@ impl Performer for Bol {
             other => Err(format!("Onbekende bol.com-actie: {other}")),
         }
     }
+
+    fn verify(&self, kind: &str, p: &Value) -> Option<Result<String, String>> {
+        match kind {
+            KIND_PRIJS => Some((|| {
+                let id = p["offer_id"].as_str().ok_or("Aanbieding ontbreekt")?;
+                let new = p["new_cents"].as_i64().ok_or("Nieuwe prijs ontbreekt")?;
+                let name = p["name"].as_str().unwrap_or(id);
+                let o = self.offer(id)?;
+                if o.price_cents == Some(new) {
+                    Ok(format!("Nacontrole bol.com ok: prijs {name} is {}", euro(new)))
+                } else {
+                    Err(format!("Nacontrole bol.com: prijs {name} is nu {}, verwacht {}", o.price_cents.map(euro).unwrap_or_else(|| "onbekend".into()), euro(new)))
+                }
+            })()),
+            KIND_VOORRAAD => Some((|| {
+                let id = p["offer_id"].as_str().ok_or("Aanbieding ontbreekt")?;
+                let new = p["new"].as_i64().ok_or("Nieuw aantal ontbreekt")?;
+                let name = p["name"].as_str().unwrap_or(id);
+                let o = self.offer(id)?;
+                if o.stock == Some(new) {
+                    Ok(format!("Nacontrole bol.com ok: voorraad {name} is {new}"))
+                } else {
+                    Err(format!("Nacontrole bol.com: voorraad {name} is nu {}, verwacht {new}", o.stock.map(|q| q.to_string()).unwrap_or_else(|| "onbekend".into())))
+                }
+            })()),
+            _ => None,
+        }
+    }
 }
 
 #[derive(Clone, Debug, Serialize)]

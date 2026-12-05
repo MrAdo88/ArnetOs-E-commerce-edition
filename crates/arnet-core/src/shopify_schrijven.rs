@@ -530,6 +530,43 @@ impl Performer for ShopifyWriter {
             other => Err(format!("Onbekende Shopify-actie: {other}")),
         }
     }
+
+    fn verify(&self, kind: &str, p: &Value) -> Option<Result<String, String>> {
+        match kind {
+            KIND_PRIJS => Some((|| {
+                let id = p["variant_id"].as_str().ok_or("Variant ontbreekt")?;
+                let new = p["new_price"].as_str().and_then(shopify::parse_money).ok_or("Nieuwe prijs ontbreekt")?;
+                let name = p["name"].as_str().unwrap_or("");
+                match self.variant_price(id)? {
+                    Some(c) if c == new => Ok(format!("Nacontrole Shopify ok: prijs {name} is {}", euro(new))),
+                    other => Err(format!("Nacontrole Shopify: prijs {name} is nu {}, verwacht {}", other.map(euro).unwrap_or_else(|| "onbekend".into()), euro(new))),
+                }
+            })()),
+            KIND_VOORRAAD => Some((|| {
+                let item = p["inventory_item_id"].as_str().ok_or("Voorraaditem ontbreekt")?;
+                let new = p["new"].as_i64().ok_or("Nieuw aantal ontbreekt")?;
+                let name = p["name"].as_str().unwrap_or("");
+                let levels = self.levels(item)?;
+                match levels.as_slice() {
+                    [(_, _, q)] if *q == new => Ok(format!("Nacontrole Shopify ok: voorraad {name} is {new}")),
+                    [(_, _, q)] => Err(format!("Nacontrole Shopify: voorraad {name} is nu {q}, verwacht {new}")),
+                    _ => Err(format!("Nacontrole Shopify: voorraadlocatie voor {name} is niet eenduidig ({} locaties)", levels.len())),
+                }
+            })()),
+            KIND_STATUS => Some((|| {
+                let id = p["product_id"].as_str().ok_or("Product ontbreekt")?;
+                let target = p["new"].as_str().filter(|t| *t == "ACTIVE" || *t == "DRAFT").ok_or("Status ontbreekt")?;
+                let name = p["name"].as_str().unwrap_or("");
+                let cur = self.product_status(id)?;
+                if cur == target {
+                    Ok(format!("Nacontrole Shopify ok: status {name} is {target}"))
+                } else {
+                    Err(format!("Nacontrole Shopify: status {name} is nu {cur}, verwacht {target}"))
+                }
+            })()),
+            _ => None,
+        }
+    }
 }
 
 #[cfg(test)]

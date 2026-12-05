@@ -425,6 +425,7 @@ mod tests {
             timezone: "Europe/Amsterdam".into(),
             catch_up: "een_keer".into(),
             max_cost_cents: Some(0),
+            concept: Default::default(),
         };
         let auto = crate::planner::create(&conn, &p, &n, None, crate::planner::utc_now()).unwrap();
         let e = set_status(&conn, &p, &mila.id, "gearchiveerd", None).unwrap_err();

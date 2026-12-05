@@ -11,5 +11,7 @@ export default defineConfig({
   build: { target: "es2022" },
   test: {
     environment: "jsdom",
+    // Wachttijd van findBy*/waitFor: 5 s i.p.v. 1 s, zodat trage pc's geen valse fouten geven.
+    setupFiles: ["./src/testSetup.ts"],
   },
 });

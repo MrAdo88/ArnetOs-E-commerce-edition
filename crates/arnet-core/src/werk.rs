@@ -2229,7 +2229,20 @@ fn process(conn: &Connection, paths: &Paths, settings: &Settings, endpoints: &En
                         return Ok(());
                     }
                     Err(e) => {
-                        add_step(conn, item.id, "gereedschap", Some(&name), Some(&input.to_string()), &format!("Fout: {e}"), false)?;
+                        let input_json = input.to_string();
+                        let repeated: bool = conn
+                            .query_row(
+                                "SELECT EXISTS(SELECT 1 FROM work_steps WHERE item_id = ?1 AND tool = ?2 AND input = ?3 AND ok = 0)",
+                                params![item.id, &name, &input_json],
+                                |r| r.get(0),
+                            )
+                            .unwrap_or(false);
+                        let msg = if repeated {
+                            format!("Fout: {e}. Je probeerde dit net al met precies dezelfde invoer; herhaal deze aanroep niet. Kies een ander gereedschap of rond af met actie \"klaar\" en meld eerlijk wat ontbreekt.")
+                        } else {
+                            format!("Fout: {e}")
+                        };
+                        add_step(conn, item.id, "gereedschap", Some(&name), Some(&input_json), &msg, false)?;
                         errors += 1;
                         if errors >= 3 {
                             return bump_attempt(conn, paths, &current, &e);
@@ -3297,6 +3310,9 @@ pub(crate) fn check_web_target(u: &str, allow_private: bool) -> Result<(), Strin
     if !(u.starts_with("https://") || u.starts_with("http://")) {
         return Err("Alleen http- en https-adressen".into());
     }
+    if u.contains("...") || u.contains('<') || u.contains('>') {
+        return Err("Ongeldig voorbeeldadres ('...'): vul een echte volledige URL in (of gebruik web.lezen niet als er geen echte URL is)".into());
+    }
     if !allow_private && private_host(&crate::http::host_of(u)) {
         return Err("Adressen in het eigen netwerk worden niet gelezen".into());
     }
@@ -3358,6 +3374,34 @@ pub fn web_page(url: &str, allow_private: bool, max_bytes: u64) -> Result<(Strin
     let mut body = String::new();
     std::io::Read::read_to_string(&mut std::io::Read::take(resp.into_reader(), max_bytes), &mut body).map_err(|_| "Pagina kon niet gelezen worden")?;
     Ok((current, body))
+}
+
+/// B412: een klein openbaar bestand als bytes (bijv. het logo van een site), met dezelfde controles als `web_page`:
+/// alleen openbare adressen, elke doorverwijzing opnieuw gecontroleerd. Geeft (inhoudstype, bytes).
+pub fn public_bytes(url: &str, max_bytes: u64) -> Result<(String, Vec<u8>), String> {
+    let u = url.trim();
+    check_web_target(u, false)?;
+    let mut current = u.to_string();
+    let mut hops = 0;
+    let resp = loop {
+        let resp = crate::http::public_web_reader_agent(&current)?.get(&current).call().map_err(|e| format!("Niet bereikbaar: {e}"))?;
+        if !(300..400).contains(&resp.status()) {
+            break resp;
+        }
+        if hops == 5 {
+            return Err("Te veel doorverwijzingen".into());
+        }
+        let location = resp.header("Location").ok_or("Doorverwijzing zonder nieuw adres")?.to_string();
+        current = redirect_target(&current, &location, false)?;
+        hops += 1;
+    };
+    let kind = resp.content_type().to_ascii_lowercase();
+    let mut body = Vec::new();
+    std::io::Read::read_to_end(&mut std::io::Read::take(resp.into_reader(), max_bytes + 1), &mut body).map_err(|_| "Kon niet gelezen worden")?;
+    if body.len() as u64 > max_bytes {
+        return Err("Bestand te groot".into());
+    }
+    Ok((kind, body))
 }
 
 /// Zichtbare tekst uit HTML (zonder script en stijl), hooguit `max_chars` tekens.
@@ -4442,7 +4486,8 @@ mod tests {
             {"title": "TOML", "snippet": "Een <b>config</b>-formaat", "timestamp": "2026-10-01T00:00:00Z"},
             {"title": "YAML", "snippet": "Ander formaat"}, {"title": "JSON", "snippet": "Nog een"}
         ]}});
-        let (live, seen) = crate::youtube::tests::server(vec![("200 OK", vec![], wiki.to_string())]);
+        // B407: zonder sleutel eerst DuckDuckGo; geeft die (hier) niets, dan Wikipedia.
+        let (live, seen) = crate::youtube::tests::server(vec![("200 OK", vec![], "<html></html>".into()), ("200 OK", vec![], wiki.to_string())]);
         // Broncode (nagebootste GitHub met binair archief)
         let archive = crate::broncode::tests::targz("a-rekenen-abc1234", &[("Cargo.toml", "[package]"), ("build.rs", "fn main() { std::fs::write(\"/tmp/arnet-gehackt\", \"x\").unwrap(); }")], &[]);
         let repo = json!({"full_name": "a/rekenen", "license": {"spdx_id": "MIT"}, "default_branch": "main"}).to_string().into_bytes();
@@ -4461,7 +4506,8 @@ mod tests {
         let all = steps(&conn, item.id).unwrap();
         let out = |t: &str| all.iter().find(|s| s.tool.as_deref() == Some(t)).map(|s| s.output.clone()).unwrap_or_default();
         assert!(out("web.zoeken").contains("Zoekresultaten van Wikipedia") && out("web.zoeken").contains("https://nl.wikipedia.org/wiki/TOML | 2026-10-01"), "{}", out("web.zoeken"));
-        assert!(seen.lock().unwrap()[0].1.starts_with("/wiki/nl/w/api.php"));
+        assert!(seen.lock().unwrap()[0].1.starts_with("/ddg/html/"));
+        assert!(seen.lock().unwrap()[1].1.starts_with("/wiki/nl/w/api.php"));
         assert!(out("github.downloaden").starts_with("Gedownload: a/rekenen") && out("github.downloaden").contains("niets uitgevoerd"));
         assert!(out("project.lezen").contains("[package]"));
         assert!(base.join("gh-a-rekenen-abc1234/build.rs").is_file() && !std::path::Path::new("/tmp/arnet-gehackt").exists(), "build.rs niet uitgevoerd");
@@ -6506,5 +6552,42 @@ mod tests {
         assert_eq!(crate::proactive::tick_with_channels(&conn, &p, true, true, true, true).unwrap(), 0);
         assert_eq!(crate::verbetering::tick(&conn, &p, &s, &Endpoints::default()).unwrap(), 0);
         println!("[UAT] Live noodstop op alle 5 orchestrators: OK");
+    }
+
+    #[test]
+    fn placeholder_url_geeft_duidelijke_fout_en_herhaalde_toolfout_krijgt_stop_aanwijzing() {
+        for bad in ["https://...", "https://voorbeeld.nl/<pad>", "http://example.com/..."] {
+            let err = check_web_target(bad, false).unwrap_err();
+            assert!(err.contains("voorbeeldadres") && !err.contains("eigen netwerk"), "{bad} -> {err}");
+        }
+        assert!(check_web_target("https://example.com/product", false).is_ok());
+
+        // Herhaalde mislukte aanroep met dezelfde invoer krijgt een duidelijke stop-aanwijzing.
+        let (_d, p, conn) = setup();
+        let item = create(
+            &conn,
+            &p,
+            &NewWork {
+                agent_id: "marketing".into(),
+                title: "Test herhaalde toolfout".into(),
+                description: "Controleer foutafhandeling bij herhaalde voorbeeld-URL.".into(),
+                required_outputs: String::new(),
+                acceptance_criteria: String::new(),
+                priority: 2,
+            },
+        )
+        .unwrap();
+        // Twee keer exact dezelfde ongeldige web.lezen-aanroep, daarna "klaar".
+        let settings = ai(vec![
+            json!({"actie": "gereedschap", "naam": "web.lezen", "invoer": {"url": "https://..."}, "waarom": "lees"}),
+            json!({"actie": "gereedschap", "naam": "web.lezen", "invoer": {"url": "https://..."}, "waarom": "lees opnieuw"}),
+            json!({"actie": "klaar", "resultaat": "Geen geldige URL opgegeven; ik heb het zonder web.lezen afgerond."}),
+        ]);
+        process(&conn, &p, &settings, &Endpoints::default(), &item).unwrap();
+        let steps = steps(&conn, item.id).unwrap();
+        let errs: Vec<&WorkStep> = steps.iter().filter(|s| s.kind == "gereedschap" && !s.ok).collect();
+        assert_eq!(errs.len(), 2, "twee mislukte stappen verwacht: {steps:?}");
+        assert!(errs[0].output.contains("voorbeeldadres"), "{}", errs[0].output);
+        assert!(errs[1].output.contains("herhaal deze aanroep niet"), "{}", errs[1].output);
     }
 }

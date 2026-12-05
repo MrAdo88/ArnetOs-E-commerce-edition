@@ -887,7 +887,16 @@ pub(crate) fn run_metered_format(
     cfg: &AgentConfig, system: &str, prompt: &str, retry_pause_ms: u64, kind: &str, json: bool,
     schema: Option<&serde_json::Value>,
 ) -> Result<(String, Completion), String> {
-    let first = run_metered_once(conn, agent_id, settings, endpoints, cfg, system, prompt, retry_pause_ms, kind, json, schema);
+    run_metered_format_about(conn, agent_id, settings, endpoints, cfg, system, prompt, retry_pause_ms, kind, json, schema, None)
+}
+
+#[allow(clippy::too_many_arguments)]
+fn run_metered_format_about(
+    conn: &Connection, agent_id: &str, settings: &Settings, endpoints: &Endpoints,
+    cfg: &AgentConfig, system: &str, prompt: &str, retry_pause_ms: u64, kind: &str, json: bool,
+    schema: Option<&serde_json::Value>, routing_text: Option<&str>,
+) -> Result<(String, Completion), String> {
+    let first = run_metered_once(conn, agent_id, settings, endpoints, cfg, system, prompt, retry_pause_ms, kind, json, schema, routing_text);
     let Err(error) = &first else {
         // De eigen keuze werkt (weer): een eerdere overname is voorbij.
         crate::modelregister::clear_takeover(conn, agent_id);
@@ -903,7 +912,7 @@ pub(crate) fn run_metered_format(
         return first;
     }
     let Some((alt, label)) = crate::modelregister::takeover(conn, settings, cfg, money_capped(conn, &cfg.budget)?) else { return first };
-    let done = run_metered_once(conn, agent_id, settings, endpoints, &alt, system, prompt, retry_pause_ms, kind, json, schema)
+    let done = run_metered_once(conn, agent_id, settings, endpoints, &alt, system, prompt, retry_pause_ms, kind, json, schema, routing_text)
         .map_err(|e| format!("{error} Overnemen door {label} lukte ook niet: {e}"))?;
     // Eerlijk tonen welke AI het werk deed (B226): de app laat dit bij de agent zien.
     let own = crate::modelregister::label(resolve(settings, &cfg.model.primary).0);
@@ -914,12 +923,16 @@ pub(crate) fn run_metered_format(
     Ok(done)
 }
 
-/// B230: waarom dit model het werk deed, in gewone woorden (voor het scherm en voor ARIA).
+/// B230/B402: waarom dit model het werk deed, in gewone woorden (voor het scherm en voor ARIA).
 fn choice_reason(settings: &Settings, cfg: &AgentConfig, agent_id: &str, used_model: &str) -> (String, String) {
     let (primary_provider, primary_model) = resolve(settings, &cfg.model.primary);
     if (primary_provider, primary_model) == ("ollama", "auto") {
         let why = crate::modelkeuze::laatste().into_iter().find(|k| k.agent == agent_id).map(|k| k.reden).unwrap_or_default();
         return ("ollama".into(), format!("Automatisch gekozen lokaal model (gratis){}", if why.is_empty() { String::new() } else { format!(": {why}") }));
+    }
+    if primary_model == "auto" && crate::modelkeuze::cloud_provider_auto(primary_provider) {
+        let why = crate::modelkeuze::laatste().into_iter().find(|k| k.agent == agent_id).map(|k| k.reden).unwrap_or_default();
+        return (primary_provider.into(), format!("Automatisch gekozen cloudmodel ({primary_provider}){}", if why.is_empty() { String::new() } else { format!(": {why}") }));
     }
     if let Some(c) = &cfg.model.local_first {
         let (p, m) = resolve(settings, c);
@@ -944,10 +957,19 @@ fn choice_reason(settings: &Settings, cfg: &AgentConfig, agent_id: &str, used_mo
 fn run_metered_once(
     conn: &Connection, agent_id: &str, settings: &Settings, endpoints: &Endpoints,
     cfg: &AgentConfig, system: &str, prompt: &str, retry_pause_ms: u64, kind: &str, json: bool,
-    schema: Option<&serde_json::Value>,
+    schema: Option<&serde_json::Value>, routing_text: Option<&str>,
 ) -> Result<(String, Completion), String> {
-    // Ollama-model "auto" (AUIC fase 2, B138; met gemeten snelheid B247): per taak het passende lokale model kiezen.
-    let auto = auto_model(conn, settings, cfg, agent_id, &format!("{system}\n{prompt}"))?;
+    // Modelkeuze "auto" (B138 lokaal, B402 ook per vraag in de cloud): gebruik de eigenlijke vraag (`about`),
+    // zodat een kort "hoi" niet door de lange systeemtekst als zware vraag wordt gezien.
+    // Herstel na B402: de aanwijzing voor regels die veranderen staat in de systeemtekst; die moet de keuze wel zien,
+    // anders gaat zo'n vraag naar het kleinste model (gemeten 24-11-2026: kleine modellen verzinnen dan vaker een antwoord).
+    let vraag = routing_text.unwrap_or(prompt);
+    let routing = if system.contains(crate::geheugen::RULE_GUIDE) && !vraag.contains(crate::geheugen::RULE_GUIDE) {
+        format!("{vraag}\n{}", crate::geheugen::RULE_GUIDE)
+    } else {
+        vraag.to_string()
+    };
+    let auto = auto_model(conn, settings, cfg, agent_id, &routing)?;
     let cfg = auto.as_ref().unwrap_or(cfg);
     // Voorcontrole (B208): een AI die niet gekoppeld is, waarvan de sleutel is geweigerd of die uit staat,
     // krijgt de taak niet en wordt ook niet telkens opnieuw geprobeerd (`modelregister`).
@@ -1085,11 +1107,30 @@ pub(crate) fn resolve<'a>(settings: &'a Settings, c: &'a ModelChoice) -> (&'a st
     }
 }
 
-/// Bij Ollama-model "auto": kies per taak een geïnstalleerd lokaal model (B138, `modelkeuze`; met gemeten
-/// reactietijden uit `ai_usage`, B247). Alleen Ollama (lokaal, gratis); geen model = eerlijke fout.
+/// Bij model "auto": kies per vraag een passend model.
+/// - Ollama: kiest een geïnstalleerd lokaal model (B138, met gemeten reactietijden B247; altijd gratis).
+/// - Cloud-aanbieder (B402): kiest binnen diezelfde aanbieder een licht, middel of sterk model (nooit wisselen van aanbieder).
 fn auto_model(conn: &Connection, settings: &Settings, cfg: &AgentConfig, agent_id: &str, text: &str) -> Result<Option<AgentConfig>, String> {
-    if resolve(settings, &cfg.model.primary) != ("ollama", "auto") {
+    let (provider, model) = resolve(settings, &cfg.model.primary);
+    if model != "auto" {
         return Ok(None);
+    }
+    if provider != "ollama" {
+        if !crate::modelkeuze::cloud_provider_auto(provider) {
+            return Ok(None);
+        }
+        let cached = crate::modelregister::overview(conn, settings)
+            .into_iter()
+            .find(|e| e.provider == provider)
+            .map(|e| e.models)
+            .unwrap_or_default();
+        let Some(keuze) = crate::modelkeuze::kies_cloud(provider, text, &cached) else {
+            return Ok(None);
+        };
+        crate::modelkeuze::onthoud(agent_id, &keuze);
+        let mut c = cfg.clone();
+        c.model.primary = ModelChoice { provider: provider.into(), model: keuze.model };
+        return Ok(Some(c));
     }
     let st = crate::ollama_beheer::status(&settings.ollama_url);
     if !st.running {
@@ -1232,14 +1273,19 @@ pub fn generate_json_with_model(
     cfg.model.local_first = None;
     cfg.model.fallback = None;
     let mut system = system_prompt(task_system, &cfg.prompts);
-    let knowledge = crate::leren::context(conn, settings, agent_id, about.unwrap_or(prompt))?;
-    if !knowledge.is_empty() {
-        system = format!("{system}\n\n{knowledge}");
+    // Brain Core (fase 3): eigen kennis in de instructies, openbare kennis alleen als gegevens achter de vraag.
+    let kennis = crate::brain_core::kennis(conn, settings, agent_id, about.unwrap_or(prompt))?;
+    if !kennis.eigen.is_empty() {
+        system = format!("{system}\n\n{}", kennis.eigen);
     }
-    let (provider, c) = run_metered_once(conn, agent_id, settings, endpoints, &cfg, &system, prompt, 1000, "taak", true, None)?;
+    // De nacontrole hieronder ziet alleen de eigen vraag: openbare notities zijn nooit bewijs voor een tarief of termijn.
+    let (eigen_vraag, vraag_met_kennis) = (prompt, format!("{prompt}{}", kennis.openbaar_blok()));
+    let prompt = vraag_met_kennis.as_str();
+    let (provider, c) = run_metered_once(conn, agent_id, settings, endpoints, &cfg, &system, prompt, 1000, "taak", true, None, about)?;
     crate::modelregister::note_choice(conn, agent_id, &provider, &c.model, "Gekozen voor deze sessie");
+    LAST_CALL.with(|l| *l.borrow_mut() = Some((provider.clone(), c.model.clone())));
     // Vaste nacontrole: geen tarief, termijn of bedrag uit het taalmodel zelf bij regels die veranderen.
-    Ok(crate::geheugen::guard_output(about.unwrap_or(prompt), &format!("{system}\n\n{}{prompt}", ai::history_block()), &c.text, true))
+    Ok(crate::geheugen::guard_output(about.unwrap_or(eigen_vraag), &format!("{system}\n\n{}{eigen_vraag}", ai::history_block()), &c.text, true))
 }
 
 /// Tekst laten schrijven door een agent, met zijn eigen model, instructies en budget.
@@ -1295,16 +1341,20 @@ fn generate_with(
     check_budget(conn, &agent, &cfg.budget)?;
     // Goedgekeurde kennis van deze agent (en gedeelde kennis) die bij de vraag past, met bron (B62).
     let mut system = system_prompt(task_system, &cfg.prompts);
-    // Plus passende stukken uit de Learning Studio als leren aan staat (B68).
-    let knowledge = crate::leren::context(conn, settings, agent_id, about.unwrap_or(prompt))?;
-    if !knowledge.is_empty() {
-        system = format!("{system}\n\n{knowledge}");
+    // Plus passende stukken uit de Learning Studio als leren aan staat (B68). Brain Core (fase 3): eigen
+    // kennis in de instructies, openbare kennis alleen als gegevens achter de vraag.
+    let kennis = crate::brain_core::kennis(conn, settings, agent_id, about.unwrap_or(prompt))?;
+    if !kennis.eigen.is_empty() {
+        system = format!("{system}\n\n{}", kennis.eigen);
     }
-    let (provider, c) = run_metered_format(conn, agent_id, settings, endpoints, &cfg, &system, prompt, 1000, "taak", json, schema)?;
+    // De nacontrole hieronder ziet alleen de eigen vraag: openbare notities zijn nooit bewijs voor een tarief of termijn.
+    let (eigen_vraag, vraag_met_kennis) = (prompt, format!("{prompt}{}", kennis.openbaar_blok()));
+    let prompt = vraag_met_kennis.as_str();
+    let (provider, c) = run_metered_format_about(conn, agent_id, settings, endpoints, &cfg, &system, prompt, 1000, "taak", json, schema, about)?;
     let duration_ms = i64::try_from(started.elapsed().as_millis()).unwrap_or(i64::MAX);
     let cost_millicents = recorded_cost(&provider, &cfg.budget, &c);
     // Vaste nacontrole (B293): geen tarief, termijn of bedrag uit het taalmodel zelf bij regels die veranderen.
-    let text = crate::geheugen::guard_output(about.unwrap_or(prompt), &format!("{system}\n\n{}{prompt}", ai::history_block()), &c.text, json);
+    let text = crate::geheugen::guard_output(about.unwrap_or(eigen_vraag), &format!("{system}\n\n{}{eigen_vraag}", ai::history_block()), &c.text, json);
     Ok(CallMetrics {
         text,
         input_tokens: i64::try_from(c.input_tokens).unwrap_or(i64::MAX),
@@ -1345,7 +1395,7 @@ pub fn generate_native_task(
         system.push_str("\nTaakregels (volg ook deze regels):\n");
         system.push_str(task_system);
     }
-    let memory = crate::geheugen::context(conn, agent_id, prompt)?;
+    let memory = crate::brain_core::geheugen(conn, agent_id, prompt)?;
     if !memory.is_empty() {
         system.push_str("\n\n");
         system.push_str(&memory);
@@ -1668,7 +1718,7 @@ mod tests {
             assert_eq!(calls.len(), 4, "alleen de lokale Ollama krijgt verzoeken");
             calls[3].2.clone()
         };
-        let gemiddeld = "Maak een korte productbeschrijving voor een blauwe winterjas met capuchon voor onze webshop.";
+        let gemiddeld = "Maak een korte productbeschrijving voor een blauwe winterjas met capuchon, twee binnenzakken en een warme voering voor onze webshop.";
         // Rol midden ingesteld en aanwezig: dat model (zonder rollen was het het grootste geweest).
         assert!(run(("qwen2.5:1.5b", "qwen2.5:3b", "qwen2.5:7b"), gemiddeld).contains("\"model\":\"qwen2.5:3b\""));
         let last = crate::modelkeuze::laatste().into_iter().find(|l| l.agent == "klantenservice").unwrap();

@@ -4,7 +4,9 @@
 use base64::Engine;
 use serde::{Deserialize, Serialize};
 use sha2::{Digest, Sha256};
-use std::{fs::{self, OpenOptions}, io::Write, path::{Path, PathBuf}};
+use std::{fs, io::Write, path::{Path, PathBuf}};
+#[cfg(unix)]
+use std::fs::OpenOptions;
 
 pub(super) const MAX_ANCHOR_BYTES: usize = 512; // Below Windows' 2560-byte credential cap.
 const PROTOCOL: &str = "arnet.brain.checkpoint.anchor.v1";

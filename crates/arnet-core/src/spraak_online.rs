@@ -220,8 +220,7 @@ pub fn transcribe(base: &str, key: &str, model: &str, wav: &[u8], lang: &str, pr
         // Geen internet, geen antwoord binnen de tijd, of een proxy die weigert. De melding van ureq bevat
         // hooguit het adres (zonder sleutel); we geven alleen de soort fout door.
         Err(ureq::Error::Transport(t)) => {
-            let text = t.to_string().to_lowercase();
-            return Err(if text.contains("timed out") || text.contains("timeout") {
+            return Err(if crate::ai::is_timeout(&t) {
                 Fail { msg: format!("OpenAI antwoordde niet binnen {} s (time-out); mogelijk toch in rekening gebracht", timeout.as_secs()), pause: false, maybe_billed: true }
             } else {
                 fail(format!("OpenAI is niet bereikbaar (geen internet?): {}", t.kind()))
