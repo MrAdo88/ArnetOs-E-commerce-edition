@@ -14,6 +14,12 @@
 //! resultaat. Grenzen: alleen gratis lees-gereedschap, niets naar buiten, geen goedkeuringsvragen; het hele
 //! spoor (stap, gereedschap, uitkomst, model) wordt bij de uitslag bewaard. Werkstroomgevallen draaien alleen
 //! met de opgeslagen instellingen; een vergelijking met een concept gebruikt alleen de antwoordgevallen.
+//!
+//! Kennismeting (fase B): een testgeval kan ook meten of ARNET bij een vraag de juiste kennis **terugvindt**.
+//! Dan gaat de vraag naar precies dezelfde zoekfunctie die een agent gebruikt (`brain_core::kennis`: goedgekeurd
+//! geheugen, Learning Studio en openbare kennis) en controleert ARNET letterlijk of alle verwachte woorden of
+//! brontitels in de meegegeven kennis staan, en op welke plek. Geen AI-oordeel en geen tokens: herhaalbaar en
+//! gratis (alleen een lokale embedding als de gebruiker die aanzette). Het spoor laat zien wat er meekwam.
 
 use crate::agentconfig::{self, AgentConfig};
 use crate::agents;
@@ -28,8 +34,11 @@ pub const METHODS: [&str; 2] = ["bevat", "ai-oordeel"];
 /// Soort testgeval: alleen een antwoord, of een echte werkstroom met gereedschap (agentbenchmark).
 pub const ANTWOORD: &str = "antwoord";
 pub const WERKSTROOM: &str = "werkstroom";
-pub const MODES: [&str; 2] = [ANTWOORD, WERKSTROOM];
-/// Bereik van een testronde: alle gevallen, of alleen de antwoordgevallen (vergelijking met een concept).
+/// Fase B: vindt ARNET bij deze vraag de juiste kennis terug (zonder AI)?
+pub const KENNIS: &str = "kennis";
+pub const MODES: [&str; 3] = [ANTWOORD, WERKSTROOM, KENNIS];
+/// Bereik van een testronde: alle gevallen, of zonder werkstroomgevallen (vergelijking met een concept).
+/// Kennisgevallen hangen niet van de instellingen af en tellen in beide bereiken gelijk mee.
 pub const ALLES: &str = "alles";
 pub const ANTWOORDEN: &str = "antwoorden";
 /// Zoveel procentpunt lager dan de beste eerdere ronde = achteruitgang.
@@ -156,6 +165,12 @@ pub fn add_workflow_case(conn: &Connection, paths: &Paths, agent_id: &str, name:
     insert_case(conn, paths, agent_id, name, prompt, expected, method, WERKSTROOM, &tools)
 }
 
+/// Een kennisgeval (fase B): vindt ARNET bij `prompt` de kennis terug waarin alle termen uit `expected` staan
+/// (woorden, zinnen of brontitels, gescheiden door komma's)? Altijd letterlijk nagekeken ("bevat").
+pub fn add_knowledge_case(conn: &Connection, paths: &Paths, agent_id: &str, name: &str, prompt: &str, expected: &str) -> Result<EvalCase, String> {
+    insert_case(conn, paths, agent_id, name, prompt, expected, "bevat", KENNIS, "")
+}
+
 /// Gereedschap voor een werkstroomgeval: bestaat, mag in een benchmark en de agent heeft er recht op.
 fn check_tools(conn: &Connection, agent_id: &str, tools: &str) -> Result<String, String> {
     let ids: Vec<&str> = tools.split([',', '\n', ' ']).map(str::trim).filter(|t| !t.is_empty()).collect();
@@ -192,7 +207,10 @@ fn insert_case(conn: &Connection, paths: &Paths, agent_id: &str, name: &str, pro
         return Err("Beoordeling is 'bevat' of 'ai-oordeel'".into());
     }
     if !MODES.contains(&mode) {
-        return Err("Soort is 'antwoord' of 'werkstroom'".into());
+        return Err("Soort is 'antwoord', 'werkstroom' of 'kennis'".into());
+    }
+    if mode == KENNIS && method != "bevat" {
+        return Err("Een kennisgeval wordt letterlijk nagekeken: kies 'bevat'".into());
     }
     if list_cases(conn, agent_id)?.len() >= MAX_CASES {
         return Err(format!("Hooguit {MAX_CASES} testgevallen per agent"));
@@ -202,7 +220,11 @@ fn insert_case(conn: &Connection, paths: &Paths, agent_id: &str, name: &str, pro
         params![agent_id, name.trim(), prompt.trim(), expected.trim(), method, now(), mode, tools],
     )
     .map_err(err)?;
-    let soort = if mode == WERKSTROOM { " (werkstroom)" } else { "" };
+    let soort = match mode {
+        WERKSTROOM => " (werkstroom)",
+        KENNIS => " (kennis)",
+        _ => "",
+    };
     append_log(paths, "gebruiker", "Testgeval toegevoegd", &format!("{}: {}{soort}", agent.name, name.trim()))?;
     let id = conn.last_insert_rowid();
     conn.query_row(&format!("SELECT {CASE_COLS} FROM eval_cases WHERE id = ?1"), [id], case_row).map_err(err)
@@ -296,7 +318,7 @@ fn run_scoped(conn: &Connection, paths: &Paths, settings: &Settings, endpoints: 
     if all.is_empty() {
         return Err(format!("{} heeft nog geen testgevallen", agent.name));
     }
-    let cases: Vec<EvalCase> = all.into_iter().filter(|c| scope == ALLES || c.mode == ANTWOORD).collect();
+    let cases: Vec<EvalCase> = all.into_iter().filter(|c| scope == ALLES || c.mode != WERKSTROOM).collect();
     if cases.is_empty() {
         return Err(format!("{} heeft nog geen antwoord-testgevallen; werkstroomgevallen draaien alleen met de opgeslagen instellingen", agent.name));
     }
@@ -321,6 +343,8 @@ fn run_scoped(conn: &Connection, paths: &Paths, settings: &Settings, endpoints: 
                 return Err("De noodstop ging aan tijdens de testronde; deze ronde telt niet".into());
             }
             u
+        } else if c.mode == KENNIS {
+            knowledge_case(conn, settings, agent_id, c)?
         } else {
             answer_case(conn, settings, endpoints, agent_id, &cfg, c, &mut tokens)?
         };
@@ -372,6 +396,53 @@ fn answer_case(conn: &Connection, settings: &Settings, endpoints: &Endpoints, ag
         }
         Err(e) => Uitslag { ok: false, output: String::new(), reason: format!("Geen antwoord: {e}"), tokens: 0, cost: None, spoor: Vec::new() },
     })
+}
+
+/// Kennisgeval (fase B): dezelfde zoekfunctie als in het echte werk, letterlijk nagekeken. Elke regel die de
+/// agent als kennis meekrijgt is een stap in het spoor; per term staat erbij op welke plek hij het eerst stond.
+fn knowledge_case(conn: &Connection, settings: &Settings, agent_id: &str, c: &EvalCase) -> Result<Uitslag, String> {
+    let k = crate::brain_core::kennis(conn, settings, agent_id, &c.prompt)?;
+    let mut regels: Vec<(String, String)> = Vec::new();
+    for l in k.eigen.lines().map(str::trim) {
+        if let Some(r) = l.strip_prefix("- ") {
+            regels.push(("kennis".into(), r.to_string()));
+        }
+    }
+    for o in &k.openbaar {
+        regels.push(("openbaar".into(), o.clone()));
+    }
+    let termen: Vec<&str> = c.expected.split([',', '\n']).map(str::trim).filter(|t| !t.is_empty()).collect();
+    let mut gevonden: Vec<String> = Vec::new();
+    let mut ontbreekt: Vec<&str> = Vec::new();
+    for t in &termen {
+        let lt = t.to_lowercase();
+        match regels.iter().position(|(_, r)| r.to_lowercase().contains(&lt)) {
+            Some(i) => gevonden.push(format!("{t} (plek {})", i + 1)),
+            None => ontbreekt.push(t),
+        }
+    }
+    let ok = !termen.is_empty() && ontbreekt.is_empty();
+    let mut why: Vec<String> = Vec::new();
+    if regels.is_empty() {
+        why.push("Geen kennis gevonden bij deze vraag".into());
+    } else {
+        why.push(format!("{} stuk(ken) kennis meegegeven", regels.len()));
+    }
+    if !gevonden.is_empty() {
+        why.push(format!("Gevonden: {}", gevonden.join(", ")));
+    }
+    if !ontbreekt.is_empty() {
+        why.push(format!("Ontbreekt: {}", ontbreekt.join(", ")));
+    }
+    let spoor = regels
+        .iter()
+        .map(|(soort, r)| {
+            let lr = r.to_lowercase();
+            SpoorStap { soort: soort.clone(), gereedschap: None, ok: termen.iter().any(|t| lr.contains(&t.to_lowercase())), uitkomst: shorten(r, SPOOR_TEKENS), model: String::new() }
+        })
+        .collect();
+    let output = [k.eigen.clone(), k.openbaar.join("\n")].into_iter().filter(|s| !s.is_empty()).collect::<Vec<_>>().join("\n\n");
+    Ok(Uitslag { ok, output, reason: why.join(". "), tokens: 0, cost: None, spoor })
 }
 
 fn staat(s: &str) -> &'static str {
@@ -650,6 +721,58 @@ mod tests {
         assert!(regression(&conn, "finance").unwrap().unwrap().contains("Achteruitgang"));
         crate::store::set_emergency_stop(&p, true, "test").unwrap();
         assert!(run(&conn, &p, &ai(vec![]), &Endpoints::default(), "finance", None).unwrap_err().contains("noodstop"));
+    }
+
+    /// Fase B: een kennisgeval meet met dezelfde zoekfunctie als het echte werk of de juiste kennis terugkomt,
+    /// letterlijk en zonder AI (0 tokens), met de plek en het spoor erbij. Ook een concept draait ze mee.
+    #[test]
+    fn kennisgeval_meet_terugvinden_zonder_ai() {
+        let (_d, p, conn) = setup();
+        crate::geheugen::add(
+            &conn,
+            &p,
+            &crate::geheugen::NewMemory {
+                agent_id: Some("finance".into()),
+                kind: "voorkeur".into(),
+                project: String::new(),
+                title: "Retourtermijn".into(),
+                content: "Klanten mogen binnen 30 dagen retourneren".into(),
+                source: "test".into(),
+                checked_at: None,
+            },
+        )
+        .unwrap();
+        crate::leren::set_enabled(&conn, &p, true).unwrap();
+        crate::leren::add_source(
+            &conn,
+            &p,
+            &crate::leren::NewSource {
+                kind: "tekst".into(),
+                title: "Verzendbeleid".into(),
+                text: "Verzending is gratis vanaf 50 euro. Daaronder kost verzenden 4,95 euro per pakket.".into(),
+                scope: "gedeeld".into(),
+                agents: vec!["finance".into()],
+                ..crate::leren::NewSource::default()
+            },
+        )
+        .unwrap();
+        let c = add_knowledge_case(&conn, &p, "finance", "Retour", "Hoe lang mag een klant retourneren?", "30 dagen").unwrap();
+        assert_eq!((c.mode.as_str(), c.method.as_str()), (KENNIS, "bevat"));
+        add_knowledge_case(&conn, &p, "finance", "Verzending", "Wat kost verzenden onder de 50 euro?", "4,95, Verzendbeleid").unwrap();
+        add_knowledge_case(&conn, &p, "finance", "Btw boeken", "Wat is het btw-tarief op boeken?", "9%").unwrap();
+        assert!(insert_case(&conn, &p, "finance", "x", "v", "a", "ai-oordeel", KENNIS, "").unwrap_err().contains("letterlijk"));
+        // Geen AI nodig: de standaardinstellingen zonder model volstaan.
+        let r = run(&conn, &p, &Settings::default(), &Endpoints::default(), "finance", None).unwrap();
+        assert_eq!((r.cases, r.passed, r.tokens), (3, 2, 0));
+        let res = results(&conn, r.id).unwrap();
+        assert!(res[0].passed && res[0].reason.contains("Gevonden: 30 dagen (plek"), "{}", res[0].reason);
+        assert!(res[0].spoor.iter().any(|s| s.soort == "kennis" && s.ok && s.uitkomst.contains("30 dagen")), "{:?}", res[0].spoor);
+        assert!(res[1].passed, "{}", res[1].reason);
+        assert!(!res[2].passed && res[2].reason.contains("Ontbreekt: 9%"), "{}", res[2].reason);
+        // Een concept (verbeterlus) draait de kennisgevallen ook, met dezelfde uitkomst.
+        let draft = agentconfig::get(&conn, "finance").unwrap().config;
+        let d = run(&conn, &p, &Settings::default(), &Endpoints::default(), "finance", Some(&draft)).unwrap();
+        assert_eq!((d.cases, d.passed, d.scope.as_str()), (3, 2, ANTWOORDEN));
     }
 
     #[test]

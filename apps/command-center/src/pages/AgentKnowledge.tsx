@@ -334,6 +334,10 @@ export function EvalTab({ agent, draft, changed }: { agent: Agent; draft: AgentC
         gereedschap en keurt de gewone eindcontrole het resultaat. Alleen gratis lees-gereedschap; er wordt niets veranderd of verstuurd. Bij
         de uitslag zie je elke stap (het spoor). Werkstroomgevallen draaien alleen met de opgeslagen instelling.
       </p>
+      <p className="muted">
+        Kennismeting: kies bij Soort "Kennis terugvinden" om te meten of de agent bij een vraag de juiste kennis meekrijgt uit zijn
+        geheugen en de Learning Studio. Er wordt geen AI gebruikt en het kost niets; je ziet welke stukken kennis gevonden zijn en op welke plek.
+      </p>
       {data.regression && (
         <p className="error-text" role="alert">
           {data.regression}
@@ -346,6 +350,7 @@ export function EvalTab({ agent, draft, changed }: { agent: Agent; draft: AgentC
           <li key={c.id}>
             <strong>{c.name}</strong> <span className="badge off">{c.method === "bevat" ? "moet bevatten" : "AI-oordeel"}</span>
             {c.mode === "werkstroom" && <span className="badge">werkstroom</span>}
+            {c.mode === "kennis" && <span className="badge">kennis</span>}
             <div className="pre-line">{c.prompt}</div>
             <div className="card-note">Goed als: {c.expected}</div>
             {c.mode === "werkstroom" && c.tools && <div className="card-note">Moet gebruiken: {c.tools}</div>}
@@ -362,7 +367,7 @@ export function EvalTab({ agent, draft, changed }: { agent: Agent; draft: AgentC
         </label>
         <label className="field">
           <span>Beoordeling</span>
-          <select aria-label="Beoordeling" value={form.method} onChange={(e) => setForm({ ...form, method: e.target.value as EvalMethod })}>
+          <select aria-label="Beoordeling" value={form.mode === "kennis" ? "bevat" : form.method} disabled={form.mode === "kennis"} onChange={(e) => setForm({ ...form, method: e.target.value as EvalMethod })}>
             <option value="bevat">Antwoord moet woorden bevatten</option>
             <option value="ai-oordeel">AI beoordeelt tegen criteria</option>
           </select>
@@ -372,6 +377,7 @@ export function EvalTab({ agent, draft, changed }: { agent: Agent; draft: AgentC
           <select aria-label="Soort testgeval" value={form.mode} onChange={(e) => setForm({ ...form, mode: e.target.value as EvalMode })}>
             <option value="antwoord">Alleen een antwoord</option>
             <option value="werkstroom">Werkstroom (echt uitvoeren, alleen lezen)</option>
+            <option value="kennis">Kennis terugvinden (zonder AI)</option>
           </select>
         </label>
       </div>
@@ -386,7 +392,7 @@ export function EvalTab({ agent, draft, changed }: { agent: Agent; draft: AgentC
         <textarea aria-label="Testvraag evaluatie" rows={2} value={form.prompt} onChange={(e) => setForm({ ...form, prompt: e.target.value })} />
       </label>
       <label className="field">
-        <span>{form.method === "bevat" ? "Moet bevatten (gescheiden door komma's)" : "Criteria voor een goed antwoord"}</span>
+        <span>{form.mode === "kennis" ? "Moet gevonden worden (woorden of brontitel, gescheiden door komma's)" : form.method === "bevat" ? "Moet bevatten (gescheiden door komma's)" : "Criteria voor een goed antwoord"}</span>
         <input aria-label="Verwacht antwoord" value={form.expected} onChange={(e) => setForm({ ...form, expected: e.target.value })} />
       </label>
       <div className="row">
@@ -395,7 +401,7 @@ export function EvalTab({ agent, draft, changed }: { agent: Agent; draft: AgentC
           disabled={busy || !form.name.trim() || !form.prompt.trim() || !form.expected.trim()}
           onClick={() =>
             run(async () => {
-              const c = await backend.evalAddCase(agent.id, form.name, form.prompt, form.expected, form.method, form.mode, form.mode === "werkstroom" ? form.tools : "");
+              const c = await backend.evalAddCase(agent.id, form.name, form.prompt, form.expected, form.mode === "kennis" ? "bevat" : form.method, form.mode, form.mode === "werkstroom" ? form.tools : "");
               setForm({ ...form, name: "", prompt: "", expected: "", tools: "" });
               return `Testgeval "${c.name}" toegevoegd.`;
             })

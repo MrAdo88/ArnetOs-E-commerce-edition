@@ -2266,18 +2266,49 @@ export function createMockBackend(
   // Fase A (agentbenchmark): wat een werkstroomgeval in een benchmark nooit mag (zelfde idee als werk::proefrit_tool_allowed;
   // de demo kent geen gereedschapsrechten per agent).
   const BENCHMARK_VERBODEN = ["winkel.prijs", "winkel.voorraad", "winkel.publiceren", "shopify.product_concept", "apps.webhook", "connector.gebruiken", "connector.lezen", "git.pushen", "github.pr_maken", "vaardigheid.testen", "vaardigheid.gebruiken", "studio.opdracht", "team.bord_schrijven", "team.bord_lezen"];
-  /** Testronde; `scope` "antwoorden" laat werkstroomgevallen weg (concept, of vergelijking door de verbeterlus). */
-  const evalRunScoped = (agentId: string, config: AgentConfig | null, scope: EvalRun["scope"]): EvalRun => {
+  /** Fase B: wat een agent bij een vraag als kennis meekrijgt (demo: goedgekeurd geheugen + Learning Studio), regel voor regel. */
+  const knowledgeLines = async (agentId: string, query: string): Promise<string[]> => {
+    const q = learnWords(query);
+    const mem = memories
+      .filter((m) => m.approved && (m.agent_id === null || m.agent_id === agentId))
+      .filter((m) => learnWords(`${m.title} ${m.content}`).some((w) => q.includes(w)))
+      .slice(0, 5)
+      .map((m) => `[${m.kind}] ${m.title}: ${m.content} (bron: ${m.source})`);
+    const lib = learnEnabled ? (await api.learnSearch(agentId, query)).slice(0, 4).map((h) => `${h.text} (bron #${h.source_id}: ${h.source_title})`) : [];
+    return [...mem, ...lib];
+  };
+  const knowledgeResult = async (c: EvalCase): Promise<EvalResult> => {
+    const lines = await knowledgeLines(c.agent_id, c.prompt);
+    const terms = c.expected.split(/[,\n]/).map((t) => t.trim()).filter(Boolean);
+    const found: string[] = [];
+    const missing: string[] = [];
+    for (const t of terms) {
+      const i = lines.findIndex((l) => l.toLowerCase().includes(t.toLowerCase()));
+      if (i >= 0) found.push(`${t} (plek ${i + 1})`);
+      else missing.push(t);
+    }
+    const why = [lines.length ? `${lines.length} stuk(ken) kennis meegegeven` : "Geen kennis gevonden bij deze vraag"];
+    if (found.length) why.push(`Gevonden: ${found.join(", ")}`);
+    if (missing.length) why.push(`Ontbreekt: ${missing.join(", ")}`);
+    const spoor = lines.map((l) => ({ soort: "kennis", gereedschap: null, ok: terms.some((t) => l.toLowerCase().includes(t.toLowerCase())), uitkomst: l.slice(0, 400), model: "" }));
+    return { case_id: c.id, case_name: c.name, output: lines.join("\n"), passed: terms.length > 0 && missing.length === 0, reason: why.join(". "), tokens: 0, millis: 1, spoor };
+  };
+  /** Testronde; `scope` "antwoorden" laat werkstroomgevallen weg; kennisgevallen draaien altijd mee (concept, of vergelijking door de verbeterlus). */
+  const evalRunScoped = async (agentId: string, config: AgentConfig | null, scope: EvalRun["scope"]): Promise<EvalRun> => {
     const agent = agents.find((a) => a.id === agentId);
     if (!agent) throw `Onbekende agent: ${agentId}`;
     const all = evalCases.filter((c) => c.agent_id === agentId);
     if (!all.length) throw `${agent.name} heeft nog geen testgevallen`;
-    const cases = all.filter((c) => scope === "alles" || c.mode === "antwoord");
+    const cases = all.filter((c) => scope === "alles" || c.mode !== "werkstroom");
     if (!cases.length) throw `${agent.name} heeft nog geen antwoord-testgevallen; werkstroomgevallen draaien alleen met de opgeslagen instellingen`;
     if (cases.some((c) => c.mode === "werkstroom") && stop.active) throw "De noodstop staat aan; een werkstroom wordt nu niet uitgevoerd";
     const st = agentStore(agentId);
     const label = config ? "concept" : st.current.version === 0 ? "standaard" : `versie ${st.current.version}`;
+    const knowledge = new Map<number, EvalResult>();
+    for (const c of cases.filter((x) => x.mode === "kennis")) knowledge.set(c.id, await knowledgeResult(c));
     const results: EvalResult[] = cases.map((c) => {
+      const k = knowledge.get(c.id);
+      if (k) return k;
       if (c.mode === "werkstroom") {
         return { case_id: c.id, case_name: c.name, output: "", passed: false, reason: "Niet afgerond: demo zonder gekoppelde AI draait geen werkstroom. Geen gereedschap gebruikt", tokens: 0, millis: 5, spoor: [] };
       }
@@ -4204,11 +4235,12 @@ Map: ${folder ?? "~"}
       }
       if (!name.trim() || name.length > 120) throw "Geef het testgeval een korte naam";
       if (!prompt.trim() || prompt.length > 5000 || !expected.trim() || expected.length > 2000) throw "Vul de vraag (max. 5.000 tekens) en wat er goed is (max. 2.000) in";
-      if (mode !== "antwoord" && mode !== "werkstroom") throw "Soort is 'antwoord' of 'werkstroom'";
+      if (mode !== "antwoord" && mode !== "werkstroom" && mode !== "kennis") throw "Soort is 'antwoord', 'werkstroom' of 'kennis'";
+      if (mode === "kennis" && method !== "bevat") throw "Een kennisgeval wordt letterlijk nagekeken: kies 'bevat'";
       if (evalCases.filter((c) => c.agent_id === agentId).length >= 50) throw "Hooguit 50 testgevallen per agent";
       const c: EvalCase = { id: evalCases.length + 1, agent_id: agentId, name: name.trim(), prompt: prompt.trim(), expected: expected.trim(), method, created_at: now(), mode, tools: toolList.join(", ") };
       evalCases.push(c);
-      append("Testgeval toegevoegd", `${agent.name}: ${c.name}${mode === "werkstroom" ? " (werkstroom)" : ""}`);
+      append("Testgeval toegevoegd", `${agent.name}: ${c.name}${mode === "antwoord" ? "" : ` (${mode})`}`);
       return { ...c };
     },
     async quickTasks() {
@@ -4821,10 +4853,10 @@ Map: ${folder ?? "~"}
       }
       if (!evalCases.some((c) => c.agent_id === i.agent_id && c.mode === "antwoord")) throw "Leg eerst testvragen vast (tabblad Evaluaties); zonder testset kan niets eerlijk vergeleken worden";
       // Fase A: beide rondes op dezelfde (antwoord)gevallen.
-      const before = evalRunScoped(i.agent_id, null, "antwoorden");
+      const before = await evalRunScoped(i.agent_id, null, "antwoorden");
       const draft = structuredClone(st.current.config);
       Object.assign(draft.prompts, i.candidate);
-      const after = evalRunScoped(i.agent_id, draft, "antwoorden");
+      const after = await evalRunScoped(i.agent_id, draft, "antwoorden");
       const better = after.score > before.score;
       const note = `Testset: nu ${before.score}%, met voorstel ${after.score}%`;
       Object.assign(i, { score_before: before.score, score_after: after.score, status: better ? "aanbevolen" : "afgewezen", note: better ? note : `${note}: geen verbetering`, updated_at: now() });

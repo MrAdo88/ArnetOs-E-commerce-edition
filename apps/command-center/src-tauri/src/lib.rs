@@ -857,6 +857,8 @@ fn eval_add_case(agent_id: String, name: String, prompt: String, expected: Strin
         Some(evaluatie::WERKSTROOM) => {
             return evaluatie::add_workflow_case(&conn()?, &paths()?, &agent_id, &name, &prompt, &expected, &method, tools.as_deref().unwrap_or(""));
         }
+        // Fase B: vindt ARNET bij de vraag de juiste kennis terug (zonder AI)?
+        Some(evaluatie::KENNIS) => return evaluatie::add_knowledge_case(&conn()?, &paths()?, &agent_id, &name, &prompt, &expected),
         None | Some(evaluatie::ANTWOORD) => {}
         Some(_) => return Err("Soort is 'antwoord' of 'werkstroom'".into()),
     }

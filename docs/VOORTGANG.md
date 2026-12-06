@@ -18,6 +18,16 @@ Legenda: ✅ klaar · 🔄 bezig · ⏳ nog niet gestart · ⛔ geblokkeerd
 
 
 
+## Kennismeting: meten of een agent de juiste kennis terugvindt (B424, fase B directive v1.0) (06-12)
+
+✅ Samengevoegd (PR #642, 06-12).
+**Veranderd:**
+- **Soort testgeval "Kennis terugvinden (zonder AI)"** (Agents → Instellingen → Evaluaties): bij een vraag kijkt ARNET welke kennis de agent echt meekrijgt (goedgekeurd geheugen en de Learning Studio, dezelfde route als bij een gewoon antwoord) en of de woorden of brontitels die je opgeeft daarin zitten.
+- **Uitslag:** hoeveel stukken kennis meegingen, wat gevonden is en op welke plek, en wat ontbreekt. Bij het spoor staat elk meegegeven stuk.
+- **Gratis en veilig:** geen AI, geen tokens, niets veranderd of verstuurd. Kennisgevallen draaien ook mee bij een concept en in de verbeterlus. Geen schemawijziging (soort `kennis` past in V86).
+**Getest:** Rust-test `kennisgeval_meet_terugvinden_zonder_ai` in `evaluatie.rs`, interfacetest in `App.test.tsx` (demo).
+**Niet getest:** niet in de gebouwde desktop-app en niet op echte bedrijfskennis van de founder.
+
 ## "Zoek goedkoopste laptop" zoekt op internet in plaats van in je bestanden (B423) (06-12)
 
 ⏳ Op de werktak `fix/aria-zoek-internet`.
@@ -29,7 +39,7 @@ Bestanden zoeken ("zoek de factuur van Jansen") werkt zoals voorheen.
 
 ## Agentbenchmark: testgevallen als echte werkstroom (B422, fase A directive v1.0) (06-12)
 
-🔄 Gebouwd op `feat/agentbenchmark`; wacht op akkoord om samen te voegen.
+✅ Samengevoegd (PR #640, 06-12).
 **Veranderd:**
 - **Soort testgeval "Werkstroom"** (Agents → Instellingen → Evaluaties): de agent doet de opdracht echt via de gewone takenmotor (plannen, gereedschap, eindcontrole). Geslaagd = afgerond en goedgekeurd door de eindcontrole, het opgegeven gereedschap echt gebruikt en (bij "bevat") alles in het resultaat.
 - **Veilig:** alleen gratis lees-gereedschap (geen schrijven naar winkel/GitHub, geen `computer.*`, `web.*`, `github.*`, koppelingen of vaardigheden), geen goedkeuringsvragen, geen delegeren, geen les in het geheugen, geen taak op Taken; de gewone ronde pakt een proefrit nooit op; noodstop = er draait niets (gaat hij tijdens de ronde aan, dan telt de ronde niet).

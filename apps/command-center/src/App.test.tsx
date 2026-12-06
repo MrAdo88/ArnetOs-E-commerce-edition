@@ -3463,6 +3463,41 @@ describe("Command Center", () => {
     expect([concept.cases, concept.scope]).toEqual([1, "antwoorden"]);
   });
 
+  it("Kennismeting (fase B): kennisgeval meet terugvinden zonder AI, met plek en ontbrekende termen", async () => {
+    const backend = createMockBackend();
+    await backend.memoryAdd({ agent_id: "marketing", kind: "feit", project: "", title: "Retourtermijn", content: "Klanten mogen binnen 30 dagen retourneren", source: "gebruiker", checked_at: null });
+    render(<App backend={backend} />);
+    await screen.findByText("Systeemstatus");
+    nav("Agents");
+    fireEvent.click(await screen.findByRole("button", { name: "Instellingen Marketing" }));
+    const p = within(await screen.findByRole("region", { name: "Instellingen Marketing" }));
+    fireEvent.click(await p.findByRole("tab", { name: "Evaluaties" }));
+    expect(await p.findByText("Nog geen testgevallen.")).toBeTruthy();
+    fireEvent.change(p.getByLabelText("Soort testgeval"), { target: { value: "kennis" } });
+    // Een kennisgeval wordt altijd letterlijk nagekeken.
+    expect((p.getByLabelText("Beoordeling") as HTMLSelectElement).disabled).toBe(true);
+    expect(p.getByText(/Moet gevonden worden/)).toBeTruthy();
+    fireEvent.change(p.getByLabelText("Naam testgeval"), { target: { value: "Retour" } });
+    fireEvent.change(p.getByLabelText("Testvraag evaluatie"), { target: { value: "Hoe lang mogen klanten retourneren?" } });
+    fireEvent.change(p.getByLabelText("Verwacht antwoord"), { target: { value: "30 dagen" } });
+    fireEvent.click(p.getByRole("button", { name: "Testgeval toevoegen" }));
+    expect(await p.findByText(/Testgeval "Retour" toegevoegd/)).toBeTruthy();
+    expect(p.getByText("kennis")).toBeTruthy();
+    fireEvent.change(p.getByLabelText("Naam testgeval"), { target: { value: "Zeldzaam" } });
+    fireEvent.change(p.getByLabelText("Testvraag evaluatie"), { target: { value: "Wat is het zebratarief?" } });
+    fireEvent.change(p.getByLabelText("Verwacht antwoord"), { target: { value: "zebratarief 7" } });
+    fireEvent.click(p.getByRole("button", { name: "Testgeval toevoegen" }));
+    expect(await p.findByText(/Testgeval "Zeldzaam" toegevoegd/)).toBeTruthy();
+    fireEvent.click(p.getByRole("button", { name: "Testronde (opgeslagen instelling)" }));
+    expect(await p.findByText(/Testronde \(standaard\): 1 van 2 geslaagd/)).toBeTruthy();
+    expect(p.getByText(/Gevonden: 30 dagen \(plek 1\)/)).toBeTruthy();
+    expect(p.getByText(/Ontbreekt: zebratarief 7/)).toBeTruthy();
+    // Kennisgevallen kosten geen AI en draaien ook mee bij een concept.
+    const concept = await backend.evalRun("marketing", (await backend.agentSettings("marketing")).stored.config);
+    expect([concept.cases, concept.passed, concept.tokens, concept.scope]).toEqual([2, 1, 0, "antwoorden"]);
+    await expect(backend.evalAddCase("marketing", "Fout", "Vraag", "iets", "ai-oordeel", "kennis")).rejects.toMatch(/letterlijk nagekeken/);
+  });
+
   it("Verbeterlus: voorstel uit fouten, testen tegen de testset, beleid en trainingsset", async () => {
     const backend = createMockBackend();
     await backend.evalAddCase("marketing", "Btw", "Wat is het btw-tarief?", "21%", "bevat");

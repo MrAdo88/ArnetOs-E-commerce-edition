@@ -2793,8 +2793,9 @@ export interface NewMemory {
 /** Evaluaties (B62): vaste testvragen per agent om instellingen eerlijk te vergelijken. */
 export type EvalMethod = "bevat" | "ai-oordeel";
 
-/** Fase A (agentbenchmark): alleen een antwoord, of een echte werkstroom met lees-gereedschap. */
-export type EvalMode = "antwoord" | "werkstroom";
+/** Fase A (agentbenchmark): alleen een antwoord, of een echte werkstroom met lees-gereedschap.
+ *  Fase B: "kennis" meet of ARNET bij de vraag de juiste kennis terugvindt (zonder AI). */
+export type EvalMode = "antwoord" | "werkstroom" | "kennis";
 
 export interface EvalCase {
   id: number;
