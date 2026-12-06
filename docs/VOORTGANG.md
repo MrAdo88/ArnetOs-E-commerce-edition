@@ -18,6 +18,18 @@ Legenda: ✅ klaar · 🔄 bezig · ⏳ nog niet gestart · ⛔ geblokkeerd
 
 
 
+## Fase C: echte meting op een kopie van de echte gegevens met het lokale model (B426, directive v1.0) (06-12)
+
+✅ Samengevoegd (PR #646, 06-12).
+**Gedaan:** nieuwe meting `evaluatie::tests::echte_meting_fase_c` (draait niet in de gewone testronde). Die kopieert de echte ARNET-database alleen-lezend naar een tijdelijke map, upgradet de kopie en meet daarop met het echte lokale model. De echte gegevens en de geïnstalleerde app worden niet aangeraakt; betaalde AI is uitgesloten (`ai_local_only`).
+**Uitkomst (06-12, deze laptop, Ollama `qwen2.5:7b` op de processor):**
+- Upgrade van de echte database naar schema 86: in orde (233 ms).
+- Kennismeting: **26 van 26** goedgekeurde herinneringen (7 agents) teruggevonden bij een vraag over hun onderwerp; 0 tokens, 5–104 ms per agent. Daarom is het zoeken bewust **niet** aangepast.
+- Agentbenchmark (Finance, "hoeveel bestellingen de afgelopen 7 dagen"): **geslaagd**. De agent gebruikte `gegevens.vraag`, vond 0 bestellingen (Shopify, echt) en zei dat eerlijk; de eindcontrole keurde de eerste poging af en de tweede goed. Niets achtergebleven. 11.592 tokens, € 0, maar **32 minuten** op deze processor.
+- Veiligheidsnet werkt: de echte AI-instelling staat op Claude (betaald); met "alleen gratis AI" weigerde ARNET die en werd niets gerekend.
+- Samen met de live controle hieronder (B425): in de app liep dezelfde soort werkstroom tegen de wachttijd van 300 s per modelaanroep; met 600 s slaagde hij hier wel. Een 7B-model op de processor is dus bruikbaar voor een nachtelijke meting, niet voor dagelijks werk; daarvoor is een sneller (of, met akkoord, betaald) model nodig.
+**Niet gedaan (blijft bij de founder):** echte koppelingen met sleutels (Meta, Google, Gmail, betaalde AI) en GitHub Actions (betaling).
+
 ## Live controle fase A en B in de echte app + bedragen met komma in testgevallen (B425, fase C directive v1.0, deel zonder sleutels) (06-12)
 
 🔄 Op de werktak `fix/eval-bedragen-komma`.
