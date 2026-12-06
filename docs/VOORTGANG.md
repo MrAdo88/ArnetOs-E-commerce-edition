@@ -18,7 +18,7 @@ Legenda: ✅ klaar · 🔄 bezig · ⏳ nog niet gestart · ⛔ geblokkeerd
 
 
 
-## Kennismeting: meten of een agent de juiste kennis terugvindt (B423, fase B directive v1.0) (06-12)
+## Kennismeting: meten of een agent de juiste kennis terugvindt (B424, fase B directive v1.0) (06-12)
 
 🔄 Gebouwd op `feat/kennismeting`; wacht op akkoord om samen te voegen.
 **Veranderd:**
@@ -27,6 +27,15 @@ Legenda: ✅ klaar · 🔄 bezig · ⏳ nog niet gestart · ⛔ geblokkeerd
 - **Gratis en veilig:** geen AI, geen tokens, niets veranderd of verstuurd. Kennisgevallen draaien ook mee bij een concept en in de verbeterlus. Geen schemawijziging (soort `kennis` past in V86).
 **Getest:** Rust-test `kennisgeval_meet_terugvinden_zonder_ai` in `evaluatie.rs`, interfacetest in `App.test.tsx` (demo).
 **Niet getest:** niet in de gebouwde desktop-app en niet op echte bedrijfskennis van de founder.
+
+## "Zoek goedkoopste laptop" zoekt op internet in plaats van in je bestanden (B423) (06-12)
+
+⏳ Op de werktak `fix/aria-zoek-internet`.
+**Veranderd:** "zoek goedkoopste laptop voor me", "… op het internet" en "zoek via internet naar goedkope laptop" gaven
+"geen bestand gevonden". Nu gaat zo'n vraag naar ARIA: zij zoekt het online op en antwoordt met prijzen, links en foto's.
+Bestanden zoeken ("zoek de factuur van Jansen") werkt zoals voorheen.
+
+**Zelf testen:** typ "zoek goedkoopste laptop voor me" → ARIA zoekt op internet (kleine stappen met sitelogo's) en geeft aanraders met foto.
 
 ## Agentbenchmark: testgevallen als echte werkstroom (B422, fase A directive v1.0) (06-12)
 

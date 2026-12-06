@@ -791,13 +791,28 @@ describe("ARIA-acties (B102)", () => {
     expect(hist.message).toContain("projectmap: Gelukt");
   });
 
+  it("B423: 'zoek goedkoopste laptop voor me' is geen bestand zoeken; ARIA zoekt het online op", async () => {
+    const tg = await targets();
+    const p = (x: string) => parseAriaCommand(x, PAGES_ALL, tg);
+    // Precies het gesprek van de founder: elk van deze ging eerst naar "geen bestand gevonden".
+    expect(p("zoek goedkoopste laptop voor me")).toBeNull();
+    expect(p("zoek goedkoopste laptop voor me op het internet")).toBeNull();
+    expect(p("zoek via de internet naar goedkope laptop")).toBeNull();
+    expect(p("zoek de beste stofzuiger")).toBeNull();
+    expect(p("zoek een laptop bij Coolblue")).toBeNull();
+    // Bestanden zoeken blijft gewoon werken.
+    expect(p("zoek de factuur van Jansen")).toEqual([{ type: "search", query: "factuur jansen" }]);
+    expect(p("zoek de prijslijst")).toEqual([{ type: "search", query: "prijslijst" }]);
+    expect(p("zoek op internet naar de nieuwste AI ontwikkelingen")).toEqual([{ type: "webSearch", query: "de nieuwste ai ontwikkelingen" }]);
+  });
+
   it("B158: zoeken op internet; zonder eigen sleutel Wikipedia, met sleutel Brave; bestanden zoeken blijft bestanden zoeken", async () => {
     const backend = createMockBackend();
     const tg = await targets();
     const p = (x: string) => parseAriaCommand(x, PAGES_ALL, tg);
     expect(p("ARIA, zoek op internet naar de nieuwste AI ontwikkelingen")).toEqual([{ type: "webSearch", query: "de nieuwste ai ontwikkelingen" }]);
     expect(p("search the web for electric cars")).toEqual([{ type: "webSearch", query: "electric cars" }]);
-    expect(p("zoek online goedkope vliegtickets")).toEqual([{ type: "webSearch", query: "goedkope vliegtickets" }]);
+    expect(p("zoek online goedkope vliegtickets")).toBeNull(); // B423: productvraag → ARIA onderzoekt (prijzen, links, foto's)
     expect(p("wat zegt wikipedia over amsterdam?")).toEqual([{ type: "webSearch", query: "amsterdam" }]);
     expect(p("zoek de factuur van Jansen")).toEqual([{ type: "search", query: "factuur jansen" }]);
     const d = deps(backend);
