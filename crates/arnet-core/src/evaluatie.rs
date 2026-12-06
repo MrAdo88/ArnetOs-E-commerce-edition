@@ -273,10 +273,28 @@ pub fn results(conn: &Connection, run_id: i64) -> Result<Vec<EvalResult>, String
     rows.collect::<Result<_, _>>().map_err(err)
 }
 
+/// De woorden of zinnen in "verwacht", gescheiden door komma's of regels. Een komma tussen twee cijfers
+/// hoort bij een bedrag of getal ("4,50", "€49,95", "1.234,56") en splitst niet.
+pub fn termen(expected: &str) -> Vec<&str> {
+    let b = expected.as_bytes();
+    let mut out = Vec::new();
+    let mut start = 0;
+    for (i, &c) in b.iter().enumerate() {
+        let scheiding = c == b'\n' || (c == b',' && !(i > 0 && b[i - 1].is_ascii_digit() && b.get(i + 1).is_some_and(u8::is_ascii_digit)));
+        if scheiding {
+            out.push(&expected[start..i]);
+            start = i + 1;
+        }
+    }
+    out.push(&expected[start..]);
+    out.into_iter().map(str::trim).filter(|t| !t.is_empty()).collect()
+}
+
 /// "bevat": elk woord of elke zin (gescheiden door komma's of regels) moet in het antwoord staan.
+/// Een bedrag als "4,50" blijft één term.
 pub fn contains_all(output: &str, expected: &str) -> (bool, String) {
     let out = output.to_lowercase();
-    let missing: Vec<&str> = expected.split([',', '\n']).map(str::trim).filter(|t| !t.is_empty()).filter(|t| !out.contains(&t.to_lowercase())).collect();
+    let missing: Vec<&str> = termen(expected).into_iter().filter(|t| !out.contains(&t.to_lowercase())).collect();
     if missing.is_empty() { (true, "Alles gevonden".into()) } else { (false, format!("Ontbreekt: {}", missing.join(", "))) }
 }
 
@@ -411,7 +429,7 @@ fn knowledge_case(conn: &Connection, settings: &Settings, agent_id: &str, c: &Ev
     for o in &k.openbaar {
         regels.push(("openbaar".into(), o.clone()));
     }
-    let termen: Vec<&str> = c.expected.split([',', '\n']).map(str::trim).filter(|t| !t.is_empty()).collect();
+    let termen: Vec<&str> = termen(&c.expected);
     let mut gevonden: Vec<String> = Vec::new();
     let mut ontbreekt: Vec<&str> = Vec::new();
     for t in &termen {
@@ -576,6 +594,13 @@ mod tests {
         assert!(contains_all("De btw is 21% in Nederland", "21%, nederland").0);
         let (ok, why) = contains_all("De btw is 21%", "21%, 9%");
         assert!(!ok && why.contains("9%"));
+        // Een bedrag met een komma blijft heel; een komma met spatie of tussen woorden scheidt.
+        assert_eq!(termen("4,50"), ["4,50"]);
+        assert_eq!(termen("€49,95, ErgoDesk\nverzendkosten,btw"), ["€49,95", "ErgoDesk", "verzendkosten", "btw"]);
+        assert_eq!(termen("1.234,56"), ["1.234,56"]);
+        assert_eq!(termen(" , \n"), Vec::<&str>::new());
+        assert!(contains_all("De verzendkosten zijn €4,50 per stuk", "4,50, verzendkosten").0);
+        assert!(!contains_all("De verzendkosten zijn €4,95", "4,50").0, "4 en 50 los zouden hier onterecht slagen");
     }
 
     #[test]

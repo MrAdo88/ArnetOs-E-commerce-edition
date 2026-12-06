@@ -18,6 +18,17 @@ Legenda: ✅ klaar · 🔄 bezig · ⏳ nog niet gestart · ⛔ geblokkeerd
 
 
 
+## Live controle fase A en B in de echte app + bedragen met komma in testgevallen (B425, fase C directive v1.0, deel zonder sleutels) (06-12)
+
+🔄 Op de werktak `fix/eval-bedragen-komma`.
+**Live gecontroleerd** (geïnstalleerde build van main bd5c0405, eigen gegevens, Finance tijdelijk op lokaal Ollama qwen2.5:7b met geldgrens 1 cent, daarna teruggezet; testgevallen weer verwijderd):
+- **Kennis terugvinden:** werkt. "Verzendkosten" en "ErgoDesk + 49" werden allebei op plek 1 gevonden, in 5–19 ms, 0 tokens, €0.
+- **Werkstroom ("Hoeveel facturen staan open?", gereedschap `gegevens.vraag`):** de werkstroom startte, probeerde 3 keer en meldde eerlijk "Ollama antwoordde niet op tijd". Ook de 2 bestaande antwoordgevallen liepen tegen die wachttijd (300 s). Kosten €0, niets betaald overgenomen.
+- **Conclusie:** de meetinrichting zelf werkt; een werkstroom met een 7B-model is op deze laptop te traag. Voor een echte score is een sneller model of een betaald model nodig (dat laatste alleen met akkoord van de founder).
+**Veranderd (B425):** een bedrag als "4,50" blijft één term bij "Moet bevatten" en "Kennis terugvinden" (eerder werd het "4" en "50"). De uitleg bij het invulveld zegt dat nu ook.
+**Getest:** Rust-test `bevat_controleert_alle_termen` (uitgebreid), vitest `evalTerms.test.ts`, tsc.
+**Niet getest:** de kommafix nog niet in de gebouwde app. Fase C met echte sleutels (Shopify, Meta, YouTube enz.) blijft geblokkeerd op de founder en op GitHub Actions (betaalprobleem).
+
 ## Kennismeting: meten of een agent de juiste kennis terugvindt (B424, fase B directive v1.0) (06-12)
 
 ✅ Samengevoegd (PR #642, 06-12).
