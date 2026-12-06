@@ -3,7 +3,7 @@ import { useApp } from "../App";
 import { errorText } from "../lib/api";
 import { formatDateTime } from "../lib/format";
 import { localDay, ruleStale, RULE_STALE_DAYS } from "../lib/rules";
-import type { Agent, AgentConfig, EvalMethod, EvalOverview, EvalResult, ImproveOverview, ImprovePolicy, Improvement, Memory, MemoryKind, NewMemory } from "../lib/types";
+import type { Agent, AgentConfig, EvalMethod, EvalMode, EvalOverview, EvalResult, ImproveOverview, ImprovePolicy, Improvement, Memory, MemoryKind, NewMemory } from "../lib/types";
 
 const KINDS: [MemoryKind, string][] = [
   ["feit", "Feit"],
@@ -292,7 +292,14 @@ export function MemoryTab({ agent }: { agent: Agent }) {
 export function EvalTab({ agent, draft, changed }: { agent: Agent; draft: AgentConfig; changed: boolean }) {
   const { backend } = useApp();
   const [data, setData] = useState<EvalOverview | null>(null);
-  const [form, setForm] = useState<{ name: string; prompt: string; expected: string; method: EvalMethod }>({ name: "", prompt: "", expected: "", method: "bevat" });
+  const [form, setForm] = useState<{ name: string; prompt: string; expected: string; method: EvalMethod; mode: EvalMode; tools: string }>({
+    name: "",
+    prompt: "",
+    expected: "",
+    method: "bevat",
+    mode: "antwoord",
+    tools: "",
+  });
   const [open, setOpen] = useState<number | null>(null);
   const [results, setResults] = useState<EvalResult[]>([]);
   const load = useCallback(async () => setData(await backend.evalOverview(agent.id)), [backend, agent.id]);
@@ -322,6 +329,11 @@ export function EvalTab({ agent, draft, changed }: { agent: Agent; draft: AgentC
         het kost en hoe lang het duurt. Zo vergelijk je eerlijk een nieuwe instelling met de huidige, voordat je opslaat. Het AI-gebruik telt
         mee in het budget van de agent.
       </p>
+      <p className="muted">
+        Agentbenchmark: kies bij Soort "Werkstroom" om te meten of de agent een opdracht echt kan uitvoeren. Dan plant hij, gebruikt hij
+        gereedschap en keurt de gewone eindcontrole het resultaat. Alleen gratis lees-gereedschap; er wordt niets veranderd of verstuurd. Bij
+        de uitslag zie je elke stap (het spoor). Werkstroomgevallen draaien alleen met de opgeslagen instelling.
+      </p>
       {data.regression && (
         <p className="error-text" role="alert">
           {data.regression}
@@ -333,8 +345,10 @@ export function EvalTab({ agent, draft, changed }: { agent: Agent; draft: AgentC
         {data.cases.map((c) => (
           <li key={c.id}>
             <strong>{c.name}</strong> <span className="badge off">{c.method === "bevat" ? "moet bevatten" : "AI-oordeel"}</span>
+            {c.mode === "werkstroom" && <span className="badge">werkstroom</span>}
             <div className="pre-line">{c.prompt}</div>
             <div className="card-note">Goed als: {c.expected}</div>
+            {c.mode === "werkstroom" && c.tools && <div className="card-note">Moet gebruiken: {c.tools}</div>}
             <button className="btn ghost" disabled={busy} onClick={() => run(async () => (await backend.evalDeleteCase(c.id), `Testgeval "${c.name}" verwijderd.`))}>
               Verwijderen
             </button>
@@ -353,7 +367,20 @@ export function EvalTab({ agent, draft, changed }: { agent: Agent; draft: AgentC
             <option value="ai-oordeel">AI beoordeelt tegen criteria</option>
           </select>
         </label>
+        <label className="field">
+          <span>Soort</span>
+          <select aria-label="Soort testgeval" value={form.mode} onChange={(e) => setForm({ ...form, mode: e.target.value as EvalMode })}>
+            <option value="antwoord">Alleen een antwoord</option>
+            <option value="werkstroom">Werkstroom (echt uitvoeren, alleen lezen)</option>
+          </select>
+        </label>
       </div>
+      {form.mode === "werkstroom" && (
+        <label className="field">
+          <span>Gereedschap dat gebruikt moet worden (optioneel, gescheiden door komma's, bijv. gegevens.vraag)</span>
+          <input aria-label="Verplicht gereedschap" value={form.tools} onChange={(e) => setForm({ ...form, tools: e.target.value })} />
+        </label>
+      )}
       <label className="field">
         <span>Testvraag</span>
         <textarea aria-label="Testvraag evaluatie" rows={2} value={form.prompt} onChange={(e) => setForm({ ...form, prompt: e.target.value })} />
@@ -368,8 +395,8 @@ export function EvalTab({ agent, draft, changed }: { agent: Agent; draft: AgentC
           disabled={busy || !form.name.trim() || !form.prompt.trim() || !form.expected.trim()}
           onClick={() =>
             run(async () => {
-              const c = await backend.evalAddCase(agent.id, form.name, form.prompt, form.expected, form.method);
-              setForm({ ...form, name: "", prompt: "", expected: "" });
+              const c = await backend.evalAddCase(agent.id, form.name, form.prompt, form.expected, form.method, form.mode, form.mode === "werkstroom" ? form.tools : "");
+              setForm({ ...form, name: "", prompt: "", expected: "", tools: "" });
               return `Testgeval "${c.name}" toegevoegd.`;
             })
           }
@@ -417,12 +444,29 @@ export function EvalTab({ agent, draft, changed }: { agent: Agent; draft: AgentC
                         <li key={x.case_id}>
                           <span className={`badge ${x.passed ? "ok" : "danger"}`}>{x.passed ? "Geslaagd" : "Niet geslaagd"}</span> {x.case_name}: {x.reason}
                           {x.output && <div className="pre-line card-note">{x.output}</div>}
+                          {x.spoor.length > 0 && (
+                            <details>
+                              <summary>Spoor ({x.spoor.length} stappen)</summary>
+                              <ol>
+                                {x.spoor.map((st, i) => (
+                                  <li key={i}>
+                                    <span className={`badge ${st.ok ? "ok" : "danger"}`}>{st.soort}</span>
+                                    {st.gereedschap && <code> {st.gereedschap}</code>}
+                                    {st.model && <span className="muted"> ({st.model})</span>} {st.uitkomst}
+                                  </li>
+                                ))}
+                              </ol>
+                            </details>
+                          )}
                         </li>
                       ))}
                     </ul>
                   )}
                 </td>
-                <td>{r.config_label}</td>
+                <td>
+                  {r.config_label}
+                  {r.scope === "antwoorden" && <span className="muted"> (alleen antwoorden)</span>}
+                </td>
                 <td>
                   {r.passed}/{r.cases} ({r.score}%)
                 </td>

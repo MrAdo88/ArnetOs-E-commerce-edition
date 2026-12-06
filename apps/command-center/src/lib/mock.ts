@@ -2263,6 +2263,42 @@ export function createMockBackend(
   ];
   const evalRuns: EvalRun[] = [];
   const evalResultsByRun = new Map<number, EvalResult[]>();
+  // Fase A (agentbenchmark): wat een werkstroomgeval in een benchmark nooit mag (zelfde idee als werk::proefrit_tool_allowed;
+  // de demo kent geen gereedschapsrechten per agent).
+  const BENCHMARK_VERBODEN = ["winkel.prijs", "winkel.voorraad", "winkel.publiceren", "shopify.product_concept", "apps.webhook", "connector.gebruiken", "connector.lezen", "git.pushen", "github.pr_maken", "vaardigheid.testen", "vaardigheid.gebruiken", "studio.opdracht", "team.bord_schrijven", "team.bord_lezen"];
+  /** Testronde; `scope` "antwoorden" laat werkstroomgevallen weg (concept, of vergelijking door de verbeterlus). */
+  const evalRunScoped = (agentId: string, config: AgentConfig | null, scope: EvalRun["scope"]): EvalRun => {
+    const agent = agents.find((a) => a.id === agentId);
+    if (!agent) throw `Onbekende agent: ${agentId}`;
+    const all = evalCases.filter((c) => c.agent_id === agentId);
+    if (!all.length) throw `${agent.name} heeft nog geen testgevallen`;
+    const cases = all.filter((c) => scope === "alles" || c.mode === "antwoord");
+    if (!cases.length) throw `${agent.name} heeft nog geen antwoord-testgevallen; werkstroomgevallen draaien alleen met de opgeslagen instellingen`;
+    if (cases.some((c) => c.mode === "werkstroom") && stop.active) throw "De noodstop staat aan; een werkstroom wordt nu niet uitgevoerd";
+    const st = agentStore(agentId);
+    const label = config ? "concept" : st.current.version === 0 ? "standaard" : `versie ${st.current.version}`;
+    const results: EvalResult[] = cases.map((c) => {
+      if (c.mode === "werkstroom") {
+        return { case_id: c.id, case_name: c.name, output: "", passed: false, reason: "Niet afgerond: demo zonder gekoppelde AI draait geen werkstroom. Geen gereedschap gebruikt", tokens: 0, millis: 5, spoor: [] };
+      }
+      const output = `Testantwoord (demo) op: ${c.prompt}`;
+      const [passed, reason] = c.method === "bevat" ? containsAll(output, c.expected) : [false, "Demo: zonder gekoppelde AI is er geen AI-oordeel"];
+      return { case_id: c.id, case_name: c.name, output, passed, reason, tokens: 30, millis: 5, spoor: [] };
+    });
+    const answers = cases.filter((c) => c.mode === "antwoord").length;
+    st.calls += answers;
+    st.tokens += 30 * answers;
+    const passed = results.filter((r) => r.passed).length;
+    const run: EvalRun = {
+      id: evalRuns.length + 1, agent_id: agentId, config_label: label, started_at: now(), finished_at: now(), cases: cases.length, passed,
+      score: Math.floor((passed * 100) / cases.length), tokens: 30 * answers, millis: 5 * cases.length, cost_cents: null, note: "", scope,
+      case_set: cases.map((c) => c.id).join(","),
+    };
+    evalRuns.push(run);
+    evalResultsByRun.set(run.id, results);
+    append("Evaluatie gedaan", `${agent.name} (${label}): ${passed}/${cases.length} geslaagd (${run.score}%)`);
+    return { ...run };
+  };
   // Creative Studio (demo): geen echte motor; laat zien hoe de wachtrij werkt.
   const creative = {
     engine: null as null | { version: string; variant: string; cli: string; installed_at: string },
@@ -4145,22 +4181,34 @@ Map: ${folder ?? "~"}
     async evalOverview(agentId) {
       const runs = evalRuns.filter((r) => r.agent_id === agentId).reverse();
       const done = runs.filter((r) => r.config_label !== "concept");
-      const best = done.slice(1).reduce<EvalRun | null>((b, r) => (!b || r.score > b.score ? r : b), null);
+      // Alleen rondes over dezelfde gevallen (zelfde bereik) vergelijken.
+      const best = done.slice(1).filter((r) => r.scope === done[0]?.scope && r.case_set === done[0]?.case_set).reduce<EvalRun | null>((b, r) => (!b || r.score > b.score ? r : b), null);
       const regression =
         done[0] && best && done[0].score + 10 <= best.score
           ? `Achteruitgang: de laatste testronde (${done[0].config_label}) scoort ${done[0].score}%, eerder ${best.score}% (${best.config_label}). Zet zo nodig een eerdere versie terug.`
           : null;
       return { cases: evalCases.filter((c) => c.agent_id === agentId).map((c) => ({ ...c })), runs: runs.map((r) => ({ ...r })), regression };
     },
-    async evalAddCase(agentId, name, prompt, expected, method) {
+    async evalAddCase(agentId, name, prompt, expected, method, mode = "antwoord", tools = "") {
       const agent = agents.find((a) => a.id === agentId);
       if (!agent) throw `Onbekende agent: ${agentId}`;
+      let toolList: string[] = [];
+      if (mode === "werkstroom") {
+        toolList = [...new Set(tools.split(/[,\n ]/).map((t) => t.trim()).filter(Boolean))];
+        if (toolList.length > 10) throw "Hooguit 10 gereedschappen per testgeval";
+        // De demo kent niet elk gereedschap van de kern; wat hij kent en geen lees-gereedschap is, weigert hij ook.
+        const known = await api.workTools();
+        const isWrite = (t: string) => known.some((k) => k.id === t && k.op !== "lezen");
+        const bad = toolList.find((t) => BENCHMARK_VERBODEN.includes(t) || isWrite(t) || ["computer.", "web.", "github."].some((x) => t.startsWith(x)));
+        if (bad) throw `${bad} mag niet in een benchmark: alleen gratis lees-gereedschap binnen ARNET en je eigen koppelingen`;
+      }
       if (!name.trim() || name.length > 120) throw "Geef het testgeval een korte naam";
       if (!prompt.trim() || prompt.length > 5000 || !expected.trim() || expected.length > 2000) throw "Vul de vraag (max. 5.000 tekens) en wat er goed is (max. 2.000) in";
+      if (mode !== "antwoord" && mode !== "werkstroom") throw "Soort is 'antwoord' of 'werkstroom'";
       if (evalCases.filter((c) => c.agent_id === agentId).length >= 50) throw "Hooguit 50 testgevallen per agent";
-      const c: EvalCase = { id: evalCases.length + 1, agent_id: agentId, name: name.trim(), prompt: prompt.trim(), expected: expected.trim(), method, created_at: now() };
+      const c: EvalCase = { id: evalCases.length + 1, agent_id: agentId, name: name.trim(), prompt: prompt.trim(), expected: expected.trim(), method, created_at: now(), mode, tools: toolList.join(", ") };
       evalCases.push(c);
-      append("Testgeval toegevoegd", `${agent.name}: ${c.name}`);
+      append("Testgeval toegevoegd", `${agent.name}: ${c.name}${mode === "werkstroom" ? " (werkstroom)" : ""}`);
       return { ...c };
     },
     async quickTasks() {
@@ -4771,11 +4819,12 @@ Map: ${folder ?? "~"}
         Object.assign(i, { status: "afgewezen", note: "De instellingen zijn intussen gewijzigd; maak een nieuw voorstel" });
         return structuredClone(i);
       }
-      if (!evalCases.some((c) => c.agent_id === i.agent_id)) throw "Leg eerst testvragen vast (tabblad Evaluaties); zonder testset kan niets eerlijk vergeleken worden";
-      const before = await api.evalRun(i.agent_id, null);
+      if (!evalCases.some((c) => c.agent_id === i.agent_id && c.mode === "antwoord")) throw "Leg eerst testvragen vast (tabblad Evaluaties); zonder testset kan niets eerlijk vergeleken worden";
+      // Fase A: beide rondes op dezelfde (antwoord)gevallen.
+      const before = evalRunScoped(i.agent_id, null, "antwoorden");
       const draft = structuredClone(st.current.config);
       Object.assign(draft.prompts, i.candidate);
-      const after = await api.evalRun(i.agent_id, draft);
+      const after = evalRunScoped(i.agent_id, draft, "antwoorden");
       const better = after.score > before.score;
       const note = `Testset: nu ${before.score}%, met voorstel ${after.score}%`;
       Object.assign(i, { score_before: before.score, score_after: after.score, status: better ? "aanbevolen" : "afgewezen", note: better ? note : `${note}: geen verbetering`, updated_at: now() });
@@ -4823,28 +4872,7 @@ Map: ${folder ?? "~"}
       return { text: lines.join("\n"), count: lines.length };
     },
     async evalRun(agentId, config) {
-      const agent = agents.find((a) => a.id === agentId);
-      if (!agent) throw `Onbekende agent: ${agentId}`;
-      const cases = evalCases.filter((c) => c.agent_id === agentId);
-      if (!cases.length) throw `${agent.name} heeft nog geen testgevallen`;
-      const st = agentStore(agentId);
-      const label = config ? "concept" : st.current.version === 0 ? "standaard" : `versie ${st.current.version}`;
-      const results: EvalResult[] = cases.map((c) => {
-        const output = `Testantwoord (demo) op: ${c.prompt}`;
-        const [passed, reason] = c.method === "bevat" ? containsAll(output, c.expected) : [false, "Demo: zonder gekoppelde AI is er geen AI-oordeel"];
-        return { case_id: c.id, case_name: c.name, output, passed, reason, tokens: 30, millis: 5 };
-      });
-      st.calls += cases.length;
-      st.tokens += 30 * cases.length;
-      const passed = results.filter((r) => r.passed).length;
-      const run: EvalRun = {
-        id: evalRuns.length + 1, agent_id: agentId, config_label: label, started_at: now(), finished_at: now(), cases: cases.length, passed,
-        score: Math.floor((passed * 100) / cases.length), tokens: 30 * cases.length, millis: 5 * cases.length, cost_cents: null, note: "",
-      };
-      evalRuns.push(run);
-      evalResultsByRun.set(run.id, results);
-      append("Evaluatie gedaan", `${agent.name} (${label}): ${passed}/${cases.length} geslaagd (${run.score}%)`);
-      return { ...run };
+      return evalRunScoped(agentId, config, config ? "antwoorden" : "alles");
     },
     async finopsPolicy() { return { ...mockFinops }; },
     async finopsPolicySave(policy) {

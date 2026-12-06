@@ -130,6 +130,7 @@ import type {
   NewMemory,
   EvalCase,
   EvalMethod,
+  EvalMode,
   EvalOverview,
   EvalResult,
   EvalRun,
@@ -726,7 +727,8 @@ export interface Backend {
   memoryExport(agent: string | null): Promise<{ path: string; count: number }>;
   memoryWipe(agent: string | null): Promise<number>;
   evalOverview(agentId: string): Promise<EvalOverview>;
-  evalAddCase(agentId: string, name: string, prompt: string, expected: string, method: EvalMethod): Promise<EvalCase>;
+  /** `mode` "werkstroom" (fase A): de agent doet de opdracht echt met lees-gereedschap; `tools` moet hij gebruiken. */
+  evalAddCase(agentId: string, name: string, prompt: string, expected: string, method: EvalMethod, mode?: EvalMode, tools?: string): Promise<EvalCase>;
   evalDeleteCase(id: number): Promise<void>;
   /** Startset testvragen voor een engineering-agent; geeft het aantal toegevoegde vragen. */
   evalAddStarter(agentId: string): Promise<number>;
@@ -1503,7 +1505,8 @@ export const tauriBackend: Backend = {
   memoryExport: (agent) => invoke("memory_export", { agent }),
   memoryWipe: (agent) => invoke("memory_wipe", { agent }),
   evalOverview: (agentId) => invoke("eval_overview", { agentId }),
-  evalAddCase: (agentId, name, prompt, expected, method) => invoke("eval_add_case", { agentId, name, prompt, expected, method }),
+  evalAddCase: (agentId, name, prompt, expected, method, mode, tools) =>
+    invoke("eval_add_case", { agentId, name, prompt, expected, method, mode: mode ?? null, tools: tools ?? null }),
   evalDeleteCase: (id) => invoke("eval_delete_case", { id }),
   evalAddStarter: (agentId) => invoke("eval_add_starter", { agentId }),
   evalResults: (runId) => invoke("eval_results", { runId }),

@@ -851,7 +851,15 @@ fn eval_overview(agent_id: String) -> Result<EvalBundle, String> {
 }
 
 #[tauri::command]
-fn eval_add_case(agent_id: String, name: String, prompt: String, expected: String, method: String) -> Result<evaluatie::EvalCase, String> {
+fn eval_add_case(agent_id: String, name: String, prompt: String, expected: String, method: String, mode: Option<String>, tools: Option<String>) -> Result<evaluatie::EvalCase, String> {
+    // Fase A (agentbenchmark): een werkstroomgeval doet de opdracht echt, met lees-gereedschap.
+    match mode.as_deref() {
+        Some(evaluatie::WERKSTROOM) => {
+            return evaluatie::add_workflow_case(&conn()?, &paths()?, &agent_id, &name, &prompt, &expected, &method, tools.as_deref().unwrap_or(""));
+        }
+        None | Some(evaluatie::ANTWOORD) => {}
+        Some(_) => return Err("Soort is 'antwoord' of 'werkstroom'".into()),
+    }
     evaluatie::add_case(&conn()?, &paths()?, &agent_id, &name, &prompt, &expected, &method)
 }
 
