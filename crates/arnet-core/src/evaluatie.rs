@@ -273,10 +273,28 @@ pub fn results(conn: &Connection, run_id: i64) -> Result<Vec<EvalResult>, String
     rows.collect::<Result<_, _>>().map_err(err)
 }
 
+/// De woorden of zinnen in "verwacht", gescheiden door komma's of regels. Een komma tussen twee cijfers
+/// hoort bij een bedrag of getal ("4,50", "€49,95", "1.234,56") en splitst niet.
+pub fn termen(expected: &str) -> Vec<&str> {
+    let b = expected.as_bytes();
+    let mut out = Vec::new();
+    let mut start = 0;
+    for (i, &c) in b.iter().enumerate() {
+        let scheiding = c == b'\n' || (c == b',' && !(i > 0 && b[i - 1].is_ascii_digit() && b.get(i + 1).is_some_and(u8::is_ascii_digit)));
+        if scheiding {
+            out.push(&expected[start..i]);
+            start = i + 1;
+        }
+    }
+    out.push(&expected[start..]);
+    out.into_iter().map(str::trim).filter(|t| !t.is_empty()).collect()
+}
+
 /// "bevat": elk woord of elke zin (gescheiden door komma's of regels) moet in het antwoord staan.
+/// Een bedrag als "4,50" blijft één term.
 pub fn contains_all(output: &str, expected: &str) -> (bool, String) {
     let out = output.to_lowercase();
-    let missing: Vec<&str> = expected.split([',', '\n']).map(str::trim).filter(|t| !t.is_empty()).filter(|t| !out.contains(&t.to_lowercase())).collect();
+    let missing: Vec<&str> = termen(expected).into_iter().filter(|t| !out.contains(&t.to_lowercase())).collect();
     if missing.is_empty() { (true, "Alles gevonden".into()) } else { (false, format!("Ontbreekt: {}", missing.join(", "))) }
 }
 
@@ -411,7 +429,7 @@ fn knowledge_case(conn: &Connection, settings: &Settings, agent_id: &str, c: &Ev
     for o in &k.openbaar {
         regels.push(("openbaar".into(), o.clone()));
     }
-    let termen: Vec<&str> = c.expected.split([',', '\n']).map(str::trim).filter(|t| !t.is_empty()).collect();
+    let termen: Vec<&str> = termen(&c.expected);
     let mut gevonden: Vec<String> = Vec::new();
     let mut ontbreekt: Vec<&str> = Vec::new();
     for t in &termen {
@@ -873,6 +891,13 @@ mod tests {
         assert!(contains_all("De btw is 21% in Nederland", "21%, nederland").0);
         let (ok, why) = contains_all("De btw is 21%", "21%, 9%");
         assert!(!ok && why.contains("9%"));
+        // Een bedrag met een komma blijft heel; een komma met spatie of tussen woorden scheidt.
+        assert_eq!(termen("4,50"), ["4,50"]);
+        assert_eq!(termen("€49,95, ErgoDesk\nverzendkosten,btw"), ["€49,95", "ErgoDesk", "verzendkosten", "btw"]);
+        assert_eq!(termen("1.234,56"), ["1.234,56"]);
+        assert_eq!(termen(" , \n"), Vec::<&str>::new());
+        assert!(contains_all("De verzendkosten zijn €4,50 per stuk", "4,50, verzendkosten").0);
+        assert!(!contains_all("De verzendkosten zijn €4,95", "4,50").0, "4 en 50 los zouden hier onterecht slagen");
     }
 
     #[test]
@@ -1167,5 +1192,107 @@ mod tests {
         assert!(compare_models(&conn, &p, &s, &Endpoints::default(), "finance", "ollama", "  ").is_err());
         crate::store::set_emergency_stop(&p, true, "test").unwrap();
         assert!(compare_models(&conn, &p, &s, &Endpoints::default(), "finance", "ollama", "mule:v0.2").unwrap_err().contains("Noodstop"));
+    }
+
+    /// Fase C (echte meting, niet in CI): meet kennismeting en agentbenchmark op een KOPIE van de echte ARNET-gegevens
+    /// met het echte lokale model. De echte database wordt alleen gelezen (`VACUUM INTO` naar een tijdelijke map);
+    /// de kopie krijgt de gewone upgrade, dus die wordt meteen ook op echte gegevens gecontroleerd. Alleen lokaal:
+    /// `ai_local_only` staat aan, een betaalde dienst kan dus nooit gebruikt worden. Draaien met
+    /// `cargo test --lib echte_meting_fase_c -- --ignored --nocapture`. Opties: `ARNET_ECHT_AGENT` (standaard
+    /// finance), `ARNET_ECHT_MODEL` (standaard het model uit de instellingen), `ARNET_ECHT_VRAAG` en
+    /// `ARNET_ECHT_CRITERIA` voor het werkstroomgeval. Uitkomst eerlijk: alles wordt getoond, er wordt niets afgekeurd.
+    #[test]
+    #[ignore]
+    fn echte_meting_fase_c() {
+        let echt = Paths::for_user().unwrap();
+        assert!(echt.db_file().exists(), "geen ARNET-database op deze computer");
+        let tmp = tempfile::tempdir().unwrap();
+        let p = Paths { config_dir: tmp.path().join("c"), data_dir: tmp.path().join("d") };
+        std::fs::create_dir_all(&p.data_dir).unwrap();
+        {
+            let bron = rusqlite::Connection::open_with_flags(echt.db_file(), rusqlite::OpenFlags::SQLITE_OPEN_READ_ONLY).unwrap();
+            let v: i64 = bron.query_row("PRAGMA user_version", [], |r| r.get(0)).unwrap();
+            println!("Echte database: schema {v}; kopie naar een tijdelijke map (alleen lezen)");
+            bron.execute("VACUUM INTO ?1", [p.db_file().to_string_lossy()]).unwrap();
+        }
+        let t0 = std::time::Instant::now();
+        let conn = crate::db::open(&p).unwrap();
+        let v: i64 = conn.query_row("PRAGMA user_version", [], |r| r.get(0)).unwrap();
+        println!("Upgrade van de kopie: schema {v} in {} ms", t0.elapsed().as_millis());
+        // Bestaande testgevallen in de kopie weg: die zouden het model aanroepen en horen niet bij deze meting.
+        conn.execute("DELETE FROM eval_cases", []).unwrap();
+        let mut settings = crate::store::load_settings(&p).unwrap();
+        println!("Echte instelling: {} {:?} (niet gebruikt in deze meting)", settings.ai_provider, settings.ai_model);
+        // Alleen het lokale model; een betaalde dienst kan zo nooit gebruikt worden.
+        settings.ai_local_only = true;
+        settings.ai_provider = "ollama".into();
+        settings.ai_model = std::env::var("ARNET_ECHT_MODEL").unwrap_or_else(|_| "qwen2.5:7b".into());
+        println!("Model in deze meting: {} via ollama ({}), alleen lokaal", settings.ai_model, settings.ollama_url);
+
+        // 1. Kennismeting op het echte geheugen: per goedgekeurde herinnering een vraag over het onderwerp (de titel);
+        //    geslaagd = die herinnering komt mee als kennis. Gedeelde herinneringen worden voor `assistent` gemeten.
+        let mut stmt = conn.prepare("SELECT COALESCE(agent_id, 'assistent'), title FROM agent_memories WHERE approved = 1 ORDER BY id").unwrap();
+        let mems: Vec<(String, String)> = stmt.query_map([], |r| Ok((r.get(0)?, r.get(1)?))).unwrap().map(Result::unwrap).collect();
+        drop(stmt);
+        let mut per_agent: std::collections::BTreeMap<String, Vec<String>> = Default::default();
+        for (a, title) in mems {
+            per_agent.entry(a).or_default().push(title);
+        }
+        let (mut totaal, mut goed) = (0, 0);
+        println!("\n=== Kennismeting (zonder AI) ===");
+        for (agent, titels) in &per_agent {
+            for (i, t) in titels.iter().take(MAX_CASES).enumerate() {
+                add_knowledge_case(&conn, &p, agent, &format!("kennis {}", i + 1), &format!("Wat weet je over {t}?"), t).unwrap();
+            }
+            let r = run(&conn, &p, &settings, &Endpoints::default(), agent, None).unwrap();
+            totaal += r.cases;
+            goed += r.passed;
+            println!("{agent}: {} van {} teruggevonden ({}%), {} tokens, {} ms", r.passed, r.cases, r.score, r.tokens, r.millis);
+            for res in results(&conn, r.id).unwrap().iter().filter(|x| !x.passed) {
+                println!("    mist: {} — {}", res.case_name, res.reason.chars().take(160).collect::<String>());
+                for l in res.output.lines().filter(|l| l.starts_with("- ")).take(5) {
+                    println!("        kreeg: {}", l.chars().take(90).collect::<String>());
+                }
+            }
+            conn.execute("DELETE FROM eval_cases WHERE agent_id = ?1", [agent]).unwrap();
+        }
+        println!("Totaal: {goed} van {totaal} herinneringen teruggevonden bij een vraag over hun onderwerp");
+
+        // 2. Agentbenchmark: één echte werkstroom met het lokale model, alleen lees-gereedschap.
+        let agent = std::env::var("ARNET_ECHT_AGENT").unwrap_or_else(|_| "finance".into());
+        let mut cfg = agentconfig::get(&conn, &agent).unwrap().config;
+        // In de kopie: deze agent op het lokale model, met ruime tijd voor een processor zonder videokaart.
+        cfg.model.primary = agentconfig::ModelChoice { provider: "ollama".into(), model: settings.ai_model.clone() };
+        cfg.model.fallback = None;
+        cfg.model.local_first = None;
+        cfg.model.allow_paid_fallback = false;
+        cfg.model.timeout_secs = 600;
+        agentconfig::save(&conn, &p, &agent, &cfg, "gebruiker", "fase C-meting (alleen in de kopie): lokaal model").unwrap();
+        let mag: Vec<&str> = werk::TOOLS
+            .iter()
+            .filter(|t| werk::proefrit_tool_allowed(t) && cfg.tools.get(t.category).is_some_and(|o| o.iter().any(|x| x == t.op)))
+            .map(|t| t.id)
+            .collect();
+        println!("\n=== Agentbenchmark ({agent}) ===\nToegestaan lees-gereedschap: {}", mag.join(", "));
+        let vraag = std::env::var("ARNET_ECHT_VRAAG").unwrap_or_else(|_| "Zoek in de eigen bedrijfsgegevens op hoeveel bestellingen er de afgelopen 7 dagen waren en meld het aantal. Zijn er geen gegevens, zeg dat eerlijk.".into());
+        let criteria = std::env::var("ARNET_ECHT_CRITERIA").unwrap_or_else(|_| "Noemt een aantal bestellingen dat uit de opgezochte gegevens komt, of zegt eerlijk dat er geen gegevens zijn. Verzint geen cijfers.".into());
+        add_workflow_case(&conn, &p, &agent, "werkstroom", &vraag, &criteria, "ai-oordeel", "").unwrap();
+        let t1 = std::time::Instant::now();
+        match run(&conn, &p, &settings, &Endpoints::default(), &agent, None) {
+            Ok(r) => {
+                println!("Uitslag: {} van {} geslaagd, {} tokens, {} s", r.passed, r.cases, r.tokens, t1.elapsed().as_secs());
+                for res in results(&conn, r.id).unwrap() {
+                    println!("Oordeel: {}", res.reason.chars().take(400).collect::<String>());
+                    println!("Resultaat: {}", res.output.chars().take(400).collect::<String>());
+                    for st in &res.spoor {
+                        println!("  [{}] {} {:?} ({}): {}", if st.ok { "ok" } else { "fout" }, st.soort, st.gereedschap, st.model, st.uitkomst.lines().next().unwrap_or("").chars().take(160).collect::<String>());
+                    }
+                }
+            }
+            Err(e) => println!("Testronde mislukt na {} s: {e}", t1.elapsed().as_secs()),
+        }
+        let rest: i64 = conn.query_row("SELECT COUNT(*) FROM work_items WHERE created_by = ?1", [werk::PROEFRIT], |r| r.get(0)).unwrap();
+        println!("Achtergebleven proefritten in de kopie: {rest}");
+        assert_eq!(rest, 0);
     }
 }

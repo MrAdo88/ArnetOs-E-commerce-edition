@@ -395,7 +395,7 @@ export function EvalTab({ agent, draft, changed }: { agent: Agent; draft: AgentC
         <textarea aria-label="Testvraag evaluatie" rows={2} value={form.prompt} onChange={(e) => setForm({ ...form, prompt: e.target.value })} />
       </label>
       <label className="field">
-        <span>{form.mode === "kennis" ? "Moet gevonden worden (woorden of brontitel, gescheiden door komma's)" : form.method === "bevat" ? "Moet bevatten (gescheiden door komma's)" : "Criteria voor een goed antwoord"}</span>
+        <span>{form.mode === "kennis" ? "Moet gevonden worden (woorden of brontitel, gescheiden door komma's; een bedrag als 4,50 blijft heel)" : form.method === "bevat" ? "Moet bevatten (gescheiden door komma's; een bedrag als 4,50 blijft heel)" : "Criteria voor een goed antwoord"}</span>
         <input aria-label="Verwacht antwoord" value={form.expected} onChange={(e) => setForm({ ...form, expected: e.target.value })} />
       </label>
       <div className="row">

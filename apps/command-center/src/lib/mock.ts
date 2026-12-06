@@ -264,6 +264,9 @@ const SECRET_LABELS: Record<SecretName, string> = {
   supabase_refresh_token: "ARNET-account (inlogsessie)",
 };
 
+/** Zelfde regel als `evaluatie::termen`: komma's en regels scheiden, behalve een komma tussen twee cijfers (4,50). */
+export const evalTerms = (expected: string): string[] => expected.split(/\n|(?<!\d),|,(?!\d)/).map((t) => t.trim()).filter(Boolean);
+
 const kpi = () => ({ done: 0, failed: 0, rejected: 0, open: 0, failure_rate: 0, spent_today_cents: 0, demo_tasks: 0 });
 
 /** Nep-backend met dezelfde regels als de Rust-kant (validatie, logboek). */
@@ -2303,7 +2306,7 @@ export function createMockBackend(
   };
   const knowledgeResult = async (c: EvalCase): Promise<EvalResult> => {
     const lines = await knowledgeLines(c.agent_id, c.prompt);
-    const terms = c.expected.split(/[,\n]/).map((t) => t.trim()).filter(Boolean);
+    const terms = evalTerms(c.expected);
     const found: string[] = [];
     const missing: string[] = [];
     for (const t of terms) {
@@ -2642,7 +2645,7 @@ export function createMockBackend(
   };
   const containsAll = (output: string, expected: string): [boolean, string] => {
     const out = output.toLowerCase();
-    const missing = expected.split(/[,\n]/).map((t) => t.trim()).filter((t) => t && !out.includes(t.toLowerCase()));
+    const missing = evalTerms(expected).filter((t) => !out.includes(t.toLowerCase()));
     return missing.length ? [false, `Ontbreekt: ${missing.join(", ")}`] : [true, "Alles gevonden"];
   };
   // Instellingen per agent (B60), zelfde standaarden als agentconfig.rs
