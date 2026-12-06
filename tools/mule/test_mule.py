@@ -5,6 +5,7 @@ from pathlib import Path
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 import maak_data  # noqa: E402
 import maak_v02_data  # noqa: E402
+import maak_v03_data  # noqa: E402
 import kaggle_train  # noqa: E402
 
 
@@ -119,11 +120,11 @@ class ColabNotebook(unittest.TestCase):
         self.assertIn("drive.mount", alle_code, "notebook moet Google Drive koppelen")
         self.assertIn("disk_usage", alle_code, "notebook moet vooraf vrije ruimte op Google Drive controleren")
         verwachte_hash = kaggle_train.sha256(str(Path(__file__).resolve().parent / "kaggle_train.py"))
-        self.assertIn("23c913e11618b043d56a09bf890d8568e9a50ca8", alle_code, "vaste script-commit")
+        self.assertIn("128fd3fed16cc08521a6b1a7e25b38a134340ce2", alle_code, "vaste script-commit")
         self.assertIn(verwachte_hash, alle_code, "vaste script-hash moet gelijk zijn aan kaggle_train.py")
         self.assertIn("MULE_DRIVE_BACKUP", alle_code, "adapter moet direct na training naar Drive")
-        self.assertIn("MULE_VERSIE=\"v0.2\"", alle_code, "notebook moet v0.2 trainen")
-        self.assertIn("arnet-mule-v0.2", alle_code, "eigen Drive-map voor v0.2")
+        self.assertIn("MULE_VERSIE=\"v0.3\"", alle_code, "notebook moet v0.3 trainen")
+        self.assertIn("arnet-mule-v0.3", alle_code, "eigen Drive-map voor v0.3")
         self.assertIn("adapter_config.json", alle_code, "hervatten vereist ook adapter_config.json")
         self.assertIn("gguf_q4_k_m_sha256", alle_code, "hashcontrole op Google Drive na kopieren")
         for i, code in enumerate(code_cellen, 1):
@@ -179,6 +180,73 @@ class SchoneDataV02(unittest.TestCase):
         self.assertGreaterEqual(len(rijen), 280)
         self.assertEqual(maak_data.controleer(rijen, maak_data.testvragen()), [])
         self.assertEqual(maak_v02_data.controleer_kwaliteit(rijen), [])
+
+    def test_v03_voorbeelden_geen_lekken_en_kwaliteit(self):
+        rijen = maak_v03_data.genereer_alle_v03_voorbeelden()
+        self.assertGreaterEqual(len(rijen), 350)
+        self.assertEqual(maak_data.controleer(rijen, maak_data.testvragen()), [])
+        self.assertEqual(maak_v02_data.controleer_kwaliteit(rijen), [])
+        # Bevat dekking voor open advies, NL-regels, B415 promptkaarten en B416 mailvensters.
+        ids = {r["id"] for r in rijen}
+        self.assertTrue(any(i.startswith("adv3-") for i in ids))
+        self.assertTrue(any(i.startswith("reg3-") for i in ids))
+        self.assertTrue(any(i.startswith("b415-") for i in ids))
+        self.assertTrue(any(i.startswith("b416-") for i in ids))
+
+    def test_leerbank_uit_sqlite_respecteert_opt_in_en_filters(self):
+        import sqlite3, tempfile
+        with tempfile.TemporaryDirectory() as d:
+            db_pad = Path(d) / "arnet.db"
+            cfg_uit = Path(d) / "uit.json"
+            cfg_aan = Path(d) / "aan.json"
+            cfg_uit.write_text('{"leerbank_delen": false}', encoding="utf-8")
+            cfg_aan.write_text('{"leerbank_delen": true}', encoding="utf-8")
+            con = sqlite3.connect(str(db_pad))
+            con.execute(
+                "CREATE TABLE leerbank_bijdragen (id INTEGER PRIMARY KEY, work_id INTEGER, soort TEXT, status TEXT, reden TEXT, inhoud TEXT)"
+            )
+            goed = json.dumps({
+                "soort": "voorbeeld", "vraag": "Hoe vat ik mijn wekelijkse verkoop samen?", "oordeel": 1,
+                "stappen": [{"aanbieder": "ollama", "model": "mule:v0.2"}],
+                "resultaat": "Koppel eerst je winkel bij Instellingen → Webshop, dan maak ik een overzicht.",
+            })
+            cloud = json.dumps({
+                "soort": "voorbeeld", "vraag": "Cloudvraag", "oordeel": 1,
+                "stappen": [{"aanbieder": "anthropic", "model": "claude"}],
+                "resultaat": "Antwoord uit cloud.",
+            })
+            priv = json.dumps({
+                "soort": "voorbeeld", "vraag": "Mail klant@example.com", "oordeel": 1,
+                "stappen": [{"aanbieder": "ollama"}],
+                "resultaat": "Mail naar klant@example.com.",
+            })
+            weg = json.dumps({
+                "soort": "voorbeeld", "vraag": "Weggehouden vraag", "oordeel": 1,
+                "stappen": [{"aanbieder": "ollama"}],
+                "resultaat": "Mag niet mee.",
+            })
+            con.executemany(
+                "INSERT INTO leerbank_bijdragen (work_id, soort, status, reden, inhoud) VALUES (?, ?, ?, '', ?)",
+                [
+                    (1, "voorbeeld", "klaar", goed),
+                    (2, "voorbeeld", "klaar", cloud),
+                    (3, "voorbeeld", "verstuurd", priv),
+                    (4, "voorbeeld", "weggehouden", weg),
+                ],
+            )
+            con.commit()
+            con.close()
+            # Met leerbank_delen=false: strikt 0 rijen.
+            uit_uit, st_uit = maak_v03_data.leerbank_uit_sqlite(db_pad, instellingen_pad=cfg_uit)
+            self.assertEqual(uit_uit, [])
+            self.assertEqual(st_uit["overgeslagen_opt_in_uit"], 1)
+            # Met leerbank_delen=true: alleen 1 veilige lokale rij overgenomen.
+            uit_aan, st_aan = maak_v03_data.leerbank_uit_sqlite(db_pad, instellingen_pad=cfg_aan)
+            self.assertEqual(len(uit_aan), 1)
+            self.assertEqual(uit_aan[0]["bron"], "leerbank-sqlite-lokaal")
+            self.assertEqual(st_aan["overgenomen"], 1)
+            self.assertEqual(st_aan["overgeslagen_niet_lokaal"], 1)
+            self.assertEqual(st_aan["overgeslagen_privacy"], 1)
 
     def test_revisie_gepind_versies_consistent_en_tussenstand_backup_randgevallen(self):
         import re, tempfile
