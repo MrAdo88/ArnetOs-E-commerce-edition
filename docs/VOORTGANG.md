@@ -20,7 +20,7 @@ Legenda: ✅ klaar · 🔄 bezig · ⏳ nog niet gestart · ⛔ geblokkeerd
 
 ## Fase C: echte meting op een kopie van de echte gegevens met het lokale model (B425, directive v1.0) (06-12)
 
-🔄 Gebouwd op `feat/fase-c-validatie`.
+✅ Samengevoegd (PR #646, 06-12).
 **Gedaan:** nieuwe meting `evaluatie::tests::echte_meting_fase_c` (draait niet in de gewone testronde). Die kopieert de echte ARNET-database alleen-lezend naar een tijdelijke map, upgradet de kopie en meet daarop met het echte lokale model. De echte gegevens en de geïnstalleerde app worden niet aangeraakt; betaalde AI is uitgesloten (`ai_local_only`).
 **Uitkomst (06-12, deze laptop, Ollama `qwen2.5:7b` op de processor):**
 - Upgrade van de echte database naar schema 86: in orde (233 ms).
