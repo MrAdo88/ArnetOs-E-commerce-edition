@@ -18,6 +18,15 @@ Legenda: ✅ klaar · 🔄 bezig · ⏳ nog niet gestart · ⛔ geblokkeerd
 
 
 
+## "Zoek goedkoopste laptop" zoekt op internet in plaats van in je bestanden (B423) (06-12)
+
+⏳ Op de werktak `fix/aria-zoek-internet`.
+**Veranderd:** "zoek goedkoopste laptop voor me", "… op het internet" en "zoek via internet naar goedkope laptop" gaven
+"geen bestand gevonden". Nu gaat zo'n vraag naar ARIA: zij zoekt het online op en antwoordt met prijzen, links en foto's.
+Bestanden zoeken ("zoek de factuur van Jansen") werkt zoals voorheen.
+
+**Zelf testen:** typ "zoek goedkoopste laptop voor me" → ARIA zoekt op internet (kleine stappen met sitelogo's) en geeft aanraders met foto.
+
 ## Agentbenchmark: testgevallen als echte werkstroom (B422, fase A directive v1.0) (06-12)
 
 🔄 Gebouwd op `feat/agentbenchmark`; wacht op akkoord om samen te voegen.

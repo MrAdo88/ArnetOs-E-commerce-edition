@@ -198,9 +198,17 @@ export interface AriaResult {
 const SEARCH = /^(?:zoek(?:\s+(?:naar|op))?|vind|find|search(?:\s+for)?|look\s+for|waar\s+(?:is|staat))\s+(.+)$/;
 const SEARCH_FILLER = /\b(?:mijn|m'n|de|het|een|van|voor|met|my|the|a|an|of|for|with|bestand(?:en)?|files?|documents?|document(?:en)?|alsjeblieft|please|even|op|computer|pc|laptop)\b/g;
 
+// B423: "zoek goedkoopste laptop voor me (op het internet)", "zoek via de internet naar …": geen bestand op deze pc.
+// Zulke vragen gaan naar ARIA, die online onderzoekt en antwoordt met bronnen en productfoto's (B407/B418).
+const ONLINE_HINT = /\b(?:internet|online|web|google|webwinkels?|winkels?|bol\.com|coolblue|amazon|marktplaats)\b/;
+const PRODUCT_HINT = /\b(?:goedko\w*|duur\w*|beste|kopen|koop|te koop|prijs|prijzen|aanbieding\w*|korting|review\w*|vergelijk\w*|wat kost\w*|cheap\w*|best|buy|price\w*|deals?)\b/;
+export function asksOnline(clause: string): boolean {
+  return ONLINE_HINT.test(clause) || PRODUCT_HINT.test(clause);
+}
+
 function searchQuery(clause: string): string | null {
   const m = clause.match(SEARCH);
-  if (!m) return null;
+  if (!m || asksOnline(clause)) return null;
   const q = m[1].replace(/[,.;]/g, " ").replace(SEARCH_FILLER, " ").replace(/\s+/g, " ").trim();
   return q.length >= 2 && q.length <= 80 ? q : null;
 }
@@ -745,6 +753,8 @@ const WEB_SEARCH = /^(?:zoek|search|look\s+up)\s+(?:(?:op|on)\s+(?:het\s+|the\s+
 function webSearchStep(clause: string): AriaStep | null {
   const m = clause.match(WEB_SEARCH);
   const q = m ? (m[1] ?? m[2] ?? "").replace(/\?$/, "").trim() : "";
+  // B423: een productvraag ("zoek online goedkope laptops") gaat naar ARIA: zij onderzoekt en antwoordt met prijzen, links en foto's.
+  if (q && PRODUCT_HINT.test(q)) return null;
   return q ? { type: "webSearch", query: q } : null;
 }
 
