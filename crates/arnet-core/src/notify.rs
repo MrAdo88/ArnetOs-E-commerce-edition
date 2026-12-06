@@ -278,6 +278,12 @@ pub fn collect(conn: &Connection, settings: &Settings) -> Result<usize, String> 
         for (agent_id, message) in rows {
             add("prestatie", format!("signaal:{agent_id}:{day}"), message)?;
         }
+        // B427: evaluatie-achteruitgang per agent (hooguit één melding per achteruitgaande testronde).
+        for s in crate::evaluatie::team_overview(conn)? {
+            if let (Some(reg), Some(run_id)) = (s.regression, s.latest_run_id) {
+                add("prestatie", format!("eval_regressie:{}:{run_id}", s.agent_id), format!("Evaluatie — {}: {reg}", s.agent_name))?;
+            }
+        }
     }
 
     if settings.notify_briefing {

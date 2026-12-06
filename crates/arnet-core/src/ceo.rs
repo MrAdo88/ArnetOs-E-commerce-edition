@@ -137,6 +137,11 @@ fn facts(conn: &Connection, paths: &Paths) -> Result<Vec<String>, String> {
     for a in all.iter().filter(|a| a.signal.is_some()) {
         lines.push(format!("Waarschuwing: {}", a.signal.as_deref().unwrap_or_default()));
     }
+    if let Ok(evals) = crate::evaluatie::team_overview(conn) {
+        for e in evals.into_iter().filter(|e| e.regression.is_some()).take(3) {
+            lines.push(format!("Evaluatie-achteruitgang bij {}: {}", e.agent_name, e.regression.unwrap_or_default()));
+        }
+    }
     Ok(lines)
 }
 

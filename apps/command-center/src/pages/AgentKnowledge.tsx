@@ -3,7 +3,7 @@ import { useApp } from "../App";
 import { errorText } from "../lib/api";
 import { formatDateTime } from "../lib/format";
 import { localDay, ruleStale, RULE_STALE_DAYS } from "../lib/rules";
-import type { Agent, AgentConfig, EvalMethod, EvalMode, EvalOverview, EvalResult, ImproveOverview, ImprovePolicy, Improvement, Memory, MemoryKind, NewMemory } from "../lib/types";
+import type { Agent, AgentConfig, EvalMethod, EvalMode, EvalOverview, EvalResult, ImproveOverview, ImprovePolicy, Improvement, Memory, MemoryKind, ModelCompareReport, NewMemory } from "../lib/types";
 
 const KINDS: [MemoryKind, string][] = [
   ["feit", "Feit"],
@@ -302,6 +302,9 @@ export function EvalTab({ agent, draft, changed }: { agent: Agent; draft: AgentC
   });
   const [open, setOpen] = useState<number | null>(null);
   const [results, setResults] = useState<EvalResult[]>([]);
+  const [cmpProvider, setCmpProvider] = useState<string>("ollama");
+  const [cmpModel, setCmpModel] = useState<string>("");
+  const [compare, setCompare] = useState<ModelCompareReport | null>(null);
   const load = useCallback(async () => setData(await backend.evalOverview(agent.id)), [backend, agent.id]);
   const { message, setMessage, busy, run } = useRunner(load);
 
@@ -424,6 +427,97 @@ export function EvalTab({ agent, draft, changed }: { agent: Agent; draft: AgentC
         )}
       </div>
       <Status message={message} />
+
+      {data.cases.some((c) => c.mode === "antwoord" || c.mode === "kennis") && (
+        <div className="stack">
+          <h3>Modellen vergelijken (A/B, zonder opslaan)</h3>
+          <p className="muted">
+            Draai dezelfde antwoord- en kennisgevallen naast elkaar op het opgeslagen model van deze agent en een ander model (bijv.{" "}
+            <code>mule:v0.2</code> of <code>qwen2.5:7b</code>). De opgeslagen instellingen van de agent worden niet gewijzigd.
+          </p>
+          <div className="grid three">
+            <label className="field">
+              <span>Aanbieder kandidaat</span>
+              <select aria-label="Aanbieder modelvergelijking" value={cmpProvider} onChange={(e) => setCmpProvider(e.target.value)}>
+                <option value="ollama">Ollama (lokaal)</option>
+                <option value="anthropic">Claude (Anthropic)</option>
+                <option value="openai">OpenAI</option>
+                <option value="gemini">Google Gemini</option>
+                <option value="openrouter">OpenRouter</option>
+                <option value="mistral">Mistral</option>
+                <option value="deepseek">DeepSeek</option>
+                <option value="xai">xAI (Grok)</option>
+                <option value="groq">Groq</option>
+              </select>
+            </label>
+            <label className="field">
+              <span>Model kandidaat</span>
+              <input
+                aria-label="Model voor vergelijking"
+                placeholder="bijv. mule:v0.2 of qwen2.5:7b"
+                value={cmpModel}
+                onChange={(e) => setCmpModel(e.target.value)}
+              />
+            </label>
+            <div className="field" style={{ alignSelf: "end" }}>
+              <button
+                type="button"
+                className="btn ghost"
+                disabled={busy || !cmpModel.trim()}
+                onClick={() =>
+                  run(async () => {
+                    const rep = await backend.evalCompareModels(agent.id, cmpProvider, cmpModel.trim());
+                    setCompare(rep);
+                    const sign = rep.score_delta > 0 ? "+" : "";
+                    return `Modelvergelijking: ${rep.baseline_label} (${rep.baseline_run.score}%) vs ${rep.candidate_label} (${rep.candidate_run.score}%, ${sign}${rep.score_delta} pt).`;
+                  })
+                }
+              >
+                Vergelijk modellen
+              </button>
+            </div>
+          </div>
+          {compare && (
+            <div className="stack" aria-label="Resultaat modelvergelijking">
+              <div className="row">
+                <span className="badge off">Huidig: {compare.baseline_label} — {compare.baseline_run.score}%</span>
+                <span className={`badge ${compare.score_delta > 0 ? "ok" : compare.score_delta < 0 ? "danger" : "off"}`}>
+                  Kandidaat: {compare.candidate_label} — {compare.candidate_run.score}% ({compare.score_delta > 0 ? "+" : ""}{compare.score_delta} pt)
+                </span>
+                <span className="muted">
+                  Tijdsverschil: {compare.duration_delta_ms >= 0 ? "+" : ""}{(compare.duration_delta_ms / 1000).toFixed(1)} s · Tokens: {compare.tokens_delta >= 0 ? "+" : ""}{compare.tokens_delta}
+                </span>
+              </div>
+              <table className="log-table">
+                <thead>
+                  <tr>
+                    <th>Testgeval</th>
+                    <th>Huidig</th>
+                    <th>Kandidaat</th>
+                  </tr>
+                </thead>
+                <tbody>
+                  {compare.cases.map((c) => (
+                    <tr key={c.case_id}>
+                      <td>
+                        <strong>{c.case_name}</strong> {c.changed && <span className="badge">verschil</span>}
+                      </td>
+                      <td>
+                        <span className={`badge ${c.baseline_passed ? "ok" : "danger"}`}>{c.baseline_passed ? "Geslaagd" : "Niet geslaagd"}</span>{" "}
+                        <span className="muted">{c.baseline_reason}</span>
+                      </td>
+                      <td>
+                        <span className={`badge ${c.candidate_passed ? "ok" : "danger"}`}>{c.candidate_passed ? "Geslaagd" : "Niet geslaagd"}</span>{" "}
+                        <span className="muted">{c.candidate_reason}</span>
+                      </td>
+                    </tr>
+                  ))}
+                </tbody>
+              </table>
+            </div>
+          )}
+        </div>
+      )}
 
       {data.runs.length > 0 && (
         <table className="log-table">

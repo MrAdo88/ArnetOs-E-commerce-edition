@@ -3691,6 +3691,11 @@ fn respond_inner(
                 let hits = crate::brain_core::zoek_gesprekken(conn, &q, Some(id), 8)?;
                 Some(format_past_hits(&q, &hits, lang == Lang::En))
             }
+            // B427: "hoe scoren mijn agents?" / "zijn er achteruitgangen bij mijn agents?": team-evaluatieoverzicht zonder AI.
+            None if crate::evaluatie::vraagt_evaluatie_overzicht(text) => {
+                let ov = crate::brain_core::evaluatie_overzicht(conn)?;
+                Some(crate::evaluatie::overview_text(&ov, lang == Lang::En))
+            }
             // B395: "dat was fout: …" / "dat was goed" na een antwoord: bewaren als testgeval in Evaluaties.
             None => markering_in_gesprek(conn, paths, &model_agent, text, te_markeren.as_ref().map(|(a, _)| a.as_str()), te_markeren.as_ref().map(|(_, v)| v.as_str()), lang)?,
         };

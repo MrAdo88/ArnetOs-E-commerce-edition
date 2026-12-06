@@ -18,6 +18,14 @@ Legenda: ✅ klaar · 🔄 bezig · ⏳ nog niet gestart · ⛔ geblokkeerd
 
 
 
+## Team-evaluatieoverzicht, A/B-modelvergelijking & achteruitgangsmeldingen (B427) (06-12)
+
+✅ Gebouwd en klaar voor samenvoegen.
+- **Team-evaluatieoverzicht (`evaluatie::team_overview`, `brain_core::evaluatie_overzicht`, Tauri `eval_team_overview`):** toont in één leesoverzicht per agent het aantal testgevallen (`antwoord`, `werkstroom`, `kennis`), de laatste en beste score en eventuele achteruitgangen (achteruitgangen altijd bovenaan). In de ARIA-chat direct en gratis (0 tokens) opvraagbaar via *"hoe scoren mijn agents?"* / *"zijn er achteruitgangen bij mijn agents?"* (ook in `mock.ts`).
+- **Eerlijke A/B-modelvergelijking (`evaluatie::compare_models`, Tauri `eval_compare_models`, `AgentKnowledge.tsx`):** draait dezelfde antwoord- en kennis-testgevallen naast elkaar op het opgeslagen model van een agent én een kandidaatmodel (bijv. `mule:v0.2` vs `qwen2.5:7b`) **zonder** de opgeslagen agentinstellingen ooit te wijzigen en zonder fallback die verschillen maskeert. Toont score-, tijd- en tokenverschil en een vergelijkingstabel per testgeval in **Agents → Instellingen → Evaluaties**; geblokkeerd bij noodstop.
+- **Automatische achteruitgangsmeldingen (`notify::collect`, `ceo::facts`):** de Executive Assistant zet hooguit één `prestatie`-melding per achteruitgaande testronde (`eval_regressie:<agent>:<run_id>`) in de wachtrij; de dagelijkse CEO-briefing noemt evaluatie-achteruitgangen direct.
+- **Getest op Windows:** `evaluatie::tests` (10/10, 1 ignored), `brain_core` (32/32), `notify::tests` (16/16), `ceo::tests` (8/8), `cargo clippy --all-targets -- -D warnings` met 0 waarschuwingen over alle 3 Rust-crates (`arnet-core`, `runtime`, `src-tauri`), `npm run typecheck`, `EvalCompare.test.tsx` (2/2) en `vite build`. Niet live getest tegen betaalde cloudmodellen.
+
 ## Fase C: echte meting op een kopie van de echte gegevens met het lokale model (B426, directive v1.0) (06-12)
 
 ✅ Samengevoegd (PR #646, 06-12).

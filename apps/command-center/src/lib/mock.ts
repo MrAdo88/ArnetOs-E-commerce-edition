@@ -1112,6 +1112,30 @@ export function vraagtEerdereGesprekken(text: string): string | null {
   return null;
 }
 
+// B427: "hoe scoren mijn agents?" / "evaluatieoverzicht"; zelfde herkenning als `evaluatie::vraagt_evaluatie_overzicht`.
+export function vraagtEvaluatieOverzicht(text: string): boolean {
+  const t = text.toLowerCase().replace(/[^\p{L}\p{N}\s]+/gu, " ").replace(/\s+/g, " ").trim();
+  if (["hoe werkt", "wat is een", "uitleg", "maak een", "schrijf een", "how does", "what is an"].some((p) => t.includes(p))) return false;
+  return [
+    "evaluatieoverzicht",
+    "evaluatie overzicht",
+    "hoe scoren mijn agents",
+    "hoe scoren de agents",
+    "wat zijn de evaluaties van mijn agents",
+    "toon de evaluaties van mijn agents",
+    "toon mijn agent evaluaties",
+    "toon alle evaluaties",
+    "zijn er achteruitgangen bij mijn agents",
+    "welke agents gaan achteruit",
+    "gaan mijn agents achteruit",
+    "how are my agents scoring",
+    "agent evaluation overview",
+    "show agent evaluations",
+    "any agent regressions",
+    "which agents regressed",
+  ].some((p) => t.includes(p));
+}
+
 // B395: een antwoord markeren als fout of goed; zelfde regels als `assistent::markering` en `assistent::vraagt_markeringen`.
 export const MARKERING_NAAM = ["Gemarkeerd fout: ", "Gemarkeerd goed: "];
 export function markering(text: string): [boolean, string] | null {
@@ -4908,6 +4932,87 @@ Map: ${folder ?? "~"}
     },
     async evalRun(agentId, config) {
       return evalRunScoped(agentId, config, config ? "antwoorden" : "alles");
+    },
+    async evalTeamOverview() {
+      const out: Awaited<ReturnType<Backend["evalTeamOverview"]>> = [];
+      for (const ag of agents) {
+        const cases = evalCases.filter((c) => c.agent_id === ag.id);
+        const ov = await api.evalOverview(ag.id);
+        const finished = ov.runs.filter((r) => r.finished_at && r.config_label !== "concept");
+        const latest = finished[0] ?? null;
+        const best = finished.length ? Math.max(...finished.map((r) => r.score)) : null;
+        out.push({
+          agent_id: ag.id,
+          agent_name: ag.name,
+          total_cases: cases.length,
+          answer_cases: cases.filter((c) => c.mode === "antwoord").length,
+          workflow_cases: cases.filter((c) => c.mode === "werkstroom").length,
+          knowledge_cases: cases.filter((c) => c.mode === "kennis").length,
+          runs_count: finished.length,
+          latest_run_id: latest?.id ?? null,
+          latest_score: latest?.score ?? null,
+          latest_config: latest?.config_label ?? null,
+          latest_at: latest?.started_at ?? null,
+          best_score: best,
+          regression: ov.regression,
+        });
+      }
+      return out.sort((a, b) => {
+        const g = (x: (typeof out)[number]) => (x.regression ? 0 : x.total_cases > 0 && x.latest_score !== null ? 1 : x.total_cases > 0 ? 2 : 3);
+        return g(a) - g(b) || (a.latest_score ?? 101) - (b.latest_score ?? 101) || a.agent_name.localeCompare(b.agent_name);
+      });
+    },
+    async evalCompareModels(agentId, provider, model) {
+      if (stop.active) throw "Noodstop actief: modelvergelijking is gepauzeerd";
+      const p = provider.trim();
+      const m = model.trim();
+      if (!p) throw "Kies een geldige AI-aanbieder om mee te vergelijken";
+      if (!m) throw "Vul een geldig model in om mee te vergelijken (bijv. mule:v0.2 of qwen2.5:7b)";
+      const ag = agents.find((a) => a.id === agentId);
+      if (!ag) throw "Onbekende agent";
+      const bundle = await api.agentSettings(agentId);
+      const baseP = bundle.stored.config.model.primary.provider === "standaard" ? settings.ai_provider : bundle.stored.config.model.primary.provider;
+      const baseM = bundle.stored.config.model.primary.model || settings.ai_model;
+      const baseline_label = baseM ? `${baseP} · ${baseM}` : baseP;
+      const candidate_label = `${p} · ${m}`;
+      const draft: AgentConfig = structuredClone(bundle.stored.config);
+      draft.model.primary = { provider: p, model: m };
+      draft.model.fallback = null;
+      draft.model.local_first = null;
+      const baseline_run = await evalRunScoped(agentId, null, "antwoorden");
+      const candidate_run = await evalRunScoped(agentId, draft, "antwoorden");
+      const baseRes = evalResultsByRun.get(baseline_run.id) ?? [];
+      const candRes = evalResultsByRun.get(candidate_run.id) ?? [];
+      const candMap = new Map(candRes.map((r) => [r.case_id, r]));
+      const modeMap = new Map(evalCases.filter((c) => c.agent_id === agentId).map((c) => [c.id, c.mode]));
+      const cases = baseRes.map((b) => {
+        const c = candMap.get(b.case_id);
+        return {
+          case_id: b.case_id,
+          case_name: b.case_name,
+          mode: modeMap.get(b.case_id) ?? "antwoord",
+          baseline_passed: b.passed,
+          candidate_passed: c?.passed ?? false,
+          baseline_reason: b.reason,
+          candidate_reason: c?.reason ?? "Geen uitslag",
+          baseline_ms: b.millis,
+          candidate_ms: c?.millis ?? 0,
+          changed: b.passed !== (c?.passed ?? false),
+        };
+      });
+      append("Modelvergelijking gedaan", `${baseline_label} (${baseline_run.score}%) vs ${candidate_label} (${candidate_run.score}%)`, ag.name);
+      return {
+        agent_id: ag.id,
+        agent_name: ag.name,
+        baseline_label,
+        candidate_label,
+        baseline_run,
+        candidate_run,
+        score_delta: candidate_run.score - baseline_run.score,
+        duration_delta_ms: candidate_run.millis - baseline_run.millis,
+        tokens_delta: candidate_run.tokens - baseline_run.tokens,
+        cases,
+      };
     },
     async finopsPolicy() { return { ...mockFinops }; },
     async finopsPolicySave(policy) {
@@ -9343,6 +9448,27 @@ Map: ${folder ?? "~"}
               ? "Open Conversations in the sidebar to read any full conversation."
               : "Open Gesprekken in de zijbalk om een gesprek helemaal terug te lezen.";
             return `${head}\n\n${lines.join("\n")}\n\n${foot}`;
+          })()) ??
+          (await (async () => {
+            if (!vraagtEvaluatieOverzicht(t)) return null;
+            const en = /^(how are|agent evaluation|show agent|any agent|which agents)/i.test(t.trim());
+            const items = await api.evalTeamOverview();
+            const withCases = items.filter((x) => x.total_cases > 0);
+            if (!withCases.length) {
+              return en
+                ? "None of your agents have evaluation test cases yet. Add fixed test questions, workflow benchmarks or knowledge tests under Agents → Settings → Evaluations."
+                : "Geen van je agents heeft nog testgevallen. Leg vaste testvragen, werkstroom-benchmarks of kennismetingen vast bij Agents → Instellingen → Evaluaties.";
+            }
+            const regs = withCases.filter((x) => x.regression).length;
+            const head = en
+              ? `Agent evaluation overview (${withCases.length} agent(s) with tests${regs ? `, ${regs} regression(s)` : ""}, read-only):`
+              : `Evaluatieoverzicht van je agents (${withCases.length} agent(s) met testgevallen${regs ? `, ${regs} achteruitgang(en)` : ""}, alleen gelezen):`;
+            const lines = withCases.map((a) => {
+              const score = a.latest_score !== null ? `${a.latest_score}%` : en ? "not run yet" : "nog geen testronde";
+              const icon = a.regression ? "⚠️" : a.latest_score !== null && a.latest_score >= 80 ? "✅" : a.latest_score !== null ? "🟡" : "❔";
+              return `${icon} **${a.agent_name}**: ${score} — ${a.total_cases}${a.regression ? `\n  ↳ ${a.regression}` : ""}`;
+            });
+            return `${head}\n\n${lines.join("\n")}`;
           })()) ??
           (await markeringInGesprek(agent === "aria" ? "ceo" : agent, t, teMarkeren));
         if (reply !== null) {
