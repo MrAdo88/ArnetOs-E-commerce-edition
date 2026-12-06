@@ -30,7 +30,7 @@ Legenda: ✅ klaar · 🔄 bezig · ⏳ nog niet gestart · ⛔ geblokkeerd
 
 ## "Zoek goedkoopste laptop" zoekt op internet in plaats van in je bestanden (B423) (06-12)
 
-⏳ Op de werktak `fix/aria-zoek-internet`.
+✅ Samengevoegd (PR #641, 06-12).
 **Veranderd:** "zoek goedkoopste laptop voor me", "… op het internet" en "zoek via internet naar goedkope laptop" gaven
 "geen bestand gevonden". Nu gaat zo'n vraag naar ARIA: zij zoekt het online op en antwoordt met prijzen, links en foto's.
 Bestanden zoeken ("zoek de factuur van Jansen") werkt zoals voorheen.
@@ -79,7 +79,7 @@ Gesprekken), plus de bestaande sessie-, broncode- en ARIA-actietests.
 **Niet getest:** live met een echte AI in de gebouwde desktop-app en het systeemvenster voor map kiezen.
 ## Productfoto's in de chat (B418) (05-12)
 
-⏳ Op de werktak `feature/aria-productbeelden`.
+✅ Samengevoegd (PR #635, 05-12).
 **Veranderd:** vraag je ARIA naar een product (bijv. een goedkope laptop), dan krijg je per aanrader de naam, prijs, winkel,
 link én een foto. ARNET haalt de foto's zelf veilig op; klik op een foto om hem in de ARNET Browser te openen.
 
@@ -96,7 +96,7 @@ link én een foto. ARNET haalt de foto's zelf veilig op; klik op een foto om hem
 
 ## Prompts schrijven en uitvoeren, mails in een eigen venster (B415, B416) (05-12)
 
-⏳ Op de werktak `feature/aria-prompts`.
+✅ Samengevoegd (PR #632, 05-12).
 **Veranderd:** vraag ARIA om een prompt en je krijgt een promptkaart met Bewerken, Kopiëren en **Uitvoeren** (ARIA voert
 hem dan meteen uit). Vraag je om een mail of bericht, dan staat alleen de tekst voor de ontvanger in een eigen venster met
 Kopiëren (en het onderwerp apart); wat ARIA tegen jou zegt, staat erbuiten. ARIA verstuurt zelf niets.
@@ -134,7 +134,7 @@ of "geef een voorbeeld van een React-knop in TypeScript". Klik op Kopiëren: de 
 
 ## Onderzoek als kleine werkstappen met sitelogo's (B412) (04-12)
 
-⏳ Op de werktak `feature/aria-onderzoek-proces`.
+✅ Samengevoegd (PR #628, 04-12).
 **Veranderd:** zoekt ARIA op internet, dan zie je dat nu als kleine grijze werkstappen, net als bij nadenken: wat ze
 zoekt en welke site ze nu leest, met het logo van die site. Als ze klaar is, klapt het in tot één regel
 ("3 websites onderzocht" met de logo's). De lijst met site-knoppen onder het antwoord is weg.
@@ -156,7 +156,7 @@ staan als "tweakers.net lezen…" met het logo van Tweakers; daarna één ingekl
 
 ## ARIA zoekt op in één stap, zonder browser (B410) (04-12)
 
-⏳ Op de werktak `feature/aria-web-zoeken`.
+✅ Samengevoegd (PR #625, 04-12).
 **Veranderd:** bovenop het onderzoek van B407: vraag je ARIA iets van buiten ARNET (nieuws, prijzen, producten, regels),
 dan zoekt ze het meteen zelf op, zonder te vragen en zonder browser. ARNET zoekt en leest de beste 4 pagina's tegelijk
 op de achtergrond (één per website, alleen openbare adressen, zonder jouw inlog of cookies), en ARIA antwoordt in één
