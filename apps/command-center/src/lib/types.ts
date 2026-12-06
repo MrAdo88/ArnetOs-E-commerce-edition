@@ -2793,6 +2793,9 @@ export interface NewMemory {
 /** Evaluaties (B62): vaste testvragen per agent om instellingen eerlijk te vergelijken. */
 export type EvalMethod = "bevat" | "ai-oordeel";
 
+/** Fase A (agentbenchmark): alleen een antwoord, of een echte werkstroom met lees-gereedschap. */
+export type EvalMode = "antwoord" | "werkstroom";
+
 export interface EvalCase {
   id: number;
   agent_id: string;
@@ -2801,6 +2804,9 @@ export interface EvalCase {
   expected: string;
   method: EvalMethod;
   created_at: string;
+  mode: EvalMode;
+  /** Werkstroom: gereedschap dat met succes gebruikt moet worden (komma's), leeg = vrij. */
+  tools: string;
 }
 
 export interface EvalRun {
@@ -2816,6 +2822,19 @@ export interface EvalRun {
   millis: number;
   cost_cents: number | null;
   note: string;
+  /** "alles", of "antwoorden" (concept of vergelijking door de verbeterlus: zonder werkstroomgevallen). */
+  scope: "alles" | "antwoorden";
+  /** Id's van de gedraaide testgevallen; achteruitgang vergelijkt alleen dezelfde set. */
+  case_set: string;
+}
+
+/** Eén stap uit het spoor van een werkstroomgeval. */
+export interface EvalSpoorStap {
+  soort: string;
+  gereedschap: string | null;
+  ok: boolean;
+  uitkomst: string;
+  model: string;
 }
 
 export interface EvalResult {
@@ -2826,6 +2845,8 @@ export interface EvalResult {
   reason: string;
   tokens: number;
   millis: number;
+  /** Alleen bij een werkstroomgeval: wat de agent stap voor stap deed. */
+  spoor: EvalSpoorStap[];
 }
 
 export interface EvalOverview {

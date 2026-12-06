@@ -167,9 +167,9 @@ pub fn klaarzetten(conn: &Connection, paths: &Paths, settings: &Settings) -> Res
         return Err(GEEN_TOESTEMMING.into());
     }
     let roots: Vec<i64> = conn
-        .prepare("SELECT id FROM work_items WHERE parent_id IS NULL AND state IN (?1, ?2, ?3) AND id NOT IN (SELECT work_id FROM leerbank_bijdragen) ORDER BY id")
+        .prepare("SELECT id FROM work_items WHERE parent_id IS NULL AND state IN (?1, ?2, ?3) AND created_by <> ?4 AND id NOT IN (SELECT work_id FROM leerbank_bijdragen) ORDER BY id")
         .map_err(err)?
-        .query_map(params![werk::COMPLETED, werk::FAILED, werk::CANCELLED], |r| r.get(0))
+        .query_map(params![werk::COMPLETED, werk::FAILED, werk::CANCELLED, werk::PROEFRIT], |r| r.get(0))
         .map_err(err)?
         .collect::<Result<_, _>>()
         .map_err(err)?;

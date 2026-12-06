@@ -174,8 +174,8 @@ pub fn open_work(conn: &Connection, id: &str) -> Result<(i64, i64), String> {
         .map_err(err)?;
     let open_work: i64 = conn
         .query_row(
-            "SELECT COUNT(*) FROM work_items WHERE agent_id = ?1 AND state IN ('QUEUED', 'RUNNING', 'VERIFYING', 'BLOCKED', 'APPROVAL_REQUIRED')",
-            [id],
+            "SELECT COUNT(*) FROM work_items WHERE agent_id = ?1 AND state IN ('QUEUED', 'RUNNING', 'VERIFYING', 'BLOCKED', 'APPROVAL_REQUIRED') AND created_by <> ?2",
+            rusqlite::params![id, crate::werk::PROEFRIT],
             |r| r.get(0),
         )
         .map_err(err)?;

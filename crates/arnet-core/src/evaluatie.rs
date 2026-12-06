@@ -6,22 +6,43 @@
 //! - Een testronde draait alle gevallen met de huidige instellingen óf een concept (niet opgeslagen),
 //!   en bewaart per geval: antwoord, geslaagd, reden, tokens en tijd. Het gebruik telt mee als "test".
 //! - Achteruitgang: als de laatste score duidelijk lager is dan de beste eerdere, meldt de app dat.
+//!
+//! Agentbenchmark (fase A, Technical Architecture Directive v1.0): een testgeval kan ook als **werkstroom**
+//! draaien. Dan doet de agent de opdracht echt, met de gewone takenmotor (`werk::proefrit`): plannen,
+//! gereedschap gebruiken en de eindcontrole van `werk::finish`. Geslaagd = afgerond en goedgekeurd door die
+//! eindcontrole, het opgegeven gereedschap is echt (met succes) gebruikt en, bij "bevat", staat alles in het
+//! resultaat. Grenzen: alleen gratis lees-gereedschap, niets naar buiten, geen goedkeuringsvragen; het hele
+//! spoor (stap, gereedschap, uitkomst, model) wordt bij de uitslag bewaard. Werkstroomgevallen draaien alleen
+//! met de opgeslagen instellingen; een vergelijking met een concept gebruikt alleen de antwoordgevallen.
 
 use crate::agentconfig::{self, AgentConfig};
 use crate::agents;
 use crate::ai::Endpoints;
 use crate::db::err;
-use crate::store::{append_log, now, Paths, Settings};
+use crate::store::{append_log, emergency_active, now, Paths, Settings};
+use crate::werk;
 use rusqlite::{params, Connection, Row};
-use serde::Serialize;
+use serde::{Deserialize, Serialize};
 
 pub const METHODS: [&str; 2] = ["bevat", "ai-oordeel"];
+/// Soort testgeval: alleen een antwoord, of een echte werkstroom met gereedschap (agentbenchmark).
+pub const ANTWOORD: &str = "antwoord";
+pub const WERKSTROOM: &str = "werkstroom";
+pub const MODES: [&str; 2] = [ANTWOORD, WERKSTROOM];
+/// Bereik van een testronde: alle gevallen, of alleen de antwoordgevallen (vergelijking met een concept).
+pub const ALLES: &str = "alles";
+pub const ANTWOORDEN: &str = "antwoorden";
 /// Zoveel procentpunt lager dan de beste eerdere ronde = achteruitgang.
 pub const REGRESSION_POINTS: i64 = 10;
 const MAX_CASES: usize = 50;
+const MAX_TOOLS: usize = 10;
+/// Zoveel tekens per stap in het bewaarde spoor.
+const SPOOR_TEKENS: usize = 400;
 
 const EVAL_SYSTEM: &str = "Je bent een agent in ARNET, software voor ondernemers. Dit is een testvraag: beantwoord hem zo goed mogelijk; voer niets uit.";
 const JUDGE_SYSTEM: &str = "Je beoordeelt het antwoord van een agent tegen de criteria. Wees streng: alleen geslaagd als het antwoord echt aan de criteria voldoet. Antwoord met precies één JSON-object: {\"geslaagd\": true|false, \"reden\": \"...\"}";
+/// Wat een werkstroomgeval moet opleveren: een antwoord dat op echte uitkomsten van gereedschap steunt.
+const WERKSTROOM_RESULTAAT: &str = "Een antwoord dat steunt op echte uitkomsten van gereedschap (agentbenchmark)";
 
 #[derive(Clone, Debug, Serialize, PartialEq)]
 pub struct EvalCase {
@@ -32,6 +53,10 @@ pub struct EvalCase {
     pub expected: String,
     pub method: String,
     pub created_at: String,
+    /// "antwoord" of "werkstroom".
+    pub mode: String,
+    /// Werkstroom: gereedschap dat de agent met succes moet gebruiken (komma's), leeg = vrij.
+    pub tools: String,
 }
 
 #[derive(Clone, Debug, Serialize, PartialEq)]
@@ -51,6 +76,21 @@ pub struct EvalRun {
     /// Alleen als de prijs van het model is ingevuld.
     pub cost_cents: Option<f64>,
     pub note: String,
+    /// "alles" of "antwoorden".
+    pub scope: String,
+    /// Id's van de gedraaide testgevallen (komma's); leeg bij rondes van vóór V86.
+    pub case_set: String,
+}
+
+/// Eén stap uit het spoor van een werkstroomgeval.
+#[derive(Clone, Debug, Serialize, Deserialize, PartialEq)]
+pub struct SpoorStap {
+    pub soort: String,
+    pub gereedschap: Option<String>,
+    pub ok: bool,
+    pub uitkomst: String,
+    #[serde(default)]
+    pub model: String,
 }
 
 #[derive(Clone, Debug, Serialize, PartialEq)]
@@ -62,10 +102,24 @@ pub struct EvalResult {
     pub reason: String,
     pub tokens: i64,
     pub millis: i64,
+    /// Alleen bij een werkstroomgeval: wat de agent stap voor stap deed.
+    pub spoor: Vec<SpoorStap>,
 }
 
+const CASE_COLS: &str = "id, agent_id, name, prompt, expected, method, created_at, mode, tools";
+
 fn case_row(r: &Row) -> rusqlite::Result<EvalCase> {
-    Ok(EvalCase { id: r.get(0)?, agent_id: r.get(1)?, name: r.get(2)?, prompt: r.get(3)?, expected: r.get(4)?, method: r.get(5)?, created_at: r.get(6)? })
+    Ok(EvalCase {
+        id: r.get(0)?,
+        agent_id: r.get(1)?,
+        name: r.get(2)?,
+        prompt: r.get(3)?,
+        expected: r.get(4)?,
+        method: r.get(5)?,
+        created_at: r.get(6)?,
+        mode: r.get(7)?,
+        tools: r.get(8)?,
+    })
 }
 
 fn run_row(r: &Row) -> rusqlite::Result<EvalRun> {
@@ -84,10 +138,49 @@ fn run_row(r: &Row) -> rusqlite::Result<EvalRun> {
         millis: r.get(8)?,
         cost_cents: r.get::<_, Option<i64>>(9)?.map(|m| m as f64 / 1000.0),
         note: r.get(10)?,
+        scope: r.get(11)?,
+        case_set: r.get(12)?,
     })
 }
 
+/// Een antwoordgeval: de agent beantwoordt de vraag, zonder iets uit te voeren.
 pub fn add_case(conn: &Connection, paths: &Paths, agent_id: &str, name: &str, prompt: &str, expected: &str, method: &str) -> Result<EvalCase, String> {
+    insert_case(conn, paths, agent_id, name, prompt, expected, method, ANTWOORD, "")
+}
+
+/// Een werkstroomgeval (agentbenchmark): de agent doet de opdracht echt, met lees-gereedschap.
+/// `tools`: gereedschap dat met succes gebruikt moet worden (komma's of regels), leeg = vrij.
+#[allow(clippy::too_many_arguments)]
+pub fn add_workflow_case(conn: &Connection, paths: &Paths, agent_id: &str, name: &str, prompt: &str, expected: &str, method: &str, tools: &str) -> Result<EvalCase, String> {
+    let tools = check_tools(conn, agent_id, tools)?;
+    insert_case(conn, paths, agent_id, name, prompt, expected, method, WERKSTROOM, &tools)
+}
+
+/// Gereedschap voor een werkstroomgeval: bestaat, mag in een benchmark en de agent heeft er recht op.
+fn check_tools(conn: &Connection, agent_id: &str, tools: &str) -> Result<String, String> {
+    let ids: Vec<&str> = tools.split([',', '\n', ' ']).map(str::trim).filter(|t| !t.is_empty()).collect();
+    if ids.len() > MAX_TOOLS {
+        return Err(format!("Hooguit {MAX_TOOLS} gereedschappen per testgeval"));
+    }
+    let cfg = agentconfig::get(conn, agent_id)?.config;
+    let mut out: Vec<&str> = Vec::new();
+    for id in ids {
+        let t = werk::tool(id).ok_or_else(|| format!("Onbekend gereedschap: {id}"))?;
+        if !werk::proefrit_tool_allowed(t) {
+            return Err(format!("{id} mag niet in een benchmark: alleen gratis lees-gereedschap binnen ARNET en je eigen koppelingen"));
+        }
+        if !cfg.tools.get(t.category).is_some_and(|o| o.iter().any(|x| x == t.op)) {
+            return Err(format!("Deze agent heeft geen recht op {id} ({} {}); geef dat recht eerst bij Instellingen", t.category, t.op));
+        }
+        if !out.contains(&t.id) {
+            out.push(t.id);
+        }
+    }
+    Ok(out.join(", "))
+}
+
+#[allow(clippy::too_many_arguments)]
+fn insert_case(conn: &Connection, paths: &Paths, agent_id: &str, name: &str, prompt: &str, expected: &str, method: &str, mode: &str, tools: &str) -> Result<EvalCase, String> {
     let agent = agents::get(conn, agent_id)?;
     if name.trim().is_empty() || name.chars().count() > 120 {
         return Err("Geef het testgeval een korte naam".into());
@@ -98,21 +191,25 @@ pub fn add_case(conn: &Connection, paths: &Paths, agent_id: &str, name: &str, pr
     if !METHODS.contains(&method) {
         return Err("Beoordeling is 'bevat' of 'ai-oordeel'".into());
     }
+    if !MODES.contains(&mode) {
+        return Err("Soort is 'antwoord' of 'werkstroom'".into());
+    }
     if list_cases(conn, agent_id)?.len() >= MAX_CASES {
         return Err(format!("Hooguit {MAX_CASES} testgevallen per agent"));
     }
     conn.execute(
-        "INSERT INTO eval_cases (agent_id, name, prompt, expected, method, created_at) VALUES (?1, ?2, ?3, ?4, ?5, ?6)",
-        params![agent_id, name.trim(), prompt.trim(), expected.trim(), method, now()],
+        "INSERT INTO eval_cases (agent_id, name, prompt, expected, method, created_at, mode, tools) VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8)",
+        params![agent_id, name.trim(), prompt.trim(), expected.trim(), method, now(), mode, tools],
     )
     .map_err(err)?;
-    append_log(paths, "gebruiker", "Testgeval toegevoegd", &format!("{}: {}", agent.name, name.trim()))?;
+    let soort = if mode == WERKSTROOM { " (werkstroom)" } else { "" };
+    append_log(paths, "gebruiker", "Testgeval toegevoegd", &format!("{}: {}{soort}", agent.name, name.trim()))?;
     let id = conn.last_insert_rowid();
-    conn.query_row("SELECT id, agent_id, name, prompt, expected, method, created_at FROM eval_cases WHERE id = ?1", [id], case_row).map_err(err)
+    conn.query_row(&format!("SELECT {CASE_COLS} FROM eval_cases WHERE id = ?1"), [id], case_row).map_err(err)
 }
 
 pub fn list_cases(conn: &Connection, agent_id: &str) -> Result<Vec<EvalCase>, String> {
-    let mut stmt = conn.prepare("SELECT id, agent_id, name, prompt, expected, method, created_at FROM eval_cases WHERE agent_id = ?1 ORDER BY id").map_err(err)?;
+    let mut stmt = conn.prepare(&format!("SELECT {CASE_COLS} FROM eval_cases WHERE agent_id = ?1 ORDER BY id")).map_err(err)?;
     let rows = stmt.query_map([agent_id], case_row).map_err(err)?;
     rows.collect::<Result<_, _>>().map_err(err)
 }
@@ -126,7 +223,7 @@ pub fn delete_case(conn: &Connection, paths: &Paths, id: i64) -> Result<(), Stri
 
 pub fn runs(conn: &Connection, agent_id: &str) -> Result<Vec<EvalRun>, String> {
     let mut stmt = conn
-        .prepare("SELECT id, agent_id, config_label, started_at, finished_at, cases, passed, tokens, millis, cost_millicents, note FROM eval_runs WHERE agent_id = ?1 ORDER BY id DESC LIMIT 50")
+        .prepare("SELECT id, agent_id, config_label, started_at, finished_at, cases, passed, tokens, millis, cost_millicents, note, scope, case_set FROM eval_runs WHERE agent_id = ?1 ORDER BY id DESC LIMIT 50")
         .map_err(err)?;
     let rows = stmt.query_map([agent_id], run_row).map_err(err)?;
     rows.collect::<Result<_, _>>().map_err(err)
@@ -134,10 +231,22 @@ pub fn runs(conn: &Connection, agent_id: &str) -> Result<Vec<EvalRun>, String> {
 
 pub fn results(conn: &Connection, run_id: i64) -> Result<Vec<EvalResult>, String> {
     let mut stmt = conn
-        .prepare("SELECT r.case_id, COALESCE(c.name, '(verwijderd)'), r.output, r.passed, r.reason, r.tokens, r.millis FROM eval_results r LEFT JOIN eval_cases c ON c.id = r.case_id WHERE r.run_id = ?1 ORDER BY r.id")
+        .prepare("SELECT r.case_id, COALESCE(c.name, '(verwijderd)'), r.output, r.passed, r.reason, r.tokens, r.millis, r.trace FROM eval_results r LEFT JOIN eval_cases c ON c.id = r.case_id WHERE r.run_id = ?1 ORDER BY r.id")
         .map_err(err)?;
     let rows = stmt
-        .query_map([run_id], |r| Ok(EvalResult { case_id: r.get(0)?, case_name: r.get(1)?, output: r.get(2)?, passed: r.get(3)?, reason: r.get(4)?, tokens: r.get(5)?, millis: r.get(6)? }))
+        .query_map([run_id], |r| {
+            let trace: String = r.get(7)?;
+            Ok(EvalResult {
+                case_id: r.get(0)?,
+                case_name: r.get(1)?,
+                output: r.get(2)?,
+                passed: r.get(3)?,
+                reason: r.get(4)?,
+                tokens: r.get(5)?,
+                millis: r.get(6)?,
+                spoor: if trace.is_empty() { Vec::new() } else { serde_json::from_str(&trace).unwrap_or_default() },
+            })
+        })
         .map_err(err)?;
     rows.collect::<Result<_, _>>().map_err(err)
 }
@@ -149,8 +258,31 @@ pub fn contains_all(output: &str, expected: &str) -> (bool, String) {
     if missing.is_empty() { (true, "Alles gevonden".into()) } else { (false, format!("Ontbreekt: {}", missing.join(", "))) }
 }
 
-/// Een testronde: alle gevallen met `draft` (concept) of de huidige instellingen.
+/// Een testronde: alle gevallen met de huidige instellingen, of (met `draft`, een concept) alleen de
+/// antwoordgevallen, omdat een werkstroom altijd met de opgeslagen instellingen werkt.
 pub fn run(conn: &Connection, paths: &Paths, settings: &Settings, endpoints: &Endpoints, agent_id: &str, draft: Option<&AgentConfig>) -> Result<EvalRun, String> {
+    run_scoped(conn, paths, settings, endpoints, agent_id, draft, if draft.is_none() { ALLES } else { ANTWOORDEN })
+}
+
+/// Alleen de antwoordgevallen, ook met de huidige instellingen: zo vergelijkt de verbeterlus (B63) een
+/// voorstel en de huidige versie op precies dezelfde gevallen.
+pub fn run_antwoorden(conn: &Connection, paths: &Paths, settings: &Settings, endpoints: &Endpoints, agent_id: &str, draft: Option<&AgentConfig>) -> Result<EvalRun, String> {
+    run_scoped(conn, paths, settings, endpoints, agent_id, draft, ANTWOORDEN)
+}
+
+/// Uitslag van één testgeval.
+struct Uitslag {
+    ok: bool,
+    output: String,
+    reason: String,
+    tokens: i64,
+    /// `None` = onbekende prijs (alleen als er wel AI is gebruikt).
+    cost: Option<i64>,
+    spoor: Vec<SpoorStap>,
+}
+
+#[allow(clippy::too_many_arguments)]
+fn run_scoped(conn: &Connection, paths: &Paths, settings: &Settings, endpoints: &Endpoints, agent_id: &str, draft: Option<&AgentConfig>, scope: &str) -> Result<EvalRun, String> {
     let agent = agents::get(conn, agent_id)?;
     let stored = agentconfig::get(conn, agent_id)?;
     let (cfg, label) = match draft {
@@ -160,46 +292,51 @@ pub fn run(conn: &Connection, paths: &Paths, settings: &Settings, endpoints: &En
         }
         None => (stored.config.clone(), if stored.version == 0 { "standaard".to_string() } else { format!("versie {}", stored.version) }),
     };
-    let cases = list_cases(conn, agent_id)?;
-    if cases.is_empty() {
+    let all = list_cases(conn, agent_id)?;
+    if all.is_empty() {
         return Err(format!("{} heeft nog geen testgevallen", agent.name));
     }
+    let cases: Vec<EvalCase> = all.into_iter().filter(|c| scope == ALLES || c.mode == ANTWOORD).collect();
+    if cases.is_empty() {
+        return Err(format!("{} heeft nog geen antwoord-testgevallen; werkstroomgevallen draaien alleen met de opgeslagen instellingen", agent.name));
+    }
+    if cases.iter().any(|c| c.mode == WERKSTROOM) && emergency_active(paths) {
+        return Err("De noodstop staat aan; een werkstroom wordt nu niet uitgevoerd".into());
+    }
     agentconfig::check_budget(conn, &agent, &cfg.budget)?;
-    conn.execute("INSERT INTO eval_runs (agent_id, config_label, started_at) VALUES (?1, ?2, ?3)", params![agent_id, label, now()]).map_err(err)?;
+    let case_set = cases.iter().map(|c| c.id.to_string()).collect::<Vec<_>>().join(",");
+    conn.execute("INSERT INTO eval_runs (agent_id, config_label, started_at, scope, case_set) VALUES (?1, ?2, ?3, ?4, ?5)", params![agent_id, label, now(), scope, case_set])
+        .map_err(err)?;
     let run_id = conn.last_insert_rowid();
     let (mut passed, mut tokens, mut millis, mut cost, mut priced) = (0i64, 0i64, 0i64, 0i64, true);
     for c in &cases {
         let start = std::time::Instant::now();
-        // Zelfde kennis als in het echte werk, zodat de score eerlijk is (B62).
-        let mut system = agentconfig::system_prompt(EVAL_SYSTEM, &cfg.prompts);
-        let kennis = crate::brain_core::kennis(conn, settings, agent_id, &c.prompt)?;
-        if !kennis.eigen.is_empty() {
-            system = format!("{system}\n\n{}", kennis.eigen);
-        }
-        let prompt = format!("{}{}", c.prompt, kennis.openbaar_blok());
-        let (ok, output, reason, used) = match agentconfig::run_metered(conn, agent_id, settings, endpoints, &cfg, &system, &prompt, 500, "test") {
-            Ok((_provider, comp)) => {
-                match agentconfig::cost_millicents(&cfg.budget, &comp) {
-                    Some(m) => cost += m,
-                    None => priced = false,
-                }
-                let used = (comp.input_tokens + comp.output_tokens) as i64;
-                let (ok, reason) = if c.method == "bevat" {
-                    contains_all(&comp.text, &c.expected)
-                } else {
-                    judge(conn, settings, endpoints, agent_id, &cfg, &c.expected, &c.prompt, &comp.text, &mut tokens)?
-                };
-                (ok, comp.text, reason, used)
+        let u = if c.mode == WERKSTROOM {
+            let u = workflow_case(conn, paths, settings, endpoints, agent_id, c)?;
+            // De noodstop ging aan tijdens de ronde: deze uitslag zegt niets over de agent, dus de hele
+            // ronde telt niet (anders zou hij een valse achteruitgang kunnen melden).
+            if emergency_active(paths) {
+                conn.execute("DELETE FROM eval_results WHERE run_id = ?1", [run_id]).map_err(err)?;
+                conn.execute("DELETE FROM eval_runs WHERE id = ?1", [run_id]).map_err(err)?;
+                return Err("De noodstop ging aan tijdens de testronde; deze ronde telt niet".into());
             }
-            Err(e) => (false, String::new(), format!("Geen antwoord: {e}"), 0),
+            u
+        } else {
+            answer_case(conn, settings, endpoints, agent_id, &cfg, c, &mut tokens)?
         };
+        match u.cost {
+            Some(m) => cost += m,
+            None if u.tokens > 0 => priced = false,
+            None => {}
+        }
         let ms = start.elapsed().as_millis() as i64;
-        passed += ok as i64;
-        tokens += used;
+        passed += u.ok as i64;
+        tokens += u.tokens;
         millis += ms;
+        let trace = if u.spoor.is_empty() { String::new() } else { serde_json::to_string(&u.spoor).map_err(|e| e.to_string())? };
         conn.execute(
-            "INSERT INTO eval_results (run_id, case_id, output, passed, reason, tokens, millis) VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7)",
-            params![run_id, c.id, output.chars().take(8_000).collect::<String>(), ok, reason, used, ms],
+            "INSERT INTO eval_results (run_id, case_id, output, passed, reason, tokens, millis, trace) VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8)",
+            params![run_id, c.id, u.output.chars().take(8_000).collect::<String>(), u.ok, u.reason, u.tokens, ms, trace],
         )
         .map_err(err)?;
     }
@@ -211,6 +348,108 @@ pub fn run(conn: &Connection, paths: &Paths, settings: &Settings, endpoints: &En
     let r = runs(conn, agent_id)?.into_iter().find(|r| r.id == run_id).ok_or("Testronde niet gevonden")?;
     append_log(paths, "gebruiker", "Evaluatie gedaan", &format!("{} ({label}): {}/{} geslaagd ({}%)", agent.name, r.passed, r.cases, r.score))?;
     Ok(r)
+}
+
+/// Antwoordgeval: één vraag aan het model, met dezelfde kennis als in het echte werk (B62).
+#[allow(clippy::too_many_arguments)]
+fn answer_case(conn: &Connection, settings: &Settings, endpoints: &Endpoints, agent_id: &str, cfg: &AgentConfig, c: &EvalCase, judge_tokens: &mut i64) -> Result<Uitslag, String> {
+    let mut system = agentconfig::system_prompt(EVAL_SYSTEM, &cfg.prompts);
+    let kennis = crate::brain_core::kennis(conn, settings, agent_id, &c.prompt)?;
+    if !kennis.eigen.is_empty() {
+        system = format!("{system}\n\n{}", kennis.eigen);
+    }
+    let prompt = format!("{}{}", c.prompt, kennis.openbaar_blok());
+    Ok(match agentconfig::run_metered(conn, agent_id, settings, endpoints, cfg, &system, &prompt, 500, "test") {
+        Ok((_provider, comp)) => {
+            let cost = agentconfig::cost_millicents(&cfg.budget, &comp);
+            let used = (comp.input_tokens + comp.output_tokens) as i64;
+            let (ok, reason) = if c.method == "bevat" {
+                contains_all(&comp.text, &c.expected)
+            } else {
+                judge(conn, settings, endpoints, agent_id, cfg, &c.expected, &c.prompt, &comp.text, judge_tokens)?
+            };
+            Uitslag { ok, output: comp.text, reason, tokens: used, cost, spoor: Vec::new() }
+        }
+        Err(e) => Uitslag { ok: false, output: String::new(), reason: format!("Geen antwoord: {e}"), tokens: 0, cost: None, spoor: Vec::new() },
+    })
+}
+
+fn staat(s: &str) -> &'static str {
+    match s {
+        werk::COMPLETED => "klaar",
+        werk::FAILED => "mislukt",
+        werk::BLOCKED => "geblokkeerd",
+        werk::APPROVAL_REQUIRED => "wacht op goedkeuring",
+        werk::CANCELLED => "geannuleerd",
+        _ => "niet klaar binnen de stappengrens",
+    }
+}
+
+fn shorten(s: &str, max: usize) -> String {
+    if s.chars().count() <= max { s.to_string() } else { format!("{}…", s.chars().take(max).collect::<String>()) }
+}
+
+/// Werkstroomgeval (agentbenchmark): de echte takenmotor doet de opdracht in een proefrit.
+fn workflow_case(conn: &Connection, paths: &Paths, settings: &Settings, endpoints: &Endpoints, agent_id: &str, c: &EvalCase) -> Result<Uitslag, String> {
+    let criteria = if c.method == "bevat" { format!("Het resultaat noemt: {}", c.expected) } else { c.expected.clone() };
+    let n = werk::NewWork {
+        agent_id: agent_id.to_string(),
+        title: shorten(&format!("Benchmark: {}", c.name), 190),
+        description: c.prompt.clone(),
+        required_outputs: WERKSTROOM_RESULTAAT.into(),
+        acceptance_criteria: criteria,
+        priority: 2,
+    };
+    let rit = match werk::proefrit(conn, paths, settings, endpoints, &n) {
+        Ok(r) => r,
+        Err(e) => return Ok(Uitslag { ok: false, output: String::new(), reason: format!("Niet gestart: {e}"), tokens: 0, cost: None, spoor: Vec::new() }),
+    };
+    let item = &rit.item;
+    let used: Vec<String> = rit.steps.iter().filter(|s| s.kind == "gereedschap" && s.ok).filter_map(|s| s.tool.clone()).collect();
+    let missing: Vec<&str> = c.tools.split(',').map(str::trim).filter(|t| !t.is_empty() && !used.iter().any(|u| u == t)).collect();
+    let refused = rit.steps.iter().filter(|s| s.kind == "fout" && s.output.starts_with("In een agentbenchmark")).count();
+    let completed = item.state == werk::COMPLETED;
+    let result = item.result.clone().unwrap_or_default();
+    let mut ok = completed && missing.is_empty();
+    let mut why: Vec<String> = Vec::new();
+    if completed {
+        why.push("Afgerond en goedgekeurd door de eindcontrole".into());
+    } else {
+        why.push(format!("Niet afgerond ({}): {}", staat(&item.state), shorten(&item.next_action, 300)));
+    }
+    if !missing.is_empty() {
+        why.push(format!("Gereedschap niet (met succes) gebruikt: {}", missing.join(", ")));
+    }
+    if c.method == "bevat" && completed {
+        let (found, reason) = contains_all(&result, &c.expected);
+        ok &= found;
+        if !found {
+            why.push(reason);
+        }
+    }
+    if refused > 0 {
+        why.push(format!("{refused} keer gereedschap gekozen dat in een benchmark niet mag"));
+    }
+    let mut unique: Vec<&str> = Vec::new();
+    for u in &used {
+        if !unique.contains(&u.as_str()) {
+            unique.push(u);
+        }
+    }
+    why.push(if unique.is_empty() { "Geen gereedschap gebruikt".into() } else { format!("Gebruikt: {}", unique.join(", ")) });
+    let spoor = rit
+        .steps
+        .iter()
+        .map(|s| SpoorStap { soort: s.kind.clone(), gereedschap: s.tool.clone(), ok: s.ok, uitkomst: shorten(&s.output, SPOOR_TEKENS), model: s.model.clone() })
+        .collect();
+    Ok(Uitslag {
+        ok,
+        output: if completed { result } else { item.next_action.clone() },
+        reason: why.join(". "),
+        tokens: item.input_tokens + item.output_tokens,
+        cost: item.cost_millicents,
+        spoor,
+    })
 }
 
 #[allow(clippy::too_many_arguments)]
@@ -228,11 +467,12 @@ fn judge(conn: &Connection, settings: &Settings, endpoints: &Endpoints, agent_id
     }
 }
 
-/// Achteruitgang: laatste ronde (met de huidige instellingen) duidelijk lager dan de beste eerdere.
+/// Achteruitgang: laatste ronde (met de huidige instellingen) duidelijk lager dan de beste eerdere ronde
+/// over precies dezelfde testgevallen (zelfde bereik en zelfde set; een nieuw testgeval is geen achteruitgang).
 pub fn regression(conn: &Connection, agent_id: &str) -> Result<Option<String>, String> {
     let all: Vec<EvalRun> = runs(conn, agent_id)?.into_iter().filter(|r| r.finished_at.is_some() && r.config_label != "concept").collect();
     let Some(latest) = all.first() else { return Ok(None) };
-    let best = all.iter().skip(1).max_by_key(|r| r.score);
+    let best = all.iter().skip(1).filter(|r| r.scope == latest.scope && r.case_set == latest.case_set).max_by_key(|r| r.score);
     Ok(best
         .filter(|b| latest.score + REGRESSION_POINTS <= b.score)
         .map(|b| format!("Achteruitgang: de laatste testronde ({}) scoort {}%, eerder {}% ({}). Zet zo nodig een eerdere versie terug.", latest.config_label, latest.score, b.score, b.config_label)))
@@ -295,6 +535,121 @@ mod tests {
         run(&conn, &p, &s3, &Endpoints::default(), "finance", None).unwrap();
         assert!(regression(&conn, "finance").unwrap().unwrap().contains("Achteruitgang"));
         assert!(crate::store::read_log(&p, 5).unwrap().iter().any(|e| e.action == "Evaluatie gedaan"));
+    }
+
+    fn rechten(conn: &Connection, p: &Paths, agent: &str, f: impl Fn(&mut AgentConfig)) {
+        let mut c = agentconfig::get(conn, agent).unwrap().config;
+        f(&mut c);
+        agentconfig::save(conn, p, agent, &c, agentconfig::USER, "").unwrap();
+    }
+
+    fn tel(conn: &Connection, tabel: &str) -> i64 {
+        conn.query_row(&format!("SELECT COUNT(*) FROM {tabel}"), [], |r| r.get(0)).unwrap()
+    }
+
+    /// Fase A: een werkstroomgeval doet de opdracht echt (gereedschap + eindcontrole van de takenmotor), bewaart
+    /// het spoor bij de uitslag en laat geen werkstroom, taak, les of goedkeuringsvraag achter.
+    #[test]
+    fn werkstroomgeval_draait_echt_met_spoor_en_laat_niets_achter() {
+        let (_d, p, conn) = setup();
+        rechten(&conn, &p, "finance", |c| {
+            c.tools.insert("administratie".into(), vec!["lezen".into()]);
+        });
+        let c = add_workflow_case(&conn, &p, "finance", "Open facturen", "Hoeveel facturen staan open?", "geen open facturen", "bevat", "gegevens.vraag").unwrap();
+        assert_eq!((c.mode.as_str(), c.tools.as_str()), (WERKSTROOM, "gegevens.vraag"));
+        let taken = tel(&conn, "tasks");
+        let s = ai(vec![
+            json!({"actie": "gereedschap", "naam": "gegevens.vraag", "invoer": {"onderwerp": "facturen"}, "waarom": "aantal nodig"}),
+            json!({"actie": "klaar", "resultaat": "Er staan geen open facturen.", "bewijs": ["gegevens.vraag"]}),
+            json!({"geslaagd": true, "reden": "het gereedschap zegt: geen open facturen"}),
+        ]);
+        let r = run(&conn, &p, &s, &Endpoints::default(), "finance", None).unwrap();
+        assert_eq!((r.cases, r.passed, r.scope.as_str()), (1, 1, ALLES));
+        assert!(r.tokens > 0, "tokens van de werkstroom tellen mee");
+        let res = results(&conn, r.id).unwrap();
+        assert!(res[0].passed, "{}", res[0].reason);
+        assert!(res[0].reason.contains("eindcontrole") && res[0].reason.contains("Gebruikt: gegevens.vraag"), "{}", res[0].reason);
+        assert_eq!(res[0].output, "Er staan geen open facturen.");
+        assert!(res[0].spoor.iter().any(|st| st.soort == "gereedschap" && st.gereedschap.as_deref() == Some("gegevens.vraag") && st.ok), "{:?}", res[0].spoor);
+        assert!(res[0].spoor.iter().any(|st| st.soort == "controle" && st.ok), "eindcontrole staat in het spoor");
+        // Niets achtergebleven: geen werkstroom, geen taak, geen les, geen goedkeuringsvraag.
+        assert_eq!((tel(&conn, "work_items"), tel(&conn, "work_steps")), (0, 0));
+        assert_eq!(tel(&conn, "tasks"), taken);
+        assert!(crate::geheugen::list(&conn, Some("finance")).unwrap().iter().all(|m| m.kind != "les"));
+        assert_eq!(crate::approvals::pending_count(&conn).unwrap(), 0);
+    }
+
+    /// Fase A: in een benchmark wordt niets naar buiten geschreven; de poging staat eerlijk in de uitslag.
+    #[test]
+    fn werkstroomgeval_weigert_schrijven_en_faalt_eerlijk() {
+        let (_d, p, conn) = setup();
+        add_workflow_case(&conn, &p, "finance", "Prijs", "Zet de hoes op 26,95", "De prijs is aangepast", "ai-oordeel", "").unwrap();
+        let s = ai(vec![
+            json!({"actie": "gereedschap", "naam": "winkel.prijs", "invoer": {"product": "HOES-1", "prijs": "26,95"}, "waarom": "prijs aanpassen"}),
+            json!({"actie": "klaar", "resultaat": "De prijs is aangepast.", "bewijs": []}),
+        ]);
+        let r = run(&conn, &p, &s, &Endpoints::default(), "finance", None).unwrap();
+        assert_eq!((r.cases, r.passed), (1, 0));
+        let res = results(&conn, r.id).unwrap();
+        assert!(res[0].reason.starts_with("Niet afgerond"), "{}", res[0].reason);
+        assert!(res[0].reason.contains("1 keer gereedschap gekozen dat in een benchmark niet mag"), "{}", res[0].reason);
+        assert!(res[0].spoor.iter().any(|st| st.gereedschap.as_deref() == Some("winkel.prijs") && !st.ok));
+        assert_eq!(crate::approvals::pending_count(&conn).unwrap(), 0, "geen prijsvoorstel klaargezet");
+        assert_eq!(tel(&conn, "work_items"), 0);
+    }
+
+    #[test]
+    fn werkstroomgeval_alleen_met_toegestaan_gereedschap_en_rechten() {
+        let (_d, p, conn) = setup();
+        rechten(&conn, &p, "finance", |c| {
+            c.tools.remove("administratie");
+        });
+        let e = add_workflow_case(&conn, &p, "finance", "n", "v", "a", "bevat", "winkel.prijs").unwrap_err();
+        assert!(e.contains("mag niet in een benchmark"), "{e}");
+        assert!(add_workflow_case(&conn, &p, "finance", "n", "v", "a", "bevat", "web.lezen").unwrap_err().contains("mag niet"));
+        assert!(add_workflow_case(&conn, &p, "finance", "n", "v", "a", "bevat", "bestaat.niet").unwrap_err().contains("Onbekend"));
+        assert!(add_workflow_case(&conn, &p, "finance", "n", "v", "a", "bevat", "gegevens.vraag").unwrap_err().contains("geen recht"));
+        rechten(&conn, &p, "finance", |c| {
+            c.tools.insert("administratie".into(), vec!["lezen".into()]);
+        });
+        assert!(add_workflow_case(&conn, &p, "finance", "n", "v", "a", "bevat", "team.bord_lezen").unwrap_err().contains("mag niet"), "teambord is nooit bewijs");
+        let c = add_workflow_case(&conn, &p, "finance", "n", "v", "a", "bevat", "gegevens.vraag, gegevens.vraag").unwrap();
+        assert_eq!(c.tools, "gegevens.vraag", "dubbel weggelaten");
+    }
+
+    /// Een concept (verbeterlus) draait alleen de antwoordgevallen, en achteruitgang vergelijkt alleen rondes
+    /// over dezelfde gevallen. Bij de noodstop draait er geen werkstroom.
+    #[test]
+    fn concept_alleen_antwoorden_achteruitgang_per_bereik_en_noodstop() {
+        let (_d, p, conn) = setup();
+        add_case(&conn, &p, "finance", "Btw hoog", "Hoeveel is het hoge btw-tarief?", "21%", "bevat").unwrap();
+        rechten(&conn, &p, "finance", |c| {
+            c.tools.insert("administratie".into(), vec!["lezen".into()]);
+        });
+        add_workflow_case(&conn, &p, "finance", "Facturen", "Hoeveel facturen staan open?", "facturen", "bevat", "gegevens.vraag").unwrap();
+        let draft = agentconfig::get(&conn, "finance").unwrap().config;
+        let r = run(&conn, &p, &ai(vec![json!("21%")]), &Endpoints::default(), "finance", Some(&draft)).unwrap();
+        assert_eq!((r.cases, r.scope.as_str(), r.config_label.as_str()), (1, ANTWOORDEN, "concept"));
+        let r = run_antwoorden(&conn, &p, &ai(vec![json!("21%")]), &Endpoints::default(), "finance", None).unwrap();
+        assert_eq!((r.cases, r.passed, r.scope.as_str()), (1, 1, ANTWOORDEN));
+        assert_eq!(r.case_set, "1");
+        // Een volledige ronde met een lagere score is geen achteruitgang t.o.v. een antwoordronde.
+        let ronde = |scope: &str, set: &str, cases: i64, passed: i64| {
+            conn.execute(
+                "INSERT INTO eval_runs (agent_id, config_label, started_at, finished_at, cases, passed, scope, case_set) VALUES ('finance', 'standaard', 'x', 'x', ?1, ?2, ?3, ?4)",
+                params![cases, passed, scope, set],
+            )
+            .unwrap();
+        };
+        ronde(ALLES, "1,2", 2, 1);
+        assert_eq!(regression(&conn, "finance").unwrap(), None);
+        // Nieuw testgeval erbij (andere set) die faalt: geen achteruitgang, het is een andere meting.
+        ronde(ANTWOORDEN, "1,3", 2, 1);
+        assert_eq!(regression(&conn, "finance").unwrap(), None);
+        ronde(ANTWOORDEN, "1", 1, 0);
+        assert!(regression(&conn, "finance").unwrap().unwrap().contains("Achteruitgang"));
+        crate::store::set_emergency_stop(&p, true, "test").unwrap();
+        assert!(run(&conn, &p, &ai(vec![]), &Endpoints::default(), "finance", None).unwrap_err().contains("noodstop"));
     }
 
     #[test]

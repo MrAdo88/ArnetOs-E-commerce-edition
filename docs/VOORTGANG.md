@@ -18,6 +18,18 @@ Legenda: ✅ klaar · 🔄 bezig · ⏳ nog niet gestart · ⛔ geblokkeerd
 
 
 
+## Agentbenchmark: testgevallen als echte werkstroom (B422, fase A directive v1.0) (06-12)
+
+🔄 Gebouwd op `feat/agentbenchmark`; wacht op akkoord om samen te voegen.
+**Veranderd:**
+- **Soort testgeval "Werkstroom"** (Agents → Instellingen → Evaluaties): de agent doet de opdracht echt via de gewone takenmotor (plannen, gereedschap, eindcontrole). Geslaagd = afgerond en goedgekeurd door de eindcontrole, het opgegeven gereedschap echt gebruikt en (bij "bevat") alles in het resultaat.
+- **Veilig:** alleen gratis lees-gereedschap (geen schrijven naar winkel/GitHub, geen `computer.*`, `web.*`, `github.*`, koppelingen of vaardigheden), geen goedkeuringsvragen, geen delegeren, geen les in het geheugen, geen taak op Taken; de gewone ronde pakt een proefrit nooit op; noodstop = er draait niets (gaat hij tijdens de ronde aan, dan telt de ronde niet).
+- **Spoor:** bij elke uitslag staat stap voor stap wat de agent deed (gereedschap, uitkomst, model); de tijdelijke werkstroom wordt daarna opgeruimd.
+- **Eerlijk vergelijken:** concepten en de verbeterlus gebruiken alleen de antwoordgevallen; achteruitgang vergelijkt alleen rondes over precies dezelfde testgevallen. Schema V86.
+**Getest:** Rust-tests in `evaluatie.rs`, `werk.rs`, `verbetering.rs` en de upgradetest (tegen een nagebootste Ollama), interfacetest in `App.test.tsx` (demo).
+**Niet getest:** niet tegen een echt model (Ollama draaide niet op het moment van bouwen) en niet in de gebouwde desktop-app.
+**Zelf testen:** Agents → Instellingen (bijv. Finance) → Evaluaties → Soort "Werkstroom", vraag "Hoeveel facturen staan open?", goed als "facturen", gereedschap `gegevens.vraag` → Testronde → klap de ronde open en bekijk het spoor.
+
 ## The Mule v0.2: eigen ARNET-voorbeelden (zonder Claude/OpenAI), gemeten & klaar als `EigenModel` (B421) (05-12)
 
 ✅ Gebouwd, getraind, gemeten en voorbereid op `feat/mule-v0.2-schone-data` (volledig gratis zonder Kaggle, 0% Claude/OpenAI-trainingsdata).

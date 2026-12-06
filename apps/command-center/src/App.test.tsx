@@ -3429,6 +3429,40 @@ describe("Command Center", () => {
     expect((await backend.readLog(5)).some((l) => l.action === "Evaluatie gedaan")).toBe(true);
   });
 
+  it("Agentbenchmark (fase A): werkstroomgeval alleen met lees-gereedschap, eigen bereik bij een concept", async () => {
+    const backend = createMockBackend();
+    render(<App backend={backend} />);
+    await screen.findByText("Systeemstatus");
+    nav("Agents");
+    fireEvent.click(await screen.findByRole("button", { name: "Instellingen Marketing" }));
+    const p = within(await screen.findByRole("region", { name: "Instellingen Marketing" }));
+    fireEvent.click(await p.findByRole("tab", { name: "Evaluaties" }));
+    expect(await p.findByText("Nog geen testgevallen.")).toBeTruthy();
+    fireEvent.change(p.getByLabelText("Soort testgeval"), { target: { value: "werkstroom" } });
+    fireEvent.change(p.getByLabelText("Naam testgeval"), { target: { value: "Prijs" } });
+    fireEvent.change(p.getByLabelText("Testvraag evaluatie"), { target: { value: "Zet de hoes op 26,95" } });
+    fireEvent.change(p.getByLabelText("Verwacht antwoord"), { target: { value: "26,95" } });
+    // Schrijven naar de winkel mag nooit in een benchmark.
+    fireEvent.change(p.getByLabelText("Verplicht gereedschap"), { target: { value: "winkel.prijs" } });
+    fireEvent.click(p.getByRole("button", { name: "Testgeval toevoegen" }));
+    expect(await p.findByText(/winkel.prijs mag niet in een benchmark/)).toBeTruthy();
+    fireEvent.change(p.getByLabelText("Naam testgeval"), { target: { value: "Bestseller" } });
+    fireEvent.change(p.getByLabelText("Testvraag evaluatie"), { target: { value: "Wat is ons best verkochte product?" } });
+    fireEvent.change(p.getByLabelText("Verplicht gereedschap"), { target: { value: "gegevens.vraag" } });
+    fireEvent.click(p.getByRole("button", { name: "Testgeval toevoegen" }));
+    expect(await p.findByText(/Testgeval "Bestseller" toegevoegd/)).toBeTruthy();
+    expect(p.getByText("Moet gebruiken: gegevens.vraag")).toBeTruthy();
+    // Demo zonder AI: eerlijk "niet afgerond", nooit geslaagd.
+    fireEvent.click(p.getByRole("button", { name: "Testronde (opgeslagen instelling)" }));
+    expect(await p.findByText(/Testronde \(standaard\): 0 van 1 geslaagd/)).toBeTruthy();
+    expect(p.getByText(/demo zonder gekoppelde AI draait geen werkstroom/)).toBeTruthy();
+    // Een concept draait alleen antwoordgevallen; met alleen een werkstroomgeval kan dat niet.
+    await expect(backend.evalRun("marketing", (await backend.agentSettings("marketing")).stored.config)).rejects.toMatch(/nog geen antwoord-testgevallen/);
+    await backend.evalAddCase("marketing", "Btw", "Wat is het btw-tarief?", "21%", "bevat");
+    const concept = await backend.evalRun("marketing", (await backend.agentSettings("marketing")).stored.config);
+    expect([concept.cases, concept.scope]).toEqual([1, "antwoorden"]);
+  });
+
   it("Verbeterlus: voorstel uit fouten, testen tegen de testset, beleid en trainingsset", async () => {
     const backend = createMockBackend();
     await backend.evalAddCase("marketing", "Btw", "Wat is het btw-tarief?", "21%", "bevat");
