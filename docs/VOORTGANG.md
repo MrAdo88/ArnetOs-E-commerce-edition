@@ -1016,7 +1016,7 @@ qwen2.5:7b (anders gestelde vraag: 66). Rapport met logboek per vraag: `reports/
 
 ## ARNET Studio: de werkplek (B256) (22-11)
 
-✅ Samengevoegd (PR #452).md`).
+✅ Samengevoegd (PR #452) (uitleg: `docs/STUDIO.md`).
 ARNET ziet eruit als een professioneel desktopprogramma: titelbalk van 36 px met eigen vensterknoppen, vaste
 zijbalk links, ARIA rechts, een randloos donker werkvlak en een startscherm bij elke start (uit te zetten).
 Getest met tests, in de browser en in de echte app op Linux; niet op Windows of Mac. ⏳ Open:
@@ -1104,7 +1104,7 @@ grafische kaart.
 
 ## ARNET Visual Engine 3D (B229) (20-11)
 
-✅ Samengevoegd (PR #452).md`).
+✅ Samengevoegd (PR #452) (uitleg: `docs/VISUAL-ENGINE-3D.md`).
 Three.js en React Three Fiber zitten erin (zonder drei, jouw keuze). Eerste toepassing: het **3D-web** onder
 Dashboard → ARNET Brain → Vergroten → 3D (draaien, van boven en onder, zoomen, onderdelen aanklikken; licht alleen
 bij echte gebeurtenissen). Bij Instellingen → Weergave: 3D-kwaliteit (automatisch, Eco, Balanced, Ultra) en
@@ -1117,7 +1117,7 @@ of met een grafische kaart. ⏳ Open:
 
 ## ARIA 2.5D: het levende portret (B228) (20-11)
 
-✅ Samengevoegd (PR #452).md`).
+✅ Samengevoegd (PR #452) (uitleg: `docs/ARIA-2D5.md`).
 Bij Instellingen → Weergave kies je 2D (vast portret), 2.5D (de goedgekeurde ARIA die leeft) of 3D (personage).
 2.5D: ademen, knipperen, kijken, hoofd draaien en knikken met diepte, uitdrukkingen, mond op het echte geluid;
 de achtergrond staat stil. ARIA volgt de stem en het werk dat zij uitzette. Master en lagen zijn door jou
