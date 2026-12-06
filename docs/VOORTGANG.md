@@ -18,7 +18,7 @@ Legenda: ✅ klaar · 🔄 bezig · ⏳ nog niet gestart · ⛔ geblokkeerd
 
 
 
-## Fase C: echte meting op een kopie van de echte gegevens met het lokale model (B425, directive v1.0) (06-12)
+## Fase C: echte meting op een kopie van de echte gegevens met het lokale model (B426, directive v1.0) (06-12)
 
 ✅ Samengevoegd (PR #646, 06-12).
 **Gedaan:** nieuwe meting `evaluatie::tests::echte_meting_fase_c` (draait niet in de gewone testronde). Die kopieert de echte ARNET-database alleen-lezend naar een tijdelijke map, upgradet de kopie en meet daarop met het echte lokale model. De echte gegevens en de geïnstalleerde app worden niet aangeraakt; betaalde AI is uitgesloten (`ai_local_only`).
@@ -27,7 +27,19 @@ Legenda: ✅ klaar · 🔄 bezig · ⏳ nog niet gestart · ⛔ geblokkeerd
 - Kennismeting: **26 van 26** goedgekeurde herinneringen (7 agents) teruggevonden bij een vraag over hun onderwerp; 0 tokens, 5–104 ms per agent. Daarom is het zoeken bewust **niet** aangepast.
 - Agentbenchmark (Finance, "hoeveel bestellingen de afgelopen 7 dagen"): **geslaagd**. De agent gebruikte `gegevens.vraag`, vond 0 bestellingen (Shopify, echt) en zei dat eerlijk; de eindcontrole keurde de eerste poging af en de tweede goed. Niets achtergebleven. 11.592 tokens, € 0, maar **32 minuten** op deze processor.
 - Veiligheidsnet werkt: de echte AI-instelling staat op Claude (betaald); met "alleen gratis AI" weigerde ARNET die en werd niets gerekend.
+- Samen met de live controle hieronder (B425): in de app liep dezelfde soort werkstroom tegen de wachttijd van 300 s per modelaanroep; met 600 s slaagde hij hier wel. Een 7B-model op de processor is dus bruikbaar voor een nachtelijke meting, niet voor dagelijks werk; daarvoor is een sneller (of, met akkoord, betaald) model nodig.
 **Niet gedaan (blijft bij de founder):** echte koppelingen met sleutels (Meta, Google, Gmail, betaalde AI) en GitHub Actions (betaling).
+
+## Live controle fase A en B in de echte app + bedragen met komma in testgevallen (B425, fase C directive v1.0, deel zonder sleutels) (06-12)
+
+🔄 Op de werktak `fix/eval-bedragen-komma`.
+**Live gecontroleerd** (geïnstalleerde build van main bd5c0405, eigen gegevens, Finance tijdelijk op lokaal Ollama qwen2.5:7b met geldgrens 1 cent, daarna teruggezet; testgevallen weer verwijderd):
+- **Kennis terugvinden:** werkt. "Verzendkosten" en "ErgoDesk + 49" werden allebei op plek 1 gevonden, in 5–19 ms, 0 tokens, €0.
+- **Werkstroom ("Hoeveel facturen staan open?", gereedschap `gegevens.vraag`):** de werkstroom startte, probeerde 3 keer en meldde eerlijk "Ollama antwoordde niet op tijd". Ook de 2 bestaande antwoordgevallen liepen tegen die wachttijd (300 s). Kosten €0, niets betaald overgenomen.
+- **Conclusie:** de meetinrichting zelf werkt; een werkstroom met een 7B-model is op deze laptop te traag. Voor een echte score is een sneller model of een betaald model nodig (dat laatste alleen met akkoord van de founder).
+**Veranderd (B425):** een bedrag als "4,50" blijft één term bij "Moet bevatten" en "Kennis terugvinden" (eerder werd het "4" en "50"). De uitleg bij het invulveld zegt dat nu ook.
+**Getest:** Rust-test `bevat_controleert_alle_termen` (uitgebreid), vitest `evalTerms.test.ts`, tsc.
+**Niet getest:** de kommafix nog niet in de gebouwde app. Fase C met echte sleutels (Shopify, Meta, YouTube enz.) blijft geblokkeerd op de founder en op GitHub Actions (betaalprobleem).
 
 ## Kennismeting: meten of een agent de juiste kennis terugvindt (B424, fase B directive v1.0) (06-12)
 
