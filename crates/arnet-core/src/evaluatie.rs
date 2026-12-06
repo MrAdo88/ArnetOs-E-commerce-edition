@@ -549,6 +549,303 @@ pub fn regression(conn: &Connection, agent_id: &str) -> Result<Option<String>, S
         .map(|b| format!("Achteruitgang: de laatste testronde ({}) scoort {}%, eerder {}% ({}). Zet zo nodig een eerdere versie terug.", latest.config_label, latest.score, b.score, b.config_label)))
 }
 
+/// Samenvatting van evaluaties voor één agent (B427): aantallen per soort, laatste/beste score en eventuele achteruitgang.
+#[derive(Clone, Debug, Serialize, PartialEq)]
+pub struct AgentEvalSummary {
+    pub agent_id: String,
+    pub agent_name: String,
+    pub total_cases: usize,
+    pub answer_cases: usize,
+    pub workflow_cases: usize,
+    pub knowledge_cases: usize,
+    pub runs_count: usize,
+    pub latest_run_id: Option<i64>,
+    pub latest_score: Option<i64>,
+    pub latest_config: Option<String>,
+    pub latest_at: Option<String>,
+    pub best_score: Option<i64>,
+    pub regression: Option<String>,
+}
+
+/// Eén team-overzicht van alle agents en hun evaluatiestand (alleen lezen, geen AI-aanroep).
+/// Agents met achteruitgang komen bovenaan, daarna agents met testgevallen (laagste score eerst).
+pub fn team_overview(conn: &Connection) -> Result<Vec<AgentEvalSummary>, String> {
+    let all_agents = agents::list(conn)?;
+    let mut out = Vec::with_capacity(all_agents.len());
+    for ag in all_agents {
+        let cases = list_cases(conn, &ag.id)?;
+        let answer_cases = cases.iter().filter(|c| c.mode == ANTWOORD).count();
+        let workflow_cases = cases.iter().filter(|c| c.mode == WERKSTROOM).count();
+        let knowledge_cases = cases.iter().filter(|c| c.mode == KENNIS).count();
+        let finished: Vec<EvalRun> = runs(conn, &ag.id)?
+            .into_iter()
+            .filter(|r| r.finished_at.is_some() && r.config_label != "concept")
+            .collect();
+        let latest = finished.first();
+        let best_score = finished.iter().map(|r| r.score).max();
+        let reg = regression(conn, &ag.id)?;
+        out.push(AgentEvalSummary {
+            agent_id: ag.id,
+            agent_name: ag.name,
+            total_cases: cases.len(),
+            answer_cases,
+            workflow_cases,
+            knowledge_cases,
+            runs_count: finished.len(),
+            latest_run_id: latest.map(|r| r.id),
+            latest_score: latest.map(|r| r.score),
+            latest_config: latest.map(|r| r.config_label.clone()),
+            latest_at: latest.map(|r| r.started_at.clone()),
+            best_score,
+            regression: reg,
+        });
+    }
+    out.sort_by(|a, b| {
+        let key = |x: &AgentEvalSummary| {
+            let group = if x.regression.is_some() {
+                0
+            } else if x.total_cases > 0 && x.latest_score.is_some() {
+                1
+            } else if x.total_cases > 0 {
+                2
+            } else {
+                3
+            };
+            (group, x.latest_score.unwrap_or(101), x.agent_name.to_lowercase())
+        };
+        key(a).cmp(&key(b))
+    });
+    Ok(out)
+}
+
+/// Direct chatantwoord (zonder AI-aanroep) voor het team-evaluatieoverzicht.
+pub fn overview_text(items: &[AgentEvalSummary], en: bool) -> String {
+    let with_cases: Vec<&AgentEvalSummary> = items.iter().filter(|x| x.total_cases > 0).collect();
+    if with_cases.is_empty() {
+        return if en {
+            "None of your agents have evaluation test cases yet. Add fixed test questions, workflow benchmarks or knowledge tests under Agents → Settings → Evaluations.".into()
+        } else {
+            "Geen van je agents heeft nog testgevallen. Leg vaste testvragen, werkstroom-benchmarks of kennismetingen vast bij Agents → Instellingen → Evaluaties.".into()
+        };
+    }
+    let reg_count = with_cases.iter().filter(|x| x.regression.is_some()).count();
+    let without_cases = items.len().saturating_sub(with_cases.len());
+    let mut lines = Vec::new();
+    let header = if en {
+        format!(
+            "Agent evaluation overview ({} agent(s) with tests{}, read-only):",
+            with_cases.len(),
+            if reg_count > 0 { format!(", {reg_count} regression(s)") } else { String::new() }
+        )
+    } else {
+        format!(
+            "Evaluatieoverzicht van je agents ({} agent(s) met testgevallen{}, alleen gelezen):",
+            with_cases.len(),
+            if reg_count > 0 { format!(", {reg_count} achteruitgang(en)") } else { String::new() }
+        )
+    };
+    lines.push(header);
+    lines.push(String::new());
+    for a in &with_cases {
+        let mut soorten = Vec::new();
+        if a.answer_cases > 0 {
+            soorten.push(format!("{} {}", a.answer_cases, if en { "answer" } else { "antwoord" }));
+        }
+        if a.workflow_cases > 0 {
+            soorten.push(format!("{} {}", a.workflow_cases, if en { "workflow" } else { "werkstroom" }));
+        }
+        if a.knowledge_cases > 0 {
+            soorten.push(format!("{} {}", a.knowledge_cases, if en { "knowledge" } else { "kennis" }));
+        }
+        let score = match (a.latest_score, a.best_score) {
+            (Some(l), Some(b)) if b > l => format!("{l}% (beste: {b}%)"),
+            (Some(l), _) => format!("{l}%"),
+            (None, _) => if en { "not run yet".into() } else { "nog geen testronde".into() },
+        };
+        let icon = if a.regression.is_some() {
+            "⚠️"
+        } else if a.latest_score.is_some_and(|s| s >= 80) {
+            "✅"
+        } else if a.latest_score.is_some() {
+            "🟡"
+        } else {
+            "❔"
+        };
+        let mut line = format!("{icon} **{}**: {score} — {} ({})", a.agent_name, a.total_cases, soorten.join(", "));
+        if let Some(ref reg) = a.regression {
+            line.push_str(&format!("\n  ↳ {reg}"));
+        }
+        lines.push(line);
+    }
+    if without_cases > 0 {
+        lines.push(String::new());
+        lines.push(if en {
+            format!("{without_cases} other agent(s) do not have test cases yet.")
+        } else {
+            format!("{without_cases} andere agent(s) hebben nog geen testgevallen.")
+        });
+    }
+    lines.join("\n")
+}
+
+/// Herkent directe vragen naar het evaluatieoverzicht of achteruitgangen van agents (zonder AI-aanroep).
+pub fn vraagt_evaluatie_overzicht(text: &str) -> bool {
+    let t = crate::intentie::normalize(text);
+    // Uitleg- of maakvragen ("hoe werkt een evaluatie?", "maak een evaluatie") gaan gewoon naar de AI.
+    if ["hoe werkt", "wat is een", "uitleg", "maak een", "schrijf een", "how does", "what is an"].iter().any(|p| t.contains(p)) {
+        return false;
+    }
+    const DIRECT: &[&str] = &[
+        "evaluatieoverzicht",
+        "evaluatie overzicht",
+        "hoe scoren mijn agents",
+        "hoe scoren de agents",
+        "wat zijn de evaluaties van mijn agents",
+        "toon de evaluaties van mijn agents",
+        "toon mijn agent evaluaties",
+        "toon alle evaluaties",
+        "zijn er achteruitgangen bij mijn agents",
+        "welke agents gaan achteruit",
+        "gaan mijn agents achteruit",
+        "how are my agents scoring",
+        "agent evaluation overview",
+        "show agent evaluations",
+        "any agent regressions",
+        "which agents regressed",
+    ];
+    DIRECT.iter().any(|p| t.contains(p))
+}
+
+/// Eén testgeval vergeleken tussen het opgeslagen model (baseline) en een alternatief model (kandidaat).
+#[derive(Clone, Debug, Serialize, PartialEq)]
+pub struct ModelCompareCase {
+    pub case_id: i64,
+    pub case_name: String,
+    pub mode: String,
+    pub baseline_passed: bool,
+    pub candidate_passed: bool,
+    pub baseline_reason: String,
+    pub candidate_reason: String,
+    pub baseline_ms: i64,
+    pub candidate_ms: i64,
+    pub changed: bool,
+}
+
+/// Eerlijke A/B-vergelijking van twee modellen op dezelfde antwoord- en kennis-testgevallen (B427).
+/// De opgeslagen instellingen van de agent worden nooit aangepast.
+#[derive(Clone, Debug, Serialize, PartialEq)]
+pub struct ModelCompareReport {
+    pub agent_id: String,
+    pub agent_name: String,
+    pub baseline_label: String,
+    pub candidate_label: String,
+    pub baseline_run: EvalRun,
+    pub candidate_run: EvalRun,
+    pub score_delta: i64,
+    pub duration_delta_ms: i64,
+    pub tokens_delta: i64,
+    pub cases: Vec<ModelCompareCase>,
+}
+
+/// Vergelijkt het huidige opgeslagen model van een agent met een ander model op dezelfde antwoord- en kennisgevallen.
+/// Wijzigt nooit de opgeslagen configuratie; geblokkeerd tijdens de noodstop.
+pub fn compare_models(
+    conn: &Connection,
+    paths: &Paths,
+    settings: &Settings,
+    endpoints: &Endpoints,
+    agent_id: &str,
+    provider: &str,
+    model: &str,
+) -> Result<ModelCompareReport, String> {
+    if emergency_active(paths) {
+        return Err("Noodstop actief: modelvergelijking is gepauzeerd".into());
+    }
+    let provider = provider.trim();
+    let model = model.trim();
+    if provider.is_empty() || provider.chars().count() > 60 || provider.chars().any(char::is_control) {
+        return Err("Kies een geldige AI-aanbieder om mee te vergelijken".into());
+    }
+    if model.is_empty() || model.chars().count() > 120 || model.chars().any(char::is_control) {
+        return Err("Vul een geldig model in om mee te vergelijken (bijv. mule:v0.2 of qwen2.5:7b)".into());
+    }
+    let ag = agents::get(conn, agent_id)?;
+    let stored = agentconfig::get(conn, agent_id)?;
+    let (base_p, base_m) = agentconfig::resolve(settings, &stored.config.model.primary);
+    let baseline_label = if base_m.trim().is_empty() {
+        base_p.to_string()
+    } else {
+        format!("{base_p} · {}", base_m.trim())
+    };
+    let candidate_label = format!("{provider} · {model}");
+
+    let mut draft = stored.config.clone();
+    draft.model.primary = agentconfig::ModelChoice {
+        provider: provider.into(),
+        model: model.into(),
+    };
+    // Vergelijk eerlijk zonder terugval naar een ander model dat het resultaat zou maskeren.
+    draft.model.fallback = None;
+    draft.model.local_first = None;
+
+    let baseline_run = run_antwoorden(conn, paths, settings, endpoints, agent_id, None)?;
+    let candidate_run = run_antwoorden(conn, paths, settings, endpoints, agent_id, Some(&draft))?;
+
+    let base_res = results(conn, baseline_run.id)?;
+    let cand_res = results(conn, candidate_run.id)?;
+    let case_modes: std::collections::HashMap<i64, String> = list_cases(conn, agent_id)?
+        .into_iter()
+        .map(|c| (c.id, c.mode))
+        .collect();
+    let cand_by_case: std::collections::HashMap<i64, EvalResult> = cand_res
+        .into_iter()
+        .map(|r| (r.case_id, r))
+        .collect();
+
+    let mut cases = Vec::with_capacity(base_res.len());
+    for b in base_res {
+        let mode = case_modes.get(&b.case_id).cloned().unwrap_or_else(|| ANTWOORD.into());
+        let c = cand_by_case.get(&b.case_id);
+        let cand_passed = c.is_some_and(|x| x.passed);
+        let cand_reason = c.map(|x| x.reason.clone()).unwrap_or_else(|| "Geen uitslag".into());
+        let cand_ms = c.map(|x| x.millis).unwrap_or(0);
+        cases.push(ModelCompareCase {
+            case_id: b.case_id,
+            case_name: b.case_name,
+            mode,
+            baseline_passed: b.passed,
+            candidate_passed: cand_passed,
+            baseline_reason: b.reason,
+            candidate_reason: cand_reason,
+            baseline_ms: b.millis,
+            candidate_ms: cand_ms,
+            changed: b.passed != cand_passed,
+        });
+    }
+
+    let score_delta = candidate_run.score - baseline_run.score;
+    let duration_delta_ms = candidate_run.millis - baseline_run.millis;
+    let tokens_delta = candidate_run.tokens - baseline_run.tokens;
+    append_log(
+        paths,
+        &ag.name,
+        "Modelvergelijking gedaan",
+        &format!("{baseline_label} ({}%) vs {candidate_label} ({}%)", baseline_run.score, candidate_run.score),
+    )?;
+    Ok(ModelCompareReport {
+        agent_id: ag.id,
+        agent_name: ag.name,
+        baseline_label,
+        candidate_label,
+        baseline_run,
+        candidate_run,
+        score_delta,
+        duration_delta_ms,
+        tokens_delta,
+        cases,
+    })
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -784,5 +1081,91 @@ mod tests {
         let c = add_case(&conn, &p, "finance", "n", "v", "a", "bevat").unwrap();
         delete_case(&conn, &p, c.id).unwrap();
         assert!(list_cases(&conn, "finance").unwrap().is_empty());
+    }
+
+    #[test]
+    fn b427_team_overzicht_chat_en_achteruitgang_melding() {
+        let (_d, p, conn) = setup();
+        // Directe vraagherkenning zonder vals-positieven.
+        assert!(vraagt_evaluatie_overzicht("Hoe scoren mijn agents?"));
+        assert!(vraagt_evaluatie_overzicht("Zijn er achteruitgangen bij mijn agents?"));
+        assert!(vraagt_evaluatie_overzicht("How are my agents scoring?"));
+        assert!(!vraagt_evaluatie_overzicht("Hoe werkt een evaluatie in ARNET?"));
+        assert!(!vraagt_evaluatie_overzicht("Maak een evaluatie voor mijn webshop."));
+
+        // Finance: eerst 100%, daarna na nieuwe versie 0% (achteruitgang).
+        add_case(&conn, &p, "finance", "Btw hoog", "Wat is het hoge btw-tarief?", "21%", "bevat").unwrap();
+        run(&conn, &p, &ai(vec![json!("Het hoge tarief is 21%.")]), &Endpoints::default(), "finance", None).unwrap();
+        let mut slechter = agentconfig::get(&conn, "finance").unwrap().config;
+        slechter.prompts.style = "Antwoord zo kort mogelijk".into();
+        agentconfig::save(&conn, &p, "finance", &slechter, agentconfig::USER, "").unwrap();
+        run(&conn, &p, &ai(vec![json!("Onbekend.")]), &Endpoints::default(), "finance", None).unwrap();
+
+        // Marketing: 100% op een kennisgeval (0 tokens).
+        crate::geheugen::add(
+            &conn,
+            &p,
+            &crate::geheugen::NewMemory {
+                agent_id: Some("marketing".into()),
+                kind: "voorkeur".into(),
+                project: String::new(),
+                title: "Stijl".into(),
+                content: "Gebruik altijd een warme en duidelijke toon.".into(),
+                source: "Test".into(),
+                checked_at: None,
+            },
+        )
+        .unwrap();
+        add_knowledge_case(&conn, &p, "marketing", "Toon", "Welke toon gebruiken we?", "warme").unwrap();
+        run(&conn, &p, &Settings::default(), &Endpoints::default(), "marketing", None).unwrap();
+
+        // Brain Core overzicht: achteruitgang bovenaan (Finance eerst, daarna Marketing).
+        let ov = crate::brain_core::evaluatie_overzicht(&conn).unwrap();
+        assert_eq!(ov[0].agent_id, "finance");
+        assert!(ov[0].regression.is_some());
+        assert_eq!((ov[0].answer_cases, ov[0].latest_score, ov[0].best_score), (1, Some(0), Some(100)));
+        assert_eq!(ov[1].agent_id, "marketing");
+        assert_eq!((ov[1].knowledge_cases, ov[1].latest_score), (1, Some(100)));
+
+        // Direct chatantwoord zonder AI-aanroep (offline Ollama-URL zou falen bij AI-aanroep).
+        let offline = Settings { ai_provider: "ollama".into(), ai_model: "test".into(), ollama_url: "http://127.0.0.1:9".into(), ..Settings::default() };
+        let chat = crate::assistent::ask(&conn, &p, &offline, &Endpoints::default(), None, "Hoe scoren mijn agents?").unwrap();
+        let reply = &chat.messages.last().unwrap().content;
+        assert!(reply.contains("Evaluatieoverzicht van je agents") && reply.contains("Finance") && reply.contains("Achteruitgang") && reply.contains("Marketing"), "{reply}");
+        assert!(chat.messages.last().unwrap().model_used.is_none());
+
+        // Executive Assistant zet precies één prestatiemelding voor de achteruitgang klaar (nooit dubbel).
+        assert_eq!(crate::notify::collect(&conn, &Settings::default()).unwrap(), 1);
+        assert_eq!(crate::notify::collect(&conn, &Settings::default()).unwrap(), 0, "niet twee keer voor dezelfde testronde");
+        let meldingen = crate::notify::list(&conn, 10).unwrap();
+        assert!(meldingen.iter().any(|m| m.kind == "prestatie" && m.text.contains("Finance") && m.text.contains("Achteruitgang")), "{meldingen:?}");
+
+        // CEO-briefing neemt de evaluatie-achteruitgang ook mee (sjabloon-fallback zonder AI).
+        let b = crate::ceo::refresh_briefing(&conn, &p, &offline, &Endpoints::default()).unwrap();
+        assert!(b.text.contains("Evaluatie-achteruitgang bij Finance"), "{}", b.text);
+    }
+
+    #[test]
+    fn b427_modelvergelijking_verandert_opgeslagen_instelling_niet() {
+        let (_d, p, conn) = setup();
+        add_case(&conn, &p, "finance", "Btw hoog", "Wat is het hoge btw-tarief?", "21%", "bevat").unwrap();
+        let voor = agentconfig::get(&conn, "finance").unwrap().config.model.primary;
+
+        // Baseline (opgeslagen) faalt; kandidaat slaagt → +100 pt verschil.
+        let s = ai(vec![json!("Geen idee."), json!("Het hoge tarief is 21%.")]);
+        let rep = compare_models(&conn, &p, &s, &Endpoints::default(), "finance", "ollama", "mule:v0.2").unwrap();
+        assert_eq!(rep.candidate_label, "ollama · mule:v0.2");
+        assert_eq!((rep.baseline_run.score, rep.candidate_run.score, rep.score_delta), (0, 100, 100));
+        assert_eq!(rep.cases.len(), 1);
+        assert!(rep.cases[0].changed && !rep.cases[0].baseline_passed && rep.cases[0].candidate_passed);
+
+        // Opgeslagen modelkeuze mag nooit zijn gewijzigd.
+        assert_eq!(agentconfig::get(&conn, "finance").unwrap().config.model.primary, voor);
+        assert!(crate::store::read_log(&p, 5).unwrap().iter().any(|e| e.action == "Modelvergelijking gedaan"));
+
+        // Validatie & noodstop.
+        assert!(compare_models(&conn, &p, &s, &Endpoints::default(), "finance", "ollama", "  ").is_err());
+        crate::store::set_emergency_stop(&p, true, "test").unwrap();
+        assert!(compare_models(&conn, &p, &s, &Endpoints::default(), "finance", "ollama", "mule:v0.2").unwrap_err().contains("Noodstop"));
     }
 }

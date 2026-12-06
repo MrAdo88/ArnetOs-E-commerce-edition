@@ -132,6 +132,8 @@ import type {
   EvalMethod,
   EvalMode,
   EvalOverview,
+  AgentEvalSummary,
+  ModelCompareReport,
   EvalResult,
   EvalRun,
   Approval,
@@ -735,6 +737,10 @@ export interface Backend {
   evalResults(runId: number): Promise<EvalResult[]>;
   /** Testronde met de opgeslagen instelling, of met een concept (`config`) dat nog niet is opgeslagen. */
   evalRun(agentId: string, config: AgentConfig | null): Promise<EvalRun>;
+  /** B427: team-overzicht van alle agents, hun evaluatiescores en eventuele achteruitgangen (alleen lezen). */
+  evalTeamOverview(): Promise<AgentEvalSummary[]>;
+  /** B427: eerlijke A/B-vergelijking van het opgeslagen model van een agent tegen een ander model, zonder opslaan. */
+  evalCompareModels(agentId: string, provider: string, model: string): Promise<ModelCompareReport>;
   improveOverview(agentId: string): Promise<ImproveOverview>;
   improveSetPolicy(agentId: string, mode: ImprovePolicy): Promise<string>;
   improvePropose(agentId: string): Promise<Improvement>;
@@ -1511,6 +1517,8 @@ export const tauriBackend: Backend = {
   evalAddStarter: (agentId) => invoke("eval_add_starter", { agentId }),
   evalResults: (runId) => invoke("eval_results", { runId }),
   evalRun: (agentId, config) => invoke("eval_run", { agentId, config }),
+  evalTeamOverview: () => invoke("eval_team_overview"),
+  evalCompareModels: (agentId, provider, model) => invoke("eval_compare_models", { agentId, provider, model }),
   improveOverview: (agentId) => invoke("improve_overview", { agentId }),
   improveSetPolicy: (agentId, mode) => invoke("improve_set_policy", { agentId, mode }),
   improvePropose: (agentId) => invoke("improve_propose", { agentId }),

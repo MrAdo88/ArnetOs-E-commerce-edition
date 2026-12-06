@@ -888,6 +888,20 @@ async fn eval_run(agent_id: String, config: Option<agentconfig::AgentConfig>) ->
     blocking(move || evaluatie::run(&db::open(&p)?, &p, &settings, &Endpoints::default(), &agent_id, config.as_ref())).await
 }
 
+/// B427: team-overzicht van alle agents, hun evaluatiescores en eventuele achteruitgangen (alleen lezen).
+#[tauri::command]
+fn eval_team_overview() -> Result<Vec<evaluatie::AgentEvalSummary>, String> {
+    arnet_core::brain_core::evaluatie_overzicht(&conn()?)
+}
+
+/// B427: eerlijke A/B-vergelijking van het opgeslagen model van een agent tegen een ander model, zonder opslaan.
+#[tauri::command]
+async fn eval_compare_models(agent_id: String, provider: String, model: String) -> Result<evaluatie::ModelCompareReport, String> {
+    let p = paths()?;
+    let settings = store::load_settings(&p)?;
+    blocking(move || evaluatie::compare_models(&db::open(&p)?, &p, &settings, &Endpoints::default(), &agent_id, &provider, &model)).await
+}
+
 // --- Verbeterlus (B63) ---
 
 #[derive(Serialize)]
@@ -3347,6 +3361,8 @@ pub fn run() {
             eval_results,
             eval_add_starter,
             eval_run,
+            eval_team_overview,
+            eval_compare_models,
             improve_overview,
             improve_set_policy,
             improve_propose,
