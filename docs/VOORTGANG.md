@@ -20,7 +20,7 @@ Legenda: ✅ klaar · 🔄 bezig · ⏳ nog niet gestart · ⛔ geblokkeerd
 
 ## Kennismeting: meten of een agent de juiste kennis terugvindt (B424, fase B directive v1.0) (06-12)
 
-🔄 Gebouwd op `feat/kennismeting`; wacht op akkoord om samen te voegen.
+✅ Samengevoegd (PR #642, 06-12).
 **Veranderd:**
 - **Soort testgeval "Kennis terugvinden (zonder AI)"** (Agents → Instellingen → Evaluaties): bij een vraag kijkt ARNET welke kennis de agent echt meekrijgt (goedgekeurd geheugen en de Learning Studio, dezelfde route als bij een gewoon antwoord) en of de woorden of brontitels die je opgeeft daarin zitten.
 - **Uitslag:** hoeveel stukken kennis meegingen, wat gevonden is en op welke plek, en wat ontbreekt. Bij het spoor staat elk meegegeven stuk.
