@@ -30,7 +30,7 @@ Legenda: ✅ klaar · 🔄 bezig · ⏳ nog niet gestart · ⛔ geblokkeerd
 
 ## "Zoek goedkoopste laptop" zoekt op internet in plaats van in je bestanden (B423) (06-12)
 
-⏳ Op de werktak `fix/aria-zoek-internet`.
+✅ Samengevoegd (PR #641).
 **Veranderd:** "zoek goedkoopste laptop voor me", "… op het internet" en "zoek via internet naar goedkope laptop" gaven
 "geen bestand gevonden". Nu gaat zo'n vraag naar ARIA: zij zoekt het online op en antwoordt met prijzen, links en foto's.
 Bestanden zoeken ("zoek de factuur van Jansen") werkt zoals voorheen.
@@ -79,7 +79,7 @@ Gesprekken), plus de bestaande sessie-, broncode- en ARIA-actietests.
 **Niet getest:** live met een echte AI in de gebouwde desktop-app en het systeemvenster voor map kiezen.
 ## Productfoto's in de chat (B418) (05-12)
 
-⏳ Op de werktak `feature/aria-productbeelden`.
+✅ Samengevoegd (PR #635).
 **Veranderd:** vraag je ARIA naar een product (bijv. een goedkope laptop), dan krijg je per aanrader de naam, prijs, winkel,
 link én een foto. ARNET haalt de foto's zelf veilig op; klik op een foto om hem in de ARNET Browser te openen.
 
@@ -96,7 +96,7 @@ link én een foto. ARNET haalt de foto's zelf veilig op; klik op een foto om hem
 
 ## Prompts schrijven en uitvoeren, mails in een eigen venster (B415, B416) (05-12)
 
-⏳ Op de werktak `feature/aria-prompts`.
+✅ Samengevoegd (PR #632).
 **Veranderd:** vraag ARIA om een prompt en je krijgt een promptkaart met Bewerken, Kopiëren en **Uitvoeren** (ARIA voert
 hem dan meteen uit). Vraag je om een mail of bericht, dan staat alleen de tekst voor de ontvanger in een eigen venster met
 Kopiëren (en het onderwerp apart); wat ARIA tegen jou zegt, staat erbuiten. ARIA verstuurt zelf niets.
@@ -134,7 +134,7 @@ of "geef een voorbeeld van een React-knop in TypeScript". Klik op Kopiëren: de 
 
 ## Onderzoek als kleine werkstappen met sitelogo's (B412) (04-12)
 
-⏳ Op de werktak `feature/aria-onderzoek-proces`.
+✅ Samengevoegd (PR #628).
 **Veranderd:** zoekt ARIA op internet, dan zie je dat nu als kleine grijze werkstappen, net als bij nadenken: wat ze
 zoekt en welke site ze nu leest, met het logo van die site. Als ze klaar is, klapt het in tot één regel
 ("3 websites onderzocht" met de logo's). De lijst met site-knoppen onder het antwoord is weg.
@@ -156,7 +156,7 @@ staan als "tweakers.net lezen…" met het logo van Tweakers; daarna één ingekl
 
 ## ARIA zoekt op in één stap, zonder browser (B410) (04-12)
 
-⏳ Op de werktak `feature/aria-web-zoeken`.
+✅ Samengevoegd (PR #625).
 **Veranderd:** bovenop het onderzoek van B407: vraag je ARIA iets van buiten ARNET (nieuws, prijzen, producten, regels),
 dan zoekt ze het meteen zelf op, zonder te vragen en zonder browser. ARNET zoekt en leest de beste 4 pagina's tegelijk
 op de achtergrond (één per website, alleen openbare adressen, zonder jouw inlog of cookies), en ARIA antwoordt in één
@@ -190,7 +190,7 @@ adres in en klik bij de automatisering op "Nu uitvoeren". Na afloop staat de mai
 
 ## ARIA doet onderzoek op internet en laat de sites zien (B407) (04-12)
 
-⏳ Op de werktak `feature/aria-webonderzoek`.
+✅ Samengevoegd (PR #621).
 **Veranderd:** vraag je ARIA iets over de wereld (prijzen, nieuws, een product, een regel), dan zoekt ze eerst op
 internet (DuckDuckGo, daarna Wikipedia), leest ze 2–4 van de beste pagina's en geeft ze dan één duidelijk antwoord: eerst
 de kern, dan de punten of een tabel, met per feit de site. In de chat zie je live wat ze zoekt en welke sites ze leest
@@ -205,7 +205,7 @@ zien met de zoekopdracht en daarna 2–4 sites, en onder het antwoord "Bron: Int
 
 ## Concepten als routine: bestond al, ARIA weet het nu (B406) (04-12)
 
-⏳ Op de werktak `claude/concepten-routine`.
+✅ Samengevoegd (PR #619).
 **Veranderd:** ARIA wist niet dat ARNET al vanzelf concepten klaarzet: betalingsherinneringen voor te late facturen,
 conceptantwoorden op klantmails, de dagelijkse briefing, en alles wat je als automatisering instelt. Ze zei dat routines
 alleen prijs en voorraad kunnen. Nu staat het in haar beschrijving van zichzelf, met de echte stand (bijv. "Klantenservice
@@ -218,7 +218,7 @@ dat herinneringen al vanzelf klaarstaan, of Klantenservice aan staat, en hoe je 
 
 ## Bronregel eerlijker bij brancheschattingen (B405) (04-12)
 
-⏳ Op de werktak `claude/bronregel-getallen`.
+✅ Samengevoegd (PR #618).
 **Veranderd:** noemt ARIA een getal dat niet uit je gegevens komt (bijvoorbeeld een normale conversie voor de branche),
 dan staat er nu "Eigen inschatting" onder in plaats van "Shopify · Administratie", ook als ARNET wel winkelgegevens meegaf.
 Getallen worden herkend los van de schrijfwijze (€69,00 = €69).
@@ -275,7 +275,7 @@ Onder het tweede antwoord hoort "Bron: Eigen inschatting (geen gemeten bron)".
 
 ## Proactieve briefings & WhatsApp-meldingen bij belangrijke signalen (B398) (03-12)
 
-🔄 Op de werktak `feat/proactive-briefings-and-signals`.
+✅ Samengevoegd (PR #603).
 **Veranderd:**
 - **Extra signalen & budgetmeldingen (`notify.rs`, `src-tauri/src/lib.rs`):** Executive Assistant meldt nu ook onderpresterende agents (`prestatie`), geblokkeerde opdrachten die op jou wachten (`werk`, vervallen zodra hervat) en echte budget-/limietwijzigingen (`record_budget_change`).
 - **Rijkere briefings & direct versturen (`ceo.rs`, `notify.rs`):** briefings nemen nu ook omzetdalingen, geblokkeerde budgetuitgaven, wachtende opdrachten, mislukte/onzekere acties en advertentie-advies mee; nieuwe acties `notifications_check_now`, `briefing_refresh_now` en `briefing_send_now` (altijd geblokkeerd tijdens noodstop, geen sleutels in logs).
@@ -284,7 +284,7 @@ Onder het tweede antwoord hoort "Bron: Eigen inschatting (geen gemeten bron)".
 
 ## Rechterkolom ARIA-gesprek gekoppeld aan B391-voorkeuren en voorstellen (B393) (02-12)
 
-🔄 Op de werktak `feat/unify-session-rail-preferences-suggestions`.
+✅ Samengevoegd (PR #596).
 **Veranderd:**
 - Het tabblad **Resultaten** in het grote ARIA-gesprek (`SessionActivityPanel.tsx`) toont nu ook proactieve automatiseringsvoorstellen uit `planner.rs` (`automationSuggestions`, met 1-klik **Inplannen** na bevestiging en **Negeren**).
 - Het tabblad **Context** bewaart voorkeuren direct via `connectorPreferenceSave` (zelfde koppelingsnormalisatie en sleutelcontrole als bij Koppelingen en de ARIA-chat, één brein B208).
@@ -292,7 +292,7 @@ Onder het tweede antwoord hoort "Bron: Eigen inschatting (geen gemeten bron)".
 
 ## Goedkeuringen via ARIA-chat & weggelegde opdrachten laten uitvoeren (B392) (02-12)
 
-🔄 Op de werktak `feat/aria-chat-approvals-and-execution` (PR geopend naar `main`).
+✅ Samengevoegd (PR #595).
 **Veranderd:**
 - **Goedkeuringen via de chat (`ariaActies.ts`, `Chat.tsx`):** vraag *"toon mijn goedkeuringen"* (met inline **Goedkeuren** / **Afwijzen**-knoppen) of zeg direct *"keur goed"*, *"keur Meta Ads goed"*, *"keur 1 goed"*, *"keur alle goedkeuringen goed"* of *"wijs Meta Ads af"*. Bij meerdere openstaande goedkeuringen gokt ARIA nooit; de AI zelf kan nooit automatisch goedkeuren (`fromAi` geblokkeerd). Ook openstaande ARIA-bevestigingskaarten (zoals codevoorstellen, winkelacties en automatiseringen) kun je nu direct in de chat bevestigen.
 - **Opdrachten overnemen die bij jou liggen (`ariaActies.ts`, `Chat.tsx`, `assistent.rs`, `mock.ts`):** vraag *"wat ligt er bij mij?"*, zeg *"hervat mijn openstaande opdracht"* om geblokkeerde opdrachten opnieuw door het team te laten uitvoeren, of zeg na een antwoord van ARIA *"doe jij dat maar"* / *"voer dit uit"* zodat ARIA direct een passende specialist of handeling inzet in plaats van het werk bij jou te laten liggen.
@@ -306,7 +306,7 @@ Onder het tweede antwoord hoort "Bron: Eigen inschatting (geen gemeten bron)".
 
 ## Uitgebreide rechterkolom voor ARIA-gesprek + directe goedkeurings-popup (B390) (01-12)
 
-🔄 Op de werktak `feat/aria-chat-right-column-and-approval-popup` (PR geopend naar `main`).
+✅ Samengevoegd (PR #594).
 **Veranderd:**
 - **Rechterkolom in het grote ARIA-gesprek (`Sessions.tsx` → `SessionActivityPanel.tsx`):** opgedeeld in 3 rustige tabbladen (**Live**, **Resultaten**, **Context**) met alle 8 gekozen functies — direct 1-klik goedkeuren/afwijzen, live agents en processtappen, samenwerking op het Teambord, belangrijke signalen (alleen als er iets speelt), opgeleverde resultaten/bestanden/links, 1-klik *"Herhaal dit automatisch"* (pas actief na bevestiging), actieve context & voorkeuren per koppeling (zonder geheimen) en AI-model + eerlijke gemeten kosten. De globale rechterbalk (`RightRail.tsx`) blijft rustig en ongewijzigd.
 - **Directe scherm-popup voor goedkeuringen (`ApprovalPopup.tsx` in `App.tsx`):** verschijnt automatisch op het scherm zodra een echte of nieuw binnengekomen goedkeuring op je wacht, met **Goedkeuren**, **Afwijzen** en **Later bekijken** (blijft dan openstaan in de rechterkolom en bij Goedkeuringen).
@@ -314,7 +314,7 @@ Onder het tweede antwoord hoort "Bron: Eigen inschatting (geen gemeten bron)".
 
 ## ARIA's verbeterpunt fase 6: meer leesstappen per vraag (B400) (03-12)
 
-⏳ Op de werktak `claude/aria-fase6`.
+✅ Samengevoegd (PR #611).
 **Veranderd:** ARIA mag nu 8 stappen na elkaar doen als ze alleen leest (zoeken, winkelgegevens, broncode lezen,
 goedkeuringen tonen); zit er iets bij dat iets opent, dan blijft het 4.
 
@@ -325,7 +325,7 @@ contracten, bonnetjes en de winkelgegevens van Shopify op". Ze zoekt dan meer da
 
 ## ARIA's eigen verbeterpunten uit het interview (B394–B397) (01-12)
 
-⏳ Op de werktak `claude/aria-geheugen-in-chat` (niet samengevoegd, geen release).
+✅ Samengevoegd (PR #597).
 **Veranderd:** ARIA is geïnterviewd over hoe zij, ARNET Brain en haar autonomie beter kunnen (verslag en bouwplan in
 `docs/ARIA-FEEDBACK.md`). Haar eigen nummer 1 is gebouwd: in elk gesprek zeg je **"loop de geheugenvoorstellen door"**,
 ARIA toont de oudste 5 wachtende voorstellen met nummer, en je antwoordt bijvoorbeeld **"goed 12, wis 13, pas 14 aan:
@@ -353,7 +353,7 @@ vragen over ARIA zelf, iets om mee te nemen bij de volgende training.
 
 ## The Mule v0.1 getraind en eerlijk gemeten (B389) (30-11)
 
-⏳ Op de werktak `claude/arnet-models-audit-w2kh3x` (niet samengevoegd, nog niet ingebouwd in de app, geen release).
+✅ Samengevoegd (PR #592).
 **Veranderd:** het eerste eigen 7B-proefmodel voor ARIA (**The Mule v0.1**, gebaseerd op `Qwen2.5-7B-Instruct`, Apache-2.0)
 is zonder Kaggle (volledig via **Google Colab + Google Drive**, `tools/mule/colab_train.ipynb`) bijgetraind op 247
 synthetische ARIA-voorbeelden in het echte prompt-formaat van de app (28 validatie, 118,2 min op een gratis Tesla T4).
@@ -387,7 +387,7 @@ inbouw in de desktop-app. **Zelf testen:** open Ollama of ARNET Desktop, kies bi
 
 ## Spraakplan fase 7: online spraakherkenning via OpenAI (B388) (29-11)
 
-⏳ Op de werktak `claude/spraak-fase-7` (niet samengevoegd, geen release). **Veranderd:** in Voice Studio → Snelheid van
+✅ Samengevoegd (PR #591). **Veranderd:** in Voice Studio → Snelheid van
 gesprekken staat een nieuw blok **Online herkenning (OpenAI)**, standaard uit. Aanzetten kan pas als je OpenAI-sleutel in de
 keyring staat. Erbij staat eerlijk dat de opname van je vraag naar OpenAI in de VS gaat, dat het geld kost per minuut (zie de
 prijzen van OpenAI) en dat het alleen met internet werkt. Je stelt een **maandgrens in minuten** in (standaard 60) en ziet hoeveel
@@ -471,7 +471,7 @@ vanzelf). Plak de sleutel in ARNET bij Instellingen → AI & Agents → ARIA-act
 
 ## Spraakplan fase 5: onderbreken op spraakdetectie gebouwd (B377) (28-11)
 
-⏳ Op de werktak `claude/spraak-fase-5-inbouw`. Staat "Onderbreken met je stem" aan en is de spraakdetectie gedownload,
+✅ Samengevoegd (PR #583). Staat "Onderbreken met je stem" aan en is de spraakdetectie gedownload,
 dan luistert tijdens ARIA's antwoord ook de spraakdetectie mee: dan kan ARIA ook stoppen als je niet harder praat dan haar
 echo. Dat gebeurt alleen als de webweergave meldt dat
 haar echo-onderdrukking aan staat (gemeld, niet gemeten), niet in de eerste halve seconde van een antwoord, en (nog) niet
@@ -491,14 +491,14 @@ CUDA-bouw mislukte). **Advies:** de videokaart standaard uit laten. Er komen gee
 
 ## Spraakplan fase 5: onderbreken met je stem – onderzocht (B376) (28-11)
 
-⏳ Op de werktak `claude/spraak-fase-5` (meetscript en documentatie, niets in de app). **Gemeten** (nagebootste echo):
+✅ Samengevoegd (PR #580). **Gemeten** (nagebootste echo):
 de huidige manier van onderbreken mist veel (7–16 van 21 keer) omdat de galm van ARIA's stem hem in de war brengt.
 Echo-onderdrukking plus de spraakdetectie die ARNET al heeft, werkt veel beter: nooit te vroeg, nooit gemist, binnen
 ±0,45 s, zolang de luidsprekers niet even hard zijn als jij. Ruisonderdrukking helpt niet. **Voorstel (wacht op
 akkoord):** onderbreken op spraakdetectie bouwen; met harde luidsprekers dichtbij blijft een koptelefoon het advies.
 ## Spraakplan fase 4b: meeschrijven met Kroko NL (B375) (28-11)
 
-⏳ Op de werktak `claude/spraak-fase-4b-inbouw`. Nieuwe keuze in Voice Studio → Snelheid van gesprekken → Meeschrijven:
+✅ Samengevoegd (PR #582). Nieuwe keuze in Voice Studio → Snelheid van gesprekken → Meeschrijven:
 na een klik downloadt ARNET Kroko-ASR NL (156 MB, Banafo, CC-BY-SA) en daarna zie je tijdens het praten al wat ARIA
 verstaat ("Voorlopig: …"). De tekst die ARIA echt gebruikt, komt nog steeds van Parakeet of Whisper, met je eigen woorden.
 Standaard uit. Getest: kerntests met een nagebootst meeschrijfprogramma, Vitest, een echte run op Linux (de tekst loopt ±1 s
@@ -509,7 +509,7 @@ Na de review: loslaten geeft de opname goedkoop vrij (`STOP`), het hulpprogramma
 herstart midden in een opname, de downloadknop alleen als het programma er is, licentie overal "CC-BY-SA".
 ## Spraakplan fase 4b: Kroko NL gemeten (B374) (27-11)
 
-⏳ Op de werktak `claude/spraak-fase-4b` (alleen meetscript en documentatie). Het Nederlandse meeschrijfmodel Kroko-ASR NL
+✅ Samengevoegd (PR #579). Het Nederlandse meeschrijfmodel Kroko-ASR NL
 (Banafo, CC-BY-SA, 156 MB) is in de testomgeving gemeten en weer verwijderd. **Uitkomst** (computerstemmen): iets minder
 woordfouten dan Parakeet (11,0 % tegen 13,3 %), veel beter bij korte antwoorden (15 % tegen 40 %), de eerste woorden
 staan er 1,1 s na het begin van het praten en worden niet meer herschreven. **Advies (wacht op akkoord):** inbouwen als
@@ -517,7 +517,7 @@ extra keuze voor meeschrijven, maar eerst testen met jouw eigen stem. Niets in d
 
 ## Spraakplan fase 4a: Parakeet blijvend geladen (B373) (27-11)
 
-⏳ Op de werktak `claude/spraak-fase-4a`. ARIA verstaat je met Parakeet na de eerste vraag veel sneller: het model
+✅ Samengevoegd (PR #578). ARIA verstaat je met Parakeet na de eerste vraag veel sneller: het model
 blijft geladen in een klein eigen hulpprogramma (`arnet-parakeet`, zonder netwerk). **Gemeten** (echt, hier gebouwd):
 eerste vraag ±2 s, daarna 0,25 s per vraag (met eigen woorden 0,46 s), tegen ±1,8–2,3 s per vraag nu. Na 10 minuten
 niets doen ruimt ARNET het weer op; gaat er iets mis, dan gebruikt ARNET het oude losse programma (lukt het
@@ -528,7 +528,7 @@ volgende release, met Parakeet): stel ARIA twee vragen achter elkaar; bij Stempr
 "Parakeet TDT v3 (blijvend geladen)" en een veel kortere tijd.
 ## Spraakplan fase 4a/4b: onderzocht (B372) (27-11)
 
-⏳ Op de werktak `claude/spraak-fase-4` (alleen documentatie en het meetscript). **Gemeten:** Parakeet blijvend
+✅ Samengevoegd (PR #577). **Gemeten:** Parakeet blijvend
 geladen zou per vraag ±1,6 s schelen (1,81 s → 0,24 s; met eigen woorden 2,28 s → 0,43 s; Python-benadering).
 **Niet gebouwd:** de server die in het Sherpa-ONNX-pakket zit, luistert op het hele netwerk en kan niet beperkt worden
 tot alleen deze computer; dat past niet bij "spraak blijft lokaal". **Voorstel (wacht op akkoord):** een eigen klein
@@ -536,7 +536,7 @@ hulpprogramma `arnet-parakeet` zonder netwerkpoort. Voor meeschrijven (fase 4b) 
 het enige Nederlandse streamingmodel; eerst meten, na akkoord voor die download.
 ## Spraakplan fase 3: je eigen woorden (B371) (27-11)
 
-⏳ Op de werktak `claude/spraak-fase-3`. ARIA verstaat namen uit je eigen winkel beter: je bedrijfsnaam, je best
+✅ Samengevoegd (PR #575). ARIA verstaat namen uit je eigen winkel beter: je bedrijfsnaam, je best
 verkopende producten, klanten en leveranciers uit Relaties, en een eigen woordenlijst (Voice Studio → Eigen woorden).
 Parakeet krijgt ze als "hotwords" (met een klein extra bestand van 1 MB), Whisper als korte hint bij vragen van
 3 seconden of langer, en daarna zet ARNET een verkeerd verstane naam voorzichtig terug ("humora lampen" → "Lumora
@@ -549,7 +549,7 @@ verstaat), zeg hem daarna in een zin tegen ARIA; bij Stemprestaties zie je "verb
 rechtzette. Heb je Parakeet al, druk dan bij Eigen woorden op "Downloaden (1 MB)".
 ## Spraakplan fase 2: spraakdetectie en Whisper-venster (B366) (27-11)
 
-⏳ Op de werktak `claude/spraak-fase-2`. Projectakkoord voor spraakplan fase 2–6 (fase 7 online, grote downloads en
+✅ Samengevoegd (PR #572). Projectakkoord voor spraakplan fase 2–6 (fase 7 online, grote downloads en
 releases apart). **Veranderd:** ARNET luistert eerst of er echt gesproken wordt (spraakdetectie Silero VAD, 1 MB, na
 een klik in Voice Studio of samen met Parakeet). Bij stilte, ruis, muziek of tikken start de spraakherkenning niet en
 zegt ARIA eerlijk "niets verstaan". Whisper small "snel" kijkt nu naar een ruimer stuk van de opname, zodat korte
@@ -562,7 +562,7 @@ Achtergrondgepraat van anderen telt nog als spraak. **Hoe test je het zelf:** Vo
 "niets verstaan"; zeg daarna "ja": dat komt door. Bij Stemprestaties staat "spraakdetectie" bij de herkenning.
 ## Spraakplan fase 0 en 1 (B362) (27-11)
 
-⏳ Op de werktak `claude/spraak-fase-0-1`. **Gemeten** (`docs/SPRAAK-METING.md`, met computerstemmen, geen echte
+✅ Samengevoegd (PR #570). **Gemeten** (`docs/SPRAAK-METING.md`, met computerstemmen, geen echte
 microfoon): Parakeet maakt 5 % woordfouten in schone zinnen in 0,25 s per zin, Whisper base 15 %, Whisper turbo
 5 % maar ±18 s; het oude filter gooide 56 goed herkende korte antwoorden weg, het nieuwe geen. Niet gemeten: of een
 verzonnen los "ja" bij tikken of achtergrondgeluid nog wordt tegengehouden (alleen een kerntest met tikken). **Veranderd:** een kort
@@ -574,7 +574,7 @@ app-whisper, en spraakdetectie (VAD) tegen verzonnen zinnen bij ruis.
 
 ## Gebeurteniswerk als mail klaarzetten (B355) (27-11)
 
-⏳ Op de werktak `claude/mail-via-goedkeuring-b355`. Bij afgerond werk uit een gebeurtenis (factuur betaald, offerte
+✅ Samengevoegd (PR #564). Bij afgerond werk uit een gebeurtenis (factuur betaald, offerte
 geaccepteerd, nieuwe klant) staat op Taken → "Vanzelf na een gebeurtenis" → "Werk uit een gebeurtenis" de knop "Als mail
 klaarzetten". Je ziet ontvanger, onderwerp en tekst, past ze aan en drukt "Klaarzetten voor goedkeuring": de mail staat
 dan bij Goedkeuringen en gaat pas via Gmail of Outlook weg als jij hem goedkeurt. Per werk staat hooguit één mail open; is die
@@ -606,7 +606,7 @@ van de checklist sturen.
 
 ## Voorraad in twee richtingen (B349) (27-11)
 
-⏳ Op de werktak `claude/voorraad-twee-richtingen-b349` (nog geen PR). Nieuwe schakelaar bij Webshop → Voorraad gelijk
+✅ Samengevoegd (PR #556). Nieuwe schakelaar bij Webshop → Voorraad gelijk
 houden: "Verkopen in andere winkels ook van de leidende voorraad afhalen" (standaard uit). Aan: een nieuwe verkoop op
 bol.com of WooCommerce gaat (na jouw goedkeuring of als routine binnen je grenzen) ook van de voorraad in de leidende
 winkel af, per verkoopregel één keer. Databaseversie 81. Getest: kerntests, Vitest-test voor de schakelaar en
@@ -617,7 +617,7 @@ bestellingen terugzetten.
 
 ## Cijfers van TikTok en Instagram (B350) (27-11)
 
-⏳ Op de werktak `claude/sociale-cijfers-b350`. Bij Groei staat een kaart "Cijfers van TikTok en Instagram" met de knop
+✅ Samengevoegd (PR #555). Bij Groei staat een kaart "Cijfers van TikTok en Instagram" met de knop
 "Cijfers ophalen": volgers, likes en per video of post de weergaven, likes en reacties (alleen lezen). De runtime haalt
 ze ook één keer per dag op als een kanaal gekoppeld is; ARIA kent de stand met datum. Getest tegen een nagebootste
 server, **niet** tegen het echte TikTok of Instagram. **Voor de founder:** in je TikTok-app (developers.tiktok.com) de
@@ -1016,7 +1016,7 @@ qwen2.5:7b (anders gestelde vraag: 66). Rapport met logboek per vraag: `reports/
 
 ## ARNET Studio: de werkplek (B256) (22-11)
 
-🔄 Op de werktak `claude/aria-2d5-animation-engine-hlxsnj`, nog niet samengevoegd (uitleg: `docs/STUDIO.md`).
+✅ Samengevoegd (PR #452) (uitleg: `docs/STUDIO.md`).
 ARNET ziet eruit als een professioneel desktopprogramma: titelbalk van 36 px met eigen vensterknoppen, vaste
 zijbalk links, ARIA rechts, een randloos donker werkvlak en een startscherm bij elke start (uit te zetten).
 Getest met tests, in de browser en in de echte app op Linux; niet op Windows of Mac. ⏳ Open:
@@ -1097,14 +1097,14 @@ stem, Windows en macOS. ⏳ Open:
 
 ## ARIA 2.5D tekent met PixiJS (B231) (20-11)
 
-🔄 Op de werktak `claude/aria-2d5-animation-engine-hlxsnj`, nog niet samengevoegd. ARIA 2.5D gebruikt nu PixiJS
+✅ Samengevoegd (PR #452). ARIA 2.5D gebruikt nu PixiJS
 (jouw keuze) in plaats van een eigen tekenroutine; uiterlijk en beweging blijven gelijk. Getest met tests, in de
 browser met de beveiligingsregels van de app en in de echte app op Linux; niet op Windows/macOS of met een
 grafische kaart.
 
 ## ARNET Visual Engine 3D (B229) (20-11)
 
-🔄 Op de werktak `claude/aria-2d5-animation-engine-hlxsnj`, nog niet samengevoegd (uitleg: `docs/VISUAL-ENGINE-3D.md`).
+✅ Samengevoegd (PR #452) (uitleg: `docs/VISUAL-ENGINE-3D.md`).
 Three.js en React Three Fiber zitten erin (zonder drei, jouw keuze). Eerste toepassing: het **3D-web** onder
 Dashboard → ARNET Brain → Vergroten → 3D (draaien, van boven en onder, zoomen, onderdelen aanklikken; licht alleen
 bij echte gebeurtenissen). Bij Instellingen → Weergave: 3D-kwaliteit (automatisch, Eco, Balanced, Ultra) en
@@ -1117,7 +1117,7 @@ of met een grafische kaart. ⏳ Open:
 
 ## ARIA 2.5D: het levende portret (B228) (20-11)
 
-🔄 Op de werktak `claude/aria-2d5-animation-engine-hlxsnj`, nog niet samengevoegd (uitleg: `docs/ARIA-2D5.md`).
+✅ Samengevoegd (PR #452) (uitleg: `docs/ARIA-2D5.md`).
 Bij Instellingen → Weergave kies je 2D (vast portret), 2.5D (de goedgekeurde ARIA die leeft) of 3D (personage).
 2.5D: ademen, knipperen, kijken, hoofd draaien en knikken met diepte, uitdrukkingen, mond op het echte geluid;
 de achtergrond staat stil. ARIA volgt de stem en het werk dat zij uitzette. Master en lagen zijn door jou
