@@ -52,7 +52,7 @@ export function rankLocalKnowledge<T extends Entry>(rows: readonly T[], query: s
     .filter((item) => browsing || item.score > 0)
     .sort((a, b) => b.score - a.score ||
       (a.row.topic < b.row.topic ? -1 : a.row.topic > b.row.topic ? 1 : 0))
-    .slice(0, 25)
+    .slice(0, 50)
     .map(({ row }) => row);
 }
 

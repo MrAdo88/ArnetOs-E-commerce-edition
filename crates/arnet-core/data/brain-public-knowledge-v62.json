@@ -178,5 +178,140 @@
     "title_en": "How computers work",
     "explanation_nl": "Een processor voert instructies uit. Het werkgeheugen houdt tijdelijk gegevens beschikbaar; opslag bewaart bestanden ook nadat de stroom uitgaat.",
     "explanation_en": "A processor executes instructions. Working memory temporarily holds data, while storage retains files after power is switched off."
+  },
+  {
+    "topic": "gross-margin",
+    "category": "ecommerce",
+    "keywords": "brutomarge marge margin kostprijs inkoopprijs winstmarge gross",
+    "title_nl": "Brutomarge",
+    "title_en": "Gross margin",
+    "explanation_nl": "Brutomarge is de omzet exclusief btw minus directe inkoop- en variabele orderkosten (zoals verzending en betaalkosten), gedeeld door de omzet exclusief btw. Het laat zien hoeveel ruimte er overblijft voor marketing en vaste lasten.",
+    "explanation_en": "Gross margin is net revenue excluding tax minus direct product and variable order costs (such as shipping and payment fees), divided by net revenue. It shows how much room remains for marketing and fixed overhead."
+  },
+  {
+    "topic": "break-even-roas",
+    "category": "ecommerce",
+    "keywords": "roas break-even breakeven rendement advertenties adspend",
+    "title_nl": "Break-even ROAS",
+    "title_en": "Break-even ROAS",
+    "explanation_nl": "Break-even ROAS is 1 gedeeld door je brutomarge als decimaal. Bij een brutomarge van 40 procent (0,40) is de break-even ROAS 2,5: pas daarboven levert een advertentie directe bijdragewinst op.",
+    "explanation_en": "Break-even ROAS equals 1 divided by your gross margin as a decimal. With a 40 percent (0.40) gross margin, break-even ROAS is 2.5: only above that point does an ad generate positive contribution profit."
+  },
+  {
+    "topic": "conversion-rate",
+    "category": "ecommerce",
+    "keywords": "conversie conversieratio cro conversion rate webshop bezoekers",
+    "title_nl": "Conversieratio (CRO)",
+    "title_en": "Conversion rate (CRO)",
+    "explanation_nl": "De conversieratio is het aantal bestellingen gedeeld door het aantal sessies maal 100 procent. Je verhoogt conversie het betrouwbaarst met scherpe productfoto's, duidelijke levertijd, vooraf zichtbare verzendkosten en een snelle afrekenpagina.",
+    "explanation_en": "Conversion rate is the number of orders divided by sessions times 100 percent. The most reliable improvements come from clear product photos, honest delivery times, upfront shipping costs and a fast checkout."
+  },
+  {
+    "topic": "average-order-value",
+    "category": "ecommerce",
+    "keywords": "aov orderwaarde bestelwaarde bundel upsell cross-sell",
+    "title_nl": "Gemiddelde orderwaarde (AOV)",
+    "title_en": "Average order value (AOV)",
+    "explanation_nl": "De gemiddelde orderwaarde (AOV) is de totale omzet gedeeld door het aantal bestellingen. AOV stijgt vaak met logische productbundels, staffelkorting op verbruiksartikelen en een drempel voor gratis verzending net boven de huidige AOV.",
+    "explanation_en": "Average order value (AOV) is total revenue divided by the number of orders. AOV often grows through logical product bundles, volume tiers on consumables and a free-shipping threshold just above the current AOV."
+  },
+  {
+    "topic": "customer-acquisition-cost",
+    "category": "ecommerce",
+    "keywords": "cac acquisitiekosten klantkosten marketingkosten cpa",
+    "title_nl": "Klantwervingskosten (CAC)",
+    "title_en": "Customer acquisition cost (CAC)",
+    "explanation_nl": "Klantwervingskosten (CAC) zijn de totale marketing- en advertentiekosten gedeeld door het aantal nieuwe klanten in dezelfde periode. Voor gezonde groei moet de bijdragemarge van een klant over de tijd duidelijk hoger liggen dan de CAC.",
+    "explanation_en": "Customer acquisition cost (CAC) is total marketing and ad spend divided by new customers acquired in the same period. Sustainable growth requires a customer's contribution margin over time to clearly exceed CAC."
+  },
+  {
+    "topic": "customer-lifetime-value",
+    "category": "ecommerce",
+    "keywords": "ltv clv klantwaarde herhaalaankoop retentie retention",
+    "title_nl": "Klantwaarde (LTV)",
+    "title_en": "Customer lifetime value (LTV)",
+    "explanation_nl": "Klantwaarde (LTV) is de totale bijdragemarge die één klant gemiddeld oplevert tijdens de hele klantrelatie. Herhaalaankopen door goede service en relevante opvolging verkleinen je afhankelijkheid van steeds duurdere advertentieklikken.",
+    "explanation_en": "Customer lifetime value (LTV) is the total contribution margin one customer generates across the full relationship. Repeat purchases driven by reliable service and timely follow-ups reduce dependence on paid clicks."
+  },
+  {
+    "topic": "reorder-point",
+    "category": "ecommerce",
+    "keywords": "voorraad herbestelpunt veiligheidsvoorraad levertijd stockout inventory",
+    "title_nl": "Herbestelpunt en veiligheidsvoorraad",
+    "title_en": "Reorder point and safety stock",
+    "explanation_nl": "Het herbestelpunt is de gemiddelde dagverkoop maal de levertijd van de leverancier, plus een veiligheidsvoorraad voor verkooppieken of vertraging. Zo voorkom je zowel uitverkochte bestsellers als onnodig vastgezet werkkapitaal.",
+    "explanation_en": "The reorder point equals average daily sales multiplied by supplier lead time, plus safety stock for demand spikes or delays. This helps prevent both out-of-stock bestsellers and excess tied-up cash."
+  },
+  {
+    "topic": "cashflow-vs-profit",
+    "category": "ecommerce",
+    "keywords": "kasstroom cashflow winst liquiditeit werkkapitaal voorfinanciering",
+    "title_nl": "Kasstroom versus winst",
+    "title_en": "Cash flow versus profit",
+    "explanation_nl": "Winst op de resultatenrekening betekent nog niet dat het geld op je bankrekening staat. Voorfinanciering van voorraad, openstaande facturen en btw-afdracht kosten eerst kasgeld; bewaak daarom altijd je liquiditeitsbuffer naast je winst.",
+    "explanation_en": "Accounting profit does not automatically mean cash in the bank. Inventory prepayments, unpaid invoices and tax remittances consume cash first, so always track your cash buffer alongside net profit."
+  },
+  {
+    "topic": "abandoned-cart",
+    "category": "ecommerce",
+    "keywords": "winkelwagen verlaten checkout afrekenen herinnering cart",
+    "title_nl": "Verlaten winkelwagen",
+    "title_en": "Abandoned cart recovery",
+    "explanation_nl": "Bezoekers verlaten een winkelwagen meestal door onverwachte verzendkosten, verplicht een account aanmaken of onduidelijke levertijd. Los eerst die drempels op en stuur alleen met toestemming een korte, behulpzame herinnering zonder direct marge weg te geven.",
+    "explanation_en": "Shoppers most often abandon carts because of surprise shipping fees, forced account creation or unclear delivery times. Fix those checkout frictions first, and only with consent send a short helpful reminder before discounting."
+  },
+  {
+    "topic": "return-rate-reduction",
+    "category": "ecommerce",
+    "keywords": "retour retouren retourpercentage maattabel beschrijving returns",
+    "title_nl": "Retouren verminderen",
+    "title_en": "Reducing product returns",
+    "explanation_nl": "Retouren drukken de marge dubbel door verzend-, controle- en herverpakkingskosten. Heldere maattabellen, kleurechte foto's, eerlijke materiaalinformatie en stevige verpakking verlagen retouren zonder de klantbeleving te schaden.",
+    "explanation_en": "Returns hurt margin twice through shipping, inspection and repackaging costs. Accurate sizing charts, color-true photography, honest material descriptions and sturdy packaging lower return rates without hurting customer trust."
+  },
+  {
+    "topic": "product-page-copy",
+    "category": "ecommerce",
+    "keywords": "producttekst productbeschrijving productpagina seo copywriting",
+    "title_nl": "Sterke producttekst",
+    "title_en": "Clear product copy",
+    "explanation_nl": "Een sterke producttekst opent met het concrete voordeel voor de klant en geeft daarna feitelijke specificaties, afmetingen, gebruik en onderhoud. Vermijd holle reclamekreten en beantwoord de belangrijkste klantvragen direct op de pagina.",
+    "explanation_en": "Effective product copy opens with the concrete customer benefit followed by factual specifications, dimensions, usage and care. Avoid vague hype and answer the most common buyer doubts directly on the page."
+  },
+  {
+    "topic": "ad-diagnostics",
+    "category": "ecommerce",
+    "keywords": "ctr cpm cpc advertentie campagne meta google diagnostiek",
+    "title_nl": "Advertenties diagnosticeren",
+    "title_en": "Diagnosing ad performance",
+    "explanation_nl": "Beoordeel een advertentiecampagne stap voor stap in de trechter: lage CTR wijst op de creatie of doelgroep, veel klikken maar weinig toevoegingen aan de winkelwagen wijst op aanbod of productpagina, en afhakers bij het afrekenen wijzen op verzendkosten of vertrouwen.",
+    "explanation_en": "Diagnose ad campaigns funnel step by step: low CTR points to creative or audience mismatch, strong clicks with few add-to-carts point to offer or product page issues, and checkout drop-offs point to shipping cost or trust gaps."
+  },
+  {
+    "topic": "pricing-strategy",
+    "category": "ecommerce",
+    "keywords": "prijs prijsstrategie korting marge positionering pricing",
+    "title_nl": "Prijsstrategie en kortingen",
+    "title_en": "Pricing strategy and discounts",
+    "explanation_nl": "Een prijsverlaging gaat rechtstreeks van de winst af: bij 30 procent marge vraagt 10 procent korting om 50 procent meer verkoopvolume voor dezelfde brutowinst. Werk liever met duidelijke waarde, bundels of afgebakende acties dan met doorlopende kortingen.",
+    "explanation_en": "Every price cut comes straight out of profit: at a 30 percent margin, a 10 percent discount requires 50 percent more unit volume just to keep the same gross profit. Favor clear value, bundles or bounded promotions over permanent discounting."
+  },
+  {
+    "topic": "email-retention",
+    "category": "ecommerce",
+    "keywords": "email nieuwsbrief retentie welkomstmail herhaalaankoop newsletter",
+    "title_nl": "E-mailretentie en klantbinding",
+    "title_en": "Email retention",
+    "explanation_nl": "E-mail is een eigen kanaal zonder klikkosten per bezoek. Een korte welkomstreeks, duidelijke verzendupdates, praktische gebruikstips na levering en een tijdige herinnering bij verbruiksproducten verhogen herhaalaankopen op een rustige manier.",
+    "explanation_en": "Email is an owned channel without per-click ad costs. A concise welcome sequence, clear shipping updates, practical post-delivery tips and timely replenishment reminders grow repeat orders steadily."
+  },
+  {
+    "topic": "customer-support-deescalation",
+    "category": "ecommerce",
+    "keywords": "klantenservice klacht de-escalatie antwoordmail support",
+    "title_nl": "Klantenservice en de-escalatie",
+    "title_en": "Customer support de-escalation",
+    "explanation_nl": "Erken bij een klacht eerst kort het ongemak, benoem alleen gecontroleerde feiten over de bestelling en bied één concrete volgende stap met realistische termijn. Beloof nooit zonder controle een vergoeding of vaste verzenddatum.",
+    "explanation_en": "When handling a complaint, first briefly acknowledge the inconvenience, state only verified order facts and offer one concrete next step with a realistic timeline. Never promise a refund or fixed delivery date without checking."
   }
 ]
