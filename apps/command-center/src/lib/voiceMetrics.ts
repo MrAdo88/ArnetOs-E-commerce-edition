@@ -44,7 +44,13 @@ let turns: VoiceTurn[] = load();
 let active: VoiceTurn | null = null;
 let seq = turns.reduce((m, t) => Math.max(m, t.id), 0);
 const listeners = new Set<() => void>();
+let coreReporter: ((step: string, ms: number, ok: boolean) => void) | null = null;
 const now = () => (typeof performance !== "undefined" ? performance.now() : Date.now());
+
+/** B433 (Harness 2.0): koppel de kern-opslag zodat voltooide/mislukte spraakbeurten ook in SQLite bewaard blijven. */
+export function setCoreReporter(fn: ((step: string, ms: number, ok: boolean) => void) | null) {
+  coreReporter = fn;
+}
 
 function load(): VoiceTurn[] {
   try {
@@ -78,6 +84,10 @@ export function mark(stage: VoiceStage, at = now(), turnId?: number) {
   const t = active;
   if (!t || (turnId !== undefined && t.id !== turnId) || t.t[stage] !== undefined) return;
   t.t[stage] = at;
+  if (stage === "eersteGeluid" && coreReporter) {
+    const tot = total(t);
+    if (tot !== null) coreReporter("spraak.keten", Math.round(tot), true);
+  }
   changed();
 }
 
@@ -89,6 +99,9 @@ export function note(meta: Partial<Pick<VoiceTurn, "stt" | "sttMs" | "tts" | "ai
 
 export function fail(message: string) {
   if (!active) return;
+  if (!active.error && !active.t.eersteGeluid && coreReporter && active.t.spraakEinde !== undefined) {
+    coreReporter("spraak.keten", Math.max(0, Math.round(now() - active.t.spraakEinde)), false);
+  }
   active.error = message.slice(0, 160);
   changed();
 }
