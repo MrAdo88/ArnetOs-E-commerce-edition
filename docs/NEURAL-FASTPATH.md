@@ -6,7 +6,7 @@ wat er al is (B208, één brein): geen tweede geheugen, router of beheer van AI-
 | Fase | Onderdeel | Stand |
 |---|---|---|
 | 0 | Onderzoek en nulmeting | ✅ 7-12-2026 |
-| 1 | Resourcemonitor, geheugen- en videokaartbeveiliging (B433) | ✅ gebouwd |
+| 1 | Resourcemonitor, geheugen- en videokaartbeveiliging (B434) | ✅ gebouwd |
 | 2 | Sessiegeheugen en antwoordcache | ⏳ |
 | 3 | Intentrouter | ⏳ wacht op akkoord |
 | 4 | Lokale AI (llama.cpp via Ollama) | ⏳ wacht op akkoord |
