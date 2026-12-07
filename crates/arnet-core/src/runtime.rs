@@ -346,12 +346,10 @@ fn run(conn: &Connection, paths: &Paths, opts: &Options, report: &mut Report) ->
 
     // 1a2. Takenmotor (B61): werkstromen die agents zelf plannen en uitvoeren.
     // Neural FastPath fase 1: in de geheugennoodstand wacht werk dat een lokaal model moet laden (instelling,
-    // standaard uit). Het blijft in de wachtrij en gaat verder zodra er weer ruimte is.
+    // standaard uit). Het blijft in de wachtrij en gaat verder zodra er weer ruimte is. Goedgekeurde acties gaan door.
     guard(paths)?;
-    let geheugen_wacht = crate::resourcemonitor::achtergrond_wacht(paths, &settings);
-    if !geheugen_wacht {
-        report.work = crate::werk::step(conn, paths, &settings, &opts.endpoints)?;
-    }
+    let geheugen_wacht = crate::resourcemonitor::achtergrond_wacht(conn, paths, &settings);
+    report.work = crate::werk::ronde(conn, paths, &settings, &opts.endpoints, !geheugen_wacht)?;
 
     // 1a2b. Assistent (B80): klaar werk van het team als één antwoord in het gesprek zetten.
     guard(paths)?;
@@ -370,7 +368,9 @@ fn run(conn: &Connection, paths: &Paths, opts: &Options, report: &mut Report) ->
     // 1c. Klantenservice-agent: nieuwe klantmails lezen (alleen lezen) en concepten schrijven.
     guard(paths)?;
     klantenservice::revert_rejected(conn)?;
-    if klantenservice::is_configured(&settings) && klantenservice::check_due(conn)? {
+    // Met AI-concepten wacht ook dit in de geheugennoodstand: de mails blijven op de server en komen daarna.
+    let mail_wacht = geheugen_wacht && settings.support_ai;
+    if !mail_wacht && klantenservice::is_configured(&settings) && klantenservice::check_due(conn)? {
         report.support = Some(support_step(conn, paths, &settings, &opts.endpoints));
     }
 
@@ -504,7 +504,9 @@ fn run(conn: &Connection, paths: &Paths, opts: &Options, report: &mut Report) ->
     guard(paths)?;
     report.delegated_research = crate::research_delegation::tick(conn, paths, !settings.demo_mode)?;
     guard(paths)?;
-    report.briefing = ceo::daily_briefing(conn, paths, &settings, &opts.endpoints)?.is_some();
+    if !geheugen_wacht {
+        report.briefing = ceo::daily_briefing(conn, paths, &settings, &opts.endpoints)?.is_some();
+    }
 
     // 4b. B415: uitgestelde nacontrole (na ≥ 5 min) en eind-van-de-dagcontrole voor winkelroutines (alleen lezen, nooit opnieuw schrijven).
     guard(paths)?;
@@ -689,11 +691,17 @@ mod tests {
         save_settings(&p, &s).unwrap();
         let w = crate::werk::create(&conn, &p, &crate::werk::NewWork { agent_id: "marketing".into(), title: "Proef".into(), description: "Proef".into(), required_outputs: String::new(), acceptance_criteria: String::new(), priority: 2 }).unwrap();
         NEP_RAM.with(|r| r.set(Some(Some((16_000, 300)))));
-        assert_eq!(tick(&conn, &p, &opts).unwrap().work, 0);
+        // Onderbroken werk: het herstel (en dus ook goedgekeurde acties) gaat in de noodstand wel door.
+        let o = crate::werk::create(&conn, &p, &crate::werk::NewWork { agent_id: "marketing".into(), title: "Onderbroken".into(), description: "Proef".into(), required_outputs: String::new(), acceptance_criteria: String::new(), priority: 2 }).unwrap();
+        conn.execute("UPDATE work_items SET state = ?1, lease_until = NULL WHERE id = ?2", rusqlite::params![crate::werk::RUNNING, o.id]).unwrap();
+        let r = tick(&conn, &p, &opts).unwrap();
+        assert_eq!((r.work, r.briefing), (0, false), "ook de briefing laadt nu geen model");
         let nu = crate::werk::get(&conn, w.id).unwrap();
         assert_eq!((nu.state.as_str(), nu.attempts), (crate::werk::QUEUED, 0), "wachten kost geen poging");
+        assert_eq!(crate::werk::get(&conn, o.id).unwrap().state, crate::werk::QUEUED, "herstel ging door");
         NEP_RAM.with(|r| r.set(Some(Some((16_000, 9_000)))));
-        assert_eq!(tick(&conn, &p, &opts).unwrap().work, 1);
+        let r = tick(&conn, &p, &opts).unwrap();
+        assert!(r.work >= 1 && r.briefing, "daarna haalt ARNET het in");
     }
 
     #[test]

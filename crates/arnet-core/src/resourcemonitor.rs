@@ -10,13 +10,15 @@
 //! - **Videokaart** (instelling `gpu_beveiliging`, standaard uit): is de NVIDIA-kaart uitgevallen of te klein, dan
 //!   vraagt ARNET Ollama om alleen de processor te gebruiken (`gpu_lagen`).
 //!
-//! Zuinig: het werkgeheugen lezen is één systeemaanroep (per ronde van de runtime). `nvidia-smi` start een
+//! Zuinig: het werkgeheugen lezen (per ronde van de runtime) is op Windows één systeemaanroep, op Linux één klein
+//! bestand en op macOS twee korte hulpprogramma's. `nvidia-smi` start een
 //! programma en draait daarom alleen als het scherm of de videokaartbeveiliging erom vraagt, hooguit één keer per
 //! `GPU_GELDIG`.
 
 use crate::db::err;
 use crate::ollama_beheer::Loaded;
 use crate::store::{append_log, Paths, Settings};
+use crate::studio_engine::Proef;
 use rusqlite::Connection;
 use serde::Serialize;
 use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
@@ -202,10 +204,11 @@ impl GpuStand {
     }
 }
 
-/// `uitvoer`: `None` = `nvidia-smi` ontbreekt of antwoordt niet; anders (gelukt, tekst).
-fn lees_nvidia(uitvoer: Option<(bool, String)>) -> GpuStand {
-    let Some((gelukt, tekst)) = uitvoer else {
-        return GpuStand::zonder("geen", "Geen NVIDIA-kaart die ARNET kan meten. Lokale AI werkt dan op de processor of op een kaart die Ollama zelf kiest.");
+fn lees_nvidia(uitvoer: Proef) -> GpuStand {
+    let (gelukt, tekst) = match uitvoer {
+        Proef::Klaar(gelukt, tekst) => (gelukt, tekst),
+        Proef::Ontbreekt => return GpuStand::zonder("geen", "Geen NVIDIA-kaart die ARNET kan meten. Lokale AI werkt dan op de processor of op een kaart die Ollama zelf kiest."),
+        Proef::GeenAntwoord => return GpuStand::zonder("onbekend", "De NVIDIA-kaart antwoordde niet op tijd."),
     };
     if tekst.to_lowercase().contains("gpu is lost") {
         return GpuStand::zonder("uitgevallen", "De NVIDIA-kaart is uitgevallen. Start de computer opnieuw om hem te herstellen.");
@@ -225,12 +228,43 @@ fn lees_nvidia(uitvoer: Option<(bool, String)>) -> GpuStand {
 }
 
 static GPU: Mutex<Option<(Instant, GpuStand)>> = Mutex::new(None);
+/// Zo lang wacht een AI-vraag hooguit op de allereerste meting.
+const GPU_WACHT: Duration = Duration::from_secs(2);
+
+/// Geen antwoord op tijd (bijvoorbeeld op een drukke computer) zegt niets nieuws: de vorige stand blijft dan gelden.
+fn na_meting(vorige: Option<GpuStand>, uitvoer: Proef) -> GpuStand {
+    match (vorige, uitvoer) {
+        (Some(v), Proef::GeenAntwoord) => v,
+        (_, u) => lees_nvidia(u),
+    }
+}
 
 /// Meet opnieuw. Het slot is tijdens de meting vrij, zodat een vraag nooit op het scherm hoeft te wachten.
 fn gpu_meten() -> GpuStand {
-    let g = lees_nvidia(crate::studio_engine::probe_output("nvidia-smi", &["--query-gpu=name,memory.total,memory.free,utilization.gpu", "--format=csv,noheader,nounits"]));
-    *slot(&GPU) = Some((Instant::now(), g.clone()));
+    let uitvoer = crate::studio_engine::probe_output("nvidia-smi", &["--query-gpu=name,memory.total,memory.free,utilization.gpu", "--format=csv,noheader,nounits"], Duration::from_secs(8));
+    let mut bewaard = slot(&GPU);
+    let g = na_meting(bewaard.take().map(|(_, g)| g), uitvoer);
+    *bewaard = Some((Instant::now(), g.clone()));
     g
+}
+
+/// Meet op de achtergrond, hooguit één tegelijk.
+fn gpu_verversen() {
+    static BEZIG: AtomicBool = AtomicBool::new(false);
+    struct Vrij;
+    impl Drop for Vrij {
+        fn drop(&mut self) {
+            BEZIG.store(false, Ordering::SeqCst);
+        }
+    }
+    if !BEZIG.swap(true, Ordering::SeqCst) {
+        // Geen draad vrij (juist bij geheugendruk)? Dan komt `Vrij` ook vrij en probeert een volgende vraag het weer.
+        let vrij = Vrij;
+        let _ = std::thread::Builder::new().spawn(move || {
+            let _vrij = vrij;
+            gpu_meten();
+        });
+    }
 }
 
 fn gpu_bewaard() -> Option<(bool, GpuStand)> {
@@ -244,33 +278,34 @@ fn gpu() -> GpuStand {
     }
 }
 
-/// Voor een AI-vraag: de laatst bekende stand telt meteen en wordt zo nodig op de achtergrond ververst. Alleen de
-/// eerste vraag na het starten wacht op de meting.
+/// Voor een AI-vraag: de laatst bekende stand telt meteen en wordt zo nodig op de achtergrond ververst. Is er nog
+/// geen stand (de runtime meet normaal vooraf, zie `bewaak`), dan wacht de vraag hooguit `GPU_WACHT`.
 fn gpu_voor_vraag() -> GpuStand {
     #[cfg(test)]
     if let Some(g) = tests::NEP_GPU.with(|g| g.borrow().clone()) {
         return g;
     }
-    static BEZIG: AtomicBool = AtomicBool::new(false);
-    match gpu_bewaard() {
-        Some((vers, g)) => {
-            if !vers && !BEZIG.swap(true, Ordering::SeqCst) {
-                let start = std::thread::Builder::new().spawn(|| {
-                    gpu_meten();
-                    BEZIG.store(false, Ordering::SeqCst);
-                });
-                // Geen draad vrij (juist bij geheugendruk)? Dan bij een volgende vraag opnieuw proberen.
-                if start.is_err() {
-                    BEZIG.store(false, Ordering::SeqCst);
+    let eind = Instant::now() + GPU_WACHT;
+    loop {
+        match gpu_bewaard() {
+            Some((vers, g)) => {
+                if !vers {
+                    gpu_verversen();
                 }
+                return g;
             }
-            g
+            None if Instant::now() < eind => {
+                gpu_verversen();
+                std::thread::sleep(Duration::from_millis(25));
+            }
+            None => return lees_nvidia(Proef::GeenAntwoord),
         }
-        None => gpu_meten(),
     }
 }
 
 /// Een NVIDIA-kaart die is uitgevallen, geen bruikbare meting geeft of te klein is voor een taalmodel.
+/// Grens: staat `nvidia-smi` nog op een computer met alleen een kaart van een ander merk, dan is de stand "onbekend"
+/// en kiest de beveiliging ook daar voor de processor. Het scherm laat dat zien; de schakelaar uitzetten herstelt het.
 fn gpu_onveilig(g: &GpuStand) -> bool {
     match g.status.as_str() {
         "uitgevallen" | "onbekend" => true,
@@ -319,6 +354,9 @@ impl Stand {
 
 /// Meet het werkgeheugen en werk het niveau bij. Grijpt alleen in als de bescherming aan staat.
 pub fn bewaak(paths: &Paths, settings: &Settings) -> Option<Niveau> {
+    if settings.gpu_beveiliging && gpu_bewaard().is_none() {
+        gpu_verversen();
+    }
     let (_, vrij) = werkgeheugen()?;
     let (nu, legen, regel) = slot(&STAND).verwerk(vrij, settings);
     if legen {
@@ -344,17 +382,21 @@ fn ollama_op_deze_pc(url: &str) -> bool {
 /// Moet nieuw achtergrondwerk wachten? Alleen in de noodstand, en alleen als het een lokaal model zou moeten laden
 /// of een lopende vraag zou hinderen. Is het model al geladen, dan kost doorgaan geen extra geheugen; anders zou
 /// ARNET door zijn eigen model in de noodstand raken en stil blijven staan.
-pub fn achtergrond_wacht(paths: &Paths, settings: &Settings) -> bool {
+pub fn achtergrond_wacht(conn: &Connection, paths: &Paths, settings: &Settings) -> bool {
     let nood = bewaak(paths, settings) == Some(Niveau::Nood);
     if !settings.geheugen_bescherming || !nood || settings.ai_provider != "ollama" || !ollama_op_deze_pc(&settings.ollama_url) {
         return false;
     }
-    moet_wachten(inferentie_actief(), || crate::ollama_beheer::geladen(&settings.ollama_url))
+    let zoekmodel = crate::leren::embed_model(conn).unwrap_or_default();
+    moet_wachten(inferentie_actief(), &zoekmodel, || crate::ollama_beheer::geladen(&settings.ollama_url))
 }
 
 /// Antwoordt Ollama niet, dan is onbekend of er een model bij moet: in de noodstand wacht het werk dan.
-fn moet_wachten(actief: usize, geladen: impl FnOnce() -> Result<Vec<Loaded>, String>) -> bool {
-    actief > 0 || geladen().map_or(true, |m| m.is_empty())
+/// Het kleine zoekmodel (`zoekmodel`) telt niet mee: daarmee kan een agent niet werken.
+fn moet_wachten(actief: usize, zoekmodel: &str, geladen: impl FnOnce() -> Result<Vec<Loaded>, String>) -> bool {
+    let kaal = |n: &str| n.trim().trim_end_matches(":latest").to_string();
+    let zoek = [kaal(zoekmodel), crate::leren::DEFAULT_EMBED_MODEL.to_string()];
+    actief > 0 || geladen().map_or(true, |m| m.iter().all(|l| zoek.contains(&kaal(&l.name))))
 }
 
 // --- Overzicht voor AI Connect ---
@@ -480,16 +522,34 @@ pub(crate) mod tests {
 
     #[test]
     fn videokaart_gezond_uitgevallen_geen_of_onbekend() {
-        let g = lees_nvidia(Some((true, "NVIDIA GeForce MX250, 2048, 1900, 3\nNVIDIA RTX 4070, 12282, 11000, 41\n".into())));
+        let g = lees_nvidia(Proef::Klaar(true, "NVIDIA GeForce MX250, 2048, 1900, 3\nNVIDIA RTX 4070, 12282, 11000, 41\n".into()));
         assert_eq!((g.status.as_str(), g.naam.as_deref(), g.vram_totaal_mb, g.vram_vrij_mb, g.belasting_pct), ("gezond", Some("NVIDIA RTX 4070"), Some(12282), Some(11000), Some(41)));
-        let g = lees_nvidia(Some((true, "NVIDIA GeForce MX250, 2048, 1900, [N/A]".into())));
+        let g = lees_nvidia(Proef::Klaar(true, "NVIDIA GeForce MX250, 2048, 1900, [N/A]".into()));
         assert_eq!((g.status.as_str(), g.belasting_pct), ("gezond", None), "onbekend is geen 0");
         // Echte uitvoer van de testlaptop (7-12-2026), met foutcode 15.
-        let g = lees_nvidia(Some((false, "Unable to determine the device handle for GPU 0000:02:00.0: GPU is lost.  Reboot the system to recover this GPU\n".into())));
+        let g = lees_nvidia(Proef::Klaar(false, "Unable to determine the device handle for GPU 0000:02:00.0: GPU is lost.  Reboot the system to recover this GPU\n".into()));
         assert_eq!((g.status.as_str(), g.vram_vrij_mb), ("uitgevallen", None));
-        assert_eq!(lees_nvidia(None).status, "geen");
-        assert_eq!(lees_nvidia(Some((false, "NVIDIA-SMI has failed".into()))).status, "onbekend");
-        assert_eq!(lees_nvidia(crate::studio_engine::probe_output("nvidia-smi-bestaat-niet", &[])).status, "geen");
+        assert_eq!(lees_nvidia(Proef::Klaar(false, "NVIDIA-SMI has failed".into())).status, "onbekend");
+        assert_eq!(lees_nvidia(crate::studio_engine::probe_output("nvidia-smi-bestaat-niet", &[], Duration::from_secs(8))).status, "geen");
+    }
+
+    /// Een kaart die niet op tijd antwoordt is geen ontbrekende kaart: de beveiliging mag dan niet wegvallen.
+    #[test]
+    fn geen_antwoord_op_tijd_houdt_de_beveiliging_in_stand() {
+        assert!(gpu_onveilig(&na_meting(None, Proef::GeenAntwoord)), "nog niets bekend: veilig kiezen");
+        let uit = GpuStand::zonder("uitgevallen", "");
+        assert_eq!(na_meting(Some(uit.clone()), Proef::GeenAntwoord), uit);
+        let goed = GpuStand { vram_totaal_mb: Some(8192), ..GpuStand::zonder("gezond", "") };
+        assert!(!gpu_onveilig(&na_meting(Some(goed.clone()), Proef::GeenAntwoord)), "een drukke computer zet een goede kaart niet uit");
+        assert_eq!(na_meting(Some(goed), Proef::Klaar(false, "GPU is lost".into())).status, "uitgevallen");
+    }
+
+    #[test]
+    fn een_hangend_programma_wordt_op_tijd_losgelaten() {
+        let (prog, args): (&str, &[&str]) = if cfg!(windows) { ("ping", &["-n", "30", "127.0.0.1"]) } else { ("sleep", &["30"]) };
+        let t = Instant::now();
+        assert_eq!(crate::studio_engine::probe_output(prog, args, Duration::from_millis(200)), Proef::GeenAntwoord);
+        assert!(t.elapsed() < Duration::from_secs(15), "{:?}", t.elapsed());
     }
 
     #[test]
@@ -533,27 +593,31 @@ pub(crate) mod tests {
 
     #[test]
     fn achtergrond_wacht_niet_op_een_model_dat_al_geladen_is() {
-        let model = || Ok(vec![Loaded { name: "x".into(), size_mb: 4700, vram_mb: 0, expires_at: String::new() }]);
-        assert!(!moet_wachten(0, model));
-        assert!(moet_wachten(1, model), "een lopende vraag gaat voor");
-        assert!(moet_wachten(0, || Ok(vec![])));
-        assert!(moet_wachten(0, || Err("geen antwoord".into())));
+        let geladen = |n: &str| Loaded { name: n.into(), size_mb: 4700, vram_mb: 0, expires_at: String::new() };
+        let model = || Ok(vec![geladen("nomic-embed-text:latest"), geladen("x")]);
+        assert!(!moet_wachten(0, "", model));
+        assert!(moet_wachten(1, "", model), "een lopende vraag gaat voor");
+        assert!(moet_wachten(0, "", || Ok(vec![])));
+        assert!(moet_wachten(0, "", || Err("geen antwoord".into())));
+        assert!(moet_wachten(0, "", || Ok(vec![geladen("nomic-embed-text:latest")])), "alleen het zoekmodel is niet genoeg");
+        assert!(moet_wachten(0, "bge-m3", || Ok(vec![geladen("bge-m3:latest")])));
     }
 
     #[test]
     fn alleen_bij_lokale_ai_en_met_de_schakelaar_aan() {
+        let conn = crate::db::open_in_memory().unwrap();
         let d = tempfile::tempdir().unwrap();
         let p = Paths { config_dir: d.path().join("c"), data_dir: d.path().join("d") };
         let basis = Settings { ollama_url: "http://127.0.0.1:9".into(), ..aan() };
         NEP_RAM.with(|r| r.set(Some(Some((16_000, 300)))));
-        assert!(achtergrond_wacht(&p, &basis));
-        assert!(!achtergrond_wacht(&p, &Settings { geheugen_bescherming: false, ..basis.clone() }));
-        assert!(!achtergrond_wacht(&p, &Settings { ai_provider: "openai".into(), ..basis.clone() }));
-        assert!(!achtergrond_wacht(&p, &Settings { ollama_url: "http://192.168.1.5:11434".into(), ..basis.clone() }), "een model op een andere computer kost hier geen geheugen");
+        assert!(achtergrond_wacht(&conn, &p, &basis));
+        assert!(!achtergrond_wacht(&conn, &p, &Settings { geheugen_bescherming: false, ..basis.clone() }));
+        assert!(!achtergrond_wacht(&conn, &p, &Settings { ai_provider: "openai".into(), ..basis.clone() }));
+        assert!(!achtergrond_wacht(&conn, &p, &Settings { ollama_url: "http://192.168.1.5:11434".into(), ..basis.clone() }), "een model op een andere computer kost hier geen geheugen");
         NEP_RAM.with(|r| r.set(Some(None)));
-        assert!(!achtergrond_wacht(&p, &basis), "niet te meten = niet ingrijpen");
+        assert!(!achtergrond_wacht(&conn, &p, &basis), "niet te meten = niet ingrijpen");
         NEP_RAM.with(|r| r.set(Some(Some((16_000, 9_000)))));
-        assert!(!achtergrond_wacht(&p, &basis));
+        assert!(!achtergrond_wacht(&conn, &p, &basis));
     }
 
     #[test]

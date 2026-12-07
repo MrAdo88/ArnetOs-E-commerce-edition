@@ -162,14 +162,24 @@ pub fn parse_df(text: &str) -> Option<u64> {
 
 /// Draait een hulpprogramma kort en zonder zichtbaar venster; None als het niet bestaat of faalt.
 fn probe(program: &str, args: &[&str]) -> Option<String> {
-    probe_output(program, args).and_then(|(ok, out)| ok.then_some(out))
-}
-
-/// Zoals `probe`, maar met de uitvoer als het programma een foutcode geeft: (gelukt, uitvoer). Nodig om een
-/// uitgevallen videokaart te herkennen. None = bestaat niet of reageert niet op tijd.
-pub(crate) fn probe_output(program: &str, args: &[&str]) -> Option<(bool, String)> {
     // PowerShell start op Windows soms traag (eerste keer, virusscanner).
     let secs = if program == "powershell" { 20 } else { 8 };
+    match probe_output(program, args, Duration::from_secs(secs)) {
+        Proef::Klaar(true, out) => Some(out),
+        _ => None,
+    }
+}
+
+/// Uitkomst van een hulpprogramma. "Bestaat niet" en "antwoordt niet" zijn voor een videokaart iets heel anders.
+#[derive(Clone, Debug, PartialEq)]
+pub(crate) enum Proef {
+    Ontbreekt,
+    GeenAntwoord,
+    /// (gelukt, uitvoer); ook met een foutcode kan de uitvoer iets zeggen.
+    Klaar(bool, String),
+}
+
+pub(crate) fn probe_output(program: &str, args: &[&str], max: Duration) -> Proef {
     let mut cmd = Command::new(program);
     cmd.args(args).stdin(Stdio::null()).stdout(Stdio::piped()).stderr(Stdio::null());
     #[cfg(target_os = "windows")]
@@ -177,21 +187,28 @@ pub(crate) fn probe_output(program: &str, args: &[&str]) -> Option<(bool, String
         use std::os::windows::process::CommandExt;
         cmd.creation_flags(0x0800_0000);
     }
-    let mut child = cmd.spawn().ok()?;
-    let end = Instant::now() + Duration::from_secs(secs);
+    let mut child = match cmd.spawn() {
+        Ok(c) => c,
+        Err(e) if e.kind() == std::io::ErrorKind::NotFound => return Proef::Ontbreekt,
+        Err(_) => return Proef::GeenAntwoord,
+    };
+    let end = Instant::now() + max;
     loop {
         match child.try_wait() {
             Ok(Some(_)) => break,
             Ok(None) if Instant::now() < end => std::thread::sleep(Duration::from_millis(25)),
             _ => {
                 let _ = child.kill();
-                let _ = child.wait();
-                return None;
+                // Een programma dat in een kapot stuurprogramma hangt, stopt soms ook na `kill` niet: hier niet op wachten.
+                let _ = std::thread::Builder::new().spawn(move || child.wait());
+                return Proef::GeenAntwoord;
             }
         }
     }
-    let out = child.wait_with_output().ok()?;
-    Some((out.status.success(), String::from_utf8_lossy(&out.stdout).into_owned()))
+    match child.wait_with_output() {
+        Ok(out) => Proef::Klaar(out.status.success(), String::from_utf8_lossy(&out.stdout).into_owned()),
+        Err(_) => Proef::GeenAntwoord,
+    }
 }
 
 /// Meet de hardware van deze computer (een paar seconden).
