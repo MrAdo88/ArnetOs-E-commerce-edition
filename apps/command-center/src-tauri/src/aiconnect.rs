@@ -52,6 +52,17 @@ pub async fn aiconnect_overview() -> Result<AiConnectOverview, String> {
     .await
 }
 
+/// Neural FastPath fase 1: vrij geheugen, processor, videokaart en lopend AI-werk.
+#[tauri::command]
+pub async fn resource_monitor() -> Result<arnet_core::resourcemonitor::Overzicht, String> {
+    let p = paths()?;
+    blocking(move || {
+        let settings = store::load_settings(&p)?;
+        arnet_core::resourcemonitor::overzicht(&db::open(&p)?, &p, &settings)
+    })
+    .await
+}
+
 /// Always finish the progress entry in the worker, including when Ollama panics.
 /// Otherwise a panic leaves done=false and every retry of that model is rejected.
 fn run_ollama_pull(

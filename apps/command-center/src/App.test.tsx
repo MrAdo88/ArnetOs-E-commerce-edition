@@ -1333,6 +1333,55 @@ describe("Command Center", () => {
     expect(row.textContent).toContain("3,2 s");
   });
 
+  const openGeheugen = async () => {
+    await screen.findByText("Systeemstatus");
+    nav("AI Connect");
+    return screen.findByRole("region", { name: "Geheugen en snelheid" });
+  };
+  it("Geheugen en snelheid (FastPath fase 1): de demo verzint geen cijfers en de schakelaar staat standaard uit", async () => {
+    const backend = createMockBackend();
+    render(<App backend={backend} />);
+    const kaart = within(await openGeheugen());
+    expect(await kaart.findByText(/niet te meten/)).toBeTruthy();
+    const schakelaar = kaart.getByRole("checkbox", { name: /Geheugenbescherming/ }) as HTMLInputElement;
+    expect(schakelaar.checked).toBe(false);
+    fireEvent.click(schakelaar);
+    await waitFor(async () => expect((await backend.getSettings()).geheugen_bescherming).toBe(true));
+    expect((await backend.getSettings()).gpu_beveiliging).toBe(false);
+    const videokaart = kaart.getByRole("checkbox", { name: /Videokaartbeveiliging/ }) as HTMLInputElement;
+    await waitFor(() => expect(videokaart.disabled).toBe(false));
+    fireEvent.click(videokaart);
+    await waitFor(async () => expect((await backend.getSettings()).gpu_beveiliging).toBe(true));
+  });
+
+  it("Geheugen en snelheid (FastPath fase 1): toont de noodstand, een uitgevallen videokaart en de tijden van het laatste antwoord", async () => {
+    const base = createMockBackend();
+    const meting: import("./lib/types").ResourceMonitor = {
+      ...(await base.resourceMonitor()),
+      ram_totaal_mb: 16179, ram_vrij_mb: 327, cpu_pct: 88, niveau: "nood", alleen_processor: true, melding: "Er is bijna geen werkgeheugen vrij.",
+      gpu: { status: "uitgevallen", naam: null, vram_totaal_mb: null, vram_vrij_mb: null, belasting_pct: null, uitleg: "De NVIDIA-kaart is uitgevallen." },
+      modellen: [{ name: "mule:v0.3", size_mb: 4702, vram_mb: 0, expires_at: "" }],
+      laatste_antwoord: { model: "mule:v0.3", laden_ms: 12000, prompt_tokens: 2000, prompt_ms: 60000, schrijf_tokens: 60, schrijven_ms: 30000, eerste_token_ms: 72500 },
+    };
+    render(<App backend={{ ...base, resourceMonitor: async () => meting }} />);
+    const kaart = await openGeheugen();
+    await within(kaart).findByText(/Noodstand$/);
+    for (const t of ["0,3 GB van 15,8 GB", "88% bezet", "Uitgevallen", "alleen de processor", "mule:v0.3", "2 woorddelen per seconde", "eerste woord na 72,5 s"]) expect(kaart.textContent).toContain(t);
+  });
+
+  it("Geheugen en snelheid (FastPath fase 1): weigert drempels in de verkeerde volgorde en bewaart goede", async () => {
+    const backend = createMockBackend();
+    render(<App backend={backend} />);
+    const kaart = within(await openGeheugen());
+    const normaal = await kaart.findByLabelText("Normaal boven");
+    fireEvent.change(normaal, { target: { value: "1000" } });
+    fireEvent.click(kaart.getByText("Drempels opslaan"));
+    expect(await kaart.findByText(/van hoog naar laag/)).toBeTruthy();
+    fireEvent.change(normaal, { target: { value: "5000" } });
+    fireEvent.click(kaart.getByText("Drempels opslaan"));
+    await waitFor(async () => expect((await backend.getSettings()).geheugen_drempels_mb).toEqual([5000, 3072, 2048, 1024]));
+  });
+
   it("Alleen gratis AI op deze computer (B230): schakelaar bij AI & Agents slaat meteen op", async () => {
     const backend = createMockBackend();
     render(<App backend={backend} />);

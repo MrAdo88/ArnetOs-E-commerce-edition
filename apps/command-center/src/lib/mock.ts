@@ -1439,6 +1439,9 @@ export function createMockBackend(
     ai_local_only: false,
     training_toestemming: false,
     leerbank_delen: false,
+    geheugen_bescherming: false,
+    gpu_beveiliging: false,
+    geheugen_drempels_mb: [4096, 3072, 2048, 1024],
     ai_rol_klein: "",
     ai_rol_midden: "",
     ai_rol_groot: "",
@@ -2996,6 +2999,8 @@ export function createMockBackend(
       if (next.pinterest_app_id && !/^\d{1,30}$/.test(next.pinterest_app_id)) throw "Het Pinterest app-ID bestaat alleen uit cijfers (developers.pinterest.com → My apps)";
       if (/\s/.test(next.tiktok_client_key)) throw "De TikTok client key bestaat uit letters en cijfers, zonder spaties (developers.tiktok.com → je app)";
       if (!AI_PROVIDERS.some((p) => p.id === next.ai_provider)) throw `Onbekende AI-aanbieder: ${next.ai_provider}`;
+      const d = next.geheugen_drempels_mb;
+      if (d && (d.some((x, i) => i > 0 && x >= d[i - 1]) || d[3] < 256 || d[0] > 262_144)) throw "De geheugendrempels moeten van hoog naar laag lopen, met minstens 256 MB voor de laatste";
       const features = ["google.mail", "google.agenda", "google.bestanden", "microsoft.mail", "microsoft.agenda", "microsoft.bestanden"];
       const badFeature = (next.apps_off ?? []).find((x) => !features.includes(x));
       if (badFeature) throw `Onbekend onderdeel van een koppeling: ${badFeature}`;
@@ -5722,6 +5727,18 @@ Map: ${folder ?? "~"}
         { id: "winkel.prijs", source: "agents", name: "winkel.prijs", description: "De prijs van een product aanpassen", risk: "hoog", external_write: true, permission: 'per agent: recht "winkel schrijven"', available: true, verification: "Na de wijziging opnieuw ophalen uit Shopify, bol.com of WooCommerce en vergelijken" },
         { id: "mcp:arnet_get_tasks", source: "ai_koppeling", name: "arnet_get_tasks", description: "Recente taken van de agents met status en resultaat.", risk: "laag", external_write: false, permission: 'AI-koppeling aan met recht "lezen"', available: false, verification: "De uitkomst is het resultaat" },
       ];
+    },
+    async resourceMonitor() {
+      // Demo: er wordt niets echt gemeten, dus alles is onbekend (geen verzonnen cijfers).
+      return {
+        ram_totaal_mb: null, ram_vrij_mb: null, cpu_pct: null,
+        gpu: { status: "onbekend" as const, naam: null, vram_totaal_mb: null, vram_vrij_mb: null, belasting_pct: null, uitleg: "De demo meet geen videokaart." },
+        modellen: null, cache_bytes: 0, inferentie_actief: 0,
+        achtergrond_bezig: workItems.filter((w) => w.state === "RUNNING").length,
+        achtergrond_wachtrij: workItems.filter((w) => w.state === "QUEUED").length,
+        niveau: null, melding: "Het vrije werkgeheugen is op deze computer niet te meten. ARNET grijpt dan niet in.",
+        bescherming: !!settings.geheugen_bescherming, alleen_processor: false, drempels_mb: settings.geheugen_drempels_mb ?? [4096, 3072, 2048, 1024], laatste_antwoord: null,
+      };
     },
     async toolLatency() {
       // Demo: er draait geen echt gereedschap, dus er is niets gemeten (geen verzonnen tijden).
