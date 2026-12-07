@@ -18,6 +18,7 @@ Legenda: ✅ klaar · 🔄 bezig · ⏳ nog niet gestart · ⛔ geblokkeerd
 
 
 
+<<<<<<< HEAD
 ## Neural FastPath fase 1: geheugen en videokaart bewaken (B434) (07-12)
 
 ✅ Gebouwd, lokaal getest op Windows (uitleg: `docs/NEURAL-FASTPATH.md`).
@@ -26,10 +27,19 @@ Legenda: ✅ klaar · 🔄 bezig · ⏳ nog niet gestart · ⛔ geblokkeerd
 - **Zelf proberen:** open AI Connect, kijk bij "Geheugen en snelheid" en zet Videokaartbeveiliging aan. Stel ARIA daarna een korte vraag; de eerste duurt langer omdat het model opnieuw laadt.
 - **Echt gemeten:** op de testlaptop herkent ARNET de uitgevallen NVIDIA MX250. Een gezonde NVIDIA-kaart, Linux en macOS zijn alleen met nagebootste uitvoer getest.
 - **Taak voor de founder:** laptop opnieuw starten om te zien of de NVIDIA-kaart terugkomt.
+=======
+## Latency van de spraakketen in de kern bewaren en tonen (B433, Harness 2.0) (07-12)
+
+✅ Gebouwd en getest (sluit het laatste open codepunt in `docs/harness/PROGRESS.md`).
+- **Kern (`werk.rs`, hergebruikt bestaande `tool_timings`-tabel V65 zonder migratie):** `record_speech_timing` en `speech_latency` bewaren P50/P95 voor `spraak.luisteren`, `spraak.voorlezen`, `spraak.voorlezen_stream` en `spraak.keten` (nooit gesproken tekst), strikt gescheiden van `tool_latency`.
+- **Tauri (`src-tauri/src/spraak.rs`, `lib.rs`):** automatische vastlegging bij elke STT- en TTS-aanroep + commando's `speech_latency` en `record_speech_chain_timing`.
+- **UI & demo (`voiceMetrics.ts`, `VoicePanel.tsx`, `AiConnect.tsx`, `api.ts`, `mock.ts`):** meldt voltooide/mislukte spraakbeurten als `spraak.keten` en toont **Snelheid van de spraakketen** naast **Snelheid van gereedschap** onder **AI & Modellen → Verbruik en activiteit**.
+- **Getest op Windows:** `werk::tests::b433_spraakketen_latency_in_kern_en_gescheiden_van_gereedschap`, `b230_duur_per_gereedschap_p50_en_p95`, `cargo clippy --all-targets -- -D warnings` (`arnet-core`, `runtime`, `src-tauri`), `npm run typecheck`, Vitest (`SpeechLatency.test.tsx`) en `vite build`. Niet live getest met echte microfoon/luidspreker.
+>>>>>>> origin/main
 
 ## Administratie & Marketing vakkennis in de offline Kenniskluis (B432, vervolg B429) (07-12)
 
-✅ Gebouwd op `feat/b432-administratie-marketing-kenniskluis`.
+✅ Samengevoegd (PR #652, 07-12).
 **Veranderd:**
 - **20 schone, tweetalige (NL/EN) vakonderwerpen in `brain-public-knowledge-v62.json` (35 → 55 onderwerpen):** 10 onderwerpen `administratie` (factuurvereisten, offerte-naar-factuur, debiteurenbeheer, balans vs. winst-en-verlies, grootboek, werkkapitaal, bonnetjes, uurtarief, btw-principe, jaarafsluiting) en 10 onderwerpen `marketing` (waardepropositie, ICP, SEO, UTM-tags, contentkalender, video-hooks, social proof, landingspagina, merkstem, organisch vs. betaald). 100% eigen tekst, zonder vluchtige wettelijke tarieven; via `brain_core::kennis` direct beschikbaar voor Dunky, Mule, Ollama en cloud-AI.
 - **6 bijpassende oefenvragen (`brain-public-practice-v65.json`, 15 → 21 vragen, 3 per rubriek)** en rubrieken **Administratie & financiën** + **Marketing & groei** in `PublicKnowledgePanel.tsx`, `PublicKnowledgePractice.tsx`, `brain-search.ts`, `mock.ts` en `types.ts` (`MAX_KNOWLEDGE_HITS` = 80 in Rust en TS).
@@ -37,7 +47,7 @@ Legenda: ✅ klaar · 🔄 bezig · ⏳ nog niet gestart · ⛔ geblokkeerd
 
 ## Proactieve meldingen, CEO-briefing en snelfilter voor verlopen regels (B431) (07-12)
 
-✅ Gebouwd op `feat/b431-verlopen-regels-meldingen`.
+✅ Samengevoegd (PR #651, 07-12).
 **Veranderd:**
 - **`geheugen::stale_rules`:** geeft alle goedgekeurde regels terug waarvan `checked_at` langer dan 90 dagen geleden is (oudste eerst; voorstellen tellen niet mee).
 - **`notify::collect` (soort `regel`) & `ceo::facts`:** meldt elke verlopen goedgekeurde regel eenmalig per controledatum in de Executive Assistant-wachtrij (bij `notify_briefing` of `notify_tax`) en vermeldt verlopen regels direct in de dagelijkse CEO-briefing.

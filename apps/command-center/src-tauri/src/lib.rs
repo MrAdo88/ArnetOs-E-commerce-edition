@@ -1255,6 +1255,18 @@ fn tool_latency() -> Result<Vec<werk::ToolLatency>, String> {
     werk::tool_latency(&conn()?)
 }
 
+/// B433 (Harness 2.0): echte duur per stap van de spraakketen (P50/P95, laatste 200 keer).
+#[tauri::command]
+fn speech_latency() -> Result<Vec<werk::ToolLatency>, String> {
+    werk::speech_latency(&conn()?)
+}
+
+/// B433 (Harness 2.0): leg een spraakketen-meting vast vanuit de app (alleen vaste `SPRAAK_STAPPEN`, nooit spraaktekst).
+#[tauri::command]
+fn record_speech_chain_timing(step: String, ms: i64, ok: bool) -> Result<(), String> {
+    werk::record_speech_timing(&conn()?, &step, ms, ok)
+}
+
 /// Teambord (B111) van een hoofdopdracht; de gebruiker mag alle borden zien.
 #[tauri::command]
 fn work_board(root_id: i64) -> Result<Vec<arnet_core::teambord::BoardEntry>, String> {
@@ -3387,6 +3399,8 @@ pub fn run() {
             leerbank_versturen,
             leerbank_intrekken,
             tool_latency,
+            speech_latency,
+            record_speech_chain_timing,
             tool_registry,
             dev_activity,
             codeerhulp_overzicht,
