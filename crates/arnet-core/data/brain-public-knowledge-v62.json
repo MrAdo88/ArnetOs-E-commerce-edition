@@ -313,5 +313,185 @@
     "title_en": "Customer support de-escalation",
     "explanation_nl": "Erken bij een klacht eerst kort het ongemak, benoem alleen gecontroleerde feiten over de bestelling en bied één concrete volgende stap met realistische termijn. Beloof nooit zonder controle een vergoeding of vaste verzenddatum.",
     "explanation_en": "When handling a complaint, first briefly acknowledge the inconvenience, state only verified order facts and offer one concrete next step with a realistic timeline. Never promise a refund or fixed delivery date without checking."
+  },
+  {
+    "topic": "invoice-essentials",
+    "category": "administratie",
+    "keywords": "factuur facturatie factuurvereisten factuurnummer betalingstermijn invoice",
+    "title_nl": "Factuurvereisten en structuur",
+    "title_en": "Invoice essentials",
+    "explanation_nl": "Een duidelijke factuur bevat een uniek opeenvolgend factuurnummer, factuur- en vervaldatum, volledige gegevens van leverancier en klant, duidelijke regels met aantallen en bedragen, en betaalgegevens. Controleer wettelijke belastingregels en tarieven altijd bij de officiële belastingdienst.",
+    "explanation_en": "A clear invoice includes a unique sequential invoice number, issue and due dates, full supplier and customer details, itemized quantities and amounts, and payment details. Always verify statutory tax rules and rates with the official tax authority."
+  },
+  {
+    "topic": "quote-to-invoice",
+    "category": "administratie",
+    "keywords": "offerte opdrachtbevestiging geldigheidsduur akkoord quote proposal",
+    "title_nl": "Van offerte naar factuur",
+    "title_en": "Quote to invoice workflow",
+    "explanation_nl": "Leg in een offerte vast wat wel en niet is inbegrepen, welke prijs en geldigheidsduur gelden en wanneer wordt gefactureerd. Vraag schriftelijk akkoord voordat het werk begint en zet de goedgekeurde offerte rechtstreeks om in een factuur om misverstanden te voorkomen.",
+    "explanation_en": "Specify in a quote what is included and excluded, the price, validity period and billing moment. Obtain written approval before starting work and convert the approved quote directly into an invoice to prevent disputes."
+  },
+  {
+    "topic": "accounts-receivable",
+    "category": "administratie",
+    "keywords": "debiteuren debiteurenbeheer betalingsherinnering aanmaning openstaand receivable",
+    "title_nl": "Debiteurenbeheer en herinneringen",
+    "title_en": "Accounts receivable and payment reminders",
+    "explanation_nl": "Houd openstaande facturen wekelijks bij op vervaldatum. Stuur kort na het verlopen eerst een vriendelijke herinnering met factuurnummer, bedrag en betaalgegevens, en schaal pas daarna rustig en feitelijk op met een duidelijke betaaltermijn.",
+    "explanation_en": "Review unpaid invoices weekly by due date. Shortly after an invoice becomes overdue, send a polite reminder with the invoice number, amount and payment details, then escalate calmly and factually with a clear deadline if needed."
+  },
+  {
+    "topic": "balance-sheet-vs-pnl",
+    "category": "administratie",
+    "keywords": "balans winst verlies resultaat winst-en-verliesrekening vermogen balance pnl",
+    "title_nl": "Balans versus winst-en-verliesrekening",
+    "title_en": "Balance sheet versus profit and loss",
+    "explanation_nl": "De winst-en-verliesrekening toont omzet, kosten en resultaat over een periode zoals een kwartaal of jaar. De balans is een momentopname op één datum van bezittingen (activa) tegenover schulden en eigen vermogen (passiva).",
+    "explanation_en": "A profit and loss statement shows revenue, expenses and net result over a period such as a quarter or year. A balance sheet is a snapshot on one date showing assets on one side and liabilities plus equity on the other."
+  },
+  {
+    "topic": "general-ledger",
+    "category": "administratie",
+    "keywords": "grootboek grootboekrekening kostenposten rubrieken boekhouden ledger",
+    "title_nl": "Grootboek en kostenposten",
+    "title_en": "General ledger and expense accounts",
+    "explanation_nl": "In het grootboek worden alle financiële boekingen gegroepeerd op vaste categorieën zoals omzet, inkoop, software en marketing. Consequent boeken op dezelfde kostenposten maakt maanden eerlijk vergelijkbaar en voorkomt uitzoekwerk aan het einde van het jaar.",
+    "explanation_en": "A general ledger groups every financial entry into consistent accounts such as revenue, inventory purchases, software and marketing. Coding transactions consistently keeps monthly comparisons accurate and avoids year-end cleanup."
+  },
+  {
+    "topic": "working-capital",
+    "category": "administratie",
+    "keywords": "werkkapitaal liquiditeit liquiditeitsprognose buffer cashforecast liquidity",
+    "title_nl": "Werkkapitaal en liquiditeitsprognose",
+    "title_en": "Working capital and cash forecast",
+    "explanation_nl": "Werkkapitaal is het verschil tussen vlottende activa (kas, bank, debiteuren, voorraad) en kortlopende schulden. Een doorlopende liquiditeitsprognose voor de komende weken zet verwachte ontvangsten en vaste uitgaven op tijd naast elkaar zodat tekorten vroeg zichtbaar zijn.",
+    "explanation_en": "Working capital equals current assets (cash, receivables and inventory) minus current liabilities. A rolling cash forecast maps expected incoming payments against fixed outgoing obligations weeks ahead so shortfalls appear early."
+  },
+  {
+    "topic": "receipt-bookkeeping",
+    "category": "administratie",
+    "keywords": "bonnetje bonnetjes inkoopfactuur bon archiveren bewaarplicht receipt",
+    "title_nl": "Inkoopfacturen en bonnetjes vastleggen",
+    "title_en": "Recording purchase invoices and receipts",
+    "explanation_nl": "Bewaar elke zakelijke inkoopfactuur en bon direct digitaal met leverancier, datum, bedrag en zakelijk doel, en koppel die aan de juiste banktransactie. Zo blijft de boekhouding compleet en controleerbaar zonder losse papieren stapels.",
+    "explanation_en": "Store every business purchase invoice and receipt digitally right away with supplier, date, amount and business purpose, and match it to the corresponding bank transaction. This keeps records complete and audit-ready."
+  },
+  {
+    "topic": "hourly-rate-calculation",
+    "category": "administratie",
+    "keywords": "uurtarief declarabel urenregistratie tarief uren billable hourly",
+    "title_nl": "Uurtarief en declarabele uren berekenen",
+    "title_en": "Calculating hourly rate and billable hours",
+    "explanation_nl": "Bereken een kostendekkend uurtarief door gewenst jaarinkomen plus vaste bedrijfskosten en buffer te delen door realistische declarabele uren. Niet elk werkuur is declarabel: acquisitie, administratie, vakantie en ziekte tellen mee als niet-declarabele tijd.",
+    "explanation_en": "Calculate a sustainable hourly rate by dividing target annual income plus business overhead and buffer by realistic billable hours. Not every working hour is billable because sales, admin, vacation and sick leave take non-billable time."
+  },
+  {
+    "topic": "vat-administration-basics",
+    "category": "administratie",
+    "keywords": "voorbelasting omzetbelasting btw-administratie afdracht input-tax",
+    "title_nl": "Btw-administratie en voorbelasting (principe)",
+    "title_en": "VAT administration and input tax (concept)",
+    "explanation_nl": "In een btw-administratie houd je ontvangen btw op verkoopfacturen en betaalde voorbelasting op zakelijke inkoopfacturen apart bij; het verschil vormt het af te dragen of terug te vragen saldo. Controleer geldende tarieven, vrijstellingen en aangiftetermijnen altijd bij de officiële belastingdienst.",
+    "explanation_en": "VAT administration tracks output tax collected on sales invoices separately from deductible input tax paid on business purchases; the difference is the net amount payable or reclaimable. Always verify applicable rates, exemptions and deadlines with the official tax authority."
+  },
+  {
+    "topic": "year-end-closing",
+    "category": "administratie",
+    "keywords": "jaarafsluiting jaarrekening boekjaar voorraadwaardering afsluiten closing",
+    "title_nl": "Jaarafsluiting voorbereiden",
+    "title_en": "Preparing year-end closing",
+    "explanation_nl": "Controleer voor de jaarafsluiting of alle bankmutaties aansluiten op het eindsaldo, loop openstaande debiteuren en crediteuren na, tel de eindvoorraad tegen inkoopwaarde en scheid zakelijke en privé-uitgaven netjes voordat de boekhouder het jaar sluit.",
+    "explanation_en": "Before year-end closing, reconcile all bank balances, review open receivables and payables, count ending inventory at purchase cost and separate private from business expenses cleanly before handing records to the accountant."
+  },
+  {
+    "topic": "value-proposition",
+    "category": "marketing",
+    "keywords": "waardepropositie positionering onderscheid propositie positioning uvps",
+    "title_nl": "Waardepropositie en positionering",
+    "title_en": "Value proposition and positioning",
+    "explanation_nl": "Een sterke waardepropositie maakt in één heldere zin duidelijk voor wie het aanbod is, welk concreet probleem het oplost en waarom het merkbaar beter past dan alternatieven. Vermijd holle containerbegrippen en benoem een tastbaar verschil.",
+    "explanation_en": "A clear value proposition states in one sentence who the offer serves, what concrete problem it solves and why it fits better than alternatives. Avoid vague buzzwords and highlight one tangible difference."
+  },
+  {
+    "topic": "ideal-customer-profile",
+    "category": "marketing",
+    "keywords": "doelgroep icp klantprofiel persona koopmotief audience segment",
+    "title_nl": "Ideale klantprofiel (ICP)",
+    "title_en": "Ideal customer profile (ICP)",
+    "explanation_nl": "Het ideale klantprofiel beschrijft de specifieke groep klanten die de meeste waarde uit je aanbod haalt, vaker terugkomt en het minste support vraagt. Baseer het profiel op echte koopmotieven, twijfels en bestelgedrag in plaats van aannames.",
+    "explanation_en": "An ideal customer profile describes the specific group of buyers who gain the most value from your offer, return most often and need the least support. Base it on real buying motives, objections and order history rather than guesswork."
+  },
+  {
+    "topic": "seo-basics",
+    "category": "marketing",
+    "keywords": "seo zoekmachine zoekwoorden vindbaarheid zoekintentie organic-search",
+    "title_nl": "Zoekmachineoptimalisatie (SEO) basis",
+    "title_en": "Search engine optimization (SEO) basics",
+    "explanation_nl": "Goede SEO draait om aansluiten bij echte zoekintentie: een duidelijke paginatitel, logische tussenkoppen, nuttige antwoorden, snelle laadtijd op mobiel en heldere interne links. Herhaal geen zoekwoorden onnatuurlijk, maar schrijf voor echte bezoekers.",
+    "explanation_en": "Solid SEO centers on matching real search intent with clear page titles, structured headings, helpful answers, fast mobile loading and clean internal links. Write naturally for visitors instead of stuffing keywords."
+  },
+  {
+    "topic": "utm-tracking",
+    "category": "marketing",
+    "keywords": "utm tracking attributie campagneparameters utm_source utm_medium attribution",
+    "title_nl": "UTM-tags en campagne-attributie",
+    "title_en": "UTM parameters and campaign attribution",
+    "explanation_nl": "Met vaste UTM-parameters (zoals utm_source, utm_medium en utm_campaign) achter een link zie je in je statistieken precies welk kanaal en welke campagne bezoekers en verkopen opleveren. Gebruik consequent kleine letters zonder spaties zodat data niet versnippert.",
+    "explanation_en": "Adding consistent UTM parameters (such as utm_source, utm_medium and utm_campaign) to outbound links lets analytics attribute traffic and sales to the exact channel and campaign. Use consistent lowercase names without spaces to avoid fragmented reporting."
+  },
+  {
+    "topic": "content-calendar",
+    "category": "marketing",
+    "keywords": "contentkalender contentplanning kanaalmix hergebruik planning editorial",
+    "title_nl": "Contentkalender en kanaalmix",
+    "title_en": "Content calendar and channel mix",
+    "explanation_nl": "Een contentkalender werkt het best met twee of drie gekozen kanalen en vaste thema's per week. Maak één sterk basisstuk en hergebruik de kern in kortere berichten, e-mails of video's, en bekijk maandelijks wat echt reacties of verkopen oplevert.",
+    "explanation_en": "A content calendar works best with two or three chosen channels and recurring weekly themes. Create one strong core piece, repurpose it into shorter posts, emails or clips, and review monthly what actually drives replies or sales."
+  },
+  {
+    "topic": "short-video-hooks",
+    "category": "marketing",
+    "keywords": "hook reels tiktok shorts video-opening aandacht kijkduur",
+    "title_nl": "Sterke opening (hook) in korte video",
+    "title_en": "Strong hooks for short-form video",
+    "explanation_nl": "De eerste twee seconden van een korte video bepalen of iemand blijft kijken. Begin direct met een herkenbaar probleem, het zichtbare eindresultaat of een veelgemaakte fout, en schrap trage logo-intro's of algemene begroetingen.",
+    "explanation_en": "The first two seconds of a short video decide whether viewers stay. Open immediately with a recognizable problem, the visible end result or a common mistake, and cut slow logo intros or generic greetings."
+  },
+  {
+    "topic": "social-proof",
+    "category": "marketing",
+    "keywords": "social-proof reviews beoordelingen klantervaringen vertrouwen testimonials",
+    "title_nl": "Social proof en klantreviews benutten",
+    "title_en": "Using social proof and customer reviews",
+    "explanation_nl": "Plaats echte, specifieke klantreviews en gebruiksfoto's vlak bij keuzemomenten zoals de bestelknop of offerteaanvraag. Eén concrete ervaring waarin een klant uitlegt hoe een probleem werd opgelost wekt veel meer vertrouwen dan een algemene slogan.",
+    "explanation_en": "Place genuine, specific customer reviews and real usage photos close to decision points like the buy button or quote form. One concrete story explaining how a problem was solved builds far more trust than a generic slogan."
+  },
+  {
+    "topic": "landing-page-structure",
+    "category": "marketing",
+    "keywords": "landingspagina cta call-to-action boven-de-vouw paginaopbouw landingpage",
+    "title_nl": "Opbouw van een sterke landingspagina",
+    "title_en": "High-converting landing page structure",
+    "explanation_nl": "Een effectieve landingspagina opent boven de vouw met een heldere kop, uitleg en één duidelijke actieknop (CTA). Daarna volgen concrete voordelen, bewijs van echte klanten en antwoorden op de belangrijkste twijfels, zonder afleidende zijsporen.",
+    "explanation_en": "An effective landing page opens above the fold with a clear headline, brief explanation and one focused call to action (CTA). Follow with concrete benefits, real customer proof and answers to main objections without distracting detours."
+  },
+  {
+    "topic": "brand-voice",
+    "category": "marketing",
+    "keywords": "merkstem tone-of-voice schrijfstijl huisstijl communicatie copywriting",
+    "title_nl": "Merkstem en tone of voice",
+    "title_en": "Brand voice and tone of voice",
+    "explanation_nl": "Een herkenbare merkstem houd je vol door drie concrete stijleigenschappen te kiezen (bijvoorbeeld nuchter, behulpzaam en direct) en die gelijk toe te passen op website, e-mails en klantenservice. Schrijf zoals je met een klant praat, zonder stijf vakjargon.",
+    "explanation_en": "Keep a consistent brand voice by choosing three concrete tone traits (such as grounded, helpful and direct) and applying them across website, email and support. Write the way you speak to a real customer without stiff jargon."
+  },
+  {
+    "topic": "organic-vs-paid",
+    "category": "marketing",
+    "keywords": "organisch betaald bereik groei acquisitie paid-media organic-growth",
+    "title_nl": "Organisch bereik versus betaalde groei",
+    "title_en": "Organic reach versus paid growth",
+    "explanation_nl": "Betaalde advertenties geven snel bereik en duidelijke testdata zodra je marge en conversie kloppen, maar stoppen zodra het budget stopt. Organische content, SEO en e-mail bouwen langzamer op, maar verlagen op langere termijn je gemiddelde wervingskosten.",
+    "explanation_en": "Paid advertising delivers fast reach and measurable testing once margin and conversion work, but stops when ad spend stops. Organic content, SEO and email compound more slowly while lowering average acquisition cost over time."
   }
 ]

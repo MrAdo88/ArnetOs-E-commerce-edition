@@ -26,6 +26,23 @@ Legenda: ✅ klaar · 🔄 bezig · ⏳ nog niet gestart · ⛔ geblokkeerd
 - **UI & demo (`voiceMetrics.ts`, `VoicePanel.tsx`, `AiConnect.tsx`, `api.ts`, `mock.ts`):** meldt voltooide/mislukte spraakbeurten als `spraak.keten` en toont **Snelheid van de spraakketen** naast **Snelheid van gereedschap** onder **AI & Modellen → Verbruik en activiteit**.
 - **Getest op Windows:** `werk::tests::b433_spraakketen_latency_in_kern_en_gescheiden_van_gereedschap`, `b230_duur_per_gereedschap_p50_en_p95`, `cargo clippy --all-targets -- -D warnings` (`arnet-core`, `runtime`, `src-tauri`), `npm run typecheck`, Vitest (`SpeechLatency.test.tsx`) en `vite build`. Niet live getest met echte microfoon/luidspreker.
 
+## Administratie & Marketing vakkennis in de offline Kenniskluis (B432, vervolg B429) (07-12)
+
+✅ Samengevoegd (PR #652, 07-12).
+**Veranderd:**
+- **20 schone, tweetalige (NL/EN) vakonderwerpen in `brain-public-knowledge-v62.json` (35 → 55 onderwerpen):** 10 onderwerpen `administratie` (factuurvereisten, offerte-naar-factuur, debiteurenbeheer, balans vs. winst-en-verlies, grootboek, werkkapitaal, bonnetjes, uurtarief, btw-principe, jaarafsluiting) en 10 onderwerpen `marketing` (waardepropositie, ICP, SEO, UTM-tags, contentkalender, video-hooks, social proof, landingspagina, merkstem, organisch vs. betaald). 100% eigen tekst, zonder vluchtige wettelijke tarieven; via `brain_core::kennis` direct beschikbaar voor Dunky, Mule, Ollama en cloud-AI.
+- **6 bijpassende oefenvragen (`brain-public-practice-v65.json`, 15 → 21 vragen, 3 per rubriek)** en rubrieken **Administratie & financiën** + **Marketing & groei** in `PublicKnowledgePanel.tsx`, `PublicKnowledgePractice.tsx`, `brain-search.ts`, `mock.ts` en `types.ts` (`MAX_KNOWLEDGE_HITS` = 80 in Rust en TS).
+**Niet getest:** live in de gebouwde Windows/macOS/Linux desktop-app.
+
+## Proactieve meldingen, CEO-briefing en snelfilter voor verlopen regels (B431) (07-12)
+
+✅ Samengevoegd (PR #651, 07-12).
+**Veranderd:**
+- **`geheugen::stale_rules`:** geeft alle goedgekeurde regels terug waarvan `checked_at` langer dan 90 dagen geleden is (oudste eerst; voorstellen tellen niet mee).
+- **`notify::collect` (soort `regel`) & `ceo::facts`:** meldt elke verlopen goedgekeurde regel eenmalig per controledatum in de Executive Assistant-wachtrij (bij `notify_briefing` of `notify_tax`) en vermeldt verlopen regels direct in de dagelijkse CEO-briefing.
+- **`AgentKnowledge.tsx`, `Notifications.tsx` & `mock.ts`:** duidelijke waarschuwingsbanner en snelfilter (*Alleen verlopen regels tonen*) in **Agents → Instellingen → Geheugen**, soortlabel *Regel* bij Meldingen, en volledige spiegeling in de demo-backend.
+**Niet getest:** live in de gebouwde Windows/macOS/Linux desktop-app.
+
 ## Echte lokale nulmeting op alle 190 vakgebiedstaken (B430, ARNET-modellen fase 4) (07-12)
 
 ✅ Gemeten op lokale Ollama (`127.0.0.1:11434`, `ai_local_only`, € 0, 380 aanroepen in 82,9 min; volledig verslag in `docs/metingen/vakgebieden-nulmeting-1.5b-20261207.md`).

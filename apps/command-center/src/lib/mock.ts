@@ -47,6 +47,8 @@ import {
   arnetLlmFit,
   localDay,
   ruleError,
+  ruleStale,
+  RULE_STALE_DAYS,
 } from "./rules";
 import STARTSET from "../../../../crates/arnet-core/data/regels-startset.json";
 import { sttLang } from "./sttMotor";
@@ -1654,6 +1656,14 @@ export function createMockBackend(
     }
     const lowStock = shopSynced ? shopProducts.filter((p) => p.tracks_inventory && p.inventory !== null && p.inventory <= 5).map((p) => p.title) : [];
     if (lowStock.length > 0) lines.push(`• Bijna uitverkocht: ${lowStock.join(", ")}`);
+    const staleRules = memories
+      .filter((m) => m.approved && ruleStale(m.checked_at))
+      .sort((a, b) => (a.checked_at ?? "").localeCompare(b.checked_at ?? "") || a.id - b.id);
+    if (staleRules.length > 0) {
+      const titles = staleRules.slice(0, 3).map((m) => m.title).join(", ");
+      const more = staleRules.length > 3 ? ` (+${staleRules.length - 3} meer)` : "";
+      lines.push(`• Verlopen regels (langer dan ${RULE_STALE_DAYS} dagen niet nagekeken, agents gebruiken ze niet): ${staleRules.length} (${titles}${more})`);
+    }
     const hour = new Date().getHours();
     const hello = hour >= 5 && hour <= 11 ? "Goedemorgen" : hour >= 12 && hour <= 17 ? "Goedemiddag" : "Goedenavond";
     currentBriefing = {
@@ -6884,6 +6894,22 @@ Map: ${folder ?? "~"}
           if (enqueueNotification("budget", `Uitgave geblokkeerd — ${a.agent_name}: ${a.title} (${a.reason ?? "harde limiet bereikt"})`)) collected += 1;
         }
       }
+      if (settings.notify_briefing || settings.notify_tax) {
+        const staleRules = memories
+          .filter((m) => m.approved && ruleStale(m.checked_at))
+          .sort((a, b) => (a.checked_at ?? "").localeCompare(b.checked_at ?? "") || a.id - b.id);
+        for (const m of staleRules) {
+          const checked = m.checked_at ?? "";
+          if (
+            enqueueNotification(
+              "regel",
+              `Regel verlopen — ${m.title}: bron voor het laatst nagekeken op ${checked} (langer dan ${RULE_STALE_DAYS} dagen geleden). Kijk de bron na bij Geheugen voordat agents hem weer gebruiken.`
+            )
+          ) {
+            collected += 1;
+          }
+        }
+      }
       const hour = new Date().getHours();
       const inQuiet =
         settings.quiet_from !== settings.quiet_until &&
@@ -8360,13 +8386,13 @@ Map: ${folder ?? "~"}
       if (locale !== "nl" && locale !== "en") {
         throw "Ondersteunde kennistalen zijn Nederlands en Engels";
       }
-      // Exactly the same 35 compiled public topics as the Rust backend.
+      // Exactly the same 55 compiled public topics as the Rust backend.
       // A demo never claims signed provenance or imports private memories.
       return rankLocalKnowledge(PUBLIC_KNOWLEDGE, query).map((row) => ({
         id: "starter:" + row.topic,
         topic: row.topic,
         title: locale === "nl" ? row.title_nl : row.title_en,
-        category: row.category as "rekenen" | "natuur" | "biologie" | "technologie" | "ecommerce",
+        category: row.category as "rekenen" | "natuur" | "biologie" | "technologie" | "ecommerce" | "administratie" | "marketing",
         explanation: locale === "nl" ? row.explanation_nl : row.explanation_en,
         origin: "bundled-starter" as const,
         source_url: null,
@@ -8382,7 +8408,7 @@ Map: ${folder ?? "~"}
       if (locale !== "nl" && locale !== "en") {
         throw "Ondersteunde kennistalen zijn Nederlands en Engels";
       }
-      if (!["alle", "rekenen", "natuur", "biologie", "technologie", "ecommerce"].includes(group)) {
+      if (!["alle", "rekenen", "natuur", "biologie", "technologie", "ecommerce", "administratie", "marketing"].includes(group)) {
         throw "Onbekende kennisrubriek";
       }
       return PUBLIC_PRACTICE.map((item) => {
@@ -8393,7 +8419,7 @@ Map: ${folder ?? "~"}
         return {
           id: item.id,
           topic: item.topic,
-          category: article.category as "rekenen" | "natuur" | "biologie" | "technologie" | "ecommerce",
+          category: article.category as "rekenen" | "natuur" | "biologie" | "technologie" | "ecommerce" | "administratie" | "marketing",
           question: locale === "nl" ? item.question_nl : item.question_en,
           options: (locale === "nl" ? item.options_nl : item.options_en) as [string, string, string],
           correct_index: item.correct_index,
@@ -8417,7 +8443,7 @@ Map: ${folder ?? "~"}
         id: "starter:" + row.topic,
         topic: row.topic,
         title: locale === "nl" ? row.title_nl : row.title_en,
-        category: row.category as "rekenen" | "natuur" | "biologie" | "technologie" | "ecommerce",
+        category: row.category as "rekenen" | "natuur" | "biologie" | "technologie" | "ecommerce" | "administratie" | "marketing",
         explanation: locale === "nl" ? row.explanation_nl : row.explanation_en,
         origin: "bundled-starter" as const,
         source_url: null,
