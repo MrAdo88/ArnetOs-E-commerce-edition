@@ -684,6 +684,9 @@ pub fn delete(conn: &Connection, paths: &Paths, id: i64) -> Result<(), String> {
     conn.execute("DELETE FROM conversation_work WHERE conversation_id = ?1", [id]).map_err(err)?;
     conn.execute("DELETE FROM conversation_messages WHERE conversation_id = ?1", [id]).map_err(err)?;
     conn.execute("DELETE FROM conversations WHERE id = ?1", [id]).map_err(err)?;
+    if let Err(e) = crate::fastpath::vergeet_gesprek(paths, id) {
+        append_log(paths, ACTOR, "Snelle opslag van een gesprek niet gewist", &format!("#{id}: {e}"))?;
+    }
     append_log(paths, agentconfig::USER, "Gesprek gewist", &format!("#{id} {}", c.title))?;
     Ok(())
 }
@@ -902,6 +905,8 @@ pub fn rewind(conn: &Connection, paths: &Paths, conversation_id: i64, message_id
         .map_err(err)?;
     tx.execute("UPDATE conversations SET updated_at = ?1 WHERE id = ?2", params![now(), conversation_id]).map_err(err)?;
     tx.commit().map_err(err)?;
+    // Opnieuw sturen = een nieuw antwoord willen, niet hetzelfde uit de cache.
+    let _ = crate::fastpath::vergeet_vraag(paths, &content);
     append_log(paths, agentconfig::USER, "Sessie teruggezet", &format!("#{conversation_id}: {removed} bericht(en) vanaf #{message_id}"))?;
     Ok(content)
 }
@@ -1177,12 +1182,15 @@ pub fn detect_lang(text: &str, previous: Option<Lang>) -> Lang {
     }
 }
 
+/// De namen uit `Lang::name` (ook deel van de sleutel in de antwoordcache).
+pub(crate) const TALEN: [&str; 3] = ["het Nederlands", "het Engels", "het Arabisch"];
+
 impl Lang {
     fn name(self) -> &'static str {
         match self {
-            Lang::Nl => "het Nederlands",
-            Lang::En => "het Engels",
-            Lang::Ar => "het Arabisch",
+            Lang::Nl => TALEN[0],
+            Lang::En => TALEN[1],
+            Lang::Ar => TALEN[2],
         }
     }
     fn money_note(self) -> &'static str {
@@ -3518,6 +3526,8 @@ fn respond(
         save_turn(conn, view.conversation.id, answer, &recorded, ms)?;
         view.turns = turns(conn, view.conversation.id)?;
     }
+    // FastPath fase 2: het overzicht is een hulpmiddel; lukt het bijwerken niet, dan gebeurt het bij het openen.
+    let _ = crate::fastpath::na_antwoord(conn, paths, settings, view.conversation.id);
     Ok(view)
 }
 
@@ -3625,6 +3635,7 @@ fn respond_inner(
         return view(conn, id);
     }
     let model_messages = messages(conn, id, false)?;
+    let eerste_beurt = model_messages.is_empty();
     let history = history_turns(&model_messages);
     // B340: ouder dan de meegestuurde berichten? Dan weet de AI dat er meer was (in de test zei ARIA "je hebt geen prijs
     // genoemd" over een prijs die buiten de laatste berichten viel).
@@ -3700,6 +3711,10 @@ fn respond_inner(
             None => markering_in_gesprek(conn, paths, &model_agent, text, te_markeren.as_ref().map(|(a, _)| a.as_str()), te_markeren.as_ref().map(|(_, v)| v.as_str()), lang)?,
         };
         if let Some(reply) = reply {
+            // FastPath fase 2: een antwoord dat fout was, komt niet nog eens uit de cache.
+            if let (Some((false, _)), Some((_, vraag))) = (markering(text), &te_markeren) {
+                let _ = crate::fastpath::vergeet_vraag(paths, vraag);
+            }
             add_message(conn, id, "gebruiker", text)?;
             add_message(conn, id, "assistent", &reply)?;
             return view(conn, id);
@@ -3777,6 +3792,35 @@ fn respond_inner(
     } else {
         system_text
     };
+    // FastPath fase 2: uitleg die ARNET al eens gaf en die nog geldt, zonder AI. Alleen losse vragen zonder bijlagen of
+    // werkmap; `None` = deze vraag gaat altijd naar de AI en het antwoord wordt niet bewaard.
+    let cacheversie = if settings.fastpath_cache
+        && speaker == ARIA
+        && !vervolg_beurt
+        && !vervolg
+        && staged.is_empty()
+        && crate::fastpath::soort(text).dagen(settings).is_some()
+        && crate::werkmap::van(conn, id).is_none()
+        && attachments(conn, id)?.is_empty()
+    {
+        let model = session_model.as_ref().map(|m| format!("{}/{}", m.provider, m.model)).unwrap_or_default();
+        crate::fastpath::bronversie(conn, settings, &model_agent, &system_text, &model).ok()
+    } else {
+        None
+    };
+    if let Some(t) = cacheversie.as_ref().and_then(|v| crate::fastpath::zoek(paths, text, lang.name(), v).ok().flatten()) {
+        crate::ai::stage("cache", "Eerder gegeven uitleg hergebruikt, zonder AI");
+        add_message(conn, id, "gebruiker", text)?;
+        let msg_id = add_message(conn, id, "assistent", &t.antwoord)?;
+        let dag = chrono::DateTime::from_timestamp(t.gemaakt_op, 0).map(|d| d.with_timezone(&chrono::Local).format("%d-%m-%Y").to_string()).unwrap_or_default();
+        let label = format!("Eerder antwoord van {dag}{}", if t.model.is_empty() { String::new() } else { format!(" · {}", t.model) });
+        conn.execute("UPDATE conversation_messages SET model_used = ?1 WHERE id = ?2", params![label, msg_id]).map_err(err)?;
+        if let Some(ov) = crate::brain_core::bronnen::bepaal(conn, "", "", text, &t.antwoord, false) {
+            let _ = crate::brain_core::bronnen::save(conn, msg_id, &ov);
+        }
+        append_log(paths, ACTOR, "Vraag beantwoord", &format!("gesprek #{id}: \"{}\" (eerder antwoord, zonder AI)", shorten(text, 120)))?;
+        return view(conn, id);
+    }
     if !vervolg_beurt {
         let user_message = add_message(conn, id, "gebruiker", text)?;
         link_attachments(conn, id, user_message, &staged)?;
@@ -4254,6 +4298,15 @@ dat deel van het gesprek niet meer ziet en vraag het na; zeg niet dat het niet g
         "Vraag beantwoord",
         &format!("gesprek #{id}: \"{}\"{}", shorten(text, 120), if started.is_empty() { String::new() } else { format!(" → {} specialist(en) aan het werk", started.len()) }),
     )?;
+    // FastPath fase 2: alleen bewaren wat los staat van dit gesprek en de eigen gegevens: eerste vraag, geen feiten of
+    // eigen kennis erbij, niets gestart, en een antwoord waar ARNET niets aan hoefde te veranderen.
+    if let Some(v) = &cacheversie {
+        let los = eerste_beurt && feiten.starts_with("(geen cijfers nodig") && kennis.is_empty();
+        if los && !handelt && started.is_empty() && scheduled.is_empty() && voorgesteld.is_empty() && answer.trim() == origineel.trim() {
+            let n = crate::fastpath::Nieuw { text, taal: lang.name(), bronversie: v, gesprek: id, antwoord: &answer, model: used_model.as_deref().unwrap_or("") };
+            let _ = crate::fastpath::bewaar(paths, settings, &n);
+        }
+    }
     let mut out = view(conn, id)?;
     out.action = action;
     out.code_wijziging = code_edit;

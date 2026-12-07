@@ -108,6 +108,15 @@ pub struct Settings {
     pub gpu_beveiliging: bool,
     /// Drempels in MB vrij werkgeheugen, van ruim naar krap (normaal, voorzichtig, opruimen, nood).
     pub geheugen_drempels_mb: [u32; 4],
+    /// Neural FastPath fase 2 (`fastpath`): een klein overzicht per sessie bijhouden, zodat ARIA na een herstart nog
+    /// weet wat ze het laatst vond. Standaard uit.
+    pub fastpath_sessie: bool,
+    /// Neural FastPath fase 2: uitleg van begrippen en algemene sjablonen hergebruiken zonder de AI. Standaard uit.
+    pub fastpath_cache: bool,
+    /// Grenzen van de antwoordcache: aantal antwoorden, MB en dagen houdbaar.
+    pub fastpath_cache_max: u32,
+    pub fastpath_cache_mb: u32,
+    pub fastpath_cache_dagen: u32,
     pub ai_rol_klein: String,
     pub ai_rol_midden: String,
     pub ai_rol_groot: String,
@@ -318,6 +327,11 @@ impl Default for Settings {
             geheugen_bescherming: false,
             gpu_beveiliging: false,
             geheugen_drempels_mb: crate::resourcemonitor::DREMPELS_MB,
+            fastpath_sessie: false,
+            fastpath_cache: false,
+            fastpath_cache_max: crate::fastpath::MAX_ANTWOORDEN,
+            fastpath_cache_mb: crate::fastpath::MAX_MB,
+            fastpath_cache_dagen: crate::fastpath::MAX_DAGEN,
             ai_rol_klein: String::new(),
             ai_rol_midden: String::new(),
             ai_rol_groot: String::new(),
@@ -452,6 +466,9 @@ impl Settings {
         }
         if !crate::resourcemonitor::geldige_drempels(&self.geheugen_drempels_mb) {
             return Err("De geheugendrempels moeten van hoog naar laag lopen, met minstens 256 MB voor de laatste".into());
+        }
+        if !crate::fastpath::geldige_grenzen(self) {
+            return Err("Grenzen van de antwoordcache: 10 tot 5000 antwoorden, 1 tot 100 MB en 1 tot 30 dagen".into());
         }
         if self.mcp_http_port < 1024 {
             return Err("Kies voor de AI-koppeling een poort van 1024 of hoger".into());
@@ -999,6 +1016,9 @@ fn save_settings_locked(paths: &Paths, new: &Settings) -> Result<Vec<String>, St
     }
     tx.commit().map_err(crate::db::err)?;
     crate::http::set_proxy(&new.proxy_url);
+    if let Err(e) = crate::fastpath::uitgezet(paths, &old, new) {
+        append_log(paths, "ARNET", "Snelle opslag niet gewist", &e)?;
+    }
     for change in &changes {
         append_log(paths, "gebruiker", "Instelling gewijzigd", change)?;
     }

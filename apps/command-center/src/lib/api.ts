@@ -48,6 +48,8 @@ import type {
   WorkOverview,
   WorkStep,
   ResourceMonitor,
+  SessieOverzicht,
+  SessieVerwijzingen,
   ToolLatency,
   ToolEntry,
   DevActivity,
@@ -1015,6 +1017,10 @@ export interface Backend {
   assistantDuplicate(id: number): Promise<AssistantView>;
   /** Terug naar een eigen bericht: dat bericht en alles erna weg; geeft de tekst terug om opnieuw te sturen. */
   assistantRewind(id: number, messageId: number): Promise<string>;
+  /** FastPath fase 2: overzicht van een sessie; null = sessiegeheugen staat uit. */
+  sessieOverzicht(id: number): Promise<SessieOverzicht | null>;
+  sessieVerwijzingen(id: number, verwijzingen: SessieVerwijzingen): Promise<void>;
+  antwoordcacheLegen(): Promise<number>;
   commandExecute(plan: CommandPlan): Promise<CommandOutcome>;
   dropshipProducts(): Promise<ProductCheck[]>;
   dropshipOrders(): Promise<DropshipOrders>;
@@ -1734,6 +1740,9 @@ export const tauriBackend: Backend = {
   assistantSetArchived: (id, archived) => invoke("assistant_set_archived", { id, archived }),
   assistantDuplicate: (id) => invoke("assistant_duplicate", { id }),
   assistantRewind: (id, messageId) => invoke("assistant_rewind", { id, messageId }),
+  sessieOverzicht: (id) => invoke("sessie_overzicht", { id }),
+  sessieVerwijzingen: (id, verwijzingen) => invoke("sessie_verwijzingen", { id, verwijzingen }),
+  antwoordcacheLegen: () => invoke("antwoordcache_legen"),
   commandExecute: (plan) => invoke("command_execute", { plan }),
   dropshipProducts: () => invoke("dropship_products"),
   dropshipOrders: () => invoke("dropship_orders"),

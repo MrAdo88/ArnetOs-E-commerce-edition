@@ -1303,6 +1303,11 @@ export function createMockBackend(
     geheugen_bescherming: false,
     gpu_beveiliging: false,
     geheugen_drempels_mb: [4096, 3072, 2048, 1024],
+    fastpath_sessie: false,
+    fastpath_cache: false,
+    fastpath_cache_max: 500,
+    fastpath_cache_mb: 10,
+    fastpath_cache_dagen: 7,
     ai_rol_klein: "",
     ai_rol_midden: "",
     ai_rol_groot: "",
@@ -1726,6 +1731,7 @@ export function createMockBackend(
   const convMessages: { id: number; conversation_id: number; role: "gebruiker" | "assistent"; content: string; created_at: string }[] = [];
   // Zoals de kolom `soort` in de kern (B327): welke berichten een bewaarde opdracht of uitkomst zijn.
   const opdrachtIds = new Set<number>();
+  const sessieRefs = new Map<number, import("./types").SessieVerwijzingen>();
   const convWork: { conversation_id: number; message_id: number; work_id: number; reported?: number }[] = [];
   // Bijlagen (B263), zoals conversation_attachments in de kern: alleen tekst, eerst klaargezet.
   const convAttachments: { id: number; conversation_id: number | null; message_id: number | null; name: string; kind: string; text: string; chars: number; truncated: boolean }[] = [];
@@ -2821,6 +2827,9 @@ export function createMockBackend(
       if (!AI_PROVIDERS.some((p) => p.id === next.ai_provider)) throw `Onbekende AI-aanbieder: ${next.ai_provider}`;
       const d = next.geheugen_drempels_mb;
       if (d && (d.some((x, i) => i > 0 && x >= d[i - 1]) || d[3] < 256 || d[0] > 262_144)) throw "De geheugendrempels moeten van hoog naar laag lopen, met minstens 256 MB voor de laatste";
+      const tussen = (x: number | undefined, min: number, max: number) => x === undefined || (Number.isInteger(x) && x >= min && x <= max);
+      if (!tussen(next.fastpath_cache_max, 10, 5000) || !tussen(next.fastpath_cache_mb, 1, 100) || !tussen(next.fastpath_cache_dagen, 1, 30)) throw "Grenzen van de antwoordcache: 10 tot 5000 antwoorden, 1 tot 100 MB en 1 tot 30 dagen";
+      if (!next.fastpath_sessie) sessieRefs.clear();
       const features = ["google.mail", "google.agenda", "google.bestanden", "microsoft.mail", "microsoft.agenda", "microsoft.bestanden"];
       const badFeature = (next.apps_off ?? []).find((x) => !features.includes(x));
       if (badFeature) throw `Onbekend onderdeel van een koppeling: ${badFeature}`;
@@ -5553,7 +5562,7 @@ Map: ${folder ?? "~"}
       return {
         ram_totaal_mb: null, ram_vrij_mb: null, cpu_pct: null,
         gpu: { status: "onbekend" as const, naam: null, vram_totaal_mb: null, vram_vrij_mb: null, belasting_pct: null, uitleg: "De demo meet geen videokaart." },
-        modellen: null, cache_bytes: 0, inferentie_actief: 0,
+        modellen: null, cache_bytes: 0, opslag: { antwoorden: 0, treffers: 0, sessies: sessieRefs.size, bytes: 0 }, inferentie_actief: 0,
         achtergrond_bezig: workItems.filter((w) => w.state === "RUNNING").length,
         achtergrond_wachtrij: workItems.filter((w) => w.state === "QUEUED").length,
         niveau: null, melding: "Het vrije werkgeheugen is op deze computer niet te meten. ARNET grijpt dan niet in.",
@@ -9643,6 +9652,7 @@ Map: ${folder ?? "~"}
       for (let i = convMessages.length - 1; i >= 0; i--) if (convMessages[i].conversation_id === id) convMessages.splice(i, 1);
       for (let i = convWork.length - 1; i >= 0; i--) if (convWork[i].conversation_id === id) convWork.splice(i, 1);
       for (let i = convAttachments.length - 1; i >= 0; i--) if (convAttachments[i].conversation_id === id) convAttachments.splice(i, 1);
+      sessieRefs.delete(id);
       append("Gesprek gewist", `#${id} ${conv.title}`);
     },
     // Sessiebeheer (B263): dezelfde regels als assistent.rs (search/rename/set_pinned/set_archived/duplicate/rewind).
@@ -9753,6 +9763,31 @@ Map: ${folder ?? "~"}
       conv.updated_at = now();
       append("Sessie teruggezet", `#${id} vanaf bericht #${messageId}`);
       return msg.content;
+    },
+    // FastPath fase 2. De demo heeft geen AI en dus geen antwoordcache; het sessieoverzicht volgt de kern.
+    async sessieOverzicht(id) {
+      if (!settings.fastpath_sessie) return null;
+      if (!conversations.some((c) => c.id === id)) throw "Dit gesprek bestaat niet (meer)";
+      const msgs = convMessages.filter((m) => m.conversation_id === id);
+      const kort = (s: string, max: number) => (s.length > max ? `${s.slice(0, max)}…` : s);
+      const mijn = msgs.filter((m) => m.role === "gebruiker");
+      const werk = convWork.filter((w) => w.conversation_id === id).map((w) => workItems.find((x) => x.id === w.work_id)).filter((w) => !!w && !["COMPLETED", "FAILED", "CANCELLED"].includes(w.state));
+      return {
+        gesprek: id,
+        laatste_bericht: msgs[msgs.length - 1]?.id ?? 0,
+        eerste_vraag: kort(mijn[0]?.content ?? "", 160),
+        laatste_vragen: mijn.slice(-5).map((m) => kort(m.content, 160)),
+        laatste_antwoord: kort(msgs.filter((m) => m.role === "assistent").pop()?.content ?? "", 240),
+        besluiten: mijn.filter((m) => !m.content.includes("?") && /^(?:we kiezen |ik kies |we gaan voor |vanaf nu |voortaan |onthoud dat )/i.test(m.content)).slice(-10).map((m) => ({ bericht: m.id, tekst: kort(m.content, 240) })),
+        open_werk: werk.map((w) => ({ id: w!.id, titel: w!.title, agent: w!.agent_name, stand: w!.state })),
+        verwijzingen: structuredClone(sessieRefs.get(id) ?? { bestanden: [], links: [], gebruikt: null }),
+      };
+    },
+    async sessieVerwijzingen(id, verwijzingen) {
+      if (settings.fastpath_sessie) sessieRefs.set(id, structuredClone(verwijzingen));
+    },
+    async antwoordcacheLegen() {
+      return 0;
     },
     async commandInterpret(text) {
       if (stop.active) throw "Noodstop actief: de opdrachtbalk is gepauzeerd";

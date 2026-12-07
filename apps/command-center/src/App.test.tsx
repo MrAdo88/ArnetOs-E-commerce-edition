@@ -1382,6 +1382,25 @@ describe("Command Center", () => {
     await waitFor(async () => expect((await backend.getSettings()).geheugen_drempels_mb).toEqual([5000, 3072, 2048, 1024]));
   });
 
+  it("Geheugen en snelheid (FastPath fase 2): sessiegeheugen en hergebruik staan uit en zijn apart aan te zetten, met grenzen", async () => {
+    const backend = createMockBackend();
+    render(<App backend={backend} />);
+    const kaart = within(await openGeheugen());
+    const sessie = (await kaart.findByRole("checkbox", { name: /Sessiegeheugen/ })) as HTMLInputElement;
+    const cache = kaart.getByRole("checkbox", { name: /Antwoorden hergebruiken/ }) as HTMLInputElement;
+    expect([sessie.checked, cache.checked]).toEqual([false, false]);
+    fireEvent.click(cache);
+    await waitFor(async () => expect((await backend.getSettings()).fastpath_cache).toBe(true));
+    expect((await backend.getSettings()).fastpath_sessie).toBe(false);
+    const dagen = await kaart.findByLabelText("Uitleg blijft zoveel dagen geldig");
+    fireEvent.change(dagen, { target: { value: "99" } });
+    fireEvent.click(kaart.getByText("Grenzen opslaan"));
+    expect(await kaart.findByText(/1 tot 30 dagen/)).toBeTruthy();
+    fireEvent.change(dagen, { target: { value: "3" } });
+    fireEvent.click(kaart.getByText("Grenzen opslaan"));
+    await waitFor(async () => expect((await backend.getSettings()).fastpath_cache_dagen).toBe(3));
+  });
+
   it("Alleen gratis AI op deze computer (B230): schakelaar bij AI & Agents slaat meteen op", async () => {
     const backend = createMockBackend();
     render(<App backend={backend} />);

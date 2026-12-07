@@ -323,11 +323,17 @@ pub fn bewaak(paths: &Paths, settings: &Settings) -> Option<Niveau> {
     let (nu, legen, regel) = slot(&STAND).verwerk(vrij, settings);
     if legen {
         crate::aria_web::caches_legen();
+        let _ = crate::fastpath::krimp(paths, settings);
     }
     if let Some(r) = regel {
         let _ = append_log(paths, ACTOR, r, &format!("{vrij} MB vrij"));
     }
     Some(nu)
+}
+
+/// Is er nu weinig werkgeheugen én staat de bescherming aan? Dan houden caches zich klein.
+pub(crate) fn krap(settings: &Settings) -> bool {
+    settings.geheugen_bescherming && werkgeheugen().is_some_and(|(_, vrij)| niveau_voor(vrij, &settings.geheugen_drempels_mb) >= Niveau::Opruimen)
 }
 
 fn ollama_op_deze_pc(url: &str) -> bool {
@@ -362,6 +368,8 @@ pub struct Overzicht {
     /// Geladen modellen; `None` = Ollama antwoordt niet.
     pub modellen: Option<Vec<Loaded>>,
     pub cache_bytes: u64,
+    /// Antwoordcache en sessieoverzichten op de schijf (fase 2).
+    pub opslag: crate::fastpath::Stand,
     pub inferentie_actief: usize,
     pub achtergrond_bezig: i64,
     pub achtergrond_wachtrij: i64,
@@ -404,6 +412,7 @@ pub fn overzicht(conn: &Connection, paths: &Paths, settings: &Settings) -> Resul
         gpu,
         modellen,
         cache_bytes: crate::aria_web::cache_bytes(),
+        opslag: crate::fastpath::stand(paths),
         inferentie_actief: inferentie_actief(),
         achtergrond_bezig: aantal(crate::werk::RUNNING)?,
         achtergrond_wachtrij: aantal(crate::werk::QUEUED)?,
