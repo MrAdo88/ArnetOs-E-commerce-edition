@@ -225,6 +225,16 @@ class SchoneDataV02(unittest.TestCase):
                 "stappen": [{"aanbieder": "ollama"}],
                 "resultaat": "Mag niet mee.",
             })
+            lek = json.dumps({
+                "soort": "voorbeeld", "vraag": "Hoe ging de verkoop deze week?", "oordeel": 1,
+                "stappen": [{"aanbieder": "ollama"}],
+                "resultaat": "Lijkt op een testvraag en moet worden overgeslagen.",
+            })
+            belofte = json.dumps({
+                "soort": "voorbeeld", "vraag": "Hoe verbeter ik mijn productpagina zonder reclame?", "oordeel": 1,
+                "stappen": [{"aanbieder": "ollama"}],
+                "resultaat": "Ik schakel Marketing in om dit voor je uit te werken.",
+            })
             con.executemany(
                 "INSERT INTO leerbank_bijdragen (work_id, soort, status, reden, inhoud) VALUES (?, ?, ?, '', ?)",
                 [
@@ -232,6 +242,8 @@ class SchoneDataV02(unittest.TestCase):
                     (2, "voorbeeld", "klaar", cloud),
                     (3, "voorbeeld", "verstuurd", priv),
                     (4, "voorbeeld", "weggehouden", weg),
+                    (5, "voorbeeld", "klaar", lek),
+                    (6, "voorbeeld", "klaar", belofte),
                 ],
             )
             con.commit()
@@ -240,13 +252,24 @@ class SchoneDataV02(unittest.TestCase):
             uit_uit, st_uit = maak_v03_data.leerbank_uit_sqlite(db_pad, instellingen_pad=cfg_uit)
             self.assertEqual(uit_uit, [])
             self.assertEqual(st_uit["overgeslagen_opt_in_uit"], 1)
-            # Met leerbank_delen=true: alleen 1 veilige lokale rij overgenomen.
+            # Fail-closed als opgegeven instellingenbestand ontbreekt.
+            uit_miss, st_miss = maak_v03_data.leerbank_uit_sqlite(db_pad, instellingen_pad=Path(d) / "bestaat_niet.json")
+            self.assertEqual(uit_miss, [])
+            self.assertEqual(st_miss["overgeslagen_opt_in_uit"], 1)
+            # Ontbrekende DB maakt nooit een nieuw bestand aan (alleen-lezen).
+            ontbrekende_db = Path(d) / "geen.db"
+            uit_geen, _ = maak_v03_data.leerbank_uit_sqlite(ontbrekende_db, instellingen_pad=cfg_aan)
+            self.assertEqual(uit_geen, [])
+            self.assertFalse(ontbrekende_db.exists())
+            # Met leerbank_delen=true: alleen 1 veilige lokale rij overgenomen; lek & lege teambelofte overgeslagen.
             uit_aan, st_aan = maak_v03_data.leerbank_uit_sqlite(db_pad, instellingen_pad=cfg_aan)
             self.assertEqual(len(uit_aan), 1)
             self.assertEqual(uit_aan[0]["bron"], "leerbank-sqlite-lokaal")
             self.assertEqual(st_aan["overgenomen"], 1)
             self.assertEqual(st_aan["overgeslagen_niet_lokaal"], 1)
             self.assertEqual(st_aan["overgeslagen_privacy"], 1)
+            self.assertEqual(st_aan["overgeslagen_lek"], 1)
+            self.assertEqual(st_aan["overgeslagen_teambelofte"], 1)
 
     def test_revisie_gepind_versies_consistent_en_tussenstand_backup_randgevallen(self):
         import re, tempfile
@@ -446,6 +469,30 @@ class Trainingsverslag(unittest.TestCase):
             self.assertRegex(v02[sleutel], re.compile(r"^[0-9a-f]{64}$"))
             self.assertNotEqual(v02[sleutel], v01[sleutel])
         evals = [r["eval_loss"] for r in v02["verlies"] if "eval_loss" in r]
+        self.assertEqual(len(evals), 2)
+        self.assertLess(evals[1], evals[0])
+
+    def test_trainingsverslag_v03_klopt_met_data_en_hashes(self):
+        import hashlib, re
+        pad_v02 = Path(__file__).resolve().parent / "trainingsverslag-v0.2.json"
+        pad_v03 = Path(__file__).resolve().parent / "trainingsverslag-v0.3.json"
+        v02 = json.loads(pad_v02.read_text(encoding="utf-8"))
+        v03 = json.loads(pad_v03.read_text(encoding="utf-8"))
+        self.assertEqual(v03["model"], "The Mule v0.3 (adapter)")
+        self.assertEqual(v03["basis"], "Qwen/Qwen2.5-7B-Instruct")
+        self.assertEqual(v03["basis_licentie"], "Apache-2.0")
+        self.assertIn("geen Claude/OpenAI-uitvoer", v03["herkomst"])
+        self.assertEqual(v03["train"], 317)
+        self.assertEqual(v03["validatie"], 43)
+        self.assertEqual(v03["te_lang_weggelaten"], [])
+        data_map = Path(__file__).resolve().parent / "data"
+        for naam in ("train-v0.3.jsonl", "validatie-v0.3.jsonl"):
+            gezien = hashlib.sha256((data_map / naam).read_bytes()).hexdigest()
+            self.assertEqual(v03["invoer_sha256"][naam], gezien)
+        for sleutel in ("adapter_sha256", "gguf_q4_k_m_sha256"):
+            self.assertRegex(v03[sleutel], re.compile(r"^[0-9a-f]{64}$"))
+            self.assertNotEqual(v03[sleutel], v02[sleutel])
+        evals = [r["eval_loss"] for r in v03["verlies"] if "eval_loss" in r]
         self.assertEqual(len(evals), 2)
         self.assertLess(evals[1], evals[0])
 

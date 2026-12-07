@@ -11,8 +11,8 @@ ARIA-prompt (`system_compact`, B403) en functies t/m B420:
   4. Nieuwe B403–B420 ARIA-vaardigheden: prompt-injectie/directe overboeking weigeren, rekenen met eigen cijfers
      (btw/marge/ROAS), promptkaarten (```prompt, B415), mail-/berichtvensters (```mail / ```tekst, B416) en eerlijke
      uitleg over eerdere gesprekken (B419) en lokale werkmappen (B420).
-  5. Directe SQLite-koppeling (`--leerbank-db`) met ARNET's lokale `leerbank_bijdragen` (B290, met opt-in controle)
-     en B395-markeringen (`eval_cases`), naast CSV/JSON (`--leerbank`).
+  5. Directe SQLite-koppeling (`--leerbank-db`) met ARNET's lokale `leerbank_bijdragen` (B290, met fail-closed
+     opt-in controle en alleen-lezen SQLite-toegang), naast CSV/JSON (`--leerbank`).
 
 Gebruik:
   python tools/mule/maak_v03_data.py --uit tools/mule/data [--leerbank export.csv] [--leerbank-db arnet.db]
@@ -37,13 +37,15 @@ def rij_v03(rid: str, vraag: str, antwoord: str, taken=None, onthouden=None, ver
     return r
 
 
-def leerbank_uit_sqlite(db_pad: Path, instellingen_pad: Path | None = None) -> tuple[list, dict]:
+def leerbank_uit_sqlite(db_pad: Path, instellingen_pad: Path | None = None, tests: list | None = None) -> tuple[list, dict]:
     """Lees goedgekeurde, opgeschoonde lokale bijdragen rechtstreeks uit ARNET's `arnet.db` (`leerbank_bijdragen`).
 
-    Respecteert B290-privacy:
-    - Als `instellingen_pad` is opgegeven, moet `leerbank_delen` expliciet `True` zijn (anders 0 rijen).
+    Respecteert B290-privacy (fail-closed):
+    - Als `instellingen_pad` is opgegeven, moet het bestand bestaan én `leerbank_delen` expliciet `True` zijn
+      (anders 0 rijen).
+    - Opent de database strikt alleen-lezen (`?mode=ro`) als hij bestaat (maakt nooit een nieuwe DB aan).
     - Alleen rijen met status in ('klaar', 'verstuurd'), soort = 'voorbeeld', oordeel = 1, lokale AI
-      (ollama/arnet_llm) en zonder privacy-twijfel worden overgenomen.
+      (ollama/arnet_llm), zonder privacy-twijfel, zonder testvraag-lek en zonder lege teambelofte worden overgenomen.
     """
     stats = {
         "totaal": 0,
@@ -52,15 +54,31 @@ def leerbank_uit_sqlite(db_pad: Path, instellingen_pad: Path | None = None) -> t
         "overgeslagen_niet_lokaal": 0,
         "overgeslagen_oordeel": 0,
         "overgeslagen_privacy": 0,
+        "overgeslagen_lek": 0,
+        "overgeslagen_teambelofte": 0,
         "overgeslagen_leeg": 0,
     }
-    if instellingen_pad is not None and instellingen_pad.is_file():
-        cfg = json.loads(instellingen_pad.read_text(encoding="utf-8-sig"))
-        if not cfg.get("leerbank_delen", False):
+    if instellingen_pad is not None:
+        if not instellingen_pad.is_file():
+            stats["overgeslagen_opt_in_uit"] = 1
+            return [], stats
+        try:
+            cfg = json.loads(instellingen_pad.read_text(encoding="utf-8-sig"))
+        except (OSError, json.JSONDecodeError):
+            stats["overgeslagen_opt_in_uit"] = 1
+            return [], stats
+        if not isinstance(cfg, dict) or not cfg.get("leerbank_delen", False):
             stats["overgeslagen_opt_in_uit"] = 1
             return [], stats
 
-    con = sqlite3.connect(str(db_pad))
+    if not db_pad.is_file():
+        return [], stats
+
+    uri = f"file:{db_pad.resolve().as_posix()}?mode=ro"
+    try:
+        con = sqlite3.connect(uri, uri=True)
+    except sqlite3.Error:
+        return [], stats
     try:
         rows = con.execute(
             "SELECT id, soort, status, inhoud FROM leerbank_bijdragen "
@@ -71,6 +89,8 @@ def leerbank_uit_sqlite(db_pad: Path, instellingen_pad: Path | None = None) -> t
     finally:
         con.close()
 
+    if tests is None:
+        tests = maak_data.testvragen()
     uit = []
     gezien = set()
     stats["totaal"] = len(rows)
@@ -104,6 +124,12 @@ def leerbank_uit_sqlite(db_pad: Path, instellingen_pad: Path | None = None) -> t
         resultaat = re.sub(r"\s+", " ", str(inhoud.get("resultaat") or "")).strip()
         if not vraag or not resultaat or len(resultaat) > 1500:
             stats["overgeslagen_leeg"] += 1
+            continue
+        if maak_data.dunky.lijkt_op(vraag, tests):
+            stats["overgeslagen_lek"] += 1
+            continue
+        if v02.TEAMBELOFTE_RE.search(resultaat):
+            stats["overgeslagen_teambelofte"] += 1
             continue
         sleutel = vraag.lower()
         if sleutel in gezien:
@@ -496,13 +522,13 @@ def main(argv=None):
         lb_rijen, st = v02.leerbank_naar_voorbeelden(Path(args.leerbank))
         rijen.extend(lb_rijen)
         lb_stats["bestand"] = st
+    tests = maak_data.testvragen()
     if args.leerbank_db:
         inst = Path(args.instellingen) if args.instellingen else None
-        db_rijen, st = leerbank_uit_sqlite(Path(args.leerbank_db), instellingen_pad=inst)
+        db_rijen, st = leerbank_uit_sqlite(Path(args.leerbank_db), instellingen_pad=inst, tests=tests)
         rijen.extend(db_rijen)
         lb_stats["sqlite"] = st
 
-    tests = maak_data.testvragen()
     fouten = maak_data.controleer(rijen, tests) + v02.controleer_kwaliteit(rijen)
     if fouten:
         print(f"{len(fouten)} fouten gevonden:", file=sys.stderr)
