@@ -27,6 +27,15 @@ Legenda: ✅ klaar · 🔄 bezig · ⏳ nog niet gestart · ⛔ geblokkeerd
 - **Echt gemeten:** op de testlaptop herkent ARNET de uitgevallen NVIDIA MX250. Een gezonde NVIDIA-kaart, Linux en macOS zijn alleen met nagebootste uitvoer getest.
 - **Taak voor de founder:** laptop opnieuw starten om te zien of de NVIDIA-kaart terugkomt.
 
+## Directe 0-token ARIA-chatoverzichten voor offertes & klantvragen (B435) (07-12)
+
+✅ Gebouwd op `feat/b435-chat-offertes-klantvragen`.
+**Veranderd:**
+- **`offertes::vraagt_openstaande_offertes`, `open_quotes_summary` & `open_quotes_text` (`assistent.rs`, `ceo.rs`):** directe vragen als *"welke offertes staan nog open?"* / *"zijn er verlopen offertes?"* tonen zonder AI-tokens verlopen, nog geldige en geaccepteerde (nog niet gefactureerde) offertes uit SQLite; de CEO-briefing noemt verlopen en nog te factureren offertes direct.
+- **`klantenservice::vraagt_open_klantvragen`, `open_support_summary` & `open_support_text` (`assistent.rs`, `ceo.rs`):** directe vragen als *"zijn er open klantvragen?"* tonen onzekere verzendingen, wachtende concepten en nieuwe klantmails zonder AI-tokens; de CEO-briefing noemt open en onzekere klantvragen direct.
+- **`mock.ts` & `chatStatusShortcuts.test.ts`:** volledige spiegeling van beide 0-token chatoverzichten en de briefingregels in de demo-backend.
+**Niet getest:** live in de gebouwde Windows/macOS/Linux desktop-app.
+
 ## Directe 0-token ARIA-chatoverzichten voor verlopen regels & openstaande facturen (B434) (07-12)
 
 ✅ Gebouwd op `feat/b434-chat-verlopen-regels-facturen`.

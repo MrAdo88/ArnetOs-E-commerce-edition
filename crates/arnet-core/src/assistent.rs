@@ -3705,6 +3705,16 @@ fn respond_inner(
                 let ov = crate::facturatie::open_invoices_summary(conn)?;
                 Some(crate::facturatie::open_invoices_text(&ov, lang == Lang::En))
             }
+            // B435: "welke offertes staan open?" / "verlopen offertes": actueel overzicht uit SQLite zonder AI.
+            None if crate::offertes::vraagt_openstaande_offertes(text) => {
+                let ov = crate::offertes::open_quotes_summary(conn)?;
+                Some(crate::offertes::open_quotes_text(&ov, lang == Lang::En))
+            }
+            // B435: "zijn er open klantvragen?": actueel overzicht van Klantenservice zonder AI.
+            None if crate::klantenservice::vraagt_open_klantvragen(text) => {
+                let ov = crate::klantenservice::open_support_summary(conn)?;
+                Some(crate::klantenservice::open_support_text(&ov, lang == Lang::En))
+            }
             // B395: "dat was fout: …" / "dat was goed" na een antwoord: bewaren als testgeval in Evaluaties.
             None => markering_in_gesprek(conn, paths, &model_agent, text, te_markeren.as_ref().map(|(a, _)| a.as_str()), te_markeren.as_ref().map(|(_, v)| v.as_str()), lang)?,
         };
