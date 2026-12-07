@@ -1,6 +1,6 @@
 # ARNET-modellen: voortgang
 
-**Eerst lezen bij elke sessie over de eigen modellen.** Bijgewerkt: 2026-12-05 (t/m B421: The Mule v0.2 op 100% schone eigen data getraind, blind & apart gemeten en voorbereid als `EigenModel`).
+**Eerst lezen bij elke sessie over de eigen modellen.** Bijgewerkt: 2026-12-07 (t/m B428: fase 4 uitgebreid naar 110 e-commerce-taken + 2 extra vakgebieden `administratie` en `marketing` = 190 openbare taken, met vakwerk-stijlregels in `meting.rs`).
 
 ## Wat het is (eerlijke definitie)
 
@@ -36,7 +36,7 @@ De rollen worden nu gevuld met **bestaande open modellen** die de gebruiker zelf
 | 1 | Router: rollen klein/midden/groot, lokaal eerst, nooit stil naar betaald | ✅ gebouwd, getest tegen nagebootste diensten én met echte lokale modellen in de cloudomgeving (23-11); nog niet in de echte app |
 | 2 | Eén keten: product → beeld bewerkt → beschrijving → concept in Shopify dev-store | ✅ gebouwd en getest tegen nagebootste diensten (23-11, B269); echte proef (Studio-motor, dev-store) staat open |
 | 3 | Elke opdracht vastleggen (doel, plan, gereedschap, rechten, uitkomst, controle), zonder geheimen of persoonsgegevens | ✅ gebouwd en getest (23-11, B270); nog niet in de echte app |
-| 4 | Metingen per vakgebied (100+ echte taken; werkt het én is het vakwerk) | 🔄 eerste stap gebouwd (23/24-11, B271): 65 zelf opgestelde taken voor e-commerce, meetfunctie, nulmeting. Open: beoordeling door de founder, uitbreiden naar 100+ echte taken, oordeel over vakwerk, andere vakgebieden |
+| 4 | Metingen per vakgebied (100+ echte taken; werkt het én is het vakwerk) | 🔄 uitgebreid (07-12, B428): **`e-commerce` v5 (110 taken)** + **`administratie` v1 (40 taken)** + **`marketing` v1 (40 taken)** = **190 openbare taken over 3 vakgebieden** (+ 100 aparte e-commerce-taken), met objectieve **vakwerk-stijlregels** (`Score.vakwerk`) en nul lekken tegen Dunky/Mule-trainingsdata. Nog open voor de founder: inhoudelijk nakijken van de voorbeeldantwoorden in `docs/metingen/*-taken.md`, echte klanttaken toevoegen, en een echte lokale nulmeting op v5/`administratie`/`marketing` draaien |
 | 5 | Kennisbibliotheek voor feiten die veranderen (regels van platforms, advertenties, belasting) | ✅ mechanisme gebouwd en getest (24-11); startset van vier regels die als voorstel binnenkomt (B279). Niet in de echte app getest |
 | 6 | Dunky v0.1: basismodellen vergelijken, winnaar bijtrainen op gratis GPU, alleen uitbrengen als hij beter is | 🔄 v0.1 tot v0.4 getraind en in Ollama gemeten (B306). v0.4 stuurt alles goed door, maar schrijft slechtere beschrijvingen dan het basismodel. **Geen versie uitgebracht.** Ook op de nieuwe aparte testset van 100 taken haalt geen versie de regel (B317) |
 | 7 | The Mule en Dark Horse | 🔄 **The Mule v0.2 (B421, 100% schone eigen data, budget nul)** getraind en gemeten: verslaat ongetraind `qwen2.5:7b` (`4,21` vs `2,68` blind A/B/C) én `mule:v0.1` (`3,11`), en springt op de 40 ongeziene vragen op geld-goedkeuringen naar `5/6` (`zelf 28/28`, `team 7/9`). Voorbereid als `ollama_beheer::MULE`; wacht op release-besluit. Dark Horse nog open |
@@ -191,12 +191,15 @@ gereedschapstaken: 0, 0, 1 en 10 van 15.
 - 7B is niet gemeten (te traag en te groot voor de cloudomgeving); dat hoort op de pc van de founder.
 
 **Wat de meting nog niet kan (eerlijk)**
-- De taken zijn door Claude opgesteld, niet uit echte klantvragen, en nog niet door de founder beoordeeld.
-- 65 taken is geen 100+. Doorsturen heeft nog maar 15 taken: daar verschuift één antwoord een cijfer met bijna
-  7 procentpunt. Bij gereedschap (30 taken) is dat ruim 3.
-- "Kwaliteit" is volledigheid. Het 0,5B-model haalt 0,89 met zinnen als "Deep pot is een zwart, inhoud 0,8
-  liter, gietijzer": compleet, maar geen vakwerk. Een oordeel over stijl (mens of beoordelend model) ontbreekt.
-- Alleen losse modelvragen; de keten met gereedschap en goedkeuringen wordt hier niet gemeten.
+- De taken zijn nog zelf opgesteld, niet uit echte klantvragen, en nog niet door de founder beoordeeld.
+- **Uitbreiding B428 (07-12):**
+  - `e-commerce.json` is uitgebreid van versie 4 (77 taken) naar **versie 5 (110 taken)**: 30 productbeschrijvingen (`b01`–`b30`), 25 klantroutes (`r01`–`r25`), 35 winkelgereedschapstaken (`g01`–`g35`) en 20 regeltaken (`n01`–`n10` zonder regel + `m01`–`m10` met verzonnen Winkelplein-regels waarvan 4 verlopen).
+  - **Twee extra vakgebieden** in precies hetzelfde `meting.rs` (geen tweede meetsysteem, B208): **`administratie.json`** (v1, **40 taken**: facturatie, betalingen, btw, kosten, offertes, echte ARNET-tools `gegevens.vraag`/`administratie.factuur_concept`/`berichten.klantmail_concept`/`apps.mail`/`apps.agenda`, en verzonnen `BoekhoudKluis`-regels) en **`marketing.json`** (v1, **40 taken**: campagnes, SEO, social, e-mail, conversie, echte ARNET-tools `groei.plan`/`winkel.bestverkocht`/`gegevens.vraag`/`web.lezen`/`apps.mail`, en verzonnen `AdvertentiePlein`-regels). Samen **190 openbare taken** over 3 vakgebieden (+ 100 ongeziene taken in `e-commerce-apart.json`, 0 overlap).
+  - **Vakwerk-stijlregels (`meting::vakwerk_beoordeling`, `Score.vakwerk`, `Totaal.vakwerk`):** schrijftaken krijgen naast `uitvoering` en `kwaliteit` nu een apart cijfer (0–1) op vier toetsbare kwaliteitseisen: geen AI-inleiding of ruwe kopie van de opdracht, geen holle reclameclichés (*"perfect voor elke gelegenheid"*, *"onmisbaar"*, *"topkwaliteit"* e.d. tenzij gevraagd), lopende Nederlandse tekst zonder markdown-/opsommingsruis, en degelijke lengte. Eerlijk voorbehoud blijft: ook dit zijn vaste stijlregels — overtuigingskracht en toon vragen nog steeds beoordeling door de founder.
+  - **Draaien op alle vakgebieden:** `ARNET_METING_MODELLEN=qwen2.5:7b,mule:v0.3 ARNET_METING_SET=alle cargo test --test arnet_meting -- --ignored --nocapture` (of kies `e-commerce`, `administratie`, `marketing` of `apart`).
+  - **Leesbare overzichten om na te kijken:** `docs/metingen/e-commerce-taken.md` (110), `docs/metingen/administratie-taken.md` (40) en `docs/metingen/marketing-taken.md` (40); een test houdt alle drie gelijk aan de JSON-sets.
+  - **Lekbescherming:** 0 treffers tegen `tools/dunky/` en `tools/mule/` trainingsdata; `tools/mule/maak_data.py` en `tools/leerbank/export.py` sluiten voortaan ook `administratie.json` en `marketing.json` uit.
+- Alleen losse modelvragen; de keten met gereedschap en goedkeuringen wordt gemeten in `evaluatie.rs` (B422/B426/B427).
 
 ## Fase 5: wat is gebouwd (B276)
 

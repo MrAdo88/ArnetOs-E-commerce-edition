@@ -26,7 +26,7 @@ METINGEN = REPO / "crates" / "arnet-core" / "data" / "metingen"
 def testvragen():
     """Alle testvragen als taken voor `dunky.lijkt_op` ({"id", "opdracht"})."""
     uit = []
-    for naam in ("e-commerce.json", "e-commerce-apart.json"):
+    for naam in ("e-commerce.json", "e-commerce-apart.json", "administratie.json", "marketing.json"):
         uit += [{"id": t["id"], "opdracht": t["opdracht"]} for t in json.loads((METINGEN / naam).read_text(encoding="utf-8"))["taken"]]
     uit += [{"id": q["id"], "opdracht": q["tekst"]} for q in json.loads((METINGEN / "aria-apart.json").read_text(encoding="utf-8"))["vragen"]]
     meting = (REPO / "crates" / "arnet-core" / "tests" / "aria_meting.rs").read_text(encoding="utf-8")
