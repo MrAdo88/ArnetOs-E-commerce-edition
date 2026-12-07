@@ -18,9 +18,17 @@ Legenda: ✅ klaar · 🔄 bezig · ⏳ nog niet gestart · ⛔ geblokkeerd
 
 
 
+## Vakgebied-benchmark uitgebreid naar 110 e-commerce-taken, 2 extra vakgebieden en vakwerk-stijlregels (B428, ARNET-modellen fase 4) (07-12)
+
+✅ Gebouwd en getest (vervolg B271, `docs/ARNET_MODELS_PROGRESS.md` fase 4).
+- **`e-commerce.json` (v5): 77 → 110 taken** (30 beschrijvingen, 25 routes, 35 winkelgereedschappen, 20 regeltaken; alle 77 bestaande taken intact, 0 overlap met `e-commerce-apart.json` en 0 lekken tegen Dunky/Mule-trainingsdata).
+- **Twee extra vakgebieden in hetzelfde `meting.rs`:** `administratie.json` (v1, **40 taken**) en `marketing.json` (v1, **40 taken**), samen **190 openbare vakgebiedstaken** over 3 vakgebieden (+ 100 aparte e-commerce-taken). Draaibaar via `ARNET_METING_SET=alle` (of per vakgebied) in `crates/arnet-core/tests/arnet_meting.rs`.
+- **Vakwerk-stijlregels (`Score.vakwerk`, `Totaal.vakwerk`):** toetst schrijftaken apart op AI-inleiding/ruwe invoerkopie, holle reclameclichés, lopende Nederlandse tekst zonder markdown-ruis en degelijke lengte. Eerlijk: blijft een vaste stijlzeef; menselijk oordeel over toon en overtuigingskracht blijft bij de founder (`docs/metingen/{e-commerce,administratie,marketing}-taken.md`).
+- **Getest op Windows:** `meting::tests` (9/9), `arnet_meting --no-run`, `cargo clippy --all-targets -- -D warnings` (0 waarschuwingen) en Python-lekcontrole (`LEAKAGE_HITS=0`). Nog niet live tegen lokale Ollama-modellen gedraaid op v5/`administratie`/`marketing`.
+
 ## Team-evaluatieoverzicht, A/B-modelvergelijking & achteruitgangsmeldingen (B427) (06-12)
 
-✅ Gebouwd en klaar voor samenvoegen.
+✅ Samengevoegd (PR #647, 06-12).
 - **Team-evaluatieoverzicht (`evaluatie::team_overview`, `brain_core::evaluatie_overzicht`, Tauri `eval_team_overview`):** toont in één leesoverzicht per agent het aantal testgevallen (`antwoord`, `werkstroom`, `kennis`), de laatste en beste score en eventuele achteruitgangen (achteruitgangen altijd bovenaan). In de ARIA-chat direct en gratis (0 tokens) opvraagbaar via *"hoe scoren mijn agents?"* / *"zijn er achteruitgangen bij mijn agents?"* (ook in `mock.ts`).
 - **Eerlijke A/B-modelvergelijking (`evaluatie::compare_models`, Tauri `eval_compare_models`, `AgentKnowledge.tsx`):** draait dezelfde antwoord- en kennis-testgevallen naast elkaar op het opgeslagen model van een agent én een kandidaatmodel (bijv. `mule:v0.2` vs `qwen2.5:7b`) **zonder** de opgeslagen agentinstellingen ooit te wijzigen en zonder fallback die verschillen maskeert. Toont score-, tijd- en tokenverschil en een vergelijkingstabel per testgeval in **Agents → Instellingen → Evaluaties**; geblokkeerd bij noodstop.
 - **Automatische achteruitgangsmeldingen (`notify::collect`, `ceo::facts`):** de Executive Assistant zet hooguit één `prestatie`-melding per achteruitgaande testronde (`eval_regressie:<agent>:<run_id>`) in de wachtrij; de dagelijkse CEO-briefing noemt evaluatie-achteruitgangen direct.
@@ -40,7 +48,7 @@ Legenda: ✅ klaar · 🔄 bezig · ⏳ nog niet gestart · ⛔ geblokkeerd
 
 ## Live controle fase A en B in de echte app + bedragen met komma in testgevallen (B425, fase C directive v1.0, deel zonder sleutels) (06-12)
 
-🔄 Op de werktak `fix/eval-bedragen-komma`.
+✅ Samengevoegd (PR #645, 06-12).
 **Live gecontroleerd** (geïnstalleerde build van main bd5c0405, eigen gegevens, Finance tijdelijk op lokaal Ollama qwen2.5:7b met geldgrens 1 cent, daarna teruggezet; testgevallen weer verwijderd):
 - **Kennis terugvinden:** werkt. "Verzendkosten" en "ErgoDesk + 49" werden allebei op plek 1 gevonden, in 5–19 ms, 0 tokens, €0.
 - **Werkstroom ("Hoeveel facturen staan open?", gereedschap `gegevens.vraag`):** de werkstroom startte, probeerde 3 keer en meldde eerlijk "Ollama antwoordde niet op tijd". Ook de 2 bestaande antwoordgevallen liepen tegen die wachttijd (300 s). Kosten €0, niets betaald overgenomen.
