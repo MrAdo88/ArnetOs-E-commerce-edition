@@ -381,7 +381,7 @@ const fn h(soort: &'static str, beschrijving: &'static str) -> Handeling {
 }
 
 /// Het register van ARIA's handelingen. Wat hier niet staat, kan ARIA niet aanvragen.
-const ARIA_HANDELINGEN: [Handeling; 25] = [
+const ARIA_HANDELINGEN: [Handeling; 26] = [
     h("website_openen", "Een website openen in je browser (alleen http(s), geen adressen in je eigen netwerk)"),
     h("zoeken_op_internet", "Een zoekpagina openen in je browser"),
     h("web_zoeken", "Op internet zoeken en de resultaten laten zien"),
@@ -389,6 +389,8 @@ const ARIA_HANDELINGEN: [Handeling; 25] = [
     h("scherm_openen", "Een scherm in ARNET openen"),
     h("bestand_zoeken", "Bestanden op naam zoeken in je bekende mappen (alleen lezen)"),
     h("bestand_openen", "Een gevonden document, foto, video of geluid openen (nooit programma's of scripts)"),
+    // B455: alleen de vaste lijst van `aria_acties` (Downloads, Documenten, …), nooit een vrij pad.
+    h("map_openen", "Een bekende map op je computer openen (Bureaublad, Documenten, Downloads, Afbeeldingen, Video's, Muziek of de ARNET-map)"),
     h("winkel_ophalen", "Winkelgegevens ophalen (alleen lezen)"),
     h("hardware_tonen", "Laten zien welke hardware je computer heeft"),
     h("arnet_code_status", "De stand van de eigen ArnetOS-broncode tonen"),
@@ -1115,6 +1117,7 @@ mod tests {
             "scherm_openen" => json!({"soort": soort, "scherm": "agenda"}),
             "bestand_zoeken" => json!({"soort": soort, "zoekterm": "factuur"}),
             "bestand_openen" => json!({"soort": soort, "naam": "factuur.pdf"}),
+            "map_openen" => json!({"soort": soort, "map": "downloads"}),
             "winkel_ophalen" => json!({"soort": soort, "winkel": "shopify"}),
             "arnet_code_lezen" | "map_lezen" => json!({"soort": soort, "bestand": "src/lib.rs"}),
             "arnet_code_testen" => json!({"soort": soort, "onderdeel": "core"}),
@@ -1131,7 +1134,7 @@ mod tests {
         for soort in ALLEEN_LEZEN {
             assert!(alleen_lezen(soort), "{soort} staat niet (veilig) in het register");
         }
-        assert!(!alleen_lezen("website_openen") && !alleen_lezen("bestand_openen") && !alleen_lezen("arnet_code_testen") && !alleen_lezen("betalen"));
+        assert!(!alleen_lezen("website_openen") && !alleen_lezen("bestand_openen") && !alleen_lezen("map_openen") && !alleen_lezen("arnet_code_testen") && !alleen_lezen("betalen"));
         // Andersom: iets buiten het register kan ARIA niet aanvragen.
         assert!(vraag(json!({"soort": "betalen", "bedrag": 10})).is_none());
         // Op een Windows-checkout kunnen de regeleinden \r\n zijn; gelijktrekken zodat "\n}\n" hieronder overal gevonden wordt.

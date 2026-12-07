@@ -18,6 +18,14 @@ Legenda: ✅ klaar · 🔄 bezig · ⏳ nog niet gestart · ⛔ geblokkeerd
 
 
 
+## ARIA opent mappen als je het in gewone taal vraagt (B455) (07-12)
+
+🔄 Op de werktak `feat/aria-map-openen`.
+**Veranderd:** "laat eens zien wat er in mijn downloadmap staat" opent nu je Downloads. Het werkt voor Bureaublad, Documenten, Downloads, Afbeeldingen, Video's, Muziek en de ARNET-map; andere mappen opent ARIA niet. "open Downloads" werkt zoals voorheen.
+**Getest:** Rust `de_ai_mag_alleen_een_handeling_uit_de_vaste_lijst_aanvragen` en `register_en_aria_kennen_dezelfde_handelingen`, vitest `ariaActies.test.tsx`.
+
+**Zelf testen:** vraag ARIA "kun je de map met mijn foto's tevoorschijn halen?" → je map Afbeeldingen gaat open.
+
 ## Vakgebied-benchmark uitgebreid naar 110 e-commerce-taken, 2 extra vakgebieden en vakwerk-stijlregels (B428, ARNET-modellen fase 4) (07-12)
 
 ✅ Gebouwd en getest (vervolg B271, `docs/ARNET_MODELS_PROGRESS.md` fase 4).
