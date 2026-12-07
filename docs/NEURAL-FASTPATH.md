@@ -84,7 +84,9 @@ Eén klein bestand naast de database, `fastpath-cache.db`, dat ARNET altijd opni
 | Niet zeker herkend | nooit |
 
 - **Bewaren** mag alleen bij de eerste vraag van een gesprek met ARIA, zonder bijlage of werkmap, zonder cijfers of eigen
-  kennis in de opdracht, als er niets is gestart en ARNET het antwoord niet hoefde te corrigeren.
+  kennis in de opdracht, als er niets is gestart en ARNET het antwoord niet hoefde te corrigeren. Een antwoord met een
+  bedrag, percentage of jaartal wordt nooit bewaard.
+- **Hergebruiken** mag alleen als er ook nu niets over de vraag in de eigen gegevens staat.
 - **Sleutel:** een vingerafdruk van de vraag en de taal; de vraag zelf staat er niet in.
 - **Vervalt** door de tijd, een nieuwe app-versie, andere instructies, team, rechten, model of instellingen, en bij elke
   wijziging in het geheugen, de kennisbronnen of de openbare kennis. Ook bij "Opnieuw genereren", "dat was fout", en als

@@ -907,6 +907,7 @@ pub fn rewind(conn: &Connection, paths: &Paths, conversation_id: i64, message_id
     tx.commit().map_err(err)?;
     // Opnieuw sturen = een nieuw antwoord willen, niet hetzelfde uit de cache.
     let _ = crate::fastpath::vergeet_vraag(paths, &content);
+    let _ = crate::fastpath::teruggezet(paths, conversation_id);
     append_log(paths, agentconfig::USER, "Sessie teruggezet", &format!("#{conversation_id}: {removed} bericht(en) vanaf #{message_id}"))?;
     Ok(content)
 }
@@ -3802,6 +3803,8 @@ fn respond_inner(
         && crate::fastpath::soort(text).dagen(settings).is_some()
         && crate::werkmap::van(conn, id).is_none()
         && attachments(conn, id)?.is_empty()
+        // Staat er intussen iets over in de eigen gegevens (nieuwe bestellingen, een product met die naam), dan de AI.
+        && facts(conn, paths, settings, text, text).starts_with("(geen cijfers nodig")
     {
         let model = session_model.as_ref().map(|m| format!("{}/{}", m.provider, m.model)).unwrap_or_default();
         crate::fastpath::bronversie(conn, settings, &model_agent, &system_text, &model).ok()
