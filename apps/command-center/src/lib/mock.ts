@@ -8345,13 +8345,13 @@ Map: ${folder ?? "~"}
       if (locale !== "nl" && locale !== "en") {
         throw "Ondersteunde kennistalen zijn Nederlands en Engels";
       }
-      // Exactly the same 20 compiled public topics as the Rust backend.
+      // Exactly the same 35 compiled public topics as the Rust backend.
       // A demo never claims signed provenance or imports private memories.
       return rankLocalKnowledge(PUBLIC_KNOWLEDGE, query).map((row) => ({
         id: "starter:" + row.topic,
         topic: row.topic,
         title: locale === "nl" ? row.title_nl : row.title_en,
-        category: row.category as "rekenen" | "natuur" | "biologie" | "technologie",
+        category: row.category as "rekenen" | "natuur" | "biologie" | "technologie" | "ecommerce",
         explanation: locale === "nl" ? row.explanation_nl : row.explanation_en,
         origin: "bundled-starter" as const,
         source_url: null,
@@ -8367,7 +8367,7 @@ Map: ${folder ?? "~"}
       if (locale !== "nl" && locale !== "en") {
         throw "Ondersteunde kennistalen zijn Nederlands en Engels";
       }
-      if (!["alle", "rekenen", "natuur", "biologie", "technologie"].includes(group)) {
+      if (!["alle", "rekenen", "natuur", "biologie", "technologie", "ecommerce"].includes(group)) {
         throw "Onbekende kennisrubriek";
       }
       return PUBLIC_PRACTICE.map((item) => {
@@ -8378,7 +8378,7 @@ Map: ${folder ?? "~"}
         return {
           id: item.id,
           topic: item.topic,
-          category: article.category as "rekenen" | "natuur" | "biologie" | "technologie",
+          category: article.category as "rekenen" | "natuur" | "biologie" | "technologie" | "ecommerce",
           question: locale === "nl" ? item.question_nl : item.question_en,
           options: (locale === "nl" ? item.options_nl : item.options_en) as [string, string, string],
           correct_index: item.correct_index,
@@ -8402,7 +8402,7 @@ Map: ${folder ?? "~"}
         id: "starter:" + row.topic,
         topic: row.topic,
         title: locale === "nl" ? row.title_nl : row.title_en,
-        category: row.category as "rekenen" | "natuur" | "biologie" | "technologie",
+        category: row.category as "rekenen" | "natuur" | "biologie" | "technologie" | "ecommerce",
         explanation: locale === "nl" ? row.explanation_nl : row.explanation_en,
         origin: "bundled-starter" as const,
         source_url: null,

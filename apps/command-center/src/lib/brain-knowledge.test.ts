@@ -5,13 +5,14 @@ describe("ARNET Brain V61 openbare kennis", () => {
   it("toont meegeleverde kennis zonder internet of provider", async () => {
     const backend = createMockBackend();
     const items = await backend.brainSearch("");
-    expect(items).toHaveLength(20);
+    expect(items).toHaveLength(35);
     expect(items.every((x) => x.origin === "bundled-starter")).toBe(true);
     expect(items.every((x) => x.source_url === null && x.release_id === null)).toBe(true);
     expect(items.map((x) => x.topic)).toContain("photosynthesis");
+    expect(items.map((x) => x.topic)).toContain("break-even-roas");
   });
 
-  it("toont Nederlandstalige artikelen in vier categorieën en laat taal omschakelen", async () => {
+  it("toont Nederlandstalige artikelen in vijf categorieën (incl. e-commerce) en laat taal omschakelen", async () => {
     const backend = createMockBackend();
     const nl = await backend.brainSearch("zwaartekracht", "nl");
     expect(nl.length).toBeGreaterThanOrEqual(1);
@@ -23,8 +24,9 @@ describe("ARNET Brain V61 openbare kennis", () => {
     expect(en[0].title).toBe("Gravity");
     const all = await backend.brainSearch("", "nl");
     expect(new Set(all.map((hit) => hit.category))).toEqual(
-      new Set(["rekenen", "natuur", "biologie", "technologie"]),
+      new Set(["rekenen", "natuur", "biologie", "technologie", "ecommerce"]),
     );
+    expect(all.filter((hit) => hit.category === "ecommerce")).toHaveLength(15);
     expect(all.every((hit) => hit.source_url === null)).toBe(true);
     await expect(backend.brainSearch("zwaartekracht", "fr" as "nl")).rejects.toBeTruthy();
   });
@@ -32,10 +34,11 @@ describe("ARNET Brain V61 openbare kennis", () => {
   it("gebruikt dezelfde Nederlandstalige uitleg voor alle gebundelde feiten", async () => {
     const backend = createMockBackend();
     const items = await backend.brainSearch("", "nl");
-    expect(items).toHaveLength(20);
+    expect(items).toHaveLength(35);
     expect(items.find((x) => x.topic === "photosynthesis")?.explanation).toContain("Planten");
     expect(items.find((x) => x.topic === "algorithms")?.title).toBe("Algoritmen");
     expect(items.find((x) => x.topic === "encryption")?.category).toBe("technologie");
+    expect(items.find((x) => x.topic === "break-even-roas")?.category).toBe("ecommerce");
   });
 
   it("rangschikt titelmatches voor losse woorden in uitleg", async () => {
@@ -65,8 +68,19 @@ describe("ARNET Brain V61 openbare kennis", () => {
     expect(en[0].topic).toBe("electric-circuits");
     expect(en[0].title).toBe("Elektrische stroomkringen");
     const all = await backend.brainSearch("", "nl");
-    expect(all).toHaveLength(20);
+    expect(all).toHaveLength(35);
     expect(all.every((hit) => hit.origin === "bundled-starter" && hit.source_url === null)).toBe(true);
+  });
+
+  it("B429: vindt e-commerce-vakkennis in Nederlands en Engels (ROAS, brutomarge, herbestelpunt)", async () => {
+    const backend = createMockBackend();
+    const roas = await backend.brainAnswer("Hoe bereken ik break-even ROAS?", "nl");
+    expect(roas?.topic).toBe("break-even-roas");
+    expect(roas?.category).toBe("ecommerce");
+    expect(roas?.explanation).toContain("2,5");
+    const stock = await backend.brainAnswer("What is a reorder point?", "en");
+    expect(stock?.topic).toBe("reorder-point");
+    expect(stock?.explanation).toContain("safety stock");
   });
 
   it("V64 gebruikt letterlijk hetzelfde openbare fragment als de kenniszoekfunctie", async () => {

@@ -16,6 +16,7 @@ const categories = [
   ["biologie", "Biologie", "Biology"],
   ["natuur", "Natuurwetenschap", "Science"],
   ["technologie", "Technologie", "Technology"],
+  ["ecommerce", "E-commerce & ondernemen", "E-commerce & business"],
 ] as const;
 
 /** V65: session-only, no-model self-test using reviewed-bounded public facts. */

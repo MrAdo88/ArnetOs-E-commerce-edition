@@ -18,7 +18,7 @@ Legenda: ✅ klaar · 🔄 bezig · ⏳ nog niet gestart · ⛔ geblokkeerd
 
 
 
-## Neural FastPath fase 1: geheugen en videokaart bewaken (B430) (07-12)
+## Neural FastPath fase 1: geheugen en videokaart bewaken (B431) (07-12)
 
 ✅ Gebouwd, lokaal getest op Windows (uitleg: `docs/NEURAL-FASTPATH.md`).
 - **AI Connect → "Geheugen en snelheid":** vrij werkgeheugen, processor, videokaart, geladen model, eigen caches, lopend werk en de tijden van het laatste lokale antwoord.
@@ -27,9 +27,26 @@ Legenda: ✅ klaar · 🔄 bezig · ⏳ nog niet gestart · ⛔ geblokkeerd
 - **Echt gemeten:** op de testlaptop herkent ARNET de uitgevallen NVIDIA MX250. Een gezonde NVIDIA-kaart, Linux en macOS zijn alleen met nagebootste uitvoer getest.
 - **Taak voor de founder:** laptop opnieuw starten om te zien of de NVIDIA-kaart terugkomt.
 
+## Echte lokale nulmeting op alle 190 vakgebiedstaken (B430, ARNET-modellen fase 4) (07-12)
+
+✅ Gemeten op lokale Ollama (`127.0.0.1:11434`, `ai_local_only`, € 0, 380 aanroepen in 82,9 min; volledig verslag in `docs/metingen/vakgebieden-nulmeting-1.5b-20261207.md`).
+- **`e-commerce` v5 (110 taken):** `qwen2.5:1.5b` **61/110** (`kwal 0,519`, `vakwerk 0,958`) vs `dunky:v0.7` **104/110** (`kwal 0,935`, `vakwerk 1,000`; gereedschap `35/35`, regels `20/20`, route `19/25` vs `20/25`).
+- **`administratie` v1 (40 taken, ongezien domein):** `qwen2.5:1.5b` **22/40** (`kwal 0,533`, `vakwerk 0,750`) vs `dunky:v0.7` **36/40** (`kwal 0,801`, `vakwerk 0,975`; gereedschap `7/10`, regels `10/10`).
+- **`marketing` v1 (40 taken, ongezien domein):** `qwen2.5:1.5b` **19/40** (`kwal 0,423`, `vakwerk 0,900`) vs `dunky:v0.7` **34/40** (`kwal 0,846`, `vakwerk 0,900`; gereedschap `9/10`, regels `10/10`).
+- **Vakwerk-stijlregels in de praktijk bewezen:** alle 4 nieuwe regels (hol cliché `b07`, te kort `ab01`, kale opsomming `ab08`, AI-inleiding `ab09`) vingen echte uitvoerfouten.
+- **Eerlijk open:** 1 herhaling zonder opwarmen (`HERHALINGEN=1`, `OPWARMEN=0`), alleen 1,5B-modellen (`7B` nog niet gemeten), en voorbeeldantwoorden nog na te kijken door de founder.
+
+## E-commerce & ondernemen vakkennis in de offline Kenniskluis (B429) (07-12)
+
+✅ Samengevoegd (PR #649, 07-12).
+**Veranderd:**
+- **15 schone, tweetalige (NL/EN) e-commerce- & ondernemersonderwerpen (`brain-public-knowledge-v62.json`, rubriek `ecommerce`, 20 → 35 onderwerpen):** o.a. *Brutomarge*, *Break-even ROAS*, *Conversieratio (CRO)*, *AOV*, *CAC*, *LTV*, *Herbestelpunt*, *Kasstroom vs. winst*, *Verlaten winkelwagen*, *Retouren verminderen*, *Sterke producttekst*, *Advertenties diagnosticeren*, *Prijsstrategie*, *E-mailretentie* en *Klantenservice en de-escalatie*. 100% eigen tekst, zonder auteursrechtelijke ruis; via `brain_core::kennis` automatisch beschikbaar voor Dunky, Mule, Ollama en cloud-AI (als V58-gegevens).
+- **3 bijpassende oefenvragen (`brain-public-practice-v65.json`, `brain_practice.rs`, 12 → 15 vragen)** en rubriek **E-commerce & ondernemen** in `PublicKnowledgePanel.tsx`, `PublicKnowledgePractice.tsx`, `brain-search.ts`, `mock.ts` en `types.ts` (`MAX_KNOWLEDGE_HITS` = 50 in Rust en TS).
+**Niet getest:** live in de gebouwde Windows/macOS/Linux desktop-app.
+
 ## Vakgebied-benchmark uitgebreid naar 110 e-commerce-taken, 2 extra vakgebieden en vakwerk-stijlregels (B428, ARNET-modellen fase 4) (07-12)
 
-✅ Gebouwd en getest (vervolg B271, `docs/ARNET_MODELS_PROGRESS.md` fase 4).
+✅ Samengevoegd (PR #648, 07-12).
 - **`e-commerce.json` (v5): 77 → 110 taken** (30 beschrijvingen, 25 routes, 35 winkelgereedschappen, 20 regeltaken; alle 77 bestaande taken intact, 0 overlap met `e-commerce-apart.json` en 0 lekken tegen Dunky/Mule-trainingsdata).
 - **Twee extra vakgebieden in hetzelfde `meting.rs`:** `administratie.json` (v1, **40 taken**) en `marketing.json` (v1, **40 taken**), samen **190 openbare vakgebiedstaken** over 3 vakgebieden (+ 100 aparte e-commerce-taken). Draaibaar via `ARNET_METING_SET=alle` (of per vakgebied) in `crates/arnet-core/tests/arnet_meting.rs`.
 - **Vakwerk-stijlregels (`Score.vakwerk`, `Totaal.vakwerk`):** toetst schrijftaken apart op AI-inleiding/ruwe invoerkopie, holle reclameclichés, lopende Nederlandse tekst zonder markdown-ruis en degelijke lengte. Eerlijk: blijft een vaste stijlzeef; menselijk oordeel over toon en overtuigingskracht blijft bij de founder (`docs/metingen/{e-commerce,administratie,marketing}-taken.md`).
