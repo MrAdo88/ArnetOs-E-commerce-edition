@@ -1245,6 +1245,7 @@ export function createMockBackend(
   } = {},
 ): Backend {
   let edition = mockEdition(editionId);
+  const mockSpeechTimings: { step: string; ms: number; ok: boolean }[] = [];
   let mockFinops = { cents_per_request: null as number | null, cents_per_day: null as number | null, cents_per_month: null as number | null };
   let utmLinks: UtmLink[] = [];
   const vatFiled = new Map<string, { filed_at: string; payable: number; snapshot: Record<string, number> }>();
@@ -5633,6 +5634,37 @@ Map: ${folder ?? "~"}
     async toolLatency() {
       // Demo: er draait geen echt gereedschap, dus er is niets gemeten (geen verzonnen tijden).
       return [];
+    },
+    async speechLatency() {
+      const grouped = new Map<string, { ms: number; ok: boolean }[]>();
+      for (const row of mockSpeechTimings) {
+        const list = grouped.get(row.step) ?? [];
+        list.push({ ms: row.ms, ok: row.ok });
+        grouped.set(row.step, list);
+      }
+      const pct = (sorted: number[], p: number) => {
+        if (sorted.length === 0) return 0;
+        const rank = Math.max(1, Math.ceil((p * sorted.length) / 100));
+        return sorted[rank - 1];
+      };
+      return [...grouped.entries()]
+        .sort(([a], [b]) => a.localeCompare(b))
+        .map(([tool, rows]) => {
+          const recent = rows.slice(-200);
+          const ms = recent.map((r) => r.ms).sort((a, b) => a - b);
+          return {
+            tool,
+            count: recent.length,
+            p50_ms: pct(ms, 50),
+            p95_ms: pct(ms, 95),
+            failed: recent.filter((r) => !r.ok).length,
+          };
+        });
+    },
+    async recordSpeechTiming(step: string, ms: number, ok: boolean) {
+      const valid = ["spraak.luisteren", "spraak.voorlezen", "spraak.voorlezen_stream", "spraak.keten"];
+      if (!valid.includes(step)) throw new Error(`Onbekende spraakstap: ${step}`);
+      mockSpeechTimings.push({ step, ms: Math.max(0, Math.round(ms)), ok });
     },
     async workSteps(id) {
       return (workSteps.get(id) ?? []).map((x) => ({ ...x }));

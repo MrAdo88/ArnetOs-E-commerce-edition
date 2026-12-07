@@ -190,6 +190,12 @@ export function VoicePanel({
   agentLabel: string;
 }) {
   const { backend, settings, weergave, setWeergave, navigate } = useApp();
+  useEffect(() => {
+    metrics.setCoreReporter((step, ms, ok) => {
+      void backend.recordSpeechTiming(step, ms, ok).catch(() => {});
+    });
+    return () => metrics.setCoreReporter(null);
+  }, [backend]);
   const [status, setStatus] = useState<SpeechStatus | null>(null);
   const statusRef = useRef<SpeechStatus | null>(null);
   statusRef.current = status;
