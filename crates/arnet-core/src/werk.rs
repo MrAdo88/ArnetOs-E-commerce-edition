@@ -1414,6 +1414,12 @@ resultaat en de echte uitkomsten van het gereedschap. Geloof alleen wat de uitko
 
 /// Eén ronde van de takenmotor (aangeroepen door de agent-runtime). Geeft het aantal bewerkte werkstromen.
 pub fn step(conn: &Connection, paths: &Paths, settings: &Settings, endpoints: &Endpoints) -> Result<usize, String> {
+    ronde(conn, paths, settings, endpoints, true)
+}
+
+/// Zoals `step`. Met `wachtrij` uit (geheugennoodstand, Neural FastPath fase 1) blijft werk in de wachtrij staan, maar
+/// gaan goedgekeurde acties, herstel en opruimen gewoon door.
+pub fn ronde(conn: &Connection, paths: &Paths, settings: &Settings, endpoints: &Endpoints, wachtrij: bool) -> Result<usize, String> {
     // B287: een stap krijgt alleen een model mee als hij uit een AI-antwoord van deze ronde komt; na de ronde
     // (ook bij een fout) is dat weer niemand, zodat latere stappen op deze thread niets erven.
     struct Wis;
@@ -1434,6 +1440,9 @@ pub fn step(conn: &Connection, paths: &Paths, settings: &Settings, endpoints: &E
     reassign_failed_children(conn, paths)?;
     crate::hulpagent::cleanup(conn, paths)?;
     wake_waiting(conn)?;
+    if !wachtrij {
+        return Ok(0);
+    }
     let mut stmt = conn
         .prepare(&format!("SELECT {COLS} FROM work_items w JOIN agents a ON a.id = w.agent_id WHERE w.state = ?1 AND a.status = 'actief' AND (w.lease_until IS NULL OR w.lease_until <= ?3) AND w.created_by <> ?4 ORDER BY w.priority DESC, w.id LIMIT ?2"))
         .map_err(err)?;

@@ -1,0 +1,59 @@
+# Neural FastPath
+
+Doel: ARNET en ARIA merkbaar sneller en zuiniger maken op gewone computers, zonder zwaarder model. Het is een laag op
+wat er al is (B208, één brein): geen tweede geheugen, router of beheer van AI-modellen.
+
+| Fase | Onderdeel | Stand |
+|---|---|---|
+| 0 | Onderzoek en nulmeting | ✅ 7-12-2026 |
+| 1 | Resourcemonitor, geheugen- en videokaartbeveiliging (B440) | ✅ gebouwd |
+| 2 | Sessiegeheugen en antwoordcache | ⏳ |
+| 3 | Intentrouter | ⏳ wacht op akkoord |
+| 4 | Lokale AI (llama.cpp via Ollama) | ⏳ wacht op akkoord |
+| 5 | Voorspelling | ⏳ wacht op akkoord |
+| 6 | Benchmark en stabilisatie | ⏳ wacht op akkoord |
+
+## Fase 1: resourcemonitor (`resourcemonitor.rs`)
+
+**Meten** gebeurt altijd en leest alleen. AI Connect → "Geheugen en snelheid" toont vrij werkgeheugen, processor,
+NVIDIA-kaart, geladen Ollama-modellen, eigen caches, lopende lokale AI-vragen, achtergrondwerk en de tijden van het
+laatste lokale antwoord. Wat niet te meten is, heet "onbekend" en is nooit 0.
+
+| Vrij werkgeheugen (aan te passen) | Niveau | Met bescherming aan |
+|---|---|---|
+| meer dan 4096 MB | normaal | niets |
+| 3072 tot en met 4096 MB | voorzichtig | niets |
+| 2048 tot 3072 MB | geen voorspelling | niets (voorspelling bestaat nog niet; fase 5 leest dit niveau) |
+| 1024 tot 2048 MB | opruimen | eigen caches leeg, regel in het logboek |
+| minder dan 1024 MB | nood | ook: achtergrondwerk dat een lokaal model moet laden wacht |
+
+- **Schakelaar:** `geheugen_bescherming`, standaard uit. Uit = alleen meten.
+- **Herstel:** een slechter niveau geldt meteen, een beter niveau pas met 256 MB ruimte boven de drempel.
+- **Wachten is geen mislukking:** werk blijft in de wachtrij en verbruikt geen poging. Is er al een model geladen, dan gaat
+  het door; anders zou ARNET door zijn eigen model in de noodstand raken en stil blijven staan. Loopt er een
+  lokale AI-vraag in hetzelfde proces, dan gaat die voor. Het kleine zoekmodel telt niet als geladen model.
+- **Wat wacht er:** werk uit de wachtrij, de verbeterlus, de dagelijkse briefing en (met AI-concepten aan) het ophalen van
+  klantmail. Die mails blijven op de server en komen daarna binnen. **Wat gaat door:** acties die je al goedkeurde, herstel
+  na een onderbreking, opruimen en het antwoord van het team in je gesprek.
+- **Nooit:** een vraag van de gebruiker weigeren, zelf een model uitladen, of naar een andere (betaalde) AI wisselen.
+- **Zuinig:** de runtime leest per ronde (15 s) alleen het werkgeheugen. `nvidia-smi` draait alleen als het scherm open
+  is of de videokaartbeveiliging aan staat, hooguit één keer per minuut. Het scherm ververst elke 30 seconden en alleen als het zichtbaar is.
+- **Videokaart:** `nvidia-smi` kan ontbreken ("geen"), een meting geven ("gezond") of melden dat de kaart is uitgevallen
+  ("GPU is lost"). Windows toont zo'n uitgevallen kaart gewoon als aanwezig. Antwoordt `nvidia-smi` niet op tijd, dan blijft
+  de vorige stand gelden; is er nog geen stand, dan is hij "onbekend". Een vraag wacht hooguit 2 seconden op de eerste meting.
+
+**Videokaartbeveiliging** (`gpu_beveiliging`, standaard uit). Ollama zet soms een model van ruim 4 GB op een kaart van 2 GB;
+in de nulmeting eindigde dat bijna altijd in een fout na minuten. Met de schakelaar aan geeft ARNET `num_gpu: 0` mee
+(alleen de processor) als de NVIDIA-kaart is uitgevallen, geen bruikbare meting geeft of minder dan 4000 MB heeft. Dat is
+dezelfde grens als in het modeladvies. Bij een ruime, gezonde kaart, zonder NVIDIA-kaart of met Ollama op een andere
+computer verandert er niets. Dit geldt voor chat, agents, de snelheidstest en zoeken op betekenis; niet voor de
+losse lokale beoordeling (`efficient_ollama.rs`).
+
+**Terugdraaien:** zet de schakelaars uit. Er is geen databasemigratie.
+
+**Beperkingen**
+- Staat `nvidia-smi` nog op een computer met alleen een AMD- of Intel-kaart, dan is de stand "onbekend" en kiest de
+  videokaartbeveiliging ook daar voor de processor. Laat de schakelaar dan uit.
+- AMD- en Intel-kaarten: geen meting van vrij videogeheugen. macOS: geen processorbelasting.
+- Op Linux met `arnet-agentd` telt elk proces zijn eigen AI-vragen; de achtergronddienst ziet een chat in de app niet.
+- Werk van een agent met een eigen betaalde AI wacht in de noodstand ook, zolang Ollama de standaard-AI is.

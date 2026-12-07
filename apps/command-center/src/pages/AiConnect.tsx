@@ -10,6 +10,7 @@ import { parseFxRatePpm } from "../lib/finopsFx";
 import type { AiConnectOverview, AiModelUsage, EigenModel, ArnetLlmCatalogEntry, ArnetLlmCatalogProgress, ArnetLlmModel, ArnetLlmRuntimeInfo, ArnetLlmPlan, ArnetLlmPreview, Benchmark, PullProgress, SecretStatus, FinopsPolicy, FinopsReservation, PublicPriceReference, FinopsReconcileCandidate, FinopsAccountCostSnapshot, FinopsAuditReport, ToolLatency, ToolEntry } from "../lib/types";
 import { McpCard } from "./SettingsPage";
 import { BrandIcon } from "../components/BrandIcon";
+import { ResourceMonitor } from "../components/ResourceMonitor";
 
 // AI Connect (B72, docs/AI-CONNECT.md): kies je AI, zie wat het kost, beheer gratis lokale modellen
 // (Ollama) en laat de Claude-app met ARNET werken (MCP). Niets schakelt vanzelf over naar betaald.
@@ -1298,6 +1299,7 @@ export function AiConnect() {
       {error && <p className="error-text">{error}</p>}
       {o && <Billing o={o} />}
       {o && <Ollama o={o} reload={reload} />}
+      <ResourceMonitor />
       <Providers />
       <Fold title="ARNET LLM: eigen modelbestanden" hint="Gratis modellen downloaden of een GGUF-bestand importeren, zonder Ollama">
         <ArnetLlmLibrary />
