@@ -87,6 +87,128 @@ pub fn list(conn: &Connection, limit: usize) -> Result<Vec<SupportMessage>, Stri
     rows.collect::<Result<_, _>>().map_err(err)
 }
 
+/// B435: alleen-lezen samenvatting van openstaande klantvragen (onzeker, nieuw/concept, wacht op goedkeuring).
+#[derive(Clone, Debug, Default, Serialize, PartialEq)]
+pub struct OpenSupportSummary {
+    pub uncertain: Vec<SupportMessage>,
+    pub needs_review: Vec<SupportMessage>,
+    pub waiting_approval: Vec<SupportMessage>,
+}
+
+/// B435: haalt zonder wijzigingen de actuele open klantvragen uit SQLite.
+pub fn open_support_summary(conn: &Connection) -> Result<OpenSupportSummary, String> {
+    let mut out = OpenSupportSummary::default();
+    for m in list(conn, 200)? {
+        match m.status.as_str() {
+            ONZEKER => out.uncertain.push(m),
+            NIEUW | CONCEPT => out.needs_review.push(m),
+            WACHT => out.waiting_approval.push(m),
+            _ => {}
+        }
+    }
+    Ok(out)
+}
+
+/// B435: herkent directe chatvragen naar open klantvragen of klantenservice-concepten (0 tokens, alleen lezen).
+pub fn vraagt_open_klantvragen(text: &str) -> bool {
+    let t = crate::intentie::normalize(text);
+    if [
+        "schrijf een", "maak een", "hoe werkt", "wat is een", "uitleg", "stuur een", "verstuur een",
+        "write a", "draft a", "how does", "send a",
+    ]
+    .iter()
+    .any(|p| t.contains(p))
+    {
+        return false;
+    }
+    const DIRECT: &[&str] = &[
+        "open klantvragen",
+        "openstaande klantvragen",
+        "nieuwe klantvragen",
+        "welke klantvragen staan open",
+        "welke klantvragen wachten",
+        "zijn er klantvragen",
+        "toon mijn klantvragen",
+        "hoe staat de klantenservice",
+        "open klantmails",
+        "openstaande klantmails",
+        "open support messages",
+        "open customer questions",
+        "unanswered customer",
+        "show customer questions",
+        "any customer questions",
+    ];
+    DIRECT.iter().any(|p| t.contains(p))
+}
+
+/// B435: leesbaar 0-token overzicht van open klantvragen voor de ARIA-chat.
+pub fn open_support_text(summary: &OpenSupportSummary, english: bool) -> String {
+    let total = summary.uncertain.len() + summary.needs_review.len() + summary.waiting_approval.len();
+    if total == 0 {
+        return if english {
+            "There are currently no open customer questions waiting in Customer Support.".into()
+        } else {
+            "Er staan op dit moment geen open klantvragen klaar bij Klantenservice.".into()
+        };
+    }
+    fn sender(m: &SupportMessage) -> &str {
+        if m.from_name.trim().is_empty() { m.from_addr.as_str() } else { m.from_name.as_str() }
+    }
+    let mut lines = Vec::new();
+    lines.push(if english {
+        format!(
+            "Customer support overview ({} waiting for review, {} waiting for approval, {} uncertain, read-only):",
+            summary.needs_review.len(),
+            summary.waiting_approval.len(),
+            summary.uncertain.len()
+        )
+    } else {
+        format!(
+            "Klantenservice-overzicht ({} wacht op controle, {} wacht op goedkeuring, {} onzeker, alleen gelezen):",
+            summary.needs_review.len(),
+            summary.waiting_approval.len(),
+            summary.uncertain.len()
+        )
+    });
+    if !summary.uncertain.is_empty() {
+        lines.push(String::new());
+        lines.push(if english { "**Uncertain delivery (check mailbox first):**".into() } else { "**Onzekere verzending (kijk eerst in je verzonden mail):**".into() });
+        for m in summary.uncertain.iter().take(10) {
+            lines.push(format!("- **{}** — {} [{}]", sender(m), m.subject, m.category));
+        }
+    }
+    if !summary.needs_review.is_empty() {
+        lines.push(String::new());
+        lines.push(if english { "**Waiting for your review:**".into() } else { "**Wacht op jouw controle / concept klaar:**".into() });
+        for m in summary.needs_review.iter().take(10) {
+            let ord = m.order_ref.as_deref().map(|o| format!(" · order {o}")).unwrap_or_default();
+            let state = if m.status == CONCEPT {
+                if english { "draft ready" } else { "concept klaar" }
+            } else if english {
+                "new"
+            } else {
+                "nieuw"
+            };
+            lines.push(format!("- **{}** — {} [{}{ord}] ({state})", sender(m), m.subject, m.category));
+        }
+    }
+    if !summary.waiting_approval.is_empty() {
+        lines.push(String::new());
+        lines.push(if english {
+            format!("{} reply/replies already waiting in Approvals.", summary.waiting_approval.len())
+        } else {
+            format!("{} antwoord(en) staan al klaar bij Goedkeuringen.", summary.waiting_approval.len())
+        });
+    }
+    lines.push(String::new());
+    lines.push(if english {
+        "ARNET never sends customer replies without your approval. Open Customers & Ads → Customer Support or Approvals to review.".into()
+    } else {
+        "ARNET verstuurt nooit klantantwoorden zonder jouw goedkeuring. Open Klanten en reclame → Klantenservice of Goedkeuringen om te controleren.".into()
+    });
+    lines.join("\n")
+}
+
 /// Soort vraag op basis van onderwerp en tekst.
 pub fn categorize(subject: &str, body: &str) -> &'static str {
     let t = format!("{subject} {body}").to_lowercase();
@@ -793,5 +915,42 @@ pub mod tests {
         let mut client = imap::Client::new(tls_stream(tcp, "localhost", rustls::RootCertStore { roots: webpki_roots::TLS_SERVER_ROOTS.to_vec() }).unwrap());
         assert!(client.read_greeting().is_err(), "onbekend certificaat moet geweigerd worden");
         assert!(imap_stream("example.invalid", 143).is_err());
+    }
+
+    #[test]
+    fn b435_vraagt_open_klantvragen_and_summary() {
+        assert!(vraagt_open_klantvragen("Zijn er open klantvragen?"));
+        assert!(vraagt_open_klantvragen("Welke klantvragen staan open?"));
+        assert!(vraagt_open_klantvragen("Show customer questions"));
+        assert!(vraagt_open_klantvragen("Open support messages"));
+        assert!(!vraagt_open_klantvragen("Schrijf een antwoord op een klantvraag"));
+        assert!(!vraagt_open_klantvragen("Hoe werkt klantenservice in ARNET?"));
+
+        let conn = crate::db::open_in_memory().unwrap();
+        let empty = open_support_summary(&conn).unwrap();
+        assert!(open_support_text(&empty, false).contains("geen open klantvragen"));
+
+        conn.execute(
+            "INSERT INTO support_messages (message_key, message_id, from_addr, from_name, subject, received_at, body, category, order_ref, status, draft, created_at) VALUES (?1, ?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?5)",
+            params!["k1", "sara@klant.nl", "Sara Bakker", "Waar blijft pakket #1042?", "2026-12-07T08:00:00Z", "Hallo", "Bestelstatus", Some("#1042"), CONCEPT, "Concepttekst"],
+        )
+        .unwrap();
+        conn.execute(
+            "INSERT INTO support_messages (message_key, message_id, from_addr, from_name, subject, received_at, body, category, order_ref, status, draft, created_at) VALUES (?1, ?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?5)",
+            params!["k2", "jan@klant.nl", "", "Retour aanmelden", "2026-12-07T09:00:00Z", "Retour", "Retour", Option::<String>::None, ONZEKER, "Antwoord"],
+        )
+        .unwrap();
+        conn.execute(
+            "INSERT INTO support_messages (message_key, message_id, from_addr, from_name, subject, received_at, body, category, order_ref, status, draft, created_at) VALUES (?1, ?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?5)",
+            params!["k3", "klaar@klant.nl", "Klaar", "Bedankt", "2026-12-07T07:00:00Z", "Top", "Vraag", Option::<String>::None, BEANTWOORD, "Graag gedaan"],
+        )
+        .unwrap();
+
+        let s = open_support_summary(&conn).unwrap();
+        assert_eq!((s.uncertain.len(), s.needs_review.len(), s.waiting_approval.len()), (1, 1, 0));
+        let nl = open_support_text(&s, false);
+        assert!(nl.contains("Onzekere verzending") && nl.contains("jan@klant.nl") && nl.contains("Sara Bakker") && nl.contains("#1042") && !nl.contains("klaar@klant.nl"), "{nl}");
+        let en = open_support_text(&s, true);
+        assert!(en.contains("Customer support overview") && en.contains("Uncertain delivery"), "{en}");
     }
 }

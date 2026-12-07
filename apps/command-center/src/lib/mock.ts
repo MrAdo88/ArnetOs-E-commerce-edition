@@ -1205,6 +1205,75 @@ export function vraagtOpenstaandeFacturen(text: string): boolean {
   ].some((p) => t.includes(p));
 }
 
+// B435: "welke offertes staan open?" / "verlopen offertes"; zelfde herkenning als `offertes::vraagt_openstaande_offertes`.
+export function vraagtOpenstaandeOffertes(text: string): boolean {
+  const t = text.toLowerCase().replace(/[^\p{L}\p{N}\s]+/gu, " ").replace(/\s+/g, " ").trim();
+  if (
+    [
+      "maak een",
+      "schrijf een",
+      "hoe maak",
+      "hoe werkt",
+      "wat moet er op",
+      "wat is een",
+      "uitleg",
+      "stuur een",
+      "verstuur een",
+      "create a",
+      "make a",
+      "how do i",
+      "how does",
+      "send a",
+      "what should be on",
+    ].some((p) => t.includes(p))
+  ) {
+    return false;
+  }
+  return [
+    "openstaande offertes",
+    "verlopen offertes",
+    "offertes zijn verlopen",
+    "offertes staan nog open",
+    "offertes staan open",
+    "overzicht van mijn offertes",
+    "hoe staan mijn offertes",
+    "geaccepteerde offertes",
+    "open quotes",
+    "expired quotes",
+    "pending quotes",
+    "which quotes are open",
+    "which quotes are expired",
+    "show my quotes",
+  ].some((p) => t.includes(p));
+}
+
+// B435: "zijn er open klantvragen?"; zelfde herkenning als `klantenservice::vraagt_open_klantvragen`.
+export function vraagtOpenKlantvragen(text: string): boolean {
+  const t = text.toLowerCase().replace(/[^\p{L}\p{N}\s]+/gu, " ").replace(/\s+/g, " ").trim();
+  if (
+    ["schrijf een", "maak een", "hoe werkt", "wat is een", "uitleg", "stuur een", "verstuur een", "write a", "draft a", "how does", "send a"].some((p) => t.includes(p))
+  ) {
+    return false;
+  }
+  return [
+    "open klantvragen",
+    "openstaande klantvragen",
+    "nieuwe klantvragen",
+    "welke klantvragen staan open",
+    "welke klantvragen wachten",
+    "zijn er klantvragen",
+    "toon mijn klantvragen",
+    "hoe staat de klantenservice",
+    "open klantmails",
+    "openstaande klantmails",
+    "open support messages",
+    "open customer questions",
+    "unanswered customer",
+    "show customer questions",
+    "any customer questions",
+  ].some((p) => t.includes(p));
+}
+
 // B395: een antwoord markeren als fout of goed; zelfde regels als `assistent::markering` en `assistent::vraagt_markeringen`.
 export const MARKERING_NAAM = ["Gemarkeerd fout: ", "Gemarkeerd goed: "];
 export function markering(text: string): [boolean, string] | null {
@@ -1748,6 +1817,29 @@ export function createMockBackend(
       const top = overdueInvoices.slice(0, 3).map((i) => `${i.number ?? "#"} (${i.customer_name})`).join(", ");
       const more = overdueInvoices.length > 3 ? ` (+${overdueInvoices.length - 3} meer)` : "";
       lines.push(`• Te late facturen: ${overdueInvoices.length} (totaal ${formatCents(overdueCents)}; ${top}${more})`);
+    }
+    const allQuoteViews = quotes.map(quoteView);
+    const expiredQuotes = allQuoteViews.filter((q) => q.status === "verstuurd" && q.expired);
+    if (expiredQuotes.length > 0) {
+      const cents = expiredQuotes.reduce((s, q) => s + q.totals.total_cents, 0);
+      const top = expiredQuotes.slice(0, 3).map((q) => `${q.number} (${q.relation_name})`).join(", ");
+      const more = expiredQuotes.length > 3 ? ` (+${expiredQuotes.length - 3} meer)` : "";
+      lines.push(`• Verlopen offertes: ${expiredQuotes.length} (totaal ${formatCents(cents)}; ${top}${more})`);
+    }
+    const acceptedQuotes = allQuoteViews.filter((q) => q.status === "geaccepteerd" && q.invoice_id === null);
+    if (acceptedQuotes.length > 0) {
+      const top = acceptedQuotes.slice(0, 3).map((q) => `${q.number} (${q.relation_name})`).join(", ");
+      const more = acceptedQuotes.length > 3 ? ` (+${acceptedQuotes.length - 3} meer)` : "";
+      lines.push(`• Geaccepteerde offertes nog niet gefactureerd: ${acceptedQuotes.length} (${top}${more})`);
+    }
+    const reviewSupport = support.filter((m) => m.status === "nieuw" || m.status === "concept").length;
+    const uncertainSupport = support.filter((m) => m.status === "onzeker").length;
+    if (reviewSupport > 0 || uncertainSupport > 0) {
+      const parts = [
+        reviewSupport > 0 ? `${reviewSupport} wachtend op controle` : null,
+        uncertainSupport > 0 ? `${uncertainSupport} met onzekere verzending` : null,
+      ].filter(Boolean);
+      lines.push(`• Open klantvragen: ${parts.join(", ")}`);
     }
     const hour = new Date().getHours();
     const hello = hour >= 5 && hour <= 11 ? "Goedemorgen" : hour >= 12 && hour <= 17 ? "Goedemiddag" : "Goedenavond";
@@ -9729,6 +9821,124 @@ Map: ${folder ?? "~"}
               en
                 ? "ARNET never sends reminders without your approval. Check Money → Invoices or Approvals to take action."
                 : "ARNET verstuurt nooit herinneringen zonder jouw goedkeuring. Open Geld → Facturen of Goedkeuringen om actie te ondernemen.",
+            );
+            return parts.join("\n\n");
+          })() ??
+          (() => {
+            if (!vraagtOpenstaandeOffertes(t)) return null;
+            const en = /\b(open quotes|expired quotes|pending quotes|which quotes|show my quotes)\b/i.test(t);
+            const views = quotes.map(quoteView);
+            const expired = views
+              .filter((q) => q.status === "verstuurd" && q.expired)
+              .sort((a, b) => a.valid_until.localeCompare(b.valid_until) || a.id - b.id);
+            const openCurrent = views
+              .filter((q) => q.status === "verstuurd" && !q.expired)
+              .sort((a, b) => a.valid_until.localeCompare(b.valid_until) || a.id - b.id);
+            const accepted = views.filter((q) => q.status === "geaccepteerd" && q.invoice_id === null).sort((a, b) => a.id - b.id);
+            const concepts = views.filter((q) => q.status === "concept").length;
+            const totalSent = expired.length + openCurrent.length;
+            if (!totalSent && !accepted.length) {
+              const base = en
+                ? "There are currently no open sent quotes or uninvoiced accepted quotes."
+                : "Er staan op dit moment geen verstuurde offertes open en er wachten geen geaccepteerde offertes op facturatie.";
+              return concepts > 0
+                ? en
+                  ? `${base} (${concepts} draft quote(s) under Money → Quotes.)`
+                  : `${base} (${concepts} conceptofferte(s) bij Geld → Offertes.)`
+                : base;
+            }
+            const openCents = [...expired, ...openCurrent].reduce((s, q) => s + q.totals.total_cents, 0);
+            const expCents = expired.reduce((s, q) => s + q.totals.total_cents, 0);
+            const parts: string[] = [
+              en
+                ? `Quotes overview (${totalSent} sent: ${formatCents(openCents)}, of which ${expired.length} expired: ${formatCents(expCents)}; ${accepted.length} accepted not yet invoiced, read-only):`
+                : `Offertes-overzicht (${totalSent} verstuurd: ${formatCents(openCents)}, waarvan ${expired.length} verlopen: ${formatCents(expCents)}; ${accepted.length} geaccepteerd nog niet gefactureerd, alleen gelezen):`,
+            ];
+            if (expired.length) {
+              parts.push(
+                (en ? "**Expired (past validity date):**\n" : "**Verlopen (geldigheid voorbij):**\n") +
+                  expired
+                    .slice(0, 10)
+                    .map((q) =>
+                      en
+                        ? `- **${q.number}** — ${q.relation_name} (${q.title}) · ${formatCents(q.totals.total_cents)} · valid until ${q.valid_until}`
+                        : `- **${q.number}** — ${q.relation_name} (${q.title}) · ${formatCents(q.totals.total_cents)} · geldig t/m ${q.valid_until}`,
+                    )
+                    .join("\n"),
+              );
+            }
+            if (openCurrent.length) {
+              parts.push(
+                (en ? "**Open (still valid):**\n" : "**Openstaand (nog geldig):**\n") +
+                  openCurrent
+                    .slice(0, 10)
+                    .map((q) =>
+                      en
+                        ? `- **${q.number}** — ${q.relation_name} (${q.title}) · ${formatCents(q.totals.total_cents)} · valid until ${q.valid_until}`
+                        : `- **${q.number}** — ${q.relation_name} (${q.title}) · ${formatCents(q.totals.total_cents)} · geldig t/m ${q.valid_until}`,
+                    )
+                    .join("\n"),
+              );
+            }
+            if (accepted.length) {
+              parts.push(
+                (en ? "**Accepted (ready to invoice):**\n" : "**Geaccepteerd (klaar om te factureren):**\n") +
+                  accepted.slice(0, 10).map((q) => `- **${q.number}** — ${q.relation_name} (${q.title}) · ${formatCents(q.totals.total_cents)}`).join("\n"),
+              );
+            }
+            if (concepts > 0) {
+              parts.push(en ? `Also in Quotes: ${concepts} draft(s).` : `Daarnaast bij Offertes: ${concepts} concept(en).`);
+            }
+            parts.push(
+              en
+                ? "Open Money → Quotes to follow up or convert an accepted quote into a draft invoice."
+                : "Open Geld → Offertes om op te volgen of een geaccepteerde offerte om te zetten naar een conceptfactuur.",
+            );
+            return parts.join("\n\n");
+          })() ??
+          (() => {
+            if (!vraagtOpenKlantvragen(t)) return null;
+            const en = /\b(open support|customer questions|unanswered customer|show customer|any customer)\b/i.test(t);
+            const uncertain = support.filter((m) => m.status === "onzeker");
+            const review = support.filter((m) => m.status === "nieuw" || m.status === "concept");
+            const waiting = support.filter((m) => m.status === "wacht");
+            if (!uncertain.length && !review.length && !waiting.length) {
+              return en
+                ? "There are currently no open customer questions waiting in Customer Support."
+                : "Er staan op dit moment geen open klantvragen klaar bij Klantenservice.";
+            }
+            const sender = (m: SupportMessage) => (m.from_name.trim() ? m.from_name : m.from_addr);
+            const parts: string[] = [
+              en
+                ? `Customer support overview (${review.length} waiting for review, ${waiting.length} waiting for approval, ${uncertain.length} uncertain, read-only):`
+                : `Klantenservice-overzicht (${review.length} wacht op controle, ${waiting.length} wacht op goedkeuring, ${uncertain.length} onzeker, alleen gelezen):`,
+            ];
+            if (uncertain.length) {
+              parts.push(
+                (en ? "**Uncertain delivery (check mailbox first):**\n" : "**Onzekere verzending (kijk eerst in je verzonden mail):**\n") +
+                  uncertain.slice(0, 10).map((m) => `- **${sender(m)}** — ${m.subject} [${m.category}]`).join("\n"),
+              );
+            }
+            if (review.length) {
+              parts.push(
+                (en ? "**Waiting for your review:**\n" : "**Wacht op jouw controle / concept klaar:**\n") +
+                  review
+                    .slice(0, 10)
+                    .map((m) => {
+                      const ord = m.order_ref ? ` · order ${m.order_ref}` : "";
+                      const st = m.status === "concept" ? (en ? "draft ready" : "concept klaar") : en ? "new" : "nieuw";
+                      return `- **${sender(m)}** — ${m.subject} [${m.category}${ord}] (${st})`;
+                    })
+                    .join("\n"),
+              );
+            }
+            if (waiting.length) {
+              parts.push(en ? `${waiting.length} reply/replies already waiting in Approvals.` : `${waiting.length} antwoord(en) staan al klaar bij Goedkeuringen.`);
+            }
+            parts.push(
+              en
+                ? "ARNET never sends customer replies without your approval. Open Customers & Ads → Customer Support or Approvals to review."
+                : "ARNET verstuurt nooit klantantwoorden zonder jouw goedkeuring. Open Klanten en reclame → Klantenservice of Goedkeuringen om te controleren.",
             );
             return parts.join("\n\n");
           })() ??
