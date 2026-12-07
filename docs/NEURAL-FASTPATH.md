@@ -6,9 +6,9 @@ wat er al is (B208, één brein): geen tweede geheugen, router of beheer van AI-
 | Fase | Onderdeel | Stand |
 |---|---|---|
 | 0 | Onderzoek en nulmeting | ✅ 7-12-2026 |
-| 1 | Resourcemonitor, geheugen- en videokaartbeveiliging (B433) | ✅ gebouwd |
-| 2 | Sessiegeheugen en antwoordcache (B434) | ✅ gebouwd |
-| 3 | Intentrouter (B435) | ✅ gebouwd |
+| 1 | Resourcemonitor, geheugen- en videokaartbeveiliging (B440) | ✅ gebouwd |
+| 2 | Sessiegeheugen en antwoordcache (B441) | ✅ gebouwd |
+| 3 | Intentrouter (B442) | ✅ gebouwd |
 | 4 | Lokale AI (llama.cpp via Ollama) | ⏳ wacht op akkoord |
 | 5 | Voorspelling | ⏳ wacht op akkoord |
 | 6 | Benchmark en stabilisatie | ⏳ wacht op akkoord |
@@ -118,7 +118,7 @@ Er komt geen tweede router bij. De gedeelde wegwijzer (`intentie::route`, B240) 
 | Route | Waar dat gebeurt |
 |---|---|
 | Directe functie (schermopdrachten) | bestaand: `ariaActies.ts` |
-| Vast antwoord uit eigen gegevens | bestaand: `winkelfeiten::direct_antwoord`, "wie doet wat"; nieuw: `own_answer` bij "zeker" |
+| Vast antwoord uit eigen gegevens | bestaand: `winkelfeiten::direct_antwoord`, "wie doet wat", openstaande facturen en verlopen regels (B434); nieuw: `own_answer` bij "zeker" |
 | Cache | fase 2: `fastpath::zoek` |
 | Sessiegeheugen | fase 2: `fastpath::sessie` |
 | Bestaande werkstroom | bestaand: planner en werkstromen via de AI of de opdrachtbalk |
