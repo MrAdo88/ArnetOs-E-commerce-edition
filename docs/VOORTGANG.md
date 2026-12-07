@@ -18,14 +18,14 @@ Legenda: ✅ klaar · 🔄 bezig · ⏳ nog niet gestart · ⛔ geblokkeerd
 
 
 
-## Neural FastPath fase 3: vaste vragen zonder AI (B442) (07-12)
+## Neural FastPath fase 3: vaste vragen zonder AI (B451) (07-12)
 
 ⏳ Gebouwd op een eigen branch, bovenop fase 2; wacht op akkoord van de founder om te mergen (uitleg: `docs/NEURAL-FASTPATH.md`).
 - **Vaste vragen zonder AI** (schakelaar, standaard uit): "welke taken lopen nog?" beantwoordt ARNET meteen zelf.
 - **Open vragen** zoals "waarom daalt mijn omzet?" gaan nu overal naar de AI.
 - **Zelf proberen:** zet bij AI Connect → "Geheugen en snelheid" de schakelaar aan en vraag ARIA "hoeveel omzet heb ik vandaag?". Onder het antwoord staat "ARNET zelf (zonder AI)". Vraag daarna "waarom daalt mijn omzet?": dat antwoord komt van de AI.
 
-## Neural FastPath fase 2: sessiegeheugen en antwoordcache (B441) (07-12)
+## Neural FastPath fase 2: sessiegeheugen en antwoordcache (B450) (07-12)
 
 ⏳ Gebouwd op een eigen branch; wacht op akkoord van de founder om te mergen (uitleg: `docs/NEURAL-FASTPATH.md`).
 - **Sessiegeheugen:** open je een oud gesprek, dan toont de chat "Waar we waren". Ook na een herstart werken "open het" en "open link 1".
