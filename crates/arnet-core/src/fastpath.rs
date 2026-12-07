@@ -679,7 +679,7 @@ pub fn bewaar_verwijzingen(conn: &Connection, paths: &Paths, settings: &Settings
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::agentconfig::Endpoints;
+    use crate::ai::Endpoints;
     use crate::assistent;
     use crate::resourcemonitor::tests::NEP_RAM;
     use serde_json::json;
