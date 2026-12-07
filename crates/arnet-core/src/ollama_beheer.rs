@@ -65,6 +65,21 @@ fn mb(v: &Value) -> u64 {
     v.as_u64().unwrap_or(0) / (1024 * 1024)
 }
 
+fn parse_loaded(v: &Value) -> Vec<Loaded> {
+    v["models"]
+        .as_array()
+        .into_iter()
+        .flatten()
+        .map(|m| Loaded { name: m["name"].as_str().unwrap_or("").into(), size_mb: mb(&m["size"]), vram_mb: mb(&m["size_vram"]), expires_at: m["expires_at"].as_str().unwrap_or("").into() })
+        .collect()
+}
+
+/// Alleen de geladen modellen: zonder de trage modellenlijst van `status`.
+pub fn geladen(url: &str) -> Result<Vec<Loaded>, String> {
+    let v: Value = crate::http::agent(Duration::from_secs(5)).get(&format!("{}/api/ps", base(url))).call().map_err(err)?.into_json().map_err(|_| "Er antwoordt iets, maar het is geen Ollama".to_string())?;
+    Ok(parse_loaded(&v))
+}
+
 pub fn status(url: &str) -> Status {
     // `/api/version` zegt of Ollama draait en is altijd snel; de lijst met modellen (`/api/tags`) leest
     // alle modelbestanden en duurt met veel modellen op een drukke computer soms 5–10 seconden.
@@ -90,16 +105,7 @@ pub fn status(url: &str) -> Status {
                 .collect()
         })
         .unwrap_or_default();
-    let loaded: Vec<Loaded> = get("/api/ps")
-        .map(|v| {
-            v["models"]
-                .as_array()
-                .into_iter()
-                .flatten()
-                .map(|m| Loaded { name: m["name"].as_str().unwrap_or("").into(), size_mb: mb(&m["size"]), vram_mb: mb(&m["size_vram"]), expires_at: m["expires_at"].as_str().unwrap_or("").into() })
-                .collect()
-        })
-        .unwrap_or_default();
+    let loaded = get("/api/ps").map(|v| parse_loaded(&v)).unwrap_or_default();
     let message = if models.is_empty() { "Ollama draait, maar er is nog geen model gedownload".to_string() } else { format!("Ollama draait met {} model(len)", models.len()) };
     Status { running: true, version, models, loaded, message }
 }
@@ -147,13 +153,16 @@ pub struct Recommendation {
     pub installed: bool,
 }
 
+/// Vanaf zoveel videogeheugen telt een aparte kaart mee voor taalmodellen (ook voor `resourcemonitor::gpu_lagen`).
+pub const MIN_VRAM_MB: u64 = 4_000;
+
 /// Geheugen dat een model kan gebruiken: videogeheugen als dat er is (Apple: gedeeld werkgeheugen),
 /// anders het werkgeheugen min wat het systeem zelf nodig heeft.
 pub fn usable_mb(hw: &crate::studio_engine::Hardware) -> Option<u64> {
     let vram = hw.gpus.iter().filter(|g| g.vendor == "nvidia" || g.vendor == "amd").filter_map(|g| g.vram_mb).max();
     match (hw.unified_memory, vram, hw.ram_mb) {
         (true, _, Some(ram)) => Some(ram * 3 / 4),
-        (_, Some(v), Some(ram)) if v >= 4_000 => Some(v.max(ram / 2)),
+        (_, Some(v), Some(ram)) if v >= MIN_VRAM_MB => Some(v.max(ram / 2)),
         (_, _, Some(ram)) => Some(ram.saturating_sub(3_000)),
         (_, Some(v), None) => Some(v),
         _ => None,
@@ -165,7 +174,7 @@ const PROCESSOR_ONLY_MAX_MB: u64 = 7_000;
 
 /// Rekent een videokaart (of het gedeelde geheugen van Apple Silicon) mee? Zelfde grens als `usable_mb`.
 fn accelerated(hw: &crate::studio_engine::Hardware) -> bool {
-    hw.unified_memory || hw.gpus.iter().filter(|g| g.vendor == "nvidia" || g.vendor == "amd").filter_map(|g| g.vram_mb).any(|v| v >= 4_000)
+    hw.unified_memory || hw.gpus.iter().filter(|g| g.vendor == "nvidia" || g.vendor == "amd").filter_map(|g| g.vram_mb).any(|v| v >= MIN_VRAM_MB)
 }
 
 /// B253 (klantsimulatie ARIA-009): eerlijk zeggen wat je van de snelheid mag verwachten, vóór je een lokaal
@@ -444,7 +453,11 @@ pub struct Benchmark {
 
 pub fn benchmark(paths: &Paths, url: &str, name: &str) -> Result<Benchmark, String> {
     let name = check_name(name)?;
-    let body = json!({ "model": name, "prompt": "Noem in één zin drie voordelen van een kleine webwinkel.", "stream": false, "options": { "num_predict": 64 } });
+    let mut body = json!({ "model": name, "prompt": "Noem in één zin drie voordelen van een kleine webwinkel.", "stream": false, "options": { "num_predict": 64 } });
+    // Meten zoals ARNET het model echt gebruikt (videokaartbeveiliging).
+    if let Some(n) = crate::store::load_settings(paths).ok().and_then(|s| crate::resourcemonitor::gpu_lagen(&s)) {
+        body["options"]["num_gpu"] = json!(n);
+    }
     let v: Value = crate::http::agent(Duration::from_secs(600)).post(&format!("{}/api/generate", base(url))).send_json(body).map_err(err)?.into_json().map_err(|_| "Ollama gaf een onverwacht antwoord".to_string())?;
     let ns = |k: &str| v[k].as_f64().unwrap_or(0.0) / 1e9;
     let eval = ns("eval_duration");
