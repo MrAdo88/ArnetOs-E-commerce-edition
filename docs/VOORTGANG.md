@@ -18,7 +18,7 @@ Legenda: ✅ klaar · 🔄 bezig · ⏳ nog niet gestart · ⛔ geblokkeerd
 
 
 
-## Neural FastPath fase 2: sessiegeheugen en antwoordcache (B441) (07-12)
+## Neural FastPath fase 2: sessiegeheugen en antwoordcache (B450) (07-12)
 
 ⏳ Gebouwd op een eigen branch; wacht op akkoord van de founder om te mergen (uitleg: `docs/NEURAL-FASTPATH.md`).
 - **Sessiegeheugen:** open je een oud gesprek, dan toont de chat "Waar we waren". Ook na een herstart werken "open het" en "open link 1".

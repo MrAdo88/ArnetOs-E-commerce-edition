@@ -7,7 +7,7 @@ wat er al is (B208, één brein): geen tweede geheugen, router of beheer van AI-
 |---|---|---|
 | 0 | Onderzoek en nulmeting | ✅ 7-12-2026 |
 | 1 | Resourcemonitor, geheugen- en videokaartbeveiliging (B440) | ✅ gebouwd |
-| 2 | Sessiegeheugen en antwoordcache (B441) | ✅ gebouwd |
+| 2 | Sessiegeheugen en antwoordcache (B450) | ✅ gebouwd |
 | 3 | Intentrouter | ⏳ wacht op akkoord |
 | 4 | Lokale AI (llama.cpp via Ollama) | ⏳ wacht op akkoord |
 | 5 | Voorspelling | ⏳ wacht op akkoord |
@@ -95,5 +95,18 @@ Eén klein bestand naast de database, `fastpath-cache.db`, dat ARNET altijd opni
 - **Grenzen:** 500 antwoorden en 10 MB, aan te passen. De langst niet gebruikte gaan eerst weg.
 - **Weinig geheugen** (met `geheugen_bescherming`): de cache krimpt naar een kwart. Niet helemaal leeg: tussen vragen staat er
   niets van in het werkgeheugen, en een bewaard antwoord voorkomt juist dat er een model van enkele GB's geladen wordt.
+
+**Gemeten** (7-12-2026, testlaptop onder zware belasting, ontwikkelversie zonder optimalisatie, 100 metingen, 500 antwoorden en
+een gesprek van 2000 berichten):
+
+| Onderdeel | Doel | Midden | P95 | Traagste |
+|---|---|---|---|---|
+| Antwoord opzoeken in de cache | < 100 ms | 10 ms | 27 ms | 86 ms |
+| Sessie herstellen | < 250 ms | 12 ms | 25 ms | 31 ms |
+| Sessie herstellen met nieuwe databaseverbinding | < 250 ms | 84 ms | 145 ms | 187 ms |
+| Hele vraag uit de cache, met opslaan en controles | geen | 103 ms | 186 ms | 229 ms |
+
+De allereerste keer dat een gesprek van 2000 berichten een overzicht krijgt, duurde 786 ms. Dat is boven het doel, maar gebeurt
+één keer, nadat het gesprek al in beeld staat.
 
 **Terugdraaien:** zet de schakelaars uit; ARNET wist dan wat erbij hoorde. `fastpath-cache.db` mag ook gewoon weg.
