@@ -908,6 +908,7 @@ pub fn rewind(conn: &Connection, paths: &Paths, conversation_id: i64, message_id
     // Opnieuw sturen = een nieuw antwoord willen, niet hetzelfde uit de cache.
     let _ = crate::fastpath::vergeet_vraag(paths, &content);
     crate::fastpath::vraag_ai(paths, conversation_id, &content);
+    let _ = crate::fastpath::teruggezet(paths, conversation_id);
     append_log(paths, agentconfig::USER, "Sessie teruggezet", &format!("#{conversation_id}: {removed} bericht(en) vanaf #{message_id}"))?;
     Ok(content)
 }
@@ -1450,6 +1451,22 @@ fn own_answer(conn: &Connection, paths: &Paths, settings: &Settings, text: &str)
 
 /// FastPath fase 3: label bij een antwoord dat ARNET zelf gaf (waar anders het AI-model staat).
 const ZONDER_AI: &str = "ARNET zelf (zonder AI)";
+
+/// FastPath fase 3: de bron bij zo'n antwoord, zodat "waar komt dat vandaan?" niet naar een ouder antwoord wijst.
+fn eigen_bron(conn: &Connection, text: &str, antwoord: &str) -> crate::brain_core::bronnen::BronOverzicht {
+    use crate::brain_core::bronnen::{bepaal, Bron, BronOverzicht};
+    let feit = match crate::intentie::route(text) {
+        crate::intentie::Route::DataVraag { onderwerp: "verkoop", periode } => format!("- Verkoop {periode}: {antwoord}"),
+        crate::intentie::Route::DataVraag { onderwerp: "logboek", .. } => format!("- Actielogboek vandaag: {antwoord}"),
+        crate::intentie::Route::DataVraag { onderwerp, .. } => format!("- {onderwerp}: {antwoord}"),
+        _ => String::new(),
+    };
+    let gemeten = if feit.is_empty() { None } else { bepaal(conn, &feit, "", "", antwoord, false) };
+    gemeten.unwrap_or_else(|| BronOverzicht {
+        short_line: "Bron: Administratie".into(),
+        items: vec![Bron { soort: "administratie".into(), label: "Administratie".into(), detail: "Rechtstreeks uit ARNET zelf, zonder AI.".into() }],
+    })
+}
 
 /// B240: "wie doet wat" in het Nederlands, voor de opdrachtbalk (zelfde antwoord als in de chat).
 pub(crate) fn who_does_what_nl(conn: &Connection) -> Result<String, String> {
@@ -3797,6 +3814,7 @@ fn respond_inner(
             add_message(conn, id, "gebruiker", text)?;
             let msg_id = add_message(conn, id, "assistent", &antwoord)?;
             conn.execute("UPDATE conversation_messages SET model_used = ?1 WHERE id = ?2", params![ZONDER_AI, msg_id]).map_err(err)?;
+            let _ = crate::brain_core::bronnen::save(conn, msg_id, &eigen_bron(conn, text, &antwoord));
             append_log(paths, ACTOR, "Vraag beantwoord", &format!("gesprek #{id}: \"{}\" (ARNET zelf, zonder AI)", shorten(text, 120)))?;
             return view(conn, id);
         }
@@ -3830,6 +3848,8 @@ fn respond_inner(
         && crate::fastpath::soort(text).dagen(settings).is_some()
         && crate::werkmap::van(conn, id).is_none()
         && attachments(conn, id)?.is_empty()
+        // Staat er intussen iets over in de eigen gegevens (nieuwe bestellingen, een product met die naam), dan de AI.
+        && facts(conn, paths, settings, text, text).starts_with("(geen cijfers nodig")
     {
         let model = session_model.as_ref().map(|m| format!("{}/{}", m.provider, m.model)).unwrap_or_default();
         crate::fastpath::bronversie(conn, settings, &model_agent, &system_text, &model).ok()

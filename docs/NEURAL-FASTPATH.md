@@ -84,7 +84,9 @@ Eén klein bestand naast de database, `fastpath-cache.db`, dat ARNET altijd opni
 | Niet zeker herkend | nooit |
 
 - **Bewaren** mag alleen bij de eerste vraag van een gesprek met ARIA, zonder bijlage of werkmap, zonder cijfers of eigen
-  kennis in de opdracht, als er niets is gestart en ARNET het antwoord niet hoefde te corrigeren.
+  kennis in de opdracht, als er niets is gestart en ARNET het antwoord niet hoefde te corrigeren. Een antwoord met een
+  bedrag, percentage of jaartal wordt nooit bewaard.
+- **Hergebruiken** mag alleen als er ook nu niets over de vraag in de eigen gegevens staat.
 - **Sleutel:** een vingerafdruk van de vraag en de taal; de vraag zelf staat er niet in.
 - **Vervalt** door de tijd, een nieuwe app-versie, andere instructies, team, rechten, model of instellingen, en bij elke
   wijziging in het geheugen, de kennisbronnen of de openbare kennis. Ook bij "Opnieuw genereren", "dat was fout", en als
@@ -122,6 +124,8 @@ Er komt geen tweede router bij. De gedeelde wegwijzer (`intentie::route`, B240) 
 | Bestaande werkstroom | bestaand: planner en werkstromen via de AI of de opdrachtbalk |
 | Kennis, model, extern gereedschap | bestaand: de AI met kennis, en ARIA's handelingen met hun eigen toestemming |
 
-**Beperkingen:** alleen Nederlands. "Deze week" is in het vaste antwoord de afgelopen 7 dagen; dat staat erbij.
+**Beperkingen:** alleen Nederlands. "Deze week" is in het vaste antwoord de afgelopen 7 dagen en "deze maand" de afgelopen
+30 dagen; dat staat erbij. "Best verkocht" en "welke taken staan open" gaan naar de AI, omdat het vaste antwoord niet alles dekt.
+"Wie doet wat" en directe productvragen kwamen al zonder AI (B235, B288); daar verandert niets, ook niet bij opnieuw genereren.
 
 **Terugdraaien:** zet de schakelaar uit. De strengere herkenning van open vragen blijft dan staan.

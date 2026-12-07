@@ -76,6 +76,7 @@ fn openen(paths: &Paths) -> rusqlite::Result<Connection> {
                gesprek_gemaakt TEXT NOT NULL,
                laatste_bericht INTEGER NOT NULL,
                aantal          INTEGER NOT NULL,
+               controle        TEXT NOT NULL,
                kern            TEXT NOT NULL,
                verwijzingen    TEXT NOT NULL DEFAULT '{{}}',
                bijgewerkt_op   INTEGER NOT NULL
@@ -87,8 +88,29 @@ fn openen(paths: &Paths) -> rusqlite::Result<Connection> {
     Ok(c)
 }
 
+fn wismarkering(paths: &Paths) -> PathBuf {
+    paths.data_dir.join("fastpath-cache.wissen")
+}
+
+/// Iets moest weg of bleek beschadigd, maar dat lukte nu niet: het bestand wordt niet meer gelezen en bij de
+/// eerstvolgende keer openen gewist.
+fn later_wissen(paths: &Paths) -> Result<(), String> {
+    std::fs::write(wismarkering(paths), b"").map_err(|e| format!("Kan de snelle opslag niet wissen: {e}"))
+}
+
+/// Schade die pas bij het lezen blijkt: volgende keer opnieuw beginnen.
+fn let_op_schade<T>(paths: &Paths, r: Result<T, String>) -> Result<T, String> {
+    if r.as_ref().is_err_and(|e| e.contains("malformed") || e.contains("not a database")) {
+        let _ = later_wissen(paths);
+    }
+    r
+}
+
 /// Openen; een beschadigd bestand gaat weg en begint leeg. Een bezet bestand blijft staan.
 fn db(paths: &Paths) -> Result<Connection, String> {
+    if wismarkering(paths).exists() {
+        wis(paths)?;
+    }
     match openen(paths) {
         Err(e) if matches!(e.sqlite_error_code(), Some(ErrorCode::NotADatabase | ErrorCode::DatabaseCorrupt)) => {
             wis(paths)?;
@@ -113,6 +135,8 @@ pub fn wis(paths: &Paths) -> Result<(), String> {
             _ => {}
         }
     }
+    // Pas als alles weg is.
+    let _ = std::fs::remove_file(wismarkering(paths));
     Ok(())
 }
 
@@ -206,6 +230,8 @@ const PERSOONLIJK: [&str; 33] = [
     "ik", "mijn", "mij", "me", "m'n", "wij", "we", "ons", "onze", "jij", "je", "jou", "jouw", "jullie", "u", "uw", "i", "my", "our", "us", "you", "your",
     "arnet*", "aria", "hij", "zij", "ze", "hun", "he", "she", "they", "their", "his",
 ];
+/// Geld en cijfers die ook achteraan een samenstelling staan ("hypotheekrente", "benzineprijs", "verzendkosten").
+const GELD_IN_WOORD: [&str; 16] = ["rente", "prijs", "prijzen", "kosten", "koers", "tarief", "tarieven", "omzet", "winst", "inflatie", "inflation", "loon", "salaris", "salary", "belasting", "betaling"];
 const CIJFERS: [&str; 22] = [
     "omzet*", "winst*", "verkoop*", "verkocht*", "voorraad*", "bestelling*", "order*", "factu*", "klant*", "mail*", "saldo", "uitgave*", "agenda*", "taak", "taken",
     "revenue*", "sales", "stock*", "invoice*", "customer*", "goedkeuring*", "approval*",
@@ -228,7 +254,7 @@ pub fn soort(text: &str) -> Soort {
     if bevat(&w, &PERSOONLIJK) {
         return Soort::Persoonlijk;
     }
-    if bevat(&w, &ACTUEEL) || t.chars().any(|c| c.is_ascii_digit()) || crate::geheugen::about_changing_rules(text) {
+    if bevat(&w, &ACTUEEL) || w.iter().any(|x| GELD_IN_WOORD.iter().any(|g| x.contains(g))) || t.chars().any(|c| c.is_ascii_digit()) || crate::geheugen::about_changing_rules(text) {
         return Soort::Actueel;
     }
     if sjabloon.is_some() && w.len() <= 8 && !t.contains(['\n', ',', ':', ';', '?', '.', '"', '@']) {
@@ -281,9 +307,16 @@ pub struct Treffer {
     pub gemaakt_op: i64,
 }
 
+/// Een antwoord met een bedrag, percentage of jaartal kan verouderen, hoe algemeen de vraag ook was.
+fn kan_verouderen(antwoord: &str) -> bool {
+    static JAAR: LazyLock<regex::Regex> = LazyLock::new(|| regex::Regex::new(r"\b(?:19|20)\d\d\b").expect("vast patroon"));
+    let l = antwoord.to_lowercase();
+    l.contains(['€', '$', '£', '%']) || ["euro", "dollar", "procent", "percent"].iter().any(|x| l.contains(x)) || JAAR.is_match(&l)
+}
+
 /// Een geldig bewaard antwoord. Verlopen of met een andere bronversie = weg ermee en `None`.
 pub fn zoek(paths: &Paths, text: &str, taal: &str, bronversie: &str) -> Result<Option<Treffer>, String> {
-    zoek_op(paths, text, taal, bronversie, nu())
+    let_op_schade(paths, zoek_op(paths, text, taal, bronversie, nu()))
 }
 
 fn zoek_op(paths: &Paths, text: &str, taal: &str, bronversie: &str, nu: i64) -> Result<Option<Treffer>, String> {
@@ -317,13 +350,13 @@ pub struct Nieuw<'a> {
 
 /// Een antwoord bewaren. `false` = dit soort antwoord hoort niet in de cache.
 pub fn bewaar(paths: &Paths, settings: &Settings, n: &Nieuw) -> Result<bool, String> {
-    bewaar_op(paths, settings, n, nu())
+    let_op_schade(paths, bewaar_op(paths, settings, n, nu()))
 }
 
 fn bewaar_op(paths: &Paths, settings: &Settings, n: &Nieuw, nu: i64) -> Result<bool, String> {
     let s = soort(n.text);
     let Some(dagen) = s.dagen(settings) else { return Ok(false) };
-    if n.antwoord.trim().chars().count() < 20 || n.antwoord.len() > MAX_ANTWOORD || crate::geheugen::looks_secret(n.antwoord) {
+    if n.antwoord.trim().chars().count() < 20 || n.antwoord.len() > MAX_ANTWOORD || kan_verouderen(n.antwoord) || crate::geheugen::looks_secret(n.antwoord) {
         return Ok(false);
     }
     let c = db(paths)?;
@@ -369,11 +402,24 @@ pub fn krimp(paths: &Paths, settings: &Settings) -> Result<usize, String> {
 
 /// Deze vraag moet opnieuw naar de AI (opnieuw sturen, of "dat was fout").
 pub fn vergeet_vraag(paths: &Paths, text: &str) -> Result<(), String> {
-    let Some(c) = bestaand(paths)? else { return Ok(()) };
-    for taal in crate::assistent::TALEN {
-        c.execute("DELETE FROM antwoord_cache WHERE sleutel = ?1", [sleutel(text, taal)]).map_err(err)?;
-    }
-    Ok(())
+    let gericht = || -> Result<(), String> {
+        let Some(c) = bestaand(paths)? else { return Ok(()) };
+        for taal in crate::assistent::TALEN {
+            c.execute("DELETE FROM antwoord_cache WHERE sleutel = ?1", [sleutel(text, taal)]).map_err(err)?;
+        }
+        Ok(())
+    };
+    gericht().or_else(|_| later_wissen(paths))
+}
+
+/// Een deel van het gesprek is weggehaald: het overzicht opnieuw opbouwen; gevonden bestanden en links blijven.
+pub fn teruggezet(paths: &Paths, id: i64) -> Result<(), String> {
+    let gericht = || -> Result<(), String> {
+        let Some(c) = bestaand(paths)? else { return Ok(()) };
+        c.execute("UPDATE sessie_overzicht SET aantal = -1, kern = '{}' WHERE gesprek = ?1", [id]).map_err(err)?;
+        Ok(())
+    };
+    gericht().or_else(|_| later_wissen(paths))
 }
 
 /// Berichten die de gebruiker opnieuw wil laten beantwoorden (fase 3): die slaan de intentrouter één keer over.
@@ -405,7 +451,7 @@ pub fn vergeet_gesprek(paths: &Paths, id: i64) -> Result<(), String> {
         c.execute("DELETE FROM antwoord_cache WHERE gesprek = ?1", [id]).map_err(err)?;
         Ok(())
     };
-    gericht().or_else(|_| wis(paths))
+    gericht().or_else(|_| wis(paths)).or_else(|_| later_wissen(paths))
 }
 
 /// Een schakelaar ging uit: wat erbij hoorde, blijft niet liggen.
@@ -557,14 +603,20 @@ impl Kern {
     }
 }
 
+/// Vingerafdruk van één bericht: SQLite hergebruikt nummers, dus nummer en aantal zeggen niet genoeg.
+fn controle(conn: &Connection, bericht: i64) -> Result<String, String> {
+    let m: Option<(String, String)> = conn.query_row("SELECT created_at, content FROM conversation_messages WHERE id = ?1", [bericht], |r| Ok((r.get(0)?, r.get(1)?))).optional().map_err(err)?;
+    Ok(m.map(|(t, c)| hash(&[&t, &c])).unwrap_or_default())
+}
+
 /// Het overzicht bijwerken met alleen de nieuwe berichten. Klopt het bewaarde deel niet meer (berichten weggehaald,
 /// ander gesprek met hetzelfde nummer), dan opnieuw vanaf het begin. Verandert niets aan het gesprek.
 /// Geeft de kern, de verwijzingen, het laatste bericht en hoeveel berichten er gelezen zijn.
 fn werk_bij(conn: &Connection, c: &Connection, id: i64) -> Result<(Kern, Verwijzingen, i64, usize), String> {
     let gemaakt: String = conn.query_row("SELECT created_at FROM conversations WHERE id = ?1", [id], |r| r.get(0)).optional().map_err(err)?.ok_or("Dit gesprek bestaat niet (meer)")?;
     let oud = c
-        .query_row("SELECT laatste_bericht, aantal, kern, verwijzingen, gesprek_gemaakt FROM sessie_overzicht WHERE gesprek = ?1", [id], |r| {
-            Ok((r.get::<_, i64>(0)?, r.get::<_, i64>(1)?, r.get::<_, String>(2)?, r.get::<_, String>(3)?, r.get::<_, String>(4)?))
+        .query_row("SELECT laatste_bericht, aantal, kern, verwijzingen, gesprek_gemaakt, controle FROM sessie_overzicht WHERE gesprek = ?1", [id], |r| {
+            Ok((r.get::<_, i64>(0)?, r.get::<_, i64>(1)?, r.get::<_, String>(2)?, r.get::<_, String>(3)?, r.get::<_, String>(4)?, r.get::<_, String>(5)?))
         })
         .optional()
         .map_err(err)?
@@ -573,11 +625,11 @@ fn werk_bij(conn: &Connection, c: &Connection, id: i64) -> Result<(Kern, Verwijz
     const TELT: &str = "conversation_id = ?1 AND display_only = 0 AND soort = 'gewoon'";
     let verwijzingen: Verwijzingen = oud.as_ref().and_then(|o| serde_json::from_str(&o.3).ok()).unwrap_or_default();
     let (mut laatste, mut aantal, mut kern) = (0, 0, Kern::default());
-    if let Some((l, a, k, ..)) = &oud {
+    if let Some((l, a, k, _, _, vinger)) = &oud {
         let (nog, max): (i64, i64) = conn
             .query_row(&format!("SELECT COUNT(*), COALESCE(MAX(id), 0) FROM conversation_messages WHERE {TELT} AND id <= ?2"), params![id, l], |r| Ok((r.get(0)?, r.get(1)?)))
             .map_err(err)?;
-        if let (true, Ok(k)) = (nog == *a && max == *l, serde_json::from_str(k)) {
+        if let (true, Ok(k)) = (nog == *a && max == *l && controle(conn, *l)? == *vinger, serde_json::from_str(k)) {
             (laatste, aantal, kern) = (*l, *a, k);
         }
     }
@@ -592,9 +644,9 @@ fn werk_bij(conn: &Connection, c: &Connection, id: i64) -> Result<(Kern, Verwijz
     aantal += gelezen as i64;
     if gelezen > 0 || oud.is_none_or(|o| o.0 != laatste || o.1 != aantal) {
         c.execute(
-            "INSERT INTO sessie_overzicht (gesprek, gesprek_gemaakt, laatste_bericht, aantal, kern, verwijzingen, bijgewerkt_op) VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7)
-             ON CONFLICT (gesprek) DO UPDATE SET gesprek_gemaakt = ?2, laatste_bericht = ?3, aantal = ?4, kern = ?5, verwijzingen = ?6, bijgewerkt_op = ?7",
-            params![id, gemaakt, laatste, aantal, serde_json::to_string(&kern).map_err(|e| e.to_string())?, serde_json::to_string(&verwijzingen).map_err(|e| e.to_string())?, nu()],
+            "INSERT INTO sessie_overzicht (gesprek, gesprek_gemaakt, laatste_bericht, aantal, kern, verwijzingen, bijgewerkt_op, controle) VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8)
+             ON CONFLICT (gesprek) DO UPDATE SET gesprek_gemaakt = ?2, laatste_bericht = ?3, aantal = ?4, kern = ?5, verwijzingen = ?6, bijgewerkt_op = ?7, controle = ?8",
+            params![id, gemaakt, laatste, aantal, serde_json::to_string(&kern).map_err(|e| e.to_string())?, serde_json::to_string(&verwijzingen).map_err(|e| e.to_string())?, nu(), controle(conn, laatste)?],
         )
         .map_err(err)?;
         c.execute("DELETE FROM sessie_overzicht WHERE gesprek IN (SELECT gesprek FROM sessie_overzicht ORDER BY bijgewerkt_op DESC, gesprek DESC LIMIT -1 OFFSET ?1)", [MAX_SESSIES])
@@ -606,7 +658,7 @@ fn werk_bij(conn: &Connection, c: &Connection, id: i64) -> Result<(Kern, Verwijz
 /// Na een antwoord: het overzicht bijwerken. Doet niets als het sessiegeheugen uit staat.
 pub fn na_antwoord(conn: &Connection, paths: &Paths, settings: &Settings, id: i64) -> Result<(), String> {
     if settings.fastpath_sessie {
-        werk_bij(conn, &db(paths)?, id)?;
+        let_op_schade(paths, werk_bij(conn, &db(paths)?, id))?;
     }
     Ok(())
 }
@@ -616,7 +668,7 @@ pub fn sessie(conn: &Connection, paths: &Paths, settings: &Settings, id: i64) ->
     if !settings.fastpath_sessie {
         return Ok(None);
     }
-    let (kern, verwijzingen, laatste_bericht, _) = werk_bij(conn, &db(paths)?, id)?;
+    let (kern, verwijzingen, laatste_bericht, _) = let_op_schade(paths, werk_bij(conn, &db(paths)?, id))?;
     let mut st = conn
         .prepare(
             "SELECT w.id, w.title, a.name, w.state FROM conversation_work cw JOIN work_items w ON w.id = cw.work_id JOIN agents a ON a.id = w.agent_id
@@ -697,7 +749,8 @@ mod tests {
             "Wat is mijn omzet?", "wat is omzet", "Wat is de voorraad van de rode trui?", "Wat is het weer?", "Wat is de koers van bitcoin?", "Wat is bitcoin waard?", "wat kost een iphone", "Wat is de nieuwste iPhone?",
             "Wat is btw?", "Wat is het btw-tarief?", "Wat is dat?", "Wat is er gebeurd?", "Wat is de hoofdstad van Frankrijk?", "Wat kun je?", "Hoe werkt ARNET?", "Wat is bestelling 1002?", "wat is 12 keer 30",
             "wat zijn onze retourvoorwaarden?", "wat vind je van SEO?", "Maak een factuur", "Stuur een mail", "Keur 1 goed", "ja", "wat is haar mening, en die van Piet?", "wat zijn goedkeuringen", "Geef een sjabloon voor mijn klant Jansen",
-            "wat is er vandaag in het nieuws", "wat is SEO en schrijf daarna een tekst over schoenen", "waarom daalt de omzet", "",
+            "wat is er vandaag in het nieuws", "wat is SEO en schrijf daarna een tekst over schoenen", "waarom daalt de omzet", "", "wat is een goede spaarrente", "wat is hypotheekrente", "wat is benzineprijs", "wat zijn verzendkosten naar België", "wat is inflatie in Nederland",
+            "Wat zijn openstaande betalingen?",
         ] {
             assert_eq!(soort(t).dagen(&Settings::default()), None, "{t} = {:?}", soort(t));
         }
@@ -714,6 +767,8 @@ mod tests {
         let v = vraag(&c, &p, &s, None, "Welke taken lopen nog?");
         assert_eq!((laatste(&v).content.as_str(), laatste(&v).model_used.as_deref()), ("Er staan geen open taken.", Some("ARNET zelf (zonder AI)")));
         assert_eq!(v.messages.len(), 2, "vraag en antwoord staan gewoon in het gesprek");
+        let bron = vraag(&c, &p, &s, Some(v.conversation.id), "Waar komt dat vandaan?");
+        assert!(laatste(&bron).content.contains("Administratie"), "{}", laatste(&bron).content);
         assert_eq!(seen.lock().unwrap().len(), 0);
         // Test C: een open vraag met een bekend woord.
         let w = vraag(&c, &p, &s, None, "Waarom daalt mijn omzet?");
@@ -815,6 +870,68 @@ mod tests {
         vraag(&c, &p, &s, None, "Wat is SEO?");
         assert_eq!(seen.lock().unwrap().len(), 3);
         assert_eq!(stand(&p).antwoorden, 0, "eigen kennis telde mee");
+    }
+
+    /// Review: kwamen er intussen winkelgegevens bij die bij de vraag horen, dan telt het oude antwoord niet.
+    #[test]
+    fn nieuwe_winkelgegevens_gaan_voor_de_cache() {
+        let (_d, p) = map();
+        let c = crate::db::open_in_memory().unwrap();
+        let (s, seen) = ai(&["Een plaid is een dun dekentje voor op de bank.", "Wollen plaid Oker staat in je winkel en is bijna op."]);
+        vraag(&c, &p, &s, None, "Wat is een wollen plaid?");
+        assert_eq!(stand(&p).antwoorden, 1);
+        crate::testwinkel::vul_winkel(&c);
+        let v = vraag(&c, &p, &s, None, "Wat is een wollen plaid?");
+        assert!(!laatste(&v).model_used.as_deref().unwrap_or("").starts_with("Eerder antwoord"), "{}", laatste(&v).content);
+        assert!(seen.lock().unwrap().len() <= 2);
+    }
+
+    #[test]
+    fn antwoord_met_bedrag_percentage_of_jaar_wordt_niet_bewaard() {
+        let (_d, p) = map();
+        for a in ["Een abonnement kost meestal 10 euro per maand.", "Ongeveer 30% van de winkels gebruikt dit al.", "Sinds 2025 werkt dit anders dan daarvoor."] {
+            assert!(!bewaar(&p, &aan(), &Nieuw { text: "wat is branding", taal: "het Nederlands", bronversie: "v", gesprek: 1, antwoord: a, model: "" }).unwrap(), "{a}");
+        }
+    }
+
+    /// Review: na bewerken en opnieuw sturen krijgen nieuwe berichten dezelfde nummers; het oude besluit moet weg zijn.
+    #[test]
+    fn bewerkt_bericht_vervangt_het_oude_besluit() {
+        let (_d, p) = map();
+        let c = crate::db::open_in_memory().unwrap();
+        let (s, _) = ai(&["Goed om te weten, fijn.", "Dat staat genoteerd.", "Dat staat genoteerd."]);
+        let v = vraag(&c, &p, &s, None, "Hallo daar, ik wil over kleuren praten");
+        let id = v.conversation.id;
+        let v = vraag(&c, &p, &s, Some(id), "We kiezen blauw als kleur");
+        bewaar_verwijzingen(&c, &p, &s, id, &verwijzing()).unwrap();
+        let m = v.messages.iter().find(|m| m.content.contains("blauw")).unwrap().id;
+        assistent::rewind(&c, &p, id, m).unwrap();
+        vraag(&c, &p, &s, Some(id), "We kiezen rood als kleur");
+        let o = sessie(&c, &p, &s, id).unwrap().unwrap();
+        assert_eq!(o.kern.besluiten.iter().map(|b| b.tekst.as_str()).collect::<Vec<_>>(), ["We kiezen rood als kleur"]);
+        assert_eq!(o.verwijzingen, verwijzing());
+        // Ook zonder de melding van `rewind` (andere inhoud onder hetzelfde nummer).
+        c.execute("UPDATE conversation_messages SET content = 'We kiezen groen als kleur' WHERE content LIKE 'We kiezen rood%'", []).unwrap();
+        c.execute("UPDATE conversation_messages SET content = 'Anders' WHERE id = (SELECT MAX(id) FROM conversation_messages)", []).unwrap();
+        assert!(sessie(&c, &p, &s, id).unwrap().unwrap().kern.besluiten[0].tekst.contains("groen"));
+    }
+
+    #[test]
+    fn wat_niet_gewist_kon_worden_wordt_nooit_meer_gelezen() {
+        let (_d, p) = map();
+        let n = Nieuw { text: "wat is seo", taal: "het Nederlands", bronversie: "v", gesprek: 1, antwoord: SEO, model: "" };
+        assert!(bewaar(&p, &aan(), &n).unwrap());
+        later_wissen(&p).unwrap();
+        assert!(zoek(&p, "wat is seo", "het Nederlands", "v").unwrap().is_none());
+        assert!(!wismarkering(&p).exists() && bewaar(&p, &aan(), &n).unwrap());
+        assert!(zoek(&p, "wat is seo", "het Nederlands", "v").unwrap().is_some());
+        // Bezet door een ander: "opnieuw sturen" mag het oude antwoord niet alsnog teruggeven.
+        let ander = Connection::open(bestand(&p)).unwrap();
+        ander.execute_batch("BEGIN EXCLUSIVE").unwrap();
+        vergeet_vraag(&p, "wat is seo").unwrap();
+        ander.execute_batch("COMMIT").unwrap();
+        drop(ander);
+        assert!(zoek(&p, "wat is seo", "het Nederlands", "v").unwrap().is_none());
     }
 
     /// Test G: verouderd door tijd, kennis, instellingen of instructies: dan weer naar de AI, en het nieuwe antwoord telt.
@@ -1033,6 +1150,9 @@ mod tests {
         meet("bronversie", &|| { bronversie(&c, &s, "ceo", "instructies", "").unwrap(); });
         meet("cache, treffer", &|| { zoek(&p, "wat is begripxxx", "het Nederlands", "v").unwrap().unwrap(); });
         meet("cache, geen treffer", &|| assert!(zoek(&p, "wat is niets", "het Nederlands", "v").unwrap().is_none()));
+        let (s, _) = ai(&[SEO]);
+        vraag(&c, &p, &s, None, "Wat is SEO?");
+        meet("hele vraag uit de cache (opslaan, feiten en scherm erbij)", &|| assert!(laatste(&vraag(&c, &p, &s, None, "Wat is SEO?")).model_used.as_deref().unwrap().starts_with("Eerder")));
         println!("{:?}", stand(&p));
     }
 }

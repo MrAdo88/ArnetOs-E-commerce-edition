@@ -238,6 +238,8 @@ export function Chat({
   // FastPath fase 2: het sessieoverzicht (alleen met `fastpath_sessie`). `ctxNieuw` = er is iets gevonden dat nog niet bewaard is.
   const [sessie, setSessie] = useState<SessieOverzicht | null>(null);
   const ctxNieuw = useRef(false);
+  /** Telt op bij elke wissel van sessie; ook een nieuwe sessie zonder nummer is zo te herkennen. */
+  const sessieNr = useRef(0);
   const sessieAan = !!settings?.fastpath_sessie;
   const targets = useRef<AriaTargets | null>(null);
   const pageRef = useRef(page);
@@ -512,7 +514,7 @@ export function Chat({
   /** Stappen uitvoeren met live voortgang en Stop (fase C); `prior` = al gedane stappen bij "Verder". */
   const executeSteps = async (id: number, steps: AriaStep[], prior: AriaResult[], fromAi = false): Promise<AriaResult[]> => {
     cancelled.current[id] = false;
-    const bijSessie = activeConvIdRef.current;
+    const bijSessie = sessieNr.current;
     setActs((a) => a.map((x) => (x.id === id ? { ...x, running: true } : x)));
     const done = await runAriaSteps(steps, {
       backend,
@@ -551,7 +553,7 @@ export function Chat({
     }
     const next = contextFrom(all);
     // Met sessiegeheugen hoort een late uitkomst van een andere sessie niet bij deze.
-    if (next && !(sessieAan && bijSessie !== null && bijSessie !== activeConvIdRef.current)) {
+    if (next && !(sessieAan && bijSessie !== sessieNr.current)) {
       ariaCtx.current = mergeContext(ariaCtx.current, next);
       ctxNieuw.current = true;
     }
@@ -943,6 +945,7 @@ export function Chat({
   /** Met sessiegeheugen hoort "open het" bij één sessie; zonder blijft het zoals het was. */
   const sluitSessie = () => {
     setSessie(null);
+    sessieNr.current++;
     if (!sessieAan) return;
     ariaCtx.current = null;
     ctxNieuw.current = false;

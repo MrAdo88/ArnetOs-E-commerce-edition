@@ -205,7 +205,7 @@ pub(crate) fn answer_question(conn: &Connection, paths: &Paths, settings: &Setti
         "bestverkocht" => bestsellers_answer(conn, settings, period),
         "facturen" | "factuur" => invoices_answer(conn),
         "goedkeuringen" | "goedkeuring" => {
-            let open = approvals::list(conn, Some(approvals::WACHT), 50)?;
+            let open = approvals::list(conn, Some(approvals::WACHT), 1_000)?;
             if open.is_empty() {
                 return Ok("Er wacht niets op je goedkeuring.".into());
             }
