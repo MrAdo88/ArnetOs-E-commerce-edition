@@ -18,7 +18,7 @@ Legenda: ✅ klaar · 🔄 bezig · ⏳ nog niet gestart · ⛔ geblokkeerd
 
 
 
-## Neural FastPath fase 1: geheugen en videokaart bewaken (B434) (07-12)
+## Neural FastPath fase 1: geheugen en videokaart bewaken (B440) (07-12)
 
 ✅ Gebouwd, lokaal getest op Windows (uitleg: `docs/NEURAL-FASTPATH.md`).
 - **AI Connect → "Geheugen en snelheid":** vrij werkgeheugen, processor, videokaart, geladen model, eigen caches, lopend werk en de tijden van het laatste lokale antwoord.
