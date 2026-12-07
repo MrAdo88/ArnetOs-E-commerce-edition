@@ -575,6 +575,16 @@ pub fn rule_stale(m: &Memory) -> bool {
     m.checked_at.as_deref().and_then(|d| chrono::NaiveDate::parse_from_str(d, "%Y-%m-%d").ok()).is_some_and(|d| (chrono::Local::now().date_naive() - d).num_days() > RULE_STALE_DAYS)
 }
 
+/// B431: alle **goedgekeurde** regels die langer dan `RULE_STALE_DAYS` niet zijn nagekeken,
+/// met de oudst nagekeken regel eerst. Voorstellen (nog niet goedgekeurd) tellen niet mee.
+pub fn stale_rules(conn: &Connection) -> Result<Vec<Memory>, String> {
+    let mut stmt = conn
+        .prepare(&format!("SELECT {COLS} FROM agent_memories WHERE approved = 1 AND checked_at IS NOT NULL ORDER BY checked_at ASC, id ASC"))
+        .map_err(err)?;
+    let rows = stmt.query_map([], row).map_err(err)?.collect::<Result<Vec<_>, _>>().map_err(err)?;
+    Ok(rows.into_iter().filter(rule_stale).collect())
+}
+
 /// Onderwerpen waarvan de regels veranderen: belasting, wetgeving, beleid van platforms en advertentieregels.
 /// Een agent mag hierover alleen iets stelligs zeggen uit een nagekeken regel, nooit uit het taalmodel zelf.
 const RULE_TOPICS: [&str; 22] = [
@@ -1054,6 +1064,38 @@ mod tests {
         assert!(update(&conn, &p, r.id, &regel("Retourbeleid voorbeeldplatform", "Nieuwe tekst", "geen bron", &vandaag)).unwrap_err().contains("officiële bron"));
         let terug = update(&conn, &p, r.id, &NewMemory { checked_at: None, ..regel("Retourbeleid voorbeeldplatform", "Nieuwe tekst", "https://voorbeeld.nl/retourbeleid", &vandaag) }).unwrap();
         assert!(terug.checked_at.is_none());
+    }
+
+    #[test]
+    fn b431_stale_rules_returns_only_approved_expired_oldest_first() {
+        let (_d, p, conn) = setup();
+        let dagen_terug = |n: i64| (chrono::Local::now().date_naive() - chrono::Duration::days(n)).format("%Y-%m-%d").to_string();
+        let regel = |title: &str, day: String| NewMemory {
+            agent_id: None,
+            kind: "feit".into(),
+            project: String::new(),
+            title: title.into(),
+            content: format!("Samenvatting voor {title}"),
+            source: format!("https://voorbeeld.nl/{}", title.to_lowercase().replace(' ', "-")),
+            checked_at: Some(day),
+        };
+        // Verse goedgekeurde regel → niet verlopen.
+        add(&conn, &p, &regel("Verse regel", dagen_terug(10))).unwrap();
+        // Verlopen maar niet goedgekeurd voorstel → telt niet mee.
+        propose(&conn, &p, &regel("Verlopen voorstel", dagen_terug(RULE_STALE_DAYS + 30)), "startset").unwrap();
+        // Twee verlopen goedgekeurde regels (oudste moet eerst komen).
+        let jonger = add(&conn, &p, &regel("Jonger verlopen", dagen_terug(RULE_STALE_DAYS + 5))).unwrap();
+        let ouder = add(&conn, &p, &regel("Ouder verlopen", dagen_terug(RULE_STALE_DAYS + 40))).unwrap();
+
+        let list = stale_rules(&conn).unwrap();
+        let titles: Vec<&str> = list.iter().map(|m| m.title.as_str()).collect();
+        assert_eq!(titles, vec!["Ouder verlopen", "Jonger verlopen"]);
+
+        // Na nakijken verdwijnt alleen die regel uit stale_rules.
+        mark_checked(&conn, &p, ouder.id).unwrap();
+        let list2 = stale_rules(&conn).unwrap();
+        assert_eq!(list2.len(), 1);
+        assert_eq!(list2[0].id, jonger.id);
     }
 
     #[test]
