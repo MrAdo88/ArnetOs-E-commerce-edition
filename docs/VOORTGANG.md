@@ -18,7 +18,7 @@ Legenda: ✅ klaar · 🔄 bezig · ⏳ nog niet gestart · ⛔ geblokkeerd
 
 
 
-## Neural FastPath fase 1: geheugen en videokaart bewaken (B432) (07-12)
+## Neural FastPath fase 1: geheugen en videokaart bewaken (B433) (07-12)
 
 ✅ Gebouwd, lokaal getest op Windows (uitleg: `docs/NEURAL-FASTPATH.md`).
 - **AI Connect → "Geheugen en snelheid":** vrij werkgeheugen, processor, videokaart, geladen model, eigen caches, lopend werk en de tijden van het laatste lokale antwoord.
@@ -26,6 +26,14 @@ Legenda: ✅ klaar · 🔄 bezig · ⏳ nog niet gestart · ⛔ geblokkeerd
 - **Zelf proberen:** open AI Connect, kijk bij "Geheugen en snelheid" en zet Videokaartbeveiliging aan. Stel ARIA daarna een korte vraag; de eerste duurt langer omdat het model opnieuw laadt.
 - **Echt gemeten:** op de testlaptop herkent ARNET de uitgevallen NVIDIA MX250. Een gezonde NVIDIA-kaart, Linux en macOS zijn alleen met nagebootste uitvoer getest.
 - **Taak voor de founder:** laptop opnieuw starten om te zien of de NVIDIA-kaart terugkomt.
+
+## Administratie & Marketing vakkennis in de offline Kenniskluis (B432, vervolg B429) (07-12)
+
+✅ Gebouwd op `feat/b432-administratie-marketing-kenniskluis`.
+**Veranderd:**
+- **20 schone, tweetalige (NL/EN) vakonderwerpen in `brain-public-knowledge-v62.json` (35 → 55 onderwerpen):** 10 onderwerpen `administratie` (factuurvereisten, offerte-naar-factuur, debiteurenbeheer, balans vs. winst-en-verlies, grootboek, werkkapitaal, bonnetjes, uurtarief, btw-principe, jaarafsluiting) en 10 onderwerpen `marketing` (waardepropositie, ICP, SEO, UTM-tags, contentkalender, video-hooks, social proof, landingspagina, merkstem, organisch vs. betaald). 100% eigen tekst, zonder vluchtige wettelijke tarieven; via `brain_core::kennis` direct beschikbaar voor Dunky, Mule, Ollama en cloud-AI.
+- **6 bijpassende oefenvragen (`brain-public-practice-v65.json`, 15 → 21 vragen, 3 per rubriek)** en rubrieken **Administratie & financiën** + **Marketing & groei** in `PublicKnowledgePanel.tsx`, `PublicKnowledgePractice.tsx`, `brain-search.ts`, `mock.ts` en `types.ts` (`MAX_KNOWLEDGE_HITS` = 80 in Rust en TS).
+**Niet getest:** live in de gebouwde Windows/macOS/Linux desktop-app.
 
 ## Proactieve meldingen, CEO-briefing en snelfilter voor verlopen regels (B431) (07-12)
 

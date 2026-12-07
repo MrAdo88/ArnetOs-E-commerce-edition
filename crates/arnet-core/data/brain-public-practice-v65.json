@@ -253,5 +253,107 @@
       "Because inventory prepayments, unpaid invoices or tax remittances consume cash first"
     ],
     "correct_index": 2
+  },
+  {
+    "id": "practice:balance-sheet-vs-pnl",
+    "topic": "balance-sheet-vs-pnl",
+    "question_nl": "Wat is het verschil tussen de balans en de winst-en-verliesrekening?",
+    "question_en": "What is the difference between a balance sheet and a profit and loss statement?",
+    "options_nl": [
+      "De balans is een momentopname op één datum; winst-en-verlies toont een periode",
+      "De balans bevat alleen reclamekosten en nooit bezittingen",
+      "Ze zijn twee namen voor exact dezelfde lijst openstaande offertes"
+    ],
+    "options_en": [
+      "A balance sheet is a snapshot on one date; profit and loss covers a period",
+      "A balance sheet only lists ad spend and never assets",
+      "They are two names for the exact same list of open quotes"
+    ],
+    "correct_index": 0
+  },
+  {
+    "id": "practice:working-capital",
+    "topic": "working-capital",
+    "question_nl": "Waaruit bestaat het werkkapitaal van een bedrijf?",
+    "question_en": "How is a company's working capital defined?",
+    "options_nl": [
+      "Alleen de totale omzet van de afgelopen tien jaar",
+      "Vlottende activa minus kortlopende schulden",
+      "Het aantal medewerkers gedeeld door de voorraad"
+    ],
+    "options_en": [
+      "Only total revenue over the past ten years",
+      "Current assets minus current liabilities",
+      "Headcount divided by inventory"
+    ],
+    "correct_index": 1
+  },
+  {
+    "id": "practice:hourly-rate-calculation",
+    "topic": "hourly-rate-calculation",
+    "question_nl": "Waarom deel je bij het berekenen van een uurtarief door declarabele uren in plaats van alle werkuren?",
+    "question_en": "Why should you divide by billable hours instead of total working hours when setting an hourly rate?",
+    "options_nl": [
+      "Omdat belastingdiensten administratie-uren verbieden",
+      "Omdat alle klanten automatisch de helft betalen",
+      "Omdat tijd voor acquisitie, administratie, vakantie en ziekte niet direct gefactureerd wordt"
+    ],
+    "options_en": [
+      "Because tax authorities forbid administrative hours",
+      "Because clients automatically pay half",
+      "Because time spent on sales, admin, vacation and sick leave cannot be billed directly"
+    ],
+    "correct_index": 2
+  },
+  {
+    "id": "practice:utm-tracking",
+    "topic": "utm-tracking",
+    "question_nl": "Waarom gebruik je vaste kleine letters zonder spaties in UTM-tags?",
+    "question_en": "Why should you use consistent lowercase names without spaces in UTM parameters?",
+    "options_nl": [
+      "Zodat bezoekers en verkopen niet versnipperd raken over losse varianten in je statistieken",
+      "Omdat hoofdletters de website automatisch offline halen",
+      "Omdat UTM-tags anders geen productfoto's laden"
+    ],
+    "options_en": [
+      "So traffic and sales do not get fragmented across separate variants in analytics",
+      "Because uppercase letters automatically take the website offline",
+      "Because otherwise UTM tags block product photos from loading"
+    ],
+    "correct_index": 0
+  },
+  {
+    "id": "practice:landing-page-structure",
+    "topic": "landing-page-structure",
+    "question_nl": "Wat hoort er op een sterke landingspagina direct boven de vouw te staan?",
+    "question_en": "What belongs above the fold on a strong landing page?",
+    "options_nl": [
+      "Tien verschillende menu's zonder duidelijke knop",
+      "Een heldere kop, korte uitleg en één gerichte actieknop (CTA)",
+      "Alleen de algemene voorwaarden in kleine letters"
+    ],
+    "options_en": [
+      "Ten different menus with no clear button",
+      "A clear headline, brief explanation and one focused call to action (CTA)",
+      "Only legal terms and conditions in small print"
+    ],
+    "correct_index": 1
+  },
+  {
+    "id": "practice:organic-vs-paid",
+    "topic": "organic-vs-paid",
+    "question_nl": "Hoe vullen betaalde advertenties en organische marketing elkaar aan?",
+    "question_en": "How do paid ads and organic marketing complement each other?",
+    "options_nl": [
+      "Organisch bereik werkt altijd binnen één uur zonder enige inspanning",
+      "Betaalde advertenties blijven voor altijd gratis doorlopen na pauzeren",
+      "Betaald geeft snel bereik en testdata; organisch bouwt duurzaam op en verlaagt op termijn wervingskosten"
+    ],
+    "options_en": [
+      "Organic reach always works within an hour with zero effort",
+      "Paid ads keep running forever for free after pausing",
+      "Paid delivers fast reach and test data; organic compounds over time and lowers acquisition cost"
+    ],
+    "correct_index": 2
   }
 ]

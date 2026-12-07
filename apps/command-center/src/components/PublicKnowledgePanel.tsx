@@ -51,8 +51,8 @@ export function PublicKnowledgePanel() {
   const filtered = results.filter((hit) => category === "alle" || hit.category === category);
   const visible = filtered.slice(0, visibleCount);
   const suggestions = language === "nl"
-    ? ["roas", "brutomarge", "herbestelpunt", "procent", "fotosynthese"]
-    : ["roas", "margin", "reorder", "percent", "photosynthesis"];
+    ? ["roas", "brutomarge", "balans", "utm", "fotosynthese"]
+    : ["roas", "margin", "balance", "utm", "photosynthesis"];
   const explore = (term: string) => {
     setCategory("alle");
     setQuery(term);
@@ -60,14 +60,15 @@ export function PublicKnowledgePanel() {
   };
   const categoryName: Record<string, string> = {
     rekenen: "rekenen", natuur: "natuur", biologie: "biologie",
-    technologie: "technologie", ecommerce: "e-commerce", openbaar: "openbare kennis",
+    technologie: "technologie", ecommerce: "e-commerce",
+    administratie: "administratie", marketing: "marketing", openbaar: "openbare kennis",
   };
 
   return (
     <section className="card stack" aria-label="ARNET Brain algemene kennis">
       <h3 className="section-title"><BookOpen size={18} aria-hidden /> ARNET Brain · algemene kennis</h3>
       <p className="muted">
-        Ontdek 35 meegeleverde kennisonderwerpen (waaronder 15 e-commerce- en ondernemersonderwerpen) in het Nederlands of Engels, gratis en offline. Dit gebruikt geen AI-tokens en leest geen privégeheugen van agents.
+        Ontdek 55 meegeleverde kennisonderwerpen (waaronder e-commerce, administratie en marketing) in het Nederlands of Engels, gratis en offline. Dit gebruikt geen AI-tokens en leest geen privégeheugen van agents.
         Ondertekende openbare kennis verschijnt hier pas nadat de herkomstcontrole is geslaagd.
       </p>
       <PublicKnowledgeAnswer key={language} backend={backend} language={language} />
@@ -110,6 +111,8 @@ export function PublicKnowledgePanel() {
             <option value="biologie">Biologie</option>
             <option value="technologie">Technologie</option>
             <option value="ecommerce">E-commerce & ondernemen</option>
+            <option value="administratie">Administratie & financiën</option>
+            <option value="marketing">Marketing & groei</option>
             <option value="openbaar">Ondertekende openbare kennis</option>
           </select>
         </label>
