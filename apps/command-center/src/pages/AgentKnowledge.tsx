@@ -108,6 +108,7 @@ export function MemoryTab({ agent }: { agent: Agent }) {
   const [items, setItems] = useState<Memory[]>([]);
   const [form, setForm] = useState<NewMemory>(emptyMemory(agent.id));
   const [editing, setEditing] = useState<number | null>(null);
+  const [onlyStale, setOnlyStale] = useState(false);
   const load = useCallback(async () => setItems(await backend.memoryList(agent.id)), [backend, agent.id]);
   const { message, setMessage, busy, run } = useRunner(load);
 
@@ -117,6 +118,8 @@ export function MemoryTab({ agent }: { agent: Agent }) {
 
   const proposals = items.filter((m) => !m.approved);
   const known = items.filter((m) => m.approved);
+  const staleKnown = known.filter((m) => ruleStale(m.checked_at));
+  const visibleKnown = onlyStale && staleKnown.length > 0 ? staleKnown : known;
 
   const row = (m: Memory) => (
     <li key={m.id}>
@@ -175,8 +178,31 @@ export function MemoryTab({ agent }: { agent: Agent }) {
           <ul className="stack">{proposals.map(row)}</ul>
         </>
       )}
-      <h3>Bekende kennis</h3>
-      {known.length === 0 ? <p className="muted">Nog niets vastgelegd.</p> : <ul className="stack">{known.map(row)}</ul>}
+      {staleKnown.length > 0 && (
+        <div className="card stack" role="status" aria-label="Verlopen regels">
+          <div className="row between wrap">
+            <div>
+              <strong>
+                {staleKnown.length === 1
+                  ? "1 goedgekeurde regel is verlopen"
+                  : `${staleKnown.length} goedgekeurde regels zijn verlopen`}
+              </strong>
+              <p className="muted">
+                Langer dan {RULE_STALE_DAYS} dagen niet nagekeken. Agents gebruiken ze niet als feit totdat je de bron nakijkt en op &ldquo;Bron nagekeken, klopt nog&rdquo; klikt (of de regel wijzigt).
+              </p>
+            </div>
+            <button
+              type="button"
+              className="btn ghost"
+              onClick={() => setOnlyStale((v) => !v)}
+            >
+              {onlyStale ? "Alle kennis tonen" : "Alleen verlopen regels tonen"}
+            </button>
+          </div>
+        </div>
+      )}
+      <h3>{onlyStale && staleKnown.length > 0 ? `Verlopen regels (${staleKnown.length})` : "Bekende kennis"}</h3>
+      {visibleKnown.length === 0 ? <p className="muted">Nog niets vastgelegd.</p> : <ul className="stack">{visibleKnown.map(row)}</ul>}
 
       <ShareKnowledge agent={agent} onSaved={load} />
 

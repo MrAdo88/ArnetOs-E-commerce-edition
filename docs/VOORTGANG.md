@@ -18,6 +18,15 @@ Legenda: ✅ klaar · 🔄 bezig · ⏳ nog niet gestart · ⛔ geblokkeerd
 
 
 
+## Proactieve meldingen, CEO-briefing en snelfilter voor verlopen regels (B431) (07-12)
+
+✅ Gebouwd op `feat/b431-verlopen-regels-meldingen`.
+**Veranderd:**
+- **`geheugen::stale_rules`:** geeft alle goedgekeurde regels terug waarvan `checked_at` langer dan 90 dagen geleden is (oudste eerst; voorstellen tellen niet mee).
+- **`notify::collect` (soort `regel`) & `ceo::facts`:** meldt elke verlopen goedgekeurde regel eenmalig per controledatum in de Executive Assistant-wachtrij (bij `notify_briefing` of `notify_tax`) en vermeldt verlopen regels direct in de dagelijkse CEO-briefing.
+- **`AgentKnowledge.tsx`, `Notifications.tsx` & `mock.ts`:** duidelijke waarschuwingsbanner en snelfilter (*Alleen verlopen regels tonen*) in **Agents → Instellingen → Geheugen**, soortlabel *Regel* bij Meldingen, en volledige spiegeling in de demo-backend.
+**Niet getest:** live in de gebouwde Windows/macOS/Linux desktop-app.
+
 ## E-commerce & ondernemen vakkennis in de offline Kenniskluis (B429) (07-12)
 
 ✅ Gebouwd op `feat/b429-ecommerce-kenniskluis`.

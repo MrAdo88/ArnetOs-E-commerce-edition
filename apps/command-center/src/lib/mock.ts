@@ -47,6 +47,8 @@ import {
   arnetLlmFit,
   localDay,
   ruleError,
+  ruleStale,
+  RULE_STALE_DAYS,
 } from "./rules";
 import STARTSET from "../../../../crates/arnet-core/data/regels-startset.json";
 import { sttLang } from "./sttMotor";
@@ -1653,6 +1655,14 @@ export function createMockBackend(
     }
     const lowStock = shopSynced ? shopProducts.filter((p) => p.tracks_inventory && p.inventory !== null && p.inventory <= 5).map((p) => p.title) : [];
     if (lowStock.length > 0) lines.push(`• Bijna uitverkocht: ${lowStock.join(", ")}`);
+    const staleRules = memories
+      .filter((m) => m.approved && ruleStale(m.checked_at))
+      .sort((a, b) => (a.checked_at ?? "").localeCompare(b.checked_at ?? "") || a.id - b.id);
+    if (staleRules.length > 0) {
+      const titles = staleRules.slice(0, 3).map((m) => m.title).join(", ");
+      const more = staleRules.length > 3 ? ` (+${staleRules.length - 3} meer)` : "";
+      lines.push(`• Verlopen regels (langer dan ${RULE_STALE_DAYS} dagen niet nagekeken, agents gebruiken ze niet): ${staleRules.length} (${titles}${more})`);
+    }
     const hour = new Date().getHours();
     const hello = hour >= 5 && hour <= 11 ? "Goedemorgen" : hour >= 12 && hour <= 17 ? "Goedemiddag" : "Goedenavond";
     currentBriefing = {
@@ -6850,6 +6860,22 @@ Map: ${folder ?? "~"}
       if (settings.notify_budget) {
         for (const a of approvals.filter((x) => x.status === "geblokkeerd")) {
           if (enqueueNotification("budget", `Uitgave geblokkeerd — ${a.agent_name}: ${a.title} (${a.reason ?? "harde limiet bereikt"})`)) collected += 1;
+        }
+      }
+      if (settings.notify_briefing || settings.notify_tax) {
+        const staleRules = memories
+          .filter((m) => m.approved && ruleStale(m.checked_at))
+          .sort((a, b) => (a.checked_at ?? "").localeCompare(b.checked_at ?? "") || a.id - b.id);
+        for (const m of staleRules) {
+          const checked = m.checked_at ?? "";
+          if (
+            enqueueNotification(
+              "regel",
+              `Regel verlopen — ${m.title}: bron voor het laatst nagekeken op ${checked} (langer dan ${RULE_STALE_DAYS} dagen geleden). Kijk de bron na bij Geheugen voordat agents hem weer gebruiken.`
+            )
+          ) {
+            collected += 1;
+          }
         }
       }
       const hour = new Date().getHours();
