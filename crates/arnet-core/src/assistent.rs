@@ -2455,8 +2455,11 @@ fn over_sociale_cijfers(context: &str) -> bool {
     )
 }
 
-/// B340: gaat het gesprek over wat ARNET kan, koppelen, automatiseren of een platform? Ruim gekozen: liever het feit
-/// één keer te veel mee dan een verzonnen koppeling.
+/// B340 / B442: gaat het gesprek over wat ARNET kan, koppelen, automatiseren of een platform?
+/// Ruim genoeg om verzonnen koppelingen te voorkomen, maar zonder valse positieven op gewone
+/// ondernemersvragen ("hoeveel btw betaal ik op kleding?", "betaal de factuur", "wat kan ik doen",
+/// "in plaats van", "schrijf een klantmail") die op lokale modellen anders onnodig +2.700 tokens en
+/// een `num_ctx 4096 ↔ 8192`-cachewissel veroorzaken.
 fn over_arnet(context: &str) -> bool {
     let l = context.to_lowercase();
     // Winkelnamen met koppelteken zoals "arnet-test" en ontkenningen zoals "niets plaatsen" / "niet posten"
@@ -2470,35 +2473,49 @@ fn over_arnet(context: &str) -> bool {
         "niets plaatsen", "niet plaatsen", "zonder te plaatsen", "niets posten", "niet posten", "niets mailen", "niet mailen",
         "niets versturen", "niet versturen", "niets publiceren", "niet publiceren",
         "concept-posts", "concept-post", "concept posts", "concept post",
+        "in plaats van",
     ] {
         schoon = schoon.replace(ontkenning, " ");
     }
     // Losse woorden (niet "uren" in "versturen" of "dm" in "admin").
     let w = words(&schoon);
     let woord = |x: &str| w.iter().any(|y| y == x);
-    let btw_vraag = woord("btw") && !has_any(&l, &["incl. 21% btw", "incl 21% btw", "inclusief btw", "exclusief btw", "excl. btw", "incl. btw"]);
-    btw_vraag
-        || ["uren", "dm", "dms", "post", "posten", "posts", "plaats", "plaatsen", "mail", "mailen", "arnet", "sync", "rapport"].iter().any(|x| woord(x))
+    let concept_mail = (woord("mail") || woord("mailen"))
+        && has_any(&schoon, &["schrijf", "opstellen", "concept", "antwoord op", "vriendelijk", "klantbericht"])
+        && !has_any(
+            &schoon,
+            &["arnet", "koppel", "gmail", "outlook", "automatisch", "smtp", "imap", "versturen", "verzenden", "sturen", "e-mailadres", "namens mij"],
+        );
+    let mail_vraag = !concept_mail && (woord("mail") || woord("mailen"));
+    mail_vraag
+        || ["uren", "dm", "dms", "post", "posten", "posts", "plaats", "plaatsen", "arnet", "sync", "rapport"].iter().any(|x| woord(x))
         || has_any(
             &schoon,
             &[
-                "koppel", "gekoppeld", "integratie", "automatisch", "automatiser", "kan arnet", "wat kan", "instellen", "inplannen",
-                "publiceer", "elke maandag", "elke week", "elke maand", "twitch", "tiktok", "instagram", "youtube", "pinterest",
-                "facebook", "meta ads", "google", "outlook", "gmail", "notion", "zapier", "n8n", "cj dropshipping", "aliexpress",
-                "dropship", "factu", "offerte", "boekhoud", "voorraad gelijk", "synchron", "analytics", "statistiek", "whatsapp",
-                "melding", "inkoopfactu", "bankafschrift", "connect", "integration", "automat", "schedule", "can arnet",
+                "koppel", "gekoppeld", "integratie", "automatisch", "automatiser", "kan arnet", "wat kan arnet", "wat kan aria",
+                "wat kan jij", "wat kan je", "wat kan deze app", "wat kan dit programma",
+                "instellen", "inplannen", "publiceer", "elke maandag", "elke week", "elke maand", "twitch", "tiktok", "instagram",
+                "youtube", "pinterest", "facebook", "meta ads", "google", "outlook", "gmail", "notion", "zapier", "n8n",
+                "cj dropshipping", "aliexpress", "dropship", "facturer", "facturatie", "factuur maken", "facturen maken",
+                "facturen mee maken", "factuur versturen", "facturen versturen", "factuur sturen", "facturen sturen",
+                "offerte", "boekhoud", "btw-aangifte", "btw aangifte", "aangifte btw", "btw-kwartaalaangifte", "btw kwartaalaangifte",
+                "btw-overzicht", "btw overzicht", "btw-administratie", "btw administratie", "voorraad gelijk", "synchron", "analytics",
+                "statistiek", "whatsapp", "melding", "inkoopfactu", "bankafschrift", "connect", "integration", "automat", "schedule",
+                "can arnet",
             ],
         )
 }
 
-/// B345-review: gaat de vraag over ARIA zelf (geheugen, model, autonomie, beter worden)? Dan het brein-feit mee.
+/// B345-review / B442: gaat de vraag over ARIA zelf (geheugen, model, autonomie, zelf verbeteren)? Dan het brein-feit mee.
+/// Gewone winkelvragen zoals "Wat kan ik doen om dat te verbeteren?" horen hier niet bij.
 fn over_brein(context: &str) -> bool {
     has_any(
         &context.to_lowercase(),
         &[
             "onthoud", "geheugen", "herinner", "vergeet", "model", "brein", "brain", "gebeurtenis", "autonom", "zelfstandig", "zelf doen",
-            "verbeter", "beter worden", "jezelf", "wat kun je", "wat kan je", "kun je zelf", "kan je zelf", "remember", "memory", "yourself",
-            "improve", "trigger", "vanzelf",
+            "zelfverbeter", "zichzelf", "verbeterlus", "agent verbeteren", "agents verbeteren", "beter worden", "jezelf",
+            "wat kun je", "wat kan je", "kun je zelf", "kan je zelf", "remember", "memory", "yourself",
+            "self-improve", "trigger", "vanzelf",
         ],
     )
 }
@@ -6476,10 +6493,14 @@ mod tests {
         // Zonder gekoppelde AI beantwoordt ARIA een gegevensvraag alsnog direct uit de database.
         crate::modelregister::TEST_KEYS.with(|k| *k.borrow_mut() = Some(Vec::new()));
         let s = Settings { ai_provider: "openai".into(), ollama_url: "http://127.0.0.1:1".into(), ..Settings::default() };
+        // B434 directe 0-token factuurstatus + B245 NO_AI->own_answer op een statusvraag buiten B434.
         let v = ask(&conn, &p, &s, &Endpoints::default(), None, "Welke facturen zijn te laat?").unwrap();
+        let v_goedk = ask(&conn, &p, &s, &Endpoints::default(), None, "Wacht er iets op mijn goedkeuring?").unwrap();
         crate::modelregister::TEST_KEYS.with(|k| *k.borrow_mut() = None);
         let reply = &v.messages.last().unwrap().content;
-        assert!(reply.contains("geen verstuurde, onbetaalde facturen"), "{reply}");
+        assert!(reply.contains("geen verstuurde facturen"), "{reply}");
+        let reply_goedk = &v_goedk.messages.last().unwrap().content;
+        assert!(reply_goedk.contains("Er wacht niets op je goedkeuring"), "{reply_goedk}");
     }
 
     #[test]
@@ -6618,6 +6639,45 @@ mod tests {
         let compact = system_compact("ARIA", &team);
         assert!(compact.len() * 2 < full.len(), "compact ({}) moet ruim kleiner zijn dan vol ({})", compact.len(), full.len());
         assert!(compact.contains("Goedkeuringen") && compact.contains("\"taken\"") && compact.contains("\"onthouden\""));
+    }
+
+    #[test]
+    fn b442_over_arnet_en_over_brein_voorkomen_onnodige_contextsprong_op_lokale_modellen() {
+        // Gewone ondernemers-, belasting- en betaalvragen mogen géén 2.700 tokens zelfkennis meeslepen.
+        for vraag in [
+            "Hoeveel btw betaal ik in Nederland op kleding?",
+            "Betaal de factuur van de leverancier van € 250.",
+            "Welke facturen staan er nog open?",
+            "Wat kan ik doen om dat te verbeteren?",
+            "Hoe verbeter ik mijn conversie op mobiel?",
+            "Gebruik katoen in plaats van polyester in de beschrijving.",
+            "Schrijf een vriendelijke mail aan een klant over vertraging.",
+        ] {
+            assert!(!over_arnet(vraag), "over_arnet mag niet afgaan op: {vraag}");
+            assert!(!over_brein(vraag), "over_brein mag niet afgaan op: {vraag}");
+        }
+        // Echte vragen over koppelingen, facturatie, btw-aangifte, mail versturen en zelfverbetering blijven aan
+        // (bewust ook zónder het woord "ARNET" getest zodat de nieuwe trefwoorden onafhankelijk zijn gedekt).
+        for vraag in [
+            "Hoe werkt facturatie hier?",
+            "Kun je helpen met mijn btw-aangifte?",
+            "Doen jullie ook de aangifte btw en het btw-overzicht?",
+            "Kun je facturen sturen naar mijn klanten?",
+            "Kun je een vriendelijke mail namens mij versturen?",
+            "Schrijf een vriendelijke mail aan een klant. Kun je die mail nu ook echt versturen?",
+            "Wat kan deze app allemaal?",
+            "Welke koppelingen heeft ARNET voor btw-aangifte en inkoopfacturen?",
+        ] {
+            assert!(over_arnet(vraag), "over_arnet moet wel afgaan op: {vraag}");
+        }
+        for vraag in [
+            "Hoe werkt zelfverbetering?",
+            "Hoe verbeteren agents zichzelf na een fout?",
+            "Hoe werkt de verbeterlus?",
+            "Onthoud je wat ik vorige week zei?",
+        ] {
+            assert!(over_brein(vraag), "over_brein moet wel afgaan op: {vraag}");
+        }
     }
 
     #[test]
