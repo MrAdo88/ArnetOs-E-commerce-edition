@@ -162,6 +162,12 @@ pub fn parse_df(text: &str) -> Option<u64> {
 
 /// Draait een hulpprogramma kort en zonder zichtbaar venster; None als het niet bestaat of faalt.
 fn probe(program: &str, args: &[&str]) -> Option<String> {
+    probe_output(program, args).and_then(|(ok, out)| ok.then_some(out))
+}
+
+/// Zoals `probe`, maar met de uitvoer als het programma een foutcode geeft: (gelukt, uitvoer). Nodig om een
+/// uitgevallen videokaart te herkennen. None = bestaat niet of reageert niet op tijd.
+pub(crate) fn probe_output(program: &str, args: &[&str]) -> Option<(bool, String)> {
     // PowerShell start op Windows soms traag (eerste keer, virusscanner).
     let secs = if program == "powershell" { 20 } else { 8 };
     let mut cmd = Command::new(program);
@@ -185,7 +191,7 @@ fn probe(program: &str, args: &[&str]) -> Option<String> {
         }
     }
     let out = child.wait_with_output().ok()?;
-    out.status.success().then(|| String::from_utf8_lossy(&out.stdout).into_owned())
+    Some((out.status.success(), String::from_utf8_lossy(&out.stdout).into_owned()))
 }
 
 /// Meet de hardware van deze computer (een paar seconden).
@@ -355,17 +361,41 @@ pub fn free_disk(path: &Path) -> Option<u64> {
 // Werkgeheugen en vrije ruimte op Windows rechtstreeks bij het systeem opvragen: PowerShell bleek
 // op een echte Windows-computer te traag (B66, beide "onbekend").
 #[cfg(windows)]
-fn windows_ram_mb() -> Option<u64> {
+pub(crate) fn ram_total_free_mb() -> Option<(u64, u64)> {
     use windows_sys::Win32::System::SystemInformation::{GlobalMemoryStatusEx, MEMORYSTATUSEX};
     // SAFETY: MEMORYSTATUSEX is een gewone C-struct; dwLength moet vooraf gezet zijn.
     let mut m: MEMORYSTATUSEX = unsafe { std::mem::zeroed() };
     m.dwLength = std::mem::size_of::<MEMORYSTATUSEX>() as u32;
-    (unsafe { GlobalMemoryStatusEx(&mut m) } != 0).then_some(m.ullTotalPhys / (1024 * 1024))
+    (unsafe { GlobalMemoryStatusEx(&mut m) } != 0).then_some((m.ullTotalPhys / (1024 * 1024), m.ullAvailPhys / (1024 * 1024)))
 }
 
+/// (totaal, vrij) werkgeheugen in MB. Vrij = wat programma's nog kunnen krijgen, dus inclusief schijfcache.
 #[cfg(not(windows))]
+pub(crate) fn ram_total_free_mb() -> Option<(u64, u64)> {
+    if cfg!(target_os = "macos") {
+        let total = probe("sysctl", &["-n", "hw.memsize"])?.trim().parse::<u64>().ok()? / (1024 * 1024);
+        return Some((total, parse_vm_stat(&probe("vm_stat", &[])?)?));
+    }
+    let t = std::fs::read_to_string("/proc/meminfo").ok()?;
+    Some((parse_meminfo(&t)?, parse_meminfo_available(&t)?))
+}
+
+/// `vm_stat` (macOS) → vrije MB: vrije, inactieve en speculatieve pagina's.
+#[cfg(any(not(windows), test))]
+fn parse_vm_stat(text: &str) -> Option<u64> {
+    let page: u64 = text.split("page size of ").nth(1)?.split_whitespace().next()?.parse().ok()?;
+    let pages = |key: &str| text.lines().find_map(|l| l.strip_prefix(key)?.trim().trim_end_matches('.').parse::<u64>().ok());
+    Some((pages("Pages free:")? + pages("Pages inactive:")? + pages("Pages speculative:").unwrap_or(0)) * page / (1024 * 1024))
+}
+
+/// `/proc/meminfo` → MB die programma's nog kunnen krijgen (`MemAvailable`).
+#[cfg(any(not(windows), test))]
+fn parse_meminfo_available(text: &str) -> Option<u64> {
+    text.lines().find(|l| l.starts_with("MemAvailable:"))?.split_whitespace().nth(1)?.parse::<u64>().ok().map(|kb| kb / 1024)
+}
+
 fn windows_ram_mb() -> Option<u64> {
-    None
+    if cfg!(windows) { ram_total_free_mb().map(|r| r.0) } else { None }
 }
 
 #[cfg(windows)]
@@ -763,6 +793,14 @@ pub fn file_sha256(path: &Path) -> Result<String, String> {
 #[cfg(test)]
 pub(crate) mod tests {
     use super::*;
+
+    #[test]
+    fn vrij_werkgeheugen_op_linux_en_macos() {
+        assert_eq!(parse_meminfo_available("MemTotal: 16000000 kB\nMemFree: 100 kB\nMemAvailable:    4096000 kB\n"), Some(4000));
+        let vm = "Mach Virtual Memory Statistics: (page size of 16384 bytes)\nPages free:   6400.\nPages active: 99999.\nPages inactive:  12800.\nPages speculative: 640.\n";
+        assert_eq!(parse_vm_stat(vm), Some(310));
+        assert_eq!(parse_vm_stat("iets anders"), None);
+    }
     use crate::youtube::tests::server;
 
     fn hw(os: &str, gpus: Vec<Gpu>, ram: Option<u64>) -> Hardware {

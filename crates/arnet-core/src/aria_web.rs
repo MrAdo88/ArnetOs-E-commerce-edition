@@ -674,9 +674,31 @@ pub fn favicon(host: &str) -> Option<String> {
     icon
 }
 
+/// Grootte van de bewaarde foto's en logo's in het werkgeheugen (voor de resourcemonitor).
+pub(crate) fn cache_bytes() -> u64 {
+    [&PHOTOS, &ICONS].iter().filter_map(|c| c.lock().ok()).map(|c| c.iter().map(|(k, v)| (k.len() + v.as_ref().map_or(0, String::len)) as u64).sum::<u64>()).sum()
+}
+
+/// Foto's en logo's uit het werkgeheugen halen; ze worden opnieuw opgehaald als ze nodig zijn.
+pub(crate) fn caches_legen() {
+    for c in [&PHOTOS, &ICONS] {
+        if let Ok(mut c) = c.lock() {
+            *c = Vec::new();
+        }
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn caches_tellen_en_legen() {
+        ICONS.lock().unwrap().push(("voorbeeld.test".into(), Some("x".repeat(1000))));
+        assert!(cache_bytes() >= 1000);
+        caches_legen();
+        assert!(!ICONS.lock().unwrap().iter().any(|(k, _)| k == "voorbeeld.test"));
+    }
 
     const PAGE: &str = r#"<html><head><title>Winkel &amp; Co – Zomeractie</title><style>h1{color:red}</style>
 <script>var x = "<h1>nep</h1>";</script></head><body>

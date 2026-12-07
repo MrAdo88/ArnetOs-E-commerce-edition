@@ -15,6 +15,12 @@ export interface Settings {
   /** Leerbank deel B (B290, B291): opgeschoonde opdrachten klaarzetten om te delen; standaard uit. Versturen gebeurt alleen per bijdrage, op verzoek. */
   leerbank_delen?: boolean;
   /** Lokaal (Ollama-)model per rol voor modelkeuze "auto": klein = Dunky, midden = The Mule, groot = Dark Horse. Leeg = ARNET kiest zelf. */
+  /** Neural FastPath fase 1: ingrijpen bij weinig werkgeheugen; standaard uit (meten gebeurt altijd). */
+  geheugen_bescherming?: boolean;
+  /** Bij een uitgevallen of te kleine NVIDIA-kaart alleen de processor gebruiken; standaard uit. */
+  gpu_beveiliging?: boolean;
+  /** Drempels in MB vrij werkgeheugen: normaal, voorzichtig, opruimen, nood. */
+  geheugen_drempels_mb?: [number, number, number, number];
   ai_rol_klein?: string;
   ai_rol_midden?: string;
   ai_rol_groot?: string;
@@ -2453,6 +2459,24 @@ export interface ToolEntry {
   permission: string;
   available: boolean;
   verification: string;
+}
+/** Neural FastPath fase 1 (`resourcemonitor.rs`). Leeg (null) = niet te meten, nooit 0. */
+export interface ResourceMonitor {
+  ram_totaal_mb: number | null;
+  ram_vrij_mb: number | null;
+  cpu_pct: number | null;
+  gpu: { status: "gezond" | "uitgevallen" | "geen" | "onbekend"; naam: string | null; vram_totaal_mb: number | null; vram_vrij_mb: number | null; belasting_pct: number | null; uitleg: string };
+  modellen: { name: string; size_mb: number; vram_mb: number; expires_at: string }[] | null;
+  cache_bytes: number;
+  inferentie_actief: number;
+  achtergrond_bezig: number;
+  achtergrond_wachtrij: number;
+  niveau: "normaal" | "voorzichtig" | "geen_voorspelling" | "opruimen" | "nood" | null;
+  melding: string;
+  bescherming: boolean;
+  alleen_processor: boolean;
+  drempels_mb: [number, number, number, number];
+  laatste_antwoord: { model: string; laden_ms: number; prompt_tokens: number; prompt_ms: number; schrijf_tokens: number; schrijven_ms: number; eerste_token_ms: number | null } | null;
 }
 /** B230: echte duur per gereedschap (laatste 200 keer), in milliseconden. */
 export interface ToolLatency {

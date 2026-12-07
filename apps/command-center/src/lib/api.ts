@@ -47,6 +47,7 @@ import type {
   WorkRating,
   WorkOverview,
   WorkStep,
+  ResourceMonitor,
   ToolLatency,
   ToolEntry,
   DevActivity,
@@ -636,6 +637,7 @@ export interface Backend {
   leerbankIntrekken(id: number): Promise<void>;
   /** B230: echte duur per gereedschap (P50/P95). */
   toolLatency(): Promise<ToolLatency[]>;
+  resourceMonitor(): Promise<ResourceMonitor>;
   /** B234: één register van al het gereedschap. */
   toolRegistry(): Promise<ToolEntry[]>;
   /** Ontwikkelactiviteit (B167): echte stappen, werkkopieën, downloads en vaardigheden. */
@@ -1441,6 +1443,7 @@ export const tauriBackend: Backend = {
   leerbankVersturen: (id) => invoke("leerbank_versturen", { id }),
   leerbankIntrekken: (id) => invoke("leerbank_intrekken", { id }),
   toolLatency: () => invoke("tool_latency"),
+  resourceMonitor: () => invoke("resource_monitor"),
   toolRegistry: () => invoke("tool_registry"),
   devActivity: () => invoke("dev_activity"),
   codeerhulpOverzicht: () => invoke("codeerhulp_overzicht"),

@@ -3283,6 +3283,7 @@ pub fn run() {
             mcp_oauth_revoke,
             mcp_new_token,
             aiconnect::aiconnect_overview,
+            aiconnect::resource_monitor,
             aiconnect::arnet_llm_models,
             aiconnect::arnet_llm_import,
             aiconnect::arnet_llm_runtime_status,
