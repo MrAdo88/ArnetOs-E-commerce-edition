@@ -14,13 +14,13 @@ export interface Settings {
   training_toestemming?: boolean;
   /** Leerbank deel B (B290, B291): opgeschoonde opdrachten klaarzetten om te delen; standaard uit. Versturen gebeurt alleen per bijdrage, op verzoek. */
   leerbank_delen?: boolean;
-  /** Lokaal (Ollama-)model per rol voor modelkeuze "auto": klein = Dunky, midden = The Mule, groot = Dark Horse. Leeg = ARNET kiest zelf. */
   /** Neural FastPath fase 1: ingrijpen bij weinig werkgeheugen; standaard uit (meten gebeurt altijd). */
   geheugen_bescherming?: boolean;
   /** Bij een uitgevallen of te kleine NVIDIA-kaart alleen de processor gebruiken; standaard uit. */
   gpu_beveiliging?: boolean;
   /** Drempels in MB vrij werkgeheugen: normaal, voorzichtig, opruimen, nood. */
   geheugen_drempels_mb?: [number, number, number, number];
+  /** Lokaal (Ollama-)model per rol voor modelkeuze "auto": klein = Dunky, midden = The Mule, groot = Dark Horse. Leeg = ARNET kiest zelf. */
   ai_rol_klein?: string;
   ai_rol_midden?: string;
   ai_rol_groot?: string;
