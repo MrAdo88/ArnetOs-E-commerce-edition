@@ -77,6 +77,8 @@ pub enum Verzoek<'a> {
     Testgevallen { agent_id: &'a str },
     /// Terugkijken en zoeken in eerdere gesprekken en uitkomsten (alleen lezen).
     ZoekGesprekken { vraag: &'a str, zonder_gesprek: Option<i64>, max: usize },
+    /// B427: team-overzicht van alle agents, hun evaluatiescores en eventuele achteruitgangen (alleen lezen).
+    EvaluatieOverzicht,
 
     // --- Doen: veranderen ---
     /// Een specialist aan het werk zetten (`werk::create_by`), tenzij hetzelfde al loopt.
@@ -123,6 +125,7 @@ pub enum Antwoord {
     Testgeval(EvalCase),
     Testgevallen(Vec<EvalCase>),
     GespreksTreffers(Vec<crate::assistent::PastConversationHit>),
+    EvaluatieOverzicht(Vec<crate::evaluatie::AgentEvalSummary>),
 }
 
 /// Welk model hoe vaak een antwoord gaf binnen een opdracht.
@@ -238,7 +241,7 @@ pub fn verzoek(conn: &Connection, paths: &Paths, v: Verzoek) -> Result<Antwoord,
         stand @ (Verzoek::Werk { .. } | Verzoek::Werklijst { .. } | Verzoek::Herinneringen { .. }
             | Verzoek::Kennis { .. } | Verzoek::Geheugen { .. } | Verzoek::Verbruik { .. }
             | Verzoek::Voorstellen | Verzoek::HerinneringOpNummer { .. } | Verzoek::Testgevallen { .. }
-            | Verzoek::ZoekGesprekken { .. }) => lees(conn, stand),
+            | Verzoek::ZoekGesprekken { .. } | Verzoek::EvaluatieOverzicht) => lees(conn, stand),
     }
 }
 
@@ -265,6 +268,7 @@ pub fn lees(conn: &Connection, v: Verzoek) -> Result<Antwoord, String> {
         Verzoek::ZoekGesprekken { vraag, zonder_gesprek, max } => {
             crate::assistent::search_past_messages(conn, vraag, zonder_gesprek, max).map(Antwoord::GespreksTreffers)
         }
+        Verzoek::EvaluatieOverzicht => crate::evaluatie::team_overview(conn).map(Antwoord::EvaluatieOverzicht),
         _ => Err("Dit verzoek is meer dan lezen; gebruik brain_core::verzoek".into()),
     }
 }
@@ -745,6 +749,14 @@ pub fn verbruik(conn: &Connection, id: i64) -> Result<Verbruik, String> {
 pub fn zoek_gesprekken(conn: &Connection, vraag: &str, zonder_gesprek: Option<i64>, max: usize) -> Result<Vec<crate::assistent::PastConversationHit>, String> {
     match lees(conn, Verzoek::ZoekGesprekken { vraag, zonder_gesprek, max })? {
         Antwoord::GespreksTreffers(l) => Ok(l),
+        a => Err(onverwacht(a)),
+    }
+}
+
+/// B427: team-overzicht van alle agents, hun evaluatiescores en eventuele achteruitgangen (alleen lezen).
+pub fn evaluatie_overzicht(conn: &Connection) -> Result<Vec<crate::evaluatie::AgentEvalSummary>, String> {
+    match lees(conn, Verzoek::EvaluatieOverzicht)? {
+        Antwoord::EvaluatieOverzicht(l) => Ok(l),
         a => Err(onverwacht(a)),
     }
 }

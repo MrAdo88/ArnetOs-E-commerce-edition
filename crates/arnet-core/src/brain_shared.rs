@@ -126,7 +126,7 @@ pub struct KnowledgeHit {
     pub revision: Option<i64>,
 }
 
-const MAX_KNOWLEDGE_HITS: usize = 25;
+const MAX_KNOWLEDGE_HITS: usize = 80;
 
 /// Offline search for the visible Knowledge Library; no model, network,
 /// provider credits, or private workspace memories are used. Empty query
@@ -463,7 +463,7 @@ mod tests {
             [],
         ).unwrap();
         let all = search_knowledge(&conn, "").unwrap();
-        assert_eq!(all.len(), 20);
+        assert_eq!(all.len(), 55);
         assert!(all.iter().all(|x| x.origin == "bundled-starter"));
         assert!(all.iter().all(|x| x.source_url.is_none()));
         assert!(all.iter().all(|x| x.release_id.is_none()));
@@ -493,7 +493,7 @@ mod tests {
         assert_eq!(percent[0].title, "Procenten");
         assert!(percent[0].explanation.contains("honderdste"));
         let all = search_knowledge_localized(&conn, "", "nl").unwrap();
-        assert_eq!(all.len(), 20);
+        assert_eq!(all.len(), 55);
         assert!(all.iter().all(|h| h.source_url.is_none()));
         assert!(search_knowledge_localized(&conn, "procent", "fr").is_err());
         assert!(reference_notes(&conn, "Wat is een algoritme?").unwrap().contains("sequence of clear steps"));
@@ -534,8 +534,56 @@ mod tests {
         assert!(!en.is_empty());
         assert_eq!(en[0].topic, "electric-circuits");
         let all = search_knowledge_localized(&conn, "", "nl").unwrap();
-        assert_eq!(all.len(), 20);
+        assert_eq!(all.len(), 55);
         assert!(all.iter().all(|hit| hit.origin == "bundled-starter"));
+    }
+
+    #[test]
+    fn b429_ecommerce_knowledge_is_searchable_bilingual_and_available_to_agents() {
+        let conn = db::open_in_memory().unwrap();
+        let all = search_knowledge_localized(&conn, "", "nl").unwrap();
+        let ecom: Vec<_> = all.iter().filter(|h| h.category == "ecommerce").collect();
+        assert_eq!(ecom.len(), 15);
+
+        let roas_nl = answer_knowledge_localized(&conn, "Hoe bereken ik break-even ROAS?", "nl").unwrap().unwrap();
+        assert_eq!(roas_nl.topic, "break-even-roas");
+        assert!(roas_nl.explanation.contains("2,5"));
+
+        let roas_en = answer_knowledge_localized(&conn, "What is break-even ROAS?", "en").unwrap().unwrap();
+        assert_eq!(roas_en.topic, "break-even-roas");
+        assert!(roas_en.explanation.contains("2.5"));
+
+        let stock = answer_knowledge_localized(&conn, "Hoe werkt het herbestelpunt voor voorraad?", "nl").unwrap().unwrap();
+        assert_eq!(stock.topic, "reorder-point");
+
+        // Ook automatisch beschikbaar voor ARIA en alle agents via reference_notes / brain_core::kennis.
+        let notes = reference_notes(&conn, "Hoe bereken ik mijn break-even ROAS en brutomarge?").unwrap();
+        assert!(notes.contains("Break-even ROAS") || notes.contains("break-even ROAS"), "{notes}");
+        assert!(notes.contains("gross margin") || notes.contains("Gross margin"), "{notes}");
+    }
+
+    #[test]
+    fn b432_administratie_and_marketing_knowledge_is_searchable_bilingual_and_available_to_agents() {
+        let conn = db::open_in_memory().unwrap();
+        let all = search_knowledge_localized(&conn, "", "nl").unwrap();
+        assert_eq!(all.len(), 55);
+        assert_eq!(all.iter().filter(|h| h.category == "administratie").count(), 10);
+        assert_eq!(all.iter().filter(|h| h.category == "marketing").count(), 10);
+
+        let pnl = answer_knowledge_localized(&conn, "Wat is het verschil tussen balans en winst-en-verliesrekening?", "nl").unwrap().unwrap();
+        assert_eq!(pnl.topic, "balance-sheet-vs-pnl");
+        assert_eq!(pnl.category, "administratie");
+        assert!(pnl.explanation.contains("momentopname"));
+
+        let utm = answer_knowledge_localized(&conn, "How do UTM parameters work?", "en").unwrap().unwrap();
+        assert_eq!(utm.topic, "utm-tracking");
+        assert_eq!(utm.category, "marketing");
+        assert!(utm.explanation.contains("utm_source"));
+
+        // Ook automatisch beschikbaar voor lokale en cloudmodellen via reference_notes.
+        let notes = reference_notes(&conn, "Hoe werkt werkkapitaal en een UTM-tag?").unwrap();
+        assert!(notes.contains("Working capital"), "{notes}");
+        assert!(notes.contains("UTM parameters"), "{notes}");
     }
 
     #[test]

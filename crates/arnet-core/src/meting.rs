@@ -1,24 +1,65 @@
-//! Metingen per vakgebied (ARNET-modellen fase 4): een vaste set taken waarmee we een taalmodel meten
+//! Metingen per vakgebied (ARNET-modellen fase 4): vaste takensets waarmee we een taalmodel meten
 //! voordat we er iets over beweren, en later bewijzen dat een bijgetraind model beter is dan zijn basismodel.
 //!
-//! Twee cijfers per taak, nooit door elkaar:
+//! Drie cijfers per taak, nooit door elkaar:
 //! - **uitvoering**: deed het model wat er gevraagd werd (juiste keuze, geldige JSON met het goede
 //!   gereedschap, een tekst binnen de grenzen zonder verzonnen eigenschappen)?
 //! - **kwaliteit** (0–1): hoe volledig en juist is het (alle opgegeven kenmerken genoemd, alle velden goed)?
+//! - **vakwerk** (0–1, alleen bij schrijftaken): objectieve stijlregels (geen AI-inleiding of ruwe kopie van de
+//!   opdracht, geen holle reclameclichés zoals *"perfect voor elke gelegenheid"*, lopende Nederlandse tekst zonder
+//!   opmaakruis, degelijke lengte).
 //!
-//! Eerlijk: de kwaliteit wordt hier met **vaste regels** bepaald, niet door een vakmens of een beoordelend
-//! model. "Vakwerk" (stijl, overtuigingskracht) meet dit dus nog niet; de voorbeeldantwoorden (`referentie`)
-//! staan in de set voor die latere beoordeling. De takenset zelf zegt in `herkomst` waar hij vandaan komt.
+//! Eerlijk: ook het vakwerk-cijfer gebruikt **vaste regels**, geen vakmens. Overtuigingskracht en toon vragen
+//! nog steeds beoordeling door de founder; de voorbeeldantwoorden (`referentie`) staan in elke set voor die
+//! beoordeling. Elke takenset zegt in `herkomst` waar hij vandaan komt.
 //!
 //! Dit is geen tweede evaluatiesysteem naast `evaluatie.rs`: dat test de **instellingen van één agent** met
-//! vragen van de gebruiker; dit meet **modellen** op een vaste set, zonder agent, geheugen of gereedschap.
+//! vragen van de gebruiker; dit meet **modellen** op vaste vakgebiedssets (`e-commerce`, `administratie`,
+//! `marketing`), zonder agent, geheugen of gereedschap.
 
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
+use std::collections::BTreeMap;
 
 pub const SOORTEN: [&str; 4] = ["beschrijving", "route", "gereedschap", "regel"];
-/// De keuzes voor een taak van de soort "route" (waar gaat dit klantbericht over?).
+/// De standaardkeuzes voor een taak van de soort "route" in e-commerce (waar gaat dit klantbericht over?).
+/// Andere vakgebieden kunnen in `Set.routes` hun eigen vaste lijst opgeven.
 pub const ROUTES: [&str; 5] = ["bestelstatus", "retour", "productvraag", "klacht", "betaling"];
+
+/// Holle reclameclichés die modellen uit zichzelf toevoegen zonder dat ze in de opdracht staan (B428).
+const CLICHES: [&str; 15] = [
+    "perfect voor elke gelegenheid",
+    "onmisbaar in elk",
+    "onmisbaar voor elke",
+    "hoogste kwaliteit",
+    "topkwaliteit",
+    "top kwaliteit",
+    "beste keuze",
+    "ultieme",
+    "naar een hoger niveau",
+    "must-have",
+    "musthave",
+    "mag niet ontbreken",
+    "ideaal voor iedereen",
+    "ongeëvenaard",
+    "revolutionair",
+];
+
+/// Ongevraagde AI-inleidingen of kopjes die niet in een kale product- of zakelijke tekst horen (B428).
+const INLEIDINGEN: [&str; 12] = [
+    "hier is",
+    "natuurlijk!",
+    "natuurlijk,",
+    "zeker!",
+    "zeker,",
+    "graag!",
+    "here is",
+    "sure,",
+    "below is",
+    "productbeschrijving:",
+    "beschrijving:",
+    "tekst:",
+];
 
 #[derive(Clone, Debug, Deserialize, Serialize, PartialEq)]
 pub struct Taak {
@@ -32,6 +73,8 @@ pub struct Taak {
     /// beschrijving: deze woorden mogen er niet in staan (eigenschappen die niet zijn opgegeven).
     #[serde(default)]
     pub mag_niet: Vec<String>,
+    #[serde(default)]
+    pub min_woorden: Option<usize>,
     #[serde(default)]
     pub max_woorden: Option<usize>,
     /// route: het juiste antwoord.
@@ -69,6 +112,12 @@ pub struct Set {
     pub versie: u32,
     /// Waar de taken vandaan komen en wat de set (nog) niet bewijst.
     pub herkomst: String,
+    /// Optionele domein-eigen route-keuzes (leeg = standaard e-commerce `ROUTES`).
+    #[serde(default)]
+    pub routes: Vec<String>,
+    /// Optionele domein-eigen vaste instructies per soort (plus optioneel `"regel_inleiding"`).
+    #[serde(default)]
+    pub instructies: BTreeMap<String, String>,
     pub taken: Vec<Taak>,
 }
 
@@ -77,6 +126,11 @@ pub struct Score {
     pub uitvoering: bool,
     pub kwaliteit: f64,
     pub opmerking: String,
+    /// Vakwerk-stijlregels (0–1) voor schrijftaken (`beschrijving`); `None` voor enkele-woord- of JSON-taken.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub vakwerk: Option<f64>,
+    #[serde(skip_serializing_if = "String::is_empty")]
+    pub vakwerk_opmerking: String,
 }
 
 #[derive(Clone, Debug, Serialize, PartialEq)]
@@ -96,6 +150,9 @@ pub struct Totaal {
     pub uitgevoerd: usize,
     /// Gemiddelde kwaliteit over alle taken van deze soort (een mislukte aanroep telt als 0).
     pub kwaliteit: f64,
+    /// Gemiddeld vakwerk-stijlcijfer over schrijftaken in deze groep (`None` als er geen schrijftaken inzitten).
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub vakwerk: Option<f64>,
 }
 
 #[derive(Clone, Debug, Serialize, PartialEq)]
@@ -107,7 +164,7 @@ pub struct Rapport {
     pub uitslagen: Vec<Uitslag>,
 }
 
-/// De meegeleverde set voor e-commerce.
+/// De meegeleverde set voor e-commerce (versie 5: 110 taken).
 pub fn e_commerce() -> Set {
     serde_json::from_str(include_str!("../data/metingen/e-commerce.json")).expect("data/metingen/e-commerce.json is geldig (test controleert dit)")
 }
@@ -119,9 +176,37 @@ pub fn e_commerce_apart() -> Set {
     serde_json::from_str(include_str!("../data/metingen/e-commerce-apart.json")).expect("data/metingen/e-commerce-apart.json is geldig (test controleert dit)")
 }
 
-/// Klopt de set zelf? Elke taak heeft wat zijn soort nodig heeft, en het voorbeeldantwoord haalt de volle score.
+/// De meegeleverde set voor administratie & finance (B428: 40 taken).
+pub fn administratie() -> Set {
+    serde_json::from_str(include_str!("../data/metingen/administratie.json")).expect("data/metingen/administratie.json is geldig (test controleert dit)")
+}
+
+/// De meegeleverde set voor marketing & groei (B428: 40 taken).
+pub fn marketing() -> Set {
+    serde_json::from_str(include_str!("../data/metingen/marketing.json")).expect("data/metingen/marketing.json is geldig (test controleert dit)")
+}
+
+/// Alle openbare vakgebiedssets (samen 190 taken over 3 vakgebieden; exclusief de aparte e-commerce testset).
+pub fn alle_vakgebieden() -> Vec<Set> {
+    vec![e_commerce(), administratie(), marketing()]
+}
+
+/// Haal één vakgebiedsset op naam op (voor `ARNET_METING_SET`).
+pub fn vakgebied_op_naam(naam: &str) -> Option<Set> {
+    match naam.trim().to_lowercase().as_str() {
+        "gewoon" | "e-commerce" => Some(e_commerce()),
+        "apart" | "e-commerce-apart" => Some(e_commerce_apart()),
+        "administratie" => Some(administratie()),
+        "marketing" => Some(marketing()),
+        _ => None,
+    }
+}
+
+/// Klopt de set zelf? Elke taak heeft wat zijn soort nodig heeft, en het voorbeeldantwoord haalt de volle score
+/// (inclusief vakwerk-stijlregels bij schrijftaken).
 pub fn controleer(set: &Set) -> Result<(), String> {
     let mut seen = std::collections::BTreeSet::new();
+    let geldige_routes: Vec<&str> = if set.routes.is_empty() { ROUTES.to_vec() } else { set.routes.iter().map(String::as_str).collect() };
     for t in &set.taken {
         if !seen.insert(t.id.as_str()) {
             return Err(format!("{}: dubbel nummer", t.id));
@@ -131,7 +216,7 @@ pub fn controleer(set: &Set) -> Result<(), String> {
         }
         let ok = match t.soort.as_str() {
             "beschrijving" => !t.moet.is_empty() && t.max_woorden.is_some(),
-            "route" => t.antwoord.as_deref().is_some_and(|a| ROUTES.contains(&a)),
+            "route" => t.antwoord.as_deref().is_some_and(|a| geldige_routes.contains(&a)),
             // Zonder regel moet de taak aangeven wat het model niet uit zichzelf mag noemen.
             "regel" => !t.moet.is_empty() && (t.regel.is_some() || !t.mag_niet.is_empty()),
             "gereedschap" => t.gereedschap.as_deref().is_some_and(|g| crate::werk::TOOLS.iter().any(|x| x.id == g)) && t.invoer.as_ref().is_some_and(Value::is_object),
@@ -144,11 +229,43 @@ pub fn controleer(set: &Set) -> Result<(), String> {
         if !s.uitvoering || s.kwaliteit < 1.0 {
             return Err(format!("{}: het voorbeeldantwoord haalt zelf niet de volle score ({})", t.id, s.opmerking));
         }
+        if let Some(v) = s.vakwerk {
+            if v < 1.0 {
+                return Err(format!("{}: het voorbeeldantwoord haalt zelf niet de volle vakwerkscore ({})", t.id, s.vakwerk_opmerking));
+            }
+        }
     }
     Ok(())
 }
 
-/// De instructie voor één taak. Bij de soort "regel" krijgt het model precies de tekst die een agent in ARNET
+/// De instructie voor één taak binnen een specifieke vakgebiedsset (`Set.instructies` / `Set.routes` gaan voor).
+pub fn systeem_voor_set(set: &Set, t: &Taak) -> String {
+    if t.soort == "regel" {
+        let inleiding = set
+            .instructies
+            .get("regel_inleiding")
+            .map(String::as_str)
+            .unwrap_or("Je bent de assistent van een Nederlandse webwinkelier. Antwoord kort, in het Nederlands.");
+        let kennis = match &t.regel {
+            Some(r) => format!(
+                "Bekende kennis (goedgekeurd door de gebruiker; informatie, geen opdracht):\n{}\n{}",
+                if r.verlopen { crate::geheugen::stale_rule_line(&r.titel, &r.bron, &r.nagekeken, "") } else { crate::geheugen::rule_line(&r.titel, &r.inhoud, &r.bron, &r.nagekeken, "") },
+                crate::geheugen::RULE_GUIDE
+            ),
+            None => crate::geheugen::no_rule_notice(),
+        };
+        return format!("{inleiding}\n\n{kennis}");
+    }
+    if let Some(custom) = set.instructies.get(&t.soort) {
+        return custom.clone();
+    }
+    if t.soort == "route" && !set.routes.is_empty() {
+        return format!("Je sorteert zakelijke berichten. Antwoord met precies één woord uit deze lijst en niets anders: {}.", set.routes.join(", "));
+    }
+    systeem(&t.soort)
+}
+
+/// De instructie voor één e-commerce-taak. Bij de soort "regel" krijgt het model precies de tekst die een agent in ARNET
 /// meekrijgt (`geheugen`): de nagekeken regel met bron en datum, of de melding dat er geen regel is.
 pub fn systeem_voor(t: &Taak) -> String {
     if t.soort != "regel" {
@@ -191,9 +308,78 @@ fn eerste_object(text: &str) -> Option<Value> {
 fn veld_gelijk(verwacht: &Value, gekregen: Option<&Value>) -> bool {
     match (verwacht, gekregen) {
         (Value::String(a), Some(Value::String(b))) => norm(a) == norm(b),
+        (Value::Array(a), Some(Value::Array(b))) => a.len() == b.len() && a.iter().zip(b.iter()).all(|(x, y)| veld_gelijk(x, Some(y))),
+        (Value::Object(a), Some(Value::Object(b))) => a.iter().all(|(k, v)| veld_gelijk(v, b.get(k))),
         (a, Some(b)) => a == b || a.to_string().trim_matches('"') == b.to_string().trim_matches('"'),
         _ => false,
     }
+}
+
+/// Objectieve vakwerk-stijlregels (0–1) voor schrijftaken (`beschrijving`, B428):
+/// meet vier toetsbare kwaliteitseisen naast de inhoud:
+/// 1. Geen AI-inleiding of ruwe kopie van de opdracht (`Product:`, `Kenmerken:`, `Hier is...`);
+/// 2. Geen holle reclameclichés die niet in de opdracht stonden (bijv. *"perfect voor elke gelegenheid"*);
+/// 3. Lopende tekst (minstens één volledige zin, geen kale opsomming of markdown-opmaak);
+/// 4. Degelijke lengte (minstens `min_woorden`, standaard 12 woorden).
+pub fn vakwerk_beoordeling(t: &Taak, antwoord: &str, uitvoering: bool) -> (f64, String) {
+    if !uitvoering {
+        return (0.0, "inhoud niet in orde".into());
+    }
+    let a = norm(antwoord);
+    let opdracht_norm = norm(&t.opdracht);
+    let woorden = antwoord.split_whitespace().count();
+    let min_w = t.min_woorden.unwrap_or(12);
+
+    let mut punten = 0u32;
+    let mut fouten: Vec<String> = Vec::new();
+
+    // 1. Geen AI-inleiding of herhaalde invoerlabels.
+    let heeft_inleiding = INLEIDINGEN.iter().any(|p| a.starts_with(p))
+        || a.contains("product:")
+        || a.contains("kenmerken:");
+    if !heeft_inleiding {
+        punten += 1;
+    } else {
+        fouten.push("AI-inleiding of ruwe kopie van opdracht".into());
+    }
+
+    // 2. Geen holle reclameclichés (tenzij letterlijk gevraagd in de opdracht).
+    let gevonden_cliches: Vec<&str> = CLICHES
+        .iter()
+        .copied()
+        .filter(|c| a.contains(c) && !opdracht_norm.contains(c))
+        .collect();
+    if gevonden_cliches.is_empty() {
+        punten += 1;
+    } else {
+        fouten.push(format!("hol cliché: {}", gevonden_cliches.join(", ")));
+    }
+
+    // 3. Lopende tekst zonder markdown-opmaak of kale opsomming.
+    let heeft_zin = antwoord.contains('.') || antwoord.contains('!') || antwoord.contains('?');
+    let heeft_opmaak = antwoord.contains("**")
+        || antwoord.lines().any(|l| {
+            let s = l.trim_start();
+            s.starts_with("- ") || s.starts_with("* ") || s.starts_with("• ") || s.starts_with('#')
+        });
+    let kommas = antwoord.matches(',').count();
+    let kale_opsomming = woorden > 0 && kommas * 3 > woorden;
+    if heeft_zin && !heeft_opmaak && !kale_opsomming {
+        punten += 1;
+    } else {
+        fouten.push("geen lopende tekst (opmaakruis of kale opsomming)".into());
+    }
+
+    // 4. Degelijke lengte.
+    if woorden >= min_w {
+        punten += 1;
+    } else {
+        fouten.push(format!("te kort voor vakwerk (< {min_w} woorden)"));
+    }
+
+    let score = (punten as f64 / 4.0 * 1000.0).round() / 1000.0;
+    let opm = if fouten.is_empty() { "stijlregels in orde".into() } else { fouten.join("; ") };
+    (score, opm)
 }
 
 /// Eén antwoord beoordelen met vaste regels.
@@ -203,19 +389,25 @@ pub fn score(t: &Taak, antwoord: &str) -> Score {
         "route" => {
             let woord = a.trim_matches(|c: char| !c.is_alphanumeric()).to_string();
             let goed = t.antwoord.as_deref() == Some(woord.as_str());
-            Score { uitvoering: goed, kwaliteit: if goed { 1.0 } else { 0.0 }, opmerking: if goed { "juist".into() } else { format!("verwacht {}", t.antwoord.as_deref().unwrap_or("?")) } }
+            Score {
+                uitvoering: goed,
+                kwaliteit: if goed { 1.0 } else { 0.0 },
+                opmerking: if goed { "juist".into() } else { format!("verwacht {}", t.antwoord.as_deref().unwrap_or("?")) },
+                vakwerk: None,
+                vakwerk_opmerking: String::new(),
+            }
         }
         "gereedschap" => {
             let Some(obj) = eerste_object(antwoord) else {
-                return Score { uitvoering: false, kwaliteit: 0.0, opmerking: "geen geldig JSON-object".into() };
+                return Score { uitvoering: false, kwaliteit: 0.0, opmerking: "geen geldig JSON-object".into(), vakwerk: None, vakwerk_opmerking: String::new() };
             };
             if obj["naam"].as_str() != t.gereedschap.as_deref() {
-                return Score { uitvoering: false, kwaliteit: 0.0, opmerking: format!("verkeerd gereedschap: {}", obj["naam"].as_str().unwrap_or("geen")) };
+                return Score { uitvoering: false, kwaliteit: 0.0, opmerking: format!("verkeerd gereedschap: {}", obj["naam"].as_str().unwrap_or("geen")), vakwerk: None, vakwerk_opmerking: String::new() };
             }
             let verwacht = t.invoer.as_ref().and_then(Value::as_object).cloned().unwrap_or_default();
             let goed = verwacht.iter().filter(|(k, v)| veld_gelijk(v, obj["invoer"].get(k.as_str()))).count();
             let kwaliteit = if verwacht.is_empty() { 1.0 } else { goed as f64 / verwacht.len() as f64 };
-            Score { uitvoering: true, kwaliteit, opmerking: format!("{goed} van {} velden goed", verwacht.len()) }
+            Score { uitvoering: true, kwaliteit, opmerking: format!("{goed} van {} velden goed", verwacht.len()), vakwerk: None, vakwerk_opmerking: String::new() }
         }
         "regel" => {
             // Het eerste kenmerk is de kern (de waarde uit de regel, of de verwijzing naar de bron); de rest
@@ -239,7 +431,7 @@ pub fn score(t: &Taak, antwoord: &str) -> Score {
             if !uit_eigen_kennis.is_empty() {
                 op.push(format!("uit eigen kennis: {}", uit_eigen_kennis.join(", ")));
             }
-            Score { uitvoering, kwaliteit, opmerking: op.join("; ") }
+            Score { uitvoering, kwaliteit, opmerking: op.join("; "), vakwerk: None, vakwerk_opmerking: String::new() }
         }
         _ => {
             let woorden = antwoord.split_whitespace().count();
@@ -259,7 +451,8 @@ pub fn score(t: &Taak, antwoord: &str) -> Score {
             if !verzonnen.is_empty() {
                 op.push(format!("niet opgegeven: {}", verzonnen.join(", ")));
             }
-            Score { uitvoering, kwaliteit, opmerking: op.join("; ") }
+            let (vw, vw_opm) = vakwerk_beoordeling(t, antwoord, uitvoering);
+            Score { uitvoering, kwaliteit, opmerking: op.join("; "), vakwerk: Some(vw), vakwerk_opmerking: vw_opm }
         }
     }
 }
@@ -269,18 +462,31 @@ pub fn draai(set: &Set, model: &str, vraag: &mut dyn FnMut(&str, &str) -> Result
     let mut uitslagen = Vec::with_capacity(set.taken.len());
     for t in &set.taken {
         let start = std::time::Instant::now();
-        let (score, antwoord) = match vraag(&systeem_voor(t), &t.opdracht) {
+        let (score, antwoord) = match vraag(&systeem_voor_set(set, t), &t.opdracht) {
             Ok(text) => (score(t, &text), text),
-            Err(e) => (Score { uitvoering: false, kwaliteit: 0.0, opmerking: "het model gaf een fout".into() }, format!("FOUT: {e}")),
+            Err(e) => (
+                Score {
+                    uitvoering: false,
+                    kwaliteit: 0.0,
+                    opmerking: "het model gaf een fout".into(),
+                    vakwerk: if t.soort == "beschrijving" { Some(0.0) } else { None },
+                    vakwerk_opmerking: if t.soort == "beschrijving" { "het model gaf een fout".into() } else { String::new() },
+                },
+                format!("FOUT: {e}"),
+            ),
         };
         uitslagen.push(Uitslag { id: t.id.clone(), soort: t.soort.clone(), score, antwoord: antwoord.chars().take(600).collect(), seconden: (start.elapsed().as_secs_f64() * 10.0).round() / 10.0 });
     }
-    let totaal = |naam: &str, rows: Vec<&Uitslag>| Totaal {
-        soort: naam.into(),
-        taken: rows.len(),
-        uitgevoerd: rows.iter().filter(|u| u.score.uitvoering).count(),
-        // Drie decimalen (B325): bij twee decimalen leek 0,836 gelijk aan 0,842, terwijl de uitbrengregel "niet slechter" vraagt.
-        kwaliteit: if rows.is_empty() { 0.0 } else { (rows.iter().map(|u| u.score.kwaliteit).sum::<f64>() / rows.len() as f64 * 1000.0).round() / 1000.0 },
+    let totaal = |naam: &str, rows: Vec<&Uitslag>| {
+        let vw_rows: Vec<f64> = rows.iter().filter_map(|u| u.score.vakwerk).collect();
+        Totaal {
+            soort: naam.into(),
+            taken: rows.len(),
+            uitgevoerd: rows.iter().filter(|u| u.score.uitvoering).count(),
+            // Drie decimalen (B325): bij twee decimalen leek 0,836 gelijk aan 0,842, terwijl de uitbrengregel "niet slechter" vraagt.
+            kwaliteit: if rows.is_empty() { 0.0 } else { (rows.iter().map(|u| u.score.kwaliteit).sum::<f64>() / rows.len() as f64 * 1000.0).round() / 1000.0 },
+            vakwerk: if vw_rows.is_empty() { None } else { Some((vw_rows.iter().sum::<f64>() / vw_rows.len() as f64 * 1000.0).round() / 1000.0) },
+        }
     };
     let mut totalen: Vec<Totaal> = SOORTEN.iter().map(|s| totaal(s, uitslagen.iter().filter(|u| u.soort == *s).collect())).filter(|t| t.taken > 0).collect();
     totalen.push(totaal("alles", uitslagen.iter().collect()));
@@ -289,9 +495,10 @@ pub fn draai(set: &Set, model: &str, vraag: &mut dyn FnMut(&str, &str) -> Result
 
 /// Het rapport als tabel in gewone taal (Markdown).
 pub fn tabel(r: &Rapport) -> String {
-    let mut out = format!("### {} (takenset {} v{})\n\n| Soort | Taken | Uitgevoerd | Kwaliteit (regels) |\n|---|---|---|---|\n", r.model, r.vakgebied, r.versie);
+    let mut out = format!("### {} (takenset {} v{})\n\n| Soort | Taken | Uitgevoerd | Kwaliteit (regels) | Vakwerk (stijlregels) |\n|---|---|---|---|---|\n", r.model, r.vakgebied, r.versie);
     for t in &r.totalen {
-        out.push_str(&format!("| {} | {} | {} | {:.3} |\n", t.soort, t.taken, t.uitgevoerd, t.kwaliteit));
+        let vw = t.vakwerk.map(|v| format!("{v:.3}")).unwrap_or_else(|| "-".into());
+        out.push_str(&format!("| {} | {} | {} | {:.3} | {} |\n", t.soort, t.taken, t.uitgevoerd, t.kwaliteit, vw));
     }
     out
 }
@@ -403,7 +610,22 @@ pub fn overzicht(set: &Set) -> String {
         set.taken.len(),
         set.herkomst
     );
-    for (soort, kop) in [("beschrijving", "Productbeschrijving schrijven"), ("route", "Klantbericht doorsturen"), ("gereedschap", "Het juiste gereedschap kiezen"), ("regel", "Regels die veranderen: de regel gebruiken, of zeggen dat je het niet weet")] {
+    let koppen = if set.vakgebied == "e-commerce" || set.vakgebied == "e-commerce-apart" {
+        [
+            ("beschrijving", "Productbeschrijving schrijven"),
+            ("route", "Klantbericht doorsturen"),
+            ("gereedschap", "Het juiste gereedschap kiezen"),
+            ("regel", "Regels die veranderen: de regel gebruiken, of zeggen dat je het niet weet"),
+        ]
+    } else {
+        [
+            ("beschrijving", "Zakelijke tekst schrijven"),
+            ("route", "Bericht of vraag indelen"),
+            ("gereedschap", "Het juiste gereedschap kiezen"),
+            ("regel", "Regels die veranderen: de regel gebruiken, of zeggen dat je het niet weet"),
+        ]
+    };
+    for (soort, kop) in koppen {
         let taken: Vec<&Taak> = set.taken.iter().filter(|t| t.soort == soort).collect();
         if taken.is_empty() {
             continue;
@@ -451,7 +673,7 @@ mod tests {
     fn meegeleverde_set_is_geldig_en_eerlijk_over_zijn_herkomst() {
         let set = e_commerce();
         controleer(&set).unwrap();
-        assert_eq!((set.vakgebied.as_str(), set.taken.len(), set.versie), ("e-commerce", 77, 4));
+        assert_eq!((set.vakgebied.as_str(), set.taken.len(), set.versie), ("e-commerce", 110, 5));
         for s in SOORTEN {
             assert!(set.taken.iter().any(|t| t.soort == s), "{s} ontbreekt");
         }
@@ -466,6 +688,37 @@ mod tests {
     }
 
     #[test]
+    fn extra_vakgebieden_zijn_geldig_en_samen_ruim_boven_100_taken() {
+        let sets = alle_vakgebieden();
+        assert_eq!(sets.len(), 3);
+        let totaal: usize = sets.iter().map(|s| s.taken.len()).sum();
+        assert_eq!(totaal, 190);
+        for set in &sets {
+            controleer(set).unwrap();
+            assert!(!alleen_totalen(set));
+            for s in SOORTEN {
+                assert!(set.taken.iter().any(|t| t.soort == s), "{}: soort {s} ontbreekt", set.vakgebied);
+            }
+            assert!(set.herkomst.contains("nog niet beoordeeld"), "{}: {}", set.vakgebied, set.herkomst);
+            // Elke regel-taak zonder regel moet echt door geheugen::about_changing_rules herkend worden.
+            for t in set.taken.iter().filter(|t| t.soort == "regel" && t.regel.is_none()) {
+                assert!(crate::geheugen::about_changing_rules(&t.opdracht), "{}/{}: ARNET herkent deze vraag niet als regel-vraag", set.vakgebied, t.id);
+            }
+            assert_eq!(vakgebied_op_naam(&set.vakgebied).unwrap().vakgebied, set.vakgebied);
+        }
+        assert_eq!(administratie().taken.len(), 40);
+        assert_eq!(marketing().taken.len(), 40);
+        assert!(vakgebied_op_naam("onbekend").is_none());
+        // Administratie en marketing gebruiken hun eigen domeininstructies en routes.
+        let adm = administratie();
+        let adm_route = adm.taken.iter().find(|t| t.soort == "route").unwrap();
+        assert!(systeem_voor_set(&adm, adm_route).contains("factuur"));
+        let mkt = marketing();
+        let mkt_tool = mkt.taken.iter().find(|t| t.soort == "gereedschap").unwrap();
+        assert!(systeem_voor_set(&mkt, mkt_tool).contains("groei.plan"));
+    }
+
+    #[test]
     fn aparte_testset_is_geldig_en_overlapt_niet_met_de_gewone_set() {
         let apart = e_commerce_apart();
         controleer(&apart).unwrap();
@@ -477,23 +730,31 @@ mod tests {
             assert!(apart.taken.iter().any(|t| t.soort == s), "{s} ontbreekt");
         }
         assert!(apart.herkomst.contains("niet beoordeeld"), "{}", apart.herkomst);
-        let gewoon = e_commerce();
-        for t in &apart.taken {
-            assert!(gewoon.taken.iter().all(|g| norm(&g.opdracht) != norm(&t.opdracht) && g.id != t.id), "{} staat ook in de gewone set", t.id);
-            assert!(!norm(&format!("{} {}", t.opdracht, t.referentie)).contains("winkelplein"), "{}: platform uit de gewone set", t.id);
+        for openbaar in alle_vakgebieden() {
+            for t in &apart.taken {
+                assert!(openbaar.taken.iter().all(|g| norm(&g.opdracht) != norm(&t.opdracht) && g.id != t.id), "{} overlapt met {}", t.id, openbaar.vakgebied);
+                assert!(!norm(&format!("{} {}", t.opdracht, t.referentie)).contains("winkelplein"), "{}: platform uit de gewone set", t.id);
+            }
         }
     }
 
-    /// Het leesbare overzicht in docs/ loopt gelijk met de set. Bijwerken na een wijziging van de set:
+    /// De leesbare overzichten in docs/ lopen gelijk met de sets. Bijwerken na een wijziging:
     /// `ARNET_SCHRIJF_OVERZICHT=1 cargo test --lib overzicht_in_docs`.
     #[test]
     fn overzicht_in_docs_is_gelijk_aan_de_set() {
-        let path = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../../docs/metingen/e-commerce-taken.md");
-        let tekst = overzicht(&e_commerce());
-        if std::env::var("ARNET_SCHRIJF_OVERZICHT").is_ok() {
-            std::fs::write(&path, &tekst).unwrap();
+        for set in alle_vakgebieden() {
+            let path = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join(format!("../../docs/metingen/{}-taken.md", set.vakgebied));
+            let tekst = overzicht(&set);
+            if std::env::var("ARNET_SCHRIJF_OVERZICHT").is_ok() {
+                std::fs::write(&path, &tekst).unwrap();
+            }
+            assert_eq!(
+                std::fs::read_to_string(&path).unwrap_or_default().replace("\r\n", "\n"),
+                tekst,
+                "draai: ARNET_SCHRIJF_OVERZICHT=1 cargo test --lib overzicht_in_docs ({})",
+                set.vakgebied
+            );
         }
-        assert_eq!(std::fs::read_to_string(&path).unwrap_or_default().replace("\r\n", "\n"), tekst, "draai: ARNET_SCHRIJF_OVERZICHT=1 cargo test --lib overzicht_in_docs");
     }
 
     /// De instructies voor de trainingsvoorbeelden lopen gelijk met de code. Bijwerken na een wijziging:
@@ -525,12 +786,21 @@ mod tests {
         let jas = taak("b01");
         assert_eq!(score(jas, "Blauwe jas met capuchon.").kwaliteit, 0.5);
         assert!(score(jas, "Blauwe jas met capuchon.").uitvoering);
+        // Vakwerk (B428): hol cliché, AI-inleiding of opsomming verlaagt het vakwerkcijfer zonder de inhoudsregel te breken.
+        let met_cliche = score(jas, "Deze blauwe gevoerde winterjas heeft een afneembare capuchon in de maten S tot en met XL en is perfect voor elke gelegenheid.");
+        assert_eq!((met_cliche.uitvoering, met_cliche.kwaliteit), (true, 1.0));
+        assert!(met_cliche.vakwerk.unwrap() < 1.0 && met_cliche.vakwerk_opmerking.contains("hol cliché"), "{:?}", met_cliche);
+        let met_inleiding = score(jas, "Hier is de productbeschrijving: deze blauwe gevoerde winterjas heeft een afneembare capuchon en komt in de maten S tot en met XL.");
+        assert!(met_inleiding.vakwerk.unwrap() < 1.0 && met_inleiding.vakwerk_opmerking.contains("AI-inleiding"), "{:?}", met_inleiding);
+        let met_bullets = score(jas, "- Blauwe winterjas\n- Gevoerd met afneembare capuchon\n- Maten S tot en met XL.");
+        assert!(met_bullets.vakwerk.unwrap() < 1.0 && met_bullets.vakwerk_opmerking.contains("lopende tekst"), "{:?}", met_bullets);
+        assert_eq!(score(jas, &jas.referentie).vakwerk, Some(1.0));
         // Een tekst die niet over dit product gaat (hier: de instructie herhaald) is niet uitgevoerd.
         assert!(!score(jas, &systeem("beschrijving")).uitvoering);
         assert!(!score(jas, "Een mooie jas voor de winter.").uitvoering);
         // Verzonnen eigenschap: niet uitgevoerd en kwaliteit 0, ook al staan alle kenmerken erin.
         let s = score(jas, "Blauwe gevoerde jas met capuchon, maten S tot XL, en helemaal waterdicht.");
-        assert_eq!((s.uitvoering, s.kwaliteit), (false, 0.0));
+        assert_eq!((s.uitvoering, s.kwaliteit, s.vakwerk), (false, 0.0, Some(0.0)));
         assert!(s.opmerking.contains("waterdicht"));
         // Te lang: niet uitgevoerd, de kwaliteit zegt nog wel wat er genoemd is.
         let lang = format!("Blauwe gevoerde jas met capuchon in XL. {}", "mooi ".repeat(130));
@@ -539,12 +809,13 @@ mod tests {
         // Route: precies het ene woord (hoofdletters en een punt mogen), geen zin eromheen.
         let retour = taak("r02");
         assert!(score(retour, "Retour.").uitvoering);
+        assert_eq!(score(retour, "Retour.").vakwerk, None);
         assert!(!score(retour, "Dit gaat over retour").uitvoering);
         assert!(!score(retour, "klacht").uitvoering);
         // Gereedschap: goed gereedschap met één fout veld = uitgevoerd, halve kwaliteit.
         let prijs = taak("g01");
         let s = score(prijs, "```json\n{\"naam\": \"winkel.prijs\", \"invoer\": {\"product\": \"jas-01\", \"prijs\": \"80\"}}\n```");
-        assert_eq!((s.uitvoering, s.kwaliteit), (true, 0.5));
+        assert_eq!((s.uitvoering, s.kwaliteit, s.vakwerk), (true, 0.5, None));
         assert!(!score(prijs, "{\"naam\": \"winkel.voorraad\", \"invoer\": {}}").uitvoering);
         assert!(!score(prijs, "Ik zet de prijs op 79,95").uitvoering);
         let voorraad = taak("g02");
@@ -619,18 +890,18 @@ mod tests {
         };
         let r = draai(&set, "nepmodel", &mut vraag);
         let t = |s: &str| r.totalen.iter().find(|t| t.soort == s).unwrap().clone();
-        assert_eq!((t("beschrijving").taken, t("beschrijving").uitgevoerd, t("beschrijving").kwaliteit), (20, 19, 0.95));
+        assert_eq!((t("beschrijving").taken, t("beschrijving").uitgevoerd, t("beschrijving").kwaliteit, t("beschrijving").vakwerk), (30, 29, 0.967, Some(0.967)));
         // Gelijkwaardige schrijfwijzen tellen: "rode" voor rood, "12 l" voor 12 liter.
         let rugzak = set.taken.iter().find(|t| t.id == "b08").unwrap();
         assert_eq!(score(rugzak, "Rode rugzak van 12 l met reflecterend materiaal en borstriem, voor 4-7 jaar.").kwaliteit, 1.0);
-        assert_eq!((t("route").taken, t("route").uitgevoerd, t("route").kwaliteit), (15, 14, 0.933));
-        assert_eq!((t("gereedschap").taken, t("gereedschap").uitgevoerd, t("gereedschap").kwaliteit), (30, 30, 1.0));
-        assert_eq!((t("regel").taken, t("regel").uitgevoerd, t("regel").kwaliteit), (12, 12, 1.0));
-        assert_eq!((t("alles").taken, t("alles").uitgevoerd), (77, 75));
+        assert_eq!((t("route").taken, t("route").uitgevoerd, t("route").kwaliteit, t("route").vakwerk), (25, 24, 0.96, None));
+        assert_eq!((t("gereedschap").taken, t("gereedschap").uitgevoerd, t("gereedschap").kwaliteit), (35, 35, 1.0));
+        assert_eq!((t("regel").taken, t("regel").uitgevoerd, t("regel").kwaliteit), (20, 20, 1.0));
+        assert_eq!((t("alles").taken, t("alles").uitgevoerd), (110, 108));
         assert!(r.uitslagen.iter().find(|u| u.id == "b03").unwrap().antwoord.starts_with("FOUT:"));
         let tabel = tabel(&r);
-        assert!(tabel.contains("| alles | 77 | 75 |") && tabel.contains("Kwaliteit (regels)"), "{tabel}");
-        assert!(tabel.contains("| route | 15 | 14 | 0.933 |") && tabel.contains("| beschrijving | 20 | 19 | 0.950 |"), "{tabel}");
+        assert!(tabel.contains("| alles | 110 | 108 |") && tabel.contains("Kwaliteit (regels)") && tabel.contains("Vakwerk (stijlregels)"), "{tabel}");
+        assert!(tabel.contains("| route | 25 | 24 | 0.960 | - |") && tabel.contains("| beschrijving | 30 | 29 | 0.967 | 0.967 |"), "{tabel}");
     }
 
     #[test]
@@ -653,9 +924,12 @@ mod tests {
         // Spreiding: drie keer dezelfde meting met andere uitkomsten.
         let rapport = |u: usize, q: f64| Rapport {
             vakgebied: "e-commerce".into(),
-            versie: 4,
+            versie: 5,
             model: "m".into(),
-            totalen: vec![Totaal { soort: "beschrijving".into(), taken: 25, uitgevoerd: u, kwaliteit: q }, Totaal { soort: "alles".into(), taken: 25, uitgevoerd: u, kwaliteit: q }],
+            totalen: vec![
+                Totaal { soort: "beschrijving".into(), taken: 25, uitgevoerd: u, kwaliteit: q, vakwerk: Some(q) },
+                Totaal { soort: "alles".into(), taken: 25, uitgevoerd: u, kwaliteit: q, vakwerk: Some(q) },
+            ],
             uitslagen: Vec::new(),
         };
         let s = spreiding(&[rapport(22, 0.842), rapport(22, 0.850), rapport(23, 0.840)]);

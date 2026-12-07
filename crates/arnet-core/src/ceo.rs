@@ -137,6 +137,23 @@ fn facts(conn: &Connection, paths: &Paths) -> Result<Vec<String>, String> {
     for a in all.iter().filter(|a| a.signal.is_some()) {
         lines.push(format!("Waarschuwing: {}", a.signal.as_deref().unwrap_or_default()));
     }
+    if let Ok(evals) = crate::evaluatie::team_overview(conn) {
+        for e in evals.into_iter().filter(|e| e.regression.is_some()).take(3) {
+            lines.push(format!("Evaluatie-achteruitgang bij {}: {}", e.agent_name, e.regression.unwrap_or_default()));
+        }
+    }
+    if let Ok(stale) = crate::geheugen::stale_rules(conn) {
+        if !stale.is_empty() {
+            let titles: Vec<String> = stale.iter().take(3).map(|m| m.title.clone()).collect();
+            let more = if stale.len() > 3 { format!(" (+{} meer)", stale.len() - 3) } else { String::new() };
+            lines.push(format!(
+                "Verlopen regels (langer dan {} dagen niet nagekeken, agents gebruiken ze niet): {} ({}{more})",
+                crate::geheugen::RULE_STALE_DAYS,
+                stale.len(),
+                titles.join(", ")
+            ));
+        }
+    }
     Ok(lines)
 }
 
@@ -371,5 +388,31 @@ mod tests {
         assert!(b.text.contains("Opdrachten die op jouw input wachten: 1 (Marketing: Nieuwsbrief goedkeuren)"), "{}", b.text);
         assert!(b.text.contains("Dropshipping onderpresteert"), "{}", b.text);
         assert_eq!(latest_briefing(&conn).unwrap().unwrap(), b);
+    }
+
+    #[test]
+    fn b431_briefing_includes_stale_approved_rules() {
+        let (_d, p, conn) = setup();
+        let old_day = (chrono::Local::now().date_naive() - chrono::Duration::days(crate::geheugen::RULE_STALE_DAYS + 15))
+            .format("%Y-%m-%d")
+            .to_string();
+        crate::geheugen::add(
+            &conn,
+            &p,
+            &crate::geheugen::NewMemory {
+                agent_id: None,
+                kind: "feit".into(),
+                project: String::new(),
+                title: "Wettelijke bedenktijd".into(),
+                content: "14 dagen bij verkoop op afstand".into(),
+                source: "https://www.acm.nl/nl/verkoop-aan-consumenten/klantenservice/bedenktijd".into(),
+                checked_at: Some(old_day),
+            },
+        )
+        .unwrap();
+        let settings = Settings { ollama_url: "http://127.0.0.1:9".into(), ..Settings::default() };
+        let b = refresh_briefing(&conn, &p, &settings, &Endpoints::default()).unwrap();
+        assert!(b.text.contains("Verlopen regels"), "{}", b.text);
+        assert!(b.text.contains("Wettelijke bedenktijd"), "{}", b.text);
     }
 }

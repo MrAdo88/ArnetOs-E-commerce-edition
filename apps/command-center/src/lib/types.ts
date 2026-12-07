@@ -2793,6 +2793,10 @@ export interface NewMemory {
 /** Evaluaties (B62): vaste testvragen per agent om instellingen eerlijk te vergelijken. */
 export type EvalMethod = "bevat" | "ai-oordeel";
 
+/** Fase A (agentbenchmark): alleen een antwoord, of een echte werkstroom met lees-gereedschap.
+ *  Fase B: "kennis" meet of ARNET bij de vraag de juiste kennis terugvindt (zonder AI). */
+export type EvalMode = "antwoord" | "werkstroom" | "kennis";
+
 export interface EvalCase {
   id: number;
   agent_id: string;
@@ -2801,6 +2805,9 @@ export interface EvalCase {
   expected: string;
   method: EvalMethod;
   created_at: string;
+  mode: EvalMode;
+  /** Werkstroom: gereedschap dat met succes gebruikt moet worden (komma's), leeg = vrij. */
+  tools: string;
 }
 
 export interface EvalRun {
@@ -2816,6 +2823,19 @@ export interface EvalRun {
   millis: number;
   cost_cents: number | null;
   note: string;
+  /** "alles", of "antwoorden" (concept of vergelijking door de verbeterlus: zonder werkstroomgevallen). */
+  scope: "alles" | "antwoorden";
+  /** Id's van de gedraaide testgevallen; achteruitgang vergelijkt alleen dezelfde set. */
+  case_set: string;
+}
+
+/** Eén stap uit het spoor van een werkstroomgeval. */
+export interface EvalSpoorStap {
+  soort: string;
+  gereedschap: string | null;
+  ok: boolean;
+  uitkomst: string;
+  model: string;
 }
 
 export interface EvalResult {
@@ -2826,12 +2846,59 @@ export interface EvalResult {
   reason: string;
   tokens: number;
   millis: number;
+  /** Alleen bij een werkstroomgeval: wat de agent stap voor stap deed. */
+  spoor: EvalSpoorStap[];
 }
 
 export interface EvalOverview {
   cases: EvalCase[];
   runs: EvalRun[];
   regression: string | null;
+}
+
+/** B427: team-overzicht van evaluatiescores en achteruitgangen per agent (alleen lezen). */
+export interface AgentEvalSummary {
+  agent_id: string;
+  agent_name: string;
+  total_cases: number;
+  answer_cases: number;
+  workflow_cases: number;
+  knowledge_cases: number;
+  runs_count: number;
+  latest_run_id: number | null;
+  latest_score: number | null;
+  latest_config: string | null;
+  latest_at: string | null;
+  best_score: number | null;
+  regression: string | null;
+}
+
+/** B427: één testgeval vergeleken tussen opgeslagen model en alternatief model. */
+export interface ModelCompareCase {
+  case_id: number;
+  case_name: string;
+  mode: string;
+  baseline_passed: boolean;
+  candidate_passed: boolean;
+  baseline_reason: string;
+  candidate_reason: string;
+  baseline_ms: number;
+  candidate_ms: number;
+  changed: boolean;
+}
+
+/** B427: eerlijke A/B-vergelijking van twee modellen op dezelfde testgevallen (zonder opgeslagen instellingen te wijzigen). */
+export interface ModelCompareReport {
+  agent_id: string;
+  agent_name: string;
+  baseline_label: string;
+  candidate_label: string;
+  baseline_run: EvalRun;
+  candidate_run: EvalRun;
+  score_delta: number;
+  duration_delta_ms: number;
+  tokens_delta: number;
+  cases: ModelCompareCase[];
 }
 
 /** Verbeterlus (B63): betere instructies voorstellen, testen, activeren of terugdraaien. */
@@ -3396,7 +3463,7 @@ export interface PublicKnowledgeHit {
   id: string;
   topic: string;
   title: string;
-  category: "rekenen" | "natuur" | "biologie" | "technologie" | "openbaar";
+  category: "rekenen" | "natuur" | "biologie" | "technologie" | "ecommerce" | "administratie" | "marketing" | "openbaar";
   explanation: string;
   origin: "bundled-starter" | "signed-public-cache";
   source_url: string | null;
@@ -3410,7 +3477,7 @@ export interface PublicKnowledgeHit {
 export interface PublicPracticeQuestion {
   id: string;
   topic: string;
-  category: "rekenen" | "natuur" | "biologie" | "technologie";
+  category: "rekenen" | "natuur" | "biologie" | "technologie" | "ecommerce" | "administratie" | "marketing";
   question: string;
   options: [string, string, string];
   correct_index: number;

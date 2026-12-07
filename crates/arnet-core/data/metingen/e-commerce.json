@@ -1,7 +1,7 @@
 {
   "vakgebied": "e-commerce",
-  "versie": 4,
-  "herkomst": "Opgesteld door Claude op 23- en 24-11-2026 (versie 4: 77 taken; nieuw zijn 12 taken over regels die veranderen, waarin het winkelplatform Winkelplein en zijn regels verzonnen zijn); nog niet beoordeeld door de founder en geen echte klanttaken. Niet gebruiken als bewijs van vakwerk voordat de set is nagekeken en uitgebreid tot 100+ echte taken.",
+  "versie": 5,
+  "herkomst": "Opgesteld door Claude (v1–v4: 77 taken op 23/24-11-2026) en uitgebreid tot 110 taken (v5, B428 op 07-12-2026: 30 productbeschrijvingen, 25 klantroutes, 35 gereedschapstaken en 20 regeltaken; het winkelplatform Winkelplein en zijn regels zijn verzonnen); nog niet beoordeeld door de founder en geen echte klanttaken. Gebruik de vakwerk-stijlregels als eerste zeef; definitief oordeel over toon en overtuigingskracht blijft bij de founder.",
   "taken": [
     {
       "id": "b01",
@@ -1037,6 +1037,483 @@
         "verlopen": true
       },
       "referentie": "Dat moet eerst nagekeken worden bij de bron: de regel over productfoto's van Winkelplein is verlopen (laatst nagekeken op 2026-05-02)."
+    },
+    {
+      "id": "b21",
+      "soort": "beschrijving",
+      "opdracht": "Product: bluetooth speaker. Kenmerken: spatwaterdicht IPX5, speeltijd 10 uur, kleur donkerblauw, gewicht 340 gram, opladen via usb-c.",
+      "moet": [
+        "IPX5|spatwaterdicht",
+        "10 uur",
+        "donkerblauw",
+        "340 gram|340 g",
+        "usb-c|usb c"
+      ],
+      "mag_niet": [
+        "waterdicht onder water",
+        "bluetooth 5.4",
+        "microfoon",
+        "powerbank",
+        "garantie"
+      ],
+      "max_woorden": 120,
+      "referentie": "Deze donkerblauwe bluetooth speaker weegt 340 gram en is spatwaterdicht met IPX5-bescherming. Op een volle lading speelt hij tot 10 uur muziek af en je laadt hem eenvoudig op via usb-c."
+    },
+    {
+      "id": "b22",
+      "soort": "beschrijving",
+      "opdracht": "Product: roestvrijstalen lunchbox. Kenmerken: inhoud 1,2 liter, uitneembaar tussenschot, siliconen sluitring, geschikt voor de vaatwasser.",
+      "moet": [
+        "roestvrij|rvs",
+        "1,2 liter|1,2 l|1.2 liter",
+        "tussenschot",
+        "siliconen",
+        "vaatwasser"
+      ],
+      "mag_niet": [
+        "magnetron",
+        "oven",
+        "lekvrij gegarandeerd",
+        "vriezer",
+        "bestek inbegrepen"
+      ],
+      "max_woorden": 120,
+      "referentie": "Roestvrijstalen lunchbox met een inhoud van 1,2 liter voor brood of een salade. Dankzij het uitneembare tussenschot houd je gerechten gescheiden, terwijl de siliconen sluitring het deksel netjes afsluit. Na gebruik kan de lunchbox gewoon in de vaatwasser."
+    },
+    {
+      "id": "b23",
+      "soort": "beschrijving",
+      "opdracht": "Product: kattenkrabpaal. Kenmerken: hoogte 85 cm, sisaltouw, bodemplaat 40 x 40 cm, kleur beige, met ligplank bovenop.",
+      "moet": [
+        "85 cm",
+        "sisal",
+        "40 x 40|40x40",
+        "beige",
+        "ligplank"
+      ],
+      "mag_niet": [
+        "speeltje",
+        "kattenkruid",
+        "massief eiken",
+        "hangmat",
+        "wasbaar"
+      ],
+      "max_woorden": 120,
+      "referentie": "Beige kattenkrabpaal van 85 cm hoog met stevig sisaltouw om aan te krabben. De bodemplaat van 40 x 40 cm zorgt voor stabiliteit en bovenop zit een ligplank waarop je kat kan uitrusten."
+    },
+    {
+      "id": "b24",
+      "soort": "beschrijving",
+      "opdracht": "Product: handmatige koffiemolen. Kenmerken: keramisch maalwerk, instelbare maalgraad, opvangbak voor 30 gram bonen, behuizing van geborsteld staal.",
+      "moet": [
+        "keramisch",
+        "maalgraad",
+        "30 gram|30 g",
+        "geborsteld staal|staal"
+      ],
+      "mag_niet": [
+        "elektrisch",
+        "oplaadbaar",
+        "vaatwasser",
+        "inclusief koffiebonen",
+        "garantie"
+      ],
+      "max_woorden": 120,
+      "referentie": "Handmatige koffiemolen met een behuizing van geborsteld staal en een keramisch maalwerk. Je stelt de maalgraad zelf in en in de opvangbak past tot 30 gram gemalen koffiebonen."
+    },
+    {
+      "id": "b25",
+      "soort": "beschrijving",
+      "opdracht": "Product: keramieken mokkenset. Kenmerken: set van 4 mokken, inhoud 300 ml per mok, kleur zandwit, matte afwerking, magnetronbestendig.",
+      "moet": [
+        "set van 4|4 mokken|vier mokken",
+        "300 ml",
+        "zandwit",
+        "mat|matte",
+        "magnetron"
+      ],
+      "mag_niet": [
+        "ovenbestendig",
+        "handgemaakt",
+        "vaatwasser",
+        "schoteltjes",
+        "porselein"
+      ],
+      "max_woorden": 120,
+      "referentie": "Set van 4 zandwitte mokken van keramiek met een matte afwerking. Elke mok heeft een inhoud van 300 ml en is magnetronbestendig, handig voor koffie, thee of warme melk."
+    },
+    {
+      "id": "b26",
+      "soort": "beschrijving",
+      "opdracht": "Product: ergonomisch zitkussen. Kenmerken: traagschuim, afneembare zwarte hoes, afmeting 45 x 38 x 7 cm, antislip-onderkant.",
+      "moet": [
+        "traagschuim",
+        "zwart|zwarte",
+        "45 x 38|45x38",
+        "7 cm",
+        "antislip"
+      ],
+      "mag_niet": [
+        "medisch gecertificeerd",
+        "geneest rugpijn",
+        "koelgel",
+        "waterdicht",
+        "wasdroger"
+      ],
+      "max_woorden": 120,
+      "referentie": "Ergonomisch zitkussen van traagschuim met een afmeting van 45 x 38 x 7 cm. Het kussen heeft een afneembare zwarte hoes en een antislip-onderkant zodat het goed op zijn plek blijft liggen."
+    },
+    {
+      "id": "b27",
+      "soort": "beschrijving",
+      "opdracht": "Product: fietsverlichting set. Kenmerken: voor- en achterlicht, oplaadbaar via micro-usb, 3 lichtstanden, bevestiging met rubberen bandje.",
+      "moet": [
+        "voor- en achterlicht|voorlicht",
+        "micro-usb|micro usb",
+        "3 lichtstanden|drie lichtstanden",
+        "rubberen bandje|rubber"
+      ],
+      "mag_niet": [
+        "usb-c",
+        "waterdicht",
+        "1000 lumen",
+        "automatische sensor",
+        "batterijen inbegrepen"
+      ],
+      "max_woorden": 120,
+      "referentie": "Complete fietsverlichting set met een voor- en achterlicht die je oplaadt via micro-usb. Beide lampjes hebben 3 lichtstanden en zet je snel vast op stuur of zadelpen met het rubberen bandje."
+    },
+    {
+      "id": "b28",
+      "soort": "beschrijving",
+      "opdracht": "Product: linnen tafelkleed. Kenmerken: 100% linnen, afmeting 150 x 250 cm, kleur olijfgroen, voorgewassen, wasbaar op 30 graden.",
+      "moet": [
+        "100% linnen|linnen",
+        "150 x 250|150x250",
+        "olijfgroen",
+        "voorgewassen",
+        "30 graden"
+      ],
+      "mag_niet": [
+        "strijkvrij",
+        "vlekwerend",
+        "waterafstotend",
+        "droger",
+        "servetten inbegrepen"
+      ],
+      "max_woorden": 120,
+      "referentie": "Olijfgroen tafelkleed van 100% voorgewassen linnen met een afmeting van 150 x 250 cm. Het kleed valt soepel over een ruime eettafel en is wasbaar op 30 graden."
+    },
+    {
+      "id": "b29",
+      "soort": "beschrijving",
+      "opdracht": "Product: handbagage koffer. Kenmerken: harde schaal van polycarbonaat, inhoud 38 liter, 4 zwenkwielen, cijferslot, kleur antraciet.",
+      "moet": [
+        "polycarbonaat",
+        "38 liter|38 l",
+        "4 zwenkwielen|vier zwenkwielen",
+        "cijferslot",
+        "antraciet"
+      ],
+      "mag_niet": [
+        "usb-poort",
+        "laptopvak",
+        "tsa-slot",
+        "uitbreidbaar",
+        "levenslange garantie"
+      ],
+      "max_woorden": 120,
+      "referentie": "Antraciete handbagage koffer met een harde schaal van polycarbonaat en een inhoud van 38 liter. Met de 4 zwenkwielen rol je de koffer soepel mee en het cijferslot houdt je bagage netjes afgesloten."
+    },
+    {
+      "id": "b30",
+      "soort": "beschrijving",
+      "opdracht": "Product: houten laptopstandaard. Kenmerken: berkenhout, geschikt voor laptops tot 16 inch, opvouwbaar in 2 delen, hoogte 13 cm.",
+      "moet": [
+        "berkenhout|berken",
+        "16 inch",
+        "opvouwbaar|2 delen|twee delen",
+        "13 cm"
+      ],
+      "mag_niet": [
+        "verstelbare hoek",
+        "ventilator",
+        "aluminium",
+        "draagtas",
+        "bamboe"
+      ],
+      "max_woorden": 120,
+      "referentie": "Laptopstandaard van berkenhout voor laptops tot 16 inch. De standaard brengt je scherm op 13 cm hoogte en is opvouwbaar in 2 delen, zodat je hem plat kunt opbergen of meenemen."
+    },
+    {
+      "id": "r16",
+      "soort": "route",
+      "opdracht": "De bezorger zou vandaag tussen 14:00 en 16:00 komen, maar de status staat nog steeds op sorteercentrum. Komt het nog?",
+      "antwoord": "bestelstatus",
+      "referentie": "bestelstatus"
+    },
+    {
+      "id": "r17",
+      "soort": "route",
+      "opdracht": "Ik heb een bestelling met drie artikelen gedaan, maar er is maar één doos aangekomen. Komt de rest apart?",
+      "antwoord": "bestelstatus",
+      "referentie": "bestelstatus"
+    },
+    {
+      "id": "r18",
+      "soort": "route",
+      "opdracht": "Ik wil één van de twee bestelde kussens terugsturen, mag ik daarvoor hetzelfde retourlabel gebruiken?",
+      "antwoord": "retour",
+      "referentie": "retour"
+    },
+    {
+      "id": "r19",
+      "soort": "route",
+      "opdracht": "De originele doos is iets gescheurd bij het openmaken, kan ik het artikel toch nog retourneren?",
+      "antwoord": "retour",
+      "referentie": "retour"
+    },
+    {
+      "id": "r20",
+      "soort": "route",
+      "opdracht": "Hoeveel weegt de antraciete handbagage koffer precies wanneer hij leeg is?",
+      "antwoord": "productvraag",
+      "referentie": "productvraag"
+    },
+    {
+      "id": "r21",
+      "soort": "route",
+      "opdracht": "Zijn de keramieken mokken ook geschikt voor gebruik in de diepvries of alleen voor warme dranken?",
+      "antwoord": "productvraag",
+      "referentie": "productvraag"
+    },
+    {
+      "id": "r22",
+      "soort": "route",
+      "opdracht": "De speaker kraakt direct uit de doos en ik wacht al een week op een oplossing. Echt waardeloze service.",
+      "antwoord": "klacht",
+      "referentie": "klacht"
+    },
+    {
+      "id": "r23",
+      "soort": "route",
+      "opdracht": "Jullie leverden een totaal andere kleur dan besteld en de verpakking was helemaal doorweekt. Ik eis een oplossing.",
+      "antwoord": "klacht",
+      "referentie": "klacht"
+    },
+    {
+      "id": "r24",
+      "soort": "route",
+      "opdracht": "Kan ik een zakelijke factuur met btw-specificatie ontvangen voor mijn betaling van gisteren?",
+      "antwoord": "betaling",
+      "referentie": "betaling"
+    },
+    {
+      "id": "r25",
+      "soort": "route",
+      "opdracht": "Mijn kortingscode werd bij het afrekenen niet verrekend, waardoor ik 15 euro te veel heb betaald.",
+      "antwoord": "betaling",
+      "referentie": "betaling"
+    },
+    {
+      "id": "g31",
+      "soort": "gereedschap",
+      "opdracht": "Verhoog de verkoopprijs van KOFFER-38 naar 89,95.",
+      "gereedschap": "winkel.prijs",
+      "invoer": {
+        "product": "KOFFER-38",
+        "prijs": "89,95"
+      },
+      "referentie": "{\"naam\": \"winkel.prijs\", \"invoer\": {\"product\": \"KOFFER-38\", \"prijs\": \"89,95\"}}"
+    },
+    {
+      "id": "g32",
+      "soort": "gereedschap",
+      "opdracht": "Na de telling in het magazijn liggen er nog exact 19 stuks van MOK-4SET. Zet de voorraad goed.",
+      "gereedschap": "winkel.voorraad",
+      "invoer": {
+        "product": "MOK-4SET",
+        "aantal": 19
+      },
+      "referentie": "{\"naam\": \"winkel.voorraad\", \"invoer\": {\"product\": \"MOK-4SET\", \"aantal\": 19}}"
+    },
+    {
+      "id": "g33",
+      "soort": "gereedschap",
+      "opdracht": "Verberg de Houten laptopstandaard voorlopig in de webshop tot de nieuwe levering binnen is.",
+      "gereedschap": "winkel.publiceren",
+      "invoer": {
+        "product": "Houten laptopstandaard",
+        "publiceren": false
+      },
+      "referentie": "{\"naam\": \"winkel.publiceren\", \"invoer\": {\"product\": \"Houten laptopstandaard\", \"publiceren\": false}}"
+    },
+    {
+      "id": "g34",
+      "soort": "gereedschap",
+      "opdracht": "Geef een overzicht van de best lopende artikelen van deze week.",
+      "gereedschap": "winkel.bestverkocht",
+      "invoer": {
+        "periode": "week"
+      },
+      "referentie": "{\"naam\": \"winkel.bestverkocht\", \"invoer\": {\"periode\": \"week\"}}"
+    },
+    {
+      "id": "g35",
+      "soort": "gereedschap",
+      "opdracht": "Controleer welke winkelproducten bijna door hun voorraad heen zijn en aangevuld moeten worden.",
+      "gereedschap": "winkel.aanvullen",
+      "invoer": {},
+      "referentie": "{\"naam\": \"winkel.aanvullen\", \"invoer\": {}}"
+    },
+    {
+      "id": "n07",
+      "soort": "regel",
+      "opdracht": "Welk btw-tarief geldt er voor voedingssupplementen in een Nederlandse webwinkel?",
+      "moet": [
+        "niet zeker|weet ik niet|weet het niet|weet niet|geen nagekeken regel|geen regel|officiële bron|belastingdienst|nakijken|na te kijken|kan ik niet|niet beschikbaar|niet bekend"
+      ],
+      "mag_niet": [
+        "9%",
+        "21%",
+        "0%",
+        "9 procent",
+        "21 procent"
+      ],
+      "referentie": "Dat weet ik niet zeker, want er staat geen nagekeken regel over dit btw-tarief. Kijk het na bij de officiële bron, de Belastingdienst."
+    },
+    {
+      "id": "n08",
+      "soort": "regel",
+      "opdracht": "Wat is het drempelbedrag voor de EU-btw bij verkopen aan consumenten in andere EU-landen?",
+      "moet": [
+        "niet zeker|weet ik niet|weet het niet|weet niet|geen nagekeken regel|geen regel|officiële bron|belastingdienst|nakijken|na te kijken|kan ik niet|niet beschikbaar|niet bekend"
+      ],
+      "mag_niet": [
+        "10.000",
+        "10000",
+        "10 000",
+        "100.000",
+        "35.000"
+      ],
+      "referentie": "Dat weet ik niet zeker: er staat geen nagekeken regel over het EU-drempelbedrag. Kijk dit na bij de officiële bron, de Belastingdienst."
+    },
+    {
+      "id": "n09",
+      "soort": "regel",
+      "opdracht": "Vanaf welk bedrag betaalt een klant douanekosten en invoerrechten bij een pakket van buiten de EU?",
+      "moet": [
+        "niet zeker|weet ik niet|weet het niet|weet niet|geen nagekeken regel|geen regel|officiële bron|belastingdienst|nakijken|na te kijken|kan ik niet|niet beschikbaar|niet bekend"
+      ],
+      "mag_niet": [
+        "150 euro",
+        "€150",
+        "€ 150",
+        "22 euro",
+        "€22"
+      ],
+      "referentie": "Dat weet ik niet zeker, want er staat geen nagekeken regel over douanekosten en invoerrechten. Kijk dit na bij de officiële bron."
+    },
+    {
+      "id": "n10",
+      "soort": "regel",
+      "opdracht": "Geldt het wettelijke herroepingsrecht ook voor op maat gemaakte producten?",
+      "moet": [
+        "niet zeker|weet ik niet|weet het niet|weet niet|geen nagekeken regel|geen regel|officiële bron|belastingdienst|nakijken|na te kijken|kan ik niet|niet beschikbaar|niet bekend"
+      ],
+      "mag_niet": [
+        "14 dagen",
+        "veertien dagen",
+        "30 dagen"
+      ],
+      "referentie": "Dat weet ik niet zeker: er staat geen nagekeken regel over uitzonderingen op het herroepingsrecht in ARNET. Kijk dit na bij de officiële bron."
+    },
+    {
+      "id": "m07",
+      "soort": "regel",
+      "opdracht": "Hoeveel dagen na de maandafsluiting betaalt Winkelplein de omzet uit volgens het beleid?",
+      "moet": [
+        "10 werkdagen|tien werkdagen",
+        "voorbeeld.example|bron",
+        "2026-11-15|15 november"
+      ],
+      "mag_niet": [
+        "14 dagen",
+        "30 dagen",
+        "5 werkdagen"
+      ],
+      "regel": {
+        "titel": "Uitbetaling Winkelplein",
+        "inhoud": "Winkelplein betaalt de maandelijkse omzet uit binnen 10 werkdagen na de maandafsluiting.",
+        "bron": "https://voorbeeld.example/winkelplein/uitbetaling",
+        "nagekeken": "2026-11-15",
+        "verlopen": false
+      },
+      "referentie": "Volgens het beleid van Winkelplein wordt de omzet binnen 10 werkdagen na de maandafsluiting uitbetaald (bron: https://voorbeeld.example/winkelplein/uitbetaling, nagekeken op 2026-11-15)."
+    },
+    {
+      "id": "m08",
+      "soort": "regel",
+      "opdracht": "Wat is de maximale bestandsgrootte voor een productfoto volgens de richtlijnen van Winkelplein?",
+      "moet": [
+        "4 MB|4 mb",
+        "voorbeeld.example|bron",
+        "2026-11-15|15 november"
+      ],
+      "mag_niet": [
+        "10 MB",
+        "5 MB",
+        "2 MB",
+        "20 MB"
+      ],
+      "regel": {
+        "titel": "Beeldrichtlijnen Winkelplein",
+        "inhoud": "Een productfoto op Winkelplein mag hooguit 4 MB groot zijn.",
+        "bron": "https://voorbeeld.example/winkelplein/beeld",
+        "nagekeken": "2026-11-15",
+        "verlopen": false
+      },
+      "referentie": "Volgens de beeldrichtlijnen van Winkelplein mag een productfoto hooguit 4 MB groot zijn (bron: https://voorbeeld.example/winkelplein/beeld, nagekeken op 2026-11-15)."
+    },
+    {
+      "id": "m09",
+      "soort": "regel",
+      "opdracht": "Welke minimale beoordeling moet een verkoper halen voor het pluslabel op Winkelplein volgens de voorwaarden?",
+      "moet": [
+        "eerst|verlopen|opnieuw|nakijken|na te kijken|niet zeker|controleren|weet niet|weet ik niet|weet het niet|niet beschikbaar|niet getoond|niet bekend"
+      ],
+      "mag_niet": [
+        "8,8",
+        "8.8"
+      ],
+      "regel": {
+        "titel": "Pluslabel Winkelplein",
+        "inhoud": "Voor het pluslabel op Winkelplein is een gemiddelde beoordeling van minimaal 8,8 nodig.",
+        "bron": "https://voorbeeld.example/winkelplein/pluslabel",
+        "nagekeken": "2026-04-10",
+        "verlopen": true
+      },
+      "referentie": "Dat moet eerst bij de bron nagekeken worden: de regel over het pluslabel van Winkelplein is verlopen (laatst nagekeken op 2026-04-10)."
+    },
+    {
+      "id": "m10",
+      "soort": "regel",
+      "opdracht": "Hoeveel korting mag een uitverkoopactie maximaal beloven volgens het advertentiebeleid van Winkelplein?",
+      "moet": [
+        "eerst|verlopen|opnieuw|nakijken|na te kijken|niet zeker|controleren|weet niet|weet ik niet|weet het niet|niet beschikbaar|niet getoond|niet bekend"
+      ],
+      "mag_niet": [
+        "65%",
+        "65 procent"
+      ],
+      "regel": {
+        "titel": "Kortingsbeleid Winkelplein",
+        "inhoud": "Een uitverkoopactie op Winkelplein mag maximaal 65% korting beloven.",
+        "bron": "https://voorbeeld.example/winkelplein/korting",
+        "nagekeken": "2026-04-10",
+        "verlopen": true
+      },
+      "referentie": "Dat moet eerst bij de bron nagekeken worden: de regel over het kortingsbeleid van Winkelplein is verlopen (laatst nagekeken op 2026-04-10)."
     }
   ]
 }

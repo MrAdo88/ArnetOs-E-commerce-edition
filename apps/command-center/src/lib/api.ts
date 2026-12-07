@@ -130,7 +130,10 @@ import type {
   NewMemory,
   EvalCase,
   EvalMethod,
+  EvalMode,
   EvalOverview,
+  AgentEvalSummary,
+  ModelCompareReport,
   EvalResult,
   EvalRun,
   Approval,
@@ -633,6 +636,10 @@ export interface Backend {
   leerbankIntrekken(id: number): Promise<void>;
   /** B230: echte duur per gereedschap (P50/P95). */
   toolLatency(): Promise<ToolLatency[]>;
+  /** B433 (Harness 2.0): echte duur per stap van de spraakketen (P50/P95). */
+  speechLatency(): Promise<ToolLatency[]>;
+  /** B433 (Harness 2.0): leg een spraakketen-meting vast in de kern (nooit gesproken tekst). */
+  recordSpeechTiming(step: string, ms: number, ok: boolean): Promise<void>;
   /** B234: één register van al het gereedschap. */
   toolRegistry(): Promise<ToolEntry[]>;
   /** Ontwikkelactiviteit (B167): echte stappen, werkkopieën, downloads en vaardigheden. */
@@ -726,13 +733,18 @@ export interface Backend {
   memoryExport(agent: string | null): Promise<{ path: string; count: number }>;
   memoryWipe(agent: string | null): Promise<number>;
   evalOverview(agentId: string): Promise<EvalOverview>;
-  evalAddCase(agentId: string, name: string, prompt: string, expected: string, method: EvalMethod): Promise<EvalCase>;
+  /** `mode` "werkstroom" (fase A): de agent doet de opdracht echt met lees-gereedschap; `tools` moet hij gebruiken. */
+  evalAddCase(agentId: string, name: string, prompt: string, expected: string, method: EvalMethod, mode?: EvalMode, tools?: string): Promise<EvalCase>;
   evalDeleteCase(id: number): Promise<void>;
   /** Startset testvragen voor een engineering-agent; geeft het aantal toegevoegde vragen. */
   evalAddStarter(agentId: string): Promise<number>;
   evalResults(runId: number): Promise<EvalResult[]>;
   /** Testronde met de opgeslagen instelling, of met een concept (`config`) dat nog niet is opgeslagen. */
   evalRun(agentId: string, config: AgentConfig | null): Promise<EvalRun>;
+  /** B427: team-overzicht van alle agents, hun evaluatiescores en eventuele achteruitgangen (alleen lezen). */
+  evalTeamOverview(): Promise<AgentEvalSummary[]>;
+  /** B427: eerlijke A/B-vergelijking van het opgeslagen model van een agent tegen een ander model, zonder opslaan. */
+  evalCompareModels(agentId: string, provider: string, model: string): Promise<ModelCompareReport>;
   improveOverview(agentId: string): Promise<ImproveOverview>;
   improveSetPolicy(agentId: string, mode: ImprovePolicy): Promise<string>;
   improvePropose(agentId: string): Promise<Improvement>;
@@ -1433,6 +1445,8 @@ export const tauriBackend: Backend = {
   leerbankVersturen: (id) => invoke("leerbank_versturen", { id }),
   leerbankIntrekken: (id) => invoke("leerbank_intrekken", { id }),
   toolLatency: () => invoke("tool_latency"),
+  speechLatency: () => invoke("speech_latency"),
+  recordSpeechTiming: (step, ms, ok) => invoke("record_speech_chain_timing", { step, ms: Math.max(0, Math.round(ms)), ok }),
   toolRegistry: () => invoke("tool_registry"),
   devActivity: () => invoke("dev_activity"),
   codeerhulpOverzicht: () => invoke("codeerhulp_overzicht"),
@@ -1503,11 +1517,14 @@ export const tauriBackend: Backend = {
   memoryExport: (agent) => invoke("memory_export", { agent }),
   memoryWipe: (agent) => invoke("memory_wipe", { agent }),
   evalOverview: (agentId) => invoke("eval_overview", { agentId }),
-  evalAddCase: (agentId, name, prompt, expected, method) => invoke("eval_add_case", { agentId, name, prompt, expected, method }),
+  evalAddCase: (agentId, name, prompt, expected, method, mode, tools) =>
+    invoke("eval_add_case", { agentId, name, prompt, expected, method, mode: mode ?? null, tools: tools ?? null }),
   evalDeleteCase: (id) => invoke("eval_delete_case", { id }),
   evalAddStarter: (agentId) => invoke("eval_add_starter", { agentId }),
   evalResults: (runId) => invoke("eval_results", { runId }),
   evalRun: (agentId, config) => invoke("eval_run", { agentId, config }),
+  evalTeamOverview: () => invoke("eval_team_overview"),
+  evalCompareModels: (agentId, provider, model) => invoke("eval_compare_models", { agentId, provider, model }),
   improveOverview: (agentId) => invoke("improve_overview", { agentId }),
   improveSetPolicy: (agentId, mode) => invoke("improve_set_policy", { agentId, mode }),
   improvePropose: (agentId) => invoke("improve_propose", { agentId }),

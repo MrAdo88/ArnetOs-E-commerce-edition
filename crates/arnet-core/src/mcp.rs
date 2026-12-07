@@ -280,7 +280,7 @@ fn team_status(conn: &Connection, p: &Paths) -> Result<String, String> {
     let mut agents = Vec::new();
     for ag in crate::agents::list(conn)? {
         let mut st = conn
-            .prepare("SELECT id, title, state FROM work_items WHERE agent_id = ?1 AND state IN (?2, ?3, ?4, ?5, ?6) ORDER BY CASE state WHEN 'RUNNING' THEN 0 WHEN 'VERIFYING' THEN 1 WHEN 'APPROVAL_REQUIRED' THEN 2 WHEN 'BLOCKED' THEN 3 ELSE 4 END, id DESC LIMIT 3")
+            .prepare(&format!("SELECT id, title, state FROM work_items WHERE agent_id = ?1 AND state IN (?2, ?3, ?4, ?5, ?6) AND created_by <> '{}' ORDER BY CASE state WHEN 'RUNNING' THEN 0 WHEN 'VERIFYING' THEN 1 WHEN 'APPROVAL_REQUIRED' THEN 2 WHEN 'BLOCKED' THEN 3 ELSE 4 END, id DESC LIMIT 3", crate::werk::PROEFRIT))
             .map_err(|e| e.to_string())?;
         let busy: Vec<Value> = st
             .query_map(rusqlite::params![ag.id, open[0], open[1], open[2], open[3], open[4]], |r| Ok(json!({ "id": r.get::<_, i64>(0)?, "titel": r.get::<_, String>(1)?, "status": r.get::<_, String>(2)? })))

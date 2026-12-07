@@ -47,6 +47,8 @@ import {
   arnetLlmFit,
   localDay,
   ruleError,
+  ruleStale,
+  RULE_STALE_DAYS,
 } from "./rules";
 import STARTSET from "../../../../crates/arnet-core/data/regels-startset.json";
 import { sttLang } from "./sttMotor";
@@ -263,6 +265,9 @@ const SECRET_LABELS: Record<SecretName, string> = {
   pinterest_refresh_token: "Pinterest-toegang (vernieuwingssleutel)",
   supabase_refresh_token: "ARNET-account (inlogsessie)",
 };
+
+/** Zelfde regel als `evaluatie::termen`: komma's en regels scheiden, behalve een komma tussen twee cijfers (4,50). */
+export const evalTerms = (expected: string): string[] => expected.split(/\n|(?<!\d),|,(?!\d)/).map((t) => t.trim()).filter(Boolean);
 
 const kpi = () => ({ done: 0, failed: 0, rejected: 0, open: 0, failure_rate: 0, spent_today_cents: 0, demo_tasks: 0 });
 
@@ -1109,6 +1114,30 @@ export function vraagtEerdereGesprekken(text: string): string | null {
   return null;
 }
 
+// B427: "hoe scoren mijn agents?" / "evaluatieoverzicht"; zelfde herkenning als `evaluatie::vraagt_evaluatie_overzicht`.
+export function vraagtEvaluatieOverzicht(text: string): boolean {
+  const t = text.toLowerCase().replace(/[^\p{L}\p{N}\s]+/gu, " ").replace(/\s+/g, " ").trim();
+  if (["hoe werkt", "wat is een", "uitleg", "maak een", "schrijf een", "how does", "what is an"].some((p) => t.includes(p))) return false;
+  return [
+    "evaluatieoverzicht",
+    "evaluatie overzicht",
+    "hoe scoren mijn agents",
+    "hoe scoren de agents",
+    "wat zijn de evaluaties van mijn agents",
+    "toon de evaluaties van mijn agents",
+    "toon mijn agent evaluaties",
+    "toon alle evaluaties",
+    "zijn er achteruitgangen bij mijn agents",
+    "welke agents gaan achteruit",
+    "gaan mijn agents achteruit",
+    "how are my agents scoring",
+    "agent evaluation overview",
+    "show agent evaluations",
+    "any agent regressions",
+    "which agents regressed",
+  ].some((p) => t.includes(p));
+}
+
 // B395: een antwoord markeren als fout of goed; zelfde regels als `assistent::markering` en `assistent::vraagt_markeringen`.
 export const MARKERING_NAAM = ["Gemarkeerd fout: ", "Gemarkeerd goed: "];
 export function markering(text: string): [boolean, string] | null {
@@ -1149,6 +1178,7 @@ export function createMockBackend(
   } = {},
 ): Backend {
   let edition = mockEdition(editionId);
+  const mockSpeechTimings: { step: string; ms: number; ok: boolean }[] = [];
   let mockFinops = { cents_per_request: null as number | null, cents_per_day: null as number | null, cents_per_month: null as number | null };
   let utmLinks: UtmLink[] = [];
   const vatFiled = new Map<string, { filed_at: string; payable: number; snapshot: Record<string, number> }>();
@@ -1626,6 +1656,14 @@ export function createMockBackend(
     }
     const lowStock = shopSynced ? shopProducts.filter((p) => p.tracks_inventory && p.inventory !== null && p.inventory <= 5).map((p) => p.title) : [];
     if (lowStock.length > 0) lines.push(`• Bijna uitverkocht: ${lowStock.join(", ")}`);
+    const staleRules = memories
+      .filter((m) => m.approved && ruleStale(m.checked_at))
+      .sort((a, b) => (a.checked_at ?? "").localeCompare(b.checked_at ?? "") || a.id - b.id);
+    if (staleRules.length > 0) {
+      const titles = staleRules.slice(0, 3).map((m) => m.title).join(", ");
+      const more = staleRules.length > 3 ? ` (+${staleRules.length - 3} meer)` : "";
+      lines.push(`• Verlopen regels (langer dan ${RULE_STALE_DAYS} dagen niet nagekeken, agents gebruiken ze niet): ${staleRules.length} (${titles}${more})`);
+    }
     const hour = new Date().getHours();
     const hello = hour >= 5 && hour <= 11 ? "Goedemorgen" : hour >= 12 && hour <= 17 ? "Goedemiddag" : "Goedenavond";
     currentBriefing = {
@@ -2263,6 +2301,73 @@ export function createMockBackend(
   ];
   const evalRuns: EvalRun[] = [];
   const evalResultsByRun = new Map<number, EvalResult[]>();
+  // Fase A (agentbenchmark): wat een werkstroomgeval in een benchmark nooit mag (zelfde idee als werk::proefrit_tool_allowed;
+  // de demo kent geen gereedschapsrechten per agent).
+  const BENCHMARK_VERBODEN = ["winkel.prijs", "winkel.voorraad", "winkel.publiceren", "shopify.product_concept", "apps.webhook", "connector.gebruiken", "connector.lezen", "git.pushen", "github.pr_maken", "vaardigheid.testen", "vaardigheid.gebruiken", "studio.opdracht", "team.bord_schrijven", "team.bord_lezen"];
+  /** Fase B: wat een agent bij een vraag als kennis meekrijgt (demo: goedgekeurd geheugen + Learning Studio), regel voor regel. */
+  const knowledgeLines = async (agentId: string, query: string): Promise<string[]> => {
+    const q = learnWords(query);
+    const mem = memories
+      .filter((m) => m.approved && (m.agent_id === null || m.agent_id === agentId))
+      .filter((m) => learnWords(`${m.title} ${m.content}`).some((w) => q.includes(w)))
+      .slice(0, 5)
+      .map((m) => `[${m.kind}] ${m.title}: ${m.content} (bron: ${m.source})`);
+    const lib = learnEnabled ? (await api.learnSearch(agentId, query)).slice(0, 4).map((h) => `${h.text} (bron #${h.source_id}: ${h.source_title})`) : [];
+    return [...mem, ...lib];
+  };
+  const knowledgeResult = async (c: EvalCase): Promise<EvalResult> => {
+    const lines = await knowledgeLines(c.agent_id, c.prompt);
+    const terms = evalTerms(c.expected);
+    const found: string[] = [];
+    const missing: string[] = [];
+    for (const t of terms) {
+      const i = lines.findIndex((l) => l.toLowerCase().includes(t.toLowerCase()));
+      if (i >= 0) found.push(`${t} (plek ${i + 1})`);
+      else missing.push(t);
+    }
+    const why = [lines.length ? `${lines.length} stuk(ken) kennis meegegeven` : "Geen kennis gevonden bij deze vraag"];
+    if (found.length) why.push(`Gevonden: ${found.join(", ")}`);
+    if (missing.length) why.push(`Ontbreekt: ${missing.join(", ")}`);
+    const spoor = lines.map((l) => ({ soort: "kennis", gereedschap: null, ok: terms.some((t) => l.toLowerCase().includes(t.toLowerCase())), uitkomst: l.slice(0, 400), model: "" }));
+    return { case_id: c.id, case_name: c.name, output: lines.join("\n"), passed: terms.length > 0 && missing.length === 0, reason: why.join(". "), tokens: 0, millis: 1, spoor };
+  };
+  /** Testronde; `scope` "antwoorden" laat werkstroomgevallen weg; kennisgevallen draaien altijd mee (concept, of vergelijking door de verbeterlus). */
+  const evalRunScoped = async (agentId: string, config: AgentConfig | null, scope: EvalRun["scope"]): Promise<EvalRun> => {
+    const agent = agents.find((a) => a.id === agentId);
+    if (!agent) throw `Onbekende agent: ${agentId}`;
+    const all = evalCases.filter((c) => c.agent_id === agentId);
+    if (!all.length) throw `${agent.name} heeft nog geen testgevallen`;
+    const cases = all.filter((c) => scope === "alles" || c.mode !== "werkstroom");
+    if (!cases.length) throw `${agent.name} heeft nog geen antwoord-testgevallen; werkstroomgevallen draaien alleen met de opgeslagen instellingen`;
+    if (cases.some((c) => c.mode === "werkstroom") && stop.active) throw "De noodstop staat aan; een werkstroom wordt nu niet uitgevoerd";
+    const st = agentStore(agentId);
+    const label = config ? "concept" : st.current.version === 0 ? "standaard" : `versie ${st.current.version}`;
+    const knowledge = new Map<number, EvalResult>();
+    for (const c of cases.filter((x) => x.mode === "kennis")) knowledge.set(c.id, await knowledgeResult(c));
+    const results: EvalResult[] = cases.map((c) => {
+      const k = knowledge.get(c.id);
+      if (k) return k;
+      if (c.mode === "werkstroom") {
+        return { case_id: c.id, case_name: c.name, output: "", passed: false, reason: "Niet afgerond: demo zonder gekoppelde AI draait geen werkstroom. Geen gereedschap gebruikt", tokens: 0, millis: 5, spoor: [] };
+      }
+      const output = `Testantwoord (demo) op: ${c.prompt}`;
+      const [passed, reason] = c.method === "bevat" ? containsAll(output, c.expected) : [false, "Demo: zonder gekoppelde AI is er geen AI-oordeel"];
+      return { case_id: c.id, case_name: c.name, output, passed, reason, tokens: 30, millis: 5, spoor: [] };
+    });
+    const answers = cases.filter((c) => c.mode === "antwoord").length;
+    st.calls += answers;
+    st.tokens += 30 * answers;
+    const passed = results.filter((r) => r.passed).length;
+    const run: EvalRun = {
+      id: evalRuns.length + 1, agent_id: agentId, config_label: label, started_at: now(), finished_at: now(), cases: cases.length, passed,
+      score: Math.floor((passed * 100) / cases.length), tokens: 30 * answers, millis: 5 * cases.length, cost_cents: null, note: "", scope,
+      case_set: cases.map((c) => c.id).join(","),
+    };
+    evalRuns.push(run);
+    evalResultsByRun.set(run.id, results);
+    append("Evaluatie gedaan", `${agent.name} (${label}): ${passed}/${cases.length} geslaagd (${run.score}%)`);
+    return { ...run };
+  };
   // Creative Studio (demo): geen echte motor; laat zien hoe de wachtrij werkt.
   const creative = {
     engine: null as null | { version: string; variant: string; cli: string; installed_at: string },
@@ -2551,7 +2656,7 @@ export function createMockBackend(
   };
   const containsAll = (output: string, expected: string): [boolean, string] => {
     const out = output.toLowerCase();
-    const missing = expected.split(/[,\n]/).map((t) => t.trim()).filter((t) => t && !out.includes(t.toLowerCase()));
+    const missing = evalTerms(expected).filter((t) => !out.includes(t.toLowerCase()));
     return missing.length ? [false, `Ontbreekt: ${missing.join(", ")}`] : [true, "Alles gevonden"];
   };
   // Instellingen per agent (B60), zelfde standaarden als agentconfig.rs
@@ -4145,22 +4250,35 @@ Map: ${folder ?? "~"}
     async evalOverview(agentId) {
       const runs = evalRuns.filter((r) => r.agent_id === agentId).reverse();
       const done = runs.filter((r) => r.config_label !== "concept");
-      const best = done.slice(1).reduce<EvalRun | null>((b, r) => (!b || r.score > b.score ? r : b), null);
+      // Alleen rondes over dezelfde gevallen (zelfde bereik) vergelijken.
+      const best = done.slice(1).filter((r) => r.scope === done[0]?.scope && r.case_set === done[0]?.case_set).reduce<EvalRun | null>((b, r) => (!b || r.score > b.score ? r : b), null);
       const regression =
         done[0] && best && done[0].score + 10 <= best.score
           ? `Achteruitgang: de laatste testronde (${done[0].config_label}) scoort ${done[0].score}%, eerder ${best.score}% (${best.config_label}). Zet zo nodig een eerdere versie terug.`
           : null;
       return { cases: evalCases.filter((c) => c.agent_id === agentId).map((c) => ({ ...c })), runs: runs.map((r) => ({ ...r })), regression };
     },
-    async evalAddCase(agentId, name, prompt, expected, method) {
+    async evalAddCase(agentId, name, prompt, expected, method, mode = "antwoord", tools = "") {
       const agent = agents.find((a) => a.id === agentId);
       if (!agent) throw `Onbekende agent: ${agentId}`;
+      let toolList: string[] = [];
+      if (mode === "werkstroom") {
+        toolList = [...new Set(tools.split(/[,\n ]/).map((t) => t.trim()).filter(Boolean))];
+        if (toolList.length > 10) throw "Hooguit 10 gereedschappen per testgeval";
+        // De demo kent niet elk gereedschap van de kern; wat hij kent en geen lees-gereedschap is, weigert hij ook.
+        const known = await api.workTools();
+        const isWrite = (t: string) => known.some((k) => k.id === t && k.op !== "lezen");
+        const bad = toolList.find((t) => BENCHMARK_VERBODEN.includes(t) || isWrite(t) || ["computer.", "web.", "github."].some((x) => t.startsWith(x)));
+        if (bad) throw `${bad} mag niet in een benchmark: alleen gratis lees-gereedschap binnen ARNET en je eigen koppelingen`;
+      }
       if (!name.trim() || name.length > 120) throw "Geef het testgeval een korte naam";
       if (!prompt.trim() || prompt.length > 5000 || !expected.trim() || expected.length > 2000) throw "Vul de vraag (max. 5.000 tekens) en wat er goed is (max. 2.000) in";
+      if (mode !== "antwoord" && mode !== "werkstroom" && mode !== "kennis") throw "Soort is 'antwoord', 'werkstroom' of 'kennis'";
+      if (mode === "kennis" && method !== "bevat") throw "Een kennisgeval wordt letterlijk nagekeken: kies 'bevat'";
       if (evalCases.filter((c) => c.agent_id === agentId).length >= 50) throw "Hooguit 50 testgevallen per agent";
-      const c: EvalCase = { id: evalCases.length + 1, agent_id: agentId, name: name.trim(), prompt: prompt.trim(), expected: expected.trim(), method, created_at: now() };
+      const c: EvalCase = { id: evalCases.length + 1, agent_id: agentId, name: name.trim(), prompt: prompt.trim(), expected: expected.trim(), method, created_at: now(), mode, tools: toolList.join(", ") };
       evalCases.push(c);
-      append("Testgeval toegevoegd", `${agent.name}: ${c.name}`);
+      append("Testgeval toegevoegd", `${agent.name}: ${c.name}${mode === "antwoord" ? "" : ` (${mode})`}`);
       return { ...c };
     },
     async quickTasks() {
@@ -4771,11 +4889,12 @@ Map: ${folder ?? "~"}
         Object.assign(i, { status: "afgewezen", note: "De instellingen zijn intussen gewijzigd; maak een nieuw voorstel" });
         return structuredClone(i);
       }
-      if (!evalCases.some((c) => c.agent_id === i.agent_id)) throw "Leg eerst testvragen vast (tabblad Evaluaties); zonder testset kan niets eerlijk vergeleken worden";
-      const before = await api.evalRun(i.agent_id, null);
+      if (!evalCases.some((c) => c.agent_id === i.agent_id && c.mode === "antwoord")) throw "Leg eerst testvragen vast (tabblad Evaluaties); zonder testset kan niets eerlijk vergeleken worden";
+      // Fase A: beide rondes op dezelfde (antwoord)gevallen.
+      const before = await evalRunScoped(i.agent_id, null, "antwoorden");
       const draft = structuredClone(st.current.config);
       Object.assign(draft.prompts, i.candidate);
-      const after = await api.evalRun(i.agent_id, draft);
+      const after = await evalRunScoped(i.agent_id, draft, "antwoorden");
       const better = after.score > before.score;
       const note = `Testset: nu ${before.score}%, met voorstel ${after.score}%`;
       Object.assign(i, { score_before: before.score, score_after: after.score, status: better ? "aanbevolen" : "afgewezen", note: better ? note : `${note}: geen verbetering`, updated_at: now() });
@@ -4823,28 +4942,88 @@ Map: ${folder ?? "~"}
       return { text: lines.join("\n"), count: lines.length };
     },
     async evalRun(agentId, config) {
-      const agent = agents.find((a) => a.id === agentId);
-      if (!agent) throw `Onbekende agent: ${agentId}`;
-      const cases = evalCases.filter((c) => c.agent_id === agentId);
-      if (!cases.length) throw `${agent.name} heeft nog geen testgevallen`;
-      const st = agentStore(agentId);
-      const label = config ? "concept" : st.current.version === 0 ? "standaard" : `versie ${st.current.version}`;
-      const results: EvalResult[] = cases.map((c) => {
-        const output = `Testantwoord (demo) op: ${c.prompt}`;
-        const [passed, reason] = c.method === "bevat" ? containsAll(output, c.expected) : [false, "Demo: zonder gekoppelde AI is er geen AI-oordeel"];
-        return { case_id: c.id, case_name: c.name, output, passed, reason, tokens: 30, millis: 5 };
+      return evalRunScoped(agentId, config, config ? "antwoorden" : "alles");
+    },
+    async evalTeamOverview() {
+      const out: Awaited<ReturnType<Backend["evalTeamOverview"]>> = [];
+      for (const ag of agents) {
+        const cases = evalCases.filter((c) => c.agent_id === ag.id);
+        const ov = await api.evalOverview(ag.id);
+        const finished = ov.runs.filter((r) => r.finished_at && r.config_label !== "concept");
+        const latest = finished[0] ?? null;
+        const best = finished.length ? Math.max(...finished.map((r) => r.score)) : null;
+        out.push({
+          agent_id: ag.id,
+          agent_name: ag.name,
+          total_cases: cases.length,
+          answer_cases: cases.filter((c) => c.mode === "antwoord").length,
+          workflow_cases: cases.filter((c) => c.mode === "werkstroom").length,
+          knowledge_cases: cases.filter((c) => c.mode === "kennis").length,
+          runs_count: finished.length,
+          latest_run_id: latest?.id ?? null,
+          latest_score: latest?.score ?? null,
+          latest_config: latest?.config_label ?? null,
+          latest_at: latest?.started_at ?? null,
+          best_score: best,
+          regression: ov.regression,
+        });
+      }
+      return out.sort((a, b) => {
+        const g = (x: (typeof out)[number]) => (x.regression ? 0 : x.total_cases > 0 && x.latest_score !== null ? 1 : x.total_cases > 0 ? 2 : 3);
+        return g(a) - g(b) || (a.latest_score ?? 101) - (b.latest_score ?? 101) || a.agent_name.localeCompare(b.agent_name);
       });
-      st.calls += cases.length;
-      st.tokens += 30 * cases.length;
-      const passed = results.filter((r) => r.passed).length;
-      const run: EvalRun = {
-        id: evalRuns.length + 1, agent_id: agentId, config_label: label, started_at: now(), finished_at: now(), cases: cases.length, passed,
-        score: Math.floor((passed * 100) / cases.length), tokens: 30 * cases.length, millis: 5 * cases.length, cost_cents: null, note: "",
+    },
+    async evalCompareModels(agentId, provider, model) {
+      if (stop.active) throw "Noodstop actief: modelvergelijking is gepauzeerd";
+      const p = provider.trim();
+      const m = model.trim();
+      if (!p) throw "Kies een geldige AI-aanbieder om mee te vergelijken";
+      if (!m) throw "Vul een geldig model in om mee te vergelijken (bijv. mule:v0.2 of qwen2.5:7b)";
+      const ag = agents.find((a) => a.id === agentId);
+      if (!ag) throw "Onbekende agent";
+      const bundle = await api.agentSettings(agentId);
+      const baseP = bundle.stored.config.model.primary.provider === "standaard" ? settings.ai_provider : bundle.stored.config.model.primary.provider;
+      const baseM = bundle.stored.config.model.primary.model || settings.ai_model;
+      const baseline_label = baseM ? `${baseP} · ${baseM}` : baseP;
+      const candidate_label = `${p} · ${m}`;
+      const draft: AgentConfig = structuredClone(bundle.stored.config);
+      draft.model.primary = { provider: p, model: m };
+      draft.model.fallback = null;
+      draft.model.local_first = null;
+      const baseline_run = await evalRunScoped(agentId, null, "antwoorden");
+      const candidate_run = await evalRunScoped(agentId, draft, "antwoorden");
+      const baseRes = evalResultsByRun.get(baseline_run.id) ?? [];
+      const candRes = evalResultsByRun.get(candidate_run.id) ?? [];
+      const candMap = new Map(candRes.map((r) => [r.case_id, r]));
+      const modeMap = new Map(evalCases.filter((c) => c.agent_id === agentId).map((c) => [c.id, c.mode]));
+      const cases = baseRes.map((b) => {
+        const c = candMap.get(b.case_id);
+        return {
+          case_id: b.case_id,
+          case_name: b.case_name,
+          mode: modeMap.get(b.case_id) ?? "antwoord",
+          baseline_passed: b.passed,
+          candidate_passed: c?.passed ?? false,
+          baseline_reason: b.reason,
+          candidate_reason: c?.reason ?? "Geen uitslag",
+          baseline_ms: b.millis,
+          candidate_ms: c?.millis ?? 0,
+          changed: b.passed !== (c?.passed ?? false),
+        };
+      });
+      append("Modelvergelijking gedaan", `${baseline_label} (${baseline_run.score}%) vs ${candidate_label} (${candidate_run.score}%)`, ag.name);
+      return {
+        agent_id: ag.id,
+        agent_name: ag.name,
+        baseline_label,
+        candidate_label,
+        baseline_run,
+        candidate_run,
+        score_delta: candidate_run.score - baseline_run.score,
+        duration_delta_ms: candidate_run.millis - baseline_run.millis,
+        tokens_delta: candidate_run.tokens - baseline_run.tokens,
+        cases,
       };
-      evalRuns.push(run);
-      evalResultsByRun.set(run.id, results);
-      append("Evaluatie gedaan", `${agent.name} (${label}): ${passed}/${cases.length} geslaagd (${run.score}%)`);
-      return { ...run };
     },
     async finopsPolicy() { return { ...mockFinops }; },
     async finopsPolicySave(policy) {
@@ -5378,6 +5557,37 @@ Map: ${folder ?? "~"}
     async toolLatency() {
       // Demo: er draait geen echt gereedschap, dus er is niets gemeten (geen verzonnen tijden).
       return [];
+    },
+    async speechLatency() {
+      const grouped = new Map<string, { ms: number; ok: boolean }[]>();
+      for (const row of mockSpeechTimings) {
+        const list = grouped.get(row.step) ?? [];
+        list.push({ ms: row.ms, ok: row.ok });
+        grouped.set(row.step, list);
+      }
+      const pct = (sorted: number[], p: number) => {
+        if (sorted.length === 0) return 0;
+        const rank = Math.max(1, Math.ceil((p * sorted.length) / 100));
+        return sorted[rank - 1];
+      };
+      return [...grouped.entries()]
+        .sort(([a], [b]) => a.localeCompare(b))
+        .map(([tool, rows]) => {
+          const recent = rows.slice(-200);
+          const ms = recent.map((r) => r.ms).sort((a, b) => a - b);
+          return {
+            tool,
+            count: recent.length,
+            p50_ms: pct(ms, 50),
+            p95_ms: pct(ms, 95),
+            failed: recent.filter((r) => !r.ok).length,
+          };
+        });
+    },
+    async recordSpeechTiming(step: string, ms: number, ok: boolean) {
+      const valid = ["spraak.luisteren", "spraak.voorlezen", "spraak.voorlezen_stream", "spraak.keten"];
+      if (!valid.includes(step)) throw new Error(`Onbekende spraakstap: ${step}`);
+      mockSpeechTimings.push({ step, ms: Math.max(0, Math.round(ms)), ok });
     },
     async workSteps(id) {
       return (workSteps.get(id) ?? []).map((x) => ({ ...x }));
@@ -6682,6 +6892,22 @@ Map: ${folder ?? "~"}
       if (settings.notify_budget) {
         for (const a of approvals.filter((x) => x.status === "geblokkeerd")) {
           if (enqueueNotification("budget", `Uitgave geblokkeerd — ${a.agent_name}: ${a.title} (${a.reason ?? "harde limiet bereikt"})`)) collected += 1;
+        }
+      }
+      if (settings.notify_briefing || settings.notify_tax) {
+        const staleRules = memories
+          .filter((m) => m.approved && ruleStale(m.checked_at))
+          .sort((a, b) => (a.checked_at ?? "").localeCompare(b.checked_at ?? "") || a.id - b.id);
+        for (const m of staleRules) {
+          const checked = m.checked_at ?? "";
+          if (
+            enqueueNotification(
+              "regel",
+              `Regel verlopen — ${m.title}: bron voor het laatst nagekeken op ${checked} (langer dan ${RULE_STALE_DAYS} dagen geleden). Kijk de bron na bij Geheugen voordat agents hem weer gebruiken.`
+            )
+          ) {
+            collected += 1;
+          }
         }
       }
       const hour = new Date().getHours();
@@ -8160,13 +8386,13 @@ Map: ${folder ?? "~"}
       if (locale !== "nl" && locale !== "en") {
         throw "Ondersteunde kennistalen zijn Nederlands en Engels";
       }
-      // Exactly the same 20 compiled public topics as the Rust backend.
+      // Exactly the same 55 compiled public topics as the Rust backend.
       // A demo never claims signed provenance or imports private memories.
       return rankLocalKnowledge(PUBLIC_KNOWLEDGE, query).map((row) => ({
         id: "starter:" + row.topic,
         topic: row.topic,
         title: locale === "nl" ? row.title_nl : row.title_en,
-        category: row.category as "rekenen" | "natuur" | "biologie" | "technologie",
+        category: row.category as "rekenen" | "natuur" | "biologie" | "technologie" | "ecommerce" | "administratie" | "marketing",
         explanation: locale === "nl" ? row.explanation_nl : row.explanation_en,
         origin: "bundled-starter" as const,
         source_url: null,
@@ -8182,7 +8408,7 @@ Map: ${folder ?? "~"}
       if (locale !== "nl" && locale !== "en") {
         throw "Ondersteunde kennistalen zijn Nederlands en Engels";
       }
-      if (!["alle", "rekenen", "natuur", "biologie", "technologie"].includes(group)) {
+      if (!["alle", "rekenen", "natuur", "biologie", "technologie", "ecommerce", "administratie", "marketing"].includes(group)) {
         throw "Onbekende kennisrubriek";
       }
       return PUBLIC_PRACTICE.map((item) => {
@@ -8193,7 +8419,7 @@ Map: ${folder ?? "~"}
         return {
           id: item.id,
           topic: item.topic,
-          category: article.category as "rekenen" | "natuur" | "biologie" | "technologie",
+          category: article.category as "rekenen" | "natuur" | "biologie" | "technologie" | "ecommerce" | "administratie" | "marketing",
           question: locale === "nl" ? item.question_nl : item.question_en,
           options: (locale === "nl" ? item.options_nl : item.options_en) as [string, string, string],
           correct_index: item.correct_index,
@@ -8217,7 +8443,7 @@ Map: ${folder ?? "~"}
         id: "starter:" + row.topic,
         topic: row.topic,
         title: locale === "nl" ? row.title_nl : row.title_en,
-        category: row.category as "rekenen" | "natuur" | "biologie" | "technologie",
+        category: row.category as "rekenen" | "natuur" | "biologie" | "technologie" | "ecommerce" | "administratie" | "marketing",
         explanation: locale === "nl" ? row.explanation_nl : row.explanation_en,
         origin: "bundled-starter" as const,
         source_url: null,
@@ -9280,6 +9506,27 @@ Map: ${folder ?? "~"}
               ? "Open Conversations in the sidebar to read any full conversation."
               : "Open Gesprekken in de zijbalk om een gesprek helemaal terug te lezen.";
             return `${head}\n\n${lines.join("\n")}\n\n${foot}`;
+          })()) ??
+          (await (async () => {
+            if (!vraagtEvaluatieOverzicht(t)) return null;
+            const en = /^(how are|agent evaluation|show agent|any agent|which agents)/i.test(t.trim());
+            const items = await api.evalTeamOverview();
+            const withCases = items.filter((x) => x.total_cases > 0);
+            if (!withCases.length) {
+              return en
+                ? "None of your agents have evaluation test cases yet. Add fixed test questions, workflow benchmarks or knowledge tests under Agents → Settings → Evaluations."
+                : "Geen van je agents heeft nog testgevallen. Leg vaste testvragen, werkstroom-benchmarks of kennismetingen vast bij Agents → Instellingen → Evaluaties.";
+            }
+            const regs = withCases.filter((x) => x.regression).length;
+            const head = en
+              ? `Agent evaluation overview (${withCases.length} agent(s) with tests${regs ? `, ${regs} regression(s)` : ""}, read-only):`
+              : `Evaluatieoverzicht van je agents (${withCases.length} agent(s) met testgevallen${regs ? `, ${regs} achteruitgang(en)` : ""}, alleen gelezen):`;
+            const lines = withCases.map((a) => {
+              const score = a.latest_score !== null ? `${a.latest_score}%` : en ? "not run yet" : "nog geen testronde";
+              const icon = a.regression ? "⚠️" : a.latest_score !== null && a.latest_score >= 80 ? "✅" : a.latest_score !== null ? "🟡" : "❔";
+              return `${icon} **${a.agent_name}**: ${score} — ${a.total_cases}${a.regression ? `\n  ↳ ${a.regression}` : ""}`;
+            });
+            return `${head}\n\n${lines.join("\n")}`;
           })()) ??
           (await markeringInGesprek(agent === "aria" ? "ceo" : agent, t, teMarkeren));
         if (reply !== null) {

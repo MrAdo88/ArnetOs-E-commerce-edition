@@ -2696,7 +2696,8 @@ zelf vraagt de zoekpagina te openen), \
 lezen. Voor een gewone informatievraag is internet_opzoeken sneller), \
 {{\"soort\": \"programma_openen\", \"naam\": \"<programma, bijv. Blender>\"}}, \
 {{\"soort\": \"scherm_openen\", \"scherm\": \"<scherm in ARNET, bijv. facturen>\"}}, \
-{{\"soort\": \"bestand_zoeken\", \"zoekterm\": \"<naam of woord>\"}}, \
+{{\"soort\": \"bestand_zoeken\", \"zoekterm\": \"<naam of woord>\"}} (alleen bestanden op deze computer; \
+\"zoek de goedkoopste laptop\", een product, een prijs of iets op internet is internet_opzoeken (B423)), \
 {{\"soort\": \"bestand_openen\", \"naam\": \"<bestandsnaam>\"}}, \
 {{\"soort\": \"hardware_tonen\"}}, {{\"soort\": \"arnet_code_status\"}}, \
 {{\"soort\": \"arnet_code_zoeken\", \"tekst\": \"<zoekwoorden>\"}}, \
@@ -3689,6 +3690,11 @@ fn respond_inner(
                 let q = vraagt_eerdere_gesprekken(text).unwrap_or_default();
                 let hits = crate::brain_core::zoek_gesprekken(conn, &q, Some(id), 8)?;
                 Some(format_past_hits(&q, &hits, lang == Lang::En))
+            }
+            // B427: "hoe scoren mijn agents?" / "zijn er achteruitgangen bij mijn agents?": team-evaluatieoverzicht zonder AI.
+            None if crate::evaluatie::vraagt_evaluatie_overzicht(text) => {
+                let ov = crate::brain_core::evaluatie_overzicht(conn)?;
+                Some(crate::evaluatie::overview_text(&ov, lang == Lang::En))
             }
             // B395: "dat was fout: …" / "dat was goed" na een antwoord: bewaren als testgeval in Evaluaties.
             None => markering_in_gesprek(conn, paths, &model_agent, text, te_markeren.as_ref().map(|(a, _)| a.as_str()), te_markeren.as_ref().map(|(_, v)| v.as_str()), lang)?,
@@ -6621,6 +6627,15 @@ mod tests {
         }
         assert!(TEKST_OPSTELLEN.contains("niets wat voor de gebruiker zelf") && TEKST_OPSTELLEN.contains("Je verstuurt zelf niets"));
         assert!(compact.len() * 2 < full.len(), "compact ({}) moet ruim kleiner blijven dan vol ({})", compact.len(), full.len());
+    }
+
+    #[test]
+    fn b423_productvraag_is_internet_opzoeken_geen_bestand_zoeken() {
+        let (_d, _p, conn) = setup();
+        let team = specialists(&conn).unwrap();
+        let full = system("ARIA", &team);
+        assert!(full.contains("alleen bestanden op deze computer"));
+        assert!(full.contains("\"zoek de goedkoopste laptop\", een product, een prijs of iets op internet is internet_opzoeken"));
     }
 
     #[test]

@@ -851,7 +851,17 @@ fn eval_overview(agent_id: String) -> Result<EvalBundle, String> {
 }
 
 #[tauri::command]
-fn eval_add_case(agent_id: String, name: String, prompt: String, expected: String, method: String) -> Result<evaluatie::EvalCase, String> {
+fn eval_add_case(agent_id: String, name: String, prompt: String, expected: String, method: String, mode: Option<String>, tools: Option<String>) -> Result<evaluatie::EvalCase, String> {
+    // Fase A (agentbenchmark): een werkstroomgeval doet de opdracht echt, met lees-gereedschap.
+    match mode.as_deref() {
+        Some(evaluatie::WERKSTROOM) => {
+            return evaluatie::add_workflow_case(&conn()?, &paths()?, &agent_id, &name, &prompt, &expected, &method, tools.as_deref().unwrap_or(""));
+        }
+        // Fase B: vindt ARNET bij de vraag de juiste kennis terug (zonder AI)?
+        Some(evaluatie::KENNIS) => return evaluatie::add_knowledge_case(&conn()?, &paths()?, &agent_id, &name, &prompt, &expected),
+        None | Some(evaluatie::ANTWOORD) => {}
+        Some(_) => return Err("Soort is 'antwoord' of 'werkstroom'".into()),
+    }
     evaluatie::add_case(&conn()?, &paths()?, &agent_id, &name, &prompt, &expected, &method)
 }
 
@@ -876,6 +886,20 @@ async fn eval_run(agent_id: String, config: Option<agentconfig::AgentConfig>) ->
     let p = paths()?;
     let settings = store::load_settings(&p)?;
     blocking(move || evaluatie::run(&db::open(&p)?, &p, &settings, &Endpoints::default(), &agent_id, config.as_ref())).await
+}
+
+/// B427: team-overzicht van alle agents, hun evaluatiescores en eventuele achteruitgangen (alleen lezen).
+#[tauri::command]
+fn eval_team_overview() -> Result<Vec<evaluatie::AgentEvalSummary>, String> {
+    arnet_core::brain_core::evaluatie_overzicht(&conn()?)
+}
+
+/// B427: eerlijke A/B-vergelijking van het opgeslagen model van een agent tegen een ander model, zonder opslaan.
+#[tauri::command]
+async fn eval_compare_models(agent_id: String, provider: String, model: String) -> Result<evaluatie::ModelCompareReport, String> {
+    let p = paths()?;
+    let settings = store::load_settings(&p)?;
+    blocking(move || evaluatie::compare_models(&db::open(&p)?, &p, &settings, &Endpoints::default(), &agent_id, &provider, &model)).await
 }
 
 // --- Verbeterlus (B63) ---
@@ -1229,6 +1253,18 @@ fn tool_registry() -> Result<Vec<arnet_core::capabilities::ToolEntry>, String> {
 #[tauri::command]
 fn tool_latency() -> Result<Vec<werk::ToolLatency>, String> {
     werk::tool_latency(&conn()?)
+}
+
+/// B433 (Harness 2.0): echte duur per stap van de spraakketen (P50/P95, laatste 200 keer).
+#[tauri::command]
+fn speech_latency() -> Result<Vec<werk::ToolLatency>, String> {
+    werk::speech_latency(&conn()?)
+}
+
+/// B433 (Harness 2.0): leg een spraakketen-meting vast vanuit de app (alleen vaste `SPRAAK_STAPPEN`, nooit spraaktekst).
+#[tauri::command]
+fn record_speech_chain_timing(step: String, ms: i64, ok: bool) -> Result<(), String> {
+    werk::record_speech_timing(&conn()?, &step, ms, ok)
 }
 
 /// Teambord (B111) van een hoofdopdracht; de gebruiker mag alle borden zien.
@@ -3337,6 +3373,8 @@ pub fn run() {
             eval_results,
             eval_add_starter,
             eval_run,
+            eval_team_overview,
+            eval_compare_models,
             improve_overview,
             improve_set_policy,
             improve_propose,
@@ -3360,6 +3398,8 @@ pub fn run() {
             leerbank_versturen,
             leerbank_intrekken,
             tool_latency,
+            speech_latency,
+            record_speech_chain_timing,
             tool_registry,
             dev_activity,
             codeerhulp_overzicht,

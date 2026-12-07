@@ -17,7 +17,7 @@ founder of een native test het bevestigt (zie `BLOCKERS.md`).
 | Persistent Memory | 10% | 6/6: bronnen ✔, goedkeuren/wijzigen/wissen ✔, geheimen geweigerd ✔, werk hervat na herstart ✔, reden modelkeuze bewaard ✔ (B230), tegenstrijdig/verouderd gemarkeerd ✔ (B233) | 10,0 | TESTED |
 | Multi-Agent | 10% | 6/6: delegeren met grenzen ✔, rechten ontvanger ✔, niet dubbel ✔, gecontroleerde overdracht ✔, belasting ✔, ARIA legt uit wie wat doet ✔ (B235, uit de echte gegevens) | 10,0 | TESTED |
 | Security & Permissions | 5% | 6/6: noodstop ✔, goedkeuring/limieten ✔, keyring ✔, injectie ✔, SSRF ✔, profielen Aanbevolen/Aangepast(=Uitgebreid)/Ontwikkelaar ✔ (B234) | 5,0 | TESTED |
-| UI, Monitoring & Latency | 5% | 5/5: live venster ✔, echte dashboardcijfers ✔, kosten zichtbaar ✔, P50/P95 per gereedschap ✔ (B230), spoor per opdracht met model ✔ (B233). Nog niet: latency van de spraakketen in de kern bewaren | 5,0 | TESTED |
+| UI, Monitoring & Latency | 5% | 5/5: live venster ✔, echte dashboardcijfers ✔, kosten zichtbaar ✔, P50/P95 per gereedschap ✔ (B230), spoor per opdracht met model ✔ (B233), latency van de spraakketen in de kern bewaard en zichtbaar (P50/P95) ✔ (B433) | 5,0 | TESTED |
 | End-to-End Acceptance | 5% | 20/20 getest tegen nagebootste diensten (`ACCEPTANCE.md`) | 5,0 | TESTED |
 | **Totaal** | 100% | | **100% geautomatiseerd getest (tegen nagebootste diensten)** | |
 
@@ -25,6 +25,7 @@ founder of een native test het bevestigt (zie `BLOCKERS.md`).
 - **Live geverifieerd op echte Windows-laptop (`i7-10510U`, 15,8 GB RAM, `MX250` 2 GB, Ollama `127.0.0.1:11434`):**
   - Native Windows binaries (`arnet-command-center.exe` met ingebouwde productie-UI via `--features tauri/custom-protocol`, en `arnet-agentd.exe`) gebouwd en gestart zonder crash (side-by-side met `WEBVIEW2_USER_DATA_FOLDER`).
   - `b252_live_windows_ollama_e2e_uat` (109,27 s): echte SQLite V67-database op schijf heropend + persistent geheugen (`Focusproduct Q4`) teruggelezen in live 4-staps Task Commander-plan via `qwen2.5:1.5b` + native JSON-schema; `ai_local_only` blokkeert OpenAI zonder netwerkaanroep (T17); 0-AI directe routing; gegronde live ARIA-chat; echte `ai_usage` P50-latency (62.102 ms, 2.914+313 tokens, € 0,00); echte Windows hardware-detectie; echte stille Windows-toastmelding (`OK`); live noodstop op alle 5 orchestrators (T20).
+- **Live gemeten op een kopie van de echte gegevens (B426, 06-12-2026, `qwen2.5:7b` via Ollama):** upgrade echte database naar V86 ✔; kennismeting 26/26 herinneringen teruggevonden ✔; agentbenchmark Finance met echt `gegevens.vraag` en eindcontrole geslaagd ✔ (32 min op de processor); "alleen gratis AI" weigerde de echte betaalde instelling ✔. Opnieuw meten: `cargo test --lib echte_meting_fase_c -- --ignored --nocapture`.
 - **Nog NIET live geverifieerd (geen echte externe testaccounts/sleutels):** echte Shopify-, WooCommerce-, bol.com-, Meta Ads-, Google/GA4/YouTube-, Gmail-/IMAP- en betaalde cloud-AI-accounts, echte microfoon/spraak-UAT, en macOS/Linux-releasebundels (GitHub Actions billing geblokkeerd).
 
 ## Gedaan in deze fase

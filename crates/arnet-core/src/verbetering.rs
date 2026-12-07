@@ -270,11 +270,13 @@ pub fn test(conn: &Connection, paths: &Paths, settings: &Settings, endpoints: &E
         set_status(conn, id, "afgewezen", "De instellingen zijn intussen gewijzigd; maak een nieuw voorstel")?;
         return get(conn, id);
     }
-    if evaluatie::list_cases(conn, &imp.agent_id)?.is_empty() {
+    if !evaluatie::list_cases(conn, &imp.agent_id)?.iter().any(|c| c.mode == evaluatie::ANTWOORD) {
         return Err("Leg eerst testvragen vast (tabblad Evaluaties); zonder testset kan niets eerlijk vergeleken worden".into());
     }
-    let before = evaluatie::run(conn, paths, settings, endpoints, &imp.agent_id, None)?;
-    let after = evaluatie::run(conn, paths, settings, endpoints, &imp.agent_id, Some(&apply(&stored.config, &imp.candidate)))?;
+    // Fase A: beide rondes op precies dezelfde gevallen. Werkstroomgevallen draaien alleen met opgeslagen
+    // instellingen, dus de vergelijking met een voorstel gebruikt alleen de antwoordgevallen.
+    let before = evaluatie::run_antwoorden(conn, paths, settings, endpoints, &imp.agent_id, None)?;
+    let after = evaluatie::run_antwoorden(conn, paths, settings, endpoints, &imp.agent_id, Some(&apply(&stored.config, &imp.candidate)))?;
     conn.execute(
         "UPDATE improvements SET score_before = ?1, score_after = ?2, run_before = ?3, run_after = ?4, updated_at = ?5 WHERE id = ?6",
         params![before.score, after.score, before.id, after.id, now(), id],
