@@ -202,5 +202,56 @@
       "A processor"
     ],
     "correct_index": 2
+  },
+  {
+    "id": "practice:break-even-roas",
+    "topic": "break-even-roas",
+    "question_nl": "Wat is de break-even ROAS bij een brutomarge van 40 procent (0,40)?",
+    "question_en": "What is the break-even ROAS with a 40 percent (0.40) gross margin?",
+    "options_nl": [
+      "1,4",
+      "2,5",
+      "4,0"
+    ],
+    "options_en": [
+      "1.4",
+      "2.5",
+      "4.0"
+    ],
+    "correct_index": 1
+  },
+  {
+    "id": "practice:reorder-point",
+    "topic": "reorder-point",
+    "question_nl": "Hoe bereken je het herbestelpunt voor je voorraad?",
+    "question_en": "How do you calculate the reorder point for inventory?",
+    "options_nl": [
+      "Gemiddelde dagverkoop maal levertijd plus veiligheidsvoorraad",
+      "Verkoopprijs gedeeld door het aantal foto's",
+      "Alleen het aantal retouren van vorige maand"
+    ],
+    "options_en": [
+      "Average daily sales times supplier lead time plus safety stock",
+      "Selling price divided by the number of photos",
+      "Only last month's return count"
+    ],
+    "correct_index": 0
+  },
+  {
+    "id": "practice:cashflow-vs-profit",
+    "topic": "cashflow-vs-profit",
+    "question_nl": "Waarom kan een winstgevende webshop toch krap bij kas zitten?",
+    "question_en": "Why can a profitable webshop still face tight cash flow?",
+    "options_nl": [
+      "Omdat winst automatisch van de bankrekening verdwijnt",
+      "Omdat productfoto's altijd kasgeld kosten",
+      "Door voorfinanciering van voorraad, openstaande facturen of btw-afdracht"
+    ],
+    "options_en": [
+      "Because profit automatically disappears from the bank account",
+      "Because product photos always consume cash",
+      "Because inventory prepayments, unpaid invoices or tax remittances consume cash first"
+    ],
+    "correct_index": 2
   }
 ]

@@ -27,6 +27,14 @@ Legenda: ✅ klaar · 🔄 bezig · ⏳ nog niet gestart · ⛔ geblokkeerd
 - **Vakwerk-stijlregels in de praktijk bewezen:** alle 4 nieuwe regels (hol cliché `b07`, te kort `ab01`, kale opsomming `ab08`, AI-inleiding `ab09`) vingen echte uitvoerfouten.
 - **Eerlijk open:** 1 herhaling zonder opwarmen (`HERHALINGEN=1`, `OPWARMEN=0`), alleen 1,5B-modellen (`7B` nog niet gemeten), en voorbeeldantwoorden nog na te kijken door de founder.
 
+## E-commerce & ondernemen vakkennis in de offline Kenniskluis (B429) (07-12)
+
+✅ Samengevoegd (PR #649, 07-12).
+**Veranderd:**
+- **15 schone, tweetalige (NL/EN) e-commerce- & ondernemersonderwerpen (`brain-public-knowledge-v62.json`, rubriek `ecommerce`, 20 → 35 onderwerpen):** o.a. *Brutomarge*, *Break-even ROAS*, *Conversieratio (CRO)*, *AOV*, *CAC*, *LTV*, *Herbestelpunt*, *Kasstroom vs. winst*, *Verlaten winkelwagen*, *Retouren verminderen*, *Sterke producttekst*, *Advertenties diagnosticeren*, *Prijsstrategie*, *E-mailretentie* en *Klantenservice en de-escalatie*. 100% eigen tekst, zonder auteursrechtelijke ruis; via `brain_core::kennis` automatisch beschikbaar voor Dunky, Mule, Ollama en cloud-AI (als V58-gegevens).
+- **3 bijpassende oefenvragen (`brain-public-practice-v65.json`, `brain_practice.rs`, 12 → 15 vragen)** en rubriek **E-commerce & ondernemen** in `PublicKnowledgePanel.tsx`, `PublicKnowledgePractice.tsx`, `brain-search.ts`, `mock.ts` en `types.ts` (`MAX_KNOWLEDGE_HITS` = 50 in Rust en TS).
+**Niet getest:** live in de gebouwde Windows/macOS/Linux desktop-app.
+
 ## Vakgebied-benchmark uitgebreid naar 110 e-commerce-taken, 2 extra vakgebieden en vakwerk-stijlregels (B428, ARNET-modellen fase 4) (07-12)
 
 ✅ Samengevoegd (PR #648, 07-12).

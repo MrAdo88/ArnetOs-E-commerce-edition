@@ -51,8 +51,8 @@ export function PublicKnowledgePanel() {
   const filtered = results.filter((hit) => category === "alle" || hit.category === category);
   const visible = filtered.slice(0, visibleCount);
   const suggestions = language === "nl"
-    ? ["procent", "fotosynthese", "zwaartekracht", "algoritme"]
-    : ["percent", "photosynthesis", "gravity", "algorithm"];
+    ? ["roas", "brutomarge", "herbestelpunt", "procent", "fotosynthese"]
+    : ["roas", "margin", "reorder", "percent", "photosynthesis"];
   const explore = (term: string) => {
     setCategory("alle");
     setQuery(term);
@@ -60,14 +60,14 @@ export function PublicKnowledgePanel() {
   };
   const categoryName: Record<string, string> = {
     rekenen: "rekenen", natuur: "natuur", biologie: "biologie",
-    technologie: "technologie", openbaar: "openbare kennis",
+    technologie: "technologie", ecommerce: "e-commerce", openbaar: "openbare kennis",
   };
 
   return (
     <section className="card stack" aria-label="ARNET Brain algemene kennis">
       <h3 className="section-title"><BookOpen size={18} aria-hidden /> ARNET Brain · algemene kennis</h3>
       <p className="muted">
-        Ontdek 20 meegeleverde kennisonderwerpen in het Nederlands of Engels, gratis en offline. Dit gebruikt geen AI-tokens en leest geen privégeheugen van agents.
+        Ontdek 35 meegeleverde kennisonderwerpen (waaronder 15 e-commerce- en ondernemersonderwerpen) in het Nederlands of Engels, gratis en offline. Dit gebruikt geen AI-tokens en leest geen privégeheugen van agents.
         Ondertekende openbare kennis verschijnt hier pas nadat de herkomstcontrole is geslaagd.
       </p>
       <PublicKnowledgeAnswer key={language} backend={backend} language={language} />
@@ -109,6 +109,7 @@ export function PublicKnowledgePanel() {
             <option value="natuur">Natuurwetenschap</option>
             <option value="biologie">Biologie</option>
             <option value="technologie">Technologie</option>
+            <option value="ecommerce">E-commerce & ondernemen</option>
             <option value="openbaar">Ondertekende openbare kennis</option>
           </select>
         </label>

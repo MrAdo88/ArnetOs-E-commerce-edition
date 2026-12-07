@@ -3463,7 +3463,7 @@ export interface PublicKnowledgeHit {
   id: string;
   topic: string;
   title: string;
-  category: "rekenen" | "natuur" | "biologie" | "technologie" | "openbaar";
+  category: "rekenen" | "natuur" | "biologie" | "technologie" | "ecommerce" | "openbaar";
   explanation: string;
   origin: "bundled-starter" | "signed-public-cache";
   source_url: string | null;
@@ -3477,7 +3477,7 @@ export interface PublicKnowledgeHit {
 export interface PublicPracticeQuestion {
   id: string;
   topic: string;
-  category: "rekenen" | "natuur" | "biologie" | "technologie";
+  category: "rekenen" | "natuur" | "biologie" | "technologie" | "ecommerce";
   question: string;
   options: [string, string, string];
   correct_index: number;
