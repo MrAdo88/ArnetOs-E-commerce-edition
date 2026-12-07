@@ -168,11 +168,78 @@ const STRATEGY_OR_HOWTO: [&str; 16] = [
     "how do i", "how can i", "how to ", "how should", "how do we",
     "tips voor", "ideeen voor", "ideeën voor", "advies over",
 ];
+/// FastPath fase 3: een open vraag (waarom, mening, advies, hoe schrijf je …) is geen vraag naar de stand, ook al staat
+/// er "omzet" of "factuur" in. Hele woorden aan het begin, of een stuk van de zin.
+const OPEN_VRAAG: [&str; 37] = [
+    "waarom", "hoezo", "hoe komt", "hoe kwam", "waardoor", "hoe schrijf", "hoe stuur", "hoe werkt", "hoe werken", "hoe zorg", "hoe zou", "hoe doe", "hoe begin", "hoe voer",
+    "wat vind", "wat denk", "wat raad", "wat zou", "wat als", "wat moet ik doen", "wat betekent", "wat zijn goede", "wat is een ", "goed genoeg", "voldoende om",
+    "why", "how come", "how does", "how would", "what do you think", "what would", "what if", "what does", "what is a ", "what are good", "good enough", "enough to",
+];
 const FILE_SEARCH_PREFIX: [&str; 7] = ["waar is ", "waar staat ", "zoek ", "vind ", "find ", "search ", "open "];
 const COMPOUND_COMMAND: [&str; 10] = [
     " en maak ", " en stuur ", " en verstuur ", " en schrijf ", " en zet ",
     " and create ", " and send ", " and make ", " and write ", " and set ",
 ];
+
+/// `deel` staat in `t` en begint daar bij een nieuw woord.
+fn bevat_vanaf_woord(t: &str, deel: &str) -> bool {
+    t.match_indices(deel).any(|(i, _)| !t[..i].chars().next_back().is_some_and(char::is_alphanumeric))
+}
+
+/// FastPath fase 3: hoe zeker is de wegwijzer? Alleen `Zeker` mag de AI in de chat overslaan.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Zekerheid {
+    /// Elk woord van de vraag is bekend en het antwoord dekt de hele vraag.
+    Zeker,
+    /// Het onderwerp is herkend, maar er staat iets bij wat een vast antwoord niet kan weten.
+    Twijfel,
+    Onbekend,
+}
+
+// Vraagwoorden en opvulling die niets aan de vraag veranderen.
+const VULLING: [&str; 41] = [
+    "hoe", "hoeveel", "wat", "welke", "is", "was", "waren", "zijn", "staan", "staat", "ging", "gaat", "heb", "hebben", "we", "ik", "wij", "mijn", "onze", "ons", "de", "het", "er", "in", "van", "met",
+    "nu", "nog", "deze", "dit", "voor", "op", "mij", "totale", "totaal", "gemaakt", "gehad", "aria", "hoi", "eigenlijk", "even",
+];
+const PERIODE: [&str; 3] = ["vandaag", "week", "maand"];
+
+/// Elk woord moet bekend zijn. "Hoe was de omzet vorige week?", "… van Jansen", "… vergeleken met mei" heeft een woord
+/// dat het vaste antwoord niet kent: dan is het twijfel en antwoordt de AI, die het gesprek en dezelfde cijfers heeft.
+pub fn zekerheid(text: &str) -> (Route, Zekerheid) {
+    let route = route(text);
+    let t = text.trim().to_lowercase();
+    let w: Vec<&str> = t.split(|c: char| !c.is_alphanumeric()).filter(|w| !w.is_empty()).collect();
+    let periodes = PERIODE.iter().filter(|p| w.contains(p)).count();
+    let heeft = |l: &[&str]| w.iter().any(|x| l.contains(x));
+    let bekend = |extra: &[&str]| w.iter().all(|x| VULLING.contains(x) || PERIODE.contains(x) || extra.contains(x));
+    // "Wat is omzet?" vraagt uitleg; "wat is mijn omzet" of "hoeveel …" vraagt de stand.
+    let eigen = heeft(&["mijn", "onze", "we", "ik", "wij", "ons", "mij", "hoeveel", "welke", "ging", "staan", "staat", "lopen"]) || periodes == 1;
+    let zeker = match &route {
+        Route::Overig => return (route, Zekerheid::Onbekend),
+        Route::WieDoetWat => true,
+        // Zonder periode zou ARNET er zelf een kiezen; twee periodes passen niet in één antwoord.
+        // "Wat verkoop ik deze maand?" vraagt om producten, niet om een totaal.
+        Route::DataVraag { onderwerp: "verkoop", .. } => periodes == 1 && !w.windows(2).any(|p| matches!(p, ["verkoop", "ik"] | ["ik", "verkoop"] | ["verkopen", "we" | "wij"] | ["we" | "wij", "verkopen"])) && bekend(&["verkoop", "verkopen", "omzet", "bestellingen", "binnengekomen"]),
+        Route::DataVraag { onderwerp: "bestverkocht", .. } => {
+            periodes == 1 && bekend(&["best", "meest", "verkopende", "verkochte", "verkocht", "bestverkopende", "bestverkochte", "product", "producten", "bestseller", "bestsellers"])
+        }
+        // Het vaste antwoord gaat over openstaande facturen.
+        Route::DataVraag { onderwerp: "facturen", .. } => periodes == 0 && eigen && heeft(&["open", "openstaande", "laat"]) && bekend(&["facturen", "open", "openstaande", "te", "laat"]),
+        Route::DataVraag { onderwerp: "goedkeuringen", .. } => periodes == 0 && eigen && bekend(&["goedkeuringen", "goedkeuring", "goedkeuren", "wacht", "wachten", "moet", "open", "openstaande"]),
+        Route::DataVraag { onderwerp: "taken", .. } => periodes == 0 && eigen && bekend(&["taken", "open", "openstaande", "lopen", "lopende"]),
+        // Het vaste antwoord gaat altijd over vandaag.
+        Route::DataVraag { onderwerp: "logboek", .. } => heeft(&["vandaag"]) && periodes == 1 && bekend(&["logboek", "actielogboek"]),
+        Route::DataVraag { onderwerp: "automatiseringen", .. } => periodes == 0 && eigen && bekend(&["automatiseringen", "routines", "automatische", "lopen", "aan", "actief"]),
+        Route::DataVraag { .. } => false,
+        Route::WinkelStatus => periodes == 0 && bekend(&["winkel", "winkels", "webshop", "shopify", "woocommerce", "bol", "com", "gekoppeld", "verbonden", "aangesloten", "al", "goed"]),
+        Route::KoppelHulp { .. } => {
+            // Precies één kanaal genoemd: "hoe koppel ik Shopify aan WooCommerce?" is iets anders.
+            let kanalen = [&["shopify"][..], &["woocommerce", "wordpress"], &["bol"]].iter().filter(|k| heeft(k)).count();
+            periodes == 0 && kanalen == 1 && bekend(&["koppel", "verbind", "sluit", "aan", "shopify", "woocommerce", "wordpress", "bol", "com", "winkel", "webshop", "arnet"])
+        }
+    };
+    (route, if zeker { Zekerheid::Zeker } else { Zekerheid::Twijfel })
+}
 
 pub fn route(text: &str) -> Route {
     let t = text.trim().to_lowercase();
@@ -204,6 +271,7 @@ pub fn route(text: &str) -> Route {
         return Route::WinkelStatus;
     }
     if STRATEGY_OR_HOWTO.iter().any(|p| t.contains(p))
+        || OPEN_VRAAG.iter().any(|p| bevat_vanaf_woord(&t, p))
         || FILE_SEARCH_PREFIX.iter().any(|p| t.starts_with(p))
         || COMPOUND_COMMAND.iter().any(|p| t.contains(p))
     {
@@ -303,6 +371,14 @@ pub(crate) const TEST_VERWIJST_NIET: [&str; 14] = [
     "ik denk dat de mutsen op zijn", "open Downloads", "Wie doet wat in mijn team?", "Hoe gaat het?", "is het weer morgen goed?", "Hoi",
 ];
 
+/// Open vragen met een bekend onderwerpwoord (zelfde lijst als `TEST_OPEN_VRAAG` in `ariaIntent.ts`).
+#[cfg(test)]
+pub(crate) const TEST_OPEN_VRAAG: [&str; 16] = [
+    "waarom daalt mijn omzet?", "hoe komt het dat mijn omzet daalt?", "wat vind je van mijn verkoop?", "is mijn omzet goed genoeg om iemand aan te nemen?",
+    "wat zijn goede taken voor een stagiair?", "hoe schrijf ik een factuur?", "Hoe werkt een factuur?", "Wat betekent omzet?", "Wat zou jij doen aan mijn verkoop?", "wat is een factuur?",
+    "Why are my sales down?", "What do you think of my revenue?", "How does an invoice work?", "Weet je waarom de verkoop vandaag laag is?", "Wat als mijn omzet halveert?", "Is my revenue good enough to hire?",
+];
+
 #[cfg(test)]
 pub(crate) const TEST_JA: [&str; 28] = [
     "Ja", "jazeker", "Zeker!", "Prima", "Goed", "Is goed", "Oké", "oke", "OK", "Doe maar", "Ga maar door", "Akkoord", "Klopt",
@@ -381,6 +457,33 @@ mod tests {
         ] {
             assert_eq!(route(t), Overig, "{t}");
         }
+    }
+
+    #[test]
+    fn fastpath_open_vragen_gaan_niet_naar_een_vast_antwoord() {
+        for t in TEST_OPEN_VRAAG {
+            assert_eq!(zekerheid(t), (Route::Overig, Zekerheid::Onbekend), "{t}");
+        }
+    }
+
+    #[test]
+    fn fastpath_alleen_zeker_als_elk_woord_bekend_is() {
+        for t in [
+            "Hoe ging de verkoop deze week?", "Hoeveel omzet heb ik vandaag?", "wat is mijn omzet deze maand", "Welke facturen zijn te laat?", "Hoeveel goedkeuringen wachten er?", "Wat wacht op mij?",
+            "Welke taken lopen nog?", "Wat staat er vandaag in het logboek?", "Staan mijn automatische routines aan?", "Is mijn winkel gekoppeld?", "Hoe koppel ik Shopify?", "Wat is mijn best verkopende product deze maand?",
+            "Wie doet wat in mijn team?",
+        ] {
+            assert_eq!(zekerheid(t).1, Zekerheid::Zeker, "{t}");
+        }
+        for t in [
+            "Wat is omzet?", "Wat zijn taken?", "wat zijn facturen", "Hoe was de omzet vorige week?", "Hoeveel omzet heb ik?", "Wat is de omzet van gisteren?", "Hoeveel omzet heb ik deze week en deze maand?",
+            "Welke facturen van Jansen zijn te laat?", "Is mijn omzet deze week goed?", "Is de omzet deze week hoger dan in mei?", "Welke taken heeft Marketing?", "Hoeveel bestellingen deze week uit België?",
+            "Wat stond er deze week in het logboek?", "Welke facturen zijn vandaag te laat?", "Is mijn winkel gekoppeld met Instagram?", "Hoe koppel ik Shopify aan Gmail?", "Hoeveel verkoop ik deze week niet?",
+            "Welke taken moet ik vandaag eerst doen?", "Wat verkoop ik deze maand?", "Hoeveel facturen heb ik gemaakt?", "Hoe koppel ik Shopify aan WooCommerce?", "Hoe koppel ik mijn winkel?", "wat is mijn omzet deze week in dollars", "Hoe staan mijn facturen en taken?",
+        ] {
+            assert_eq!(zekerheid(t).1, Zekerheid::Twijfel, "{t}");
+        }
+        assert_eq!(zekerheid("Hoi").1, Zekerheid::Onbekend);
     }
 
     #[test]

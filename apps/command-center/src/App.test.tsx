@@ -1401,6 +1401,16 @@ describe("Command Center", () => {
     await waitFor(async () => expect((await backend.getSettings()).fastpath_cache_dagen).toBe(3));
   });
 
+  it("Geheugen en snelheid (FastPath fase 3): vaste vragen zonder AI staat uit en is aan te zetten", async () => {
+    const backend = createMockBackend();
+    render(<App backend={backend} />);
+    const kaart = within(await openGeheugen());
+    const router = (await kaart.findByRole("checkbox", { name: /Vaste vragen zonder AI/ })) as HTMLInputElement;
+    expect(router.checked).toBe(false);
+    fireEvent.click(router);
+    await waitFor(async () => expect((await backend.getSettings()).fastpath_router).toBe(true));
+  });
+
   it("Alleen gratis AI op deze computer (B230): schakelaar bij AI & Agents slaat meteen op", async () => {
     const backend = createMockBackend();
     render(<App backend={backend} />);

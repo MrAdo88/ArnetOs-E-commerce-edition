@@ -113,6 +113,8 @@ pub struct Settings {
     pub fastpath_sessie: bool,
     /// Neural FastPath fase 2: uitleg van begrippen en algemene sjablonen hergebruiken zonder de AI. Standaard uit.
     pub fastpath_cache: bool,
+    /// Neural FastPath fase 3: zeker herkende vragen over de eigen stand beantwoordt ARNET zelf, zonder AI. Standaard uit.
+    pub fastpath_router: bool,
     /// Grenzen van de antwoordcache: aantal antwoorden, MB en dagen houdbaar.
     pub fastpath_cache_max: u32,
     pub fastpath_cache_mb: u32,
@@ -329,6 +331,7 @@ impl Default for Settings {
             geheugen_drempels_mb: crate::resourcemonitor::DREMPELS_MB,
             fastpath_sessie: false,
             fastpath_cache: false,
+            fastpath_router: false,
             fastpath_cache_max: crate::fastpath::MAX_ANTWOORDEN,
             fastpath_cache_mb: crate::fastpath::MAX_MB,
             fastpath_cache_dagen: crate::fastpath::MAX_DAGEN,
