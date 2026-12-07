@@ -640,6 +640,10 @@ export interface Backend {
   /** B230: echte duur per gereedschap (P50/P95). */
   toolLatency(): Promise<ToolLatency[]>;
   resourceMonitor(): Promise<ResourceMonitor>;
+  /** B433 (Harness 2.0): echte duur per stap van de spraakketen (P50/P95). */
+  speechLatency(): Promise<ToolLatency[]>;
+  /** B433 (Harness 2.0): leg een spraakketen-meting vast in de kern (nooit gesproken tekst). */
+  recordSpeechTiming(step: string, ms: number, ok: boolean): Promise<void>;
   /** B234: één register van al het gereedschap. */
   toolRegistry(): Promise<ToolEntry[]>;
   /** Ontwikkelactiviteit (B167): echte stappen, werkkopieën, downloads en vaardigheden. */
@@ -1450,6 +1454,8 @@ export const tauriBackend: Backend = {
   leerbankIntrekken: (id) => invoke("leerbank_intrekken", { id }),
   toolLatency: () => invoke("tool_latency"),
   resourceMonitor: () => invoke("resource_monitor"),
+  speechLatency: () => invoke("speech_latency"),
+  recordSpeechTiming: (step, ms, ok) => invoke("record_speech_chain_timing", { step, ms: Math.max(0, Math.round(ms)), ok }),
   toolRegistry: () => invoke("tool_registry"),
   devActivity: () => invoke("dev_activity"),
   codeerhulpOverzicht: () => invoke("codeerhulp_overzicht"),

@@ -1138,6 +1138,73 @@ export function vraagtEvaluatieOverzicht(text: string): boolean {
   ].some((p) => t.includes(p));
 }
 
+// B434: "welke regels zijn verlopen?"; zelfde herkenning als `geheugen::vraagt_verlopen_regels`.
+export function vraagtVerlopenRegels(text: string): boolean {
+  const t = text.toLowerCase().replace(/[^\p{L}\p{N}\s]+/gu, " ").replace(/\s+/g, " ").trim();
+  if (["hoe werkt", "wat is een", "uitleg", "onthoud dat", "how does", "what is an", "remember that"].some((p) => t.includes(p))) return false;
+  return [
+    "verlopen regels",
+    "regels zijn verlopen",
+    "regel is verlopen",
+    "regels verlopen",
+    "welke regels moet ik nakijken",
+    "regels om na te kijken",
+    "regels die verlopen zijn",
+    "expired rules",
+    "stale rules",
+    "which rules are expired",
+    "are any rules expired",
+    "which rules need review",
+    "rules need review",
+  ].some((p) => t.includes(p));
+}
+
+// B434: "welke facturen zijn te laat?" / "openstaande facturen"; zelfde herkenning als `facturatie::vraagt_openstaande_facturen`.
+export function vraagtOpenstaandeFacturen(text: string): boolean {
+  const t = text.toLowerCase().replace(/[^\p{L}\p{N}\s]+/gu, " ").replace(/\s+/g, " ").trim();
+  if (
+    [
+      "maak een",
+      "schrijf een",
+      "hoe maak",
+      "hoe werkt",
+      "wat moet er op",
+      "wat is een",
+      "uitleg",
+      "stuur een",
+      "verstuur een",
+      "create an",
+      "make an",
+      "how do i",
+      "how does",
+      "send a",
+      "what should be on",
+    ].some((p) => t.includes(p))
+  ) {
+    return false;
+  }
+  return [
+    "openstaande facturen",
+    "te late facturen",
+    "facturen zijn te laat",
+    "facturen te laat",
+    "vervallen facturen",
+    "onbetaalde facturen",
+    "facturen nog niet betaald",
+    "facturen zijn nog niet betaald",
+    "facturen staan nog open",
+    "facturen staan open",
+    "overzicht van mijn facturen",
+    "hoe staan mijn facturen",
+    "overdue invoices",
+    "unpaid invoices",
+    "open invoices",
+    "which invoices are overdue",
+    "are there overdue invoices",
+    "invoices are unpaid",
+  ].some((p) => t.includes(p));
+}
+
 // B395: een antwoord markeren als fout of goed; zelfde regels als `assistent::markering` en `assistent::vraagt_markeringen`.
 export const MARKERING_NAAM = ["Gemarkeerd fout: ", "Gemarkeerd goed: "];
 export function markering(text: string): [boolean, string] | null {
@@ -1178,6 +1245,7 @@ export function createMockBackend(
   } = {},
 ): Backend {
   let edition = mockEdition(editionId);
+  const mockSpeechTimings: { step: string; ms: number; ok: boolean }[] = [];
   let mockFinops = { cents_per_request: null as number | null, cents_per_day: null as number | null, cents_per_month: null as number | null };
   let utmLinks: UtmLink[] = [];
   const vatFiled = new Map<string, { filed_at: string; payable: number; snapshot: Record<string, number> }>();
@@ -1671,6 +1739,16 @@ export function createMockBackend(
       const titles = staleRules.slice(0, 3).map((m) => m.title).join(", ");
       const more = staleRules.length > 3 ? ` (+${staleRules.length - 3} meer)` : "";
       lines.push(`• Verlopen regels (langer dan ${RULE_STALE_DAYS} dagen niet nagekeken, agents gebruiken ze niet): ${staleRules.length} (${titles}${more})`);
+    }
+    const todayDay = localDay();
+    const overdueInvoices = invoices
+      .filter((i) => i.status === "verstuurd" && Boolean(i.due_date) && (i.due_date ?? "") < todayDay)
+      .sort((a, b) => (a.due_date ?? "").localeCompare(b.due_date ?? "") || a.id - b.id);
+    if (overdueInvoices.length > 0) {
+      const overdueCents = overdueInvoices.reduce((sum, i) => sum + i.totals.total_cents, 0);
+      const top = overdueInvoices.slice(0, 3).map((i) => `${i.number ?? "#"} (${i.customer_name})`).join(", ");
+      const more = overdueInvoices.length > 3 ? ` (+${overdueInvoices.length - 3} meer)` : "";
+      lines.push(`• Te late facturen: ${overdueInvoices.length} (totaal ${formatCents(overdueCents)}; ${top}${more})`);
     }
     const hour = new Date().getHours();
     const hello = hour >= 5 && hour <= 11 ? "Goedemorgen" : hour >= 12 && hour <= 17 ? "Goedemiddag" : "Goedenavond";
@@ -5583,6 +5661,37 @@ Map: ${folder ?? "~"}
     async toolLatency() {
       // Demo: er draait geen echt gereedschap, dus er is niets gemeten (geen verzonnen tijden).
       return [];
+    },
+    async speechLatency() {
+      const grouped = new Map<string, { ms: number; ok: boolean }[]>();
+      for (const row of mockSpeechTimings) {
+        const list = grouped.get(row.step) ?? [];
+        list.push({ ms: row.ms, ok: row.ok });
+        grouped.set(row.step, list);
+      }
+      const pct = (sorted: number[], p: number) => {
+        if (sorted.length === 0) return 0;
+        const rank = Math.max(1, Math.ceil((p * sorted.length) / 100));
+        return sorted[rank - 1];
+      };
+      return [...grouped.entries()]
+        .sort(([a], [b]) => a.localeCompare(b))
+        .map(([tool, rows]) => {
+          const recent = rows.slice(-200);
+          const ms = recent.map((r) => r.ms).sort((a, b) => a - b);
+          return {
+            tool,
+            count: recent.length,
+            p50_ms: pct(ms, 50),
+            p95_ms: pct(ms, 95),
+            failed: recent.filter((r) => !r.ok).length,
+          };
+        });
+    },
+    async recordSpeechTiming(step: string, ms: number, ok: boolean) {
+      const valid = ["spraak.luisteren", "spraak.voorlezen", "spraak.voorlezen_stream", "spraak.keten"];
+      if (!valid.includes(step)) throw new Error(`Onbekende spraakstap: ${step}`);
+      mockSpeechTimings.push({ step, ms: Math.max(0, Math.round(ms)), ok });
     },
     async workSteps(id) {
       return (workSteps.get(id) ?? []).map((x) => ({ ...x }));
@@ -9523,6 +9632,107 @@ Map: ${folder ?? "~"}
             });
             return `${head}\n\n${lines.join("\n")}`;
           })()) ??
+          (() => {
+            if (!vraagtVerlopenRegels(t)) return null;
+            const en = /\b(expired|stale|which rules|are any rules|review)\b/i.test(t);
+            const approvedRules = memories.filter((m) => m.approved && Boolean(m.checked_at));
+            const stale = approvedRules
+              .filter((m) => ruleStale(m.checked_at))
+              .sort((a, b) => (a.checked_at ?? "").localeCompare(b.checked_at ?? "") || a.id - b.id);
+            if (!stale.length) {
+              if (!approvedRules.length) {
+                return en
+                  ? "There are no approved changing rules (tax, law, platform or ad policies) stored yet. You can add them or load the starter set under Agents → Settings → Memory."
+                  : "Er zijn nog geen goedgekeurde regels die veranderen (belasting, wetgeving, platform- of advertentiebeleid) vastgelegd. Je kunt ze toevoegen of de startset klaarzetten bij Hulpjes → Opdrachten en instellingen → Geheugen.";
+              }
+              return en
+                ? `No expired rules: all ${approvedRules.length} approved rule(s) were checked within the last ${RULE_STALE_DAYS} days.`
+                : `Geen verlopen regels: alle ${approvedRules.length} goedgekeurde regel(s) zijn in de afgelopen ${RULE_STALE_DAYS} dagen nagekeken.`;
+            }
+            const fresh = approvedRules.length - stale.length;
+            const head = en
+              ? `Expired rules (${stale.length} of ${approvedRules.length} approved rule(s) older than ${RULE_STALE_DAYS} days, read-only):`
+              : `Verlopen regels (${stale.length} van ${approvedRules.length} goedgekeurde regel(s) langer dan ${RULE_STALE_DAYS} dagen niet nagekeken, alleen gelezen):`;
+            const lines = stale.map((m) =>
+              en
+                ? `- **${m.title}** — last checked ${m.checked_at} · source: ${m.source}`
+                : `- **${m.title}** — laatst nagekeken op ${m.checked_at} · bron: ${m.source}`,
+            );
+            const extra = fresh > 0 ? (en ? `\n\n${fresh} other approved rule(s) are still up to date.` : `\n\n${fresh} andere goedgekeurde regel(s) zijn nog actueel.`) : "";
+            const foot = en
+              ? "\n\nAgents do not use expired rules as facts until you check the official source and click \"Bron nagekeken, klopt nog\" (or edit the rule) under Agents → Settings → Memory."
+              : "\n\nAgents gebruiken verlopen regels niet als feit totdat je de bron nakijkt en bij Hulpjes → Opdrachten en instellingen → Geheugen op \"Bron nagekeken, klopt nog\" klikt (of de regel wijzigt).";
+            return `${head}\n\n${lines.join("\n")}${extra}${foot}`;
+          })() ??
+          (() => {
+            if (!vraagtOpenstaandeFacturen(t)) return null;
+            const en = /\b(overdue|unpaid|open invoices|which invoices|are there overdue)\b/i.test(t);
+            const todayDay = localDay();
+            const sent = invoices.filter((i) => i.status === "verstuurd");
+            const overdue = sent
+              .filter((i) => Boolean(i.due_date) && (i.due_date ?? "") < todayDay)
+              .sort((a, b) => (a.due_date ?? "").localeCompare(b.due_date ?? "") || a.id - b.id);
+            const openCurrent = sent
+              .filter((i) => !i.due_date || i.due_date >= todayDay)
+              .sort((a, b) => (a.due_date ?? "").localeCompare(b.due_date ?? "") || a.id - b.id);
+            const waitingApproval = invoices.filter((i) => i.status === "wacht").length;
+            const concepts = invoices.filter((i) => i.status === "concept").length;
+            if (!sent.length) {
+              const base = en ? "There are currently no unpaid sent invoices." : "Er staan op dit moment geen verstuurde facturen meer open.";
+              if (waitingApproval > 0 || concepts > 0) {
+                return en
+                  ? `${base} (${waitingApproval} waiting for approval, ${concepts} draft(s) under Money → Invoices.)`
+                  : `${base} (${waitingApproval} wacht op goedkeuring, ${concepts} concept(en) bij Geld → Facturen.)`;
+              }
+              return base;
+            }
+            const totalCents = sent.reduce((s, i) => s + i.totals.total_cents, 0);
+            const overdueCents = overdue.reduce((s, i) => s + i.totals.total_cents, 0);
+            const parts: string[] = [
+              en
+                ? `Open invoices (${sent.length} total: ${formatCents(totalCents)}, of which ${overdue.length} overdue: ${formatCents(overdueCents)}, read-only):`
+                : `Openstaande facturen (${sent.length} totaal: ${formatCents(totalCents)}, waarvan ${overdue.length} te laat: ${formatCents(overdueCents)}, alleen gelezen):`,
+            ];
+            if (overdue.length) {
+              parts.push(
+                (en ? "**Overdue:**\n" : "**Te laat:**\n") +
+                  overdue
+                    .slice(0, 10)
+                    .map((i) =>
+                      en
+                        ? `- **${i.number ?? "no number"}** — ${i.customer_name} · ${formatCents(i.totals.total_cents)} · due ${i.due_date ?? "-"}`
+                        : `- **${i.number ?? "zonder nummer"}** — ${i.customer_name} · ${formatCents(i.totals.total_cents)} · vervaldatum ${i.due_date ?? "-"}`,
+                    )
+                    .join("\n"),
+              );
+            }
+            if (openCurrent.length) {
+              parts.push(
+                (en ? "**Open (not yet overdue):**\n" : "**Openstaand (nog binnen termijn):**\n") +
+                  openCurrent
+                    .slice(0, 10)
+                    .map((i) =>
+                      en
+                        ? `- **${i.number ?? "no number"}** — ${i.customer_name} · ${formatCents(i.totals.total_cents)} · due ${i.due_date ?? "-"}`
+                        : `- **${i.number ?? "zonder nummer"}** — ${i.customer_name} · ${formatCents(i.totals.total_cents)} · vervaldatum ${i.due_date ?? "-"}`,
+                    )
+                    .join("\n"),
+              );
+            }
+            if (waitingApproval > 0 || concepts > 0) {
+              parts.push(
+                en
+                  ? `Also in Invoices: ${waitingApproval} waiting for approval, ${concepts} draft(s).`
+                  : `Daarnaast bij Facturen: ${waitingApproval} wacht op goedkeuring, ${concepts} concept(en).`,
+              );
+            }
+            parts.push(
+              en
+                ? "ARNET never sends reminders without your approval. Check Money → Invoices or Approvals to take action."
+                : "ARNET verstuurt nooit herinneringen zonder jouw goedkeuring. Open Geld → Facturen of Goedkeuringen om actie te ondernemen.",
+            );
+            return parts.join("\n\n");
+          })() ??
           (await markeringInGesprek(agent === "aria" ? "ceo" : agent, t, teMarkeren));
         if (reply !== null) {
           add("assistent", reply);

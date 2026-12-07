@@ -585,6 +585,99 @@ pub fn stale_rules(conn: &Connection) -> Result<Vec<Memory>, String> {
     Ok(rows.into_iter().filter(rule_stale).collect())
 }
 
+/// B434: herkent directe chatvragen over verlopen regels (zonder AI-aanroep, alleen lezen).
+pub fn vraagt_verlopen_regels(text: &str) -> bool {
+    let t = crate::intentie::normalize(text);
+    if ["hoe werkt", "wat is een", "uitleg", "onthoud dat", "how does", "what is an", "remember that"]
+        .iter()
+        .any(|p| t.contains(p))
+    {
+        return false;
+    }
+    const DIRECT: &[&str] = &[
+        "verlopen regels",
+        "regels zijn verlopen",
+        "regel is verlopen",
+        "regels verlopen",
+        "welke regels moet ik nakijken",
+        "regels om na te kijken",
+        "regels die verlopen zijn",
+        "expired rules",
+        "stale rules",
+        "which rules are expired",
+        "are any rules expired",
+        "which rules need review",
+        "rules need review",
+    ];
+    DIRECT.iter().any(|p| t.contains(p))
+}
+
+/// B434: leesbaar 0-token antwoord met de actuele stand van verlopen goedgekeurde regels.
+pub fn stale_rules_text(conn: &Connection, english: bool) -> Result<String, String> {
+    let total_approved: i64 = conn
+        .query_row("SELECT COUNT(*) FROM agent_memories WHERE approved = 1 AND checked_at IS NOT NULL", [], |r| r.get(0))
+        .map_err(err)?;
+    let stale = stale_rules(conn)?;
+    let today_date = chrono::Local::now().date_naive();
+    if stale.is_empty() {
+        return Ok(if total_approved == 0 {
+            if english {
+                "There are no approved changing rules (tax, law, platform or ad policies) stored yet. You can add them or load the starter set under Agents → Settings → Memory.".into()
+            } else {
+                "Er zijn nog geen goedgekeurde regels die veranderen (belasting, wetgeving, platform- of advertentiebeleid) vastgelegd. Je kunt ze toevoegen of de startset klaarzetten bij Hulpjes → Opdrachten en instellingen → Geheugen.".into()
+            }
+        } else if english {
+            format!("No expired rules: all {total_approved} approved rule(s) were checked within the last {RULE_STALE_DAYS} days.")
+        } else {
+            format!("Geen verlopen regels: alle {total_approved} goedgekeurde regel(s) zijn in de afgelopen {RULE_STALE_DAYS} dagen nagekeken.")
+        });
+    }
+    let fresh = (total_approved as usize).saturating_sub(stale.len());
+    let mut lines = Vec::new();
+    lines.push(if english {
+        format!(
+            "Expired rules ({} of {} approved rule(s) older than {} days, read-only):",
+            stale.len(),
+            total_approved,
+            RULE_STALE_DAYS
+        )
+    } else {
+        format!(
+            "Verlopen regels ({} van {} goedgekeurde regel(s) langer dan {} dagen niet nagekeken, alleen gelezen):",
+            stale.len(),
+            total_approved,
+            RULE_STALE_DAYS
+        )
+    });
+    lines.push(String::new());
+    for m in &stale {
+        let day = m.checked_at.as_deref().unwrap_or("");
+        let age = chrono::NaiveDate::parse_from_str(day, "%Y-%m-%d")
+            .ok()
+            .map(|d| (today_date - d).num_days())
+            .unwrap_or(RULE_STALE_DAYS + 1);
+        if english {
+            lines.push(format!("- **{}** — last checked {} ({} days ago) · source: {}", m.title, day, age, m.source));
+        } else {
+            lines.push(format!("- **{}** — laatst nagekeken op {} ({} dagen geleden) · bron: {}", m.title, day, age, m.source));
+        }
+    }
+    lines.push(String::new());
+    if fresh > 0 {
+        lines.push(if english {
+            format!("{fresh} other approved rule(s) are still up to date.")
+        } else {
+            format!("{fresh} andere goedgekeurde regel(s) zijn nog actueel.")
+        });
+    }
+    lines.push(if english {
+        "Agents do not use expired rules as facts until you check the official source and click \"Bron nagekeken, klopt nog\" (or edit the rule) under Agents → Settings → Memory.".into()
+    } else {
+        "Agents gebruiken verlopen regels niet als feit totdat je de bron nakijkt en bij Hulpjes → Opdrachten en instellingen → Geheugen op \"Bron nagekeken, klopt nog\" klikt (of de regel wijzigt).".into()
+    });
+    Ok(lines.join("\n"))
+}
+
 /// Onderwerpen waarvan de regels veranderen: belasting, wetgeving, beleid van platforms en advertentieregels.
 /// Een agent mag hierover alleen iets stelligs zeggen uit een nagekeken regel, nooit uit het taalmodel zelf.
 const RULE_TOPICS: [&str; 22] = [
@@ -1096,6 +1189,58 @@ mod tests {
         let list2 = stale_rules(&conn).unwrap();
         assert_eq!(list2.len(), 1);
         assert_eq!(list2[0].id, jonger.id);
+    }
+
+    #[test]
+    fn b434_vraagt_verlopen_regels_and_summary_text() {
+        assert!(vraagt_verlopen_regels("Welke regels zijn verlopen?"));
+        assert!(vraagt_verlopen_regels("Zijn er verlopen regels?"));
+        assert!(vraagt_verlopen_regels("Which rules are expired?"));
+        assert!(vraagt_verlopen_regels("Show my stale rules"));
+        assert!(!vraagt_verlopen_regels("Hoe werkt een verlopen regel?"));
+        assert!(!vraagt_verlopen_regels("Onthoud dat verlopen regels altijd gecontroleerd worden"));
+        assert!(!vraagt_verlopen_regels("Wat zijn de btw-tarieven in Nederland?"));
+
+        let (_d, p, conn) = setup();
+        assert!(stale_rules_text(&conn, false).unwrap().contains("nog geen goedgekeurde regels"));
+
+        let dagen_terug = |n: i64| (chrono::Local::now().date_naive() - chrono::Duration::days(n)).format("%Y-%m-%d").to_string();
+        add(
+            &conn,
+            &p,
+            &NewMemory {
+                agent_id: None,
+                kind: "feit".into(),
+                project: String::new(),
+                title: "Verse retourregel".into(),
+                content: "Actueel".into(),
+                source: "https://voorbeeld.nl/vers".into(),
+                checked_at: Some(dagen_terug(5)),
+            },
+        )
+        .unwrap();
+        assert!(stale_rules_text(&conn, false).unwrap().contains("Geen verlopen regels"));
+
+        let oud = add(
+            &conn,
+            &p,
+            &NewMemory {
+                agent_id: None,
+                kind: "feit".into(),
+                project: String::new(),
+                title: "Btw-tarieven NL".into(),
+                content: "Oud".into(),
+                source: "https://www.belastingdienst.nl/btw".into(),
+                checked_at: Some(dagen_terug(RULE_STALE_DAYS + 20)),
+            },
+        )
+        .unwrap();
+        let nl = stale_rules_text(&conn, false).unwrap();
+        assert!(nl.contains("Btw-tarieven NL") && nl.contains("1 andere goedgekeurde regel"), "{nl}");
+        let en = stale_rules_text(&conn, true).unwrap();
+        assert!(en.contains("Expired rules") && en.contains("Btw-tarieven NL"), "{en}");
+        mark_checked(&conn, &p, oud.id).unwrap();
+        assert!(stale_rules_text(&conn, true).unwrap().contains("No expired rules"));
     }
 
     #[test]

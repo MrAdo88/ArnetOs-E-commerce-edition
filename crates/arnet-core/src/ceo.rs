@@ -154,6 +154,23 @@ fn facts(conn: &Connection, paths: &Paths) -> Result<Vec<String>, String> {
             ));
         }
     }
+    if let Ok(inv) = crate::facturatie::open_invoices_summary(conn) {
+        if !inv.overdue.is_empty() {
+            let top: Vec<String> = inv
+                .overdue
+                .iter()
+                .take(3)
+                .map(|i| format!("{} ({})", i.number.as_deref().unwrap_or("#"), i.customer_name))
+                .collect();
+            let more = if inv.overdue.len() > 3 { format!(" (+{} meer)", inv.overdue.len() - 3) } else { String::new() };
+            lines.push(format!(
+                "Te late facturen: {} (totaal {}; {}{more})",
+                inv.overdue.len(),
+                euro(inv.overdue_cents),
+                top.join(", ")
+            ));
+        }
+    }
     Ok(lines)
 }
 
@@ -414,5 +431,38 @@ mod tests {
         let b = refresh_briefing(&conn, &p, &settings, &Endpoints::default()).unwrap();
         assert!(b.text.contains("Verlopen regels"), "{}", b.text);
         assert!(b.text.contains("Wettelijke bedenktijd"), "{}", b.text);
+    }
+
+    #[test]
+    fn b434_briefing_includes_overdue_invoices() {
+        let (_d, p, conn) = setup();
+        let inv = crate::facturatie::create_concept(
+            &conn,
+            &p,
+            &crate::facturatie::NewInvoice {
+                customer_name: "Jansen BV".into(),
+                customer_email: "factuur@jansen.nl".into(),
+                customer_address: "Kerkstraat 1".into(),
+                notes: String::new(),
+                lines: vec![crate::facturatie::Line {
+                    description: "Consult".into(),
+                    quantity: 1,
+                    unit_cents: 10_000,
+                    vat_code: crate::boekhouding::HOOG.into(),
+                }],
+                customer_vat_id: String::new(),
+            },
+        )
+        .unwrap();
+        let past = (chrono::Local::now().date_naive() - chrono::Duration::days(4)).format("%Y-%m-%d").to_string();
+        conn.execute(
+            "UPDATE invoices SET status = 'verstuurd', number = '2026-0042', due_date = ?1 WHERE id = ?2",
+            rusqlite::params![past, inv.id],
+        )
+        .unwrap();
+        let settings = Settings { ollama_url: "http://127.0.0.1:9".into(), ..Settings::default() };
+        let b = refresh_briefing(&conn, &p, &settings, &Endpoints::default()).unwrap();
+        assert!(b.text.contains("Te late facturen: 1"), "{}", b.text);
+        assert!(b.text.contains("2026-0042 (Jansen BV)"), "{}", b.text);
     }
 }
