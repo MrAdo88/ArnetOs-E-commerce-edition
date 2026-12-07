@@ -18,6 +18,16 @@ Legenda: ✅ klaar · 🔄 bezig · ⏳ nog niet gestart · ⛔ geblokkeerd
 
 
 
+## The Mule v0.3 op B403 `system_compact` + SQLite Leerbank-export (B441, ARNET-modellen fase 7) (07-12)
+
+✅ Getraind op gratis Google Colab Tesla T4, lokaal omgezet naar GGUF en eerlijk op B403 gemeten (nog geen openbare release).
+- **Dataset & Leerbank (`tools/mule/maak_v03_data.py`, `train-v0.3.jsonl` 317 + `validatie-v0.3.jsonl` 43):** +65 gerichte eigen voorbeelden bovenop v0.2 (open advies, NL/EN-regelweigeringen naar ACM ConsuWijzer/Bol.com Partner + Geheugen, natuurlijk Nederlands, B403/B415/B416/B419/B420) plus directe, alleen-lezen SQLite Leerbank-export (`leerbank_uit_sqlite`, fail-closed op `leerbank_delen`). **0 lekken** tegen alle **358 testvragen uit 6 testsets**, `317/317` + `43/43` zonder ARNET-ingreep, `0` voorbeelden te lang door gehalveerde B403-prompt.
+- **Training & lokale GGUF (`tools/mule/trainingsverslag-v0.3.json`):** `94,0 min` op gratis Colab T4 (`eval_loss 0,9434 → 0,8885`, `adapter_sha256` `9ec1b2ff…`), lokaal samengevoegd met vastgepinde `llama.cpp` naar `mule-v0.3-q4_k_m.gguf` (4,36 GiB / 4,68 GB, `4.683.073.632` bytes, SHA-256 `7fde6dbb…`), ingeladen als `mule:v0.3` in Ollama en bijgewerkt in `ollama_beheer::MULE` (`download: ""`).
+- **Eerlijke metingen op exact dezelfde B403-prompt (`docs/metingen/aria-meting-mule-v0.3-20261207.md` & `aria-apart-mule-v0.3-20261207.md`):**
+  - **28 gewone vragen (blind A/B/C, zaad `20261207`):** op de 22 vragen zonder CPU-time-out scoort **`mule:v0.3` `4,14`** (`12` alleen beste + `3` gedeeld, `10/22` een 5, `0×` een 1) tegen **`mule:v0.2` `3,73`** (`12–6` onderling) en **`qwen2.5:7b` `2,50`**; over alle 28 vragen op identieke CPU wint `v0.3` **18–3** van `qwen2.5:7b` (`3,46` vs `2,46`). Controles: `team` **`4/4`** (v0.2 `3/4`, 7B `2/4`), `taal` **`26/28`** (v0.2 `20/28`), `zelf` **`15/15`**, `bedragen` **`23/23`**.
+  - **40 ongeziene vragen (`aria-apart`, alleen totalen):** `40/40` geen JSON/codes, `40/40` geen uitvoeringsclaim, `31/31` bedragen, `28/28` zelf, `39/40` taal, `39/40` zonder ingreep, maar `30/40` beantwoord (`geld 4/6`, `team 5/9`) door 10 pure-CPU 300s-time-outs zodra `over_arnet` het zelfkennisblok toevoegt (~4.575 tokens → `num_ctx 4096 ↔ 8192` → lege cache).
+- **Eerlijk open:** die `over_arnet`/cache-wissel in `arnet-core` pakken we als aparte vervolg-PR op; `ar-advice` stelt in het Arabisch nog uit (`2/5`); `0` echte Leerbank-gesprekken in de 360 voorbeelden → nog geen openbare release.
+
 ## Neural FastPath fase 1: geheugen en videokaart bewaken (B440) (07-12)
 
 ✅ Gebouwd, lokaal getest op Windows (uitleg: `docs/NEURAL-FASTPATH.md`).
