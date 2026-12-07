@@ -18,6 +18,14 @@ Legenda: ✅ klaar · 🔄 bezig · ⏳ nog niet gestart · ⛔ geblokkeerd
 
 
 
+## Latency van de spraakketen in de kern bewaren en tonen (B433, Harness 2.0) (07-12)
+
+✅ Gebouwd en getest (sluit het laatste open codepunt in `docs/harness/PROGRESS.md`).
+- **Kern (`werk.rs`, hergebruikt bestaande `tool_timings`-tabel V65 zonder migratie):** `record_speech_timing` en `speech_latency` bewaren P50/P95 voor `spraak.luisteren`, `spraak.voorlezen`, `spraak.voorlezen_stream` en `spraak.keten` (nooit gesproken tekst), strikt gescheiden van `tool_latency`.
+- **Tauri (`src-tauri/src/spraak.rs`, `lib.rs`):** automatische vastlegging bij elke STT- en TTS-aanroep + commando's `speech_latency` en `record_speech_chain_timing`.
+- **UI & demo (`voiceMetrics.ts`, `VoicePanel.tsx`, `AiConnect.tsx`, `api.ts`, `mock.ts`):** meldt voltooide/mislukte spraakbeurten als `spraak.keten` en toont **Snelheid van de spraakketen** naast **Snelheid van gereedschap** onder **AI & Modellen → Verbruik en activiteit**.
+- **Getest op Windows:** `werk::tests::b433_spraakketen_latency_in_kern_en_gescheiden_van_gereedschap`, `b230_duur_per_gereedschap_p50_en_p95`, `cargo clippy --all-targets -- -D warnings` (`arnet-core`, `runtime`, `src-tauri`), `npm run typecheck`, Vitest (`SpeechLatency.test.tsx`) en `vite build`. Niet live getest met echte microfoon/luidspreker.
+
 ## Echte lokale nulmeting op alle 190 vakgebiedstaken (B430, ARNET-modellen fase 4) (07-12)
 
 ✅ Gemeten op lokale Ollama (`127.0.0.1:11434`, `ai_local_only`, € 0, 380 aanroepen in 82,9 min; volledig verslag in `docs/metingen/vakgebieden-nulmeting-1.5b-20261207.md`).
