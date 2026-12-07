@@ -7,7 +7,7 @@ wat er al is (B208, één brein): geen tweede geheugen, router of beheer van AI-
 |---|---|---|
 | 0 | Onderzoek en nulmeting | ✅ 7-12-2026 |
 | 1 | Resourcemonitor, geheugen- en videokaartbeveiliging (B432) | ✅ gebouwd |
-| 2 | Sessiegeheugen en antwoordcache | ⏳ |
+| 2 | Sessiegeheugen en antwoordcache (B433) | ✅ gebouwd |
 | 3 | Intentrouter | ⏳ wacht op akkoord |
 | 4 | Lokale AI (llama.cpp via Ollama) | ⏳ wacht op akkoord |
 | 5 | Voorspelling | ⏳ wacht op akkoord |
@@ -57,3 +57,41 @@ losse lokale beoordeling (`efficient_ollama.rs`).
 - AMD- en Intel-kaarten: geen meting van vrij videogeheugen. macOS: geen processorbelasting.
 - Op Linux met `arnet-agentd` telt elk proces zijn eigen AI-vragen; de achtergronddienst ziet een chat in de app niet.
 - Werk van een agent met een eigen betaalde AI wacht in de noodstand ook, zolang Ollama de standaard-AI is.
+
+## Fase 2: sessiegeheugen en antwoordcache (`fastpath.rs`)
+
+Eén klein bestand naast de database, `fastpath-cache.db`, dat ARNET altijd opnieuw kan maken. Gesprekken blijven alleen in
+`arnet.db` staan. Er is dus geen databasemigratie. Is het bestand beschadigd of van een andere versie, dan begint het leeg.
+
+**Sessiegeheugen** (`fastpath_sessie`, standaard uit)
+- Per gesprek: de eerste en laatste vragen, het laatste antwoord, duidelijke besluiten in de eigen woorden van de gebruiker,
+  en de laatst gevonden bestanden en links. Zonder AI gemaakt (B344) en bijgewerkt met alleen de nieuwe berichten.
+- Bij openen, ook na een herstart, toont de chat "Waar we waren" en werken "open het" en "open link 1" weer.
+- Open werk wordt altijd vers gelezen. Bevestigingen, goedkeuringen, formulieren en opdrachten gaan er nooit in.
+- Het overzicht gaat niet mee naar de AI; de AI krijgt het gesprek zoals voorheen.
+- Hooguit 200 sessies. Een oudere sessie krijgt bij openen een nieuw overzicht, zonder de oude bestanden en links.
+
+**Antwoordcache** (`fastpath_cache`, standaard uit)
+
+| Soort vraag | Beleid |
+|---|---|
+| Uitleg van een begrip ("wat is SEO?") | 7 dagen (aan te passen, 1 tot 30) |
+| Algemeen sjabloon, zonder eigen gegevens | 1 dag |
+| Werkstroom of opdracht | nooit; de stand komt uit Werkstromen |
+| Geld, verkoop, voorraad, bestellingen, klanten, mail | nooit; altijd vers uit de database |
+| Over de gebruiker, het bedrijf of ARNET | nooit |
+| Prijzen, nieuws, weer, regels, "nu", "nieuwste" | nooit |
+| Niet zeker herkend | nooit |
+
+- **Bewaren** mag alleen bij de eerste vraag van een gesprek met ARIA, zonder bijlage of werkmap, zonder cijfers of eigen
+  kennis in de opdracht, als er niets is gestart en ARNET het antwoord niet hoefde te corrigeren.
+- **Sleutel:** een vingerafdruk van de vraag en de taal; de vraag zelf staat er niet in.
+- **Vervalt** door de tijd, een nieuwe app-versie, andere instructies, team, rechten, model of instellingen, en bij elke
+  wijziging in het geheugen, de kennisbronnen of de openbare kennis. Ook bij "Opnieuw genereren", "dat was fout", en als
+  het gesprek waar het uit kwam wordt gewist.
+- **Zichtbaar:** bij zo'n antwoord staat "Eerder antwoord van" met de datum en het model.
+- **Grenzen:** 500 antwoorden en 10 MB, aan te passen. De langst niet gebruikte gaan eerst weg.
+- **Weinig geheugen** (met `geheugen_bescherming`): de cache krimpt naar een kwart. Niet helemaal leeg: tussen vragen staat er
+  niets van in het werkgeheugen, en een bewaard antwoord voorkomt juist dat er een model van enkele GB's geladen wordt.
+
+**Terugdraaien:** zet de schakelaars uit; ARNET wist dan wat erbij hoorde. `fastpath-cache.db` mag ook gewoon weg.
