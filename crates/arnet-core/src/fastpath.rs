@@ -231,7 +231,9 @@ const PERSOONLIJK: [&str; 33] = [
     "arnet*", "aria", "hij", "zij", "ze", "hun", "he", "she", "they", "their", "his",
 ];
 /// Geld en cijfers die ook achteraan een samenstelling staan ("hypotheekrente", "benzineprijs", "verzendkosten").
-const GELD_IN_WOORD: [&str; 16] = ["rente", "prijs", "prijzen", "kosten", "koers", "tarief", "tarieven", "omzet", "winst", "inflatie", "inflation", "loon", "salaris", "salary", "belasting", "betaling"];
+const GELD_IN_WOORD: [&str; 13] = ["rente", "prijs", "prijzen", "kosten", "koers", "tarief", "tarieven", "inflatie", "inflation", "loon", "salaris", "salary", "belasting"];
+/// Eigen cijfers, ook in een samenstelling ("jaaromzet", "nettowinst").
+const CIJFERS_IN_WOORD: [&str; 3] = ["omzet", "winst", "betaling"];
 const CIJFERS: [&str; 22] = [
     "omzet*", "winst*", "verkoop*", "verkocht*", "voorraad*", "bestelling*", "order*", "factu*", "klant*", "mail*", "saldo", "uitgave*", "agenda*", "taak", "taken",
     "revenue*", "sales", "stock*", "invoice*", "customer*", "goedkeuring*", "approval*",
@@ -260,7 +262,7 @@ pub fn soort(text: &str) -> Soort {
     if sjabloon.is_some() && w.len() <= 8 && !t.contains(['\n', ',', ':', ';', '?', '.', '"', '@']) {
         return Soort::Sjabloon;
     }
-    if bevat(&w, &CIJFERS) {
+    if bevat(&w, &CIJFERS) || w.iter().any(|x| CIJFERS_IN_WOORD.iter().any(|g| x.contains(g))) {
         return Soort::Cijfers;
     }
     if let Some((patroon, _)) = uitleg {
@@ -729,7 +731,7 @@ mod tests {
             "Wat is btw?", "Wat is het btw-tarief?", "Wat is dat?", "Wat is er gebeurd?", "Wat is de hoofdstad van Frankrijk?", "Wat kun je?", "Hoe werkt ARNET?", "Wat is bestelling 1002?", "wat is 12 keer 30",
             "wat zijn onze retourvoorwaarden?", "wat vind je van SEO?", "Maak een factuur", "Stuur een mail", "Keur 1 goed", "ja", "wat is haar mening, en die van Piet?", "wat zijn goedkeuringen", "Geef een sjabloon voor mijn klant Jansen",
             "wat is er vandaag in het nieuws", "wat is SEO en schrijf daarna een tekst over schoenen", "waarom daalt de omzet", "", "wat is een goede spaarrente", "wat is hypotheekrente", "wat is benzineprijs", "wat zijn verzendkosten naar België", "wat is inflatie in Nederland",
-            "Wat zijn openstaande betalingen?",
+            "Wat zijn openstaande betalingen?", "wat is nettowinst",
         ] {
             assert_eq!(soort(t).dagen(&Settings::default()), None, "{t} = {:?}", soort(t));
         }
