@@ -694,8 +694,11 @@ mod tests {
 
     #[test]
     fn caches_tellen_en_legen() {
-        ICONS.lock().unwrap().push(("voorbeeld.test".into(), Some("x".repeat(1000))));
-        assert!(cache_bytes() >= 1000);
+        // Een andere test kan de gedeelde cache tussendoor legen: dan nog eens.
+        assert!((0..50).any(|_| {
+            ICONS.lock().unwrap().push(("voorbeeld.test".into(), Some("x".repeat(1000))));
+            cache_bytes() >= 1000
+        }));
         caches_legen();
         assert!(!ICONS.lock().unwrap().iter().any(|(k, _)| k == "voorbeeld.test"));
     }
