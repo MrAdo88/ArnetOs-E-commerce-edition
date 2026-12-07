@@ -530,6 +530,56 @@ export function ToolSpeed() {
   );
 }
 
+const SPEECH_STEP_LABELS: Record<string, string> = {
+  "spraak.luisteren": "Spraakherkenning (luisteren)",
+  "spraak.voorlezen": "Stem (voorlezen)",
+  "spraak.voorlezen_stream": "Stem (live stream)",
+  "spraak.keten": "Volledige spraakbeurt",
+};
+
+/** B433 (Harness 2.0): echte duur van de spraakketen, bewaard in de kern (P50/P95). */
+export function SpeechSpeed() {
+  const { backend } = useApp();
+  const [rows, setRows] = useState<ToolLatency[] | null>(null);
+  useEffect(() => {
+    backend.speechLatency().then(setRows).catch(() => setRows(null));
+  }, [backend]);
+  const sec = (ms: number) => (ms < 1000 ? `${ms} ms` : `${(ms / 1000).toLocaleString("nl-NL", { maximumFractionDigits: 1 })} s`);
+  return (
+    <section className="card stack" role="region" aria-label="Snelheid van de spraakketen">
+      <h2 className="section-title">Snelheid van de spraakketen</h2>
+      {rows === null ? (
+        <p className="muted">De spraakmetingen konden niet gelezen worden.</p>
+      ) : rows.length === 0 ? (
+        <p className="muted">Nog niets gemeten. Zodra je met spraak werkt, bewaart ARNET hier de echte duur per stap (nooit wat je zei).</p>
+      ) : (
+        <table className="log-table">
+          <thead>
+            <tr>
+              <th>Spraakstap</th>
+              <th>Keer</th>
+              <th>Meestal (P50)</th>
+              <th>Traag (P95)</th>
+              <th>Mislukt</th>
+            </tr>
+          </thead>
+          <tbody>
+            {rows.map((r) => (
+              <tr key={r.tool}>
+                <td>{SPEECH_STEP_LABELS[r.tool] ?? r.tool}</td>
+                <td>{r.count}</td>
+                <td>{sec(r.p50_ms)}</td>
+                <td>{sec(r.p95_ms)}</td>
+                <td>{r.failed}</td>
+              </tr>
+            ))}
+          </tbody>
+        </table>
+      )}
+    </section>
+  );
+}
+
 function ModelUsage() {
   const { backend } = useApp();
   const [periode, setPeriode] = useState<"vandaag" | "maand">("maand");
@@ -1263,6 +1313,7 @@ export function AiConnect() {
       <Fold title="Verbruik en activiteit" hint="Wat elk model gebruikte en wat AI-koppelingen deden">
         <ModelUsage />
         <ToolSpeed />
+        <SpeechSpeed />
         <Activity />
       </Fold>
       <Fold title="Kostenbeveiliging en controles (gevorderd)" hint="Limieten, reserveringen, afstemming en integriteitscontrole van AI-kosten">
