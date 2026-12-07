@@ -18,6 +18,15 @@ Legenda: ✅ klaar · 🔄 bezig · ⏳ nog niet gestart · ⛔ geblokkeerd
 
 
 
+## Directe 0-token ARIA-chatoverzichten voor verlopen regels & openstaande facturen (B434) (07-12)
+
+✅ Gebouwd op `feat/b434-chat-verlopen-regels-facturen`.
+**Veranderd:**
+- **`geheugen::vraagt_verlopen_regels` & `stale_rules_text` (`assistent.rs`):** directe vragen als *"welke regels zijn verlopen?"* geven direct en zonder AI-tokens alle verlopen goedgekeurde regels met controledatum, leeftijd en bron (met strikte bewaking tegen valse positieven).
+- **`facturatie::vraagt_openstaande_facturen`, `open_invoices_summary` & `open_invoices_text` (`assistent.rs`, `ceo.rs`):** directe vragen als *"welke facturen zijn te laat?"* / *"toon mijn openstaande facturen"* tonen zonder AI-tokens alle te late en nog openstaande facturen uit SQLite met exact totaalbedrag; de dagelijkse CEO-briefing noemt te late facturen voortaan ook direct.
+- **`mock.ts` & `chatStatusShortcuts.test.ts`:** volledige spiegeling van beide 0-token chatoverzichten en de briefingregel in de demo-backend.
+**Niet getest:** live in de gebouwde Windows/macOS/Linux desktop-app.
+
 ## Latency van de spraakketen in de kern bewaren en tonen (B433, Harness 2.0) (07-12)
 
 ✅ Gebouwd en getest (sluit het laatste open codepunt in `docs/harness/PROGRESS.md`).

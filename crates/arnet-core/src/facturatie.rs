@@ -198,6 +198,176 @@ pub fn list(conn: &Connection, limit: usize) -> Result<Vec<Invoice>, String> {
     rows.collect::<Result<_, _>>().map_err(err)
 }
 
+/// B434: alleen-lezen samenvatting van te late en nog openstaande facturen.
+#[derive(Clone, Debug, Default, Serialize, PartialEq)]
+pub struct OpenInvoicesSummary {
+    pub overdue: Vec<Invoice>,
+    pub open_current: Vec<Invoice>,
+    pub overdue_cents: Cents,
+    pub open_total_cents: Cents,
+    pub waiting_approval: usize,
+    pub concepts: usize,
+}
+
+/// B434: berekent zonder wijzigingen welke verstuurde facturen te laat of nog openstaand zijn.
+pub fn open_invoices_summary(conn: &Connection) -> Result<OpenInvoicesSummary, String> {
+    let all = list(conn, 200)?;
+    let today_str = today();
+    let mut out = OpenInvoicesSummary::default();
+    for inv in all {
+        match inv.status.as_str() {
+            VERSTUURD => {
+                out.open_total_cents += inv.totals.total_cents;
+                let is_overdue = inv.due_date.as_deref().is_some_and(|d| !d.is_empty() && d < today_str.as_str());
+                if is_overdue {
+                    out.overdue_cents += inv.totals.total_cents;
+                    out.overdue.push(inv);
+                } else {
+                    out.open_current.push(inv);
+                }
+            }
+            WACHT_OP_GOEDKEURING => out.waiting_approval += 1,
+            CONCEPT => out.concepts += 1,
+            _ => {}
+        }
+    }
+    out.overdue.sort_by(|a, b| a.due_date.cmp(&b.due_date).then_with(|| a.id.cmp(&b.id)));
+    out.open_current.sort_by(|a, b| a.due_date.cmp(&b.due_date).then_with(|| a.id.cmp(&b.id)));
+    Ok(out)
+}
+
+/// B434: herkent directe chatvragen naar openstaande of te late facturen (0 tokens, alleen lezen).
+pub fn vraagt_openstaande_facturen(text: &str) -> bool {
+    let t = crate::intentie::normalize(text);
+    if [
+        "maak een", "schrijf een", "hoe maak", "hoe werkt", "wat moet er op", "wat is een", "uitleg", "stuur een", "verstuur een",
+        "create an", "make an", "how do i", "how does", "send a", "what should be on",
+    ]
+    .iter()
+    .any(|p| t.contains(p))
+    {
+        return false;
+    }
+    const DIRECT: &[&str] = &[
+        "openstaande facturen",
+        "te late facturen",
+        "facturen zijn te laat",
+        "facturen te laat",
+        "vervallen facturen",
+        "onbetaalde facturen",
+        "facturen nog niet betaald",
+        "facturen zijn nog niet betaald",
+        "facturen staan nog open",
+        "facturen staan open",
+        "overzicht van mijn facturen",
+        "hoe staan mijn facturen",
+        "overdue invoices",
+        "unpaid invoices",
+        "open invoices",
+        "which invoices are overdue",
+        "are there overdue invoices",
+        "invoices are unpaid",
+    ];
+    DIRECT.iter().any(|p| t.contains(p))
+}
+
+/// B434: leesbaar 0-token overzicht van openstaande en te late facturen voor de ARIA-chat.
+pub fn open_invoices_text(summary: &OpenInvoicesSummary, english: bool) -> String {
+    let total_open = summary.overdue.len() + summary.open_current.len();
+    if total_open == 0 {
+        let mut msg = if english {
+            "There are currently no unpaid sent invoices.".to_string()
+        } else {
+            "Er staan op dit moment geen verstuurde facturen meer open.".to_string()
+        };
+        if summary.waiting_approval > 0 || summary.concepts > 0 {
+            if english {
+                msg.push_str(&format!(
+                    " ({} waiting for approval, {} draft(s) under Money → Invoices.)",
+                    summary.waiting_approval, summary.concepts
+                ));
+            } else {
+                msg.push_str(&format!(
+                    " ({} wacht op goedkeuring, {} concept(en) bij Geld → Facturen.)",
+                    summary.waiting_approval, summary.concepts
+                ));
+            }
+        }
+        return msg;
+    }
+    let today_date = chrono::Local::now().date_naive();
+    let mut lines = Vec::new();
+    lines.push(if english {
+        format!(
+            "Open invoices ({} total: {}, of which {} overdue: {}, read-only):",
+            total_open,
+            euro(summary.open_total_cents),
+            summary.overdue.len(),
+            euro(summary.overdue_cents)
+        )
+    } else {
+        format!(
+            "Openstaande facturen ({} totaal: {}, waarvan {} te laat: {}, alleen gelezen):",
+            total_open,
+            euro(summary.open_total_cents),
+            summary.overdue.len(),
+            euro(summary.overdue_cents)
+        )
+    });
+    if !summary.overdue.is_empty() {
+        lines.push(String::new());
+        lines.push(if english { "**Overdue:**".into() } else { "**Te laat:**".into() });
+        for inv in summary.overdue.iter().take(10) {
+            let nr = inv.number.as_deref().unwrap_or("zonder nummer");
+            let due = inv.due_date.as_deref().unwrap_or("-");
+            let days = NaiveDate::parse_from_str(due, "%Y-%m-%d")
+                .ok()
+                .map(|d| (today_date - d).num_days())
+                .unwrap_or(0);
+            if english {
+                lines.push(format!("- **{}** — {} · {} · due {} ({} day(s) overdue)", nr, inv.customer_name, euro(inv.totals.total_cents), due, days));
+            } else {
+                lines.push(format!("- **{}** — {} · {} · vervaldatum {} ({} dag(en) te laat)", nr, inv.customer_name, euro(inv.totals.total_cents), due, days));
+            }
+        }
+        if summary.overdue.len() > 10 {
+            lines.push(if english {
+                format!("- … and {} more overdue invoice(s)", summary.overdue.len() - 10)
+            } else {
+                format!("- … en {} andere te late factuur/facturen", summary.overdue.len() - 10)
+            });
+        }
+    }
+    if !summary.open_current.is_empty() {
+        lines.push(String::new());
+        lines.push(if english { "**Open (not yet overdue):**".into() } else { "**Openstaand (nog binnen termijn):**".into() });
+        for inv in summary.open_current.iter().take(10) {
+            let nr = inv.number.as_deref().unwrap_or("zonder nummer");
+            let due = inv.due_date.as_deref().unwrap_or("-");
+            if english {
+                lines.push(format!("- **{}** — {} · {} · due {}", nr, inv.customer_name, euro(inv.totals.total_cents), due));
+            } else {
+                lines.push(format!("- **{}** — {} · {} · vervaldatum {}", nr, inv.customer_name, euro(inv.totals.total_cents), due));
+            }
+        }
+    }
+    if summary.waiting_approval > 0 || summary.concepts > 0 {
+        lines.push(String::new());
+        lines.push(if english {
+            format!("Also in Invoices: {} waiting for approval, {} draft(s).", summary.waiting_approval, summary.concepts)
+        } else {
+            format!("Daarnaast bij Facturen: {} wacht op goedkeuring, {} concept(en).", summary.waiting_approval, summary.concepts)
+        });
+    }
+    lines.push(String::new());
+    lines.push(if english {
+        "ARNET never sends reminders without your approval. Check Money → Invoices or Approvals to take action.".into()
+    } else {
+        "ARNET verstuurt nooit herinneringen zonder jouw goedkeuring. Open Geld → Facturen of Goedkeuringen om actie te ondernemen.".into()
+    });
+    lines.join("\n")
+}
+
 /// Controleert de regels en het btw-nummer van de klant; geeft het genormaliseerde btw-nummer terug.
 fn validate(inv: &NewInvoice) -> Result<String, String> {
     if inv.customer_name.trim().is_empty() || inv.customer_name.len() > 120 {
@@ -1232,5 +1402,46 @@ pub mod tests {
         assert_eq!((o.r1a.base_cents, o.r1b.base_cents, o.r1b.vat_cents, o.r1e.base_cents), (0, 18_000, 1_620, 0));
         let tx = boekhouding::transactions(&conn, &q).unwrap();
         assert!(tx.iter().any(|t| t.vat_code == "geen" && t.gross_cents == 250_000 && t.vat_cents == 0));
+    }
+
+    #[test]
+    fn b434_vraagt_openstaande_facturen_and_summary() {
+        assert!(vraagt_openstaande_facturen("Welke facturen zijn te laat?"));
+        assert!(vraagt_openstaande_facturen("Toon mijn openstaande facturen"));
+        assert!(vraagt_openstaande_facturen("Which invoices are overdue?"));
+        assert!(vraagt_openstaande_facturen("Show my unpaid invoices"));
+        assert!(!vraagt_openstaande_facturen("Maak een factuur voor Jansen"));
+        assert!(!vraagt_openstaande_facturen("Wat moet er op een factuur staan?"));
+        assert!(!vraagt_openstaande_facturen("Stuur een herinnering naar Jansen"));
+
+        let (_d, p, conn) = setup();
+        let empty = open_invoices_summary(&conn).unwrap();
+        assert_eq!((empty.overdue.len(), empty.open_current.len()), (0, 0));
+        assert!(open_invoices_text(&empty, false).contains("geen verstuurde facturen meer open"));
+
+        let mk = |name: &str, cents: Cents| NewInvoice {
+            customer_name: name.into(),
+            customer_email: format!("{}@voorbeeld.nl", name.to_lowercase().replace(' ', "")),
+            customer_address: "Straat 1".into(),
+            notes: String::new(),
+            lines: vec![Line { description: "Advies".into(), quantity: 1, unit_cents: cents, vat_code: boekhouding::HOOG.into() }],
+            customer_vat_id: String::new(),
+        };
+        let late = create_concept(&conn, &p, &mk("Bakkerij De Zon", 10_000)).unwrap();
+        let current = create_concept(&conn, &p, &mk("Studio Noord", 20_000)).unwrap();
+        let _draft = create_concept(&conn, &p, &mk("Concept Klant", 5_000)).unwrap();
+        let yesterday = (chrono::Local::now().date_naive() - Duration::days(5)).format("%Y-%m-%d").to_string();
+        let next_week = (chrono::Local::now().date_naive() + Duration::days(7)).format("%Y-%m-%d").to_string();
+        conn.execute("UPDATE invoices SET status = 'verstuurd', number = '2026-0001', due_date = ?1 WHERE id = ?2", params![yesterday, late.id]).unwrap();
+        conn.execute("UPDATE invoices SET status = 'verstuurd', number = '2026-0002', due_date = ?1 WHERE id = ?2", params![next_week, current.id]).unwrap();
+
+        let s = open_invoices_summary(&conn).unwrap();
+        assert_eq!((s.overdue.len(), s.open_current.len(), s.concepts), (1, 1, 1));
+        assert_eq!(s.overdue_cents, 12_100);
+        assert_eq!(s.open_total_cents, 36_300);
+        let nl = open_invoices_text(&s, false);
+        assert!(nl.contains("Bakkerij De Zon") && nl.contains("2026-0001") && nl.contains("Studio Noord") && nl.contains("1 concept"), "{nl}");
+        let en = open_invoices_text(&s, true);
+        assert!(en.contains("Overdue:") && en.contains("Bakkerij De Zon"), "{en}");
     }
 }
