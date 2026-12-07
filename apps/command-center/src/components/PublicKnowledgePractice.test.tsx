@@ -56,12 +56,12 @@ describe("ARNET Brain V65 offline kennisoefeningen", () => {
     const backend = createMockBackend();
     const { rerender } = render(<PublicKnowledgePractice backend={backend} language="en" />);
     await screen.findByRole("button", { name: "Start practice" });
-    expect(screen.getByText("12 questions available")).toBeTruthy();
+    expect(screen.getByText("15 questions available")).toBeTruthy();
     fireEvent.click(screen.getByRole("button", { name: "Start practice" }));
     expect(screen.getByText("Which digits are used in the binary system?")).toBeTruthy();
     rerender(<PublicKnowledgePractice backend={backend} language="nl" />);
     await screen.findByRole("button", { name: "Start oefenen" });
     expect(screen.queryByText("Which digits are used in the binary system?")).toBeNull();
-    expect(screen.getByText("12 vragen beschikbaar")).toBeTruthy();
+    expect(screen.getByText("15 vragen beschikbaar")).toBeTruthy();
   });
 });
