@@ -1,7 +1,7 @@
 # Modelfile voor The Mule (Qwen2.5-7B-Instruct, Apache-2.0) in Ollama.
-# Vervang het pad achter FROM door het pad van het gemeten GGUF-bestand (bijv. mule-v0.2-q4_k_m.gguf).
+# Vervang het pad achter FROM door het pad van het gemeten GGUF-bestand (bijv. mule-v0.3-q4_k_m.gguf).
 # TEMPLATE en SYSTEM zijn exact overgenomen uit het officiële Ollama-model qwen2.5:7b (zelfde basismodel).
-FROM ./mule-v0.2-q4_k_m.gguf
+FROM ./mule-v0.3-q4_k_m.gguf
 
 TEMPLATE """{{- if .Messages }}
 {{- if or .System .Tools }}<|im_start|>system

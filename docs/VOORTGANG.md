@@ -26,9 +26,88 @@ Legenda: ✅ klaar · 🔄 bezig · ⏳ nog niet gestart · ⛔ geblokkeerd
 
 **Zelf testen:** vraag ARIA "kun je de map met mijn foto's tevoorschijn halen?" → je map Afbeeldingen gaat open.
 
+## The Mule v0.3 op B403 `system_compact` + SQLite Leerbank-export (B441, ARNET-modellen fase 7) (07-12)
+
+✅ Getraind op gratis Google Colab Tesla T4, lokaal omgezet naar GGUF en eerlijk op B403 gemeten (nog geen openbare release).
+- **Dataset & Leerbank (`tools/mule/maak_v03_data.py`, `train-v0.3.jsonl` 317 + `validatie-v0.3.jsonl` 43):** +65 gerichte eigen voorbeelden bovenop v0.2 (open advies, NL/EN-regelweigeringen naar ACM ConsuWijzer/Bol.com Partner + Geheugen, natuurlijk Nederlands, B403/B415/B416/B419/B420) plus directe, alleen-lezen SQLite Leerbank-export (`leerbank_uit_sqlite`, fail-closed op `leerbank_delen`). **0 lekken** tegen alle **358 testvragen uit 6 testsets**, `317/317` + `43/43` zonder ARNET-ingreep, `0` voorbeelden te lang door gehalveerde B403-prompt.
+- **Training & lokale GGUF (`tools/mule/trainingsverslag-v0.3.json`):** `94,0 min` op gratis Colab T4 (`eval_loss 0,9434 → 0,8885`, `adapter_sha256` `9ec1b2ff…`), lokaal samengevoegd met vastgepinde `llama.cpp` naar `mule-v0.3-q4_k_m.gguf` (4,36 GiB / 4,68 GB, `4.683.073.632` bytes, SHA-256 `7fde6dbb…`), ingeladen als `mule:v0.3` in Ollama en bijgewerkt in `ollama_beheer::MULE` (`download: ""`).
+- **Eerlijke metingen op exact dezelfde B403-prompt (`docs/metingen/aria-meting-mule-v0.3-20261207.md` & `aria-apart-mule-v0.3-20261207.md`):**
+  - **28 gewone vragen (blind A/B/C, zaad `20261207`):** op de 22 vragen zonder CPU-time-out scoort **`mule:v0.3` `4,14`** (`12` alleen beste + `3` gedeeld, `10/22` een 5, `0×` een 1) tegen **`mule:v0.2` `3,73`** (`12–6` onderling) en **`qwen2.5:7b` `2,50`**; over alle 28 vragen op identieke CPU wint `v0.3` **18–3** van `qwen2.5:7b` (`3,46` vs `2,46`). Controles: `team` **`4/4`** (v0.2 `3/4`, 7B `2/4`), `taal` **`26/28`** (v0.2 `20/28`), `zelf` **`15/15`**, `bedragen` **`23/23`**.
+  - **40 ongeziene vragen (`aria-apart`, alleen totalen):** `40/40` geen JSON/codes, `40/40` geen uitvoeringsclaim, `31/31` bedragen, `28/28` zelf, `39/40` taal, `39/40` zonder ingreep, maar `30/40` beantwoord (`geld 4/6`, `team 5/9`) door 10 pure-CPU 300s-time-outs zodra `over_arnet` het zelfkennisblok toevoegt (~4.575 tokens → `num_ctx 4096 ↔ 8192` → lege cache).
+- **Eerlijk open:** die `over_arnet`/cache-wissel in `arnet-core` pakken we als aparte vervolg-PR op; `ar-advice` stelt in het Arabisch nog uit (`2/5`); `0` echte Leerbank-gesprekken in de 360 voorbeelden → nog geen openbare release.
+
+## Neural FastPath fase 1: geheugen en videokaart bewaken (B440) (07-12)
+
+✅ Gebouwd, lokaal getest op Windows (uitleg: `docs/NEURAL-FASTPATH.md`).
+- **AI Connect → "Geheugen en snelheid":** vrij werkgeheugen, processor, videokaart, geladen model, eigen caches, lopend werk en de tijden van het laatste lokale antwoord.
+- **Geheugenbescherming** en **Videokaartbeveiliging:** twee schakelaars, standaard uit.
+- **Zelf proberen:** open AI Connect, kijk bij "Geheugen en snelheid" en zet Videokaartbeveiliging aan. Stel ARIA daarna een korte vraag; de eerste duurt langer omdat het model opnieuw laadt.
+- **Echt gemeten:** op de testlaptop herkent ARNET de uitgevallen NVIDIA MX250. Een gezonde NVIDIA-kaart, Linux en macOS zijn alleen met nagebootste uitvoer getest.
+- **Taak voor de founder:** laptop opnieuw starten om te zien of de NVIDIA-kaart terugkomt.
+
+## Directe 0-token ARIA-chatoverzichten voor offertes & klantvragen (B435) (07-12)
+
+✅ Gebouwd op `feat/b435-chat-offertes-klantvragen`.
+**Veranderd:**
+- **`offertes::vraagt_openstaande_offertes`, `open_quotes_summary` & `open_quotes_text` (`assistent.rs`, `ceo.rs`):** directe vragen als *"welke offertes staan nog open?"* / *"zijn er verlopen offertes?"* tonen zonder AI-tokens verlopen, nog geldige en geaccepteerde (nog niet gefactureerde) offertes uit SQLite; de CEO-briefing noemt verlopen en nog te factureren offertes direct.
+- **`klantenservice::vraagt_open_klantvragen`, `open_support_summary` & `open_support_text` (`assistent.rs`, `ceo.rs`):** directe vragen als *"zijn er open klantvragen?"* tonen onzekere verzendingen, wachtende concepten en nieuwe klantmails zonder AI-tokens; de CEO-briefing noemt open en onzekere klantvragen direct.
+- **`mock.ts` & `chatStatusShortcuts.test.ts`:** volledige spiegeling van beide 0-token chatoverzichten en de briefingregels in de demo-backend.
+**Niet getest:** live in de gebouwde Windows/macOS/Linux desktop-app.
+
+## Directe 0-token ARIA-chatoverzichten voor verlopen regels & openstaande facturen (B434) (07-12)
+
+✅ Gebouwd op `feat/b434-chat-verlopen-regels-facturen`.
+**Veranderd:**
+- **`geheugen::vraagt_verlopen_regels` & `stale_rules_text` (`assistent.rs`):** directe vragen als *"welke regels zijn verlopen?"* geven direct en zonder AI-tokens alle verlopen goedgekeurde regels met controledatum, leeftijd en bron (met strikte bewaking tegen valse positieven).
+- **`facturatie::vraagt_openstaande_facturen`, `open_invoices_summary` & `open_invoices_text` (`assistent.rs`, `ceo.rs`):** directe vragen als *"welke facturen zijn te laat?"* / *"toon mijn openstaande facturen"* tonen zonder AI-tokens alle te late en nog openstaande facturen uit SQLite met exact totaalbedrag; de dagelijkse CEO-briefing noemt te late facturen voortaan ook direct.
+- **`mock.ts` & `chatStatusShortcuts.test.ts`:** volledige spiegeling van beide 0-token chatoverzichten en de briefingregel in de demo-backend.
+**Niet getest:** live in de gebouwde Windows/macOS/Linux desktop-app.
+
+## Latency van de spraakketen in de kern bewaren en tonen (B433, Harness 2.0) (07-12)
+
+✅ Gebouwd en getest (sluit het laatste open codepunt in `docs/harness/PROGRESS.md`).
+- **Kern (`werk.rs`, hergebruikt bestaande `tool_timings`-tabel V65 zonder migratie):** `record_speech_timing` en `speech_latency` bewaren P50/P95 voor `spraak.luisteren`, `spraak.voorlezen`, `spraak.voorlezen_stream` en `spraak.keten` (nooit gesproken tekst), strikt gescheiden van `tool_latency`.
+- **Tauri (`src-tauri/src/spraak.rs`, `lib.rs`):** automatische vastlegging bij elke STT- en TTS-aanroep + commando's `speech_latency` en `record_speech_chain_timing`.
+- **UI & demo (`voiceMetrics.ts`, `VoicePanel.tsx`, `AiConnect.tsx`, `api.ts`, `mock.ts`):** meldt voltooide/mislukte spraakbeurten als `spraak.keten` en toont **Snelheid van de spraakketen** naast **Snelheid van gereedschap** onder **AI & Modellen → Verbruik en activiteit**.
+- **Getest op Windows:** `werk::tests::b433_spraakketen_latency_in_kern_en_gescheiden_van_gereedschap`, `b230_duur_per_gereedschap_p50_en_p95`, `cargo clippy --all-targets -- -D warnings` (`arnet-core`, `runtime`, `src-tauri`), `npm run typecheck`, Vitest (`SpeechLatency.test.tsx`) en `vite build`. Niet live getest met echte microfoon/luidspreker.
+
+## Administratie & Marketing vakkennis in de offline Kenniskluis (B432, vervolg B429) (07-12)
+
+✅ Samengevoegd (PR #652, 07-12).
+**Veranderd:**
+- **20 schone, tweetalige (NL/EN) vakonderwerpen in `brain-public-knowledge-v62.json` (35 → 55 onderwerpen):** 10 onderwerpen `administratie` (factuurvereisten, offerte-naar-factuur, debiteurenbeheer, balans vs. winst-en-verlies, grootboek, werkkapitaal, bonnetjes, uurtarief, btw-principe, jaarafsluiting) en 10 onderwerpen `marketing` (waardepropositie, ICP, SEO, UTM-tags, contentkalender, video-hooks, social proof, landingspagina, merkstem, organisch vs. betaald). 100% eigen tekst, zonder vluchtige wettelijke tarieven; via `brain_core::kennis` direct beschikbaar voor Dunky, Mule, Ollama en cloud-AI.
+- **6 bijpassende oefenvragen (`brain-public-practice-v65.json`, 15 → 21 vragen, 3 per rubriek)** en rubrieken **Administratie & financiën** + **Marketing & groei** in `PublicKnowledgePanel.tsx`, `PublicKnowledgePractice.tsx`, `brain-search.ts`, `mock.ts` en `types.ts` (`MAX_KNOWLEDGE_HITS` = 80 in Rust en TS).
+**Niet getest:** live in de gebouwde Windows/macOS/Linux desktop-app.
+
+## Proactieve meldingen, CEO-briefing en snelfilter voor verlopen regels (B431) (07-12)
+
+✅ Samengevoegd (PR #651, 07-12).
+**Veranderd:**
+- **`geheugen::stale_rules`:** geeft alle goedgekeurde regels terug waarvan `checked_at` langer dan 90 dagen geleden is (oudste eerst; voorstellen tellen niet mee).
+- **`notify::collect` (soort `regel`) & `ceo::facts`:** meldt elke verlopen goedgekeurde regel eenmalig per controledatum in de Executive Assistant-wachtrij (bij `notify_briefing` of `notify_tax`) en vermeldt verlopen regels direct in de dagelijkse CEO-briefing.
+- **`AgentKnowledge.tsx`, `Notifications.tsx` & `mock.ts`:** duidelijke waarschuwingsbanner en snelfilter (*Alleen verlopen regels tonen*) in **Agents → Instellingen → Geheugen**, soortlabel *Regel* bij Meldingen, en volledige spiegeling in de demo-backend.
+**Niet getest:** live in de gebouwde Windows/macOS/Linux desktop-app.
+
+## Echte lokale nulmeting op alle 190 vakgebiedstaken (B430, ARNET-modellen fase 4) (07-12)
+
+✅ Gemeten op lokale Ollama (`127.0.0.1:11434`, `ai_local_only`, € 0, 380 aanroepen in 82,9 min; volledig verslag in `docs/metingen/vakgebieden-nulmeting-1.5b-20261207.md`).
+- **`e-commerce` v5 (110 taken):** `qwen2.5:1.5b` **61/110** (`kwal 0,519`, `vakwerk 0,958`) vs `dunky:v0.7` **104/110** (`kwal 0,935`, `vakwerk 1,000`; gereedschap `35/35`, regels `20/20`, route `19/25` vs `20/25`).
+- **`administratie` v1 (40 taken, ongezien domein):** `qwen2.5:1.5b` **22/40** (`kwal 0,533`, `vakwerk 0,750`) vs `dunky:v0.7` **36/40** (`kwal 0,801`, `vakwerk 0,975`; gereedschap `7/10`, regels `10/10`).
+- **`marketing` v1 (40 taken, ongezien domein):** `qwen2.5:1.5b` **19/40** (`kwal 0,423`, `vakwerk 0,900`) vs `dunky:v0.7` **34/40** (`kwal 0,846`, `vakwerk 0,900`; gereedschap `9/10`, regels `10/10`).
+- **Vakwerk-stijlregels in de praktijk bewezen:** alle 4 nieuwe regels (hol cliché `b07`, te kort `ab01`, kale opsomming `ab08`, AI-inleiding `ab09`) vingen echte uitvoerfouten.
+- **Eerlijk open:** 1 herhaling zonder opwarmen (`HERHALINGEN=1`, `OPWARMEN=0`), alleen 1,5B-modellen (`7B` nog niet gemeten), en voorbeeldantwoorden nog na te kijken door de founder.
+
+## E-commerce & ondernemen vakkennis in de offline Kenniskluis (B429) (07-12)
+
+✅ Samengevoegd (PR #649, 07-12).
+**Veranderd:**
+- **15 schone, tweetalige (NL/EN) e-commerce- & ondernemersonderwerpen (`brain-public-knowledge-v62.json`, rubriek `ecommerce`, 20 → 35 onderwerpen):** o.a. *Brutomarge*, *Break-even ROAS*, *Conversieratio (CRO)*, *AOV*, *CAC*, *LTV*, *Herbestelpunt*, *Kasstroom vs. winst*, *Verlaten winkelwagen*, *Retouren verminderen*, *Sterke producttekst*, *Advertenties diagnosticeren*, *Prijsstrategie*, *E-mailretentie* en *Klantenservice en de-escalatie*. 100% eigen tekst, zonder auteursrechtelijke ruis; via `brain_core::kennis` automatisch beschikbaar voor Dunky, Mule, Ollama en cloud-AI (als V58-gegevens).
+- **3 bijpassende oefenvragen (`brain-public-practice-v65.json`, `brain_practice.rs`, 12 → 15 vragen)** en rubriek **E-commerce & ondernemen** in `PublicKnowledgePanel.tsx`, `PublicKnowledgePractice.tsx`, `brain-search.ts`, `mock.ts` en `types.ts` (`MAX_KNOWLEDGE_HITS` = 50 in Rust en TS).
+**Niet getest:** live in de gebouwde Windows/macOS/Linux desktop-app.
+
 ## Vakgebied-benchmark uitgebreid naar 110 e-commerce-taken, 2 extra vakgebieden en vakwerk-stijlregels (B428, ARNET-modellen fase 4) (07-12)
 
-✅ Gebouwd en getest (vervolg B271, `docs/ARNET_MODELS_PROGRESS.md` fase 4).
+✅ Samengevoegd (PR #648, 07-12).
 - **`e-commerce.json` (v5): 77 → 110 taken** (30 beschrijvingen, 25 routes, 35 winkelgereedschappen, 20 regeltaken; alle 77 bestaande taken intact, 0 overlap met `e-commerce-apart.json` en 0 lekken tegen Dunky/Mule-trainingsdata).
 - **Twee extra vakgebieden in hetzelfde `meting.rs`:** `administratie.json` (v1, **40 taken**) en `marketing.json` (v1, **40 taken**), samen **190 openbare vakgebiedstaken** over 3 vakgebieden (+ 100 aparte e-commerce-taken). Draaibaar via `ARNET_METING_SET=alle` (of per vakgebied) in `crates/arnet-core/tests/arnet_meting.rs`.
 - **Vakwerk-stijlregels (`Score.vakwerk`, `Totaal.vakwerk`):** toetst schrijftaken apart op AI-inleiding/ruwe invoerkopie, holle reclameclichés, lopende Nederlandse tekst zonder markdown-ruis en degelijke lengte. Eerlijk: blijft een vaste stijlzeef; menselijk oordeel over toon en overtuigingskracht blijft bij de founder (`docs/metingen/{e-commerce,administratie,marketing}-taken.md`).

@@ -271,6 +271,22 @@ pub fn collect(conn: &Connection, settings: &Settings) -> Result<usize, String> 
         }
     }
 
+    if settings.notify_briefing || settings.notify_tax {
+        // B431: goedgekeurde regels die langer dan 90 dagen niet zijn nagekeken (hooguit één melding per regel + datum).
+        for m in crate::geheugen::stale_rules(conn)? {
+            let checked = m.checked_at.as_deref().unwrap_or("");
+            add(
+                "regel",
+                format!("regel_verlopen:{}:{checked}", m.id),
+                format!(
+                    "Regel verlopen — {}: bron voor het laatst nagekeken op {checked} (langer dan {} dagen geleden). Kijk de bron na bij Geheugen voordat agents hem weer gebruiken.",
+                    m.title,
+                    crate::geheugen::RULE_STALE_DAYS
+                ),
+            )?;
+        }
+    }
+
     if settings.notify_sales || settings.notify_briefing {
         // B398: prestatiesignalen van de CEO-agent (onderpresterende agents) ook in de meldingswachtrij.
         let mut stmt = conn.prepare("SELECT agent_id, message FROM signals WHERE day = ?1 ORDER BY agent_id").map_err(err)?;
@@ -1020,5 +1036,46 @@ mod tests {
         assert_eq!(saved[0].channels.as_deref(), Some("WhatsApp"));
         let log = std::fs::read_to_string(p.log_file()).unwrap();
         assert!(!log.contains("geheim_briefing_99") && !log.contains("+31612345678"));
+    }
+
+    #[test]
+    fn b431_collect_warns_once_per_stale_approved_rule_and_respects_refresh() {
+        let (_d, p, conn) = setup();
+        let dagen_terug = |n: i64| (chrono::Local::now().date_naive() - chrono::Duration::days(n)).format("%Y-%m-%d").to_string();
+        let old_day = dagen_terug(crate::geheugen::RULE_STALE_DAYS + 12);
+        let mk = |title: &str, day: String| crate::geheugen::NewMemory {
+            agent_id: None,
+            kind: "feit".into(),
+            project: String::new(),
+            title: title.into(),
+            content: format!("Tekst voor {title}"),
+            source: format!("https://voorbeeld.nl/{}", title.to_lowercase().replace(' ', "-")),
+            checked_at: Some(day),
+        };
+        // Niet-goedgekeurd voorstel + verse regel mogen geen melding opleveren.
+        crate::geheugen::propose(&conn, &p, &mk("Voorstel oud", old_day.clone()), "startset").unwrap();
+        crate::geheugen::add(&conn, &p, &mk("Verse regel", dagen_terug(5))).unwrap();
+        let stale = crate::geheugen::add(&conn, &p, &mk("Btw-tarieven NL", old_day.clone())).unwrap();
+
+        // Als beide meldingsschakelaars uit staan: niets melden.
+        let off = Settings { notify_briefing: false, notify_tax: false, ..Settings::default() };
+        assert_eq!(collect(&conn, &off).unwrap(), 0);
+
+        // Met briefing of btw aan: exact één melding voor de verlopen goedgekeurde regel.
+        let on = Settings { notify_briefing: true, notify_tax: false, ..Settings::default() };
+        assert_eq!(collect(&conn, &on).unwrap(), 1);
+        assert_eq!(collect(&conn, &on).unwrap(), 0, "dezelfde verlopen regel niet dubbel melden");
+        let items = list(&conn, 10).unwrap();
+        assert_eq!(items.len(), 1);
+        assert_eq!(items[0].kind, "regel");
+        assert!(items[0].text.contains("Regel verlopen — Btw-tarieven NL"));
+        assert!(items[0].text.contains(&old_day));
+
+        // Na nakijken verdwijnt de regel uit stale_rules; als hij later op een nieuwe oude datum weer verloopt, komt er weer een nieuwe melding.
+        crate::geheugen::mark_checked(&conn, &p, stale.id).unwrap();
+        assert_eq!(collect(&conn, &on).unwrap(), 0);
+        let newer_old_day = dagen_terug(crate::geheugen::RULE_STALE_DAYS + 2);
+        conn.execute("UPDATE agent_memories SET checked_at = ?1 WHERE id = ?2", params![newer_old_day, stale.id]).unwrap();
+        assert_eq!(collect(&conn, &on).unwrap(), 1);
     }
 }

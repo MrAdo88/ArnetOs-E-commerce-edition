@@ -84,7 +84,7 @@ pub fn public_practice_questions(
         return Err("Ondersteunde kennistalen zijn Nederlands en Engels".into());
     }
     let category = category.unwrap_or("alle");
-    if !matches!(category, "alle" | "rekenen" | "natuur" | "biologie" | "technologie") {
+    if !matches!(category, "alle" | "rekenen" | "natuur" | "biologie" | "technologie" | "ecommerce" | "administratie" | "marketing") {
         return Err("Onbekende kennisrubriek".into());
     }
     let mut result = Vec::new();
@@ -116,25 +116,34 @@ mod tests {
     use super::*;
 
     #[test]
-    fn twelve_offline_quiz_cards_are_bilingual_and_use_immutable_explanations() {
+    fn offline_quiz_cards_are_bilingual_and_use_immutable_explanations() {
         let nl = public_practice_questions("nl", None).unwrap();
-        assert_eq!(nl.len(), 12);
+        assert_eq!(nl.len(), 21);
         assert!(nl.iter().all(|q| q.correct_index < q.options.len()));
         assert!(nl.iter().all(|q| q.origin == "bundled-starter"));
         assert_eq!(nl[0].topic, "binary");
         assert_eq!(nl[0].question, "Welke cijfers gebruikt het binaire stelsel?");
         assert_eq!(nl[0].options[nl[0].correct_index], "0 en 1");
         let en = public_practice_questions("en", Some("alle")).unwrap();
-        assert_eq!(en.len(), 12);
+        assert_eq!(en.len(), 21);
         assert_eq!(en[0].options[en[0].correct_index], "0 and 1");
         assert_eq!(en[0].topic, nl[0].topic);
         let photosynthesis = nl.iter().find(|q| q.topic == "photosynthesis").unwrap();
         assert!(photosynthesis.explanation.starts_with("Planten gebruiken lichtenergie"));
+        let roas = nl.iter().find(|q| q.topic == "break-even-roas").unwrap();
+        assert_eq!(roas.category, "ecommerce");
+        assert_eq!(roas.options[roas.correct_index], "2,5");
+        let wc = nl.iter().find(|q| q.topic == "working-capital").unwrap();
+        assert_eq!(wc.category, "administratie");
+        assert!(wc.options[wc.correct_index].contains("Vlottende activa"));
+        let utm = en.iter().find(|q| q.topic == "utm-tracking").unwrap();
+        assert_eq!(utm.category, "marketing");
+        assert!(utm.options[utm.correct_index].contains("fragmented"));
     }
 
     #[test]
     fn categories_filter_to_three_questions_and_unknown_values_fail_closed() {
-        for category in ["rekenen", "natuur", "biologie", "technologie"] {
+        for category in ["rekenen", "natuur", "biologie", "technologie", "ecommerce", "administratie", "marketing"] {
             let questions = public_practice_questions("nl", Some(category)).unwrap();
             assert_eq!(questions.len(), 3, "expected three questions in {category}");
             assert!(questions.iter().all(|q| q.category == category));

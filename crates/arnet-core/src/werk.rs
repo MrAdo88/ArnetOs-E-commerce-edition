@@ -1414,6 +1414,12 @@ resultaat en de echte uitkomsten van het gereedschap. Geloof alleen wat de uitko
 
 /// Eén ronde van de takenmotor (aangeroepen door de agent-runtime). Geeft het aantal bewerkte werkstromen.
 pub fn step(conn: &Connection, paths: &Paths, settings: &Settings, endpoints: &Endpoints) -> Result<usize, String> {
+    ronde(conn, paths, settings, endpoints, true)
+}
+
+/// Zoals `step`. Met `wachtrij` uit (geheugennoodstand, Neural FastPath fase 1) blijft werk in de wachtrij staan, maar
+/// gaan goedgekeurde acties, herstel en opruimen gewoon door.
+pub fn ronde(conn: &Connection, paths: &Paths, settings: &Settings, endpoints: &Endpoints, wachtrij: bool) -> Result<usize, String> {
     // B287: een stap krijgt alleen een model mee als hij uit een AI-antwoord van deze ronde komt; na de ronde
     // (ook bij een fout) is dat weer niemand, zodat latere stappen op deze thread niets erven.
     struct Wis;
@@ -1434,6 +1440,9 @@ pub fn step(conn: &Connection, paths: &Paths, settings: &Settings, endpoints: &E
     reassign_failed_children(conn, paths)?;
     crate::hulpagent::cleanup(conn, paths)?;
     wake_waiting(conn)?;
+    if !wachtrij {
+        return Ok(0);
+    }
     let mut stmt = conn
         .prepare(&format!("SELECT {COLS} FROM work_items w JOIN agents a ON a.id = w.agent_id WHERE w.state = ?1 AND a.status = 'actief' AND (w.lease_until IS NULL OR w.lease_until <= ?3) AND w.created_by <> ?4 ORDER BY w.priority DESC, w.id LIMIT ?2"))
         .map_err(err)?;
@@ -2133,7 +2142,7 @@ fn note_model_step(conn: &Connection, item: &WorkItem, asked_at: &str) -> Result
     Ok(())
 }
 
-/// B230: hoe snel een gereedschap echt is (laatste 200 keer): mediaan (P50) en P95, in milliseconden.
+/// B230: hoe snel een gereedschap of spraakstap echt is (laatste 200 keer): mediaan (P50) en P95, in milliseconden.
 #[derive(Clone, Debug, Serialize, PartialEq)]
 pub struct ToolLatency {
     pub tool: String,
@@ -2143,11 +2152,20 @@ pub struct ToolLatency {
     pub failed: usize,
 }
 
-pub fn tool_latency(conn: &Connection) -> Result<Vec<ToolLatency>, String> {
-    let mut stmt = conn.prepare("SELECT DISTINCT tool FROM tool_timings ORDER BY tool").map_err(err)?;
-    let tools: Vec<String> = stmt.query_map([], |r| r.get(0)).map_err(err)?.collect::<Result<_, _>>().map_err(err)?;
+/// B433 (Harness 2.0): vaste stappen van de spraakketen, opgeslagen in dezelfde `tool_timings`-tabel
+/// (geen tweede tabel of migratie, B208) met voorvoegsel `spraak.` zodat gereedschappen en spraak
+/// gescheiden blijven maar dezelfde P50/P95-berekening delen.
+pub const SPRAAK_PREFIX: &str = "spraak.";
+pub const SPRAAK_STAPPEN: [&str; 4] = [
+    "spraak.luisteren",
+    "spraak.voorlezen",
+    "spraak.voorlezen_stream",
+    "spraak.keten",
+];
+
+fn latency_rows(conn: &Connection, keys: Vec<String>) -> Result<Vec<ToolLatency>, String> {
     let mut out = Vec::new();
-    for t in tools {
+    for t in keys {
         let mut q = conn.prepare("SELECT ms, ok FROM tool_timings WHERE tool = ?1 ORDER BY id DESC LIMIT 200").map_err(err)?;
         let rows: Vec<(i64, bool)> = q.query_map([&t], |r| Ok((r.get(0)?, r.get(1)?))).map_err(err)?.collect::<Result<_, _>>().map_err(err)?;
         let mut ms: Vec<i64> = rows.iter().map(|r| r.0).collect();
@@ -2155,6 +2173,34 @@ pub fn tool_latency(conn: &Connection) -> Result<Vec<ToolLatency>, String> {
         out.push(ToolLatency { count: ms.len(), p50_ms: percentile(&ms, 50), p95_ms: percentile(&ms, 95), failed: rows.iter().filter(|r| !r.1).count(), tool: t });
     }
     Ok(out)
+}
+
+pub fn tool_latency(conn: &Connection) -> Result<Vec<ToolLatency>, String> {
+    let mut stmt = conn.prepare("SELECT DISTINCT tool FROM tool_timings WHERE tool NOT LIKE 'spraak.%' ORDER BY tool").map_err(err)?;
+    let tools: Vec<String> = stmt.query_map([], |r| r.get(0)).map_err(err)?.collect::<Result<_, _>>().map_err(err)?;
+    latency_rows(conn, tools)
+}
+
+/// B433 (Harness 2.0): bewaar een echte duurmeting van een spraakstap (`SPRAAK_STAPPEN`) in de kern.
+/// Slaat alleen stapnaam, duur (ms), geslaagd/mislukt en UTC-tijdstip op — nooit gesproken tekst.
+pub fn record_speech_timing(conn: &Connection, step: &str, ms: i64, ok: bool) -> Result<(), String> {
+    if !SPRAAK_STAPPEN.contains(&step) {
+        return Err(format!("Onbekende spraakstap: {step}"));
+    }
+    let clamped = ms.max(0);
+    conn.execute(
+        "INSERT INTO tool_timings (tool, ms, ok, at) VALUES (?1, ?2, ?3, ?4)",
+        params![step, clamped, ok, now()],
+    )
+    .map_err(err)?;
+    Ok(())
+}
+
+/// B433 (Harness 2.0): P50/P95-snelheid van de spraakketen (laatste 200 metingen per stap).
+pub fn speech_latency(conn: &Connection) -> Result<Vec<ToolLatency>, String> {
+    let mut stmt = conn.prepare("SELECT DISTINCT tool FROM tool_timings WHERE tool LIKE 'spraak.%' ORDER BY tool").map_err(err)?;
+    let steps: Vec<String> = stmt.query_map([], |r| r.get(0)).map_err(err)?.collect::<Result<_, _>>().map_err(err)?;
+    latency_rows(conn, steps)
 }
 
 /// Percentiel volgens de "nearest rank"-methode op een gesorteerde lijst; leeg = 0.
@@ -5320,6 +5366,40 @@ mod tests {
         // Onbekend gereedschap telt niet mee (geen vervuiling met verzonnen namen).
         let _ = run_tool(&conn, &p, &Settings::default(), &Endpoints::default(), &item, "bestaat.niet", &json!({}));
         assert!(!tool_latency(&conn).unwrap().iter().any(|x| x.tool == "bestaat.niet"));
+    }
+
+    #[test]
+    fn b433_spraakketen_latency_in_kern_en_gescheiden_van_gereedschap() {
+        let (_d, p, conn) = setup();
+        // Onbekende stapnaam wordt geweigerd (geen vervuiling van de meettabel).
+        assert!(record_speech_timing(&conn, "spraak.verzonnen", 100, true).is_err());
+        assert!(record_speech_timing(&conn, "web.lezen", 100, true).is_err());
+
+        // Echte metingen voor luisteren, voorlezen en de volledige spraakketen (incl. negatieve ms -> 0 en fout).
+        for ms in [320, 410, 500, 1200] {
+            record_speech_timing(&conn, "spraak.luisteren", ms, true).unwrap();
+        }
+        record_speech_timing(&conn, "spraak.luisteren", 2500, false).unwrap();
+        record_speech_timing(&conn, "spraak.voorlezen", -15, true).unwrap();
+        record_speech_timing(&conn, "spraak.keten", 1850, true).unwrap();
+
+        // Ook een gewoon gereedschap meten om te bewijzen dat de twee lijsten strikt gescheiden blijven.
+        let item = create(&conn, &p, &work("ceo", "Teambord", "")).unwrap();
+        run_tool(&conn, &p, &Settings::default(), &Endpoints::default(), &item, "team.bord_lezen", &json!({})).unwrap();
+
+        let spraak = speech_latency(&conn).unwrap();
+        assert_eq!(spraak.len(), 3);
+        let stt = spraak.iter().find(|x| x.tool == "spraak.luisteren").unwrap();
+        assert_eq!((stt.count, stt.p50_ms, stt.p95_ms, stt.failed), (5, 500, 2500, 1));
+        let tts = spraak.iter().find(|x| x.tool == "spraak.voorlezen").unwrap();
+        assert_eq!((tts.count, tts.p50_ms, tts.p95_ms, tts.failed), (1, 0, 0, 0));
+        let keten = spraak.iter().find(|x| x.tool == "spraak.keten").unwrap();
+        assert_eq!((keten.count, keten.p50_ms, keten.failed), (1, 1850, 0));
+
+        let tools = tool_latency(&conn).unwrap();
+        assert!(tools.iter().any(|x| x.tool == "team.bord_lezen"));
+        assert!(!tools.iter().any(|x| x.tool.starts_with(SPRAAK_PREFIX)));
+        assert!(!spraak.iter().any(|x| x.tool == "team.bord_lezen"));
     }
 
     #[test]

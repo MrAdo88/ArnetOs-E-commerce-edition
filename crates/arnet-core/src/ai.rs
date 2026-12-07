@@ -673,7 +673,10 @@ fn complete_inner(settings: &Settings, endpoints: &Endpoints, req: &Request, sch
         req
     };
     match req.provider {
-        "ollama" => ollama_with_format(&settings.ollama_url, req, schema),
+        "ollama" => {
+            let _lopend = crate::resourcemonitor::inferentie_start();
+            ollama_with_format(&settings.ollama_url, req, schema, crate::resourcemonitor::gpu_lagen(settings))
+        }
         "anthropic" => {
             let key = secrets::get("anthropic_api_key")?.ok_or("Geen Claude API-sleutel ingesteld")?;
             anthropic_with(&endpoints.anthropic, &key, req)
@@ -828,10 +831,10 @@ pub fn ollama(base_url: &str, model: &str, system: &str, prompt: &str) -> Result
 }
 
 pub fn ollama_with(base_url: &str, req: &Request) -> Result<Completion, String> {
-    ollama_with_format(base_url, req, None)
+    ollama_with_format(base_url, req, None, None)
 }
 
-fn ollama_with_format(base_url: &str, req: &Request, schema: Option<&Value>) -> Result<Completion, String> {
+fn ollama_with_format(base_url: &str, req: &Request, schema: Option<&Value>, num_gpu: Option<u32>) -> Result<Completion, String> {
     let base = base_url.trim_end_matches('/');
     let model = if req.model.is_empty() {
         let tags: Value = agent(5)
@@ -848,6 +851,9 @@ fn ollama_with_format(base_url: &str, req: &Request, schema: Option<&Value>) -> 
         req.model.to_string()
     };
     let mut options = serde_json::Map::new();
+    if let Some(n) = num_gpu {
+        options.insert("num_gpu".into(), json!(n));
+    }
     if let Some(t) = req.temperature {
         options.insert("temperature".into(), json!(t));
     }
@@ -889,6 +895,7 @@ fn ollama_with_format(base_url: &str, req: &Request, schema: Option<&Value>) -> 
         emit("");
         // NDJSON: per regel een stukje `response`; de laatste regel heeft `done` en de tellingen.
         use std::io::BufRead;
+        let (begin, mut eerste_token_ms) = (std::time::Instant::now(), None);
         let reader = agent(req.timeout_secs.max(300))
             .post(&format!("{base}/api/generate"))
             .send_json(body)
@@ -914,6 +921,7 @@ fn ollama_with_format(base_url: &str, req: &Request, schema: Option<&Value>) -> 
             }
             if let Some(d) = v["response"].as_str().filter(|d| !d.is_empty()) {
                 if text.is_empty() {
+                    eerste_token_ms = Some(begin.elapsed().as_millis() as u64);
                     stage("schrijven", "");
                 }
                 text.push_str(d);
@@ -924,6 +932,7 @@ fn ollama_with_format(base_url: &str, req: &Request, schema: Option<&Value>) -> 
                 break;
             }
         }
+        crate::resourcemonitor::onthoud_tijden(&model, &last, eerste_token_ms);
         return Ok(Completion {
             text: non_empty(Some(&text))?,
             model,
@@ -938,6 +947,7 @@ fn ollama_with_format(base_url: &str, req: &Request, schema: Option<&Value>) -> 
         .map_err(|e| http_error("Ollama", e))?
         .into_json()
         .map_err(|_| "Ollama gaf een onverwacht antwoord")?;
+    crate::resourcemonitor::onthoud_tijden(&model, &resp, None);
     Ok(Completion {
         text: non_empty(resp["response"].as_str())?,
         model,
@@ -1776,7 +1786,7 @@ mod verbindingsfouten {
         ollama_with(&url, &Request { provider: "ollama", model: "m", prompt: "a", json: true, ..Default::default() }).unwrap();
         ollama_with(&url, &Request { provider: "ollama", model: "m", prompt: "b", json: true, max_output_tokens: Some(300), ..Default::default() }).unwrap();
         ollama_with(&url, &Request { provider: "ollama", model: "m", prompt: "c", json: false, ..Default::default() }).unwrap();
-        ollama_with_format(&url, &Request { provider: "ollama", model: "m", prompt: "d", json: true, ..Default::default() }, Some(&schema)).unwrap();
+        ollama_with_format(&url, &Request { provider: "ollama", model: "m", prompt: "d", json: true, ..Default::default() }, Some(&schema), None).unwrap();
         let bodies: Vec<serde_json::Value> = seen.lock().unwrap().iter().map(|b| serde_json::from_str(b).unwrap()).collect();
         assert_eq!(bodies[0]["options"]["num_predict"], 1024, "JSON zonder eigen limiet krijgt veilige bovengrens");
         assert_eq!(bodies[0]["format"], "json");

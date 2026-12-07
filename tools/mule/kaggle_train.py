@@ -17,10 +17,11 @@ os.environ.setdefault("PYTORCH_CUDA_ALLOC_CONF", "expandable_segments:True")
 
 BASIS = "Qwen/Qwen2.5-7B-Instruct"
 REVISIE = os.environ.get("MULE_REVISIE", "a09a35458c702b33eeacc393d103063234e8bc28")
-MULE_VERSIE = os.environ.get("MULE_VERSIE", "v0.2")
+MULE_VERSIE = os.environ.get("MULE_VERSIE", "v0.3")
 RONDES = int(os.environ.get("MULE_RONDES", "2"))
 MAX_TOKENS = int(os.environ.get("MULE_MAX_TOKENS", "6144"))
-STARTGETAL = 20261130 if MULE_VERSIE == "v0.2" else 20261127
+STARTGETALLEN = {"v0.1": 20261127, "v0.2": 20261130, "v0.3": 20261206}
+STARTGETAL = STARTGETALLEN.get(MULE_VERSIE, 20261206)
 # Uitvoer, werkmap en optionele directe back-upmap (bijv. Google Drive in Colab) na het trainen.
 UIT = os.environ.get("MULE_UIT", "/kaggle/working")
 WERK = os.environ.get("MULE_WERK", "/tmp")
@@ -63,6 +64,14 @@ VERSIES = {
         "verslag": "trainingsverslag-v0.2.json",
         "herkomst": "100% eigen ARNET-voorbeelden in repo (geen Claude/OpenAI-uitvoer)",
     },
+    "v0.3": {
+        "data_versie": "cf4c3aef6023a1ed8c6f41f3f581468a12187189",
+        "train": "train-v0.3.jsonl",
+        "validatie": "validatie-v0.3.jsonl",
+        "gguf": "mule-v0.3-q4_k_m.gguf",
+        "verslag": "trainingsverslag-v0.3.json",
+        "herkomst": "eigen ARNET-voorbeelden in repo op B403 system_compact (geen Claude/OpenAI-uitvoer)",
+    },
 }
 DATA_VERSIE = VERSIES[MULE_VERSIE]["data_versie"]
 DATA_SHA256 = {
@@ -70,6 +79,8 @@ DATA_SHA256 = {
     "validatie.jsonl": "abeeee4fd099f6b9fd16d39047b49b4015de3ef055e83ccbff94a3aa82bdf2bf",
     "train-v0.2.jsonl": "b2674c94cbc6dfb0eef27637438b4e06c10ced320b7b7b50aa7a4a601911ab9f",
     "validatie-v0.2.jsonl": "dc847e947d2e340e1afff916d50cc337ba3d6f61bbcdc748f222a1d96c07fa9c",
+    "train-v0.3.jsonl": "29dd6774501469d9c64ff580ee3fef23b25e946065e7afc0fbc946c8e879d8fe",
+    "validatie-v0.3.jsonl": "dc2eb9de1d76d891f044f792198231dfedea04cde1852d191858981c9b2d0027",
 }
 
 
