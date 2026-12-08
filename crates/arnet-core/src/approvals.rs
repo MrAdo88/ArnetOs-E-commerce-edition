@@ -43,6 +43,10 @@ pub struct Approval {
     pub decided_at: Option<String>,
     pub decided_by: Option<String>,
     pub executed_at: Option<String>,
+    /// Waarom de gebruiker afwees (vaste code uit `afwijsredenen::REDENEN`); leeg = geen reden gekozen of niet afgewezen.
+    pub reject_reason: Option<String>,
+    /// Korte eigen toelichting bij "Anders…" (max. 120 tekens, nooit een sleutel of wachtwoord).
+    pub reject_note: Option<String>,
     /// Hoort bij een voorbeeldtaak uit de demo-modus: er gebeurt niets echt en het telt niet mee
     /// voor de echte uitgaven en limieten.
     pub demo: bool,
@@ -80,6 +84,8 @@ fn from_row(r: &Row) -> rusqlite::Result<Approval> {
         decided_at: r.get("decided_at")?,
         decided_by: r.get("decided_by")?,
         executed_at: r.get("executed_at")?,
+        reject_reason: r.get("reject_reason")?,
+        reject_note: r.get("reject_note")?,
         demo: r.get("is_demo")?,
     })
 }
@@ -277,6 +283,17 @@ fn request_with(conn: &Connection, paths: &Paths, req: Request, routine: Option<
 /// De gebruiker beslist. Bij goedkeuren van een uitgave worden de harde limieten
 /// opnieuw gecontroleerd; overschrijding blokkeert alsnog.
 pub fn decide(conn: &Connection, paths: &Paths, id: i64, approve: bool, by: &str) -> Result<Approval, String> {
+    decide_met_reden(conn, paths, id, approve, by, None, None)
+}
+
+/// Zoals `decide`, maar bij afwijzen met een optionele reden (ARIA leert van afwijzen): een vaste code uit
+/// `afwijsredenen::REDENEN` en eventueel een korte eigen toelichting. De reden komt in het actielogboek; bij een
+/// herhaald patroon stelt ARNET één herinnering voor (`afwijsredenen::leer`), die altijd op de gebruiker wacht.
+/// Bij goedkeuren wordt een reden genegeerd. De geldregels en harde limieten zijn dezelfde als bij `decide`.
+pub fn decide_met_reden(
+    conn: &Connection, paths: &Paths, id: i64, approve: bool, by: &str, reden: Option<&str>, toelichting: Option<&str>,
+) -> Result<Approval, String> {
+    let (reden, toelichting) = if approve { (None, None) } else { crate::afwijsredenen::controleer(reden, toelichting)? };
     let current = get(conn, id)?;
     if current.status != WACHT {
         return Err("Deze goedkeuring is al afgehandeld".into());
@@ -297,8 +314,9 @@ pub fn decide(conn: &Connection, paths: &Paths, id: i64, approve: bool, by: &str
     // Alleen bijwerken als hij nog steeds wacht: zo kan niemand dubbel beslissen.
     let changed = conn
         .execute(
-            "UPDATE approvals SET status = ?1, reason = ?2, decided_at = ?3, decided_by = ?4 WHERE id = ?5 AND status = ?6",
-            params![status, reason, now(), by, id, WACHT],
+            "UPDATE approvals SET status = ?1, reason = ?2, decided_at = ?3, decided_by = ?4, reject_reason = ?7, reject_note = ?8 \
+             WHERE id = ?5 AND status = ?6",
+            params![status, reason, now(), by, id, WACHT, reden, toelichting],
         )
         .map_err(err)?;
     if changed == 0 {
@@ -313,8 +331,20 @@ pub fn decide(conn: &Connection, paths: &Paths, id: i64, approve: bool, by: &str
     if let Some(r) = &reason {
         detail.push_str(&format!(" — {r}"));
     }
+    if status == AFGEWEZEN {
+        if let Some(r) = crate::afwijsredenen::log_tekst(reden.as_deref(), toelichting.as_deref()) {
+            detail.push_str(&format!(" — {r}"));
+        }
+    }
     append_log(paths, by, &demo_label(action, current.demo), &detail)?;
-    get(conn, id)
+    let besluit = get(conn, id)?;
+    if besluit.status == AFGEWEZEN && besluit.reject_reason.is_some() {
+        // Leren is een extraatje: lukt het niet (bijv. bij de noodstop), dan blijft de afwijzing gewoon staan.
+        if let Err(e) = crate::afwijsredenen::leer(conn, paths, &besluit) {
+            let _ = append_log(paths, "ARNET", "Leren van afwijzen niet gelukt", &e);
+        }
+    }
+    Ok(besluit)
 }
 
 /// Goedgekeurde (of automatisch goedgekeurde) aanvragen die nog uitgevoerd moeten worden.

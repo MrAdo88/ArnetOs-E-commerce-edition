@@ -1422,9 +1422,12 @@ fn list_approvals(status: Option<String>, limit: usize) -> Result<Vec<Approval>,
     approvals::list(&conn()?, status.as_deref(), limit.min(1000))
 }
 
+/// Beslissen over een goedkeuring. Bij afwijzen mag een reden mee (ARIA leert van afwijzen): een vaste code
+/// (`te_streng`, `te_lang`, `te_kort`, `klopt_niet`, `niet_nu`, `anders`) en bij "Anders…" een korte toelichting.
+/// Beide zijn optioneel, zodat oudere aanroepen zonder reden blijven werken.
 #[tauri::command]
-fn decide_approval(id: i64, approve: bool) -> Result<Approval, String> {
-    approvals::decide(&conn()?, &paths()?, id, approve, "gebruiker")
+fn decide_approval(id: i64, approve: bool, reason: Option<String>, note: Option<String>) -> Result<Approval, String> {
+    approvals::decide_met_reden(&conn()?, &paths()?, id, approve, "gebruiker", reason.as_deref(), note.as_deref())
 }
 
 #[derive(Serialize)]

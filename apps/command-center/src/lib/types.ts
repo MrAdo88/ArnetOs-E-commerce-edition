@@ -340,9 +340,21 @@ export interface Approval {
   decided_at: string | null;
   decided_by: string | null;
   executed_at: string | null;
+  /** Waarom de gebruiker afwees (ARIA leert van afwijzen); leeg = geen reden of niet afgewezen. Oudere kern: ontbreekt. */
+  reject_reason?: RejectReason | null;
+  /** Korte eigen toelichting bij "Anders…". */
+  reject_note?: string | null;
   /** Voorbeeld uit de demo-modus: er gebeurt niets echt en het telt niet mee voor echte uitgaven. */
   demo: boolean;
 }
+
+/** Vaste afwijsredenen, gelijk aan `afwijsredenen::REDENEN` in de kern. */
+export const REJECT_REASONS = ["te_streng", "te_lang", "te_kort", "klopt_niet", "niet_nu", "anders"] as const;
+export type RejectReason = (typeof REJECT_REASONS)[number];
+/** Alleen deze redenen kunnen een patroon (en dus een geheugenvoorstel) maken; "niet nu" en "anders" niet. */
+export const REJECT_PATTERN_REASONS: readonly RejectReason[] = ["te_streng", "te_lang", "te_kort", "klopt_niet"];
+/** Max. lengte van de eigen toelichting bij "Anders…". */
+export const REJECT_NOTE_MAX = 120;
 
 export interface RuntimeStatus {
   version: string;

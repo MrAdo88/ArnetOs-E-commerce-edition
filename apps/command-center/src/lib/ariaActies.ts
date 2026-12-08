@@ -9,6 +9,7 @@ import type { Backend } from "./api";
 import { routeIntent } from "./ariaIntent";
 import { PAGES, type Page } from "./navigatie";
 import { translate, hasKey } from "../i18n";
+import { REJECT_NOTE_MAX, type RejectReason } from "./types";
 import type { Approval, AriaActionReport, AriaFoundFile, AriaItem, AriaNews, AriaPageRead, AriaTargets, AriaWeather, CampaignStats, EmergencyStop, PastConversationHit, ThemeChoice, WorkItem } from "./types";
 
 export type AriaStep =
@@ -114,7 +115,7 @@ export type AriaStep =
   | { type: "workflowSuggestions" }
   /** B392: goedkeuringen bekijken en direct goedkeuren/afwijzen via de chat (alleen door de gebruiker zelf, nooit door de AI). */
   | { type: "approvalList" }
-  | { type: "approvalDecide"; approve: boolean; target: string | null; all: boolean }
+  | { type: "approvalDecide"; approve: boolean; target: string | null; all: boolean; reason?: RejectReason | null; note?: string | null }
   /** B392: openstaande/geblokkeerde opdrachten bij de gebruiker tonen of door ARIA/het team laten overnemen/hervatten. */
   | { type: "userTasksList" }
   | { type: "takeOverWork"; target: string | null }
@@ -1010,9 +1011,49 @@ function cleanApprovalTarget(raw: string): string | null {
   return cleaned.length >= 1 && cleaned.length <= 120 ? cleaned : null;
 }
 
+/**
+ * ARIA leert van afwijzen: een reden achter "wijs … af" ("wijs af, te streng", "wijs 2 af want te lang",
+ * "reject, too short"). Herkende woorden worden een vaste reden; andere tekst wordt "anders" met een korte toelichting.
+ */
+const REJECT_REASON_SPLIT =
+  /^((?:(?:nee|ok|oke)\s+)?(?:wijs|keur)\b.*?\baf|(?:(?:nee|ok|oke)\s+)?(?:reject|decline)\b.*?)(?:\s*[,:;]\s*|\s+-\s+|\s+(?:want|omdat|wegens|reden|because)\s*:?\s+)(.+)$/;
+
+const REJECT_REASON_LOOSE = /^((?:(?:nee|ok|oke)\s+)?(?:wijs|keur)\b.*?\baf)\s+(.+)$/;
+
+export function rejectReasonFromText(raw: string): { reason: RejectReason; note: string | null } | null {
+  const t = raw.replace(/^(?:reden|reason)\s*:?\s*/, "").trim();
+  if (!t) return null;
+  if (/\b(?:te\s+streng|streng|strenge|bot|onvriendelijk|too\s+strict|strict|harsh|rude)\b/.test(t)) return { reason: "te_streng", note: null };
+  if (/\b(?:te\s+lang|langdradig|too\s+long)\b/.test(t)) return { reason: "te_lang", note: null };
+  if (/\b(?:te\s+kort|too\s+short)\b/.test(t)) return { reason: "te_kort", note: null };
+  if (/\b(?:klopt\s+niet|verkeerd\w*|fout\w*|onjuist\w*|incorrect|wrong)\b/.test(t)) return { reason: "klopt_niet", note: null };
+  if (/^(?:niet\s+nu|nu\s+niet|later|not\s+now)\b/.test(t)) return { reason: "niet_nu", note: null };
+  return { reason: "anders", note: t.slice(0, REJECT_NOTE_MAX) };
+}
+
 function approvalChatStep(body: string): AriaStep | null {
-  const b = body.replace(/[?!.]+$/, "").trim();
-  if (!b || b.length > 160) return null;
+  const raw = body.replace(/[?!.]+$/, "").trim();
+  if (!raw || raw.length > 160) return null;
+  const split = REJECT_REASON_SPLIT.exec(raw);
+  if (split) {
+    const step = approvalChatStepPlain(split[1].trim());
+    if (step?.type === "approvalDecide" && !step.approve) {
+      const r = rejectReasonFromText(split[2].trim());
+      return r ? { ...step, reason: r.reason, note: r.note } : step;
+    }
+  }
+  // Zonder leesteken ("wijs 2 af te lang"; een dubbele punt valt weg bij het normaliseren): alleen een herkende vaste reden.
+  const loose = REJECT_REASON_LOOSE.exec(raw);
+  if (loose) {
+    const r = rejectReasonFromText(loose[2].trim());
+    const step = r && r.reason !== "anders" ? approvalChatStepPlain(loose[1].trim()) : null;
+    if (step?.type === "approvalDecide" && !step.approve && r) return { ...step, reason: r.reason, note: null };
+  }
+  return approvalChatStepPlain(raw);
+}
+
+function approvalChatStepPlain(b: string): AriaStep | null {
+  if (!b) return null;
   if (APPROVAL_LIST_RE.test(b)) return { type: "approvalList" };
   if (APPROVAL_ALL_YES_RE.test(b)) return { type: "approvalDecide", approve: true, target: null, all: true };
   if (APPROVAL_ALL_NO_RE.test(b)) return { type: "approvalDecide", approve: false, target: null, all: true };
@@ -1783,10 +1824,13 @@ export async function runAriaSteps(steps: AriaStep[], d: AriaDeps): Promise<Aria
               };
             } else {
               const verb = step.approve ? "Goedgekeurd" : "Afgewezen";
+              const redenNote = !step.approve && step.reason ? `\nReden bewaard: ${translate(d.lang, `reject.reason.${step.reason}`)}${step.note ? ` (${step.note})` : ""}.` : "";
               const lines: string[] = [];
               let anyBlocked = false;
               for (const a of chosen) {
-                const res = await d.backend.decideApproval(a.id, step.approve);
+                const res = step.approve
+                  ? await d.backend.decideApproval(a.id, true)
+                  : await d.backend.decideApproval(a.id, false, step.reason ?? null, step.note ?? null);
                 if (res.status === "geblokkeerd") {
                   anyBlocked = true;
                   lines.push(`• Geblokkeerd (${a.title}): ${res.reason ?? "harde limiet"}`);
@@ -1799,7 +1843,7 @@ export async function runAriaSteps(steps: AriaStep[], d: AriaDeps): Promise<Aria
               r = {
                 step,
                 outcome: anyBlocked && chosen.length === 1 ? "geblokkeerd" : "gelukt",
-                message: `${chosen.length === 1 ? lines[0].replace(/^•\s*/, "") : `${chosen.length} goedkeuringen verwerkt:\n${lines.join("\n")}`}${stopNote}`,
+                message: `${chosen.length === 1 ? lines[0].replace(/^•\s*/, "") : `${chosen.length} goedkeuringen verwerkt:\n${lines.join("\n")}`}${redenNote}${stopNote}`,
                 next: { label: "Open Goedkeuringen", page: "approvals" },
               };
               await log("lezen", `goedkeuring via chat (${verb.toLowerCase()})`, r.outcome, chosen.map((a) => `#${a.id} ${a.title}`).join(", ").slice(0, 140));

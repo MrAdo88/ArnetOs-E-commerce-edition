@@ -52,6 +52,7 @@ import {
 } from "./rules";
 import STARTSET from "../../../../crates/arnet-core/data/regels-startset.json";
 import { sttLang } from "./sttMotor";
+import { REJECT_NOTE_MAX, REJECT_PATTERN_REASONS, REJECT_REASONS, type RejectReason } from "./types";
 import type { EigenModel } from "./types";
 import type {
   AssistantTurn,
@@ -2872,6 +2873,75 @@ export function createMockBackend(
       demo: true,
     },
   ];
+  // ARIA leert van afwijzen: zelfde regels als afwijsredenen.rs in de kern.
+  const REJECT_LABEL: Record<RejectReason, string> = {
+    te_streng: "Toon te streng",
+    te_lang: "Te lang",
+    te_kort: "Te kort",
+    klopt_niet: "Klopt niet / verkeerde gegevens",
+    niet_nu: "Niet nu",
+    anders: "Anders",
+  };
+  /** Patronen waarvan al eens een voorstel is gemaakt (zoals de tabel afwijs_patronen): nooit opnieuw voorstellen. */
+  const afwijsPatronen = new Set<string>();
+  const checkRejectReason = (reason: RejectReason | null | undefined, note: string | null | undefined): [RejectReason | null, string | null] => {
+    const n = (note ?? "").split(/\s+/).filter(Boolean).join(" ") || null;
+    if (n && n.length > REJECT_NOTE_MAX) throw `Houd de toelichting kort (hooguit ${REJECT_NOTE_MAX} tekens)`;
+    if (n && looksSecret(n)) throw "Dit lijkt op een sleutel of wachtwoord. Dat wordt nooit bewaard; laat het weg uit de toelichting";
+    const r = reason ? reason.trim() : "";
+    if (r && !(REJECT_REASONS as readonly string[]).includes(r)) throw `Onbekende afwijsreden: ${r}`;
+    return [r ? (r as RejectReason) : n ? "anders" : null, n];
+  };
+  const veiligeTitel = (t: string) => {
+    if (looksSecret(t)) return "[titel verborgen]";
+    const schoon = t.split(/\s+/).filter(Boolean).map((w) => (w.includes("@") ? "[e-mail]" : w)).join(" ").replace(/[()]/g, "").trim();
+    return schoon.length > 50 ? `${schoon.slice(0, 50).trimEnd()}…` : schoon;
+  };
+  const leerVanAfwijzing = (a: Approval): Memory | null => {
+    const reden = a.reject_reason;
+    if (!reden || a.status !== "afgewezen" || !REJECT_PATTERN_REASONS.includes(reden)) return null;
+    const sleutel = [a.agent_id, a.kind, a.platform ?? "", reden, a.demo ? "demo" : "echt"].join("|");
+    if (afwijsPatronen.has(sleutel)) return null;
+    const grens = new Date(Date.now() - 30 * 86_400_000).toISOString();
+    const momenten = approvals
+      .filter((x) => x.status === "afgewezen" && x.agent_id === a.agent_id && x.kind === a.kind && (x.platform ?? "") === (a.platform ?? "") && x.reject_reason === reden && x.demo === a.demo && (x.decided_at ?? "") >= grens)
+      .sort((x, y) => (y.decided_at ?? "").localeCompare(x.decided_at ?? "") || y.id - x.id);
+    if (momenten.length < 3) return null;
+    const soort = `${a.kind === "uitgave" ? "uitgaven" : "acties"}${a.platform_label ? ` op ${a.platform_label}` : ""}`;
+    const [kind, kort, content]: [Memory["kind"], string, string] =
+      reden === "te_streng"
+        ? ["voorkeur", "toon vriendelijker", `Bij ${soort} van ${a.agent_name}: houd de toon vriendelijk en minder streng. De gebruiker wees zulke voorstellen herhaaldelijk af omdat de toon te streng was.`]
+        : reden === "te_lang"
+          ? ["voorkeur", "korter schrijven", `Bij ${soort} van ${a.agent_name}: houd het kort en bondig. De gebruiker wees zulke voorstellen herhaaldelijk af omdat ze te lang waren.`]
+          : reden === "te_kort"
+            ? ["voorkeur", "meer uitleg geven", `Bij ${soort} van ${a.agent_name}: geef meer uitleg en details. De gebruiker wees zulke voorstellen herhaaldelijk af omdat ze te kort waren.`]
+            : ["les", "gegevens extra nakijken", `Bij ${soort} van ${a.agent_name}: controleer bedragen, namen en datums extra goed voordat je iets ter goedkeuring voorlegt. De gebruiker wees zulke voorstellen herhaaldelijk af omdat er fouten in de gegevens zaten.`];
+    const wat = REJECT_LABEL[reden].toLowerCase();
+    const lijst = momenten.slice(0, 5).map((x) => `"${veiligeTitel(x.title)}" (${(x.decided_at ?? "").slice(0, 10)})`);
+    const meer = momenten.length > 5 ? ` en nog ${momenten.length - 5}` : "";
+    vervallenVoorstellen();
+    afwijsPatronen.add(sleutel);
+    if (dubbeleHerinnering(a.agent_id, kind, content)) return null;
+    const t = now();
+    const m: Memory = {
+      id: Math.max(0, ...memories.map((x) => x.id)) + 1,
+      agent_id: a.agent_id,
+      kind,
+      project: "",
+      title: `${a.agent_name}: ${kort} (${momenten.length}× afgewezen als ${wat})`,
+      content,
+      source: `Afwijsredenen bij Goedkeuringen: ${lijst.join(", ")}${meer}`.slice(0, 300),
+      approved: false,
+      created_by: "ARNET",
+      created_at: t,
+      updated_at: t,
+      checked_at: null,
+    };
+    memories.push(m);
+    append("Kennis voorgesteld", `${a.agent_name}: ${m.title}`, "ARNET");
+    append("Patroon in afwijzingen herkend", `${a.agent_name} (${momenten.length}× ${wat}): herinnering voorgesteld, wacht op jou`, "ARNET");
+    return m;
+  };
   if (blockedWork) {
     const agent = agents.find((a) => a.id === "marketing")!;
     const id = workItems.length + 1;
@@ -6302,16 +6372,21 @@ Map: ${folder ?? "~"}
     async listApprovals(status, limit) {
       return approvals.filter((a) => status === null || a.status === status).slice(0, limit).map((a) => ({ ...a }));
     },
-    async decideApproval(id, approve) {
+    async decideApproval(id, approve, reason, note) {
+      const [reden, toelichting] = approve ? [null, null] : checkRejectReason(reason, note);
       const a = approvals.find((x) => x.id === id);
       if (!a) throw `Goedkeuring ${id} bestaat niet`;
       if (a.status !== "wacht") throw "Deze goedkeuring is al afgehandeld";
       a.status = approve ? "goedgekeurd" : "afgewezen";
       a.decided_at = now();
       a.decided_by = "gebruiker";
+      a.reject_reason = reden;
+      a.reject_note = toelichting;
       const t = tasks.find((x) => x.id === a.task_id);
       if (t) t.status = approve ? "bezig" : "afgewezen";
-      append(approve ? "Goedgekeurd" : "Afgewezen", `${a.agent_name} — ${a.title}`);
+      const redenTekst = reden ? ` — reden: ${REJECT_LABEL[reden]}${toelichting ? `: ${toelichting}` : ""}` : "";
+      append(approve ? "Goedgekeurd" : "Afgewezen", `${a.agent_name} — ${a.title}${redenTekst}`);
+      leerVanAfwijzing(a);
       // B264, zoals computer::grant_after_approval: na goedkeuring wordt de map vrijgegeven; een map die al
       // wijzigen toestaat, zet een lees-aanvraag niet terug.
       const ask = /^Toegang tot map (.+): (alleen lezen|lezen en wijzigen)$/.exec(a.title);

@@ -348,9 +348,13 @@ describe("Directe goedkeurings-popup op het scherm (B390)", () => {
     expect(within(dialog).getByText("Kortingscode 15% activeren")).toBeTruthy();
     expect(within(dialog).getByText(/€\s*45,00/)).toBeTruthy();
 
-    // Afwijzen via de popup.
+    // Afwijzen via de popup: eerst een reden kiezen (ARIA leert van afwijzen); één tik wijst af met die reden.
     fireEvent.click(within(dialog).getByRole("button", { name: "Afwijzen" }));
-    await waitFor(() => expect(decideSpy).toHaveBeenCalledWith(999, false));
+    expect(decideSpy).not.toHaveBeenCalled();
+    const picker = within(within(dialog).getByRole("group", { name: "Waarom wijs je dit af? (optioneel)" }));
+    expect(picker.getByRole("button", { name: "Afwijzen zonder reden" })).toBeTruthy();
+    fireEvent.click(picker.getByRole("button", { name: "Te lang" }));
+    await waitFor(() => expect(decideSpy).toHaveBeenCalledWith(999, false, "te_lang", null));
     await waitFor(() => expect(screen.queryByRole("dialog", { name: "Directe goedkeuring gevraagd" })).toBeNull());
   });
 });

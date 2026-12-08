@@ -1689,6 +1689,93 @@ describe("Command Center", () => {
     expect((await backend.readLog(1))[0].action).toBe("Goedgekeurd");
   });
 
+  /** De kaart van een wachtende goedkeuring op de pagina Goedkeuringen. */
+  const approvalCard = async (title: string): Promise<HTMLElement> => {
+    let card: HTMLElement | null = null;
+    await waitFor(() => {
+      card = (screen.getAllByRole("heading", { name: new RegExp(`^${title.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")}`) }).map((h) => h.closest(".card.approval")).find(Boolean) as HTMLElement | null) ?? null;
+      expect(card).toBeTruthy();
+    });
+    return card!;
+  };
+
+  it("ARIA leert van afwijzen: reden kiezen bij Goedkeuringen, overslaan mag, en na 3× dezelfde reden één herinneringsvoorstel", async () => {
+    const backend = createMockBackend();
+    await backend.saveSettings({ ...(await backend.getSettings()), youtube_client_id: "demo-client" });
+    await backend.appsConnect("google");
+    for (const to of ["a@voorbeeld.nl", "b@voorbeeld.nl", "c@voorbeeld.nl"]) {
+      await backend.appsProposeMail("google", to, "Betaalherinnering", "Beste klant, betaal binnen 3 dagen.", null);
+    }
+    // Twee eerdere afwijzingen met dezelfde reden: nog geen patroon.
+    const mails = (await backend.listApprovals("wacht", 100)).filter((a) => a.title.startsWith("Mail versturen aan"));
+    const derde = mails.find((a) => a.title.endsWith("c@voorbeeld.nl"))!;
+    for (const a of mails.filter((x) => x.id !== derde.id)) await backend.decideApproval(a.id, false, "te_streng", null);
+    expect((await backend.memoryList(derde.agent_id)).filter((m) => !m.approved)).toEqual([]);
+
+    render(<App backend={backend} />);
+    await screen.findByText("Systeemstatus");
+    nav("Goedkeuringen");
+    const card = within(await approvalCard(derde.title));
+    // "Afwijzen" wijst nog niet af: eerst de vraag naar de reden; "Toch niet" gaat terug.
+    fireEvent.click(card.getByRole("button", { name: "Afwijzen" }));
+    expect(card.getByRole("group", { name: "Waarom wijs je dit af? (optioneel)" })).toBeTruthy();
+    for (const r of ["Toon te streng", "Te lang", "Te kort", "Klopt niet / verkeerde gegevens", "Niet nu", "Anders…"]) {
+      expect(card.getByRole("button", { name: r })).toBeTruthy();
+    }
+    fireEvent.click(card.getByRole("button", { name: "Toch niet" }));
+    expect(card.queryByRole("group")).toBeNull();
+    expect((await backend.listApprovals("wacht", 100)).some((a) => a.id === derde.id)).toBe(true);
+    // Eén tik op een reden wijst af met die reden.
+    fireEvent.click(card.getByRole("button", { name: "Afwijzen" }));
+    fireEvent.click(card.getByRole("button", { name: "Toon te streng" }));
+    expect(await screen.findByText(`Afgewezen (Toon te streng): ${derde.title}`)).toBeTruthy();
+    const besluit = (await backend.listApprovals(null, 100)).find((a) => a.id === derde.id)!;
+    expect([besluit.status, besluit.reject_reason]).toEqual(["afgewezen", "te_streng"]);
+    const log = await backend.readLog(5);
+    expect(log.some((l) => l.action === "Afgewezen" && l.detail.includes("reden: Toon te streng"))).toBe(true);
+    // In de geschiedenis staat de reden erbij.
+    expect((await screen.findAllByText(/Reden van afwijzen: Toon te streng/)).length).toBeGreaterThanOrEqual(1);
+    // Derde keer dezelfde reden bij hetzelfde soort werk: precies één voorstel, nooit vanzelf goedgekeurd, met de momenten.
+    const voorstel = (await backend.memoryList(derde.agent_id)).filter((m) => !m.approved);
+    expect(voorstel.length).toBe(1);
+    expect(voorstel[0].title).toContain("3× afgewezen als toon te streng");
+    expect(voorstel[0].content).toContain("houd de toon vriendelijk");
+    expect(voorstel[0].source).toContain("Afwijsredenen bij Goedkeuringen");
+    expect(voorstel[0].source).toContain("[e-mail]");
+    expect(voorstel[0].source).not.toContain("voorbeeld.nl");
+    expect(log.some((l) => l.action === "Patroon in afwijzingen herkend")).toBe(true);
+
+    // Overslaan mag: afwijzen zonder reden bewaart geen reden.
+    const meta = within(await approvalCard("Meta Ads-dagbudget verhogen"));
+    fireEvent.click(meta.getByRole("button", { name: "Afwijzen" }));
+    fireEvent.click(meta.getByRole("button", { name: "Afwijzen zonder reden" }));
+    expect(await screen.findByText("Afgewezen: Meta Ads-dagbudget verhogen")).toBeTruthy();
+    expect((await backend.listApprovals(null, 100)).find((a) => a.title === "Meta Ads-dagbudget verhogen")!.reject_reason ?? null).toBeNull();
+  });
+
+  it("ARIA leert van afwijzen: 'Anders…' met een korte eigen reden; een wachtwoord wordt niet bewaard", async () => {
+    const backend = createMockBackend();
+    render(<App backend={backend} />);
+    await screen.findByText("Systeemstatus");
+    nav("Goedkeuringen");
+    const card = within(await approvalCard("Meta Ads-dagbudget verhogen"));
+    fireEvent.click(card.getByRole("button", { name: "Afwijzen" }));
+    fireEvent.click(card.getByRole("button", { name: "Anders…" }));
+    const veld = card.getByRole("textbox", { name: "Eigen reden" }) as HTMLInputElement;
+    expect(veld.maxLength).toBe(120);
+    fireEvent.change(veld, { target: { value: "wachtwoord: geheim123" } });
+    fireEvent.click(card.getByRole("button", { name: "Afwijzen" }));
+    expect(await screen.findByText(/lijkt op een sleutel of wachtwoord/)).toBeTruthy();
+    expect((await backend.listApprovals("wacht", 100)).some((a) => a.title === "Meta Ads-dagbudget verhogen")).toBe(true);
+    fireEvent.change(veld, { target: { value: "Budget pas na de uitverkoop" } });
+    fireEvent.click(card.getByRole("button", { name: "Afwijzen" }));
+    expect(await screen.findByText("Afgewezen (Anders…): Meta Ads-dagbudget verhogen")).toBeTruthy();
+    const a = (await backend.listApprovals(null, 100)).find((x) => x.title === "Meta Ads-dagbudget verhogen")!;
+    expect([a.reject_reason, a.reject_note]).toEqual(["anders", "Budget pas na de uitverkoop"]);
+    // "Anders…" maakt nooit een patroon.
+    expect((await backend.memoryList("marketing")).filter((m) => !m.approved)).toEqual([]);
+  });
+
   it("toont taken met status en demo-label", async () => {
     render(<App backend={createMockBackend()} />);
     await screen.findByText("Systeemstatus");

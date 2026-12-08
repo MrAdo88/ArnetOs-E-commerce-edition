@@ -5118,6 +5118,8 @@ mod tests {
         // Het hoort bij het brein-feit dat ARIA krijgt als het over haarzelf of ARNET gaat.
         let f = brein_feit(&conn, &Settings::default(), &ecom, "ceo", None);
         assert!(f.contains("Concepten klaarzetten als routine"), "{f}");
+        // ARIA leert van afwijzen: ze weet dat ze leert van afwijsredenen, en dat niets vanzelf wordt opgeslagen.
+        assert!(f.contains("Leren van wat de gebruiker doet") && f.contains("3 keer met dezelfde reden") && f.contains("slaat niets vanzelf op"), "{f}");
     }
 
     #[test]

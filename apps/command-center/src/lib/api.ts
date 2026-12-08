@@ -139,6 +139,7 @@ import type {
   EvalRun,
   Approval,
   ApprovalStatus,
+  RejectReason,
   BookkeepingMeta,
   ManualEntry,
   Transaction,
@@ -844,7 +845,8 @@ export interface Backend {
   businessReasoningPreview(taskId: number): Promise<AnalysisPreview>;
   localReasoning(taskId: number, consent: AnalysisPreview): Promise<LocalAdvice>;
   listApprovals(status: ApprovalStatus | null, limit: number): Promise<Approval[]>;
-  decideApproval(id: number, approve: boolean): Promise<Approval>;
+  /** Bij afwijzen optioneel een reden (ARIA leert van afwijzen); `note` alleen bij "anders" (max. 120 tekens). */
+  decideApproval(id: number, approve: boolean, reason?: RejectReason | null, note?: string | null): Promise<Approval>;
   runtimeStatus(): Promise<RuntimeInfo>;
   latestBriefing(): Promise<Briefing | null>;
   briefingRefreshNow(): Promise<Briefing>;
@@ -1611,7 +1613,7 @@ export const tauriBackend: Backend = {
   businessReasoningPreview: (taskId) => invoke("business_reasoning_preview", { taskId }),
   localReasoning: (taskId, consent) => invoke("local_reasoning_analyze", { taskId, consent }),
   listApprovals: (status, limit) => invoke("list_approvals", { status, limit }),
-  decideApproval: (id, approve) => invoke("decide_approval", { id, approve }),
+  decideApproval: (id, approve, reason, note) => invoke("decide_approval", { id, approve, reason: reason ?? null, note: note ?? null }),
   runtimeStatus: () => invoke("runtime_status"),
   latestBriefing: () => invoke("latest_briefing"),
   briefingRefreshNow: () => invoke("briefing_refresh_now"),

@@ -573,6 +573,23 @@ export const nl = {
   "voice.online.usedLabel": "Verbruik online herkenning",
   "voice.online.used": "Deze maand {used} van {max} minuten online gebruikt",
   "voice.online.usedUnknown": "Verbruik deze maand: onbekend",
+  // ARIA leert van afwijzen
+  "reject.question": "Waarom wijs je dit af? (optioneel)",
+  "reject.reason.te_streng": "Toon te streng",
+  "reject.reason.te_lang": "Te lang",
+  "reject.reason.te_kort": "Te kort",
+  "reject.reason.klopt_niet": "Klopt niet / verkeerde gegevens",
+  "reject.reason.niet_nu": "Niet nu",
+  "reject.reason.anders": "Anders…",
+  "reject.noteLabel": "Eigen reden",
+  "reject.notePlaceholder": "Korte reden (geen wachtwoorden of sleutels)",
+  "reject.confirm": "Afwijzen",
+  "reject.skip": "Afwijzen zonder reden",
+  "reject.cancel": "Toch niet",
+  "reject.hint": "Wijs je iets vaker af om dezelfde reden, dan stelt ARNET een herinnering voor die agent voor. Die slaat ARNET pas op als jij hem goedkeurt.",
+  "reject.reasonLabel": "Reden van afwijzen",
+  "reject.done": "Afgewezen: {title}",
+  "reject.doneReason": "Afgewezen ({reason}): {title}",
 };
 
 export type Key = keyof typeof nl;

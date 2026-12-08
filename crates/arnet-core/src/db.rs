@@ -1918,8 +1918,21 @@ CREATE TABLE IF NOT EXISTS message_sources (
 /// V83 (B402, ARIA-feedback): bewaar welk AI-model het assistentbericht schreef (leeg bij vaste antwoorden zonder AI).
 pub const SCHEMA_V83: &str = "";
 
+/// V87 (ARIA leert van afwijzen): per patroon (agent, soort goedkeuring, platform, reden, demo of echt) onthouden dat
+/// ARNET er al een geheugenvoorstel van maakte. Geheugen wist een gewist of vervallen voorstel echt; zonder deze
+/// markering zou hetzelfde voorstel na het wissen steeds terugkomen. De kolommen `reject_reason` en `reject_note` bij
+/// `approvals` komen erbij met `add_column_once` (de kolom `reason` blijft voor blokkeer- en limietredenen).
+pub const SCHEMA_V87: &str = "
+CREATE TABLE IF NOT EXISTS afwijs_patronen (
+    sleutel     TEXT PRIMARY KEY,
+    agent_id    TEXT NOT NULL,
+    memory_id   INTEGER,
+    created_at  TEXT NOT NULL
+);
+";
+
 /// Nieuwste databaseversie.
-pub const LATEST: i64 = 86;
+pub const LATEST: i64 = 87;
 
 const SCHEMA_V46: &str = "
 CREATE TABLE IF NOT EXISTS todos (
@@ -2347,6 +2360,12 @@ fn migrate_locked(conn: &Connection) -> Result<(), String> {
         add_column_once(conn, "eval_results", "trace", "TEXT NOT NULL DEFAULT ''")?;
         conn.execute_batch("PRAGMA user_version = 86;").map_err(err)?;
     }
+    if version < 87 {
+        // ARIA leert van afwijzen: de gekozen afwijsreden (vaste code) en een korte eigen toelichting bij "Anders…".
+        add_column_once(conn, "approvals", "reject_reason", "TEXT")?;
+        add_column_once(conn, "approvals", "reject_note", "TEXT")?;
+        conn.execute_batch(&format!("{SCHEMA_V87} PRAGMA user_version = 87;")).map_err(err)?;
+    }
     Ok(())
 }
 
@@ -2531,6 +2550,14 @@ mod tests {
         )
         .unwrap();
 
+        // Een oude afgewezen goedkeuring (zonder afwijsreden) blijft na de upgrade staan.
+        conn.execute(
+            "INSERT INTO approvals (task_id, agent_id, kind, title, detail, status, reason, day, created_at, decided_at, decided_by) \
+             VALUES (1, 'ceo', 'actie', 'Oude goedkeuring', '', 'afgewezen', NULL, '2026-10-20', '2026-10-20T10:00:00', '2026-10-20T11:00:00', 'gebruiker')",
+            [],
+        )
+        .unwrap();
+
         let conn = prepare(conn).unwrap();
         let version: i64 = conn.query_row("PRAGMA user_version", [], |r| r.get(0)).unwrap();
         let tasks: i64 = conn.query_row("SELECT COUNT(*) FROM tasks", [], |r| r.get(0)).unwrap();
@@ -2540,6 +2567,12 @@ mod tests {
         let configs: i64 = conn.query_row("SELECT COUNT(*) FROM agent_configs", [], |r| r.get(0)).unwrap();
         let sources: i64 = conn.query_row("SELECT COUNT(*) FROM learn_sources", [], |r| r.get(0)).unwrap();
         assert_eq!((version, tasks, limit, products, configs, sources), (LATEST, 1, 5000, 0, 0, 0));
+        // V87 (ARIA leert van afwijzen): afwijsreden en toelichting bestaan en zijn leeg; nog geen patronen.
+        let afwijs: i64 = conn.query_row("SELECT COUNT(*) FROM pragma_table_info('approvals') WHERE name IN ('reject_reason', 'reject_note')", [], |r| r.get(0)).unwrap();
+        let patronen: i64 = conn.query_row("SELECT COUNT(*) FROM afwijs_patronen", [], |r| r.get(0)).unwrap();
+        let met_reden: i64 = conn.query_row("SELECT COUNT(*) FROM approvals WHERE reject_reason IS NOT NULL OR reject_note IS NOT NULL", [], |r| r.get(0)).unwrap();
+        let oude: String = conn.query_row("SELECT status FROM approvals WHERE title = 'Oude goedkeuring'", [], |r| r.get(0)).unwrap();
+        assert_eq!((afwijs, patronen, met_reden, oude.as_str()), (2, 0, 0, "afgewezen"), "V87: afwijsreden bij goedkeuringen");
         // V86 (fase A): bestaande testgevallen blijven antwoordgevallen.
         let mode_col: bool = conn.query_row("SELECT EXISTS(SELECT 1 FROM pragma_table_info('eval_cases') WHERE name = 'mode')", [], |r| r.get(0)).unwrap();
         assert!(mode_col, "eval_cases.mode ontbreekt na de upgrade");
