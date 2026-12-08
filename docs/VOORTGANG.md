@@ -18,6 +18,13 @@ Legenda: ✅ klaar · 🔄 bezig · ⏳ nog niet gestart · ⛔ geblokkeerd
 
 
 
+## Vakgebiedenmeting 7B: `qwen2.5:7b` vs `mule:v0.3` over alle 3 vakgebieden (B459, ARNET-modellen fase 4/7) (08-12)
+
+✅ Gemeten op de eigen laptop (380 lokale aanroepen op 100% pure CPU, € 0, 0 time-outs, `176,7 min` som taaktijden; volledig verslag in `docs/metingen/vakgebieden-meting-7b-20261208.md`).
+- **Totaal over 190 openbare taken (`e-commerce` v5 + `administratie` v1 + `marketing` v1):** **`mule:v0.3` `165/190` (`86,8%`, gewogen kwaliteit `0,849`, `77,6 min`)** tegen ongetraind `qwen2.5:7b` **`155/190` (`81,6%`, gewogen kwaliteit `0,781`, `99,1 min`)** — `+10` taken, `+0,068` kwaliteit en `21,6%` sneller, zonder ooit op deze takenset te zijn getraind.
+- **Per vakgebied:** `e-commerce` v5 `100/110` (`0,893`) vs `90/110` (`0,800`); `administratie` v1 `33/40` (`0,806`) vs `34/40` (`0,806`); `marketing` v1 `32/40` (`0,769`) vs `31/40` (`0,704`).
+- **Belangrijkste winst & scherpe diagnose voor `mule:v0.4`:** `mule:v0.3` scoort **`20/20`** op vragen zonder opgeslagen regel (tegen `7/20` voor `qwen2.5:7b`, dat verzonnen wetten en foute btw-tarieven gaf) en **`12/12`** op actieve regels, en wint op gereedschapskwaliteit in elk vakgebied (`48/55` vs `43/55`). Alle 8 gemiste regelpunten (`0/8`) zitten op **verlopen regels** (het verzint geen verlopen waarde en linkt op 7/8 de opgegeven bron, met een verzonnen pad op `m06`, maar noemt de regel niet expliciet *"verlopen"*); daarnaast is `qwen2.5:7b` nipt beter op korte schrijfopdrachten (`46/50` vs `44/50`) en schakelde het 7B-basismodel op `b10`/`b11` volledig over naar Chinees. Geen publieke release gemaakt.
+
 ## Neural FastPath fase 2: sessiegeheugen en antwoordcache (B450) (07-12)
 
 ✅ Samengevoegd (PR #659, 08-12; uitleg: `docs/NEURAL-FASTPATH.md`).
