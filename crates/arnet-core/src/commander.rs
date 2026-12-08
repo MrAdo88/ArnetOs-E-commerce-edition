@@ -14,7 +14,7 @@
 
 use crate::ai::Endpoints;
 use crate::store::{append_log, emergency_active, now, Paths, Settings};
-use crate::werk::{self, NewWork, WorkItem};
+use crate::werk::{NewWork, WorkItem};
 use crate::{agents, edition};
 use rusqlite::{params, Connection, OptionalExtension};
 use serde::{Deserialize, Serialize};
@@ -205,8 +205,11 @@ pub fn start(conn: &Connection, paths: &Paths, plan: &Plan) -> Result<Started, S
             )
         })
         .collect();
-    let (root, steps) = werk::create_plan(conn, paths, &root, &nodes, crate::agentconfig::USER)?;
-    Ok(Started { root, steps })
+    // Fase 2 Brain Core: de regisseur start het plan, tenzij hetzelfde plan al loopt.
+    match crate::brain_core::plan(conn, paths, &root, &nodes, crate::agentconfig::USER)? {
+        crate::brain_core::Start::Nieuw((root, steps)) => Ok(Started { root, steps }),
+        crate::brain_core::Start::LooptAl(w) => Err(crate::brain_core::loopt_al_melding(&w)),
+    }
 }
 
 // --- Plan voorstellen met AI ---
@@ -423,7 +426,8 @@ pub fn run_skill(conn: &Connection, paths: &Paths, id: i64, values: &BTreeMap<St
     let s = skill(conn, id)?;
     check_values(&s.fields, values)?;
     let first = s.fields.first().and_then(|f| values.get(f)).map(|v| format!(": {}", v.trim())).unwrap_or_default();
-    let item = werk::create(
+    // Fase 2 Brain Core: via de regisseur, zodat dezelfde opdracht uit chat of Commander niet dubbel start.
+    let item = match crate::brain_core::opdracht(
         conn,
         paths,
         &NewWork {
@@ -434,7 +438,11 @@ pub fn run_skill(conn: &Connection, paths: &Paths, id: i64, values: &BTreeMap<St
             acceptance_criteria: s.criteria.clone(),
             priority: 2,
         },
-    )?;
+        crate::agentconfig::USER,
+    )? {
+        crate::brain_core::Start::Nieuw(item) => item,
+        crate::brain_core::Start::LooptAl(w) => return Err(crate::brain_core::loopt_al_melding(&w)),
+    };
     conn.execute("UPDATE skills SET uses = uses + 1, last_used_at = ?1 WHERE id = ?2", params![now(), id]).map_err(err)?;
     Ok(item)
 }
@@ -583,6 +591,7 @@ pub fn start_workflow(conn: &Connection, paths: &Paths, id: &str, values: &BTree
 mod tests {
     use super::*;
     use crate::db;
+    use crate::werk;
 
     #[test]
     fn b246_task_commander_beantwoordt_een_vraag_in_plaats_van_een_plan() {
@@ -746,6 +755,9 @@ mod tests {
         // Eigen werkstroom bewaren, terugvinden, starten en verwijderen.
         let own = save_workflow(&conn, &paths, "Mijn lancering", "", &launch.plan).unwrap();
         assert!(!own.builtin);
+        // Brain Core fase 2: hetzelfde plan (Theepot) loopt al, dus dat start niet dubbel.
+        assert!(start_workflow(&conn, &paths, &own.id, &v).unwrap_err().contains("loopt al"));
+        v.insert("product".to_string(), "Koffiekan".to_string());
         assert!(start_workflow(&conn, &paths, &own.id, &v).is_ok());
         assert_eq!(workflows(&conn).unwrap().iter().find(|w| w.id == own.id).unwrap().uses, 1);
         assert!(delete_workflow(&conn, &paths, "ingebouwd:weekrapport").is_err());

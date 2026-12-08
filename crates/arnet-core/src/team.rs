@@ -174,8 +174,8 @@ pub fn open_work(conn: &Connection, id: &str) -> Result<(i64, i64), String> {
         .map_err(err)?;
     let open_work: i64 = conn
         .query_row(
-            "SELECT COUNT(*) FROM work_items WHERE agent_id = ?1 AND state IN ('QUEUED', 'RUNNING', 'VERIFYING', 'BLOCKED', 'APPROVAL_REQUIRED')",
-            [id],
+            "SELECT COUNT(*) FROM work_items WHERE agent_id = ?1 AND state IN ('QUEUED', 'RUNNING', 'VERIFYING', 'BLOCKED', 'APPROVAL_REQUIRED') AND created_by <> ?2",
+            rusqlite::params![id, crate::werk::PROEFRIT],
             |r| r.get(0),
         )
         .map_err(err)?;
@@ -425,6 +425,7 @@ mod tests {
             timezone: "Europe/Amsterdam".into(),
             catch_up: "een_keer".into(),
             max_cost_cents: Some(0),
+            concept: Default::default(),
         };
         let auto = crate::planner::create(&conn, &p, &n, None, crate::planner::utc_now()).unwrap();
         let e = set_status(&conn, &p, &mila.id, "gearchiveerd", None).unwrap_err();

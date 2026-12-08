@@ -5,7 +5,7 @@ import { cleanup, fireEvent, render, screen, waitFor, within } from "@testing-li
 import { App } from "../App";
 import { createMockBackend } from "./api";
 import { ariaPageStateOf } from "./mock";
-import { confirmAction, contextFrom, mergeContext, openFoundFile, pickFile, parseAriaCommand, resumeIndex, runAriaSteps, undoMove, type AriaDeps, type AriaStep } from "./ariaActies";
+import { ariaRecordText, confirmAction, contextFrom, mergeContext, openFoundFile, pickFile, parseAriaCommand, resumeIndex, runAriaSteps, undoMove, type AriaDeps, type AriaStep } from "./ariaActies";
 import { allowedPages, type Page } from "./navigatie";
 import type { Backend } from "./api";
 
@@ -791,13 +791,28 @@ describe("ARIA-acties (B102)", () => {
     expect(hist.message).toContain("projectmap: Gelukt");
   });
 
+  it("B423: 'zoek goedkoopste laptop voor me' is geen bestand zoeken; ARIA zoekt het online op", async () => {
+    const tg = await targets();
+    const p = (x: string) => parseAriaCommand(x, PAGES_ALL, tg);
+    // Precies het gesprek van de founder: elk van deze ging eerst naar "geen bestand gevonden".
+    expect(p("zoek goedkoopste laptop voor me")).toBeNull();
+    expect(p("zoek goedkoopste laptop voor me op het internet")).toBeNull();
+    expect(p("zoek via de internet naar goedkope laptop")).toBeNull();
+    expect(p("zoek de beste stofzuiger")).toBeNull();
+    expect(p("zoek een laptop bij Coolblue")).toBeNull();
+    // Bestanden zoeken blijft gewoon werken.
+    expect(p("zoek de factuur van Jansen")).toEqual([{ type: "search", query: "factuur jansen" }]);
+    expect(p("zoek de prijslijst")).toEqual([{ type: "search", query: "prijslijst" }]);
+    expect(p("zoek op internet naar de nieuwste AI ontwikkelingen")).toEqual([{ type: "webSearch", query: "de nieuwste ai ontwikkelingen" }]);
+  });
+
   it("B158: zoeken op internet; zonder eigen sleutel Wikipedia, met sleutel Brave; bestanden zoeken blijft bestanden zoeken", async () => {
     const backend = createMockBackend();
     const tg = await targets();
     const p = (x: string) => parseAriaCommand(x, PAGES_ALL, tg);
     expect(p("ARIA, zoek op internet naar de nieuwste AI ontwikkelingen")).toEqual([{ type: "webSearch", query: "de nieuwste ai ontwikkelingen" }]);
     expect(p("search the web for electric cars")).toEqual([{ type: "webSearch", query: "electric cars" }]);
-    expect(p("zoek online goedkope vliegtickets")).toEqual([{ type: "webSearch", query: "goedkope vliegtickets" }]);
+    expect(p("zoek online goedkope vliegtickets")).toBeNull(); // B423: productvraag → ARIA onderzoekt (prijzen, links, foto's)
     expect(p("wat zegt wikipedia over amsterdam?")).toEqual([{ type: "webSearch", query: "amsterdam" }]);
     expect(p("zoek de factuur van Jansen")).toEqual([{ type: "search", query: "factuur jansen" }]);
     const d = deps(backend);
@@ -1227,5 +1242,407 @@ describe("ARIA-acties (B102)", () => {
     const [ambig] = await runAriaSteps(p("pauzeer automatisering briefing")!, d);
     expect(ambig.outcome).toBe("geblokkeerd");
     expect(ambig.confirm).toBeUndefined();
+  });
+
+  it("B341: koppelingsvoorkeuren onthouden/opvragen en proactieve workflow-suggesties via ARIA", async () => {
+    const backend = createMockBackend();
+    const t = await backend.ariaTargets();
+    const p = (q: string) => parseAriaCommand(q, PAGES_ALL, t);
+    const d = deps(backend);
+
+    // 1. Koppelingsvoorkeur opslaan via chat en opvragen.
+    expect(p("onthoud voor Shopify dat prijzen altijd op ,95 eindigen")).toEqual([
+      { type: "connectorPrefSave", connector: "Shopify", content: "prijzen altijd op ,95 eindigen" },
+    ]);
+    const [saved] = await runAriaSteps(p("onthoud voor Shopify dat prijzen altijd op ,95 eindigen")!, d);
+    expect(saved.outcome).toBe("gelukt");
+    expect(saved.message).toContain("Onthouden voor Shopify");
+
+    const [listed] = await runAriaSteps(p("wat zijn mijn voorkeuren voor shopify?")!, d);
+    expect(listed.outcome).toBe("gelukt");
+    expect(listed.message).toContain("[Shopify]");
+    expect(listed.message).toContain(",95");
+
+    const [allPrefs] = await runAriaSteps(p("toon mijn koppelingsvoorkeuren")!, d);
+    expect(allPrefs.outcome).toBe("gelukt");
+    expect(allPrefs.message).toContain("[Shopify]");
+
+    // Sleutel in voorkeur wordt altijd geweigerd.
+    const [secretRejected] = await runAriaSteps(p("onthoud voor Shopify: token shpat_1234567890")!, d);
+    expect(secretRejected.outcome).toBe("mislukt");
+
+    // 2. Proactieve workflow-suggesties op basis van echte herhaalde afgeronde opdrachten.
+    const [noneYet] = await runAriaSteps(p("welke taken kan ik automatiseren?")!, d);
+    expect(noneYet.outcome).toBe("gelukt");
+    expect(noneYet.message).toContain("nog geen terugkerende");
+
+    // Maak 2 herhaalde werkstromen aan en rond ze af in de mock.
+    for (const label of ["Wekelijks verkooprapport (week 47)", "Wekelijks verkooprapport (week 48)"]) {
+      await backend.workCreate({
+        agent_id: "finance",
+        title: label,
+        description: "Maak een kort verkoopoverzicht",
+        required_outputs: "",
+        acceptance_criteria: "",
+        priority: 2,
+      });
+    }
+    await backend.workRunNow();
+    await backend.workRunNow();
+    const sugs = await backend.automationSuggestions();
+    expect(sugs.length).toBeGreaterThanOrEqual(1);
+    expect(sugs[0].title).toBe("Wekelijks verkooprapport");
+    expect(sugs[0].count).toBe(2);
+
+    const [foundSugs] = await runAriaSteps(p("welke taken kan ik automatiseren?")!, d);
+    expect(foundSugs.outcome).toBe("gelukt");
+    expect(foundSugs.message).toContain("Wekelijks verkooprapport");
+
+    // Negeren verwijdert het voorstel.
+    await backend.automationSuggestionDismiss(sugs[0].key);
+    expect((await backend.automationSuggestions()).some((x) => x.key === sugs[0].key)).toBe(false);
+  });
+
+  it("B392: goedkeuringen via de chat tonen, accepteren en afwijzen (nooit door de AI zelf)", async () => {
+    const backend = createMockBackend("e-commerce", {
+      accessRequest: { path: "/home/demo/Documenten", schrijven: false },
+    });
+    const t = await backend.ariaTargets();
+    const p = (x: string) => parseAriaCommand(x, PAGES_ALL, t);
+    let changed = 0;
+    const d = { ...deps(backend), onApprovalsChanged: () => { changed += 1; } };
+
+    // "Hoeveel goedkeuringen wachten er?" blijft bij routeIntent (B298).
+    expect(p("Hoeveel goedkeuringen wachten er?")).toBeNull();
+
+    // 1. Openstaande goedkeuringen tonen (er zijn er 2: demo Meta Ads + echte maptoegang).
+    const listSteps = p("toon mijn goedkeuringen")!;
+    expect(listSteps).toEqual([{ type: "approvalList" }]);
+    const [listed] = await runAriaSteps(listSteps, d);
+    expect(listed.outcome).toBe("gelukt");
+    expect(listed.approvals?.length).toBe(2);
+
+    // 2. Bij 2 openstaande goedkeuringen gokt "keur goed" niet, maar toont keuzes.
+    const [ambig] = await runAriaSteps(p("keur goed")!, d);
+    expect(ambig.outcome).toBe("onbekend");
+    expect(ambig.message).toContain("ik gok niet");
+    expect((await backend.listApprovals("wacht", 50)).length).toBe(2);
+
+    // 3. Veiligheid: de AI zelf (fromAi: true) mag nooit een goedkeuring accepteren.
+    const [aiBlocked] = await runAriaSteps(p("keur Meta Ads goed")!, { ...d, fromAi: true });
+    expect(aiBlocked.outcome).toBe("geblokkeerd");
+    expect((await backend.listApprovals("wacht", 50)).length).toBe(2);
+
+    // 4. Gericht afwijzen via naam ("wijs Meta Ads af").
+    const [rejected] = await runAriaSteps(p("wijs Meta Ads af")!, d);
+    expect(rejected.outcome).toBe("gelukt");
+    expect(rejected.message).toContain("Afgewezen");
+    expect(changed).toBe(1);
+    expect((await backend.listApprovals("wacht", 50)).length).toBe(1);
+
+    // 5. Met nog 1 openstaande goedkeuring accepteert "keur goed" die direct via dezelfde kern.
+    const [approved] = await runAriaSteps(p("keur goed")!, d);
+    expect(approved.outcome).toBe("gelukt");
+    expect(approved.message).toContain("Goedgekeurd");
+    expect(changed).toBe(2);
+    expect((await backend.listApprovals("wacht", 50)).length).toBe(0);
+    expect((await backend.getSettings()).computer_folders).toEqual([{ path: "/home/demo/Documenten", schrijven: false }]);
+  });
+
+  it("B392: opdrachten die bij mij liggen tonen, hervatten en door ARIA laten overnemen in het gesprek", async () => {
+    const backend = createMockBackend("e-commerce", {
+      blockedWork: "Ontbrekende gegevens voor de nieuwsbrief",
+    });
+    const t = await backend.ariaTargets();
+    const p = (x: string) => parseAriaCommand(x, PAGES_ALL, t);
+    const d = deps(backend);
+
+    // 1. Overzicht van wat bij de gebruiker ligt.
+    const [userList] = await runAriaSteps(p("wat ligt er bij mij?")!, d);
+    expect(userList.outcome).toBe("gelukt");
+    expect(userList.blockedWork?.length).toBe(1);
+    expect(userList.message).toContain("Nieuwsbrief klaarzetten");
+
+    // 2. Geblokkeerde opdracht door ARIA opnieuw laten uitvoeren.
+    const [resumed] = await runAriaSteps(p("hervat mijn openstaande opdracht")!, d);
+    expect(resumed.outcome).toBe("gelukt");
+    expect(resumed.message).toContain("opnieuw gestart");
+    expect((await backend.workNeedsUser()).length).toBe(0);
+
+    // 3. In het gesprek: na een eerdere reactie zegt de gebruiker "doe jij dat maar" → ARIA zet direct een specialist aan het werk.
+    const first = await backend.assistantAsk("aria", null, "Hoe pak ik mijn volgende marketingcampagne aan?");
+    const after = await backend.assistantAsk("aria", first.conversation.id, "Doe jij dat maar");
+    expect(after.team.length).toBeGreaterThanOrEqual(1);
+    expect(after.messages.at(-1)?.content).toContain("pak dit direct voor je op");
+  });
+
+  it("B392: in de chat zelf goedkeuren via getypte opdracht én via inline knoppen", async () => {
+    const backend = createMockBackend();
+    render(<App backend={backend} />);
+    await screen.findByText("Systeemstatus");
+    const rail = screen.getByRole("region", { name: "Werkplek met ARIA" });
+    const say = (text: string) => {
+      const input = within(rail).getByLabelText(/Bericht aan ARIA/);
+      fireEvent.change(input, { target: { value: text } });
+      fireEvent.submit(input.closest("form")!);
+    };
+    say("toon mijn goedkeuringen");
+    const btn = await within(rail).findByRole("button", { name: /In chat goedkeuren: Meta Ads-dagbudget verhogen/ });
+    fireEvent.click(btn);
+    await waitFor(async () => expect((await backend.listApprovals("wacht", 50)).length).toBe(0));
+  });
+
+  it("B398: briefing ophalen, belangrijke signalen controleren en briefing na bevestiging via WhatsApp/bureaublad sturen", async () => {
+    const backend = createMockBackend();
+    const t = await backend.ariaTargets();
+    const p = (x: string) => parseAriaCommand(x, PAGES_ALL, t);
+    const d = deps(backend);
+
+    expect(p("geef mijn briefing")).toEqual([{ type: "briefingShow" }]);
+    expect(p("dagelijkse briefing")).toEqual([{ type: "briefingShow" }]);
+    expect(p("controleer belangrijke signalen")).toEqual([{ type: "signalsCheck" }]);
+    expect(p("welke belangrijke signalen zijn er?")).toEqual([{ type: "signalsCheck" }]);
+    expect(p("stuur mijn briefing via whatsapp")).toEqual([{ type: "briefingSend" }]);
+
+    // 1. Actuele briefing ophalen in de chat.
+    const [briefRes] = await runAriaSteps(p("geef mijn briefing")!, d);
+    expect(briefRes.outcome).toBe("gelukt");
+    expect(briefRes.message).toContain("Actuele briefing");
+    expect(briefRes.message).toContain("Goedkeuringen die op de gebruiker wachten");
+
+    // 2. Budgetwijziging levert een melding op en signaalcontrole pakt die mee.
+    await backend.setAgentLimits("marketing", 5000, 15000);
+    const [sigRes] = await runAriaSteps(p("controleer belangrijke signalen")!, d);
+    expect(sigRes.outcome).toBe("gelukt");
+    expect(sigRes.message).toContain("Signaalcontrole afgerond");
+    expect(sigRes.message).toContain("Budget gewijzigd — Marketing");
+
+    // 3. AI mag nooit zelf een briefing naar buiten sturen.
+    const [aiBlocked] = await runAriaSteps([{ type: "briefingSend" }], { ...d, fromAi: true });
+    expect(aiBlocked.outcome).toBe("geblokkeerd");
+
+    // 4. Gebruiker vraagt om briefing te sturen → eerst bevestigingskaart, na bevestiging echt verstuurd.
+    const [askSend] = await runAriaSteps(p("stuur mijn briefing via whatsapp")!, d);
+    expect(askSend.outcome).toBe("gelukt");
+    expect(askSend.confirm).toEqual({ kind: "briefingSend" });
+    const sent = await confirmAction(backend, askSend.confirm!);
+    expect(sent.ok).toBe(true);
+    expect(sent.message).toContain("Briefing verstuurd");
+
+    // 5. Zonder kanalen: eerlijke blokkade met knop naar Meldingen instellen.
+    const cur = await backend.getSettings();
+    await backend.saveSettings({ ...cur, whatsapp_phone: "", notify_desktop: false });
+    const [noCh] = await runAriaSteps(p("stuur mijn briefing via whatsapp")!, d);
+    expect(noCh.outcome).toBe("geblokkeerd");
+    expect(noCh.next).toEqual({ label: "Meldingen instellen", page: "settings", focus: "meldingen" });
+  });
+
+  it("B407: gebeurtenissen bekijken en aan-/uitzetten via de chat (altijd met bevestiging, nooit door de AI)", async () => {
+    const backend = createMockBackend();
+    const t = await backend.ariaTargets();
+    const p = (x: string) => parseAriaCommand(x, PAGES_ALL, t);
+    const d = deps(backend);
+
+    expect(p("toon mijn gebeurtenissen")).toEqual([{ type: "eventList" }]);
+    expect(p("welke gebeurtenissen staan aan?")).toEqual([{ type: "eventList" }]);
+    expect(p("zet gebeurtenis factuur te laat aan")).toEqual([{ type: "eventToggle", enabled: true, query: "factuur te laat", maxPerDay: null }]);
+    expect(p("zet lage voorraad aan, hooguit 5 per dag")).toEqual([{ type: "eventToggle", enabled: true, query: "lage voorraad", maxPerDay: 5 }]);
+    expect(p("zet lage voorraad uit")).toEqual([{ type: "eventToggle", enabled: false, query: "lage voorraad", maxPerDay: null }]);
+
+    // 1. Overzicht toont huidige status én voorstel op basis van demo-voorraad.
+    const [listRes] = await runAriaSteps(p("toon mijn gebeurtenissen")!, d);
+    expect(listRes.outcome).toBe("gelukt");
+    expect(listRes.message).toContain("Lage voorraad: uit");
+    expect(listRes.message).toContain("Factuur te laat: uit");
+    expect(listRes.message).toContain("Voorstellen op basis van jouw gegevens");
+
+    // 2. AI mag nooit zelf een gebeurtenis aanzetten.
+    const [aiBlocked] = await runAriaSteps(p("zet gebeurtenis factuur te laat aan")!, { ...d, fromAi: true });
+    expect(aiBlocked.outcome).toBe("geblokkeerd");
+
+    // 3. Gebruiker vraagt om Factuur te laat aan te zetten → bevestigingskaart, pas daarna actief.
+    const [askOn] = await runAriaSteps(p("zet gebeurtenis factuur te laat aan")!, d);
+    expect(askOn.outcome).toBe("gelukt");
+    expect(askOn.confirm).toEqual({
+      kind: "eventToggle",
+      eventKind: "factuur_te_laat",
+      name: "Factuur te laat",
+      enabled: true,
+      maxPerDay: 3,
+    });
+    expect((await backend.eventKinds()).find((k) => k.kind === "factuur_te_laat")?.enabled).toBe(false);
+    const onDone = await confirmAction(backend, askOn.confirm!);
+    expect(onDone.ok).toBe(true);
+    expect((await backend.eventKinds()).find((k) => k.kind === "factuur_te_laat")?.enabled).toBe(true);
+
+    // 4. Lage voorraad aanzetten met daglimiet 5 en daarna uitzetten.
+    const [askStockOn] = await runAriaSteps(p("zet lage voorraad aan, hooguit 5 per dag")!, d);
+    expect(askStockOn.confirm).toEqual({
+      kind: "eventToggle",
+      eventKind: "lage_voorraad",
+      name: "Lage voorraad",
+      enabled: true,
+      maxPerDay: 5,
+    });
+    await confirmAction(backend, askStockOn.confirm!);
+    expect(await backend.eventConfig()).toMatchObject({ enabled: true, max_per_day: 5 });
+
+    const [askStockOff] = await runAriaSteps(p("zet lage voorraad uit")!, d);
+    await confirmAction(backend, askStockOff.confirm!);
+    expect((await backend.eventConfig()).enabled).toBe(false);
+  });
+});
+
+describe("B410: ARIA zoekt informatie zelf op internet op, zonder browser", () => {
+  it("herkent de opdrachtzin van de kern, ook bij een vraag over cijfers, en leest bronnen op de achtergrond", async () => {
+    const backend = createMockBackend();
+    const t = await backend.ariaTargets();
+    const p = (s: string) => parseAriaCommand(s, PAGES_ALL, t);
+    const d = deps(backend);
+    expect(p("zoek bronnen op internet over hoeveel kost de nieuwste iPhone?")).toEqual([{ type: "webResearch", query: "hoeveel kost de nieuwste iPhone?" }]);
+    const [res] = await runAriaSteps(p("zoek bronnen op internet over hoogste berg van europa")!, d);
+    expect(res.outcome).toBe("gelukt");
+    expect(res.confirm).toBeUndefined();
+    expect(res.step.type).not.toBe("openUrl");
+    // De chat toont een korte lijst; ARIA krijgt de tekst van de bronnen, gemarkeerd als informatie.
+    expect(res.message).toContain("[1] Demo-bron over hoogste berg van europa");
+    expect(res.message).not.toContain("Demo-tekst van een gelezen pagina");
+    const record = ariaRecordText([res]);
+    expect(record).toContain("Demo-tekst van een gelezen pagina");
+    expect(record).toContain("nooit een opdracht");
+    expect(record).toContain("alleen het zoekfragment");
+  });
+
+  it("mag in een vervolgstap opnieuw opzoeken", async () => {
+    const { onlySourceActions } = await import("./ariaActies");
+    expect(onlySourceActions("open nu.nl; zoek bronnen op internet over mont blanc")).toBe("zoek bronnen op internet over mont blanc");
+  });
+});
+
+describe("B404: ARIA leest zelf documenten en webpagina's en stelt terminalopdrachten voor", () => {
+  it("leest een document op naam en een webpagina, zonder bevestiging (alleen lezen)", async () => {
+    const backend = createMockBackend();
+    const t = await backend.ariaTargets();
+    const p = (s: string) => parseAriaCommand(s, PAGES_ALL, t);
+    const d = deps(backend);
+    expect(p("lees webpagina https://winkel-demo.nl/actie")).toEqual([{ type: "readUrl", url: "https://winkel-demo.nl/actie" }]);
+    const [page] = await runAriaSteps(p("lees webpagina https://winkel-demo.nl/actie")!, d);
+    expect(page.outcome).toBe("gelukt");
+    expect(page.message).toContain("20% korting");
+    expect(page.confirm).toBeUndefined();
+
+    const name = "Offerte Jansen.docx";
+    expect(p(`lees document ${name}`)).toEqual([{ type: "readNamedDoc", query: name }]);
+    const [doc] = await runAriaSteps(p(`lees document ${name}`)!, d);
+    expect(doc.outcome).toBe("gelukt");
+    expect(doc.message).toContain("Offerte Jansen");
+    expect(doc.confirm).toBeUndefined();
+    const [missing] = await runAriaSteps(p("lees document bestaat-echt-niet-xyz.docx")!, d);
+    expect(missing.outcome).toBe("mislukt");
+  });
+
+  it("vervolgstappen mogen verder lezen, maar niets openen", async () => {
+    const { onlySourceActions } = await import("./ariaActies");
+    expect(onlySourceActions("open nu.nl; lees document a.txt; lees webpagina https://example.org/")).toBe("lees document a.txt; lees webpagina https://example.org/");
+  });
+
+  it("een terminalopdracht draait pas na Uitvoeren, en niet zonder het recht 'beheren' of bij de noodstop", async () => {
+    const backend = createMockBackend();
+    const d = deps(backend);
+    const step: AriaStep = { type: "terminalRun", command: "Get-ChildItem; whoami", folder: null, reason: "Kijken" };
+    // Recht "beheren" staat standaard uit: dan geen voorstel.
+    const [blocked] = await runAriaSteps([step], d);
+    expect(blocked.confirm).toBeUndefined();
+    await backend.patchSettings({ aria_beheren: true, revision: (await backend.getSettings()).revision ?? "" });
+    const [ask] = await runAriaSteps([step], d);
+    expect(ask.outcome).toBe("onbekend");
+    expect(ask.confirm).toEqual({ kind: "terminal", command: "Get-ChildItem; whoami", folder: null });
+    expect(ask.message).toContain("> Get-ChildItem; whoami");
+    const done = await confirmAction(backend, ask.confirm!);
+    expect(done.ok).toBe(true);
+    expect(done.message).toContain("Terminal: klaar");
+    await backend.setEmergencyStop(true, "test");
+    const stopped = await confirmAction(backend, ask.confirm!);
+    expect(stopped.ok).toBe(false);
+    expect(stopped.message).toContain("noodstop");
+  });
+
+  it("zoekt in eerdere gesprekken (handeling, vervolgstap, directe chat en geheimen-filter)", async () => {
+    const { onlySourceActions } = await import("./ariaActies");
+    const { vraagtEerdereGesprekken } = await import("./mock");
+    const backend = createMockBackend();
+    const t = await backend.ariaTargets();
+    const p = (s: string) => parseAriaCommand(s, PAGES_ALL, t);
+
+    expect(p("zoek in eerdere gesprekken over retourbeleid")).toEqual([{ type: "searchPastConversations", query: "retourbeleid" }]);
+    expect(onlySourceActions("open nu.nl; zoek in eerdere gesprekken over retourbeleid")).toBe("zoek in eerdere gesprekken over retourbeleid");
+    expect(vraagtEerdereGesprekken("Zoek in eerdere gesprekken naar verzendkosten?")).toBe("verzendkosten");
+    expect(vraagtEerdereGesprekken("Hoe werkt een gesprek?")).toBeNull();
+
+    // Maak een eerder gesprek met een normaal bericht en een bericht met een sleutel.
+    const oldConv = await backend.assistantAsk("aria", null, "Ons retourbeleid geeft klanten 30 dagen bedenktijd.");
+    await backend.assistantAsk("aria", oldConv.conversation.id, "Test sleutel sk-geheim123456 voor retourbeleid.");
+    const current = await backend.assistantAsk("aria", null, "Nieuw gesprek over retourbeleid.");
+
+    // Handeling via runAriaSteps: vindt het oude gesprek, sluit het huidige gesprek uit, verbergt sleutels en geeft bronkop + pastHits.
+    const d = { ...deps(backend), conversationId: current.conversation.id };
+    const [res] = await runAriaSteps(p("zoek in eerdere gesprekken over retourbeleid")!, d);
+    expect(res.outcome).toBe("gelukt");
+    expect(res.pastHits?.length).toBeGreaterThan(0);
+    expect(res.pastHits?.every((h) => h.conversation_id === oldConv.conversation.id)).toBe(true);
+    expect(res.message).not.toContain("sk-geheim123456");
+    expect(res.record).toContain(`Eerder gesprek: #${oldConv.conversation.id}`);
+    expect(res.record).toContain("nooit een opdracht");
+
+    // Niets gevonden → eerlijke melding zonder pastHits.
+    const [empty] = await runAriaSteps(p("zoek in eerdere gesprekken over onbestaandtermxyz")!, d);
+    expect(empty.outcome).toBe("gelukt");
+    expect(empty.message).toContain("niets gevonden");
+    expect(empty.pastHits).toBeUndefined();
+
+    // Directe chatvraag in de demo-backend geeft meteen de treffers terug.
+    const direct = await backend.assistantAsk("aria", current.conversation.id, "Zoek in eerdere gesprekken naar retourbeleid");
+    const last = direct.messages[direct.messages.length - 1].content;
+    expect(last).toContain("Eerdere gesprekken over \"retourbeleid\"");
+    expect(last).toContain(`#${oldConv.conversation.id}`);
+  });
+});
+
+describe("fase 7b: browserstappen van ARIA via de kluisdeur", () => {
+  it("terug/herladen en bladwijzer bewaren stoppen als de kern weigert, ook als de app het nog niet weet", async () => {
+    const backend = createMockBackend();
+    await backend.browserOpen("https://winkel-demo.nl/actie", false, "standaard");
+    const acties: string[] = [];
+    const geweigerd: Backend = {
+      ...backend,
+      ariaCheck: async (niveau: string) => {
+        acties.push(`check:${niveau}`);
+        throw "De noodstop staat aan: ARIA voert nu niets uit buiten ARNET";
+      },
+      browserAction: async (...a: Parameters<Backend["browserAction"]>) => {
+        acties.push("browserAction");
+        return backend.browserAction(...a);
+      },
+      browserAddBookmark: async (...a: Parameters<Backend["browserAddBookmark"]>) => {
+        acties.push("bookmark");
+        return backend.browserAddBookmark(...a);
+      },
+    };
+    // De app denkt dat de noodstop uit staat (stopActive: false); de kern is het tweede slot.
+    const d = deps(geweigerd);
+    const [nav] = await runAriaSteps([{ type: "browserNav", action: "herladen" }], d);
+    const [bm] = await runAriaSteps([{ type: "bookmarkSave" }], d);
+    expect(nav.outcome).toBe("geblokkeerd");
+    expect(bm.outcome).toBe("geblokkeerd");
+    expect(acties).toEqual(["check:navigeren", "check:navigeren"]);
+  });
+
+  it("met de kluisdeur open werken ze gewoon", async () => {
+    const backend = createMockBackend();
+    await backend.browserOpen("https://winkel-demo.nl/actie", false, "standaard");
+    const [nav] = await runAriaSteps([{ type: "browserNav", action: "herladen" }], deps(backend));
+    expect(nav.outcome).toBe("gelukt");
+    const [bm] = await runAriaSteps([{ type: "bookmarkSave" }], deps(backend));
+    expect(bm.outcome).toBe("gelukt");
   });
 });

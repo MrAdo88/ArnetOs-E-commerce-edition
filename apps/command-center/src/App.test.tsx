@@ -5,7 +5,7 @@ import { BotText, RichText } from "./components/Chat";
 import { isComputerRequest, unreadFor } from "./components/RightRail";
 import { litSegments } from "./components/KittMeter";
 import { bandLevels, closeAudio, encodeWav16k, resampleTo16k, smooth, fromBase64, toBase64 } from "./lib/voice";
-import { expectedStt, sttLang, sttMotorName, sttStatusText } from "./lib/sttMotor";
+import { expectedStt, liveSttPieces, sttLang, sttMotorName, sttStatusText } from "./lib/sttMotor";
 import { resetTracked, trackDownload } from "./lib/downloads";
 import { INTEGRATIONS } from "./lib/integraties";
 import { GROUPS, groupOf, MERGED, mergedOf, PAGES, type Page } from "./lib/navigatie";
@@ -131,7 +131,9 @@ describe("Command Center", () => {
     expect(await screen.findByText("Systeemstatus")).toBeTruthy();
     expect(screen.getByText("Voorbeeldcijfers")).toBeTruthy();
     expect(await screen.findByText("Draait niet")).toBeTruthy();
-    expect(screen.getByText(/Nog geen briefing/)).toBeTruthy();
+    // B398: de demo begint met een briefing van de CEO-agent (vaste tekst, geen AI).
+    expect(await screen.findByText(/Dit is de stand van je bedrijf volgens de agents/)).toBeTruthy();
+    expect(screen.getByText(/vaste tekst \(geen AI beschikbaar\)/)).toBeTruthy();
   });
 
   it("toont per editie alleen de eigen pagina's en agents", async () => {
@@ -554,6 +556,20 @@ describe("Command Center", () => {
     expect(buttons.map((b) => b.disabled)).toEqual([false, true]);
     fireEvent.click(buttons[0]);
     await waitFor(async () => expect((await backend.getSettings()).meta_ad_account_id).toBe("act_1234567"));
+  });
+
+  it("B386: de spraakknoppen onder de avatar zitten onder één knop Spraak, standaard dicht, en klappen uit na een klik", async () => {
+    render(<App backend={createMockBackend()} />);
+    await screen.findByText("Systeemstatus");
+    const rail = within(screen.getByRole("complementary", { name: "Agents, stem en gesprek" }));
+    const fold = (await rail.findByText("Spraak", { selector: "summary span" })).closest("details")!;
+    expect(fold.open).toBe(false);
+    expect(fold.querySelector(".quick-actions")).toBeTruthy();
+    expect(fold.querySelector("summary")!.getAttribute("title")).toBe("Spraakknoppen tonen of verbergen");
+    fireEvent.click(fold.querySelector("summary")!);
+    expect(fold.open).toBe(true);
+    fireEvent.click(fold.querySelector("summary")!);
+    expect(fold.open).toBe(false);
   });
 
   it("Hey ARIA (B127): alleen na een klik; zonder microfoon gaat het netjes weer uit met uitleg", async () => {
@@ -1154,7 +1170,7 @@ describe("Command Center", () => {
     expect(await card.findByRole("button", { name: "Niet meer vrijgeven: /home/demo/Documenten" })).toBeTruthy();
   });
 
-  it("B380: broncodemap kiezen of slepen; de demo zegt eerlijk dat ze je schijf niet kan lezen", async () => {
+  it("B456: broncodemap kiezen of slepen; de demo zegt eerlijk dat ze je schijf niet kan lezen", async () => {
     const backend = createMockBackend("e-commerce");
     render(<App backend={backend} />);
     await screen.findByText("Systeemstatus");
@@ -1329,6 +1345,55 @@ describe("Command Center", () => {
     const row = (await within(await screen.findByRole("region", { name: "Snelheid van gereedschap" })).findByText("web.lezen")).closest("tr") as HTMLElement;
     expect(row.textContent).toContain("850 ms");
     expect(row.textContent).toContain("3,2 s");
+  });
+
+  const openGeheugen = async () => {
+    await screen.findByText("Systeemstatus");
+    nav("AI Connect");
+    return screen.findByRole("region", { name: "Geheugen en snelheid" });
+  };
+  it("Geheugen en snelheid (FastPath fase 1): de demo verzint geen cijfers en de schakelaar staat standaard uit", async () => {
+    const backend = createMockBackend();
+    render(<App backend={backend} />);
+    const kaart = within(await openGeheugen());
+    expect(await kaart.findByText(/niet te meten/)).toBeTruthy();
+    const schakelaar = kaart.getByRole("checkbox", { name: /Geheugenbescherming/ }) as HTMLInputElement;
+    expect(schakelaar.checked).toBe(false);
+    fireEvent.click(schakelaar);
+    await waitFor(async () => expect((await backend.getSettings()).geheugen_bescherming).toBe(true));
+    expect((await backend.getSettings()).gpu_beveiliging).toBe(false);
+    const videokaart = kaart.getByRole("checkbox", { name: /Videokaartbeveiliging/ }) as HTMLInputElement;
+    await waitFor(() => expect(videokaart.disabled).toBe(false));
+    fireEvent.click(videokaart);
+    await waitFor(async () => expect((await backend.getSettings()).gpu_beveiliging).toBe(true));
+  });
+
+  it("Geheugen en snelheid (FastPath fase 1): toont de noodstand, een uitgevallen videokaart en de tijden van het laatste antwoord", async () => {
+    const base = createMockBackend();
+    const meting: import("./lib/types").ResourceMonitor = {
+      ...(await base.resourceMonitor()),
+      ram_totaal_mb: 16179, ram_vrij_mb: 327, cpu_pct: 88, niveau: "nood", alleen_processor: true, melding: "Er is bijna geen werkgeheugen vrij.",
+      gpu: { status: "uitgevallen", naam: null, vram_totaal_mb: null, vram_vrij_mb: null, belasting_pct: null, uitleg: "De NVIDIA-kaart is uitgevallen." },
+      modellen: [{ name: "mule:v0.3", size_mb: 4702, vram_mb: 0, expires_at: "" }],
+      laatste_antwoord: { model: "mule:v0.3", laden_ms: 12000, prompt_tokens: 2000, prompt_ms: 60000, schrijf_tokens: 60, schrijven_ms: 30000, eerste_token_ms: 72500 },
+    };
+    render(<App backend={{ ...base, resourceMonitor: async () => meting }} />);
+    const kaart = await openGeheugen();
+    await within(kaart).findByText(/Noodstand$/);
+    for (const t of ["0,3 GB van 15,8 GB", "88% bezet", "Uitgevallen", "alleen de processor", "mule:v0.3", "2 woorddelen per seconde", "eerste woord na 72,5 s"]) expect(kaart.textContent).toContain(t);
+  });
+
+  it("Geheugen en snelheid (FastPath fase 1): weigert drempels in de verkeerde volgorde en bewaart goede", async () => {
+    const backend = createMockBackend();
+    render(<App backend={backend} />);
+    const kaart = within(await openGeheugen());
+    const normaal = await kaart.findByLabelText("Normaal boven");
+    fireEvent.change(normaal, { target: { value: "1000" } });
+    fireEvent.click(kaart.getByText("Drempels opslaan"));
+    expect(await kaart.findByText(/van hoog naar laag/)).toBeTruthy();
+    fireEvent.change(normaal, { target: { value: "5000" } });
+    fireEvent.click(kaart.getByText("Drempels opslaan"));
+    await waitFor(async () => expect((await backend.getSettings()).geheugen_drempels_mb).toEqual([5000, 3072, 2048, 1024]));
   });
 
   it("Alleen gratis AI op deze computer (B230): schakelaar bij AI & Agents slaat meteen op", async () => {
@@ -1891,7 +1956,7 @@ describe("Command Center", () => {
     expect(await screen.findByText(/Verbonden met Testwinkel/)).toBeTruthy();
 
     nav("Agents");
-    expect(await screen.findByText("Actief · alleen lezen")).toBeTruthy();
+    expect(await screen.findByText("Alleen lezen")).toBeTruthy();
 
     nav("Webshop");
     // B204: veranderen alleen na goedkeuring of routine die je zelf aanzet.
@@ -1927,7 +1992,7 @@ describe("Command Center", () => {
     expect(await within(card).findByText("WhatsApp: gelukt · bureaublad: gelukt")).toBeTruthy();
 
     nav("Agents");
-    expect(await screen.findByText("Actief · WhatsApp + bureaublad")).toBeTruthy();
+    expect(await screen.findByText("WhatsApp + bureaublad")).toBeTruthy();
     nav("Actielogboek");
     expect(await screen.findByText("Testmelding verstuurd")).toBeTruthy();
   });
@@ -1990,7 +2055,7 @@ describe("Command Center", () => {
     expect(await screen.findByText("Vul een bedrag in, bijv. 12,50")).toBeTruthy();
 
     nav("Agents");
-    expect(await screen.findByText("Actief · rekent alleen")).toBeTruthy();
+    expect(await screen.findByText("Rekent alleen")).toBeTruthy();
     nav("Actielogboek");
     expect(await screen.findByText("Inkoopprijs ingesteld")).toBeTruthy();
   });
@@ -2186,7 +2251,7 @@ describe("Command Center", () => {
     expect(await screen.findByText("Voorbeeld (demo)")).toBeTruthy();
     expect(screen.getByText(/er gebeurt niets echt en het telt niet mee voor je echte uitgaven/)).toBeTruthy();
     nav("Agents");
-    expect(await screen.findByText(/Plus 1 voorbeeldtaak\/-taken uit de demo-modus \(niet meegeteld\)/)).toBeTruthy();
+    expect(await screen.findByText("+1 demo · telt niet mee")).toBeTruthy();
   });
 
   it("Editie kiezen in ARNET Desktop: menu, agents en kleuren passen zich meteen aan", async () => {
@@ -2393,6 +2458,18 @@ describe("Command Center", () => {
       "Whisper small (lokaal, laatst gebruikt) · Parakeet TDT v3 mislukte (kapot); Whisper gebruikt",
     );
     expect(sttMotorName({ model: "turbo", engine: "whisper-cli" })).toBe("Whisper turbo");
+    // B388: met online aan geen meeschrijfstukken (één keer de hele opname), net als bij "nauwkeurig".
+    expect(liveSttPieces(snel)).toBe(true);
+    expect(liveSttPieces({ ...snel, voice_stt_online: true })).toBe(false);
+    expect(liveSttPieces({ ...snel, voice_stt_mode: "nauwkeurig" })).toBe(false);
+    // B388: online aan = eerst OpenAI, anders lokaal; na een vraag eerlijk online of lokaal (met de reden).
+    expect(expectedStt(status(["parakeet"]), { ...snel, voice_stt_online: true }, "nl")).toBe("OpenAI (online), anders Parakeet TDT v3 (lokaal)");
+    expect(sttStatusText(status(["parakeet"]), { ...snel, voice_stt_online: true }, "nl", { model: "gpt-4o-mini-transcribe", engine: "openai", fallback: "" })).toBe(
+      "OpenAI gpt-4o-mini-transcribe (online, laatst gebruikt)",
+    );
+    expect(
+      sttStatusText(status(["parakeet"]), { ...snel, voice_stt_online: true }, "nl", { model: "parakeet", engine: "sherpa-parakeet", fallback: "online herkenning (OpenAI) mislukte (geen tegoed); Parakeet TDT v3 gebruikt" }),
+    ).toBe("Parakeet TDT v3 (lokaal, laatst gebruikt) · online herkenning (OpenAI) mislukte (geen tegoed); Parakeet TDT v3 gebruikt");
     // "auto" volgt de kern (B239): eigen keuze, anders de gesprekstaal; Arabisch → Whisper.
     expect(sttLang({ voice_lang: "auto", chat_language: "ar", ui_language: "nl" })).toBe("ar");
     expect(sttLang({ voice_lang: "auto", chat_language: "", ui_language: "en" })).toBe("en");
@@ -2663,6 +2740,64 @@ describe("Command Center", () => {
     expect(barge.checked).toBe(false);
     fireEvent.click(barge);
     await waitFor(async () => expect((await backend.weergaveGet()).voice_barge_in).toBe(true));
+  });
+
+  it("Voice Studio: online herkenning (OpenAI) staat uit, kan alleen aan met sleutel en valt eerlijk terug (B388)", async () => {
+    const backend = createMockBackend();
+    render(<App backend={backend} />);
+    await screen.findByText("Systeemstatus");
+    nav("Voice Studio");
+    const speed = within(await screen.findByRole("group", { name: "Snelheid van gesprekken" }));
+    const box = within(speed.getByRole("group", { name: "Online herkenning (OpenAI)" }));
+    // Eerlijk vooraf: waar je stem heen gaat, dat het geld kost en internet nodig heeft.
+    expect(box.getByText(/OpenAI in de Verenigde Staten/).textContent).toMatch(/geld per minuut.*prijzen van OpenAI.*alleen met internet/);
+    const toggle = box.getByRole("checkbox", { name: /Online herkenning \(OpenAI\) aan/ }) as HTMLInputElement;
+    expect(toggle.checked).toBe(false);
+    expect((await backend.getSettings()).voice_stt_online).toBe(false);
+    // Zonder sleutel: niet aan te zetten, ook niet buiten het scherm om (zelfde regel als de kern).
+    expect(toggle.disabled).toBe(true);
+    expect(box.getByText(/Nog nodig om dit aan te zetten: een OpenAI-sleutel/)).toBeTruthy();
+    const fresh = await backend.getSettings();
+    await expect(backend.patchSettings({ revision: fresh.revision ?? "", voice_stt_online: true })).rejects.toMatch(/OpenAI-sleutel/);
+    // Sleutel in de keyring (hier in het scherm zelf): dan wel.
+    const keyField = (await box.findByLabelText(/OpenAI API-sleutel/)) as HTMLInputElement;
+    expect(keyField.type).toBe("password");
+    fireEvent.change(keyField, { target: { value: "sk-test-nep" } });
+    fireEvent.click(within(keyField.closest(".secret-field") as HTMLElement).getByRole("button", { name: "Opslaan" }));
+    await waitFor(() => expect(toggle.disabled).toBe(false));
+    fireEvent.click(toggle);
+    await waitFor(async () => expect((await backend.getSettings()).voice_stt_online).toBe(true));
+    // De demo stuurt nooit iets naar OpenAI: eerlijk "mislukt", lokaal verstaan, en een regel in het logboek.
+    await backend.voiceInstallStt("base");
+    const wav = "RIFF" + "\0".repeat(44 + 9000);
+    const t = await backend.voiceTranscribeTimed(btoa(wav), "nl");
+    expect(t.engine).not.toBe("openai");
+    expect(t.online).toMatch(/^mislukt: demo/);
+    expect(t.fallback).toMatch(/online herkenning \(OpenAI\) mislukte.*Whisper gebruikt/);
+    const log = await backend.readLog(20);
+    expect(log.some((e) => e.action === "Spraakherkenning online (OpenAI)" && e.detail.startsWith("mislukt") && !e.detail.includes("verkoop"))).toBe(true);
+    // "Alleen lokaal" (Hey ARIA, meeschrijfstukken): geen poging, geen regel.
+    const lokaal = await backend.voiceTranscribeTimed(btoa(wav), "nl", true);
+    expect(lokaal.online).toBe("");
+    expect((await backend.readLog(50)).filter((e) => e.action === "Spraakherkenning online (OpenAI)")).toHaveLength(1);
+    // Maandgrens: verbruik en grens staan erbij; grens 0 = niets verstuurd, eerlijk gemeld.
+    expect(box.getByRole("status", { name: "Verbruik online herkenning" }).textContent).toBe("Deze maand 0,0 van 60 minuten online gebruikt");
+    fireEvent.change(box.getByLabelText("Maandgrens online (minuten opname)"), { target: { value: "0" } });
+    fireEvent.click(box.getByRole("button", { name: "Grens opslaan" }));
+    await waitFor(async () => expect((await backend.getSettings()).voice_stt_online_max_min).toBe(0));
+    await waitFor(() => expect(box.getByRole("status", { name: "Verbruik online herkenning" }).textContent).toBe("Deze maand 0,0 van 0 minuten online gebruikt"));
+    expect((await backend.voiceTranscribeTimed(btoa(wav), "nl")).online).toMatch(/maandgrens online herkenning bereikt/);
+    // "Alleen gratis AI op deze computer": lokaal, zonder regel in het logboek.
+    const cur = await backend.getSettings();
+    await backend.patchSettings({ revision: cur.revision ?? "", voice_stt_online_max_min: 60, ai_local_only: true });
+    expect((await backend.voiceTranscribeTimed(btoa(wav), "nl")).online).toMatch(/alleen gratis AI/);
+    expect((await backend.readLog(50)).filter((e) => e.action === "Spraakherkenning online (OpenAI)")).toHaveLength(1);
+    const cur2 = await backend.getSettings();
+    await backend.patchSettings({ revision: cur2.revision ?? "", ai_local_only: false });
+    // Met online aan is het geen "lokaal"-profiel meer; een lokaal profiel kiezen zet online weer uit.
+    await waitFor(() => expect(speed.getByRole("button", { name: "Gebalanceerd" }).getAttribute("aria-pressed")).toBe("false"));
+    fireEvent.click(speed.getByRole("button", { name: "Gebalanceerd" }));
+    await waitFor(async () => expect((await backend.getSettings()).voice_stt_online).toBe(false));
   });
 
   it("Voice Studio: modellen, stem per agent en voice-over opslaan (B83)", async () => {
@@ -3355,6 +3490,75 @@ describe("Command Center", () => {
     expect(await p.findByText(/Testronde \(standaard\): 1 van 2 geslaagd \(50%\)/)).toBeTruthy();
     expect(p.getByText(/Ontbreekt: 21%/)).toBeTruthy();
     expect((await backend.readLog(5)).some((l) => l.action === "Evaluatie gedaan")).toBe(true);
+  });
+
+  it("Agentbenchmark (fase A): werkstroomgeval alleen met lees-gereedschap, eigen bereik bij een concept", async () => {
+    const backend = createMockBackend();
+    render(<App backend={backend} />);
+    await screen.findByText("Systeemstatus");
+    nav("Agents");
+    fireEvent.click(await screen.findByRole("button", { name: "Instellingen Marketing" }));
+    const p = within(await screen.findByRole("region", { name: "Instellingen Marketing" }));
+    fireEvent.click(await p.findByRole("tab", { name: "Evaluaties" }));
+    expect(await p.findByText("Nog geen testgevallen.")).toBeTruthy();
+    fireEvent.change(p.getByLabelText("Soort testgeval"), { target: { value: "werkstroom" } });
+    fireEvent.change(p.getByLabelText("Naam testgeval"), { target: { value: "Prijs" } });
+    fireEvent.change(p.getByLabelText("Testvraag evaluatie"), { target: { value: "Zet de hoes op 26,95" } });
+    fireEvent.change(p.getByLabelText("Verwacht antwoord"), { target: { value: "26,95" } });
+    // Schrijven naar de winkel mag nooit in een benchmark.
+    fireEvent.change(p.getByLabelText("Verplicht gereedschap"), { target: { value: "winkel.prijs" } });
+    fireEvent.click(p.getByRole("button", { name: "Testgeval toevoegen" }));
+    expect(await p.findByText(/winkel.prijs mag niet in een benchmark/)).toBeTruthy();
+    fireEvent.change(p.getByLabelText("Naam testgeval"), { target: { value: "Bestseller" } });
+    fireEvent.change(p.getByLabelText("Testvraag evaluatie"), { target: { value: "Wat is ons best verkochte product?" } });
+    fireEvent.change(p.getByLabelText("Verplicht gereedschap"), { target: { value: "gegevens.vraag" } });
+    fireEvent.click(p.getByRole("button", { name: "Testgeval toevoegen" }));
+    expect(await p.findByText(/Testgeval "Bestseller" toegevoegd/)).toBeTruthy();
+    expect(p.getByText("Moet gebruiken: gegevens.vraag")).toBeTruthy();
+    // Demo zonder AI: eerlijk "niet afgerond", nooit geslaagd.
+    fireEvent.click(p.getByRole("button", { name: "Testronde (opgeslagen instelling)" }));
+    expect(await p.findByText(/Testronde \(standaard\): 0 van 1 geslaagd/)).toBeTruthy();
+    expect(p.getByText(/demo zonder gekoppelde AI draait geen werkstroom/)).toBeTruthy();
+    // Een concept draait alleen antwoordgevallen; met alleen een werkstroomgeval kan dat niet.
+    await expect(backend.evalRun("marketing", (await backend.agentSettings("marketing")).stored.config)).rejects.toMatch(/nog geen antwoord-testgevallen/);
+    await backend.evalAddCase("marketing", "Btw", "Wat is het btw-tarief?", "21%", "bevat");
+    const concept = await backend.evalRun("marketing", (await backend.agentSettings("marketing")).stored.config);
+    expect([concept.cases, concept.scope]).toEqual([1, "antwoorden"]);
+  });
+
+  it("Kennismeting (fase B): kennisgeval meet terugvinden zonder AI, met plek en ontbrekende termen", async () => {
+    const backend = createMockBackend();
+    await backend.memoryAdd({ agent_id: "marketing", kind: "feit", project: "", title: "Retourtermijn", content: "Klanten mogen binnen 30 dagen retourneren", source: "gebruiker", checked_at: null });
+    render(<App backend={backend} />);
+    await screen.findByText("Systeemstatus");
+    nav("Agents");
+    fireEvent.click(await screen.findByRole("button", { name: "Instellingen Marketing" }));
+    const p = within(await screen.findByRole("region", { name: "Instellingen Marketing" }));
+    fireEvent.click(await p.findByRole("tab", { name: "Evaluaties" }));
+    expect(await p.findByText("Nog geen testgevallen.")).toBeTruthy();
+    fireEvent.change(p.getByLabelText("Soort testgeval"), { target: { value: "kennis" } });
+    // Een kennisgeval wordt altijd letterlijk nagekeken.
+    expect((p.getByLabelText("Beoordeling") as HTMLSelectElement).disabled).toBe(true);
+    expect(p.getByText(/Moet gevonden worden/)).toBeTruthy();
+    fireEvent.change(p.getByLabelText("Naam testgeval"), { target: { value: "Retour" } });
+    fireEvent.change(p.getByLabelText("Testvraag evaluatie"), { target: { value: "Hoe lang mogen klanten retourneren?" } });
+    fireEvent.change(p.getByLabelText("Verwacht antwoord"), { target: { value: "30 dagen" } });
+    fireEvent.click(p.getByRole("button", { name: "Testgeval toevoegen" }));
+    expect(await p.findByText(/Testgeval "Retour" toegevoegd/)).toBeTruthy();
+    expect(p.getByText("kennis")).toBeTruthy();
+    fireEvent.change(p.getByLabelText("Naam testgeval"), { target: { value: "Zeldzaam" } });
+    fireEvent.change(p.getByLabelText("Testvraag evaluatie"), { target: { value: "Wat is het zebratarief?" } });
+    fireEvent.change(p.getByLabelText("Verwacht antwoord"), { target: { value: "zebratarief 7" } });
+    fireEvent.click(p.getByRole("button", { name: "Testgeval toevoegen" }));
+    expect(await p.findByText(/Testgeval "Zeldzaam" toegevoegd/)).toBeTruthy();
+    fireEvent.click(p.getByRole("button", { name: "Testronde (opgeslagen instelling)" }));
+    expect(await p.findByText(/Testronde \(standaard\): 1 van 2 geslaagd/)).toBeTruthy();
+    expect(p.getByText(/Gevonden: 30 dagen \(plek 1\)/)).toBeTruthy();
+    expect(p.getByText(/Ontbreekt: zebratarief 7/)).toBeTruthy();
+    // Kennisgevallen kosten geen AI en draaien ook mee bij een concept.
+    const concept = await backend.evalRun("marketing", (await backend.agentSettings("marketing")).stored.config);
+    expect([concept.cases, concept.passed, concept.tokens, concept.scope]).toEqual([2, 1, 0, "antwoorden"]);
+    await expect(backend.evalAddCase("marketing", "Fout", "Vraag", "iets", "ai-oordeel", "kennis")).rejects.toMatch(/letterlijk nagekeken/);
   });
 
   it("Verbeterlus: voorstel uit fouten, testen tegen de testset, beleid en trainingsset", async () => {
@@ -4091,7 +4295,7 @@ describe("Command Center", () => {
     expect(await screen.findByText(/Gekoppeld met kanaal Demokanaal/)).toBeTruthy();
 
     fireEvent.click(screen.getByRole("button", { name: "Goedkeuring vragen" }));
-    await screen.findByText(/Goedkeuring gevraagd/);
+    await screen.findByText(/Goedkeuring gevraagd\. Keur het goed bij Goedkeuringen/);
     expect(await screen.findByText("Wacht op jouw goedkeuring")).toBeTruthy();
     // Nog een keer dezelfde video: geweigerd
     fireEvent.click(screen.getByRole("button", { name: `Video van ${day} op YouTube zetten` }));
@@ -4544,7 +4748,7 @@ describe("Command Center", () => {
     expect(answer.value).toContain("Beste Jan,");
     fireEvent.change(answer, { target: { value: "Beste Jan,\n\nJe pakket komt morgen.\n\nArnet Test BV" } });
     nav("Versturen");
-    expect(await screen.findByText(/Goedkeuring gevraagd/)).toBeTruthy();
+    expect(await screen.findByText(/Goedkeuring gevraagd — keur het antwoord goed/)).toBeTruthy();
     expect((screen.getByLabelText("Antwoord") as HTMLTextAreaElement).disabled).toBe(true);
 
     nav("Goedkeuringen");
@@ -4556,7 +4760,7 @@ describe("Command Center", () => {
     nav("Klantenservice");
     expect(await screen.findByText("Beantwoord")).toBeTruthy();
     nav("Agents");
-    expect(await screen.findByText("Actief · antwoordt alleen na goedkeuring")).toBeTruthy();
+    expect(await screen.findByTitle("Antwoordt klanten alleen nadat jij het goedkeurt")).toBeTruthy();
   });
 
   it("Klantenservice: time-out bij versturen is onzeker; de gebruiker kijkt en beslist (B93, nagebootste mailserver)", async () => {
@@ -4571,7 +4775,7 @@ describe("Command Center", () => {
     nav("Open Waar is mijn bestelling #1001?");
     await screen.findByLabelText("Antwoord");
     nav("Versturen");
-    await screen.findByText(/Goedkeuring gevraagd/);
+    await screen.findByText(/Goedkeuring gevraagd — keur het antwoord goed/);
     nav("Goedkeuringen");
     const card = (await screen.findByText(/Antwoord sturen aan jan@klant.nl/)).closest(".card") as HTMLElement;
     fireEvent.click(within(card).getByRole("button", { name: "Goedkeuren" }));
@@ -4624,7 +4828,7 @@ describe("Command Center", () => {
     expect(await screen.findByText("Ontdek Bamboe telefoonhoes")).toBeTruthy();
 
     nav("Agents");
-    expect(await screen.findByText("Actief · alleen lezen en advies")).toBeTruthy();
+    expect(await screen.findByText("Lezen + advies")).toBeTruthy();
   });
 
   it("Dropshipping: leverancier, marge, inkooplijst en zelf besteld aanvinken", async () => {
@@ -4681,7 +4885,7 @@ describe("Command Center", () => {
     expect(screen.queryByText(/nog niet bij de leverancier besteld/)).toBeNull();
 
     nav("Agents");
-    expect(await screen.findByText("Actief · bewaakt, bestelt niets")).toBeTruthy();
+    expect(await screen.findByText("Bewaakt, bestelt niets")).toBeTruthy();
   });
 
   it("Video: productvideo, stiltes wegknippen en shorts — niets geplaatst", async () => {
@@ -4712,7 +4916,7 @@ describe("Command Center", () => {
     nav("Actielogboek");
     expect(await screen.findByText("Shorts gemaakt")).toBeTruthy();
     nav("Agents");
-    expect(await screen.findByText(/maakt video's op deze pc, plaatst niets/)).toBeTruthy();
+    expect(await screen.findByText("Lokaal, plaatst niets")).toBeTruthy();
   });
 
   it("Livestream: plannen, OBS meelezen, moment markeren, clips en chatvragen", async () => {
@@ -4758,7 +4962,7 @@ describe("Command Center", () => {
     expect(screen.queryByText(/mooie kleur!/)).toBeNull();
 
     nav("Agents");
-    expect(await screen.findByText("Actief · kijkt en leest mee, doet niets namens jou")).toBeTruthy();
+    expect(await screen.findByText("Kijkt mee, doet niets")).toBeTruthy();
   });
 
   it("Video: ondertitels — eerst taalmodel downloaden, dan maken", async () => {

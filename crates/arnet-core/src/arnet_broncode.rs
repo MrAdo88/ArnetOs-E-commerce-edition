@@ -60,6 +60,22 @@ pub struct BackupEntry {
     pub existed: bool,
     pub reason: String,
     pub created_at: String,
+    /// B420: de werkmap van een lokale sessie waar dit bestand in staat; leeg = de ArnetOS-broncode.
+    #[serde(default, skip_serializing_if = "String::is_empty")]
+    pub map: String,
+}
+
+/// B420: waar een wijziging plaatsvindt: in de eigen ArnetOS-broncode of in de werkmap van een lokale sessie.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Doel {
+    ArnetOs,
+    Werkmap,
+}
+
+/// Toonbaar pad (zonder het Windows-voorvoegsel `\\?\`), zoals het in een back-up wordt bewaard.
+pub fn toonpad(p: &Path) -> String {
+    let s = p.to_string_lossy();
+    s.strip_prefix(r"\\?\").unwrap_or(&s).to_string()
 }
 
 /// Herkent of `dir` de hoofdmap van de ArnetOS-broncode is.
@@ -80,7 +96,7 @@ fn find_upward(start: &Path) -> Option<PathBuf> {
     None
 }
 
-/// B380: een gekozen of gesleepte map omzetten naar de echte ArnetOS-broncodemap. Werkt ook als je een map
+/// B456: een gekozen of gesleepte map omzetten naar de echte ArnetOS-broncodemap. Werkt ook als je een map
 /// erboven sleept (bijv. de uitgepakte ZIP met één submap erin) of een map erin (bijv. `crates/arnet-core`).
 /// Leest alleen; wijzigt niets.
 pub fn locate(dir: &Path) -> Result<PathBuf, String> {
@@ -91,21 +107,22 @@ pub fn locate(dir: &Path) -> Result<PathBuf, String> {
     if let Some(found) = find_upward(dir) {
         return Ok(found);
     }
-    let mut hits: Vec<PathBuf> = std::fs::read_dir(dir)
+    // Zelfde regel als bij het automatisch zoeken (B380, `nested_repo`): precies één submap met de broncode.
+    if let Some(inner) = nested_repo(dir) {
+        return Ok(inner);
+    }
+    let n = std::fs::read_dir(dir)
         .map_err(|e| format!("Map {shown} niet leesbaar: {e}"))?
         .flatten()
-        .map(|e| e.path())
-        .filter(|p| p.is_dir() && is_arnet_repo(p))
-        .filter_map(|p| p.canonicalize().ok())
-        .collect();
-    match hits.len() {
-        1 => Ok(hits.remove(0)),
-        0 => Err(format!("In {shown} staat geen ArnetOS-broncode (verwacht crates/arnet-core en apps/command-center)")),
-        n => Err(format!("In {shown} staan {n} ArnetOS-broncodemappen; kies de juiste zelf")),
+        .filter(|e| e.file_type().is_ok_and(|t| t.is_dir()) && is_arnet_repo(&e.path()))
+        .count();
+    if n > 1 {
+        return Err(format!("In {shown} staan {n} ArnetOS-broncodemappen; kies de juiste zelf"));
     }
+    Err(format!("In {shown} staat geen ArnetOS-broncode (verwacht crates/arnet-core en apps/command-center)"))
 }
 
-/// B380: de gekozen of gesleepte map instellen als ArnetOS-broncodemap (alleen als het echt de broncode is) en de
+/// B456: de gekozen of gesleepte map instellen als ArnetOS-broncodemap (alleen als het echt de broncode is) en de
 /// stand teruggeven. In het logboek staat welke map de gebruiker koos. Geeft ARIA geen extra rechten: aanpassen
 /// blijft niveau 4 met goedkeuring, back-up en diff.
 pub fn set_root(paths: &crate::store::Paths, dir: &str) -> Result<SourceStatus, String> {
@@ -129,6 +146,11 @@ pub fn resolve_root(settings: &Settings) -> Result<PathBuf, String> {
         let p = PathBuf::from(configured);
         if is_arnet_repo(&p) {
             return p.canonicalize().map_err(|e| format!("Broncodemap niet bereikbaar: {e}"));
+        }
+        // B380: een uitgepakte zip heeft vaak een binnenmap ("Arnetos/ArnetOs-E-commerce-edition-main"): precies één
+        // submap met de broncode = die gebruiken (het overzicht meldt dat).
+        if let Some(inner) = nested_repo(&p) {
+            return Ok(inner);
         }
         return Err(format!(
             "De ingestelde ArnetOS-broncodemap ({configured}) bevat geen crates/arnet-core/Cargo.toml en apps/command-center/package.json"
@@ -161,7 +183,139 @@ pub fn resolve_root(settings: &Settings) -> Result<PathBuf, String> {
             }
         }
     }
-    Err("De lokale ArnetOS-broncodemap is niet automatisch gevonden. Stel het pad in bij Instellingen (arnet_source_dir) of plaats de repository in ~/Projecten.".into())
+    Err(NIET_GEVONDEN.into())
+}
+
+/// Precies één directe submap die de ArnetOS-broncode is (zip met een binnenmap)?
+fn nested_repo(dir: &Path) -> Option<PathBuf> {
+    let mut found = std::fs::read_dir(dir).ok()?.flatten().filter(|e| e.file_type().is_ok_and(|t| t.is_dir()) && is_arnet_repo(&e.path()));
+    let one = found.next()?;
+    if found.next().is_some() {
+        return None;
+    }
+    one.path().canonicalize().ok()
+}
+
+/// Melding als de ingestelde map niet zelf de broncode is maar één submap ervan (B380).
+fn nested_note(settings: &Settings, root: &Path) -> String {
+    let configured = settings.arnet_source_dir.trim();
+    if configured.is_empty() || is_arnet_repo(Path::new(configured)) {
+        return String::new();
+    }
+    format!("Let op: de ingestelde map ({configured}) bevat de broncode in een submap; ARNET gebruikt {}. Je kunt dat pad zelf instellen bij {INSTELLING}.\n", root.display())
+}
+
+/// Hooguit zoveel tekens diff in het bericht; de volledige diff staat in `EditReport.diff` (uitklapbaar op de kaart).
+const DIFF_IN_BERICHT: usize = 4_000;
+
+/// De diff voor in het bericht: hele regels tot DIFF_IN_BERICHT tekens, en eerlijk hoeveel regels er niet bij staan.
+pub(crate) fn diff_kort(diff: &str) -> String {
+    if diff.chars().count() <= DIFF_IN_BERICHT {
+        return diff.to_string();
+    }
+    let mut out = String::new();
+    let mut shown = 0;
+    let lines: Vec<&str> = diff.lines().collect();
+    for l in &lines {
+        if out.chars().count() + l.chars().count() + 1 > DIFF_IN_BERICHT {
+            break;
+        }
+        out.push_str(l);
+        out.push('\n');
+        shown += 1;
+    }
+    format!("{out}(… diff afgekapt, {} regels niet getoond; open \"Volledige diff\" op de kaart)", lines.len() - shown)
+}
+
+/// B382: een wijziging in de broncode verandert de geïnstalleerde app niet vanzelf.
+pub const OPNIEUW_BOUWEN: &str = "Let op: dit verandert de broncode in je map, niet de app die nu draait; je ziet het pas na opnieuw bouwen (een eigen build of een nieuwe release).";
+
+/// Waar de instelling staat, met de naam op het scherm (B380): nooit de interne naam `arnet_source_dir`.
+pub const INSTELLING: &str = "Instellingen → AI & Agents → ARIA-acties → \"ArnetOS-broncodemap\"";
+
+const NIET_GEVONDEN: &str = "Er is op deze computer geen lokale ArnetOS-broncodemap gevonden (de geïnstalleerde app bevat de broncode niet). \
+Kies bij Instellingen → AI & Agents → ARIA-acties → \"ArnetOS-broncodemap\" een map met de ARNET-broncode (een git-kopie), of zet die in ~/Projecten.";
+
+/// Waar ARIA de broncode leest: een lokale map (lezen én, na goedkeuring, aanpassen) of GitHub (alleen lezen, B381).
+#[derive(Clone, Debug, PartialEq)]
+pub enum Bron {
+    Lokaal(PathBuf),
+    GitHub(crate::broncode_github::Bron),
+}
+
+/// Eerst de lokale map; is die er niet, dan GitHub als dat aan staat.
+pub fn resolve(settings: &Settings) -> Result<Bron, String> {
+    match resolve_root(settings) {
+        Ok(root) => Ok(Bron::Lokaal(root)),
+        Err(e) => crate::broncode_github::from_settings(settings).map(Bron::GitHub).ok_or(e),
+    }
+}
+
+/// Feit voor ARIA als er geen lokale broncodemap is (B380): eerlijk wat wel en niet kan, met de schermnaam.
+pub fn niet_lokaal_feit(settings: &Settings) -> String {
+    match crate::broncode_github::from_settings(settings) {
+        Some(b) => format!(
+            "- ArnetOS-broncode: geen lokale broncodemap op deze computer (de geïnstalleerde app bevat de broncode niet). ARNET kan de \
+broncode wel ALLEEN LEZEN via GitHub (repository {}, tak {}): een overzicht met de handeling arnet_code_status en zoeken met \
+arnet_code_zoeken. ARNET toont dan zelf de echte uitkomst (lukt het niet, bijvoorbeeld door de limiet van GitHub, dan meldt ARNET \
+dat). Aanpassen of tests draaien kan alleen met een lokale map: bij {INSTELLING} moet dan een map met de ARNET-broncode (een \
+git-kopie) staan. Die instelling bestaat in elke versie; zeg nooit dat ze niet beschikbaar is.",
+            b.name(),
+            b.branch
+        ),
+        None => format!(
+            "- ArnetOS-broncode: NIET beschikbaar op deze computer. Er is geen lokale broncodemap ingesteld of gevonden (de geïnstalleerde \
+app bevat de broncode niet) en lezen via GitHub staat uit. Zeg dus niet dat je de code kunt lezen, doorzoeken of aanpassen, en \
+beloof niet dat je gaat zoeken. Zeg wat de gebruiker kan doen: bij {INSTELLING} een map met de ARNET-broncode (een git-kopie) \
+kiezen, of in hetzelfde blok lezen via GitHub weer aanzetten. Die instelling bestaat in deze versie; zeg nooit dat ze niet \
+beschikbaar is."
+        ),
+    }
+}
+
+fn gh(paths: &Paths, endpoints: &crate::ai::Endpoints) -> crate::broncode_github::Ctx {
+    crate::broncode_github::Ctx::new(paths, endpoints)
+}
+
+/// Overzicht: lokaal, of via GitHub (alleen lezen).
+pub fn status_any(paths: &Paths, settings: &Settings, endpoints: &crate::ai::Endpoints) -> SourceStatus {
+    match resolve(settings) {
+        Ok(Bron::Lokaal(_)) => status(settings),
+        Ok(Bron::GitHub(b)) => crate::broncode_github::status(&gh(paths, endpoints), &b),
+        Err(_) => status(settings),
+    }
+}
+
+pub fn list_any(paths: &Paths, settings: &Settings, endpoints: &crate::ai::Endpoints, sub: &str) -> Result<String, String> {
+    match resolve(settings)? {
+        Bron::Lokaal(root) => list_files(&root, sub),
+        Bron::GitHub(b) => crate::broncode_github::list_files(&gh(paths, endpoints), &b, sub),
+    }
+}
+
+pub fn read_any(paths: &Paths, settings: &Settings, endpoints: &crate::ai::Endpoints, rel: &str) -> Result<String, String> {
+    match resolve(settings)? {
+        Bron::Lokaal(root) => read_file(&root, rel),
+        Bron::GitHub(b) => crate::broncode_github::read_file(&gh(paths, endpoints), &b, rel),
+    }
+}
+
+pub fn search_any(paths: &Paths, settings: &Settings, endpoints: &crate::ai::Endpoints, needle: &str) -> Result<String, String> {
+    match resolve(settings)? {
+        Bron::Lokaal(root) => search(&root, needle),
+        Bron::GitHub(b) => crate::broncode_github::search(&gh(paths, endpoints), &b, needle),
+    }
+}
+
+/// Voor aanpassen, diff, back-up terugzetten en tests: alleen een lokale map (via GitHub kan ARNET alleen lezen).
+pub fn resolve_local_for_edit(settings: &Settings) -> Result<PathBuf, String> {
+    resolve_root(settings).map_err(|e| {
+        if crate::broncode_github::from_settings(settings).is_some() {
+            format!("{e} Via GitHub kan ARNET de broncode alleen lezen; aanpassen en tests draaien kan alleen in een lokale map.")
+        } else {
+            e
+        }
+    })
 }
 
 fn clean_rel(rel: &str) -> Result<PathBuf, String> {
@@ -265,7 +419,11 @@ pub fn status_at(root: &Path) -> SourceStatus {
 
 pub fn status(settings: &Settings) -> SourceStatus {
     match resolve_root(settings) {
-        Ok(root) => status_at(&root),
+        Ok(root) => {
+            let mut st = status_at(&root);
+            st.summary = format!("{}{}", nested_note(settings, &root), st.summary);
+            st
+        }
         Err(e) => SourceStatus {
             found: false,
             root: String::new(),
@@ -368,12 +526,8 @@ pub fn read_file(root: &Path, rel: &str) -> Result<String, String> {
 }
 
 pub fn search(root: &Path, needle: &str) -> Result<String, String> {
-    let needle = needle.trim().to_lowercase();
-    if needle.chars().count() < 2 {
-        return Err("Zoek op minstens 2 tekens".into());
-    }
+    let words = zoekwoorden(needle)?;
     let real_root = root.canonicalize().map_err(|e| format!("Broncodemap niet bereikbaar: {e}"))?;
-    let mut hits = Vec::new();
     let search_roots = [
         real_root.join("crates").join("arnet-core").join("src"),
         real_root.join("apps").join("command-center").join("src"),
@@ -389,22 +543,160 @@ pub fn search(root: &Path, needle: &str) -> Result<String, String> {
     if files.is_empty() {
         walk_repo(&real_root, &real_root, &mut files);
     }
-    for rel in files {
+    let texts = files.into_iter().filter_map(|rel| {
         let path = real_root.join(&rel);
-        if std::fs::metadata(&path).map(|m| m.len() > MAX_FILE * 4).unwrap_or(true) {
-            continue;
+        if std::fs::metadata(&path).map(|m| m.len() > MAX_SEARCH_FILE).unwrap_or(true) {
+            return None;
         }
-        let Ok(text) = std::fs::read_to_string(&path) else { continue };
-        for (n, line) in text.lines().enumerate() {
-            if line.to_lowercase().contains(&needle) && !looks_secret(line) {
-                hits.push(format!("{}:{}: {}", rel.to_string_lossy().replace('\\', "/"), n + 1, line.trim().chars().take(200).collect::<String>()));
-                if hits.len() >= MAX_HITS {
-                    return Ok(format!("{}\n(… meer dan {MAX_HITS} treffers)", hits.join("\n")));
-                }
+        Some((rel.to_string_lossy().replace('\\', "/"), std::fs::read_to_string(&path).ok()?))
+    });
+    Ok(rank_hits(texts, needle, &words))
+}
+
+/// Hooguit zoveel regels per keer lezen (B382, handeling `arnet_code_lezen`).
+pub const MAX_FRAGMENT: usize = 300;
+/// Grootste bestand waaruit een stuk gelezen mag worden.
+const MAX_RANGE_FILE: u64 = 2 * 1024 * 1024;
+
+/// Regels `van` t/m `tot` (1-geteld) met regelnummers, hooguit MAX_FRAGMENT; regels die op een sleutel lijken niet.
+pub(crate) fn fragment(rel: &str, text: &str, van: usize, tot: usize) -> String {
+    let lines: Vec<&str> = text.lines().collect();
+    let n = lines.len();
+    let van = van.max(1);
+    let tot = if tot < van { van + MAX_FRAGMENT - 1 } else { tot }.min(van + MAX_FRAGMENT - 1).min(n);
+    if van > n {
+        return format!("{rel} heeft maar {n} regels.");
+    }
+    let body: Vec<String> = (van..=tot)
+        .map(|i| {
+            let l = lines[i - 1];
+            if looks_secret(l) {
+                format!("{i}: (regel niet getoond: lijkt een sleutel of wachtwoord)")
+            } else {
+                format!("{i}: {l}")
             }
+        })
+        .collect();
+    let more = if tot < n { format!("\n(… het bestand heeft {n} regels; lees verder vanaf regel {})", tot + 1) } else { String::new() };
+    format!("{rel}, regels {van}-{tot} van {n}:\n{}{more}", body.join("\n"))
+}
+
+/// Een stuk van een bestand in de lokale broncodemap (ook uit een groot bestand, max. 2 MB).
+pub fn read_range(root: &Path, rel: &str, van: usize, tot: usize) -> Result<String, String> {
+    let real_root = root.canonicalize().map_err(|e| format!("Broncodemap niet bereikbaar: {e}"))?;
+    let relp = clean_rel(rel)?;
+    let real = check_within(&real_root, &real_root.join(&relp))?;
+    let meta = std::fs::metadata(&real).map_err(|_| format!("Bestand {rel} niet gevonden in de ArnetOS-broncode"))?;
+    if !meta.is_file() {
+        return Err("Dit is geen bestand".into());
+    }
+    if meta.len() > MAX_RANGE_FILE {
+        return Err(format!("Bestand is groter dan {} MB", MAX_RANGE_FILE / 1024 / 1024));
+    }
+    let text = std::fs::read_to_string(&real).map_err(|_| "Geen tekstbestand (of geen UTF-8)".to_string())?;
+    Ok(fragment(&relp.to_string_lossy().replace('\\', "/"), &text, van, tot))
+}
+
+pub fn read_range_any(paths: &Paths, settings: &Settings, endpoints: &crate::ai::Endpoints, rel: &str, van: usize, tot: usize) -> Result<String, String> {
+    match resolve(settings)? {
+        Bron::Lokaal(root) => read_range(&root, rel, van, tot),
+        Bron::GitHub(b) => crate::broncode_github::read_range(&gh(paths, endpoints), &b, rel, van, tot),
+    }
+}
+
+/// Grootste bestand dat zoeken nog doorleest (zoals vroeger: 4× de leesgrens).
+pub(crate) const MAX_SEARCH_FILE: u64 = MAX_FILE * 4;
+
+/// Woorden die niets zeggen over code ("waar de noodstop wordt gecontroleerd" → noodstop, gecontroleerd).
+const STOPWOORDEN: [&str; 40] = [
+    "de", "het", "een", "en", "of", "in", "op", "naar", "van", "voor", "met", "waar", "wordt", "worden", "is", "zijn", "die", "dat",
+    "deze", "dit", "er", "hoe", "wat", "welke", "je", "jouw", "mijn", "the", "a", "an", "and", "or", "to", "of", "for", "where", "is", "how",
+    "zoek", "code",
+];
+
+/// Zoekwoorden (B380): losse woorden, zonder stopwoorden, hooguit 8. Minstens 2 tekens in totaal.
+pub(crate) fn zoekwoorden(needle: &str) -> Result<Vec<String>, String> {
+    let n = needle.trim().to_lowercase();
+    if n.chars().count() < 2 {
+        return Err("Zoek op minstens 2 tekens".into());
+    }
+    let mut words: Vec<String> = Vec::new();
+    for w in n.split(|c: char| c.is_whitespace() || ",;\"'()".contains(c)) {
+        let w = w.trim_matches(|c: char| ".?!:".contains(c));
+        if w.chars().count() >= 2 && !STOPWOORDEN.contains(&w) && !words.iter().any(|x| x == w) {
+            words.push(w.to_string());
         }
     }
-    Ok(if hits.is_empty() { "Niets gevonden in de ArnetOS-broncode".into() } else { hits.join("\n") })
+    if words.is_empty() {
+        words.push(n);
+    }
+    words.truncate(8);
+    Ok(words)
+}
+
+/// Treffers rangschikken (B380): de exacte zin eerst; daarna bestanden met de meeste verschillende zoekwoorden,
+/// per bestand de regels met de meeste woorden; hooguit MAX_HITS regels en 6 per bestand.
+pub(crate) fn rank_hits(files: impl Iterator<Item = (String, String)>, needle: &str, words: &[String]) -> String {
+    let phrase = needle.trim().to_lowercase();
+    struct File {
+        path: String,
+        phrase: bool,
+        distinct: usize,
+        lines: Vec<(usize, usize, String)>,
+    }
+    let mut found: Vec<File> = Vec::new();
+    for (path, text) in files {
+        let mut seen = vec![false; words.len()];
+        let mut has_phrase = false;
+        let mut lines = Vec::new();
+        for (n, line) in text.lines().enumerate() {
+            let l = line.to_lowercase();
+            let exact = l.contains(&phrase);
+            let mut count = 0;
+            for (k, w) in words.iter().enumerate() {
+                if l.contains(w.as_str()) {
+                    seen[k] = true;
+                    count += 1;
+                }
+            }
+            if (exact || count > 0) && !looks_secret(line) {
+                has_phrase |= exact;
+                let score = if exact { words.len() + 1 } else { count };
+                lines.push((score, n + 1, line.trim().chars().take(200).collect::<String>()));
+            }
+        }
+        if !lines.is_empty() {
+            lines.sort_by(|a, b| b.0.cmp(&a.0).then(a.1.cmp(&b.1)));
+            found.push(File { path, phrase: has_phrase, distinct: seen.iter().filter(|x| **x).count(), lines });
+        }
+    }
+    if found.is_empty() {
+        return "Niets gevonden in de ArnetOS-broncode".into();
+    }
+    found.sort_by(|a, b| b.phrase.cmp(&a.phrase).then(b.distinct.cmp(&a.distinct)).then(b.lines.len().cmp(&a.lines.len())).then(a.path.cmp(&b.path)));
+    let mut out = Vec::new();
+    if words.len() > 1 {
+        out.push(format!("Gezocht op de woorden: {} (bestanden met de meeste verschillende woorden eerst)", words.join(", ")));
+    }
+    let mut hits = 0;
+    let total = found.len();
+    for f in &found {
+        if hits >= MAX_HITS {
+            break;
+        }
+        let per_file = if words.len() > 1 { 6 } else { MAX_HITS };
+        let mut shown: Vec<&(usize, usize, String)> = f.lines.iter().take(per_file.min(MAX_HITS - hits)).collect();
+        shown.sort_by_key(|x| x.1);
+        for (_, n, line) in shown {
+            out.push(format!("{}:{n}: {line}", f.path));
+            hits += 1;
+        }
+    }
+    let lines_total: usize = found.iter().map(|f| f.lines.len()).sum();
+    if lines_total > hits {
+        out.push(format!("(… meer dan {hits} treffers in {total} bestand(en); zoek specifieker)"));
+    }
+    out.join("\n")
 }
 
 pub fn git_diff(root: &Path) -> Result<String, String> {
@@ -435,7 +727,7 @@ fn valid_backup_id(id: &str) -> bool {
     !t.is_empty() && t.len() <= 80 && t.chars().all(|c| c.is_ascii_alphanumeric() || matches!(c, '-' | '_'))
 }
 
-fn create_backup(paths: &Paths, rel: &str, existed: bool, original: Option<&[u8]>, reason: &str) -> Result<String, String> {
+fn create_backup(paths: &Paths, rel: &str, existed: bool, original: Option<&[u8]>, reason: &str, map: &str) -> Result<String, String> {
     let id = new_backup_id();
     let dir = backups_dir(paths).join(&id);
     std::fs::create_dir_all(&dir).map_err(|e| format!("Kan back-upmap niet aanmaken: {e}"))?;
@@ -448,6 +740,7 @@ fn create_backup(paths: &Paths, rel: &str, existed: bool, original: Option<&[u8]
         existed,
         reason: reason.chars().take(240).collect(),
         created_at: now(),
+        map: map.to_string(),
     };
     let json = serde_json::to_string_pretty(&meta).map_err(|e| e.to_string())?;
     std::fs::write(dir.join("meta.json"), json).map_err(|e| format!("Kan back-upmetadata niet opslaan: {e}"))?;
@@ -466,6 +759,22 @@ pub fn edit_file(
     new_text: &str,
     reason: &str,
     confirmed: bool,
+) -> EditReport {
+    edit_file_in(paths, root, rel, old_text, new_text, reason, confirmed, Doel::ArnetOs)
+}
+
+/// B420: zoals `edit_file`, maar ook voor de werkmap van een lokale sessie (zelfde controles, back-up en diff; de
+/// meldingen noemen dan "je werkmap" en niet "opnieuw bouwen", en de back-up onthoudt de map).
+#[allow(clippy::too_many_arguments)]
+pub fn edit_file_in(
+    paths: &Paths,
+    root: &Path,
+    rel: &str,
+    old_text: Option<&str>,
+    new_text: &str,
+    reason: &str,
+    confirmed: bool,
+    doel: Doel,
 ) -> EditReport {
     let task_id = crate::aria_beheer::new_task_id();
     let mut rep = EditReport {
@@ -581,7 +890,8 @@ pub fn edit_file(
                 rep.message = rep.error.clone();
                 return rep;
             }
-            match before.matches(old).count() {
+            // Ook overlappende plekken tellen ("aa" komt in "aaa" twee keer voor): anders lijkt een plek uniek die het niet is.
+            match (0..before.len()).filter(|&i| before.is_char_boundary(i) && before[i..].starts_with(old)).count() {
                 0 => {
                     rep.state = "mislukt".into();
                     rep.error = "De te vervangen code staat niet (precies zo) in het bestand; lees het bestand opnieuw".into();
@@ -619,15 +929,24 @@ pub fn edit_file(
     if !confirmed {
         rep.permission = "bevestigen".into();
         let warn = if rep.sensitive_warning.is_empty() { String::new() } else { format!("\n{}", rep.sensitive_warning) };
-        rep.message = format!(
-            "Klaar om \"{}\" in ArnetOS aan te passen (met automatische back-up vóór schrijven). Bevestig dit eerst.{warn}\n```diff\n{}\n```",
-            rep.path,
-            rep.diff.chars().take(4_000).collect::<String>()
-        );
+        rep.message = match doel {
+            Doel::ArnetOs => format!(
+                "Klaar om \"{}\" in ArnetOS aan te passen (met automatische back-up vóór schrijven). Bevestig dit eerst.{warn} {OPNIEUW_BOUWEN}\n```diff\n{}\n```",
+                rep.path,
+                diff_kort(&rep.diff)
+            ),
+            Doel::Werkmap => format!(
+                "Klaar om \"{}\" in je werkmap {} (met automatische back-up vóór schrijven). Bevestig dit eerst.{warn}\n```diff\n{}\n```",
+                rep.path,
+                if existed { "aan te passen" } else { "te maken" },
+                diff_kort(&rep.diff)
+            ),
+        };
         return rep;
     }
 
-    let backup_id = match create_backup(paths, &rep.path, existed, existed.then_some(before.as_bytes()), reason) {
+    let map = if doel == Doel::Werkmap { toonpad(&real_root) } else { String::new() };
+    let backup_id = match create_backup(paths, &rep.path, existed, existed.then_some(before.as_bytes()), reason, &map) {
         Ok(id) => id,
         Err(e) => {
             rep.state = "mislukt".into();
@@ -661,11 +980,18 @@ pub fn edit_file(
     rep.backup_id = backup_id.clone();
     rep.verified = ok;
     rep.state = if ok { "klaar".into() } else { "mislukt".into() };
-    rep.message = if ok {
+    rep.message = if ok && doel == Doel::Werkmap {
         format!(
-            "ArnetOS-bestand \"{}\" bijgewerkt (gecontroleerd op schijf). Automatische back-up: {backup_id}.\n```diff\n{}\n```",
+            "Bestand \"{}\" in je werkmap {} (gecontroleerd op schijf). Automatische back-up: {backup_id}.\n```diff\n{}\n```",
             rep.path,
-            rep.diff.chars().take(4_000).collect::<String>()
+            if existed { "bijgewerkt" } else { "gemaakt" },
+            diff_kort(&rep.diff)
+        )
+    } else if ok {
+        format!(
+            "ArnetOS-bestand \"{}\" bijgewerkt (gecontroleerd op schijf). Automatische back-up: {backup_id}. {OPNIEUW_BOUWEN}\n```diff\n{}\n```",
+            rep.path,
+            diff_kort(&rep.diff)
         )
     } else {
         format!("Schrijven kon niet worden geverifieerd; zet eventueel back-up {backup_id} terug.")
@@ -673,7 +999,7 @@ pub fn edit_file(
     let _ = append_log(
         paths,
         "ARIA",
-        "ArnetOS broncode gewijzigd",
+        if doel == Doel::Werkmap { "Bestand in werkmap gewijzigd" } else { "ArnetOS broncode gewijzigd" },
         &format!("[{}] {} · back-up: {} · reden: {}", rep.task_id, rep.path, backup_id, reason.trim().chars().take(180).collect::<String>()),
     );
     rep
@@ -681,6 +1007,12 @@ pub fn edit_file(
 
 /// Zet een automatische back-up van een ArnetOS-codewijziging weer terug en controleert op schijf.
 pub fn restore_backup(paths: &Paths, root: &Path, backup_id: &str) -> Result<String, String> {
+    restore_backup_in(paths, root, backup_id, Doel::ArnetOs)
+}
+
+/// B420: terugzetten in de juiste map: een back-up uit een werkmap gaat alleen terug in díe werkmap, en een back-up van
+/// de ArnetOS-broncode nooit in een werkmap (of andersom).
+pub fn restore_backup_in(paths: &Paths, root: &Path, backup_id: &str, doel: Doel) -> Result<String, String> {
     if emergency_active(paths) {
         return Err("De noodstop staat aan: terugzetten is gepauzeerd".into());
     }
@@ -692,6 +1024,10 @@ pub fn restore_backup(paths: &Paths, root: &Path, backup_id: &str) -> Result<Str
     let meta_text = std::fs::read_to_string(dir.join("meta.json")).map_err(|_| format!("Back-up \"{id}\" niet gevonden"))?;
     let meta: BackupEntry = serde_json::from_str(&meta_text).map_err(|e| format!("Back-upmetadata onleesbaar: {e}"))?;
     let real_root = root.canonicalize().map_err(|e| format!("Broncodemap niet bereikbaar: {e}"))?;
+    let verwacht = if doel == Doel::Werkmap { toonpad(&real_root) } else { String::new() };
+    if meta.map != verwacht {
+        return Err("Deze back-up hoort bij een andere map; hier wordt hij niet teruggezet".into());
+    }
     let relp = clean_rel(&meta.path)?;
     let target = real_root.join(&relp);
     if target.symlink_metadata().is_ok_and(|m| m.file_type().is_symlink() || m.is_dir()) {
@@ -712,8 +1048,9 @@ pub fn restore_backup(paths: &Paths, root: &Path, backup_id: &str) -> Result<Str
         check_within(&real_root, &target)?;
         std::fs::remove_file(&target).map_err(|e| format!("Nieuw bestand verwijderen mislukt: {e}"))?;
     }
-    let _ = append_log(paths, "ARIA", "ArnetOS broncode teruggezet", &format!("{} ← back-up {id}", meta.path));
-    Ok(format!("ArnetOS-bestand \"{}\" is teruggezet vanuit back-up {id} (gecontroleerd op schijf).", meta.path))
+    let wat = if doel == Doel::Werkmap { "Bestand in werkmap" } else { "ArnetOS-bestand" };
+    let _ = append_log(paths, "ARIA", if doel == Doel::Werkmap { "Bestand in werkmap teruggezet" } else { "ArnetOS broncode teruggezet" }, &format!("{} ← back-up {id}", meta.path));
+    Ok(format!("{wat} \"{}\" is teruggezet vanuit back-up {id} (gecontroleerd op schijf).", meta.path))
 }
 
 /// Recente automatische back-ups (nieuwste eerst, max 30).
@@ -724,6 +1061,8 @@ pub fn list_backups(paths: &Paths) -> Vec<BackupEntry> {
         .flatten()
         .filter_map(|e| std::fs::read_to_string(e.path().join("meta.json")).ok())
         .filter_map(|s| serde_json::from_str::<BackupEntry>(&s).ok())
+        // B420: back-ups uit de werkmap van een lokale sessie horen niet in de lijst van de ArnetOS-broncode.
+        .filter(|b| b.map.is_empty())
         .collect();
     out.sort_by(|a, b| b.created_at.cmp(&a.created_at).then(b.backup_id.cmp(&a.backup_id)));
     out.truncate(30);
@@ -757,7 +1096,7 @@ mod tests_locate {
     }
 
     #[test]
-    fn b380_gesleepte_map_wordt_de_broncodemap() {
+    fn b456_gesleepte_map_wordt_de_broncodemap() {
         let d = tempfile::tempdir().unwrap();
         let root = d.path().join("ArnetOs-main");
         repo(&root);
@@ -854,5 +1193,70 @@ mod tests {
         crate::store::set_emergency_stop(&paths, true, "test").unwrap();
         let stop = edit_file(&paths, &repo, "crates/arnet-core/src/demo_mod.rs", Some("\"Hallo\""), "\"X\"", "test", true);
         assert_eq!(stop.permission, "noodstop");
+    }
+
+    #[test]
+    fn b380_binnenmap_van_een_zip_wordt_gevonden_met_melding() {
+        let (d, _paths, _repo) = fake_repo();
+        // De ingestelde map is de map boven "ArnetOS" (zoals een uitgepakte zip met binnenmap).
+        let s = Settings { arnet_source_dir: d.path().to_string_lossy().into(), ..Settings::default() };
+        let root = resolve_root(&s).unwrap();
+        assert!(root.ends_with("ArnetOS"));
+        let st = status(&s);
+        assert!(st.found && st.summary.starts_with("Let op: de ingestelde map") && st.summary.contains("ArnetOS-broncodemap"), "{}", st.summary);
+        // Twee submappen met broncode: niet raden.
+        let tweede = d.path().join("Kopie");
+        std::fs::create_dir_all(tweede.join("crates/arnet-core")).unwrap();
+        std::fs::create_dir_all(tweede.join("apps/command-center")).unwrap();
+        std::fs::write(tweede.join("crates/arnet-core/Cargo.toml"), "").unwrap();
+        std::fs::write(tweede.join("apps/command-center/package.json"), "{}").unwrap();
+        let e = resolve_root(&s).unwrap_err();
+        assert!(e.contains("bevat geen"), "{e}");
+        // Geen lokale map: de melding noemt de schermnaam, niet de interne naam.
+        assert!(NIET_GEVONDEN.contains("ARIA-acties") && !NIET_GEVONDEN.contains("arnet_source_dir"));
+    }
+
+    #[test]
+    fn b380_zoeken_met_meer_woorden_en_een_stuk_lezen() {
+        let (_d, _paths, repo) = fake_repo();
+        std::fs::write(repo.join("crates/arnet-core/src/runtime.rs"), "// noodstop\nfn stap() {\n    guard::check_noodstop()?; // todo\n    x.unwrap();\n}\n").unwrap();
+        std::fs::write(repo.join("apps/command-center/src/pages/Voice.tsx"), "// microfoon knop onder de avatar\nexport const AriaAvatar = 1;\n").unwrap();
+        // Vroeger één letterlijke zin: "Niets gevonden". Nu losse woorden, bestand met de meeste woorden eerst.
+        let out = search(&repo, "unwrap panic todo fixme").unwrap();
+        assert!(out.starts_with("Gezocht op de woorden: unwrap, panic, todo, fixme"), "{out}");
+        assert!(out.contains("crates/arnet-core/src/runtime.rs:3:") && out.contains("crates/arnet-core/src/runtime.rs:4:"), "{out}");
+        let out = search(&repo, "microfoon knop aria avatar").unwrap();
+        let first = out.lines().nth(1).unwrap();
+        assert!(first.starts_with("apps/command-center/src/pages/Voice.tsx:1:"), "{out}");
+        // Stopwoorden tellen niet: "waar de noodstop wordt gecontroleerd".
+        let out = search(&repo, "waar de noodstop wordt gecontroleerd").unwrap();
+        assert!(out.contains("runtime.rs:1: // noodstop") && !out.contains("Home.tsx"), "{out}");
+        // De exacte zin staat bovenaan.
+        let out = search(&repo, "check_noodstop").unwrap();
+        assert!(out.starts_with("crates/arnet-core/src/runtime.rs:3:"), "{out}");
+        assert_eq!(search(&repo, "bestaatnergens").unwrap(), "Niets gevonden in de ArnetOS-broncode");
+        // Een stuk lezen, met regelnummers en hooguit MAX_FRAGMENT regels.
+        let stuk = read_range(&repo, "crates/arnet-core/src/runtime.rs", 3, 4).unwrap();
+        assert!(stuk.starts_with("crates/arnet-core/src/runtime.rs, regels 3-4 van 5:\n3:     guard::check_noodstop()?;"), "{stuk}");
+        assert!(read_range(&repo, "../x", 1, 2).is_err());
+        let groot: String = (1..=1000).map(|i| format!("regel {i}\n")).collect();
+        std::fs::write(repo.join("crates/arnet-core/src/groot.rs"), groot).unwrap();
+        let stuk = read_range(&repo, "crates/arnet-core/src/groot.rs", 10, 0).unwrap();
+        assert!(stuk.contains("regels 10-309 van 1000") && stuk.contains("lees verder vanaf regel 310"), "{}", stuk.lines().next().unwrap());
+    }
+
+    #[test]
+    fn review_b382_overlappende_plekken_en_afgekapte_diff() {
+        let (_d, paths, repo) = fake_repo();
+        std::fs::write(repo.join("crates/arnet-core/src/x.rs"), "aaa\n").unwrap();
+        // "aa" staat op twee (overlappende) plekken: niet uniek, dus niet vervangen.
+        let rep = edit_file(&paths, &repo, "crates/arnet-core/src/x.rs", Some("aa"), "b", "test", false);
+        assert!(rep.error.contains("2 keer"), "{rep:?}");
+        // Een lange diff: hele regels, en eerlijk hoeveel er niet getoond zijn; de volledige diff blijft in `diff`.
+        let lang: String = (0..400).map(|i| format!("regel nummer {i} met wat tekst\n")).collect();
+        let rep = edit_file(&paths, &repo, "crates/arnet-core/src/lang.rs", None, &lang, "test", false);
+        assert!(rep.message.contains("diff afgekapt") && rep.message.contains("regels niet getoond"), "{}", rep.message.lines().last().unwrap_or(""));
+        assert!(rep.diff.contains("regel nummer 399"));
+        assert_eq!(diff_kort("kort"), "kort");
     }
 }

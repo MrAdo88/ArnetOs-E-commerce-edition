@@ -22,11 +22,11 @@ import { createVadGate, noteBargeInterrupt, serialBarge, vadPlatformBlock, vadSe
 import { createLiveTranscriber, createPauseCutter, type LiveTranscriber, type PauseCutter } from "../lib/liveStt";
 import { createSegmenter, parseWake, WAKE_ARMED_MS, WAKE_IDLE_MS, WAKE_SILENCE_MS } from "../lib/wakeword";
 import { translate } from "../i18n";
-import { sttLang, sttStatusText, type SttUsed } from "../lib/sttMotor";
+import { liveSttPieces, sttLang, sttStatusText, type SttUsed } from "../lib/sttMotor";
 
 const MB = (b: number) => `${Math.round(b / 1_000_000)} MB`;
 /** Motornamen voor de stemdiagnose (B177). */
-const ENGINE: Record<string, string> = { "whisper-server": "blijvend geladen", "whisper-server-gpu": "blijvend geladen, videokaart", "whisper-cli": "per vraag gestart", "sherpa-parakeet": "Parakeet TDT v3 (Sherpa-ONNX, per vraag geladen)", "sherpa-parakeet-blijvend": "Parakeet TDT v3 (blijvend geladen)", demo: "demo" };
+const ENGINE: Record<string, string> = { "whisper-server": "blijvend geladen", "whisper-server-gpu": "blijvend geladen, videokaart", "whisper-cli": "per vraag gestart", "sherpa-parakeet": "Parakeet TDT v3 (Sherpa-ONNX, per vraag geladen)", "sherpa-parakeet-blijvend": "Parakeet TDT v3 (blijvend geladen)", openai: "online via OpenAI", demo: "demo" };
 /** Regel voor de stemdiagnose: model, motor en een eventuele terugval (B362). */
 const sttNote = (t: { model: string; engine: string; fallback?: string; vad?: string; text?: string; corrected_from?: string }) =>
   `${t.model} · ${ENGINE[t.engine] ?? t.engine}${t.vad === "silero" ? " · spraakdetectie" : t.vad ? ` · spraakdetectie ${t.vad}` : ""}${t.fallback ? ` · terugval: ${t.fallback}` : ""}${
@@ -190,6 +190,12 @@ export function VoicePanel({
   agentLabel: string;
 }) {
   const { backend, settings, weergave, setWeergave, navigate } = useApp();
+  useEffect(() => {
+    metrics.setCoreReporter((step, ms, ok) => {
+      void backend.recordSpeechTiming(step, ms, ok).catch(() => {});
+    });
+    return () => metrics.setCoreReporter(null);
+  }, [backend]);
   const [status, setStatus] = useState<SpeechStatus | null>(null);
   const statusRef = useRef<SpeechStatus | null>(null);
   statusRef.current = status;
@@ -316,9 +322,9 @@ export function VoicePanel({
   };
   const krokoSuffix = () => (krokoNote.current ? ` · ${krokoNote.current}` : "");
 
-  /** Meeschrijven starten voor deze opname (niet in de stand "nauwkeurig": dan één keer het geheel). */
+  /** Meeschrijven starten voor deze opname (niet bij "nauwkeurig" of online herkenning: dan één keer het geheel). */
   const startLive = (r: Recording) => {
-    if (settings?.voice_stt_mode === "nauwkeurig") return;
+    if (!liveSttPieces(settings ?? null)) return;
     const gen = sttGen.current;
     const slot = {
       cutter: createPauseCutter(),
@@ -329,7 +335,7 @@ export function VoicePanel({
     slot.tr = createLiveTranscriber(
       (wav) =>
         backend.voiceTranscribeTimed(toBase64(wav), weergave.voice_lang).then((t) => {
-          slot.info = { model: t.model, engine: t.engine, fallback: t.fallback, vad: t.vad };
+          slot.info = { model: t.model, engine: t.engine, fallback: t.fallback, vad: t.vad, online: t.online };
           setLastStt(t);
           return t.text;
         }),
@@ -901,7 +907,8 @@ export function VoicePanel({
       let sttInfo = "";
       let sttMs = 0;
       try {
-        const t = await backend.voiceTranscribeTimed(toBase64(wav), weergave.voice_lang);
+        // B388: "Hey ARIA" luistert naar elk luid stukje in de kamer: dat blijft altijd op deze computer.
+        const t = await backend.voiceTranscribeTimed(toBase64(wav), weergave.voice_lang, true);
         text = t.text;
         setLastStt(t);
         sttInfo = sttNote(t);
@@ -1095,6 +1102,12 @@ export function VoicePanel({
           </button>
         </div>
       )}
+      {/* B386 (gebouwd door ARIA, B385): de spraakknoppen onder één uitklapknop, standaard dicht. */}
+      <details className="quick-actions-fold">
+        <summary className="qa spraak-toggle" title={translate(lang, "aria.voiceFoldHint")}>
+          <Mic size={22} aria-hidden />
+          <span>{translate(lang, "aria.voiceFold")}</span>
+        </summary>
       <div className="quick-actions">
         {ready && !consent ? (
           <button
@@ -1148,6 +1161,7 @@ export function VoicePanel({
         )}
         {quick}
       </div>
+      </details>
       {wake && (
         <p className="mic-live small-text" role="status">
           <span className="mic-dot" aria-hidden /> {translate(lang, "aria.wakeOn")}

@@ -499,7 +499,9 @@ fn peak_memory_mb(_child: &std::process::Child) -> Option<u64> {
 #[cfg(test)]
 mod tests {
     use super::*;
+    #[cfg(unix)]
     use crate::studio_engine::Gpu;
+    #[cfg(unix)]
     use std::sync::Arc;
 
     fn make_fixture(program: &str) -> (tempfile::TempDir, Paths, NativeConfig) {
@@ -526,6 +528,7 @@ mod tests {
         (home, paths, config)
     }
 
+    #[cfg(unix)]
     fn hardware() -> Hardware {
         Hardware {
             ram_mb: Some(8_192),

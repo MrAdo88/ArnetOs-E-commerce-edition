@@ -885,10 +885,14 @@ fn cosine(a: &[f32], b: &[f32]) -> f32 {
 }
 
 /// Vectoren voor teksten via Ollama (`/api/embed`) op deze pc.
-pub fn embed(ollama_url: &str, model: &str, texts: &[String]) -> Result<Vec<Vec<f32>>, String> {
+pub fn embed(ollama_url: &str, model: &str, texts: &[String], num_gpu: Option<u32>) -> Result<Vec<Vec<f32>>, String> {
+    let _lopend = crate::resourcemonitor::inferentie_start();
     let resp: Value = crate::http::agent(Duration::from_secs(120))
         .post(&format!("{}/api/embed", ollama_url.trim_end_matches('/')))
-        .send_json(json!({ "model": model, "input": texts }))
+        .send_json(match num_gpu {
+            Some(n) => json!({ "model": model, "input": texts, "options": { "num_gpu": n } }),
+            None => json!({ "model": model, "input": texts }),
+        })
         .map_err(|e| format!("Zoeken op betekenis niet beschikbaar (Ollama): {e}"))?
         .into_json()
         .map_err(|_| "Ollama gaf een onverwacht antwoord")?;
@@ -922,7 +926,7 @@ pub fn embed_pending(conn: &Connection, settings: &Settings, limit: usize) -> Re
     let mut done = 0;
     for batch in rows.chunks(16) {
         let texts: Vec<String> = batch.iter().map(|(_, t)| t.clone()).collect();
-        let vecs = embed(&settings.ollama_url, &model, &texts)?;
+        let vecs = embed(&settings.ollama_url, &model, &texts, crate::resourcemonitor::gpu_lagen(settings))?;
         for ((id, _), v) in batch.iter().zip(vecs) {
             conn.execute("UPDATE learn_chunks SET embedding = ?1, embed_model = ?2 WHERE id = ?3", params![to_bytes(&v), model, id]).map_err(err)?;
             done += 1;
@@ -939,7 +943,7 @@ pub fn search(conn: &Connection, settings: &Settings, agent_id: &str, query: &st
         return Ok(Vec::new());
     }
     let model = embed_model(conn)?;
-    let qvec = if model.is_empty() { None } else { embed(&settings.ollama_url, &model, &[query.to_string()]).ok().and_then(|mut v| v.pop()) };
+    let qvec = if model.is_empty() { None } else { embed(&settings.ollama_url, &model, &[query.to_string()], crate::resourcemonitor::gpu_lagen(settings)).ok().and_then(|mut v| v.pop()) };
     let q = content_words(query);
     let mut hits: Vec<Hit> = Vec::new();
     for s in &sources {

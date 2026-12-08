@@ -69,6 +69,8 @@ pub struct Endpoints {
     pub notion: String,
     /// GitHub REST API (alleen lezen, openbare repositories).
     pub github: String,
+    /// Ruwe bestanden van GitHub (B381: de ARNET-broncode alleen lezen); telt niet mee voor de API-limiet.
+    pub github_raw: String,
     /// Alleen in tests: één adres voor crates.io, npm en PyPI (/crates, /npm, /pypi); anders de echte registers.
     pub pakketregisters: Option<String>,
     /// Alleen in tests: één adres voor alle OpenAI-compatibele aanbieders.
@@ -90,6 +92,7 @@ impl Default for Endpoints {
             graph: crate::microsoft::GRAPH_URL.into(),
             notion: crate::notion::API_URL.into(),
             github: crate::github::API_URL.into(),
+            github_raw: crate::broncode_github::RAW_URL.into(),
             pakketregisters: None,
             compatible: None,
             live: None,
@@ -504,7 +507,7 @@ fn reason_from_body(raw: &str) -> Option<String> {
 /// antwoord dat te lang duurde; dan zocht de gebruiker het probleem op de verkeerde plek.
 /// Is dit een time-out? Op Linux zegt de tekst "timed out"; op Windows niet ("os error 10060" of een lange
 /// Engelse zin), dus ook de soort fout van het besturingssysteem bekijken (B149, gevonden door de Windows-bouw).
-fn is_timeout(t: &ureq::Transport) -> bool {
+pub(crate) fn is_timeout(t: &ureq::Transport) -> bool {
     let text = t.to_string().to_ascii_lowercase();
     if text.contains("timed out") || text.contains("timeout") || text.contains("10060") || text.contains("did not properly respond") {
         return true;
@@ -670,7 +673,10 @@ fn complete_inner(settings: &Settings, endpoints: &Endpoints, req: &Request, sch
         req
     };
     match req.provider {
-        "ollama" => ollama_with_format(&settings.ollama_url, req, schema),
+        "ollama" => {
+            let _lopend = crate::resourcemonitor::inferentie_start();
+            ollama_with_format(&settings.ollama_url, req, schema, crate::resourcemonitor::gpu_lagen(settings))
+        }
         "anthropic" => {
             let key = secrets::get("anthropic_api_key")?.ok_or("Geen Claude API-sleutel ingesteld")?;
             anthropic_with(&endpoints.anthropic, &key, req)
@@ -825,10 +831,10 @@ pub fn ollama(base_url: &str, model: &str, system: &str, prompt: &str) -> Result
 }
 
 pub fn ollama_with(base_url: &str, req: &Request) -> Result<Completion, String> {
-    ollama_with_format(base_url, req, None)
+    ollama_with_format(base_url, req, None, None)
 }
 
-fn ollama_with_format(base_url: &str, req: &Request, schema: Option<&Value>) -> Result<Completion, String> {
+fn ollama_with_format(base_url: &str, req: &Request, schema: Option<&Value>, num_gpu: Option<u32>) -> Result<Completion, String> {
     let base = base_url.trim_end_matches('/');
     let model = if req.model.is_empty() {
         let tags: Value = agent(5)
@@ -845,6 +851,9 @@ fn ollama_with_format(base_url: &str, req: &Request, schema: Option<&Value>) -> 
         req.model.to_string()
     };
     let mut options = serde_json::Map::new();
+    if let Some(n) = num_gpu {
+        options.insert("num_gpu".into(), json!(n));
+    }
     if let Some(t) = req.temperature {
         options.insert("temperature".into(), json!(t));
     }
@@ -868,7 +877,7 @@ fn ollama_with_format(base_url: &str, req: &Request, schema: Option<&Value>) -> 
     }
     let (prompt, _) = if nodig > MAX { inkorten(&full, MAX.saturating_sub(system_tokens + reserve)) } else { (full, false) };
     let stream = streaming();
-    let mut body = json!({ "model": model, "system": req.system, "prompt": prompt, "stream": stream, "options": options });
+    let mut body = json!({ "model": model, "system": req.system, "prompt": prompt, "stream": stream, "keep_alive": "30m", "options": options });
     let b = beelden();
     if !b.is_empty() {
         ollama_ziet_beeld(base, &model)?;
@@ -886,6 +895,7 @@ fn ollama_with_format(base_url: &str, req: &Request, schema: Option<&Value>) -> 
         emit("");
         // NDJSON: per regel een stukje `response`; de laatste regel heeft `done` en de tellingen.
         use std::io::BufRead;
+        let (begin, mut eerste_token_ms) = (std::time::Instant::now(), None);
         let reader = agent(req.timeout_secs.max(300))
             .post(&format!("{base}/api/generate"))
             .send_json(body)
@@ -911,6 +921,7 @@ fn ollama_with_format(base_url: &str, req: &Request, schema: Option<&Value>) -> 
             }
             if let Some(d) = v["response"].as_str().filter(|d| !d.is_empty()) {
                 if text.is_empty() {
+                    eerste_token_ms = Some(begin.elapsed().as_millis() as u64);
                     stage("schrijven", "");
                 }
                 text.push_str(d);
@@ -921,6 +932,7 @@ fn ollama_with_format(base_url: &str, req: &Request, schema: Option<&Value>) -> 
                 break;
             }
         }
+        crate::resourcemonitor::onthoud_tijden(&model, &last, eerste_token_ms);
         return Ok(Completion {
             text: non_empty(Some(&text))?,
             model,
@@ -935,6 +947,7 @@ fn ollama_with_format(base_url: &str, req: &Request, schema: Option<&Value>) -> 
         .map_err(|e| http_error("Ollama", e))?
         .into_json()
         .map_err(|_| "Ollama gaf een onverwacht antwoord")?;
+    crate::resourcemonitor::onthoud_tijden(&model, &resp, None);
     Ok(Completion {
         text: non_empty(resp["response"].as_str())?,
         model,
@@ -1773,10 +1786,11 @@ mod verbindingsfouten {
         ollama_with(&url, &Request { provider: "ollama", model: "m", prompt: "a", json: true, ..Default::default() }).unwrap();
         ollama_with(&url, &Request { provider: "ollama", model: "m", prompt: "b", json: true, max_output_tokens: Some(300), ..Default::default() }).unwrap();
         ollama_with(&url, &Request { provider: "ollama", model: "m", prompt: "c", json: false, ..Default::default() }).unwrap();
-        ollama_with_format(&url, &Request { provider: "ollama", model: "m", prompt: "d", json: true, ..Default::default() }, Some(&schema)).unwrap();
+        ollama_with_format(&url, &Request { provider: "ollama", model: "m", prompt: "d", json: true, ..Default::default() }, Some(&schema), None).unwrap();
         let bodies: Vec<serde_json::Value> = seen.lock().unwrap().iter().map(|b| serde_json::from_str(b).unwrap()).collect();
         assert_eq!(bodies[0]["options"]["num_predict"], 1024, "JSON zonder eigen limiet krijgt veilige bovengrens");
         assert_eq!(bodies[0]["format"], "json");
+        assert_eq!(bodies[0]["keep_alive"], "30m", "Ollama houdt het lokale model 30 minuten warm");
         assert_eq!(bodies[1]["options"]["num_predict"], 300, "eigen max_output_tokens gaat altijd voor");
         assert!(bodies[2]["options"].get("num_predict").is_none(), "gewone tekst zonder limiet blijft ongemoeid");
         assert_eq!(bodies[3]["format"], schema, "JSON-schema wordt rechtstreeks naar Ollama gestuurd");

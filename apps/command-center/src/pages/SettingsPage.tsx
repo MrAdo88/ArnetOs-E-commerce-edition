@@ -760,7 +760,7 @@ function AriaHistoryCard() {
   );
 }
 
-/** B380: de ArnetOS-broncodemap kiezen (mapvenster), erop slepen of intypen. ARNET controleert of het de broncode is. */
+/** B456: de ArnetOS-broncodemap kiezen (mapvenster), erop slepen of intypen. ARNET controleert of het de broncode is. */
 function SourceDirField() {
   const { backend, settings, reloadSettings } = useApp();
   const [note, setNote] = useState<{ ok: boolean; text: string } | null>(null);
@@ -852,7 +852,11 @@ function SourceDirField() {
           />
         </div>
       </div>
-      <p className="muted small">ARIA leest de code alleen als je dat vraagt; aanpassen kan pas met niveau 4 aan, na jouw goedkeuring, altijd met back-up en een overzicht van de wijzigingen.</p>
+      <p className="muted small">
+        Een map met de ARNET-broncode (een git-kopie of een uitgepakte zip). De geïnstalleerde app bevat de broncode niet. ARIA leest de code alleen als
+        je dat vraagt; aanpassen kan pas met niveau 4 aan, na jouw klik op Toepassen, altijd met back-up en een overzicht van de wijzigingen. De app zelf
+        verandert pas na opnieuw bouwen.
+      </p>
       {note && (
         <p className={note.ok ? "ok-text" : "error-text"} role="status" style={{ whiteSpace: "pre-wrap" }}>
           {note.text}
@@ -867,10 +871,14 @@ function AriaActionsCard() {
   const { backend, settings, reloadSettings } = useApp();
   const [error, setError] = useState<string | null>(null);
   const [brave, setBrave] = useState<SecretStatus | null>(null);
+  const [ghRead, setGhRead] = useState<SecretStatus | null>(null);
   const loadBrave = useCallback(() => {
     backend
       .secretStatus()
-      .then((l) => setBrave(l.find((x) => x.name === "brave_search_api_key") ?? null))
+      .then((l) => {
+        setBrave(l.find((x) => x.name === "brave_search_api_key") ?? null);
+        setGhRead(l.find((x) => x.name === "arnet_broncode_github_token") ?? null);
+      })
       .catch(() => setBrave(null));
   }, [backend]);
   useEffect(loadBrave, [loadBrave]);
@@ -918,6 +926,60 @@ function AriaActionsCard() {
         </span>
       </label>
       <SourceDirField />
+      <label className="field">
+        <span>Zonder map: broncode lezen via GitHub (eigenaar/repository, leeg = uit)</span>
+        <input
+          aria-label="ArnetOS-broncode op GitHub"
+          defaultValue={settings.arnet_source_github ?? ""}
+          placeholder="MrAdo88/ArnetOs-E-commerce-edition"
+          maxLength={140}
+          onBlur={async (e) => {
+            const v = e.target.value.trim();
+            if (v === (settings.arnet_source_github ?? "")) return;
+            setError(null);
+            try {
+              await backend.patchSettings({ arnet_source_github: v, revision: settings.revision ?? "" });
+              await reloadSettings();
+            } catch (err) {
+              setError(errorText(err));
+            }
+          }}
+        />
+      </label>
+      <label className="field">
+        <span>Tak op GitHub</span>
+        <input
+          aria-label="Tak voor de ArnetOS-broncode"
+          defaultValue={settings.arnet_source_github_branch ?? "main"}
+          placeholder="main"
+          maxLength={100}
+          onBlur={async (e) => {
+            const v = e.target.value.trim() || "main";
+            if (v === (settings.arnet_source_github_branch ?? "main")) return;
+            setError(null);
+            try {
+              await backend.patchSettings({ arnet_source_github_branch: v, revision: settings.revision ?? "" });
+              await reloadSettings();
+            } catch (err) {
+              setError(errorText(err));
+            }
+          }}
+        />
+        <span className="muted small">
+          Via GitHub kan ARIA de broncode alleen lezen en doorzoeken, nooit aanpassen. Een openbare repository werkt zonder sleutel (GitHub staat dan 60
+          verzoeken per uur toe; ARNET bewaart wat al gelezen is). Wil je een hogere limiet, maak dan een eigen leessleutel hieronder.
+        </span>
+      </label>
+      {ghRead && (
+        <div className="stack">
+          <span>
+            <b>GitHub-leessleutel (optioneel)</b>: maak hem op github.com/settings/personal-access-tokens/new, kies "Only select repositories" met
+            alleen deze repository, en bij Repository permissions alleen Contents: Read-only (Metadata: Read-only komt vanzelf). Plak hem alleen hier,
+            nooit in de chat. De sleutel staat in de beveiligde sleutelopslag van je computer.
+          </span>
+          <SecretField status={ghRead} onChanged={loadBrave} />
+        </div>
+      )}
       <label className="field">
         <span>Plaats voor het weer</span>
         <input

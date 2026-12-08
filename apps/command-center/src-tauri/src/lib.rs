@@ -10,6 +10,7 @@ mod bediening_linux;
 mod bediening_windows;
 mod creative;
 mod aria;
+mod broncodemap;
 mod teams;
 mod werkplek;
 mod snel;
@@ -58,7 +59,7 @@ use arnet_core::facturatie::{self, Invoice, NewInvoice};
 use arnet_core::finance::{self, Overview, Report};
 use arnet_core::klantenservice::{self, SupportMessage};
 use arnet_core::marketing::{self, Concept, SeoIssue};
-use arnet_core::notify::{self, ChannelResult, Notification};
+use arnet_core::notify::{self, BriefingSendReport, ChannelResult, Notification, SignalCheckReport};
 use arnet_core::runtime::{self, RuntimeStatus};
 use arnet_core::secrets;
 use arnet_core::shopify::{self, Order, Product, ShopInfo, Summary};
@@ -151,7 +152,24 @@ fn refresh_ai_register() {
     std::thread::spawn(|| {
         let _ = (|| -> Result<(), String> {
             let p = paths()?;
-            arnet_core::modelregister::refresh(&db::open(&p)?, &store::load_settings(&p)?, &Endpoints::default(), 30);
+            let conn = db::open(&p)?;
+            let settings = store::load_settings(&p)?;
+            let mut stand = arnet_core::modelregister::refresh(&conn, &settings, &Endpoints::default(), 30);
+            // Ollama start vaak tegelijk met Windows op en is er dan nog net niet: een paar keer opnieuw
+            // kijken (gratis, lokaal), zodat er niet de hele sessie "niet bereikbaar" blijft staan.
+            for _ in 0..4 {
+                let offline = stand.iter().any(|e| e.provider == "ollama" && e.status == arnet_core::modelregister::Status::Offline);
+                if !offline {
+                    break;
+                }
+                std::thread::sleep(std::time::Duration::from_secs(15));
+                if let Ok(e) = arnet_core::modelregister::verify(&conn, &store::load_settings(&p)?, &Endpoints::default(), "ollama") {
+                    stand = vec![e];
+                }
+            }
+            // B414: gekoppelde diensten (winkels, Meta Ads, Notion, Google, Microsoft) hooguit eens per 6 uur
+            // alleen-lezen controleren bij opstarten; meldt eenmalig als een eerder werkende koppeling stuk ging.
+            let _ = arnet_core::koppelingcheck::check_if_stale(&conn, &p, &settings, &Endpoints::default(), 6 * 3600);
             Ok(())
         })();
     });
@@ -192,8 +210,17 @@ fn read_log(limit: usize) -> Result<Vec<LogEntry>, String> {
 
 #[tauri::command]
 async fn check_ollama() -> Result<net::CheckResult, String> {
-    let url = store::load_settings(&paths()?)?.ollama_url;
-    blocking(move || Ok(net::check_ollama(&url))).await
+    let settings = store::load_settings(&paths()?)?;
+    blocking(move || {
+        let r = net::check_ollama(&settings.ollama_url);
+        // Ook het AI-register bijwerken: anders bleef daar een oude "niet bereikbaar" staan (bijv. van
+        // het opstarten, toen Ollama zelf nog opstartte), terwijl deze controle net slaagde.
+        if let Ok(conn) = db::open(&paths()?) {
+            let _ = arnet_core::modelregister::record_ollama_check(&conn, &settings, r.ok, &r.message, &r.models);
+        }
+        Ok(r)
+    })
+    .await
 }
 
 /// Verbinding met een betaalde of eigen AI testen: alleen de modellenlijst ophalen (kost niets).
@@ -477,7 +504,24 @@ fn dev_open_project(path: String) -> Result<(), String> {
 
 #[tauri::command]
 fn set_agent_limits(agent_id: String, auto_limit_cents: Cents, hard_limit_cents: Option<Cents>) -> Result<Agent, String> {
-    agents::set_limits(&conn()?, &paths()?, &agent_id, auto_limit_cents, hard_limit_cents)
+    let p = paths()?;
+    let c = conn()?;
+    let old = agents::get(&c, &agent_id)?;
+    let updated = agents::set_limits(&c, &p, &agent_id, auto_limit_cents, hard_limit_cents)?;
+    if old.auto_limit_cents != updated.auto_limit_cents || old.hard_limit_cents != updated.hard_limit_cents {
+        let fmt_lim = |v: Option<Cents>| v.map(arnet_core::db::euro).unwrap_or_else(|| "geen".into());
+        let detail = format!(
+            "automatisch {} → {}, hard {} → {} per dag",
+            arnet_core::db::euro(old.auto_limit_cents),
+            arnet_core::db::euro(updated.auto_limit_cents),
+            fmt_lim(old.hard_limit_cents),
+            fmt_lim(updated.hard_limit_cents)
+        );
+        if let Ok(settings) = store::load_settings(&p) {
+            let _ = notify::record_budget_change(&c, &settings, &updated.name, &detail);
+        }
+    }
+    Ok(updated)
 }
 
 // --- Instellingen per agent (B60): model, instructies, autonomie, rechten, budget ---
@@ -755,6 +799,17 @@ fn memory_delete(id: i64) -> Result<(), String> {
     geheugen::delete(&conn()?, &paths()?, id)
 }
 
+/// B341: voorkeuren per koppeling (opgeslagen in het bestaande geheugen als soort `voorkeur`).
+#[tauri::command]
+fn connector_preferences_list(connector: Option<String>) -> Result<Vec<geheugen::Memory>, String> {
+    geheugen::list_connector_preferences(&conn()?, connector.as_deref())
+}
+
+#[tauri::command]
+fn connector_preference_save(connector: String, title: String, content: String) -> Result<geheugen::Memory, String> {
+    geheugen::save_connector_preference(&conn()?, &paths()?, &connector, &title, &content, true, "gebruiker")
+}
+
 /// B151: hoeveel kennis per agent (één scherm).
 #[tauri::command]
 fn memory_overview() -> Result<Vec<geheugen::Telling>, String> {
@@ -797,7 +852,17 @@ fn eval_overview(agent_id: String) -> Result<EvalBundle, String> {
 }
 
 #[tauri::command]
-fn eval_add_case(agent_id: String, name: String, prompt: String, expected: String, method: String) -> Result<evaluatie::EvalCase, String> {
+fn eval_add_case(agent_id: String, name: String, prompt: String, expected: String, method: String, mode: Option<String>, tools: Option<String>) -> Result<evaluatie::EvalCase, String> {
+    // Fase A (agentbenchmark): een werkstroomgeval doet de opdracht echt, met lees-gereedschap.
+    match mode.as_deref() {
+        Some(evaluatie::WERKSTROOM) => {
+            return evaluatie::add_workflow_case(&conn()?, &paths()?, &agent_id, &name, &prompt, &expected, &method, tools.as_deref().unwrap_or(""));
+        }
+        // Fase B: vindt ARNET bij de vraag de juiste kennis terug (zonder AI)?
+        Some(evaluatie::KENNIS) => return evaluatie::add_knowledge_case(&conn()?, &paths()?, &agent_id, &name, &prompt, &expected),
+        None | Some(evaluatie::ANTWOORD) => {}
+        Some(_) => return Err("Soort is 'antwoord' of 'werkstroom'".into()),
+    }
     evaluatie::add_case(&conn()?, &paths()?, &agent_id, &name, &prompt, &expected, &method)
 }
 
@@ -822,6 +887,20 @@ async fn eval_run(agent_id: String, config: Option<agentconfig::AgentConfig>) ->
     let p = paths()?;
     let settings = store::load_settings(&p)?;
     blocking(move || evaluatie::run(&db::open(&p)?, &p, &settings, &Endpoints::default(), &agent_id, config.as_ref())).await
+}
+
+/// B427: team-overzicht van alle agents, hun evaluatiescores en eventuele achteruitgangen (alleen lezen).
+#[tauri::command]
+fn eval_team_overview() -> Result<Vec<evaluatie::AgentEvalSummary>, String> {
+    arnet_core::brain_core::evaluatie_overzicht(&conn()?)
+}
+
+/// B427: eerlijke A/B-vergelijking van het opgeslagen model van een agent tegen een ander model, zonder opslaan.
+#[tauri::command]
+async fn eval_compare_models(agent_id: String, provider: String, model: String) -> Result<evaluatie::ModelCompareReport, String> {
+    let p = paths()?;
+    let settings = store::load_settings(&p)?;
+    blocking(move || evaluatie::compare_models(&db::open(&p)?, &p, &settings, &Endpoints::default(), &agent_id, &provider, &model)).await
 }
 
 // --- Verbeterlus (B63) ---
@@ -1087,6 +1166,13 @@ fn work_report_export(id: i64) -> Result<String, String> {
     arnet_core::werkverslag::export(&conn()?, &p, &store::load_settings(&p)?, id).map(|f| f.to_string_lossy().into_owned())
 }
 
+/// Brain Core fase 5: het overzicht van één opdracht (doorlooptijd, werktijd, tokens, kosten, modellen, stappen).
+/// Alleen lezen; vragen naar een deelopdracht geeft het overzicht van de hele opdracht.
+#[tauri::command]
+fn work_overview(id: i64) -> Result<arnet_core::brain_core::Verbruik, String> {
+    arnet_core::brain_core::verbruik(&conn()?, id)
+}
+
 /// ARNET-modellen fase 3: alle afgeronde opdrachten als trainingsbestand; alleen met toestemming bij Instellingen.
 #[tauri::command]
 fn work_training_export() -> Result<(String, usize), String> {
@@ -1168,6 +1254,18 @@ fn tool_registry() -> Result<Vec<arnet_core::capabilities::ToolEntry>, String> {
 #[tauri::command]
 fn tool_latency() -> Result<Vec<werk::ToolLatency>, String> {
     werk::tool_latency(&conn()?)
+}
+
+/// B433 (Harness 2.0): echte duur per stap van de spraakketen (P50/P95, laatste 200 keer).
+#[tauri::command]
+fn speech_latency() -> Result<Vec<werk::ToolLatency>, String> {
+    werk::speech_latency(&conn()?)
+}
+
+/// B433 (Harness 2.0): leg een spraakketen-meting vast vanuit de app (alleen vaste `SPRAAK_STAPPEN`, nooit spraaktekst).
+#[tauri::command]
+fn record_speech_chain_timing(step: String, ms: i64, ok: bool) -> Result<(), String> {
+    werk::record_speech_timing(&conn()?, &step, ms, ok)
 }
 
 /// Teambord (B111) van een hoofdopdracht; de gebruiker mag alle borden zien.
@@ -1253,6 +1351,18 @@ fn automation_timezone() -> String {
     arnet_core::planner::local_timezone()
 }
 
+/// B341: proactieve voorstellen op basis van echt herhaalde afgeronde hoofdopdrachten.
+#[tauri::command]
+fn automation_suggestions() -> Result<Vec<arnet_core::planner::WorkflowSuggestion>, String> {
+    let tz = arnet_core::planner::local_timezone();
+    arnet_core::planner::suggest_automations(&conn()?, &paths()?, &tz, arnet_core::planner::utc_now())
+}
+
+#[tauri::command]
+fn automation_suggestion_dismiss(key: String) -> Result<(), String> {
+    arnet_core::planner::dismiss_suggestion(&paths()?, &key)
+}
+
 #[tauri::command]
 fn work_retry(id: i64) -> Result<werk::WorkItem, String> {
     werk::retry(&conn()?, &paths()?, id)
@@ -1273,7 +1383,20 @@ fn list_platforms() -> Result<Vec<Platform>, String> {
 
 #[tauri::command]
 fn set_platform_limit(platform: String, hard_limit_cents: Option<Cents>) -> Result<(), String> {
-    agents::set_platform_limit(&conn()?, &paths()?, &platform, hard_limit_cents)
+    let p = paths()?;
+    let c = conn()?;
+    let prev = agents::platforms(&c)?.into_iter().find(|pl| pl.platform == platform);
+    agents::set_platform_limit(&c, &p, &platform, hard_limit_cents)?;
+    if let Some(old) = prev {
+        if old.hard_limit_cents != hard_limit_cents {
+            let fmt_lim = |v: Option<Cents>| v.map(arnet_core::db::euro).unwrap_or_else(|| "geen".into());
+            let detail = format!("hard {} → {} per dag", fmt_lim(old.hard_limit_cents), fmt_lim(hard_limit_cents));
+            if let Ok(settings) = store::load_settings(&p) {
+                let _ = notify::record_budget_change(&c, &settings, &old.label, &detail);
+            }
+        }
+    }
+    Ok(())
 }
 
 /// Expliciet gebruikersverzoek: maximaal één lokaal, gecontroleerd conceptadvies.
@@ -1389,6 +1512,45 @@ async fn send_test_notification() -> Result<Vec<ChannelResult>, String> {
     blocking(move || {
         let ch = notify::channels(&settings, &Endpoints::default().callmebot, notify::DESKTOP_PROGRAM)?;
         notify::send_test(&p, &ch)
+    })
+    .await
+}
+
+/// B398: controleert direct alle belangrijke signalen en verstuurt wat mag volgens stille uren en daglimiet.
+#[tauri::command]
+async fn notifications_check_now() -> Result<SignalCheckReport, String> {
+    let p = paths()?;
+    let settings = store::load_settings(&p)?;
+    blocking(move || {
+        let c = db::open(&p)?;
+        let ch = notify::channels(&settings, &Endpoints::default().callmebot, notify::DESKTOP_PROGRAM)?;
+        notify::check_and_deliver(&c, &p, &settings, &ch)
+    })
+    .await
+}
+
+/// B398: maakt op verzoek direct een actuele briefing op basis van de laatste echte feiten.
+#[tauri::command]
+async fn briefing_refresh_now() -> Result<Briefing, String> {
+    let p = paths()?;
+    let settings = store::load_settings(&p)?;
+    blocking(move || {
+        let c = db::open(&p)?;
+        ceo::refresh_briefing(&c, &p, &settings, &Endpoints::default())
+    })
+    .await
+}
+
+/// B398: vernieuwt de briefing en verstuurt deze direct via de ingestelde kanalen (WhatsApp / bureaublad).
+#[tauri::command]
+async fn briefing_send_now() -> Result<BriefingSendReport, String> {
+    let p = paths()?;
+    let settings = store::load_settings(&p)?;
+    blocking(move || {
+        let c = db::open(&p)?;
+        let endpoints = Endpoints::default();
+        let ch = notify::channels(&settings, &endpoints.callmebot, notify::DESKTOP_PROGRAM)?;
+        notify::send_briefing_now(&c, &p, &settings, &endpoints, &ch)
     })
     .await
 }
@@ -2118,6 +2280,129 @@ async fn assistant_set_model(id: i64, provider: String, model: String) -> Result
     blocking(move || arnet_core::assistent::set_model(&db::open(&p)?, &p, &settings, id, &provider, &model)).await
 }
 
+/// B420: een nieuwe lokale sessie met ARIA: in een bestaande map (`map`) of in een nieuwe map onder
+/// Documenten/ARNET Werk (`nieuw` = naam).
+#[tauri::command]
+async fn assistant_new_local(map: Option<String>, nieuw: Option<String>) -> Result<arnet_core::assistent::ConversationView, String> {
+    let p = paths()?;
+    blocking(move || {
+        let dir = match (map.as_deref().map(str::trim).filter(|m| !m.is_empty()), nieuw.as_deref().map(str::trim).filter(|n| !n.is_empty())) {
+            (Some(m), _) => arnet_core::werkmap::kies(&p, m)?,
+            (None, Some(n)) => arnet_core::werkmap::maak(&p, n)?,
+            (None, None) => return Err("Kies een map of geef een naam voor een nieuwe map".into()),
+        };
+        arnet_core::assistent::new_local(&db::open(&p)?, &p, &dir)
+    })
+    .await
+}
+
+/// B420: een werkmap aan een sessie koppelen (`map` leeg = loskoppelen).
+#[tauri::command]
+async fn assistant_set_werkmap(id: i64, map: String) -> Result<arnet_core::assistent::Conversation, String> {
+    let p = paths()?;
+    blocking(move || {
+        let dir = if map.trim().is_empty() { None } else { Some(arnet_core::werkmap::kies(&p, &map)?) };
+        arnet_core::assistent::set_werkmap(&db::open(&p)?, &p, id, dir.as_deref())
+    })
+    .await
+}
+
+/// B420: een bestaande map kiezen voor een lokale sessie (het systeemvenster; er wordt nog niets gekoppeld).
+#[tauri::command]
+async fn werkmap_kiezen(app: tauri::AppHandle) -> Result<Option<String>, String> {
+    use tauri_plugin_dialog::DialogExt;
+    blocking(move || Ok(app.dialog().file().set_title("Kies de map voor deze lokale sessie").blocking_pick_folder().and_then(|f| f.into_path().ok()).map(|p| p.to_string_lossy().into_owned()))).await
+}
+
+/// B420: de werkmap van een sessie openen in Verkenner/Finder.
+#[tauri::command]
+async fn werkmap_openen(conversation: i64) -> Result<(), String> {
+    let p = paths()?;
+    blocking(move || {
+        let map = arnet_core::werkmap::vereist(&db::open(&p)?, conversation)?;
+        crate::openen::open(&map).map_err(|e| format!("Openen lukte niet: {e}"))
+    })
+    .await
+}
+
+/// B420: waar nieuwe werkmappen komen (Documenten/ARNET Werk).
+#[tauri::command]
+fn werkmap_basis() -> String {
+    arnet_core::arnet_broncode::toonpad(&arnet_core::werkmap::basis())
+}
+
+/// B420: in de werkmap van een lokale sessie: bekijken, lezen, zoeken (alleen lezen).
+#[tauri::command]
+async fn werkmap_bekijken(conversation: i64, sub: String) -> Result<String, String> {
+    let p = paths()?;
+    blocking(move || {
+        arnet_core::aria_acties::check(&p, &store::load_settings(&p)?, "lezen")?;
+        let map = arnet_core::werkmap::vereist(&db::open(&p)?, conversation)?;
+        let r = arnet_core::werkmap::lijst(&map, &sub);
+        let _ = arnet_core::aria_acties::record(&p, "lezen", &format!("Werkmap: {}", if sub.is_empty() { "." } else { &sub }), if r.is_ok() { "gelukt" } else { "mislukt" }, r.as_ref().err().map(String::as_str).unwrap_or(""));
+        r
+    })
+    .await
+}
+
+#[tauri::command]
+async fn werkmap_lezen(conversation: i64, path: String, from: usize, to: usize) -> Result<String, String> {
+    let p = paths()?;
+    blocking(move || {
+        arnet_core::aria_acties::check(&p, &store::load_settings(&p)?, "lezen")?;
+        let map = arnet_core::werkmap::vereist(&db::open(&p)?, conversation)?;
+        let r = arnet_core::werkmap::lees(&map, &path, from, to);
+        let _ = arnet_core::aria_acties::record(&p, "lezen", &format!("Werkmap: {path}"), if r.is_ok() { "gelukt" } else { "mislukt" }, r.as_ref().err().map(String::as_str).unwrap_or(""));
+        r
+    })
+    .await
+}
+
+#[tauri::command]
+async fn werkmap_zoeken(conversation: i64, query: String) -> Result<String, String> {
+    let p = paths()?;
+    blocking(move || {
+        arnet_core::aria_acties::check(&p, &store::load_settings(&p)?, "lezen")?;
+        let map = arnet_core::werkmap::vereist(&db::open(&p)?, conversation)?;
+        let r = arnet_core::werkmap::zoek(&map, &query);
+        let _ = arnet_core::aria_acties::record(&p, "zoeken", &format!("Werkmap: {query}"), if r.is_ok() { "gelukt" } else { "mislukt" }, r.as_ref().err().map(String::as_str).unwrap_or(""));
+        r
+    })
+    .await
+}
+
+/// B420: een bestand in de werkmap maken of aanpassen. Zonder `confirmed` alleen de diff; met `confirmed` (na de klik
+/// op Toepassen) back-up en schrijven. Zoals een codewijziging: alleen als ARIA mag wijzigen ("beheren").
+#[tauri::command]
+async fn werkmap_wijzigen(
+    conversation: i64,
+    path: String,
+    old_text: Option<String>,
+    new_text: String,
+    reason: String,
+    confirmed: bool,
+) -> Result<arnet_core::arnet_broncode::EditReport, String> {
+    let p = paths()?;
+    blocking(move || {
+        arnet_core::aria_acties::check(&p, &store::load_settings(&p)?, "beheren")?;
+        let map = arnet_core::werkmap::vereist(&db::open(&p)?, conversation)?;
+        Ok(arnet_core::werkmap::wijzig(&p, &map, &path, old_text.as_deref(), &new_text, &reason, confirmed))
+    })
+    .await
+}
+
+/// B420: een wijziging in de werkmap terugzetten (alleen een back-up van déze werkmap).
+#[tauri::command]
+async fn werkmap_terugzetten(conversation: i64, backup_id: String) -> Result<String, String> {
+    let p = paths()?;
+    blocking(move || {
+        arnet_core::aria_acties::check(&p, &store::load_settings(&p)?, "beheren")?;
+        let map = arnet_core::werkmap::vereist(&db::open(&p)?, conversation)?;
+        arnet_core::werkmap::terugzetten(&p, &map, &backup_id)
+    })
+    .await
+}
+
 /// Een lopend antwoord stoppen (B263).
 #[tauri::command]
 fn assistant_stop(turn: u64) {
@@ -2661,6 +2946,9 @@ pub fn run() {
             aria::aria_focus_app,
             aria::aria_running_apps,
             aria::aria_read_page,
+            aria::aria_favicon,
+            aria::aria_image,
+            aria::aria_terminal_run,
             aria::aria_form_fill,
             aria::aria_form_submit,
             aria::aria_capabilities,
@@ -2669,6 +2957,8 @@ pub fn run() {
             aria::aria_weather,
             aria::aria_news,
             aria::aria_web_search,
+            aria::aria_web_research,
+            aria::aria_search_conversations,
             aria::ai_usage_by_model,
             aria::aria_revoke,
             aria::aria_model_choices,
@@ -2679,8 +2969,8 @@ pub fn run() {
             aria::aria_create_file,
             aria::aria_open_url,
             aria::aria_arnet_source_status,
-            aria::aria_arnet_source_pick,
-            aria::aria_arnet_source_set,
+            broncodemap::aria_arnet_source_pick,
+            broncodemap::aria_arnet_source_set,
             aria::aria_arnet_source_files,
             aria::aria_arnet_source_read,
             aria::aria_arnet_source_search,
@@ -2788,10 +3078,15 @@ pub fn run() {
             apps::event_runs,
             apps::event_kinds,
             apps::event_kind_set,
+            apps::self_done_today,
+            apps::event_suggestions,
+            apps::event_mail_propose_bundle,
             apps::event_mail_work,
             apps::event_mail_concept,
             apps::event_mail_propose,
             apps::shop_rights_check,
+            apps::connections_check_now,
+            apps::business_recheck_now,
             apps::stock_sync_get,
             apps::restock_suggestions,
             apps::stock_sync_set,
@@ -2834,6 +3129,7 @@ pub fn run() {
             spraak::voice_design_save,
             spraak::voice_speak_cancel,
             spraak::elevenlabs_usage,
+            spraak::voice_online_usage,
             spraak::voice_speak,
             spraak::voice_save,
             leren::learn_overview,
@@ -3002,6 +3298,7 @@ pub fn run() {
             mcp_oauth_revoke,
             mcp_new_token,
             aiconnect::aiconnect_overview,
+            aiconnect::resource_monitor,
             aiconnect::arnet_llm_models,
             aiconnect::arnet_llm_import,
             aiconnect::arnet_llm_runtime_status,
@@ -3025,6 +3322,8 @@ pub fn run() {
             browser::browser_open,
             browser::browser_external_open,
             browser::browser_tabs,
+            browser::browser_downloads,
+            browser::browser_download_open,
             browser::browser_go,
             browser::browser_action,
             browser::browser_bookmarks,
@@ -3078,6 +3377,8 @@ pub fn run() {
             eval_results,
             eval_add_starter,
             eval_run,
+            eval_team_overview,
+            eval_compare_models,
             improve_overview,
             improve_set_policy,
             improve_propose,
@@ -3090,6 +3391,7 @@ pub fn run() {
             work_needs_user,
             work_steps,
             work_report_export,
+            work_overview,
             work_training_export,
             work_rate,
             work_rating,
@@ -3100,6 +3402,8 @@ pub fn run() {
             leerbank_versturen,
             leerbank_intrekken,
             tool_latency,
+            speech_latency,
+            record_speech_chain_timing,
             tool_registry,
             dev_activity,
             codeerhulp_overzicht,
@@ -3142,6 +3446,10 @@ pub fn run() {
             automation_set_status,
             automation_run_now,
             automation_timezone,
+            automation_suggestions,
+            automation_suggestion_dismiss,
+            connector_preferences_list,
+            connector_preference_save,
             agent_settings_save,
             agent_settings_restore,
             agent_settings_reset,
@@ -3174,6 +3482,9 @@ pub fn run() {
             shopify_orders,
             list_notifications,
             send_test_notification,
+            notifications_check_now,
+            briefing_refresh_now,
+            briefing_send_now,
             finance_overview,
             finance_set_cost,
             finance_latest_report,
@@ -3223,6 +3534,16 @@ pub fn run() {
             assistant_attach,
             assistant_stop,
             assistant_set_model,
+            assistant_new_local,
+            assistant_set_werkmap,
+            werkmap_basis,
+            werkmap_kiezen,
+            werkmap_openen,
+            werkmap_bekijken,
+            werkmap_lezen,
+            werkmap_zoeken,
+            werkmap_wijzigen,
+            werkmap_terugzetten,
             command_execute,
             dropship_products,
             dropship_orders,
@@ -3264,4 +3585,6 @@ pub fn run() {
             }
         });
 }
+
+
 

@@ -1,0 +1,127 @@
+{
+  "model": "The Mule v0.1 (adapter)",
+  "basis": "Qwen/Qwen2.5-7B-Instruct",
+  "basis_revisie": "a09a35458c702b33eeacc393d103063234e8bc28",
+  "basis_licentie": "Apache-2.0",
+  "methode": "QLoRA (4-bit nf4) op alle lineaire lagen, alleen antwoorden in het verlies",
+  "rang": 16,
+  "rondes": 2,
+  "leertempo": 0.0002,
+  "partij": 8,
+  "max_tokens": 6144,
+  "startgetal": 20261127,
+  "bf16": false,
+  "gpu": "Tesla T4",
+  "train": 247,
+  "validatie": 28,
+  "te_lang_weggelaten": [],
+  "minuten_training": 118.2,
+  "verlies": [
+    {
+      "loss": 2.0696,
+      "grad_norm": 1.4787065982818604,
+      "learning_rate": 0.00016,
+      "epoch": 0.16194331983805668,
+      "step": 5
+    },
+    {
+      "loss": 1.5919,
+      "grad_norm": 1.0580307245254517,
+      "learning_rate": 0.00019757963826274357,
+      "epoch": 0.32388663967611336,
+      "step": 10
+    },
+    {
+      "loss": 1.398,
+      "grad_norm": 1.1409544944763184,
+      "learning_rate": 0.0001879473751206489,
+      "epoch": 0.48582995951417,
+      "step": 15
+    },
+    {
+      "loss": 1.3404,
+      "grad_norm": 1.302375316619873,
+      "learning_rate": 0.00017167825131684513,
+      "epoch": 0.6477732793522267,
+      "step": 20
+    },
+    {
+      "loss": 1.2079,
+      "grad_norm": 1.4674500226974487,
+      "learning_rate": 0.00015000000000000001,
+      "epoch": 0.8097165991902834,
+      "step": 25
+    },
+    {
+      "loss": 1.1772,
+      "grad_norm": 1.2927254438400269,
+      "learning_rate": 0.00012454854871407994,
+      "epoch": 0.97165991902834,
+      "step": 30
+    },
+    {
+      "eval_loss": 1.1290384531021118,
+      "eval_runtime": 117.2281,
+      "eval_samples_per_second": 0.239,
+      "eval_steps_per_second": 0.239,
+      "epoch": 1.0,
+      "step": 31
+    },
+    {
+      "loss": 1.0345,
+      "grad_norm": 1.2208290100097656,
+      "learning_rate": 9.724456576318381e-05,
+      "epoch": 1.1295546558704452,
+      "step": 35
+    },
+    {
+      "loss": 0.8907,
+      "grad_norm": 1.3815957307815552,
+      "learning_rate": 7.014851889983057e-05,
+      "epoch": 1.291497975708502,
+      "step": 40
+    },
+    {
+      "loss": 0.8652,
+      "grad_norm": 1.2607057094573975,
+      "learning_rate": 4.530518418775733e-05,
+      "epoch": 1.4534412955465588,
+      "step": 45
+    },
+    {
+      "loss": 0.8383,
+      "grad_norm": 1.4061414003372192,
+      "learning_rate": 2.4589339022310386e-05,
+      "epoch": 1.6153846153846154,
+      "step": 50
+    },
+    {
+      "loss": 0.8766,
+      "grad_norm": 1.5609638690948486,
+      "learning_rate": 9.564283930242257e-06,
+      "epoch": 1.777327935222672,
+      "step": 55
+    },
+    {
+      "loss": 0.8393,
+      "grad_norm": 1.3564964532852173,
+      "learning_rate": 1.3638696597277679e-06,
+      "epoch": 1.9392712550607287,
+      "step": 60
+    },
+    {
+      "eval_loss": 1.1072529554367065,
+      "eval_runtime": 117.2465,
+      "eval_samples_per_second": 0.239,
+      "eval_steps_per_second": 0.239,
+      "epoch": 2.0,
+      "step": 62
+    }
+  ],
+  "invoer_sha256": {
+    "train.jsonl": "c3cdbf55d25373c3c4385f72bd1ceeb82a7f988c8543a241b94962d3abef59a1",
+    "validatie.jsonl": "abeeee4fd099f6b9fd16d39047b49b4015de3ef055e83ccbff94a3aa82bdf2bf"
+  },
+  "adapter_sha256": "35527fd675072c142d2cfcfbb580170a47a792215012efb26ff0325394331818",
+  "gguf_q4_k_m_sha256": "92ca83c3f2050a1cd66f4f1afd7dd4dc2066c70adf4d051f4213d8227c0434b6"
+}

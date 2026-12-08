@@ -157,6 +157,34 @@ pub fn collect(conn: &Connection, settings: &Settings) -> Result<usize, String> 
             let demo = if tasks::get(conn, a.task_id)?.demo { " [demo]" } else { "" };
             add("goedkeuring", format!("goedkeuring:{}", a.id), format!("Goedkeuring nodig — {}: {}{amount}{demo}", a.agent_name, a.title))?;
         }
+        // B398: geblokkeerde opdrachten die op de gebruiker wachten (zonder aparte goedkeuring).
+        for w in crate::werk::needs_user(conn, 20)? {
+            if w.approval_id.is_some() {
+                continue;
+            }
+            let reason = if w.next_action.trim().is_empty() {
+                "heeft jouw input nodig".to_string()
+            } else {
+                w.next_action.chars().take(160).collect()
+            };
+            add("werk", format!("werk_wacht:{}", w.id), format!("Opdracht wacht op jou — {}: {} ({reason})", w.agent_name, w.title))?;
+        }
+    }
+
+    // B397: een goedgekeurde actie die mislukte of onzeker is (teruglezen klopte niet), van vandaag: één melding per actie.
+    if settings.notify_approvals {
+        // Twee dagen terug: een actie die vlak voor middernacht mislukte, wordt zo toch gemeld (de sleutel voorkomt dubbel).
+        let since = crate::store::minutes_ago(2 * 24 * 60);
+        let mut stmt = conn
+            .prepare("SELECT id, app, title, status, COALESCE(error, '') FROM app_actions WHERE status IN ('mislukt', 'onzeker') AND updated_at >= ?1 ORDER BY id")
+            .map_err(err)?;
+        let rows: Vec<(i64, String, String, String, String)> =
+            stmt.query_map([since], |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?, r.get(3)?, r.get(4)?))).map_err(err)?.collect::<Result<_, _>>().map_err(err)?;
+        for (id, app, title, status, error) in rows {
+            let wat = if status == "mislukt" { "Actie mislukt" } else { "Actie onzeker" };
+            let fout: String = error.chars().take(200).collect();
+            add("actie", format!("actie:{id}"), format!("{wat} — {}: {title}{}", crate::apps::app_name(&app), if fout.is_empty() { String::new() } else { format!(" ({fout})") }))?;
+        }
     }
 
     if settings.notify_budget {
@@ -243,12 +271,81 @@ pub fn collect(conn: &Connection, settings: &Settings) -> Result<usize, String> 
         }
     }
 
+    if settings.notify_briefing || settings.notify_tax {
+        // B431: goedgekeurde regels die langer dan 90 dagen niet zijn nagekeken (hooguit één melding per regel + datum).
+        for m in crate::geheugen::stale_rules(conn)? {
+            let checked = m.checked_at.as_deref().unwrap_or("");
+            add(
+                "regel",
+                format!("regel_verlopen:{}:{checked}", m.id),
+                format!(
+                    "Regel verlopen — {}: bron voor het laatst nagekeken op {checked} (langer dan {} dagen geleden). Kijk de bron na bij Geheugen voordat agents hem weer gebruiken.",
+                    m.title,
+                    crate::geheugen::RULE_STALE_DAYS
+                ),
+            )?;
+        }
+    }
+
+    if settings.notify_sales || settings.notify_briefing {
+        // B398: prestatiesignalen van de CEO-agent (onderpresterende agents) ook in de meldingswachtrij.
+        let mut stmt = conn.prepare("SELECT agent_id, message FROM signals WHERE day = ?1 ORDER BY agent_id").map_err(err)?;
+        let rows: Vec<(String, String)> = stmt.query_map([&day], |r| Ok((r.get(0)?, r.get(1)?))).map_err(err)?.collect::<Result<_, _>>().map_err(err)?;
+        for (agent_id, message) in rows {
+            add("prestatie", format!("signaal:{agent_id}:{day}"), message)?;
+        }
+        // B427: evaluatie-achteruitgang per agent (hooguit één melding per achteruitgaande testronde).
+        for s in crate::evaluatie::team_overview(conn)? {
+            if let (Some(reg), Some(run_id)) = (s.regression, s.latest_run_id) {
+                add("prestatie", format!("eval_regressie:{}:{run_id}", s.agent_id), format!("Evaluatie — {}: {reg}", s.agent_name))?;
+            }
+        }
+    }
+
     if settings.notify_briefing {
         if let Some(b) = ceo::latest_briefing(conn)?.filter(|b| b.day == day) {
             add("briefing", format!("briefing:{day}"), format!("Briefing van de CEO-agent:\n{}", b.text))?;
         }
     }
     Ok(new)
+}
+
+/// B398: legt een echte budget- of limietwijziging vast als melding wanneer budgetmeldingen aan staan.
+/// Geeft true terug als er een nieuwe melding in de wachtrij is gezet.
+pub fn record_budget_change(conn: &Connection, settings: &Settings, label: &str, detail: &str) -> Result<bool, String> {
+    if !settings.notify_budget {
+        return Ok(false);
+    }
+    let day = today();
+    let key = format!("budget-wijziging:{day}:{label}:{detail}");
+    let text = format!("Budget gewijzigd — {label}: {detail}");
+    enqueue(conn, "budget", &key, &text)
+}
+
+/// B414: eenmalige melding zodra een eerder werkende koppeling stuk gaat (`werkt` → `werkt_niet`).
+/// Bezorging verloopt altijd via de bestaande meldingswachtrij (noodstop, stille uren en daglimiet blijven gelden).
+pub fn record_connection_broken(conn: &Connection, name: &str, detail: &str, action: &str) -> Result<bool, String> {
+    let day = today();
+    let key = format!("koppeling-kapot:{day}:{name}");
+    let d: String = detail.chars().take(180).collect();
+    let mut text = if d.trim().is_empty() {
+        format!("Koppeling werkt niet meer — {name}")
+    } else {
+        format!("Koppeling werkt niet meer — {name}: {d}")
+    };
+    if !action.trim().is_empty() {
+        text.push_str(&format!(". Oplossen: {}", action.trim()));
+    }
+    enqueue(conn, "koppeling", &key, &text)
+}
+
+/// B415 (vervolg B397): eenmalige melding wanneer een uitgestelde nacontrole of eind-van-de-dagcontrole
+/// ziet dat een eerder uitgevoerde winkelactie afwijkt of niet te lezen is. Herhaalt nooit de schrijfactie.
+pub fn record_recheck_mismatch(conn: &Connection, action_id: i64, app: &str, title: &str, reason: &str) -> Result<bool, String> {
+    let key = format!("nacontrole:{action_id}");
+    let r: String = reason.chars().take(200).collect();
+    let text = format!("Nacontrole afwijking ({app}) — {title}: {r}");
+    enqueue(conn, "actie", &key, &text)
 }
 
 fn budget_text(name: &str, spent: Cents, limit: Cents) -> Option<String> {
@@ -355,7 +452,8 @@ pub fn deliver_at(conn: &Connection, paths: &Paths, settings: &Settings, ch: &Ch
     Ok(Delivery { sent: ids.len(), waiting: None })
 }
 
-/// Goedkeuringen die al beslist zijn terwijl de melding nog wachtte, hoeven niet meer gemeld.
+/// Goedkeuringen die al beslist zijn of opdrachten die niet meer geblokkeerd zijn terwijl de melding
+/// nog wachtte, hoeven niet meer gemeld.
 fn expire_decided(conn: &Connection) -> Result<(), String> {
     conn.execute(
         "UPDATE notifications SET status = 'vervallen', error = 'Al beslist voordat de melding verstuurd werd'
@@ -363,6 +461,15 @@ fn expire_decided(conn: &Connection) -> Result<(), String> {
            AND CAST(substr(dedup_key, length('goedkeuring:') + 1) AS INTEGER)
                IN (SELECT id FROM approvals WHERE status != ?1)",
         [WACHT],
+    )
+    .map_err(err)?;
+    conn.execute(
+        "UPDATE notifications SET status = 'vervallen', error = 'Opdracht is inmiddels hervat of afgerond'
+         WHERE status = 'wacht' AND kind = 'werk'
+           AND dedup_key LIKE 'werk_wacht:%'
+           AND CAST(substr(dedup_key, length('werk_wacht:') + 1) AS INTEGER)
+               IN (SELECT id FROM work_items WHERE state != ?1)",
+        [crate::werk::BLOCKED],
     )
     .map_err(err)?;
     Ok(())
@@ -429,6 +536,140 @@ pub fn send_test(paths: &Paths, ch: &Channels) -> Result<Vec<ChannelResult>, Str
     let summary: Vec<String> = results.iter().map(|r| format!("{}: {}", r.channel, if r.ok { "gelukt" } else { &r.message })).collect();
     append_log(paths, "gebruiker", "Testmelding verstuurd", &summary.join("; "))?;
     Ok(results)
+}
+
+/// B398: resultaat van een directe signaalcontrole op verzoek van de gebruiker.
+#[derive(Clone, Debug, Serialize, PartialEq)]
+pub struct SignalCheckReport {
+    pub collected: usize,
+    pub sent: usize,
+    pub pending: usize,
+    pub waiting: Option<String>,
+    pub channels_configured: bool,
+    pub emergency_stop: bool,
+    pub highlights: Vec<String>,
+}
+
+/// B398: zoekt direct naar alle belangrijke signalen (goedkeuringen, budget, omzetdaling, voorraad,
+/// onderpresterende agents, mislukte acties, geblokkeerde opdrachten) en verstuurt wat mag volgens
+/// stille uren en daglimiet. Respecteert altijd de noodstop.
+pub fn check_and_deliver(
+    conn: &Connection,
+    paths: &Paths,
+    settings: &Settings,
+    ch: &Channels,
+) -> Result<SignalCheckReport, String> {
+    check_and_deliver_at(conn, paths, settings, ch, Local::now().hour() as u8)
+}
+
+pub fn check_and_deliver_at(
+    conn: &Connection,
+    paths: &Paths,
+    settings: &Settings,
+    ch: &Channels,
+    hour: u8,
+) -> Result<SignalCheckReport, String> {
+    if crate::store::emergency_active(paths) {
+        let pending_items = pending(conn)?;
+        return Ok(SignalCheckReport {
+            collected: 0,
+            sent: 0,
+            pending: pending_items.len(),
+            waiting: Some("noodstop is actief".into()),
+            channels_configured: ch.any(),
+            emergency_stop: true,
+            highlights: pending_items.into_iter().take(5).map(|n| n.text).collect(),
+        });
+    }
+    ceo::evaluate(conn, paths)?;
+    let collected = collect(conn, settings)?;
+    let delivery = if ch.any() {
+        deliver_at(conn, paths, settings, ch, hour)?
+    } else {
+        expire_decided(conn)?;
+        Delivery::default()
+    };
+    let still_pending = pending(conn)?;
+    let waiting = if let Some(w) = delivery.waiting {
+        Some(w.to_string())
+    } else if !ch.any() && !still_pending.is_empty() {
+        Some("geen kanaal ingesteld".into())
+    } else {
+        None
+    };
+    let day_start = crate::db::local_day_start();
+    let highlights: Vec<String> = list(conn, 25)?
+        .into_iter()
+        .filter(|n| (n.status == "wacht" || n.status == "verstuurd") && n.created_at >= day_start)
+        .take(5)
+        .map(|n| n.text)
+        .collect();
+    append_log(
+        paths,
+        ASSISTANT,
+        "Signalen gecontroleerd",
+        &format!("{collected} nieuw, {} verstuurd, {} wachtend", delivery.sent, still_pending.len()),
+    )?;
+    Ok(SignalCheckReport {
+        collected,
+        sent: delivery.sent,
+        pending: still_pending.len(),
+        waiting,
+        channels_configured: ch.any(),
+        emergency_stop: false,
+        highlights,
+    })
+}
+
+/// B398: resultaat van het direct versturen van de actuele briefing naar de ingestelde kanalen.
+#[derive(Clone, Debug, Serialize, PartialEq)]
+pub struct BriefingSendReport {
+    pub briefing: ceo::Briefing,
+    pub channels: Vec<ChannelResult>,
+}
+
+/// B398: vernieuwt de briefing van vandaag en verstuurt die direct op verzoek van de gebruiker
+/// (ook tijdens stille uren, net als `send_test`, maar nooit tijdens de noodstop).
+pub fn send_briefing_now(
+    conn: &Connection,
+    paths: &Paths,
+    settings: &Settings,
+    endpoints: &crate::ai::Endpoints,
+    ch: &Channels,
+) -> Result<BriefingSendReport, String> {
+    if crate::store::emergency_active(paths) {
+        return Err("Noodstop is actief: er worden geen berichten verstuurd zolang de noodstop aan staat.".into());
+    }
+    if !ch.any() {
+        return Err("Er is geen kanaal ingesteld: vul je WhatsApp-nummer en CallMeBot-sleutel in, of zet bureaubladmeldingen aan".into());
+    }
+    let briefing = ceo::refresh_briefing(conn, paths, settings, endpoints)?;
+    let results = send(ch, "ARNET OS — Dagelijkse briefing", &briefing.text);
+    let ok: Vec<&str> = results.iter().filter(|r| r.ok).map(|r| r.channel).collect();
+    let errors: Vec<String> = results.iter().filter(|r| !r.ok).map(|r| format!("{}: {}", r.channel, r.message)).collect();
+    let error = (!errors.is_empty()).then(|| errors.join("; "));
+    let sent_at = now();
+    let status = if ok.is_empty() { "mislukt" } else { "verstuurd" };
+    let via = (!ok.is_empty()).then(|| ok.join(", "));
+    let next_id: i64 = conn.query_row("SELECT COALESCE(MAX(id), 0) + 1 FROM notifications", [], |r| r.get(0)).map_err(err)?;
+    let dedup_key = format!("briefing-handmatig:{sent_at}:{next_id}");
+    conn.execute(
+        "INSERT INTO notifications (kind, dedup_key, text, created_at, status, sent_at, channels, attempts, error)
+         VALUES ('briefing', ?1, ?2, ?3, ?4, ?5, ?6, 1, ?7)",
+        params![
+            dedup_key,
+            format!("Briefing van de CEO-agent:\n{}", briefing.text),
+            sent_at,
+            status,
+            (!ok.is_empty()).then_some(sent_at.as_str()),
+            via,
+            error,
+        ],
+    )
+    .map_err(err)?;
+    let summary: Vec<String> = results.iter().map(|r| format!("{}: {}", r.channel, if r.ok { "gelukt" } else { &r.message })).collect();
+    append_log(paths, "gebruiker", "Briefing handmatig verstuurd", &summary.join("; "))?;
+    Ok(BriefingSendReport { briefing, channels: results })
 }
 
 /// WhatsApp via CallMeBot: een simpele GET met nummer, tekst en sleutel.
@@ -678,5 +919,163 @@ mod tests {
         let r = send_test(&p, &desktop(true)).unwrap();
         assert_eq!(r, vec![ChannelResult { channel: "bureaublad", ok: true, message: "Getoond".into() }]);
         assert!(send_desktop("__nonexistent_arnet_notify_bin__", "ARNET OS", "Test").unwrap_err().contains("Bureaubladmelding niet mogelijk"));
+    }
+
+    #[test]
+    fn b398_collect_includes_underperforming_agent_and_blocked_work() {
+        let (_d, p, conn) = setup();
+        for status in [tasks::MISLUKT, tasks::MISLUKT, tasks::KLAAR, tasks::KLAAR] {
+            let t = tasks::create(&conn, "dropshipping", "x", "", false).unwrap();
+            tasks::set_status(&conn, t.id, status, None).unwrap();
+        }
+        ceo::evaluate(&conn, &p).unwrap();
+
+        let w = crate::werk::create(
+            &conn,
+            &p,
+            &crate::werk::NewWork {
+                agent_id: "marketing".into(),
+                title: "Campagne herstarten".into(),
+                description: "Koppel eerst je account".into(),
+                required_outputs: String::new(),
+                acceptance_criteria: String::new(),
+                priority: 2,
+            },
+        )
+        .unwrap();
+        conn.execute(
+            "UPDATE work_items SET state = 'BLOCKED', next_action = 'Vul de doelgroep in' WHERE id = ?1",
+            [w.id],
+        )
+        .unwrap();
+
+        assert_eq!(collect(&conn, &Settings::default()).unwrap(), 2);
+        assert_eq!(collect(&conn, &Settings::default()).unwrap(), 0, "niet twee keer");
+        let items = list(&conn, 10).unwrap();
+        assert!(items.iter().any(|n| n.kind == "prestatie" && n.text.contains("Dropshipping onderpresteert")), "{items:?}");
+        assert!(items.iter().any(|n| n.kind == "werk" && n.text.contains("Campagne herstarten") && n.text.contains("Vul de doelgroep in")), "{items:?}");
+
+        // Zodra de opdracht is hervat, vervalt de wachtende melding vóór verzending.
+        conn.execute("UPDATE work_items SET state = 'RUNNING' WHERE id = ?1", [w.id]).unwrap();
+        let d = deliver_at(&conn, &p, &Settings::default(), &desktop(true), 10).unwrap();
+        assert_eq!(d.sent, 1, "alleen de prestatiemelding gaat nog uit");
+        let after = list(&conn, 10).unwrap();
+        assert!(after.iter().any(|n| n.kind == "werk" && n.status == "vervallen"), "{after:?}");
+    }
+
+    #[test]
+    fn b398_record_budget_change_respects_setting_and_dedups() {
+        let (_d, _p, conn) = setup();
+        let on = Settings { notify_budget: true, ..Settings::default() };
+        let off = Settings { notify_budget: false, ..Settings::default() };
+        assert!(!record_budget_change(&conn, &off, "Marketing", "hard €100,00 → €200,00 per dag").unwrap());
+        assert!(record_budget_change(&conn, &on, "Marketing", "hard €100,00 → €200,00 per dag").unwrap());
+        assert!(!record_budget_change(&conn, &on, "Marketing", "hard €100,00 → €200,00 per dag").unwrap(), "dezelfde wijziging niet dubbel");
+        let items = list(&conn, 10).unwrap();
+        assert_eq!(items.len(), 1);
+        assert_eq!(items[0].kind, "budget");
+        assert!(items[0].text.contains("Budget gewijzigd — Marketing: hard €100,00 → €200,00 per dag"));
+    }
+
+    #[test]
+    fn b398_check_and_deliver_respects_quiet_hours_and_emergency_stop() {
+        let (_d, p, conn) = setup();
+        spend(&conn, &p, 3_000);
+        let s = Settings::default(); // stille uren 22..8
+
+        // Tijdens stille uren: wel verzamelen, niet versturen.
+        let r_quiet = check_and_deliver_at(&conn, &p, &s, &desktop(true), 23).unwrap();
+        assert_eq!(r_quiet.collected, 1);
+        assert_eq!(r_quiet.sent, 0);
+        assert_eq!(r_quiet.pending, 1);
+        assert_eq!(r_quiet.waiting.as_deref(), Some("stille uren"));
+        assert!(!r_quiet.highlights.is_empty());
+
+        // Noodstop actief: nooit versturen.
+        crate::store::set_emergency_stop(&p, true, "test").unwrap();
+        let r_stop = check_and_deliver_at(&conn, &p, &s, &desktop(true), 10).unwrap();
+        assert!(r_stop.emergency_stop);
+        assert_eq!(r_stop.sent, 0);
+        assert_eq!(r_stop.waiting.as_deref(), Some("noodstop is actief"));
+
+        // Noodstop uit + overdag: verstuurt netjes.
+        crate::store::set_emergency_stop(&p, false, "test").unwrap();
+        let r_day = check_and_deliver_at(&conn, &p, &s, &desktop(true), 10).unwrap();
+        assert_eq!(r_day.sent, 1);
+        assert_eq!(r_day.pending, 0);
+        assert!(r_day.waiting.is_none());
+    }
+
+    #[test]
+    fn b398_send_briefing_now_uses_whatsapp_without_leaking_key_and_respects_stop() {
+        let (_d, p, conn) = setup();
+        let s = Settings { ollama_url: "http://127.0.0.1:9".into(), ..Settings::default() };
+
+        // Zonder kanaal: eerlijke foutmelding.
+        assert!(send_briefing_now(&conn, &p, &s, &crate::ai::Endpoints::default(), &Channels::default()).is_err());
+
+        // Tijdens noodstop: geblokkeerd.
+        crate::store::set_emergency_stop(&p, true, "test").unwrap();
+        assert!(send_briefing_now(&conn, &p, &s, &crate::ai::Endpoints::default(), &desktop(true)).unwrap_err().contains("Noodstop"));
+        crate::store::set_emergency_stop(&p, false, "test").unwrap();
+
+        // Met nagebootste WhatsApp/CallMeBot-server: verstuurt direct en logt geen sleutel/nummer.
+        let (url, h) = crate::ai::tests::serve(vec![("200 OK", "Message queued.".into())]);
+        let ch = Channels {
+            whatsapp: Some(WhatsApp { base: url, phone: "+31612345678".into(), api_key: "geheim_briefing_99".into() }),
+            desktop: None,
+        };
+        let rep = send_briefing_now(&conn, &p, &s, &crate::ai::Endpoints::default(), &ch).unwrap();
+        let req = h.join().unwrap().remove(0);
+        assert!(req.contains("Dagelijkse+briefing"), "{req}");
+        assert!(req.contains("apikey=geheim_briefing_99"));
+        assert_eq!(rep.channels, vec![ChannelResult { channel: "WhatsApp", ok: true, message: "Verstuurd".into() }]);
+        let saved = list(&conn, 5).unwrap();
+        assert_eq!(saved[0].kind, "briefing");
+        assert_eq!(saved[0].status, "verstuurd");
+        assert_eq!(saved[0].channels.as_deref(), Some("WhatsApp"));
+        let log = std::fs::read_to_string(p.log_file()).unwrap();
+        assert!(!log.contains("geheim_briefing_99") && !log.contains("+31612345678"));
+    }
+
+    #[test]
+    fn b431_collect_warns_once_per_stale_approved_rule_and_respects_refresh() {
+        let (_d, p, conn) = setup();
+        let dagen_terug = |n: i64| (chrono::Local::now().date_naive() - chrono::Duration::days(n)).format("%Y-%m-%d").to_string();
+        let old_day = dagen_terug(crate::geheugen::RULE_STALE_DAYS + 12);
+        let mk = |title: &str, day: String| crate::geheugen::NewMemory {
+            agent_id: None,
+            kind: "feit".into(),
+            project: String::new(),
+            title: title.into(),
+            content: format!("Tekst voor {title}"),
+            source: format!("https://voorbeeld.nl/{}", title.to_lowercase().replace(' ', "-")),
+            checked_at: Some(day),
+        };
+        // Niet-goedgekeurd voorstel + verse regel mogen geen melding opleveren.
+        crate::geheugen::propose(&conn, &p, &mk("Voorstel oud", old_day.clone()), "startset").unwrap();
+        crate::geheugen::add(&conn, &p, &mk("Verse regel", dagen_terug(5))).unwrap();
+        let stale = crate::geheugen::add(&conn, &p, &mk("Btw-tarieven NL", old_day.clone())).unwrap();
+
+        // Als beide meldingsschakelaars uit staan: niets melden.
+        let off = Settings { notify_briefing: false, notify_tax: false, ..Settings::default() };
+        assert_eq!(collect(&conn, &off).unwrap(), 0);
+
+        // Met briefing of btw aan: exact één melding voor de verlopen goedgekeurde regel.
+        let on = Settings { notify_briefing: true, notify_tax: false, ..Settings::default() };
+        assert_eq!(collect(&conn, &on).unwrap(), 1);
+        assert_eq!(collect(&conn, &on).unwrap(), 0, "dezelfde verlopen regel niet dubbel melden");
+        let items = list(&conn, 10).unwrap();
+        assert_eq!(items.len(), 1);
+        assert_eq!(items[0].kind, "regel");
+        assert!(items[0].text.contains("Regel verlopen — Btw-tarieven NL"));
+        assert!(items[0].text.contains(&old_day));
+
+        // Na nakijken verdwijnt de regel uit stale_rules; als hij later op een nieuwe oude datum weer verloopt, komt er weer een nieuwe melding.
+        crate::geheugen::mark_checked(&conn, &p, stale.id).unwrap();
+        assert_eq!(collect(&conn, &on).unwrap(), 0);
+        let newer_old_day = dagen_terug(crate::geheugen::RULE_STALE_DAYS + 2);
+        conn.execute("UPDATE agent_memories SET checked_at = ?1 WHERE id = ?2", params![newer_old_day, stale.id]).unwrap();
+        assert_eq!(collect(&conn, &on).unwrap(), 1);
     }
 }

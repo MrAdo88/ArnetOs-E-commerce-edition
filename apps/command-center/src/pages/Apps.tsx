@@ -3,7 +3,7 @@ import { CalendarDays, ChevronDown, FileText, Mail, Plug, Send } from "lucide-re
 import { useApp } from "../App";
 import { errorText } from "../lib/api";
 import { formatDateTime } from "../lib/format";
-import type { AppsOverview, EventItem, FileItem, MailItem, NotionPage } from "../lib/types";
+import type { AppsOverview, ConnectionCheckResult, ConnectionStand, EventItem, FileItem, MailItem, NotionPage } from "../lib/types";
 import { BrandIcon } from "../components/BrandIcon";
 import { CATEGORY_LABEL, INTEGRATIONS, statusOf, type IntegrationCategory } from "../lib/integraties";
 import { usePolled } from "../lib/hooks";
@@ -51,25 +51,81 @@ function useRun() {
 
 const PROPOSED = "Voorstel gemaakt: het wacht bij Goedkeuringen. Er is nog niets verstuurd of geplaatst.";
 
+const CHECK_STAND: Record<ConnectionStand, { label: string; tone: string }> = {
+  werkt: { label: "Werkt", tone: "ok" },
+  werkt_rechten_ontbreken: { label: "Rechten ontbreken", tone: "planned" },
+  werkt_niet: { label: "Werkt niet", tone: "danger" },
+  sleutel_niet_getest: { label: "Niet getest", tone: "off" },
+  niet_gekoppeld: { label: "Niet gekoppeld", tone: "off" },
+};
+
 /**
- * Overzicht van alle koppelingen (B99): per dienst het echte logo, de echte status en "Openen".
- * Openen toont de AdaptiveIntegrationConsole in het midden, in de stijl van die dienst.
+ * Overzicht van alle koppelingen (B99 + B414): per dienst het echte logo, de echte status,
+ * een directe alleen-lezen controleknop en "Openen".
  */
 function Connections({ overview }: { overview: AppsOverview | null; reload: () => void }) {
   const { backend, settings, navigate } = useApp();
   const secrets = usePolled(useCallback(() => backend.secretStatus(), [backend]), 30000);
   const channels = usePolled(useCallback(() => backend.growthChannels().catch(() => []), [backend]), 60000);
+  const [checking, setChecking] = useState(false);
+  const [checks, setChecks] = useState<ConnectionCheckResult[] | null>(null);
+  const [checkErr, setCheckErr] = useState<string | null>(null);
   const src = { overview, settings, secrets: secrets.data ?? [], channels: channels.data ?? [] };
   const cats = Object.keys(CATEGORY_LABEL) as IntegrationCategory[];
+  const runCheck = async () => {
+    setChecking(true);
+    setCheckErr(null);
+    try {
+      setChecks(await backend.connectionsCheckNow());
+    } catch (e) {
+      setCheckErr(errorText(e));
+    } finally {
+      setChecking(false);
+    }
+  };
+  const activeChecks = (checks ?? []).filter((c) => c.stand !== "niet_gekoppeld");
+  const unlinkedCount = (checks ?? []).filter((c) => c.stand === "niet_gekoppeld").length;
   return (
     <section className="card stack" role="region" aria-label="Koppelingen">
-      <h2 className="section-title">
-        <Plug size={18} aria-hidden /> Koppelingen
-      </h2>
+      <div className="row between wrap">
+        <h2 className="section-title">
+          <Plug size={18} aria-hidden /> Koppelingen
+        </h2>
+        <button type="button" className="btn small" disabled={checking} onClick={() => void runCheck()}>
+          {checking ? "Controleren…" : "Koppelingen nu controleren"}
+        </button>
+      </div>
       <p className="muted">
         Kies een dienst en klik op <b>Openen</b>: je krijgt stap voor stap uitleg met de officiële links. Sleutels staan alleen in de beveiligde opslag van je computer
         (keyring). ARNET leest alleen als jij erom vraagt; versturen, plaatsen en afspraken maken gebeurt pas na jouw goedkeuring.
       </p>
+      {checkErr && (
+        <p className="error-text" role="alert">
+          {checkErr}
+        </p>
+      )}
+      {checks && (
+        <div className="card stack" role="region" aria-label="Uitkomst koppelingscontrole">
+          <strong>Stand van je koppelingen (alleen gelezen, niets verstuurd of gewijzigd)</strong>
+          {activeChecks.length === 0 ? (
+            <p className="muted small">Er zijn nog geen externe koppelingen ingesteld.</p>
+          ) : (
+            <ul className="cm-list">
+              {activeChecks.map((c) => (
+                <li key={c.naam} className="row between wrap" style={{ gap: 8 }}>
+                  <div>
+                    <strong>{c.naam}</strong>
+                    {c.detail && <div className="muted small">{c.detail}</div>}
+                    {c.actie && <div className="muted small">Oplossen: {c.actie}</div>}
+                  </div>
+                  <span className={`badge ${CHECK_STAND[c.stand].tone}`}>{CHECK_STAND[c.stand].label}</span>
+                </li>
+              ))}
+            </ul>
+          )}
+          {unlinkedCount > 0 && <p className="muted small">Niet gekoppeld: {unlinkedCount} dienst(en).</p>}
+        </div>
+      )}
       {cats.map((c) => (
         <div key={c} className="stack">
           <h3 className="ia-cat">{CATEGORY_LABEL[c]}</h3>

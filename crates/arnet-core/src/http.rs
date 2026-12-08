@@ -105,7 +105,15 @@ fn env_proxy() -> Option<String> {
 
 fn proxy_for(url: &str) -> Option<String> {
     let no_proxy = env(&["NO_PROXY", "no_proxy"]);
-    choose(url, setting().as_deref(), env_proxy().as_deref(), no_proxy.as_deref(), &systeemproxy::current())
+    let host = host_of(url);
+    // Lokaal (bijv. Ollama) of uitgezonderd gaat altijd rechtstreeks: dan de systeeminstelling niet
+    // eens lezen. Op een drukke Windows-pc kostte dat lezen tot 5 seconden, elke minuut opnieuw.
+    if host.is_empty() || is_local(&host) || no_proxy.as_deref().is_some_and(|n| excluded(&host, n)) {
+        return None;
+    }
+    let (setting, env_proxy) = (setting(), env_proxy());
+    let system = if setting.is_some() || env_proxy.is_some() { SystemProxy::default() } else { systeemproxy::current() };
+    choose(url, setting.as_deref(), env_proxy.as_deref(), no_proxy.as_deref(), &system)
 }
 
 /// Welke proxy ARNET nu gebruikt, voor Instellingen. Een wachtwoord in het adres wordt nooit getoond.
@@ -202,6 +210,23 @@ fn tls() -> Option<Arc<rustls::ClientConfig>> {
     .clone()
 }
 
+/// `localhost` (geen IP-adres): de naam die de systeemresolver eerst naar `::1` laat wijzen.
+fn is_localhost_name(host: &str) -> bool {
+    let host = host.trim_end_matches('.');
+    host == "localhost" || host.ends_with(".localhost")
+}
+
+/// `localhost` eerst via IPv4 (`127.0.0.1`). Windows geeft `::1` als eerste adres, maar Ollama en de
+/// meeste lokale diensten luisteren standaard alleen op `127.0.0.1`; een geweigerde verbinding met
+/// `::1` duurt op Windows ruim 2 seconden voordat het volgende adres wordt geprobeerd. Dat at de
+/// time-out van een korte controle op, zodat Ollama "niet bereikbaar" leek terwijl het gewoon draaide.
+fn ipv4_first(netloc: &str) -> std::io::Result<Vec<std::net::SocketAddr>> {
+    use std::net::ToSocketAddrs;
+    let mut addrs: Vec<std::net::SocketAddr> = netloc.to_socket_addrs()?.collect();
+    addrs.sort_by_key(|a| a.is_ipv6());
+    Ok(addrs)
+}
+
 /// Kiest per adres de rechtstreekse verbinding of die via de proxy.
 pub struct Http {
     build: Box<dyn Fn(ureq::AgentBuilder) -> ureq::AgentBuilder + Send + Sync>,
@@ -229,6 +254,8 @@ impl Http {
                 // Een ongeldige verplichte proxy mag nooit een directe verbinding opleveren.
                 Err(_) => b = b.resolver(|_: &str| Err(std::io::Error::new(std::io::ErrorKind::PermissionDenied, "Ongeldige proxyconfiguratie"))),
             }
+        } else if is_localhost_name(&host_of(url)) {
+            b = b.resolver(ipv4_first);
         }
         b.build()
     }
@@ -379,6 +406,37 @@ fn public_webhook_ip(ip: std::net::IpAddr) -> bool {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn localhost_gaat_eerst_via_ipv4() {
+        assert!(is_localhost_name("localhost") && is_localhost_name("localhost.") && is_localhost_name("app.localhost"));
+        assert!(!is_localhost_name("127.0.0.1") && !is_localhost_name("localhost.example.com"));
+        let addrs = ipv4_first("localhost:11434").unwrap();
+        assert!(!addrs.is_empty());
+        assert!(addrs[0].is_ipv4(), "eerst 127.0.0.1, dan pas ::1: {addrs:?}");
+        assert!(addrs.windows(2).all(|w| w[0].is_ipv4() || w[1].is_ipv6()));
+    }
+
+    #[test]
+    fn localhost_verbinding_wacht_niet_op_ipv6() {
+        // Alleen op IPv4 luisteren, zoals Ollama standaard doet: via "localhost" lukt het direct.
+        let listener = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
+        let port = listener.local_addr().unwrap().port();
+        let t = std::thread::spawn(move || {
+            use std::io::{Read, Write};
+            let (mut s, _) = listener.accept().unwrap();
+            let mut buf = [0u8; 1024];
+            let _ = s.read(&mut buf);
+            s.write_all(b"HTTP/1.1 200 OK\r\nContent-Length: 2\r\nConnection: close\r\n\r\nok").unwrap();
+        });
+        // Het eerste verzoek in een proces laadt eenmalig certificaten en proxy-instellingen; niet meten.
+        let _ = agent(Duration::from_millis(50)).get("http://127.0.0.1:9/").call();
+        let start = std::time::Instant::now();
+        let r = agent(Duration::from_secs(5)).get(&format!("http://localhost:{port}/")).call();
+        t.join().unwrap();
+        assert_eq!(r.unwrap().into_string().unwrap(), "ok");
+        assert!(start.elapsed() < Duration::from_millis(1500), "duurde {:?}", start.elapsed());
+    }
 
     #[test]
     fn public_web_reader_rejects_private_dns_and_proxy_before_connecting() {

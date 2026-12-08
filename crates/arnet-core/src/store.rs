@@ -100,6 +100,14 @@ pub struct Settings {
     /// Leerbank deel B (B290): mag ARNET opgeschoonde opdrachten klaarzetten om te delen met de leerbank?
     /// Standaard uit, en los van `training_toestemming`. In deze versie wordt er niets verstuurd.
     pub leerbank_delen: bool,
+    /// Neural FastPath fase 1 (`resourcemonitor`): bij weinig vrij werkgeheugen eigen caches legen en in de
+    /// noodstand achtergrondwerk laten wachten dat een lokaal model moet laden. Standaard uit; meten gebeurt altijd.
+    pub geheugen_bescherming: bool,
+    /// Neural FastPath fase 1: bij een uitgevallen of te kleine NVIDIA-kaart laat ARNET Ollama alleen de processor
+    /// gebruiken. Standaard uit: dan kiest Ollama zelf.
+    pub gpu_beveiliging: bool,
+    /// Drempels in MB vrij werkgeheugen, van ruim naar krap (normaal, voorzichtig, opruimen, nood).
+    pub geheugen_drempels_mb: [u32; 4],
     pub ai_rol_klein: String,
     pub ai_rol_midden: String,
     pub ai_rol_groot: String,
@@ -115,6 +123,12 @@ pub struct Settings {
     /// Lokale broncodemap van ArnetOS zelf (B245); leeg = automatisch herkennen.
     #[serde(default)]
     pub arnet_source_dir: String,
+    /// B381: zonder lokale broncodemap leest ARIA de broncode via GitHub (alleen lezen): `eigenaar/repo`, leeg = uit.
+    #[serde(default = "arnet_github_repo")]
+    pub arnet_source_github: String,
+    /// Tak op GitHub voor het lezen van de broncode (standaard main).
+    #[serde(default = "arnet_github_branch")]
+    pub arnet_source_github_branch: String,
     /// Map voor de AI-modellen van de Creative Studio (B65); leeg = in de gegevensmap van ARNET.
     pub studio_models_dir: String,
     /// Map voor gemaakte afbeeldingen en video's; leeg = ~/Afbeeldingen/ARNET Studio.
@@ -253,6 +267,13 @@ pub struct Settings {
     /// Spraakherkenning op de videokaart (B183): Metal op een Mac met Apple-chip, Vulkan op Windows en
     /// Linux. Standaard uit (nog niet op een echte videokaart getest); werkt hij niet, dan de processor.
     pub voice_stt_gpu: bool,
+    /// Online spraakherkenning via OpenAI (B388, spraakplan fase 7). Standaard uit; alleen aan te zetten met
+    /// een OpenAI-sleutel in de keyring. Mislukt het, dan de lokale herkenning (`spraak_online`).
+    pub voice_stt_online: bool,
+    /// Transcriptiemodel van OpenAI (`spraak_online::MODELS`); leeg = `gpt-4o-mini-transcribe`.
+    pub voice_stt_online_model: String,
+    /// Harde maandgrens voor online herkenning in minuten opname (B388); daarboven verstaat ARNET lokaal.
+    pub voice_stt_online_max_min: u32,
     /// Stem voor ARIA (B177): "lokaal" (Piper of Mac-stem, gratis) of "elevenlabs" (betaald, optioneel).
     pub voice_tts_provider: String,
     /// ElevenLabs: de gebruiker heeft bevestigd dat dit geld kost. Zonder dit vinkje nooit een aanvraag.
@@ -275,6 +296,14 @@ fn welcome_seen() -> bool {
     true
 }
 
+fn arnet_github_repo() -> String {
+    crate::broncode_github::DEFAULT_REPO.into()
+}
+
+fn arnet_github_branch() -> String {
+    "main".into()
+}
+
 impl Default for Settings {
     fn default() -> Self {
         Self {
@@ -286,6 +315,9 @@ impl Default for Settings {
             ai_local_only: false,
             training_toestemming: false,
             leerbank_delen: false,
+            geheugen_bescherming: false,
+            gpu_beveiliging: false,
+            geheugen_drempels_mb: crate::resourcemonitor::DREMPELS_MB,
             ai_rol_klein: String::new(),
             ai_rol_midden: String::new(),
             ai_rol_groot: String::new(),
@@ -294,6 +326,8 @@ impl Default for Settings {
             proxy_url: String::new(),
             projects_dir: String::new(),
             arnet_source_dir: String::new(),
+            arnet_source_github: arnet_github_repo(),
+            arnet_source_github_branch: arnet_github_branch(),
             studio_models_dir: String::new(),
             studio_output_dir: String::new(),
             studio_low_memory: false,
@@ -342,6 +376,9 @@ impl Default for Settings {
             voice_stt_mode: "snel".into(),
             voice_stt_model: String::new(),
             voice_stt_gpu: false,
+            voice_stt_online: false,
+            voice_stt_online_model: String::new(),
+            voice_stt_online_max_min: 60,
             voice_tts_provider: "lokaal".into(),
             elevenlabs_ok: false,
             elevenlabs_voice_id: String::new(),
@@ -413,6 +450,9 @@ impl Settings {
         if !crate::browser::SEARCH_ENGINES.iter().any(|(id, ..)| *id == self.browser_engine) {
             return Err("Onbekende zoekmachine".into());
         }
+        if !crate::resourcemonitor::geldige_drempels(&self.geheugen_drempels_mb) {
+            return Err("De geheugendrempels moeten van hoog naar laag lopen, met minstens 256 MB voor de laatste".into());
+        }
         if self.mcp_http_port < 1024 {
             return Err("Kies voor de AI-koppeling een poort van 1024 of hoger".into());
         }
@@ -463,6 +503,12 @@ impl Settings {
         }
         if !self.voice_stt_model.is_empty() && !crate::spraak::valid_stt_model(&self.voice_stt_model) {
             return Err("Onbekend taalmodel voor spraak".into());
+        }
+        if !self.voice_stt_online_model.is_empty() && !crate::spraak_online::valid_model(&self.voice_stt_online_model) {
+            return Err("Onbekend OpenAI-model voor spraakherkenning".into());
+        }
+        if self.voice_stt_online_max_min > crate::spraak_online::MAX_LIMIT_MIN {
+            return Err(format!("Maandgrens online herkenning: maximaal {} minuten", crate::spraak_online::MAX_LIMIT_MIN));
         }
         if !["lokaal", "elevenlabs"].contains(&self.voice_tts_provider.as_str()) {
             return Err("Stem: kies lokaal of ElevenLabs".into());
@@ -547,6 +593,10 @@ impl Settings {
         if !self.arnet_source_dir.trim().is_empty() && !std::path::Path::new(self.arnet_source_dir.trim()).is_absolute() {
             return Err("ArnetOS-broncodemap: geef een volledig pad naar de lokale ArnetOS-repository".into());
         }
+        if !self.arnet_source_github.trim().is_empty() {
+            crate::github::check_repo(&self.arnet_source_github).map_err(|e| format!("ArnetOS-broncode op GitHub: {e}"))?;
+        }
+        crate::broncode_github::check_branch(&self.arnet_source_github_branch).map_err(|e| format!("ArnetOS-broncode op GitHub: {e}"))?;
         Ok(())
     }
 
@@ -608,6 +658,8 @@ impl Settings {
         cmp("Eigen AI-adres", old, new_url);
         cmp("Projectmap", self.projects_dir.clone(), new.projects_dir.clone());
         cmp("ArnetOS-broncodemap", self.arnet_source_dir.clone(), new.arnet_source_dir.clone());
+        cmp("ArnetOS-broncode via GitHub", self.arnet_source_github.clone(), new.arnet_source_github.clone());
+        cmp("Tak voor de ArnetOS-broncode", self.arnet_source_github_branch.clone(), new.arnet_source_github_branch.clone());
         cmp("Modelmap Studio", self.studio_models_dir.clone(), new.studio_models_dir.clone());
         cmp("Uitvoermap Studio", self.studio_output_dir.clone(), new.studio_output_dir.clone());
         cmp("Studio zuinig met videogeheugen", onoff(self.studio_low_memory), onoff(new.studio_low_memory));
@@ -677,6 +729,9 @@ impl Settings {
         cmp("ElevenLabs bevestigd (kost geld)", onoff(self.elevenlabs_ok), onoff(new.elevenlabs_ok));
         cmp("ElevenLabs-stem", self.elevenlabs_voice_id.clone(), new.elevenlabs_voice_id.clone());
         cmp("ElevenLabs-maandgrens (tekens)", self.elevenlabs_max_chars.to_string(), new.elevenlabs_max_chars.to_string());
+        cmp("Online spraakherkenning (OpenAI)", onoff(self.voice_stt_online), onoff(new.voice_stt_online));
+        cmp("OpenAI-model voor spraak", if self.voice_stt_online_model.is_empty() { crate::spraak_online::DEFAULT_MODEL.into() } else { self.voice_stt_online_model.clone() }, if new.voice_stt_online_model.is_empty() { crate::spraak_online::DEFAULT_MODEL.into() } else { new.voice_stt_online_model.clone() });
+        cmp("Maandgrens online spraakherkenning (minuten)", self.voice_stt_online_max_min.to_string(), new.voice_stt_online_max_min.to_string());
         cmp("Spraakherkenning op de videokaart", onoff(self.voice_stt_gpu), onoff(new.voice_stt_gpu));
         cmp("Taalmodel voor spraak", if self.voice_stt_model.is_empty() { "automatisch".into() } else { self.voice_stt_model.clone() }, if new.voice_stt_model.is_empty() { "automatisch".into() } else { new.voice_stt_model.clone() });
         cmp("AI-koppeling (MCP)", onoff(self.mcp_enabled), onoff(new.mcp_enabled));
@@ -905,6 +960,15 @@ pub fn patch_settings(paths: &Paths, patch: &serde_json::Map<String, serde_json:
     save_settings_locked(paths, &next)
 }
 
+/// B388: online spraakherkenning stuurt je stem naar OpenAI en kost geld; aanzetten kan alleen als de
+/// OpenAI-sleutel er is. De keyring wordt alleen gelezen bij aanzetten, niet bij elke andere wijziging.
+fn online_needs_key(old: &Settings, new: &Settings, has_key: &dyn Fn() -> Result<bool, String>) -> Result<(), String> {
+    if new.voice_stt_online && !old.voice_stt_online && !has_key()? {
+        return Err("Zet eerst je OpenAI-sleutel in de keyring (Instellingen → AI) voordat je online herkenning aanzet".into());
+    }
+    Ok(())
+}
+
 fn save_settings_locked(paths: &Paths, new: &Settings) -> Result<Vec<String>, String> {
     new.validate()?;
     let conn = crate::db::open(paths)?;
@@ -923,6 +987,11 @@ fn save_settings_locked(paths: &Paths, new: &Settings) -> Result<Vec<String>, St
     } else {
         new
     };
+    online_needs_key(&old, new, &|| Ok(crate::secrets::get(crate::spraak_online::SECRET)?.is_some_and(|k| !k.trim().is_empty())))?;
+    // Aan- of uitzetten heft een pauze na een geweigerde sleutel of "geen tegoed" op (zelf opnieuw proberen).
+    if new.voice_stt_online != old.voice_stt_online {
+        crate::spraak_online::clear_pause(paths);
+    }
     let changes = old.diff(new);
     // Importeer ook ongewijzigde oude JSON, zodat volgende restores één bron hebben.
     if !changes.is_empty() || old.revision.is_empty() {
@@ -1329,6 +1398,25 @@ mod tests {
         // Een model kiezen bij dezelfde aanbieder blijft gewoon werken.
         patch(&[("ai_model", "qwen2.5:3b")]);
         assert_eq!(load_settings(&paths).unwrap().ai_model, "qwen2.5:3b");
+    }
+
+    #[test]
+    fn online_spraakherkenning_alleen_aan_met_openai_sleutel() {
+        let uit = Settings::default();
+        let aan = Settings { voice_stt_online: true, ..Settings::default() };
+        assert!(online_needs_key(&uit, &aan, &|| Ok(false)).unwrap_err().contains("OpenAI-sleutel"));
+        assert!(online_needs_key(&uit, &aan, &|| Err("keyring dicht".into())).is_err(), "bij twijfel niet aan");
+        assert!(online_needs_key(&uit, &aan, &|| Ok(true)).is_ok());
+        // Al aan, of uitzetten: de keyring wordt niet gelezen.
+        let nooit = || -> Result<bool, String> { panic!("keyring gelezen") };
+        assert!(online_needs_key(&aan, &aan, &nooit).is_ok());
+        assert!(online_needs_key(&aan, &uit, &nooit).is_ok());
+        assert!(online_needs_key(&uit, &Settings { company_name: "X".into(), ..uit.clone() }, &nooit).is_ok());
+        assert!(Settings { voice_stt_online_model: "gpt-4o".into(), ..Settings::default() }.validate().unwrap_err().contains("OpenAI-model"));
+        assert!(Settings { voice_stt_online_model: "whisper-1".into(), ..Settings::default() }.validate().is_ok());
+        assert!(Settings { voice_stt_online_max_min: 10_001, ..Settings::default() }.validate().unwrap_err().contains("Maandgrens online"));
+        assert!(Settings { voice_stt_online_max_min: 0, ..Settings::default() }.validate().is_ok(), "0 = nooit online");
+        assert!(uit.diff(&aan).iter().any(|c| c.contains("Online spraakherkenning (OpenAI)")));
     }
 
     #[test]

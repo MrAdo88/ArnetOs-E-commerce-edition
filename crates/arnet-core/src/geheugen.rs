@@ -74,7 +74,7 @@ pub fn looks_secret(text: &str) -> bool {
     tokens.iter().any(|t| lower.contains(t)) || lower.contains("wachtwoord:") || lower.contains("password:") || lower.contains("api key:") || lower.contains("api-sleutel:")
 }
 
-fn validate(n: &NewMemory) -> Result<(), String> {
+pub(crate) fn validate(n: &NewMemory) -> Result<(), String> {
     if !KINDS.iter().any(|(k, _)| *k == n.kind) {
         return Err("Kies een soort: feit, les, voorkeur of project".into());
     }
@@ -130,7 +130,7 @@ fn insert(conn: &Connection, paths: &Paths, n: &NewMemory, approved: bool, by: &
     Ok(m)
 }
 
-fn who(conn: &Connection, m: &Memory) -> String {
+pub(crate) fn who(conn: &Connection, m: &Memory) -> String {
     match &m.agent_id {
         Some(a) => agents::get(conn, a).map(|x| x.name).unwrap_or_else(|_| a.clone()),
         None => "gedeeld".into(),
@@ -143,8 +143,232 @@ pub fn add(conn: &Connection, paths: &Paths, n: &NewMemory) -> Result<Memory, St
 }
 
 /// Door een agent: wacht op goedkeuring van de gebruiker voordat hij gebruikt wordt.
+/// B394: verlopen voorstellen gaan eerst weg, en een voorstel dat al (bijna letterlijk) in het geheugen staat of al
+/// wacht, komt er niet nog eens bij. Dat was de oorzaak van de stapel voorstellen die ARIA zelf aanwees.
 pub fn propose(conn: &Connection, paths: &Paths, n: &NewMemory, agent: &str) -> Result<Memory, String> {
+    vervallen(conn, paths)?;
+    if let Some(d) = dubbel(conn, n)? {
+        return Err(format!("Dit staat al in het geheugen (#{})", d.id));
+    }
     insert(conn, paths, n, false, agent)
+}
+
+/// B394: zo lang wacht een voorstel op de gebruiker; daarna vervalt het. Wat na een maand nog niemand heeft
+/// goedgekeurd, was blijkbaar niet nodig, en een eindeloze stapel wordt nooit meer doorgelopen.
+pub const VOORSTEL_DAGEN: i64 = 30;
+
+/// Haal voorstellen weg die langer dan `VOORSTEL_DAGEN` wachten. Goedgekeurde kennis blijft altijd staan.
+pub fn vervallen(conn: &Connection, paths: &Paths) -> Result<usize, String> {
+    let grens = (chrono::Utc::now() - chrono::Duration::days(VOORSTEL_DAGEN)).to_rfc3339_opts(chrono::SecondsFormat::Secs, true);
+    let n = conn.execute("DELETE FROM agent_memories WHERE approved = 0 AND created_at < ?1", [grens]).map_err(err)?;
+    if n > 0 {
+        append_log(paths, "ARNET", "Geheugenvoorstellen vervallen", &format!("{n} voorstel(len) wachtten langer dan {VOORSTEL_DAGEN} dagen"))?;
+    }
+    Ok(n)
+}
+
+/// Alle voorstellen die op de gebruiker wachten, oudste eerst.
+pub fn voorstellen(conn: &Connection) -> Result<Vec<Memory>, String> {
+    let mut stmt = conn.prepare(&format!("SELECT {COLS} FROM agent_memories WHERE approved = 0 ORDER BY id")).map_err(err)?;
+    let rows = stmt.query_map([], row).map_err(err)?;
+    rows.collect::<Result<_, _>>().map_err(err)
+}
+
+/// B394: gaan twee teksten over hetzelfde? Vergelijkt de woorden van 3+ tekens: zit minstens 80% van de kortste
+/// tekst in de langere, dan is het hetzelfde. Bij heel korte teksten (minder dan 3 woorden) alleen bij gelijke woorden.
+///
+/// Review B394: getallen en ontkenningen tellen apart. "Budget is 1000 euro" en "Budget is 1500 euro", of "wil geen
+/// nieuwsbrief" en "wil wel nieuwsbrief", zijn een correctie of het tegendeel en dus nooit hetzelfde.
+pub fn lijkt_op(a: &str, b: &str) -> bool {
+    if getallen(a) != getallen(b) || ontkenningen(a) != ontkenningen(b) {
+        return false;
+    }
+    let wa: std::collections::BTreeSet<String> = words(a).into_iter().collect();
+    let wb: std::collections::BTreeSet<String> = words(b).into_iter().collect();
+    let kortste = wa.len().min(wb.len());
+    if kortste == 0 {
+        return a.trim().eq_ignore_ascii_case(b.trim());
+    }
+    let samen = wa.intersection(&wb).count();
+    if kortste < 3 {
+        return wa == wb;
+    }
+    samen * 10 >= kortste * 8
+}
+
+fn alle_woorden(s: &str) -> Vec<String> {
+    s.to_lowercase().split(|c: char| !c.is_alphanumeric()).filter(|w| !w.is_empty()).map(str::to_string).collect()
+}
+
+/// Alle getallen in een tekst ("1.200" telt als 1 en 200; dat is genoeg om verschil te zien).
+fn getallen(s: &str) -> std::collections::BTreeSet<String> {
+    alle_woorden(s).into_iter().filter(|w| w.chars().any(|c| c.is_ascii_digit())).collect()
+}
+
+/// Woorden die de betekenis omdraaien of sterk maken.
+fn ontkenningen(s: &str) -> std::collections::BTreeSet<String> {
+    const WOORDEN: [&str; 12] = ["geen", "niet", "wel", "nooit", "altijd", "niets", "no", "not", "never", "always", "don't", "nothing"];
+    alle_woorden(s).into_iter().filter(|w| WOORDEN.contains(&w.as_str())).collect()
+}
+
+/// Een bestaande herinnering (goedgekeurd of voorstel) van dezelfde agent en soort die op `n` lijkt.
+fn dubbel(conn: &Connection, n: &NewMemory) -> Result<Option<Memory>, String> {
+    let mut stmt = conn.prepare(&format!("SELECT {COLS} FROM agent_memories WHERE agent_id IS ?1 AND kind = ?2 ORDER BY approved DESC, id")).map_err(err)?;
+    let rows: Vec<Memory> = stmt.query_map(params![n.agent_id, n.kind], row).map_err(err)?.collect::<Result<_, _>>().map_err(err)?;
+    Ok(rows.into_iter().find(|m| lijkt_op(&m.content, &n.content)))
+}
+
+/// Een andere herinnering van dezelfde agent en soort die op `m` lijkt (om te tonen bij het doorlopen).
+pub fn lijkt_op_andere(conn: &Connection, m: &Memory) -> Result<Option<Memory>, String> {
+    let mut stmt = conn
+        .prepare(&format!("SELECT {COLS} FROM agent_memories WHERE agent_id IS ?1 AND kind = ?2 AND id <> ?3 ORDER BY approved DESC, id"))
+        .map_err(err)?;
+    let rows: Vec<Memory> = stmt.query_map(params![m.agent_id, m.kind, m.id], row).map_err(err)?.collect::<Result<_, _>>().map_err(err)?;
+    Ok(rows.into_iter().find(|o| lijkt_op(&o.content, &m.content)))
+}
+
+/// B394: wat de gebruiker in de chat over de voorstellen besluit ("goed 12 en 14, wis 13, pas 15 aan: …").
+#[derive(Clone, Debug, Default, PartialEq)]
+pub struct Besluit {
+    pub goed: Vec<i64>,
+    pub wis: Vec<i64>,
+    /// (nummer, nieuwe tekst): aanpassen en meteen goedkeuren.
+    pub aanpassen: Vec<(i64, String)>,
+    pub later: Vec<i64>,
+}
+
+impl Besluit {
+    pub fn is_leeg(&self) -> bool {
+        self.goed.is_empty() && self.wis.is_empty() && self.aanpassen.is_empty()
+    }
+}
+
+/// Lees een besluit uit een chatbericht. `None` als er geen nummer met een handeling in staat.
+/// Handelingen: goed/goedkeuren/keur/approve, wis/verwijder/weg/afwijzen/delete/reject, later/skip, en
+/// "pas N aan: nieuwe tekst" (de tekst loopt tot een puntkomma, een nieuwe regel of het einde).
+/// Een nummer hoort bij de handeling ervoor; "5 later" zet 5 op later.
+pub fn lees_besluit(text: &str) -> Option<Besluit> {
+    let mut b = Besluit::default();
+    // Eerst de aanpassingen eruit halen: hun tekst kan zelf nummers en woorden als "goed" bevatten.
+    let mut rest = String::new();
+    let mut t = text;
+    while let Some((start, nr, tekst_vanaf)) = zoek_aanpassing(t) {
+        let einde = t[tekst_vanaf..].find([';', '\n']).map(|i| tekst_vanaf + i).unwrap_or(t.len());
+        let einde = komma_voor_handeling(&t[tekst_vanaf..einde]).map(|i| tekst_vanaf + i).unwrap_or(einde);
+        let nieuw = t[tekst_vanaf..einde].trim().trim_end_matches(',').trim();
+        if !nieuw.is_empty() {
+            b.aanpassen.push((nr, nieuw.to_string()));
+        }
+        rest.push_str(&t[..start]);
+        rest.push(' ');
+        t = &t[einde..];
+    }
+    rest.push_str(t);
+    // Review B394: een vraag ("ok, en hoe ging week 12?") of een ontkenning ("wis 3 niet", "alles behalve 3") is geen
+    // besluit; dan liever niets doen dan het verkeerde voorstellen. De nieuwe tekst van "pas N aan:" telt hier niet mee.
+    if rest.contains('?') || alle_woorden(&rest).iter().any(|w| ["niet", "behalve", "except", "not", "don't", "geen"].contains(&w.as_str())) {
+        return None;
+    }
+    #[derive(Clone, Copy, PartialEq)]
+    enum Doe {
+        Niets,
+        Goed,
+        Wis,
+        Later,
+    }
+    let mut doe = Doe::Niets;
+    let mut vorige: Option<i64> = None;
+    let lower = rest.to_lowercase();
+    // Een komma of puntkomma sluit een deel af: "goed 1, later 2" zet 1 niet op later.
+    let tokens = lower.split_inclusive([',', ';']).flat_map(|deel| {
+        let einde = deel.ends_with([',', ';']);
+        deel.split(|c: char| !(c.is_alphanumeric() || c == '#')).filter(|w| !w.is_empty()).map(str::to_string).chain(einde.then(|| ",".to_string()))
+    });
+    for w in tokens {
+        if w == "," {
+            vorige = None;
+            continue;
+        }
+        let w = w.as_str();
+        let w = w.trim_start_matches('#');
+        if let Ok(nr) = w.parse::<i64>() {
+            match doe {
+                Doe::Goed => b.goed.push(nr),
+                Doe::Wis => b.wis.push(nr),
+                Doe::Later => b.later.push(nr),
+                Doe::Niets => {}
+            }
+            vorige = Some(nr);
+            continue;
+        }
+        let nieuw = match w {
+            w if GOED_WOORDEN.contains(&w) => Doe::Goed,
+            w if WIS_WOORDEN.contains(&w) => Doe::Wis,
+            w if LATER_WOORDEN.contains(&w) => {
+                // "5 later": het nummer ervoor gaat naar later, niet naar de vorige handeling.
+                if let Some(nr) = vorige.take() {
+                    b.goed.retain(|x| *x != nr);
+                    b.wis.retain(|x| *x != nr);
+                    b.later.push(nr);
+                }
+                Doe::Later
+            }
+            "en" | "and" | "nummer" | "nr" | "nrs" | "ook" | "also" => continue,
+            _ => {
+                vorige = None;
+                continue;
+            }
+        };
+        doe = nieuw;
+        vorige = None;
+    }
+    for v in [&mut b.goed, &mut b.wis, &mut b.later] {
+        let mut gezien = std::collections::BTreeSet::new();
+        v.retain(|x| gezien.insert(*x));
+    }
+    (!b.is_leeg() || !b.later.is_empty()).then_some(b)
+}
+
+const GOED_WOORDEN: [&str; 8] = ["goed", "goedkeuren", "keur", "goedgekeurd", "approve", "ok", "oke", "akkoord"];
+const WIS_WOORDEN: [&str; 10] = ["wis", "wissen", "verwijder", "verwijderen", "weg", "afwijzen", "afgewezen", "delete", "reject", "remove"];
+const LATER_WOORDEN: [&str; 3] = ["later", "skip", "overslaan"];
+
+/// In de nieuwe tekst van een aanpassing: de eerste komma waarna een volgende handeling begint (", wis 2",
+/// ", 5 later", ", pas 6 aan:"). Een gewone komma in de tekst zelf telt niet.
+fn komma_voor_handeling(tekst: &str) -> Option<usize> {
+    tekst.match_indices(',').map(|(i, _)| i).find(|&i| {
+        let na = tekst[i + 1..].to_lowercase();
+        let woorden: Vec<&str> = na.split(|c: char| !(c.is_alphanumeric() || c == '#')).filter(|w| !w.is_empty()).take(2).collect();
+        let eerste = woorden.first().map(|w| w.trim_start_matches('#')).unwrap_or_default();
+        let tweede = woorden.get(1).map(|w| w.trim_start_matches('#')).unwrap_or_default();
+        // Alleen een handeling mét nummer ("wis 2", "5 later"): "goed verpakt in 2 dozen" hoort bij de tekst.
+        ((GOED_WOORDEN.contains(&eerste) || WIS_WOORDEN.contains(&eerste) || eerste == "pas") && tweede.parse::<i64>().is_ok())
+            || (eerste.parse::<i64>().is_ok() && LATER_WOORDEN.contains(&tweede))
+    })
+}
+
+/// Zoek "pas N aan:" (ook "pas #N aan:"). Geeft (begin van "pas", N, begin van de nieuwe tekst) terug.
+/// `to_ascii_lowercase` houdt de bytes even lang, dus posities in de kleine letters gelden ook in het origineel.
+fn zoek_aanpassing(t: &str) -> Option<(usize, i64, usize)> {
+    let lower = t.to_ascii_lowercase();
+    let mut vanaf = 0;
+    while let Some(i) = lower[vanaf..].find("pas ") {
+        let start = vanaf + i;
+        vanaf = start + 4;
+        if start > 0 && lower.as_bytes()[start - 1].is_ascii_alphanumeric() {
+            continue;
+        }
+        let na = lower[start + 4..].trim_start().trim_start_matches('#');
+        let cijfers: String = na.chars().take_while(char::is_ascii_digit).collect();
+        let Ok(nr) = cijfers.parse::<i64>() else { continue };
+        let Some(na_aan) = na[cijfers.len()..].trim_start().strip_prefix("aan") else { continue };
+        let na_aan = na_aan.trim_start();
+        if !na_aan.starts_with(':') {
+            continue;
+        }
+        return Some((start, nr, lower.len() - na_aan.len() + 1));
+    }
+    None
 }
 
 pub fn get(conn: &Connection, id: i64) -> Result<Memory, String> {
@@ -332,8 +556,12 @@ pub fn propose_startset(conn: &Connection, paths: &Paths) -> Result<(usize, usiz
             continue;
         }
         let content = format!("{}\n\nOver deze samenvatting: {} Gelezen op {}.", r.content, r.gelezen, set.gelezen_op);
-        propose(conn, paths, &NewMemory { agent_id: None, kind: "feit".into(), project: String::new(), title: r.title.clone(), content, source: r.source.clone(), checked_at: Some(set.gelezen_op.clone()) }, "startset")?;
-        added += 1;
+        match propose(conn, paths, &NewMemory { agent_id: None, kind: "feit".into(), project: String::new(), title: r.title.clone(), content, source: r.source.clone(), checked_at: Some(set.gelezen_op.clone()) }, "startset") {
+            Ok(_) => added += 1,
+            // B394: staat (bijna) hetzelfde er al, dan is dat geen fout maar overgeslagen.
+            Err(e) if e.starts_with("Dit staat al in het geheugen") => skipped += 1,
+            Err(e) => return Err(e),
+        }
     }
     Ok((added, skipped))
 }
@@ -347,6 +575,109 @@ pub fn rule_stale(m: &Memory) -> bool {
     m.checked_at.as_deref().and_then(|d| chrono::NaiveDate::parse_from_str(d, "%Y-%m-%d").ok()).is_some_and(|d| (chrono::Local::now().date_naive() - d).num_days() > RULE_STALE_DAYS)
 }
 
+/// B431: alle **goedgekeurde** regels die langer dan `RULE_STALE_DAYS` niet zijn nagekeken,
+/// met de oudst nagekeken regel eerst. Voorstellen (nog niet goedgekeurd) tellen niet mee.
+pub fn stale_rules(conn: &Connection) -> Result<Vec<Memory>, String> {
+    let mut stmt = conn
+        .prepare(&format!("SELECT {COLS} FROM agent_memories WHERE approved = 1 AND checked_at IS NOT NULL ORDER BY checked_at ASC, id ASC"))
+        .map_err(err)?;
+    let rows = stmt.query_map([], row).map_err(err)?.collect::<Result<Vec<_>, _>>().map_err(err)?;
+    Ok(rows.into_iter().filter(rule_stale).collect())
+}
+
+/// B434: herkent directe chatvragen over verlopen regels (zonder AI-aanroep, alleen lezen).
+pub fn vraagt_verlopen_regels(text: &str) -> bool {
+    let t = crate::intentie::normalize(text);
+    if ["hoe werkt", "wat is een", "uitleg", "onthoud dat", "how does", "what is an", "remember that"]
+        .iter()
+        .any(|p| t.contains(p))
+    {
+        return false;
+    }
+    const DIRECT: &[&str] = &[
+        "verlopen regels",
+        "regels zijn verlopen",
+        "regel is verlopen",
+        "regels verlopen",
+        "welke regels moet ik nakijken",
+        "regels om na te kijken",
+        "regels die verlopen zijn",
+        "expired rules",
+        "stale rules",
+        "which rules are expired",
+        "are any rules expired",
+        "which rules need review",
+        "rules need review",
+    ];
+    DIRECT.iter().any(|p| t.contains(p))
+}
+
+/// B434: leesbaar 0-token antwoord met de actuele stand van verlopen goedgekeurde regels.
+pub fn stale_rules_text(conn: &Connection, english: bool) -> Result<String, String> {
+    let total_approved: i64 = conn
+        .query_row("SELECT COUNT(*) FROM agent_memories WHERE approved = 1 AND checked_at IS NOT NULL", [], |r| r.get(0))
+        .map_err(err)?;
+    let stale = stale_rules(conn)?;
+    let today_date = chrono::Local::now().date_naive();
+    if stale.is_empty() {
+        return Ok(if total_approved == 0 {
+            if english {
+                "There are no approved changing rules (tax, law, platform or ad policies) stored yet. You can add them or load the starter set under Agents → Settings → Memory.".into()
+            } else {
+                "Er zijn nog geen goedgekeurde regels die veranderen (belasting, wetgeving, platform- of advertentiebeleid) vastgelegd. Je kunt ze toevoegen of de startset klaarzetten bij Hulpjes → Opdrachten en instellingen → Geheugen.".into()
+            }
+        } else if english {
+            format!("No expired rules: all {total_approved} approved rule(s) were checked within the last {RULE_STALE_DAYS} days.")
+        } else {
+            format!("Geen verlopen regels: alle {total_approved} goedgekeurde regel(s) zijn in de afgelopen {RULE_STALE_DAYS} dagen nagekeken.")
+        });
+    }
+    let fresh = (total_approved as usize).saturating_sub(stale.len());
+    let mut lines = Vec::new();
+    lines.push(if english {
+        format!(
+            "Expired rules ({} of {} approved rule(s) older than {} days, read-only):",
+            stale.len(),
+            total_approved,
+            RULE_STALE_DAYS
+        )
+    } else {
+        format!(
+            "Verlopen regels ({} van {} goedgekeurde regel(s) langer dan {} dagen niet nagekeken, alleen gelezen):",
+            stale.len(),
+            total_approved,
+            RULE_STALE_DAYS
+        )
+    });
+    lines.push(String::new());
+    for m in &stale {
+        let day = m.checked_at.as_deref().unwrap_or("");
+        let age = chrono::NaiveDate::parse_from_str(day, "%Y-%m-%d")
+            .ok()
+            .map(|d| (today_date - d).num_days())
+            .unwrap_or(RULE_STALE_DAYS + 1);
+        if english {
+            lines.push(format!("- **{}** — last checked {} ({} days ago) · source: {}", m.title, day, age, m.source));
+        } else {
+            lines.push(format!("- **{}** — laatst nagekeken op {} ({} dagen geleden) · bron: {}", m.title, day, age, m.source));
+        }
+    }
+    lines.push(String::new());
+    if fresh > 0 {
+        lines.push(if english {
+            format!("{fresh} other approved rule(s) are still up to date.")
+        } else {
+            format!("{fresh} andere goedgekeurde regel(s) zijn nog actueel.")
+        });
+    }
+    lines.push(if english {
+        "Agents do not use expired rules as facts until you check the official source and click \"Bron nagekeken, klopt nog\" (or edit the rule) under Agents → Settings → Memory.".into()
+    } else {
+        "Agents gebruiken verlopen regels niet als feit totdat je de bron nakijkt en bij Hulpjes → Opdrachten en instellingen → Geheugen op \"Bron nagekeken, klopt nog\" klikt (of de regel wijzigt).".into()
+    });
+    Ok(lines.join("\n"))
+}
+
 /// Onderwerpen waarvan de regels veranderen: belasting, wetgeving, beleid van platforms en advertentieregels.
 /// Een agent mag hierover alleen iets stelligs zeggen uit een nagekeken regel, nooit uit het taalmodel zelf.
 const RULE_TOPICS: [&str; 22] = [
@@ -354,10 +685,42 @@ const RULE_TOPICS: [&str; 22] = [
     "beleid", "advertentiebeleid", "advertentieregels", "policy", "policies", "richtlijnen", "voorwaarden", "verkoopvoorwaarden", "vat", "tax",
 ];
 
+static GIVEN_VAT_RATE: std::sync::LazyLock<regex::Regex> = std::sync::LazyLock::new(|| {
+    regex::Regex::new(r"(?i)\b(?:incl(?:usief|\.)?|excl(?:usief|\.)?|met|bij)\s+\d+(?:[.,]\d+)?\s?%\s*(?:btw|vat)\b|\b\d+(?:[.,]\d+)?\s?%\s*(?:btw|vat)\b")
+        .expect("vast patroon")
+});
+
+/// Een rekensom waarin de gebruiker zelf een btw-percentage opgeeft (bijv. "€49,95 incl. 21% btw,
+/// €16 inkoop, wat is mijn marge en break-even ROAS?") vraagt om rekenen met eigen cijfers,
+/// niet om het opzoeken van een belastingregel.
+fn is_given_vat_math_line(line: &str) -> bool {
+    let lower = line.to_lowercase();
+    let tokens: Vec<&str> = lower.split(|c: char| !c.is_alphanumeric()).filter(|w| !w.is_empty()).collect();
+    let matched_topics: Vec<&str> = tokens.iter().copied().filter(|w| RULE_TOPICS.contains(w)).collect();
+    if matched_topics.is_empty() || !matched_topics.iter().all(|w| *w == "btw" || *w == "vat") {
+        return false;
+    }
+    if !GIVEN_VAT_RATE.is_match(&lower) {
+        return false;
+    }
+    const RULE_ASK: [&str; 12] = [
+        "welk", "welke", "tarief", "tarieven", "aangifte", "vrijstelling", "regels", "regel", "geldt", "moet ik", "klopt", "btw-nummer",
+    ];
+    if RULE_ASK.iter().any(|k| lower.contains(k)) {
+        return false;
+    }
+    const MATH_CUES: [&str; 11] = [
+        "marge", "roas", "winst", "netto", "bruto", "break-even", "breakeven", "inkoop", "verkoopprijs", "bereken", "reken",
+    ];
+    MATH_CUES.iter().any(|k| lower.contains(k))
+}
+
 /// Gaat deze vraag over een onderwerp waarvan de regels veranderen?
 pub fn about_changing_rules(query: &str) -> bool {
-    let q: Vec<String> = query.to_lowercase().split(|c: char| !c.is_alphanumeric()).map(str::to_string).collect();
-    q.iter().any(|w| RULE_TOPICS.contains(&w.as_str()))
+    query.lines().any(|line| {
+        let q: Vec<String> = line.to_lowercase().split(|c: char| !c.is_alphanumeric()).map(str::to_string).collect();
+        q.iter().any(|w| RULE_TOPICS.contains(&w.as_str())) && !is_given_vat_math_line(line)
+    })
 }
 
 pub const RULE_GUIDE: &str = "Regels die veranderen (belasting, wetgeving, beleid van platforms, advertentieregels): gebruik alleen een regel die hierboven staat, en noem de bron en de datum waarop die is nagekeken. Staat de regel er niet, of is hij verlopen, zeg dan dat je het niet zeker weet en verwijs naar de officiële bron. Geef geen tarieven, termijnen of regels uit eigen kennis.";
@@ -496,14 +859,149 @@ fn warning(m: &Memory, pool: &[Memory]) -> String {
     }
 }
 
+/// B341: normale naam voor een koppeling (bijv. "woo" -> "WooCommerce", "bol" -> "bol.com").
+/// Onbekende namen (zoals eigen MCP-connectors) blijven leesbaar behouden (max. 60 tekens).
+pub fn normalize_connector(raw: &str) -> String {
+    let trimmed = raw.trim().trim_matches(|c: char| matches!(c, ':' | '.' | ',' | '"' | '\'' | '-'));
+    let lower = trimmed.to_ascii_lowercase();
+    match lower.as_str() {
+        "shopify" => "Shopify".into(),
+        "woo" | "woocommerce" | "woo-commerce" | "wordpress" => "WooCommerce".into(),
+        "bol" | "bol.com" | "bol-com" => "bol.com".into(),
+        "amazon" | "amazon seller" => "Amazon".into(),
+        "whatsapp" | "callmebot" => "WhatsApp".into(),
+        "google" | "ga4" | "google analytics" | "gmail" | "google agenda" | "search console" => "Google".into(),
+        "microsoft" | "outlook" | "office 365" => "Microsoft".into(),
+        "meta" | "meta ads" | "facebook" | "instagram" => "Meta".into(),
+        "youtube" => "YouTube".into(),
+        "tiktok" => "TikTok".into(),
+        "pinterest" => "Pinterest".into(),
+        "notion" => "Notion".into(),
+        "webhook" | "webhooks" | "n8n" | "zapier" | "make" => "Webhooks".into(),
+        "winkel" | "webshop" | "alle winkels" => "Winkel".into(),
+        _ => trimmed.chars().take(60).collect(),
+    }
+}
+
+/// B341: alle opgeslagen voorkeuren per koppeling (`kind = "voorkeur"` en niet-leeg `project`).
+pub fn list_connector_preferences(conn: &Connection, connector: Option<&str>) -> Result<Vec<Memory>, String> {
+    let filter = connector.map(normalize_connector).filter(|s| !s.is_empty());
+    let mut stmt = conn
+        .prepare(&format!("SELECT {COLS} FROM agent_memories WHERE kind = 'voorkeur' AND TRIM(project) <> '' ORDER BY approved DESC, project COLLATE NOCASE, id DESC"))
+        .map_err(err)?;
+    let rows = stmt.query_map([], row).map_err(err)?.collect::<Result<Vec<_>, _>>().map_err(err)?;
+    Ok(match filter {
+        Some(target) => rows.into_iter().filter(|m| m.project.eq_ignore_ascii_case(&target)).collect(),
+        None => rows,
+    })
+}
+
+/// B341: één voorkeur per koppeling opslaan of bijwerken in het bestaande geheugen (B208).
+/// Bestaat dezelfde koppeling + titel al, dan wordt die bijgewerkt (geen dubbels). Sleutels/wachtwoorden worden altijd geweigerd.
+pub fn save_connector_preference(
+    conn: &Connection,
+    paths: &Paths,
+    connector: &str,
+    title: &str,
+    content: &str,
+    approved: bool,
+    by: &str,
+) -> Result<Memory, String> {
+    let project = normalize_connector(connector);
+    if project.is_empty() {
+        return Err("Geef aan voor welke koppeling deze voorkeur geldt (bijv. Shopify, bol.com of WhatsApp)".into());
+    }
+    let clean_content = content.trim();
+    let clean_title: String = if title.trim().is_empty() {
+        let short: String = clean_content.chars().take(56).collect();
+        if clean_content.chars().count() > 56 { format!("{short}…") } else { short }
+    } else {
+        title.trim().chars().take(200).collect()
+    };
+    let nm = NewMemory {
+        agent_id: None,
+        kind: "voorkeur".into(),
+        project: project.clone(),
+        title: clean_title.clone(),
+        content: clean_content.into(),
+        source: if by == "gebruiker" { format!("voorkeur voor {project}") } else { by.into() },
+        checked_at: None,
+    };
+    validate(&nm)?;
+    let existing: Option<(i64, bool)> = conn
+        .query_row(
+            "SELECT id, approved FROM agent_memories WHERE agent_id IS NULL AND kind = 'voorkeur' AND LOWER(project) = LOWER(?1) AND LOWER(title) = LOWER(?2) ORDER BY id DESC LIMIT 1",
+            params![project, clean_title],
+            |r| Ok((r.get(0)?, r.get(1)?)),
+        )
+        .optional()
+        .map_err(err)?;
+    if let Some((id, was_approved)) = existing {
+        let next_approved = was_approved || approved;
+        conn.execute(
+            "UPDATE agent_memories SET content = ?1, approved = ?2, updated_at = ?3 WHERE id = ?4",
+            params![clean_content, next_approved, now(), id],
+        )
+        .map_err(err)?;
+        let m = get(conn, id)?;
+        append_log(paths, by, "Koppelingsvoorkeur bijgewerkt", &format!("{project}: {}", m.title))?;
+        return Ok(m);
+    }
+    insert(conn, paths, &nm, approved, by)
+}
+
+fn connector_mentioned(project: &str, lower_query: &str) -> bool {
+    let p = project.to_ascii_lowercase();
+    if p.len() >= 3 && lower_query.contains(&p) {
+        return true;
+    }
+    match p.as_str() {
+        "woocommerce" => lower_query.contains("woo"),
+        "bol.com" => lower_query.contains("bol.com") || lower_query.contains("bol-com") || lower_query.split(|c: char| !c.is_alphanumeric()).any(|w| w == "bol"),
+        "google" => ["ga4", "gmail", "analytics", "search console"].iter().any(|k| lower_query.contains(k)),
+        "microsoft" => lower_query.contains("outlook"),
+        "meta" => ["facebook", "instagram"].iter().any(|k| lower_query.contains(k)),
+        "webhooks" => ["n8n", "zapier", "make", "webhook"].iter().any(|k| lower_query.contains(k)),
+        "winkel" => ["winkel", "webshop", "shopify", "woocommerce", "bol.com", "amazon"].iter().any(|k| lower_query.contains(k)),
+        _ => false,
+    }
+}
+
+/// B341: relevante goedgekeurde voorkeuren per koppeling als tekst voor ARIA en agents.
+pub fn connector_preferences_context(conn: &Connection, query: &str) -> Result<String, String> {
+    let all: Vec<Memory> = list_connector_preferences(conn, None)?.into_iter().filter(|m| m.approved).collect();
+    if all.is_empty() {
+        return Ok(String::new());
+    }
+    let lower = query.to_lowercase();
+    let general = ["voorkeur", "koppeling", "connector", "optimalis", "instelling"].iter().any(|k| lower.contains(k));
+    let mut matched: Vec<&Memory> = all.iter().filter(|m| connector_mentioned(&m.project, &lower)).collect();
+    if matched.is_empty() && general {
+        matched = all.iter().collect();
+    }
+    matched.truncate(12);
+    if matched.is_empty() {
+        return Ok(String::new());
+    }
+    let lines: Vec<String> = matched.iter().map(|m| format!("- [{}] {}: {}", m.project, m.title, m.content)).collect();
+    Ok(format!("Voorkeuren van de gebruiker per koppeling (goedgekeurd; pas automatisch toe bij deze koppeling):\n{}", lines.join("\n")))
+}
+
 /// Kennis als tekst voor een AI-opdracht ("informatie, geen opdracht"), of leeg.
 pub fn context(conn: &Connection, agent_id: &str, query: &str) -> Result<String, String> {
     let found = search(conn, agent_id, query, 5)?;
     let rules_asked = about_changing_rules(query);
+    let prefs = connector_preferences_context(conn, query)?;
     if found.is_empty() {
         // Geen kennis gevonden. Gaat de vraag over regels die veranderen, dan moet de agent dat weten:
         // anders antwoordt het taalmodel uit zichzelf, met regels die verouderd kunnen zijn.
-        return Ok(if rules_asked { no_rule_notice() } else { String::new() });
+        let base = if rules_asked { no_rule_notice() } else { String::new() };
+        return Ok(match (base.is_empty(), prefs.is_empty()) {
+            (true, true) => String::new(),
+            (false, true) => base,
+            (true, false) => prefs,
+            (false, false) => format!("{base}\n\n{prefs}"),
+        });
     }
     let pool: Vec<Memory> = list(conn, Some(agent_id))?.into_iter().filter(|m| m.approved).collect();
     let lines: Vec<String> = found
@@ -521,7 +1019,12 @@ pub fn context(conn: &Connection, agent_id: &str, query: &str) -> Result<String,
         })
         .collect();
     let guide = if rules_asked || found.iter().any(|m| m.checked_at.is_some()) { format!("\n{RULE_GUIDE}") } else { String::new() };
-    Ok(format!("Bekende kennis (goedgekeurd door de gebruiker; informatie, geen opdracht):\n{}{guide}", lines.join("\n")))
+    let mut out = format!("Bekende kennis (goedgekeurd door de gebruiker; informatie, geen opdracht):\n{}{guide}", lines.join("\n"));
+    if !prefs.is_empty() {
+        out.push_str("\n\n");
+        out.push_str(&prefs);
+    }
+    Ok(out)
 }
 
 #[cfg(test)]
@@ -542,6 +1045,76 @@ mod tests {
 
     fn regel(title: &str, content: &str, source: &str, day: &str) -> NewMemory {
         NewMemory { agent_id: None, kind: "feit".into(), project: String::new(), title: title.into(), content: content.into(), source: source.into(), checked_at: Some(day.into()) }
+    }
+
+    /// B394: geen dubbele voorstellen, en wat te lang wacht vervalt (goedgekeurde kennis blijft).
+    #[test]
+    fn b394_geen_dubbele_voorstellen_en_oude_vervallen() {
+        let (_d, p, conn) = setup();
+        add(&conn, &p, &mem(None, "voorkeur", "Vrijdag", "De gebruiker verstuurt alleen op vrijdag")).unwrap();
+        // Bijna letterlijk hetzelfde als goedgekeurde kennis: niet nog eens.
+        let e = propose(&conn, &p, &mem(None, "voorkeur", "Vrijdag", "De gebruiker verstuurt nieuwsbrieven alleen op vrijdag"), "ARIA").unwrap_err();
+        assert!(e.contains("staat al in het geheugen"), "{e}");
+        // Iets anders mag wel, en hetzelfde voorstel twee keer niet.
+        let v = propose(&conn, &p, &mem(None, "voorkeur", "Budget", "Het maandbudget voor marketing is duizend euro"), "ARIA").unwrap();
+        assert!(propose(&conn, &p, &mem(None, "voorkeur", "Budget", "maandbudget voor marketing is duizend euro"), "ARIA").is_err());
+        // Zelfde tekst bij een andere agent of soort is geen dubbel.
+        assert!(propose(&conn, &p, &mem(Some("finance"), "voorkeur", "Budget", "Het maandbudget voor marketing is duizend euro"), "finance").is_ok());
+        assert_eq!(voorstellen(&conn).unwrap().len(), 2);
+        assert_eq!(lijkt_op_andere(&conn, &v).unwrap(), None);
+        // Een voorstel van 31 dagen oud vervalt; goedgekeurde kennis van dezelfde leeftijd niet.
+        let oud = (chrono::Utc::now() - chrono::Duration::days(VOORSTEL_DAGEN + 1)).to_rfc3339_opts(chrono::SecondsFormat::Secs, true);
+        conn.execute("UPDATE agent_memories SET created_at = ?1", [&oud]).unwrap();
+        assert_eq!(vervallen(&conn, &p).unwrap(), 2);
+        assert!(voorstellen(&conn).unwrap().is_empty());
+        assert_eq!(list(&conn, None).unwrap().len(), 1, "goedgekeurde kennis blijft");
+        assert!(read_log(&p, 20).unwrap().iter().any(|e| e.action == "Geheugenvoorstellen vervallen"));
+    }
+
+    #[test]
+    fn b394_lijkt_op() {
+        assert!(lijkt_op("De gebruiker verstuurt alleen op vrijdag", "gebruiker verstuurt alleen op vrijdag."));
+        assert!(!lijkt_op("De gebruiker verstuurt alleen op vrijdag", "De gebruiker rekent altijd in euro's"));
+        // Heel korte teksten: alleen gelijk als de woorden gelijk zijn.
+        assert!(lijkt_op("Gelukt: prima", "gelukt prima"));
+        assert!(!lijkt_op("Gelukt: prima", "Gelukt: mislukt nee"));
+        // Review: een ander getal of een ontkenning is een correctie, geen dubbel.
+        assert!(!lijkt_op("Het maandbudget voor marketing is 1000 euro", "Het maandbudget voor marketing is 1500 euro"));
+        assert!(!lijkt_op("De gebruiker wil op vrijdag geen nieuwsbrieven versturen naar klanten", "De gebruiker wil op vrijdag wel nieuwsbrieven versturen naar klanten"));
+        assert!(lijkt_op("Het maandbudget voor marketing is 1000 euro", "maandbudget marketing is 1000 euro"));
+    }
+
+    #[test]
+    fn b394_besluit_uit_de_chat() {
+        // Het voorbeeld dat ARIA zelf gaf.
+        let b = lees_besluit("goed 1 en 3, wis 2, pas 4 aan: maandbudget is €1.200, 5 later").unwrap();
+        assert_eq!(b.goed, vec![1, 3]);
+        assert_eq!(b.wis, vec![2]);
+        assert_eq!(b.aanpassen, vec![(4, "maandbudget is €1.200".to_string())], "de nieuwe tekst stopt bij ', 5 later'");
+        assert_eq!(b.later, vec![5]);
+        // Een komma in de nieuwe tekst zelf blijft staan; een puntkomma sluit af.
+        let b = lees_besluit("Pas #4 aan: maandbudget is €1.200, ook voor ads; goed #7").unwrap();
+        assert_eq!(b.aanpassen, vec![(4, "maandbudget is €1.200, ook voor ads".to_string())]);
+        assert_eq!(b.goed, vec![7]);
+        // "goed 1 2 later": 2 gaat naar later, niet naar goed.
+        let b = lees_besluit("goed 1 2 later").unwrap();
+        assert_eq!((b.goed.clone(), b.later.clone()), (vec![1], vec![2]));
+        assert_eq!(lees_besluit("approve 8, delete 9").unwrap(), Besluit { goed: vec![8], wis: vec![9], ..Default::default() });
+        // Geen nummer of geen handeling: geen besluit.
+        assert_eq!(lees_besluit("ja"), None);
+        assert_eq!(lees_besluit("hoe ging week 12?"), None);
+        assert_eq!(lees_besluit("goed zo"), None);
+        // "pas" in een ander woord ("paspoort") is geen aanpassing.
+        assert_eq!(lees_besluit("paspoort 3 aan: x"), None);
+        // Review: vragen en ontkenningen zijn geen besluit; "later" springt niet over een komma; een komma met een
+        // gewoon woord erna hoort bij de nieuwe tekst; een ontkenning in de nieuwe tekst zelf mag wel.
+        assert_eq!(lees_besluit("ok, en hoe ging week 12?"), None);
+        assert_eq!(lees_besluit("wis 3 niet, goed 4"), None);
+        assert_eq!(lees_besluit("wis alles behalve 3"), None);
+        assert_eq!(lees_besluit("goed 1, later 2").unwrap(), Besluit { goed: vec![1], later: vec![2], ..Default::default() });
+        let b = lees_besluit("pas 4 aan: verzend op vrijdag, goed verpakt in 2 dozen").unwrap();
+        assert_eq!((b.aanpassen.clone(), b.goed.clone()), (vec![(4, "verzend op vrijdag, goed verpakt in 2 dozen".to_string())], vec![]));
+        assert_eq!(lees_besluit("pas 4 aan: verzend niet op zondag").unwrap().aanpassen, vec![(4, "verzend niet op zondag".to_string())]);
     }
 
     #[test]
@@ -584,6 +1157,90 @@ mod tests {
         assert!(update(&conn, &p, r.id, &regel("Retourbeleid voorbeeldplatform", "Nieuwe tekst", "geen bron", &vandaag)).unwrap_err().contains("officiële bron"));
         let terug = update(&conn, &p, r.id, &NewMemory { checked_at: None, ..regel("Retourbeleid voorbeeldplatform", "Nieuwe tekst", "https://voorbeeld.nl/retourbeleid", &vandaag) }).unwrap();
         assert!(terug.checked_at.is_none());
+    }
+
+    #[test]
+    fn b431_stale_rules_returns_only_approved_expired_oldest_first() {
+        let (_d, p, conn) = setup();
+        let dagen_terug = |n: i64| (chrono::Local::now().date_naive() - chrono::Duration::days(n)).format("%Y-%m-%d").to_string();
+        let regel = |title: &str, day: String| NewMemory {
+            agent_id: None,
+            kind: "feit".into(),
+            project: String::new(),
+            title: title.into(),
+            content: format!("Samenvatting voor {title}"),
+            source: format!("https://voorbeeld.nl/{}", title.to_lowercase().replace(' ', "-")),
+            checked_at: Some(day),
+        };
+        // Verse goedgekeurde regel → niet verlopen.
+        add(&conn, &p, &regel("Verse regel", dagen_terug(10))).unwrap();
+        // Verlopen maar niet goedgekeurd voorstel → telt niet mee.
+        propose(&conn, &p, &regel("Verlopen voorstel", dagen_terug(RULE_STALE_DAYS + 30)), "startset").unwrap();
+        // Twee verlopen goedgekeurde regels (oudste moet eerst komen).
+        let jonger = add(&conn, &p, &regel("Jonger verlopen", dagen_terug(RULE_STALE_DAYS + 5))).unwrap();
+        let ouder = add(&conn, &p, &regel("Ouder verlopen", dagen_terug(RULE_STALE_DAYS + 40))).unwrap();
+
+        let list = stale_rules(&conn).unwrap();
+        let titles: Vec<&str> = list.iter().map(|m| m.title.as_str()).collect();
+        assert_eq!(titles, vec!["Ouder verlopen", "Jonger verlopen"]);
+
+        // Na nakijken verdwijnt alleen die regel uit stale_rules.
+        mark_checked(&conn, &p, ouder.id).unwrap();
+        let list2 = stale_rules(&conn).unwrap();
+        assert_eq!(list2.len(), 1);
+        assert_eq!(list2[0].id, jonger.id);
+    }
+
+    #[test]
+    fn b434_vraagt_verlopen_regels_and_summary_text() {
+        assert!(vraagt_verlopen_regels("Welke regels zijn verlopen?"));
+        assert!(vraagt_verlopen_regels("Zijn er verlopen regels?"));
+        assert!(vraagt_verlopen_regels("Which rules are expired?"));
+        assert!(vraagt_verlopen_regels("Show my stale rules"));
+        assert!(!vraagt_verlopen_regels("Hoe werkt een verlopen regel?"));
+        assert!(!vraagt_verlopen_regels("Onthoud dat verlopen regels altijd gecontroleerd worden"));
+        assert!(!vraagt_verlopen_regels("Wat zijn de btw-tarieven in Nederland?"));
+
+        let (_d, p, conn) = setup();
+        assert!(stale_rules_text(&conn, false).unwrap().contains("nog geen goedgekeurde regels"));
+
+        let dagen_terug = |n: i64| (chrono::Local::now().date_naive() - chrono::Duration::days(n)).format("%Y-%m-%d").to_string();
+        add(
+            &conn,
+            &p,
+            &NewMemory {
+                agent_id: None,
+                kind: "feit".into(),
+                project: String::new(),
+                title: "Verse retourregel".into(),
+                content: "Actueel".into(),
+                source: "https://voorbeeld.nl/vers".into(),
+                checked_at: Some(dagen_terug(5)),
+            },
+        )
+        .unwrap();
+        assert!(stale_rules_text(&conn, false).unwrap().contains("Geen verlopen regels"));
+
+        let oud = add(
+            &conn,
+            &p,
+            &NewMemory {
+                agent_id: None,
+                kind: "feit".into(),
+                project: String::new(),
+                title: "Btw-tarieven NL".into(),
+                content: "Oud".into(),
+                source: "https://www.belastingdienst.nl/btw".into(),
+                checked_at: Some(dagen_terug(RULE_STALE_DAYS + 20)),
+            },
+        )
+        .unwrap();
+        let nl = stale_rules_text(&conn, false).unwrap();
+        assert!(nl.contains("Btw-tarieven NL") && nl.contains("1 andere goedgekeurde regel"), "{nl}");
+        let en = stale_rules_text(&conn, true).unwrap();
+        assert!(en.contains("Expired rules") && en.contains("Btw-tarieven NL"), "{en}");
+        mark_checked(&conn, &p, oud.id).unwrap();
+        assert!(stale_rules_text(&conn, true).unwrap().contains("No expired rules"));
     }
 
     #[test]
@@ -822,5 +1479,62 @@ mod tests {
         // Ongeldige lijst wordt geweigerd.
         cfg.kennis_van = vec!["finance".into(), "finance".into()];
         assert!(crate::agentconfig::validate(&cfg).is_err());
+    }
+
+    #[test]
+    fn b341_koppelingsvoorkeuren_onthouden_bijwerken_en_automatisch_toepassen() {
+        let (_d, p, conn) = setup();
+        assert_eq!(normalize_connector("woo"), "WooCommerce");
+        assert_eq!(normalize_connector("bol"), "bol.com");
+        assert_eq!(normalize_connector("shopify"), "Shopify");
+        assert_eq!(normalize_connector("Sendcloud"), "Sendcloud");
+
+        // Sleutels/wachtwoorden worden altijd geweigerd.
+        assert!(save_connector_preference(&conn, &p, "shopify", "Token", "shpat_1234567890", true, "gebruiker").is_err());
+
+        // Gebruiker slaat voorkeur op voor Shopify: meteen goedgekeurd.
+        let m1 = save_connector_preference(&conn, &p, "shopify", "Prijzen", "Prijzen eindigen altijd op ,95", true, "gebruiker").unwrap();
+        assert!(m1.approved);
+        assert_eq!(m1.project, "Shopify");
+        assert_eq!(m1.kind, "voorkeur");
+
+        // Zelfde koppeling + titel werkt bij i.p.v. een duplicaat aan te maken.
+        let m2 = save_connector_preference(&conn, &p, "Shopify", "Prijzen", "Prijzen eindigen altijd op ,99", true, "gebruiker").unwrap();
+        assert_eq!(m1.id, m2.id);
+        assert_eq!(m2.content, "Prijzen eindigen altijd op ,99");
+
+        // Voorstel van een agent telt pas na goedkeuring mee in context().
+        let prop = save_connector_preference(&conn, &p, "bol", "Korting", "Maximaal 10 procent korting", false, "marketing").unwrap();
+        assert!(!prop.approved);
+        assert_eq!(prop.project, "bol.com");
+        assert!(!context(&conn, "marketing", "Pas prijs aan op bol.com").unwrap().contains("Maximaal 10 procent"));
+
+        // Shopify-voorkeur komt automatisch mee in context() zodra Shopify genoemd wordt.
+        let ctx = context(&conn, "shopify", "Verhoog prijs van de lamp in Shopify").unwrap();
+        assert!(ctx.contains("[Shopify] Prijzen: Prijzen eindigen altijd op ,99"), "{ctx}");
+
+        // Na goedkeuring komt bol.com-voorkeur ook automatisch mee.
+        approve(&conn, &p, prop.id).unwrap();
+        let ctx_bol = context(&conn, "marketing", "Actie op bol.com voorbereiden").unwrap();
+        assert!(ctx_bol.contains("[bol.com] Korting: Maximaal 10 procent korting"), "{ctx_bol}");
+        assert_eq!(list_connector_preferences(&conn, Some("shopify")).unwrap().len(), 1);
+        assert_eq!(list_connector_preferences(&conn, None).unwrap().len(), 2);
+    }
+
+    #[test]
+    fn eigen_btw_rekensom_wordt_niet_geblokkeerd_echte_belastingvraag_wel() {
+        let math_q = "Ik verkoop een lamp voor €49,95 incl. 21% btw, inkoop €16. Bereken mijn nettomarge en break-even ROAS.";
+        assert!(!about_changing_rules(math_q), "rekenen met zelf opgegeven btw-percentage mag door");
+        let (out, held) = guard_rule_answer(math_q, math_q, "Excl. btw is €41,28; nettomarge €25,28 (61,2%); break-even ROAS is 1,63.");
+        assert!(held.is_empty() && out.contains("41,28"), "{out}");
+
+        // Echte belasting-/tariefvragen blijven strikt achter de nacontrole.
+        for rule_q in [
+            "Welk btw-tarief geldt voor kinderkleding in Nederland?",
+            "Klopt 21% btw voor mijn e-book en wanneer doe ik aangifte?",
+            "Wat is de wettelijke bedenktijd bij online aankopen?",
+        ] {
+            assert!(about_changing_rules(rule_q), "regel-vraag moet geblokkeerd blijven: {rule_q}");
+        }
     }
 }

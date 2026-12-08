@@ -1904,8 +1904,22 @@ CREATE TABLE IF NOT EXISTS voorraad_aftrek_regels (
 CREATE INDEX IF NOT EXISTS voorraad_aftrek_regels_action ON voorraad_aftrek_regels (action_id);
 ";
 
+/// V82 (B399): bronregel en brondetails per assistentbericht (koppeling met tijd, administratie,
+/// kennisbank, goedgekeurd geheugen, eigen opgave, internet, eigen inschatting).
+pub const SCHEMA_V82: &str = "
+CREATE TABLE IF NOT EXISTS message_sources (
+    message_id    INTEGER PRIMARY KEY REFERENCES conversation_messages(id) ON DELETE CASCADE,
+    short_line    TEXT NOT NULL,
+    details_json  TEXT NOT NULL,
+    created_at    TEXT NOT NULL
+);
+";
+
+/// V83 (B402, ARIA-feedback): bewaar welk AI-model het assistentbericht schreef (leeg bij vaste antwoorden zonder AI).
+pub const SCHEMA_V83: &str = "";
+
 /// Nieuwste databaseversie.
-pub const LATEST: i64 = 81;
+pub const LATEST: i64 = 86;
 
 const SCHEMA_V46: &str = "
 CREATE TABLE IF NOT EXISTS todos (
@@ -2301,6 +2315,38 @@ fn migrate_locked(conn: &Connection) -> Result<(), String> {
     if version < 81 {
         conn.execute_batch(&format!("{SCHEMA_V81} PRAGMA user_version = 81;")).map_err(err)?;
     }
+    if version < 82 {
+        conn.execute_batch(&format!("{SCHEMA_V82} PRAGMA user_version = 82;")).map_err(err)?;
+    }
+    if version < 83 {
+        add_column_once(conn, "conversation_messages", "model_used", "TEXT NOT NULL DEFAULT ''")?;
+        conn.execute_batch(&format!("{SCHEMA_V83} PRAGMA user_version = 83;")).map_err(err)?;
+    }
+    if version < 84 {
+        // B409: concepten als routine. Een automatisering kan haar resultaat als mail klaarzetten bij Goedkeuringen.
+        add_column_once(conn, "automations", "concept", "TEXT NOT NULL DEFAULT ''")?;
+        add_column_once(conn, "automations", "concept_to", "TEXT NOT NULL DEFAULT ''")?;
+        add_column_once(conn, "automations", "concept_app", "TEXT NOT NULL DEFAULT ''")?;
+        add_column_once(conn, "automation_runs", "concept_action_id", "INTEGER")?;
+        add_column_once(conn, "automation_runs", "concept_note", "TEXT NOT NULL DEFAULT ''")?;
+        conn.execute_batch("PRAGMA user_version = 84;").map_err(err)?;
+    }
+    if version < 85 {
+        // B420: lokale sessies. Een sessie kan bij een werkmap op deze computer horen (leeg = geen).
+        add_column_once(conn, "conversations", "werkmap", "TEXT NOT NULL DEFAULT ''")?;
+        conn.execute_batch("PRAGMA user_version = 85;").map_err(err)?;
+    }
+    if version < 86 {
+        // Fase A (agentbenchmark): een testgeval kan als werkstroom met gereedschap draaien; de uitslag bewaart
+        // het spoor, en een ronde zegt of hij alles of alleen de antwoordgevallen draaide.
+        add_column_once(conn, "eval_cases", "mode", "TEXT NOT NULL DEFAULT 'antwoord'")?;
+        add_column_once(conn, "eval_cases", "tools", "TEXT NOT NULL DEFAULT ''")?;
+        add_column_once(conn, "eval_runs", "scope", "TEXT NOT NULL DEFAULT 'alles'")?;
+        // Welke testgevallen (id's) een ronde draaide: achteruitgang vergelijkt alleen dezelfde set.
+        add_column_once(conn, "eval_runs", "case_set", "TEXT NOT NULL DEFAULT ''")?;
+        add_column_once(conn, "eval_results", "trace", "TEXT NOT NULL DEFAULT ''")?;
+        conn.execute_batch("PRAGMA user_version = 86;").map_err(err)?;
+    }
     Ok(())
 }
 
@@ -2494,6 +2540,9 @@ mod tests {
         let configs: i64 = conn.query_row("SELECT COUNT(*) FROM agent_configs", [], |r| r.get(0)).unwrap();
         let sources: i64 = conn.query_row("SELECT COUNT(*) FROM learn_sources", [], |r| r.get(0)).unwrap();
         assert_eq!((version, tasks, limit, products, configs, sources), (LATEST, 1, 5000, 0, 0, 0));
+        // V86 (fase A): bestaande testgevallen blijven antwoordgevallen.
+        let mode_col: bool = conn.query_row("SELECT EXISTS(SELECT 1 FROM pragma_table_info('eval_cases') WHERE name = 'mode')", [], |r| r.get(0)).unwrap();
+        assert!(mode_col, "eval_cases.mode ontbreekt na de upgrade");
         // V74 (leerbank versturen): de kolommen voor de sleutel, het tijdstip en de laatste fout bestaan.
         let kolommen: i64 = conn.query_row("SELECT COUNT(*) FROM pragma_table_info('leerbank_bijdragen') WHERE name IN ('sleutel', 'eigenaar', 'verstuurd_op', 'laatste_fout')", [], |r| r.get(0)).unwrap();
         assert_eq!(kolommen, 4);

@@ -36,7 +36,7 @@ fn re(p: &str) -> Regex {
 }
 
 static CODE: LazyLock<Regex> = LazyLock::new(|| re(r"(?i)```|`[^`]+`|\bdef\s|\bclass\s|\bimport\s|\bfunction\s|\bconst\s|\bvar\s|\blet\s|\bif\s*\(|->|=>|\{\s*\}|\bfor\s+\w+\s+in\s|#include|System\.out|\bfn\s+\w+\s*\("));
-static REKENEN: LazyLock<Regex> = LazyLock::new(|| re(r"(?i)\bsolve\b|\bintegral\b|\bequation\b|\bproof\b|\bderivative\b|\bmatrix\b|\btheorem\b|\bcalculate\b|\bcompute\b|\bsigma\b|\bsum\b|\blimit\b|\bprobability\b|\bbereken\w*|\bvergelijking\b|\bbewijs\b|\bkans\b|\bprocent\w*|\bmarge\b|\bbtw\b|\bkostprijs\b|\brendement\b"));
+static REKENEN: LazyLock<Regex> = LazyLock::new(|| re(r"(?i)\bsolve\b|\bintegral\b|\bequation\b|\bproof\b|\bderivative\b|\bmatrix\b|\btheorem\b|\bcalculate\b|\bcompute\b|\bsigma\b|\bsum\b|\blimit\b|\bprobability\b|\bbereken\w*|\bvergelijking\b|\bbewijs\b|\bkans\b|\bprocent\w*|\bmarge\b|\bbtw\b|\bkostprijs\b|\brendement\b|\broas\b|\bcpc\b|\bcpm\b|\bctr\b|\bconversie\w*"));
 static REDENEREN: LazyLock<Regex> = LazyLock::new(|| re(r"(?i)\bexplain\b|\banalyze\b|\bcompare\b|\bwhy\b|\bstep[- ]by[- ]step\b|\breason\b|\bthink\b|\bpros\s+and\s+cons\b|\btrade-?\s*offs?\b|\bevaluate\b|\bleg\s+uit\b|\buitleg\b|\banalyseer\b|\bvergelijk\b|\bwaarom\b|\bstap\s+voor\s+stap\b|\bvoor-?\s+en\s+nadelen\b|\bbeoordeel\b|\bafweg\w*"));
 static MEERSTAPS: LazyLock<Regex> = LazyLock::new(|| re(r"(?i)\bstep\s*\d|\bstap\s*\d|\b(?:and\s+also|additionally|furthermore|daarnaast|bovendien|en\s+ook)\b|\b\d+\.\s"));
 static CREATIEF: LazyLock<Regex> = LazyLock::new(|| re(r"(?i)\bcreate\b|\bdesign\b|\bdraft\b|\bcompose\b|\bontwerp\w*|\bschrijf\b|\bmaak\s+een\b|\bbedenk\b"));
@@ -207,6 +207,93 @@ pub fn parameters(s: &str) -> f64 {
 pub(crate) fn is_embedding(name: &str) -> bool {
     let n = name.to_lowercase();
     n.contains("embed") || n.contains("bge-") || n.contains("minilm")
+}
+
+/// B402 (ARIA-feedback): ondersteunde cloud-aanbieders voor slimme modelkeuze per vraag (`model == "auto"`).
+/// Wisselt NOOIT van aanbieder: blijft altijd binnen de door de gebruiker gekozen aanbieder.
+pub fn cloud_provider_auto(provider: &str) -> bool {
+    matches!(provider, "openai" | "anthropic" | "gemini" | "mistral" | "openrouter" | "groq" | "deepseek" | "xai")
+}
+
+fn cloud_tier(model: &str) -> Rol {
+    let n = model.to_lowercase();
+    // Denk- en topmodellen (zoals o3-mini / o4-mini / opus / reasoner) eerst, zodat "o3-mini" niet als licht model telt.
+    if ["opus", "o1-", "o3-", "o4-", "reasoner", "large", "gpt-5", "2.5-pro", "codestral", "70b", "deepseek-r1"].iter().any(|k| n.contains(k))
+        || n == "o1"
+        || n == "o3"
+    {
+        return Rol::Groot;
+    }
+    if ["mini", "nano", "haiku", "flash-lite", "flash", "small", "8b", "instant", "fast", "lite"].iter().any(|k| n.contains(k)) {
+        return Rol::Klein;
+    }
+    Rol::Midden
+}
+
+fn cloud_default(provider: &str, r: Rol) -> Option<&'static str> {
+    Some(match (provider, r) {
+        ("openai", Rol::Klein) => "gpt-4o-mini",
+        ("openai", Rol::Midden) => "gpt-4o",
+        ("openai", Rol::Groot) => "o3-mini",
+        ("anthropic", Rol::Klein) => "claude-haiku-4-5",
+        ("anthropic", Rol::Midden) => "claude-sonnet-4-5",
+        ("anthropic", Rol::Groot) => "claude-opus-5-5",
+        ("gemini", Rol::Klein) => "gemini-2.5-flash",
+        ("gemini", Rol::Midden | Rol::Groot) => "gemini-2.5-pro",
+        ("mistral", Rol::Klein) => "mistral-small-latest",
+        ("mistral", Rol::Midden) => "mistral-medium-latest",
+        ("mistral", Rol::Groot) => "mistral-large-latest",
+        ("deepseek", Rol::Klein | Rol::Midden) => "deepseek-chat",
+        ("deepseek", Rol::Groot) => "deepseek-reasoner",
+        ("groq", Rol::Klein) => "llama-3.1-8b-instant",
+        ("groq", Rol::Midden | Rol::Groot) => "llama-3.3-70b-versatile",
+        ("xai", Rol::Klein) => "grok-3-mini",
+        ("xai", Rol::Midden | Rol::Groot) => "grok-3",
+        _ => return None,
+    })
+}
+
+/// B402 (ARIA-feedback): kiest bij een cloud-aanbieder met model `"auto"` per vraag een licht, middel of
+/// sterk model **binnen diezelfde aanbieder**. Als `beschikbare_modellen` (uit het modelregister) gevuld is,
+/// wordt uitsluitend daaruit gekozen (nooit ongeschikte embedding/audio/beeldmodellen).
+pub fn kies_cloud(provider: &str, text: &str, beschikbare_modellen: &[String]) -> Option<Keuze> {
+    if !cloud_provider_auto(provider) {
+        return None;
+    }
+    let m = moeilijkheid(text);
+    let gewenst = if m.code { Rol::Groot } else { rol(&m) };
+    let bruikbaar: Vec<&String> = beschikbare_modellen
+        .iter()
+        .filter(|name| !name.trim().is_empty() && !is_embedding(name) && crate::modelregister::unfit(name).is_none())
+        .collect();
+
+    let chosen = if !bruikbaar.is_empty() {
+        let pick_tier = |target: Rol| bruikbaar.iter().find(|n| cloud_tier(n) == target).map(|s| (*s).clone());
+        match gewenst {
+            Rol::Klein => pick_tier(Rol::Klein).or_else(|| pick_tier(Rol::Midden)).or_else(|| pick_tier(Rol::Groot)),
+            Rol::Midden => pick_tier(Rol::Midden).or_else(|| pick_tier(Rol::Klein)).or_else(|| pick_tier(Rol::Groot)),
+            Rol::Groot => pick_tier(Rol::Groot).or_else(|| pick_tier(Rol::Midden)).or_else(|| pick_tier(Rol::Klein)),
+        }
+        .or_else(|| Some(bruikbaar[0].clone()))?
+    } else {
+        cloud_default(provider, gewenst)?.to_string()
+    };
+
+    let reden = match gewenst {
+        Rol::Klein => format!("Korte of eenvoudige vraag ({}) → licht cloudmodel", m.niveau),
+        Rol::Midden => format!("Gewone vraag ({}) → gebalanceerd cloudmodel", m.niveau),
+        Rol::Groot => {
+            let waarom = if m.code {
+                "code"
+            } else if m.rekenen {
+                "rekenwerk"
+            } else {
+                "redeneren of analyse"
+            };
+            format!("Vraag met {waarom} ({}) → sterk cloudmodel", m.niveau)
+        }
+    };
+    Some(Keuze { model: chosen, reden, moeilijkheid: m, rol: gewenst.id() })
 }
 
 /// Kies een lokaal model voor deze taak. `geladen` = modellen die Ollama nu in het geheugen heeft.
@@ -525,6 +612,29 @@ mod tests {
         assert_eq!(moeilijkheid("Generate some code for me please").score, 0.165);
         assert_eq!(moeilijkheid("A story to write about the weather").score, 0.06);
         assert_eq!(moeilijkheid("Write it down\nthe story about the weather").score, 0.06);
+    }
+
+    #[test]
+    fn b402_cloud_auto_kiest_licht_voor_groet_en_sterk_voor_roas_en_code() {
+        let openai_models: Vec<String> = ["text-embedding-3-small", "gpt-4o-mini", "gpt-4o", "o3-mini"]
+            .into_iter()
+            .map(String::from)
+            .collect();
+        let groet = kies_cloud("openai", "hoi", &openai_models).unwrap();
+        assert_eq!(groet.model, "gpt-4o-mini");
+        assert_eq!(groet.rol, "klein");
+
+        let roas = kies_cloud("openai", "Bereken mijn ROAS en vergelijk de marge van mijn campagnes", &openai_models).unwrap();
+        assert_eq!(roas.model, "o3-mini");
+        assert_eq!(roas.rol, "groot");
+
+        let code = kies_cloud("anthropic", "Leg uit waarom `fn guard() {}` faalt", &["claude-haiku-4-5".into(), "claude-sonnet-4-5".into(), "claude-opus-5-5".into()]).unwrap();
+        assert_eq!(code.model, "claude-opus-5-5");
+        assert_eq!(code.rol, "groot");
+
+        // Zonder opgehaalde lijst gebruikt het bekende standaardmodellen voor diezelfde aanbieder.
+        assert_eq!(kies_cloud("anthropic", "hoi", &[]).unwrap().model, "claude-haiku-4-5");
+        assert!(kies_cloud("ollama", "hoi", &[]).is_none(), "ollama blijft via de lokale router");
     }
 
     /// Meting en vergelijking met OpenJarvis (B143). Handmatig, in release-stand:

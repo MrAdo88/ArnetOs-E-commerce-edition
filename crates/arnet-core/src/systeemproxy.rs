@@ -125,17 +125,57 @@ pub fn parse_macos(scutil_output: &str) -> SystemProxy {
     }
 }
 
-/// Leest de systeeminstelling van Windows (register, zonder zichtbaar venster).
+/// Leest de systeeminstelling van Windows rechtstreeks uit het register. Eerder via een apart
+/// `reg query`-proces; dat duurde op een drukke pc 1–5 seconden. De waarden gaan door dezelfde
+/// `parse_windows`, dus de uitkomst is gelijk.
 #[cfg(target_os = "windows")]
 fn read() -> SystemProxy {
-    use std::os::windows::process::CommandExt;
-    const CREATE_NO_WINDOW: u32 = 0x0800_0000;
-    std::process::Command::new("reg")
-        .args(["query", r"HKCU\Software\Microsoft\Windows\CurrentVersion\Internet Settings"])
-        .creation_flags(CREATE_NO_WINDOW)
-        .output()
-        .map(|o| parse_windows(&String::from_utf8_lossy(&o.stdout)))
-        .unwrap_or_default()
+    parse_windows(&windows_values())
+}
+
+/// De vier waarden van Internetopties in het formaat van `reg query` (één regel per waarde).
+#[cfg(target_os = "windows")]
+fn windows_values() -> String {
+    use std::ptr::null_mut;
+    use windows_sys::Win32::System::Registry::{RegGetValueW, HKEY_CURRENT_USER, RRF_RT_REG_DWORD, RRF_RT_REG_SZ};
+    fn wide(s: &str) -> Vec<u16> {
+        s.encode_utf16().chain(std::iter::once(0)).collect()
+    }
+    let key = wide(r"Software\Microsoft\Windows\CurrentVersion\Internet Settings");
+    let dword = |name: &str| -> Option<u32> {
+        let name = wide(name);
+        let (mut value, mut size) = (0u32, 4u32);
+        // SAFETY: geldige, met 0 afgesloten namen; `value` is 4 bytes, zoals `size` zegt.
+        let r = unsafe { RegGetValueW(HKEY_CURRENT_USER, key.as_ptr(), name.as_ptr(), RRF_RT_REG_DWORD, null_mut(), (&mut value as *mut u32).cast(), &mut size) };
+        (r == 0).then_some(value)
+    };
+    let string = |name: &str| -> Option<String> {
+        let name = wide(name);
+        let mut size = 0u32;
+        // SAFETY: eerst alleen de benodigde grootte opvragen (geen buffer).
+        if unsafe { RegGetValueW(HKEY_CURRENT_USER, key.as_ptr(), name.as_ptr(), RRF_RT_REG_SZ, null_mut(), null_mut(), &mut size) } != 0 {
+            return None;
+        }
+        let mut buf = vec![0u16; size as usize / 2 + 1];
+        let mut size = (buf.len() * 2) as u32;
+        // SAFETY: `buf` is `size` bytes groot.
+        let r = unsafe { RegGetValueW(HKEY_CURRENT_USER, key.as_ptr(), name.as_ptr(), RRF_RT_REG_SZ, null_mut(), buf.as_mut_ptr().cast(), &mut size) };
+        if r != 0 {
+            return None;
+        }
+        let len = buf.iter().position(|&c| c == 0).unwrap_or(buf.len());
+        Some(String::from_utf16_lossy(&buf[..len]))
+    };
+    let mut out = String::new();
+    if let Some(v) = dword("ProxyEnable") {
+        out.push_str(&format!("    ProxyEnable    REG_DWORD    0x{v:x}\n"));
+    }
+    for name in ["ProxyServer", "ProxyOverride", "AutoConfigURL"] {
+        if let Some(v) = string(name) {
+            out.push_str(&format!("    {name}    REG_SZ    {v}\n"));
+        }
+    }
+    out
 }
 
 /// Leest de systeeminstelling van macOS.
@@ -172,6 +212,33 @@ pub fn current() -> SystemProxy {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// De directe registerlezing geeft hetzelfde als de oude route via `reg query`, en is snel.
+    #[cfg(target_os = "windows")]
+    #[test]
+    fn register_direct_gelijk_aan_reg_query() {
+        let oud = std::process::Command::new("reg")
+            .args(["query", r"HKCU\Software\Microsoft\Windows\CurrentVersion\Internet Settings"])
+            .output()
+            .map(|o| parse_windows(&String::from_utf8_lossy(&o.stdout)))
+            .unwrap();
+        let start = Instant::now();
+        let nieuw = read();
+        let duur = start.elapsed();
+        assert_eq!(nieuw, oud);
+        assert!(duur < Duration::from_millis(200), "duurde {duur:?}");
+    }
+
+    #[cfg(target_os = "windows")]
+    #[test]
+    fn register_waarden_in_reg_query_formaat() {
+        // Het formaat moet `parse_windows` laten werken: naam, soort, waarde per regel.
+        let tekst = windows_values();
+        for regel in tekst.lines() {
+            let delen: Vec<&str> = regel.split_whitespace().collect();
+            assert!(delen.len() >= 2 && delen[1].starts_with("REG_"), "{regel:?}");
+        }
+    }
 
     const WINDOWS: &str = r"
 HKEY_CURRENT_USER\Software\Microsoft\Windows\CurrentVersion\Internet Settings

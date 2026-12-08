@@ -269,7 +269,8 @@ pub fn assign_research(conn: &Connection, paths: &Paths, agent_id: &str, url: &s
         acceptance_criteria: String::new(),
         priority: 2,
     };
-    crate::werk::create(conn, paths, &n)
+    // Brain Core: via de regisseur (zelfde gebruiker als voorheen bij `werk::create`).
+    crate::brain_core::opdracht_of_melding(conn, paths, &n, crate::agentconfig::USER)
 }
 
 #[cfg(test)]

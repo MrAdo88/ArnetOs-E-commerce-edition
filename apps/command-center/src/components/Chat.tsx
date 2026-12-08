@@ -4,7 +4,7 @@ import { useApp } from "../App";
 import { errorText, type Backend } from "../lib/api";
 import type { AriaTargets, AssistantAttachment, AssistantConversation, AssistantMessage, AssistantTeamTask, AssistantView } from "../lib/types";
 import { classifyReply, refersBack } from "../lib/ariaIntent";
-import { allowAndLaunch, ariaAnnounce, ariaRecordText, ariaSummary, confirmAction, contextFrom, mergeContext, openFoundFile, openWithProgram, parseAriaCommand, resumeIndex, runAriaSteps, undoCodeEdit, undoMove, type AriaContext, type AriaResult, type AriaStep } from "../lib/ariaActies";
+import { aboutSourceCode, onlySourceActions, allowAndLaunch, ariaAnnounce, ariaRecordText, ariaSummary, confirmAction, contextFrom, mergeContext, openFoundFile, openWithProgram, parseAriaCommand, resumeIndex, runAriaSteps, undoCodeEdit, undoMove, type AriaContext, type AriaResult, type AriaStep } from "../lib/ariaActies";
 import type { AriaItem } from "../lib/types";
 import { parseN8nDraftRequest } from "../lib/n8nDraft";
 import { PAGES } from "../lib/navigatie";
@@ -19,9 +19,17 @@ import { ChatImages, IMAGE_DONE } from "./ChatImages";
 import { SentenceStream } from "../lib/sentences";
 import * as metrics from "../lib/voiceMetrics";
 import { done as speechDone, newTurn, say as speechSay } from "../lib/ariaSpeech";
+import { linkify } from "./ChatLink";
+import { CodeBlock, MessageWithCode } from "./CodeBlock";
+import { PromptRunContext, runMessage, type PromptRunner } from "./PromptCard";
+import { isResearch, ResearchCard } from "./ChatResearch";
 import { extractReportTitle, isStructuredReport, QuickReportBar, ReportCard, ReportReaderModal, RichText } from "./ReportCard";
 
 export { RichText };
+
+/** B382: tekst waarmee de kern één vervolgbeurt geeft (`assistent::VERVOLG`), en hoeveel per vraag. */
+export const ARIA_VERVOLG = "/vervolg";
+export const MAX_AUTO = 3;
 
 /** Werkstroomstatus in gewone taal (zelfde staten als werk.rs). */
 const STATE_TEXT: Record<string, string> = {
@@ -208,7 +216,7 @@ export function Chat({
   agent?: string;
   agentName?: string;
 }) {
-  const { backend, weergave, navigate, page, allPages, setWeergave, stop, setStop, settings, setN8nDraft, reloadSettings, mic, requestMic, pushAriaFeed } = useApp();
+  const { backend, weergave, navigate, page, allPages, setWeergave, stop, setStop, settings, setN8nDraft, reloadSettings, mic, requestMic, pushAriaFeed, onChange } = useApp();
   const { t, lang, label } = useT();
   const name = agent === "aria" ? weergave.assistant_name : agentName ?? agent;
   // ARIA-acties (B102): wat ARIA echt deed (lokaal in dit venster; het logboek bewaart het).
@@ -374,11 +382,15 @@ export function Chat({
   // Bevestigen). Alleen omkeerbare acties (verplaatsen of hernoemen met Ongedaan maken, een plan waarvan elke stap
   // zelf zijn regels volgt) gaan met een getypt ja; een programma sluiten of een formulier versturen blijft de knop.
   const answerPending = async (raw: string, spoken: boolean, fromAi = false): Promise<boolean> => {
+    if (fromAi) return false;
     const last = [...acts].reverse().find((a) => a.results?.some((r, i) => (r.plan && !confirmed[`${a.id}-${i}-plan`]) || (r.confirm && !confirmed[`${a.id}-${i}`])));
     if (!last?.results) return false;
     const i = last.results.findIndex((r, n) => (r.plan && !confirmed[`${last.id}-${n}-plan`]) || (r.confirm && !confirmed[`${last.id}-${n}`]));
     const r = last.results[i];
-    const reply = classifyReply(raw);
+    const normRaw = raw.trim().toLowerCase().replace(/[.!?]+$/, "").trim();
+    const explicitConfirm = /^(?:keur\s+(?:het\s+|dit\s+|deze\s+)?(?:maar\s+)?goed|accepteer(?:\s+(?:het|dit|deze))?|pas\s+(?:het\s+|dit\s+)?toe|bevestig(?:\s+(?:het|dit))?|voer\s+(?:het\s+|dit\s+|dat\s+)?(?:maar\s+)?uit)$/.test(normRaw);
+    const explicitReject = /^(?:wijs\s+(?:het\s+|dit\s+|deze\s+)?af|keur\s+(?:het\s+|dit\s+|deze\s+)?af|niet\s+toepassen)$/.test(normRaw);
+    const reply = explicitConfirm ? "ja" : explicitReject ? "nee" : classifyReply(raw);
     if (reply === "anders") return false;
     const key = r.plan ? `${last.id}-${i}-plan` : `${last.id}-${i}`;
     const say = (message: string, outcome: AriaResult["outcome"]) => {
@@ -395,12 +407,21 @@ export function Chat({
       await runPlan(r.plan, last.text);
       return true;
     }
-    if (r.confirm && (r.confirm.kind === "move" || r.confirm.kind === "rename")) {
+    if (r.confirm && r.confirm.kind !== "close" && r.confirm.kind !== "submit") {
       setConfirmed((c) => ({ ...c, [key]: true }));
       const res = await confirmAction(backend, r.confirm);
       setFileNote((n) => ({ ...n, [key]: res.message }));
       if (res.undo) setUndoItems((u) => ({ ...u, [key]: res.undo! }));
-      say(res.message, res.ok ? "gelukt" : "mislukt");
+      if (res.codeBackupId) setUndoCodeIds((u) => ({ ...u, [key]: res.codeBackupId! }));
+      onChange();
+      if (last.fromAi && agent === "aria" && (r.confirm.kind === "arnetEdit" || r.confirm.kind === "arnetTest" || r.confirm.kind === "terminal")) {
+        const lbl = r.confirm.kind === "arnetEdit" ? `Toepassen: ${r.confirm.path}` : r.confirm.kind === "terminal" ? `Uitvoeren in terminal: ${r.confirm.command}` : `Tests laten draaien (${r.confirm.target})`;
+        queueRecord(lbl, res.message, last.id);
+        autoSteps.current = 0;
+        void followUpRef.current();
+      } else {
+        say(res.message, res.ok ? "gelukt" : "mislukt");
+      }
       return true;
     }
     say(t("aria.intent.button"), "onbekend");
@@ -435,8 +456,15 @@ export function Chat({
     // weer, nieuws, zoeken en schermen; niet stil alles naar het taalmodel sturen. Mislukking niet onthouden.
     if (!targets.current) targets.current = await backend.ariaTargets().catch(() => null);
     const tg: AriaTargets = targets.current ?? { folders: [], destinations: [], apps: [] };
-    const steps = parseAriaCommand(raw, allPages, tg, ariaCtx.current);
-    if (!steps) return false;
+    // B380: gaat het gesprek over de broncode, dan zoekt "zoek naar bugs" in de code (niet in je mappen).
+    const recent = (view?.messages ?? []).filter((m) => m.role === "gebruiker").slice(-3).map((m) => m.content);
+    // Review B382: alleen bij getypte tekst; een handeling van de AI ("bestand_zoeken") blijft wat hij is.
+    const ctx: AriaContext = { ...(ariaCtx.current ?? { files: [], openWith: null }), codeTopic: !fromAi && aboutSourceCode([...recent, raw]) };
+    // B380: de AI vraagt soms meer handelingen tegelijk ("zoek …; lees …"): elk deel apart herkennen.
+    const parts = fromAi && raw.includes("; ") ? raw.split("; ") : [raw];
+    const parsed = parts.map((part) => parseAriaCommand(part, allPages, tg, ctx));
+    const steps = parsed.every((x) => x !== null) ? (parsed as AriaStep[][]).flat() : null;
+    if (!steps || steps.length === 0) return false;
     // B320: "zoek dat op internet", "waar staat dat" na een eerder bericht: de zoekterm staat in het gesprek, niet in
     // deze zin. Dan beslist de AI (die het gesprek kent en zelf een zoekopdracht met de echte term kan aanvragen).
     if (!fromAi && lastMsgIdRef.current > 0 && refersBack(raw) && steps.every((s) => s.type === "search" || s.type === "webSearch")) return false;
@@ -447,7 +475,7 @@ export function Chat({
     // B239: wat er ook misgaat, de actie blijft nooit op "bezig" hangen.
     let results: AriaResult[] = [];
     try {
-      results = await executeSteps(id, steps, []);
+      results = await executeSteps(id, steps, [], fromAi);
     } catch (e) {
       const msg = errorText(e);
       setActs((a) => a.map((x) => (x.id === id ? { ...x, running: false, results: [...(x.results ?? []), { step: steps[0], outcome: "mislukt" as const, message: msg }] } : x)));
@@ -462,11 +490,11 @@ export function Chat({
   const runPlan = async (steps: AriaStep[], text: string) => {
     const id = Date.now() + Math.random();
     setActs((a) => [...a.slice(-5), { after: lastMsgIdRef.current, id, text: `${t("aria.planRun")}: ${text}`, fromAi: true, results: null, steps, running: true }]);
-    await executeSteps(id, steps, []);
+    await executeSteps(id, steps, [], true);
   };
 
   /** Stappen uitvoeren met live voortgang en Stop (fase C); `prior` = al gedane stappen bij "Verder". */
-  const executeSteps = async (id: number, steps: AriaStep[], prior: AriaResult[]): Promise<AriaResult[]> => {
+  const executeSteps = async (id: number, steps: AriaStep[], prior: AriaResult[], fromAi = false): Promise<AriaResult[]> => {
     cancelled.current[id] = false;
     setActs((a) => a.map((x) => (x.id === id ? { ...x, running: true } : x)));
     const done = await runAriaSteps(steps, {
@@ -481,6 +509,10 @@ export function Chat({
       pageLabel: (p) => label(`nav.${p}`, PAGES[p].label),
       cancelled: () => !!cancelled.current[id],
       form: ariaCtx.current?.form ?? null,
+      fromAi,
+      onApprovalsChanged: onChange,
+      lastApprovals: ariaCtx.current?.approvals,
+      conversationId: activeConvIdRef.current,
       onProgress: (partial) => setActs((a) => a.map((x) => (x.id === id ? { ...x, results: [...prior, ...partial] } : x))),
       onStopAll: (s) => {
         // "Stop alles": ook lopende ARIA-reeksen stoppen.
@@ -496,7 +528,7 @@ export function Chat({
       const st = r.step;
       if (st.type === "weather") pushAriaFeed({ kind: "weer", title: r.weather?.plaats ? `Weer in ${r.weather.plaats}` : "Weer", text: r.message, weather: r.weather });
       else if (st.type === "news") pushAriaFeed({ kind: "nieuws", title: st.topic === "tech" ? "Technieuws" : "Nieuws", text: r.message, news: r.news });
-      else if (st.type === "webSearch") pushAriaFeed({ kind: "zoeken", title: st.query, text: r.message });
+      else if (st.type === "webSearch" || st.type === "webResearch") pushAriaFeed({ kind: "zoeken", title: st.query, text: r.message });
       else if (st.type === "openUrl") pushAriaFeed({ kind: "link", title: st.url.includes("google.com/search") ? `Google: ${new URL(st.url).searchParams.get("q") ?? ""}` : st.host, text: r.message, url: st.url });
       else if (st.type === "site") pushAriaFeed({ kind: "link", title: st.name, text: r.message });
     }
@@ -585,7 +617,8 @@ export function Chat({
     void backend.assistantStop(t).catch((e) => setError(errorText(e)));
   };
 
-  const send = async (raw: string, spoken = false) => {
+  /** `direct` (B415): rechtstreeks naar de AI, niet eerst langs de vaste opdrachten (een prompt uitvoeren). */
+  const send = async (raw: string, spoken = false, direct = false) => {
     const files = attachedRef.current;
     const t = raw.trim() || (files.length > 0 && !spoken ? "Wat staat er in de bijlage?" : "");
     if (!t) {
@@ -600,6 +633,9 @@ export function Chat({
       return;
     }
     sendingRef.current = true;
+    // B382: een nieuwe vraag van de gebruiker: weer hooguit MAX_AUTO automatische vervolgstappen.
+    autoSteps.current = 0;
+    questionSeq.current += 1;
     stickToBottom.current = true;
     setHasUnseenBelow(false);
     setPending(t);
@@ -627,7 +663,7 @@ export function Chat({
     await recordChain.current;
     const convId = activeConvIdRef.current;
     try {
-      if (files.length === 0 && !/^\/brain(?:\s|$)/.test(t) && await tryAction(t, spoken)) return;
+      if (!direct && files.length === 0 && !/^\/brain(?:\s|$)/.test(t) && await tryAction(t, spoken)) return;
       const turnId = Date.now() * 1000 + Math.floor(Math.random() * 1000);
       turnRef.current = turnId;
       setStoppable(true);
@@ -657,13 +693,7 @@ export function Chat({
       }
       setPending(null);
       setStreamed("");
-      // De AI vroeg een handeling uit de vaste lijst aan (winkelgegevens ophalen, bestand openen): die loopt
-      // via dezelfde route als een getypte opdracht, met dezelfde rechten, en toont de echte uitkomst.
-      if (v.action && !(await tryAction(v.action, false, true))) {
-        // B282: wat de AI wilde doen, kon ARIA hier niet uitvoeren: eerlijk zeggen, niet stil laten.
-        const result: AriaResult = { step: { type: "page", page: "dashboard" }, outcome: "mislukt", message: `Dit kon ik niet uitvoeren: "${v.action}". Misschien staat het programma of de map niet bij Instellingen → ARIA-acties.` };
-        setActs((a) => [...a.slice(-5), { after: lastMsgIdRef.current, id: Date.now() + Math.random(), text: v.action!, fromAi: true, results: [result] }]);
-      }
+      await afterAnswer(v);
       if (spoken) {
         const answer = [...v.messages].reverse().find((m) => m.role === "assistent");
         if (answer) speak(stream.finish(answer.content));
@@ -687,6 +717,105 @@ export function Chat({
       if (next) setTimeout(() => void sendRef.current(next.text, next.voice), 0);
     }
   };
+  /** Wat de AI in een antwoord aanvroeg: een handeling uit de vaste lijst, of een codevoorstel (B382). */
+  const afterAnswer = async (v: AssistantView, followUpTurn = false) => {
+    // Review B382: in een vervolgstap alleen broncode-handelingen (de kern filtert ook; dubbel is hier veilig).
+    const action = v.action && followUpTurn ? onlySourceActions(v.action) : v.action;
+    // De AI vroeg een handeling uit de vaste lijst aan (winkelgegevens ophalen, bestand openen): die loopt
+    // via dezelfde route als een getypte opdracht, met dezelfde rechten, en toont de echte uitkomst.
+    if (action && !(await tryAction(action, false, true))) {
+      // B282: wat de AI wilde doen, kon ARIA hier niet uitvoeren: eerlijk zeggen, niet stil laten.
+      const result: AriaResult = { step: { type: "page", page: "dashboard" }, outcome: "mislukt", message: `Dit kon ik niet uitvoeren: "${action}". Misschien staat het programma of de map niet bij Instellingen → ARIA-acties.` };
+      setActs((a) => [...a.slice(-5), { after: lastMsgIdRef.current, id: Date.now() + Math.random(), text: action, fromAi: true, results: [result] }]);
+    }
+    // B404: een voorgestelde terminalopdracht: eerst de exacte opdracht met "Uitvoeren" / "Niet doen"; er draait nog niets.
+    const term = v.terminal_opdracht;
+    if (term && agent === "aria") {
+      const steps: AriaStep[] = [{ type: "terminalRun", command: term.opdracht, folder: term.map ?? null, reason: term.reden }];
+      const id = Date.now() + Math.random();
+      setActs((a) => [...a.slice(-5), { after: lastMsgIdRef.current, id, text: `Terminal: ${term.opdracht.slice(0, 80)}`, fromAi: true, results: null, steps, running: true }]);
+      await executeSteps(id, steps, []).catch((e) => {
+        setActs((a) => a.map((x) => (x.id === id ? { ...x, running: false, results: [{ step: steps[0], outcome: "mislukt" as const, message: errorText(e) }] } : x)));
+        return [];
+      });
+    }
+    // B420: in een lokale sessie: een voorgestelde wijziging in de werkmap; net als een codewijziging eerst de diff.
+    const wm = v.werkmap_wijziging;
+    if (wm && agent === "aria") {
+      const steps: AriaStep[] = [{ type: "arnetSourceEdit", path: wm.bestand, oldText: wm.oud, newText: wm.nieuw, reason: wm.reden, werkmap: v.conversation.id }];
+      const id = Date.now() + Math.random();
+      setActs((a) => [...a.slice(-5), { after: lastMsgIdRef.current, id, text: `Wijziging in je werkmap: ${wm.bestand}`, fromAi: true, results: null, steps, running: true }]);
+      await executeSteps(id, steps, []).catch((e) => {
+        setActs((a) => a.map((x) => (x.id === id ? { ...x, running: false, results: [{ step: steps[0], outcome: "mislukt" as const, message: errorText(e) }] } : x)));
+        return [];
+      });
+    }
+    // B382: een voorgestelde codewijziging: eerst de diff met "Toepassen" / "Niet doen"; er wordt nog niets geschreven.
+    const c = v.code_wijziging;
+    if (c && agent === "aria") {
+      const steps: AriaStep[] = [{ type: "arnetSourceEdit", path: c.bestand, oldText: c.oud, newText: c.nieuw, reason: c.reden }];
+      const id = Date.now() + Math.random();
+      setActs((a) => [...a.slice(-5), { after: lastMsgIdRef.current, id, text: `Wijziging voorstellen: ${c.bestand}`, fromAi: true, results: null, steps, running: true }]);
+      await executeSteps(id, steps, []).catch((e) => {
+        setActs((a) => a.map((x) => (x.id === id ? { ...x, running: false, results: [{ step: steps[0], outcome: "mislukt" as const, message: errorText(e) }] } : x)));
+        return [];
+      });
+    }
+  };
+
+  // B382: na de uitkomst van een broncode-handeling die de AI zelf vroeg (zoeken, lezen) krijgt ARIA één
+  // automatische vervolgbeurt om erop te antwoorden: hooguit MAX_AUTO per vraag, nooit bij de noodstop. Er komt
+  // geen bericht van de gebruiker bij (de kern beantwoordt de laatste echte vraag met de uitkomst).
+  const autoSteps = useRef(0);
+  const questionSeq = useRef(0);
+  const followUp = async () => {
+    if (agent !== "aria" || autoSteps.current >= MAX_AUTO || stop?.active) return;
+    const question = questionSeq.current;
+    await recordChain.current;
+    // Het antwoord dat deze handeling aanvroeg kan nog afronden: even wachten (hooguit 10 seconden), niet overslaan.
+    for (let i = 0; sendingRef.current && i < 100; i++) await new Promise((r) => setTimeout(r, 100));
+    const convId = activeConvIdRef.current;
+    // Intussen een nieuwe vraag gesteld: die gaat voor, geen vervolgstap op de oude.
+    if (convId === null || sendingRef.current || stop?.active || autoSteps.current >= MAX_AUTO || question !== questionSeq.current) return;
+    autoSteps.current += 1;
+    sendingRef.current = true;
+    setPending("");
+    setStreamed("");
+    setError(null);
+    const req = ++viewReqRef.current;
+    try {
+      const turnId = Date.now() * 1000 + Math.floor(Math.random() * 1000);
+      turnRef.current = turnId;
+      setStoppable(true);
+      turnStart.current = Date.now();
+      setLiveTurn({ stages: [], thinking: "", ms: 0 });
+      const v = await backend.assistantAsk(agent, convId, ARIA_VERVOLG, (vis) => setStreamed(vis), [], turnId, onStage);
+      const answered = [...v.messages].reverse().find((m) => m.role === "assistent");
+      if (answered) setTyping({ id: answered.id, from: shownRef.current });
+      shownRef.current = 0;
+      if (req === viewReqRef.current) {
+        activeConvIdRef.current = v.conversation.id;
+        setView(v);
+        if (v.messages.length) lastMsgIdRef.current = v.messages[v.messages.length - 1].id;
+      }
+      setPending(null);
+      setStreamed("");
+      await afterAnswer(v, true);
+      await refreshList().catch(() => undefined);
+    } catch (e) {
+      setError(errorText(e));
+    } finally {
+      turnRef.current = null;
+      setStopping(false);
+      setStoppable(false);
+      sendingRef.current = false;
+      setPending(null);
+      setStreamed("");
+    }
+  };
+  const followUpRef = useRef(followUp);
+  followUpRef.current = followUp;
+
   // B308: direct door kunnen typen. Het invoerveld blijft bruikbaar terwijl ARIA antwoordt (versturen wacht
   // tot het antwoord klaar is; wat je typt blijft staan), krijgt na het antwoord de cursor terug, en een
   // letter die je typt terwijl nergens anders een invoerveld actief is, komt meteen in dit veld.
@@ -718,6 +847,11 @@ export function Chat({
   }, [compact]);
   const sendRef = useRef(send);
   sendRef.current = send;
+  // B415: Uitvoeren op een promptkaart: de prompt gaat rechtstreeks naar de AI (niet langs de vaste opdrachten).
+  const promptRunner = useMemo<PromptRunner | null>(
+    () => (agent === "aria" ? { run: (p: string) => void sendRef.current(runMessage(p), false, true), busy: pending !== null } : null),
+    [agent, pending],
+  );
 
   // B311: een afgeronde handeling (zoeken, openen, weer, bestanden) met de echte uitkomst in het gesprek
   // bewaren, zodat de AI bij een vervolgvraag weet wat ARIA deed en vond. Na elkaar, in volgorde; `send`
@@ -753,6 +887,12 @@ export function Chat({
       recordedActs.current.set(a.id, a.results.length);
       // Alleen bij het eerste deel de getypte opdracht.
       queueRecord(a.fromAi || done > 0 ? null : a.text, ariaRecordText(a.results.slice(done)), a.id);
+      // B382: zocht of las de AI zelf in de broncode, dan mag ze daarna verder met de uitkomst.
+      // B410: ook na het opzoeken (zoeken + lezen in één stap) antwoordt ARIA zelf met de gelezen bronnen.
+      // Ook na het terugkijken in eerdere gesprekken denkt ARIA zelf verder met de gevonden fragmenten.
+      if (a.fromAi && done === 0 && !cancelled.current[a.id] && (a.steps ?? []).some((st) => st.type === "arnetSourceSearch" || st.type === "arnetSourceRead" || st.type === "werkmapList" || st.type === "werkmapRead" || st.type === "werkmapSearch" || st.type === "readNamedDoc" || st.type === "readUrl" || st.type === "webSearch" || st.type === "webResearch" || st.type === "searchPastConversations")) {
+        void followUpRef.current();
+      }
     }
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [acts]);
@@ -884,11 +1024,19 @@ export function Chat({
     !!pending && !!lastShown && lastShown.role === "gebruiker" && lastShown.content.trim() === pending.trim();
 
   // B281: een ARIA-handeling staat in het gesprek waar hij gebeurde, niet vast onderaan.
-  const renderAct = (a: (typeof acts)[number]) => (
+  const renderAct = (a: (typeof acts)[number]) =>
+    // B407/B412: zocht of las ARIA zelf op internet, dan kleine werkstappen met de sites en hun logo (zoals bij nadenken) i.p.v. een opdrachtzin.
+    a.fromAi && isResearch(a.steps) ? (
+      <div key={a.id} className="chat-msg-group">
+        <div className="chat-msg bot">
+          <ResearchCard steps={a.steps!} results={a.results} running={a.running} />
+        </div>
+      </div>
+    ) : (
     <div key={a.id} className="chat-msg-group">
       <div className="chat-msg user">
         <div className="chat-bubble">
-          <p>{a.text}</p>
+          <p>{linkify(a.text)}</p>
         </div>
       </div>
       <div className="chat-msg bot">
@@ -911,7 +1059,9 @@ export function Chat({
               {a.results.map((r, i) => (
                 <li key={i}>
                   <span className={`badge ${r.outcome === "gelukt" ? "ok" : r.outcome === "onbekend" || r.outcome === "inloggen" ? "planned" : "danger"}`}>{t(`aria.state.${r.outcome}`)}</span>
-                  <span className="aria-act-msg">{r.message}</span>
+                  <div className="aria-act-msg">
+                    <MessageWithCode text={r.message} />
+                  </div>
                   {r.files && (
                     <ul className="aria-files" aria-label={r.message}>
                       {r.files.map((f) => (
@@ -964,12 +1114,36 @@ export function Chat({
                         const key = `${a.id}-${i}`;
                         setConfirmed((c) => ({ ...c, [key]: true }));
                         const res = await confirmAction(backend, r.confirm!);
-                        noteResult(key, res.message, a.id);
+                        const kind = r.confirm!.kind;
+                        if (a.fromAi && agent === "aria" && (kind === "arnetEdit" || kind === "arnetTest" || kind === "terminal")) {
+                          // B385: jouw klik (Toepassen, tests Bevestigen) komt als jouw opdracht in het gesprek; daarna gaat
+                          // ARIA verder met de uitkomst (weer hooguit MAX_AUTO stappen), bijv. tests voorstellen of de fout oplossen.
+                          setFileNote((n) => ({ ...n, [key]: res.message }));
+                          const c = r.confirm!;
+                          const label = c.kind === "arnetEdit" ? `Toepassen: ${c.path}` : c.kind === "terminal" ? `Uitvoeren in terminal: ${c.command}` : `Tests laten draaien (${c.kind === "arnetTest" ? c.target : ""})`;
+                          queueRecord(label, res.message, a.id);
+                          autoSteps.current = 0;
+                          void followUpRef.current();
+                        } else {
+                          noteResult(key, res.message, a.id);
+                        }
                         if (res.undo) setUndoItems((u) => ({ ...u, [key]: res.undo! }));
                         if (res.codeBackupId) setUndoCodeIds((u) => ({ ...u, [key]: res.codeBackupId! }));
                       }}
                     >
-                      {t("aria.confirm")}
+                      {r.confirm.kind === "arnetEdit" ? t("aria.apply") : r.confirm.kind === "terminal" ? t("aria.runCommand") : t("aria.confirm")}
+                    </button>
+                  )}
+                  {(r.confirm?.kind === "arnetEdit" || r.confirm?.kind === "terminal") && !confirmed[`${a.id}-${i}`] && (
+                    <button
+                      className="btn small ghost"
+                      onClick={() => {
+                        const key = `${a.id}-${i}`;
+                        setConfirmed((c) => ({ ...c, [key]: true }));
+                        noteResult(key, r.confirm?.kind === "terminal" ? t("aria.notRun") : t("aria.notApplied"), a.id);
+                      }}
+                    >
+                      {t("aria.dontApply")}
                     </button>
                   )}
                   {(r.undo ?? undoItems[`${a.id}-${i}`]) && !undone[`${a.id}-${i}`] && (
@@ -997,6 +1171,117 @@ export function Chat({
                     >
                       {t("aria.undo")}
                     </button>
+                  )}
+                  {r.diff && (
+                    <details className="aria-diff">
+                      <summary>Volledige diff</summary>
+                      <CodeBlock code={r.diff} lang="diff" />
+                    </details>
+                  )}
+                  {r.pastHits && r.pastHits.length > 0 && (
+                    <ul className="aria-files" aria-label="Gevonden eerdere gesprekken">
+                      {Array.from(new Map(r.pastHits.map((h) => [h.conversation_id, h])).values()).map((hit) => (
+                        <li key={hit.conversation_id}>
+                          <span className="aria-file-name">
+                            <strong>#{hit.conversation_id} · {hit.title}</strong> ({hit.date_label})
+                          </span>
+                          <button
+                            type="button"
+                            className="btn ghost small"
+                            aria-label={`Open gesprek #${hit.conversation_id}: ${hit.title}`}
+                            onClick={() => void open(hit.conversation_id)}
+                          >
+                            Open gesprek
+                          </button>
+                        </li>
+                      ))}
+                    </ul>
+                  )}
+                  {r.approvals && r.approvals.length > 0 && (
+                    <ul className="aria-files" aria-label="Openstaande goedkeuringen in het gesprek">
+                      {r.approvals.map((ap, idx) => {
+                        const aKey = `ap-${a.id}-${i}-${ap.id}`;
+                        return (
+                          <li key={ap.id}>
+                            <span className="aria-file-name">
+                              {idx + 1}. <strong>{ap.agent_name}</strong>: {ap.title}
+                            </span>
+                            {fileNote[aKey] ? (
+                              <span className="aria-file-note" role="status">{fileNote[aKey]}</span>
+                            ) : (
+                              <>
+                                <button
+                                  type="button"
+                                  className="btn primary small"
+                                  aria-label={`In chat goedkeuren: ${ap.title}`}
+                                  onClick={async () => {
+                                    try {
+                                      const res = await backend.decideApproval(ap.id, true);
+                                      onChange();
+                                      noteResult(aKey, res.status === "geblokkeerd" ? `Geblokkeerd: ${res.reason ?? "limiet"}` : `Goedgekeurd: ${ap.title}`, a.id);
+                                    } catch (e) {
+                                      noteResult(aKey, errorText(e), a.id);
+                                    }
+                                  }}
+                                >
+                                  Goedkeuren
+                                </button>
+                                <button
+                                  type="button"
+                                  className="btn ghost small"
+                                  aria-label={`In chat afwijzen: ${ap.title}`}
+                                  onClick={async () => {
+                                    try {
+                                      await backend.decideApproval(ap.id, false);
+                                      onChange();
+                                      noteResult(aKey, `Afgewezen: ${ap.title}`, a.id);
+                                    } catch (e) {
+                                      noteResult(aKey, errorText(e), a.id);
+                                    }
+                                  }}
+                                >
+                                  Afwijzen
+                                </button>
+                              </>
+                            )}
+                          </li>
+                        );
+                      })}
+                    </ul>
+                  )}
+                  {r.blockedWork && r.blockedWork.length > 0 && (
+                    <ul className="aria-files" aria-label="Opdrachten die bij jou liggen">
+                      {r.blockedWork.map((bw, idx) => {
+                        const bKey = `bw-${a.id}-${i}-${bw.id}`;
+                        return (
+                          <li key={bw.id}>
+                            <span className="aria-file-name">
+                              {idx + 1}. <strong>{bw.agent_name}</strong>: {bw.title}
+                            </span>
+                            {fileNote[bKey] ? (
+                              <span className="aria-file-note" role="status">{fileNote[bKey]}</span>
+                            ) : (
+                              <button
+                                type="button"
+                                className="btn small"
+                                aria-label={`Laat ARIA hervatten: ${bw.title}`}
+                                onClick={async () => {
+                                  try {
+                                    await backend.workRetry(bw.id);
+                                    onChange();
+                                    noteResult(bKey, `Opnieuw gestart: ${bw.title}`, a.id);
+                                  } catch (e) {
+                                    noteResult(bKey, errorText(e), a.id);
+                                  }
+                                }}
+                              >
+                                Laat ARIA uitvoeren
+                              </button>
+                            )}
+                          </li>
+                        );
+                      })}
+                    </ul>
                   )}
                   {r.links && r.links.length > 0 && (
                     <ul className="aria-files" aria-label="Links op deze pagina">
@@ -1046,6 +1331,7 @@ export function Chat({
   const messageIds = new Set(messages.map((m) => m.id));
 
   return (
+    <PromptRunContext.Provider value={promptRunner}>
     <div className={`chat${compact ? " compact" : ""}${rail ? " in-rail" : ""}`} role="region" aria-label={`Gesprek met ${name}`}>
       {!compact && !hideBar && (
         <div className="chat-bar">
@@ -1146,7 +1432,7 @@ export function Chat({
                 </form>
               ) : m.role === "gebruiker" ? (
                 <>
-                  <p>{m.content}</p>
+                  <p>{linkify(m.content)}</p>
                   {(view?.attachments ?? []).some((a) => a.message_id === m.id) && (
                     <ul className="chat-attached" aria-label="Bijlagen bij dit bericht">
                       {(view?.attachments ?? []).filter((a) => a.message_id === m.id).map((a) => (
@@ -1165,10 +1451,38 @@ export function Chat({
                   <BotText text={m.content} backend={backend} onOpenFiles={openFilesPage} />
                 )
               )}
-              {m.created_at && !compact && !rail && (
-                <time className="chat-time" dateTime={m.created_at}>
-                  {formatDateTime(m.created_at)}
-                </time>
+              {m.role === "assistent" && m.sources?.short_line && (
+                <details className="chat-sources">
+                  <summary>{m.sources.short_line}</summary>
+                  {m.sources.items.length > 0 && (
+                    <ul>
+                      {m.sources.items.map((src, idx) => (
+                        <li key={`${src.soort}-${idx}`}>
+                          <strong>{src.label}:</strong> {src.detail}
+                        </li>
+                      ))}
+                    </ul>
+                  )}
+                </details>
+              )}
+              {(m.created_at || (m.role === "assistent" && m.model_used)) && !compact && !rail && (
+                <div className="chat-meta">
+                  {m.created_at && (
+                    <time className="chat-time" dateTime={m.created_at}>
+                      {formatDateTime(m.created_at)}
+                    </time>
+                  )}
+                  {m.role === "assistent" && m.model_used && (
+                    <span className="chat-model" title="Model dat dit antwoord schreef">
+                      {m.model_used}
+                    </span>
+                  )}
+                </div>
+              )}
+              {m.role === "assistent" && m.model_used && (compact || rail) && (
+                <span className="chat-model" title="Model dat dit antwoord schreef">
+                  {m.model_used}
+                </span>
               )}
             </div>
             {!compact && editing?.id !== m.id && (
@@ -1195,9 +1509,9 @@ export function Chat({
           </Fragment>
         ))}
         {acts.filter((a) => !messageIds.has(a.after)).map(renderAct)}
-        {pending && !acts.some((a) => a.results === null || a.running) && (
+        {pending !== null && !acts.some((a) => a.results === null || a.running) && (
           <>
-            {!pendingAlreadySaved && (
+            {pending && !pendingAlreadySaved && (
               <div className="chat-msg user">
                 <div className="chat-bubble">
                   <p>{pending}</p>
@@ -1369,5 +1683,6 @@ export function Chat({
         )}
       </form>
     </div>
+    </PromptRunContext.Provider>
   );
 }

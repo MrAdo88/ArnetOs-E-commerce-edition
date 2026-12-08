@@ -65,8 +65,26 @@ fn mb(v: &Value) -> u64 {
     v.as_u64().unwrap_or(0) / (1024 * 1024)
 }
 
+fn parse_loaded(v: &Value) -> Vec<Loaded> {
+    v["models"]
+        .as_array()
+        .into_iter()
+        .flatten()
+        .map(|m| Loaded { name: m["name"].as_str().unwrap_or("").into(), size_mb: mb(&m["size"]), vram_mb: mb(&m["size_vram"]), expires_at: m["expires_at"].as_str().unwrap_or("").into() })
+        .collect()
+}
+
+/// Alleen de geladen modellen: zonder de trage modellenlijst van `status`.
+pub fn geladen(url: &str) -> Result<Vec<Loaded>, String> {
+    let v: Value = crate::http::agent(Duration::from_secs(5)).get(&format!("{}/api/ps", base(url))).call().map_err(err)?.into_json().map_err(|_| "Er antwoordt iets, maar het is geen Ollama".to_string())?;
+    Ok(parse_loaded(&v))
+}
+
 pub fn status(url: &str) -> Status {
-    let get = |path: &str| -> Result<Value, String> { crate::http::agent(Duration::from_secs(5)).get(&format!("{}{path}", base(url))).call().map_err(err)?.into_json().map_err(|_| "Er antwoordt iets, maar het is geen Ollama".to_string()) };
+    // `/api/version` zegt of Ollama draait en is altijd snel; de lijst met modellen (`/api/tags`) leest
+    // alle modelbestanden en duurt met veel modellen op een drukke computer soms 5–10 seconden.
+    let get_within = |path: &str, secs: u64| -> Result<Value, String> { crate::http::agent(Duration::from_secs(secs)).get(&format!("{}{path}", base(url))).call().map_err(err)?.into_json().map_err(|_| "Er antwoordt iets, maar het is geen Ollama".to_string()) };
+    let get = |path: &str| get_within(path, if path == "/api/tags" { 9 } else { 5 });
     let version = match get("/api/version") {
         Ok(v) => v["version"].as_str().map(str::to_string),
         Err(e) => return Status { running: false, version: None, models: vec![], loaded: vec![], message: e },
@@ -87,16 +105,7 @@ pub fn status(url: &str) -> Status {
                 .collect()
         })
         .unwrap_or_default();
-    let loaded: Vec<Loaded> = get("/api/ps")
-        .map(|v| {
-            v["models"]
-                .as_array()
-                .into_iter()
-                .flatten()
-                .map(|m| Loaded { name: m["name"].as_str().unwrap_or("").into(), size_mb: mb(&m["size"]), vram_mb: mb(&m["size_vram"]), expires_at: m["expires_at"].as_str().unwrap_or("").into() })
-                .collect()
-        })
-        .unwrap_or_default();
+    let loaded = get("/api/ps").map(|v| parse_loaded(&v)).unwrap_or_default();
     let message = if models.is_empty() { "Ollama draait, maar er is nog geen model gedownload".to_string() } else { format!("Ollama draait met {} model(len)", models.len()) };
     Status { running: true, version, models, loaded, message }
 }
@@ -144,13 +153,16 @@ pub struct Recommendation {
     pub installed: bool,
 }
 
+/// Vanaf zoveel videogeheugen telt een aparte kaart mee voor taalmodellen (ook voor `resourcemonitor::gpu_lagen`).
+pub const MIN_VRAM_MB: u64 = 4_000;
+
 /// Geheugen dat een model kan gebruiken: videogeheugen als dat er is (Apple: gedeeld werkgeheugen),
 /// anders het werkgeheugen min wat het systeem zelf nodig heeft.
 pub fn usable_mb(hw: &crate::studio_engine::Hardware) -> Option<u64> {
     let vram = hw.gpus.iter().filter(|g| g.vendor == "nvidia" || g.vendor == "amd").filter_map(|g| g.vram_mb).max();
     match (hw.unified_memory, vram, hw.ram_mb) {
         (true, _, Some(ram)) => Some(ram * 3 / 4),
-        (_, Some(v), Some(ram)) if v >= 4_000 => Some(v.max(ram / 2)),
+        (_, Some(v), Some(ram)) if v >= MIN_VRAM_MB => Some(v.max(ram / 2)),
         (_, _, Some(ram)) => Some(ram.saturating_sub(3_000)),
         (_, Some(v), None) => Some(v),
         _ => None,
@@ -162,7 +174,7 @@ const PROCESSOR_ONLY_MAX_MB: u64 = 7_000;
 
 /// Rekent een videokaart (of het gedeelde geheugen van Apple Silicon) mee? Zelfde grens als `usable_mb`.
 fn accelerated(hw: &crate::studio_engine::Hardware) -> bool {
-    hw.unified_memory || hw.gpus.iter().filter(|g| g.vendor == "nvidia" || g.vendor == "amd").filter_map(|g| g.vram_mb).any(|v| v >= 4_000)
+    hw.unified_memory || hw.gpus.iter().filter(|g| g.vendor == "nvidia" || g.vendor == "amd").filter_map(|g| g.vram_mb).any(|v| v >= MIN_VRAM_MB)
 }
 
 /// B253 (klantsimulatie ARIA-009): eerlijk zeggen wat je van de snelheid mag verwachten, vóór je een lokaal
@@ -242,12 +254,13 @@ pub fn pull(paths: &Paths, url: &str, name: &str, progress: &mut dyn FnMut(&str,
     Err("De download stopte voordat Ollama 'klaar' meldde; probeer opnieuw (Ollama gaat verder waar hij was)".into())
 }
 
-// --- Eigen model toevoegen: Dunky (B346) ---
+// --- Eigen modellen toevoegen: Dunky (B346) en The Mule (B421) ---
 
 /// Een ARNET-model dat niet uit de Ollama-bibliotheek komt maar als los bestand (GGUF) wordt aangeleverd.
 /// Ollama kan geen losse adapters meer laden ("LoRA adapters are no longer supported", gezien met Ollama
 /// 0.40), dus het hele samengevoegde model gaat erin. Alleen een bestand met precies dit controlegetal wordt
-/// toegevoegd: dat is het bestand dat gemeten is (`tools/dunky/trainingsverslag-v0.7.json`).
+/// toegevoegd: dat is het bestand dat gemeten is (zie `tools/dunky/trainingsverslag-v0.7.json` en
+/// `tools/mule/trainingsverslag-v0.3.json`).
 #[derive(Clone, Copy, Debug, PartialEq, Serialize)]
 pub struct EigenModel {
     /// Naam in Ollama, bijv. "dunky:v0.7".
@@ -277,8 +290,23 @@ pub const DUNKY: EigenModel = EigenModel {
     modelfile: include_str!("../../../tools/dunky/Modelfile.dunky-v0.1"),
 };
 
+/// The Mule v0.3 (B441): ARNET's eigen bijgetrainde 7B-model voor ARIA op basis van Qwen2.5-7B-Instruct
+/// (Apache-2.0) en eigen voorbeelden op de B403-compacte prompt in `tools/mule/maak_v03_data.py` (zonder
+/// Claude/OpenAI-uitvoer). Nog niet openbaar uitgebracht (wacht op release-besluit); lokaal toe te voegen met
+/// SHA-256-controle via `mule_toevoegen`.
+pub const MULE: EigenModel = EigenModel {
+    naam: "mule:v0.3",
+    bestand: "mule-v0.3-q4_k_m.gguf",
+    sha256: "7fde6dbb6e94ec5ff1d0dc9450c22be698b2551f1ce509b0f1444a0a403051f4",
+    bytes: 4_683_073_632,
+    uitleg: "The Mule v0.3 (proefversie, B441): ARNET's eigen bijgetrainde 7B-model voor ARIA op basis van Qwen2.5-7B-Instruct (Apache-2.0) en eigen voorbeelden uit de repo op de compacte B403-prompt (zonder Claude/OpenAI-uitvoer). Lokaal gemeten als sterker dan ongetraind qwen2.5:7b en mule:v0.2 op B403; nog niet openbaar uitgebracht.",
+    download: "",
+    // Exact hetzelfde gespreksformaat en instructie als qwen2.5:7b en de v0.3-meting.
+    modelfile: include_str!("../../../tools/mule/Modelfile.mule"),
+};
+
 /// TEMPLATE en SYSTEM uit een Modelfile halen (de rest, zoals FROM, regelt `eigen_model_toevoegen`).
-/// PARAMETER-regels worden niet overgenomen; het Dunky-Modelfile heeft er geen.
+/// PARAMETER-regels worden niet overgenomen; de eigen Modelfiles (Dunky en The Mule) hebben er geen.
 pub fn modelfile_delen(modelfile: &str) -> Result<(String, String), String> {
     let template = modelfile
         .split_once("TEMPLATE \"\"\"")
@@ -311,13 +339,14 @@ fn sha256_bestand(pad: &std::path::Path) -> Result<String, String> {
 
 /// Foutmelding bij het toevoegen van een eigen model: een 404 betekent hier niet "onbekende modelnaam" maar dat
 /// deze Ollama het niet kan (te oud).
-fn eigen_err(e: ureq::Error) -> String {
+fn eigen_err(e: ureq::Error, bytes: u64) -> String {
+    let ruimte_gb = bytes.div_ceil(1_000_000_000).max(2);
     match e {
         ureq::Error::Status(404 | 405, _) => "Deze Ollama kan geen eigen modelbestand toevoegen (te oud?). Werk Ollama bij via ollama.com/download en probeer opnieuw.".into(),
         ureq::Error::Status(code, r) => {
             let v: Value = r.into_json().unwrap_or(Value::Null);
             let detail = v["error"].as_str().map(|e| format!(" ({e})")).unwrap_or_default();
-            format!("Ollama kon het model niet toevoegen, foutcode {code}{detail}. Is er genoeg vrije schijfruimte (± 2 GB) en is Ollama bijgewerkt?")
+            format!("Ollama kon het model niet toevoegen, foutcode {code}{detail}. Is er genoeg vrije schijfruimte (± {ruimte_gb} GB) en is Ollama bijgewerkt?")
         }
         other => err(other),
     }
@@ -349,7 +378,7 @@ pub fn eigen_model_toevoegen(paths: &Paths, url: &str, model: &EigenModel, pad: 
         let heeft = match crate::http::agent(Duration::from_secs(30)).request("HEAD", &blob).call() {
             Ok(_) => true,
             Err(ureq::Error::Status(404, _)) => false,
-            Err(e) => return Err(eigen_err(e)),
+            Err(e) => return Err(eigen_err(e, model.bytes)),
         };
         if !heeft {
             voortgang("aan Ollama geven");
@@ -360,13 +389,13 @@ pub fn eigen_model_toevoegen(paths: &Paths, url: &str, model: &EigenModel, pad: 
                 .post(&blob)
                 .set("Content-Length", &grootte.to_string())
                 .send(f)
-                .map_err(eigen_err)?;
+                .map_err(|e| eigen_err(e, model.bytes))?;
         }
         voortgang("model maken");
         let r = crate::http::agent(Duration::from_secs(600))
             .post(&format!("{}/api/create", base(url)))
             .send_json(json!({ "model": naam, "files": { model.bestand: digest }, "template": template, "system": system, "stream": false }))
-            .map_err(eigen_err)?;
+            .map_err(|e| eigen_err(e, model.bytes))?;
         let v: Value = r.into_json().map_err(|e| format!("Antwoord van Ollama onleesbaar: {e}"))?;
         if let Some(e) = v["error"].as_str() {
             return Err(format!("Ollama kon het model niet toevoegen: {e}"));
@@ -390,6 +419,13 @@ pub fn eigen_model_toevoegen(paths: &Paths, url: &str, model: &EigenModel, pad: 
 pub fn dunky_toevoegen(paths: &Paths, pad: &std::path::Path, voortgang: &mut dyn FnMut(&str)) -> Result<String, String> {
     let url = crate::store::load_settings(paths)?.ollama_url;
     eigen_model_toevoegen(paths, &url, &DUNKY, pad, voortgang)
+}
+
+/// The Mule v0.3 toevoegen vanuit een gekozen lokaal GGUF-bestand met SHA-256-controle (B441, vervolg B421).
+/// Één brein (B208): een gewoon Ollama-model, geen tweede router of geheugen.
+pub fn mule_toevoegen(paths: &Paths, pad: &std::path::Path, voortgang: &mut dyn FnMut(&str)) -> Result<String, String> {
+    let url = crate::store::load_settings(paths)?.ollama_url;
+    eigen_model_toevoegen(paths, &url, &MULE, pad, voortgang)
 }
 
 pub fn delete(paths: &Paths, url: &str, name: &str) -> Result<(), String> {
@@ -418,7 +454,11 @@ pub struct Benchmark {
 
 pub fn benchmark(paths: &Paths, url: &str, name: &str) -> Result<Benchmark, String> {
     let name = check_name(name)?;
-    let body = json!({ "model": name, "prompt": "Noem in één zin drie voordelen van een kleine webwinkel.", "stream": false, "options": { "num_predict": 64 } });
+    let mut body = json!({ "model": name, "prompt": "Noem in één zin drie voordelen van een kleine webwinkel.", "stream": false, "options": { "num_predict": 64 } });
+    // Meten zoals ARNET het model echt gebruikt (videokaartbeveiliging).
+    if let Some(n) = crate::store::load_settings(paths).ok().and_then(|s| crate::resourcemonitor::gpu_lagen(&s)) {
+        body["options"]["num_gpu"] = json!(n);
+    }
     let v: Value = crate::http::agent(Duration::from_secs(600)).post(&format!("{}/api/generate", base(url))).send_json(body).map_err(err)?.into_json().map_err(|_| "Ollama gaf een onverwacht antwoord".to_string())?;
     let ns = |k: &str| v[k].as_f64().unwrap_or(0.0) / 1e9;
     let eval = ns("eval_duration");
@@ -613,6 +653,15 @@ mod tests {
         let (template, system) = modelfile_delen(DUNKY.modelfile).unwrap();
         assert!(template.contains("<|im_start|>assistant") && system.starts_with("You are Qwen"));
         assert_eq!(DUNKY.sha256.len(), 64);
+        // Het echte Mule v0.3-Modelfile (B441) is leesbaar en MULE wijst exact naar gguf_q4_k_m_sha256.
+        let (mule_tpl, mule_sys) = modelfile_delen(MULE.modelfile).unwrap();
+        assert!(mule_tpl.contains("<|im_start|>assistant") && mule_sys.starts_with("You are Qwen"));
+        assert_eq!(MULE.sha256.len(), 64);
+        assert_eq!(MULE.bytes, 4_683_073_632);
+        let verslag: Value = serde_json::from_str(include_str!("../../../tools/mule/trainingsverslag-v0.3.json")).unwrap();
+        assert_eq!(verslag["gguf_q4_k_m_sha256"].as_str(), Some(MULE.sha256), "MULE.sha256 moet exact gelijk zijn aan gguf_q4_k_m_sha256");
+        // Directe aanroep op mule_toevoegen weigert een bestand met verkeerde grootte voordat Ollama wordt aangeroepen.
+        assert!(mule_toevoegen(&p, &pad, &mut |_| {}).unwrap_err().contains("niet het juiste bestand"));
         // De demo-backend kent hetzelfde bestand (CLAUDE.md: mock.ts volgt de kern).
         let mock = include_str!("../../../apps/command-center/src/lib/mock.ts");
         assert!(mock.contains(DUNKY.sha256) && mock.contains(&format!("naam: \"{}\"", DUNKY.naam)) && mock.contains("bytes: 1_646_572_736") && DUNKY.bytes == 1_646_572_736 && mock.contains(DUNKY.uitleg) && mock.contains(DUNKY.download));
