@@ -238,6 +238,23 @@ pub fn collect(conn: &Connection, settings: &Settings) -> Result<usize, String> 
             let who = if name.is_empty() { addr } else { name };
             add("klantvraag", format!("klant:{id}"), format!("Klantvraag van {who}: {subject} — conceptantwoord staat klaar bij Klantenservice"))?;
         }
+        // B458: onzekere verzendingen (time-out/herstart tijdens versturen, B93) eenmalig melden zodat ze niet stil blijven hangen.
+        let mut stmt_unc = conn
+            .prepare("SELECT id, from_name, from_addr, subject FROM support_messages WHERE status = 'onzeker' ORDER BY id")
+            .map_err(err)?;
+        let uncertain_rows: Vec<(i64, String, String, String)> = stmt_unc
+            .query_map([], |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?, r.get(3)?)))
+            .map_err(err)?
+            .collect::<Result<_, _>>()
+            .map_err(err)?;
+        for (id, name, addr, subject) in uncertain_rows {
+            let who = if name.is_empty() { addr } else { name };
+            add(
+                "klantvraag",
+                format!("klant_onzeker:{id}"),
+                format!("Verzending onzeker — klantvraag van {who}: {subject}. Kijk eerst in je verzonden mail voordat je opnieuw stuurt (Klantenservice)."),
+            )?;
+        }
     }
 
     if settings.notify_stream {
@@ -282,6 +299,33 @@ pub fn collect(conn: &Connection, settings: &Settings) -> Result<usize, String> 
                     "Regel verlopen — {}: bron voor het laatst nagekeken op {checked} (langer dan {} dagen geleden). Kijk de bron na bij Geheugen voordat agents hem weer gebruiken.",
                     m.title,
                     crate::geheugen::RULE_STALE_DAYS
+                ),
+            )?;
+        }
+        // B458: verlopen offertes en geaccepteerde offertes die nog niet gefactureerd zijn (hooguit één melding per offerte).
+        let q_summary = crate::offertes::open_quotes_summary(conn)?;
+        for q in q_summary.expired {
+            add(
+                "offerte",
+                format!("offerte_verlopen:{}:{}", q.id, q.valid_until),
+                format!(
+                    "Offerte verlopen — {} ({}): geldig t/m {} ({}). Volg op of pas de status aan bij Offertes.",
+                    q.number,
+                    q.relation_name,
+                    q.valid_until,
+                    euro(q.totals.total_cents)
+                ),
+            )?;
+        }
+        for q in q_summary.accepted_uninvoiced {
+            add(
+                "offerte",
+                format!("offerte_factureren:{}", q.id),
+                format!(
+                    "Offerte geaccepteerd — {} ({}, {}): klaar om een conceptfactuur van te maken bij Offertes.",
+                    q.number,
+                    q.relation_name,
+                    euro(q.totals.total_cents)
                 ),
             )?;
         }
@@ -1077,5 +1121,60 @@ mod tests {
         let newer_old_day = dagen_terug(crate::geheugen::RULE_STALE_DAYS + 2);
         conn.execute("UPDATE agent_memories SET checked_at = ?1 WHERE id = ?2", params![newer_old_day, stale.id]).unwrap();
         assert_eq!(collect(&conn, &on).unwrap(), 1);
+    }
+
+    #[test]
+    fn b458_collect_warns_once_for_uncertain_support_and_expired_or_accepted_quotes() {
+        let (_d, p, conn) = setup();
+        // Onzekere klantvraag (time-out tijdens verzenden).
+        conn.execute(
+            "INSERT INTO support_messages (message_key, message_id, from_addr, from_name, subject, received_at, body, category, order_ref, status, draft, created_at) VALUES (?1, ?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?5)",
+            params!["u1", "sara@klant.nl", "Sara", "Pakket kwijt", "2026-12-08T01:00:00Z", "Help", "Klacht", Option::<String>::None, crate::klantenservice::ONZEKER, "Antwoord"],
+        )
+        .unwrap();
+        // Relatie + één verlopen verstuurde offerte + één geaccepteerde nog niet gefactureerde offerte + één concept (geen melding).
+        let rel = crate::relaties::create(
+            &conn,
+            &p,
+            &crate::relaties::RelationInput {
+                kind: crate::relaties::KLANT.into(),
+                name: "Bakkerij Noord".into(),
+                contact: "Piet".into(),
+                email: "piet@bakkerijnoord.nl".into(),
+                address: "Dorpstraat 2".into(),
+                payment_days: 14,
+                ..Default::default()
+            },
+        )
+        .unwrap();
+        let make_q = |title: &str| crate::offertes::NewQuote {
+            relation_id: rel.id,
+            title: title.into(),
+            intro: String::new(),
+            valid_days: 14,
+            lines: vec![crate::facturatie::Line {
+                description: "Advies".into(),
+                quantity: 1,
+                unit_cents: 50_000,
+                vat_code: crate::boekhouding::HOOG.into(),
+            }],
+        };
+        let exp = crate::offertes::create_on(&conn, &p, &make_q("Oude website"), chrono::NaiveDate::from_ymd_opt(2020, 1, 1).unwrap()).unwrap();
+        crate::offertes::set_status(&conn, &p, exp.id, crate::offertes::VERSTUURD).unwrap();
+        let acc = crate::offertes::create(&conn, &p, &make_q("Nieuwe webshop")).unwrap();
+        crate::offertes::set_status(&conn, &p, acc.id, crate::offertes::GEACCEPTEERD).unwrap();
+        let _draft = crate::offertes::create(&conn, &p, &make_q("Concept")).unwrap();
+
+        let off = Settings { notify_support: false, notify_briefing: false, notify_tax: false, ..Settings::default() };
+        assert_eq!(collect(&conn, &off).unwrap(), 0);
+
+        let on = Settings { notify_support: true, notify_briefing: true, notify_tax: false, ..Settings::default() };
+        assert_eq!(collect(&conn, &on).unwrap(), 3);
+        assert_eq!(collect(&conn, &on).unwrap(), 0, "geen dubbele meldingen bij herhaald verzamelen");
+
+        let items = list(&conn, 10).unwrap();
+        assert!(items.iter().any(|n| n.kind == "klantvraag" && n.text.contains("Verzending onzeker") && n.text.contains("Sara")));
+        assert!(items.iter().any(|n| n.kind == "offerte" && n.text.contains("Offerte verlopen") && n.text.contains(&exp.number)));
+        assert!(items.iter().any(|n| n.kind == "offerte" && n.text.contains("Offerte geaccepteerd") && n.text.contains(&acc.number)));
     }
 }

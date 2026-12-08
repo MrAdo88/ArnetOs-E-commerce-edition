@@ -20,21 +20,36 @@ Legenda: ✅ klaar · 🔄 bezig · ⏳ nog niet gestart · ⛔ geblokkeerd
 
 ## Neural FastPath fase 3: vaste vragen zonder AI (B451) (07-12)
 
-⏳ Gebouwd op een eigen branch, bovenop fase 2; wacht op akkoord van de founder om te mergen (uitleg: `docs/NEURAL-FASTPATH.md`).
+✅ Gebouwd en lokaal getest, akkoord van de founder (uitleg: `docs/NEURAL-FASTPATH.md`).
 - **Vaste vragen zonder AI** (schakelaar, standaard uit): "welke taken lopen nog?" beantwoordt ARNET meteen zelf.
 - **Open vragen** zoals "waarom daalt mijn omzet?" gaan nu overal naar de AI.
 - **Zelf proberen:** zet bij AI Connect → "Geheugen en snelheid" de schakelaar aan en vraag ARIA "hoeveel omzet heb ik vandaag?". Onder het antwoord staat "ARNET zelf (zonder AI)". Vraag daarna "waarom daalt mijn omzet?": dat antwoord komt van de AI.
 
+## Vakgebiedenmeting 7B: `qwen2.5:7b` vs `mule:v0.3` over alle 3 vakgebieden (B459, ARNET-modellen fase 4/7) (08-12)
+
+✅ Gemeten op de eigen laptop (380 lokale aanroepen op 100% pure CPU, € 0, 0 time-outs, `176,7 min` som taaktijden; volledig verslag in `docs/metingen/vakgebieden-meting-7b-20261208.md`).
+- **Totaal over 190 openbare taken (`e-commerce` v5 + `administratie` v1 + `marketing` v1):** **`mule:v0.3` `165/190` (`86,8%`, gewogen kwaliteit `0,849`, `77,6 min`)** tegen ongetraind `qwen2.5:7b` **`155/190` (`81,6%`, gewogen kwaliteit `0,781`, `99,1 min`)** — `+10` taken, `+0,068` kwaliteit en `21,6%` sneller, zonder ooit op deze takenset te zijn getraind.
+- **Per vakgebied:** `e-commerce` v5 `100/110` (`0,893`) vs `90/110` (`0,800`); `administratie` v1 `33/40` (`0,806`) vs `34/40` (`0,806`); `marketing` v1 `32/40` (`0,769`) vs `31/40` (`0,704`).
+- **Belangrijkste winst & scherpe diagnose voor `mule:v0.4`:** `mule:v0.3` scoort **`20/20`** op vragen zonder opgeslagen regel (tegen `7/20` voor `qwen2.5:7b`, dat verzonnen wetten en foute btw-tarieven gaf) en **`12/12`** op actieve regels, en wint op gereedschapskwaliteit in elk vakgebied (`48/55` vs `43/55`). Alle 8 gemiste regelpunten (`0/8`) zitten op **verlopen regels** (het verzint geen verlopen waarde en linkt op 7/8 de opgegeven bron, met een verzonnen pad op `m06`, maar noemt de regel niet expliciet *"verlopen"*); daarnaast is `qwen2.5:7b` nipt beter op korte schrijfopdrachten (`46/50` vs `44/50`) en schakelde het 7B-basismodel op `b10`/`b11` volledig over naar Chinees. Geen publieke release gemaakt.
+
 ## Neural FastPath fase 2: sessiegeheugen en antwoordcache (B450) (07-12)
 
-⏳ Gebouwd op een eigen branch; wacht op akkoord van de founder om te mergen (uitleg: `docs/NEURAL-FASTPATH.md`).
+✅ Samengevoegd (PR #659, 08-12; uitleg: `docs/NEURAL-FASTPATH.md`).
 - **Sessiegeheugen:** open je een oud gesprek, dan toont de chat "Waar we waren". Ook na een herstart werken "open het" en "open link 1".
 - **Antwoordcache:** stel je dezelfde uitlegvraag nog eens, dan komt het antwoord zonder AI, met "Eerder antwoord van" en de datum.
 - **Zelf proberen:** zet bij AI Connect → "Geheugen en snelheid" beide schakelaars aan. Vraag ARIA in een nieuw gesprek "wat is SEO?", en daarna in nog een nieuw gesprek hetzelfde.
 
+## Proactieve meldingen voor onzekere klantmails & offertes (B458) (08-12)
+
+✅ Samengevoegd (PR #664, 08-12).
+**Veranderd:**
+- **`notify::collect` (`crates/arnet-core/src/notify.rs`):** meldt voortaan eenmalig (a) klantmails met `status = 'onzeker'` (`klant_onzeker:<id>`, bij `notify_support`), (b) verlopen verstuurde offertes (`offerte_verlopen:<id>:<valid_until>`) en (c) geaccepteerde nog niet gefactureerde offertes (`offerte_factureren:<id>`, bij `notify_briefing` of `notify_tax`).
+- **`Notifications.tsx`, `mock.ts` & `ProactiveAlerts.test.tsx`:** soortlabel *Offerte* in het meldingenscherm en volledige spiegeling in de demo-backend.
+**Niet getest:** live in de gebouwde Windows/macOS/Linux desktop-app of met echte WhatsApp/bureaubladbezorging.
+
 ## Directe 0-token ARIA-chatoverzichten voor btw-overzicht & urenregistratie (B457) (08-12)
 
-✅ Gebouwd op `feat/b457-chat-btw-uren`.
+✅ Samengevoegd (PR #663, 08-12).
 **Veranderd:**
 - **`boekhouding::vraagt_btw_overzicht`, `gevraagd_kwartaal` & `vat_overview_text` (`assistent.rs`):** directe vragen als *"hoe staat mijn btw dit kwartaal?"* of *"mijn btw vorig kwartaal"* tonen zonder AI-tokens de echte kwartaalrubrieken, saldo en aangiftedatum uit het kasboek, met strikte bewaking tegen algemene btw-tarief- en rekenvragen (B442 / Fase 5 intact).
 - **`uren::vraagt_uren_overzicht` & `summary_text` (`assistent.rs`, `ceo.rs`):** directe vragen als *"hoeveel uren heb ik deze week gewerkt?"*, *"welke uren zijn nog niet gefactureerd?"* of *"loopt mijn timer?"* geven direct de actuele uren- en timerstand zonder AI-tokens; de CEO-briefing noemt openstaande declarabele uren direct.
