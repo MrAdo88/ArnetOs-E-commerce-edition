@@ -309,9 +309,20 @@ fn parse_time(l: &str) -> Option<String> {
 /// Bewust eenvoudig en voorspelbaar: wat niet herkend wordt, maakt de gebruiker in Automatiseringen.
 pub fn parse_schedule(text: &str) -> Option<Schedule> {
     let l = format!(" {} ", text.to_lowercase().replace(['.', '!', '?'], " "));
-    let time = parse_time(&l).unwrap_or_else(|| "09:00".into());
+    let explicit_time = parse_time(&l);
+    let time = explicit_time.clone().unwrap_or_else(|| "09:00".into());
+    // B443: "dagelijks gebruik", "wekelijkse omzet" of "maandelijkse kosten" is geen verzoek om iets te herhalen.
+    // Een bijvoeglijk "dagelijks/wekelijks/maandelijks" telt alleen met een tijd, "elke/iedere", of iets dat je
+    // terugkerend laat maken of sturen (overzicht, rapport, mail, herinnering, …).
+    const TERUGKEREND: [&str; 22] = [
+        "overzicht", "rapport", "report", "briefing", "samenvatting", "summary", "mail", "bericht", "herinnering", "reminder", "update",
+        "controle", "check", "back-up", "backup", "nieuwsbrief", "newsletter", "post", "digest", "lijst", "export", "taak",
+    ];
+    let woorden: Vec<&str> = l.split(|c: char| !c.is_alphanumeric() && c != '-').filter(|w| !w.is_empty()).collect();
+    let periodiek_ok = explicit_time.is_some() || woorden.iter().any(|w| TERUGKEREND.iter().any(|t| w.starts_with(t)));
     // Hele woorden (B345): "welke" bevat "elke", maar is geen herhaling.
     let every = l.split(|c: char| !c.is_alphanumeric()).any(|w| ["iedere", "elke", "every", "each"].contains(&w));
+    let periodiek_ok = periodiek_ok || every;
     let mut s = Schedule { time, ..Schedule::default() };
     let days: Vec<u8> = (0..7u8)
         .filter(|i| {
@@ -323,15 +334,15 @@ pub fn parse_schedule(text: &str) -> Option<Schedule> {
     let plural_day = DAYS_NL.iter().any(|d| l.contains(&format!("{d}en "))) || DAYS_EN.iter().any(|d| l.contains(&format!("{d}s ")));
     if l.contains("werkdag") || l.contains("weekday") || l.contains("doordeweeks") {
         s.kind = "werkdagen".into();
-    } else if !days.is_empty() && (every || plural_day || l.contains("wekelijks") || l.contains("weekly")) {
+    } else if !days.is_empty() && (every || plural_day || (periodiek_ok && (l.contains("wekelijks") || l.contains("weekly")))) {
         s.kind = "wekelijks".into();
         s.days = days;
-    } else if l.contains("dagelijks") || l.contains("daily") || every && (l.contains(" dag ") || l.contains(" ochtend") || l.contains(" day ") || l.contains(" morning")) {
+    } else if periodiek_ok && (l.contains("dagelijks") || l.contains("daily")) || every && (l.contains(" dag ") || l.contains(" ochtend") || l.contains(" day ") || l.contains(" morning")) {
         s.kind = "dagelijks".into();
-    } else if l.contains("wekelijks") || l.contains("weekly") || every && (l.contains(" week ")) {
+    } else if periodiek_ok && (l.contains("wekelijks") || l.contains("weekly")) || every && (l.contains(" week ")) {
         s.kind = "wekelijks".into();
         s.days = vec![1];
-    } else if l.contains("maandelijks") || l.contains("monthly") || every && (l.contains(" maand ") || l.contains(" month ")) {
+    } else if periodiek_ok && (l.contains("maandelijks") || l.contains("monthly")) || every && (l.contains(" maand ") || l.contains(" month ")) {
         s.kind = "maandelijks".into();
         s.day_of_month = l
             .split_whitespace()
@@ -1209,6 +1220,12 @@ mod tests {
         assert_eq!(p("Elke werkdag om 8:30 een briefing graag"), Some(("werkdagen".into(), "08:30".into(), vec![], 1)));
         assert_eq!(p("Every Monday and Friday at 3 pm write a stock summary"), Some(("wekelijks".into(), "15:00".into(), vec![1, 5], 1)));
         assert_eq!(p("Give me a daily report at 7am"), Some(("dagelijks".into(), "07:00".into(), vec![], 1)));
+        // B443: een bijvoeglijk "dagelijks/wekelijks/maandelijks" in een gewone vraag is geen herhaling.
+        assert_eq!(p("Wat werkt er volgens jou niet goed genoeg in het dagelijks gebruik?"), None);
+        assert_eq!(p("Wat is mijn wekelijkse omzet?"), None);
+        assert_eq!(p("Hoe hoog zijn mijn maandelijkse kosten?"), None);
+        assert_eq!(p("Stuur me een dagelijks overzicht van de bestellingen"), Some(("dagelijks".into(), "09:00".into(), vec![], 1)));
+        assert_eq!(p("Maak een wekelijks rapport"), Some(("wekelijks".into(), "09:00".into(), vec![1], 1)));
         assert_eq!(p("Elke dag om 18.00 een overzicht van de bestellingen"), Some(("dagelijks".into(), "18:00".into(), vec![], 1)));
         assert_eq!(p("Iedere maand op de 15e een btw-check"), Some(("maandelijks".into(), "09:00".into(), vec![], 15)));
         assert_eq!(p("Elke dinsdagavond om 8 uur 's avonds"), Some(("wekelijks".into(), "20:00".into(), vec![2], 1)));
