@@ -7196,6 +7196,19 @@ Map: ${folder ?? "~"}
           if (enqueueNotification("budget", `Uitgave geblokkeerd — ${a.agent_name}: ${a.title} (${a.reason ?? "harde limiet bereikt"})`)) collected += 1;
         }
       }
+      if (settings.notify_support) {
+        for (const m of support.filter((x) => x.status === "onzeker")) {
+          const who = m.from_name.trim() ? m.from_name : m.from_addr;
+          if (
+            enqueueNotification(
+              "klantvraag",
+              `Verzending onzeker — klantvraag van ${who}: ${m.subject}. Kijk eerst in je verzonden mail voordat je opnieuw stuurt (Klantenservice).`,
+            )
+          ) {
+            collected += 1;
+          }
+        }
+      }
       if (settings.notify_briefing || settings.notify_tax) {
         const staleRules = memories
           .filter((m) => m.approved && ruleStale(m.checked_at))
@@ -7206,6 +7219,27 @@ Map: ${folder ?? "~"}
             enqueueNotification(
               "regel",
               `Regel verlopen — ${m.title}: bron voor het laatst nagekeken op ${checked} (langer dan ${RULE_STALE_DAYS} dagen geleden). Kijk de bron na bij Geheugen voordat agents hem weer gebruiken.`
+            )
+          ) {
+            collected += 1;
+          }
+        }
+        const quoteViews = quotes.map(quoteView);
+        for (const q of quoteViews.filter((x) => x.status === "verstuurd" && x.expired)) {
+          if (
+            enqueueNotification(
+              "offerte",
+              `Offerte verlopen — ${q.number} (${q.relation_name}): geldig t/m ${q.valid_until} (${formatCents(q.totals.total_cents)}). Volg op of pas de status aan bij Offertes.`,
+            )
+          ) {
+            collected += 1;
+          }
+        }
+        for (const q of quoteViews.filter((x) => x.status === "geaccepteerd" && x.invoice_id === null)) {
+          if (
+            enqueueNotification(
+              "offerte",
+              `Offerte geaccepteerd — ${q.number} (${q.relation_name}, ${formatCents(q.totals.total_cents)}): klaar om een conceptfactuur van te maken bij Offertes.`,
             )
           ) {
             collected += 1;

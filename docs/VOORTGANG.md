@@ -18,6 +18,14 @@ Legenda: ✅ klaar · 🔄 bezig · ⏳ nog niet gestart · ⛔ geblokkeerd
 
 
 
+## Proactieve meldingen voor onzekere klantmails & offertes (B458) (08-12)
+
+✅ Gebouwd op `feat/b458-meldingen-offertes-onzekere-klantmails`.
+**Veranderd:**
+- **`notify::collect` (`crates/arnet-core/src/notify.rs`):** meldt voortaan eenmalig (a) klantmails met `status = 'onzeker'` (`klant_onzeker:<id>`, bij `notify_support`), (b) verlopen verstuurde offertes (`offerte_verlopen:<id>:<valid_until>`) en (c) geaccepteerde nog niet gefactureerde offertes (`offerte_factureren:<id>`, bij `notify_briefing` of `notify_tax`).
+- **`Notifications.tsx`, `mock.ts` & `ProactiveAlerts.test.tsx`:** soortlabel *Offerte* in het meldingenscherm en volledige spiegeling in de demo-backend.
+**Niet getest:** live in de gebouwde Windows/macOS/Linux desktop-app of met echte WhatsApp/bureaubladbezorging.
+
 ## Directe 0-token ARIA-chatoverzichten voor btw-overzicht & urenregistratie (B457) (08-12)
 
 ✅ Gebouwd op `feat/b457-chat-btw-uren`.
