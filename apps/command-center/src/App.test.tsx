@@ -1170,6 +1170,20 @@ describe("Command Center", () => {
     expect(await card.findByRole("button", { name: "Niet meer vrijgeven: /home/demo/Documenten" })).toBeTruthy();
   });
 
+  it("B456: broncodemap kiezen of slepen; de demo zegt eerlijk dat ze je schijf niet kan lezen", async () => {
+    const backend = createMockBackend("e-commerce");
+    render(<App backend={backend} />);
+    await screen.findByText("Systeemstatus");
+    settingsTile("AI & Agents");
+    const box = within(await screen.findByLabelText("ArnetOS-broncodemap kiezen"));
+    expect(box.getByText(/Sleep de map met de ArnetOS-broncode hierheen/)).toBeTruthy();
+    fireEvent.click(box.getByRole("button", { name: "Map kiezen…" }));
+    expect(await box.findByText(/alleen in de desktop-app/)).toBeTruthy();
+    fireEvent.blur(box.getByLabelText("ArnetOS-broncodemap"), { target: { value: "/ergens/anders" } });
+    expect(await box.findByText(/kan ARNET geen mappen op je computer controleren/)).toBeTruthy();
+    expect((await backend.getSettings()).arnet_source_dir ?? "").toBe("");
+  });
+
   it("B264: afwijzen in het gesprek geeft geen toegang", async () => {
     const backend = createMockBackend("e-commerce", { accessRequest: { path: "/home/demo/Projecten", schrijven: true } });
     render(<App backend={backend} />);

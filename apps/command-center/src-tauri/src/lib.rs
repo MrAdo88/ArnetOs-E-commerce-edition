@@ -10,6 +10,7 @@ mod bediening_linux;
 mod bediening_windows;
 mod creative;
 mod aria;
+mod broncodemap;
 mod teams;
 mod werkplek;
 mod snel;
@@ -2989,6 +2990,8 @@ pub fn run() {
             aria::aria_create_file,
             aria::aria_open_url,
             aria::aria_arnet_source_status,
+            broncodemap::aria_arnet_source_pick,
+            broncodemap::aria_arnet_source_set,
             aria::aria_arnet_source_files,
             aria::aria_arnet_source_read,
             aria::aria_arnet_source_search,
@@ -3606,4 +3609,6 @@ pub fn run() {
             }
         });
 }
+
+
 
