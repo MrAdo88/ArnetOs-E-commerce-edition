@@ -356,6 +356,9 @@ const RESEARCH_RE = /^zoek bronnen op internet over (.{2,200})$/i;
 /** De opdrachtzin van de kern voor eerdere_gesprekken_zoeken (`assistent::EERDERE_GESPREKKEN_ZOEKEN`). */
 const PAST_CONV_RE = /^zoek in eerdere gesprekken over (.{2,120})$/i;
 
+/** B455: de opdrachtzin van de kern voor map_openen (`assistent::map_zin`), met de vaste naam (id) van de map. */
+const KNOWN_FOLDER_RE = /^open bekende map ([a-z]+)$/;
+
 /** Review B382: alleen de broncode-handelingen uit een opdrachtzin van de AI (voor een vervolgstap); `null` als er geen zijn. */
 export function onlySourceActions(action: string): string | null {
   const parts = action.split("; ").filter((p) => /^(?:zoek in arnetos code naar |lees arnetos bestand |zoek in werkmap naar |lees werkmap bestand |bekijk werkmap(?: |$)|lees document |lees webpagina |zoek op internet naar |zoek bronnen op internet over |zoek in eerdere gesprekken over |test arnetos (?:ui|core|tauri)$)/.test(p) || p === "toon arnetos broncode");
@@ -1276,6 +1279,14 @@ export function parseAriaCommand(text: string, pages: Page[], targets: AriaTarge
   const steps: AriaStep[] = [];
   for (const clause of clauses) {
     const lastSite = [...steps].reverse().find((s) => s.type === "site") as Extract<AriaStep, { type: "site" }> | undefined;
+    // B455: een bekende map die de AI aanvroeg; vóór programma's en schermen met dezelfde naam ("Muziek").
+    const known = KNOWN_FOLDER_RE.exec(clause);
+    if (known) {
+      const f = targets.folders.find((x) => x.id === known[1]);
+      if (!f) return null;
+      steps.push({ type: "folder", id: f.id, name: f.name });
+      continue;
+    }
     // "laat zien wat er loopt" na Meta Ads: lopende campagnes lezen.
     if (RUNNING.test(clause) && (lastSite?.id === "meta-ads" || /campagn|campaign|meta|advertent|ads\b/.test(clause))) {
       steps.push({ type: "campaigns" });
