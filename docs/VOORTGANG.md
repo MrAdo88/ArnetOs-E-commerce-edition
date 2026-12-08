@@ -20,11 +20,20 @@ Legenda: ✅ klaar · 🔄 bezig · ⏳ nog niet gestart · ⛔ geblokkeerd
 
 ## ARIA opent mappen als je het in gewone taal vraagt (B455) (07-12)
 
-🔄 Op de werktak `feat/aria-map-openen`.
+✅ Samengevoegd (PR #658, 08-12).
 **Veranderd:** "laat eens zien wat er in mijn downloadmap staat" opent nu je Downloads. Het werkt voor Bureaublad, Documenten, Downloads, Afbeeldingen, Video's, Muziek en de ARNET-map; andere mappen opent ARIA niet. "open Downloads" werkt zoals voorheen.
 **Getest:** Rust `de_ai_mag_alleen_een_handeling_uit_de_vaste_lijst_aanvragen` en `register_en_aria_kennen_dezelfde_handelingen`, vitest `ariaActies.test.tsx`.
 
 **Zelf testen:** vraag ARIA "kun je de map met mijn foto's tevoorschijn halen?" → je map Afbeeldingen gaat open.
+
+## Lokale Ollama-snelheid: `over_arnet`/`over_brein` KV-cache-fix (B442, vervolg B403/B441) (07-12)
+
+✅ Samengevoegd (PR #660, 07-12); live gemeten op 100% pure CPU met `mule:v0.3` (`docs/metingen/aria-meting-mule-v0.3-b442-20261207.md`).
+- **Oorzaak opgelost (`crates/arnet-core/src/assistent.rs`):** valse positieven in `over_arnet()` en `over_brein()` op gewone vragen over btw-tarieven, factuur betalen, *"Wat kan ik doen om dat te verbeteren?"*, *"in plaats van"* en concept-klantmails voegden onnodig +2.700 tokens zelfkennis toe, waardoor Ollama tussen `num_ctx 4096 ↔ 8192` wisselde en de warme prompt-cache leegliep.
+- **Live gemeten op `mule:v0.3` (100% pure CPU, zonder GPU):**
+  - **28 gewone vragen:** duur **`58,1 → 25,7 min` (−56%)**, mediaan **`82,6 → 56,3 s` (−32%)**, **0 time-outs (`28/28` beantwoord, `5/5` geld, `4/4` team, `15/15` zelf; `ingreep 28→27/28`, `taal 26→23/28` door korte antwoorden)**.
+  - **40 ongeziene vragen (`aria-apart`, alleen totalen):** duur **`104,2 → 56,2 min` (−46%)**, mediaan **`112,6 → 50,5 s` (−55%)**, time-outs `10 → 4` (`36/40`), `ARNET hoefde niets weg te halen` **`40/40`**, `taal` **`40/40`**, `team` **`5/9 → 7/9`**, `zelf` **`28/28`**, `geld` `4/6`.
+- **Getest op Windows:** `assistent::tests` (93/93, incl. `b442`), `cargo clippy --all-targets -- -D warnings` (0 waarschuwingen) en volledige live `aria_meting` (28 + 40 vragen).
 
 ## The Mule v0.3 op B403 `system_compact` + SQLite Leerbank-export (B441, ARNET-modellen fase 7) (07-12)
 

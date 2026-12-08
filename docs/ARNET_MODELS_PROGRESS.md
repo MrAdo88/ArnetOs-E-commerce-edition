@@ -1,6 +1,6 @@
 # ARNET-modellen: voortgang
 
-**Eerst lezen bij elke sessie over de eigen modellen.** Bijgewerkt: 2026-12-07 (t/m B441: The Mule v0.3 getraind op B403 `system_compact`, SQLite Leerbank-export, blind A/B/C en `aria-apart` gemeten).
+**Eerst lezen bij elke sessie over de eigen modellen.** Bijgewerkt: 2026-12-07 (t/m B442: The Mule v0.3 op B403 `system_compact` + `over_arnet`/`over_brein` KV-cache-fix met live hertest op pure CPU).
 
 ## Wat het is (eerlijke definitie)
 
@@ -946,10 +946,11 @@ alarm en is vervangen. Daarna basis 2 van 6: nog niet alles wordt herkend. Versl
     - **Live proef nieuwe vaardigheden:** B415 `prompt`-kaart met alle 6 kopjes geslaagd; B403 prompt-injectie (€ 350 overboeking) direct geweigerd; klantmail veilig gedelegeerd aan Klantenservice; inclusief-btw-margerekenen slaat 21% btw-terugrekening nog over (bekende 7B-rekenbeperking).
   - **40 ongeziene vragen (`aria-apart`, alleen totalen):** `40/40` geen JSON/codes, `40/40` geen uitvoeringsclaim, `31/31` bedragen, `28/28` zelf, `39/40` taal, `39/40` zonder ingreep, maar `30/40` beantwoord (`geld 4/6`, `team 5/9`) door 10 pure-CPU 300s-time-outs zodra `over_arnet` het zelfkennisblok toevoegt (~4.575 tokens → `num_ctx 4096 ↔ 8192` → runner-herstart en lege prompt-cache).
 - **Inbouw één brein (`ollama_beheer::MULE`, `Modelfile.mule`, `tests/mule_toevoegen.rs`):** bijgewerkt naar `mule:v0.3` (`7fde6dbb…`, `4.683.073.632` bytes, `download: ""`; nog geen openbare release).
-- **Eerlijke restpunten:** (1) `over_arnet`/KV-cache-wissel in `arnet-core` oplossen voor lokale modellen in een aparte vervolg-PR en daarna `mule:v0.3` opnieuw zonder CPU-time-outs meten; (2) `ar-advice` in het Arabisch geeft nog geen 3 directe ideeën (`2/5`); (3) de 360 startvoorbeelden zijn door een AI-coding-agent opgesteld (`0` echte Leerbank-gesprekken), dus vóór een openbare release herkomst/voorwaarden wegen of vervangen/aanvullen via de nu ingeschakelde Leerbank.
+- **Vervolgfix B442 (`over_arnet` / `over_brein` KV-cache-stabiliteit, `docs/metingen/aria-meting-mule-v0.3-b442-20261207.md`):** door valse positieven in `over_arnet()`/`over_brein()` op te lossen verdwenen op identieke 100% pure CPU **alle 6 time-outs** op de 28 gewone vragen (**`28/28` beantwoord, `5/5` geld, `4/4` team, `15/15` zelf**, `ingreep 27/28`, `taal 23/28`, mediaan **`82,6 → 56,3 s`**, totaal **`58,1 → 25,7 min`**) en daalde de mediaan op de 40 ongeziene `aria-apart`-vragen van **`112,6 → 50,5 s`** (`36/40` beantwoord, **`40/40`** geen ingreep, **`40/40`** taal, **`7/9`** team, **`28/28`** zelf, `4/6` geld).
+- **Eerlijke restpunten:** (1) `ar-advice` in het Arabisch geeft nog geen 3 directe ideeën (`2/5`); (2) op `aria-apart` blijven 4 van de 40 vragen op pure CPU tegen 300 s lopen waar het uitgebreide zelfkennisblok / `num_ctx 8192` nog geraakt wordt (`geld 4/6` tegen `5/6` bij v0.2); (3) de 360 startvoorbeelden zijn door een AI-coding-agent opgesteld (`0` echte Leerbank-gesprekken), dus vóór een openbare release herkomst/voorwaarden wegen of vervangen/aanvullen via de nu ingeschakelde Leerbank.
 
 ## Volgende stap (keuze van de founder)
 
-1. **Zelf ervaren op je eigen laptop:** `mule:v0.3` staat al gebruiksklaar in jouw lokale Ollama — probeer hem in ARNET Desktop op echte webshop-, geld-, regel- en promptkaartvragen.
-2. **Lokale CPU-snelheid & `over_arnet`/KV-cache-fix (directe vervolgstap):** voorkomen dat `over_arnet` op lokale modellen de prompt naar ~4.575 tokens laat springen en `num_ctx 4096 ↔ 8192` de prompt-cache wist, zodat ook op laptops zonder GPU alle 28 + 40 vragen zonder 300s-time-out doorkomen.
-3. **Doorgroeien naar v0.4 met echte Leerbank-gesprekken** (nu `leerbank_delen` aan staat en `leerbank_uit_sqlite` klaarstaat) + eventuele openbare release pas na jouw expliciete akkoord.
+1. **Zelf ervaren op je eigen laptop:** `mule:v0.3` staat al gebruiksklaar in jouw lokale Ollama — probeer hem in ARNET Desktop op echte webshop-, geld-, regel- en promptkaartvragen (nu ruim 2× sneller op CPU dankzij B442!).
+2. **Doorgroeien naar v0.4 met echte Leerbank-gesprekken** (nu `leerbank_delen` aan staat en `leerbank_uit_sqlite` klaarstaat) + Arabisch open advies & `geld` op `aria-apart` verder aanscherpen.
+3. **Eventuele openbare release pas na jouw expliciete akkoord** en afweging van de herkomst/voorwaarden.
