@@ -279,6 +279,114 @@ pub fn summary(conn: &Connection, today: NaiveDate) -> Result<Summary, String> {
     })
 }
 
+/// B457: herkent directe chatvragen naar gewerkte of niet-gefactureerde uren en timerstand (0 tokens, alleen lezen).
+pub fn vraagt_uren_overzicht(text: &str) -> bool {
+    let t = crate::intentie::normalize(text);
+    if [
+        "uurtarief", "hoe bereken", "hoe werkt", "wat is een", "uitleg", "registreer", "start timer", "stop timer",
+        "factureer mijn", "factureer de", "factureer uren",
+        "how to calculate", "hourly rate", "how does", "start a timer",
+    ]
+    .iter()
+    .any(|p| t.contains(p))
+    {
+        return false;
+    }
+    const DIRECT: &[&str] = &[
+        "urenoverzicht",
+        "uren overzicht",
+        "mijn uren",
+        "hoeveel uren heb ik",
+        "hoeveel uur heb ik",
+        "niet gefactureerde uren",
+        "nog niet gefactureerde uren",
+        "openstaande uren",
+        "welke uren zijn nog niet gefactureerd",
+        "welke uren staan open",
+        "loopt mijn timer",
+        "loopt er een timer",
+        "my hours",
+        "hours this week",
+        "unbilled hours",
+        "show my hours",
+        "is my timer running",
+    ];
+    DIRECT.iter().any(|p| t.contains(p))
+}
+
+/// B457: leesbaar 0-token overzicht van timer, uren deze week en nog niet gefactureerde uren.
+pub fn summary_text(s: &Summary, english: bool) -> String {
+    if s.week_minutes == 0 && s.unbilled.is_empty() && s.timer.is_none() {
+        return if english {
+            format!(
+                "No hours recorded this week (since {}) and no unbilled billable hours are open. No timer is running. Open Money → Hours to log time.",
+                s.week_start
+            )
+        } else {
+            format!(
+                "Deze week (vanaf {}) zijn er nog geen uren geregistreerd en er staan geen niet-gefactureerde declarabele uren open. Er loopt geen timer. Open Geld → Uren om uren vast te leggen.",
+                s.week_start
+            )
+        };
+    }
+    let mut lines = Vec::new();
+    lines.push(if english {
+        format!("Hours overview (week since {}, read-only):", s.week_start)
+    } else {
+        format!("Urenoverzicht (week vanaf {}, alleen gelezen):", s.week_start)
+    });
+    if let Some(t) = &s.timer {
+        let proj = if t.project.is_empty() { String::new() } else { format!(" · {}", t.project) };
+        lines.push(String::new());
+        lines.push(if english {
+            format!("**Running timer:** {}{proj} (started {})", t.client, t.started_at)
+        } else {
+            format!("**Lopende timer:** {}{proj} (gestart {})", t.client, t.started_at)
+        });
+    }
+    lines.push(String::new());
+    lines.push(if english {
+        format!(
+            "- **This week:** {} total ({} billable)",
+            format_minutes(s.week_minutes),
+            format_minutes(s.week_billable_minutes)
+        )
+    } else {
+        format!(
+            "- **Deze week:** {} uur totaal ({} uur declarabel)",
+            format_minutes(s.week_minutes),
+            format_minutes(s.week_billable_minutes)
+        )
+    });
+    if s.unbilled.is_empty() {
+        lines.push(if english {
+            "- **Unbilled billable hours:** none".into()
+        } else {
+            "- **Nog niet gefactureerde uren:** geen".into()
+        });
+    } else {
+        lines.push(if english {
+            format!("- **Unbilled billable hours total:** {}", crate::db::euro(s.unbilled_cents))
+        } else {
+            format!("- **Nog niet gefactureerde uren totaal:** {}", crate::db::euro(s.unbilled_cents))
+        });
+        for u in s.unbilled.iter().take(10) {
+            lines.push(if english {
+                format!("  - **{}:** {} · {}", u.client, format_minutes(u.minutes), crate::db::euro(u.amount_cents))
+            } else {
+                format!("  - **{}:** {} uur · {}", u.client, format_minutes(u.minutes), crate::db::euro(u.amount_cents))
+            });
+        }
+    }
+    lines.push(String::new());
+    lines.push(if english {
+        "Open Money → Hours to log time or turn unbilled hours into a draft invoice.".into()
+    } else {
+        "Open Geld → Uren om uren bij te werken of openstaande uren om te zetten naar een conceptfactuur.".into()
+    });
+    lines.join("\n")
+}
+
 #[derive(Clone, Debug, Deserialize)]
 pub struct InvoiceHours {
     pub client: String,
@@ -470,5 +578,28 @@ mod tests {
         assert!(invoice_hours(&conn, &p, &req).is_err());
         // Mislukte pogingen laten de uren open
         assert_eq!(list(&conn, "2026-10-01").unwrap()[0].invoice_id, None);
+    }
+
+    #[test]
+    fn b457_vraagt_uren_overzicht_and_summary_text() {
+        assert!(vraagt_uren_overzicht("Hoeveel uren heb ik deze week gewerkt?"));
+        assert!(vraagt_uren_overzicht("Welke uren zijn nog niet gefactureerd?"));
+        assert!(vraagt_uren_overzicht("Loopt mijn timer nog?"));
+        assert!(vraagt_uren_overzicht("Show my unbilled hours"));
+        assert!(!vraagt_uren_overzicht("Hoe bereken ik mijn uurtarief?"));
+        assert!(!vraagt_uren_overzicht("Start timer voor Molen"));
+        assert!(!vraagt_uren_overzicht("Factureer mijn uren voor Molen"));
+
+        let conn = crate::db::open_in_memory().unwrap();
+        let day = NaiveDate::from_ymd_opt(2026, 10, 7).unwrap();
+        assert!(summary_text(&summary(&conn, day).unwrap(), false).contains("nog geen uren geregistreerd"));
+
+        add(&conn, &entry("2026-10-06", "Molen", "Website", 120, 8_500)).unwrap();
+        timer_start(&conn, &TimerStart { client: "Jansen".into(), project: "Advies".into(), description: String::new(), rate_cents: 9_000 }).unwrap();
+        let s = summary(&conn, day).unwrap();
+        let nl = summary_text(&s, false);
+        assert!(nl.contains("Lopende timer:** Jansen · Advies") && nl.contains("2:00 uur totaal") && nl.contains("€170,00"), "{nl}");
+        let en = summary_text(&s, true);
+        assert!(en.contains("Running timer:** Jansen · Advies") && en.contains("Unbilled billable hours total:** €170,00"), "{en}");
     }
 }

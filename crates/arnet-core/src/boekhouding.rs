@@ -581,6 +581,164 @@ pub fn vat_overview(conn: &Connection, quarter: &str) -> Result<VatOverview, Str
     })
 }
 
+/// B457: herkent directe chatvragen naar het eigen btw-overzicht (0 tokens, alleen lezen).
+/// Algemene vragen over btw-tarieven, vrijstellingen of losse rekensommen gaan bewust door (B442 / Fase 5).
+pub fn vraagt_btw_overzicht(text: &str) -> bool {
+    let t = crate::intentie::normalize(text);
+    if [
+        "tarief", "tarieven", "op kleding", "op boeken", "op eten", "hoe werkt", "wat is een", "wat is het btw",
+        "uitleg", "regels", "bereken", "reken", "vrijstelling", "how does", "what is the vat rate", "vat rate", "calculate",
+    ]
+    .iter()
+    .any(|p| t.contains(p))
+    {
+        return false;
+    }
+    const DIRECT: &[&str] = &[
+        "mijn btw overzicht",
+        "mijn btw",
+        "btw overzicht",
+        "hoe staat mijn btw",
+        "hoeveel btw moet ik betalen",
+        "hoeveel btw krijg ik terug",
+        "wat is mijn btw",
+        "toon mijn btw",
+        "btw dit kwartaal",
+        "btw vorig kwartaal",
+        "btw aangifte overzicht",
+        "my vat overview",
+        "my vat summary",
+        "show my vat",
+        "how much vat do i owe",
+        "vat this quarter",
+        "vat last quarter",
+    ];
+    DIRECT.iter().any(|p| t.contains(p))
+}
+
+/// B457: kiest vorig kwartaal als de vraag daarom vraagt, anders het lopende kwartaal.
+pub fn gevraagd_kwartaal(text: &str) -> String {
+    let t = crate::intentie::normalize(text);
+    let cur = current_quarter();
+    if ["vorig kwartaal", "vorige kwartaal", "last quarter", "previous quarter"].iter().any(|p| t.contains(p)) {
+        previous_quarter(&cur).unwrap_or(cur)
+    } else {
+        cur
+    }
+}
+
+/// B457: leesbaar 0-token btw-overzicht uit het kasboek voor de ARIA-chat.
+pub fn vat_overview_text(o: &VatOverview, english: bool) -> String {
+    let has_rows = !o.categories.is_empty()
+        || o.r1a.base_cents != 0
+        || o.r1b.base_cents != 0
+        || o.r1e.base_cents != 0
+        || o.r3b.base_cents != 0
+        || o.r4a.base_cents != 0
+        || o.r4b.base_cents != 0
+        || o.r5b != 0;
+    if !has_rows {
+        return if english {
+            format!(
+                "No EUR bookkeeping entries are recorded yet for {} ({} to {}; filing deadline {}). Add or import entries under Money → Bookkeeping.",
+                o.quarter, o.from, o.until, o.deadline
+            )
+        } else {
+            format!(
+                "Er staan voor {} ({} t/m {}; aangiftedatum {}) nog geen boekingen in euro in je kasboek. Voeg boekingen toe of importeer ze bij Geld → Boekhouding.",
+                o.quarter, o.from, o.until, o.deadline
+            )
+        };
+    }
+    let mut lines = Vec::new();
+    lines.push(if english {
+        format!("VAT overview {} ({} to {}, deadline {}, read-only):", o.quarter, o.from, o.until, o.deadline)
+    } else {
+        format!("Btw-overzicht {} ({} t/m {}, uiterlijk {}, alleen gelezen):", o.quarter, o.from, o.until, o.deadline)
+    });
+    lines.push(String::new());
+    if o.r1a.base_cents != 0 || o.r1a.vat_cents != 0 {
+        lines.push(if english {
+            format!("- **1a (standard rate):** base {} · VAT {}", euro(o.r1a.base_cents), euro(o.r1a.vat_cents))
+        } else {
+            format!("- **1a (hoog tarief):** omzet {} · btw {}", euro(o.r1a.base_cents), euro(o.r1a.vat_cents))
+        });
+    }
+    if o.r1b.base_cents != 0 || o.r1b.vat_cents != 0 {
+        lines.push(if english {
+            format!("- **1b (reduced rate):** base {} · VAT {}", euro(o.r1b.base_cents), euro(o.r1b.vat_cents))
+        } else {
+            format!("- **1b (laag tarief):** omzet {} · btw {}", euro(o.r1b.base_cents), euro(o.r1b.vat_cents))
+        });
+    }
+    if o.r1e.base_cents != 0 {
+        lines.push(if english {
+            format!("- **1e (0% / not taxed here):** {}", euro(o.r1e.base_cents))
+        } else {
+            format!("- **1e (0% / niet bij jou belast):** {}", euro(o.r1e.base_cents))
+        });
+    }
+    if o.r3b.base_cents != 0 {
+        lines.push(if english {
+            format!("- **3b (EU B2B reverse charge):** {}", euro(o.r3b.base_cents))
+        } else {
+            format!("- **3b (leveringen/diensten EU, btw verlegd):** {}", euro(o.r3b.base_cents))
+        });
+    }
+    if o.r4a.base_cents != 0 || o.r4a.vat_cents != 0 {
+        lines.push(format!("- **4a (verlegd buiten EU):** {} · btw {}", euro(o.r4a.base_cents), euro(o.r4a.vat_cents)));
+    }
+    if o.r4b.base_cents != 0 || o.r4b.vat_cents != 0 {
+        lines.push(format!("- **4b (verlegd binnen EU):** {} · btw {}", euro(o.r4b.base_cents), euro(o.r4b.vat_cents)));
+    }
+    lines.push(if english {
+        format!("- **5b (input VAT deductible):** {}", euro(o.r5b))
+    } else {
+        format!("- **5b (voorbelasting):** {}", euro(o.r5b))
+    });
+    let saldo = if o.payable_cents >= 0 {
+        if english {
+            format!("**Estimated payable:** {}", euro(o.payable_cents))
+        } else {
+            format!("**Saldo te betalen:** {}", euro(o.payable_cents))
+        }
+    } else if english {
+        format!("**Estimated reclaimable:** {}", euro(-o.payable_cents))
+    } else {
+        format!("**Saldo terug te krijgen:** {}", euro(-o.payable_cents))
+    };
+    lines.push(String::new());
+    lines.push(saldo);
+    if o.unchecked_expenses > 0 {
+        lines.push(if english {
+            format!("Note: {} expense(s) have VAT code 'geen' — double-check whether input VAT applies.", o.unchecked_expenses)
+        } else {
+            format!("Let op: {} uitgave(n) staan op btw-code 'geen' — controleer de factuur op eventuele voorbelasting.", o.unchecked_expenses)
+        });
+    }
+    if o.foreign.base_cents != 0 {
+        lines.push(if english {
+            format!("Note: {} in foreign-VAT sales (excluded from 1a/1b; check OSS).", euro(o.foreign.base_cents))
+        } else {
+            format!("Let op: {} aan verkopen met buitenlands btw-tarief (buiten 1a/1b; controleer OSS).", euro(o.foreign.base_cents))
+        });
+    }
+    if o.other_currency > 0 {
+        lines.push(if english {
+            format!("Note: {} entry/entries in non-EUR currency are excluded.", o.other_currency)
+        } else {
+            format!("Let op: {} boeking(en) in vreemde valuta tellen niet mee.", o.other_currency)
+        });
+    }
+    lines.push(String::new());
+    lines.push(if english {
+        "ARNET prepares this overview from your ledger only; always verify figures under Money → Bookkeeping before filing.".into()
+    } else {
+        "Dit overzicht komt rechtstreeks uit je kasboek; controleer altijd de bedragen bij Geld → Boekhouding voordat je aangifte doet.".into()
+    });
+    lines.join("\n")
+}
+
 pub fn transactions(conn: &Connection, quarter: &str) -> Result<Vec<Transaction>, String> {
     let (first, last) = quarter_range(quarter)?;
     let mut stmt = conn
@@ -883,5 +1041,30 @@ mod tests {
         assert!(csv.contains("2026-08-15;uitgave;\"Inkoop\";\"Leverancier \"\"Groot\"\" BV\";121,00;21,00;hoog;EUR;handmatig"), "{csv}");
         assert!(csv.contains("5b Voorbelasting;;21,00"));
         assert!(csv.contains("Te betalen (negatief = terug);;-21,00"));
+    }
+
+    #[test]
+    fn b457_vraagt_btw_overzicht_guards_general_tax_questions_and_formats_ledger() {
+        assert!(vraagt_btw_overzicht("Hoe staat mijn btw dit kwartaal?"));
+        assert!(vraagt_btw_overzicht("Toon mijn btw-overzicht"));
+        assert!(vraagt_btw_overzicht("Hoeveel btw moet ik betalen?"));
+        assert!(vraagt_btw_overzicht("What is my VAT overview?"));
+        assert!(!vraagt_btw_overzicht("Hoeveel btw betaal ik in Nederland op kleding?"));
+        assert!(!vraagt_btw_overzicht("Wat is het btw-tarief op boeken?"));
+        assert!(!vraagt_btw_overzicht("Bereken 21% btw op €49,95"));
+        assert!(!vraagt_btw_overzicht("Hoe werkt de btw-aangifte?"));
+        assert_eq!(gevraagd_kwartaal("Mijn btw vorig kwartaal"), previous_quarter(&current_quarter()).unwrap());
+
+        let (_d, p, conn) = setup();
+        let empty = vat_overview(&conn, "2026-Q3").unwrap();
+        assert!(vat_overview_text(&empty, false).contains("nog geen boekingen"));
+
+        add_manual(&conn, &p, &manual("2026-08-15", INKOMST, "Verkoop webshop", 12_100, HOOG)).unwrap();
+        add_manual(&conn, &p, &manual("2026-08-16", UITGAVE_KIND, "Verpakkingen", 6_050, HOOG)).unwrap();
+        let o = vat_overview(&conn, "2026-Q3").unwrap();
+        let nl = vat_overview_text(&o, false);
+        assert!(nl.contains("Btw-overzicht 2026-Q3") && nl.contains("1a (hoog tarief)") && nl.contains("Saldo te betalen:** €10,50"), "{nl}");
+        let en = vat_overview_text(&o, true);
+        assert!(en.contains("VAT overview 2026-Q3") && en.contains("Estimated payable:** €10,50"), "{en}");
     }
 }
