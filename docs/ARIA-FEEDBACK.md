@@ -105,3 +105,9 @@ de gebruiker.
 **Fout gevonden en hersteld (B443):** op een vraag met "dagelijks gebruik" plakte ARNET "Ik heb hiervoor nog geen
 automatisering gemaakt": een bijvoeglijk "dagelijks/wekelijks/maandelijks" werd als herhaling gelezen (zelfde soort fout als
 "welke"/"elke" in B345).
+
+**Status optie A (B444, 8 december 2026): gebouwd.** "Leren van wat je doet" is er voor afwijzen: bij Afwijzen kies je met
+één tik een reden (overslaan mag), ook in de popup en in de chat ("wijs af, te streng"). Wijs je binnen 30 dagen 3 keer met
+dezelfde reden af bij hetzelfde soort werk van één agent, dan stelt ARNET één herinnering voor die agent voor, met de momenten
+erbij; onthouden / aanpassen / wissen doe je zelf bij Geheugen, en niets wordt vanzelf opgeslagen. Nog niet: leren van opnieuw
+vragen of inkorten, en "eigen werk nakijken" (ARIA's nummer 2).

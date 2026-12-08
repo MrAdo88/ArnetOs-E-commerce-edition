@@ -18,6 +18,14 @@ Legenda: ✅ klaar · 🔄 bezig · ⏳ nog niet gestart · ⛔ geblokkeerd
 
 
 
+## ARIA leert van afwijzen (B444, ARIA-interview ronde 3 optie A) (08-12)
+
+✅ Gebouwd en getest (op werktak `claude/aria-leert-van-afwijzen`, nog niet samengevoegd).
+- **Reden bij afwijzen:** op Goedkeuringen en in de goedkeurings-popup vraagt "Afwijzen" eerst met één tik waarom (Toon te streng, Te lang, Te kort, Klopt niet / verkeerde gegevens, Niet nu, Anders… met een korte eigen reden); "Afwijzen zonder reden" en "Toch niet" kunnen ook. In de chat: "wijs af, te streng", "wijs 2 af want te lang". De reden staat bij de goedkeuring (geschiedenis) en in het actielogboek.
+- **Patroon → één voorstel:** 3× dezelfde inhoudelijke reden binnen 30 dagen bij hetzelfde soort werk van één agent → één geheugenvoorstel voor die agent (bijv. "Facturatie: toon vriendelijker (3× afgewezen als toon te streng)"), met de titels en datums van de afgewezen goedkeuringen als bron (e-mailadressen weggelaten). Wacht altijd op jou bij Geheugen; gewist = komt niet terug.
+- **Kern:** `crates/arnet-core/src/afwijsredenen.rs` (nieuw), `approvals::decide_met_reden`, SCHEMA_V87 (`db.rs`), brein-feit (ARIA weet ervan). Demo (`mock.ts`) volgt dezelfde regels; nl/en/ar.
+- **Getest:** kern `cargo test` (10 nieuwe tests + upgradetest), Vitest (Goedkeuringen-scherm, popup, chat, demo-voorstel na 3×). Alleen op Linux en tegen de demo-backend; niet in de gebouwde desktop-app.
+
 ## Lokale Ollama-snelheid: `over_arnet`/`over_brein` KV-cache-fix (B442, vervolg B403/B441) (07-12)
 
 ✅ Gebouwd, getest en live gemeten op 100% pure CPU met `mule:v0.3` (`docs/metingen/aria-meting-mule-v0.3-b442-20261207.md`).
