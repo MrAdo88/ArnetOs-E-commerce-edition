@@ -64,6 +64,23 @@ describe("ARIA opent elke website (B282)", () => {
     expect(p("open rapport.pdf")).toEqual([{ type: "openNamed", query: "rapport.pdf" }]);
   });
 
+  it("B455: opent elke bekende map met de zin van de kern, ook als een programma dezelfde naam heeft", async () => {
+    const t = await targets();
+    const botsing = { ...t, installed: [...(t.installed ?? []), ...["Muziek", "Videos", "Downloads"].map((name) => ({ ...t.installed![0], id: `test:${name}`, name, aliases: [name.toLowerCase()] }))] };
+    for (const tg of [t, botsing]) {
+      for (const id of ["bureaublad", "documenten", "downloads", "afbeeldingen", "videos", "muziek", "arnet"]) {
+        // Zoals de kern ze aanvraagt (assistent::map_zin).
+        const zin = `open bekende map ${id}`;
+        expect(parseAriaCommand(zin, PAGES_ALL, tg), zin).toEqual([{ type: "folder", id, name: t.folders.find((f) => f.id === id)!.name }]);
+      }
+    }
+    expect(parseAriaCommand("open bekende map downloads; ga naar youtube", PAGES_ALL, t)).toEqual([
+      { type: "folder", id: "downloads", name: "Downloads" },
+      { type: "site", id: "youtube", name: "YouTube", sub: null },
+    ]);
+    expect(parseAriaCommand("open bekende map windows", PAGES_ALL, t)).toBeNull();
+  });
+
   it("opent de website in het browservenster en zegt alleen 'gelukt' na controle", async () => {
     const backend = createMockBackend();
     const opened: string[] = [];
