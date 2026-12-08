@@ -2648,7 +2648,8 @@ Antwoord met precies één JSON-object: {{\"antwoord\": \"<tekst>\", \"taken\": 
 \"resultaat\": \"...\"}}], \"onthouden\": [\"<optioneel, max 2 blijvende voorkeuren uit dit bericht>\"]}}. \
 Optioneel \"handeling\" (alleen lezen/openen): internet_opzoeken(vraag), eerdere_gesprekken_zoeken(vraag), website_openen(url), \
 zoeken_op_internet(zoekterm) (alleen als de gebruiker de zoekpagina wil zien), web_zoeken(tekst), \
-programma_openen(naam), scherm_openen(scherm), bestand_zoeken(zoekterm), bestand_openen(naam), hardware_tonen, \
+programma_openen(naam), scherm_openen(scherm), bestand_zoeken(zoekterm), bestand_openen(naam), \
+map_openen(map: bureaublad|documenten|downloads|afbeeldingen|videos|muziek|arnet), hardware_tonen, \
 arnet_code_status, arnet_code_zoeken(tekst), arnet_code_lezen(bestand,van,tot), arnet_code_wijzigen(bestand,oud,nieuw,reden), \
 arnet_code_testen(onderdeel), goedkeuringen_tonen, openstaande_opdracht_hervatten(opdracht), winkel_ophalen(winkel), \
 bestand_lezen(naam), webpagina_lezen(url), terminal_opdracht(opdracht,map,reden) (alleen een voorstel: de gebruiker klikt \
@@ -2745,6 +2746,8 @@ lezen. Voor een gewone informatievraag is internet_opzoeken sneller), \
 {{\"soort\": \"bestand_zoeken\", \"zoekterm\": \"<naam of woord>\"}} (alleen bestanden op deze computer; \
 \"zoek de goedkoopste laptop\", een product, een prijs of iets op internet is internet_opzoeken (B423)), \
 {{\"soort\": \"bestand_openen\", \"naam\": \"<bestandsnaam>\"}}, \
+{{\"soort\": \"map_openen\", \"map\": \"bureaublad\" | \"documenten\" | \"downloads\" | \"afbeeldingen\" | \"videos\" | \"muziek\" | \"arnet\"}} \
+(opent die map op de computer, bijv. bij 'laat eens zien wat er in mijn downloadmap staat'; andere mappen kan ARNET niet openen), \
 {{\"soort\": \"hardware_tonen\"}}, {{\"soort\": \"arnet_code_status\"}}, \
 {{\"soort\": \"arnet_code_zoeken\", \"tekst\": \"<zoekwoorden>\"}}, \
 {{\"soort\": \"arnet_code_lezen\", \"bestand\": \"<pad uit een zoekuitkomst>\", \"van\": <regel>, \"tot\": <regel>}} (hooguit 300 regels), \
@@ -3148,6 +3151,11 @@ fn plain(v: &serde_json::Value, max: usize) -> Option<String> {
     ok.then_some(t)
 }
 
+/// B455: de opdrachtzin voor een bekende map. Een eigen zin, want "open muziek" opent een programma of scherm met die naam.
+fn map_zin(id: &str) -> Option<String> {
+    Some(format!("open bekende map {id}"))
+}
+
 /// Eén handeling van de AI naar de opdrachtzin die de ARIA-router uitvoert (dezelfde rechten en logboek).
 fn one_action(h: &serde_json::Value) -> Option<String> {
     // Brain Core fase 4: alleen handelingen uit het register, door de poort van Brain Core.
@@ -3182,8 +3190,13 @@ fn one_action(h: &serde_json::Value) -> Option<String> {
             };
             Some(format!("haal de winkelgegevens van {shop} op"))
         }
+        "map_openen" => map_zin(crate::aria_acties::folder_id(h.get("map").filter(|m| m.is_string()).unwrap_or(&h["naam"]).as_str()?)?),
         "bestand_openen" => {
             let name = h["naam"].as_str()?.trim();
+            // B455: "Downloads" is een map, geen bestand (Opus vroeg zo om de downloadmap).
+            if let Some(id) = crate::aria_acties::folder_id(name) {
+                return map_zin(id);
+            }
             let safe = !name.is_empty() && name.chars().count() <= 120 && !name.chars().any(|c| c.is_control() || matches!(c, '/' | '\\' | '"' | ';'));
             safe.then(|| format!("open het bestand {name}"))
         }
@@ -3763,6 +3776,17 @@ fn respond_inner(
             None if crate::klantenservice::vraagt_open_klantvragen(text) => {
                 let ov = crate::klantenservice::open_support_summary(conn)?;
                 Some(crate::klantenservice::open_support_text(&ov, lang == Lang::En))
+            }
+            // B457: "hoe staat mijn btw?" / "mijn btw-overzicht": actueel kasboekoverzicht zonder AI.
+            None if crate::boekhouding::vraagt_btw_overzicht(text) => {
+                let q = crate::boekhouding::gevraagd_kwartaal(text);
+                let ov = crate::boekhouding::vat_overview(conn, &q)?;
+                Some(crate::boekhouding::vat_overview_text(&ov, lang == Lang::En))
+            }
+            // B457: "hoeveel uren heb ik gewerkt?" / "niet gefactureerde uren": actueel urenoverzicht zonder AI.
+            None if crate::uren::vraagt_uren_overzicht(text) => {
+                let ov = crate::uren::summary_today(conn)?;
+                Some(crate::uren::summary_text(&ov, lang == Lang::En))
             }
             // B395: "dat was fout: …" / "dat was goed" na een antwoord: bewaren als testgeval in Evaluaties.
             None => markering_in_gesprek(conn, paths, &model_agent, text, te_markeren.as_ref().map(|(a, _)| a.as_str()), te_markeren.as_ref().map(|(_, v)| v.as_str()), lang)?,
@@ -4665,6 +4689,18 @@ mod tests {
         assert_eq!(ask_for(json!({"soort": "winkel_ophalen", "winkel": "shopify"})).as_deref(), Some("haal de winkelgegevens van shopify op"));
         assert_eq!(ask_for(json!({"soort": "winkel_ophalen", "winkel": "iets anders"})).as_deref(), Some("haal de winkelgegevens van alle winkels op"));
         assert_eq!(ask_for(json!({"soort": "bestand_openen", "naam": "verkooprapport-2025.xlsx"})).as_deref(), Some("open het bestand verkooprapport-2025.xlsx"));
+        // B455: een bekende map openen, ook als de AI hem anders noemt of er een bestand van maakt; nooit een vrij pad.
+        for naam in ["downloads", "Downloads", "downloadmap", "mijn downloadmap", "de map Downloads", "Downloads-map"] {
+            assert_eq!(ask_for(json!({"soort": "map_openen", "map": naam})).as_deref(), Some("open bekende map downloads"), "{naam}");
+        }
+        assert_eq!(ask_for(json!({"soort": "map_openen", "map": "Video's"})).as_deref(), Some("open bekende map videos"));
+        assert_eq!(ask_for(json!({"soort": "map_openen", "map": "arnet"})).as_deref(), Some("open bekende map arnet"));
+        assert_eq!(ask_for(json!({"soort": "bestand_openen", "naam": "Downloads"})).as_deref(), Some("open bekende map downloads"));
+        assert_eq!(ask_for(json!({"soort": "bestand_openen", "naam": "downloads.txt"})).as_deref(), Some("open het bestand downloads.txt"));
+        for naam in ["", "map", "C:\\Windows", "../downloads", "/etc", "downloads; verwijder alles", "System32"] {
+            assert_eq!(ask_for(json!({"soort": "map_openen", "map": naam})), None, "{naam}");
+        }
+        assert_eq!(ask_for(json!({"soort": "map_openen"})), None);
         // Buiten de lijst, of een naam met een pad: geen handeling.
         assert_eq!(ask_for(json!({"soort": "prijs_wijzigen", "product": "x", "prijs": "1"})), None);
         assert_eq!(ask_for(json!({"soort": "betalen", "bedrag": 500})), None);

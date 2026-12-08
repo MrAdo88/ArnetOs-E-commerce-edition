@@ -32,9 +32,26 @@ Legenda: ✅ klaar · 🔄 bezig · ⏳ nog niet gestart · ⛔ geblokkeerd
 - **Antwoordcache:** stel je dezelfde uitlegvraag nog eens, dan komt het antwoord zonder AI, met "Eerder antwoord van" en de datum.
 - **Zelf proberen:** zet bij AI Connect → "Geheugen en snelheid" beide schakelaars aan. Vraag ARIA in een nieuw gesprek "wat is SEO?", en daarna in nog een nieuw gesprek hetzelfde.
 
+## Directe 0-token ARIA-chatoverzichten voor btw-overzicht & urenregistratie (B457) (08-12)
+
+✅ Gebouwd op `feat/b457-chat-btw-uren`.
+**Veranderd:**
+- **`boekhouding::vraagt_btw_overzicht`, `gevraagd_kwartaal` & `vat_overview_text` (`assistent.rs`):** directe vragen als *"hoe staat mijn btw dit kwartaal?"* of *"mijn btw vorig kwartaal"* tonen zonder AI-tokens de echte kwartaalrubrieken, saldo en aangiftedatum uit het kasboek, met strikte bewaking tegen algemene btw-tarief- en rekenvragen (B442 / Fase 5 intact).
+- **`uren::vraagt_uren_overzicht` & `summary_text` (`assistent.rs`, `ceo.rs`):** directe vragen als *"hoeveel uren heb ik deze week gewerkt?"*, *"welke uren zijn nog niet gefactureerd?"* of *"loopt mijn timer?"* geven direct de actuele uren- en timerstand zonder AI-tokens; de CEO-briefing noemt openstaande declarabele uren direct.
+- **`mock.ts` & `chatStatusShortcuts.test.ts`:** volledige spiegeling van beide 0-token chatoverzichten en de briefingregel in de demo-backend.
+**Niet getest:** live in de gebouwde Windows/macOS/Linux desktop-app.
+
+## ARIA opent mappen als je het in gewone taal vraagt (B455) (07-12)
+
+✅ Samengevoegd (PR #658, 08-12).
+**Veranderd:** "laat eens zien wat er in mijn downloadmap staat" opent nu je Downloads. Het werkt voor Bureaublad, Documenten, Downloads, Afbeeldingen, Video's, Muziek en de ARNET-map; andere mappen opent ARIA niet. "open Downloads" werkt zoals voorheen.
+**Getest:** Rust `de_ai_mag_alleen_een_handeling_uit_de_vaste_lijst_aanvragen` en `register_en_aria_kennen_dezelfde_handelingen`, vitest `ariaActies.test.tsx`.
+
+**Zelf testen:** vraag ARIA "kun je de map met mijn foto's tevoorschijn halen?" → je map Afbeeldingen gaat open.
+
 ## Lokale Ollama-snelheid: `over_arnet`/`over_brein` KV-cache-fix (B442, vervolg B403/B441) (07-12)
 
-✅ Gebouwd, getest en live gemeten op 100% pure CPU met `mule:v0.3` (`docs/metingen/aria-meting-mule-v0.3-b442-20261207.md`).
+✅ Samengevoegd (PR #660, 07-12); live gemeten op 100% pure CPU met `mule:v0.3` (`docs/metingen/aria-meting-mule-v0.3-b442-20261207.md`).
 - **Oorzaak opgelost (`crates/arnet-core/src/assistent.rs`):** valse positieven in `over_arnet()` en `over_brein()` op gewone vragen over btw-tarieven, factuur betalen, *"Wat kan ik doen om dat te verbeteren?"*, *"in plaats van"* en concept-klantmails voegden onnodig +2.700 tokens zelfkennis toe, waardoor Ollama tussen `num_ctx 4096 ↔ 8192` wisselde en de warme prompt-cache leegliep.
 - **Live gemeten op `mule:v0.3` (100% pure CPU, zonder GPU):**
   - **28 gewone vragen:** duur **`58,1 → 25,7 min` (−56%)**, mediaan **`82,6 → 56,3 s` (−32%)**, **0 time-outs (`28/28` beantwoord, `5/5` geld, `4/4` team, `15/15` zelf; `ingreep 28→27/28`, `taal 26→23/28` door korte antwoorden)**.
