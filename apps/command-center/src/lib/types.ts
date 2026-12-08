@@ -28,8 +28,6 @@ export interface Settings {
   fastpath_router?: boolean;
   /** Neural FastPath fase 4: lokaal model geladen houden; standaard uit. */
   fastpath_context?: boolean;
-  /** Wat per vraag verschilt achter het gesprek zetten (alleen Ollama); standaard uit. */
-  fastpath_prompt?: boolean;
   /** Achtergrondwerk wacht even op een lokale vraag van de gebruiker; standaard uit. */
   fastpath_wachtrij?: boolean;
   /** Grenzen van de antwoordcache: aantal, MB en dagen. */

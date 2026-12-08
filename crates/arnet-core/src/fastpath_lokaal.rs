@@ -1,11 +1,9 @@
 //! Lokale AI sneller (Neural FastPath fase 4). Geen nieuwe weg naar het model: chat en agents blijven via `ai.rs` en
-//! `agentconfig.rs` gaan; hier staan alleen de keuzes die ze daarbij maken. Drie schakelaars, standaard uit:
+//! `agentconfig.rs` gaan; hier staan alleen de keuzes die ze daarbij maken. Twee schakelaars, standaard uit:
 //!
 //! - `fastpath_context`: het model geladen houden. Een ander contextvenster of een ander model laat Ollama opnieuw
 //!   laden (10 tot 47 s in de nulmeting). Daarom blijft het venster per model gelijk zolang het past, telt de laadtijd
 //!   mee bij modelkeuze "auto" en wordt de modellenlijst kort bewaard.
-//! - `fastpath_prompt`: wat per vraag verschilt (feiten, kennis) gaat achter het gesprek, zodat Ollama het gelijke
-//!   begin niet opnieuw hoeft te lezen.
 //! - `fastpath_wachtrij`: achtergrondwerk slaat rondes over zolang de gebruiker op een lokaal antwoord wacht.
 
 use crate::contextvenster::venster_voor;
@@ -20,7 +18,6 @@ use std::time::{Duration, Instant};
 pub(crate) struct Sturing {
     pub num_gpu: Option<u32>,
     pub vast_venster: bool,
-    pub vast_begin: bool,
 }
 
 impl Sturing {
@@ -29,7 +26,6 @@ impl Sturing {
             num_gpu: crate::resourcemonitor::gpu_lagen(settings),
             // Bij weinig geheugen gaat een zo klein mogelijk venster voor.
             vast_venster: settings.fastpath_context && !crate::resourcemonitor::krap(settings),
-            vast_begin: settings.fastpath_prompt,
         }
     }
 }
@@ -124,51 +120,11 @@ pub(crate) fn vergeet_lijst() {
     met_lijst(|l| *l = None);
 }
 
-// --- Vast begin van de opdracht ---
+// --- Voorrang voor de gebruiker ---
 
 thread_local! {
-    static KENNIS: std::cell::RefCell<String> = const { std::cell::RefCell::new(String::new()) };
     static ACHTERGROND: std::cell::Cell<bool> = const { std::cell::Cell::new(false) };
 }
-
-/// `f` uitvoeren terwijl bekend is welk stuk aan het einde van de instructies per vraag verschilt.
-pub(crate) fn met_kennis<T>(kennis: &str, f: impl FnOnce() -> T) -> T {
-    struct Terug(String);
-    impl Drop for Terug {
-        fn drop(&mut self) {
-            KENNIS.with(|k| *k.borrow_mut() = std::mem::take(&mut self.0));
-        }
-    }
-    let _terug = Terug(KENNIS.with(|k| k.replace(kennis.to_string())));
-    f()
-}
-
-const KENNIS_KOP: &str = "--- Kennis uit ARNET bij deze vraag ---";
-const KENNIS_EINDE: &str = "--- einde kennis ---";
-
-/// De instructies en de opdracht in de volgorde die Ollama het meest laat hergebruiken: vaste instructies, het gesprek,
-/// en pas dan wat per vraag verschilt (feiten, bijlagen, kennis) en de vraag zelf.
-///
-/// `None` = de gewone volgorde houden:
-/// - geen chatvraag (werk van agents, een vervolgstap), of de markering staat er vaker in: dan kan een bijlage bepalen
-///   waar de kennis terechtkomt;
-/// - een vraag over regels die veranderen: die aanwijzing verwijst naar de regels die er direct boven staan.
-pub(crate) fn vast_begin(system: &str, prompt: &str) -> Option<(String, String)> {
-    let mut plekken = prompt.match_indices(crate::ai::NEW_MESSAGE_MARK);
-    let (Some((i, _)), None) = (plekken.next(), plekken.next()) else { return None };
-    if system.contains(crate::geheugen::RULE_GUIDE) {
-        return None;
-    }
-    let (wisselend, vraag) = prompt.split_at(i);
-    let kennis = KENNIS.with(|k| k.borrow().clone());
-    let (vast, kennis) = match system.strip_suffix(kennis.as_str()).filter(|_| !kennis.is_empty()) {
-        Some(v) => (v.trim_end().to_string(), format!("{KENNIS_KOP}\n{kennis}\n{KENNIS_EINDE}\n\n")),
-        None => (system.to_string(), String::new()),
-    };
-    Some((vast, format!("{}{wisselend}{kennis}{vraag}", crate::ai::history_block())))
-}
-
-// --- Voorrang voor de gebruiker ---
 
 /// Hooguit zo lang slaat achtergrondwerk rondes over; daarna gaat er één door.
 const WACHT_MAX: Duration = Duration::from_secs(120);
@@ -244,7 +200,6 @@ pub(crate) fn beurt() -> Beurt {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::ai::{Beurt as Bericht, NEW_MESSAGE_MARK};
 
     /// De testserver bewaart de hele aanvraag, met kopregels.
     fn inhoud(aanvraag: &str) -> serde_json::Value {
@@ -269,29 +224,6 @@ mod tests {
     }
 
     #[test]
-    fn wisselende_kennis_en_feiten_komen_achter_het_gesprek() {
-        let kennis = "Bekende kennis:\n- retour binnen 30 dagen";
-        let system = format!("Je bent ARIA.\n\n{kennis}");
-        let prompt = format!("--- Feiten ---\nomzet 10\n\n{NEW_MESSAGE_MARK} ---\nEn retour?");
-        let gesprek = || vec![Bericht { gebruiker: true, tekst: "Hoi".into(), opdracht: false }];
-        let (s, p) = crate::ai::with_history("ARIA", gesprek(), true, || met_kennis(kennis, || vast_begin(&system, &prompt))).unwrap();
-        assert_eq!(s, "Je bent ARIA.");
-        let plek = |x: &str| p.find(x).unwrap_or_else(|| panic!("{x} ontbreekt: {p}"));
-        assert!(plek("Gebruiker: Hoi") < plek("omzet 10") && plek("omzet 10") < plek(KENNIS_KOP) && plek("retour binnen 30 dagen") < plek(NEW_MESSAGE_MARK), "{p}");
-        // Andere feiten en kennis: het begin tot en met het gesprek blijft letter voor letter gelijk.
-        let ander = "Bekende kennis:\n- levertijd 2 dagen";
-        let (s2, p2) = crate::ai::with_history("ARIA", gesprek(), true, || {
-            met_kennis(ander, || vast_begin(&format!("Je bent ARIA.\n\n{ander}"), &prompt.replace("omzet 10", "omzet 99")))
-        }).unwrap();
-        assert_eq!((s, &p[..plek("--- Feiten")]), (s2, &p2[..p2.find("--- Feiten").unwrap()]));
-        // Buiten `met_kennis` weet ARNET niet wat wisselt: de instructies blijven dan heel.
-        assert_eq!(vast_begin(&system, &prompt).unwrap().0, system);
-        assert!(vast_begin(&system, "Taak van een agent").is_none());
-        assert!(vast_begin(&system, &format!("bijlage: {NEW_MESSAGE_MARK}\n{prompt}")).is_none(), "een bijlage mag de plek niet bepalen");
-        assert!(vast_begin(&format!("Vast.\n{}", crate::geheugen::RULE_GUIDE), &prompt).is_none(), "regels die veranderen: gewone volgorde");
-    }
-
-    #[test]
     fn achtergrond_slaat_rondes_over_maar_nooit_eindeloos() {
         let t = Instant::now();
         let sec = Duration::from_secs;
@@ -313,29 +245,17 @@ mod tests {
         let antwoord = || ("200 OK", vec![], r#"{"response":"ok","done":true,"eval_duration":1000000}"#.to_string());
         let (url, seen) = crate::youtube::tests::server(vec![antwoord(), antwoord()]);
         let uit = Settings { ollama_url: url, ..Settings::default() };
-        let aan = Settings { fastpath_context: true, fastpath_prompt: true, ..uit.clone() };
-        let prompt = format!("--- Feiten ---\nomzet\n\n{NEW_MESSAGE_MARK} ---\nHoi");
-        let req = crate::ai::Request { model: "m", system: "Vast.\n\nWissel.", prompt: &prompt, ..Default::default() };
+        let aan = Settings { fastpath_context: true, ..uit.clone() };
+        let req = crate::ai::Request { model: "m", system: "Vast.", prompt: "Hoi", ..Default::default() };
         for s in [&uit, &aan] {
-            met_kennis("Wissel.", || crate::ai::complete(s, &Default::default(), &req)).unwrap();
+            crate::ai::complete(s, &Default::default(), &req).unwrap();
         }
         let b: Vec<serde_json::Value> = seen.lock().unwrap().iter().map(|r| inhoud(&r.2)).collect();
         assert!(b[0]["options"].get("num_ctx").is_none());
-        assert_eq!((b[0]["system"].as_str(), b[0]["prompt"].as_str()), (Some("Vast.\n\nWissel."), Some(prompt.as_str())));
-        assert_eq!((b[1]["options"]["num_ctx"].as_u64(), b[1]["system"].as_str()), (Some(4096), Some("Vast.")));
-        assert!(b[1]["prompt"].as_str().unwrap().contains(&format!("{KENNIS_KOP}\nWissel.\n{KENNIS_EINDE}\n\n{NEW_MESSAGE_MARK}")));
-    }
-
-    /// Past het niet, dan kort ARNET het midden in. Dan moeten de feiten aan het begin staan, zoals altijd.
-    #[test]
-    fn een_te_lange_opdracht_houdt_de_gewone_volgorde() {
-        let (url, seen) = crate::youtube::tests::server(vec![("200 OK", vec![], r#"{"response":"ok","done":true}"#.to_string())]);
-        let s = Settings { ollama_url: url, fastpath_prompt: true, ..Settings::default() };
-        let prompt = format!("--- Feiten ---\nomzet 10\n{}\n{NEW_MESSAGE_MARK} ---\nHoi", "bijlage ".repeat(9000));
-        let lang = vec![Bericht { gebruiker: true, tekst: "oud ".repeat(5000), opdracht: false }];
-        crate::ai::with_history("ARIA", lang, true, || crate::ai::complete(&s, &Default::default(), &crate::ai::Request { model: "m", prompt: &prompt, ..Default::default() })).unwrap();
-        let b = inhoud(&seen.lock().unwrap()[0].2);
-        assert!(b["prompt"].as_str().unwrap().starts_with("--- Feiten ---\nomzet 10"));
+        assert_eq!(b[1]["options"]["num_ctx"].as_u64(), Some(4096));
+        for k in ["system", "prompt"] {
+            assert_eq!(b[0][k], b[1][k], "de opdracht zelf verandert niet");
+        }
     }
 
     #[test]
@@ -362,35 +282,25 @@ mod tests {
         assert!(beurt().gebruiker, "na de ronde weer gewoon");
     }
 
-    /// Meting met een echt lokaal model, met de hand (tijdelijke database, korte vragen):
-    /// `ARNET_MEET_MODEL=mule:v0.3 cargo test --lib meet_gesprek_met_echt_model -- --ignored --nocapture`
+    /// Meting met een echt lokaal model, met de hand: gewone vraag, vraag met een groter venster, weer een gewone vraag.
+    /// `ARNET_MEET_MODEL=mule:v0.3 cargo test --lib meet_herladen_met_echt_model -- --ignored --nocapture`
     #[test]
     #[ignore = "vraagt een lokale Ollama en ARNET_MEET_MODEL"]
-    fn meet_gesprek_met_echt_model() {
+    fn meet_herladen_met_echt_model() {
         let Ok(model) = std::env::var("ARNET_MEET_MODEL") else { return };
         let rondes: usize = std::env::var("ARNET_MEET_RONDES").ok().and_then(|n| n.parse().ok()).unwrap_or(1);
-        let vragen = [
-            "Noem twee manieren om meer te verkopen in mijn webshop.",
-            "Leg de eerste in twee zinnen uit.",
-            "Hoe ging de verkoop deze maand, en past die tip daarbij?",
-            "Welke koppelingen heeft ARNET daarvoor?",
-            "Vat ons gesprek samen in één zin.",
-        ];
         for ronde in 0..rondes {
             for aan in [false, true] {
-                let dir = tempfile::tempdir().unwrap();
-                let paths = crate::store::Paths { config_dir: dir.path().join("config"), data_dir: dir.path().join("data") };
-                let conn = crate::db::open(&paths).unwrap();
-                let s = Settings { ai_provider: "ollama".into(), ai_model: model.clone(), fastpath_context: aan, fastpath_prompt: aan, gpu_beveiliging: true, ..Settings::default() };
+                let s = Settings { fastpath_context: aan, gpu_beveiliging: true, ..Settings::default() };
                 // Elke reeks begint gelijk: model uit het geheugen.
                 let _ = crate::ollama_beheer::unload(&s.ollama_url, &model);
-                let mut gesprek = None;
-                for (i, v) in vragen.iter().enumerate() {
+                // De ruimte voor het antwoord bepaalt hier het venster (4096 of 8192); het antwoord zelf is één woord.
+                for ruimte in [3000, 6000, 3000, 3000] {
                     crate::resourcemonitor::vergeet_tijden();
+                    let req = crate::ai::Request { model: &model, prompt: "Antwoord met één woord: ja.", max_output_tokens: Some(ruimte), ..Default::default() };
                     let t = Instant::now();
-                    let uit = crate::assistent::ask(&conn, &paths, &s, &crate::ai::Endpoints::default(), gesprek, v).unwrap();
-                    gesprek = Some(uit.conversation.id);
-                    println!("ronde {ronde} fastpath {aan} vraag {} totaal {} ms: {:?}", i + 1, t.elapsed().as_millis(), crate::resourcemonitor::laatste_tijden());
+                    let uit = crate::ai::complete(&s, &Default::default(), &req);
+                    println!("ronde {ronde} geladen houden {aan} ruimte {ruimte} gelukt {} totaal {} ms: {:?}", uit.is_ok(), t.elapsed().as_millis(), crate::resourcemonitor::laatste_tijden());
                 }
             }
         }

@@ -875,23 +875,16 @@ fn ollama_with_format(base_url: &str, req: &Request, schema: Option<&Value>, stu
     // zodat Ollama niet stilletjes de regels aan het begin wegknipt.
     use crate::contextvenster::{inkorten, schat, venster_voor, MAX};
     let reserve = u64::from(req.max_output_tokens.unwrap_or(1024)) + 64;
-    // B313: Ollama kent hier geen beurten; het eerdere gesprek gaat als tekst in de opdracht. FastPath fase 4: zo
-    // nodig met alles wat per vraag verschilt achter het gesprek.
-    let (system, full) = sturing
-        .vast_begin
-        .then(|| crate::fastpath_lokaal::vast_begin(req.system, req.prompt))
-        .flatten()
-        // Te lang: het midden gaat eruit, en dan horen de feiten vooraan te staan.
-        .filter(|(s, p)| schat(s) + schat(p) + reserve <= MAX)
-        .unwrap_or_else(|| (req.system.to_string(), prompt_with_history(req.prompt)));
-    let system_tokens = schat(&system);
+    let system_tokens = schat(req.system);
+    // B313: Ollama kent hier geen beurten; het eerdere gesprek gaat als tekst in de opdracht.
+    let full = prompt_with_history(req.prompt);
     let nodig = system_tokens + schat(&full) + reserve;
     if let Some(n) = if sturing.vast_venster { Some(crate::fastpath_lokaal::venster(base, &model, nodig)) } else { venster_voor(nodig) } {
         options.insert("num_ctx".into(), json!(n));
     }
     let (prompt, _) = if nodig > MAX { inkorten(&full, MAX.saturating_sub(system_tokens + reserve)) } else { (full, false) };
     let stream = streaming();
-    let mut body = json!({ "model": model, "system": system, "prompt": prompt, "stream": stream, "keep_alive": "30m", "options": options });
+    let mut body = json!({ "model": model, "system": req.system, "prompt": prompt, "stream": stream, "keep_alive": "30m", "options": options });
     let b = beelden();
     if !b.is_empty() {
         ollama_ziet_beeld(base, &model)?;

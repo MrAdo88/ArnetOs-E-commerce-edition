@@ -202,7 +202,7 @@ fn aria_meten_zoals_in_de_app() {
             let paths = Paths { config_dir: dir.path().join("config"), data_dir: dir.path().join("data") };
             let conn = db::open(&paths).unwrap();
             let fastpath = std::env::var("ARNET_ARIA_FASTPATH").as_deref() == Ok("1");
-            let settings = Settings { ai_provider: "ollama".into(), ai_model: model.to_string(), ollama_url: url.clone(), fastpath_context: fastpath, fastpath_prompt: fastpath, ..Settings::default() };
+            let settings = Settings { ai_provider: "ollama".into(), ai_model: model.to_string(), ollama_url: url.clone(), fastpath_context: fastpath, ..Settings::default() };
             let e = Endpoints::default();
             let mut gesprek: Option<i64> = None;
             for q in &vragen {

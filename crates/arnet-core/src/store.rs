@@ -118,8 +118,6 @@ pub struct Settings {
     /// Neural FastPath fase 4 (`fastpath_lokaal`): het lokale model geladen houden (vast contextvenster, laadtijd
     /// meetellen bij "auto", modellenlijst kort bewaren). Standaard uit.
     pub fastpath_context: bool,
-    /// Neural FastPath fase 4: wat per vraag verschilt achter het gesprek zetten (alleen Ollama). Standaard uit.
-    pub fastpath_prompt: bool,
     /// Neural FastPath fase 4: achtergrondwerk wacht even op een lokale vraag van de gebruiker. Standaard uit.
     pub fastpath_wachtrij: bool,
     /// Grenzen van de antwoordcache: aantal antwoorden, MB en dagen houdbaar.
@@ -340,7 +338,6 @@ impl Default for Settings {
             fastpath_cache: false,
             fastpath_router: false,
             fastpath_context: false,
-            fastpath_prompt: false,
             fastpath_wachtrij: false,
             fastpath_cache_max: crate::fastpath::MAX_ANTWOORDEN,
             fastpath_cache_mb: crate::fastpath::MAX_MB,
