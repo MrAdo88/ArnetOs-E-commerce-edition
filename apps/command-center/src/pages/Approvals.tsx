@@ -1,7 +1,7 @@
 import { useCallback, useState } from "react";
 import { Check, X } from "lucide-react";
 import { useApp } from "../App";
-import { RejectReasonPicker } from "../components/RejectReasonPicker";
+import { MemoryProposalNotice, RejectReasonPicker } from "../components/RejectReasonPicker";
 import { useT } from "../i18n";
 import { errorText } from "../lib/api";
 import { formatCents, formatDateTime } from "../lib/format";
@@ -21,21 +21,24 @@ function Amount({ a }: { a: Approval }) {
 }
 
 export function Approvals() {
-  const { backend, stop, onChange } = useApp();
+  const { backend, stop, onChange, navigate } = useApp();
   const load = useCallback(() => backend.listApprovals(null, 100), [backend]);
   const { data, error, reload } = usePolled(load);
   const [busy, setBusy] = useState<number | null>(null);
   const [feedback, setFeedback] = useState<{ ok: boolean; text: string } | null>(null);
   // ARIA leert van afwijzen: bij welke goedkeuring de keuze van een reden open staat.
   const [rejecting, setRejecting] = useState<number | null>(null);
+  const [proposal, setProposal] = useState(false);
   const { t } = useT();
 
   const decide = async (a: Approval, approve: boolean, reason: RejectReason | null = null, note: string | null = null) => {
     setBusy(a.id);
     setFeedback(null);
+    setProposal(false);
     try {
       const result = approve ? await backend.decideApproval(a.id, true) : await backend.decideApproval(a.id, false, reason, note);
       setRejecting(null);
+      setProposal(!!result.memory_proposal);
       setFeedback(
         result.status === "geblokkeerd"
           ? { ok: false, text: `Geblokkeerd: ${result.reason}` }
@@ -107,6 +110,7 @@ export function Approvals() {
           {feedback.text}
         </p>
       )}
+      {proposal && <MemoryProposalNotice onOpen={() => navigate("settings", "geheugen")} />}
 
       <h2 className="section-title">Wacht op jou ({waiting.length})</h2>
       {data && waiting.length === 0 && <div className="card empty">Er wachten geen acties op je goedkeuring.</div>}

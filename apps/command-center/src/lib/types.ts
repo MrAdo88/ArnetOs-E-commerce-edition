@@ -344,6 +344,8 @@ export interface Approval {
   reject_reason?: RejectReason | null;
   /** Korte eigen toelichting bij "Anders…". */
   reject_note?: string | null;
+  /** Alleen in de uitkomst van een afwijzing: nummer van het geheugenvoorstel dat deze afwijzing deed ontstaan. */
+  memory_proposal?: number | null;
   /** Voorbeeld uit de demo-modus: er gebeurt niets echt en het telt niet mee voor echte uitgaven. */
   demo: boolean;
 }

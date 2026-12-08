@@ -67,3 +67,24 @@ export function RejectReasonPicker({ onReject, onCancel, busy = false }: RejectR
     </div>
   );
 }
+
+/**
+ * Na de afwijzing die een patroon afmaakte: ARIA stelt een herinnering voor (kern-uitkomst `memory_proposal`).
+ * Er wordt niets gebruikt voordat de gebruiker het voorstel bij Geheugen goedkeurt.
+ */
+export function MemoryProposalNotice({ onOpen, onClose }: { onOpen: () => void; onClose?: () => void }) {
+  const { t } = useT();
+  return (
+    <div className="reject-proposal" role="status">
+      <span>{t("reject.proposed")}</span>
+      <button type="button" className="btn ghost small" onClick={onOpen}>
+        {t("reject.openMemory")}
+      </button>
+      {onClose && (
+        <button type="button" className="ses-link" onClick={onClose}>
+          {t("common.close")}
+        </button>
+      )}
+    </div>
+  );
+}

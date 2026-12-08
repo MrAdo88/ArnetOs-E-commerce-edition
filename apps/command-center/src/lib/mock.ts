@@ -2688,8 +2688,18 @@ export function createMockBackend(
     if (oud.length) append("Geheugenvoorstellen vervallen", `${oud.length} voorstel(len) wachtten langer dan ${VOORSTEL_DAGEN} dagen`);
     return oud.length;
   };
-  const dubbeleHerinnering = (agentId: string | null, kind: string, content: string, behalve = 0) =>
-    [...memories].sort((a, b) => Number(b.approved) - Number(a.approved) || a.id - b.id).find((m) => m.id !== behalve && m.agent_id === agentId && m.kind === kind && lijktOp(m.content, content));
+  const dubbeleHerinnering = (agentId: string | null, kind: string, content: string, behalve = 0, project = "") =>
+    [...memories]
+      .sort((a, b) => Number(b.approved) - Number(a.approved) || a.id - b.id)
+      .find(
+        (m) =>
+          m.id !== behalve &&
+          m.agent_id === agentId &&
+          m.kind === kind &&
+          // B444: twee herinneringen met elk een ander onderwerp zijn nooit dubbel.
+          !(project.trim() && m.project.trim() && m.project.trim().toLowerCase() !== project.trim().toLowerCase()) &&
+          lijktOp(m.content, content),
+      );
   const kortMem = (s: string, max: number) => (s.length > max ? `${s.slice(0, max)}…` : s);
   const wachtend = (nr: number): Memory | string => {
     const m = memories.find((x) => x.id === nr);
@@ -2886,51 +2896,69 @@ export function createMockBackend(
   const afwijsPatronen = new Set<string>();
   const checkRejectReason = (reason: RejectReason | null | undefined, note: string | null | undefined): [RejectReason | null, string | null] => {
     const n = (note ?? "").split(/\s+/).filter(Boolean).join(" ") || null;
-    if (n && n.length > REJECT_NOTE_MAX) throw `Houd de toelichting kort (hooguit ${REJECT_NOTE_MAX} tekens)`;
+    if (n && [...n].length > REJECT_NOTE_MAX) throw `Houd de toelichting kort (hooguit ${REJECT_NOTE_MAX} tekens)`;
     if (n && looksSecret(n)) throw "Dit lijkt op een sleutel of wachtwoord. Dat wordt nooit bewaard; laat het weg uit de toelichting";
     const r = reason ? reason.trim() : "";
     if (r && !(REJECT_REASONS as readonly string[]).includes(r)) throw `Onbekende afwijsreden: ${r}`;
     return [r ? (r as RejectReason) : n ? "anders" : null, n];
   };
-  const veiligeTitel = (t: string) => {
-    if (looksSecret(t)) return "[titel verborgen]";
-    const schoon = t.split(/\s+/).filter(Boolean).map((w) => (w.includes("@") ? "[e-mail]" : w)).join(" ").replace(/[()]/g, "").trim();
-    return schoon.length > 50 ? `${schoon.slice(0, 50).trimEnd()}…` : schoon;
+  const MAANDEN = ["jan", "feb", "mrt", "apr", "mei", "jun", "jul", "aug", "sep", "okt", "nov", "dec"];
+  /** Zoals afwijsredenen::bron: alleen dagen (lokale tijd) en nummers, nooit titels; hooguit 8 momenten en 300 tekens. */
+  const afwijsBron = (momenten: Approval[]) => {
+    const lijst = momenten
+      .map((x) => ({ id: x.id, t: new Date(x.decided_at ?? "") }))
+      .filter((x) => !Number.isNaN(x.t.getTime()))
+      .sort((x, y) => x.t.getTime() - y.t.getTime() || x.id - y.id);
+    const weg = Math.max(0, lijst.length - 8);
+    const getoond = lijst.slice(weg);
+    const dagen = getoond.map(({ t }, i) => {
+      const v = getoond[i + 1]?.t;
+      return v && v.getMonth() === t.getMonth() && v.getFullYear() === t.getFullYear() ? `${t.getDate()}` : `${t.getDate()} ${MAANDEN[t.getMonth()]}`;
+    });
+    const dagTekst = dagen.length > 1 ? `${dagen.slice(0, -1).join(", ")} en ${dagen[dagen.length - 1]}` : (dagen[0] ?? "");
+    const tekst = `Afwijsredenen bij Goedkeuringen: afgewezen op ${dagTekst} (${getoond.map((x) => `#${x.id}`).join(", ")})${weg ? ` en nog ${weg} eerder` : ""}`;
+    return [...tekst].slice(0, 300).join("");
   };
   const leerVanAfwijzing = (a: Approval): Memory | null => {
     const reden = a.reject_reason;
     if (!reden || a.status !== "afgewezen" || !REJECT_PATTERN_REASONS.includes(reden)) return null;
+    // Demo-backend: alles is hier een voorbeeld, dus het voorstel mag verschijnen; echt en demo tellen wel apart.
     const sleutel = [a.agent_id, a.kind, a.platform ?? "", reden, a.demo ? "demo" : "echt"].join("|");
     if (afwijsPatronen.has(sleutel)) return null;
     const grens = new Date(Date.now() - 30 * 86_400_000).toISOString();
-    const momenten = approvals
-      .filter((x) => x.status === "afgewezen" && x.agent_id === a.agent_id && x.kind === a.kind && (x.platform ?? "") === (a.platform ?? "") && x.reject_reason === reden && x.demo === a.demo && (x.decided_at ?? "") >= grens)
-      .sort((x, y) => (y.decided_at ?? "").localeCompare(x.decided_at ?? "") || y.id - x.id);
+    const momenten = approvals.filter(
+      (x) => x.status === "afgewezen" && x.agent_id === a.agent_id && x.kind === a.kind && (x.platform ?? "") === (a.platform ?? "") && x.reject_reason === reden && x.demo === a.demo && (x.decided_at ?? "") >= grens,
+    );
     if (momenten.length < 3) return null;
+    // Zoals de kern: bij de noodstop verandert Brain Core niets; geen voorstel en geen markering (volgt later).
+    if (stop.active) {
+      append("Leren van afwijzen niet gelukt", "Noodstop actief", "ARNET");
+      return null;
+    }
     const soort = `${a.kind === "uitgave" ? "uitgaven" : "acties"}${a.platform_label ? ` op ${a.platform_label}` : ""}`;
+    const n = a.agent_name;
     const [kind, kort, content]: [Memory["kind"], string, string] =
       reden === "te_streng"
-        ? ["voorkeur", "toon vriendelijker", `Bij ${soort} van ${a.agent_name}: houd de toon vriendelijk en minder streng. De gebruiker wees zulke voorstellen herhaaldelijk af omdat de toon te streng was.`]
+        ? ["voorkeur", "toon vriendelijker", `${n}, ${soort}: houd de toon vriendelijk en minder streng (eerder afgewezen als te streng).`]
         : reden === "te_lang"
-          ? ["voorkeur", "korter schrijven", `Bij ${soort} van ${a.agent_name}: houd het kort en bondig. De gebruiker wees zulke voorstellen herhaaldelijk af omdat ze te lang waren.`]
+          ? ["voorkeur", "korter schrijven", `${n}, ${soort}: houd het kort en bondig (eerder afgewezen als te lang).`]
           : reden === "te_kort"
-            ? ["voorkeur", "meer uitleg geven", `Bij ${soort} van ${a.agent_name}: geef meer uitleg en details. De gebruiker wees zulke voorstellen herhaaldelijk af omdat ze te kort waren.`]
-            : ["les", "gegevens extra nakijken", `Bij ${soort} van ${a.agent_name}: controleer bedragen, namen en datums extra goed voordat je iets ter goedkeuring voorlegt. De gebruiker wees zulke voorstellen herhaaldelijk af omdat er fouten in de gegevens zaten.`];
+            ? ["voorkeur", "meer uitleg geven", `${n}, ${soort}: geef meer uitleg en details (eerder afgewezen als te kort).`]
+            : ["les", "gegevens extra nakijken", `${n}, ${soort}: controleer bedragen, namen en datums extra goed voordat je iets ter goedkeuring voorlegt (eerder afgewezen wegens fouten in de gegevens).`];
+    const project = `Goedkeuringen: ${soort}`;
     const wat = REJECT_LABEL[reden].toLowerCase();
-    const lijst = momenten.slice(0, 5).map((x) => `"${veiligeTitel(x.title)}" (${(x.decided_at ?? "").slice(0, 10)})`);
-    const meer = momenten.length > 5 ? ` en nog ${momenten.length - 5}` : "";
     vervallenVoorstellen();
     afwijsPatronen.add(sleutel);
-    if (dubbeleHerinnering(a.agent_id, kind, content)) return null;
+    if (dubbeleHerinnering(a.agent_id, kind, content, 0, project)) return null;
     const t = now();
     const m: Memory = {
       id: Math.max(0, ...memories.map((x) => x.id)) + 1,
       agent_id: a.agent_id,
       kind,
-      project: "",
-      title: `${a.agent_name}: ${kort} (${momenten.length}× afgewezen als ${wat})`,
+      project,
+      title: `${n} · ${soort}: ${kort} (${momenten.length}× afgewezen als ${wat})`,
       content,
-      source: `Afwijsredenen bij Goedkeuringen: ${lijst.join(", ")}${meer}`.slice(0, 300),
+      source: afwijsBron(momenten),
       approved: false,
       created_by: "ARNET",
       created_at: t,
@@ -2938,8 +2966,8 @@ export function createMockBackend(
       checked_at: null,
     };
     memories.push(m);
-    append("Kennis voorgesteld", `${a.agent_name}: ${m.title}`, "ARNET");
-    append("Patroon in afwijzingen herkend", `${a.agent_name} (${momenten.length}× ${wat}): herinnering voorgesteld, wacht op jou`, "ARNET");
+    append("Kennis voorgesteld", `${n}: ${m.title}`, "ARNET");
+    append("Patroon in afwijzingen herkend", `${n} (${momenten.length}× ${wat}): herinnering voorgesteld, wacht op jou`, "ARNET");
     return m;
   };
   if (blockedWork) {
@@ -5719,7 +5747,7 @@ Map: ${folder ?? "~"}
       };
       const filter = connector ? norm(connector) : "";
       return memories
-        .filter((m) => m.kind === "voorkeur" && m.project.trim() !== "" && (!filter || m.project.toLowerCase() === filter.toLowerCase()))
+        .filter((m) => m.agent_id === null && m.kind === "voorkeur" && m.project.trim() !== "" && (!filter || m.project.toLowerCase() === filter.toLowerCase()))
         .sort((a, b) => Number(b.approved) - Number(a.approved) || a.project.localeCompare(b.project) || b.id - a.id)
         .map((m) => ({ ...m }));
     },
@@ -6394,7 +6422,7 @@ Map: ${folder ?? "~"}
       if (t) t.status = approve ? "bezig" : "afgewezen";
       const redenTekst = reden ? ` — reden: ${REJECT_LABEL[reden]}${toelichting ? `: ${toelichting}` : ""}` : "";
       append(approve ? "Goedgekeurd" : "Afgewezen", `${a.agent_name} — ${a.title}${redenTekst}`);
-      leerVanAfwijzing(a);
+      const voorstel = leerVanAfwijzing(a);
       // B264, zoals computer::grant_after_approval: na goedkeuring wordt de map vrijgegeven; een map die al
       // wijzigen toestaat, zet een lees-aanvraag niet terug.
       const ask = /^Toegang tot map (.+): (alleen lezen|lezen en wijzigen)$/.exec(a.title);
@@ -6455,7 +6483,7 @@ Map: ${folder ?? "~"}
         inv.status = "concept";
         inv.error = "Versturen afgewezen";
       }
-      return { ...a };
+      return { ...a, memory_proposal: voorstel?.id ?? null };
     },
     async runtimeStatus() {
       return { alive: false, status: null };

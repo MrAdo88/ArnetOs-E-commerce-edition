@@ -5,7 +5,7 @@ import { errorText } from "../lib/api";
 import { formatCents, formatDateTime } from "../lib/format";
 import { useT } from "../i18n";
 import type { RejectReason } from "../lib/types";
-import { RejectReasonPicker } from "./RejectReasonPicker";
+import { MemoryProposalNotice, RejectReasonPicker } from "./RejectReasonPicker";
 
 export interface ApprovalPopupProps {
   /** Onderdruk automatische popup wanneer een andere modal (Onboarding of Startscherm) open staat. */
@@ -29,6 +29,8 @@ export function ApprovalPopup({ suppressed = false, requestedId, onClearRequest 
   const [feedback, setFeedback] = useState<{ ok: boolean; text: string } | null>(null);
   // ARIA leert van afwijzen: voor welke goedkeuring de keuze van een reden open staat.
   const [rejecting, setRejecting] = useState<number | null>(null);
+  // Na de afwijzing die een patroon afmaakte: melding dat ARIA iets voorstelt te onthouden (blijft staan na de popup).
+  const [proposal, setProposal] = useState(false);
   const { t } = useT();
 
   // Welke voorbeeld-goedkeuringen (demo: true) al bij opstarten bestonden, zodat demo-opstart rustig blijft.
@@ -99,7 +101,18 @@ export function ApprovalPopup({ suppressed = false, requestedId, onClearRequest 
     return () => window.removeEventListener("keydown", onKey);
   }, [active, snoozeOne]);
 
-  if (!active) return null;
+  const openMemory = () => {
+    setProposal(false);
+    navigate("settings", "geheugen");
+  };
+
+  if (!active) {
+    return proposal ? (
+      <div className="approval-popup-toast">
+        <MemoryProposalNotice onOpen={openMemory} onClose={() => setProposal(false)} />
+      </div>
+    ) : null;
+  }
 
   const decide = async (approve: boolean, reason: RejectReason | null = null, note: string | null = null) => {
     setBusyId(active.id);
@@ -107,6 +120,7 @@ export function ApprovalPopup({ suppressed = false, requestedId, onClearRequest 
     try {
       const res = approve ? await backend.decideApproval(active.id, true) : await backend.decideApproval(active.id, false, reason, note);
       setRejecting(null);
+      if (res.memory_proposal) setProposal(true);
       if (res.status === "geblokkeerd") {
         setFeedback({ ok: false, text: `Geblokkeerd: ${res.reason ?? "harde limiet"}` });
       } else if (approve) {
@@ -196,6 +210,8 @@ export function ApprovalPopup({ suppressed = false, requestedId, onClearRequest 
             {feedback.text}
           </p>
         )}
+
+        {proposal && <MemoryProposalNotice onOpen={openMemory} />}
 
         {rejecting === active.id ? (
           <RejectReasonPicker

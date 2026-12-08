@@ -108,6 +108,7 @@ automatisering gemaakt": een bijvoeglijk "dagelijks/wekelijks/maandelijks" werd 
 
 **Status optie A (B444, 8 december 2026): gebouwd.** "Leren van wat je doet" is er voor afwijzen: bij Afwijzen kies je met
 één tik een reden (overslaan mag), ook in de popup en in de chat ("wijs af, te streng"). Wijs je binnen 30 dagen 3 keer met
-dezelfde reden af bij hetzelfde soort werk van één agent, dan stelt ARNET één herinnering voor die agent voor, met de momenten
-erbij; onthouden / aanpassen / wissen doe je zelf bij Geheugen, en niets wordt vanzelf opgeslagen. Nog niet: leren van opnieuw
-vragen of inkorten, en "eigen werk nakijken" (ARIA's nummer 2).
+dezelfde vaste reden af bij hetzelfde soort werk van één agent, dan stelt ARIA één herinnering voor die agent voor, met de dagen en
+nummers van die afwijzingen als bron (geen titels of klantgegevens). Je krijgt er meteen een melding van; onthouden, aanpassen of
+wissen doe je zelf bij Geheugen, en het wordt pas gebruikt als jij het goedkeurt. Demo-voorbeelden tellen niet mee. Nog niet:
+leren van opnieuw vragen of inkorten, en "eigen werk nakijken" (ARIA's nummer 2).

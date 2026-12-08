@@ -4,7 +4,7 @@
 //! - Bij afwijzen kiest de gebruiker met één tik een reden (mag ook overslaan). De reden staat bij de goedkeuring
 //!   (`approvals.reject_reason` / `reject_note`) en in het actielogboek.
 //! - Patroon: binnen `PATROON_DAGEN` dagen `PATROON_AANTAL` keer dezelfde **inhoudelijke** reden bij hetzelfde soort
-//!   werk (zelfde agent, zelfde soort goedkeuring, zelfde platform, en demo of echt apart). Dan stelt ARNET via de
+//!   werk (zelfde agent, zelfde soort goedkeuring, zelfde platform; demo telt nooit mee). Dan stelt ARNET via de
 //!   bestaande weg (`brain_core::verzoek` → `geheugen::propose`, één brein: B208) één herinnering voor die agent voor.
 //!   Die wacht altijd op de gebruiker; er wordt nooit iets vanzelf opgeslagen of goedgekeurd.
 //! - "Niet nu" zegt iets over het moment, niet over het werk, en "Anders…" is vrije tekst die ARNET niet betrouwbaar
@@ -73,52 +73,73 @@ pub fn log_tekst(reden: Option<&str>, toelichting: Option<&str>) -> Option<Strin
 }
 
 fn sleutel(a: &Approval, reden: &str) -> String {
-    format!("{}|{}|{}|{}|{}", a.agent_id, a.kind, a.platform.as_deref().unwrap_or(""), reden, if a.demo { "demo" } else { "echt" })
+    format!("{}|{}|{}|{}", a.agent_id, a.kind, a.platform.as_deref().unwrap_or(""), reden)
 }
 
-/// Titel van een goedkeuring zonder gevoelige inhoud: geen e-mailadressen, niets dat op een sleutel lijkt, kort.
-fn veilige_titel(titel: &str) -> String {
-    if looks_secret(titel) {
-        return "[titel verborgen]".into();
-    }
-    let schoon: Vec<&str> = titel.split_whitespace().map(|w| if w.contains('@') { "[e-mail]" } else { w }).collect();
-    let t = schoon.join(" ").replace(['(', ')'], "");
-    let t = t.trim();
-    if t.chars().count() > 50 { format!("{}…", t.chars().take(50).collect::<String>().trim_end()) } else { t.to_string() }
+/// Zoveel afgewezen momenten noemt de bron hooguit; de rest wordt "en nog N".
+const BRON_MOMENTEN: usize = 8;
+/// De bron van een herinnering is hooguit zoveel tekens (`geheugen::insert` knipt daar af).
+pub const BRON_MAX: usize = 300;
+const MAANDEN: [&str; 12] = ["jan", "feb", "mrt", "apr", "mei", "jun", "jul", "aug", "sep", "okt", "nov", "dec"];
+
+/// De bron van een voorstel: alleen de dagen (lokale tijd) en de nummers van de afgewezen goedkeuringen, nooit de
+/// titels. De bron gaat mee in elke vraag aan de AI waarin de herinnering gebruikt wordt; titels kunnen klantnamen of
+/// bedragen bevatten. Voorbeeld: "Afwijsredenen bij Goedkeuringen: afgewezen op 3, 5 en 8 dec (#12, #15, #19)".
+/// `momenten`: (id, decided_at in UTC), in willekeurige volgorde.
+pub fn bron(momenten: &[(i64, String)]) -> String {
+    use chrono::{Datelike, TimeZone};
+    let mut lijst: Vec<(i64, chrono::DateTime<chrono::Local>)> = momenten
+        .iter()
+        .filter_map(|(id, d)| chrono::DateTime::parse_from_rfc3339(d).ok().map(|t| (*id, chrono::Local.from_utc_datetime(&t.naive_utc()))))
+        .collect();
+    lijst.sort_by_key(|(id, t)| (*t, *id));
+    // De nieuwste momenten tellen het zwaarst; de oudste vallen eerst weg.
+    let weg = lijst.len().saturating_sub(BRON_MOMENTEN);
+    let getoond = &lijst[weg..];
+    let dagen: Vec<String> = getoond
+        .iter()
+        .enumerate()
+        .map(|(i, (_, t))| {
+            let volgende_zelfde_maand = getoond.get(i + 1).is_some_and(|(_, v)| v.month() == t.month() && v.year() == t.year());
+            if volgende_zelfde_maand { t.day().to_string() } else { format!("{} {}", t.day(), MAANDEN[t.month0() as usize]) }
+        })
+        .collect();
+    let dagen = match dagen.split_last() {
+        Some((laatste, rest)) if !rest.is_empty() => format!("{} en {laatste}", rest.join(", ")),
+        Some((laatste, _)) => laatste.clone(),
+        None => String::new(),
+    };
+    let ids: Vec<String> = getoond.iter().map(|(id, _)| format!("#{id}")).collect();
+    let meer = if weg > 0 { format!(" en nog {weg} eerder") } else { String::new() };
+    let tekst = format!("Afwijsredenen bij Goedkeuringen: afgewezen op {dagen} ({}){meer}", ids.join(", "));
+    tekst.chars().take(BRON_MAX).collect()
 }
 
-/// Wat de agent voortaan anders doet, in gewone taal (zonder getallen of ontkenningen, zodat de dubbel-controle
-/// van het geheugen een gelijke herinnering herkent). Geeft soort herinnering, korte titel en inhoud.
-fn regel(reden: &str, agent: &str, soort: &str) -> (&'static str, String, String) {
+/// Wat de agent voortaan anders doet, in gewone taal. Kort en per reden duidelijk anders, zodat de dubbel-controle
+/// van het geheugen (`lijkt_op`, 80% dezelfde woorden) twee verschillende patronen niet als hetzelfde ziet. Zonder
+/// getallen en ontkenningen, zodat een gelijke herinnering die de gebruiker zelf schreef wél als dubbel telt.
+/// Geeft soort herinnering, korte titel en inhoud.
+fn regel(reden: &str, agent: &str, soort: &str) -> (&'static str, &'static str, String) {
     match reden {
-        "te_streng" => (
-            "voorkeur",
-            "toon vriendelijker".into(),
-            format!("Bij {soort} van {agent}: houd de toon vriendelijk en minder streng. De gebruiker wees zulke voorstellen herhaaldelijk af omdat de toon te streng was."),
-        ),
-        "te_lang" => (
-            "voorkeur",
-            "korter schrijven".into(),
-            format!("Bij {soort} van {agent}: houd het kort en bondig. De gebruiker wees zulke voorstellen herhaaldelijk af omdat ze te lang waren."),
-        ),
-        "te_kort" => (
-            "voorkeur",
-            "meer uitleg geven".into(),
-            format!("Bij {soort} van {agent}: geef meer uitleg en details. De gebruiker wees zulke voorstellen herhaaldelijk af omdat ze te kort waren."),
-        ),
+        "te_streng" => ("voorkeur", "toon vriendelijker", format!("{agent}, {soort}: houd de toon vriendelijk en minder streng (eerder afgewezen als te streng).")),
+        "te_lang" => ("voorkeur", "korter schrijven", format!("{agent}, {soort}: houd het kort en bondig (eerder afgewezen als te lang).")),
+        "te_kort" => ("voorkeur", "meer uitleg geven", format!("{agent}, {soort}: geef meer uitleg en details (eerder afgewezen als te kort).")),
         _ => (
             "les",
-            "gegevens extra nakijken".into(),
-            format!("Bij {soort} van {agent}: controleer bedragen, namen en datums extra goed voordat je iets ter goedkeuring voorlegt. De gebruiker wees zulke voorstellen herhaaldelijk af omdat er fouten in de gegevens zaten."),
+            "gegevens extra nakijken",
+            format!("{agent}, {soort}: controleer bedragen, namen en datums extra goed voordat je iets ter goedkeuring voorlegt (eerder afgewezen wegens fouten in de gegevens)."),
         ),
     }
 }
 
 /// Kijk na een afwijzing met reden of er een patroon is, en stel dan (één keer) een herinnering voor.
 /// Geeft het nieuwe voorstel terug, of `None` als er (nog) niets voor te stellen valt.
+///
+/// Demo-goedkeuringen tellen nooit mee: een voorbeeld uit de demo-modus is geen echt werk en mag geen echte
+/// herinnering opleveren.
 pub fn leer(conn: &Connection, paths: &Paths, a: &Approval) -> Result<Option<Memory>, String> {
     let Some(reden) = a.reject_reason.as_deref() else { return Ok(None) };
-    if a.status != AFGEWEZEN || !PATROON_REDENEN.contains(&reden) {
+    if a.demo || a.status != AFGEWEZEN || !PATROON_REDENEN.contains(&reden) {
         return Ok(None);
     }
     let key = sleutel(a, reden);
@@ -132,15 +153,13 @@ pub fn leer(conn: &Connection, paths: &Paths, a: &Approval) -> Result<Option<Mem
     let grens = (chrono::Utc::now() - chrono::Duration::days(PATROON_DAGEN)).to_rfc3339_opts(chrono::SecondsFormat::Secs, true);
     let mut stmt = conn
         .prepare(
-            "SELECT ap.title, ap.decided_at FROM approvals ap LEFT JOIN tasks t ON t.id = ap.task_id \
+            "SELECT ap.id, ap.decided_at FROM approvals ap LEFT JOIN tasks t ON t.id = ap.task_id \
              WHERE ap.status = ?1 AND ap.agent_id = ?2 AND ap.kind = ?3 AND IFNULL(ap.platform, '') = ?4 AND ap.reject_reason = ?5 \
-             AND COALESCE(t.demo, 0) = ?6 AND ap.decided_at >= ?7 ORDER BY ap.decided_at DESC, ap.id DESC",
+             AND COALESCE(t.demo, 0) = 0 AND ap.decided_at >= ?6",
         )
         .map_err(err)?;
-    let momenten: Vec<(String, String)> = stmt
-        .query_map(params![AFGEWEZEN, a.agent_id, a.kind, a.platform.as_deref().unwrap_or(""), reden, a.demo, grens], |r| {
-            Ok((r.get(0)?, r.get(1)?))
-        })
+    let momenten: Vec<(i64, String)> = stmt
+        .query_map(params![AFGEWEZEN, a.agent_id, a.kind, a.platform.as_deref().unwrap_or(""), reden, grens], |r| Ok((r.get(0)?, r.get(1)?)))
         .map_err(err)?
         .collect::<Result<_, _>>()
         .map_err(err)?;
@@ -156,15 +175,14 @@ pub fn leer(conn: &Connection, paths: &Paths, a: &Approval) -> Result<Option<Mem
     let (kind, kort, content) = regel(reden, &a.agent_name, &soort);
     let n = momenten.len();
     let wat = label(reden).unwrap_or(reden).to_lowercase();
-    let lijst: Vec<String> = momenten.iter().take(5).map(|(t, d)| format!("\"{}\" ({})", veilige_titel(t), d.get(..10).unwrap_or(d))).collect();
-    let meer = if n > 5 { format!(" en nog {}", n - 5) } else { String::new() };
     let herinnering = NewMemory {
         agent_id: Some(a.agent_id.clone()),
         kind: kind.into(),
-        project: String::new(),
-        title: format!("{}: {kort} ({n}× afgewezen als {wat})", a.agent_name),
+        // Het soort werk als onderscheid: twee patronen bij ander werk zijn nooit dubbel (`geheugen::dubbel`).
+        project: format!("Goedkeuringen: {soort}"),
+        title: format!("{} · {soort}: {kort} ({n}× afgewezen als {wat})", a.agent_name),
         content,
-        source: format!("Afwijsredenen bij Goedkeuringen: {}{meer}", lijst.join(", ")),
+        source: bron(&momenten),
         checked_at: None,
     };
     let markeer = |memory_id: Option<i64>| {
@@ -197,6 +215,7 @@ mod tests {
     use crate::db::open_in_memory;
     use crate::store::{read_log, set_emergency_stop};
     use crate::{geheugen, tasks};
+    use chrono::TimeZone;
 
     fn setup() -> (tempfile::TempDir, Paths, Connection) {
         let d = tempfile::tempdir().unwrap();
@@ -256,26 +275,100 @@ mod tests {
     #[test]
     fn drie_keer_dezelfde_reden_geeft_precies_een_voorstel_met_de_momenten() {
         let (_d, p, conn) = setup();
-        wijs_af(&conn, &p, "facturatie", "Herinnering aan jan@voorbeeld.nl", Some("te_streng"));
-        wijs_af(&conn, &p, "facturatie", "Herinnering factuur 2026-0012", Some("te_streng"));
+        let a1 = wijs_af(&conn, &p, "facturatie", "Herinnering aan jan@voorbeeld.nl", Some("te_streng"));
+        let a2 = wijs_af(&conn, &p, "facturatie", "Herinnering Jansen BV €1.234,56", Some("te_streng"));
         assert!(voorstellen(&conn).is_empty(), "2× is nog geen patroon");
-        wijs_af(&conn, &p, "facturatie", "Herinnering Pietersen", Some("te_streng"));
+        assert_eq!(a2.memory_proposal, None);
+        let a3 = wijs_af(&conn, &p, "facturatie", "Herinnering Pietersen", Some("te_streng"));
         let v = voorstellen(&conn);
         assert_eq!(v.len(), 1, "3× = één voorstel");
         let m = &v[0];
+        assert_eq!(a3.memory_proposal, Some(m.id), "de uitkomst van de afwijzing noemt het voorstel");
         assert!(!m.approved, "nooit vanzelf goedgekeurd");
         assert_eq!((m.agent_id.as_deref(), m.kind.as_str(), m.created_by.as_str()), (Some("facturatie"), "voorkeur", "ARNET"));
         assert!(m.title.contains("Facturatie") && m.title.contains("3× afgewezen als toon te streng"), "{}", m.title);
         assert!(m.content.contains("toon vriendelijk"), "{}", m.content);
-        assert!(m.source.contains("Herinnering Pietersen") && m.source.contains("Herinnering factuur 2026-0012"), "{}", m.source);
-        let vandaag = crate::store::now()[..10].to_string();
-        assert!(m.source.contains(&vandaag), "datum van de momenten: {}", m.source);
-        assert!(!m.source.contains("jan@voorbeeld.nl") && m.source.contains("[e-mail]"), "geen e-mailadres: {}", m.source);
-        assert!(!m.source.contains("geheim detail") && !m.content.contains("geheim detail"), "geen inhoud van de goedkeuring");
+        // De momenten: alleen dag (lokale tijd) en nummer, nooit de titels.
+        let vandaag = chrono::Local::now();
+        let dag = format!("{} {}", chrono::Datelike::day(&vandaag), MAANDEN[chrono::Datelike::month0(&vandaag) as usize]);
+        assert!(m.source.contains(&dag), "lokale dag van de momenten: {}", m.source);
+        assert!(m.source.contains(&format!("(#{}, #{}, #{})", a1.id, a2.id, a3.id)), "{}", m.source);
+        for geheim in ["Pietersen", "Jansen", "1.234", "1234", "voorbeeld.nl", "Herinnering", "geheim detail"] {
+            for veld in [&m.title, &m.content, &m.source] {
+                assert!(!veld.contains(geheim), "{geheim} mag niet in het voorstel: {veld}");
+            }
+        }
         assert!(read_log(&p, 3).unwrap().iter().any(|l| l.action == "Patroon in afwijzingen herkend"));
         // Een vierde keer: niet nog een voorstel.
-        wijs_af(&conn, &p, "facturatie", "Herinnering vier", Some("te_streng"));
-        assert_eq!(voorstellen(&conn).len(), 1);
+        let a4 = wijs_af(&conn, &p, "facturatie", "Herinnering vier", Some("te_streng"));
+        assert_eq!((voorstellen(&conn).len(), a4.memory_proposal), (1, None));
+    }
+
+    #[test]
+    fn demo_afwijzingen_maken_nooit_een_echt_voorstel() {
+        let (_d, p, conn) = setup();
+        for i in 0..4 {
+            let t = tasks::create(&conn, "facturatie", "Voorbeeld", "", true).unwrap().id;
+            let a = approvals::request(&conn, &p, Request { task_id: t, agent_id: "facturatie", kind: ACTIE, title: &format!("Demo {i}"), detail: "", amount_cents: None, platform: None }).unwrap();
+            assert!(a.demo);
+            let d = approvals::decide_met_reden(&conn, &p, a.id, false, "gebruiker", Some("te_streng"), None).unwrap();
+            assert_eq!(d.reject_reason.as_deref(), Some("te_streng"), "de reden wordt wel bewaard");
+        }
+        assert!(voorstellen(&conn).is_empty());
+        // Twee echte afwijzingen erbij: de demo telt niet mee, dus nog steeds geen patroon.
+        wijs_af(&conn, &p, "facturatie", "Echt 1", Some("te_streng"));
+        wijs_af(&conn, &p, "facturatie", "Echt 2", Some("te_streng"));
+        assert!(voorstellen(&conn).is_empty());
+        let marks: i64 = conn.query_row("SELECT COUNT(*) FROM afwijs_patronen", [], |r| r.get(0)).unwrap();
+        assert_eq!(marks, 0);
+    }
+
+    #[test]
+    fn ander_patroon_bij_dezelfde_agent_geeft_een_tweede_voorstel() {
+        let (_d, p, conn) = setup();
+        for i in 0..3 {
+            wijs_af(&conn, &p, "marketing", &format!("Lang {i}"), Some("te_lang"));
+        }
+        for i in 0..3 {
+            wijs_af(&conn, &p, "marketing", &format!("Kort {i}"), Some("te_kort"));
+        }
+        assert_eq!(voorstellen(&conn).len(), 2, "te lang en te kort zijn verschillende patronen");
+        // Zelfde reden, ander soort werk (uitgaven op Meta Ads): ook een eigen voorstel.
+        for i in 0..3 {
+            let t = tasks::create(&conn, "marketing", "Taak", "", false).unwrap().id;
+            let u = approvals::request(&conn, &p, Request { task_id: t, agent_id: "marketing", kind: approvals::UITGAVE, title: &format!("Budget {i}"), detail: "", amount_cents: Some(100), platform: Some("meta_ads") }).unwrap();
+            assert_eq!(u.status, approvals::WACHT);
+            approvals::decide_met_reden(&conn, &p, u.id, false, "gebruiker", Some("te_lang"), None).unwrap();
+        }
+        let v = voorstellen(&conn);
+        assert_eq!(v.len(), 3, "{v:#?}");
+        assert!(v.iter().any(|m| m.title.contains("uitgaven op Meta Ads") && m.content.contains("uitgaven op Meta Ads")));
+        // Een eigen herinnering met dezelfde strekking (zonder onderwerp) telt nog steeds als dubbel; zie
+        // `staat_het_al_in_het_geheugen_dan_geen_voorstel`. Koppelingsvoorkeuren blijven zonder deze voorstellen.
+        assert!(geheugen::list_connector_preferences(&conn, None).unwrap().is_empty());
+    }
+
+    #[test]
+    fn bron_past_altijd_en_noemt_de_rest() {
+        let momenten: Vec<(i64, String)> = (1..=40)
+            .map(|i| (100_000 + i, (chrono::Utc::now() - chrono::Duration::hours(40 - i)).to_rfc3339_opts(chrono::SecondsFormat::Secs, true)))
+            .collect();
+        let b = bron(&momenten);
+        assert!(b.chars().count() <= BRON_MAX, "{} tekens: {b}", b.chars().count());
+        assert!(b.contains("en nog 32 eerder") && b.contains("#100040") && !b.contains("#100032,"), "{b}");
+        assert!(bron(&momenten[..3]).starts_with("Afwijsredenen bij Goedkeuringen: afgewezen op "));
+        // Zelfde maand: de maand één keer, aan het eind.
+        let drie = vec![(12, "2026-12-03T10:00:00Z".to_string()), (15, "2026-12-05T10:00:00Z".to_string()), (19, "2026-12-08T10:00:00Z".to_string())];
+        assert_eq!(bron(&drie), "Afwijsredenen bij Goedkeuringen: afgewezen op 3, 5 en 8 dec (#12, #15, #19)");
+    }
+
+    #[test]
+    fn bron_gebruikt_de_lokale_dag() {
+        // 23:30 UTC is in Amsterdam (en elke tijdzone ten oosten van UTC) al de volgende dag.
+        let m = vec![(1, "2026-12-03T23:30:00Z".to_string())];
+        let lokaal = chrono::Local.from_utc_datetime(&chrono::NaiveDate::from_ymd_opt(2026, 12, 3).unwrap().and_hms_opt(23, 30, 0).unwrap());
+        let verwacht = format!("op {} dec", chrono::Datelike::day(&lokaal));
+        assert!(bron(&m).contains(&verwacht), "{} verwacht {verwacht}", bron(&m));
     }
 
     #[test]
@@ -297,7 +390,7 @@ mod tests {
         let v = voorstellen(&conn);
         assert_eq!(v.len(), 1);
         assert_eq!(v[0].agent_id.as_deref(), Some("marketing"));
-        assert!(v[0].content.contains("acties van Marketing"), "{}", v[0].content);
+        assert!(v[0].content.contains("Marketing, acties:"), "{}", v[0].content);
     }
 
     #[test]

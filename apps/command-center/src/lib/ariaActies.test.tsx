@@ -1373,11 +1373,25 @@ describe("ARIA-acties (B102)", () => {
     expect(p("wijs af, te streng")).toEqual([{ type: "approvalDecide", approve: false, target: null, all: false, reason: "te_streng", note: null }]);
     expect(p("wijs Meta Ads af want te lang")).toEqual([{ type: "approvalDecide", approve: false, target: "meta ads", all: false, reason: "te_lang", note: null }]);
     expect(p("wijs 2 af: verkeerde bedragen")?.[0]).toMatchObject({ target: "2", reason: "klopt_niet" });
-    expect(p("wijs alles af, niet nu")?.[0]).toMatchObject({ all: true, reason: "niet_nu" });
+    // Alles tegelijk afwijzen is één beslissing: geen reden (anders maakt één bulkopdracht meteen een patroon).
+    expect(p("wijs alles af, te streng")).toEqual([{ type: "approvalDecide", approve: false, target: null, all: true, bulkReason: true }]);
     expect(p("reject, too short")?.[0]).toMatchObject({ approve: false, reason: "te_kort" });
     expect(p("wijs af - past niet bij ons merk")?.[0]).toMatchObject({ reason: "anders", note: "past niet bij ons merk" });
-    // Zonder reden blijft het zoals het was; "keur goed, …" krijgt nooit een afwijsreden.
+    // Zonder reden blijft het zoals het was.
     expect(p("wijs Meta Ads af")).toEqual([{ type: "approvalDecide", approve: false, target: "meta ads", all: false }]);
+    // Goedkeuren krijgt nooit een afwijsreden.
+    expect((p("keur goed, te lang") ?? []).some((s) => s.type === "approvalDecide" && !s.approve)).toBe(false);
+    // Twijfel ("nee wacht, keur het goed"): niet als afwijzing met reden lezen.
+    expect((p("keur het af, nee wacht, keur het goed") ?? []).some((s) => s.type === "approvalDecide" && !s.approve)).toBe(false);
+    expect((p("wijs het af, toch maar goedkeuren") ?? []).some((s) => s.type === "approvalDecide" && !s.approve)).toBe(false);
+    // Ontkenning of geen duidelijke vorm: "anders" met de tekst, nooit een vaste reden.
+    expect(p("wijs af, niet te lang")?.[0]).toMatchObject({ reason: "anders", note: "niet te lang" });
+    expect(p("wijs af, geen probleem met de toon maar te streng geprijsd")?.[0]).toMatchObject({ reason: "anders" });
+    expect(p("wijs af, te lang geleden")?.[0]).toMatchObject({ reason: "anders", note: "te lang geleden" });
+    expect(p("wijs af, te kort door de bocht")?.[0]).toMatchObject({ reason: "anders", note: "te kort door de bocht" });
+    expect(p("reject, not too long")?.[0]).toMatchObject({ reason: "anders" });
+    expect(p("wijs af want het is te lang")?.[0]).toMatchObject({ reason: "te_lang" });
+    expect(p("wijs 2 af te lang geleden")?.some((s) => s.type === "approvalDecide" && s.reason)).toBeFalsy();
     expect(p("wijs de afspraak af, te kort")?.[0]).toMatchObject({ target: "de afspraak", reason: "te_kort" });
 
     const [res] = await runAriaSteps(p("wijs Meta Ads af want te lang")!, deps(backend));

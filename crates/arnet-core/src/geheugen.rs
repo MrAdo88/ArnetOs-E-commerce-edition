@@ -212,10 +212,14 @@ fn ontkenningen(s: &str) -> std::collections::BTreeSet<String> {
 }
 
 /// Een bestaande herinnering (goedgekeurd of voorstel) van dezelfde agent en soort die op `n` lijkt.
+/// B444: hebben beide een (verschillend) project of onderwerp, dan gaan ze over iets anders en zijn ze nooit dubbel
+/// (bijv. "Goedkeuringen: acties" en "Goedkeuringen: uitgaven op Meta Ads"). Zonder project vergelijkt alleen de tekst.
 fn dubbel(conn: &Connection, n: &NewMemory) -> Result<Option<Memory>, String> {
     let mut stmt = conn.prepare(&format!("SELECT {COLS} FROM agent_memories WHERE agent_id IS ?1 AND kind = ?2 ORDER BY approved DESC, id")).map_err(err)?;
     let rows: Vec<Memory> = stmt.query_map(params![n.agent_id, n.kind], row).map_err(err)?.collect::<Result<_, _>>().map_err(err)?;
-    Ok(rows.into_iter().find(|m| lijkt_op(&m.content, &n.content)))
+    let project = n.project.trim();
+    let ander_onderwerp = |m: &Memory| !project.is_empty() && !m.project.trim().is_empty() && !m.project.trim().eq_ignore_ascii_case(project);
+    Ok(rows.into_iter().find(|m| !ander_onderwerp(m) && lijkt_op(&m.content, &n.content)))
 }
 
 /// Een andere herinnering van dezelfde agent en soort die op `m` lijkt (om te tonen bij het doorlopen).
@@ -224,7 +228,8 @@ pub fn lijkt_op_andere(conn: &Connection, m: &Memory) -> Result<Option<Memory>, 
         .prepare(&format!("SELECT {COLS} FROM agent_memories WHERE agent_id IS ?1 AND kind = ?2 AND id <> ?3 ORDER BY approved DESC, id"))
         .map_err(err)?;
     let rows: Vec<Memory> = stmt.query_map(params![m.agent_id, m.kind, m.id], row).map_err(err)?.collect::<Result<_, _>>().map_err(err)?;
-    Ok(rows.into_iter().find(|o| lijkt_op(&o.content, &m.content)))
+    let (a, b) = (m.project.trim(), |o: &Memory| o.project.trim().to_string());
+    Ok(rows.into_iter().find(|o| (a.is_empty() || b(o).is_empty() || b(o).eq_ignore_ascii_case(a)) && lijkt_op(&o.content, &m.content)))
 }
 
 /// B394: wat de gebruiker in de chat over de voorstellen besluit ("goed 12 en 14, wis 13, pas 15 aan: …").
@@ -883,11 +888,12 @@ pub fn normalize_connector(raw: &str) -> String {
     }
 }
 
-/// B341: alle opgeslagen voorkeuren per koppeling (`kind = "voorkeur"` en niet-leeg `project`).
+/// B341: alle opgeslagen voorkeuren per koppeling (`kind = "voorkeur"`, niet-leeg `project`, gedeeld: zonder agent).
+/// B444: een voorkeur van één agent met een onderwerp (bijv. uit afwijsredenen) is geen koppelingsvoorkeur.
 pub fn list_connector_preferences(conn: &Connection, connector: Option<&str>) -> Result<Vec<Memory>, String> {
     let filter = connector.map(normalize_connector).filter(|s| !s.is_empty());
     let mut stmt = conn
-        .prepare(&format!("SELECT {COLS} FROM agent_memories WHERE kind = 'voorkeur' AND TRIM(project) <> '' ORDER BY approved DESC, project COLLATE NOCASE, id DESC"))
+        .prepare(&format!("SELECT {COLS} FROM agent_memories WHERE agent_id IS NULL AND kind = 'voorkeur' AND TRIM(project) <> '' ORDER BY approved DESC, project COLLATE NOCASE, id DESC"))
         .map_err(err)?;
     let rows = stmt.query_map([], row).map_err(err)?.collect::<Result<Vec<_>, _>>().map_err(err)?;
     Ok(match filter {

@@ -1754,10 +1754,17 @@ describe("Command Center", () => {
     expect(voorstel.length).toBe(1);
     expect(voorstel[0].title).toContain("3× afgewezen als toon te streng");
     expect(voorstel[0].content).toContain("houd de toon vriendelijk");
-    expect(voorstel[0].source).toContain("Afwijsredenen bij Goedkeuringen");
-    expect(voorstel[0].source).toContain("[e-mail]");
-    expect(voorstel[0].source).not.toContain("voorbeeld.nl");
+    // De bron noemt alleen dagen en nummers, nooit titels (die kunnen klantnamen of bedragen bevatten).
+    expect(voorstel[0].source).toMatch(/^Afwijsredenen bij Goedkeuringen: afgewezen op .+ \(#\d+, #\d+, #\d+\)$/);
+    expect(voorstel[0].source).toContain(`#${derde.id}`);
+    for (const veld of [voorstel[0].title, voorstel[0].content, voorstel[0].source]) {
+      expect(veld).not.toContain("voorbeeld.nl");
+      expect(veld).not.toContain("Mail versturen");
+    }
     expect(log.some((l) => l.action === "Patroon in afwijzingen herkend")).toBe(true);
+    // Na de afwijzing die het patroon afmaakte: een melding met een knop naar Geheugen.
+    expect(screen.getByText("ARIA stelt voor dit te onthouden: bekijk het bij Geheugen.")).toBeTruthy();
+    expect(screen.getByRole("button", { name: "Bekijk bij Geheugen" })).toBeTruthy();
 
     // Overslaan mag: afwijzen zonder reden bewaart geen reden.
     const meta = within(await approvalCard("Meta Ads-dagbudget verhogen"));
@@ -1765,6 +1772,30 @@ describe("Command Center", () => {
     fireEvent.click(meta.getByRole("button", { name: "Afwijzen zonder reden" }));
     expect(await screen.findByText("Afgewezen: Meta Ads-dagbudget verhogen")).toBeTruthy();
     expect((await backend.listApprovals(null, 100)).find((a) => a.title === "Meta Ads-dagbudget verhogen")!.reject_reason ?? null).toBeNull();
+  });
+
+  it("ARIA leert van afwijzen (demo): bij de noodstop geen voorstel; daarna wel, en een toelichting telt tekens zoals de kern", async () => {
+    const backend = createMockBackend();
+    await backend.saveSettings({ ...(await backend.getSettings()), youtube_client_id: "demo-client" });
+    await backend.appsConnect("google");
+    for (const to of ["a@x.nl", "b@x.nl", "c@x.nl", "d@x.nl"]) await backend.appsProposeMail("google", to, "Onderwerp", "Tekst", null);
+    const mails = (await backend.listApprovals("wacht", 100)).filter((a) => a.title.startsWith("Mail versturen aan"));
+    await backend.setEmergencyStop(true, "test");
+    for (const a of mails.slice(0, 3)) {
+      const r = await backend.decideApproval(a.id, false, "te_lang", null);
+      expect(r.memory_proposal ?? null).toBeNull();
+    }
+    expect((await backend.memoryList(mails[0].agent_id)).filter((m) => !m.approved)).toEqual([]);
+    await backend.setEmergencyStop(false, "test");
+    const r = await backend.decideApproval(mails[3].id, false, "te_lang", null);
+    const voorstel = (await backend.memoryList(mails[0].agent_id)).filter((m) => !m.approved);
+    expect(voorstel.length).toBe(1);
+    expect(r.memory_proposal).toBe(voorstel[0].id);
+    expect(voorstel[0].source.length).toBeLessThanOrEqual(300);
+    // 120 tekens met emoji's: de kern telt tekens, dus dit mag (in UTF-16 is het langer dan 120).
+    const meta = (await backend.listApprovals("wacht", 100)).find((a) => a.title === "Meta Ads-dagbudget verhogen")!;
+    const r2 = await backend.decideApproval(meta.id, false, "anders", "😀".repeat(120));
+    expect(r2.reject_note).toBe("😀".repeat(120));
   });
 
   it("ARIA leert van afwijzen: 'Anders…' met een korte eigen reden; een wachtwoord wordt niet bewaard", async () => {

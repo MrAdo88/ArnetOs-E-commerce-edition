@@ -115,7 +115,7 @@ export type AriaStep =
   | { type: "workflowSuggestions" }
   /** B392: goedkeuringen bekijken en direct goedkeuren/afwijzen via de chat (alleen door de gebruiker zelf, nooit door de AI). */
   | { type: "approvalList" }
-  | { type: "approvalDecide"; approve: boolean; target: string | null; all: boolean; reason?: RejectReason | null; note?: string | null }
+  | { type: "approvalDecide"; approve: boolean; target: string | null; all: boolean; reason?: RejectReason | null; note?: string | null; bulkReason?: boolean }
   /** B392: openstaande/geblokkeerde opdrachten bij de gebruiker tonen of door ARIA/het team laten overnemen/hervatten. */
   | { type: "userTasksList" }
   | { type: "takeOverWork"; target: string | null }
@@ -1023,34 +1023,55 @@ const REJECT_REASON_SPLIT =
 
 const REJECT_REASON_LOOSE = /^((?:(?:nee|ok|oke)\s+)?(?:wijs|keur)\b.*?\baf)\s+(.+)$/;
 
+/** Een korte aanloop voor de reden: "het is te lang", "dit was echt te kort", "veel te streng". */
+const REASON_LEAD = String.raw`(?:(?:het|dit|dat|die|deze|ze|hij|it|this|that|they)\s+(?:is|was|zijn|waren|is|are|was|were)\s+)?(?:veel\s+|echt\s+|wat\s+|way\s+|much\s+|far\s+)?`;
+const REASON_FORMS: [RegExp, RejectReason][] = [
+  [new RegExp(`^${REASON_LEAD}(?:(?:de\\s+)?toon\\s+(?:is\\s+)?)?(?:te\\s+streng|te\\s+bot|onvriendelijk|(?:tone\\s+)?too\\s+(?:strict|harsh)|rude)$`), "te_streng"],
+  [new RegExp(`^${REASON_LEAD}(?:te\\s+lang|langdradig|too\\s+long)$`), "te_lang"],
+  [new RegExp(`^${REASON_LEAD}(?:te\\s+kort|too\\s+short)$`), "te_kort"],
+  [/^(?:(?:het|dit|dat)\s+)?klopt\s+niet$|^(?:verkeerde|onjuiste|foute)\s+(?:gegevens|bedragen|bedrag|naam|namen|klant|datum|data|prijs|prijzen)$|^(?:(?:het|dit)\s+(?:is|bevat)\s+)?(?:fout|onjuist|fouten)$|^(?:wrong|incorrect)(?:\s+(?:data|details|amounts?))?$/, "klopt_niet"],
+  [/^(?:niet\s+nu|nu\s+niet|not\s+now)$/, "niet_nu"],
+];
+
+/**
+ * ARIA leert van afwijzen: de reden achter "wijs … af". Alleen een duidelijke, volledige vorm wordt een vaste reden
+ * ("te lang", "het is te lang"; niet "te lang geleden" of "te kort door de bocht"). Staat er een ontkenning in die
+ * niet bij een vaste vorm hoort ("past niet bij ons merk", "not too long"), of is het iets anders, dan wordt het
+ * "anders" met de tekst als korte toelichting: die maakt nooit een patroon.
+ */
 export function rejectReasonFromText(raw: string): { reason: RejectReason; note: string | null } | null {
-  const t = raw.replace(/^(?:reden|reason)\s*:?\s*/, "").trim();
+  const t = raw.replace(/^(?:reden|reason)\s*:?\s*/, "").replace(/\s+/g, " ").trim();
   if (!t) return null;
-  if (/\b(?:te\s+streng|streng|strenge|bot|onvriendelijk|too\s+strict|strict|harsh|rude)\b/.test(t)) return { reason: "te_streng", note: null };
-  if (/\b(?:te\s+lang|langdradig|too\s+long)\b/.test(t)) return { reason: "te_lang", note: null };
-  if (/\b(?:te\s+kort|too\s+short)\b/.test(t)) return { reason: "te_kort", note: null };
-  if (/\b(?:klopt\s+niet|verkeerd\w*|fout\w*|onjuist\w*|incorrect|wrong)\b/.test(t)) return { reason: "klopt_niet", note: null };
-  if (/^(?:niet\s+nu|nu\s+niet|later|not\s+now)\b/.test(t)) return { reason: "niet_nu", note: null };
+  for (const [re, reason] of REASON_FORMS) if (re.test(t)) return { reason, note: null };
   return { reason: "anders", note: t.slice(0, REJECT_NOTE_MAX) };
 }
+
+/** Bevat de rest van de zin een goedkeur-werkwoord ("nee wacht, keur het goed")? Dan is het geen afwijsreden. */
+const APPROVE_VERB_RE = /\b(?:keur\b.*\bgoed|goedkeur\w*|goedgekeurd|accepteer\w*|approve\w*|accept\w*)\b/;
 
 function approvalChatStep(body: string): AriaStep | null {
   const raw = body.replace(/[?!.]+$/, "").trim();
   if (!raw || raw.length > 160) return null;
+  const withReason = (step: AriaStep | null, r: { reason: RejectReason; note: string | null } | null): AriaStep | null => {
+    if (step?.type !== "approvalDecide" || step.approve) return null;
+    if (!r) return step;
+    // Alles tegelijk afwijzen is één beslissing, geen drie momenten: daar bewaart ARIA geen reden, zodat één
+    // bulkopdracht nooit in één keer een patroon maakt.
+    return step.all ? { ...step, bulkReason: true } : { ...step, reason: r.reason, note: r.note };
+  };
   const split = REJECT_REASON_SPLIT.exec(raw);
   if (split) {
-    const step = approvalChatStepPlain(split[1].trim());
-    if (step?.type === "approvalDecide" && !step.approve) {
-      const r = rejectReasonFromText(split[2].trim());
-      return r ? { ...step, reason: r.reason, note: r.note } : step;
-    }
+    // "keur het af, nee wacht, keur het goed": twijfel, geen reden. Dan niets afleiden.
+    if (APPROVE_VERB_RE.test(split[2])) return null;
+    const step = withReason(approvalChatStepPlain(split[1].trim()), rejectReasonFromText(split[2].trim()));
+    if (step) return step;
   }
   // Zonder leesteken ("wijs 2 af te lang"; een dubbele punt valt weg bij het normaliseren): alleen een herkende vaste reden.
   const loose = REJECT_REASON_LOOSE.exec(raw);
-  if (loose) {
+  if (loose && !APPROVE_VERB_RE.test(loose[2])) {
     const r = rejectReasonFromText(loose[2].trim());
-    const step = r && r.reason !== "anders" ? approvalChatStepPlain(loose[1].trim()) : null;
-    if (step?.type === "approvalDecide" && !step.approve && r) return { ...step, reason: r.reason, note: null };
+    const step = r && r.reason !== "anders" ? withReason(approvalChatStepPlain(loose[1].trim()), r) : null;
+    if (step) return step;
   }
   return approvalChatStepPlain(raw);
 }
@@ -1835,13 +1856,16 @@ export async function runAriaSteps(steps: AriaStep[], d: AriaDeps): Promise<Aria
               };
             } else {
               const verb = step.approve ? "Goedgekeurd" : "Afgewezen";
-              const redenNote = !step.approve && step.reason ? `\nReden bewaard: ${translate(d.lang, `reject.reason.${step.reason}`)}${step.note ? ` (${step.note})` : ""}.` : "";
+              let redenNote = !step.approve && step.reason ? `\nReden bewaard: ${translate(d.lang, `reject.reason.${step.reason}`)}${step.note ? ` (${step.note})` : ""}.` : "";
+              if (step.bulkReason) redenNote = "\nBij alles tegelijk afwijzen bewaart ARIA geen reden; wijs ze één voor één af als ARIA ervan moet leren.";
+              let voorgesteld = false;
               const lines: string[] = [];
               let anyBlocked = false;
               for (const a of chosen) {
                 const res = step.approve
                   ? await d.backend.decideApproval(a.id, true)
                   : await d.backend.decideApproval(a.id, false, step.reason ?? null, step.note ?? null);
+                if (res.memory_proposal) voorgesteld = true;
                 if (res.status === "geblokkeerd") {
                   anyBlocked = true;
                   lines.push(`• Geblokkeerd (${a.title}): ${res.reason ?? "harde limiet"}`);
@@ -1854,8 +1878,8 @@ export async function runAriaSteps(steps: AriaStep[], d: AriaDeps): Promise<Aria
               r = {
                 step,
                 outcome: anyBlocked && chosen.length === 1 ? "geblokkeerd" : "gelukt",
-                message: `${chosen.length === 1 ? lines[0].replace(/^•\s*/, "") : `${chosen.length} goedkeuringen verwerkt:\n${lines.join("\n")}`}${redenNote}${stopNote}`,
-                next: { label: "Open Goedkeuringen", page: "approvals" },
+                message: `${chosen.length === 1 ? lines[0].replace(/^•\s*/, "") : `${chosen.length} goedkeuringen verwerkt:\n${lines.join("\n")}`}${redenNote}${voorgesteld ? `\n${translate(d.lang, "reject.proposed")}` : ""}${stopNote}`,
+                next: voorgesteld ? { label: translate(d.lang, "reject.openMemory"), page: "settings", focus: "geheugen" } : { label: "Open Goedkeuringen", page: "approvals" },
               };
               await log("lezen", `goedkeuring via chat (${verb.toLowerCase()})`, r.outcome, chosen.map((a) => `#${a.id} ${a.title}`).join(", ").slice(0, 140));
             }

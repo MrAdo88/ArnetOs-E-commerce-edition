@@ -47,6 +47,9 @@ pub struct Approval {
     pub reject_reason: Option<String>,
     /// Korte eigen toelichting bij "Anders…" (max. 120 tekens, nooit een sleutel of wachtwoord).
     pub reject_note: Option<String>,
+    /// Alleen in de uitkomst van een afwijzing: het nummer van het geheugenvoorstel dat deze afwijzing deed ontstaan
+    /// (patroon in afwijsredenen). Wordt niet opgeslagen; in een lijst altijd leeg.
+    pub memory_proposal: Option<i64>,
     /// Hoort bij een voorbeeldtaak uit de demo-modus: er gebeurt niets echt en het telt niet mee
     /// voor de echte uitgaven en limieten.
     pub demo: bool,
@@ -86,6 +89,7 @@ fn from_row(r: &Row) -> rusqlite::Result<Approval> {
         executed_at: r.get("executed_at")?,
         reject_reason: r.get("reject_reason")?,
         reject_note: r.get("reject_note")?,
+        memory_proposal: None,
         demo: r.get("is_demo")?,
     })
 }
@@ -337,11 +341,14 @@ pub fn decide_met_reden(
         }
     }
     append_log(paths, by, &demo_label(action, current.demo), &detail)?;
-    let besluit = get(conn, id)?;
+    let mut besluit = get(conn, id)?;
     if besluit.status == AFGEWEZEN && besluit.reject_reason.is_some() {
         // Leren is een extraatje: lukt het niet (bijv. bij de noodstop), dan blijft de afwijzing gewoon staan.
-        if let Err(e) = crate::afwijsredenen::leer(conn, paths, &besluit) {
-            let _ = append_log(paths, "ARNET", "Leren van afwijzen niet gelukt", &e);
+        match crate::afwijsredenen::leer(conn, paths, &besluit) {
+            Ok(m) => besluit.memory_proposal = m.map(|m| m.id),
+            Err(e) => {
+                let _ = append_log(paths, "ARNET", "Leren van afwijzen niet gelukt", &e);
+            }
         }
     }
     Ok(besluit)
