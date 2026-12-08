@@ -148,25 +148,21 @@ zonder AI, met opslaan en controles, duurt in het midden 34 ms en op zijn traags
 
 ## Fase 4: lokale AI sneller (`fastpath_lokaal.rs`)
 
-Er komt geen nieuwe weg naar het model: chat en agents blijven via `ai.rs` en `agentconfig.rs` gaan. Drie schakelaars,
-allemaal standaard uit; uit = precies dezelfde aanvraag als voorheen. Betaalde en online AI verandert niet.
+Er komt geen nieuwe weg naar het model: chat en agents blijven via `ai.rs` en `agentconfig.rs` gaan. Twee schakelaars,
+allebei standaard uit; uit = precies dezelfde aanvraag als voorheen. Betaalde en online AI verandert niet.
 
 | Schakelaar | Wat er gebeurt | Waarom |
 |---|---|---|
 | `fastpath_context` | Elke vraag noemt een contextvenster, en dat wordt per model niet kleiner zolang Ollama het warm houdt (30 minuten) | Een ander venster laat het model opnieuw laden: 10 tot 47 s in de nulmeting |
 | | Bij modelkeuze "auto" telt de laadtijd mee: een groter of even groot model dat al geladen is, gaat voor als wisselen en terugwisselen langer duurt | Idem |
 | | De modellenlijst wordt bij "auto" een minuut bewaard | 0,2 tot 6,5 s per vraag |
-| `fastpath_prompt` | Volgorde: vaste instructies, gesprek, dan feiten, bijlagen, kennis en de vraag | Ollama hergebruikt alleen een begin dat letter voor letter gelijk is |
 | `fastpath_wachtrij` | Is Ollama de standaard-AI, dan slaat achtergrondwerk met AI een ronde over zolang de gebruiker op een lokaal antwoord wacht, en tot 10 seconden erna | Ollama doet hier één vraag tegelijk |
 
 - **Geheugen:** een venster van 16384 wordt niet vastgehouden. Met geheugenbescherming aan en weinig geheugen vrij kiest ARNET
   weer het kleinste venster dat past.
 - **"Auto" wisselt nooit** naar een kleiner model, en alleen met gemeten antwoord- en laadtijden. Laadtijden blijven bewaard tot
   ARNET sluit. Een model dat je zelf voor een rol koos, een code-model en vragen over regels die veranderen blijven zoals ze waren.
-- **Kennis:** de goedgekeurde kennis verhuist van het einde van de instructies naar vlak voor de vraag, tussen twee
-  vaste regels. De nacontrole op tarieven en termijnen krijgt dezelfde gegevens als voorheen.
-- **Gewone volgorde blijft** bij vragen over regels die veranderen, bij een opdracht die te lang is en ingekort wordt, en als een
-  bijlage of bericht de vaste markering van een chatvraag namaakt.
+- **De tekst van de opdracht verandert niet.**
 - **Na een fout** of uitladen begint het contextvenster weer klein, zodat een venster dat niet past niet blijft terugkomen.
 - **Wachten** gebruikt dezelfde plek als de geheugennoodstand van fase 1: werk blijft in de wachtrij en verbruikt geen poging.
   Na hooguit 2 minuten gaat er een ronde door. Wat al loopt, gaat door en wordt niet afgebroken.
@@ -176,8 +172,18 @@ allemaal standaard uit; uit = precies dezelfde aanvraag als voorheen. Betaalde e
 - Voorrang geldt binnen één programma. Op Linux met `arnet-agentd` ziet de achtergronddienst een chat in de app niet.
 - Zoeken op betekenis (het kleine zoekmodel) wacht niet mee, en het teamantwoord in je gesprek ook niet.
 - De snelheidstest en de losse lokale beoordeling noemen geen contextvenster en kunnen het model dus nog laten herladen.
-- Een vervolgstap van ARIA (na een handeling) en werk van agents houden de oude volgorde van de opdracht.
+- Na een fout, ook een antwoord dat te lang duurt (300 s), begint het venster weer klein; de volgende vraag kan dan herladen.
 - Threads en batchgrootte stuurt ARNET niet: daar is nog geen schone meting van.
+
+**Gemeten** (8-12-2026, testlaptop, alleen processor, `mule:v0.3`, 3 rondes, een antwoord van één woord): een gewone vraag na een
+vraag met een groter venster duurde 12,1 tot 12,6 s zonder en 1,2 tot 1,4 s met `fastpath_context`. De winst is het herladen
+(ongeveer 7 s) en het opnieuw starten. De eerste vraag en de vraag met het grotere venster zelf worden niet sneller, en blijft
+het venster toch al gelijk, dan is er geen winst. De keuze bij "auto" en de voorrang zijn alleen met tests gecontroleerd.
+
+**Geprobeerd en niet ingevoerd:** het gesprek vóór de feiten zetten, zodat Ollama meer zou hergebruiken. In een echt gesprek met
+`mule:v0.3` (2 rondes van 5 vragen) werd het lezen van de vraag juist trager: 51 tot 71 s in plaats van 24 tot 41 s. De feiten
+blijven tussen gewone vragen meestal gelijk, terwijl het gesprek elke keer groeit. Ook zonder die wijziging gaven 3 van de
+5 vragen op deze laptop geen antwoord binnen 300 s; deze fase lost dat niet op.
 
 **Terugdraaien:** zet de schakelaars uit. Er is geen databasemigratie.
 

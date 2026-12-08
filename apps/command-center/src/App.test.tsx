@@ -1429,7 +1429,7 @@ describe("Command Center", () => {
     const backend = createMockBackend();
     render(<App backend={backend} />);
     const kaart = within(await openGeheugen());
-    for (const [naam, veld] of [[/Lokaal model geladen houden/, "fastpath_context"], [/Gesprek niet steeds opnieuw lezen/, "fastpath_prompt"], [/Jouw vraag gaat voor/, "fastpath_wachtrij"]] as const) {
+    for (const [naam, veld] of [[/Lokaal model geladen houden/, "fastpath_context"], [/Jouw vraag gaat voor/, "fastpath_wachtrij"]] as const) {
       const vak = (await kaart.findByRole("checkbox", { name: naam })) as HTMLInputElement;
       expect(vak.checked).toBe(false);
       await waitFor(() => expect(vak.disabled).toBe(false));
