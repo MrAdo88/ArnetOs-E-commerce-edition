@@ -674,12 +674,13 @@ fn complete_inner(settings: &Settings, endpoints: &Endpoints, req: &Request, sch
     };
     match req.provider {
         "ollama" => {
-            // FastPath fase 4: achtergrondwerk laat de gebruiker voorgaan.
-            let _beurt = crate::fastpath_lokaal::beurt(settings);
+            // FastPath fase 4: telt mee zodat achtergrondwerk de gebruiker kan laten voorgaan; wacht zelf nooit.
+            let _beurt = crate::fastpath_lokaal::beurt();
             let _lopend = crate::resourcemonitor::inferentie_start();
             let uit = ollama_with_format(&settings.ollama_url, req, schema, crate::fastpath_lokaal::Sturing::van(settings));
-            if uit.is_err() {
+            if uit.as_ref().is_err_and(|e| e != STOPPED) {
                 crate::fastpath_lokaal::vergeet_lijst();
+                crate::fastpath_lokaal::vergeet_vensters(&settings.ollama_url);
             }
             uit
         }
@@ -880,6 +881,8 @@ fn ollama_with_format(base_url: &str, req: &Request, schema: Option<&Value>, stu
         .vast_begin
         .then(|| crate::fastpath_lokaal::vast_begin(req.system, req.prompt))
         .flatten()
+        // Te lang: het midden gaat eruit, en dan horen de feiten vooraan te staan.
+        .filter(|(s, p)| schat(s) + schat(p) + reserve <= MAX)
         .unwrap_or_else(|| (req.system.to_string(), prompt_with_history(req.prompt)));
     let system_tokens = schat(&system);
     let nodig = system_tokens + schat(&full) + reserve;
@@ -1797,7 +1800,7 @@ mod verbindingsfouten {
         ollama_with(&url, &Request { provider: "ollama", model: "m", prompt: "a", json: true, ..Default::default() }).unwrap();
         ollama_with(&url, &Request { provider: "ollama", model: "m", prompt: "b", json: true, max_output_tokens: Some(300), ..Default::default() }).unwrap();
         ollama_with(&url, &Request { provider: "ollama", model: "m", prompt: "c", json: false, ..Default::default() }).unwrap();
-        ollama_with_format(&url, &Request { provider: "ollama", model: "m", prompt: "d", json: true, ..Default::default() }, Some(&schema), None).unwrap();
+        ollama_with_format(&url, &Request { provider: "ollama", model: "m", prompt: "d", json: true, ..Default::default() }, Some(&schema), Default::default()).unwrap();
         let bodies: Vec<serde_json::Value> = seen.lock().unwrap().iter().map(|b| serde_json::from_str(b).unwrap()).collect();
         assert_eq!(bodies[0]["options"]["num_predict"], 1024, "JSON zonder eigen limiet krijgt veilige bovengrens");
         assert_eq!(bodies[0]["format"], "json");

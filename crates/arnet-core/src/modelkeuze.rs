@@ -404,8 +404,9 @@ pub fn kies_met_rollen_en_statistiek(
     Some(Keuze { model, reden: format!("{reden} (moeilijkheid {:.2}, {})", m.score, m.niveau), moeilijkheid: m, rol: r.id() })
 }
 
-/// FastPath fase 4: is een model dat al geladen is naar verwachting sneller klaar dan `keuze`, met laden en later weer
-/// terugladen meegeteld? Alleen met echte metingen van alle drie de tijden, en nooit naar een kleiner model. Een model
+/// FastPath fase 4: is een model dat al geladen is naar verwachting sneller klaar dan `keuze`, met later weer
+/// terugladen meegeteld? (Het laden van `keuze` zelf zit vaak al in zijn gemeten antwoordtijd en telt niet nog eens.)
+/// Alleen met echte metingen, en nooit naar een kleiner model. Een model
 /// dat de gebruiker voor een rol koos, een code-model en een vraag over regels die veranderen blijven zoals ze zijn.
 pub fn liever_geladen(
     text: &str, keuze: Keuze, kandidaten: &[Kandidaat], geladen: &[String], rollen: &Rollen,
@@ -416,13 +417,12 @@ pub fn liever_geladen(
         return keuze;
     }
     let grootte = |naam: &str| kandidaten.iter().find(|k| k.name == naam).map_or(0.0, |k| k.size_b);
-    let tijd = |naam: &str| Some((*p50_ms.get(naam)?, i64::try_from(*laden_ms.get(naam)?).ok()?));
-    let Some((antwoord, laden)) = tijd(&keuze.model) else { return keuze };
+    let Some(antwoord) = p50_ms.get(&keuze.model).copied() else { return keuze };
     let beter = geladen
         .iter()
         .filter(|g| !is_embedding(g) && !eigen_proefmodel(g) && grootte(&keuze.model) > 0.0 && grootte(g) >= grootte(&keuze.model))
-        .filter_map(|g| tijd(g).map(|(a, terug)| (a, terug, g)))
-        .filter(|(a, terug, _)| *a <= antwoord.saturating_add(laden).saturating_add(*terug))
+        .filter_map(|g| Some((*p50_ms.get(g)?, i64::try_from(*laden_ms.get(g)?).ok()?, g)))
+        .filter(|(a, terug, _)| *a <= antwoord.saturating_add(*terug))
         .min_by_key(|(a, _, _)| *a);
     match beter {
         Some((_, _, g)) => Keuze { reden: format!("{g} is al geladen; wisselen naar {} en terug kost naar verwachting meer tijd", keuze.model), model: g.clone(), ..keuze },
@@ -503,17 +503,17 @@ mod tests {
         let models = vec![k("klein", 1.5), k("groot", 7.6)];
         let geen = Rollen { klein: String::new(), midden: String::new(), groot: String::new() };
         let p50 = |kl: i64, gr: i64| std::collections::BTreeMap::from([("klein".to_string(), kl), ("groot".to_string(), gr)]);
-        let laden = std::collections::BTreeMap::from([("klein".to_string(), 10_000u64), ("groot".to_string(), 30_000u64)]);
+        let laden = std::collections::BTreeMap::from([("groot".to_string(), 30_000u64)]);
         let kies = |tekst: &str, geladen: &str, rollen: &Rollen, p: &std::collections::BTreeMap<String, i64>, l: &std::collections::BTreeMap<String, u64>| {
             let g = vec![geladen.to_string()];
             let eerst = kies_met_rollen_en_statistiek(tekst, &models, &g, rollen, p).unwrap();
             liever_geladen(tekst, eerst, &models, &g, rollen, p, l).model
         };
-        assert_eq!(kies("hoi", "groot", &geen, &p50(5_000, 40_000), &laden), "groot", "40 s is minder dan 5 + 10 + 30 s");
+        assert_eq!(kies("hoi", "groot", &geen, &p50(5_000, 30_000), &laden), "groot", "30 s is minder dan 5 + 30 s");
         assert_eq!(kies("hoi", "groot", &geen, &p50(5_000, 60_000), &laden), "klein", "wisselen is sneller");
-        assert_eq!(kies("hoi", "groot", &geen, &p50(5_000, 40_000), &Default::default()), "klein", "zonder gemeten laadtijd niets veranderen");
+        assert_eq!(kies("hoi", "groot", &geen, &p50(5_000, 30_000), &Default::default()), "klein", "zonder gemeten laadtijd niets veranderen");
         let zelf = Rollen { klein: "klein".into(), ..geen.clone() };
-        assert_eq!(kies("hoi", "groot", &zelf, &p50(5_000, 40_000), &laden), "klein", "de eigen keuze van de gebruiker gaat voor");
+        assert_eq!(kies("hoi", "groot", &zelf, &p50(5_000, 30_000), &laden), "klein", "de eigen keuze van de gebruiker gaat voor");
         let zwaar = "Leg stap voor stap uit waarom de marge daalt en bereken de kostprijs per product.";
         assert_eq!(kies(zwaar, "klein", &geen, &p50(5_000, 40_000), &laden), "groot", "nooit naar een kleiner model");
     }

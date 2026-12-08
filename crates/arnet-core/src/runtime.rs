@@ -349,8 +349,9 @@ fn run(conn: &Connection, paths: &Paths, opts: &Options, report: &mut Report) ->
     // Neural FastPath fase 1: in de geheugennoodstand wacht werk dat een lokaal model moet laden (instelling,
     // standaard uit). Het blijft in de wachtrij en gaat verder zodra er weer ruimte is. Goedgekeurde acties gaan door.
     guard(paths)?;
-    let geheugen_wacht = crate::resourcemonitor::achtergrond_wacht(conn, paths, &settings);
-    report.work = crate::werk::ronde(conn, paths, &settings, &opts.endpoints, !geheugen_wacht)?;
+    // FastPath fase 4: hetzelfde als de gebruiker nu op een lokaal antwoord wacht (hooguit twee minuten).
+    let ai_wacht = crate::resourcemonitor::achtergrond_wacht(conn, paths, &settings) || crate::fastpath_lokaal::gebruiker_gaat_voor(&settings);
+    report.work = crate::werk::ronde(conn, paths, &settings, &opts.endpoints, !ai_wacht)?;
 
     // 1a2b. Assistent (B80): klaar werk van het team als één antwoord in het gesprek zetten.
     guard(paths)?;
@@ -358,7 +359,7 @@ fn run(conn: &Connection, paths: &Paths, opts: &Options, report: &mut Report) ->
 
     // 1a3. Verbeterlus (B63): alleen voor agents waarvoor de gebruiker het beleid aanzette.
     guard(paths)?;
-    if !geheugen_wacht {
+    if !ai_wacht {
         report.improvements = crate::verbetering::tick(conn, paths, &settings, &opts.endpoints)?;
     }
 
@@ -370,7 +371,7 @@ fn run(conn: &Connection, paths: &Paths, opts: &Options, report: &mut Report) ->
     guard(paths)?;
     klantenservice::revert_rejected(conn)?;
     // Met AI-concepten wacht ook dit in de geheugennoodstand: de mails blijven op de server en komen daarna.
-    let mail_wacht = geheugen_wacht && settings.support_ai;
+    let mail_wacht = ai_wacht && settings.support_ai;
     if !mail_wacht && klantenservice::is_configured(&settings) && klantenservice::check_due(conn)? {
         report.support = Some(support_step(conn, paths, &settings, &opts.endpoints));
     }
@@ -505,7 +506,7 @@ fn run(conn: &Connection, paths: &Paths, opts: &Options, report: &mut Report) ->
     guard(paths)?;
     report.delegated_research = crate::research_delegation::tick(conn, paths, !settings.demo_mode)?;
     guard(paths)?;
-    if !geheugen_wacht {
+    if !ai_wacht {
         report.briefing = ceo::daily_briefing(conn, paths, &settings, &opts.endpoints)?.is_some();
     }
 

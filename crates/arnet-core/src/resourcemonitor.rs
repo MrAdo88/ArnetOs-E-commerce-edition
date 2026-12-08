@@ -134,6 +134,16 @@ pub(crate) fn onthoud_tijden(model: &str, v: &serde_json::Value, eerste_token_ms
     }
 }
 
+#[cfg(test)]
+pub(crate) fn laatste_tijden() -> Option<Tijden> {
+    slot(&LAATSTE).clone()
+}
+
+#[cfg(test)]
+pub(crate) fn vergeet_tijden() {
+    *slot(&LAATSTE) = None;
+}
+
 // --- Werkgeheugen en processor ---
 
 /// (totaal, vrij) in MB. `None` = niet te meten; dan grijpt de bescherming nooit in.

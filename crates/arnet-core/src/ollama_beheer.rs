@@ -458,6 +458,7 @@ pub fn delete(paths: &Paths, url: &str, name: &str) -> Result<(), String> {
 pub fn unload(url: &str, name: &str) -> Result<(), String> {
     let name = check_name(name)?;
     crate::http::agent(Duration::from_secs(30)).post(&format!("{}/api/generate", base(url))).send_json(json!({ "model": name, "keep_alive": 0 })).map_err(err)?;
+    crate::fastpath_lokaal::vergeet_vensters(url);
     Ok(())
 }
 
@@ -474,6 +475,7 @@ pub struct Benchmark {
 
 pub fn benchmark(paths: &Paths, url: &str, name: &str) -> Result<Benchmark, String> {
     let name = check_name(name)?;
+    let _beurt = crate::fastpath_lokaal::beurt();
     let mut body = json!({ "model": name, "prompt": "Noem in één zin drie voordelen van een kleine webwinkel.", "stream": false, "options": { "num_predict": 64 } });
     // Meten zoals ARNET het model echt gebruikt (videokaartbeveiliging).
     if let Some(n) = crate::store::load_settings(paths).ok().and_then(|s| crate::resourcemonitor::gpu_lagen(&s)) {

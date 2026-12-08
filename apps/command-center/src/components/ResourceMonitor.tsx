@@ -16,7 +16,7 @@ const DREMPELS = ["Normaal boven", "Beperkt onder", "Caches legen onder", "Noods
 const LOKAAL = [
   ["fastpath_context", "Lokaal model geladen houden", "Standaard uit. Aan = ARNET voorkomt dat je lokale AI-model onnodig opnieuw laadt. Dat kost soms iets meer werkgeheugen. Bij modelkeuze \"auto\" telt de laadtijd mee en kan een model dat je buiten ARNET toevoegt of verwijdert een minuut later opvallen."],
   ["fastpath_prompt", "Gesprek niet steeds opnieuw lezen", "Standaard uit. Aan = ARNET zet bij een lokale AI eerst het gesprek en daarna de cijfers en kennis voor je vraag. Het model hoeft dan bij een vervolgvraag minder opnieuw te lezen. Antwoorden kunnen iets anders uitvallen."],
-  ["fastpath_wachtrij", "Jouw vraag gaat voor", "Standaard uit. Aan = wacht jij op een lokaal antwoord, dan begint achtergrondwerk van agents niet aan een nieuwe lokale AI-vraag, hooguit twee minuten lang. Wat al loopt, wordt niet afgebroken."],
+  ["fastpath_wachtrij", "Jouw vraag gaat voor", "Standaard uit. Aan = wacht jij op een lokaal antwoord, dan begint ARNET hooguit twee minuten lang niet aan nieuw achtergrondwerk met AI. Wat al loopt, gaat door."],
 ] as const;
 const GRENZEN = [["fastpath_cache_max", "Hoogstens zoveel antwoorden", 5000], ["fastpath_cache_mb", "Hoogstens zoveel MB", 100], ["fastpath_cache_dagen", "Uitleg blijft zoveel dagen geldig", 30]] as const;
 

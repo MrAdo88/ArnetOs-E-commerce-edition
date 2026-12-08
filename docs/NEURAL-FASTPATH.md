@@ -9,7 +9,7 @@ wat er al is (B208, één brein): geen tweede geheugen, router of beheer van AI-
 | 1 | Resourcemonitor, geheugen- en videokaartbeveiliging (B440) | ✅ gebouwd |
 | 2 | Sessiegeheugen en antwoordcache (B450) | ✅ gebouwd |
 | 3 | Intentrouter (B451) | ✅ gebouwd |
-| 4 | Lokale AI (llama.cpp via Ollama) | ⏳ wacht op akkoord |
+| 4 | Lokale AI sneller, via Ollama (B465) | ✅ gebouwd |
 | 5 | Voorspelling | ⏳ wacht op akkoord |
 | 6 | Benchmark en stabilisatie | ⏳ wacht op akkoord |
 
@@ -145,3 +145,38 @@ Er komt geen tweede router bij. De gedeelde wegwijzer (`intentie::route`, B240) 
 zonder AI, met opslaan en controles, duurt in het midden 34 ms en op zijn traagst 56 ms.
 
 **Terugdraaien:** zet de schakelaar uit. De strengere herkenning van open vragen blijft dan staan.
+
+## Fase 4: lokale AI sneller (`fastpath_lokaal.rs`)
+
+Er komt geen nieuwe weg naar het model: chat en agents blijven via `ai.rs` en `agentconfig.rs` gaan. Drie schakelaars,
+allemaal standaard uit; uit = precies dezelfde aanvraag als voorheen. Betaalde en online AI verandert niet.
+
+| Schakelaar | Wat er gebeurt | Waarom |
+|---|---|---|
+| `fastpath_context` | Elke vraag noemt een contextvenster, en dat wordt per model niet kleiner zolang Ollama het warm houdt (30 minuten) | Een ander venster laat het model opnieuw laden: 10 tot 47 s in de nulmeting |
+| | Bij modelkeuze "auto" telt de laadtijd mee: een groter of even groot model dat al geladen is, gaat voor als wisselen en terugwisselen langer duurt | Idem |
+| | De modellenlijst wordt bij "auto" een minuut bewaard | 0,2 tot 6,5 s per vraag |
+| `fastpath_prompt` | Volgorde: vaste instructies, gesprek, dan feiten, bijlagen, kennis en de vraag | Ollama hergebruikt alleen een begin dat letter voor letter gelijk is |
+| `fastpath_wachtrij` | Is Ollama de standaard-AI, dan slaat achtergrondwerk met AI een ronde over zolang de gebruiker op een lokaal antwoord wacht, en tot 10 seconden erna | Ollama doet hier één vraag tegelijk |
+
+- **Geheugen:** een venster van 16384 wordt niet vastgehouden. Met geheugenbescherming aan en weinig geheugen vrij kiest ARNET
+  weer het kleinste venster dat past.
+- **"Auto" wisselt nooit** naar een kleiner model, en alleen met gemeten antwoord- en laadtijden. Laadtijden blijven bewaard tot
+  ARNET sluit. Een model dat je zelf voor een rol koos, een code-model en vragen over regels die veranderen blijven zoals ze waren.
+- **Kennis:** de goedgekeurde kennis verhuist van het einde van de instructies naar vlak voor de vraag, tussen twee
+  vaste regels. De nacontrole op tarieven en termijnen krijgt dezelfde gegevens als voorheen.
+- **Gewone volgorde blijft** bij vragen over regels die veranderen, bij een opdracht die te lang is en ingekort wordt, en als een
+  bijlage of bericht de vaste markering van een chatvraag namaakt.
+- **Na een fout** of uitladen begint het contextvenster weer klein, zodat een venster dat niet past niet blijft terugkomen.
+- **Wachten** gebruikt dezelfde plek als de geheugennoodstand van fase 1: werk blijft in de wachtrij en verbruikt geen poging.
+  Na hooguit 2 minuten gaat er een ronde door. Wat al loopt, gaat door en wordt niet afgebroken.
+
+**Beperkingen**
+- De modellenlijst kan een minuut achterlopen als je een model buiten ARNET toevoegt of verwijdert. Na een fout wordt hij ververst.
+- Voorrang geldt binnen één programma. Op Linux met `arnet-agentd` ziet de achtergronddienst een chat in de app niet.
+- Zoeken op betekenis (het kleine zoekmodel) wacht niet mee, en het teamantwoord in je gesprek ook niet.
+- De snelheidstest en de losse lokale beoordeling noemen geen contextvenster en kunnen het model dus nog laten herladen.
+- Een vervolgstap van ARIA (na een handeling) en werk van agents houden de oude volgorde van de opdracht.
+- Threads en batchgrootte stuurt ARNET niet: daar is nog geen schone meting van.
+
+**Terugdraaien:** zet de schakelaars uit. Er is geen databasemigratie.
