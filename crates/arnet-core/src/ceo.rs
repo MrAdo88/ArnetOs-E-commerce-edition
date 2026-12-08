@@ -171,6 +171,30 @@ fn facts(conn: &Connection, paths: &Paths) -> Result<Vec<String>, String> {
             ));
         }
     }
+    if let Ok(q) = crate::offertes::open_quotes_summary(conn) {
+        if !q.expired.is_empty() {
+            let top: Vec<String> = q.expired.iter().take(3).map(|x| format!("{} ({})", x.number, x.relation_name)).collect();
+            let more = if q.expired.len() > 3 { format!(" (+{} meer)", q.expired.len() - 3) } else { String::new() };
+            lines.push(format!("Verlopen offertes: {} (totaal {}; {}{more})", q.expired.len(), euro(q.expired_cents), top.join(", ")));
+        }
+        if !q.accepted_uninvoiced.is_empty() {
+            let top: Vec<String> = q.accepted_uninvoiced.iter().take(3).map(|x| format!("{} ({})", x.number, x.relation_name)).collect();
+            let more = if q.accepted_uninvoiced.len() > 3 { format!(" (+{} meer)", q.accepted_uninvoiced.len() - 3) } else { String::new() };
+            lines.push(format!("Geaccepteerde offertes nog niet gefactureerd: {} ({}{more})", q.accepted_uninvoiced.len(), top.join(", ")));
+        }
+    }
+    if let Ok(sup) = crate::klantenservice::open_support_summary(conn) {
+        if !sup.uncertain.is_empty() || !sup.needs_review.is_empty() {
+            let mut parts = Vec::new();
+            if !sup.needs_review.is_empty() {
+                parts.push(format!("{} wachtend op controle", sup.needs_review.len()));
+            }
+            if !sup.uncertain.is_empty() {
+                parts.push(format!("{} met onzekere verzending", sup.uncertain.len()));
+            }
+            lines.push(format!("Open klantvragen: {}", parts.join(", ")));
+        }
+    }
     Ok(lines)
 }
 
@@ -464,5 +488,54 @@ mod tests {
         let b = refresh_briefing(&conn, &p, &settings, &Endpoints::default()).unwrap();
         assert!(b.text.contains("Te late facturen: 1"), "{}", b.text);
         assert!(b.text.contains("2026-0042 (Jansen BV)"), "{}", b.text);
+    }
+
+    #[test]
+    fn b435_briefing_includes_expired_quotes_and_open_support() {
+        let (_d, p, conn) = setup();
+        let rel = crate::relaties::create(
+            &conn,
+            &p,
+            &crate::relaties::RelationInput {
+                kind: crate::relaties::KLANT.into(),
+                name: "Bakkerij Noord".into(),
+                contact: "Piet".into(),
+                email: "piet@bakkerijnoord.nl".into(),
+                address: "Dorpstraat 2".into(),
+                payment_days: 14,
+                ..Default::default()
+            },
+        )
+        .unwrap();
+        let q = crate::offertes::create_on(
+            &conn,
+            &p,
+            &crate::offertes::NewQuote {
+                relation_id: rel.id,
+                title: "Webshop redesign".into(),
+                intro: String::new(),
+                valid_days: 14,
+                lines: vec![crate::facturatie::Line {
+                    description: "Ontwerp".into(),
+                    quantity: 1,
+                    unit_cents: 50_000,
+                    vat_code: crate::boekhouding::HOOG.into(),
+                }],
+            },
+            chrono::NaiveDate::from_ymd_opt(2020, 1, 1).unwrap(),
+        )
+        .unwrap();
+        crate::offertes::set_status(&conn, &p, q.id, crate::offertes::VERSTUURD).unwrap();
+        conn.execute(
+            "INSERT INTO support_messages (message_key, message_id, from_addr, from_name, subject, received_at, body, category, order_ref, status, draft, created_at) VALUES (?1, ?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?5)",
+            rusqlite::params!["s1", "klant@test.nl", "Eva", "Levertijd vraag", "2026-12-07T08:00:00Z", "Wanneer?", "Bestelstatus", Option::<String>::None, crate::klantenservice::CONCEPT, "Concept"],
+        )
+        .unwrap();
+
+        let settings = Settings { ollama_url: "http://127.0.0.1:9".into(), ..Settings::default() };
+        let b = refresh_briefing(&conn, &p, &settings, &Endpoints::default()).unwrap();
+        assert!(b.text.contains("Verlopen offertes: 1"), "{}", b.text);
+        assert!(b.text.contains("Bakkerij Noord"), "{}", b.text);
+        assert!(b.text.contains("Open klantvragen: 1 wachtend op controle"), "{}", b.text);
     }
 }

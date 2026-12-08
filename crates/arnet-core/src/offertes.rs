@@ -326,6 +326,157 @@ pub fn open_total(conn: &Connection) -> Result<(usize, Cents), String> {
     Ok((open.len(), open.iter().map(|q| q.totals.total_cents).sum()))
 }
 
+/// B435: alleen-lezen samenvatting van openstaande, verlopen en nog te factureren offertes.
+#[derive(Clone, Debug, Default, Serialize, PartialEq)]
+pub struct OpenQuotesSummary {
+    pub expired: Vec<Quote>,
+    pub open_current: Vec<Quote>,
+    pub accepted_uninvoiced: Vec<Quote>,
+    pub concepts: usize,
+    pub open_total_cents: Cents,
+    pub expired_cents: Cents,
+}
+
+/// B435: berekent zonder wijzigingen welke offertes openstaan, verlopen zijn of nog gefactureerd kunnen worden.
+pub fn open_quotes_summary(conn: &Connection) -> Result<OpenQuotesSummary, String> {
+    let mut out = OpenQuotesSummary::default();
+    for q in list(conn)? {
+        match q.status.as_str() {
+            VERSTUURD => {
+                out.open_total_cents += q.totals.total_cents;
+                if q.expired {
+                    out.expired_cents += q.totals.total_cents;
+                    out.expired.push(q);
+                } else {
+                    out.open_current.push(q);
+                }
+            }
+            GEACCEPTEERD if q.invoice_id.is_none() => out.accepted_uninvoiced.push(q),
+            CONCEPT => out.concepts += 1,
+            _ => {}
+        }
+    }
+    out.expired.sort_by(|a, b| a.valid_until.cmp(&b.valid_until).then_with(|| a.id.cmp(&b.id)));
+    out.open_current.sort_by(|a, b| a.valid_until.cmp(&b.valid_until).then_with(|| a.id.cmp(&b.id)));
+    out.accepted_uninvoiced.sort_by_key(|a| a.id);
+    Ok(out)
+}
+
+/// B435: herkent directe chatvragen naar openstaande of verlopen offertes (0 tokens, alleen lezen).
+pub fn vraagt_openstaande_offertes(text: &str) -> bool {
+    let t = crate::intentie::normalize(text);
+    if [
+        "maak een", "schrijf een", "hoe maak", "hoe werkt", "wat moet er op", "wat is een", "uitleg", "stuur een", "verstuur een",
+        "create a", "make a", "how do i", "how does", "send a", "what should be on",
+    ]
+    .iter()
+    .any(|p| t.contains(p))
+    {
+        return false;
+    }
+    const DIRECT: &[&str] = &[
+        "openstaande offertes",
+        "verlopen offertes",
+        "offertes zijn verlopen",
+        "offertes staan nog open",
+        "offertes staan open",
+        "overzicht van mijn offertes",
+        "hoe staan mijn offertes",
+        "geaccepteerde offertes",
+        "open quotes",
+        "expired quotes",
+        "pending quotes",
+        "which quotes are open",
+        "which quotes are expired",
+        "show my quotes",
+    ];
+    DIRECT.iter().any(|p| t.contains(p))
+}
+
+/// B435: leesbaar 0-token overzicht van openstaande, verlopen en geaccepteerde offertes voor de ARIA-chat.
+pub fn open_quotes_text(summary: &OpenQuotesSummary, english: bool) -> String {
+    let total_sent = summary.expired.len() + summary.open_current.len();
+    if total_sent == 0 && summary.accepted_uninvoiced.is_empty() {
+        let mut msg = if english {
+            "There are currently no open sent quotes or uninvoiced accepted quotes.".to_string()
+        } else {
+            "Er staan op dit moment geen verstuurde offertes open en er wachten geen geaccepteerde offertes op facturatie.".to_string()
+        };
+        if summary.concepts > 0 {
+            if english {
+                msg.push_str(&format!(" ({} draft quote(s) under Money → Quotes.)", summary.concepts));
+            } else {
+                msg.push_str(&format!(" ({} conceptofferte(s) bij Geld → Offertes.)", summary.concepts));
+            }
+        }
+        return msg;
+    }
+    let mut lines = Vec::new();
+    lines.push(if english {
+        format!(
+            "Quotes overview ({} sent: {}, of which {} expired: {}; {} accepted not yet invoiced, read-only):",
+            total_sent,
+            euro(summary.open_total_cents),
+            summary.expired.len(),
+            euro(summary.expired_cents),
+            summary.accepted_uninvoiced.len()
+        )
+    } else {
+        format!(
+            "Offertes-overzicht ({} verstuurd: {}, waarvan {} verlopen: {}; {} geaccepteerd nog niet gefactureerd, alleen gelezen):",
+            total_sent,
+            euro(summary.open_total_cents),
+            summary.expired.len(),
+            euro(summary.expired_cents),
+            summary.accepted_uninvoiced.len()
+        )
+    });
+    if !summary.expired.is_empty() {
+        lines.push(String::new());
+        lines.push(if english { "**Expired (past validity date):**".into() } else { "**Verlopen (geldigheid voorbij):**".into() });
+        for q in summary.expired.iter().take(10) {
+            if english {
+                lines.push(format!("- **{}** — {} ({}) · {} · valid until {}", q.number, q.relation_name, q.title, euro(q.totals.total_cents), q.valid_until));
+            } else {
+                lines.push(format!("- **{}** — {} ({}) · {} · geldig t/m {}", q.number, q.relation_name, q.title, euro(q.totals.total_cents), q.valid_until));
+            }
+        }
+    }
+    if !summary.open_current.is_empty() {
+        lines.push(String::new());
+        lines.push(if english { "**Open (still valid):**".into() } else { "**Openstaand (nog geldig):**".into() });
+        for q in summary.open_current.iter().take(10) {
+            if english {
+                lines.push(format!("- **{}** — {} ({}) · {} · valid until {}", q.number, q.relation_name, q.title, euro(q.totals.total_cents), q.valid_until));
+            } else {
+                lines.push(format!("- **{}** — {} ({}) · {} · geldig t/m {}", q.number, q.relation_name, q.title, euro(q.totals.total_cents), q.valid_until));
+            }
+        }
+    }
+    if !summary.accepted_uninvoiced.is_empty() {
+        lines.push(String::new());
+        lines.push(if english { "**Accepted (ready to invoice):**".into() } else { "**Geaccepteerd (klaar om te factureren):**".into() });
+        for q in summary.accepted_uninvoiced.iter().take(10) {
+            lines.push(format!("- **{}** — {} ({}) · {}", q.number, q.relation_name, q.title, euro(q.totals.total_cents)));
+        }
+    }
+    if summary.concepts > 0 {
+        lines.push(String::new());
+        lines.push(if english {
+            format!("Also in Quotes: {} draft(s).", summary.concepts)
+        } else {
+            format!("Daarnaast bij Offertes: {} concept(en).", summary.concepts)
+        });
+    }
+    lines.push(String::new());
+    lines.push(if english {
+        "Open Money → Quotes to follow up or convert an accepted quote into a draft invoice.".into()
+    } else {
+        "Open Geld → Offertes om op te volgen of een geaccepteerde offerte om te zetten naar een conceptfactuur.".into()
+    });
+    lines.join("\n")
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -486,5 +637,34 @@ mod tests {
         input.vat_id = "NL123456789B01".into();
         relaties::update(&conn, &p, rel, &input).unwrap();
         assert!(create(&conn, &p, &q).unwrap_err().contains("ander EU-land"));
+    }
+
+    #[test]
+    fn b435_vraagt_openstaande_offertes_and_summary() {
+        assert!(vraagt_openstaande_offertes("Welke offertes staan nog open?"));
+        assert!(vraagt_openstaande_offertes("Zijn er verlopen offertes?"));
+        assert!(vraagt_openstaande_offertes("Show my quotes"));
+        assert!(vraagt_openstaande_offertes("Which quotes are expired?"));
+        assert!(!vraagt_openstaande_offertes("Maak een offerte voor Van Dijk"));
+        assert!(!vraagt_openstaande_offertes("Wat moet er op een offerte staan?"));
+
+        let (conn, _d, p, rel) = setup();
+        let empty = open_quotes_summary(&conn).unwrap();
+        assert!(open_quotes_text(&empty, false).contains("geen verstuurde offertes open"));
+
+        let exp = create_on(&conn, &p, &quote(rel), NaiveDate::from_ymd_opt(2020, 1, 1).unwrap()).unwrap();
+        set_status(&conn, &p, exp.id, VERSTUURD).unwrap();
+        let open = create(&conn, &p, &quote(rel)).unwrap();
+        set_status(&conn, &p, open.id, VERSTUURD).unwrap();
+        let acc = create(&conn, &p, &quote(rel)).unwrap();
+        set_status(&conn, &p, acc.id, GEACCEPTEERD).unwrap();
+        let _draft = create(&conn, &p, &quote(rel)).unwrap();
+
+        let s = open_quotes_summary(&conn).unwrap();
+        assert_eq!((s.expired.len(), s.open_current.len(), s.accepted_uninvoiced.len(), s.concepts), (1, 1, 1, 1));
+        let nl = open_quotes_text(&s, false);
+        assert!(nl.contains("Verlopen (geldigheid voorbij)") && nl.contains("Openstaand (nog geldig)") && nl.contains("Geaccepteerd (klaar om te factureren)") && nl.contains("1 concept"), "{nl}");
+        let en = open_quotes_text(&s, true);
+        assert!(en.contains("Quotes overview") && en.contains("Expired (past validity date)"), "{en}");
     }
 }

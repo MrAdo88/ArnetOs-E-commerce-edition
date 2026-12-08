@@ -260,7 +260,7 @@ pub fn pull(paths: &Paths, url: &str, name: &str, progress: &mut dyn FnMut(&str,
 /// Ollama kan geen losse adapters meer laden ("LoRA adapters are no longer supported", gezien met Ollama
 /// 0.40), dus het hele samengevoegde model gaat erin. Alleen een bestand met precies dit controlegetal wordt
 /// toegevoegd: dat is het bestand dat gemeten is (zie `tools/dunky/trainingsverslag-v0.7.json` en
-/// `tools/mule/trainingsverslag-v0.2.json`).
+/// `tools/mule/trainingsverslag-v0.3.json`).
 #[derive(Clone, Copy, Debug, PartialEq, Serialize)]
 pub struct EigenModel {
     /// Naam in Ollama, bijv. "dunky:v0.7".
@@ -290,17 +290,18 @@ pub const DUNKY: EigenModel = EigenModel {
     modelfile: include_str!("../../../tools/dunky/Modelfile.dunky-v0.1"),
 };
 
-/// The Mule v0.2 (B421): ARNET's eigen bijgetrainde 7B-model voor ARIA op basis van Qwen2.5-7B-Instruct
-/// (Apache-2.0) en eigen voorbeelden in `tools/mule/maak_v02_data.py` (zonder Claude/OpenAI-uitvoer). Nog niet
-/// openbaar uitgebracht (wacht op release-besluit); lokaal toe te voegen met SHA-256-controle via `mule_toevoegen`.
+/// The Mule v0.3 (B441): ARNET's eigen bijgetrainde 7B-model voor ARIA op basis van Qwen2.5-7B-Instruct
+/// (Apache-2.0) en eigen voorbeelden op de B403-compacte prompt in `tools/mule/maak_v03_data.py` (zonder
+/// Claude/OpenAI-uitvoer). Nog niet openbaar uitgebracht (wacht op release-besluit); lokaal toe te voegen met
+/// SHA-256-controle via `mule_toevoegen`.
 pub const MULE: EigenModel = EigenModel {
-    naam: "mule:v0.2",
-    bestand: "mule-v0.2-q4_k_m.gguf",
-    sha256: "e2d077bf2f0715cbcae166457414c22eeb2d2741c5e91f7912d18dafc7fcc462",
+    naam: "mule:v0.3",
+    bestand: "mule-v0.3-q4_k_m.gguf",
+    sha256: "7fde6dbb6e94ec5ff1d0dc9450c22be698b2551f1ce509b0f1444a0a403051f4",
     bytes: 4_683_073_632,
-    uitleg: "The Mule v0.2 (proefversie, B421): ARNET's eigen bijgetrainde 7B-model voor ARIA op basis van Qwen2.5-7B-Instruct (Apache-2.0) en eigen voorbeelden uit de repo (zonder Claude/OpenAI-uitvoer). Lokaal gemeten als duidelijk sterker dan ongetraind qwen2.5:7b; nog niet openbaar uitgebracht.",
+    uitleg: "The Mule v0.3 (proefversie, B441): ARNET's eigen bijgetrainde 7B-model voor ARIA op basis van Qwen2.5-7B-Instruct (Apache-2.0) en eigen voorbeelden uit de repo op de compacte B403-prompt (zonder Claude/OpenAI-uitvoer). Lokaal gemeten als sterker dan ongetraind qwen2.5:7b en mule:v0.2 op B403; nog niet openbaar uitgebracht.",
     download: "",
-    // Exact hetzelfde gespreksformaat en instructie als qwen2.5:7b en de v0.2-meting.
+    // Exact hetzelfde gespreksformaat en instructie als qwen2.5:7b en de v0.3-meting.
     modelfile: include_str!("../../../tools/mule/Modelfile.mule"),
 };
 
@@ -420,7 +421,7 @@ pub fn dunky_toevoegen(paths: &Paths, pad: &std::path::Path, voortgang: &mut dyn
     eigen_model_toevoegen(paths, &url, &DUNKY, pad, voortgang)
 }
 
-/// The Mule v0.2 toevoegen vanuit een gekozen lokaal GGUF-bestand met SHA-256-controle (B421).
+/// The Mule v0.3 toevoegen vanuit een gekozen lokaal GGUF-bestand met SHA-256-controle (B441, vervolg B421).
 /// Één brein (B208): een gewoon Ollama-model, geen tweede router of geheugen.
 pub fn mule_toevoegen(paths: &Paths, pad: &std::path::Path, voortgang: &mut dyn FnMut(&str)) -> Result<String, String> {
     let url = crate::store::load_settings(paths)?.ollama_url;
@@ -652,12 +653,12 @@ mod tests {
         let (template, system) = modelfile_delen(DUNKY.modelfile).unwrap();
         assert!(template.contains("<|im_start|>assistant") && system.starts_with("You are Qwen"));
         assert_eq!(DUNKY.sha256.len(), 64);
-        // Het echte Mule v0.2-Modelfile (B421) is leesbaar en MULE wijst exact naar gguf_q4_k_m_sha256.
+        // Het echte Mule v0.3-Modelfile (B441) is leesbaar en MULE wijst exact naar gguf_q4_k_m_sha256.
         let (mule_tpl, mule_sys) = modelfile_delen(MULE.modelfile).unwrap();
         assert!(mule_tpl.contains("<|im_start|>assistant") && mule_sys.starts_with("You are Qwen"));
         assert_eq!(MULE.sha256.len(), 64);
         assert_eq!(MULE.bytes, 4_683_073_632);
-        let verslag: Value = serde_json::from_str(include_str!("../../../tools/mule/trainingsverslag-v0.2.json")).unwrap();
+        let verslag: Value = serde_json::from_str(include_str!("../../../tools/mule/trainingsverslag-v0.3.json")).unwrap();
         assert_eq!(verslag["gguf_q4_k_m_sha256"].as_str(), Some(MULE.sha256), "MULE.sha256 moet exact gelijk zijn aan gguf_q4_k_m_sha256");
         // Directe aanroep op mule_toevoegen weigert een bestand met verkeerde grootte voordat Ollama wordt aangeroepen.
         assert!(mule_toevoegen(&p, &pad, &mut |_| {}).unwrap_err().contains("niet het juiste bestand"));

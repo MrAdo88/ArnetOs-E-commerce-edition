@@ -96,6 +96,19 @@ Eén klein bestand naast de database, `fastpath-cache.db`, dat ARNET altijd opni
 - **Weinig geheugen** (met `geheugen_bescherming`): de cache krimpt naar een kwart. Niet helemaal leeg: tussen vragen staat er
   niets van in het werkgeheugen, en een bewaard antwoord voorkomt juist dat er een model van enkele GB's geladen wordt.
 
+**Gemeten** (7-12-2026, testlaptop onder zware belasting, ontwikkelversie zonder optimalisatie, 100 metingen, 500 antwoorden en
+een gesprek van 2000 berichten):
+
+| Onderdeel | Doel | Midden | P95 | Traagste |
+|---|---|---|---|---|
+| Antwoord opzoeken in de cache | < 100 ms | 10 ms | 27 ms | 86 ms |
+| Sessie herstellen | < 250 ms | 12 ms | 25 ms | 31 ms |
+| Sessie herstellen met nieuwe databaseverbinding | < 250 ms | 84 ms | 145 ms | 187 ms |
+| Hele vraag uit de cache, met opslaan en controles | geen | 103 ms | 186 ms | 229 ms |
+
+De allereerste keer dat een gesprek van 2000 berichten een overzicht krijgt, duurde 786 ms. Dat is boven het doel, maar gebeurt
+één keer, nadat het gesprek al in beeld staat.
+
 **Terugdraaien:** zet de schakelaars uit; ARNET wist dan wat erbij hoorde. `fastpath-cache.db` mag ook gewoon weg.
 
 ## Fase 3: intentrouter (`intentie.rs`)
@@ -127,5 +140,8 @@ Er komt geen tweede router bij. De gedeelde wegwijzer (`intentie::route`, B240) 
 **Beperkingen:** alleen Nederlands. "Deze week" is in het vaste antwoord de afgelopen 7 dagen en "deze maand" de afgelopen
 30 dagen; dat staat erbij. "Best verkocht" en "welke taken staan open" gaan naar de AI, omdat het vaste antwoord niet alles dekt.
 "Wie doet wat" en directe productvragen kwamen al zonder AI (B235, B288); daar verandert niets, ook niet bij opnieuw genereren.
+
+**Gemeten** (7-12-2026, zelfde testlaptop, ontwikkelversie zonder optimalisatie): de route kiezen kost 0,042 ms. Een heel antwoord
+zonder AI, met opslaan en controles, duurt in het midden 34 ms en op zijn traagst 56 ms.
 
 **Terugdraaien:** zet de schakelaar uit. De strengere herkenning van open vragen blijft dan staan.
