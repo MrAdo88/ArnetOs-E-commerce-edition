@@ -26,6 +26,7 @@ const ICON: Record<string, typeof Brain> = {
   team: Users,
   onderzoek: Globe,
   cache: Zap,
+  arnet: Zap,
 };
 
 /** Tekst bij een stap. `live` = dit is wat er nu gebeurt. */

@@ -424,6 +424,27 @@ pub fn teruggezet(paths: &Paths, id: i64) -> Result<(), String> {
     gericht().or_else(|_| later_wissen(paths))
 }
 
+/// Berichten die de gebruiker opnieuw wil laten beantwoorden (fase 3): die slaan de intentrouter één keer over.
+/// Alleen in het werkgeheugen; na een herstart telt het gewoon als een nieuwe vraag.
+static NAAR_AI: std::sync::Mutex<Vec<(PathBuf, i64, String)>> = std::sync::Mutex::new(Vec::new());
+
+pub fn vraag_ai(paths: &Paths, gesprek: i64, text: &str) {
+    let mut l = NAAR_AI.lock().unwrap_or_else(|e| e.into_inner());
+    if l.len() >= 20 {
+        l.remove(0);
+    }
+    l.push((bestand(paths), gesprek, gewoon(text)));
+}
+
+/// Wilde de gebruiker dit bericht opnieuw laten beantwoorden? Telt één keer.
+pub fn wil_ai(paths: &Paths, gesprek: i64, text: &str) -> bool {
+    let zoek = (bestand(paths), gesprek, gewoon(text));
+    let mut l = NAAR_AI.lock().unwrap_or_else(|e| e.into_inner());
+    let voor = l.len();
+    l.retain(|x| *x != zoek);
+    l.len() < voor
+}
+
 /// Een gesprek is gewist: ook het overzicht en de antwoorden die eruit kwamen. Lukt dat niet, dan het hele bestand weg.
 pub fn vergeet_gesprek(paths: &Paths, id: i64) -> Result<(), String> {
     let gericht = || -> Result<(), String> {
@@ -736,6 +757,71 @@ mod tests {
             assert_eq!(soort(t).dagen(&Settings::default()), None, "{t} = {:?}", soort(t));
         }
         assert_eq!([soort("Wat is mijn omzet?"), soort("wat is omzet"), soort("Wat is bitcoin waard?"), soort("Maak een poster")], [Soort::Persoonlijk, Soort::Cijfers, Soort::Actueel, Soort::Werkstroom]);
+    }
+
+    /// Fase 3, test A en C: een zeker herkende vraag zonder AI; een open of samengestelde vraag gaat wel naar de AI.
+    #[test]
+    fn router_antwoordt_zelf_alleen_als_het_zeker_is() {
+        let (_d, p) = map();
+        let c = crate::db::open_in_memory().unwrap();
+        let (s, seen) = ai(&["Dat kan veel oorzaken hebben; kijk eerst naar je bezoekers.", "Open taken lees ik in de gegevens van ARNET.", "Dit antwoord komt van de AI, zoals je vroeg."]);
+        let s = Settings { fastpath_cache: false, fastpath_router: true, ..s };
+        let v = vraag(&c, &p, &s, None, "Welke taken lopen nog?");
+        assert_eq!((laatste(&v).content.as_str(), laatste(&v).model_used.as_deref()), ("Er staan geen open taken.", Some("ARNET zelf (zonder AI)")));
+        assert_eq!(v.messages.len(), 2, "vraag en antwoord staan gewoon in het gesprek");
+        let bron = vraag(&c, &p, &s, Some(v.conversation.id), "Waar komt dat vandaan?");
+        assert!(laatste(&bron).content.contains("Administratie"), "{}", laatste(&bron).content);
+        assert_eq!(seen.lock().unwrap().len(), 0);
+        // Test C: een open vraag met een bekend woord.
+        let w = vraag(&c, &p, &s, None, "Waarom daalt mijn omzet?");
+        assert!(laatste(&w).content.starts_with("Dat kan veel oorzaken"));
+        assert_eq!(seen.lock().unwrap().len(), 1);
+        // Twijfel: een woord dat het vaste antwoord niet kent.
+        vraag(&c, &p, &s, None, "Welke taken heeft Marketing?");
+        assert_eq!(seen.lock().unwrap().len(), 2);
+        // "Opnieuw genereren" vraagt juist om de AI; daarna geldt de router weer.
+        let eerste = v.messages[0].id;
+        let tekst = assistent::rewind(&c, &p, v.conversation.id, eerste).unwrap();
+        let x = vraag(&c, &p, &s, Some(v.conversation.id), &tekst);
+        assert_eq!(seen.lock().unwrap().len(), 3);
+        assert_ne!(laatste(&x).model_used.as_deref(), Some("ARNET zelf (zonder AI)"));
+        vraag(&c, &p, &s, Some(v.conversation.id), &tekst);
+        assert_eq!(seen.lock().unwrap().len(), 3);
+    }
+
+    /// Met de schakelaar uit verandert er niets aan B245: de AI antwoordt.
+    #[test]
+    fn router_staat_standaard_uit() {
+        let (_d, p) = map();
+        let c = crate::db::open_in_memory().unwrap();
+        let (s, seen) = ai(&["Er staan op dit moment geen taken open in ARNET."]);
+        assert!(!s.fastpath_router);
+        vraag(&c, &p, &s, None, "Welke taken lopen nog?");
+        assert_eq!(seen.lock().unwrap().len(), 1);
+    }
+
+    /// Meting fase 3: de route kiezen. Draaien met `--ignored --nocapture`.
+    #[test]
+    #[ignore]
+    fn meet_route_kiezen() {
+        let (_d, p) = map();
+        let c = crate::db::open_in_memory().unwrap();
+        let s = Settings { fastpath_router: true, ollama_url: "http://127.0.0.1:9".into(), ..Settings::default() };
+        crate::intentie::zekerheid("warm");
+        let t = Instant::now();
+        for _ in 0..1000 {
+            std::hint::black_box(crate::intentie::zekerheid("Is mijn omzet goed genoeg om iemand aan te nemen?"));
+        }
+        println!("route kiezen: {:?} per vraag", t.elapsed() / 1000);
+        let mut tijden: Vec<_> = (0..50)
+            .map(|_| {
+                let t = Instant::now();
+                vraag(&c, &p, &s, None, "Welke taken lopen nog?");
+                t.elapsed()
+            })
+            .collect();
+        tijden.sort();
+        println!("hele antwoord zonder AI: midden {:?}, traagste {:?}", tijden[25], tijden[49]);
     }
 
     /// Test A: dezelfde vraag opnieuw geeft het bewaarde antwoord, zonder dat de AI wordt aangeroepen.

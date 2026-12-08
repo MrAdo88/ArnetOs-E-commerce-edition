@@ -907,6 +907,7 @@ pub fn rewind(conn: &Connection, paths: &Paths, conversation_id: i64, message_id
     tx.commit().map_err(err)?;
     // Opnieuw sturen = een nieuw antwoord willen, niet hetzelfde uit de cache.
     let _ = crate::fastpath::vergeet_vraag(paths, &content);
+    crate::fastpath::vraag_ai(paths, conversation_id, &content);
     let _ = crate::fastpath::teruggezet(paths, conversation_id);
     append_log(paths, agentconfig::USER, "Sessie teruggezet", &format!("#{conversation_id}: {removed} bericht(en) vanaf #{message_id}"))?;
     Ok(content)
@@ -1446,6 +1447,25 @@ fn own_answer(conn: &Connection, paths: &Paths, settings: &Settings, text: &str)
         crate::intentie::Route::WieDoetWat => who_does_what(conn, Lang::Nl).ok(),
         crate::intentie::Route::Overig => None,
     }
+}
+
+/// FastPath fase 3: label bij een antwoord dat ARNET zelf gaf (waar anders het AI-model staat).
+const ZONDER_AI: &str = "ARNET zelf (zonder AI)";
+
+/// FastPath fase 3: de bron bij zo'n antwoord, zodat "waar komt dat vandaan?" niet naar een ouder antwoord wijst.
+fn eigen_bron(conn: &Connection, text: &str, antwoord: &str) -> crate::brain_core::bronnen::BronOverzicht {
+    use crate::brain_core::bronnen::{bepaal, Bron, BronOverzicht};
+    let feit = match crate::intentie::route(text) {
+        crate::intentie::Route::DataVraag { onderwerp: "verkoop", periode } => format!("- Verkoop {periode}: {antwoord}"),
+        crate::intentie::Route::DataVraag { onderwerp: "logboek", .. } => format!("- Actielogboek vandaag: {antwoord}"),
+        crate::intentie::Route::DataVraag { onderwerp, .. } => format!("- {onderwerp}: {antwoord}"),
+        _ => String::new(),
+    };
+    let gemeten = if feit.is_empty() { None } else { bepaal(conn, &feit, "", "", antwoord, false) };
+    gemeten.unwrap_or_else(|| BronOverzicht {
+        short_line: "Bron: Administratie".into(),
+        items: vec![Bron { soort: "administratie".into(), label: "Administratie".into(), detail: "Rechtstreeks uit ARNET zelf, zonder AI.".into() }],
+    })
 }
 
 /// B240: "wie doet wat" in het Nederlands, voor de opdrachtbalk (zelfde antwoord als in de chat).
@@ -3831,6 +3851,31 @@ fn respond_inner(
             if let Some(ov) = crate::brain_core::bronnen::bepaal(conn, "- Producten: Shopify", "", text, &antwoord, true) {
                 let _ = crate::brain_core::bronnen::save(conn, msg_id, &ov);
             }
+            return view(conn, id);
+        }
+    }
+    // FastPath fase 3 (wijzigt B245, alleen met de schakelaar aan): een zeker herkende vraag over de eigen stand
+    // beantwoordt ARNET zelf, met dezelfde cijfers die de AI zou krijgen. Bij twijfel, of als er geen antwoord is, gaat
+    // de vraag gewoon naar de AI. Alleen lezen: opdrachten, rechten en goedkeuringen lopen hier nooit langs.
+    let opnieuw = !vervolg_beurt && crate::fastpath::wil_ai(paths, id, text);
+    if settings.fastpath_router
+        && speaker == ARIA
+        && !vervolg_beurt
+        && !vervolg
+        && !opnieuw
+        && staged.is_empty()
+        && lang == Lang::Nl
+        && crate::intentie::zekerheid(text).1 == crate::intentie::Zekerheid::Zeker
+        && crate::werkmap::van(conn, id).is_none()
+        && attachments(conn, id)?.is_empty()
+    {
+        if let Some(antwoord) = own_answer(conn, paths, settings, text) {
+            crate::ai::stage("arnet", "Vraag herkend; ARNET antwoordt zelf, zonder AI");
+            add_message(conn, id, "gebruiker", text)?;
+            let msg_id = add_message(conn, id, "assistent", &antwoord)?;
+            conn.execute("UPDATE conversation_messages SET model_used = ?1 WHERE id = ?2", params![ZONDER_AI, msg_id]).map_err(err)?;
+            let _ = crate::brain_core::bronnen::save(conn, msg_id, &eigen_bron(conn, text, &antwoord));
+            append_log(paths, ACTOR, "Vraag beantwoord", &format!("gesprek #{id}: \"{}\" (ARNET zelf, zonder AI)", shorten(text, 120)))?;
             return view(conn, id);
         }
     }

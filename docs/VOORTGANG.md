@@ -18,6 +18,13 @@ Legenda: ✅ klaar · 🔄 bezig · ⏳ nog niet gestart · ⛔ geblokkeerd
 
 
 
+## Neural FastPath fase 3: vaste vragen zonder AI (B451) (07-12)
+
+✅ Gebouwd en lokaal getest, akkoord van de founder (uitleg: `docs/NEURAL-FASTPATH.md`).
+- **Vaste vragen zonder AI** (schakelaar, standaard uit): "welke taken lopen nog?" beantwoordt ARNET meteen zelf.
+- **Open vragen** zoals "waarom daalt mijn omzet?" gaan nu overal naar de AI.
+- **Zelf proberen:** zet bij AI Connect → "Geheugen en snelheid" de schakelaar aan en vraag ARIA "hoeveel omzet heb ik vandaag?". Onder het antwoord staat "ARNET zelf (zonder AI)". Vraag daarna "waarom daalt mijn omzet?": dat antwoord komt van de AI.
+
 ## Vakgebiedenmeting 7B: `qwen2.5:7b` vs `mule:v0.3` over alle 3 vakgebieden (B459, ARNET-modellen fase 4/7) (08-12)
 
 ✅ Gemeten op de eigen laptop (380 lokale aanroepen op 100% pure CPU, € 0, 0 time-outs, `176,7 min` som taaktijden; volledig verslag in `docs/metingen/vakgebieden-meting-7b-20261208.md`).

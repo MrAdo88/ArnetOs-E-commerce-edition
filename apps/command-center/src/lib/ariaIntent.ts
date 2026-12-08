@@ -91,6 +91,8 @@ export type IntentPeriod = "vandaag" | "week" | "maand";
 export type IntentRoute =
   | { kind: "wie_doet_wat" }
   | { kind: "data_vraag"; onderwerp: IntentTopic; periode: IntentPeriod }
+  /** Open vraag over een bekend onderwerp: naar de AI (in de kern `Overig`), en nooit een schermopdracht ("weer laag" is geen weer). */
+  | { kind: "open_vraag" }
   | { kind: "overig" };
 
 const WIE_DOET_WAT = [
@@ -103,6 +105,16 @@ const STRATEGY_OR_HOWTO = [
   "how do i", "how can i", "how to ", "how should", "how do we",
   "tips voor", "ideeen voor", "ideeën voor", "advies over",
 ];
+/** FastPath fase 3: open vragen (waarom, mening, advies) zijn geen vraag naar de stand. Zelfde lijst als `OPEN_VRAAG` in de kern. */
+const OPEN_VRAAG = [
+  "waarom", "hoezo", "hoe komt", "hoe kwam", "waardoor", "hoe schrijf", "hoe stuur", "hoe werkt", "hoe werken", "hoe zorg", "hoe zou", "hoe doe ik", "hoe doe je", "hoe begin", "hoe voer",
+  "wat vind", "wat denk", "wat raad", "wat zou", "wat als", "wat moet ik doen", "wat betekent", "wat zijn goede", "wat is een ", "goed genoeg", "voldoende om",
+  "why", "how come", "how does a ", "how does an ", "how would", "what do you think", "what would", "what if", "what is a ", "what are good", "good enough", "enough to",
+];
+const vanafWoord = (t: string, deel: string) => {
+  for (let i = t.indexOf(deel); i >= 0; i = t.indexOf(deel, i + 1)) if (i === 0 || !/[\p{L}\p{N}]/u.test(t[i - 1])) return true;
+  return false;
+};
 const FILE_SEARCH_PREFIX = ["waar is ", "waar staat ", "zoek ", "vind ", "find ", "search ", "open "];
 const COMPOUND_COMMAND = [
   " en maak ", " en stuur ", " en verstuur ", " en schrijf ", " en zet ",
@@ -135,6 +147,7 @@ export function routeIntent(text: string): IntentRoute {
   else if (has(["logboek"])) onderwerp = "logboek";
   else if (has(["automatiser", "automation", "routine", "voorraadsync"])) onderwerp = "automatiseringen";
   else return { kind: "overig" };
+  if (OPEN_VRAAG.some((p) => vanafWoord(t, p))) return { kind: "open_vraag" };
   const periode: IntentPeriod = has(["vandaag", "today"]) ? "vandaag" : has(["maand", "month"]) ? "maand" : "week";
   return { kind: "data_vraag", onderwerp, periode };
 }
@@ -152,6 +165,14 @@ export const TEST_ROUTE_OVERIG = [
   "How can I increase sales of my best-selling product?",
   "Hoe staan de facturen en maak een concept",
   "Waar is de factuur van Jansen?",
+];
+
+/** Zelfde testzinnen als `TEST_OPEN_VRAAG` in de kern. */
+export const TEST_OPEN_VRAAG = [
+  "waarom daalt mijn omzet?", "hoe komt het dat mijn omzet daalt?", "wat vind je van mijn verkoop?", "is mijn omzet goed genoeg om iemand aan te nemen?",
+  "wat zijn goede taken voor een stagiair?", "hoe schrijf ik een factuur?", "Hoe werkt een factuur?", "Wat betekent omzet?", "Wat zou jij doen aan mijn verkoop?", "wat is een factuur?",
+  "Why are my sales down?", "What do you think of my revenue?", "How does an invoice work?", "Weet je waarom de verkoop vandaag laag is?", "Wat als mijn omzet halveert?", "Is my revenue good enough to hire?",
+  "Waarom is de verkoop weer laag vandaag?", "Hoe komt het dat de verkoop weer lager is?", "Waarom lukt het ophalen van mijn bestellingen niet?", "Hoe werkt het ophalen van bestellingen?", "Why did the sync of my orders fail?",
 ];
 
 /**

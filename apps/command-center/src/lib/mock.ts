@@ -1536,6 +1536,7 @@ export function createMockBackend(
     geheugen_drempels_mb: [4096, 3072, 2048, 1024],
     fastpath_sessie: false,
     fastpath_cache: false,
+    fastpath_router: false,
     fastpath_cache_max: 500,
     fastpath_cache_mb: 10,
     fastpath_cache_dagen: 7,

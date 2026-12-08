@@ -1,5 +1,7 @@
 import { describe, expect, it } from "vitest";
-import { classifyReply, normalize, refersBack, routeIntent, TEST_ANDERS, TEST_JA, TEST_NEE, TEST_ROUTE_OVERIG, TEST_VERWIJST, TEST_VERWIJST_NIET } from "./ariaIntent";
+import { parseAriaCommand } from "./ariaActies";
+import { PAGES, type Page } from "./navigatie";
+import { classifyReply, normalize, refersBack, routeIntent, TEST_ANDERS, TEST_JA, TEST_NEE, TEST_OPEN_VRAAG, TEST_ROUTE_OVERIG, TEST_VERWIJST, TEST_VERWIJST_NIET } from "./ariaIntent";
 
 describe("ARIA begrijpt ja en nee in context (B211)", () => {
   it("ja, nee en twijfel in drie talen (zelfde zinnen als intentie.rs)", () => {
@@ -25,6 +27,15 @@ describe("ARIA begrijpt ja en nee in context (B211)", () => {
     expect(routeIntent("Hoe staat de voorraadsync ervoor?")).toEqual({ kind: "data_vraag", onderwerp: "automatiseringen", periode: "week" });
     expect(routeIntent("Which automations are running?")).toEqual({ kind: "data_vraag", onderwerp: "automatiseringen", periode: "week" });
     for (const t of TEST_ROUTE_OVERIG) expect(routeIntent(t), t).toEqual({ kind: "overig" });
+  });
+  it("open vragen gaan naar de AI, niet naar een vast antwoord of schermopdracht (FastPath fase 3)", () => {
+    for (const t of TEST_OPEN_VRAAG) {
+      expect(routeIntent(t), t).toEqual({ kind: "open_vraag" });
+      expect(parseAriaCommand(t, Object.keys(PAGES) as Page[], { folders: [], destinations: [], apps: [] }), t).toBeNull();
+    }
+    for (const t of ["Hoe doet mijn verkoop het vandaag?", "Hoe doen we het qua omzet deze week?", "How does my revenue look this week?", "What does my revenue look like?"]) expect(routeIntent(t).kind, t).toBe("data_vraag");
+    // "wat is een " is een los begin; "wat is mijn omzet" blijft een vraag naar de stand.
+    expect(routeIntent("Wat is mijn omzet vandaag?").kind).toBe("data_vraag");
   });
   it("vervolgzin verwijst terug naar het gesprek (B320, zelfde zinnen als intentie::verwijst_terug)", () => {
     for (const t of TEST_VERWIJST) expect(refersBack(t), t).toBe(true);

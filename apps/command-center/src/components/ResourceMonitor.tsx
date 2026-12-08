@@ -132,6 +132,12 @@ export function ResourceMonitor() {
               <span className="muted block">Standaard uit. Aan = stel je dezelfde algemene vraag opnieuw (zoals &quot;wat is SEO?&quot;), dan geeft ARNET het eerdere antwoord meteen, zonder AI. Nooit voor cijfers, je eigen gegevens, nieuws of prijzen. Wil je een nieuw antwoord, kies dan &quot;Opnieuw genereren&quot; bij het bericht.</span>
             </span>
           </label>
+          <label className="toggle">
+            <input type="checkbox" disabled={busy} checked={!!settings?.fastpath_router} onChange={(e) => void bewaar({ fastpath_router: e.target.checked })} />
+            <span><strong>Vaste vragen zonder AI</strong>
+              <span className="muted block">Standaard uit. Aan = een duidelijke vraag over je eigen stand (zoals &quot;hoeveel omzet heb ik vandaag?&quot;) beantwoordt ARNET meteen zelf, uit je eigen gegevens. Bij twijfel, een open vraag of een opdracht gaat het gewoon naar de AI. Wil je toch de AI, kies dan &quot;Opnieuw genereren&quot; bij het bericht.</span>
+            </span>
+          </label>
           {settings?.fastpath_cache && (
             <details>
               <summary>Grenzen van hergebruikte antwoorden</summary>

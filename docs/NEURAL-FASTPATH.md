@@ -8,7 +8,7 @@ wat er al is (B208, één brein): geen tweede geheugen, router of beheer van AI-
 | 0 | Onderzoek en nulmeting | ✅ 7-12-2026 |
 | 1 | Resourcemonitor, geheugen- en videokaartbeveiliging (B440) | ✅ gebouwd |
 | 2 | Sessiegeheugen en antwoordcache (B450) | ✅ gebouwd |
-| 3 | Intentrouter | ⏳ wacht op akkoord |
+| 3 | Intentrouter (B451) | ✅ gebouwd |
 | 4 | Lokale AI (llama.cpp via Ollama) | ⏳ wacht op akkoord |
 | 5 | Voorspelling | ⏳ wacht op akkoord |
 | 6 | Benchmark en stabilisatie | ⏳ wacht op akkoord |
@@ -110,3 +110,38 @@ De allereerste keer dat een gesprek van 2000 berichten een overzicht krijgt, duu
 één keer, nadat het gesprek al in beeld staat.
 
 **Terugdraaien:** zet de schakelaars uit; ARNET wist dan wat erbij hoorde. `fastpath-cache.db` mag ook gewoon weg.
+
+## Fase 3: intentrouter (`intentie.rs`)
+
+Er komt geen tweede router bij. De gedeelde wegwijzer (`intentie::route`, B240) krijgt een zekerheid erbij:
+
+| Zekerheid | Wanneer | Wat er gebeurt |
+|---|---|---|
+| zeker | het onderwerp is herkend én elk woord van de vraag is bekend | ARNET antwoordt zelf, uit de eigen gegevens |
+| twijfel | onderwerp herkend, maar er staat iets bij ("van Jansen", "vorige week", "in dollars") | naar de AI |
+| onbekend | geen bekend onderwerp, of een open vraag ("waarom daalt mijn omzet?") | naar de AI |
+
+- **Schakelaar:** `fastpath_router`, standaard uit. Uit = zoals B245: alleen als de AI niet kan antwoorden, antwoordt ARNET zelf.
+- **Alleen** in een gesprek met ARIA, in het Nederlands, zonder bijlage of werkmap, en niet als de vraag terugwijst ("en die?").
+- **Zichtbaar:** bij het antwoord staat "ARNET zelf (zonder AI)". "Opnieuw genereren" stuurt de vraag wel naar de AI.
+- **Geldt ook met de schakelaar uit:** open vragen (waarom, mening, advies, "hoe schrijf ik") tellen niet meer als vraag naar
+  de stand, ook niet in de opdrachtbalk en Task Commander. Vroeger kreeg "waarom daalt mijn omzet?" daar alleen een omzetcijfer.
+- **Alleen lezen.** De router kiest een route; rechten, noodstop, bevestigingen en goedkeuringen blijven waar ze waren.
+
+| Route | Waar dat gebeurt |
+|---|---|
+| Directe functie (schermopdrachten) | bestaand: `ariaActies.ts` |
+| Vast antwoord uit eigen gegevens | bestaand: `winkelfeiten::direct_antwoord`, "wie doet wat", openstaande facturen en verlopen regels (B434); nieuw: `own_answer` bij "zeker" |
+| Cache | fase 2: `fastpath::zoek` |
+| Sessiegeheugen | fase 2: `fastpath::sessie` |
+| Bestaande werkstroom | bestaand: planner en werkstromen via de AI of de opdrachtbalk |
+| Kennis, model, extern gereedschap | bestaand: de AI met kennis, en ARIA's handelingen met hun eigen toestemming |
+
+**Beperkingen:** alleen Nederlands. "Deze week" is in het vaste antwoord de afgelopen 7 dagen en "deze maand" de afgelopen
+30 dagen; dat staat erbij. "Best verkocht" en "welke taken staan open" gaan naar de AI, omdat het vaste antwoord niet alles dekt.
+"Wie doet wat" en directe productvragen kwamen al zonder AI (B235, B288); daar verandert niets, ook niet bij opnieuw genereren.
+
+**Gemeten** (7-12-2026, zelfde testlaptop, ontwikkelversie zonder optimalisatie): de route kiezen kost 0,042 ms. Een heel antwoord
+zonder AI, met opslaan en controles, duurt in het midden 34 ms en op zijn traagst 56 ms.
+
+**Terugdraaien:** zet de schakelaar uit. De strengere herkenning van open vragen blijft dan staan.

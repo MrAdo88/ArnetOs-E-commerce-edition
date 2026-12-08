@@ -24,6 +24,8 @@ export interface Settings {
   fastpath_sessie?: boolean;
   /** Uitleg en algemene sjablonen hergebruiken zonder de AI; standaard uit. */
   fastpath_cache?: boolean;
+  /** Neural FastPath fase 3: zeker herkende vragen over de eigen stand zonder AI beantwoorden; standaard uit. */
+  fastpath_router?: boolean;
   /** Grenzen van de antwoordcache: aantal, MB en dagen. */
   fastpath_cache_max?: number;
   fastpath_cache_mb?: number;
