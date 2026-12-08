@@ -271,12 +271,34 @@ pub fn collect(conn: &Connection, settings: &Settings) -> Result<usize, String> 
         }
     }
 
+    if settings.notify_briefing || settings.notify_tax {
+        // B431: goedgekeurde regels die langer dan 90 dagen niet zijn nagekeken (hooguit één melding per regel + datum).
+        for m in crate::geheugen::stale_rules(conn)? {
+            let checked = m.checked_at.as_deref().unwrap_or("");
+            add(
+                "regel",
+                format!("regel_verlopen:{}:{checked}", m.id),
+                format!(
+                    "Regel verlopen — {}: bron voor het laatst nagekeken op {checked} (langer dan {} dagen geleden). Kijk de bron na bij Geheugen voordat agents hem weer gebruiken.",
+                    m.title,
+                    crate::geheugen::RULE_STALE_DAYS
+                ),
+            )?;
+        }
+    }
+
     if settings.notify_sales || settings.notify_briefing {
         // B398: prestatiesignalen van de CEO-agent (onderpresterende agents) ook in de meldingswachtrij.
         let mut stmt = conn.prepare("SELECT agent_id, message FROM signals WHERE day = ?1 ORDER BY agent_id").map_err(err)?;
         let rows: Vec<(String, String)> = stmt.query_map([&day], |r| Ok((r.get(0)?, r.get(1)?))).map_err(err)?.collect::<Result<_, _>>().map_err(err)?;
         for (agent_id, message) in rows {
             add("prestatie", format!("signaal:{agent_id}:{day}"), message)?;
+        }
+        // B427: evaluatie-achteruitgang per agent (hooguit één melding per achteruitgaande testronde).
+        for s in crate::evaluatie::team_overview(conn)? {
+            if let (Some(reg), Some(run_id)) = (s.regression, s.latest_run_id) {
+                add("prestatie", format!("eval_regressie:{}:{run_id}", s.agent_id), format!("Evaluatie — {}: {reg}", s.agent_name))?;
+            }
         }
     }
 
@@ -298,6 +320,32 @@ pub fn record_budget_change(conn: &Connection, settings: &Settings, label: &str,
     let key = format!("budget-wijziging:{day}:{label}:{detail}");
     let text = format!("Budget gewijzigd — {label}: {detail}");
     enqueue(conn, "budget", &key, &text)
+}
+
+/// B414: eenmalige melding zodra een eerder werkende koppeling stuk gaat (`werkt` → `werkt_niet`).
+/// Bezorging verloopt altijd via de bestaande meldingswachtrij (noodstop, stille uren en daglimiet blijven gelden).
+pub fn record_connection_broken(conn: &Connection, name: &str, detail: &str, action: &str) -> Result<bool, String> {
+    let day = today();
+    let key = format!("koppeling-kapot:{day}:{name}");
+    let d: String = detail.chars().take(180).collect();
+    let mut text = if d.trim().is_empty() {
+        format!("Koppeling werkt niet meer — {name}")
+    } else {
+        format!("Koppeling werkt niet meer — {name}: {d}")
+    };
+    if !action.trim().is_empty() {
+        text.push_str(&format!(". Oplossen: {}", action.trim()));
+    }
+    enqueue(conn, "koppeling", &key, &text)
+}
+
+/// B415 (vervolg B397): eenmalige melding wanneer een uitgestelde nacontrole of eind-van-de-dagcontrole
+/// ziet dat een eerder uitgevoerde winkelactie afwijkt of niet te lezen is. Herhaalt nooit de schrijfactie.
+pub fn record_recheck_mismatch(conn: &Connection, action_id: i64, app: &str, title: &str, reason: &str) -> Result<bool, String> {
+    let key = format!("nacontrole:{action_id}");
+    let r: String = reason.chars().take(200).collect();
+    let text = format!("Nacontrole afwijking ({app}) — {title}: {r}");
+    enqueue(conn, "actie", &key, &text)
 }
 
 fn budget_text(name: &str, spent: Cents, limit: Cents) -> Option<String> {
@@ -988,5 +1036,46 @@ mod tests {
         assert_eq!(saved[0].channels.as_deref(), Some("WhatsApp"));
         let log = std::fs::read_to_string(p.log_file()).unwrap();
         assert!(!log.contains("geheim_briefing_99") && !log.contains("+31612345678"));
+    }
+
+    #[test]
+    fn b431_collect_warns_once_per_stale_approved_rule_and_respects_refresh() {
+        let (_d, p, conn) = setup();
+        let dagen_terug = |n: i64| (chrono::Local::now().date_naive() - chrono::Duration::days(n)).format("%Y-%m-%d").to_string();
+        let old_day = dagen_terug(crate::geheugen::RULE_STALE_DAYS + 12);
+        let mk = |title: &str, day: String| crate::geheugen::NewMemory {
+            agent_id: None,
+            kind: "feit".into(),
+            project: String::new(),
+            title: title.into(),
+            content: format!("Tekst voor {title}"),
+            source: format!("https://voorbeeld.nl/{}", title.to_lowercase().replace(' ', "-")),
+            checked_at: Some(day),
+        };
+        // Niet-goedgekeurd voorstel + verse regel mogen geen melding opleveren.
+        crate::geheugen::propose(&conn, &p, &mk("Voorstel oud", old_day.clone()), "startset").unwrap();
+        crate::geheugen::add(&conn, &p, &mk("Verse regel", dagen_terug(5))).unwrap();
+        let stale = crate::geheugen::add(&conn, &p, &mk("Btw-tarieven NL", old_day.clone())).unwrap();
+
+        // Als beide meldingsschakelaars uit staan: niets melden.
+        let off = Settings { notify_briefing: false, notify_tax: false, ..Settings::default() };
+        assert_eq!(collect(&conn, &off).unwrap(), 0);
+
+        // Met briefing of btw aan: exact één melding voor de verlopen goedgekeurde regel.
+        let on = Settings { notify_briefing: true, notify_tax: false, ..Settings::default() };
+        assert_eq!(collect(&conn, &on).unwrap(), 1);
+        assert_eq!(collect(&conn, &on).unwrap(), 0, "dezelfde verlopen regel niet dubbel melden");
+        let items = list(&conn, 10).unwrap();
+        assert_eq!(items.len(), 1);
+        assert_eq!(items[0].kind, "regel");
+        assert!(items[0].text.contains("Regel verlopen — Btw-tarieven NL"));
+        assert!(items[0].text.contains(&old_day));
+
+        // Na nakijken verdwijnt de regel uit stale_rules; als hij later op een nieuwe oude datum weer verloopt, komt er weer een nieuwe melding.
+        crate::geheugen::mark_checked(&conn, &p, stale.id).unwrap();
+        assert_eq!(collect(&conn, &on).unwrap(), 0);
+        let newer_old_day = dagen_terug(crate::geheugen::RULE_STALE_DAYS + 2);
+        conn.execute("UPDATE agent_memories SET checked_at = ?1 WHERE id = ?2", params![newer_old_day, stale.id]).unwrap();
+        assert_eq!(collect(&conn, &on).unwrap(), 1);
     }
 }

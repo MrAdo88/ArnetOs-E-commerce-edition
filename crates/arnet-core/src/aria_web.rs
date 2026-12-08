@@ -50,7 +50,21 @@ pub struct PageRead {
     /// B407: tabellen op de pagina (rij → cellen), hooguit `MAX_TABLES` × `MAX_ROWS` × `MAX_COLS`.
     #[serde(default)]
     pub tables: Vec<Vec<Vec<String>>>,
+    /// B418: afbeeldingen van wat de pagina laat zien (eerst `og:image`, dan foto's met een omschrijving uit de
+    /// hoofdtekst), hooguit `MAX_IMAGES`; alleen openbare http(s)-adressen, geen logo's of pictogrammen.
+    #[serde(default)]
+    pub images: Vec<PageImage>,
 }
+
+/// B418: een afbeelding op een pagina: adres en omschrijving (alt-tekst of paginatitel).
+#[derive(Debug, Clone, Serialize, serde::Deserialize, PartialEq, Default)]
+pub struct PageImage {
+    pub url: String,
+    pub alt: String,
+}
+
+/// B418: zoveel afbeeldingen per pagina.
+pub const MAX_IMAGES: usize = 4;
 
 const MAX_TEXT: usize = 1_500;
 const MAX_HEADINGS: usize = 12;
@@ -420,13 +434,105 @@ fn extract_links(html: &str, lower: &str, base_url: &str) -> Vec<PageLink> {
 }
 
 /// Leest titel, koppen, tekst, veilige links en waarschuwingen uit opgehaalde HTML.
+/// B418: de waarde van een attribuut in een (open) tag, met of zonder aanhalingstekens.
+fn attr_in(tag: &str, tag_l: &str, name: &str) -> Option<String> {
+    let mut from = 0;
+    while let Some(i) = tag_l[from..].find(name) {
+        let at = from + i;
+        from = at + name.len();
+        // Een heel attribuut (" src=", niet "data-src=" als we "src=" zoeken).
+        if at > 0 && !tag_l[..at].ends_with(|c: char| c.is_whitespace()) {
+            continue;
+        }
+        let v = tag[at + name.len()..].trim_start();
+        let val = if let Some(r) = v.strip_prefix('"') {
+            r.split('"').next()
+        } else if let Some(r) = v.strip_prefix('\'') {
+            r.split('\'').next()
+        } else {
+            v.split(|c: char| c.is_whitespace() || c == '>').next()
+        };
+        return val.map(|x| decode(x.trim()));
+    }
+    None
+}
+
+/// B418: een (relatief) afbeeldingsadres als volledig openbaar https/http-adres; anders `None`.
+fn image_url(raw: &str, base_url: &str) -> Option<String> {
+    let raw = raw.trim();
+    let abs = if raw.starts_with("https://") || raw.starts_with("http://") {
+        raw.to_string()
+    } else if let Some(r) = raw.strip_prefix("//") {
+        format!("https://{r}")
+    } else if raw.starts_with('/') {
+        format!("{}{raw}", origin_of(base_url)?)
+    } else {
+        return None;
+    };
+    let l = abs.to_ascii_lowercase();
+    let path = l.split(['?', '#']).next().unwrap_or("");
+    const SKIP: [&str; 10] = ["logo", "icon", "sprite", "pixel", "avatar", "placeholder", "spinner", "loader", "badge", "flag"];
+    if path.ends_with(".svg") || path.ends_with(".ico") || SKIP.iter().any(|w| path.rsplit('/').next().unwrap_or("").contains(w)) {
+        return None;
+    }
+    crate::aria_acties::open_url(&abs).ok().map(|(u, _)| u)
+}
+
+/// B418: afbeeldingen van wat de pagina laat zien: eerst `og:image`/`twitter:image`, dan foto's met een
+/// omschrijving uit de hoofdtekst (geen kleine pictogrammen). Hooguit `MAX_IMAGES`, zonder dubbele.
+fn extract_images(original: &str, region: &str, base_url: &str, title: &str) -> Vec<PageImage> {
+    let mut out: Vec<PageImage> = Vec::new();
+    let push = |url: Option<String>, alt: &str, out: &mut Vec<PageImage>| {
+        if let Some(url) = url {
+            if out.len() < MAX_IMAGES && !out.iter().any(|i| i.url == url) {
+                out.push(PageImage { url, alt: squash(alt).chars().take(120).collect() });
+            }
+        }
+    };
+    let lower = original.to_ascii_lowercase();
+    let mut pos = 0;
+    while let Some(start) = find_open(&lower, pos, "meta") {
+        let Some(gt) = lower[start..].find('>') else { break };
+        let (tag, tag_l) = (&original[start..start + gt], &lower[start..start + gt]);
+        pos = start + gt;
+        if tag_l.contains("og:image\"") || tag_l.contains("og:image'") || tag_l.contains("twitter:image\"") || tag_l.contains("og:image:url") {
+            if let Some(c) = attr_in(tag, tag_l, "content=") {
+                push(image_url(&c, base_url), title, &mut out);
+            }
+        }
+    }
+    let rl = region.to_ascii_lowercase();
+    let mut pos = 0;
+    while out.len() < MAX_IMAGES {
+        let Some(start) = find_open(&rl, pos, "img") else { break };
+        let Some(gt) = rl[start..].find('>') else { break };
+        let (tag, tag_l) = (&region[start..start + gt], &rl[start..start + gt]);
+        pos = start + gt;
+        let alt = attr_in(tag, tag_l, "alt=").unwrap_or_default();
+        if alt.trim().chars().count() < 3 {
+            continue;
+        }
+        let small = ["width=", "height="].iter().any(|a| attr_in(tag, tag_l, a).and_then(|v| v.trim_end_matches("px").parse::<u32>().ok()).is_some_and(|n| n < 80));
+        if small {
+            continue;
+        }
+        let src = attr_in(tag, tag_l, "data-src=")
+            .or_else(|| attr_in(tag, tag_l, "src=").filter(|v| !v.starts_with("data:")))
+            .or_else(|| attr_in(tag, tag_l, "srcset=").and_then(|v| v.split_whitespace().next().map(str::to_string)));
+        if let Some(src) = src {
+            push(image_url(&src, base_url), &alt, &mut out);
+        }
+    }
+    out
+}
+
 pub fn parse(url: &str, final_url: &str, html: &str) -> PageRead {
     let original = html.to_string();
     let cleaned = strip_blocks(html);
     let html = cleaned.as_str();
     // Alleen ASCII omzetten naar kleine letters: zo blijven de posities gelijk aan die in `html`.
     let lower = html.to_ascii_lowercase();
-    let title = tag_texts(html, &lower, "title").into_iter().next().unwrap_or_default().chars().take(200).collect();
+    let title: String = tag_texts(html, &lower, "title").into_iter().next().unwrap_or_default().chars().take(200).collect();
     let mut headings = Vec::new();
     for t in ["h1", "h2", "h3"] {
         for h in tag_texts(html, &lower, t) {
@@ -452,7 +558,8 @@ pub fn parse(url: &str, final_url: &str, html: &str) -> PageRead {
     let region = main_region(html, &lower);
     let content = readable_text(region, MAX_CONTENT);
     let tables = extract_tables(html, &lower);
-    PageRead { url: url.into(), final_url: final_url.into(), redirected_elsewhere, login_required, title, headings, text, links, warnings, note, description, content, tables }
+    let images = extract_images(&original, region, final_url, &title);
+    PageRead { url: url.into(), final_url: final_url.into(), redirected_elsewhere, login_required, title, headings, text, links, warnings, note, description, content, tables, images }
 }
 
 /// Ophalen: (adres waar de pagina uitkwam, HTML).
@@ -517,6 +624,38 @@ pub fn favicon_with(host: &str, fetch: FetchBytes) -> Option<String> {
     None
 }
 
+/// B418: zo groot mag een afbeelding in de chat zijn.
+pub const MAX_PHOTO: u64 = 3 * 1024 * 1024;
+
+/// B418: een afbeelding van internet als `data:`-adres voor in de chat (de app laadt zelf niets van buiten). Alleen
+/// openbare http(s)-adressen, elke doorverwijzing gecontroleerd (`fetch`), en alleen echte foto's op grond van de bytes
+/// (jpeg, png, gif, webp; geen SVG of HTML), hooguit `MAX_PHOTO`.
+pub fn photo_with(url: &str, fetch: FetchBytes) -> Option<String> {
+    use base64::Engine;
+    let (checked, _) = crate::aria_acties::open_url(url.trim()).ok()?;
+    let (_, bytes) = fetch(&checked).ok()?;
+    let kind = image_kind(&bytes).filter(|k| *k != "image/x-icon")?;
+    Some(format!("data:{kind};base64,{}", base64::engine::general_purpose::STANDARD.encode(&bytes)))
+}
+
+static PHOTOS: std::sync::Mutex<Vec<(String, Option<String>)>> = std::sync::Mutex::new(Vec::new());
+
+/// B418: `photo_with` met het veilige ophalen van ARNET; de laatste 24 adressen blijven even bewaard.
+pub fn photo(url: &str) -> Option<String> {
+    let key = url.trim().to_string();
+    if let Some((_, p)) = PHOTOS.lock().ok()?.iter().find(|(u, _)| *u == key) {
+        return p.clone();
+    }
+    let p = photo_with(&key, &|u| crate::werk::public_bytes(u, MAX_PHOTO));
+    if let Ok(mut cache) = PHOTOS.lock() {
+        if cache.len() >= 24 {
+            cache.remove(0);
+        }
+        cache.push((key, p.clone()));
+    }
+    p
+}
+
 static ICONS: std::sync::Mutex<Vec<(String, Option<String>)>> = std::sync::Mutex::new(Vec::new());
 
 /// B412: het logo van een site, één keer per site per sessie opgehaald (ook "geen logo" wordt onthouden).
@@ -535,9 +674,34 @@ pub fn favicon(host: &str) -> Option<String> {
     icon
 }
 
+/// Grootte van de bewaarde foto's en logo's in het werkgeheugen (voor de resourcemonitor).
+pub(crate) fn cache_bytes() -> u64 {
+    [&PHOTOS, &ICONS].iter().filter_map(|c| c.lock().ok()).map(|c| c.iter().map(|(k, v)| (k.len() + v.as_ref().map_or(0, String::len)) as u64).sum::<u64>()).sum()
+}
+
+/// Foto's en logo's uit het werkgeheugen halen; ze worden opnieuw opgehaald als ze nodig zijn.
+pub(crate) fn caches_legen() {
+    for c in [&PHOTOS, &ICONS] {
+        if let Ok(mut c) = c.lock() {
+            *c = Vec::new();
+        }
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn caches_tellen_en_legen() {
+        // Een andere test kan de gedeelde cache tussendoor legen: dan nog eens.
+        assert!((0..50).any(|_| {
+            ICONS.lock().unwrap().push(("voorbeeld.test".into(), Some("x".repeat(1000))));
+            cache_bytes() >= 1000
+        }));
+        caches_legen();
+        assert!(!ICONS.lock().unwrap().iter().any(|(k, _)| k == "voorbeeld.test"));
+    }
 
     const PAGE: &str = r#"<html><head><title>Winkel &amp; Co – Zomeractie</title><style>h1{color:red}</style>
 <script>var x = "<h1>nep</h1>";</script></head><body>
@@ -668,5 +832,47 @@ mod tests {
             assert!(favicon_with(slecht, &|_| panic!("mag niet ophalen: {slecht}")).is_none(), "{slecht}");
         }
         assert_eq!(image_kind(&[0, 0, 1, 0, 1]), Some("image/x-icon"));
+    }
+
+    #[test]
+    fn b418_productfotos_van_een_pagina_zonder_logos_of_pictogrammen() {
+        let html = r#"<html><head><title>Lenovo IdeaPad 3 - Winkel</title>
+<meta property="og:image" content="https://cdn.winkel.nl/p/ideapad-3.jpg?w=800">
+<meta property="og:image" content="https://cdn.winkel.nl/p/ideapad-3.jpg?w=800"></head><body>
+<header><img src="/img/logo.png" alt="Winkel logo"></header>
+<main><h1>Lenovo IdeaPad 3</h1><p>Goedkope laptop voor school, nu €399.</p>
+<img src="/p/ideapad-zij.webp" alt="IdeaPad 3 van opzij">
+<img data-src="//cdn.winkel.nl/p/ideapad-toetsen.jpg" src="data:image/gif;base64,R0lG" alt="Toetsenbord van de IdeaPad 3">
+<img src="/icons/ster.png" alt="ster" width="16">
+<img src="/p/zonder-omschrijving.jpg">
+<img src="https://192.168.1.10/intern.jpg" alt="Intern plaatje">
+<img src="/p/zij.svg" alt="Vectorplaatje"></main></body></html>"#;
+        let p = parse("https://www.winkel.nl/ideapad", "https://www.winkel.nl/ideapad", html);
+        let urls: Vec<&str> = p.images.iter().map(|i| i.url.as_str()).collect();
+        assert_eq!(
+            urls,
+            vec!["https://cdn.winkel.nl/p/ideapad-3.jpg?w=800", "https://www.winkel.nl/p/ideapad-zij.webp", "https://cdn.winkel.nl/p/ideapad-toetsen.jpg"],
+            "{:?}",
+            p.images
+        );
+        assert_eq!(p.images[0].alt, "Lenovo IdeaPad 3 - Winkel");
+        assert_eq!(p.images[1].alt, "IdeaPad 3 van opzij");
+        assert!(image_url("/a/logo-groot.png", "https://x.nl/").is_none());
+        assert!(image_url("plaatje.jpg", "https://x.nl/").is_none(), "relatief zonder / niet raden");
+    }
+
+    #[test]
+    fn b418_foto_voor_de_chat_alleen_echte_openbare_plaatjes() {
+        let jpg = vec![0xff, 0xd8, 0xff, 0xe0, 1, 2, 3];
+        let p = photo_with("https://cdn.winkel.nl/p/a.jpg", &|u| {
+            assert_eq!(u, "https://cdn.winkel.nl/p/a.jpg");
+            Ok(("image/jpeg".into(), jpg.clone()))
+        });
+        assert!(p.unwrap().starts_with("data:image/jpeg;base64,/9j/"));
+        assert!(photo_with("https://x.nl/a.jpg", &|_| Ok(("image/jpeg".into(), b"<html>".to_vec()))).is_none());
+        assert!(photo_with("https://x.nl/a.svg", &|_| Ok(("image/svg+xml".into(), b"<svg/>".to_vec()))).is_none());
+        for slecht in ["http://127.0.0.1/a.jpg", "http://192.168.1.2/a.png", "file:///C:/a.png", "javascript:alert(1)"] {
+            assert!(photo_with(slecht, &|_| panic!("mag niet ophalen: {slecht}")).is_none(), "{slecht}");
+        }
     }
 }

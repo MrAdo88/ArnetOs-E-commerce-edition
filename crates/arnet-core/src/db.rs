@@ -1919,7 +1919,7 @@ CREATE TABLE IF NOT EXISTS message_sources (
 pub const SCHEMA_V83: &str = "";
 
 /// Nieuwste databaseversie.
-pub const LATEST: i64 = 84;
+pub const LATEST: i64 = 86;
 
 const SCHEMA_V46: &str = "
 CREATE TABLE IF NOT EXISTS todos (
@@ -2331,6 +2331,22 @@ fn migrate_locked(conn: &Connection) -> Result<(), String> {
         add_column_once(conn, "automation_runs", "concept_note", "TEXT NOT NULL DEFAULT ''")?;
         conn.execute_batch("PRAGMA user_version = 84;").map_err(err)?;
     }
+    if version < 85 {
+        // B420: lokale sessies. Een sessie kan bij een werkmap op deze computer horen (leeg = geen).
+        add_column_once(conn, "conversations", "werkmap", "TEXT NOT NULL DEFAULT ''")?;
+        conn.execute_batch("PRAGMA user_version = 85;").map_err(err)?;
+    }
+    if version < 86 {
+        // Fase A (agentbenchmark): een testgeval kan als werkstroom met gereedschap draaien; de uitslag bewaart
+        // het spoor, en een ronde zegt of hij alles of alleen de antwoordgevallen draaide.
+        add_column_once(conn, "eval_cases", "mode", "TEXT NOT NULL DEFAULT 'antwoord'")?;
+        add_column_once(conn, "eval_cases", "tools", "TEXT NOT NULL DEFAULT ''")?;
+        add_column_once(conn, "eval_runs", "scope", "TEXT NOT NULL DEFAULT 'alles'")?;
+        // Welke testgevallen (id's) een ronde draaide: achteruitgang vergelijkt alleen dezelfde set.
+        add_column_once(conn, "eval_runs", "case_set", "TEXT NOT NULL DEFAULT ''")?;
+        add_column_once(conn, "eval_results", "trace", "TEXT NOT NULL DEFAULT ''")?;
+        conn.execute_batch("PRAGMA user_version = 86;").map_err(err)?;
+    }
     Ok(())
 }
 
@@ -2524,6 +2540,9 @@ mod tests {
         let configs: i64 = conn.query_row("SELECT COUNT(*) FROM agent_configs", [], |r| r.get(0)).unwrap();
         let sources: i64 = conn.query_row("SELECT COUNT(*) FROM learn_sources", [], |r| r.get(0)).unwrap();
         assert_eq!((version, tasks, limit, products, configs, sources), (LATEST, 1, 5000, 0, 0, 0));
+        // V86 (fase A): bestaande testgevallen blijven antwoordgevallen.
+        let mode_col: bool = conn.query_row("SELECT EXISTS(SELECT 1 FROM pragma_table_info('eval_cases') WHERE name = 'mode')", [], |r| r.get(0)).unwrap();
+        assert!(mode_col, "eval_cases.mode ontbreekt na de upgrade");
         // V74 (leerbank versturen): de kolommen voor de sleutel, het tijdstip en de laatste fout bestaan.
         let kolommen: i64 = conn.query_row("SELECT COUNT(*) FROM pragma_table_info('leerbank_bijdragen') WHERE name IN ('sleutel', 'eigenaar', 'verstuurd_op', 'laatste_fout')", [], |r| r.get(0)).unwrap();
         assert_eq!(kolommen, 4);

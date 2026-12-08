@@ -75,6 +75,10 @@ pub enum Verzoek<'a> {
     HerinneringOpNummer { id: i64 },
     /// Fase 6: de testgevallen (Evaluaties) van een agent.
     Testgevallen { agent_id: &'a str },
+    /// Terugkijken en zoeken in eerdere gesprekken en uitkomsten (alleen lezen).
+    ZoekGesprekken { vraag: &'a str, zonder_gesprek: Option<i64>, max: usize },
+    /// B427: team-overzicht van alle agents, hun evaluatiescores en eventuele achteruitgangen (alleen lezen).
+    EvaluatieOverzicht,
 
     // --- Doen: veranderen ---
     /// Een specialist aan het werk zetten (`werk::create_by`), tenzij hetzelfde al loopt.
@@ -120,6 +124,8 @@ pub enum Antwoord {
     Aantal(usize),
     Testgeval(EvalCase),
     Testgevallen(Vec<EvalCase>),
+    GespreksTreffers(Vec<crate::assistent::PastConversationHit>),
+    EvaluatieOverzicht(Vec<crate::evaluatie::AgentEvalSummary>),
 }
 
 /// Welk model hoe vaak een antwoord gaf binnen een opdracht.
@@ -234,7 +240,8 @@ pub fn verzoek(conn: &Connection, paths: &Paths, v: Verzoek) -> Result<Antwoord,
             crate::evaluatie::add_case(conn, paths, agent_id, naam, vraag, verwacht, methode).map(Antwoord::Testgeval),
         stand @ (Verzoek::Werk { .. } | Verzoek::Werklijst { .. } | Verzoek::Herinneringen { .. }
             | Verzoek::Kennis { .. } | Verzoek::Geheugen { .. } | Verzoek::Verbruik { .. }
-            | Verzoek::Voorstellen | Verzoek::HerinneringOpNummer { .. } | Verzoek::Testgevallen { .. }) => lees(conn, stand),
+            | Verzoek::Voorstellen | Verzoek::HerinneringOpNummer { .. } | Verzoek::Testgevallen { .. }
+            | Verzoek::ZoekGesprekken { .. } | Verzoek::EvaluatieOverzicht) => lees(conn, stand),
     }
 }
 
@@ -258,6 +265,10 @@ pub fn lees(conn: &Connection, v: Verzoek) -> Result<Antwoord, String> {
         Verzoek::Voorstellen => crate::geheugen::voorstellen(conn).map(Antwoord::Herinneringen),
         Verzoek::HerinneringOpNummer { id } => crate::geheugen::get(conn, id).map(Antwoord::Herinnering),
         Verzoek::Testgevallen { agent_id } => crate::evaluatie::list_cases(conn, agent_id).map(Antwoord::Testgevallen),
+        Verzoek::ZoekGesprekken { vraag, zonder_gesprek, max } => {
+            crate::assistent::search_past_messages(conn, vraag, zonder_gesprek, max).map(Antwoord::GespreksTreffers)
+        }
+        Verzoek::EvaluatieOverzicht => crate::evaluatie::team_overview(conn).map(Antwoord::EvaluatieOverzicht),
         _ => Err("Dit verzoek is meer dan lezen; gebruik brain_core::verzoek".into()),
     }
 }
@@ -370,7 +381,7 @@ const fn h(soort: &'static str, beschrijving: &'static str) -> Handeling {
 }
 
 /// Het register van ARIA's handelingen. Wat hier niet staat, kan ARIA niet aanvragen.
-const ARIA_HANDELINGEN: [Handeling; 20] = [
+const ARIA_HANDELINGEN: [Handeling; 25] = [
     h("website_openen", "Een website openen in je browser (alleen http(s), geen adressen in je eigen netwerk)"),
     h("zoeken_op_internet", "Een zoekpagina openen in je browser"),
     h("web_zoeken", "Op internet zoeken en de resultaten laten zien"),
@@ -386,6 +397,8 @@ const ARIA_HANDELINGEN: [Handeling; 20] = [
     // B392: alleen tonen; goedkeuren doet altijd de gebruiker zelf.
     h("goedkeuringen_tonen", "Openstaande goedkeuringen met knoppen in de chat tonen (ARIA keurt zelf nooit goed)"),
     h("openstaande_opdracht_hervatten", "Een opdracht die bij jou lag weer door het team laten oppakken"),
+    // Terugkijken en zoeken in eerdere gesprekken en uitkomsten (alleen lezen, binnen ARNET).
+    h("eerdere_gesprekken_zoeken", "Terugkijken en zoeken in eerdere gesprekken en uitkomsten (alleen lezen)"),
     Handeling {
         soort: "arnet_code_testen",
         beschrijving: "De vaste tests van de eigen broncode draaien",
@@ -416,6 +429,17 @@ const ARIA_HANDELINGEN: [Handeling; 20] = [
         verandert: false,
         bevestiging: true,
     },
+    // B420: lokale sessies: werken in de werkmap van de sessie (lezen vrij, wijzigen alleen na Toepassen, met back-up).
+    h("map_bekijken", "De bestanden in de werkmap van deze lokale sessie tonen (alleen lezen)"),
+    h("map_zoeken", "Zoeken in de bestanden van de werkmap van deze lokale sessie (alleen lezen)"),
+    h("map_lezen", "Een stuk van een bestand in de werkmap lezen (hooguit 300 regels)"),
+    Handeling {
+        soort: "map_wijzigen",
+        beschrijving: "Een bestand in de werkmap maken of aanpassen voorstellen (er gebeurt niets zonder jouw klik op Toepassen)",
+        risico: "midden",
+        verandert: false,
+        bevestiging: true,
+    },
 ];
 
 /// Alle handelingen die ARIA kan aanvragen (voor het gereedschapsregister).
@@ -428,7 +452,7 @@ pub fn aria_handelingen() -> &'static [Handeling] {
 /// in `assistent.rs`). Website, programma, scherm of bestand openen staat hier bewust niet in: dat gebeurt op je scherm.
 /// B407: ook pagina's en documenten lezen telt mee (onderzoek: meerdere bronnen in één stap lezen).
 /// B410: en opzoeken (zoeken + de beste pagina's lezen op de achtergrond).
-const ALLEEN_LEZEN: [&str; 11] = [
+const ALLEEN_LEZEN: [&str; 15] = [
     "web_zoeken",
     "internet_opzoeken",
     "bestand_zoeken",
@@ -438,8 +462,12 @@ const ALLEEN_LEZEN: [&str; 11] = [
     "arnet_code_zoeken",
     "arnet_code_lezen",
     "goedkeuringen_tonen",
+    "eerdere_gesprekken_zoeken",
     "webpagina_lezen",
     "bestand_lezen",
+    "map_bekijken",
+    "map_zoeken",
+    "map_lezen",
 ];
 
 /// Leest deze handeling alleen (en staat hij veilig in het register)?
@@ -492,6 +520,106 @@ pub fn aria_kluisdeur(paths: &Paths, settings: &Settings, niveau: &str) -> Resul
         return Err(format!("Dit staat uit bij Instellingen → AI & Agents → ARIA-acties ({niveau})"));
     }
     Ok(())
+}
+
+/// Fase 7b: welke soorten stappen ARIA's loket kent (`AriaStep` in `ariaActies.ts`) en door welke deur elk gaat.
+/// `deur`: een niveau van [`aria_kluisdeur`] (`navigeren`, `lezen`, `opdrachten`, `beheren`), `arnet` (blijft
+/// binnen ARNET: eigen schermen, eigen gegevens en koppelingen, met hun eigen regels). `bevestigen`: gebeurt pas na de knop "Bevestigen" van de gebruiker.
+/// `bij_noodstop`: mag ook als de noodstop aan staat (een ARNET-scherm openen, goedkeuringen, "stop alles").
+/// Het uitvoeren zelf blijft in de app; de bewakingstests houden dit register en de app gelijk.
+#[derive(Debug, Clone, Copy)]
+pub struct AriaStap {
+    pub soort: &'static str,
+    pub deur: &'static [&'static str],
+    pub bevestigen: bool,
+    pub bij_noodstop: bool,
+}
+
+const fn s(soort: &'static str, deur: &'static [&'static str], bevestigen: bool, bij_noodstop: bool) -> AriaStap {
+    AriaStap { soort, deur, bevestigen, bij_noodstop }
+}
+
+pub const ARIA_STAPPEN: [AriaStap; 74] = [
+    s("app", &["navigeren"], false, false),
+    s("approvalDecide", &["arnet"], false, true),
+    s("approvalList", &["arnet"], false, true),
+    s("arnetSourceBackups", &["navigeren"], false, false),
+    s("arnetSourceDiff", &["navigeren"], false, false),
+    s("arnetSourceEdit", &["beheren"], true, false),
+    s("arnetSourceRead", &["navigeren"], false, false),
+    s("arnetSourceRestore", &["beheren"], true, false),
+    s("arnetSourceSearch", &["navigeren"], false, false),
+    s("arnetSourceStatus", &["navigeren"], false, false),
+    s("arnetSourceTest", &["beheren"], true, false),
+    s("automationToggle", &["arnet"], true, false),
+    s("bookmarkList", &["arnet"], false, false),
+    s("bookmarkSave", &["navigeren"], false, false),
+    s("briefingSend", &["arnet"], true, false),
+    s("briefingShow", &["arnet"], false, false),
+    s("browserNav", &["navigeren"], false, false),
+    s("businessPause", &["arnet"], true, false),
+    s("campaigns", &["arnet"], false, false),
+    s("capabilities", &["arnet"], false, false),
+    s("close", &["beheren"], true, false),
+    s("connectorPrefList", &["arnet"], false, false),
+    s("connectorPrefSave", &["arnet"], false, false),
+    s("createFile", &["beheren"], true, false),
+    s("delegate", &["opdrachten"], false, false),
+    s("eventList", &["arnet"], false, false),
+    s("eventToggle", &["arnet"], true, false),
+    s("experience", &["arnet"], false, false),
+    s("fill", &["beheren"], true, false),
+    s("focus", &["navigeren"], false, false),
+    s("folder", &["navigeren"], false, false),
+    s("followLink", &["navigeren", "lezen"], false, false),
+    s("hardware", &["navigeren"], false, false),
+    s("history", &["arnet"], false, false),
+    s("latest", &["navigeren"], false, false),
+    s("modelChoice", &["arnet"], false, false),
+    s("news", &["lezen"], false, false),
+    s("openFound", &["navigeren"], false, false),
+    s("openLatest", &["navigeren"], false, false),
+    s("openNamed", &["navigeren"], false, false),
+    s("openUrl", &["navigeren", "lezen"], false, false),
+    s("page", &["arnet"], false, true),
+    s("plan", &["navigeren"], false, false),
+    s("program", &["navigeren"], false, false),
+    s("project", &["beheren"], true, false),
+    s("readDoc", &["navigeren"], false, false),
+    s("readNamedDoc", &["navigeren"], false, false),
+    s("readPage", &["navigeren"], false, false),
+    s("readUrl", &["navigeren"], false, false),
+    s("rename", &["beheren"], true, false),
+    s("runningApps", &["navigeren"], false, false),
+    s("search", &["navigeren"], false, false),
+    s("searchPastConversations", &["arnet"], false, false),
+    s("shopChange", &["arnet"], true, false),
+    s("shopRestock", &["lezen"], false, false),
+    s("shopSync", &["arnet"], false, false),
+    s("signalsCheck", &["arnet"], false, false),
+    s("site", &["navigeren", "lezen"], false, false),
+    s("stopAll", &["arnet"], false, true),
+    s("submitForm", &["beheren"], true, false),
+    s("summarizeDoc", &["navigeren"], false, false),
+    s("takeOverWork", &["arnet"], false, false),
+    s("terminalRun", &["beheren"], true, false),
+    s("theme", &["arnet"], false, false),
+    s("today", &["lezen"], false, false),
+    s("userTasksList", &["arnet"], false, true),
+    s("weather", &["lezen"], false, false),
+    s("webResearch", &["lezen"], false, false),
+    s("webSearch", &["lezen"], false, false),
+    s("workStatus", &["arnet"], false, false),
+    // B420: de werkmap van een lokale sessie (wijzigen gaat via arnetSourceEdit met `werkmap`: beheren + bevestigen).
+    s("werkmapList", &["lezen"], false, false),
+    s("werkmapRead", &["lezen"], false, false),
+    s("werkmapSearch", &["lezen"], false, false),
+    s("workflowSuggestions", &["arnet"], false, false),
+];
+
+/// De registerregel van een soort stap; `None` = onbekend, dan doet ARIA niets.
+pub fn aria_stap(soort: &str) -> Option<&'static AriaStap> {
+    ARIA_STAPPEN.iter().find(|s| s.soort == soort)
 }
 
 /// Uitkomst van een opdracht aan de regisseur.
@@ -617,6 +745,22 @@ pub fn verbruik(conn: &Connection, id: i64) -> Result<Verbruik, String> {
     match lees(conn, Verzoek::Verbruik { id })? { Antwoord::Verbruik(v) => Ok(v), a => Err(onverwacht(a)) }
 }
 
+/// Terugkijken en zoeken in eerdere gesprekken en uitkomsten (alleen lezen).
+pub fn zoek_gesprekken(conn: &Connection, vraag: &str, zonder_gesprek: Option<i64>, max: usize) -> Result<Vec<crate::assistent::PastConversationHit>, String> {
+    match lees(conn, Verzoek::ZoekGesprekken { vraag, zonder_gesprek, max })? {
+        Antwoord::GespreksTreffers(l) => Ok(l),
+        a => Err(onverwacht(a)),
+    }
+}
+
+/// B427: team-overzicht van alle agents, hun evaluatiescores en eventuele achteruitgangen (alleen lezen).
+pub fn evaluatie_overzicht(conn: &Connection) -> Result<Vec<crate::evaluatie::AgentEvalSummary>, String> {
+    match lees(conn, Verzoek::EvaluatieOverzicht)? {
+        Antwoord::EvaluatieOverzicht(l) => Ok(l),
+        a => Err(onverwacht(a)),
+    }
+}
+
 /// Alleen goedgekeurd geheugen bij een vraag.
 pub fn geheugen(conn: &Connection, agent_id: &str, vraag: &str) -> Result<String, String> {
     match lees(conn, Verzoek::Geheugen { agent_id, vraag })? { Antwoord::Tekst(t) => Ok(t), a => Err(onverwacht(a)) }
@@ -723,6 +867,50 @@ mod tests {
     /// met een reden op de lijst van opdrachten die niets buiten ARNET doen. Een nieuwe opdracht zonder deur laat
     /// deze test falen.
     #[test]
+    fn register_en_app_kennen_dezelfde_aria_stappen() {
+        // Fase 7b: elke soort stap in de app staat in het register van de bank, en omgekeerd.
+        let app = include_str!("../../../apps/command-center/src/lib/ariaActies.ts").replace("\r\n", "\n");
+        let begin = app.find("export type AriaStep =").expect("AriaStep staat in ariaActies.ts");
+        let eind = begin + app[begin..].find("export type ShopId").expect("einde van AriaStep");
+        let mut in_app: Vec<&str> = app[begin..eind].split("type: \"").skip(1).filter_map(|r| r.split('"').next()).collect();
+        in_app.sort_unstable();
+        in_app.dedup();
+        let mut register: Vec<&str> = ARIA_STAPPEN.iter().map(|s| s.soort).collect();
+        register.sort_unstable();
+        let dubbel = register.windows(2).find(|w| w[0] == w[1]);
+        assert!(dubbel.is_none(), "dubbel in ARIA_STAPPEN: {dubbel:?}");
+        let mist: Vec<_> = in_app.iter().filter(|t| !register.contains(t)).collect();
+        assert!(mist.is_empty(), "nieuwe ARIA-stap zonder plek in brain_core::ARIA_STAPPEN (kies de deur): {mist:?}");
+        let weg: Vec<_> = register.iter().filter(|t| !in_app.contains(t)).collect();
+        assert!(weg.is_empty(), "staat in ARIA_STAPPEN maar niet meer in de app: {weg:?}");
+        assert!(in_app.len() >= 60, "te weinig stappen gevonden ({}): is AriaStep verhuisd?", in_app.len());
+
+        // Elke deur bestaat, en alles wat iets op de computer verandert gaat pas na "Bevestigen".
+        for st in ARIA_STAPPEN.iter() {
+            assert!(!st.deur.is_empty(), "{} heeft geen deur", st.soort);
+            for d in st.deur {
+                assert!(["navigeren", "lezen", "opdrachten", "beheren", "arnet"].contains(d), "{}: onbekende deur {d}", st.soort);
+            }
+            if st.deur.contains(&"beheren") {
+                assert!(st.bevestigen, "{} verandert iets op de computer maar vraagt geen bevestiging", st.soort);
+            }
+            if st.bij_noodstop {
+                assert_eq!(st.deur, &["arnet"], "{} mag bij de noodstop maar gaat naar buiten ARNET", st.soort);
+            }
+        }
+        assert!(aria_stap("onzin").is_none());
+        assert_eq!(aria_stap("terminalRun").map(|s| s.bevestigen), Some(true));
+
+        // De noodstop-uitzonderingen van de app zijn precies die van de bank.
+        let regel = app.lines().find(|l| l.contains("if (d.stopActive &&")).expect("noodstopregel in runAriaSteps");
+        let mut app_mag: Vec<&str> = regel.split("step.type !== \"").skip(1).filter_map(|r| r.split('"').next()).collect();
+        app_mag.sort_unstable();
+        let mut bank_mag: Vec<&str> = ARIA_STAPPEN.iter().filter(|s| s.bij_noodstop).map(|s| s.soort).collect();
+        bank_mag.sort_unstable();
+        assert_eq!(app_mag, bank_mag, "de app laat bij de noodstop andere stappen door dan brain_core::ARIA_STAPPEN");
+    }
+
+    #[test]
     fn elke_aria_opdracht_gaat_door_de_kluisdeur() {
         // Windows-regeleinden gelijkmaken, zodat het einde van elke functie gevonden wordt.
         let bron = include_str!("../../../apps/command-center/src-tauri/src/aria.rs").replace("\r\n", "\n");
@@ -736,8 +924,9 @@ mod tests {
         // ARNET zelf aanzet; ARIA zet daar nooit iets mee aan). Intrekken en terugzetten mogen altijd, ook bij de
         // noodstop: `computer_restore` is jouw eigen herstelknop in Instellingen (een bestand terugzetten dat een
         // agent wijzigde, zonder iets stil te overschrijven) en moet juist dan werken.
-        const VRIJ: [&str; 19] = [
+        const VRIJ: [&str; 20] = [
             "aria_targets", "aria_page_state", "aria_check", "aria_log", "aria_history", "aria_capabilities",
+            "aria_search_conversations",
             "aria_model_choices", "aria_agent_experience", "ai_usage_by_model", "licenses",
             "aria_allow_app", "computer_control", "computer_program", "computer_overview", "computer_grant",
             "computer_revoke", "computer_backups", "computer_restore", "aria_revoke",
@@ -920,21 +1109,22 @@ mod tests {
         let voorbeeld = |soort: &str| match soort {
             "website_openen" => json!({"soort": soort, "url": "https://example.org"}),
             "zoeken_op_internet" => json!({"soort": soort, "zoekterm": "weer"}),
-            "web_zoeken" | "arnet_code_zoeken" => json!({"soort": soort, "tekst": "weer"}),
+            "web_zoeken" | "arnet_code_zoeken" | "map_zoeken" => json!({"soort": soort, "tekst": "weer"}),
             "internet_opzoeken" => json!({"soort": soort, "vraag": "hoogste berg van europa"}),
             "programma_openen" => json!({"soort": soort, "naam": "rekenmachine"}),
             "scherm_openen" => json!({"soort": soort, "scherm": "agenda"}),
             "bestand_zoeken" => json!({"soort": soort, "zoekterm": "factuur"}),
             "bestand_openen" => json!({"soort": soort, "naam": "factuur.pdf"}),
             "winkel_ophalen" => json!({"soort": soort, "winkel": "shopify"}),
-            "arnet_code_lezen" => json!({"soort": soort, "bestand": "src/lib.rs"}),
+            "arnet_code_lezen" | "map_lezen" => json!({"soort": soort, "bestand": "src/lib.rs"}),
             "arnet_code_testen" => json!({"soort": soort, "onderdeel": "core"}),
             "bestand_lezen" => json!({"soort": soort, "naam": "offerte.docx"}),
             "webpagina_lezen" => json!({"soort": soort, "url": "https://example.org/blog"}),
+            "eerdere_gesprekken_zoeken" => json!({"soort": soort, "vraag": "retourbeleid"}),
             _ => json!({"soort": soort}),
         };
         // Codewijziging en terminalopdracht zijn voorstellen met een eigen veld (`read_code_edit`, `read_terminal`).
-        for x in aria_handelingen().iter().filter(|x| x.soort != "arnet_code_wijzigen" && x.soort != "terminal_opdracht") {
+        for x in aria_handelingen().iter().filter(|x| !matches!(x.soort, "arnet_code_wijzigen" | "terminal_opdracht" | "map_wijzigen")) {
             assert!(vraag(voorbeeld(x.soort)).is_some(), "{} staat in het register maar ARIA voert hem niet uit", x.soort);
         }
         // B400: alles wat "alleen lezen" heet, staat in het register en verandert niets; openen telt niet als lezen.

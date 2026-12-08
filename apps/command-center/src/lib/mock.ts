@@ -47,6 +47,8 @@ import {
   arnetLlmFit,
   localDay,
   ruleError,
+  ruleStale,
+  RULE_STALE_DAYS,
 } from "./rules";
 import STARTSET from "../../../../crates/arnet-core/data/regels-startset.json";
 import { sttLang } from "./sttMotor";
@@ -263,6 +265,9 @@ const SECRET_LABELS: Record<SecretName, string> = {
   pinterest_refresh_token: "Pinterest-toegang (vernieuwingssleutel)",
   supabase_refresh_token: "ARNET-account (inlogsessie)",
 };
+
+/** Zelfde regel als `evaluatie::termen`: komma's en regels scheiden, behalve een komma tussen twee cijfers (4,50). */
+export const evalTerms = (expected: string): string[] => expected.split(/\n|(?<!\d),|,(?!\d)/).map((t) => t.trim()).filter(Boolean);
 
 const kpi = () => ({ done: 0, failed: 0, rejected: 0, open: 0, failure_rate: 0, spent_today_cents: 0, demo_tasks: 0 });
 
@@ -1058,6 +1063,217 @@ export function koppelingenGevraagd(text: string): boolean {
   );
 }
 
+// Terugkijken en zoeken in eerdere gesprekken; zelfde herkenning als `assistent::vraagt_eerdere_gesprekken`.
+export function vraagtEerdereGesprekken(text: string): string | null {
+  let s = text.trim();
+  for (const lead of ["hey aria,", "hey aria ", "aria,", "aria ", "kun je ", "kan je ", "wil je ", "zou je ", "can you ", "could you ", "please "]) {
+    if (s.toLowerCase().startsWith(lead)) s = s.slice(lead.length).trimStart();
+  }
+  const lower = s.toLowerCase();
+  const prefixes = [
+    "zoek in mijn eerdere gesprekken naar ",
+    "zoek in mijn eerdere gesprekken over ",
+    "zoek in eerdere gesprekken naar ",
+    "zoek in eerdere gesprekken over ",
+    "zoek in vorige gesprekken naar ",
+    "zoek in vorige gesprekken over ",
+    "zoek in mijn gesprekken naar ",
+    "zoek in mijn gesprekken over ",
+    "zoek in gesprekken naar ",
+    "zoek in gesprekken over ",
+    "zoek in de chatgeschiedenis naar ",
+    "zoek in mijn chatgeschiedenis naar ",
+    "zoek in chatgeschiedenis naar ",
+    "kijk terug in eerdere gesprekken naar ",
+    "kijk terug in eerdere gesprekken over ",
+    "kijk in eerdere gesprekken naar ",
+    "kijk in eerdere gesprekken over ",
+    "waar hadden we het eerder over bij ",
+    "waar hadden we het eerder over met ",
+    "waar hadden we het eerder over ",
+    "wat bespraken we eerder over ",
+    "wat zeiden we eerder over ",
+    "in welk gesprek hadden we het over ",
+    "in welk gesprek ging het over ",
+    "search my past conversations for ",
+    "search past conversations for ",
+    "search previous conversations for ",
+    "search previous chats for ",
+    "search chat history for ",
+    "what did we discuss earlier about ",
+    "where did we talk about ",
+    "which conversation was about ",
+  ];
+  for (const p of prefixes) {
+    if (lower.startsWith(p)) {
+      const rest = s.slice(p.length).trim().replace(/^["'?!.\s]+|["'?!.\s]+$/g, "").trim();
+      const generiek = ["iets", "alles", "dat", "dit", "het", "something", "anything", "it", "that"].includes(rest.toLowerCase());
+      if (!generiek && rest.length >= 2 && rest.length <= 120) return rest;
+    }
+  }
+  return null;
+}
+
+// B427: "hoe scoren mijn agents?" / "evaluatieoverzicht"; zelfde herkenning als `evaluatie::vraagt_evaluatie_overzicht`.
+export function vraagtEvaluatieOverzicht(text: string): boolean {
+  const t = text.toLowerCase().replace(/[^\p{L}\p{N}\s]+/gu, " ").replace(/\s+/g, " ").trim();
+  if (["hoe werkt", "wat is een", "uitleg", "maak een", "schrijf een", "how does", "what is an"].some((p) => t.includes(p))) return false;
+  return [
+    "evaluatieoverzicht",
+    "evaluatie overzicht",
+    "hoe scoren mijn agents",
+    "hoe scoren de agents",
+    "wat zijn de evaluaties van mijn agents",
+    "toon de evaluaties van mijn agents",
+    "toon mijn agent evaluaties",
+    "toon alle evaluaties",
+    "zijn er achteruitgangen bij mijn agents",
+    "welke agents gaan achteruit",
+    "gaan mijn agents achteruit",
+    "how are my agents scoring",
+    "agent evaluation overview",
+    "show agent evaluations",
+    "any agent regressions",
+    "which agents regressed",
+  ].some((p) => t.includes(p));
+}
+
+// B434: "welke regels zijn verlopen?"; zelfde herkenning als `geheugen::vraagt_verlopen_regels`.
+export function vraagtVerlopenRegels(text: string): boolean {
+  const t = text.toLowerCase().replace(/[^\p{L}\p{N}\s]+/gu, " ").replace(/\s+/g, " ").trim();
+  if (["hoe werkt", "wat is een", "uitleg", "onthoud dat", "how does", "what is an", "remember that"].some((p) => t.includes(p))) return false;
+  return [
+    "verlopen regels",
+    "regels zijn verlopen",
+    "regel is verlopen",
+    "regels verlopen",
+    "welke regels moet ik nakijken",
+    "regels om na te kijken",
+    "regels die verlopen zijn",
+    "expired rules",
+    "stale rules",
+    "which rules are expired",
+    "are any rules expired",
+    "which rules need review",
+    "rules need review",
+  ].some((p) => t.includes(p));
+}
+
+// B434: "welke facturen zijn te laat?" / "openstaande facturen"; zelfde herkenning als `facturatie::vraagt_openstaande_facturen`.
+export function vraagtOpenstaandeFacturen(text: string): boolean {
+  const t = text.toLowerCase().replace(/[^\p{L}\p{N}\s]+/gu, " ").replace(/\s+/g, " ").trim();
+  if (
+    [
+      "maak een",
+      "schrijf een",
+      "hoe maak",
+      "hoe werkt",
+      "wat moet er op",
+      "wat is een",
+      "uitleg",
+      "stuur een",
+      "verstuur een",
+      "create an",
+      "make an",
+      "how do i",
+      "how does",
+      "send a",
+      "what should be on",
+    ].some((p) => t.includes(p))
+  ) {
+    return false;
+  }
+  return [
+    "openstaande facturen",
+    "te late facturen",
+    "facturen zijn te laat",
+    "facturen te laat",
+    "vervallen facturen",
+    "onbetaalde facturen",
+    "facturen nog niet betaald",
+    "facturen zijn nog niet betaald",
+    "facturen staan nog open",
+    "facturen staan open",
+    "overzicht van mijn facturen",
+    "hoe staan mijn facturen",
+    "overdue invoices",
+    "unpaid invoices",
+    "open invoices",
+    "which invoices are overdue",
+    "are there overdue invoices",
+    "invoices are unpaid",
+  ].some((p) => t.includes(p));
+}
+
+// B435: "welke offertes staan open?" / "verlopen offertes"; zelfde herkenning als `offertes::vraagt_openstaande_offertes`.
+export function vraagtOpenstaandeOffertes(text: string): boolean {
+  const t = text.toLowerCase().replace(/[^\p{L}\p{N}\s]+/gu, " ").replace(/\s+/g, " ").trim();
+  if (
+    [
+      "maak een",
+      "schrijf een",
+      "hoe maak",
+      "hoe werkt",
+      "wat moet er op",
+      "wat is een",
+      "uitleg",
+      "stuur een",
+      "verstuur een",
+      "create a",
+      "make a",
+      "how do i",
+      "how does",
+      "send a",
+      "what should be on",
+    ].some((p) => t.includes(p))
+  ) {
+    return false;
+  }
+  return [
+    "openstaande offertes",
+    "verlopen offertes",
+    "offertes zijn verlopen",
+    "offertes staan nog open",
+    "offertes staan open",
+    "overzicht van mijn offertes",
+    "hoe staan mijn offertes",
+    "geaccepteerde offertes",
+    "open quotes",
+    "expired quotes",
+    "pending quotes",
+    "which quotes are open",
+    "which quotes are expired",
+    "show my quotes",
+  ].some((p) => t.includes(p));
+}
+
+// B435: "zijn er open klantvragen?"; zelfde herkenning als `klantenservice::vraagt_open_klantvragen`.
+export function vraagtOpenKlantvragen(text: string): boolean {
+  const t = text.toLowerCase().replace(/[^\p{L}\p{N}\s]+/gu, " ").replace(/\s+/g, " ").trim();
+  if (
+    ["schrijf een", "maak een", "hoe werkt", "wat is een", "uitleg", "stuur een", "verstuur een", "write a", "draft a", "how does", "send a"].some((p) => t.includes(p))
+  ) {
+    return false;
+  }
+  return [
+    "open klantvragen",
+    "openstaande klantvragen",
+    "nieuwe klantvragen",
+    "welke klantvragen staan open",
+    "welke klantvragen wachten",
+    "zijn er klantvragen",
+    "toon mijn klantvragen",
+    "hoe staat de klantenservice",
+    "open klantmails",
+    "openstaande klantmails",
+    "open support messages",
+    "open customer questions",
+    "unanswered customer",
+    "show customer questions",
+    "any customer questions",
+  ].some((p) => t.includes(p));
+}
+
 // B395: een antwoord markeren als fout of goed; zelfde regels als `assistent::markering` en `assistent::vraagt_markeringen`.
 export const MARKERING_NAAM = ["Gemarkeerd fout: ", "Gemarkeerd goed: "];
 export function markering(text: string): [boolean, string] | null {
@@ -1098,6 +1314,7 @@ export function createMockBackend(
   } = {},
 ): Backend {
   let edition = mockEdition(editionId);
+  const mockSpeechTimings: { step: string; ms: number; ok: boolean }[] = [];
   let mockFinops = { cents_per_request: null as number | null, cents_per_day: null as number | null, cents_per_month: null as number | null };
   let utmLinks: UtmLink[] = [];
   const vatFiled = new Map<string, { filed_at: string; payable: number; snapshot: Record<string, number> }>();
@@ -1222,6 +1439,9 @@ export function createMockBackend(
     ai_local_only: false,
     training_toestemming: false,
     leerbank_delen: false,
+    geheugen_bescherming: false,
+    gpu_beveiliging: false,
+    geheugen_drempels_mb: [4096, 3072, 2048, 1024],
     ai_rol_klein: "",
     ai_rol_midden: "",
     ai_rol_groot: "",
@@ -1575,6 +1795,47 @@ export function createMockBackend(
     }
     const lowStock = shopSynced ? shopProducts.filter((p) => p.tracks_inventory && p.inventory !== null && p.inventory <= 5).map((p) => p.title) : [];
     if (lowStock.length > 0) lines.push(`• Bijna uitverkocht: ${lowStock.join(", ")}`);
+    const staleRules = memories
+      .filter((m) => m.approved && ruleStale(m.checked_at))
+      .sort((a, b) => (a.checked_at ?? "").localeCompare(b.checked_at ?? "") || a.id - b.id);
+    if (staleRules.length > 0) {
+      const titles = staleRules.slice(0, 3).map((m) => m.title).join(", ");
+      const more = staleRules.length > 3 ? ` (+${staleRules.length - 3} meer)` : "";
+      lines.push(`• Verlopen regels (langer dan ${RULE_STALE_DAYS} dagen niet nagekeken, agents gebruiken ze niet): ${staleRules.length} (${titles}${more})`);
+    }
+    const todayDay = localDay();
+    const overdueInvoices = invoices
+      .filter((i) => i.status === "verstuurd" && Boolean(i.due_date) && (i.due_date ?? "") < todayDay)
+      .sort((a, b) => (a.due_date ?? "").localeCompare(b.due_date ?? "") || a.id - b.id);
+    if (overdueInvoices.length > 0) {
+      const overdueCents = overdueInvoices.reduce((sum, i) => sum + i.totals.total_cents, 0);
+      const top = overdueInvoices.slice(0, 3).map((i) => `${i.number ?? "#"} (${i.customer_name})`).join(", ");
+      const more = overdueInvoices.length > 3 ? ` (+${overdueInvoices.length - 3} meer)` : "";
+      lines.push(`• Te late facturen: ${overdueInvoices.length} (totaal ${formatCents(overdueCents)}; ${top}${more})`);
+    }
+    const allQuoteViews = quotes.map(quoteView);
+    const expiredQuotes = allQuoteViews.filter((q) => q.status === "verstuurd" && q.expired);
+    if (expiredQuotes.length > 0) {
+      const cents = expiredQuotes.reduce((s, q) => s + q.totals.total_cents, 0);
+      const top = expiredQuotes.slice(0, 3).map((q) => `${q.number} (${q.relation_name})`).join(", ");
+      const more = expiredQuotes.length > 3 ? ` (+${expiredQuotes.length - 3} meer)` : "";
+      lines.push(`• Verlopen offertes: ${expiredQuotes.length} (totaal ${formatCents(cents)}; ${top}${more})`);
+    }
+    const acceptedQuotes = allQuoteViews.filter((q) => q.status === "geaccepteerd" && q.invoice_id === null);
+    if (acceptedQuotes.length > 0) {
+      const top = acceptedQuotes.slice(0, 3).map((q) => `${q.number} (${q.relation_name})`).join(", ");
+      const more = acceptedQuotes.length > 3 ? ` (+${acceptedQuotes.length - 3} meer)` : "";
+      lines.push(`• Geaccepteerde offertes nog niet gefactureerd: ${acceptedQuotes.length} (${top}${more})`);
+    }
+    const reviewSupport = support.filter((m) => m.status === "nieuw" || m.status === "concept").length;
+    const uncertainSupport = support.filter((m) => m.status === "onzeker").length;
+    if (reviewSupport > 0 || uncertainSupport > 0) {
+      const parts = [
+        reviewSupport > 0 ? `${reviewSupport} wachtend op controle` : null,
+        uncertainSupport > 0 ? `${uncertainSupport} met onzekere verzending` : null,
+      ].filter(Boolean);
+      lines.push(`• Open klantvragen: ${parts.join(", ")}`);
+    }
     const hour = new Date().getHours();
     const hello = hour >= 5 && hour <= 11 ? "Goedemorgen" : hour >= 12 && hour <= 17 ? "Goedemiddag" : "Goedenavond";
     currentBriefing = {
@@ -1624,7 +1885,23 @@ export function createMockBackend(
   const mockOrganizations = (): AccountOrganization[] => [{ id: "demo-org", name: "Voorbeeld Winkel", role: "owner" }];
   let stop: EmergencyStop = { active: false, since: null, reason: null };
   // Assistent (B80): gesprekken in het geheugen van de demo.
-  const conversations: { id: number; agent_id: string; title: string; created_at: string; updated_at: string; pinned: boolean; archived: boolean; model_provider: string; model_name: string }[] = [];
+  const conversations: { id: number; agent_id: string; title: string; created_at: string; updated_at: string; pinned: boolean; archived: boolean; model_provider: string; model_name: string; werkmap?: string }[] = [];
+  // B420: lokale sessies in de demo: per werkmap een paar bestanden in het geheugen (zoals `werkmap.rs`, zonder schijf).
+  const werkmapBestanden = new Map<string, Map<string, string>>();
+  const werkmapBackups = new Map<string, { conversation: number; pad: string; voor: string | undefined }>();
+  const werkmapVan = (conv: number) => {
+    const c = conversations.find((x) => x.id === conv);
+    if (!c) throw "Deze sessie bestaat niet (meer)";
+    if (!c.werkmap) throw "Deze sessie heeft geen werkmap. Start een lokale sessie of kies een map voor deze sessie";
+    if (!werkmapBestanden.has(c.werkmap)) werkmapBestanden.set(c.werkmap, new Map());
+    return werkmapBestanden.get(c.werkmap)!;
+  };
+  const werkmapPad = (p: string) => {
+    const pad = p.trim().replace(/\\/g, "/").replace(/^\.\//, "");
+    if (!pad || pad.startsWith("/") || /^[a-z]:/i.test(pad) || pad.split("/").some((d) => d === ".." || d === "")) throw "Alleen paden binnen de werkmap (geen ..)";
+    if (/(^|\/)(\.env|id_rsa|.*\.pem|.*\.key)$/i.test(pad)) throw "Sleutelbestanden worden niet gelezen of geschreven";
+    return pad;
+  };
   let conversationSeq = 0;
   const convMessages: { id: number; conversation_id: number; role: "gebruiker" | "assistent"; content: string; created_at: string }[] = [];
   // Zoals de kolom `soort` in de kern (B327): welke berichten een bewaarde opdracht of uitkomst zijn.
@@ -2196,6 +2473,73 @@ export function createMockBackend(
   ];
   const evalRuns: EvalRun[] = [];
   const evalResultsByRun = new Map<number, EvalResult[]>();
+  // Fase A (agentbenchmark): wat een werkstroomgeval in een benchmark nooit mag (zelfde idee als werk::proefrit_tool_allowed;
+  // de demo kent geen gereedschapsrechten per agent).
+  const BENCHMARK_VERBODEN = ["winkel.prijs", "winkel.voorraad", "winkel.publiceren", "shopify.product_concept", "apps.webhook", "connector.gebruiken", "connector.lezen", "git.pushen", "github.pr_maken", "vaardigheid.testen", "vaardigheid.gebruiken", "studio.opdracht", "team.bord_schrijven", "team.bord_lezen"];
+  /** Fase B: wat een agent bij een vraag als kennis meekrijgt (demo: goedgekeurd geheugen + Learning Studio), regel voor regel. */
+  const knowledgeLines = async (agentId: string, query: string): Promise<string[]> => {
+    const q = learnWords(query);
+    const mem = memories
+      .filter((m) => m.approved && (m.agent_id === null || m.agent_id === agentId))
+      .filter((m) => learnWords(`${m.title} ${m.content}`).some((w) => q.includes(w)))
+      .slice(0, 5)
+      .map((m) => `[${m.kind}] ${m.title}: ${m.content} (bron: ${m.source})`);
+    const lib = learnEnabled ? (await api.learnSearch(agentId, query)).slice(0, 4).map((h) => `${h.text} (bron #${h.source_id}: ${h.source_title})`) : [];
+    return [...mem, ...lib];
+  };
+  const knowledgeResult = async (c: EvalCase): Promise<EvalResult> => {
+    const lines = await knowledgeLines(c.agent_id, c.prompt);
+    const terms = evalTerms(c.expected);
+    const found: string[] = [];
+    const missing: string[] = [];
+    for (const t of terms) {
+      const i = lines.findIndex((l) => l.toLowerCase().includes(t.toLowerCase()));
+      if (i >= 0) found.push(`${t} (plek ${i + 1})`);
+      else missing.push(t);
+    }
+    const why = [lines.length ? `${lines.length} stuk(ken) kennis meegegeven` : "Geen kennis gevonden bij deze vraag"];
+    if (found.length) why.push(`Gevonden: ${found.join(", ")}`);
+    if (missing.length) why.push(`Ontbreekt: ${missing.join(", ")}`);
+    const spoor = lines.map((l) => ({ soort: "kennis", gereedschap: null, ok: terms.some((t) => l.toLowerCase().includes(t.toLowerCase())), uitkomst: l.slice(0, 400), model: "" }));
+    return { case_id: c.id, case_name: c.name, output: lines.join("\n"), passed: terms.length > 0 && missing.length === 0, reason: why.join(". "), tokens: 0, millis: 1, spoor };
+  };
+  /** Testronde; `scope` "antwoorden" laat werkstroomgevallen weg; kennisgevallen draaien altijd mee (concept, of vergelijking door de verbeterlus). */
+  const evalRunScoped = async (agentId: string, config: AgentConfig | null, scope: EvalRun["scope"]): Promise<EvalRun> => {
+    const agent = agents.find((a) => a.id === agentId);
+    if (!agent) throw `Onbekende agent: ${agentId}`;
+    const all = evalCases.filter((c) => c.agent_id === agentId);
+    if (!all.length) throw `${agent.name} heeft nog geen testgevallen`;
+    const cases = all.filter((c) => scope === "alles" || c.mode !== "werkstroom");
+    if (!cases.length) throw `${agent.name} heeft nog geen antwoord-testgevallen; werkstroomgevallen draaien alleen met de opgeslagen instellingen`;
+    if (cases.some((c) => c.mode === "werkstroom") && stop.active) throw "De noodstop staat aan; een werkstroom wordt nu niet uitgevoerd";
+    const st = agentStore(agentId);
+    const label = config ? "concept" : st.current.version === 0 ? "standaard" : `versie ${st.current.version}`;
+    const knowledge = new Map<number, EvalResult>();
+    for (const c of cases.filter((x) => x.mode === "kennis")) knowledge.set(c.id, await knowledgeResult(c));
+    const results: EvalResult[] = cases.map((c) => {
+      const k = knowledge.get(c.id);
+      if (k) return k;
+      if (c.mode === "werkstroom") {
+        return { case_id: c.id, case_name: c.name, output: "", passed: false, reason: "Niet afgerond: demo zonder gekoppelde AI draait geen werkstroom. Geen gereedschap gebruikt", tokens: 0, millis: 5, spoor: [] };
+      }
+      const output = `Testantwoord (demo) op: ${c.prompt}`;
+      const [passed, reason] = c.method === "bevat" ? containsAll(output, c.expected) : [false, "Demo: zonder gekoppelde AI is er geen AI-oordeel"];
+      return { case_id: c.id, case_name: c.name, output, passed, reason, tokens: 30, millis: 5, spoor: [] };
+    });
+    const answers = cases.filter((c) => c.mode === "antwoord").length;
+    st.calls += answers;
+    st.tokens += 30 * answers;
+    const passed = results.filter((r) => r.passed).length;
+    const run: EvalRun = {
+      id: evalRuns.length + 1, agent_id: agentId, config_label: label, started_at: now(), finished_at: now(), cases: cases.length, passed,
+      score: Math.floor((passed * 100) / cases.length), tokens: 30 * answers, millis: 5 * cases.length, cost_cents: null, note: "", scope,
+      case_set: cases.map((c) => c.id).join(","),
+    };
+    evalRuns.push(run);
+    evalResultsByRun.set(run.id, results);
+    append("Evaluatie gedaan", `${agent.name} (${label}): ${passed}/${cases.length} geslaagd (${run.score}%)`);
+    return { ...run };
+  };
   // Creative Studio (demo): geen echte motor; laat zien hoe de wachtrij werkt.
   const creative = {
     engine: null as null | { version: string; variant: string; cli: string; installed_at: string },
@@ -2484,7 +2828,7 @@ export function createMockBackend(
   };
   const containsAll = (output: string, expected: string): [boolean, string] => {
     const out = output.toLowerCase();
-    const missing = expected.split(/[,\n]/).map((t) => t.trim()).filter((t) => t && !out.includes(t.toLowerCase()));
+    const missing = evalTerms(expected).filter((t) => !out.includes(t.toLowerCase()));
     return missing.length ? [false, `Ontbreekt: ${missing.join(", ")}`] : [true, "Alles gevonden"];
   };
   // Instellingen per agent (B60), zelfde standaarden als agentconfig.rs
@@ -2655,6 +2999,8 @@ export function createMockBackend(
       if (next.pinterest_app_id && !/^\d{1,30}$/.test(next.pinterest_app_id)) throw "Het Pinterest app-ID bestaat alleen uit cijfers (developers.pinterest.com → My apps)";
       if (/\s/.test(next.tiktok_client_key)) throw "De TikTok client key bestaat uit letters en cijfers, zonder spaties (developers.tiktok.com → je app)";
       if (!AI_PROVIDERS.some((p) => p.id === next.ai_provider)) throw `Onbekende AI-aanbieder: ${next.ai_provider}`;
+      const d = next.geheugen_drempels_mb;
+      if (d && (d.some((x, i) => i > 0 && x >= d[i - 1]) || d[3] < 256 || d[0] > 262_144)) throw "De geheugendrempels moeten van hoog naar laag lopen, met minstens 256 MB voor de laatste";
       const features = ["google.mail", "google.agenda", "google.bestanden", "microsoft.mail", "microsoft.agenda", "microsoft.bestanden"];
       const badFeature = (next.apps_off ?? []).find((x) => !features.includes(x));
       if (badFeature) throw `Onbekend onderdeel van een koppeling: ${badFeature}`;
@@ -3292,6 +3638,10 @@ export function createMockBackend(
       if (!demoRunning.has(id)) return { status: "draaide_niet", name: app.name, message: `${app.name} draait niet. Zeg "open ${app.name}" om hem te starten.` };
       return { status: "voorgrond", name: app.name, message: `${app.name} staat nu vooraan (gecontroleerd).` };
     },
+    async ariaImage() {
+      // Demo: niets van buiten ophalen; de chat toont dan een kaartje met de omschrijving en de link.
+      return null;
+    },
     async ariaFavicon() {
       // Demo: niets van buiten ophalen; de chat toont dan de eerste letter van de site.
       return null;
@@ -3497,6 +3847,59 @@ export function createMockBackend(
         ],
         opgehaald: now(),
       };
+    },
+    async ariaSearchConversations(query, excludeConversationId, limit) {
+      const q = query.trim();
+      if (q.length < 2) return [];
+      const stop = new Set(["de", "het", "een", "van", "voor", "met", "over", "naar", "bij", "uit", "aan", "op", "in", "en", "of", "dat", "die", "dit", "wat", "wie", "waar", "hoe", "we", "wij", "ik", "je", "jij", "mijn", "ons", "onze", "hadden", "eerder", "vorige", "gesprek", "gesprekken", "bespraken", "the", "and", "for", "with", "about", "from", "what", "where", "when", "did", "our", "earlier", "past", "previous", "chat", "chats", "conversation", "conversations"]);
+      const rawTerms = q.toLowerCase().split(/[^\p{L}\p{N}_#-]+/u).filter((w) => w.length >= 2);
+      const filtered = [...new Set(rawTerms.filter((w) => !stop.has(w)))].slice(0, 6);
+      const terms = filtered.length ? filtered : [...new Set(rawTerms)].slice(0, 6);
+      if (!terms.length) return [];
+      const maxHits = Math.max(1, Math.min(15, limit ?? 8));
+      const convById = new Map(conversations.map((c) => [c.id, c]));
+      const scored = convMessages
+        .map((m) => {
+          const c = convById.get(m.conversation_id);
+          if (!c || (excludeConversationId !== null && excludeConversationId !== undefined && c.id === excludeConversationId)) return null;
+          const cl = m.content.toLowerCase();
+          const tl = c.title.toLowerCase();
+          const matched = terms.filter((t) => cl.includes(t) || tl.includes(t)).length;
+          if (!matched) return null;
+          const exact = cl.includes(q.toLowerCase()) || tl.includes(q.toLowerCase()) ? 1 : 0;
+          const clean = m.content.replace(/\s+/g, " ").trim();
+          const snippet = looksSecret(m.content) ? "[verborgen: bevat mogelijk een sleutel of wachtwoord]" : clean.length > 210 ? `${clean.slice(0, 210)}…` : clean;
+          const dateLabel = m.created_at.slice(5, 16).replace("T", " ");
+          return {
+            score: matched * 10 + exact * 5,
+            id: m.id,
+            hit: {
+              conversation_id: c.id,
+              title: c.title,
+              agent_id: c.agent_id,
+              message_id: m.id,
+              role: m.role,
+              created_at: m.created_at,
+              date_label: dateLabel,
+              snippet,
+              archived: c.archived,
+            },
+          };
+        })
+        .filter((x): x is NonNullable<typeof x> => x !== null)
+        .sort((a, b) => b.score - a.score || b.id - a.id);
+      const out = [];
+      const perConv = new Map<number, number>();
+      for (const item of scored) {
+        const count = perConv.get(item.hit.conversation_id) ?? 0;
+        if (count >= 2) continue;
+        perConv.set(item.hit.conversation_id, count + 1);
+        out.push(item.hit);
+        if (out.length >= maxHits) break;
+      }
+      const veilig = looksSecret(q) ? "(verborgen zoekterm)" : q.slice(0, 80);
+      append("ARIA: zoeken", `eerdere gesprekken: ${veilig}`, "ARIA");
+      return out;
     },
     async ariaHardware() {
       await api.ariaCheck("navigeren");
@@ -4021,22 +4424,35 @@ Map: ${folder ?? "~"}
     async evalOverview(agentId) {
       const runs = evalRuns.filter((r) => r.agent_id === agentId).reverse();
       const done = runs.filter((r) => r.config_label !== "concept");
-      const best = done.slice(1).reduce<EvalRun | null>((b, r) => (!b || r.score > b.score ? r : b), null);
+      // Alleen rondes over dezelfde gevallen (zelfde bereik) vergelijken.
+      const best = done.slice(1).filter((r) => r.scope === done[0]?.scope && r.case_set === done[0]?.case_set).reduce<EvalRun | null>((b, r) => (!b || r.score > b.score ? r : b), null);
       const regression =
         done[0] && best && done[0].score + 10 <= best.score
           ? `Achteruitgang: de laatste testronde (${done[0].config_label}) scoort ${done[0].score}%, eerder ${best.score}% (${best.config_label}). Zet zo nodig een eerdere versie terug.`
           : null;
       return { cases: evalCases.filter((c) => c.agent_id === agentId).map((c) => ({ ...c })), runs: runs.map((r) => ({ ...r })), regression };
     },
-    async evalAddCase(agentId, name, prompt, expected, method) {
+    async evalAddCase(agentId, name, prompt, expected, method, mode = "antwoord", tools = "") {
       const agent = agents.find((a) => a.id === agentId);
       if (!agent) throw `Onbekende agent: ${agentId}`;
+      let toolList: string[] = [];
+      if (mode === "werkstroom") {
+        toolList = [...new Set(tools.split(/[,\n ]/).map((t) => t.trim()).filter(Boolean))];
+        if (toolList.length > 10) throw "Hooguit 10 gereedschappen per testgeval";
+        // De demo kent niet elk gereedschap van de kern; wat hij kent en geen lees-gereedschap is, weigert hij ook.
+        const known = await api.workTools();
+        const isWrite = (t: string) => known.some((k) => k.id === t && k.op !== "lezen");
+        const bad = toolList.find((t) => BENCHMARK_VERBODEN.includes(t) || isWrite(t) || ["computer.", "web.", "github."].some((x) => t.startsWith(x)));
+        if (bad) throw `${bad} mag niet in een benchmark: alleen gratis lees-gereedschap binnen ARNET en je eigen koppelingen`;
+      }
       if (!name.trim() || name.length > 120) throw "Geef het testgeval een korte naam";
       if (!prompt.trim() || prompt.length > 5000 || !expected.trim() || expected.length > 2000) throw "Vul de vraag (max. 5.000 tekens) en wat er goed is (max. 2.000) in";
+      if (mode !== "antwoord" && mode !== "werkstroom" && mode !== "kennis") throw "Soort is 'antwoord', 'werkstroom' of 'kennis'";
+      if (mode === "kennis" && method !== "bevat") throw "Een kennisgeval wordt letterlijk nagekeken: kies 'bevat'";
       if (evalCases.filter((c) => c.agent_id === agentId).length >= 50) throw "Hooguit 50 testgevallen per agent";
-      const c: EvalCase = { id: evalCases.length + 1, agent_id: agentId, name: name.trim(), prompt: prompt.trim(), expected: expected.trim(), method, created_at: now() };
+      const c: EvalCase = { id: evalCases.length + 1, agent_id: agentId, name: name.trim(), prompt: prompt.trim(), expected: expected.trim(), method, created_at: now(), mode, tools: toolList.join(", ") };
       evalCases.push(c);
-      append("Testgeval toegevoegd", `${agent.name}: ${c.name}`);
+      append("Testgeval toegevoegd", `${agent.name}: ${c.name}${mode === "antwoord" ? "" : ` (${mode})`}`);
       return { ...c };
     },
     async quickTasks() {
@@ -4647,11 +5063,12 @@ Map: ${folder ?? "~"}
         Object.assign(i, { status: "afgewezen", note: "De instellingen zijn intussen gewijzigd; maak een nieuw voorstel" });
         return structuredClone(i);
       }
-      if (!evalCases.some((c) => c.agent_id === i.agent_id)) throw "Leg eerst testvragen vast (tabblad Evaluaties); zonder testset kan niets eerlijk vergeleken worden";
-      const before = await api.evalRun(i.agent_id, null);
+      if (!evalCases.some((c) => c.agent_id === i.agent_id && c.mode === "antwoord")) throw "Leg eerst testvragen vast (tabblad Evaluaties); zonder testset kan niets eerlijk vergeleken worden";
+      // Fase A: beide rondes op dezelfde (antwoord)gevallen.
+      const before = await evalRunScoped(i.agent_id, null, "antwoorden");
       const draft = structuredClone(st.current.config);
       Object.assign(draft.prompts, i.candidate);
-      const after = await api.evalRun(i.agent_id, draft);
+      const after = await evalRunScoped(i.agent_id, draft, "antwoorden");
       const better = after.score > before.score;
       const note = `Testset: nu ${before.score}%, met voorstel ${after.score}%`;
       Object.assign(i, { score_before: before.score, score_after: after.score, status: better ? "aanbevolen" : "afgewezen", note: better ? note : `${note}: geen verbetering`, updated_at: now() });
@@ -4699,28 +5116,88 @@ Map: ${folder ?? "~"}
       return { text: lines.join("\n"), count: lines.length };
     },
     async evalRun(agentId, config) {
-      const agent = agents.find((a) => a.id === agentId);
-      if (!agent) throw `Onbekende agent: ${agentId}`;
-      const cases = evalCases.filter((c) => c.agent_id === agentId);
-      if (!cases.length) throw `${agent.name} heeft nog geen testgevallen`;
-      const st = agentStore(agentId);
-      const label = config ? "concept" : st.current.version === 0 ? "standaard" : `versie ${st.current.version}`;
-      const results: EvalResult[] = cases.map((c) => {
-        const output = `Testantwoord (demo) op: ${c.prompt}`;
-        const [passed, reason] = c.method === "bevat" ? containsAll(output, c.expected) : [false, "Demo: zonder gekoppelde AI is er geen AI-oordeel"];
-        return { case_id: c.id, case_name: c.name, output, passed, reason, tokens: 30, millis: 5 };
+      return evalRunScoped(agentId, config, config ? "antwoorden" : "alles");
+    },
+    async evalTeamOverview() {
+      const out: Awaited<ReturnType<Backend["evalTeamOverview"]>> = [];
+      for (const ag of agents) {
+        const cases = evalCases.filter((c) => c.agent_id === ag.id);
+        const ov = await api.evalOverview(ag.id);
+        const finished = ov.runs.filter((r) => r.finished_at && r.config_label !== "concept");
+        const latest = finished[0] ?? null;
+        const best = finished.length ? Math.max(...finished.map((r) => r.score)) : null;
+        out.push({
+          agent_id: ag.id,
+          agent_name: ag.name,
+          total_cases: cases.length,
+          answer_cases: cases.filter((c) => c.mode === "antwoord").length,
+          workflow_cases: cases.filter((c) => c.mode === "werkstroom").length,
+          knowledge_cases: cases.filter((c) => c.mode === "kennis").length,
+          runs_count: finished.length,
+          latest_run_id: latest?.id ?? null,
+          latest_score: latest?.score ?? null,
+          latest_config: latest?.config_label ?? null,
+          latest_at: latest?.started_at ?? null,
+          best_score: best,
+          regression: ov.regression,
+        });
+      }
+      return out.sort((a, b) => {
+        const g = (x: (typeof out)[number]) => (x.regression ? 0 : x.total_cases > 0 && x.latest_score !== null ? 1 : x.total_cases > 0 ? 2 : 3);
+        return g(a) - g(b) || (a.latest_score ?? 101) - (b.latest_score ?? 101) || a.agent_name.localeCompare(b.agent_name);
       });
-      st.calls += cases.length;
-      st.tokens += 30 * cases.length;
-      const passed = results.filter((r) => r.passed).length;
-      const run: EvalRun = {
-        id: evalRuns.length + 1, agent_id: agentId, config_label: label, started_at: now(), finished_at: now(), cases: cases.length, passed,
-        score: Math.floor((passed * 100) / cases.length), tokens: 30 * cases.length, millis: 5 * cases.length, cost_cents: null, note: "",
+    },
+    async evalCompareModels(agentId, provider, model) {
+      if (stop.active) throw "Noodstop actief: modelvergelijking is gepauzeerd";
+      const p = provider.trim();
+      const m = model.trim();
+      if (!p) throw "Kies een geldige AI-aanbieder om mee te vergelijken";
+      if (!m) throw "Vul een geldig model in om mee te vergelijken (bijv. mule:v0.2 of qwen2.5:7b)";
+      const ag = agents.find((a) => a.id === agentId);
+      if (!ag) throw "Onbekende agent";
+      const bundle = await api.agentSettings(agentId);
+      const baseP = bundle.stored.config.model.primary.provider === "standaard" ? settings.ai_provider : bundle.stored.config.model.primary.provider;
+      const baseM = bundle.stored.config.model.primary.model || settings.ai_model;
+      const baseline_label = baseM ? `${baseP} · ${baseM}` : baseP;
+      const candidate_label = `${p} · ${m}`;
+      const draft: AgentConfig = structuredClone(bundle.stored.config);
+      draft.model.primary = { provider: p, model: m };
+      draft.model.fallback = null;
+      draft.model.local_first = null;
+      const baseline_run = await evalRunScoped(agentId, null, "antwoorden");
+      const candidate_run = await evalRunScoped(agentId, draft, "antwoorden");
+      const baseRes = evalResultsByRun.get(baseline_run.id) ?? [];
+      const candRes = evalResultsByRun.get(candidate_run.id) ?? [];
+      const candMap = new Map(candRes.map((r) => [r.case_id, r]));
+      const modeMap = new Map(evalCases.filter((c) => c.agent_id === agentId).map((c) => [c.id, c.mode]));
+      const cases = baseRes.map((b) => {
+        const c = candMap.get(b.case_id);
+        return {
+          case_id: b.case_id,
+          case_name: b.case_name,
+          mode: modeMap.get(b.case_id) ?? "antwoord",
+          baseline_passed: b.passed,
+          candidate_passed: c?.passed ?? false,
+          baseline_reason: b.reason,
+          candidate_reason: c?.reason ?? "Geen uitslag",
+          baseline_ms: b.millis,
+          candidate_ms: c?.millis ?? 0,
+          changed: b.passed !== (c?.passed ?? false),
+        };
+      });
+      append("Modelvergelijking gedaan", `${baseline_label} (${baseline_run.score}%) vs ${candidate_label} (${candidate_run.score}%)`, ag.name);
+      return {
+        agent_id: ag.id,
+        agent_name: ag.name,
+        baseline_label,
+        candidate_label,
+        baseline_run,
+        candidate_run,
+        score_delta: candidate_run.score - baseline_run.score,
+        duration_delta_ms: candidate_run.millis - baseline_run.millis,
+        tokens_delta: candidate_run.tokens - baseline_run.tokens,
+        cases,
       };
-      evalRuns.push(run);
-      evalResultsByRun.set(run.id, results);
-      append("Evaluatie gedaan", `${agent.name} (${label}): ${passed}/${cases.length} geslaagd (${run.score}%)`);
-      return { ...run };
     },
     async finopsPolicy() { return { ...mockFinops }; },
     async finopsPolicySave(policy) {
@@ -5251,9 +5728,52 @@ Map: ${folder ?? "~"}
         { id: "mcp:arnet_get_tasks", source: "ai_koppeling", name: "arnet_get_tasks", description: "Recente taken van de agents met status en resultaat.", risk: "laag", external_write: false, permission: 'AI-koppeling aan met recht "lezen"', available: false, verification: "De uitkomst is het resultaat" },
       ];
     },
+    async resourceMonitor() {
+      // Demo: er wordt niets echt gemeten, dus alles is onbekend (geen verzonnen cijfers).
+      return {
+        ram_totaal_mb: null, ram_vrij_mb: null, cpu_pct: null,
+        gpu: { status: "onbekend" as const, naam: null, vram_totaal_mb: null, vram_vrij_mb: null, belasting_pct: null, uitleg: "De demo meet geen videokaart." },
+        modellen: null, cache_bytes: 0, inferentie_actief: 0,
+        achtergrond_bezig: workItems.filter((w) => w.state === "RUNNING").length,
+        achtergrond_wachtrij: workItems.filter((w) => w.state === "QUEUED").length,
+        niveau: null, melding: "Het vrije werkgeheugen is op deze computer niet te meten. ARNET grijpt dan niet in.",
+        bescherming: !!settings.geheugen_bescherming, alleen_processor: false, drempels_mb: settings.geheugen_drempels_mb ?? [4096, 3072, 2048, 1024], laatste_antwoord: null,
+      };
+    },
     async toolLatency() {
       // Demo: er draait geen echt gereedschap, dus er is niets gemeten (geen verzonnen tijden).
       return [];
+    },
+    async speechLatency() {
+      const grouped = new Map<string, { ms: number; ok: boolean }[]>();
+      for (const row of mockSpeechTimings) {
+        const list = grouped.get(row.step) ?? [];
+        list.push({ ms: row.ms, ok: row.ok });
+        grouped.set(row.step, list);
+      }
+      const pct = (sorted: number[], p: number) => {
+        if (sorted.length === 0) return 0;
+        const rank = Math.max(1, Math.ceil((p * sorted.length) / 100));
+        return sorted[rank - 1];
+      };
+      return [...grouped.entries()]
+        .sort(([a], [b]) => a.localeCompare(b))
+        .map(([tool, rows]) => {
+          const recent = rows.slice(-200);
+          const ms = recent.map((r) => r.ms).sort((a, b) => a - b);
+          return {
+            tool,
+            count: recent.length,
+            p50_ms: pct(ms, 50),
+            p95_ms: pct(ms, 95),
+            failed: recent.filter((r) => !r.ok).length,
+          };
+        });
+    },
+    async recordSpeechTiming(step: string, ms: number, ok: boolean) {
+      const valid = ["spraak.luisteren", "spraak.voorlezen", "spraak.voorlezen_stream", "spraak.keten"];
+      if (!valid.includes(step)) throw new Error(`Onbekende spraakstap: ${step}`);
+      mockSpeechTimings.push({ step, ms: Math.max(0, Math.round(ms)), ok });
     },
     async workSteps(id) {
       return (workSteps.get(id) ?? []).map((x) => ({ ...x }));
@@ -5935,6 +6455,26 @@ Map: ${folder ?? "~"}
       businessPaused = paused;
       append(paused ? "Routinewerk gepauzeerd" : "Routinewerk weer toegestaan", "Automatische schrijfacties naar webwinkels", "Gebruiker");
     },
+    async businessRecheckNow() {
+      if (stop.active) throw "Noodstop actief: nacontrole is uitgesteld zolang de noodstop aan staat.";
+      const doneOps = businessOps.filter((op) => {
+        const act = appActions.find((a) => a.id === op.action_id);
+        return act && (act.status === "gedaan" || act.status === "onzeker");
+      });
+      const items = doneOps.map((op) => {
+        const act = appActions.find((a) => a.id === op.action_id)!;
+        return {
+          action_id: act.id,
+          app: act.app,
+          title: act.title,
+          routine: op.routine,
+          outcome: "bevestigd" as const,
+          detail: "Nacontrole demo ok (alleen gelezen)",
+        };
+      });
+      append("Nacontrole uitgevoerd", `${items.length} winkelactie(s) gecontroleerd`, "ARNET");
+      return { checked: items.length, confirmed: items.length, promoted: 0, mismatches: 0, skipped: 0, items };
+    },
     async restockSuggestions() {
       // Zelfde regels als aanvullen.rs: 30 dagen verkoop, levertijd (aanname 14), genoeg voor levertijd + 14 dagen.
       const out: RestockSuggestion[] = [];
@@ -6300,6 +6840,46 @@ Map: ${folder ?? "~"}
       if (settings.shopify_shop.trim()) shopRightsChecked = now();
       return api.shopRights();
     },
+    async connectionsCheckNow() {
+      const out: { naam: string; stand: "niet_gekoppeld" | "sleutel_niet_getest" | "werkt" | "werkt_rechten_ontbreken" | "werkt_niet"; detail: string; actie: string }[] = [];
+      out.push(
+        settings.shopify_shop.trim()
+          ? { naam: "Shopify", stand: "werkt", detail: "Lezen lukt; geen ontbrekende rechten bekend", actie: "" }
+          : { naam: "Shopify", stand: "niet_gekoppeld", detail: "", actie: "Koppel bij Apps" },
+      );
+      out.push(
+        secrets.has("meta_access_token")
+          ? { naam: "Meta Ads (Facebook en Instagram advertenties)", stand: "werkt", detail: "Ingelogd; recht ads_read actief", actie: "" }
+          : settings.meta_ad_account_id.trim()
+            ? {
+                naam: "Meta Ads (Facebook en Instagram advertenties)",
+                stand: "werkt_niet",
+                detail: "Advertentieaccount is ingevuld, maar de Meta-sleutel ontbreekt in de keyring",
+                actie: "Sla je Meta-toegangssleutel op bij Instellingen → Marketing",
+              }
+            : { naam: "Meta Ads (Facebook en Instagram advertenties)", stand: "niet_gekoppeld", detail: "", actie: "Koppel bij Instellingen → Marketing" },
+      );
+      out.push(
+        secrets.has("notion_token")
+          ? { naam: "Notion", stand: "werkt", detail: "Werkgebied bereikbaar; alleen gedeelde pagina's leesbaar", actie: "" }
+          : { naam: "Notion", stand: "niet_gekoppeld", detail: "", actie: "Koppel bij Apps" },
+      );
+      out.push(
+        secrets.has("google_workspace_refresh_token")
+          ? { naam: "Google (Gmail, Agenda, Drive)", stand: "werkt", detail: "Gmail/Agenda/Drive bereikbaar", actie: "" }
+          : { naam: "Google (Gmail, Agenda, Drive)", stand: "niet_gekoppeld", detail: "", actie: "Koppel bij Apps" },
+      );
+      out.push(
+        secrets.has("microsoft_refresh_token")
+          ? { naam: "Microsoft (Outlook, Agenda, OneDrive)", stand: "werkt", detail: "Outlook/Agenda/OneDrive bereikbaar", actie: "" }
+          : { naam: "Microsoft (Outlook, Agenda, OneDrive)", stand: "niet_gekoppeld", detail: "", actie: "Koppel bij Apps" },
+      );
+      out.push({ naam: "Ollama (lokaal)", stand: "werkt", detail: "Lokale AI actief in demo", actie: "" });
+      const rank = { werkt_niet: 0, werkt_rechten_ontbreken: 1, sleutel_niet_getest: 2, werkt: 3, niet_gekoppeld: 4 };
+      out.sort((a, b) => rank[a.stand] - rank[b.stand]);
+      append("Koppelingen gecontroleerd", `${out.filter((x) => x.stand === "werkt").length} werkt, ${out.filter((x) => x.stand === "werkt_niet").length} werkt niet`, "ARNET");
+      return out;
+    },
     async amazonStatus() {
       const configured = ["amazon_client_id", "amazon_client_secret", "amazon_refresh_token", "amazon_seller_id"].every((n) => secrets.has(n as SecretName));
       return { configured, marketplace: "Nederland", last_sync: amazonSynced, last_error: null, items: amazonSynced ? amazonItems.length : 0 };
@@ -6498,6 +7078,22 @@ Map: ${folder ?? "~"}
       if (settings.notify_budget) {
         for (const a of approvals.filter((x) => x.status === "geblokkeerd")) {
           if (enqueueNotification("budget", `Uitgave geblokkeerd — ${a.agent_name}: ${a.title} (${a.reason ?? "harde limiet bereikt"})`)) collected += 1;
+        }
+      }
+      if (settings.notify_briefing || settings.notify_tax) {
+        const staleRules = memories
+          .filter((m) => m.approved && ruleStale(m.checked_at))
+          .sort((a, b) => (a.checked_at ?? "").localeCompare(b.checked_at ?? "") || a.id - b.id);
+        for (const m of staleRules) {
+          const checked = m.checked_at ?? "";
+          if (
+            enqueueNotification(
+              "regel",
+              `Regel verlopen — ${m.title}: bron voor het laatst nagekeken op ${checked} (langer dan ${RULE_STALE_DAYS} dagen geleden). Kijk de bron na bij Geheugen voordat agents hem weer gebruiken.`
+            )
+          ) {
+            collected += 1;
+          }
         }
       }
       const hour = new Date().getHours();
@@ -7976,13 +8572,13 @@ Map: ${folder ?? "~"}
       if (locale !== "nl" && locale !== "en") {
         throw "Ondersteunde kennistalen zijn Nederlands en Engels";
       }
-      // Exactly the same 20 compiled public topics as the Rust backend.
+      // Exactly the same 55 compiled public topics as the Rust backend.
       // A demo never claims signed provenance or imports private memories.
       return rankLocalKnowledge(PUBLIC_KNOWLEDGE, query).map((row) => ({
         id: "starter:" + row.topic,
         topic: row.topic,
         title: locale === "nl" ? row.title_nl : row.title_en,
-        category: row.category as "rekenen" | "natuur" | "biologie" | "technologie",
+        category: row.category as "rekenen" | "natuur" | "biologie" | "technologie" | "ecommerce" | "administratie" | "marketing",
         explanation: locale === "nl" ? row.explanation_nl : row.explanation_en,
         origin: "bundled-starter" as const,
         source_url: null,
@@ -7998,7 +8594,7 @@ Map: ${folder ?? "~"}
       if (locale !== "nl" && locale !== "en") {
         throw "Ondersteunde kennistalen zijn Nederlands en Engels";
       }
-      if (!["alle", "rekenen", "natuur", "biologie", "technologie"].includes(group)) {
+      if (!["alle", "rekenen", "natuur", "biologie", "technologie", "ecommerce", "administratie", "marketing"].includes(group)) {
         throw "Onbekende kennisrubriek";
       }
       return PUBLIC_PRACTICE.map((item) => {
@@ -8009,7 +8605,7 @@ Map: ${folder ?? "~"}
         return {
           id: item.id,
           topic: item.topic,
-          category: article.category as "rekenen" | "natuur" | "biologie" | "technologie",
+          category: article.category as "rekenen" | "natuur" | "biologie" | "technologie" | "ecommerce" | "administratie" | "marketing",
           question: locale === "nl" ? item.question_nl : item.question_en,
           options: (locale === "nl" ? item.options_nl : item.options_en) as [string, string, string],
           correct_index: item.correct_index,
@@ -8033,7 +8629,7 @@ Map: ${folder ?? "~"}
         id: "starter:" + row.topic,
         topic: row.topic,
         title: locale === "nl" ? row.title_nl : row.title_en,
-        category: row.category as "rekenen" | "natuur" | "biologie" | "technologie",
+        category: row.category as "rekenen" | "natuur" | "biologie" | "technologie" | "ecommerce" | "administratie" | "marketing",
         explanation: locale === "nl" ? row.explanation_nl : row.explanation_en,
         origin: "bundled-starter" as const,
         source_url: null,
@@ -8858,6 +9454,95 @@ Map: ${folder ?? "~"}
       append(provider ? "Sessiemodel gekozen" : "Sessiemodel gewist", `#${id} ${conv.title}`);
       return { ...conv };
     },
+    async assistantNewLocal(map, nieuw) {
+      const naam = (nieuw ?? "").trim().replace(/[^\p{L}\p{N} _-]+/gu, "-").replace(/\s+/g, " ").replace(/^[-_ ]+|[-_ ]+$/g, "").slice(0, 60);
+      const pad = map?.trim() || (naam ? `/demo/Documenten/ARNET Werk/${naam}` : "");
+      if (!pad) throw map !== null ? "Kies een map of geef een naam voor een nieuwe map" : "Geef de nieuwe map een naam (letters of cijfers)";
+      if (!pad.startsWith("/") && !/^[a-z]:[\\/]/i.test(pad)) throw "Geef het volledige pad van een map (bijv. de map Documenten)";
+      const conv = { id: ++conversationSeq, agent_id: "aria", title: `Lokaal: ${pad.split(/[\\/]/).filter(Boolean).pop() ?? "werkmap"}`, created_at: now(), updated_at: now(), pinned: false, archived: false, model_provider: "", model_name: "", werkmap: pad };
+      conversations.push(conv);
+      werkmapBestanden.set(pad, werkmapBestanden.get(pad) ?? new Map());
+      append("Lokale sessie gestart", `#${conv.id} in ${pad}`);
+      return api.assistantView(conv.id);
+    },
+    async assistantSetWerkmap(id, map) {
+      const conv = conversations.find((c) => c.id === id);
+      if (!conv) throw "Dit gesprek bestaat niet (meer)";
+      if (conv.agent_id !== "aria") throw "Een werkmap kan alleen bij een sessie met ARIA";
+      conv.werkmap = map.trim();
+      append(conv.werkmap ? "Werkmap gekoppeld" : "Werkmap losgekoppeld", `#${id} ${conv.title}${conv.werkmap ? `: ${conv.werkmap}` : ""}`);
+      return { ...conv };
+    },
+    async werkmapBasis() {
+      return "/demo/Documenten/ARNET Werk";
+    },
+    async werkmapKiezen() {
+      return "/demo/Projecten/website";
+    },
+    async werkmapOpenen(conversation) {
+      werkmapVan(conversation);
+    },
+    async werkmapBekijken(conversation, sub) {
+      await api.ariaCheck("lezen");
+      const files = [...werkmapVan(conversation).keys()].filter((f) => !sub || f.startsWith(`${werkmapPad(sub)}/`)).sort();
+      return files.length ? files.join("\n") : "De werkmap is nog leeg.";
+    },
+    async werkmapLezen(conversation, path, from, to) {
+      await api.ariaCheck("lezen");
+      const tekst = werkmapVan(conversation).get(werkmapPad(path));
+      if (tekst === undefined) throw `Bestand "${path}" bestaat niet in je werkmap`;
+      const regels = tekst.split("\n");
+      const n = regels.length;
+      const van = Math.max(1, from);
+      if (van > n) return `${path} heeft maar ${n} regels.`;
+      const tot = Math.min(n, to >= van ? to : van + 299, van + 299);
+      return `${path}, regels ${van}-${tot} van ${n}:\n${regels.slice(van - 1, tot).map((r, i) => `${van + i}: ${r}`).join("\n")}${tot < n ? `\n(… het bestand heeft ${n} regels; lees verder vanaf regel ${tot + 1})` : ""}`;
+    },
+    async werkmapZoeken(conversation, query) {
+      await api.ariaCheck("lezen");
+      if (query.trim().length < 2) throw "Zoek op minstens 2 tekens";
+      const q = query.toLowerCase();
+      const hits: string[] = [];
+      for (const [f, t] of werkmapVan(conversation)) t.split("\n").forEach((r, i) => r.toLowerCase().includes(q) && hits.push(`${f}:${i + 1}: ${r.trim()}`));
+      return hits.length ? hits.slice(0, 50).join("\n") : `Niets gevonden voor "${query}" in je werkmap`;
+    },
+    async werkmapWijzigen(conversation, path, oldText, newText, reason, confirmed) {
+      await api.ariaCheck("beheren");
+      const files = werkmapVan(conversation);
+      const pad = werkmapPad(path);
+      const voor = files.get(pad);
+      const taskId = `aria-werkmap-${Date.now()}`;
+      const fout = (m: string) => ({ task_id: taskId, path: pad, permission: "toegestaan", state: "mislukt", verified: false, sensitive_warning: "", diff: "", backup_id: "", message: m, error: m });
+      let na: string;
+      if (oldText) {
+        if (voor === undefined) return fout(`Bestand "${pad}" bestaat nog niet; laat \`oud\` leeg om een nieuw bestand te maken`);
+        const n = voor.split(oldText).length - 1;
+        if (n === 0) return fout("De te vervangen code staat niet (precies zo) in het bestand; lees het bestand opnieuw");
+        if (n > 1) return fout(`De te vervangen code komt ${n} keer voor; geef meer omliggende regels mee zodat de plek uniek is`);
+        na = voor.replace(oldText, newText);
+      } else {
+        na = newText;
+      }
+      const diff = `--- a/${pad}\n+++ b/${pad}\n@@ regel 1 @@\n${(voor ?? "").split("\n").filter(Boolean).map((r) => `-${r}`).join("\n")}${voor ? "\n" : ""}${na.split("\n").filter(Boolean).map((r) => `+${r}`).join("\n")}`;
+      if (!confirmed) {
+        return { task_id: taskId, path: pad, permission: "bevestigen", state: "niet_uitgevoerd", verified: false, sensitive_warning: "", diff, backup_id: "", message: `Klaar om "${pad}" in je werkmap ${voor === undefined ? "te maken" : "aan te passen"} (met automatische back-up vóór schrijven). Bevestig dit eerst.\n\`\`\`diff\n${diff}\n\`\`\``, error: "" };
+      }
+      const backupId = `arnet-bak-${Date.now()}`;
+      werkmapBackups.set(backupId, { conversation, pad, voor });
+      files.set(pad, na);
+      append("Bestand in werkmap gewijzigd", `${pad} · ${reason} · ${backupId}`, "ARIA");
+      return { task_id: taskId, path: pad, permission: "toegestaan", state: "klaar", verified: true, sensitive_warning: "", diff, backup_id: backupId, message: `Bestand "${pad}" in je werkmap ${voor === undefined ? "gemaakt" : "bijgewerkt"} (gecontroleerd op schijf). Automatische back-up: ${backupId}.`, error: "" };
+    },
+    async werkmapTerugzetten(conversation, backupId) {
+      await api.ariaCheck("beheren");
+      const b = werkmapBackups.get(backupId);
+      const files = werkmapVan(conversation);
+      if (!b || b.conversation !== conversation) throw "Deze back-up hoort bij een andere map; hier wordt hij niet teruggezet";
+      if (b.voor === undefined) files.delete(b.pad);
+      else files.set(b.pad, b.voor);
+      append("Bestand in werkmap teruggezet", `${b.pad} ← back-up ${backupId}`, "ARIA");
+      return `Bestand in werkmap "${b.pad}" is teruggezet vanuit back-up ${backupId} (gecontroleerd op schijf).`;
+    },
     async assistantStop(turn) {
       stoppedTurns.add(turn);
     },
@@ -8944,9 +9629,310 @@ Map: ${folder ?? "~"}
                 return lines.join("\n");
               })
             : null) ??
+          // B415: een prompt schrijven en uitvoeren (de demo heeft geen echte AI: een vast voorbeeld).
+          (agent === "aria" && /^voer deze prompt uit:/i.test(t)
+            ? "Dit is de demo: hier draait geen echte AI. In de app voert ARIA de prompt nu uit en geeft ze meteen het resultaat."
+            : null) ??
+          // B416: een mail opstellen: alleen de tekst voor de ontvanger in het venster, uitleg erbuiten.
+          (agent === "aria" && /\b(e-?mail|mail)\b/i.test(t) && /\b(stel|schrijf|maak|opstellen|write|draft)\b/i.test(t) && !/\bprompts?\b/i.test(t)
+            ? [
+                "Hier is een concept dat je zo kunt versturen:",
+                "",
+                "```mail",
+                "Onderwerp: Update over je bestelling",
+                "",
+                "Beste [naam],",
+                "",
+                "Bedankt voor je bestelling. Je pakket is vandaag verzonden en komt naar verwachting binnen 2 werkdagen aan.",
+                "",
+                "Met vriendelijke groet,",
+                "[jouw naam]",
+                "```",
+                "",
+                "Vul de naam van de klant en je eigen naam nog in.",
+              ].join("\n")
+            : null) ??
+          (agent === "aria" && /\bprompts?\b/i.test(t) && /\b(schrijf|maak|bedenk|geef|write|create|make)\b/i.test(t)
+            ? [
+                "Hier is een prompt voor een productbeschrijving die je meteen kunt gebruiken:",
+                "",
+                "```prompt",
+                "Rol: je bent een ervaren e-commerce copywriter.",
+                "Doel: een productbeschrijving die bezoekers overtuigt om te kopen.",
+                "Context: product [productnaam] voor [doelgroep]; belangrijkste voordelen: [voordeel 1], [voordeel 2].",
+                "Opdracht:",
+                "1. Schrijf een pakkende titel (max. 60 tekens).",
+                "2. Schrijf 3 korte alinea's: probleem, oplossing, waarom nu.",
+                "3. Sluit af met 4 opsommingstekens met specificaties.",
+                "Eisen: Nederlands, je-vorm, geen overdreven beloftes.",
+                "Uitvoer: titel, tekst en opsomming, samen max. 180 woorden.",
+                "```",
+                "",
+                "Tip: vul de [invulvelden] in via Bewerken en klik op Uitvoeren.",
+              ].join("\n")
+            : null) ??
           (koppelingenGevraagd(t)
             ? `${KOPPELINGEN_KOP} (demo; alleen gelezen, niets verstuurd of gewijzigd):\n\nDit is de demo: er is niets echt gekoppeld, dus er valt niets te testen. In de app test ARNET hier elke AI-aanbieder en winkel alleen lezend, en zegt "niet getest" waar ARNET nog geen testaanroep heeft.`
             : null) ??
+          (await (async () => {
+            const q = vraagtEerdereGesprekken(t);
+            if (!q) return null;
+            const en = /^(search|what did we|where did we|which conversation)/i.test(t.trim());
+            const hits = await api.ariaSearchConversations(q, conv.id, 8);
+            if (!hits.length) {
+              return en
+                ? `I searched your earlier conversations for "${q}", but found no matching messages.`
+                : `Ik heb in je eerdere gesprekken gezocht naar "${q}", maar niets gevonden.`;
+            }
+            const head = en
+              ? `Earlier conversations matching "${q}" (${hits.length} ${hits.length === 1 ? "match" : "matches"}, read-only):`
+              : `Eerdere gesprekken over "${q}" (${hits.length} ${hits.length === 1 ? "treffer" : "treffers"}, alleen gelezen):`;
+            const lines = hits.map((h) => `- **#${h.conversation_id} · ${h.title}** (${h.date_label}, ${h.role === "gebruiker" ? (en ? "You" : "Jij") : "ARIA"}): "${h.snippet}"`);
+            const foot = en
+              ? "Open Conversations in the sidebar to read any full conversation."
+              : "Open Gesprekken in de zijbalk om een gesprek helemaal terug te lezen.";
+            return `${head}\n\n${lines.join("\n")}\n\n${foot}`;
+          })()) ??
+          (await (async () => {
+            if (!vraagtEvaluatieOverzicht(t)) return null;
+            const en = /^(how are|agent evaluation|show agent|any agent|which agents)/i.test(t.trim());
+            const items = await api.evalTeamOverview();
+            const withCases = items.filter((x) => x.total_cases > 0);
+            if (!withCases.length) {
+              return en
+                ? "None of your agents have evaluation test cases yet. Add fixed test questions, workflow benchmarks or knowledge tests under Agents → Settings → Evaluations."
+                : "Geen van je agents heeft nog testgevallen. Leg vaste testvragen, werkstroom-benchmarks of kennismetingen vast bij Agents → Instellingen → Evaluaties.";
+            }
+            const regs = withCases.filter((x) => x.regression).length;
+            const head = en
+              ? `Agent evaluation overview (${withCases.length} agent(s) with tests${regs ? `, ${regs} regression(s)` : ""}, read-only):`
+              : `Evaluatieoverzicht van je agents (${withCases.length} agent(s) met testgevallen${regs ? `, ${regs} achteruitgang(en)` : ""}, alleen gelezen):`;
+            const lines = withCases.map((a) => {
+              const score = a.latest_score !== null ? `${a.latest_score}%` : en ? "not run yet" : "nog geen testronde";
+              const icon = a.regression ? "⚠️" : a.latest_score !== null && a.latest_score >= 80 ? "✅" : a.latest_score !== null ? "🟡" : "❔";
+              return `${icon} **${a.agent_name}**: ${score} — ${a.total_cases}${a.regression ? `\n  ↳ ${a.regression}` : ""}`;
+            });
+            return `${head}\n\n${lines.join("\n")}`;
+          })()) ??
+          (() => {
+            if (!vraagtVerlopenRegels(t)) return null;
+            const en = /\b(expired|stale|which rules|are any rules|review)\b/i.test(t);
+            const approvedRules = memories.filter((m) => m.approved && Boolean(m.checked_at));
+            const stale = approvedRules
+              .filter((m) => ruleStale(m.checked_at))
+              .sort((a, b) => (a.checked_at ?? "").localeCompare(b.checked_at ?? "") || a.id - b.id);
+            if (!stale.length) {
+              if (!approvedRules.length) {
+                return en
+                  ? "There are no approved changing rules (tax, law, platform or ad policies) stored yet. You can add them or load the starter set under Agents → Settings → Memory."
+                  : "Er zijn nog geen goedgekeurde regels die veranderen (belasting, wetgeving, platform- of advertentiebeleid) vastgelegd. Je kunt ze toevoegen of de startset klaarzetten bij Hulpjes → Opdrachten en instellingen → Geheugen.";
+              }
+              return en
+                ? `No expired rules: all ${approvedRules.length} approved rule(s) were checked within the last ${RULE_STALE_DAYS} days.`
+                : `Geen verlopen regels: alle ${approvedRules.length} goedgekeurde regel(s) zijn in de afgelopen ${RULE_STALE_DAYS} dagen nagekeken.`;
+            }
+            const fresh = approvedRules.length - stale.length;
+            const head = en
+              ? `Expired rules (${stale.length} of ${approvedRules.length} approved rule(s) older than ${RULE_STALE_DAYS} days, read-only):`
+              : `Verlopen regels (${stale.length} van ${approvedRules.length} goedgekeurde regel(s) langer dan ${RULE_STALE_DAYS} dagen niet nagekeken, alleen gelezen):`;
+            const lines = stale.map((m) =>
+              en
+                ? `- **${m.title}** — last checked ${m.checked_at} · source: ${m.source}`
+                : `- **${m.title}** — laatst nagekeken op ${m.checked_at} · bron: ${m.source}`,
+            );
+            const extra = fresh > 0 ? (en ? `\n\n${fresh} other approved rule(s) are still up to date.` : `\n\n${fresh} andere goedgekeurde regel(s) zijn nog actueel.`) : "";
+            const foot = en
+              ? "\n\nAgents do not use expired rules as facts until you check the official source and click \"Bron nagekeken, klopt nog\" (or edit the rule) under Agents → Settings → Memory."
+              : "\n\nAgents gebruiken verlopen regels niet als feit totdat je de bron nakijkt en bij Hulpjes → Opdrachten en instellingen → Geheugen op \"Bron nagekeken, klopt nog\" klikt (of de regel wijzigt).";
+            return `${head}\n\n${lines.join("\n")}${extra}${foot}`;
+          })() ??
+          (() => {
+            if (!vraagtOpenstaandeFacturen(t)) return null;
+            const en = /\b(overdue|unpaid|open invoices|which invoices|are there overdue)\b/i.test(t);
+            const todayDay = localDay();
+            const sent = invoices.filter((i) => i.status === "verstuurd");
+            const overdue = sent
+              .filter((i) => Boolean(i.due_date) && (i.due_date ?? "") < todayDay)
+              .sort((a, b) => (a.due_date ?? "").localeCompare(b.due_date ?? "") || a.id - b.id);
+            const openCurrent = sent
+              .filter((i) => !i.due_date || i.due_date >= todayDay)
+              .sort((a, b) => (a.due_date ?? "").localeCompare(b.due_date ?? "") || a.id - b.id);
+            const waitingApproval = invoices.filter((i) => i.status === "wacht").length;
+            const concepts = invoices.filter((i) => i.status === "concept").length;
+            if (!sent.length) {
+              const base = en ? "There are currently no unpaid sent invoices." : "Er staan op dit moment geen verstuurde facturen meer open.";
+              if (waitingApproval > 0 || concepts > 0) {
+                return en
+                  ? `${base} (${waitingApproval} waiting for approval, ${concepts} draft(s) under Money → Invoices.)`
+                  : `${base} (${waitingApproval} wacht op goedkeuring, ${concepts} concept(en) bij Geld → Facturen.)`;
+              }
+              return base;
+            }
+            const totalCents = sent.reduce((s, i) => s + i.totals.total_cents, 0);
+            const overdueCents = overdue.reduce((s, i) => s + i.totals.total_cents, 0);
+            const parts: string[] = [
+              en
+                ? `Open invoices (${sent.length} total: ${formatCents(totalCents)}, of which ${overdue.length} overdue: ${formatCents(overdueCents)}, read-only):`
+                : `Openstaande facturen (${sent.length} totaal: ${formatCents(totalCents)}, waarvan ${overdue.length} te laat: ${formatCents(overdueCents)}, alleen gelezen):`,
+            ];
+            if (overdue.length) {
+              parts.push(
+                (en ? "**Overdue:**\n" : "**Te laat:**\n") +
+                  overdue
+                    .slice(0, 10)
+                    .map((i) =>
+                      en
+                        ? `- **${i.number ?? "no number"}** — ${i.customer_name} · ${formatCents(i.totals.total_cents)} · due ${i.due_date ?? "-"}`
+                        : `- **${i.number ?? "zonder nummer"}** — ${i.customer_name} · ${formatCents(i.totals.total_cents)} · vervaldatum ${i.due_date ?? "-"}`,
+                    )
+                    .join("\n"),
+              );
+            }
+            if (openCurrent.length) {
+              parts.push(
+                (en ? "**Open (not yet overdue):**\n" : "**Openstaand (nog binnen termijn):**\n") +
+                  openCurrent
+                    .slice(0, 10)
+                    .map((i) =>
+                      en
+                        ? `- **${i.number ?? "no number"}** — ${i.customer_name} · ${formatCents(i.totals.total_cents)} · due ${i.due_date ?? "-"}`
+                        : `- **${i.number ?? "zonder nummer"}** — ${i.customer_name} · ${formatCents(i.totals.total_cents)} · vervaldatum ${i.due_date ?? "-"}`,
+                    )
+                    .join("\n"),
+              );
+            }
+            if (waitingApproval > 0 || concepts > 0) {
+              parts.push(
+                en
+                  ? `Also in Invoices: ${waitingApproval} waiting for approval, ${concepts} draft(s).`
+                  : `Daarnaast bij Facturen: ${waitingApproval} wacht op goedkeuring, ${concepts} concept(en).`,
+              );
+            }
+            parts.push(
+              en
+                ? "ARNET never sends reminders without your approval. Check Money → Invoices or Approvals to take action."
+                : "ARNET verstuurt nooit herinneringen zonder jouw goedkeuring. Open Geld → Facturen of Goedkeuringen om actie te ondernemen.",
+            );
+            return parts.join("\n\n");
+          })() ??
+          (() => {
+            if (!vraagtOpenstaandeOffertes(t)) return null;
+            const en = /\b(open quotes|expired quotes|pending quotes|which quotes|show my quotes)\b/i.test(t);
+            const views = quotes.map(quoteView);
+            const expired = views
+              .filter((q) => q.status === "verstuurd" && q.expired)
+              .sort((a, b) => a.valid_until.localeCompare(b.valid_until) || a.id - b.id);
+            const openCurrent = views
+              .filter((q) => q.status === "verstuurd" && !q.expired)
+              .sort((a, b) => a.valid_until.localeCompare(b.valid_until) || a.id - b.id);
+            const accepted = views.filter((q) => q.status === "geaccepteerd" && q.invoice_id === null).sort((a, b) => a.id - b.id);
+            const concepts = views.filter((q) => q.status === "concept").length;
+            const totalSent = expired.length + openCurrent.length;
+            if (!totalSent && !accepted.length) {
+              const base = en
+                ? "There are currently no open sent quotes or uninvoiced accepted quotes."
+                : "Er staan op dit moment geen verstuurde offertes open en er wachten geen geaccepteerde offertes op facturatie.";
+              return concepts > 0
+                ? en
+                  ? `${base} (${concepts} draft quote(s) under Money → Quotes.)`
+                  : `${base} (${concepts} conceptofferte(s) bij Geld → Offertes.)`
+                : base;
+            }
+            const openCents = [...expired, ...openCurrent].reduce((s, q) => s + q.totals.total_cents, 0);
+            const expCents = expired.reduce((s, q) => s + q.totals.total_cents, 0);
+            const parts: string[] = [
+              en
+                ? `Quotes overview (${totalSent} sent: ${formatCents(openCents)}, of which ${expired.length} expired: ${formatCents(expCents)}; ${accepted.length} accepted not yet invoiced, read-only):`
+                : `Offertes-overzicht (${totalSent} verstuurd: ${formatCents(openCents)}, waarvan ${expired.length} verlopen: ${formatCents(expCents)}; ${accepted.length} geaccepteerd nog niet gefactureerd, alleen gelezen):`,
+            ];
+            if (expired.length) {
+              parts.push(
+                (en ? "**Expired (past validity date):**\n" : "**Verlopen (geldigheid voorbij):**\n") +
+                  expired
+                    .slice(0, 10)
+                    .map((q) =>
+                      en
+                        ? `- **${q.number}** — ${q.relation_name} (${q.title}) · ${formatCents(q.totals.total_cents)} · valid until ${q.valid_until}`
+                        : `- **${q.number}** — ${q.relation_name} (${q.title}) · ${formatCents(q.totals.total_cents)} · geldig t/m ${q.valid_until}`,
+                    )
+                    .join("\n"),
+              );
+            }
+            if (openCurrent.length) {
+              parts.push(
+                (en ? "**Open (still valid):**\n" : "**Openstaand (nog geldig):**\n") +
+                  openCurrent
+                    .slice(0, 10)
+                    .map((q) =>
+                      en
+                        ? `- **${q.number}** — ${q.relation_name} (${q.title}) · ${formatCents(q.totals.total_cents)} · valid until ${q.valid_until}`
+                        : `- **${q.number}** — ${q.relation_name} (${q.title}) · ${formatCents(q.totals.total_cents)} · geldig t/m ${q.valid_until}`,
+                    )
+                    .join("\n"),
+              );
+            }
+            if (accepted.length) {
+              parts.push(
+                (en ? "**Accepted (ready to invoice):**\n" : "**Geaccepteerd (klaar om te factureren):**\n") +
+                  accepted.slice(0, 10).map((q) => `- **${q.number}** — ${q.relation_name} (${q.title}) · ${formatCents(q.totals.total_cents)}`).join("\n"),
+              );
+            }
+            if (concepts > 0) {
+              parts.push(en ? `Also in Quotes: ${concepts} draft(s).` : `Daarnaast bij Offertes: ${concepts} concept(en).`);
+            }
+            parts.push(
+              en
+                ? "Open Money → Quotes to follow up or convert an accepted quote into a draft invoice."
+                : "Open Geld → Offertes om op te volgen of een geaccepteerde offerte om te zetten naar een conceptfactuur.",
+            );
+            return parts.join("\n\n");
+          })() ??
+          (() => {
+            if (!vraagtOpenKlantvragen(t)) return null;
+            const en = /\b(open support|customer questions|unanswered customer|show customer|any customer)\b/i.test(t);
+            const uncertain = support.filter((m) => m.status === "onzeker");
+            const review = support.filter((m) => m.status === "nieuw" || m.status === "concept");
+            const waiting = support.filter((m) => m.status === "wacht");
+            if (!uncertain.length && !review.length && !waiting.length) {
+              return en
+                ? "There are currently no open customer questions waiting in Customer Support."
+                : "Er staan op dit moment geen open klantvragen klaar bij Klantenservice.";
+            }
+            const sender = (m: SupportMessage) => (m.from_name.trim() ? m.from_name : m.from_addr);
+            const parts: string[] = [
+              en
+                ? `Customer support overview (${review.length} waiting for review, ${waiting.length} waiting for approval, ${uncertain.length} uncertain, read-only):`
+                : `Klantenservice-overzicht (${review.length} wacht op controle, ${waiting.length} wacht op goedkeuring, ${uncertain.length} onzeker, alleen gelezen):`,
+            ];
+            if (uncertain.length) {
+              parts.push(
+                (en ? "**Uncertain delivery (check mailbox first):**\n" : "**Onzekere verzending (kijk eerst in je verzonden mail):**\n") +
+                  uncertain.slice(0, 10).map((m) => `- **${sender(m)}** — ${m.subject} [${m.category}]`).join("\n"),
+              );
+            }
+            if (review.length) {
+              parts.push(
+                (en ? "**Waiting for your review:**\n" : "**Wacht op jouw controle / concept klaar:**\n") +
+                  review
+                    .slice(0, 10)
+                    .map((m) => {
+                      const ord = m.order_ref ? ` · order ${m.order_ref}` : "";
+                      const st = m.status === "concept" ? (en ? "draft ready" : "concept klaar") : en ? "new" : "nieuw";
+                      return `- **${sender(m)}** — ${m.subject} [${m.category}${ord}] (${st})`;
+                    })
+                    .join("\n"),
+              );
+            }
+            if (waiting.length) {
+              parts.push(en ? `${waiting.length} reply/replies already waiting in Approvals.` : `${waiting.length} antwoord(en) staan al klaar bij Goedkeuringen.`);
+            }
+            parts.push(
+              en
+                ? "ARNET never sends customer replies without your approval. Open Customers & Ads → Customer Support or Approvals to review."
+                : "ARNET verstuurt nooit klantantwoorden zonder jouw goedkeuring. Open Klanten en reclame → Klantenservice of Goedkeuringen om te controleren.",
+            );
+            return parts.join("\n\n");
+          })() ??
           (await markeringInGesprek(agent === "aria" ? "ceo" : agent, t, teMarkeren));
         if (reply !== null) {
           add("assistent", reply);

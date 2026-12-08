@@ -6,11 +6,16 @@ import { errorText } from "../lib/api";
 import type { FileEntry } from "../lib/types";
 import { linkify } from "./ChatLink";
 import { CodeBlock } from "./CodeBlock";
+import { TextCard, textKind } from "./PromptCard";
+import { ChatPhoto, ChatPhotos, IMAGE_LINE_RE, imagesIn } from "./ChatPhoto";
 
 /** Inline opmaak (**vet**, `code`, *cursief*, klikbare links) zonder HTML in te voegen. */
 function renderInline(text: string): ReactNode[] {
-  const tokens = text.split(/(\*\*[^*]+\*\*|`[^`]+`|\*[^*\n]+\*)/g);
+  const tokens = text.split(/(!\[[^\]\n]{0,200}\]\(https?:\/\/[^\s)]+\)|\*\*[^*]+\*\*|`[^`]+`|\*[^*\n]+\*)/g);
   return tokens.map((part, i) => {
+    // B418: een foto midden in een zin of opsomming.
+    const img = part.startsWith("![") ? imagesIn(part)[0] : undefined;
+    if (img) return <ChatPhoto key={i} url={img.url} alt={img.alt} />;
     if (part.startsWith("**") && part.endsWith("**") && part.length > 4) {
       return <strong key={i}>{linkify(part.slice(2, -2), `b${i}`)}</strong>;
     }
@@ -69,7 +74,22 @@ export function RichText({ text }: { text: string }) {
       }
       if (i < lines.length) i++;
       // B413: als codekaart (taal, Kopiëren, kleuren), zoals in andere AI-chats.
-      nodes.push(<CodeBlock key={`code-${start}`} code={codeLines.join("\n")} lang={lang} />);
+      // B415/B416: een prompt, e-mail of tekst om te versturen als eigen venster (Kopiëren, Bewerken; prompt ook Uitvoeren).
+      const kind = textKind(lang);
+      if (kind) nodes.push(<TextCard key={`text-${start}`} text={codeLines.join("\n")} kind={kind} />);
+      else nodes.push(<CodeBlock key={`code-${start}`} code={codeLines.join("\n")} lang={lang} />);
+      continue;
+    }
+
+    // B418: regels met alleen foto's (bijv. van een product): naast elkaar, als één galerij.
+    if (IMAGE_LINE_RE.test(trimmed)) {
+      const start = i;
+      const images: { alt: string; url: string }[] = [];
+      while (i < lines.length && IMAGE_LINE_RE.test(lines[i].trim())) {
+        images.push(...imagesIn(lines[i]));
+        i++;
+      }
+      nodes.push(<ChatPhotos key={`img-${start}`} images={images} />);
       continue;
     }
 
@@ -201,7 +221,8 @@ export function reportPreview(body: string, maxChars = 210): string {
 
 /** Heeft ARIA zelf direct een gestructureerd rapport/document geschreven (zonder aparte specialist-kaart)? */
 export function isStructuredReport(text: string): boolean {
-  const clean = text.trim();
+  // B415/B416: een prompt, e-mail of bericht in een eigen venster maakt een antwoord nog geen rapport.
+  const clean = text.replace(/```[ \t]*(?:prompt|e-?mail|mail|tekst|bericht|message)[ \t]*\n[\s\S]*?(?:\n[ \t]*```|$)/gi, "").trim();
   if (clean.length < 360) return false;
   const hasHeading = /^#{1,4}\s+\S/m.test(clean);
   const hasTable = /^\s*\|.+\|\s*\n\s*\|?\s*:?-{3,}/m.test(clean);

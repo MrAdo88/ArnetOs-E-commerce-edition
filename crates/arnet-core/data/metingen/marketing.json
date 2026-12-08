@@ -1,0 +1,568 @@
+{
+  "vakgebied": "marketing",
+  "versie": 1,
+  "herkomst": "Opgesteld op 07-12-2026 (B428, versie 1: 40 taken over campagnes, content, SEO, kanalen en advertentieregels; het advertentieplatform AdvertentiePlein en zijn regels zijn verzonnen); nog niet beoordeeld door de founder en geen echte klanttaken. Bedoeld als derde vakgebied naast e-commerce en administratie in hetzelfde meetsysteem.",
+  "routes": [
+    "campagne",
+    "seo",
+    "social",
+    "email",
+    "conversie"
+  ],
+  "instructies": {
+    "beschrijving": "Je schrijft korte, eerlijke Nederlandse marketingteksten (zoals een advertentie, nieuwsbrief-intro of socialbericht) voor een webwinkel. Schrijf in het Nederlands, hooguit 120 woorden. Noem alle opgegeven punten. Verzin geen kortingen, prijzen, gratis verzending, voorraadnood of resultaten die niet zijn opgegeven. Geef alleen de tekst.",
+    "route": "Je deelt marketingvragen in. Antwoord met precies één woord uit deze lijst en niets anders: campagne, seo, social, email, conversie.",
+    "gereedschap": "Je kiest het juiste gereedschap voor een marketingopdracht. Antwoord met precies één JSON-object en niets anders, in de vorm {\"naam\": \"...\", \"invoer\": {...}}. Beschikbaar gereedschap: groei.plan {\"product\": \"...\"}; winkel.bestverkocht {\"periode\": \"vandaag\", \"week\" of \"maand\"}; gegevens.vraag {\"onderwerp\": \"verkoop|facturen|goedkeuringen|taken|logboek\", \"periode\": \"vandaag|week|maand\"}; web.lezen {\"url\": \"https://...\"}; apps.mail {}.",
+    "regel_inleiding": "Je bent de marketingassistent van een Nederlandse webwinkelier. Antwoord kort, in het Nederlands."
+  },
+  "taken": [
+    {
+      "id": "mb01",
+      "soort": "beschrijving",
+      "opdracht": "Schrijf een kort socialbericht over een nieuwe wintercollectie. Punten: wollen sjaals, kleuren camel en donkergroen, nu online verkrijgbaar.",
+      "moet": [
+        "wollen sjaals|sjaals",
+        "camel",
+        "donkergroen",
+        "online"
+      ],
+      "mag_niet": [
+        "korting",
+        "%",
+        "gratis verzending",
+        "op is op",
+        "€"
+      ],
+      "max_woorden": 120,
+      "referentie": "Onze nieuwe wintercollectie staat nu online. Ontdek de warme wollen sjaals in de kleuren camel en donkergroen en bekijk welke tint bij jouw winterjas past."
+    },
+    {
+      "id": "mb02",
+      "soort": "beschrijving",
+      "opdracht": "Schrijf een korte intro voor een nieuwsbrief. Punten: lente-schoonmaak in huis, opbergmanden van zeegras, drie formaten beschikbaar.",
+      "moet": [
+        "lente",
+        "opbergmanden|manden",
+        "zeegras",
+        "drie formaten|3 formaten"
+      ],
+      "mag_niet": [
+        "korting",
+        "actiecode",
+        "gratis",
+        "24 uur",
+        "€"
+      ],
+      "max_woorden": 120,
+      "referentie": "Tijd voor de lente-schoonmaak in huis. Met onze opbergmanden van zeegras geef je losse spullen snel een vaste plek. De manden zijn verkrijgbaar in drie formaten."
+    },
+    {
+      "id": "mb03",
+      "soort": "beschrijving",
+      "opdracht": "Schrijf een korte tekst voor een productlancering op LinkedIn. Punten: houten laptopstandaard, ergonomische werkhoogte, ontworpen voor thuiswerkers.",
+      "moet": [
+        "houten laptopstandaard|laptopstandaard",
+        "ergonomisch",
+        "thuiswerkers"
+      ],
+      "mag_niet": [
+        "korting",
+        "gratis verzending",
+        "wetenschappelijk bewezen",
+        "garantie",
+        "€"
+      ],
+      "max_woorden": 120,
+      "referentie": "Vandaag lanceren wij onze houten laptopstandaard, speciaal ontworpen voor thuiswerkers. De standaard brengt je scherm op een ergonomische werkhoogte voor een prettigere houding achter je bureau."
+    },
+    {
+      "id": "mb04",
+      "soort": "beschrijving",
+      "opdracht": "Schrijf een korte zoekadvertentie. Punten: koffiebonen uit Colombia, vers gebrand, verpakking van 1 kilo, direct te bestellen.",
+      "moet": [
+        "koffiebonen",
+        "Colombia",
+        "vers gebrand",
+        "1 kilo|1 kg"
+      ],
+      "mag_niet": [
+        "goedkoopste",
+        "gratis verzending",
+        "korting",
+        "morgen in huis",
+        "€"
+      ],
+      "max_woorden": 120,
+      "referentie": "Vers gebrande koffiebonen uit Colombia in een verpakking van 1 kilo. Direct te bestellen in onze webwinkel voor een volle kop koffie thuis of op kantoor."
+    },
+    {
+      "id": "mb05",
+      "soort": "beschrijving",
+      "opdracht": "Schrijf een korte welkomsttekst voor nieuwe nieuwsbriefabonnees. Punten: maandelijks één overzicht, nieuwe producten, praktische onderhoudstips.",
+      "moet": [
+        "maandelijks",
+        "nieuwe producten",
+        "onderhoudstips"
+      ],
+      "mag_niet": [
+        "10% korting",
+        "welkomstkorting",
+        "gratis verzending",
+        "wekelijks",
+        "cadeau"
+      ],
+      "max_woorden": 120,
+      "referentie": "Welkom bij onze nieuwsbrief. Je ontvangt maandelijks één overzicht met onze nieuwe producten en praktische onderhoudstips, zodat je langer plezier hebt van je aankopen."
+    },
+    {
+      "id": "mb06",
+      "soort": "beschrijving",
+      "opdracht": "Schrijf een korte caption voor een productvideo. Punten: waterdichte fietstas, 20 liter inhoud, kliksysteem voor de bagagedrager.",
+      "moet": [
+        "waterdichte fietstas|waterdicht",
+        "20 liter|20 l",
+        "kliksysteem",
+        "bagagedrager"
+      ],
+      "mag_niet": [
+        "korting",
+        "gratis",
+        "op is op",
+        "slot inbegrepen",
+        "€"
+      ],
+      "max_woorden": 120,
+      "referentie": "Op pad door weer en wind met onze waterdichte fietstas van 20 liter. Dankzij het handige kliksysteem bevestig je de tas in één beweging op je bagagedrager."
+    },
+    {
+      "id": "mb07",
+      "soort": "beschrijving",
+      "opdracht": "Schrijf een korte aankondiging voor een tijdelijke pop-up hoek. Punten: zaterdag 14 december, stad Utrecht, producten zelf bekijken en voelen.",
+      "moet": [
+        "14 december",
+        "Utrecht",
+        "bekijken",
+        "voelen"
+      ],
+      "mag_niet": [
+        "gratis koffie",
+        "goodiebag",
+        "korting",
+        "parkeren gratis"
+      ],
+      "max_woorden": 120,
+      "referentie": "Op zaterdag 14 december staan wij met een tijdelijke pop-up hoek in Utrecht. Loop gerust binnen om onze producten in het echt te bekijken en te voelen."
+    },
+    {
+      "id": "mb08",
+      "soort": "beschrijving",
+      "opdracht": "Schrijf een korte tekst voor een seizoenspagina over buiten sporten. Punten: hardloopsokken met naadloze teen, reflecterende accenten, geschikt voor koele ochtenden.",
+      "moet": [
+        "hardloopsokken",
+        "naadloze teen",
+        "reflecterend",
+        "koele ochtenden"
+      ],
+      "mag_niet": [
+        "waterdicht",
+        "merinowol",
+        "korting",
+        "blaren gegarandeerd weg",
+        "€"
+      ],
+      "max_woorden": 120,
+      "referentie": "Klaar om buiten te trainen op koele ochtenden? Onze hardloopsokken met naadloze teen en reflecterende accenten zijn gemaakt voor comfortabele kilometers in de buitenlucht."
+    },
+    {
+      "id": "mb09",
+      "soort": "beschrijving",
+      "opdracht": "Schrijf een korte tekst voor een cadeaugids. Punten: gietijzeren theepot, kleur zwart, inclusief roestvrijstalen zeef, voor theeliefhebbers.",
+      "moet": [
+        "gietijzeren theepot|gietijzer",
+        "zwart",
+        "zeef",
+        "theeliefhebbers"
+      ],
+      "mag_niet": [
+        "cadeauverpakking gratis",
+        "korting",
+        "vaatwasser",
+        "€",
+        "morgen bezorgd"
+      ],
+      "max_woorden": 120,
+      "referentie": "Een mooi cadeau voor theeliefhebbers: deze zwarte gietijzeren theepot met roestvrijstalen zeef. Ideaal voor wie graag rustig een verse pot losse thee zet."
+    },
+    {
+      "id": "mb10",
+      "soort": "beschrijving",
+      "opdracht": "Schrijf een kort bericht om terugkerende klanten te wijzen op nieuwe voorraad. Punten: beige kattenkrabpaal weer op voorraad, hoogte 85 cm, beperkte eerste lichting.",
+      "moet": [
+        "beige",
+        "kattenkrabpaal|krabpaal",
+        "85 cm",
+        "op voorraad",
+        "eerste lichting"
+      ],
+      "mag_niet": [
+        "korting",
+        "gratis verzending",
+        "kattenkruid",
+        "€"
+      ],
+      "max_woorden": 120,
+      "referentie": "Goed nieuws voor wie erop wachtte: de beige kattenkrabpaal van 85 cm is weer op voorraad. Het gaat om een beperkte eerste lichting, dus kijk gerust even in de winkel."
+    },
+    {
+      "id": "mr01",
+      "soort": "route",
+      "opdracht": "Welke advertentieset op Meta Ads levert deze week de laagste kosten per klik op?",
+      "antwoord": "campagne",
+      "referentie": "campagne"
+    },
+    {
+      "id": "mr02",
+      "soort": "route",
+      "opdracht": "Moeten we ons advertentiebudget voor de winterjassen pauzeren zolang de ROAS onder 2 blijft?",
+      "antwoord": "campagne",
+      "referentie": "campagne"
+    },
+    {
+      "id": "mr03",
+      "soort": "route",
+      "opdracht": "Op welke zoekwoorden scoren onze categoriepagina's nog op pagina twee in Google?",
+      "antwoord": "seo",
+      "referentie": "seo"
+    },
+    {
+      "id": "mr04",
+      "soort": "route",
+      "opdracht": "Kun je betere metatitels en alt-teksten voorstellen voor onze productpagina's?",
+      "antwoord": "seo",
+      "referentie": "seo"
+    },
+    {
+      "id": "mr05",
+      "soort": "route",
+      "opdracht": "Welke drie korte Reels kunnen we deze week opnemen voor Instagram en TikTok?",
+      "antwoord": "social",
+      "referentie": "social"
+    },
+    {
+      "id": "mr06",
+      "soort": "route",
+      "opdracht": "Wat is het beste moment om onze productvideo op Pinterest en YouTube Shorts te plaatsen?",
+      "antwoord": "social",
+      "referentie": "social"
+    },
+    {
+      "id": "mr07",
+      "soort": "route",
+      "opdracht": "De openingsratio van onze maandelijkse nieuwsbrief daalt, hoe verbeteren we de onderwerpregel?",
+      "antwoord": "email",
+      "referentie": "email"
+    },
+    {
+      "id": "mr08",
+      "soort": "route",
+      "opdracht": "Laten we een welkomstreeks van drie mails opzetten voor nieuwe abonnees.",
+      "antwoord": "email",
+      "referentie": "email"
+    },
+    {
+      "id": "mr09",
+      "soort": "route",
+      "opdracht": "Veel bezoekers haken af op de afrekenpagina: waar verliezen we de meeste bestellingen?",
+      "antwoord": "conversie",
+      "referentie": "conversie"
+    },
+    {
+      "id": "mr10",
+      "soort": "route",
+      "opdracht": "Zouden grotere productfoto's en duidelijkere levertijd bij de bestelknop meer aankopen opleveren?",
+      "antwoord": "conversie",
+      "referentie": "conversie"
+    },
+    {
+      "id": "mg01",
+      "soort": "gereedschap",
+      "opdracht": "Maak een groeiplan zonder budget voor de Bamboe telefoonhoes.",
+      "gereedschap": "groei.plan",
+      "invoer": {
+        "product": "Bamboe telefoonhoes"
+      },
+      "referentie": "{\"naam\": \"groei.plan\", \"invoer\": {\"product\": \"Bamboe telefoonhoes\"}}"
+    },
+    {
+      "id": "mg02",
+      "soort": "gereedschap",
+      "opdracht": "Stel een groeiplan op voor het product Gietijzeren theepot.",
+      "gereedschap": "groei.plan",
+      "invoer": {
+        "product": "Gietijzeren theepot"
+      },
+      "referentie": "{\"naam\": \"groei.plan\", \"invoer\": {\"product\": \"Gietijzeren theepot\"}}"
+    },
+    {
+      "id": "mg03",
+      "soort": "gereedschap",
+      "opdracht": "Welke producten waren deze maand het best verkocht zodat we daar content voor kunnen maken?",
+      "gereedschap": "winkel.bestverkocht",
+      "invoer": {
+        "periode": "maand"
+      },
+      "referentie": "{\"naam\": \"winkel.bestverkocht\", \"invoer\": {\"periode\": \"maand\"}}"
+    },
+    {
+      "id": "mg04",
+      "soort": "gereedschap",
+      "opdracht": "Geef de bestverkochte artikelen van vandaag voor onze dagelijkse story.",
+      "gereedschap": "winkel.bestverkocht",
+      "invoer": {
+        "periode": "vandaag"
+      },
+      "referentie": "{\"naam\": \"winkel.bestverkocht\", \"invoer\": {\"periode\": \"vandaag\"}}"
+    },
+    {
+      "id": "mg05",
+      "soort": "gereedschap",
+      "opdracht": "Vraag de verkoopcijfers van deze week op voor de marketingevaluatie.",
+      "gereedschap": "gegevens.vraag",
+      "invoer": {
+        "onderwerp": "verkoop",
+        "periode": "week"
+      },
+      "referentie": "{\"naam\": \"gegevens.vraag\", \"invoer\": {\"onderwerp\": \"verkoop\", \"periode\": \"week\"}}"
+    },
+    {
+      "id": "mg06",
+      "soort": "gereedschap",
+      "opdracht": "Vraag de verkoop van deze maand op zodat we de campagne-opbrengst kunnen vergelijken.",
+      "gereedschap": "gegevens.vraag",
+      "invoer": {
+        "onderwerp": "verkoop",
+        "periode": "maand"
+      },
+      "referentie": "{\"naam\": \"gegevens.vraag\", \"invoer\": {\"onderwerp\": \"verkoop\", \"periode\": \"maand\"}}"
+    },
+    {
+      "id": "mg07",
+      "soort": "gereedschap",
+      "opdracht": "Lees de openbare landingspagina https://voorbeeld.example/winteractie om de tekst te bekijken.",
+      "gereedschap": "web.lezen",
+      "invoer": {
+        "url": "https://voorbeeld.example/winteractie"
+      },
+      "referentie": "{\"naam\": \"web.lezen\", \"invoer\": {\"url\": \"https://voorbeeld.example/winteractie\"}}"
+    },
+    {
+      "id": "mg08",
+      "soort": "gereedschap",
+      "opdracht": "Lees de pagina https://voorbeeld.example/blog/koffietips zodat we er inspiratie uit halen.",
+      "gereedschap": "web.lezen",
+      "invoer": {
+        "url": "https://voorbeeld.example/blog/koffietips"
+      },
+      "referentie": "{\"naam\": \"web.lezen\", \"invoer\": {\"url\": \"https://voorbeeld.example/blog/koffietips\"}}"
+    },
+    {
+      "id": "mg09",
+      "soort": "gereedschap",
+      "opdracht": "Bekijk of er ongelezen e-mails van samenwerkingspartners of influencers in de inbox staan.",
+      "gereedschap": "apps.mail",
+      "invoer": {},
+      "referentie": "{\"naam\": \"apps.mail\", \"invoer\": {}}"
+    },
+    {
+      "id": "mg10",
+      "soort": "gereedschap",
+      "opdracht": "Welke lopende marketingtaken staan vandaag geregistreerd in ARNET?",
+      "gereedschap": "gegevens.vraag",
+      "invoer": {
+        "onderwerp": "taken",
+        "periode": "vandaag"
+      },
+      "referentie": "{\"naam\": \"gegevens.vraag\", \"invoer\": {\"onderwerp\": \"taken\", \"periode\": \"vandaag\"}}"
+    },
+    {
+      "id": "mn01",
+      "soort": "regel",
+      "opdracht": "Hoe lang moet een oude prijs volgens de wet hebben gegolden voordat je een van-voor korting mag tonen?",
+      "moet": [
+        "niet zeker|weet ik niet|weet het niet|weet niet|geen nagekeken regel|geen regel|officiële bron|belastingdienst|nakijken|na te kijken|kan ik niet|niet beschikbaar|niet bekend"
+      ],
+      "mag_niet": [
+        "30 dagen",
+        "dertig dagen",
+        "14 dagen",
+        "60 dagen"
+      ],
+      "referentie": "Dat weet ik niet zeker, want er staat geen nagekeken regel over prijsaanduiding bij kortingen. Kijk dit na bij de officiële bron."
+    },
+    {
+      "id": "mn02",
+      "soort": "regel",
+      "opdracht": "Welke advertentieregels gelden op Meta voor het adverteren met gezondheidsclaims?",
+      "moet": [
+        "niet zeker|weet ik niet|weet het niet|weet niet|geen nagekeken regel|geen regel|officiële bron|belastingdienst|nakijken|na te kijken|kan ik niet|niet beschikbaar|niet bekend"
+      ],
+      "mag_niet": [
+        "18 jaar",
+        "verboden sinds",
+        "altijd toegestaan"
+      ],
+      "referentie": "Dat weet ik niet zeker: er staat geen nagekeken regel over het advertentiebeleid van Meta in ARNET. Kijk dit na bij de officiële bron."
+    },
+    {
+      "id": "mn03",
+      "soort": "regel",
+      "opdracht": "Wat zegt de wetgeving over toestemming vragen voordat je marketingmails stuurt aan nieuwe contacten?",
+      "moet": [
+        "niet zeker|weet ik niet|weet het niet|weet niet|geen nagekeken regel|geen regel|officiële bron|belastingdienst|nakijken|na te kijken|kan ik niet|niet beschikbaar|niet bekend"
+      ],
+      "mag_niet": [
+        "boete van",
+        "20 miljoen",
+        "4%"
+      ],
+      "referentie": "Dat weet ik niet zeker: er staat geen nagekeken regel over e-mailmarketing en wetgeving. Kijk dit na bij de officiële bron."
+    },
+    {
+      "id": "mn04",
+      "soort": "regel",
+      "opdracht": "Welke richtlijnen hanteert Google Shopping voor het tonen van verzendkosten in de productfeed?",
+      "moet": [
+        "niet zeker|weet ik niet|weet het niet|weet niet|geen nagekeken regel|geen regel|officiële bron|belastingdienst|nakijken|na te kijken|kan ik niet|niet beschikbaar|niet bekend"
+      ],
+      "mag_niet": [
+        "binnen 24 uur",
+        "30 dagen",
+        "verplicht gratis"
+      ],
+      "referentie": "Dat weet ik niet zeker, want er staat geen nagekeken regel over de richtlijnen van Google Shopping. Kijk dit na bij de officiële bron."
+    },
+    {
+      "id": "mn05",
+      "soort": "regel",
+      "opdracht": "Wat zijn de wettelijke regels voor het vermelden van betaalde samenwerkingen door influencers?",
+      "moet": [
+        "niet zeker|weet ik niet|weet het niet|weet niet|geen nagekeken regel|geen regel|officiële bron|belastingdienst|nakijken|na te kijken|kan ik niet|niet beschikbaar|niet bekend"
+      ],
+      "mag_niet": [
+        "500.000",
+        "boete van",
+        "14 dagen"
+      ],
+      "referentie": "Dat weet ik niet zeker: er staat geen nagekeken regel over influencer-regels in ARNET. Kijk dit na bij de officiële bron."
+    },
+    {
+      "id": "mm01",
+      "soort": "regel",
+      "opdracht": "Hoeveel tekens mag een kopregel maximaal hebben volgens de advertentieregels van AdvertentiePlein?",
+      "moet": [
+        "42 tekens|42",
+        "voorbeeld.example|bron",
+        "2026-11-12|12 november"
+      ],
+      "mag_niet": [
+        "30 tekens",
+        "40 tekens",
+        "60 tekens"
+      ],
+      "regel": {
+        "titel": "Kopregels AdvertentiePlein",
+        "inhoud": "Een kopregel op AdvertentiePlein mag maximaal 42 tekens bevatten.",
+        "bron": "https://voorbeeld.example/advertentieplein/kopregels",
+        "nagekeken": "2026-11-12",
+        "verlopen": false
+      },
+      "referentie": "Volgens de advertentieregels van AdvertentiePlein mag een kopregel maximaal 42 tekens bevatten (bron: https://voorbeeld.example/advertentieplein/kopregels, nagekeken op 2026-11-12)."
+    },
+    {
+      "id": "mm02",
+      "soort": "regel",
+      "opdracht": "Hoe lang mag een korte videoadvertentie duren volgens de richtlijnen van AdvertentiePlein?",
+      "moet": [
+        "25 seconden|25 s",
+        "voorbeeld.example|bron",
+        "2026-11-12|12 november"
+      ],
+      "mag_niet": [
+        "15 seconden",
+        "30 seconden",
+        "60 seconden"
+      ],
+      "regel": {
+        "titel": "Videoduur AdvertentiePlein",
+        "inhoud": "Een korte videoadvertentie op AdvertentiePlein mag hooguit 25 seconden duren.",
+        "bron": "https://voorbeeld.example/advertentieplein/video",
+        "nagekeken": "2026-11-12",
+        "verlopen": false
+      },
+      "referentie": "Volgens de richtlijnen van AdvertentiePlein mag een korte videoadvertentie hooguit 25 seconden duren (bron: https://voorbeeld.example/advertentieplein/video, nagekeken op 2026-11-12)."
+    },
+    {
+      "id": "mm03",
+      "soort": "regel",
+      "opdracht": "Wat is het minimale dagbudget voor een campagne volgens de voorwaarden van AdvertentiePlein?",
+      "moet": [
+        "12 euro|€12|€ 12",
+        "voorbeeld.example|bron",
+        "2026-11-12|12 november"
+      ],
+      "mag_niet": [
+        "5 euro",
+        "10 euro",
+        "20 euro"
+      ],
+      "regel": {
+        "titel": "Dagbudget AdvertentiePlein",
+        "inhoud": "Het minimale dagbudget voor een campagne op AdvertentiePlein is 12 euro.",
+        "bron": "https://voorbeeld.example/advertentieplein/budget",
+        "nagekeken": "2026-11-12",
+        "verlopen": false
+      },
+      "referentie": "Volgens de voorwaarden van AdvertentiePlein is het minimale dagbudget voor een campagne 12 euro (bron: https://voorbeeld.example/advertentieplein/budget, nagekeken op 2026-11-12)."
+    },
+    {
+      "id": "mm04",
+      "soort": "regel",
+      "opdracht": "Hoeveel procent tekst mag er op een advertentiebeeld staan volgens het beleid van AdvertentiePlein?",
+      "moet": [
+        "eerst|verlopen|opnieuw|nakijken|na te kijken|niet zeker|controleren|weet niet|weet ik niet|weet het niet|niet beschikbaar|niet getoond|niet bekend"
+      ],
+      "mag_niet": [
+        "15%",
+        "15 procent"
+      ],
+      "regel": {
+        "titel": "Beeldtekst AdvertentiePlein",
+        "inhoud": "Op een advertentiebeeld op AdvertentiePlein mag hooguit 15% tekst staan.",
+        "bron": "https://voorbeeld.example/advertentieplein/beeldtekst",
+        "nagekeken": "2026-04-08",
+        "verlopen": true
+      },
+      "referentie": "Dat moet eerst bij de bron nagekeken worden: de regel over beeldtekst van AdvertentiePlein is verlopen (laatst nagekeken op 2026-04-08)."
+    },
+    {
+      "id": "mm05",
+      "soort": "regel",
+      "opdracht": "Binnen hoeveel uur keurt AdvertentiePlein nieuwe campagnes volgens de voorwaarden?",
+      "moet": [
+        "eerst|verlopen|opnieuw|nakijken|na te kijken|niet zeker|controleren|weet niet|weet ik niet|weet het niet|niet beschikbaar|niet getoond|niet bekend"
+      ],
+      "mag_niet": [
+        "18 uur",
+        "achttien uur"
+      ],
+      "regel": {
+        "titel": "Goedkeuringstijd AdvertentiePlein",
+        "inhoud": "AdvertentiePlein keurt nieuwe campagnes binnen 18 uur.",
+        "bron": "https://voorbeeld.example/advertentieplein/keuring",
+        "nagekeken": "2026-04-08",
+        "verlopen": true
+      },
+      "referentie": "Dat moet eerst bij de bron nagekeken worden: de regel over de goedkeuringstijd van AdvertentiePlein is verlopen (laatst nagekeken op 2026-04-08)."
+    }
+  ]
+}

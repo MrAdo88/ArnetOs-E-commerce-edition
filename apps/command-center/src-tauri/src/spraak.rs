@@ -10,6 +10,14 @@ fn b64() -> base64::engine::GeneralPurpose {
     base64::engine::general_purpose::STANDARD
 }
 
+/// B433 (Harness 2.0): leg een spraakstap-meting best-effort vast in de kern (`tool_timings`),
+/// zonder spraak ooit te laten falen als de database bezet is.
+fn record_timing(p: &store::Paths, step: &str, ms: i64, ok: bool) {
+    if let Ok(conn) = arnet_core::db::open(p) {
+        let _ = arnet_core::werk::record_speech_timing(&conn, step, ms, ok);
+    }
+}
+
 #[tauri::command]
 pub async fn voice_status() -> Result<SpeechStatus, String> {
     let p = paths()?;
@@ -146,7 +154,14 @@ pub async fn voice_transcribe(audio: String, lang: String) -> Result<String, Str
     let wav = b64().decode(audio.as_bytes()).map_err(|_| "De opname is beschadigd".to_string())?;
     let p = paths()?;
     let settings = store::load_settings(&p)?;
-    blocking(move || spraak::transcribe_auto(&p, &settings, &wav, &lang).map(|t| t.text)).await
+    blocking(move || {
+        let started = std::time::Instant::now();
+        let res = spraak::transcribe_auto(&p, &settings, &wav, &lang);
+        let ms = res.as_ref().map(|t| i64::try_from(t.ms).unwrap_or(i64::MAX)).unwrap_or_else(|_| i64::try_from(started.elapsed().as_millis()).unwrap_or(i64::MAX));
+        record_timing(&p, "spraak.luisteren", ms, res.is_ok());
+        res.map(|t| t.text)
+    })
+    .await
 }
 
 /// Zoals `voice_transcribe`, met model, motor en rekentijd voor de stemdiagnose (B177). `local_only` (B388):
@@ -159,14 +174,28 @@ pub async fn voice_transcribe_timed(audio: String, lang: String, local_only: Opt
     let wav = b64().decode(audio.as_bytes()).map_err(|_| "De opname is beschadigd".to_string())?;
     let p = paths()?;
     let settings = store::load_settings(&p)?;
-    blocking(move || spraak::transcribe_auto_opts(&p, &settings, &wav, &lang, local_only.unwrap_or(false))).await
+    blocking(move || {
+        let started = std::time::Instant::now();
+        let res = spraak::transcribe_auto_opts(&p, &settings, &wav, &lang, local_only.unwrap_or(false));
+        let ms = res.as_ref().map(|t| i64::try_from(t.ms).unwrap_or(i64::MAX)).unwrap_or_else(|_| i64::try_from(started.elapsed().as_millis()).unwrap_or(i64::MAX));
+        record_timing(&p, "spraak.luisteren", ms, res.is_ok());
+        res
+    })
+    .await
 }
 
 /// Tekst voorlezen; geeft WAV (base64) terug om in de app af te spelen.
 #[tauri::command]
 pub async fn voice_speak(text: String, voice: String, speed: f32) -> Result<String, String> {
     let p = paths()?;
-    let wav = blocking(move || spraak::speak(&p, &voice, &text, speed)).await?;
+    let wav = blocking(move || {
+        let started = std::time::Instant::now();
+        let res = spraak::speak(&p, &voice, &text, speed);
+        let ms = i64::try_from(started.elapsed().as_millis()).unwrap_or(i64::MAX);
+        record_timing(&p, "spraak.voorlezen", ms, res.is_ok());
+        res
+    })
+    .await?;
     Ok(b64().encode(wav))
 }
 
@@ -190,8 +219,12 @@ pub async fn voice_speak_stream(text: String, lang: String, speed: f32, voice: O
     let settings = store::load_settings(&p)?;
     let gen = EL_GEN.fetch_add(1, Ordering::SeqCst) + 1;
     blocking(move || {
+        let started = std::time::Instant::now();
         let mut send = |chunk: &[u8]| EL_GEN.load(Ordering::SeqCst) == gen && on_audio.send(b64().encode(chunk)).is_ok();
-        arnet_core::elevenlabs::speak_stream(&p, &settings, arnet_core::elevenlabs::API, &text, speed, &lang, voice.as_ref(), &mut send)
+        let res = arnet_core::elevenlabs::speak_stream(&p, &settings, arnet_core::elevenlabs::API, &text, speed, &lang, voice.as_ref(), &mut send);
+        let ms = i64::try_from(started.elapsed().as_millis()).unwrap_or(i64::MAX);
+        record_timing(&p, "spraak.voorlezen_stream", ms, res.is_ok());
+        res
     })
     .await
 }

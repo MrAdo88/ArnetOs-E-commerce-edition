@@ -3,7 +3,7 @@ import { useApp } from "../App";
 import { errorText } from "../lib/api";
 import { formatDateTime } from "../lib/format";
 import { localDay, ruleStale, RULE_STALE_DAYS } from "../lib/rules";
-import type { Agent, AgentConfig, EvalMethod, EvalOverview, EvalResult, ImproveOverview, ImprovePolicy, Improvement, Memory, MemoryKind, NewMemory } from "../lib/types";
+import type { Agent, AgentConfig, EvalMethod, EvalMode, EvalOverview, EvalResult, ImproveOverview, ImprovePolicy, Improvement, Memory, MemoryKind, ModelCompareReport, NewMemory } from "../lib/types";
 
 const KINDS: [MemoryKind, string][] = [
   ["feit", "Feit"],
@@ -108,6 +108,7 @@ export function MemoryTab({ agent }: { agent: Agent }) {
   const [items, setItems] = useState<Memory[]>([]);
   const [form, setForm] = useState<NewMemory>(emptyMemory(agent.id));
   const [editing, setEditing] = useState<number | null>(null);
+  const [onlyStale, setOnlyStale] = useState(false);
   const load = useCallback(async () => setItems(await backend.memoryList(agent.id)), [backend, agent.id]);
   const { message, setMessage, busy, run } = useRunner(load);
 
@@ -117,6 +118,8 @@ export function MemoryTab({ agent }: { agent: Agent }) {
 
   const proposals = items.filter((m) => !m.approved);
   const known = items.filter((m) => m.approved);
+  const staleKnown = known.filter((m) => ruleStale(m.checked_at));
+  const visibleKnown = onlyStale && staleKnown.length > 0 ? staleKnown : known;
 
   const row = (m: Memory) => (
     <li key={m.id}>
@@ -175,8 +178,31 @@ export function MemoryTab({ agent }: { agent: Agent }) {
           <ul className="stack">{proposals.map(row)}</ul>
         </>
       )}
-      <h3>Bekende kennis</h3>
-      {known.length === 0 ? <p className="muted">Nog niets vastgelegd.</p> : <ul className="stack">{known.map(row)}</ul>}
+      {staleKnown.length > 0 && (
+        <div className="card stack" role="status" aria-label="Verlopen regels">
+          <div className="row between wrap">
+            <div>
+              <strong>
+                {staleKnown.length === 1
+                  ? "1 goedgekeurde regel is verlopen"
+                  : `${staleKnown.length} goedgekeurde regels zijn verlopen`}
+              </strong>
+              <p className="muted">
+                Langer dan {RULE_STALE_DAYS} dagen niet nagekeken. Agents gebruiken ze niet als feit totdat je de bron nakijkt en op &ldquo;Bron nagekeken, klopt nog&rdquo; klikt (of de regel wijzigt).
+              </p>
+            </div>
+            <button
+              type="button"
+              className="btn ghost"
+              onClick={() => setOnlyStale((v) => !v)}
+            >
+              {onlyStale ? "Alle kennis tonen" : "Alleen verlopen regels tonen"}
+            </button>
+          </div>
+        </div>
+      )}
+      <h3>{onlyStale && staleKnown.length > 0 ? `Verlopen regels (${staleKnown.length})` : "Bekende kennis"}</h3>
+      {visibleKnown.length === 0 ? <p className="muted">Nog niets vastgelegd.</p> : <ul className="stack">{visibleKnown.map(row)}</ul>}
 
       <ShareKnowledge agent={agent} onSaved={load} />
 
@@ -292,9 +318,19 @@ export function MemoryTab({ agent }: { agent: Agent }) {
 export function EvalTab({ agent, draft, changed }: { agent: Agent; draft: AgentConfig; changed: boolean }) {
   const { backend } = useApp();
   const [data, setData] = useState<EvalOverview | null>(null);
-  const [form, setForm] = useState<{ name: string; prompt: string; expected: string; method: EvalMethod }>({ name: "", prompt: "", expected: "", method: "bevat" });
+  const [form, setForm] = useState<{ name: string; prompt: string; expected: string; method: EvalMethod; mode: EvalMode; tools: string }>({
+    name: "",
+    prompt: "",
+    expected: "",
+    method: "bevat",
+    mode: "antwoord",
+    tools: "",
+  });
   const [open, setOpen] = useState<number | null>(null);
   const [results, setResults] = useState<EvalResult[]>([]);
+  const [cmpProvider, setCmpProvider] = useState<string>("ollama");
+  const [cmpModel, setCmpModel] = useState<string>("");
+  const [compare, setCompare] = useState<ModelCompareReport | null>(null);
   const load = useCallback(async () => setData(await backend.evalOverview(agent.id)), [backend, agent.id]);
   const { message, setMessage, busy, run } = useRunner(load);
 
@@ -322,6 +358,15 @@ export function EvalTab({ agent, draft, changed }: { agent: Agent; draft: AgentC
         het kost en hoe lang het duurt. Zo vergelijk je eerlijk een nieuwe instelling met de huidige, voordat je opslaat. Het AI-gebruik telt
         mee in het budget van de agent.
       </p>
+      <p className="muted">
+        Agentbenchmark: kies bij Soort "Werkstroom" om te meten of de agent een opdracht echt kan uitvoeren. Dan plant hij, gebruikt hij
+        gereedschap en keurt de gewone eindcontrole het resultaat. Alleen gratis lees-gereedschap; er wordt niets veranderd of verstuurd. Bij
+        de uitslag zie je elke stap (het spoor). Werkstroomgevallen draaien alleen met de opgeslagen instelling.
+      </p>
+      <p className="muted">
+        Kennismeting: kies bij Soort "Kennis terugvinden" om te meten of de agent bij een vraag de juiste kennis meekrijgt uit zijn
+        geheugen en de Learning Studio. Er wordt geen AI gebruikt en het kost niets; je ziet welke stukken kennis gevonden zijn en op welke plek.
+      </p>
       {data.regression && (
         <p className="error-text" role="alert">
           {data.regression}
@@ -333,8 +378,11 @@ export function EvalTab({ agent, draft, changed }: { agent: Agent; draft: AgentC
         {data.cases.map((c) => (
           <li key={c.id}>
             <strong>{c.name}</strong> <span className="badge off">{c.method === "bevat" ? "moet bevatten" : "AI-oordeel"}</span>
+            {c.mode === "werkstroom" && <span className="badge">werkstroom</span>}
+            {c.mode === "kennis" && <span className="badge">kennis</span>}
             <div className="pre-line">{c.prompt}</div>
             <div className="card-note">Goed als: {c.expected}</div>
+            {c.mode === "werkstroom" && c.tools && <div className="card-note">Moet gebruiken: {c.tools}</div>}
             <button className="btn ghost" disabled={busy} onClick={() => run(async () => (await backend.evalDeleteCase(c.id), `Testgeval "${c.name}" verwijderd.`))}>
               Verwijderen
             </button>
@@ -348,18 +396,32 @@ export function EvalTab({ agent, draft, changed }: { agent: Agent; draft: AgentC
         </label>
         <label className="field">
           <span>Beoordeling</span>
-          <select aria-label="Beoordeling" value={form.method} onChange={(e) => setForm({ ...form, method: e.target.value as EvalMethod })}>
+          <select aria-label="Beoordeling" value={form.mode === "kennis" ? "bevat" : form.method} disabled={form.mode === "kennis"} onChange={(e) => setForm({ ...form, method: e.target.value as EvalMethod })}>
             <option value="bevat">Antwoord moet woorden bevatten</option>
             <option value="ai-oordeel">AI beoordeelt tegen criteria</option>
           </select>
         </label>
+        <label className="field">
+          <span>Soort</span>
+          <select aria-label="Soort testgeval" value={form.mode} onChange={(e) => setForm({ ...form, mode: e.target.value as EvalMode })}>
+            <option value="antwoord">Alleen een antwoord</option>
+            <option value="werkstroom">Werkstroom (echt uitvoeren, alleen lezen)</option>
+            <option value="kennis">Kennis terugvinden (zonder AI)</option>
+          </select>
+        </label>
       </div>
+      {form.mode === "werkstroom" && (
+        <label className="field">
+          <span>Gereedschap dat gebruikt moet worden (optioneel, gescheiden door komma's, bijv. gegevens.vraag)</span>
+          <input aria-label="Verplicht gereedschap" value={form.tools} onChange={(e) => setForm({ ...form, tools: e.target.value })} />
+        </label>
+      )}
       <label className="field">
         <span>Testvraag</span>
         <textarea aria-label="Testvraag evaluatie" rows={2} value={form.prompt} onChange={(e) => setForm({ ...form, prompt: e.target.value })} />
       </label>
       <label className="field">
-        <span>{form.method === "bevat" ? "Moet bevatten (gescheiden door komma's)" : "Criteria voor een goed antwoord"}</span>
+        <span>{form.mode === "kennis" ? "Moet gevonden worden (woorden of brontitel, gescheiden door komma's; een bedrag als 4,50 blijft heel)" : form.method === "bevat" ? "Moet bevatten (gescheiden door komma's; een bedrag als 4,50 blijft heel)" : "Criteria voor een goed antwoord"}</span>
         <input aria-label="Verwacht antwoord" value={form.expected} onChange={(e) => setForm({ ...form, expected: e.target.value })} />
       </label>
       <div className="row">
@@ -368,8 +430,8 @@ export function EvalTab({ agent, draft, changed }: { agent: Agent; draft: AgentC
           disabled={busy || !form.name.trim() || !form.prompt.trim() || !form.expected.trim()}
           onClick={() =>
             run(async () => {
-              const c = await backend.evalAddCase(agent.id, form.name, form.prompt, form.expected, form.method);
-              setForm({ ...form, name: "", prompt: "", expected: "" });
+              const c = await backend.evalAddCase(agent.id, form.name, form.prompt, form.expected, form.mode === "kennis" ? "bevat" : form.method, form.mode, form.mode === "werkstroom" ? form.tools : "");
+              setForm({ ...form, name: "", prompt: "", expected: "", tools: "" });
               return `Testgeval "${c.name}" toegevoegd.`;
             })
           }
@@ -391,6 +453,97 @@ export function EvalTab({ agent, draft, changed }: { agent: Agent; draft: AgentC
         )}
       </div>
       <Status message={message} />
+
+      {data.cases.some((c) => c.mode === "antwoord" || c.mode === "kennis") && (
+        <div className="stack">
+          <h3>Modellen vergelijken (A/B, zonder opslaan)</h3>
+          <p className="muted">
+            Draai dezelfde antwoord- en kennisgevallen naast elkaar op het opgeslagen model van deze agent en een ander model (bijv.{" "}
+            <code>mule:v0.2</code> of <code>qwen2.5:7b</code>). De opgeslagen instellingen van de agent worden niet gewijzigd.
+          </p>
+          <div className="grid three">
+            <label className="field">
+              <span>Aanbieder kandidaat</span>
+              <select aria-label="Aanbieder modelvergelijking" value={cmpProvider} onChange={(e) => setCmpProvider(e.target.value)}>
+                <option value="ollama">Ollama (lokaal)</option>
+                <option value="anthropic">Claude (Anthropic)</option>
+                <option value="openai">OpenAI</option>
+                <option value="gemini">Google Gemini</option>
+                <option value="openrouter">OpenRouter</option>
+                <option value="mistral">Mistral</option>
+                <option value="deepseek">DeepSeek</option>
+                <option value="xai">xAI (Grok)</option>
+                <option value="groq">Groq</option>
+              </select>
+            </label>
+            <label className="field">
+              <span>Model kandidaat</span>
+              <input
+                aria-label="Model voor vergelijking"
+                placeholder="bijv. mule:v0.2 of qwen2.5:7b"
+                value={cmpModel}
+                onChange={(e) => setCmpModel(e.target.value)}
+              />
+            </label>
+            <div className="field" style={{ alignSelf: "end" }}>
+              <button
+                type="button"
+                className="btn ghost"
+                disabled={busy || !cmpModel.trim()}
+                onClick={() =>
+                  run(async () => {
+                    const rep = await backend.evalCompareModels(agent.id, cmpProvider, cmpModel.trim());
+                    setCompare(rep);
+                    const sign = rep.score_delta > 0 ? "+" : "";
+                    return `Modelvergelijking: ${rep.baseline_label} (${rep.baseline_run.score}%) vs ${rep.candidate_label} (${rep.candidate_run.score}%, ${sign}${rep.score_delta} pt).`;
+                  })
+                }
+              >
+                Vergelijk modellen
+              </button>
+            </div>
+          </div>
+          {compare && (
+            <div className="stack" aria-label="Resultaat modelvergelijking">
+              <div className="row">
+                <span className="badge off">Huidig: {compare.baseline_label} — {compare.baseline_run.score}%</span>
+                <span className={`badge ${compare.score_delta > 0 ? "ok" : compare.score_delta < 0 ? "danger" : "off"}`}>
+                  Kandidaat: {compare.candidate_label} — {compare.candidate_run.score}% ({compare.score_delta > 0 ? "+" : ""}{compare.score_delta} pt)
+                </span>
+                <span className="muted">
+                  Tijdsverschil: {compare.duration_delta_ms >= 0 ? "+" : ""}{(compare.duration_delta_ms / 1000).toFixed(1)} s · Tokens: {compare.tokens_delta >= 0 ? "+" : ""}{compare.tokens_delta}
+                </span>
+              </div>
+              <table className="log-table">
+                <thead>
+                  <tr>
+                    <th>Testgeval</th>
+                    <th>Huidig</th>
+                    <th>Kandidaat</th>
+                  </tr>
+                </thead>
+                <tbody>
+                  {compare.cases.map((c) => (
+                    <tr key={c.case_id}>
+                      <td>
+                        <strong>{c.case_name}</strong> {c.changed && <span className="badge">verschil</span>}
+                      </td>
+                      <td>
+                        <span className={`badge ${c.baseline_passed ? "ok" : "danger"}`}>{c.baseline_passed ? "Geslaagd" : "Niet geslaagd"}</span>{" "}
+                        <span className="muted">{c.baseline_reason}</span>
+                      </td>
+                      <td>
+                        <span className={`badge ${c.candidate_passed ? "ok" : "danger"}`}>{c.candidate_passed ? "Geslaagd" : "Niet geslaagd"}</span>{" "}
+                        <span className="muted">{c.candidate_reason}</span>
+                      </td>
+                    </tr>
+                  ))}
+                </tbody>
+              </table>
+            </div>
+          )}
+        </div>
+      )}
 
       {data.runs.length > 0 && (
         <table className="log-table">
@@ -417,12 +570,29 @@ export function EvalTab({ agent, draft, changed }: { agent: Agent; draft: AgentC
                         <li key={x.case_id}>
                           <span className={`badge ${x.passed ? "ok" : "danger"}`}>{x.passed ? "Geslaagd" : "Niet geslaagd"}</span> {x.case_name}: {x.reason}
                           {x.output && <div className="pre-line card-note">{x.output}</div>}
+                          {x.spoor.length > 0 && (
+                            <details>
+                              <summary>Spoor ({x.spoor.length} stappen)</summary>
+                              <ol>
+                                {x.spoor.map((st, i) => (
+                                  <li key={i}>
+                                    <span className={`badge ${st.ok ? "ok" : "danger"}`}>{st.soort}</span>
+                                    {st.gereedschap && <code> {st.gereedschap}</code>}
+                                    {st.model && <span className="muted"> ({st.model})</span>} {st.uitkomst}
+                                  </li>
+                                ))}
+                              </ol>
+                            </details>
+                          )}
                         </li>
                       ))}
                     </ul>
                   )}
                 </td>
-                <td>{r.config_label}</td>
+                <td>
+                  {r.config_label}
+                  {r.scope === "antwoorden" && <span className="muted"> (alleen antwoorden)</span>}
+                </td>
                 <td>
                   {r.passed}/{r.cases} ({r.score}%)
                 </td>

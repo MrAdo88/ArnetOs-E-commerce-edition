@@ -303,6 +303,300 @@ pub fn overview(conn: &Connection) -> Result<Overview, String> {
     Ok(Overview { paused: paused(conn)?, actions: ACTIONS.iter().map(|(a, b)| (a.to_string(), b.to_string())).collect(), rules: rules(conn)?, recent })
 }
 
+// ---------------------------------------------------------------------------------------------------------------
+// B415 (vervolg B397, docs/ARIA-FEEDBACK.md):
+// 1) Uitgestelde tweede nacontrole (≥ 5 minuten na uitvoering) voor winkelacties (Shopify, WooCommerce, bol.com, Amazon).
+//    Leest alleen terug via `Performer::verify`; herhaalt NOOIT een schrijfactie (B204).
+//    Een eerdere `onzeker`-actie (bijv. Amazon-verwerkingstijd) die nu klopt wordt netjes `gedaan`.
+// 2) Eind-van-de-dagcontrole (vanaf 18:00 lokale tijd, hooguit 1× per dag) voor alle vandaag zelfstandig uitgevoerde
+//    winkelroutines (`routine = 1`), plus handmatige knop `recheck_now`.
+
+const DELAYED_MIN_SECS: i64 = 5 * 60;
+const DELAYED_MAX_SECS: i64 = 24 * 3600;
+const EOD_HOUR: u32 = 18;
+
+#[derive(Clone, Debug, PartialEq, Serialize)]
+pub struct RecheckItem {
+    pub action_id: i64,
+    pub app: String,
+    pub title: String,
+    pub routine: bool,
+    /// "bevestigd" | "opgewaardeerd" | "afwijking" | "overgeslagen"
+    pub outcome: String,
+    pub detail: String,
+}
+
+#[derive(Clone, Debug, Default, PartialEq, Serialize)]
+pub struct RecheckReport {
+    pub checked: usize,
+    pub confirmed: usize,
+    pub promoted: usize,
+    pub mismatches: usize,
+    pub skipped: usize,
+    pub items: Vec<RecheckItem>,
+}
+
+#[derive(Clone, Debug, Default, Serialize, serde::Deserialize)]
+struct RecheckState {
+    delayed_checked: Vec<i64>,
+    last_eod_day: String,
+}
+
+fn recheck_state_path(paths: &Paths) -> std::path::PathBuf {
+    paths.data_dir.join("nacontrole-standen.json")
+}
+
+fn load_recheck_state(paths: &Paths) -> RecheckState {
+    std::fs::read_to_string(recheck_state_path(paths))
+        .ok()
+        .and_then(|s| serde_json::from_str(&s).ok())
+        .unwrap_or_default()
+}
+
+fn save_recheck_state(paths: &Paths, state: &RecheckState) {
+    let path = recheck_state_path(paths);
+    if let Some(parent) = path.parent() {
+        let _ = std::fs::create_dir_all(parent);
+    }
+    if let Ok(json) = serde_json::to_string_pretty(state) {
+        let tmp = path.with_extension("json.tmp");
+        if std::fs::write(&tmp, json).is_ok() {
+            let _ = std::fs::rename(&tmp, &path);
+        }
+    }
+}
+
+struct Candidate {
+    action_id: i64,
+    app: String,
+    kind: String,
+    title: String,
+    payload: Value,
+    status: String,
+    updated_at: String,
+    routine: bool,
+}
+
+fn load_candidates(conn: &Connection, since_iso: &str, routine_only: bool) -> Result<Vec<Candidate>, String> {
+    let sql = if routine_only {
+        "SELECT a.id, a.app, a.kind, a.title, a.payload, a.status, a.updated_at, b.routine
+         FROM business_ops b JOIN app_actions a ON a.id = b.action_id
+         WHERE b.routine = 1 AND a.status IN ('gedaan', 'onzeker') AND a.updated_at >= ?1
+         ORDER BY a.id DESC LIMIT 50"
+    } else {
+        "SELECT a.id, a.app, a.kind, a.title, a.payload, a.status, a.updated_at, b.routine
+         FROM business_ops b JOIN app_actions a ON a.id = b.action_id
+         WHERE a.status IN ('gedaan', 'onzeker') AND a.updated_at >= ?1
+         ORDER BY a.id DESC LIMIT 50"
+    };
+    let mut stmt = conn.prepare(sql).map_err(err)?;
+    let rows = stmt
+        .query_map([since_iso], |r| {
+            let raw: String = r.get(4)?;
+            Ok(Candidate {
+                action_id: r.get(0)?,
+                app: r.get(1)?,
+                kind: r.get(2)?,
+                title: r.get(3)?,
+                payload: serde_json::from_str(&raw).unwrap_or(Value::Null),
+                status: r.get(5)?,
+                updated_at: r.get(6)?,
+                routine: r.get(7)?,
+            })
+        })
+        .map_err(err)?
+        .collect::<Result<Vec<_>, _>>()
+        .map_err(err)?;
+    Ok(rows)
+}
+
+fn age_secs(iso: &str) -> Option<i64> {
+    chrono::DateTime::parse_from_rfc3339(iso).ok().map(|t| (chrono::Utc::now() - t.with_timezone(&chrono::Utc)).num_seconds())
+}
+
+fn recheck_candidates_with<F>(conn: &Connection, paths: &Paths, candidates: Vec<Candidate>, mut make_performer: F) -> Result<RecheckReport, String>
+where
+    F: FnMut(&str) -> Result<Box<dyn apps::Performer>, String>,
+{
+    if emergency_active(paths) {
+        return Err("Noodstop actief: nacontrole is uitgesteld zolang de noodstop aan staat.".into());
+    }
+    let mut report = RecheckReport::default();
+    for c in candidates {
+        let performer = match make_performer(&c.app) {
+            Ok(p) => p,
+            Err(e) => {
+                report.skipped += 1;
+                report.items.push(RecheckItem {
+                    action_id: c.action_id,
+                    app: c.app,
+                    title: c.title,
+                    routine: c.routine,
+                    outcome: "overgeslagen".into(),
+                    detail: e,
+                });
+                continue;
+            }
+        };
+        let Some(res) = performer.verify(&c.kind, &c.payload) else {
+            report.skipped += 1;
+            continue;
+        };
+        report.checked += 1;
+        match res {
+            Ok(detail) => {
+                if c.status == "onzeker" {
+                    conn.execute(
+                        "UPDATE app_actions SET status = 'gedaan', result = ?1, error = NULL, updated_at = ?2 WHERE id = ?3",
+                        params![detail, now(), c.action_id],
+                    )
+                    .map_err(err)?;
+                    let _ = append_log(paths, &c.app, "Nacontrole bevestigd", &format!("{} (#{}): {detail}", c.title, c.action_id));
+                    report.promoted += 1;
+                    report.items.push(RecheckItem {
+                        action_id: c.action_id,
+                        app: c.app,
+                        title: c.title,
+                        routine: c.routine,
+                        outcome: "opgewaardeerd".into(),
+                        detail,
+                    });
+                } else {
+                    let _ = append_log(paths, &c.app, "Nacontrole geslaagd", &format!("{} (#{}): {detail}", c.title, c.action_id));
+                    report.confirmed += 1;
+                    report.items.push(RecheckItem {
+                        action_id: c.action_id,
+                        app: c.app,
+                        title: c.title,
+                        routine: c.routine,
+                        outcome: "bevestigd".into(),
+                        detail,
+                    });
+                }
+            }
+            Err(reason) => {
+                conn.execute(
+                    "UPDATE app_actions SET status = 'onzeker', error = ?1, updated_at = ?2 WHERE id = ?3",
+                    params![reason, now(), c.action_id],
+                )
+                .map_err(err)?;
+                let _ = crate::notify::record_recheck_mismatch(conn, c.action_id, &c.app, &c.title, &reason);
+                let _ = append_log(paths, &c.app, "Nacontrole afwijking", &format!("{} (#{}): {reason}", c.title, c.action_id));
+                report.mismatches += 1;
+                report.items.push(RecheckItem {
+                    action_id: c.action_id,
+                    app: c.app,
+                    title: c.title,
+                    routine: c.routine,
+                    outcome: "afwijking".into(),
+                    detail: reason,
+                });
+            }
+        }
+    }
+    Ok(report)
+}
+
+/// B415: handmatige nacontrole van alle winkelacties uit de afgelopen 24 uur (alleen lezen, nooit opnieuw schrijven).
+pub fn recheck_now(conn: &Connection, paths: &Paths, settings: &crate::store::Settings, endpoints: &crate::ai::Endpoints) -> Result<RecheckReport, String> {
+    if emergency_active(paths) {
+        return Err("Noodstop actief: nacontrole is uitgesteld zolang de noodstop aan staat.".into());
+    }
+    let since = (chrono::Utc::now() - chrono::Duration::seconds(DELAYED_MAX_SECS)).to_rfc3339_opts(chrono::SecondsFormat::Secs, true);
+    let candidates = load_candidates(conn, &since, false)?;
+    let ids: Vec<i64> = candidates.iter().map(|c| c.action_id).collect();
+    let rep = recheck_candidates_with(conn, paths, candidates, |app| crate::apps_gebruik::performer(settings, endpoints, app))?;
+    if !ids.is_empty() {
+        let mut st = load_recheck_state(paths);
+        for id in ids {
+            if !st.delayed_checked.contains(&id) {
+                st.delayed_checked.push(id);
+            }
+        }
+        if st.delayed_checked.len() > 500 {
+            let cut = st.delayed_checked.len() - 500;
+            st.delayed_checked.drain(..cut);
+        }
+        save_recheck_state(paths, &st);
+    }
+    Ok(rep)
+}
+
+/// B415: automatische achtergrondcontrole voor de runtime:
+/// (1) uitgestelde tweede controle (≥ 5 min na uitvoering) per winkelactie, hooguit één keer;
+/// (2) eind-van-de-dagcontrole (vanaf 18:00 lokale tijd, hooguit 1× per dag) voor alle winkelroutines van vandaag.
+/// Doet 0 netwerkaanroepen als er geen kandidaten zijn of bij noodstop.
+pub fn recheck_if_due(conn: &Connection, paths: &Paths, settings: &crate::store::Settings, endpoints: &crate::ai::Endpoints) -> Result<RecheckReport, String> {
+    use chrono::Timelike;
+    if emergency_active(paths) {
+        return Ok(RecheckReport::default());
+    }
+    let now_local = chrono::Local::now();
+    recheck_if_due_at(conn, paths, now_local.hour(), &now_local.format("%Y-%m-%d").to_string(), |app| {
+        crate::apps_gebruik::performer(settings, endpoints, app)
+    })
+}
+
+fn recheck_if_due_at<F>(conn: &Connection, paths: &Paths, local_hour: u32, local_day: &str, make_performer: F) -> Result<RecheckReport, String>
+where
+    F: FnMut(&str) -> Result<Box<dyn apps::Performer>, String>,
+{
+    if emergency_active(paths) {
+        return Ok(RecheckReport::default());
+    }
+    let mut state = load_recheck_state(paths);
+    let since_24h = (chrono::Utc::now() - chrono::Duration::seconds(DELAYED_MAX_SECS)).to_rfc3339_opts(chrono::SecondsFormat::Secs, true);
+    let mut picked: Vec<Candidate> = Vec::new();
+    let mut delayed_ids: Vec<i64> = Vec::new();
+
+    for c in load_candidates(conn, &since_24h, false)? {
+        if state.delayed_checked.contains(&c.action_id) {
+            continue;
+        }
+        if age_secs(&c.updated_at).is_some_and(|a| a >= DELAYED_MIN_SECS) {
+            delayed_ids.push(c.action_id);
+            picked.push(c);
+        }
+    }
+
+    let run_eod = local_hour >= EOD_HOUR && state.last_eod_day != local_day;
+    let mut did_eod = false;
+    if run_eod {
+        let day_start = local_day_start();
+        let eod_list = load_candidates(conn, &day_start, true)?;
+        for c in eod_list {
+            if !picked.iter().any(|x| x.action_id == c.action_id) {
+                picked.push(c);
+            }
+        }
+        did_eod = true;
+    }
+
+    if picked.is_empty() {
+        if did_eod {
+            state.last_eod_day = local_day.to_string();
+            save_recheck_state(paths, &state);
+        }
+        return Ok(RecheckReport::default());
+    }
+
+    let report = recheck_candidates_with(conn, paths, picked, make_performer)?;
+    for id in delayed_ids {
+        if !state.delayed_checked.contains(&id) {
+            state.delayed_checked.push(id);
+        }
+    }
+    if state.delayed_checked.len() > 500 {
+        let cut = state.delayed_checked.len() - 500;
+        state.delayed_checked.drain(..cut);
+    }
+    if did_eod {
+        state.last_eod_day = local_day.to_string();
+    }
+    save_recheck_state(paths, &state);
+    Ok(report)
+}
+
 #[cfg(test)]
 pub mod tests {
     use super::*;
@@ -406,5 +700,106 @@ pub mod tests {
         // Na 30 minuten mag de afgeronde wijziging wel opnieuw (bijv. prijs terugzetten).
         let again = propose(&conn, &p, "shopify", PRIJS, "shopify", "prijs", "Prijs A", "", &serde_json::json!({}), ch, "k-done").unwrap();
         assert_ne!(again.action.id, a.action.id);
+    }
+
+    struct FakeVerify {
+        performs: std::sync::Arc<std::sync::atomic::AtomicUsize>,
+        outcome: Result<String, String>,
+    }
+
+    impl apps::Performer for FakeVerify {
+        fn perform(&self, _kind: &str, _payload: &Value) -> Result<String, String> {
+            self.performs.fetch_add(1, std::sync::atomic::Ordering::SeqCst);
+            Ok("should never be called".into())
+        }
+        fn verify(&self, _kind: &str, _payload: &Value) -> Option<Result<String, String>> {
+            Some(self.outcome.clone())
+        }
+    }
+
+    #[test]
+    fn b415_delayed_recheck_confirms_promotes_and_flags_mismatch_without_retrying() {
+        let (_d, p, conn) = setup();
+        grant(&conn, &p, "shopify", 3);
+        enable(&conn, &p, "shopify", PRIJS);
+        let ch = Change::Price { old: Some(1000), new: 1050 };
+
+        // 1) Een onzekere actie (10 min oud) die bij nacontrole toch klopt → wordt opgewaardeerd naar 'gedaan'.
+        let a1 = propose(&conn, &p, "shopify", PRIJS, "shopify", "prijs", "Prijs 1", "", &serde_json::json!({}), ch, "k-1").unwrap();
+        // 2) Een gedane actie (10 min oud) waarvan de live waarde afwijkt → wordt 'onzeker' + 1 melding.
+        let a2 = propose(&conn, &p, "shopify", PRIJS, "shopify", "prijs", "Prijs 2", "", &serde_json::json!({}), ch, "k-2").unwrap();
+        // 3) Een hele verse actie (10 sec oud) → wacht nog op de 5-minuten-drempel.
+        let a3 = propose(&conn, &p, "shopify", PRIJS, "shopify", "prijs", "Prijs 3", "", &serde_json::json!({}), ch, "k-3").unwrap();
+
+        let ten_min_ago = (chrono::Utc::now() - chrono::Duration::minutes(10)).to_rfc3339_opts(chrono::SecondsFormat::Secs, true);
+        conn.execute("UPDATE app_actions SET status = 'onzeker', error = 'wacht op verwerking', updated_at = ?1 WHERE id = ?2", params![ten_min_ago, a1.action.id]).unwrap();
+        conn.execute("UPDATE app_actions SET status = 'gedaan', result = 'aangepast', updated_at = ?1 WHERE id = ?2", params![ten_min_ago, a2.action.id]).unwrap();
+        conn.execute("UPDATE app_actions SET status = 'gedaan', result = 'aangepast' WHERE id = ?1", [a3.action.id]).unwrap();
+
+        let performs = std::sync::Arc::new(std::sync::atomic::AtomicUsize::new(0));
+        let p_clone = performs.clone();
+        let mut call_idx = 0usize;
+        // ORDER BY a.id DESC → eerst a2 (mismatch), dan a1 (promoted); a3 is te jong.
+        let rep = recheck_if_due_at(&conn, &p, 12, "2026-12-05", |_| {
+            call_idx += 1;
+            let outcome = if call_idx == 1 {
+                Err("Prijs is nu € 10,00, verwacht € 10,50".into())
+            } else {
+                Ok("Nacontrole ok: prijs is € 10,50".into())
+            };
+            Ok(Box::new(FakeVerify { performs: p_clone.clone(), outcome }))
+        })
+        .unwrap();
+
+        assert_eq!(performs.load(std::sync::atomic::Ordering::SeqCst), 0, "nacontrole schrijft nooit opnieuw");
+        assert_eq!(rep.checked, 2, "{rep:?}");
+        assert_eq!(rep.promoted, 1);
+        assert_eq!(rep.mismatches, 1);
+        assert_eq!(apps::get_action(&conn, a1.action.id).unwrap().status, "gedaan");
+        assert_eq!(apps::get_action(&conn, a2.action.id).unwrap().status, "onzeker");
+        let notifs = crate::notify::list(&conn, 10).unwrap();
+        assert_eq!(notifs.len(), 1);
+        assert!(notifs[0].text.contains("Nacontrole afwijking") && notifs[0].text.contains("Prijs 2"));
+
+        // Tweede aanroep op hetzelfde uur: a1 en a2 zijn al nagecontroleerd, a3 is nog te jong → 0 checks.
+        let rep2 = recheck_if_due_at(&conn, &p, 12, "2026-12-05", |_| panic!("mag niet opnieuw aanroepen")).unwrap();
+        assert_eq!(rep2.checked, 0);
+
+        // Noodstop blokkeert altijd.
+        crate::store::set_emergency_stop(&p, true, "test").unwrap();
+        let rep_stop = recheck_if_due_at(&conn, &p, 19, "2026-12-05", |_| panic!("mag niet tijdens noodstop")).unwrap();
+        assert_eq!(rep_stop.checked, 0);
+    }
+
+    #[test]
+    fn b415_eod_routine_recheck_runs_once_for_today_routines() {
+        let (_d, p, conn) = setup();
+        grant(&conn, &p, "shopify", 3);
+        enable(&conn, &p, "shopify", PRIJS);
+        let ch_routine = Change::Price { old: Some(1000), new: 1050 };
+        let ch_manual = Change::Price { old: Some(1000), new: 1500 }; // > 10% → geen routine
+
+        let r1 = propose(&conn, &p, "shopify", PRIJS, "shopify", "prijs", "Routine prijs", "", &serde_json::json!({}), ch_routine, "eod-r1").unwrap();
+        let m1 = propose(&conn, &p, "shopify", PRIJS, "shopify", "prijs", "Handmatige prijs", "", &serde_json::json!({}), ch_manual, "eod-m1").unwrap();
+        assert!(r1.waits_because.is_none());
+        assert!(m1.waits_because.is_some());
+        conn.execute("UPDATE app_actions SET status = 'gedaan' WHERE id IN (?1, ?2)", params![r1.action.id, m1.action.id]).unwrap();
+
+        let performs = std::sync::Arc::new(std::sync::atomic::AtomicUsize::new(0));
+        let p_clone = performs.clone();
+        // Om 19:00 lokale tijd: eind-van-de-dagcontrole pakt de verse routine van vandaag mee, niet de handmatige.
+        let rep = recheck_if_due_at(&conn, &p, 19, "2026-12-05", |_| {
+            Ok(Box::new(FakeVerify { performs: p_clone.clone(), outcome: Ok("Nacontrole ok".into()) }))
+        })
+        .unwrap();
+        assert_eq!(rep.checked, 1);
+        assert_eq!(rep.confirmed, 1);
+        assert_eq!(rep.items[0].action_id, r1.action.id);
+        assert!(rep.items[0].routine);
+        assert_eq!(performs.load(std::sync::atomic::Ordering::SeqCst), 0);
+
+        // Zelfde avond een tweede keer → eind-van-de-dagcontrole is vandaag al geweest (0 checks).
+        let rep2 = recheck_if_due_at(&conn, &p, 20, "2026-12-05", |_| panic!("mag niet tweemaal per avond")).unwrap();
+        assert_eq!(rep2.checked, 0);
     }
 }

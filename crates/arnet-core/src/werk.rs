@@ -1094,7 +1094,7 @@ pub fn get(conn: &Connection, id: i64) -> Result<WorkItem, String> {
 
 pub fn list(conn: &Connection, limit: usize) -> Result<Vec<WorkItem>, String> {
     let mut stmt = conn
-        .prepare(&format!("SELECT {COLS} FROM work_items w JOIN agents a ON a.id = w.agent_id ORDER BY w.id DESC LIMIT ?1"))
+        .prepare(&format!("SELECT {COLS} FROM work_items w JOIN agents a ON a.id = w.agent_id WHERE w.created_by <> '{PROEFRIT}' ORDER BY w.id DESC LIMIT ?1"))
         .map_err(err)?;
     let rows = stmt.query_map([limit as i64], row).map_err(err)?;
     rows.collect::<Result<_, _>>().map_err(err)
@@ -1106,7 +1106,7 @@ pub fn list(conn: &Connection, limit: usize) -> Result<Vec<WorkItem>, String> {
 /// goedkeuring wacht staat bij de goedkeuringen.
 pub fn needs_user(conn: &Connection, limit: usize) -> Result<Vec<WorkItem>, String> {
     let mut stmt = conn
-        .prepare(&format!("SELECT {COLS} FROM work_items w JOIN agents a ON a.id = w.agent_id WHERE w.state = ?1 AND w.next_action NOT LIKE ?2 ORDER BY w.updated_at DESC, w.id DESC LIMIT ?3"))
+        .prepare(&format!("SELECT {COLS} FROM work_items w JOIN agents a ON a.id = w.agent_id WHERE w.state = ?1 AND w.next_action NOT LIKE ?2 AND w.created_by <> '{PROEFRIT}' ORDER BY w.updated_at DESC, w.id DESC LIMIT ?3"))
         .map_err(err)?;
     let rows = stmt.query_map(params![BLOCKED, format!("{WAITING}%"), limit as i64], row).map_err(err)?;
     rows.collect::<Result<_, _>>().map_err(err)
@@ -1137,7 +1137,7 @@ pub struct Today {
 pub fn today(conn: &Connection) -> Result<Today, String> {
     let start = crate::db::local_day_start();
     let mut stmt = conn
-        .prepare(&format!("SELECT {COLS} FROM work_items w JOIN agents a ON a.id = w.agent_id WHERE w.parent_id IS NULL AND w.updated_at >= ?1 ORDER BY w.updated_at DESC LIMIT 100"))
+        .prepare(&format!("SELECT {COLS} FROM work_items w JOIN agents a ON a.id = w.agent_id WHERE w.parent_id IS NULL AND w.updated_at >= ?1 AND w.created_by <> '{PROEFRIT}' ORDER BY w.updated_at DESC LIMIT 100"))
         .map_err(err)?;
     let items: Vec<WorkItem> = stmt.query_map([start], row).map_err(err)?.collect::<Result<_, _>>().map_err(err)?;
     let mut t = Today::default();
@@ -1227,10 +1227,15 @@ fn validate_new(n: &NewWork) -> Result<(), String> {
 }
 
 fn insert(conn: &Connection, n: &NewWork, parent: Option<&WorkItem>, by: &str) -> Result<WorkItem, String> {
+    insert_with(conn, n, parent, by, true)
+}
+
+/// `with_task = false` alleen voor een proefrit (agentbenchmark): die hoort niet op de pagina Taken.
+fn insert_with(conn: &Connection, n: &NewWork, parent: Option<&WorkItem>, by: &str, with_task: bool) -> Result<WorkItem, String> {
     validate_new(n)?;
     let agent = agents::get(conn, &n.agent_id)?;
     let perms = serde_json::to_string(&agentconfig::get(conn, &agent.id)?.config.tools).map_err(|e| e.to_string())?;
-    let task = tasks::create(conn, &agent.id, n.title.trim(), "Werkstroom (takenmotor)", false)?;
+    let task_id = if with_task { Some(tasks::create(conn, &agent.id, n.title.trim(), "Werkstroom (takenmotor)", false)?.id) } else { None };
     let t = now();
     conn.execute(
         "INSERT INTO work_items (parent_id, root_id, agent_id, task_id, title, description, required_outputs, acceptance_criteria, priority, state, permissions, created_by, created_at, updated_at)
@@ -1239,7 +1244,7 @@ fn insert(conn: &Connection, n: &NewWork, parent: Option<&WorkItem>, by: &str) -
             parent.map(|p| p.id),
             parent.map(|p| p.root_id),
             agent.id,
-            task.id,
+            task_id,
             n.title.trim(),
             n.description.trim(),
             n.required_outputs.trim(),
@@ -1409,6 +1414,12 @@ resultaat en de echte uitkomsten van het gereedschap. Geloof alleen wat de uitko
 
 /// Eén ronde van de takenmotor (aangeroepen door de agent-runtime). Geeft het aantal bewerkte werkstromen.
 pub fn step(conn: &Connection, paths: &Paths, settings: &Settings, endpoints: &Endpoints) -> Result<usize, String> {
+    ronde(conn, paths, settings, endpoints, true)
+}
+
+/// Zoals `step`. Met `wachtrij` uit (geheugennoodstand, Neural FastPath fase 1) blijft werk in de wachtrij staan, maar
+/// gaan goedgekeurde acties, herstel en opruimen gewoon door.
+pub fn ronde(conn: &Connection, paths: &Paths, settings: &Settings, endpoints: &Endpoints, wachtrij: bool) -> Result<usize, String> {
     // B287: een stap krijgt alleen een model mee als hij uit een AI-antwoord van deze ronde komt; na de ronde
     // (ook bij een fout) is dat weer niemand, zodat latere stappen op deze thread niets erven.
     struct Wis;
@@ -1423,17 +1434,22 @@ pub fn step(conn: &Connection, paths: &Paths, settings: &Settings, endpoints: &E
         return Ok(0);
     }
     recover(conn)?;
+    opruimen_proefritten(conn, chrono::Utc::now())?;
     resolve_approvals(conn, paths, settings, endpoints)?;
     recover_local_children(conn, paths, settings)?;
     reassign_failed_children(conn, paths)?;
     crate::hulpagent::cleanup(conn, paths)?;
     wake_waiting(conn)?;
+    if !wachtrij {
+        return Ok(0);
+    }
     let mut stmt = conn
-        .prepare(&format!("SELECT {COLS} FROM work_items w JOIN agents a ON a.id = w.agent_id WHERE w.state = ?1 AND a.status = 'actief' AND (w.lease_until IS NULL OR w.lease_until <= ?3) ORDER BY w.priority DESC, w.id LIMIT ?2"))
+        .prepare(&format!("SELECT {COLS} FROM work_items w JOIN agents a ON a.id = w.agent_id WHERE w.state = ?1 AND a.status = 'actief' AND (w.lease_until IS NULL OR w.lease_until <= ?3) AND w.created_by <> ?4 ORDER BY w.priority DESC, w.id LIMIT ?2"))
         .map_err(err)?;
     // Alleen werk van actieve agents (B87): een gepauzeerde agent houdt zijn werk in de wachtrij.
     // B230: werk dat na een mislukte poging nog moet wachten (lease_until in de toekomst) slaat deze ronde over.
-    let todo: Vec<WorkItem> = stmt.query_map(params![QUEUED, ITEMS_PER_ROUND as i64, now()], row).map_err(err)?.collect::<Result<_, _>>().map_err(err)?;
+    // Fase A (agentbenchmark): een proefrit draait alleen in `proefrit`, nooit in de gewone ronde.
+    let todo: Vec<WorkItem> = stmt.query_map(params![QUEUED, ITEMS_PER_ROUND as i64, now(), PROEFRIT], row).map_err(err)?.collect::<Result<_, _>>().map_err(err)?;
     for item in &todo {
         if emergency_active(paths) {
             break;
@@ -1468,9 +1484,10 @@ fn contain_failure(conn: &Connection, paths: &Paths, item: &WorkItem, error: &st
 /// Na een onderbreking (app gesloten tijdens het werk): terug in de wachtrij.
 fn recover(conn: &Connection) -> Result<(), String> {
     let mut stmt = conn
-        .prepare(&format!("SELECT {COLS} FROM work_items w JOIN agents a ON a.id = w.agent_id WHERE w.state IN (?1, ?2) AND (w.lease_until IS NULL OR w.lease_until < ?3)"))
+        .prepare(&format!("SELECT {COLS} FROM work_items w JOIN agents a ON a.id = w.agent_id WHERE w.state IN (?1, ?2) AND (w.lease_until IS NULL OR w.lease_until < ?3) AND w.created_by <> ?4"))
         .map_err(err)?;
-    let stuck: Vec<WorkItem> = stmt.query_map(params![RUNNING, VERIFYING, now()], row).map_err(err)?.collect::<Result<_, _>>().map_err(err)?;
+    // Een proefrit wordt niet hersteld maar opgeruimd (`opruimen_proefritten`).
+    let stuck: Vec<WorkItem> = stmt.query_map(params![RUNNING, VERIFYING, now(), PROEFRIT], row).map_err(err)?.collect::<Result<_, _>>().map_err(err)?;
     for item in stuck {
         add_step(conn, item.id, "notitie", None, None, "Hersteld na een onderbreking; gaat verder vanaf de laatste stap", true)?;
         set_state(conn, &item, QUEUED, "")?;
@@ -1538,6 +1555,110 @@ fn local_ollama_only(cfg: &agentconfig::AgentConfig, settings: &Settings) -> boo
 /// meesturen; een nieuwe tool is daarom standaard NIET toegestaan.
 fn local_recovery_tool_allowed(t: &Tool) -> bool {
     matches!(t.id, "gegevens.vraag" | "agents.lijst") && t.op == "lezen"
+}
+
+// ---------------------------------------------------------------- proefrit (agentbenchmark, fase A)
+
+/// Maker van een proefrit: een werkstroom die `evaluatie.rs` laat draaien om een agent eerlijk te meten.
+/// Een proefrit loopt door precies dezelfde takenmotor (`process`, `finish` met eindcontrole), maar met
+/// vaste grenzen: alleen gratis lees-gereedschap (`proefrit_tool_allowed`), geen goedkeuringsvragen, geen
+/// delegeren, geen voorgestelde les, geen taak op de pagina Taken, en de gewone ronde pakt hem nooit op.
+pub const PROEFRIT: &str = "Evaluatie (agentbenchmark)";
+/// Zoveel rondes past binnen de stappengrens van één werkstroom.
+const PROEFRIT_RONDES: i64 = MAX_STEPS / STEPS_PER_RUN;
+/// Een proefrit die zo lang niets deed (app gesloten tijdens de meting), wordt opgeruimd.
+const PROEFRIT_RESTEN_MINUTEN: i64 = 60;
+/// Lees-gereedschap dat toch iets uitvoert of start; niet in een meting.
+const PROEFRIT_UITVOEREND: [&str; 3] = ["vaardigheid.testen", "vaardigheid.gebruiken", "studio.opdracht"];
+
+/// Mag een proefrit dit gereedschap gebruiken? Alleen lezen, laag risico, gratis, niets naar buiten
+/// schrijven, geen computertoegang (scherm, vrijgegeven mappen) en niets dat door de AI gekozen tekst naar
+/// een externe dienst stuurt (`web.*`, `github.*`). ARNET-projecten en eigen winkelgegevens lezen mag wel.
+pub fn proefrit_tool_allowed(t: &Tool) -> bool {
+    let p = profile(t);
+    t.op == "lezen"
+        && p.risk == "laag"
+        && p.cost == "gratis"
+        && !p.external_write
+        && !t.id.starts_with("computer.")
+        && !t.id.starts_with("web.")
+        && !t.id.starts_with("github.")
+        // Het teambord van een losse proefrit is altijd leeg, en een teambordstap is nooit bewijs (`finish`).
+        && !board_tool(t)
+        && !PROEFRIT_UITVOEREND.contains(&t.id)
+}
+
+fn proefrit_weigering(t: &Tool) -> String {
+    format!(
+        "In een agentbenchmark mag alleen gratis lees-gereedschap binnen ARNET en je eigen koppelingen; {} is overgeslagen. \
+         Kies ander lees-gereedschap, of rond af met wat je hebt en meld eerlijk wat ontbreekt.",
+        t.id
+    )
+}
+
+/// Uitkomst van een proefrit: de eindstand van de werkstroom (vóór het opruimen) en het hele spoor.
+#[derive(Clone, Debug, Serialize, PartialEq)]
+pub struct Proefrit {
+    pub item: WorkItem,
+    pub steps: Vec<WorkStep>,
+}
+
+/// Een proefrit: maakt een tijdelijke werkstroom, laat de echte takenmotor hem afwerken (hooguit
+/// `PROEFRIT_RONDES` rondes, zonder wachttijd tussen pogingen) en ruimt hem daarna op. Het spoor komt terug
+/// en wordt door de aanroeper bij de testuitslag bewaard. Stopt meteen bij de noodstop.
+pub fn proefrit(conn: &Connection, paths: &Paths, settings: &Settings, endpoints: &Endpoints, n: &NewWork) -> Result<Proefrit, String> {
+    if emergency_active(paths) {
+        return Err("De noodstop staat aan; er wordt niets uitgevoerd".into());
+    }
+    let agent = agents::get(conn, &n.agent_id)?;
+    if agent.status != "actief" {
+        return Err(format!("{} is gepauzeerd; een benchmark draait alleen voor een actieve agent", agent.name));
+    }
+    opruimen_proefritten(conn, chrono::Utc::now())?;
+    let item = insert_with(conn, n, None, PROEFRIT, false)?;
+    let outcome = (|| -> Result<(), String> {
+        for _ in 0..PROEFRIT_RONDES {
+            if emergency_active(paths) {
+                break;
+            }
+            let current = get(conn, item.id)?;
+            if current.state != QUEUED {
+                break;
+            }
+            let run = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| process(conn, paths, settings, endpoints, &current)));
+            let problem = match run {
+                Ok(Ok(())) => None,
+                Ok(Err(e)) => Some(e),
+                Err(_) => Some("interne fout".to_string()),
+            };
+            if let Some(e) = problem {
+                contain_failure(conn, paths, &current, &e);
+            }
+        }
+        Ok(())
+    })();
+    let last = get(conn, item.id);
+    let trail = steps(conn, item.id);
+    verwijder_proefrit(conn, item.id)?;
+    outcome?;
+    Ok(Proefrit { item: last?, steps: trail? })
+}
+
+fn verwijder_proefrit(conn: &Connection, id: i64) -> Result<(), String> {
+    conn.execute("DELETE FROM work_steps WHERE item_id = ?1 AND EXISTS (SELECT 1 FROM work_items WHERE id = ?1 AND created_by = ?2)", params![id, PROEFRIT]).map_err(err)?;
+    conn.execute("DELETE FROM work_items WHERE id = ?1 AND created_by = ?2", params![id, PROEFRIT]).map_err(err)?;
+    Ok(())
+}
+
+/// Resten van een onderbroken proefrit (app gesloten tijdens de meting) opruimen.
+fn opruimen_proefritten(conn: &Connection, nu: chrono::DateTime<chrono::Utc>) -> Result<(), String> {
+    let grens = (nu - chrono::Duration::minutes(PROEFRIT_RESTEN_MINUTEN)).to_rfc3339_opts(chrono::SecondsFormat::Secs, true);
+    let mut stmt = conn.prepare("SELECT id FROM work_items WHERE created_by = ?1 AND updated_at < ?2").map_err(err)?;
+    let oud: Vec<i64> = stmt.query_map(params![PROEFRIT, grens], |r| r.get(0)).map_err(err)?.collect::<Result<_, _>>().map_err(err)?;
+    for id in oud {
+        verwijder_proefrit(conn, id)?;
+    }
+    Ok(())
 }
 
 fn has_local_recovery(conn: &Connection, item_id: i64) -> Result<bool, String> {
@@ -1924,23 +2045,28 @@ fn item_saw(conn: &Connection, item: i64, child: i64) -> Result<bool, String> {
 
 fn prompt(conn: &Connection, item: &WorkItem, cfg: &agentconfig::AgentConfig, feedback: &str) -> Result<String, String> {
     let local_recovery = has_local_recovery(conn, item.id)?;
+    // Fase A: in een proefrit ziet de agent alleen het gereedschap dat in een benchmark mag.
+    let proefrit = item.created_by == PROEFRIT;
     let tools: Vec<String> = TOOLS
         .iter()
         .filter(|t| (!local_recovery || local_recovery_tool_allowed(t))
+            && (!proefrit || proefrit_tool_allowed(t))
             && (board_tool(t) || cfg.tools.get(t.category).is_some_and(|o| o.iter().any(|x| x == t.op))))
         .map(|t| format!("- {}: {} (invoer: {}){}", t.id, t.description, t.input, if without_approval(cfg.autonomy, t.op) && !always_approval(t) { "" } else { " [vraagt goedkeuring]" }))
         .collect();
     let mut tools = tools;
-    if cfg.tools.get("bestanden").is_some_and(|o| o.iter().any(|x| x == "lezen")) {
+    if !proefrit && cfg.tools.get("bestanden").is_some_and(|o| o.iter().any(|x| x == "lezen")) {
         for v in crate::vaardigheden::active(conn)?.into_iter().take(20) {
             tools.push(format!("- vaardigheid \"{}\" ({}): {} — via vaardigheid.gebruiken", v.naam, v.parameters.join(", "), v.omschrijving));
         }
     }
-    let may_delegate = !local_recovery && cfg.autonomy >= 4 && cfg.tools.get("agents").is_some_and(|o| o.iter().any(|x| x == "uitvoeren"));
+    let may_delegate = !local_recovery && !proefrit && cfg.autonomy >= 4 && cfg.tools.get("agents").is_some_and(|o| o.iter().any(|x| x == "uitvoeren"));
     let delegates = if may_delegate {
         let edition = crate::edition::current();
         let list: Vec<String> = agents::list(conn)?.into_iter().filter(|a| a.id != item.agent_id && edition.shows(a)).map(|a| format!("{} ({})", a.id, a.role)).collect();
         format!("Je mag delegeren aan: {}. Gebruik agent=auto alleen voor een duidelijk afgebakende specialistische deeltaak; bij meerdere vakgebieden kies expliciet of blokkeer. Past geen specialist, dan agent=hulp: een tijdelijke hulpagent die alleen interne gegevens leest (hooguit één per opdracht).", list.join("; "))
+    } else if proefrit {
+        "Delegeren mag niet. Dit is een meting (agentbenchmark): gebruik alleen het lees-gereedschap hierboven; er wordt niets veranderd of verstuurd.".into()
     } else {
         "Delegeren mag niet.".into()
     };
@@ -2016,7 +2142,7 @@ fn note_model_step(conn: &Connection, item: &WorkItem, asked_at: &str) -> Result
     Ok(())
 }
 
-/// B230: hoe snel een gereedschap echt is (laatste 200 keer): mediaan (P50) en P95, in milliseconden.
+/// B230: hoe snel een gereedschap of spraakstap echt is (laatste 200 keer): mediaan (P50) en P95, in milliseconden.
 #[derive(Clone, Debug, Serialize, PartialEq)]
 pub struct ToolLatency {
     pub tool: String,
@@ -2026,11 +2152,20 @@ pub struct ToolLatency {
     pub failed: usize,
 }
 
-pub fn tool_latency(conn: &Connection) -> Result<Vec<ToolLatency>, String> {
-    let mut stmt = conn.prepare("SELECT DISTINCT tool FROM tool_timings ORDER BY tool").map_err(err)?;
-    let tools: Vec<String> = stmt.query_map([], |r| r.get(0)).map_err(err)?.collect::<Result<_, _>>().map_err(err)?;
+/// B433 (Harness 2.0): vaste stappen van de spraakketen, opgeslagen in dezelfde `tool_timings`-tabel
+/// (geen tweede tabel of migratie, B208) met voorvoegsel `spraak.` zodat gereedschappen en spraak
+/// gescheiden blijven maar dezelfde P50/P95-berekening delen.
+pub const SPRAAK_PREFIX: &str = "spraak.";
+pub const SPRAAK_STAPPEN: [&str; 4] = [
+    "spraak.luisteren",
+    "spraak.voorlezen",
+    "spraak.voorlezen_stream",
+    "spraak.keten",
+];
+
+fn latency_rows(conn: &Connection, keys: Vec<String>) -> Result<Vec<ToolLatency>, String> {
     let mut out = Vec::new();
-    for t in tools {
+    for t in keys {
         let mut q = conn.prepare("SELECT ms, ok FROM tool_timings WHERE tool = ?1 ORDER BY id DESC LIMIT 200").map_err(err)?;
         let rows: Vec<(i64, bool)> = q.query_map([&t], |r| Ok((r.get(0)?, r.get(1)?))).map_err(err)?.collect::<Result<_, _>>().map_err(err)?;
         let mut ms: Vec<i64> = rows.iter().map(|r| r.0).collect();
@@ -2038,6 +2173,34 @@ pub fn tool_latency(conn: &Connection) -> Result<Vec<ToolLatency>, String> {
         out.push(ToolLatency { count: ms.len(), p50_ms: percentile(&ms, 50), p95_ms: percentile(&ms, 95), failed: rows.iter().filter(|r| !r.1).count(), tool: t });
     }
     Ok(out)
+}
+
+pub fn tool_latency(conn: &Connection) -> Result<Vec<ToolLatency>, String> {
+    let mut stmt = conn.prepare("SELECT DISTINCT tool FROM tool_timings WHERE tool NOT LIKE 'spraak.%' ORDER BY tool").map_err(err)?;
+    let tools: Vec<String> = stmt.query_map([], |r| r.get(0)).map_err(err)?.collect::<Result<_, _>>().map_err(err)?;
+    latency_rows(conn, tools)
+}
+
+/// B433 (Harness 2.0): bewaar een echte duurmeting van een spraakstap (`SPRAAK_STAPPEN`) in de kern.
+/// Slaat alleen stapnaam, duur (ms), geslaagd/mislukt en UTC-tijdstip op — nooit gesproken tekst.
+pub fn record_speech_timing(conn: &Connection, step: &str, ms: i64, ok: bool) -> Result<(), String> {
+    if !SPRAAK_STAPPEN.contains(&step) {
+        return Err(format!("Onbekende spraakstap: {step}"));
+    }
+    let clamped = ms.max(0);
+    conn.execute(
+        "INSERT INTO tool_timings (tool, ms, ok, at) VALUES (?1, ?2, ?3, ?4)",
+        params![step, clamped, ok, now()],
+    )
+    .map_err(err)?;
+    Ok(())
+}
+
+/// B433 (Harness 2.0): P50/P95-snelheid van de spraakketen (laatste 200 metingen per stap).
+pub fn speech_latency(conn: &Connection) -> Result<Vec<ToolLatency>, String> {
+    let mut stmt = conn.prepare("SELECT DISTINCT tool FROM tool_timings WHERE tool LIKE 'spraak.%' ORDER BY tool").map_err(err)?;
+    let steps: Vec<String> = stmt.query_map([], |r| r.get(0)).map_err(err)?.collect::<Result<_, _>>().map_err(err)?;
+    latency_rows(conn, steps)
 }
 
 /// Percentiel volgens de "nearest rank"-methode op een gesorteerde lijst; leeg = 0.
@@ -2085,6 +2248,7 @@ fn process(conn: &Connection, paths: &Paths, settings: &Settings, endpoints: &En
         conn.execute("UPDATE work_items SET steps_used = steps_used + 1 WHERE id = ?1", [item.id]).map_err(err)?;
         let cfg = agentconfig::get(conn, &item.agent_id)?.config;
         let local_recovery = has_local_recovery(conn, item.id)?;
+        let proefrit = current.created_by == PROEFRIT;
         if local_recovery && !local_ollama_only(&cfg, settings) {
             let reason = "Automatisch herstel gestopt: alleen lokale Ollama zonder fallback toegestaan";
             add_step(conn, item.id, "fout", None, None, reason, false)?;
@@ -2133,6 +2297,14 @@ fn process(conn: &Connection, paths: &Paths, settings: &Settings, endpoints: &En
                     errors += 1;
                     continue;
                 };
+                if proefrit && !proefrit_tool_allowed(t) {
+                    add_step(conn, item.id, "fout", Some(t.id), Some(&input.to_string()), &proefrit_weigering(t), false)?;
+                    errors += 1;
+                    if errors >= 3 {
+                        return bump_attempt(conn, paths, &current, "agentbenchmark: herhaald gereedschap gekozen dat in een benchmark niet mag");
+                    }
+                    continue;
+                }
                 if local_recovery && !local_recovery_tool_allowed(t) {
                     let reason = if t.op != "lezen" {
                         "Automatisch herstel is alleen-lezen; schrijf- of uitvoeractie geweigerd"
@@ -2252,7 +2424,7 @@ fn process(conn: &Connection, paths: &Paths, settings: &Settings, endpoints: &En
             }
             "tegelijk" => {
                 // AUIC fase 3 (B146): onafhankelijke lees-stappen in één ronde; alleen lezen, met recht en zonder goedkeuring.
-                let batch = match read_batch(&v, &cfg, local_recovery) {
+                let batch = match read_batch(&v, &cfg, local_recovery, proefrit) {
                     Ok(b) => b,
                     Err(e) => {
                         add_step(conn, item.id, "fout", None, None, &e, false)?;
@@ -2306,6 +2478,11 @@ fn process(conn: &Connection, paths: &Paths, settings: &Settings, endpoints: &En
                 return finish(conn, paths, settings, endpoints, &current, &result, &evidence);
             }
             "delegeren" => {
+                if proefrit {
+                    add_step(conn, item.id, "fout", None, None, "In een agentbenchmark wordt niet gedelegeerd: de meting gaat over deze agent. Doe het zelf met lees-gereedschap of rond eerlijk af.", false)?;
+                    errors += 1;
+                    continue;
+                }
                 if local_recovery {
                     let reason = "Automatisch herstel mag geen nieuwe agents delegeren";
                     add_step(conn, item.id, "fout", None, None, reason, false)?;
@@ -2714,7 +2891,8 @@ fn finish(conn: &Connection, paths: &Paths, settings: &Settings, endpoints: &End
 /// Leren (B62): na een hoofdtaak stelt de agent een les voor. Die telt pas mee als de gebruiker
 /// hem goedkeurt (Agents → Instellingen → Geheugen). Een mislukte voorstel-poging stopt niets.
 fn propose_lesson(conn: &Connection, paths: &Paths, item: &WorkItem, content: &str) {
-    if item.parent_id.is_some() {
+    // Een proefrit (agentbenchmark) is een meting, geen echt werk: daar leert de agent geen les van.
+    if item.parent_id.is_some() || item.created_by == PROEFRIT {
         return;
     }
     let _ = crate::geheugen::propose(
@@ -2742,7 +2920,7 @@ pub const MAX_TEGELIJK: usize = 4;
 
 /// Controleer een "tegelijk"-antwoord: 2 tot 4 bekende lees-gereedschappen waar de agent recht op heeft en die
 /// geen goedkeuring vragen. Eén fout = de hele ronde geweigerd (de agent kiest dan opnieuw, desnoods stap voor stap).
-fn read_batch(v: &Value, cfg: &agentconfig::AgentConfig, local_recovery: bool) -> Result<Vec<(&'static Tool, Value)>, String> {
+fn read_batch(v: &Value, cfg: &agentconfig::AgentConfig, local_recovery: bool, proefrit: bool) -> Result<Vec<(&'static Tool, Value)>, String> {
     let list = v["stappen"].as_array().ok_or("Tegelijk: geef een lijst \"stappen\"")?;
     if list.len() < 2 || list.len() > MAX_TEGELIJK {
         return Err(format!("Tegelijk: 2 tot {MAX_TEGELIJK} stappen; gebruik anders \"gereedschap\""));
@@ -2756,6 +2934,9 @@ fn read_batch(v: &Value, cfg: &agentconfig::AgentConfig, local_recovery: bool) -
             }
             if local_recovery && !local_recovery_tool_allowed(t) {
                 return Err("Automatisch herstel staat alleen interne gegevensbronnen toe; geen externe webverzoeken".into());
+            }
+            if proefrit && !proefrit_tool_allowed(t) {
+                return Err(proefrit_weigering(t));
             }
             if !board_tool(t) && !cfg.tools.get(t.category).is_some_and(|o| o.iter().any(|x| x == t.op)) {
                 return Err(format!("Geen recht: {} {}", t.category, t.op));
@@ -3624,6 +3805,39 @@ mod tests {
         assert!(lessons.iter().any(|m| m.kind == "les" && !m.approved && m.source == format!("werkstroom #{}", item.id)), "les voorgesteld, nog niet goedgekeurd");
         let log = read_log(&p, 20).unwrap();
         assert!(log.iter().any(|e| e.action == "Werkstroom afgerond") && log.iter().any(|e| e.action == "Gereedschap gebruikt"));
+    }
+
+    /// Fase A (agentbenchmark): de gewone ronde pakt een proefrit nooit op, en resten van een onderbroken
+    /// proefrit worden na een uur opgeruimd. Alleen gratis lees-gereedschap binnen ARNET mag.
+    #[test]
+    fn proefrit_niet_in_de_gewone_ronde_en_resten_opgeruimd() {
+        let (_d, p, conn) = setup();
+        let rit = insert_with(&conn, &work("finance", "Benchmark: open facturen", ""), None, PROEFRIT, false).unwrap();
+        assert_eq!((rit.state.as_str(), rit.task_id), (QUEUED, None), "geen taak op de pagina Taken");
+        assert_eq!(step(&conn, &p, &ai(vec![]), &Endpoints::default()).unwrap(), 0, "gewone ronde slaat de proefrit over");
+        // Onzichtbaar op de pagina Werk en in "wacht op jou"; de agent ziet alleen benchmark-gereedschap.
+        assert!(list(&conn, 50).unwrap().iter().all(|w| w.id != rit.id));
+        let mut cfg = agentconfig::get(&conn, "finance").unwrap().config;
+        cfg.tools.insert("winkel".into(), vec!["lezen".into(), "schrijven".into()]);
+        let tekst = prompt(&conn, &rit, &cfg, "").unwrap();
+        assert!(tekst.contains("winkel.overzicht") && !tekst.contains("winkel.prijs") && tekst.contains("agentbenchmark"), "{tekst}");
+        assert_eq!(get(&conn, rit.id).unwrap().state, QUEUED);
+        add_step(&conn, rit.id, "notitie", None, None, "rest", true).unwrap();
+        conn.execute("UPDATE work_items SET updated_at = '2020-01-01T00:00:00Z' WHERE id = ?1", [rit.id]).unwrap();
+        step(&conn, &p, &ai(vec![]), &Endpoints::default()).unwrap();
+        assert!(get(&conn, rit.id).is_err(), "oude proefrit opgeruimd");
+        assert_eq!(conn.query_row("SELECT COUNT(*) FROM work_steps WHERE item_id = ?1", [rit.id], |r| r.get::<_, i64>(0)).unwrap(), 0);
+        for (id, mag) in [("gegevens.vraag", true), ("team.bord_lezen", false), ("winkel.overzicht", true), ("winkel.prijs", false), ("team.bord_schrijven", false),
+            ("web.lezen", false), ("web.zoeken", false), ("github.zoeken", false), ("computer.lezen", false), ("connector.lezen", false), ("vaardigheid.testen", false), ("studio.opdracht", false)] {
+            assert_eq!(proefrit_tool_allowed(tool(id).unwrap()), mag, "{id}");
+        }
+        // Een gepauzeerde agent wordt niet gemeten.
+        conn.execute("UPDATE agents SET status = 'gepauzeerd' WHERE id = 'finance'", []).unwrap();
+        assert!(proefrit(&conn, &p, &ai(vec![]), &Endpoints::default(), &work("finance", "x", "")).unwrap_err().contains("gepauzeerd"));
+        conn.execute("UPDATE agents SET status = 'actief' WHERE id = 'finance'", []).unwrap();
+        // Noodstop: een proefrit start niet eens.
+        set_emergency_stop(&p, true, "test").unwrap();
+        assert!(proefrit(&conn, &p, &ai(vec![]), &Endpoints::default(), &work("finance", "x", "")).unwrap_err().contains("noodstop"));
     }
 
     #[test]
@@ -5152,6 +5366,40 @@ mod tests {
         // Onbekend gereedschap telt niet mee (geen vervuiling met verzonnen namen).
         let _ = run_tool(&conn, &p, &Settings::default(), &Endpoints::default(), &item, "bestaat.niet", &json!({}));
         assert!(!tool_latency(&conn).unwrap().iter().any(|x| x.tool == "bestaat.niet"));
+    }
+
+    #[test]
+    fn b433_spraakketen_latency_in_kern_en_gescheiden_van_gereedschap() {
+        let (_d, p, conn) = setup();
+        // Onbekende stapnaam wordt geweigerd (geen vervuiling van de meettabel).
+        assert!(record_speech_timing(&conn, "spraak.verzonnen", 100, true).is_err());
+        assert!(record_speech_timing(&conn, "web.lezen", 100, true).is_err());
+
+        // Echte metingen voor luisteren, voorlezen en de volledige spraakketen (incl. negatieve ms -> 0 en fout).
+        for ms in [320, 410, 500, 1200] {
+            record_speech_timing(&conn, "spraak.luisteren", ms, true).unwrap();
+        }
+        record_speech_timing(&conn, "spraak.luisteren", 2500, false).unwrap();
+        record_speech_timing(&conn, "spraak.voorlezen", -15, true).unwrap();
+        record_speech_timing(&conn, "spraak.keten", 1850, true).unwrap();
+
+        // Ook een gewoon gereedschap meten om te bewijzen dat de twee lijsten strikt gescheiden blijven.
+        let item = create(&conn, &p, &work("ceo", "Teambord", "")).unwrap();
+        run_tool(&conn, &p, &Settings::default(), &Endpoints::default(), &item, "team.bord_lezen", &json!({})).unwrap();
+
+        let spraak = speech_latency(&conn).unwrap();
+        assert_eq!(spraak.len(), 3);
+        let stt = spraak.iter().find(|x| x.tool == "spraak.luisteren").unwrap();
+        assert_eq!((stt.count, stt.p50_ms, stt.p95_ms, stt.failed), (5, 500, 2500, 1));
+        let tts = spraak.iter().find(|x| x.tool == "spraak.voorlezen").unwrap();
+        assert_eq!((tts.count, tts.p50_ms, tts.p95_ms, tts.failed), (1, 0, 0, 0));
+        let keten = spraak.iter().find(|x| x.tool == "spraak.keten").unwrap();
+        assert_eq!((keten.count, keten.p50_ms, keten.failed), (1, 1850, 0));
+
+        let tools = tool_latency(&conn).unwrap();
+        assert!(tools.iter().any(|x| x.tool == "team.bord_lezen"));
+        assert!(!tools.iter().any(|x| x.tool.starts_with(SPRAAK_PREFIX)));
+        assert!(!spraak.iter().any(|x| x.tool == "team.bord_lezen"));
     }
 
     #[test]

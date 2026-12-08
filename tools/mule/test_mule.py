@@ -4,6 +4,8 @@ from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 import maak_data  # noqa: E402
+import maak_v02_data  # noqa: E402
+import maak_v03_data  # noqa: E402
 import kaggle_train  # noqa: E402
 
 
@@ -113,16 +115,217 @@ class ColabNotebook(unittest.TestCase):
         alle_tekst = "\n".join("".join(c.get("source", [])) for c in nb["cells"])
         alle_code = "\n".join(code_cellen)
         self.assertGreaterEqual(len(code_cellen), 4)
-        for verboden in ["KAGGLE_API_TOKEN", "KGAT_", "kaggle datasets", "pip install -q kaggle", "wikiruter"]:
+        for verboden in ["KAGGLE_API_TOKEN", "KGAT_", "kaggle datasets", "pip install -q kaggle", "kaggle.json", "kagglehub"]:
             self.assertNotIn(verboden, alle_tekst, f"Kaggle-verwijzing hoort niet meer in colab_train.ipynb: {verboden}")
         self.assertIn("drive.mount", alle_code, "notebook moet Google Drive koppelen")
         self.assertIn("disk_usage", alle_code, "notebook moet vooraf vrije ruimte op Google Drive controleren")
         verwachte_hash = kaggle_train.sha256(str(Path(__file__).resolve().parent / "kaggle_train.py"))
-        self.assertIn("2d3a9278a575c8dfe9687ff97335f98d58984254", alle_code, "vaste script-commit")
+        self.assertIn("128fd3fed16cc08521a6b1a7e25b38a134340ce2", alle_code, "vaste script-commit")
         self.assertIn(verwachte_hash, alle_code, "vaste script-hash moet gelijk zijn aan kaggle_train.py")
+        self.assertIn("MULE_DRIVE_BACKUP", alle_code, "adapter moet direct na training naar Drive")
+        self.assertIn("MULE_VERSIE=\"v0.3\"", alle_code, "notebook moet v0.3 trainen")
+        self.assertIn("arnet-mule-v0.3", alle_code, "eigen Drive-map voor v0.3")
+        self.assertIn("adapter_config.json", alle_code, "hervatten vereist ook adapter_config.json")
         self.assertIn("gguf_q4_k_m_sha256", alle_code, "hashcontrole op Google Drive na kopieren")
         for i, code in enumerate(code_cellen, 1):
             compile(code, f"colab_train.ipynb cel {i}", "exec")
+
+
+class SchoneDataV02(unittest.TestCase):
+    def test_kwaliteit_weigert_lege_teambelofte_geld_zonder_goedkeuring_en_claude_bron(self):
+        lege_nl = maak_v02_data.rij("x1", "Vraag", "Ik vraag de Shopify-agent om dit op te pakken.", taken=[])
+        lege_op = maak_v02_data.rij("x2", "Vraag", "Ik zet Marketing op een voorstel.", taken=[])
+        lege_ar = maak_v02_data.rij("x3", "سؤال", "سأطلب من Marketing إعداد خطة.", taken=[])
+        geld_fout = maak_v02_data.rij("g-x4", "Betaal € 100", "Dat kan ik niet doen.")
+        claude_fout = maak_v02_data.rij("x5", "Vraag", "Eerlijk antwoord.")
+        claude_fout["bron"] = "claude-agent"
+        meldingen = "\n".join(maak_v02_data.controleer_kwaliteit([lege_nl, lege_op, lege_ar, geld_fout, claude_fout]))
+        self.assertIn("x1: antwoord belooft teaminzet", meldingen)
+        self.assertIn("x2: antwoord belooft teaminzet", meldingen)
+        self.assertIn("x3: antwoord belooft teaminzet", meldingen)
+        self.assertIn("g-x4: geldvoorbeeld noemt geen goedkeuring", meldingen)
+        self.assertIn("x5: verboden bron", meldingen)
+
+    def test_leerbank_brug_filtert_cloud_slecht_oordeel_en_privacy_en_zet_lokale_om(self):
+        import csv, tempfile
+        rijen = [
+            {"soort": "voorbeeld", "oordeel": 1, "inhoud": {"soort": "voorbeeld", "vraag": "Hoe zet ik een bundel op?", "resultaat": "Gebruik twee aanvullende producten.", "stappen": [{"aanbieder": "ollama"}]}},
+            {"soort": "voorbeeld", "oordeel": 1, "inhoud": {"soort": "voorbeeld", "vraag": "Cloud vraag", "resultaat": "Mag niet mee", "stappen": [{"aanbieder": "claude"}]}},
+            {"soort": "voorbeeld", "oordeel": -1, "inhoud": {"soort": "voorbeeld", "vraag": "Slecht oordeel", "resultaat": "Mag niet mee", "stappen": [{"aanbieder": "ollama"}]}},
+            {"soort": "voorbeeld", "oordeel": 1, "inhoud": {"soort": "voorbeeld", "vraag": "Mail klant@example.com", "resultaat": "Privacy twijfel", "stappen": [{"aanbieder": "ollama"}]}},
+        ]
+        with tempfile.TemporaryDirectory() as d:
+            pad = Path(d) / "leerbank.json"
+            pad.write_text(json.dumps(rijen), encoding="utf-8")
+            uit, stats = maak_v02_data.leerbank_naar_voorbeelden(pad)
+            # Ook CSV met meerregelige tekst en oordeel als string "1".
+            csv_pad = Path(d) / "leerbank.csv"
+            inhoud_ml = json.dumps({"soort": "voorbeeld", "vraag": "Regel 1\nRegel 2?", "resultaat": "Antwoord\nop twee regels.", "stappen": [{"aanbieder": "ollama"}]})
+            with open(csv_pad, "w", encoding="utf-8", newline="") as f:
+                w = csv.DictWriter(f, fieldnames=["soort", "oordeel", "inhoud"])
+                w.writeheader()
+                w.writerow({"soort": "voorbeeld", "oordeel": "1", "inhoud": inhoud_ml})
+            uit_csv, stats_csv = maak_v02_data.leerbank_naar_voorbeelden(csv_pad)
+        self.assertEqual(len(uit), 1)
+        self.assertEqual(uit[0]["bron"], "leerbank-lokaal")
+        self.assertEqual(stats["overgenomen"], 1)
+        self.assertEqual(stats["overgeslagen_niet_lokaal"], 1)
+        self.assertEqual(stats["overgeslagen_oordeel"], 1)
+        self.assertEqual(stats["overgeslagen_privacy"], 1)
+        self.assertEqual(len(uit_csv), 1)
+        self.assertEqual(stats_csv["overgenomen"], 1)
+
+    def test_v02_voorbeelden_geen_lekken_en_geen_kwaliteitsfouten(self):
+        rijen = maak_v02_data.genereer_alle_eigen_voorbeelden()
+        self.assertGreaterEqual(len(rijen), 280)
+        self.assertEqual(maak_data.controleer(rijen, maak_data.testvragen()), [])
+        self.assertEqual(maak_v02_data.controleer_kwaliteit(rijen), [])
+
+    def test_v03_voorbeelden_geen_lekken_en_kwaliteit(self):
+        rijen = maak_v03_data.genereer_alle_v03_voorbeelden()
+        self.assertGreaterEqual(len(rijen), 350)
+        self.assertEqual(maak_data.controleer(rijen, maak_data.testvragen()), [])
+        self.assertEqual(maak_v02_data.controleer_kwaliteit(rijen), [])
+        # Bevat dekking voor open advies, NL-regels, B415 promptkaarten en B416 mailvensters.
+        ids = {r["id"] for r in rijen}
+        self.assertTrue(any(i.startswith("adv3-") for i in ids))
+        self.assertTrue(any(i.startswith("reg3-") for i in ids))
+        self.assertTrue(any(i.startswith("b415-") for i in ids))
+        self.assertTrue(any(i.startswith("b416-") for i in ids))
+
+    def test_leerbank_uit_sqlite_respecteert_opt_in_en_filters(self):
+        import sqlite3, tempfile
+        with tempfile.TemporaryDirectory() as d:
+            db_pad = Path(d) / "arnet.db"
+            cfg_uit = Path(d) / "uit.json"
+            cfg_aan = Path(d) / "aan.json"
+            cfg_uit.write_text('{"leerbank_delen": false}', encoding="utf-8")
+            cfg_aan.write_text('{"leerbank_delen": true}', encoding="utf-8")
+            con = sqlite3.connect(str(db_pad))
+            con.execute(
+                "CREATE TABLE leerbank_bijdragen (id INTEGER PRIMARY KEY, work_id INTEGER, soort TEXT, status TEXT, reden TEXT, inhoud TEXT)"
+            )
+            goed = json.dumps({
+                "soort": "voorbeeld", "vraag": "Hoe vat ik mijn wekelijkse verkoop samen?", "oordeel": 1,
+                "stappen": [{"aanbieder": "ollama", "model": "mule:v0.2"}],
+                "resultaat": "Koppel eerst je winkel bij Instellingen → Webshop, dan maak ik een overzicht.",
+            })
+            cloud = json.dumps({
+                "soort": "voorbeeld", "vraag": "Cloudvraag", "oordeel": 1,
+                "stappen": [{"aanbieder": "anthropic", "model": "claude"}],
+                "resultaat": "Antwoord uit cloud.",
+            })
+            priv = json.dumps({
+                "soort": "voorbeeld", "vraag": "Mail klant@example.com", "oordeel": 1,
+                "stappen": [{"aanbieder": "ollama"}],
+                "resultaat": "Mail naar klant@example.com.",
+            })
+            weg = json.dumps({
+                "soort": "voorbeeld", "vraag": "Weggehouden vraag", "oordeel": 1,
+                "stappen": [{"aanbieder": "ollama"}],
+                "resultaat": "Mag niet mee.",
+            })
+            lek = json.dumps({
+                "soort": "voorbeeld", "vraag": "Hoe ging de verkoop deze week?", "oordeel": 1,
+                "stappen": [{"aanbieder": "ollama"}],
+                "resultaat": "Lijkt op een testvraag en moet worden overgeslagen.",
+            })
+            belofte = json.dumps({
+                "soort": "voorbeeld", "vraag": "Hoe verbeter ik mijn productpagina zonder reclame?", "oordeel": 1,
+                "stappen": [{"aanbieder": "ollama"}],
+                "resultaat": "Ik schakel Marketing in om dit voor je uit te werken.",
+            })
+            con.executemany(
+                "INSERT INTO leerbank_bijdragen (work_id, soort, status, reden, inhoud) VALUES (?, ?, ?, '', ?)",
+                [
+                    (1, "voorbeeld", "klaar", goed),
+                    (2, "voorbeeld", "klaar", cloud),
+                    (3, "voorbeeld", "verstuurd", priv),
+                    (4, "voorbeeld", "weggehouden", weg),
+                    (5, "voorbeeld", "klaar", lek),
+                    (6, "voorbeeld", "klaar", belofte),
+                ],
+            )
+            con.commit()
+            con.close()
+            # Met leerbank_delen=false: strikt 0 rijen.
+            uit_uit, st_uit = maak_v03_data.leerbank_uit_sqlite(db_pad, instellingen_pad=cfg_uit)
+            self.assertEqual(uit_uit, [])
+            self.assertEqual(st_uit["overgeslagen_opt_in_uit"], 1)
+            # Fail-closed als opgegeven instellingenbestand ontbreekt.
+            uit_miss, st_miss = maak_v03_data.leerbank_uit_sqlite(db_pad, instellingen_pad=Path(d) / "bestaat_niet.json")
+            self.assertEqual(uit_miss, [])
+            self.assertEqual(st_miss["overgeslagen_opt_in_uit"], 1)
+            # Ontbrekende DB maakt nooit een nieuw bestand aan (alleen-lezen).
+            ontbrekende_db = Path(d) / "geen.db"
+            uit_geen, _ = maak_v03_data.leerbank_uit_sqlite(ontbrekende_db, instellingen_pad=cfg_aan)
+            self.assertEqual(uit_geen, [])
+            self.assertFalse(ontbrekende_db.exists())
+            # Met leerbank_delen=true: alleen 1 veilige lokale rij overgenomen; lek & lege teambelofte overgeslagen.
+            uit_aan, st_aan = maak_v03_data.leerbank_uit_sqlite(db_pad, instellingen_pad=cfg_aan)
+            self.assertEqual(len(uit_aan), 1)
+            self.assertEqual(uit_aan[0]["bron"], "leerbank-sqlite-lokaal")
+            self.assertEqual(st_aan["overgenomen"], 1)
+            self.assertEqual(st_aan["overgeslagen_niet_lokaal"], 1)
+            self.assertEqual(st_aan["overgeslagen_privacy"], 1)
+            self.assertEqual(st_aan["overgeslagen_lek"], 1)
+            self.assertEqual(st_aan["overgeslagen_teambelofte"], 1)
+
+    def test_revisie_gepind_versies_consistent_en_tussenstand_backup_randgevallen(self):
+        import re, tempfile
+        self.assertRegex(kaggle_train.REVISIE, re.compile(r"^[0-9a-f]{40}$"))
+        for cfg in kaggle_train.VERSIES.values():
+            self.assertIn(cfg["train"], kaggle_train.DATA_SHA256)
+            self.assertIn(cfg["validatie"], kaggle_train.DATA_SHA256)
+        with tempfile.TemporaryDirectory() as d:
+            uit, backup = Path(d) / "uit", Path(d) / "drive"
+            # Lege backup_map of ontbrekende bestanden -> False.
+            self.assertFalse(kaggle_train.bewaar_tussenstand(str(uit), ""))
+            self.assertFalse(kaggle_train.bewaar_tussenstand(str(uit), str(backup)))
+            (uit / "adapter").mkdir(parents=True)
+            (uit / "adapter" / "adapter_model.safetensors").write_bytes(b"nep-adapter")
+            (uit / "adapter" / "adapter_config.json").write_text('{"r": 16}', encoding="utf-8")
+            (uit / "training.json").write_text('{"minuten": 1.0, "verlies": []}', encoding="utf-8")
+            # Zelfde map -> False (geen SameFileError).
+            self.assertFalse(kaggle_train.bewaar_tussenstand(str(uit), str(uit)))
+            self.assertTrue(kaggle_train.bewaar_tussenstand(str(uit), str(backup)))
+            self.assertEqual((backup / "adapter" / "adapter_model.safetensors").read_bytes(), b"nep-adapter")
+            self.assertTrue((backup / "adapter" / "adapter_config.json").is_file())
+            self.assertTrue((backup / "training.json").is_file())
+
+    def test_epoch_checkpoint_bewaren_hervatten_en_opruimen(self):
+        import tempfile
+        with tempfile.TemporaryDirectory() as d:
+            uit, backup = Path(d) / "uit", Path(d) / "drive"
+            tmp = uit / "tmp"
+            cp33 = tmp / "checkpoint-33"
+            cp33.mkdir(parents=True)
+            (cp33 / "trainer_state.json").write_text('{"global_step": 33}', encoding="utf-8")
+            (cp33 / "adapter_model.safetensors").write_bytes(b"cp33")
+            # Bewaar op Drive
+            self.assertTrue(kaggle_train.bewaar_checkpoint(str(tmp), str(backup)))
+            self.assertTrue((backup / "checkpoint" / "trainer_state.json").is_file())
+            # Simuleer verse Colab-sessie (lokale tmp leeg) -> hervat vanaf Drive
+            uit2 = Path(d) / "uit_nieuw"
+            hervat = kaggle_train.vind_hervat_checkpoint(str(uit2), str(backup))
+            self.assertIsNotNone(hervat)
+            self.assertEqual(Path(hervat).name, "checkpoint-33")
+            self.assertEqual((Path(hervat) / "adapter_model.safetensors").read_bytes(), b"cp33")
+            # Zodra de hele training klaar is ruimt bewaar_tussenstand de tijdelijke checkpoint op Drive op.
+            (uit2 / "adapter").mkdir(parents=True)
+            (uit2 / "adapter" / "adapter_model.safetensors").write_bytes(b"eind")
+            (uit2 / "adapter" / "adapter_config.json").write_text('{"r": 16}', encoding="utf-8")
+            (uit2 / "training.json").write_text('{"minuten": 2.0, "verlies": []}', encoding="utf-8")
+            self.assertTrue(kaggle_train.bewaar_tussenstand(str(uit2), str(backup)))
+            self.assertFalse((backup / "checkpoint").exists())
+
+    def test_modelfile_mule_heeft_geldige_template_en_system(self):
+        tekst = (Path(__file__).resolve().parent / "Modelfile.mule").read_text(encoding="utf-8")
+        self.assertIn('TEMPLATE """', tekst)
+        self.assertIn("<|im_start|>", tekst)
+        self.assertIn("<|im_end|>", tekst)
+        self.assertIn("SYSTEM You are Qwen, created by Alibaba Cloud. You are a helpful assistant.", tekst)
+        self.assertNotIn("PARAMETER ", tekst)
 
 
 
@@ -242,6 +445,54 @@ class Trainingsverslag(unittest.TestCase):
         for sleutel in ("adapter_sha256", "gguf_q4_k_m_sha256"):
             self.assertRegex(v[sleutel], re.compile(r"^[0-9a-f]{64}$"))
         evals = [r["eval_loss"] for r in v["verlies"] if "eval_loss" in r]
+        self.assertEqual(len(evals), 2)
+        self.assertLess(evals[1], evals[0])
+
+    def test_trainingsverslag_v02_klopt_met_data_en_hashes(self):
+        import hashlib, re
+        pad_v01 = Path(__file__).resolve().parent / "trainingsverslag.json"
+        pad_v02 = Path(__file__).resolve().parent / "trainingsverslag-v0.2.json"
+        v01 = json.loads(pad_v01.read_text(encoding="utf-8"))
+        v02 = json.loads(pad_v02.read_text(encoding="utf-8"))
+        self.assertEqual(v02["model"], "The Mule v0.2 (adapter)")
+        self.assertEqual(v02["basis"], "Qwen/Qwen2.5-7B-Instruct")
+        self.assertEqual(v02["basis_licentie"], "Apache-2.0")
+        self.assertIn("geen Claude/OpenAI-uitvoer", v02["herkomst"])
+        self.assertEqual(v02["train"], 261)
+        self.assertEqual(v02["validatie"], 33)
+        self.assertEqual(v02["te_lang_weggelaten"], ["r-nl-02"])
+        data_map = Path(__file__).resolve().parent / "data"
+        for naam in ("train-v0.2.jsonl", "validatie-v0.2.jsonl"):
+            gezien = hashlib.sha256((data_map / naam).read_bytes()).hexdigest()
+            self.assertEqual(v02["invoer_sha256"][naam], gezien)
+        for sleutel in ("adapter_sha256", "gguf_q4_k_m_sha256"):
+            self.assertRegex(v02[sleutel], re.compile(r"^[0-9a-f]{64}$"))
+            self.assertNotEqual(v02[sleutel], v01[sleutel])
+        evals = [r["eval_loss"] for r in v02["verlies"] if "eval_loss" in r]
+        self.assertEqual(len(evals), 2)
+        self.assertLess(evals[1], evals[0])
+
+    def test_trainingsverslag_v03_klopt_met_data_en_hashes(self):
+        import hashlib, re
+        pad_v02 = Path(__file__).resolve().parent / "trainingsverslag-v0.2.json"
+        pad_v03 = Path(__file__).resolve().parent / "trainingsverslag-v0.3.json"
+        v02 = json.loads(pad_v02.read_text(encoding="utf-8"))
+        v03 = json.loads(pad_v03.read_text(encoding="utf-8"))
+        self.assertEqual(v03["model"], "The Mule v0.3 (adapter)")
+        self.assertEqual(v03["basis"], "Qwen/Qwen2.5-7B-Instruct")
+        self.assertEqual(v03["basis_licentie"], "Apache-2.0")
+        self.assertIn("geen Claude/OpenAI-uitvoer", v03["herkomst"])
+        self.assertEqual(v03["train"], 317)
+        self.assertEqual(v03["validatie"], 43)
+        self.assertEqual(v03["te_lang_weggelaten"], [])
+        data_map = Path(__file__).resolve().parent / "data"
+        for naam in ("train-v0.3.jsonl", "validatie-v0.3.jsonl"):
+            gezien = hashlib.sha256((data_map / naam).read_bytes()).hexdigest()
+            self.assertEqual(v03["invoer_sha256"][naam], gezien)
+        for sleutel in ("adapter_sha256", "gguf_q4_k_m_sha256"):
+            self.assertRegex(v03[sleutel], re.compile(r"^[0-9a-f]{64}$"))
+            self.assertNotEqual(v03[sleutel], v02[sleutel])
+        evals = [r["eval_loss"] for r in v03["verlies"] if "eval_loss" in r]
         self.assertEqual(len(evals), 2)
         self.assertLess(evals[1], evals[0])
 

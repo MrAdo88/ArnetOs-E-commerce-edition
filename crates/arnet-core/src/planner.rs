@@ -311,7 +311,7 @@ pub fn parse_schedule(text: &str) -> Option<Schedule> {
     let l = format!(" {} ", text.to_lowercase().replace(['.', '!', '?'], " "));
     let explicit_time = parse_time(&l);
     let time = explicit_time.clone().unwrap_or_else(|| "09:00".into());
-    // B414: "dagelijks gebruik", "wekelijkse omzet" of "maandelijkse kosten" is geen verzoek om iets te herhalen.
+    // B443: "dagelijks gebruik", "wekelijkse omzet" of "maandelijkse kosten" is geen verzoek om iets te herhalen.
     // Een bijvoeglijk "dagelijks/wekelijks/maandelijks" telt alleen met een tijd, "elke/iedere", of iets dat je
     // terugkerend laat maken of sturen (overzicht, rapport, mail, herinnering, …).
     const TERUGKEREND: [&str; 22] = [
@@ -1220,7 +1220,7 @@ mod tests {
         assert_eq!(p("Elke werkdag om 8:30 een briefing graag"), Some(("werkdagen".into(), "08:30".into(), vec![], 1)));
         assert_eq!(p("Every Monday and Friday at 3 pm write a stock summary"), Some(("wekelijks".into(), "15:00".into(), vec![1, 5], 1)));
         assert_eq!(p("Give me a daily report at 7am"), Some(("dagelijks".into(), "07:00".into(), vec![], 1)));
-        // B414: een bijvoeglijk "dagelijks/wekelijks/maandelijks" in een gewone vraag is geen herhaling.
+        // B443: een bijvoeglijk "dagelijks/wekelijks/maandelijks" in een gewone vraag is geen herhaling.
         assert_eq!(p("Wat werkt er volgens jou niet goed genoeg in het dagelijks gebruik?"), None);
         assert_eq!(p("Wat is mijn wekelijkse omzet?"), None);
         assert_eq!(p("Hoe hoog zijn mijn maandelijkse kosten?"), None);

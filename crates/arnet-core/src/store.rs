@@ -100,6 +100,14 @@ pub struct Settings {
     /// Leerbank deel B (B290): mag ARNET opgeschoonde opdrachten klaarzetten om te delen met de leerbank?
     /// Standaard uit, en los van `training_toestemming`. In deze versie wordt er niets verstuurd.
     pub leerbank_delen: bool,
+    /// Neural FastPath fase 1 (`resourcemonitor`): bij weinig vrij werkgeheugen eigen caches legen en in de
+    /// noodstand achtergrondwerk laten wachten dat een lokaal model moet laden. Standaard uit; meten gebeurt altijd.
+    pub geheugen_bescherming: bool,
+    /// Neural FastPath fase 1: bij een uitgevallen of te kleine NVIDIA-kaart laat ARNET Ollama alleen de processor
+    /// gebruiken. Standaard uit: dan kiest Ollama zelf.
+    pub gpu_beveiliging: bool,
+    /// Drempels in MB vrij werkgeheugen, van ruim naar krap (normaal, voorzichtig, opruimen, nood).
+    pub geheugen_drempels_mb: [u32; 4],
     pub ai_rol_klein: String,
     pub ai_rol_midden: String,
     pub ai_rol_groot: String,
@@ -307,6 +315,9 @@ impl Default for Settings {
             ai_local_only: false,
             training_toestemming: false,
             leerbank_delen: false,
+            geheugen_bescherming: false,
+            gpu_beveiliging: false,
+            geheugen_drempels_mb: crate::resourcemonitor::DREMPELS_MB,
             ai_rol_klein: String::new(),
             ai_rol_midden: String::new(),
             ai_rol_groot: String::new(),
@@ -438,6 +449,9 @@ impl Settings {
         }
         if !crate::browser::SEARCH_ENGINES.iter().any(|(id, ..)| *id == self.browser_engine) {
             return Err("Onbekende zoekmachine".into());
+        }
+        if !crate::resourcemonitor::geldige_drempels(&self.geheugen_drempels_mb) {
+            return Err("De geheugendrempels moeten van hoog naar laag lopen, met minstens 256 MB voor de laatste".into());
         }
         if self.mcp_http_port < 1024 {
             return Err("Kies voor de AI-koppeling een poort van 1024 of hoger".into());

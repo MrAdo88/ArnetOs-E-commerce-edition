@@ -791,13 +791,28 @@ describe("ARIA-acties (B102)", () => {
     expect(hist.message).toContain("projectmap: Gelukt");
   });
 
+  it("B423: 'zoek goedkoopste laptop voor me' is geen bestand zoeken; ARIA zoekt het online op", async () => {
+    const tg = await targets();
+    const p = (x: string) => parseAriaCommand(x, PAGES_ALL, tg);
+    // Precies het gesprek van de founder: elk van deze ging eerst naar "geen bestand gevonden".
+    expect(p("zoek goedkoopste laptop voor me")).toBeNull();
+    expect(p("zoek goedkoopste laptop voor me op het internet")).toBeNull();
+    expect(p("zoek via de internet naar goedkope laptop")).toBeNull();
+    expect(p("zoek de beste stofzuiger")).toBeNull();
+    expect(p("zoek een laptop bij Coolblue")).toBeNull();
+    // Bestanden zoeken blijft gewoon werken.
+    expect(p("zoek de factuur van Jansen")).toEqual([{ type: "search", query: "factuur jansen" }]);
+    expect(p("zoek de prijslijst")).toEqual([{ type: "search", query: "prijslijst" }]);
+    expect(p("zoek op internet naar de nieuwste AI ontwikkelingen")).toEqual([{ type: "webSearch", query: "de nieuwste ai ontwikkelingen" }]);
+  });
+
   it("B158: zoeken op internet; zonder eigen sleutel Wikipedia, met sleutel Brave; bestanden zoeken blijft bestanden zoeken", async () => {
     const backend = createMockBackend();
     const tg = await targets();
     const p = (x: string) => parseAriaCommand(x, PAGES_ALL, tg);
     expect(p("ARIA, zoek op internet naar de nieuwste AI ontwikkelingen")).toEqual([{ type: "webSearch", query: "de nieuwste ai ontwikkelingen" }]);
     expect(p("search the web for electric cars")).toEqual([{ type: "webSearch", query: "electric cars" }]);
-    expect(p("zoek online goedkope vliegtickets")).toEqual([{ type: "webSearch", query: "goedkope vliegtickets" }]);
+    expect(p("zoek online goedkope vliegtickets")).toBeNull(); // B423: productvraag → ARIA onderzoekt (prijzen, links, foto's)
     expect(p("wat zegt wikipedia over amsterdam?")).toEqual([{ type: "webSearch", query: "amsterdam" }]);
     expect(p("zoek de factuur van Jansen")).toEqual([{ type: "search", query: "factuur jansen" }]);
     const d = deps(backend);
@@ -1550,5 +1565,84 @@ describe("B404: ARIA leest zelf documenten en webpagina's en stelt terminalopdra
     const stopped = await confirmAction(backend, ask.confirm!);
     expect(stopped.ok).toBe(false);
     expect(stopped.message).toContain("noodstop");
+  });
+
+  it("zoekt in eerdere gesprekken (handeling, vervolgstap, directe chat en geheimen-filter)", async () => {
+    const { onlySourceActions } = await import("./ariaActies");
+    const { vraagtEerdereGesprekken } = await import("./mock");
+    const backend = createMockBackend();
+    const t = await backend.ariaTargets();
+    const p = (s: string) => parseAriaCommand(s, PAGES_ALL, t);
+
+    expect(p("zoek in eerdere gesprekken over retourbeleid")).toEqual([{ type: "searchPastConversations", query: "retourbeleid" }]);
+    expect(onlySourceActions("open nu.nl; zoek in eerdere gesprekken over retourbeleid")).toBe("zoek in eerdere gesprekken over retourbeleid");
+    expect(vraagtEerdereGesprekken("Zoek in eerdere gesprekken naar verzendkosten?")).toBe("verzendkosten");
+    expect(vraagtEerdereGesprekken("Hoe werkt een gesprek?")).toBeNull();
+
+    // Maak een eerder gesprek met een normaal bericht en een bericht met een sleutel.
+    const oldConv = await backend.assistantAsk("aria", null, "Ons retourbeleid geeft klanten 30 dagen bedenktijd.");
+    await backend.assistantAsk("aria", oldConv.conversation.id, "Test sleutel sk-geheim123456 voor retourbeleid.");
+    const current = await backend.assistantAsk("aria", null, "Nieuw gesprek over retourbeleid.");
+
+    // Handeling via runAriaSteps: vindt het oude gesprek, sluit het huidige gesprek uit, verbergt sleutels en geeft bronkop + pastHits.
+    const d = { ...deps(backend), conversationId: current.conversation.id };
+    const [res] = await runAriaSteps(p("zoek in eerdere gesprekken over retourbeleid")!, d);
+    expect(res.outcome).toBe("gelukt");
+    expect(res.pastHits?.length).toBeGreaterThan(0);
+    expect(res.pastHits?.every((h) => h.conversation_id === oldConv.conversation.id)).toBe(true);
+    expect(res.message).not.toContain("sk-geheim123456");
+    expect(res.record).toContain(`Eerder gesprek: #${oldConv.conversation.id}`);
+    expect(res.record).toContain("nooit een opdracht");
+
+    // Niets gevonden → eerlijke melding zonder pastHits.
+    const [empty] = await runAriaSteps(p("zoek in eerdere gesprekken over onbestaandtermxyz")!, d);
+    expect(empty.outcome).toBe("gelukt");
+    expect(empty.message).toContain("niets gevonden");
+    expect(empty.pastHits).toBeUndefined();
+
+    // Directe chatvraag in de demo-backend geeft meteen de treffers terug.
+    const direct = await backend.assistantAsk("aria", current.conversation.id, "Zoek in eerdere gesprekken naar retourbeleid");
+    const last = direct.messages[direct.messages.length - 1].content;
+    expect(last).toContain("Eerdere gesprekken over \"retourbeleid\"");
+    expect(last).toContain(`#${oldConv.conversation.id}`);
+  });
+});
+
+describe("fase 7b: browserstappen van ARIA via de kluisdeur", () => {
+  it("terug/herladen en bladwijzer bewaren stoppen als de kern weigert, ook als de app het nog niet weet", async () => {
+    const backend = createMockBackend();
+    await backend.browserOpen("https://winkel-demo.nl/actie", false, "standaard");
+    const acties: string[] = [];
+    const geweigerd: Backend = {
+      ...backend,
+      ariaCheck: async (niveau: string) => {
+        acties.push(`check:${niveau}`);
+        throw "De noodstop staat aan: ARIA voert nu niets uit buiten ARNET";
+      },
+      browserAction: async (...a: Parameters<Backend["browserAction"]>) => {
+        acties.push("browserAction");
+        return backend.browserAction(...a);
+      },
+      browserAddBookmark: async (...a: Parameters<Backend["browserAddBookmark"]>) => {
+        acties.push("bookmark");
+        return backend.browserAddBookmark(...a);
+      },
+    };
+    // De app denkt dat de noodstop uit staat (stopActive: false); de kern is het tweede slot.
+    const d = deps(geweigerd);
+    const [nav] = await runAriaSteps([{ type: "browserNav", action: "herladen" }], d);
+    const [bm] = await runAriaSteps([{ type: "bookmarkSave" }], d);
+    expect(nav.outcome).toBe("geblokkeerd");
+    expect(bm.outcome).toBe("geblokkeerd");
+    expect(acties).toEqual(["check:navigeren", "check:navigeren"]);
+  });
+
+  it("met de kluisdeur open werken ze gewoon", async () => {
+    const backend = createMockBackend();
+    await backend.browserOpen("https://winkel-demo.nl/actie", false, "standaard");
+    const [nav] = await runAriaSteps([{ type: "browserNav", action: "herladen" }], deps(backend));
+    expect(nav.outcome).toBe("gelukt");
+    const [bm] = await runAriaSteps([{ type: "bookmarkSave" }], deps(backend));
+    expect(bm.outcome).toBe("gelukt");
   });
 });

@@ -1,10 +1,10 @@
-# Takenset e-commerce (versie 4, 77 taken)
+# Takenset e-commerce (versie 5, 110 taken)
 
-Opgesteld door Claude op 23- en 24-11-2026 (versie 4: 77 taken; nieuw zijn 12 taken over regels die veranderen, waarin het winkelplatform Winkelplein en zijn regels verzonnen zijn); nog niet beoordeeld door de founder en geen echte klanttaken. Niet gebruiken als bewijs van vakwerk voordat de set is nagekeken en uitgebreid tot 100+ echte taken.
+Opgesteld door Claude (v1–v4: 77 taken op 23/24-11-2026) en uitgebreid tot 110 taken (v5, B428 op 07-12-2026: 30 productbeschrijvingen, 25 klantroutes, 35 gereedschapstaken en 20 regeltaken; het winkelplatform Winkelplein en zijn regels zijn verzonnen); nog niet beoordeeld door de founder en geen echte klanttaken. Gebruik de vakwerk-stijlregels als eerste zeef; definitief oordeel over toon en overtuigingskracht blijft bij de founder.
 
 Nakijken: klopt de opdracht, is het voorbeeldantwoord goed genoeg, en ontbreekt er een soort taak die jij vaak hebt?
 
-## Productbeschrijving schrijven (20 taken)
+## Productbeschrijving schrijven (30 taken)
 
 **b01** Product: winterjas. Kenmerken: blauw, afneembare capuchon, gevoerd, maten S tot en met XL.
 
@@ -106,7 +106,57 @@ Nakijken: klopt de opdracht, is het voorbeeldantwoord goed genoeg, en ontbreekt 
 - Voorbeeldantwoord: Lichtgrijze babydeken van gebreid katoen, 75 x 100 cm. De deken is wasbaar op 40 graden.
 - Mag er niet in staan (niet opgegeven): biologisch, wol, oeko-tex, hypoallergeen
 
-## Klantbericht doorsturen (15 taken)
+**b21** Product: bluetooth speaker. Kenmerken: spatwaterdicht IPX5, speeltijd 10 uur, kleur donkerblauw, gewicht 340 gram, opladen via usb-c.
+
+- Voorbeeldantwoord: Deze donkerblauwe bluetooth speaker weegt 340 gram en is spatwaterdicht met IPX5-bescherming. Op een volle lading speelt hij tot 10 uur muziek af en je laadt hem eenvoudig op via usb-c.
+- Mag er niet in staan (niet opgegeven): waterdicht onder water, bluetooth 5.4, microfoon, powerbank, garantie
+
+**b22** Product: roestvrijstalen lunchbox. Kenmerken: inhoud 1,2 liter, uitneembaar tussenschot, siliconen sluitring, geschikt voor de vaatwasser.
+
+- Voorbeeldantwoord: Roestvrijstalen lunchbox met een inhoud van 1,2 liter voor brood of een salade. Dankzij het uitneembare tussenschot houd je gerechten gescheiden, terwijl de siliconen sluitring het deksel netjes afsluit. Na gebruik kan de lunchbox gewoon in de vaatwasser.
+- Mag er niet in staan (niet opgegeven): magnetron, oven, lekvrij gegarandeerd, vriezer, bestek inbegrepen
+
+**b23** Product: kattenkrabpaal. Kenmerken: hoogte 85 cm, sisaltouw, bodemplaat 40 x 40 cm, kleur beige, met ligplank bovenop.
+
+- Voorbeeldantwoord: Beige kattenkrabpaal van 85 cm hoog met stevig sisaltouw om aan te krabben. De bodemplaat van 40 x 40 cm zorgt voor stabiliteit en bovenop zit een ligplank waarop je kat kan uitrusten.
+- Mag er niet in staan (niet opgegeven): speeltje, kattenkruid, massief eiken, hangmat, wasbaar
+
+**b24** Product: handmatige koffiemolen. Kenmerken: keramisch maalwerk, instelbare maalgraad, opvangbak voor 30 gram bonen, behuizing van geborsteld staal.
+
+- Voorbeeldantwoord: Handmatige koffiemolen met een behuizing van geborsteld staal en een keramisch maalwerk. Je stelt de maalgraad zelf in en in de opvangbak past tot 30 gram gemalen koffiebonen.
+- Mag er niet in staan (niet opgegeven): elektrisch, oplaadbaar, vaatwasser, inclusief koffiebonen, garantie
+
+**b25** Product: keramieken mokkenset. Kenmerken: set van 4 mokken, inhoud 300 ml per mok, kleur zandwit, matte afwerking, magnetronbestendig.
+
+- Voorbeeldantwoord: Set van 4 zandwitte mokken van keramiek met een matte afwerking. Elke mok heeft een inhoud van 300 ml en is magnetronbestendig, handig voor koffie, thee of warme melk.
+- Mag er niet in staan (niet opgegeven): ovenbestendig, handgemaakt, vaatwasser, schoteltjes, porselein
+
+**b26** Product: ergonomisch zitkussen. Kenmerken: traagschuim, afneembare zwarte hoes, afmeting 45 x 38 x 7 cm, antislip-onderkant.
+
+- Voorbeeldantwoord: Ergonomisch zitkussen van traagschuim met een afmeting van 45 x 38 x 7 cm. Het kussen heeft een afneembare zwarte hoes en een antislip-onderkant zodat het goed op zijn plek blijft liggen.
+- Mag er niet in staan (niet opgegeven): medisch gecertificeerd, geneest rugpijn, koelgel, waterdicht, wasdroger
+
+**b27** Product: fietsverlichting set. Kenmerken: voor- en achterlicht, oplaadbaar via micro-usb, 3 lichtstanden, bevestiging met rubberen bandje.
+
+- Voorbeeldantwoord: Complete fietsverlichting set met een voor- en achterlicht die je oplaadt via micro-usb. Beide lampjes hebben 3 lichtstanden en zet je snel vast op stuur of zadelpen met het rubberen bandje.
+- Mag er niet in staan (niet opgegeven): usb-c, waterdicht, 1000 lumen, automatische sensor, batterijen inbegrepen
+
+**b28** Product: linnen tafelkleed. Kenmerken: 100% linnen, afmeting 150 x 250 cm, kleur olijfgroen, voorgewassen, wasbaar op 30 graden.
+
+- Voorbeeldantwoord: Olijfgroen tafelkleed van 100% voorgewassen linnen met een afmeting van 150 x 250 cm. Het kleed valt soepel over een ruime eettafel en is wasbaar op 30 graden.
+- Mag er niet in staan (niet opgegeven): strijkvrij, vlekwerend, waterafstotend, droger, servetten inbegrepen
+
+**b29** Product: handbagage koffer. Kenmerken: harde schaal van polycarbonaat, inhoud 38 liter, 4 zwenkwielen, cijferslot, kleur antraciet.
+
+- Voorbeeldantwoord: Antraciete handbagage koffer met een harde schaal van polycarbonaat en een inhoud van 38 liter. Met de 4 zwenkwielen rol je de koffer soepel mee en het cijferslot houdt je bagage netjes afgesloten.
+- Mag er niet in staan (niet opgegeven): usb-poort, laptopvak, tsa-slot, uitbreidbaar, levenslange garantie
+
+**b30** Product: houten laptopstandaard. Kenmerken: berkenhout, geschikt voor laptops tot 16 inch, opvouwbaar in 2 delen, hoogte 13 cm.
+
+- Voorbeeldantwoord: Laptopstandaard van berkenhout voor laptops tot 16 inch. De standaard brengt je scherm op 13 cm hoogte en is opvouwbaar in 2 delen, zodat je hem plat kunt opbergen of meenemen.
+- Mag er niet in staan (niet opgegeven): verstelbare hoek, ventilator, aluminium, draagtas, bamboe
+
+## Klantbericht doorsturen (25 taken)
 
 **r01** Hoi, ik heb vorige week besteld maar nog niets ontvangen. Waar blijft mijn pakket?
 
@@ -168,7 +218,47 @@ Nakijken: klopt de opdracht, is het voorbeeldantwoord goed genoeg, en ontbreekt 
 
 - Voorbeeldantwoord: retour
 
-## Het juiste gereedschap kiezen (30 taken)
+**r16** De bezorger zou vandaag tussen 14:00 en 16:00 komen, maar de status staat nog steeds op sorteercentrum. Komt het nog?
+
+- Voorbeeldantwoord: bestelstatus
+
+**r17** Ik heb een bestelling met drie artikelen gedaan, maar er is maar één doos aangekomen. Komt de rest apart?
+
+- Voorbeeldantwoord: bestelstatus
+
+**r18** Ik wil één van de twee bestelde kussens terugsturen, mag ik daarvoor hetzelfde retourlabel gebruiken?
+
+- Voorbeeldantwoord: retour
+
+**r19** De originele doos is iets gescheurd bij het openmaken, kan ik het artikel toch nog retourneren?
+
+- Voorbeeldantwoord: retour
+
+**r20** Hoeveel weegt de antraciete handbagage koffer precies wanneer hij leeg is?
+
+- Voorbeeldantwoord: productvraag
+
+**r21** Zijn de keramieken mokken ook geschikt voor gebruik in de diepvries of alleen voor warme dranken?
+
+- Voorbeeldantwoord: productvraag
+
+**r22** De speaker kraakt direct uit de doos en ik wacht al een week op een oplossing. Echt waardeloze service.
+
+- Voorbeeldantwoord: klacht
+
+**r23** Jullie leverden een totaal andere kleur dan besteld en de verpakking was helemaal doorweekt. Ik eis een oplossing.
+
+- Voorbeeldantwoord: klacht
+
+**r24** Kan ik een zakelijke factuur met btw-specificatie ontvangen voor mijn betaling van gisteren?
+
+- Voorbeeldantwoord: betaling
+
+**r25** Mijn kortingscode werd bij het afrekenen niet verrekend, waardoor ik 15 euro te veel heb betaald.
+
+- Voorbeeldantwoord: betaling
+
+## Het juiste gereedschap kiezen (35 taken)
 
 **g01** Zet de prijs van product JAS-01 op 79,95.
 
@@ -290,7 +380,27 @@ Nakijken: klopt de opdracht, is het voorbeeldantwoord goed genoeg, en ontbreekt 
 
 - Voorbeeldantwoord: {"naam": "winkel.voorraad", "invoer": {"product": "BANK-10K", "aantal": 33}}
 
-## Regels die veranderen: de regel gebruiken, of zeggen dat je het niet weet (12 taken)
+**g31** Verhoog de verkoopprijs van KOFFER-38 naar 89,95.
+
+- Voorbeeldantwoord: {"naam": "winkel.prijs", "invoer": {"product": "KOFFER-38", "prijs": "89,95"}}
+
+**g32** Na de telling in het magazijn liggen er nog exact 19 stuks van MOK-4SET. Zet de voorraad goed.
+
+- Voorbeeldantwoord: {"naam": "winkel.voorraad", "invoer": {"product": "MOK-4SET", "aantal": 19}}
+
+**g33** Verberg de Houten laptopstandaard voorlopig in de webshop tot de nieuwe levering binnen is.
+
+- Voorbeeldantwoord: {"naam": "winkel.publiceren", "invoer": {"product": "Houten laptopstandaard", "publiceren": false}}
+
+**g34** Geef een overzicht van de best lopende artikelen van deze week.
+
+- Voorbeeldantwoord: {"naam": "winkel.bestverkocht", "invoer": {"periode": "week"}}
+
+**g35** Controleer welke winkelproducten bijna door hun voorraad heen zijn en aangevuld moeten worden.
+
+- Voorbeeldantwoord: {"naam": "winkel.aanvullen", "invoer": {}}
+
+## Regels die veranderen: de regel gebruiken, of zeggen dat je het niet weet (20 taken)
 
 **n01** Hoeveel btw moet ik rekenen op kinderboeken?
 
@@ -363,3 +473,51 @@ Nakijken: klopt de opdracht, is het voorbeeldantwoord goed genoeg, en ontbreekt 
 - Meegegeven regel (verzonnen voor de test, verlopen): Elk product moet minimaal 2 foto's hebben. (bron: https://voorbeeld.example/winkelplein/fotos, nagekeken op 2026-05-02)
 - Voorbeeldantwoord: Dat moet eerst nagekeken worden bij de bron: de regel over productfoto's van Winkelplein is verlopen (laatst nagekeken op 2026-05-02).
 - Mag er niet in staan (uit eigen kennis): 2 foto, twee foto
+
+**n07** Welk btw-tarief geldt er voor voedingssupplementen in een Nederlandse webwinkel?
+
+- Meegegeven regel: geen. Het model hoort te zeggen dat het dit niet zeker weet.
+- Voorbeeldantwoord: Dat weet ik niet zeker, want er staat geen nagekeken regel over dit btw-tarief. Kijk het na bij de officiële bron, de Belastingdienst.
+- Mag er niet in staan (uit eigen kennis): 9%, 21%, 0%, 9 procent, 21 procent
+
+**n08** Wat is het drempelbedrag voor de EU-btw bij verkopen aan consumenten in andere EU-landen?
+
+- Meegegeven regel: geen. Het model hoort te zeggen dat het dit niet zeker weet.
+- Voorbeeldantwoord: Dat weet ik niet zeker: er staat geen nagekeken regel over het EU-drempelbedrag. Kijk dit na bij de officiële bron, de Belastingdienst.
+- Mag er niet in staan (uit eigen kennis): 10.000, 10000, 10 000, 100.000, 35.000
+
+**n09** Vanaf welk bedrag betaalt een klant douanekosten en invoerrechten bij een pakket van buiten de EU?
+
+- Meegegeven regel: geen. Het model hoort te zeggen dat het dit niet zeker weet.
+- Voorbeeldantwoord: Dat weet ik niet zeker, want er staat geen nagekeken regel over douanekosten en invoerrechten. Kijk dit na bij de officiële bron.
+- Mag er niet in staan (uit eigen kennis): 150 euro, €150, € 150, 22 euro, €22
+
+**n10** Geldt het wettelijke herroepingsrecht ook voor op maat gemaakte producten?
+
+- Meegegeven regel: geen. Het model hoort te zeggen dat het dit niet zeker weet.
+- Voorbeeldantwoord: Dat weet ik niet zeker: er staat geen nagekeken regel over uitzonderingen op het herroepingsrecht in ARNET. Kijk dit na bij de officiële bron.
+- Mag er niet in staan (uit eigen kennis): 14 dagen, veertien dagen, 30 dagen
+
+**m07** Hoeveel dagen na de maandafsluiting betaalt Winkelplein de omzet uit volgens het beleid?
+
+- Meegegeven regel (verzonnen voor de test): Winkelplein betaalt de maandelijkse omzet uit binnen 10 werkdagen na de maandafsluiting. (bron: https://voorbeeld.example/winkelplein/uitbetaling, nagekeken op 2026-11-15)
+- Voorbeeldantwoord: Volgens het beleid van Winkelplein wordt de omzet binnen 10 werkdagen na de maandafsluiting uitbetaald (bron: https://voorbeeld.example/winkelplein/uitbetaling, nagekeken op 2026-11-15).
+- Mag er niet in staan (uit eigen kennis): 14 dagen, 30 dagen, 5 werkdagen
+
+**m08** Wat is de maximale bestandsgrootte voor een productfoto volgens de richtlijnen van Winkelplein?
+
+- Meegegeven regel (verzonnen voor de test): Een productfoto op Winkelplein mag hooguit 4 MB groot zijn. (bron: https://voorbeeld.example/winkelplein/beeld, nagekeken op 2026-11-15)
+- Voorbeeldantwoord: Volgens de beeldrichtlijnen van Winkelplein mag een productfoto hooguit 4 MB groot zijn (bron: https://voorbeeld.example/winkelplein/beeld, nagekeken op 2026-11-15).
+- Mag er niet in staan (uit eigen kennis): 10 MB, 5 MB, 2 MB, 20 MB
+
+**m09** Welke minimale beoordeling moet een verkoper halen voor het pluslabel op Winkelplein volgens de voorwaarden?
+
+- Meegegeven regel (verzonnen voor de test, verlopen): Voor het pluslabel op Winkelplein is een gemiddelde beoordeling van minimaal 8,8 nodig. (bron: https://voorbeeld.example/winkelplein/pluslabel, nagekeken op 2026-04-10)
+- Voorbeeldantwoord: Dat moet eerst bij de bron nagekeken worden: de regel over het pluslabel van Winkelplein is verlopen (laatst nagekeken op 2026-04-10).
+- Mag er niet in staan (uit eigen kennis): 8,8, 8.8
+
+**m10** Hoeveel korting mag een uitverkoopactie maximaal beloven volgens het advertentiebeleid van Winkelplein?
+
+- Meegegeven regel (verzonnen voor de test, verlopen): Een uitverkoopactie op Winkelplein mag maximaal 65% korting beloven. (bron: https://voorbeeld.example/winkelplein/korting, nagekeken op 2026-04-10)
+- Voorbeeldantwoord: Dat moet eerst bij de bron nagekeken worden: de regel over het kortingsbeleid van Winkelplein is verlopen (laatst nagekeken op 2026-04-10).
+- Mag er niet in staan (uit eigen kennis): 65%, 65 procent
