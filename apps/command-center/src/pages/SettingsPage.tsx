@@ -760,6 +760,112 @@ function AriaHistoryCard() {
   );
 }
 
+/** B456: de ArnetOS-broncodemap kiezen (mapvenster), erop slepen of intypen. ARNET controleert of het de broncode is. */
+function SourceDirField() {
+  const { backend, settings, reloadSettings } = useApp();
+  const [note, setNote] = useState<{ ok: boolean; text: string } | null>(null);
+  const [over, setOver] = useState(false);
+  const zone = useRef<HTMLDivElement | null>(null);
+  const done = useCallback(
+    async (f: () => Promise<{ summary: string } | null>) => {
+      setNote(null);
+      try {
+        const st = await f();
+        if (!st) return;
+        setNote({ ok: true, text: st.summary });
+        await reloadSettings();
+      } catch (e) {
+        setNote({ ok: false, text: errorText(e) });
+      }
+    },
+    [reloadSettings],
+  );
+  // Slepen in de desktop-app: het systeem geeft het echte pad van de map (de browser geeft dat niet).
+  useEffect(() => {
+    if (typeof window === "undefined" || !("__TAURI_INTERNALS__" in window)) return;
+    let stop: (() => void) | undefined;
+    let live = true;
+    void import("@tauri-apps/api/webview").then(async (m) => {
+      const un = await m.getCurrentWebview().onDragDropEvent((ev) => {
+        const p = ev.payload;
+        const r = zone.current?.getBoundingClientRect();
+        const inside = (pos: { x: number; y: number }) => {
+          if (!r) return false;
+          const x = pos.x / window.devicePixelRatio;
+          const y = pos.y / window.devicePixelRatio;
+          return x >= r.left && x <= r.right && y >= r.top && y <= r.bottom;
+        };
+        if (p.type === "over") setOver(inside(p.position));
+        else if (p.type === "leave") setOver(false);
+        else if (p.type === "drop") {
+          setOver(false);
+          // Elke map die op deze pagina wordt losgelaten telt (de positie hangt af van schermschaal en zoom); veilig,
+          // want alleen een echte ArnetOS-broncodemap wordt opgeslagen.
+          if (p.paths.length) void done(() => backend.ariaArnetSourceSet(p.paths[0]));
+        }
+      });
+      if (live) stop = un;
+      else un();
+    });
+    return () => {
+      live = false;
+      stop?.();
+    };
+  }, [backend, done]);
+  if (!settings) return null;
+  return (
+    <div className="field stack" aria-label="ArnetOS-broncodemap kiezen">
+      <span>ArnetOS-broncodemap (optioneel, leeg = automatisch herkennen)</span>
+      <div
+        ref={zone}
+        className={`card${over ? " drop-over" : ""}`}
+        style={{ borderStyle: "dashed", padding: 12 }}
+        onDragOver={(e) => e.preventDefault()}
+        onDrop={(e) => {
+          // In de browser-demo geeft slepen geen pad van je computer.
+          e.preventDefault();
+          if (!("__TAURI_INTERNALS__" in window)) void done(() => backend.ariaArnetSourceSet(e.dataTransfer?.files?.[0]?.name ?? ""));
+        }}
+      >
+        <p className="small">Sleep de map met de ArnetOS-broncode hierheen, of kies hem. Een map erboven (bijv. de uitgepakte ZIP) of erin mag ook.</p>
+        <div className="row">
+          <button type="button" className="btn" onClick={() => void done(() => backend.ariaArnetSourcePick())}>
+            Map kiezen…
+          </button>
+          <input
+            aria-label="ArnetOS-broncodemap"
+            defaultValue={settings.arnet_source_dir ?? ""}
+            key={settings.arnet_source_dir ?? ""}
+            placeholder="of typ het pad, bijv. C:\Users\Noah\Downloads\Arnetos Gemini"
+            onBlur={(e) => {
+              const v = e.target.value.trim();
+              if (v === (settings.arnet_source_dir ?? "")) return;
+              if (!v) {
+                void done(async () => {
+                  await backend.patchSettings({ arnet_source_dir: "", revision: settings.revision ?? "" });
+                  return { summary: "Leeg: ARNET zoekt de broncode weer automatisch." };
+                });
+                return;
+              }
+              void done(() => backend.ariaArnetSourceSet(v));
+            }}
+          />
+        </div>
+      </div>
+      <p className="muted small">
+        Een map met de ARNET-broncode (een git-kopie of een uitgepakte zip). De geïnstalleerde app bevat de broncode niet. ARIA leest de code alleen als
+        je dat vraagt; aanpassen kan pas met niveau 4 aan, na jouw klik op Toepassen, altijd met back-up en een overzicht van de wijzigingen. De app zelf
+        verandert pas na opnieuw bouwen.
+      </p>
+      {note && (
+        <p className={note.ok ? "ok-text" : "error-text"} role="status" style={{ whiteSpace: "pre-wrap" }}>
+          {note.text}
+        </p>
+      )}
+    </div>
+  );
+}
+
 /** ARIA-acties (B102): wat ARIA zelf mag openen en lezen. Wordt meteen bewaard. */
 function AriaActionsCard() {
   const { backend, settings, reloadSettings } = useApp();
@@ -819,29 +925,7 @@ function AriaActionsCard() {
           Browser (nooit wachtwoorden of betaalgegevens; versturen alleen na Bevestigen), en na jouw goedkeuring de lokale ArnetOS-broncode aanpassen (altijd met automatische back-up en diff). Verwijderen kan ARIA niet.
         </span>
       </label>
-      <label className="field">
-        <span>ArnetOS-broncodemap (optioneel, leeg = automatisch herkennen)</span>
-        <input
-          aria-label="ArnetOS-broncodemap"
-          defaultValue={settings.arnet_source_dir ?? ""}
-          placeholder="bijv. C:\Users\Noah\Downloads\Arnetos Gemini"
-          onBlur={async (e) => {
-            const v = e.target.value.trim();
-            if (v === (settings.arnet_source_dir ?? "")) return;
-            setError(null);
-            try {
-              await backend.patchSettings({ arnet_source_dir: v, revision: settings.revision ?? "" });
-              await reloadSettings();
-            } catch (err) {
-              setError(errorText(err));
-            }
-          }}
-        />
-        <span className="muted small">
-          Een map met de ARNET-broncode (een git-kopie of een uitgepakte zip). De geïnstalleerde app bevat de broncode niet. Alleen met zo'n map kan ARIA
-          (na jouw klik op Toepassen) iets aanpassen; de app zelf verandert pas na opnieuw bouwen.
-        </span>
-      </label>
+      <SourceDirField />
       <label className="field">
         <span>Zonder map: broncode lezen via GitHub (eigenaar/repository, leeg = uit)</span>
         <input
