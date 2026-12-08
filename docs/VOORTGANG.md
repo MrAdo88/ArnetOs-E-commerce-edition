@@ -18,6 +18,15 @@ Legenda: ✅ klaar · 🔄 bezig · ⏳ nog niet gestart · ⛔ geblokkeerd
 
 
 
+## Directe 0-token ARIA-chatoverzichten voor btw-overzicht & urenregistratie (B457) (08-12)
+
+✅ Gebouwd op `feat/b457-chat-btw-uren`.
+**Veranderd:**
+- **`boekhouding::vraagt_btw_overzicht`, `gevraagd_kwartaal` & `vat_overview_text` (`assistent.rs`):** directe vragen als *"hoe staat mijn btw dit kwartaal?"* of *"mijn btw vorig kwartaal"* tonen zonder AI-tokens de echte kwartaalrubrieken, saldo en aangiftedatum uit het kasboek, met strikte bewaking tegen algemene btw-tarief- en rekenvragen (B442 / Fase 5 intact).
+- **`uren::vraagt_uren_overzicht` & `summary_text` (`assistent.rs`, `ceo.rs`):** directe vragen als *"hoeveel uren heb ik deze week gewerkt?"*, *"welke uren zijn nog niet gefactureerd?"* of *"loopt mijn timer?"* geven direct de actuele uren- en timerstand zonder AI-tokens; de CEO-briefing noemt openstaande declarabele uren direct.
+- **`mock.ts` & `chatStatusShortcuts.test.ts`:** volledige spiegeling van beide 0-token chatoverzichten en de briefingregel in de demo-backend.
+**Niet getest:** live in de gebouwde Windows/macOS/Linux desktop-app.
+
 ## Lokale Ollama-snelheid: `over_arnet`/`over_brein` KV-cache-fix (B442, vervolg B403/B441) (07-12)
 
 ✅ Gebouwd, getest en live gemeten op 100% pure CPU met `mule:v0.3` (`docs/metingen/aria-meting-mule-v0.3-b442-20261207.md`).

@@ -1274,6 +1274,98 @@ export function vraagtOpenKlantvragen(text: string): boolean {
   ].some((p) => t.includes(p));
 }
 
+// B457: "hoe staat mijn btw?" / "mijn btw-overzicht"; zelfde herkenning als `boekhouding::vraagt_btw_overzicht`.
+export function vraagtBtwOverzicht(text: string): boolean {
+  const t = text.toLowerCase().replace(/[^\p{L}\p{N}\s]+/gu, " ").replace(/\s+/g, " ").trim();
+  if (
+    [
+      "tarief",
+      "tarieven",
+      "op kleding",
+      "op boeken",
+      "op eten",
+      "hoe werkt",
+      "wat is een",
+      "wat is het btw",
+      "uitleg",
+      "regels",
+      "bereken",
+      "reken",
+      "vrijstelling",
+      "how does",
+      "what is the vat rate",
+      "vat rate",
+      "calculate",
+    ].some((p) => t.includes(p))
+  ) {
+    return false;
+  }
+  return [
+    "mijn btw overzicht",
+    "mijn btw",
+    "btw overzicht",
+    "hoe staat mijn btw",
+    "hoeveel btw moet ik betalen",
+    "hoeveel btw krijg ik terug",
+    "wat is mijn btw",
+    "toon mijn btw",
+    "btw dit kwartaal",
+    "btw vorig kwartaal",
+    "btw aangifte overzicht",
+    "my vat overview",
+    "my vat summary",
+    "show my vat",
+    "how much vat do i owe",
+    "vat this quarter",
+    "vat last quarter",
+  ].some((p) => t.includes(p));
+}
+
+// B457: "hoeveel uren heb ik gewerkt?" / "niet gefactureerde uren"; zelfde herkenning als `uren::vraagt_uren_overzicht`.
+export function vraagtUrenOverzicht(text: string): boolean {
+  const t = text.toLowerCase().replace(/[^\p{L}\p{N}\s]+/gu, " ").replace(/\s+/g, " ").trim();
+  if (
+    [
+      "uurtarief",
+      "hoe bereken",
+      "hoe werkt",
+      "wat is een",
+      "uitleg",
+      "registreer",
+      "start timer",
+      "stop timer",
+      "factureer mijn",
+      "factureer de",
+      "factureer uren",
+      "how to calculate",
+      "hourly rate",
+      "how does",
+      "start a timer",
+    ].some((p) => t.includes(p))
+  ) {
+    return false;
+  }
+  return [
+    "urenoverzicht",
+    "uren overzicht",
+    "mijn uren",
+    "hoeveel uren heb ik",
+    "hoeveel uur heb ik",
+    "niet gefactureerde uren",
+    "nog niet gefactureerde uren",
+    "openstaande uren",
+    "welke uren zijn nog niet gefactureerd",
+    "welke uren staan open",
+    "loopt mijn timer",
+    "loopt er een timer",
+    "my hours",
+    "hours this week",
+    "unbilled hours",
+    "show my hours",
+    "is my timer running",
+  ].some((p) => t.includes(p));
+}
+
 // B395: een antwoord markeren als fout of goed; zelfde regels als `assistent::markering` en `assistent::vraagt_markeringen`.
 export const MARKERING_NAAM = ["Gemarkeerd fout: ", "Gemarkeerd goed: "];
 export function markering(text: string): [boolean, string] | null {
@@ -1835,6 +1927,22 @@ export function createMockBackend(
         uncertainSupport > 0 ? `${uncertainSupport} met onzekere verzending` : null,
       ].filter(Boolean);
       lines.push(`• Open klantvragen: ${parts.join(", ")}`);
+    }
+    const unbilledHours: { client: string; minutes: number; amount_cents: number }[] = [];
+    for (const e of entriesNow().filter((x) => x.rate_cents > 0 && x.invoice_id === null)) {
+      const u = unbilledHours.find((x) => x.client === e.client);
+      if (u) {
+        u.minutes += e.minutes;
+        u.amount_cents += hoursAmount(e.minutes, e.rate_cents);
+      } else {
+        unbilledHours.push({ client: e.client, minutes: e.minutes, amount_cents: hoursAmount(e.minutes, e.rate_cents) });
+      }
+    }
+    const unbilledTotalCents = unbilledHours.reduce((s, u) => s + u.amount_cents, 0);
+    if (unbilledTotalCents > 0) {
+      const top = unbilledHours.slice(0, 3).map((u) => `${u.client} (${formatMinutes(u.minutes)} uur)`).join(", ");
+      const more = unbilledHours.length > 3 ? ` (+${unbilledHours.length - 3} meer)` : "";
+      lines.push(`• Nog niet gefactureerde uren: ${formatCents(unbilledTotalCents)} (${top}${more})`);
     }
     const hour = new Date().getHours();
     const hello = hour >= 5 && hour <= 11 ? "Goedemorgen" : hour >= 12 && hour <= 17 ? "Goedemiddag" : "Goedenavond";
@@ -9933,6 +10041,120 @@ Map: ${folder ?? "~"}
             );
             return parts.join("\n\n");
           })() ??
+          (await (async () => {
+            if (!vraagtBtwOverzicht(t)) return null;
+            const en = /\b(my vat|show my vat|how much vat|vat this quarter|vat last quarter)\b/i.test(t);
+            const curDate = new Date();
+            const wantPrev = /\b(vorig kwartaal|vorige kwartaal|last quarter|previous quarter)\b/i.test(t);
+            if (wantPrev) curDate.setMonth(curDate.getMonth() - 3);
+            const quarter = quarterOf(curDate.toISOString().slice(0, 10));
+            const o = await api.bookkeepingOverview(quarter);
+            const hasRows =
+              o.categories.length > 0 ||
+              o.r1a.base_cents !== 0 ||
+              o.r1b.base_cents !== 0 ||
+              o.r1e.base_cents !== 0 ||
+              o.r3b.base_cents !== 0 ||
+              o.r4a.base_cents !== 0 ||
+              o.r4b.base_cents !== 0 ||
+              o.r5b !== 0;
+            if (!hasRows) {
+              return en
+                ? `No EUR bookkeeping entries are recorded yet for ${o.quarter} (${o.from} to ${o.until}; filing deadline ${o.deadline}). Add or import entries under Money → Bookkeeping.`
+                : `Er staan voor ${o.quarter} (${o.from} t/m ${o.until}; aangiftedatum ${o.deadline}) nog geen boekingen in euro in je kasboek. Voeg boekingen toe of importeer ze bij Geld → Boekhouding.`;
+            }
+            const lines: string[] = [
+              en
+                ? `VAT overview ${o.quarter} (${o.from} to ${o.until}, deadline ${o.deadline}, read-only):`
+                : `Btw-overzicht ${o.quarter} (${o.from} t/m ${o.until}, uiterlijk ${o.deadline}, alleen gelezen):`,
+              "",
+            ];
+            if (o.r1a.base_cents || o.r1a.vat_cents) {
+              lines.push(
+                en
+                  ? `- **1a (standard rate):** base ${formatCents(o.r1a.base_cents)} · VAT ${formatCents(o.r1a.vat_cents)}`
+                  : `- **1a (hoog tarief):** omzet ${formatCents(o.r1a.base_cents)} · btw ${formatCents(o.r1a.vat_cents)}`,
+              );
+            }
+            if (o.r1b.base_cents || o.r1b.vat_cents) {
+              lines.push(
+                en
+                  ? `- **1b (reduced rate):** base ${formatCents(o.r1b.base_cents)} · VAT ${formatCents(o.r1b.vat_cents)}`
+                  : `- **1b (laag tarief):** omzet ${formatCents(o.r1b.base_cents)} · btw ${formatCents(o.r1b.vat_cents)}`,
+              );
+            }
+            if (o.r1e.base_cents) lines.push(en ? `- **1e (0% / not taxed here):** ${formatCents(o.r1e.base_cents)}` : `- **1e (0% / niet bij jou belast):** ${formatCents(o.r1e.base_cents)}`);
+            if (o.r3b.base_cents) lines.push(en ? `- **3b (EU B2B reverse charge):** ${formatCents(o.r3b.base_cents)}` : `- **3b (leveringen/diensten EU, btw verlegd):** ${formatCents(o.r3b.base_cents)}`);
+            lines.push(en ? `- **5b (input VAT deductible):** ${formatCents(o.r5b)}` : `- **5b (voorbelasting):** ${formatCents(o.r5b)}`);
+            lines.push("");
+            lines.push(
+              o.payable_cents >= 0
+                ? en
+                  ? `**Estimated payable:** ${formatCents(o.payable_cents)}`
+                  : `**Saldo te betalen:** ${formatCents(o.payable_cents)}`
+                : en
+                  ? `**Estimated reclaimable:** ${formatCents(-o.payable_cents)}`
+                  : `**Saldo terug te krijgen:** ${formatCents(-o.payable_cents)}`,
+            );
+            lines.push("");
+            lines.push(
+              en
+                ? "ARNET prepares this overview from your ledger only; always verify figures under Money → Bookkeeping before filing."
+                : "Dit overzicht komt rechtstreeks uit je kasboek; controleer altijd de bedragen bij Geld → Boekhouding voordat je aangifte doet.",
+            );
+            return lines.join("\n");
+          })()) ??
+          (await (async () => {
+            if (!vraagtUrenOverzicht(t)) return null;
+            const en = /\b(my hours|hours this week|unbilled hours|show my hours|is my timer running)\b/i.test(t);
+            const s = await api.hoursSummary();
+            if (s.week_minutes === 0 && !s.unbilled.length && !s.timer) {
+              return en
+                ? `No hours recorded this week (since ${s.week_start}) and no unbilled billable hours are open. No timer is running. Open Money → Hours to log time.`
+                : `Deze week (vanaf ${s.week_start}) zijn er nog geen uren geregistreerd en er staan geen niet-gefactureerde declarabele uren open. Er loopt geen timer. Open Geld → Uren om uren vast te leggen.`;
+            }
+            const lines: string[] = [
+              en ? `Hours overview (week since ${s.week_start}, read-only):` : `Urenoverzicht (week vanaf ${s.week_start}, alleen gelezen):`,
+            ];
+            if (s.timer) {
+              const proj = s.timer.project ? ` · ${s.timer.project}` : "";
+              lines.push("");
+              lines.push(
+                en
+                  ? `**Running timer:** ${s.timer.client}${proj} (started ${s.timer.started_at})`
+                  : `**Lopende timer:** ${s.timer.client}${proj} (gestart ${s.timer.started_at})`,
+              );
+            }
+            lines.push("");
+            lines.push(
+              en
+                ? `- **This week:** ${formatMinutes(s.week_minutes)} total (${formatMinutes(s.week_billable_minutes)} billable)`
+                : `- **Deze week:** ${formatMinutes(s.week_minutes)} uur totaal (${formatMinutes(s.week_billable_minutes)} uur declarabel)`,
+            );
+            if (!s.unbilled.length) {
+              lines.push(en ? "- **Unbilled billable hours:** none" : "- **Nog niet gefactureerde uren:** geen");
+            } else {
+              lines.push(
+                en
+                  ? `- **Unbilled billable hours total:** ${formatCents(s.unbilled_cents)}`
+                  : `- **Nog niet gefactureerde uren totaal:** ${formatCents(s.unbilled_cents)}`,
+              );
+              for (const u of s.unbilled.slice(0, 10)) {
+                lines.push(
+                  en
+                    ? `  - **${u.client}:** ${formatMinutes(u.minutes)} · ${formatCents(u.amount_cents)}`
+                    : `  - **${u.client}:** ${formatMinutes(u.minutes)} uur · ${formatCents(u.amount_cents)}`,
+                );
+              }
+            }
+            lines.push("");
+            lines.push(
+              en
+                ? "Open Money → Hours to log time or turn unbilled hours into a draft invoice."
+                : "Open Geld → Uren om uren bij te werken of openstaande uren om te zetten naar een conceptfactuur.",
+            );
+            return lines.join("\n");
+          })()) ??
           (await markeringInGesprek(agent === "aria" ? "ceo" : agent, t, teMarkeren));
         if (reply !== null) {
           add("assistent", reply);

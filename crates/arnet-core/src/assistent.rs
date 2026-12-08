@@ -3732,6 +3732,17 @@ fn respond_inner(
                 let ov = crate::klantenservice::open_support_summary(conn)?;
                 Some(crate::klantenservice::open_support_text(&ov, lang == Lang::En))
             }
+            // B457: "hoe staat mijn btw?" / "mijn btw-overzicht": actueel kasboekoverzicht zonder AI.
+            None if crate::boekhouding::vraagt_btw_overzicht(text) => {
+                let q = crate::boekhouding::gevraagd_kwartaal(text);
+                let ov = crate::boekhouding::vat_overview(conn, &q)?;
+                Some(crate::boekhouding::vat_overview_text(&ov, lang == Lang::En))
+            }
+            // B457: "hoeveel uren heb ik gewerkt?" / "niet gefactureerde uren": actueel urenoverzicht zonder AI.
+            None if crate::uren::vraagt_uren_overzicht(text) => {
+                let ov = crate::uren::summary_today(conn)?;
+                Some(crate::uren::summary_text(&ov, lang == Lang::En))
+            }
             // B395: "dat was fout: …" / "dat was goed" na een antwoord: bewaren als testgeval in Evaluaties.
             None => markering_in_gesprek(conn, paths, &model_agent, text, te_markeren.as_ref().map(|(a, _)| a.as_str()), te_markeren.as_ref().map(|(_, v)| v.as_str()), lang)?,
         };
