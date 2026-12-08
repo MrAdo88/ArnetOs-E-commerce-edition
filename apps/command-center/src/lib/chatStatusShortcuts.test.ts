@@ -1,6 +1,14 @@
-// B434/B435: directe 0-token ARIA-chatoverzichten voor verlopen regels, facturen, offertes en klantvragen.
+// B434/B435/B457: directe 0-token ARIA-chatoverzichten voor verlopen regels, facturen, offertes, klantvragen, btw en uren.
 import { describe, expect, it } from "vitest";
-import { createMockBackend, vraagtOpenKlantvragen, vraagtOpenstaandeFacturen, vraagtOpenstaandeOffertes, vraagtVerlopenRegels } from "./mock";
+import {
+  createMockBackend,
+  vraagtBtwOverzicht,
+  vraagtOpenKlantvragen,
+  vraagtOpenstaandeFacturen,
+  vraagtOpenstaandeOffertes,
+  vraagtUrenOverzicht,
+  vraagtVerlopenRegels,
+} from "./mock";
 
 function daysAgo(days: number): string {
   const d = new Date(Date.now() - days * 86_400_000);
@@ -104,5 +112,50 @@ describe("B434: 0-token ARIA-chatoverzichten voor verlopen regels en openstaande
 
     const noSupport = await backend.assistantAsk("aria", null, "Zijn er open klantvragen?");
     expect(noSupport.messages.at(-1)?.content).toContain("geen open klantvragen");
+  });
+
+  it("B457: herkent vragen over btw-overzicht en uren zonder valse positieven op algemene belasting- of tariefvragen", async () => {
+    expect(vraagtBtwOverzicht("Hoe staat mijn btw dit kwartaal?")).toBe(true);
+    expect(vraagtBtwOverzicht("Toon mijn btw-overzicht")).toBe(true);
+    expect(vraagtBtwOverzicht("What is my VAT overview?")).toBe(true);
+    expect(vraagtBtwOverzicht("Hoeveel btw betaal ik in Nederland op kleding?")).toBe(false);
+    expect(vraagtBtwOverzicht("Wat is het btw-tarief op boeken?")).toBe(false);
+    expect(vraagtBtwOverzicht("Bereken 21% btw op €49,95")).toBe(false);
+
+    expect(vraagtUrenOverzicht("Hoeveel uren heb ik deze week gewerkt?")).toBe(true);
+    expect(vraagtUrenOverzicht("Welke uren zijn nog niet gefactureerd?")).toBe(true);
+    expect(vraagtUrenOverzicht("Show my unbilled hours")).toBe(true);
+    expect(vraagtUrenOverzicht("Hoe bereken ik mijn uurtarief?")).toBe(false);
+    expect(vraagtUrenOverzicht("Start timer voor Molen")).toBe(false);
+
+    const backend = createMockBackend();
+    const emptyVat = await backend.assistantAsk("aria", null, "Hoe staat mijn btw dit kwartaal?");
+    expect(emptyVat.messages.at(-1)?.content).toContain("nog geen boekingen");
+
+    await backend.bookkeepingAdd({
+      day: daysAgo(0),
+      kind: "inkomst",
+      category: "Verkoop",
+      description: "Webshop bestelling",
+      gross_cents: 12100,
+      vat_code: "hoog",
+    });
+    const filledVat = await backend.assistantAsk("aria", null, "Toon mijn btw-overzicht");
+    expect(filledVat.messages.at(-1)?.content).toMatch(/Saldo te betalen:\*\* €\s?21,00/);
+
+    await backend.hoursAdd({
+      day: daysAgo(0),
+      client: "Molen Studio",
+      project: "Website",
+      description: "Bouw",
+      minutes: 120,
+      rate_cents: 8500,
+    });
+    const hours = await backend.assistantAsk("aria", null, "Welke uren zijn nog niet gefactureerd?");
+    expect(hours.messages.at(-1)?.content).toContain("Molen Studio");
+    expect(hours.messages.at(-1)?.content).toMatch(/€\s?170,00/);
+
+    const briefing = await backend.briefingRefreshNow();
+    expect(briefing.text).toMatch(/Nog niet gefactureerde uren: €\s?170,00/);
   });
 });

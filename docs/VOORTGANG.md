@@ -25,6 +25,23 @@ Legenda: ✅ klaar · 🔄 bezig · ⏳ nog niet gestart · ⛔ geblokkeerd
 - **Antwoordcache:** stel je dezelfde uitlegvraag nog eens, dan komt het antwoord zonder AI, met "Eerder antwoord van" en de datum.
 - **Zelf proberen:** zet bij AI Connect → "Geheugen en snelheid" beide schakelaars aan. Vraag ARIA in een nieuw gesprek "wat is SEO?", en daarna in nog een nieuw gesprek hetzelfde.
 
+## Proactieve meldingen voor onzekere klantmails & offertes (B458) (08-12)
+
+✅ Samengevoegd (PR #664, 08-12).
+**Veranderd:**
+- **`notify::collect` (`crates/arnet-core/src/notify.rs`):** meldt voortaan eenmalig (a) klantmails met `status = 'onzeker'` (`klant_onzeker:<id>`, bij `notify_support`), (b) verlopen verstuurde offertes (`offerte_verlopen:<id>:<valid_until>`) en (c) geaccepteerde nog niet gefactureerde offertes (`offerte_factureren:<id>`, bij `notify_briefing` of `notify_tax`).
+- **`Notifications.tsx`, `mock.ts` & `ProactiveAlerts.test.tsx`:** soortlabel *Offerte* in het meldingenscherm en volledige spiegeling in de demo-backend.
+**Niet getest:** live in de gebouwde Windows/macOS/Linux desktop-app of met echte WhatsApp/bureaubladbezorging.
+
+## Directe 0-token ARIA-chatoverzichten voor btw-overzicht & urenregistratie (B457) (08-12)
+
+✅ Samengevoegd (PR #663, 08-12).
+**Veranderd:**
+- **`boekhouding::vraagt_btw_overzicht`, `gevraagd_kwartaal` & `vat_overview_text` (`assistent.rs`):** directe vragen als *"hoe staat mijn btw dit kwartaal?"* of *"mijn btw vorig kwartaal"* tonen zonder AI-tokens de echte kwartaalrubrieken, saldo en aangiftedatum uit het kasboek, met strikte bewaking tegen algemene btw-tarief- en rekenvragen (B442 / Fase 5 intact).
+- **`uren::vraagt_uren_overzicht` & `summary_text` (`assistent.rs`, `ceo.rs`):** directe vragen als *"hoeveel uren heb ik deze week gewerkt?"*, *"welke uren zijn nog niet gefactureerd?"* of *"loopt mijn timer?"* geven direct de actuele uren- en timerstand zonder AI-tokens; de CEO-briefing noemt openstaande declarabele uren direct.
+- **`mock.ts` & `chatStatusShortcuts.test.ts`:** volledige spiegeling van beide 0-token chatoverzichten en de briefingregel in de demo-backend.
+**Niet getest:** live in de gebouwde Windows/macOS/Linux desktop-app.
+
 ## ARIA opent mappen als je het in gewone taal vraagt (B455) (07-12)
 
 ✅ Samengevoegd (PR #658, 08-12).

@@ -195,6 +195,18 @@ fn facts(conn: &Connection, paths: &Paths) -> Result<Vec<String>, String> {
             lines.push(format!("Open klantvragen: {}", parts.join(", ")));
         }
     }
+    if let Ok(u) = crate::uren::summary_today(conn) {
+        if u.unbilled_cents > 0 {
+            let top: Vec<String> = u
+                .unbilled
+                .iter()
+                .take(3)
+                .map(|x| format!("{} ({} uur)", x.client, crate::uren::format_minutes(x.minutes)))
+                .collect();
+            let more = if u.unbilled.len() > 3 { format!(" (+{} meer)", u.unbilled.len() - 3) } else { String::new() };
+            lines.push(format!("Nog niet gefactureerde uren: {} ({}{more})", euro(u.unbilled_cents), top.join(", ")));
+        }
+    }
     Ok(lines)
 }
 
@@ -537,5 +549,26 @@ mod tests {
         assert!(b.text.contains("Verlopen offertes: 1"), "{}", b.text);
         assert!(b.text.contains("Bakkerij Noord"), "{}", b.text);
         assert!(b.text.contains("Open klantvragen: 1 wachtend op controle"), "{}", b.text);
+    }
+
+    #[test]
+    fn b457_briefing_includes_unbilled_hours() {
+        let (_d, p, conn) = setup();
+        crate::uren::add(
+            &conn,
+            &crate::uren::NewEntry {
+                day: today(),
+                client: "Molen Studio".into(),
+                project: "Advies".into(),
+                description: "Sessie".into(),
+                minutes: 90,
+                rate_cents: 8_000,
+            },
+        )
+        .unwrap();
+        let settings = Settings { ollama_url: "http://127.0.0.1:9".into(), ..Settings::default() };
+        let b = refresh_briefing(&conn, &p, &settings, &Endpoints::default()).unwrap();
+        assert!(b.text.contains("Nog niet gefactureerde uren: €120,00"), "{}", b.text);
+        assert!(b.text.contains("Molen Studio (1:30 uur)"), "{}", b.text);
     }
 }
