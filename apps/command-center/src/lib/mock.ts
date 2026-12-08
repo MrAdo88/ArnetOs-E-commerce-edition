@@ -3966,6 +3966,14 @@ export function createMockBackend(
       }
       return [url, host];
     },
+    async ariaArnetSourcePick() {
+      throw "Een map kiezen kan alleen in de desktop-app; de demo kan geen mappen op je computer lezen";
+    },
+    async ariaArnetSourceSet(path) {
+      // Zelfde regel als arnet_broncode::set_root: alleen een echte ArnetOS-broncodemap. De demo kan je schijf niet lezen.
+      if (!path.trim()) throw "Sleep of kies de map met de broncode";
+      throw "In de demo kan ARNET geen mappen op je computer controleren; in de desktop-app wel";
+    },
     async ariaArnetSourceStatus() {
       await api.ariaCheck("navigeren");
       return {

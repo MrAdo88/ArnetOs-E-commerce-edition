@@ -1045,7 +1045,9 @@ mod tests {
         let k = kennis(&conn, &s, "ceo", "Leg fotosynthese uit").unwrap();
         assert!(!k.openbaar.is_empty() && k.openbaar.len() <= 3, "{k:?}");
         assert!(!k.eigen.contains("Plants") && !k.eigen.contains("Planten"), "openbare kennis hoort niet bij eigen kennis");
-        assert!(kennis(&conn, &s, "ceo", "Maak een factuur voor Jansen").unwrap().openbaar_blok().is_empty());
+        // Een vraag zonder passend onderwerp krijgt geen openbare kennis. (Sinds B432 staat "factuur" wel in de
+        // Kenniskluis, dus dat voorbeeld paste niet meer.)
+        assert!(kennis(&conn, &s, "ceo", "Bel Jansen morgen terug").unwrap().openbaar_blok().is_empty());
         assert_eq!(geheugen(&conn, "ceo", "retourtermijn").unwrap(), crate::geheugen::context(&conn, "ceo", "retourtermijn").unwrap());
     }
 
