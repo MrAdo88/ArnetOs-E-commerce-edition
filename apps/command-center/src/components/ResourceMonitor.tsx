@@ -144,6 +144,14 @@ export function ResourceMonitor() {
               <span className="muted block">Standaard uit. Aan = een duidelijke vraag over je eigen stand (zoals &quot;hoeveel omzet heb ik vandaag?&quot;) beantwoordt ARNET meteen zelf, uit je eigen gegevens. Bij twijfel, een open vraag of een opdracht gaat het gewoon naar de AI. Wil je toch de AI, kies dan &quot;Opnieuw genereren&quot; bij het bericht.</span>
             </span>
           </label>
+          {settings?.fastpath_sessie && (
+            <label className="toggle">
+              <input type="checkbox" disabled={busy} checked={!!settings.fastpath_voorspelling} onChange={(e) => void bewaar({ fastpath_voorspelling: e.target.checked })} />
+              <span><strong>Laatste gesprekken klaarzetten</strong>
+                <span className="muted block">Standaard uit. Aan = als er genoeg geheugen vrij is en er geen lokale AI-vraag loopt, maakt ARNET alvast het overzicht van je laatste tien gesprekken. Zonder AI en alleen op deze computer.</span>
+              </span>
+            </label>
+          )}
           {LOKAAL.map(([veld, naam, uitleg]) => (
             <label className="toggle" key={veld}>
               <input type="checkbox" disabled={busy} checked={!!settings?.[veld]} onChange={(e) => void bewaar({ [veld]: e.target.checked })} />

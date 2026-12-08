@@ -18,6 +18,12 @@ Legenda: ✅ klaar · 🔄 bezig · ⏳ nog niet gestart · ⛔ geblokkeerd
 
 
 
+## Neural FastPath fase 5: laatste gesprekken klaarzetten (B466) (08-12)
+
+✅ Gebouwd en lokaal getest, akkoord van de founder (uitleg: `docs/NEURAL-FASTPATH.md`).
+- **Laatste gesprekken klaarzetten** (schakelaar, standaard uit): ARNET maakt het overzicht van je laatste tien gesprekken alvast, zonder AI.
+- **Zelf proberen:** zet bij AI Connect → "Geheugen en snelheid" eerst Sessiegeheugen aan en dan deze schakelaar. Na een paar minuten staat bij "Snelle opslag" een hoger aantal sessies.
+
 ## Neural FastPath fase 4: lokale AI sneller (B465) (08-12)
 
 ✅ Gebouwd en lokaal getest, akkoord van de founder (uitleg: `docs/NEURAL-FASTPATH.md`).

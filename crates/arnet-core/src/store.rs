@@ -122,6 +122,9 @@ pub struct Settings {
     pub fastpath_prompt: bool,
     /// Neural FastPath fase 4: achtergrondwerk wacht even op een lokale vraag van de gebruiker. Standaard uit.
     pub fastpath_wachtrij: bool,
+    /// Neural FastPath fase 5: overzichten van de laatste gesprekken vooraf klaarzetten, zonder AI. Alleen met
+    /// `fastpath_sessie`. Standaard uit.
+    pub fastpath_voorspelling: bool,
     /// Grenzen van de antwoordcache: aantal antwoorden, MB en dagen houdbaar.
     pub fastpath_cache_max: u32,
     pub fastpath_cache_mb: u32,
@@ -342,6 +345,7 @@ impl Default for Settings {
             fastpath_context: false,
             fastpath_prompt: false,
             fastpath_wachtrij: false,
+            fastpath_voorspelling: false,
             fastpath_cache_max: crate::fastpath::MAX_ANTWOORDEN,
             fastpath_cache_mb: crate::fastpath::MAX_MB,
             fastpath_cache_dagen: crate::fastpath::MAX_DAGEN,
