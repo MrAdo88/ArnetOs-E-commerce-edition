@@ -249,6 +249,8 @@ fn restore_with_knowledge_guard(
     #[cfg(test)]
     crash_checkpoint("after");
     crate::http::set_proxy(&settings.proxy_url);
+    // De nummers van gesprekken horen nu bij andere gegevens; ARNET maakt dit bestand zelf opnieuw.
+    let _ = crate::fastpath::wis(paths);
     recover_pending_log(paths).map_err(|e| format!("Gegevens zijn teruggezet; logboekpublicatie wacht veilig in de database. Heropen ARNET na het herstellen van de opslagfout: {e}"))?;
     Ok(archive.created_at)
 }

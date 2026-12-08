@@ -2,8 +2,9 @@ import { Fragment, useCallback, useEffect, useMemo, useRef, useState } from "rea
 import { ArrowDown, Check, Copy, FileText, FileUp, Image as ImageIcon, MessageSquarePlus, Mic, Paperclip, Pencil, Plus, Puzzle, RotateCcw, SendHorizontal, Square, Trash2, X } from "lucide-react";
 import { useApp } from "../App";
 import { errorText, type Backend } from "../lib/api";
-import type { AriaTargets, AssistantAttachment, AssistantConversation, AssistantMessage, AssistantTeamTask, AssistantView } from "../lib/types";
+import type { AriaTargets, AssistantAttachment, AssistantConversation, AssistantMessage, AssistantTeamTask, AssistantView, SessieOverzicht } from "../lib/types";
 import { classifyReply, refersBack } from "../lib/ariaIntent";
+import { SessieKaart, contextUitSessie, sessieUitContext } from "./SessieKaart";
 import { aboutSourceCode, onlySourceActions, allowAndLaunch, ariaAnnounce, ariaRecordText, ariaSummary, confirmAction, contextFrom, mergeContext, openFoundFile, openWithProgram, parseAriaCommand, resumeIndex, runAriaSteps, undoCodeEdit, undoMove, type AriaContext, type AriaResult, type AriaStep } from "../lib/ariaActies";
 import type { AriaItem } from "../lib/types";
 import { parseN8nDraftRequest } from "../lib/n8nDraft";
@@ -234,6 +235,12 @@ export function Chat({
   const [undoItems, setUndoItems] = useState<Record<string, AriaItem[]>>({});
   const [undoCodeIds, setUndoCodeIds] = useState<Record<string, string>>({});
   const ariaCtx = useRef<AriaContext | null>(null);
+  // FastPath fase 2: het sessieoverzicht (alleen met `fastpath_sessie`). `ctxNieuw` = er is iets gevonden dat nog niet bewaard is.
+  const [sessie, setSessie] = useState<SessieOverzicht | null>(null);
+  const ctxNieuw = useRef(false);
+  /** Telt op bij elke wissel van sessie; ook een nieuwe sessie zonder nummer is zo te herkennen. */
+  const sessieNr = useRef(0);
+  const sessieAan = !!settings?.fastpath_sessie;
   const targets = useRef<AriaTargets | null>(null);
   const pageRef = useRef(page);
   pageRef.current = page;
@@ -292,6 +299,16 @@ export function Chat({
     return l;
   }, [backend, agent]);
 
+  /** FastPath fase 2: wat ARIA in deze sessie het laatst vond, terugzetten. Staat het uit, dan verandert er niets. */
+  const herstelSessie = async (id: number, req: number) => {
+    const o = await backend.sessieOverzicht(id).catch(() => null);
+    // Intussen een ander gesprek geopend: niet door elkaar halen.
+    if (!o || req !== viewReqRef.current) return;
+    setSessie(o);
+    // Vond ARIA intussen al iets nieuws, dan gaat dat voor.
+    if (!ctxNieuw.current) ariaCtx.current = contextUitSessie(o.verwijzingen);
+  };
+
   // Bij openen: het laatste gesprek (op Home en in AI Workspace hetzelfde gesprek).
   useEffect(() => {
     if (loaded.current) return;
@@ -306,6 +323,7 @@ export function Chat({
         if (!l[0] || req !== viewReqRef.current) return;
         return backend.assistantView(l[0].id).then((v) => {
           if (req === viewReqRef.current) setView(v);
+          void herstelSessie(v.conversation.id, req);
         });
       })
       .catch((e) => setError(errorText(e)));
@@ -496,6 +514,7 @@ export function Chat({
   /** Stappen uitvoeren met live voortgang en Stop (fase C); `prior` = al gedane stappen bij "Verder". */
   const executeSteps = async (id: number, steps: AriaStep[], prior: AriaResult[], fromAi = false): Promise<AriaResult[]> => {
     cancelled.current[id] = false;
+    const bijSessie = sessieNr.current;
     setActs((a) => a.map((x) => (x.id === id ? { ...x, running: true } : x)));
     const done = await runAriaSteps(steps, {
       backend,
@@ -533,9 +552,19 @@ export function Chat({
       else if (st.type === "site") pushAriaFeed({ kind: "link", title: st.name, text: r.message });
     }
     const next = contextFrom(all);
-    if (next) ariaCtx.current = mergeContext(ariaCtx.current, next);
+    // Met sessiegeheugen hoort een late uitkomst van een andere sessie niet bij deze.
+    if (next && !(sessieAan && bijSessie !== sessieNr.current)) {
+      ariaCtx.current = mergeContext(ariaCtx.current, next);
+      ctxNieuw.current = true;
+    }
     return all;
   };
+  // Bewaren zodra het gesprek bestaat (een nieuwe sessie krijgt pas een nummer als de eerste uitkomst erin staat).
+  useEffect(() => {
+    if (!sessieAan || !ctxNieuw.current || activeConvId === null || !ariaCtx.current) return;
+    ctxNieuw.current = false;
+    void backend.sessieVerwijzingen(activeConvId, sessieUitContext(ariaCtx.current)).catch(() => undefined);
+  }, [backend, sessieAan, activeConvId, acts]);
 
   // Bijlagen (B263): klaargezet in de kern, verstuurd met het volgende bericht.
   const [attached, setAttached] = useState<AssistantAttachment[]>([]);
@@ -913,6 +942,14 @@ export function Chat({
     else void sendRef.current(injected.text, voice);
   }, [injected]);
 
+  /** Met sessiegeheugen hoort "open het" bij één sessie; zonder blijft het zoals het was. */
+  const sluitSessie = () => {
+    setSessie(null);
+    sessieNr.current++;
+    if (!sessieAan) return;
+    ariaCtx.current = null;
+    ctxNieuw.current = false;
+  };
   const startNew = () => {
     viewReqRef.current++;
     createdConvRef.current = null;
@@ -920,6 +957,7 @@ export function Chat({
     setError(null);
     setView(null);
     setActs([]);
+    sluitSessie();
     setOpenReport(null);
     setHasUnseenBelow(false);
     stickToBottom.current = true;
@@ -931,12 +969,14 @@ export function Chat({
     activeConvIdRef.current = id;
     setError(null);
     setActs([]);
+    sluitSessie();
     setOpenReport(null);
     setHasUnseenBelow(false);
     stickToBottom.current = true;
     try {
       const v = await backend.assistantView(id);
       if (req === viewReqRef.current) setView(v);
+      void herstelSessie(id, req);
     } catch (e) {
       if (req === viewReqRef.current) setError(errorText(e));
     }
@@ -1372,6 +1412,7 @@ export function Chat({
           </div>
         </div>
       )}
+      {!compact && !rail && sessie && sessie.gesprek === view?.conversation.id && <SessieKaart o={sessie} />}
       <div className="chat-log-wrap">
       <div className="chat-log" ref={logRef} onScroll={onLogScroll} aria-live="polite">
         {shown.length === 0 && !pending && (

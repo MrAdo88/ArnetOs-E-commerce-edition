@@ -2431,6 +2431,27 @@ async fn assistant_rewind(id: i64, message_id: i64) -> Result<String, String> {
     blocking(move || arnet_core::assistent::rewind(&db::open(&p)?, &p, id, message_id)).await
 }
 
+/// FastPath fase 2: het overzicht van een sessie (leeg als het sessiegeheugen uit staat).
+#[tauri::command]
+async fn sessie_overzicht(id: i64) -> Result<Option<arnet_core::fastpath::Overzicht>, String> {
+    let p = paths()?;
+    blocking(move || arnet_core::fastpath::sessie(&db::open(&p)?, &p, &store::load_settings(&p)?, id)).await
+}
+
+/// FastPath fase 2: de laatst gevonden bestanden en links bij een sessie bewaren.
+#[tauri::command]
+async fn sessie_verwijzingen(id: i64, verwijzingen: arnet_core::fastpath::Verwijzingen) -> Result<(), String> {
+    let p = paths()?;
+    blocking(move || arnet_core::fastpath::bewaar_verwijzingen(&db::open(&p)?, &p, &store::load_settings(&p)?, id, &verwijzingen)).await
+}
+
+/// FastPath fase 2: alle bewaarde antwoorden wissen; geeft het aantal terug.
+#[tauri::command]
+async fn antwoordcache_legen() -> Result<usize, String> {
+    let p = paths()?;
+    blocking(move || arnet_core::fastpath::leeg_antwoorden(&p)).await
+}
+
 /// Opdrachtbalk, stap 1: de AI laten begrijpen wat er moet gebeuren (verandert niets).
 #[tauri::command]
 async fn command_interpret(text: String) -> Result<CommandProposal, String> {
@@ -3530,6 +3551,9 @@ pub fn run() {
             assistant_set_archived,
             assistant_duplicate,
             assistant_rewind,
+            sessie_overzicht,
+            sessie_verwijzingen,
+            antwoordcache_legen,
             assistant_record_action,
             assistant_attach,
             assistant_stop,

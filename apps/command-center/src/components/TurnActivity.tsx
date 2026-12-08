@@ -1,7 +1,7 @@
 import { useEffect, useState } from "react";
 import { ChatLink } from "./ChatLink";
 import { domainOf, SiteIcon } from "./ChatResearch";
-import { Brain, CheckCircle2, ChevronRight, Database, FileText, Globe, LoaderCircle, PenLine, Plug, ShieldCheck, Users } from "lucide-react";
+import { Brain, CheckCircle2, ChevronRight, Database, FileText, Globe, LoaderCircle, PenLine, Plug, ShieldCheck, Users, Zap } from "lucide-react";
 
 /** Eén echte werkstap van een antwoord (B263): wat de kern meldde, met het tijdstip (ms sinds de start). */
 export interface TurnStage {
@@ -25,6 +25,7 @@ const ICON: Record<string, typeof Brain> = {
   controleren: ShieldCheck,
   team: Users,
   onderzoek: Globe,
+  cache: Zap,
 };
 
 /** Tekst bij een stap. `live` = dit is wat er nu gebeurt. */

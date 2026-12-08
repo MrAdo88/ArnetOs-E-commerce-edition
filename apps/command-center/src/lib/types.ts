@@ -20,6 +20,14 @@ export interface Settings {
   gpu_beveiliging?: boolean;
   /** Drempels in MB vrij werkgeheugen: normaal, voorzichtig, opruimen, nood. */
   geheugen_drempels_mb?: [number, number, number, number];
+  /** Neural FastPath fase 2: overzicht per sessie bijhouden; standaard uit. */
+  fastpath_sessie?: boolean;
+  /** Uitleg en algemene sjablonen hergebruiken zonder de AI; standaard uit. */
+  fastpath_cache?: boolean;
+  /** Grenzen van de antwoordcache: aantal, MB en dagen. */
+  fastpath_cache_max?: number;
+  fastpath_cache_mb?: number;
+  fastpath_cache_dagen?: number;
   /** Lokaal (Ollama-)model per rol voor modelkeuze "auto": klein = Dunky, midden = The Mule, groot = Dark Horse. Leeg = ARNET kiest zelf. */
   ai_rol_klein?: string;
   ai_rol_midden?: string;
@@ -2468,6 +2476,8 @@ export interface ResourceMonitor {
   gpu: { status: "gezond" | "uitgevallen" | "geen" | "onbekend"; naam: string | null; vram_totaal_mb: number | null; vram_vrij_mb: number | null; belasting_pct: number | null; uitleg: string };
   modellen: { name: string; size_mb: number; vram_mb: number; expires_at: string }[] | null;
   cache_bytes: number;
+  /** Antwoordcache en sessieoverzichten op de schijf (fase 2). */
+  opslag: { antwoorden: number; treffers: number; sessies: number; bytes: number };
   inferentie_actief: number;
   achtergrond_bezig: number;
   achtergrond_wachtrij: number;
@@ -2477,6 +2487,22 @@ export interface ResourceMonitor {
   alleen_processor: boolean;
   drempels_mb: [number, number, number, number];
   laatste_antwoord: { model: string; laden_ms: number; prompt_tokens: number; prompt_ms: number; schrijf_tokens: number; schrijven_ms: number; eerste_token_ms: number | null } | null;
+}
+/** Neural FastPath fase 2 (`fastpath.rs`): wat ARIA het laatst vond. Nooit bevestigingen, goedkeuringen of formulieren. */
+export interface SessieVerwijzingen {
+  bestanden: AriaFoundFile[];
+  links: { text: string; url: string }[];
+  gebruikt: string | null;
+}
+export interface SessieOverzicht {
+  gesprek: number;
+  laatste_bericht: number;
+  eerste_vraag: string;
+  laatste_vragen: string[];
+  laatste_antwoord: string;
+  besluiten: { bericht: number; tekst: string }[];
+  open_werk: { id: number; titel: string; agent: string; stand: string }[];
+  verwijzingen: SessieVerwijzingen;
 }
 /** B230: echte duur per gereedschap (laatste 200 keer), in milliseconden. */
 export interface ToolLatency {

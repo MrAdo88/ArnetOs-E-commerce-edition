@@ -53,6 +53,7 @@ pub mod finops_audit;
 pub mod verbetering;
 pub mod edutools;
 pub mod facturatie;
+pub mod fastpath;
 pub mod geheugen;
 pub mod github;
 pub mod gitwerk;
