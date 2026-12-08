@@ -55,6 +55,18 @@ const FOLDERS: [(&str, &str, &[&str]); 7] = [
     ("arnet", "ARNET-map", &["arnet-map", "arnet map", "arnet-bestanden", "projectmap", "project folder", "mijn projectmap"]),
 ];
 
+/// B455: de bekende map bij een naam zoals de AI die opschrijft ("Downloads", "de map Afbeeldingen", "downloadmap").
+/// Alleen de vaste lijst; een pad of een andere map geeft `None`.
+pub fn folder_id(naam: &str) -> Option<&'static str> {
+    let laag = naam.trim().to_lowercase().replace('’', "'");
+    let mut t = laag.as_str();
+    for begin in ["de ", "het ", "mijn ", "je ", "the ", "my ", "map ", "folder "] {
+        t = t.strip_prefix(begin).unwrap_or(t).trim_start();
+    }
+    let zoek = |t: &str| FOLDERS.iter().find(|(id, _, aliases)| *id == t || aliases.contains(&t)).map(|f| f.0);
+    zoek(t).or_else(|| ["map", "folder"].iter().find_map(|eind| t.strip_suffix(eind)).and_then(|kort| zoek(kort.trim_end_matches([' ', '-']))))
+}
+
 fn folder_path(id: &str) -> Option<PathBuf> {
     let home = dirs::home_dir();
     let fb = |names: &[&str]| home.as_deref().and_then(|h| fallback_in(h, names));
