@@ -129,6 +129,7 @@ fn tijden_uit(model: &str, v: &serde_json::Value, eerste_token_ms: Option<u64>) 
 
 pub(crate) fn onthoud_tijden(model: &str, v: &serde_json::Value, eerste_token_ms: Option<u64>) {
     if let Some(t) = tijden_uit(model, v, eerste_token_ms) {
+        crate::fastpath_lokaal::onthoud_laden(model, t.laden_ms);
         *slot(&LAATSTE) = Some(t);
     }
 }

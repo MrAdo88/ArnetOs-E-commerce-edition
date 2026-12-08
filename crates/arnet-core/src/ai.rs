@@ -674,8 +674,14 @@ fn complete_inner(settings: &Settings, endpoints: &Endpoints, req: &Request, sch
     };
     match req.provider {
         "ollama" => {
+            // FastPath fase 4: achtergrondwerk laat de gebruiker voorgaan.
+            let _beurt = crate::fastpath_lokaal::beurt(settings);
             let _lopend = crate::resourcemonitor::inferentie_start();
-            ollama_with_format(&settings.ollama_url, req, schema, crate::resourcemonitor::gpu_lagen(settings))
+            let uit = ollama_with_format(&settings.ollama_url, req, schema, crate::fastpath_lokaal::Sturing::van(settings));
+            if uit.is_err() {
+                crate::fastpath_lokaal::vergeet_lijst();
+            }
+            uit
         }
         "anthropic" => {
             let key = secrets::get("anthropic_api_key")?.ok_or("Geen Claude API-sleutel ingesteld")?;
@@ -831,10 +837,10 @@ pub fn ollama(base_url: &str, model: &str, system: &str, prompt: &str) -> Result
 }
 
 pub fn ollama_with(base_url: &str, req: &Request) -> Result<Completion, String> {
-    ollama_with_format(base_url, req, None, None)
+    ollama_with_format(base_url, req, None, crate::fastpath_lokaal::Sturing::default())
 }
 
-fn ollama_with_format(base_url: &str, req: &Request, schema: Option<&Value>, num_gpu: Option<u32>) -> Result<Completion, String> {
+fn ollama_with_format(base_url: &str, req: &Request, schema: Option<&Value>, sturing: crate::fastpath_lokaal::Sturing) -> Result<Completion, String> {
     let base = base_url.trim_end_matches('/');
     let model = if req.model.is_empty() {
         let tags: Value = agent(5)
@@ -851,7 +857,7 @@ fn ollama_with_format(base_url: &str, req: &Request, schema: Option<&Value>, num
         req.model.to_string()
     };
     let mut options = serde_json::Map::new();
-    if let Some(n) = num_gpu {
+    if let Some(n) = sturing.num_gpu {
         options.insert("num_gpu".into(), json!(n));
     }
     if let Some(t) = req.temperature {
@@ -868,16 +874,21 @@ fn ollama_with_format(base_url: &str, req: &Request, schema: Option<&Value>, num
     // zodat Ollama niet stilletjes de regels aan het begin wegknipt.
     use crate::contextvenster::{inkorten, schat, venster_voor, MAX};
     let reserve = u64::from(req.max_output_tokens.unwrap_or(1024)) + 64;
-    let system_tokens = schat(req.system);
-    // B313: Ollama kent hier geen beurten; het eerdere gesprek gaat als tekst in de opdracht.
-    let full = prompt_with_history(req.prompt);
+    // B313: Ollama kent hier geen beurten; het eerdere gesprek gaat als tekst in de opdracht. FastPath fase 4: zo
+    // nodig met alles wat per vraag verschilt achter het gesprek.
+    let (system, full) = sturing
+        .vast_begin
+        .then(|| crate::fastpath_lokaal::vast_begin(req.system, req.prompt))
+        .flatten()
+        .unwrap_or_else(|| (req.system.to_string(), prompt_with_history(req.prompt)));
+    let system_tokens = schat(&system);
     let nodig = system_tokens + schat(&full) + reserve;
-    if let Some(n) = venster_voor(nodig) {
+    if let Some(n) = if sturing.vast_venster { Some(crate::fastpath_lokaal::venster(base, &model, nodig)) } else { venster_voor(nodig) } {
         options.insert("num_ctx".into(), json!(n));
     }
     let (prompt, _) = if nodig > MAX { inkorten(&full, MAX.saturating_sub(system_tokens + reserve)) } else { (full, false) };
     let stream = streaming();
-    let mut body = json!({ "model": model, "system": req.system, "prompt": prompt, "stream": stream, "keep_alive": "30m", "options": options });
+    let mut body = json!({ "model": model, "system": system, "prompt": prompt, "stream": stream, "keep_alive": "30m", "options": options });
     let b = beelden();
     if !b.is_empty() {
         ollama_ziet_beeld(base, &model)?;

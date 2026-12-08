@@ -1132,7 +1132,7 @@ fn auto_model(conn: &Connection, settings: &Settings, cfg: &AgentConfig, agent_i
         c.model.primary = ModelChoice { provider: provider.into(), model: keuze.model };
         return Ok(Some(c));
     }
-    let st = crate::ollama_beheer::status(&settings.ollama_url);
+    let st = crate::ollama_beheer::status_voor_keuze(&settings.ollama_url, settings.fastpath_context);
     if !st.running {
         return Err(format!("Modelkeuze \"auto\": {}", st.message));
     }
@@ -1147,6 +1147,7 @@ fn auto_model(conn: &Connection, settings: &Settings, cfg: &AgentConfig, agent_i
     } else {
         "Modelkeuze \"auto\": er staat nog geen bruikbaar Ollama-model op deze computer. Download er een bij AI Connect."
     })?;
+    let keuze = if settings.fastpath_context { crate::modelkeuze::liever_geladen(text, keuze, &kandidaten, &geladen, &rollen, &p50, &crate::fastpath_lokaal::laadtijden()) } else { keuze };
     crate::modelkeuze::onthoud(agent_id, &keuze);
     let mut c = cfg.clone();
     c.model.primary = ModelChoice { provider: "ollama".into(), model: keuze.model };
@@ -1281,7 +1282,7 @@ pub fn generate_json_with_model(
     // De nacontrole hieronder ziet alleen de eigen vraag: openbare notities zijn nooit bewijs voor een tarief of termijn.
     let (eigen_vraag, vraag_met_kennis) = (prompt, format!("{prompt}{}", kennis.openbaar_blok()));
     let prompt = vraag_met_kennis.as_str();
-    let (provider, c) = run_metered_once(conn, agent_id, settings, endpoints, &cfg, &system, prompt, 1000, "taak", true, None, about)?;
+    let (provider, c) = crate::fastpath_lokaal::met_kennis(&kennis.eigen, || run_metered_once(conn, agent_id, settings, endpoints, &cfg, &system, prompt, 1000, "taak", true, None, about))?;
     crate::modelregister::note_choice(conn, agent_id, &provider, &c.model, "Gekozen voor deze sessie");
     LAST_CALL.with(|l| *l.borrow_mut() = Some((provider.clone(), c.model.clone())));
     // Vaste nacontrole: geen tarief, termijn of bedrag uit het taalmodel zelf bij regels die veranderen.
@@ -1350,7 +1351,7 @@ fn generate_with(
     // De nacontrole hieronder ziet alleen de eigen vraag: openbare notities zijn nooit bewijs voor een tarief of termijn.
     let (eigen_vraag, vraag_met_kennis) = (prompt, format!("{prompt}{}", kennis.openbaar_blok()));
     let prompt = vraag_met_kennis.as_str();
-    let (provider, c) = run_metered_format_about(conn, agent_id, settings, endpoints, &cfg, &system, prompt, 1000, "taak", json, schema, about)?;
+    let (provider, c) = crate::fastpath_lokaal::met_kennis(&kennis.eigen, || run_metered_format_about(conn, agent_id, settings, endpoints, &cfg, &system, prompt, 1000, "taak", json, schema, about))?;
     let duration_ms = i64::try_from(started.elapsed().as_millis()).unwrap_or(i64::MAX);
     let cost_millicents = recorded_cost(&provider, &cfg.budget, &c);
     // Vaste nacontrole (B293): geen tarief, termijn of bedrag uit het taalmodel zelf bij regels die veranderen.

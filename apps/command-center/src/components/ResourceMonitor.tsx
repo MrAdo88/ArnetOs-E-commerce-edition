@@ -12,6 +12,12 @@ const NIVEAU: Record<string, string> = { normaal: "Normaal", voorzichtig: "Voorz
 const GPU: Record<string, string> = { gezond: "Werkt", uitgevallen: "Uitgevallen", geen: "Geen NVIDIA-kaart gemeten", onbekend: "Onbekend" };
 const DREMPELS = ["Normaal boven", "Beperkt onder", "Caches legen onder", "Noodstand onder"];
 
+/** Neural FastPath fase 4: alleen voor lokale AI (Ollama). */
+const LOKAAL = [
+  ["fastpath_context", "Lokaal model geladen houden", "Standaard uit. Aan = ARNET voorkomt dat je lokale AI-model onnodig opnieuw laadt. Dat kost soms iets meer werkgeheugen. Bij modelkeuze \"auto\" telt de laadtijd mee en kan een model dat je buiten ARNET toevoegt of verwijdert een minuut later opvallen."],
+  ["fastpath_prompt", "Gesprek niet steeds opnieuw lezen", "Standaard uit. Aan = ARNET zet bij een lokale AI eerst het gesprek en daarna de cijfers en kennis voor je vraag. Het model hoeft dan bij een vervolgvraag minder opnieuw te lezen. Antwoorden kunnen iets anders uitvallen."],
+  ["fastpath_wachtrij", "Jouw vraag gaat voor", "Standaard uit. Aan = wacht jij op een lokaal antwoord, dan begint achtergrondwerk van agents niet aan een nieuwe lokale AI-vraag, hooguit twee minuten lang. Wat al loopt, wordt niet afgebroken."],
+] as const;
 const GRENZEN = [["fastpath_cache_max", "Hoogstens zoveel antwoorden", 5000], ["fastpath_cache_mb", "Hoogstens zoveel MB", 100], ["fastpath_cache_dagen", "Uitleg blijft zoveel dagen geldig", 30]] as const;
 
 const getal = (n: number, cijfers = 1) => n.toLocaleString("nl-NL", { maximumFractionDigits: cijfers });
@@ -138,6 +144,14 @@ export function ResourceMonitor() {
               <span className="muted block">Standaard uit. Aan = een duidelijke vraag over je eigen stand (zoals &quot;hoeveel omzet heb ik vandaag?&quot;) beantwoordt ARNET meteen zelf, uit je eigen gegevens. Bij twijfel, een open vraag of een opdracht gaat het gewoon naar de AI. Wil je toch de AI, kies dan &quot;Opnieuw genereren&quot; bij het bericht.</span>
             </span>
           </label>
+          {LOKAAL.map(([veld, naam, uitleg]) => (
+            <label className="toggle" key={veld}>
+              <input type="checkbox" disabled={busy} checked={!!settings?.[veld]} onChange={(e) => void bewaar({ [veld]: e.target.checked })} />
+              <span><strong>{naam}</strong>
+                <span className="muted block">{uitleg}</span>
+              </span>
+            </label>
+          ))}
           {settings?.fastpath_cache && (
             <details>
               <summary>Grenzen van hergebruikte antwoorden</summary>

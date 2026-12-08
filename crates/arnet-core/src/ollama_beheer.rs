@@ -81,6 +81,12 @@ pub fn geladen(url: &str) -> Result<Vec<Loaded>, String> {
 }
 
 pub fn status(url: &str) -> Status {
+    status_voor_keuze(url, false)
+}
+
+/// Zoals `status`; met `bewaard` mag de trage modellenlijst hooguit een minuut oud zijn (FastPath fase 4). Of Ollama
+/// draait en welk model geladen is, wordt altijd vers gevraagd.
+pub(crate) fn status_voor_keuze(url: &str, bewaard: bool) -> Status {
     // `/api/version` zegt of Ollama draait en is altijd snel; de lijst met modellen (`/api/tags`) leest
     // alle modelbestanden en duurt met veel modellen op een drukke computer soms 5–10 seconden.
     let get_within = |path: &str, secs: u64| -> Result<Value, String> { crate::http::agent(Duration::from_secs(secs)).get(&format!("{}{path}", base(url))).call().map_err(err)?.into_json().map_err(|_| "Er antwoordt iets, maar het is geen Ollama".to_string()) };
@@ -89,8 +95,8 @@ pub fn status(url: &str) -> Status {
         Ok(v) => v["version"].as_str().map(str::to_string),
         Err(e) => return Status { running: false, version: None, models: vec![], loaded: vec![], message: e },
     };
-    let models: Vec<Model> = get("/api/tags")
-        .map(|v| {
+    let ophalen = || -> Vec<Model> {
+        get("/api/tags").map(|v| {
             v["models"]
                 .as_array()
                 .into_iter()
@@ -104,7 +110,18 @@ pub fn status(url: &str) -> Status {
                 })
                 .collect()
         })
-        .unwrap_or_default();
+        .unwrap_or_default()
+    };
+    let models = match bewaard.then(|| crate::fastpath_lokaal::lijst(url)).flatten() {
+        Some(m) => m,
+        None => {
+            let m = ophalen();
+            if bewaard {
+                crate::fastpath_lokaal::onthoud_lijst(url, &m);
+            }
+            m
+        }
+    };
     let loaded = get("/api/ps").map(|v| parse_loaded(&v)).unwrap_or_default();
     let message = if models.is_empty() { "Ollama draait, maar er is nog geen model gedownload".to_string() } else { format!("Ollama draait met {} model(len)", models.len()) };
     Status { running: true, version, models, loaded, message }
@@ -247,6 +264,7 @@ pub fn pull(paths: &Paths, url: &str, name: &str, progress: &mut dyn FnMut(&str,
         let status = v["status"].as_str().unwrap_or("");
         progress(status, v["completed"].as_u64().unwrap_or(0), v["total"].as_u64().unwrap_or(0));
         if status == "success" {
+            crate::fastpath_lokaal::vergeet_lijst();
             append_log(paths, "gebruiker", "AI-model gedownload", &name)?;
             return Ok(());
         }
@@ -404,6 +422,7 @@ pub fn eigen_model_toevoegen(paths: &Paths, url: &str, model: &EigenModel, pad: 
     })();
     match uitkomst {
         Ok(()) => {
+            crate::fastpath_lokaal::vergeet_lijst();
             append_log(paths, "gebruiker", "Eigen AI-model toegevoegd", &format!("{naam} uit {} (controlegetal klopt)", model.bestand))?;
             Ok(naam)
         }
@@ -431,6 +450,7 @@ pub fn mule_toevoegen(paths: &Paths, pad: &std::path::Path, voortgang: &mut dyn 
 pub fn delete(paths: &Paths, url: &str, name: &str) -> Result<(), String> {
     let name = check_name(name)?;
     crate::http::agent(Duration::from_secs(30)).delete(&format!("{}/api/delete", base(url))).send_json(json!({ "model": name })).map_err(err)?;
+    crate::fastpath_lokaal::vergeet_lijst();
     append_log(paths, "gebruiker", "AI-model verwijderd", &name)
 }
 

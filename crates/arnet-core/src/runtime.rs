@@ -259,7 +259,8 @@ fn guard(paths: &Paths) -> Result<(), Paused> {
 /// Eén ronde. Fouten in één onderdeel stoppen de rest niet; de eerste fout wordt teruggegeven.
 pub fn tick(conn: &Connection, paths: &Paths, opts: &Options) -> Result<Report, String> {
     let mut report = Report::default();
-    match run(conn, paths, opts, &mut report) {
+    // FastPath fase 4: alles in een ronde is achtergrondwerk.
+    match crate::fastpath_lokaal::als_achtergrond(|| run(conn, paths, opts, &mut report)) {
         Ok(()) => Ok(report),
         Err(Step::Paused) => {
             report.paused = true;
