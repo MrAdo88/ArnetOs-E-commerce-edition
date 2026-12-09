@@ -18,11 +18,47 @@ Legenda: ✅ klaar · 🔄 bezig · ⏳ nog niet gestart · ⛔ geblokkeerd
 
 
 
-## Neural FastPath fase 5: laatste gesprekken klaarzetten (B466) (08-12)
+## Neural FastPath fase 5: laatste gesprekken klaarzetten (B475) (08-12)
 
 ✅ Gebouwd en lokaal getest, akkoord van de founder (uitleg: `docs/NEURAL-FASTPATH.md`).
 - **Laatste gesprekken klaarzetten** (schakelaar, standaard uit): ARNET maakt het overzicht van je laatste tien gesprekken alvast, zonder AI.
+- **Hersteld:** de schakelaars en grenzen van fase 1 tot en met 4 bleven in de echte app niet bewaard. Ze stonden niet in de lijst met wijzigingen. De demo en de schermtests lieten dat niet zien. Er is nu een test die elke instelling bewaart zoals de app dat doet.
 - **Zelf proberen:** zet bij AI Connect → "Geheugen en snelheid" eerst Sessiegeheugen aan en dan deze schakelaar. Na een paar minuten staat bij "Snelle opslag" een hoger aantal sessies.
+
+## ARIA laat klussen doen in programma's op je computer (B467) (09-12)
+
+✅ Gebouwd op `feature/aria-computerbediening`.
+**Veranderd:** vraag je ARIA om iets in een programma te doen ("open Word en typ …"), dan geeft ze dat aan een specialist die het
+mag. Die opent het programma, bekijkt het venster en klikt of typt, elke stap pas na jouw goedkeuring. ARNET haalt het
+programma daarna zelf naar voren. Staat het uit, dan zegt ARIA precies wat je moet aanzetten.
+
+**Eerst aanzetten:** Instellingen → Computertoegang → "Bediening met muis en toetsenbord", en bij Instellingen → ARIA-acties de
+programma's toestaan.
+**Zelf testen:** "open Notepad++ en typ hallo van ARIA" → keur de stappen goed → de tekst staat in Notepad++.
+**Getest:** de regels met tests; naar voren halen, klikken en typen echt op een Windows-pc met een eigen proefvenster (schaal 100%).
+**Niet getest:** de hele keten met een echt AI-model dat een venster bekijkt, meerdere schermen en een andere schermschaal.
+
+## Actie-banners & 1-klik snelfilters op Facturen, Offertes en Inkoop (B466) (09-12)
+
+✅ Gebouwd en lokaal getest (pure UI-verbetering op bestaande schermen, één brein B208, geen database- of Rust-wijziging).
+- **Facturen (`Invoices.tsx`):** waarschuwingsbanner met aantal + totaalbedrag bij te late verstuurde facturen en 1-klik knop *"Alleen te late facturen tonen"*.
+- **Offertes (`Quotes.tsx`):** waarschuwingsbanner bij verlopen offertes en geaccepteerde offertes die klaar staan om te factureren, met 1-klik knop *"Alleen actie nodig tonen"* die automatisch opruimt zodra de laatste is gefactureerd.
+- **Inkoop (`Purchases.tsx`):** waarschuwingsbanner bij te late inkoopfacturen met totaalbedrag, herinnering dat ARNET nooit zelf betaalt, en 1-klik knop *"Alleen te late tonen"*.
+- **Lokaal getest:** `tsc --noEmit`, Vitest (`MoneyActionAlerts.test.tsx` 3/3, `ProactiveAlerts.test.tsx` 2/2, `chatStatusShortcuts.test.ts` 5/5) en `vite build`. Niet live getest in de gebouwde desktop-app.
+
+## Crediteuren (inkoopfacturen) & bankmutaties in meldingen, CEO-briefing & 0-token ARIA-chat (B461) (09-12)
+
+✅ Gebouwd en lokaal getest (één brein B208, geen nieuwe databasetabel, 0 AI-tokens, ARNET betaalt nooit zelf).
+- **Proactieve meldingen (`notify::collect`, `Notifications.tsx`):** te late onbetaalde inkoopfacturen leveren hooguit één melding per factuur + vervaldatum op onder soortlabel **Inkoop** (bij `notify_briefing` of `notify_tax`).
+- **CEO-briefing (`ceo::facts`):** vermeldt voortaan te late inkoopfacturen (aantal, totaalbedrag en top 3 leveranciers) en het aantal onverwerkte bankmutaties (bij/af).
+- **Directe 0-token ARIA-chat (`inkoop.rs`, `bank.rs`, `assistent.rs`, `mock.ts`):** vragen als *"Welke inkoopfacturen zijn te laat?"*, *"Openstaande crediteuren"*, *"Hoe staat mijn bank?"* en *"Zijn er onverwerkte bankmutaties?"* tonen direct het echte overzicht uit SQLite zonder AI-aanroep; betaal-, boek- en importopdrachten gaan normaal door.
+- **Lokaal getest:** Rust-kerntests (`inkoop::tests` 6/6, `bank::tests` 14/14, `facturatie::tests` 15/15 + 1 ignored, `notify::tests` 19/19, `ceo::tests` 13/13, `assistent::tests` 93/93), `clippy --lib --tests -- -D warnings`, Tauri `cargo check`, `tsc --noEmit`, Vitest (`chatStatusShortcuts.test.ts` 5/5, `ProactiveAlerts.test.tsx` 2/2) en `vite build`. Niet live getest in de gebouwde desktop-app of met echte bankafschriften/WhatsApp.
+
+## The Mule v0.4 voorbereid voor Colab T4-training (B460, ARNET-modellen fase 7) (09-12)
+
+🔄 Voorbereid en getest (data, scripts en Colab-notebook klaar; nog niet getraind of uitgebracht).
+- **Dataset (`tools/mule/maak_v04_data.py`, `369` train + `49` validatie = `418` voorbeelden, 0 lekken tegen alle 358 testvragen, `anders=0` in `aria_trainingsdata`, € 0, zonder Claude/OpenAI-uitvoer):** bouwt voort op `v0.3` en voegt gericht voorbeelden toe voor de 3 zwakke plekken uit B459: (1) `16` directe verlopen-regelvoorbeelden + `6` ARIA-voorbeelden (`0/8` + `m06`/`m10` in B459), (2) `20` korte Nederlandse vakwerk-teksten (`12` e-commerce met `inhoud/liter/ml/waterdicht/rvs` tegen het Chinese taallek op `b10`/`b11`, `4` administratie, `4` marketing) + `4` ARIA-teksten, en (3) `6` schone Nederlandse bronverwijzingen (`an03`/`mn03`) + `8` B450–B458 ARNET-functies.
+- **Klaar voor gratis Google Colab T4:** `tools/mule/kaggle_train.py` (commit `6b7e0905`, SHA-256 `2ef8947a…`) en `tools/mule/colab_train.ipynb` (Drive-map `arnet-mule-v0.4`) zijn vastgepind met volledige SHA-256-controles.
 
 ## Neural FastPath fase 4: lokale AI sneller (B465) (08-12)
 

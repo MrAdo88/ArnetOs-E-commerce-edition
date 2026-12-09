@@ -328,6 +328,7 @@ export function Purchases() {
   const list = usePolled(useCallback(() => backend.purchasesList(!all), [backend, all]), 60000);
   const summary = usePolled(useCallback(() => backend.purchasesSummary(), [backend]), 60000);
   const [feedback, setFeedback] = useState<Feedback>(null);
+  const [onlyOverdue, setOnlyOverdue] = useState(false);
   const [form, setForm] = useState<{ kind: "new" } | { kind: "pay"; purchase: Purchase } | null>(null);
 
   const reload = async () => {
@@ -351,12 +352,36 @@ export function Purchases() {
   };
 
   const s = summary.data;
+  const rows = list.data ?? [];
+  const overdueRows = rows.filter((p) => !p.paid_at && p.overdue);
+  const overdueTotal = overdueRows.reduce((sum, p) => sum + p.total_cents, 0);
+  const visibleRows = onlyOverdue && overdueRows.length > 0 ? overdueRows : rows;
   return (
     <div className="stack">
       <p className="lead">
         <ShieldCheck size={16} aria-hidden className="inline-icon" /> Facturen van je leveranciers. ARNET boekt ze in het kasboek (de btw telt
         mee als voorbelasting) en houdt bij wat je nog moet betalen. Betalen doe je zelf in je bankapp; ARNET maakt <strong>nooit</strong> geld over.
       </p>
+
+      {overdueRows.length > 0 && (
+        <div className="card warning stack" role="status" aria-label="Te late inkoopfacturen">
+          <div className="row between wrap">
+            <div>
+              <strong>
+                {overdueRows.length === 1
+                  ? `1 inkoopfactuur is te laat (${formatCents(overdueTotal)})`
+                  : `${overdueRows.length} inkoopfacturen zijn te laat (${formatCents(overdueTotal)})`}
+              </strong>
+              <p className="muted">
+                Controleer en betaal ze zelf via je bank en markeer ze daarna als betaald (of lees je bankafschrift in). ARNET betaalt nooit zelf.
+              </p>
+            </div>
+            <button type="button" className="btn ghost" onClick={() => setOnlyOverdue((v) => !v)}>
+              {onlyOverdue ? (all ? "Alle inkoopfacturen tonen" : "Alle openstaande tonen") : "Alleen te late tonen"}
+            </button>
+          </div>
+        </div>
+      )}
 
       <section className="grid three">
         <div className="card">
@@ -399,10 +424,24 @@ export function Purchases() {
 
       <section className="stack">
         <div className="row between">
-          <h2 className="section-title">{all ? "Alle inkoopfacturen" : "Openstaand"}</h2>
+          <h2 className="section-title">
+            {onlyOverdue && overdueRows.length > 0
+              ? `Te late inkoopfacturen (${overdueRows.length})`
+              : all
+                ? "Alle inkoopfacturen"
+                : "Openstaand"}
+          </h2>
           <div className="row">
             <label className="row">
-              <input type="checkbox" checked={all} onChange={(e) => setAll(e.target.checked)} /> Ook betaalde
+              <input
+                type="checkbox"
+                checked={all}
+                onChange={(e) => {
+                  setAll(e.target.checked);
+                  setOnlyOverdue(false);
+                }}
+              />{" "}
+              Ook betaalde
             </label>
             {form?.kind !== "new" && (
               <button className="btn primary" onClick={() => setForm({ kind: "new" })}>
@@ -411,7 +450,7 @@ export function Purchases() {
             )}
           </div>
         </div>
-        {!list.data?.length ? (
+        {!rows.length ? (
           <p className="muted">{all ? "Nog geen inkoopfacturen." : "Je hebt geen openstaande inkoopfacturen."}</p>
         ) : (
           <div className="card">
@@ -426,7 +465,7 @@ export function Purchases() {
                 </tr>
               </thead>
               <tbody>
-                {list.data.map((p) => (
+                {visibleRows.map((p) => (
                   <tr key={p.id}>
                     <td className="nowrap">{dayNl(p.due_date)}</td>
                     <td>

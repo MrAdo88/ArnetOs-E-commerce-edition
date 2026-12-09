@@ -10,8 +10,10 @@ wat er al is (B208, één brein): geen tweede geheugen, router of beheer van AI-
 | 2 | Sessiegeheugen en antwoordcache (B450) | ✅ gebouwd |
 | 3 | Intentrouter (B451) | ✅ gebouwd |
 | 4 | Lokale AI sneller, via Ollama (B465) | ✅ gebouwd |
-| 5 | Laatste gesprekken klaarzetten, zonder AI (B466) | ✅ gebouwd |
+| 5 | Laatste gesprekken klaarzetten, zonder AI (B475) | ✅ gebouwd |
 | 6 | Benchmark en stabilisatie | ⏳ wacht op akkoord |
+
+**Let op bij versies van vóór B475:** een losse FastPath-schakelaar omzetten werd daar niet bewaard. Alles bleef dan uit.
 
 ## Fase 1: resourcemonitor (`resourcemonitor.rs`)
 

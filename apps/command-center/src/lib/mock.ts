@@ -1179,6 +1179,10 @@ export function vraagtOpenstaandeFacturen(text: string): boolean {
       "how does",
       "send a",
       "what should be on",
+      "inkoopfactu",
+      "crediteur",
+      "supplier invoice",
+      "purchase invoice",
     ].some((p) => t.includes(p))
   ) {
     return false;
@@ -1225,6 +1229,10 @@ export function vraagtOpenstaandeOffertes(text: string): boolean {
       "how does",
       "send a",
       "what should be on",
+      "inkoopfactu",
+      "crediteur",
+      "supplier invoice",
+      "purchase invoice",
     ].some((p) => t.includes(p))
   ) {
     return false;
@@ -1363,6 +1371,119 @@ export function vraagtUrenOverzicht(text: string): boolean {
     "unbilled hours",
     "show my hours",
     "is my timer running",
+  ].some((p) => t.includes(p));
+}
+
+// B461: "welke inkoopfacturen zijn te laat?" / "openstaande crediteuren"; zelfde herkenning als `inkoop::vraagt_inkoopfacturen`.
+export function vraagtInkoopfacturen(text: string): boolean {
+  const t = text.toLowerCase().replace(/[^\p{L}\p{N}\s]+/gu, " ").replace(/\s+/g, " ").trim();
+  if (
+    [
+      "maak een",
+      "boek een",
+      "voeg een",
+      "betaal de",
+      "betaal mijn",
+      "betaal factuur",
+      "betaal leverancier",
+      "maak over",
+      "overmaken",
+      "hoe maak",
+      "hoe boek",
+      "hoe werkt",
+      "wat is een",
+      "wat zijn",
+      "uitleg",
+      "create a",
+      "book a",
+      "pay the",
+      "pay my",
+      "pay supplier",
+      "how do i",
+      "how does",
+    ].some((p) => t.includes(p))
+  ) {
+    return false;
+  }
+  return [
+    "openstaande inkoopfacturen",
+    "te late inkoopfacturen",
+    "vervallen inkoopfacturen",
+    "onbetaalde inkoopfacturen",
+    "inkoopfacturen zijn te laat",
+    "inkoopfacturen te laat",
+    "inkoopfacturen staan open",
+    "inkoopfacturen staan nog open",
+    "inkoopfacturen moet ik betalen",
+    "inkoopfacturen nog betalen",
+    "inkoopfacturen nog niet betaald",
+    "mijn inkoopfacturen",
+    "overzicht inkoopfacturen",
+    "inkoopoverzicht",
+    "crediteurenoverzicht",
+    "crediteuren overzicht",
+    "openstaande crediteuren",
+    "welke leveranciers moet ik betalen",
+    "overdue supplier invoices",
+    "unpaid supplier invoices",
+    "open supplier invoices",
+    "unpaid bills",
+    "overdue bills",
+    "which bills are overdue",
+    "my purchase invoices",
+    "accounts payable",
+  ].some((p) => t.includes(p));
+}
+
+// B461: "hoe staat mijn bank?" / "onverwerkte bankmutaties"; zelfde herkenning als `bank::vraagt_bank_overzicht`.
+export function vraagtBankOverzicht(text: string): boolean {
+  const t = text.toLowerCase().replace(/[^\p{L}\p{N}\s]+/gu, " ").replace(/\s+/g, " ").trim();
+  if (
+    [
+      "importeer",
+      "inlezen",
+      "lees in",
+      "upload",
+      "koppel",
+      "boek een",
+      "betaal",
+      "maak over",
+      "overmaken",
+      "hoe werkt",
+      "wat is een",
+      "wat zijn",
+      "uitleg",
+      "import",
+      "link a",
+      "pay ",
+      "transfer",
+      "how does",
+      "what is a",
+    ].some((p) => t.includes(p))
+  ) {
+    return false;
+  }
+  return [
+    "hoe staat mijn bank",
+    "hoe staat de bank",
+    "bankoverzicht",
+    "bank overzicht",
+    "banksaldo",
+    "bank saldo",
+    "onverwerkte bankmutaties",
+    "openstaande bankmutaties",
+    "onverwerkte banktransacties",
+    "openstaande banktransacties",
+    "welke bankmutaties",
+    "welke banktransacties",
+    "zijn er onverwerkte bank",
+    "zijn er openstaande bank",
+    "bank overview",
+    "bank summary",
+    "bank balance",
+    "unbooked bank",
+    "unmatched bank",
+    "open bank transactions",
   ].some((p) => t.includes(p));
 }
 
@@ -1952,6 +2073,19 @@ export function createMockBackend(
       const top = unbilledHours.slice(0, 3).map((u) => `${u.client} (${formatMinutes(u.minutes)} uur)`).join(", ");
       const more = unbilledHours.length > 3 ? ` (+${unbilledHours.length - 3} meer)` : "";
       lines.push(`• Nog niet gefactureerde uren: ${formatCents(unbilledTotalCents)} (${top}${more})`);
+    }
+    const overduePurchases = openPurchases().filter((p) => p.overdue);
+    if (overduePurchases.length > 0) {
+      const totalCents = overduePurchases.reduce((s, p) => s + p.total_cents, 0);
+      const top = overduePurchases.slice(0, 3).map((p) => `${p.supplier} (${p.number})`).join(", ");
+      const more = overduePurchases.length > 3 ? ` (+${overduePurchases.length - 3} meer)` : "";
+      lines.push(`• Te late inkoopfacturen: ${overduePurchases.length} (totaal ${formatCents(totalCents)}; ${top}${more})`);
+    }
+    const openBank = bankTxs.map(bankView).filter((t) => !bankDone(t));
+    if (openBank.length > 0) {
+      const openIn = openBank.filter((t) => t.amount_cents > 0).length;
+      const openOut = openBank.filter((t) => t.amount_cents < 0).length;
+      lines.push(`• Onverwerkte bankmutaties: ${openBank.length} (${openIn} bij, ${openOut} af)`);
     }
     const hour = new Date().getHours();
     const hello = hour >= 5 && hour <= 11 ? "Goedemorgen" : hour >= 12 && hour <= 17 ? "Goedemiddag" : "Goedenavond";
@@ -7258,6 +7392,16 @@ Map: ${folder ?? "~"}
             collected += 1;
           }
         }
+        for (const p of openPurchases().filter((x) => x.overdue)) {
+          if (
+            enqueueNotification(
+              "inkoop",
+              `Inkoopfactuur te laat — ${p.supplier} (${p.number}, ${formatCents(p.total_cents)}): vervaldatum ${p.due_date}. Controleer en betaal zelf (Geld → Inkoop).`,
+            )
+          ) {
+            collected += 1;
+          }
+        }
       }
       const hour = new Date().getHours();
       const inQuiet =
@@ -9910,6 +10054,71 @@ Map: ${folder ?? "~"}
             return `${head}\n\n${lines.join("\n")}${extra}${foot}`;
           })() ??
           (() => {
+            if (!vraagtInkoopfacturen(t)) return null;
+            const en = /\b(overdue supplier|unpaid supplier|open supplier|unpaid bills|overdue bills|which bills|my purchase invoices|accounts payable)\b/i.test(t);
+            const open = openPurchases();
+            if (!open.length) {
+              return en
+                ? "There are currently no unpaid supplier invoices open. Open Money → Purchases to view all supplier invoices."
+                : "Er staan op dit moment geen onbetaalde inkoopfacturen open. Open Geld → Inkoop om alle inkoopfacturen te bekijken.";
+            }
+            const todayDay = localDay();
+            const soonDay = plusDays(todayDay, 7);
+            const overdue = open.filter((p) => p.due_date < todayDay);
+            const dueSoon = open.filter((p) => p.due_date >= todayDay && p.due_date <= soonDay);
+            const later = open.filter((p) => p.due_date > soonDay);
+            const sum = (list: Purchase[]) => list.reduce((s, p) => s + p.total_cents, 0);
+            const lines: string[] = [
+              en
+                ? `Open supplier invoices (${open.length}, total ${formatCents(sum(open))}, read-only):`
+                : `Openstaande inkoopfacturen (${open.length}, totaal ${formatCents(sum(open))}, alleen gelezen):`,
+            ];
+            if (overdue.length) {
+              lines.push("");
+              lines.push(en ? `**Overdue (${overdue.length}, ${formatCents(sum(overdue))}):**` : `**Te laat (${overdue.length}, ${formatCents(sum(overdue))}):**`);
+              for (const p of overdue.slice(0, 8)) {
+                lines.push(
+                  en
+                    ? `- **${p.supplier}** · ${p.number} · ${formatCents(p.total_cents)} (due ${p.due_date})`
+                    : `- **${p.supplier}** · ${p.number} · ${formatCents(p.total_cents)} (vervaldatum ${p.due_date})`,
+                );
+              }
+            }
+            if (dueSoon.length) {
+              lines.push("");
+              lines.push(
+                en
+                  ? `**Due within 7 days (${dueSoon.length}, ${formatCents(sum(dueSoon))}):**`
+                  : `**Vervalt binnen 7 dagen (${dueSoon.length}, ${formatCents(sum(dueSoon))}):**`,
+              );
+              for (const p of dueSoon.slice(0, 5)) {
+                lines.push(
+                  en
+                    ? `- **${p.supplier}** · ${p.number} · ${formatCents(p.total_cents)} (due ${p.due_date})`
+                    : `- **${p.supplier}** · ${p.number} · ${formatCents(p.total_cents)} (vervaldatum ${p.due_date})`,
+                );
+              }
+            }
+            if (later.length) {
+              lines.push("");
+              lines.push(en ? `**Other open (${later.length}):**` : `**Overig openstaand (${later.length}):**`);
+              for (const p of later.slice(0, 5)) {
+                lines.push(
+                  en
+                    ? `- **${p.supplier}** · ${p.number} · ${formatCents(p.total_cents)} (due ${p.due_date})`
+                    : `- **${p.supplier}** · ${p.number} · ${formatCents(p.total_cents)} (vervaldatum ${p.due_date})`,
+                );
+              }
+            }
+            lines.push("");
+            lines.push(
+              en
+                ? "ARNET never pays supplier invoices automatically. Verify and pay them via your bank and update them under Money → Purchases."
+                : "ARNET betaalt inkoopfacturen nooit zelf. Controleer en betaal ze zelf via je bank en werk ze bij onder Geld → Inkoop.",
+            );
+            return lines.join("\n");
+          })() ??
+          (() => {
             if (!vraagtOpenstaandeFacturen(t)) return null;
             const en = /\b(overdue|unpaid|open invoices|which invoices|are there overdue)\b/i.test(t);
             const todayDay = localDay();
@@ -10207,6 +10416,54 @@ Map: ${folder ?? "~"}
               en
                 ? "Open Money → Hours to log time or turn unbilled hours into a draft invoice."
                 : "Open Geld → Uren om uren bij te werken of openstaande uren om te zetten naar een conceptfactuur.",
+            );
+            return lines.join("\n");
+          })()) ??
+          (await (async () => {
+            if (!vraagtBankOverzicht(t)) return null;
+            const en = /\b(bank overview|bank summary|bank balance|unbooked bank|unmatched bank|open bank transactions)\b/i.test(t);
+            const s = await api.bankSummary();
+            if (!s.accounts.length && s.open_in === 0 && s.open_out === 0 && !s.last_day) {
+              return en
+                ? "No bank statements have been imported yet. Download a CAMT.053 or CSV statement from your bank and import it under Money → Bank (ARNET never transfers money automatically)."
+                : "Er zijn nog geen bankafschriften ingelezen. Download een CAMT.053- of CSV-afschrift bij je bank en lees het in via Geld → Bank (ARNET maakt nooit zelf geld over).";
+            }
+            const lines: string[] = [en ? "Bank overview (read-only):" : "Bankoverzicht (alleen gelezen):", ""];
+            for (const a of s.accounts) {
+              const bal =
+                a.balance_cents !== null && a.balance_day
+                  ? en
+                    ? `${formatCents(a.balance_cents)} (as of ${a.balance_day})`
+                    : `${formatCents(a.balance_cents)} (op ${a.balance_day})`
+                  : a.balance_cents !== null
+                    ? formatCents(a.balance_cents)
+                    : en
+                      ? "balance unknown"
+                      : "saldo onbekend";
+              lines.push(`- **${a.iban}:** ${bal}`);
+            }
+            const openTotal = s.open_in + s.open_out;
+            if (openTotal === 0) {
+              lines.push(
+                en
+                  ? "- **Unprocessed transactions:** none (everything is matched or booked)"
+                  : "- **Onverwerkte mutaties:** geen (alles is gekoppeld of geboekt)",
+              );
+            } else {
+              lines.push(
+                en
+                  ? `- **Unprocessed transactions:** ${openTotal} (${s.open_in} incoming, ${s.open_out} outgoing)`
+                  : `- **Onverwerkte mutaties:** ${openTotal} (${s.open_in} bij, ${s.open_out} af)`,
+              );
+            }
+            if (s.last_day) {
+              lines.push(en ? `- **Latest statement date:** ${s.last_day}` : `- **Laatste afschriftdatum:** ${s.last_day}`);
+            }
+            lines.push("");
+            lines.push(
+              en
+                ? "Open Money → Bank to match payments to invoices or book expenses. ARNET never transfers money automatically."
+                : "Open Geld → Bank om betalingen aan facturen te koppelen of kosten te boeken. ARNET maakt nooit zelf geld over.",
             );
             return lines.join("\n");
           })()) ??

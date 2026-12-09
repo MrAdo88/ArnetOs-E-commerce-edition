@@ -885,7 +885,8 @@ describe("Command Center", () => {
     expect((await screen.findByRole("status")).textContent).toMatch(/Offerte OF-\d{4}-0001 opgeslagen/);
     fireEvent.click(await screen.findByRole("button", { name: /geaccepteerd$/ }));
     fireEvent.click(await screen.findByRole("button", { name: /Factuur maken van OF-/ }));
-    expect((await screen.findByRole("status")).textContent).toMatch(/Conceptfactuur voor Van Dijk Advies gemaakt \(€\s1\.452,00\)/);
+    // B466: de actie-banner is ook een "status"; zoek daarom de melding zelf.
+    expect(await screen.findByText(/Conceptfactuur voor Van Dijk Advies gemaakt \(€\s1\.452,00\)/)).toBeTruthy();
     expect(await screen.findByText("Gefactureerd")).toBeTruthy();
 
     // Factuurformulier vult e-mail en adres in uit Relaties

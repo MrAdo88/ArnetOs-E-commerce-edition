@@ -357,6 +357,150 @@ pub fn summary(conn: &Connection, today: NaiveDate) -> Result<Summary, String> {
     })
 }
 
+/// B461: herkent directe chatvragen naar openstaande of te late inkoopfacturen / crediteuren (0 tokens, alleen lezen).
+pub fn vraagt_inkoopfacturen(text: &str) -> bool {
+    let t = crate::intentie::normalize(text);
+    if [
+        "maak een", "boek een", "voeg een", "betaal de", "betaal mijn", "betaal factuur", "betaal leverancier",
+        "maak over", "overmaken", "hoe maak", "hoe boek", "hoe werkt", "wat is een", "wat zijn", "uitleg",
+        "create a", "book a", "pay the", "pay my", "pay supplier", "how do i", "how does",
+    ]
+    .iter()
+    .any(|p| t.contains(p))
+    {
+        return false;
+    }
+    const DIRECT: &[&str] = &[
+        "openstaande inkoopfacturen",
+        "te late inkoopfacturen",
+        "vervallen inkoopfacturen",
+        "onbetaalde inkoopfacturen",
+        "inkoopfacturen zijn te laat",
+        "inkoopfacturen te laat",
+        "inkoopfacturen staan open",
+        "inkoopfacturen staan nog open",
+        "inkoopfacturen moet ik betalen",
+        "inkoopfacturen nog betalen",
+        "inkoopfacturen nog niet betaald",
+        "mijn inkoopfacturen",
+        "overzicht inkoopfacturen",
+        "inkoopoverzicht",
+        "crediteurenoverzicht",
+        "crediteuren overzicht",
+        "openstaande crediteuren",
+        "welke leveranciers moet ik betalen",
+        "overdue supplier invoices",
+        "unpaid supplier invoices",
+        "open supplier invoices",
+        "unpaid bills",
+        "overdue bills",
+        "which bills are overdue",
+        "my purchase invoices",
+        "accounts payable",
+    ];
+    DIRECT.iter().any(|p| t.contains(p))
+}
+
+/// B461: kant-en-klaar alleen-lezen overzicht van openstaande/te late inkoopfacturen voor ARIA (0 tokens).
+pub fn open_purchases_text(conn: &Connection, english: bool) -> Result<String, String> {
+    let open = list(conn, true)?;
+    if open.is_empty() {
+        return Ok(if english {
+            "There are currently no unpaid supplier invoices open. Open Money → Purchases to view all supplier invoices.".into()
+        } else {
+            "Er staan op dit moment geen onbetaalde inkoopfacturen open. Open Geld → Inkoop om alle inkoopfacturen te bekijken.".into()
+        });
+    }
+    let today_date = chrono::Local::now().date_naive();
+    let t = today_date.format("%Y-%m-%d").to_string();
+    let soon = (today_date + Duration::days(7)).format("%Y-%m-%d").to_string();
+    let overdue: Vec<&Purchase> = open.iter().filter(|p| p.due_date < t).collect();
+    let due_soon: Vec<&Purchase> = open.iter().filter(|p| p.due_date >= t && p.due_date <= soon).collect();
+    let later: Vec<&Purchase> = open.iter().filter(|p| p.due_date > soon).collect();
+    let open_total: Cents = open.iter().map(|p| p.total_cents).sum();
+    let overdue_total: Cents = overdue.iter().map(|p| p.total_cents).sum();
+    let due_soon_total: Cents = due_soon.iter().map(|p| p.total_cents).sum();
+
+    let mut lines = vec![if english {
+        format!("Open supplier invoices ({}, total {}, read-only):", open.len(), euro(open_total))
+    } else {
+        format!("Openstaande inkoopfacturen ({}, totaal {}, alleen gelezen):", open.len(), euro(open_total))
+    }];
+    if !overdue.is_empty() {
+        lines.push(String::new());
+        lines.push(if english {
+            format!("**Overdue ({}, {}):**", overdue.len(), euro(overdue_total))
+        } else {
+            format!("**Te laat ({}, {}):**", overdue.len(), euro(overdue_total))
+        });
+        for p in overdue.iter().take(8) {
+            lines.push(if english {
+                format!("- **{}** · {} · {} (due {})", p.supplier, p.number, euro(p.total_cents), p.due_date)
+            } else {
+                format!("- **{}** · {} · {} (vervaldatum {})", p.supplier, p.number, euro(p.total_cents), p.due_date)
+            });
+        }
+        if overdue.len() > 8 {
+            lines.push(if english {
+                format!("- … and {} more overdue", overdue.len() - 8)
+            } else {
+                format!("- … en nog {} te laat", overdue.len() - 8)
+            });
+        }
+    }
+    if !due_soon.is_empty() {
+        lines.push(String::new());
+        lines.push(if english {
+            format!("**Due within 7 days ({}, {}):**", due_soon.len(), euro(due_soon_total))
+        } else {
+            format!("**Vervalt binnen 7 dagen ({}, {}):**", due_soon.len(), euro(due_soon_total))
+        });
+        for p in due_soon.iter().take(5) {
+            lines.push(if english {
+                format!("- **{}** · {} · {} (due {})", p.supplier, p.number, euro(p.total_cents), p.due_date)
+            } else {
+                format!("- **{}** · {} · {} (vervaldatum {})", p.supplier, p.number, euro(p.total_cents), p.due_date)
+            });
+        }
+        if due_soon.len() > 5 {
+            lines.push(if english {
+                format!("- … and {} more due soon", due_soon.len() - 5)
+            } else {
+                format!("- … en nog {} binnen 7 dagen", due_soon.len() - 5)
+            });
+        }
+    }
+    if !later.is_empty() {
+        lines.push(String::new());
+        lines.push(if english {
+            format!("**Other open ({}):**", later.len())
+        } else {
+            format!("**Overig openstaand ({}):**", later.len())
+        });
+        for p in later.iter().take(5) {
+            lines.push(if english {
+                format!("- **{}** · {} · {} (due {})", p.supplier, p.number, euro(p.total_cents), p.due_date)
+            } else {
+                format!("- **{}** · {} · {} (vervaldatum {})", p.supplier, p.number, euro(p.total_cents), p.due_date)
+            });
+        }
+        if later.len() > 5 {
+            lines.push(if english {
+                format!("- … and {} more", later.len() - 5)
+            } else {
+                format!("- … en nog {} overige", later.len() - 5)
+            });
+        }
+    }
+    lines.push(String::new());
+    lines.push(if english {
+        "ARNET never pays supplier invoices automatically. Verify and pay them via your bank and update them under Money → Purchases.".into()
+    } else {
+        "ARNET betaalt inkoopfacturen nooit zelf. Controleer en betaal ze zelf via je bank en werk ze bij onder Geld → Inkoop.".into()
+    });
+    Ok(lines.join("\n"))
+}
+
 // ---------------------------------------------------------------- PDF lezen
 
 #[derive(Clone, Debug, Default, PartialEq, Serialize)]
@@ -647,5 +791,40 @@ mod tests {
         assert_eq!(s.total_cents, Some(12_100));
         assert_eq!(s.iban.as_deref(), Some("NL20INGB0001234567"));
         assert_eq!(s.relation_id, Some(rel), "leverancier herkend op IBAN");
+    }
+
+    #[test]
+    fn b461_chat_vraag_en_open_inkoopfacturen_overzicht() {
+        assert!(vraagt_inkoopfacturen("Welke inkoopfacturen zijn te laat?"));
+        assert!(vraagt_inkoopfacturen("Welke inkoopfacturen moet ik betalen?"));
+        assert!(vraagt_inkoopfacturen("Toon mijn openstaande crediteuren"));
+        assert!(vraagt_inkoopfacturen("Which bills are overdue?"));
+        assert!(!vraagt_inkoopfacturen("Betaal de inkoopfactuur van Kantoorhuis"));
+        assert!(!vraagt_inkoopfacturen("Boek een inkoopfactuur van 100 euro"));
+        assert!(!vraagt_inkoopfacturen("Wat zijn inkoopfacturen?"));
+        assert!(!crate::facturatie::vraagt_openstaande_facturen("Welke inkoopfacturen zijn te laat?"));
+
+        let (conn, _d, p, rel) = setup();
+        assert!(open_purchases_text(&conn, false).unwrap().contains("geen onbetaalde inkoopfacturen"));
+        assert!(open_purchases_text(&conn, true).unwrap().contains("no unpaid supplier invoices"));
+
+        let today_d = chrono::Local::now().date_naive();
+        let mut late = purchase(rel, "KH-01", vec![line(10_000, HOOG)]);
+        late.invoice_date = (today_d - Duration::days(45)).format("%Y-%m-%d").to_string();
+        late.due_date = Some((today_d - Duration::days(10)).format("%Y-%m-%d").to_string());
+        create(&conn, &p, &late).unwrap();
+
+        let mut soon = purchase(rel, "KH-02", vec![line(5_000, NUL)]);
+        soon.invoice_date = today_d.format("%Y-%m-%d").to_string();
+        soon.due_date = Some((today_d + Duration::days(3)).format("%Y-%m-%d").to_string());
+        create(&conn, &p, &soon).unwrap();
+
+        let nl = open_purchases_text(&conn, false).unwrap();
+        assert!(nl.contains("Te laat (1, €121,00)") && nl.contains("KH-01"), "{nl}");
+        assert!(nl.contains("Vervalt binnen 7 dagen (1, €50,00)") && nl.contains("KH-02"), "{nl}");
+        assert!(nl.contains("ARNET betaalt inkoopfacturen nooit zelf"), "{nl}");
+
+        let en = open_purchases_text(&conn, true).unwrap();
+        assert!(en.contains("Overdue (1, €121,00)") && en.contains("Due within 7 days (1, €50,00)"), "{en}");
     }
 }

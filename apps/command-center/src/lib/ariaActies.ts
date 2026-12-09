@@ -219,7 +219,9 @@ const norm = (s: string) =>
     .normalize("NFD")
     .replace(/[̀-ͯ]/g, "")
     .replace(/[’`]/g, "'")
-    .replace(/[^\p{L}\p{N}' .,;-]/gu, " ")
+    // "++" aan een naam hoort erbij: Notepad++ is een ander programma dan Notepad (Kladblok).
+    .replace(/\+(?!\+)(?<!\+\+)/g, " ")
+    .replace(/[^\p{L}\p{N}' .,;+-]/gu, " ")
     .replace(/\s+/g, " ")
     .trim();
 
@@ -894,7 +896,9 @@ function manage(body: string, text: string, targets: AriaTargets, ctx: AriaConte
     if (query && apps.length) return { type: "plan", goal, query, apps, agent: found ? { id: found[0], name: found[1] } : null };
   }
   const fill = fillStep(body, text);
-  if (fill) return fill;
+  // B467: "typ hallo in Word" is een klus in een programma (voor ARIA en haar specialist), geen veld op een webpagina.
+  const inProgram = fill?.type === "fill" && (targets.installed ?? []).some((a) => a.aliases.some((x) => norm(x) === norm(fill.field)));
+  if (fill && !inProgram) return fill;
   for (const re of FOCUS) {
     const m = body.match(re);
     if (!m) continue;
