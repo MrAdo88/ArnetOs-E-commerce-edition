@@ -26,6 +26,12 @@ Legenda: ✅ klaar · 🔄 bezig · ⏳ nog niet gestart · ⛔ geblokkeerd
 - **Directe 0-token ARIA-chat (`inkoop.rs`, `bank.rs`, `assistent.rs`, `mock.ts`):** vragen als *"Welke inkoopfacturen zijn te laat?"*, *"Openstaande crediteuren"*, *"Hoe staat mijn bank?"* en *"Zijn er onverwerkte bankmutaties?"* tonen direct het echte overzicht uit SQLite zonder AI-aanroep; betaal-, boek- en importopdrachten gaan normaal door.
 - **Lokaal getest:** Rust-kerntests (`inkoop::tests` 6/6, `bank::tests` 14/14, `facturatie::tests` 15/15 + 1 ignored, `notify::tests` 19/19, `ceo::tests` 13/13, `assistent::tests` 93/93), `clippy --lib --tests -- -D warnings`, Tauri `cargo check`, `tsc --noEmit`, Vitest (`chatStatusShortcuts.test.ts` 5/5, `ProactiveAlerts.test.tsx` 2/2) en `vite build`. Niet live getest in de gebouwde desktop-app of met echte bankafschriften/WhatsApp.
 
+## The Mule v0.4 voorbereid voor Colab T4-training (B460, ARNET-modellen fase 7) (09-12)
+
+🔄 Voorbereid en getest (data, scripts en Colab-notebook klaar; nog niet getraind of uitgebracht).
+- **Dataset (`tools/mule/maak_v04_data.py`, `369` train + `49` validatie = `418` voorbeelden, 0 lekken tegen alle 358 testvragen, `anders=0` in `aria_trainingsdata`, € 0, zonder Claude/OpenAI-uitvoer):** bouwt voort op `v0.3` en voegt gericht voorbeelden toe voor de 3 zwakke plekken uit B459: (1) `16` directe verlopen-regelvoorbeelden + `6` ARIA-voorbeelden (`0/8` + `m06`/`m10` in B459), (2) `20` korte Nederlandse vakwerk-teksten (`12` e-commerce met `inhoud/liter/ml/waterdicht/rvs` tegen het Chinese taallek op `b10`/`b11`, `4` administratie, `4` marketing) + `4` ARIA-teksten, en (3) `6` schone Nederlandse bronverwijzingen (`an03`/`mn03`) + `8` B450–B458 ARNET-functies.
+- **Klaar voor gratis Google Colab T4:** `tools/mule/kaggle_train.py` (commit `6b7e0905`, SHA-256 `2ef8947a…`) en `tools/mule/colab_train.ipynb` (Drive-map `arnet-mule-v0.4`) zijn vastgepind met volledige SHA-256-controles.
+
 ## Neural FastPath fase 4: lokale AI sneller (B465) (08-12)
 
 ✅ Gebouwd en lokaal getest, akkoord van de founder (uitleg: `docs/NEURAL-FASTPATH.md`).
