@@ -18,6 +18,14 @@ Legenda: ✅ klaar · 🔄 bezig · ⏳ nog niet gestart · ⛔ geblokkeerd
 
 
 
+## Crediteuren (inkoopfacturen) & bankmutaties in meldingen, CEO-briefing & 0-token ARIA-chat (B461) (09-12)
+
+✅ Gebouwd en lokaal getest (één brein B208, geen nieuwe databasetabel, 0 AI-tokens, ARNET betaalt nooit zelf).
+- **Proactieve meldingen (`notify::collect`, `Notifications.tsx`):** te late onbetaalde inkoopfacturen leveren hooguit één melding per factuur + vervaldatum op onder soortlabel **Inkoop** (bij `notify_briefing` of `notify_tax`).
+- **CEO-briefing (`ceo::facts`):** vermeldt voortaan te late inkoopfacturen (aantal, totaalbedrag en top 3 leveranciers) en het aantal onverwerkte bankmutaties (bij/af).
+- **Directe 0-token ARIA-chat (`inkoop.rs`, `bank.rs`, `assistent.rs`, `mock.ts`):** vragen als *"Welke inkoopfacturen zijn te laat?"*, *"Openstaande crediteuren"*, *"Hoe staat mijn bank?"* en *"Zijn er onverwerkte bankmutaties?"* tonen direct het echte overzicht uit SQLite zonder AI-aanroep; betaal-, boek- en importopdrachten gaan normaal door.
+- **Lokaal getest:** Rust-kerntests (`inkoop::tests` 6/6, `bank::tests` 14/14, `facturatie::tests` 15/15 + 1 ignored, `notify::tests` 19/19, `ceo::tests` 13/13, `assistent::tests` 93/93), `clippy --lib --tests -- -D warnings`, Tauri `cargo check`, `tsc --noEmit`, Vitest (`chatStatusShortcuts.test.ts` 5/5, `ProactiveAlerts.test.tsx` 2/2) en `vite build`. Niet live getest in de gebouwde desktop-app of met echte bankafschriften/WhatsApp.
+
 ## Neural FastPath fase 4: lokale AI sneller (B465) (08-12)
 
 ✅ Gebouwd en lokaal getest, akkoord van de founder (uitleg: `docs/NEURAL-FASTPATH.md`).
