@@ -785,6 +785,110 @@ pub fn summary(conn: &Connection) -> Result<Summary, String> {
     })
 }
 
+/// B461: herkent directe chatvragen naar het bankoverzicht / onverwerkte bankmutaties (0 tokens, alleen lezen).
+pub fn vraagt_bank_overzicht(text: &str) -> bool {
+    let t = crate::intentie::normalize(text);
+    if [
+        "importeer", "inlezen", "lees in", "upload", "koppel", "boek een", "betaal", "maak over", "overmaken",
+        "hoe werkt", "wat is een", "wat zijn", "uitleg", "import", "link a", "pay ", "transfer", "how does", "what is a",
+    ]
+    .iter()
+    .any(|p| t.contains(p))
+    {
+        return false;
+    }
+    const DIRECT: &[&str] = &[
+        "hoe staat mijn bank",
+        "hoe staat de bank",
+        "bankoverzicht",
+        "bank overzicht",
+        "banksaldo",
+        "bank saldo",
+        "onverwerkte bankmutaties",
+        "openstaande bankmutaties",
+        "onverwerkte banktransacties",
+        "openstaande banktransacties",
+        "welke bankmutaties",
+        "welke banktransacties",
+        "zijn er onverwerkte bank",
+        "zijn er openstaande bank",
+        "bank overview",
+        "bank summary",
+        "bank balance",
+        "unbooked bank",
+        "unmatched bank",
+        "open bank transactions",
+    ];
+    DIRECT.iter().any(|p| t.contains(p))
+}
+
+/// B461: kant-en-klaar alleen-lezen bankoverzicht uit SQLite voor ARIA (0 tokens).
+pub fn summary_text(s: &Summary, english: bool) -> String {
+    if s.accounts.is_empty() && s.open_in == 0 && s.open_out == 0 && s.last_day.is_none() {
+        return if english {
+            "No bank statements have been imported yet. Download a CAMT.053 or CSV statement from your bank and import it under Money → Bank (ARNET never transfers money automatically).".into()
+        } else {
+            "Er zijn nog geen bankafschriften ingelezen. Download een CAMT.053- of CSV-afschrift bij je bank en lees het in via Geld → Bank (ARNET maakt nooit zelf geld over).".into()
+        };
+    }
+    let mut lines = vec![if english {
+        "Bank overview (read-only):".to_string()
+    } else {
+        "Bankoverzicht (alleen gelezen):".to_string()
+    }];
+    lines.push(String::new());
+    if !s.accounts.is_empty() {
+        for a in &s.accounts {
+            let bal = match (a.balance_cents, a.balance_day.as_deref()) {
+                (Some(c), Some(d)) if !d.is_empty() => {
+                    if english {
+                        format!("{} (as of {d})", euro(c))
+                    } else {
+                        format!("{} (op {d})", euro(c))
+                    }
+                }
+                (Some(c), _) => euro(c),
+                _ => {
+                    if english {
+                        "balance unknown".to_string()
+                    } else {
+                        "saldo onbekend".to_string()
+                    }
+                }
+            };
+            lines.push(format!("- **{}:** {bal}", a.iban));
+        }
+    }
+    let open_total = s.open_in + s.open_out;
+    if open_total == 0 {
+        lines.push(if english {
+            "- **Unprocessed transactions:** none (everything is matched or booked)".into()
+        } else {
+            "- **Onverwerkte mutaties:** geen (alles is gekoppeld of geboekt)".into()
+        });
+    } else {
+        lines.push(if english {
+            format!("- **Unprocessed transactions:** {open_total} ({} incoming, {} outgoing)", s.open_in, s.open_out)
+        } else {
+            format!("- **Onverwerkte mutaties:** {open_total} ({} bij, {} af)", s.open_in, s.open_out)
+        });
+    }
+    if let Some(day) = s.last_day.as_deref().filter(|d| !d.is_empty()) {
+        lines.push(if english {
+            format!("- **Latest statement date:** {day}")
+        } else {
+            format!("- **Laatste afschriftdatum:** {day}")
+        });
+    }
+    lines.push(String::new());
+    lines.push(if english {
+        "Open Money → Bank to match payments to invoices or book expenses. ARNET never transfers money automatically.".into()
+    } else {
+        "Open Geld → Bank om betalingen aan facturen te koppelen of kosten te boeken. ARNET maakt nooit zelf geld over.".into()
+    });
+    lines.join("\n")
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -1054,5 +1158,31 @@ mod tests {
         unlink(&conn, &p, t.id).unwrap();
         assert!(inkoop::get(&conn, right).unwrap().paid_at.is_none());
         assert!(get(&conn, t.id).unwrap().purchase_id.is_none());
+    }
+
+    #[test]
+    fn b461_chat_vraag_en_bank_overzicht() {
+        assert!(vraagt_bank_overzicht("Hoe staat mijn bank?"));
+        assert!(vraagt_bank_overzicht("Zijn er onverwerkte bankmutaties?"));
+        assert!(vraagt_bank_overzicht("Toon mijn bankoverzicht"));
+        assert!(vraagt_bank_overzicht("Show my bank overview"));
+        assert!(!vraagt_bank_overzicht("Importeer bankafschrift van ING"));
+        assert!(!vraagt_bank_overzicht("Maak 100 euro over via de bank"));
+        assert!(!vraagt_bank_overzicht("Hoe werkt een bankafschrift?"));
+
+        let (conn, _d, p) = setup();
+        let empty = summary(&conn).unwrap();
+        assert!(summary_text(&empty, false).contains("nog geen bankafschriften"));
+        assert!(summary_text(&empty, true).contains("No bank statements"));
+
+        import(&conn, &p, CAMT.as_bytes()).unwrap();
+        let s = summary(&conn).unwrap();
+        let nl = summary_text(&s, false);
+        assert!(nl.contains("NL91ABNA0417164300") && nl.contains("€3.225,30"), "{nl}");
+        assert!(nl.contains("2 (1 bij, 1 af)"), "{nl}");
+        assert!(nl.contains("ARNET maakt nooit zelf geld over"), "{nl}");
+
+        let en = summary_text(&s, true);
+        assert!(en.contains("Bank overview (read-only)") && en.contains("2 (1 incoming, 1 outgoing)"), "{en}");
     }
 }

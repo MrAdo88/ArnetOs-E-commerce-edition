@@ -43,4 +43,43 @@ describe("Proactieve meldingen voor offertes (B458)", () => {
     expect(await screen.findByText("Offerte")).toBeTruthy();
     expect(screen.getAllByText(new RegExp(`Offerte geaccepteerd — ${q.number}`)).length).toBeGreaterThanOrEqual(1);
   });
+
+  it("B461: verzamelt eenmalig een Inkoop-melding voor een te late inkoopfactuur en toont label Inkoop", async () => {
+    const backend = createMockBackend();
+    const sup = await backend.relationCreate({
+      kind: "leverancier",
+      name: "Groothandel Maas",
+      contact: "Karel",
+      email: "factuur@maas.nl",
+      phone: "",
+      address: "Havenweg 4",
+      kvk: "",
+      vat_id: "",
+      iban: "NL20INGB0001234567",
+      payment_days: 14,
+      notes: "",
+    });
+    const oldInv = new Date(Date.now() - 30 * 86_400_000).toISOString().slice(0, 10);
+    const oldDue = new Date(Date.now() - 5 * 86_400_000).toISOString().slice(0, 10);
+    await backend.purchaseCreate({
+      relation_id: sup.id,
+      number: "GM-901",
+      invoice_date: oldInv,
+      due_date: oldDue,
+      description: "Voorraad",
+      lines: [{ description: "Dozen", category: "Inkoop", net_cents: 10000, vat_code: "hoog", vat_cents: null }],
+    });
+
+    const first = await backend.notificationsCheckNow();
+    expect(first.collected).toBeGreaterThanOrEqual(1);
+    const second = await backend.notificationsCheckNow();
+    expect(second.collected).toBe(0);
+
+    render(<App backend={backend} />);
+    await screen.findByText("Systeemstatus");
+    const menu = screen.getByRole("navigation", { name: "Hoofdmenu" });
+    fireEvent.click(within(menu).getByRole("button", { name: "Meldingen" }));
+    expect(await screen.findByText("Inkoop")).toBeTruthy();
+    expect(screen.getAllByText(/Inkoopfactuur te laat — Groothandel Maas \(GM-901/).length).toBeGreaterThanOrEqual(1);
+  });
 });

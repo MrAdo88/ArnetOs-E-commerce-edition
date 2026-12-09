@@ -1,8 +1,10 @@
-// B434/B435/B457: directe 0-token ARIA-chatoverzichten voor verlopen regels, facturen, offertes, klantvragen, btw en uren.
+// B434/B435/B457/B461: directe 0-token ARIA-chatoverzichten voor verlopen regels, facturen, offertes, klantvragen, btw, uren, inkoop en bank.
 import { describe, expect, it } from "vitest";
 import {
   createMockBackend,
+  vraagtBankOverzicht,
   vraagtBtwOverzicht,
+  vraagtInkoopfacturen,
   vraagtOpenKlantvragen,
   vraagtOpenstaandeFacturen,
   vraagtOpenstaandeOffertes,
@@ -157,5 +159,66 @@ describe("B434: 0-token ARIA-chatoverzichten voor verlopen regels en openstaande
 
     const briefing = await backend.briefingRefreshNow();
     expect(briefing.text).toMatch(/Nog niet gefactureerde uren: €\s?170,00/);
+  });
+
+  it("B461: herkent vragen over inkoopfacturen en bankoverzicht zonder valse positieven", async () => {
+    expect(vraagtInkoopfacturen("Welke inkoopfacturen zijn te laat?")).toBe(true);
+    expect(vraagtInkoopfacturen("Welke inkoopfacturen moet ik betalen?")).toBe(true);
+    expect(vraagtInkoopfacturen("Which bills are overdue?")).toBe(true);
+    expect(vraagtInkoopfacturen("Betaal de inkoopfactuur van Kantoorhuis")).toBe(false);
+    expect(vraagtInkoopfacturen("Wat zijn inkoopfacturen?")).toBe(false);
+    expect(vraagtOpenstaandeFacturen("Welke inkoopfacturen zijn te laat?")).toBe(false);
+
+    expect(vraagtBankOverzicht("Hoe staat mijn bank?")).toBe(true);
+    expect(vraagtBankOverzicht("Zijn er onverwerkte bankmutaties?")).toBe(true);
+    expect(vraagtBankOverzicht("Show my bank overview")).toBe(true);
+    expect(vraagtBankOverzicht("Importeer bankafschrift van ING")).toBe(false);
+    expect(vraagtBankOverzicht("Maak 100 euro over via de bank")).toBe(false);
+
+    const backend = createMockBackend();
+    const emptyPurchases = await backend.assistantAsk("aria", null, "Welke inkoopfacturen zijn te laat?");
+    expect(emptyPurchases.messages.at(-1)?.content).toContain("geen onbetaalde inkoopfacturen");
+
+    const sup = await backend.relationCreate({
+      kind: "leverancier",
+      name: "Kantoorhuis & Co",
+      contact: "",
+      email: "factuur@kantoorhuis.nl",
+      phone: "",
+      address: "Werkstraat 1",
+      kvk: "",
+      vat_id: "",
+      iban: "NL20INGB0001234567",
+      payment_days: 14,
+      notes: "",
+    });
+    await backend.purchaseCreate({
+      relation_id: sup.id,
+      number: "KH-501",
+      invoice_date: daysAgo(30),
+      due_date: daysAgo(5),
+      description: "Papier",
+      lines: [{ description: "Dozen", category: "Inkoop", net_cents: 10000, vat_code: "hoog", vat_cents: null }],
+    });
+    const filledPurchases = await backend.assistantAsk("aria", null, "Welke inkoopfacturen zijn te laat?");
+    expect(filledPurchases.messages.at(-1)?.content).toContain("Kantoorhuis & Co");
+    expect(filledPurchases.messages.at(-1)?.content).toContain("KH-501");
+    expect(filledPurchases.messages.at(-1)?.content).toContain("ARNET betaalt inkoopfacturen nooit zelf");
+
+    const emptyBank = await backend.assistantAsk("aria", null, "Hoe staat mijn bank?");
+    expect(emptyBank.messages.at(-1)?.content).toContain("nog geen bankafschriften");
+
+    const csv =
+      `"Datum";"Naam / Omschrijving";"Rekening";"Tegenrekening";"Code";"Af Bij";"Bedrag (EUR)";"Mutatiesoort";"Mededelingen";"Saldo na mutatie";"Tag"\n` +
+      `"20261021";"Klant X";"NL69INGB0123456789";"NL02RABO0123456789";"OV";"Bij";"100,00";"Overschrijving";"Betaling";"1.000,00";""\n` +
+      `"20261022";"KPN";"NL69INGB0123456789";"NL25ABNA0123456789";"IC";"Af";"45,00";"Incasso";"Telefoon";"955,00";""\n`;
+    await backend.bankImport(btoa(csv));
+    const filledBank = await backend.assistantAsk("aria", null, "Zijn er onverwerkte bankmutaties?");
+    expect(filledBank.messages.at(-1)?.content).toContain("NL69INGB0123456789");
+    expect(filledBank.messages.at(-1)?.content).toContain("2 (1 bij, 1 af)");
+
+    const briefing = await backend.briefingRefreshNow();
+    expect(briefing.text).toContain("Te late inkoopfacturen: 1");
+    expect(briefing.text).toContain("Onverwerkte bankmutaties: 2 (1 bij, 1 af)");
   });
 });

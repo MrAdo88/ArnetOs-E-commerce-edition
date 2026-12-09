@@ -3762,6 +3762,10 @@ fn respond_inner(
             None if crate::geheugen::vraagt_verlopen_regels(text) => {
                 Some(crate::geheugen::stale_rules_text(conn, lang == Lang::En)?)
             }
+            // B461: "welke inkoopfacturen zijn te laat?" / "openstaande crediteuren": actueel overzicht zonder AI (vóór verkoopfacturen).
+            None if crate::inkoop::vraagt_inkoopfacturen(text) => {
+                Some(crate::inkoop::open_purchases_text(conn, lang == Lang::En)?)
+            }
             // B434: "welke facturen zijn te laat?" / "openstaande facturen": actueel overzicht uit SQLite zonder AI.
             None if crate::facturatie::vraagt_openstaande_facturen(text) => {
                 let ov = crate::facturatie::open_invoices_summary(conn)?;
@@ -3787,6 +3791,11 @@ fn respond_inner(
             None if crate::uren::vraagt_uren_overzicht(text) => {
                 let ov = crate::uren::summary_today(conn)?;
                 Some(crate::uren::summary_text(&ov, lang == Lang::En))
+            }
+            // B461: "hoe staat mijn bank?" / "onverwerkte bankmutaties": actueel bankoverzicht zonder AI.
+            None if crate::bank::vraagt_bank_overzicht(text) => {
+                let ov = crate::bank::summary(conn)?;
+                Some(crate::bank::summary_text(&ov, lang == Lang::En))
             }
             // B395: "dat was fout: …" / "dat was goed" na een antwoord: bewaren als testgeval in Evaluaties.
             None => markering_in_gesprek(conn, paths, &model_agent, text, te_markeren.as_ref().map(|(a, _)| a.as_str()), te_markeren.as_ref().map(|(_, v)| v.as_str()), lang)?,

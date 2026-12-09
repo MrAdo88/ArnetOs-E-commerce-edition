@@ -21,6 +21,7 @@ const KIND: Record<string, string> = {
   koppeling: "Koppeling",
   regel: "Regel",
   offerte: "Offerte",
+  inkoop: "Inkoop",
 };
 
 const STATUS: Record<NotificationStatus, { label: string; tone: string }> = {
