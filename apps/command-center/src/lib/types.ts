@@ -30,6 +30,8 @@ export interface Settings {
   fastpath_context?: boolean;
   /** Achtergrondwerk wacht even op een lokale vraag van de gebruiker; standaard uit. */
   fastpath_wachtrij?: boolean;
+  /** Neural FastPath fase 5: overzichten van de laatste gesprekken vooraf klaarzetten, zonder AI; standaard uit. */
+  fastpath_voorspelling?: boolean;
   /** Grenzen van de antwoordcache: aantal, MB en dagen. */
   fastpath_cache_max?: number;
   fastpath_cache_mb?: number;

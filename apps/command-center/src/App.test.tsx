@@ -1439,6 +1439,20 @@ describe("Command Center", () => {
     }
   });
 
+  it("Geheugen en snelheid (FastPath fase 5): klaarzetten hoort bij het sessiegeheugen en staat uit", async () => {
+    const backend = createMockBackend();
+    render(<App backend={backend} />);
+    const kaart = within(await openGeheugen());
+    const sessie = await kaart.findByRole("checkbox", { name: /Sessiegeheugen/ });
+    expect(kaart.queryByRole("checkbox", { name: /Laatste gesprekken klaarzetten/ })).toBeNull();
+    fireEvent.click(sessie);
+    const vak = (await kaart.findByRole("checkbox", { name: /Laatste gesprekken klaarzetten/ })) as HTMLInputElement;
+    expect(vak.checked).toBe(false);
+    await waitFor(() => expect(vak.disabled).toBe(false));
+    fireEvent.click(vak);
+    await waitFor(async () => expect((await backend.getSettings()).fastpath_voorspelling).toBe(true));
+  });
+
   it("Alleen gratis AI op deze computer (B230): schakelaar bij AI & Agents slaat meteen op", async () => {
     const backend = createMockBackend();
     render(<App backend={backend} />);

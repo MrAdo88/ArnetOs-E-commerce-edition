@@ -18,6 +18,13 @@ Legenda: ✅ klaar · 🔄 bezig · ⏳ nog niet gestart · ⛔ geblokkeerd
 
 
 
+## Neural FastPath fase 5: laatste gesprekken klaarzetten (B475) (08-12)
+
+✅ Gebouwd en lokaal getest, akkoord van de founder (uitleg: `docs/NEURAL-FASTPATH.md`).
+- **Laatste gesprekken klaarzetten** (schakelaar, standaard uit): ARNET maakt het overzicht van je laatste tien gesprekken alvast, zonder AI.
+- **Hersteld:** de schakelaars en grenzen van fase 1 tot en met 4 bleven in de echte app niet bewaard. Ze stonden niet in de lijst met wijzigingen. De demo en de schermtests lieten dat niet zien. Er is nu een test die elke instelling bewaart zoals de app dat doet.
+- **Zelf proberen:** zet bij AI Connect → "Geheugen en snelheid" eerst Sessiegeheugen aan en dan deze schakelaar. Na een paar minuten staat bij "Snelle opslag" een hoger aantal sessies.
+
 ## ARIA laat klussen doen in programma's op je computer (B467) (09-12)
 
 ✅ Gebouwd op `feature/aria-computerbediening`.

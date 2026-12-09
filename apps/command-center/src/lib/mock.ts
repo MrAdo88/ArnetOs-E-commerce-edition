@@ -1660,6 +1660,7 @@ export function createMockBackend(
     fastpath_router: false,
     fastpath_context: false,
     fastpath_wachtrij: false,
+    fastpath_voorspelling: false,
     fastpath_cache_max: 500,
     fastpath_cache_mb: 10,
     fastpath_cache_dagen: 7,

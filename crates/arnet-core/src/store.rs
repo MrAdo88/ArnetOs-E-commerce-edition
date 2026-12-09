@@ -120,6 +120,9 @@ pub struct Settings {
     pub fastpath_context: bool,
     /// Neural FastPath fase 4: achtergrondwerk wacht even op een lokale vraag van de gebruiker. Standaard uit.
     pub fastpath_wachtrij: bool,
+    /// Neural FastPath fase 5: overzichten van de laatste gesprekken vooraf klaarzetten, zonder AI. Alleen met
+    /// `fastpath_sessie`. Standaard uit.
+    pub fastpath_voorspelling: bool,
     /// Grenzen van de antwoordcache: aantal antwoorden, MB en dagen houdbaar.
     pub fastpath_cache_max: u32,
     pub fastpath_cache_mb: u32,
@@ -339,6 +342,7 @@ impl Default for Settings {
             fastpath_router: false,
             fastpath_context: false,
             fastpath_wachtrij: false,
+            fastpath_voorspelling: false,
             fastpath_cache_max: crate::fastpath::MAX_ANTWOORDEN,
             fastpath_cache_mb: crate::fastpath::MAX_MB,
             fastpath_cache_dagen: crate::fastpath::MAX_DAGEN,
@@ -671,6 +675,18 @@ impl Settings {
         cmp("AI-model", self.ai_model.clone(), new.ai_model.clone());
         cmp("Opdrachten gebruiken voor training van ARNET-modellen", onoff(self.training_toestemming), onoff(new.training_toestemming));
         cmp("Bijdragen aan de leerbank (opgeschoond klaarzetten)", onoff(self.leerbank_delen), onoff(new.leerbank_delen));
+        cmp("Geheugenbescherming", onoff(self.geheugen_bescherming), onoff(new.geheugen_bescherming));
+        cmp("Videokaartbeveiliging", onoff(self.gpu_beveiliging), onoff(new.gpu_beveiliging));
+        cmp("Sessiegeheugen", onoff(self.fastpath_sessie), onoff(new.fastpath_sessie));
+        cmp("Antwoorden hergebruiken", onoff(self.fastpath_cache), onoff(new.fastpath_cache));
+        cmp("Vaste vragen zonder AI", onoff(self.fastpath_router), onoff(new.fastpath_router));
+        cmp("Lokaal model geladen houden", onoff(self.fastpath_context), onoff(new.fastpath_context));
+        cmp("Jouw vraag gaat voor", onoff(self.fastpath_wachtrij), onoff(new.fastpath_wachtrij));
+        cmp("Laatste gesprekken klaarzetten", onoff(self.fastpath_voorspelling), onoff(new.fastpath_voorspelling));
+        cmp("Geheugendrempels (MB)", format!("{:?}", self.geheugen_drempels_mb), format!("{:?}", new.geheugen_drempels_mb));
+        cmp("Hergebruikte antwoorden: hoogstens", self.fastpath_cache_max.to_string(), new.fastpath_cache_max.to_string());
+        cmp("Hergebruikte antwoorden: MB", self.fastpath_cache_mb.to_string(), new.fastpath_cache_mb.to_string());
+        cmp("Hergebruikte antwoorden: dagen", self.fastpath_cache_dagen.to_string(), new.fastpath_cache_dagen.to_string());
         cmp("Model voor rol klein", self.ai_rol_klein.clone(), new.ai_rol_klein.clone());
         cmp("Model voor rol midden", self.ai_rol_midden.clone(), new.ai_rol_midden.clone());
         cmp("Model voor rol groot", self.ai_rol_groot.clone(), new.ai_rol_groot.clone());
@@ -1021,7 +1037,8 @@ fn save_settings_locked(paths: &Paths, new: &Settings) -> Result<Vec<String>, St
     }
     let changes = old.diff(new);
     // Importeer ook ongewijzigde oude JSON, zodat volgende restores één bron hebben.
-    if !changes.is_empty() || old.revision.is_empty() {
+    // Vergelijk de instellingen zelf: `diff` is een lijst voor het logboek en kan een nieuw veld missen.
+    if *new != old || old.revision.is_empty() {
         store_settings_in(&tx, new)?;
     }
     tx.commit().map_err(crate::db::err)?;
@@ -1151,6 +1168,27 @@ mod tests {
             data_dir: dir.path().join("data"),
         };
         (dir, paths)
+    }
+
+    /// Via dezelfde weg als de app (`patch_settings`), steeds één instelling: bewaard én in het logboek.
+    #[test]
+    fn elke_fastpath_instelling_wordt_los_bewaard() {
+        let (_d, p) = temp_paths();
+        save_settings(&p, &load_settings(&p).unwrap()).unwrap();
+        let begin = serde_json::to_value(load_settings(&p).unwrap()).unwrap();
+        let mut fout = Vec::new();
+        for (k, v) in begin.as_object().unwrap().iter().filter(|(k, _)| k.starts_with("fastpath_") || ["geheugen_bescherming", "gpu_beveiliging", "geheugen_drempels_mb"].contains(&k.as_str())) {
+            let nieuw = match v {
+                serde_json::Value::Bool(b) => serde_json::json!(!b),
+                serde_json::Value::Number(n) => serde_json::json!(n.as_u64().unwrap() - 1),
+                _ => serde_json::json!([5000, 3000, 2000, 1000]),
+            };
+            let gemeld = patch_settings(&p, serde_json::json!({ k.as_str(): nieuw }).as_object().unwrap()).unwrap();
+            if serde_json::to_value(load_settings(&p).unwrap()).unwrap()[k] != nieuw || gemeld.len() != 1 {
+                fout.push(k.clone());
+            }
+        }
+        assert!(fout.is_empty(), "niet bewaard of niet gemeld: {fout:?}");
     }
 
     #[test]

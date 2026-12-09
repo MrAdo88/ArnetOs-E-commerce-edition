@@ -522,6 +522,10 @@ fn run(conn: &Connection, paths: &Paths, opts: &Options, report: &mut Report) ->
         guard(paths)?;
         report.notified = notify::deliver(conn, paths, &settings, &channels)?.sent;
     }
+
+    // 6. FastPath fase 5: is er rust en ruimte, dan het overzicht van één recent gesprek klaarzetten. Bijzaak: een fout telt niet.
+    guard(paths)?;
+    let _ = crate::fastpath::bereid_voor(conn, paths);
     Ok(())
 }
 

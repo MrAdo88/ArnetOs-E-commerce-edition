@@ -385,6 +385,17 @@ pub(crate) fn krap(settings: &Settings) -> bool {
     settings.geheugen_bescherming && werkgeheugen().is_some_and(|(_, vrij)| niveau_voor(vrij, &settings.geheugen_drempels_mb) >= Niveau::Opruimen)
 }
 
+/// Fase 5: alleen iets vooraf klaarzetten met ruim geheugen en zonder lopende lokale AI-vraag. Niet te meten = niet doen.
+/// Geldt ook zonder geheugenbescherming: voorbereiden is nooit nodig.
+pub(crate) fn mag_voorbereiden(settings: &Settings) -> bool {
+    inferentie_vrij() && werkgeheugen().is_some_and(|(_, vrij)| niveau_voor(vrij, &settings.geheugen_drempels_mb) < Niveau::GeenVoorspelling)
+}
+
+/// Tests draaien naast elkaar; een vraag in een andere test telt daar niet mee.
+fn inferentie_vrij() -> bool {
+    cfg!(test) || inferentie_actief() == 0
+}
+
 fn ollama_op_deze_pc(url: &str) -> bool {
     let host = url.split("://").nth(1).unwrap_or(url).split('/').next().unwrap_or("").to_ascii_lowercase();
     host == "localhost" || host.starts_with("localhost:") || host.starts_with("127.") || host.starts_with("[::1]")

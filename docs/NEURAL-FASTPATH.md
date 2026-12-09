@@ -10,8 +10,10 @@ wat er al is (B208, één brein): geen tweede geheugen, router of beheer van AI-
 | 2 | Sessiegeheugen en antwoordcache (B450) | ✅ gebouwd |
 | 3 | Intentrouter (B451) | ✅ gebouwd |
 | 4 | Lokale AI sneller, via Ollama (B465) | ✅ gebouwd |
-| 5 | Voorspelling | ⏳ wacht op akkoord |
+| 5 | Laatste gesprekken klaarzetten, zonder AI (B475) | ✅ gebouwd |
 | 6 | Benchmark en stabilisatie | ⏳ wacht op akkoord |
+
+**Let op bij versies van vóór B475:** een losse FastPath-schakelaar omzetten werd daar niet bewaard. Alles bleef dan uit.
 
 ## Fase 1: resourcemonitor (`resourcemonitor.rs`)
 
@@ -23,7 +25,7 @@ laatste lokale antwoord. Wat niet te meten is, heet "onbekend" en is nooit 0.
 |---|---|---|
 | meer dan 4096 MB | normaal | niets |
 | 3072 tot en met 4096 MB | voorzichtig | niets |
-| 2048 tot 3072 MB | geen voorspelling | niets (voorspelling bestaat nog niet; fase 5 leest dit niveau) |
+| 2048 tot 3072 MB | geen voorspelling | niets (fase 5 zet vanaf hier niets meer vooraf klaar, ook met bescherming uit) |
 | 1024 tot 2048 MB | opruimen | eigen caches leeg, regel in het logboek |
 | minder dan 1024 MB | nood | ook: achtergrondwerk dat een lokaal model moet laden wacht |
 
@@ -186,3 +188,20 @@ blijven tussen gewone vragen meestal gelijk, terwijl het gesprek elke keer groei
 5 vragen op deze laptop geen antwoord binnen 300 s; deze fase lost dat niet op.
 
 **Terugdraaien:** zet de schakelaars uit. Er is geen databasemigratie.
+
+## Fase 5: voorbereiden (`fastpath::bereid_voor`)
+
+De eerste keer dat een lang gesprek een overzicht krijgt, kost tijd (786 ms bij 2000 berichten, zie fase 2). Met deze fase maakt
+ARNET dat overzicht vooraf.
+
+- **Schakelaar:** `fastpath_voorspelling`, standaard uit. Werkt alleen samen met het sessiegeheugen (`fastpath_sessie`).
+- **Wat:** hooguit één gesprek per ronde van de runtime, uit de laatste tien, en alleen als het overzicht ontbreekt of achterloopt.
+- **Wanneer:** meer vrij werkgeheugen dan de tweede drempel (standaard 3072 MB) en geen lopende lokale AI-vraag. Is het geheugen
+  niet te meten, dan gebeurt er niets.
+- **Nooit:** een AI-vraag, een model laden, internet, of iets in het gesprek veranderen. Er komt geen nieuwe opslag bij.
+- **Wissen** werkt als bij fase 2: sessiegeheugen uit, of het gesprek weg, en het overzicht is ook weg.
+
+**Beperking:** de winst is klein en alleen merkbaar bij lange gesprekken van voor het aanzetten. Het model alvast laden zou meer
+tijd schelen, maar kost gigabytes geheugen voor een vraag die misschien niet komt; dat doet ARNET daarom niet.
+
+**Terugdraaien:** zet de schakelaar uit. Er is geen databasemigratie.

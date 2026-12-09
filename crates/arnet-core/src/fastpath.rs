@@ -28,6 +28,8 @@ const DAG: i64 = 86_400;
 const MAX_ANTWOORD: usize = 16_000;
 /// Zoveel sessieoverzichten blijven hooguit staan; een ouder gesprek krijgt bij openen een nieuw overzicht.
 const MAX_SESSIES: i64 = 200;
+/// Fase 5: alleen de laatste gesprekken worden vooraf klaargezet.
+const VOORUIT: i64 = 10;
 const MAX_VRAGEN: usize = 5;
 const MAX_BESLUITEN: usize = 10;
 
@@ -685,6 +687,46 @@ pub fn sessie(conn: &Connection, paths: &Paths, settings: &Settings, id: i64) ->
     Ok(Some(Overzicht { gesprek: id, laatste_bericht, kern, open_werk, verwijzingen }))
 }
 
+/// Fase 5: het overzicht van één recent gesprek vast klaarzetten, als er rust en ruimte is. Zonder AI, zonder netwerk en
+/// zonder iets aan het gesprek te veranderen; hetzelfde werk als bij het openen, maar dan eerder. Leest de instellingen zelf
+/// opnieuw: een ronde kan lang duren en een schakelaar die intussen uit ging, telt meteen. Geeft het gesprek terug.
+pub fn bereid_voor(conn: &Connection, paths: &Paths) -> Result<Option<i64>, String> {
+    let settings = crate::store::load_settings(paths)?;
+    if !settings.fastpath_voorspelling || !settings.fastpath_sessie || !crate::resourcemonitor::mag_voorbereiden(&settings) {
+        return Ok(None);
+    }
+    let c = db(paths)?;
+    let Some(id) = let_op_schade(paths, achterlopend(conn, &c))? else { return Ok(None) };
+    let_op_schade(paths, werk_bij(conn, &c, id))?;
+    // Net gewist terwijl dit liep? Dan ook het overzicht weg.
+    if conn.query_row("SELECT 1 FROM conversations WHERE id = ?1", [id], |_| Ok(())).optional().map_err(err)?.is_none() {
+        vergeet_gesprek(paths, id)?;
+        return Ok(None);
+    }
+    Ok(Some(id))
+}
+
+/// Het nieuwste van de laatste gesprekken waarvan het overzicht ontbreekt of achterloopt.
+fn achterlopend(conn: &Connection, c: &Connection) -> Result<Option<i64>, String> {
+    let mut st = conn
+        .prepare(
+            "SELECT g.id, g.created_at, (SELECT COALESCE(MAX(m.id), 0) FROM conversation_messages m WHERE m.conversation_id = g.id AND m.display_only = 0 AND m.soort = 'gewoon')
+             FROM conversations g ORDER BY g.updated_at DESC, g.id DESC LIMIT ?1",
+        )
+        .map_err(err)?;
+    let recent: Vec<(i64, String, i64)> = st.query_map([VOORUIT], |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?))).map_err(err)?.collect::<Result<_, _>>().map_err(err)?;
+    for (id, gemaakt, laatste) in recent {
+        let bij = c
+            .query_row("SELECT 1 FROM sessie_overzicht WHERE gesprek = ?1 AND gesprek_gemaakt = ?2 AND laatste_bericht = ?3", params![id, gemaakt, laatste], |_| Ok(()))
+            .optional()
+            .map_err(err)?;
+        if bij.is_none() {
+            return Ok(Some(id));
+        }
+    }
+    Ok(None)
+}
+
 /// De laatst gevonden bestanden en links bij een sessie bewaren. Onbekende velden worden geweigerd.
 pub fn bewaar_verwijzingen(conn: &Connection, paths: &Paths, settings: &Settings, id: i64, v: &Verwijzingen) -> Result<(), String> {
     if !settings.fastpath_sessie {
@@ -717,6 +759,43 @@ mod tests {
 
     fn aan() -> Settings {
         Settings { fastpath_cache: true, fastpath_sessie: true, ..Settings::default() }
+    }
+
+    #[test]
+    fn voorbereiden_is_rustig_lokaal_en_per_stuk() {
+        let (_d, p) = map();
+        let c = crate::db::open(&p).unwrap();
+        // Een gesprek zonder berichten (4) mag de rest niet ophouden.
+        for (id, tijd) in [(1, "2026-01-01"), (2, "2026-01-03"), (3, "2026-01-02"), (4, "2026-01-04")] {
+            c.execute("INSERT INTO conversations (id, agent_id, title, created_at, updated_at) VALUES (?1, 'aria', 't', 'x', ?2)", params![id, tijd]).unwrap();
+            if id != 4 {
+                c.execute("INSERT INTO conversation_messages (conversation_id, role, content, created_at) VALUES (?1, 'gebruiker', 'Hoi', 'x')", [id]).unwrap();
+            }
+        }
+        let bewaar = |f: &dyn Fn(&mut Settings)| {
+            let mut s = crate::store::load_settings(&p).unwrap();
+            f(&mut s);
+            crate::store::save_settings(&p, &s).unwrap();
+        };
+        let ram = |vrij: Option<(u64, u64)>| NEP_RAM.with(|r| r.set(Some(vrij)));
+        let stap = || bereid_voor(&c, &p).unwrap();
+        ram(Some((16_000, 8_000)));
+        bewaar(&|s| s.fastpath_sessie = true);
+        assert_eq!(stap(), None, "standaard uit");
+        bewaar(&|s| (s.fastpath_sessie, s.fastpath_voorspelling) = (false, true));
+        assert_eq!(stap(), None, "zonder sessiegeheugen is er niets klaar te zetten");
+        bewaar(&|s| s.fastpath_sessie = true);
+        ram(Some((16_000, 3_000)));
+        assert_eq!(stap(), None, "beperkt geheugen: geen voorbereiding, ook zonder geheugenbescherming");
+        ram(None);
+        assert_eq!(stap(), None, "niet te meten = niet doen");
+        ram(Some((16_000, 8_000)));
+        assert_eq!([stap(), stap(), stap(), stap(), stap()], [Some(4), Some(2), Some(3), Some(1), None], "nieuwste eerst, één per keer");
+        c.execute("INSERT INTO conversation_messages (conversation_id, role, content, created_at) VALUES (3, 'gebruiker', 'Nog iets', 'x')", []).unwrap();
+        assert_eq!([stap(), stap()], [Some(3), None], "alleen wat achterloopt");
+        let (n, tijd): (i64, String) = c.query_row("SELECT (SELECT COUNT(*) FROM conversation_messages), updated_at FROM conversations WHERE id = 3", [], |r| Ok((r.get(0)?, r.get(1)?))).unwrap();
+        assert_eq!((n, tijd.as_str()), (4, "2026-01-02"), "het gesprek zelf verandert niet");
+        NEP_RAM.with(|r| r.set(None));
     }
 
     /// Een nagebootste Ollama met vaste antwoorden; `seen` telt de echte aanroepen.
