@@ -329,6 +329,20 @@ pub fn collect(conn: &Connection, settings: &Settings) -> Result<usize, String> 
                 ),
             )?;
         }
+        // B461: te late onbetaalde inkoopfacturen (hooguit één melding per factuur + vervaldatum; ARNET betaalt nooit zelf).
+        for p in crate::inkoop::list(conn, true)?.into_iter().filter(|p| p.overdue) {
+            add(
+                "inkoop",
+                format!("inkoop_te_laat:{}:{}", p.id, p.due_date),
+                format!(
+                    "Inkoopfactuur te laat — {} ({}, {}): vervaldatum {}. Controleer en betaal zelf (Geld → Inkoop).",
+                    p.supplier,
+                    p.number,
+                    euro(p.total_cents),
+                    p.due_date
+                ),
+            )?;
+        }
     }
 
     if settings.notify_sales || settings.notify_briefing {
@@ -1176,5 +1190,73 @@ mod tests {
         assert!(items.iter().any(|n| n.kind == "klantvraag" && n.text.contains("Verzending onzeker") && n.text.contains("Sara")));
         assert!(items.iter().any(|n| n.kind == "offerte" && n.text.contains("Offerte verlopen") && n.text.contains(&exp.number)));
         assert!(items.iter().any(|n| n.kind == "offerte" && n.text.contains("Offerte geaccepteerd") && n.text.contains(&acc.number)));
+    }
+
+    #[test]
+    fn b461_collect_warns_once_for_overdue_purchases() {
+        let (_d, p, conn) = setup();
+        let rel = crate::relaties::create(
+            &conn,
+            &p,
+            &crate::relaties::RelationInput {
+                kind: crate::relaties::LEVERANCIER.into(),
+                name: "Groothandel Maas".into(),
+                payment_days: 14,
+                ..Default::default()
+            },
+        )
+        .unwrap();
+        let today_d = chrono::Local::now().date_naive();
+        let old_inv = (today_d - chrono::Duration::days(30)).format("%Y-%m-%d").to_string();
+        let old_due = (today_d - chrono::Duration::days(5)).format("%Y-%m-%d").to_string();
+        let future_due = (today_d + chrono::Duration::days(10)).format("%Y-%m-%d").to_string();
+        let line = || crate::inkoop::LineInput {
+            description: "Voorraad".into(),
+            category: "Inkoop".into(),
+            net_cents: 10_000,
+            vat_code: crate::boekhouding::HOOG.into(),
+            vat_cents: None,
+        };
+        crate::inkoop::create(
+            &conn,
+            &p,
+            &crate::inkoop::NewPurchase {
+                relation_id: rel.id,
+                number: "GM-101".into(),
+                invoice_date: old_inv.clone(),
+                due_date: Some(old_due.clone()),
+                description: String::new(),
+                lines: vec![line()],
+                attachment: None,
+            },
+        )
+        .unwrap();
+        // Niet te laat → mag geen melding geven.
+        crate::inkoop::create(
+            &conn,
+            &p,
+            &crate::inkoop::NewPurchase {
+                relation_id: rel.id,
+                number: "GM-102".into(),
+                invoice_date: today(),
+                due_date: Some(future_due),
+                description: String::new(),
+                lines: vec![line()],
+                attachment: None,
+            },
+        )
+        .unwrap();
+
+        let off = Settings { notify_briefing: false, notify_tax: false, ..Settings::default() };
+        assert_eq!(collect(&conn, &off).unwrap(), 0);
+
+        let on = Settings { notify_briefing: false, notify_tax: true, ..Settings::default() };
+        assert_eq!(collect(&conn, &on).unwrap(), 1);
+        assert_eq!(collect(&conn, &on).unwrap(), 0, "dezelfde te late inkoopfactuur niet dubbel melden");
+
+        let items = list(&conn, 10).unwrap();
+        assert_eq!(items.len(), 1);
+        assert_eq!(items[0].kind, "inkoop");
+        assert!(items[0].text.contains("Groothandel Maas") && items[0].text.contains("GM-101") && items[0].text.contains("€121,00"), "{}", items[0].text);
     }
 }
