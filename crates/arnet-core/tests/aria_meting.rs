@@ -5,7 +5,8 @@
 //!   ARNET_ARIA_MODELLEN=basis-qwen2.5:1.5b-q8,dunky:v0.7 ARNET_ARIA_OUT=aria-meting.md \
 //!   cargo test --test aria_meting -- --ignored --nocapture
 //!
-//! Optioneel `ARNET_ARIA_HERHALINGEN` (standaard 3) en `ARNET_LIVE_OLLAMA_URL`. Lege testdatabase: geen winkel
+//! Optioneel `ARNET_ARIA_HERHALINGEN` (standaard 3), `ARNET_LIVE_OLLAMA_URL` en `ARNET_ARIA_FASTPATH=1` (de schakelaars
+//! voor lokale AI uit FastPath fase 4 aan). Lege testdatabase: geen winkel
 //! gekoppeld. De vragen zijn die van `assistent_meting.rs` (B80) plus winkel-, regel- en geldvragen uit de
 //! ARIA-proef (B360); ze zijn door Claude opgesteld, geen echte klantvragen. Automatische controles zijn eenvoudig;
 //! of een antwoord echt goed is, beoordeelt een mens aan de hand van de antwoorden in het rapport.
@@ -200,7 +201,8 @@ fn aria_meten_zoals_in_de_app() {
             let dir = tempfile::tempdir().unwrap();
             let paths = Paths { config_dir: dir.path().join("config"), data_dir: dir.path().join("data") };
             let conn = db::open(&paths).unwrap();
-            let settings = Settings { ai_provider: "ollama".into(), ai_model: model.to_string(), ollama_url: url.clone(), ..Settings::default() };
+            let fastpath = std::env::var("ARNET_ARIA_FASTPATH").as_deref() == Ok("1");
+            let settings = Settings { ai_provider: "ollama".into(), ai_model: model.to_string(), ollama_url: url.clone(), fastpath_context: fastpath, ..Settings::default() };
             let e = Endpoints::default();
             let mut gesprek: Option<i64> = None;
             for q in &vragen {

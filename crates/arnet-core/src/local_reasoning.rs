@@ -220,6 +220,7 @@ pub fn analyze_task(
         }
         let reply = match consent.provider.as_str() {
             "ollama" => {
+                let _beurt = crate::fastpath_lokaal::beurt();
                 let adapter = OllamaAdapter::new(paths, &consent.endpoint)?;
                 let hw = crate::studio_engine::detect(&paths.data_dir);
                 let req = Request {
