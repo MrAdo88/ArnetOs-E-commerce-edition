@@ -26,6 +26,10 @@ export interface Settings {
   fastpath_cache?: boolean;
   /** Neural FastPath fase 3: zeker herkende vragen over de eigen stand zonder AI beantwoorden; standaard uit. */
   fastpath_router?: boolean;
+  /** Neural FastPath fase 4: lokaal model geladen houden; standaard uit. */
+  fastpath_context?: boolean;
+  /** Achtergrondwerk wacht even op een lokale vraag van de gebruiker; standaard uit. */
+  fastpath_wachtrij?: boolean;
   /** Grenzen van de antwoordcache: aantal, MB en dagen. */
   fastpath_cache_max?: number;
   fastpath_cache_mb?: number;

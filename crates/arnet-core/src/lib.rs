@@ -54,6 +54,7 @@ pub mod verbetering;
 pub mod edutools;
 pub mod facturatie;
 pub mod fastpath;
+pub mod fastpath_lokaal;
 pub mod geheugen;
 pub mod github;
 pub mod gitwerk;

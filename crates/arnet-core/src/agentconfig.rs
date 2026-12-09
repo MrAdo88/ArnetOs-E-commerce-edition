@@ -1132,7 +1132,7 @@ fn auto_model(conn: &Connection, settings: &Settings, cfg: &AgentConfig, agent_i
         c.model.primary = ModelChoice { provider: provider.into(), model: keuze.model };
         return Ok(Some(c));
     }
-    let st = crate::ollama_beheer::status(&settings.ollama_url);
+    let st = crate::ollama_beheer::status_voor_keuze(&settings.ollama_url, settings.fastpath_context);
     if !st.running {
         return Err(format!("Modelkeuze \"auto\": {}", st.message));
     }
@@ -1147,6 +1147,7 @@ fn auto_model(conn: &Connection, settings: &Settings, cfg: &AgentConfig, agent_i
     } else {
         "Modelkeuze \"auto\": er staat nog geen bruikbaar Ollama-model op deze computer. Download er een bij AI Connect."
     })?;
+    let keuze = if settings.fastpath_context { crate::modelkeuze::liever_geladen(text, keuze, &kandidaten, &geladen, &rollen, &p50, &crate::fastpath_lokaal::laadtijden()) } else { keuze };
     crate::modelkeuze::onthoud(agent_id, &keuze);
     let mut c = cfg.clone();
     c.model.primary = ModelChoice { provider: "ollama".into(), model: keuze.model };

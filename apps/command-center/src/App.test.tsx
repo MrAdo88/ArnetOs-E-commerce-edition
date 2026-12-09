@@ -1425,6 +1425,19 @@ describe("Command Center", () => {
     await waitFor(async () => expect((await backend.getSettings()).fastpath_router).toBe(true));
   });
 
+  it("Geheugen en snelheid (FastPath fase 4): schakelaars voor lokale AI staan uit en slaan apart op", async () => {
+    const backend = createMockBackend();
+    render(<App backend={backend} />);
+    const kaart = within(await openGeheugen());
+    for (const [naam, veld] of [[/Lokaal model geladen houden/, "fastpath_context"], [/Jouw vraag gaat voor/, "fastpath_wachtrij"]] as const) {
+      const vak = (await kaart.findByRole("checkbox", { name: naam })) as HTMLInputElement;
+      expect(vak.checked).toBe(false);
+      await waitFor(() => expect(vak.disabled).toBe(false));
+      fireEvent.click(vak);
+      await waitFor(async () => expect((await backend.getSettings())[veld]).toBe(true));
+    }
+  });
+
   it("Alleen gratis AI op deze computer (B230): schakelaar bij AI & Agents slaat meteen op", async () => {
     const backend = createMockBackend();
     render(<App backend={backend} />);
