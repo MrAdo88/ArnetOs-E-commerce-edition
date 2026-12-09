@@ -808,6 +808,17 @@ describe("ARIA-acties (B102)", () => {
     expect(hist.message).toContain("projectmap: Gelukt");
   });
 
+  it("B467: Notepad++ is niet Kladblok", async () => {
+    const tg = await targets();
+    const npp = { id: "win:npp", name: "Notepad++", aliases: ["notepad++"], project: [] };
+    const p = (x: string) => parseAriaCommand(x, PAGES_ALL, { ...tg, installed: [...(tg.installed ?? []), npp] });
+    expect(p("open Notepad++")).toEqual([{ type: "program", id: "win:npp", name: "Notepad++" }]);
+    expect(p("typ hallo in Notepad++")).toBeNull();
+    expect(p("open notepad")).toEqual([{ type: "app", id: "teksteditor", name: "Teksteditor" }]);
+    // Niet geïnstalleerd: dan ook niet stilletjes Kladblok.
+    expect(parseAriaCommand("open Notepad++", PAGES_ALL, tg)).not.toEqual([{ type: "app", id: "teksteditor", name: "Teksteditor" }]);
+  });
+
   it("B467: klikken en typen in een programma gaat naar ARIA, niet half naar de lokale herkenning", async () => {
     const tg = await targets();
     const word = { id: "win:word", name: "Word", aliases: ["word"], project: [] };

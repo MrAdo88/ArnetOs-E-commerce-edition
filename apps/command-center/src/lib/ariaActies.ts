@@ -219,7 +219,9 @@ const norm = (s: string) =>
     .normalize("NFD")
     .replace(/[̀-ͯ]/g, "")
     .replace(/[’`]/g, "'")
-    .replace(/[^\p{L}\p{N}' .,;-]/gu, " ")
+    // "++" aan een naam hoort erbij: Notepad++ is een ander programma dan Notepad (Kladblok).
+    .replace(/\+(?!\+)(?<!\+\+)/g, " ")
+    .replace(/[^\p{L}\p{N}' .,;+-]/gu, " ")
     .replace(/\s+/g, " ")
     .trim();
 
