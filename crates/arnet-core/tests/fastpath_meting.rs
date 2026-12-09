@@ -59,6 +59,7 @@ fn fastpath_uit_en_aan_met_echt_model() {
     let rondes: usize = std::env::var("ARNET_FASTPATH_RONDES").ok().and_then(|n| n.parse().ok()).filter(|n| *n >= 1).unwrap_or(3);
     let mut alles: Vec<Uitslag> = Vec::new();
     let mut antwoorden = String::new();
+    let mut geheugen = Vec::new();
     for ronde in 0..rondes {
         for i in 0..STANDEN.len() {
             // Elke ronde een andere volgorde, zodat opwarmen of drukte niet steeds dezelfde stand treft.
@@ -81,6 +82,9 @@ fn fastpath_uit_en_aan_met_echt_model() {
             let settings = store::load_settings(&paths).unwrap();
             assert_eq!((settings.ai_model.as_str(), settings.gpu_beveiliging, settings.fastpath_router), (model.as_str(), stand > 0, stand == 2));
             let _ = ollama_beheer::unload(&url, &model);
+            let vrij = resourcemonitor::werkgeheugen().map(|(_, v)| v);
+            println!("ronde {} | {} | vrij werkgeheugen {vrij:?} MB", ronde + 1, STANDEN[stand]);
+            geheugen.push(vrij);
             let mut gesprek = None;
             for (n, (soort, vervolg, tekst)) in VRAGEN.iter().enumerate() {
                 if !vervolg {
@@ -124,6 +128,10 @@ fn fastpath_uit_en_aan_met_echt_model() {
     regel("Hele ronde, gemiddeld (met mislukte vragen)", &|x| s(Some(van(x).map(|u| u.ms).sum::<u128>() / rondes as u128)));
     regel("Gelukt", &|x| format!("{} van {}", van(x).filter(|u| u.gelukt).count(), van(x).count()));
     regel("Model (her)laden, langer dan 1 s", &|x| format!("{} keer", van(x).filter(|u| u.laden_ms.is_some_and(|l| l >= 1000)).count()));
+    let vrij: Vec<u64> = geheugen.into_iter().flatten().collect();
+    if let (Some(min), Some(max)) = (vrij.iter().min(), vrij.iter().max()) {
+        writeln!(r, "\nVrij werkgeheugen bij de start van een stand: {min} tot {max} MB.").unwrap();
+    }
     println!("{r}");
     std::fs::write(&out, format!("{r}\n## Antwoorden (eerste ronde)\n\n{antwoorden}")).unwrap();
 }

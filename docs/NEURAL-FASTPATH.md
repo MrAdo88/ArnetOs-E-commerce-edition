@@ -11,7 +11,7 @@ wat er al is (B208, één brein): geen tweede geheugen, router of beheer van AI-
 | 3 | Intentrouter (B451) | ✅ gebouwd |
 | 4 | Lokale AI sneller, via Ollama (B465) | ✅ gebouwd |
 | 5 | Laatste gesprekken klaarzetten, zonder AI (B475) | ✅ gebouwd |
-| 6 | Benchmark en stabilisatie | ⏳ wacht op akkoord |
+| 6 | Benchmark met een echt model (B476) | ✅ gemeten, onder geheugendruk |
 
 **Let op bij versies van vóór B475:** een losse FastPath-schakelaar omzetten werd daar niet bewaard. Alles bleef dan uit.
 
@@ -205,3 +205,44 @@ ARNET dat overzicht vooraf.
 tijd schelen, maar kost gigabytes geheugen voor een vraag die misschien niet komt; dat doet ARNET daarom niet.
 
 **Terugdraaien:** zet de schakelaar uit. Er is geen databasemigratie.
+
+## Fase 6: meten met een echt model (`tests/fastpath_meting.rs`)
+
+Een meting die ARNET gebruikt zoals de app: dezelfde negen vragen via de gewone chat, met een tijdelijke database en een
+lokaal model, in drie standen: **uit**, **alleen videokaartbeveiliging** en **alles aan** (geheugenbescherming en alle
+FastPath-schakelaars). Elke stand drie rondes, in wisselende volgorde, en voor elke stand wordt het model uit het geheugen
+gehaald. Draait alleen met de hand (`--ignored`); uitleg staat bovenin het bestand.
+
+Gemeten op 9-12-2026 met `dunky:v0.7` op de processor. Volledige uitkomst en de antwoorden:
+`docs/metingen/fastpath-meting-dunky-v0.7-20261209.md`.
+
+| Vraag | uit | alles aan |
+|---|---|---|
+| Vaste vraag ("Welke taken lopen nog?") | 16,6 s | 0,1 s, zonder AI |
+| Vaste vraag als eerste vraag ("Hoeveel omzet heb ik vandaag?") | 104,9 s (incl. model laden) | 0,1 s, zonder AI |
+| Eerste echte AI-vraag daarna ("Wat is SEO?") | 24,1 s | 115,2 s (nu met model laden) |
+| Dezelfde uitleg nog een keer | 28,9 s | 0,1 s in ronde 1, 38,6 en 42,3 s in ronde 2 en 3 |
+| Open vragen en vervolgvraag | 14,7 tot 36,1 s | 13,4 tot 41,4 s |
+| Hele ronde van 9 vragen, gemiddeld | 651,8 s | 628,3 s |
+| Gelukt | 26 van 27 | 26 van 27 |
+
+Wat dit zegt:
+
+- **Vaste vragen** zijn het duidelijkste: van tientallen seconden naar een tiende seconde, met een eerlijk antwoord.
+- **Model laden verschuift** naar de eerste vraag die wel AI nodig heeft. Een hele ronde is daardoor maar 4% sneller.
+- **Antwoordcache:** werkte in ronde 1, maar niet in ronde 2 en 3. De oorzaak is nog niet gevonden: of het antwoord werd
+  niet bewaard (bijvoorbeeld door een jaartal of percentage erin), of de bronversie veranderde tussen de twee vragen.
+- **Videokaartbeveiliging en de andere schakelaars** gaven geen meetbaar verschil. Het model draaide hier al op de processor.
+- **De lange opdracht** ("Welke koppelingen heeft ARNET?") liep in alle standen tegen de grens van 300 s aan. Dat ligt aan
+  het model en de computer, niet aan FastPath.
+
+**Beperking, eerlijk:** dit is **niet** de schone meting op een rustige computer. Bij de start van een stand was er maar
+184 tot 975 MB werkgeheugen vrij, omdat een ander programma (WinZip Background Tool) ongeveer 18 GB gebruikte. De
+videokaart was ook niet beschikbaar ("GPU is lost", herstart nodig). Absolute tijden zijn daardoor veel te hoog; de
+verschillen tussen de standen zijn wel bruikbaar. Herhaal de meting na een herstart, met zo min mogelijk open programma's.
+
+**Advies voor standaardstanden** (niet veranderd, dat beslist de founder): de intentrouter (`fastpath_router`) wint het
+meest en gaf in deze meting geen fout antwoord. De andere schakelaars kunnen uit blijven tot de schone meting er is.
+
+**Terugdraaien:** er is niets aan de app veranderd. Alleen de meting is toegevoegd, en twee meethulpjes van de
+resourcemonitor zijn nu ook buiten tests te gebruiken.
