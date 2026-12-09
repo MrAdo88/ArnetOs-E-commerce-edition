@@ -201,11 +201,19 @@ fn verboden_venster(v: &Venster) -> Option<&'static str> {
 
 /// Hoort het venster bij dit programma? Aan de programmanaam die het systeem geeft, of aan het eind van de
 /// titel ("notitie.txt - Kladblok", "Nieuws — Mozilla Firefox"). B310: niet meer aan een stukje ergens in de
-/// titel, want dan telde een webpagina die "Kladblok" heet als Kladblok.
+/// titel, want dan telde een webpagina die "Kladblok" heet als Kladblok. B467: ook de programmanaam moet als heel
+/// woord kloppen: Kladblok (notepad) is geen Notepad++ en WordPad is geen Word.
 fn hoort_bij(v: &Venster, app: &str) -> bool {
     let naam = app.trim().to_lowercase();
     let (prog, titel) = (v.app.trim().to_lowercase(), v.titel.trim().to_lowercase());
-    !naam.is_empty() && (prog.chars().count() >= 3 && (prog.contains(&naam) || naam.contains(&prog)) || titel.ends_with(&naam))
+    !naam.is_empty() && (prog.chars().count() >= 3 && (woord_in(&prog, &naam, false) || woord_in(&naam, &prog, true)) || titel.ends_with(&naam))
+}
+
+/// Staat `woord` in `tekst` zonder dat er letters, cijfers of een + achter staan? Met `begin` mag er ook niets voor staan
+/// ("chrome" in "google chrome"); zonder `begin` wel ("word" in "winword").
+fn woord_in(tekst: &str, woord: &str, begin: bool) -> bool {
+    let vast = |c: char| c.is_alphanumeric() || c == '+';
+    tekst.match_indices(woord).any(|(i, _)| !tekst[i + woord.len()..].starts_with(vast) && !(begin && tekst[..i].ends_with(vast)))
 }
 
 /// Wie op Goedkeuren klikt, heeft ARNET zelf voor staan; zonder dit stopte elke goedgekeurde reeks meteen. Haalt alleen
@@ -568,6 +576,32 @@ pub(crate) mod tests {
 
     pub(crate) fn proefbeeld() -> Beeld {
         Beeld { png: vec![137, 80, 78, 71], breedte: 800, hoogte: 600, x: 100, y: 50 }
+    }
+
+    #[test]
+    fn b467_een_venster_hoort_alleen_bij_het_programma_met_precies_die_naam() {
+        let v = |app: &str, titel: &str| Venster { app: app.into(), titel: titel.into() };
+        for (app, titel, naam) in [
+            ("notepad++", "new 1 - Notepad++", "Notepad++"),
+            ("Notepad", "notitie.txt - Kladblok", "Notepad"),
+            ("WINWORD", "Document1 - Word", "Word"),
+            ("EXCEL", "Map1 - Excel", "Excel"),
+            ("chrome", "Nieuws - Google Chrome", "Google Chrome"),
+            ("msedge", "Nieuws - Microsoft Edge", "Microsoft Edge"),
+            ("blender", "scene.blend", "Blender 5.3"),
+            ("Code", "main.rs", "Visual Studio Code"),
+            ("firefox-esr", "Nieuws", "Firefox"),
+        ] {
+            assert!(hoort_bij(&v(app, titel), naam), "{app} / {naam}");
+        }
+        for (app, titel, naam) in [
+            ("Notepad", "notitie.txt - Kladblok", "Notepad++"),
+            ("notepad++", "new 1 - Notepad++", "Notepad"),
+            ("wordpad", "Document - WordPad", "Word"),
+            ("chrome", "Nieuws - Google Chrome", "Chromebook Recovery"),
+        ] {
+            assert!(!hoort_bij(&v(app, titel), naam), "{app} / {naam}");
+        }
     }
 
     /// Wie op Goedkeuren klikt heeft ARNET voor staan: dan haalt ARNET alleen het goedgekeurde programma naar voren.
