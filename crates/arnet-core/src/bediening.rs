@@ -80,6 +80,11 @@ pub const MAX_BEELD_BYTES: usize = 4 * 1024 * 1024;
 /// Wat de app per besturingssysteem levert. Elke aanroep is echt: geen nagebootste uitkomst.
 pub trait Bureaublad: Send + Sync {
     fn venster_voor(&self) -> Result<Venster, String>;
+    /// Een venster waarvoor `past` ja zegt naar voren halen; `true` alleen als het daarna echt voor staat.
+    /// Standaard: kan hier (nog) niet.
+    fn naar_voren(&self, _past: &dyn Fn(&Venster) -> bool) -> Result<bool, String> {
+        Err("Een venster naar voren halen kan op dit systeem nog niet".into())
+    }
     /// Een PNG van alleen het venster dat voor staat. Standaard: kan hier (nog) niet.
     fn beeld(&self) -> Result<Beeld, String> {
         Err("Een beeld van een venster maken kan op dit systeem nog niet".into())
@@ -166,7 +171,7 @@ pub fn aanvraag_tekst(wie: &str, app: &str, stappen: &[Stap]) -> (String, String
     (
         format!("{app} bedienen met muis en toetsenbord ({} stappen)", stappen.len()),
         format!(
-            "{wie} wil het programma {app} bedienen. De stappen, in deze volgorde: {}. ARNET doet alleen deze stappen, alleen zolang {app} voor staat, en stopt meteen bij de noodstop. Wat een klik of toets in {app} verandert, kan ARNET niet terugdraaien; kijk dus of de stappen kloppen.",
+            "{wie} wil het programma {app} bedienen. De stappen, in deze volgorde: {}. ARNET haalt {app} na je goedkeuring naar voren, doet alleen deze stappen, alleen zolang {app} voor staat, en stopt meteen bij de noodstop. Wat een klik of toets in {app} verandert, kan ARNET niet terugdraaien; kijk dus of de stappen kloppen.",
             omschrijving(stappen)
         ),
     )
@@ -201,6 +206,25 @@ fn hoort_bij(v: &Venster, app: &str) -> bool {
     let naam = app.trim().to_lowercase();
     let (prog, titel) = (v.app.trim().to_lowercase(), v.titel.trim().to_lowercase());
     !naam.is_empty() && (prog.chars().count() >= 3 && (prog.contains(&naam) || naam.contains(&prog)) || titel.ends_with(&naam))
+}
+
+/// Wie op Goedkeuren klikt, heeft ARNET zelf voor staan; zonder dit stopte elke goedgekeurde reeks meteen. Haalt alleen
+/// het goedgekeurde programma naar voren, nooit een verboden venster, en alleen vóór de eerste stap: schuift er daarna
+/// iets voor, dan stopt de reeks zoals altijd. Lukt het niet, dan weigeren de gewone controles daarna.
+fn haal_voor(desk: &dyn Bureaublad, app_naam: &str) -> Result<bool, String> {
+    let past = |v: &Venster| verboden_venster(v).is_none() && hoort_bij(v, app_naam);
+    if desk.venster_voor().is_ok_and(|v| past(&v)) {
+        return Ok(true);
+    }
+    desk.naar_voren(&past)
+}
+
+/// Zoals `haal_voor`, op het aangesloten bureaublad. `None` = dit systeem kan het niet (dan geldt de oude weg).
+fn haal_voor_aangesloten(app_naam: &str) -> Option<bool> {
+    let slot = BUREAUBLAD.get_or_init(|| Mutex::new(None)).lock().unwrap_or_else(|e| e.into_inner());
+    let desk = slot.as_ref()?;
+    let past = |v: &Venster| verboden_venster(v).is_none() && hoort_bij(v, app_naam);
+    desk.naar_voren(&past).ok()
 }
 
 /// Titel en uitleg van de goedkeuring om te kijken: welk programma, en waar het beeld heen gaat.
@@ -244,6 +268,7 @@ pub fn kijk(paths: &Paths, settings: &Settings, wie: &str, app_id: &str, app_naa
         }
         Ok(())
     };
+    let _ = haal_voor(desk.as_ref(), app_naam);
     mag(&desk.venster_voor()?)?;
     let beeld = desk.beeld()?;
     mag(&desk.venster_voor()?)?;
@@ -281,6 +306,7 @@ pub fn voer_uit(paths: &Paths, settings: &Settings, wie: &str, app_id: &str, app
             }
         }
     }
+    let _ = haal_voor(desk.as_ref(), app_naam);
     // B310: een klik moet binnen het venster van het programma vallen, anders raakt hij wat erachter of ernaast staat.
     // Alleen als het juiste, toegestane venster voor staat: nooit een beeld van een ander of verboden venster.
     let venster_ok = desk.venster_voor().is_ok_and(|v| verboden_venster(&v).is_none() && hoort_bij(&v, app_naam));
@@ -395,6 +421,27 @@ pub fn openen(paths: &Paths, settings: &Settings, wie: &str, app_id: &str) -> Re
 pub fn openen_met(paths: &Paths, settings: &Settings, wie: &str, app: &crate::desktop_apps::InstalledApp, dirs: &[std::path::PathBuf], wacht: std::time::Duration) -> Result<String, String> {
     poort(paths, settings, &app.id, &app.name, "geopend")?;
     let allowed = &settings.aria_apps_allowed;
+    // Windows: op het venster zelf, want het proces heet vaak anders dan het programma ("Google Chrome" draait als chrome).
+    if let Some(al_voor) = haal_voor_aangesloten(&app.name) {
+        let mut vooraan = al_voor;
+        let mut gestart = String::new();
+        if !vooraan {
+            gestart = format!("{} ", crate::desktop_apps::launch_with(app, allowed, wacht, dirs)?.message);
+            for _ in 0..10 {
+                std::thread::sleep(std::time::Duration::from_millis(500));
+                if haal_voor_aangesloten(&app.name) == Some(true) {
+                    vooraan = true;
+                    break;
+                }
+            }
+        }
+        append_log(paths, wie, "Programma geopend", &format!("{}: {}", app.name, if vooraan { "voorgrond" } else { "niet bevestigd" }))?;
+        return Ok(if vooraan {
+            format!("{gestart}{} staat vooraan (gecontroleerd).", app.name)
+        } else {
+            format!("{gestart}Of {} vooraan staat, is niet bevestigd. Bekijken en bedienen controleren dat zelf vóór elke stap.", app.name)
+        });
+    }
     let mut focus = crate::desktop_apps::focus_with(app, allowed, dirs)?;
     let mut gestart = String::new();
     if focus.status == "draaide_niet" {
@@ -478,6 +525,8 @@ pub(crate) mod tests {
         pub beelden: Mutex<usize>,
         /// Na het maken van een beeld staat er dit venster voor.
         pub wissel_na_beeld: Option<Venster>,
+        /// Vensters achter het voorste, die naar voren gehaald kunnen worden (leeg: kan hier niet).
+        pub erachter: Vec<Venster>,
     }
     impl Default for Venster {
         fn default() -> Self {
@@ -496,6 +545,13 @@ pub(crate) mod tests {
                 _ => self.0.venster.lock().unwrap().clone(),
             })
         }
+        fn naar_voren(&self, past: &dyn Fn(&Venster) -> bool) -> Result<bool, String> {
+            if self.0.erachter.is_empty() {
+                return Err("kan hier niet".into());
+            }
+            let gevonden = self.0.erachter.iter().find(|v| past(v)).cloned();
+            Ok(gevonden.map(|v| *self.0.venster.lock().unwrap() = v).is_some())
+        }
         fn schermafdruk(&self) -> Result<u64, String> {
             Ok(if self.0.scherm_verandert { self.0.gedaan.lock().unwrap().len() as u64 } else { 7 })
         }
@@ -512,6 +568,40 @@ pub(crate) mod tests {
 
     pub(crate) fn proefbeeld() -> Beeld {
         Beeld { png: vec![137, 80, 78, 71], breedte: 800, hoogte: 600, x: 100, y: 50 }
+    }
+
+    /// Wie op Goedkeuren klikt heeft ARNET voor staan: dan haalt ARNET alleen het goedgekeurde programma naar voren.
+    #[test]
+    fn b467_na_goedkeuren_komt_alleen_het_goedgekeurde_programma_naar_voren() {
+        let _g = SLOT.lock().unwrap_or_else(|e| e.into_inner());
+        let (_d, p) = paden();
+        let arnet = || Venster { app: "arnet-command-center".into(), titel: "ARNET Command Center".into() };
+        let inlog = || Venster { app: "Kladblok".into(), titel: "Wachtwoord invoeren - Kladblok".into() };
+        let ander = || Venster { app: "chrome".into(), titel: "Nieuws - Google Chrome".into() };
+        let doe = |erachter: Vec<Venster>, wissel_na| {
+            let nep = Arc::new(Nep { venster: Mutex::new(arnet()), erachter, wissel_na, scherm_verandert: true, beeld: Mutex::new(Some(proefbeeld())), ..Nep::default() });
+            sluit_aan(Some(Box::new(Deel(nep.clone()))));
+            (voer_uit(&p, &aan(), "QA", "linux:kladblok", "Kladblok", &stappen()), nep)
+        };
+        let (ok, nep) = doe(vec![ander(), inlog(), Venster::default()], None);
+        assert!(ok.unwrap().contains("3 van 3 stappen"));
+        assert_eq!(*nep.venster.lock().unwrap(), Venster::default(), "niet het inlogvenster en niet Chrome");
+        // Alleen een ander programma of een wachtwoordvenster: er gebeurt niets.
+        let (fout, nep) = doe(vec![ander(), inlog()], None);
+        assert!(fout.unwrap_err().contains("ARNET zelf wordt nooit"));
+        assert!(nep.gedaan.lock().unwrap().is_empty());
+        // Schuift er halverwege iets voor, dan stopt de reeks: er wordt niet opnieuw naar voren gehaald.
+        let (fout, nep) = doe(vec![Venster::default()], Some((1, ander())));
+        assert!(fout.unwrap_err().contains("Gestopt na 1 van 3"));
+        assert_eq!(nep.gedaan.lock().unwrap().len(), 1);
+        // Uit: ook niets naar voren halen.
+        let nep = Arc::new(Nep { venster: Mutex::new(arnet()), erachter: vec![Venster::default()], beeld: Mutex::new(Some(proefbeeld())), ..Nep::default() });
+        sluit_aan(Some(Box::new(Deel(nep.clone()))));
+        assert!(kijk(&p, &Settings { computer_control: false, ..aan() }, "QA", "linux:kladblok", "Kladblok").is_err());
+        assert_eq!(*nep.venster.lock().unwrap(), arnet());
+        assert!(kijk(&p, &aan(), "QA", "linux:kladblok", "Kladblok").is_ok());
+        assert_eq!(*nep.venster.lock().unwrap(), Venster::default());
+        sluit_aan(None);
     }
 
     #[test]

@@ -25,6 +25,19 @@ Legenda: ✅ klaar · 🔄 bezig · ⏳ nog niet gestart · ⛔ geblokkeerd
 - **Hersteld:** de schakelaars en grenzen van fase 1 tot en met 4 bleven in de echte app niet bewaard. Ze stonden niet in de lijst met wijzigingen. De demo en de schermtests lieten dat niet zien. Er is nu een test die elke instelling bewaart zoals de app dat doet.
 - **Zelf proberen:** zet bij AI Connect → "Geheugen en snelheid" eerst Sessiegeheugen aan en dan deze schakelaar. Na een paar minuten staat bij "Snelle opslag" een hoger aantal sessies.
 
+## ARIA laat klussen doen in programma's op je computer (B467) (09-12)
+
+✅ Gebouwd op `feature/aria-computerbediening`.
+**Veranderd:** vraag je ARIA om iets in een programma te doen ("open Word en typ …"), dan geeft ze dat aan een specialist die het
+mag. Die opent het programma, bekijkt het venster en klikt of typt, elke stap pas na jouw goedkeuring. ARNET haalt het
+programma daarna zelf naar voren. Staat het uit, dan zegt ARIA precies wat je moet aanzetten.
+
+**Eerst aanzetten:** Instellingen → Computertoegang → "Bediening met muis en toetsenbord", en bij Instellingen → ARIA-acties de
+programma's toestaan.
+**Zelf testen:** "open Notepad++ en typ hallo van ARIA" → keur de stappen goed → de tekst staat in Notepad++.
+**Getest:** de regels met tests; naar voren halen, klikken en typen echt op een Windows-pc met een eigen proefvenster (schaal 100%).
+**Niet getest:** de hele keten met een echt AI-model dat een venster bekijkt, meerdere schermen en een andere schermschaal.
+
 ## Actie-banners & 1-klik snelfilters op Facturen, Offertes en Inkoop (B466) (09-12)
 
 ✅ Gebouwd en lokaal getest (pure UI-verbetering op bestaande schermen, één brein B208, geen database- of Rust-wijziging).
