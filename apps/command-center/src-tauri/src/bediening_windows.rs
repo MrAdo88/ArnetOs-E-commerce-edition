@@ -10,6 +10,10 @@ impl Bureaublad for Windows {
         arnet_scherm::windows::venster_voor().map(|v| Venster { app: v.app, titel: v.titel })
     }
 
+    fn naar_voren(&self, past: &dyn Fn(&Venster) -> bool) -> Result<bool, String> {
+        arnet_scherm::windows::naar_voren(&|v| past(&Venster { app: v.app.clone(), titel: v.titel.clone() }))
+    }
+
     fn beeld(&self) -> Result<Beeld, String> {
         arnet_scherm::windows::beeld().map(|b| Beeld { png: b.png, breedte: b.breedte, hoogte: b.hoogte, x: b.x, y: b.y })
     }

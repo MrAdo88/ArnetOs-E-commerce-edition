@@ -808,6 +808,24 @@ describe("ARIA-acties (B102)", () => {
     expect(hist.message).toContain("projectmap: Gelukt");
   });
 
+  it("B467: klikken en typen in een programma gaat naar ARIA, niet half naar de lokale herkenning", async () => {
+    const tg = await targets();
+    const word = { id: "win:word", name: "Word", aliases: ["word"], project: [] };
+    const p = (x: string) => parseAriaCommand(x, PAGES_ALL, { ...tg, installed: [...(tg.installed ?? []), word] });
+    for (const zin of [
+      "open Word en typ hallo wereld",
+      "open Word en klik op Opslaan",
+      "typ hallo wereld in Word",
+      "klik in Word op Opslaan",
+      "bedien Word met mijn muis en toetsenbord",
+      "neem mijn computer over",
+    ]) {
+      expect(p(zin), zin).toBeNull();
+    }
+    // Alleen openen blijft meteen werken, zonder AI.
+    expect(p("open Word")).toEqual([{ type: "program", id: "win:word", name: "Word" }]);
+  });
+
   it("B423: 'zoek goedkoopste laptop voor me' is geen bestand zoeken; ARIA zoekt het online op", async () => {
     const tg = await targets();
     const p = (x: string) => parseAriaCommand(x, PAGES_ALL, tg);

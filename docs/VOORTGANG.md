@@ -18,6 +18,19 @@ Legenda: ✅ klaar · 🔄 bezig · ⏳ nog niet gestart · ⛔ geblokkeerd
 
 
 
+## ARIA laat klussen doen in programma's op je computer (B467) (09-12)
+
+✅ Gebouwd op `feature/aria-computerbediening`.
+**Veranderd:** vraag je ARIA om iets in een programma te doen ("open Word en typ …"), dan geeft ze dat aan een specialist die het
+mag. Die opent het programma, bekijkt het venster en klikt of typt, elke stap pas na jouw goedkeuring. ARNET haalt het
+programma daarna zelf naar voren. Staat het uit, dan zegt ARIA precies wat je moet aanzetten.
+
+**Eerst aanzetten:** Instellingen → Computertoegang → "Bediening met muis en toetsenbord", en bij Instellingen → ARIA-acties de
+programma's toestaan.
+**Zelf testen:** "open Notepad++ en typ hallo van ARIA" → keur de stappen goed → de tekst staat in Notepad++.
+**Getest:** de regels met tests; naar voren halen, klikken en typen echt op een Windows-pc met een eigen proefvenster (schaal 100%).
+**Niet getest:** de hele keten met een echt AI-model dat een venster bekijkt, meerdere schermen en een andere schermschaal.
+
 ## Actie-banners & 1-klik snelfilters op Facturen, Offertes en Inkoop (B466) (09-12)
 
 ✅ Gebouwd en lokaal getest (pure UI-verbetering op bestaande schermen, één brein B208, geen database- of Rust-wijziging).
