@@ -18,6 +18,14 @@ Legenda: ✅ klaar · 🔄 bezig · ⏳ nog niet gestart · ⛔ geblokkeerd
 
 
 
+## Actie-banners & 1-klik snelfilters op Facturen, Offertes en Inkoop (B466) (09-12)
+
+✅ Gebouwd en lokaal getest (pure UI-verbetering op bestaande schermen, één brein B208, geen database- of Rust-wijziging).
+- **Facturen (`Invoices.tsx`):** waarschuwingsbanner met aantal + totaalbedrag bij te late verstuurde facturen en 1-klik knop *"Alleen te late facturen tonen"*.
+- **Offertes (`Quotes.tsx`):** waarschuwingsbanner bij verlopen offertes en geaccepteerde offertes die klaar staan om te factureren, met 1-klik knop *"Alleen actie nodig tonen"* die automatisch opruimt zodra de laatste is gefactureerd.
+- **Inkoop (`Purchases.tsx`):** waarschuwingsbanner bij te late inkoopfacturen met totaalbedrag, herinnering dat ARNET nooit zelf betaalt, en 1-klik knop *"Alleen te late tonen"*.
+- **Lokaal getest:** `tsc --noEmit`, Vitest (`MoneyActionAlerts.test.tsx` 3/3, `ProactiveAlerts.test.tsx` 2/2, `chatStatusShortcuts.test.ts` 5/5) en `vite build`. Niet live getest in de gebouwde desktop-app.
+
 ## Crediteuren (inkoopfacturen) & bankmutaties in meldingen, CEO-briefing & 0-token ARIA-chat (B461) (09-12)
 
 ✅ Gebouwd en lokaal getest (één brein B208, geen nieuwe databasetabel, 0 AI-tokens, ARNET betaalt nooit zelf).
