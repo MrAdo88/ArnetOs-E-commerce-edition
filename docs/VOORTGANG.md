@@ -18,6 +18,13 @@ Legenda: ✅ klaar · 🔄 bezig · ⏳ nog niet gestart · ⛔ geblokkeerd
 
 
 
+## Neural FastPath fase 4: lokale AI sneller (B465) (08-12)
+
+✅ Gebouwd en lokaal getest, akkoord van de founder (uitleg: `docs/NEURAL-FASTPATH.md`).
+- **Lokaal model geladen houden** en **Jouw vraag gaat voor**: twee schakelaars, standaard uit.
+- Gemeten: een gewone vraag na een lange duurt 1,2 tot 1,4 s in plaats van 12,1 tot 12,6 s (antwoord van één woord). Een andere volgorde van de opdracht bleek trager en is niet ingevoerd.
+- **Zelf proberen:** zet ze aan bij AI Connect → "Geheugen en snelheid", kies een lokale AI stel ARIA een lange vraag en daarna een korte. Kijk daarna op hetzelfde scherm bij "Laatste lokale antwoord" naar laden.
+
 ## Neural FastPath fase 3: vaste vragen zonder AI (B451) (07-12)
 
 ✅ Gebouwd en lokaal getest, akkoord van de founder (uitleg: `docs/NEURAL-FASTPATH.md`).
