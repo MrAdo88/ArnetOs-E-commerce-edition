@@ -25,6 +25,11 @@ Legenda: ✅ klaar · 🔄 bezig · ⏳ nog niet gestart · ⛔ geblokkeerd
 - **Eerlijk:** zet ARIA niemand aan het werk, dan zegt ze niet meer "ik zet de Executive Assistant aan het werk". Ze vraagt dan: zeg "ja" als die dit moet oppakken.
 - **Zoeken op het bureaublad:** "zoek meshy op bureaublad" zoekt naar "meshy" (niet meer naar "meshy bureaublad").
 - **Snelkoppeling starten:** bij een gevonden snelkoppeling zoals Meshy.lnk staat nu "Meshy starten". De eerste keer vraagt ARNET om Toestaan.
+## Neural FastPath: antwoordcache hersteld (B478) (10-12)
+
+✅ Gebouwd en lokaal getest (uitleg: `docs/NEURAL-FASTPATH.md`).
+- **Hersteld:** stelde de AI bij een uitlegvraag teamwerk voor dat ARNET niet startte, dan werd de uitleg niet bewaard. Nu wel, zonder de notitie eronder.
+
 ## Neural FastPath fase 6: meting met een echt model (B476) (09-12)
 
 ✅ Gemeten en lokaal getest, akkoord van de founder (uitleg: `docs/NEURAL-FASTPATH.md`).

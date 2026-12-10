@@ -922,6 +922,27 @@ mod tests {
         assert_eq!(stand(&p).treffers, 2);
     }
 
+    /// B478: kleine modellen stellen bij een uitlegvraag vaak teamwerk voor. ARNET start dat niet en zet er een notitie
+    /// onder; de uitleg zelf is dan nog steeds los en hoort in de cache, zonder die notitie.
+    #[test]
+    fn uitleg_met_een_niet_gestart_teamvoorstel_wordt_toch_bewaard() {
+        let (_d, p) = map();
+        let c = crate::db::open_in_memory().unwrap();
+        let met_taak = json!({ "antwoord": SEO, "taken": [{ "agent": "marketing", "opdracht": "Schrijf een SEO-plan" }] }).to_string();
+        let r = vec![("200 OK", vec![("Content-Type", "application/json".to_string())], json!({ "response": met_taak, "prompt_eval_count": 10, "eval_count": 5 }).to_string())];
+        let (url, seen) = crate::youtube::tests::server(r);
+        let s = Settings { ai_provider: "ollama".into(), ai_model: "test".into(), ollama_url: url, ..aan() };
+        let een = vraag(&c, &p, &s, None, "Wat is SEO?");
+        assert!(laatste(&een).content.contains("nog niemand van het team"), "{}", laatste(&een).content);
+        assert_eq!(stand(&p).antwoorden, 1);
+        let twee = vraag(&c, &p, &s, None, "Wat is SEO?");
+        assert_eq!(laatste(&twee).content, SEO, "de uitleg, zonder de notitie over een team dat niet aan het werk ging");
+        assert!(laatste(&twee).model_used.as_deref().unwrap().starts_with("Eerder antwoord van "));
+        assert_eq!(seen.lock().unwrap().len(), 1);
+        let werk: i64 = c.query_row("SELECT COUNT(*) FROM work_items", [], |r| r.get(0)).unwrap();
+        assert_eq!(werk, 0, "er is niets gestart");
+    }
+
     #[test]
     fn standaard_uit_verandert_er_niets() {
         let (_d, p) = map();

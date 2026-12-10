@@ -4493,8 +4493,14 @@ dat deel van het gesprek niet meer ziet en vraag het na; zeg niet dat het niet g
     // eigen kennis erbij, niets gestart, en een antwoord waar ARNET niets aan hoefde te veranderen.
     if let Some(v) = &cacheversie {
         let los = eerste_beurt && feiten.starts_with("(geen cijfers nodig") && kennis.is_empty();
-        if los && !handelt && started.is_empty() && scheduled.is_empty() && voorgesteld.is_empty() && answer.trim() == origineel.trim() {
-            let n = crate::fastpath::Nieuw { text, taal: lang.name(), bronversie: v, gesprek: id, antwoord: &answer, model: used_model.as_deref().unwrap_or("") };
+        // B478: stelde de AI teamwerk voor dat ARNET niet startte, dan staat er alleen een notitie onder. De uitleg zelf
+        // is nog steeds los; bewaard wordt die, zonder de notitie (een eerder antwoord start ook nooit werk).
+        let notitie = format!("
+
+{}", lang.no_team_note());
+        let kern = if gated { answer.strip_suffix(notitie.as_str()).unwrap_or(&answer) } else { &answer };
+        if los && !handelt && started.is_empty() && scheduled.is_empty() && voorgesteld.is_empty() && kern.trim() == origineel.trim() {
+            let n = crate::fastpath::Nieuw { text, taal: lang.name(), bronversie: v, gesprek: id, antwoord: kern, model: used_model.as_deref().unwrap_or("") };
             let _ = crate::fastpath::bewaar(paths, settings, &n);
         }
     }
