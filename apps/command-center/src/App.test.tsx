@@ -1212,6 +1212,24 @@ describe("Command Center", () => {
     await waitFor(async () => expect((await backend.getSettings()).mcp_scopes).toContain("bestanden"));
   });
 
+  it("B467: bij ARIA-acties een programma toestaan en weer intrekken", async () => {
+    const backend = createMockBackend();
+    render(<App backend={backend} />);
+    await screen.findByText("Systeemstatus");
+    settingsTile("AI & Agents");
+    const lijst = within(await screen.findByRole("region", { name: "Programma's die ARIA mag starten" }));
+    const kies = (await lijst.findByRole("combobox", { name: "Programma om toe te staan" })) as HTMLSelectElement;
+    expect((lijst.getByRole("button", { name: "Toestaan" }) as HTMLButtonElement).disabled).toBe(true);
+    await lijst.findByRole("option", { name: "GIMP 2.10" });
+    fireEvent.change(kies, { target: { value: "linux:gimp" } });
+    fireEvent.click(lijst.getByRole("button", { name: "Toestaan" }));
+    await waitFor(async () => expect((await backend.getSettings()).aria_apps_allowed).toEqual(["linux:gimp"]));
+    // Toegestaan staat niet meer in de keuzelijst, wel in de lijst met Intrekken.
+    await waitFor(() => expect(lijst.queryByRole("option", { name: "GIMP 2.10" })).toBeNull());
+    fireEvent.click(lijst.getByRole("button", { name: "Intrekken" }));
+    await waitFor(async () => expect((await backend.getSettings()).aria_apps_allowed).toEqual([]));
+  });
+
   it("B258: Computertoegang — mappen vrijgeven, wijzigen apart aanzetten, intrekken", async () => {
     const backend = createMockBackend();
     render(<App backend={backend} />);
