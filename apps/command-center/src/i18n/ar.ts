@@ -482,6 +482,7 @@ export const ar: Record<Key, string> = {
   "aria.app.rekenmachine": "الآلة الحاسبة",
   "aria.app.teksteditor": "محرر النصوص",
   "aria.openFile": "فتح",
+  "aria.startProgram": "تشغيل {name}",
 
   // Foutmeldingen
   "err.email": "أدخل بريدًا إلكترونيًا صحيحًا",

@@ -486,6 +486,7 @@ export const nl = {
   "aria.app.rekenmachine": "rekenmachine",
   "aria.app.teksteditor": "teksteditor",
   "aria.openFile": "Openen",
+  "aria.startProgram": "{name} starten",
 
   // Foutmeldingen
   "err.email": "Vul een geldig e-mailadres in",

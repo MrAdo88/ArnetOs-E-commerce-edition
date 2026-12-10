@@ -5,7 +5,7 @@ import { errorText, type Backend } from "../lib/api";
 import type { AriaTargets, AssistantAttachment, AssistantConversation, AssistantMessage, AssistantTeamTask, AssistantView, SessieOverzicht } from "../lib/types";
 import { classifyReply, refersBack } from "../lib/ariaIntent";
 import { SessieKaart, contextUitSessie, sessieUitContext } from "./SessieKaart";
-import { aboutSourceCode, onlySourceActions, allowAndLaunch, ariaAnnounce, ariaRecordText, ariaSummary, confirmAction, contextFrom, mergeContext, openFoundFile, openWithProgram, parseAriaCommand, resumeIndex, runAriaSteps, undoCodeEdit, undoMove, type AriaContext, type AriaResult, type AriaStep } from "../lib/ariaActies";
+import { aboutSourceCode, onlySourceActions, allowAndLaunch, ariaAnnounce, ariaRecordText, ariaSummary, confirmAction, contextFrom, mergeContext, openFoundFile, openWithProgram, parseAriaCommand, shortcutProgram, resumeIndex, runAriaSteps, undoCodeEdit, undoMove, type AriaContext, type AriaResult, type AriaStep } from "../lib/ariaActies";
 import type { AriaItem } from "../lib/types";
 import { parseN8nDraftRequest } from "../lib/n8nDraft";
 import { PAGES } from "../lib/navigatie";
@@ -1104,9 +1104,16 @@ export function Chat({
                   </div>
                   {r.files && (
                     <ul className="aria-files" aria-label={r.message}>
-                      {r.files.map((f) => (
+                      {r.files.map((f) => {
+                        const prog = r.openWith ? null : shortcutProgram(f.name);
+                        return (
                         <li key={f.path}>
                           <span className="aria-file-name" title={f.path}>{f.name}</span>
+                          {prog ? (
+                            <button className="btn small" onClick={() => void send(`open ${prog}`)}>
+                              {t("aria.startProgram", { name: prog })}
+                            </button>
+                          ) : (
                           <button
                             className="btn small"
                             onClick={async () => {
@@ -1116,9 +1123,11 @@ export function Chat({
                           >
                             {r.openWith ? t("aria.openIn", { name: r.openWith.name }) : t("aria.openFile")}
                           </button>
+                          )}
                           {fileNote[f.path] && <span className="aria-file-note" role="status">{fileNote[f.path]}</span>}
                         </li>
-                      ))}
+                        );
+                      })}
                     </ul>
                   )}
                   {r.allow && (

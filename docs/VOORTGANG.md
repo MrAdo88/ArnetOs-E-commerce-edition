@@ -18,6 +18,14 @@ Legenda: ✅ klaar · 🔄 bezig · ⏳ nog niet gestart · ⛔ geblokkeerd
 
 
 
+## ARIA belooft niets meer wat niet gebeurt, en Meshy starten uit de zoekresultaten (B476) (10-12)
+
+✅ Gebouwd en lokaal getest.
+- **Mail laten versturen:** "kan je een mail versturen naar …" zet de specialist nu echt aan het werk. De mail gaat pas weg na jouw klik op Goedkeuren, ook in de chat ("toon mijn goedkeuringen").
+- **Eerlijk:** zet ARIA niemand aan het werk, dan zegt ze niet meer "ik zet de Executive Assistant aan het werk". Ze vraagt dan: zeg "ja" als die dit moet oppakken.
+- **Zoeken op het bureaublad:** "zoek meshy op bureaublad" zoekt naar "meshy" (niet meer naar "meshy bureaublad").
+- **Snelkoppeling starten:** bij een gevonden snelkoppeling zoals Meshy.lnk staat nu "Meshy starten". De eerste keer vraagt ARNET om Toestaan.
+
 ## Neural FastPath fase 5: laatste gesprekken klaarzetten (B475) (08-12)
 
 ✅ Gebouwd en lokaal getest, akkoord van de founder (uitleg: `docs/NEURAL-FASTPATH.md`).
