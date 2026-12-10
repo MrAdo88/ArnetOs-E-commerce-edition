@@ -481,6 +481,7 @@ export const en: Record<Key, string> = {
   "aria.app.rekenmachine": "calculator",
   "aria.app.teksteditor": "text editor",
   "aria.openFile": "Open",
+  "aria.startProgram": "Start {name}",
 
   // Foutmeldingen
   "err.email": "Enter a valid e-mail address",

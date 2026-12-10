@@ -197,6 +197,9 @@ export interface AriaResult {
 // Fase 2 (B105): "zoek de factuur van Jansen", "find my invoice jansen".
 const SEARCH = /^(?:zoek(?:\s+(?:naar|op))?|vind|find|search(?:\s+for)?|look\s+for|waar\s+(?:is|staat))\s+(.+)$/;
 const SEARCH_FILLER = /\b(?:mijn|m'n|de|het|een|van|voor|met|my|the|a|an|of|for|with|bestand(?:en)?|files?|documents?|document(?:en)?|alsjeblieft|please|even|op|computer|pc|laptop)\b/g;
+// B477: "zoek meshy op bureaublad" zocht naar "meshy bureaublad". Een bekende map aan het eind is de plek, geen zoekwoord
+// (het zoeken loopt al door al je bekende mappen, het bureaublad ook).
+const SEARCH_PLACE = /\s+(?:(?:in|op|on|from|uit)\s+)?(?:(?:mijn|m'n|de|het|the|my)\s+)?(?:bureaublad|desktop|documenten|documents|downloads?|afbeeldingen|pictures|muziek|music)$/;
 
 // B423: "zoek goedkoopste laptop voor me (op het internet)", "zoek via de internet naar …": geen bestand op deze pc.
 // Zulke vragen gaan naar ARIA, die online onderzoekt en antwoordt met bronnen en productfoto's (B407/B418).
@@ -209,7 +212,7 @@ export function asksOnline(clause: string): boolean {
 function searchQuery(clause: string): string | null {
   const m = clause.match(SEARCH);
   if (!m || asksOnline(clause)) return null;
-  const q = m[1].replace(/[,.;]/g, " ").replace(SEARCH_FILLER, " ").replace(/\s+/g, " ").trim();
+  const q = m[1].replace(/[,.;]/g, " ").trim().replace(SEARCH_PLACE, "").replace(SEARCH_FILLER, " ").replace(/\s+/g, " ").trim();
   return q.length >= 2 && q.length <= 80 ? q : null;
 }
 
@@ -2721,6 +2724,14 @@ function folderName(step: Extract<AriaStep, { type: "folder" }>, lang: string): 
 function appName(step: Extract<AriaStep, { type: "app" }>, lang: string): string {
   const key = `aria.app.${step.id}`;
   return lang !== "nl" && hasKey(key) ? translate(lang as "en", key) : step.name.toLowerCase();
+}
+
+/** B477: een gevonden snelkoppeling (Meshy.lnk) is een programma. "Openen" weigert dat bewust; de knop start het programma
+ *  dan via "open <naam>", met dezelfde Toestaan-vraag als altijd. Een installer (.exe) of script krijgt deze knop niet. */
+export function shortcutProgram(name: string): string | null {
+  const m = /^(.{1,60})\.lnk$/i.exec(name.trim());
+  const prog = m?.[1].replace(/\s*-\s*(?:snelkoppeling|shortcut)$/i, "").trim();
+  return prog && /^[\p{L}\p{N}][\p{L}\p{N} ._+-]*$/u.test(prog) ? prog : null;
 }
 
 /** Een gevonden bestand openen (na een klik van de gebruiker); geeft de uitkomst als tekst. */

@@ -5,7 +5,7 @@ import { cleanup, fireEvent, render, screen, waitFor, within } from "@testing-li
 import { App } from "../App";
 import { createMockBackend } from "./api";
 import { ariaPageStateOf } from "./mock";
-import { ariaRecordText, confirmAction, contextFrom, mergeContext, openFoundFile, pickFile, parseAriaCommand, resumeIndex, runAriaSteps, undoMove, type AriaDeps, type AriaStep } from "./ariaActies";
+import { ariaRecordText, confirmAction, contextFrom, mergeContext, openFoundFile, pickFile, parseAriaCommand, resumeIndex, runAriaSteps, shortcutProgram, undoMove, type AriaDeps, type AriaStep } from "./ariaActies";
 import { allowedPages, type Page } from "./navigatie";
 import type { Backend } from "./api";
 
@@ -241,6 +241,9 @@ describe("ARIA-acties (B102)", () => {
     const p = (x: string) => parseAriaCommand(x, PAGES_ALL, t);
     expect(p("ARIA, zoek de factuur van Jansen")).toEqual([{ type: "search", query: "factuur jansen" }]);
     expect(p("find my invoice files")).toEqual([{ type: "search", query: "invoice" }]);
+    // B477: een bekende map aan het eind is de plek, geen zoekwoord.
+    expect(p("zoek meshy op bureaublad")).toEqual([{ type: "search", query: "meshy" }]);
+    expect(p("zoek de offerte in mijn downloads")).toEqual([{ type: "search", query: "offerte" }]);
     expect(p("open de rekenmachine")).toEqual([{ type: "app", id: "rekenmachine", name: "Rekenmachine" }]);
     expect(p("open notepad")).toEqual([{ type: "app", id: "teksteditor", name: "Teksteditor" }]);
     expect(p("open terminal")).toBeNull();
@@ -1690,5 +1693,16 @@ describe("fase 7b: browserstappen van ARIA via de kluisdeur", () => {
     expect(nav.outcome).toBe("gelukt");
     const [bm] = await runAriaSteps([{ type: "bookmarkSave" }], deps(backend));
     expect(bm.outcome).toBe("gelukt");
+  });
+});
+
+describe("B477: gevonden snelkoppeling start het programma", () => {
+  it("geeft alleen bij een .lnk een programmanaam", () => {
+    expect(shortcutProgram("Meshy.lnk")).toBe("Meshy");
+    expect(shortcutProgram("Blender 4.2 - Snelkoppeling.lnk")).toBe("Blender 4.2");
+    expect(shortcutProgram("Meshy-Setup-0.6.11-x64.exe")).toBeNull();
+    expect(shortcutProgram("test_meshy.py")).toBeNull();
+    expect(shortcutProgram("rapport.pdf")).toBeNull();
+    expect(shortcutProgram("x; del.lnk")).toBeNull();
   });
 });
