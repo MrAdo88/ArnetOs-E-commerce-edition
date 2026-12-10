@@ -1326,6 +1326,17 @@ function AriaProgramsList() {
   const { backend, settings, reloadSettings } = useApp();
   const [names, setNames] = useState<Record<string, string>>({});
   const [error, setError] = useState<string | null>(null);
+  const [pick, setPick] = useState("");
+  const change = async (id: string, allow: boolean) => {
+    setError(null);
+    try {
+      await backend.ariaAllowApp(id, allow);
+      await reloadSettings();
+      setPick("");
+    } catch (e) {
+      setError(errorText(e));
+    }
+  };
   useEffect(() => {
     backend
       .ariaTargets()
@@ -1345,24 +1356,31 @@ function AriaProgramsList() {
           {allowed.map((id) => (
             <li key={id}>
               {names[id] ?? id}{" "}
-              <button
-                className="btn ghost small"
-                onClick={async () => {
-                  setError(null);
-                  try {
-                    await backend.ariaAllowApp(id, false);
-                    await reloadSettings();
-                  } catch (e) {
-                    setError(errorText(e));
-                  }
-                }}
-              >
+              <button className="btn ghost small" onClick={() => void change(id, false)}>
                 Intrekken
               </button>
             </li>
           ))}
         </ul>
       )}
+      {/* B467: hier kon je alleen intrekken; ARIA verwees wel hierheen om een programma toe te staan. */}
+      <div className="row">
+        <select aria-label="Programma om toe te staan" value={pick} onChange={(e) => setPick(e.target.value)}>
+          <option value="">Kies een programma…</option>
+          {Object.entries(names)
+            .filter(([id]) => !allowed.includes(id))
+            .sort((a, b) => a[1].localeCompare(b[1]))
+            .map(([id, name]) => (
+              <option key={id} value={id}>
+                {name}
+              </option>
+            ))}
+        </select>
+        <button className="btn small" disabled={!pick} onClick={() => void change(pick, true)}>
+          Toestaan
+        </button>
+      </div>
+      <p className="muted">Een toegestaan programma mag ARIA starten. Staat Bediening met muis en toetsenbord aan (Computertoegang), dan mag een agent het ook bedienen; elke stap keur je eerst goed.</p>
       {error && <Message feedback={{ ok: false, text: error }} />}
     </div>
   );
