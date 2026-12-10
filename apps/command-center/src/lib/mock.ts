@@ -52,6 +52,7 @@ import {
 } from "./rules";
 import STARTSET from "../../../../crates/arnet-core/data/regels-startset.json";
 import { sttLang } from "./sttMotor";
+import { magToestaan } from "./nooitToestaan";
 import type { EigenModel } from "./types";
 import type {
   AssistantTurn,
@@ -4382,6 +4383,7 @@ Map: ${folder ?? "~"}
     async ariaAllowApp(id, allow) {
       const app = DEMO_INSTALLED.find((a) => a.id === id);
       if (allow && !app) throw "Dit programma staat niet (meer) op deze computer";
+      if (allow && app && !magToestaan(app.name)) throw `${app.name} kan niet worden toegestaan.`;
       const list = settings.aria_apps_allowed.filter((x) => x !== id);
       if (allow) list.push(id);
       settings = { ...settings, aria_apps_allowed: list };

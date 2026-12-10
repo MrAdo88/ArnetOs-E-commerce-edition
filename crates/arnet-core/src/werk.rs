@@ -2054,7 +2054,7 @@ fn bediening_context(settings: &Settings, apps: &[crate::desktop_apps::Installed
     if !settings.computer_control {
         return "\nProgramma's bekijken of bedienen (computer.openen, computer.website, computer.kijken, computer.bedienen) staat uit. Is dat nodig voor deze opdracht, blokkeer dan en zeg dat de gebruiker het aanzet bij Instellingen → Computertoegang.".into();
     }
-    let lijst: Vec<String> = apps.iter().filter(|a| settings.aria_apps_allowed.iter().any(|x| x == &a.id)).map(|a| format!("- {} → \"programma\": {}", a.name, json!(a.id))).collect();
+    let lijst: Vec<String> = apps.iter().filter(|a| settings.aria_apps_allowed.iter().any(|x| x == &a.id) && crate::desktop_apps::nooit_bedienen(&a.name).is_none()).map(|a| format!("- {} → \"programma\": {}", a.name, json!(a.id))).collect();
     if lijst.is_empty() {
         return "\nBedienen staat aan, maar de gebruiker heeft nog geen programma toegestaan. Is dat nodig voor deze opdracht, blokkeer dan en zeg dat de gebruiker het programma toestaat bij Instellingen → ARIA-acties.".into();
     }

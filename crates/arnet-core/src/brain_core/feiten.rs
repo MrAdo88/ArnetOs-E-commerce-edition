@@ -281,7 +281,7 @@ pub(crate) fn bediening_feit(conn: &Connection, settings: &Settings, apps: &[cra
         })
         .map(|a| format!("{} ({})", a.id, a.name))
         .collect();
-    let namen: Vec<&str> = apps.iter().filter(|a| settings.aria_apps_allowed.iter().any(|x| x == &a.id)).map(|a| a.name.as_str()).collect();
+    let namen: Vec<&str> = apps.iter().filter(|a| settings.aria_apps_allowed.iter().any(|x| x == &a.id) && crate::desktop_apps::nooit_bedienen(&a.name).is_none()).map(|a| a.name.as_str()).collect();
     let mut mist: Vec<&str> = Vec::new();
     if !settings.computer_control {
         mist.push("de schakelaar 'Bediening met muis en toetsenbord' aanzetten bij Instellingen → Computertoegang");

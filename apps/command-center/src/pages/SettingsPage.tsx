@@ -5,6 +5,7 @@ import { trackDownload } from "../lib/downloads";
 import { ArchiveRestore, BellRing, HardDriveDownload, KeyRound, LogIn, LogOut, PlugZap, Save, Trash2 } from "lucide-react";
 import { useApp } from "../App";
 import { errorText } from "../lib/api";
+import { magToestaan } from "../lib/nooitToestaan";
 import { AI_PROVIDERS, aiProvider, DEFAULT_WEERGAVE } from "../lib/rules";
 import { Segmented } from "../components/ProfileMenu";
 import { ModelPicker } from "../components/ModelPicker";
@@ -1368,7 +1369,7 @@ function AriaProgramsList() {
         <select aria-label="Programma om toe te staan" value={pick} onChange={(e) => setPick(e.target.value)}>
           <option value="">Kies een programma…</option>
           {Object.entries(names)
-            .filter(([id]) => !allowed.includes(id))
+            .filter(([id, name]) => !allowed.includes(id) && magToestaan(name))
             .sort((a, b) => a[1].localeCompare(b[1]))
             .map(([id, name]) => (
               <option key={id} value={id}>
