@@ -134,13 +134,12 @@ pub(crate) fn onthoud_tijden(model: &str, v: &serde_json::Value, eerste_token_ms
     }
 }
 
-#[cfg(test)]
-pub(crate) fn laatste_tijden() -> Option<Tijden> {
+/// Voor de meting (`tests/fastpath_meting.rs`).
+pub fn laatste_tijden() -> Option<Tijden> {
     slot(&LAATSTE).clone()
 }
 
-#[cfg(test)]
-pub(crate) fn vergeet_tijden() {
+pub fn vergeet_tijden() {
     *slot(&LAATSTE) = None;
 }
 

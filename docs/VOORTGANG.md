@@ -18,6 +18,13 @@ Legenda: ✅ klaar · 🔄 bezig · ⏳ nog niet gestart · ⛔ geblokkeerd
 
 
 
+## Neural FastPath fase 6: meting met een echt model (B476) (09-12)
+
+✅ Gemeten en lokaal getest, akkoord van de founder (uitleg: `docs/NEURAL-FASTPATH.md`).
+- **Meting** van alle FastPath-schakelaars samen, met de gewone chat en het lokale model `dunky:v0.7`.
+- **Uitkomst:** vaste vragen gaan van tientallen seconden naar 0,1 s; een hele ronde van 9 vragen is maar 4% sneller.
+- **Open:** de meting liep onder zware geheugendruk; herhaal hem na een herstart. De antwoordcache werkte alleen in de eerste ronde.
+
 ## Neural FastPath fase 5: laatste gesprekken klaarzetten (B475) (08-12)
 
 ✅ Gebouwd en lokaal getest, akkoord van de founder (uitleg: `docs/NEURAL-FASTPATH.md`).
