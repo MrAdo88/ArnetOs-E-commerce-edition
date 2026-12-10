@@ -293,7 +293,7 @@ pub(crate) fn bediening_feit(conn: &Connection, settings: &Settings, apps: &[cra
         mist.push("een agent het recht 'Bestanden op deze computer' (lezen en uitvoeren) geven bij Agents → Instellingen");
     }
     format!(
-        "- Programma's op deze computer bedienen (muis, toetsenbord, een beeld van een venster bekijken): {}. Toegestane programma's: {}. Een ander programma staat de gebruiker zelf toe bij Instellingen → ARIA-acties. \
+        "- Programma's op deze computer bedienen (muis, toetsenbord, een beeld van een venster bekijken): {}. Toegestane programma's: {}. Een ander programma staat de gebruiker zelf toe bij Instellingen → ARIA-acties (kies het programma en klik op Toestaan), of door in de chat 'open <programma>' te zeggen en op Toestaan te klikken. \
 Specialisten die dit mogen: {}.{}",
         if mist.is_empty() { "klaar voor gebruik" } else { "bestaat, maar kan nu nog niet" },
         if namen.is_empty() { "nog geen".to_string() } else { namen.join(", ") },

@@ -197,7 +197,7 @@ export interface AriaResult {
 // Fase 2 (B105): "zoek de factuur van Jansen", "find my invoice jansen".
 const SEARCH = /^(?:zoek(?:\s+(?:naar|op))?|vind|find|search(?:\s+for)?|look\s+for|waar\s+(?:is|staat))\s+(.+)$/;
 const SEARCH_FILLER = /\b(?:mijn|m'n|de|het|een|van|voor|met|my|the|a|an|of|for|with|bestand(?:en)?|files?|documents?|document(?:en)?|alsjeblieft|please|even|op|computer|pc|laptop)\b/g;
-// B476: "zoek meshy op bureaublad" zocht naar "meshy bureaublad". Een bekende map aan het eind is de plek, geen zoekwoord
+// B477: "zoek meshy op bureaublad" zocht naar "meshy bureaublad". Een bekende map aan het eind is de plek, geen zoekwoord
 // (het zoeken loopt al door al je bekende mappen, het bureaublad ook).
 const SEARCH_PLACE = /\s+(?:(?:in|op|on|from|uit)\s+)?(?:(?:mijn|m'n|de|het|the|my)\s+)?(?:bureaublad|desktop|documenten|documents|downloads?|afbeeldingen|pictures|muziek|music)$/;
 
@@ -2726,7 +2726,7 @@ function appName(step: Extract<AriaStep, { type: "app" }>, lang: string): string
   return lang !== "nl" && hasKey(key) ? translate(lang as "en", key) : step.name.toLowerCase();
 }
 
-/** B476: een gevonden snelkoppeling (Meshy.lnk) is een programma. "Openen" weigert dat bewust; de knop start het programma
+/** B477: een gevonden snelkoppeling (Meshy.lnk) is een programma. "Openen" weigert dat bewust; de knop start het programma
  *  dan via "open <naam>", met dezelfde Toestaan-vraag als altijd. Een installer (.exe) of script krijgt deze knop niet. */
 export function shortcutProgram(name: string): string | null {
   const m = /^(.{1,60})\.lnk$/i.exec(name.trim());

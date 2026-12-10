@@ -241,7 +241,7 @@ describe("ARIA-acties (B102)", () => {
     const p = (x: string) => parseAriaCommand(x, PAGES_ALL, t);
     expect(p("ARIA, zoek de factuur van Jansen")).toEqual([{ type: "search", query: "factuur jansen" }]);
     expect(p("find my invoice files")).toEqual([{ type: "search", query: "invoice" }]);
-    // B476: een bekende map aan het eind is de plek, geen zoekwoord.
+    // B477: een bekende map aan het eind is de plek, geen zoekwoord.
     expect(p("zoek meshy op bureaublad")).toEqual([{ type: "search", query: "meshy" }]);
     expect(p("zoek de offerte in mijn downloads")).toEqual([{ type: "search", query: "offerte" }]);
     expect(p("open de rekenmachine")).toEqual([{ type: "app", id: "rekenmachine", name: "Rekenmachine" }]);
@@ -1696,7 +1696,7 @@ describe("fase 7b: browserstappen van ARIA via de kluisdeur", () => {
   });
 });
 
-describe("B476: gevonden snelkoppeling start het programma", () => {
+describe("B477: gevonden snelkoppeling start het programma", () => {
   it("geeft alleen bij een .lnk een programmanaam", () => {
     expect(shortcutProgram("Meshy.lnk")).toBe("Meshy");
     expect(shortcutProgram("Blender 4.2 - Snelkoppeling.lnk")).toBe("Blender 4.2");

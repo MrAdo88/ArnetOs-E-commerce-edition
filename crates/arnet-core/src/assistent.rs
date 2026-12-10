@@ -2006,7 +2006,7 @@ pub fn info_vraag(text: &str) -> bool {
         || t.starts_with("can arnet")
 }
 
-/// B476: vraagt de gebruiker om een mail of bericht te versturen ("kan je mail versturen via gmail naar …", "mail Jan dat …")?
+/// B477: vraagt de gebruiker om een mail of bericht te versturen ("kan je mail versturen via gmail naar …", "mail Jan dat …")?
 /// Dan mag een specialist het klaarzetten; versturen gebeurt pas na de goedkeuring van de gebruiker. Een vraag hoe dat
 /// moet ("hoe verstuur ik een mail?") of een ontkenning zet niemand aan het werk.
 pub fn wants_send(text: &str) -> bool {
@@ -2040,10 +2040,10 @@ fn offered_team(previous_answer: &str) -> bool {
     [Lang::Nl, Lang::En, Lang::Ar].iter().any(|l| previous_answer.contains(l.no_team_note())) || previous_answer.contains(GATED_NL)
 }
 
-/// B476: vaste kern van de vraag bij naam; `offered_team` herkent hem, zodat een "ja" daarna het werk start.
+/// B477: vaste kern van de vraag bij naam; `offered_team` herkent hem, zodat een "ja" daarna het werk start.
 const GATED_NL: &str = "nog niet aan het werk gezet, dus er staat nog niets klaar";
 
-/// B476: de AI wilde een specialist inzetten, maar de gebruiker vroeg daar (nog) niet om. Dan zegt ARNET bij naam dat er
+/// B477: de AI wilde een specialist inzetten, maar de gebruiker vroeg daar (nog) niet om. Dan zegt ARNET bij naam dat er
 /// niets klaarstaat en hoe het wel gebeurt, in plaats van de algemene zin (gesprek 10-12: ARIA beloofde drie keer een
 /// klaargezette mail terwijl er niets gebeurde).
 fn gated_note_nl(name: &str) -> String {
@@ -2237,7 +2237,7 @@ pub fn promises_team(sentence: &str) -> bool {
     const FUTURE: [&str; 17] = [" zal ", " zullen ", " ik zet ", " ga ik ", "ik ga ", "will ", "i'll ", "i will", "we'll ", "is going to", "you'll ", "they'll ", " je krijgt", "سوف", "سأ", "ستقوم", "سيتم"];
     const NOT_A_PROMISE: [&str; 9] = [" als je", " if you", " would you", " shall i", " zal ik", " wil je", " wilt u", " wilt je", "?"];
     let l = format!(" {} ", sentence.to_lowercase());
-    // B476: "Ik zet de Executive Assistant aan het werk", "Dat zet ik nu wel in gang": ook zonder het woord "team".
+    // B477: "Ik zet de Executive Assistant aan het werk", "Dat zet ik nu wel in gang": ook zonder het woord "team".
     let aan_het_werk = (l.contains("aan het werk") || l.contains("in gang") || l.contains("to work on"))
         && [" zet ", " zetten ", " breng ", " put ", " set "].iter().any(|z| l.contains(z))
         && ![" niemand", " niet ", " geen ", " nog niet", " nobody", " not ", "n't"].iter().any(|n| l.contains(n));
@@ -4246,7 +4246,7 @@ dat deel van het gesprek niet meer ziet en vraag het na; zeg niet dat het niet g
     let go_ahead = !direct_transfer_or_bypass
         && (wants_work(text) || wants_send(text) || asks_team(text) || wants_bediening(text) || (team_offered && consents(text)) || (!about_money(text) && wants_change(text)));
     let gated = !wanted.is_empty() && !go_ahead && schedule.is_none();
-    // B476: wie de AI wilde inzetten, zodat ARNET het eerlijk en bij naam kan vragen ("Zeg ja als … dit moet oppakken").
+    // B477: wie de AI wilde inzetten, zodat ARNET het eerlijk en bij naam kan vragen ("Zeg ja als … dit moet oppakken").
     let mut gated_names: Vec<String> = Vec::new();
     if gated {
         for (agent_id, _) in &wanted {
@@ -6693,7 +6693,7 @@ mod tests {
         assert!(promises_team("I'll pass this to the marketing team."));
         assert!(!promises_team("Wil je dat het team dit oppakt?"));
         assert!(!promises_team("Het team kan helpen met advertenties."));
-        // B476 (gesprek 10-12): beloftes zonder het woord "team" die toch niet waar waren.
+        // B477 (gesprek 10-12): beloftes zonder het woord "team" die toch niet waar waren.
         assert!(promises_team("Ik zet de Executive Assistant aan het werk."));
         assert!(promises_team("Nu zet ik de Executive Assistant wél aan het werk."));
         assert!(promises_team("Dat zet ik nu wel in gang."));
