@@ -262,6 +262,10 @@ pub fn kijk(paths: &Paths, settings: &Settings, wie: &str, app_id: &str, app_naa
     if !settings.computer_control {
         return Err("Bediening met muis en toetsenbord staat uit, en daarmee ook meekijken. De gebruiker zet dat aan bij Instellingen → Computertoegang".into());
     }
+    // B467: ook als een terminal of ARNET al eerder is toegestaan.
+    if let Some(e) = crate::desktop_apps::nooit_bedienen(app_naam) {
+        return Err(e.into());
+    }
     if !settings.aria_apps_allowed.iter().any(|a| a == app_id) {
         return Err(format!("{app_naam} staat niet op de lijst van programma's die bediend mogen worden (Instellingen → ARIA-acties)"));
     }
@@ -299,6 +303,10 @@ pub fn voer_uit(paths: &Paths, settings: &Settings, wie: &str, app_id: &str, app
     }
     if !settings.computer_control {
         return Err("Bediening met muis en toetsenbord staat uit. De gebruiker zet dat aan bij Instellingen → Computertoegang".into());
+    }
+    // B467: ook als een terminal of ARNET al eerder is toegestaan.
+    if let Some(e) = crate::desktop_apps::nooit_bedienen(app_naam) {
+        return Err(e.into());
     }
     if !settings.aria_apps_allowed.iter().any(|a| a == app_id) {
         return Err(format!("{app_naam} staat niet op de lijst van programma's die bediend mogen worden (Instellingen → ARIA-acties)"));
@@ -412,6 +420,10 @@ fn poort(paths: &Paths, settings: &Settings, app_id: &str, app_naam: &str, wat: 
     }
     if !settings.computer_control {
         return Err("Bediening met muis en toetsenbord staat uit, en daarmee ook programma's en websites openen voor een agent. De gebruiker zet dat aan bij Instellingen → Computertoegang".into());
+    }
+    // B467: ook als een terminal of ARNET al eerder is toegestaan.
+    if let Some(e) = crate::desktop_apps::nooit_bedienen(app_naam) {
+        return Err(e.into());
     }
     if !settings.aria_apps_allowed.iter().any(|a| a == app_id) {
         return Err(format!("{app_naam} staat niet op de lijst van programma's die bediend mogen worden (Instellingen → ARIA-acties)"));
