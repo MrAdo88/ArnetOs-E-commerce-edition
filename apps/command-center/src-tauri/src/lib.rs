@@ -1425,7 +1425,17 @@ fn list_approvals(status: Option<String>, limit: usize) -> Result<Vec<Approval>,
 
 #[tauri::command]
 fn decide_approval(id: i64, approve: bool) -> Result<Approval, String> {
-    approvals::decide(&conn()?, &paths()?, id, approve, "gebruiker")
+    let (c, p) = (conn()?, paths()?);
+    // B478: op dit moment staat ARNET zelf voor, dus nu mag het goedgekeurde programma naar voren. Lukt het niet, dan
+    // probeert de goedgekeurde stap het zelf en wacht die op het venster.
+    let programma = if approve { arnet_core::werk::programma_bij_goedkeuring(&c, id) } else { None };
+    let a = approvals::decide(&c, &p, id, approve, "gebruiker")?;
+    if let Some(app) = programma.filter(|_| a.status == approvals::GOEDGEKEURD) {
+        std::thread::spawn(move || {
+            let _ = arnet_core::bediening::naar_voren_bij_goedkeuring(&p, &app);
+        });
+    }
+    Ok(a)
 }
 
 #[derive(Serialize)]

@@ -18,6 +18,13 @@ Legenda: ✅ klaar · 🔄 bezig · ⏳ nog niet gestart · ⛔ geblokkeerd
 
 
 
+## Een goedgekeurde stap wacht tot het programma voor staat (B478) (11-12)
+
+✅ Gebouwd en lokaal getest. De proef in Notepad++ (ARIA laat iets typen) moet met deze versie nog worden gedaan.
+- **Bij Goedkeuren** komt het programma meteen naar voren.
+- **Staat er iets anders voor?** Dan wacht ARNET hooguit 20 seconden en zegt een Windows-melding op welk programma je moet klikken.
+- **Bank-, betaal- of inlogvenster voor?** Dan zegt ARNET dat het daarom niet mag en dat er een ander document voor moet.
+
 ## ARIA belooft niets meer wat niet gebeurt, en Meshy starten uit de zoekresultaten (B477) (10-12)
 
 ✅ Gebouwd en lokaal getest.
