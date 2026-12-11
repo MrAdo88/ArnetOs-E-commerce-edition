@@ -5541,7 +5541,8 @@ mod tests {
     fn b250_zonder_gekoppelde_ai_meteen_geblokkeerd_in_plaats_van_drie_pogingen() {
         let (_d, p, conn) = setup();
         crate::modelregister::TEST_KEYS.with(|k| *k.borrow_mut() = Some(vec![]));
-        let none = Settings { ai_provider: "compatibel".into(), ai_compat_url: String::new(), ..Settings::default() };
+        // Dood adres: anders antwoordt een echte Ollama op de computer waar de test draait.
+        let none = Settings { ai_provider: "compatibel".into(), ai_compat_url: String::new(), ollama_url: "http://127.0.0.1:9".into(), ..Settings::default() };
         let item = create(&conn, &p, &work("ceo", "Weekoverzicht", "")).unwrap();
         step(&conn, &p, &none, &Endpoints::default()).unwrap();
         let after = get(&conn, item.id).unwrap();
