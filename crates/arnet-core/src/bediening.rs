@@ -216,23 +216,122 @@ fn woord_in(tekst: &str, woord: &str, begin: bool) -> bool {
     tekst.match_indices(woord).any(|(i, _)| !tekst[i + woord.len()..].starts_with(vast) && !(begin && tekst[..i].ends_with(vast)))
 }
 
+/// Zo lang wacht een goedgekeurde stap tot het programma voor staat. Eerder werd maar één keer gekeken: stond er op dat
+/// moment iets anders voor, dan was de goedkeuring meteen verbruikt.
+const WACHT_SECONDEN: u64 = 20;
+
+fn wachttijd() -> std::time::Duration {
+    if cfg!(test) { std::time::Duration::from_millis(250) } else { std::time::Duration::from_secs(WACHT_SECONDEN) }
+}
+
+/// Uitkomst van één poging om het goedgekeurde programma voor te krijgen.
+#[derive(Clone, Copy, Debug, PartialEq)]
+struct Poging {
+    voor: bool,
+    /// Kan dit systeem zelf een venster naar voren halen?
+    kan: bool,
+    /// Het programma heeft een venster dat een agent nooit bekijkt of bedient: waarom niet.
+    geweigerd: Option<&'static str>,
+}
+
 /// Wie op Goedkeuren klikt, heeft ARNET zelf voor staan; zonder dit stopte elke goedgekeurde reeks meteen. Haalt alleen
 /// het goedgekeurde programma naar voren, nooit een verboden venster, en alleen vóór de eerste stap: schuift er daarna
 /// iets voor, dan stopt de reeks zoals altijd. Lukt het niet, dan weigeren de gewone controles daarna.
-fn haal_voor(desk: &dyn Bureaublad, app_naam: &str) -> Result<bool, String> {
-    let past = |v: &Venster| verboden_venster(v).is_none() && hoort_bij(v, app_naam);
+fn haal_voor(desk: &dyn Bureaublad, app_naam: &str) -> Poging {
+    let geweigerd = std::cell::Cell::new(None);
+    let mag_wel = std::cell::Cell::new(false);
+    let past = |v: &Venster| {
+        if !hoort_bij(v, app_naam) {
+            return false;
+        }
+        let waarom = verboden_venster(v);
+        if waarom.is_some() && geweigerd.get().is_none() {
+            geweigerd.set(waarom);
+        }
+        mag_wel.set(mag_wel.get() || waarom.is_none());
+        waarom.is_none()
+    };
     if desk.venster_voor().is_ok_and(|v| past(&v)) {
-        return Ok(true);
+        return Poging { voor: true, kan: true, geweigerd: None };
     }
-    desk.naar_voren(&past)
+    let r = desk.naar_voren(&past);
+    let voor = r == Ok(true);
+    Poging { voor, kan: r.is_ok(), geweigerd: if voor || mag_wel.get() { None } else { geweigerd.get() } }
 }
 
-/// Zoals `haal_voor`, op het aangesloten bureaublad. `None` = dit systeem kan het niet (dan geldt de oude weg).
-fn haal_voor_aangesloten(app_naam: &str) -> Option<bool> {
+/// Zoals `haal_voor`, op het aangesloten bureaublad. `None` = er is geen bureaublad aangesloten.
+fn haal_voor_aangesloten(app_naam: &str) -> Option<Poging> {
     let slot = BUREAUBLAD.get_or_init(|| Mutex::new(None)).lock().unwrap_or_else(|e| e.into_inner());
-    let desk = slot.as_ref()?;
-    let past = |v: &Venster| verboden_venster(v).is_none() && hoort_bij(v, app_naam);
-    desk.naar_voren(&past).ok()
+    slot.as_ref().map(|desk| haal_voor(desk.as_ref(), app_naam))
+}
+
+/// Wachten tot het programma voor staat, hooguit `wachttijd`. Stopt meteen bij de noodstop. Tussendoor is het bureaublad
+/// vrij, en de gebruiker krijgt één melding wat er nodig is (als bureaubladmeldingen aan staan).
+fn wacht_tot_voor(paths: &Paths, settings: &Settings, app_naam: &str) -> Option<Poging> {
+    let begin = std::time::Instant::now();
+    let mut gemeld = false;
+    loop {
+        let p = haal_voor_aangesloten(app_naam)?;
+        if p.voor || emergency_active(paths) || begin.elapsed() >= wachttijd() {
+            return Some(p);
+        }
+        if !gemeld {
+            gemeld = true;
+            meld_wachten(settings, app_naam, p.geweigerd.is_some());
+        }
+        std::thread::sleep(if cfg!(test) { std::time::Duration::from_millis(50) } else { std::time::Duration::from_millis(500) });
+    }
+}
+
+fn meld_wachten(settings: &Settings, app_naam: &str, geweigerd: bool) {
+    if cfg!(test) || !settings.notify_desktop {
+        return;
+    }
+    let titel = format!("ARNET wacht op {app_naam}");
+    let tekst = if geweigerd {
+        format!("Zet in {app_naam} een leeg of ander document voor. Dit venster bekijkt of bedient ARNET nooit.")
+    } else {
+        format!("Klik op {app_naam}; dan gaat de goedgekeurde stap verder. Na {WACHT_SECONDEN} seconden stopt hij.")
+    };
+    std::thread::spawn(move || {
+        let _ = crate::notify::send_desktop(crate::notify::DESKTOP_PROGRAM, &titel, &tekst);
+    });
+}
+
+/// Uitleg voor de agent en de gebruiker. De titel staat er bewust niet in: die gaat anders mee naar het AI-model.
+fn geweigerd_tekst(app_naam: &str, waarom: &str) -> String {
+    format!("{app_naam} draait, maar heeft een venster of document voor staan dat ARNET niet toelaat. {waarom}. Vraag de gebruiker om in {app_naam} een leeg of ander document voor te zetten")
+}
+
+/// Vóór kijken en bedienen: het programma voor krijgen, en na het wachten opnieuw controleren of het nog mag.
+/// `Ok(false)` = het kwam niet voor; de gewone controles daarna zeggen wat er wel voor stond.
+fn klaar_voor(paths: &Paths, settings: &Settings, app_id: &str, app_naam: &str) -> Result<bool, String> {
+    let begin = std::time::Instant::now();
+    let Some(p) = wacht_tot_voor(paths, settings, app_naam) else { return Ok(false) };
+    if emergency_active(paths) {
+        return Err("Noodstop actief".into());
+    }
+    if let Some(waarom) = p.geweigerd {
+        return Err(geweigerd_tekst(app_naam, waarom));
+    }
+    // Er kan intussen iets zijn uitgezet of ingetrokken; dat geldt ook voor een stap die al stond te wachten.
+    if p.voor && begin.elapsed() >= std::time::Duration::from_secs(1) {
+        let live = crate::store::load_settings(paths)?;
+        poort(paths, &live, app_id, app_naam, "gedaan")?;
+    }
+    Ok(p.voor)
+}
+
+/// Meteen bij de klik op Goedkeuren, want dan staat ARNET zelf nog voor en staat Windows het wisselen toe. Doet verder
+/// niets: kijken en bedienen gebeurt pas in de goedgekeurde stap, met alle controles opnieuw.
+pub fn naar_voren_bij_goedkeuring(paths: &Paths, app_id: &str) -> Result<bool, String> {
+    let app = crate::desktop_apps::find(app_id).ok_or("Dit programma staat niet (meer) op deze computer")?;
+    naar_voren_met(paths, &crate::store::load_settings(paths)?, app_id, &app.name)
+}
+
+fn naar_voren_met(paths: &Paths, settings: &Settings, app_id: &str, app_naam: &str) -> Result<bool, String> {
+    poort(paths, settings, app_id, app_naam, "naar voren gehaald")?;
+    Ok(haal_voor_aangesloten(app_naam).is_some_and(|p| p.voor))
 }
 
 /// Titel en uitleg van de goedkeuring om te kijken: welk programma, en waar het beeld heen gaat.
@@ -269,6 +368,7 @@ pub fn kijk(paths: &Paths, settings: &Settings, wie: &str, app_id: &str, app_naa
     if !settings.aria_apps_allowed.iter().any(|a| a == app_id) {
         return Err(format!("{app_naam} staat niet op de lijst van programma's die bediend mogen worden (Instellingen → ARIA-acties)"));
     }
+    let voor = klaar_voor(paths, settings, app_id, app_naam).map_err(|e| format!("{e}. Er is geen beeld gebruikt"))?;
     let slot = BUREAUBLAD.get_or_init(|| Mutex::new(None)).lock().unwrap_or_else(|e| e.into_inner());
     let desk = slot.as_ref().ok_or("Meekijken kan alleen terwijl ARNET zelf open staat op een computer met een scherm (niet in de achtergronddienst)")?;
     let mag = |v: &Venster| -> Result<(), String> {
@@ -280,8 +380,7 @@ pub fn kijk(paths: &Paths, settings: &Settings, wie: &str, app_id: &str, app_naa
         }
         Ok(())
     };
-    let _ = haal_voor(desk.as_ref(), app_naam);
-    mag(&desk.venster_voor()?)?;
+    mag(&desk.venster_voor()?).map_err(|e| if voor { e } else { format!("{e}. ARNET heeft {WACHT_SECONDEN} seconden gewacht tot {app_naam} voor stond") })?;
     let beeld = desk.beeld()?;
     mag(&desk.venster_voor()?)?;
     if beeld.png.is_empty() || beeld.breedte == 0 || beeld.hoogte == 0 {
@@ -311,8 +410,6 @@ pub fn voer_uit(paths: &Paths, settings: &Settings, wie: &str, app_id: &str, app
     if !settings.aria_apps_allowed.iter().any(|a| a == app_id) {
         return Err(format!("{app_naam} staat niet op de lijst van programma's die bediend mogen worden (Instellingen → ARIA-acties)"));
     }
-    let slot = BUREAUBLAD.get_or_init(|| Mutex::new(None)).lock().unwrap_or_else(|e| e.into_inner());
-    let desk = slot.as_ref().ok_or("Bedienen kan alleen terwijl ARNET zelf open staat op een computer met een scherm (niet in de achtergronddienst)")?;
     // B310: in een browser typt een agent geen klantgegevens of sleutels (bijv. in de adresbalk naar een andere site).
     if is_browser(app_naam) {
         let sleutels = crate::gevoelig::sleutels();
@@ -322,7 +419,15 @@ pub fn voer_uit(paths: &Paths, settings: &Settings, wie: &str, app_id: &str, app
             }
         }
     }
-    let _ = haal_voor(desk.as_ref(), app_naam);
+    let kwam_voor = match klaar_voor(paths, settings, app_id, app_naam) {
+        Ok(v) => v,
+        Err(e) => {
+            append_log(paths, wie, "Bediening gestopt", &format!("{app_naam}: na 0 van {} stappen: {e}", stappen.len()))?;
+            return Err(format!("Gestopt na 0 van {} stappen: {e}. Er is niets bediend", stappen.len()));
+        }
+    };
+    let slot = BUREAUBLAD.get_or_init(|| Mutex::new(None)).lock().unwrap_or_else(|e| e.into_inner());
+    let desk = slot.as_ref().ok_or("Bedienen kan alleen terwijl ARNET zelf open staat op een computer met een scherm (niet in de achtergronddienst)")?;
     // B310: een klik moet binnen het venster van het programma vallen, anders raakt hij wat erachter of ernaast staat.
     // Alleen als het juiste, toegestane venster voor staat: nooit een beeld van een ander of verboden venster.
     let venster_ok = desk.venster_voor().is_ok_and(|v| verboden_venster(&v).is_none() && hoort_bij(&v, app_naam));
@@ -373,7 +478,8 @@ pub fn voer_uit(paths: &Paths, settings: &Settings, wie: &str, app_id: &str, app
         }
         Err(e) => {
             append_log(paths, wie, "Bediening gestopt", &format!("{app_naam}: na {gedaan} van {} stappen: {e}", stappen.len()))?;
-            Err(format!("Gestopt na {gedaan} van {} stappen: {e}. {zichtbaar}", stappen.len()))
+            let gewacht = if kwam_voor { String::new() } else { format!(" ARNET heeft {WACHT_SECONDEN} seconden gewacht tot {app_naam} voor stond.") };
+            Err(format!("Gestopt na {gedaan} van {} stappen: {e}.{gewacht} {zichtbaar}", stappen.len()))
         }
     }
 }
@@ -442,22 +548,21 @@ pub fn openen_met(paths: &Paths, settings: &Settings, wie: &str, app: &crate::de
     poort(paths, settings, &app.id, &app.name, "geopend")?;
     let allowed = &settings.aria_apps_allowed;
     // Windows: op het venster zelf, want het proces heet vaak anders dan het programma ("Google Chrome" draait als chrome).
-    if let Some(al_voor) = haal_voor_aangesloten(&app.name) {
-        let mut vooraan = al_voor;
+    if let Some(mut p) = haal_voor_aangesloten(&app.name).filter(|p| p.kan) {
         let mut gestart = String::new();
-        if !vooraan {
-            gestart = format!("{} ", crate::desktop_apps::launch_with(app, allowed, wacht, dirs)?.message);
-            for _ in 0..10 {
-                std::thread::sleep(std::time::Duration::from_millis(500));
-                if haal_voor_aangesloten(&app.name) == Some(true) {
-                    vooraan = true;
-                    break;
-                }
+        if !p.voor {
+            // Heeft het al een (verboden) venster, dan draait het al en hoeft het niet nog eens te starten.
+            if p.geweigerd.is_none() {
+                gestart = format!("{} ", crate::desktop_apps::launch_with(app, allowed, wacht, dirs)?.message);
             }
+            p = wacht_tot_voor(paths, settings, &app.name).unwrap_or(p);
         }
+        let vooraan = p.voor;
         append_log(paths, wie, "Programma geopend", &format!("{}: {}", app.name, if vooraan { "voorgrond" } else { "niet bevestigd" }))?;
         return Ok(if vooraan {
             format!("{gestart}{} staat vooraan (gecontroleerd).", app.name)
+        } else if let Some(waarom) = p.geweigerd {
+            format!("{gestart}{}.", geweigerd_tekst(&app.name, waarom))
         } else {
             format!("{gestart}Of {} vooraan staat, is niet bevestigd. Bekijken en bedienen controleren dat zelf vóór elke stap.", app.name)
         });
@@ -616,6 +721,72 @@ pub(crate) mod tests {
         }
     }
 
+    #[test]
+    fn b478_een_goedgekeurde_stap_wacht_tot_het_programma_voor_staat() {
+        let _g = SLOT.lock().unwrap_or_else(|e| e.into_inner());
+        let (_d, p) = paden();
+        let claude = || Venster { app: "claude".into(), titel: "Claude".into() };
+        let bank = || Venster { app: "Kladblok".into(), titel: "bunq gateway.php - Kladblok".into() };
+        let zet = |voor: Venster, erachter: Vec<Venster>| {
+            let nep = Arc::new(Nep { venster: Mutex::new(voor), erachter, scherm_verandert: true, beeld: Mutex::new(Some(proefbeeld())), ..Nep::default() });
+            sluit_aan(Some(Box::new(Deel(nep.clone()))));
+            nep
+        };
+        let later = |nep: &Arc<Nep>, v: Venster| {
+            let nep = nep.clone();
+            std::thread::spawn(move || {
+                std::thread::sleep(std::time::Duration::from_millis(100));
+                *nep.venster.lock().unwrap() = v;
+            })
+        };
+        // Er staat iets anders voor; de gebruiker klikt even later op het programma: de stap gaat alsnog door.
+        let nep = zet(claude(), vec![]);
+        let t = later(&nep, Venster::default());
+        assert!(kijk(&p, &aan(), "QA", "linux:kladblok", "Kladblok").is_ok());
+        t.join().unwrap();
+        let nep = zet(claude(), vec![]);
+        let t = later(&nep, Venster::default());
+        assert!(voer_uit(&p, &aan(), "QA", "linux:kladblok", "Kladblok", &stappen()).unwrap().contains("3 van 3"));
+        t.join().unwrap();
+        // Een bankdocument wordt niet bekeken, ook niet na wachten; met een ander document ervoor wel.
+        let nep = zet(bank(), vec![]);
+        let fout = kijk(&p, &aan(), "QA", "linux:kladblok", "Kladblok").unwrap_err();
+        assert!(fout.contains("bankieren") && !fout.contains("bunq"), "{fout}");
+        assert_eq!(*nep.beelden.lock().unwrap(), 0);
+        let nep = zet(bank(), vec![]);
+        let t = later(&nep, Venster::default());
+        assert!(kijk(&p, &aan(), "QA", "linux:kladblok", "Kladblok").is_ok());
+        t.join().unwrap();
+        // Noodstop tijdens het wachten: er gebeurt niets meer, ook al komt het programma daarna voor.
+        let nep = zet(claude(), vec![]);
+        let (p2, n2) = (p.clone(), nep.clone());
+        let t = std::thread::spawn(move || {
+            std::thread::sleep(std::time::Duration::from_millis(100));
+            crate::store::set_emergency_stop(&p2, true, "test").unwrap();
+            *n2.venster.lock().unwrap() = Venster::default();
+        });
+        assert!(voer_uit(&p, &aan(), "QA", "linux:kladblok", "Kladblok", &stappen()).unwrap_err().contains("Noodstop"));
+        t.join().unwrap();
+        assert!(nep.gedaan.lock().unwrap().is_empty());
+        sluit_aan(None);
+    }
+
+    #[test]
+    fn b478_bij_goedkeuren_komt_alleen_een_toegestaan_programma_naar_voren() {
+        let _g = SLOT.lock().unwrap_or_else(|e| e.into_inner());
+        let (_d, p) = paden();
+        let arnet = || Venster { app: "arnet-command-center".into(), titel: "ARNET Command Center".into() };
+        let nep = Arc::new(Nep { venster: Mutex::new(arnet()), erachter: vec![Venster::default()], ..Nep::default() });
+        sluit_aan(Some(Box::new(Deel(nep.clone()))));
+        assert!(naar_voren_met(&p, &Settings { computer_control: false, ..aan() }, "linux:kladblok", "Kladblok").is_err());
+        assert!(naar_voren_met(&p, &aan(), "linux:anders", "Kladblok").is_err());
+        assert_eq!(*nep.venster.lock().unwrap(), arnet(), "niets naar voren gehaald");
+        assert_eq!(naar_voren_met(&p, &aan(), "linux:kladblok", "Kladblok"), Ok(true));
+        assert_eq!(*nep.venster.lock().unwrap(), Venster::default());
+        assert!(nep.gedaan.lock().unwrap().is_empty() && *nep.beelden.lock().unwrap() == 0, "alleen naar voren, verder niets");
+        sluit_aan(None);
+    }
+
     /// Wie op Goedkeuren klikt heeft ARNET voor staan: dan haalt ARNET alleen het goedgekeurde programma naar voren.
     #[test]
     fn b467_na_goedkeuren_komt_alleen_het_goedgekeurde_programma_naar_voren() {
@@ -634,8 +805,14 @@ pub(crate) mod tests {
         assert_eq!(*nep.venster.lock().unwrap(), Venster::default(), "niet het inlogvenster en niet Chrome");
         // Alleen een ander programma of een wachtwoordvenster: er gebeurt niets.
         let (fout, nep) = doe(vec![ander(), inlog()], None);
-        assert!(fout.unwrap_err().contains("ARNET zelf wordt nooit"));
+        let fout = fout.unwrap_err();
+        assert!(fout.contains("Kladblok draait, maar") && fout.contains("wachtwoord") && fout.contains("leeg of ander document"), "{fout}");
+        assert!(!fout.contains("Wachtwoord invoeren"), "de titel gaat niet mee naar het AI-model: {fout}");
         assert!(nep.gedaan.lock().unwrap().is_empty());
+        // Het programma heeft geen venster: gezegd wordt wat er voor stond en dat er gewacht is.
+        let (fout, _) = doe(vec![ander()], None);
+        let fout = fout.unwrap_err();
+        assert!(fout.contains("ARNET zelf wordt nooit") && fout.contains("seconden gewacht"), "{fout}");
         // Schuift er halverwege iets voor, dan stopt de reeks: er wordt niet opnieuw naar voren gehaald.
         let (fout, nep) = doe(vec![Venster::default()], Some((1, ander())));
         assert!(fout.unwrap_err().contains("Gestopt na 1 van 3"));

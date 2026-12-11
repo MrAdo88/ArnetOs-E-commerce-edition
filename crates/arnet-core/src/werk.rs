@@ -2043,6 +2043,15 @@ fn item_saw(conn: &Connection, item: i64, child: i64) -> Result<bool, String> {
         .map_err(err)
 }
 
+/// Welk programma hoort bij deze wachtende goedkeuring (B478)? Alleen voor openen, kijken en bedienen. Vraag dit vóór
+/// het beslissen: daarna haalt de werkmotor de wachtende stap weg.
+pub fn programma_bij_goedkeuring(conn: &Connection, approval_id: i64) -> Option<String> {
+    let pending: String = conn.query_row("SELECT pending FROM work_items WHERE approval_id = ?1 AND pending IS NOT NULL", [approval_id], |r| r.get(0)).ok()?;
+    let v: Value = serde_json::from_str(&pending).ok()?;
+    let app = text(&v["invoer"], "programma");
+    (["computer.openen", "computer.kijken", "computer.bedienen"].contains(&text(&v, "naam")) && !app.is_empty()).then(|| app.to_string())
+}
+
 /// Kan deze agent programma's bekijken en bedienen (het recht bestanden: lezen en uitvoeren)?
 pub(crate) fn mag_bedienen(cfg: &agentconfig::AgentConfig) -> bool {
     cfg.tools.get("bestanden").is_some_and(|o| ["lezen", "uitvoeren"].iter().all(|w| o.iter().any(|x| x == w)))
@@ -4576,6 +4585,8 @@ mod tests {
         step(&conn, &p, &ai(vec![kijk.clone()]), &Endpoints::default()).unwrap();
         let a = approvals::get(&conn, get(&conn, item.id).unwrap().approval_id.unwrap()).unwrap();
         assert!(a.title.contains("Meekijken naar het venster van"), "{}", a.title);
+        assert_eq!(programma_bij_goedkeuring(&conn, a.id).as_deref(), Some("linux:kladblok"));
+        assert_eq!(programma_bij_goedkeuring(&conn, a.id + 999), None);
         assert!(a.detail.contains("Waar staat de knop Opslaan?") && a.detail.contains("persoonlijke gegevens"), "{}", a.detail);
         assert_eq!(*nep.beelden.lock().unwrap(), 0);
         // Na goedkeuring: eerst vragen of het model beelden kan zien, dan het beeld met de vraag meesturen.
