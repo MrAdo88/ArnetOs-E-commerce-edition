@@ -483,6 +483,14 @@ export const ar: Record<Key, string> = {
   "aria.app.rekenmachine": "الآلة الحاسبة",
   "aria.app.teksteditor": "محرر النصوص",
   "aria.openFile": "فتح",
+  "aria.full.on": "الوصول الكامل مفعّل حتى إغلاق ARNET. يمكن لـ ARIA الآن تشغيل أي برنامج والتحكم فيه وفتح أي ملف. ما زالت المثبّتات والسكربتات تحتاج نقرة على \"افتح على أي حال\"؛ وتبقى مجلدات النظام وملفات كلمات المرور مغلقة. الإرسال والدفع والحذف ما زالت تحتاج موافقة.",
+  "aria.full.off": "تم إيقاف الوصول الكامل.",
+  "aria.full.bar": "الوصول الكامل مفعّل (حتى إغلاق ARNET)",
+  "aria.full.barOff": "إيقاف",
+  "aria.full.give": "منح وصول كامل",
+  "aria.allowedTyped": "أصبح {name} في قائمة البرامج التي يمكن لـ ARIA تشغيلها.",
+  "aria.allowUnknown": "لا أجد برنامجًا باسم \"{name}\" على هذا الكمبيوتر.",
+  "aria.openAnyway": "افتح على أي حال",
   "aria.startProgram": "تشغيل {name}",
 
   // Foutmeldingen

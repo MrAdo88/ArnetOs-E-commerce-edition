@@ -5,7 +5,7 @@ import { cleanup, fireEvent, render, screen, waitFor, within } from "@testing-li
 import { App } from "../App";
 import { createMockBackend } from "./api";
 import { ariaPageStateOf } from "./mock";
-import { ariaRecordText, confirmAction, contextFrom, mergeContext, openFoundFile, pickFile, parseAriaCommand, resumeIndex, runAriaSteps, searchTermOf, shortcutProgram, unrunnableMessage, undoMove, type AriaDeps, type AriaStep } from "./ariaActies";
+import { ariaRecordText, confirmAction, contextFrom, mergeContext, openFoundFile, pickFile, parseAriaCommand, resumeIndex, runAriaSteps, parseAccessCommand, searchTermOf, shortcutProgram, unrunnableMessage, undoMove, type AriaDeps, type AriaStep } from "./ariaActies";
 import { allowedPages, type Page } from "./navigatie";
 import type { Backend } from "./api";
 
@@ -1722,5 +1722,27 @@ describe("B482: gesprek 12-12 (Google, scrollen, WordPad)", () => {
     expect(unrunnableMessage("open WordPad")).toContain('geen programma "WordPad"');
     expect(unrunnableMessage("open WordPad")).toContain("Windows 11");
     expect(unrunnableMessage("toon mijn bestellingen")).toContain("Dit kon ik niet uitvoeren");
+  });
+});
+
+describe("B483: volledige toegang en toestaan in de chat", () => {
+  it("herkent getypte toegang", () => {
+    expect(parseAccessCommand("Geef ARIA volledige toegang tot mijn computer")).toEqual({ kind: "full", on: true });
+    expect(parseAccessCommand("ik keur volledige toegang goed")).toEqual({ kind: "full", on: true });
+    expect(parseAccessCommand("zet volledige toegang uit")).toEqual({ kind: "full", on: false });
+    expect(parseAccessCommand("trek de volledige toegang in")).toEqual({ kind: "full", on: false });
+    expect(parseAccessCommand("hierbij keur ik wordpad goed als programma")).toEqual({ kind: "allowApp", name: "wordpad" });
+    expect(parseAccessCommand("sta Notepad++ toe")).toEqual({ kind: "allowApp", name: "notepad++" });
+    expect(parseAccessCommand("keur het goed")).toBeNull();
+    expect(parseAccessCommand("wat is volledige toegang?")).toBeNull();
+    expect(parseAccessCommand("ik wil dat aria volledige toegang heeft")).toBeNull();
+  });
+  it("de noodstop zet volledige toegang uit en houdt hem uit", async () => {
+    const backend = createMockBackend();
+    await backend.ariaSetFullAccess(true, "test");
+    expect(await backend.ariaFullAccess()).toBe(true);
+    await backend.setEmergencyStop(true, "test");
+    expect(await backend.ariaFullAccess()).toBe(false);
+    await expect(backend.ariaSetFullAccess(true, "test")).rejects.toContain("noodstop");
   });
 });

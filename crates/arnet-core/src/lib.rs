@@ -81,6 +81,7 @@ pub mod arnet_broncode;
 pub mod broncode_github;
 pub mod capabilities;
 pub mod injectie;
+pub mod volledige_toegang;
 pub mod intentie;
 pub mod koppelingcheck;
 pub mod gevoelig;

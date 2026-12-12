@@ -281,9 +281,9 @@ pub(crate) fn bediening_feit(conn: &Connection, settings: &Settings, apps: &[cra
         })
         .map(|a| format!("{} ({})", a.id, a.name))
         .collect();
-    let namen: Vec<&str> = apps.iter().filter(|a| settings.aria_apps_allowed.iter().any(|x| x == &a.id) && crate::desktop_apps::nooit_bedienen(&a.name).is_none()).map(|a| a.name.as_str()).collect();
+    let namen: Vec<&str> = apps.iter().filter(|a| crate::volledige_toegang::app_mag(&settings.aria_apps_allowed, &a.id) && crate::desktop_apps::nooit_bedienen(&a.name).is_none()).map(|a| a.name.as_str()).collect();
     let mut mist: Vec<&str> = Vec::new();
-    if !settings.computer_control {
+    if !crate::volledige_toegang::bedienen_mag(settings) {
         mist.push("de schakelaar 'Bediening met muis en toetsenbord' aanzetten bij Instellingen → Computertoegang");
     }
     if namen.is_empty() {
@@ -293,10 +293,17 @@ pub(crate) fn bediening_feit(conn: &Connection, settings: &Settings, apps: &[cra
         mist.push("een agent het recht 'Bestanden op deze computer' (lezen en uitvoeren) geven bij Agents → Instellingen");
     }
     format!(
-        "- Programma's op deze computer bedienen (muis, toetsenbord, een beeld van een venster bekijken): {}. Toegestane programma's: {}. Een ander programma staat de gebruiker zelf toe bij Instellingen → ARIA-acties (kies het programma en klik op Toestaan), of door in de chat 'open <programma>' te zeggen en op Toestaan te klikken. \
+        "- Programma's op deze computer bedienen (muis, toetsenbord, een beeld van een venster bekijken): {}. Toegestane programma's: {}. Een ander programma staat de gebruiker zelf toe bij Instellingen → ARIA-acties (kies het programma en klik op Toestaan), of door in de chat 'open <programma>' te zeggen en op Toestaan te klikken, of door te typen 'ik keur <programma> goed'. \
+Wil de gebruiker niet elk programma apart toestaan, dan zegt hij in de chat 'geef ARIA volledige toegang': tot ARNET afsluit mag ARIA dan elk programma starten en bedienen en elk bestand openen (installers en scripts vragen nog een klik, systeemmappen en wachtwoordbestanden blijven dicht). Alleen de gebruiker kan dat aanzetten, nooit ARIA zelf. \
 Specialisten die dit mogen: {}.{}",
         if mist.is_empty() { "klaar voor gebruik" } else { "bestaat, maar kan nu nog niet" },
-        if namen.is_empty() { "nog geen".to_string() } else { namen.join(", ") },
+        if crate::volledige_toegang::aan() {
+            "alle geïnstalleerde programma's (de gebruiker gaf in de chat volledige toegang, tot ARNET afsluit; terminals en ARNET zelf uitgezonderd)".to_string()
+        } else if namen.is_empty() {
+            "nog geen".to_string()
+        } else {
+            namen.join(", ")
+        },
         if wie.is_empty() { "nog geen".to_string() } else { wie.join(", ") },
         if mist.is_empty() { String::new() } else { format!(" De gebruiker moet eerst zelf: {}.", mist.join("; ")) },
     )

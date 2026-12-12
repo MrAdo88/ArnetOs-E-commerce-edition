@@ -2766,15 +2766,59 @@ export function unrunnableMessage(action: string): string {
   return `Dit kon ik niet uitvoeren: "${action}". Misschien staat het programma of de map niet bij Instellingen → ARIA-acties.`;
 }
 
-/** Een gevonden bestand openen (na een klik van de gebruiker); geeft de uitkomst als tekst. */
-export async function openFoundFile(backend: Backend, file: AriaFoundFile, lang: "nl" | "en" | "ar"): Promise<{ ok: boolean; message: string }> {
+/** B483: wat de gebruiker zelf typt over toegang. Nooit uit een handeling van de AI: de chat roept dit alleen aan
+ *  voor getypte of gesproken tekst van de gebruiker. */
+export type AccessCommand = { kind: "full"; on: boolean } | { kind: "allowApp"; name: string };
+
+export function parseAccessCommand(text: string): AccessCommand | null {
+  const t = text
+    .trim()
+    .toLowerCase()
+    .replace(/[.!?]+$/, "")
+    .replace(/^(?:(?:hey|hoi|oké|oke|ok)[,\s]+)?(?:aria|arnet)[,\s]+/, "")
+    .replace(/^(?:hierbij|bij\s+deze|ja)[,\s]+/, "")
+    .trim();
+  const wie = "(?:je|jou|aria|arnet|haar)";
+  const pc = "(?:\\s+(?:tot|op|over|van|voor)\\s+(?:mijn|de|deze|m'n)\\s+(?:computer|pc|laptop|bestanden))?";
+  const on = [
+    new RegExp(`^(?:ik\\s+)?(?:geef|gun|verleen)\\s+${wie}\\s+(?:nu\\s+)?(?:de\\s+)?volledige\\s+toegang${pc}$`),
+    new RegExp(`^${wie}\\s+(?:mag|krijgt)\\s+(?:nu\\s+)?volledige\\s+toegang${pc}(?:\\s+hebben)?$`),
+    new RegExp(`^(?:ik\\s+)?(?:keur|geef)\\s+(?:de\\s+)?volledige\\s+toegang${pc}\\s+(?:goed|aan\\s+${wie})$`),
+    new RegExp(`^(?:zet|activeer)\\s+(?:de\\s+)?volledige\\s+toegang(?:\\s+aan)?$`),
+    new RegExp(`^volledige\\s+toegang\\s+aan$`),
+    /^(?:give|grant)\s+(?:aria\s+)?full\s+access(?:\s+to\s+my\s+computer)?$/,
+  ];
+  const off = [
+    /^(?:zet\s+)?(?:de\s+)?volledige\s+toegang\s+uit$/,
+    /^(?:trek|haal)\s+(?:de\s+)?volledige\s+toegang\s+(?:in|weg)$/,
+    /^(?:stop|be[eë]indig)\s+(?:de\s+)?volledige\s+toegang$/,
+    /^(?:revoke|remove)\s+full\s+access$/,
+  ];
+  if (on.some((re) => re.test(t))) return { kind: "full", on: true };
+  if (off.some((re) => re.test(t))) return { kind: "full", on: false };
+  const allow =
+    /^(?:(?:ik\s+)?keur\s+(?:ik\s+)?|keur\s+)(.{2,40}?)\s+goed(?:\s+als\s+(?:programma|app))?$/.exec(t) ??
+    /^(?:ik\s+)?(?:sta|sta\s+ik)\s+(.{2,40}?)\s+toe(?:\s+als\s+(?:programma|app))?$/.exec(t) ??
+    /^(?:ik\s+)?geef\s+(?:toestemming|goedkeuring)\s+(?:voor|aan)\s+(?:het\s+programma\s+)?(.{2,40})$/.exec(t) ??
+    /^(?:allow|approve)\s+(.{2,40}?)(?:\s+as\s+(?:a\s+)?(?:program|app))?$/.exec(t);
+  if (allow) {
+    const name = allow[1].replace(/^(?:het\s+programma|programma|de\s+app|app)\s+/, "").trim();
+    if (!/^(?:het|dit|deze|dat|alles|alle|maar|ze|hem|volledige\s+toegang)$/.test(name)) return { kind: "allowApp", name };
+  }
+  return null;
+}
+
+/** Een gevonden bestand openen (na een klik van de gebruiker); geeft de uitkomst als tekst. B483: `confirm` als het een
+ *  installer of script is die ook met volledige toegang eerst een klik vraagt (de knop Toch openen). */
+export async function openFoundFile(backend: Backend, file: AriaFoundFile, lang: "nl" | "en" | "ar", confirmed = false): Promise<{ ok: boolean; message: string; confirm?: boolean }> {
   try {
-    await backend.ariaOpenFile(file.path);
+    await backend.ariaOpenFile(file.path, confirmed);
     await backend.ariaLog("bestand", file.name, "onbekend", "doorgegeven aan het systeem").catch(() => undefined);
     return { ok: true, message: translate(lang, "aria.fileAsked", { name: file.name }) };
   } catch (e) {
     const msg = typeof e === "string" ? e : e instanceof Error ? e.message : String(e);
-    await backend.ariaLog("bestand", file.name, /geen programma|bekende mappen|noodstop|staat uit/.test(msg) ? "geblokkeerd" : "mislukt", msg).catch(() => undefined);
+    if (msg.startsWith("BEVESTIGEN: ")) return { ok: false, message: msg.slice("BEVESTIGEN: ".length), confirm: true };
+    await backend.ariaLog("bestand", file.name, /geen programma|bekende mappen|noodstop|staat uit|systeemmap|wachtwoorden/.test(msg) ? "geblokkeerd" : "mislukt", msg).catch(() => undefined);
     return { ok: false, message: msg };
   }
 }
