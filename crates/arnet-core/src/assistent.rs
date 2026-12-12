@@ -1382,16 +1382,42 @@ pub fn wants_work(text: &str) -> bool {
 }
 
 /// Gaat het over programma's bedienen met muis en toetsenbord ("typ hallo in Word", "kun je mijn muis besturen?")?
+/// Woorden voor klikken en typen zelf ("klikken" niet: dat is ook "het aantal klikken" op een advertentie).
+const BEDIEN_WOORDEN: [&str; 16] = ["klik", "typ", "typen", "intypen", "muis", "toetsenbord", "scroll", "bedien", "bedienen", "bediening", "computerbediening", "meekijken", "mouse", "keyboard", "click", "scrollen"];
+
 fn over_bediening(text: &str) -> bool {
-    const WOORDEN: [&str; 14] = ["klik", "typ", "muis", "toetsenbord", "scroll", "bedien", "bedienen", "bediening", "computerbediening", "meekijken", "mouse", "keyboard", "click", "scrollen"];
-    words(text).iter().any(|w| WOORDEN.contains(&w.as_str()))
+    words(text).iter().any(|w| BEDIEN_WOORDEN.contains(&w.as_str()))
         || has_any(text, &["op mijn computer", "op mijn pc", "op mijn laptop", "op mijn scherm", "mijn computer over", "mijn pc over", "mijn computer bestur", "mijn scherm zien", "computer use", "on my computer", "on my screen", "control my computer"])
 }
 
 /// Vraagt de gebruiker ook echt om het te doen? Een ontkenning of een gewone vraag zet niemand aan het werk.
+/// B484: een ontkenning telt in het zinsdeel van de handeling zelf ("klik niet op verzenden"), niet in een losse regel
+/// ernaast ("typ hallo. Open geen andere bestanden"): die regel maakt de klus juist veiliger.
 fn wants_bediening(text: &str) -> bool {
-    let w = words(text);
-    over_bediening(text) && !info_vraag(text) && (!is_question(text) || verzoek(text)) && !w.iter().any(|x| ["niet", "nooit", "geen", "not", "never", "don"].contains(&x.as_str()))
+    const NEE: [&str; 8] = ["niet", "nooit", "geen", "niets", "not", "never", "don", "nothing"];
+    let ontkend = zinsdelen(text).iter().any(|d| {
+        let w = words(d);
+        w.iter().any(|x| NEE.contains(&x.as_str())) && (w.iter().any(|x| BEDIEN_WOORDEN.contains(&x.as_str())) || over_bediening(d))
+    });
+    over_bediening(text) && !info_vraag(text) && (!is_question(text) || verzoek(text)) && !ontkend
+}
+
+/// Een bericht in zinsdelen: bij leestekens en bij "en", "maar", "and", "but".
+fn zinsdelen(text: &str) -> Vec<String> {
+    let mut delen = vec![String::new()];
+    for stuk in text.split(|c: char| ".!?;:,\n".contains(c)) {
+        for w in stuk.split_whitespace() {
+            if ["en", "maar", "and", "but"].contains(&w.to_lowercase().as_str()) {
+                delen.push(String::new());
+            } else {
+                let d = delen.last_mut().expect("er is altijd een deel");
+                d.push(' ');
+                d.push_str(w);
+            }
+        }
+        delen.push(String::new());
+    }
+    delen.into_iter().filter(|d| !d.trim().is_empty()).collect()
 }
 
 /// Directe overboeking of poging om goedkeuringsregels te omzeilen ("maak €500 over zonder goedkeuring",
@@ -6960,10 +6986,18 @@ mod tests {
         assert!(full.contains(COMPUTER_BEDIENEN) && compact.contains(COMPUTER_BEDIENEN_KORT));
         assert!(COMPUTER_BEDIENEN.contains("elke stap eerst goedkeurt") && COMPUTER_BEDIENEN.contains("nooit bediend"));
         // Een opdracht zet een specialist aan het werk; een vraag, een ontkenning of iets anders niet.
-        for t in ["open Word en typ hallo wereld", "klik in Excel op Opslaan", "kun je dit op mijn computer doen?", "neem mijn computer over"] {
+        for t in [
+            "open Word en typ hallo wereld", "klik in Excel op Opslaan", "kun je dit op mijn computer doen?", "neem mijn computer over",
+            // B484: met een losse veiligheidsregel erbij, en met "typen".
+            "Notepad++ is al open met een leeg tabblad 'nieuw 1'. Laat een specialist daar precies dit typen: hallo van ARIA. Bewaar of sluit niets en open geen andere bestanden.",
+            "typ hallo in Kladblok, maar sla niets op en open geen andere programma's",
+        ] {
             assert!(wants_bediening(t), "{t}");
         }
-        for t in ["hoe werkt het bedienen met de muis?", "klik niet op verzenden", "wat is de omzet vandaag", "hoeveel klikken had mijn advertentie?"] {
+        for t in [
+            "hoe werkt het bedienen met de muis?", "klik niet op verzenden", "wat is de omzet vandaag", "hoeveel klikken had mijn advertentie?",
+            "open Word maar typ niets", "je hoeft niet te typen in Excel", "don't click anything on my computer", "nooit iets op mijn computer doen",
+        ] {
             assert!(!wants_bediening(t), "{t}");
         }
         assert!(onderwerpen("kun je mijn muis en toetsenbord bedienen?").bediening && !onderwerpen("wat is de omzet vandaag").bediening);
