@@ -99,7 +99,7 @@ export type AriaStep =
   | { type: "terminalRun"; command: string; folder: string | null; reason: string }
   /** B277: interactief browsen (link volgen vanaf gelezen pagina, terug/vooruit/herladen, bladwijzers). */
   | { type: "followLink"; index: number; url: string; text: string }
-  | { type: "browserNav"; action: "terug" | "vooruit" | "herladen" }
+  | { type: "browserNav"; action: "terug" | "vooruit" | "herladen" | "omlaag" | "omhoog" }
   | { type: "bookmarkSave" }
   | { type: "bookmarkList" }
   /** B277: webshop voorraad- en aanvuladvies (alleen lezen) en prijs/voorraad/status voorstellen (altijd met bevestiging). */
@@ -566,7 +566,10 @@ const ARNET_SRC_RESTORE_RE =
 const ARNET_SRC_EDIT_RE =
   /^(?:vervang|pas|wijzig|replace)\s+(?:in\s+)?(?:(?:het|the)\s+)?(?:arnetos|arnet\s*os)\s+(?:broncode\s+)?(?:bestand|file)\s+([a-z0-9_./\\-]{3,160})\s+"([^"]{1,500})"\s+(?:door|aan\s+naar|naar|with|to)\s+"([^"]{0,500})"$/i;
 
-const BROWSER_NAV_RE: [RegExp, "terug" | "vooruit" | "herladen"][] = [
+const BROWSER_NAV_RE: [RegExp, "terug" | "vooruit" | "herladen" | "omlaag" | "omhoog"][] = [
+  // B480: "scroll naar beneden" in de ARNET Browser.
+  [/^(?:scroll|scrol|blader|ga)\s+(?:(?:verder\s+)?(?:naar\s+)?(?:beneden|onder|omlaag)|down)(?:\s+(?:op|in)\s+(?:de\s+)?(?:pagina|browser))?$|^scroll\s+down$/, "omlaag"],
+  [/^(?:scroll|scrol|blader|ga)\s+(?:(?:terug\s+)?(?:naar\s+)?(?:boven|omhoog)|up)(?:\s+(?:op|in)\s+(?:de\s+)?(?:pagina|browser))?$|^scroll\s+up$/, "omhoog"],
   [/^(?:ga\s+terug(?:\s+in\s+(?:de\s+)?browser)?|vorige\s+(?:web)?pagina|go\s+back(?:\s+in\s+(?:the\s+)?browser)?|previous\s+page)$/, "terug"],
   [/^(?:ga\s+vooruit(?:\s+in\s+(?:de\s+)?browser)?|volgende\s+(?:web)?pagina|go\s+forward(?:\s+in\s+(?:the\s+)?browser)?|next\s+page)$/, "vooruit"],
   [/^(?:herlaad|ververs|reload|refresh)\s+(?:(?:deze|de|this|the)\s+)?(?:web)?(?:pagina|page|tab|tabblad)$/, "herladen"],
@@ -2122,7 +2125,7 @@ export async function runAriaSteps(steps: AriaStep[], d: AriaDeps): Promise<Aria
         } else {
           if (tab.label.startsWith("embed-")) await d.backend.browserEmbedAction(tab.label, step.action);
           else await d.backend.browserAction(tab.label, step.action);
-          const labels = { terug: "teruggegaan naar de vorige pagina", vooruit: "vooruitgegaan naar de volgende pagina", herladen: "de pagina herladen" };
+          const labels = { terug: "teruggegaan naar de vorige pagina", vooruit: "vooruitgegaan naar de volgende pagina", herladen: "de pagina herladen", omlaag: "naar beneden gescrold", omhoog: "naar boven gescrold" };
           r = { step, outcome: "gelukt", message: `In de ARNET Browser ${labels[step.action]}.` };
           await log("website", `browser ${step.action}`, "gelukt", tab.url);
         }
@@ -2180,8 +2183,11 @@ export async function runAriaSteps(steps: AriaStep[], d: AriaDeps): Promise<Aria
           const state = await d.backend.ariaPageState(seen.url);
           const sameSite = state.host === host || state.host.endsWith(`.${host.split(".").slice(-2).join(".")}`);
           if (state.login_required) r = { step, outcome: "inloggen", message: t("aria.siteLogin", { name: host }) };
-          else if (sameSite) r = { step, outcome: "gelukt", message: t("aria.siteOk", { name: host }) };
-          else r = { step, outcome: "onbekend", message: t("aria.siteElsewhere", { name: host, host: state.host }) };
+          else if (sameSite) {
+            // B480: "ga naar https://www.google.com/search?q=rtlnieuws" zocht al; zonder de zoekterm dacht ARIA dat er niets was ingetypt.
+            const q = searchTermOf(url);
+            r = { step, outcome: "gelukt", message: q ? t("aria.siteSearchOk", { name: host, q }) : t("aria.siteOk", { name: host }) };
+          } else r = { step, outcome: "onbekend", message: t("aria.siteElsewhere", { name: host, host: state.host }) };
         }
         await log("website", host, r.outcome, url);
       } else if (step.type === "project") {
@@ -2732,6 +2738,32 @@ export function shortcutProgram(name: string): string | null {
   const m = /^(.{1,60})\.lnk$/i.exec(name.trim());
   const prog = m?.[1].replace(/\s*-\s*(?:snelkoppeling|shortcut)$/i, "").trim();
   return prog && /^[\p{L}\p{N}][\p{L}\p{N} ._+-]*$/u.test(prog) ? prog : null;
+}
+
+/** B480: de zoekterm in een zoekadres (google.com/search?q=…, bing, duckduckgo, youtube), anders null. */
+export function searchTermOf(url: string): string | null {
+  try {
+    const u = new URL(url);
+    for (const k of ["q", "query", "search_query", "p"]) {
+      const v = u.searchParams.get(k)?.trim();
+      if (v) return v.slice(0, 120);
+    }
+  } catch {
+    /* geen geldig adres */
+  }
+  return null;
+}
+
+/** B480: wat de AI vroeg, kon ARIA niet uitvoeren. Bij "open X" zonder bekend programma zeggen dat X niet op deze
+ *  computer gevonden is (WordPad zit niet meer in Windows 11), in plaats van te gokken dat het niet is toegestaan. */
+export function unrunnableMessage(action: string): string {
+  const m = /^(?:open|start)\s+(?:het\s+programma\s+)?(.{2,60})$/i.exec(action.trim());
+  if (m && !/[/\\:]/.test(m[1])) {
+    const name = m[1].trim();
+    const extra = /^(?:wordpad|write)$/i.test(name) ? " WordPad zit niet meer in nieuwere versies van Windows 11; Kladblok of Notepad++ kan hetzelfde." : "";
+    return `Ik vind geen programma "${name}" op deze computer (niet in het Startmenu), dus openen of toestaan kan niet.${extra}`;
+  }
+  return `Dit kon ik niet uitvoeren: "${action}". Misschien staat het programma of de map niet bij Instellingen → ARIA-acties.`;
 }
 
 /** Een gevonden bestand openen (na een klik van de gebruiker); geeft de uitkomst als tekst. */

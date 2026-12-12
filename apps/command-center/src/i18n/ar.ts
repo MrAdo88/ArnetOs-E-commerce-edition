@@ -318,6 +318,7 @@ export const ar: Record<Key, string> = {
   "aria.themeFail": "تعذّر عليّ تغيير المظهر.",
   "aria.folderAsked": "طلبت من جهازك فتح مجلد {name}. أخبرني إن لم تره.",
   "aria.siteOk": "تم فتح {name} في متصفح ARNET.",
+  "aria.siteSearchOk": "تم فتح {name} في متصفح ARNET ويبحث عن \"{q}\".",
   "aria.siteSubOk": "انتقلت إلى ذلك القسم في {name}.",
   "aria.siteLogin": "تم فتح {name}، لكن عليك تسجيل الدخول أولًا. سجّل الدخول في النافذة، وبعدها يمكنني المتابعة.",
   "aria.siteSlow": "تم فتح نافذة {name}، لكن الصفحة لم تُحمَّل بعد. يرجى التحقق من النافذة.",

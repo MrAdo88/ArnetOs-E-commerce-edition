@@ -5,7 +5,7 @@ import { cleanup, fireEvent, render, screen, waitFor, within } from "@testing-li
 import { App } from "../App";
 import { createMockBackend } from "./api";
 import { ariaPageStateOf } from "./mock";
-import { ariaRecordText, confirmAction, contextFrom, mergeContext, openFoundFile, pickFile, parseAriaCommand, resumeIndex, runAriaSteps, shortcutProgram, undoMove, type AriaDeps, type AriaStep } from "./ariaActies";
+import { ariaRecordText, confirmAction, contextFrom, mergeContext, openFoundFile, pickFile, parseAriaCommand, resumeIndex, runAriaSteps, searchTermOf, shortcutProgram, unrunnableMessage, undoMove, type AriaDeps, type AriaStep } from "./ariaActies";
 import { allowedPages, type Page } from "./navigatie";
 import type { Backend } from "./api";
 
@@ -1704,5 +1704,23 @@ describe("B477: gevonden snelkoppeling start het programma", () => {
     expect(shortcutProgram("test_meshy.py")).toBeNull();
     expect(shortcutProgram("rapport.pdf")).toBeNull();
     expect(shortcutProgram("x; del.lnk")).toBeNull();
+  });
+});
+
+describe("B480: gesprek 12-12 (Google, scrollen, WordPad)", () => {
+  it("leest de zoekterm uit een zoekadres", () => {
+    expect(searchTermOf("https://www.google.com/search?q=rtlnieuws")).toBe("rtlnieuws");
+    expect(searchTermOf("https://www.google.com/")).toBeNull();
+  });
+  it("scrollen in de ARNET Browser is een vaste stap", async () => {
+    const backend = createMockBackend();
+    const t = await backend.ariaTargets();
+    expect(parseAriaCommand("scroll naar beneden", PAGES_ALL, t)).toEqual([{ type: "browserNav", action: "omlaag" }]);
+    expect(parseAriaCommand("scroll omhoog", PAGES_ALL, t)).toEqual([{ type: "browserNav", action: "omhoog" }]);
+  });
+  it("zegt eerlijk dat een programma niet op de computer staat", () => {
+    expect(unrunnableMessage("open WordPad")).toContain('geen programma "WordPad"');
+    expect(unrunnableMessage("open WordPad")).toContain("Windows 11");
+    expect(unrunnableMessage("toon mijn bestellingen")).toContain("Dit kon ik niet uitvoeren");
   });
 });

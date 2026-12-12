@@ -317,6 +317,7 @@ export const en: Record<Key, string> = {
   "aria.themeFail": "I couldn't change the appearance.",
   "aria.folderAsked": "I asked your computer to open the {name} folder. Tell me if you don't see it.",
   "aria.siteOk": "{name} is open in the ARNET Browser.",
+  "aria.siteSearchOk": "{name} is open in the ARNET Browser and searching for \"{q}\".",
   "aria.siteSubOk": "I went to that part of {name}.",
   "aria.siteLogin": "{name} is open, but you need to sign in first. Sign in in the window; then I can continue.",
   "aria.siteSlow": "The window for {name} is open, but the page hasn't loaded yet. Please check the window.",
