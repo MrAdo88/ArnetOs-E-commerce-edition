@@ -23,6 +23,12 @@ impl Bureaublad for Windows {
     }
 
     fn doe(&self, stap: &Stap) -> Result<(), String> {
+        // B480: een klik op een plek waar een ander venster overheen ligt, zou dat andere venster raken.
+        if let Stap::Klik { x, y, .. } = stap {
+            if !arnet_scherm::windows::plek_hoort_bij_voor(*x, *y)? {
+                return Err(format!("Niet geklikt: op ({x}, {y}) ligt een ander venster over het programma"));
+            }
+        }
         match crate::bediening_invoer::invoer(stap) {
             Some(i) => arnet_scherm::doe(&i),
             None => Ok(()),

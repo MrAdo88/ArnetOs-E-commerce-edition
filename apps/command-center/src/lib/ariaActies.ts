@@ -567,7 +567,7 @@ const ARNET_SRC_EDIT_RE =
   /^(?:vervang|pas|wijzig|replace)\s+(?:in\s+)?(?:(?:het|the)\s+)?(?:arnetos|arnet\s*os)\s+(?:broncode\s+)?(?:bestand|file)\s+([a-z0-9_./\\-]{3,160})\s+"([^"]{1,500})"\s+(?:door|aan\s+naar|naar|with|to)\s+"([^"]{0,500})"$/i;
 
 const BROWSER_NAV_RE: [RegExp, "terug" | "vooruit" | "herladen" | "omlaag" | "omhoog"][] = [
-  // B480: "scroll naar beneden" in de ARNET Browser.
+  // B482: "scroll naar beneden" in de ARNET Browser.
   [/^(?:scroll|scrol|blader|ga)\s+(?:(?:verder\s+)?(?:naar\s+)?(?:beneden|onder|omlaag)|down)(?:\s+(?:op|in)\s+(?:de\s+)?(?:pagina|browser))?$|^scroll\s+down$/, "omlaag"],
   [/^(?:scroll|scrol|blader|ga)\s+(?:(?:terug\s+)?(?:naar\s+)?(?:boven|omhoog)|up)(?:\s+(?:op|in)\s+(?:de\s+)?(?:pagina|browser))?$|^scroll\s+up$/, "omhoog"],
   [/^(?:ga\s+terug(?:\s+in\s+(?:de\s+)?browser)?|vorige\s+(?:web)?pagina|go\s+back(?:\s+in\s+(?:the\s+)?browser)?|previous\s+page)$/, "terug"],
@@ -2184,7 +2184,7 @@ export async function runAriaSteps(steps: AriaStep[], d: AriaDeps): Promise<Aria
           const sameSite = state.host === host || state.host.endsWith(`.${host.split(".").slice(-2).join(".")}`);
           if (state.login_required) r = { step, outcome: "inloggen", message: t("aria.siteLogin", { name: host }) };
           else if (sameSite) {
-            // B480: "ga naar https://www.google.com/search?q=rtlnieuws" zocht al; zonder de zoekterm dacht ARIA dat er niets was ingetypt.
+            // B482: "ga naar https://www.google.com/search?q=rtlnieuws" zocht al; zonder de zoekterm dacht ARIA dat er niets was ingetypt.
             const q = searchTermOf(url);
             r = { step, outcome: "gelukt", message: q ? t("aria.siteSearchOk", { name: host, q }) : t("aria.siteOk", { name: host }) };
           } else r = { step, outcome: "onbekend", message: t("aria.siteElsewhere", { name: host, host: state.host }) };
@@ -2740,7 +2740,7 @@ export function shortcutProgram(name: string): string | null {
   return prog && /^[\p{L}\p{N}][\p{L}\p{N} ._+-]*$/u.test(prog) ? prog : null;
 }
 
-/** B480: de zoekterm in een zoekadres (google.com/search?q=…, bing, duckduckgo, youtube), anders null. */
+/** B482: de zoekterm in een zoekadres (google.com/search?q=…, bing, duckduckgo, youtube), anders null. */
 export function searchTermOf(url: string): string | null {
   try {
     const u = new URL(url);
@@ -2754,7 +2754,7 @@ export function searchTermOf(url: string): string | null {
   return null;
 }
 
-/** B480: wat de AI vroeg, kon ARIA niet uitvoeren. Bij "open X" zonder bekend programma zeggen dat X niet op deze
+/** B482: wat de AI vroeg, kon ARIA niet uitvoeren. Bij "open X" zonder bekend programma zeggen dat X niet op deze
  *  computer gevonden is (WordPad zit niet meer in Windows 11), in plaats van te gokken dat het niet is toegestaan. */
 export function unrunnableMessage(action: string): string {
   const m = /^(?:open|start)\s+(?:het\s+programma\s+)?(.{2,60})$/i.exec(action.trim());

@@ -1707,7 +1707,7 @@ describe("B477: gevonden snelkoppeling start het programma", () => {
   });
 });
 
-describe("B480: gesprek 12-12 (Google, scrollen, WordPad)", () => {
+describe("B482: gesprek 12-12 (Google, scrollen, WordPad)", () => {
   it("leest de zoekterm uit een zoekadres", () => {
     expect(searchTermOf("https://www.google.com/search?q=rtlnieuws")).toBe("rtlnieuws");
     expect(searchTermOf("https://www.google.com/")).toBeNull();

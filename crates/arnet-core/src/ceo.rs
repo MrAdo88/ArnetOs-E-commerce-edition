@@ -66,7 +66,7 @@ pub fn latest_briefing(conn: &Connection) -> Result<Option<Briefing>, String> {
 }
 
 /// Feiten voor de briefing, als korte regels.
-fn facts(conn: &Connection, paths: &Paths) -> Result<Vec<String>, String> {
+fn facts(conn: &Connection, paths: &Paths, settings: &Settings) -> Result<Vec<String>, String> {
     let all = agents::list(conn)?;
     let pending = approvals::pending_count(conn)?;
     let spent: i64 = all.iter().map(|a| a.kpi.spent_today_cents).sum();
@@ -95,6 +95,29 @@ fn facts(conn: &Connection, paths: &Paths) -> Result<Vec<String>, String> {
         }
         if !shop.low_stock.is_empty() {
             lines.push(format!("Bijna uitverkocht: {}", shop.low_stock.join(", ")));
+        }
+        if let Ok(ds_orders) = crate::dropshipping::open_orders(conn, settings) {
+            if !ds_orders.is_empty() {
+                let to_order = ds_orders.iter().filter(|o| o.ordered_at.is_none()).count();
+                let warned = ds_orders.iter().filter(|o| o.warning.is_some()).count();
+                let warn_part = if warned > 0 { format!(", {warned} te laat/stil") } else { String::new() };
+                lines.push(format!(
+                    "Dropshipping-bestellingen: {} open ({to_order} nog bestellen{warn_part})",
+                    ds_orders.len()
+                ));
+            }
+        }
+        if let Ok(checks) = crate::dropshipping::product_checks(conn, settings) {
+            let low: Vec<String> = checks
+                .into_iter()
+                .filter(|p| p.issues.iter().any(|i| i.starts_with("Verlies") || i.starts_with("Lage marge")))
+                .map(|p| p.title)
+                .collect();
+            if !low.is_empty() {
+                let top: Vec<&str> = low.iter().take(3).map(String::as_str).collect();
+                let more = if low.len() > 3 { format!(" (+{} meer)", low.len() - 3) } else { String::new() };
+                lines.push(format!("Dropshipping marge-aandacht: {} product(en) ({}{more})", low.len(), top.join(", ")));
+            }
         }
     }
     let day_start = crate::db::local_day_start();
@@ -262,7 +285,7 @@ fn build_and_save_briefing(
     log_action: &str,
 ) -> Result<Briefing, String> {
     let day = today();
-    let lines = facts(conn, paths)?;
+    let lines = facts(conn, paths, settings)?;
     let prompt = format!("Feiten van vandaag ({day}):\n{}", lines.join("\n"));
     let (source, text) = match crate::agentconfig::generate(conn, settings, endpoints, "ceo", SYSTEM, &prompt) {
         Ok(text) => (format!("ai:{}", settings.ai_provider), text),
@@ -636,5 +659,35 @@ mod tests {
         let b = refresh_briefing(&conn, &p, &settings, &Endpoints::default()).unwrap();
         assert!(b.text.contains("Te late inkoopfacturen: 1 (totaal €121,00; Groothandel Maas (GM-201))"), "{}", b.text);
         assert!(b.text.contains("Onverwerkte bankmutaties: 2 (1 bij, 1 af)"), "{}", b.text);
+    }
+
+    #[test]
+    fn b481_briefing_includes_dropshipping_orders_and_margin_warnings() {
+        let (_d, p, conn) = setup();
+        let (url, h) = crate::ai::tests::serve(vec![
+            ("200 OK", crate::shopify::tests::shop_body()),
+            ("200 OK", crate::shopify::tests::products_body()),
+            ("200 OK", crate::shopify::tests::orders_body()),
+        ]);
+        crate::shopify::sync(&conn, &url, "tok").unwrap();
+        h.join().unwrap();
+        crate::finance::set_cost(&conn, &p, "gid://shopify/Product/1", Some(1_900)).unwrap();
+        crate::dropshipping::set_supplier(
+            &conn,
+            &p,
+            "gid://shopify/Product/1",
+            Some(crate::dropshipping::Supplier {
+                supplier: "AliExpress".into(),
+                url: "https://aliexpress.com/item/1".into(),
+                shipping_cents: 250,
+                lead_days: Some(7),
+            }),
+        )
+        .unwrap();
+
+        let settings = Settings { ollama_url: "http://127.0.0.1:9".into(), ..Settings::default() };
+        let b = refresh_briefing(&conn, &p, &settings, &Endpoints::default()).unwrap();
+        assert!(b.text.contains("Dropshipping-bestellingen: 1 open (1 nog bestellen)"), "{}", b.text);
+        assert!(b.text.contains("Dropshipping marge-aandacht: 1 product(en) (Bamboe telefoonhoes)"), "{}", b.text);
     }
 }

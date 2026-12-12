@@ -41,7 +41,7 @@ describe("ARIA voert uit wat de AI aanvraagt (B282)", () => {
     render(<App backend={backend} />);
     await screen.findByText("Systeemstatus");
     const work = await say("Start dat programma eens");
-    // B480: een programma dat niet op de computer staat, krijgt een eerlijke melding (geen gok over toestemming).
+    // B482: een programma dat niet op de computer staat, krijgt een eerlijke melding (geen gok over toestemming).
     expect(await work.findByText(/Ik vind geen programma "ProgrammaDatNietBestaat"/, undefined, { timeout: 5000 })).toBeTruthy();
     expect(opened).toEqual([]);
   });

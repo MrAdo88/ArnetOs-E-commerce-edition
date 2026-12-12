@@ -443,7 +443,7 @@ pub fn browser_action(app: AppHandle, label: String, action: String) -> Result<(
         "terug" => w.eval("history.back()").map_err(|e| e.to_string()),
         "vooruit" => w.eval("history.forward()").map_err(|e| e.to_string()),
         "herladen" => w.eval("location.reload()").map_err(|e| e.to_string()),
-        // B480: ARIA scrolt in ARNET's eigen browser (vaste stap, geen vrije code).
+        // B482: ARIA scrolt in ARNET's eigen browser (vaste stap, geen vrije code).
         "omlaag" => w.eval(SCROLL_OMLAAG).map_err(|e| e.to_string()),
         "omhoog" => w.eval(SCROLL_OMHOOG).map_err(|e| e.to_string()),
         "voorgrond" => w.set_focus().map_err(|e| e.to_string()),
