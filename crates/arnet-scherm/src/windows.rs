@@ -6,14 +6,15 @@
 use std::hash::{Hash, Hasher};
 use std::ptr::null_mut;
 
-use windows_sys::Win32::Foundation::{CloseHandle, HWND, LPARAM, RECT};
+use windows_sys::Win32::Foundation::{CloseHandle, HWND, LPARAM, POINT, RECT};
 use windows_sys::Win32::Graphics::Gdi::{
-    BitBlt, CreateCompatibleBitmap, CreateCompatibleDC, DeleteDC, DeleteObject, GetDC, GetDIBits, ReleaseDC, SelectObject, BITMAPINFO, BITMAPINFOHEADER, CAPTUREBLT, DIB_RGB_COLORS, SRCCOPY,
+    BitBlt, CreateCompatibleBitmap, CreateCompatibleDC, DeleteDC, DeleteObject, GetDC, GetDIBits, ReleaseDC, SelectObject, BITMAPINFO, BITMAPINFOHEADER, CAPTUREBLT, DIB_RGB_COLORS, HDC, SRCCOPY,
 };
+use windows_sys::Win32::Storage::Xps::PrintWindow;
 use windows_sys::Win32::System::Threading::{OpenProcess, QueryFullProcessImageNameW, PROCESS_QUERY_LIMITED_INFORMATION};
 use windows_sys::Win32::UI::WindowsAndMessaging::{
-    EnumWindows, GetForegroundWindow, GetSystemMetrics, GetWindowRect, GetWindowTextW, GetWindowThreadProcessId, IsIconic, IsWindowVisible, SetForegroundWindow, ShowWindow, SM_CXVIRTUALSCREEN,
-    SM_CYVIRTUALSCREEN, SM_XVIRTUALSCREEN, SM_YVIRTUALSCREEN, SW_RESTORE,
+    EnumWindows, GetAncestor, GetForegroundWindow, GetSystemMetrics, GetWindowRect, GetWindowTextW, GetWindowThreadProcessId, IsIconic, IsWindowVisible, SetForegroundWindow, ShowWindow, SM_CXVIRTUALSCREEN,
+    SM_CYVIRTUALSCREEN, SM_XVIRTUALSCREEN, SM_YVIRTUALSCREEN, SW_RESTORE, WindowFromPoint, GA_ROOT, PW_RENDERFULLCONTENT,
 };
 
 use crate::{Beeld, Venster};
@@ -117,6 +118,19 @@ fn bureaublad() -> (i32, i32, i32, i32) {
 
 /// Een stuk van het scherm als punten van 4 bytes (blauw, groen, rood, ongebruikt), van boven naar beneden.
 fn pak(x: i32, y: i32, breedte: i32, hoogte: i32) -> Result<Vec<u8>, String> {
+    // SAFETY: beide DC's zijn geldig zolang `vang` loopt.
+    vang(breedte, hoogte, |scherm, mem| unsafe { BitBlt(mem, 0, 0, breedte, hoogte, scherm, x, y, SRCCOPY | CAPTUREBLT) != 0 })
+}
+
+/// B480: alleen wat het venster zelf tekent (`PrintWindow`), ook als er een ander venster overheen ligt. Dan komt er
+/// nooit iets van dat andere venster in het beeld.
+fn pak_venster(w: HWND, breedte: i32, hoogte: i32) -> Result<Vec<u8>, String> {
+    // SAFETY: `w` is een handvat van zojuist; `mem` is geldig zolang `vang` loopt.
+    vang(breedte, hoogte, |_, mem| unsafe { PrintWindow(w, mem, PW_RENDERFULLCONTENT) != 0 })
+}
+
+/// Een leeg beeld van deze grootte laten vullen door `vul` en de punten teruggeven.
+fn vang(breedte: i32, hoogte: i32, vul: impl FnOnce(HDC, HDC) -> bool) -> Result<Vec<u8>, String> {
     if breedte <= 0 || hoogte <= 0 {
         return Err("Er is geen scherm om te lezen".into());
     }
@@ -132,7 +146,7 @@ fn pak(x: i32, y: i32, breedte: i32, hoogte: i32) -> Result<Vec<u8>, String> {
         let mut gelukt = false;
         if !mem.is_null() && !bmp.is_null() {
             let oud = SelectObject(mem, bmp);
-            let gekopieerd = BitBlt(mem, 0, 0, breedte, hoogte, scherm, x, y, SRCCOPY | CAPTUREBLT) != 0;
+            let gekopieerd = vul(scherm, mem);
             SelectObject(mem, oud);
             let mut info: BITMAPINFO = std::mem::zeroed();
             info.bmiHeader.biSize = std::mem::size_of::<BITMAPINFOHEADER>() as u32;
@@ -182,7 +196,22 @@ pub fn beeld() -> Result<Beeld, String> {
         return Err("Het venster staat buiten het scherm; er is geen beeld gemaakt".into());
     }
     let (breedte, hoogte) = ((x1 - x0) as u32, (y1 - y0) as u32);
-    let punten = pak(x0, y0, breedte as i32, hoogte as i32)?;
+    // B480: Windows kan een venster "voor" noemen terwijl een ander venster er nog overheen ligt; een kopie van het
+    // scherm toonde toen dat andere venster. Alleen als er vóór en ná niets overheen ligt, telt de kopie van het scherm.
+    let vrij = || voor().is_ok_and(|v| v == w) && !bedekt(w, x0, y0, x1, y1);
+    let scherm = if vrij() { pak(x0, y0, breedte as i32, hoogte as i32).ok().filter(|_| vrij()) } else { None };
+    let punten = match scherm {
+        Some(p) => p,
+        None => {
+            let (rb, rh) = (r.right - r.left, r.bottom - r.top);
+            let heel = pak_venster(w, rb, rh).map_err(|_| "Er ligt een ander venster over het programma, en een beeld van alleen het programma lukt niet; er is geen beeld gemaakt".to_string())?;
+            let p = uitsnede(&heel, rb, x0 - r.left, y0 - r.top, breedte as i32, hoogte as i32);
+            if egaal(&p) {
+                return Err("Er ligt een ander venster over het programma, en het programma gaf zelf geen beeld; er is geen beeld gemaakt".into());
+            }
+            p
+        }
+    };
     let mut rgb = Vec::with_capacity(punten.len() / 4 * 3);
     for p in punten.chunks_exact(4) {
         rgb.extend_from_slice(&[p[2], p[1], p[0]]);
@@ -196,6 +225,42 @@ pub fn beeld() -> Result<Beeld, String> {
         wr.write_image_data(&rgb).map_err(|e| format!("Het beeld opslaan lukt niet: {e}"))?;
     }
     Ok(Beeld { png, breedte, hoogte, x: x0, y: y0 })
+}
+
+/// Ligt er op een van een paar punten in dit vlak een ander venster dan `w` bovenop?
+fn bedekt(w: HWND, x0: i32, y0: i32, x1: i32, y1: i32) -> bool {
+    let (b, h) = (x1 - x0, y1 - y0);
+    [(1, 1), (1, 3), (3, 1), (3, 3), (2, 2), (2, 1), (2, 3), (1, 2), (3, 2)].iter().any(|(i, j)| !hoort_bij_venster(w, x0 + b * i / 4, y0 + h * j / 4))
+}
+
+/// Hoort wat op dit punt van het scherm ligt bij venster `w` (zelf of een deel ervan)?
+fn hoort_bij_venster(w: HWND, x: i32, y: i32) -> bool {
+    // SAFETY: alleen opvragen; een leeg handvat geeft hier een leeg antwoord.
+    unsafe {
+        let h = WindowFromPoint(POINT { x, y });
+        !h.is_null() && GetAncestor(h, GA_ROOT) == w
+    }
+}
+
+/// B480: ligt op deze plek van het scherm het venster dat voor staat? Zo niet, dan zou een klik een ander venster raken.
+pub fn plek_hoort_bij_voor(x: i32, y: i32) -> Result<bool, String> {
+    Ok(hoort_bij_venster(voor()?, x, y))
+}
+
+/// Een rechthoek uit een beeld van `breedte` punten breed (4 bytes per punt).
+fn uitsnede(punten: &[u8], breedte: i32, x: i32, y: i32, b: i32, h: i32) -> Vec<u8> {
+    let mut uit = Vec::with_capacity((b * h * 4) as usize);
+    for rij in y..y + h {
+        let begin = ((rij * breedte + x) * 4) as usize;
+        uit.extend_from_slice(&punten[begin..begin + (b * 4) as usize]);
+    }
+    uit
+}
+
+/// Overal dezelfde kleur (vaak zwart als een programma niet zelf wil tekenen): geen bruikbaar beeld.
+fn egaal(punten: &[u8]) -> bool {
+    let eerste = punten.get(..3).unwrap_or_default();
+    punten.chunks_exact(4).all(|p| &p[..3] == eerste)
 }
 
 #[cfg(test)]
@@ -240,6 +305,70 @@ mod tests {
         let _ = proef.kill();
         let _ = proef.wait();
         let _ = std::fs::remove_file(&uit);
+        if let Err(e) = uitslag {
+            std::panic::resume_unwind(e);
+        }
+    }
+
+    #[test]
+    fn uitsnede_en_egaal() {
+        // 3 bij 2 punten, elk punt is zijn eigen nummer.
+        let p: Vec<u8> = (0..6u8).flat_map(|i| [i, i, i, 0]).collect();
+        assert_eq!(uitsnede(&p, 3, 1, 0, 2, 2), vec![1, 1, 1, 0, 2, 2, 2, 0, 4, 4, 4, 0, 5, 5, 5, 0]);
+        assert!(!egaal(&p) && egaal(&[9, 9, 9, 0, 9, 9, 9, 1]));
+    }
+
+    /// Echte proef van B480: een rood venster dat altijd bovenop ligt, bedekt het programma dat voor staat. Het beeld
+    /// mag niets van dat rode venster tonen, en een klik op die plek gaat niet door.
+    /// `cargo test bedekt_echt -- --ignored --nocapture`.
+    #[test]
+    #[ignore = "heeft een Windows-bureaublad nodig en opent twee eigen proefvensters"]
+    fn bedekt_echt_geen_beeld_en_geen_klik_van_een_venster_dat_erover_ligt() {
+        let venster = |titel: &str, kleur: &str, extra: &str| {
+            let script = format!(
+                "Add-Type -AssemblyName System.Windows.Forms; $f = New-Object Windows.Forms.Form; $f.Text = '{titel}'; $f.StartPosition = 'Manual'; \
+                 $f.Left = 200; $f.Top = 150; $f.Width = 700; $f.Height = 450; $f.BackColor = [Drawing.Color]::{kleur}; {extra} [void]$f.ShowDialog()"
+            );
+            std::process::Command::new("powershell").args(["-NoProfile", "-STA", "-Command", &script]).spawn().expect("proefvenster starten")
+        };
+        // Eerst het rode venster (altijd bovenop), dan het proefvenster: dat komt dan zelf voor te staan, zoals een
+        // programma dat net opent, en ligt toch deels onder het rode venster.
+        let mut boven = venster("Erboven B480", "Red", "$f.TopMost = $true; $f.Left = 350; $f.Top = 250; $f.Width = 300; $f.Height = 200;");
+        let mut onder: Option<std::process::Child> = None;
+        let uitslag = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
+            let er_is = |titel: &str| {
+                let mut vensters: Vec<HWND> = Vec::new();
+                // SAFETY: zoals in `naar_voren`.
+                unsafe { EnumWindows(Some(verzamel), &mut vensters as *mut Vec<HWND> as LPARAM) };
+                vensters.into_iter().any(|w| titel_van(w) == titel)
+            };
+            let wacht = |klaar: &dyn Fn() -> bool| (0..40).any(|_| {
+                std::thread::sleep(Duration::from_millis(500));
+                klaar()
+            });
+            assert!(wacht(&|| er_is("Erboven B480")), "het rode venster verschijnt");
+            onder = Some(venster("Proefvenster B480", "LightGreen", ""));
+            assert!(wacht(&|| venster_voor().is_ok_and(|v| v.titel == "Proefvenster B480")), "het proefvenster staat voor: {:?}", venster_voor());
+            std::thread::sleep(Duration::from_millis(800));
+            let b = beeld().expect("een beeld van alleen het proefvenster");
+            let mut lezer = png::Decoder::new(std::io::Cursor::new(&b.png)).read_info().unwrap();
+            let mut punten = vec![0; lezer.output_buffer_size()];
+            let info = lezer.next_frame(&mut punten).unwrap();
+            let rood = punten[..info.buffer_size()].chunks_exact(3).filter(|p| p[0] > 200 && p[1] < 60 && p[2] < 60).count();
+            let groen = punten[..info.buffer_size()].chunks_exact(3).filter(|p| p[0] > 120 && p[1] > 200 && p[2] > 120 && p[0] < 180).count();
+            println!("beeld {}x{} op {},{}: {rood} rode en {groen} groene punten", b.breedte, b.hoogte, b.x, b.y);
+            assert!(rood < 100, "niets van het rode venster in het beeld ({rood} rode punten)");
+            assert!(groen > 10_000, "het beeld toont het proefvenster zelf");
+            // Midden in het rode venster: daar ligt niet het venster dat voor staat. Links ervan wel.
+            let (rood_x, rood_y, groen_x, groen_y) = (b.x + 300, b.y + 200, b.x + 60, b.y + 350);
+            println!("rood {:?}, groen {:?}", plek_hoort_bij_voor(rood_x, rood_y), plek_hoort_bij_voor(groen_x, groen_y));
+            assert_eq!(plek_hoort_bij_voor(rood_x, rood_y), Ok(false));
+            assert_eq!(plek_hoort_bij_voor(groen_x, groen_y), Ok(true));
+        }));
+        for p in std::iter::once(&mut boven).chain(onder.as_mut()) {
+            let _ = p.kill();
+            let _ = p.wait();
+        }
         if let Err(e) = uitslag {
             std::panic::resume_unwind(e);
         }
