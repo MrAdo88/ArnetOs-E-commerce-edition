@@ -1488,6 +1488,53 @@ export function vraagtBankOverzicht(text: string): boolean {
   ].some((p) => t.includes(p));
 }
 
+// B481: "hoe staat mijn dropshipping?" / "dropshipping bestellingen"; zelfde herkenning als `dropshipping::vraagt_dropshipping_overzicht`.
+export function vraagtDropshippingOverzicht(text: string): boolean {
+  const t = text.toLowerCase().replace(/[^\p{L}\p{N}\s]+/gu, " ").replace(/\s+/g, " ").trim();
+  if (
+    [
+      "bestel bij",
+      "plaats een",
+      "zoek een leverancier",
+      "zoek leverancier",
+      "vind een leverancier",
+      "welke producten verkopen",
+      "niche",
+      "hoe werkt",
+      "wat is dropshipping",
+      "wat is een",
+      "uitleg",
+      "tips",
+      "order from",
+      "find a supplier",
+      "how does",
+      "what is dropshipping",
+    ].some((p) => t.includes(p))
+  ) {
+    return false;
+  }
+  return [
+    "hoe staat mijn dropshipping",
+    "hoe staat dropshipping",
+    "dropshipping overzicht",
+    "dropshippingoverzicht",
+    "dropshipping status",
+    "dropshipping bestellingen",
+    "dropship bestellingen",
+    "openstaande dropshipping",
+    "welke bestellingen moet ik nog bestellen",
+    "welke bestellingen moet ik bestellen",
+    "wat moet ik bestellen bij leverancier",
+    "wat moet ik nog bestellen",
+    "welke producten hebben een lage marge",
+    "producten met lage marge",
+    "dropshipping overview",
+    "dropshipping orders",
+    "orders to place with supplier",
+    "low margin products",
+  ].some((p) => t.includes(p));
+}
+
 // B395: een antwoord markeren als fout of goed; zelfde regels als `assistent::markering` en `assistent::vraagt_markeringen`.
 export const MARKERING_NAAM = ["Gemarkeerd fout: ", "Gemarkeerd goed: "];
 export function markering(text: string): [boolean, string] | null {
@@ -2018,6 +2065,31 @@ export function createMockBackend(
     }
     const lowStock = shopSynced ? shopProducts.filter((p) => p.tracks_inventory && p.inventory !== null && p.inventory <= 5).map((p) => p.title) : [];
     if (lowStock.length > 0) lines.push(`• Bijna uitverkocht: ${lowStock.join(", ")}`);
+    if (shopSynced) {
+      const dsOrders = dropshipOrders();
+      if (dsOrders.length > 0) {
+        const toOrder = dsOrders.filter((o) => !o.ordered_at).length;
+        const warned = dsOrders.filter((o) => Boolean(o.warning)).length;
+        const warnPart = warned > 0 ? `, ${warned} te laat/stil` : "";
+        lines.push(`• Dropshipping-bestellingen: ${dsOrders.length} open (${toOrder} nog bestellen${warnPart})`);
+      }
+      const lowMarginTitles = shopProducts
+        .filter((p) => p.status === "ACTIVE" && p.price_cents !== null && costs.has(p.id))
+        .filter((p) => {
+          const cost = costs.get(p.id)!;
+          const ship = suppliers.get(p.id)?.shipping_cents ?? 0;
+          const exVat = Math.round(((p.price_cents ?? 0) * 100) / 121);
+          const margin = exVat - cost - ship;
+          const pct = exVat > 0 ? Math.round((margin * 100) / exVat) : 0;
+          return margin < 0 || pct < settings.dropship_min_margin_pct;
+        })
+        .map((p) => p.title);
+      if (lowMarginTitles.length > 0) {
+        const top = lowMarginTitles.slice(0, 3).join(", ");
+        const more = lowMarginTitles.length > 3 ? ` (+${lowMarginTitles.length - 3} meer)` : "";
+        lines.push(`• Dropshipping marge-aandacht: ${lowMarginTitles.length} product(en) (${top}${more})`);
+      }
+    }
     const staleRules = memories
       .filter((m) => m.approved && ruleStale(m.checked_at))
       .sort((a, b) => (a.checked_at ?? "").localeCompare(b.checked_at ?? "") || a.id - b.id);
@@ -10466,6 +10538,58 @@ Map: ${folder ?? "~"}
               en
                 ? "Open Money → Bank to match payments to invoices or book expenses. ARNET never transfers money automatically."
                 : "Open Geld → Bank om betalingen aan facturen te koppelen of kosten te boeken. ARNET maakt nooit zelf geld over.",
+            );
+            return lines.join("\n");
+          })()) ??
+          (await (async () => {
+            if (!vraagtDropshippingOverzicht(t)) return null;
+            const en = /\b(dropshipping overview|dropshipping orders|orders to place with supplier|low margin products)\b/i.test(t);
+            if (!shopSynced) {
+              return en
+                ? "Your webshop has not been synced yet. Connect your store under Shop → Webshop first to view dropshipping orders and margins (ARNET never places supplier orders automatically)."
+                : "Je webshop is nog niet gesynchroniseerd. Koppel eerst je winkel bij Winkel → Webshop om dropshipping-bestellingen en marges te zien (ARNET bestelt nooit zelf bij leveranciers).";
+            }
+            const { orders } = await api.dropshipOrders();
+            const products = await api.dropshipProducts();
+            const warned = orders.filter((o) => Boolean(o.warning));
+            const toOrder = orders.filter((o) => !o.ordered_at && !o.warning);
+            const orderedOk = orders.filter((o) => Boolean(o.ordered_at) && !o.warning);
+            const lowMargin = products.filter((p) => p.issues.some((i) => i.startsWith("Verlies") || i.startsWith("Lage marge")));
+            const noSupplier = products.filter((p) => !p.supplier).length;
+
+            const lines: string[] = [en ? "Dropshipping overview (read-only):" : "Dropshipping-overzicht (alleen gelezen):", ""];
+            if (!orders.length) {
+              lines.push(en ? "- **Open orders:** none waiting for shipment" : "- **Open bestellingen:** geen bestellingen wachten op verzending");
+            } else {
+              lines.push(
+                en
+                  ? `- **Open orders:** ${orders.length} total (${warned.length} urgent/late, ${toOrder.length} to place with supplier, ${orderedOk.length} ordered)`
+                  : `- **Open bestellingen:** ${orders.length} totaal (${warned.length} te laat/stil, ${toOrder.length} nog bestellen, ${orderedOk.length} besteld)`,
+              );
+              for (const o of warned.slice(0, 6)) {
+                lines.push(`  - **${o.name}** (${o.state}): ${o.warning ?? ""}`);
+              }
+              for (const o of toOrder.slice(0, 6)) {
+                const items = o.lines.map((l) => `${l.quantity}× ${l.title}`).join(", ");
+                lines.push(en ? `  - **${o.name}** — to order: ${items}` : `  - **${o.name}** — nog bestellen: ${items}`);
+              }
+            }
+            if (lowMargin.length) {
+              lines.push("");
+              lines.push(en ? `**Margin / loss warnings (${lowMargin.length}):**` : `**Marge- en verlieswaarschuwingen (${lowMargin.length}):**`);
+              for (const p of lowMargin.slice(0, 6)) {
+                const issue = p.issues.find((i) => i.startsWith("Verlies") || i.startsWith("Lage marge")) ?? "";
+                lines.push(`- **${p.title}:** ${issue}`);
+              }
+            }
+            if (noSupplier > 0) {
+              lines.push(en ? `- **Products without supplier:** ${noSupplier}` : `- **Producten zonder leverancier:** ${noSupplier}`);
+            }
+            lines.push("");
+            lines.push(
+              en
+                ? "ARNET never places orders with suppliers automatically. Open Shop → Dropshipping for purchase lists and to mark orders as placed."
+                : "ARNET bestelt nooit zelf bij leveranciers. Open Winkel → Dropshipping voor de inkooplijsten en om bestellingen af te vinken.",
             );
             return lines.join("\n");
           })()) ??
