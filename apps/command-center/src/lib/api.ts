@@ -468,7 +468,7 @@ export interface Backend {
   browserDownloadOpen(id: number, folder: boolean): Promise<void>;
   browserTabs(): Promise<BrowserTab[]>;
   browserGo(label: string, input: string): Promise<void>;
-  browserAction(label: string, action: "terug" | "vooruit" | "herladen" | "voorgrond" | "sluiten"): Promise<void>;
+  browserAction(label: string, action: "terug" | "vooruit" | "herladen" | "omlaag" | "omhoog" | "voorgrond" | "sluiten"): Promise<void>;
   browserBookmarks(): Promise<Bookmark[]>;
   browserAddBookmark(title: string, url: string): Promise<Bookmark>;
   browserDeleteBookmark(id: number): Promise<void>;
@@ -488,7 +488,7 @@ export interface Backend {
   /** Label leeg = alles verbergen. */
   browserEmbedShow(label: string, bounds: EmbedBounds | null): Promise<void>;
   browserEmbedGo(label: string, input: string): Promise<void>;
-  browserEmbedAction(label: string, action: "terug" | "vooruit" | "herladen" | "sluiten" | "venster"): Promise<void>;
+  browserEmbedAction(label: string, action: "terug" | "vooruit" | "herladen" | "omlaag" | "omhoog" | "sluiten" | "venster"): Promise<void>;
   testSupabase(): Promise<CheckResult>;
   accountStatus(): Promise<AccountStatus>;
   accountSignIn(email: string, password: string): Promise<AccountStatus>;

@@ -322,6 +322,7 @@ export const nl = {
   "aria.themeFail": "De weergave kon ik niet wijzigen.",
   "aria.folderAsked": "Ik heb je computer gevraagd de map {name} te openen. Zie je hem niet, zeg het dan.",
   "aria.siteOk": "{name} is open in de ARNET Browser.",
+  "aria.siteSearchOk": "{name} is open in de ARNET Browser en zoekt naar \"{q}\".",
   "aria.siteSubOk": "Ik ben naar dat onderdeel van {name} gegaan.",
   "aria.siteLogin": "{name} is open, maar je moet eerst inloggen. Log in in het venster; daarna kan ik verder.",
   "aria.siteSlow": "Het venster voor {name} is geopend, maar de pagina is nog niet geladen. Kijk even in het venster.",
