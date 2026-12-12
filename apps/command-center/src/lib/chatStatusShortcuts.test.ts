@@ -1,9 +1,10 @@
-// B434/B435/B457/B461: directe 0-token ARIA-chatoverzichten voor verlopen regels, facturen, offertes, klantvragen, btw, uren, inkoop en bank.
+// B434/B435/B457/B461/B481: directe 0-token ARIA-chatoverzichten voor verlopen regels, facturen, offertes, klantvragen, btw, uren, inkoop, bank en dropshipping.
 import { describe, expect, it } from "vitest";
 import {
   createMockBackend,
   vraagtBankOverzicht,
   vraagtBtwOverzicht,
+  vraagtDropshippingOverzicht,
   vraagtInkoopfacturen,
   vraagtOpenKlantvragen,
   vraagtOpenstaandeFacturen,
@@ -220,5 +221,39 @@ describe("B434: 0-token ARIA-chatoverzichten voor verlopen regels en openstaande
     const briefing = await backend.briefingRefreshNow();
     expect(briefing.text).toContain("Te late inkoopfacturen: 1");
     expect(briefing.text).toContain("Onverwerkte bankmutaties: 2 (1 bij, 1 af)");
+  });
+
+  it("B481: herkent vragen over dropshipping-overzicht en toont bestellingen, marges en briefing zonder valse positieven", async () => {
+    expect(vraagtDropshippingOverzicht("Hoe staat mijn dropshipping?")).toBe(true);
+    expect(vraagtDropshippingOverzicht("Welke bestellingen moet ik nog bestellen?")).toBe(true);
+    expect(vraagtDropshippingOverzicht("Welke producten hebben een lage marge?")).toBe(true);
+    expect(vraagtDropshippingOverzicht("Show my dropshipping overview")).toBe(true);
+    expect(vraagtDropshippingOverzicht("Bestel bij AliExpress voor #1004")).toBe(false);
+    expect(vraagtDropshippingOverzicht("Zoek een leverancier voor hoesjes")).toBe(false);
+    expect(vraagtDropshippingOverzicht("Wat is dropshipping?")).toBe(false);
+
+    const backend = createMockBackend();
+    const unsynced = await backend.assistantAsk("aria", null, "Hoe staat mijn dropshipping?");
+    expect(unsynced.messages.at(-1)?.content).toContain("nog niet gesynchroniseerd");
+
+    const s = await backend.getSettings();
+    await backend.saveSettings({ ...s, shopify_shop: "testwinkel.myshopify.com" });
+    await backend.shopifySyncNow();
+    await backend.financeSetCost("1", 1900);
+    await backend.dropshipSetSupplier("1", {
+      supplier: "AliExpress",
+      url: "https://aliexpress.com/item/1",
+      shipping_cents: 250,
+      lead_days: 7,
+    });
+
+    const synced = await backend.assistantAsk("aria", null, "Hoe staat mijn dropshipping?");
+    expect(synced.messages.at(-1)?.content).toContain("#1004");
+    expect(synced.messages.at(-1)?.content).toContain("Bamboe telefoonhoes");
+    expect(synced.messages.at(-1)?.content).toContain("ARNET bestelt nooit zelf bij leveranciers");
+
+    const briefing = await backend.briefingRefreshNow();
+    expect(briefing.text).toContain("Dropshipping-bestellingen: 1 open");
+    expect(briefing.text).toContain("Dropshipping marge-aandacht: 1 product(en) (Bamboe telefoonhoes)");
   });
 });

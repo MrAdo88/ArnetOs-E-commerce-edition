@@ -18,6 +18,31 @@ Legenda: ✅ klaar · 🔄 bezig · ⏳ nog niet gestart · ⛔ geblokkeerd
 
 
 
+## Neural FastPath: antwoordcache hersteld (B482) (12-12)
+
+✅ Gebouwd en lokaal getest (uitleg: `docs/NEURAL-FASTPATH.md`).
+- **Hersteld:** stelde de AI bij een uitlegvraag teamwerk voor dat ARNET niet startte, dan werd de uitleg niet bewaard. Nu wel, zonder de notitie eronder.
+
+## Dropshipping-overzicht in 0-token ARIA-chat & CEO-briefing (B481) (12-12)
+
+✅ Gebouwd en lokaal getest (één brein B208, geen nieuwe databasetabel, 0 AI-tokens, alleen lezen; ARNET bestelt nooit zelf bij leveranciers).
+- **Directe 0-token ARIA-chat (`dropshipping.rs`, `assistent.rs`, `mock.ts`):** vragen als *"Hoe staat mijn dropshipping?"*, *"Welke bestellingen moet ik nog bestellen?"* en *"Welke producten hebben een lage marge?"* tonen direct open bestellingen (`te laat/stil`, `nog bestellen`, `besteld`), verlies-/lage-margeproducten en producten zonder leverancier; bestel-, zoek- en uitlegvragen gaan normaal door.
+- **CEO-briefing (`ceo::facts`, `mock.ts`):** vermeldt bij een gesynchroniseerde webshop openstaande dropshipping-bestellingen en marge-aandachtspunten.
+- **Lokaal getest:** Rust-kerntests (`dropshipping::tests` 7/7, `ceo::tests` 14/14, `assistent::tests` 95/95), `clippy --lib --tests -- -D warnings`, Tauri `cargo check`, `tsc --noEmit`, Vitest (`chatStatusShortcuts.test.ts` 6/6) en `vite build`. Niet live getest in de gebouwde desktop-app of met een echte Shopify-winkel.
+
+## Beeld en klik alleen in het goedgekeurde venster (B480) (12-12)
+
+✅ Gebouwd en echt getest op Windows.
+- **Beeld:** ligt er een ander venster over het programma, dan komt dat andere venster niet meer in het beeld. Lukt een beeld van alleen het programma niet, dan wordt er geen beeld gemaakt.
+- **Klik:** ligt er op die plek een ander venster over het programma, dan klikt ARNET niet.
+
+## Actie-banners & 1-klik snelfilters op Klantenservice en Bank (B479) (12-12)
+
+✅ Gebouwd en lokaal getest (pure UI-verbetering op bestaande schermen, één brein B208, geen database- of Rust-wijziging).
+- **Klantenservice (`Support.tsx`):** waarschuwingsbanner bij onzekere verzendingen (`onzeker`) en open klantvragen (`nieuw`/`concept`), met 1-klik knop *"Alleen actie nodig tonen"* (`onzeker` altijd bovenaan).
+- **Bank (`Bank.tsx`):** waarschuwingsbanner bij onverwerkte bankmutaties met aantal `bij` en `af` plus 1-klik snelfilters *"Alleen bij tonen"* en *"Alleen af tonen"* (met herinnering dat ARNET nooit zelf geld overmaakt).
+- **Lokaal getest:** `tsc --noEmit`, Vitest (`SupportBankAlerts.test.tsx` 2/2, `MoneyActionAlerts.test.tsx` 3/3, `ProactiveAlerts.test.tsx` 2/2) en `vite build`. Niet live getest in de gebouwde desktop-app.
+
 ## Een goedgekeurde stap wacht tot het programma voor staat (B478) (11-12)
 
 ✅ Gebouwd en lokaal getest. De proef in Notepad++ (ARIA laat iets typen) moet met deze versie nog worden gedaan.
@@ -32,11 +57,6 @@ Legenda: ✅ klaar · 🔄 bezig · ⏳ nog niet gestart · ⛔ geblokkeerd
 - **Eerlijk:** zet ARIA niemand aan het werk, dan zegt ze niet meer "ik zet de Executive Assistant aan het werk". Ze vraagt dan: zeg "ja" als die dit moet oppakken.
 - **Zoeken op het bureaublad:** "zoek meshy op bureaublad" zoekt naar "meshy" (niet meer naar "meshy bureaublad").
 - **Snelkoppeling starten:** bij een gevonden snelkoppeling zoals Meshy.lnk staat nu "Meshy starten". De eerste keer vraagt ARNET om Toestaan.
-## Neural FastPath: antwoordcache hersteld (B479) (12-12)
-
-✅ Gebouwd en lokaal getest (uitleg: `docs/NEURAL-FASTPATH.md`).
-- **Hersteld:** stelde de AI bij een uitlegvraag teamwerk voor dat ARNET niet startte, dan werd de uitleg niet bewaard. Nu wel, zonder de notitie eronder.
-
 ## Neural FastPath fase 6: meting met een echt model (B476) (09-12)
 
 ✅ Gemeten en lokaal getest, akkoord van de founder (uitleg: `docs/NEURAL-FASTPATH.md`).

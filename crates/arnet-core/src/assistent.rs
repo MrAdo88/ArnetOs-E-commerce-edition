@@ -3854,6 +3854,10 @@ fn respond_inner(
                 let ov = crate::bank::summary(conn)?;
                 Some(crate::bank::summary_text(&ov, lang == Lang::En))
             }
+            // B481: "hoe staat mijn dropshipping?" / "dropshipping bestellingen": actueel overzicht zonder AI.
+            None if crate::dropshipping::vraagt_dropshipping_overzicht(text) => {
+                Some(crate::dropshipping::overview_text(conn, settings, lang == Lang::En)?)
+            }
             // B395: "dat was fout: …" / "dat was goed" na een antwoord: bewaren als testgeval in Evaluaties.
             None => markering_in_gesprek(conn, paths, &model_agent, text, te_markeren.as_ref().map(|(a, _)| a.as_str()), te_markeren.as_ref().map(|(_, v)| v.as_str()), lang)?,
         };
@@ -4493,7 +4497,7 @@ dat deel van het gesprek niet meer ziet en vraag het na; zeg niet dat het niet g
     // eigen kennis erbij, niets gestart, en een antwoord waar ARNET niets aan hoefde te veranderen.
     if let Some(v) = &cacheversie {
         let los = eerste_beurt && feiten.starts_with("(geen cijfers nodig") && kennis.is_empty();
-        // B479: stelde de AI teamwerk voor dat ARNET niet startte, dan staat er alleen een notitie onder. De uitleg zelf
+        // B482: stelde de AI teamwerk voor dat ARNET niet startte, dan staat er alleen een notitie onder. De uitleg zelf
         // is nog steeds los; bewaard wordt die, zonder de notitie (een eerder antwoord start ook nooit werk).
         let notitie = format!("
 
