@@ -18,6 +18,13 @@ Legenda: ✅ klaar · 🔄 bezig · ⏳ nog niet gestart · ⛔ geblokkeerd
 
 
 
+## Dropshipping-overzicht in 0-token ARIA-chat & CEO-briefing (B481) (12-12)
+
+✅ Gebouwd en lokaal getest (één brein B208, geen nieuwe databasetabel, 0 AI-tokens, alleen lezen; ARNET bestelt nooit zelf bij leveranciers).
+- **Directe 0-token ARIA-chat (`dropshipping.rs`, `assistent.rs`, `mock.ts`):** vragen als *"Hoe staat mijn dropshipping?"*, *"Welke bestellingen moet ik nog bestellen?"* en *"Welke producten hebben een lage marge?"* tonen direct open bestellingen (`te laat/stil`, `nog bestellen`, `besteld`), verlies-/lage-margeproducten en producten zonder leverancier; bestel-, zoek- en uitlegvragen gaan normaal door.
+- **CEO-briefing (`ceo::facts`, `mock.ts`):** vermeldt bij een gesynchroniseerde webshop openstaande dropshipping-bestellingen en marge-aandachtspunten.
+- **Lokaal getest:** Rust-kerntests (`dropshipping::tests` 7/7, `ceo::tests` 14/14, `assistent::tests` 95/95), `clippy --lib --tests -- -D warnings`, Tauri `cargo check`, `tsc --noEmit`, Vitest (`chatStatusShortcuts.test.ts` 6/6) en `vite build`. Niet live getest in de gebouwde desktop-app of met een echte Shopify-winkel.
+
 ## Beeld en klik alleen in het goedgekeurde venster (B480) (12-12)
 
 ✅ Gebouwd en echt getest op Windows.
