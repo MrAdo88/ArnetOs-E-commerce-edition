@@ -1077,6 +1077,9 @@ pub fn set_emergency_stop(paths: &Paths, active: bool, reason: &str) -> Result<E
         EmergencyStop::default()
     };
     write_json(&paths.emergency_file(), &state)?;
+    if active {
+        crate::volledige_toegang::noodstop();
+    }
     let (action, detail) = if active {
         ("Noodstop geactiveerd", state.reason.clone().unwrap_or_default())
     } else {

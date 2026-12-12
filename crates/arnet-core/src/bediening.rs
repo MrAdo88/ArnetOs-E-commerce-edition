@@ -220,8 +220,17 @@ fn woord_in(tekst: &str, woord: &str, begin: bool) -> bool {
 /// moment iets anders voor, dan was de goedkeuring meteen verbruikt.
 const WACHT_SECONDEN: u64 = 20;
 
+#[cfg(test)]
+thread_local! {
+    /// Een test die echt op een venster wacht, krijgt meer tijd (een drukke testcomputer is traag); de rest blijft snel.
+    static TEST_WACHT: std::cell::Cell<std::time::Duration> = const { std::cell::Cell::new(std::time::Duration::from_millis(250)) };
+}
+
 fn wachttijd() -> std::time::Duration {
-    if cfg!(test) { std::time::Duration::from_millis(250) } else { std::time::Duration::from_secs(WACHT_SECONDEN) }
+    #[cfg(test)]
+    return TEST_WACHT.with(|w| w.get());
+    #[cfg(not(test))]
+    std::time::Duration::from_secs(WACHT_SECONDEN)
 }
 
 /// Uitkomst van één poging om het goedgekeurde programma voor te krijgen.
@@ -358,14 +367,14 @@ pub fn kijk(paths: &Paths, settings: &Settings, wie: &str, app_id: &str, app_naa
     if emergency_active(paths) {
         return Err("Noodstop actief: er wordt niet gekeken".into());
     }
-    if !settings.computer_control {
+    if !crate::volledige_toegang::bedienen_mag(settings) {
         return Err("Bediening met muis en toetsenbord staat uit, en daarmee ook meekijken. De gebruiker zet dat aan bij Instellingen → Computertoegang".into());
     }
     // B467: ook als een terminal of ARNET al eerder is toegestaan.
     if let Some(e) = crate::desktop_apps::nooit_bedienen(app_naam) {
         return Err(e.into());
     }
-    if !settings.aria_apps_allowed.iter().any(|a| a == app_id) {
+    if !crate::volledige_toegang::app_mag(&settings.aria_apps_allowed, app_id) {
         return Err(format!("{app_naam} staat niet op de lijst van programma's die bediend mogen worden (Instellingen → ARIA-acties)"));
     }
     let voor = klaar_voor(paths, settings, app_id, app_naam).map_err(|e| format!("{e}. Er is geen beeld gebruikt"))?;
@@ -400,14 +409,14 @@ pub fn voer_uit(paths: &Paths, settings: &Settings, wie: &str, app_id: &str, app
     if emergency_active(paths) {
         return Err("Noodstop actief: er wordt niets bediend".into());
     }
-    if !settings.computer_control {
+    if !crate::volledige_toegang::bedienen_mag(settings) {
         return Err("Bediening met muis en toetsenbord staat uit. De gebruiker zet dat aan bij Instellingen → Computertoegang".into());
     }
     // B467: ook als een terminal of ARNET al eerder is toegestaan.
     if let Some(e) = crate::desktop_apps::nooit_bedienen(app_naam) {
         return Err(e.into());
     }
-    if !settings.aria_apps_allowed.iter().any(|a| a == app_id) {
+    if !crate::volledige_toegang::app_mag(&settings.aria_apps_allowed, app_id) {
         return Err(format!("{app_naam} staat niet op de lijst van programma's die bediend mogen worden (Instellingen → ARIA-acties)"));
     }
     // B310: in een browser typt een agent geen klantgegevens of sleutels (bijv. in de adresbalk naar een andere site).
@@ -524,14 +533,14 @@ fn poort(paths: &Paths, settings: &Settings, app_id: &str, app_naam: &str, wat: 
     if emergency_active(paths) {
         return Err(format!("Noodstop actief: er wordt niets {wat}"));
     }
-    if !settings.computer_control {
+    if !crate::volledige_toegang::bedienen_mag(settings) {
         return Err("Bediening met muis en toetsenbord staat uit, en daarmee ook programma's en websites openen voor een agent. De gebruiker zet dat aan bij Instellingen → Computertoegang".into());
     }
     // B467: ook als een terminal of ARNET al eerder is toegestaan.
     if let Some(e) = crate::desktop_apps::nooit_bedienen(app_naam) {
         return Err(e.into());
     }
-    if !settings.aria_apps_allowed.iter().any(|a| a == app_id) {
+    if !crate::volledige_toegang::app_mag(&settings.aria_apps_allowed, app_id) {
         return Err(format!("{app_naam} staat niet op de lijst van programma's die bediend mogen worden (Instellingen → ARIA-acties)"));
     }
     Ok(())
@@ -724,6 +733,7 @@ pub(crate) mod tests {
     #[test]
     fn b478_een_goedgekeurde_stap_wacht_tot_het_programma_voor_staat() {
         let _g = SLOT.lock().unwrap_or_else(|e| e.into_inner());
+        TEST_WACHT.with(|w| w.set(std::time::Duration::from_secs(5)));
         let (_d, p) = paden();
         let claude = || Venster { app: "claude".into(), titel: "Claude".into() };
         let bank = || Venster { app: "Kladblok".into(), titel: "bunq gateway.php - Kladblok".into() };

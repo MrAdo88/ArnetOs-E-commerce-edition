@@ -392,6 +392,11 @@ fn words(query: &str) -> Result<Vec<String>, String> {
 /// Zoekt bestanden waarvan de naam alle woorden bevat, in de opgegeven mappen. Slaat verborgen
 /// mappen en snelkoppelingen over; hooguit 5 lagen diep en 20.000 items, nieuwste eerst.
 fn search_in_limited(roots: &[(String, PathBuf)], query: &str, max_entries: usize) -> Result<Vec<FoundFile>, String> {
+    search_in_skip(roots, query, max_entries, &[])
+}
+
+/// Zoals `search_in_limited`, maar zonder de mappen in `skip` (B483: systeemmappen en AppData bij volledige toegang).
+fn search_in_skip(roots: &[(String, PathBuf)], query: &str, max_entries: usize, skip: &[PathBuf]) -> Result<Vec<FoundFile>, String> {
     let words = words(query)?;
     let mut out = Vec::new();
     let mut seen = 0usize;
@@ -412,7 +417,7 @@ fn search_in_limited(roots: &[(String, PathBuf)], query: &str, max_entries: usiz
                 }
                 let Ok(ft) = e.file_type() else { continue };
                 if ft.is_dir() {
-                    if depth + 1 < MAX_DEPTH {
+                    if depth + 1 < MAX_DEPTH && !skip.iter().any(|s| e.path().starts_with(s)) {
                         stack.push((e.path(), depth + 1));
                     }
                 } else if ft.is_file() {
@@ -435,7 +440,30 @@ pub fn search_in(roots: &[(String, PathBuf)], query: &str) -> Result<Vec<FoundFi
 }
 
 pub fn search_files(query: &str) -> Result<Vec<FoundFile>, String> {
+    // B483: met volledige toegang zoekt ARIA in je hele gebruikersmap en op je andere schijven (niet in systeemmappen).
+    if crate::volledige_toegang::aan() {
+        return search_in_skip(&crate::volledige_toegang::zoekmappen(), query, 80_000, &crate::volledige_toegang::systeemmappen());
+    }
     search_in(&search_roots(), query)
+}
+
+/// Begin van de fout als een bestand met volledige toegang toch eerst een klik vraagt (installer of script, B483).
+pub const BEVESTIGEN: &str = "BEVESTIGEN: ";
+
+/// Een bestand controleren vóór het openen (B483). Zonder volledige toegang: [`openable`]. Met volledige toegang: elk
+/// bestand buiten systeemmappen en geheime bestanden; een installer of script pas als `bevestigd` (de klik van de gebruiker).
+pub fn openable_toegang(path: &str, bevestigd: bool) -> Result<PathBuf, String> {
+    if !crate::volledige_toegang::aan() {
+        return openable(path);
+    }
+    match crate::volledige_toegang::bestand(path)? {
+        crate::volledige_toegang::Bestand::Open(p) => Ok(p),
+        crate::volledige_toegang::Bestand::Bevestigen(p) if bevestigd => Ok(p),
+        crate::volledige_toegang::Bestand::Bevestigen(p) => Err(format!(
+            "{BEVESTIGEN}{} is een installer of script. Ook met volledige toegang start ARIA dat pas na jouw klik op Toch openen",
+            p.file_name().map(|n| n.to_string_lossy().to_string()).unwrap_or_default()
+        )),
+    }
 }
 
 /// Controleert een pad uit de zoekresultaten vóór het openen: het moet echt een bestand zijn in een

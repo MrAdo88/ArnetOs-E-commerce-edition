@@ -922,7 +922,7 @@ mod tests {
         assert_eq!(stand(&p).treffers, 2);
     }
 
-    /// B482: kleine modellen stellen bij een uitlegvraag vaak teamwerk voor. ARNET start dat niet en zet er een notitie
+    /// B485: kleine modellen stellen bij een uitlegvraag vaak teamwerk voor. ARNET start dat niet en zet er een notitie
     /// onder; de uitleg zelf is dan nog steeds los en hoort in de cache, zonder die notitie.
     #[test]
     fn uitleg_met_een_niet_gestart_teamvoorstel_wordt_toch_bewaard() {

@@ -18,10 +18,25 @@ Legenda: ✅ klaar · 🔄 bezig · ⏳ nog niet gestart · ⛔ geblokkeerd
 
 
 
-## Neural FastPath: antwoordcache hersteld (B482) (12-12)
+## Neural FastPath: antwoordcache hersteld (B485) (12-12)
 
 ✅ Gebouwd en lokaal getest (uitleg: `docs/NEURAL-FASTPATH.md`).
 - **Hersteld:** stelde de AI bij een uitlegvraag teamwerk voor dat ARNET niet startte, dan werd de uitleg niet bewaard. Nu wel, zonder de notitie eronder.
+
+## ARIA herkent een klus op de computer ook met een veiligheidsregel erbij (B484) (12-12)
+
+✅ Gebouwd en lokaal getest.
+- "Laat een specialist … typen. Open geen andere bestanden" zet nu een specialist aan het werk.
+- "Klik niet op verzenden" of "open Word maar typ niets" doet dat nog steeds niet.
+
+## ARIA krijgt volledige toegang tot je computer, tot ARNET afsluit (B483) (12-12)
+
+✅ Gebouwd en lokaal getest.
+- **Aanzetten:** zeg in de chat "geef ARIA volledige toegang", of klik op "Volledige toegang geven" naast een Toestaan-knop. Bovenaan de chat staat dan een balk met "Uitzetten".
+- **Wat mag ARIA dan:** elk programma starten en bedienen, en elk bestand zoeken en openen in je gebruikersmap en op andere schijven. Je hoeft programma's niet meer één voor één toe te staan.
+- **Wat blijft dicht of vraagt nog een klik:** systeemmappen en wachtwoordbestanden blijven dicht. Installers en scripts openen pas na "Toch openen". Versturen, betalen en verwijderen gaan nog steeds via goedkeuring.
+- **Uitzetten:** zeg "zet volledige toegang uit", klik op Uitzetten, druk op de noodstop of sluit ARNET af.
+- **Ook nieuw:** typ "ik keur WordPad goed" om één programma toe te staan, of zeg "ja" op de laatste Toestaan-vraag.
 
 ## Dropshipping-overzicht in 0-token ARIA-chat & CEO-briefing (B481) (12-12)
 

@@ -230,7 +230,7 @@ Wat dit zegt:
 
 - **Vaste vragen** zijn het duidelijkste: van tientallen seconden naar een tiende seconde, met een eerlijk antwoord.
 - **Model laden verschuift** naar de eerste vraag die wel AI nodig heeft. Een hele ronde is daardoor maar 4% sneller.
-- **Antwoordcache:** werkte in ronde 1, maar niet in ronde 2 en 3. Oorzaak gevonden en hersteld in B482: het model stelde
+- **Antwoordcache:** werkte in ronde 1, maar niet in ronde 2 en 3. Oorzaak gevonden en hersteld in B485: het model stelde
   teamwerk voor, ARNET zette er een notitie onder, en een antwoord met een toevoeging van ARNET werd niet bewaard. Nu wordt
   de uitleg zelf bewaard, zonder die notitie.
 - **Videokaartbeveiliging en de andere schakelaars** gaven geen meetbaar verschil. Het model draaide hier al op de processor.

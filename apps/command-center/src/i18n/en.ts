@@ -317,6 +317,7 @@ export const en: Record<Key, string> = {
   "aria.themeFail": "I couldn't change the appearance.",
   "aria.folderAsked": "I asked your computer to open the {name} folder. Tell me if you don't see it.",
   "aria.siteOk": "{name} is open in the ARNET Browser.",
+  "aria.siteSearchOk": "{name} is open in the ARNET Browser and searching for \"{q}\".",
   "aria.siteSubOk": "I went to that part of {name}.",
   "aria.siteLogin": "{name} is open, but you need to sign in first. Sign in in the window; then I can continue.",
   "aria.siteSlow": "The window for {name} is open, but the page hasn't loaded yet. Please check the window.",
@@ -481,6 +482,14 @@ export const en: Record<Key, string> = {
   "aria.app.rekenmachine": "calculator",
   "aria.app.teksteditor": "text editor",
   "aria.openFile": "Open",
+  "aria.full.on": "Full access is on until ARNET closes. ARIA may now start and control any program and open any file. Installers and scripts still need a click on Open anyway; system folders and password files stay closed. Sending, paying and deleting still need approval. To turn it off, say \"turn off full access\" or press the emergency stop.",
+  "aria.full.off": "Full access is off. ARIA again only starts the programs you allowed one by one.",
+  "aria.full.bar": "Full access is on (until ARNET closes)",
+  "aria.full.barOff": "Turn off",
+  "aria.full.give": "Give full access",
+  "aria.allowedTyped": "{name} is now on the list of programs ARIA may start and control. Say \"open {name}\" to start it.",
+  "aria.allowUnknown": "I can't find a program \"{name}\" on this computer, so I can't allow it.",
+  "aria.openAnyway": "Open anyway",
   "aria.startProgram": "Start {name}",
 
   // Foutmeldingen

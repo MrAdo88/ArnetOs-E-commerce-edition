@@ -99,7 +99,7 @@ export type AriaStep =
   | { type: "terminalRun"; command: string; folder: string | null; reason: string }
   /** B277: interactief browsen (link volgen vanaf gelezen pagina, terug/vooruit/herladen, bladwijzers). */
   | { type: "followLink"; index: number; url: string; text: string }
-  | { type: "browserNav"; action: "terug" | "vooruit" | "herladen" }
+  | { type: "browserNav"; action: "terug" | "vooruit" | "herladen" | "omlaag" | "omhoog" }
   | { type: "bookmarkSave" }
   | { type: "bookmarkList" }
   /** B277: webshop voorraad- en aanvuladvies (alleen lezen) en prijs/voorraad/status voorstellen (altijd met bevestiging). */
@@ -566,7 +566,10 @@ const ARNET_SRC_RESTORE_RE =
 const ARNET_SRC_EDIT_RE =
   /^(?:vervang|pas|wijzig|replace)\s+(?:in\s+)?(?:(?:het|the)\s+)?(?:arnetos|arnet\s*os)\s+(?:broncode\s+)?(?:bestand|file)\s+([a-z0-9_./\\-]{3,160})\s+"([^"]{1,500})"\s+(?:door|aan\s+naar|naar|with|to)\s+"([^"]{0,500})"$/i;
 
-const BROWSER_NAV_RE: [RegExp, "terug" | "vooruit" | "herladen"][] = [
+const BROWSER_NAV_RE: [RegExp, "terug" | "vooruit" | "herladen" | "omlaag" | "omhoog"][] = [
+  // B482: "scroll naar beneden" in de ARNET Browser.
+  [/^(?:scroll|scrol|blader|ga)\s+(?:(?:verder\s+)?(?:naar\s+)?(?:beneden|onder|omlaag)|down)(?:\s+(?:op|in)\s+(?:de\s+)?(?:pagina|browser))?$|^scroll\s+down$/, "omlaag"],
+  [/^(?:scroll|scrol|blader|ga)\s+(?:(?:terug\s+)?(?:naar\s+)?(?:boven|omhoog)|up)(?:\s+(?:op|in)\s+(?:de\s+)?(?:pagina|browser))?$|^scroll\s+up$/, "omhoog"],
   [/^(?:ga\s+terug(?:\s+in\s+(?:de\s+)?browser)?|vorige\s+(?:web)?pagina|go\s+back(?:\s+in\s+(?:the\s+)?browser)?|previous\s+page)$/, "terug"],
   [/^(?:ga\s+vooruit(?:\s+in\s+(?:de\s+)?browser)?|volgende\s+(?:web)?pagina|go\s+forward(?:\s+in\s+(?:the\s+)?browser)?|next\s+page)$/, "vooruit"],
   [/^(?:herlaad|ververs|reload|refresh)\s+(?:(?:deze|de|this|the)\s+)?(?:web)?(?:pagina|page|tab|tabblad)$/, "herladen"],
@@ -2122,7 +2125,7 @@ export async function runAriaSteps(steps: AriaStep[], d: AriaDeps): Promise<Aria
         } else {
           if (tab.label.startsWith("embed-")) await d.backend.browserEmbedAction(tab.label, step.action);
           else await d.backend.browserAction(tab.label, step.action);
-          const labels = { terug: "teruggegaan naar de vorige pagina", vooruit: "vooruitgegaan naar de volgende pagina", herladen: "de pagina herladen" };
+          const labels = { terug: "teruggegaan naar de vorige pagina", vooruit: "vooruitgegaan naar de volgende pagina", herladen: "de pagina herladen", omlaag: "naar beneden gescrold", omhoog: "naar boven gescrold" };
           r = { step, outcome: "gelukt", message: `In de ARNET Browser ${labels[step.action]}.` };
           await log("website", `browser ${step.action}`, "gelukt", tab.url);
         }
@@ -2180,8 +2183,11 @@ export async function runAriaSteps(steps: AriaStep[], d: AriaDeps): Promise<Aria
           const state = await d.backend.ariaPageState(seen.url);
           const sameSite = state.host === host || state.host.endsWith(`.${host.split(".").slice(-2).join(".")}`);
           if (state.login_required) r = { step, outcome: "inloggen", message: t("aria.siteLogin", { name: host }) };
-          else if (sameSite) r = { step, outcome: "gelukt", message: t("aria.siteOk", { name: host }) };
-          else r = { step, outcome: "onbekend", message: t("aria.siteElsewhere", { name: host, host: state.host }) };
+          else if (sameSite) {
+            // B482: "ga naar https://www.google.com/search?q=rtlnieuws" zocht al; zonder de zoekterm dacht ARIA dat er niets was ingetypt.
+            const q = searchTermOf(url);
+            r = { step, outcome: "gelukt", message: q ? t("aria.siteSearchOk", { name: host, q }) : t("aria.siteOk", { name: host }) };
+          } else r = { step, outcome: "onbekend", message: t("aria.siteElsewhere", { name: host, host: state.host }) };
         }
         await log("website", host, r.outcome, url);
       } else if (step.type === "project") {
@@ -2734,15 +2740,85 @@ export function shortcutProgram(name: string): string | null {
   return prog && /^[\p{L}\p{N}][\p{L}\p{N} ._+-]*$/u.test(prog) ? prog : null;
 }
 
-/** Een gevonden bestand openen (na een klik van de gebruiker); geeft de uitkomst als tekst. */
-export async function openFoundFile(backend: Backend, file: AriaFoundFile, lang: "nl" | "en" | "ar"): Promise<{ ok: boolean; message: string }> {
+/** B482: de zoekterm in een zoekadres (google.com/search?q=…, bing, duckduckgo, youtube), anders null. */
+export function searchTermOf(url: string): string | null {
   try {
-    await backend.ariaOpenFile(file.path);
+    const u = new URL(url);
+    for (const k of ["q", "query", "search_query", "p"]) {
+      const v = u.searchParams.get(k)?.trim();
+      if (v) return v.slice(0, 120);
+    }
+  } catch {
+    /* geen geldig adres */
+  }
+  return null;
+}
+
+/** B482: wat de AI vroeg, kon ARIA niet uitvoeren. Bij "open X" zonder bekend programma zeggen dat X niet op deze
+ *  computer gevonden is (WordPad zit niet meer in Windows 11), in plaats van te gokken dat het niet is toegestaan. */
+export function unrunnableMessage(action: string): string {
+  const m = /^(?:open|start)\s+(?:het\s+programma\s+)?(.{2,60})$/i.exec(action.trim());
+  if (m && !/[/\\:]/.test(m[1])) {
+    const name = m[1].trim();
+    const extra = /^(?:wordpad|write)$/i.test(name) ? " WordPad zit niet meer in nieuwere versies van Windows 11; Kladblok of Notepad++ kan hetzelfde." : "";
+    return `Ik vind geen programma "${name}" op deze computer (niet in het Startmenu), dus openen of toestaan kan niet.${extra}`;
+  }
+  return `Dit kon ik niet uitvoeren: "${action}". Misschien staat het programma of de map niet bij Instellingen → ARIA-acties.`;
+}
+
+/** B483: wat de gebruiker zelf typt over toegang. Nooit uit een handeling van de AI: de chat roept dit alleen aan
+ *  voor getypte of gesproken tekst van de gebruiker. */
+export type AccessCommand = { kind: "full"; on: boolean } | { kind: "allowApp"; name: string };
+
+export function parseAccessCommand(text: string): AccessCommand | null {
+  const t = text
+    .trim()
+    .toLowerCase()
+    .replace(/[.!?]+$/, "")
+    .replace(/^(?:(?:hey|hoi|oké|oke|ok)[,\s]+)?(?:aria|arnet)[,\s]+/, "")
+    .replace(/^(?:hierbij|bij\s+deze|ja)[,\s]+/, "")
+    .trim();
+  const wie = "(?:je|jou|aria|arnet|haar)";
+  const pc = "(?:\\s+(?:tot|op|over|van|voor)\\s+(?:mijn|de|deze|m'n)\\s+(?:computer|pc|laptop|bestanden))?";
+  const on = [
+    new RegExp(`^(?:ik\\s+)?(?:geef|gun|verleen)\\s+${wie}\\s+(?:nu\\s+)?(?:de\\s+)?volledige\\s+toegang${pc}$`),
+    new RegExp(`^${wie}\\s+(?:mag|krijgt)\\s+(?:nu\\s+)?volledige\\s+toegang${pc}(?:\\s+hebben)?$`),
+    new RegExp(`^(?:ik\\s+)?(?:keur|geef)\\s+(?:de\\s+)?volledige\\s+toegang${pc}\\s+(?:goed|aan\\s+${wie})$`),
+    new RegExp(`^(?:zet|activeer)\\s+(?:de\\s+)?volledige\\s+toegang(?:\\s+aan)?$`),
+    new RegExp(`^volledige\\s+toegang\\s+aan$`),
+    /^(?:give|grant)\s+(?:aria\s+)?full\s+access(?:\s+to\s+my\s+computer)?$/,
+  ];
+  const off = [
+    /^(?:zet\s+)?(?:de\s+)?volledige\s+toegang\s+uit$/,
+    /^(?:trek|haal)\s+(?:de\s+)?volledige\s+toegang\s+(?:in|weg)$/,
+    /^(?:stop|be[eë]indig)\s+(?:de\s+)?volledige\s+toegang$/,
+    /^(?:revoke|remove)\s+full\s+access$/,
+  ];
+  if (on.some((re) => re.test(t))) return { kind: "full", on: true };
+  if (off.some((re) => re.test(t))) return { kind: "full", on: false };
+  const allow =
+    /^(?:(?:ik\s+)?keur\s+(?:ik\s+)?|keur\s+)(.{2,40}?)\s+goed(?:\s+als\s+(?:programma|app))?$/.exec(t) ??
+    /^(?:ik\s+)?(?:sta|sta\s+ik)\s+(.{2,40}?)\s+toe(?:\s+als\s+(?:programma|app))?$/.exec(t) ??
+    /^(?:ik\s+)?geef\s+(?:toestemming|goedkeuring)\s+(?:voor|aan)\s+(?:het\s+programma\s+)?(.{2,40})$/.exec(t) ??
+    /^(?:allow|approve)\s+(.{2,40}?)(?:\s+as\s+(?:a\s+)?(?:program|app))?$/.exec(t);
+  if (allow) {
+    const name = allow[1].replace(/^(?:het\s+programma|programma|de\s+app|app)\s+/, "").trim();
+    if (!/^(?:het|dit|deze|dat|alles|alle|maar|ze|hem|volledige\s+toegang)$/.test(name)) return { kind: "allowApp", name };
+  }
+  return null;
+}
+
+/** Een gevonden bestand openen (na een klik van de gebruiker); geeft de uitkomst als tekst. B483: `confirm` als het een
+ *  installer of script is die ook met volledige toegang eerst een klik vraagt (de knop Toch openen). */
+export async function openFoundFile(backend: Backend, file: AriaFoundFile, lang: "nl" | "en" | "ar", confirmed = false): Promise<{ ok: boolean; message: string; confirm?: boolean }> {
+  try {
+    await backend.ariaOpenFile(file.path, confirmed);
     await backend.ariaLog("bestand", file.name, "onbekend", "doorgegeven aan het systeem").catch(() => undefined);
     return { ok: true, message: translate(lang, "aria.fileAsked", { name: file.name }) };
   } catch (e) {
     const msg = typeof e === "string" ? e : e instanceof Error ? e.message : String(e);
-    await backend.ariaLog("bestand", file.name, /geen programma|bekende mappen|noodstop|staat uit/.test(msg) ? "geblokkeerd" : "mislukt", msg).catch(() => undefined);
+    if (msg.startsWith("BEVESTIGEN: ")) return { ok: false, message: msg.slice("BEVESTIGEN: ".length), confirm: true };
+    await backend.ariaLog("bestand", file.name, /geen programma|bekende mappen|noodstop|staat uit|systeemmap|wachtwoorden/.test(msg) ? "geblokkeerd" : "mislukt", msg).catch(() => undefined);
     return { ok: false, message: msg };
   }
 }

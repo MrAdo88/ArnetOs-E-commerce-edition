@@ -2060,10 +2060,10 @@ pub(crate) fn mag_bedienen(cfg: &agentconfig::AgentConfig) -> bool {
 /// De stand van de bediening voor de agent, met de id's die hij moet gebruiken. Zonder deze lijst kon een agent geen
 /// geldig programma kiezen: het gereedschap vroeg om een id dat nergens stond.
 fn bediening_context(settings: &Settings, apps: &[crate::desktop_apps::InstalledApp]) -> String {
-    if !settings.computer_control {
+    if !crate::volledige_toegang::bedienen_mag(settings) {
         return "\nProgramma's bekijken of bedienen (computer.openen, computer.website, computer.kijken, computer.bedienen) staat uit. Is dat nodig voor deze opdracht, blokkeer dan en zeg dat de gebruiker het aanzet bij Instellingen → Computertoegang.".into();
     }
-    let lijst: Vec<String> = apps.iter().filter(|a| settings.aria_apps_allowed.iter().any(|x| x == &a.id) && crate::desktop_apps::nooit_bedienen(&a.name).is_none()).map(|a| format!("- {} → \"programma\": {}", a.name, json!(a.id))).collect();
+    let lijst: Vec<String> = apps.iter().filter(|a| crate::volledige_toegang::app_mag(&settings.aria_apps_allowed, &a.id) && crate::desktop_apps::nooit_bedienen(&a.name).is_none()).map(|a| format!("- {} → \"programma\": {}", a.name, json!(a.id))).collect();
     if lijst.is_empty() {
         return "\nBedienen staat aan, maar de gebruiker heeft nog geen programma toegestaan. Is dat nodig voor deze opdracht, blokkeer dan en zeg dat de gebruiker het programma toestaat bij Instellingen → ARIA-acties.".into();
     }
@@ -2381,9 +2381,9 @@ fn process(conn: &Connection, paths: &Paths, settings: &Settings, endpoints: &En
                 // Staat bedienen uit of is het programma niet toegestaan, dan zou een aanvraag na het goedkeuren toch mislukken.
                 if t.id == "computer.bedienen" || t.id == "computer.kijken" {
                     let live = crate::store::load_settings(paths).unwrap_or_else(|_| settings.clone());
-                    let fout = if !live.computer_control {
+                    let fout = if !crate::volledige_toegang::bedienen_mag(&live) {
                         Some("Bediening staat uit bij deze gebruiker (Instellingen → Computertoegang); vraag de gebruiker dat aan te zetten")
-                    } else if !live.aria_apps_allowed.iter().any(|x| x == text(&input, "programma")) {
+                    } else if !crate::volledige_toegang::app_mag(&live.aria_apps_allowed, text(&input, "programma")) {
                         Some("Dit programma staat niet op de lijst van programma's die bediend mogen worden (Instellingen → ARIA-acties)")
                     } else {
                         None
@@ -2416,8 +2416,8 @@ fn process(conn: &Connection, paths: &Paths, settings: &Settings, endpoints: &En
                     let fout = match (&app, t.id) {
                         (None, _) => Some("Dit programma staat niet op deze computer; gebruik een id uit de lijst van toegestane programma's".to_string()),
                         // Uit of niet op de lijst: een aanvraag zou na het goedkeuren toch mislukken.
-                        _ if !live.computer_control => Some("Bediening staat uit bij deze gebruiker (Instellingen → Computertoegang); vraag de gebruiker dat aan te zetten".to_string()),
-                        (Some(a), _) if !live.aria_apps_allowed.iter().any(|x| x == &a.id) => Some(format!("{} staat niet op de lijst van programma's die bediend mogen worden (Instellingen → ARIA-acties)", a.name)),
+                        _ if !crate::volledige_toegang::bedienen_mag(&live) => Some("Bediening staat uit bij deze gebruiker (Instellingen → Computertoegang); vraag de gebruiker dat aan te zetten".to_string()),
+                        (Some(a), _) if !crate::volledige_toegang::app_mag(&live.aria_apps_allowed, &a.id) => Some(format!("{} staat niet op de lijst van programma's die bediend mogen worden (Instellingen → ARIA-acties)", a.name)),
                         (Some(a), "computer.website") => crate::bediening::check_website(a, text(&input, "adres")).err(),
                         _ => None,
                     };
