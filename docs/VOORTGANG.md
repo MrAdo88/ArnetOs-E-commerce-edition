@@ -18,6 +18,11 @@ Legenda: ✅ klaar · 🔄 bezig · ⏳ nog niet gestart · ⛔ geblokkeerd
 
 
 
+## Neural FastPath: antwoordcache hersteld (B485) (12-12)
+
+✅ Gebouwd en lokaal getest (uitleg: `docs/NEURAL-FASTPATH.md`).
+- **Hersteld:** stelde de AI bij een uitlegvraag teamwerk voor dat ARNET niet startte, dan werd de uitleg niet bewaard. Nu wel, zonder de notitie eronder.
+
 ## ARIA herkent een klus op de computer ook met een veiligheidsregel erbij (B484) (12-12)
 
 ✅ Gebouwd en lokaal getest.
