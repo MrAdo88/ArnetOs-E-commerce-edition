@@ -2961,6 +2961,8 @@ pub fn run() {
             aria::aria_open_app,
             aria::aria_launch_app,
             aria::aria_allow_app,
+            aria::aria_full_access,
+            aria::aria_set_full_access,
             aria::computer_overview,
             aria::computer_grant,
             aria::computer_revoke,

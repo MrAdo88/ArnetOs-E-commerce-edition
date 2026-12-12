@@ -500,7 +500,10 @@ export interface Backend {
   ariaPageState(url: string): Promise<AriaPageState>;
   ariaCheck(niveau: "navigeren" | "lezen" | "opdrachten" | "beheren"): Promise<void>;
   ariaSearchFiles(query: string): Promise<AriaFoundFile[]>;
-  ariaOpenFile(path: string): Promise<string>;
+  ariaOpenFile(path: string, confirmed?: boolean): Promise<string>;
+  /** B483: volledige toegang (tot ARNET afsluit). Alleen vanuit een eigen bericht of klik van de gebruiker. */
+  ariaFullAccess(): Promise<boolean>;
+  ariaSetFullAccess(on: boolean, source: string): Promise<boolean>;
   ariaOpenApp(id: string): Promise<string>;
   /** Geïnstalleerd programma starten en controleren (B123). */
   ariaLaunchApp(id: string): Promise<AriaLaunchResult>;
@@ -1367,7 +1370,9 @@ export const tauriBackend: Backend = {
   ariaPageState: (url) => invoke("aria_page_state", { url }),
   ariaCheck: (niveau) => invoke("aria_check", { niveau }),
   ariaSearchFiles: (query) => invoke("aria_search_files", { query }),
-  ariaOpenFile: (path) => invoke("aria_open_file", { path }),
+  ariaOpenFile: (path, confirmed) => invoke("aria_open_file", { path, confirmed: confirmed ?? false }),
+  ariaFullAccess: () => invoke("aria_full_access"),
+  ariaSetFullAccess: (on, source) => invoke("aria_set_full_access", { on, source }),
   ariaOpenApp: (id) => invoke("aria_open_app", { id }),
   ariaLaunchApp: (id) => invoke("aria_launch_app", { id }),
   ariaAllowApp: (id, allow) => invoke("aria_allow_app", { id, allow }),

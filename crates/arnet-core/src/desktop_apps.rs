@@ -456,7 +456,7 @@ pub fn open_file(app: &InstalledApp, allowed: &[String], file: &Path, timeout: D
 }
 
 pub fn launch_file_with(app: &InstalledApp, allowed: &[String], timeout: Duration, dirs: &[PathBuf], file: Option<&Path>) -> Result<LaunchResult, String> {
-    if !allowed.iter().any(|a| a == &app.id) {
+    if !crate::volledige_toegang::app_mag(allowed, &app.id) || (crate::volledige_toegang::aan() && !allowed.iter().any(|a| a == &app.id) && nooit_bedienen(&app.name).is_some()) {
         return Ok(LaunchResult { status: "toestemming".into(), name: app.name.clone(), message: format!("{} staat nog niet op de lijst van programma's die ARIA mag starten. Klik op Toestaan als je dat wilt.", app.name) });
     }
     let hints = process_hint(app, dirs);
@@ -549,7 +549,7 @@ pub fn close(app: &InstalledApp, allowed: &[String], timeout: Duration) -> Resul
 }
 
 pub fn close_with(app: &InstalledApp, allowed: &[String], timeout: Duration, dirs: &[PathBuf]) -> Result<CloseResult, String> {
-    if !allowed.iter().any(|a| a == &app.id) {
+    if !crate::volledige_toegang::app_mag(allowed, &app.id) || (crate::volledige_toegang::aan() && !allowed.iter().any(|a| a == &app.id) && nooit_bedienen(&app.name).is_some()) {
         return Ok(CloseResult { status: "toestemming".into(), name: app.name.clone(), message: format!("{} staat niet op de lijst van programma's die ARIA mag bedienen.", app.name) });
     }
     let hints = process_hint(app, dirs);
@@ -666,7 +666,7 @@ pub fn focus(app: &InstalledApp, allowed: &[String]) -> Result<FocusResult, Stri
 
 pub fn focus_with(app: &InstalledApp, allowed: &[String], dirs: &[PathBuf]) -> Result<FocusResult, String> {
     let r = |status: &str, message: String| Ok(FocusResult { status: status.into(), name: app.name.clone(), message });
-    if !allowed.iter().any(|a| a == &app.id) {
+    if !crate::volledige_toegang::app_mag(allowed, &app.id) || (crate::volledige_toegang::aan() && !allowed.iter().any(|a| a == &app.id) && nooit_bedienen(&app.name).is_some()) {
         return r("toestemming", format!("{} staat niet op de lijst van programma's die ARIA mag bedienen.", app.name));
     }
     let hints = process_hint(app, dirs);

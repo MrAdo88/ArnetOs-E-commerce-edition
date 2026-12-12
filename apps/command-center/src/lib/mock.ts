@@ -2208,6 +2208,8 @@ export function createMockBackend(
   let account: Account | null = null;
   const mockOrganizations = (): AccountOrganization[] => [{ id: "demo-org", name: "Voorbeeld Winkel", role: "owner" }];
   let stop: EmergencyStop = { active: false, since: null, reason: null };
+  /** B483: volledige toegang voor ARIA, alleen in het geheugen (tot de app sluit); de noodstop zet hem uit. */
+  let demoFullAccess = false;
   // Assistent (B80): gesprekken in het geheugen van de demo.
   const conversations: { id: number; agent_id: string; title: string; created_at: string; updated_at: string; pinned: boolean; archived: boolean; model_provider: string; model_name: string; werkmap?: string }[] = [];
   // B420: lokale sessies in de demo: per werkmap een paar bestanden in het geheugen (zoals `werkmap.rs`, zonder schijf).
@@ -3434,6 +3436,7 @@ export function createMockBackend(
       return { ...stop };
     },
     async setEmergencyStop(active, reason) {
+      if (active) demoFullAccess = false;
       stop = active
         ? { active, since: now(), reason: reason.trim() || "Geen reden opgegeven" }
         : { active: false, since: null, reason: null };
@@ -3824,11 +3827,26 @@ export function createMockBackend(
       const words = q.split(/\s+/);
       return ARIA_DEMO_FILES.filter((f) => words.every((w) => f.name.toLowerCase().includes(w))).sort((a, b) => (b.modified ?? 0) - (a.modified ?? 0));
     },
-    async ariaOpenFile(path) {
+    async ariaFullAccess() {
+      return demoFullAccess && !stop.active;
+    },
+    async ariaSetFullAccess(on, source) {
+      if (on && stop.active) throw "De noodstop staat aan. Zet die eerst uit; daarna kun je volledige toegang geven.";
+      demoFullAccess = on;
+      append(on ? "Volledige toegang aan (tot ARNET afsluit)" : "Volledige toegang uit", `chat: ${source}`, "ARIA");
+      return on;
+    },
+    async ariaOpenFile(path, confirmed) {
       await api.ariaCheck("navigeren");
       const f = ARIA_DEMO_FILES.find((x) => x.path === path);
       if (!f) throw "ARIA opent alleen bestanden uit je bekende mappen (Documenten, Downloads, …)";
-      if (!ARIA_OPENABLE.includes(f.name.split(".").pop()!.toLowerCase())) throw "ARIA opent alleen documenten, foto's, video's en geluid, geen programma's of scripts. Open dit zelf als je het vertrouwt";
+      const ext = f.name.split(".").pop()!.toLowerCase();
+      if (demoFullAccess) {
+        // B483: zelfde regels als volledige_toegang::bestand: installers en scripts pas na Toch openen.
+        if (/^(?:exe|msi|bat|cmd|ps1|py|vbs|js|sh|jar|reg)$/.test(ext) && !confirmed) throw `BEVESTIGEN: ${f.name} is een installer of script. Ook met volledige toegang start ARIA dat pas na jouw klik op Toch openen`;
+        return f.path;
+      }
+      if (!ARIA_OPENABLE.includes(ext)) throw "ARIA opent alleen documenten, foto's, video's en geluid, geen programma's of scripts. Open dit zelf als je het vertrouwt";
       return f.path;
     },
     async ariaLaunchApp(id) {
@@ -3836,7 +3854,7 @@ export function createMockBackend(
       await api.ariaCheck("navigeren");
       const app = DEMO_INSTALLED.find((a) => a.id === id);
       if (!app) throw "Dit programma staat niet (meer) op deze computer";
-      if (!settings.aria_apps_allowed.includes(id)) {
+      if (!settings.aria_apps_allowed.includes(id) && !demoFullAccess) {
         return { status: "toestemming", name: app.name, message: `${app.name} staat nog niet op de lijst van programma's die ARIA mag starten. Klik op Toestaan als je dat wilt.` };
       }
       if (demoRunning.has(id)) return { status: "draaide_al", name: app.name, message: `${app.name} draaide al; ik heb hem opnieuw aangeroepen (meestal komt het venster dan naar voren).` };
@@ -3855,7 +3873,7 @@ export function createMockBackend(
       const f = await api.ariaOpenFile(path).then(() => ARIA_DEMO_FILES.find((x) => x.path === path));
       const app = DEMO_INSTALLED.find((a) => a.id === appId);
       if (!app) throw "Dit programma staat niet (meer) op deze computer";
-      if (!settings.aria_apps_allowed.includes(appId)) return { status: "toestemming", name: app.name, message: `${app.name} staat nog niet op de lijst van programma's die ARIA mag starten. Klik op Toestaan als je dat wilt.` };
+      if (!settings.aria_apps_allowed.includes(appId) && !demoFullAccess) return { status: "toestemming", name: app.name, message: `${app.name} staat nog niet op de lijst van programma's die ARIA mag starten. Klik op Toestaan als je dat wilt.` };
       const was = demoRunning.has(appId);
       demoRunning.add(appId);
       return was
@@ -3952,7 +3970,7 @@ export function createMockBackend(
       const app = DEMO_INSTALLED.find((a) => a.id === id);
       if (!app) throw "Dit programma staat niet (meer) op deze computer";
       if (!confirmed) return { status: "bevestigen", name: app.name, message: `Ik sluit ${app.name}. Werk dat niet is opgeslagen kan verloren gaan; bevestig dit eerst.` };
-      if (!settings.aria_apps_allowed.includes(id)) return { status: "toestemming", name: app.name, message: `${app.name} staat niet op de lijst van programma's die ARIA mag bedienen.` };
+      if (!settings.aria_apps_allowed.includes(id) && !demoFullAccess) return { status: "toestemming", name: app.name, message: `${app.name} staat niet op de lijst van programma's die ARIA mag bedienen.` };
       if (!demoRunning.has(id)) return { status: "draaide_niet", name: app.name, message: `${app.name} draaide niet; er is niets gesloten.` };
       demoRunning.delete(id);
       return { status: "gesloten", name: app.name, message: `${app.name} is gesloten (gecontroleerd: het programma draait niet meer).` };
@@ -3962,7 +3980,7 @@ export function createMockBackend(
       await api.ariaCheck("navigeren");
       const app = DEMO_INSTALLED.find((a) => a.id === id);
       if (!app) throw "Dit programma staat niet (meer) op deze computer";
-      if (!settings.aria_apps_allowed.includes(id)) return { status: "toestemming", name: app.name, message: `${app.name} staat niet op de lijst van programma's die ARIA mag bedienen.` };
+      if (!settings.aria_apps_allowed.includes(id) && !demoFullAccess) return { status: "toestemming", name: app.name, message: `${app.name} staat niet op de lijst van programma's die ARIA mag bedienen.` };
       if (!demoRunning.has(id)) return { status: "draaide_niet", name: app.name, message: `${app.name} draait niet. Zeg "open ${app.name}" om hem te starten.` };
       return { status: "voorgrond", name: app.name, message: `${app.name} staat nu vooraan (gecontroleerd).` };
     },

@@ -926,7 +926,10 @@ mod tests {
         // ARNET zelf aanzet; ARIA zet daar nooit iets mee aan). Intrekken en terugzetten mogen altijd, ook bij de
         // noodstop: `computer_restore` is jouw eigen herstelknop in Instellingen (een bestand terugzetten dat een
         // agent wijzigde, zonder iets stil te overschrijven) en moet juist dan werken.
-        const VRIJ: [&str; 20] = [
+        // B483: volledige toegang is jouw eigen schakelaar (aanzetten kan alleen vanuit je eigen bericht of klik, en niet
+        // met de noodstop aan; uitzetten mag altijd).
+        const VRIJ: [&str; 22] = [
+            "aria_full_access", "aria_set_full_access",
             "aria_targets", "aria_page_state", "aria_check", "aria_log", "aria_history", "aria_capabilities",
             "aria_search_conversations",
             "aria_model_choices", "aria_agent_experience", "ai_usage_by_model", "licenses",

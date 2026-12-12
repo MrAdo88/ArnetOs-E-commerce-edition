@@ -487,6 +487,14 @@ export const nl = {
   "aria.app.rekenmachine": "rekenmachine",
   "aria.app.teksteditor": "teksteditor",
   "aria.openFile": "Openen",
+  "aria.full.on": "Volledige toegang staat aan tot ARNET afsluit. ARIA mag nu elk programma starten en bedienen en elk bestand openen. Installers en scripts vragen nog een klik op Toch openen; systeemmappen en wachtwoordbestanden blijven dicht. Versturen, betalen en verwijderen gaan nog steeds via goedkeuring. Uitzetten: zeg \"zet volledige toegang uit\" of druk op de noodstop.",
+  "aria.full.off": "Volledige toegang staat uit. ARIA start weer alleen de programma's die je los hebt toegestaan.",
+  "aria.full.bar": "Volledige toegang staat aan (tot ARNET afsluit)",
+  "aria.full.barOff": "Uitzetten",
+  "aria.full.give": "Volledige toegang geven",
+  "aria.allowedTyped": "{name} staat nu op de lijst van programma's die ARIA mag starten en bedienen. Zeg \"open {name}\" om het te starten.",
+  "aria.allowUnknown": "Ik vind geen programma \"{name}\" op deze computer, dus ik kan het niet toestaan.",
+  "aria.openAnyway": "Toch openen",
   "aria.startProgram": "{name} starten",
 
   // Foutmeldingen
