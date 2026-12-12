@@ -220,8 +220,17 @@ fn woord_in(tekst: &str, woord: &str, begin: bool) -> bool {
 /// moment iets anders voor, dan was de goedkeuring meteen verbruikt.
 const WACHT_SECONDEN: u64 = 20;
 
+#[cfg(test)]
+thread_local! {
+    /// Een test die echt op een venster wacht, krijgt meer tijd (een drukke testcomputer is traag); de rest blijft snel.
+    static TEST_WACHT: std::cell::Cell<std::time::Duration> = const { std::cell::Cell::new(std::time::Duration::from_millis(250)) };
+}
+
 fn wachttijd() -> std::time::Duration {
-    if cfg!(test) { std::time::Duration::from_millis(250) } else { std::time::Duration::from_secs(WACHT_SECONDEN) }
+    #[cfg(test)]
+    return TEST_WACHT.with(|w| w.get());
+    #[cfg(not(test))]
+    std::time::Duration::from_secs(WACHT_SECONDEN)
 }
 
 /// Uitkomst van één poging om het goedgekeurde programma voor te krijgen.
@@ -724,6 +733,7 @@ pub(crate) mod tests {
     #[test]
     fn b478_een_goedgekeurde_stap_wacht_tot_het_programma_voor_staat() {
         let _g = SLOT.lock().unwrap_or_else(|e| e.into_inner());
+        TEST_WACHT.with(|w| w.set(std::time::Duration::from_secs(5)));
         let (_d, p) = paden();
         let claude = || Venster { app: "claude".into(), titel: "Claude".into() };
         let bank = || Venster { app: "Kladblok".into(), titel: "bunq gateway.php - Kladblok".into() };

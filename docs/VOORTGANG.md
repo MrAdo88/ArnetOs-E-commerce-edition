@@ -18,6 +18,12 @@ Legenda: ✅ klaar · 🔄 bezig · ⏳ nog niet gestart · ⛔ geblokkeerd
 
 
 
+## ARIA herkent een klus op de computer ook met een veiligheidsregel erbij (B484) (12-12)
+
+✅ Gebouwd en lokaal getest.
+- "Laat een specialist … typen. Open geen andere bestanden" zet nu een specialist aan het werk.
+- "Klik niet op verzenden" of "open Word maar typ niets" doet dat nog steeds niet.
+
 ## ARIA krijgt volledige toegang tot je computer, tot ARNET afsluit (B483) (12-12)
 
 ✅ Gebouwd en lokaal getest.
