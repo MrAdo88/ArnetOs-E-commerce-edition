@@ -18,6 +18,12 @@ Legenda: ✅ klaar · 🔄 bezig · ⏳ nog niet gestart · ⛔ geblokkeerd
 
 
 
+## Beeld en klik alleen in het goedgekeurde venster (B480) (12-12)
+
+✅ Gebouwd en echt getest op Windows.
+- **Beeld:** ligt er een ander venster over het programma, dan komt dat andere venster niet meer in het beeld. Lukt een beeld van alleen het programma niet, dan wordt er geen beeld gemaakt.
+- **Klik:** ligt er op die plek een ander venster over het programma, dan klikt ARNET niet.
+
 ## Actie-banners & 1-klik snelfilters op Klantenservice en Bank (B479) (12-12)
 
 ✅ Gebouwd en lokaal getest (pure UI-verbetering op bestaande schermen, één brein B208, geen database- of Rust-wijziging).
