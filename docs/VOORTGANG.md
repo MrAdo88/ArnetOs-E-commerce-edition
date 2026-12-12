@@ -18,6 +18,13 @@ Legenda: ✅ klaar · 🔄 bezig · ⏳ nog niet gestart · ⛔ geblokkeerd
 
 
 
+## Actie-banners & 1-klik snelfilters op Klantenservice en Bank (B479) (12-12)
+
+✅ Gebouwd en lokaal getest (pure UI-verbetering op bestaande schermen, één brein B208, geen database- of Rust-wijziging).
+- **Klantenservice (`Support.tsx`):** waarschuwingsbanner bij onzekere verzendingen (`onzeker`) en open klantvragen (`nieuw`/`concept`), met 1-klik knop *"Alleen actie nodig tonen"* (`onzeker` altijd bovenaan).
+- **Bank (`Bank.tsx`):** waarschuwingsbanner bij onverwerkte bankmutaties met aantal `bij` en `af` plus 1-klik snelfilters *"Alleen bij tonen"* en *"Alleen af tonen"* (met herinnering dat ARNET nooit zelf geld overmaakt).
+- **Lokaal getest:** `tsc --noEmit`, Vitest (`SupportBankAlerts.test.tsx` 2/2, `MoneyActionAlerts.test.tsx` 3/3, `ProactiveAlerts.test.tsx` 2/2) en `vite build`. Niet live getest in de gebouwde desktop-app.
+
 ## Een goedgekeurde stap wacht tot het programma voor staat (B478) (11-12)
 
 ✅ Gebouwd en lokaal getest. De proef in Notepad++ (ARIA laat iets typen) moet met deze versie nog worden gedaan.
