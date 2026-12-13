@@ -18,6 +18,13 @@ Legenda: ✅ klaar · 🔄 bezig · ⏳ nog niet gestart · ⛔ geblokkeerd
 
 
 
+## Actie-banners & 1-klik snelfilters op Livestream-planning en Mijn Taken (B496) (13-12)
+
+✅ Gebouwd en lokaal getest (pure UI-verbetering op bestaande schermen, één brein B208, geen database- of Rust-wijziging).
+- **Livestream (`Stream.tsx`):** waarschuwingsbanner zodra geplande livestreams nog open checklistpunten hebben, met 1-klik snelfilter *"Alleen met open checklist tonen"* en expliciete melding dat ARNET nooit zelf een livestream of OBS start.
+- **Start → Mijn Taken (`Home.tsx`):** compacte statusbalk zodra eigen taken te laat of voor vandaag openstaan, met 1-klik snelfilter *"Alleen te laat & vandaag tonen"* en expliciete melding dat ARNET nooit zelf je eigen taken afvinkt.
+- **Lokaal getest:** `tsc --noEmit`, Vitest (`StreamTasksAlerts.test.tsx` 2/2, `WebshopCalendarAlerts.test.tsx` 2/2) en `vite build` (`4,39 s`). Niet live getest in de gebouwde desktop-app.
+
 ## "Mijn Taken" (eigen takenlijst) in 0-token ARIA-chat & CEO-briefing (B491) (13-12)
 
 ✅ Gebouwd en lokaal getest (één brein B208, geen nieuwe databasetabel, 0 AI-tokens, alleen lezen; ARNET vinkt nooit zelf je eigen taken af).
