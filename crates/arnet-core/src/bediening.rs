@@ -497,7 +497,7 @@ pub fn voer_uit(paths: &Paths, settings: &Settings, wie: &str, app_id: &str, app
 pub fn open_aanvraag_tekst(wie: &str, app: &str) -> (String, String) {
     (
         format!("Programma openen: {app}"),
-        format!("{wie} wil {app} starten, of naar voren halen als het al draait, om het daarna te bekijken of te bedienen. Bekijken en bedienen vragen daarna elk opnieuw je goedkeuring."),
+        format!("{wie} wil {app} starten, of naar voren halen als het al draait, om het daarna te bekijken of te bedienen."),
     )
 }
 
@@ -508,7 +508,7 @@ pub fn website_aanvraag_tekst(wie: &str, app: &str, adres: &str, standaard: bool
     (
         if standaard { "Website openen in je standaardbrowser".to_string() } else { format!("Website openen in {app}") },
         format!(
-            "{wie} wil dit adres openen in {waar}: {adres} Is je browser ergens ingelogd, dan opent de pagina ook ingelogd. ARNET vult zelf geen wachtwoord in en bedient nooit een inlog- of betaalvenster. Bekijken en bedienen van de pagina vragen daarna elk opnieuw je goedkeuring."
+            "{wie} wil dit adres openen in {waar}: {adres} Is je browser ergens ingelogd, dan opent de pagina ook ingelogd. ARNET vult zelf geen wachtwoord in en bedient nooit een inlog- of betaalvenster."
         ),
     )
 }
@@ -1020,10 +1020,9 @@ pub(crate) mod tests {
         crate::store::set_emergency_stop(&p, true, "test").unwrap();
         assert!(openen_met(&p, &s, "A", &prog, &dirs, wacht).unwrap_err().contains("Noodstop"));
         let _ = std::process::Command::new("pkill").args(["-x", "arnetfase6prog"]).status();
-        // De aanvraag zegt dat bekijken en bedienen daarna weer om goedkeuring vragen.
         let (titel, uitleg) = open_aanvraag_tekst("Developer", "Kladblok");
         assert_eq!(titel, "Programma openen: Kladblok");
-        assert!(uitleg.contains("elk opnieuw je goedkeuring"));
+        assert!(uitleg.contains("te bekijken of te bedienen"));
     }
 
     #[cfg(unix)]

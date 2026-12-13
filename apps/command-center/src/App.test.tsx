@@ -1245,7 +1245,7 @@ describe("Command Center", () => {
     expect((await backend.getSettings()).computer_folders).toEqual([{ path: "/home/demo/Documenten", schrijven: false }]);
     // Wijzigen is een aparte, bewuste keuze per map.
     fireEvent.click(write);
-    expect(await card.findByText(/Wijzigen mag nu in \/home\/demo\/Documenten, met goedkeuring per actie/)).toBeTruthy();
+    expect(await card.findByText(/Wijzigen mag nu in \/home\/demo\/Documenten, met goedkeuring per opdracht/)).toBeTruthy();
     expect((await backend.getSettings()).computer_folders[0].schrijven).toBe(true);
     // Te brede of gevaarlijke mappen worden geweigerd, met uitleg.
     fireEvent.change(card.getByLabelText("Pad van een andere map"), { target: { value: "/home/demo" } });

@@ -114,11 +114,11 @@ export function ApprovalPopup({ suppressed = false, requestedId, onClearRequest 
     ) : null;
   }
 
-  const decide = async (approve: boolean, reason: RejectReason | null = null, note: string | null = null) => {
+  const decide = async (approve: boolean, reason: RejectReason | null = null, note: string | null = null, onlyStep = false) => {
     setBusyId(active.id);
     setFeedback(null);
     try {
-      const res = approve ? await backend.decideApproval(active.id, true) : await backend.decideApproval(active.id, false, reason, note);
+      const res = approve ? await (onlyStep ? backend.decideApproval(active.id, true, null, null, true) : backend.decideApproval(active.id, true)) : await backend.decideApproval(active.id, false, reason, note);
       setRejecting(null);
       if (res.memory_proposal) setProposal(true);
       if (res.status === "geblokkeerd") {
@@ -227,8 +227,13 @@ export function ApprovalPopup({ suppressed = false, requestedId, onClearRequest 
               disabled={isBusy}
               onClick={() => void decide(true)}
             >
-              <Check size={16} aria-hidden /> Goedkeuren
+              <Check size={16} aria-hidden /> {active.hele_opdracht ? t("approval.wholeTask") : "Goedkeuren"}
             </button>
+            {active.hele_opdracht && (
+              <button type="button" className="btn ghost" disabled={isBusy} onClick={() => void decide(true, null, null, true)}>
+                {t("approval.onlyStep")}
+              </button>
+            )}
             <button
               type="button"
               className="btn ghost danger-soft"

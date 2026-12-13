@@ -482,6 +482,8 @@ export const en: Record<Key, string> = {
   "aria.app.rekenmachine": "calculator",
   "aria.app.teksteditor": "text editor",
   "aria.openFile": "Open",
+  "approval.wholeTask": "Approve the whole task",
+  "approval.onlyStep": "Only this step",
   "aria.full.on": "Full access is on until ARNET closes. ARIA may now start and control any program and open any file. Installers and scripts still need a click on Open anyway; system folders and password files stay closed. Sending, paying and deleting still need approval. To turn it off, say \"turn off full access\" or press the emergency stop.",
   "aria.full.off": "Full access is off. ARIA again only starts the programs you allowed one by one.",
   "aria.full.bar": "Full access is on (until ARNET closes)",

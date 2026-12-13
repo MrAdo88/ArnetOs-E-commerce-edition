@@ -3070,7 +3070,7 @@ pub const TEKST_OPSTELLEN: &str = "E-mails en berichten (B416): vraagt de gebrui
 
 /// B467, kort: voor lokale modellen.
 pub const COMPUTER_BEDIENEN_KORT: &str = "Programma's bedienen (B467): klikken, typen en een venster bekijken kan ARNET via een \
-specialist uit het feit 'Programma's op deze computer bedienen', met goedkeuring per stap. Zeg nooit dat dit niet bestaat. Mist er \
+specialist uit het feit 'Programma's op deze computer bedienen', met één goedkeuring voor de hele opdracht. Zeg nooit dat dit niet bestaat. Mist er \
 iets, zeg dan wat de gebruiker aanzet; anders geef je het via \"taken\" door.";
 
 /// B467: klikken en typen in programma's loopt via een specialist met goedkeuring; ARIA kende dit niet.

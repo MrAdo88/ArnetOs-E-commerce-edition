@@ -1191,9 +1191,9 @@ function ComputerAccessCard() {
                   checked={f.schrijven}
                   disabled={busy}
                   aria-label={`Wijzigen toestaan in ${f.path}`}
-                  onChange={(e) => void run(() => backend.computerGrant(f.path, e.target.checked), e.target.checked ? `Wijzigen mag nu in ${f.path}, met goedkeuring per actie` : `Alleen lezen in ${f.path}`)}
+                  onChange={(e) => void run(() => backend.computerGrant(f.path, e.target.checked), e.target.checked ? `Wijzigen mag nu in ${f.path}, met goedkeuring per opdracht` : `Alleen lezen in ${f.path}`)}
                 />
-                <span>Wijzigen toestaan (met goedkeuring per actie)</span>
+                <span>Wijzigen toestaan (met goedkeuring per opdracht)</span>
               </label>
               <button type="button" className="ghost" disabled={busy} aria-label={`Niet meer vrijgeven: ${f.path}`} onClick={() => void run(() => backend.computerRevoke(f.path), `Niet meer vrijgegeven: ${f.path}`)}>
                 Intrekken
@@ -1289,7 +1289,7 @@ function ComputerAccessCard() {
               }
             }}
           />
-          <span>Bediening toestaan (met goedkeuring per reeks stappen)</span>
+          <span>Bediening toestaan (met één goedkeuring per opdracht)</span>
         </label>
         {overview && !overview.control.supported && <p className="muted">Op deze computer kan dit nog niet: {overview.control.reason}</p>}
       </div>

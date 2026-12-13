@@ -364,6 +364,8 @@ export interface Approval {
   memory_proposal?: number | null;
   /** Voorbeeld uit de demo-modus: er gebeurt niets echt en het telt niet mee voor echte uitgaven. */
   demo: boolean;
+  /** Goedkeuren geldt voor de hele opdracht (werk op de computer), tenzij "Alleen deze stap". Oudere kern: ontbreekt. */
+  hele_opdracht?: boolean;
 }
 
 /** Vaste afwijsredenen, gelijk aan `afwijsredenen::REDENEN` in de kern. */
