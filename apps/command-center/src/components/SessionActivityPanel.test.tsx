@@ -363,7 +363,7 @@ describe("Directe goedkeurings-popup op het scherm (B390)", () => {
     await waitFor(() => expect(screen.queryByText("ARIA stelt voor dit te onthouden: bekijk het bij Geheugen.")).toBeNull());
   });
 
-  // ARIA kijkt concepten na (B489): het nakijkblok staat ook in de popup en in de rechterkolom van het gesprek.
+  // ARIA kijkt concepten na (B490): het nakijkblok staat ook in de popup en in de rechterkolom van het gesprek.
   async function metNagekekenMail() {
     const backend = createMockBackend();
     await backend.saveSettings({ ...(await backend.getSettings()), youtube_client_id: "demo-client", aria_nakijken: true });

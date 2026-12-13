@@ -18,7 +18,7 @@ Legenda: ✅ klaar · 🔄 bezig · ⏳ nog niet gestart · ⛔ geblokkeerd
 
 
 
-## ARIA kijkt een concept na zodra het klaarstaat; je kunt intussen al beslissen (B489, ARIA-interview ronde 3 optie B) (13-12)
+## ARIA kijkt een concept na zodra het klaarstaat; je kunt intussen al beslissen (B490, ARIA-interview ronde 3 optie B) (13-12)
 
 ✅ Gebouwd en lokaal getest op de werktak `claude/aria-concept-nakijken`; de founder gaf akkoord voor optie B. De punten uit de review zijn verwerkt.
 - **Instelling:** bovenaan Goedkeuringen *ARIA kijkt concepten na* (standaard uit). Aan = ARIA kijkt een nieuw concept na zodra het klaarstaat; je kunt intussen al goedkeuren of afwijzen. Alleen drie soorten: **mail**, **Facebook-/Instagram-bericht** en **antwoord aan een klant**. Andere concepten (Notion, webhooks, YouTube-teksten, offertes, facturen, factuurherinneringen) en uitgaven worden niet nagekeken. Kost één AI-vraag per concept; daglimiet instelbaar (standaard 20).
@@ -32,6 +32,11 @@ Legenda: ✅ klaar · 🔄 bezig · ⏳ nog niet gestart · ⛔ geblokkeerd
 - **Drie rode tests op main hersteld (`fd158742`), niet zwakker gemaakt:** het nepprogramma in `bediening::b305_…` heette "ARNET Fase6prog" en botste met de regel van B467 ("ARNET bedient zichzelf nooit"), dus nu "Proef Fase6prog" met dezelfde controles; de Bank-test zocht "de" statusregel terwijl B479 een actie-banner met role="status" toevoegde, en kijkt nu naar de statusregel(s) zonder die banner met dezelfde teksten; in de Arabische vertaling van `aria.allowedTyped` ontbrak de tweede zin met {name}.
 
 **Zelf testen:** Goedkeuringen → zet *ARIA kijkt concepten na* aan → laat ARIA een mail klaarzetten ("stel een mail op aan jan@voorbeeld.nl over zijn bestelling") → na korte tijd (de achtergrondronde loopt elke 15 seconden; een lokaal model kan langer nodig hebben) staat er bij die goedkeuring "ARIA keek dit na" met punten of "Niet nagekeken" met de reden → klik eventueel *Verbeterde versie gebruiken* en daarna *Origineel terugzetten*; de mail wacht steeds nog op jouw goedkeuring.
+
+## Verslag van bedienen zegt welke stappen zijn gedaan (B489) (13-12)
+
+✅ Gebouwd en lokaal getest.
+- Na een klik of getypte tekst staat in het verslag precies wat er is gedaan, en bij een gestopte reeks ook wat niet.
 
 ## Actie-banners & 1-klik snelfilters op Webshop-voorraad en Contentkalender (B488) (13-12)
 
