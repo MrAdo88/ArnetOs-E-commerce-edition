@@ -15,11 +15,31 @@ wat er al is (B208, één brein): geen tweede geheugen, router of beheer van AI-
 
 **Let op bij versies van vóór B475:** een losse FastPath-schakelaar omzetten werd daar niet bewaard. Alles bleef dan uit.
 
+**Testscenario's uit de opdracht**
+
+| Test | Waar |
+|---|---|
+| A herhaalde vraag zonder AI | `fastpath::a_herhaalde_vraag_zonder_ai` |
+| B sessie terug na opnieuw openen | `fastpath::b_en_j_sessie_en_cache_overleven_een_herstart`, `SessieKaart.test.tsx` |
+| C moeilijke vraag naar de AI | `fastpath::router_antwoordt_zelf_alleen_als_het_zeker_is` |
+| D weinig geheugen | `fastpath::d_weinig_geheugen_laat_de_cache_krimpen`, `voorbereiden_is_rustig_lokaal_en_per_stuk` |
+| E en F geen of te kleine videokaart | `resourcemonitor::te_kleine_of_uitgevallen_kaart_geeft_alleen_de_processor` |
+| G verouderd antwoord | `fastpath::g_verouderd_antwoord_wordt_ververst` |
+| H vragen tegelijk | `fastpath_lokaal::achtergrond_slaat_rondes_over_maar_nooit_eindeloos` (Ollama verdeelt de vragen zelf) |
+| I bestaande functies | de volledige kern- en schermtests |
+| J herstart van de app | als B |
+
 ## Fase 1: resourcemonitor (`resourcemonitor.rs`)
 
 **Meten** gebeurt altijd en leest alleen. AI Connect → "Geheugen en snelheid" toont vrij werkgeheugen, processor,
 NVIDIA-kaart, geladen Ollama-modellen, eigen caches, lopende lokale AI-vragen, achtergrondwerk en de tijden van het
 laatste lokale antwoord. Wat niet te meten is, heet "onbekend" en is nooit 0.
+
+**Wat het opleverde** (B495) staat op hetzelfde scherm, geteld sinds ARNET startte: hoeveel vragen zonder AI beantwoord zijn
+(vaste vragen en eerdere antwoorden), hoe vaak een herbruikbare vraag een geldig eerder antwoord vond, hoe lang de laatste
+vraag herkennen en het laatste gesprek terughalen duurde, en hoeveel klaargezette gesprekken bij het openen nog klopten.
+Het zijn tellers in het werkgeheugen: geen vraagtekst, niets op de schijf, en na een herstart weer nul. Antwoorden die ARNET
+al vóór FastPath zonder AI gaf (zoals een directe productvraag) tellen niet mee.
 
 | Vrij werkgeheugen (aan te passen) | Niveau | Met bescherming aan |
 |---|---|---|

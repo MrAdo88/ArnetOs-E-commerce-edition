@@ -3976,7 +3976,7 @@ fn respond_inner(
         && !opnieuw
         && staged.is_empty()
         && lang == Lang::Nl
-        && crate::intentie::zekerheid(text).1 == crate::intentie::Zekerheid::Zeker
+        && crate::fastpath::is_vaste_vraag(paths, text)
         && crate::werkmap::van(conn, id).is_none()
         && attachments(conn, id)?.is_empty()
     {
@@ -3986,6 +3986,7 @@ fn respond_inner(
             let msg_id = add_message(conn, id, "assistent", &antwoord)?;
             conn.execute("UPDATE conversation_messages SET model_used = ?1 WHERE id = ?2", params![ZONDER_AI, msg_id]).map_err(err)?;
             let _ = crate::brain_core::bronnen::save(conn, msg_id, &eigen_bron(conn, text, &antwoord));
+            crate::fastpath::tel_vast_antwoord(paths);
             append_log(paths, ACTOR, "Vraag beantwoord", &format!("gesprek #{id}: \"{}\" (ARNET zelf, zonder AI)", shorten(text, 120)))?;
             return view(conn, id);
         }

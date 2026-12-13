@@ -6404,6 +6404,7 @@ Map: ${folder ?? "~"}
         ram_totaal_mb: null, ram_vrij_mb: null, cpu_pct: null,
         gpu: { status: "onbekend" as const, naam: null, vram_totaal_mb: null, vram_vrij_mb: null, belasting_pct: null, uitleg: "De demo meet geen videokaart." },
         modellen: null, cache_bytes: 0, opslag: { antwoorden: 0, treffers: 0, sessies: sessieRefs.size, bytes: 0 }, inferentie_actief: 0,
+        cijfers: { vaste_antwoorden: 0, cache_raak: 0, cache_mis: 0, herkennen_us: null, sessie_us: null, klaargezet: 0, klaar_gebruikt: 0 },
         achtergrond_bezig: workItems.filter((w) => w.state === "RUNNING").length,
         achtergrond_wachtrij: workItems.filter((w) => w.state === "QUEUED").length,
         niveau: null, melding: "Het vrije werkgeheugen is op deze computer niet te meten. ARNET grijpt dan niet in.",
