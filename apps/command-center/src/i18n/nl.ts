@@ -583,6 +583,25 @@ export const nl = {
   "voice.online.usedLabel": "Verbruik online herkenning",
   "voice.online.used": "Deze maand {used} van {max} minuten online gebruikt",
   "voice.online.usedUnknown": "Verbruik deze maand: onbekend",
+  // ARIA leert van afwijzen
+  "reject.question": "Waarom wijs je dit af? (optioneel)",
+  "reject.reason.te_streng": "Toon te streng",
+  "reject.reason.te_lang": "Te lang",
+  "reject.reason.te_kort": "Te kort",
+  "reject.reason.klopt_niet": "Klopt niet / verkeerde gegevens",
+  "reject.reason.niet_nu": "Niet nu",
+  "reject.reason.anders": "Anders…",
+  "reject.noteLabel": "Eigen reden",
+  "reject.notePlaceholder": "Korte reden (geen wachtwoorden of sleutels)",
+  "reject.confirm": "Afwijzen",
+  "reject.skip": "Afwijzen zonder reden",
+  "reject.cancel": "Toch niet",
+  "reject.hint": "Kies je binnen 30 dagen 3 keer dezelfde vaste reden (toon te streng, te lang, te kort of klopt niet) bij hetzelfde soort werk, dan stelt ARIA een herinnering voor die agent voor. Die wordt als voorstel bewaard en pas gebruikt als jij hem goedkeurt bij Geheugen. \"Niet nu\" en \"Anders…\" tellen niet mee.",
+  "reject.proposed": "ARIA stelt voor dit te onthouden: bekijk het bij Geheugen.",
+  "reject.openMemory": "Bekijk bij Geheugen",
+  "reject.reasonLabel": "Reden van afwijzen",
+  "reject.done": "Afgewezen: {title}",
+  "reject.doneReason": "Afgewezen ({reason}): {title}",
 };
 
 export type Key = keyof typeof nl;

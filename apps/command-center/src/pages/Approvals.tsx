@@ -1,11 +1,13 @@
 import { useCallback, useState } from "react";
 import { Check, X } from "lucide-react";
 import { useApp } from "../App";
+import { MemoryProposalNotice, RejectReasonPicker } from "../components/RejectReasonPicker";
+import { useT } from "../i18n";
 import { errorText } from "../lib/api";
 import { formatCents, formatDateTime } from "../lib/format";
 import { usePolled } from "../lib/hooks";
 import { APPROVAL_STATUS } from "../lib/labels";
-import { CONCEPT_TITEL, type Approval } from "../lib/types";
+import { CONCEPT_TITEL, type Approval, type RejectReason } from "../lib/types";
 
 function Amount({ a }: { a: Approval }) {
   if (a.amount_cents === null) return null;
@@ -19,21 +21,32 @@ function Amount({ a }: { a: Approval }) {
 }
 
 export function Approvals() {
-  const { backend, stop, onChange } = useApp();
+  const { backend, stop, onChange, navigate } = useApp();
   const load = useCallback(() => backend.listApprovals(null, 100), [backend]);
   const { data, error, reload } = usePolled(load);
   const [busy, setBusy] = useState<number | null>(null);
   const [feedback, setFeedback] = useState<{ ok: boolean; text: string } | null>(null);
+  // ARIA leert van afwijzen: bij welke goedkeuring de keuze van een reden open staat.
+  const [rejecting, setRejecting] = useState<number | null>(null);
+  const [proposal, setProposal] = useState(false);
+  const { t } = useT();
 
-  const decide = async (a: Approval, approve: boolean) => {
+  const decide = async (a: Approval, approve: boolean, reason: RejectReason | null = null, note: string | null = null) => {
     setBusy(a.id);
     setFeedback(null);
+    setProposal(false);
     try {
-      const result = await backend.decideApproval(a.id, approve);
+      const result = approve ? await backend.decideApproval(a.id, true) : await backend.decideApproval(a.id, false, reason, note);
+      setRejecting(null);
+      setProposal(!!result.memory_proposal);
       setFeedback(
         result.status === "geblokkeerd"
           ? { ok: false, text: `Geblokkeerd: ${result.reason}` }
-          : { ok: true, text: `${approve ? "Goedgekeurd" : "Afgewezen"}: ${a.title}` },
+          : approve
+            ? { ok: true, text: `Goedgekeurd: ${a.title}` }
+            : reason
+              ? { ok: true, text: t("reject.doneReason", { reason: t(`reject.reason.${reason}`), title: a.title }) }
+              : { ok: true, text: t("reject.done", { title: a.title }) },
       );
       await reload();
       onChange();
@@ -64,14 +77,18 @@ export function Approvals() {
         <p className="muted pre-line">{a.detail}</p>
         <Amount a={a} />
       </div>
-      <div className="approval-actions">
-        <button className="btn ghost" disabled={busy === a.id} onClick={() => decide(a, false)}>
-          <X size={16} aria-hidden /> Afwijzen
-        </button>
-        <button className="btn primary" disabled={busy === a.id} onClick={() => decide(a, true)}>
-          <Check size={16} aria-hidden /> Goedkeuren
-        </button>
-      </div>
+      {rejecting === a.id ? (
+        <RejectReasonPicker busy={busy === a.id} onReject={(reason, note) => void decide(a, false, reason, note)} onCancel={() => setRejecting(null)} />
+      ) : (
+        <div className="approval-actions">
+          <button className="btn ghost" disabled={busy === a.id} onClick={() => setRejecting(a.id)}>
+            <X size={16} aria-hidden /> Afwijzen
+          </button>
+          <button className="btn primary" disabled={busy === a.id} onClick={() => decide(a, true)}>
+            <Check size={16} aria-hidden /> Goedkeuren
+          </button>
+        </div>
+      )}
     </div>
   );
 
@@ -93,6 +110,7 @@ export function Approvals() {
           {feedback.text}
         </p>
       )}
+      {proposal && <MemoryProposalNotice onOpen={() => navigate("settings", "geheugen")} />}
 
       <h2 className="section-title">Wacht op jou ({waiting.length})</h2>
       {data && waiting.length === 0 && <div className="card empty">Er wachten geen acties op je goedkeuring.</div>}
@@ -130,6 +148,12 @@ export function Approvals() {
                     {a.title} {a.demo && <span className="badge demo">Demo</span>}
                     {a.amount_cents !== null && <span className="muted"> · {formatCents(a.amount_cents)}</span>}
                     {a.reason && <div className="card-note">{a.reason}</div>}
+                    {a.reject_reason && (
+                      <div className="card-note">
+                        {t("reject.reasonLabel")}: {t(`reject.reason.${a.reject_reason}`)}
+                        {a.reject_note ? ` — ${a.reject_note}` : ""}
+                      </div>
+                    )}
                   </td>
                   <td>
                     <span className={`badge ${APPROVAL_STATUS[a.status].tone}`}>{APPROVAL_STATUS[a.status].label}</span>

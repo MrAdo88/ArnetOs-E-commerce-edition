@@ -3,6 +3,9 @@ import { AlertTriangle, Check, Clock, Hand, ShieldAlert, X } from "lucide-react"
 import { useApp } from "../App";
 import { errorText } from "../lib/api";
 import { formatCents, formatDateTime } from "../lib/format";
+import { useT } from "../i18n";
+import type { RejectReason } from "../lib/types";
+import { MemoryProposalNotice, RejectReasonPicker } from "./RejectReasonPicker";
 
 export interface ApprovalPopupProps {
   /** Onderdruk automatische popup wanneer een andere modal (Onboarding of Startscherm) open staat. */
@@ -24,6 +27,11 @@ export function ApprovalPopup({ suppressed = false, requestedId, onClearRequest 
   const [snoozed, setSnoozed] = useState<Set<number>>(() => new Set());
   const [busyId, setBusyId] = useState<number | null>(null);
   const [feedback, setFeedback] = useState<{ ok: boolean; text: string } | null>(null);
+  // ARIA leert van afwijzen: voor welke goedkeuring de keuze van een reden open staat.
+  const [rejecting, setRejecting] = useState<number | null>(null);
+  // Na de afwijzing die een patroon afmaakte: melding dat ARIA iets voorstelt te onthouden (blijft staan na de popup).
+  const [proposal, setProposal] = useState(false);
+  const { t } = useT();
 
   // Welke voorbeeld-goedkeuringen (demo: true) al bij opstarten bestonden, zodat demo-opstart rustig blijft.
   const initialDemoIdsRef = useRef<Set<number> | null>(null);
@@ -93,17 +101,35 @@ export function ApprovalPopup({ suppressed = false, requestedId, onClearRequest 
     return () => window.removeEventListener("keydown", onKey);
   }, [active, snoozeOne]);
 
-  if (!active) return null;
+  const openMemory = () => {
+    setProposal(false);
+    navigate("settings", "geheugen");
+  };
 
-  const decide = async (approve: boolean) => {
+  if (!active) {
+    return proposal ? (
+      <div className="approval-popup-toast">
+        <MemoryProposalNotice onOpen={openMemory} onClose={() => setProposal(false)} />
+      </div>
+    ) : null;
+  }
+
+  const decide = async (approve: boolean, reason: RejectReason | null = null, note: string | null = null) => {
     setBusyId(active.id);
     setFeedback(null);
     try {
-      const res = await backend.decideApproval(active.id, approve);
+      const res = approve ? await backend.decideApproval(active.id, true) : await backend.decideApproval(active.id, false, reason, note);
+      setRejecting(null);
+      if (res.memory_proposal) setProposal(true);
       if (res.status === "geblokkeerd") {
         setFeedback({ ok: false, text: `Geblokkeerd: ${res.reason ?? "harde limiet"}` });
+      } else if (approve) {
+        setFeedback({ ok: true, text: `Goedgekeurd: ${active.title}` });
       } else {
-        setFeedback({ ok: true, text: `${approve ? "Goedgekeurd" : "Afgewezen"}: ${active.title}` });
+        setFeedback({
+          ok: true,
+          text: reason ? t("reject.doneReason", { reason: t(`reject.reason.${reason}`), title: active.title }) : t("reject.done", { title: active.title }),
+        });
       }
       if (requestedId === active.id) onClearRequest();
       onChange();
@@ -185,32 +211,42 @@ export function ApprovalPopup({ suppressed = false, requestedId, onClearRequest 
           </p>
         )}
 
-        <div className="approval-popup-actions">
-          <button
-            type="button"
-            className="btn primary"
-            disabled={isBusy}
-            onClick={() => void decide(true)}
-          >
-            <Check size={16} aria-hidden /> Goedkeuren
-          </button>
-          <button
-            type="button"
-            className="btn ghost danger-soft"
-            disabled={isBusy}
-            onClick={() => void decide(false)}
-          >
-            <X size={16} aria-hidden /> Afwijzen
-          </button>
-          <button
-            type="button"
-            className="btn ghost"
-            disabled={isBusy}
-            onClick={() => snoozeOne(active.id)}
-          >
-            <Clock size={15} aria-hidden /> Later bekijken
-          </button>
-        </div>
+        {proposal && <MemoryProposalNotice onOpen={openMemory} />}
+
+        {rejecting === active.id ? (
+          <RejectReasonPicker
+            busy={isBusy}
+            onReject={(reason, note) => void decide(false, reason, note)}
+            onCancel={() => setRejecting(null)}
+          />
+        ) : (
+          <div className="approval-popup-actions">
+            <button
+              type="button"
+              className="btn primary"
+              disabled={isBusy}
+              onClick={() => void decide(true)}
+            >
+              <Check size={16} aria-hidden /> Goedkeuren
+            </button>
+            <button
+              type="button"
+              className="btn ghost danger-soft"
+              disabled={isBusy}
+              onClick={() => setRejecting(active.id)}
+            >
+              <X size={16} aria-hidden /> Afwijzen
+            </button>
+            <button
+              type="button"
+              className="btn ghost"
+              disabled={isBusy}
+              onClick={() => snoozeOne(active.id)}
+            >
+              <Clock size={15} aria-hidden /> Later bekijken
+            </button>
+          </div>
+        )}
 
         <div className="approval-popup-foot">
           <button

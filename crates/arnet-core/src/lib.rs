@@ -6,6 +6,7 @@ pub mod winkelfeiten;
 mod testwinkel;
 pub mod aanvullen;
 pub mod afhankelijkheden;
+pub mod afwijsredenen;
 pub mod achtergrond;
 pub mod account;
 pub mod ad_actions;
