@@ -658,6 +658,93 @@ pub fn reminders(conn: &Connection) -> Result<Vec<(String, String)>, String> {
     Ok(out)
 }
 
+/// B490: herkent directe chatvragen naar geplande livestreams en hun checklist (0 tokens, alleen lezen).
+pub fn vraagt_livestreams(text: &str) -> bool {
+    let t = crate::intentie::normalize(text);
+    if [
+        "plan een", "maak een", "start obs", "start stream", "start de livestream", "hoe werkt", "wat is een",
+        "uitleg", "tips", "instellen", "koppel obs", "plan a", "schedule a", "how does", "setup obs",
+    ]
+    .iter()
+    .any(|p| t.contains(p))
+    {
+        return false;
+    }
+    const DIRECT: &[&str] = &[
+        "geplande livestreams",
+        "geplande streams",
+        "komende livestreams",
+        "komende streams",
+        "volgende livestream",
+        "volgende stream",
+        "mijn livestreams",
+        "mijn streams",
+        "welke livestreams staan gepland",
+        "welke streams staan gepland",
+        "wanneer is mijn livestream",
+        "wanneer is mijn volgende livestream",
+        "livestream checklist",
+        "stream checklist",
+        "upcoming streams",
+        "planned livestreams",
+        "planned streams",
+        "next livestream",
+        "next stream",
+        "when is my next stream",
+    ];
+    DIRECT.iter().any(|p| t.contains(p))
+}
+
+/// B490: formatteert een starttijd (RFC 3339) in lokale leesbare tijd.
+pub fn format_local_start(starts_at: &str) -> String {
+    chrono::DateTime::parse_from_rfc3339(starts_at)
+        .map(|t| t.with_timezone(&chrono::Local).format("%d-%m-%Y %H:%M").to_string())
+        .unwrap_or_else(|_| starts_at.to_string())
+}
+
+/// B490: kant-en-klaar alleen-lezen overzicht van geplande livestreams en checklists (0 tokens).
+pub fn upcoming_text(streams: &[PlannedStream], english: bool) -> String {
+    if streams.is_empty() {
+        return if english {
+            "There are currently no livestreams scheduled. Open Shop → Livestream to schedule a stream with a preparation checklist (ARNET never starts a broadcast automatically).".into()
+        } else {
+            "Er staan op dit moment geen livestreams gepland. Open Winkel → Livestream om een stream te plannen met voorbereidingschecklist (ARNET start nooit zelf een uitzending).".into()
+        };
+    }
+    let mut lines = vec![if english {
+        format!("Scheduled livestreams ({}, read-only):", streams.len())
+    } else {
+        format!("Geplande livestreams ({}, alleen gelezen):", streams.len())
+    }];
+    lines.push(String::new());
+    for s in streams.iter().take(8) {
+        let when = format_local_start(&s.starts_at);
+        let open = s.checklist.iter().filter(|c| !c.done).count();
+        let check = if open == 0 {
+            if english { "checklist complete".to_string() } else { "checklist klaar".to_string() }
+        } else if english {
+            format!("{open} of {} checklist items open", s.checklist.len())
+        } else {
+            format!("{open} van {} checklistpunten open", s.checklist.len())
+        };
+        lines.push(format!("- **{}** ({}) — {when} · {} min · {check}", s.title, s.platform, s.duration_mins));
+    }
+    if streams.len() > 8 {
+        lines.push(if english {
+            format!("- … and {} more", streams.len() - 8)
+        } else {
+            format!("- … en nog {} overige", streams.len() - 8)
+        });
+    }
+    lines.push(String::new());
+    lines.push(if english {
+        "ARNET never starts a livestream automatically. Open Shop → Livestream to check off items or monitor OBS.".into()
+    } else {
+        "ARNET start nooit zelf een livestream. Open Winkel → Livestream om je checklist af te vinken of OBS mee te laten lezen.".into()
+    });
+    lines.join("\n")
+}
+
 // --- Twitch-chat (alleen lezen) ---
 
 /// "#ArnetShop", "https://www.twitch.tv/arnetshop" → "arnetshop".
@@ -1138,4 +1225,43 @@ mod tests {
         assert!(wrong.is_err());
     }
 
+    #[test]
+    fn b490_chat_vraag_en_livestream_overzicht() {
+        assert!(vraagt_livestreams("Wanneer is mijn volgende livestream?"));
+        assert!(vraagt_livestreams("Welke livestreams staan gepland?"));
+        assert!(vraagt_livestreams("Toon mijn stream checklist"));
+        assert!(vraagt_livestreams("Show my upcoming streams"));
+        assert!(!vraagt_livestreams("Plan een livestream voor vrijdag"));
+        assert!(!vraagt_livestreams("Start OBS voor mijn stream"));
+        assert!(!vraagt_livestreams("Hoe werkt een livestream?"));
+
+        let empty: Vec<PlannedStream> = Vec::new();
+        assert!(upcoming_text(&empty, false).contains("geen livestreams gepland"));
+        assert!(upcoming_text(&empty, true).contains("no livestreams scheduled"));
+
+        let d = tempfile::tempdir().unwrap();
+        let p = Paths { config_dir: d.path().join("c"), data_dir: d.path().join("d") };
+        let conn = crate::db::open_in_memory().unwrap();
+        let start = (chrono::Utc::now() + chrono::Duration::hours(3)).to_rfc3339_opts(chrono::SecondsFormat::Secs, true);
+        let st = plan(
+            &conn,
+            &p,
+            &NewStream { title: "Productlancering Live".into(), platform: "youtube".into(), starts_at: start, duration_mins: 60, notes: String::new() },
+        )
+        .unwrap();
+        let list = upcoming(&conn).unwrap();
+        assert_eq!(list.len(), 1);
+        let nl = upcoming_text(&list, false);
+        assert!(nl.contains("Productlancering Live") && nl.contains("youtube") && nl.contains("checklistpunten open"), "{nl}");
+        assert!(nl.contains("ARNET start nooit zelf een livestream"), "{nl}");
+        let en = upcoming_text(&list, true);
+        assert!(en.contains("Scheduled livestreams (1, read-only)") && en.contains("checklist items open"), "{en}");
+
+        // Alle punten afvinken → checklist klaar.
+        for i in 0..st.checklist.len() {
+            set_check(&conn, st.id, i, true).unwrap();
+        }
+        let done_nl = upcoming_text(&upcoming(&conn).unwrap(), false);
+        assert!(done_nl.contains("checklist klaar"), "{done_nl}");
+    }
 }
