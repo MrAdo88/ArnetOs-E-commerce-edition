@@ -18,6 +18,13 @@ Legenda: ✅ klaar · 🔄 bezig · ⏳ nog niet gestart · ⛔ geblokkeerd
 
 
 
+## Contentkalender in 0-token ARIA-chat & CEO-briefing (B487) (13-12)
+
+✅ Gebouwd en lokaal getest (één brein B208, geen nieuwe databasetabel, 0 AI-tokens, alleen lezen; ARNET plaatst nooit zelf op social media).
+- **Directe 0-token ARIA-chat (`contentkalender.rs`, `assistent.rs`, `mock.ts`):** vragen als *"Wat staat er op mijn contentkalender?"*, *"Welke posts staan er gepland?"* en *"Wat moet ik vandaag posten?"* tonen direct het weekoverzicht uit SQLite (**Vandaag**, **Eerder deze week nog concept**, **Later deze week**, **Al gebruikt**); maak-, schrijf- en planvragen gaan normaal door.
+- **CEO-briefing (`ceo::facts`, `mock.ts`):** vermeldt conceptposts die voor vandaag of eerder deze week klaarstaan.
+- **Lokaal getest:** Rust-kerntests (`contentkalender::tests` 4/4, `ceo::tests` 15/15, `assistent::tests` 95/95), `clippy --lib --tests -- -D warnings`, Tauri `cargo check`, `tsc --noEmit`, Vitest (`chatStatusShortcuts.test.ts` 7/7) en `vite build`. Niet live getest in de gebouwde desktop-app.
+
 ## Actie-banners & 1-klik snelfilters op Dropshipping en Uren (B486) (13-12)
 
 ✅ Gebouwd en lokaal getest (pure UI-verbetering op bestaande schermen, één brein B208, geen database- of Rust-wijziging).
