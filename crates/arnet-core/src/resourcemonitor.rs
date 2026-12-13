@@ -433,6 +433,8 @@ pub struct Overzicht {
     pub cache_bytes: u64,
     /// Antwoordcache en sessieoverzichten op de schijf (fase 2).
     pub opslag: crate::fastpath::Stand,
+    /// Wat FastPath opleverde sinds ARNET startte.
+    pub cijfers: crate::fastpath::Cijfers,
     pub inferentie_actief: usize,
     pub achtergrond_bezig: i64,
     pub achtergrond_wachtrij: i64,
@@ -476,6 +478,7 @@ pub fn overzicht(conn: &Connection, paths: &Paths, settings: &Settings) -> Resul
         modellen,
         cache_bytes: crate::aria_web::cache_bytes(),
         opslag: crate::fastpath::stand(paths),
+        cijfers: crate::fastpath::cijfers(paths),
         inferentie_actief: inferentie_actief(),
         achtergrond_bezig: aantal(crate::werk::RUNNING)?,
         achtergrond_wachtrij: aantal(crate::werk::QUEUED)?,

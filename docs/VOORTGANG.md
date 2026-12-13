@@ -18,6 +18,13 @@ Legenda: ✅ klaar · 🔄 bezig · ⏳ nog niet gestart · ⛔ geblokkeerd
 
 
 
+## Neural FastPath laat zien wat het oplevert (B495) (13-12)
+
+**Veranderd:** AI Connect → "Geheugen en snelheid" toont nu ook hoeveel vragen ARNET zonder AI beantwoordde, hoe vaak een eerder
+antwoord gevonden werd, hoe lang herkennen en terughalen duurde, en of klaargezette gesprekken gebruikt zijn. Geteld sinds
+ARNET startte. In `docs/NEURAL-FASTPATH.md` staat nu ook welke test bij welk scenario uit de opdracht hoort.
+**Niet getest:** de gebouwde app.
+
 ## Verslag van bedienen zegt welke stappen zijn gedaan (B489) (13-12)
 
 ✅ Gebouwd en lokaal getest.
