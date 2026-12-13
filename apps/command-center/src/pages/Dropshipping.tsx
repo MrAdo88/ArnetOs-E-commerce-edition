@@ -140,11 +140,27 @@ export function Dropshipping() {
   const products = usePolled(useCallback(() => backend.dropshipProducts(), [backend]), 30000);
   const orders = usePolled(useCallback(() => backend.dropshipOrders(), [backend]), 30000);
   const [editing, setEditing] = useState<string | null>(null);
+  const [onlyUrgentOrders, setOnlyUrgentOrders] = useState(false);
+  const [onlyIssueProducts, setOnlyIssueProducts] = useState(false);
   const reload = () => {
     void products.reload();
     void orders.reload();
   };
-  const editProduct = products.data?.find((p) => p.product_id === editing) ?? null;
+  const allProducts = products.data ?? [];
+  const allOrders = orders.data?.orders ?? [];
+  const editProduct = allProducts.find((p) => p.product_id === editing) ?? null;
+  const urgentOrders = allOrders.filter((o) => o.state === "stil" || o.state === "te_laat" || Boolean(o.warning));
+  const issueProducts = allProducts.filter((p) => p.issues.length > 0);
+  const visibleOrders = onlyUrgentOrders && urgentOrders.length > 0 ? urgentOrders : allOrders;
+  const visibleProducts = onlyIssueProducts && issueProducts.length > 0 ? issueProducts : allProducts;
+  const attentionParts = [
+    urgentOrders.length
+      ? `${urgentOrders.length} bestelling${urgentOrders.length === 1 ? "" : "en"} te laat of stil`
+      : null,
+    issueProducts.length
+      ? `${issueProducts.length} product${issueProducts.length === 1 ? "" : "en"} met aandachtspunt (marge, levertijd of leverancier)`
+      : null,
+  ].filter(Boolean);
 
   if (!settings?.shopify_shop || (products.data && products.data.length === 0 && orders.data?.orders.length === 0)) {
     return (
@@ -169,6 +185,29 @@ export function Dropshipping() {
         bestellingen, marges en levertijden. Hij <strong>bestelt niets</strong> bij leveranciers en verandert niets in je
         winkel: jij bestelt zelf en vinkt het hier aan.
       </p>
+
+      {attentionParts.length > 0 && (
+        <div className="card warning stack" role="status" aria-label="Dropshipping vraagt aandacht">
+          <div className="row between wrap">
+            <div>
+              <strong>Dropshipping vraagt aandacht</strong>
+              <p className="muted">{attentionParts.join(" · ")}.</p>
+            </div>
+            <div className="row wrap">
+              {urgentOrders.length > 0 && (
+                <button type="button" className="btn ghost" onClick={() => setOnlyUrgentOrders((v) => !v)}>
+                  {onlyUrgentOrders ? "Alle bestellingen tonen" : `Alleen urgente bestellingen tonen (${urgentOrders.length})`}
+                </button>
+              )}
+              {issueProducts.length > 0 && (
+                <button type="button" className="btn ghost" onClick={() => setOnlyIssueProducts((v) => !v)}>
+                  {onlyIssueProducts ? "Alle producten tonen" : `Alleen producten met aandachtspunt tonen (${issueProducts.length})`}
+                </button>
+              )}
+            </div>
+          </div>
+        </div>
+      )}
 
       <section className="stack">
         <h2 className="section-title">Nog te bestellen bij leveranciers</h2>
@@ -205,8 +244,12 @@ export function Dropshipping() {
       </section>
 
       <section className="stack">
-        <h2 className="section-title">Bestellingen die nog verzonden moeten worden</h2>
-        {!orders.data?.orders.length ? (
+        <h2 className="section-title">
+          {onlyUrgentOrders && urgentOrders.length > 0
+            ? `Urgente bestellingen (${urgentOrders.length})`
+            : "Bestellingen die nog verzonden moeten worden"}
+        </h2>
+        {!allOrders.length ? (
           <p className="muted">Alle betaalde bestellingen zijn verzonden.</p>
         ) : (
           <table className="log-table">
@@ -219,7 +262,7 @@ export function Dropshipping() {
               </tr>
             </thead>
             <tbody>
-              {orders.data.orders.map((o) => (
+              {visibleOrders.map((o) => (
                 <OrderRow key={o.id} o={o} onChanged={reload} />
               ))}
             </tbody>
@@ -234,7 +277,11 @@ export function Dropshipping() {
       {editProduct && <SupplierForm key={editProduct.product_id} product={editProduct} onDone={() => { setEditing(null); reload(); }} />}
 
       <section className="stack">
-        <h2 className="section-title">Producten: leverancier, marge en levertijd</h2>
+        <h2 className="section-title">
+          {onlyIssueProducts && issueProducts.length > 0
+            ? `Producten met aandachtspunt (${issueProducts.length})`
+            : "Producten: leverancier, marge en levertijd"}
+        </h2>
         <table className="log-table">
           <thead>
             <tr>
@@ -247,7 +294,7 @@ export function Dropshipping() {
             </tr>
           </thead>
           <tbody>
-            {products.data?.map((p) => (
+            {visibleProducts.map((p) => (
               <tr key={p.product_id} className={p.product_id === editing ? "selected-row" : undefined}>
                 <td>
                   {p.title}

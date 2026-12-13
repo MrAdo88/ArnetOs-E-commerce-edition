@@ -114,6 +114,7 @@ export function Hours() {
   const [duration, setDuration] = useState("");
   const [feedback, setFeedback] = useState<Feedback>(null);
   const [invoiceFor, setInvoiceFor] = useState<string | null>(null);
+  const [onlyUnbilled, setOnlyUnbilled] = useState(false);
   const timer = summary.data?.timer ?? null;
 
   const reload = async () => {
@@ -153,6 +154,9 @@ export function Hours() {
     if (last && !project) setProject(last.project);
   };
   const clients = Array.from(new Set(entries.data?.map((e) => e.client) ?? []));
+  const allEntries = entries.data ?? [];
+  const unbilledEntries = allEntries.filter((e) => e.rate_cents > 0 && e.invoice_id === null);
+  const visibleEntries = onlyUnbilled && unbilledEntries.length > 0 ? unbilledEntries : allEntries;
   const s = summary.data;
 
   return (
@@ -290,14 +294,23 @@ export function Hours() {
       )}
 
       <section className="stack">
-        <h2 className="section-title">Laatste vier weken</h2>
-        {!entries.data?.length ? (
+        <div className="row between wrap">
+          <h2 className="section-title">
+            {onlyUnbilled && unbilledEntries.length > 0 ? `Nog te factureren uren (${unbilledEntries.length})` : "Laatste vier weken"}
+          </h2>
+          {unbilledEntries.length > 0 && (
+            <button type="button" className="btn ghost" onClick={() => setOnlyUnbilled((v) => !v)}>
+              {onlyUnbilled ? "Alle uren tonen" : `Alleen nog te factureren tonen (${unbilledEntries.length})`}
+            </button>
+          )}
+        </div>
+        {!allEntries.length ? (
           <p className="muted">Nog geen uren in deze periode.</p>
         ) : (
           <div className="card">
             <table className="log-table">
               <tbody>
-                {entries.data.map((e) => (
+                {visibleEntries.map((e) => (
                   <tr key={e.id}>
                     <td className="nowrap">{dayNl(e.day)}</td>
                     <td>
