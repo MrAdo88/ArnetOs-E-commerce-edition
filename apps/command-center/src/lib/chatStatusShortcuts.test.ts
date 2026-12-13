@@ -1,9 +1,10 @@
-// B434/B435/B457/B461/B481: directe 0-token ARIA-chatoverzichten voor verlopen regels, facturen, offertes, klantvragen, btw, uren, inkoop, bank en dropshipping.
+// B434/B435/B457/B461/B481/B487: directe 0-token ARIA-chatoverzichten voor verlopen regels, facturen, offertes, klantvragen, btw, uren, inkoop, bank, dropshipping en contentkalender.
 import { describe, expect, it } from "vitest";
 import {
   createMockBackend,
   vraagtBankOverzicht,
   vraagtBtwOverzicht,
+  vraagtContentkalender,
   vraagtDropshippingOverzicht,
   vraagtInkoopfacturen,
   vraagtOpenKlantvragen,
@@ -255,5 +256,30 @@ describe("B434: 0-token ARIA-chatoverzichten voor verlopen regels en openstaande
     const briefing = await backend.briefingRefreshNow();
     expect(briefing.text).toContain("Dropshipping-bestellingen: 1 open");
     expect(briefing.text).toContain("Dropshipping marge-aandacht: 1 product(en) (Bamboe telefoonhoes)");
+  });
+
+  it("B487: herkent vragen over contentkalender en toont weekoverzicht en briefing zonder valse positieven", async () => {
+    expect(vraagtContentkalender("Wat staat er op mijn contentkalender?")).toBe(true);
+    expect(vraagtContentkalender("Welke posts staan er gepland?")).toBe(true);
+    expect(vraagtContentkalender("Wat moet ik vandaag posten?")).toBe(true);
+    expect(vraagtContentkalender("Show my content calendar")).toBe(true);
+    expect(vraagtContentkalender("Maak een contentkalender voor volgende week")).toBe(false);
+    expect(vraagtContentkalender("Schrijf een Instagram post over koffie")).toBe(false);
+    expect(vraagtContentkalender("Plan elke vrijdag een post")).toBe(false);
+
+    const backend = createMockBackend();
+    const empty = await backend.assistantAsk("aria", null, "Wat staat er op mijn contentkalender?");
+    expect(empty.messages.at(-1)?.content).toContain("nog geen posts in je contentkalender");
+
+    const today = daysAgo(0);
+    await backend.contentMake(today, "winteractie", "vaste klanten", ["instagram"]);
+
+    const filled = await backend.assistantAsk("aria", null, "Wat moet ik vandaag posten?");
+    expect(filled.messages.at(-1)?.content).toContain("Instagram");
+    expect(filled.messages.at(-1)?.content).toContain("winteractie");
+    expect(filled.messages.at(-1)?.content).toContain("ARNET plaatst nooit zelf op social media");
+
+    const briefing = await backend.briefingRefreshNow();
+    expect(briefing.text).toContain("Contentkalender deze week: 1 voor vandaag (Instagram)");
   });
 });

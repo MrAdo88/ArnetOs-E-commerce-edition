@@ -1536,6 +1536,55 @@ export function vraagtDropshippingOverzicht(text: string): boolean {
   ].some((p) => t.includes(p));
 }
 
+// B487: "wat staat er op mijn contentkalender?" / "posts voor vandaag"; zelfde herkenning als `contentkalender::vraagt_contentkalender`.
+export function vraagtContentkalender(text: string): boolean {
+  const t = text.toLowerCase().replace(/[^\p{L}\p{N}\s]+/gu, " ").replace(/\s+/g, " ").trim();
+  if (
+    [
+      "maak een",
+      "schrijf een",
+      "bedenk een",
+      "genereer",
+      "plan een",
+      "plan elke",
+      "plan iedere",
+      "hoe maak",
+      "hoe werkt",
+      "wat is een",
+      "uitleg",
+      "tips",
+      "strategie",
+      "create a",
+      "make a",
+      "write a",
+      "generate",
+      "how do i",
+      "how does",
+      "what is a",
+    ].some((p) => t.includes(p))
+  ) {
+    return false;
+  }
+  return [
+    "contentkalender",
+    "content kalender",
+    "welke posts staan gepland",
+    "welke posts staan er gepland",
+    "wat staat er op mijn contentkalender",
+    "wat moet ik vandaag posten",
+    "wat moet ik deze week posten",
+    "geplande posts",
+    "posts voor vandaag",
+    "posts deze week",
+    "mijn posts deze week",
+    "content calendar",
+    "scheduled posts",
+    "what should i post today",
+    "posts for today",
+    "posts this week",
+  ].some((p) => t.includes(p));
+}
+
 // B395: een antwoord markeren als fout of goed; zelfde regels als `assistent::markering` en `assistent::vraagt_markeringen`.
 export const MARKERING_NAAM = ["Gemarkeerd fout: ", "Gemarkeerd goed: "];
 export function markering(text: string): [boolean, string] | null {
@@ -2162,6 +2211,22 @@ export function createMockBackend(
       const openIn = openBank.filter((t) => t.amount_cents > 0).length;
       const openOut = openBank.filter((t) => t.amount_cents < 0).length;
       lines.push(`• Onverwerkte bankmutaties: ${openBank.length} (${openIn} bij, ${openOut} af)`);
+    }
+    const thisWeek = weekOf(todayDay);
+    const todayWd = ((new Date(`${todayDay}T12:00:00`).getDay() + 6) % 7) + 1;
+    const weekPosts = contentPosts.filter((p) => p.week === thisWeek && p.status === "concept");
+    const todayPosts = weekPosts.filter((p) => p.day === todayWd);
+    const earlierPosts = weekPosts.filter((p) => p.day < todayWd);
+    if (todayPosts.length > 0 || earlierPosts.length > 0) {
+      const parts: string[] = [];
+      if (todayPosts.length > 0) {
+        const chans = Array.from(new Set(todayPosts.map((p) => CONTENT_CHANNELS.find(([id]) => id === p.channel)?.[1] ?? p.channel)));
+        parts.push(`${todayPosts.length} voor vandaag (${chans.join(", ")})`);
+      }
+      if (earlierPosts.length > 0) {
+        parts.push(`${earlierPosts.length} eerder deze week nog op concept`);
+      }
+      lines.push(`• Contentkalender deze week: ${parts.join(", ")}`);
     }
     const hour = new Date().getHours();
     const hello = hour >= 5 && hour <= 11 ? "Goedemorgen" : hour >= 12 && hour <= 17 ? "Goedemiddag" : "Goedenavond";
@@ -10821,6 +10886,71 @@ Map: ${folder ?? "~"}
               en
                 ? "ARNET never places orders with suppliers automatically. Open Shop → Dropshipping for purchase lists and to mark orders as placed."
                 : "ARNET bestelt nooit zelf bij leveranciers. Open Winkel → Dropshipping voor de inkooplijsten en om bestellingen af te vinken.",
+            );
+            return lines.join("\n");
+          })()) ??
+          (await (async () => {
+            if (!vraagtContentkalender(t)) return null;
+            const en = /\b(content calendar|scheduled posts|what should i post today|posts for today|posts this week)\b/i.test(t);
+            const todayDay = localDay();
+            const week = weekOf(todayDay);
+            const todayWd = ((new Date(`${todayDay}T12:00:00`).getDay() + 6) % 7) + 1;
+            const posts = await api.contentWeek(week);
+            if (!posts.length) {
+              return en
+                ? `There are no posts in your content calendar for this week (week of ${week}) yet. Open Customers & Ads → Marketing to generate a weekly calendar (everything stays a draft; ARNET never posts automatically).`
+                : `Er staan voor deze week (week van ${week}) nog geen posts in je contentkalender. Open Klanten en reclame → Marketing om een weekkalender te maken (alles blijft eerst een concept; ARNET plaatst niets zelf).`;
+            }
+            const nlDays = ["maandag", "dinsdag", "woensdag", "donderdag", "vrijdag", "zaterdag", "zondag"];
+            const enDays = ["Monday", "Tuesday", "Wednesday", "Thursday", "Friday", "Saturday", "Sunday"];
+            const dayName = (d: number) => (en ? enDays : nlDays)[Math.min(Math.max(d - 1, 0), 6)];
+            const chanName = (c: string) => CONTENT_CHANNELS.find(([id]) => id === c)?.[1] ?? c;
+            const usedCount = posts.filter((p) => p.status === "gebruikt").length;
+            const todayConcepts = posts.filter((p) => p.status !== "gebruikt" && p.day === todayWd);
+            const earlierConcepts = posts.filter((p) => p.status !== "gebruikt" && p.day < todayWd);
+            const upcomingConcepts = posts.filter((p) => p.status !== "gebruikt" && p.day > todayWd);
+            const lines: string[] = [
+              en
+                ? `Content calendar for week of ${week} (read-only):`
+                : `Contentkalender voor de week van ${week} (alleen gelezen):`,
+              "",
+            ];
+            if (!todayConcepts.length) {
+              lines.push(en ? `- **Today (${dayName(todayWd)}):** no open draft posts` : `- **Vandaag (${dayName(todayWd)}):** geen open conceptposts`);
+            } else {
+              lines.push(
+                en
+                  ? `**Today (${dayName(todayWd)}, ${todayConcepts.length} draft(s)):**`
+                  : `**Vandaag (${dayName(todayWd)}, ${todayConcepts.length} concept(en)):**`,
+              );
+              for (const p of todayConcepts.slice(0, 6)) {
+                const flat = p.text.replace(/\s+/g, " ").trim();
+                const snip = flat.length > 80 ? `${flat.slice(0, 79)}…` : flat;
+                lines.push(`- **${chanName(p.channel)}** (${p.topic}): ${snip}`);
+              }
+            }
+            if (earlierConcepts.length) {
+              lines.push("");
+              lines.push(
+                en
+                  ? `**Earlier this week (still draft, ${earlierConcepts.length}):**`
+                  : `**Eerder deze week (nog concept, ${earlierConcepts.length}):**`,
+              );
+              for (const p of earlierConcepts.slice(0, 5)) {
+                lines.push(`- **${dayName(p.day)} · ${chanName(p.channel)}** (${p.topic})`);
+              }
+            }
+            lines.push("");
+            lines.push(
+              en
+                ? `- **Later this week (draft):** ${upcomingConcepts.length} · **Already used:** ${usedCount}`
+                : `- **Later deze week (concept):** ${upcomingConcepts.length} · **Al gebruikt:** ${usedCount}`,
+            );
+            lines.push("");
+            lines.push(
+              en
+                ? "ARNET never posts to social media automatically. Edit, copy and mark posts as used under Customers & Ads → Marketing."
+                : "ARNET plaatst nooit zelf op social media. Pas posts aan, kopieer ze en zet ze op \"gebruikt\" onder Klanten en reclame → Marketing.",
             );
             return lines.join("\n");
           })()) ??
