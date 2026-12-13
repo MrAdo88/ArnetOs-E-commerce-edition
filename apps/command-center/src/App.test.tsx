@@ -904,6 +904,11 @@ describe("Command Center", () => {
     render(<App backend={createMockBackend("business")} />);
     await screen.findByText("Jouw week");
     nav("Bank");
+    // Sinds B479 staat er ook een actie-banner met role="status" (aria-label "Onverwerkte bankmutaties");
+    // de meldingen hieronder zijn de naamloze status-regel.
+    const melding = () => screen.queryAllByRole("status")
+      .filter((e) => e.getAttribute("aria-label") !== "Onverwerkte bankmutaties")
+      .map((e) => e.textContent ?? "").join(" | ");
     const csv =
       '"Datum";"Naam / Omschrijving";"Rekening";"Tegenrekening";"Code";"Af Bij";"Bedrag (EUR)";"Mutatiesoort";"Mededelingen"\n' +
       '"20261021";"Bakkerij De Molen";"NL69INGB0123456789";"NL02RABO0123456789";"OV";"Bij";"181,50";"Overschrijving";"factuur 2026-0002"\n' +
@@ -911,10 +916,10 @@ describe("Command Center", () => {
     const file = new File([csv], "afschrift.csv", { type: "text/csv" });
     const input = (await screen.findByLabelText("Bankafschrift kiezen")) as HTMLInputElement;
     fireEvent.change(input, { target: { files: [file] } });
-    expect((await screen.findByRole("status")).textContent).toContain("ING (CSV): 2 transacties gelezen, 2 nieuw");
+    await waitFor(() => expect(melding()).toContain("ING (CSV): 2 transacties gelezen, 2 nieuw"));
     expect(await screen.findByText("KPN B.V.")).toBeTruthy();
     fireEvent.change(input, { target: { files: [new File([csv], "afschrift.csv")] } });
-    await waitFor(() => expect(screen.getByRole("status").textContent).toContain("0 nieuw · 2 stonden er al"));
+    await waitFor(() => expect(melding()).toContain("0 nieuw · 2 stonden er al"));
     // Binnenkomend zonder openstaande factuur → duidelijke melding
     fireEvent.click(screen.getByRole("button", { name: "Factuur zoeken voor Bakkerij De Molen" }));
     expect(await screen.findByText(/Geen openstaande factuur met precies dit bedrag/)).toBeTruthy();
@@ -922,7 +927,7 @@ describe("Command Center", () => {
     // Uitgave boeken → verdwijnt uit "nog te verwerken"
     fireEvent.click(screen.getByRole("button", { name: "Boeken KPN B.V." }));
     fireEvent.click(await screen.findByRole("button", { name: "Boeken" }));
-    expect((await screen.findByRole("status")).textContent).toContain("Geboekt in het kasboek als uitgave");
+    await waitFor(() => expect(melding()).toContain("Geboekt in het kasboek als uitgave"));
     await waitFor(() => expect(screen.queryByText("KPN B.V.")).toBeNull());
   });
 

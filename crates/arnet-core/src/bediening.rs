@@ -984,7 +984,7 @@ pub(crate) mod tests {
         std::fs::create_dir_all(&apps).unwrap();
         let bin = d.join("arnetfase6prog");
         std::fs::copy("/bin/sleep", &bin).unwrap();
-        std::fs::write(apps.join("arnetfase6prog.desktop"), format!("[Desktop Entry]\nType=Application\nName=ARNET Fase6prog\nExec={} 20\n", bin.display())).unwrap();
+        std::fs::write(apps.join("arnetfase6prog.desktop"), format!("[Desktop Entry]\nType=Application\nName=Proef Fase6prog\nExec={} 20\n", bin.display())).unwrap();
         // De "browser" schrijft zijn argument (het adres) naar een bestand, zonder shell.
         let uit = d.join("geopend.txt");
         let browser = d.join("nepbrowser");
@@ -995,7 +995,7 @@ pub(crate) mod tests {
         let dirs = vec![apps];
         let lijst = crate::desktop_apps::scan_linux(&dirs);
         let vind = |naam: &str| lijst.iter().find(|(a, _)| a.name == naam).unwrap().0.clone();
-        (dirs.clone(), vind("ARNET Fase6prog"), vind("Nep Browser"), uit)
+        (dirs.clone(), vind("Proef Fase6prog"), vind("Nep Browser"), uit)
     }
 
     #[cfg(unix)]

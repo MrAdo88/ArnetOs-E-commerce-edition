@@ -488,7 +488,7 @@ export const ar: Record<Key, string> = {
   "aria.full.bar": "الوصول الكامل مفعّل (حتى إغلاق ARNET)",
   "aria.full.barOff": "إيقاف",
   "aria.full.give": "منح وصول كامل",
-  "aria.allowedTyped": "أصبح {name} في قائمة البرامج التي يمكن لـ ARIA تشغيلها.",
+  "aria.allowedTyped": "أصبح {name} في قائمة البرامج التي يمكن لـ ARIA تشغيلها والتحكم بها. قل \"افتح {name}\" لتشغيله.",
   "aria.allowUnknown": "لا أجد برنامجًا باسم \"{name}\" على هذا الكمبيوتر.",
   "aria.openAnyway": "افتح على أي حال",
   "aria.startProgram": "تشغيل {name}",
