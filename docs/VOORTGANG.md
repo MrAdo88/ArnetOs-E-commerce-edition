@@ -20,7 +20,7 @@ Legenda: ✅ klaar · 🔄 bezig · ⏳ nog niet gestart · ⛔ geblokkeerd
 
 ## Eén goedkeuring per opdracht voor werk op de computer (B497) (13-12)
 
-🔄 Op de werktak `feat/een-goedkeuring-per-opdracht`.
+✅ Samengevoegd (#698) en op 13-12 geïnstalleerd. ⏳ Nog niet geprobeerd met een echte opdracht van begin tot eind.
 **Veranderd:** vraagt een agent om een programma te openen, te bekijken of te bedienen, dan staat er nu "Hele opdracht goedkeuren". Daarna werkt ARNET zonder nieuwe vragen door tot de opdracht klaar is. "Alleen deze stap" werkt zoals vroeger.
 **Blijft vragen:** betalen, versturen en publiceren via ARNET, en een nieuwe map vrijgeven. Bank- en wachtwoordvensters bedient ARNET nooit.
 **Let op:** één akkoord dekt ook een klik op een verzendknop in het programma zelf, dus ook na het plakken van een prompt (B492).
