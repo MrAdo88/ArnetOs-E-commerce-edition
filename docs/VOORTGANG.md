@@ -18,6 +18,13 @@ Legenda: ✅ klaar · 🔄 bezig · ⏳ nog niet gestart · ⛔ geblokkeerd
 
 
 
+## Actie-banners & 1-klik snelfilters op Webshop-voorraad en Contentkalender (B488) (13-12)
+
+✅ Gebouwd en lokaal getest (pure UI-verbetering op bestaande schermen, één brein B208, geen database- of Rust-wijziging).
+- **Webshop (`Webshop.tsx`):** waarschuwingsbanner zodra producten bijna uitverkocht zijn met top 3 namen en 1-klik knop *"Alleen bijna uitverkocht tonen"*.
+- **Contentkalender (`ContentCalendar.tsx`):** overzichtsbalk zodra een week open conceptposts bevat met 1-klik knop *"Alleen open concepten tonen"* om al gebruikte posts te verbergen.
+- **Lokaal getest:** `tsc --noEmit`, Vitest (`WebshopCalendarAlerts.test.tsx` 2/2, `DropshippingHoursAlerts.test.tsx` 2/2) en `vite build` (`7,75 s`). Niet live getest in de gebouwde desktop-app.
+
 ## Contentkalender in 0-token ARIA-chat & CEO-briefing (B487) (13-12)
 
 ✅ Gebouwd en lokaal getest (één brein B208, geen nieuwe databasetabel, 0 AI-tokens, alleen lezen; ARNET plaatst nooit zelf op social media).

@@ -131,6 +131,7 @@ export function ContentCalendar() {
   const [posts, setPosts] = useState<ContentPost[]>([]);
   const [weeks, setWeeks] = useState<string[]>([]);
   const [busy, setBusy] = useState(false);
+  const [onlyConcepts, setOnlyConcepts] = useState(false);
   const [note, setNote] = useState<{ ok: boolean; text: string } | null>(null);
   const [meta, setMeta] = useState<{ instagram: string | null } | null>(null);
   useEffect(() => {
@@ -166,7 +167,10 @@ export function ContentCalendar() {
     }
   };
   const toggle = (id: string) => setChannels((c) => (c.includes(id) ? c.filter((x) => x !== id) : [...c, id]));
-  const shown = [...new Set(posts.map((p) => p.channel))];
+  const openConcepts = posts.filter((p) => p.status !== "gebruikt");
+  const usedCount = posts.length - openConcepts.length;
+  const visiblePosts = onlyConcepts && openConcepts.length > 0 ? openConcepts : posts;
+  const shown = [...new Set(visiblePosts.map((p) => p.channel))];
 
   return (
     <section className="card stack">
@@ -240,11 +244,31 @@ export function ContentCalendar() {
           {note.text}
         </p>
       )}
+      {openConcepts.length > 0 && (
+        <div className="card warning stack" role="status" aria-label="Open conceptposts">
+          <div className="row between wrap">
+            <div>
+              <strong>
+                {openConcepts.length === 1
+                  ? "1 open conceptpost in deze week"
+                  : `${openConcepts.length} open conceptposts in deze week`}
+              </strong>
+              <p className="muted">
+                {usedCount > 0 ? `${usedCount} post(s) al op gebruikt gezet. ` : ""}
+                Kopieer een post, plaats hem zelf en klik op &ldquo;Zelf geplaatst&rdquo;.
+              </p>
+            </div>
+            <button type="button" className="btn ghost" onClick={() => setOnlyConcepts((v) => !v)}>
+              {onlyConcepts ? "Alle posts tonen" : `Alleen open concepten tonen (${openConcepts.length})`}
+            </button>
+          </div>
+        </div>
+      )}
       {shown.map((c) => (
         <div key={c} className="stack" role="region" aria-label={`Kalender ${channelName(c)}`}>
           <h3>{channelName(c)}</h3>
           <div className="grid three">
-            {posts
+            {visiblePosts
               .filter((p) => p.channel === c)
               .map((p) => (
                 <PostCard key={`${p.id}-${p.updated_at}`} post={p} meta={meta} onSaved={(saved) => setPosts((all) => all.map((x) => (x.id === saved.id ? saved : x)))} />
