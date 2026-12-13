@@ -3843,7 +3843,7 @@ export function createMockBackend(
       const ext = f.name.split(".").pop()!.toLowerCase();
       if (demoFullAccess) {
         // B483: zelfde regels als volledige_toegang::bestand: installers en scripts pas na Toch openen.
-        if (/^(?:exe|msi|bat|cmd|ps1|py|vbs|js|sh|jar|reg)$/.test(ext) && !confirmed) throw `BEVESTIGEN: ${f.name} is een installer of script. Ook met volledige toegang start ARIA dat pas na jouw klik op Toch openen`;
+        if (/^(?:exe|msi|lnk|url|bat|cmd|ps1|py|vbs|js|sh|jar|reg)$/.test(ext) && !confirmed) throw `BEVESTIGEN: ${f.name} is een installer, script of snelkoppeling. Ook met volledige toegang start ARIA dat pas na jouw klik op Toch openen`;
         return f.path;
       }
       if (!ARIA_OPENABLE.includes(ext)) throw "ARIA opent alleen documenten, foto's, video's en geluid, geen programma's of scripts. Open dit zelf als je het vertrouwt";

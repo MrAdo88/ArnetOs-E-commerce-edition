@@ -1737,6 +1737,20 @@ describe("B483: volledige toegang en toestaan in de chat", () => {
     expect(parseAccessCommand("wat is volledige toegang?")).toBeNull();
     expect(parseAccessCommand("ik wil dat aria volledige toegang heeft")).toBeNull();
   });
+  it("B488: vraagt ARIA zelf een installer te openen, dan komt er een knop en gaat er niets open", async () => {
+    const mock = createMockBackend();
+    await mock.ariaSetFullAccess(true, "test");
+    const calls: (boolean | undefined)[] = [];
+    const backend: Backend = { ...mock, ariaOpenFile: (p, c) => (calls.push(c), mock.ariaOpenFile(p, c)) };
+    const [file] = await backend.ariaSearchFiles("installer-jansen");
+    for (const step of [{ type: "openFound", file, app: null }, { type: "openNamed", query: file.name }] as AriaStep[]) {
+      const [r] = await runAriaSteps([step], deps(backend));
+      expect(r).toMatchObject({ outcome: "geblokkeerd", confirmOpen: true, files: [file] });
+      expect(r.message).not.toContain("BEVESTIGEN");
+    }
+    expect(calls).toEqual([false, false]);
+    expect((await openFoundFile(backend, file, "nl", true)).ok).toBe(true);
+  });
   it("de noodstop zet volledige toegang uit en houdt hem uit", async () => {
     const backend = createMockBackend();
     await backend.ariaSetFullAccess(true, "test");
