@@ -149,6 +149,11 @@ pub fn lees_stappen(invoer: &Value) -> Result<Vec<Stap>, String> {
 
 /// De stappen in gewone taal, voor de goedkeuring.
 pub fn omschrijving(stappen: &[Stap]) -> String {
+    omschrijving_vanaf(stappen, 1)
+}
+
+/// Zoals `omschrijving`, met de nummers vanaf `eerste` (een deel van een reeks houdt zijn eigen nummers).
+fn omschrijving_vanaf(stappen: &[Stap], eerste: usize) -> String {
     stappen
         .iter()
         .enumerate()
@@ -160,10 +165,25 @@ pub fn omschrijving(stappen: &[Stap]) -> String {
                 Stap::Scroll { regels } => format!("scrollen ({regels} regels)"),
                 Stap::Wacht { ms } => format!("{ms} ms wachten"),
             };
-            format!("{}. {wat}", i + 1)
+            format!("{}. {wat}", i + eerste)
         })
         .collect::<Vec<_>>()
         .join("; ")
+}
+
+/// Wat er van een reeks is gedaan (en wat niet), voor het verslag: zonder dit zei het verslag alleen "1 van 1 stappen
+/// uitgevoerd" en kon niemand later nagaan welke klik of tekst dat was. Lange tekst wordt ingekort.
+fn gedaan_tekst(stappen: &[Stap], gedaan: usize) -> String {
+    let kort = |s: &[Stap], eerste: usize| {
+        let t = omschrijving_vanaf(s, eerste);
+        if t.chars().count() > 220 { format!("{}…", t.chars().take(220).collect::<String>()) } else { t }
+    };
+    let (wel, niet) = stappen.split_at(gedaan.min(stappen.len()));
+    let mut uit = if wel.is_empty() { String::new() } else { format!(" Gedaan: {}.", kort(wel, 1)) };
+    if !niet.is_empty() {
+        uit.push_str(&format!(" Niet gedaan: {}.", kort(niet, wel.len() + 1)));
+    }
+    uit
 }
 
 /// Titel en uitleg van de goedkeuring: welk programma, welke stappen, wat het gevolg is.
@@ -483,12 +503,12 @@ pub fn voer_uit(paths: &Paths, settings: &Settings, wie: &str, app_id: &str, app
     match uitkomst {
         Ok(()) => {
             append_log(paths, wie, "Bediening afgelopen", &format!("{app_naam}: {gedaan} van {} stappen", stappen.len()))?;
-            Ok(format!("{gedaan} van {} stappen uitgevoerd in {app_naam}. {zichtbaar}", stappen.len()))
+            Ok(format!("{gedaan} van {} stappen uitgevoerd in {app_naam}. {zichtbaar}{}", stappen.len(), gedaan_tekst(stappen, gedaan)))
         }
         Err(e) => {
             append_log(paths, wie, "Bediening gestopt", &format!("{app_naam}: na {gedaan} van {} stappen: {e}", stappen.len()))?;
             let gewacht = if kwam_voor { String::new() } else { format!(" ARNET heeft {WACHT_SECONDEN} seconden gewacht tot {app_naam} voor stond.") };
-            Err(format!("Gestopt na {gedaan} van {} stappen: {e}.{gewacht} {zichtbaar}", stappen.len()))
+            Err(format!("Gestopt na {gedaan} van {} stappen: {e}.{gewacht} {zichtbaar}{}", stappen.len(), gedaan_tekst(stappen, gedaan)))
         }
     }
 }
@@ -797,6 +817,15 @@ pub(crate) mod tests {
         sluit_aan(None);
     }
 
+    #[test]
+    fn verslag_kort_lange_tekst_in_en_kan_met_niets_gedaan() {
+        let lang = vec![Stap::Typ { tekst: "é".repeat(900) }];
+        let t = gedaan_tekst(&lang, 1);
+        assert!(t.starts_with(" Gedaan: 1. typen:") && t.ends_with("….") && t.chars().count() < 240, "{t}");
+        assert!(gedaan_tekst(&stappen(), 0).starts_with(" Niet gedaan: 1. "));
+        assert_eq!(gedaan_tekst(&[], 0), "");
+    }
+
     /// Wie op Goedkeuren klikt heeft ARNET voor staan: dan haalt ARNET alleen het goedgekeurde programma naar voren.
     #[test]
     fn b467_na_goedkeuren_komt_alleen_het_goedgekeurde_programma_naar_voren() {
@@ -934,6 +963,8 @@ pub(crate) mod tests {
         // Aan en toegestaan: alle stappen, in volgorde, met een eerlijke uitkomst en logboekregels.
         let ok = voer_uit(&p, &aan(), "Developer", "linux:kladblok", "Kladblok", &stappen()).unwrap();
         assert!(ok.starts_with("3 van 3 stappen uitgevoerd in Kladblok") && ok.contains("Het scherm is daarna veranderd"), "{ok}");
+        // Het verslag zegt precies wat er is gedaan, en niets over "niet gedaan".
+        assert!(ok.contains(&format!("Gedaan: {}", omschrijving(&stappen()))) && !ok.contains("Niet gedaan"), "{ok}");
         assert_eq!(*nep.gedaan.lock().unwrap(), stappen());
         let log = std::fs::read_to_string(p.log_file()).unwrap();
         assert!(log.contains("Bediening gestart") && log.contains("Bediening afgelopen"), "{log}");
@@ -951,6 +982,9 @@ pub(crate) mod tests {
         sluit_aan(Some(Box::new(Deel(nep.clone()))));
         let e = voer_uit(&p, &aan(), "t", "linux:kladblok", "Kladblok", &stappen()).unwrap_err();
         assert!(e.starts_with("Gestopt na 1 van 3 stappen") && e.contains("niets in een ander venster gedaan"), "{e}");
+        let (eerste, rest) = (omschrijving(&stappen()[..1]), omschrijving_vanaf(&stappen()[1..], 2));
+        assert!(rest.starts_with("2. "), "de nummers blijven gelijk aan die in de goedkeuring");
+        assert!(e.contains(&format!("Gedaan: {eerste}.")) && e.contains(&format!("Niet gedaan: {rest}.")), "{e}");
         assert_eq!(nep.gedaan.lock().unwrap().len(), 1);
         // ARNET zelf wordt nooit bediend, ook niet als het "toegestaan" zou lijken.
         for (app, titel, verwacht) in [
