@@ -18,6 +18,11 @@ Legenda: ✅ klaar · 🔄 bezig · ⏳ nog niet gestart · ⛔ geblokkeerd
 
 
 
+## Verslag van bedienen zegt welke stappen zijn gedaan (B489) (13-12)
+
+✅ Gebouwd en lokaal getest.
+- Na een klik of getypte tekst staat in het verslag precies wat er is gedaan, en bij een gestopte reeks ook wat niet.
+
 ## Actie-banners & 1-klik snelfilters op Webshop-voorraad en Contentkalender (B488) (13-12)
 
 ✅ Gebouwd en lokaal getest (pure UI-verbetering op bestaande schermen, één brein B208, geen database- of Rust-wijziging).
