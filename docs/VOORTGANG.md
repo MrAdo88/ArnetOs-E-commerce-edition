@@ -18,6 +18,13 @@ Legenda: ✅ klaar · 🔄 bezig · ⏳ nog niet gestart · ⛔ geblokkeerd
 
 
 
+## Geplande livestreams & checklists in 0-token ARIA-chat & CEO-briefing (B490) (13-12)
+
+✅ Gebouwd en lokaal getest (één brein B208, geen nieuwe databasetabel, 0 AI-tokens, alleen lezen; ARNET start nooit zelf een livestream of OBS).
+- **Directe 0-token ARIA-chat (`stream.rs`, `assistent.rs`, `mock.ts`):** vragen als *"Wanneer is mijn volgende livestream?"*, *"Welke livestreams staan gepland?"* en *"Toon mijn stream checklist"* tonen direct het overzicht uit SQLite met starttijd, platform, duur en open checklistpunten; plan-, start- en uitlegvragen gaan normaal door.
+- **CEO-briefing (`ceo::facts`, `mock.ts`):** vermeldt geplande livestreams, de eerstvolgende starttijd en eventuele open checklistpunten.
+- **Lokaal getest:** Rust-kerntests (`stream::tests` 9/9 + 1 ignored, `ceo::tests` 16/16, `assistent::tests` 95/95), `clippy --lib --tests -- -D warnings`, Tauri `cargo check`, `tsc --noEmit`, Vitest (`chatStatusShortcuts.test.ts` 8/8) en `vite build` (`5,53 s`). Niet live getest in de gebouwde desktop-app of met een echte OBS-/Twitch-/YouTube-koppeling.
+
 ## Verslag van bedienen zegt welke stappen zijn gedaan (B489) (13-12)
 
 ✅ Gebouwd en lokaal getest.
