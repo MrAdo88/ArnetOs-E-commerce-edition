@@ -17,11 +17,11 @@ os.environ.setdefault("PYTORCH_CUDA_ALLOC_CONF", "expandable_segments:True")
 
 BASIS = "Qwen/Qwen2.5-7B-Instruct"
 REVISIE = os.environ.get("MULE_REVISIE", "a09a35458c702b33eeacc393d103063234e8bc28")
-MULE_VERSIE = os.environ.get("MULE_VERSIE", "v0.3")
+MULE_VERSIE = os.environ.get("MULE_VERSIE", "v0.4")
 RONDES = int(os.environ.get("MULE_RONDES", "2"))
 MAX_TOKENS = int(os.environ.get("MULE_MAX_TOKENS", "6144"))
-STARTGETALLEN = {"v0.1": 20261127, "v0.2": 20261130, "v0.3": 20261206}
-STARTGETAL = STARTGETALLEN.get(MULE_VERSIE, 20261206)
+STARTGETALLEN = {"v0.1": 20261127, "v0.2": 20261130, "v0.3": 20261206, "v0.4": 20261209}
+STARTGETAL = STARTGETALLEN.get(MULE_VERSIE, 20261209)
 # Uitvoer, werkmap en optionele directe back-upmap (bijv. Google Drive in Colab) na het trainen.
 UIT = os.environ.get("MULE_UIT", "/kaggle/working")
 WERK = os.environ.get("MULE_WERK", "/tmp")
@@ -72,6 +72,14 @@ VERSIES = {
         "verslag": "trainingsverslag-v0.3.json",
         "herkomst": "eigen ARNET-voorbeelden in repo op B403 system_compact (geen Claude/OpenAI-uitvoer)",
     },
+    "v0.4": {
+        "data_versie": "b1e513625d3b022a385a439908aefd90e8e705ec",
+        "train": "train-v0.4.jsonl",
+        "validatie": "validatie-v0.4.jsonl",
+        "gguf": "mule-v0.4-q4_k_m.gguf",
+        "verslag": "trainingsverslag-v0.4.json",
+        "herkomst": "eigen ARNET-voorbeelden in repo op B403 system_compact + vak4 verlopen regels en korte NL-teksten (geen Claude/OpenAI-uitvoer)",
+    },
 }
 DATA_VERSIE = VERSIES[MULE_VERSIE]["data_versie"]
 DATA_SHA256 = {
@@ -81,6 +89,8 @@ DATA_SHA256 = {
     "validatie-v0.2.jsonl": "dc847e947d2e340e1afff916d50cc337ba3d6f61bbcdc748f222a1d96c07fa9c",
     "train-v0.3.jsonl": "29dd6774501469d9c64ff580ee3fef23b25e946065e7afc0fbc946c8e879d8fe",
     "validatie-v0.3.jsonl": "dc2eb9de1d76d891f044f792198231dfedea04cde1852d191858981c9b2d0027",
+    "train-v0.4.jsonl": "7e8ac92da903e5993fa3fefb61280ef8ff4aa28ee13be980590c660fc695f87d",
+    "validatie-v0.4.jsonl": "290ab7a6254a3b593664a88554052f730b333751c8319b82363e001fd055be96",
 }
 
 

@@ -6,6 +6,7 @@ sys.path.insert(0, str(Path(__file__).resolve().parent))
 import maak_data  # noqa: E402
 import maak_v02_data  # noqa: E402
 import maak_v03_data  # noqa: E402
+import maak_v04_data  # noqa: E402
 import kaggle_train  # noqa: E402
 
 
@@ -120,11 +121,11 @@ class ColabNotebook(unittest.TestCase):
         self.assertIn("drive.mount", alle_code, "notebook moet Google Drive koppelen")
         self.assertIn("disk_usage", alle_code, "notebook moet vooraf vrije ruimte op Google Drive controleren")
         verwachte_hash = kaggle_train.sha256(str(Path(__file__).resolve().parent / "kaggle_train.py"))
-        self.assertIn("128fd3fed16cc08521a6b1a7e25b38a134340ce2", alle_code, "vaste script-commit")
+        self.assertIn("6b7e09058a64b0e097c7a604ebc0f1a475aaa2dc", alle_code, "vaste script-commit")
         self.assertIn(verwachte_hash, alle_code, "vaste script-hash moet gelijk zijn aan kaggle_train.py")
         self.assertIn("MULE_DRIVE_BACKUP", alle_code, "adapter moet direct na training naar Drive")
-        self.assertIn("MULE_VERSIE=\"v0.3\"", alle_code, "notebook moet v0.3 trainen")
-        self.assertIn("arnet-mule-v0.3", alle_code, "eigen Drive-map voor v0.3")
+        self.assertIn("MULE_VERSIE=\"v0.4\"", alle_code, "notebook moet v0.4 trainen")
+        self.assertIn("arnet-mule-v0.4", alle_code, "eigen Drive-map voor v0.4")
         self.assertIn("adapter_config.json", alle_code, "hervatten vereist ook adapter_config.json")
         self.assertIn("gguf_q4_k_m_sha256", alle_code, "hashcontrole op Google Drive na kopieren")
         for i, code in enumerate(code_cellen, 1):
@@ -192,6 +193,55 @@ class SchoneDataV02(unittest.TestCase):
         self.assertTrue(any(i.startswith("reg3-") for i in ids))
         self.assertTrue(any(i.startswith("b415-") for i in ids))
         self.assertTrue(any(i.startswith("b416-") for i in ids))
+
+    def test_v04_voorbeelden_geen_lekken_en_kwaliteit(self):
+        tests = maak_data.testvragen()
+        aria = maak_v04_data.genereer_alle_v04_aria_voorbeelden()
+        vak4 = maak_v04_data.genereer_alle_v04_vak4_voorbeelden()
+        self.assertGreaterEqual(len(aria), 380)
+        self.assertEqual(len(vak4), 36)
+        self.assertEqual(maak_data.controleer(aria, tests), [])
+        self.assertEqual(maak_v02_data.controleer_kwaliteit(aria), [])
+        self.assertEqual(maak_v04_data.controleer_vak4(vak4, tests), [])
+        aria_ids = {r["id"] for r in aria}
+        self.assertNotIn("t-nl-32", aria_ids)
+        self.assertNotIn("c14-1", aria_ids)
+        self.assertTrue(any(i.startswith("verl4-aria-") for i in aria_ids))
+        self.assertTrue(any(i.startswith("bron4-") for i in aria_ids))
+        self.assertTrue(any(i.startswith("b458-") for i in aria_ids))
+        vak4_ids = {r["id"] for r in vak4}
+        self.assertEqual(sum(1 for i in vak4_ids if i.startswith("vak4-verl-")), 16)
+        self.assertEqual(sum(1 for i in vak4_ids if i.startswith("vak4-schr-")), 20)
+
+    def test_v04_vak4_controles_vangen_cjk_verlopen_fout_en_ai_inleiding(self):
+        slecht = [
+            {
+                "id": "bad-verl",
+                "soort": "verlopen_regel",
+                "bron_url": "https://voorbeeld.example/test/url",
+                "messages": [
+                    {"role": "system", "content": "sys"},
+                    {"role": "user", "content": "Welke kosten rekent TestPlatform?"},
+                    {"role": "assistant", "content": "Ik heb geen nagekeken regel [regel, VERLOPEN] bij https://voorbeeld.example/fout"},
+                ],
+            },
+            {
+                "id": "bad-schr",
+                "soort": "schrijven_e_commerce",
+                "messages": [
+                    {"role": "system", "content": "sys"},
+                    {"role": "user", "content": "Product: beker. Kenmerken: blauw."},
+                    {"role": "assistant", "content": "Hier is een beschrijving: deze beker heeft容 topkwaliteit voor elke dag."},
+                ],
+            },
+        ]
+        meldingen = "\n".join(maak_v04_data.controleer_vak4(slecht, []))
+        self.assertIn("bad-verl: mist exacte bron-URL", meldingen)
+        self.assertIn("bad-verl: herhaalt letterlijke tag", meldingen)
+        self.assertIn("bad-verl: verwart verlopen regel", meldingen)
+        self.assertIn("bad-schr: bevat CJK-tekens", meldingen)
+        self.assertIn("bad-schr: begint met AI-inleiding", meldingen)
+        self.assertIn("bad-schr: bevat cliché 'topkwaliteit'", meldingen)
 
     def test_leerbank_uit_sqlite_respecteert_opt_in_en_filters(self):
         import sqlite3, tempfile

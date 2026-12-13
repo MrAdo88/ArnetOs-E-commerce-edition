@@ -53,6 +53,7 @@ import {
 import STARTSET from "../../../../crates/arnet-core/data/regels-startset.json";
 import { sttLang } from "./sttMotor";
 import { REJECT_NOTE_MAX, REJECT_PATTERN_REASONS, REJECT_REASONS, type RejectReason } from "./types";
+import { magToestaan } from "./nooitToestaan";
 import type { EigenModel } from "./types";
 import type {
   AssistantTurn,
@@ -1180,6 +1181,10 @@ export function vraagtOpenstaandeFacturen(text: string): boolean {
       "how does",
       "send a",
       "what should be on",
+      "inkoopfactu",
+      "crediteur",
+      "supplier invoice",
+      "purchase invoice",
     ].some((p) => t.includes(p))
   ) {
     return false;
@@ -1226,6 +1231,10 @@ export function vraagtOpenstaandeOffertes(text: string): boolean {
       "how does",
       "send a",
       "what should be on",
+      "inkoopfactu",
+      "crediteur",
+      "supplier invoice",
+      "purchase invoice",
     ].some((p) => t.includes(p))
   ) {
     return false;
@@ -1272,6 +1281,258 @@ export function vraagtOpenKlantvragen(text: string): boolean {
     "unanswered customer",
     "show customer questions",
     "any customer questions",
+  ].some((p) => t.includes(p));
+}
+
+// B457: "hoe staat mijn btw?" / "mijn btw-overzicht"; zelfde herkenning als `boekhouding::vraagt_btw_overzicht`.
+export function vraagtBtwOverzicht(text: string): boolean {
+  const t = text.toLowerCase().replace(/[^\p{L}\p{N}\s]+/gu, " ").replace(/\s+/g, " ").trim();
+  if (
+    [
+      "tarief",
+      "tarieven",
+      "op kleding",
+      "op boeken",
+      "op eten",
+      "hoe werkt",
+      "wat is een",
+      "wat is het btw",
+      "uitleg",
+      "regels",
+      "bereken",
+      "reken",
+      "vrijstelling",
+      "how does",
+      "what is the vat rate",
+      "vat rate",
+      "calculate",
+    ].some((p) => t.includes(p))
+  ) {
+    return false;
+  }
+  return [
+    "mijn btw overzicht",
+    "mijn btw",
+    "btw overzicht",
+    "hoe staat mijn btw",
+    "hoeveel btw moet ik betalen",
+    "hoeveel btw krijg ik terug",
+    "wat is mijn btw",
+    "toon mijn btw",
+    "btw dit kwartaal",
+    "btw vorig kwartaal",
+    "btw aangifte overzicht",
+    "my vat overview",
+    "my vat summary",
+    "show my vat",
+    "how much vat do i owe",
+    "vat this quarter",
+    "vat last quarter",
+  ].some((p) => t.includes(p));
+}
+
+// B457: "hoeveel uren heb ik gewerkt?" / "niet gefactureerde uren"; zelfde herkenning als `uren::vraagt_uren_overzicht`.
+export function vraagtUrenOverzicht(text: string): boolean {
+  const t = text.toLowerCase().replace(/[^\p{L}\p{N}\s]+/gu, " ").replace(/\s+/g, " ").trim();
+  if (
+    [
+      "uurtarief",
+      "hoe bereken",
+      "hoe werkt",
+      "wat is een",
+      "uitleg",
+      "registreer",
+      "start timer",
+      "stop timer",
+      "factureer mijn",
+      "factureer de",
+      "factureer uren",
+      "how to calculate",
+      "hourly rate",
+      "how does",
+      "start a timer",
+    ].some((p) => t.includes(p))
+  ) {
+    return false;
+  }
+  return [
+    "urenoverzicht",
+    "uren overzicht",
+    "mijn uren",
+    "hoeveel uren heb ik",
+    "hoeveel uur heb ik",
+    "niet gefactureerde uren",
+    "nog niet gefactureerde uren",
+    "openstaande uren",
+    "welke uren zijn nog niet gefactureerd",
+    "welke uren staan open",
+    "loopt mijn timer",
+    "loopt er een timer",
+    "my hours",
+    "hours this week",
+    "unbilled hours",
+    "show my hours",
+    "is my timer running",
+  ].some((p) => t.includes(p));
+}
+
+// B461: "welke inkoopfacturen zijn te laat?" / "openstaande crediteuren"; zelfde herkenning als `inkoop::vraagt_inkoopfacturen`.
+export function vraagtInkoopfacturen(text: string): boolean {
+  const t = text.toLowerCase().replace(/[^\p{L}\p{N}\s]+/gu, " ").replace(/\s+/g, " ").trim();
+  if (
+    [
+      "maak een",
+      "boek een",
+      "voeg een",
+      "betaal de",
+      "betaal mijn",
+      "betaal factuur",
+      "betaal leverancier",
+      "maak over",
+      "overmaken",
+      "hoe maak",
+      "hoe boek",
+      "hoe werkt",
+      "wat is een",
+      "wat zijn",
+      "uitleg",
+      "create a",
+      "book a",
+      "pay the",
+      "pay my",
+      "pay supplier",
+      "how do i",
+      "how does",
+    ].some((p) => t.includes(p))
+  ) {
+    return false;
+  }
+  return [
+    "openstaande inkoopfacturen",
+    "te late inkoopfacturen",
+    "vervallen inkoopfacturen",
+    "onbetaalde inkoopfacturen",
+    "inkoopfacturen zijn te laat",
+    "inkoopfacturen te laat",
+    "inkoopfacturen staan open",
+    "inkoopfacturen staan nog open",
+    "inkoopfacturen moet ik betalen",
+    "inkoopfacturen nog betalen",
+    "inkoopfacturen nog niet betaald",
+    "mijn inkoopfacturen",
+    "overzicht inkoopfacturen",
+    "inkoopoverzicht",
+    "crediteurenoverzicht",
+    "crediteuren overzicht",
+    "openstaande crediteuren",
+    "welke leveranciers moet ik betalen",
+    "overdue supplier invoices",
+    "unpaid supplier invoices",
+    "open supplier invoices",
+    "unpaid bills",
+    "overdue bills",
+    "which bills are overdue",
+    "my purchase invoices",
+    "accounts payable",
+  ].some((p) => t.includes(p));
+}
+
+// B461: "hoe staat mijn bank?" / "onverwerkte bankmutaties"; zelfde herkenning als `bank::vraagt_bank_overzicht`.
+export function vraagtBankOverzicht(text: string): boolean {
+  const t = text.toLowerCase().replace(/[^\p{L}\p{N}\s]+/gu, " ").replace(/\s+/g, " ").trim();
+  if (
+    [
+      "importeer",
+      "inlezen",
+      "lees in",
+      "upload",
+      "koppel",
+      "boek een",
+      "betaal",
+      "maak over",
+      "overmaken",
+      "hoe werkt",
+      "wat is een",
+      "wat zijn",
+      "uitleg",
+      "import",
+      "link a",
+      "pay ",
+      "transfer",
+      "how does",
+      "what is a",
+    ].some((p) => t.includes(p))
+  ) {
+    return false;
+  }
+  return [
+    "hoe staat mijn bank",
+    "hoe staat de bank",
+    "bankoverzicht",
+    "bank overzicht",
+    "banksaldo",
+    "bank saldo",
+    "onverwerkte bankmutaties",
+    "openstaande bankmutaties",
+    "onverwerkte banktransacties",
+    "openstaande banktransacties",
+    "welke bankmutaties",
+    "welke banktransacties",
+    "zijn er onverwerkte bank",
+    "zijn er openstaande bank",
+    "bank overview",
+    "bank summary",
+    "bank balance",
+    "unbooked bank",
+    "unmatched bank",
+    "open bank transactions",
+  ].some((p) => t.includes(p));
+}
+
+// B481: "hoe staat mijn dropshipping?" / "dropshipping bestellingen"; zelfde herkenning als `dropshipping::vraagt_dropshipping_overzicht`.
+export function vraagtDropshippingOverzicht(text: string): boolean {
+  const t = text.toLowerCase().replace(/[^\p{L}\p{N}\s]+/gu, " ").replace(/\s+/g, " ").trim();
+  if (
+    [
+      "bestel bij",
+      "plaats een",
+      "zoek een leverancier",
+      "zoek leverancier",
+      "vind een leverancier",
+      "welke producten verkopen",
+      "niche",
+      "hoe werkt",
+      "wat is dropshipping",
+      "wat is een",
+      "uitleg",
+      "tips",
+      "order from",
+      "find a supplier",
+      "how does",
+      "what is dropshipping",
+    ].some((p) => t.includes(p))
+  ) {
+    return false;
+  }
+  return [
+    "hoe staat mijn dropshipping",
+    "hoe staat dropshipping",
+    "dropshipping overzicht",
+    "dropshippingoverzicht",
+    "dropshipping status",
+    "dropshipping bestellingen",
+    "dropship bestellingen",
+    "openstaande dropshipping",
+    "welke bestellingen moet ik nog bestellen",
+    "welke bestellingen moet ik bestellen",
+    "wat moet ik bestellen bij leverancier",
+    "wat moet ik nog bestellen",
+    "welke producten hebben een lage marge",
+    "producten met lage marge",
+    "dropshipping overview",
+    "dropshipping orders",
+    "orders to place with supplier",
+    "low margin products",
   ].some((p) => t.includes(p));
 }
 
@@ -1443,6 +1704,15 @@ export function createMockBackend(
     geheugen_bescherming: false,
     gpu_beveiliging: false,
     geheugen_drempels_mb: [4096, 3072, 2048, 1024],
+    fastpath_sessie: false,
+    fastpath_cache: false,
+    fastpath_router: false,
+    fastpath_context: false,
+    fastpath_wachtrij: false,
+    fastpath_voorspelling: false,
+    fastpath_cache_max: 500,
+    fastpath_cache_mb: 10,
+    fastpath_cache_dagen: 7,
     ai_rol_klein: "",
     ai_rol_midden: "",
     ai_rol_groot: "",
@@ -1796,6 +2066,31 @@ export function createMockBackend(
     }
     const lowStock = shopSynced ? shopProducts.filter((p) => p.tracks_inventory && p.inventory !== null && p.inventory <= 5).map((p) => p.title) : [];
     if (lowStock.length > 0) lines.push(`• Bijna uitverkocht: ${lowStock.join(", ")}`);
+    if (shopSynced) {
+      const dsOrders = dropshipOrders();
+      if (dsOrders.length > 0) {
+        const toOrder = dsOrders.filter((o) => !o.ordered_at).length;
+        const warned = dsOrders.filter((o) => Boolean(o.warning)).length;
+        const warnPart = warned > 0 ? `, ${warned} te laat/stil` : "";
+        lines.push(`• Dropshipping-bestellingen: ${dsOrders.length} open (${toOrder} nog bestellen${warnPart})`);
+      }
+      const lowMarginTitles = shopProducts
+        .filter((p) => p.status === "ACTIVE" && p.price_cents !== null && costs.has(p.id))
+        .filter((p) => {
+          const cost = costs.get(p.id)!;
+          const ship = suppliers.get(p.id)?.shipping_cents ?? 0;
+          const exVat = Math.round(((p.price_cents ?? 0) * 100) / 121);
+          const margin = exVat - cost - ship;
+          const pct = exVat > 0 ? Math.round((margin * 100) / exVat) : 0;
+          return margin < 0 || pct < settings.dropship_min_margin_pct;
+        })
+        .map((p) => p.title);
+      if (lowMarginTitles.length > 0) {
+        const top = lowMarginTitles.slice(0, 3).join(", ");
+        const more = lowMarginTitles.length > 3 ? ` (+${lowMarginTitles.length - 3} meer)` : "";
+        lines.push(`• Dropshipping marge-aandacht: ${lowMarginTitles.length} product(en) (${top}${more})`);
+      }
+    }
     const staleRules = memories
       .filter((m) => m.approved && ruleStale(m.checked_at))
       .sort((a, b) => (a.checked_at ?? "").localeCompare(b.checked_at ?? "") || a.id - b.id);
@@ -1836,6 +2131,35 @@ export function createMockBackend(
         uncertainSupport > 0 ? `${uncertainSupport} met onzekere verzending` : null,
       ].filter(Boolean);
       lines.push(`• Open klantvragen: ${parts.join(", ")}`);
+    }
+    const unbilledHours: { client: string; minutes: number; amount_cents: number }[] = [];
+    for (const e of entriesNow().filter((x) => x.rate_cents > 0 && x.invoice_id === null)) {
+      const u = unbilledHours.find((x) => x.client === e.client);
+      if (u) {
+        u.minutes += e.minutes;
+        u.amount_cents += hoursAmount(e.minutes, e.rate_cents);
+      } else {
+        unbilledHours.push({ client: e.client, minutes: e.minutes, amount_cents: hoursAmount(e.minutes, e.rate_cents) });
+      }
+    }
+    const unbilledTotalCents = unbilledHours.reduce((s, u) => s + u.amount_cents, 0);
+    if (unbilledTotalCents > 0) {
+      const top = unbilledHours.slice(0, 3).map((u) => `${u.client} (${formatMinutes(u.minutes)} uur)`).join(", ");
+      const more = unbilledHours.length > 3 ? ` (+${unbilledHours.length - 3} meer)` : "";
+      lines.push(`• Nog niet gefactureerde uren: ${formatCents(unbilledTotalCents)} (${top}${more})`);
+    }
+    const overduePurchases = openPurchases().filter((p) => p.overdue);
+    if (overduePurchases.length > 0) {
+      const totalCents = overduePurchases.reduce((s, p) => s + p.total_cents, 0);
+      const top = overduePurchases.slice(0, 3).map((p) => `${p.supplier} (${p.number})`).join(", ");
+      const more = overduePurchases.length > 3 ? ` (+${overduePurchases.length - 3} meer)` : "";
+      lines.push(`• Te late inkoopfacturen: ${overduePurchases.length} (totaal ${formatCents(totalCents)}; ${top}${more})`);
+    }
+    const openBank = bankTxs.map(bankView).filter((t) => !bankDone(t));
+    if (openBank.length > 0) {
+      const openIn = openBank.filter((t) => t.amount_cents > 0).length;
+      const openOut = openBank.filter((t) => t.amount_cents < 0).length;
+      lines.push(`• Onverwerkte bankmutaties: ${openBank.length} (${openIn} bij, ${openOut} af)`);
     }
     const hour = new Date().getHours();
     const hello = hour >= 5 && hour <= 11 ? "Goedemorgen" : hour >= 12 && hour <= 17 ? "Goedemiddag" : "Goedenavond";
@@ -1885,6 +2209,8 @@ export function createMockBackend(
   let account: Account | null = null;
   const mockOrganizations = (): AccountOrganization[] => [{ id: "demo-org", name: "Voorbeeld Winkel", role: "owner" }];
   let stop: EmergencyStop = { active: false, since: null, reason: null };
+  /** B483: volledige toegang voor ARIA, alleen in het geheugen (tot de app sluit); de noodstop zet hem uit. */
+  let demoFullAccess = false;
   // Assistent (B80): gesprekken in het geheugen van de demo.
   const conversations: { id: number; agent_id: string; title: string; created_at: string; updated_at: string; pinned: boolean; archived: boolean; model_provider: string; model_name: string; werkmap?: string }[] = [];
   // B420: lokale sessies in de demo: per werkmap een paar bestanden in het geheugen (zoals `werkmap.rs`, zonder schijf).
@@ -1907,6 +2233,7 @@ export function createMockBackend(
   const convMessages: { id: number; conversation_id: number; role: "gebruiker" | "assistent"; content: string; created_at: string }[] = [];
   // Zoals de kolom `soort` in de kern (B327): welke berichten een bewaarde opdracht of uitkomst zijn.
   const opdrachtIds = new Set<number>();
+  const sessieRefs = new Map<number, import("./types").SessieVerwijzingen>();
   const convWork: { conversation_id: number; message_id: number; work_id: number; reported?: number }[] = [];
   // Bijlagen (B263), zoals conversation_attachments in de kern: alleen tekst, eerst klaargezet.
   const convAttachments: { id: number; conversation_id: number | null; message_id: number | null; name: string; kind: string; text: string; chars: number; truncated: boolean }[] = [];
@@ -3099,6 +3426,9 @@ export function createMockBackend(
       if (!AI_PROVIDERS.some((p) => p.id === next.ai_provider)) throw `Onbekende AI-aanbieder: ${next.ai_provider}`;
       const d = next.geheugen_drempels_mb;
       if (d && (d.some((x, i) => i > 0 && x >= d[i - 1]) || d[3] < 256 || d[0] > 262_144)) throw "De geheugendrempels moeten van hoog naar laag lopen, met minstens 256 MB voor de laatste";
+      const tussen = (x: number | undefined, min: number, max: number) => x === undefined || (Number.isInteger(x) && x >= min && x <= max);
+      if (!tussen(next.fastpath_cache_max, 10, 5000) || !tussen(next.fastpath_cache_mb, 1, 100) || !tussen(next.fastpath_cache_dagen, 1, 30)) throw "Grenzen van de antwoordcache: 10 tot 5000 antwoorden, 1 tot 100 MB en 1 tot 30 dagen";
+      if (!next.fastpath_sessie) sessieRefs.clear();
       const features = ["google.mail", "google.agenda", "google.bestanden", "microsoft.mail", "microsoft.agenda", "microsoft.bestanden"];
       const badFeature = (next.apps_off ?? []).find((x) => !features.includes(x));
       if (badFeature) throw `Onbekend onderdeel van een koppeling: ${badFeature}`;
@@ -3204,6 +3534,7 @@ export function createMockBackend(
       return { ...stop };
     },
     async setEmergencyStop(active, reason) {
+      if (active) demoFullAccess = false;
       stop = active
         ? { active, since: now(), reason: reason.trim() || "Geen reden opgegeven" }
         : { active: false, since: null, reason: null };
@@ -3594,11 +3925,26 @@ export function createMockBackend(
       const words = q.split(/\s+/);
       return ARIA_DEMO_FILES.filter((f) => words.every((w) => f.name.toLowerCase().includes(w))).sort((a, b) => (b.modified ?? 0) - (a.modified ?? 0));
     },
-    async ariaOpenFile(path) {
+    async ariaFullAccess() {
+      return demoFullAccess && !stop.active;
+    },
+    async ariaSetFullAccess(on, source) {
+      if (on && stop.active) throw "De noodstop staat aan. Zet die eerst uit; daarna kun je volledige toegang geven.";
+      demoFullAccess = on;
+      append(on ? "Volledige toegang aan (tot ARNET afsluit)" : "Volledige toegang uit", `chat: ${source}`, "ARIA");
+      return on;
+    },
+    async ariaOpenFile(path, confirmed) {
       await api.ariaCheck("navigeren");
       const f = ARIA_DEMO_FILES.find((x) => x.path === path);
       if (!f) throw "ARIA opent alleen bestanden uit je bekende mappen (Documenten, Downloads, …)";
-      if (!ARIA_OPENABLE.includes(f.name.split(".").pop()!.toLowerCase())) throw "ARIA opent alleen documenten, foto's, video's en geluid, geen programma's of scripts. Open dit zelf als je het vertrouwt";
+      const ext = f.name.split(".").pop()!.toLowerCase();
+      if (demoFullAccess) {
+        // B483: zelfde regels als volledige_toegang::bestand: installers en scripts pas na Toch openen.
+        if (/^(?:exe|msi|bat|cmd|ps1|py|vbs|js|sh|jar|reg)$/.test(ext) && !confirmed) throw `BEVESTIGEN: ${f.name} is een installer of script. Ook met volledige toegang start ARIA dat pas na jouw klik op Toch openen`;
+        return f.path;
+      }
+      if (!ARIA_OPENABLE.includes(ext)) throw "ARIA opent alleen documenten, foto's, video's en geluid, geen programma's of scripts. Open dit zelf als je het vertrouwt";
       return f.path;
     },
     async ariaLaunchApp(id) {
@@ -3606,7 +3952,7 @@ export function createMockBackend(
       await api.ariaCheck("navigeren");
       const app = DEMO_INSTALLED.find((a) => a.id === id);
       if (!app) throw "Dit programma staat niet (meer) op deze computer";
-      if (!settings.aria_apps_allowed.includes(id)) {
+      if (!settings.aria_apps_allowed.includes(id) && !demoFullAccess) {
         return { status: "toestemming", name: app.name, message: `${app.name} staat nog niet op de lijst van programma's die ARIA mag starten. Klik op Toestaan als je dat wilt.` };
       }
       if (demoRunning.has(id)) return { status: "draaide_al", name: app.name, message: `${app.name} draaide al; ik heb hem opnieuw aangeroepen (meestal komt het venster dan naar voren).` };
@@ -3625,7 +3971,7 @@ export function createMockBackend(
       const f = await api.ariaOpenFile(path).then(() => ARIA_DEMO_FILES.find((x) => x.path === path));
       const app = DEMO_INSTALLED.find((a) => a.id === appId);
       if (!app) throw "Dit programma staat niet (meer) op deze computer";
-      if (!settings.aria_apps_allowed.includes(appId)) return { status: "toestemming", name: app.name, message: `${app.name} staat nog niet op de lijst van programma's die ARIA mag starten. Klik op Toestaan als je dat wilt.` };
+      if (!settings.aria_apps_allowed.includes(appId) && !demoFullAccess) return { status: "toestemming", name: app.name, message: `${app.name} staat nog niet op de lijst van programma's die ARIA mag starten. Klik op Toestaan als je dat wilt.` };
       const was = demoRunning.has(appId);
       demoRunning.add(appId);
       return was
@@ -3722,7 +4068,7 @@ export function createMockBackend(
       const app = DEMO_INSTALLED.find((a) => a.id === id);
       if (!app) throw "Dit programma staat niet (meer) op deze computer";
       if (!confirmed) return { status: "bevestigen", name: app.name, message: `Ik sluit ${app.name}. Werk dat niet is opgeslagen kan verloren gaan; bevestig dit eerst.` };
-      if (!settings.aria_apps_allowed.includes(id)) return { status: "toestemming", name: app.name, message: `${app.name} staat niet op de lijst van programma's die ARIA mag bedienen.` };
+      if (!settings.aria_apps_allowed.includes(id) && !demoFullAccess) return { status: "toestemming", name: app.name, message: `${app.name} staat niet op de lijst van programma's die ARIA mag bedienen.` };
       if (!demoRunning.has(id)) return { status: "draaide_niet", name: app.name, message: `${app.name} draaide niet; er is niets gesloten.` };
       demoRunning.delete(id);
       return { status: "gesloten", name: app.name, message: `${app.name} is gesloten (gecontroleerd: het programma draait niet meer).` };
@@ -3732,7 +4078,7 @@ export function createMockBackend(
       await api.ariaCheck("navigeren");
       const app = DEMO_INSTALLED.find((a) => a.id === id);
       if (!app) throw "Dit programma staat niet (meer) op deze computer";
-      if (!settings.aria_apps_allowed.includes(id)) return { status: "toestemming", name: app.name, message: `${app.name} staat niet op de lijst van programma's die ARIA mag bedienen.` };
+      if (!settings.aria_apps_allowed.includes(id) && !demoFullAccess) return { status: "toestemming", name: app.name, message: `${app.name} staat niet op de lijst van programma's die ARIA mag bedienen.` };
       if (!demoRunning.has(id)) return { status: "draaide_niet", name: app.name, message: `${app.name} draait niet. Zeg "open ${app.name}" om hem te starten.` };
       return { status: "voorgrond", name: app.name, message: `${app.name} staat nu vooraan (gecontroleerd).` };
     },
@@ -4225,6 +4571,7 @@ Map: ${folder ?? "~"}
     async ariaAllowApp(id, allow) {
       const app = DEMO_INSTALLED.find((a) => a.id === id);
       if (allow && !app) throw "Dit programma staat niet (meer) op deze computer";
+      if (allow && app && !magToestaan(app.name)) throw `${app.name} kan niet worden toegestaan.`;
       const list = settings.aria_apps_allowed.filter((x) => x !== id);
       if (allow) list.push(id);
       settings = { ...settings, aria_apps_allowed: list };
@@ -5839,7 +6186,7 @@ Map: ${folder ?? "~"}
       return {
         ram_totaal_mb: null, ram_vrij_mb: null, cpu_pct: null,
         gpu: { status: "onbekend" as const, naam: null, vram_totaal_mb: null, vram_vrij_mb: null, belasting_pct: null, uitleg: "De demo meet geen videokaart." },
-        modellen: null, cache_bytes: 0, inferentie_actief: 0,
+        modellen: null, cache_bytes: 0, opslag: { antwoorden: 0, treffers: 0, sessies: sessieRefs.size, bytes: 0 }, inferentie_actief: 0,
         achtergrond_bezig: workItems.filter((w) => w.state === "RUNNING").length,
         achtergrond_wachtrij: workItems.filter((w) => w.state === "QUEUED").length,
         niveau: null, melding: "Het vrije werkgeheugen is op deze computer niet te meten. ARNET grijpt dan niet in.",
@@ -7191,6 +7538,19 @@ Map: ${folder ?? "~"}
           if (enqueueNotification("budget", `Uitgave geblokkeerd — ${a.agent_name}: ${a.title} (${a.reason ?? "harde limiet bereikt"})`)) collected += 1;
         }
       }
+      if (settings.notify_support) {
+        for (const m of support.filter((x) => x.status === "onzeker")) {
+          const who = m.from_name.trim() ? m.from_name : m.from_addr;
+          if (
+            enqueueNotification(
+              "klantvraag",
+              `Verzending onzeker — klantvraag van ${who}: ${m.subject}. Kijk eerst in je verzonden mail voordat je opnieuw stuurt (Klantenservice).`,
+            )
+          ) {
+            collected += 1;
+          }
+        }
+      }
       if (settings.notify_briefing || settings.notify_tax) {
         const staleRules = memories
           .filter((m) => m.approved && ruleStale(m.checked_at))
@@ -7201,6 +7561,37 @@ Map: ${folder ?? "~"}
             enqueueNotification(
               "regel",
               `Regel verlopen — ${m.title}: bron voor het laatst nagekeken op ${checked} (langer dan ${RULE_STALE_DAYS} dagen geleden). Kijk de bron na bij Geheugen voordat agents hem weer gebruiken.`
+            )
+          ) {
+            collected += 1;
+          }
+        }
+        const quoteViews = quotes.map(quoteView);
+        for (const q of quoteViews.filter((x) => x.status === "verstuurd" && x.expired)) {
+          if (
+            enqueueNotification(
+              "offerte",
+              `Offerte verlopen — ${q.number} (${q.relation_name}): geldig t/m ${q.valid_until} (${formatCents(q.totals.total_cents)}). Volg op of pas de status aan bij Offertes.`,
+            )
+          ) {
+            collected += 1;
+          }
+        }
+        for (const q of quoteViews.filter((x) => x.status === "geaccepteerd" && x.invoice_id === null)) {
+          if (
+            enqueueNotification(
+              "offerte",
+              `Offerte geaccepteerd — ${q.number} (${q.relation_name}, ${formatCents(q.totals.total_cents)}): klaar om een conceptfactuur van te maken bij Offertes.`,
+            )
+          ) {
+            collected += 1;
+          }
+        }
+        for (const p of openPurchases().filter((x) => x.overdue)) {
+          if (
+            enqueueNotification(
+              "inkoop",
+              `Inkoopfactuur te laat — ${p.supplier} (${p.number}, ${formatCents(p.total_cents)}): vervaldatum ${p.due_date}. Controleer en betaal zelf (Geld → Inkoop).`,
             )
           ) {
             collected += 1;
@@ -9858,6 +10249,71 @@ Map: ${folder ?? "~"}
             return `${head}\n\n${lines.join("\n")}${extra}${foot}`;
           })() ??
           (() => {
+            if (!vraagtInkoopfacturen(t)) return null;
+            const en = /\b(overdue supplier|unpaid supplier|open supplier|unpaid bills|overdue bills|which bills|my purchase invoices|accounts payable)\b/i.test(t);
+            const open = openPurchases();
+            if (!open.length) {
+              return en
+                ? "There are currently no unpaid supplier invoices open. Open Money → Purchases to view all supplier invoices."
+                : "Er staan op dit moment geen onbetaalde inkoopfacturen open. Open Geld → Inkoop om alle inkoopfacturen te bekijken.";
+            }
+            const todayDay = localDay();
+            const soonDay = plusDays(todayDay, 7);
+            const overdue = open.filter((p) => p.due_date < todayDay);
+            const dueSoon = open.filter((p) => p.due_date >= todayDay && p.due_date <= soonDay);
+            const later = open.filter((p) => p.due_date > soonDay);
+            const sum = (list: Purchase[]) => list.reduce((s, p) => s + p.total_cents, 0);
+            const lines: string[] = [
+              en
+                ? `Open supplier invoices (${open.length}, total ${formatCents(sum(open))}, read-only):`
+                : `Openstaande inkoopfacturen (${open.length}, totaal ${formatCents(sum(open))}, alleen gelezen):`,
+            ];
+            if (overdue.length) {
+              lines.push("");
+              lines.push(en ? `**Overdue (${overdue.length}, ${formatCents(sum(overdue))}):**` : `**Te laat (${overdue.length}, ${formatCents(sum(overdue))}):**`);
+              for (const p of overdue.slice(0, 8)) {
+                lines.push(
+                  en
+                    ? `- **${p.supplier}** · ${p.number} · ${formatCents(p.total_cents)} (due ${p.due_date})`
+                    : `- **${p.supplier}** · ${p.number} · ${formatCents(p.total_cents)} (vervaldatum ${p.due_date})`,
+                );
+              }
+            }
+            if (dueSoon.length) {
+              lines.push("");
+              lines.push(
+                en
+                  ? `**Due within 7 days (${dueSoon.length}, ${formatCents(sum(dueSoon))}):**`
+                  : `**Vervalt binnen 7 dagen (${dueSoon.length}, ${formatCents(sum(dueSoon))}):**`,
+              );
+              for (const p of dueSoon.slice(0, 5)) {
+                lines.push(
+                  en
+                    ? `- **${p.supplier}** · ${p.number} · ${formatCents(p.total_cents)} (due ${p.due_date})`
+                    : `- **${p.supplier}** · ${p.number} · ${formatCents(p.total_cents)} (vervaldatum ${p.due_date})`,
+                );
+              }
+            }
+            if (later.length) {
+              lines.push("");
+              lines.push(en ? `**Other open (${later.length}):**` : `**Overig openstaand (${later.length}):**`);
+              for (const p of later.slice(0, 5)) {
+                lines.push(
+                  en
+                    ? `- **${p.supplier}** · ${p.number} · ${formatCents(p.total_cents)} (due ${p.due_date})`
+                    : `- **${p.supplier}** · ${p.number} · ${formatCents(p.total_cents)} (vervaldatum ${p.due_date})`,
+                );
+              }
+            }
+            lines.push("");
+            lines.push(
+              en
+                ? "ARNET never pays supplier invoices automatically. Verify and pay them via your bank and update them under Money → Purchases."
+                : "ARNET betaalt inkoopfacturen nooit zelf. Controleer en betaal ze zelf via je bank en werk ze bij onder Geld → Inkoop.",
+            );
+            return lines.join("\n");
+          })() ??
+          (() => {
             if (!vraagtOpenstaandeFacturen(t)) return null;
             const en = /\b(overdue|unpaid|open invoices|which invoices|are there overdue)\b/i.test(t);
             const todayDay = localDay();
@@ -10044,6 +10500,220 @@ Map: ${folder ?? "~"}
             );
             return parts.join("\n\n");
           })() ??
+          (await (async () => {
+            if (!vraagtBtwOverzicht(t)) return null;
+            const en = /\b(my vat|show my vat|how much vat|vat this quarter|vat last quarter)\b/i.test(t);
+            const curDate = new Date();
+            const wantPrev = /\b(vorig kwartaal|vorige kwartaal|last quarter|previous quarter)\b/i.test(t);
+            if (wantPrev) curDate.setMonth(curDate.getMonth() - 3);
+            const quarter = quarterOf(curDate.toISOString().slice(0, 10));
+            const o = await api.bookkeepingOverview(quarter);
+            const hasRows =
+              o.categories.length > 0 ||
+              o.r1a.base_cents !== 0 ||
+              o.r1b.base_cents !== 0 ||
+              o.r1e.base_cents !== 0 ||
+              o.r3b.base_cents !== 0 ||
+              o.r4a.base_cents !== 0 ||
+              o.r4b.base_cents !== 0 ||
+              o.r5b !== 0;
+            if (!hasRows) {
+              return en
+                ? `No EUR bookkeeping entries are recorded yet for ${o.quarter} (${o.from} to ${o.until}; filing deadline ${o.deadline}). Add or import entries under Money → Bookkeeping.`
+                : `Er staan voor ${o.quarter} (${o.from} t/m ${o.until}; aangiftedatum ${o.deadline}) nog geen boekingen in euro in je kasboek. Voeg boekingen toe of importeer ze bij Geld → Boekhouding.`;
+            }
+            const lines: string[] = [
+              en
+                ? `VAT overview ${o.quarter} (${o.from} to ${o.until}, deadline ${o.deadline}, read-only):`
+                : `Btw-overzicht ${o.quarter} (${o.from} t/m ${o.until}, uiterlijk ${o.deadline}, alleen gelezen):`,
+              "",
+            ];
+            if (o.r1a.base_cents || o.r1a.vat_cents) {
+              lines.push(
+                en
+                  ? `- **1a (standard rate):** base ${formatCents(o.r1a.base_cents)} · VAT ${formatCents(o.r1a.vat_cents)}`
+                  : `- **1a (hoog tarief):** omzet ${formatCents(o.r1a.base_cents)} · btw ${formatCents(o.r1a.vat_cents)}`,
+              );
+            }
+            if (o.r1b.base_cents || o.r1b.vat_cents) {
+              lines.push(
+                en
+                  ? `- **1b (reduced rate):** base ${formatCents(o.r1b.base_cents)} · VAT ${formatCents(o.r1b.vat_cents)}`
+                  : `- **1b (laag tarief):** omzet ${formatCents(o.r1b.base_cents)} · btw ${formatCents(o.r1b.vat_cents)}`,
+              );
+            }
+            if (o.r1e.base_cents) lines.push(en ? `- **1e (0% / not taxed here):** ${formatCents(o.r1e.base_cents)}` : `- **1e (0% / niet bij jou belast):** ${formatCents(o.r1e.base_cents)}`);
+            if (o.r3b.base_cents) lines.push(en ? `- **3b (EU B2B reverse charge):** ${formatCents(o.r3b.base_cents)}` : `- **3b (leveringen/diensten EU, btw verlegd):** ${formatCents(o.r3b.base_cents)}`);
+            lines.push(en ? `- **5b (input VAT deductible):** ${formatCents(o.r5b)}` : `- **5b (voorbelasting):** ${formatCents(o.r5b)}`);
+            lines.push("");
+            lines.push(
+              o.payable_cents >= 0
+                ? en
+                  ? `**Estimated payable:** ${formatCents(o.payable_cents)}`
+                  : `**Saldo te betalen:** ${formatCents(o.payable_cents)}`
+                : en
+                  ? `**Estimated reclaimable:** ${formatCents(-o.payable_cents)}`
+                  : `**Saldo terug te krijgen:** ${formatCents(-o.payable_cents)}`,
+            );
+            lines.push("");
+            lines.push(
+              en
+                ? "ARNET prepares this overview from your ledger only; always verify figures under Money → Bookkeeping before filing."
+                : "Dit overzicht komt rechtstreeks uit je kasboek; controleer altijd de bedragen bij Geld → Boekhouding voordat je aangifte doet.",
+            );
+            return lines.join("\n");
+          })()) ??
+          (await (async () => {
+            if (!vraagtUrenOverzicht(t)) return null;
+            const en = /\b(my hours|hours this week|unbilled hours|show my hours|is my timer running)\b/i.test(t);
+            const s = await api.hoursSummary();
+            if (s.week_minutes === 0 && !s.unbilled.length && !s.timer) {
+              return en
+                ? `No hours recorded this week (since ${s.week_start}) and no unbilled billable hours are open. No timer is running. Open Money → Hours to log time.`
+                : `Deze week (vanaf ${s.week_start}) zijn er nog geen uren geregistreerd en er staan geen niet-gefactureerde declarabele uren open. Er loopt geen timer. Open Geld → Uren om uren vast te leggen.`;
+            }
+            const lines: string[] = [
+              en ? `Hours overview (week since ${s.week_start}, read-only):` : `Urenoverzicht (week vanaf ${s.week_start}, alleen gelezen):`,
+            ];
+            if (s.timer) {
+              const proj = s.timer.project ? ` · ${s.timer.project}` : "";
+              lines.push("");
+              lines.push(
+                en
+                  ? `**Running timer:** ${s.timer.client}${proj} (started ${s.timer.started_at})`
+                  : `**Lopende timer:** ${s.timer.client}${proj} (gestart ${s.timer.started_at})`,
+              );
+            }
+            lines.push("");
+            lines.push(
+              en
+                ? `- **This week:** ${formatMinutes(s.week_minutes)} total (${formatMinutes(s.week_billable_minutes)} billable)`
+                : `- **Deze week:** ${formatMinutes(s.week_minutes)} uur totaal (${formatMinutes(s.week_billable_minutes)} uur declarabel)`,
+            );
+            if (!s.unbilled.length) {
+              lines.push(en ? "- **Unbilled billable hours:** none" : "- **Nog niet gefactureerde uren:** geen");
+            } else {
+              lines.push(
+                en
+                  ? `- **Unbilled billable hours total:** ${formatCents(s.unbilled_cents)}`
+                  : `- **Nog niet gefactureerde uren totaal:** ${formatCents(s.unbilled_cents)}`,
+              );
+              for (const u of s.unbilled.slice(0, 10)) {
+                lines.push(
+                  en
+                    ? `  - **${u.client}:** ${formatMinutes(u.minutes)} · ${formatCents(u.amount_cents)}`
+                    : `  - **${u.client}:** ${formatMinutes(u.minutes)} uur · ${formatCents(u.amount_cents)}`,
+                );
+              }
+            }
+            lines.push("");
+            lines.push(
+              en
+                ? "Open Money → Hours to log time or turn unbilled hours into a draft invoice."
+                : "Open Geld → Uren om uren bij te werken of openstaande uren om te zetten naar een conceptfactuur.",
+            );
+            return lines.join("\n");
+          })()) ??
+          (await (async () => {
+            if (!vraagtBankOverzicht(t)) return null;
+            const en = /\b(bank overview|bank summary|bank balance|unbooked bank|unmatched bank|open bank transactions)\b/i.test(t);
+            const s = await api.bankSummary();
+            if (!s.accounts.length && s.open_in === 0 && s.open_out === 0 && !s.last_day) {
+              return en
+                ? "No bank statements have been imported yet. Download a CAMT.053 or CSV statement from your bank and import it under Money → Bank (ARNET never transfers money automatically)."
+                : "Er zijn nog geen bankafschriften ingelezen. Download een CAMT.053- of CSV-afschrift bij je bank en lees het in via Geld → Bank (ARNET maakt nooit zelf geld over).";
+            }
+            const lines: string[] = [en ? "Bank overview (read-only):" : "Bankoverzicht (alleen gelezen):", ""];
+            for (const a of s.accounts) {
+              const bal =
+                a.balance_cents !== null && a.balance_day
+                  ? en
+                    ? `${formatCents(a.balance_cents)} (as of ${a.balance_day})`
+                    : `${formatCents(a.balance_cents)} (op ${a.balance_day})`
+                  : a.balance_cents !== null
+                    ? formatCents(a.balance_cents)
+                    : en
+                      ? "balance unknown"
+                      : "saldo onbekend";
+              lines.push(`- **${a.iban}:** ${bal}`);
+            }
+            const openTotal = s.open_in + s.open_out;
+            if (openTotal === 0) {
+              lines.push(
+                en
+                  ? "- **Unprocessed transactions:** none (everything is matched or booked)"
+                  : "- **Onverwerkte mutaties:** geen (alles is gekoppeld of geboekt)",
+              );
+            } else {
+              lines.push(
+                en
+                  ? `- **Unprocessed transactions:** ${openTotal} (${s.open_in} incoming, ${s.open_out} outgoing)`
+                  : `- **Onverwerkte mutaties:** ${openTotal} (${s.open_in} bij, ${s.open_out} af)`,
+              );
+            }
+            if (s.last_day) {
+              lines.push(en ? `- **Latest statement date:** ${s.last_day}` : `- **Laatste afschriftdatum:** ${s.last_day}`);
+            }
+            lines.push("");
+            lines.push(
+              en
+                ? "Open Money → Bank to match payments to invoices or book expenses. ARNET never transfers money automatically."
+                : "Open Geld → Bank om betalingen aan facturen te koppelen of kosten te boeken. ARNET maakt nooit zelf geld over.",
+            );
+            return lines.join("\n");
+          })()) ??
+          (await (async () => {
+            if (!vraagtDropshippingOverzicht(t)) return null;
+            const en = /\b(dropshipping overview|dropshipping orders|orders to place with supplier|low margin products)\b/i.test(t);
+            if (!shopSynced) {
+              return en
+                ? "Your webshop has not been synced yet. Connect your store under Shop → Webshop first to view dropshipping orders and margins (ARNET never places supplier orders automatically)."
+                : "Je webshop is nog niet gesynchroniseerd. Koppel eerst je winkel bij Winkel → Webshop om dropshipping-bestellingen en marges te zien (ARNET bestelt nooit zelf bij leveranciers).";
+            }
+            const { orders } = await api.dropshipOrders();
+            const products = await api.dropshipProducts();
+            const warned = orders.filter((o) => Boolean(o.warning));
+            const toOrder = orders.filter((o) => !o.ordered_at && !o.warning);
+            const orderedOk = orders.filter((o) => Boolean(o.ordered_at) && !o.warning);
+            const lowMargin = products.filter((p) => p.issues.some((i) => i.startsWith("Verlies") || i.startsWith("Lage marge")));
+            const noSupplier = products.filter((p) => !p.supplier).length;
+
+            const lines: string[] = [en ? "Dropshipping overview (read-only):" : "Dropshipping-overzicht (alleen gelezen):", ""];
+            if (!orders.length) {
+              lines.push(en ? "- **Open orders:** none waiting for shipment" : "- **Open bestellingen:** geen bestellingen wachten op verzending");
+            } else {
+              lines.push(
+                en
+                  ? `- **Open orders:** ${orders.length} total (${warned.length} urgent/late, ${toOrder.length} to place with supplier, ${orderedOk.length} ordered)`
+                  : `- **Open bestellingen:** ${orders.length} totaal (${warned.length} te laat/stil, ${toOrder.length} nog bestellen, ${orderedOk.length} besteld)`,
+              );
+              for (const o of warned.slice(0, 6)) {
+                lines.push(`  - **${o.name}** (${o.state}): ${o.warning ?? ""}`);
+              }
+              for (const o of toOrder.slice(0, 6)) {
+                const items = o.lines.map((l) => `${l.quantity}× ${l.title}`).join(", ");
+                lines.push(en ? `  - **${o.name}** — to order: ${items}` : `  - **${o.name}** — nog bestellen: ${items}`);
+              }
+            }
+            if (lowMargin.length) {
+              lines.push("");
+              lines.push(en ? `**Margin / loss warnings (${lowMargin.length}):**` : `**Marge- en verlieswaarschuwingen (${lowMargin.length}):**`);
+              for (const p of lowMargin.slice(0, 6)) {
+                const issue = p.issues.find((i) => i.startsWith("Verlies") || i.startsWith("Lage marge")) ?? "";
+                lines.push(`- **${p.title}:** ${issue}`);
+              }
+            }
+            if (noSupplier > 0) {
+              lines.push(en ? `- **Products without supplier:** ${noSupplier}` : `- **Producten zonder leverancier:** ${noSupplier}`);
+            }
+            lines.push("");
+            lines.push(
+              en
+                ? "ARNET never places orders with suppliers automatically. Open Shop → Dropshipping for purchase lists and to mark orders as placed."
+                : "ARNET bestelt nooit zelf bij leveranciers. Open Winkel → Dropshipping voor de inkooplijsten en om bestellingen af te vinken.",
+            );
+            return lines.join("\n");
+          })()) ??
           (await markeringInGesprek(agent === "aria" ? "ceo" : agent, t, teMarkeren));
         if (reply !== null) {
           add("assistent", reply);
@@ -10200,6 +10870,7 @@ Map: ${folder ?? "~"}
       for (let i = convMessages.length - 1; i >= 0; i--) if (convMessages[i].conversation_id === id) convMessages.splice(i, 1);
       for (let i = convWork.length - 1; i >= 0; i--) if (convWork[i].conversation_id === id) convWork.splice(i, 1);
       for (let i = convAttachments.length - 1; i >= 0; i--) if (convAttachments[i].conversation_id === id) convAttachments.splice(i, 1);
+      sessieRefs.delete(id);
       append("Gesprek gewist", `#${id} ${conv.title}`);
     },
     // Sessiebeheer (B263): dezelfde regels als assistent.rs (search/rename/set_pinned/set_archived/duplicate/rewind).
@@ -10310,6 +10981,31 @@ Map: ${folder ?? "~"}
       conv.updated_at = now();
       append("Sessie teruggezet", `#${id} vanaf bericht #${messageId}`);
       return msg.content;
+    },
+    // FastPath fase 2. De demo heeft geen AI en dus geen antwoordcache; het sessieoverzicht volgt de kern.
+    async sessieOverzicht(id) {
+      if (!settings.fastpath_sessie) return null;
+      if (!conversations.some((c) => c.id === id)) throw "Dit gesprek bestaat niet (meer)";
+      const msgs = convMessages.filter((m) => m.conversation_id === id);
+      const kort = (s: string, max: number) => (s.length > max ? `${s.slice(0, max)}…` : s);
+      const mijn = msgs.filter((m) => m.role === "gebruiker");
+      const werk = convWork.filter((w) => w.conversation_id === id).map((w) => workItems.find((x) => x.id === w.work_id)).filter((w) => !!w && !["COMPLETED", "FAILED", "CANCELLED"].includes(w.state));
+      return {
+        gesprek: id,
+        laatste_bericht: msgs[msgs.length - 1]?.id ?? 0,
+        eerste_vraag: kort(mijn[0]?.content ?? "", 160),
+        laatste_vragen: mijn.slice(-5).map((m) => kort(m.content, 160)),
+        laatste_antwoord: kort(msgs.filter((m) => m.role === "assistent").pop()?.content ?? "", 240),
+        besluiten: mijn.filter((m) => !m.content.includes("?") && /^(?:we kiezen |ik kies |we gaan voor |vanaf nu |voortaan |onthoud dat )/i.test(m.content)).slice(-10).map((m) => ({ bericht: m.id, tekst: kort(m.content, 240) })),
+        open_werk: werk.map((w) => ({ id: w!.id, titel: w!.title, agent: w!.agent_name, stand: w!.state })),
+        verwijzingen: structuredClone(sessieRefs.get(id) ?? { bestanden: [], links: [], gebruikt: null }),
+      };
+    },
+    async sessieVerwijzingen(id, verwijzingen) {
+      if (settings.fastpath_sessie) sessieRefs.set(id, structuredClone(verwijzingen));
+    },
+    async antwoordcacheLegen() {
+      return 0;
     },
     async commandInterpret(text) {
       if (stop.active) throw "Noodstop actief: de opdrachtbalk is gepauzeerd";

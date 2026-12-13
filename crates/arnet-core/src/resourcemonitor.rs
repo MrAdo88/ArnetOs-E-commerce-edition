@@ -129,8 +129,18 @@ fn tijden_uit(model: &str, v: &serde_json::Value, eerste_token_ms: Option<u64>) 
 
 pub(crate) fn onthoud_tijden(model: &str, v: &serde_json::Value, eerste_token_ms: Option<u64>) {
     if let Some(t) = tijden_uit(model, v, eerste_token_ms) {
+        crate::fastpath_lokaal::onthoud_laden(model, t.laden_ms);
         *slot(&LAATSTE) = Some(t);
     }
+}
+
+/// Voor de meting (`tests/fastpath_meting.rs`).
+pub fn laatste_tijden() -> Option<Tijden> {
+    slot(&LAATSTE).clone()
+}
+
+pub fn vergeet_tijden() {
+    *slot(&LAATSTE) = None;
 }
 
 // --- Werkgeheugen en processor ---
@@ -361,11 +371,28 @@ pub fn bewaak(paths: &Paths, settings: &Settings) -> Option<Niveau> {
     let (nu, legen, regel) = slot(&STAND).verwerk(vrij, settings);
     if legen {
         crate::aria_web::caches_legen();
+        let _ = crate::fastpath::krimp(paths, settings);
     }
     if let Some(r) = regel {
         let _ = append_log(paths, ACTOR, r, &format!("{vrij} MB vrij"));
     }
     Some(nu)
+}
+
+/// Is er nu weinig werkgeheugen én staat de bescherming aan? Dan houden caches zich klein.
+pub(crate) fn krap(settings: &Settings) -> bool {
+    settings.geheugen_bescherming && werkgeheugen().is_some_and(|(_, vrij)| niveau_voor(vrij, &settings.geheugen_drempels_mb) >= Niveau::Opruimen)
+}
+
+/// Fase 5: alleen iets vooraf klaarzetten met ruim geheugen en zonder lopende lokale AI-vraag. Niet te meten = niet doen.
+/// Geldt ook zonder geheugenbescherming: voorbereiden is nooit nodig.
+pub(crate) fn mag_voorbereiden(settings: &Settings) -> bool {
+    inferentie_vrij() && werkgeheugen().is_some_and(|(_, vrij)| niveau_voor(vrij, &settings.geheugen_drempels_mb) < Niveau::GeenVoorspelling)
+}
+
+/// Tests draaien naast elkaar; een vraag in een andere test telt daar niet mee.
+fn inferentie_vrij() -> bool {
+    cfg!(test) || inferentie_actief() == 0
 }
 
 fn ollama_op_deze_pc(url: &str) -> bool {
@@ -404,6 +431,8 @@ pub struct Overzicht {
     /// Geladen modellen; `None` = Ollama antwoordt niet.
     pub modellen: Option<Vec<Loaded>>,
     pub cache_bytes: u64,
+    /// Antwoordcache en sessieoverzichten op de schijf (fase 2).
+    pub opslag: crate::fastpath::Stand,
     pub inferentie_actief: usize,
     pub achtergrond_bezig: i64,
     pub achtergrond_wachtrij: i64,
@@ -446,6 +475,7 @@ pub fn overzicht(conn: &Connection, paths: &Paths, settings: &Settings) -> Resul
         gpu,
         modellen,
         cache_bytes: crate::aria_web::cache_bytes(),
+        opslag: crate::fastpath::stand(paths),
         inferentie_actief: inferentie_actief(),
         achtergrond_bezig: aantal(crate::werk::RUNNING)?,
         achtergrond_wachtrij: aantal(crate::werk::QUEUED)?,

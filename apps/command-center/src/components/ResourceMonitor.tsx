@@ -12,6 +12,13 @@ const NIVEAU: Record<string, string> = { normaal: "Normaal", voorzichtig: "Voorz
 const GPU: Record<string, string> = { gezond: "Werkt", uitgevallen: "Uitgevallen", geen: "Geen NVIDIA-kaart gemeten", onbekend: "Onbekend" };
 const DREMPELS = ["Normaal boven", "Beperkt onder", "Caches legen onder", "Noodstand onder"];
 
+/** Neural FastPath fase 4: alleen voor lokale AI (Ollama). */
+const LOKAAL = [
+  ["fastpath_context", "Lokaal model geladen houden", "Standaard uit. Aan = ARNET voorkomt dat je lokale AI-model onnodig opnieuw laadt. Dat kost soms iets meer werkgeheugen. Bij modelkeuze \"auto\" telt de laadtijd mee en kan een model dat je buiten ARNET toevoegt of verwijdert een minuut later opvallen."],
+  ["fastpath_wachtrij", "Jouw vraag gaat voor", "Standaard uit. Aan = wacht jij op een lokaal antwoord, dan begint ARNET hooguit twee minuten lang niet aan nieuw achtergrondwerk met AI. Wat al loopt, gaat door."],
+] as const;
+const GRENZEN = [["fastpath_cache_max", "Hoogstens zoveel antwoorden", 5000], ["fastpath_cache_mb", "Hoogstens zoveel MB", 100], ["fastpath_cache_dagen", "Uitleg blijft zoveel dagen geldig", 30]] as const;
+
 const getal = (n: number, cijfers = 1) => n.toLocaleString("nl-NL", { maximumFractionDigits: cijfers });
 const gb = (mb: number | null) => (mb === null ? "onbekend" : `${getal(mb / 1024)} GB`);
 const sec = (ms: number) => `${getal(ms / 1000)} s`;
@@ -22,6 +29,7 @@ export function ResourceMonitor() {
   const [error, setError] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
   const [drempels, setDrempels] = useState<string[] | null>(null);
+  const [grenzen, setGrenzen] = useState<Partial<Record<(typeof GRENZEN)[number][0], string>>>({});
   const bezig = useRef(false);
 
   const meet = useCallback(async () => {
@@ -49,6 +57,7 @@ export function ResourceMonitor() {
       await backend.patchSettings({ revision: fresh.revision ?? "", ...patch });
       await reloadSettings();
       setDrempels(null);
+      setGrenzen({});
       await meet();
     } catch (e) {
       setError(errorText(e));
@@ -88,6 +97,7 @@ export function ResourceMonitor() {
                 <td>{m.modellen === null ? "onbekend (Ollama antwoordt niet)" : m.modellen.length === 0 ? "geen" : m.modellen.map((x) => `${x.name} (${gb(x.size_mb)}, waarvan ${gb(x.vram_mb)} videogeheugen volgens Ollama)`).join(", ")}</td>
               </tr>
               <tr><th scope="row">Eigen caches</th><td>{getal(m.cache_bytes / 1024 / 1024)} MB</td></tr>
+              <tr><th scope="row">Snelle opslag</th><td>{m.opslag.antwoorden} antwoorden ({m.opslag.treffers} keer hergebruikt), {m.opslag.sessies} sessies, {getal(m.opslag.bytes / 1024 / 1024)} MB op de schijf</td></tr>
               <tr><th scope="row">Lokale AI-vragen nu</th><td>{m.inferentie_actief}</td></tr>
               <tr><th scope="row">Achtergrondwerk</th><td>{m.achtergrond_bezig} bezig, {m.achtergrond_wachtrij} in de wachtrij</td></tr>
               {a && (
@@ -115,6 +125,55 @@ export function ResourceMonitor() {
               <span className="muted block">Standaard uit. Aan = is je NVIDIA-kaart uitgevallen of heeft hij minder dan 4 GB geheugen, dan laat ARNET Ollama alleen de processor gebruiken. Dat voorkomt vastlopende antwoorden. De eerste vraag na omzetten duurt langer, omdat het model opnieuw laadt.</span>
             </span>
           </label>
+          <label className="toggle">
+            <input type="checkbox" disabled={busy} checked={!!settings?.fastpath_sessie} onChange={(e) => void bewaar({ fastpath_sessie: e.target.checked })} />
+            <span><strong>Sessiegeheugen</strong>
+              <span className="muted block">Standaard uit. Aan = open je een gesprek opnieuw, ook na een herstart, dan toont ARNET waar jullie waren en weet ARIA nog welke bestanden en links ze het laatst vond. Een oude bevestiging of goedkeuring komt nooit terug.</span>
+            </span>
+          </label>
+          <label className="toggle">
+            <input type="checkbox" disabled={busy} checked={!!settings?.fastpath_cache} onChange={(e) => void bewaar({ fastpath_cache: e.target.checked })} />
+            <span><strong>Antwoorden hergebruiken</strong>
+              <span className="muted block">Standaard uit. Aan = stel je dezelfde algemene vraag opnieuw (zoals &quot;wat is SEO?&quot;), dan geeft ARNET het eerdere antwoord meteen, zonder AI. Nooit voor cijfers, je eigen gegevens, nieuws of prijzen. Wil je een nieuw antwoord, kies dan &quot;Opnieuw genereren&quot; bij het bericht.</span>
+            </span>
+          </label>
+          <label className="toggle">
+            <input type="checkbox" disabled={busy} checked={!!settings?.fastpath_router} onChange={(e) => void bewaar({ fastpath_router: e.target.checked })} />
+            <span><strong>Vaste vragen zonder AI</strong>
+              <span className="muted block">Standaard uit. Aan = een duidelijke vraag over je eigen stand (zoals &quot;hoeveel omzet heb ik vandaag?&quot;) beantwoordt ARNET meteen zelf, uit je eigen gegevens. Bij twijfel, een open vraag of een opdracht gaat het gewoon naar de AI. Wil je toch de AI, kies dan &quot;Opnieuw genereren&quot; bij het bericht.</span>
+            </span>
+          </label>
+          {settings?.fastpath_sessie && (
+            <label className="toggle">
+              <input type="checkbox" disabled={busy} checked={!!settings.fastpath_voorspelling} onChange={(e) => void bewaar({ fastpath_voorspelling: e.target.checked })} />
+              <span><strong>Laatste gesprekken klaarzetten</strong>
+                <span className="muted block">Standaard uit. Aan = als er genoeg geheugen vrij is en er geen lokale AI-vraag loopt, maakt ARNET alvast het overzicht van je laatste tien gesprekken. Zonder AI en alleen op deze computer.</span>
+              </span>
+            </label>
+          )}
+          {LOKAAL.map(([veld, naam, uitleg]) => (
+            <label className="toggle" key={veld}>
+              <input type="checkbox" disabled={busy} checked={!!settings?.[veld]} onChange={(e) => void bewaar({ [veld]: e.target.checked })} />
+              <span><strong>{naam}</strong>
+                <span className="muted block">{uitleg}</span>
+              </span>
+            </label>
+          ))}
+          {settings?.fastpath_cache && (
+            <details>
+              <summary>Grenzen van hergebruikte antwoorden</summary>
+              <div className="stack">
+                {GRENZEN.map(([veld, naam, max]) => (
+                  <label className="field" key={veld}>
+                    <span>{naam}</span>
+                    <input type="number" min={1} max={max} value={grenzen[veld] ?? String(settings[veld] ?? "")} onChange={(e) => setGrenzen({ ...grenzen, [veld]: e.target.value })} />
+                  </label>
+                ))}
+                <button className="btn" disabled={busy || Object.values(grenzen).length === 0 || Object.values(grenzen).some((v) => !/^\d{1,4}$/.test(v))} onClick={() => void bewaar(Object.fromEntries(Object.entries(grenzen).map(([k, v]) => [k, Number(v)])))}>Grenzen opslaan</button>
+                <button className="btn ghost" disabled={busy} onClick={() => void backend.antwoordcacheLegen().then(meet, (e) => setError(errorText(e)))}>Bewaarde antwoorden wissen</button>
+              </div>
+            </details>
+          )}
           <details>
             <summary>Drempels aanpassen (MB vrij werkgeheugen)</summary>
             <div className="stack">

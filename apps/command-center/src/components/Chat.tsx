@@ -2,9 +2,10 @@ import { Fragment, useCallback, useEffect, useMemo, useRef, useState } from "rea
 import { ArrowDown, Check, Copy, FileText, FileUp, Image as ImageIcon, MessageSquarePlus, Mic, Paperclip, Pencil, Plus, Puzzle, RotateCcw, SendHorizontal, Square, Trash2, X } from "lucide-react";
 import { useApp } from "../App";
 import { errorText, type Backend } from "../lib/api";
-import type { AriaTargets, AssistantAttachment, AssistantConversation, AssistantMessage, AssistantTeamTask, AssistantView } from "../lib/types";
+import type { AriaTargets, AssistantAttachment, AssistantConversation, AssistantMessage, AssistantTeamTask, AssistantView, SessieOverzicht } from "../lib/types";
 import { classifyReply, refersBack } from "../lib/ariaIntent";
-import { aboutSourceCode, onlySourceActions, allowAndLaunch, ariaAnnounce, ariaRecordText, ariaSummary, confirmAction, contextFrom, mergeContext, openFoundFile, openWithProgram, parseAriaCommand, resumeIndex, runAriaSteps, undoCodeEdit, undoMove, type AriaContext, type AriaResult, type AriaStep } from "../lib/ariaActies";
+import { SessieKaart, contextUitSessie, sessieUitContext } from "./SessieKaart";
+import { aboutSourceCode, onlySourceActions, allowAndLaunch, ariaAnnounce, ariaRecordText, ariaSummary, confirmAction, contextFrom, mergeContext, openFoundFile, openWithProgram, parseAccessCommand, parseAriaCommand, shortcutProgram, unrunnableMessage, resumeIndex, runAriaSteps, undoCodeEdit, undoMove, type AriaContext, type AriaResult, type AriaStep } from "../lib/ariaActies";
 import type { AriaItem } from "../lib/types";
 import { parseN8nDraftRequest } from "../lib/n8nDraft";
 import { PAGES } from "../lib/navigatie";
@@ -221,6 +222,18 @@ export function Chat({
   const name = agent === "aria" ? weergave.assistant_name : agentName ?? agent;
   // ARIA-acties (B102): wat ARIA echt deed (lokaal in dit venster; het logboek bewaart het).
   const [fileNote, setFileNote] = useState<Record<string, string>>({});
+  // B483: installers en scripts die ook met volledige toegang eerst een klik vragen (knop Toch openen).
+  const [confirmOpen, setConfirmOpen] = useState<Record<string, boolean>>({});
+  // B483: volledige toegang (tot ARNET afsluit), alleen voor ARIA.
+  const [fullAccess, setFullAccess] = useState(false);
+  useEffect(() => {
+    if (agent !== "aria") return;
+    let live = true;
+    backend.ariaFullAccess().then((v) => live && setFullAccess(v)).catch(() => undefined);
+    return () => {
+      live = false;
+    };
+  }, [agent, backend, stop?.active]);
   // `after` = het laatste bericht dat er stond toen de handeling begon (B281): daar hoort hij in het gesprek.
   // B311: `fromAi` = geen getypte opdracht: de AI vroeg de handeling aan (de vraag staat al in het gesprek), of een
   // knop of plan startte hem. Dan wordt alleen de uitkomst bewaard, nooit tekst die de gebruiker niet zelf stuurde.
@@ -234,6 +247,12 @@ export function Chat({
   const [undoItems, setUndoItems] = useState<Record<string, AriaItem[]>>({});
   const [undoCodeIds, setUndoCodeIds] = useState<Record<string, string>>({});
   const ariaCtx = useRef<AriaContext | null>(null);
+  // FastPath fase 2: het sessieoverzicht (alleen met `fastpath_sessie`). `ctxNieuw` = er is iets gevonden dat nog niet bewaard is.
+  const [sessie, setSessie] = useState<SessieOverzicht | null>(null);
+  const ctxNieuw = useRef(false);
+  /** Telt op bij elke wissel van sessie; ook een nieuwe sessie zonder nummer is zo te herkennen. */
+  const sessieNr = useRef(0);
+  const sessieAan = !!settings?.fastpath_sessie;
   const targets = useRef<AriaTargets | null>(null);
   const pageRef = useRef(page);
   pageRef.current = page;
@@ -292,6 +311,16 @@ export function Chat({
     return l;
   }, [backend, agent]);
 
+  /** FastPath fase 2: wat ARIA in deze sessie het laatst vond, terugzetten. Staat het uit, dan verandert er niets. */
+  const herstelSessie = async (id: number, req: number) => {
+    const o = await backend.sessieOverzicht(id).catch(() => null);
+    // Intussen een ander gesprek geopend: niet door elkaar halen.
+    if (!o || req !== viewReqRef.current) return;
+    setSessie(o);
+    // Vond ARIA intussen al iets nieuws, dan gaat dat voor.
+    if (!ctxNieuw.current) ariaCtx.current = contextUitSessie(o.verwijzingen);
+  };
+
   // Bij openen: het laatste gesprek (op Home en in AI Workspace hetzelfde gesprek).
   useEffect(() => {
     if (loaded.current) return;
@@ -306,6 +335,7 @@ export function Chat({
         if (!l[0] || req !== viewReqRef.current) return;
         return backend.assistantView(l[0].id).then((v) => {
           if (req === viewReqRef.current) setView(v);
+          void herstelSessie(v.conversation.id, req);
         });
       })
       .catch((e) => setError(errorText(e)));
@@ -428,9 +458,58 @@ export function Chat({
     return true;
   };
 
+  /** B483: toegang geven in de chat, met een getypte zin of "ja" op de laatste Toestaan-vraag. Alleen tekst van de
+   *  gebruiker zelf: een handeling van de AI (`fromAi`) geeft nooit toegang. */
+  const answerAccess = async (raw: string, spoken: boolean, fromAi: boolean): Promise<boolean> => {
+    if (fromAi || agent !== "aria") return false;
+    const say = (results: AriaResult[]) => {
+      setActs((a) => [...a.slice(-5), { after: lastMsgIdRef.current, id: Date.now() + Math.random(), text: raw, fromAi, results }]);
+      if (spoken) onAnswer?.(results.map((r) => r.message).join(" "));
+    };
+    const step: AriaStep = { type: "page", page: "dashboard" };
+    const cmd = parseAccessCommand(raw);
+    if (cmd?.kind === "full") {
+      try {
+        const on = await backend.ariaSetFullAccess(cmd.on, spoken ? "gesproken" : "getypt");
+        setFullAccess(on);
+        say([{ step, outcome: "gelukt", message: t(on ? "aria.full.on" : "aria.full.off") }]);
+      } catch (e) {
+        say([{ step, outcome: "geblokkeerd", message: typeof e === "string" ? e : e instanceof Error ? e.message : String(e) }]);
+      }
+      return true;
+    }
+    if (cmd?.kind === "allowApp") {
+      if (!targets.current) targets.current = await backend.ariaTargets().catch(() => null);
+      const wanted = cmd.name.toLowerCase();
+      const app = (targets.current?.installed ?? []).find((x) => x.name.toLowerCase() === wanted || x.aliases.some((al) => al.toLowerCase() === wanted));
+      // Geen programma met die naam: misschien een goedkeuring ("keur Meta Ads goed", B392); die route gaat verder.
+      if (!app) return false;
+      try {
+        await backend.ariaAllowApp(app.id, true);
+        await reloadSettings();
+        say([{ step, outcome: "gelukt", message: t("aria.allowedTyped", { name: app.name }) }]);
+      } catch (e) {
+        say([{ step, outcome: "geblokkeerd", message: typeof e === "string" ? e : e instanceof Error ? e.message : String(e) }]);
+      }
+      return true;
+    }
+    // "ja" of "toestaan" op de laatste kaart met een Toestaan-knop die nog niet is gebruikt.
+    const last = acts[acts.length - 1];
+    const r = last?.results?.find((x) => x.allow && !fileNote[x.allow.id]);
+    if (!last || !r?.allow) return false;
+    const norm = raw.trim().toLowerCase().replace(/[.!?]+$/, "").trim();
+    const yes = /^(?:toestaan|sta\s+(?:het\s+|dit\s+)?toe|keur\s+(?:het\s+|dit\s+)?goed|ik\s+keur\s+(?:het\s+|dit\s+)?goed)$/.test(norm) || classifyReply(raw) === "ja";
+    if (!yes) return false;
+    const res = await allowAndLaunch(backend, r.allow);
+    noteResult(r.allow.id, res.message, last.id);
+    await reloadSettings();
+    if (spoken) onAnswer?.(res.message);
+    return true;
+  };
   const tryAction = async (raw: string, spoken: boolean, fromAi = false): Promise<boolean> => {
     if (agent !== "aria") return false;
     if (await answerPending(raw, spoken, fromAi)) return true;
+    if (await answerAccess(raw, spoken, fromAi)) return true;
     const proposedN8n = parseN8nDraftRequest(raw);
     if (proposedN8n) {
       const permitted = !stop?.active && (settings?.aria_navigeren ?? true);
@@ -496,6 +575,7 @@ export function Chat({
   /** Stappen uitvoeren met live voortgang en Stop (fase C); `prior` = al gedane stappen bij "Verder". */
   const executeSteps = async (id: number, steps: AriaStep[], prior: AriaResult[], fromAi = false): Promise<AriaResult[]> => {
     cancelled.current[id] = false;
+    const bijSessie = sessieNr.current;
     setActs((a) => a.map((x) => (x.id === id ? { ...x, running: true } : x)));
     const done = await runAriaSteps(steps, {
       backend,
@@ -533,9 +613,19 @@ export function Chat({
       else if (st.type === "site") pushAriaFeed({ kind: "link", title: st.name, text: r.message });
     }
     const next = contextFrom(all);
-    if (next) ariaCtx.current = mergeContext(ariaCtx.current, next);
+    // Met sessiegeheugen hoort een late uitkomst van een andere sessie niet bij deze.
+    if (next && !(sessieAan && bijSessie !== sessieNr.current)) {
+      ariaCtx.current = mergeContext(ariaCtx.current, next);
+      ctxNieuw.current = true;
+    }
     return all;
   };
+  // Bewaren zodra het gesprek bestaat (een nieuwe sessie krijgt pas een nummer als de eerste uitkomst erin staat).
+  useEffect(() => {
+    if (!sessieAan || !ctxNieuw.current || activeConvId === null || !ariaCtx.current) return;
+    ctxNieuw.current = false;
+    void backend.sessieVerwijzingen(activeConvId, sessieUitContext(ariaCtx.current)).catch(() => undefined);
+  }, [backend, sessieAan, activeConvId, acts]);
 
   // Bijlagen (B263): klaargezet in de kern, verstuurd met het volgende bericht.
   const [attached, setAttached] = useState<AssistantAttachment[]>([]);
@@ -725,7 +815,7 @@ export function Chat({
     // via dezelfde route als een getypte opdracht, met dezelfde rechten, en toont de echte uitkomst.
     if (action && !(await tryAction(action, false, true))) {
       // B282: wat de AI wilde doen, kon ARIA hier niet uitvoeren: eerlijk zeggen, niet stil laten.
-      const result: AriaResult = { step: { type: "page", page: "dashboard" }, outcome: "mislukt", message: `Dit kon ik niet uitvoeren: "${action}". Misschien staat het programma of de map niet bij Instellingen → ARIA-acties.` };
+      const result: AriaResult = { step: { type: "page", page: "dashboard" }, outcome: "mislukt", message: unrunnableMessage(action) };
       setActs((a) => [...a.slice(-5), { after: lastMsgIdRef.current, id: Date.now() + Math.random(), text: action, fromAi: true, results: [result] }]);
     }
     // B404: een voorgestelde terminalopdracht: eerst de exacte opdracht met "Uitvoeren" / "Niet doen"; er draait nog niets.
@@ -913,6 +1003,14 @@ export function Chat({
     else void sendRef.current(injected.text, voice);
   }, [injected]);
 
+  /** Met sessiegeheugen hoort "open het" bij één sessie; zonder blijft het zoals het was. */
+  const sluitSessie = () => {
+    setSessie(null);
+    sessieNr.current++;
+    if (!sessieAan) return;
+    ariaCtx.current = null;
+    ctxNieuw.current = false;
+  };
   const startNew = () => {
     viewReqRef.current++;
     createdConvRef.current = null;
@@ -920,6 +1018,7 @@ export function Chat({
     setError(null);
     setView(null);
     setActs([]);
+    sluitSessie();
     setOpenReport(null);
     setHasUnseenBelow(false);
     stickToBottom.current = true;
@@ -931,12 +1030,14 @@ export function Chat({
     activeConvIdRef.current = id;
     setError(null);
     setActs([]);
+    sluitSessie();
     setOpenReport(null);
     setHasUnseenBelow(false);
     stickToBottom.current = true;
     try {
       const v = await backend.assistantView(id);
       if (req === viewReqRef.current) setView(v);
+      void herstelSessie(id, req);
     } catch (e) {
       if (req === viewReqRef.current) setError(errorText(e));
     }
@@ -1064,21 +1165,43 @@ export function Chat({
                   </div>
                   {r.files && (
                     <ul className="aria-files" aria-label={r.message}>
-                      {r.files.map((f) => (
+                      {r.files.map((f) => {
+                        const prog = r.openWith ? null : shortcutProgram(f.name);
+                        return (
                         <li key={f.path}>
                           <span className="aria-file-name" title={f.path}>{f.name}</span>
+                          {prog ? (
+                            <button className="btn small" onClick={() => void send(`open ${prog}`)}>
+                              {t("aria.startProgram", { name: prog })}
+                            </button>
+                          ) : (
                           <button
                             className="btn small"
                             onClick={async () => {
                               const res = r.openWith ? await openWithProgram(backend, r.openWith, f) : await openFoundFile(backend, f, lang);
                               noteResult(f.path, res.message, a.id);
+                              if ("confirm" in res && res.confirm) setConfirmOpen((c) => ({ ...c, [f.path]: true }));
                             }}
                           >
                             {r.openWith ? t("aria.openIn", { name: r.openWith.name }) : t("aria.openFile")}
                           </button>
+                          )}
+                          {confirmOpen[f.path] && (
+                            <button
+                              className="btn small"
+                              onClick={async () => {
+                                setConfirmOpen((c) => ({ ...c, [f.path]: false }));
+                                const res = await openFoundFile(backend, f, lang, true);
+                                noteResult(f.path, res.message, a.id);
+                              }}
+                            >
+                              {t("aria.openAnyway")}
+                            </button>
+                          )}
                           {fileNote[f.path] && <span className="aria-file-note" role="status">{fileNote[f.path]}</span>}
                         </li>
-                      ))}
+                        );
+                      })}
                     </ul>
                   )}
                   {r.allow && (
@@ -1091,6 +1214,23 @@ export function Chat({
                       }}
                     >
                       {t("aria.allowApp", { name: r.allow.name })}
+                    </button>
+                  )}
+                  {r.allow && !fullAccess && !fileNote[r.allow.id] && (
+                    <button
+                      className="btn small ghost"
+                      onClick={async () => {
+                        try {
+                          setFullAccess(await backend.ariaSetFullAccess(true, "knop"));
+                          const app = r.allow!;
+                          const res = app.file ? await backend.ariaOpenWith(app.id, app.file) : await backend.ariaLaunchApp(app.id);
+                          noteResult(app.id, `${t("aria.full.on")} ${res.message}`, a.id);
+                        } catch (e) {
+                          noteResult(r.allow!.id, typeof e === "string" ? e : e instanceof Error ? e.message : String(e), a.id);
+                        }
+                      }}
+                    >
+                      {t("aria.full.give")}
                     </button>
                   )}
                   {r.allow && fileNote[r.allow.id] && <span className="aria-file-note" role="status">{fileNote[r.allow.id]}</span>}
@@ -1370,6 +1510,20 @@ export function Chat({
               </button>
             ))}
           </div>
+        </div>
+      )}
+      {!compact && !rail && sessie && sessie.gesprek === view?.conversation.id && <SessieKaart o={sessie} />}
+      {agent === "aria" && fullAccess && (
+        <div className="chat-bar" role="status">
+          <span>{t("aria.full.bar")}</span>
+          <button
+            className="btn small"
+            onClick={async () => {
+              setFullAccess(await backend.ariaSetFullAccess(false, "knop").catch(() => false));
+            }}
+          >
+            {t("aria.full.barOff")}
+          </button>
         </div>
       )}
       <div className="chat-log-wrap">

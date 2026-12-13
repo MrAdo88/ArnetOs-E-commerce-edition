@@ -178,7 +178,23 @@ export function Quotes() {
   };
   const status = (q: Quote, s: QuoteStatus, text: string) => act(() => backend.quoteStatus(q.id, s), text);
 
-  const open = quotes.data?.filter((q) => q.status === "verstuurd" && !q.expired) ?? [];
+  const [onlyAction, setOnlyAction] = useState(false);
+  const allQuotes = quotes.data ?? [];
+  const open = allQuotes.filter((q) => q.status === "verstuurd" && !q.expired);
+  const expiredQuotes = allQuotes.filter((q) => q.status === "verstuurd" && q.expired);
+  const acceptedReady = allQuotes.filter((q) => q.status === "geaccepteerd" && q.invoice_id === null);
+  const actionQuotes = allQuotes.filter(
+    (q) => (q.status === "verstuurd" && q.expired) || (q.status === "geaccepteerd" && q.invoice_id === null),
+  );
+  const visibleQuotes = onlyAction && actionQuotes.length > 0 ? actionQuotes : allQuotes;
+  const actionDetails = [
+    expiredQuotes.length
+      ? `${expiredQuotes.length} verlopen (${formatCents(expiredQuotes.reduce((t, q) => t + q.totals.total_cents, 0))})`
+      : null,
+    acceptedReady.length
+      ? `${acceptedReady.length} geaccepteerd en klaar om te factureren (${formatCents(acceptedReady.reduce((t, q) => t + q.totals.total_cents, 0))})`
+      : null,
+  ].filter(Boolean);
 
   return (
     <div className="stack">
@@ -186,6 +202,21 @@ export function Quotes() {
         Maak een offerte, bewaar hem als PDF en stuur hem naar je klant. Is de klant akkoord, dan wordt de offerte met één
         klik een <strong>conceptfactuur</strong>; versturen gaat via Facturen en wacht op jouw goedkeuring.
       </p>
+      {actionQuotes.length > 0 && (
+        <div className="card warning stack" role="status" aria-label="Offertes die aandacht vragen">
+          <div className="row between wrap">
+            <div>
+              <strong>
+                {actionQuotes.length === 1 ? "1 offerte vraagt actie" : `${actionQuotes.length} offertes vragen actie`}
+              </strong>
+              <p className="muted">{actionDetails.join(" · ")}.</p>
+            </div>
+            <button type="button" className="btn ghost" onClick={() => setOnlyAction((v) => !v)}>
+              {onlyAction ? "Alle offertes tonen" : "Alleen actie nodig tonen"}
+            </button>
+          </div>
+        </div>
+      )}
       <div className="row between">
         <span className="muted">
           {open.length ? `${open.length} offerte(s) wachten op antwoord · ${formatCents(open.reduce((t, q) => t + q.totals.total_cents, 0))}` : ""}
@@ -220,7 +251,7 @@ export function Quotes() {
         />
       )}
 
-      {!quotes.data?.length ? (
+      {!allQuotes.length ? (
         <p className="muted">Nog geen offertes.</p>
       ) : (
         <div className="card">
@@ -236,7 +267,7 @@ export function Quotes() {
               </tr>
             </thead>
             <tbody>
-              {quotes.data.map((q) => (
+              {visibleQuotes.map((q) => (
                 <tr key={q.id}>
                   <td className="nowrap">{q.number}</td>
                   <td>

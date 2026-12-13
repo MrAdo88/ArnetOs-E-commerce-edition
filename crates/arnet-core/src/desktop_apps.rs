@@ -456,7 +456,7 @@ pub fn open_file(app: &InstalledApp, allowed: &[String], file: &Path, timeout: D
 }
 
 pub fn launch_file_with(app: &InstalledApp, allowed: &[String], timeout: Duration, dirs: &[PathBuf], file: Option<&Path>) -> Result<LaunchResult, String> {
-    if !allowed.iter().any(|a| a == &app.id) {
+    if !crate::volledige_toegang::app_mag(allowed, &app.id) || (crate::volledige_toegang::aan() && !allowed.iter().any(|a| a == &app.id) && nooit_bedienen(&app.name).is_some()) {
         return Ok(LaunchResult { status: "toestemming".into(), name: app.name.clone(), message: format!("{} staat nog niet op de lijst van programma's die ARIA mag starten. Klik op Toestaan als je dat wilt.", app.name) });
     }
     let hints = process_hint(app, dirs);
@@ -549,7 +549,7 @@ pub fn close(app: &InstalledApp, allowed: &[String], timeout: Duration) -> Resul
 }
 
 pub fn close_with(app: &InstalledApp, allowed: &[String], timeout: Duration, dirs: &[PathBuf]) -> Result<CloseResult, String> {
-    if !allowed.iter().any(|a| a == &app.id) {
+    if !crate::volledige_toegang::app_mag(allowed, &app.id) || (crate::volledige_toegang::aan() && !allowed.iter().any(|a| a == &app.id) && nooit_bedienen(&app.name).is_some()) {
         return Ok(CloseResult { status: "toestemming".into(), name: app.name.clone(), message: format!("{} staat niet op de lijst van programma's die ARIA mag bedienen.", app.name) });
     }
     let hints = process_hint(app, dirs);
@@ -666,7 +666,7 @@ pub fn focus(app: &InstalledApp, allowed: &[String]) -> Result<FocusResult, Stri
 
 pub fn focus_with(app: &InstalledApp, allowed: &[String], dirs: &[PathBuf]) -> Result<FocusResult, String> {
     let r = |status: &str, message: String| Ok(FocusResult { status: status.into(), name: app.name.clone(), message });
-    if !allowed.iter().any(|a| a == &app.id) {
+    if !crate::volledige_toegang::app_mag(allowed, &app.id) || (crate::volledige_toegang::aan() && !allowed.iter().any(|a| a == &app.id) && nooit_bedienen(&app.name).is_some()) {
         return r("toestemming", format!("{} staat niet op de lijst van programma's die ARIA mag bedienen.", app.name));
     }
     let hints = process_hint(app, dirs);
@@ -736,9 +736,33 @@ fn running_installed_with(dirs: &[PathBuf]) -> Vec<InstalledApp> {
 }
 
 /// Toestaan of intrekken door de gebruiker (alleen vanuit ARNET zelf). Alleen bestaande programma's.
+/// Programma's die nooit toegestaan worden, ook niet op verzoek (B467). In een terminal kan een agent met typen
+/// opdrachten geven, buiten de regels voor opdrachten uitvoeren om; ARNET zelf bedient zichzelf nooit; in de
+/// register-editor zijn de gevolgen niet te overzien. Herkend aan de naam: een vangnet, geen garantie.
+pub fn nooit_bedienen(naam: &str) -> Option<&'static str> {
+    let n = naam.to_lowercase();
+    let woorden: Vec<&str> = n.split(|c: char| !c.is_alphanumeric()).filter(|w| !w.is_empty()).collect();
+    let heeft = |w: &str| woorden.contains(&w);
+    if heeft("arnet") {
+        return Some("ARNET bedient zichzelf nooit");
+    }
+    let terminal = ["command prompt", "opdrachtprompt", "powershell", "terminal", "git bash", "console"].iter().any(|t| n.contains(t))
+        || ["cmd", "wsl", "bash", "zsh", "xterm", "konsole", "iterm", "iterm2", "alacritty", "kitty", "wezterm", "ubuntu", "debian"].iter().any(|w| heeft(w));
+    if terminal {
+        return Some("Een terminal wordt nooit met muis en toetsenbord bediend: daarin zou een agent opdrachten kunnen typen. Opdrachten lopen via Opdrachten uitvoeren, met goedkeuring per opdracht");
+    }
+    if n.contains("regedit") || n.contains("registry editor") || n.contains("register-editor") || n.contains("registereditor") {
+        return Some("De register-editor wordt nooit toegestaan");
+    }
+    None
+}
+
 pub fn set_allowed(paths: &crate::store::Paths, id: &str, allow: bool) -> Result<Vec<String>, String> {
     let mut s = crate::store::load_settings(paths)?;
     let name = if allow { find(id).ok_or("Dit programma staat niet (meer) op deze computer")?.name } else { id.to_string() };
+    if let Some(e) = nooit_bedienen(&name).filter(|_| allow) {
+        return Err(format!("{name} kan niet worden toegestaan. {e}."));
+    }
     s.aria_apps_allowed.retain(|x| x != id);
     if allow {
         s.aria_apps_allowed.push(id.to_string());
@@ -756,6 +780,17 @@ pub fn valid_allowed(list: &[String]) -> bool {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn b467_terminals_en_arnet_worden_nooit_toegestaan() {
+        for n in ["Command Prompt", "Developer Command Prompt for VS 2022", "Windows PowerShell", "Developer PowerShell for VS 2022", "Windows Terminal",
+            "Terminal", "Git Bash", "cmd", "Ubuntu", "WSL", "ARNET Desktop", "Register-editor", "Registry Editor", "xterm", "Konsole", "GNOME Terminal"] {
+            assert!(nooit_bedienen(n).is_some(), "{n}");
+        }
+        for n in ["Notepad++", "Word", "Google Chrome", "Blender 5.3", "Visual Studio Code", "Excel", "Meshy", "Kladblok", "Steam", "Garnet", "Kittyhawk"] {
+            assert_eq!(nooit_bedienen(n), None, "{n}");
+        }
+    }
 
     #[test]
     fn desktopbestand_wordt_streng_gelezen() {

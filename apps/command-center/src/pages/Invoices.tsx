@@ -205,7 +205,12 @@ export function Invoices() {
   const list = usePolled(useCallback(() => backend.invoicesList(), [backend]), 10000);
   const missing = usePolled(useCallback(() => backend.invoiceMissingSettings(), [backend]), 30000);
   const [feedback, setFeedback] = useState<Feedback>(null);
+  const [onlyOverdue, setOnlyOverdue] = useState(false);
   const today = new Date().toISOString().slice(0, 10);
+  const allInvoices = list.data ?? [];
+  const overdueInvoices = allInvoices.filter((inv) => inv.status === "verstuurd" && inv.due_date !== null && inv.due_date < today);
+  const overdueCents = overdueInvoices.reduce((sum, inv) => sum + inv.totals.total_cents, 0);
+  const visibleInvoices = onlyOverdue && overdueInvoices.length > 0 ? overdueInvoices : allInvoices;
 
   const act = async (action: () => Promise<unknown>, ok: string) => {
     setFeedback(null);
@@ -240,6 +245,26 @@ export function Invoices() {
         </div>
       )}
 
+      {overdueInvoices.length > 0 && (
+        <div className="card warning stack" role="status" aria-label="Te late facturen">
+          <div className="row between wrap">
+            <div>
+              <strong>
+                {overdueInvoices.length === 1
+                  ? `1 factuur is te laat (${formatCents(overdueCents)})`
+                  : `${overdueInvoices.length} facturen zijn te laat (${formatCents(overdueCents)})`}
+              </strong>
+              <p className="muted">
+                Controleer of de betaling al binnen is of stuur een herinnering (ARNET verstuurt nooit iets zonder jouw goedkeuring).
+              </p>
+            </div>
+            <button type="button" className="btn ghost" onClick={() => setOnlyOverdue((v) => !v)}>
+              {onlyOverdue ? "Alle facturen tonen" : "Alleen te late facturen tonen"}
+            </button>
+          </div>
+        </div>
+      )}
+
       <NewInvoiceForm onCreated={list.reload} />
 
       {feedback && (
@@ -249,8 +274,10 @@ export function Invoices() {
       )}
 
       <section>
-        <h2 className="section-title">Facturen</h2>
-        {list.data?.length ? (
+        <h2 className="section-title">
+          {onlyOverdue && overdueInvoices.length > 0 ? `Te late facturen (${overdueInvoices.length})` : "Facturen"}
+        </h2>
+        {allInvoices.length ? (
           <table className="log-table">
             <thead>
               <tr>
@@ -263,7 +290,7 @@ export function Invoices() {
               </tr>
             </thead>
             <tbody>
-              {list.data.map((inv) => {
+              {visibleInvoices.map((inv) => {
                 const late = inv.status === "verstuurd" && inv.due_date !== null && inv.due_date < today;
                 return (
                   <tr key={inv.id}>

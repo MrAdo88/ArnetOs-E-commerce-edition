@@ -1428,7 +1428,17 @@ fn list_approvals(status: Option<String>, limit: usize) -> Result<Vec<Approval>,
 /// Beide zijn optioneel, zodat oudere aanroepen zonder reden blijven werken.
 #[tauri::command]
 fn decide_approval(id: i64, approve: bool, reason: Option<String>, note: Option<String>) -> Result<Approval, String> {
-    approvals::decide_met_reden(&conn()?, &paths()?, id, approve, "gebruiker", reason.as_deref(), note.as_deref())
+    let (c, p) = (conn()?, paths()?);
+    // B478: op dit moment staat ARNET zelf voor, dus nu mag het goedgekeurde programma naar voren. Lukt het niet, dan
+    // probeert de goedgekeurde stap het zelf en wacht die op het venster.
+    let programma = if approve { arnet_core::werk::programma_bij_goedkeuring(&c, id) } else { None };
+    let a = approvals::decide_met_reden(&c, &p, id, approve, "gebruiker", reason.as_deref(), note.as_deref())?;
+    if let Some(app) = programma.filter(|_| a.status == approvals::GOEDGEKEURD) {
+        std::thread::spawn(move || {
+            let _ = arnet_core::bediening::naar_voren_bij_goedkeuring(&p, &app);
+        });
+    }
+    Ok(a)
 }
 
 #[derive(Serialize)]
@@ -2434,6 +2444,27 @@ async fn assistant_rewind(id: i64, message_id: i64) -> Result<String, String> {
     blocking(move || arnet_core::assistent::rewind(&db::open(&p)?, &p, id, message_id)).await
 }
 
+/// FastPath fase 2: het overzicht van een sessie (leeg als het sessiegeheugen uit staat).
+#[tauri::command]
+async fn sessie_overzicht(id: i64) -> Result<Option<arnet_core::fastpath::Overzicht>, String> {
+    let p = paths()?;
+    blocking(move || arnet_core::fastpath::sessie(&db::open(&p)?, &p, &store::load_settings(&p)?, id)).await
+}
+
+/// FastPath fase 2: de laatst gevonden bestanden en links bij een sessie bewaren.
+#[tauri::command]
+async fn sessie_verwijzingen(id: i64, verwijzingen: arnet_core::fastpath::Verwijzingen) -> Result<(), String> {
+    let p = paths()?;
+    blocking(move || arnet_core::fastpath::bewaar_verwijzingen(&db::open(&p)?, &p, &store::load_settings(&p)?, id, &verwijzingen)).await
+}
+
+/// FastPath fase 2: alle bewaarde antwoorden wissen; geeft het aantal terug.
+#[tauri::command]
+async fn antwoordcache_legen() -> Result<usize, String> {
+    let p = paths()?;
+    blocking(move || arnet_core::fastpath::leeg_antwoorden(&p)).await
+}
+
 /// Opdrachtbalk, stap 1: de AI laten begrijpen wat er moet gebeuren (verandert niets).
 #[tauri::command]
 async fn command_interpret(text: String) -> Result<CommandProposal, String> {
@@ -2933,6 +2964,8 @@ pub fn run() {
             aria::aria_open_app,
             aria::aria_launch_app,
             aria::aria_allow_app,
+            aria::aria_full_access,
+            aria::aria_set_full_access,
             aria::computer_overview,
             aria::computer_grant,
             aria::computer_revoke,
@@ -3533,6 +3566,9 @@ pub fn run() {
             assistant_set_archived,
             assistant_duplicate,
             assistant_rewind,
+            sessie_overzicht,
+            sessie_verwijzingen,
+            antwoordcache_legen,
             assistant_record_action,
             assistant_attach,
             assistant_stop,

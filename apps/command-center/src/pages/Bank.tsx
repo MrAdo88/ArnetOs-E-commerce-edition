@@ -225,6 +225,7 @@ function Book({ tx, onDone }: { tx: BankTx; onDone: (text: string | null) => voi
 export function Bank() {
   const { backend } = useApp();
   const [all, setAll] = useState(false);
+  const [direction, setDirection] = useState<"all" | "in" | "out">("all");
   const txs = usePolled(useCallback(() => backend.bankList(all), [backend, all]), 60000);
   const summary = usePolled(useCallback(() => backend.bankSummary(), [backend]), 60000);
   const [feedback, setFeedback] = useState<Feedback>(null);
@@ -268,6 +269,18 @@ export function Bank() {
   };
 
   const s = summary.data;
+  const rows = txs.data ?? [];
+  const openTotal = s ? s.open_in + s.open_out : 0;
+  const inCount = rows.filter((t) => t.amount_cents > 0).length;
+  const outCount = rows.filter((t) => t.amount_cents < 0).length;
+  const effectiveDirection =
+    (direction === "in" && inCount === 0) || (direction === "out" && outCount === 0) ? "all" : direction;
+  const visibleTxs =
+    effectiveDirection === "in"
+      ? rows.filter((t) => t.amount_cents > 0)
+      : effectiveDirection === "out"
+        ? rows.filter((t) => t.amount_cents < 0)
+        : rows;
   return (
     <div className="stack">
       <p className="lead">
@@ -277,6 +290,49 @@ export function Bank() {
         <strong> geen verbinding met je bank</strong> en kan dus nooit geld overmaken. Betalingen met het factuurbedrag én
         -nummer worden vanzelf gekoppeld, ook betalingen aan leveranciers (Inkoop).
       </p>
+
+      {s && openTotal > 0 && (
+        <div className="card warning stack" role="status" aria-label="Onverwerkte bankmutaties">
+          <div className="row between wrap">
+            <div>
+              <strong>
+                {openTotal === 1
+                  ? `1 bankmutatie nog niet verwerkt (${s.open_in} bij · ${s.open_out} af)`
+                  : `${openTotal} bankmutaties nog niet verwerkt (${s.open_in} bij · ${s.open_out} af)`}
+              </strong>
+              <p className="muted">
+                Koppel binnenkomende betalingen aan facturen of boek uitgaven in het kasboek. ARNET maakt nooit zelf geld over.
+              </p>
+            </div>
+            <div className="row">
+              {s.open_in > 0 && (
+                <button
+                  type="button"
+                  className={`btn ghost ${!all && effectiveDirection === "in" ? "primary" : ""}`}
+                  onClick={() => {
+                    setAll(false);
+                    setDirection((d) => (!all && d === "in" ? "all" : "in"));
+                  }}
+                >
+                  {!all && effectiveDirection === "in" ? "Alle openstaande tonen" : `Alleen bij tonen (${s.open_in})`}
+                </button>
+              )}
+              {s.open_out > 0 && (
+                <button
+                  type="button"
+                  className={`btn ghost ${!all && effectiveDirection === "out" ? "primary" : ""}`}
+                  onClick={() => {
+                    setAll(false);
+                    setDirection((d) => (!all && d === "out" ? "all" : "out"));
+                  }}
+                >
+                  {!all && effectiveDirection === "out" ? "Alle openstaande tonen" : `Alleen af tonen (${s.open_out})`}
+                </button>
+              )}
+            </div>
+          </div>
+        </div>
+      )}
 
       <section className="grid three">
         <div className="card">
@@ -357,19 +413,37 @@ export function Bank() {
       )}
 
       <section className="stack">
-        <div className="row between">
-          <h2 className="section-title">{all ? "Alle transacties" : "Nog te verwerken"}</h2>
-          <label className="row">
-            <input type="checkbox" checked={all} onChange={(e) => setAll(e.target.checked)} /> Alles tonen
-          </label>
+        <div className="row between wrap">
+          <h2 className="section-title">
+            {effectiveDirection === "in"
+              ? `Bijschrijvingen (${visibleTxs.length})`
+              : effectiveDirection === "out"
+                ? `Afschrijvingen (${visibleTxs.length})`
+                : all
+                  ? "Alle transacties"
+                  : "Nog te verwerken"}
+          </h2>
+          <div className="row">
+            <label className="row">
+              <input
+                type="checkbox"
+                checked={all}
+                onChange={(e) => {
+                  setAll(e.target.checked);
+                  setDirection("all");
+                }}
+              />{" "}
+              Alles tonen
+            </label>
+          </div>
         </div>
-        {!txs.data?.length ? (
+        {!rows.length ? (
           <p className="muted">{all ? "Nog geen transacties." : "Alles is verwerkt."}</p>
         ) : (
           <div className="card">
             <table className="log-table">
               <tbody>
-                {txs.data.map((t) => (
+                {visibleTxs.map((t) => (
                   <tr key={t.id}>
                     <td className="nowrap">{dayNl(t.day)}</td>
                     <td>

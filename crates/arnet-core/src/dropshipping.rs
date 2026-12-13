@@ -345,6 +345,141 @@ pub fn alerts(conn: &Connection, settings: &Settings) -> Result<Vec<(String, Str
         .collect())
 }
 
+/// B481: herkent directe chatvragen naar de actuele dropshipping-status, open bestellingen of lage marges (0 tokens, alleen lezen).
+pub fn vraagt_dropshipping_overzicht(text: &str) -> bool {
+    let t = crate::intentie::normalize(text);
+    if [
+        "bestel bij", "plaats een", "zoek een leverancier", "zoek leverancier", "vind een leverancier",
+        "welke producten verkopen", "niche", "hoe werkt", "wat is dropshipping", "wat is een", "uitleg", "tips",
+        "order from", "find a supplier", "how does", "what is dropshipping",
+    ]
+    .iter()
+    .any(|p| t.contains(p))
+    {
+        return false;
+    }
+    const DIRECT: &[&str] = &[
+        "hoe staat mijn dropshipping",
+        "hoe staat dropshipping",
+        "dropshipping overzicht",
+        "dropshippingoverzicht",
+        "dropshipping status",
+        "dropshipping bestellingen",
+        "dropship bestellingen",
+        "openstaande dropshipping",
+        "welke bestellingen moet ik nog bestellen",
+        "welke bestellingen moet ik bestellen",
+        "wat moet ik bestellen bij leverancier",
+        "wat moet ik nog bestellen",
+        "welke producten hebben een lage marge",
+        "producten met lage marge",
+        "dropshipping overview",
+        "dropshipping orders",
+        "orders to place with supplier",
+        "low margin products",
+    ];
+    DIRECT.iter().any(|p| t.contains(p))
+}
+
+/// B481: kant-en-klaar alleen-lezen overzicht van open dropshipping-bestellingen & margewaarschuwingen (0 tokens).
+pub fn overview_text(conn: &Connection, settings: &Settings, english: bool) -> Result<String, String> {
+    let synced: bool = conn
+        .query_row("SELECT EXISTS(SELECT 1 FROM shopify_sync WHERE id = 1 AND last_sync IS NOT NULL)", [], |r| r.get(0))
+        .map_err(err)?;
+    if !synced {
+        return Ok(if english {
+            "Your webshop has not been synced yet. Connect your store under Shop → Webshop first to view dropshipping orders and margins (ARNET never places supplier orders automatically).".into()
+        } else {
+            "Je webshop is nog niet gesynchroniseerd. Koppel eerst je winkel bij Winkel → Webshop om dropshipping-bestellingen en marges te zien (ARNET bestelt nooit zelf bij leveranciers).".into()
+        });
+    }
+    let orders = open_orders(conn, settings)?;
+    let products = product_checks(conn, settings)?;
+    let warned: Vec<&OpenOrder> = orders.iter().filter(|o| o.warning.is_some()).collect();
+    let to_order: Vec<&OpenOrder> = orders.iter().filter(|o| o.ordered_at.is_none() && o.warning.is_none()).collect();
+    let ordered_ok: Vec<&OpenOrder> = orders.iter().filter(|o| o.ordered_at.is_some() && o.warning.is_none()).collect();
+    let low_margin: Vec<&ProductCheck> = products
+        .iter()
+        .filter(|p| p.issues.iter().any(|i| i.starts_with("Verlies") || i.starts_with("Lage marge")))
+        .collect();
+    let no_supplier = products.iter().filter(|p| p.supplier.is_none()).count();
+
+    let mut lines = vec![if english {
+        "Dropshipping overview (read-only):".to_string()
+    } else {
+        "Dropshipping-overzicht (alleen gelezen):".to_string()
+    }];
+    lines.push(String::new());
+    if orders.is_empty() {
+        lines.push(if english {
+            "- **Open orders:** none waiting for shipment".into()
+        } else {
+            "- **Open bestellingen:** geen bestellingen wachten op verzending".into()
+        });
+    } else {
+        lines.push(if english {
+            format!(
+                "- **Open orders:** {} total ({} urgent/late, {} to place with supplier, {} ordered)",
+                orders.len(),
+                warned.len(),
+                to_order.len(),
+                ordered_ok.len()
+            )
+        } else {
+            format!(
+                "- **Open bestellingen:** {} totaal ({} te laat/stil, {} nog bestellen, {} besteld)",
+                orders.len(),
+                warned.len(),
+                to_order.len(),
+                ordered_ok.len()
+            )
+        });
+        for o in warned.iter().take(6) {
+            let reason = o.warning.as_deref().unwrap_or("");
+            lines.push(format!("  - **{}** ({}): {reason}", o.name, o.state));
+        }
+        for o in to_order.iter().take(6) {
+            let items: Vec<String> = o.lines.iter().map(|l| format!("{}× {}", l.quantity, l.title)).collect();
+            lines.push(if english {
+                format!("  - **{}** — to order: {}", o.name, items.join(", "))
+            } else {
+                format!("  - **{}** — nog bestellen: {}", o.name, items.join(", "))
+            });
+        }
+    }
+    if !low_margin.is_empty() {
+        lines.push(String::new());
+        lines.push(if english {
+            format!("**Margin / loss warnings ({}):**", low_margin.len())
+        } else {
+            format!("**Marge- en verlieswaarschuwingen ({}):**", low_margin.len())
+        });
+        for p in low_margin.iter().take(6) {
+            let issue = p
+                .issues
+                .iter()
+                .find(|i| i.starts_with("Verlies") || i.starts_with("Lage marge"))
+                .map(String::as_str)
+                .unwrap_or("");
+            lines.push(format!("- **{}:** {issue}", p.title));
+        }
+    }
+    if no_supplier > 0 {
+        lines.push(if english {
+            format!("- **Products without supplier:** {no_supplier}")
+        } else {
+            format!("- **Producten zonder leverancier:** {no_supplier}")
+        });
+    }
+    lines.push(String::new());
+    lines.push(if english {
+        "ARNET never places orders with suppliers automatically. Open Shop → Dropshipping for purchase lists and to mark orders as placed.".into()
+    } else {
+        "ARNET bestelt nooit zelf bij leveranciers. Open Winkel → Dropshipping voor de inkooplijsten en om bestellingen af te vinken.".into()
+    });
+    Ok(lines.join("\n"))
+}
+
 /// Eén keer per dag (na het lezen van de winkel): controle vastleggen als taak en in het logboek.
 pub fn daily_check(conn: &Connection, paths: &Paths, settings: &Settings) -> Result<bool, String> {
     let synced: bool = conn.query_row("SELECT EXISTS(SELECT 1 FROM shopify_sync WHERE id = 1 AND last_sync IS NOT NULL)", [], |r| r.get(0)).map_err(err)?;
@@ -527,5 +662,38 @@ mod tests {
         let conn = open_in_memory().unwrap();
         assert!(!daily_check(&conn, &p, &Settings::default()).unwrap());
         assert!(mark_ordered(&conn, &p, "x", true, "").is_err());
+    }
+
+    #[test]
+    fn b481_chat_vraag_en_dropshipping_overzicht() {
+        assert!(vraagt_dropshipping_overzicht("Hoe staat mijn dropshipping?"));
+        assert!(vraagt_dropshipping_overzicht("Welke bestellingen moet ik nog bestellen?"));
+        assert!(vraagt_dropshipping_overzicht("Welke producten hebben een lage marge?"));
+        assert!(vraagt_dropshipping_overzicht("Show my dropshipping overview"));
+        assert!(!vraagt_dropshipping_overzicht("Bestel bij AliExpress voor #1003"));
+        assert!(!vraagt_dropshipping_overzicht("Zoek een leverancier voor telefoons"));
+        assert!(!vraagt_dropshipping_overzicht("Wat is dropshipping?"));
+        assert!(!vraagt_dropshipping_overzicht("Tips voor een winstgevende niche"));
+
+        // Niet gesynchroniseerd → eerlijke melding.
+        let empty_conn = open_in_memory().unwrap();
+        let s = Settings::default();
+        assert!(overview_text(&empty_conn, &s, false).unwrap().contains("nog niet gesynchroniseerd"));
+        assert!(overview_text(&empty_conn, &s, true).unwrap().contains("has not been synced yet"));
+
+        // Gesynchroniseerd met open bestelling en verliesproduct.
+        let (_d, p, conn) = setup();
+        crate::finance::set_cost(&conn, &p, HOES, Some(1_900)).unwrap();
+        set_supplier(&conn, &p, HOES, Some(ali(7))).unwrap();
+        age_order(&conn, "gid://shopify/Order/3", 3);
+
+        let nl = overview_text(&conn, &s, false).unwrap();
+        assert!(nl.contains("1 totaal (1 te laat/stil, 0 nog bestellen, 0 besteld)"), "{nl}");
+        assert!(nl.contains("#1003"), "{nl}");
+        assert!(nl.contains("Bamboe telefoonhoes") && nl.contains("Verlies van"), "{nl}");
+        assert!(nl.contains("ARNET bestelt nooit zelf bij leveranciers"), "{nl}");
+
+        let en = overview_text(&conn, &s, true).unwrap();
+        assert!(en.contains("Dropshipping overview (read-only)") && en.contains("1 urgent/late"), "{en}");
     }
 }

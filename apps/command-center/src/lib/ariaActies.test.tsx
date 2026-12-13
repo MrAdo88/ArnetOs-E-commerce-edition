@@ -5,7 +5,7 @@ import { cleanup, fireEvent, render, screen, waitFor, within } from "@testing-li
 import { App } from "../App";
 import { createMockBackend } from "./api";
 import { ariaPageStateOf } from "./mock";
-import { ariaRecordText, confirmAction, contextFrom, mergeContext, openFoundFile, pickFile, parseAriaCommand, resumeIndex, runAriaSteps, undoMove, type AriaDeps, type AriaStep } from "./ariaActies";
+import { ariaRecordText, confirmAction, contextFrom, mergeContext, openFoundFile, pickFile, parseAriaCommand, resumeIndex, runAriaSteps, parseAccessCommand, searchTermOf, shortcutProgram, unrunnableMessage, undoMove, type AriaDeps, type AriaStep } from "./ariaActies";
 import { allowedPages, type Page } from "./navigatie";
 import type { Backend } from "./api";
 
@@ -241,6 +241,9 @@ describe("ARIA-acties (B102)", () => {
     const p = (x: string) => parseAriaCommand(x, PAGES_ALL, t);
     expect(p("ARIA, zoek de factuur van Jansen")).toEqual([{ type: "search", query: "factuur jansen" }]);
     expect(p("find my invoice files")).toEqual([{ type: "search", query: "invoice" }]);
+    // B477: een bekende map aan het eind is de plek, geen zoekwoord.
+    expect(p("zoek meshy op bureaublad")).toEqual([{ type: "search", query: "meshy" }]);
+    expect(p("zoek de offerte in mijn downloads")).toEqual([{ type: "search", query: "offerte" }]);
     expect(p("open de rekenmachine")).toEqual([{ type: "app", id: "rekenmachine", name: "Rekenmachine" }]);
     expect(p("open notepad")).toEqual([{ type: "app", id: "teksteditor", name: "Teksteditor" }]);
     expect(p("open terminal")).toBeNull();
@@ -806,6 +809,35 @@ describe("ARIA-acties (B102)", () => {
     const [hist] = await runAriaSteps([{ type: "history" }], d);
     expect(hist.message).toContain("Mijn laatste 2 acties");
     expect(hist.message).toContain("projectmap: Gelukt");
+  });
+
+  it("B467: Notepad++ is niet Kladblok", async () => {
+    const tg = await targets();
+    const npp = { id: "win:npp", name: "Notepad++", aliases: ["notepad++"], project: [] };
+    const p = (x: string) => parseAriaCommand(x, PAGES_ALL, { ...tg, installed: [...(tg.installed ?? []), npp] });
+    expect(p("open Notepad++")).toEqual([{ type: "program", id: "win:npp", name: "Notepad++" }]);
+    expect(p("typ hallo in Notepad++")).toBeNull();
+    expect(p("open notepad")).toEqual([{ type: "app", id: "teksteditor", name: "Teksteditor" }]);
+    // Niet geïnstalleerd: dan ook niet stilletjes Kladblok.
+    expect(parseAriaCommand("open Notepad++", PAGES_ALL, tg)).not.toEqual([{ type: "app", id: "teksteditor", name: "Teksteditor" }]);
+  });
+
+  it("B467: klikken en typen in een programma gaat naar ARIA, niet half naar de lokale herkenning", async () => {
+    const tg = await targets();
+    const word = { id: "win:word", name: "Word", aliases: ["word"], project: [] };
+    const p = (x: string) => parseAriaCommand(x, PAGES_ALL, { ...tg, installed: [...(tg.installed ?? []), word] });
+    for (const zin of [
+      "open Word en typ hallo wereld",
+      "open Word en klik op Opslaan",
+      "typ hallo wereld in Word",
+      "klik in Word op Opslaan",
+      "bedien Word met mijn muis en toetsenbord",
+      "neem mijn computer over",
+    ]) {
+      expect(p(zin), zin).toBeNull();
+    }
+    // Alleen openen blijft meteen werken, zonder AI.
+    expect(p("open Word")).toEqual([{ type: "program", id: "win:word", name: "Word" }]);
   });
 
   it("B423: 'zoek goedkoopste laptop voor me' is geen bestand zoeken; ARIA zoekt het online op", async () => {
@@ -1696,5 +1728,56 @@ describe("fase 7b: browserstappen van ARIA via de kluisdeur", () => {
     expect(nav.outcome).toBe("gelukt");
     const [bm] = await runAriaSteps([{ type: "bookmarkSave" }], deps(backend));
     expect(bm.outcome).toBe("gelukt");
+  });
+});
+
+describe("B477: gevonden snelkoppeling start het programma", () => {
+  it("geeft alleen bij een .lnk een programmanaam", () => {
+    expect(shortcutProgram("Meshy.lnk")).toBe("Meshy");
+    expect(shortcutProgram("Blender 4.2 - Snelkoppeling.lnk")).toBe("Blender 4.2");
+    expect(shortcutProgram("Meshy-Setup-0.6.11-x64.exe")).toBeNull();
+    expect(shortcutProgram("test_meshy.py")).toBeNull();
+    expect(shortcutProgram("rapport.pdf")).toBeNull();
+    expect(shortcutProgram("x; del.lnk")).toBeNull();
+  });
+});
+
+describe("B482: gesprek 12-12 (Google, scrollen, WordPad)", () => {
+  it("leest de zoekterm uit een zoekadres", () => {
+    expect(searchTermOf("https://www.google.com/search?q=rtlnieuws")).toBe("rtlnieuws");
+    expect(searchTermOf("https://www.google.com/")).toBeNull();
+  });
+  it("scrollen in de ARNET Browser is een vaste stap", async () => {
+    const backend = createMockBackend();
+    const t = await backend.ariaTargets();
+    expect(parseAriaCommand("scroll naar beneden", PAGES_ALL, t)).toEqual([{ type: "browserNav", action: "omlaag" }]);
+    expect(parseAriaCommand("scroll omhoog", PAGES_ALL, t)).toEqual([{ type: "browserNav", action: "omhoog" }]);
+  });
+  it("zegt eerlijk dat een programma niet op de computer staat", () => {
+    expect(unrunnableMessage("open WordPad")).toContain('geen programma "WordPad"');
+    expect(unrunnableMessage("open WordPad")).toContain("Windows 11");
+    expect(unrunnableMessage("toon mijn bestellingen")).toContain("Dit kon ik niet uitvoeren");
+  });
+});
+
+describe("B483: volledige toegang en toestaan in de chat", () => {
+  it("herkent getypte toegang", () => {
+    expect(parseAccessCommand("Geef ARIA volledige toegang tot mijn computer")).toEqual({ kind: "full", on: true });
+    expect(parseAccessCommand("ik keur volledige toegang goed")).toEqual({ kind: "full", on: true });
+    expect(parseAccessCommand("zet volledige toegang uit")).toEqual({ kind: "full", on: false });
+    expect(parseAccessCommand("trek de volledige toegang in")).toEqual({ kind: "full", on: false });
+    expect(parseAccessCommand("hierbij keur ik wordpad goed als programma")).toEqual({ kind: "allowApp", name: "wordpad" });
+    expect(parseAccessCommand("sta Notepad++ toe")).toEqual({ kind: "allowApp", name: "notepad++" });
+    expect(parseAccessCommand("keur het goed")).toBeNull();
+    expect(parseAccessCommand("wat is volledige toegang?")).toBeNull();
+    expect(parseAccessCommand("ik wil dat aria volledige toegang heeft")).toBeNull();
+  });
+  it("de noodstop zet volledige toegang uit en houdt hem uit", async () => {
+    const backend = createMockBackend();
+    await backend.ariaSetFullAccess(true, "test");
+    expect(await backend.ariaFullAccess()).toBe(true);
+    await backend.setEmergencyStop(true, "test");
+    expect(await backend.ariaFullAccess()).toBe(false);
+    await expect(backend.ariaSetFullAccess(true, "test")).rejects.toContain("noodstop");
   });
 });

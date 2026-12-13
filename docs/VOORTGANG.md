@@ -18,6 +18,153 @@ Legenda: ✅ klaar · 🔄 bezig · ⏳ nog niet gestart · ⛔ geblokkeerd
 
 
 
+## Neural FastPath: antwoordcache hersteld (B485) (12-12)
+
+✅ Gebouwd en lokaal getest (uitleg: `docs/NEURAL-FASTPATH.md`).
+- **Hersteld:** stelde de AI bij een uitlegvraag teamwerk voor dat ARNET niet startte, dan werd de uitleg niet bewaard. Nu wel, zonder de notitie eronder.
+
+## ARIA herkent een klus op de computer ook met een veiligheidsregel erbij (B484) (12-12)
+
+✅ Gebouwd en lokaal getest.
+- "Laat een specialist … typen. Open geen andere bestanden" zet nu een specialist aan het werk.
+- "Klik niet op verzenden" of "open Word maar typ niets" doet dat nog steeds niet.
+
+## ARIA krijgt volledige toegang tot je computer, tot ARNET afsluit (B483) (12-12)
+
+✅ Gebouwd en lokaal getest.
+- **Aanzetten:** zeg in de chat "geef ARIA volledige toegang", of klik op "Volledige toegang geven" naast een Toestaan-knop. Bovenaan de chat staat dan een balk met "Uitzetten".
+- **Wat mag ARIA dan:** elk programma starten en bedienen, en elk bestand zoeken en openen in je gebruikersmap en op andere schijven. Je hoeft programma's niet meer één voor één toe te staan.
+- **Wat blijft dicht of vraagt nog een klik:** systeemmappen en wachtwoordbestanden blijven dicht. Installers en scripts openen pas na "Toch openen". Versturen, betalen en verwijderen gaan nog steeds via goedkeuring.
+- **Uitzetten:** zeg "zet volledige toegang uit", klik op Uitzetten, druk op de noodstop of sluit ARNET af.
+- **Ook nieuw:** typ "ik keur WordPad goed" om één programma toe te staan, of zeg "ja" op de laatste Toestaan-vraag.
+
+## Dropshipping-overzicht in 0-token ARIA-chat & CEO-briefing (B481) (12-12)
+
+✅ Gebouwd en lokaal getest (één brein B208, geen nieuwe databasetabel, 0 AI-tokens, alleen lezen; ARNET bestelt nooit zelf bij leveranciers).
+- **Directe 0-token ARIA-chat (`dropshipping.rs`, `assistent.rs`, `mock.ts`):** vragen als *"Hoe staat mijn dropshipping?"*, *"Welke bestellingen moet ik nog bestellen?"* en *"Welke producten hebben een lage marge?"* tonen direct open bestellingen (`te laat/stil`, `nog bestellen`, `besteld`), verlies-/lage-margeproducten en producten zonder leverancier; bestel-, zoek- en uitlegvragen gaan normaal door.
+- **CEO-briefing (`ceo::facts`, `mock.ts`):** vermeldt bij een gesynchroniseerde webshop openstaande dropshipping-bestellingen en marge-aandachtspunten.
+- **Lokaal getest:** Rust-kerntests (`dropshipping::tests` 7/7, `ceo::tests` 14/14, `assistent::tests` 95/95), `clippy --lib --tests -- -D warnings`, Tauri `cargo check`, `tsc --noEmit`, Vitest (`chatStatusShortcuts.test.ts` 6/6) en `vite build`. Niet live getest in de gebouwde desktop-app of met een echte Shopify-winkel.
+
+## Beeld en klik alleen in het goedgekeurde venster (B480) (12-12)
+
+✅ Gebouwd en echt getest op Windows.
+- **Beeld:** ligt er een ander venster over het programma, dan komt dat andere venster niet meer in het beeld. Lukt een beeld van alleen het programma niet, dan wordt er geen beeld gemaakt.
+- **Klik:** ligt er op die plek een ander venster over het programma, dan klikt ARNET niet.
+
+## Actie-banners & 1-klik snelfilters op Klantenservice en Bank (B479) (12-12)
+
+✅ Gebouwd en lokaal getest (pure UI-verbetering op bestaande schermen, één brein B208, geen database- of Rust-wijziging).
+- **Klantenservice (`Support.tsx`):** waarschuwingsbanner bij onzekere verzendingen (`onzeker`) en open klantvragen (`nieuw`/`concept`), met 1-klik knop *"Alleen actie nodig tonen"* (`onzeker` altijd bovenaan).
+- **Bank (`Bank.tsx`):** waarschuwingsbanner bij onverwerkte bankmutaties met aantal `bij` en `af` plus 1-klik snelfilters *"Alleen bij tonen"* en *"Alleen af tonen"* (met herinnering dat ARNET nooit zelf geld overmaakt).
+- **Lokaal getest:** `tsc --noEmit`, Vitest (`SupportBankAlerts.test.tsx` 2/2, `MoneyActionAlerts.test.tsx` 3/3, `ProactiveAlerts.test.tsx` 2/2) en `vite build`. Niet live getest in de gebouwde desktop-app.
+
+## Een goedgekeurde stap wacht tot het programma voor staat (B478) (11-12)
+
+✅ Gebouwd en lokaal getest. De proef in Notepad++ (ARIA laat iets typen) moet met deze versie nog worden gedaan.
+- **Bij Goedkeuren** komt het programma meteen naar voren.
+- **Staat er iets anders voor?** Dan wacht ARNET hooguit 20 seconden en zegt een Windows-melding op welk programma je moet klikken.
+- **Bank-, betaal- of inlogvenster voor?** Dan zegt ARNET dat het daarom niet mag en dat er een ander document voor moet.
+
+## ARIA belooft niets meer wat niet gebeurt, en Meshy starten uit de zoekresultaten (B477) (10-12)
+
+✅ Gebouwd en lokaal getest.
+- **Mail laten versturen:** "kan je een mail versturen naar …" zet de specialist nu echt aan het werk. De mail gaat pas weg na jouw klik op Goedkeuren, ook in de chat ("toon mijn goedkeuringen").
+- **Eerlijk:** zet ARIA niemand aan het werk, dan zegt ze niet meer "ik zet de Executive Assistant aan het werk". Ze vraagt dan: zeg "ja" als die dit moet oppakken.
+- **Zoeken op het bureaublad:** "zoek meshy op bureaublad" zoekt naar "meshy" (niet meer naar "meshy bureaublad").
+- **Snelkoppeling starten:** bij een gevonden snelkoppeling zoals Meshy.lnk staat nu "Meshy starten". De eerste keer vraagt ARNET om Toestaan.
+## Neural FastPath fase 6: meting met een echt model (B476) (09-12)
+
+✅ Gemeten en lokaal getest, akkoord van de founder (uitleg: `docs/NEURAL-FASTPATH.md`).
+- **Meting** van alle FastPath-schakelaars samen, met de gewone chat en het lokale model `dunky:v0.7`.
+- **Uitkomst:** vaste vragen gaan van tientallen seconden naar 0,1 s; een hele ronde van 9 vragen is maar 4% sneller.
+- **Open:** de meting liep onder zware geheugendruk; herhaal hem na een herstart. De antwoordcache werkte alleen in de eerste ronde.
+
+## Neural FastPath fase 5: laatste gesprekken klaarzetten (B475) (08-12)
+
+✅ Gebouwd en lokaal getest, akkoord van de founder (uitleg: `docs/NEURAL-FASTPATH.md`).
+- **Laatste gesprekken klaarzetten** (schakelaar, standaard uit): ARNET maakt het overzicht van je laatste tien gesprekken alvast, zonder AI.
+- **Hersteld:** de schakelaars en grenzen van fase 1 tot en met 4 bleven in de echte app niet bewaard. Ze stonden niet in de lijst met wijzigingen. De demo en de schermtests lieten dat niet zien. Er is nu een test die elke instelling bewaart zoals de app dat doet.
+- **Zelf proberen:** zet bij AI Connect → "Geheugen en snelheid" eerst Sessiegeheugen aan en dan deze schakelaar. Na een paar minuten staat bij "Snelle opslag" een hoger aantal sessies.
+
+## ARIA laat klussen doen in programma's op je computer (B467) (09-12)
+
+✅ Gebouwd op `feature/aria-computerbediening`.
+**Veranderd:** vraag je ARIA om iets in een programma te doen ("open Word en typ …"), dan geeft ze dat aan een specialist die het
+mag. Die opent het programma, bekijkt het venster en klikt of typt, elke stap pas na jouw goedkeuring. ARNET haalt het
+programma daarna zelf naar voren. Staat het uit, dan zegt ARIA precies wat je moet aanzetten.
+
+**Eerst aanzetten:** Instellingen → Computertoegang → "Bediening met muis en toetsenbord", en bij Instellingen → ARIA-acties de
+programma's toestaan.
+**Zelf testen:** "open Notepad++ en typ hallo van ARIA" → keur de stappen goed → de tekst staat in Notepad++.
+**Getest:** de regels met tests; naar voren halen, klikken en typen echt op een Windows-pc met een eigen proefvenster (schaal 100%).
+**Niet getest:** de hele keten met een echt AI-model dat een venster bekijkt, meerdere schermen en een andere schermschaal.
+
+## Actie-banners & 1-klik snelfilters op Facturen, Offertes en Inkoop (B466) (09-12)
+
+✅ Gebouwd en lokaal getest (pure UI-verbetering op bestaande schermen, één brein B208, geen database- of Rust-wijziging).
+- **Facturen (`Invoices.tsx`):** waarschuwingsbanner met aantal + totaalbedrag bij te late verstuurde facturen en 1-klik knop *"Alleen te late facturen tonen"*.
+- **Offertes (`Quotes.tsx`):** waarschuwingsbanner bij verlopen offertes en geaccepteerde offertes die klaar staan om te factureren, met 1-klik knop *"Alleen actie nodig tonen"* die automatisch opruimt zodra de laatste is gefactureerd.
+- **Inkoop (`Purchases.tsx`):** waarschuwingsbanner bij te late inkoopfacturen met totaalbedrag, herinnering dat ARNET nooit zelf betaalt, en 1-klik knop *"Alleen te late tonen"*.
+- **Lokaal getest:** `tsc --noEmit`, Vitest (`MoneyActionAlerts.test.tsx` 3/3, `ProactiveAlerts.test.tsx` 2/2, `chatStatusShortcuts.test.ts` 5/5) en `vite build`. Niet live getest in de gebouwde desktop-app.
+
+## Crediteuren (inkoopfacturen) & bankmutaties in meldingen, CEO-briefing & 0-token ARIA-chat (B461) (09-12)
+
+✅ Gebouwd en lokaal getest (één brein B208, geen nieuwe databasetabel, 0 AI-tokens, ARNET betaalt nooit zelf).
+- **Proactieve meldingen (`notify::collect`, `Notifications.tsx`):** te late onbetaalde inkoopfacturen leveren hooguit één melding per factuur + vervaldatum op onder soortlabel **Inkoop** (bij `notify_briefing` of `notify_tax`).
+- **CEO-briefing (`ceo::facts`):** vermeldt voortaan te late inkoopfacturen (aantal, totaalbedrag en top 3 leveranciers) en het aantal onverwerkte bankmutaties (bij/af).
+- **Directe 0-token ARIA-chat (`inkoop.rs`, `bank.rs`, `assistent.rs`, `mock.ts`):** vragen als *"Welke inkoopfacturen zijn te laat?"*, *"Openstaande crediteuren"*, *"Hoe staat mijn bank?"* en *"Zijn er onverwerkte bankmutaties?"* tonen direct het echte overzicht uit SQLite zonder AI-aanroep; betaal-, boek- en importopdrachten gaan normaal door.
+- **Lokaal getest:** Rust-kerntests (`inkoop::tests` 6/6, `bank::tests` 14/14, `facturatie::tests` 15/15 + 1 ignored, `notify::tests` 19/19, `ceo::tests` 13/13, `assistent::tests` 93/93), `clippy --lib --tests -- -D warnings`, Tauri `cargo check`, `tsc --noEmit`, Vitest (`chatStatusShortcuts.test.ts` 5/5, `ProactiveAlerts.test.tsx` 2/2) en `vite build`. Niet live getest in de gebouwde desktop-app of met echte bankafschriften/WhatsApp.
+
+## The Mule v0.4 voorbereid voor Colab T4-training (B460, ARNET-modellen fase 7) (09-12)
+
+🔄 Voorbereid en getest (data, scripts en Colab-notebook klaar; nog niet getraind of uitgebracht).
+- **Dataset (`tools/mule/maak_v04_data.py`, `369` train + `49` validatie = `418` voorbeelden, 0 lekken tegen alle 358 testvragen, `anders=0` in `aria_trainingsdata`, € 0, zonder Claude/OpenAI-uitvoer):** bouwt voort op `v0.3` en voegt gericht voorbeelden toe voor de 3 zwakke plekken uit B459: (1) `16` directe verlopen-regelvoorbeelden + `6` ARIA-voorbeelden (`0/8` + `m06`/`m10` in B459), (2) `20` korte Nederlandse vakwerk-teksten (`12` e-commerce met `inhoud/liter/ml/waterdicht/rvs` tegen het Chinese taallek op `b10`/`b11`, `4` administratie, `4` marketing) + `4` ARIA-teksten, en (3) `6` schone Nederlandse bronverwijzingen (`an03`/`mn03`) + `8` B450–B458 ARNET-functies.
+- **Klaar voor gratis Google Colab T4:** `tools/mule/kaggle_train.py` (commit `6b7e0905`, SHA-256 `2ef8947a…`) en `tools/mule/colab_train.ipynb` (Drive-map `arnet-mule-v0.4`) zijn vastgepind met volledige SHA-256-controles.
+
+## Neural FastPath fase 4: lokale AI sneller (B465) (08-12)
+
+✅ Gebouwd en lokaal getest, akkoord van de founder (uitleg: `docs/NEURAL-FASTPATH.md`).
+- **Lokaal model geladen houden** en **Jouw vraag gaat voor**: twee schakelaars, standaard uit.
+- Gemeten: een gewone vraag na een lange duurt 1,2 tot 1,4 s in plaats van 12,1 tot 12,6 s (antwoord van één woord). Een andere volgorde van de opdracht bleek trager en is niet ingevoerd.
+- **Zelf proberen:** zet ze aan bij AI Connect → "Geheugen en snelheid", kies een lokale AI stel ARIA een lange vraag en daarna een korte. Kijk daarna op hetzelfde scherm bij "Laatste lokale antwoord" naar laden.
+
+## Neural FastPath fase 3: vaste vragen zonder AI (B451) (07-12)
+
+✅ Gebouwd en lokaal getest, akkoord van de founder (uitleg: `docs/NEURAL-FASTPATH.md`).
+- **Vaste vragen zonder AI** (schakelaar, standaard uit): "welke taken lopen nog?" beantwoordt ARNET meteen zelf.
+- **Open vragen** zoals "waarom daalt mijn omzet?" gaan nu overal naar de AI.
+- **Zelf proberen:** zet bij AI Connect → "Geheugen en snelheid" de schakelaar aan en vraag ARIA "hoeveel omzet heb ik vandaag?". Onder het antwoord staat "ARNET zelf (zonder AI)". Vraag daarna "waarom daalt mijn omzet?": dat antwoord komt van de AI.
+
+## Vakgebiedenmeting 7B: `qwen2.5:7b` vs `mule:v0.3` over alle 3 vakgebieden (B459, ARNET-modellen fase 4/7) (08-12)
+
+✅ Gemeten op de eigen laptop (380 lokale aanroepen op 100% pure CPU, € 0, 0 time-outs, `176,7 min` som taaktijden; volledig verslag in `docs/metingen/vakgebieden-meting-7b-20261208.md`).
+- **Totaal over 190 openbare taken (`e-commerce` v5 + `administratie` v1 + `marketing` v1):** **`mule:v0.3` `165/190` (`86,8%`, gewogen kwaliteit `0,849`, `77,6 min`)** tegen ongetraind `qwen2.5:7b` **`155/190` (`81,6%`, gewogen kwaliteit `0,781`, `99,1 min`)** — `+10` taken, `+0,068` kwaliteit en `21,6%` sneller, zonder ooit op deze takenset te zijn getraind.
+- **Per vakgebied:** `e-commerce` v5 `100/110` (`0,893`) vs `90/110` (`0,800`); `administratie` v1 `33/40` (`0,806`) vs `34/40` (`0,806`); `marketing` v1 `32/40` (`0,769`) vs `31/40` (`0,704`).
+- **Belangrijkste winst & scherpe diagnose voor `mule:v0.4`:** `mule:v0.3` scoort **`20/20`** op vragen zonder opgeslagen regel (tegen `7/20` voor `qwen2.5:7b`, dat verzonnen wetten en foute btw-tarieven gaf) en **`12/12`** op actieve regels, en wint op gereedschapskwaliteit in elk vakgebied (`48/55` vs `43/55`). Alle 8 gemiste regelpunten (`0/8`) zitten op **verlopen regels** (het verzint geen verlopen waarde en linkt op 7/8 de opgegeven bron, met een verzonnen pad op `m06`, maar noemt de regel niet expliciet *"verlopen"*); daarnaast is `qwen2.5:7b` nipt beter op korte schrijfopdrachten (`46/50` vs `44/50`) en schakelde het 7B-basismodel op `b10`/`b11` volledig over naar Chinees. Geen publieke release gemaakt.
+
+## Neural FastPath fase 2: sessiegeheugen en antwoordcache (B450) (07-12)
+
+✅ Samengevoegd (PR #659, 08-12; uitleg: `docs/NEURAL-FASTPATH.md`).
+- **Sessiegeheugen:** open je een oud gesprek, dan toont de chat "Waar we waren". Ook na een herstart werken "open het" en "open link 1".
+- **Antwoordcache:** stel je dezelfde uitlegvraag nog eens, dan komt het antwoord zonder AI, met "Eerder antwoord van" en de datum.
+- **Zelf proberen:** zet bij AI Connect → "Geheugen en snelheid" beide schakelaars aan. Vraag ARIA in een nieuw gesprek "wat is SEO?", en daarna in nog een nieuw gesprek hetzelfde.
+
+## Proactieve meldingen voor onzekere klantmails & offertes (B458) (08-12)
+
+✅ Samengevoegd (PR #664, 08-12).
+**Veranderd:**
+- **`notify::collect` (`crates/arnet-core/src/notify.rs`):** meldt voortaan eenmalig (a) klantmails met `status = 'onzeker'` (`klant_onzeker:<id>`, bij `notify_support`), (b) verlopen verstuurde offertes (`offerte_verlopen:<id>:<valid_until>`) en (c) geaccepteerde nog niet gefactureerde offertes (`offerte_factureren:<id>`, bij `notify_briefing` of `notify_tax`).
+- **`Notifications.tsx`, `mock.ts` & `ProactiveAlerts.test.tsx`:** soortlabel *Offerte* in het meldingenscherm en volledige spiegeling in de demo-backend.
+**Niet getest:** live in de gebouwde Windows/macOS/Linux desktop-app of met echte WhatsApp/bureaubladbezorging.
+
+## Directe 0-token ARIA-chatoverzichten voor btw-overzicht & urenregistratie (B457) (08-12)
+
+✅ Samengevoegd (PR #663, 08-12).
+**Veranderd:**
+- **`boekhouding::vraagt_btw_overzicht`, `gevraagd_kwartaal` & `vat_overview_text` (`assistent.rs`):** directe vragen als *"hoe staat mijn btw dit kwartaal?"* of *"mijn btw vorig kwartaal"* tonen zonder AI-tokens de echte kwartaalrubrieken, saldo en aangiftedatum uit het kasboek, met strikte bewaking tegen algemene btw-tarief- en rekenvragen (B442 / Fase 5 intact).
+- **`uren::vraagt_uren_overzicht` & `summary_text` (`assistent.rs`, `ceo.rs`):** directe vragen als *"hoeveel uren heb ik deze week gewerkt?"*, *"welke uren zijn nog niet gefactureerd?"* of *"loopt mijn timer?"* geven direct de actuele uren- en timerstand zonder AI-tokens; de CEO-briefing noemt openstaande declarabele uren direct.
+- **`mock.ts` & `chatStatusShortcuts.test.ts`:** volledige spiegeling van beide 0-token chatoverzichten en de briefingregel in de demo-backend.
+**Niet getest:** live in de gebouwde Windows/macOS/Linux desktop-app.
 ## ARIA leert van afwijzen (B444, ARIA-interview ronde 3 optie A) (08-12)
 
 ✅ Gebouwd en getest, met de punten uit de review verwerkt; de founder gaf akkoord voor A en samenvoegen.

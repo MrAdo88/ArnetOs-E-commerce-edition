@@ -885,7 +885,8 @@ describe("Command Center", () => {
     expect((await screen.findByRole("status")).textContent).toMatch(/Offerte OF-\d{4}-0001 opgeslagen/);
     fireEvent.click(await screen.findByRole("button", { name: /geaccepteerd$/ }));
     fireEvent.click(await screen.findByRole("button", { name: /Factuur maken van OF-/ }));
-    expect((await screen.findByRole("status")).textContent).toMatch(/Conceptfactuur voor Van Dijk Advies gemaakt \(€\s1\.452,00\)/);
+    // B466: de actie-banner is ook een "status"; zoek daarom de melding zelf.
+    expect(await screen.findByText(/Conceptfactuur voor Van Dijk Advies gemaakt \(€\s1\.452,00\)/)).toBeTruthy();
     expect(await screen.findByText("Gefactureerd")).toBeTruthy();
 
     // Factuurformulier vult e-mail en adres in uit Relaties
@@ -1211,6 +1212,24 @@ describe("Command Center", () => {
     await waitFor(async () => expect((await backend.getSettings()).mcp_scopes).toContain("bestanden"));
   });
 
+  it("B467: bij ARIA-acties een programma toestaan en weer intrekken", async () => {
+    const backend = createMockBackend();
+    render(<App backend={backend} />);
+    await screen.findByText("Systeemstatus");
+    settingsTile("AI & Agents");
+    const lijst = within(await screen.findByRole("region", { name: "Programma's die ARIA mag starten" }));
+    const kies = (await lijst.findByRole("combobox", { name: "Programma om toe te staan" })) as HTMLSelectElement;
+    expect((lijst.getByRole("button", { name: "Toestaan" }) as HTMLButtonElement).disabled).toBe(true);
+    await lijst.findByRole("option", { name: "GIMP 2.10" });
+    fireEvent.change(kies, { target: { value: "linux:gimp" } });
+    fireEvent.click(lijst.getByRole("button", { name: "Toestaan" }));
+    await waitFor(async () => expect((await backend.getSettings()).aria_apps_allowed).toEqual(["linux:gimp"]));
+    // Toegestaan staat niet meer in de keuzelijst, wel in de lijst met Intrekken.
+    await waitFor(() => expect(lijst.queryByRole("option", { name: "GIMP 2.10" })).toBeNull());
+    fireEvent.click(lijst.getByRole("button", { name: "Intrekken" }));
+    await waitFor(async () => expect((await backend.getSettings()).aria_apps_allowed).toEqual([]));
+  });
+
   it("B258: Computertoegang — mappen vrijgeven, wijzigen apart aanzetten, intrekken", async () => {
     const backend = createMockBackend();
     render(<App backend={backend} />);
@@ -1394,6 +1413,62 @@ describe("Command Center", () => {
     fireEvent.change(normaal, { target: { value: "5000" } });
     fireEvent.click(kaart.getByText("Drempels opslaan"));
     await waitFor(async () => expect((await backend.getSettings()).geheugen_drempels_mb).toEqual([5000, 3072, 2048, 1024]));
+  });
+
+  it("Geheugen en snelheid (FastPath fase 2): sessiegeheugen en hergebruik staan uit en zijn apart aan te zetten, met grenzen", async () => {
+    const backend = createMockBackend();
+    render(<App backend={backend} />);
+    const kaart = within(await openGeheugen());
+    const sessie = (await kaart.findByRole("checkbox", { name: /Sessiegeheugen/ })) as HTMLInputElement;
+    const cache = kaart.getByRole("checkbox", { name: /Antwoorden hergebruiken/ }) as HTMLInputElement;
+    expect([sessie.checked, cache.checked]).toEqual([false, false]);
+    fireEvent.click(cache);
+    await waitFor(async () => expect((await backend.getSettings()).fastpath_cache).toBe(true));
+    expect((await backend.getSettings()).fastpath_sessie).toBe(false);
+    const dagen = await kaart.findByLabelText("Uitleg blijft zoveel dagen geldig");
+    fireEvent.change(dagen, { target: { value: "99" } });
+    fireEvent.click(kaart.getByText("Grenzen opslaan"));
+    expect(await kaart.findByText(/1 tot 30 dagen/)).toBeTruthy();
+    fireEvent.change(dagen, { target: { value: "3" } });
+    fireEvent.click(kaart.getByText("Grenzen opslaan"));
+    await waitFor(async () => expect((await backend.getSettings()).fastpath_cache_dagen).toBe(3));
+  });
+
+  it("Geheugen en snelheid (FastPath fase 3): vaste vragen zonder AI staat uit en is aan te zetten", async () => {
+    const backend = createMockBackend();
+    render(<App backend={backend} />);
+    const kaart = within(await openGeheugen());
+    const router = (await kaart.findByRole("checkbox", { name: /Vaste vragen zonder AI/ })) as HTMLInputElement;
+    expect(router.checked).toBe(false);
+    fireEvent.click(router);
+    await waitFor(async () => expect((await backend.getSettings()).fastpath_router).toBe(true));
+  });
+
+  it("Geheugen en snelheid (FastPath fase 4): schakelaars voor lokale AI staan uit en slaan apart op", async () => {
+    const backend = createMockBackend();
+    render(<App backend={backend} />);
+    const kaart = within(await openGeheugen());
+    for (const [naam, veld] of [[/Lokaal model geladen houden/, "fastpath_context"], [/Jouw vraag gaat voor/, "fastpath_wachtrij"]] as const) {
+      const vak = (await kaart.findByRole("checkbox", { name: naam })) as HTMLInputElement;
+      expect(vak.checked).toBe(false);
+      await waitFor(() => expect(vak.disabled).toBe(false));
+      fireEvent.click(vak);
+      await waitFor(async () => expect((await backend.getSettings())[veld]).toBe(true));
+    }
+  });
+
+  it("Geheugen en snelheid (FastPath fase 5): klaarzetten hoort bij het sessiegeheugen en staat uit", async () => {
+    const backend = createMockBackend();
+    render(<App backend={backend} />);
+    const kaart = within(await openGeheugen());
+    const sessie = await kaart.findByRole("checkbox", { name: /Sessiegeheugen/ });
+    expect(kaart.queryByRole("checkbox", { name: /Laatste gesprekken klaarzetten/ })).toBeNull();
+    fireEvent.click(sessie);
+    const vak = (await kaart.findByRole("checkbox", { name: /Laatste gesprekken klaarzetten/ })) as HTMLInputElement;
+    expect(vak.checked).toBe(false);
+    await waitFor(() => expect(vak.disabled).toBe(false));
+    fireEvent.click(vak);
+    await waitFor(async () => expect((await backend.getSettings()).fastpath_voorspelling).toBe(true));
   });
 
   it("Alleen gratis AI op deze computer (B230): schakelaar bij AI & Agents slaat meteen op", async () => {

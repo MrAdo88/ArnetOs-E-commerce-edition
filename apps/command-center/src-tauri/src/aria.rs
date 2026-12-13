@@ -75,12 +75,13 @@ pub fn aria_search_files(query: String) -> Result<Vec<FoundFile>, String> {
     aria_acties::search_files(&query)
 }
 
-/// Een gevonden document, foto, video of geluid openen (nooit programma's of scripts).
+/// Een gevonden document, foto, video of geluid openen (nooit programma's of scripts). B483: met volledige toegang elk
+/// bestand buiten systeemmappen; een installer of script alleen met `confirmed` (de klik op Toch openen).
 #[tauri::command]
-pub fn aria_open_file(path: String) -> Result<String, String> {
+pub fn aria_open_file(path: String, confirmed: Option<bool>) -> Result<String, String> {
     let p = paths()?;
     aria_acties::check(&p, &store::load_settings(&p)?, "navigeren")?;
-    let file = aria_acties::openable(&path)?;
+    let file = aria_acties::openable_toegang(&path, confirmed.unwrap_or(false))?;
     crate::openen::open(&file).map_err(|e| format!("Je computer kon het bestand niet openen: {e}"))?;
     Ok(file.to_string_lossy().to_string())
 }
@@ -108,6 +109,20 @@ pub async fn aria_launch_app(id: String) -> Result<LaunchResult, String> {
 }
 
 /// Toestaan (of intrekken) dat ARIA dit programma mag starten. Alleen vanuit ARNET zelf.
+/// B483: staat volledige toegang aan (tot ARNET afsluit; de noodstop zet hem uit)?
+#[tauri::command]
+pub fn aria_full_access() -> Result<bool, String> {
+    Ok(arnet_core::volledige_toegang::actief(&paths()?))
+}
+
+/// B483: volledige toegang aan- of uitzetten. Alleen vanuit je eigen bericht of klik in de chat (de app stuurt nooit
+/// een verzoek van de AI hierheen); aan kan niet met de noodstop aan, uit kan altijd.
+#[tauri::command]
+pub fn aria_set_full_access(on: bool, source: String) -> Result<bool, String> {
+    let bron: String = source.chars().filter(|c| !c.is_control()).take(80).collect();
+    arnet_core::volledige_toegang::zet(&paths()?, on, &format!("chat: {bron}"))
+}
+
 #[tauri::command]
 pub fn aria_allow_app(id: String, allow: bool) -> Result<Vec<String>, String> {
     desktop_apps::set_allowed(&paths()?, &id, allow)
@@ -245,7 +260,7 @@ pub async fn aria_open_with(app_id: String, path: String) -> Result<LaunchResult
         let p = paths()?;
         let settings = store::load_settings(&p)?;
         aria_acties::check(&p, &settings, "navigeren")?;
-        let file = aria_acties::openable(&path)?;
+        let file = aria_acties::openable_toegang(&path, false)?;
         let app = desktop_apps::find(&app_id).ok_or("Dit programma staat niet (meer) op deze computer")?;
         desktop_apps::open_file(&app, &settings.aria_apps_allowed, &file, std::time::Duration::from_secs(10))
     })

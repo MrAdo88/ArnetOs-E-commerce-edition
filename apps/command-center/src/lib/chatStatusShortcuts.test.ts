@@ -1,6 +1,17 @@
-// B434/B435: directe 0-token ARIA-chatoverzichten voor verlopen regels, facturen, offertes en klantvragen.
+// B434/B435/B457/B461/B481: directe 0-token ARIA-chatoverzichten voor verlopen regels, facturen, offertes, klantvragen, btw, uren, inkoop, bank en dropshipping.
 import { describe, expect, it } from "vitest";
-import { createMockBackend, vraagtOpenKlantvragen, vraagtOpenstaandeFacturen, vraagtOpenstaandeOffertes, vraagtVerlopenRegels } from "./mock";
+import {
+  createMockBackend,
+  vraagtBankOverzicht,
+  vraagtBtwOverzicht,
+  vraagtDropshippingOverzicht,
+  vraagtInkoopfacturen,
+  vraagtOpenKlantvragen,
+  vraagtOpenstaandeFacturen,
+  vraagtOpenstaandeOffertes,
+  vraagtUrenOverzicht,
+  vraagtVerlopenRegels,
+} from "./mock";
 
 function daysAgo(days: number): string {
   const d = new Date(Date.now() - days * 86_400_000);
@@ -104,5 +115,145 @@ describe("B434: 0-token ARIA-chatoverzichten voor verlopen regels en openstaande
 
     const noSupport = await backend.assistantAsk("aria", null, "Zijn er open klantvragen?");
     expect(noSupport.messages.at(-1)?.content).toContain("geen open klantvragen");
+  });
+
+  it("B457: herkent vragen over btw-overzicht en uren zonder valse positieven op algemene belasting- of tariefvragen", async () => {
+    expect(vraagtBtwOverzicht("Hoe staat mijn btw dit kwartaal?")).toBe(true);
+    expect(vraagtBtwOverzicht("Toon mijn btw-overzicht")).toBe(true);
+    expect(vraagtBtwOverzicht("What is my VAT overview?")).toBe(true);
+    expect(vraagtBtwOverzicht("Hoeveel btw betaal ik in Nederland op kleding?")).toBe(false);
+    expect(vraagtBtwOverzicht("Wat is het btw-tarief op boeken?")).toBe(false);
+    expect(vraagtBtwOverzicht("Bereken 21% btw op €49,95")).toBe(false);
+
+    expect(vraagtUrenOverzicht("Hoeveel uren heb ik deze week gewerkt?")).toBe(true);
+    expect(vraagtUrenOverzicht("Welke uren zijn nog niet gefactureerd?")).toBe(true);
+    expect(vraagtUrenOverzicht("Show my unbilled hours")).toBe(true);
+    expect(vraagtUrenOverzicht("Hoe bereken ik mijn uurtarief?")).toBe(false);
+    expect(vraagtUrenOverzicht("Start timer voor Molen")).toBe(false);
+
+    const backend = createMockBackend();
+    const emptyVat = await backend.assistantAsk("aria", null, "Hoe staat mijn btw dit kwartaal?");
+    expect(emptyVat.messages.at(-1)?.content).toContain("nog geen boekingen");
+
+    await backend.bookkeepingAdd({
+      day: daysAgo(0),
+      kind: "inkomst",
+      category: "Verkoop",
+      description: "Webshop bestelling",
+      gross_cents: 12100,
+      vat_code: "hoog",
+    });
+    const filledVat = await backend.assistantAsk("aria", null, "Toon mijn btw-overzicht");
+    expect(filledVat.messages.at(-1)?.content).toMatch(/Saldo te betalen:\*\* €\s?21,00/);
+
+    await backend.hoursAdd({
+      day: daysAgo(0),
+      client: "Molen Studio",
+      project: "Website",
+      description: "Bouw",
+      minutes: 120,
+      rate_cents: 8500,
+    });
+    const hours = await backend.assistantAsk("aria", null, "Welke uren zijn nog niet gefactureerd?");
+    expect(hours.messages.at(-1)?.content).toContain("Molen Studio");
+    expect(hours.messages.at(-1)?.content).toMatch(/€\s?170,00/);
+
+    const briefing = await backend.briefingRefreshNow();
+    expect(briefing.text).toMatch(/Nog niet gefactureerde uren: €\s?170,00/);
+  });
+
+  it("B461: herkent vragen over inkoopfacturen en bankoverzicht zonder valse positieven", async () => {
+    expect(vraagtInkoopfacturen("Welke inkoopfacturen zijn te laat?")).toBe(true);
+    expect(vraagtInkoopfacturen("Welke inkoopfacturen moet ik betalen?")).toBe(true);
+    expect(vraagtInkoopfacturen("Which bills are overdue?")).toBe(true);
+    expect(vraagtInkoopfacturen("Betaal de inkoopfactuur van Kantoorhuis")).toBe(false);
+    expect(vraagtInkoopfacturen("Wat zijn inkoopfacturen?")).toBe(false);
+    expect(vraagtOpenstaandeFacturen("Welke inkoopfacturen zijn te laat?")).toBe(false);
+
+    expect(vraagtBankOverzicht("Hoe staat mijn bank?")).toBe(true);
+    expect(vraagtBankOverzicht("Zijn er onverwerkte bankmutaties?")).toBe(true);
+    expect(vraagtBankOverzicht("Show my bank overview")).toBe(true);
+    expect(vraagtBankOverzicht("Importeer bankafschrift van ING")).toBe(false);
+    expect(vraagtBankOverzicht("Maak 100 euro over via de bank")).toBe(false);
+
+    const backend = createMockBackend();
+    const emptyPurchases = await backend.assistantAsk("aria", null, "Welke inkoopfacturen zijn te laat?");
+    expect(emptyPurchases.messages.at(-1)?.content).toContain("geen onbetaalde inkoopfacturen");
+
+    const sup = await backend.relationCreate({
+      kind: "leverancier",
+      name: "Kantoorhuis & Co",
+      contact: "",
+      email: "factuur@kantoorhuis.nl",
+      phone: "",
+      address: "Werkstraat 1",
+      kvk: "",
+      vat_id: "",
+      iban: "NL20INGB0001234567",
+      payment_days: 14,
+      notes: "",
+    });
+    await backend.purchaseCreate({
+      relation_id: sup.id,
+      number: "KH-501",
+      invoice_date: daysAgo(30),
+      due_date: daysAgo(5),
+      description: "Papier",
+      lines: [{ description: "Dozen", category: "Inkoop", net_cents: 10000, vat_code: "hoog", vat_cents: null }],
+    });
+    const filledPurchases = await backend.assistantAsk("aria", null, "Welke inkoopfacturen zijn te laat?");
+    expect(filledPurchases.messages.at(-1)?.content).toContain("Kantoorhuis & Co");
+    expect(filledPurchases.messages.at(-1)?.content).toContain("KH-501");
+    expect(filledPurchases.messages.at(-1)?.content).toContain("ARNET betaalt inkoopfacturen nooit zelf");
+
+    const emptyBank = await backend.assistantAsk("aria", null, "Hoe staat mijn bank?");
+    expect(emptyBank.messages.at(-1)?.content).toContain("nog geen bankafschriften");
+
+    const csv =
+      `"Datum";"Naam / Omschrijving";"Rekening";"Tegenrekening";"Code";"Af Bij";"Bedrag (EUR)";"Mutatiesoort";"Mededelingen";"Saldo na mutatie";"Tag"\n` +
+      `"20261021";"Klant X";"NL69INGB0123456789";"NL02RABO0123456789";"OV";"Bij";"100,00";"Overschrijving";"Betaling";"1.000,00";""\n` +
+      `"20261022";"KPN";"NL69INGB0123456789";"NL25ABNA0123456789";"IC";"Af";"45,00";"Incasso";"Telefoon";"955,00";""\n`;
+    await backend.bankImport(btoa(csv));
+    const filledBank = await backend.assistantAsk("aria", null, "Zijn er onverwerkte bankmutaties?");
+    expect(filledBank.messages.at(-1)?.content).toContain("NL69INGB0123456789");
+    expect(filledBank.messages.at(-1)?.content).toContain("2 (1 bij, 1 af)");
+
+    const briefing = await backend.briefingRefreshNow();
+    expect(briefing.text).toContain("Te late inkoopfacturen: 1");
+    expect(briefing.text).toContain("Onverwerkte bankmutaties: 2 (1 bij, 1 af)");
+  });
+
+  it("B481: herkent vragen over dropshipping-overzicht en toont bestellingen, marges en briefing zonder valse positieven", async () => {
+    expect(vraagtDropshippingOverzicht("Hoe staat mijn dropshipping?")).toBe(true);
+    expect(vraagtDropshippingOverzicht("Welke bestellingen moet ik nog bestellen?")).toBe(true);
+    expect(vraagtDropshippingOverzicht("Welke producten hebben een lage marge?")).toBe(true);
+    expect(vraagtDropshippingOverzicht("Show my dropshipping overview")).toBe(true);
+    expect(vraagtDropshippingOverzicht("Bestel bij AliExpress voor #1004")).toBe(false);
+    expect(vraagtDropshippingOverzicht("Zoek een leverancier voor hoesjes")).toBe(false);
+    expect(vraagtDropshippingOverzicht("Wat is dropshipping?")).toBe(false);
+
+    const backend = createMockBackend();
+    const unsynced = await backend.assistantAsk("aria", null, "Hoe staat mijn dropshipping?");
+    expect(unsynced.messages.at(-1)?.content).toContain("nog niet gesynchroniseerd");
+
+    const s = await backend.getSettings();
+    await backend.saveSettings({ ...s, shopify_shop: "testwinkel.myshopify.com" });
+    await backend.shopifySyncNow();
+    await backend.financeSetCost("1", 1900);
+    await backend.dropshipSetSupplier("1", {
+      supplier: "AliExpress",
+      url: "https://aliexpress.com/item/1",
+      shipping_cents: 250,
+      lead_days: 7,
+    });
+
+    const synced = await backend.assistantAsk("aria", null, "Hoe staat mijn dropshipping?");
+    expect(synced.messages.at(-1)?.content).toContain("#1004");
+    expect(synced.messages.at(-1)?.content).toContain("Bamboe telefoonhoes");
+    expect(synced.messages.at(-1)?.content).toContain("ARNET bestelt nooit zelf bij leveranciers");
+
+    const briefing = await backend.briefingRefreshNow();
+    expect(briefing.text).toContain("Dropshipping-bestellingen: 1 open");
+    expect(briefing.text).toContain("Dropshipping marge-aandacht: 1 product(en) (Bamboe telefoonhoes)");
   });
 });

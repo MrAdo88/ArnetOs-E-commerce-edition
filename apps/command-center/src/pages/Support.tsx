@@ -105,6 +105,7 @@ export function Support() {
   const list = usePolled(useCallback(() => backend.supportList(), [backend]), 10000);
   const status = usePolled(useCallback(() => backend.supportStatus(), [backend]), 30000);
   const [open, setOpen] = useState<number | null>(null);
+  const [onlyAction, setOnlyAction] = useState(false);
   const [feedback, setFeedback] = useState<Feedback>(null);
   const [busy, setBusy] = useState(false);
 
@@ -122,7 +123,20 @@ export function Support() {
     }
   };
 
-  const selected = list.data?.find((m) => m.id === open) ?? null;
+  const allMessages = list.data ?? [];
+  const uncertain = allMessages.filter((m) => m.status === "onzeker");
+  const needsReview = allMessages.filter((m) => m.status === "nieuw" || m.status === "concept");
+  const actionMessages = [...uncertain, ...needsReview];
+  const visibleMessages = onlyAction && actionMessages.length > 0 ? actionMessages : allMessages;
+  const actionDetails = [
+    uncertain.length
+      ? `${uncertain.length} met onzekere verzending (kijk eerst in je verzonden mail)`
+      : null,
+    needsReview.length
+      ? `${needsReview.length} wachtend op controle`
+      : null,
+  ].filter(Boolean);
+  const selected = allMessages.find((m) => m.id === open) ?? null;
 
   return (
     <div className="stack">
@@ -136,6 +150,24 @@ export function Support() {
           <RefreshCw size={16} aria-hidden /> Nu ophalen
         </button>
       </div>
+
+      {actionMessages.length > 0 && (
+        <div className="card warning stack" role="status" aria-label="Klantvragen die aandacht vragen">
+          <div className="row between wrap">
+            <div>
+              <strong>
+                {actionMessages.length === 1
+                  ? "1 klantvraag vraagt aandacht"
+                  : `${actionMessages.length} klantvragen vragen aandacht`}
+              </strong>
+              <p className="muted">{actionDetails.join(" · ")}.</p>
+            </div>
+            <button type="button" className="btn ghost" onClick={() => setOnlyAction((v) => !v)}>
+              {onlyAction ? "Alle klantvragen tonen" : "Alleen actie nodig tonen"}
+            </button>
+          </div>
+        </div>
+      )}
 
       {status.data && !status.data.configured && (
         <div className="card warning" role="note">
@@ -157,8 +189,10 @@ export function Support() {
       {selected && <Detail m={selected} onDone={list.reload} />}
 
       <section>
-        <h2 className="section-title">Klantvragen</h2>
-        {list.data?.length ? (
+        <h2 className="section-title">
+          {onlyAction && actionMessages.length > 0 ? `Klantvragen die aandacht vragen (${actionMessages.length})` : "Klantvragen"}
+        </h2>
+        {allMessages.length ? (
           <table className="log-table">
             <thead>
               <tr>
@@ -171,7 +205,7 @@ export function Support() {
               </tr>
             </thead>
             <tbody>
-              {list.data.map((m) => (
+              {visibleMessages.map((m) => (
                 <tr key={m.id} className={m.id === open ? "selected-row" : undefined}>
                   <td className="nowrap">{formatDateTime(m.received_at)}</td>
                   <td>{m.from_name || m.from_addr}</td>

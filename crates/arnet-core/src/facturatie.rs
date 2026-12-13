@@ -242,6 +242,7 @@ pub fn vraagt_openstaande_facturen(text: &str) -> bool {
     if [
         "maak een", "schrijf een", "hoe maak", "hoe werkt", "wat moet er op", "wat is een", "uitleg", "stuur een", "verstuur een",
         "create an", "make an", "how do i", "how does", "send a", "what should be on",
+        "inkoopfactu", "crediteur", "supplier invoice", "purchase invoice",
     ]
     .iter()
     .any(|p| t.contains(p))

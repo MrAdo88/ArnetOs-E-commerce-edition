@@ -20,6 +20,8 @@ const KIND: Record<string, string> = {
   werk: "Opdracht",
   koppeling: "Koppeling",
   regel: "Regel",
+  offerte: "Offerte",
+  inkoop: "Inkoop",
 };
 
 const STATUS: Record<NotificationStatus, { label: string; tone: string }> = {

@@ -433,6 +433,9 @@ pub fn browser_go(app: AppHandle, label: String, input: String) -> Result<(), St
     w.navigate(parsed).map_err(|e| e.to_string())
 }
 
+const SCROLL_OMLAAG: &str = "window.scrollBy({top: Math.round(innerHeight * 0.8), behavior: 'smooth'})";
+const SCROLL_OMHOOG: &str = "window.scrollBy({top: -Math.round(innerHeight * 0.8), behavior: 'smooth'})";
+
 #[tauri::command]
 pub fn browser_action(app: AppHandle, label: String, action: String) -> Result<(), String> {
     let w = window(&app, &label)?;
@@ -440,6 +443,9 @@ pub fn browser_action(app: AppHandle, label: String, action: String) -> Result<(
         "terug" => w.eval("history.back()").map_err(|e| e.to_string()),
         "vooruit" => w.eval("history.forward()").map_err(|e| e.to_string()),
         "herladen" => w.eval("location.reload()").map_err(|e| e.to_string()),
+        // B482: ARIA scrolt in ARNET's eigen browser (vaste stap, geen vrije code).
+        "omlaag" => w.eval(SCROLL_OMLAAG).map_err(|e| e.to_string()),
+        "omhoog" => w.eval(SCROLL_OMHOOG).map_err(|e| e.to_string()),
         "voorgrond" => w.set_focus().map_err(|e| e.to_string()),
         "sluiten" => w.close().map_err(|e| e.to_string()),
         other => Err(format!("Onbekende actie: {other}")),
@@ -723,6 +729,8 @@ fn embed_action(app: AppHandle, label: String, action: String) -> Result<(), Str
         "terug" => v.eval("history.back()").map_err(|e| e.to_string()),
         "vooruit" => v.eval("history.forward()").map_err(|e| e.to_string()),
         "herladen" => v.eval("location.reload()").map_err(|e| e.to_string()),
+        "omlaag" => v.eval(SCROLL_OMLAAG).map_err(|e| e.to_string()),
+        "omhoog" => v.eval(SCROLL_OMHOOG).map_err(|e| e.to_string()),
         "sluiten" => {
             remove();
             v.close().map_err(|e| e.to_string())

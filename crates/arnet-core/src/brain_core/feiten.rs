@@ -34,6 +34,8 @@ pub struct Onderwerpen {
     pub bestverkocht: bool,
     pub broncode: bool,
     pub hardware: bool,
+    /// Programma's op de computer bedienen met muis en toetsenbord.
+    pub bediening: bool,
 }
 
 /// De echte stand van een verkoopkanaal in één zin: niet gekoppeld, laatste poging mislukt (met de
@@ -173,6 +175,9 @@ pub fn verzamel(conn: &Connection, paths: &Paths, settings: &Settings, o: &Onder
         let hw = crate::studio_engine::detect_report(&paths.data_dir);
         out.push(format!("- Hardware van deze computer:\n{}", hw.summary));
     }
+    if o.bediening {
+        out.push(bediening_feit(conn, settings, &crate::desktop_apps::installed()));
+    }
     if out.is_empty() {
         "(geen cijfers nodig voor dit bericht; noem dan ook geen cijfers)".into()
     } else {
@@ -260,6 +265,49 @@ gekoppeld zijn: zeg dat de stand onzeker is en laat de gebruiker kijken bij Inst
     f
 }
 
+
+/// Programma's bedienen met muis en toetsenbord, met de stand van nu. ARIA zei dat dit "geen functie van ARNET" is,
+/// terwijl het sinds B268/B275 bestaat: ze kende het niet en wist niet welke specialist het mag.
+pub(crate) fn bediening_feit(conn: &Connection, settings: &Settings, apps: &[crate::desktop_apps::InstalledApp]) -> String {
+    let edition = crate::edition::current();
+    let wie: Vec<String> = agents::list(conn)
+        .unwrap_or_default()
+        .into_iter()
+        .filter(|a| {
+            a.id != "ceo"
+                && edition.shows(a)
+                && agentconfig::permits(conn, &a.id, "ai", "uitvoeren").unwrap_or(false)
+                && agentconfig::get(conn, &a.id).is_ok_and(|c| crate::werk::mag_bedienen(&c.config))
+        })
+        .map(|a| format!("{} ({})", a.id, a.name))
+        .collect();
+    let namen: Vec<&str> = apps.iter().filter(|a| crate::volledige_toegang::app_mag(&settings.aria_apps_allowed, &a.id) && crate::desktop_apps::nooit_bedienen(&a.name).is_none()).map(|a| a.name.as_str()).collect();
+    let mut mist: Vec<&str> = Vec::new();
+    if !crate::volledige_toegang::bedienen_mag(settings) {
+        mist.push("de schakelaar 'Bediening met muis en toetsenbord' aanzetten bij Instellingen → Computertoegang");
+    }
+    if namen.is_empty() {
+        mist.push("de programma's toestaan bij Instellingen → ARIA-acties");
+    }
+    if wie.is_empty() {
+        mist.push("een agent het recht 'Bestanden op deze computer' (lezen en uitvoeren) geven bij Agents → Instellingen");
+    }
+    format!(
+        "- Programma's op deze computer bedienen (muis, toetsenbord, een beeld van een venster bekijken): {}. Toegestane programma's: {}. Een ander programma staat de gebruiker zelf toe bij Instellingen → ARIA-acties (kies het programma en klik op Toestaan), of door in de chat 'open <programma>' te zeggen en op Toestaan te klikken, of door te typen 'ik keur <programma> goed'. \
+Wil de gebruiker niet elk programma apart toestaan, dan zegt hij in de chat 'geef ARIA volledige toegang': tot ARNET afsluit mag ARIA dan elk programma starten en bedienen en elk bestand openen (installers en scripts vragen nog een klik, systeemmappen en wachtwoordbestanden blijven dicht). Alleen de gebruiker kan dat aanzetten, nooit ARIA zelf. \
+Specialisten die dit mogen: {}.{}",
+        if mist.is_empty() { "klaar voor gebruik" } else { "bestaat, maar kan nu nog niet" },
+        if crate::volledige_toegang::aan() {
+            "alle geïnstalleerde programma's (de gebruiker gaf in de chat volledige toegang, tot ARNET afsluit; terminals en ARNET zelf uitgezonderd)".to_string()
+        } else if namen.is_empty() {
+            "nog geen".to_string()
+        } else {
+            namen.join(", ")
+        },
+        if wie.is_empty() { "nog geen".to_string() } else { wie.join(", ") },
+        if mist.is_empty() { String::new() } else { format!(" De gebruiker moet eerst zelf: {}.", mist.join("; ")) },
+    )
+}
 
 /// B345: hoe ARNET Brain zelf werkt, met de stand van nu. In het gesprek over verbeteren zei ARIA dat ze alleen dit
 /// gesprek onthoudt, niet op gebeurtenissen kan reageren, maar één model kent en dat urenregistratie ontbreekt: allemaal
