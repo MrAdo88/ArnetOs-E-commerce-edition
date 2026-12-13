@@ -1772,7 +1772,7 @@ describe("B483: volledige toegang en toestaan in de chat", () => {
     expect(parseAccessCommand("wat is volledige toegang?")).toBeNull();
     expect(parseAccessCommand("ik wil dat aria volledige toegang heeft")).toBeNull();
   });
-  it("B488: vraagt ARIA zelf een installer te openen, dan komt er een knop en gaat er niets open", async () => {
+  it("B491: vraagt ARIA zelf een installer te openen, dan komt er een knop en gaat er niets open", async () => {
     const mock = createMockBackend();
     await mock.ariaSetFullAccess(true, "test");
     const calls: (boolean | undefined)[] = [];

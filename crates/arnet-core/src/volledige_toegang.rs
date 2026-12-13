@@ -73,7 +73,7 @@ pub fn app_mag(allowed: &[String], app_id: &str) -> bool {
     allowed.iter().any(|a| a == app_id) || aan()
 }
 
-/// Soorten bestanden die ook met volledige toegang eerst een klik vragen: installers en scripts, en (B488) alles wat
+/// Soorten bestanden die ook met volledige toegang eerst een klik vragen: installers en scripts, en (B491) alles wat
 /// een ander programma of script kan starten: snelkoppelingen (een `.lnk` kan naar PowerShell wijzen), Office-bestanden
 /// met macro's, schijfkopieën en instellingenbestanden.
 const VRAAG_EERST: &[&str] = &[
@@ -200,7 +200,7 @@ mod tests {
         let dichte = vec![dicht.canonicalize().unwrap()];
         assert!(matches!(bestand_met(&w(&open, "verhaal.txt"), &dichte), Ok(Bestand::Open(_))));
         assert!(matches!(bestand_met(&w(&open, "onbekend.xyz"), &dichte), Ok(Bestand::Open(_))));
-        // B488: een snelkoppeling of macrobestand kan een script starten: eerst een klik. (Meshy starten gaat via "open Meshy".)
+        // B491: een snelkoppeling of macrobestand kan een script starten: eerst een klik. (Meshy starten gaat via "open Meshy".)
         for n in ["Meshy.lnk", "Factuur.PDF.LNK", "site.url", "brief.docm", "schijf.iso", "stuur.inf"] {
             assert!(matches!(bestand_met(&w(&open, n), &dichte), Ok(Bestand::Bevestigen(_))), "{n}");
         }

@@ -166,7 +166,7 @@ export interface AriaResult {
   work?: number;
   /** Gevonden bestanden (fase 2): de gebruiker kiest zelf welk bestand opengaat. */
   files?: AriaFoundFile[];
-  /** B488: `files` bevat een installer, script of snelkoppeling die pas na de knop "Toch openen" opengaat. */
+  /** B491: `files` bevat een installer, script of snelkoppeling die pas na de knop "Toch openen" opengaat. */
   confirmOpen?: boolean;
   /** B129: knop "Bevestigen" (verplaatsen, hernoemen, sluiten). */
   confirm?: AriaConfirm;
@@ -2510,7 +2510,7 @@ export async function runAriaSteps(steps: AriaStep[], d: AriaDeps): Promise<Aria
           if (res.status === "toestemming") r = { step, outcome: "geblokkeerd", message: res.message, allow: { ...step.app, file: step.file.path } };
           else r = { step, outcome: res.status === "doorgegeven" ? "onbekend" : "gelukt", message: res.message };
         } else {
-          // B488: de knop "Toch openen" is altijd een klik van de gebruiker; hier gaat nooit `confirmed` mee.
+          // B491: de knop "Toch openen" is altijd een klik van de gebruiker; hier gaat nooit `confirmed` mee.
           const opened = await openFoundFile(d.backend, step.file, d.lang, false, false);
           if (opened.confirm) r = { step, outcome: "geblokkeerd", message: opened.message, files: [step.file], confirmOpen: true };
           else if (opened.ok) r = { step, outcome: "onbekend", message: opened.message };
