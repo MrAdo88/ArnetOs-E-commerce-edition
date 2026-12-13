@@ -1633,6 +1633,82 @@ export function vraagtLivestreams(text: string): boolean {
   ].some((p) => t.includes(p));
 }
 
+// B491: "wat staat er op mijn takenlijst?" / "mijn to-do lijst"; zelfde herkenning als `todo::vraagt_takenlijst`.
+export function vraagtTakenlijst(text: string): boolean {
+  const t = text.toLowerCase().replace(/[^\p{L}\p{N}\s-]+/gu, " ").replace(/\s+/g, " ").trim();
+  if (
+    [
+      "voeg ",
+      "toevoegen",
+      "zet op",
+      "zet in",
+      "maak een",
+      "nieuwe taak",
+      "vink",
+      "afvinken",
+      "klaar zetten",
+      "verwijder",
+      "wis ",
+      "schrap",
+      "add ",
+      "create ",
+      "delete ",
+      "remove ",
+      "check off",
+      "mark ",
+      "complete ",
+      "hoe werkt",
+      "wat is een",
+      "uitleg",
+      "how does",
+      "what is a",
+      "factuur",
+      "facturen",
+      "omzet",
+      "offerte",
+      "offertes",
+      "agent",
+      "agents",
+      "team",
+      "specialist",
+      "werkstroom",
+      "goedkeuring",
+      "automatisering",
+      "routine",
+      "klantvraag",
+      "klantvragen",
+    ].some((p) => t.includes(p))
+  ) {
+    return false;
+  }
+  return (
+    [
+      "mijn takenlijst",
+      "op mijn takenlijst",
+      "takenlijst tonen",
+      "toon mijn takenlijst",
+      "wat staat er op mijn takenlijst",
+      "mijn to-do",
+      "mijn todo",
+      "to-do lijst",
+      "todo lijst",
+      "to do lijst",
+      "eigen taken",
+      "mijn taken voor vandaag",
+      "mijn taken van vandaag",
+      "bij mijn taken",
+      "op mijn taken",
+      "mijn open taken",
+      "welke taken heb ik vandaag",
+      "to-do list",
+      "todo list",
+      "my todos",
+      "my to-dos",
+      "my personal tasks",
+    ].some((p) => t.includes(p)) || ["takenlijst", "to-do", "todo", "mijn taken"].includes(t)
+  );
+}
+
 // B395: een antwoord markeren als fout of goed; zelfde regels als `assistent::markering` en `assistent::vraagt_markeringen`.
 export const MARKERING_NAAM = ["Gemarkeerd fout: ", "Gemarkeerd goed: "];
 export function markering(text: string): [boolean, string] | null {
@@ -2289,6 +2365,18 @@ export function createMockBackend(
         .join(", ");
       const more = upcomingStreams.length > 3 ? ` (+${upcomingStreams.length - 3} meer)` : "";
       lines.push(`• Geplande livestreams: ${upcomingStreams.length} (${top}${more})`);
+    }
+    const openTodos = todos.filter((x) => !x.done_at);
+    const overdueTodos = openTodos.filter((x) => x.due && x.due < todayDay);
+    const todayTodos = openTodos.filter((x) => x.due === todayDay);
+    if (overdueTodos.length > 0 || todayTodos.length > 0) {
+      const parts: string[] = [];
+      if (overdueTodos.length > 0) parts.push(`${overdueTodos.length} te laat`);
+      if (todayTodos.length > 0) parts.push(`${todayTodos.length} voor vandaag`);
+      const combined = [...overdueTodos, ...todayTodos];
+      const top = combined.slice(0, 3).map((x) => x.title).join(", ");
+      const more = combined.length > 3 ? ` (+${combined.length - 3} meer)` : "";
+      lines.push(`• Eigen taken (Mijn Taken): ${parts.join(", ")} (${top}${more})`);
     }
     const hour = new Date().getHours();
     const hello = hour >= 5 && hour <= 11 ? "Goedemorgen" : hour >= 12 && hour <= 17 ? "Goedemiddag" : "Goedenavond";
@@ -10943,6 +11031,73 @@ Map: ${folder ?? "~"}
               en
                 ? "ARNET never starts a livestream automatically. Open Shop → Livestream to check off items or monitor OBS."
                 : "ARNET start nooit zelf een livestream. Open Winkel → Livestream om je checklist af te vinken of OBS mee te laten lezen.",
+            );
+            return lines.join("\n");
+          })()) ??
+          (await (async () => {
+            if (!vraagtTakenlijst(t)) return null;
+            const en = /\b(to-do list|todo list|my todos|my to-dos|my personal tasks)\b/i.test(t);
+            const all = await api.todosList();
+            const today = localDay();
+            const overdue = all.filter((x) => !x.done_at && x.due && x.due < today);
+            const dueToday = all.filter((x) => !x.done_at && x.due === today);
+            const upcoming = all.filter((x) => !x.done_at && x.due && x.due > today);
+            const noDue = all.filter((x) => !x.done_at && !x.due);
+            const doneRecent = all.filter((x) => !!x.done_at).length;
+            const open = overdue.length + dueToday.length + upcoming.length + noDue.length;
+            if (open === 0) {
+              let msg = en
+                ? "You currently have no open tasks on **My Tasks**."
+                : "Je hebt op dit moment geen open taken op **Mijn Taken**.";
+              if (doneRecent > 0) {
+                msg += en
+                  ? ` (${doneRecent} completed in the last 7 days.)`
+                  : ` (${doneRecent} afgevinkt in de afgelopen 7 dagen.)`;
+              }
+              msg += en
+                ? " Open **Home → My Tasks** to add tasks."
+                : " Open **Start → Mijn Taken** om een taak toe te voegen.";
+              return msg;
+            }
+            const lines: string[] = [
+              en ? `**My Tasks (${open} open, read-only):**` : `**Mijn Taken (${open} open, alleen gelezen):**`,
+              "",
+            ];
+            if (overdue.length) {
+              lines.push(en ? `**Overdue (${overdue.length}):**` : `**Te laat (${overdue.length}):**`);
+              for (const x of overdue.slice(0, 6)) lines.push(`- ${x.title} (${x.due})`);
+              if (overdue.length > 6) lines.push(en ? `- … +${overdue.length - 6} more` : `- … +${overdue.length - 6} meer`);
+              lines.push("");
+            }
+            if (dueToday.length) {
+              lines.push(en ? `**Due today (${dueToday.length}):**` : `**Voor vandaag (${dueToday.length}):**`);
+              for (const x of dueToday.slice(0, 6)) lines.push(`- ${x.title}`);
+              if (dueToday.length > 6) lines.push(en ? `- … +${dueToday.length - 6} more` : `- … +${dueToday.length - 6} meer`);
+              lines.push("");
+            }
+            if (upcoming.length) {
+              lines.push(en ? `**Upcoming (${upcoming.length}):**` : `**Later gepland (${upcoming.length}):**`);
+              for (const x of upcoming.slice(0, 5)) lines.push(`- ${x.title} (${x.due})`);
+              if (upcoming.length > 5) lines.push(en ? `- … +${upcoming.length - 5} more` : `- … +${upcoming.length - 5} meer`);
+              lines.push("");
+            }
+            if (noDue.length) {
+              lines.push(en ? `**No due date (${noDue.length}):**` : `**Zonder datum (${noDue.length}):**`);
+              for (const x of noDue.slice(0, 5)) lines.push(`- ${x.title}`);
+              if (noDue.length > 5) lines.push(en ? `- … +${noDue.length - 5} more` : `- … +${noDue.length - 5} meer`);
+              lines.push("");
+            }
+            if (doneRecent > 0) {
+              lines.push(
+                en
+                  ? `Recently completed (last 7 days): ${doneRecent}`
+                  : `Recent afgevinkt (afgelopen 7 dagen): ${doneRecent}`,
+              );
+            }
+            lines.push(
+              en
+                ? "ARNET never checks off your personal tasks automatically. Open **Home → My Tasks** to update them."
+                : "ARNET vinkt nooit zelf je eigen taken af. Open **Start → Mijn Taken** om taken af te vinken of toe te voegen.",
             );
             return lines.join("\n");
           })()) ??

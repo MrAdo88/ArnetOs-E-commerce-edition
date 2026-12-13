@@ -1,4 +1,4 @@
-// B434/B435/B457/B461/B481/B487/B490: directe 0-token ARIA-chatoverzichten voor verlopen regels, facturen, offertes, klantvragen, btw, uren, inkoop, bank, dropshipping, contentkalender en livestreams.
+// B434/B435/B457/B461/B481/B487/B490/B491: directe 0-token ARIA-chatoverzichten voor verlopen regels, facturen, offertes, klantvragen, btw, uren, inkoop, bank, dropshipping, contentkalender, livestreams en Mijn Taken.
 import { describe, expect, it } from "vitest";
 import {
   createMockBackend,
@@ -11,6 +11,7 @@ import {
   vraagtOpenKlantvragen,
   vraagtOpenstaandeFacturen,
   vraagtOpenstaandeOffertes,
+  vraagtTakenlijst,
   vraagtUrenOverzicht,
   vraagtVerlopenRegels,
 } from "./mock";
@@ -312,5 +313,41 @@ describe("B434: 0-token ARIA-chatoverzichten voor verlopen regels en openstaande
 
     const briefing = await backend.briefingRefreshNow();
     expect(briefing.text).toContain("Geplande livestreams: 1 (Productlancering Live");
+  });
+
+  it("B491: herkent vragen over Mijn Taken en toont overzicht en briefing zonder agent-taken of schrijfopdrachten te kapen", async () => {
+    expect(vraagtTakenlijst("Wat staat er op mijn takenlijst?")).toBe(true);
+    expect(vraagtTakenlijst("Toon mijn to-do lijst")).toBe(true);
+    expect(vraagtTakenlijst("Welke eigen taken heb ik?")).toBe(true);
+    expect(vraagtTakenlijst("Show my to-do list")).toBe(true);
+    expect(vraagtTakenlijst("mijn taken")).toBe(true);
+    expect(vraagtTakenlijst("Hoe staan mijn facturen en taken?")).toBe(false);
+    expect(vraagtTakenlijst("Welke taken doet mijn team?")).toBe(false);
+    expect(vraagtTakenlijst("Voeg leverancier bellen toe aan mijn takenlijst")).toBe(false);
+    expect(vraagtTakenlijst("Vink mijn taak af")).toBe(false);
+    expect(vraagtTakenlijst("Hoe werkt een takenlijst?")).toBe(false);
+
+    const emptyBackend = createMockBackend("e-commerce", { newUser: true });
+    const empty = await emptyBackend.assistantAsk("aria", null, "Wat staat er op mijn takenlijst?");
+    expect(empty.messages.at(-1)?.content).toContain("geen open taken");
+
+    await emptyBackend.todoAdd("Leverancier bellen", daysAgo(2));
+    await emptyBackend.todoAdd("Facturen nalopen", daysAgo(0));
+    await emptyBackend.todoAdd("Ideeën bundelen", null);
+
+    const filled = await emptyBackend.assistantAsk("aria", null, "Wat staat er op mijn takenlijst?");
+    expect(filled.messages.at(-1)?.content).toContain("Te laat (1)");
+    expect(filled.messages.at(-1)?.content).toContain("Leverancier bellen");
+    expect(filled.messages.at(-1)?.content).toContain("Voor vandaag (1)");
+    expect(filled.messages.at(-1)?.content).toContain("Facturen nalopen");
+    expect(filled.messages.at(-1)?.content).toContain("Zonder datum (1)");
+    expect(filled.messages.at(-1)?.content).toContain("ARNET vinkt nooit zelf je eigen taken af");
+
+    const en = await emptyBackend.assistantAsk("aria", null, "Show my to-do list");
+    expect(en.messages.at(-1)?.content).toContain("My Tasks (3 open, read-only)");
+    expect(en.messages.at(-1)?.content).toContain("Overdue (1)");
+
+    const briefing = await emptyBackend.briefingRefreshNow();
+    expect(briefing.text).toContain("Eigen taken (Mijn Taken): 1 te laat, 1 voor vandaag (Leverancier bellen, Facturen nalopen)");
   });
 });

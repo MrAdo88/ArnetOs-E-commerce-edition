@@ -18,6 +18,13 @@ Legenda: ✅ klaar · 🔄 bezig · ⏳ nog niet gestart · ⛔ geblokkeerd
 
 
 
+## "Mijn Taken" (eigen takenlijst) in 0-token ARIA-chat & CEO-briefing (B491) (13-12)
+
+✅ Gebouwd en lokaal getest (één brein B208, geen nieuwe databasetabel, 0 AI-tokens, alleen lezen; ARNET vinkt nooit zelf je eigen taken af).
+- **Directe 0-token ARIA-chat (`todo.rs`, `assistent.rs`, `mock.ts`):** vragen als *"Wat staat er op mijn takenlijst?"*, *"Toon mijn to-do lijst"* en *"Welke eigen taken heb ik?"* tonen direct het overzicht uit SQLite (**Te laat**, **Voor vandaag**, **Later gepland**, **Zonder datum**); agent-/teamvragen, gecombineerde vragen en schrijfopdrachten gaan normaal door.
+- **CEO-briefing (`ceo::facts`, `mock.ts`):** vermeldt te late en vandaag vervallende eigen taken (toekomstige en ongedateerde taken blijven buiten de briefing om ruis te voorkomen).
+- **Lokaal getest:** Rust-kerntests (`todo::tests` 2/2, `ceo::tests` 17/17, `assistent::tests` 95/95), `clippy --lib --tests -- -D warnings`, Tauri `cargo check`, `tsc --noEmit`, Vitest (`chatStatusShortcuts.test.ts` 9/9) en `vite build` (`6,21 s`). Niet live getest in de gebouwde desktop-app.
+
 ## Neural FastPath laat zien wat het oplevert (B495) (13-12)
 
 **Veranderd:** AI Connect → "Geheugen en snelheid" toont nu ook hoeveel vragen ARNET zonder AI beantwoordde, hoe vaak een eerder
