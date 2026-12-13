@@ -608,7 +608,7 @@ export const en: Record<Key, string> = {
   "review.used": "Improved version put in the draft: {title}",
   "review.restored": "Original draft restored: {title}",
   "review.setting.title": "ARIA checks drafts",
-  "review.setting.help": "Off by default. On = ARIA checks every new text draft (email, post, reply to a customer) once against your approved preferences and shop rules, before you see it here. That costs one AI request per draft (with \"free AI only\" only with a local model). Nothing is sent; you approve yourself.",
+  "review.setting.help": "Off by default. On = ARIA checks a new draft as soon as it is ready; you can already decide in the meantime. This only applies to emails, Facebook/Instagram posts and replies to customers; other drafts are not checked. ARIA uses your approved preferences and shop rules. That costs one AI request per draft (with \"free AI only\" only with a local model). Nothing is sent; you approve yourself. ARNET drops an improved version with new numbers, amounts, links, dates or promises, but always read along yourself: that check does not recognise other new facts.",
   "review.setting.limit": "At most this many drafts per day",
   "review.setting.save": "Save",
   "review.setting.on": "ARIA checks new drafts (at most {limit} per day).",

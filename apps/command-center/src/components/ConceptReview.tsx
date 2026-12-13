@@ -40,9 +40,11 @@ export function ConceptReviewNote({ approval, onChanged }: ConceptReviewNoteProp
   };
 
   const waiting = approval.status === "wacht";
+  // "In orde" en een verbeterde versie horen niet samen (de kern stuurt dat ook niet): alleen bij punten.
+  const improved = n.status === "punten" ? n.verbeterd : null;
   return (
     <div className={`concept-review ${n.status}`} role="group" aria-label={t("review.title")}>
-      {n.status === "bezig" ? (
+      {n.status === "bezig" || n.status === "loopt" ? (
         <p className="concept-review-head muted">
           <Sparkles size={14} aria-hidden /> {t("review.checking")}
         </p>
@@ -66,13 +68,13 @@ export function ConceptReviewNote({ approval, onChanged }: ConceptReviewNoteProp
             </ul>
           )}
           {n.reden && <p className="muted small-text">{n.reden}</p>}
-          {n.verbeterd && !n.vervangen && (
+          {improved && !n.vervangen && (
             <details className="concept-review-improved">
               <summary>{t("review.improved")}</summary>
-              <p className="pre-line small-text">{n.verbeterd}</p>
+              <p className="pre-line small-text">{improved}</p>
             </details>
           )}
-          {waiting && n.verbeterd && !n.vervangen && (
+          {waiting && improved && !n.vervangen && (
             <div className="concept-review-actions">
               <button type="button" className="btn ghost small" disabled={busy} onClick={() => void act(true)}>
                 <Sparkles size={13} aria-hidden /> {t("review.use")}

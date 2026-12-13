@@ -372,8 +372,8 @@ export interface Approval {
   demo: boolean;
 }
 
-/** Status van ARIA's nakijkronde: bezig (ARIA kijkt dit na…), ok (in orde), punten, niet (niet nagekeken, met reden). */
-export type ConceptReviewStatus = "bezig" | "ok" | "punten" | "niet";
+/** Status van ARIA's nakijkronde: bezig/loopt (ARIA kijkt dit na…), ok (in orde), punten, niet (niet nagekeken, met reden). */
+export type ConceptReviewStatus = "bezig" | "loopt" | "ok" | "punten" | "niet";
 
 /** Uitkomst van ARIA's nakijkronde, gelijk aan `nakijken::Nakijk` in de kern. */
 export interface ConceptReview {

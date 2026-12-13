@@ -362,4 +362,49 @@ describe("Directe goedkeurings-popup op het scherm (B390)", () => {
     fireEvent.click(screen.getByRole("button", { name: "Bekijk bij Geheugen" }));
     await waitFor(() => expect(screen.queryByText("ARIA stelt voor dit te onthouden: bekijk het bij Geheugen.")).toBeNull());
   });
+
+  // ARIA kijkt concepten na (B489): het nakijkblok staat ook in de popup en in de rechterkolom van het gesprek.
+  async function metNagekekenMail() {
+    const backend = createMockBackend();
+    await backend.saveSettings({ ...(await backend.getSettings()), youtube_client_id: "demo-client", aria_nakijken: true });
+    await backend.appsConnect("google");
+    await backend.appsProposeMail("google", "klant@voorbeeld.nl", "Bestelling", "Beste klant, je pakket komt morgen.", null);
+    return backend;
+  }
+
+  it("ARIA kijkt concepten na: de popup toont de uitkomst en 'Verbeterde versie gebruiken' vervangt alleen het concept", async () => {
+    const backend = await metNagekekenMail();
+    render(<App backend={backend} />);
+    await screen.findByText("Systeemstatus");
+    const dialog = within(await screen.findByRole("dialog", { name: "Directe goedkeuring gevraagd" }));
+    expect(dialog.getByText("Mail versturen aan klant@voorbeeld.nl")).toBeTruthy();
+    const review = within(dialog.getByRole("group", { name: "ARIA keek dit na" }));
+    expect(review.getByText(/demo: voorbeeldvoorkeur, niet echt nagekeken/)).toBeTruthy();
+    fireEvent.click(review.getByRole("button", { name: "Verbeterde versie gebruiken" }));
+    expect(await dialog.findByText("De verbeterde versie staat nu in het concept (nog niet goedgekeurd).")).toBeTruthy();
+    const a = (await backend.listApprovals(null, 100)).find((x) => x.title === "Mail versturen aan klant@voorbeeld.nl")!;
+    expect([a.status, a.nakijk?.vervangen]).toEqual(["wacht", true]);
+    expect(a.detail.endsWith("Hartelijke groet")).toBe(true);
+  });
+
+  it("ARIA kijkt concepten na: de rechterkolom toont de uitkomst, en 'ARIA kijkt dit na…' zolang de vraag loopt", async () => {
+    const backend = await metNagekekenMail();
+    const lopend: Approval = {
+      id: 998, task_id: 0, agent_id: "assistent", agent_name: "Assistent", kind: "actie", title: "Mail versturen aan wacht@voorbeeld.nl",
+      detail: "Beste klant, even geduld.", amount_cents: null, platform: null, platform_label: null, status: "wacht", reason: null,
+      created_at: new Date().toISOString(), decided_at: null, decided_by: null, executed_at: null, demo: false,
+      nakijk: { status: "loopt", punten: [], verbeterd: null, reden: null, at: null, vervangen: false },
+    };
+    const origList = backend.listApprovals.bind(backend);
+    vi.spyOn(backend, "listApprovals").mockImplementation(async (status, limit) => {
+      const base = await origList(status, limit);
+      return status && status !== "wacht" ? base : [lopend, ...base];
+    });
+    const { panel } = await openSessionsWith(backend);
+    const kaart = (titel: string) => within((panel.getAllByText(titel)[0].closest(".ses-approval-card") as HTMLElement));
+    await panel.findAllByText("Mail versturen aan klant@voorbeeld.nl");
+    expect(kaart("Mail versturen aan klant@voorbeeld.nl").getByRole("group", { name: "ARIA keek dit na" })).toBeTruthy();
+    expect(kaart("Mail versturen aan klant@voorbeeld.nl").getByText(/demo: voorbeeldvoorkeur/)).toBeTruthy();
+    expect(kaart("Mail versturen aan wacht@voorbeeld.nl").getByText("ARIA kijkt dit na…")).toBeTruthy();
+  });
 });

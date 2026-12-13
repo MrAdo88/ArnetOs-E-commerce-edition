@@ -614,7 +614,7 @@ export const nl = {
   "review.used": "Verbeterde versie in het concept gezet: {title}",
   "review.restored": "Oorspronkelijk concept teruggezet: {title}",
   "review.setting.title": "ARIA kijkt concepten na",
-  "review.setting.help": "Standaard uit. Aan = ARIA kijkt elk nieuw tekstconcept (mail, bericht, antwoord aan een klant) één keer na met je goedgekeurde voorkeuren en winkelregels, voordat jij het hier ziet. Dat kost één AI-vraag per concept (met \"alleen gratis AI\" alleen met een lokaal model). Er wordt niets verstuurd; goedkeuren doe je zelf.",
+  "review.setting.help": "Standaard uit. Aan = ARIA kijkt een nieuw concept na zodra het klaarstaat; je kunt intussen al beslissen. Dat geldt alleen voor mails, Facebook-/Instagram-berichten en antwoorden aan klanten; andere concepten worden niet nagekeken. ARIA gebruikt je goedgekeurde voorkeuren en winkelregels. Dat kost één AI-vraag per concept (met \"alleen gratis AI\" alleen met een lokaal model). Er wordt niets verstuurd; goedkeuren doe je zelf. Een verbeterde versie met nieuwe getallen, bedragen, links, data of beloftes laat ARNET weg, maar lees altijd zelf mee: andere nieuwe feiten herkent die controle niet.",
   "review.setting.limit": "Hoogstens zoveel concepten per dag",
   "review.setting.save": "Bewaren",
   "review.setting.on": "ARIA kijkt nieuwe concepten na (hoogstens {limit} per dag).",

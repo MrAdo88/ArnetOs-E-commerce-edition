@@ -1846,16 +1846,39 @@ describe("Command Center", () => {
     expect(log.some((l) => l.action === "Concept nagekeken" && !l.detail.includes("pakket"))).toBe(true);
   });
 
-  it("ARIA kijkt concepten na: noodstop en uitgaven worden niet nagekeken, ook niet in de demo", async () => {
+  it("ARIA kijkt concepten na (demo volgt de kern): noodstop laat wachten, uitgaven nooit, daglimiet, alleen gratis AI, controles", async () => {
     const backend = createMockBackend();
-    await backend.saveSettings({ ...(await backend.getSettings()), youtube_client_id: "demo-client", aria_nakijken: true });
+    await backend.saveSettings({ ...(await backend.getSettings()), youtube_client_id: "demo-client", aria_nakijken: true, aria_nakijken_daglimiet: 2 });
     await backend.appsConnect("google");
+    const zoek = async (to: string) => (await backend.listApprovals(null, 100)).find((x) => x.title === `Mail versturen aan ${to}`)!;
+    // Noodstop: het concept blijft wachten en wordt daarna nagekeken.
     await backend.setEmergencyStop(true, "test");
     await backend.appsProposeMail("google", "stop@voorbeeld.nl", "Onderwerp", "Tekst", null);
-    const lijst = await backend.listApprovals(null, 100);
-    const stop = lijst.find((x) => x.title === "Mail versturen aan stop@voorbeeld.nl")!;
-    expect([stop.nakijk?.status, stop.nakijk?.reden]).toEqual(["niet", "noodstop actief, er ging geen AI-vraag uit"]);
-    expect(lijst.filter((x) => x.kind === "uitgave").every((x) => !x.nakijk)).toBe(true);
+    expect((await zoek("stop@voorbeeld.nl")).nakijk?.status).toBe("bezig");
+    await backend.setEmergencyStop(false, "");
+    expect((await zoek("stop@voorbeeld.nl")).nakijk?.status).toBe("punten");
+    expect((await backend.listApprovals(null, 100)).filter((x) => x.kind === "uitgave").every((x) => !x.nakijk)).toBe(true);
+    // Daglimiet 2 (één gebruikt): de derde is eerlijk niet nagekeken.
+    await backend.appsProposeMail("google", "twee@voorbeeld.nl", "Onderwerp", "Tekst", null);
+    expect((await zoek("twee@voorbeeld.nl")).nakijk?.status).toBe("punten");
+    await backend.appsProposeMail("google", "drie@voorbeeld.nl", "Onderwerp", "Tekst", null);
+    expect((await zoek("drie@voorbeeld.nl")).nakijk?.reden).toBe("daglimiet van 2 per dag bereikt");
+    // Alleen gratis AI: kijkt naar het model van de agent (standaard = de AI uit Instellingen).
+    await backend.saveSettings({ ...(await backend.getSettings()), aria_nakijken_daglimiet: 20, ai_local_only: true, ai_provider: "openai" });
+    await backend.appsProposeMail("google", "lokaal@voorbeeld.nl", "Onderwerp", "Tekst", null);
+    expect((await zoek("lokaal@voorbeeld.nl")).nakijk?.reden).toMatch(/alleen gratis AI/);
+    await backend.saveSettings({ ...(await backend.getSettings()), ai_provider: "ollama" });
+    await backend.appsProposeMail("google", "ollama@voorbeeld.nl", "Onderwerp", "Tekst", null);
+    const o = await zoek("ollama@voorbeeld.nl");
+    expect(o.nakijk?.status).toBe("punten");
+    // Terugzetten geeft het origineel byte voor byte terug, ook met witruimte aan het begin; de kaart toont de echte tekst.
+    await backend.appsProposeMail("google", "ruimte@voorbeeld.nl", "Onderwerp", "Beste klant,\n\nTot snel.", null);
+    const r = await zoek("ruimte@voorbeeld.nl");
+    const voor = r.detail;
+    const na = await backend.conceptUseImproved(r.id);
+    expect(na.detail.endsWith("Hartelijke groet")).toBe(true);
+    const terug = await backend.conceptRestoreOriginal(r.id);
+    expect(terug.detail).toBe(voor);
   });
 
   it("ARIA leert van afwijzen: reden kiezen bij Goedkeuringen, overslaan mag, en na 3× dezelfde reden één herinneringsvoorstel", async () => {

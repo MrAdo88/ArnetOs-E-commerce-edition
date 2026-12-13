@@ -2700,37 +2700,113 @@ export function createMockBackend(
   };
   // ARIA kijkt concepten na (zoals nakijken.rs). Demo: er is geen echte AI. De "nakijkronde" gebeurt bij de volgende keer
   // dat de lijst wordt opgehaald (zoals de runtime in de echte app) en geeft een vaste voorbeelduitkomst die duidelijk als
-  // demo is gemarkeerd. Dezelfde regels: uit = niets; noodstop, daglimiet en "alleen gratis AI" = niet nagekeken; uitgaven
-  // nooit; "Verbeterde versie gebruiken" vervangt alleen het concept en kan terug.
+  // demo is gemarkeerd. Dezelfde regels: alleen mail, Facebook-/Instagram-bericht en klantantwoord; uit = niets; noodstop =
+  // blijft wachten; daglimiet (telt elke AI-vraag, ook een mislukte) en "alleen gratis AI" (model van de agent) = niet
+  // nagekeken; uitgaven nooit; "Verbeterde versie gebruiken" vervangt alleen het concept en kan byte voor byte terug.
   const nakijkOrigineel = new Map<number, { tekst: string; detail: string }>();
-  const conceptBron = (a: Approval): { soort: string; get: () => string; set: (t: string) => void } | null => {
+  const nakijkAiVragen = new Map<number, string>(); // goedkeuring → tijdstip van de (gedemonstreerde) AI-vraag
+  type ConceptBron = { soort: string; max: number; inBytes: boolean; get: () => string; set: (t: string) => boolean };
+  const conceptBron = (a: Approval): ConceptBron | null => {
     if (a.kind !== "actie") return null;
     const act = appActions.find((x) => x.approval_id === a.id);
     if (act) {
-      const veld = act.kind === "mail_versturen" ? "body" : act.kind === "facebook_post" || act.kind === "instagram_post" ? "text" : null;
-      const tekst = veld ? String(act.payload[veld] ?? "").trim() : "";
-      if (!veld || !tekst) return null;
-      return { soort: act.kind === "mail_versturen" ? "mail" : "bericht", get: () => String(act.payload[veld] ?? ""), set: (t) => { act.payload = { ...act.payload, [veld]: t }; act.updated_at = now(); } };
+      const soort: Record<string, [string, string, number]> = { mail_versturen: ["body", "mail", 50_000], facebook_post: ["text", "Facebook-bericht", 5_000], instagram_post: ["text", "Instagram-bericht", 2_200] };
+      const k = soort[act.kind];
+      if (!k || !String(act.payload[k[0]] ?? "").trim()) return null;
+      const [veld, naam, max] = k;
+      return {
+        soort: naam, max, inBytes: false,
+        get: () => String(act.payload[veld] ?? ""),
+        set: (t) => {
+          if (act.status !== "wacht_op_goedkeuring") return false;
+          act.payload = { ...act.payload, [veld]: t };
+          act.updated_at = now();
+          return true;
+        },
+      };
     }
     const sm = support.find((x) => x.id === supportApprovals.get(a.id));
-    if (sm && sm.draft.trim()) return { soort: "antwoord aan een klant", get: () => sm.draft, set: (t) => { sm.draft = t; } };
+    if (sm && sm.draft.trim()) return { soort: "antwoord aan een klant", max: 10_000, inBytes: true, get: () => sm.draft, set: (t) => { if (sm.status !== "wacht") return false; sm.draft = t; return true; } };
     return null;
   };
+  const teLang = (b: ConceptBron, t: string) => (b.inBytes ? new TextEncoder().encode(t).length : [...t].length) > b.max;
   const nakijkAanmelden = (a: Approval) => {
     if (!settings.aria_nakijken || a.status !== "wacht" || a.nakijk || !conceptBron(a)) return;
     a.nakijk = { status: "bezig", punten: [], verbeterd: null, reden: null, at: null, vervangen: false };
   };
+  // Zelfde controle als nakijken::nieuw_in_verbeterd.
+  const NAKIJK_BELOFTES = ["korting", "gratis", "garantie", "garanderen", "garandeer", "beloof", "beloven", "terugbetal", "geld terug", "cadeau", "vergoed", "discount", "free", "guarantee", "promise", "refund", "voucher", "tegoedbon"];
+  const NAKIJK_GETALWOORDEN = ["één", "eén", "twee", "drie", "vier", "vijf", "zes", "zeven", "acht", "negen", "tien", "elf", "twaalf", "dertien", "veertien", "vijftien", "zestien", "zeventien", "achttien", "negentien", "twintig", "dertig", "veertig", "vijftig", "zestig", "zeventig", "tachtig", "negentig", "honderd", "procent", "one", "two", "three", "four", "five", "six", "seven", "eight", "nine", "ten", "eleven", "twelve", "thirteen", "fourteen", "fifteen", "sixteen", "seventeen", "eighteen", "nineteen", "twenty", "thirty", "forty", "fifty", "sixty", "seventy", "eighty", "ninety", "hundred", "percent"];
+  const NAKIJK_TIENTALLEN = ["twintig", "dertig", "veertig", "vijftig", "zestig", "zeventig", "tachtig", "negentig"];
+  const NAKIJK_ONTKENNINGEN = ["niet", "geen", "nooit", "not", "no", "never"];
+  const NAKIJK_DAGEN = ["maandag", "dinsdag", "woensdag", "donderdag", "vrijdag", "zaterdag", "zondag", "januari", "februari", "maart", "april", "mei", "juni", "juli", "augustus", "september", "oktober", "november", "december", "monday", "tuesday", "wednesday", "thursday", "friday", "saturday", "sunday", "january", "february", "march", "may", "june", "july", "august", "october"];
+  const getalWaarden = (token: string): string => {
+    const vast = (heel: string, deel: string) => {
+      const h = heel.replace(/^0+/, "") || "0";
+      const d = deel.replace(/0+$/, "");
+      return d ? `${h}.${d}` : h;
+    };
+    const als = (dec: string): string | null => {
+      const dui = dec === "," ? "." : ",";
+      const i = token.lastIndexOf(dec);
+      const [heel, deel] = i >= 0 ? [token.slice(0, i), token.slice(i + 1)] : [token, ""];
+      if (heel.includes(dec) || !/^\d*$/.test(deel)) return null;
+      const g = heel.split(dui);
+      if (g.length > 1 && (!g[0] || g[0].length > 3 || g.slice(1).some((x) => x.length !== 3))) return null;
+      return vast(g.join(""), deel);
+    };
+    return [...new Set([als(","), als(".")].filter((x): x is string => x !== null))].sort().join("|");
+  };
+  const woordenVan = (x: string) => x.toLowerCase().split(/[^\p{L}\p{N}]+/u).filter(Boolean);
+  const vakerIn = (oud: string[], nieuw: string[], lijst: string[], tientallen = false) => {
+    const tel = (w: string[]) => {
+      const m = new Map<string, number>();
+      for (const x of w) {
+        const k = lijst.includes(x) ? x : tientallen ? NAKIJK_TIENTALLEN.find((t) => x.endsWith(t) && x.length > t.length)?.replace(/^/, "…") : undefined;
+        if (k) m.set(k, (m.get(k) ?? 0) + 1);
+      }
+      return m;
+    };
+    const [o, n] = [tel(oud), tel(nieuw)];
+    return [...n].find(([k, c]) => (o.get(k) ?? 0) < c)?.[0] ?? null;
+  };
   const nieuwInVerbeterd = (origineel: string, verbeterd: string): string | null => {
-    const getallen = (x: string) => (x.match(/\d+(?:[.,]\d+)*/g) ?? []).map((g) => g.replace(/[.,]/g, ""));
-    const oud = new Set(getallen(origineel));
-    const nieuw = getallen(verbeterd).filter((g) => !oud.has(g));
-    if (nieuw.length) return `de verbeterde versie bevatte nieuwe getallen of bedragen (${nieuw.slice(0, 3).join(", ")})`;
+    const reeks = (x: string) => (x.match(/\d+(?:[.,]\d+)*/g) ?? []).map((t) => [t, getalWaarden(t)] as const);
+    const [oud, nieuw] = [reeks(origineel), reeks(verbeterd)];
+    const onbekend = nieuw.filter(([, w]) => !oud.some(([, o]) => o === w)).map(([t]) => t);
+    if (onbekend.length) return `de verbeterde versie bevatte nieuwe getallen of bedragen (${onbekend.slice(0, 3).join(", ")})`;
+    let i = 0;
+    for (const [, w] of nieuw) {
+      while (i < oud.length && oud[i][1] !== w) i++;
+      if (i >= oud.length) return "de verbeterde versie zette getallen op een andere plek";
+      i++;
+    }
     const [o, v] = [origineel.toLowerCase(), verbeterd.toLowerCase()];
     for (const teken of ["%", "€", "$", "£"]) if (v.split(teken).length > o.split(teken).length) return `de verbeterde versie bevatte een nieuw bedrag of percentage (${teken})`;
-    const woord = ["korting", "gratis", "garantie", "beloof", "terugbetal", "geld terug", "cadeau", "discount", "free", "refund"].find((w) => v.includes(w) && !o.includes(w));
-    return woord ? `de verbeterde versie bevatte een nieuwe belofte of korting ("${woord}")` : null;
+    const LINK = /(?:https?:\/\/|www\.)[^\s<>()]+|[\w.+-]+@[\w-]+(?:\.[\w-]+)+/gi;
+    const schoon = (l: string) => l.replace(/[.,;:!?]+$/, "").toLowerCase();
+    const links = new Set((origineel.match(LINK) ?? []).map(schoon));
+    const nieuweLink = (verbeterd.match(LINK) ?? []).map(schoon).find((l) => !links.has(l));
+    if (nieuweLink) return `de verbeterde versie bevatte een nieuwe link of nieuw e-mailadres (${nieuweLink})`;
+    const [wo, wv] = [woordenVan(origineel), woordenVan(verbeterd)];
+    const getalwoord = vakerIn(wo, wv, NAKIJK_GETALWOORDEN, true);
+    if (getalwoord) return `de verbeterde versie bevatte een nieuw uitgeschreven getal ("${getalwoord}")`;
+    const dag = vakerIn(wo, wv, NAKIJK_DAGEN);
+    if (dag) return `de verbeterde versie bevatte een nieuwe dag of maand ("${dag}")`;
+    const ontkenningen = (w: string[]) => w.filter((x) => NAKIJK_ONTKENNINGEN.includes(x)).length;
+    if (ontkenningen(wv) < ontkenningen(wo)) return "in de verbeterde versie viel een ontkenning weg (niet, geen, nooit)";
+    const woord = NAKIJK_BELOFTES.find((w) => v.includes(w) && !o.includes(w));
+    if (woord) return `de verbeterde versie bevatte een nieuwe belofte of korting ("${woord}")`;
+    if (/[[\]]/.test(verbeterd) && !/[[\]]/.test(origineel)) return "de verbeterde versie bevatte woorden tussen [haken]";
+    return null;
+  };
+  const heeftLokaalModel = (agentId: string) => {
+    const m = agentStore(agentId).current.config.model;
+    return [m.local_first, m.primary, m.fallback].some((c) => c && ["ollama", "arnet_llm"].includes(c.provider === "standaard" ? settings.ai_provider : c.provider));
   };
   const nakijkRonde = () => {
+    // Noodstop: niets doen; aangemelde concepten blijven "ARIA kijkt dit na…" en komen daarna aan de beurt.
+    if (stop.active) return;
     const dagBegin = new Date();
     dagBegin.setHours(0, 0, 0, 0);
     const begin = dagBegin.toISOString();
@@ -2741,26 +2817,38 @@ export function createMockBackend(
         append("Concept niet nagekeken", `Goedkeuring #${a.id} (${a.agent_name}): ${reden}`, "ARIA");
       };
       const bron = conceptBron(a);
-      const gebruikt = approvals.filter((x) => x.nakijk && (x.nakijk.status === "ok" || x.nakijk.status === "punten") && (x.nakijk.at ?? "") >= begin).length;
-      if (stop.active) niet("noodstop actief, er ging geen AI-vraag uit");
-      else if (a.status !== "wacht") niet("de goedkeuring was al afgehandeld");
+      const gebruikt = [...nakijkAiVragen.values()].filter((t) => t >= begin).length;
+      const limiet = settings.aria_nakijken_daglimiet ?? 20;
+      if (a.status !== "wacht") niet("de goedkeuring was al afgehandeld");
       else if (!settings.aria_nakijken) niet("de instelling 'ARIA kijkt concepten na' staat uit");
       else if (!bron) niet("er hoort geen tekstconcept bij");
-      else if (gebruikt >= (settings.aria_nakijken_daglimiet ?? 20)) niet(`daglimiet van ${settings.aria_nakijken_daglimiet ?? 20} per dag bereikt`);
-      else if (settings.ai_local_only && settings.ai_provider !== "ollama") niet("alleen gratis AI op deze computer staat aan en deze agent heeft geen lokaal model; er ging niets naar een online AI");
+      else if (settings.ai_local_only && !heeftLokaalModel(a.agent_id)) niet("alleen gratis AI op deze computer staat aan en deze agent heeft geen lokaal model; er ging niets naar een online AI");
+      else if (gebruikt >= limiet) niet(`daglimiet van ${limiet} per dag bereikt`);
       else {
+        nakijkAiVragen.set(a.id, now()); // telt bij de claim, zoals in de kern
         const tekst = bron.get().trim();
-        a.nakijk = {
-          status: "punten",
-          punten: [{ punt: "Voorbeeld: sluit vriendelijk af met een groet.", regel: "demo: voorbeeldvoorkeur, niet echt nagekeken" }],
-          verbeterd: `${tekst}\n\nHartelijke groet`,
-          reden: "Demo: niet echt nagekeken door een AI; dit is een vaste voorbeelduitkomst.",
-          at: now(),
-          vervangen: false,
-        };
-        append("Concept nagekeken", `Goedkeuring #${a.id} (${a.agent_name}, ${bron.soort}): demo-voorbeeld, 1 punt(en) (met verbeterde versie)`, "ARIA");
+        let verbeterd: string | null = `${tekst}\n\nHartelijke groet`;
+        let reden = "Demo: niet echt nagekeken door een AI; dit is een vaste voorbeelduitkomst.";
+        const fout = teLang(bron, verbeterd) ? "die was te lang" : nieuwInVerbeterd(tekst, verbeterd);
+        if (fout) {
+          verbeterd = null;
+          reden += ` Verbeterde versie weggelaten: ${fout}.`;
+        }
+        a.nakijk = { status: "punten", punten: [{ punt: "Voorbeeld: sluit vriendelijk af met een groet.", regel: "demo: voorbeeldvoorkeur, niet echt nagekeken" }], verbeterd, reden, at: now(), vervangen: false };
+        append("Concept nagekeken", `Goedkeuring #${a.id} (${a.agent_name}, ${bron.soort}): demo-voorbeeld, 1 punt(en)${verbeterd ? " (met verbeterde versie)" : ""}`, "ARIA");
       }
     }
+  };
+  // Voorvertoning in `detail` mee laten lopen (zoals nakijken::nieuw_detail); null = niet te herkennen.
+  const nieuwDetail = (detail: string, ruw: string, nieuw: string): string | null => {
+    if (detail === ruw || detail === ruw.trim()) return nieuw;
+    for (const oud of [ruw, ruw.trim(), ruw.trimStart()]) {
+      for (const n of [300, 400]) {
+        const stuk = [...oud].slice(0, n).join("");
+        if (stuk && detail.endsWith(stuk)) return detail.slice(0, detail.length - stuk.length) + [...nieuw].slice(0, n).join("");
+      }
+    }
+    return null;
   };
   // Business Action Orchestrator (B204): dezelfde regels als bedrijfsacties.rs. Demo: niets gaat naar Shopify.
   const BUSINESS_ACTIONS: [string, string][] = [
@@ -6899,17 +6987,15 @@ Map: ${folder ?? "~"}
       if (!nieuw) throw "Er is geen verbeterde versie";
       const bron = conceptBron(a);
       if (!bron) throw "Er hoort geen tekstconcept bij deze goedkeuring";
-      const oud = bron.get();
-      const fout = nieuwInVerbeterd(oud, nieuw);
+      const ruw = bron.get();
+      const fout = nieuwInVerbeterd(ruw.trim(), nieuw);
       if (fout) throw `Niet gebruikt: ${fout}`;
-      nakijkOrigineel.set(a.id, { tekst: oud, detail: a.detail });
-      bron.set(nieuw);
-      for (const n of [300, 400]) {
-        if (a.detail.endsWith(oud.slice(0, n))) {
-          a.detail = a.detail.slice(0, a.detail.length - oud.slice(0, n).length) + nieuw.slice(0, n);
-          break;
-        }
-      }
+      if (teLang(bron, nieuw)) throw "Niet gebruikt: de verbeterde versie is te lang";
+      const detail = nieuwDetail(a.detail, ruw, nieuw);
+      if (detail === null) throw "Niet gebruikt: de voorvertoning op de kaart kon niet worden bijgewerkt";
+      if (!bron.set(nieuw)) throw "Deze actie wacht niet meer op goedkeuring";
+      nakijkOrigineel.set(a.id, { tekst: ruw, detail: a.detail });
+      a.detail = detail;
       a.nakijk = { ...a.nakijk, vervangen: true };
       append("Verbeterde versie van ARIA gebruikt", `Goedkeuring #${a.id} (${a.agent_name}, ${bron.soort}): nog niet goedgekeurd`);
       return { ...a };
@@ -6922,7 +7008,7 @@ Map: ${folder ?? "~"}
       const bron = conceptBron(a);
       if (!o || !a.nakijk?.vervangen) throw "Het oorspronkelijke concept staat er al";
       if (!bron) throw "Er hoort geen tekstconcept bij deze goedkeuring";
-      bron.set(o.tekst);
+      if (!bron.set(o.tekst)) throw "Dit concept wacht niet meer op goedkeuring";
       a.detail = o.detail;
       nakijkOrigineel.delete(a.id);
       a.nakijk = { ...a.nakijk, vervangen: false };
