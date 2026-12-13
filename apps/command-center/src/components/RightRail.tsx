@@ -174,7 +174,7 @@ function AccessRequests({ approvals, onDecided }: { approvals: Approval[]; onDec
             <b>{a.agent_name} vraagt je toestemming</b>
           </p>
           <p>{a.title}</p>
-          <p className="muted small-text">{a.detail}</p>
+          <p className="muted small-text ask-detail">{a.detail}</p>
           <div className="row">
             <button className="btn primary small" disabled={busy !== null} onClick={() => void decide(a, true)} aria-label={`Goedkeuren: ${a.title}`}>
               Goedkeuren
