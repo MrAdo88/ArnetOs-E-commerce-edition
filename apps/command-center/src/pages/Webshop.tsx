@@ -26,6 +26,7 @@ export function Webshop() {
   const orders = usePolled(useCallback(() => backend.shopifyOrders(50), [backend]), 30000);
   const [busy, setBusy] = useState(false);
   const [feedback, setFeedback] = useState<{ ok: boolean; text: string } | null>(null);
+  const [onlyLowStock, setOnlyLowStock] = useState(false);
 
   if (!settings?.shopify_shop) {
     return (
@@ -71,6 +72,9 @@ export function Webshop() {
   const money = (c: number) => formatMoney(c, s?.currency);
   const read = !!s?.last_sync;
   const lowStock = new Set(s?.low_stock ?? []);
+  const allProducts = products.data ?? [];
+  const lowStockProducts = allProducts.filter((p) => lowStock.has(p.title));
+  const visibleProducts = onlyLowStock && lowStockProducts.length > 0 ? lowStockProducts : allProducts;
 
   return (
     <div className="stack">
@@ -91,6 +95,29 @@ export function Webshop() {
         </p>
       )}
       {s?.last_error && <div className="card warning">Laatste poging mislukt: {s.last_error}</div>}
+      {lowStockProducts.length > 0 && (
+        <div className="card warning stack" role="status" aria-label="Producten bijna uitverkocht">
+          <div className="row between wrap">
+            <div>
+              <strong>
+                {lowStockProducts.length === 1
+                  ? "1 product is bijna uitverkocht"
+                  : `${lowStockProducts.length} producten zijn bijna uitverkocht`}
+              </strong>
+              <p className="muted">
+                {lowStockProducts
+                  .slice(0, 3)
+                  .map((p) => p.title)
+                  .join(", ")}
+                {lowStockProducts.length > 3 ? ` (+${lowStockProducts.length - 3} meer)` : ""}. Controleer je voorraad of plan aanvulling.
+              </p>
+            </div>
+            <button type="button" className="btn ghost" onClick={() => setOnlyLowStock((v) => !v)}>
+              {onlyLowStock ? "Alle producten tonen" : `Alleen bijna uitverkocht tonen (${lowStockProducts.length})`}
+            </button>
+          </div>
+        </div>
+      )}
 
       <div className="grid four">
         <div className="card">
@@ -139,10 +166,12 @@ export function Webshop() {
       <section>
         <details className="fold" open>
           <summary className="fold-sum">
-          <h2 className="section-title">Producten</h2>
+          <h2 className="section-title">
+            {onlyLowStock && lowStockProducts.length > 0 ? `Bijna uitverkocht (${lowStockProducts.length})` : "Producten"}
+          </h2>
             <ChevronDown size={18} aria-hidden className="fold-chev" />
           </summary>
-        {products.data?.length ? (
+        {allProducts.length ? (
           <table className="log-table">
             <thead>
               <tr>
@@ -153,7 +182,7 @@ export function Webshop() {
               </tr>
             </thead>
             <tbody>
-              {products.data.map((p) => (
+              {visibleProducts.map((p) => (
                 <tr key={p.id}>
                   <td>{p.title}</td>
                   <td className="muted">{p.status === "ACTIVE" ? "Actief" : p.status === "DRAFT" ? "Concept" : "Gearchiveerd"}</td>

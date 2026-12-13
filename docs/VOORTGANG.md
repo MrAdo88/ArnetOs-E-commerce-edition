@@ -18,7 +18,7 @@ Legenda: ✅ klaar · 🔄 bezig · ⏳ nog niet gestart · ⛔ geblokkeerd
 
 
 
-## ARIA kijkt concepten na voordat ze bij Goedkeuringen komen (B488, ARIA-interview ronde 3 optie B) (13-12)
+## ARIA kijkt concepten na voordat ze bij Goedkeuringen komen (B489, ARIA-interview ronde 3 optie B) (13-12)
 
 ✅ Gebouwd en lokaal getest op de werktak `claude/aria-concept-nakijken` (nog niet samengevoegd; de founder gaf akkoord voor deze fase).
 - **Instelling:** bovenaan Goedkeuringen *ARIA kijkt concepten na* (standaard uit). Aan = elk nieuw tekstconcept (mail, Facebook-/Instagram-bericht, antwoord aan een klant) wordt één keer nagekeken met je goedgekeurde voorkeuren en winkelregels. Kost één AI-vraag per concept; daglimiet instelbaar (standaard 20).
@@ -28,6 +28,13 @@ Legenda: ✅ klaar · 🔄 bezig · ⏳ nog niet gestart · ⛔ geblokkeerd
 - **Getest:** kern 11 nieuwe tests met een nagebootste AI (uit = geen aanroep; aan = één aanroep; noodstop, daglimiet, alleen lokaal; AI-fout; verbeterde versie met nieuw bedrag geweigerd; injectie; gebruiken/terugzetten; klantantwoord; uitgaven niet; door de runtime; door de echte AI-route met goedgekeurd geheugen) + upgradetest; Vitest (instelling uit/aan, kaart met uitkomst en knop, gebruiken/terugzetten, noodstop in de demo). Alleen op Linux; geen echte AI en niet in de gebouwde desktop-app.
 
 **Zelf testen:** Goedkeuringen → zet *ARIA kijkt concepten na* aan → laat ARIA een mail klaarzetten ("stel een mail op aan jan@voorbeeld.nl over zijn bestelling") → na korte tijd (de achtergrondronde loopt elke 15 seconden; een lokaal model kan langer nodig hebben) staat er bij die goedkeuring "ARIA keek dit na" met punten of "Niet nagekeken" met de reden → klik eventueel *Verbeterde versie gebruiken* en daarna *Origineel terugzetten*; de mail wacht steeds nog op jouw goedkeuring.
+
+## Actie-banners & 1-klik snelfilters op Webshop-voorraad en Contentkalender (B488) (13-12)
+
+✅ Gebouwd en lokaal getest (pure UI-verbetering op bestaande schermen, één brein B208, geen database- of Rust-wijziging).
+- **Webshop (`Webshop.tsx`):** waarschuwingsbanner zodra producten bijna uitverkocht zijn met top 3 namen en 1-klik knop *"Alleen bijna uitverkocht tonen"*.
+- **Contentkalender (`ContentCalendar.tsx`):** overzichtsbalk zodra een week open conceptposts bevat met 1-klik knop *"Alleen open concepten tonen"* om al gebruikte posts te verbergen.
+- **Lokaal getest:** `tsc --noEmit`, Vitest (`WebshopCalendarAlerts.test.tsx` 2/2, `DropshippingHoursAlerts.test.tsx` 2/2) en `vite build` (`7,75 s`). Niet live getest in de gebouwde desktop-app.
 
 ## Contentkalender in 0-token ARIA-chat & CEO-briefing (B487) (13-12)
 

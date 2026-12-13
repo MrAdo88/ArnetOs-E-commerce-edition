@@ -113,7 +113,7 @@ nummers van die afwijzingen als bron (geen titels of klantgegevens). Je krijgt e
 wissen doe je zelf bij Geheugen, en het wordt pas gebruikt als jij het goedkeurt. Demo-voorbeelden tellen niet mee. Nog niet:
 leren van opnieuw vragen of inkorten.
 
-**Status optie B (B488, 13 december 2026): gebouwd** (werktak, nog niet samengevoegd). "Eigen werk nakijken voordat het bij
+**Status optie B (B489, 13 december 2026): gebouwd** (werktak, nog niet samengevoegd). "Eigen werk nakijken voordat het bij
 jou komt" (ARIA's nummer 2): met de instelling *ARIA kijkt concepten na* (standaard uit, één AI-vraag per concept, daglimiet
 standaard 20) kijkt ARNET elk nieuw tekstconcept bij Goedkeuringen (mail, bericht, antwoord aan een klant) één keer na met de
 goedgekeurde herinneringen en winkelregels van die agent. Op de kaart: hooguit 3 punten met de voorkeur of regel, soms een
