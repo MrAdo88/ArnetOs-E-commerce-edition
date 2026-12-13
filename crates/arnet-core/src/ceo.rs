@@ -250,6 +250,20 @@ fn facts(conn: &Connection, paths: &Paths, settings: &Settings) -> Result<Vec<St
             lines.push(format!("Onverwerkte bankmutaties: {open_total} ({} bij, {} af)", bs.open_in, bs.open_out));
         }
     }
+    if let Ok(ck) = crate::contentkalender::summary_today(conn) {
+        if !ck.today_concepts.is_empty() || !ck.earlier_concepts.is_empty() {
+            let mut parts = Vec::new();
+            if !ck.today_concepts.is_empty() {
+                let mut chans: Vec<&str> = ck.today_concepts.iter().map(|p| crate::contentkalender::channel_label(&p.channel)).collect();
+                chans.dedup();
+                parts.push(format!("{} voor vandaag ({})", ck.today_concepts.len(), chans.join(", ")));
+            }
+            if !ck.earlier_concepts.is_empty() {
+                parts.push(format!("{} eerder deze week nog op concept", ck.earlier_concepts.len()));
+            }
+            lines.push(format!("Contentkalender deze week: {}", parts.join(", ")));
+        }
+    }
     Ok(lines)
 }
 
@@ -689,5 +703,26 @@ mod tests {
         let b = refresh_briefing(&conn, &p, &settings, &Endpoints::default()).unwrap();
         assert!(b.text.contains("Dropshipping-bestellingen: 1 open (1 nog bestellen)"), "{}", b.text);
         assert!(b.text.contains("Dropshipping marge-aandacht: 1 product(en) (Bamboe telefoonhoes)"), "{}", b.text);
+    }
+
+    #[test]
+    fn b487_briefing_includes_content_calendar_posts() {
+        use chrono::Datelike;
+        let (_d, p, conn) = setup();
+        let today_d = chrono::Local::now().date_naive();
+        let monday = (today_d - chrono::Duration::days(today_d.weekday().num_days_from_monday() as i64))
+            .format("%Y-%m-%d")
+            .to_string();
+        let wd = today_d.weekday().number_from_monday() as i64;
+        let ts = crate::store::now();
+        conn.execute(
+            "INSERT INTO content_posts (week, channel, day, topic, text, hashtags, image_idea, status, created_at, updated_at) VALUES (?1, 'instagram', ?2, 'winteractie', 'Tekst voor vandaag', '[\"#winter\"]', 'Foto', 'concept', ?3, ?3)",
+            rusqlite::params![monday, wd, ts],
+        )
+        .unwrap();
+
+        let settings = Settings { ollama_url: "http://127.0.0.1:9".into(), ..Settings::default() };
+        let b = refresh_briefing(&conn, &p, &settings, &Endpoints::default()).unwrap();
+        assert!(b.text.contains("Contentkalender deze week: 1 voor vandaag (Instagram)"), "{}", b.text);
     }
 }

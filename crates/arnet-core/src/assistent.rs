@@ -3884,6 +3884,11 @@ fn respond_inner(
             None if crate::dropshipping::vraagt_dropshipping_overzicht(text) => {
                 Some(crate::dropshipping::overview_text(conn, settings, lang == Lang::En)?)
             }
+            // B487: "wat staat er op mijn contentkalender?" / "posts voor vandaag": weekoverzicht zonder AI.
+            None if crate::contentkalender::vraagt_contentkalender(text) => {
+                let ov = crate::contentkalender::summary_today(conn)?;
+                Some(crate::contentkalender::summary_text(&ov, lang == Lang::En))
+            }
             // B395: "dat was fout: …" / "dat was goed" na een antwoord: bewaren als testgeval in Evaluaties.
             None => markering_in_gesprek(conn, paths, &model_agent, text, te_markeren.as_ref().map(|(a, _)| a.as_str()), te_markeren.as_ref().map(|(_, v)| v.as_str()), lang)?,
         };
