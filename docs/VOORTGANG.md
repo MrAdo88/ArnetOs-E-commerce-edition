@@ -18,7 +18,7 @@ Legenda: ✅ klaar · 🔄 bezig · ⏳ nog niet gestart · ⛔ geblokkeerd
 
 
 
-## Eén goedkeuring per opdracht voor werk op de computer (B490) (13-12)
+## Eén goedkeuring per opdracht voor werk op de computer (B497) (13-12)
 
 🔄 Op de werktak `feat/een-goedkeuring-per-opdracht`.
 **Veranderd:** vraagt een agent om een programma te openen, te bekijken of te bedienen, dan staat er nu "Hele opdracht goedkeuren". Daarna werkt ARNET zonder nieuwe vragen door tot de opdracht klaar is. "Alleen deze stap" werkt zoals vroeger.
@@ -26,6 +26,53 @@ Legenda: ✅ klaar · 🔄 bezig · ⏳ nog niet gestart · ⛔ geblokkeerd
 **Stoppen:** annuleer de opdracht of gebruik de noodstop; daarna vraagt ARNET weer opnieuw. Een opdracht stopt ook na 30 stappen.
 
 **Zelf testen:** vraag ARIA "open Notepad++ en typ hallo van ARIA" en keur één keer goed → er komt geen tweede vraag.
+
+## Actie-banners & 1-klik snelfilters op Livestream-planning en Mijn Taken (B496) (13-12)
+
+✅ Gebouwd en lokaal getest (pure UI-verbetering op bestaande schermen, één brein B208, geen database- of Rust-wijziging).
+- **Livestream (`Stream.tsx`):** waarschuwingsbanner zodra geplande livestreams nog open checklistpunten hebben, met 1-klik snelfilter *"Alleen met open checklist tonen"* en expliciete melding dat ARNET nooit zelf een livestream of OBS start.
+- **Start → Mijn Taken (`Home.tsx`):** compacte statusbalk zodra eigen taken te laat of voor vandaag openstaan, met 1-klik snelfilter *"Alleen te laat & vandaag tonen"* en expliciete melding dat ARNET nooit zelf je eigen taken afvinkt.
+- **Lokaal getest:** `tsc --noEmit`, Vitest (`StreamTasksAlerts.test.tsx` 2/2, `WebshopCalendarAlerts.test.tsx` 2/2) en `vite build` (`4,39 s`). Niet live getest in de gebouwde desktop-app.
+
+## "Mijn Taken" (eigen takenlijst) in 0-token ARIA-chat & CEO-briefing (B491) (13-12)
+
+✅ Gebouwd en lokaal getest (één brein B208, geen nieuwe databasetabel, 0 AI-tokens, alleen lezen; ARNET vinkt nooit zelf je eigen taken af).
+- **Directe 0-token ARIA-chat (`todo.rs`, `assistent.rs`, `mock.ts`):** vragen als *"Wat staat er op mijn takenlijst?"*, *"Toon mijn to-do lijst"* en *"Welke eigen taken heb ik?"* tonen direct het overzicht uit SQLite (**Te laat**, **Voor vandaag**, **Later gepland**, **Zonder datum**); agent-/teamvragen, gecombineerde vragen en schrijfopdrachten gaan normaal door.
+- **CEO-briefing (`ceo::facts`, `mock.ts`):** vermeldt te late en vandaag vervallende eigen taken (toekomstige en ongedateerde taken blijven buiten de briefing om ruis te voorkomen).
+- **Lokaal getest:** Rust-kerntests (`todo::tests` 2/2, `ceo::tests` 17/17, `assistent::tests` 95/95), `clippy --lib --tests -- -D warnings`, Tauri `cargo check`, `tsc --noEmit`, Vitest (`chatStatusShortcuts.test.ts` 9/9) en `vite build` (`6,21 s`). Niet live getest in de gebouwde desktop-app.
+
+## Neural FastPath laat zien wat het oplevert (B495) (13-12)
+
+**Veranderd:** AI Connect → "Geheugen en snelheid" toont nu ook hoeveel vragen ARNET zonder AI beantwoordde, hoe vaak een eerder
+antwoord gevonden werd, hoe lang herkennen en terughalen duurde, en of klaargezette gesprekken gebruikt zijn. Geteld sinds
+ARNET startte. In `docs/NEURAL-FASTPATH.md` staat nu ook welke test bij welk scenario uit de opdracht hoort.
+**Niet getest:** de gebouwde app.
+
+## Geplande livestreams & checklists in 0-token ARIA-chat & CEO-briefing (B490) (13-12)
+
+✅ Gebouwd en lokaal getest (één brein B208, geen nieuwe databasetabel, 0 AI-tokens, alleen lezen; ARNET start nooit zelf een livestream of OBS).
+- **Directe 0-token ARIA-chat (`stream.rs`, `assistent.rs`, `mock.ts`):** vragen als *"Wanneer is mijn volgende livestream?"*, *"Welke livestreams staan gepland?"* en *"Toon mijn stream checklist"* tonen direct het overzicht uit SQLite met starttijd, platform, duur en open checklistpunten; plan-, start- en uitlegvragen gaan normaal door.
+- **CEO-briefing (`ceo::facts`, `mock.ts`):** vermeldt geplande livestreams, de eerstvolgende starttijd en eventuele open checklistpunten.
+- **Lokaal getest:** Rust-kerntests (`stream::tests` 9/9 + 1 ignored, `ceo::tests` 16/16, `assistent::tests` 95/95), `clippy --lib --tests -- -D warnings`, Tauri `cargo check`, `tsc --noEmit`, Vitest (`chatStatusShortcuts.test.ts` 8/8) en `vite build` (`5,53 s`). Niet live getest in de gebouwde desktop-app of met een echte OBS-/Twitch-/YouTube-koppeling.
+
+## Verslag van bedienen zegt welke stappen zijn gedaan (B489) (13-12)
+
+✅ Gebouwd en lokaal getest.
+- Na een klik of getypte tekst staat in het verslag precies wat er is gedaan, en bij een gestopte reeks ook wat niet.
+
+## Actie-banners & 1-klik snelfilters op Webshop-voorraad en Contentkalender (B488) (13-12)
+
+✅ Gebouwd en lokaal getest (pure UI-verbetering op bestaande schermen, één brein B208, geen database- of Rust-wijziging).
+- **Webshop (`Webshop.tsx`):** waarschuwingsbanner zodra producten bijna uitverkocht zijn met top 3 namen en 1-klik knop *"Alleen bijna uitverkocht tonen"*.
+- **Contentkalender (`ContentCalendar.tsx`):** overzichtsbalk zodra een week open conceptposts bevat met 1-klik knop *"Alleen open concepten tonen"* om al gebruikte posts te verbergen.
+- **Lokaal getest:** `tsc --noEmit`, Vitest (`WebshopCalendarAlerts.test.tsx` 2/2, `DropshippingHoursAlerts.test.tsx` 2/2) en `vite build` (`7,75 s`). Niet live getest in de gebouwde desktop-app.
+
+## Contentkalender in 0-token ARIA-chat & CEO-briefing (B487) (13-12)
+
+✅ Gebouwd en lokaal getest (één brein B208, geen nieuwe databasetabel, 0 AI-tokens, alleen lezen; ARNET plaatst nooit zelf op social media).
+- **Directe 0-token ARIA-chat (`contentkalender.rs`, `assistent.rs`, `mock.ts`):** vragen als *"Wat staat er op mijn contentkalender?"*, *"Welke posts staan er gepland?"* en *"Wat moet ik vandaag posten?"* tonen direct het weekoverzicht uit SQLite (**Vandaag**, **Eerder deze week nog concept**, **Later deze week**, **Al gebruikt**); maak-, schrijf- en planvragen gaan normaal door.
+- **CEO-briefing (`ceo::facts`, `mock.ts`):** vermeldt conceptposts die voor vandaag of eerder deze week klaarstaan.
+- **Lokaal getest:** Rust-kerntests (`contentkalender::tests` 4/4, `ceo::tests` 15/15, `assistent::tests` 95/95), `clippy --lib --tests -- -D warnings`, Tauri `cargo check`, `tsc --noEmit`, Vitest (`chatStatusShortcuts.test.ts` 7/7) en `vite build`. Niet live getest in de gebouwde desktop-app.
 
 ## Actie-banners & 1-klik snelfilters op Dropshipping en Uren (B486) (13-12)
 

@@ -489,7 +489,7 @@ export const nl = {
   "aria.openFile": "Openen",
   "approval.wholeTask": "Hele opdracht goedkeuren",
   "approval.onlyStep": "Alleen deze stap",
-  "aria.full.on": "Volledige toegang staat aan tot ARNET afsluit. ARIA mag nu elk programma starten en bedienen en elk bestand openen. Installers en scripts vragen nog een klik op Toch openen; systeemmappen en wachtwoordbestanden blijven dicht. Versturen, betalen en verwijderen gaan nog steeds via goedkeuring. Uitzetten: zeg \"zet volledige toegang uit\" of druk op de noodstop.",
+  "aria.full.on": "Volledige toegang staat aan tot ARNET afsluit. ARIA mag nu elk programma starten en bedienen en elk bestand openen. Installers, scripts en snelkoppelingen vragen nog een klik op Toch openen; systeemmappen en wachtwoordbestanden blijven dicht. Versturen, betalen en verwijderen gaan nog steeds via goedkeuring. Uitzetten: zeg \"zet volledige toegang uit\" of druk op de noodstop.",
   "aria.full.off": "Volledige toegang staat uit. ARIA start weer alleen de programma's die je los hebt toegestaan.",
   "aria.full.bar": "Volledige toegang staat aan (tot ARNET afsluit)",
   "aria.full.barOff": "Uitzetten",

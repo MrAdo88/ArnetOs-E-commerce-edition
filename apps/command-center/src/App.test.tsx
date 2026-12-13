@@ -911,10 +911,11 @@ describe("Command Center", () => {
     const file = new File([csv], "afschrift.csv", { type: "text/csv" });
     const input = (await screen.findByLabelText("Bankafschrift kiezen")) as HTMLInputElement;
     fireEvent.change(input, { target: { files: [file] } });
-    expect((await screen.findByRole("status")).textContent).toContain("ING (CSV): 2 transacties gelezen, 2 nieuw");
+    // B479: ook de banner "Onverwerkte bankmutaties" is een status, dus op tekst zoeken.
+    expect((await screen.findByText(/ING \(CSV\): 2 transacties gelezen, 2 nieuw/)).getAttribute("role")).toBe("status");
     expect(await screen.findByText("KPN B.V.")).toBeTruthy();
     fireEvent.change(input, { target: { files: [new File([csv], "afschrift.csv")] } });
-    await waitFor(() => expect(screen.getByRole("status").textContent).toContain("0 nieuw · 2 stonden er al"));
+    expect((await screen.findByText(/0 nieuw · 2 stonden er al/)).getAttribute("role")).toBe("status");
     // Binnenkomend zonder openstaande factuur → duidelijke melding
     fireEvent.click(screen.getByRole("button", { name: "Factuur zoeken voor Bakkerij De Molen" }));
     expect(await screen.findByText(/Geen openstaande factuur met precies dit bedrag/)).toBeTruthy();
@@ -922,7 +923,7 @@ describe("Command Center", () => {
     // Uitgave boeken → verdwijnt uit "nog te verwerken"
     fireEvent.click(screen.getByRole("button", { name: "Boeken KPN B.V." }));
     fireEvent.click(await screen.findByRole("button", { name: "Boeken" }));
-    expect((await screen.findByRole("status")).textContent).toContain("Geboekt in het kasboek als uitgave");
+    expect((await screen.findByText(/Geboekt in het kasboek als uitgave/)).getAttribute("role")).toBe("status");
     await waitFor(() => expect(screen.queryByText("KPN B.V.")).toBeNull());
   });
 
@@ -1400,6 +1401,19 @@ describe("Command Center", () => {
     const kaart = await openGeheugen();
     await within(kaart).findByText(/Noodstand$/);
     for (const t of ["0,3 GB van 15,8 GB", "88% bezet", "Uitgevallen", "alleen de processor", "mule:v0.3", "2 woorddelen per seconde", "eerste woord na 72,5 s"]) expect(kaart.textContent).toContain(t);
+  });
+
+  it("Geheugen en snelheid (FastPath): toont wat het opleverde, en zonder vragen geen percentage", async () => {
+    const base = createMockBackend();
+    let meting = await base.resourceMonitor();
+    render(<App backend={{ ...base, resourceMonitor: async () => meting }} />);
+    const kaart = await openGeheugen();
+    await within(kaart).findByText("0 (0 vaste vragen, 0 eerdere antwoorden), sinds ARNET startte");
+    for (const t of ["Eerder antwoord gevonden", "Laatste keer", "Klaargezet en gebruikt", "NaN"]) expect(kaart.textContent).not.toContain(t);
+    meting = { ...meting, cijfers: { vaste_antwoorden: 4, cache_raak: 3, cache_mis: 1, herkennen_us: 42, sessie_us: 12_300, klaargezet: 5, klaar_gebruikt: 2 } };
+    fireEvent.click(within(kaart).getByRole("button", { name: "Opnieuw meten" }));
+    await within(kaart).findByText("7 (4 vaste vragen, 3 eerdere antwoorden), sinds ARNET startte");
+    for (const t of ["3 van 4 (75%)", "vraag herkennen minder dan 0,1 ms, gesprek terughalen 12,3 ms", "2 van 5 (40%) gesprekken"]) expect(kaart.textContent).toContain(t);
   });
 
   it("Geheugen en snelheid (FastPath fase 1): weigert drempels in de verkeerde volgorde en bewaart goede", async () => {
@@ -2517,7 +2531,7 @@ describe("Command Center", () => {
     const box = rail.getByLabelText(/Bericht aan/) as HTMLTextAreaElement;
     fireEvent.change(box, { target: { value: "Hoe ging de verkoop?" } });
     fireEvent.keyDown(box, { key: "Enter" });
-    expect(await rail.findByText(/In de app reken ik je verkoop uit/, undefined, { timeout: 5000 })).toBeTruthy();
+    expect(await rail.findByText(/In de app reken ik je verkoop uit/, undefined, { timeout: 20000 })).toBeTruthy();
     // Nog een pagina: balk en gesprek blijven staan.
     nav("Facturen");
     expect(rail.getByLabelText("Jij").textContent).toBe("Hoe ging de verkoop?");

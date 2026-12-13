@@ -314,6 +314,7 @@ function MyTasks() {
   const { backend } = useApp();
   const list = usePolled(useCallback(() => backend.todosList(), [backend]), 30000);
   const [all, setAll] = useState(false);
+  const [onlyUrgent, setOnlyUrgent] = useState(false);
   const [title, setTitle] = useState("");
   const [due, setDue] = useState<"vandaag" | "morgen" | "geen">("vandaag");
   const [error, setError] = useState<string | null>(null);
@@ -327,7 +328,12 @@ function MyTasks() {
     }
   };
   const todos = list.data ?? [];
-  const shown = all ? todos : todos.slice(0, 4);
+  const today = localDay(new Date());
+  const overdueTodos = todos.filter((t) => !t.done_at && t.due && t.due < today);
+  const todayTodos = todos.filter((t) => !t.done_at && t.due === today);
+  const urgentTodos = [...overdueTodos, ...todayTodos];
+  const filteringUrgent = onlyUrgent && urgentTodos.length > 0;
+  const shown = filteringUrgent ? urgentTodos : all ? todos : todos.slice(0, 4);
   const add = () =>
     run(async () => {
       const d = due === "geen" ? null : localDay(new Date(Date.now() + (due === "morgen" ? 86400000 : 0)));
@@ -347,6 +353,24 @@ function MyTasks() {
         )}
       </div>
       {list.data && todos.length === 0 && <p className="cw-empty">Nog geen taken. Zet hieronder wat je niet wilt vergeten.</p>}
+      {urgentTodos.length > 0 && (
+        <div className="row between wrap" role="status" aria-label="Dringende eigen taken">
+          <span className="muted small-text">
+            <strong>
+              {[
+                overdueTodos.length > 0 ? `${overdueTodos.length} te laat` : "",
+                todayTodos.length > 0 ? `${todayTodos.length} voor vandaag` : "",
+              ]
+                .filter(Boolean)
+                .join(" · ")}
+            </strong>{" "}
+            — ARNET vinkt nooit zelf je eigen taken af.
+          </span>
+          <button type="button" className="btn ghost small" onClick={() => setOnlyUrgent((v) => !v)}>
+            {filteringUrgent ? "Alle taken tonen" : `Alleen te laat & vandaag tonen (${urgentTodos.length})`}
+          </button>
+        </div>
+      )}
       <ul className="cw-todos">
         {shown.map((t) => {
           const [label, tone] = dueLabel(t);

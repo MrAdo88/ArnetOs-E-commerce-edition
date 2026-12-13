@@ -175,6 +175,168 @@ pub fn delete_week(conn: &Connection, paths: &Paths, week: &str) -> Result<usize
     Ok(n)
 }
 
+/// B487: leesbare kanaalnaam (bijv. "instagram" → "Instagram").
+pub fn channel_label(id: &str) -> &str {
+    CHANNELS.iter().find(|(c, _)| *c == id).map(|(_, l)| *l).unwrap_or(id)
+}
+
+/// B487: samenvatting van de contentkalender van deze week.
+#[derive(Clone, Debug, PartialEq)]
+pub struct WeekSummary {
+    pub week: String,
+    /// 1 = maandag .. 7 = zondag
+    pub today_day: i64,
+    pub today_concepts: Vec<Post>,
+    pub earlier_concepts: Vec<Post>,
+    pub upcoming_concepts: Vec<Post>,
+    pub used_count: usize,
+}
+
+pub fn summary_on(conn: &Connection, date: chrono::NaiveDate) -> Result<WeekSummary, String> {
+    use chrono::Datelike;
+    let monday = date - chrono::Duration::days(date.weekday().num_days_from_monday() as i64);
+    let week = monday.format("%Y-%m-%d").to_string();
+    let today_day = date.weekday().number_from_monday() as i64;
+    let posts = list(conn, &week)?;
+    let mut today_concepts = Vec::new();
+    let mut earlier_concepts = Vec::new();
+    let mut upcoming_concepts = Vec::new();
+    let mut used_count = 0;
+    for p in posts {
+        if p.status == "gebruikt" {
+            used_count += 1;
+        } else if p.day == today_day {
+            today_concepts.push(p);
+        } else if p.day < today_day {
+            earlier_concepts.push(p);
+        } else {
+            upcoming_concepts.push(p);
+        }
+    }
+    Ok(WeekSummary { week, today_day, today_concepts, earlier_concepts, upcoming_concepts, used_count })
+}
+
+pub fn summary_today(conn: &Connection) -> Result<WeekSummary, String> {
+    summary_on(conn, chrono::Local::now().date_naive())
+}
+
+/// B487: herkent directe chatvragen naar de geplande contentkalender / posts voor vandaag of deze week (0 tokens, alleen lezen).
+pub fn vraagt_contentkalender(text: &str) -> bool {
+    let t = crate::intentie::normalize(text);
+    if [
+        "maak een", "schrijf een", "bedenk een", "genereer", "plan een", "plan elke", "plan iedere",
+        "hoe maak", "hoe werkt", "wat is een", "uitleg", "tips", "strategie",
+        "create a", "make a", "write a", "generate", "how do i", "how does", "what is a",
+    ]
+    .iter()
+    .any(|p| t.contains(p))
+    {
+        return false;
+    }
+    const DIRECT: &[&str] = &[
+        "contentkalender",
+        "content kalender",
+        "welke posts staan gepland",
+        "welke posts staan er gepland",
+        "wat staat er op mijn contentkalender",
+        "wat moet ik vandaag posten",
+        "wat moet ik deze week posten",
+        "geplande posts",
+        "posts voor vandaag",
+        "posts deze week",
+        "mijn posts deze week",
+        "content calendar",
+        "scheduled posts",
+        "what should i post today",
+        "posts for today",
+        "posts this week",
+    ];
+    DIRECT.iter().any(|p| t.contains(p))
+}
+
+fn day_label(day: i64, english: bool) -> &'static str {
+    const EN_DAYS: [&str; 7] = ["Monday", "Tuesday", "Wednesday", "Thursday", "Friday", "Saturday", "Sunday"];
+    let idx = (day - 1).clamp(0, 6) as usize;
+    if english { EN_DAYS[idx] } else { DAYS[idx] }
+}
+
+fn snippet(text: &str) -> String {
+    let flat: String = text.split_whitespace().collect::<Vec<_>>().join(" ");
+    if flat.chars().count() > 80 {
+        let mut s: String = flat.chars().take(79).collect();
+        s.push('…');
+        s
+    } else {
+        flat
+    }
+}
+
+/// B487: kant-en-klaar alleen-lezen overzicht van de contentkalender van deze week (0 tokens).
+pub fn summary_text(s: &WeekSummary, english: bool) -> String {
+    let total = s.today_concepts.len() + s.earlier_concepts.len() + s.upcoming_concepts.len() + s.used_count;
+    if total == 0 {
+        return if english {
+            format!("There are no posts in your content calendar for this week (week of {}) yet. Open Customers & Ads → Marketing to generate a weekly calendar (everything stays a draft; ARNET never posts automatically).", s.week)
+        } else {
+            format!("Er staan voor deze week (week van {}) nog geen posts in je contentkalender. Open Klanten en reclame → Marketing om een weekkalender te maken (alles blijft eerst een concept; ARNET plaatst niets zelf).", s.week)
+        };
+    }
+    let today_name = day_label(s.today_day, english);
+    let mut lines = vec![if english {
+        format!("Content calendar for week of {} (read-only):", s.week)
+    } else {
+        format!("Contentkalender voor de week van {} (alleen gelezen):", s.week)
+    }];
+    lines.push(String::new());
+    if s.today_concepts.is_empty() {
+        lines.push(if english {
+            format!("- **Today ({today_name}):** no open draft posts")
+        } else {
+            format!("- **Vandaag ({today_name}):** geen open conceptposts")
+        });
+    } else {
+        lines.push(if english {
+            format!("**Today ({today_name}, {} draft(s)):**", s.today_concepts.len())
+        } else {
+            format!("**Vandaag ({today_name}, {} concept(en)):**", s.today_concepts.len())
+        });
+        for p in s.today_concepts.iter().take(6) {
+            lines.push(format!("- **{}** ({}): {}", channel_label(&p.channel), p.topic, snippet(&p.text)));
+        }
+    }
+    if !s.earlier_concepts.is_empty() {
+        lines.push(String::new());
+        lines.push(if english {
+            format!("**Earlier this week (still draft, {}):**", s.earlier_concepts.len())
+        } else {
+            format!("**Eerder deze week (nog concept, {}):**", s.earlier_concepts.len())
+        });
+        for p in s.earlier_concepts.iter().take(5) {
+            lines.push(format!("- **{} · {}** ({})", day_label(p.day, english), channel_label(&p.channel), p.topic));
+        }
+        if s.earlier_concepts.len() > 5 {
+            lines.push(if english {
+                format!("- … and {} more", s.earlier_concepts.len() - 5)
+            } else {
+                format!("- … en nog {} overige", s.earlier_concepts.len() - 5)
+            });
+        }
+    }
+    lines.push(String::new());
+    lines.push(if english {
+        format!("- **Later this week (draft):** {} · **Already used:** {}", s.upcoming_concepts.len(), s.used_count)
+    } else {
+        format!("- **Later deze week (concept):** {} · **Al gebruikt:** {}", s.upcoming_concepts.len(), s.used_count)
+    });
+    lines.push(String::new());
+    lines.push(if english {
+        "ARNET never posts to social media automatically. Edit, copy and mark posts as used under Customers & Ads → Marketing.".into()
+    } else {
+        "ARNET plaatst nooit zelf op social media. Pas posts aan, kopieer ze en zet ze op \"gebruikt\" onder Klanten en reclame → Marketing.".into()
+    });
+    lines.join("\n")
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -250,5 +412,38 @@ mod tests {
         assert!(make_week(&conn, &p, &s, &e, "2026-10-30", "", "", &["instagram".into()]).unwrap_err().contains("Waarover"));
         assert!(make_week(&conn, &p, &s, &e, "2026-10-30", "x", "", &[]).unwrap_err().contains("1 tot 3"));
         assert!(make_week(&conn, &p, &s, &e, "2026-10-30", "x", "", &["myspace".into()]).unwrap_err().contains("Onbekend kanaal"));
+    }
+
+    #[test]
+    fn b487_chat_vraag_en_weekoverzicht() {
+        assert!(vraagt_contentkalender("Wat staat er op mijn contentkalender?"));
+        assert!(vraagt_contentkalender("Welke posts staan er gepland?"));
+        assert!(vraagt_contentkalender("Wat moet ik vandaag posten?"));
+        assert!(vraagt_contentkalender("Show my content calendar"));
+        assert!(!vraagt_contentkalender("Maak een contentkalender voor volgende week"));
+        assert!(!vraagt_contentkalender("Schrijf een Instagram post over koffie"));
+        assert!(!vraagt_contentkalender("Plan elke vrijdag een post"));
+        assert!(!vraagt_contentkalender("Hoe werkt een contentkalender?"));
+
+        let (_d, p, conn) = setup();
+        let wed = chrono::NaiveDate::from_ymd_opt(2026, 10, 28).unwrap(); // woensdag (dag 3)
+        let empty = summary_on(&conn, wed).unwrap();
+        assert!(summary_text(&empty, false).contains("nog geen posts in je contentkalender"));
+        assert!(summary_text(&empty, true).contains("no posts in your content calendar"));
+
+        let s = ai(vec![week_json("Herfst")]);
+        let posts = make_week(&conn, &p, &s, &Endpoints::default(), "2026-10-28", "herfstcollectie", "", &["instagram".into()]).unwrap();
+        // Maandag (dag 1) markeren als gebruikt → dinsdag (dag 2) blijft eerder concept, woensdag (dag 3) = vandaag, do–zo (4..7) = later.
+        set_status(&conn, &p, posts[0].id, "gebruikt").unwrap();
+
+        let ov = summary_on(&conn, wed).unwrap();
+        assert_eq!((ov.today_concepts.len(), ov.earlier_concepts.len(), ov.upcoming_concepts.len(), ov.used_count), (1, 1, 4, 1));
+        let nl = summary_text(&ov, false);
+        assert!(nl.contains("Vandaag (woensdag, 1 concept(en))") && nl.contains("Instagram") && nl.contains("herfstcollectie"), "{nl}");
+        assert!(nl.contains("Eerder deze week (nog concept, 1)") && nl.contains("dinsdag"), "{nl}");
+        assert!(nl.contains("ARNET plaatst nooit zelf op social media"), "{nl}");
+
+        let en = summary_text(&ov, true);
+        assert!(en.contains("Today (Wednesday, 1 draft(s))") && en.contains("Earlier this week (still draft, 1)"), "{en}");
     }
 }

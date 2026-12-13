@@ -460,7 +460,7 @@ pub fn openable_toegang(path: &str, bevestigd: bool) -> Result<PathBuf, String> 
         crate::volledige_toegang::Bestand::Open(p) => Ok(p),
         crate::volledige_toegang::Bestand::Bevestigen(p) if bevestigd => Ok(p),
         crate::volledige_toegang::Bestand::Bevestigen(p) => Err(format!(
-            "{BEVESTIGEN}{} is een installer of script. Ook met volledige toegang start ARIA dat pas na jouw klik op Toch openen",
+            "{BEVESTIGEN}{} is een installer, script of snelkoppeling. Ook met volledige toegang start ARIA dat pas na jouw klik op Toch openen",
             p.file_name().map(|n| n.to_string_lossy().to_string()).unwrap_or_default()
         )),
     }

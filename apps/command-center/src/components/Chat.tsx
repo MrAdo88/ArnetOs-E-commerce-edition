@@ -1186,7 +1186,7 @@ export function Chat({
                             {r.openWith ? t("aria.openIn", { name: r.openWith.name }) : t("aria.openFile")}
                           </button>
                           )}
-                          {confirmOpen[f.path] && (
+                          {(confirmOpen[f.path] ?? r.confirmOpen) && (
                             <button
                               className="btn small"
                               onClick={async () => {

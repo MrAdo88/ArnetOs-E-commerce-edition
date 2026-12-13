@@ -3884,6 +3884,21 @@ fn respond_inner(
             None if crate::dropshipping::vraagt_dropshipping_overzicht(text) => {
                 Some(crate::dropshipping::overview_text(conn, settings, lang == Lang::En)?)
             }
+            // B487: "wat staat er op mijn contentkalender?" / "posts voor vandaag": weekoverzicht zonder AI.
+            None if crate::contentkalender::vraagt_contentkalender(text) => {
+                let ov = crate::contentkalender::summary_today(conn)?;
+                Some(crate::contentkalender::summary_text(&ov, lang == Lang::En))
+            }
+            // B490: "wanneer is mijn volgende livestream?" / "geplande livestreams": overzicht zonder AI.
+            None if crate::stream::vraagt_livestreams(text) => {
+                let ov = crate::stream::upcoming(conn)?;
+                Some(crate::stream::upcoming_text(&ov, lang == Lang::En))
+            }
+            // B491: "wat staat er op mijn takenlijst?" / "mijn to-do lijst": eigen takenoverzicht zonder AI.
+            None if crate::todo::vraagt_takenlijst(text) => {
+                let ov = crate::todo::summary_today(conn)?;
+                Some(crate::todo::summary_text(&ov, lang == Lang::En))
+            }
             // B395: "dat was fout: …" / "dat was goed" na een antwoord: bewaren als testgeval in Evaluaties.
             None => markering_in_gesprek(conn, paths, &model_agent, text, te_markeren.as_ref().map(|(a, _)| a.as_str()), te_markeren.as_ref().map(|(_, v)| v.as_str()), lang)?,
         };
@@ -3961,7 +3976,7 @@ fn respond_inner(
         && !opnieuw
         && staged.is_empty()
         && lang == Lang::Nl
-        && crate::intentie::zekerheid(text).1 == crate::intentie::Zekerheid::Zeker
+        && crate::fastpath::is_vaste_vraag(paths, text)
         && crate::werkmap::van(conn, id).is_none()
         && attachments(conn, id)?.is_empty()
     {
@@ -3971,6 +3986,7 @@ fn respond_inner(
             let msg_id = add_message(conn, id, "assistent", &antwoord)?;
             conn.execute("UPDATE conversation_messages SET model_used = ?1 WHERE id = ?2", params![ZONDER_AI, msg_id]).map_err(err)?;
             let _ = crate::brain_core::bronnen::save(conn, msg_id, &eigen_bron(conn, text, &antwoord));
+            crate::fastpath::tel_vast_antwoord(paths);
             append_log(paths, ACTOR, "Vraag beantwoord", &format!("gesprek #{id}: \"{}\" (ARNET zelf, zonder AI)", shorten(text, 120)))?;
             return view(conn, id);
         }

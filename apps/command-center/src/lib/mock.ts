@@ -1536,6 +1536,179 @@ export function vraagtDropshippingOverzicht(text: string): boolean {
   ].some((p) => t.includes(p));
 }
 
+// B487: "wat staat er op mijn contentkalender?" / "posts voor vandaag"; zelfde herkenning als `contentkalender::vraagt_contentkalender`.
+export function vraagtContentkalender(text: string): boolean {
+  const t = text.toLowerCase().replace(/[^\p{L}\p{N}\s]+/gu, " ").replace(/\s+/g, " ").trim();
+  if (
+    [
+      "maak een",
+      "schrijf een",
+      "bedenk een",
+      "genereer",
+      "plan een",
+      "plan elke",
+      "plan iedere",
+      "hoe maak",
+      "hoe werkt",
+      "wat is een",
+      "uitleg",
+      "tips",
+      "strategie",
+      "create a",
+      "make a",
+      "write a",
+      "generate",
+      "how do i",
+      "how does",
+      "what is a",
+    ].some((p) => t.includes(p))
+  ) {
+    return false;
+  }
+  return [
+    "contentkalender",
+    "content kalender",
+    "welke posts staan gepland",
+    "welke posts staan er gepland",
+    "wat staat er op mijn contentkalender",
+    "wat moet ik vandaag posten",
+    "wat moet ik deze week posten",
+    "geplande posts",
+    "posts voor vandaag",
+    "posts deze week",
+    "mijn posts deze week",
+    "content calendar",
+    "scheduled posts",
+    "what should i post today",
+    "posts for today",
+    "posts this week",
+  ].some((p) => t.includes(p));
+}
+
+// B490: "wanneer is mijn volgende livestream?" / "geplande livestreams"; zelfde herkenning als `stream::vraagt_livestreams`.
+export function vraagtLivestreams(text: string): boolean {
+  const t = text.toLowerCase().replace(/[^\p{L}\p{N}\s]+/gu, " ").replace(/\s+/g, " ").trim();
+  if (
+    [
+      "plan een",
+      "maak een",
+      "start obs",
+      "start stream",
+      "start de livestream",
+      "hoe werkt",
+      "wat is een",
+      "uitleg",
+      "tips",
+      "instellen",
+      "koppel obs",
+      "plan a",
+      "schedule a",
+      "how does",
+      "setup obs",
+    ].some((p) => t.includes(p))
+  ) {
+    return false;
+  }
+  return [
+    "geplande livestreams",
+    "geplande streams",
+    "komende livestreams",
+    "komende streams",
+    "volgende livestream",
+    "volgende stream",
+    "mijn livestreams",
+    "mijn streams",
+    "welke livestreams staan gepland",
+    "welke streams staan gepland",
+    "wanneer is mijn livestream",
+    "wanneer is mijn volgende livestream",
+    "livestream checklist",
+    "stream checklist",
+    "upcoming streams",
+    "planned livestreams",
+    "planned streams",
+    "next livestream",
+    "next stream",
+    "when is my next stream",
+  ].some((p) => t.includes(p));
+}
+
+// B491: "wat staat er op mijn takenlijst?" / "mijn to-do lijst"; zelfde herkenning als `todo::vraagt_takenlijst`.
+export function vraagtTakenlijst(text: string): boolean {
+  const t = text.toLowerCase().replace(/[^\p{L}\p{N}\s-]+/gu, " ").replace(/\s+/g, " ").trim();
+  if (
+    [
+      "voeg ",
+      "toevoegen",
+      "zet op",
+      "zet in",
+      "maak een",
+      "nieuwe taak",
+      "vink",
+      "afvinken",
+      "klaar zetten",
+      "verwijder",
+      "wis ",
+      "schrap",
+      "add ",
+      "create ",
+      "delete ",
+      "remove ",
+      "check off",
+      "mark ",
+      "complete ",
+      "hoe werkt",
+      "wat is een",
+      "uitleg",
+      "how does",
+      "what is a",
+      "factuur",
+      "facturen",
+      "omzet",
+      "offerte",
+      "offertes",
+      "agent",
+      "agents",
+      "team",
+      "specialist",
+      "werkstroom",
+      "goedkeuring",
+      "automatisering",
+      "routine",
+      "klantvraag",
+      "klantvragen",
+    ].some((p) => t.includes(p))
+  ) {
+    return false;
+  }
+  return (
+    [
+      "mijn takenlijst",
+      "op mijn takenlijst",
+      "takenlijst tonen",
+      "toon mijn takenlijst",
+      "wat staat er op mijn takenlijst",
+      "mijn to-do",
+      "mijn todo",
+      "to-do lijst",
+      "todo lijst",
+      "to do lijst",
+      "eigen taken",
+      "mijn taken voor vandaag",
+      "mijn taken van vandaag",
+      "bij mijn taken",
+      "op mijn taken",
+      "mijn open taken",
+      "welke taken heb ik vandaag",
+      "to-do list",
+      "todo list",
+      "my todos",
+      "my to-dos",
+      "my personal tasks",
+    ].some((p) => t.includes(p)) || ["takenlijst", "to-do", "todo", "mijn taken"].includes(t)
+  );
+}
+
 // B395: een antwoord markeren als fout of goed; zelfde regels als `assistent::markering` en `assistent::vraagt_markeringen`.
 export const MARKERING_NAAM = ["Gemarkeerd fout: ", "Gemarkeerd goed: "];
 export function markering(text: string): [boolean, string] | null {
@@ -2160,6 +2333,50 @@ export function createMockBackend(
       const openIn = openBank.filter((t) => t.amount_cents > 0).length;
       const openOut = openBank.filter((t) => t.amount_cents < 0).length;
       lines.push(`• Onverwerkte bankmutaties: ${openBank.length} (${openIn} bij, ${openOut} af)`);
+    }
+    const thisWeek = weekOf(todayDay);
+    const todayWd = ((new Date(`${todayDay}T12:00:00`).getDay() + 6) % 7) + 1;
+    const weekPosts = contentPosts.filter((p) => p.week === thisWeek && p.status === "concept");
+    const todayPosts = weekPosts.filter((p) => p.day === todayWd);
+    const earlierPosts = weekPosts.filter((p) => p.day < todayWd);
+    if (todayPosts.length > 0 || earlierPosts.length > 0) {
+      const parts: string[] = [];
+      if (todayPosts.length > 0) {
+        const chans = Array.from(new Set(todayPosts.map((p) => CONTENT_CHANNELS.find(([id]) => id === p.channel)?.[1] ?? p.channel)));
+        parts.push(`${todayPosts.length} voor vandaag (${chans.join(", ")})`);
+      }
+      if (earlierPosts.length > 0) {
+        parts.push(`${earlierPosts.length} eerder deze week nog op concept`);
+      }
+      lines.push(`• Contentkalender deze week: ${parts.join(", ")}`);
+    }
+    const cutoffIso = new Date(Date.now() - 12 * 3_600_000).toISOString();
+    const upcomingStreams = [...streams]
+      .filter((s) => s.starts_at >= cutoffIso)
+      .sort((a, b) => a.starts_at.localeCompare(b.starts_at));
+    if (upcomingStreams.length > 0) {
+      const top = upcomingStreams
+        .slice(0, 3)
+        .map((s) => {
+          const open = s.checklist.filter((c) => !c.done).length;
+          const st = open === 0 ? "checklist klaar" : `${open} checklistpunten open`;
+          return `${s.title} (${s.starts_at.slice(0, 16).replace("T", " ")}, ${st})`;
+        })
+        .join(", ");
+      const more = upcomingStreams.length > 3 ? ` (+${upcomingStreams.length - 3} meer)` : "";
+      lines.push(`• Geplande livestreams: ${upcomingStreams.length} (${top}${more})`);
+    }
+    const openTodos = todos.filter((x) => !x.done_at);
+    const overdueTodos = openTodos.filter((x) => x.due && x.due < todayDay);
+    const todayTodos = openTodos.filter((x) => x.due === todayDay);
+    if (overdueTodos.length > 0 || todayTodos.length > 0) {
+      const parts: string[] = [];
+      if (overdueTodos.length > 0) parts.push(`${overdueTodos.length} te laat`);
+      if (todayTodos.length > 0) parts.push(`${todayTodos.length} voor vandaag`);
+      const combined = [...overdueTodos, ...todayTodos];
+      const top = combined.slice(0, 3).map((x) => x.title).join(", ");
+      const more = combined.length > 3 ? ` (+${combined.length - 3} meer)` : "";
+      lines.push(`• Eigen taken (Mijn Taken): ${parts.join(", ")} (${top}${more})`);
     }
     const hour = new Date().getHours();
     const hello = hour >= 5 && hour <= 11 ? "Goedemorgen" : hour >= 12 && hour <= 17 ? "Goedemiddag" : "Goedenavond";
@@ -3941,7 +4158,7 @@ export function createMockBackend(
       const ext = f.name.split(".").pop()!.toLowerCase();
       if (demoFullAccess) {
         // B483: zelfde regels als volledige_toegang::bestand: installers en scripts pas na Toch openen.
-        if (/^(?:exe|msi|bat|cmd|ps1|py|vbs|js|sh|jar|reg)$/.test(ext) && !confirmed) throw `BEVESTIGEN: ${f.name} is een installer of script. Ook met volledige toegang start ARIA dat pas na jouw klik op Toch openen`;
+        if (/^(?:exe|msi|lnk|url|bat|cmd|ps1|py|vbs|js|sh|jar|reg)$/.test(ext) && !confirmed) throw `BEVESTIGEN: ${f.name} is een installer, script of snelkoppeling. Ook met volledige toegang start ARIA dat pas na jouw klik op Toch openen`;
         return f.path;
       }
       if (!ARIA_OPENABLE.includes(ext)) throw "ARIA opent alleen documenten, foto's, video's en geluid, geen programma's of scripts. Open dit zelf als je het vertrouwt";
@@ -6187,6 +6404,7 @@ Map: ${folder ?? "~"}
         ram_totaal_mb: null, ram_vrij_mb: null, cpu_pct: null,
         gpu: { status: "onbekend" as const, naam: null, vram_totaal_mb: null, vram_vrij_mb: null, belasting_pct: null, uitleg: "De demo meet geen videokaart." },
         modellen: null, cache_bytes: 0, opslag: { antwoorden: 0, treffers: 0, sessies: sessieRefs.size, bytes: 0 }, inferentie_actief: 0,
+        cijfers: { vaste_antwoorden: 0, cache_raak: 0, cache_mis: 0, herkennen_us: null, sessie_us: null, klaargezet: 0, klaar_gebruikt: 0 },
         achtergrond_bezig: workItems.filter((w) => w.state === "RUNNING").length,
         achtergrond_wachtrij: workItems.filter((w) => w.state === "QUEUED").length,
         niveau: null, melding: "Het vrije werkgeheugen is op deze computer niet te meten. ARNET grijpt dan niet in.",
@@ -10711,6 +10929,175 @@ Map: ${folder ?? "~"}
               en
                 ? "ARNET never places orders with suppliers automatically. Open Shop → Dropshipping for purchase lists and to mark orders as placed."
                 : "ARNET bestelt nooit zelf bij leveranciers. Open Winkel → Dropshipping voor de inkooplijsten en om bestellingen af te vinken.",
+            );
+            return lines.join("\n");
+          })()) ??
+          (await (async () => {
+            if (!vraagtContentkalender(t)) return null;
+            const en = /\b(content calendar|scheduled posts|what should i post today|posts for today|posts this week)\b/i.test(t);
+            const todayDay = localDay();
+            const week = weekOf(todayDay);
+            const todayWd = ((new Date(`${todayDay}T12:00:00`).getDay() + 6) % 7) + 1;
+            const posts = await api.contentWeek(week);
+            if (!posts.length) {
+              return en
+                ? `There are no posts in your content calendar for this week (week of ${week}) yet. Open Customers & Ads → Marketing to generate a weekly calendar (everything stays a draft; ARNET never posts automatically).`
+                : `Er staan voor deze week (week van ${week}) nog geen posts in je contentkalender. Open Klanten en reclame → Marketing om een weekkalender te maken (alles blijft eerst een concept; ARNET plaatst niets zelf).`;
+            }
+            const nlDays = ["maandag", "dinsdag", "woensdag", "donderdag", "vrijdag", "zaterdag", "zondag"];
+            const enDays = ["Monday", "Tuesday", "Wednesday", "Thursday", "Friday", "Saturday", "Sunday"];
+            const dayName = (d: number) => (en ? enDays : nlDays)[Math.min(Math.max(d - 1, 0), 6)];
+            const chanName = (c: string) => CONTENT_CHANNELS.find(([id]) => id === c)?.[1] ?? c;
+            const usedCount = posts.filter((p) => p.status === "gebruikt").length;
+            const todayConcepts = posts.filter((p) => p.status !== "gebruikt" && p.day === todayWd);
+            const earlierConcepts = posts.filter((p) => p.status !== "gebruikt" && p.day < todayWd);
+            const upcomingConcepts = posts.filter((p) => p.status !== "gebruikt" && p.day > todayWd);
+            const lines: string[] = [
+              en
+                ? `Content calendar for week of ${week} (read-only):`
+                : `Contentkalender voor de week van ${week} (alleen gelezen):`,
+              "",
+            ];
+            if (!todayConcepts.length) {
+              lines.push(en ? `- **Today (${dayName(todayWd)}):** no open draft posts` : `- **Vandaag (${dayName(todayWd)}):** geen open conceptposts`);
+            } else {
+              lines.push(
+                en
+                  ? `**Today (${dayName(todayWd)}, ${todayConcepts.length} draft(s)):**`
+                  : `**Vandaag (${dayName(todayWd)}, ${todayConcepts.length} concept(en)):**`,
+              );
+              for (const p of todayConcepts.slice(0, 6)) {
+                const flat = p.text.replace(/\s+/g, " ").trim();
+                const snip = flat.length > 80 ? `${flat.slice(0, 79)}…` : flat;
+                lines.push(`- **${chanName(p.channel)}** (${p.topic}): ${snip}`);
+              }
+            }
+            if (earlierConcepts.length) {
+              lines.push("");
+              lines.push(
+                en
+                  ? `**Earlier this week (still draft, ${earlierConcepts.length}):**`
+                  : `**Eerder deze week (nog concept, ${earlierConcepts.length}):**`,
+              );
+              for (const p of earlierConcepts.slice(0, 5)) {
+                lines.push(`- **${dayName(p.day)} · ${chanName(p.channel)}** (${p.topic})`);
+              }
+            }
+            lines.push("");
+            lines.push(
+              en
+                ? `- **Later this week (draft):** ${upcomingConcepts.length} · **Already used:** ${usedCount}`
+                : `- **Later deze week (concept):** ${upcomingConcepts.length} · **Al gebruikt:** ${usedCount}`,
+            );
+            lines.push("");
+            lines.push(
+              en
+                ? "ARNET never posts to social media automatically. Edit, copy and mark posts as used under Customers & Ads → Marketing."
+                : "ARNET plaatst nooit zelf op social media. Pas posts aan, kopieer ze en zet ze op \"gebruikt\" onder Klanten en reclame → Marketing.",
+            );
+            return lines.join("\n");
+          })()) ??
+          (await (async () => {
+            if (!vraagtLivestreams(t)) return null;
+            const en = /\b(upcoming streams|planned livestreams|planned streams|next livestream|next stream|when is my next stream)\b/i.test(t);
+            const ov = await api.streamOverview();
+            const upcoming = ov.upcoming;
+            if (!upcoming.length) {
+              return en
+                ? "There are currently no livestreams scheduled. Open Shop → Livestream to schedule a stream with a preparation checklist (ARNET never starts a broadcast automatically)."
+                : "Er staan op dit moment geen livestreams gepland. Open Winkel → Livestream om een stream te plannen met voorbereidingschecklist (ARNET start nooit zelf een uitzending).";
+            }
+            const lines: string[] = [
+              en
+                ? `Scheduled livestreams (${upcoming.length}, read-only):`
+                : `Geplande livestreams (${upcoming.length}, alleen gelezen):`,
+              "",
+            ];
+            for (const s of upcoming.slice(0, 8)) {
+              const when = s.starts_at.slice(0, 16).replace("T", " ");
+              const open = s.checklist.filter((c) => !c.done).length;
+              const check =
+                open === 0
+                  ? en
+                    ? "checklist complete"
+                    : "checklist klaar"
+                  : en
+                    ? `${open} of ${s.checklist.length} checklist items open`
+                    : `${open} van ${s.checklist.length} checklistpunten open`;
+              lines.push(`- **${s.title}** (${s.platform}) — ${when} · ${s.duration_mins} min · ${check}`);
+            }
+            lines.push("");
+            lines.push(
+              en
+                ? "ARNET never starts a livestream automatically. Open Shop → Livestream to check off items or monitor OBS."
+                : "ARNET start nooit zelf een livestream. Open Winkel → Livestream om je checklist af te vinken of OBS mee te laten lezen.",
+            );
+            return lines.join("\n");
+          })()) ??
+          (await (async () => {
+            if (!vraagtTakenlijst(t)) return null;
+            const en = /\b(to-do list|todo list|my todos|my to-dos|my personal tasks)\b/i.test(t);
+            const all = await api.todosList();
+            const today = localDay();
+            const overdue = all.filter((x) => !x.done_at && x.due && x.due < today);
+            const dueToday = all.filter((x) => !x.done_at && x.due === today);
+            const upcoming = all.filter((x) => !x.done_at && x.due && x.due > today);
+            const noDue = all.filter((x) => !x.done_at && !x.due);
+            const doneRecent = all.filter((x) => !!x.done_at).length;
+            const open = overdue.length + dueToday.length + upcoming.length + noDue.length;
+            if (open === 0) {
+              let msg = en
+                ? "You currently have no open tasks on **My Tasks**."
+                : "Je hebt op dit moment geen open taken op **Mijn Taken**.";
+              if (doneRecent > 0) {
+                msg += en
+                  ? ` (${doneRecent} completed in the last 7 days.)`
+                  : ` (${doneRecent} afgevinkt in de afgelopen 7 dagen.)`;
+              }
+              msg += en
+                ? " Open **Home → My Tasks** to add tasks."
+                : " Open **Start → Mijn Taken** om een taak toe te voegen.";
+              return msg;
+            }
+            const lines: string[] = [
+              en ? `**My Tasks (${open} open, read-only):**` : `**Mijn Taken (${open} open, alleen gelezen):**`,
+              "",
+            ];
+            if (overdue.length) {
+              lines.push(en ? `**Overdue (${overdue.length}):**` : `**Te laat (${overdue.length}):**`);
+              for (const x of overdue.slice(0, 6)) lines.push(`- ${x.title} (${x.due})`);
+              if (overdue.length > 6) lines.push(en ? `- … +${overdue.length - 6} more` : `- … +${overdue.length - 6} meer`);
+              lines.push("");
+            }
+            if (dueToday.length) {
+              lines.push(en ? `**Due today (${dueToday.length}):**` : `**Voor vandaag (${dueToday.length}):**`);
+              for (const x of dueToday.slice(0, 6)) lines.push(`- ${x.title}`);
+              if (dueToday.length > 6) lines.push(en ? `- … +${dueToday.length - 6} more` : `- … +${dueToday.length - 6} meer`);
+              lines.push("");
+            }
+            if (upcoming.length) {
+              lines.push(en ? `**Upcoming (${upcoming.length}):**` : `**Later gepland (${upcoming.length}):**`);
+              for (const x of upcoming.slice(0, 5)) lines.push(`- ${x.title} (${x.due})`);
+              if (upcoming.length > 5) lines.push(en ? `- … +${upcoming.length - 5} more` : `- … +${upcoming.length - 5} meer`);
+              lines.push("");
+            }
+            if (noDue.length) {
+              lines.push(en ? `**No due date (${noDue.length}):**` : `**Zonder datum (${noDue.length}):**`);
+              for (const x of noDue.slice(0, 5)) lines.push(`- ${x.title}`);
+              if (noDue.length > 5) lines.push(en ? `- … +${noDue.length - 5} more` : `- … +${noDue.length - 5} meer`);
+              lines.push("");
+            }
+            if (doneRecent > 0) {
+              lines.push(
+                en
+                  ? `Recently completed (last 7 days): ${doneRecent}`
+                  : `Recent afgevinkt (afgelopen 7 dagen): ${doneRecent}`,
+              );
+            }
+            lines.push(
+              en
+                ? "ARNET never checks off your personal tasks automatically. Open **Home → My Tasks** to update them."
+                : "ARNET vinkt nooit zelf je eigen taken af. Open **Start → Mijn Taken** om taken af te vinken of toe te voegen.",
             );
             return lines.join("\n");
           })()) ??

@@ -166,6 +166,8 @@ export interface AriaResult {
   work?: number;
   /** Gevonden bestanden (fase 2): de gebruiker kiest zelf welk bestand opengaat. */
   files?: AriaFoundFile[];
+  /** B491: `files` bevat een installer, script of snelkoppeling die pas na de knop "Toch openen" opengaat. */
+  confirmOpen?: boolean;
   /** B129: knop "Bevestigen" (verplaatsen, hernoemen, sluiten). */
   confirm?: AriaConfirm;
   /** B129: verplaatste bestanden, voor de knop "Ongedaan maken". */
@@ -2381,7 +2383,9 @@ export async function runAriaSteps(steps: AriaStep[], d: AriaDeps): Promise<Aria
           await log("bestand", step.query, "mislukt", "niet gevonden in de bekende mappen");
         } else if (pick) {
           const opened = await openFoundFile(d.backend, pick, d.lang);
-          r = { step, outcome: opened.ok ? "onbekend" : "mislukt", message: opened.message };
+          r = opened.confirm
+            ? { step, outcome: "geblokkeerd", message: opened.message, files: [pick], confirmOpen: true }
+            : { step, outcome: opened.ok ? "onbekend" : "mislukt", message: opened.message };
         } else {
           r = { step, outcome: "gelukt", message: t("aria.filesFound", { n: files.length, q: step.query }), files };
           await log("zoeken", step.query, "gelukt", `${files.length} bestand(en) gevonden`);
@@ -2506,8 +2510,11 @@ export async function runAriaSteps(steps: AriaStep[], d: AriaDeps): Promise<Aria
           if (res.status === "toestemming") r = { step, outcome: "geblokkeerd", message: res.message, allow: { ...step.app, file: step.file.path } };
           else r = { step, outcome: res.status === "doorgegeven" ? "onbekend" : "gelukt", message: res.message };
         } else {
-          await d.backend.ariaOpenFile(step.file.path);
-          r = { step, outcome: "onbekend", message: t("aria.fileAsked", { name: step.file.name }) };
+          // B491: de knop "Toch openen" is altijd een klik van de gebruiker; hier gaat nooit `confirmed` mee.
+          const opened = await openFoundFile(d.backend, step.file, d.lang, false, false);
+          if (opened.confirm) r = { step, outcome: "geblokkeerd", message: opened.message, files: [step.file], confirmOpen: true };
+          else if (opened.ok) r = { step, outcome: "onbekend", message: opened.message };
+          else throw opened.message;
         }
         await log("bestand", step.file.name, r.outcome, step.app ? `in ${step.app.name}` : "standaardprogramma");
       } else if (step.type === "latest") {
@@ -2593,7 +2600,7 @@ export async function runAriaSteps(steps: AriaStep[], d: AriaDeps): Promise<Aria
       }
     } catch (e) {
       const msg = errText(e);
-      const blocked = /noodstop|staat uit|kent ARIA niet|niet in ARIA's lijst|geen programma|bekende mappen|niet \(meer\)|Onbekend/.test(msg);
+      const blocked = /^BEVESTIGEN: |systeemmap|wachtwoorden of sleutels|noodstop|staat uit|kent ARIA niet|niet in ARIA's lijst|geen programma|bekende mappen|niet \(meer\)|Onbekend/.test(msg);
       // Fase C: een tijdelijke fout (bijv. "lukte niet", time-out) één keer opnieuw proberen; nooit
       // bij een weigering, en niet als de gebruiker intussen op Stop drukte.
       const n = tried.get(i) ?? 0;
@@ -2604,7 +2611,8 @@ export async function runAriaSteps(steps: AriaStep[], d: AriaDeps): Promise<Aria
         i--;
         continue;
       }
-      r = { step, outcome: blocked ? "geblokkeerd" : "mislukt", message: msg };
+      r = { step, outcome: blocked ? "geblokkeerd" : "mislukt", message: msg.replace(/^BEVESTIGEN: /, "") };
+      if (msg.startsWith("BEVESTIGEN: ") && step.type === "openFound") r = { ...r, files: [step.file], confirmOpen: true };
       await log(kindOf(step), "name" in step ? step.name : step.type === "search" ? step.query : step.type, r.outcome, msg);
     }
     if (tried.get(i)) r = { ...r, message: `${r.message} ${t("aria.retried")}` };
@@ -2878,15 +2886,15 @@ export function parseAccessCommand(text: string): AccessCommand | null {
 
 /** Een gevonden bestand openen (na een klik van de gebruiker); geeft de uitkomst als tekst. B483: `confirm` als het een
  *  installer of script is die ook met volledige toegang eerst een klik vraagt (de knop Toch openen). */
-export async function openFoundFile(backend: Backend, file: AriaFoundFile, lang: "nl" | "en" | "ar", confirmed = false): Promise<{ ok: boolean; message: string; confirm?: boolean }> {
+export async function openFoundFile(backend: Backend, file: AriaFoundFile, lang: "nl" | "en" | "ar", confirmed = false, log = true): Promise<{ ok: boolean; message: string; confirm?: boolean }> {
   try {
     await backend.ariaOpenFile(file.path, confirmed);
-    await backend.ariaLog("bestand", file.name, "onbekend", "doorgegeven aan het systeem").catch(() => undefined);
+    if (log) await backend.ariaLog("bestand", file.name, "onbekend", "doorgegeven aan het systeem").catch(() => undefined);
     return { ok: true, message: translate(lang, "aria.fileAsked", { name: file.name }) };
   } catch (e) {
     const msg = typeof e === "string" ? e : e instanceof Error ? e.message : String(e);
     if (msg.startsWith("BEVESTIGEN: ")) return { ok: false, message: msg.slice("BEVESTIGEN: ".length), confirm: true };
-    await backend.ariaLog("bestand", file.name, /geen programma|bekende mappen|noodstop|staat uit|systeemmap|wachtwoorden/.test(msg) ? "geblokkeerd" : "mislukt", msg).catch(() => undefined);
+    if (log) await backend.ariaLog("bestand", file.name, /geen programma|bekende mappen|noodstop|staat uit|systeemmap|wachtwoorden/.test(msg) ? "geblokkeerd" : "mislukt", msg).catch(() => undefined);
     return { ok: false, message: msg };
   }
 }
@@ -2929,7 +2937,7 @@ export async function allowAndLaunch(backend: Backend, app: { id: string; name: 
     await backend.ariaLog("app", app.name, res.status === "doorgegeven" ? "onbekend" : "gelukt", res.status).catch(() => undefined);
     return { ok: res.status !== "doorgegeven", message: res.message };
   } catch (e) {
-    return { ok: false, message: typeof e === "string" ? e : e instanceof Error ? e.message : String(e) };
+    return { ok: false, message: (typeof e === "string" ? e : e instanceof Error ? e.message : String(e)).replace(/^BEVESTIGEN: /, "") };
   }
 }
 
@@ -2941,7 +2949,7 @@ export async function openWithProgram(backend: Backend, app: { id: string; name:
     await backend.ariaLog("app", `${app.name} → ${file.name}`, res.status === "doorgegeven" ? "onbekend" : "gelukt", res.status).catch(() => undefined);
     return { ok: res.status !== "doorgegeven", message: res.message };
   } catch (e) {
-    return { ok: false, message: typeof e === "string" ? e : e instanceof Error ? e.message : String(e) };
+    return { ok: false, message: (typeof e === "string" ? e : e instanceof Error ? e.message : String(e)).replace(/^BEVESTIGEN: /, "") };
   }
 }
 

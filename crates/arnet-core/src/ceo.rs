@@ -250,6 +250,61 @@ fn facts(conn: &Connection, paths: &Paths, settings: &Settings) -> Result<Vec<St
             lines.push(format!("Onverwerkte bankmutaties: {open_total} ({} bij, {} af)", bs.open_in, bs.open_out));
         }
     }
+    if let Ok(ck) = crate::contentkalender::summary_today(conn) {
+        if !ck.today_concepts.is_empty() || !ck.earlier_concepts.is_empty() {
+            let mut parts = Vec::new();
+            if !ck.today_concepts.is_empty() {
+                let mut chans: Vec<&str> = ck.today_concepts.iter().map(|p| crate::contentkalender::channel_label(&p.channel)).collect();
+                chans.dedup();
+                parts.push(format!("{} voor vandaag ({})", ck.today_concepts.len(), chans.join(", ")));
+            }
+            if !ck.earlier_concepts.is_empty() {
+                parts.push(format!("{} eerder deze week nog op concept", ck.earlier_concepts.len()));
+            }
+            lines.push(format!("Contentkalender deze week: {}", parts.join(", ")));
+        }
+    }
+    if let Ok(streams) = crate::stream::upcoming(conn) {
+        if !streams.is_empty() {
+            let top: Vec<String> = streams
+                .iter()
+                .take(3)
+                .map(|s| {
+                    let when = crate::stream::format_local_start(&s.starts_at);
+                    let open = s.checklist.iter().filter(|c| !c.done).count();
+                    let status = if open == 0 {
+                        "checklist klaar".to_string()
+                    } else {
+                        format!("{open} checklistpunten open")
+                    };
+                    format!("{} ({when}, {status})", s.title)
+                })
+                .collect();
+            let more = if streams.len() > 3 { format!(" (+{} meer)", streams.len() - 3) } else { String::new() };
+            lines.push(format!("Geplande livestreams: {} ({}{more})", streams.len(), top.join(", ")));
+        }
+    }
+    if let Ok(td) = crate::todo::summary_today(conn) {
+        if !td.overdue.is_empty() || !td.due_today.is_empty() {
+            let mut parts = Vec::new();
+            if !td.overdue.is_empty() {
+                parts.push(format!("{} te laat", td.overdue.len()));
+            }
+            if !td.due_today.is_empty() {
+                parts.push(format!("{} voor vandaag", td.due_today.len()));
+            }
+            let top: Vec<String> = td
+                .overdue
+                .iter()
+                .chain(td.due_today.iter())
+                .take(3)
+                .map(|t| t.title.clone())
+                .collect();
+            let total_due = td.overdue.len() + td.due_today.len();
+            let more = if total_due > 3 { format!(" (+{} meer)", total_due - 3) } else { String::new() };
+            lines.push(format!("Eigen taken (Mijn Taken): {} ({}{more})", parts.join(", "), top.join(", ")));
+        }
+    }
     Ok(lines)
 }
 
@@ -689,5 +744,65 @@ mod tests {
         let b = refresh_briefing(&conn, &p, &settings, &Endpoints::default()).unwrap();
         assert!(b.text.contains("Dropshipping-bestellingen: 1 open (1 nog bestellen)"), "{}", b.text);
         assert!(b.text.contains("Dropshipping marge-aandacht: 1 product(en) (Bamboe telefoonhoes)"), "{}", b.text);
+    }
+
+    #[test]
+    fn b487_briefing_includes_content_calendar_posts() {
+        use chrono::Datelike;
+        let (_d, p, conn) = setup();
+        let today_d = chrono::Local::now().date_naive();
+        let monday = (today_d - chrono::Duration::days(today_d.weekday().num_days_from_monday() as i64))
+            .format("%Y-%m-%d")
+            .to_string();
+        let wd = today_d.weekday().number_from_monday() as i64;
+        let ts = crate::store::now();
+        conn.execute(
+            "INSERT INTO content_posts (week, channel, day, topic, text, hashtags, image_idea, status, created_at, updated_at) VALUES (?1, 'instagram', ?2, 'winteractie', 'Tekst voor vandaag', '[\"#winter\"]', 'Foto', 'concept', ?3, ?3)",
+            rusqlite::params![monday, wd, ts],
+        )
+        .unwrap();
+
+        let settings = Settings { ollama_url: "http://127.0.0.1:9".into(), ..Settings::default() };
+        let b = refresh_briefing(&conn, &p, &settings, &Endpoints::default()).unwrap();
+        assert!(b.text.contains("Contentkalender deze week: 1 voor vandaag (Instagram)"), "{}", b.text);
+    }
+
+    #[test]
+    fn b490_briefing_includes_upcoming_livestreams() {
+        let (_d, p, conn) = setup();
+        let start = (chrono::Utc::now() + chrono::Duration::hours(4)).to_rfc3339_opts(chrono::SecondsFormat::Secs, true);
+        crate::stream::plan(
+            &conn,
+            &p,
+            &crate::stream::NewStream {
+                title: "Wintershow".into(),
+                platform: "youtube".into(),
+                starts_at: start,
+                duration_mins: 45,
+                notes: String::new(),
+            },
+        )
+        .unwrap();
+        let settings = Settings { ollama_url: "http://127.0.0.1:9".into(), ..Settings::default() };
+        let b = refresh_briefing(&conn, &p, &settings, &Endpoints::default()).unwrap();
+        assert!(b.text.contains("Geplande livestreams: 1 (Wintershow ("), "{}", b.text);
+        assert!(b.text.contains("checklistpunten open"), "{}", b.text);
+    }
+
+    #[test]
+    fn b491_briefing_includes_due_and_overdue_todos() {
+        let (_d, p, conn) = setup();
+        let today = chrono::Local::now().date_naive();
+        let yesterday = (today - chrono::Duration::days(1)).format("%Y-%m-%d").to_string();
+        let today_s = today.format("%Y-%m-%d").to_string();
+        let next_week = (today + chrono::Duration::days(7)).format("%Y-%m-%d").to_string();
+        crate::todo::add(&conn, &p, "Leverancier bellen", Some(&yesterday)).unwrap();
+        crate::todo::add(&conn, &p, "Facturen nalopen", Some(&today_s)).unwrap();
+        crate::todo::add(&conn, &p, "Toekomstige klus", Some(&next_week)).unwrap();
+
+        let settings = Settings { ollama_url: "http://127.0.0.1:9".into(), ..Settings::default() };
+        let b = refresh_briefing(&conn, &p, &settings, &Endpoints::default()).unwrap();
+        assert!(b.text.contains("Eigen taken (Mijn Taken): 1 te laat, 1 voor vandaag (Leverancier bellen, Facturen nalopen)"), "{}", b.text);
+        assert!(!b.text.contains("Toekomstige klus"), "toekomstige taak hoort niet in de urgente briefingregel: {}", b.text);
     }
 }
