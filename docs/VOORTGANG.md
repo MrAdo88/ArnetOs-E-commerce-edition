@@ -28,6 +28,12 @@ Legenda: ✅ klaar · 🔄 bezig · ⏳ nog niet gestart · ⛔ geblokkeerd
 
 **Zelf testen:** vraag ARIA "open Notepad++ en typ hallo van ARIA" en keur één keer goed → er komt geen tweede vraag.
 
+## Schone FastPath-meting (13-12)
+
+✅ Gemeten op een rustige computer met `dunky:v0.7`: vaste vragen en herhaalde uitleg in 0,1 s, een hele ronde 12% sneller.
+- De antwoordcache werkt nu in alle drie de rondes (herstel B485).
+- De schakelaars staan nog standaard uit; dat kiest de founder. Zie `docs/NEURAL-FASTPATH.md`.
+
 ## Lange prompt in één keer plakken (B492) (13-12)
 
 ✅ Gebouwd en getest met een echt proefvenster op Windows (4.930 tekens met witregels kwamen precies over; klembord daarna hersteld).
