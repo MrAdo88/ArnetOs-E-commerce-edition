@@ -18,6 +18,13 @@ Legenda: ✅ klaar · 🔄 bezig · ⏳ nog niet gestart · ⛔ geblokkeerd
 
 
 
+## Actie-banners & 1-klik snelfilters op Dropshipping en Uren (B486) (13-12)
+
+✅ Gebouwd en lokaal getest (pure UI-verbetering op bestaande schermen, één brein B208, geen database- of Rust-wijziging).
+- **Dropshipping (`Dropshipping.tsx`):** waarschuwingsbanner zodra bestellingen te laat/stil liggen of producten marge-/leveranciersaandacht vragen, met aparte 1-klik snelfilters *"Alleen urgente bestellingen tonen"* en *"Alleen producten met aandachtspunt tonen"*.
+- **Uren (`Hours.tsx`):** 1-klik snelfilter *"Alleen nog te factureren tonen"* in het vierwekenoverzicht zodra declarabele uren nog niet op een factuur staan.
+- **Lokaal getest:** `tsc --noEmit`, Vitest (`DropshippingHoursAlerts.test.tsx` 2/2, `SupportBankAlerts.test.tsx` 2/2, `MoneyActionAlerts.test.tsx` 3/3) en `vite build`. Niet live getest in de gebouwde desktop-app.
+
 ## Neural FastPath: antwoordcache hersteld (B485) (12-12)
 
 ✅ Gebouwd en lokaal getest (uitleg: `docs/NEURAL-FASTPATH.md`).
