@@ -62,10 +62,10 @@ pub struct Cijfers {
 }
 
 /// Per gegevensmap: de cijfers en welke klaargezette gesprekken nog niet geopend zijn.
-static CIJFERS: Mutex<BTreeMap<PathBuf, (Cijfers, BTreeSet<i64>)>> = Mutex::new(BTreeMap::new());
+static TELLERS: Mutex<BTreeMap<PathBuf, (Cijfers, BTreeSet<i64>)>> = Mutex::new(BTreeMap::new());
 
 fn tellers() -> MutexGuard<'static, BTreeMap<PathBuf, (Cijfers, BTreeSet<i64>)>> {
-    CIJFERS.lock().unwrap_or_else(|e| e.into_inner())
+    TELLERS.lock().unwrap_or_else(|e| e.into_inner())
 }
 
 fn tel(paths: &Paths, f: impl FnOnce(&mut Cijfers, &mut BTreeSet<i64>)) {
