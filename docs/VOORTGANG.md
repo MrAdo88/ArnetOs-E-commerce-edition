@@ -18,6 +18,13 @@ Legenda: ✅ klaar · 🔄 bezig · ⏳ nog niet gestart · ⛔ geblokkeerd
 
 
 
+## Lange prompt in één keer plakken (B492) (13-12)
+
+✅ Gebouwd en getest met een echt proefvenster op Windows (4.930 tekens met witregels kwamen precies over; klembord daarna hersteld).
+- Nieuwe stap "plakken" tot 8.000 tekens. Versturen blijft een aparte stap die je zelf goedkeurt.
+- De goedkeuring toont de hele tekst, ook in de chat.
+- ⏳ Nog niet geprobeerd in Antigravity zelf. Linux en macOS: nog niet.
+
 ## Actie-banners & 1-klik snelfilters op Livestream-planning en Mijn Taken (B496) (13-12)
 
 ✅ Gebouwd en lokaal getest (pure UI-verbetering op bestaande schermen, één brein B208, geen database- of Rust-wijziging).

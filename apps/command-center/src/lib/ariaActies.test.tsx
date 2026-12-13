@@ -1472,6 +1472,10 @@ describe("ARIA-acties (B102)", () => {
     };
     say("toon mijn goedkeuringen");
     const btn = await within(rail).findByRole("button", { name: /In chat goedkeuren: Meta Ads-dagbudget verhogen/ });
+    // B492: de hele uitleg staat bij de knop, zodat je weet wat je goedkeurt.
+    const [ap] = await backend.listApprovals("wacht", 50);
+    expect(ap.detail).not.toBe("");
+    expect(btn.closest("li")?.textContent).toContain(ap.detail);
     fireEvent.click(btn);
     await waitFor(async () => expect((await backend.listApprovals("wacht", 50)).length).toBe(0));
   });
