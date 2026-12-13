@@ -260,10 +260,38 @@ Wat dit zegt:
 **Beperking, eerlijk:** dit is **niet** de schone meting op een rustige computer. Bij de start van een stand was er maar
 184 tot 975 MB werkgeheugen vrij, omdat een ander programma (WinZip Background Tool) ongeveer 18 GB gebruikte. De
 videokaart was ook niet beschikbaar ("GPU is lost", herstart nodig). Absolute tijden zijn daardoor veel te hoog; de
-verschillen tussen de standen zijn wel bruikbaar. Herhaal de meting na een herstart, met zo min mogelijk open programma's.
+verschillen tussen de standen zijn wel bruikbaar. De herhaling op een rustige computer staat hieronder.
 
 **Advies voor standaardstanden** (niet veranderd, dat beslist de founder): de intentrouter (`fastpath_router`) wint het
-meest en gaf in deze meting geen fout antwoord. De andere schakelaars kunnen uit blijven tot de schone meting er is.
+meest en gaf in deze meting geen fout antwoord. De andere schakelaars konden uit blijven tot de schone meting hieronder.
+
+### Schone meting (13-12-2026)
+
+Dezelfde meting op een rustige computer: minstens 5,4 GB werkgeheugen vrij en geen bouw- of testwerk gezien tijdens de meting.
+Uitkomst en antwoorden: `docs/metingen/fastpath-meting-dunky-v0.7-20261213.md`.
+
+| Vraag | uit | alles aan |
+|---|---|---|
+| Vaste vraag ("Welke taken lopen nog?") | 13,1 s | 0,1 s, zonder AI |
+| Vaste vraag als eerste vraag ("Hoeveel omzet heb ik vandaag?") | 130,7 s (koude start) | 0,1 s, zonder AI |
+| Eerste echte AI-vraag daarna ("Wat is SEO?") | 42,6 s | 146,5 s (nu met de koude start) |
+| Dezelfde uitleg nog een keer | 35,6 s | 0,1 s, in alle drie de rondes |
+| Open vragen en vervolgvraag (midden per vraag) | 19,1 tot 37,2 s | 22,2 tot 43,6 s |
+| Hele ronde van 9 vragen, gemiddeld | 763,6 s | 673,3 s (12% sneller) |
+| Gelukt | 24 van 27 | 24 van 27 |
+
+- **Antwoordcache:** werkt nu in alle drie de rondes; het herstel uit B485 klopt dus ook met een echt model.
+- **Hele ronde:** elke ronde met alles aan (650 tot 692 s) was sneller dan elke ronde met alles uit (734 tot 813 s). Het zijn
+  maar drie rondes, dus zie 12% als een richting en niet als een vast getal.
+- **Koude start:** bijna alle tijd gaat naar het lezen van de opdracht (ongeveer 2.100 tokens, rond de 2 minuten), niet naar
+  het laden van het model (2 tot 5 s). FastPath maakt die eerste AI-vraag niet sneller; hij schuift alleen op.
+- **Open vragen** werden niet sneller. Alleen de videokaartbeveiliging aanzetten gaf ook geen winst (771,7 s).
+- **De lange opdracht** liep in alle 9 pogingen tegen de grens van 300 s aan, ook met alles uit.
+- **De cache bewaart ook een matig antwoord:** hij herhaalt wat het model eerder zei en maakt het niet beter.
+- Niet vergelijken met de absolute tijden van 9-12: Ollama staat sindsdien anders ingesteld.
+
+**Advies** (niet veranderd, dat beslist de founder): zet de intentrouter (`fastpath_router`) standaard aan. De antwoordcache is
+een goede tweede. De overige schakelaars gaven geen aantoonbare winst en kunnen uit blijven.
 
 **Terugdraaien:** er is niets aan de app veranderd. Alleen de meting is toegevoegd, en twee meethulpjes van de
 resourcemonitor zijn nu ook buiten tests te gebruiken.
