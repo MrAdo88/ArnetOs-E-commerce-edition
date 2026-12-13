@@ -2500,6 +2500,8 @@ export interface ResourceMonitor {
   cache_bytes: number;
   /** Antwoordcache en sessieoverzichten op de schijf (fase 2). */
   opslag: { antwoorden: number; treffers: number; sessies: number; bytes: number };
+  /** Wat FastPath opleverde sinds ARNET startte; `null` = nog niet gemeten. */
+  cijfers: { vaste_antwoorden: number; cache_raak: number; cache_mis: number; herkennen_us: number | null; sessie_us: number | null; klaargezet: number; klaar_gebruikt: number };
   inferentie_actief: number;
   achtergrond_bezig: number;
   achtergrond_wachtrij: number;
