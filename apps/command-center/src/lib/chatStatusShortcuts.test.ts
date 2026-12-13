@@ -1,4 +1,4 @@
-// B434/B435/B457/B461/B481/B487: directe 0-token ARIA-chatoverzichten voor verlopen regels, facturen, offertes, klantvragen, btw, uren, inkoop, bank, dropshipping en contentkalender.
+// B434/B435/B457/B461/B481/B487/B490: directe 0-token ARIA-chatoverzichten voor verlopen regels, facturen, offertes, klantvragen, btw, uren, inkoop, bank, dropshipping, contentkalender en livestreams.
 import { describe, expect, it } from "vitest";
 import {
   createMockBackend,
@@ -7,6 +7,7 @@ import {
   vraagtContentkalender,
   vraagtDropshippingOverzicht,
   vraagtInkoopfacturen,
+  vraagtLivestreams,
   vraagtOpenKlantvragen,
   vraagtOpenstaandeFacturen,
   vraagtOpenstaandeOffertes,
@@ -281,5 +282,35 @@ describe("B434: 0-token ARIA-chatoverzichten voor verlopen regels en openstaande
 
     const briefing = await backend.briefingRefreshNow();
     expect(briefing.text).toContain("Contentkalender deze week: 1 voor vandaag (Instagram)");
+  });
+
+  it("B490: herkent vragen over geplande livestreams en toont checklist en briefing zonder valse positieven", async () => {
+    expect(vraagtLivestreams("Wanneer is mijn volgende livestream?")).toBe(true);
+    expect(vraagtLivestreams("Welke livestreams staan gepland?")).toBe(true);
+    expect(vraagtLivestreams("Show my upcoming streams")).toBe(true);
+    expect(vraagtLivestreams("Plan een livestream voor vrijdag")).toBe(false);
+    expect(vraagtLivestreams("Start OBS voor mijn stream")).toBe(false);
+    expect(vraagtLivestreams("Hoe werkt een livestream?")).toBe(false);
+
+    const backend = createMockBackend();
+    const empty = await backend.assistantAsk("aria", null, "Wanneer is mijn volgende livestream?");
+    expect(empty.messages.at(-1)?.content).toContain("geen livestreams gepland");
+
+    const future = new Date(Date.now() + 3 * 3_600_000).toISOString();
+    await backend.streamPlan({
+      title: "Productlancering Live",
+      platform: "youtube",
+      starts_at: future,
+      duration_mins: 60,
+      notes: "",
+    });
+
+    const filled = await backend.assistantAsk("aria", null, "Welke livestreams staan gepland?");
+    expect(filled.messages.at(-1)?.content).toContain("Productlancering Live");
+    expect(filled.messages.at(-1)?.content).toContain("checklistpunten open");
+    expect(filled.messages.at(-1)?.content).toContain("ARNET start nooit zelf een livestream");
+
+    const briefing = await backend.briefingRefreshNow();
+    expect(briefing.text).toContain("Geplande livestreams: 1 (Productlancering Live");
   });
 });
