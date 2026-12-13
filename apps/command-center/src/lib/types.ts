@@ -36,6 +36,10 @@ export interface Settings {
   fastpath_cache_max?: number;
   fastpath_cache_mb?: number;
   fastpath_cache_dagen?: number;
+  /** ARIA kijkt concepten na (ronde 3, optie B): één AI-nakijkronde per tekstconcept bij Goedkeuringen; standaard uit. */
+  aria_nakijken?: boolean;
+  /** Hoeveel concepten ARIA per dag nakijkt (1 tot 500, standaard 20). */
+  aria_nakijken_daglimiet?: number;
   /** Lokaal (Ollama-)model per rol voor modelkeuze "auto": klein = Dunky, midden = The Mule, groot = Dark Horse. Leeg = ARNET kiest zelf. */
   ai_rol_klein?: string;
   ai_rol_midden?: string;
@@ -362,8 +366,27 @@ export interface Approval {
   reject_note?: string | null;
   /** Alleen in de uitkomst van een afwijzing: nummer van het geheugenvoorstel dat deze afwijzing deed ontstaan. */
   memory_proposal?: number | null;
+  /** ARIA kijkt concepten na: uitkomst bij een tekstconcept. Leeg = niet aangemeld (uit, geen tekst of een uitgave). Oudere kern: ontbreekt. */
+  nakijk?: ConceptReview | null;
   /** Voorbeeld uit de demo-modus: er gebeurt niets echt en het telt niet mee voor echte uitgaven. */
   demo: boolean;
+}
+
+/** Status van ARIA's nakijkronde: bezig (ARIA kijkt dit na…), ok (in orde), punten, niet (niet nagekeken, met reden). */
+export type ConceptReviewStatus = "bezig" | "ok" | "punten" | "niet";
+
+/** Uitkomst van ARIA's nakijkronde, gelijk aan `nakijken::Nakijk` in de kern. */
+export interface ConceptReview {
+  status: ConceptReviewStatus;
+  /** Hooguit 3 punten, elk met de voorkeur of regel waarop het steunt. */
+  punten: { punt: string; regel: string }[];
+  /** Verbeterde versie (alleen als die geen nieuwe getallen, bedragen of beloftes bevat). */
+  verbeterd: string | null;
+  /** Waarom niet nagekeken, of waarom de verbeterde versie is weggelaten. */
+  reden: string | null;
+  at: string | null;
+  /** De verbeterde versie staat nu in het concept; terugzetten kan. */
+  vervangen: boolean;
 }
 
 /** Vaste afwijsredenen, gelijk aan `afwijsredenen::REDENEN` in de kern. */

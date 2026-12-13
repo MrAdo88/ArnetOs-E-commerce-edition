@@ -188,6 +188,8 @@ pub fn propose_with(conn: &Connection, paths: &Paths, agent_id: &str, app: &str,
     .map_err(err)?;
     let action_id = tx.last_insert_rowid();
     tx.commit().map_err(err)?;
+    // ARIA kijkt concepten na (als de gebruiker dat aanzette): alleen aanmelden, de runtime kijkt het daarna na.
+    crate::nakijken::aanmelden_stil(conn, paths, approval.id);
     let what = if routine.is_some() { "Routineactie (binnen jouw regels)" } else { "Voorstel (wacht op goedkeuring)" };
     append_log(paths, &agent.name, what, &format!("{}: {title}", app_name(app)))?;
     get_action(conn, action_id)

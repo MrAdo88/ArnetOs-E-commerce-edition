@@ -5,6 +5,7 @@ import { errorText } from "../lib/api";
 import { formatCents, formatDateTime } from "../lib/format";
 import { useT } from "../i18n";
 import type { RejectReason } from "../lib/types";
+import { ConceptReviewNote } from "./ConceptReview";
 import { MemoryProposalNotice, RejectReasonPicker } from "./RejectReasonPicker";
 
 export interface ApprovalPopupProps {
@@ -191,6 +192,7 @@ export function ApprovalPopup({ suppressed = false, requestedId, onClearRequest 
         )}
 
         {active.detail && <p className="approval-popup-detail pre-line">{active.detail}</p>}
+        <ConceptReviewNote key={active.id} approval={active} />
 
         {active.demo && (
           <p className="muted small-text">

@@ -1793,6 +1793,71 @@ describe("Command Center", () => {
     return card!;
   };
 
+  it("ARIA kijkt concepten na: standaard uit, aan = kaart toont de uitkomst en de knop; verbeterde versie vervangt alleen het concept", async () => {
+    const backend = createMockBackend();
+    await backend.saveSettings({ ...(await backend.getSettings()), youtube_client_id: "demo-client" });
+    await backend.appsConnect("google");
+    const tekst = "Beste klant, je pakket komt morgen.";
+    await backend.appsProposeMail("google", "uit@voorbeeld.nl", "Bestelling", tekst, null);
+    render(<App backend={backend} />);
+    await screen.findByText("Systeemstatus");
+    nav("Goedkeuringen");
+    // Standaard uit: geen nakijkronde, en dat staat er eerlijk bij.
+    const toggle = (await screen.findByRole("checkbox", { name: /ARIA kijkt concepten na/ })) as HTMLInputElement;
+    expect(toggle.checked).toBe(false);
+    expect(screen.getByText(/kost één AI-vraag per concept/)).toBeTruthy();
+    expect(screen.getByText("ARIA kijkt geen concepten na.")).toBeTruthy();
+    const uit = within(await approvalCard("Mail versturen aan uit@voorbeeld.nl"));
+    expect(uit.queryByRole("group", { name: "ARIA keek dit na" })).toBeNull();
+    // Aanzetten: daglimiet standaard 20 en instelbaar.
+    fireEvent.click(toggle);
+    expect(await screen.findByText("ARIA kijkt nieuwe concepten na (hoogstens 20 per dag).")).toBeTruthy();
+    expect((await backend.getSettings()).aria_nakijken).toBe(true);
+    fireEvent.change(screen.getByRole("spinbutton", { name: "Hoogstens zoveel concepten per dag" }), { target: { value: "5" } });
+    fireEvent.click(screen.getByRole("button", { name: "Bewaren" }));
+    expect(await screen.findByText("ARIA kijkt nieuwe concepten na (hoogstens 5 per dag).")).toBeTruthy();
+    // Een nieuw mailconcept: ARIA kijkt het na (demo: vaste voorbeelduitkomst, duidelijk als demo).
+    await backend.appsProposeMail("google", "aan@voorbeeld.nl", "Bestelling", tekst, null);
+    nav("Actielogboek");
+    nav("Goedkeuringen");
+    const card = within(await approvalCard("Mail versturen aan aan@voorbeeld.nl"));
+    const review = within(card.getByRole("group", { name: "ARIA keek dit na" }));
+    expect(review.getByText("ARIA keek dit na")).toBeTruthy();
+    expect(review.getByText(/demo: voorbeeldvoorkeur, niet echt nagekeken/)).toBeTruthy();
+    expect(review.getByText(/Demo: niet echt nagekeken door een AI/)).toBeTruthy();
+    // Het eerdere concept (van vóór het aanzetten) is niet alsnog nagekeken.
+    expect(within(await approvalCard("Mail versturen aan uit@voorbeeld.nl")).queryByRole("group", { name: "ARIA keek dit na" })).toBeNull();
+    // "Verbeterde versie gebruiken" vervangt alleen het concept: de goedkeuring wacht nog; terugzetten kan.
+    fireEvent.click(review.getByRole("button", { name: "Verbeterde versie gebruiken" }));
+    expect(await card.findByText("De verbeterde versie staat nu in het concept (nog niet goedgekeurd).")).toBeTruthy();
+    let a = (await backend.listApprovals(null, 100)).find((x) => x.title === "Mail versturen aan aan@voorbeeld.nl")!;
+    expect([a.status, a.nakijk?.vervangen]).toEqual(["wacht", true]);
+    let mail = (await backend.appsOverview()).actions.find((x) => x.approval_id === a.id)!;
+    expect(mail.payload.body).toBe(`${tekst}\n\nHartelijke groet`);
+    expect(mail.status).toBe("wacht_op_goedkeuring");
+    fireEvent.click(await card.findByRole("button", { name: "Origineel terugzetten" }));
+    expect(await card.findByRole("button", { name: "Verbeterde versie gebruiken" })).toBeTruthy();
+    a = (await backend.listApprovals(null, 100)).find((x) => x.id === a.id)!;
+    mail = (await backend.appsOverview()).actions.find((x) => x.approval_id === a.id)!;
+    expect([a.status, a.nakijk?.vervangen, mail.payload.body]).toEqual(["wacht", false, tekst]);
+    const log = await backend.readLog(20);
+    expect(log.some((l) => l.action === "Verbeterde versie van ARIA gebruikt")).toBe(true);
+    expect(log.some((l) => l.action === "Oorspronkelijk concept teruggezet")).toBe(true);
+    expect(log.some((l) => l.action === "Concept nagekeken" && !l.detail.includes("pakket"))).toBe(true);
+  });
+
+  it("ARIA kijkt concepten na: noodstop en uitgaven worden niet nagekeken, ook niet in de demo", async () => {
+    const backend = createMockBackend();
+    await backend.saveSettings({ ...(await backend.getSettings()), youtube_client_id: "demo-client", aria_nakijken: true });
+    await backend.appsConnect("google");
+    await backend.setEmergencyStop(true, "test");
+    await backend.appsProposeMail("google", "stop@voorbeeld.nl", "Onderwerp", "Tekst", null);
+    const lijst = await backend.listApprovals(null, 100);
+    const stop = lijst.find((x) => x.title === "Mail versturen aan stop@voorbeeld.nl")!;
+    expect([stop.nakijk?.status, stop.nakijk?.reden]).toEqual(["niet", "noodstop actief, er ging geen AI-vraag uit"]);
+    expect(lijst.filter((x) => x.kind === "uitgave").every((x) => !x.nakijk)).toBe(true);
+  });
+
   it("ARIA leert van afwijzen: reden kiezen bij Goedkeuringen, overslaan mag, en na 3× dezelfde reden één herinneringsvoorstel", async () => {
     const backend = createMockBackend();
     await backend.saveSettings({ ...(await backend.getSettings()), youtube_client_id: "demo-client" });

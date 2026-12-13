@@ -1713,6 +1713,8 @@ export function createMockBackend(
     fastpath_cache_max: 500,
     fastpath_cache_mb: 10,
     fastpath_cache_dagen: 7,
+    aria_nakijken: false,
+    aria_nakijken_daglimiet: 20,
     ai_rol_klein: "",
     ai_rol_midden: "",
     ai_rol_groot: "",
@@ -2628,7 +2630,72 @@ export function createMockBackend(
     const act: AppAction = { id: appActions.length + 1, app, kind, title, payload, status: "wacht_op_goedkeuring", due_at: due, result: null, error: null, approval_id: a.id, task_id: 0, created_at: now(), updated_at: now() };
     appActions.unshift(act);
     append("Voorstel (wacht op goedkeuring)", `${appName[app]}: ${title}`, agent?.name ?? agentId);
+    nakijkAanmelden(a);
     return { ...act };
+  };
+  // ARIA kijkt concepten na (zoals nakijken.rs). Demo: er is geen echte AI. De "nakijkronde" gebeurt bij de volgende keer
+  // dat de lijst wordt opgehaald (zoals de runtime in de echte app) en geeft een vaste voorbeelduitkomst die duidelijk als
+  // demo is gemarkeerd. Dezelfde regels: uit = niets; noodstop, daglimiet en "alleen gratis AI" = niet nagekeken; uitgaven
+  // nooit; "Verbeterde versie gebruiken" vervangt alleen het concept en kan terug.
+  const nakijkOrigineel = new Map<number, { tekst: string; detail: string }>();
+  const conceptBron = (a: Approval): { soort: string; get: () => string; set: (t: string) => void } | null => {
+    if (a.kind !== "actie") return null;
+    const act = appActions.find((x) => x.approval_id === a.id);
+    if (act) {
+      const veld = act.kind === "mail_versturen" ? "body" : act.kind === "facebook_post" || act.kind === "instagram_post" ? "text" : null;
+      const tekst = veld ? String(act.payload[veld] ?? "").trim() : "";
+      if (!veld || !tekst) return null;
+      return { soort: act.kind === "mail_versturen" ? "mail" : "bericht", get: () => String(act.payload[veld] ?? ""), set: (t) => { act.payload = { ...act.payload, [veld]: t }; act.updated_at = now(); } };
+    }
+    const sm = support.find((x) => x.id === supportApprovals.get(a.id));
+    if (sm && sm.draft.trim()) return { soort: "antwoord aan een klant", get: () => sm.draft, set: (t) => { sm.draft = t; } };
+    return null;
+  };
+  const nakijkAanmelden = (a: Approval) => {
+    if (!settings.aria_nakijken || a.status !== "wacht" || a.nakijk || !conceptBron(a)) return;
+    a.nakijk = { status: "bezig", punten: [], verbeterd: null, reden: null, at: null, vervangen: false };
+  };
+  const nieuwInVerbeterd = (origineel: string, verbeterd: string): string | null => {
+    const getallen = (x: string) => (x.match(/\d+(?:[.,]\d+)*/g) ?? []).map((g) => g.replace(/[.,]/g, ""));
+    const oud = new Set(getallen(origineel));
+    const nieuw = getallen(verbeterd).filter((g) => !oud.has(g));
+    if (nieuw.length) return `de verbeterde versie bevatte nieuwe getallen of bedragen (${nieuw.slice(0, 3).join(", ")})`;
+    const [o, v] = [origineel.toLowerCase(), verbeterd.toLowerCase()];
+    for (const teken of ["%", "€", "$", "£"]) if (v.split(teken).length > o.split(teken).length) return `de verbeterde versie bevatte een nieuw bedrag of percentage (${teken})`;
+    const woord = ["korting", "gratis", "garantie", "beloof", "terugbetal", "geld terug", "cadeau", "discount", "free", "refund"].find((w) => v.includes(w) && !o.includes(w));
+    return woord ? `de verbeterde versie bevatte een nieuwe belofte of korting ("${woord}")` : null;
+  };
+  const nakijkRonde = () => {
+    const dagBegin = new Date();
+    dagBegin.setHours(0, 0, 0, 0);
+    const begin = dagBegin.toISOString();
+    for (const a of [...approvals].reverse()) {
+      if (a.nakijk?.status !== "bezig") continue;
+      const niet = (reden: string) => {
+        a.nakijk = { status: "niet", punten: [], verbeterd: null, reden, at: now(), vervangen: false };
+        append("Concept niet nagekeken", `Goedkeuring #${a.id} (${a.agent_name}): ${reden}`, "ARIA");
+      };
+      const bron = conceptBron(a);
+      const gebruikt = approvals.filter((x) => x.nakijk && (x.nakijk.status === "ok" || x.nakijk.status === "punten") && (x.nakijk.at ?? "") >= begin).length;
+      if (stop.active) niet("noodstop actief, er ging geen AI-vraag uit");
+      else if (a.status !== "wacht") niet("de goedkeuring was al afgehandeld");
+      else if (!settings.aria_nakijken) niet("de instelling 'ARIA kijkt concepten na' staat uit");
+      else if (!bron) niet("er hoort geen tekstconcept bij");
+      else if (gebruikt >= (settings.aria_nakijken_daglimiet ?? 20)) niet(`daglimiet van ${settings.aria_nakijken_daglimiet ?? 20} per dag bereikt`);
+      else if (settings.ai_local_only && settings.ai_provider !== "ollama") niet("alleen gratis AI op deze computer staat aan en deze agent heeft geen lokaal model; er ging niets naar een online AI");
+      else {
+        const tekst = bron.get().trim();
+        a.nakijk = {
+          status: "punten",
+          punten: [{ punt: "Voorbeeld: sluit vriendelijk af met een groet.", regel: "demo: voorbeeldvoorkeur, niet echt nagekeken" }],
+          verbeterd: `${tekst}\n\nHartelijke groet`,
+          reden: "Demo: niet echt nagekeken door een AI; dit is een vaste voorbeelduitkomst.",
+          at: now(),
+          vervangen: false,
+        };
+        append("Concept nagekeken", `Goedkeuring #${a.id} (${a.agent_name}, ${bron.soort}): demo-voorbeeld, 1 punt(en) (met verbeterde versie)`, "ARIA");
+      }
+    }
   };
   // Business Action Orchestrator (B204): dezelfde regels als bedrijfsacties.rs. Demo: niets gaat naar Shopify.
   const BUSINESS_ACTIONS: [string, string][] = [
@@ -3428,6 +3495,7 @@ export function createMockBackend(
       if (d && (d.some((x, i) => i > 0 && x >= d[i - 1]) || d[3] < 256 || d[0] > 262_144)) throw "De geheugendrempels moeten van hoog naar laag lopen, met minstens 256 MB voor de laatste";
       const tussen = (x: number | undefined, min: number, max: number) => x === undefined || (Number.isInteger(x) && x >= min && x <= max);
       if (!tussen(next.fastpath_cache_max, 10, 5000) || !tussen(next.fastpath_cache_mb, 1, 100) || !tussen(next.fastpath_cache_dagen, 1, 30)) throw "Grenzen van de antwoordcache: 10 tot 5000 antwoorden, 1 tot 100 MB en 1 tot 30 dagen";
+      if (!tussen(next.aria_nakijken_daglimiet, 1, 500)) throw "Concepten nakijken: kies een daglimiet van 1 tot 500";
       if (!next.fastpath_sessie) sessieRefs.clear();
       const features = ["google.mail", "google.agenda", "google.bestanden", "microsoft.mail", "microsoft.agenda", "microsoft.bestanden"];
       const badFeature = (next.apps_off ?? []).find((x) => !features.includes(x));
@@ -6753,7 +6821,48 @@ Map: ${folder ?? "~"}
       throw new Error("Bedrijfsanalyse is beschikbaar in de geïnstalleerde ARNET-app.");
     },
     async listApprovals(status, limit) {
+      nakijkRonde();
       return approvals.filter((a) => status === null || a.status === status).slice(0, limit).map((a) => ({ ...a }));
+    },
+    async conceptUseImproved(id) {
+      const a = approvals.find((x) => x.id === id);
+      if (!a) throw `Goedkeuring ${id} bestaat niet`;
+      if (a.status !== "wacht") throw "Deze goedkeuring is al afgehandeld";
+      if (!a.nakijk) throw "ARIA heeft dit concept niet nagekeken";
+      if (a.nakijk.vervangen) throw "De verbeterde versie is al in gebruik";
+      const nieuw = a.nakijk.verbeterd;
+      if (!nieuw) throw "Er is geen verbeterde versie";
+      const bron = conceptBron(a);
+      if (!bron) throw "Er hoort geen tekstconcept bij deze goedkeuring";
+      const oud = bron.get();
+      const fout = nieuwInVerbeterd(oud, nieuw);
+      if (fout) throw `Niet gebruikt: ${fout}`;
+      nakijkOrigineel.set(a.id, { tekst: oud, detail: a.detail });
+      bron.set(nieuw);
+      for (const n of [300, 400]) {
+        if (a.detail.endsWith(oud.slice(0, n))) {
+          a.detail = a.detail.slice(0, a.detail.length - oud.slice(0, n).length) + nieuw.slice(0, n);
+          break;
+        }
+      }
+      a.nakijk = { ...a.nakijk, vervangen: true };
+      append("Verbeterde versie van ARIA gebruikt", `Goedkeuring #${a.id} (${a.agent_name}, ${bron.soort}): nog niet goedgekeurd`);
+      return { ...a };
+    },
+    async conceptRestoreOriginal(id) {
+      const a = approvals.find((x) => x.id === id);
+      if (!a) throw `Goedkeuring ${id} bestaat niet`;
+      if (a.status !== "wacht") throw "Deze goedkeuring is al afgehandeld";
+      const o = nakijkOrigineel.get(a.id);
+      const bron = conceptBron(a);
+      if (!o || !a.nakijk?.vervangen) throw "Het oorspronkelijke concept staat er al";
+      if (!bron) throw "Er hoort geen tekstconcept bij deze goedkeuring";
+      bron.set(o.tekst);
+      a.detail = o.detail;
+      nakijkOrigineel.delete(a.id);
+      a.nakijk = { ...a.nakijk, vervangen: false };
+      append("Oorspronkelijk concept teruggezet", `Goedkeuring #${a.id} (${a.agent_name}, ${bron.soort})`);
+      return { ...a };
     },
     async decideApproval(id, approve, reason, note) {
       const [reden, toelichting] = approve ? [null, null] : checkRejectReason(reason, note);
@@ -8025,7 +8134,8 @@ Map: ${folder ?? "~"}
       approvals.unshift(a);
       supportApprovals.set(a.id, m.id);
       append("Goedkeuring gevraagd", a.title, "Klantenservice");
-      return a;
+      nakijkAanmelden(a);
+      return { ...a };
     },
     async marketingOverview() {
       return marketingOverview();

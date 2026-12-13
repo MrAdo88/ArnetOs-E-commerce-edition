@@ -1931,8 +1931,15 @@ CREATE TABLE IF NOT EXISTS afwijs_patronen (
 );
 ";
 
+/// V88 (ARIA kijkt concepten na, ronde 3 optie B): bij een goedkeuring met een tekstconcept bewaart ARNET de uitkomst
+/// van één AI-nakijkronde. De kolommen bij `approvals` komen erbij met `add_column_once`: `nakijk_status` (leeg = niet
+/// aangemeld; bezig, ok, punten, niet), `nakijk` (JSON met punten, verbeterde versie en reden), `nakijk_at` (UTC),
+/// `nakijk_ai` (1 = er ging een AI-vraag uit; telt voor de daglimiet) en `concept_origineel` (JSON met het oorspronkelijke
+/// concept zolang de verbeterde versie in gebruik is, zodat terugzetten kan).
+pub const SCHEMA_V88: &str = "";
+
 /// Nieuwste databaseversie.
-pub const LATEST: i64 = 87;
+pub const LATEST: i64 = 88;
 
 const SCHEMA_V46: &str = "
 CREATE TABLE IF NOT EXISTS todos (
@@ -2366,6 +2373,15 @@ fn migrate_locked(conn: &Connection) -> Result<(), String> {
         add_column_once(conn, "approvals", "reject_note", "TEXT")?;
         conn.execute_batch(&format!("{SCHEMA_V87} PRAGMA user_version = 87;")).map_err(err)?;
     }
+    if version < 88 {
+        // ARIA kijkt concepten na: uitkomst van de nakijkronde en het originele concept (voor terugzetten).
+        add_column_once(conn, "approvals", "nakijk_status", "TEXT")?;
+        add_column_once(conn, "approvals", "nakijk", "TEXT")?;
+        add_column_once(conn, "approvals", "nakijk_at", "TEXT")?;
+        add_column_once(conn, "approvals", "nakijk_ai", "INTEGER NOT NULL DEFAULT 0")?;
+        add_column_once(conn, "approvals", "concept_origineel", "TEXT")?;
+        conn.execute_batch(&format!("{SCHEMA_V88} PRAGMA user_version = 88;")).map_err(err)?;
+    }
     Ok(())
 }
 
@@ -2573,6 +2589,15 @@ mod tests {
         let met_reden: i64 = conn.query_row("SELECT COUNT(*) FROM approvals WHERE reject_reason IS NOT NULL OR reject_note IS NOT NULL", [], |r| r.get(0)).unwrap();
         let oude: String = conn.query_row("SELECT status FROM approvals WHERE title = 'Oude goedkeuring'", [], |r| r.get(0)).unwrap();
         assert_eq!((afwijs, patronen, met_reden, oude.as_str()), (2, 0, 0, "afgewezen"), "V87: afwijsreden bij goedkeuringen");
+        // V88 (ARIA kijkt concepten na): de nakijkkolommen bestaan; een oude goedkeuring is niet aangemeld en telt niet mee.
+        let nakijk: i64 = conn.query_row(
+            "SELECT COUNT(*) FROM pragma_table_info('approvals') WHERE name IN ('nakijk_status', 'nakijk', 'nakijk_at', 'nakijk_ai', 'concept_origineel')",
+            [], |r| r.get(0),
+        ).unwrap();
+        let (st, ai, orig): (Option<String>, i64, Option<String>) = conn.query_row(
+            "SELECT nakijk_status, nakijk_ai, concept_origineel FROM approvals WHERE title = 'Oude goedkeuring'", [], |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?)),
+        ).unwrap();
+        assert_eq!((nakijk, st, ai, orig), (5, None, 0, None), "V88: nakijkkolommen bij goedkeuringen");
         // V86 (fase A): bestaande testgevallen blijven antwoordgevallen.
         let mode_col: bool = conn.query_row("SELECT EXISTS(SELECT 1 FROM pragma_table_info('eval_cases') WHERE name = 'mode')", [], |r| r.get(0)).unwrap();
         assert!(mode_col, "eval_cases.mode ontbreekt na de upgrade");

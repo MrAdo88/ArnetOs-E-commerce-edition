@@ -602,6 +602,23 @@ export const nl = {
   "reject.reasonLabel": "Reden van afwijzen",
   "reject.done": "Afgewezen: {title}",
   "reject.doneReason": "Afgewezen ({reason}): {title}",
+  "review.checking": "ARIA kijkt dit na…",
+  "review.title": "ARIA keek dit na",
+  "review.ok": "In orde: ARIA zag geen punten bij je voorkeuren en winkelregels.",
+  "review.notChecked": "Niet nagekeken: {reason}",
+  "review.improved": "Verbeterde versie bekijken",
+  "review.use": "Verbeterde versie gebruiken",
+  "review.useHint": "Vervangt alleen het concept; goedkeuren of afwijzen doe je daarna zelf. Terugzetten kan.",
+  "review.inUse": "De verbeterde versie staat nu in het concept (nog niet goedgekeurd).",
+  "review.restore": "Origineel terugzetten",
+  "review.used": "Verbeterde versie in het concept gezet: {title}",
+  "review.restored": "Oorspronkelijk concept teruggezet: {title}",
+  "review.setting.title": "ARIA kijkt concepten na",
+  "review.setting.help": "Standaard uit. Aan = ARIA kijkt elk nieuw tekstconcept (mail, bericht, antwoord aan een klant) één keer na met je goedgekeurde voorkeuren en winkelregels, voordat jij het hier ziet. Dat kost één AI-vraag per concept (met \"alleen gratis AI\" alleen met een lokaal model). Er wordt niets verstuurd; goedkeuren doe je zelf.",
+  "review.setting.limit": "Hoogstens zoveel concepten per dag",
+  "review.setting.save": "Bewaren",
+  "review.setting.on": "ARIA kijkt nieuwe concepten na (hoogstens {limit} per dag).",
+  "review.setting.off": "ARIA kijkt geen concepten na.",
 };
 
 export type Key = keyof typeof nl;
