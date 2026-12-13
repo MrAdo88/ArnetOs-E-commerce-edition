@@ -17,9 +17,10 @@ use crate::store::{Paths, Settings};
 use rusqlite::{params, Connection, ErrorCode, OptionalExtension};
 use serde::{Deserialize, Serialize};
 use sha2::{Digest, Sha256};
+use std::collections::{BTreeMap, BTreeSet};
 use std::path::PathBuf;
-use std::sync::LazyLock;
-use std::time::Duration;
+use std::sync::{LazyLock, Mutex, MutexGuard};
+use std::time::{Duration, Instant};
 
 /// Verandert de vorm of de regels hieronder, dan begint het bestand opnieuw.
 const VERSIE: i64 = 1;
@@ -39,6 +40,58 @@ pub const MAX_DAGEN: u32 = 7;
 
 pub fn geldige_grenzen(s: &Settings) -> bool {
     (10..=5000).contains(&s.fastpath_cache_max) && (1..=100).contains(&s.fastpath_cache_mb) && (1..=30).contains(&s.fastpath_cache_dagen)
+}
+
+// --- Cijfers ---
+
+/// Wat FastPath opleverde sinds ARNET startte, voor het scherm. Alleen tellers in het werkgeheugen: geen vraagtekst en
+/// geen opslag. `None` = nog niet gemeten.
+#[derive(Clone, Debug, Default, PartialEq, Serialize)]
+pub struct Cijfers {
+    /// Vaste vragen die ARNET zelf beantwoordde (fase 3).
+    pub vaste_antwoorden: u64,
+    pub cache_raak: u64,
+    /// Vragen die uit de cache hadden gekund, maar waar geen geldig antwoord voor was.
+    pub cache_mis: u64,
+    /// Hoe lang de laatste vraag herkennen en de laatste sessie terughalen duurde, in microseconden.
+    pub herkennen_us: Option<u64>,
+    pub sessie_us: Option<u64>,
+    /// Vooraf klaargezette gesprekken (fase 5), en hoeveel daarvan bij het openen nog klopten.
+    pub klaargezet: u64,
+    pub klaar_gebruikt: u64,
+}
+
+/// Per gegevensmap: de cijfers en welke klaargezette gesprekken nog niet geopend zijn.
+static TELLERS: Mutex<BTreeMap<PathBuf, (Cijfers, BTreeSet<i64>)>> = Mutex::new(BTreeMap::new());
+
+fn tellers() -> MutexGuard<'static, BTreeMap<PathBuf, (Cijfers, BTreeSet<i64>)>> {
+    TELLERS.lock().unwrap_or_else(|e| e.into_inner())
+}
+
+fn tel(paths: &Paths, f: impl FnOnce(&mut Cijfers, &mut BTreeSet<i64>)) {
+    let mut t = tellers();
+    let (c, klaar) = t.entry(bestand(paths)).or_default();
+    f(c, klaar);
+}
+
+fn us(t: Instant) -> Option<u64> {
+    Some(t.elapsed().as_micros() as u64)
+}
+
+pub fn cijfers(paths: &Paths) -> Cijfers {
+    tellers().get(&bestand(paths)).map(|t| t.0.clone()).unwrap_or_default()
+}
+
+/// Weet de intentrouter zeker dat dit een vaste vraag is? Meet meteen hoe lang het herkennen duurt.
+pub fn is_vaste_vraag(paths: &Paths, text: &str) -> bool {
+    let t = Instant::now();
+    let zeker = crate::intentie::zekerheid(text).1 == crate::intentie::Zekerheid::Zeker;
+    tel(paths, |c, _| c.herkennen_us = us(t));
+    zeker
+}
+
+pub fn tel_vast_antwoord(paths: &Paths) {
+    tel(paths, |c, _| c.vaste_antwoorden += 1);
 }
 
 // --- Het bestand ---
@@ -320,7 +373,9 @@ fn kan_verouderen(antwoord: &str) -> bool {
 
 /// Een geldig bewaard antwoord. Verlopen of met een andere bronversie = weg ermee en `None`.
 pub fn zoek(paths: &Paths, text: &str, taal: &str, bronversie: &str) -> Result<Option<Treffer>, String> {
-    let_op_schade(paths, zoek_op(paths, text, taal, bronversie, nu()))
+    let gevonden = let_op_schade(paths, zoek_op(paths, text, taal, bronversie, nu()))?;
+    tel(paths, |c, _| if gevonden.is_some() { c.cache_raak += 1 } else { c.cache_mis += 1 });
+    Ok(gevonden)
 }
 
 fn zoek_op(paths: &Paths, text: &str, taal: &str, bronversie: &str, nu: i64) -> Result<Option<Treffer>, String> {
@@ -428,7 +483,7 @@ pub fn teruggezet(paths: &Paths, id: i64) -> Result<(), String> {
 
 /// Berichten die de gebruiker opnieuw wil laten beantwoorden (fase 3): die slaan de intentrouter één keer over.
 /// Alleen in het werkgeheugen; na een herstart telt het gewoon als een nieuwe vraag.
-static NAAR_AI: std::sync::Mutex<Vec<(PathBuf, i64, String)>> = std::sync::Mutex::new(Vec::new());
+static NAAR_AI: Mutex<Vec<(PathBuf, i64, String)>> = Mutex::new(Vec::new());
 
 pub fn vraag_ai(paths: &Paths, gesprek: i64, text: &str) {
     let mut l = NAAR_AI.lock().unwrap_or_else(|e| e.into_inner());
@@ -449,6 +504,10 @@ pub fn wil_ai(paths: &Paths, gesprek: i64, text: &str) -> bool {
 
 /// Een gesprek is gewist: ook het overzicht en de antwoorden die eruit kwamen. Lukt dat niet, dan het hele bestand weg.
 pub fn vergeet_gesprek(paths: &Paths, id: i64) -> Result<(), String> {
+    // SQLite kan het nummer opnieuw uitgeven.
+    tel(paths, |_, klaar| {
+        klaar.remove(&id);
+    });
     let gericht = || -> Result<(), String> {
         let Some(c) = bestaand(paths)? else { return Ok(()) };
         c.execute("DELETE FROM sessie_overzicht WHERE gesprek = ?1", [id]).map_err(err)?;
@@ -672,7 +731,8 @@ pub fn sessie(conn: &Connection, paths: &Paths, settings: &Settings, id: i64) ->
     if !settings.fastpath_sessie {
         return Ok(None);
     }
-    let (kern, verwijzingen, laatste_bericht, _) = let_op_schade(paths, werk_bij(conn, &db(paths)?, id))?;
+    let t = Instant::now();
+    let (kern, verwijzingen, laatste_bericht, gelezen) = let_op_schade(paths, werk_bij(conn, &db(paths)?, id))?;
     let mut st = conn
         .prepare(
             "SELECT w.id, w.title, a.name, w.state FROM conversation_work cw JOIN work_items w ON w.id = cw.work_id JOIN agents a ON a.id = w.agent_id
@@ -684,6 +744,13 @@ pub fn sessie(conn: &Connection, paths: &Paths, settings: &Settings, id: i64) ->
         .map_err(err)?
         .collect::<Result<_, _>>()
         .map_err(err)?;
+    tel(paths, |c, klaar| {
+        c.sessie_us = us(t);
+        // Klaargezet en sindsdien niets nieuws in het gesprek: het voorwerk was raak.
+        if klaar.remove(&id) && gelezen == 0 {
+            c.klaar_gebruikt += 1;
+        }
+    });
     Ok(Some(Overzicht { gesprek: id, laatste_bericht, kern, open_werk, verwijzingen }))
 }
 
@@ -703,6 +770,11 @@ pub fn bereid_voor(conn: &Connection, paths: &Paths) -> Result<Option<i64>, Stri
         vergeet_gesprek(paths, id)?;
         return Ok(None);
     }
+    tel(paths, |c, klaar| {
+        if klaar.insert(id) {
+            c.klaargezet += 1;
+        }
+    });
     Ok(Some(id))
 }
 
@@ -795,6 +867,18 @@ mod tests {
         assert_eq!([stap(), stap()], [Some(3), None], "alleen wat achterloopt");
         let (n, tijd): (i64, String) = c.query_row("SELECT (SELECT COUNT(*) FROM conversation_messages), updated_at FROM conversations WHERE id = 3", [], |r| Ok((r.get(0)?, r.get(1)?))).unwrap();
         assert_eq!((n, tijd.as_str()), (4, "2026-01-02"), "het gesprek zelf verandert niet");
+        // Cijfers: gesprek 3 is twee keer bijgewerkt maar telt één keer. Alleen een overzicht dat nog klopte, is raak.
+        let s = crate::store::load_settings(&p).unwrap();
+        assert_eq!((cijfers(&p).klaargezet, cijfers(&p).klaar_gebruikt, cijfers(&p).sessie_us), (4, 0, None));
+        sessie(&c, &p, &s, 3).unwrap();
+        sessie(&c, &p, &s, 3).unwrap();
+        assert_eq!(cijfers(&p).klaar_gebruikt, 1, "nog een keer openen telt niet opnieuw");
+        c.execute("INSERT INTO conversation_messages (conversation_id, role, content, created_at) VALUES (2, 'gebruiker', 'Nieuw', 'x')", []).unwrap();
+        sessie(&c, &p, &s, 2).unwrap();
+        vergeet_gesprek(&p, 1).unwrap();
+        sessie(&c, &p, &s, 1).unwrap();
+        assert_eq!((cijfers(&p).klaargezet, cijfers(&p).klaar_gebruikt), (4, 1), "achterhaald of gewist is niet raak");
+        assert!(cijfers(&p).sessie_us.is_some());
         NEP_RAM.with(|r| r.set(None));
     }
 
@@ -848,6 +932,7 @@ mod tests {
         let v = vraag(&c, &p, &s, None, "Welke taken lopen nog?");
         assert_eq!((laatste(&v).content.as_str(), laatste(&v).model_used.as_deref()), ("Er staan geen open taken.", Some("ARNET zelf (zonder AI)")));
         assert_eq!(v.messages.len(), 2, "vraag en antwoord staan gewoon in het gesprek");
+        assert!(cijfers(&p).herkennen_us.is_some());
         let bron = vraag(&c, &p, &s, Some(v.conversation.id), "Waar komt dat vandaan?");
         assert!(laatste(&bron).content.contains("Administratie"), "{}", laatste(&bron).content);
         assert_eq!(seen.lock().unwrap().len(), 0);
@@ -866,6 +951,8 @@ mod tests {
         assert_ne!(laatste(&x).model_used.as_deref(), Some("ARNET zelf (zonder AI)"));
         vraag(&c, &p, &s, Some(v.conversation.id), &tekst);
         assert_eq!(seen.lock().unwrap().len(), 3);
+        // Alleen wat ARNET echt zelf beantwoordde, telt als vermeden AI-vraag.
+        assert_eq!((cijfers(&p).vaste_antwoorden, cijfers(&p).cache_raak, cijfers(&p).cache_mis), (2, 0, 0));
     }
 
     /// Met de schakelaar uit verandert er niets aan B245: de AI antwoordt.
@@ -920,6 +1007,7 @@ mod tests {
         assert_eq!(drie.messages.len(), 4);
         assert_eq!(seen.lock().unwrap().len(), 1, "één echte aanroep voor drie vragen");
         assert_eq!(stand(&p).treffers, 2);
+        assert_eq!((cijfers(&p).cache_raak, cijfers(&p).cache_mis, cijfers(&p).vaste_antwoorden), (2, 1, 0));
     }
 
     /// B485: kleine modellen stellen bij een uitlegvraag vaak teamwerk voor. ARNET start dat niet en zet er een notitie
@@ -953,6 +1041,7 @@ mod tests {
         assert_eq!(laatste(&vraag(&c, &p, &s, None, "Wat is SEO?")).content, SEO2);
         assert_eq!(seen.lock().unwrap().len(), 2);
         assert!(!bestand(&p).exists(), "geen bestand zolang alles uit staat");
+        assert_eq!(cijfers(&p), Cijfers::default());
         assert!(sessie(&c, &p, &s, 1).unwrap().is_none());
         let d = Settings::default();
         assert!(!d.fastpath_cache && !d.fastpath_sessie && geldige_grenzen(&d));

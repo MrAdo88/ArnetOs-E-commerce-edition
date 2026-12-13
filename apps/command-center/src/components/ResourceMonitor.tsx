@@ -22,6 +22,20 @@ const GRENZEN = [["fastpath_cache_max", "Hoogstens zoveel antwoorden", 5000], ["
 const getal = (n: number, cijfers = 1) => n.toLocaleString("nl-NL", { maximumFractionDigits: cijfers });
 const gb = (mb: number | null) => (mb === null ? "onbekend" : `${getal(mb / 1024)} GB`);
 const sec = (ms: number) => `${getal(ms / 1000)} s`;
+const ms = (us: number) => (us < 100 ? "minder dan 0,1 ms" : `${getal(us / 1000)} ms`);
+const deel = (n: number, totaal: number) => `${n} van ${totaal} (${getal((n * 100) / totaal, 0)}%)`;
+
+/** Alleen wat echt gebeurd is: zonder vragen geen percentage. */
+function cijferRegels(c: Meting["cijfers"]): [string, string][] {
+  const gezocht = c.cache_raak + c.cache_mis;
+  const tijden = [c.herkennen_us !== null && `vraag herkennen ${ms(c.herkennen_us)}`, c.sessie_us !== null && `gesprek terughalen ${ms(c.sessie_us)}`].filter(Boolean);
+  return [
+    ["Zonder AI beantwoord", `${c.vaste_antwoorden + c.cache_raak} (${c.vaste_antwoorden} vaste vragen, ${c.cache_raak} eerdere antwoorden), sinds ARNET startte`],
+    ...(gezocht ? [["Eerder antwoord gevonden", deel(c.cache_raak, gezocht)] as [string, string]] : []),
+    ...(tijden.length ? [["Laatste keer", tijden.join(", ")] as [string, string]] : []),
+    ...(c.klaargezet ? [["Klaargezet en gebruikt", `${deel(c.klaar_gebruikt, c.klaargezet)} gesprekken`] as [string, string]] : []),
+  ];
+}
 
 export function ResourceMonitor() {
   const { backend, settings, reloadSettings } = useApp();
@@ -98,6 +112,7 @@ export function ResourceMonitor() {
               </tr>
               <tr><th scope="row">Eigen caches</th><td>{getal(m.cache_bytes / 1024 / 1024)} MB</td></tr>
               <tr><th scope="row">Snelle opslag</th><td>{m.opslag.antwoorden} antwoorden ({m.opslag.treffers} keer hergebruikt), {m.opslag.sessies} sessies, {getal(m.opslag.bytes / 1024 / 1024)} MB op de schijf</td></tr>
+              {cijferRegels(m.cijfers).map(([naam, tekst]) => <tr key={naam}><th scope="row">{naam}</th><td>{tekst}</td></tr>)}
               <tr><th scope="row">Lokale AI-vragen nu</th><td>{m.inferentie_actief}</td></tr>
               <tr><th scope="row">Achtergrondwerk</th><td>{m.achtergrond_bezig} bezig, {m.achtergrond_wachtrij} in de wachtrij</td></tr>
               {a && (
