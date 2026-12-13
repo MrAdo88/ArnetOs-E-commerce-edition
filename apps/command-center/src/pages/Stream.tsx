@@ -202,8 +202,13 @@ export function Stream() {
   const [label, setLabel] = useState("");
   const [feedback, setFeedback] = useState<Feedback>(null);
   const [clips, setClips] = useState<VideoResult[] | null>(null);
+  const [onlyOpenChecklist, setOnlyOpenChecklist] = useState(false);
   const o = data.data;
   const obs = o?.obs;
+  const upcoming = o?.upcoming ?? [];
+  const openChecklistStreams = upcoming.filter((s) => s.checklist.some((c) => !c.done));
+  const totalOpenChecks = openChecklistStreams.reduce((n, s) => n + s.checklist.filter((c) => !c.done).length, 0);
+  const visibleUpcoming = onlyOpenChecklist && openChecklistStreams.length > 0 ? openChecklistStreams : upcoming;
 
   const run = async (f: () => Promise<unknown>, ok: (r: never) => string) => {
     try {
@@ -340,7 +345,28 @@ export function Stream() {
 
       <section className="stack">
         <h2 className="section-title">Planning</h2>
-        {o?.upcoming.map((s) => (
+        {openChecklistStreams.length > 0 && (
+          <div className="card warning stack" role="status" aria-label="Open livestream-checklists">
+            <div className="row between wrap">
+              <div>
+                <strong>
+                  {openChecklistStreams.length === 1
+                    ? `1 geplande livestream heeft nog ${totalOpenChecks} open checklistpunt${totalOpenChecks === 1 ? "" : "en"}`
+                    : `${openChecklistStreams.length} geplande livestreams hebben nog ${totalOpenChecks} open checklistpunten`}
+                </strong>
+                <p className="muted">
+                  Vink de voorbereiding af voordat je live gaat. ARNET start nooit zelf een livestream of OBS.
+                </p>
+              </div>
+              <button type="button" className="btn ghost" onClick={() => setOnlyOpenChecklist((v) => !v)}>
+                {onlyOpenChecklist
+                  ? "Alle geplande streams tonen"
+                  : `Alleen met open checklist tonen (${openChecklistStreams.length})`}
+              </button>
+            </div>
+          </div>
+        )}
+        {visibleUpcoming.map((s) => (
           <PlannedCard key={s.id} s={s} onChanged={() => void data.reload()} />
         ))}
         <PlanForm onDone={() => void data.reload()} />
