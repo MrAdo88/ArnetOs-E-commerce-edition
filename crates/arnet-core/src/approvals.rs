@@ -53,6 +53,8 @@ pub struct Approval {
     /// Hoort bij een voorbeeldtaak uit de demo-modus: er gebeurt niets echt en het telt niet mee
     /// voor de echte uitgaven en limieten.
     pub demo: bool,
+    /// Goedkeuren geldt voor de hele opdracht (werk op de computer), tenzij de gebruiker "alleen deze stap" kiest.
+    pub hele_opdracht: bool,
 }
 
 pub struct Request<'a> {
@@ -65,7 +67,7 @@ pub struct Request<'a> {
     pub platform: Option<&'a str>,
 }
 
-const SELECT: &str = "SELECT ap.*, a.name AS agent_name, p.label AS platform_label, COALESCE(t.demo, 0) AS is_demo FROM approvals ap \
+const SELECT: &str = "SELECT ap.*, a.name AS agent_name, p.label AS platform_label, COALESCE(t.demo, 0) AS is_demo, CASE WHEN ap.status = 'wacht' THEN (SELECT w.pending FROM work_items w WHERE w.approval_id = ap.id) END AS work_pending FROM approvals ap \
                       JOIN agents a ON a.id = ap.agent_id LEFT JOIN platform_limits p ON p.platform = ap.platform \
                       LEFT JOIN tasks t ON t.id = ap.task_id";
 
@@ -91,6 +93,7 @@ fn from_row(r: &Row) -> rusqlite::Result<Approval> {
         reject_note: r.get("reject_note")?,
         memory_proposal: None,
         demo: r.get("is_demo")?,
+        hele_opdracht: r.get::<_, Option<String>>("work_pending")?.is_some_and(|p| crate::werk::wachtende_stap_hele_opdracht(&p)),
     })
 }
 

@@ -6995,7 +6995,7 @@ Map: ${folder ?? "~"}
         const had = settings.computer_folders.some((f) => f.path === ask[1] && f.schrijven);
         const schrijven = ask[2] === "lezen en wijzigen" || had;
         settings = { ...settings, computer_folders: [...settings.computer_folders.filter((f) => f.path !== ask[1]), { path: ask[1], schrijven }] };
-        append("Map vrijgegeven na goedkeuring in het gesprek", `${ask[1]} (${schrijven ? "lezen en wijzigen met goedkeuring per actie" : "alleen lezen"}), gevraagd door ${a.agent_name}`, "gebruiker");
+        append("Map vrijgegeven na goedkeuring in het gesprek", `${ask[1]} (${schrijven ? "lezen en wijzigen met goedkeuring per opdracht" : "alleen lezen"}), gevraagd door ${a.agent_name}`, "gebruiker");
       }
       const sm = support.find((x) => x.id === supportApprovals.get(a.id));
       if (sm && approve && settings.smtp_host === "timeout.test") {

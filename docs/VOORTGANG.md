@@ -18,6 +18,16 @@ Legenda: ✅ klaar · 🔄 bezig · ⏳ nog niet gestart · ⛔ geblokkeerd
 
 
 
+## Eén goedkeuring per opdracht voor werk op de computer (B497) (13-12)
+
+🔄 Op de werktak `feat/een-goedkeuring-per-opdracht`.
+**Veranderd:** vraagt een agent om een programma te openen, te bekijken of te bedienen, dan staat er nu "Hele opdracht goedkeuren". Daarna werkt ARNET zonder nieuwe vragen door tot de opdracht klaar is. "Alleen deze stap" werkt zoals vroeger.
+**Blijft vragen:** betalen, versturen en publiceren via ARNET, en een nieuwe map vrijgeven. Bank- en wachtwoordvensters bedient ARNET nooit.
+**Let op:** één akkoord dekt ook een klik op een verzendknop in het programma zelf, dus ook na het plakken van een prompt (B492).
+**Stoppen:** annuleer de opdracht of gebruik de noodstop; daarna vraagt ARNET weer opnieuw. Een opdracht stopt ook na 30 stappen.
+
+**Zelf testen:** vraag ARIA "open Notepad++ en typ hallo van ARIA" en keur één keer goed → er komt geen tweede vraag.
+
 ## Lange prompt in één keer plakken (B492) (13-12)
 
 ✅ Gebouwd en getest met een echt proefvenster op Windows (4.930 tekens met witregels kwamen precies over; klembord daarna hersteld).

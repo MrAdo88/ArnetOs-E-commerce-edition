@@ -1427,12 +1427,13 @@ fn list_approvals(status: Option<String>, limit: usize) -> Result<Vec<Approval>,
 /// (`te_streng`, `te_lang`, `te_kort`, `klopt_niet`, `niet_nu`, `anders`) en bij "Anders…" een korte toelichting.
 /// Beide zijn optioneel, zodat oudere aanroepen zonder reden blijven werken.
 #[tauri::command]
-fn decide_approval(id: i64, approve: bool, reason: Option<String>, note: Option<String>) -> Result<Approval, String> {
+fn decide_approval(id: i64, approve: bool, reason: Option<String>, note: Option<String>, only_step: Option<bool>) -> Result<Approval, String> {
     let (c, p) = (conn()?, paths()?);
     // B478: op dit moment staat ARNET zelf voor, dus nu mag het goedgekeurde programma naar voren. Lukt het niet, dan
     // probeert de goedgekeurde stap het zelf en wacht die op het venster.
     let programma = if approve { arnet_core::werk::programma_bij_goedkeuring(&c, id) } else { None };
-    let a = approvals::decide_met_reden(&c, &p, id, approve, "gebruiker", reason.as_deref(), note.as_deref())?;
+    // Werk op de computer: één "ja" geldt voor de hele opdracht, tenzij de gebruiker "Alleen deze stap" kiest.
+    let a = arnet_core::werk::beslis(&c, &p, id, approve, reason.as_deref(), note.as_deref(), only_step.unwrap_or(false))?;
     if let Some(app) = programma.filter(|_| a.status == approvals::GOEDGEKEURD) {
         std::thread::spawn(move || {
             let _ = arnet_core::bediening::naar_voren_bij_goedkeuring(&p, &app);
