@@ -294,7 +294,7 @@ pub(crate) fn bediening_feit(conn: &Connection, settings: &Settings, apps: &[cra
     }
     format!(
         "- Programma's op deze computer bedienen (muis, toetsenbord, een beeld van een venster bekijken): {}. Toegestane programma's: {}. Een ander programma staat de gebruiker zelf toe bij Instellingen → ARIA-acties (kies het programma en klik op Toestaan), of door in de chat 'open <programma>' te zeggen en op Toestaan te klikken, of door te typen 'ik keur <programma> goed'. \
-Wil de gebruiker niet elk programma apart toestaan, dan zegt hij in de chat 'geef ARIA volledige toegang': tot ARNET afsluit mag ARIA dan elk programma starten en bedienen en elk bestand openen (installers en scripts vragen nog een klik, systeemmappen en wachtwoordbestanden blijven dicht). Alleen de gebruiker kan dat aanzetten, nooit ARIA zelf. \
+Wil de gebruiker niet elk programma apart toestaan, dan zegt hij in de chat 'geef ARIA volledige toegang': tot ARNET afsluit mag ARIA dan elk programma starten en bedienen en elk bestand openen (installers, scripts en snelkoppelingen vragen nog een klik, systeemmappen en wachtwoordbestanden blijven dicht). Alleen de gebruiker kan dat aanzetten, nooit ARIA zelf. \
 Specialisten die dit mogen: {}.{}",
         if mist.is_empty() { "klaar voor gebruik" } else { "bestaat, maar kan nu nog niet" },
         if crate::volledige_toegang::aan() {

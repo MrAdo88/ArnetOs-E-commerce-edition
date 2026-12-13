@@ -73,8 +73,14 @@ pub fn app_mag(allowed: &[String], app_id: &str) -> bool {
     allowed.iter().any(|a| a == app_id) || aan()
 }
 
-/// Soorten bestanden die ook met volledige toegang eerst een klik vragen: installers en scripts.
+/// Soorten bestanden die ook met volledige toegang eerst een klik vragen: installers en scripts, en (B491) alles wat
+/// een ander programma of script kan starten: snelkoppelingen (een `.lnk` kan naar PowerShell wijzen), Office-bestanden
+/// met macro's, schijfkopieën en instellingenbestanden.
 const VRAAG_EERST: &[&str] = &[
+    "lnk", "url", "pif", "scf", "desktop", "webloc", "appref-ms", "application", "gadget", "inf", "ins", "isp", "chm", "hlp", "settingcontent-ms",
+    "library-ms", "search-ms", "msp", "mst", "msu", "msixbundle", "appxbundle", "appinstaller", "ps1xml", "ps2", "psc1", "psd1", "wsc", "sct", "shb", "shs", "vb", "pyz",
+    "pyzw", "pyc", "rb", "pl", "php", "lua", "ahk", "au3", "jnlp", "docm", "dotm", "xlsm", "xltm", "xlam", "xll", "pptm", "potm", "ppsm", "ppam", "sldm", "mde", "ade", "accde",
+    "iso", "img", "vhd", "vhdx", "dmg", "pkg", "bash", "zsh", "fish", "csh", "dll", "sys", "ocx", "rdp", "theme", "themepack", "diagcab",
     "exe", "msi", "msix", "appx", "bat", "cmd", "com", "scr", "ps1", "psm1", "vbs", "vbe", "js", "jse", "wsf", "wsh", "hta", "py", "pyw", "jar",
     "sh", "reg", "cpl", "msc", "app", "appimage", "deb", "rpm", "run", "command",
 ];
@@ -138,7 +144,7 @@ pub fn bestand_met(path: &str, dicht: &[PathBuf]) -> Result<Bestand, String> {
     }
     let naam = real.file_name().map(|n| n.to_string_lossy().to_lowercase()).unwrap_or_default();
     let ext = real.extension().map(|e| e.to_string_lossy().to_lowercase()).unwrap_or_default();
-    if GEHEIM.contains(&naam.as_str()) || GEHEIM_EXT.contains(&ext.as_str()) {
+    if GEHEIM.contains(&naam.as_str()) || naam.starts_with(".env.") || GEHEIM_EXT.contains(&ext.as_str()) {
         return Err("Dit is een bestand met wachtwoorden of sleutels; dat opent ARIA nooit".into());
     }
     if VRAAG_EERST.contains(&ext.as_str()) {
@@ -194,7 +200,11 @@ mod tests {
         let dichte = vec![dicht.canonicalize().unwrap()];
         assert!(matches!(bestand_met(&w(&open, "verhaal.txt"), &dichte), Ok(Bestand::Open(_))));
         assert!(matches!(bestand_met(&w(&open, "onbekend.xyz"), &dichte), Ok(Bestand::Open(_))));
-        assert!(matches!(bestand_met(&w(&open, "Meshy.lnk"), &dichte), Ok(Bestand::Open(_))), "een snelkoppeling start een geïnstalleerd programma");
+        // B491: een snelkoppeling of macrobestand kan een script starten: eerst een klik. (Meshy starten gaat via "open Meshy".)
+        for n in ["Meshy.lnk", "Factuur.PDF.LNK", "site.url", "brief.docm", "schijf.iso", "stuur.inf"] {
+            assert!(matches!(bestand_met(&w(&open, n), &dichte), Ok(Bestand::Bevestigen(_))), "{n}");
+        }
+        assert!(bestand_met(&w(&open, ".env.local"), &dichte).unwrap_err().contains("wachtwoorden"));
         assert!(matches!(bestand_met(&w(&open, "setup.exe"), &dichte), Ok(Bestand::Bevestigen(_))));
         assert!(matches!(bestand_met(&w(&open, "test_meshy.py"), &dichte), Ok(Bestand::Bevestigen(_))));
         assert!(bestand_met(&w(&open, "kluis.kdbx"), &dichte).unwrap_err().contains("wachtwoorden"));

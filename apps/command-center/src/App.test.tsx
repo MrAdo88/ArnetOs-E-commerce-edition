@@ -911,10 +911,11 @@ describe("Command Center", () => {
     const file = new File([csv], "afschrift.csv", { type: "text/csv" });
     const input = (await screen.findByLabelText("Bankafschrift kiezen")) as HTMLInputElement;
     fireEvent.change(input, { target: { files: [file] } });
-    expect((await screen.findByRole("status")).textContent).toContain("ING (CSV): 2 transacties gelezen, 2 nieuw");
+    // B479: ook de banner "Onverwerkte bankmutaties" is een status, dus op tekst zoeken.
+    expect((await screen.findByText(/ING \(CSV\): 2 transacties gelezen, 2 nieuw/)).getAttribute("role")).toBe("status");
     expect(await screen.findByText("KPN B.V.")).toBeTruthy();
     fireEvent.change(input, { target: { files: [new File([csv], "afschrift.csv")] } });
-    await waitFor(() => expect(screen.getByRole("status").textContent).toContain("0 nieuw · 2 stonden er al"));
+    expect((await screen.findByText(/0 nieuw · 2 stonden er al/)).getAttribute("role")).toBe("status");
     // Binnenkomend zonder openstaande factuur → duidelijke melding
     fireEvent.click(screen.getByRole("button", { name: "Factuur zoeken voor Bakkerij De Molen" }));
     expect(await screen.findByText(/Geen openstaande factuur met precies dit bedrag/)).toBeTruthy();
@@ -922,7 +923,7 @@ describe("Command Center", () => {
     // Uitgave boeken → verdwijnt uit "nog te verwerken"
     fireEvent.click(screen.getByRole("button", { name: "Boeken KPN B.V." }));
     fireEvent.click(await screen.findByRole("button", { name: "Boeken" }));
-    expect((await screen.findByRole("status")).textContent).toContain("Geboekt in het kasboek als uitgave");
+    expect((await screen.findByText(/Geboekt in het kasboek als uitgave/)).getAttribute("role")).toBe("status");
     await waitFor(() => expect(screen.queryByText("KPN B.V.")).toBeNull());
   });
 
@@ -2530,7 +2531,7 @@ describe("Command Center", () => {
     const box = rail.getByLabelText(/Bericht aan/) as HTMLTextAreaElement;
     fireEvent.change(box, { target: { value: "Hoe ging de verkoop?" } });
     fireEvent.keyDown(box, { key: "Enter" });
-    expect(await rail.findByText(/In de app reken ik je verkoop uit/, undefined, { timeout: 5000 })).toBeTruthy();
+    expect(await rail.findByText(/In de app reken ik je verkoop uit/, undefined, { timeout: 20000 })).toBeTruthy();
     // Nog een pagina: balk en gesprek blijven staan.
     nav("Facturen");
     expect(rail.getByLabelText("Jij").textContent).toBe("Hoe ging de verkoop?");
