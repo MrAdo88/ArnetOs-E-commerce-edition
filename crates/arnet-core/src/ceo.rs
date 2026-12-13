@@ -264,6 +264,26 @@ fn facts(conn: &Connection, paths: &Paths, settings: &Settings) -> Result<Vec<St
             lines.push(format!("Contentkalender deze week: {}", parts.join(", ")));
         }
     }
+    if let Ok(streams) = crate::stream::upcoming(conn) {
+        if !streams.is_empty() {
+            let top: Vec<String> = streams
+                .iter()
+                .take(3)
+                .map(|s| {
+                    let when = crate::stream::format_local_start(&s.starts_at);
+                    let open = s.checklist.iter().filter(|c| !c.done).count();
+                    let status = if open == 0 {
+                        "checklist klaar".to_string()
+                    } else {
+                        format!("{open} checklistpunten open")
+                    };
+                    format!("{} ({when}, {status})", s.title)
+                })
+                .collect();
+            let more = if streams.len() > 3 { format!(" (+{} meer)", streams.len() - 3) } else { String::new() };
+            lines.push(format!("Geplande livestreams: {} ({}{more})", streams.len(), top.join(", ")));
+        }
+    }
     Ok(lines)
 }
 
@@ -724,5 +744,27 @@ mod tests {
         let settings = Settings { ollama_url: "http://127.0.0.1:9".into(), ..Settings::default() };
         let b = refresh_briefing(&conn, &p, &settings, &Endpoints::default()).unwrap();
         assert!(b.text.contains("Contentkalender deze week: 1 voor vandaag (Instagram)"), "{}", b.text);
+    }
+
+    #[test]
+    fn b490_briefing_includes_upcoming_livestreams() {
+        let (_d, p, conn) = setup();
+        let start = (chrono::Utc::now() + chrono::Duration::hours(4)).to_rfc3339_opts(chrono::SecondsFormat::Secs, true);
+        crate::stream::plan(
+            &conn,
+            &p,
+            &crate::stream::NewStream {
+                title: "Wintershow".into(),
+                platform: "youtube".into(),
+                starts_at: start,
+                duration_mins: 45,
+                notes: String::new(),
+            },
+        )
+        .unwrap();
+        let settings = Settings { ollama_url: "http://127.0.0.1:9".into(), ..Settings::default() };
+        let b = refresh_briefing(&conn, &p, &settings, &Endpoints::default()).unwrap();
+        assert!(b.text.contains("Geplande livestreams: 1 (Wintershow ("), "{}", b.text);
+        assert!(b.text.contains("checklistpunten open"), "{}", b.text);
     }
 }
