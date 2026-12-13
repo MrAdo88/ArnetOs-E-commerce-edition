@@ -52,6 +52,7 @@ import {
 } from "./rules";
 import STARTSET from "../../../../crates/arnet-core/data/regels-startset.json";
 import { sttLang } from "./sttMotor";
+import { REJECT_NOTE_MAX, REJECT_PATTERN_REASONS, REJECT_REASONS, type RejectReason } from "./types";
 import { magToestaan } from "./nooitToestaan";
 import type { EigenModel } from "./types";
 import type {
@@ -1535,6 +1536,55 @@ export function vraagtDropshippingOverzicht(text: string): boolean {
   ].some((p) => t.includes(p));
 }
 
+// B487: "wat staat er op mijn contentkalender?" / "posts voor vandaag"; zelfde herkenning als `contentkalender::vraagt_contentkalender`.
+export function vraagtContentkalender(text: string): boolean {
+  const t = text.toLowerCase().replace(/[^\p{L}\p{N}\s]+/gu, " ").replace(/\s+/g, " ").trim();
+  if (
+    [
+      "maak een",
+      "schrijf een",
+      "bedenk een",
+      "genereer",
+      "plan een",
+      "plan elke",
+      "plan iedere",
+      "hoe maak",
+      "hoe werkt",
+      "wat is een",
+      "uitleg",
+      "tips",
+      "strategie",
+      "create a",
+      "make a",
+      "write a",
+      "generate",
+      "how do i",
+      "how does",
+      "what is a",
+    ].some((p) => t.includes(p))
+  ) {
+    return false;
+  }
+  return [
+    "contentkalender",
+    "content kalender",
+    "welke posts staan gepland",
+    "welke posts staan er gepland",
+    "wat staat er op mijn contentkalender",
+    "wat moet ik vandaag posten",
+    "wat moet ik deze week posten",
+    "geplande posts",
+    "posts voor vandaag",
+    "posts deze week",
+    "mijn posts deze week",
+    "content calendar",
+    "scheduled posts",
+    "what should i post today",
+    "posts for today",
+    "posts this week",
+  ].some((p) => t.includes(p));
+}
+
 // B395: een antwoord markeren als fout of goed; zelfde regels als `assistent::markering` en `assistent::vraagt_markeringen`.
 export const MARKERING_NAAM = ["Gemarkeerd fout: ", "Gemarkeerd goed: "];
 export function markering(text: string): [boolean, string] | null {
@@ -2159,6 +2209,22 @@ export function createMockBackend(
       const openIn = openBank.filter((t) => t.amount_cents > 0).length;
       const openOut = openBank.filter((t) => t.amount_cents < 0).length;
       lines.push(`• Onverwerkte bankmutaties: ${openBank.length} (${openIn} bij, ${openOut} af)`);
+    }
+    const thisWeek = weekOf(todayDay);
+    const todayWd = ((new Date(`${todayDay}T12:00:00`).getDay() + 6) % 7) + 1;
+    const weekPosts = contentPosts.filter((p) => p.week === thisWeek && p.status === "concept");
+    const todayPosts = weekPosts.filter((p) => p.day === todayWd);
+    const earlierPosts = weekPosts.filter((p) => p.day < todayWd);
+    if (todayPosts.length > 0 || earlierPosts.length > 0) {
+      const parts: string[] = [];
+      if (todayPosts.length > 0) {
+        const chans = Array.from(new Set(todayPosts.map((p) => CONTENT_CHANNELS.find(([id]) => id === p.channel)?.[1] ?? p.channel)));
+        parts.push(`${todayPosts.length} voor vandaag (${chans.join(", ")})`);
+      }
+      if (earlierPosts.length > 0) {
+        parts.push(`${earlierPosts.length} eerder deze week nog op concept`);
+      }
+      lines.push(`• Contentkalender deze week: ${parts.join(", ")}`);
     }
     const hour = new Date().getHours();
     const hello = hour >= 5 && hour <= 11 ? "Goedemorgen" : hour >= 12 && hour <= 17 ? "Goedemiddag" : "Goedenavond";
@@ -3014,8 +3080,18 @@ export function createMockBackend(
     if (oud.length) append("Geheugenvoorstellen vervallen", `${oud.length} voorstel(len) wachtten langer dan ${VOORSTEL_DAGEN} dagen`);
     return oud.length;
   };
-  const dubbeleHerinnering = (agentId: string | null, kind: string, content: string, behalve = 0) =>
-    [...memories].sort((a, b) => Number(b.approved) - Number(a.approved) || a.id - b.id).find((m) => m.id !== behalve && m.agent_id === agentId && m.kind === kind && lijktOp(m.content, content));
+  const dubbeleHerinnering = (agentId: string | null, kind: string, content: string, behalve = 0, project = "") =>
+    [...memories]
+      .sort((a, b) => Number(b.approved) - Number(a.approved) || a.id - b.id)
+      .find(
+        (m) =>
+          m.id !== behalve &&
+          m.agent_id === agentId &&
+          m.kind === kind &&
+          // B444: twee herinneringen met elk een ander onderwerp zijn nooit dubbel.
+          !(project.trim() && m.project.trim() && m.project.trim().toLowerCase() !== project.trim().toLowerCase()) &&
+          lijktOp(m.content, content),
+      );
   const kortMem = (s: string, max: number) => (s.length > max ? `${s.slice(0, max)}…` : s);
   const wachtend = (nr: number): Memory | string => {
     const m = memories.find((x) => x.id === nr);
@@ -3199,6 +3275,93 @@ export function createMockBackend(
       demo: true,
     },
   ];
+  // ARIA leert van afwijzen: zelfde regels als afwijsredenen.rs in de kern.
+  const REJECT_LABEL: Record<RejectReason, string> = {
+    te_streng: "Toon te streng",
+    te_lang: "Te lang",
+    te_kort: "Te kort",
+    klopt_niet: "Klopt niet / verkeerde gegevens",
+    niet_nu: "Niet nu",
+    anders: "Anders",
+  };
+  /** Patronen waarvan al eens een voorstel is gemaakt (zoals de tabel afwijs_patronen): nooit opnieuw voorstellen. */
+  const afwijsPatronen = new Set<string>();
+  const checkRejectReason = (reason: RejectReason | null | undefined, note: string | null | undefined): [RejectReason | null, string | null] => {
+    const n = (note ?? "").split(/\s+/).filter(Boolean).join(" ") || null;
+    if (n && [...n].length > REJECT_NOTE_MAX) throw `Houd de toelichting kort (hooguit ${REJECT_NOTE_MAX} tekens)`;
+    if (n && looksSecret(n)) throw "Dit lijkt op een sleutel of wachtwoord. Dat wordt nooit bewaard; laat het weg uit de toelichting";
+    const r = reason ? reason.trim() : "";
+    if (r && !(REJECT_REASONS as readonly string[]).includes(r)) throw `Onbekende afwijsreden: ${r}`;
+    return [r ? (r as RejectReason) : n ? "anders" : null, n];
+  };
+  const MAANDEN = ["jan", "feb", "mrt", "apr", "mei", "jun", "jul", "aug", "sep", "okt", "nov", "dec"];
+  /** Zoals afwijsredenen::bron: alleen dagen (lokale tijd) en nummers, nooit titels; hooguit 8 momenten en 300 tekens. */
+  const afwijsBron = (momenten: Approval[]) => {
+    const lijst = momenten
+      .map((x) => ({ id: x.id, t: new Date(x.decided_at ?? "") }))
+      .filter((x) => !Number.isNaN(x.t.getTime()))
+      .sort((x, y) => x.t.getTime() - y.t.getTime() || x.id - y.id);
+    const weg = Math.max(0, lijst.length - 8);
+    const getoond = lijst.slice(weg);
+    const dagen = getoond.map(({ t }, i) => {
+      const v = getoond[i + 1]?.t;
+      return v && v.getMonth() === t.getMonth() && v.getFullYear() === t.getFullYear() ? `${t.getDate()}` : `${t.getDate()} ${MAANDEN[t.getMonth()]}`;
+    });
+    const dagTekst = dagen.length > 1 ? `${dagen.slice(0, -1).join(", ")} en ${dagen[dagen.length - 1]}` : (dagen[0] ?? "");
+    const tekst = `Afwijsredenen bij Goedkeuringen: afgewezen op ${dagTekst} (${getoond.map((x) => `#${x.id}`).join(", ")})${weg ? ` en nog ${weg} eerder` : ""}`;
+    return [...tekst].slice(0, 300).join("");
+  };
+  const leerVanAfwijzing = (a: Approval): Memory | null => {
+    const reden = a.reject_reason;
+    if (!reden || a.status !== "afgewezen" || !REJECT_PATTERN_REASONS.includes(reden)) return null;
+    // Demo-backend: alles is hier een voorbeeld, dus het voorstel mag verschijnen; echt en demo tellen wel apart.
+    const sleutel = [a.agent_id, a.kind, a.platform ?? "", reden, a.demo ? "demo" : "echt"].join("|");
+    if (afwijsPatronen.has(sleutel)) return null;
+    const grens = new Date(Date.now() - 30 * 86_400_000).toISOString();
+    const momenten = approvals.filter(
+      (x) => x.status === "afgewezen" && x.agent_id === a.agent_id && x.kind === a.kind && (x.platform ?? "") === (a.platform ?? "") && x.reject_reason === reden && x.demo === a.demo && (x.decided_at ?? "") >= grens,
+    );
+    if (momenten.length < 3) return null;
+    // Zoals de kern: bij de noodstop verandert Brain Core niets; geen voorstel en geen markering (volgt later).
+    if (stop.active) {
+      append("Leren van afwijzen niet gelukt", "Noodstop actief", "ARNET");
+      return null;
+    }
+    const soort = `${a.kind === "uitgave" ? "uitgaven" : "acties"}${a.platform_label ? ` op ${a.platform_label}` : ""}`;
+    const n = a.agent_name;
+    const [kind, kort, content]: [Memory["kind"], string, string] =
+      reden === "te_streng"
+        ? ["voorkeur", "toon vriendelijker", `${n}, ${soort}: houd de toon vriendelijk en minder streng (eerder afgewezen als te streng).`]
+        : reden === "te_lang"
+          ? ["voorkeur", "korter schrijven", `${n}, ${soort}: houd het kort en bondig (eerder afgewezen als te lang).`]
+          : reden === "te_kort"
+            ? ["voorkeur", "meer uitleg geven", `${n}, ${soort}: geef meer uitleg en details (eerder afgewezen als te kort).`]
+            : ["les", "gegevens extra nakijken", `${n}, ${soort}: controleer bedragen, namen en datums extra goed voordat je iets ter goedkeuring voorlegt (eerder afgewezen wegens fouten in de gegevens).`];
+    const project = `Goedkeuringen: ${soort}`;
+    const wat = REJECT_LABEL[reden].toLowerCase();
+    vervallenVoorstellen();
+    afwijsPatronen.add(sleutel);
+    if (dubbeleHerinnering(a.agent_id, kind, content, 0, project)) return null;
+    const t = now();
+    const m: Memory = {
+      id: Math.max(0, ...memories.map((x) => x.id)) + 1,
+      agent_id: a.agent_id,
+      kind,
+      project,
+      title: `${n} · ${soort}: ${kort} (${momenten.length}× afgewezen als ${wat})`,
+      content,
+      source: afwijsBron(momenten),
+      approved: false,
+      created_by: "ARNET",
+      created_at: t,
+      updated_at: t,
+      checked_at: null,
+    };
+    memories.push(m);
+    append("Kennis voorgesteld", `${n}: ${m.title}`, "ARNET");
+    append("Patroon in afwijzingen herkend", `${n} (${momenten.length}× ${wat}): herinnering voorgesteld, wacht op jou`, "ARNET");
+    return m;
+  };
   if (blockedWork) {
     const agent = agents.find((a) => a.id === "marketing")!;
     const id = workItems.length + 1;
@@ -5996,7 +6159,7 @@ Map: ${folder ?? "~"}
       };
       const filter = connector ? norm(connector) : "";
       return memories
-        .filter((m) => m.kind === "voorkeur" && m.project.trim() !== "" && (!filter || m.project.toLowerCase() === filter.toLowerCase()))
+        .filter((m) => m.agent_id === null && m.kind === "voorkeur" && m.project.trim() !== "" && (!filter || m.project.toLowerCase() === filter.toLowerCase()))
         .sort((a, b) => Number(b.approved) - Number(a.approved) || a.project.localeCompare(b.project) || b.id - a.id)
         .map((m) => ({ ...m }));
     },
@@ -6657,16 +6820,21 @@ Map: ${folder ?? "~"}
     async listApprovals(status, limit) {
       return approvals.filter((a) => status === null || a.status === status).slice(0, limit).map((a) => ({ ...a }));
     },
-    async decideApproval(id, approve) {
+    async decideApproval(id, approve, reason, note) {
+      const [reden, toelichting] = approve ? [null, null] : checkRejectReason(reason, note);
       const a = approvals.find((x) => x.id === id);
       if (!a) throw `Goedkeuring ${id} bestaat niet`;
       if (a.status !== "wacht") throw "Deze goedkeuring is al afgehandeld";
       a.status = approve ? "goedgekeurd" : "afgewezen";
       a.decided_at = now();
       a.decided_by = "gebruiker";
+      a.reject_reason = reden;
+      a.reject_note = toelichting;
       const t = tasks.find((x) => x.id === a.task_id);
       if (t) t.status = approve ? "bezig" : "afgewezen";
-      append(approve ? "Goedgekeurd" : "Afgewezen", `${a.agent_name} — ${a.title}`);
+      const redenTekst = reden ? ` — reden: ${REJECT_LABEL[reden]}${toelichting ? `: ${toelichting}` : ""}` : "";
+      append(approve ? "Goedgekeurd" : "Afgewezen", `${a.agent_name} — ${a.title}${redenTekst}`);
+      const voorstel = leerVanAfwijzing(a);
       // B264, zoals computer::grant_after_approval: na goedkeuring wordt de map vrijgegeven; een map die al
       // wijzigen toestaat, zet een lees-aanvraag niet terug.
       const ask = /^Toegang tot map (.+): (alleen lezen|lezen en wijzigen)$/.exec(a.title);
@@ -6727,7 +6895,7 @@ Map: ${folder ?? "~"}
         inv.status = "concept";
         inv.error = "Versturen afgewezen";
       }
-      return { ...a };
+      return { ...a, memory_proposal: voorstel?.id ?? null };
     },
     async runtimeStatus() {
       return { alive: false, status: null };
@@ -10608,6 +10776,71 @@ Map: ${folder ?? "~"}
               en
                 ? "ARNET never places orders with suppliers automatically. Open Shop → Dropshipping for purchase lists and to mark orders as placed."
                 : "ARNET bestelt nooit zelf bij leveranciers. Open Winkel → Dropshipping voor de inkooplijsten en om bestellingen af te vinken.",
+            );
+            return lines.join("\n");
+          })()) ??
+          (await (async () => {
+            if (!vraagtContentkalender(t)) return null;
+            const en = /\b(content calendar|scheduled posts|what should i post today|posts for today|posts this week)\b/i.test(t);
+            const todayDay = localDay();
+            const week = weekOf(todayDay);
+            const todayWd = ((new Date(`${todayDay}T12:00:00`).getDay() + 6) % 7) + 1;
+            const posts = await api.contentWeek(week);
+            if (!posts.length) {
+              return en
+                ? `There are no posts in your content calendar for this week (week of ${week}) yet. Open Customers & Ads → Marketing to generate a weekly calendar (everything stays a draft; ARNET never posts automatically).`
+                : `Er staan voor deze week (week van ${week}) nog geen posts in je contentkalender. Open Klanten en reclame → Marketing om een weekkalender te maken (alles blijft eerst een concept; ARNET plaatst niets zelf).`;
+            }
+            const nlDays = ["maandag", "dinsdag", "woensdag", "donderdag", "vrijdag", "zaterdag", "zondag"];
+            const enDays = ["Monday", "Tuesday", "Wednesday", "Thursday", "Friday", "Saturday", "Sunday"];
+            const dayName = (d: number) => (en ? enDays : nlDays)[Math.min(Math.max(d - 1, 0), 6)];
+            const chanName = (c: string) => CONTENT_CHANNELS.find(([id]) => id === c)?.[1] ?? c;
+            const usedCount = posts.filter((p) => p.status === "gebruikt").length;
+            const todayConcepts = posts.filter((p) => p.status !== "gebruikt" && p.day === todayWd);
+            const earlierConcepts = posts.filter((p) => p.status !== "gebruikt" && p.day < todayWd);
+            const upcomingConcepts = posts.filter((p) => p.status !== "gebruikt" && p.day > todayWd);
+            const lines: string[] = [
+              en
+                ? `Content calendar for week of ${week} (read-only):`
+                : `Contentkalender voor de week van ${week} (alleen gelezen):`,
+              "",
+            ];
+            if (!todayConcepts.length) {
+              lines.push(en ? `- **Today (${dayName(todayWd)}):** no open draft posts` : `- **Vandaag (${dayName(todayWd)}):** geen open conceptposts`);
+            } else {
+              lines.push(
+                en
+                  ? `**Today (${dayName(todayWd)}, ${todayConcepts.length} draft(s)):**`
+                  : `**Vandaag (${dayName(todayWd)}, ${todayConcepts.length} concept(en)):**`,
+              );
+              for (const p of todayConcepts.slice(0, 6)) {
+                const flat = p.text.replace(/\s+/g, " ").trim();
+                const snip = flat.length > 80 ? `${flat.slice(0, 79)}…` : flat;
+                lines.push(`- **${chanName(p.channel)}** (${p.topic}): ${snip}`);
+              }
+            }
+            if (earlierConcepts.length) {
+              lines.push("");
+              lines.push(
+                en
+                  ? `**Earlier this week (still draft, ${earlierConcepts.length}):**`
+                  : `**Eerder deze week (nog concept, ${earlierConcepts.length}):**`,
+              );
+              for (const p of earlierConcepts.slice(0, 5)) {
+                lines.push(`- **${dayName(p.day)} · ${chanName(p.channel)}** (${p.topic})`);
+              }
+            }
+            lines.push("");
+            lines.push(
+              en
+                ? `- **Later this week (draft):** ${upcomingConcepts.length} · **Already used:** ${usedCount}`
+                : `- **Later deze week (concept):** ${upcomingConcepts.length} · **Al gebruikt:** ${usedCount}`,
+            );
+            lines.push("");
+            lines.push(
+              en
+                ? "ARNET never posts to social media automatically. Edit, copy and mark posts as used under Customers & Ads → Marketing."
+                : "ARNET plaatst nooit zelf op social media. Pas posts aan, kopieer ze en zet ze op \"gebruikt\" onder Klanten en reclame → Marketing.",
             );
             return lines.join("\n");
           })()) ??

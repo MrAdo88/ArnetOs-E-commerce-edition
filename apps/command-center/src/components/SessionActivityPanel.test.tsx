@@ -333,7 +333,8 @@ describe("Directe goedkeurings-popup op het scherm (B390)", () => {
     const decideSpy = vi.spyOn(backend, "decideApproval").mockImplementation(async (id, approve) => {
       if (id === 999) {
         newApproval.status = approve ? "goedgekeurd" : "afgewezen";
-        return { ...newApproval };
+        // Deze afwijzing maakte een patroon af: de kern noemt het geheugenvoorstel.
+        return { ...newApproval, memory_proposal: approve ? null : 7 };
       }
       return list[0];
     });
@@ -348,9 +349,17 @@ describe("Directe goedkeurings-popup op het scherm (B390)", () => {
     expect(within(dialog).getByText("Kortingscode 15% activeren")).toBeTruthy();
     expect(within(dialog).getByText(/€\s*45,00/)).toBeTruthy();
 
-    // Afwijzen via de popup.
+    // Afwijzen via de popup: eerst een reden kiezen (ARIA leert van afwijzen); één tik wijst af met die reden.
     fireEvent.click(within(dialog).getByRole("button", { name: "Afwijzen" }));
-    await waitFor(() => expect(decideSpy).toHaveBeenCalledWith(999, false));
+    expect(decideSpy).not.toHaveBeenCalled();
+    const picker = within(within(dialog).getByRole("group", { name: "Waarom wijs je dit af? (optioneel)" }));
+    expect(picker.getByRole("button", { name: "Afwijzen zonder reden" })).toBeTruthy();
+    fireEvent.click(picker.getByRole("button", { name: "Te lang" }));
+    await waitFor(() => expect(decideSpy).toHaveBeenCalledWith(999, false, "te_lang", null));
     await waitFor(() => expect(screen.queryByRole("dialog", { name: "Directe goedkeuring gevraagd" })).toBeNull());
+    // De popup is weg, maar de melding over het geheugenvoorstel blijft staan, met een knop naar Geheugen.
+    expect(await screen.findByText("ARIA stelt voor dit te onthouden: bekijk het bij Geheugen.")).toBeTruthy();
+    fireEvent.click(screen.getByRole("button", { name: "Bekijk bij Geheugen" }));
+    await waitFor(() => expect(screen.queryByText("ARIA stelt voor dit te onthouden: bekijk het bij Geheugen.")).toBeNull());
   });
 });

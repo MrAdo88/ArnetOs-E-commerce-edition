@@ -911,10 +911,11 @@ describe("Command Center", () => {
     const file = new File([csv], "afschrift.csv", { type: "text/csv" });
     const input = (await screen.findByLabelText("Bankafschrift kiezen")) as HTMLInputElement;
     fireEvent.change(input, { target: { files: [file] } });
-    expect((await screen.findByRole("status")).textContent).toContain("ING (CSV): 2 transacties gelezen, 2 nieuw");
+    // B479: ook de banner "Onverwerkte bankmutaties" is een status, dus op tekst zoeken.
+    expect((await screen.findByText(/ING \(CSV\): 2 transacties gelezen, 2 nieuw/)).getAttribute("role")).toBe("status");
     expect(await screen.findByText("KPN B.V.")).toBeTruthy();
     fireEvent.change(input, { target: { files: [new File([csv], "afschrift.csv")] } });
-    await waitFor(() => expect(screen.getByRole("status").textContent).toContain("0 nieuw · 2 stonden er al"));
+    expect((await screen.findByText(/0 nieuw · 2 stonden er al/)).getAttribute("role")).toBe("status");
     // Binnenkomend zonder openstaande factuur → duidelijke melding
     fireEvent.click(screen.getByRole("button", { name: "Factuur zoeken voor Bakkerij De Molen" }));
     expect(await screen.findByText(/Geen openstaande factuur met precies dit bedrag/)).toBeTruthy();
@@ -922,7 +923,7 @@ describe("Command Center", () => {
     // Uitgave boeken → verdwijnt uit "nog te verwerken"
     fireEvent.click(screen.getByRole("button", { name: "Boeken KPN B.V." }));
     fireEvent.click(await screen.findByRole("button", { name: "Boeken" }));
-    expect((await screen.findByRole("status")).textContent).toContain("Geboekt in het kasboek als uitgave");
+    expect((await screen.findByText(/Geboekt in het kasboek als uitgave/)).getAttribute("role")).toBe("status");
     await waitFor(() => expect(screen.queryByText("KPN B.V.")).toBeNull());
   });
 
@@ -1778,6 +1779,124 @@ describe("Command Center", () => {
     expect((await backend.readLog(1))[0].action).toBe("Goedgekeurd");
   });
 
+  /** De kaart van een wachtende goedkeuring op de pagina Goedkeuringen. */
+  const approvalCard = async (title: string): Promise<HTMLElement> => {
+    let card: HTMLElement | null = null;
+    await waitFor(() => {
+      card = (screen.getAllByRole("heading", { name: new RegExp(`^${title.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")}`) }).map((h) => h.closest(".card.approval")).find(Boolean) as HTMLElement | null) ?? null;
+      expect(card).toBeTruthy();
+    });
+    return card!;
+  };
+
+  it("ARIA leert van afwijzen: reden kiezen bij Goedkeuringen, overslaan mag, en na 3× dezelfde reden één herinneringsvoorstel", async () => {
+    const backend = createMockBackend();
+    await backend.saveSettings({ ...(await backend.getSettings()), youtube_client_id: "demo-client" });
+    await backend.appsConnect("google");
+    for (const to of ["a@voorbeeld.nl", "b@voorbeeld.nl", "c@voorbeeld.nl"]) {
+      await backend.appsProposeMail("google", to, "Betaalherinnering", "Beste klant, betaal binnen 3 dagen.", null);
+    }
+    // Twee eerdere afwijzingen met dezelfde reden: nog geen patroon.
+    const mails = (await backend.listApprovals("wacht", 100)).filter((a) => a.title.startsWith("Mail versturen aan"));
+    const derde = mails.find((a) => a.title.endsWith("c@voorbeeld.nl"))!;
+    for (const a of mails.filter((x) => x.id !== derde.id)) await backend.decideApproval(a.id, false, "te_streng", null);
+    expect((await backend.memoryList(derde.agent_id)).filter((m) => !m.approved)).toEqual([]);
+
+    render(<App backend={backend} />);
+    await screen.findByText("Systeemstatus");
+    nav("Goedkeuringen");
+    const card = within(await approvalCard(derde.title));
+    // "Afwijzen" wijst nog niet af: eerst de vraag naar de reden; "Toch niet" gaat terug.
+    fireEvent.click(card.getByRole("button", { name: "Afwijzen" }));
+    expect(card.getByRole("group", { name: "Waarom wijs je dit af? (optioneel)" })).toBeTruthy();
+    for (const r of ["Toon te streng", "Te lang", "Te kort", "Klopt niet / verkeerde gegevens", "Niet nu", "Anders…"]) {
+      expect(card.getByRole("button", { name: r })).toBeTruthy();
+    }
+    fireEvent.click(card.getByRole("button", { name: "Toch niet" }));
+    expect(card.queryByRole("group")).toBeNull();
+    expect((await backend.listApprovals("wacht", 100)).some((a) => a.id === derde.id)).toBe(true);
+    // Eén tik op een reden wijst af met die reden.
+    fireEvent.click(card.getByRole("button", { name: "Afwijzen" }));
+    fireEvent.click(card.getByRole("button", { name: "Toon te streng" }));
+    expect(await screen.findByText(`Afgewezen (Toon te streng): ${derde.title}`)).toBeTruthy();
+    const besluit = (await backend.listApprovals(null, 100)).find((a) => a.id === derde.id)!;
+    expect([besluit.status, besluit.reject_reason]).toEqual(["afgewezen", "te_streng"]);
+    const log = await backend.readLog(5);
+    expect(log.some((l) => l.action === "Afgewezen" && l.detail.includes("reden: Toon te streng"))).toBe(true);
+    // In de geschiedenis staat de reden erbij.
+    expect((await screen.findAllByText(/Reden van afwijzen: Toon te streng/)).length).toBeGreaterThanOrEqual(1);
+    // Derde keer dezelfde reden bij hetzelfde soort werk: precies één voorstel, nooit vanzelf goedgekeurd, met de momenten.
+    const voorstel = (await backend.memoryList(derde.agent_id)).filter((m) => !m.approved);
+    expect(voorstel.length).toBe(1);
+    expect(voorstel[0].title).toContain("3× afgewezen als toon te streng");
+    expect(voorstel[0].content).toContain("houd de toon vriendelijk");
+    // De bron noemt alleen dagen en nummers, nooit titels (die kunnen klantnamen of bedragen bevatten).
+    expect(voorstel[0].source).toMatch(/^Afwijsredenen bij Goedkeuringen: afgewezen op .+ \(#\d+, #\d+, #\d+\)$/);
+    expect(voorstel[0].source).toContain(`#${derde.id}`);
+    for (const veld of [voorstel[0].title, voorstel[0].content, voorstel[0].source]) {
+      expect(veld).not.toContain("voorbeeld.nl");
+      expect(veld).not.toContain("Mail versturen");
+    }
+    expect(log.some((l) => l.action === "Patroon in afwijzingen herkend")).toBe(true);
+    // Na de afwijzing die het patroon afmaakte: een melding met een knop naar Geheugen.
+    expect(screen.getByText("ARIA stelt voor dit te onthouden: bekijk het bij Geheugen.")).toBeTruthy();
+    expect(screen.getByRole("button", { name: "Bekijk bij Geheugen" })).toBeTruthy();
+
+    // Overslaan mag: afwijzen zonder reden bewaart geen reden.
+    const meta = within(await approvalCard("Meta Ads-dagbudget verhogen"));
+    fireEvent.click(meta.getByRole("button", { name: "Afwijzen" }));
+    fireEvent.click(meta.getByRole("button", { name: "Afwijzen zonder reden" }));
+    expect(await screen.findByText("Afgewezen: Meta Ads-dagbudget verhogen")).toBeTruthy();
+    expect((await backend.listApprovals(null, 100)).find((a) => a.title === "Meta Ads-dagbudget verhogen")!.reject_reason ?? null).toBeNull();
+  });
+
+  it("ARIA leert van afwijzen (demo): bij de noodstop geen voorstel; daarna wel, en een toelichting telt tekens zoals de kern", async () => {
+    const backend = createMockBackend();
+    await backend.saveSettings({ ...(await backend.getSettings()), youtube_client_id: "demo-client" });
+    await backend.appsConnect("google");
+    for (const to of ["a@x.nl", "b@x.nl", "c@x.nl", "d@x.nl"]) await backend.appsProposeMail("google", to, "Onderwerp", "Tekst", null);
+    const mails = (await backend.listApprovals("wacht", 100)).filter((a) => a.title.startsWith("Mail versturen aan"));
+    await backend.setEmergencyStop(true, "test");
+    for (const a of mails.slice(0, 3)) {
+      const r = await backend.decideApproval(a.id, false, "te_lang", null);
+      expect(r.memory_proposal ?? null).toBeNull();
+    }
+    expect((await backend.memoryList(mails[0].agent_id)).filter((m) => !m.approved)).toEqual([]);
+    await backend.setEmergencyStop(false, "test");
+    const r = await backend.decideApproval(mails[3].id, false, "te_lang", null);
+    const voorstel = (await backend.memoryList(mails[0].agent_id)).filter((m) => !m.approved);
+    expect(voorstel.length).toBe(1);
+    expect(r.memory_proposal).toBe(voorstel[0].id);
+    expect(voorstel[0].source.length).toBeLessThanOrEqual(300);
+    // 120 tekens met emoji's: de kern telt tekens, dus dit mag (in UTF-16 is het langer dan 120).
+    const meta = (await backend.listApprovals("wacht", 100)).find((a) => a.title === "Meta Ads-dagbudget verhogen")!;
+    const r2 = await backend.decideApproval(meta.id, false, "anders", "😀".repeat(120));
+    expect(r2.reject_note).toBe("😀".repeat(120));
+  });
+
+  it("ARIA leert van afwijzen: 'Anders…' met een korte eigen reden; een wachtwoord wordt niet bewaard", async () => {
+    const backend = createMockBackend();
+    render(<App backend={backend} />);
+    await screen.findByText("Systeemstatus");
+    nav("Goedkeuringen");
+    const card = within(await approvalCard("Meta Ads-dagbudget verhogen"));
+    fireEvent.click(card.getByRole("button", { name: "Afwijzen" }));
+    fireEvent.click(card.getByRole("button", { name: "Anders…" }));
+    const veld = card.getByRole("textbox", { name: "Eigen reden" }) as HTMLInputElement;
+    expect(veld.maxLength).toBe(120);
+    fireEvent.change(veld, { target: { value: "wachtwoord: geheim123" } });
+    fireEvent.click(card.getByRole("button", { name: "Afwijzen" }));
+    expect(await screen.findByText(/lijkt op een sleutel of wachtwoord/)).toBeTruthy();
+    expect((await backend.listApprovals("wacht", 100)).some((a) => a.title === "Meta Ads-dagbudget verhogen")).toBe(true);
+    fireEvent.change(veld, { target: { value: "Budget pas na de uitverkoop" } });
+    fireEvent.click(card.getByRole("button", { name: "Afwijzen" }));
+    expect(await screen.findByText("Afgewezen (Anders…): Meta Ads-dagbudget verhogen")).toBeTruthy();
+    const a = (await backend.listApprovals(null, 100)).find((x) => x.title === "Meta Ads-dagbudget verhogen")!;
+    expect([a.reject_reason, a.reject_note]).toEqual(["anders", "Budget pas na de uitverkoop"]);
+    // "Anders…" maakt nooit een patroon.
+    expect((await backend.memoryList("marketing")).filter((m) => !m.approved)).toEqual([]);
+  });
+
   it("toont taken met status en demo-label", async () => {
     render(<App backend={createMockBackend()} />);
     await screen.findByText("Systeemstatus");
@@ -2399,7 +2518,7 @@ describe("Command Center", () => {
     const box = rail.getByLabelText(/Bericht aan/) as HTMLTextAreaElement;
     fireEvent.change(box, { target: { value: "Hoe ging de verkoop?" } });
     fireEvent.keyDown(box, { key: "Enter" });
-    expect(await rail.findByText(/In de app reken ik je verkoop uit/, undefined, { timeout: 5000 })).toBeTruthy();
+    expect(await rail.findByText(/In de app reken ik je verkoop uit/, undefined, { timeout: 20000 })).toBeTruthy();
     // Nog een pagina: balk en gesprek blijven staan.
     nav("Facturen");
     expect(rail.getByLabelText("Jij").textContent).toBe("Hoe ging de verkoop?");

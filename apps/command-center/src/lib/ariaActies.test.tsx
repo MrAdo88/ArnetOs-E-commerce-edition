@@ -1398,6 +1398,41 @@ describe("ARIA-acties (B102)", () => {
     expect((await backend.getSettings()).computer_folders).toEqual([{ path: "/home/demo/Documenten", schrijven: false }]);
   });
 
+  it("ARIA leert van afwijzen: een reden achter 'wijs … af' in de chat wordt bewaard", async () => {
+    const backend = createMockBackend("e-commerce", { accessRequest: { path: "/home/demo/Documenten", schrijven: false } });
+    const t = await backend.ariaTargets();
+    const p = (x: string) => parseAriaCommand(x, PAGES_ALL, t);
+    expect(p("wijs af, te streng")).toEqual([{ type: "approvalDecide", approve: false, target: null, all: false, reason: "te_streng", note: null }]);
+    expect(p("wijs Meta Ads af want te lang")).toEqual([{ type: "approvalDecide", approve: false, target: "meta ads", all: false, reason: "te_lang", note: null }]);
+    expect(p("wijs 2 af: verkeerde bedragen")?.[0]).toMatchObject({ target: "2", reason: "klopt_niet" });
+    // Alles tegelijk afwijzen is één beslissing: geen reden (anders maakt één bulkopdracht meteen een patroon).
+    expect(p("wijs alles af, te streng")).toEqual([{ type: "approvalDecide", approve: false, target: null, all: true, bulkReason: true }]);
+    expect(p("reject, too short")?.[0]).toMatchObject({ approve: false, reason: "te_kort" });
+    expect(p("wijs af - past niet bij ons merk")?.[0]).toMatchObject({ reason: "anders", note: "past niet bij ons merk" });
+    // Zonder reden blijft het zoals het was.
+    expect(p("wijs Meta Ads af")).toEqual([{ type: "approvalDecide", approve: false, target: "meta ads", all: false }]);
+    // Goedkeuren krijgt nooit een afwijsreden.
+    expect((p("keur goed, te lang") ?? []).some((s) => s.type === "approvalDecide" && !s.approve)).toBe(false);
+    // Twijfel ("nee wacht, keur het goed"): niet als afwijzing met reden lezen.
+    expect((p("keur het af, nee wacht, keur het goed") ?? []).some((s) => s.type === "approvalDecide" && !s.approve)).toBe(false);
+    expect((p("wijs het af, toch maar goedkeuren") ?? []).some((s) => s.type === "approvalDecide" && !s.approve)).toBe(false);
+    // Ontkenning of geen duidelijke vorm: "anders" met de tekst, nooit een vaste reden.
+    expect(p("wijs af, niet te lang")?.[0]).toMatchObject({ reason: "anders", note: "niet te lang" });
+    expect(p("wijs af, geen probleem met de toon maar te streng geprijsd")?.[0]).toMatchObject({ reason: "anders" });
+    expect(p("wijs af, te lang geleden")?.[0]).toMatchObject({ reason: "anders", note: "te lang geleden" });
+    expect(p("wijs af, te kort door de bocht")?.[0]).toMatchObject({ reason: "anders", note: "te kort door de bocht" });
+    expect(p("reject, not too long")?.[0]).toMatchObject({ reason: "anders" });
+    expect(p("wijs af want het is te lang")?.[0]).toMatchObject({ reason: "te_lang" });
+    expect(p("wijs 2 af te lang geleden")?.some((s) => s.type === "approvalDecide" && s.reason)).toBeFalsy();
+    expect(p("wijs de afspraak af, te kort")?.[0]).toMatchObject({ target: "de afspraak", reason: "te_kort" });
+
+    const [res] = await runAriaSteps(p("wijs Meta Ads af want te lang")!, deps(backend));
+    expect(res.outcome).toBe("gelukt");
+    expect(res.message).toContain("Reden bewaard: Te lang");
+    const a = (await backend.listApprovals(null, 50)).find((x) => x.title === "Meta Ads-dagbudget verhogen")!;
+    expect([a.status, a.reject_reason]).toEqual(["afgewezen", "te_lang"]);
+  });
+
   it("B392: opdrachten die bij mij liggen tonen, hervatten en door ARIA laten overnemen in het gesprek", async () => {
     const backend = createMockBackend("e-commerce", {
       blockedWork: "Ontbrekende gegevens voor de nieuwsbrief",
