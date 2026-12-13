@@ -284,6 +284,27 @@ fn facts(conn: &Connection, paths: &Paths, settings: &Settings) -> Result<Vec<St
             lines.push(format!("Geplande livestreams: {} ({}{more})", streams.len(), top.join(", ")));
         }
     }
+    if let Ok(td) = crate::todo::summary_today(conn) {
+        if !td.overdue.is_empty() || !td.due_today.is_empty() {
+            let mut parts = Vec::new();
+            if !td.overdue.is_empty() {
+                parts.push(format!("{} te laat", td.overdue.len()));
+            }
+            if !td.due_today.is_empty() {
+                parts.push(format!("{} voor vandaag", td.due_today.len()));
+            }
+            let top: Vec<String> = td
+                .overdue
+                .iter()
+                .chain(td.due_today.iter())
+                .take(3)
+                .map(|t| t.title.clone())
+                .collect();
+            let total_due = td.overdue.len() + td.due_today.len();
+            let more = if total_due > 3 { format!(" (+{} meer)", total_due - 3) } else { String::new() };
+            lines.push(format!("Eigen taken (Mijn Taken): {} ({}{more})", parts.join(", "), top.join(", ")));
+        }
+    }
     Ok(lines)
 }
 
@@ -766,5 +787,22 @@ mod tests {
         let b = refresh_briefing(&conn, &p, &settings, &Endpoints::default()).unwrap();
         assert!(b.text.contains("Geplande livestreams: 1 (Wintershow ("), "{}", b.text);
         assert!(b.text.contains("checklistpunten open"), "{}", b.text);
+    }
+
+    #[test]
+    fn b491_briefing_includes_due_and_overdue_todos() {
+        let (_d, p, conn) = setup();
+        let today = chrono::Local::now().date_naive();
+        let yesterday = (today - chrono::Duration::days(1)).format("%Y-%m-%d").to_string();
+        let today_s = today.format("%Y-%m-%d").to_string();
+        let next_week = (today + chrono::Duration::days(7)).format("%Y-%m-%d").to_string();
+        crate::todo::add(&conn, &p, "Leverancier bellen", Some(&yesterday)).unwrap();
+        crate::todo::add(&conn, &p, "Facturen nalopen", Some(&today_s)).unwrap();
+        crate::todo::add(&conn, &p, "Toekomstige klus", Some(&next_week)).unwrap();
+
+        let settings = Settings { ollama_url: "http://127.0.0.1:9".into(), ..Settings::default() };
+        let b = refresh_briefing(&conn, &p, &settings, &Endpoints::default()).unwrap();
+        assert!(b.text.contains("Eigen taken (Mijn Taken): 1 te laat, 1 voor vandaag (Leverancier bellen, Facturen nalopen)"), "{}", b.text);
+        assert!(!b.text.contains("Toekomstige klus"), "toekomstige taak hoort niet in de urgente briefingregel: {}", b.text);
     }
 }
