@@ -42,6 +42,13 @@ const RENAMED: Record<string, string> = {
   Sessies: "Gesprekken",
 };
 const exact = (n: string) => new RegExp(`^${n.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")}(, \\d+ wachtend)?$`);
+// Op Start staat ook de melding over dringende eigen taken (B496); deze zoekt de melding over de actie zelf.
+const actieMelding = () =>
+  waitFor(() => {
+    const rest = screen.getAllByRole("status").filter((el) => el.getAttribute("aria-label") !== "Dringende eigen taken");
+    expect(rest).toHaveLength(1);
+    return rest[0];
+  });
 const mainMenu = () => screen.getByRole("navigation", { name: "Hoofdmenu" });
 const nav = (name: string) => {
   const label = RENAMED[name] ?? name;
@@ -2343,7 +2350,7 @@ describe("Command Center", () => {
     expect(screen.queryByRole("button", { name: "logo-definitief.svg klaar voor web" })).toBeNull();
     fireEvent.change(screen.getByLabelText("Maximale maat"), { target: { value: "1080" } });
     fireEvent.click(screen.getByRole("button", { name: "flyer-voorkant.png klaar voor web" }));
-    expect((await screen.findByRole("status")).textContent).toMatch(/Klaar voor web: flyer-voorkant\.webp \(182 kB, 97% kleiner\) en flyer-voorkant\.jpg \(402 kB, 94% kleiner\).*Origineel: 6,5 MB/);
+    expect((await actieMelding()).textContent).toMatch(/Klaar voor web: flyer-voorkant\.webp \(182 kB, 97% kleiner\) en flyer-voorkant\.jpg \(402 kB, 94% kleiner\).*Origineel: 6,5 MB/);
     nav("Actielogboek");
     expect(await screen.findByText("Klaar voor web")).toBeTruthy();
   });
@@ -2360,13 +2367,13 @@ describe("Command Center", () => {
     // Van een video kan geen hand-out
     expect(screen.queryByRole("button", { name: "Hand-out van uitleg Eisenhower-matrix.mp4" })).toBeNull();
     fireEvent.click(screen.getByRole("button", { name: "Hand-out van dag 2 - prioriteiten.odp" }));
-    expect((await screen.findByRole("status")).textContent).toMatch(/Hand-out klaar: dag 2 - prioriteiten\.pdf \(1,2 MB\) in Lessen\/Hand-outs/);
+    expect((await actieMelding()).textContent).toMatch(/Hand-out klaar: dag 2 - prioriteiten\.pdf \(1,2 MB\) in Lessen\/Hand-outs/);
     fireEvent.change(screen.getByLabelText("Link voor de QR-code"), { target: { value: "evaluatie.nl" } });
     fireEvent.click(screen.getByRole("button", { name: "QR-code maken" }));
-    expect((await screen.findByRole("status")).textContent).toMatch(/begint met https:\/\//);
+    expect((await actieMelding()).textContent).toMatch(/begint met https:\/\//);
     fireEvent.change(screen.getByLabelText("Link voor de QR-code"), { target: { value: "https://www.evaluatie.nl/les-2" } });
     fireEvent.click(screen.getByRole("button", { name: "QR-code maken" }));
-    expect((await screen.findByRole("status")).textContent).toMatch(/QR-code klaar: qr-evaluatie\.nl\.svg/);
+    expect((await actieMelding()).textContent).toMatch(/QR-code klaar: qr-evaluatie\.nl\.svg/);
     nav("Actielogboek");
     expect(await screen.findByText("QR-code gemaakt")).toBeTruthy();
     expect(screen.getByText("Hand-out gemaakt")).toBeTruthy();
@@ -4755,7 +4762,7 @@ describe("Command Center", () => {
     // Apps van een andere editie staan er niet bij
     expect(screen.queryByText("Bruno")).toBeNull();
     fireEvent.click(screen.getByRole("button", { name: "Zotero installeren" }));
-    expect((await screen.findByRole("status")).textContent).toBe("Zotero wordt geopend in Ontdekken. Klik daar op Installeren.");
+    expect((await actieMelding()).textContent).toBe("Zotero wordt geopend in Ontdekken. Klik daar op Installeren.");
     nav("Actielogboek");
     expect(await screen.findByText("Aanbevolen app geopend in Ontdekken")).toBeTruthy();
   });
@@ -4778,7 +4785,7 @@ describe("Command Center", () => {
     // Een Ardour-sessie is geen opname
     expect(screen.queryByRole("button", { name: "Podcast klaar van aflevering 12.ardour" })).toBeNull();
     fireEvent.click(screen.getByRole("button", { name: "Podcast klaar van aflevering 12 - ruwe opname.wav" }));
-    expect((await screen.findByRole("status")).textContent).toMatch(/Podcast klaar: aflevering 12 - ruwe opname\.mp3 \(29,8 MB, 31:06\) in Producties\/Klaar\. Luidheid −23,4 → −16,0 LUFS/);
+    expect((await actieMelding()).textContent).toMatch(/Podcast klaar: aflevering 12 - ruwe opname\.mp3 \(29,8 MB, 31:06\) in Producties\/Klaar\. Luidheid −23,4 → −16,0 LUFS/);
     nav("Actielogboek");
     expect(await screen.findByText("Podcast klaar")).toBeTruthy();
   });

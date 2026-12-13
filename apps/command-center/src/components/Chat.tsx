@@ -1346,6 +1346,8 @@ export function Chat({
                             <span className="aria-file-name">
                               {idx + 1}. <strong>{ap.agent_name}</strong>: {ap.title}
                             </span>
+                            {/* B492: niet goedkeuren zonder te zien wat er gebeurt (bijvoorbeeld de hele tekst die geplakt wordt). */}
+                            {!fileNote[aKey] && ap.detail && <p className="muted small-text ask-detail">{ap.detail}</p>}
                             {fileNote[aKey] ? (
                               <span className="aria-file-note" role="status">{fileNote[aKey]}</span>
                             ) : (

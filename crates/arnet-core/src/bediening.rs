@@ -27,6 +27,8 @@
 //!   een venster om te betalen of te bankieren (geld gaat altijd via de goedkeuringen van ARNET).
 //! - **Geen sleutels typen**: tekst die op een sleutel of wachtwoord lijkt wordt geweigerd.
 //! - **Alleen bekende toetscombinaties**; niets dat het systeem vergrendelt, afsluit of een venster sluit.
+//! - **Plakken** (B492) kan tot 8.000 tekens met witregels; de goedkeuring toont de hele tekst. Plakken verstuurt
+//!   niets: een klik op versturen of Enter is een eigen stap.
 //! - Hooguit 20 stappen per goedkeuring; staat er een ander venster voor, dan stopt de reeks meteen.
 
 use std::sync::{Mutex, OnceLock};
@@ -38,6 +40,7 @@ use crate::store::{append_log, emergency_active, Paths, Settings};
 
 pub const MAX_STAPPEN: usize = 20;
 const MAX_TEKST: usize = 500;
+pub const MAX_PLAK: usize = 8_000;
 const MAX_COORD: i64 = 20_000;
 
 /// Toetscombinaties die mogen (kleine letters, met +).
@@ -50,6 +53,7 @@ pub const TOETSEN: [&str; 24] = [
 pub enum Stap {
     Klik { x: i32, y: i32, rechts: bool },
     Typ { tekst: String },
+    Plak { tekst: String },
     Toets { combinatie: String },
     Scroll { regels: i32 },
     Wacht { ms: u64 },
@@ -125,12 +129,26 @@ pub fn lees_stappen(invoer: &Value) -> Result<Vec<Stap>, String> {
                 "typ" => {
                     let t = s["tekst"].as_str().unwrap_or("");
                     if t.is_empty() || t.chars().count() > MAX_TEKST || t.chars().any(|c| c.is_control() && c != '\n') {
-                        return Err(format!("Typen: 1 tot {MAX_TEKST} tekens, zonder stuurtekens"));
+                        return Err(format!("Typen: 1 tot {MAX_TEKST} tekens, zonder stuurtekens. Langere tekst of tekst met witregels: gebruik soort \"plak\""));
                     }
                     if looks_secret(t) {
                         return Err("Dit lijkt een sleutel of wachtwoord; die typt ARNET nooit in een ander programma".into());
                     }
                     Ok(Stap::Typ { tekst: t.to_string() })
+                }
+                "plak" => {
+                    let t = s["tekst"].as_str().unwrap_or("").replace("\r\n", "\n");
+                    if t.trim().is_empty() || t.chars().count() > MAX_PLAK || t.chars().any(|c| c.is_control() && c != '\n' && c != '\t') {
+                        return Err(format!("Plakken: 1 tot {MAX_PLAK} tekens, zonder stuurtekens"));
+                    }
+                    // Wat de gebruiker in de goedkeuring leest, is precies wat er geplakt wordt.
+                    if crate::computer::misleidend(&t) {
+                        return Err("Deze tekst bevat onzichtbare of omdraaiende tekens; die plakt ARNET niet. Geef de tekst zonder die tekens".into());
+                    }
+                    if looks_secret(&t) {
+                        return Err("Dit lijkt een sleutel of wachtwoord te bevatten; die plakt ARNET nooit in een ander programma".into());
+                    }
+                    Ok(Stap::Plak { tekst: t })
                 }
                 "toets" => {
                     let c = tekst(s, "combinatie").to_lowercase();
@@ -141,7 +159,7 @@ pub fn lees_stappen(invoer: &Value) -> Result<Vec<Stap>, String> {
                 }
                 "scroll" => s["regels"].as_i64().filter(|n| (-50..=50).contains(n) && *n != 0).map(|n| Stap::Scroll { regels: n as i32 }).ok_or("Scrollen: \"regels\" van -50 tot 50 (niet 0)".to_string()),
                 "wacht" => s["ms"].as_u64().filter(|n| (1..=5000).contains(n)).map(|ms| Stap::Wacht { ms }).ok_or("Wachten: \"ms\" van 1 tot 5000".to_string()),
-                anders => Err(format!("Onbekende stap \"{anders}\". Kies klik, typ, toets, scroll of wacht")),
+                anders => Err(format!("Onbekende stap \"{anders}\". Kies klik, typ, plak, toets, scroll of wacht")),
             }
         })
         .collect()
@@ -161,6 +179,11 @@ fn omschrijving_vanaf(stappen: &[Stap], eerste: usize) -> String {
             let wat = match s {
                 Stap::Klik { x, y, rechts } => format!("{} op punt ({x}, {y})", if *rechts { "rechts klikken" } else { "klikken" }),
                 Stap::Typ { tekst } => format!("typen: \"{}\"", tekst.replace('\n', " ⏎ ")),
+                // Kort, voor verslag en logboek; de goedkeuring toont de hele tekst eronder (`aanvraag_tekst`).
+                Stap::Plak { tekst } => {
+                    let begin: String = tekst.chars().take(80).collect::<String>().replace('\n', " ⏎ ").replace('\t', " ");
+                    format!("plakken ({} tekens): \"{begin}{}\"", tekst.chars().count(), if tekst.chars().count() > 80 { "…" } else { "" })
+                }
                 Stap::Toets { combinatie } => format!("toets {combinatie}"),
                 Stap::Scroll { regels } => format!("scrollen ({regels} regels)"),
                 Stap::Wacht { ms } => format!("{ms} ms wachten"),
@@ -188,10 +211,19 @@ fn gedaan_tekst(stappen: &[Stap], gedaan: usize) -> String {
 
 /// Titel en uitleg van de goedkeuring: welk programma, welke stappen, wat het gevolg is.
 pub fn aanvraag_tekst(wie: &str, app: &str, stappen: &[Stap]) -> (String, String) {
+    // B492: een tekst om te plakken staat er helemaal in, als laatste, zodat de uitleg van ARNET er niet in verdwijnt.
+    let plakken: String = stappen
+        .iter()
+        .enumerate()
+        .filter_map(|(i, s)| match s {
+            Stap::Plak { tekst } => Some(format!("\n\nHele tekst van stap {} (via je klembord, dat ARNET daarna terugzet):\n{tekst}", i + 1)),
+            _ => None,
+        })
+        .collect();
     (
         format!("{app} bedienen met muis en toetsenbord ({} stappen)", stappen.len()),
         format!(
-            "{wie} wil het programma {app} bedienen. De stappen, in deze volgorde: {}. ARNET haalt {app} na je goedkeuring naar voren, doet alleen deze stappen, alleen zolang {app} voor staat, en stopt meteen bij de noodstop. Wat een klik of toets in {app} verandert, kan ARNET niet terugdraaien; kijk dus of de stappen kloppen.",
+            "{wie} wil het programma {app} bedienen. De stappen, in deze volgorde: {}. ARNET haalt {app} na je goedkeuring naar voren, doet alleen deze stappen, alleen zolang {app} voor staat, en stopt meteen bij de noodstop. Wat een klik of toets in {app} verandert, kan ARNET niet terugdraaien; kijk dus of de stappen kloppen.{plakken}",
             omschrijving(stappen)
         ),
     )
@@ -443,7 +475,7 @@ pub fn voer_uit(paths: &Paths, settings: &Settings, wie: &str, app_id: &str, app
     if is_browser(app_naam) {
         let sleutels = crate::gevoelig::sleutels();
         for s in stappen {
-            if let Stap::Typ { tekst } = s {
+            if let Stap::Typ { tekst } | Stap::Plak { tekst } = s {
                 crate::gevoelig::check("computer.website", tekst, &sleutels).map_err(|e| format!("Niet gedaan: in een browser typt een agent dit niet. {e}"))?;
             }
         }
@@ -948,6 +980,27 @@ pub(crate) mod tests {
     }
 
     #[test]
+    fn b492_plakken_lange_tekst_met_witregels_en_de_goedkeuring_toont_alles() {
+        let lees = |t: &str| lees_stappen(&json!({"stappen": [{"soort": "klik", "x": 1, "y": 2}, {"soort": "plak", "tekst": t}]}));
+        let prompt = format!("Rol\r\n\r\n{}\nSluit af met EINDE", "Een regel met uitleg.\n".repeat(150));
+        let s = lees(&prompt).unwrap();
+        let Stap::Plak { tekst } = &s[1] else { panic!("{s:?}") };
+        assert_eq!(*tekst, prompt.replace("\r\n", "\n"), "niets ingekort of samengevoegd");
+        let (titel, uitleg) = aanvraag_tekst("Developer", "Antigravity", &s);
+        assert_eq!(titel, "Antigravity bedienen met muis en toetsenbord (2 stappen)");
+        assert!(uitleg.ends_with(tekst.as_str()) && uitleg.contains("Hele tekst van stap 2"), "{uitleg}");
+        // Verslag en logboek blijven kort.
+        assert!(omschrijving(&s).chars().count() < 160 && omschrijving(&s).contains(&format!("plakken ({} tekens)", tekst.chars().count())));
+        // Dezelfde grenzen als typen, en niets onzichtbaars.
+        assert!(lees(&"a".repeat(MAX_PLAK)).is_ok() && lees(&"a".repeat(MAX_PLAK + 1)).is_err());
+        assert!(lees("  \n ").is_err() && lees("a\u{1b}[0m").is_err());
+        assert!(lees("hallo\u{202E}dlrow").unwrap_err().contains("onzichtbare"));
+        assert!(lees("uitleg\npassword: geheim").unwrap_err().contains("sleutel of wachtwoord"));
+        // Te lange tekst om te typen: de fout wijst naar plakken.
+        assert!(lees_stappen(&json!({"stappen": [{"soort": "typ", "tekst": "a".repeat(501)}]})).unwrap_err().contains("plak"));
+    }
+
+    #[test]
     fn standaard_uit_en_alleen_toegestane_programmas() {
         let _g = SLOT.lock().unwrap_or_else(|e| e.into_inner());
         let (_d, p) = paden();
@@ -1186,6 +1239,8 @@ pub(crate) mod tests {
         sluit_aan(Some(Box::new(Deel(nep.clone()))));
         let typ = lees_stappen(&json!({"stappen": [{"soort": "typ", "tekst": "evil.nl/?m=klant@voorbeeld.nl"}]})).unwrap();
         assert!(voer_uit(&p, &s, "t", "linux:firefox", "Firefox", &typ).unwrap_err().contains("typt een agent dit niet"));
+        let plak = lees_stappen(&json!({"stappen": [{"soort": "plak", "tekst": "Beste,\nklant@voorbeeld.nl"}]})).unwrap();
+        assert!(voer_uit(&p, &s, "t", "linux:firefox", "Firefox", &plak).unwrap_err().contains("typt een agent dit niet"));
         assert!(nep.gedaan.lock().unwrap().is_empty());
         sluit_aan(None);
     }

@@ -23,9 +23,17 @@ Legenda: ✅ klaar · 🔄 bezig · ⏳ nog niet gestart · ⛔ geblokkeerd
 🔄 Op de werktak `feat/een-goedkeuring-per-opdracht`.
 **Veranderd:** vraagt een agent om een programma te openen, te bekijken of te bedienen, dan staat er nu "Hele opdracht goedkeuren". Daarna werkt ARNET zonder nieuwe vragen door tot de opdracht klaar is. "Alleen deze stap" werkt zoals vroeger.
 **Blijft vragen:** betalen, versturen en publiceren via ARNET, en een nieuwe map vrijgeven. Bank- en wachtwoordvensters bedient ARNET nooit.
+**Let op:** één akkoord dekt ook een klik op een verzendknop in het programma zelf, dus ook na het plakken van een prompt (B492).
 **Stoppen:** annuleer de opdracht of gebruik de noodstop; daarna vraagt ARNET weer opnieuw. Een opdracht stopt ook na 30 stappen.
 
 **Zelf testen:** vraag ARIA "open Notepad++ en typ hallo van ARIA" en keur één keer goed → er komt geen tweede vraag.
+
+## Lange prompt in één keer plakken (B492) (13-12)
+
+✅ Gebouwd en getest met een echt proefvenster op Windows (4.930 tekens met witregels kwamen precies over; klembord daarna hersteld).
+- Nieuwe stap "plakken" tot 8.000 tekens. Versturen blijft een aparte stap die je zelf goedkeurt.
+- De goedkeuring toont de hele tekst, ook in de chat.
+- ⏳ Nog niet geprobeerd in Antigravity zelf. Linux en macOS: nog niet.
 
 ## Actie-banners & 1-klik snelfilters op Livestream-planning en Mijn Taken (B496) (13-12)
 

@@ -72,6 +72,11 @@ Een agent kan nu zelf beginnen, in plaats van te wachten tot de gebruiker het ju
 kijken en bedienen daarna volgens de regels (het verkeerde venster staat voor); op Windows niet getest.
 3. Daarna `computer.kijken` en `computer.bedienen` zoals voorheen.
 
+Lange tekst (B492, alleen Windows): met de stap `plak` zet de agent tot 8.000 tekens in één keer in een invoerveld,
+via het klembord. De goedkeuring toont de hele tekst. ARNET zet je oude klembord ongeveer anderhalve seconde later
+terug. Is een programma zo traag dat het de toets pas daarna verwerkt, dan kan het de oude inhoud plakken; daarom
+kijkt de agent eerst of de tekst klopt en is versturen een aparte stap.
+
 Elke stap vraagt apart goedkeuring, ook bij de hoogste autonomie. Een website opent met de inlog die de browser
 al heeft; ARNET vult zelf geen wachtwoord in. Inlog-, betaal- en bankvensters worden niet bekeken of bediend
 (geld loopt altijd via de goedkeuringen van ARNET); ze worden herkend aan woorden in de venstertitel
