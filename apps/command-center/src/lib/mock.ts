@@ -1585,6 +1585,54 @@ export function vraagtContentkalender(text: string): boolean {
   ].some((p) => t.includes(p));
 }
 
+// B490: "wanneer is mijn volgende livestream?" / "geplande livestreams"; zelfde herkenning als `stream::vraagt_livestreams`.
+export function vraagtLivestreams(text: string): boolean {
+  const t = text.toLowerCase().replace(/[^\p{L}\p{N}\s]+/gu, " ").replace(/\s+/g, " ").trim();
+  if (
+    [
+      "plan een",
+      "maak een",
+      "start obs",
+      "start stream",
+      "start de livestream",
+      "hoe werkt",
+      "wat is een",
+      "uitleg",
+      "tips",
+      "instellen",
+      "koppel obs",
+      "plan a",
+      "schedule a",
+      "how does",
+      "setup obs",
+    ].some((p) => t.includes(p))
+  ) {
+    return false;
+  }
+  return [
+    "geplande livestreams",
+    "geplande streams",
+    "komende livestreams",
+    "komende streams",
+    "volgende livestream",
+    "volgende stream",
+    "mijn livestreams",
+    "mijn streams",
+    "welke livestreams staan gepland",
+    "welke streams staan gepland",
+    "wanneer is mijn livestream",
+    "wanneer is mijn volgende livestream",
+    "livestream checklist",
+    "stream checklist",
+    "upcoming streams",
+    "planned livestreams",
+    "planned streams",
+    "next livestream",
+    "next stream",
+    "when is my next stream",
+  ].some((p) => t.includes(p));
+}
+
 // B395: een antwoord markeren als fout of goed; zelfde regels als `assistent::markering` en `assistent::vraagt_markeringen`.
 export const MARKERING_NAAM = ["Gemarkeerd fout: ", "Gemarkeerd goed: "];
 export function markering(text: string): [boolean, string] | null {
@@ -2225,6 +2273,22 @@ export function createMockBackend(
         parts.push(`${earlierPosts.length} eerder deze week nog op concept`);
       }
       lines.push(`• Contentkalender deze week: ${parts.join(", ")}`);
+    }
+    const cutoffIso = new Date(Date.now() - 12 * 3_600_000).toISOString();
+    const upcomingStreams = [...streams]
+      .filter((s) => s.starts_at >= cutoffIso)
+      .sort((a, b) => a.starts_at.localeCompare(b.starts_at));
+    if (upcomingStreams.length > 0) {
+      const top = upcomingStreams
+        .slice(0, 3)
+        .map((s) => {
+          const open = s.checklist.filter((c) => !c.done).length;
+          const st = open === 0 ? "checklist klaar" : `${open} checklistpunten open`;
+          return `${s.title} (${s.starts_at.slice(0, 16).replace("T", " ")}, ${st})`;
+        })
+        .join(", ");
+      const more = upcomingStreams.length > 3 ? ` (+${upcomingStreams.length - 3} meer)` : "";
+      lines.push(`• Geplande livestreams: ${upcomingStreams.length} (${top}${more})`);
     }
     const hour = new Date().getHours();
     const hello = hour >= 5 && hour <= 11 ? "Goedemorgen" : hour >= 12 && hour <= 17 ? "Goedemiddag" : "Goedenavond";
@@ -10842,6 +10906,43 @@ Map: ${folder ?? "~"}
               en
                 ? "ARNET never posts to social media automatically. Edit, copy and mark posts as used under Customers & Ads → Marketing."
                 : "ARNET plaatst nooit zelf op social media. Pas posts aan, kopieer ze en zet ze op \"gebruikt\" onder Klanten en reclame → Marketing.",
+            );
+            return lines.join("\n");
+          })()) ??
+          (await (async () => {
+            if (!vraagtLivestreams(t)) return null;
+            const en = /\b(upcoming streams|planned livestreams|planned streams|next livestream|next stream|when is my next stream)\b/i.test(t);
+            const ov = await api.streamOverview();
+            const upcoming = ov.upcoming;
+            if (!upcoming.length) {
+              return en
+                ? "There are currently no livestreams scheduled. Open Shop → Livestream to schedule a stream with a preparation checklist (ARNET never starts a broadcast automatically)."
+                : "Er staan op dit moment geen livestreams gepland. Open Winkel → Livestream om een stream te plannen met voorbereidingschecklist (ARNET start nooit zelf een uitzending).";
+            }
+            const lines: string[] = [
+              en
+                ? `Scheduled livestreams (${upcoming.length}, read-only):`
+                : `Geplande livestreams (${upcoming.length}, alleen gelezen):`,
+              "",
+            ];
+            for (const s of upcoming.slice(0, 8)) {
+              const when = s.starts_at.slice(0, 16).replace("T", " ");
+              const open = s.checklist.filter((c) => !c.done).length;
+              const check =
+                open === 0
+                  ? en
+                    ? "checklist complete"
+                    : "checklist klaar"
+                  : en
+                    ? `${open} of ${s.checklist.length} checklist items open`
+                    : `${open} van ${s.checklist.length} checklistpunten open`;
+              lines.push(`- **${s.title}** (${s.platform}) — ${when} · ${s.duration_mins} min · ${check}`);
+            }
+            lines.push("");
+            lines.push(
+              en
+                ? "ARNET never starts a livestream automatically. Open Shop → Livestream to check off items or monitor OBS."
+                : "ARNET start nooit zelf een livestream. Open Winkel → Livestream om je checklist af te vinken of OBS mee te laten lezen.",
             );
             return lines.join("\n");
           })()) ??

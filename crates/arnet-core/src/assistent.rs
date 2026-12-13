@@ -3889,6 +3889,11 @@ fn respond_inner(
                 let ov = crate::contentkalender::summary_today(conn)?;
                 Some(crate::contentkalender::summary_text(&ov, lang == Lang::En))
             }
+            // B490: "wanneer is mijn volgende livestream?" / "geplande livestreams": overzicht zonder AI.
+            None if crate::stream::vraagt_livestreams(text) => {
+                let ov = crate::stream::upcoming(conn)?;
+                Some(crate::stream::upcoming_text(&ov, lang == Lang::En))
+            }
             // B395: "dat was fout: …" / "dat was goed" na een antwoord: bewaren als testgeval in Evaluaties.
             None => markering_in_gesprek(conn, paths, &model_agent, text, te_markeren.as_ref().map(|(a, _)| a.as_str()), te_markeren.as_ref().map(|(_, v)| v.as_str()), lang)?,
         };
