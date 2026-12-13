@@ -18,6 +18,17 @@ Legenda: ✅ klaar · 🔄 bezig · ⏳ nog niet gestart · ⛔ geblokkeerd
 
 
 
+## ARIA kijkt concepten na voordat ze bij Goedkeuringen komen (B488, ARIA-interview ronde 3 optie B) (13-12)
+
+✅ Gebouwd en lokaal getest op de werktak `claude/aria-concept-nakijken` (nog niet samengevoegd; de founder gaf akkoord voor deze fase).
+- **Instelling:** bovenaan Goedkeuringen *ARIA kijkt concepten na* (standaard uit). Aan = elk nieuw tekstconcept (mail, Facebook-/Instagram-bericht, antwoord aan een klant) wordt één keer nagekeken met je goedgekeurde voorkeuren en winkelregels. Kost één AI-vraag per concept; daglimiet instelbaar (standaard 20).
+- **Op de kaart:** eerst "ARIA kijkt dit na…", daarna "ARIA keek dit na" met hooguit 3 punten (elk met de voorkeur of regel), soms een verbeterde versie met de knop *Verbeterde versie gebruiken*. Die vervangt alleen het concept; goedkeuren doe je zelf, en *Origineel terugzetten* kan. Ook in de popup en in het chat-overzicht.
+- **Eerlijk:** noodstop, daglimiet, "alleen gratis AI" zonder lokaal model, een AI-fout of een onzeker antwoord = "Niet nagekeken: …" met de reden, nooit "in orde". Een verbeterde versie met nieuwe bedragen, getallen of beloftes laat ARNET weg (en zegt dat). Tekst in een concept die de AI probeert te sturen verandert de regels niet en levert altijd een veiligheidspunt op. Uitgaven worden nooit nagekeken.
+- **Kern:** `crates/arnet-core/src/nakijken.rs` (nieuw), runtime-stap in `runtime.rs`, aanmelden in `apps.rs` en `klantenservice.rs`, SCHEMA_V88 (`db.rs`), instelling in `store.rs`, brein-feit (ARIA weet ervan). Interface: `ConceptReview.tsx`, Goedkeuringen, popup, chat-overzicht; demo (`mock.ts`) met een vaste voorbeelduitkomst die duidelijk "demo" heet; nl/en/ar.
+- **Getest:** kern 11 nieuwe tests met een nagebootste AI (uit = geen aanroep; aan = één aanroep; noodstop, daglimiet, alleen lokaal; AI-fout; verbeterde versie met nieuw bedrag geweigerd; injectie; gebruiken/terugzetten; klantantwoord; uitgaven niet; door de runtime; door de echte AI-route met goedgekeurd geheugen) + upgradetest; Vitest (instelling uit/aan, kaart met uitkomst en knop, gebruiken/terugzetten, noodstop in de demo). Alleen op Linux; geen echte AI en niet in de gebouwde desktop-app.
+
+**Zelf testen:** Goedkeuringen → zet *ARIA kijkt concepten na* aan → laat ARIA een mail klaarzetten ("stel een mail op aan jan@voorbeeld.nl over zijn bestelling") → na korte tijd (de achtergrondronde loopt elke 15 seconden; een lokaal model kan langer nodig hebben) staat er bij die goedkeuring "ARIA keek dit na" met punten of "Niet nagekeken" met de reden → klik eventueel *Verbeterde versie gebruiken* en daarna *Origineel terugzetten*; de mail wacht steeds nog op jouw goedkeuring.
+
 ## Contentkalender in 0-token ARIA-chat & CEO-briefing (B487) (13-12)
 
 ✅ Gebouwd en lokaal getest (één brein B208, geen nieuwe databasetabel, 0 AI-tokens, alleen lezen; ARNET plaatst nooit zelf op social media).
