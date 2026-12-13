@@ -172,6 +172,15 @@ programma's toestaan.
 - **`uren::vraagt_uren_overzicht` & `summary_text` (`assistent.rs`, `ceo.rs`):** directe vragen als *"hoeveel uren heb ik deze week gewerkt?"*, *"welke uren zijn nog niet gefactureerd?"* of *"loopt mijn timer?"* geven direct de actuele uren- en timerstand zonder AI-tokens; de CEO-briefing noemt openstaande declarabele uren direct.
 - **`mock.ts` & `chatStatusShortcuts.test.ts`:** volledige spiegeling van beide 0-token chatoverzichten en de briefingregel in de demo-backend.
 **Niet getest:** live in de gebouwde Windows/macOS/Linux desktop-app.
+## ARIA leert van afwijzen (B444, ARIA-interview ronde 3 optie A) (08-12)
+
+✅ Gebouwd en getest, met de punten uit de review verwerkt; de founder gaf akkoord voor A en samenvoegen.
+- **Reden bij afwijzen:** op Goedkeuringen en in de goedkeurings-popup vraagt "Afwijzen" eerst met één tik waarom (Toon te streng, Te lang, Te kort, Klopt niet / verkeerde gegevens, Niet nu, Anders… met een korte eigen reden); "Afwijzen zonder reden" en "Toch niet" kunnen ook. In de chat: "wijs af, te streng", "wijs 2 af want te lang" (een ontkenning of iets onduidelijks wordt "Anders"; "wijs alles af, …" bewaart geen reden). De reden staat bij de goedkeuring (geschiedenis) en in het actielogboek.
+- **Patroon → één voorstel:** 3× dezelfde vaste reden binnen 30 dagen bij hetzelfde soort werk van één agent → één geheugenvoorstel voor die agent (bijv. "Facturatie · acties: toon vriendelijker (3× afgewezen als toon te streng)"). Als bron alleen de dagen en nummers ("afgewezen op 3, 5 en 8 dec (#12, #15, #19)"), nooit titels. Demo-voorbeelden tellen niet. Direct daarna toont de app "ARIA stelt voor dit te onthouden" met een knop naar Geheugen. Het voorstel wordt pas gebruikt als jij het goedkeurt; gewist = komt niet terug.
+- **Kern:** `crates/arnet-core/src/afwijsredenen.rs` (nieuw), `approvals::decide_met_reden`, SCHEMA_V87 (`db.rs`), `geheugen::dubbel` (ander onderwerp is niet dubbel), brein-feit (ARIA weet ervan). Demo (`mock.ts`) volgt dezelfde regels, ook bij de noodstop; nl/en/ar.
+- **Getest:** kern `cargo test` (15 tests in `afwijsredenen` + upgradetest), Vitest (Goedkeuringen-scherm, popup met melding, chat incl. negatieve gevallen, demo-voorstel na 3×, demo-noodstop). Alleen op Linux en tegen de demo-backend; niet in de gebouwde desktop-app.
+
+**Zelf testen:** wijs bij Goedkeuringen drie keer een mail van dezelfde agent af met "Toon te streng" → je ziet "ARIA stelt voor dit te onthouden"; klik "Bekijk bij Geheugen" en keur het voorstel goed of wis het.
 
 ## ARIA opent mappen als je het in gewone taal vraagt (B455) (07-12)
 
