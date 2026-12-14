@@ -25,6 +25,14 @@ Legenda: ✅ klaar · 🔄 bezig · ⏳ nog niet gestart · ⛔ geblokkeerd
 - ARIA zegt niet meer dat elke stap goedkeuring vraagt en schrijft prompts zoals jij ze vraagt.
 - Nog niet: zelf programma's downloaden en installeren.
 
+## Automatiseringen & routines in 0-token ARIA-chat, CEO-briefing en meldingen (B498) (14-12)
+
+✅ Gebouwd en lokaal getest (één brein B208, geen nieuwe databasetabel, 0 AI-tokens, alleen lezen).
+- **Directe 0-token ARIA-chat (`planner.rs`, `opdracht.rs`, `assistent.rs`, `mock.ts`):** vragen als *"Welke automatiseringen lopen er?"*, *"Zijn er geblokkeerde automatiseringen?"* en *"Staan mijn automatische routines aan?"* hergebruiken het gedeelde antwoord uit `opdracht::automations_answer` (B249) nu ook wanneer AI aanstaat; aanmaak-, plan-, suggestie- en uitlegvragen gaan normaal door.
+- **CEO-briefing (`ceo::facts`, `mock.ts`):** meldt geblokkeerde automatiseringen en mislukte/onzekere laatste uitvoeringen (gezonde automatiseringen blijven stil).
+- **Proactieve meldingen (`notify::collect`, `expire_decided`):** meldt geblokkeerde automatiseringen (`auto_geblokkeerd:<id>`) en mislukte/onzekere uitvoeringen (`auto_run:<run_id>`) hooguit één keer onder `werk`, met automatisch vervallen zodra een blokkade wordt opgeheven.
+- **Lokaal getest:** Rust-kerntests (`planner::tests` + `arnet_llm_planner::tests` 20/20, `ceo::tests` 18/18, `notify::tests` 20/20, `assistent::tests` 95/95), `clippy --lib --tests -- -D warnings`, Tauri `cargo check`, `tsc --noEmit`, Vitest (`chatStatusShortcuts.test.ts` 10/10) en `vite build` (`2,92 s`). Niet live getest in de gebouwde desktop-app of met echte WhatsApp-meldingen.
+
 ## Eén goedkeuring per opdracht voor werk op de computer (B497) (13-12)
 
 ✅ Samengevoegd (#698) en op 13-12 geïnstalleerd. ⏳ Nog niet geprobeerd met een echte opdracht van begin tot eind.

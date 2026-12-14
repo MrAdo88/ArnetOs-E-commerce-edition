@@ -3938,6 +3938,10 @@ fn respond_inner(
                 let ov = crate::todo::summary_today(conn)?;
                 Some(crate::todo::summary_text(&ov, lang == Lang::En))
             }
+            // B498: "welke automatiseringen lopen er?" / "geblokkeerde automatiseringen": gedeeld één-brein overzicht zonder AI.
+            None if crate::planner::vraagt_automatiseringen(text) => {
+                Some(crate::opdracht::automations_answer(conn)?)
+            }
             // B395: "dat was fout: …" / "dat was goed" na een antwoord: bewaren als testgeval in Evaluaties.
             None => markering_in_gesprek(conn, paths, &model_agent, text, te_markeren.as_ref().map(|(a, _)| a.as_str()), te_markeren.as_ref().map(|(_, v)| v.as_str()), lang)?,
         };
