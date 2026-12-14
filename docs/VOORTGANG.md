@@ -18,6 +18,13 @@ Legenda: ✅ klaar · 🔄 bezig · ⏳ nog niet gestart · ⛔ geblokkeerd
 
 
 
+## Actie-banners & 1-klik snelfilters op Automatiseringen en Goedkeuringen (B499) (14-12)
+
+✅ Gebouwd en lokaal getest (pure UI-verbetering op bestaande schermen, één brein B208, geen database- of Rust-wijziging).
+- **Hulpjes → Automatiseringen (`Automations.tsx`):** status-/waarschuwingsbanner zodra automatiseringen geblokkeerd, mislukt/onzeker of gepauzeerd zijn, met 1-klik snelfilters *"Alleen aandachtspunten tonen"* en *"Alleen gepauzeerd tonen"*.
+- **Hulpjes → Goedkeuringen (`Approvals.tsx`):** geldbedrag-banner met totaalbedrag en 1-klik snelfilter *"Alleen met geldbedrag tonen"* bij wachtende goedkeuringen, plus *"Alleen geblokkeerde tonen"* bij door limieten geblokkeerde acties in de geschiedenis.
+- **Lokaal getest:** `tsc --noEmit`, Vitest (`AutomationsApprovalsAlerts.test.tsx` 2/2, `StreamTasksAlerts.test.tsx` 2/2) en `vite build` (`28,22 s`). Niet live getest in de gebouwde desktop-app.
+
 ## Automatiseringen & routines in 0-token ARIA-chat, CEO-briefing en meldingen (B498) (14-12)
 
 ✅ Gebouwd en lokaal getest (één brein B208, geen nieuwe databasetabel, 0 AI-tokens, alleen lezen).
