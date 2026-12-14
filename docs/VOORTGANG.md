@@ -18,6 +18,13 @@ Legenda: ✅ klaar · 🔄 bezig · ⏳ nog niet gestart · ⛔ geblokkeerd
 
 
 
+## Actie-banners & 1-klik snelfilters op Boekhouding en Kennis en leren (B505) (14-12)
+
+✅ Gebouwd en lokaal getest (pure UI-verbetering op bestaande schermen, één brein B208, geen database- of Rust-wijziging).
+- **Geld → Boekhouding (`Bookkeeping.tsx`):** waarschuwingsbanner zodra boekingen zonder/onbekende btw, buitenlandse btw of vreemde valuta in het kwartaal staan, met 1-klik snelfilters *"Alleen controle nodig tonen"* (en uitgaven/inkomsten) / *"Alle boekingen tonen"*.
+- **Hulpjes → Kennis en leren (`Learning.tsx`):** actie-banner bovenaan bij wachtende lessen of nog niet geanalyseerde kennisbronnen, met 1-klik sprong naar *Lessen en verdeling* of gefilterde *Bibliotheek* (plus snelfilters voor niet-geanalyseerde en uitgezette bronnen).
+- **Lokaal getest:** `tsc --noEmit`, Vitest (`BookkeepingLearningAlerts.test.tsx` 2/2, `MoneyActionAlerts.test.tsx` 3/3, `SupportBankAlerts.test.tsx` 2/2, `WorkNotificationsAlerts.test.tsx` 2/2; 9/9) en `vite build` (`8,02 s`). Niet live getest in de gebouwde desktop-app.
+
 ## Actie-banners & 1-klik snelfilters op Werkstromen en Meldingen (B503) (14-12)
 
 ✅ Gebouwd en lokaal getest (pure UI-verbetering op bestaande schermen, één brein B208, geen database- of Rust-wijziging).
