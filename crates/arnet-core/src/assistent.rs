@@ -1402,7 +1402,7 @@ fn wants_bediening(text: &str) -> bool {
     over_bediening(text) && !info_vraag(text) && (!is_question(text) || verzoek(text)) && !ontkend
 }
 
-/// B499: gaat het over programma's of tools downloaden of installeren?
+/// B501: gaat het over programma's of tools downloaden of installeren?
 fn over_installeren(text: &str) -> bool {
     let w = words(text);
     let heeft = |l: &[&str]| w.iter().any(|x| l.contains(&x.as_str()));
@@ -1421,7 +1421,7 @@ fn wants_installeren(text: &str) -> bool {
     over_installeren(text) && !info_vraag(text) && (!is_question(text) || verzoek(text)) && !zinsdelen(&zonder).iter().any(|d| w(d) && words(d).iter().any(|x| NEE.contains(&x.as_str())))
 }
 
-/// B498: noemt het bericht een programma dat op deze computer staat? Versienummers en de naam van de maker tellen niet mee
+/// B500: noemt het bericht een programma dat op deze computer staat? Versienummers en de naam van de maker tellen niet mee
 /// ("Blender" is "Blender 5.3", "Edge" is "Microsoft Edge").
 fn noemt_programma(text: &str, apps: &[crate::desktop_apps::InstalledApp]) -> bool {
     let w = words(text);
@@ -1431,13 +1431,13 @@ fn noemt_programma(text: &str, apps: &[crate::desktop_apps::InstalledApp]) -> bo
     })
 }
 
-/// B498: kan dit over werken ín een programma gaan? Goedkope eerste blik, zodat de programmalijst niet bij elk bericht
+/// B500: kan dit over werken ín een programma gaan? Goedkope eerste blik, zodat de programmalijst niet bij elk bericht
 /// gelezen wordt.
 fn misschien_in_programma(text: &str) -> bool {
     words(text).iter().any(|w| ["open", "ga", "start", "gebruik", "plak", "zet", "sessie", "prompt", "go", "use", "paste"].contains(&w.as_str()))
 }
 
-/// B498: iets doen ín een genoemd programma, zonder de woorden klikken of typen ("ga naar Antigravity en open nieuwe
+/// B500: iets doen ín een genoemd programma, zonder de woorden klikken of typen ("ga naar Antigravity en open nieuwe
 /// sessie"). ARIA herkende dat niet, kreeg de stand van bedienen niet te zien en liet het werk aan de gebruiker.
 fn wil_in_programma(text: &str, apps: &[crate::desktop_apps::InstalledApp]) -> bool {
     const DAARBINNEN: [&str; 15] = [
@@ -2551,7 +2551,7 @@ fn onderwerpen(context: &str) -> crate::brain_core::feiten::Onderwerpen {
 /// gebeurt in Brain Core (`brain_core::feiten::verzamel`).
 fn facts(conn: &Connection, paths: &Paths, settings: &Settings, context: &str, text: &str) -> String {
     let mut o = onderwerpen(context);
-    // B498: een genoemd programma is genoeg om de stand van bedienen mee te geven.
+    // B500: een genoemd programma is genoeg om de stand van bedienen mee te geven.
     o.bediening = o.bediening || over_installeren(text) || (misschien_in_programma(text) && noemt_programma(text, &crate::desktop_apps::installed()));
     crate::brain_core::feiten::verzamel(conn, paths, settings, &o, context, text)
 }
@@ -3126,7 +3126,7 @@ pub const TEKST_OPSTELLEN: &str = "E-mails en berichten (B416): vraagt de gebrui
 pub const COMPUTER_BEDIENEN_KORT: &str = "Programma's bedienen (B467): klikken, typen en een venster bekijken kan ARNET via een \
 specialist uit het feit 'Programma's op deze computer bedienen', met één goedkeuring voor de hele opdracht. Zeg nooit dat dit niet bestaat. Mist er \
 iets, zeg dan wat de gebruiker aanzet; anders geef je het via \"taken\" door. Ontbrekende programma's downloaden en installeren kan die \
-specialist ook (B499, Windows).";
+specialist ook (B501, Windows).";
 
 /// B467: klikken en typen in programma's loopt via een specialist met goedkeuring; ARIA kende dit niet.
 pub const COMPUTER_BEDIENEN: &str = "Programma's op de computer bedienen (B467): ARNET kan een toegestaan programma openen, een beeld van \
@@ -3139,7 +3139,7 @@ gelukt is, en wat niet mag. Het openen van het programma hoort bij die opdracht:
 een tekst of prompt in, schrijf die dan eerst zelf en zet hem volledig en letterlijk in de opdracht; laat plakken niet aan de gebruiker \
 over. Zeg erbij dat de gebruiker één keer goedkeurt voor de hele opdracht, of per stap als hij 'Alleen deze stap' kiest (B497). Dat is \
 de keuze van de gebruiker: raad het niet af en zet geen goedkeuring per stap in de opdracht. Vraagt de gebruiker om programma's of tools \
-te zoeken, downloaden, installeren of koppelen, of is er voor de klus iets nodig wat ontbreekt (B499): dat kan ook die specialist, met één \
+te zoeken, downloaden, installeren of koppelen, of is er voor de klus iets nodig wat ontbreekt (B501): dat kan ook die specialist, met één \
 goedgekeurde lijst; zet erbij waarvoor het nodig is. Zeg dus niet dat de gebruiker dat zelf moet doen. Kan het nu nog niet, geef dan geen taak en noem \
 precies wat er volgens het feit nog moet gebeuren; dat zet de gebruiker zelf aan. Is de klus onduidelijk of nog een invulveld, vraag \
 dan eerst welke klus. Alleen een programma, website, map of bestand openen doe je gewoon zelf met een handeling. ARNET zelf en inlog-, \
@@ -3959,6 +3959,10 @@ fn respond_inner(
             None if crate::todo::vraagt_takenlijst(text) => {
                 let ov = crate::todo::summary_today(conn)?;
                 Some(crate::todo::summary_text(&ov, lang == Lang::En))
+            }
+            // B498: "welke automatiseringen lopen er?" / "geblokkeerde automatiseringen": gedeeld één-brein overzicht zonder AI.
+            None if crate::planner::vraagt_automatiseringen(text) => {
+                Some(crate::opdracht::automations_answer(conn)?)
             }
             // B395: "dat was fout: …" / "dat was goed" na een antwoord: bewaren als testgeval in Evaluaties.
             None => markering_in_gesprek(conn, paths, &model_agent, text, te_markeren.as_ref().map(|(a, _)| a.as_str()), te_markeren.as_ref().map(|(_, v)| v.as_str()), lang)?,
@@ -7095,18 +7099,18 @@ mod tests {
     }
 
     #[test]
-    fn b499_tools_installeren_is_een_opdracht() {
+    fn b501_tools_installeren_is_een_opdracht() {
         for t in ["installeer Krita", "zelf onderzoeken welke tools je nodig hebt. indien niet beschikbaar zelf downloaden. en koppelen met arnetos.", "kun je VLC voor me installeren?"] {
             assert!(wants_installeren(t), "{t}");
         }
         for t in ["hoe installeer ik Krita?", "installeer niets", "installeer geen programma's", "niet installeren als het niet beschikbaar is", "download mijn facturen", "wat is de omzet vandaag"] {
             assert!(!wants_installeren(t), "{t}");
         }
-        assert!(COMPUTER_BEDIENEN.contains("B499"));
+        assert!(COMPUTER_BEDIENEN.contains("B501"));
     }
 
     #[test]
-    fn b498_werken_in_een_genoemd_programma_is_bedienen() {
+    fn b500_werken_in_een_genoemd_programma_is_bedienen() {
         let app = |n: &str| crate::desktop_apps::InstalledApp { id: format!("win:{n}"), name: n.into(), aliases: vec![], project: vec![] };
         let apps = [app("Antigravity"), app("Blender 5.3"), app("Microsoft Edge")];
         // De letterlijke vraag van de founder (gesprek #90).

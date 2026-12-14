@@ -169,6 +169,32 @@ pub fn collect(conn: &Connection, settings: &Settings) -> Result<usize, String> 
             };
             add("werk", format!("werk_wacht:{}", w.id), format!("Opdracht wacht op jou — {}: {} ({reason})", w.agent_name, w.title))?;
         }
+        // B498: geblokkeerde automatiseringen of mislukte/onzekere laatste uitvoeringen eenmalig melden.
+        for a in crate::planner::list(conn)? {
+            if a.status == "geblokkeerd" {
+                let why = if a.blocked_reason.trim().is_empty() {
+                    "staat geblokkeerd bij Automatiseringen".to_string()
+                } else {
+                    a.blocked_reason.chars().take(160).collect()
+                };
+                add(
+                    "werk",
+                    format!("auto_geblokkeerd:{}", a.id),
+                    format!("Automatisering geblokkeerd — {}: {} ({why})", a.agent_name, a.title),
+                )?;
+            } else if let Some(r) = &a.last_run {
+                if r.state == "mislukt" || r.state == "onzeker" {
+                    let wat = if r.state == "mislukt" { "Automatisering mislukt" } else { "Automatisering onzeker" };
+                    let err_txt: String = r.error.trim().chars().take(160).collect();
+                    let extra = if err_txt.is_empty() { String::new() } else { format!(" ({err_txt})") };
+                    add(
+                        "werk",
+                        format!("auto_run:{}", r.id),
+                        format!("{wat} — {}: {}{extra}", a.agent_name, a.title),
+                    )?;
+                }
+            }
+        }
     }
 
     // B397: een goedgekeurde actie die mislukte of onzeker is (teruglezen klopte niet), van vandaag: één melding per actie.
@@ -528,6 +554,15 @@ fn expire_decided(conn: &Connection) -> Result<(), String> {
            AND CAST(substr(dedup_key, length('werk_wacht:') + 1) AS INTEGER)
                IN (SELECT id FROM work_items WHERE state != ?1)",
         [crate::werk::BLOCKED],
+    )
+    .map_err(err)?;
+    conn.execute(
+        "UPDATE notifications SET status = 'vervallen', error = 'Automatisering is inmiddels hervat of aangepast'
+         WHERE status = 'wacht' AND kind = 'werk'
+           AND dedup_key LIKE 'auto_geblokkeerd:%'
+           AND CAST(substr(dedup_key, length('auto_geblokkeerd:') + 1) AS INTEGER)
+               IN (SELECT id FROM automations WHERE status != 'geblokkeerd')",
+        [],
     )
     .map_err(err)?;
     Ok(())
@@ -1258,5 +1293,56 @@ mod tests {
         assert_eq!(items.len(), 1);
         assert_eq!(items[0].kind, "inkoop");
         assert!(items[0].text.contains("Groothandel Maas") && items[0].text.contains("GM-101") && items[0].text.contains("€121,00"), "{}", items[0].text);
+    }
+
+    #[test]
+    fn b498_blocked_and_failed_automation_notifications_and_expiry() {
+        let (_d, p, conn) = setup();
+        let now = chrono::Utc::now();
+        let make = |title: &str| {
+            crate::planner::create(
+                &conn,
+                &p,
+                &crate::planner::NewAutomation {
+                    title: title.into(),
+                    instruction: "Controleer de stand".into(),
+                    agent_id: "ceo".into(),
+                    schedule: crate::planner::Schedule::default(),
+                    timezone: "Europe/Amsterdam".into(),
+                    catch_up: "een_keer".into(),
+                    max_cost_cents: None,
+                    concept: crate::planner::ConceptKeuze::default(),
+                },
+                None,
+                now,
+            )
+            .unwrap()
+        };
+        let blocked = make("Dagelijkse voorraadcheck");
+        let failed = make("Weekoverzicht maken");
+        conn.execute(
+            "UPDATE automations SET status = 'geblokkeerd', blocked_reason = 'Kostenlimiet bereikt' WHERE id = ?1",
+            [blocked.id],
+        )
+        .unwrap();
+        conn.execute(
+            "INSERT INTO automation_runs (automation_id, scheduled_for, state, result, error, started_at, finished_at) VALUES (?1, '2026-12-13T08:00:00Z', 'mislukt', '', 'AI niet bereikbaar', '2026-12-13T08:00:00Z', '2026-12-13T08:00:05Z')",
+            [failed.id],
+        )
+        .unwrap();
+
+        let on = Settings { notify_approvals: true, notify_budget: false, notify_briefing: false, ..Settings::default() };
+        assert_eq!(collect(&conn, &on).unwrap(), 2);
+        assert_eq!(collect(&conn, &on).unwrap(), 0, "niet dubbel melden");
+
+        let items = list(&conn, 10).unwrap();
+        assert!(items.iter().any(|n| n.kind == "werk" && n.text.contains("Automatisering geblokkeerd") && n.text.contains("Kostenlimiet bereikt")), "{items:?}");
+        assert!(items.iter().any(|n| n.kind == "werk" && n.text.contains("Automatisering mislukt") && n.text.contains("AI niet bereikbaar")), "{items:?}");
+
+        // Zodra de geblokkeerde automatisering weer actief is, vervalt de wachtende melding netjes.
+        crate::planner::set_status(&conn, &p, blocked.id, "actief", now).unwrap();
+        expire_decided(&conn).unwrap();
+        let after = list(&conn, 10).unwrap();
+        assert!(after.iter().any(|n| n.text.contains("Automatisering geblokkeerd") && n.status == "vervallen"), "{after:?}");
     }
 }

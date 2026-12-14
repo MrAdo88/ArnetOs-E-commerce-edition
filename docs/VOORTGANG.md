@@ -18,7 +18,7 @@ Legenda: ✅ klaar · 🔄 bezig · ⏳ nog niet gestart · ⛔ geblokkeerd
 
 
 
-## Zelf programma's downloaden, installeren en koppelen (B499) (14-12)
+## Zelf programma's downloaden, installeren en koppelen (B501) (14-12)
 
 ✅ Gebouwd en lokaal getest met een nagebootste winget. ⏳ Een echte installatie via ARIA is nog niet geprobeerd.
 - Mist er iets voor een opdracht, dan zoekt de specialist het op en vraagt het in één lijst aan. Je ziet maker, licentie, versie, grootte, reden en kosten.
@@ -28,11 +28,19 @@ Legenda: ✅ klaar · 🔄 bezig · ⏳ nog niet gestart · ⛔ geblokkeerd
 
 **Zelf testen:** zeg tegen ARIA "installeer 7-Zip" en keur de lijst goed.
 
-## ARIA herkent werken in een programma (B498) (14-12)
+## ARIA herkent werken in een programma (B500) (14-12)
 
 ✅ Gebouwd en lokaal getest. ⏳ Een echte opdracht in Antigravity van begin tot eind is nog niet geprobeerd.
 - "Ga naar Antigravity, open een nieuwe sessie en zet daar je prompt in" gaat nu naar een specialist, met één goedkeuring.
 - ARIA zegt niet meer dat elke stap goedkeuring vraagt en schrijft prompts zoals jij ze vraagt.
+
+## Automatiseringen & routines in 0-token ARIA-chat, CEO-briefing en meldingen (B498) (14-12)
+
+✅ Gebouwd en lokaal getest (één brein B208, geen nieuwe databasetabel, 0 AI-tokens, alleen lezen).
+- **Directe 0-token ARIA-chat (`planner.rs`, `opdracht.rs`, `assistent.rs`, `mock.ts`):** vragen als *"Welke automatiseringen lopen er?"*, *"Zijn er geblokkeerde automatiseringen?"* en *"Staan mijn automatische routines aan?"* hergebruiken het gedeelde antwoord uit `opdracht::automations_answer` (B249) nu ook wanneer AI aanstaat; aanmaak-, plan-, suggestie- en uitlegvragen gaan normaal door.
+- **CEO-briefing (`ceo::facts`, `mock.ts`):** meldt geblokkeerde automatiseringen en mislukte/onzekere laatste uitvoeringen (gezonde automatiseringen blijven stil).
+- **Proactieve meldingen (`notify::collect`, `expire_decided`):** meldt geblokkeerde automatiseringen (`auto_geblokkeerd:<id>`) en mislukte/onzekere uitvoeringen (`auto_run:<run_id>`) hooguit één keer onder `werk`, met automatisch vervallen zodra een blokkade wordt opgeheven.
+- **Lokaal getest:** Rust-kerntests (`planner::tests` + `arnet_llm_planner::tests` 20/20, `ceo::tests` 18/18, `notify::tests` 20/20, `assistent::tests` 95/95), `clippy --lib --tests -- -D warnings`, Tauri `cargo check`, `tsc --noEmit`, Vitest (`chatStatusShortcuts.test.ts` 10/10) en `vite build` (`2,92 s`). Niet live getest in de gebouwde desktop-app of met echte WhatsApp-meldingen.
 
 ## Eén goedkeuring per opdracht voor werk op de computer (B497) (13-12)
 

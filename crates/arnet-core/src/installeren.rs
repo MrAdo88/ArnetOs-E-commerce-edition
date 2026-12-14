@@ -1,4 +1,4 @@
-//! Programma's zoeken, downloaden en installeren voor een opdracht (B499), via winget op Windows.
+//! Programma's zoeken, downloaden en installeren voor een opdracht (B501), via winget op Windows.
 //!
 //! - **Eén lijst, één goedkeuring**: de agent noemt alleen id's; ARNET leest zelf bij winget na wat het is (maker,
 //!   licentie, versie, downloadadres) en toont dat. De agent kan die gegevens dus niet mooier maken.
