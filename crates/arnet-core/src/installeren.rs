@@ -463,6 +463,27 @@ pub(crate) mod tests {
         nep_winget(None);
     }
 
+    /// Alleen lezen bij de echte winget op deze computer (geen installatie): `--ignored`, met internet.
+    #[test]
+    #[ignore]
+    fn echte_winget_wordt_goed_gelezen() {
+        nep_winget(Some(Box::new(|a| {
+            assert!(["show", "search", "list"].contains(&a[0]), "deze proef installeert nooit iets");
+            let o = crate::proces::stil("winget").args(a).stdin(std::process::Stdio::null()).output().unwrap();
+            (o.status.code().unwrap_or(-1), String::from_utf8_lossy(&o.stdout).into_owned())
+        })));
+        println!("{}", zoeken("7zip").unwrap());
+        for id in ["7zip.7zip", "Gyan.FFmpeg", "KDE.Krita"] {
+            let l = bereid_voor(&vraag(id)).unwrap();
+            println!("{}\nstaat erop: {}\n", aanvraag_tekst("Developer", &l).1, staat_erop(id));
+            assert!(!l[0].naam.is_empty() && !l[0].maker.is_empty() && !l[0].licentie.is_empty(), "{l:?}");
+            assert_eq!(show(id, Some(&l[0].versie), &|| false).unwrap().sha256, l[0].sha256);
+        }
+        assert!(bereid_voor(&vraag("Bestaat.Echtniet")).unwrap_err().contains("staat niet in winget"));
+        assert!(bereid_voor(&vraag("TeamViewer.TeamViewer")).is_err());
+        nep_winget(None);
+    }
+
     #[test]
     fn koppelt_wat_erbij_kwam() {
         let app = |n: &str| crate::desktop_apps::InstalledApp { id: format!("win:{n}"), name: n.into(), aliases: vec![], project: vec![] };
