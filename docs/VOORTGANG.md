@@ -18,6 +18,13 @@ Legenda: ✅ klaar · 🔄 bezig · ⏳ nog niet gestart · ⛔ geblokkeerd
 
 
 
+## ARIA herkent werken in een programma (B498) (14-12)
+
+✅ Gebouwd en lokaal getest. ⏳ Een echte opdracht in Antigravity van begin tot eind is nog niet geprobeerd.
+- "Ga naar Antigravity, open een nieuwe sessie en zet daar je prompt in" gaat nu naar een specialist, met één goedkeuring.
+- ARIA zegt niet meer dat elke stap goedkeuring vraagt en schrijft prompts zoals jij ze vraagt.
+- Nog niet: zelf programma's downloaden en installeren.
+
 ## Eén goedkeuring per opdracht voor werk op de computer (B497) (13-12)
 
 ✅ Samengevoegd (#698) en op 13-12 geïnstalleerd. ⏳ Nog niet geprobeerd met een echte opdracht van begin tot eind.
