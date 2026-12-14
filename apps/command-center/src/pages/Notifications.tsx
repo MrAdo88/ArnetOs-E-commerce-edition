@@ -43,6 +43,7 @@ export function Notifications() {
   const briefing = usePolled(useCallback(() => backend.latestBriefing(), [backend]), 30000);
   const [busy, setBusy] = useState<string | null>(null);
   const [notice, setNotice] = useState<{ ok: boolean; text: string } | null>(null);
+  const [filter, setFilter] = useState<"alle" | "mislukt" | "wacht">("alle");
 
   const channels = [settings?.whatsapp_phone && "WhatsApp", settings?.notify_desktop && "bureaublad"].filter(Boolean);
   const pendingCount = (list.data ?? []).filter((n) => n.status === "wacht").length;
@@ -153,34 +154,88 @@ export function Notifications() {
         ) : null}
       </div>
 
-      {list.data?.length ? (
-        <table className="log-table">
-          <thead>
-            <tr>
-              <th>Tijd</th>
-              <th>Soort</th>
-              <th>Melding</th>
-              <th>Status</th>
-            </tr>
-          </thead>
-          <tbody>
-            {list.data.map((n) => (
-              <tr key={n.id}>
-                <td className="nowrap">{formatDateTime(n.sent_at ?? n.created_at)}</td>
-                <td className="muted">{KIND[n.kind] ?? n.kind}</td>
-                <td className="pre-line">
-                  {n.text}
-                  {n.error && <span className="error-text block">{n.error}</span>}
-                </td>
-                <td className="nowrap">
-                  <span className={`badge ${STATUS[n.status].tone}`}>{STATUS[n.status].label}</span>
-                  {n.channels && <span className="muted block">via {n.channels}</span>}
-                </td>
-              </tr>
-            ))}
-          </tbody>
-        </table>
-      ) : (
+      {list.data?.length ? (() => {
+        const all = list.data;
+        const failed = all.filter((n) => n.status === "mislukt");
+        const pending = all.filter((n) => n.status === "wacht");
+        const activeFilter =
+          (filter === "mislukt" && failed.length > 0) || (filter === "wacht" && pending.length > 0) ? filter : "alle";
+        const visible = activeFilter === "mislukt" ? failed : activeFilter === "wacht" ? pending : all;
+        const summary = [
+          failed.length > 0 ? `${failed.length} mislukt` : "",
+          pending.length > 0 ? `${pending.length} wachtend` : "",
+        ]
+          .filter(Boolean)
+          .join(" · ");
+        return (
+          <>
+            {(failed.length > 0 || pending.length > 0) && (
+              <div
+                className={failed.length > 0 ? "card warning stack" : "card stack"}
+                role="note"
+                aria-label="Status meldingen"
+              >
+                <div className="row between wrap">
+                  <div>
+                    <strong>{summary}</strong>
+                    <p className="muted">
+                      {failed.length > 0
+                        ? "Controleer je meldingskanalen (WhatsApp of bureaublad) bij Instellingen → Meldingen als bezorging blijft mislukken."
+                        : "Wachtende meldingen worden bezorgd zodra een kanaal bereikbaar is buiten de stille uren."}
+                    </p>
+                  </div>
+                  <div className="row wrap">
+                    {failed.length > 0 && (
+                      <button
+                        type="button"
+                        className="btn ghost"
+                        onClick={() => setFilter(activeFilter === "mislukt" ? "alle" : "mislukt")}
+                      >
+                        {activeFilter === "mislukt" ? "Alle meldingen tonen" : `Alleen mislukt tonen (${failed.length})`}
+                      </button>
+                    )}
+                    {pending.length > 0 && (
+                      <button
+                        type="button"
+                        className="btn ghost"
+                        onClick={() => setFilter(activeFilter === "wacht" ? "alle" : "wacht")}
+                      >
+                        {activeFilter === "wacht" ? "Alle meldingen tonen" : `Alleen wachtend tonen (${pending.length})`}
+                      </button>
+                    )}
+                  </div>
+                </div>
+              </div>
+            )}
+            <table className="log-table" aria-label="Lijst meldingen">
+              <thead>
+                <tr>
+                  <th>Tijd</th>
+                  <th>Soort</th>
+                  <th>Melding</th>
+                  <th>Status</th>
+                </tr>
+              </thead>
+              <tbody>
+                {visible.map((n) => (
+                  <tr key={n.id}>
+                    <td className="nowrap">{formatDateTime(n.sent_at ?? n.created_at)}</td>
+                    <td className="muted">{KIND[n.kind] ?? n.kind}</td>
+                    <td className="pre-line">
+                      {n.text}
+                      {n.error && <span className="error-text block">{n.error}</span>}
+                    </td>
+                    <td className="nowrap">
+                      <span className={`badge ${STATUS[n.status].tone}`}>{STATUS[n.status].label}</span>
+                      {n.channels && <span className="muted block">via {n.channels}</span>}
+                    </td>
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+          </>
+        );
+      })() : (
         <div className="card empty">
           <p>Nog geen meldingen.</p>
         </div>
