@@ -18,6 +18,13 @@ Legenda: ✅ klaar · 🔄 bezig · ⏳ nog niet gestart · ⛔ geblokkeerd
 
 
 
+## Actie-banners & 1-klik snelfilters op Werkstromen en Meldingen (B503) (14-12)
+
+✅ Gebouwd en lokaal getest (pure UI-verbetering op bestaande schermen, één brein B208, geen database- of Rust-wijziging).
+- **Hulpjes → Opdrachten en instellingen → Werkstromen (`WorkPanel.tsx`):** status-/waarschuwingsbanner zodra werkstromen wachten op goedkeuring, geblokkeerd/mislukt zijn of actief lopen, met 1-klik snelfilters *"Alleen aandachtspunten tonen"* en *"Alleen actief tonen"*.
+- **Vandaag → Meldingen (`Notifications.tsx`):** status-/waarschuwingsbanner zodra meldingen mislukt of wachtend zijn, met 1-klik snelfilters *"Alleen mislukt tonen"* en *"Alleen wachtend tonen"*.
+- **Lokaal getest:** `tsc --noEmit`, Vitest (`WorkNotificationsAlerts.test.tsx` 2/2, `Notifications.test.tsx` 1/1, `ProactiveAlerts.test.tsx` 2/2, `WorkOverview.test.tsx` 6/6, `Tasks.business-analysis.test.tsx` 1/1, `AutomationsApprovalsAlerts.test.tsx` 2/2; 14/14) en `vite build` (`7,17 s`). Niet live getest in de gebouwde desktop-app.
+
 ## Het takenantwoord noemt ook geblokkeerde taken (B500) (14-12)
 
 **Veranderd:** vraag je ARIA "Welke taken lopen nog?", dan staat achter de open taken nu ook hoeveel taken geblokkeerd zijn.
