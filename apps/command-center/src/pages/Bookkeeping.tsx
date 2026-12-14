@@ -132,6 +132,7 @@ export function Bookkeeping() {
   const { backend } = useApp();
   const [meta, setMeta] = useState<BookkeepingMeta | null>(null);
   const [quarter, setQuarter] = useState<string | null>(null);
+  const [filter, setFilter] = useState<"alle" | "controle" | "uitgave" | "inkomst">("alle");
 
   useEffect(() => {
     backend.bookkeepingMeta().then((m) => {
@@ -198,61 +199,134 @@ export function Bookkeeping() {
 
       <AddForm meta={meta} onAdded={reload} />
 
-      <section>
+      <section className="stack">
         <h2 className="section-title">Boekingen {quarterLabel(quarter)}</h2>
-        {txs.data?.length ? (
-          <table className="log-table">
-            <thead>
-              <tr>
-                <th>Datum</th>
-                <th>Omschrijving</th>
-                <th>Categorie</th>
-                <th>Bedrag</th>
-                <th>Btw</th>
-                <th>Bron</th>
-                <th />
-              </tr>
-            </thead>
-            <tbody>
-              {txs.data.map((t) => (
-                <tr key={t.id}>
-                  <td className="nowrap">{dateNl(t.day)}</td>
-                  <td>{t.description}</td>
-                  <td>
-                    <select
-                      aria-label={`Categorie ${t.description}`}
-                      value={t.category}
-                      onChange={(e) => backend.bookkeepingSetCategory(t.id, e.target.value).then(reload)}
-                    >
-                      {meta.categories.map((c) => (
-                        <option key={c}>{c}</option>
-                      ))}
-                    </select>
-                  </td>
-                  <td className={t.kind === "inkomst" ? "ok-text" : undefined}>
-                    {t.kind === "uitgave" ? "−" : "+"}
-                    {t.currency === "EUR" ? formatCents(t.gross_cents) : `${t.currency} ${(t.gross_cents / 100).toFixed(2)}`}
-                  </td>
-                  <td className="muted nowrap">
-                    {formatCents(t.vat_cents)} · {VAT_LABEL[t.vat_code]}
-                  </td>
-                  <td className="muted">{SOURCE[t.source] ?? t.source}</td>
-                  <td>
-                    {t.source === "handmatig" && (
+        {txs.data?.length ? (() => {
+          const all = txs.data;
+          const needsReview = all.filter((t) => t.vat_code === "geen" || t.vat_code === "buitenland" || t.currency !== "EUR");
+          const noVat = needsReview.filter((t) => t.vat_code === "geen").length;
+          const foreignVat = needsReview.filter((t) => t.vat_code === "buitenland").length;
+          const foreignCur = needsReview.filter((t) => t.currency !== "EUR").length;
+          const expenses = all.filter((t) => t.kind === "uitgave");
+          const income = all.filter((t) => t.kind === "inkomst");
+          const activeFilter =
+            (filter === "controle" && needsReview.length > 0) ||
+            (filter === "uitgave" && expenses.length > 0) ||
+            (filter === "inkomst" && income.length > 0)
+              ? filter
+              : "alle";
+          const visible =
+            activeFilter === "controle"
+              ? needsReview
+              : activeFilter === "uitgave"
+                ? expenses
+                : activeFilter === "inkomst"
+                  ? income
+                  : all;
+          const parts = [
+            noVat > 0 ? `${noVat} zonder/onbekende btw` : "",
+            foreignVat > 0 ? `${foreignVat} met buitenlandse btw` : "",
+            foreignCur > 0 ? `${foreignCur} in vreemde valuta` : "",
+          ].filter(Boolean);
+          return (
+            <>
+              {needsReview.length > 0 && (
+                <div className="card warning stack" role="note" aria-label="Boekingen met btw- of valuta-aandacht">
+                  <div className="row between wrap">
+                    <div>
+                      <strong>
+                        {needsReview.length === 1
+                          ? `1 boeking vraagt extra btw-controle (${parts.join(", ")})`
+                          : `${needsReview.length} boekingen vragen extra btw-controle (${parts.join(", ")})`}
+                      </strong>
+                      <p className="muted">
+                        Controleer btw-code en categorie vóór je btw-aangifte; ARNET dient nooit zelf een aangifte in.
+                      </p>
+                    </div>
+                    <div className="row wrap">
                       <button
-                        className="btn ghost small"
-                        aria-label={`${t.description} verwijderen`}
-                        onClick={() => backend.bookkeepingDelete(t.id).then(reload)}
+                        type="button"
+                        className="btn ghost"
+                        onClick={() => setFilter(activeFilter === "controle" ? "alle" : "controle")}
                       >
-                        <Trash2 size={14} aria-hidden />
+                        {activeFilter === "controle" ? "Alle boekingen tonen" : `Alleen controle nodig tonen (${needsReview.length})`}
                       </button>
-                    )}
-                  </td>
-                </tr>
-              ))}
-            </tbody>
-          </table>
-        ) : (
+                      {expenses.length > 0 && income.length > 0 && (
+                        <>
+                          <button
+                            type="button"
+                            className="btn ghost"
+                            onClick={() => setFilter(activeFilter === "uitgave" ? "alle" : "uitgave")}
+                          >
+                            {activeFilter === "uitgave" ? "Alle boekingen tonen" : `Alleen uitgaven tonen (${expenses.length})`}
+                          </button>
+                          <button
+                            type="button"
+                            className="btn ghost"
+                            onClick={() => setFilter(activeFilter === "inkomst" ? "alle" : "inkomst")}
+                          >
+                            {activeFilter === "inkomst" ? "Alle boekingen tonen" : `Alleen inkomsten tonen (${income.length})`}
+                          </button>
+                        </>
+                      )}
+                    </div>
+                  </div>
+                </div>
+              )}
+              <table className="log-table" aria-label="Lijst boekingen">
+                <thead>
+                  <tr>
+                    <th>Datum</th>
+                    <th>Omschrijving</th>
+                    <th>Categorie</th>
+                    <th>Bedrag</th>
+                    <th>Btw</th>
+                    <th>Bron</th>
+                    <th />
+                  </tr>
+                </thead>
+                <tbody>
+                  {visible.map((t) => (
+                    <tr key={t.id}>
+                      <td className="nowrap">{dateNl(t.day)}</td>
+                      <td>{t.description}</td>
+                      <td>
+                        <select
+                          aria-label={`Categorie ${t.description}`}
+                          value={t.category}
+                          onChange={(e) => backend.bookkeepingSetCategory(t.id, e.target.value).then(reload)}
+                        >
+                          {meta.categories.map((c) => (
+                            <option key={c}>{c}</option>
+                          ))}
+                        </select>
+                      </td>
+                      <td className={t.kind === "inkomst" ? "ok-text" : undefined}>
+                        {t.kind === "uitgave" ? "−" : "+"}
+                        {t.currency === "EUR" ? formatCents(t.gross_cents) : `${t.currency} ${(t.gross_cents / 100).toFixed(2)}`}
+                      </td>
+                      <td className="muted nowrap">
+                        {formatCents(t.vat_cents)} · {VAT_LABEL[t.vat_code]}
+                      </td>
+                      <td className="muted">{SOURCE[t.source] ?? t.source}</td>
+                      <td>
+                        {t.source === "handmatig" && (
+                          <button
+                            className="btn ghost small"
+                            aria-label={`${t.description} verwijderen`}
+                            onClick={() => backend.bookkeepingDelete(t.id).then(reload)}
+                          >
+                            <Trash2 size={14} aria-hidden />
+                          </button>
+                        )}
+                      </td>
+                    </tr>
+                  ))}
+                </tbody>
+              </table>
+            </>
+          );
+        })() : (
           <div className="card empty">
             <p>Nog geen boekingen in dit kwartaal.</p>
           </div>

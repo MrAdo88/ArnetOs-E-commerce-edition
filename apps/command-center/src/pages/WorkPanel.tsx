@@ -262,6 +262,7 @@ export function WorkPanel({ agents }: { agents: Agent[] }) {
   const firstAgent = agents.find((a) => a.status === "actief")?.id ?? agents[0]?.id ?? "";
   const [form, setForm] = useState({ agent_id: firstAgent, title: "", description: "", required_outputs: "", acceptance_criteria: "", priority: 2 });
   const [open, setOpen] = useState<number | null>(null);
+  const [filter, setFilter] = useState<"alle" | "aandacht" | "actief">("alle");
   const [message, setMessage] = useState<{ ok: boolean; text: string } | null>(null);
   const [busy, setBusy] = useState(false);
 
@@ -363,62 +364,121 @@ export function WorkPanel({ agents }: { agents: Agent[] }) {
         </div>
       )}
 
-      {items.data && items.data.length > 0 && (
-        <table className="log-table">
-          <thead>
-            <tr>
-              <th>#</th>
-              <th>Agent</th>
-              <th>Werkstroom</th>
-              <th>Status</th>
-              <th />
-            </tr>
-          </thead>
-          <tbody>
-            {items.data.map((w: WorkItem) => (
-              <tr key={w.id}>
-                <td>{w.id}</td>
-                <td>{w.agent_name}</td>
-                <td>
-                  <button className="btn ghost" aria-expanded={open === w.id} onClick={() => setOpen(open === w.id ? null : w.id)}>
-                    {w.title}
-                  </button>
-                  {w.parent_id && <span className="muted"> (deeltaak van #{w.parent_id})</span>}
-                  {w.result && <div className="pre-line">{w.result}</div>}
-                  {w.next_action && <div className="card-note">{w.next_action}</div>}
-                  {open === w.id && <Overview id={w.id} />}
-                  {open === w.id && <Steps id={w.id} deeltaken={(items.data ?? []).filter((d) => d.parent_id === w.id).length} />}
-                  {open === w.id && <Board rootId={w.root_id} />}
-                  {open === w.id && w.parent_id == null && ["COMPLETED", "FAILED", "CANCELLED"].includes(w.state) && <Verdict id={w.id} />}
-                </td>
-                <td>
-                  <span className={`badge ${STATE[w.state].tone}`}>{STATE[w.state].label}</span>
-                  <div className="card-note">
-                    stap {w.steps_used} · poging {w.attempts + 1}/{w.max_attempts}
-                    {formatDuration(w.duration_ms) && ` · ${formatDuration(w.duration_ms)}`}
-                    {formatWorkCost(w) && ` · ${formatWorkCost(w)}`}
+      {items.data && items.data.length > 0 && (() => {
+        const all = items.data;
+        const attention = all.filter((w) => w.state === "APPROVAL_REQUIRED" || w.state === "BLOCKED" || w.state === "FAILED");
+        const active = all.filter((w) => w.state === "RUNNING" || w.state === "QUEUED" || w.state === "VERIFYING");
+        const waitingApproval = attention.filter((w) => w.state === "APPROVAL_REQUIRED").length;
+        const blocked = attention.filter((w) => w.state === "BLOCKED").length;
+        const failed = attention.filter((w) => w.state === "FAILED").length;
+        const activeFilter =
+          (filter === "aandacht" && attention.length > 0) || (filter === "actief" && active.length > 0) ? filter : "alle";
+        const visible = activeFilter === "aandacht" ? attention : activeFilter === "actief" ? active : all;
+        const summary = [
+          waitingApproval > 0 ? `${waitingApproval} wacht op goedkeuring` : "",
+          blocked > 0 ? `${blocked} geblokkeerd` : "",
+          failed > 0 ? `${failed} mislukt` : "",
+          active.length > 0 ? `${active.length} actief` : "",
+        ]
+          .filter(Boolean)
+          .join(" · ");
+        return (
+          <>
+            {(attention.length > 0 || active.length > 0) && (
+              <div
+                className={attention.length > 0 ? "card warning stack" : "card stack"}
+                role="note"
+                aria-label="Status werkstromen"
+              >
+                <div className="row between wrap">
+                  <div>
+                    <strong>{summary}</strong>
+                    <p className="muted">
+                      {attention.length > 0
+                        ? "Bekijk geblokkeerde of mislukte werkstromen, of handel openstaande goedkeuringen af bij Goedkeuringen."
+                        : "Lopende werkstromen verwerken stappen binnen de ingestelde rechten en noodstop."}
+                    </p>
                   </div>
-                </td>
-                <td>
-                  {!["COMPLETED", "FAILED", "CANCELLED"].includes(w.state) && (
-                    <button className="btn ghost" disabled={busy} onClick={() => run(async () => `Werkstroom #${(await backend.workCancel(w.id)).id} geannuleerd.`)}>
-                      Annuleren
-                    </button>
-                  )}
-                  <button className="btn ghost" disabled={busy} title="Slaat op wat er bij deze opdracht gebeurde. Sleutels, e-mailadressen, telefoonnummers en rekeningnummers worden afgeschermd; het bestand blijft op deze computer." onClick={() => run(async () => `Werkverslag opgeslagen: ${await backend.workReportExport(w.id)}`)}>
-                    Werkverslag
-                  </button>
-                  {["FAILED", "BLOCKED"].includes(w.state) && (
-                    <button className="btn ghost" disabled={busy} onClick={() => run(async () => `Werkstroom #${(await backend.workRetry(w.id)).id} staat weer in de wachtrij.`)}>
-                      Opnieuw
-                    </button>
-                  )}
-                </td>
-              </tr>
-            ))}
-          </tbody>
-        </table>
-      )}
+                  <div className="row wrap">
+                    {attention.length > 0 && (
+                      <button
+                        type="button"
+                        className="btn ghost"
+                        onClick={() => setFilter(activeFilter === "aandacht" ? "alle" : "aandacht")}
+                      >
+                        {activeFilter === "aandacht" ? "Alle werkstromen tonen" : `Alleen aandachtspunten tonen (${attention.length})`}
+                      </button>
+                    )}
+                    {active.length > 0 && (
+                      <button
+                        type="button"
+                        className="btn ghost"
+                        onClick={() => setFilter(activeFilter === "actief" ? "alle" : "actief")}
+                      >
+                        {activeFilter === "actief" ? "Alle werkstromen tonen" : `Alleen actief tonen (${active.length})`}
+                      </button>
+                    )}
+                  </div>
+                </div>
+              </div>
+            )}
+            <table className="log-table" aria-label="Lijst werkstromen">
+              <thead>
+                <tr>
+                  <th>#</th>
+                  <th>Agent</th>
+                  <th>Werkstroom</th>
+                  <th>Status</th>
+                  <th />
+                </tr>
+              </thead>
+              <tbody>
+                {visible.map((w: WorkItem) => (
+                  <tr key={w.id}>
+                    <td>{w.id}</td>
+                    <td>{w.agent_name}</td>
+                    <td>
+                      <button className="btn ghost" aria-expanded={open === w.id} onClick={() => setOpen(open === w.id ? null : w.id)}>
+                        {w.title}
+                      </button>
+                      {w.parent_id && <span className="muted"> (deeltaak van #{w.parent_id})</span>}
+                      {w.result && <div className="pre-line">{w.result}</div>}
+                      {w.next_action && <div className="card-note">{w.next_action}</div>}
+                      {open === w.id && <Overview id={w.id} />}
+                      {open === w.id && <Steps id={w.id} deeltaken={(items.data ?? []).filter((d) => d.parent_id === w.id).length} />}
+                      {open === w.id && <Board rootId={w.root_id} />}
+                      {open === w.id && w.parent_id == null && ["COMPLETED", "FAILED", "CANCELLED"].includes(w.state) && <Verdict id={w.id} />}
+                    </td>
+                    <td>
+                      <span className={`badge ${STATE[w.state].tone}`}>{STATE[w.state].label}</span>
+                      <div className="card-note">
+                        stap {w.steps_used} · poging {w.attempts + 1}/{w.max_attempts}
+                        {formatDuration(w.duration_ms) && ` · ${formatDuration(w.duration_ms)}`}
+                        {formatWorkCost(w) && ` · ${formatWorkCost(w)}`}
+                      </div>
+                    </td>
+                    <td>
+                      {!["COMPLETED", "FAILED", "CANCELLED"].includes(w.state) && (
+                        <button className="btn ghost" disabled={busy} onClick={() => run(async () => `Werkstroom #${(await backend.workCancel(w.id)).id} geannuleerd.`)}>
+                          Annuleren
+                        </button>
+                      )}
+                      <button className="btn ghost" disabled={busy} title="Slaat op wat er bij deze opdracht gebeurde. Sleutels, e-mailadressen, telefoonnummers en rekeningnummers worden afgeschermd; het bestand blijft op deze computer." onClick={() => run(async () => `Werkverslag opgeslagen: ${await backend.workReportExport(w.id)}`)}>
+                        Werkverslag
+                      </button>
+                      {["FAILED", "BLOCKED"].includes(w.state) && (
+                        <button className="btn ghost" disabled={busy} onClick={() => run(async () => `Werkstroom #${(await backend.workRetry(w.id)).id} staat weer in de wachtrij.`)}>
+                          Opnieuw
+                        </button>
+                      )}
+                    </td>
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+          </>
+        );
+      })()}
     </section>
   );
 }
