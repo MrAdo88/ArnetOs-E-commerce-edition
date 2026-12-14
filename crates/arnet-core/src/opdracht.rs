@@ -446,8 +446,8 @@ fn invoices_answer(conn: &Connection) -> Result<String, String> {
 }
 
 /// Echte stand van geplande automatiseringen (`planner`), automatische routines (`bedrijfsacties`)
-/// en voorraad-synchronisatie (`voorraadsync`) rechtstreeks uit SQLite (B249).
-fn automations_answer(conn: &Connection) -> Result<String, String> {
+/// en voorraad-synchronisatie (`voorraadsync`) rechtstreeks uit SQLite (B249, gedeeld met B498).
+pub(crate) fn automations_answer(conn: &Connection) -> Result<String, String> {
     let mut parts = Vec::new();
     let autos = crate::planner::list(conn)?;
     if autos.is_empty() {

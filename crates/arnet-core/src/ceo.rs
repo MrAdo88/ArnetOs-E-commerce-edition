@@ -305,6 +305,26 @@ fn facts(conn: &Connection, paths: &Paths, settings: &Settings) -> Result<Vec<St
             lines.push(format!("Eigen taken (Mijn Taken): {} ({}{more})", parts.join(", "), top.join(", ")));
         }
     }
+    if let Ok(autos) = crate::planner::list(conn) {
+        let blocked: Vec<_> = autos.iter().filter(|a| a.status == "geblokkeerd").collect();
+        let failed: Vec<_> = autos
+            .iter()
+            .filter(|a| a.status != "geblokkeerd" && a.last_run.as_ref().is_some_and(|r| r.state == "mislukt" || r.state == "onzeker"))
+            .collect();
+        if !blocked.is_empty() || !failed.is_empty() {
+            let mut parts = Vec::new();
+            if !blocked.is_empty() {
+                parts.push(format!("{} geblokkeerd", blocked.len()));
+            }
+            if !failed.is_empty() {
+                parts.push(format!("{} mislukt/onzeker", failed.len()));
+            }
+            let top: Vec<String> = blocked.iter().chain(failed.iter()).take(3).map(|a| a.title.clone()).collect();
+            let total = blocked.len() + failed.len();
+            let more = if total > 3 { format!(" (+{} meer)", total - 3) } else { String::new() };
+            lines.push(format!("Automatiseringen met aandachtspunt: {} ({}{more})", parts.join(", "), top.join(", ")));
+        }
+    }
     Ok(lines)
 }
 
@@ -804,5 +824,52 @@ mod tests {
         let b = refresh_briefing(&conn, &p, &settings, &Endpoints::default()).unwrap();
         assert!(b.text.contains("Eigen taken (Mijn Taken): 1 te laat, 1 voor vandaag (Leverancier bellen, Facturen nalopen)"), "{}", b.text);
         assert!(!b.text.contains("Toekomstige klus"), "toekomstige taak hoort niet in de urgente briefingregel: {}", b.text);
+    }
+
+    #[test]
+    fn b498_briefing_includes_blocked_and_failed_automations() {
+        let (_d, p, conn) = setup();
+        let now = chrono::Utc::now();
+        let make = |title: &str| {
+            crate::planner::create(
+                &conn,
+                &p,
+                &crate::planner::NewAutomation {
+                    title: title.into(),
+                    instruction: "Controleer de stand".into(),
+                    agent_id: "ceo".into(),
+                    schedule: crate::planner::Schedule::default(),
+                    timezone: "Europe/Amsterdam".into(),
+                    catch_up: "een_keer".into(),
+                    max_cost_cents: None,
+                    concept: crate::planner::ConceptKeuze::default(),
+                },
+                None,
+                now,
+            )
+            .unwrap()
+        };
+        let blocked = make("Dagelijkse voorraadcheck");
+        let failed = make("Weekoverzicht maken");
+        let _ok = make("Gezonde routine");
+        conn.execute(
+            "UPDATE automations SET status = 'geblokkeerd', blocked_reason = 'Kostenlimiet bereikt' WHERE id = ?1",
+            [blocked.id],
+        )
+        .unwrap();
+        conn.execute(
+            "INSERT INTO automation_runs (automation_id, scheduled_for, state, result, error, started_at, finished_at) VALUES (?1, '2026-12-13T08:00:00Z', 'mislukt', '', 'AI niet bereikbaar', '2026-12-13T08:00:00Z', '2026-12-13T08:00:05Z')",
+            [failed.id],
+        )
+        .unwrap();
+
+        let settings = Settings { ollama_url: "http://127.0.0.1:9".into(), ..Settings::default() };
+        let b = refresh_briefing(&conn, &p, &settings, &Endpoints::default()).unwrap();
+        assert!(
+            b.text.contains("Automatiseringen met aandachtspunt: 1 geblokkeerd, 1 mislukt/onzeker (Dagelijkse voorraadcheck, Weekoverzicht maken)"),
+            "{}",
+            b.text
+        );
+        assert!(!b.text.contains("Gezonde routine"), "gezonde automatisering geeft geen ruis: {}", b.text);
     }
 }

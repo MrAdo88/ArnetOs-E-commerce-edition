@@ -1709,6 +1709,72 @@ export function vraagtTakenlijst(text: string): boolean {
   );
 }
 
+// B498: "welke automatiseringen lopen er?" / "geblokkeerde automatiseringen"; zelfde herkenning als `planner::vraagt_automatiseringen`.
+export function vraagtAutomatiseringen(text: string): boolean {
+  const t = text.toLowerCase().replace(/[^\p{L}\p{N}\s]+/gu, " ").replace(/\s+/g, " ").trim();
+  if (
+    [
+      "maak een",
+      "plan een",
+      "nieuwe automatisering",
+      "pauzeer",
+      "hervat",
+      "verwijder",
+      "wis ",
+      "start nu",
+      "zet aan",
+      "zet uit",
+      "elke dag",
+      "elke ochtend",
+      "elke week",
+      "elke maandag",
+      "elke vrijdag",
+      "iedere ",
+      "create ",
+      "schedule ",
+      "pause ",
+      "resume ",
+      "delete ",
+      "remove ",
+      "enable ",
+      "disable ",
+      "kan ik automatiseren",
+      "te automatiseren",
+      "suggest",
+      "voorstel",
+      "wat deed je zelf",
+      "dit deed ik zelf",
+      "hoe werkt",
+      "wat is een",
+      "uitleg",
+      "how does",
+      "what is an",
+      "what is a",
+    ].some((p) => t.includes(p))
+  ) {
+    return false;
+  }
+  return [
+    "welke automatiseringen",
+    "mijn automatiseringen",
+    "geplande automatiseringen",
+    "geblokkeerde automatiseringen",
+    "hoe staan mijn automatiseringen",
+    "status van mijn automatiseringen",
+    "automatiseringen tonen",
+    "toon automatiseringen",
+    "welke routines lopen",
+    "staan mijn automatische routines aan",
+    "mijn routines",
+    "which automations",
+    "show my automations",
+    "my automations",
+    "blocked automations",
+    "scheduled automations",
+    "running automations",
+  ].some((p) => t.includes(p));
+}
+
 // B395: een antwoord markeren als fout of goed; zelfde regels als `assistent::markering` en `assistent::vraagt_markeringen`.
 export const MARKERING_NAAM = ["Gemarkeerd fout: ", "Gemarkeerd goed: "];
 export function markering(text: string): [boolean, string] | null {
@@ -2377,6 +2443,18 @@ export function createMockBackend(
       const top = combined.slice(0, 3).map((x) => x.title).join(", ");
       const more = combined.length > 3 ? ` (+${combined.length - 3} meer)` : "";
       lines.push(`• Eigen taken (Mijn Taken): ${parts.join(", ")} (${top}${more})`);
+    }
+    const autosWithLast = automations.map((a) => ({ ...a, last_run: automationRunsStore.filter((r) => r.automation_id === a.id).at(-1) ?? null }));
+    const blockedAutos = autosWithLast.filter((a) => a.status === "geblokkeerd");
+    const failedAutos = autosWithLast.filter((a) => a.status !== "geblokkeerd" && (a.last_run?.state === "mislukt" || a.last_run?.state === "onzeker"));
+    if (blockedAutos.length > 0 || failedAutos.length > 0) {
+      const parts: string[] = [];
+      if (blockedAutos.length > 0) parts.push(`${blockedAutos.length} geblokkeerd`);
+      if (failedAutos.length > 0) parts.push(`${failedAutos.length} mislukt/onzeker`);
+      const combined = [...blockedAutos, ...failedAutos];
+      const top = combined.slice(0, 3).map((a) => a.title).join(", ");
+      const more = combined.length > 3 ? ` (+${combined.length - 3} meer)` : "";
+      lines.push(`• Automatiseringen met aandachtspunt: ${parts.join(", ")} (${top}${more})`);
     }
     const hour = new Date().getHours();
     const hello = hour >= 5 && hour <= 11 ? "Goedemorgen" : hour >= 12 && hour <= 17 ? "Goedemiddag" : "Goedenavond";
@@ -11100,6 +11178,47 @@ Map: ${folder ?? "~"}
                 : "ARNET vinkt nooit zelf je eigen taken af. Open **Start → Mijn Taken** om taken af te vinken of toe te voegen.",
             );
             return lines.join("\n");
+          })()) ??
+          (await (async () => {
+            if (!vraagtAutomatiseringen(t)) return null;
+            const autos = await api.automationsList();
+            const parts: string[] = [];
+            if (!autos.length) {
+              parts.push("Geen geplande automatiseringen ingesteld.");
+            } else {
+              const active = autos.filter((a) => a.status === "actief").length;
+              const paused = autos.filter((a) => a.status === "gepauzeerd").length;
+              const blocked = autos.filter((a) => a.status === "geblokkeerd").length;
+              const items = autos.slice(0, 5).map((a) => {
+                const extra =
+                  a.status === "geblokkeerd" && a.blocked_reason
+                    ? `, reden: ${a.blocked_reason}`
+                    : a.next_run_at
+                      ? `, volgende: ${a.next_run_at.slice(0, 16).replace("T", " ")}`
+                      : "";
+                return `${a.title} (${a.status}${extra})`;
+              });
+              const more = autos.length > 5 ? ` en nog ${autos.length - 5}` : "";
+              parts.push(`${autos.length} automatisering(en) (${active} actief, ${paused} gepauzeerd, ${blocked} geblokkeerd): ${items.join("; ")}${more}.`);
+            }
+            const ov = await api.businessOverview();
+            const activeRules = ov.rules.filter((r) => r.enabled);
+            if (ov.paused) {
+              parts.push("Automatische bedrijfsroutines staan op pauze (alle wijzigingen wachten op goedkeuring).");
+            } else if (!activeRules.length) {
+              parts.push("Geen automatische bedrijfsroutines actief (wijzigingen wachten op goedkeuring).");
+            } else {
+              const names = activeRules.slice(0, 5).map((r) => `${r.agent_id}: ${r.action}`);
+              const more = activeRules.length > 5 ? ` en nog ${activeRules.length - 5}` : "";
+              parts.push(`${activeRules.length} automatische routineregel(s) actief (${names.join("; ")}${more}).`);
+            }
+            if (stockSync.enabled) {
+              const note = stockSync.last_note?.trim() ? `; laatste controle: ${stockSync.last_note.trim()}` : "";
+              parts.push(`Voorraad gelijk houden staat aan (leidende winkel: ${stockSync.master}${note}).`);
+            } else {
+              parts.push("Voorraad gelijk houden tussen winkels staat uit.");
+            }
+            return parts.join(" ");
           })()) ??
           (await markeringInGesprek(agent === "aria" ? "ceo" : agent, t, teMarkeren));
         if (reply !== null) {
