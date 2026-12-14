@@ -29,6 +29,8 @@ export function Approvals() {
   // ARIA leert van afwijzen: bij welke goedkeuring de keuze van een reden open staat.
   const [rejecting, setRejecting] = useState<number | null>(null);
   const [proposal, setProposal] = useState(false);
+  const [onlyMoney, setOnlyMoney] = useState(false);
+  const [onlyBlockedHistory, setOnlyBlockedHistory] = useState(false);
   const { t } = useT();
 
   const decide = async (a: Approval, approve: boolean, reason: RejectReason | null = null, note: string | null = null) => {
@@ -59,9 +61,16 @@ export function Approvals() {
 
   const waiting = data?.filter((a) => a.status === "wacht") ?? [];
   const history = data?.filter((a) => a.status !== "wacht") ?? [];
+  const waitingMoney = waiting.filter((a) => a.amount_cents !== null);
+  const waitingMoneyCents = waitingMoney.reduce((sum, a) => sum + (a.amount_cents ?? 0), 0);
+  const filteringMoney = onlyMoney && waitingMoney.length > 0;
+  const visibleWaiting = filteringMoney ? waitingMoney : waiting;
+  const blockedHistory = history.filter((a) => a.status === "geblokkeerd");
+  const filteringBlocked = onlyBlockedHistory && blockedHistory.length > 0;
+  const visibleHistory = filteringBlocked ? blockedHistory : history;
   // B409: concepten die routines (automatiseringen) zelf klaarzetten, gebundeld onder een eigen kop.
-  const routineConcepts = waiting.filter((a) => a.title.startsWith(CONCEPT_TITEL));
-  const others = waiting.filter((a) => !a.title.startsWith(CONCEPT_TITEL));
+  const routineConcepts = visibleWaiting.filter((a) => a.title.startsWith(CONCEPT_TITEL));
+  const others = visibleWaiting.filter((a) => !a.title.startsWith(CONCEPT_TITEL));
 
   const card = (a: Approval) => (
     <div key={a.id} className="card approval">
@@ -113,6 +122,23 @@ export function Approvals() {
       {proposal && <MemoryProposalNotice onOpen={() => navigate("settings", "geheugen")} />}
 
       <h2 className="section-title">Wacht op jou ({waiting.length})</h2>
+      {waitingMoney.length > 0 && (
+        <div className="card warning stack" role="status" aria-label="Wachtende goedkeuringen met geldbedrag">
+          <div className="row between wrap">
+            <div>
+              <strong>
+                {waitingMoney.length === 1
+                  ? `1 wachtende goedkeuring met geldbedrag (${formatCents(waitingMoneyCents)})`
+                  : `${waitingMoney.length} wachtende goedkeuringen met geldbedrag (totaal ${formatCents(waitingMoneyCents)})`}
+              </strong>
+              <p className="muted">Controleer uitgaven en betalingen eerst; zonder jouw klik gebeurt er niets met geld.</p>
+            </div>
+            <button type="button" className="btn ghost" onClick={() => setOnlyMoney((v) => !v)}>
+              {filteringMoney ? "Alle wachtende tonen" : `Alleen met geldbedrag tonen (${waitingMoney.length})`}
+            </button>
+          </div>
+        </div>
+      )}
       {data && waiting.length === 0 && <div className="card empty">Er wachten geen acties op je goedkeuring.</div>}
       {others.map(card)}
 
@@ -130,6 +156,23 @@ export function Approvals() {
       {history.length > 0 && (
         <>
           <h2 className="section-title">Eerder afgehandeld</h2>
+          {blockedHistory.length > 0 && (
+            <div className="card warning stack" role="status" aria-label="Geblokkeerde goedkeuringen">
+              <div className="row between wrap">
+                <div>
+                  <strong>
+                    {blockedHistory.length === 1
+                      ? "1 actie werd geblokkeerd door een limiet"
+                      : `${blockedHistory.length} acties werden geblokkeerd door een limiet`}
+                  </strong>
+                  <p className="muted">Harde limieten worden nooit overschreden, ook niet na goedkeuring.</p>
+                </div>
+                <button type="button" className="btn ghost" onClick={() => setOnlyBlockedHistory((v) => !v)}>
+                  {filteringBlocked ? "Alle geschiedenis tonen" : `Alleen geblokkeerde tonen (${blockedHistory.length})`}
+                </button>
+              </div>
+            </div>
+          )}
           <table className="log-table">
             <thead>
               <tr>
@@ -140,7 +183,7 @@ export function Approvals() {
               </tr>
             </thead>
             <tbody>
-              {history.map((a) => (
+              {visibleHistory.map((a) => (
                 <tr key={a.id}>
                   <td className="nowrap">{formatDateTime(a.decided_at ?? a.created_at)}</td>
                   <td>{a.agent_name}</td>
