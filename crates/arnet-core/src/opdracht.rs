@@ -217,14 +217,21 @@ pub(crate) fn answer_question(conn: &Connection, paths: &Paths, settings: &Setti
             Ok(format!("{} wacht(en) op je goedkeuring: {}{}. Beslis bij Goedkeuringen.", open.len(), items.join("; "), more(open.len(), 5)))
         }
         "taken" | "taak" => {
-            let open: Vec<tasks::Task> = tasks::list(conn, 1_000)?.into_iter().filter(|t| tasks::OPEN.contains(&t.status.as_str())).collect();
+            let alle = tasks::list(conn, 10_000)?;
+            // B500: geblokkeerde taken tellen niet als open, maar horen er wel bij te staan (zonder voorbeeldtaken).
+            let vast = match alle.iter().filter(|t| t.status == tasks::GEBLOKKEERD && !t.demo).count() {
+                0 => String::new(),
+                1 => " Daarnaast staat 1 taak op geblokkeerd; zie de pagina Taken.".into(),
+                n => format!(" Daarnaast staan {n} taken op geblokkeerd; zie de pagina Taken."),
+            };
+            let open: Vec<tasks::Task> = alle.into_iter().filter(|t| tasks::OPEN.contains(&t.status.as_str())).collect();
             if open.is_empty() {
-                return Ok("Er staan geen open taken.".into());
+                return Ok(format!("Er staan geen open taken.{vast}"));
             }
             let demo = open.iter().filter(|t| t.demo).count();
             let items: Vec<String> = open.iter().take(5).map(|t| format!("{} ({}, {})", t.title, t.agent_name, t.status.replace('_', " "))).collect();
             Ok(format!(
-                "{} open taken{}: {}{}.",
+                "{} open taken{}: {}{}.{vast}",
                 open.len(),
                 if demo > 0 { format!(", waarvan {demo} uit de demo-modus (voorbeeldgegevens)") } else { String::new() },
                 items.join("; "),
@@ -1010,6 +1017,18 @@ mod tests {
         tasks::create(&conn, "growth", "Voorbeeldtaak", "", true).unwrap();
         let a = ask(&conn, &p, Settings::default(), json!({"actie": "vraag", "onderwerp": "taken"}), "welke taken lopen?");
         assert!(a.summary.starts_with("2 open taken, waarvan 1 uit de demo-modus"), "{}", a.summary);
+        assert!(!a.summary.contains("geblokkeerd"), "{}", a.summary);
+        // B500: wat geblokkeerd is, staat erbij; een geblokkeerde voorbeeldtaak telt niet mee.
+        let taken = || ask(&conn, &p, Settings::default(), json!({"actie": "vraag", "onderwerp": "taken"}), "welke taken lopen?").summary;
+        for (t, demo) in [("Wacht op gegevens", false), ("Voorbeeld vast", true)] {
+            let t = tasks::create(&conn, "growth", t, "", demo).unwrap();
+            tasks::set_status(&conn, t.id, tasks::GEBLOKKEERD, None).unwrap();
+        }
+        assert!(taken().starts_with("2 open taken") && taken().ends_with(". Daarnaast staat 1 taak op geblokkeerd; zie de pagina Taken."), "{}", taken());
+        let t = tasks::create(&conn, "growth", "Nog een", "", false).unwrap();
+        tasks::set_status(&conn, t.id, tasks::GEBLOKKEERD, None).unwrap();
+        conn.execute("UPDATE tasks SET status = 'klaar' WHERE status = 'nieuw'", []).unwrap();
+        assert_eq!(taken(), "Er staan geen open taken. Daarnaast staan 2 taken op geblokkeerd; zie de pagina Taken.");
         append_log(&p, "growth", "Plan gemaakt", "test").unwrap();
         let a = ask(&conn, &p, Settings::default(), json!({"actie": "vraag", "onderwerp": "logboek"}), "wat gebeurde er vandaag?");
         assert!(a.summary.contains("growth: Plan gemaakt"), "{}", a.summary);
