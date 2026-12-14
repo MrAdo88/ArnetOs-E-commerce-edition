@@ -61,6 +61,7 @@ pub mod github;
 pub mod gitwerk;
 pub mod snel;
 pub mod software;
+pub mod installeren;
 pub mod contentkalender;
 pub mod onderzoek;
 pub mod apps;

@@ -18,12 +18,21 @@ Legenda: ✅ klaar · 🔄 bezig · ⏳ nog niet gestart · ⛔ geblokkeerd
 
 
 
+## Zelf programma's downloaden, installeren en koppelen (B499) (14-12)
+
+✅ Gebouwd en lokaal getest met een nagebootste winget. ⏳ Een echte installatie via ARIA is nog niet geprobeerd.
+- Mist er iets voor een opdracht, dan zoekt de specialist het op en vraagt het in één lijst aan. Je ziet maker, licentie, versie, grootte, reden en kosten.
+- Eén akkoord geldt voor installeren én het werk erna. Nieuwe programma's mag ARIA meteen openen en bedienen.
+- Windows vraagt soms zelf nog om toestemming als beheerder; die klik je zelf.
+- Alleen via winget (Microsoft). Geen programma's voor toegang op afstand.
+
+**Zelf testen:** zeg tegen ARIA "installeer 7-Zip" en keur de lijst goed.
+
 ## ARIA herkent werken in een programma (B498) (14-12)
 
 ✅ Gebouwd en lokaal getest. ⏳ Een echte opdracht in Antigravity van begin tot eind is nog niet geprobeerd.
 - "Ga naar Antigravity, open een nieuwe sessie en zet daar je prompt in" gaat nu naar een specialist, met één goedkeuring.
 - ARIA zegt niet meer dat elke stap goedkeuring vraagt en schrijft prompts zoals jij ze vraagt.
-- Nog niet: zelf programma's downloaden en installeren.
 
 ## Eén goedkeuring per opdracht voor werk op de computer (B497) (13-12)
 

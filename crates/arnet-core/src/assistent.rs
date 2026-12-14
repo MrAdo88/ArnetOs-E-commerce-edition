@@ -1402,6 +1402,25 @@ fn wants_bediening(text: &str) -> bool {
     over_bediening(text) && !info_vraag(text) && (!is_question(text) || verzoek(text)) && !ontkend
 }
 
+/// B499: gaat het over programma's of tools downloaden of installeren?
+fn over_installeren(text: &str) -> bool {
+    let w = words(text);
+    let heeft = |l: &[&str]| w.iter().any(|x| l.contains(&x.as_str()));
+    heeft(&["installeer", "installeren", "install"])
+        || heeft(&["download", "downloaden", "downloadt"]) && heeft(&["tool", "tools", "programma", "programma's", "programmas", "software", "app", "apps", "hulpmiddel", "hulpmiddelen"])
+}
+
+/// Is het ook een opdracht, en niet een vraag of een verbod?
+fn wants_installeren(text: &str) -> bool {
+    const NEE: [&str; 7] = ["niet", "nooit", "niets", "geen", "not", "never", "don"];
+    // "indien niet beschikbaar zelf downloaden" is een voorwaarde, geen verbod.
+    let zonder = ["beschikbaar", "aanwezig", "geïnstalleerd", "geinstalleerd", "available", "installed"]
+        .iter()
+        .fold(text.to_lowercase(), |t, s| t.replace(&format!("niet {s}"), "").replace(&format!("not {s}"), ""));
+    let w = |d: &str| words(d).iter().any(|x| x.starts_with("install") || x.starts_with("download"));
+    over_installeren(text) && !info_vraag(text) && (!is_question(text) || verzoek(text)) && !zinsdelen(&zonder).iter().any(|d| w(d) && words(d).iter().any(|x| NEE.contains(&x.as_str())))
+}
+
 /// B498: noemt het bericht een programma dat op deze computer staat? Versienummers en de naam van de maker tellen niet mee
 /// ("Blender" is "Blender 5.3", "Edge" is "Microsoft Edge").
 fn noemt_programma(text: &str, apps: &[crate::desktop_apps::InstalledApp]) -> bool {
@@ -2533,7 +2552,7 @@ fn onderwerpen(context: &str) -> crate::brain_core::feiten::Onderwerpen {
 fn facts(conn: &Connection, paths: &Paths, settings: &Settings, context: &str, text: &str) -> String {
     let mut o = onderwerpen(context);
     // B498: een genoemd programma is genoeg om de stand van bedienen mee te geven.
-    o.bediening = o.bediening || (misschien_in_programma(text) && noemt_programma(text, &crate::desktop_apps::installed()));
+    o.bediening = o.bediening || over_installeren(text) || (misschien_in_programma(text) && noemt_programma(text, &crate::desktop_apps::installed()));
     crate::brain_core::feiten::verzamel(conn, paths, settings, &o, context, text)
 }
 
@@ -3106,7 +3125,8 @@ pub const TEKST_OPSTELLEN: &str = "E-mails en berichten (B416): vraagt de gebrui
 /// B467, kort: voor lokale modellen.
 pub const COMPUTER_BEDIENEN_KORT: &str = "Programma's bedienen (B467): klikken, typen en een venster bekijken kan ARNET via een \
 specialist uit het feit 'Programma's op deze computer bedienen', met één goedkeuring voor de hele opdracht. Zeg nooit dat dit niet bestaat. Mist er \
-iets, zeg dan wat de gebruiker aanzet; anders geef je het via \"taken\" door.";
+iets, zeg dan wat de gebruiker aanzet; anders geef je het via \"taken\" door. Ontbrekende programma's downloaden en installeren kan die \
+specialist ook (B499, Windows).";
 
 /// B467: klikken en typen in programma's loopt via een specialist met goedkeuring; ARIA kende dit niet.
 pub const COMPUTER_BEDIENEN: &str = "Programma's op de computer bedienen (B467): ARNET kan een toegestaan programma openen, een beeld van \
@@ -3118,7 +3138,9 @@ specialist die daar genoemd staat, met in de opdracht: welk programma, wat er pr
 gelukt is, en wat niet mag. Het openen van het programma hoort bij die opdracht: geef er geen handeling programma_openen naast. Moet er \
 een tekst of prompt in, schrijf die dan eerst zelf en zet hem volledig en letterlijk in de opdracht; laat plakken niet aan de gebruiker \
 over. Zeg erbij dat de gebruiker één keer goedkeurt voor de hele opdracht, of per stap als hij 'Alleen deze stap' kiest (B497). Dat is \
-de keuze van de gebruiker: raad het niet af en zet geen goedkeuring per stap in de opdracht. Kan het nu nog niet, geef dan geen taak en noem \
+de keuze van de gebruiker: raad het niet af en zet geen goedkeuring per stap in de opdracht. Vraagt de gebruiker om programma's of tools \
+te zoeken, downloaden, installeren of koppelen, of is er voor de klus iets nodig wat ontbreekt (B499): dat kan ook die specialist, met één \
+goedgekeurde lijst; zet erbij waarvoor het nodig is. Zeg dus niet dat de gebruiker dat zelf moet doen. Kan het nu nog niet, geef dan geen taak en noem \
 precies wat er volgens het feit nog moet gebeuren; dat zet de gebruiker zelf aan. Is de klus onduidelijk of nog een invulveld, vraag \
 dan eerst welke klus. Alleen een programma, website, map of bestand openen doe je gewoon zelf met een handeling. ARNET zelf en inlog-, \
 wachtwoord-, betaal- en bankvensters worden nooit bediend: dat doet de gebruiker.";
@@ -4329,7 +4351,7 @@ dat deel van het gesprek niet meer ziet en vraag het na; zeg niet dat het niet g
     }
     // B340: "pas die offerte aan", "doe het nu echt" is ook een opdracht (niet bij geld: dat blijft via goedkeuring).
     let go_ahead = !direct_transfer_or_bypass
-        && (wants_work(text) || wants_send(text) || asks_team(text) || wants_bediening(text) || (misschien_in_programma(text) && wil_in_programma(text, &crate::desktop_apps::installed())) || (team_offered && consents(text)) || (!about_money(text) && wants_change(text)));
+        && (wants_work(text) || wants_send(text) || asks_team(text) || wants_bediening(text) || wants_installeren(text) || (misschien_in_programma(text) && wil_in_programma(text, &crate::desktop_apps::installed())) || (team_offered && consents(text)) || (!about_money(text) && wants_change(text)));
     let gated = !wanted.is_empty() && !go_ahead && schedule.is_none();
     // B477: wie de AI wilde inzetten, zodat ARNET het eerlijk en bij naam kan vragen ("Zeg ja als … dit moet oppakken").
     let mut gated_names: Vec<String> = Vec::new();
@@ -7070,6 +7092,17 @@ mod tests {
         let aan = feit(&Settings { computer_control: true, aria_apps_allowed: vec!["win:word".into()], ..Settings::default() });
         assert!(aan.contains("Toegestane programma's: Word"), "{aan}");
         assert_eq!(aan.contains("klaar voor gebruik"), !aan.contains("Specialisten die dit mogen: nog geen"), "{aan}");
+    }
+
+    #[test]
+    fn b499_tools_installeren_is_een_opdracht() {
+        for t in ["installeer Krita", "zelf onderzoeken welke tools je nodig hebt. indien niet beschikbaar zelf downloaden. en koppelen met arnetos.", "kun je VLC voor me installeren?"] {
+            assert!(wants_installeren(t), "{t}");
+        }
+        for t in ["hoe installeer ik Krita?", "installeer niets", "installeer geen programma's", "niet installeren als het niet beschikbaar is", "download mijn facturen", "wat is de omzet vandaag"] {
+            assert!(!wants_installeren(t), "{t}");
+        }
+        assert!(COMPUTER_BEDIENEN.contains("B499"));
     }
 
     #[test]
