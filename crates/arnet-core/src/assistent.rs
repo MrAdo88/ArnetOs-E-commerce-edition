@@ -1664,12 +1664,6 @@ pub const GEHEUGEN_CHECK_KOP: [&str; 2] = ["Dit ga ik in het geheugen aanpassen"
 /// Zoveel voorstellen per keer: genoeg om op te schieten, weinig genoeg om te lezen.
 pub const GEHEUGEN_PER_KEER: usize = 5;
 
-/// B506: een lang bericht is een opdracht of een geplakte prompt, geen korte vraag om een overzicht. De vaste antwoorden
-/// zonder AI kijken naar losse woorden en zouden zo'n bericht onderscheppen.
-fn lang_bericht(text: &str) -> bool {
-    text.split_whitespace().count() > 60
-}
-
 /// B394: vraagt de gebruiker om de geheugenvoorstellen door te lopen ("loop de geheugenvoorstellen door",
 /// "welke geheugenvoorstellen wachten?")? Een waarom- of hoe-vraag erover gaat gewoon naar de AI.
 pub fn vraagt_geheugenvoorstellen(text: &str) -> bool {
@@ -1679,7 +1673,7 @@ pub fn vraagt_geheugenvoorstellen(text: &str) -> bool {
         || t.contains("memory proposal")
         || t.contains("memory suggestion");
     let eerste = t.split_whitespace().next().unwrap_or_default();
-    over && !lang_bericht(text) && !["waarom", "why", "hoe", "how", "hoezo"].contains(&eerste) && onthoud_verzoek(text).is_none()
+    over && !["waarom", "why", "hoe", "how", "hoezo"].contains(&eerste) && onthoud_verzoek(text).is_none()
 }
 
 fn begint_met(tekst: Option<&str>, koppen: &[&str; 2]) -> bool {
@@ -3880,8 +3874,6 @@ fn respond_inner(
     if !vervolg_beurt && staged.is_empty() {
         let reply = match geheugen_in_gesprek(conn, paths, text, laatste_aria.as_deref(), vraag_voor_laatste.as_deref(), lang)? {
             Some(r) => Some(r),
-            // B506: een lange opdracht of geplakte prompt gaat naar de AI; alleen "dat was fout: …" mag lang zijn.
-            None if lang_bericht(text) => markering_in_gesprek(conn, paths, &model_agent, text, te_markeren.as_ref().map(|(a, _)| a.as_str()), te_markeren.as_ref().map(|(_, v)| v.as_str()), lang)?,
             // B397: "hoe staan mijn acties?": de echte stand van goedkeuringen en uitgevoerde acties, zonder AI.
             None if vraagt_acties(text) => Some(acties_stand(conn, lang)?),
             // B399: "waar komt dat vandaan?": gedetailleerde bronnen achter het vorige antwoord, zonder AI.
@@ -5263,21 +5255,6 @@ mod tests {
     }
 
     /// B394 (gevraagd door ARIA zelf): geheugenvoorstellen in de chat doorlopen, beslissen, en pas na "ja" uitvoeren.
-    #[test]
-    fn b506_lange_prompt_gaat_naar_de_ai_en_niet_naar_een_vast_antwoord() {
-        let (_d, p, conn) = setup();
-        let (s, seen) = ai(vec![json!({"antwoord": "Gewoon antwoord.", "taken": []}).to_string()]);
-        // Gesprek #92 van de founder (ingekort): woorden als voorstel, geheugen, goedkeuring en bron staan er los in.
-        let prompt = "open nieuwe sessie bij antigravity en plak deze tekst. Klik op New Conversation en controleer met een beeld dat de nieuwe sessie leeg is. \
-Plak dan de prompt hieronder volledig en letterlijk in één stap en verstuur hem één keer.\n\nPROMPT:\n1. Breng in kaart hoe ARIA een verzoek verdeelt tussen handelingen \
-en specialisten.\n2. Onderzoek welke tools ARIA mist. Noem per tool nut, risico, bron en of hij al bestaat.\n3. Controleer hoe de bestaande goedkeuring per opdracht \
-werkt.\n4. Stel verbeteringen voor in planning, geheugen en zelfcontrole.\n5. Werk de beste voorstellen uit in kleine, losse wijzigingen met tests.";
-        let v = ask(&conn, &p, &s, &Endpoints::default(), None, prompt).unwrap();
-        assert!(v.messages[1].content.contains("Gewoon antwoord."), "{}", v.messages[1].content);
-        assert_eq!(seen.lock().unwrap().len(), 1);
-        assert!(vraagt_geheugenvoorstellen("welke voorstellen voor het geheugen wachten er?"));
-    }
-
     #[test]
     fn b394_geheugenvoorstellen_doorlopen_in_de_chat() {
         let (_d, p, conn) = setup();
