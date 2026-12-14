@@ -1421,7 +1421,7 @@ fn wants_installeren(text: &str) -> bool {
     over_installeren(text) && !info_vraag(text) && (!is_question(text) || verzoek(text)) && !zinsdelen(&zonder).iter().any(|d| w(d) && words(d).iter().any(|x| NEE.contains(&x.as_str())))
 }
 
-/// B500: noemt het bericht een programma dat op deze computer staat? Versienummers en de naam van de maker tellen niet mee
+/// B502: noemt het bericht een programma dat op deze computer staat? Versienummers en de naam van de maker tellen niet mee
 /// ("Blender" is "Blender 5.3", "Edge" is "Microsoft Edge").
 fn noemt_programma(text: &str, apps: &[crate::desktop_apps::InstalledApp]) -> bool {
     let w = words(text);
@@ -1431,13 +1431,13 @@ fn noemt_programma(text: &str, apps: &[crate::desktop_apps::InstalledApp]) -> bo
     })
 }
 
-/// B500: kan dit over werken ín een programma gaan? Goedkope eerste blik, zodat de programmalijst niet bij elk bericht
+/// B502: kan dit over werken ín een programma gaan? Goedkope eerste blik, zodat de programmalijst niet bij elk bericht
 /// gelezen wordt.
 fn misschien_in_programma(text: &str) -> bool {
     words(text).iter().any(|w| ["open", "ga", "start", "gebruik", "plak", "zet", "sessie", "prompt", "go", "use", "paste"].contains(&w.as_str()))
 }
 
-/// B500: iets doen ín een genoemd programma, zonder de woorden klikken of typen ("ga naar Antigravity en open nieuwe
+/// B502: iets doen ín een genoemd programma, zonder de woorden klikken of typen ("ga naar Antigravity en open nieuwe
 /// sessie"). ARIA herkende dat niet, kreeg de stand van bedienen niet te zien en liet het werk aan de gebruiker.
 fn wil_in_programma(text: &str, apps: &[crate::desktop_apps::InstalledApp]) -> bool {
     const DAARBINNEN: [&str; 15] = [
@@ -2551,7 +2551,7 @@ fn onderwerpen(context: &str) -> crate::brain_core::feiten::Onderwerpen {
 /// gebeurt in Brain Core (`brain_core::feiten::verzamel`).
 fn facts(conn: &Connection, paths: &Paths, settings: &Settings, context: &str, text: &str) -> String {
     let mut o = onderwerpen(context);
-    // B500: een genoemd programma is genoeg om de stand van bedienen mee te geven.
+    // B502: een genoemd programma is genoeg om de stand van bedienen mee te geven.
     o.bediening = o.bediening || over_installeren(text) || (misschien_in_programma(text) && noemt_programma(text, &crate::desktop_apps::installed()));
     crate::brain_core::feiten::verzamel(conn, paths, settings, &o, context, text)
 }
@@ -7110,7 +7110,7 @@ mod tests {
     }
 
     #[test]
-    fn b500_werken_in_een_genoemd_programma_is_bedienen() {
+    fn b502_werken_in_een_genoemd_programma_is_bedienen() {
         let app = |n: &str| crate::desktop_apps::InstalledApp { id: format!("win:{n}"), name: n.into(), aliases: vec![], project: vec![] };
         let apps = [app("Antigravity"), app("Blender 5.3"), app("Microsoft Edge")];
         // De letterlijke vraag van de founder (gesprek #90).
