@@ -218,7 +218,7 @@ pub(crate) fn answer_question(conn: &Connection, paths: &Paths, settings: &Setti
         }
         "taken" | "taak" => {
             let alle = tasks::list(conn, 10_000)?;
-            // B499: geblokkeerde taken tellen niet als open, maar horen er wel bij te staan (zonder voorbeeldtaken).
+            // B500: geblokkeerde taken tellen niet als open, maar horen er wel bij te staan (zonder voorbeeldtaken).
             let vast = match alle.iter().filter(|t| t.status == tasks::GEBLOKKEERD && !t.demo).count() {
                 0 => String::new(),
                 1 => " Daarnaast staat 1 taak op geblokkeerd; zie de pagina Taken.".into(),
@@ -1018,7 +1018,7 @@ mod tests {
         let a = ask(&conn, &p, Settings::default(), json!({"actie": "vraag", "onderwerp": "taken"}), "welke taken lopen?");
         assert!(a.summary.starts_with("2 open taken, waarvan 1 uit de demo-modus"), "{}", a.summary);
         assert!(!a.summary.contains("geblokkeerd"), "{}", a.summary);
-        // B499: wat geblokkeerd is, staat erbij; een geblokkeerde voorbeeldtaak telt niet mee.
+        // B500: wat geblokkeerd is, staat erbij; een geblokkeerde voorbeeldtaak telt niet mee.
         let taken = || ask(&conn, &p, Settings::default(), json!({"actie": "vraag", "onderwerp": "taken"}), "welke taken lopen?").summary;
         for (t, demo) in [("Wacht op gegevens", false), ("Voorbeeld vast", true)] {
             let t = tasks::create(&conn, "growth", t, "", demo).unwrap();

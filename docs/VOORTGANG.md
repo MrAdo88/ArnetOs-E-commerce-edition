@@ -18,7 +18,7 @@ Legenda: ✅ klaar · 🔄 bezig · ⏳ nog niet gestart · ⛔ geblokkeerd
 
 
 
-## Het takenantwoord noemt ook geblokkeerde taken (B499) (14-12)
+## Het takenantwoord noemt ook geblokkeerde taken (B500) (14-12)
 
 **Veranderd:** vraag je ARIA "Welke taken lopen nog?", dan staat achter de open taken nu ook hoeveel taken geblokkeerd zijn.
 **Niet getest:** de gebouwde app.
