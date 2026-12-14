@@ -18,6 +18,27 @@ Legenda: ✅ klaar · 🔄 bezig · ⏳ nog niet gestart · ⛔ geblokkeerd
 
 
 
+## Lange prompts komen weer bij ARIA aan (B504) (14-12)
+
+✅ Gebouwd en getest met de prompt uit gesprek #92.
+- Een lange geplakte prompt werd aangezien voor een vraag om je geheugenlijst, omdat "geheugen" en "voorstellen" erin stonden. Berichten langer dan 300 tekens, of met "prompt:" erin, gaan nu altijd naar de AI.
+
+## Zelf programma's downloaden, installeren en koppelen (B501) (14-12)
+
+✅ Gebouwd en lokaal getest met een nagebootste winget. ⏳ Een echte installatie via ARIA is nog niet geprobeerd.
+- Mist er iets voor een opdracht, dan zoekt de specialist het op en vraagt het in één lijst aan. Je ziet maker, licentie, versie, grootte, reden en kosten.
+- Eén akkoord geldt voor installeren én het werk erna. Nieuwe programma's mag ARIA meteen openen en bedienen.
+- Windows vraagt soms zelf nog om toestemming als beheerder; die klik je zelf.
+- Alleen via winget (Microsoft). Geen programma's voor toegang op afstand.
+
+**Zelf testen:** zeg tegen ARIA "installeer 7-Zip" en keur de lijst goed.
+
+## ARIA herkent werken in een programma (B502) (14-12)
+
+✅ Gebouwd en lokaal getest. ⏳ Een echte opdracht in Antigravity van begin tot eind is nog niet geprobeerd.
+- "Ga naar Antigravity, open een nieuwe sessie en zet daar je prompt in" gaat nu naar een specialist, met één goedkeuring.
+- ARIA zegt niet meer dat elke stap goedkeuring vraagt en schrijft prompts zoals jij ze vraagt.
+
 ## Actie-banners & 1-klik snelfilters op Boekhouding en Kennis en leren (B505) (14-12)
 
 ✅ Gebouwd en lokaal getest (pure UI-verbetering op bestaande schermen, één brein B208, geen database- of Rust-wijziging).
