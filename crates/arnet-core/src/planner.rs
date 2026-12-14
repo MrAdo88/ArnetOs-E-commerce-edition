@@ -1177,6 +1177,44 @@ pub fn suggestions_summary(conn: &Connection, paths: &Paths, tz: &str, at: DateT
     ))
 }
 
+/// B498: herkent directe leesvragen over geplande automatiseringen en actieve routines
+/// (gebruikt `opdracht::automations_answer` als gedeeld één-brein antwoord, 0 tokens).
+/// Schrijf-, plan-, pauzeer-, suggestie- en uitlegvragen gaan strikt normaal door.
+pub fn vraagt_automatiseringen(text: &str) -> bool {
+    let t: String = text
+        .to_lowercase()
+        .chars()
+        .map(|c| if c.is_alphanumeric() || c.is_whitespace() { c } else { ' ' })
+        .collect::<String>()
+        .split_whitespace()
+        .collect::<Vec<_>>()
+        .join(" ");
+    let exclude = [
+        // Aanmaken, plannen of wijzigen gaat normaal door.
+        "maak een", "plan een", "nieuwe automatisering", "pauzeer", "hervat", "verwijder",
+        "wis ", "start nu", "zet aan", "zet uit", "elke dag", "elke ochtend", "elke week",
+        "elke maandag", "elke vrijdag", "iedere ", "create ", "schedule ", "pause ", "resume ",
+        "delete ", "remove ", "enable ", "disable ",
+        // Suggesties & terugblik hebben eigen paden.
+        "kan ik automatiseren", "te automatiseren", "suggest", "voorstel", "wat deed je zelf",
+        "dit deed ik zelf",
+        // Uitlegvragen.
+        "hoe werkt", "wat is een", "uitleg", "how does", "what is an", "what is a",
+    ];
+    if exclude.iter().any(|p| t.contains(p)) {
+        return false;
+    }
+    let direct = [
+        "welke automatiseringen", "mijn automatiseringen", "geplande automatiseringen",
+        "geblokkeerde automatiseringen", "hoe staan mijn automatiseringen",
+        "status van mijn automatiseringen", "automatiseringen tonen", "toon automatiseringen",
+        "welke routines lopen", "staan mijn automatische routines aan", "mijn routines",
+        "which automations", "show my automations", "my automations", "blocked automations",
+        "scheduled automations", "running automations",
+    ];
+    direct.iter().any(|p| t.contains(p))
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -1672,5 +1710,21 @@ mod tests {
         let a = create(&conn, &p, &ok, None, utc("2026-11-09T06:00:00Z")).unwrap();
         let uit = update(&conn, &p, a.id, &NewAutomation { concept: ConceptKeuze::default(), ..ok }, utc("2026-11-09T06:00:00Z")).unwrap();
         assert_eq!(uit.concept, ConceptKeuze::default());
+    }
+
+    #[test]
+    fn b498_chat_vraag_automatiseringen_herkenning() {
+        assert!(vraagt_automatiseringen("Welke automatiseringen lopen er?"));
+        assert!(vraagt_automatiseringen("Zijn er geblokkeerde automatiseringen?"));
+        assert!(vraagt_automatiseringen("Toon mijn automatiseringen"));
+        assert!(vraagt_automatiseringen("Staan mijn automatische routines aan?"));
+        assert!(vraagt_automatiseringen("Show my automations"));
+        assert!(vraagt_automatiseringen("Which automations are blocked?"));
+        // Strikt uitsluiten: aanmaken, wijzigen, suggesties, zelf-gedaan-overzicht en uitleg.
+        assert!(!vraagt_automatiseringen("Maak een automatisering die elke ochtend om 8 uur mijn bestellingen controleert"));
+        assert!(!vraagt_automatiseringen("Welke taken kan ik automatiseren?"));
+        assert!(!vraagt_automatiseringen("Pauzeer mijn automatisering"));
+        assert!(!vraagt_automatiseringen("Wat deed je zelf vandaag?"));
+        assert!(!vraagt_automatiseringen("Hoe werkt een automatisering?"));
     }
 }
