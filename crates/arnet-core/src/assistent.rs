@@ -1664,7 +1664,7 @@ pub const GEHEUGEN_CHECK_KOP: [&str; 2] = ["Dit ga ik in het geheugen aanpassen"
 /// Zoveel voorstellen per keer: genoeg om op te schieten, weinig genoeg om te lezen.
 pub const GEHEUGEN_PER_KEER: usize = 5;
 
-/// B503: een lang bericht is een opdracht of een geplakte prompt, geen korte vraag om een overzicht. De vaste antwoorden
+/// B506: een lang bericht is een opdracht of een geplakte prompt, geen korte vraag om een overzicht. De vaste antwoorden
 /// zonder AI kijken naar losse woorden en zouden zo'n bericht onderscheppen.
 fn lang_bericht(text: &str) -> bool {
     text.split_whitespace().count() > 60
@@ -3880,7 +3880,7 @@ fn respond_inner(
     if !vervolg_beurt && staged.is_empty() {
         let reply = match geheugen_in_gesprek(conn, paths, text, laatste_aria.as_deref(), vraag_voor_laatste.as_deref(), lang)? {
             Some(r) => Some(r),
-            // B503: een lange opdracht of geplakte prompt gaat naar de AI; alleen "dat was fout: …" mag lang zijn.
+            // B506: een lange opdracht of geplakte prompt gaat naar de AI; alleen "dat was fout: …" mag lang zijn.
             None if lang_bericht(text) => markering_in_gesprek(conn, paths, &model_agent, text, te_markeren.as_ref().map(|(a, _)| a.as_str()), te_markeren.as_ref().map(|(_, v)| v.as_str()), lang)?,
             // B397: "hoe staan mijn acties?": de echte stand van goedkeuringen en uitgevoerde acties, zonder AI.
             None if vraagt_acties(text) => Some(acties_stand(conn, lang)?),
@@ -5264,7 +5264,7 @@ mod tests {
 
     /// B394 (gevraagd door ARIA zelf): geheugenvoorstellen in de chat doorlopen, beslissen, en pas na "ja" uitvoeren.
     #[test]
-    fn b503_lange_prompt_gaat_naar_de_ai_en_niet_naar_een_vast_antwoord() {
+    fn b506_lange_prompt_gaat_naar_de_ai_en_niet_naar_een_vast_antwoord() {
         let (_d, p, conn) = setup();
         let (s, seen) = ai(vec![json!({"antwoord": "Gewoon antwoord.", "taken": []}).to_string()]);
         // Gesprek #92 van de founder (ingekort): woorden als voorstel, geheugen, goedkeuring en bron staan er los in.

@@ -971,7 +971,7 @@ export function vraagtGeheugenvoorstellen(text: string): boolean {
   const t = text.toLowerCase();
   const over = t.includes("geheugenvoorstel") || (t.includes("voorstel") && t.includes("geheugen")) || t.includes("memory proposal") || t.includes("memory suggestion");
   const eerste = t.trim().split(/[^\p{L}\p{N}']+/u)[0] ?? "";
-  // B503: een lange geplakte prompt is geen vraag om de lijst.
+  // B506: een lange geplakte prompt is geen vraag om de lijst.
   const lang = text.trim().split(/\s+/).length > 60;
   return over && !lang && !["waarom", "why", "hoe", "how", "hoezo"].includes(eerste) && !onthoudVerzoek(text);
 }

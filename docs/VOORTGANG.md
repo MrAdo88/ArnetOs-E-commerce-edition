@@ -18,7 +18,7 @@ Legenda: ✅ klaar · 🔄 bezig · ⏳ nog niet gestart · ⛔ geblokkeerd
 
 
 
-## Lange prompts komen weer bij ARIA aan (B503) (14-12)
+## Lange prompts komen weer bij ARIA aan (B506) (14-12)
 
 ✅ Gebouwd en getest met de prompt uit gesprek #92.
 - Een lange geplakte prompt werd aangezien voor een vraag om je geheugenlijst, omdat "geheugen" en "voorstellen" erin stonden. Berichten van meer dan 60 woorden gaan nu altijd naar de AI.
