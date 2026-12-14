@@ -18,6 +18,11 @@ Legenda: ✅ klaar · 🔄 bezig · ⏳ nog niet gestart · ⛔ geblokkeerd
 
 
 
+## Een geplakte prompt gaat altijd naar ARIA (B504) (14-12)
+
+- Een lange opdracht met toevallig "voorstellen" en "geheugen" erin gaf de lijst met geheugenvoorstellen in plaats van werk. Nu slaan lange berichten (meer dan 300 tekens) en berichten met "prompt:" alle vaste antwoorden over.
+- Getest met de letterlijke tekst van de founder, en met een versie waar de woorden van andere vaste antwoorden in staan.
+
 ## Actie-banners & 1-klik snelfilters op Werkstromen en Meldingen (B503) (14-12)
 
 ✅ Gebouwd en lokaal getest (pure UI-verbetering op bestaande schermen, één brein B208, geen database- of Rust-wijziging).
