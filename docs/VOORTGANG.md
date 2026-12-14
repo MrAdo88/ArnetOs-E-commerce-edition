@@ -18,6 +18,12 @@ Legenda: ✅ klaar · 🔄 bezig · ⏳ nog niet gestart · ⛔ geblokkeerd
 
 
 
+## ARIA herkent een bedienklus aan de programmanaam (B498) (14-12)
+
+- "Ga naar antigravity en open nieuwe sessie" herkende ARIA niet als bedienen, omdat er geen "klik" of "typ" in stond. Ze zei toen dat de stand van 'Programma's bedienen' ontbrak.
+- Noemt het gesprek een toegestaan programma, dan krijgt ARIA die stand nu altijd mee. Vraagt de gebruiker om iets in dat programma te doen, dan kan de opdracht meteen naar een specialist, met één goedkeuring (B497).
+- Getest met de zin van de founder, en met zinnen die niemand aan het werk mogen zetten (alleen openen, een vraag, een ontkenning, een niet toegestaan programma, een terminal). De proef in het echte Antigravity staat nog open.
+
 ## Eén goedkeuring per opdracht voor werk op de computer (B497) (13-12)
 
 ✅ Samengevoegd (#698) en op 13-12 geïnstalleerd. ⏳ Nog niet geprobeerd met een echte opdracht van begin tot eind.

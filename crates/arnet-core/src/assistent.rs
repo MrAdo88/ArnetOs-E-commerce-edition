@@ -1387,7 +1387,7 @@ const BEDIEN_WOORDEN: [&str; 16] = ["klik", "typ", "typen", "intypen", "muis", "
 
 fn over_bediening(text: &str) -> bool {
     words(text).iter().any(|w| BEDIEN_WOORDEN.contains(&w.as_str()))
-        || has_any(text, &["op mijn computer", "op mijn pc", "op mijn laptop", "op mijn scherm", "mijn computer over", "mijn pc over", "mijn computer bestur", "mijn scherm zien", "computer use", "on my computer", "on my screen", "control my computer"])
+        || has_any(text, &["op mijn computer", "op mijn pc", "op mijn laptop", "op mijn scherm", "mijn computer over", "mijn pc over", "mijn computer bestur", "mijn scherm zien", "computer overnemen", "overname van computer", "overname van mijn computer", "overname van de computer", "take over my computer", "computer use", "on my computer", "on my screen", "control my computer"])
 }
 
 /// Vraagt de gebruiker ook echt om het te doen? Een ontkenning of een gewone vraag zet niemand aan het werk.
@@ -1400,6 +1400,46 @@ fn wants_bediening(text: &str) -> bool {
         w.iter().any(|x| NEE.contains(&x.as_str())) && (w.iter().any(|x| BEDIEN_WOORDEN.contains(&x.as_str())) || over_bediening(d))
     });
     over_bediening(text) && !info_vraag(text) && (!is_question(text) || verzoek(text)) && !ontkend
+}
+
+/// B498: de namen van de toegestane programma's. De naam zit al in het id ("win:…\\Antigravity.lnk"), dus zonder de
+/// schijf te doorzoeken; alleen bij volledige toegang telt elk geïnstalleerd programma.
+fn bedienbare_namen(settings: &Settings) -> Vec<String> {
+    let mut namen: Vec<String> = settings
+        .aria_apps_allowed
+        .iter()
+        .map(|id| {
+            let naam = id.rsplit(['/', '\\', ':']).next().unwrap_or_default();
+            [".lnk", ".desktop", ".app"].iter().find_map(|e| naam.strip_suffix(e)).unwrap_or(naam).to_string()
+        })
+        .collect();
+    if crate::volledige_toegang::aan() {
+        namen.extend(crate::desktop_apps::installed().into_iter().map(|a| a.name));
+    }
+    namen.retain(|n| crate::desktop_apps::nooit_bedienen(n).is_none());
+    namen
+}
+
+/// Noemt de tekst een van deze programma's, als heel woord ("antigravity", "blender" voor "Blender 5.3")?
+fn noemt_programma(text: &str, namen: &[String]) -> bool {
+    let t = format!(" {} ", words(text).join(" "));
+    namen.iter().flat_map(|n| crate::desktop_apps::aliases_for(n)).any(|a| {
+        let a = words(&a).join(" ");
+        !a.is_empty() && t.contains(&format!(" {a} "))
+    })
+}
+
+/// B498: vraagt de gebruiker om iets te doen ín een toegestaan programma, zonder "klik" of "typ" te zeggen ("ga naar
+/// antigravity en open nieuwe sessie")? Alleen het programma openen telt niet: dat doet ARIA zelf. Net als bij
+/// `wants_bediening` zet een vraag of een ontkenning niemand aan het werk.
+fn wants_in_programma(text: &str, settings: &Settings) -> bool {
+    const IN_PROGRAMMA: [&str; 18] = [
+        "nieuwe sessie", "nieuwe chat", "nieuw gesprek", "nieuw tabblad", "nieuw document", "nieuw project", "plak ", "plakken", "vul in", "invullen",
+        "druk op", "selecteer", "new session", "new chat", "new tab", "new document", "paste ", "press ",
+    ];
+    const NEE: [&str; 8] = ["niet", "nooit", "geen", "niets", "not", "never", "don", "nothing"];
+    let doet = zinsdelen(text).iter().any(|d| has_any(&format!("{d} "), &IN_PROGRAMMA) && !words(d).iter().any(|x| NEE.contains(&x.as_str())));
+    doet && !info_vraag(text) && (!is_question(text) || verzoek(text)) && noemt_programma(text, &bedienbare_namen(settings))
 }
 
 /// Een bericht in zinsdelen: bij leestekens en bij "en", "maar", "and", "but".
@@ -2500,7 +2540,10 @@ fn onderwerpen(context: &str) -> crate::brain_core::feiten::Onderwerpen {
 /// Feiten die ARNET zelf uitrekent (alleen lezen), alleen over de onderwerpen van het gesprek. Het ophalen
 /// gebeurt in Brain Core (`brain_core::feiten::verzamel`).
 fn facts(conn: &Connection, paths: &Paths, settings: &Settings, context: &str, text: &str) -> String {
-    crate::brain_core::feiten::verzamel(conn, paths, settings, &onderwerpen(context), context, text)
+    let mut o = onderwerpen(context);
+    // B498: noemt het gesprek een toegestaan programma, dan kent ARIA de stand van het bedienen, ook zonder "klik" of "typ".
+    o.bediening = o.bediening || noemt_programma(context, &bedienbare_namen(settings));
+    crate::brain_core::feiten::verzamel(conn, paths, settings, &o, context, text)
 }
 
 /// Komt een van deze woorden als heel woord voor? Een sleutel die op `*` eindigt mag langer doorlopen ("aanpass*" →
@@ -3079,7 +3122,9 @@ het venster bekijken en erin klikken, typen en scrollen. Dat doet een specialist
 toetsenbord of meekijken geen functie van ARNET is. De stand staat in het feit 'Programma's op deze computer bedienen'. Is het \
 klaar voor gebruik en vraagt de gebruiker zo'n klus ('open Word en typ …', 'klik in … op …'), geef die dan via \"taken\" aan één \
 specialist die daar genoemd staat, met in de opdracht: welk programma, wat er precies moet gebeuren, waaraan te zien is dat het \
-gelukt is, en wat niet mag. Zeg erbij dat de gebruiker elke stap eerst goedkeurt. Kan het nu nog niet, geef dan geen taak en noem \
+gelukt is, en wat niet mag. Moet er een tekst of prompt in dat programma, zet die dan volledig in \
+de opdracht: de specialist ziet dit gesprek niet. Zeg erbij dat de gebruiker de hele opdracht één keer goedkeurt (of per stap als hij dat \
+kiest) voordat er iets gebeurt. Kan het nu nog niet, geef dan geen taak en noem \
 precies wat er volgens het feit nog moet gebeuren; dat zet de gebruiker zelf aan. Is de klus onduidelijk of nog een invulveld, vraag \
 dan eerst welke klus. Alleen een programma, website, map of bestand openen doe je gewoon zelf met een handeling. ARNET zelf en inlog-, \
 wachtwoord-, betaal- en bankvensters worden nooit bediend: dat doet de gebruiker.";
@@ -4290,7 +4335,7 @@ dat deel van het gesprek niet meer ziet en vraag het na; zeg niet dat het niet g
     }
     // B340: "pas die offerte aan", "doe het nu echt" is ook een opdracht (niet bij geld: dat blijft via goedkeuring).
     let go_ahead = !direct_transfer_or_bypass
-        && (wants_work(text) || wants_send(text) || asks_team(text) || wants_bediening(text) || (team_offered && consents(text)) || (!about_money(text) && wants_change(text)));
+        && (wants_work(text) || wants_send(text) || asks_team(text) || wants_bediening(text) || wants_in_programma(text, settings) || (team_offered && consents(text)) || (!about_money(text) && wants_change(text)));
     let gated = !wanted.is_empty() && !go_ahead && schedule.is_none();
     // B477: wie de AI wilde inzetten, zodat ARNET het eerlijk en bij naam kan vragen ("Zeg ja als … dit moet oppakken").
     let mut gated_names: Vec<String> = Vec::new();
@@ -7006,7 +7051,7 @@ mod tests {
         let team = specialists(&conn).unwrap();
         let (full, compact) = (system("ARIA", &team), system_compact("ARIA", &team));
         assert!(full.contains(COMPUTER_BEDIENEN) && compact.contains(COMPUTER_BEDIENEN_KORT));
-        assert!(COMPUTER_BEDIENEN.contains("elke stap eerst goedkeurt") && COMPUTER_BEDIENEN.contains("nooit bediend"));
+        assert!(COMPUTER_BEDIENEN.contains("één keer goedkeurt") && COMPUTER_BEDIENEN.contains("volledig in de opdracht") && COMPUTER_BEDIENEN.contains("nooit bediend"));
         // Een opdracht zet een specialist aan het werk; een vraag, een ontkenning of iets anders niet.
         for t in [
             "open Word en typ hallo wereld", "klik in Excel op Opslaan", "kun je dit op mijn computer doen?", "neem mijn computer over",
@@ -7031,6 +7076,33 @@ mod tests {
         let aan = feit(&Settings { computer_control: true, aria_apps_allowed: vec!["win:word".into()], ..Settings::default() });
         assert!(aan.contains("Toegestane programma's: Word"), "{aan}");
         assert_eq!(aan.contains("klaar voor gebruik"), !aan.contains("Specialisten die dit mogen: nog geen"), "{aan}");
+    }
+
+    #[test]
+    fn b498_iets_doen_in_een_toegestaan_programma_is_bedienen() {
+        let s = Settings {
+            computer_control: true,
+            aria_apps_allowed: vec!["win:C:\\Start Menu\\Programs\\Antigravity.lnk".into(), "win:C:\\Start Menu\\Blender\\Blender 5.3.lnk".into(), "win:C:\\Start Menu\\Windows PowerShell.lnk".into()],
+            ..Settings::default()
+        };
+        // De vraag van de founder (gesprek #90): ARIA zei dat de stand van 'Programma's bedienen' ontbrak.
+        let vraag = "ga naar antigravity en open nieuwe sessie. schrijf prompt om jezelf te verbeteren en uit tebreiden.";
+        for t in [vraag, "open een nieuw project in Blender", "plak deze tekst in Antigravity", "kun je in antigravity een nieuwe chat starten?"] {
+            assert!(wants_in_programma(t, &s), "{t}");
+        }
+        for t in [
+            "open antigravity", "open geen nieuwe sessie in antigravity", "hoe start ik een nieuwe sessie in antigravity?", "open een nieuwe sessie",
+            "open een nieuw document in Word", "open een nieuw tabblad in Windows PowerShell",
+        ] {
+            assert!(!wants_in_programma(t, &s), "{t}");
+        }
+        assert!(!wants_in_programma(vraag, &Settings::default()), "zonder toestemming voor het programma niet");
+        assert!(wants_bediening("ik wil volledige overname van computer bij goedkeuring"));
+        // Het feit zelf komt mee zodra het programma genoemd is, en niet bij een andere vraag.
+        let (_d, p, conn) = setup();
+        let feiten = |t: &str| facts(&conn, &p, &s, t, t);
+        assert!(feiten(vraag).contains("Programma's op deze computer bedienen"));
+        assert!(!feiten("wat is de omzet vandaag").contains("Programma's op deze computer bedienen"));
     }
 
     #[test]
