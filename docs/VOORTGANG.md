@@ -18,6 +18,11 @@ Legenda: ✅ klaar · 🔄 bezig · ⏳ nog niet gestart · ⛔ geblokkeerd
 
 
 
+## Lange prompts komen weer bij ARIA aan (B503) (14-12)
+
+✅ Gebouwd en getest met de prompt uit gesprek #92.
+- Een lange geplakte prompt werd aangezien voor een vraag om je geheugenlijst, omdat "geheugen" en "voorstellen" erin stonden. Berichten van meer dan 60 woorden gaan nu altijd naar de AI.
+
 ## Zelf programma's downloaden, installeren en koppelen (B501) (14-12)
 
 ✅ Gebouwd en lokaal getest met een nagebootste winget. ⏳ Een echte installatie via ARIA is nog niet geprobeerd.
