@@ -1664,6 +1664,16 @@ pub const GEHEUGEN_CHECK_KOP: [&str; 2] = ["Dit ga ik in het geheugen aanpassen"
 /// Zoveel voorstellen per keer: genoeg om op te schieten, weinig genoeg om te lezen.
 pub const GEHEUGEN_PER_KEER: usize = 5;
 
+/// Langer dan dit is geen korte opzoekvraag meer. De gewone vragen met een vast antwoord zijn één of twee zinnen.
+const MAX_VASTE_VRAAG: usize = 300;
+
+/// B504: een lange opdracht of een meegeplakte prompt is nooit een vraag met een vast antwoord. Die antwoorden kijken naar
+/// losse woorden: een prompt met "voorstellen" en "geheugen" erin gaf de lijst met geheugenvoorstellen, en ARIA zag de
+/// opdracht zelf nooit (gesprek #92). Zo'n bericht gaat altijd naar de AI.
+fn lange_opdracht(text: &str) -> bool {
+    text.trim().chars().count() > MAX_VASTE_VRAAG || words(text).iter().any(|w| w == "prompt") && text.to_lowercase().contains("prompt:")
+}
+
 /// B394: vraagt de gebruiker om de geheugenvoorstellen door te lopen ("loop de geheugenvoorstellen door",
 /// "welke geheugenvoorstellen wachten?")? Een waarom- of hoe-vraag erover gaat gewoon naar de AI.
 pub fn vraagt_geheugenvoorstellen(text: &str) -> bool {
@@ -1673,7 +1683,7 @@ pub fn vraagt_geheugenvoorstellen(text: &str) -> bool {
         || t.contains("memory proposal")
         || t.contains("memory suggestion");
     let eerste = t.split_whitespace().next().unwrap_or_default();
-    over && !["waarom", "why", "hoe", "how", "hoezo"].contains(&eerste) && onthoud_verzoek(text).is_none()
+    over && !lange_opdracht(text) && !["waarom", "why", "hoe", "how", "hoezo"].contains(&eerste) && onthoud_verzoek(text).is_none()
 }
 
 fn begint_met(tekst: Option<&str>, koppen: &[&str; 2]) -> bool {
@@ -3872,8 +3882,12 @@ fn respond_inner(
     let lang = detect_lang(text, previous_lang);
     // B394: geheugenvoorstellen doorlopen en afhandelen in de chat, zonder AI-aanroep; wijzigen pas na "ja".
     if !vervolg_beurt && staged.is_empty() {
+        let markeer = || markering_in_gesprek(conn, paths, &model_agent, text, te_markeren.as_ref().map(|(a, _)| a.as_str()), te_markeren.as_ref().map(|(_, v)| v.as_str()), lang);
         let reply = match geheugen_in_gesprek(conn, paths, text, laatste_aria.as_deref(), vraag_voor_laatste.as_deref(), lang)? {
             Some(r) => Some(r),
+            // B504: een lange opdracht slaat alle vaste antwoorden hieronder over; alleen een markering ("dat was fout: …")
+            // mag lang zijn.
+            None if lange_opdracht(text) => markeer()?,
             // B397: "hoe staan mijn acties?": de echte stand van goedkeuringen en uitgevoerde acties, zonder AI.
             None if vraagt_acties(text) => Some(acties_stand(conn, lang)?),
             // B399: "waar komt dat vandaan?": gedetailleerde bronnen achter het vorige antwoord, zonder AI.
@@ -3965,7 +3979,7 @@ fn respond_inner(
                 Some(crate::opdracht::automations_answer(conn)?)
             }
             // B395: "dat was fout: …" / "dat was goed" na een antwoord: bewaren als testgeval in Evaluaties.
-            None => markering_in_gesprek(conn, paths, &model_agent, text, te_markeren.as_ref().map(|(a, _)| a.as_str()), te_markeren.as_ref().map(|(_, v)| v.as_str()), lang)?,
+            None => markeer()?,
         };
         if let Some(reply) = reply {
             // FastPath fase 2: een antwoord dat fout was, komt niet nog eens uit de cache.
@@ -3984,7 +3998,7 @@ fn respond_inner(
         return view(conn, id);
     }
     // B235 (Harness 2.0): "wie doet wat?" — een vast antwoord uit de echte gegevens, zonder AI-aanroep.
-    if !vervolg_beurt && staged.is_empty() && asks_who_does_what(text) {
+    if !vervolg_beurt && staged.is_empty() && !lange_opdracht(text) && asks_who_does_what(text) {
         add_message(conn, id, "gebruiker", text)?;
         add_message(conn, id, "assistent", &who_does_what(conn, lang)?)?;
         return view(conn, id);
@@ -4020,7 +4034,7 @@ fn respond_inner(
     // B320: niet bij een vervolgvraag die terugverwijst ("zijn die uitverkocht?"): het vaste antwoord kijkt alleen
     // naar deze ene zin en zou over de hele winkel gaan; de AI kent het gesprek (en krijgt dezelfde winkelfeiten).
     let vervolg = !earlier.is_empty() && crate::intentie::verwijst_terug(text);
-    if !vervolg_beurt && staged.is_empty() && lang == Lang::Nl && !vervolg {
+    if !vervolg_beurt && staged.is_empty() && lang == Lang::Nl && !vervolg && !lange_opdracht(text) {
         if let Ok(Some(antwoord)) = crate::winkelfeiten::direct_antwoord(conn, text) {
             add_message(conn, id, "gebruiker", text)?;
             let msg_id = add_message(conn, id, "assistent", &antwoord)?;
@@ -4039,6 +4053,7 @@ fn respond_inner(
         && !vervolg_beurt
         && !vervolg
         && !opnieuw
+        && !lange_opdracht(text)
         && staged.is_empty()
         && lang == Lang::Nl
         && crate::fastpath::is_vaste_vraag(paths, text)
@@ -5252,6 +5267,33 @@ mod tests {
         assert!(requests.iter().all(|r| r.contains(r#""format":"json""#)), "JSON-modus (B79)");
         assert_eq!(list(&conn, None).unwrap().len(), 1);
         assert!(crate::store::read_log(&p, 10).unwrap().iter().any(|l| l.action == "Vraag beantwoord"));
+    }
+
+    #[test]
+    fn b504_een_lange_opdracht_krijgt_nooit_een_vast_antwoord() {
+        // De letterlijke tekst van de founder (gesprek #92); die gaf de lijst met geheugenvoorstellen.
+        let prompt = "open nieuwe sessie bij antigravity en plak deze tekst Laat een specialist Antigravity bedienen. Klik op New Conversation en controleer met een beeld dat de nieuwe sessie leeg is. Plak dan de prompt hieronder volledig en letterlijk in één stap en verstuur hem één keer. Stop en meld het als de oude sessie open blijft staan. Accepteer of start in Antigravity zelf niets. PROMPT: Rol Je bent een senior software-architect en AI-engineer die ArnetOS (desktop-app, Rust + Tauri + React/TypeScript) uitbreidt tot een zelfstandiger assistent. Doel ARIA en de agents in ArnetOS zelfstandiger laten plannen, onderzoeken en uitvoeren, met controle door de gebruiker. Context - Werk in de ArnetOS-repository van GitHub (MrAdo88/ArnetOs-E-commerce-edition), in een nieuwe worktree vanaf origin/main. - Kern: crates/arnet-core/src. Interface: apps/command-center/src. Tauri: apps/command-center/src-tauri/src. Opdracht 1. Breng in kaart hoe ARIA een verzoek verdeelt tussen handelingen en specialisten, en waar haar grenzen liggen. 2. Onderzoek welke tools ARIA mist om werk in meerdere stappen zelfstandig af te ronden. Noem per tool nut, risico, bron en of hij al bestaat. 3. Ontwerp hoe ontbrekende tools veilig gedownload en aan ArnetOS gekoppeld kunnen worden, zichtbaar en controleerbaar voor de gebruiker. 4. Controleer hoe de bestaande goedkeuring per opdracht (B497) werkt en stel verbeteringen voor. 5. Stel verbeteringen voor in planning, geheugen en zelfcontrole. 6. Werk de beste voorstellen uit in kleine, losse wijzigingen met tests en draai de bestaande tests. Eisen en grenzen - Noodstop, goedkeuringen en actielogboek blijven volledig werken. - Bestaande tests blijven even streng. - Sleutels en wachtwoorden komen nooit in code of logs. - Niets samenvoegen met main. Uitvoer In het Nederlands: kort architectuuroverzicht, tabel met tools, bevindingen bij B497, lijst met wijzigingen, testuitslag en volgende stappen.";
+        // Dezelfde prompt, met de woorden waar de andere vaste antwoorden op letten.
+        let alles = format!("{prompt} Wie doet wat? Hoe staan mijn acties? Welke facturen zijn te laat? Welke automatiseringen lopen er? Hoe scoren mijn agents? Controleer mijn koppelingen.");
+        for bericht in [prompt.to_string(), alles, "plak deze prompt: loop de geheugenvoorstellen door".to_string()] {
+            let (_d, p, conn) = setup();
+            let (mut s, seen) = ai(vec![json!({"antwoord": "Naar de AI.", "taken": []}).to_string()]);
+            s.fastpath_router = true;
+            crate::geheugen::propose(
+                &conn,
+                &p,
+                &crate::geheugen::NewMemory { agent_id: None, kind: "voorkeur".into(), project: String::new(), title: "t".into(), content: "t".into(), source: "test".into(), checked_at: None },
+                "ARIA",
+            )
+            .unwrap();
+            // De korte vraag geeft nog steeds meteen de lijst; de lange opdracht daarna niet.
+            let v = ask(&conn, &p, &s, &Endpoints::default(), None, "Loop de geheugenvoorstellen door").unwrap();
+            assert!(v.messages[1].content.starts_with(GEHEUGEN_LIJST_KOP[0]));
+            assert!(seen.lock().unwrap().is_empty());
+            let v = ask(&conn, &p, &s, &Endpoints::default(), Some(v.conversation.id), &bericht).unwrap();
+            assert!(v.messages.last().unwrap().content.contains("Naar de AI."), "{}", v.messages.last().unwrap().content);
+            assert_eq!(seen.lock().unwrap().len(), 1, "de AI moet het bericht lezen");
+        }
     }
 
     /// B394 (gevraagd door ARIA zelf): geheugenvoorstellen in de chat doorlopen, beslissen, en pas na "ja" uitvoeren.
