@@ -484,6 +484,7 @@ export function Automations() {
   const [editing, setEditing] = useState<number | null>(null);
   const [showForm, setShowForm] = useState(false);
   const [open, setOpen] = useState<number | null>(null);
+  const [filter, setFilter] = useState<"alle" | "aandacht" | "gepauzeerd">("alle");
   const [message, setMessage] = useState<{ ok: boolean; text: string } | null>(null);
   const [busy, setBusy] = useState(false);
   const [requestKey, setRequestKey] = useState(() => crypto.randomUUID?.() ?? String(Date.now()));
@@ -777,9 +778,66 @@ export function Automations() {
       {list.data && list.data.length === 0 && !showForm && (
         <p className="muted">Nog geen automatiseringen. Je kunt er ook een maken door ARIA te vragen, bijvoorbeeld: "Maak iedere maandag om 9 uur een salesrapport".</p>
       )}
-      {list.data && list.data.length > 0 && (
-        <ul className="stack" aria-label="Lijst automatiseringen">
-          {list.data.map((a) => (
+      {list.data && list.data.length > 0 && (() => {
+        const all = list.data;
+        const attention = all.filter(
+          (a) => a.status === "geblokkeerd" || a.last_run?.state === "mislukt" || a.last_run?.state === "onzeker",
+        );
+        const paused = all.filter((a) => a.status === "gepauzeerd");
+        const activeFilter =
+          (filter === "aandacht" && attention.length > 0) || (filter === "gepauzeerd" && paused.length > 0) ? filter : "alle";
+        const visible = activeFilter === "aandacht" ? attention : activeFilter === "gepauzeerd" ? paused : all;
+        return (
+          <>
+            {(attention.length > 0 || paused.length > 0) && (
+              <div
+                className={attention.length > 0 ? "card warning stack" : "card stack"}
+                role="status"
+                aria-label="Status automatiseringen"
+              >
+                <div className="row between wrap">
+                  <div>
+                    <strong>
+                      {[
+                        attention.length > 0
+                          ? `${attention.length} automatisering${attention.length === 1 ? " vraagt" : "en vragen"} aandacht`
+                          : "",
+                        paused.length > 0 ? `${paused.length} gepauzeerd` : "",
+                      ]
+                        .filter(Boolean)
+                        .join(" · ")}
+                    </strong>
+                    <p className="muted">
+                      {attention.length > 0
+                        ? "Controleer geblokkeerde of mislukte automatiseringen en hervat of pas ze aan. Betalen en versturen blijven altijd via Goedkeuringen."
+                        : "Gepauzeerde automatiseringen starten niet totdat je op Hervatten klikt."}
+                    </p>
+                  </div>
+                  <div className="row wrap">
+                    {attention.length > 0 && (
+                      <button
+                        type="button"
+                        className="btn ghost"
+                        onClick={() => setFilter(activeFilter === "aandacht" ? "alle" : "aandacht")}
+                      >
+                        {activeFilter === "aandacht" ? "Alle automatiseringen tonen" : `Alleen aandachtspunten tonen (${attention.length})`}
+                      </button>
+                    )}
+                    {paused.length > 0 && (
+                      <button
+                        type="button"
+                        className="btn ghost"
+                        onClick={() => setFilter(activeFilter === "gepauzeerd" ? "alle" : "gepauzeerd")}
+                      >
+                        {activeFilter === "gepauzeerd" ? "Alle automatiseringen tonen" : `Alleen gepauzeerd tonen (${paused.length})`}
+                      </button>
+                    )}
+                  </div>
+                </div>
+              </div>
+            )}
+            <ul className="stack" aria-label="Lijst automatiseringen">
+              {visible.map((a) => (
             <li key={a.id} className="card stack">
               <div className="row between">
                 <button className="btn ghost" aria-expanded={open === a.id} onClick={() => setOpen(open === a.id ? null : a.id)}>
@@ -834,8 +892,10 @@ export function Automations() {
               {open === a.id && <Runs id={a.id} />}
             </li>
           ))}
-        </ul>
-      )}
+            </ul>
+          </>
+        );
+      })()}
     </section>
   );
 }
