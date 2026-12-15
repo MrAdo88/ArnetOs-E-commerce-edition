@@ -93,6 +93,10 @@ pub trait Bureaublad: Send + Sync {
     fn beeld(&self) -> Result<Beeld, String> {
         Err("Een beeld van een venster maken kan op dit systeem nog niet".into())
     }
+    /// B509: de tekst van het klembord nemen en het klembord leegmaken. Standaard: kan hier (nog) niet.
+    fn klembord_nemen(&self) -> Result<String, String> {
+        Err("Een sleutel van het klembord overnemen kan nu alleen op Windows".into())
+    }
     /// Een vingerafdruk van wat er nu op het scherm staat (om "veranderd" te kunnen vaststellen).
     fn schermafdruk(&self) -> Result<u64, String>;
     fn doe(&self, stap: &Stap) -> Result<(), String>;
@@ -388,6 +392,12 @@ fn klaar_voor(paths: &Paths, settings: &Settings, app_id: &str, app_naam: &str) 
         poort(paths, &live, app_id, app_naam, "gedaan")?;
     }
     Ok(p.voor)
+}
+
+/// B509: het klembord nemen voor een sleutel (`sleutels::overnemen`). De waarde gaat nooit naar een agent.
+pub fn klembord_nemen() -> Result<String, String> {
+    let slot = BUREAUBLAD.get_or_init(|| Mutex::new(None)).lock().unwrap_or_else(|e| e.into_inner());
+    slot.as_ref().ok_or("Dit kan alleen terwijl ARNET open staat op een computer met een scherm")?.klembord_nemen()
 }
 
 /// B508: het (inlog)venster van een programma naar voren halen zodat de gebruiker kan inloggen. Alleen tonen: er wordt
