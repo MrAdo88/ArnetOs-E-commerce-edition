@@ -8,7 +8,8 @@
 //! - **Nooit** programma's om een computer op afstand over te nemen of open te zetten, en geen cryptominers: dat is wat
 //!   een misleidende webpagina een agent zou willen laten installeren.
 //! - Windows vraagt zo nodig zelf om beheerdersrechten; dat klikt de gebruiker. De noodstop werkt ook tijdens het werk.
-//! - Koppelen: het nieuwe programma komt op de lijst die agents mogen openen en bedienen (behalve terminals e.d.).
+//! - Koppelen (B507): de opdracht die het installeerde mag het meteen gebruiken; vast koppelen aan ARNET vraagt ARIA daarna
+//!   aan de gebruiker ("Zal ik het openen en koppelen?"). Tijdens het werk ziet de gebruiker in Activiteit wat er gebeurt.
 
 use std::time::Duration;
 
@@ -270,7 +271,7 @@ pub fn aanvraag_tekst(wie: &str, lijst: &[Programma]) -> (String, String) {
     (
         format!("Downloaden en installeren: {namen}"),
         format!(
-            "{wie} wil {} installeren via winget, de programmabron van Microsoft. De gegevens komen uit die bron; alleen \"Waarom\" en \"Kosten\" schreef de agent zelf.\n\n{}\n\nKeur je dit goed, dan downloadt ARNET precies deze versies, controleert winget het controlegetal, en worden ze geïnstalleerd. Je gaat daarmee ook akkoord met de licentievoorwaarden. Agents mogen de nieuwe programma's daarna openen en bedienen. Vraagt Windows om toestemming als beheerder, dan klik je die zelf. Verwijderen kan bij Windows-instellingen → Apps. ARNET heeft niet zelf onderzocht of een programma veilig is.",
+            "{wie} wil {} installeren via winget, de programmabron van Microsoft. De gegevens komen uit die bron; alleen \"Waarom\" en \"Kosten\" schreef de agent zelf.\n\n{}\n\nKeur je dit goed, dan downloadt ARNET precies deze versies, controleert winget het controlegetal, en worden ze geïnstalleerd. Je gaat daarmee ook akkoord met de licentievoorwaarden. Deze opdracht mag de nieuwe programma's daarna gebruiken; vast koppelen aan ARNET vraagt ARIA je als het klaar is. Je ziet de voortgang in Activiteit. Vraagt Windows om toestemming als beheerder, dan klik je die zelf. Verwijderen kan bij Windows-instellingen → Apps. ARNET heeft niet zelf onderzocht of een programma veilig is.",
             if lijst.len() == 1 { "dit programma".to_string() } else { format!("deze {} programma's", lijst.len()) },
             regels.join("\n\n")
         ),
@@ -280,26 +281,31 @@ pub fn aanvraag_tekst(wie: &str, lijst: &[Programma]) -> (String, String) {
 // ---------------------------------------------------------------- installeren en koppelen
 
 /// De goedgekeurde lijst installeren. `stop`: noodstop of geannuleerd. Eén mislukt programma houdt de rest niet tegen;
-/// het verslag zegt per programma wat er echt gebeurde.
-pub fn installeer(paths: &Paths, wie: &str, invoer: &Value, stop: &dyn Fn() -> bool) -> Result<String, String> {
+/// het verslag zegt per programma wat er echt gebeurde. `meld`: een tussenstand voor Activiteit (B507).
+pub fn installeer(paths: &Paths, wie: &str, invoer: &Value, stop: &dyn Fn() -> bool, meld: &dyn Fn(&str)) -> Result<String, String> {
     let lijst = uit_invoer(invoer)?;
     let mut verslag = Vec::new();
     let mut gelukt = 0;
-    for p in &lijst {
+    let n = lijst.len();
+    for (i, p) in lijst.iter().enumerate() {
+        let waar = if n > 1 { format!(" ({} van {n})", i + 1) } else { String::new() };
         if stop() || emergency_active(paths) {
             verslag.push(format!("- {}: niet gedaan, gestopt door de gebruiker", p.naam));
             continue;
         }
+        meld(&format!("Bezig{waar}: {} {} nalezen bij winget", p.naam, p.versie));
         let voor = crate::desktop_apps::installed();
-        let r = if staat_erop(&p.id) { Ok("stond er al".to_string()) } else { een(p, stop) };
+        let r = if staat_erop(&p.id) { Ok("stond er al".to_string()) } else { een(p, stop, &|| meld(&format!("Bezig{waar}: {} {} downloaden en installeren; dit kan enkele minuten duren", p.naam, p.versie))) };
         match r {
             Ok(hoe) => {
                 gelukt += 1;
-                let koppeling = koppel(paths, &p.naam, &voor, &crate::desktop_apps::installed());
+                meld(&format!("Klaar{waar}: {} {} {hoe}", p.naam, p.versie));
+                let koppeling = beschrijf(&p.naam, &voor, &crate::desktop_apps::installed());
                 append_log(paths, wie, "Programma geïnstalleerd", &format!("{} {} ({}): {hoe}", p.naam, p.versie, p.id))?;
                 verslag.push(format!("- {} {}: {hoe}. {koppeling}", p.naam, p.versie));
             }
             Err(e) => {
+                meld(&format!("Mislukt{waar}: {} niet geïnstalleerd", p.naam));
                 append_log(paths, wie, "Programma installeren mislukt", &format!("{} ({}): {e}", p.naam, p.id))?;
                 verslag.push(format!("- {}: NIET geïnstalleerd. {e}", p.naam));
             }
@@ -309,12 +315,13 @@ pub fn installeer(paths: &Paths, wie: &str, invoer: &Value, stop: &dyn Fn() -> b
     if gelukt == 0 { Err(tekst) } else { Ok(tekst) }
 }
 
-fn een(p: &Programma, stop: &dyn Fn() -> bool) -> Result<String, String> {
+fn een(p: &Programma, stop: &dyn Fn() -> bool, start: &dyn Fn()) -> Result<String, String> {
     // Vlak voor het installeren opnieuw lezen: is het bestand achter deze versie veranderd, dan gaat het niet door.
     let nu = show(&p.id, Some(&p.versie), stop)?;
     if nu.sha256 != p.sha256 {
         return Err("Het installatiebestand is veranderd sinds je goedkeuring; vraag het opnieuw aan".into());
     }
+    start();
     let (code, uit) = winget(
         &[
             "install", "--id", &p.id, "--exact", "--version", &p.versie, "--source", "winget", "--silent", "--accept-package-agreements",
@@ -331,8 +338,11 @@ fn een(p: &Programma, stop: &dyn Fn() -> bool) -> Result<String, String> {
     Err(format!("winget vindt het na afloop niet terug (code {code}): {laatste}"))
 }
 
-/// Het nieuwe programma op de lijst zetten die agents mogen openen en bedienen.
-fn koppel(paths: &Paths, naam: &str, voor: &[crate::desktop_apps::InstalledApp], na: &[crate::desktop_apps::InstalledApp]) -> String {
+/// Kenmerk in het verslag: zo weet ARNET welke programma's deze opdracht installeerde (`nieuwe_programmas`).
+pub const NIEUW: &str = "[nieuw programma: ";
+
+/// Wat er bij kwam, met het kenmerk per programma. Vast koppelen gebeurt pas als de gebruiker ja zegt (B507).
+fn beschrijf(naam: &str, voor: &[crate::desktop_apps::InstalledApp], na: &[crate::desktop_apps::InstalledApp]) -> String {
     let mut nieuw = nieuwe(naam, voor, na);
     nieuw.truncate(3);
     if nieuw.is_empty() {
@@ -340,12 +350,22 @@ fn koppel(paths: &Paths, naam: &str, voor: &[crate::desktop_apps::InstalledApp],
     }
     nieuw
         .iter()
-        .map(|a| match crate::desktop_apps::set_allowed(paths, &a.id, true) {
-            Ok(_) => format!("{} mag je nu openen en bedienen (\"programma\": {})", a.name, json!(a.id)),
-            Err(e) => format!("{} is niet gekoppeld: {e}", a.name),
-        })
+        .map(|a| format!("{} mag deze opdracht openen en bedienen (\"programma\": {}) {NIEUW}{} | {}]", a.name, json!(a.id), a.name.replace(['|', ']'], " "), a.id))
         .collect::<Vec<_>>()
         .join("; ")
+}
+
+/// De programma's (naam, id) met het kenmerk `NIEUW` in een verslag.
+pub fn nieuwe_programmas(tekst: &str) -> Vec<(String, String)> {
+    tekst
+        .split(NIEUW)
+        .skip(1)
+        .filter_map(|r| {
+            let (binnen, _) = r.split_once(']')?;
+            let (naam, id) = binnen.split_once(" | ")?;
+            Some((naam.trim().to_string(), id.trim().to_string())).filter(|(n, i)| !n.is_empty() && crate::desktop_apps::valid_allowed(std::slice::from_ref(i)))
+        })
+        .collect()
 }
 
 /// Wat er door deze installatie bij kwam; stond het er al, dan het programma met precies deze naam.
@@ -442,23 +462,27 @@ pub(crate) mod tests {
 
         let log = nep(SHA, true);
         let invoer = naar_invoer(&bereid_voor(&vraag("Gyan.FFmpeg")).unwrap());
-        let uit = installeer(&p, "Developer", &invoer, &|| false).unwrap();
+        let meldingen = std::cell::RefCell::new(Vec::new());
+        let uit = installeer(&p, "Developer", &invoer, &|| false, &|m| meldingen.borrow_mut().push(m.to_string())).unwrap();
         assert!(uit.contains("1 van 1") && uit.contains("geïnstalleerd en teruggevonden"), "{uit}");
+        // B507: de tussenstanden voor Activiteit, in de goede volgorde.
+        let m = meldingen.into_inner();
+        assert!(m.len() == 3 && m[0].contains("nalezen") && m[1].contains("downloaden en installeren") && m[2].starts_with("Klaar: FFmpeg"), "{m:?}");
         let opdracht = log.borrow().iter().find(|x| x.starts_with("install")).cloned().unwrap();
         assert!(opdracht.contains("--id Gyan.FFmpeg --exact --version 9.1 --source winget") && !opdracht.contains("ignore"), "{opdracht}");
 
         // Het bestand is na de goedkeuring veranderd: niet installeren.
         let log = nep("0000000000000000000000000000000000000000000000000000000000000000", true);
-        assert!(installeer(&p, "Developer", &invoer, &|| false).unwrap_err().contains("veranderd sinds je goedkeuring"));
+        assert!(installeer(&p, "Developer", &invoer, &|| false, &|_| {}).unwrap_err().contains("veranderd sinds je goedkeuring"));
         assert!(!log.borrow().iter().any(|x| x.starts_with("install")));
 
         // Mislukt, gestopt, of nooit door ARNET gecontroleerd.
         nep(SHA, false);
-        let e = installeer(&p, "Developer", &invoer, &|| false).unwrap_err();
+        let e = installeer(&p, "Developer", &invoer, &|| false, &|_| {}).unwrap_err();
         assert!(e.contains("0 van 1") && e.contains("NIET geïnstalleerd") && e.contains("exit code: 5"), "{e}");
         let log = nep(SHA, true);
-        assert!(installeer(&p, "Developer", &invoer, &|| true).unwrap_err().contains("gestopt door de gebruiker"));
-        assert!(installeer(&p, "Developer", &vraag("Gyan.FFmpeg"), &|| false).unwrap_err().contains("niet door ARNET gecontroleerd"));
+        assert!(installeer(&p, "Developer", &invoer, &|| true, &|_| {}).unwrap_err().contains("gestopt door de gebruiker"));
+        assert!(installeer(&p, "Developer", &vraag("Gyan.FFmpeg"), &|| false, &|_| {}).unwrap_err().contains("niet door ARNET gecontroleerd"));
         assert!(log.borrow().is_empty());
         nep_winget(None);
     }
@@ -491,5 +515,9 @@ pub(crate) mod tests {
         assert_eq!(namen(nieuwe("Krita", &[app("Word")], &[app("Word"), app("Krita (x64)")])), ["Krita (x64)"]);
         assert_eq!(namen(nieuwe("krita", &[app("Krita"), app("Word")], &[app("Krita"), app("Word")])), ["Krita"]);
         assert!(nieuwe("FFmpeg", &[app("Word")], &[app("Word")]).is_empty());
+        // B507: het kenmerk in het verslag terug te lezen; nooit een onzin-id.
+        let t = beschrijf("Krita", &[], &[app("Krita")]);
+        assert_eq!(nieuwe_programmas(&format!("- Krita 5: klaar. {t}")), [("Krita".to_string(), "win:Krita".to_string())]);
+        assert!(nieuwe_programmas("[nieuw programma: X | C:\\evil.exe]").is_empty());
     }
 }

@@ -696,6 +696,8 @@ export interface Backend {
   workCreate(work: NewWork): Promise<WorkItem>;
   workCancel(id: number): Promise<WorkItem>;
   workRetry(id: number): Promise<WorkItem>;
+  /** B508: het inlogvenster van een opdracht die op inloggen wacht naar voren halen. */
+  workInlogvensterTonen(id: number): Promise<string>;
   /** Command Workspace (B92). */
   dashboardKpis(days: number): Promise<DashboardKpis>;
   todosList(): Promise<Todo[]>;
@@ -1527,6 +1529,7 @@ export const tauriBackend: Backend = {
   connectorPreferencesList: (connector) => invoke("connector_preferences_list", { connector: connector ?? null }),
   connectorPreferenceSave: (connector, title, content) => invoke("connector_preference_save", { connector, title, content }),
   workRetry: (id) => invoke("work_retry", { id }),
+  workInlogvensterTonen: (id) => invoke("work_inlogvenster_tonen", { id }),
   workRunNow: () => invoke("work_run_now"),
   memoryList: (agentId) => invoke("memory_list", { agentId }),
   memoryAdd: (memory) => invoke("memory_add", { memory }),
