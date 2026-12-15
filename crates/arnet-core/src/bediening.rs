@@ -229,12 +229,19 @@ pub fn aanvraag_tekst(wie: &str, app: &str, stappen: &[Stap]) -> (String, String
     )
 }
 
+/// B508: begin van de melding bij een inlogvenster. De opdracht wacht dan op de gebruiker (`werk::inlog_blokkade`).
+pub const INLOGGEN: &str = "Inloggen nodig";
+
 /// Vensters die een agent nooit bedient: ARNET zelf (anders keurt hij zichzelf goed) en vragen om een
 /// wachtwoord of beheerdersrechten.
 fn verboden_venster(v: &Venster) -> Option<&'static str> {
     let (app, titel) = (v.app.to_lowercase(), v.titel.to_lowercase());
     if app.contains("arnet") || titel.contains("arnet") {
         return Some("ARNET zelf wordt nooit door een agent bediend");
+    }
+    // B508: een inlogvenster: de gebruiker logt zelf in, daarna gaat de opdracht verder.
+    if ["aanmelden", "sign in", "sign-in", "log in", "login", "inloggen"].iter().any(|w| app.contains(w) || titel.contains(w)) {
+        return Some("Inloggen nodig: dit venster vraagt om in te loggen. Een agent logt nooit zelf in en typt geen wachtwoord");
     }
     let gevoelig = ["wachtwoord", "password", "authenticat", "verificatie vereist", "polkit", "sudo", "beheerder", "administrator", "gebruikersaccountbeheer", "user account control", "windows-beveiliging", "windows security", "credential", "securityagent", "coreautha", "coreservicesuiagent", "sleutelhanger", "keychain", "keyring", "aanmelden", "sign in", "log in", "inloggen"];
     if gevoelig.iter().any(|w| app.contains(w) || titel.contains(w)) {
@@ -381,6 +388,15 @@ fn klaar_voor(paths: &Paths, settings: &Settings, app_id: &str, app_naam: &str) 
         poort(paths, &live, app_id, app_naam, "gedaan")?;
     }
     Ok(p.voor)
+}
+
+/// B508: het (inlog)venster van een programma naar voren halen zodat de gebruiker kan inloggen. Alleen tonen: er wordt
+/// niets geklikt of getypt. Nooit ARNET zelf of een betaal- of bankvenster.
+pub fn inlogvenster_tonen(app_naam: &str) -> Result<bool, String> {
+    let slot = BUREAUBLAD.get_or_init(|| Mutex::new(None)).lock().unwrap_or_else(|e| e.into_inner());
+    let desk = slot.as_ref().ok_or("Dit kan alleen terwijl ARNET open staat op een computer met een scherm")?;
+    let past = |v: &Venster| hoort_bij(v, app_naam) && verboden_venster(v).is_none_or(|w| w.starts_with(INLOGGEN));
+    desk.naar_voren(&past)
 }
 
 /// Meteen bij de klik op Goedkeuren, want dan staat ARNET zelf nog voor en staat Windows het wisselen toe. Doet verder

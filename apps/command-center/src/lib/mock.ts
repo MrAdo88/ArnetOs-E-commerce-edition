@@ -7008,6 +7008,9 @@ Map: ${folder ?? "~"}
       w.next_action = "";
       return { ...w };
     },
+    async workInlogvensterTonen() {
+      return "Het inlogvenster staat vooraan (demo)";
+    },
     async workRunNow() {
       if (stop.active) return 0;
       const todo = workItems.filter((w) => w.state === "QUEUED").slice(0, 2);

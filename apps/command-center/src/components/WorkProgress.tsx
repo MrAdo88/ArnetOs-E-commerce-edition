@@ -50,6 +50,8 @@ export function WorkProgress({ backend, id, interval = 3000 }: { backend: Backen
   // B507: na de goedkeuring loopt het werk al (bijv. downloaden en installeren), terwijl de status nog op goedkeuring staat.
   const bezig = item.state === "APPROVAL_REQUIRED" && !!last && !last.tool && last.kind === "notitie" && /^Bezig/.test(last.output);
   const state = bezig ? "RUNNING" : item.state;
+  // B508: wacht op inloggen: de gebruiker logt zelf in en zegt dan dat het klaar is.
+  const inloggen = item.state === "BLOCKED" && item.next_action.startsWith("Inloggen nodig bij");
   const kidsDone = kids.filter((k) => k.state === "COMPLETED").length;
   const badge = item.state === "COMPLETED" ? "ok" : item.state === "FAILED" ? "danger" : item.state === "CANCELLED" ? "muted" : "planned";
   const act = async (fn: () => Promise<WorkItem>) => {
@@ -108,9 +110,14 @@ export function WorkProgress({ backend, id, interval = 3000 }: { backend: Backen
             {t("aria.wp.stop")}
           </button>
         )}
+        {inloggen && (
+          <button className="btn small" onClick={() => void backend.workInlogvensterTonen(id).then(setNote, (e) => setNote(String(e)))}>
+            Toon het inlogvenster
+          </button>
+        )}
         {(item.state === "FAILED" || item.state === "BLOCKED") && (
-          <button className="btn small" onClick={() => act(() => backend.workRetry(id))}>
-            {t("aria.wp.retry")}
+          <button className={inloggen ? "btn small primary" : "btn small"} onClick={() => act(() => backend.workRetry(id))}>
+            {inloggen ? "Ik ben ingelogd, ga verder" : t("aria.wp.retry")}
           </button>
         )}
       </div>

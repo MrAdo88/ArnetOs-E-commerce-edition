@@ -1267,6 +1267,36 @@ pub fn geinstalleerd_door(conn: &Connection, roots: &[i64]) -> Vec<(String, Stri
     uit
 }
 
+/// B508: begin van `next_action` als een opdracht wacht tot de gebruiker heeft ingelogd.
+pub const INLOG_WACHT: &str = "Inloggen nodig bij";
+
+/// B508: stuitte een stap op een inlogvenster? Dan wacht de opdracht (geblokkeerd) tot de gebruiker zelf heeft ingelogd
+/// en op "Ik ben ingelogd" klikt (`retry`). De goedkeuring voor de hele opdracht blijft gelden.
+fn inlog_blokkade(conn: &Connection, paths: &Paths, item: &WorkItem, input: &Value, e: &str) -> Result<bool, String> {
+    if !e.contains(crate::bediening::INLOGGEN) {
+        return Ok(false);
+    }
+    let app = text(input, "programma");
+    let naam = crate::desktop_apps::find(app).map(|a| a.name).unwrap_or_else(|| "het programma".into());
+    let wat = format!("{INLOG_WACHT} {naam}: log zelf in in het venster van {naam}. ARIA kijkt daar niet mee en typt geen wachtwoord. Klik daarna op \"Ik ben ingelogd\".");
+    set_state(conn, &get(conn, item.id)?, BLOCKED, &wat)?;
+    append_log(paths, &item.agent_name, "Werkstroom wacht op inloggen", &format!("#{} {}: {naam}", item.id, item.title))?;
+    Ok(true)
+}
+
+/// B508: het inlogvenster van de opdracht naar voren halen (knop "Toon het inlogvenster").
+pub fn inlogvenster_tonen(conn: &Connection, id: i64) -> Result<String, String> {
+    let st = steps(conn, id)?;
+    let app = st
+        .iter()
+        .rev()
+        .filter(|s| matches!(s.tool.as_deref(), Some("computer.bedienen" | "computer.kijken" | "computer.openen")))
+        .find_map(|s| s.input.as_deref().and_then(|i| serde_json::from_str::<Value>(i).ok()).map(|v| text(&v, "programma").to_string()))
+        .and_then(|a| crate::desktop_apps::find(&a))
+        .ok_or("Bij deze opdracht hoort geen programma")?;
+    Ok(if crate::bediening::inlogvenster_tonen(&app.name)? { format!("{} staat vooraan", app.name) } else { format!("{} kon niet naar voren gehaald worden; klik er zelf op in de taakbalk", app.name) })
+}
+
 fn add_step(conn: &Connection, id: i64, kind: &str, tool: Option<&str>, input: Option<&str>, output: &str, ok: bool) -> Result<(), String> {
     let (provider, model) = STEP_MODEL.with(|s| s.borrow().clone()).unwrap_or_default();
     conn.execute(
@@ -1629,6 +1659,11 @@ fn resolve_approvals(conn: &Connection, paths: &Paths, settings: &Settings, endp
                         Err(e) => (false, e),
                     };
                     add_step(conn, item.id, "gereedschap", Some(&name), Some(&p["invoer"].to_string()), &format!("(na goedkeuring) {out}"), ok)?;
+                    if !ok && out.contains(crate::bediening::INLOGGEN) {
+                        conn.execute("UPDATE work_items SET pending = NULL, approval_id = NULL WHERE id = ?1", [item.id]).map_err(err)?;
+                        inlog_blokkade(conn, paths, &item, &p["invoer"], &out)?;
+                        continue;
+                    }
                 }
             }
             approvals::AFGEWEZEN | approvals::GEBLOKKEERD => {
@@ -2588,6 +2623,11 @@ fn process(conn: &Connection, paths: &Paths, settings: &Settings, endpoints: &En
                     Err(e) if uncertain_write(&e) => {
                         add_step(conn, item.id, "controle", Some(&name), None, &e, false)?;
                         set_state(conn, &current, BLOCKED, &e)?;
+                        return Ok(());
+                    }
+                    Err(e) if e.contains(crate::bediening::INLOGGEN) => {
+                        add_step(conn, item.id, "gereedschap", Some(&name), Some(&input.to_string()), &format!("Fout: {e}"), false)?;
+                        inlog_blokkade(conn, paths, &current, &input, &e)?;
                         return Ok(());
                     }
                     Err(e) if missing_link(&e) => {
@@ -4736,6 +4776,21 @@ mod tests {
         let t = tool("computer.installeren").unwrap();
         assert!(always_approval(t) && !valt_onder_opdracht(t));
         crate::installeren::nep_winget(None);
+    }
+
+    #[test]
+    fn b508_inlogvenster_laat_de_opdracht_wachten_tot_de_gebruiker_inlogde() {
+        let (_d, p, conn) = setup();
+        let item = create(&conn, &p, &work("eng_qa", "Shopify koppelen", "")).unwrap();
+        let invoer = json!({"programma": "win:bestaat-niet"});
+        assert!(!inlog_blokkade(&conn, &p, &item, &invoer, "Kladblok staat niet voor").unwrap());
+        assert!(inlog_blokkade(&conn, &p, &item, &invoer, "Inloggen nodig: dit venster vraagt om in te loggen (voor stond: Sign in - Google)").unwrap());
+        let w = get(&conn, item.id).unwrap();
+        assert_eq!(w.state, BLOCKED);
+        assert!(w.next_action.starts_with(INLOG_WACHT) && w.next_action.contains("Ik ben ingelogd") && w.next_action.contains("geen wachtwoord"), "{}", w.next_action);
+        // "Ik ben ingelogd" = opnieuw: de opdracht gaat verder.
+        assert_eq!(retry(&conn, &p, item.id).unwrap().state, QUEUED);
+        assert!(inlogvenster_tonen(&conn, item.id).unwrap_err().contains("geen programma"));
     }
 
     #[test]

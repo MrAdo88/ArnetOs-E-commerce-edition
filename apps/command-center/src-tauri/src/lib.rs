@@ -1368,6 +1368,12 @@ fn work_retry(id: i64) -> Result<werk::WorkItem, String> {
     werk::retry(&conn()?, &paths()?, id)
 }
 
+/// B508: het inlogvenster van een wachtende opdracht naar voren halen.
+#[tauri::command]
+fn work_inlogvenster_tonen(id: i64) -> Result<String, String> {
+    werk::inlogvenster_tonen(&conn()?, id)
+}
+
 /// Meteen een ronde draaien (anders pakt de agent-runtime het binnen een minuut op).
 #[tauri::command]
 async fn work_run_now() -> Result<usize, String> {
@@ -3475,6 +3481,7 @@ pub fn run() {
             work_create,
             work_cancel,
             work_retry,
+            work_inlogvenster_tonen,
             work_run_now,
             automations_list,
             automation_runs,
