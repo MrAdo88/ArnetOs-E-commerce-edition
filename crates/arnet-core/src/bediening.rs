@@ -1219,7 +1219,7 @@ pub(crate) mod tests {
         let (_d, p) = paden();
         let s = Settings { computer_control: true, aria_apps_allowed: vec!["linux:firefox".into()], ..Settings::default() };
         for titel in [
-            "Afrekenen - Webwinkel — Mozilla Firefox", "Checkout | Shop — Mozilla Firefox", "iDEAL - Kies je bank — Mozilla Firefox", "PayPal — Mozilla Firefox", "Internetbankieren — Mozilla Firefox",
+            "iDEAL - Kies je bank — Mozilla Firefox", "PayPal — Mozilla Firefox", "Internetbankieren — Mozilla Firefox",
             "Mijn ING - Overzicht — Mozilla Firefox", "Betaalpagina - Mollie — Mozilla Firefox", "Rabobank Online Bankieren — Mozilla Firefox", "Stripe Checkout — Mozilla Firefox",
         ] {
             let nep = Arc::new(Nep { beeld: Mutex::new(Some(proefbeeld())), venster: Mutex::new(Venster { app: "Firefox".into(), titel: titel.into() }), ..Nep::default() });
@@ -1228,6 +1228,15 @@ pub(crate) mod tests {
             assert!(e.contains("betalen of te bankieren") && e.starts_with("Gestopt na 0 van 3"), "{titel}: {e}");
             assert!(kijk(&p, &s, "t", "linux:firefox", "Firefox").unwrap_err().contains("geen beeld gebruikt"), "{titel}");
             assert!(nep.gedaan.lock().unwrap().is_empty() && *nep.beelden.lock().unwrap() == 0, "{titel}");
+        }
+        // B512: de afrekenpagina van een webwinkel: bekijken mag, klikken alleen met een apart goedgekeurd akkoord.
+        for titel in ["Afrekenen - Webwinkel — Mozilla Firefox", "Checkout | Shop — Mozilla Firefox"] {
+            let nep = Arc::new(Nep { beeld: Mutex::new(Some(proefbeeld())), scherm_verandert: true, venster: Mutex::new(Venster { app: "Firefox".into(), titel: titel.into() }), ..Nep::default() });
+            sluit_aan(Some(Box::new(Deel(nep.clone()))));
+            let e = voer_uit(&p, &s, "t", "linux:firefox", "Firefox", &stappen()).unwrap_err();
+            assert!(e.contains("afrekenpagina") && nep.gedaan.lock().unwrap().is_empty(), "{titel}: {e}");
+            assert!(kijk(&p, &s, "t", "linux:firefox", "Firefox").is_ok(), "{titel}");
+            assert!(voer_uit_met(&p, &s, "t", "linux:firefox", "Firefox", &stappen(), true).unwrap().starts_with("3 van 3"), "{titel}");
         }
         // Een gewone pagina in dezelfde browser mag wel.
         let nep = Arc::new(Nep { scherm_verandert: true, venster: Mutex::new(Venster { app: "Firefox".into(), titel: "Nieuws — Mozilla Firefox".into() }), ..Nep::default() });
