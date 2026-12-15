@@ -144,6 +144,29 @@ fn als_klembordtekst(tekst: &str) -> Vec<u8> {
     tekst.replace("\r\n", "\n").replace('\n', "\r\n").encode_utf16().chain([0]).flat_map(u16::to_le_bytes).collect()
 }
 
+/// B509: de tekst van het klembord nemen en het klembord daarna leegmaken (een gekopieerde sleutel blijft er niet staan).
+pub fn neem_tekst() -> Result<String, String> {
+    let open = Open::nieuw()?;
+    // SAFETY: het klembord is open; het blok blijft van Windows en wordt alleen gelezen tot de eerste nul.
+    let tekst = unsafe {
+        let h = GetClipboardData(UNICODE_TEKST);
+        if h.is_null() {
+            return Err("Er staat geen tekst op het klembord; klik eerst op de kopieerknop op de website".into());
+        }
+        let p = GlobalLock(h).cast::<u16>();
+        if p.is_null() {
+            return Err("Het klembord lezen lukt niet".into());
+        }
+        let max = GlobalSize(h) / 2;
+        let lengte = (0..max).find(|&i| *p.add(i) == 0).unwrap_or(max);
+        let t = String::from_utf16_lossy(std::slice::from_raw_parts(p, lengte));
+        GlobalUnlock(h);
+        t
+    };
+    vul(&open, &Vec::new())?;
+    Ok(tekst)
+}
+
 /// Plakt `tekst` in het venster dat voor staat en zet daarna het klembord terug.
 pub fn plak(tekst: &str) -> Result<(), String> {
     // SAFETY: alleen opvragen.

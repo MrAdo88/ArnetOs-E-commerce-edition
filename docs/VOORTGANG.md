@@ -28,6 +28,13 @@ Legenda: ✅ klaar · 🔄 bezig · ⏳ nog niet gestart · ⛔ geblokkeerd
   - Alle 3 doelen uit B459 gehaald: verlopen regels `0/8 → 7/8` (`6/8` volledige exacte bron-URL's zichtbaar in de 220-tekenstabel, incl. `m06` `.../fotos`; `m05`/`am05` kappen af op `https://…`), `0` CJK-tekens over alle 190 taken, en `49/50` schrijfopdrachten zonder AI-inleiding.
 - **ARIA-meting (`docs/metingen/aria-meting-mule-v0.4-20261214.md`, pure CPU, FastPath uit):** **28 gewone vragen** `28/28` antwoord (1 koude-start time-out), `5/5` geld, `4/4` team, `15/15` zelf, `27/28` ingreep, **`25/28` taal (+2 t.o.v. `v0.3` B442)** en `ar-advice` geeft nu direct 3 Arabische ideeën. **40 ongeziene `aria-apart`-vragen** (op nieuwere/langere B502-prompt): `34/40` beantwoord (6 CPU-time-outs van 300 s), `40/40` JSON/claim, `38/40` ingreep/taal, `30/31` bedragen, `27/28` zelf, `6/9` team, `3/6` geld.
 
+## Sleutels aanmaken via de browser (B509) (15-12)
+
+✅ Gebouwd en lokaal getest. ⏳ Nog niet met een echte winkel geprobeerd.
+- Vraag ARIA bijvoorbeeld: "koppel mijn bol.com-winkel". Een specialist opent de ontwikkelaarspagina en klikt zelf door; inloggen doe jij.
+- Bij elke sleutel klikt de specialist op "kopiëren". ARNET vraagt jouw goedkeuring en zet de sleutel dan zelf in de sleutelkluis. De AI krijgt de sleutel niet als tekst.
+- Let op: op een schermbeeld kan de sleutel wel zichtbaar zijn. Amazon vraagt eerst een eigen ontwikkelaarsregistratie.
+
 ## Inloggen: ARIA wacht op jou (B508) (15-12)
 
 ✅ Gebouwd en lokaal getest. ⏳ Nog niet met een echt inlogscherm geprobeerd.

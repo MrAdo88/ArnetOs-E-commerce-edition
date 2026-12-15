@@ -18,6 +18,10 @@ impl Bureaublad for Windows {
         arnet_scherm::windows::beeld().map(|b| Beeld { png: b.png, breedte: b.breedte, hoogte: b.hoogte, x: b.x, y: b.y })
     }
 
+    fn klembord_nemen(&self) -> Result<String, String> {
+        arnet_scherm::klembord_nemen()
+    }
+
     fn schermafdruk(&self) -> Result<u64, String> {
         arnet_scherm::windows::vingerafdruk()
     }

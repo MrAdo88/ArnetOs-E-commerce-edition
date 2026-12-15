@@ -43,6 +43,8 @@ pub use invoer::doe;
 
 #[cfg(target_os = "windows")]
 mod klembord;
+#[cfg(target_os = "windows")]
+pub use klembord::neem_tekst as klembord_nemen;
 #[cfg(target_os = "macos")]
 pub mod macos;
 #[cfg(target_os = "windows")]
