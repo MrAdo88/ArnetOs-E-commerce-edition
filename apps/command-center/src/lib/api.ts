@@ -577,7 +577,7 @@ export interface Backend {
   ariaHardware(): Promise<AriaHardwareReport>;
   /** B245: nieuw bestand aanmaken in een bekende map (nooit stilzwijgend overschrijven). */
   ariaCreateFile(folder: string, name: string, content: string, overwrite: boolean, confirmed: boolean): Promise<AriaActionReport>;
-  /** B511: een website bouwen of klonen in een nieuwe map (na de klik op Bevestigen); de map hoort daarna bij het gesprek. */
+  /** B513: een website bouwen of klonen in een nieuwe map (na de klik op Bevestigen); de map hoort daarna bij het gesprek. */
   ariaWebsite(conversation: number | null, soort: "bouwen" | "klonen", naam: string, opdracht: string, url: string | null, paginas: number | null): Promise<WebsiteResultaat>;
   /** B245: vrij openbaar webadres controleren voor ARIA. */
   ariaOpenUrl(input: string): Promise<[string, string]>;

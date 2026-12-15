@@ -1655,7 +1655,7 @@ describe("B404: ARIA leest zelf documenten en webpagina's en stelt terminalopdra
     expect(stopped.message).toContain("noodstop");
   });
 
-  it("B511: een website bouwen of klonen gebeurt pas na Bevestigen, alleen met 'beheren', en de map hoort daarna bij het gesprek", async () => {
+  it("B513: een website bouwen of klonen gebeurt pas na Bevestigen, alleen met 'beheren', en de map hoort daarna bij het gesprek", async () => {
     const backend = createMockBackend();
     const conv = await backend.assistantAsk("aria", null, "Bouw een website voor mijn klant, een bakkerij");
     const d = { ...deps(backend), conversationId: conv.conversation.id };

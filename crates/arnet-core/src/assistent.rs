@@ -171,13 +171,13 @@ pub struct ConversationView {
     /// `code_wijziging`: de interface toont de diff en wacht op "Toepassen".
     #[serde(skip_serializing_if = "Option::is_none")]
     pub werkmap_wijziging: Option<CodeWijziging>,
-    /// B511: een website bouwen of klonen (handeling `website_bouwen` / `website_klonen`). De interface toont eerst wat
+    /// B513: een website bouwen of klonen (handeling `website_bouwen` / `website_klonen`). De interface toont eerst wat
     /// ARIA gaat maken met "Bevestigen"; er gebeurt niets (en er wordt geen AI-tegoed gebruikt) zonder die klik.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub website: Option<WebsiteOpdracht>,
 }
 
-/// B511: wat ARIA wil bouwen of klonen (na de klik van de gebruiker, zie `websitebouwer`).
+/// B513: wat ARIA wil bouwen of klonen (na de klik van de gebruiker, zie `websitebouwer`).
 #[derive(Clone, Debug, Serialize, Deserialize, PartialEq)]
 pub struct WebsiteOpdracht {
     /// "bouwen" of "klonen".
@@ -2956,7 +2956,7 @@ In een LOKALE SESSIE (staat dan bij de feiten) werk je in de werkmap: {{\"soort\
 {{\"soort\": \"map_zoeken\", \"tekst\": \"<zoekwoorden>\"}}, {{\"soort\": \"map_lezen\", \"bestand\": \"<pad in de map>\", \"van\": <regel>, \"tot\": <regel>}}, \
 {{\"soort\": \"map_wijzigen\", \"bestand\": \"<pad in de map>\", \"oud\": \"<exacte bestaande tekst, of leeg voor een nieuw bestand>\", \"nieuw\": \"<nieuwe tekst>\", \"reden\": \"<waarom>\"}} \
 (een VOORSTEL: de gebruiker klikt op Toepassen; daarna krijg je de uitkomst terug). \
-Websites (B511, voor ondernemers die sites bouwen voor klanten): {{\"soort\": \"website_bouwen\", \"naam\": \"<korte naam van de site>\", \
+Websites (B513, voor ondernemers die sites bouwen voor klanten): {{\"soort\": \"website_bouwen\", \"naam\": \"<korte naam van de site>\", \
 \"opdracht\": \"<volledige beschrijving: soort bedrijf, doel, pagina's, secties, kleuren, sfeer, taal, alles wat de gebruiker noemde>\"}} \
 bouwt een complete, moderne statische website (HTML, CSS, JavaScript) in een nieuwe map; {{\"soort\": \"website_klonen\", \"url\": \"<https://...>\", \
 \"naam\": \"<optionele mapnaam>\", \"paginas\": <optioneel 1-12, standaard 8>}} kopieert een openbare website met stijlen en afbeeldingen naar een \
@@ -3126,7 +3126,7 @@ pub fn read_map_edit(raw: &str) -> Option<CodeWijziging> {
     Some(CodeWijziging { bestand, oud, nieuw, reden })
 }
 
-/// B511: een website bouwen of klonen uit het antwoord van de AI (handeling `website_bouwen` / `website_klonen`),
+/// B513: een website bouwen of klonen uit het antwoord van de AI (handeling `website_bouwen` / `website_klonen`),
 /// gecontroleerd. Voert niets uit: de interface vraagt eerst "Bevestigen".
 pub fn read_website(raw: &str) -> Option<WebsiteOpdracht> {
     let v = opdracht::parse_json(raw)?;
@@ -4432,7 +4432,7 @@ dat deel van het gesprek niet meer ziet en vraag het na; zeg niet dat het niet g
         }
         t
     });
-    // B511: een website bouwen of klonen (niet bij de noodstop, niet in een automatische vervolgstap, niet naast een
+    // B513: een website bouwen of klonen (niet bij de noodstop, niet in een automatische vervolgstap, niet naast een
     // ander voorstel). Ook hier eerst de klik van de gebruiker.
     let website = if speaker == ARIA && !emergency_active(paths) && !vervolg_beurt && code_edit.is_none() && map_edit.is_none() && terminal.is_none() {
         read_website(&raw)
@@ -7130,7 +7130,7 @@ mod tests {
         assert_eq!(read_action(r#"{"antwoord":"Keur goed","handeling":{"soort":"goedkeuring_accepteren"}}"#), None);
     }
     #[test]
-    fn b511_website_bouwen_en_klonen_zijn_alleen_een_voorstel() {
+    fn b513_website_bouwen_en_klonen_zijn_alleen_een_voorstel() {
         let b = read_website(&json!({"antwoord": "Ik bouw hem.", "handeling": {"soort": "website_bouwen", "naam": "Kapsalon Mooi", "opdracht": "Een moderne site voor een kapsalon, met prijzen, team en contact. Kleuren roze, wit."}}).to_string()).unwrap();
         assert_eq!((b.soort.as_str(), b.naam.as_str()), ("bouwen", "Kapsalon Mooi"));
         assert!(b.opdracht.contains("roze, wit"), "komma's blijven staan: {}", b.opdracht);

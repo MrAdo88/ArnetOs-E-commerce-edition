@@ -442,7 +442,7 @@ const ARIA_HANDELINGEN: [Handeling; 28] = [
         verandert: false,
         bevestiging: true,
     },
-    // B511: websites bouwen en klonen voor ondernemers die sites voor klanten maken. Altijd in een NIEUWE map (er wordt
+    // B513: websites bouwen en klonen voor ondernemers die sites voor klanten maken. Altijd in een NIEUWE map (er wordt
     // nooit iets overschreven) en pas na jouw klik op Bevestigen (bouwen gebruikt AI-tegoed).
     Handeling {
         soort: "website_bouwen",

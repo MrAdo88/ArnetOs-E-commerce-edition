@@ -96,7 +96,7 @@ export type AriaStep =
   /** B404: ARIA leest zelf een document (op naam) of een openbare webpagina en denkt daarna verder met de tekst. */
   | { type: "readNamedDoc"; query: string }
   | { type: "readUrl"; url: string }
-  /** B511: een website bouwen of klonen; eerst tonen wat er gemaakt wordt, pas na Bevestigen gebeurt het. */
+  /** B513: een website bouwen of klonen; eerst tonen wat er gemaakt wordt, pas na Bevestigen gebeurt het. */
   | { type: "website"; soort: "bouwen" | "klonen"; naam: string; opdracht: string; url: string | null; paginas: number | null; conversation: number | null }
   /** B404: een terminalopdracht die ARIA voorstelde; draait pas na de klik van de gebruiker op "Uitvoeren". */
   | { type: "terminalRun"; command: string; folder: string | null; reason: string }
@@ -1634,7 +1634,7 @@ export async function runAriaSteps(steps: AriaStep[], d: AriaDeps): Promise<Aria
           r = { step, outcome: "gelukt", message: parts.join("\n") };
         }
       } else if (step.type === "website") {
-        // B511: eerst alleen controleren of ARIA bestanden mag maken; bouwen of klonen gebeurt pas na Bevestigen.
+        // B513: eerst alleen controleren of ARIA bestanden mag maken; bouwen of klonen gebeurt pas na Bevestigen.
         await d.backend.ariaCheck("beheren");
         if (step.soort === "klonen") await d.backend.ariaCheck("navigeren");
         const { type: _type, ...website } = step;
@@ -2632,7 +2632,7 @@ export async function runAriaSteps(steps: AriaStep[], d: AriaDeps): Promise<Aria
   return out;
 }
 
-/** B511: wat ARIA gaat bouwen of klonen, vóór de klik op Bevestigen. */
+/** B513: wat ARIA gaat bouwen of klonen, vóór de klik op Bevestigen. */
 export function websitePreview(w: { soort: "bouwen" | "klonen"; naam: string; opdracht: string; url: string | null; paginas: number | null }): string {
   if (w.soort === "klonen") {
     const naam = w.naam ? ` als "${w.naam}"` : "";
@@ -2642,12 +2642,12 @@ export function websitePreview(w: { soort: "bouwen" | "klonen"; naam: string; op
   return `Ik bouw de website "${w.naam}" in een nieuwe map in Documenten/ARNET Werk/Websites: eerst een plan, daarna het ontwerp en elke pagina (dit duurt een paar minuten en gebruikt je AI-model).\nWens: ${kort}\nBevestig om te beginnen.`;
 }
 
-/** B511: jouw klik als opdracht in het gesprek ("Bevestigd: website bouwen …"). */
+/** B513: jouw klik als opdracht in het gesprek ("Bevestigd: website bouwen …"). */
 export function websiteLabel(w: { soort: "bouwen" | "klonen"; naam: string; url: string | null }): string {
   return w.soort === "klonen" ? `Bevestigd: website klonen ${w.url ?? ""}${w.naam ? ` als ${w.naam}` : ""}` : `Bevestigd: website bouwen "${w.naam}"`;
 }
 
-/** B511: de uitkomst van bouwen of klonen in gewone taal. */
+/** B513: de uitkomst van bouwen of klonen in gewone taal. */
 export function websiteMessage(res: WebsiteResultaat): string {
   const lijst = res.bestanden.length > 12 ? `${res.bestanden.slice(0, 12).join(", ")} en nog ${res.bestanden.length - 12}` : res.bestanden.join(", ");
   return [res.melding, `Bestanden: ${lijst}`, `Startpagina: ${res.start}`, ...res.waarschuwingen.map((w) => `⚠ ${w}`)].join("\n");

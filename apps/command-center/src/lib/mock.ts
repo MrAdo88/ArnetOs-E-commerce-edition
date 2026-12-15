@@ -4659,7 +4659,7 @@ export function createMockBackend(
         summary: "Systeem: Windows (x86_64)\nProcessor: Demo CPU (8 rekenkernen)\nWerkgeheugen (RAM): 16.0 GB\nVideokaart (GPU): Demo GPU (8.0 GB)\nVrije schijfruimte: 117.2 GB\nAI-klasse: geschikt voor middelgrote lokale AI-modellen",
       };
     },
-    // B511: in de demo een kleine website in het geheugen (geen AI, geen internet); de map hoort daarna bij het gesprek.
+    // B513: in de demo een kleine website in het geheugen (geen AI, geen internet); de map hoort daarna bij het gesprek.
     async ariaWebsite(conversation, soort, naam, opdracht, url, paginas) {
       await api.ariaCheck("beheren");
       if (soort === "klonen") {

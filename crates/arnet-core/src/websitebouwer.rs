@@ -1,4 +1,4 @@
-//! B511: ARIA bouwt en kloont websites, voor ondernemers die websites maken voor hun klanten.
+//! B513: ARIA bouwt en kloont websites, voor ondernemers die websites maken voor hun klanten.
 //!
 //! - **Bouwen** (`website_bouwen`): ARIA maakt met haar eigen AI-model (zelfde model, rechten en budget als altijd,
 //!   B208) eerst een kort plan en schrijft daarna elk bestand apart: `styles.css`, zo nodig `script.js`, en elke pagina.
@@ -802,7 +802,7 @@ mod tests {
     }
 
     #[test]
-    fn b511_absolute_adressen_worden_goed_opgelost() {
+    fn b513_absolute_adressen_worden_goed_opgelost() {
         let b = "https://www.voorbeeld.nl/diensten/web/index.html?x=1";
         assert_eq!(absoluut(b, "logo.png").as_deref(), Some("https://www.voorbeeld.nl/diensten/web/logo.png"));
         assert_eq!(absoluut(b, "../css/a.css").as_deref(), Some("https://www.voorbeeld.nl/diensten/css/a.css"));
@@ -817,7 +817,7 @@ mod tests {
     }
 
     #[test]
-    fn b511_paginanamen_zijn_veilig_en_plat() {
+    fn b513_paginanamen_zijn_veilig_en_plat() {
         assert_eq!(pagina_naam("https://x.nl/"), "index.html");
         assert_eq!(pagina_naam("https://x.nl/over-ons/"), "over-ons.html");
         assert_eq!(pagina_naam("https://x.nl/a/B_c.html?q=1"), "a-b-c.html");
@@ -826,7 +826,7 @@ mod tests {
     }
 
     #[test]
-    fn b511_plan_wordt_gecontroleerd_en_index_staat_vooraan() {
+    fn b513_plan_wordt_gecontroleerd_en_index_staat_vooraan() {
         let p = lees_plan(r#"{"titel":"Bakkerij","taal":"nl","stijl":"warm","script":true,"paginas":[{"bestand":"contact","titel":"Contact","inhoud":"formulier"},{"bestand":"index.html","titel":"Home","inhoud":"hero"},{"bestand":"../evil.html"},{"bestand":"contact.html"}]}"#).unwrap();
         assert_eq!(p.paginas.iter().map(|x| x.bestand.as_str()).collect::<Vec<_>>(), ["index.html", "contact.html"]);
         assert!(p.script);
@@ -838,13 +838,13 @@ mod tests {
     }
 
     #[test]
-    fn b511_bestand_zonder_markdown() {
+    fn b513_bestand_zonder_markdown() {
         assert_eq!(bestand_uit_antwoord("Hier:\n```html\n<!doctype html><p>x</p>\n```\nKlaar"), "<!doctype html><p>x</p>\n");
         assert_eq!(bestand_uit_antwoord("body{color:red}"), "body{color:red}\n");
     }
 
     #[test]
-    fn b511_bouwen_maakt_een_nieuwe_map_met_alle_paginas_en_overschrijft_niets() {
+    fn b513_bouwen_maakt_een_nieuwe_map_met_alle_paginas_en_overschrijft_niets() {
         let basis = tijdelijk("bouw");
         let vragen = std::cell::RefCell::new(Vec::<String>::new());
         let gen = |systeem: &str, vraag: &str| -> Result<String, String> {
@@ -877,7 +877,7 @@ mod tests {
     }
 
     #[test]
-    fn b511_bouwen_zonder_bruikbaar_plan_of_startpagina_schrijft_niets() {
+    fn b513_bouwen_zonder_bruikbaar_plan_of_startpagina_schrijft_niets() {
         let basis = tijdelijk("bouwfout");
         let gen = |_: &str, _: &str| -> Result<String, String> { Ok("sorry".into()) };
         assert!(bouw_met(&basis, "Test", "Een simpele site", &gen).is_err());
@@ -896,7 +896,7 @@ mod tests {
     }
 
     #[test]
-    fn b511_klonen_zet_paginas_stijlen_en_afbeeldingen_lokaal_en_haalt_vreemde_scripts_weg() {
+    fn b513_klonen_zet_paginas_stijlen_en_afbeeldingen_lokaal_en_haalt_vreemde_scripts_weg() {
         let basis = tijdelijk("kloon");
         let home = r#"<!doctype html><html><head><base href="https://shop.nl/">
 <link rel="stylesheet" href="/css/site.css" integrity="sha384-x" crossorigin="anonymous">
@@ -946,10 +946,10 @@ mod tests {
         let _ = std::fs::remove_dir_all(&basis);
     }
 
-    /// Live: kloont een echte openbare site (internet nodig). `cargo test --lib b511_live -- --ignored --nocapture`
+    /// Live: kloont een echte openbare site (internet nodig). `cargo test --lib b513_live -- --ignored --nocapture`
     #[test]
     #[ignore]
-    fn b511_live_klonen_van_een_echte_site() {
+    fn b513_live_klonen_van_een_echte_site() {
         let basis = tijdelijk("live");
         let url = std::env::var("ARNET_KLOON_URL").unwrap_or_else(|_| "https://www.python.org/".into());
         let pagina = |u: &str| crate::werk::web_page(u, false, MAX_PAGINA_BYTES);
@@ -963,7 +963,7 @@ mod tests {
     }
 
     #[test]
-    fn b511_klonen_neemt_geen_programmas_of_html_als_bestand_mee() {
+    fn b513_klonen_neemt_geen_programmas_of_html_als_bestand_mee() {
         let basis = tijdelijk("kloonveilig");
         let pagina = |u: &str| -> Result<(String, String), String> { Ok((u.into(), "<html><img src=\"/setup.exe\"><img src=\"/x.png\"></html>".into())) };
         let bytes = |u: &str| -> Result<(String, Vec<u8>), String> {
