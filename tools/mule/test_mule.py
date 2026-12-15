@@ -546,6 +546,30 @@ class Trainingsverslag(unittest.TestCase):
         self.assertEqual(len(evals), 2)
         self.assertLess(evals[1], evals[0])
 
+    def test_trainingsverslag_v04_klopt_met_data_en_hashes(self):
+        import hashlib, re
+        pad_v03 = Path(__file__).resolve().parent / "trainingsverslag-v0.3.json"
+        pad_v04 = Path(__file__).resolve().parent / "trainingsverslag-v0.4.json"
+        v03 = json.loads(pad_v03.read_text(encoding="utf-8"))
+        v04 = json.loads(pad_v04.read_text(encoding="utf-8"))
+        self.assertEqual(v04["model"], "The Mule v0.4 (adapter)")
+        self.assertEqual(v04["basis"], "Qwen/Qwen2.5-7B-Instruct")
+        self.assertEqual(v04["basis_licentie"], "Apache-2.0")
+        self.assertIn("geen Claude/OpenAI-uitvoer", v04["herkomst"])
+        self.assertEqual(v04["train"], 368)
+        self.assertEqual(v04["validatie"], 49)
+        self.assertEqual(v04["te_lang_weggelaten"], ["b458-05"])
+        data_map = Path(__file__).resolve().parent / "data"
+        for naam in ("train-v0.4.jsonl", "validatie-v0.4.jsonl"):
+            gezien = hashlib.sha256((data_map / naam).read_bytes()).hexdigest()
+            self.assertEqual(v04["invoer_sha256"][naam], gezien)
+        for sleutel in ("adapter_sha256", "gguf_q4_k_m_sha256"):
+            self.assertRegex(v04[sleutel], re.compile(r"^[0-9a-f]{64}$"))
+            self.assertNotEqual(v04[sleutel], v03[sleutel])
+        evals = [r["eval_loss"] for r in v04["verlies"] if "eval_loss" in r]
+        self.assertEqual(len(evals), 2)
+        self.assertLess(evals[1], evals[0])
+
 
 if __name__ == "__main__":
     unittest.main()
