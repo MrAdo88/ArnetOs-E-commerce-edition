@@ -4071,6 +4071,26 @@ export interface AssistantView {
   terminal_opdracht?: { opdracht: string; map?: string | null; reden: string } | null;
   /** B420: in een lokale sessie: voorgestelde wijziging in de werkmap (eerst diff, dan pas "Toepassen"). */
   werkmap_wijziging?: { bestand: string; oud: string; nieuw: string; reden: string } | null;
+  /** B511: een website bouwen of klonen (eerst tonen wat ARIA maakt, dan pas "Bevestigen"). */
+  website?: WebsiteOpdracht | null;
+}
+
+/** B511: wat ARIA wil bouwen of klonen (`assistent::WebsiteOpdracht`). */
+export interface WebsiteOpdracht {
+  soort: "bouwen" | "klonen";
+  naam: string;
+  opdracht: string;
+  url?: string | null;
+  paginas?: number | null;
+}
+
+/** B511: wat er gemaakt is (`websitebouwer::WebsiteResultaat`). */
+export interface WebsiteResultaat {
+  map: string;
+  start: string;
+  bestanden: string[];
+  melding: string;
+  waarschuwingen: string[];
 }
 
 /** ARIA-acties (B102): vaste doelen uit de kern. */

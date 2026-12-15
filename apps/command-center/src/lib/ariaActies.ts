@@ -10,7 +10,7 @@ import { routeIntent } from "./ariaIntent";
 import { PAGES, type Page } from "./navigatie";
 import { translate, hasKey } from "../i18n";
 import { REJECT_NOTE_MAX, type RejectReason } from "./types";
-import type { Approval, AriaActionReport, AriaFoundFile, AriaItem, AriaNews, AriaPageRead, AriaTargets, AriaWeather, CampaignStats, EmergencyStop, PastConversationHit, ThemeChoice, WorkItem } from "./types";
+import type { Approval, AriaActionReport, AriaFoundFile, AriaItem, AriaNews, AriaPageRead, AriaTargets, AriaWeather, CampaignStats, EmergencyStop, PastConversationHit, ThemeChoice, WebsiteResultaat, WorkItem } from "./types";
 
 export type AriaStep =
   | { type: "page"; page: Page }
@@ -96,6 +96,8 @@ export type AriaStep =
   /** B404: ARIA leest zelf een document (op naam) of een openbare webpagina en denkt daarna verder met de tekst. */
   | { type: "readNamedDoc"; query: string }
   | { type: "readUrl"; url: string }
+  /** B511: een website bouwen of klonen; eerst tonen wat er gemaakt wordt, pas na Bevestigen gebeurt het. */
+  | { type: "website"; soort: "bouwen" | "klonen"; naam: string; opdracht: string; url: string | null; paginas: number | null; conversation: number | null }
   /** B404: een terminalopdracht die ARIA voorstelde; draait pas na de klik van de gebruiker op "Uitvoeren". */
   | { type: "terminalRun"; command: string; folder: string | null; reason: string }
   /** B277: interactief browsen (link volgen vanaf gelezen pagina, terug/vooruit/herladen, bladwijzers). */
@@ -146,7 +148,8 @@ export type AriaConfirm =
   | { kind: "businessPause"; paused: boolean }
   | { kind: "automationToggle"; id: number; title: string; status: "gepauzeerd" | "actief" }
   | { kind: "briefingSend" }
-  | { kind: "eventToggle"; eventKind: string; name: string; enabled: boolean; maxPerDay: number };
+  | { kind: "eventToggle"; eventKind: string; name: string; enabled: boolean; maxPerDay: number }
+  | { kind: "website"; soort: "bouwen" | "klonen"; naam: string; opdracht: string; url: string | null; paginas: number | null; conversation: number | null };
 
 export type AriaOutcome = "gelukt" | "geblokkeerd" | "mislukt" | "onbekend" | "inloggen" | "gestopt";
 
@@ -1500,7 +1503,7 @@ export async function runAriaSteps(steps: AriaStep[], d: AriaDeps): Promise<Aria
   const log = (kind: Parameters<Backend["ariaLog"]>[0], target: string, outcome: AriaOutcome, detail = "") =>
     d.backend.ariaLog(kind, target, outcome === "gestopt" ? "geblokkeerd" : outcome, detail).catch(() => undefined);
   const kindOf = (s: AriaStep): Parameters<Backend["ariaLog"]>[0] =>
-    s.type === "folder" ? "map" : s.type === "site" || s.type === "openUrl" || s.type === "readUrl" || s.type === "followLink" || s.type === "browserNav" || s.type === "bookmarkSave" || s.type === "bookmarkList" ? "website" : s.type === "theme" ? "weergave" : s.type === "page" ? "scherm" : s.type === "app" || s.type === "program" || s.type === "openLatest" ? "app" : s.type === "latest" ? "zoeken" : s.type === "openFound" || s.type === "readDoc" || s.type === "readNamedDoc" || s.type === "summarizeDoc" || s.type === "createFile" || s.type === "arnetSourceEdit" || s.type === "arnetSourceRestore" || s.type === "arnetSourceTest" ? "bestand" : s.type === "delegate" || s.type === "workStatus" || s.type === "today" || s.type === "hardware" || s.type === "arnetSourceStatus" || s.type === "arnetSourceRead" || s.type === "arnetSourceDiff" || s.type === "arnetSourceBackups" || s.type === "shopRestock" || s.type === "shopChange" || s.type === "connectorPrefSave" || s.type === "connectorPrefList" || s.type === "workflowSuggestions" || s.type === "approvalList" || s.type === "approvalDecide" || s.type === "userTasksList" || s.type === "takeOverWork" ? "lezen" : s.type === "search" || s.type === "webSearch" || s.type === "arnetSourceSearch" || s.type === "searchPastConversations" || s.type === "werkmapSearch" ? "zoeken" : s.type === "project" || s.type === "rename" ? "bestand" : s.type === "close" || s.type === "focus" || s.type === "terminalRun" ? "app" : s.type === "fill" || s.type === "submitForm" ? "website" : "lezen";
+    s.type === "folder" ? "map" : s.type === "site" || s.type === "openUrl" || s.type === "readUrl" || s.type === "followLink" || s.type === "browserNav" || s.type === "bookmarkSave" || s.type === "bookmarkList" ? "website" : s.type === "theme" ? "weergave" : s.type === "page" ? "scherm" : s.type === "app" || s.type === "program" || s.type === "openLatest" ? "app" : s.type === "latest" ? "zoeken" : s.type === "openFound" || s.type === "readDoc" || s.type === "readNamedDoc" || s.type === "summarizeDoc" || s.type === "createFile" || s.type === "website" || s.type === "arnetSourceEdit" || s.type === "arnetSourceRestore" || s.type === "arnetSourceTest" ? "bestand" : s.type === "delegate" || s.type === "workStatus" || s.type === "today" || s.type === "hardware" || s.type === "arnetSourceStatus" || s.type === "arnetSourceRead" || s.type === "arnetSourceDiff" || s.type === "arnetSourceBackups" || s.type === "shopRestock" || s.type === "shopChange" || s.type === "connectorPrefSave" || s.type === "connectorPrefList" || s.type === "workflowSuggestions" || s.type === "approvalList" || s.type === "approvalDecide" || s.type === "userTasksList" || s.type === "takeOverWork" ? "lezen" : s.type === "search" || s.type === "webSearch" || s.type === "arnetSourceSearch" || s.type === "searchPastConversations" || s.type === "werkmapSearch" ? "zoeken" : s.type === "project" || s.type === "rename" ? "bestand" : s.type === "close" || s.type === "focus" || s.type === "terminalRun" ? "app" : s.type === "fill" || s.type === "submitForm" ? "website" : "lezen";
 
   // Welke pagina: die ARIA in deze opdracht opende, anders het laatst geopende tabblad.
   const activeTab = async () => {
@@ -1630,6 +1633,12 @@ export async function runAriaSteps(steps: AriaStep[], d: AriaDeps): Promise<Aria
           if (doc.truncated || doc.text.length > READ_MAX) parts.push(t("aria.docMore"));
           r = { step, outcome: "gelukt", message: parts.join("\n") };
         }
+      } else if (step.type === "website") {
+        // B511: eerst alleen controleren of ARIA bestanden mag maken; bouwen of klonen gebeurt pas na Bevestigen.
+        await d.backend.ariaCheck("beheren");
+        if (step.soort === "klonen") await d.backend.ariaCheck("navigeren");
+        const { type: _type, ...website } = step;
+        r = { step, outcome: "onbekend", message: websitePreview(step), confirm: { kind: "website", ...website } };
       } else if (step.type === "readUrl") {
         const page = await d.backend.ariaReadPage(step.url);
         r = { step, outcome: page.login_required ? "inloggen" : "gelukt", message: pageMessage(page, step.url), web: { kind: "page", url: page.final_url || step.url, title: page.title || step.url }, ...(page.links?.length ? { links: page.links.slice(0, 10) } : {}) };
@@ -2623,6 +2632,27 @@ export async function runAriaSteps(steps: AriaStep[], d: AriaDeps): Promise<Aria
   return out;
 }
 
+/** B511: wat ARIA gaat bouwen of klonen, vóór de klik op Bevestigen. */
+export function websitePreview(w: { soort: "bouwen" | "klonen"; naam: string; opdracht: string; url: string | null; paginas: number | null }): string {
+  if (w.soort === "klonen") {
+    const naam = w.naam ? ` als "${w.naam}"` : "";
+    return `Ik kopieer ${w.url}${naam} (tot ${w.paginas ?? 8} pagina's, met stijlen, afbeeldingen en lettertypen) naar een nieuwe map in Documenten/ARNET Werk/Websites. Scripts van andere partijen laat ik weg. Teksten, foto's en logo's zijn van de eigenaar: gebruik ze alleen met toestemming. Bevestig om te beginnen.`;
+  }
+  const kort = w.opdracht.length > 400 ? `${w.opdracht.slice(0, 400)}…` : w.opdracht;
+  return `Ik bouw de website "${w.naam}" in een nieuwe map in Documenten/ARNET Werk/Websites: eerst een plan, daarna het ontwerp en elke pagina (dit duurt een paar minuten en gebruikt je AI-model).\nWens: ${kort}\nBevestig om te beginnen.`;
+}
+
+/** B511: jouw klik als opdracht in het gesprek ("Bevestigd: website bouwen …"). */
+export function websiteLabel(w: { soort: "bouwen" | "klonen"; naam: string; url: string | null }): string {
+  return w.soort === "klonen" ? `Bevestigd: website klonen ${w.url ?? ""}${w.naam ? ` als ${w.naam}` : ""}` : `Bevestigd: website bouwen "${w.naam}"`;
+}
+
+/** B511: de uitkomst van bouwen of klonen in gewone taal. */
+export function websiteMessage(res: WebsiteResultaat): string {
+  const lijst = res.bestanden.length > 12 ? `${res.bestanden.slice(0, 12).join(", ")} en nog ${res.bestanden.length - 12}` : res.bestanden.join(", ");
+  return [res.melding, `Bestanden: ${lijst}`, `Startpagina: ${res.start}`, ...res.waarschuwingen.map((w) => `⚠ ${w}`)].join("\n");
+}
+
 /** B129: een rapport van de kern omzetten naar een ARIA-resultaat (eerlijk: "gelukt" alleen als gecontroleerd). */
 function reportResult(step: AriaStep, rep: AriaActionReport): AriaResult {
   const outcome: AriaOutcome =
@@ -2641,6 +2671,10 @@ export async function confirmAction(backend: Backend, c: AriaConfirm): Promise<{
     if (c.kind === "close") {
       const res = await backend.ariaCloseApp(c.id, true);
       return { ok: res.status === "gesloten" || res.status === "draaide_niet", message: res.message };
+    }
+    if (c.kind === "website") {
+      const res = await backend.ariaWebsite(c.conversation, c.soort, c.naam, c.opdracht, c.url, c.paginas);
+      return { ok: true, message: websiteMessage(res) };
     }
     if (c.kind === "createFile") {
       const rep = await backend.ariaCreateFile(c.folder, c.name, c.content, c.overwrite, true);

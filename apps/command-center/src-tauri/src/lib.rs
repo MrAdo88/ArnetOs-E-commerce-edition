@@ -3010,6 +3010,7 @@ pub fn run() {
             aria::aria_read_document,
             aria::aria_hardware,
             aria::aria_create_file,
+            aria::aria_website,
             aria::aria_open_url,
             aria::aria_arnet_source_status,
             broncodemap::aria_arnet_source_pick,

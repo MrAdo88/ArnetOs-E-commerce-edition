@@ -381,7 +381,7 @@ const fn h(soort: &'static str, beschrijving: &'static str) -> Handeling {
 }
 
 /// Het register van ARIA's handelingen. Wat hier niet staat, kan ARIA niet aanvragen.
-const ARIA_HANDELINGEN: [Handeling; 26] = [
+const ARIA_HANDELINGEN: [Handeling; 28] = [
     h("website_openen", "Een website openen in je browser (alleen http(s), geen adressen in je eigen netwerk)"),
     h("zoeken_op_internet", "Een zoekpagina openen in je browser"),
     h("web_zoeken", "Op internet zoeken en de resultaten laten zien"),
@@ -438,6 +438,22 @@ const ARIA_HANDELINGEN: [Handeling; 26] = [
     Handeling {
         soort: "map_wijzigen",
         beschrijving: "Een bestand in de werkmap maken of aanpassen voorstellen (er gebeurt niets zonder jouw klik op Toepassen)",
+        risico: "midden",
+        verandert: false,
+        bevestiging: true,
+    },
+    // B511: websites bouwen en klonen voor ondernemers die sites voor klanten maken. Altijd in een NIEUWE map (er wordt
+    // nooit iets overschreven) en pas na jouw klik op Bevestigen (bouwen gebruikt AI-tegoed).
+    Handeling {
+        soort: "website_bouwen",
+        beschrijving: "Een complete website (HTML, CSS, JavaScript) bouwen in een nieuwe map (er gebeurt niets zonder jouw klik op Bevestigen)",
+        risico: "midden",
+        verandert: false,
+        bevestiging: true,
+    },
+    Handeling {
+        soort: "website_klonen",
+        beschrijving: "Een openbare website kopiëren naar een nieuwe map, met stijlen en afbeeldingen (er gebeurt niets zonder jouw klik op Bevestigen)",
         risico: "midden",
         verandert: false,
         bevestiging: true,
@@ -1132,7 +1148,7 @@ mod tests {
             _ => json!({"soort": soort}),
         };
         // Codewijziging en terminalopdracht zijn voorstellen met een eigen veld (`read_code_edit`, `read_terminal`).
-        for x in aria_handelingen().iter().filter(|x| !matches!(x.soort, "arnet_code_wijzigen" | "terminal_opdracht" | "map_wijzigen")) {
+        for x in aria_handelingen().iter().filter(|x| !matches!(x.soort, "arnet_code_wijzigen" | "terminal_opdracht" | "map_wijzigen" | "website_bouwen" | "website_klonen")) {
             assert!(vraag(voorbeeld(x.soort)).is_some(), "{} staat in het register maar ARIA voert hem niet uit", x.soort);
         }
         // B400: alles wat "alleen lezen" heet, staat in het register en verandert niets; openen telt niet als lezen.
