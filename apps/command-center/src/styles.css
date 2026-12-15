@@ -4132,6 +4132,10 @@ html[data-kleur="licht"] .tk-attr { color: #0550ae; }
 .ses-item { position: relative; display: flex; align-items: center; gap: 2px; border-radius: 8px; padding: 2px 2px 2px 8px; min-height: 32px; border: 1px solid transparent; }
 .ses-item:hover { background: var(--surface-2); }
 .ses-item.on { border-color: rgba(var(--violet-rgb), 0.55); background: rgba(var(--violet-rgb), 0.1); }
+/* Elke andere sessie een grijs kader (eerst wit, te fel), zodat de sessies los van elkaar te zien zijn; de actieve houdt zijn eigen kleur.
+   In het lichte thema een donkerder grijs, anders valt het weg. */
+.ses-item:not(.on) { border-color: rgba(160, 168, 184, 0.45); }
+html[data-kleur="licht"] .ses-item:not(.on) { border-color: rgba(15, 27, 46, 0.28); }
 .ses-open { display: flex; align-items: baseline; gap: 6px; flex: 1; min-width: 0; background: none; border: 0; color: var(--text); text-align: left; cursor: pointer; padding: 5px 0; }
 .ses-title { font-weight: 500; font-size: 0.86rem; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; min-width: 0; flex: 1; }
 .ses-item.on .ses-title { font-weight: 600; }
