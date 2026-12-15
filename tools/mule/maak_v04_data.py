@@ -45,7 +45,7 @@ INSTRUCTIES_PAD = REPO / "tools" / "dunky" / "instructies.json"
 METINGEN_MAP = REPO / "crates" / "arnet-core" / "data" / "metingen"
 
 CJK_RE = re.compile(r"[\u4e00-\u9fff]")
-VERBODEN_TEST_PLATFORMS = ("winkelplein", "boekhoudkluis", "advertentieplein")
+VERBODEN_TEST_PLATFORMS = ("winkelplein", "boekhoudkluis", "advertentieplein", "strategieplein")
 VAKWERK_INLEIDINGEN = (
     "hier is",
     "natuurlijk!",

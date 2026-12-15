@@ -18,6 +18,16 @@ Legenda: ✅ klaar · 🔄 bezig · ⏳ nog niet gestart · ⛔ geblokkeerd
 
 
 
+## Dark Horse-nulmeting: 7B vs 14B & live rollen-routetest (B510, ARNET-modellen fase 7) (15-12)
+
+✅ Gemeten op de eigen laptop (72 lokale modelaanroepen op 100% processor + live `arnet_rollen_real_model`, € 0, `ai_local_only = true`; nog geen Dark Horse-model getraind of uitgebracht).
+- **Nieuwe vaste Dark Horse-testset (`dark-horse.json` v1, 24 taken, leesbaar in `docs/metingen/dark-horse-taken.md`):** 8× meerstaps rekenen/strategie, 6× routering, 6× samengestelde gereedschappen en 4× lastige regelvragen (verzonnen `StrategiePlein`), plus `<think>`-opschoning (`meting::strip_think`) en automatische `1536`-tokenlimiet voor denkmodellen in `arnet_meting.rs` (0 lekken/overlap met andere sets en trainingsdata; ook uitgesloten in `tools/leerbank/export.py`).
+- **Live vergelijking (`docs/metingen/dark-horse-nulmeting-14b-20261215.md`, 100% CPU, `HERHALINGEN=1`, `OPWARMEN=0`, `VOLLEDIG=1`):**
+  - **`qwen2.5-coder:14b` (14B, Apache-2.0, ongetraind, `9,0 GB`):** **`19/24` (`79,2%`), kwaliteit `0,785`** (`beschrijving 5/8` / `0,667`, `route 5/6`, `gereedschap 6/6`, `regel 3/4`, **0 time-outs**, mediaan `57,1 s`, som taaktijden `30,0 min` / `1801,4 s`) — sterkste 14B-kandidaat op strategie/rekenen (`dh06` foutloos), maar verzint ongetraind bij `dhn01` een EU-btw-drempel (€ 35.000).
+  - **`mule:v0.4` (7B, getraind in B506, `4,7 GB`):** **`19/24` (`79,2%`), kwaliteit `0,715`** (`beschrijving 5/8` / `0,458`, `route 4/6`, `gereedschap 6/6`, **`regel 4/4` / `1,000`**, **0 time-outs**, mediaan `28,5 s`, som taaktijden `12,4 min` / `744,3 s`) — 2,4× sneller en foutloos op regels, maar maakt meerstaps rekenfouten (`dh01`, `dh02`, `dh05`, `dh06`).
+  - **`deepseek-r1:14b` (14B denkmodel, MIT, ongetraind, `9,0 GB`):** **`8/24` (`33,3%`), kwaliteit `0,313`** met **`11/24` time-outs** (`300 s`, incl. `7/8` op beschrijving), mediaan `284,6 s`, som taaktijden `106,6 min` (`6397,8 s`) — op een 16 GB CPU-laptop praktisch onbruikbaar traag.
+- **Live rollen-routetest (`arnet_rollen_real_model`, Klein/Dunky + Groot/Dark Horse, `200,59 s`, `ai_local_only = true`):** alle 4 proeven geslaagd met echte lokale modellen (`qwen2.5:1.5b` als Dunky in `10,6 s`, `qwen2.5-coder:14b` als Dark Horse voor rekenvraag in `121,9 s` en veranderende regel in `59,0 s`, plus veilige terugval bij ontbrekend model `gpt-5`).
+
 ## The Mule v0.4 getraind, gemeten & lokaal geladen (B506, ARNET-modellen fase 7) (14-12)
 
 ✅ Getraind op gratis Google Colab Tesla T4 (`110,8 min`, `eval_loss 0,8313 → 0,8050`, € 0, `tools/mule/trainingsverslag-v0.4.json`), lokaal omgezet naar `mule-v0.4-q4_k_m.gguf` (`85f3686d…`), geïmporteerd in Ollama als **`mule:v0.4`** en bijgewerkt in `ollama_beheer::MULE` (`download: ""`; nog geen publieke release).

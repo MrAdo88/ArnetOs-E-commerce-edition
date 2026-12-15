@@ -4,7 +4,7 @@
 
 Elke invoerregel: {"id", "vraag", "vervolg", "ideaal": {"antwoord", "taken", "onthouden", optioneel "handeling"}}.
 Controles: geldige vorm, agents uit het team, hooguit 3 taken en 2 herinneringen, geen lege antwoorden, unieke id's,
-en geen vraag die lijkt op een testvraag (gewone en aparte ARIA-set, beide e-commerce-sets; dezelfde vergelijking als
+en geen vraag die lijkt op een testvraag (gewone en aparte ARIA-set, alle vakgebiedssets incl. e-commerce-apart en dark-horse; dezelfde vergelijking als
 `tools/dunky/maak_trainingsdata.py`). Een gesprek (vraag met vervolg-vragen erna) blijft bij elkaar in train of
 validatie. Schrijft `voorbeelden-train.jsonl` en `voorbeelden-validatie.jsonl` (invoer voor
 `crates/arnet-core/tests/aria_trainingsdata.rs`) en weigert alles bij een fout.
@@ -26,7 +26,7 @@ METINGEN = REPO / "crates" / "arnet-core" / "data" / "metingen"
 def testvragen():
     """Alle testvragen als taken voor `dunky.lijkt_op` ({"id", "opdracht"})."""
     uit = []
-    for naam in ("e-commerce.json", "e-commerce-apart.json", "administratie.json", "marketing.json"):
+    for naam in ("e-commerce.json", "e-commerce-apart.json", "administratie.json", "marketing.json", "dark-horse.json"):
         uit += [{"id": t["id"], "opdracht": t["opdracht"]} for t in json.loads((METINGEN / naam).read_text(encoding="utf-8"))["taken"]]
     uit += [{"id": q["id"], "opdracht": q["tekst"]} for q in json.loads((METINGEN / "aria-apart.json").read_text(encoding="utf-8"))["vragen"]]
     meting = (REPO / "crates" / "arnet-core" / "tests" / "aria_meting.rs").read_text(encoding="utf-8")
