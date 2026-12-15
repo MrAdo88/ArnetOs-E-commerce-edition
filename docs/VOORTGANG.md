@@ -18,6 +18,16 @@ Legenda: ✅ klaar · 🔄 bezig · ⏳ nog niet gestart · ⛔ geblokkeerd
 
 
 
+## The Mule v0.4 getraind, gemeten & lokaal geladen (B506, ARNET-modellen fase 7) (14-12)
+
+✅ Getraind op gratis Google Colab Tesla T4 (`110,8 min`, `eval_loss 0,8313 → 0,8050`, € 0, `tools/mule/trainingsverslag-v0.4.json`), lokaal omgezet naar `mule-v0.4-q4_k_m.gguf` (`85f3686d…`), geïmporteerd in Ollama als **`mule:v0.4`** en bijgewerkt in `ollama_beheer::MULE` (`download: ""`; nog geen publieke release).
+- **Alle 190 vakgebiedstaken (`docs/metingen/vakgebieden-meting-mule-v0.4-20261214.md`, pure CPU, 0 time-outs, `77,2 min`):** **`177/190` (`93,2%`, gewogen kwaliteit `0,911`, vakwerk `0,980`)** — nieuw record over alle 5 gemeten modellen (`dunky:v0.7` `174/190`, `mule:v0.3` `165/190`, `qwen2.5:7b` `155/190`, `qwen2.5:1.5b` `102/190`):
+  - `e-commerce` v5: **`103/110`** (`0,917`; `beschrijving 30/30` / vw `1,000`, `regel 19/20`, `gereedschap 30/35`, **0 Chinese tekens** op `b10`/`b11`).
+  - `administratie` v1: **`38/40`** (`0,925`; `beschrijving 10/10` / vw `1,000`, `gereedschap 9/10`, `regel 10/10`).
+  - `marketing` v1: **`36/40`** (`0,883`; `gereedschap 10/10` incl. `groei.plan`, `regel 10/10`, `route 7/10`).
+  - Alle 3 doelen uit B459 gehaald: verlopen regels `0/8 → 7/8` (`6/8` volledige exacte bron-URL's zichtbaar in de 220-tekenstabel, incl. `m06` `.../fotos`; `m05`/`am05` kappen af op `https://…`), `0` CJK-tekens over alle 190 taken, en `49/50` schrijfopdrachten zonder AI-inleiding.
+- **ARIA-meting (`docs/metingen/aria-meting-mule-v0.4-20261214.md`, pure CPU, FastPath uit):** **28 gewone vragen** `28/28` antwoord (1 koude-start time-out), `5/5` geld, `4/4` team, `15/15` zelf, `27/28` ingreep, **`25/28` taal (+2 t.o.v. `v0.3` B442)** en `ar-advice` geeft nu direct 3 Arabische ideeën. **40 ongeziene `aria-apart`-vragen** (op nieuwere/langere B502-prompt): `34/40` beantwoord (6 CPU-time-outs van 300 s), `40/40` JSON/claim, `38/40` ingreep/taal, `30/31` bedragen, `27/28` zelf, `6/9` team, `3/6` geld.
+
 ## Lange prompts komen weer bij ARIA aan (B504) (14-12)
 
 ✅ Gebouwd en getest met de prompt uit gesprek #92.
