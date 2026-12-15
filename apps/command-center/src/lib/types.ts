@@ -4428,6 +4428,27 @@ export interface AriaWebResearch {
   opgehaald: string;
 }
 /** Terugkijken en zoeken in eerdere gesprekken en uitkomsten (alleen lezen binnen ARNET). */
+/** B511: de status van een sessie (stipje naast de naam in de linkerkolom). */
+export type SessieStatusSoort = "bezig" | "goedkeuring" | "ongelezen" | "stil";
+export interface SessieStatus {
+  id: number;
+  status: SessieStatusSoort;
+  /** Waar de sessie op jouw klik wacht (alleen bij "goedkeuring"). */
+  wacht: string;
+}
+/** B511: het korte, gedeelde geheugen van een sessie, dat elke andere sessie mag lezen. */
+export interface SessieGeheugen {
+  id: number;
+  titel: string;
+  agent_id: string;
+  /** De laatste vraag van de gebruiker (kort). */
+  bezig_met: string;
+  /** Waar hij op wacht, of het begin van het laatste antwoord (kort). */
+  laatste_stap: string;
+  status: SessieStatusSoort;
+  bijgewerkt: string;
+}
+
 export interface PastConversationHit {
   conversation_id: number;
   title: string;

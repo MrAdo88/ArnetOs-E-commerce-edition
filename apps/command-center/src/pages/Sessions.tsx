@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useRef, useState } from "react";
-import { Archive, ArchiveRestore, Copy, Folder, FolderOpen, FolderPlus, FolderX, MessageSquarePlus, MoreHorizontal, PanelRightClose, PanelRightOpen, Pencil, Pin, PinOff, Search, Trash2 } from "lucide-react";
+import { Archive, ArchiveRestore, Copy, Folder, FolderOpen, FolderPlus, FolderX, Loader2, MessageSquarePlus, MoreHorizontal, PanelRightClose, PanelRightOpen, Pencil, Pin, PinOff, Search, Trash2 } from "lucide-react";
 import { useApp } from "../App";
 import { Chat } from "../components/Chat";
 import { SessionActivityPanel } from "../components/SessionActivityPanel";
@@ -8,7 +8,8 @@ import { splitSentences } from "../lib/sentences";
 import { errorText } from "../lib/api";
 import { formatDateTime } from "../lib/format";
 import { usePolled } from "../lib/hooks";
-import type { AssistantConversation, AssistantView } from "../lib/types";
+import { useT } from "../i18n";
+import type { AssistantConversation, AssistantView, SessieStatus } from "../lib/types";
 
 /**
  * Sessies (B263, Universal Agent Workspace): de bestaande gesprekken als losse werksessies.
@@ -58,6 +59,25 @@ export function Sessions({ embedded = false }: { embedded?: boolean } = {}) {
     setReloadKey((k) => k + 1);
   };
   const agents = usePolled(useCallback(() => backend.listAgents(), [backend]), 30_000);
+  // B511: de status van elke sessie (draaiend icoontje, blauw of oranje stipje), vaak ververst want hij verandert snel.
+  const { t } = useT();
+  const statusPoll = usePolled(useCallback(() => backend.sessieStatussen(), [backend]), 2_000);
+  const statusVan = new Map<number, SessieStatus>((statusPoll.data ?? []).map((s) => [s.id, s]));
+  const markRead = useCallback(
+    (id: number) => {
+      void Promise.resolve()
+        .then(() => backend.sessieGelezen(id))
+        .then(() => statusPoll.reload())
+        .catch(() => undefined);
+    },
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+    [backend],
+  );
+  // De open sessie heeft niets ongelezens: komt er een antwoord binnen terwijl hij open staat, dan is het meteen gelezen.
+  const selectedOngelezen = selected !== null && statusVan.get(selected)?.status === "ongelezen";
+  useEffect(() => {
+    if (selected !== null && selectedOngelezen) markRead(selected);
+  }, [selected, selectedOngelezen, markRead]);
   const register = usePolled(useCallback(() => backend.aiRegisterOverview(), [backend]), 60_000);
 
   const reload = useCallback(async () => {
@@ -82,8 +102,10 @@ export function Sessions({ embedded = false }: { embedded?: boolean } = {}) {
       setView(v);
       if (v && v.conversation.id !== selected) setSelected(v.conversation.id);
       if (v) void reload();
+      // B511: wat je nu ziet, is gelezen (het blauwe stipje gaat weg).
+      if (v) markRead(v.conversation.id);
     },
-    [selected, reload],
+    [selected, reload, markRead],
   );
 
   const act = async (fn: () => Promise<unknown>) => {
@@ -145,6 +167,18 @@ export function Sessions({ embedded = false }: { embedded?: boolean } = {}) {
     }
   }, [running.length, waiting.length, panel]);
 
+  // B511: het teken naast de sessienaam. Bij de open sessie geen stipje (je ziet hem al), wel het draaiende icoontje.
+  const indicator = (c: AssistantConversation) => {
+    const st = statusVan.get(c.id);
+    if (!st || st.status === "stil") return null;
+    if (st.status === "bezig") {
+      return <Loader2 size={12} className="spin ses-status bezig" role="img" aria-label={t("sessie.status.bezig")} data-status="bezig" />;
+    }
+    if (c.id === selected) return null;
+    const label = st.status === "goedkeuring" ? (st.wacht ? t("sessie.status.goedkeuringWat", { wat: st.wacht }) : t("sessie.status.goedkeuring")) : t("sessie.status.ongelezen");
+    return <span className={`ses-status ${st.status}`} role="img" aria-label={label} title={label} data-status={st.status} />;
+  };
+
   const row = (c: AssistantConversation) => (
     <li key={c.id} className={`ses-item${c.id === selected ? " on" : ""}`}>
       {renaming?.id === c.id ? (
@@ -169,7 +203,7 @@ export function Sessions({ embedded = false }: { embedded?: boolean } = {}) {
           title={`${c.title}\n${agentName(c.agent_id)} · ${formatDateTime(c.updated_at)}`}
         >
           <span className="ses-title">
-            {c.pinned && <Pin size={11} aria-label="Vastgepind" />} {c.werkmap && <Folder size={11} aria-label="Lokale sessie" />} {c.title}
+            {indicator(c)} {c.pinned && <Pin size={11} aria-label="Vastgepind" />} {c.werkmap && <Folder size={11} aria-label="Lokale sessie" />} {c.title}
           </span>
           {c.agent_id !== "aria" && <span className="ses-meta">{agentName(c.agent_id)}</span>}
         </button>

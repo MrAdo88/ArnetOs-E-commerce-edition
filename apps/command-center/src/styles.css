@@ -4139,6 +4139,13 @@ html[data-kleur="licht"] .ses-item:not(.on) { border-color: rgba(15, 27, 46, 0.2
 .ses-open { display: flex; align-items: baseline; gap: 6px; flex: 1; min-width: 0; background: none; border: 0; color: var(--text); text-align: left; cursor: pointer; padding: 5px 0; }
 .ses-title { font-weight: 500; font-size: 0.86rem; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; min-width: 0; flex: 1; }
 .ses-item.on .ses-title { font-weight: 600; }
+/* B511: status naast de sessienaam, zoals in de Claude-app: draaiend = bezig, blauw = nieuw antwoord, oranje = wacht op jouw klik. */
+.ses-status { display: inline-block; flex: none; vertical-align: middle; margin-right: 2px; }
+span.ses-status { width: 8px; height: 8px; border-radius: 50%; }
+.ses-status.ongelezen { background: #3b82f6; box-shadow: 0 0 0 2px rgba(59, 130, 246, 0.25); }
+.ses-status.goedkeuring { background: #f59e0b; box-shadow: 0 0 0 2px rgba(245, 158, 11, 0.28); }
+.ses-status.bezig { color: var(--violet, #8b5cf6); }
+@media (prefers-reduced-motion: reduce) { .ses-status.bezig.spin { animation-duration: 3s; } }
 .ses-meta { font-size: 0.7rem; color: var(--muted); flex: none; }
 /* B283: één knop met drie puntjes per sessie; het menu klapt eronder open. */
 .ses-menu-wrap { position: relative; flex: none; }

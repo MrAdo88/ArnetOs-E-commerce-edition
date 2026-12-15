@@ -604,6 +604,14 @@ export const nl = {
   "reject.reasonLabel": "Reden van afwijzen",
   "reject.done": "Afgewezen: {title}",
   "reject.doneReason": "Afgewezen ({reason}): {title}",
+  // B511: status naast elke sessienaam.
+  "sessie.status.bezig": "ARIA is bezig",
+  "sessie.status.goedkeuring": "Wacht op jouw goedkeuring of klik",
+  "sessie.status.goedkeuringWat": "Wacht op jouw klik: {wat}",
+  "sessie.status.ongelezen": "Klaar: nieuw antwoord dat je nog niet las",
+  "sessie.wacht.plan": "Plan uitvoeren",
+  "sessie.wacht.toegang": "Toegang geven",
+  "sessie.wacht.goedkeuring": "Goedkeuring in de chat",
 };
 
 export type Key = keyof typeof nl;
