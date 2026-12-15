@@ -47,6 +47,9 @@ export function WorkProgress({ backend, id, interval = 3000 }: { backend: Backen
   if (gone) return <div className="aria-work muted small">{t("aria.workGone", { id })}</div>;
   if (!item) return null;
   const finished = DONE.includes(item.state);
+  // B507: na de goedkeuring loopt het werk al (bijv. downloaden en installeren), terwijl de status nog op goedkeuring staat.
+  const bezig = item.state === "APPROVAL_REQUIRED" && !!last && !last.tool && last.kind === "notitie" && /^Bezig/.test(last.output);
+  const state = bezig ? "RUNNING" : item.state;
   const kidsDone = kids.filter((k) => k.state === "COMPLETED").length;
   const badge = item.state === "COMPLETED" ? "ok" : item.state === "FAILED" ? "danger" : item.state === "CANCELLED" ? "muted" : "planned";
   const act = async (fn: () => Promise<WorkItem>) => {
@@ -61,7 +64,7 @@ export function WorkProgress({ backend, id, interval = 3000 }: { backend: Backen
   return (
     <div className="aria-work stack" role="group" aria-label={t("aria.wp.title", { id })}>
       <div>
-        <b>{t("aria.wp.title", { id })}</b> <span className={`badge ${badge}`}>{t(`aria.ws.${item.state}`)}</span>
+        <b>{t("aria.wp.title", { id })}</b> <span className={`badge ${badge}`}>{t(`aria.ws.${state}`)}</span>
         {!finished && <span className="muted small"> · {t("aria.wp.live")}</span>}
       </div>
       <div className="muted small">
@@ -71,7 +74,7 @@ export function WorkProgress({ backend, id, interval = 3000 }: { backend: Backen
       {last && !finished && (
         <div className="small">{t("aria.wp.last", { what: last.tool ? `${last.tool}${last.ok ? "" : " ✗"}` : last.output.slice(0, 120) })}</div>
       )}
-      {item.state === "APPROVAL_REQUIRED" && <div className="small">{t("aria.wp.approval")}</div>}
+      {item.state === "APPROVAL_REQUIRED" && !bezig && <div className="small">{t("aria.wp.approval")}</div>}
       {(item.state === "BLOCKED" || item.state === "FAILED") && item.next_action && <div className="small">{item.next_action}</div>}
       {item.state === "COMPLETED" && item.result && (
         <div className="small aria-work-result">

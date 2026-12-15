@@ -1235,6 +1235,38 @@ pub fn steps(conn: &Connection, id: i64) -> Result<Vec<WorkStep>, String> {
     rows.collect::<Result<_, _>>().map_err(err)
 }
 
+/// B507: de toegestane programma's, plus wat deze opdracht zelf installeerde (alleen voor deze opdracht; vast koppelen
+/// vraagt ARIA daarna aan de gebruiker).
+pub fn met_installaties(conn: &Connection, mut s: Settings, item: &WorkItem) -> Settings {
+    for (_, id) in geinstalleerd_door(conn, &[item.root_id]) {
+        if !s.aria_apps_allowed.contains(&id) {
+            s.aria_apps_allowed.push(id);
+        }
+    }
+    s
+}
+
+/// B507: de programma's (naam, id) die deze opdrachten (en hun deeltaken) installeerden.
+pub fn geinstalleerd_door(conn: &Connection, roots: &[i64]) -> Vec<(String, String)> {
+    let mut uit: Vec<(String, String)> = Vec::new();
+    for r in roots {
+        let Ok(mut stmt) = conn.prepare(
+            "SELECT s.output FROM work_steps s JOIN work_items w ON w.id = s.item_id WHERE (w.root_id = ?1 OR w.id = ?1) AND s.tool = 'computer.installeren' AND s.ok = 1 ORDER BY s.id",
+        ) else {
+            continue;
+        };
+        let rows: Vec<String> = stmt.query_map([r], |x| x.get(0)).map(|m| m.flatten().collect()).unwrap_or_default();
+        for o in rows {
+            for p in crate::installeren::nieuwe_programmas(&o) {
+                if !uit.iter().any(|x| x.1 == p.1) {
+                    uit.push(p);
+                }
+            }
+        }
+    }
+    uit
+}
+
 fn add_step(conn: &Connection, id: i64, kind: &str, tool: Option<&str>, input: Option<&str>, output: &str, ok: bool) -> Result<(), String> {
     let (provider, model) = STEP_MODEL.with(|s| s.borrow().clone()).unwrap_or_default();
     conn.execute(
@@ -2468,7 +2500,7 @@ fn process(conn: &Connection, paths: &Paths, settings: &Settings, endpoints: &En
                 }
                 // Staat bedienen uit of is het programma niet toegestaan, dan zou een aanvraag na het goedkeuren toch mislukken.
                 if t.id == "computer.bedienen" || t.id == "computer.kijken" {
-                    let live = crate::store::load_settings(paths).unwrap_or_else(|_| settings.clone());
+                    let live = met_installaties(conn, crate::store::load_settings(paths).unwrap_or_else(|_| settings.clone()), item);
                     let fout = if !crate::volledige_toegang::bedienen_mag(&live) {
                         Some("Bediening staat uit bij deze gebruiker (Instellingen → Computertoegang); vraag de gebruiker dat aan te zetten")
                     } else if !crate::volledige_toegang::app_mag(&live.aria_apps_allowed, text(&input, "programma")) {
@@ -2500,7 +2532,7 @@ fn process(conn: &Connection, paths: &Paths, settings: &Settings, endpoints: &En
                 // niet mag, komt niet bij de gebruiker.
                 if t.id == "computer.openen" || t.id == "computer.website" {
                     let app = crate::desktop_apps::find(text(&input, "programma"));
-                    let live = crate::store::load_settings(paths).unwrap_or_else(|_| settings.clone());
+                    let live = met_installaties(conn, crate::store::load_settings(paths).unwrap_or_else(|_| settings.clone()), item);
                     let fout = match (&app, t.id) {
                         (None, _) => Some("Dit programma staat niet op deze computer; gebruik een id uit de lijst van toegestane programma's".to_string()),
                         // Uit of niet op de lijst: een aanvraag zou na het goedkeuren toch mislukken.
@@ -3434,13 +3466,13 @@ fn run_tool_inner(conn: &Connection, paths: &Paths, settings: &Settings, endpoin
         "kopie.testen" => crate::werkkopie::test(&crate::werkkopie::base(paths), text(input, "project"), item.root_id),
         "computer.bedienen" => {
             // Toestemming vers van schijf: uitzetten of een programma intrekken werkt meteen.
-            let live = crate::store::load_settings(paths).unwrap_or_else(|_| settings.clone());
+            let live = met_installaties(conn, crate::store::load_settings(paths).unwrap_or_else(|_| settings.clone()), item);
             let app = text(input, "programma");
             let naam = crate::desktop_apps::find(app).map(|a| a.name).unwrap_or_else(|| app.trim_start_matches("linux:").trim_start_matches("mac:").trim_start_matches("win:").to_string());
             crate::bediening::voer_uit(paths, &live, &item.agent_name, app, &naam, &crate::bediening::lees_stappen(input)?)
         }
         "computer.kijken" => {
-            let live = crate::store::load_settings(paths).unwrap_or_else(|_| settings.clone());
+            let live = met_installaties(conn, crate::store::load_settings(paths).unwrap_or_else(|_| settings.clone()), item);
             let app = text(input, "programma");
             let naam = crate::desktop_apps::find(app).map(|a| a.name).unwrap_or_else(|| app.trim_start_matches("linux:").trim_start_matches("mac:").trim_start_matches("win:").to_string());
             let vraag = text(input, "vraag").trim();
@@ -3467,14 +3499,18 @@ fn run_tool_inner(conn: &Connection, paths: &Paths, settings: &Settings, endpoin
         "computer.software_zoeken" => crate::installeren::zoeken(text(input, "zoek")),
         "computer.installeren" => {
             let gestopt = || emergency_active(paths) || get(conn, item.id).is_ok_and(|w| w.state == CANCELLED);
-            crate::installeren::installeer(paths, &item.agent_name, input, &gestopt)
+            // B507: tussenstanden als notitie, zodat Activiteit laat zien wat er nu gebeurt.
+            let meld = |t: &str| {
+                let _ = add_step(conn, item.id, "notitie", None, None, t, true);
+            };
+            crate::installeren::installeer(paths, &item.agent_name, input, &gestopt, &meld)
         }
         "computer.openen" => {
-            let live = crate::store::load_settings(paths).unwrap_or_else(|_| settings.clone());
+            let live = met_installaties(conn, crate::store::load_settings(paths).unwrap_or_else(|_| settings.clone()), item);
             crate::bediening::openen(paths, &live, &item.agent_name, text(input, "programma"))
         }
         "computer.website" => {
-            let live = crate::store::load_settings(paths).unwrap_or_else(|_| settings.clone());
+            let live = met_installaties(conn, crate::store::load_settings(paths).unwrap_or_else(|_| settings.clone()), item);
             crate::bediening::website(paths, &live, &item.agent_name, text(input, "programma"), text(input, "adres"))
         }
         "computer.toegang" => crate::computer::grant_after_approval(paths, &item.agent_name, text(input, "map"), input["wijzigen"].as_bool().unwrap_or(false)),
@@ -4684,7 +4720,16 @@ mod tests {
         beslis(&conn, &p, a.id, true, None, None, false).unwrap();
         step(&conn, &p, &ai(vec![json!({"actie": "blokkeren", "reden": "klaar met testen"})]), &Endpoints::default()).unwrap();
         assert_eq!(geinstalleerd(), 1);
-        assert!(steps(&conn, item.id).unwrap().iter().any(|s| s.ok && s.output.contains("geïnstalleerd en teruggevonden")));
+        let st = steps(&conn, item.id).unwrap();
+        assert!(st.iter().any(|s| s.ok && s.output.contains("geïnstalleerd en teruggevonden")));
+        // B507: tussenstanden staan als notitie in de stappen (Activiteit toont de laatste).
+        assert!(st.iter().any(|s| s.kind == "notitie" && s.tool.is_none() && s.output.contains("downloaden en installeren")), "{st:?}");
+        // Wat deze opdracht installeerde, mag alleen deze opdracht gebruiken.
+        add_step(&conn, item.id, "gereedschap", Some("computer.installeren"), None, "- Krita: klaar. [nieuw programma: Krita | win:Krita]", true).unwrap();
+        let w = get(&conn, item.id).unwrap();
+        assert!(met_installaties(&conn, Settings::default(), &w).aria_apps_allowed.contains(&"win:Krita".to_string()));
+        let ander = create(&conn, &p, &work("eng_qa", "Iets anders", "")).unwrap();
+        assert!(met_installaties(&conn, Settings::default(), &ander).aria_apps_allowed.is_empty());
         assert!(opdracht_goedgekeurd(&conn, &p, item.id));
 
         // Andersom niet: een goedgekeurde opdracht is geen vrijbrief om later iets te installeren.

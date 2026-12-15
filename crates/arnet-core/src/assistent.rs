@@ -1657,6 +1657,44 @@ pub fn onthoud_verzoek(text: &str) -> Option<String> {
     (rest.chars().count() >= 3).then(|| rest.to_string())
 }
 
+/// B507: zo begint ARIA's melding dat programma's zijn geïnstalleerd, met de vraag of ze die moet openen en koppelen.
+pub const KOPPEL_KOP: &str = "Klaar met downloaden en installeren:";
+
+/// B507: geïnstalleerd door de opdrachten van dit gesprek en nog niet vast gekoppeld.
+fn nog_te_koppelen(conn: &Connection, settings: &Settings, conversation_id: i64) -> Vec<(String, String)> {
+    let roots: Vec<i64> = conn
+        .prepare("SELECT DISTINCT work_id FROM conversation_work WHERE conversation_id = ?1")
+        .and_then(|mut s| s.query_map([conversation_id], |r| r.get(0)).map(|m| m.flatten().collect()))
+        .unwrap_or_default();
+    werk::geinstalleerd_door(conn, &roots).into_iter().filter(|(_, id)| !settings.aria_apps_allowed.contains(id)).collect()
+}
+
+fn koppel_vraag(namen: &[(String, String)]) -> String {
+    let lijst = namen.iter().map(|(n, _)| n.as_str()).collect::<Vec<_>>().join(", ");
+    let het = if namen.len() == 1 { "het" } else { "ze" };
+    format!("{KOPPEL_KOP} {lijst}. Zal ik {het} openen en koppelen met ARNET? Dan mag ik {het} ook later openen en bedienen. Zeg \"ja\" of \"nee\".")
+}
+
+/// B507: "ja" op de vraag: vast koppelen (op de lijst van ARIA-acties) en openen.
+fn koppel_en_open(paths: &Paths, namen: &[(String, String)]) -> String {
+    let mut regels = Vec::new();
+    for (naam, id) in namen {
+        match crate::desktop_apps::set_allowed(paths, id, true) {
+            Err(e) => regels.push(format!("- {naam}: niet gekoppeld ({e})")),
+            Ok(_) => {
+                let live = crate::store::load_settings(paths).unwrap_or_default();
+                // In tests wordt nooit een echt programma gestart.
+                let open = if cfg!(test) { Ok(String::new()) } else { crate::bediening::openen(paths, &live, "ARIA", id) };
+                regels.push(match open {
+                    Ok(_) => format!("- {naam}: gekoppeld en geopend"),
+                    Err(e) => format!("- {naam}: gekoppeld, maar openen lukte niet ({e})"),
+                });
+            }
+        }
+    }
+    format!("{}\n\nGekoppelde programma's mag ik openen en bedienen; je ziet en wijzigt ze bij Instellingen → ARIA-acties.", regels.join("\n"))
+}
+
 /// B394: eerste woorden van ARIA's lijst met geheugenvoorstellen en van haar controlevraag. Daaraan herkent ARNET
 /// dat "goed 12, wis 13" en het "ja" daarna over het geheugen gaan (en niet over iets anders).
 pub const GEHEUGEN_LIJST_KOP: [&str; 2] = ["Geheugenvoorstellen die op jou wachten", "Memory suggestions waiting for you"];
@@ -3991,6 +4029,22 @@ fn respond_inner(
             return view(conn, id);
         }
     }
+    // B507: "ja" of "nee" op "Zal ik ze openen en koppelen met ARNET?".
+    if !vervolg_beurt && staged.is_empty() && laatste_aria.as_deref().is_some_and(|l| l.contains(KOPPEL_KOP)) {
+        let antwoord = match crate::intentie::classify(text) {
+            crate::intentie::Reply::Ja => {
+                let namen = nog_te_koppelen(conn, &crate::store::load_settings(paths).unwrap_or_else(|_| settings.clone()), id);
+                Some(if namen.is_empty() { "Die programma's zijn al gekoppeld.".to_string() } else { koppel_en_open(paths, &namen) })
+            }
+            crate::intentie::Reply::Nee => Some("Goed, ik koppel ze niet. Je kunt het later doen bij Instellingen → ARIA-acties, of zeg het tegen mij.".to_string()),
+            crate::intentie::Reply::Anders => None,
+        };
+        if let Some(a) = antwoord {
+            add_message(conn, id, "gebruiker", text)?;
+            add_message(conn, id, "assistent", &a)?;
+            return view(conn, id);
+        }
+    }
     // B211: "nee, laat maar" op het aanbod om het team in te zetten: niemand aan het werk en geen AI-aanroep nodig.
     if !vervolg_beurt && staged.is_empty() && team_offered && crate::intentie::classify(text) == crate::intentie::Reply::Nee {
         add_message(conn, id, "gebruiker", text)?;
@@ -4781,6 +4835,11 @@ pub fn follow_up(conn: &Connection, paths: &Paths, settings: &Settings, endpoint
             for d in &deliverables {
                 text.push_str(&format!("\n\n{d}"));
             }
+            // B507: programma's geïnstalleerd? Dan zegt ARIA dat het klaar is en vraagt ze of ze ze moet openen en koppelen.
+            let nieuw = nog_te_koppelen(conn, settings, conversation_id);
+            if !nieuw.is_empty() {
+                text.push_str(&format!("\n\n{}", koppel_vraag(&nieuw)));
+            }
             add_message(conn, conversation_id, "assistent", &text)?;
             conn.execute("UPDATE conversation_work SET reported = 2 WHERE conversation_id = ?1 AND message_id = ?2", params![conversation_id, message_id]).map_err(err)?;
             written += 1;
@@ -5297,6 +5356,36 @@ mod tests {
     }
 
     /// B394 (gevraagd door ARIA zelf): geheugenvoorstellen in de chat doorlopen, beslissen, en pas na "ja" uitvoeren.
+    #[test]
+    fn b507_aria_meldt_installatie_en_koppelt_pas_na_ja() {
+        let (_d, p, conn) = setup();
+        let (s, _seen) = ai(vec![json!({"antwoord": "Ok.", "taken": []}).to_string()]);
+        // Een echt programma op deze computer, zodat koppelen kan; zonder programma's valt er niets te testen.
+        let Some(app) = crate::desktop_apps::installed().into_iter().find(|a| crate::desktop_apps::nooit_bedienen(&a.name).is_none()) else { return };
+        let v = ask(&conn, &p, &s, &Endpoints::default(), None, "hallo").unwrap();
+        let cid = v.conversation.id;
+        let item = werk::create(&conn, &p, &NewWork { agent_id: "eng_qa".into(), title: "Installeren".into(), description: "Installeer 7-Zip".into(), required_outputs: String::new(), acceptance_criteria: String::new(), priority: 2 }).unwrap();
+        conn.execute("INSERT INTO conversation_work (conversation_id, message_id, work_id, reported) VALUES (?1, ?2, ?3, 0)", params![cid, v.messages[1].id, item.id]).unwrap();
+        conn.execute(
+            "INSERT INTO work_steps (item_id, at, kind, tool, output, ok) VALUES (?1, ?2, 'gereedschap', 'computer.installeren', ?3, 1)",
+            params![item.id, now(), format!("- {}: klaar. [nieuw programma: {} | {}]", app.name, app.name, app.id)],
+        )
+        .unwrap();
+        conn.execute("UPDATE work_items SET state = 'COMPLETED', result = 'Geïnstalleerd' WHERE id = ?1", [item.id]).unwrap();
+        follow_up(&conn, &p, &s, &Endpoints::default()).unwrap();
+        let v = view(&conn, cid).unwrap();
+        let melding = &v.messages.last().unwrap().content;
+        assert!(melding.contains(KOPPEL_KOP) && melding.contains(&app.name) && melding.contains("openen en koppelen"), "{melding}");
+        assert!(!crate::store::load_settings(&p).unwrap().aria_apps_allowed.contains(&app.id), "nog niet gekoppeld voor het ja");
+        // "nee": niets gekoppeld. Daarna opnieuw de vraag en "ja": gekoppeld.
+        let v = ask(&conn, &p, &s, &Endpoints::default(), Some(cid), "nee").unwrap();
+        assert!(v.messages.last().unwrap().content.contains("koppel ze niet"));
+        add_message(&conn, cid, "assistent", &koppel_vraag(&[(app.name.clone(), app.id.clone())])).unwrap();
+        let v = ask(&conn, &p, &s, &Endpoints::default(), Some(cid), "ja").unwrap();
+        assert!(v.messages.last().unwrap().content.contains("gekoppeld en geopend"), "{}", v.messages.last().unwrap().content);
+        assert!(crate::store::load_settings(&p).unwrap().aria_apps_allowed.contains(&app.id));
+    }
+
     #[test]
     fn b394_geheugenvoorstellen_doorlopen_in_de_chat() {
         let (_d, p, conn) = setup();
