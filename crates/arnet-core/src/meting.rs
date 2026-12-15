@@ -186,18 +186,24 @@ pub fn marketing() -> Set {
     serde_json::from_str(include_str!("../data/metingen/marketing.json")).expect("data/metingen/marketing.json is geldig (test controleert dit)")
 }
 
+/// De meegeleverde set voor Dark Horse / Rol::Groot (B510: 24 taken over rekenen, strategie, coördinatie en lastige regels).
+pub fn dark_horse() -> Set {
+    serde_json::from_str(include_str!("../data/metingen/dark-horse.json")).expect("data/metingen/dark-horse.json is geldig (test controleert dit)")
+}
+
 /// Alle openbare vakgebiedssets (samen 190 taken over 3 vakgebieden; exclusief de aparte e-commerce testset).
 pub fn alle_vakgebieden() -> Vec<Set> {
     vec![e_commerce(), administratie(), marketing()]
 }
 
-/// Haal één vakgebiedsset op naam op (voor `ARNET_METING_SET`).
+/// Haal één vakgebieds- of rolset op naam op (voor `ARNET_METING_SET`).
 pub fn vakgebied_op_naam(naam: &str) -> Option<Set> {
     match naam.trim().to_lowercase().as_str() {
         "gewoon" | "e-commerce" => Some(e_commerce()),
         "apart" | "e-commerce-apart" => Some(e_commerce_apart()),
         "administratie" => Some(administratie()),
         "marketing" => Some(marketing()),
+        "dark-horse" | "darkhorse" => Some(dark_horse()),
         _ => None,
     }
 }
@@ -382,8 +388,47 @@ pub fn vakwerk_beoordeling(t: &Taak, antwoord: &str, uitvoering: bool) -> (f64, 
     (score, opm)
 }
 
+/// Verwijder interne `<think>…</think>`-redenering van denkmodellen (zoals DeepSeek-R1, B510),
+/// zodat alleen het echte eindantwoord wordt beoordeeld (hoofdletterongevoelig; ook als een
+/// chattemplate `<think>` al in de prompt opende en het antwoord alleen met `</think>` sluit).
+/// Een niet-gesloten `<think>` levert altijd een lege string op (voorkomt dat onaffe gedachten
+/// of een afgebroken uitvoer onterecht als antwoord tellen).
+pub fn strip_think(text: &str) -> String {
+    fn find_ci(haystack: &str, needle_lower: &str) -> Option<usize> {
+        // ASCII-only tags (`<think>`, `</think>`): case-insensitive byte scan preserves UTF-8 char boundaries.
+        let h = haystack.as_bytes();
+        let n = needle_lower.as_bytes();
+        if n.is_empty() || h.len() < n.len() {
+            return None;
+        }
+        (0..=h.len() - n.len()).find(|&i| h[i..i + n.len()].eq_ignore_ascii_case(n))
+    }
+    let mut rest = text;
+    // Als een chattemplate `<think>` al in de prompt zette, bevat het antwoord soms alleen `</think>` vóór het eindantwoord.
+    if let Some(close) = find_ci(rest, "</think>") {
+        let open = find_ci(rest, "<think>");
+        if open.is_none_or(|o| close < o) {
+            rest = &rest[close + "</think>".len()..];
+        }
+    }
+    let mut out = String::with_capacity(rest.len());
+    while let Some(start) = find_ci(rest, "<think>") {
+        out.push_str(&rest[..start]);
+        let after = &rest[start + "<think>".len()..];
+        if let Some(end) = find_ci(after, "</think>") {
+            rest = &after[end + "</think>".len()..];
+        } else {
+            return String::new();
+        }
+    }
+    out.push_str(rest);
+    out.trim().to_string()
+}
+
 /// Eén antwoord beoordelen met vaste regels.
 pub fn score(t: &Taak, antwoord: &str) -> Score {
+    let schoon = strip_think(antwoord);
+    let antwoord = schoon.as_str();
     let a = norm(antwoord);
     match t.soort.as_str() {
         "route" => {
@@ -709,6 +754,32 @@ mod tests {
         assert_eq!(administratie().taken.len(), 40);
         assert_eq!(marketing().taken.len(), 40);
         assert!(vakgebied_op_naam("onbekend").is_none());
+        // Dark Horse rolset (B510): geldig, 24 taken, geen overlap met andere sets, en strip_think werkt eerlijk.
+        let dh = dark_horse();
+        controleer(&dh).unwrap();
+        assert_eq!((dh.vakgebied.as_str(), dh.taken.len(), dh.versie), ("dark-horse", 24, 1));
+        assert!(!alleen_totalen(&dh));
+        assert_eq!(vakgebied_op_naam("dark-horse").unwrap().vakgebied, "dark-horse");
+        for s in SOORTEN {
+            assert!(dh.taken.iter().any(|t| t.soort == s), "dark-horse: soort {s} ontbreekt");
+        }
+        for t in dh.taken.iter().filter(|t| t.soort == "regel" && t.regel.is_none()) {
+            assert!(crate::geheugen::about_changing_rules(&t.opdracht), "dark-horse/{}: niet herkend als regel-vraag", t.id);
+        }
+        for andere in alle_vakgebieden().into_iter().chain(std::iter::once(e_commerce_apart())) {
+            for t in &dh.taken {
+                assert!(andere.taken.iter().all(|g| norm(&g.opdracht) != norm(&t.opdracht) && g.id != t.id), "dark-horse/{} overlapt met {}", t.id, andere.vakgebied);
+            }
+        }
+        assert_eq!(strip_think("<think>Tussenstap 99%</think>\nNetto € 50,00."), "Netto € 50,00.");
+        assert_eq!(strip_think("<THINK>Hoofdletters</THINK>\nAntwoord."), "Antwoord.");
+        assert_eq!(strip_think("Vooringevulde gedachte</think>\nEindantwoord."), "Eindantwoord.");
+        assert_eq!(strip_think("<think>Nog aan het rekenen zonder afsluiting"), "");
+        assert_eq!(strip_think("Inleiding <think>afgebroken"), "");
+        let dh01 = dh.taken.iter().find(|t| t.id == "dh01").unwrap();
+        let s_think = score(dh01, "<think>Verkeerde tussenstap 34,00 euro even afwijzen.</think>\nBij 60,50 euro incl. 21% btw is de netto verkoopprijs 50,00 euro, de brutomarge 23,50 euro en het margepercentage 47%.");
+        assert!(s_think.uitvoering && s_think.kwaliteit == 1.0 && s_think.vakwerk == Some(1.0), "{:?}", s_think);
+        assert!(!score(dh01, "<think>Onvolledige redenering 50,00 23,50 47%").uitvoering);
         // Administratie en marketing gebruiken hun eigen domeininstructies en routes.
         let adm = administratie();
         let adm_route = adm.taken.iter().find(|t| t.soort == "route").unwrap();
@@ -742,7 +813,7 @@ mod tests {
     /// `ARNET_SCHRIJF_OVERZICHT=1 cargo test --lib overzicht_in_docs`.
     #[test]
     fn overzicht_in_docs_is_gelijk_aan_de_set() {
-        for set in alle_vakgebieden() {
+        for set in alle_vakgebieden().into_iter().chain(std::iter::once(dark_horse())) {
             let path = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join(format!("../../docs/metingen/{}-taken.md", set.vakgebied));
             let tekst = overzicht(&set);
             if std::env::var("ARNET_SCHRIJF_OVERZICHT").is_ok() {

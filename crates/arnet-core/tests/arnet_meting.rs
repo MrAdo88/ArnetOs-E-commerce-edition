@@ -7,8 +7,8 @@
 //! ```
 //!
 //! Optioneel `ARNET_METING_NACONTROLE=1` (antwoorden gaan eerst door de vaste nacontrole, zoals in de app),
-//! `ARNET_METING_SET=gewoon|e-commerce|apart|administratie|marketing|alle` (standaard `e-commerce`; `alle` draait alle drie openbare vakgebieden),
-//! `ARNET_METING_SOORT` (alleen die soort taak, bijv. `regel`), `ARNET_LIVE_OLLAMA_URL` (standaard http://127.0.0.1:11434) en `ARNET_METING_RAPPORT`
+//! `ARNET_METING_SET=gewoon|e-commerce|apart|administratie|marketing|dark-horse|alle` (standaard `e-commerce`; `alle` draait alle drie openbare vakgebieden),
+//! `ARNET_METING_SOORT` (alleen die soort taak, bijv. `regel`), `ARNET_METING_MAX_TOKENS` (standaard `300`, of `1536` voor denkmodellen), `ARNET_LIVE_OLLAMA_URL` (standaard http://127.0.0.1:11434) en `ARNET_METING_RAPPORT`
 //! (bestand waar de tabellen en alle antwoorden in komen). Sinds B326 wordt elk model `ARNET_METING_HERHALINGEN`
 //! keer gemeten (standaard 3, elke keer in een andere volgorde; gemiddelde en verschil per keer) en gaat elke vraag eerst kort vooraf
 //! (`meting::met_opwarmen`), zodat het antwoord niet afhangt van de vorige vraag. `ARNET_METING_OPWARMEN=0` zet dat uit; `ARNET_METING_VOLLEDIG=1` zet de hele antwoorden in het rapport (anders afgekort). De test faalt alleen als een model helemaal
@@ -28,10 +28,10 @@ fn takenset_tegen_echte_lokale_modellen() {
     let url = std::env::var("ARNET_LIVE_OLLAMA_URL").unwrap_or_else(|_| "http://127.0.0.1:11434".into());
     // "Alleen gratis AI op deze computer": de kern weigert elke andere dienst.
     let s = Settings { ai_provider: "ollama".into(), ollama_url: url, ai_local_only: true, ..Settings::default() };
-    // ARNET_METING_SET: e-commerce/gewoon (standaard), apart (alleen voor eindbeslissing), administratie, marketing, of alle.
+    // ARNET_METING_SET: e-commerce/gewoon (standaard), apart (alleen voor eindbeslissing), administratie, marketing, dark-horse, of alle.
     let mut sets: Vec<meting::Set> = match std::env::var("ARNET_METING_SET").as_deref() {
         Ok("alle") => meting::alle_vakgebieden(),
-        Ok(naam) => vec![meting::vakgebied_op_naam(naam).unwrap_or_else(|| panic!("ARNET_METING_SET={naam} bestaat niet (kies gewoon, e-commerce, apart, administratie, marketing of alle)"))],
+        Ok(naam) => vec![meting::vakgebied_op_naam(naam).unwrap_or_else(|| panic!("ARNET_METING_SET={naam} bestaat niet (kies gewoon, e-commerce, apart, administratie, marketing, dark-horse of alle)"))],
         Err(_) => vec![meting::e_commerce()],
     };
     for set in &mut sets {
@@ -51,9 +51,17 @@ fn takenset_tegen_echte_lokale_modellen() {
             // Met ARNET_METING_NACONTROLE=1 gaat elk antwoord eerst door de vaste nacontrole van ARNET
             // (`geheugen::guard_output`), zoals in de echte app. Zonder die variabele meet je het kale model.
             let nacontrole = std::env::var("ARNET_METING_NACONTROLE").is_ok();
+            let max_tokens: u32 = std::env::var("ARNET_METING_MAX_TOKENS")
+                .ok()
+                .and_then(|n| n.parse().ok())
+                .filter(|n| *n >= 1)
+                .unwrap_or_else(|| if arnet_core::modelkeuze::is_denkmodel(model) { 1536 } else { 300 });
             let mut vraag = |systeem: &str, opdracht: &str| {
-                ai::complete(&s, &Endpoints::default(), &ai::Request { provider: "ollama", model, system: systeem, prompt: opdracht, temperature: Some(0.0), max_output_tokens: Some(300), timeout_secs: 300, ..ai::Request::default() })
-                    .map(|c| if nacontrole { arnet_core::geheugen::guard_output(opdracht, &format!("{systeem}\n\n{opdracht}"), &c.text, false) } else { c.text })
+                ai::complete(&s, &Endpoints::default(), &ai::Request { provider: "ollama", model, system: systeem, prompt: opdracht, temperature: Some(0.0), max_output_tokens: Some(max_tokens), timeout_secs: 300, ..ai::Request::default() })
+                    .map(|c| {
+                        let schoon = meting::strip_think(&c.text);
+                        if nacontrole { arnet_core::geheugen::guard_output(opdracht, &format!("{systeem}\n\n{opdracht}"), &schoon, false) } else { schoon }
+                    })
             };
             // Mislukt opwarmen telt mee in het verslag: het antwoord daarna is dan niet opgewarmd.
             let mislukt = std::cell::Cell::new(0usize);
