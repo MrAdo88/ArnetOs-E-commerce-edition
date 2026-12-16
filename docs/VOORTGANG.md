@@ -25,6 +25,7 @@ Legenda: ✅ klaar · 🔄 bezig · ⏳ nog niet gestart · ⛔ geblokkeerd
 - Of: "kloon de website https://voorbeeld.nl". ARNET kopieert de startpagina en tot 7 gelinkte pagina's, met stijl, foto's en lettertypen.
 - Daarna hoort de map bij het gesprek: vraag gewoon "maak de knoppen groen" of "zet de naam van mijn klant erin", en ARIA past het aan (eerst laten zien, dan Toepassen).
 - Nodig: Instellingen → AI & Agents → ARIA-acties → "bestanden beheren" aan. Teksten en foto's van een gekloonde site zijn van de eigenaar: alleen gebruiken met toestemming.
+
 ## Vast zakelijk rekengereedschap `rekenen.zakelijk` & ARIA-voorberekening (B511) (15-12)
 
 ✅ Gebouwd en lokaal met Rust-kerntests & `clippy` getest (één brein B208, geen databasewijziging, geen netwerk, € 0, 0% rekenfout; live gebruik in de gebouwde Windows desktop-app wacht op proef door de founder).
