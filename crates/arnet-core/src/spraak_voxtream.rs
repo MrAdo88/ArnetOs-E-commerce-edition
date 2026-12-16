@@ -27,8 +27,9 @@ use std::time::{Duration, Instant};
 
 pub const VOXTREAM_VERSION: &str = "0.3.0";
 pub const LICENSE: &str = "CC BY-NC 4.0 (alleen niet-commercieel)";
-/// Ongeveer wat er binnenkomt: Python-pakketten (PyTorch voor de processor e.a.) en het model.
-pub const INSTALL_SIZE: u64 = 3_000_000_000;
+/// Ongeveer wat de installatie op schijf inneemt: Python-pakketten (PyTorch voor de processor e.a.) en
+/// het model. Gemeten na een echte installatie op 16-12-2026: 5,6 GB (B540; eerst stond hier 3 GB).
+pub const INSTALL_SIZE: u64 = 6_000_000_000;
 /// Vaste versies, zodat een nieuwe uitgave niets onverwacht verandert.
 const TORCH: [&str; 2] = ["torch==2.8.0", "torchaudio==2.8.0"];
 const TORCH_INDEX: &str = "https://download.pytorch.org/whl/cpu";
@@ -170,7 +171,7 @@ fn worker_env(cmd: &mut Command, paths: &Paths) {
 
 static INSTALLING: Mutex<()> = Mutex::new(());
 
-/// Installeren (na een klik van de gebruiker). Lang werk: Python-pakketten en het model samen zo'n 3 GB.
+/// Installeren (na een klik van de gebruiker). Lang werk: Python-pakketten en het model samen zo'n 6 GB.
 pub fn install(paths: &Paths) -> Result<(), String> {
     if !available() {
         return Err("VoXtream3 kan op deze computer niet draaien (alleen Windows en Linux, 64-bit)".into());
@@ -418,6 +419,12 @@ mod tests {
             assert!(crate::spraak_sherpa::supertonic_voice(v.id).is_none());
         }
         assert!(LICENSE.contains("NC") && LICENSE.contains("niet-commercieel"));
+    }
+
+    #[test]
+    fn b540_de_genoemde_grootte_past_bij_de_gemeten_installatie() {
+        // Gemeten op 16-12-2026: 5,6 GB op schijf. De knop mag niet minder beloven.
+        assert!(INSTALL_SIZE >= 5_600_000_000, "{INSTALL_SIZE}");
     }
 
     #[test]
