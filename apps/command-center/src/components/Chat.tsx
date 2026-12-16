@@ -31,7 +31,7 @@ export { RichText };
 /** B382: tekst waarmee de kern één vervolgbeurt geeft (`assistent::VERVOLG`), en hoeveel per vraag. */
 export const ARIA_VERVOLG = "/vervolg";
 export const MAX_AUTO = 3;
-/** B517: na onderzoek op internet mag ARIA doorzetten tot het bewezen is (de kern bewaakt dezelfde grens). */
+/** B535: na onderzoek op internet mag ARIA doorzetten tot het bewezen is (de kern bewaakt dezelfde grens). */
 export const MAX_AUTO_ONDERZOEK = 5;
 
 /** Werkstroomstatus in gewone taal (zelfde staten als werk.rs). */

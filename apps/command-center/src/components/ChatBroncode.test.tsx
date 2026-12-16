@@ -82,7 +82,7 @@ describe("ARIA en de eigen broncode (B380)", () => {
     expect(v.messages.filter((m) => m.role === "gebruiker" && !m.content.startsWith("zoek in arnetos")).map((m) => m.content)).toEqual(["Zoek in je broncode waar de noodstop wordt gecontroleerd"]);
   }, 20000);
 
-  it("B517: na onderzoek op internet mag ARIA doorzetten: hooguit 5 vervolgbeurten per vraag", async () => {
+  it("B535: na onderzoek op internet mag ARIA doorzetten: hooguit 5 vervolgbeurten per vraag", async () => {
     const backend = createMockBackend();
     const real = backend.assistantAsk.bind(backend);
     let n = 0;
