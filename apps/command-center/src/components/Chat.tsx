@@ -983,7 +983,7 @@ export function Chat({
       // B382: zocht of las de AI zelf in de broncode, dan mag ze daarna verder met de uitkomst.
       // B410: ook na het opzoeken (zoeken + lezen in één stap) antwoordt ARIA zelf met de gelezen bronnen.
       // Ook na het terugkijken in eerdere gesprekken denkt ARIA zelf verder met de gevonden fragmenten.
-      if (a.fromAi && done === 0 && !cancelled.current[a.id] && (a.steps ?? []).some((st) => st.type === "arnetSourceSearch" || st.type === "arnetSourceRead" || st.type === "werkmapList" || st.type === "werkmapRead" || st.type === "werkmapSearch" || st.type === "readNamedDoc" || st.type === "readUrl" || st.type === "webSearch" || st.type === "webResearch" || st.type === "searchPastConversations")) {
+      if (a.fromAi && done === 0 && !cancelled.current[a.id] && (a.steps ?? []).some((st) => st.type === "arnetSourceSearch" || st.type === "arnetSourceRead" || st.type === "werkmapList" || st.type === "werkmapRead" || st.type === "werkmapSearch" || st.type === "readNamedDoc" || st.type === "readUrl" || st.type === "webSearch" || st.type === "webResearch" || st.type === "searchPastConversations" || st.type === "readSession")) {
         const onderzoek = (a.steps ?? []).every((st) => st.type === "readUrl" || st.type === "webSearch" || st.type === "webResearch");
         void followUpRef.current(onderzoek);
       }
@@ -1062,6 +1062,37 @@ export function Chat({
   const onConversationRef = useRef(onConversation);
   onConversationRef.current = onConversation;
   useEffect(() => onConversationRef.current?.(view), [view]);
+
+  // B514: de status van deze sessie voor de linkerkolom. Het scherm meldt of het nog stappen uitvoert (draaiend icoontje)
+  // en waar de sessie op jouw klik wacht (oranje stipje). Alleen voor de sessie die hier echt open staat: tijdens het
+  // wisselen (gekozen sessie ≠ getoonde sessie) zegt dit scherm niets, zodat een andere sessie zijn stipje houdt.
+  const wachtOpKlik = useMemo(() => {
+    for (const a of [...acts].reverse()) {
+      const res = a.results ?? [];
+      for (let i = 0; i < res.length; i++) {
+        const r = res[i];
+        if (r.plan && !confirmed[`${a.id}-${i}-plan`]) return t("sessie.wacht.plan");
+        if (r.confirm && !confirmed[`${a.id}-${i}`]) {
+          const c = r.confirm;
+          return c.kind === "arnetEdit" ? `${t("aria.apply")}: ${c.path}` : c.kind === "terminal" ? `${t("aria.runCommand")}: ${c.command}` : t("aria.confirm");
+        }
+        if (r.allow && !fullAccess && !fileNote[r.allow.id]) return t("sessie.wacht.toegang");
+        if ((r.files ?? []).some((f) => confirmOpen[f.path] ?? r.confirmOpen)) return t("aria.openAnyway");
+        if ((r.approvals ?? []).some((ap) => !fileNote[`ap-${a.id}-${i}-${ap.id}`])) return t("sessie.wacht.goedkeuring");
+      }
+    }
+    return "";
+  }, [acts, confirmed, confirmOpen, fileNote, fullAccess, t]);
+  const schermBezig = acts.some((a) => a.running);
+  const meldId = view?.conversation.id ?? null;
+  const meldMag = meldId !== null && (conversationId === undefined || conversationId === meldId);
+  useEffect(() => {
+    if (!meldMag || meldId === null) return;
+    // Bijzaak: lukt het melden niet, dan werkt de chat gewoon door.
+    void Promise.resolve()
+      .then(() => backend.sessieMelden(meldId, schermBezig, wachtOpKlik))
+      .catch(() => undefined);
+  }, [meldMag, meldId, schermBezig, wachtOpKlik, backend]);
 
   // Berichtacties (B263): kopiëren, bewerken en opnieuw sturen, opnieuw genereren.
   const [copied, setCopied] = useState<number | null>(null);

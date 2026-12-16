@@ -178,6 +178,13 @@ pub fn verzamel(conn: &Connection, paths: &Paths, settings: &Settings, o: &Onder
     if o.bediening {
         out.push(bediening_feit(conn, settings, &crate::desktop_apps::installed()));
     }
+    // B511: duidelijke ondernemersrekensom met eigen cijfers deterministisch voorrekenen (0% rekenfout, € 0).
+    if let Some(som) = crate::rekenen::bereken_uit_vraag(text) {
+        out.push(format!(
+            "- Exacte berekening door ARNET (neem deze uitkomsten letterlijk over, reken ze niet zelf opnieuw):\n  {}",
+            som.replace('\n', "\n  "),
+        ));
+    }
     if out.is_empty() {
         "(geen cijfers nodig voor dit bericht; noem dan ook geen cijfers)".into()
     } else {

@@ -1,6 +1,7 @@
 //! Gedeelde kern van ARNET OS, gebruikt door het Command Center en de agent-runtime.
 
 pub mod aanbevolen;
+pub mod rekenen;
 pub mod sleutels;
 pub mod winkelfeiten;
 #[cfg(test)]
@@ -171,6 +172,7 @@ pub mod werkruimte;
 pub mod werk;
 pub mod werkkopie;
 pub mod werkmap;
+pub mod sessiegeheugen;
 pub mod ontwikkeling;
 pub mod vaardigheden;
 pub mod proactive;
