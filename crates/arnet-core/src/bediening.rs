@@ -658,14 +658,22 @@ pub fn open_aanvraag_tekst(wie: &str, app: &str) -> (String, String) {
 
 /// Titel en uitleg van de goedkeuring om een website te openen in een browser (fase 6).
 /// `standaard`: op Windows opent het adres in de standaardbrowser, wat ook de gekozen browser is.
+/// B550: `standaard` is alleen nog waar als ARNET de gekozen browser niet rechtstreeks kan starten
+/// (zie `website_in_standaardbrowser`).
 pub fn website_aanvraag_tekst(wie: &str, app: &str, adres: &str, standaard: bool) -> (String, String) {
     let waar = if standaard { format!("je standaardbrowser (Windows kiest die zelf; staat die niet als {app} op de lijst, dan kan de agent de pagina daarna niet bekijken of bedienen)") } else { app.to_string() };
     (
         if standaard { "Website openen in je standaardbrowser".to_string() } else { format!("Website openen in {app}") },
         format!(
-            "{wie} wil dit adres openen in {waar}: {adres} Is je browser ergens ingelogd, dan opent de pagina ook ingelogd. ARNET vult zelf geen wachtwoord in en bedient nooit een inlog- of betaalvenster."
+            "{wie} wil dit adres openen in {waar}: {adres} Is je browser ergens ingelogd, dan opent de pagina ook ingelogd. Een wachtwoord vult ARNET alleen in met een login die je zelf hebt opgeslagen (Instellingen → Inloggegevens), en alleen in het venster dat bij die login hoort. Een bank- of betaalvenster bedient ARNET nooit."
         ),
     )
+}
+
+/// B550: gaat een adres voor dit programma naar de standaardbrowser van Windows (in plaats van naar het
+/// programma zelf)? Alleen een Windows-snelkoppeling waarvan het programma niet te vinden is.
+pub fn website_in_standaardbrowser(app: &crate::desktop_apps::InstalledApp) -> bool {
+    app.id.starts_with("win:") && crate::desktop_apps::snelkoppeling_doel(app).is_none()
 }
 
 /// Namen waaraan een browser te herkennen is: een website gaat alleen naar een browser.
@@ -763,8 +771,16 @@ pub fn website_met(paths: &Paths, settings: &Settings, wie: &str, app: &crate::d
     let (url, host) = check_website(app, adres)?;
     poort(paths, settings, &app.id, &app.name, "geopend")?;
     crate::gevoelig::check("computer.website", &url, &crate::gevoelig::sleutels())?;
-    let l = crate::desktop_apps::launch_file_with(app, &settings.aria_apps_allowed, wacht, dirs, Some(std::path::Path::new(&url)))?;
-    let waar = if app.id.starts_with("win:") { "in je standaardbrowser (Windows kiest die zelf)".to_string() } else { format!("in {}", app.name) };
+    // B550: op Windows krijgt de gekozen browser het adres zelf mee. Alleen als het programma achter de
+    // snelkoppeling niet te vinden is, gaat het adres naar de standaardbrowser van Windows (en dat zeggen we).
+    let doel = crate::desktop_apps::snelkoppeling_doel(app);
+    let (l, waar) = match &doel {
+        Some(exe) => (crate::desktop_apps::launch_url_with(app, &settings.aria_apps_allowed, wacht, dirs, exe, &url)?, format!("in {}", app.name)),
+        None => (
+            crate::desktop_apps::launch_file_with(app, &settings.aria_apps_allowed, wacht, dirs, Some(std::path::Path::new(&url)))?,
+            if app.id.starts_with("win:") { format!("in je standaardbrowser (Windows kiest die zelf; ARNET kon {} niet rechtstreeks starten)", app.name) } else { format!("in {}", app.name) },
+        ),
+    };
     append_log(paths, wie, "Website geopend", &format!("{host} {waar}: {}", l.status))?;
     let hoe = match l.status.as_str() {
         "gestart" => "De browser is gestart.",
@@ -1268,6 +1284,8 @@ pub(crate) mod tests {
         let (titel, uitleg) = website_aanvraag_tekst("Marketing", "Firefox", "https://nu.nl", false);
         assert_eq!(titel, "Website openen in Firefox");
         assert!(uitleg.contains("https://nu.nl") && uitleg.contains("ingelogd") && uitleg.contains("betaalvenster"), "{uitleg}");
+        // B545/B550: geen oude belofte meer dat ARNET nooit een wachtwoord invult.
+        assert!(uitleg.contains("Inloggegevens") && !uitleg.contains("vult zelf geen wachtwoord"), "{uitleg}");
         // Windows: de goedkeuring zegt eerlijk dat de standaardbrowser opent.
         let (titel, uitleg) = website_aanvraag_tekst("Marketing", "Firefox", "https://nu.nl", true);
         assert_eq!(titel, "Website openen in je standaardbrowser");
