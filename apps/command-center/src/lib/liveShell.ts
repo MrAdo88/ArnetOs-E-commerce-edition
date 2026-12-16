@@ -97,6 +97,7 @@ export function buildShellLines(
     bezig: "UITVOEREN",
     gedaan: "UITGEVOERD → GECONTROLEERD ✓",
     onzeker: "ONZEKER: kijk in de winkel",
+    wacht_op_recht: "WACHT OP RECHT (gaat vanzelf door)",
     mislukt: "MISLUKT ✕",
     afgewezen: "AFGEWEZEN",
   };

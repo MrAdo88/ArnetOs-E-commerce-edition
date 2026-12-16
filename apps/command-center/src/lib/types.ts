@@ -3480,7 +3480,7 @@ export interface AppAction {
   kind: string;
   title: string;
   payload: Record<string, unknown>;
-  status: "wacht_op_goedkeuring" | "bezig" | "gedaan" | "mislukt" | "onzeker" | "afgewezen";
+  status: "wacht_op_goedkeuring" | "bezig" | "gedaan" | "mislukt" | "onzeker" | "afgewezen" | "wacht_op_recht";
   due_at: string | null;
   result: string | null;
   error: string | null;
@@ -4624,6 +4624,27 @@ export interface AgentBulkResult {
   changed: string[];
   kept: string[];
   unchanged: string[];
+}
+/** B517: een agent instellen vanuit de chat met ARIA (zie crates/arnet-core/src/aria_instellingen.rs). */
+export type AgentWijziging =
+  | { soort: "recht"; gereedschap: string; handeling: string; aan: boolean }
+  | { soort: "profiel"; profiel: string }
+  | { soort: "model"; aanbieder: string; model: string };
+/** B517 stap 3: opdracht om ontbrekende Shopify-rechten aan te zetten (crates/arnet-core/src/winkelrechten.rs). */
+export interface ShopifyRechtOpdracht {
+  agent_id: string;
+  agent: string;
+  rechten: string[];
+  titel: string;
+  beschrijving: string;
+}
+export interface AgentWijzigingUitkomst {
+  agent_id: string;
+  agent: string;
+  wat: string;
+  nu: string;
+  straks: string;
+  verandert: boolean;
 }
 /** Modelregister (B208): de toestand van één AI-aanbieder. Alleen AVAILABLE is echt gecontroleerd en werkt. */
 export type AiRegisterStatus = "AVAILABLE" | "UNVERIFIED" | "UNCONFIGURED" | "OFFLINE" | "AUTH_FAILED" | "QUOTA_EXCEEDED" | "BUDGET_BLOCKED" | "CAPABILITY_MISMATCH" | "DISABLED";

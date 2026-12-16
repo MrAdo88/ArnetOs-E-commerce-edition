@@ -80,6 +80,16 @@ fn description_html(text: &str) -> String {
 
 /// Voorstel: product als concept in Shopify. Komt als goedkeuringskaart; er gebeurt nog niets.
 #[allow(clippy::too_many_arguments)]
+/// B517: munteenheid van de gekoppelde winkel volgens de laatste synchronisatie (standaard EUR).
+pub fn shop_currency(conn: &Connection) -> String {
+    conn.query_row("SELECT currency FROM shopify_sync WHERE id = 1", [], |r| r.get::<_, Option<String>>(0))
+        .ok()
+        .flatten()
+        .map(|c| c.trim().to_ascii_uppercase())
+        .filter(|c| c.len() == 3)
+        .unwrap_or_else(|| "EUR".into())
+}
+
 pub fn propose_product(conn: &Connection, paths: &Paths, settings: &Settings, agent_id: &str, title: &str, description: &str, price: &str, images: &[String], tags: &[String]) -> Result<apps::Action, String> {
     if !shopify::is_configured(settings) {
         return Err("Koppel eerst je Shopify-winkel bij Instellingen → Webshop".into());
@@ -119,12 +129,15 @@ pub fn propose_product(conn: &Connection, paths: &Paths, settings: &Settings, ag
     }
     let price_text = cents.map(|c| format!("{}.{:02}", c / 100, c % 100));
     let payload = json!({ "title": title, "description": description.trim(), "price": price_text, "images": images, "tags": tags });
+    // B517: Shopify zet het getal in de munteenheid van de winkel; nooit stil omrekenen, wel zeggen welke dat is.
+    let currency = shop_currency(conn);
     let detail = format!(
-        "Als CONCEPT in Shopify (niet zichtbaar voor klanten): {title} · prijs {} · {} foto('s){}{}",
-        price_text.as_deref().map(|p| format!("€ {}", p.replace('.', ","))).unwrap_or_else(|| "nog niet ingevuld".into()),
+        "Als CONCEPT in Shopify (niet zichtbaar voor klanten): {title} · prijs {} · {} foto('s){}{}{}",
+        price_text.as_deref().map(|p| if currency == "EUR" { format!("€ {}", p.replace('.', ",")) } else { format!("{p} {currency}") }).unwrap_or_else(|| "nog niet ingevuld".into()),
         images.len(),
         if local.is_empty() { String::new() } else { format!(" (vanaf deze computer naar Shopify: {})", local.join(", ")) },
-        if tags.is_empty() { String::new() } else { format!(" · labels: {}", tags.join(", ")) }
+        if tags.is_empty() { String::new() } else { format!(" · labels: {}", tags.join(", ")) },
+        if currency != "EUR" && price_text.is_some() { format!(" · Let op: je winkel rekent in {currency}; ARNET rekent niet om. Klopt het bedrag niet, wijs dit dan af en vraag een nieuw voorstel") } else { String::new() }
     );
     apps::propose(conn, paths, agent_id, APP, KIND, &format!("Product als concept in Shopify: {title}"), &detail, &payload, None)
 }
@@ -310,10 +323,10 @@ impl ShopifyWriter {
             if let Some(errors) = resp["errors"].as_array().filter(|e| !e.is_empty()) {
                 let msg = errors[0]["message"].as_str().unwrap_or("onbekende fout");
                 if msg.contains("write_inventory") || (msg.contains("Access denied") && msg.to_lowercase().contains("inventory")) {
-                    return Err("Shopify: geen toegang om voorraad aan te passen. Geef de Shopify-app ook de rechten read_inventory en write_inventory (Shopify Dev Dashboard → je app → Configuratie → Admin API-rechten) en probeer opnieuw; er is niets aangepast".into());
+                    return Err("Shopify: geen toegang om voorraad aan te passen. Geef de Shopify-app ook de rechten read_inventory en write_inventory (Shopify Dev Dashboard → je app → Versions → Create version → Release, daarna de app op je winkel bijwerken) en probeer opnieuw; er is niets aangepast".into());
                 }
                 if msg.contains("Access denied") || msg.contains("write_products") {
-                    return Err("Shopify: geen toegang om producten te maken of aan te passen. Geef de Shopify-app ook het recht write_products (Shopify Dev Dashboard → je app → Configuratie → Admin API-rechten) en probeer opnieuw".into());
+                    return Err("Shopify: geen toegang om producten te maken of aan te passen. Geef de Shopify-app ook het recht write_products (Shopify Dev Dashboard → je app → Versions → Create version → Release, daarna de app op je winkel bijwerken) en probeer opnieuw".into());
                 }
                 return Err(format!("Shopify: {msg}"));
             }
@@ -745,6 +758,59 @@ mod tests {
         let e = w.perform(KIND, &json!({ "title": "X", "description": "", "price": null, "images": [], "tags": [] })).unwrap_err();
         assert!(e.contains("write_products") && e.contains("Dev Dashboard"), "{e}");
         assert!(w.perform("product_verwijderen", &json!({})).is_err(), "alleen de vaste actie");
+    }
+
+    #[test]
+    fn b517_zonder_schrijfrecht_wacht_het_en_gaat_vanzelf_door_als_het_recht_er_is() {
+        let (_d, p, conn) = setup();
+        let s = Settings { shopify_shop: "mijnwinkel".into(), ..Settings::default() };
+        // De laatste controle zei: alleen lezen.
+        crate::winkelrechten::store(&conn, "shopify", Ok(&["read_products".to_string(), "read_orders".to_string()])).unwrap();
+        let a = propose_product(&conn, &p, &s, AGENT_ID, "TEST Pet", "", "", &[], &[]).unwrap();
+        let geen_winkel = |_: &str| -> Result<Box<dyn Performer>, String> { panic!("zonder recht gaat er niets naar Shopify") };
+        let ap = crate::approvals::decide(&conn, &p, a.approval_id, true, "test").unwrap();
+        assert!(apps::execute(&conn, &p, &ap, &geen_winkel).unwrap());
+        let wacht = apps::get_action(&conn, a.id).unwrap();
+        assert_eq!(wacht.status, apps::WACHT_OP_RECHT);
+        assert!(wacht.error.as_deref().unwrap_or("").contains("write_products"));
+        assert_eq!(crate::tasks::get(&conn, wacht.task_id).unwrap().status, crate::tasks::GEBLOKKEERD);
+        assert!(crate::approvals::to_execute(&conn).unwrap().iter().all(|x| x.id != a.approval_id), "de goedkeuring is gebruikt; niet nog eens");
+        // Geen nieuwe controle: niets proberen.
+        assert_eq!(apps::resume_waiting(&conn, &p, &geen_winkel).unwrap(), 0);
+        // De gebruiker zet het recht aan; een nieuwe controle (na het wachten) ziet het.
+        conn.execute("UPDATE app_actions SET updated_at = '2000-01-01 00:00:00' WHERE id = ?1", [a.id]).unwrap();
+        crate::winkelrechten::store(&conn, "shopify", Ok(&["write_products".to_string(), "read_orders".to_string()])).unwrap();
+        let created = r#"{"data":{"productCreate":{"product":{"id":"gid://shopify/Product/9","legacyResourceId":"9","title":"TEST Pet","variants":{"nodes":[]}},"userErrors":[]}}}"#;
+        let (base, seen) = server(vec![created.into()]);
+        let make = |_: &str| -> Result<Box<dyn Performer>, String> { Ok(Box::new(ShopifyWriter { base: base.clone(), token: "t".into() })) };
+        assert_eq!(apps::resume_waiting(&conn, &p, &make).unwrap(), 1);
+        assert_eq!(apps::get_action(&conn, a.id).unwrap().status, "gedaan");
+        assert_eq!(seen.lock().unwrap().len(), 1);
+        assert_eq!(apps::resume_waiting(&conn, &p, &make).unwrap(), 0, "maar één keer");
+    }
+
+    #[test]
+    fn b517_prijs_in_de_munteenheid_van_de_winkel_zonder_omrekenen() {
+        let (_d, p, conn) = setup();
+        let s = Settings { shopify_shop: "mijnwinkel".into(), ..Settings::default() };
+        let eur = propose_product(&conn, &p, &s, AGENT_ID, "TEST A", "", "49,95", &[], &[]).unwrap();
+        assert!(crate::approvals::get(&conn, eur.approval_id).unwrap().detail.contains("€ 49,95"));
+        conn.execute("INSERT OR REPLACE INTO shopify_sync (id, currency) VALUES (1, 'USD')", []).unwrap();
+        let usd = propose_product(&conn, &p, &s, AGENT_ID, "TEST B", "", "49,95", &[], &[]).unwrap();
+        let detail = crate::approvals::get(&conn, usd.approval_id).unwrap().detail;
+        assert!(detail.contains("49.95 USD") && detail.contains("rekent niet om") && !detail.contains('€'), "{detail}");
+    }
+
+    #[test]
+    fn b517_shopify_weigert_om_rechten_dan_wachten_in_plaats_van_mislukt() {
+        let (_d, p, conn) = setup();
+        let s = Settings { shopify_shop: "mijnwinkel".into(), ..Settings::default() };
+        let a = propose_product(&conn, &p, &s, AGENT_ID, "TEST Sjaal", "", "", &[], &[]).unwrap();
+        let (base, _seen) = server(vec![r#"{"errors":[{"message":"Access denied for productCreate field. Required access: `write_products` access scope."}]}"#.into()]);
+        let make = |_: &str| -> Result<Box<dyn Performer>, String> { Ok(Box::new(ShopifyWriter { base: base.clone(), token: "t".into() })) };
+        let ap = crate::approvals::decide(&conn, &p, a.approval_id, true, "test").unwrap();
+        assert!(apps::execute(&conn, &p, &ap, &make).unwrap());
+        assert_eq!(apps::get_action(&conn, a.id).unwrap().status, apps::WACHT_OP_RECHT);
     }
 
     // --- B204: prijs, voorraad, publiceren ---

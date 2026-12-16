@@ -10,7 +10,7 @@ import { routeIntent } from "./ariaIntent";
 import { PAGES, type Page } from "./navigatie";
 import { translate, hasKey } from "../i18n";
 import { REJECT_NOTE_MAX, type RejectReason } from "./types";
-import type { Approval, AriaActionReport, AriaFoundFile, AriaItem, AriaNews, AriaPageRead, AriaTargets, AriaWeather, CampaignStats, EmergencyStop, PastConversationHit, ThemeChoice, WebsiteResultaat, WorkItem } from "./types";
+import type { AgentWijziging, Approval, AriaActionReport, AriaFoundFile, AriaItem, AriaNews, AriaPageRead, AriaTargets, AriaWeather, CampaignStats, EmergencyStop, PastConversationHit, ThemeChoice, WebsiteResultaat, WorkItem } from "./types";
 
 export type AriaStep =
   | { type: "page"; page: Page }
@@ -113,6 +113,10 @@ export type AriaStep =
   /** B251: automatische bedrijfsroutines en geplande automatiseringen pauzeren/hervatten (altijd met bevestiging). */
   | { type: "businessPause"; paused: boolean }
   | { type: "automationToggle"; action: "gepauzeerd" | "actief"; query: string }
+  /** B517: een agent instellen vanuit de chat (recht, profiel of AI-model; altijd eerst Bevestigen). */
+  | { type: "agentSetting"; agent: string; change: AgentWijziging }
+  /** B517 stap 3: een agent zet een ontbrekend Shopify-recht aan in het Dev Dashboard. */
+  | { type: "shopifyRights"; rights: string[] }
   /** B391 (eerder B341): koppelingsvoorkeuren onthouden/bekijken en proactieve voorstellen voor terugkerende taken. */
   | { type: "connectorPrefSave"; connector: string; content: string }
   | { type: "connectorPrefList"; connector: string | null }
@@ -148,6 +152,7 @@ export type AriaConfirm =
   | { kind: "terminal"; command: string; folder: string | null }
   | { kind: "shopChange"; shop: ShopId; changeKind: "prijs" | "voorraad" | "status"; product: string; value: string }
   | { kind: "businessPause"; paused: boolean }
+  | { kind: "agentSetting"; agent: string; change: AgentWijziging }
   | { kind: "automationToggle"; id: number; title: string; status: "gepauzeerd" | "actief" }
   | { kind: "briefingSend" }
   | { kind: "eventToggle"; eventKind: string; name: string; enabled: boolean; maxPerDay: number }
@@ -1271,12 +1276,30 @@ function eventChatStep(body: string): AriaStep | null {
   return null;
 }
 
+/** B517: "stel agent shopify in recht apps schrijven aan", "… in profiel beperkt", "… in model anthropic claude-opus-5-5". */
+const AGENT_SETTING_RE =
+  /^stel\s+(?:de\s+)?agent\s+(.{1,60}?)\s+in\s+(?:recht\s+([a-z]{2,20})\s+([a-z]{2,20})\s+(aan|uit)|profiel\s+(aanbevolen|beperkt|ontwikkelaar)|model\s+([a-z_]{2,20})(?:\s+([a-z0-9._:\/-]{1,80}))?)\.?$/i;
+
+export function agentSettingStep(raw: string): AriaStep | null {
+  const m = AGENT_SETTING_RE.exec(raw.trim());
+  if (!m) return null;
+  const agent = m[1].trim();
+  if (m[2]) return { type: "agentSetting", agent, change: { soort: "recht", gereedschap: m[2].toLowerCase(), handeling: m[3].toLowerCase(), aan: m[4].toLowerCase() === "aan" } };
+  if (m[5]) return { type: "agentSetting", agent, change: { soort: "profiel", profiel: m[5].toLowerCase() } };
+  return { type: "agentSetting", agent, change: { soort: "model", aanbieder: m[6].toLowerCase(), model: m[7] ?? "" } };
+}
+
 export function parseAriaCommand(text: string, pages: Page[], targets: AriaTargets, ctx?: AriaContext | null): AriaStep[] | null {
   // B410: opdrachtzin van de kern voor internet_opzoeken. Vóór de wegwijzer: de vraag zelf ("wat kost …") mag niet
   // als vraag over je eigen gegevens worden opgevat.
   const strippedRaw = text.trim().replace(RAW_LEAD, "").trim();
   const research = RESEARCH_RE.exec(strippedRaw);
   if (research) return [{ type: "webResearch", query: research[1].trim() }];
+  // B517: opdrachtzin van de kern voor agent_instellen. Vóór de wegwijzer: "agent" mag geen vraag over het team worden.
+  const agentSet = agentSettingStep(strippedRaw);
+  if (agentSet) return [agentSet];
+  const rightsM = /^regel\s+shopify[\s-]*rechten?((?:\s+[a-z_]{4,20})*)\.?$/i.exec(strippedRaw);
+  if (rightsM) return [{ type: "shopifyRights", rights: rightsM[1].trim() ? rightsM[1].trim().toLowerCase().split(/\s+/) : [] }];
   const pastConv = PAST_CONV_RE.exec(strippedRaw);
   if (pastConv) return [{ type: "searchPastConversations", query: pastConv[1].trim() }];
   const readSession = READ_SESSION_RE.exec(strippedRaw.replace(/[.!?]+$/, ""));
@@ -1792,6 +1815,36 @@ export async function runAriaSteps(steps: AriaStep[], d: AriaDeps): Promise<Aria
           confirm: { kind: "businessPause", paused: step.paused },
           next: { label: "Open Taken", page: "tasks" },
         };
+      } else if (step.type === "agentSetting") {
+        try {
+          const u = await d.backend.ariaAgentWijzigen(step.agent, step.change, false);
+          r = u.verandert
+            ? {
+                step,
+                outcome: "onbekend",
+                message: `${u.wat}.\nNu: ${u.nu}\nStraks: ${u.straks}\nBevestig dit eerst. Je kunt het altijd terugzetten bij Agents → ${u.agent} → Versies.`,
+                confirm: { kind: "agentSetting", agent: u.agent_id, change: step.change },
+                next: { label: "Open Agents", page: "agents" },
+              }
+            : { step, outcome: "gelukt", message: `Dat staat al zo bij ${u.agent} (${u.nu}). Er is niets veranderd.` };
+        } catch (e) {
+          r = { step, outcome: "geblokkeerd", message: String(e) };
+        }
+      } else if (step.type === "shopifyRights") {
+        try {
+          await d.backend.ariaCheck("opdrachten");
+          const o = await d.backend.ariaShopifyRechtOpdracht(step.rights);
+          const w = await d.backend.workCreate({ agent_id: o.agent_id, title: o.titel, description: o.beschrijving, required_outputs: "", acceptance_criteria: `De nieuwe versie met ${o.rechten.join(", ")} is vrijgegeven`, priority: 2 });
+          r = {
+            step,
+            outcome: "gelukt",
+            message: `${o.agent} zet ${o.rechten.join(", ")} aan in het Shopify Dev Dashboard (opdracht #${w.id}). Je keurt het bedienen één keer goed. Vraagt Shopify om in te loggen of om je akkoord voor de nieuwe rechten, dan doe je dat zelf. Daarna controleert ARNET de rechten en gaan wachtende voorstellen vanzelf door.`,
+            work: w.id,
+          };
+          await log("lezen", `opdracht #${w.id} → ${w.agent_name}`, "gelukt", o.titel);
+        } catch (e) {
+          r = { step, outcome: "geblokkeerd", message: String(e) };
+        }
       } else if (step.type === "automationToggle") {
         const autos = await d.backend.automationsList();
         const q = norm(step.query);
@@ -2733,6 +2786,10 @@ export async function confirmAction(backend: Backend, c: AriaConfirm): Promise<{
           : "Automatische bedrijfsroutines zijn hervat binnen jouw ingestelde regels.",
       };
     }
+    if (c.kind === "agentSetting") {
+      const u = await backend.ariaAgentWijzigen(c.agent, c.change, true);
+      return { ok: true, message: u.verandert ? `Gedaan: ${u.wat}. Nu: ${u.straks}. Terugzetten kan bij Agents → ${u.agent} → Versies.` : `Dat stond al zo bij ${u.agent}.` };
+    }
     if (c.kind === "automationToggle") {
       await backend.automationSetStatus(c.id, c.status);
       return {
@@ -3058,8 +3115,11 @@ export function ariaAnnounce(steps: AriaStep[], lang: "nl" | "en" | "ar"): strin
       case "shopChange":
       case "businessPause":
       case "automationToggle":
+      case "agentSetting":
       case "connectorPrefSave":
         return t("aria.say.ok");
+      case "shopifyRights":
+        return t("aria.say.delegate", { name: "Shopify" });
       case "page":
         return t("aria.say.go");
       case "latest":
