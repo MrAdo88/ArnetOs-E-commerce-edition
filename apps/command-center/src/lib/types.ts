@@ -2888,6 +2888,17 @@ export interface Memory {
   geldig_tot?: string | null;
   /** Na de einddatum: niet meer gebruikt door ARIA en de agents; in Geheugen "verlopen" (kern: `geheugen::is_verlopen`). */
   verlopen?: boolean;
+  /** Fase D: welke agents deze herinnering meekregen naar hun taalmodel (`geheugen::Gebruik`). Ontbreekt = niet opgehaald;
+   * lege lijst = nog door geen enkele agent gebruikt. */
+  gebruik?: MemoryGebruik[];
+}
+
+/** Fase D: één agent die een herinnering gebruikte: hoe vaak en wanneer laatst (UTC). */
+export interface MemoryGebruik {
+  agent_id: string;
+  naam: string;
+  aantal: number;
+  laatst_gebruikt: string;
 }
 
 export interface NewMemory {

@@ -6417,6 +6417,32 @@ describe("ARIA's wensen ronde 3, fase C", () => {
     }
   }, 30000);
 
+  it("fase D: in Geheugen staat per herinnering welke agents haar gebruikten, of eerlijk dat niemand dat deed", async () => {
+    const basis = createMockBackend();
+    const gebruikt = await basis.memoryAdd({ agent_id: "marketing", kind: "voorkeur", project: "", title: "Toon", content: "Schrijf vriendelijk en kort", source: "" });
+    await basis.memoryAdd({ agent_id: "marketing", kind: "feit", project: "", title: "Nieuw feit", content: "De winkel heet Zonnig", source: "" });
+    // De demo heeft geen echte AI: niets is gebruikt (lege lijst, geen verzonnen teller).
+    expect((await basis.memoryList("marketing")).find((m) => m.id === gebruikt.id)!.gebruik).toEqual([]);
+    // Zoals de kern het teruggeeft na echt gebruik door twee agents.
+    const backend = {
+      ...basis,
+      memoryList: async (agentId: string | null) =>
+        (await basis.memoryList(agentId)).map((m) =>
+          m.id === gebruikt.id
+            ? { ...m, gebruik: [{ agent_id: "marketing", naam: "Marketing", aantal: 3, laatst_gebruikt: "2026-12-16T09:30:00Z" }, { agent_id: "ceo", naam: "CEO", aantal: 1, laatst_gebruikt: "2026-12-15T08:00:00Z" }] }
+            : m,
+        ),
+    };
+    render(<App backend={backend} />);
+    await screen.findByText("Systeemstatus");
+    nav("Agents");
+    fireEvent.click(await screen.findByRole("button", { name: "Instellingen Marketing" }));
+    const p = within(await screen.findByRole("region", { name: "Instellingen Marketing" }));
+    fireEvent.click(await p.findByRole("tab", { name: "Geheugen" }));
+    expect(await p.findByText(/Gebruikt door: Marketing \(3×, laatst .+\), CEO \(1×, laatst .+\)/)).toBeTruthy();
+    expect(p.getAllByText("Nog door geen enkele agent gebruikt.").length).toBeGreaterThan(0);
+  });
+
   it("demo volgt de kern: einddatum uit 'onthoud tot …', twijfel geen datum, en het seintje vóór voorstellen vervallen", async () => {
     const { leesEinddatum, bijnaVervallen, bijnaVervallenRegel } = await import("./lib/einddatum");
     const v = "2026-12-16";

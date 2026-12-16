@@ -35,6 +35,22 @@ pub struct Memory {
     pub geldig_tot: Option<String>,
     /// Na de einddatum (lokale dag): niet meer gebruikt in de context van ARIA en de agents; in Geheugen "verlopen".
     pub verlopen: bool,
+    /// Fase D (ronde 3): welke agents deze herinnering in hun opdracht aan het taalmodel meekregen, en wanneer laatst.
+    /// `None` = niet opgehaald (alleen `list` vult dit); `Some(leeg)` = nog door geen enkele agent gebruikt.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub gebruik: Option<Vec<Gebruik>>,
+}
+
+/// Fase D (ronde 3): één agent die een herinnering gebruikte. Licht gehouden: per herinnering en agent één regel met een
+/// teller en het laatste moment (UTC), geen logboek van elke keer.
+#[derive(Clone, Debug, Serialize, PartialEq)]
+pub struct Gebruik {
+    pub agent_id: String,
+    /// Naam van de agent (of de code, als de agent niet meer bestaat).
+    pub naam: String,
+    pub aantal: i64,
+    /// UTC-tijdstip (`store::now()`).
+    pub laatst_gebruikt: String,
 }
 
 #[derive(Clone, Debug, Deserialize)]
@@ -73,6 +89,7 @@ fn row(r: &Row) -> rusqlite::Result<Memory> {
         checked_at: r.get(11)?,
         verlopen: is_verlopen(r.get::<_, Option<String>>(12)?.as_deref(), vandaag()),
         geldig_tot: r.get(12)?,
+        gebruik: None,
     })
 }
 
@@ -621,12 +638,53 @@ pub fn get(conn: &Connection, id: i64) -> Result<Memory, String> {
 }
 
 /// Alles voor één agent (plus gedeelde kennis); `None` = alleen gedeelde kennis.
+/// Fase D: met per herinnering welke agents haar gebruikten (`Memory::gebruik`).
 pub fn list(conn: &Connection, agent_id: Option<&str>) -> Result<Vec<Memory>, String> {
     let mut stmt = conn
         .prepare(&format!("SELECT {COLS} FROM agent_memories WHERE agent_id IS NULL OR agent_id = ?1 ORDER BY approved, id DESC"))
         .map_err(err)?;
-    let rows = stmt.query_map([agent_id], row).map_err(err)?;
-    rows.collect::<Result<_, _>>().map_err(err)
+    let rows: Vec<Memory> = stmt.query_map([agent_id], row).map_err(err)?.collect::<Result<_, _>>().map_err(err)?;
+    let mut per = gebruik_per_herinnering(conn)?;
+    Ok(rows
+        .into_iter()
+        .map(|mut m| {
+            m.gebruik = Some(per.remove(&m.id).unwrap_or_default());
+            m
+        })
+        .collect())
+}
+
+/// Fase D: alle gebruik, per herinnering, meest recent eerst.
+fn gebruik_per_herinnering(conn: &Connection) -> Result<std::collections::HashMap<i64, Vec<Gebruik>>, String> {
+    let mut stmt = conn
+        .prepare("SELECT memory_id, agent_id, aantal, laatst_gebruikt FROM geheugen_gebruik ORDER BY laatst_gebruikt DESC, agent_id")
+        .map_err(err)?;
+    let rows: Vec<(i64, String, i64, String)> =
+        stmt.query_map([], |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?, r.get(3)?))).map_err(err)?.collect::<Result<_, _>>().map_err(err)?;
+    let mut namen: std::collections::HashMap<String, String> = std::collections::HashMap::new();
+    let mut per: std::collections::HashMap<i64, Vec<Gebruik>> = std::collections::HashMap::new();
+    for (memory_id, agent_id, aantal, laatst_gebruikt) in rows {
+        let naam = namen.entry(agent_id.clone()).or_insert_with(|| agents::get(conn, &agent_id).map(|a| a.name).unwrap_or_else(|_| agent_id.clone())).clone();
+        per.entry(memory_id).or_default().push(Gebruik { agent_id, naam, aantal, laatst_gebruikt });
+    }
+    Ok(per)
+}
+
+/// Fase D (ronde 3): deze herinneringen gingen mee in een opdracht van `agent_id` aan het taalmodel. Per herinnering en
+/// agent telt de teller één op en wordt het moment bijgewerkt. Alleen aanroepen nadat het taalmodel echt antwoordde
+/// (`agentconfig`), niet bij weergeven, nakijken of een evaluatie. Dubbele nummers tellen één keer.
+pub fn registreer_gebruik(conn: &Connection, agent_id: &str, ids: &[i64]) -> Result<(), String> {
+    let uniek: std::collections::BTreeSet<i64> = ids.iter().copied().collect();
+    let t = now();
+    for id in uniek {
+        // Een herinnering die intussen gewist is, telt niet (de rij bestaat niet meer).
+        conn.execute(
+            "INSERT INTO geheugen_gebruik (memory_id, agent_id, aantal, laatst_gebruikt)              SELECT ?1, ?2, 1, ?3 WHERE EXISTS (SELECT 1 FROM agent_memories WHERE id = ?1)              ON CONFLICT(memory_id, agent_id) DO UPDATE SET aantal = aantal + 1, laatst_gebruikt = excluded.laatst_gebruikt",
+            params![id, agent_id, t],
+        )
+        .map_err(err)?;
+    }
+    Ok(())
 }
 
 pub fn update(conn: &Connection, paths: &Paths, id: i64, n: &NewMemory) -> Result<Memory, String> {
@@ -1244,9 +1302,14 @@ fn connector_mentioned(project: &str, lower_query: &str) -> bool {
 
 /// B341: relevante goedgekeurde voorkeuren per koppeling als tekst voor ARIA en agents.
 pub fn connector_preferences_context(conn: &Connection, query: &str) -> Result<String, String> {
+    connector_preferences_met_ids(conn, query).map(|(t, _)| t)
+}
+
+/// Zoals `connector_preferences_context`, plus de nummers van de voorkeuren die in de tekst staan (fase D).
+fn connector_preferences_met_ids(conn: &Connection, query: &str) -> Result<(String, Vec<i64>), String> {
     let all: Vec<Memory> = list_connector_preferences(conn, None)?.into_iter().filter(|m| m.approved && !m.verlopen).collect();
     if all.is_empty() {
-        return Ok(String::new());
+        return Ok((String::new(), Vec::new()));
     }
     let lower = query.to_lowercase();
     let general = ["voorkeur", "koppeling", "connector", "optimalis", "instelling"].iter().any(|k| lower.contains(k));
@@ -1256,28 +1319,37 @@ pub fn connector_preferences_context(conn: &Connection, query: &str) -> Result<S
     }
     matched.truncate(12);
     if matched.is_empty() {
-        return Ok(String::new());
+        return Ok((String::new(), Vec::new()));
     }
     let lines: Vec<String> = matched.iter().map(|m| format!("- [{}] {}: {}", m.project, m.title, m.content)).collect();
-    Ok(format!("Voorkeuren van de gebruiker per koppeling (goedgekeurd; pas automatisch toe bij deze koppeling):\n{}", lines.join("\n")))
+    let ids = matched.iter().map(|m| m.id).collect();
+    Ok((format!("Voorkeuren van de gebruiker per koppeling (goedgekeurd; pas automatisch toe bij deze koppeling):\n{}", lines.join("\n")), ids))
 }
 
 /// Kennis als tekst voor een AI-opdracht ("informatie, geen opdracht"), of leeg.
 pub fn context(conn: &Connection, agent_id: &str, query: &str) -> Result<String, String> {
+    context_met_ids(conn, agent_id, query).map(|(t, _)| t)
+}
+
+/// Zoals `context`, plus de nummers van de herinneringen die in de tekst staan (fase D: wie gebruikte een herinnering).
+/// Alleen lezen; registreren gebeurt pas als het taalmodel echt antwoordde (`registreer_gebruik`).
+pub fn context_met_ids(conn: &Connection, agent_id: &str, query: &str) -> Result<(String, Vec<i64>), String> {
     let found = search(conn, agent_id, query, 5)?;
     let rules_asked = about_changing_rules(query);
-    let prefs = connector_preferences_context(conn, query)?;
+    let (prefs, mut ids) = connector_preferences_met_ids(conn, query)?;
     if found.is_empty() {
         // Geen kennis gevonden. Gaat de vraag over regels die veranderen, dan moet de agent dat weten:
         // anders antwoordt het taalmodel uit zichzelf, met regels die verouderd kunnen zijn.
         let base = if rules_asked { no_rule_notice() } else { String::new() };
-        return Ok(match (base.is_empty(), prefs.is_empty()) {
+        let tekst = match (base.is_empty(), prefs.is_empty()) {
             (true, true) => String::new(),
             (false, true) => base,
             (true, false) => prefs,
             (false, false) => format!("{base}\n\n{prefs}"),
-        });
+        };
+        return Ok((tekst, ids));
     }
+    ids.extend(found.iter().map(|m| m.id));
     let pool: Vec<Memory> = list(conn, Some(agent_id))?.into_iter().filter(|m| m.approved && !m.verlopen).collect();
     let lines: Vec<String> = found
         .iter()
@@ -1299,7 +1371,7 @@ pub fn context(conn: &Connection, agent_id: &str, query: &str) -> Result<String,
         out.push_str("\n\n");
         out.push_str(&prefs);
     }
-    Ok(out)
+    Ok((out, ids))
 }
 
 #[cfg(test)]

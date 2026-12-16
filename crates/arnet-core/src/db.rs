@@ -1967,8 +1967,25 @@ pub const SCHEMA_V90: &str = "";
 /// "verlopen" en kan de gebruiker haar verlengen of wissen. De kolom komt erbij met `add_column_once`.
 pub const SCHEMA_V91: &str = "";
 
+/// V92 (ARIA's wensen ronde 3, fase D): (1) welke agent een herinnering gebruikte: per herinnering en agent één regel met
+/// een teller en het laatste moment (UTC), geen logboek van elke keer; weg met de herinnering. (2) Meldingen in de
+/// briefing die hooguit één keer per week mogen komen (stille week): per soort de lokale dag van de laatste melding.
+pub const SCHEMA_V92: &str = "
+CREATE TABLE IF NOT EXISTS geheugen_gebruik (
+    memory_id       INTEGER NOT NULL REFERENCES agent_memories(id) ON DELETE CASCADE,
+    agent_id        TEXT NOT NULL,
+    aantal          INTEGER NOT NULL DEFAULT 0,
+    laatst_gebruikt TEXT NOT NULL,
+    PRIMARY KEY (memory_id, agent_id)
+);
+CREATE TABLE IF NOT EXISTS briefing_meldingen (
+    sleutel     TEXT PRIMARY KEY,
+    dag         TEXT NOT NULL
+);
+";
+
 /// Nieuwste databaseversie.
-pub const LATEST: i64 = 91;
+pub const LATEST: i64 = 92;
 
 const SCHEMA_V46: &str = "
 CREATE TABLE IF NOT EXISTS todos (
@@ -2423,6 +2440,10 @@ fn migrate_locked(conn: &Connection) -> Result<(), String> {
         add_column_once(conn, "agent_memories", "geldig_tot", "TEXT")?;
         conn.execute_batch(&format!("{SCHEMA_V91} PRAGMA user_version = 91;")).map_err(err)?;
     }
+    if version < 92 {
+        // Wie gebruikte een herinnering, en meldingen die één keer per week mogen komen (fase D).
+        conn.execute_batch(&format!("{SCHEMA_V92} PRAGMA user_version = 92;")).map_err(err)?;
+    }
     Ok(())
 }
 
@@ -2660,6 +2681,28 @@ mod tests {
             .query_row("SELECT content, geldig_tot, (SELECT user_version FROM pragma_user_version) FROM agent_memories WHERE title = 'Oude herinnering'", [], |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?)))
             .unwrap();
         assert_eq!((inhoud.as_str(), tot, versie, kolom(&v90)), ("De winkel heet Zonnig", None, LATEST, 1), "V91: oude herinnering blijft, zonder einddatum");
+        // V92 (fase D): een database van versie 91 met een herinnering; na de upgrade staat die er nog, nog door niemand
+        // gebruikt, en is er nog geen weekmelding.
+        let v91 = open_in_memory().unwrap();
+        v91.execute(
+            "INSERT INTO agent_memories (agent_id, kind, title, content, source, approved, created_by, created_at, updated_at) \
+             VALUES (NULL, 'voorkeur', 'Oude voorkeur', 'Altijd tutoyeren', 'gebruiker', 1, 'gebruiker', '2026-10-20T10:00:00', '2026-10-20T10:00:00')",
+            [],
+        )
+        .unwrap();
+        v91.execute_batch("DROP TABLE geheugen_gebruik; DROP TABLE briefing_meldingen; PRAGMA user_version = 91;").unwrap();
+        migrate(&v91).unwrap();
+        let (oud, gebruik, meldingen, versie): (String, i64, i64, i64) = v91
+            .query_row(
+                "SELECT content, (SELECT COUNT(*) FROM geheugen_gebruik), (SELECT COUNT(*) FROM briefing_meldingen), (SELECT user_version FROM pragma_user_version) \
+                 FROM agent_memories WHERE title = 'Oude voorkeur'",
+                [],
+                |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?, r.get(3)?)),
+            )
+            .unwrap();
+        assert_eq!((oud.as_str(), gebruik, meldingen, versie), ("Altijd tutoyeren", 0, 0, LATEST), "V92: herinnering blijft, nog niet gebruikt");
+        let gebruik_fase3: i64 = conn.query_row("SELECT COUNT(*) FROM geheugen_gebruik", [], |r| r.get(0)).unwrap();
+        assert_eq!(gebruik_fase3, 0, "V92: tabel bestaat ook na upgrade vanaf fase 3");
         // V86 (fase A): bestaande testgevallen blijven antwoordgevallen.
         let mode_col: bool = conn.query_row("SELECT EXISTS(SELECT 1 FROM pragma_table_info('eval_cases') WHERE name = 'mode')", [], |r| r.get(0)).unwrap();
         assert!(mode_col, "eval_cases.mode ontbreekt na de upgrade");

@@ -5343,7 +5343,9 @@ Map: ${folder ?? "~"}
     },
     async memoryList(agentId) {
       const own = memories.filter((m) => m.agent_id === null || m.agent_id === agentId);
-      return own.sort((a, b) => Number(a.approved) - Number(b.approved) || b.id - a.id).map(memView);
+      // Fase D (zelfde als `geheugen::list`): wie gebruikte de herinnering. De demo heeft geen echte AI, dus geen enkele agent
+      // stuurde een herinnering naar een taalmodel: eerlijk "nog niet gebruikt" (lege lijst), geen verzonnen tellers.
+      return own.sort((a, b) => Number(a.approved) - Number(b.approved) || b.id - a.id).map((m) => ({ ...memView(m), gebruik: [] }));
     },
     async memoryAdd(n) {
       checkMemory(n);

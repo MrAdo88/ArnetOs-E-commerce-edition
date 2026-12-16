@@ -141,6 +141,15 @@ export function MemoryTab({ agent }: { agent: Agent }) {
         {ruleStale(m.checked_at) && ` · langer dan ${RULE_STALE_DAYS} dagen geleden: agents gebruiken deze regel niet meer als feit`}
         {m.geldig_tot && !m.verlopen && ` · ${t("memory.validUntilShort", { date: m.geldig_tot })}`}
       </div>
+      {m.approved && m.gebruik && (
+        <div className="card-note" title={t("memory.usedHint")}>
+          {m.gebruik.length === 0
+            ? t("memory.usedNever")
+            : t("memory.usedBy", {
+                list: m.gebruik.map((g) => t("memory.usedItem", { name: g.naam, count: String(g.aantal), when: formatDateTime(g.laatst_gebruikt) })).join(", "),
+              })}
+        </div>
+      )}
       {m.verlopen && m.geldig_tot && (
         <div className="stack">
           <p className="card-note">{t("memory.expiredNote", { date: m.geldig_tot })}</p>
