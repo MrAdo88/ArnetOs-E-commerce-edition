@@ -136,3 +136,11 @@ dagelijkse briefing als er voorstellen binnen 5 dagen vervallen ("zeg 'loop de g
 ARIA en de agents haar niet meer en staat ze in Geheugen als verlopen, met verlengen of wissen. Bij twijfel over de datum geen
 einddatum, en ARIA zegt dat. Nog niet: zien welke specialisten een herinnering gebruikten, leren van opnieuw vragen of inkorten,
 automatisering voorstellen bij een patroon en een stille week opmerken.
+
+**Status fase D (B554, 16 december 2026): gebouwd op de werktak `claude/aria-wensen-d`, nog niet samengevoegd.** (1) In Geheugen
+staat per herinnering welke agents haar gebruikten (hoe vaak, wanneer laatst), of "nog door geen enkele agent gebruikt"; het telt
+alleen als de herinnering echt naar het taalmodel ging. (2) Zeg je "ik bedoelde …" of vraag je kort daarna vrijwel hetzelfde
+opnieuw met een paar woorden erbij, dan stelt ARIA één voorkeur voor (wacht op jouw ja, nooit dubbel). (3) De briefing merkt
+een stille week op (geen bestellingen terwijl er normaal wel zijn), maar meldt eerst "koppeling controleren" als de
+winkelkoppeling stuk of verouderd is; één keer per week, alleen Shopify. Nog niet: leren van inkorten en automatisering
+voorstellen bij een patroon.
