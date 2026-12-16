@@ -4428,6 +4428,27 @@ export interface AriaWebResearch {
   opgehaald: string;
 }
 /** Terugkijken en zoeken in eerdere gesprekken en uitkomsten (alleen lezen binnen ARNET). */
+/** B514: de status van een sessie (stipje naast de naam in de linkerkolom). */
+export type SessieStatusSoort = "bezig" | "goedkeuring" | "ongelezen" | "stil";
+export interface SessieStatus {
+  id: number;
+  status: SessieStatusSoort;
+  /** Waar de sessie op jouw klik wacht (alleen bij "goedkeuring"). */
+  wacht: string;
+}
+/** B514: het korte, gedeelde geheugen van een sessie, dat elke andere sessie mag lezen. */
+export interface SessieGeheugen {
+  id: number;
+  titel: string;
+  agent_id: string;
+  /** De laatste vraag van de gebruiker (kort). */
+  bezig_met: string;
+  /** Waar hij op wacht, of het begin van het laatste antwoord (kort). */
+  laatste_stap: string;
+  status: SessieStatusSoort;
+  bijgewerkt: string;
+}
+
 export interface PastConversationHit {
   conversation_id: number;
   title: string;
@@ -4576,12 +4597,12 @@ export interface AgentBulkResult {
   kept: string[];
   unchanged: string[];
 }
-/** B514: een agent instellen vanuit de chat met ARIA (zie crates/arnet-core/src/aria_instellingen.rs). */
+/** B515: een agent instellen vanuit de chat met ARIA (zie crates/arnet-core/src/aria_instellingen.rs). */
 export type AgentWijziging =
   | { soort: "recht"; gereedschap: string; handeling: string; aan: boolean }
   | { soort: "profiel"; profiel: string }
   | { soort: "model"; aanbieder: string; model: string };
-/** B514 stap 3: opdracht om ontbrekende Shopify-rechten aan te zetten (crates/arnet-core/src/winkelrechten.rs). */
+/** B515 stap 3: opdracht om ontbrekende Shopify-rechten aan te zetten (crates/arnet-core/src/winkelrechten.rs). */
 export interface ShopifyRechtOpdracht {
   agent_id: string;
   agent: string;

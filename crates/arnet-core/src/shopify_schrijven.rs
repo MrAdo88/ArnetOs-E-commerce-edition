@@ -80,7 +80,7 @@ fn description_html(text: &str) -> String {
 
 /// Voorstel: product als concept in Shopify. Komt als goedkeuringskaart; er gebeurt nog niets.
 #[allow(clippy::too_many_arguments)]
-/// B514: munteenheid van de gekoppelde winkel volgens de laatste synchronisatie (standaard EUR).
+/// B515: munteenheid van de gekoppelde winkel volgens de laatste synchronisatie (standaard EUR).
 pub fn shop_currency(conn: &Connection) -> String {
     conn.query_row("SELECT currency FROM shopify_sync WHERE id = 1", [], |r| r.get::<_, Option<String>>(0))
         .ok()
@@ -129,7 +129,7 @@ pub fn propose_product(conn: &Connection, paths: &Paths, settings: &Settings, ag
     }
     let price_text = cents.map(|c| format!("{}.{:02}", c / 100, c % 100));
     let payload = json!({ "title": title, "description": description.trim(), "price": price_text, "images": images, "tags": tags });
-    // B514: Shopify zet het getal in de munteenheid van de winkel; nooit stil omrekenen, wel zeggen welke dat is.
+    // B515: Shopify zet het getal in de munteenheid van de winkel; nooit stil omrekenen, wel zeggen welke dat is.
     let currency = shop_currency(conn);
     let detail = format!(
         "Als CONCEPT in Shopify (niet zichtbaar voor klanten): {title} · prijs {} · {} foto('s){}{}{}",
@@ -761,7 +761,7 @@ mod tests {
     }
 
     #[test]
-    fn b514_zonder_schrijfrecht_wacht_het_en_gaat_vanzelf_door_als_het_recht_er_is() {
+    fn b515_zonder_schrijfrecht_wacht_het_en_gaat_vanzelf_door_als_het_recht_er_is() {
         let (_d, p, conn) = setup();
         let s = Settings { shopify_shop: "mijnwinkel".into(), ..Settings::default() };
         // De laatste controle zei: alleen lezen.
@@ -790,7 +790,7 @@ mod tests {
     }
 
     #[test]
-    fn b514_prijs_in_de_munteenheid_van_de_winkel_zonder_omrekenen() {
+    fn b515_prijs_in_de_munteenheid_van_de_winkel_zonder_omrekenen() {
         let (_d, p, conn) = setup();
         let s = Settings { shopify_shop: "mijnwinkel".into(), ..Settings::default() };
         let eur = propose_product(&conn, &p, &s, AGENT_ID, "TEST A", "", "49,95", &[], &[]).unwrap();
@@ -802,7 +802,7 @@ mod tests {
     }
 
     #[test]
-    fn b514_shopify_weigert_om_rechten_dan_wachten_in_plaats_van_mislukt() {
+    fn b515_shopify_weigert_om_rechten_dan_wachten_in_plaats_van_mislukt() {
         let (_d, p, conn) = setup();
         let s = Settings { shopify_shop: "mijnwinkel".into(), ..Settings::default() };
         let a = propose_product(&conn, &p, &s, AGENT_ID, "TEST Sjaal", "", "", &[], &[]).unwrap();

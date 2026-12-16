@@ -1,4 +1,4 @@
-//! B514: agents instellen vanuit de chat met ARIA ("geef de Shopify-agent schrijfrechten voor apps",
+//! B515: agents instellen vanuit de chat met ARIA ("geef de Shopify-agent schrijfrechten voor apps",
 //! "zet de marketing-agent op beperkt", "gebruik anthropic claude-opus-5-5 voor de Shopify-agent").
 //!
 //! Altijd in twee stappen:

@@ -682,7 +682,7 @@ fn agent_apply_preset(agent_id: Option<String>, preset: String) -> Result<arnet_
     }
 }
 
-/// B514: een agent instellen vanuit de chat met ARIA. Zonder `confirmed` alleen laten zien wat er verandert; met
+/// B515: een agent instellen vanuit de chat met ARIA. Zonder `confirmed` alleen laten zien wat er verandert; met
 /// `confirmed` (de knop Bevestigen) via dezelfde route als het scherm Agents (nieuwe versie, terug te zetten).
 #[tauri::command]
 fn aria_agent_wijzigen(agent: String, change: arnet_core::aria_instellingen::Wijziging, confirmed: bool) -> Result<arnet_core::aria_instellingen::Uitkomst, String> {
@@ -694,7 +694,7 @@ fn aria_agent_wijzigen(agent: String, change: arnet_core::aria_instellingen::Wij
     }
 }
 
-/// B514 stap 3: de opdracht om ontbrekende Shopify-rechten aan te zetten (maakt nog geen werk; dat doet de app via
+/// B515 stap 3: de opdracht om ontbrekende Shopify-rechten aan te zetten (maakt nog geen werk; dat doet de app via
 /// `work_create`, zoals bij elke opdracht van ARIA aan een agent).
 #[tauri::command]
 fn aria_shopify_recht_opdracht(rechten: Vec<String>) -> Result<arnet_core::winkelrechten::RechtOpdracht, String> {
@@ -2347,6 +2347,47 @@ async fn assistant_set_werkmap(id: i64, map: String) -> Result<arnet_core::assis
     .await
 }
 
+/// B514: de status van alle sessies (stipjes in de linkerkolom: bezig, wacht op klik, ongelezen).
+#[tauri::command]
+async fn sessie_statussen() -> Result<Vec<arnet_core::sessiegeheugen::SessieStatus>, String> {
+    let p = paths()?;
+    blocking(move || arnet_core::sessiegeheugen::statussen(&db::open(&p)?)).await
+}
+
+/// B514: het scherm meldt wat het voor een sessie doet (nog stappen uitvoeren, wachten op jouw klik).
+#[tauri::command]
+async fn sessie_melden(id: i64, bezig: bool, wacht: String) -> Result<arnet_core::sessiegeheugen::SessieStatus, String> {
+    let p = paths()?;
+    blocking(move || arnet_core::sessiegeheugen::melden(&db::open(&p)?, id, bezig, &wacht)).await
+}
+
+/// B514: je hebt de sessie open: het nieuwe antwoord is gelezen.
+#[tauri::command]
+async fn sessie_gelezen(id: i64) -> Result<arnet_core::sessiegeheugen::SessieStatus, String> {
+    let p = paths()?;
+    blocking(move || arnet_core::sessiegeheugen::gelezen(&db::open(&p)?, id)).await
+}
+
+/// B514: het gedeelde sessiegeheugen van de andere sessies (titel, waar ze mee bezig zijn, laatste stap, status).
+#[tauri::command]
+async fn sessie_geheugen_overzicht(behalve: Option<i64>) -> Result<Vec<arnet_core::sessiegeheugen::SessieGeheugen>, String> {
+    let p = paths()?;
+    blocking(move || arnet_core::sessiegeheugen::overzicht(&db::open(&p)?, behalve, 20)).await
+}
+
+/// B514: ARIA leest het verloop van een andere sessie (handeling `sessie_lezen`). Alleen lezen, met een regel in het logboek.
+#[tauri::command]
+async fn sessie_lezen(id: i64, eigen: Option<i64>) -> Result<String, String> {
+    let p = paths()?;
+    blocking(move || {
+        arnet_core::aria_acties::check(&p, &store::load_settings(&p)?, "lezen")?;
+        let tekst = arnet_core::sessiegeheugen::lees(&db::open(&p)?, id, eigen)?;
+        let _ = arnet_core::aria_acties::record(&p, "lezen", &format!("andere sessie {id} (alleen lezen)"), "gelukt", "");
+        Ok(tekst)
+    })
+    .await
+}
+
 /// B420: een bestaande map kiezen voor een lokale sessie (het systeemvenster; er wordt nog niets gekoppeld).
 #[tauri::command]
 async fn werkmap_kiezen(app: tauri::AppHandle) -> Result<Option<String>, String> {
@@ -3605,6 +3646,11 @@ pub fn run() {
             assistant_set_model,
             assistant_new_local,
             assistant_set_werkmap,
+            sessie_statussen,
+            sessie_melden,
+            sessie_gelezen,
+            sessie_geheugen_overzicht,
+            sessie_lezen,
             werkmap_basis,
             werkmap_kiezen,
             werkmap_openen,

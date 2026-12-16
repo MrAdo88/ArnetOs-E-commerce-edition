@@ -1931,9 +1931,9 @@ CREATE TABLE IF NOT EXISTS afwijs_patronen (
 );
 ";
 
-/// V88 (B514): een goedgekeurde winkelactie kan wachten tot de winkel het nodige recht geeft (`wacht_op_recht`).
+/// V89 (B515): een goedgekeurde winkelactie kan wachten tot de winkel het nodige recht geeft (`wacht_op_recht`).
 /// SQLite kan een CHECK niet aanpassen: de tabel wordt opnieuw gemaakt met dezelfde kolommen en gegevens.
-pub const SCHEMA_V88: &str = "
+pub const SCHEMA_V89: &str = "
 CREATE TABLE app_actions_new (
     id          INTEGER PRIMARY KEY,
     app         TEXT NOT NULL,
@@ -1956,7 +1956,7 @@ ALTER TABLE app_actions_new RENAME TO app_actions;
 ";
 
 /// Nieuwste databaseversie.
-pub const LATEST: i64 = 88;
+pub const LATEST: i64 = 89;
 
 const SCHEMA_V46: &str = "
 CREATE TABLE IF NOT EXISTS todos (
@@ -2391,7 +2391,11 @@ fn migrate_locked(conn: &Connection) -> Result<(), String> {
         conn.execute_batch(&format!("{SCHEMA_V87} PRAGMA user_version = 87;")).map_err(err)?;
     }
     if version < 88 {
-        conn.execute_batch(&format!("{SCHEMA_V88} PRAGMA user_version = 88;")).map_err(err)?;
+        // B514: status per sessie (stipjes in de linkerkolom) en wat je al gelezen hebt; bestaande sessies gelden als gelezen.
+        conn.execute_batch(&format!("{} PRAGMA user_version = 88;", crate::sessiegeheugen::SCHEMA)).map_err(err)?;
+    }
+    if version < 89 {
+        conn.execute_batch(&format!("{SCHEMA_V89} PRAGMA user_version = 89;")).map_err(err)?;
     }
     Ok(())
 }

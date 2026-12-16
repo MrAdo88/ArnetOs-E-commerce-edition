@@ -67,7 +67,7 @@ pub fn store(conn: &Connection, platform: &str, scopes: Result<&[String], &str>)
     Ok(())
 }
 
-/// B514: welke Shopify-rechten een winkelactie nodig heeft (soort uit `app_actions.kind`).
+/// B515: welke Shopify-rechten een winkelactie nodig heeft (soort uit `app_actions.kind`).
 pub fn shopify_nodig(kind: &str) -> &'static [&'static str] {
     match kind {
         crate::shopify_schrijven::KIND | "prijs" | "status" => &["write_products"],
@@ -76,7 +76,7 @@ pub fn shopify_nodig(kind: &str) -> &'static [&'static str] {
     }
 }
 
-/// B514: rechten die volgens de laatst gelukte controle zeker ontbreken. Leeg = aanwezig, of (nog) onbekend.
+/// B515: rechten die volgens de laatst gelukte controle zeker ontbreken. Leeg = aanwezig, of (nog) onbekend.
 pub fn bekend_ontbrekend(conn: &Connection, nodig: &[&str]) -> Result<Vec<String>, String> {
     let Some((Some(scopes), _, _)) = stored(conn, "shopify")? else {
         return Ok(Vec::new());
@@ -84,15 +84,15 @@ pub fn bekend_ontbrekend(conn: &Connection, nodig: &[&str]) -> Result<Vec<String
     Ok(nodig.iter().filter(|n| !scopes.iter().any(|s| s == *n)).map(|n| n.to_string()).collect())
 }
 
-/// B514: wanneer de Shopify-rechten het laatst gecontroleerd zijn (gelukt of niet).
+/// B515: wanneer de Shopify-rechten het laatst gecontroleerd zijn (gelukt of niet).
 pub fn laatst_gecontroleerd(conn: &Connection) -> Result<Option<String>, String> {
     Ok(stored(conn, "shopify")?.map(|(_, _, at)| at))
 }
 
-/// B514 stap 3: Shopify-rechten die ARIA mag laten aanzetten (alleen wat ARNET zelf gebruikt).
+/// B515 stap 3: Shopify-rechten die ARIA mag laten aanzetten (alleen wat ARNET zelf gebruikt).
 pub const SHOPIFY_REGELBAAR: [&str; 5] = ["read_products", "read_orders", "read_inventory", "write_products", "write_inventory"];
 
-/// B514 stap 3: een opdracht om ontbrekende Shopify-rechten aan te zetten in het Dev Dashboard.
+/// B515 stap 3: een opdracht om ontbrekende Shopify-rechten aan te zetten in het Dev Dashboard.
 #[derive(Clone, Debug, PartialEq, Serialize)]
 pub struct RechtOpdracht {
     pub agent_id: String,
@@ -102,7 +102,7 @@ pub struct RechtOpdracht {
     pub beschrijving: String,
 }
 
-/// B514 stap 3: maakt de opdracht (nog geen werk). Kiest de Shopify-agent als die programma's mag bedienen, anders
+/// B515 stap 3: maakt de opdracht (nog geen werk). Kiest de Shopify-agent als die programma's mag bedienen, anders
 /// een andere agent die dat mag. Rechten buiten [`SHOPIFY_REGELBAAR`] worden geweigerd; leeg = wat volgens de laatste
 /// controle ontbreekt van write_products en write_inventory.
 pub fn shopify_recht_opdracht(conn: &Connection, settings: &Settings, gevraagd: &[String]) -> Result<RechtOpdracht, String> {
@@ -328,7 +328,7 @@ mod tests {
     }
 
     #[test]
-    fn b514_opdracht_om_een_shopify_recht_aan_te_zetten() {
+    fn b515_opdracht_om_een_shopify_recht_aan_te_zetten() {
         let (_d, p, conn) = setup();
         let mut s = Settings { computer_control: true, ..shop() };
         store(&conn, "shopify", Ok(&["read_products".to_string(), "write_inventory".to_string()])).unwrap();
