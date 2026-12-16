@@ -3629,6 +3629,7 @@ pub fn run() {
                 arnet_core::spraak_kroko::KROKO.stop();
                 arnet_core::spraak_onderbreken::VAD_LIVE.stop();
                 arnet_core::spraak::piper_worker::stop();
+                arnet_core::spraak_voxtream::worker::stop();
             }
         });
 }

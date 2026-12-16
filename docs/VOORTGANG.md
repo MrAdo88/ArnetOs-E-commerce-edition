@@ -18,6 +18,14 @@ Legenda: ✅ klaar · 🔄 bezig · ⏳ nog niet gestart · ⛔ geblokkeerd
 
 
 
+## VoXtream3 als extra lokale stem (B513) (16-12)
+
+✅ Op verzoek van de founder ("installeer voxtream3 in arnet os"). VoXtream3 (KTH, 80 talen, stem van een kort voorbeeld) staat in Voice Studio naast Piper en Supertonic 3, met een Nederlandse vrouwen- en mannenstem (voorbeelden uit FLEURS, CC BY 4.0, vaste revisie + SHA-256).
+- **Licentie:** code MIT, **modelgewichten CC BY-NC 4.0 — alleen niet-commercieel gebruik.** Dat staat bij de knop, bij elke stem, in het logboek en in de keuzelijst.
+- **Installeren na een klik:** ARNET maakt een eigen Python-omgeving in `voxtream/venv` (Python 3.10–3.13 van de computer nodig; anders een eerlijke melding), met vaste versies (`voxtream 0.3.0`, `torch 2.8.0` voor de processor, `llama-cpp-python 0.3.18`), en spreekt één proefzin uit; pas dan geldt de stem als geïnstalleerd (ongeveer 3 GB).
+- **Twee valkuilen opgelost:** `llama-cpp-python` 0.3.30 en 0.3.38 gebruiken AVX-512 en stoppen op een i7-10510U meteen (`0xc000001d`); 0.3.18 gebruikt alleen AVX2. En VoXtream3 eiste een los `espeak-ng`-programma; ARNET gebruikt nu de espeak-ng-bibliotheek die in `espeakng-loader` zit.
+- **Gemeten op deze laptop (processor 100% bezet door andere builds):** model laden 120 s, daarna 56–76 s per zin van 2–5 s geluid. Whisper verstond de proefzin goed ("Hallo, ik ben Arya. Deze stem werkt."). VoXtream3 is hier dus veel trager dan Piper of Supertonic 3; eerder geschikt voor voice-overs dan voor snelle gesprekken.
+
 ## Dark Horse-nulmeting: 7B vs 14B & live rollen-routetest (B510, ARNET-modellen fase 7) (15-12)
 
 ✅ Gemeten op de eigen laptop (72 lokale modelaanroepen op 100% processor + live `arnet_rollen_real_model`, € 0, `ai_local_only = true`; nog geen Dark Horse-model getraind of uitgebracht).

@@ -2073,6 +2073,8 @@ export function createMockBackend(
     { id: "supertonic-m1", label: "Supertonic 3 · M1 (NL/EN/AR, man)", lang: "multi", size: 128_774_318, license: "OpenRAIL-M" },
     { id: "supertonic-m2", label: "Supertonic 3 · M2 (NL/EN/AR, man)", lang: "multi", size: 128_774_318, license: "OpenRAIL-M" },
     { id: "supertonic-m3", label: "Supertonic 3 · M3 (NL/EN/AR, man)", lang: "multi", size: 128_774_318, license: "OpenRAIL-M" },
+    { id: "voxtream3-nl-vrouw", label: "VoXtream3 · Nederlands, vrouw (80 talen, niet-commercieel)", lang: "multi", size: 3_000_000_000, license: "CC BY-NC 4.0 (alleen niet-commercieel)" },
+    { id: "voxtream3-nl-man", label: "VoXtream3 · Nederlands, man (80 talen, niet-commercieel)", lang: "multi", size: 3_000_000_000, license: "CC BY-NC 4.0 (alleen niet-commercieel)" },
   ];
   const CHECKLIST = [
     "Licht en camera getest",
@@ -8485,8 +8487,8 @@ Map: ${folder ?? "~"}
         ...DEMO_VOICES.map((v) => ({ ...v, installed: installedVoices.has(v.id) })),
         ...customVoices.map((v) => ({ ...v, installed: true })),
       ];
-      const hasSupertonic = [...installedVoices].some((id) => id.startsWith("supertonic-"));
-      const hasPiperVoice = voices.some((v) => v.installed && !v.id.startsWith("supertonic-"));
+      const hasSupertonic = [...installedVoices].some((id) => (id.startsWith("supertonic-") || id.startsWith("voxtream3-")));
+      const hasPiperVoice = voices.some((v) => v.installed && !v.id.startsWith("supertonic-") && !v.id.startsWith("voxtream3-"));
       return {
         stt_program: true,
         stt_models,
@@ -8543,6 +8545,9 @@ Map: ${folder ?? "~"}
       if (id.startsWith("supertonic-")) {
         DEMO_VOICES.filter((x) => x.id.startsWith("supertonic-")).forEach((x) => installedVoices.add(x.id));
         append("Stemmodel Supertonic 3 geïnstalleerd", "controlesom klopt (OpenRAIL-M)");
+      } else if (id.startsWith("voxtream3-")) {
+        DEMO_VOICES.filter((x) => x.id.startsWith("voxtream3-")).forEach((x) => installedVoices.add(x.id));
+        append("Stemmodel VoXtream3 geïnstalleerd", "versie 0.3.0, proefzin gelukt; licentie CC BY-NC 4.0 (alleen niet-commercieel)");
       } else {
         installedVoices.add(id);
         append("Stem geïnstalleerd", `${v.label} (controlesom klopt)`);
@@ -8570,6 +8575,11 @@ Map: ${folder ?? "~"}
       if (id.startsWith("supertonic-")) {
         DEMO_VOICES.filter((x) => x.id.startsWith("supertonic-")).forEach((x) => installedVoices.delete(x.id));
         append("Stemmodel Supertonic 3 verwijderd", "alle Supertonic 3-stemmen");
+        return;
+      }
+      if (id.startsWith("voxtream3-")) {
+        DEMO_VOICES.filter((x) => x.id.startsWith("voxtream3-")).forEach((x) => installedVoices.delete(x.id));
+        append("Stemmodel VoXtream3 verwijderd", "Python-omgeving, model en stemvoorbeelden");
         return;
       }
       installedVoices.delete(id);
@@ -8762,8 +8772,8 @@ Map: ${folder ?? "~"}
       return { text, model: useParakeet ? "parakeet" : settings.voice_stt_model || [...installedModels][0] || "base", engine: useParakeet ? "sherpa-parakeet" : "demo", ms: 0, fallback, vad: vadInstalled ? "silero" : "", corrected_from: "", online };
     },
     async voiceSpeak(text, voice, speed) {
-      const hasSupertonic = [...installedVoices].some((id) => id.startsWith("supertonic-"));
-      const hasPiperVoice = [...installedVoices].some((id) => !id.startsWith("supertonic-")) || customVoices.length > 0;
+      const hasSupertonic = [...installedVoices].some((id) => (id.startsWith("supertonic-") || id.startsWith("voxtream3-")));
+      const hasPiperVoice = [...installedVoices].some((id) => !id.startsWith("supertonic-") && !id.startsWith("voxtream3-")) || customVoices.length > 0;
       if (!((piperInstalled && hasPiperVoice) || hasSupertonic)) throw "Voorlezen is nog niet ingesteld: download eerst de stemmotor en een stem";
       if (!text.trim()) throw "Er is geen tekst om voor te lezen";
       void voice;

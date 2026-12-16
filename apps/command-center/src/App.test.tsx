@@ -3086,6 +3086,24 @@ describe("Command Center", () => {
     await waitFor(async () => expect((await backend.weergaveGet()).voice_id).toBe("supertonic-m1"));
   });
 
+  it("Voice Studio: VoXtream3 na een klik installeren, met de niet-commerciële licentie zichtbaar, en kiezen (B513)", async () => {
+    const backend = createMockBackend();
+    render(<App backend={backend} />);
+    await screen.findByText("Systeemstatus");
+    nav("Voice Studio");
+    const box = within(await screen.findByRole("group", { name: "Snelheid van gesprekken" }));
+    expect(box.getByText(/alleen voor niet-commercieel gebruik/)).toBeTruthy();
+    expect((await backend.voiceStatus()).voices.find((v) => v.id === "voxtream3-nl-vrouw")?.installed).toBe(false);
+    fireEvent.click(box.getByRole("button", { name: /VoXtream3 installeren/ }));
+    await waitFor(async () => expect((await backend.voiceStatus()).voices.find((v) => v.id === "voxtream3-nl-man")?.installed).toBe(true));
+    expect((await backend.voiceStatus()).tts_ready).toBe(true);
+    const voiceSelect = box.getByLabelText("Lokale stem kiezen") as HTMLSelectElement;
+    await waitFor(() => expect(within(voiceSelect).queryByRole("group", { name: /VoXtream3/ })).toBeTruthy());
+    fireEvent.change(voiceSelect, { target: { value: "voxtream3-nl-man" } });
+    await waitFor(async () => expect((await backend.weergaveGet()).voice_id).toBe("voxtream3-nl-man"));
+    await waitFor(() => expect(box.queryByRole("button", { name: /VoXtream3 installeren/ })).toBeNull());
+  });
+
   it("Voice Studio: meeschrijven met Kroko NL na een klik downloaden en aanzetten, met naamsvermelding (B375)", async () => {
     const backend = createMockBackend();
     render(<App backend={backend} />);
