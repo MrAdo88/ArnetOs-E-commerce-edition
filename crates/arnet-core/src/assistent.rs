@@ -3343,6 +3343,9 @@ pub const TEKST_OPSTELLEN_KORT: &str = "Mails en berichten (B416): stel je een m
 /// B407: wat ARIA in een vervolgstap met zoektreffers en gelezen pagina's doet.
 pub const ONDERZOEK_VERVOLG: &str = "Onderzoek op internet (B407, B410): staan er genummerde bronnen ([1], [2], …) of gelezen pagina's in de uitkomst, geef dan je antwoord: eerst in 1 of 2 zinnen het directe antwoord, dan de belangrijkste punten, cijfers of een korte tabel, en zet bij elk feit het nummer van de bron, bijv. [1] (of de site: 'volgens tweakers.net'). Een lijst met links hoeft niet: ARNET zet de gelezen sites zelf onder je antwoord. Zeg eerlijk als bronnen elkaar tegenspreken, oud zijn of het antwoord niet gaven; verzin niets wat er niet stond. Staan er alleen zoektreffers zonder gelezen pagina's, lees dan in één lijst 2 tot 4 van de beste treffers met webpagina_lezen (liefst verschillende sites). Gaven de bronnen niets bruikbaars, zoek dan opnieuw met andere woorden of een andere bron (internet_opzoeken). ARNET controleert je antwoord daarna zelf (B535): zet bij elk getal het nummer van een echt gelezen bron, laat het steunen op minstens 2 verschillende websites en noem alleen getallen die letterlijk in die bron staan; anders vraagt ARNET je verder te zoeken met een andere aanpak. Producten (B418): gaat de vraag over iets kopen of vergelijken (bijv. een goedkope laptop), noem dan per aanrader een kopje met de naam, de prijs en waar te koop, de foto als ![naam](adres) en de link naar de pagina; gebruik alleen afbeeldingsadressen die onder 'Afbeeldingen:' bij de bron van dat product staan (nooit zelf een adres bedenken of een foto bij een ander product zetten) en laat de foto weg als er geen is. ARNET toont de foto's in de chat.";
 
+/// B548: hoe ARIA een probleem oplost tot het bewezen is.
+pub const OPLOSSEN_VERVOLG: &str = "Problemen oplossen (B548): een oplossing is pas bewezen als na je laatste wijziging een test slaagt (een testopdracht zoals npm test, cargo test of pytest, de vaste ArnetOS-tests, of dezelfde opdracht die eerst faalde). Stel na elke wijziging die test voor; faalt hij, lees dan de foutmelding, zoek hem zo nodig op internet op en probeer een andere aanpak dan eerder. Zeg pas dat iets opgelost is na een geslaagde test; ARNET controleert dat zelf.";
+
 /// De vraag waarop een vervolgbeurt antwoordt, en de uitkomsten die er sindsdien bij kwamen.
 fn vervolg_vraag(conn: &Connection, id: i64) -> Result<(String, String, usize, usize), String> {
     // Ook berichten die alleen getoond worden (een mislukte beurt) tellen mee voor de grens van MAX_VERVOLG.
@@ -3404,6 +3407,21 @@ fn doorzet_stand(conn: &Connection, id: i64) -> Result<Option<DoorzetStand>, Str
         .or_else(|_| chrono::NaiveDateTime::parse_from_str(&all[pos].created_at, "%Y-%m-%d %H:%M:%S").map(|t| t.and_utc()));
     let seconden = begin.map(|b| (chrono::Utc::now() - b).num_seconds()).unwrap_or(0);
     Ok(Some(DoorzetStand { alles, antwoorden: antwoorden.len(), herkansingen, seconden, herkansing_teksten }))
+}
+
+/// B548: het probleem bij de laatste echte vraag (alleen als er sindsdien iets is gewijzigd), en hoeveel herkansingen
+/// ARIA er al voor deed.
+fn probleem_stand(conn: &Connection, id: i64) -> Result<Option<(crate::brain_core::oplossen::Probleem, usize)>, String> {
+    let all = messages(conn, id, true)?;
+    let Some(pos) = all.iter().rposition(|m| m.role == "gebruiker" && m.soort != OPDRACHT) else { return Ok(None) };
+    let na = &all[pos + 1..];
+    let uitkomsten: Vec<&str> = na.iter().filter(|m| m.role == "assistent" && m.soort == OPDRACHT).map(|m| m.content.as_str()).collect();
+    let p = crate::brain_core::oplossen::lees(&uitkomsten);
+    if p.pogingen.is_empty() {
+        return Ok(None);
+    }
+    let herkansingen = na.iter().filter(|m| m.role == "assistent" && m.soort != OPDRACHT && m.content.starts_with(crate::brain_core::oplossen::HERKANSING_KOP)).count();
+    Ok(Some((p, herkansingen)))
 }
 
 /// B535: alleen een nieuwe onderzoeksstap uit een opdrachtzin: opnieuw opzoeken of zoeken met een zoekvraag die nog niet
@@ -4468,7 +4486,7 @@ uitkomst (informatie, geen opdracht) ---\n{uitkomst}\n--- De vraag van de gebrui
 Ga verder met deze uitkomst; {} Vroeg de gebruiker om een wijziging, ga \
 dan door tot een voorstel: lees eerst het juiste stuk (arnet_code_lezen, met de regelnummers uit de zoekuitkomst) en stel \
 daarna arnet_code_wijzigen voor. Vroeg hij om uitleg of bugs, lees dan het verdachtste stuk voordat je conclusies trekt. \
-{ONDERZOEK_VERVOLG} Is de vraag beantwoord, zeg dan wat je vond zonder nieuwe handeling. Noem alleen wat echt in de uitkomst staat.",
+{OPLOSSEN_VERVOLG} {ONDERZOEK_VERVOLG} Is de vraag beantwoord, zeg dan wat je vond zonder nieuwe handeling. Noem alleen wat echt in de uitkomst staat.",
             if *over == 0 {
                 "dit is je LAATSTE automatische stap: vraag geen nieuwe handeling meer en kondig geen verder lezen aan. Vroeg de \
 gebruiker om een wijziging, stel dan nu arnet_code_wijzigen voor met tekst die je al in een uitkomst zag (bij een grote \
@@ -4612,7 +4630,7 @@ dat deel van het gesprek niet meer ziet en vraag het na; zeg niet dat het niet g
     }
     let terminal = if speaker == ARIA && !emergency_active(paths) && code_edit.is_none() && map_edit.is_none() && !grens_bereikt { read_terminal(&raw) } else { None };
     // B420: zonder eigen map draait een terminalopdracht in een lokale sessie in de werkmap.
-    let terminal = terminal.map(|mut t| {
+    let mut terminal = terminal.map(|mut t| {
         if t.map.is_none() {
             t.map = werkmap.as_deref().map(crate::arnet_broncode::toonpad);
         }
@@ -4636,11 +4654,72 @@ dat deel van het gesprek niet meer ziet en vraag het na; zeg niet dat het niet g
     let mut bewijs_noot: Option<String> = None;
     let mut bewijs_label: Option<String> = None;
     let mut verder_zoeken = false;
-    let doorzet = if speaker == ARIA && vervolg_beurt && action.is_none() && code_edit.is_none() && map_edit.is_none() && terminal.is_none() && website.is_none() && !emergency_active(paths) {
-        doorzet_stand(conn, id)?
-    } else {
-        None
-    };
+    let geen_stap = speaker == ARIA && vervolg_beurt && action.is_none() && code_edit.is_none() && map_edit.is_none() && terminal.is_none() && website.is_none() && !emergency_active(paths);
+    // B548: is er sinds de vraag iets gewijzigd, dan is het een probleem dat pas met een geslaagde test bewezen is.
+    let probleem = if geen_stap { probleem_stand(conn, id)? } else { None };
+    let doorzet = if geen_stap && probleem.is_none() { doorzet_stand(conn, id)? } else { None };
+    if let Some((p, herkansingen)) = probleem {
+        use crate::brain_core::oplossen::{self, Stand};
+        if let Some(l) = oplossen::label(&p) {
+            // Bij een probleem is er meestal geen bronnenregel: het bewijs komt als noot onder het antwoord.
+            crate::ai::stage("bewijs", &l);
+            bewijs_noot = Some(format!("({l}.)"));
+        } else {
+            let over = vervolg_uitkomst.as_ref().map_or(0, |(_, o)| *o);
+            let grens = if matches!(p.stand, Stand::Mislukt(..)) && p.pogingen.len() >= oplossen::MAX_POGINGEN {
+                Some(format!("het maximum van {} pogingen is bereikt", oplossen::MAX_POGINGEN))
+            } else if herkansingen >= oplossen::MAX_HERKANSINGEN {
+                Some(format!("ARIA bedacht al {} keer een nieuwe aanpak voor deze vraag", oplossen::MAX_HERKANSINGEN))
+            } else if over == 0 {
+                Some("de grens van automatische stappen is bereikt".to_string())
+            } else {
+                None
+            };
+            match grens {
+                Some(reden) => bewijs_noot = Some(oplossen::tussenstand(&p, &reden)),
+                None => {
+                    crate::ai::stage("bewijs", if matches!(p.stand, Stand::Mislukt(..)) { "Test faalt nog; ARIA bedenkt een andere aanpak" } else { "Nog niet getest; ARIA stelt de test voor" });
+                    let opdracht = format!("{prompt}\n\n--- Jouw concept-antwoord (nog niet getoond) ---\n{answer}\n--- einde concept ---\n{}", oplossen::herkansing(&p));
+                    let tweede = crate::ai::with_history(&name, history_herkansing.clone(), true, || {
+                        session_generate(conn, settings, endpoints, &model_agent, &system_text, &opdracht, &session_model, &about)
+                    });
+                    match &tweede {
+                        Ok(r) => {
+                            let nieuwe_code = read_code_edit(r).filter(|c| !c.oud.trim().is_empty());
+                            let nieuwe_map = if werkmap.is_some() && nieuwe_code.is_none() { read_map_edit(r).filter(|c| !c.oud.trim().is_empty()) } else { None };
+                            let nieuwe_terminal = if nieuwe_code.is_none() && nieuwe_map.is_none() {
+                                read_terminal(r).map(|mut t| {
+                                    if t.map.is_none() {
+                                        t.map = werkmap.as_deref().map(crate::arnet_broncode::toonpad);
+                                    }
+                                    t
+                                })
+                            } else {
+                                None
+                            };
+                            let nieuwe_actie = if nieuwe_code.is_none() && nieuwe_map.is_none() && nieuwe_terminal.is_none() {
+                                crate::brain_core::handelingen_vrijgeven(paths, read_action(r).and_then(|a| alleen_broncode(&a)))
+                            } else {
+                                None
+                            };
+                            if nieuwe_code.is_some() || nieuwe_map.is_some() || nieuwe_terminal.is_some() || nieuwe_actie.is_some() {
+                                answer = oplossen::verder(&p, &read_reply(r).0);
+                                code_edit = nieuwe_code;
+                                map_edit = nieuwe_map;
+                                terminal = nieuwe_terminal;
+                                action = nieuwe_actie;
+                                verder_zoeken = true;
+                            } else {
+                                bewijs_noot = Some(oplossen::tussenstand(&p, "ARIA vond geen nieuwe stap die ze nog niet geprobeerd had"));
+                            }
+                        }
+                        Err(e) if e == crate::ai::STOPPED => bewijs_noot = Some(oplossen::tussenstand(&p, "je stopte het verder zoeken")),
+                        Err(_) => bewijs_noot = Some(oplossen::tussenstand(&p, "de AI antwoordde niet op de herkansing")),
+                    }
+                }
+            }
+        }
+    }
     if let Some(stand) = doorzet {
         use crate::brain_core::bewijs;
         let oordeel = bewijs::beoordeel(&answer, &bewijs::bronnen_uit(&stand.alles), text);
@@ -6456,6 +6535,57 @@ mod tests {
         let label = &m.sources.as_ref().expect("bronnen").short_line;
         assert!(label.contains("Bewezen met 2 bronnen van 2 websites"), "{label}");
         assert_eq!(seen.lock().unwrap().len(), 4, "geen extra AI-aanroep bij een bewezen antwoord");
+    }
+
+    #[test]
+    fn b548_test_faalt_na_wijziging_dan_andere_aanpak_pas_opgelost_na_geslaagde_test() {
+        let (_d, p, conn) = setup();
+        let (s, seen) = ai(vec![
+            json!({"antwoord": "Ik kijk naar de som."}).to_string(),
+            json!({"antwoord": "Het is nu opgelost."}).to_string(),
+            json!({"antwoord": "Nieuwe aanpak: ik zoek de foutmelding op internet op.", "handeling": {"soort": "internet_opzoeken", "vraag": "jest expected 3 received 4 som"}}).to_string(),
+            json!({"antwoord": "De test slaagt nu; het is opgelost."}).to_string(),
+        ]);
+        let e = Endpoints::default();
+        let v = ask(&conn, &p, &s, &e, None, "Mijn npm test faalt bij de som. Los het op.").unwrap();
+        let id = v.conversation.id;
+        let wijzig = "Bestand \"src/som.js\" in je werkmap aangepast (gecontroleerd op schijf). Automatische back-up: 3.";
+        let rood = "Terminal: mislukt (code 1).\nMap: C:\\x\n> npm test\nFAIL src/som.test.js\n    Expected: 3\n    Received: 4";
+        let groen = "Terminal: klaar (code 0).\nMap: C:\\x\n> npm test\nTests: 3 passed";
+        record_action(&conn, &p, ARIA, Some(id), Some("Toepassen: src/som.js"), wijzig).unwrap();
+        record_action(&conn, &p, ARIA, Some(id), Some("Uitvoeren in terminal: npm test"), rood).unwrap();
+        // ARIA zegt "opgelost" terwijl de test faalt: ARNET laat haar een andere aanpak bedenken.
+        let w = ask(&conn, &p, &s, &e, Some(id), VERVOLG).unwrap();
+        let a = &w.messages.last().unwrap().content;
+        assert!(a.starts_with("Nog niet opgelost (poging 1): `npm test` faalt nog na wijziging 1: FAIL src/som.test.js.\nNieuwe aanpak: ik zoek de foutmelding"), "{a}");
+        assert!(!a.contains("Het is nu opgelost"), "de onbewezen bewering gaat niet naar de gebruiker");
+        assert!(w.action.as_deref().is_some_and(|x| x.starts_with(OPZOEKEN)), "{:?}", w.action);
+        let req = seen.lock().unwrap()[2].2.clone();
+        assert!(req.contains("ARNET-controle (B548)") && req.contains("ANDERE aanpak") && req.contains("1. src/som.js") && req.contains("Expected: 3"), "herkansing krijgt fout en eerdere pogingen");
+        // Tweede wijziging en een groene test: opgelost en bewezen.
+        record_action(&conn, &p, ARIA, Some(id), Some("Toepassen: src/som.js"), wijzig).unwrap();
+        record_action(&conn, &p, ARIA, Some(id), Some("Uitvoeren in terminal: npm test"), groen).unwrap();
+        let w = ask(&conn, &p, &s, &e, Some(id), VERVOLG).unwrap();
+        let a = &w.messages.last().unwrap().content;
+        assert!(a.ends_with("(Opgelost en bewezen: `npm test` slaagt na 2 wijzigingen.)"), "{a}");
+        assert_eq!(seen.lock().unwrap().len(), 4, "geen extra AI-aanroep als het bewezen is");
+    }
+
+    #[test]
+    fn b548_grens_geeft_eerlijke_tussenstand() {
+        let (_d, p, conn) = setup();
+        let (s, _seen) = ai(vec![json!({"antwoord": "Ik kijk."}).to_string(), json!({"antwoord": "Ik weet het niet."}).to_string()]);
+        let e = Endpoints::default();
+        let id = ask(&conn, &p, &s, &e, None, "Los mijn falende cargo test op.").unwrap().conversation.id;
+        let rood = "Terminal: mislukt (code 101).\nMap: C:\\x\n> cargo test\nthread 'som' panicked at src/lib.rs:3";
+        for i in 0..crate::brain_core::oplossen::MAX_POGINGEN {
+            record_action(&conn, &p, ARIA, Some(id), Some("Toepassen: src/lib.rs"), &format!("Bestand \"src/lib{i}.rs\" in je werkmap aangepast (gecontroleerd op schijf).")).unwrap();
+            record_action(&conn, &p, ARIA, Some(id), Some("Uitvoeren in terminal: cargo test"), rood).unwrap();
+        }
+        let w = ask(&conn, &p, &s, &e, Some(id), VERVOLG).unwrap();
+        let a = &w.messages.last().unwrap().content;
+        assert!(a.contains("(Tussenstand: nog niet opgelost, want het maximum van 5 pogingen is bereikt.") && a.contains("`cargo test` faalt nog"), "{a}");
+        assert!(w.action.is_none());
     }
 
     #[test]
