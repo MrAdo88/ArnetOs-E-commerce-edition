@@ -346,6 +346,8 @@ import type {
   AgentWijziging,
   AgentWijzigingUitkomst,
   ShopifyRechtOpdracht,
+  Inlog,
+  NieuweInlog,
 } from "./types";
 
 export * from "./rules";
@@ -853,6 +855,10 @@ export interface Backend {
   ariaAgentWijzigen(agent: string, change: AgentWijziging, confirmed: boolean): Promise<AgentWijzigingUitkomst>;
   /** B517 stap 3: opdracht om ontbrekende Shopify-rechten aan te zetten (maakt nog geen werk). */
   ariaShopifyRechtOpdracht(rechten: string[]): Promise<ShopifyRechtOpdracht>;
+  /** B545: logins waarmee ARIA zelf inlogt. Geheimen gaan alleen de sleutelkluis in en komen nooit terug. */
+  inlogLijst(): Promise<Inlog[]>;
+  inlogOpslaan(inlog: NieuweInlog): Promise<Inlog>;
+  inlogVerwijderen(id: string): Promise<void>;
   /** Eén model voor alle agents: iedereen volgt de AI uit Instellingen. Eigen keuzes blijven, tenzij replaceOverrides. */
   agentsUseDefaultModel(replaceOverrides: boolean): Promise<AgentBulkResult>;
   /** Agents met een AI die niet gekoppeld is, met het voorstel waar ze naartoe kunnen. Verandert niets. */
@@ -878,6 +884,10 @@ export interface Backend {
   /** Bij afwijzen optioneel een reden (ARIA leert van afwijzen); `note` alleen bij "anders" (max. 120 tekens). */
   /** `onlyStep`: bij werk op de computer alleen deze ene stap goedkeuren; anders geldt "ja" voor de hele opdracht. */
   decideApproval(id: number, approve: boolean, reason?: RejectReason | null, note?: string | null, onlyStep?: boolean): Promise<Approval>;
+  /** ARIA kijkt concepten na: de verbeterde versie in het concept zetten (keurt niet goed, verstuurt niets). */
+  conceptUseImproved(id: number): Promise<Approval>;
+  /** ARIA kijkt concepten na: terug naar het oorspronkelijke concept. */
+  conceptRestoreOriginal(id: number): Promise<Approval>;
   runtimeStatus(): Promise<RuntimeInfo>;
   latestBriefing(): Promise<Briefing | null>;
   briefingRefreshNow(): Promise<Briefing>;
@@ -1658,6 +1668,9 @@ export const tauriBackend: Backend = {
   agentApplyPreset: (agentId, preset) => invoke("agent_apply_preset", { agentId, preset }),
   ariaAgentWijzigen: (agent, change, confirmed) => invoke("aria_agent_wijzigen", { agent, change, confirmed }),
   ariaShopifyRechtOpdracht: (rechten) => invoke("aria_shopify_recht_opdracht", { rechten }),
+  inlogLijst: () => invoke("inlog_lijst"),
+  inlogOpslaan: (inlog) => invoke("inlog_opslaan", { inlog }),
+  inlogVerwijderen: (id) => invoke("inlog_verwijderen", { id }),
   agentsUseDefaultModel: (replaceOverrides) => invoke("agents_use_default_model", { replaceOverrides }),
   agentsInvalidModels: () => invoke("agents_invalid_models"),
   agentsRepairModels: () => invoke("agents_repair_models"),
@@ -1670,6 +1683,8 @@ export const tauriBackend: Backend = {
   localReasoning: (taskId, consent) => invoke("local_reasoning_analyze", { taskId, consent }),
   listApprovals: (status, limit) => invoke("list_approvals", { status, limit }),
   decideApproval: (id, approve, reason, note, onlyStep) => invoke("decide_approval", { id, approve, reason: reason ?? null, note: note ?? null, onlyStep: onlyStep ?? false }),
+  conceptUseImproved: (id) => invoke("concept_use_improved", { id }),
+  conceptRestoreOriginal: (id) => invoke("concept_restore_original", { id }),
   runtimeStatus: () => invoke("runtime_status"),
   latestBriefing: () => invoke("latest_briefing"),
   briefingRefreshNow: () => invoke("briefing_refresh_now"),

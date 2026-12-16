@@ -1,3 +1,4 @@
+import { ConceptReviewNote } from "./ConceptReview";
 import { useCallback, useEffect, useMemo, useState } from "react";
 import {
   AlertTriangle,
@@ -395,6 +396,7 @@ export function SessionActivityPanel({ view, agentId, agentLabel, onRefreshSessi
                     </div>
                     <div className="ses-approval-title">{a.title}</div>
                     {a.detail && <p className="muted small-text ses-approval-detail">{a.detail}</p>}
+                    <ConceptReviewNote approval={a} />
                     <div className="ses-approval-actions">
                       <button
                         type="button"
