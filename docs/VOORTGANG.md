@@ -16,6 +16,8 @@ Legenda: ✅ klaar · 🔄 bezig · ⏳ nog niet gestart · ⛔ geblokkeerd
 | 9 | Software per editie | 🔄 software-inventaris ✅ (`docs/SOFTWARE-INVENTARIS.md`) · 9A gratis extra programma's + aanbevolen apps ✅ (Education installatie-getest; Media gebouwd) |
 | 10 | Growth Commander (zichtbaarheid en groei) | 🔄 10.1 MVP, adviseursstand ✅ (`docs/GROWTH-COMMANDER.md`) · 10.2 content en plaatsen (YouTube) ✅ code, echte plaatsing wacht op Google Cloud-project · 10.3 meten (GA4, Search Console) en Meta pauzeren met stop-loss ✅ code, echte koppeling wacht op sleutels · 10.4 experimenten, trendradar, geplande analyses en Adviseur/Geassisteerd/Autopilot ✅ code, autopilot-upload wacht op YouTube-koppeling · 10.5 TikTok en Pinterest plaatsen, groeigeheugen, playbooks ✅ code (echte plaatsing wacht op de apps van de founder; Google Ads uitgesteld) |
 
+
+
 ## Eigen werk nakijken: "Vaste controle door ARNET" op mailconcepten (B520) (16-12)
 
 ✅ Op main. ARIA's nummer 2 uit ronde 3 van het interview (`docs/ARIA-FEEDBACK.md`).
@@ -1268,6 +1270,7 @@ nagebootste Shopify; nog niet met je echte winkel.
   echte GPT-4.1 (drie vragen in één gesprek: "maak dat idee goedkoper" begreep het zonder herhaling; "wat was mijn
   eerste vraag?" gaf de vraag letterlijk terug). Niet getest in de geïnstalleerde app en niet met Claude zelf.
 
+
 ## Amazon: listings, prijs en voorraad (B312) (26-11)
 
 ✅ Instellingen → Webshop → Amazon: vul de sleutels van je eigen Amazon-ontwikkelaarsapp en je Verkopers-ID in.
@@ -1709,6 +1712,7 @@ Instellingen → AI & Agents → Voice Library: 8 stemprofielen, standaardstem, 
 
 Zie [`ARIA-STEM.md`](ARIA-STEM.md). Spraakherkenning "snel" (20 s → ±1 s op 4 kernen), whisper-server en Piper blijven geladen, antwoord per zin voorlezen, onderbreken met de knop, meting per stap (dashboard: Stemprestaties), stemprofielen in Voice Studio, ElevenLabs optioneel (betaald, met maandgrens). Stemdownloads werken weer (vaste versie). ✅ Kerntests, Vitest, echte metingen op Linux (whisper.cpp, Piper, Ollama qwen2.5:1.5b). ⏳ Niet getest: echte microfoon en menselijke stem, Windows/macOS-build met whisper-server, echt ElevenLabs (geen sleutel, betaald).
 
+
 ## ARNET Server-pakket (B176) (18-11)
 
 Apps → Server-pakket: n8n, Metabase en listmonk installeren, starten, stoppen en verwijderen (Docker of Podman). ✅ Echt getest met containers: alle drie draaiden en antwoordden; listmonk ook via ARNET's eigen code (app + database gestart, gecontroleerd en verwijderd). Kerntests (sjablonen veilig: alleen 127.0.0.1, vaste versies, wachtwoord via variabele; afgeleide geheimen; containers tellen) · Vitest (alleen geteste programma's, zonder Docker niets te installeren). ⏳ Niet getest: Windows/macOS met Docker Desktop; Activepieces, Chatwoot, Postiz, Twenty, Penpot, Kitsu (nog niet in het pakket).
@@ -2103,6 +2107,7 @@ Inventaris en plan: [`P2-AUDIT-20261105.md`](P2-AUDIT-20261105.md).
 - [ ] Na de volgende release (B380–B382): ARIA en de broncode testen zoals beschreven bij "ARIA en de eigen broncode" hierboven
 - [ ] ARNET Desktop v0.4 (of nieuwer) op de eigen pc installeren en proberen: YouTube koppelen, opdrachtbalk met Ollama, factuur-PDF, inloggen, automatische update
 
+
 ## Nog te doen: software en tools per editie
 
 Bron: [`SOFTWARE-INVENTARIS.md`](SOFTWARE-INVENTARIS.md) en [`GROWTH-COMMANDER.md`](GROWTH-COMMANDER.md). Wordt bij elke
@@ -2224,6 +2229,7 @@ VirtualBox/op echte hardware speelt dit naar verwachting niet.
 | In ARNET OS (nieuwe ISO): Command Center toont menu **Webshop** en "Fase 4", runtime Actief, Webshop-pagina zonder winkel verwijst naar Instellingen | QEMU | ✅ |
 | Echte winkel `arnet-test`: Client-ID/secret → toegangssleutel, rechten precies `read_orders,read_products`, winkelgegevens lezen met de ARNET-code, een wijziging wordt geweigerd zonder verzending | ARNET-code via doorgeefserver (proxy van de bouwomgeving) | ✅ |
 | Producten, "Bijna op" en bestellingen met **echte** winkelgegevens | — | ❌ **niet getest** — de winkel is nog leeg (0 producten, 0 bestellingen) |
+
 
 ## Fase 5 — wat is getest (door Claude)
 
@@ -2670,6 +2676,7 @@ Nieuwe strategie (B52): ARNET Desktop voor Windows, macOS en Linux. Plan: [`DESK
 | Zelfde test op Windows en macOS (plus de proxy-/certificaatcode van `http.rs`: compileert en slaagt) | Desktop-run 6 (installeren, starten, hartslag, alle kerntests op Windows, macOS en Linux) | ✅ |
 | App: na het bewaren opent de PDF in het standaard PDF-programma (`openen::open`); lukt dat niet, dan een eerlijke melding met de plek. Schermtest: knop PDF → "PDF bewaard in … (niet automatisch geopend)" in de demo | Vitest | ✅ |
 | PDF echt laten openen in een PDF-lezer op een pc of Mac | — | ❌ nog niet: testmachines hebben geen PDF-lezer; op de eigen pc van de founder te proberen |
+
 
 ## Release desktop-v0.2 (29-10) — wat is gecontroleerd (door Claude)
 
