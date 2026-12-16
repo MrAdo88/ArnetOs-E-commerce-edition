@@ -96,6 +96,12 @@ fn site_kort(s: &str) -> String {
 pub fn bewaar(conn: &Connection, paths: &Paths, r: &Recept) -> Result<Option<String>, String> {
     let naam = naam_voor(&r.vraag);
     let winnend = r.zoekvragen.last().cloned().unwrap_or_default();
+    // B547: de zoekvragen moeten over deze vraag gaan (minstens één inhoudswoord gelijk). Anders hoort het onderzoek bij
+    // iets anders (bijv. een vervolg dat in een ander gesprek belandde) en is dit geen werkende aanpak voor deze vraag.
+    let vraag_woorden = woorden(&r.vraag);
+    if !r.zoekvragen.iter().any(|z| woorden(z).iter().any(|w| vraag_woorden.contains(w))) {
+        return Ok(None);
+    }
     let bestaand = vaardigheden::list(conn)?;
     if bestaand.iter().any(|v| v.naam == naam && v.test["recept"]["zoekvraag"].as_str() == Some(winnend.as_str())) {
         return Ok(None);
@@ -249,5 +255,13 @@ mod tests {
         let v = vaardigheden::list(&conn).unwrap().into_iter().find(|v| v.naam == naam).unwrap();
         assert_eq!(v.stappen.as_array().unwrap().len(), 1, "alleen het brede zoeken: {}", v.stappen);
         assert!(geleerd_noot(&naam, 2).contains("blijft uit tot jij hem aanzet"));
+    }
+
+    #[test]
+    fn b547_onderzoek_over_iets_anders_wordt_geen_recept() {
+        let (_d, p, conn) = setup();
+        let r = Recept { vraag: "download rea en installeer".into(), ..recept() };
+        assert_eq!(bewaar(&conn, &p, &r).unwrap(), None);
+        assert!(vaardigheden::list(&conn).unwrap().is_empty());
     }
 }
