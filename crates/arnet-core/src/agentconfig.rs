@@ -1308,6 +1308,16 @@ pub fn generate_json_schema(
     generate_with(conn, settings, endpoints, agent_id, task_system, prompt, true, None, Some(schema)).map(|m| m.text)
 }
 
+/// Zoals `generate_json_schema`, maar de kennis (goedgekeurd geheugen, winkelregels) wordt gezocht met `about` in plaats
+/// van de hele opdrachttekst. Voor ARIA's nakijkronde (`nakijken`): de vaste nakijkregels in de opdracht mogen het zoeken
+/// naar passende herinneringen niet vertroebelen.
+#[allow(clippy::too_many_arguments)]
+pub fn generate_json_schema_about(
+    conn: &Connection, settings: &Settings, endpoints: &Endpoints, agent_id: &str, task_system: &str, prompt: &str, schema: &serde_json::Value, about: &str,
+) -> Result<String, String> {
+    generate_with(conn, settings, endpoints, agent_id, task_system, prompt, true, Some(about), Some(schema)).map(|m| m.text)
+}
+
 pub(crate) fn generate_json_with_metrics(
     conn: &Connection, settings: &Settings, endpoints: &Endpoints, agent_id: &str, task_system: &str, prompt: &str,
 ) -> Result<CallMetrics, String> {

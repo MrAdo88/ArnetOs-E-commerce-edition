@@ -424,7 +424,7 @@ mod tests {
     #[test]
     fn b540_de_genoemde_grootte_past_bij_de_gemeten_installatie() {
         // Gemeten op 16-12-2026: 5,6 GB op schijf. De knop mag niet minder beloven.
-        assert!(INSTALL_SIZE >= 5_600_000_000, "{INSTALL_SIZE}");
+        const { assert!(INSTALL_SIZE >= 5_600_000_000) };
     }
 
     #[test]

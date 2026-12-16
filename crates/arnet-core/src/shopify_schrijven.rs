@@ -90,6 +90,7 @@ pub fn shop_currency(conn: &Connection) -> String {
         .unwrap_or_else(|| "EUR".into())
 }
 
+#[allow(clippy::too_many_arguments)]
 pub fn propose_product(conn: &Connection, paths: &Paths, settings: &Settings, agent_id: &str, title: &str, description: &str, price: &str, images: &[String], tags: &[String]) -> Result<apps::Action, String> {
     if !shopify::is_configured(settings) {
         return Err("Koppel eerst je Shopify-winkel bij Instellingen → Webshop".into());

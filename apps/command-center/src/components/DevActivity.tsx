@@ -36,6 +36,16 @@ export function DevActivity({ backend, interval = 5000 }: { backend: Backend; in
   const actief = d.vaardigheden.filter((v) => v.status === "actief");
   const leeg = d.stappen.length === 0 && d.werkkopieen.length === 0 && d.downloads.length === 0 && d.vaardigheden.length === 0 && d.downloads_bezig.length === 0;
 
+  // B536: een geleerde onderzoeksaanpak van ARIA (geslaagd bewezen, nog uit) aanzetten.
+  const aanzetten = async (naam: string) => {
+    try {
+      setNote(await backend.skillActivate(naam));
+      await data.reload();
+    } catch (e) {
+      setNote(String(e));
+    }
+  };
+
   const uitzetten = async (naam: string) => {
     try {
       setNote(await backend.skillDeactivate(naam));
@@ -125,6 +135,11 @@ export function DevActivity({ backend, interval = 5000 }: { backend: Backend; in
                   {v.status === "actief" && (
                     <button className="btn ghost small" onClick={() => void uitzetten(v.naam)} aria-label={`Vaardigheid ${v.naam} uitzetten`}>
                       Uitzetten
+                    </button>
+                  )}
+                  {v.status === "geslaagd" && v.naam.startsWith("onderzoek-") && (
+                    <button className="btn ghost small" onClick={() => void aanzetten(v.naam)} aria-label={`Aanpak ${v.naam} activeren`}>
+                      Activeren
                     </button>
                   )}
                 </li>

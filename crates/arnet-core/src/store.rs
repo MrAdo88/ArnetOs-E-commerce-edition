@@ -127,6 +127,12 @@ pub struct Settings {
     pub fastpath_cache_max: u32,
     pub fastpath_cache_mb: u32,
     pub fastpath_cache_dagen: u32,
+    /// ARIA kijkt concepten na (ronde 3, optie B, `nakijken`): bij een goedkeuring met een tekstconcept (mail, bericht,
+    /// antwoord aan een klant) doet ARNET één AI-nakijkronde met de goedgekeurde herinneringen en winkelregels. Kost één
+    /// AI-vraag per concept. Standaard uit.
+    pub aria_nakijken: bool,
+    /// Hoeveel concepten ARIA per lokale dag nakijkt (1 tot 500); daarboven "niet nagekeken (daglimiet)".
+    pub aria_nakijken_daglimiet: u32,
     pub ai_rol_klein: String,
     pub ai_rol_midden: String,
     pub ai_rol_groot: String,
@@ -346,6 +352,8 @@ impl Default for Settings {
             fastpath_cache_max: crate::fastpath::MAX_ANTWOORDEN,
             fastpath_cache_mb: crate::fastpath::MAX_MB,
             fastpath_cache_dagen: crate::fastpath::MAX_DAGEN,
+            aria_nakijken: false,
+            aria_nakijken_daglimiet: crate::nakijken::STANDAARD_DAGLIMIET,
             ai_rol_klein: String::new(),
             ai_rol_midden: String::new(),
             ai_rol_groot: String::new(),
@@ -464,6 +472,9 @@ impl Settings {
         }
         if !self.meta_page_id.is_empty() && !(self.meta_page_id.len() <= 30 && self.meta_page_id.chars().all(|c| c.is_ascii_digit())) {
             return Err("Het Facebook-pagina-ID bestaat alleen uit cijfers (Facebook-pagina → Info → Pagina-transparantie)".into());
+        }
+        if !(1..=crate::nakijken::MAX_DAGLIMIET).contains(&self.aria_nakijken_daglimiet) {
+            return Err(format!("Concepten nakijken: kies een daglimiet van 1 tot {}", crate::nakijken::MAX_DAGLIMIET));
         }
         if !AI_PROVIDERS.contains(&self.ai_provider.as_str()) {
             return Err(format!("Onbekende AI-aanbieder: {}", self.ai_provider));
@@ -687,6 +698,8 @@ impl Settings {
         cmp("Hergebruikte antwoorden: hoogstens", self.fastpath_cache_max.to_string(), new.fastpath_cache_max.to_string());
         cmp("Hergebruikte antwoorden: MB", self.fastpath_cache_mb.to_string(), new.fastpath_cache_mb.to_string());
         cmp("Hergebruikte antwoorden: dagen", self.fastpath_cache_dagen.to_string(), new.fastpath_cache_dagen.to_string());
+        cmp("ARIA kijkt concepten na", onoff(self.aria_nakijken), onoff(new.aria_nakijken));
+        cmp("Concepten nakijken: per dag hoogstens", self.aria_nakijken_daglimiet.to_string(), new.aria_nakijken_daglimiet.to_string());
         cmp("Model voor rol klein", self.ai_rol_klein.clone(), new.ai_rol_klein.clone());
         cmp("Model voor rol midden", self.ai_rol_midden.clone(), new.ai_rol_midden.clone());
         cmp("Model voor rol groot", self.ai_rol_groot.clone(), new.ai_rol_groot.clone());

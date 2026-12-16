@@ -694,6 +694,24 @@ fn aria_agent_wijzigen(agent: String, change: arnet_core::aria_instellingen::Wij
     }
 }
 
+/// B545: opgeslagen logins (zonder geheimen). Wachtwoord en authenticatorsleutel gaan alleen de sleutelkluis in.
+#[tauri::command]
+fn inlog_lijst() -> Result<Vec<arnet_core::inloggegevens::Inlog>, String> {
+    arnet_core::inloggegevens::lijst(&paths()?)
+}
+
+#[tauri::command]
+async fn inlog_opslaan(inlog: arnet_core::inloggegevens::NieuweInlog) -> Result<arnet_core::inloggegevens::Inlog, String> {
+    let p = paths()?;
+    blocking(move || arnet_core::inloggegevens::opslaan(&p, &inlog)).await
+}
+
+#[tauri::command]
+async fn inlog_verwijderen(id: String) -> Result<(), String> {
+    let p = paths()?;
+    blocking(move || arnet_core::inloggegevens::verwijderen(&p, &id)).await
+}
+
 /// B517 stap 3: de opdracht om ontbrekende Shopify-rechten aan te zetten (maakt nog geen werk; dat doet de app via
 /// `work_create`, zoals bij elke opdracht van ARIA aan een agent).
 #[tauri::command]
@@ -1314,6 +1332,16 @@ fn skill_deactivate(naam: String) -> Result<String, String> {
     arnet_core::vaardigheden::deactivate(&conn()?, &paths()?, "gebruiker", &naam)
 }
 
+/// B536: een geslaagd getest onderzoeksrecept van ARIA aanzetten door de gebruiker (één klik = de goedkeuring); met
+/// logboek. Alleen recepten (`onderzoek-…`): andere vaardigheden gaan zoals altijd via Goedkeuringen.
+#[tauri::command(async)]
+fn skill_activate(naam: String) -> Result<String, String> {
+    if !naam.trim().starts_with(arnet_core::brain_core::recepten::VOORVOEGSEL) {
+        return Err("Hier kun je alleen een onderzoeksaanpak van ARIA aanzetten".into());
+    }
+    arnet_core::vaardigheden::activate(&conn()?, &paths()?, "gebruiker", &naam, None)
+}
+
 /// Wat het team vandaag deed (B126), voor ARIA ("wat hebben mijn agents vandaag gedaan?").
 #[tauri::command(async)]
 fn work_today() -> Result<werk::Today, String> {
@@ -1466,6 +1494,18 @@ fn decide_approval(id: i64, approve: bool, reason: Option<String>, note: Option<
         });
     }
     Ok(a)
+}
+
+/// ARIA kijkt concepten na: de verbeterde versie in het concept zetten. Keurt niet goed en verstuurt niets.
+#[tauri::command]
+fn concept_use_improved(id: i64) -> Result<Approval, String> {
+    arnet_core::nakijken::gebruik_verbeterd(&conn()?, &paths()?, id, "gebruiker")
+}
+
+/// ARIA kijkt concepten na: terug naar het oorspronkelijke concept.
+#[tauri::command]
+fn concept_restore_original(id: i64) -> Result<Approval, String> {
+    arnet_core::nakijken::zet_origineel_terug(&conn()?, &paths()?, id, "gebruiker")
 }
 
 #[derive(Serialize)]
@@ -3518,6 +3558,7 @@ pub fn run() {
             codeerhulp_installeren,
             ai_proef_starten,
             skill_deactivate,
+            skill_activate,
             live_shell,
             software_registry,
             serverpakket_status,
@@ -3567,6 +3608,9 @@ pub fn run() {
             agent_apply_preset,
             aria_agent_wijzigen,
             aria_shopify_recht_opdracht,
+            inlog_lijst,
+            inlog_opslaan,
+            inlog_verwijderen,
             agents_use_default_model,
             agents_invalid_models,
             ai_register_overview,
@@ -3583,6 +3627,8 @@ pub fn run() {
             local_reasoning_analyze,
             list_approvals,
             decide_approval,
+            concept_use_improved,
+            concept_restore_original,
             runtime_status,
             latest_briefing,
             clear_demo,

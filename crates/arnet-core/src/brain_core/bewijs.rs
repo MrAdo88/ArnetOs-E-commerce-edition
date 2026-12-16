@@ -55,6 +55,8 @@ pub struct Oordeel {
     pub sites: usize,
     /// Getallen die in een genoemde bron teruggevonden zijn.
     pub getallen: usize,
+    /// B536: de websites waar het antwoord op steunt (voor een geleerd onderzoeksrecept).
+    pub site_namen: Vec<String>,
 }
 
 impl Oordeel {
@@ -277,10 +279,8 @@ pub fn beoordeel(antwoord: &str, bronnen: &[Bewijsbron], vraag: &str) -> Oordeel
                 if !onbekend.contains(n) {
                     onbekend.push(*n);
                 }
-            } else if !met_nr.iter().any(|b| b.gelezen) {
-                if !fragment.contains(n) {
-                    fragment.push(*n);
-                }
+            } else if !met_nr.iter().any(|b| b.gelezen) && !fragment.contains(n) {
+                fragment.push(*n);
             }
             deze.extend(met_nr.into_iter().filter(|b| b.gelezen));
         }
@@ -329,7 +329,7 @@ pub fn beoordeel(antwoord: &str, bronnen: &[Bewijsbron], vraag: &str) -> Oordeel
     if !niet_in_bron.is_empty() {
         ontbreekt.push(format!("{} staat niet in de genoemde bron", niet_in_bron.iter().take(4).cloned().collect::<Vec<_>>().join(", ")));
     }
-    Oordeel { voldoende: ontbreekt.is_empty(), ontbreekt, bronnen: gebruikt.len(), sites: gebruikte_sites.len(), getallen: nagekeken }
+    Oordeel { voldoende: ontbreekt.is_empty(), ontbreekt, bronnen: gebruikt.len(), sites: gebruikte_sites.len(), getallen: nagekeken, site_namen: gebruikte_sites }
 }
 
 /// De opdracht voor ARIA als het antwoord nog niet bewezen is: wat ontbrak, wat ze al probeerde, en dat ze een

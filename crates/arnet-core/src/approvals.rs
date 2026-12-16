@@ -50,6 +50,9 @@ pub struct Approval {
     /// Alleen in de uitkomst van een afwijzing: het nummer van het geheugenvoorstel dat deze afwijzing deed ontstaan
     /// (patroon in afwijsredenen). Wordt niet opgeslagen; in een lijst altijd leeg.
     pub memory_proposal: Option<i64>,
+    /// ARIA kijkt concepten na (`nakijken`): de uitkomst van de nakijkronde bij een tekstconcept. Leeg = niet aangemeld
+    /// (instelling uit, geen tekstconcept, of een uitgave).
+    pub nakijk: Option<crate::nakijken::Nakijk>,
     /// Hoort bij een voorbeeldtaak uit de demo-modus: er gebeurt niets echt en het telt niet mee
     /// voor de echte uitgaven en limieten.
     pub demo: bool,
@@ -94,6 +97,7 @@ fn from_row(r: &Row) -> rusqlite::Result<Approval> {
         reject_reason: r.get("reject_reason")?,
         reject_note: r.get("reject_note")?,
         memory_proposal: None,
+        nakijk: crate::nakijken::uit_rij(r)?,
         demo: r.get("is_demo")?,
         hele_opdracht: r.get::<_, Option<String>>("work_pending")?.is_some_and(|p| crate::werk::wachtende_stap_hele_opdracht(&p)),
         controle: None,

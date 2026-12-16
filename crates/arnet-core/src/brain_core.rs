@@ -35,6 +35,7 @@
 //! ARIA bepaalt alleen welke onderwerpen een vraag raakt (`feiten::Onderwerpen`).
 
 pub mod bewijs;
+pub mod recepten;
 pub mod bronnen;
 pub mod feiten;
 
@@ -471,7 +472,7 @@ const ARIA_HANDELINGEN: [Handeling; 31] = [
         bevestiging: true,
     },
     // B517 stap 3: een agent zet een ontbrekend Shopify-recht aan in het Dev Dashboard (computerbediening met één goedkeuring;
-    // inloggen en het akkoord van Shopify doet de gebruiker zelf).
+    // B545: met een opgeslagen login logt de agent zelf in en keurt hij het akkoord van Shopify goed).
     h("shopify_recht_regelen", "Een agent een ontbrekend Shopify-recht laten aanzetten in het Shopify Dev Dashboard"),
 ];
 

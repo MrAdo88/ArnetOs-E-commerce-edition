@@ -116,3 +116,14 @@ leren van opnieuw vragen of inkorten.
 **Status "eigen werk nakijken" (B520, 16 december 2026): gebouwd.** ARIA's nummer 2: elk mailconcept dat op goedkeuring
 wacht, kijkt ARNET eerst zelf na met vaste regels (aanhef, afsluiting, genoemde bijlage, genoemde facturen: al betaald, andere
 ontvanger, bedrag; dubbele mail). Op de kaart staat "Vaste controle door ARNET" met wat opvalt. Geen AI en het blokkeert niets.
+
+**Status optie B, AI-nakijkronde (B541, 13–16 december 2026): gebouwd en samengevoegd** (akkoord founder voor B en samenvoegen), met de punten uit de review verwerkt. "Eigen werk
+nakijken voordat het bij jou komt" (ARIA's nummer 2): met de instelling *ARIA kijkt concepten na* (standaard uit, één AI-vraag
+per concept, daglimiet standaard 20) kijkt ARNET een nieuw concept na zodra het klaarstaat; je kunt intussen al beslissen. Alleen
+mail, Facebook-/Instagram-bericht en antwoord aan een klant; andere concepten niet. ARIA gebruikt de goedgekeurde herinneringen en
+winkelregels van die agent. Op de kaart: hooguit 3 punten met de voorkeur of regel, soms een verbeterde versie die je met één klik
+in het concept zet (en weer terug); goedkeuren blijft bij jou. Bij de noodstop wacht het concept en volgt het nakijken daarna. Lukt
+het niet of is ARIA niet zeker, dan staat er "niet nagekeken" met de reden. Een verbeterde versie met nieuwe of verplaatste
+getallen, bedragen, links, data, beloftes of een weggevallen "niet" laat ARNET weg; andere nieuwe feiten in gewone woorden
+herkent die controle niet, dus lees altijd zelf mee. Nog niet: concepten van vóór het aanzetten alsnog nakijken, en
+factuurherinneringen (die tekst maakt ARNET pas bij versturen). Dit komt naast de vaste controle van B520 (geen AI, altijd aan voor mails); de AI-ronde is optioneel.
