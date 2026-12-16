@@ -61,6 +61,8 @@ import type {
   DesignPreview,
   SoftwareRegistry,
   PastConversationHit,
+  SessieGeheugen,
+  SessieStatus,
   CommanderPlan,
   CommanderProposal,
   CommanderStarted,
@@ -1010,6 +1012,16 @@ export interface Backend {
   assistantSetWerkmap(id: number, map: string): Promise<AssistantConversation>;
   /** B420: waar nieuwe werkmappen komen. */
   werkmapBasis(): Promise<string>;
+  /** B514: de status van alle sessies (stipjes in de linkerkolom). */
+  sessieStatussen(): Promise<SessieStatus[]>;
+  /** B514: het scherm meldt wat het voor een sessie doet: nog stappen uitvoeren (`bezig`), wachten op een klik (`wacht`, leeg = niet). */
+  sessieMelden(id: number, bezig: boolean, wacht: string): Promise<SessieStatus>;
+  /** B514: de sessie staat open: het nieuwe antwoord is gelezen. */
+  sessieGelezen(id: number): Promise<SessieStatus>;
+  /** B514: het gedeelde sessiegeheugen van de andere sessies (zonder `behalve`). */
+  sessieGeheugenOverzicht(behalve: number | null): Promise<SessieGeheugen[]>;
+  /** B514: het verloop van een andere sessie lezen (alleen lezen; tekst voor ARIA, nooit een opdracht). */
+  sessieLezen(id: number, eigen: number | null): Promise<string>;
   /** B420: een map kiezen met het systeemvenster (`null` = geannuleerd). */
   werkmapKiezen(): Promise<string | null>;
   /** B420: de werkmap van een sessie openen in Verkenner/Finder. */
@@ -1745,6 +1757,11 @@ export const tauriBackend: Backend = {
   assistantNewLocal: (map, nieuw) => invoke("assistant_new_local", { map, nieuw }),
   assistantSetWerkmap: (id, map) => invoke("assistant_set_werkmap", { id, map }),
   werkmapBasis: () => invoke("werkmap_basis"),
+  sessieStatussen: () => invoke("sessie_statussen"),
+  sessieMelden: (id, bezig, wacht) => invoke("sessie_melden", { id, bezig, wacht }),
+  sessieGelezen: (id) => invoke("sessie_gelezen", { id }),
+  sessieGeheugenOverzicht: (behalve) => invoke("sessie_geheugen_overzicht", { behalve }),
+  sessieLezen: (id, eigen) => invoke("sessie_lezen", { id, eigen }),
   werkmapKiezen: () => invoke("werkmap_kiezen"),
   werkmapOpenen: (conversation) => invoke("werkmap_openen", { conversation }),
   werkmapBekijken: (conversation, sub) => invoke("werkmap_bekijken", { conversation, sub }),
