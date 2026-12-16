@@ -27,6 +27,7 @@ pub mod agentconfig;
 pub mod agents;
 pub mod ai;
 pub mod approvals;
+pub mod conceptcontrole;
 pub mod auditfile;
 pub mod bank;
 pub mod bestanden;

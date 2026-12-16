@@ -111,4 +111,8 @@ automatisering gemaakt": een bijvoeglijk "dagelijks/wekelijks/maandelijks" werd 
 dezelfde vaste reden af bij hetzelfde soort werk van één agent, dan stelt ARIA één herinnering voor die agent voor, met de dagen en
 nummers van die afwijzingen als bron (geen titels of klantgegevens). Je krijgt er meteen een melding van; onthouden, aanpassen of
 wissen doe je zelf bij Geheugen, en het wordt pas gebruikt als jij het goedkeurt. Demo-voorbeelden tellen niet mee. Nog niet:
-leren van opnieuw vragen of inkorten, en "eigen werk nakijken" (ARIA's nummer 2).
+leren van opnieuw vragen of inkorten.
+
+**Status "eigen werk nakijken" (B520, 16 december 2026): gebouwd.** ARIA's nummer 2: elk mailconcept dat op goedkeuring
+wacht, kijkt ARNET eerst zelf na met vaste regels (aanhef, afsluiting, genoemde bijlage, genoemde facturen: al betaald, andere
+ontvanger, bedrag; dubbele mail). Op de kaart staat "Vaste controle door ARNET" met wat opvalt. Geen AI en het blokkeert niets.
