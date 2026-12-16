@@ -2992,7 +2992,8 @@ Websites (B513, voor ondernemers die sites bouwen voor klanten): {{\"soort\": \"
 bouwt een complete, moderne statische website (HTML, CSS, JavaScript) in een nieuwe map; {{\"soort\": \"website_klonen\", \"url\": \"<https://...>\", \
 \"naam\": \"<optionele mapnaam>\", \"paginas\": <optioneel 1-12, standaard 8>}} kopieert een openbare website met stijlen en afbeeldingen naar een \
 nieuwe map, zodat hij lokaal opent en aangepast kan worden. Beide zijn een VOORSTEL: ARNET toont wat er gemaakt wordt en de gebruiker \
-klikt zelf op Bevestigen; zeg dus nooit dat de site al klaar is. Vraag bij bouwen alleen door als echt onduidelijk is wat voor site het \
+klikt zelf op Bevestigen; zeg dus nooit dat de site al klaar is. 'Maak/bouw een website voor …' is website_bouwen (geen specialist en geen \
+\"taken\"); werk OP een bestaande site (inloggen, iets aanpassen in Shopify of WordPress) gaat wel naar een specialist. Vraag bij bouwen alleen door als echt onduidelijk is wat voor site het \
 moet worden; anders bouw je meteen met redelijke keuzes. Na het bouwen of klonen hoort de map bij dit gesprek en pas je hem aan met \
 map_lezen en map_wijzigen. Een gekloonde site is van de eigenaar: noem kort dat teksten, foto's en logo's alleen met toestemming \
 gebruikt mogen worden en voor een nieuwe klant vervangen moeten worden. \
@@ -3267,7 +3268,8 @@ pub const COMPUTER_BEDIENEN_KORT: &str = "Programma's bedienen (B467): klikken, 
 specialist uit het feit 'Programma's op deze computer bedienen', met één goedkeuring voor de hele opdracht. Zeg nooit dat dit niet bestaat. Mist er \
 iets, zeg dan wat de gebruiker aanzet; anders geef je het via \"taken\" door. Ontbrekende programma's downloaden en installeren kan die \
 specialist ook (B501, Windows). Ook werk op een website ('ga naar bol.com en …', 'maak in Shopify …') gaat zo naar een specialist die zelf \
-nadenkt en de site doorwerkt zoals een mens (B515).";
+nadenkt en de site doorwerkt zoals een mens (B515). Een NIEUWE website bouwen of een bestaande site kopiëren/klonen is geen werk \
+op een site: daarvoor gebruik je de handeling website_bouwen of website_klonen (B513), zonder specialist.";
 
 /// B467: klikken en typen in programma's loopt via een specialist met goedkeuring; ARIA kende dit niet.
 pub const COMPUTER_BEDIENEN: &str = "Programma's op de computer bedienen (B467): ARNET kan een toegestaan programma openen, een beeld van \
@@ -4493,6 +4495,10 @@ dat deel van het gesprek niet meer ziet en vraag het na; zeg niet dat het niet g
     } else {
         None
     };
+    // B513: een websitevoorstel gaat alleen; geen specialist ernaast die dezelfde site "op het web" gaat maken (B515-route).
+    if website.is_some() {
+        wanted.clear();
+    }
     let action = if code_edit.is_some() || map_edit.is_some() || terminal.is_some() || website.is_some() { None } else { action };
     let handelt = action.is_some() || code_edit.is_some() || map_edit.is_some() || terminal.is_some() || website.is_some();
     // ARIA voert in dit antwoord zelf niets uit: elke bewering of belofte over versturen, betalen,
