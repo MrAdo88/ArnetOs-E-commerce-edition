@@ -2938,11 +2938,17 @@ fn ask_approval(conn: &Connection, paths: &Paths, item: &WorkItem, t: &Tool, inp
         (titel, format!("{uitleg}\n\n{HELE_OPDRACHT_UITLEG}"))
     } else if t.id == "computer.openen" || t.id == "computer.website" {
         let app = text(input, "programma");
-        let naam = crate::desktop_apps::find(app).map(|a| a.name).unwrap_or_else(|| app.to_string());
+        let gevonden = crate::desktop_apps::find(app);
+        let naam = gevonden.as_ref().map(|a| a.name.clone()).unwrap_or_else(|| app.to_string());
         if t.id == "computer.openen" {
             crate::bediening::open_aanvraag_tekst(&item.agent_name, &naam)
         } else {
-            crate::bediening::website_aanvraag_tekst(&item.agent_name, &naam, text(input, "adres").trim(), app.starts_with("win:"))
+            // B550: de gekozen browser krijgt het adres zelf; alleen zonder vindbaar programma de standaardbrowser.
+            let standaard = match &gevonden {
+                Some(a) => crate::bediening::website_in_standaardbrowser(a),
+                None => app.starts_with("win:"),
+            };
+            crate::bediening::website_aanvraag_tekst(&item.agent_name, &naam, text(input, "adres").trim(), standaard)
         }
     } else if t.id == "computer.toegang" {
         crate::computer::access_request_text(&item.agent_name, text(input, "map"), input["wijzigen"].as_bool().unwrap_or(false))
