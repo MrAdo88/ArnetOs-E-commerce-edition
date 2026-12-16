@@ -7,7 +7,7 @@ import { errorText } from "../lib/api";
 import { formatCents, formatDateTime } from "../lib/format";
 import { usePolled } from "../lib/hooks";
 import { APPROVAL_STATUS } from "../lib/labels";
-import { CONCEPT_TITEL, type Approval, type RejectReason } from "../lib/types";
+import { CONCEPT_TITEL, type Approval, type Controle, type RejectReason } from "../lib/types";
 
 function Amount({ a }: { a: Approval }) {
   if (a.amount_cents === null) return null;
@@ -17,6 +17,42 @@ function Amount({ a }: { a: Approval }) {
       {what}: <strong>{formatCents(a.amount_cents)}</strong>
       {a.platform_label && <> · {a.platform_label}</>}
     </div>
+  );
+}
+
+/** B520: ARNET controleert een mailconcept zelf (vaste regels, geen AI) voordat jij beslist. Blokkeert nooit iets. */
+function VasteControle({ n }: { n: Controle }) {
+  const letOp = n.punten.filter((p) => !p.ok);
+  const goed = n.punten.filter((p) => p.ok);
+  return (
+    <section className="card-note" aria-label="Vaste controle door ARNET">
+      <strong>Vaste controle door ARNET</strong>{" "}
+      {n.let_op === 0 ? (
+        <span className="badge ok">Alles in orde</span>
+      ) : (
+        <span className="badge warn">{n.let_op === 1 ? "1 punt om op te letten" : `${n.let_op} punten om op te letten`}</span>
+      )}
+      {letOp.length > 0 && (
+        <ul>
+          {letOp.map((p) => (
+            <li key={p.tekst} className="warn-text">
+              {p.tekst}
+            </li>
+          ))}
+        </ul>
+      )}
+      {goed.length > 0 && (
+        <details>
+          <summary>{goed.length === 1 ? "1 punt in orde" : `${goed.length} punten in orde`}</summary>
+          <ul>
+            {goed.map((p) => (
+              <li key={p.tekst}>{p.tekst}</li>
+            ))}
+          </ul>
+        </details>
+      )}
+      <span className="muted"> Er is niets aangepast; jij beslist.</span>
+    </section>
   );
 }
 
@@ -85,6 +121,7 @@ export function Approvals() {
         {a.demo && <p className="card-note">Voorbeeld uit de demo-modus: er gebeurt niets echt en het telt niet mee voor je echte uitgaven.</p>}
         <p className="muted pre-line">{a.detail}</p>
         <Amount a={a} />
+        {a.controle && <VasteControle n={a.controle} />}
       </div>
       {rejecting === a.id ? (
         <RejectReasonPicker busy={busy === a.id} onReject={(reason, note) => void decide(a, false, reason, note)} onCancel={() => setRejecting(null)} />

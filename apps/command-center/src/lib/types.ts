@@ -366,6 +366,14 @@ export interface Approval {
   demo: boolean;
   /** Goedkeuren geldt voor de hele opdracht (werk op de computer), tenzij "Alleen deze stap". Oudere kern: ontbreekt. */
   hele_opdracht?: boolean;
+  /** B520: ARNET heeft dit mailconcept zelf gecontroleerd (vaste regels, geen AI). Oudere kern of geen mail: ontbreekt. */
+  controle?: Controle | null;
+}
+
+/** B520: uitkomst van ARNET's vaste controle, gelijk aan `conceptcontrole::Controle` in de kern. */
+export interface Controle {
+  punten: { ok: boolean; tekst: string }[];
+  let_op: number;
 }
 
 /** Vaste afwijsredenen, gelijk aan `afwijsredenen::REDENEN` in de kern. */
