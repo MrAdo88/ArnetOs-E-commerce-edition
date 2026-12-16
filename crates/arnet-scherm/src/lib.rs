@@ -12,6 +12,8 @@
 pub enum Invoer {
     Klik { x: i32, y: i32, rechts: bool },
     Typ(String),
+    /// Tekst in één keer plakken via het klembord, dat daarna wordt teruggezet (B492; nu alleen Windows).
+    Plak(String),
     /// Toetscombinatie in kleine letters met +, bijvoorbeeld "ctrl+s" of "enter".
     Toets(String),
     Scroll(i32),
@@ -39,6 +41,10 @@ mod invoer;
 #[cfg(any(target_os = "linux", target_os = "windows", target_os = "macos"))]
 pub use invoer::doe;
 
+#[cfg(target_os = "windows")]
+mod klembord;
+#[cfg(target_os = "windows")]
+pub use klembord::neem_tekst as klembord_nemen;
 #[cfg(target_os = "macos")]
 pub mod macos;
 #[cfg(target_os = "windows")]

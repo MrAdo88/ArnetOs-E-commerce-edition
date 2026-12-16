@@ -370,6 +370,16 @@ export interface Approval {
   nakijk?: ConceptReview | null;
   /** Voorbeeld uit de demo-modus: er gebeurt niets echt en het telt niet mee voor echte uitgaven. */
   demo: boolean;
+  /** Goedkeuren geldt voor de hele opdracht (werk op de computer), tenzij "Alleen deze stap". Oudere kern: ontbreekt. */
+  hele_opdracht?: boolean;
+  /** B520: ARNET heeft dit mailconcept zelf gecontroleerd (vaste regels, geen AI). Oudere kern of geen mail: ontbreekt. */
+  controle?: Controle | null;
+}
+
+/** B520: uitkomst van ARNET's vaste controle, gelijk aan `conceptcontrole::Controle` in de kern. */
+export interface Controle {
+  punten: { ok: boolean; tekst: string }[];
+  let_op: number;
 }
 
 /** Status van ARIA's nakijkronde: bezig/loopt (ARIA kijkt dit na…), ok (in orde), punten, niet (niet nagekeken, met reden). */
@@ -2523,6 +2533,8 @@ export interface ResourceMonitor {
   cache_bytes: number;
   /** Antwoordcache en sessieoverzichten op de schijf (fase 2). */
   opslag: { antwoorden: number; treffers: number; sessies: number; bytes: number };
+  /** Wat FastPath opleverde sinds ARNET startte; `null` = nog niet gemeten. */
+  cijfers: { vaste_antwoorden: number; cache_raak: number; cache_mis: number; herkennen_us: number | null; sessie_us: number | null; klaargezet: number; klaar_gebruikt: number };
   inferentie_actief: number;
   achtergrond_bezig: number;
   achtergrond_wachtrij: number;
@@ -3491,7 +3503,7 @@ export interface AppAction {
   kind: string;
   title: string;
   payload: Record<string, unknown>;
-  status: "wacht_op_goedkeuring" | "bezig" | "gedaan" | "mislukt" | "onzeker" | "afgewezen";
+  status: "wacht_op_goedkeuring" | "bezig" | "gedaan" | "mislukt" | "onzeker" | "afgewezen" | "wacht_op_recht";
   due_at: string | null;
   result: string | null;
   error: string | null;
@@ -4090,6 +4102,26 @@ export interface AssistantView {
   terminal_opdracht?: { opdracht: string; map?: string | null; reden: string } | null;
   /** B420: in een lokale sessie: voorgestelde wijziging in de werkmap (eerst diff, dan pas "Toepassen"). */
   werkmap_wijziging?: { bestand: string; oud: string; nieuw: string; reden: string } | null;
+  /** B513: een website bouwen of klonen (eerst tonen wat ARIA maakt, dan pas "Bevestigen"). */
+  website?: WebsiteOpdracht | null;
+}
+
+/** B513: wat ARIA wil bouwen of klonen (`assistent::WebsiteOpdracht`). */
+export interface WebsiteOpdracht {
+  soort: "bouwen" | "klonen";
+  naam: string;
+  opdracht: string;
+  url?: string | null;
+  paginas?: number | null;
+}
+
+/** B513: wat er gemaakt is (`websitebouwer::WebsiteResultaat`). */
+export interface WebsiteResultaat {
+  map: string;
+  start: string;
+  bestanden: string[];
+  melding: string;
+  waarschuwingen: string[];
 }
 
 /** ARIA-acties (B102): vaste doelen uit de kern. */
@@ -4447,6 +4479,27 @@ export interface AriaWebResearch {
   opgehaald: string;
 }
 /** Terugkijken en zoeken in eerdere gesprekken en uitkomsten (alleen lezen binnen ARNET). */
+/** B514: de status van een sessie (stipje naast de naam in de linkerkolom). */
+export type SessieStatusSoort = "bezig" | "goedkeuring" | "ongelezen" | "stil";
+export interface SessieStatus {
+  id: number;
+  status: SessieStatusSoort;
+  /** Waar de sessie op jouw klik wacht (alleen bij "goedkeuring"). */
+  wacht: string;
+}
+/** B514: het korte, gedeelde geheugen van een sessie, dat elke andere sessie mag lezen. */
+export interface SessieGeheugen {
+  id: number;
+  titel: string;
+  agent_id: string;
+  /** De laatste vraag van de gebruiker (kort). */
+  bezig_met: string;
+  /** Waar hij op wacht, of het begin van het laatste antwoord (kort). */
+  laatste_stap: string;
+  status: SessieStatusSoort;
+  bijgewerkt: string;
+}
+
 export interface PastConversationHit {
   conversation_id: number;
   title: string;
@@ -4594,6 +4647,27 @@ export interface AgentBulkResult {
   changed: string[];
   kept: string[];
   unchanged: string[];
+}
+/** B517: een agent instellen vanuit de chat met ARIA (zie crates/arnet-core/src/aria_instellingen.rs). */
+export type AgentWijziging =
+  | { soort: "recht"; gereedschap: string; handeling: string; aan: boolean }
+  | { soort: "profiel"; profiel: string }
+  | { soort: "model"; aanbieder: string; model: string };
+/** B517 stap 3: opdracht om ontbrekende Shopify-rechten aan te zetten (crates/arnet-core/src/winkelrechten.rs). */
+export interface ShopifyRechtOpdracht {
+  agent_id: string;
+  agent: string;
+  rechten: string[];
+  titel: string;
+  beschrijving: string;
+}
+export interface AgentWijzigingUitkomst {
+  agent_id: string;
+  agent: string;
+  wat: string;
+  nu: string;
+  straks: string;
+  verandert: boolean;
 }
 /** Modelregister (B208): de toestand van één AI-aanbieder. Alleen AVAILABLE is echt gecontroleerd en werkt. */
 export type AiRegisterStatus = "AVAILABLE" | "UNVERIFIED" | "UNCONFIGURED" | "OFFLINE" | "AUTH_FAILED" | "QUOTA_EXCEEDED" | "BUDGET_BLOCKED" | "CAPABILITY_MISMATCH" | "DISABLED";

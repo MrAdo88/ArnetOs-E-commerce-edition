@@ -9,6 +9,12 @@ fn fout(wat: &str, e: impl std::fmt::Display) -> String {
 }
 
 pub fn doe(stap: &Invoer) -> Result<(), String> {
+    if let Invoer::Plak(tekst) = stap {
+        #[cfg(target_os = "windows")]
+        return crate::klembord::plak(tekst);
+        #[cfg(not(target_os = "windows"))]
+        return Err(format!("Plakken kan op dit systeem nog niet ({} tekens); er is niets geplakt", tekst.chars().count()));
+    }
     let mut e = Enigo::new(&Settings::default()).map_err(|e| fout("Muis en toetsenbord gebruiken", e))?;
     match stap {
         Invoer::Klik { x, y, rechts } => {
@@ -16,6 +22,7 @@ pub fn doe(stap: &Invoer) -> Result<(), String> {
             e.button(if *rechts { Button::Right } else { Button::Left }, Direction::Click).map_err(|e| fout("Klikken", e))
         }
         Invoer::Typ(tekst) => e.text(tekst).map_err(|e| fout("Typen", e)),
+        Invoer::Plak(_) => Ok(()), // hierboven al gedaan
         Invoer::Scroll(regels) => e.scroll(*regels, Axis::Vertical).map_err(|e| fout("Scrollen", e)),
         Invoer::Toets(combinatie) => {
             let delen: Vec<&str> = combinatie.split('+').collect();

@@ -7,6 +7,7 @@ import { VoiceDownloadBar } from "./VoiceDownloadBar";
 import type { ElevenUsage, OnlineSttUsage, SecretStatus, Settings, SpeechStatus } from "../lib/types";
 import { SecretField } from "../pages/SettingsPage";
 import { useT } from "../i18n";
+import { hasOwnEngine, isVoxtreamVoice } from "../lib/localVoices";
 
 type Patch = Partial<Pick<Settings, "voice_stt_mode" | "voice_stt_model" | "voice_tts_provider" | "elevenlabs_ok" | "elevenlabs_voice_id" | "elevenlabs_max_chars" | "voice_stt_gpu" | "voice_stt_online" | "voice_stt_online_model" | "voice_stt_online_max_min">>;
 
@@ -71,7 +72,10 @@ export function VoiceSpeed({ status, onChanged }: { status: SpeechStatus; onChan
   const supertonicInstalled = installedVoices.some((v) => v.id.startsWith("supertonic-"));
   const supertonicAvailable = status.voices.some((v) => v.id.startsWith("supertonic-"));
   const supertonicVoices = installedVoices.filter((v) => v.id.startsWith("supertonic-"));
-  const otherVoices = installedVoices.filter((v) => !v.id.startsWith("supertonic-"));
+  const voxtreamVoices = installedVoices.filter((v) => isVoxtreamVoice(v.id));
+  const voxtreamInstalled = voxtreamVoices.length > 0;
+  const voxtreamAvailable = status.voices.some((v) => isVoxtreamVoice(v.id));
+  const otherVoices = installedVoices.filter((v) => !hasOwnEngine(v.id));
   const save = async (patch: Patch) => {
     setBusy("instelling");
     setError(null);
@@ -319,6 +323,15 @@ export function VoiceSpeed({ status, onChanged }: { status: SpeechStatus; onChan
                 ))}
               </optgroup>
             )}
+            {voxtreamVoices.length > 0 && (
+              <optgroup label="VoXtream3 (80 talen, niet-commercieel)">
+                {voxtreamVoices.map((v) => (
+                  <option key={v.id} value={v.id}>
+                    {v.label}
+                  </option>
+                ))}
+              </optgroup>
+            )}
             {otherVoices.length > 0 && (
               <optgroup label={status.tts_engine === "macos" ? "macOS-stemmen" : "Piper-stemmen"}>
                 {otherVoices.map((v) => (
@@ -347,6 +360,26 @@ export function VoiceSpeed({ status, onChanged }: { status: SpeechStatus; onChan
               <Download size={14} aria-hidden /> {busy === "supertonic" ? "Bezig…" : "Supertonic 3 downloaden (129 MB)"}
             </button>
             {busy === "supertonic" && <VoiceDownloadBar />}
+          </p>
+        )}
+        {voxtreamAvailable && !voxtreamInstalled && (
+          <p className="small-text">
+            Ook mogelijk: <b>VoXtream3</b>, een stem die 80 talen spreekt (Nederlandse vrouw en man). Licentie CC BY-NC 4.0: alleen voor niet-commercieel gebruik. Het
+            installeren duurt lang (ongeveer 6 GB, Python 3.10 tot en met 3.13 nodig) en VoXtream3 is op de processor trager dan Supertonic 3.{" "}
+            <button
+              className="btn ghost small"
+              disabled={!!busy}
+              onClick={() => {
+                setBusy("voxtream");
+                void trackDownload("stem-voxtream3", "Stemmodel VoXtream3", "voice", () => backend.voiceInstallVoice("voxtream3-nl-vrouw"))
+                  .then(onChanged)
+                  .catch((e) => setError(errorText(e)))
+                  .finally(() => setBusy(null));
+              }}
+            >
+              <Download size={14} aria-hidden /> {busy === "voxtream" ? "Bezig…" : "VoXtream3 installeren (± 6 GB, niet-commercieel)"}
+            </button>
+            {busy === "voxtream" && <VoiceDownloadBar />}
           </p>
         )}
         <label>

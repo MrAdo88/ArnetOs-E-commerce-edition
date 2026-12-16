@@ -1,15 +1,18 @@
-// B434/B435/B457/B461/B481/B487: directe 0-token ARIA-chatoverzichten voor verlopen regels, facturen, offertes, klantvragen, btw, uren, inkoop, bank, dropshipping en contentkalender.
+// B434/B435/B457/B461/B481/B487/B490/B491/B498: directe 0-token ARIA-chatoverzichten voor verlopen regels, facturen, offertes, klantvragen, btw, uren, inkoop, bank, dropshipping, contentkalender, livestreams, Mijn Taken en automatiseringen.
 import { describe, expect, it } from "vitest";
 import {
   createMockBackend,
+  vraagtAutomatiseringen,
   vraagtBankOverzicht,
   vraagtBtwOverzicht,
   vraagtContentkalender,
   vraagtDropshippingOverzicht,
   vraagtInkoopfacturen,
+  vraagtLivestreams,
   vraagtOpenKlantvragen,
   vraagtOpenstaandeFacturen,
   vraagtOpenstaandeOffertes,
+  vraagtTakenlijst,
   vraagtUrenOverzicht,
   vraagtVerlopenRegels,
 } from "./mock";
@@ -281,5 +284,108 @@ describe("B434: 0-token ARIA-chatoverzichten voor verlopen regels en openstaande
 
     const briefing = await backend.briefingRefreshNow();
     expect(briefing.text).toContain("Contentkalender deze week: 1 voor vandaag (Instagram)");
+  });
+
+  it("B490: herkent vragen over geplande livestreams en toont checklist en briefing zonder valse positieven", async () => {
+    expect(vraagtLivestreams("Wanneer is mijn volgende livestream?")).toBe(true);
+    expect(vraagtLivestreams("Welke livestreams staan gepland?")).toBe(true);
+    expect(vraagtLivestreams("Show my upcoming streams")).toBe(true);
+    expect(vraagtLivestreams("Plan een livestream voor vrijdag")).toBe(false);
+    expect(vraagtLivestreams("Start OBS voor mijn stream")).toBe(false);
+    expect(vraagtLivestreams("Hoe werkt een livestream?")).toBe(false);
+
+    const backend = createMockBackend();
+    const empty = await backend.assistantAsk("aria", null, "Wanneer is mijn volgende livestream?");
+    expect(empty.messages.at(-1)?.content).toContain("geen livestreams gepland");
+
+    const future = new Date(Date.now() + 3 * 3_600_000).toISOString();
+    await backend.streamPlan({
+      title: "Productlancering Live",
+      platform: "youtube",
+      starts_at: future,
+      duration_mins: 60,
+      notes: "",
+    });
+
+    const filled = await backend.assistantAsk("aria", null, "Welke livestreams staan gepland?");
+    expect(filled.messages.at(-1)?.content).toContain("Productlancering Live");
+    expect(filled.messages.at(-1)?.content).toContain("checklistpunten open");
+    expect(filled.messages.at(-1)?.content).toContain("ARNET start nooit zelf een livestream");
+
+    const briefing = await backend.briefingRefreshNow();
+    expect(briefing.text).toContain("Geplande livestreams: 1 (Productlancering Live");
+  });
+
+  it("B491: herkent vragen over Mijn Taken en toont overzicht en briefing zonder agent-taken of schrijfopdrachten te kapen", async () => {
+    expect(vraagtTakenlijst("Wat staat er op mijn takenlijst?")).toBe(true);
+    expect(vraagtTakenlijst("Toon mijn to-do lijst")).toBe(true);
+    expect(vraagtTakenlijst("Welke eigen taken heb ik?")).toBe(true);
+    expect(vraagtTakenlijst("Show my to-do list")).toBe(true);
+    expect(vraagtTakenlijst("mijn taken")).toBe(true);
+    expect(vraagtTakenlijst("Hoe staan mijn facturen en taken?")).toBe(false);
+    expect(vraagtTakenlijst("Welke taken doet mijn team?")).toBe(false);
+    expect(vraagtTakenlijst("Voeg leverancier bellen toe aan mijn takenlijst")).toBe(false);
+    expect(vraagtTakenlijst("Vink mijn taak af")).toBe(false);
+    expect(vraagtTakenlijst("Hoe werkt een takenlijst?")).toBe(false);
+
+    const emptyBackend = createMockBackend("e-commerce", { newUser: true });
+    const empty = await emptyBackend.assistantAsk("aria", null, "Wat staat er op mijn takenlijst?");
+    expect(empty.messages.at(-1)?.content).toContain("geen open taken");
+
+    await emptyBackend.todoAdd("Leverancier bellen", daysAgo(2));
+    await emptyBackend.todoAdd("Facturen nalopen", daysAgo(0));
+    await emptyBackend.todoAdd("Ideeën bundelen", null);
+
+    const filled = await emptyBackend.assistantAsk("aria", null, "Wat staat er op mijn takenlijst?");
+    expect(filled.messages.at(-1)?.content).toContain("Te laat (1)");
+    expect(filled.messages.at(-1)?.content).toContain("Leverancier bellen");
+    expect(filled.messages.at(-1)?.content).toContain("Voor vandaag (1)");
+    expect(filled.messages.at(-1)?.content).toContain("Facturen nalopen");
+    expect(filled.messages.at(-1)?.content).toContain("Zonder datum (1)");
+    expect(filled.messages.at(-1)?.content).toContain("ARNET vinkt nooit zelf je eigen taken af");
+
+    const en = await emptyBackend.assistantAsk("aria", null, "Show my to-do list");
+    expect(en.messages.at(-1)?.content).toContain("My Tasks (3 open, read-only)");
+    expect(en.messages.at(-1)?.content).toContain("Overdue (1)");
+
+    const briefing = await emptyBackend.briefingRefreshNow();
+    expect(briefing.text).toContain("Eigen taken (Mijn Taken): 1 te laat, 1 voor vandaag (Leverancier bellen, Facturen nalopen)");
+  });
+
+  it("B498: herkent vragen over automatiseringen en routines en toont gedeeld overzicht en briefing zonder aanmaak- of suggestievragen te kapen", async () => {
+    expect(vraagtAutomatiseringen("Welke automatiseringen lopen er?")).toBe(true);
+    expect(vraagtAutomatiseringen("Zijn er geblokkeerde automatiseringen?")).toBe(true);
+    expect(vraagtAutomatiseringen("Staan mijn automatische routines aan?")).toBe(true);
+    expect(vraagtAutomatiseringen("Show my automations")).toBe(true);
+    expect(vraagtAutomatiseringen("Maak een automatisering die elke ochtend om 8 uur mijn bestellingen controleert")).toBe(false);
+    expect(vraagtAutomatiseringen("Welke taken kan ik automatiseren?")).toBe(false);
+    expect(vraagtAutomatiseringen("Pauzeer mijn automatisering")).toBe(false);
+    expect(vraagtAutomatiseringen("Wat deed je zelf vandaag?")).toBe(false);
+    expect(vraagtAutomatiseringen("Hoe werkt een automatisering?")).toBe(false);
+
+    const backend = createMockBackend();
+    const empty = await backend.assistantAsk("aria", null, "Welke automatiseringen lopen er?");
+    expect(empty.messages.at(-1)?.content).toContain("Geen geplande automatiseringen ingesteld.");
+
+    const a = await backend.automationCreate({
+      title: "Dagelijkse voorraadcheck",
+      instruction: "Controleer lage voorraad",
+      agent_id: "ceo",
+      schedule: { kind: "werkdagen", time: "08:00", days: [1], day_of_month: 1, date: "" },
+      timezone: "Europe/Amsterdam",
+      catch_up: "een_keer",
+      max_cost_cents: null,
+      concept: { soort: "", aan: "", app: "" },
+    });
+    const filled = await backend.assistantAsk("aria", null, "Toon mijn automatiseringen");
+    expect(filled.messages.at(-1)?.content).toContain("1 automatisering(en) (1 actief, 0 gepauzeerd, 0 geblokkeerd)");
+    expect(filled.messages.at(-1)?.content).toContain("Dagelijkse voorraadcheck");
+
+    await backend.automationSetStatus(a.id, "gepauzeerd");
+    const paused = await backend.assistantAsk("aria", null, "Welke automatiseringen lopen er?");
+    expect(paused.messages.at(-1)?.content).toContain("1 automatisering(en) (0 actief, 1 gepauzeerd, 0 geblokkeerd)");
+
+    const briefing = await backend.briefingRefreshNow();
+    expect(briefing.text).not.toContain("Automatiseringen met aandachtspunt");
   });
 });

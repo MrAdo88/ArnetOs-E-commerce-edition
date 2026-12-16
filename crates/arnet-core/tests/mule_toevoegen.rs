@@ -1,7 +1,7 @@
-//! B441 (vervolg B421): The Mule v0.3 echt aan een lokale Ollama toevoegen, met het gemeten bestand (geen nagebootste server).
+//! B506 (vervolg B441/B460): The Mule v0.4 echt aan een lokale Ollama toevoegen, met het gemeten bestand (geen nagebootste server).
 //!
 //! ```sh
-//! ARNET_MULE_GGUF=/pad/naar/mule-v0.3-q4_k_m.gguf cargo test --test mule_toevoegen -- --ignored --nocapture
+//! ARNET_MULE_GGUF=/pad/naar/mule-v0.4-q4_k_m.gguf cargo test --test mule_toevoegen -- --ignored --nocapture
 //! ```
 //! Optioneel `ARNET_LIVE_OLLAMA_URL` (standaard http://127.0.0.1:11434). Schrijft alleen naar die Ollama.
 
@@ -9,7 +9,7 @@ use arnet_core::ollama_beheer::{eigen_model_toevoegen, status, MULE};
 use arnet_core::store::Paths;
 
 #[test]
-#[ignore = "vraagt een lokale Ollama en het Mule v0.3-bestand (ARNET_MULE_GGUF)"]
+#[ignore = "vraagt een lokale Ollama en het Mule v0.4-bestand (ARNET_MULE_GGUF)"]
 fn mule_toevoegen_aan_echte_ollama() {
     let Ok(pad) = std::env::var("ARNET_MULE_GGUF") else {
         eprintln!("ARNET_MULE_GGUF niet gezet: overgeslagen");

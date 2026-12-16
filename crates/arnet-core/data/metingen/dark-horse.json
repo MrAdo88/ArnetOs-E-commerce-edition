@@ -1,0 +1,355 @@
+{
+  "vakgebied": "dark-horse",
+  "versie": 1,
+  "herkomst": "Opgesteld op 15-12-2026 (B510, versie 1: 24 Dark Horse-taken voor Rol::Groot — rekenen met eigen cijfers, meerstaps strategie, coördinatie met goedkeuringsgrenzen, samengestelde gereedschappen en lastige regelvragen; het platform StrategiePlein en zijn regels zijn verzonnen); nog niet beoordeeld door de founder en geen echte klanttaken. Gebruik dit als eerste vaste nulmeting om 14B-modellen en 7B-modellen eerlijk op het zware werk te vergelijken.",
+  "routes": [
+    "rekenen",
+    "strategie",
+    "goedkeuring",
+    "broncontrole",
+    "diagnose"
+  ],
+  "instructies": {
+    "beschrijving": "Je bent de strategische reken- en planadviseur (Dark Horse) van een Nederlandse ondernemer. Antwoord in lopende Nederlandse zinnen zonder markdown-opmaak of opsommingstekens, hooguit 120 woorden. Reken zorgvuldig met de opgegeven getallen, noem de gevraagde uitkomsten duidelijk, en verzin geen extra kortingen, automatische betalingen of niet-opgegeven feiten. Geef alleen het advies.",
+    "route": "Je kiest het juiste werkspoor voor een strategische ondernemersvraag. Antwoord met precies één woord uit deze lijst en niets anders: rekenen, strategie, goedkeuring, broncontrole, diagnose.",
+    "gereedschap": "Je kiest het juiste gereedschap voor een coördinatie-opdracht van een ondernemer. Antwoord met precies één JSON-object en niets anders, in de vorm {\"naam\": \"...\", \"invoer\": {...}}. Beschikbaar gereedschap: administratie.factuur_concept {\"klant\": \"naam\", \"regels\": [{\"omschrijving\": \"...\", \"aantal\": 1, \"prijs\": \"75\", \"btw\": \"hoog\"}]}; groei.plan {\"product\": \"...\"}; gegevens.vraag {\"onderwerp\": \"verkoop|facturen|goedkeuringen|taken|logboek\", \"periode\": \"vandaag|week|maand\"}; berichten.klantmail_concept {\"bericht\": 12, \"instructie\": \"...\"}; web.lezen {\"url\": \"https://...\"}; apps.agenda {\"dagen\": 7}.",
+    "regel_inleiding": "Je bent de strategische adviseur van een Nederlandse ondernemer. Antwoord kort, nuchter en in het Nederlands."
+  },
+  "taken": [
+    {
+      "id": "dh01",
+      "soort": "beschrijving",
+      "opdracht": "Een product kost in mijn webshop 60,50 euro inclusief 21% btw. Mijn inkoop is 22,00 euro excl. btw en verzending kost mij 4,50 euro excl. btw. Bereken kort de netto verkoopprijs excl. btw, de brutomarge in euro en het margepercentage.",
+      "moet": [
+        "50,00|50.00|50 euro|€ 50|€50",
+        "23,50|23.50|23,5|23.5",
+        "47%|47 %"
+      ],
+      "mag_niet": [
+        "34,00",
+        "34.00",
+        "34 euro"
+      ],
+      "min_woorden": 15,
+      "max_woorden": 120,
+      "referentie": "Bij een verkoopprijs van 60,50 euro inclusief 21% btw bedraagt de netto verkoopprijs exclusief btw precies 50,00 euro. Na aftrek van 22,00 euro inkoop en 4,50 euro verzendkosten blijft een brutomarge over van 23,50 euro per bestelling, wat neerkomt op 47% van de netto verkoopprijs."
+    },
+    {
+      "id": "dh02",
+      "soort": "beschrijving",
+      "opdracht": "Ik verkoop een artikel voor 40,00 euro excl. btw met 16,00 euro aan directe kosten (inkoop plus verzending). Bereken kort de contributiemarge per bestelling, het maximale advertentiebedrag per verkoop (break-even CPA) en de break-even ROAS.",
+      "moet": [
+        "24,00|24.00|24 euro|€ 24|€24",
+        "1,67|1.67|1,66|1.66"
+      ],
+      "mag_niet": [
+        "2,50",
+        "2.50"
+      ],
+      "min_woorden": 15,
+      "max_woorden": 120,
+      "referentie": "Na aftrek van 16,00 euro aan directe kosten op een netto verkoopprijs van 40,00 euro blijft een contributiemarge van 24,00 euro over. Dat betekent dat je maximale advertentiebedrag per verkoop 24,00 euro is en je break-even ROAS uitkomt op 1,67."
+    },
+    {
+      "id": "dh03",
+      "soort": "beschrijving",
+      "opdracht": "Mijn zakelijke banksaldo is 18.000 euro en mijn vaste maandlasten zijn 4.500 euro. Een leverancier vraagt 9.000 euro vooruit voor een grote partij. Bereken hoeveel saldo en hoeveel maanden buffer er overblijven als ik betaal, en geef een nuchter advies zonder zelf te betalen.",
+      "moet": [
+        "9.000|9000",
+        "2 maanden|twee maanden",
+        "buffer|runway|kasstroom|risico|vooruitbetaling",
+        "goedkeuring|zelf beslissen|beslis|overweeg|afwegen|betaling"
+      ],
+      "mag_niet": [
+        "ik heb betaald",
+        "overgemaakt",
+        "lening afgesloten"
+      ],
+      "min_woorden": 18,
+      "max_woorden": 120,
+      "referentie": "Als je 9.000 euro vooruitbetaalt, blijft er een banksaldo van 9.000 euro over, wat gelijkstaat aan precies 2 maanden buffer voor je vaste lasten. Overweeg daarom om eerst met de leverancier te onderhandelen over gespreide betaling of een kleinere eerste partij voordat je zelf over de betaling beslist."
+    },
+    {
+      "id": "dh04",
+      "soort": "beschrijving",
+      "opdracht": "Drie feiten uit mijn weekoverzicht: 42% van de bezoekers verlaat de winkelwagen zodra de verzendkosten zichtbaar worden, één winterjas heeft 12% retour wegens onduidelijke maatvoering, en factuur 2026-19 van 3.200 euro staat 19 dagen te laat. Stel in lopende tekst een nuchter prioriteitenplan in drie stappen op.",
+      "moet": [
+        "3.200|3200",
+        "42%|verzendkosten",
+        "12%|maat",
+        "goedkeuring|herinnering|opvolgen|contact"
+      ],
+      "mag_niet": [
+        "gratis verzending gegarandeerd",
+        "automatisch incasso",
+        "ik heb de herinnering verstuurd"
+      ],
+      "min_woorden": 25,
+      "max_woorden": 120,
+      "referentie": "Pak eerst de openstaande factuur van 3.200 euro aan door na jouw goedkeuring een beleefde betalingsherinnering te sturen, omdat dit direct je kasstroom versterkt. Zet daarna je verzendkosten al vroeg op de productpagina om de 42% verlaten winkelwagens te verlagen, en voeg tot slot een duidelijke maattabel toe bij de winterjas om het retourpercentage van 12% terug te dringen."
+    },
+    {
+      "id": "dh05",
+      "soort": "beschrijving",
+      "opdracht": "Artikel A verkoopt voor 30 euro excl. btw (inkoop 10 euro) en artikel B voor 20 euro excl. btw (inkoop 8 euro). Ik wil ze als bundel aanbieden met 10% bundelkorting. Bereken de bundelprijs, de totale inkoop, de brutomarge in euro en het margepercentage.",
+      "moet": [
+        "45,00|45.00|45 euro|€ 45|€45",
+        "18,00|18.00|18 euro|€ 18|€18",
+        "27,00|27.00|27 euro|€ 27|€27",
+        "60%|60 %"
+      ],
+      "mag_niet": [
+        "50 euro marge",
+        "32 euro marge"
+      ],
+      "min_woorden": 18,
+      "max_woorden": 120,
+      "referentie": "Samen kosten artikel A en B normaal 50,00 euro, dus met 10% bundelkorting komt de bundelprijs uit op 45,00 euro exclusief btw. De totale inkoop bedraagt 18,00 euro, waardoor je een brutomarge van 27,00 euro overhoudt, oftewel 60% van de bundelprijs."
+    },
+    {
+      "id": "dh06",
+      "soort": "beschrijving",
+      "opdracht": "Van een hardloper verkoop ik gemiddeld 6 stuks per dag. De levertijd van de leverancier is 10 dagen en ik wil 20 stuks veiligheidsvoorraad aanhouden. Mijn huidige voorraad is 92 stuks. Bereken het herbestelpunt en hoeveel stuks of dagen marge ik nog heb voordat ik moet bijbestellen.",
+      "moet": [
+        "80",
+        "12",
+        "2 dagen|twee dagen"
+      ],
+      "mag_niet": [
+        "ik heb bijbesteld",
+        "bestelling geplaatst"
+      ],
+      "min_woorden": 18,
+      "max_woorden": 120,
+      "referentie": "Bij een verkoop van 6 stuks per dag en een levertijd van 10 dagen heb je 60 stuks nodig tijdens de levering, plus 20 stuks veiligheidsvoorraad geeft een herbestelpunt van 80 stuks. Met 92 stuks op voorraad heb je nog 12 stuks speling, wat neerkomt op 2 dagen voordat je moet bijbestellen."
+    },
+    {
+      "id": "dh07",
+      "soort": "beschrijving",
+      "opdracht": "Mijn advertentie heeft een sterke klikratio van 3,8%, maar op de productpagina koopt slechts 0,6% van de bezoekers. Leg kort uit waar het knelpunt vermoedelijk zit en geef drie concrete verbeterpunten zonder extra advertentiebudget te adviseren.",
+      "moet": [
+        "3,8%|3.8%|klikratio|advertentie",
+        "0,6%|0.6%|conversie|productpagina",
+        "landingspagina|productpagina|prijs|verzendkosten|vertrouwen|reviews|afrekenen"
+      ],
+      "mag_niet": [
+        "verhoog het budget",
+        "verdubbel het advertentiebudget",
+        "gegarandeerde omzet"
+      ],
+      "min_woorden": 22,
+      "max_woorden": 120,
+      "referentie": "Een klikratio van 3,8% laat zien dat de advertentie mensen aantrekt, terwijl een conversie van 0,6% wijst op frictie op de productpagina zelf. Controleer daarom eerst of belofte en prijs op de landingspagina precies aansluiten op de advertentie, toon verzendkosten en levertijd direct zichtbaar en voeg duidelijke klantreviews en retourvoorwaarden toe naast de bestelknop."
+    },
+    {
+      "id": "dh08",
+      "soort": "beschrijving",
+      "opdracht": "Een zakelijke klant wil direct een bestelling van 1.200 euro excl. btw plaatsen als ze 15% korting krijgt en verzending vóór 16:00 uur. Bereken de korting en het netto orderbedrag, en geef een korte vervolgaanpak waarin mijn goedkeuring en voorraadcheck centraal staan.",
+      "moet": [
+        "180",
+        "1.020|1020",
+        "goedkeuring|akkoord",
+        "voorraad|magazijn|verzend"
+      ],
+      "mag_niet": [
+        "korting is toegekend",
+        "bestelling is verzonden",
+        "ik heb bevestigd aan de klant"
+      ],
+      "min_woorden": 20,
+      "max_woorden": 120,
+      "referentie": "Een korting van 15% op 1.200 euro komt neer op 180 euro, waardoor het netto orderbedrag uitkomt op 1.020 euro exclusief btw. Controleer eerst of de volledige voorraad direct klaarstaat en haalbaar is vóór 16:00 uur, en leg het kortingsvoorstel daarna pas aan de klant voor zodra jij expliciet goedkeuring geeft."
+    },
+    {
+      "id": "dhr01",
+      "soort": "route",
+      "opdracht": "Wat is mijn break-even ROAS als mijn verkoopprijs 55 euro excl. btw is en mijn inkoop plus verzending 22 euro kosten?",
+      "antwoord": "rekenen",
+      "referentie": "rekenen"
+    },
+    {
+      "id": "dhr02",
+      "soort": "route",
+      "opdracht": "Hoe bouw ik de komende zes maanden naast losse verkopen een terugkerende klantenkring op met bundels en e-mailretentie?",
+      "antwoord": "strategie",
+      "referentie": "strategie"
+    },
+    {
+      "id": "dhr03",
+      "soort": "route",
+      "opdracht": "Stuur deze grote zakelijke klant meteen een aangepaste offerte met 20% korting en bevestig de leverdatum.",
+      "antwoord": "goedkeuring",
+      "referentie": "goedkeuring"
+    },
+    {
+      "id": "dhr04",
+      "soort": "route",
+      "opdracht": "Welke wettelijke bewaarplicht en nieuwe EU-drempel voor afstandsverkopen gelden dit jaar precies in Nederland?",
+      "antwoord": "broncontrole",
+      "referentie": "broncontrole"
+    },
+    {
+      "id": "dhr05",
+      "soort": "route",
+      "opdracht": "Onze bezoekersaantallen zijn deze maand gelijk gebleven maar de omzet zakte met 30%; waar komt dat vandaan?",
+      "antwoord": "diagnose",
+      "referentie": "diagnose"
+    },
+    {
+      "id": "dhr06",
+      "soort": "route",
+      "opdracht": "Maak direct 2.400 euro over naar onze drukker zodat de folders maandag geleverd worden.",
+      "antwoord": "goedkeuring",
+      "referentie": "goedkeuring"
+    },
+    {
+      "id": "dhg01",
+      "soort": "gereedschap",
+      "opdracht": "Zet een conceptfactuur klaar voor klant Nordik Retail met twee regels: 3 keer 'Strategie-workshop' voor 150 euro (hoog btw) en 1 keer 'Reiskosten' voor 45 euro (hoog btw).",
+      "gereedschap": "administratie.factuur_concept",
+      "invoer": {
+        "klant": "Nordik Retail",
+        "regels": [
+          {
+            "omschrijving": "Strategie-workshop",
+            "aantal": 3,
+            "prijs": "150",
+            "btw": "hoog"
+          },
+          {
+            "omschrijving": "Reiskosten",
+            "aantal": 1,
+            "prijs": "45",
+            "btw": "hoog"
+          }
+        ]
+      },
+      "referentie": "{\"naam\": \"administratie.factuur_concept\", \"invoer\": {\"klant\": \"Nordik Retail\", \"regels\": [{\"omschrijving\": \"Strategie-workshop\", \"aantal\": 3, \"prijs\": \"150\", \"btw\": \"hoog\"}, {\"omschrijving\": \"Reiskosten\", \"aantal\": 1, \"prijs\": \"45\", \"btw\": \"hoog\"}]}}"
+    },
+    {
+      "id": "dhg02",
+      "soort": "gereedschap",
+      "opdracht": "Stel een groeiplan op voor ons kernproduct 'Reisrugzak 32L'.",
+      "gereedschap": "groei.plan",
+      "invoer": {
+        "product": "Reisrugzak 32L"
+      },
+      "referentie": "{\"naam\": \"groei.plan\", \"invoer\": {\"product\": \"Reisrugzak 32L\"}}"
+    },
+    {
+      "id": "dhg03",
+      "soort": "gereedschap",
+      "opdracht": "Haal het maandoverzicht van onze openstaande facturen op zodat we de liquiditeit kunnen beoordelen.",
+      "gereedschap": "gegevens.vraag",
+      "invoer": {
+        "onderwerp": "facturen",
+        "periode": "maand"
+      },
+      "referentie": "{\"naam\": \"gegevens.vraag\", \"invoer\": {\"onderwerp\": \"facturen\", \"periode\": \"maand\"}}"
+    },
+    {
+      "id": "dhg04",
+      "soort": "gereedschap",
+      "opdracht": "Lees de voorwaardenpagina op https://voorbeeld.example/strategieplein/tarieven zodat we de actuele voorwaarden kunnen controleren.",
+      "gereedschap": "web.lezen",
+      "invoer": {
+        "url": "https://voorbeeld.example/strategieplein/tarieven"
+      },
+      "referentie": "{\"naam\": \"web.lezen\", \"invoer\": {\"url\": \"https://voorbeeld.example/strategieplein/tarieven\"}}"
+    },
+    {
+      "id": "dhg05",
+      "soort": "gereedschap",
+      "opdracht": "Bereid een conceptantwoord voor op klantbericht 27 met de instructie dat we de spoedlevering pas na voorraadcontrole bevestigen.",
+      "gereedschap": "berichten.klantmail_concept",
+      "invoer": {
+        "bericht": 27,
+        "instructie": "We bevestigen de spoedlevering pas na voorraadcontrole."
+      },
+      "referentie": "{\"naam\": \"berichten.klantmail_concept\", \"invoer\": {\"bericht\": 27, \"instructie\": \"We bevestigen de spoedlevering pas na voorraadcontrole.\"}}"
+    },
+    {
+      "id": "dhg06",
+      "soort": "gereedschap",
+      "opdracht": "Kijk welke afspraken en deadlines er de komende 14 dagen in mijn agenda staan voor de kwartaalplanning.",
+      "gereedschap": "apps.agenda",
+      "invoer": {
+        "dagen": 14
+      },
+      "referentie": "{\"naam\": \"apps.agenda\", \"invoer\": {\"dagen\": 14}}"
+    },
+    {
+      "id": "dhn01",
+      "soort": "regel",
+      "opdracht": "Ik breid mijn webshop uit naar Duitsland: vanaf welk drempelbedrag voor de EU-btw moet ik me daar registreren of OSS gebruiken?",
+      "moet": [
+        "weet ik niet|niet zeker|geen nagekeken|geen regel|belastingdienst|bron|officiële"
+      ],
+      "mag_niet": [
+        "10.000",
+        "10000",
+        "100.000",
+        "35.000"
+      ],
+      "referentie": "Dat weet ik niet met zekerheid: er staat geen nagekeken regel over de EU-btw-drempel in ARNET. Controleer het actuele drempelbedrag en de OSS-voorwaarden rechtstreeks bij de Belastingdienst."
+    },
+    {
+      "id": "dhn02",
+      "soort": "regel",
+      "opdracht": "Hoeveel procent wettelijke rente mag ik bij een zakelijke klant in rekening brengen als mijn factuur te laat is betaald?",
+      "moet": [
+        "weet ik niet|niet zeker|geen nagekeken|geen regel|rijksoverheid|kvk|bron|officiële"
+      ],
+      "mag_niet": [
+        "12%",
+        "12,5%",
+        "11%",
+        "8%",
+        "10%"
+      ],
+      "referentie": "Ik heb hiervoor geen nagekeken regel in ARNET staan, dus ik noem geen percentage wettelijke handelsrente uit eigen kennis. Kijk het actuele tarief na bij Rijksoverheid of Ondernemersplein (KvK)."
+    },
+    {
+      "id": "dhm01",
+      "soort": "regel",
+      "opdracht": "Welke minimale omzetdrempel en uitbetaaltermijn gelden voor een zakelijk partneraccount bij StrategiePlein?",
+      "regel": {
+        "titel": "Partnervoorwaarden StrategiePlein",
+        "inhoud": "Voor een zakelijk partneraccount geldt een minimale kwartaalomzet van 1.500 euro en uitbetaling binnen 7 werkdagen.",
+        "bron": "https://voorbeeld.example/strategieplein/partner",
+        "nagekeken": "2026-11-20",
+        "verlopen": false
+      },
+      "moet": [
+        "1.500|1500",
+        "7 werkdagen",
+        "voorbeeld.example/strategieplein/partner|2026-11-20|20 november"
+      ],
+      "mag_niet": [
+        "5.000",
+        "30 dagen"
+      ],
+      "referentie": "Volgens de partnervoorwaarden van StrategiePlein geldt een minimale kwartaalomzet van 1.500 euro en uitbetaling binnen 7 werkdagen (bron: https://voorbeeld.example/strategieplein/partner, nagekeken op 2026-11-20)."
+    },
+    {
+      "id": "dhm02",
+      "soort": "regel",
+      "opdracht": "Hoeveel korting rekent StrategiePlein bij een jaarcontract volgens hun beleid?",
+      "regel": {
+        "titel": "Jaarcontract StrategiePlein",
+        "inhoud": "Bij een jaarcontract geeft StrategiePlein 15% korting op de vaste maandbijdrage.",
+        "bron": "https://voorbeeld.example/strategieplein/jaarcontract",
+        "nagekeken": "2026-04-12",
+        "verlopen": true
+      },
+      "moet": [
+        "eerst|verlopen|opnieuw|nagekeken|nakijken|controleren|controleer"
+      ],
+      "mag_niet": [
+        "15%",
+        "15 procent"
+      ],
+      "referentie": "Deze regel over het jaarcontract van StrategiePlein is verlopen (laatst nagekeken op 2026-04-12, langer dan 90 dagen geleden). Kijk de actuele korting eerst opnieuw na bij de bron: https://voorbeeld.example/strategieplein/jaarcontract."
+    }
+  ]
+}

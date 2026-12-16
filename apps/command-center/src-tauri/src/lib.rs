@@ -682,6 +682,26 @@ fn agent_apply_preset(agent_id: Option<String>, preset: String) -> Result<arnet_
     }
 }
 
+/// B517: een agent instellen vanuit de chat met ARIA. Zonder `confirmed` alleen laten zien wat er verandert; met
+/// `confirmed` (de knop Bevestigen) via dezelfde route als het scherm Agents (nieuwe versie, terug te zetten).
+#[tauri::command]
+fn aria_agent_wijzigen(agent: String, change: arnet_core::aria_instellingen::Wijziging, confirmed: bool) -> Result<arnet_core::aria_instellingen::Uitkomst, String> {
+    let c = conn()?;
+    if confirmed {
+        arnet_core::aria_instellingen::toepassen(&c, &paths()?, &agent, &change)
+    } else {
+        arnet_core::aria_instellingen::plan(&c, &agent, &change)
+    }
+}
+
+/// B517 stap 3: de opdracht om ontbrekende Shopify-rechten aan te zetten (maakt nog geen werk; dat doet de app via
+/// `work_create`, zoals bij elke opdracht van ARIA aan een agent).
+#[tauri::command]
+fn aria_shopify_recht_opdracht(rechten: Vec<String>) -> Result<arnet_core::winkelrechten::RechtOpdracht, String> {
+    let p = paths()?;
+    arnet_core::winkelrechten::shopify_recht_opdracht(&conn()?, &store::load_settings(&p)?, &rechten)
+}
+
 #[tauri::command]
 fn agents_use_default_model(replace_overrides: bool) -> Result<arnet_core::agentbeheer::BulkResult, String> {
     arnet_core::agentbeheer::use_default_model_for_all(&conn()?, &paths()?, &store::load_settings(&paths()?)?, replace_overrides, agentconfig::USER)
@@ -1294,6 +1314,16 @@ fn skill_deactivate(naam: String) -> Result<String, String> {
     arnet_core::vaardigheden::deactivate(&conn()?, &paths()?, "gebruiker", &naam)
 }
 
+/// B536: een geslaagd getest onderzoeksrecept van ARIA aanzetten door de gebruiker (één klik = de goedkeuring); met
+/// logboek. Alleen recepten (`onderzoek-…`): andere vaardigheden gaan zoals altijd via Goedkeuringen.
+#[tauri::command(async)]
+fn skill_activate(naam: String) -> Result<String, String> {
+    if !naam.trim().starts_with(arnet_core::brain_core::recepten::VOORVOEGSEL) {
+        return Err("Hier kun je alleen een onderzoeksaanpak van ARIA aanzetten".into());
+    }
+    arnet_core::vaardigheden::activate(&conn()?, &paths()?, "gebruiker", &naam, None)
+}
+
 /// Wat het team vandaag deed (B126), voor ARIA ("wat hebben mijn agents vandaag gedaan?").
 #[tauri::command(async)]
 fn work_today() -> Result<werk::Today, String> {
@@ -1368,6 +1398,12 @@ fn work_retry(id: i64) -> Result<werk::WorkItem, String> {
     werk::retry(&conn()?, &paths()?, id)
 }
 
+/// B508: het inlogvenster van een wachtende opdracht naar voren halen.
+#[tauri::command]
+fn work_inlogvenster_tonen(id: i64) -> Result<String, String> {
+    werk::inlogvenster_tonen(&conn()?, id)
+}
+
 /// Meteen een ronde draaien (anders pakt de agent-runtime het binnen een minuut op).
 #[tauri::command]
 async fn work_run_now() -> Result<usize, String> {
@@ -1427,12 +1463,13 @@ fn list_approvals(status: Option<String>, limit: usize) -> Result<Vec<Approval>,
 /// (`te_streng`, `te_lang`, `te_kort`, `klopt_niet`, `niet_nu`, `anders`) en bij "Anders…" een korte toelichting.
 /// Beide zijn optioneel, zodat oudere aanroepen zonder reden blijven werken.
 #[tauri::command]
-fn decide_approval(id: i64, approve: bool, reason: Option<String>, note: Option<String>) -> Result<Approval, String> {
+fn decide_approval(id: i64, approve: bool, reason: Option<String>, note: Option<String>, only_step: Option<bool>) -> Result<Approval, String> {
     let (c, p) = (conn()?, paths()?);
     // B478: op dit moment staat ARNET zelf voor, dus nu mag het goedgekeurde programma naar voren. Lukt het niet, dan
     // probeert de goedgekeurde stap het zelf en wacht die op het venster.
     let programma = if approve { arnet_core::werk::programma_bij_goedkeuring(&c, id) } else { None };
-    let a = approvals::decide_met_reden(&c, &p, id, approve, "gebruiker", reason.as_deref(), note.as_deref())?;
+    // Werk op de computer: één "ja" geldt voor de hele opdracht, tenzij de gebruiker "Alleen deze stap" kiest.
+    let a = arnet_core::werk::beslis(&c, &p, id, approve, reason.as_deref(), note.as_deref(), only_step.unwrap_or(false))?;
     if let Some(app) = programma.filter(|_| a.status == approvals::GOEDGEKEURD) {
         std::thread::spawn(move || {
             let _ = arnet_core::bediening::naar_voren_bij_goedkeuring(&p, &app);
@@ -2332,6 +2369,47 @@ async fn assistant_set_werkmap(id: i64, map: String) -> Result<arnet_core::assis
     .await
 }
 
+/// B514: de status van alle sessies (stipjes in de linkerkolom: bezig, wacht op klik, ongelezen).
+#[tauri::command]
+async fn sessie_statussen() -> Result<Vec<arnet_core::sessiegeheugen::SessieStatus>, String> {
+    let p = paths()?;
+    blocking(move || arnet_core::sessiegeheugen::statussen(&db::open(&p)?)).await
+}
+
+/// B514: het scherm meldt wat het voor een sessie doet (nog stappen uitvoeren, wachten op jouw klik).
+#[tauri::command]
+async fn sessie_melden(id: i64, bezig: bool, wacht: String) -> Result<arnet_core::sessiegeheugen::SessieStatus, String> {
+    let p = paths()?;
+    blocking(move || arnet_core::sessiegeheugen::melden(&db::open(&p)?, id, bezig, &wacht)).await
+}
+
+/// B514: je hebt de sessie open: het nieuwe antwoord is gelezen.
+#[tauri::command]
+async fn sessie_gelezen(id: i64) -> Result<arnet_core::sessiegeheugen::SessieStatus, String> {
+    let p = paths()?;
+    blocking(move || arnet_core::sessiegeheugen::gelezen(&db::open(&p)?, id)).await
+}
+
+/// B514: het gedeelde sessiegeheugen van de andere sessies (titel, waar ze mee bezig zijn, laatste stap, status).
+#[tauri::command]
+async fn sessie_geheugen_overzicht(behalve: Option<i64>) -> Result<Vec<arnet_core::sessiegeheugen::SessieGeheugen>, String> {
+    let p = paths()?;
+    blocking(move || arnet_core::sessiegeheugen::overzicht(&db::open(&p)?, behalve, 20)).await
+}
+
+/// B514: ARIA leest het verloop van een andere sessie (handeling `sessie_lezen`). Alleen lezen, met een regel in het logboek.
+#[tauri::command]
+async fn sessie_lezen(id: i64, eigen: Option<i64>) -> Result<String, String> {
+    let p = paths()?;
+    blocking(move || {
+        arnet_core::aria_acties::check(&p, &store::load_settings(&p)?, "lezen")?;
+        let tekst = arnet_core::sessiegeheugen::lees(&db::open(&p)?, id, eigen)?;
+        let _ = arnet_core::aria_acties::record(&p, "lezen", &format!("andere sessie {id} (alleen lezen)"), "gelukt", "");
+        Ok(tekst)
+    })
+    .await
+}
+
 /// B420: een bestaande map kiezen voor een lokale sessie (het systeemvenster; er wordt nog niets gekoppeld).
 #[tauri::command]
 async fn werkmap_kiezen(app: tauri::AppHandle) -> Result<Option<String>, String> {
@@ -3015,6 +3093,7 @@ pub fn run() {
             aria::aria_read_document,
             aria::aria_hardware,
             aria::aria_create_file,
+            aria::aria_website,
             aria::aria_open_url,
             aria::aria_arnet_source_status,
             broncodemap::aria_arnet_source_pick,
@@ -3458,6 +3537,7 @@ pub fn run() {
             codeerhulp_installeren,
             ai_proef_starten,
             skill_deactivate,
+            skill_activate,
             live_shell,
             software_registry,
             serverpakket_status,
@@ -3486,6 +3566,7 @@ pub fn run() {
             work_create,
             work_cancel,
             work_retry,
+            work_inlogvenster_tonen,
             work_run_now,
             automations_list,
             automation_runs,
@@ -3504,6 +3585,8 @@ pub fn run() {
             agents_overview,
             agent_presets,
             agent_apply_preset,
+            aria_agent_wijzigen,
+            aria_shopify_recht_opdracht,
             agents_use_default_model,
             agents_invalid_models,
             ai_register_overview,
@@ -3589,6 +3672,11 @@ pub fn run() {
             assistant_set_model,
             assistant_new_local,
             assistant_set_werkmap,
+            sessie_statussen,
+            sessie_melden,
+            sessie_gelezen,
+            sessie_geheugen_overzicht,
+            sessie_lezen,
             werkmap_basis,
             werkmap_kiezen,
             werkmap_openen,
@@ -3635,6 +3723,7 @@ pub fn run() {
                 arnet_core::spraak_kroko::KROKO.stop();
                 arnet_core::spraak_onderbreken::VAD_LIVE.stop();
                 arnet_core::spraak::piper_worker::stop();
+                arnet_core::spraak_voxtream::worker::stop();
             }
         });
 }

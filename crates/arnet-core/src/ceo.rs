@@ -264,6 +264,67 @@ fn facts(conn: &Connection, paths: &Paths, settings: &Settings) -> Result<Vec<St
             lines.push(format!("Contentkalender deze week: {}", parts.join(", ")));
         }
     }
+    if let Ok(streams) = crate::stream::upcoming(conn) {
+        if !streams.is_empty() {
+            let top: Vec<String> = streams
+                .iter()
+                .take(3)
+                .map(|s| {
+                    let when = crate::stream::format_local_start(&s.starts_at);
+                    let open = s.checklist.iter().filter(|c| !c.done).count();
+                    let status = if open == 0 {
+                        "checklist klaar".to_string()
+                    } else {
+                        format!("{open} checklistpunten open")
+                    };
+                    format!("{} ({when}, {status})", s.title)
+                })
+                .collect();
+            let more = if streams.len() > 3 { format!(" (+{} meer)", streams.len() - 3) } else { String::new() };
+            lines.push(format!("Geplande livestreams: {} ({}{more})", streams.len(), top.join(", ")));
+        }
+    }
+    if let Ok(td) = crate::todo::summary_today(conn) {
+        if !td.overdue.is_empty() || !td.due_today.is_empty() {
+            let mut parts = Vec::new();
+            if !td.overdue.is_empty() {
+                parts.push(format!("{} te laat", td.overdue.len()));
+            }
+            if !td.due_today.is_empty() {
+                parts.push(format!("{} voor vandaag", td.due_today.len()));
+            }
+            let top: Vec<String> = td
+                .overdue
+                .iter()
+                .chain(td.due_today.iter())
+                .take(3)
+                .map(|t| t.title.clone())
+                .collect();
+            let total_due = td.overdue.len() + td.due_today.len();
+            let more = if total_due > 3 { format!(" (+{} meer)", total_due - 3) } else { String::new() };
+            lines.push(format!("Eigen taken (Mijn Taken): {} ({}{more})", parts.join(", "), top.join(", ")));
+        }
+    }
+    if let Ok(autos) = crate::planner::list(conn) {
+        let blocked: Vec<_> = autos.iter().filter(|a| a.status == "geblokkeerd").collect();
+        let failed: Vec<_> = autos
+            .iter()
+            .filter(|a| a.status != "geblokkeerd" && a.last_run.as_ref().is_some_and(|r| r.state == "mislukt" || r.state == "onzeker"))
+            .collect();
+        if !blocked.is_empty() || !failed.is_empty() {
+            let mut parts = Vec::new();
+            if !blocked.is_empty() {
+                parts.push(format!("{} geblokkeerd", blocked.len()));
+            }
+            if !failed.is_empty() {
+                parts.push(format!("{} mislukt/onzeker", failed.len()));
+            }
+            let top: Vec<String> = blocked.iter().chain(failed.iter()).take(3).map(|a| a.title.clone()).collect();
+            let total = blocked.len() + failed.len();
+            let more = if total > 3 { format!(" (+{} meer)", total - 3) } else { String::new() };
+            lines.push(format!("Automatiseringen met aandachtspunt: {} ({}{more})", parts.join(", "), top.join(", ")));
+        }
+    }
     Ok(lines)
 }
 
@@ -724,5 +785,91 @@ mod tests {
         let settings = Settings { ollama_url: "http://127.0.0.1:9".into(), ..Settings::default() };
         let b = refresh_briefing(&conn, &p, &settings, &Endpoints::default()).unwrap();
         assert!(b.text.contains("Contentkalender deze week: 1 voor vandaag (Instagram)"), "{}", b.text);
+    }
+
+    #[test]
+    fn b490_briefing_includes_upcoming_livestreams() {
+        let (_d, p, conn) = setup();
+        let start = (chrono::Utc::now() + chrono::Duration::hours(4)).to_rfc3339_opts(chrono::SecondsFormat::Secs, true);
+        crate::stream::plan(
+            &conn,
+            &p,
+            &crate::stream::NewStream {
+                title: "Wintershow".into(),
+                platform: "youtube".into(),
+                starts_at: start,
+                duration_mins: 45,
+                notes: String::new(),
+            },
+        )
+        .unwrap();
+        let settings = Settings { ollama_url: "http://127.0.0.1:9".into(), ..Settings::default() };
+        let b = refresh_briefing(&conn, &p, &settings, &Endpoints::default()).unwrap();
+        assert!(b.text.contains("Geplande livestreams: 1 (Wintershow ("), "{}", b.text);
+        assert!(b.text.contains("checklistpunten open"), "{}", b.text);
+    }
+
+    #[test]
+    fn b491_briefing_includes_due_and_overdue_todos() {
+        let (_d, p, conn) = setup();
+        let today = chrono::Local::now().date_naive();
+        let yesterday = (today - chrono::Duration::days(1)).format("%Y-%m-%d").to_string();
+        let today_s = today.format("%Y-%m-%d").to_string();
+        let next_week = (today + chrono::Duration::days(7)).format("%Y-%m-%d").to_string();
+        crate::todo::add(&conn, &p, "Leverancier bellen", Some(&yesterday)).unwrap();
+        crate::todo::add(&conn, &p, "Facturen nalopen", Some(&today_s)).unwrap();
+        crate::todo::add(&conn, &p, "Toekomstige klus", Some(&next_week)).unwrap();
+
+        let settings = Settings { ollama_url: "http://127.0.0.1:9".into(), ..Settings::default() };
+        let b = refresh_briefing(&conn, &p, &settings, &Endpoints::default()).unwrap();
+        assert!(b.text.contains("Eigen taken (Mijn Taken): 1 te laat, 1 voor vandaag (Leverancier bellen, Facturen nalopen)"), "{}", b.text);
+        assert!(!b.text.contains("Toekomstige klus"), "toekomstige taak hoort niet in de urgente briefingregel: {}", b.text);
+    }
+
+    #[test]
+    fn b498_briefing_includes_blocked_and_failed_automations() {
+        let (_d, p, conn) = setup();
+        let now = chrono::Utc::now();
+        let make = |title: &str| {
+            crate::planner::create(
+                &conn,
+                &p,
+                &crate::planner::NewAutomation {
+                    title: title.into(),
+                    instruction: "Controleer de stand".into(),
+                    agent_id: "ceo".into(),
+                    schedule: crate::planner::Schedule::default(),
+                    timezone: "Europe/Amsterdam".into(),
+                    catch_up: "een_keer".into(),
+                    max_cost_cents: None,
+                    concept: crate::planner::ConceptKeuze::default(),
+                },
+                None,
+                now,
+            )
+            .unwrap()
+        };
+        let blocked = make("Dagelijkse voorraadcheck");
+        let failed = make("Weekoverzicht maken");
+        let _ok = make("Gezonde routine");
+        conn.execute(
+            "UPDATE automations SET status = 'geblokkeerd', blocked_reason = 'Kostenlimiet bereikt' WHERE id = ?1",
+            [blocked.id],
+        )
+        .unwrap();
+        conn.execute(
+            "INSERT INTO automation_runs (automation_id, scheduled_for, state, result, error, started_at, finished_at) VALUES (?1, '2026-12-13T08:00:00Z', 'mislukt', '', 'AI niet bereikbaar', '2026-12-13T08:00:00Z', '2026-12-13T08:00:05Z')",
+            [failed.id],
+        )
+        .unwrap();
+
+        let settings = Settings { ollama_url: "http://127.0.0.1:9".into(), ..Settings::default() };
+        let b = refresh_briefing(&conn, &p, &settings, &Endpoints::default()).unwrap();
+        assert!(
+            b.text.contains("Automatiseringen met aandachtspunt: 1 geblokkeerd, 1 mislukt/onzeker (Dagelijkse voorraadcheck, Weekoverzicht maken)"),
+            "{}",
+            b.text
+        );
+        assert!(!b.text.contains("Gezonde routine"), "gezonde automatisering geeft geen ruis: {}", b.text);
     }
 }

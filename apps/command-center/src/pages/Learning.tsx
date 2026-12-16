@@ -177,15 +177,52 @@ function AddTab({ overview, agents, onAdded }: { overview: LearnOverview; agents
   );
 }
 
-function LibraryTab({ overview, agents, reload }: { overview: LearnOverview; agents: Agent[]; reload: () => void }) {
+type LibraryFilter = "alle" | "niet_geanalyseerd" | "uit";
+
+function LibraryTab({
+  overview,
+  agents,
+  reload,
+  filter,
+  onFilter,
+}: {
+  overview: LearnOverview;
+  agents: Agent[];
+  reload: () => void;
+  filter: LibraryFilter;
+  onFilter: (next: LibraryFilter) => void;
+}) {
   const { backend } = useApp();
   const { message, busy, run } = useAction(reload);
   if (!overview.sources.length) return <p className="muted">Je bibliotheek is leeg. Dat is prima: alle agents werken ook zonder. Voeg kennis toe om ze verder te specialiseren.</p>;
+  const unanalyzed = overview.sources.filter((s) => !s.analyzed);
+  const disabled = overview.sources.filter((s) => !s.active);
+  const activeFilter =
+    (filter === "niet_geanalyseerd" && unanalyzed.length > 0) || (filter === "uit" && disabled.length > 0) ? filter : "alle";
+  const visible = activeFilter === "niet_geanalyseerd" ? unanalyzed : activeFilter === "uit" ? disabled : overview.sources;
   return (
     <div className="stack">
       <Status message={message} />
-      <ul className="stack">
-        {overview.sources.map((s) => (
+      {(unanalyzed.length > 0 || disabled.length > 0) && (
+        <div className="row wrap" role="note" aria-label="Snelfilters bibliotheek">
+          {unanalyzed.length > 0 && (
+            <button
+              type="button"
+              className="btn ghost"
+              onClick={() => onFilter(activeFilter === "niet_geanalyseerd" ? "alle" : "niet_geanalyseerd")}
+            >
+              {activeFilter === "niet_geanalyseerd" ? "Alle bronnen tonen" : `Alleen niet-geanalyseerd tonen (${unanalyzed.length})`}
+            </button>
+          )}
+          {disabled.length > 0 && (
+            <button type="button" className="btn ghost" onClick={() => onFilter(activeFilter === "uit" ? "alle" : "uit")}>
+              {activeFilter === "uit" ? "Alle bronnen tonen" : `Alleen uitgezet tonen (${disabled.length})`}
+            </button>
+          )}
+        </div>
+      )}
+      <ul className="stack" aria-label="Lijst kennisbronnen">
+        {visible.map((s) => (
           <li key={s.id} className="card">
             <div className="row">
               <strong>
@@ -416,6 +453,7 @@ function SettingsTab({ overview, agents, reload }: { overview: LearnOverview; ag
 export function Learning() {
   const { backend } = useApp();
   const [tab, setTab] = useState<Tab>("toevoegen");
+  const [libraryFilter, setLibraryFilter] = useState<LibraryFilter>("alle");
   const [overview, setOverview] = useState<LearnOverview | null>(null);
   const [agents, setAgents] = useState<Agent[]>([]);
   const [error, setError] = useState<string | null>(null);
@@ -460,6 +498,48 @@ export function Learning() {
           <span className="badge off">{st.lessons_waiting} les(sen) wachten op jou</span>{" "}
           <span className="badge off">{st.embed_model ? "Zoeken op betekenis" : "Zoeken op woorden"}</span>
         </p>}
+        {overview && (() => {
+          const waitingLessons = overview.lessons.filter((l) => l.status === "voorgesteld").length;
+          const unanalyzedCount = overview.sources.filter((s) => !s.analyzed).length;
+          if (waitingLessons === 0 && unanalyzedCount === 0) return null;
+          const summary = [
+            waitingLessons > 0 ? `${waitingLessons} les${waitingLessons === 1 ? " wacht" : "sen wachten"} op jouw goedkeuring` : "",
+            unanalyzedCount > 0 ? `${unanalyzedCount} bron${unanalyzedCount === 1 ? "" : "nen"} nog niet geanalyseerd` : "",
+          ]
+            .filter(Boolean)
+            .join(" · ");
+          return (
+            <div className={waitingLessons > 0 ? "card warning stack" : "card stack"} role="note" aria-label="Status kennis en leren">
+              <div className="row between wrap">
+                <div>
+                  <strong>{summary}</strong>
+                  <p className="muted">
+                    Agents gebruiken voorgestelde lessen pas na jouw klik op Goedkeuren. Rechten, budget en verboden veranderen nooit door een bron.
+                  </p>
+                </div>
+                <div className="row wrap">
+                  {waitingLessons > 0 && tab !== "lessen" && (
+                    <button type="button" className="btn ghost" onClick={() => setTab("lessen")}>
+                      Wachtende lessen openen ({waitingLessons})
+                    </button>
+                  )}
+                  {unanalyzedCount > 0 && (
+                    <button
+                      type="button"
+                      className="btn ghost"
+                      onClick={() => {
+                        setLibraryFilter("niet_geanalyseerd");
+                        setTab("bibliotheek");
+                      }}
+                    >
+                      Niet-geanalyseerde bronnen bekijken ({unanalyzedCount})
+                    </button>
+                  )}
+                </div>
+              </div>
+            </div>
+          );
+        })()}
         </>}
         <div className="row" role="tablist">
           {TABS.map(([id, label, Icon]) => (
@@ -473,7 +553,9 @@ export function Learning() {
         {tab === "algemeen" && <PublicKnowledgePanel />}
         {tab !== "algemeen" && !overview && loading && <p role="status">Learning Studio laden…</p>}
         {overview && tab === "toevoegen" && <AddTab overview={overview} agents={agents} onAdded={() => void load()} />}
-        {overview && tab === "bibliotheek" && <LibraryTab overview={overview} agents={agents} reload={() => void load()} />}
+        {overview && tab === "bibliotheek" && (
+          <LibraryTab overview={overview} agents={agents} reload={() => void load()} filter={libraryFilter} onFilter={setLibraryFilter} />
+        )}
         {overview && tab === "lessen" && <LessonsTab overview={overview} agents={agents} reload={() => void load()} />}
         {tab === "zoeken" && <SearchTab agents={agents} />}
         {overview && tab === "instellingen" && <SettingsTab overview={overview} agents={agents} reload={() => void load()} />}

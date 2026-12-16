@@ -104,7 +104,7 @@ pub fn registry(i: &Inputs) -> Vec<Capability> {
             op("Zien welke programma's draaien", false, false, L1, l1),
             op("Netjes sluiten", true, true, L4, l4 && apps_n > 0),
         ],
-        limits: "Gratis. Nooit geforceerd sluiten; geen muis- of toetsenbordnabootsing.".into(),
+        limits: "Gratis. Nooit geforceerd sluiten. Klikken en typen doet een specialist, met één goedkeuring per opdracht.".into(),
         cancel: true,
         kan_intrekken: false,
         next: if !l1 { "Zet ARIA-acties niveau 1 aan.".into() } else if apps_n == 0 { "Zeg \"open <programma>\" en klik op Toestaan.".into() } else { String::new() },
@@ -472,7 +472,11 @@ pub fn tool_registry(conn: &rusqlite::Connection, settings: &Settings) -> Result
             description: crate::werk::TOOLS.iter().find(|t| t.id == p.id).map(|t| t.description.to_string()).unwrap_or_default(),
             risk: p.risk.into(),
             external_write: p.external_write,
-            permission: format!("per agent: recht \"{} {}\"", p.category, p.op),
+            permission: if p.id == "rekenen.zakelijk" {
+                "voor elke agent (lokaal rekenen)".into()
+            } else {
+                format!("per agent: recht \"{} {}\"", p.category, p.op)
+            },
             available: true,
             verification: p.verification.into(),
         })

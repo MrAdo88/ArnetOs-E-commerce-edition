@@ -1227,6 +1227,73 @@ describe("ARIA-acties (B102)", () => {
     expect(parseAriaCommand("open link 1", PAGES_ALL, t, bmCtx)?.[0]).toMatchObject({ type: "followLink", index: 0 });
   });
 
+  it("B517: agent instellen vanuit de chat: eerst nu → straks, pas na Bevestigen bewaard, betalen nooit", async () => {
+    const backend = createMockBackend();
+    const t = await backend.ariaTargets();
+    const p = (text: string) => parseAriaCommand(text, PAGES_ALL, t);
+    const d = deps(backend);
+
+    expect(p("stel agent Shopify in recht apps schrijven aan")).toEqual([
+      { type: "agentSetting", agent: "Shopify", change: { soort: "recht", gereedschap: "apps", handeling: "schrijven", aan: true } },
+    ]);
+    expect(p("stel agent shopify in profiel beperkt")).toEqual([{ type: "agentSetting", agent: "shopify", change: { soort: "profiel", profiel: "beperkt" } }]);
+    expect(p("stel agent shopify in model anthropic claude-opus-5-5")).toEqual([
+      { type: "agentSetting", agent: "shopify", change: { soort: "model", aanbieder: "anthropic", model: "claude-opus-5-5" } },
+    ]);
+
+    const voor = (await backend.agentsOverview()).find((a) => a.id === "shopify")!;
+    expect(voor.tools.web ?? []).not.toContain("lezen");
+    const [ask] = await runAriaSteps(p("stel agent shopify in recht web lezen aan")!, d);
+    expect(ask.outcome).toBe("onbekend");
+    expect(ask.message).toMatch(/Nu: .*\nStraks: .*web: lezen/);
+    expect(ask.confirm).toEqual({ kind: "agentSetting", agent: "shopify", change: { soort: "recht", gereedschap: "web", handeling: "lezen", aan: true } });
+    expect((await backend.agentsOverview()).find((a) => a.id === "shopify")!.tools.web ?? []).not.toContain("lezen");
+    const done = await confirmAction(backend, ask.confirm!);
+    expect(done.ok).toBe(true);
+    expect((await backend.agentsOverview()).find((a) => a.id === "shopify")!.tools.web).toContain("lezen");
+
+    // Staat al zo: niets te bevestigen.
+    const [again] = await runAriaSteps(p("stel agent shopify in recht web lezen aan")!, d);
+    expect(again.outcome).toBe("gelukt");
+    expect(again.confirm).toBeUndefined();
+
+    // Betalen nooit vanuit de chat; onbekende agent eerlijk.
+    const [geld] = await runAriaSteps(p("stel agent shopify in recht geld betalen aan")!, d);
+    expect(geld.outcome).toBe("geblokkeerd");
+    expect(geld.message).toMatch(/betalen/);
+    const [onbekend] = await runAriaSteps(p("stel agent nepagent in profiel beperkt")!, d);
+    expect(onbekend.outcome).toBe("geblokkeerd");
+    expect(onbekend.message).toMatch(/In je team/);
+  });
+
+  it("B517 stap 3: een agent zet een ontbrekend Shopify-recht aan (eerst moet een agent mogen bedienen)", async () => {
+    const backend = createMockBackend();
+    const t = await backend.ariaTargets();
+    const p = (text: string) => parseAriaCommand(text, PAGES_ALL, t);
+    const d = deps(backend);
+    expect(p("regel shopify rechten write_products")).toEqual([{ type: "shopifyRights", rights: ["write_products"] }]);
+    expect(p("regel shopify rechten")).toEqual([{ type: "shopifyRights", rights: [] }]);
+
+    // De Shopify-agent mag nog niet bedienen: een andere agent die dat wel mag, pakt het op.
+    const [ander] = await runAriaSteps(p("regel shopify rechten write_products")!, d);
+    expect(ander.outcome).toBe("gelukt");
+    expect((await backend.workList()).find((x) => x.id === ander.work)!.agent_id).not.toBe("shopify");
+
+    for (const h of ["lezen", "uitvoeren"]) {
+      const [ask] = await runAriaSteps(p(`stel agent shopify in recht bestanden ${h} aan`)!, d);
+      if (ask.confirm) await confirmAction(backend, ask.confirm);
+    }
+    const [ok] = await runAriaSteps(p("regel shopify rechten write_products")!, d);
+    expect(ok.outcome).toBe("gelukt");
+    expect(ok.work).toBeGreaterThan(0);
+    const w = (await backend.workList()).find((x) => x.id === ok.work)!;
+    expect(w.agent_id).toBe("shopify");
+    expect(w.title).toMatch(/write_products/);
+
+    const [fout] = await runAriaSteps(p("regel shopify rechten write_orders")!, d);
+    expect(fout.outcome).toBe("geblokkeerd");
+  });
+
   it("B251: automatische routines en geplande automatiseringen pauzeren/hervatten altijd met bevestiging", async () => {
     const backend = createMockBackend();
     const t = await backend.ariaTargets();
@@ -1472,6 +1539,10 @@ describe("ARIA-acties (B102)", () => {
     };
     say("toon mijn goedkeuringen");
     const btn = await within(rail).findByRole("button", { name: /In chat goedkeuren: Meta Ads-dagbudget verhogen/ });
+    // B492: de hele uitleg staat bij de knop, zodat je weet wat je goedkeurt.
+    const [ap] = await backend.listApprovals("wacht", 50);
+    expect(ap.detail).not.toBe("");
+    expect(btn.closest("li")?.textContent).toContain(ap.detail);
     fireEvent.click(btn);
     await waitFor(async () => expect((await backend.listApprovals("wacht", 50)).length).toBe(0));
   });
@@ -1651,6 +1722,42 @@ describe("B404: ARIA leest zelf documenten en webpagina's en stelt terminalopdra
     expect(stopped.message).toContain("noodstop");
   });
 
+  it("B513: een website bouwen of klonen gebeurt pas na Bevestigen, alleen met 'beheren', en de map hoort daarna bij het gesprek", async () => {
+    const backend = createMockBackend();
+    const conv = await backend.assistantAsk("aria", null, "Bouw een website voor mijn klant, een bakkerij");
+    const d = { ...deps(backend), conversationId: conv.conversation.id };
+    const step: AriaStep = { type: "website", soort: "bouwen", naam: "Bakkerij Bol", opdracht: "Een warme site voor een bakkerij, met assortiment en contact", url: null, paginas: null, conversation: conv.conversation.id };
+    // Recht "beheren" staat standaard uit: dan geen voorstel en geen website.
+    const [blocked] = await runAriaSteps([step], d);
+    expect(blocked.confirm).toBeUndefined();
+    expect(blocked.outcome).toBe("geblokkeerd");
+    await backend.patchSettings({ aria_beheren: true, revision: (await backend.getSettings()).revision ?? "" });
+    const [ask] = await runAriaSteps([step], d);
+    expect(ask.outcome).toBe("onbekend");
+    expect(ask.message).toContain('Ik bouw de website "Bakkerij Bol"');
+    expect(ask.confirm).toMatchObject({ kind: "website", soort: "bouwen", naam: "Bakkerij Bol" });
+    // Nog niets gemaakt: het gesprek heeft nog geen werkmap.
+    await expect(backend.werkmapBekijken(conv.conversation.id, "")).rejects.toMatch(/geen werkmap/);
+    const done = await confirmAction(backend, ask.confirm!);
+    expect(done.ok).toBe(true);
+    expect(done.message).toContain("Website \"Bakkerij Bol\" gebouwd");
+    expect(done.message).toContain("Startpagina:");
+    // Daarna kan ARIA de site in de werkmap lezen en aanpassen.
+    expect(await backend.werkmapBekijken(conv.conversation.id, "")).toContain("index.html");
+
+    // Klonen: een openbaar adres, met de waarschuwing over rechten.
+    const kloon: AriaStep = { type: "website", soort: "klonen", naam: "", opdracht: "", url: "https://voorbeeld.nl/", paginas: 5, conversation: conv.conversation.id };
+    const [ask2] = await runAriaSteps([kloon], d);
+    expect(ask2.message).toContain("Ik kopieer https://voorbeeld.nl/");
+    expect(ask2.message).toContain("toestemming");
+    const done2 = await confirmAction(backend, ask2.confirm!);
+    expect(done2.message).toContain("gekloond");
+    // Noodstop: er gebeurt niets meer.
+    await backend.setEmergencyStop(true, "test");
+    const stopped = await confirmAction(backend, ask.confirm!);
+    expect(stopped.ok).toBe(false);
+  });
+
   it("zoekt in eerdere gesprekken (handeling, vervolgstap, directe chat en geheimen-filter)", async () => {
     const { onlySourceActions } = await import("./ariaActies");
     const { vraagtEerdereGesprekken } = await import("./mock");
@@ -1771,6 +1878,20 @@ describe("B483: volledige toegang en toestaan in de chat", () => {
     expect(parseAccessCommand("keur het goed")).toBeNull();
     expect(parseAccessCommand("wat is volledige toegang?")).toBeNull();
     expect(parseAccessCommand("ik wil dat aria volledige toegang heeft")).toBeNull();
+  });
+  it("B491: vraagt ARIA zelf een installer te openen, dan komt er een knop en gaat er niets open", async () => {
+    const mock = createMockBackend();
+    await mock.ariaSetFullAccess(true, "test");
+    const calls: (boolean | undefined)[] = [];
+    const backend: Backend = { ...mock, ariaOpenFile: (p, c) => (calls.push(c), mock.ariaOpenFile(p, c)) };
+    const [file] = await backend.ariaSearchFiles("installer-jansen");
+    for (const step of [{ type: "openFound", file, app: null }, { type: "openNamed", query: file.name }] as AriaStep[]) {
+      const [r] = await runAriaSteps([step], deps(backend));
+      expect(r).toMatchObject({ outcome: "geblokkeerd", confirmOpen: true, files: [file] });
+      expect(r.message).not.toContain("BEVESTIGEN");
+    }
+    expect(calls).toEqual([false, false]);
+    expect((await openFoundFile(backend, file, "nl", true)).ok).toBe(true);
   });
   it("de noodstop zet volledige toegang uit en houdt hem uit", async () => {
     const backend = createMockBackend();

@@ -32,6 +32,8 @@ describe("Geheugenvoorstellen in de chat (B394)", () => {
     expect(lijktOp("De gebruiker verstuurt alleen op vrijdag", "De gebruiker rekent altijd in euro's")).toBe(false);
     expect(vraagtGeheugenvoorstellen("Loop de geheugenvoorstellen door")).toBe(true);
     expect(vraagtGeheugenvoorstellen("Waarom stapelen de geheugenvoorstellen zich op?")).toBe(false);
+    // B504: een lange geplakte prompt met losse woorden "geheugen" en "voorstellen" hoort bij de AI.
+    expect(vraagtGeheugenvoorstellen(`Plak deze prompt in Antigravity: ${"werk stap voor stap ".repeat(15)} verbeter het geheugen en werk de beste voorstellen uit`)).toBe(false);
     // Review: zelfde gevallen als de kern.
     expect(leesBesluit("ok, en hoe ging week 12?")).toBeNull();
     expect(leesBesluit("wis 3 niet, goed 4")).toBeNull();

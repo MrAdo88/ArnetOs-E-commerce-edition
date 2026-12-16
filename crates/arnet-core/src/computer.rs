@@ -41,7 +41,7 @@ use crate::store::{append_log, load_settings, save_settings, Paths};
 pub struct Grant {
     /// Het echte, volledige pad van de map.
     pub path: String,
-    /// Mogen agents hier ook wijzigen (altijd met goedkeuring per actie)?
+    /// Mogen agents hier ook wijzigen (altijd met goedkeuring per opdracht)?
     #[serde(default)]
     pub schrijven: bool,
 }
@@ -216,7 +216,7 @@ pub fn grant_after_approval(paths: &Paths, who: &str, raw: &str, schrijven: bool
     let write = schrijven || had_write;
     s.computer_folders.push(Grant { path: real.clone(), schrijven: write });
     save_settings(paths, &s)?;
-    let level = if write { "lezen en wijzigen met goedkeuring per actie" } else { "alleen lezen" };
+    let level = if write { "lezen en wijzigen met goedkeuring per opdracht" } else { "alleen lezen" };
     append_log(paths, "gebruiker", "Map vrijgegeven na goedkeuring in het gesprek", &format!("{real} ({level}), gevraagd door {who}"))?;
     Ok(format!("De gebruiker heeft toegang gegeven tot {real}: {level}."))
 }

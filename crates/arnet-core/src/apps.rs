@@ -242,15 +242,82 @@ pub fn execute(conn: &Connection, paths: &Paths, a: &Approval, make: MakePerform
         append_log(paths, app_name(&act.app), "Actie overgeslagen", &format!("{} had status {}", act.title, act.status))?;
         return Ok(true);
     }
+    // B517: weet ARNET al dat de winkel het recht niet geeft, dan niets proberen maar wachten tot het recht er is.
+    let missing = crate::winkelrechten::bekend_ontbrekend(conn, nodig(&act))?;
+    if !missing.is_empty() {
+        park(conn, paths, &act, &missing.join(", "))?;
+        return Ok(true);
+    }
+    run(conn, paths, &act, make)?;
+    Ok(true)
+}
+
+/// B517: actie die wacht tot de winkel het nodige recht geeft (nog niets gedaan; gaat vanzelf door).
+pub const WACHT_OP_RECHT: &str = "wacht_op_recht";
+/// B517: zo lang wacht een actie op een recht; daarna "mislukt" (de gebruiker vraagt het dan opnieuw).
+const WACHT_OP_RECHT_DAGEN: i64 = 7;
+
+fn nodig(act: &Action) -> &'static [&'static str] {
+    if act.app == crate::shopify_schrijven::APP { crate::winkelrechten::shopify_nodig(&act.kind) } else { &[] }
+}
+
+/// Een fout van de winkel die zegt dat een recht ontbreekt (Shopify: "Access denied … write_products").
+fn rechtenfout(act: &Action, e: &str) -> bool {
+    let l = e.to_lowercase();
+    !nodig(act).is_empty() && (nodig(act).iter().any(|n| l.contains(n)) || l.contains("access denied") || l.contains("geen toegang om"))
+}
+
+fn park(conn: &Connection, paths: &Paths, act: &Action, missing: &str) -> Result<(), String> {
+    let why = format!("Wacht op het Shopify-recht {missing}. Er is nog niets in je winkel veranderd; zodra het recht er is, gaat dit vanzelf door");
+    conn.execute("UPDATE app_actions SET status = ?1, error = ?2, updated_at = ?3 WHERE id = ?4", params![WACHT_OP_RECHT, why, now(), act.id]).map_err(err)?;
+    tasks::set_status(conn, act.task_id, tasks::GEBLOKKEERD, Some(&why))?;
+    append_log(paths, app_name(&act.app), "Actie wacht op recht", &format!("{}: {missing}", act.title))
+}
+
+/// Echt uitvoeren (status staat al op "bezig").
+fn run(conn: &Connection, paths: &Paths, act: &Action, make: MakePerformer) -> Result<(), String> {
     match make(&act.app).and_then(|p| p.perform(&act.kind, &act.payload)) {
-        Ok(r) => finish(conn, paths, &act, "gedaan", Some(&r), None)?,
+        Ok(r) => finish(conn, paths, act, "gedaan", Some(&r), None)?,
         // Een time-out kan betekenen dat het tóch gelukt is: dan "onzeker", nooit "gedaan".
         // Ook als de controle achteraf niet klopt (B204: ONZEKER aan het begin).
-        Err(e) if e.starts_with(ONZEKER) => finish(conn, paths, &act, "onzeker", None, Some(&e))?,
-        Err(e) if e.contains("niet bereikbaar") || e.contains("time-out") => finish(conn, paths, &act, "onzeker", None, Some(&format!("{e} — kijk in de app zelf of het gelukt is")))?,
-        Err(e) => finish(conn, paths, &act, "mislukt", None, Some(&e))?,
+        Err(e) if e.starts_with(ONZEKER) => finish(conn, paths, act, "onzeker", None, Some(&e))?,
+        Err(e) if e.contains("niet bereikbaar") || e.contains("time-out") => finish(conn, paths, act, "onzeker", None, Some(&format!("{e} — kijk in de app zelf of het gelukt is")))?,
+        // B517: de winkel weigerde om rechten. Er is niets veranderd: wachten op het recht in plaats van "mislukt".
+        Err(e) if rechtenfout(act, &e) => park(conn, paths, act, &nodig(act).join(", "))?,
+        Err(e) => finish(conn, paths, act, "mislukt", None, Some(&e))?,
     }
-    Ok(true)
+    Ok(())
+}
+
+/// B517: acties die op een recht wachten.
+pub fn waiting_for_rights(conn: &Connection) -> Result<Vec<Action>, String> {
+    let mut stmt = conn.prepare(&format!("SELECT {ACTION_COLS} FROM app_actions WHERE status = ?1 ORDER BY id")).map_err(err)?;
+    let rows = stmt.query_map([WACHT_OP_RECHT], action_row).map_err(err)?;
+    rows.collect::<Result<_, _>>().map_err(err)
+}
+
+/// B517: wachtende acties alsnog uitvoeren als een controle NA het wachten laat zien dat het recht er nu is.
+/// Zonder nieuwe controle gebeurt er niets (geen herhaalde pogingen tegen de winkel). Geeft het aantal gestarte acties.
+pub fn resume_waiting(conn: &Connection, paths: &Paths, make: MakePerformer) -> Result<usize, String> {
+    if crate::store::emergency_active(paths) {
+        return Ok(0);
+    }
+    let checked = crate::winkelrechten::laatst_gecontroleerd(conn)?.unwrap_or_default();
+    let mut n = 0;
+    for act in waiting_for_rights(conn)? {
+        if checked <= act.updated_at || !crate::winkelrechten::bekend_ontbrekend(conn, nodig(&act))?.is_empty() {
+            continue;
+        }
+        let claimed = conn.execute("UPDATE app_actions SET status = 'bezig', error = NULL, updated_at = ?1 WHERE id = ?2 AND status = ?3", params![now(), act.id, WACHT_OP_RECHT]).map_err(err)?;
+        if claimed == 0 {
+            continue;
+        }
+        tasks::set_status(conn, act.task_id, tasks::BEZIG, Some("Het recht is er nu; ARNET voert het uit"))?;
+        append_log(paths, app_name(&act.app), "Actie hervat", &format!("{}: het recht is er nu", act.title))?;
+        run(conn, paths, &act, make)?;
+        n += 1;
+    }
+    Ok(n)
 }
 
 /// Afgewezen voorstellen bijwerken en afgebroken uitvoeringen eerlijk als "onzeker" markeren
@@ -274,7 +341,13 @@ pub fn step(conn: &Connection, paths: &Paths) -> Result<usize, String> {
     for a in &stale {
         finish(conn, paths, a, "onzeker", None, Some("De uitvoering is afgebroken (bijv. door een herstart) — kijk in de app zelf of het gelukt is voordat je het opnieuw doet"))?;
     }
-    Ok(rejected + stale.len())
+    // B517: niet eeuwig op een recht wachten.
+    let te_oud = crate::store::minutes_ago(WACHT_OP_RECHT_DAGEN * 24 * 60);
+    let expired: Vec<Action> = waiting_for_rights(conn)?.into_iter().filter(|a| a.updated_at < te_oud).collect();
+    for a in &expired {
+        finish(conn, paths, a, "mislukt", None, Some(&format!("Het nodige recht kwam er niet binnen {WACHT_OP_RECHT_DAGEN} dagen; er is niets in je winkel veranderd. Vraag het opnieuw als het recht er is")))?;
+    }
+    Ok(rejected + stale.len() + expired.len())
 }
 
 // --- Gelezen gegevens (zelfde vorm voor Google en Microsoft) ---

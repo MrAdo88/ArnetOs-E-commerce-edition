@@ -21,6 +21,7 @@ const STATUS: Record<string, string> = {
   gedaan: "Gedaan",
   mislukt: "Mislukt",
   onzeker: "Onzeker — kijk in de app zelf",
+  wacht_op_recht: "Wacht op recht — gaat vanzelf door zodra het recht er is",
   afgewezen: "Afgewezen",
 };
 

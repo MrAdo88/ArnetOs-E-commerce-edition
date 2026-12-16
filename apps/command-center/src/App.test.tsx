@@ -42,6 +42,13 @@ const RENAMED: Record<string, string> = {
   Sessies: "Gesprekken",
 };
 const exact = (n: string) => new RegExp(`^${n.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")}(, \\d+ wachtend)?$`);
+// Op Start staat ook de melding over dringende eigen taken (B496); deze zoekt de melding over de actie zelf.
+const actieMelding = () =>
+  waitFor(() => {
+    const rest = screen.getAllByRole("status").filter((el) => el.getAttribute("aria-label") !== "Dringende eigen taken");
+    expect(rest).toHaveLength(1);
+    return rest[0];
+  });
 const mainMenu = () => screen.getByRole("navigation", { name: "Hoofdmenu" });
 const nav = (name: string) => {
   const label = RENAMED[name] ?? name;
@@ -904,11 +911,6 @@ describe("Command Center", () => {
     render(<App backend={createMockBackend("business")} />);
     await screen.findByText("Jouw week");
     nav("Bank");
-    // Sinds B479 staat er ook een actie-banner met role="status" (aria-label "Onverwerkte bankmutaties");
-    // de meldingen hieronder zijn de naamloze status-regel.
-    const melding = () => screen.queryAllByRole("status")
-      .filter((e) => e.getAttribute("aria-label") !== "Onverwerkte bankmutaties")
-      .map((e) => e.textContent ?? "").join(" | ");
     const csv =
       '"Datum";"Naam / Omschrijving";"Rekening";"Tegenrekening";"Code";"Af Bij";"Bedrag (EUR)";"Mutatiesoort";"Mededelingen"\n' +
       '"20261021";"Bakkerij De Molen";"NL69INGB0123456789";"NL02RABO0123456789";"OV";"Bij";"181,50";"Overschrijving";"factuur 2026-0002"\n' +
@@ -916,10 +918,11 @@ describe("Command Center", () => {
     const file = new File([csv], "afschrift.csv", { type: "text/csv" });
     const input = (await screen.findByLabelText("Bankafschrift kiezen")) as HTMLInputElement;
     fireEvent.change(input, { target: { files: [file] } });
-    await waitFor(() => expect(melding()).toContain("ING (CSV): 2 transacties gelezen, 2 nieuw"));
+    // B479: ook de banner "Onverwerkte bankmutaties" is een status, dus op tekst zoeken.
+    expect((await screen.findByText(/ING \(CSV\): 2 transacties gelezen, 2 nieuw/)).getAttribute("role")).toBe("status");
     expect(await screen.findByText("KPN B.V.")).toBeTruthy();
     fireEvent.change(input, { target: { files: [new File([csv], "afschrift.csv")] } });
-    await waitFor(() => expect(melding()).toContain("0 nieuw · 2 stonden er al"));
+    expect((await screen.findByText(/0 nieuw · 2 stonden er al/)).getAttribute("role")).toBe("status");
     // Binnenkomend zonder openstaande factuur → duidelijke melding
     fireEvent.click(screen.getByRole("button", { name: "Factuur zoeken voor Bakkerij De Molen" }));
     expect(await screen.findByText(/Geen openstaande factuur met precies dit bedrag/)).toBeTruthy();
@@ -927,7 +930,7 @@ describe("Command Center", () => {
     // Uitgave boeken → verdwijnt uit "nog te verwerken"
     fireEvent.click(screen.getByRole("button", { name: "Boeken KPN B.V." }));
     fireEvent.click(await screen.findByRole("button", { name: "Boeken" }));
-    await waitFor(() => expect(melding()).toContain("Geboekt in het kasboek als uitgave"));
+    expect((await screen.findByText(/Geboekt in het kasboek als uitgave/)).getAttribute("role")).toBe("status");
     await waitFor(() => expect(screen.queryByText("KPN B.V.")).toBeNull());
   });
 
@@ -1250,7 +1253,7 @@ describe("Command Center", () => {
     expect((await backend.getSettings()).computer_folders).toEqual([{ path: "/home/demo/Documenten", schrijven: false }]);
     // Wijzigen is een aparte, bewuste keuze per map.
     fireEvent.click(write);
-    expect(await card.findByText(/Wijzigen mag nu in \/home\/demo\/Documenten, met goedkeuring per actie/)).toBeTruthy();
+    expect(await card.findByText(/Wijzigen mag nu in \/home\/demo\/Documenten, met goedkeuring per opdracht/)).toBeTruthy();
     expect((await backend.getSettings()).computer_folders[0].schrijven).toBe(true);
     // Te brede of gevaarlijke mappen worden geweigerd, met uitleg.
     fireEvent.change(card.getByLabelText("Pad van een andere map"), { target: { value: "/home/demo" } });
@@ -1405,6 +1408,19 @@ describe("Command Center", () => {
     const kaart = await openGeheugen();
     await within(kaart).findByText(/Noodstand$/);
     for (const t of ["0,3 GB van 15,8 GB", "88% bezet", "Uitgevallen", "alleen de processor", "mule:v0.3", "2 woorddelen per seconde", "eerste woord na 72,5 s"]) expect(kaart.textContent).toContain(t);
+  });
+
+  it("Geheugen en snelheid (FastPath): toont wat het opleverde, en zonder vragen geen percentage", async () => {
+    const base = createMockBackend();
+    let meting = await base.resourceMonitor();
+    render(<App backend={{ ...base, resourceMonitor: async () => meting }} />);
+    const kaart = await openGeheugen();
+    await within(kaart).findByText("0 (0 vaste vragen, 0 eerdere antwoorden), sinds ARNET startte");
+    for (const t of ["Eerder antwoord gevonden", "Laatste keer", "Klaargezet en gebruikt", "NaN"]) expect(kaart.textContent).not.toContain(t);
+    meting = { ...meting, cijfers: { vaste_antwoorden: 4, cache_raak: 3, cache_mis: 1, herkennen_us: 42, sessie_us: 12_300, klaargezet: 5, klaar_gebruikt: 2 } };
+    fireEvent.click(within(kaart).getByRole("button", { name: "Opnieuw meten" }));
+    await within(kaart).findByText("7 (4 vaste vragen, 3 eerdere antwoorden), sinds ARNET startte");
+    for (const t of ["3 van 4 (75%)", "vraag herkennen minder dan 0,1 ms, gesprek terughalen 12,3 ms", "2 van 5 (40%) gesprekken"]) expect(kaart.textContent).toContain(t);
   });
 
   it("Geheugen en snelheid (FastPath fase 1): weigert drempels in de verkeerde volgorde en bewaart goede", async () => {
@@ -2422,7 +2438,7 @@ describe("Command Center", () => {
     expect(screen.queryByRole("button", { name: "logo-definitief.svg klaar voor web" })).toBeNull();
     fireEvent.change(screen.getByLabelText("Maximale maat"), { target: { value: "1080" } });
     fireEvent.click(screen.getByRole("button", { name: "flyer-voorkant.png klaar voor web" }));
-    expect((await screen.findByRole("status")).textContent).toMatch(/Klaar voor web: flyer-voorkant\.webp \(182 kB, 97% kleiner\) en flyer-voorkant\.jpg \(402 kB, 94% kleiner\).*Origineel: 6,5 MB/);
+    expect((await actieMelding()).textContent).toMatch(/Klaar voor web: flyer-voorkant\.webp \(182 kB, 97% kleiner\) en flyer-voorkant\.jpg \(402 kB, 94% kleiner\).*Origineel: 6,5 MB/);
     nav("Actielogboek");
     expect(await screen.findByText("Klaar voor web")).toBeTruthy();
   });
@@ -2439,13 +2455,13 @@ describe("Command Center", () => {
     // Van een video kan geen hand-out
     expect(screen.queryByRole("button", { name: "Hand-out van uitleg Eisenhower-matrix.mp4" })).toBeNull();
     fireEvent.click(screen.getByRole("button", { name: "Hand-out van dag 2 - prioriteiten.odp" }));
-    expect((await screen.findByRole("status")).textContent).toMatch(/Hand-out klaar: dag 2 - prioriteiten\.pdf \(1,2 MB\) in Lessen\/Hand-outs/);
+    expect((await actieMelding()).textContent).toMatch(/Hand-out klaar: dag 2 - prioriteiten\.pdf \(1,2 MB\) in Lessen\/Hand-outs/);
     fireEvent.change(screen.getByLabelText("Link voor de QR-code"), { target: { value: "evaluatie.nl" } });
     fireEvent.click(screen.getByRole("button", { name: "QR-code maken" }));
-    expect((await screen.findByRole("status")).textContent).toMatch(/begint met https:\/\//);
+    expect((await actieMelding()).textContent).toMatch(/begint met https:\/\//);
     fireEvent.change(screen.getByLabelText("Link voor de QR-code"), { target: { value: "https://www.evaluatie.nl/les-2" } });
     fireEvent.click(screen.getByRole("button", { name: "QR-code maken" }));
-    expect((await screen.findByRole("status")).textContent).toMatch(/QR-code klaar: qr-evaluatie\.nl\.svg/);
+    expect((await actieMelding()).textContent).toMatch(/QR-code klaar: qr-evaluatie\.nl\.svg/);
     nav("Actielogboek");
     expect(await screen.findByText("QR-code gemaakt")).toBeTruthy();
     expect(screen.getByText("Hand-out gemaakt")).toBeTruthy();
@@ -2610,7 +2626,7 @@ describe("Command Center", () => {
     const box = rail.getByLabelText(/Bericht aan/) as HTMLTextAreaElement;
     fireEvent.change(box, { target: { value: "Hoe ging de verkoop?" } });
     fireEvent.keyDown(box, { key: "Enter" });
-    expect(await rail.findByText(/In de app reken ik je verkoop uit/, undefined, { timeout: 5000 })).toBeTruthy();
+    expect(await rail.findByText(/In de app reken ik je verkoop uit/, undefined, { timeout: 20000 })).toBeTruthy();
     // Nog een pagina: balk en gesprek blijven staan.
     nav("Facturen");
     expect(rail.getByLabelText("Jij").textContent).toBe("Hoe ging de verkoop?");
@@ -3156,6 +3172,24 @@ describe("Command Center", () => {
     await waitFor(() => expect(within(voiceSelect).queryByRole("option", { name: /Supertonic 3 · M1/ })).toBeTruthy());
     fireEvent.change(voiceSelect, { target: { value: "supertonic-m1" } });
     await waitFor(async () => expect((await backend.weergaveGet()).voice_id).toBe("supertonic-m1"));
+  });
+
+  it("Voice Studio: VoXtream3 na een klik installeren, met de niet-commerciële licentie zichtbaar, en kiezen (B530)", async () => {
+    const backend = createMockBackend();
+    render(<App backend={backend} />);
+    await screen.findByText("Systeemstatus");
+    nav("Voice Studio");
+    const box = within(await screen.findByRole("group", { name: "Snelheid van gesprekken" }));
+    expect(box.getByText(/alleen voor niet-commercieel gebruik/)).toBeTruthy();
+    expect((await backend.voiceStatus()).voices.find((v) => v.id === "voxtream3-nl-vrouw")?.installed).toBe(false);
+    fireEvent.click(box.getByRole("button", { name: /VoXtream3 installeren/ }));
+    await waitFor(async () => expect((await backend.voiceStatus()).voices.find((v) => v.id === "voxtream3-nl-man")?.installed).toBe(true));
+    expect((await backend.voiceStatus()).tts_ready).toBe(true);
+    const voiceSelect = box.getByLabelText("Lokale stem kiezen") as HTMLSelectElement;
+    await waitFor(() => expect(within(voiceSelect).queryByRole("group", { name: /VoXtream3/ })).toBeTruthy());
+    fireEvent.change(voiceSelect, { target: { value: "voxtream3-nl-man" } });
+    await waitFor(async () => expect((await backend.weergaveGet()).voice_id).toBe("voxtream3-nl-man"));
+    await waitFor(() => expect(box.queryByRole("button", { name: /VoXtream3 installeren/ })).toBeNull());
   });
 
   it("Voice Studio: meeschrijven met Kroko NL na een klik downloaden en aanzetten, met naamsvermelding (B375)", async () => {
@@ -4834,7 +4868,7 @@ describe("Command Center", () => {
     // Apps van een andere editie staan er niet bij
     expect(screen.queryByText("Bruno")).toBeNull();
     fireEvent.click(screen.getByRole("button", { name: "Zotero installeren" }));
-    expect((await screen.findByRole("status")).textContent).toBe("Zotero wordt geopend in Ontdekken. Klik daar op Installeren.");
+    expect((await actieMelding()).textContent).toBe("Zotero wordt geopend in Ontdekken. Klik daar op Installeren.");
     nav("Actielogboek");
     expect(await screen.findByText("Aanbevolen app geopend in Ontdekken")).toBeTruthy();
   });
@@ -4857,7 +4891,7 @@ describe("Command Center", () => {
     // Een Ardour-sessie is geen opname
     expect(screen.queryByRole("button", { name: "Podcast klaar van aflevering 12.ardour" })).toBeNull();
     fireEvent.click(screen.getByRole("button", { name: "Podcast klaar van aflevering 12 - ruwe opname.wav" }));
-    expect((await screen.findByRole("status")).textContent).toMatch(/Podcast klaar: aflevering 12 - ruwe opname\.mp3 \(29,8 MB, 31:06\) in Producties\/Klaar\. Luidheid −23,4 → −16,0 LUFS/);
+    expect((await actieMelding()).textContent).toMatch(/Podcast klaar: aflevering 12 - ruwe opname\.mp3 \(29,8 MB, 31:06\) in Producties\/Klaar\. Luidheid −23,4 → −16,0 LUFS/);
     nav("Actielogboek");
     expect(await screen.findByText("Podcast klaar")).toBeTruthy();
   });

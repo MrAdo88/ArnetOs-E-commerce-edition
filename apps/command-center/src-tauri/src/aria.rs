@@ -664,6 +664,56 @@ pub async fn aria_create_file(folder: String, name: String, content: String, ove
     .await
 }
 
+/// B513: een website bouwen of klonen, na de klik op Bevestigen. Altijd in een nieuwe map onder
+/// Documenten/ARNET Werk/Websites (er wordt niets overschreven). Daarna hoort die map bij het gesprek (lokale sessie,
+/// B420), zodat ARIA hem kan aanpassen, en opent de startpagina in je browser.
+#[tauri::command]
+pub async fn aria_website(
+    conversation: Option<i64>,
+    soort: String,
+    naam: String,
+    opdracht: String,
+    url: Option<String>,
+    paginas: Option<usize>,
+) -> Result<arnet_core::websitebouwer::WebsiteResultaat, String> {
+    use arnet_core::websitebouwer;
+    crate::blocking_task(move || {
+        let p = paths()?;
+        let settings = store::load_settings(&p)?;
+        // Bestanden maken valt onder "bestanden beheren" (Instellingen → AI & Agents → ARIA-acties); daar zit ook de noodstop in.
+        aria_acties::check(&p, &settings, "beheren")?;
+        let r = match soort.as_str() {
+            "bouwen" => {
+                let conn = arnet_core::db::open(&p)?;
+                websitebouwer::bouw(&conn, &p, &settings, &naam, &opdracht)
+            }
+            "klonen" => {
+                aria_acties::check(&p, &settings, "navigeren")?;
+                let (adres, _) = aria_acties::open_url(url.as_deref().unwrap_or(""))?;
+                websitebouwer::kloon(&p, &adres, &naam, paginas.unwrap_or(websitebouwer::STANDAARD_KLOON_PAGINAS))
+            }
+            _ => Err("Onbekende soort websiteopdracht".into()),
+        };
+        let doel = format!("website {soort}: {}", if naam.trim().is_empty() { url.clone().unwrap_or_default() } else { naam.clone() });
+        let _ = match &r {
+            Ok(res) => aria_acties::record(&p, "bestand", &doel, "gelukt", &format!("{} bestand(en) in {}", res.bestanden.len(), res.map)),
+            Err(e) => aria_acties::record(&p, "bestand", &doel, "mislukt", e),
+        };
+        if let Ok(res) = &r {
+            if let Some(c) = conversation {
+                if let (Ok(conn), Ok(map)) = (arnet_core::db::open(&p), arnet_core::werkmap::kies(&p, &res.map)) {
+                    let _ = arnet_core::werkmap::koppel(&conn, c, Some(&map));
+                }
+            }
+            if aria_acties::check(&p, &settings, "navigeren").is_ok() {
+                let _ = crate::openen::open(&res.start);
+            }
+        }
+        r
+    })
+    .await
+}
+
 /// Een vrij openbaar webadres controleren voor ARIA (nooit lokale/privé-adressen).
 #[tauri::command]
 pub fn aria_open_url(input: String) -> Result<(String, String), String> {

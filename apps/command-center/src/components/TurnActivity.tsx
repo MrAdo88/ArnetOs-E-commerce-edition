@@ -23,6 +23,8 @@ const ICON: Record<string, typeof Brain> = {
   schrijven: PenLine,
   ontvangen: CheckCircle2,
   controleren: ShieldCheck,
+  // B535: bewijscontrole na onderzoek ("Voldoende bewezen …" of "Nog niet bewezen …; andere aanpak").
+  bewijs: ShieldCheck,
   team: Users,
   onderzoek: Globe,
   cache: Zap,

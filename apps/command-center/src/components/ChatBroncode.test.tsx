@@ -82,6 +82,25 @@ describe("ARIA en de eigen broncode (B380)", () => {
     expect(v.messages.filter((m) => m.role === "gebruiker" && !m.content.startsWith("zoek in arnetos")).map((m) => m.content)).toEqual(["Zoek in je broncode waar de noodstop wordt gecontroleerd"]);
   }, 20000);
 
+  it("B535: na onderzoek op internet mag ARIA doorzetten: hooguit 5 vervolgbeurten per vraag", async () => {
+    const backend = createMockBackend();
+    const real = backend.assistantAsk.bind(backend);
+    let n = 0;
+    const ask = vi.spyOn(backend, "assistantAsk").mockImplementation(async (...args) => {
+      const v = await real(...args);
+      // Elke beurt een nieuwe zoekvraag (andere aanpak): de interface stopt na 5 vervolgbeurten.
+      return { ...v, action: `zoek bronnen op internet over hoogste berg europa ${++n}` } as AssistantView;
+    });
+    render(<App backend={backend} />);
+    await screen.findByText("Systeemstatus");
+    const work = within(await screen.findByRole("region", { name: "Werkplek met ARIA" }));
+    fireEvent.change(work.getByLabelText(/^Bericht aan/), { target: { value: "Wat is de hoogste berg van Europa?" } });
+    fireEvent.click(work.getByRole("button", { name: "Bericht versturen" }));
+    await waitFor(() => expect(ask.mock.calls.filter((c) => c[2] === "/vervolg").length).toBe(5), { timeout: 15000 });
+    await new Promise((r) => setTimeout(r, 300));
+    expect(ask.mock.calls.filter((c) => c[2] === "/vervolg").length).toBe(5);
+  }, 30000);
+
   it("een codevoorstel toont de diff met Toepassen en Niet doen; Niet doen schrijft niets", async () => {
     const backend = createMockBackend();
     const s = await backend.getSettings();

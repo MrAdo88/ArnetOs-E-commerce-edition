@@ -8,7 +8,7 @@ import { errorText } from "../lib/api";
 import { formatCents, formatDateTime } from "../lib/format";
 import { usePolled } from "../lib/hooks";
 import { APPROVAL_STATUS } from "../lib/labels";
-import { CONCEPT_TITEL, type Approval, type RejectReason } from "../lib/types";
+import { CONCEPT_TITEL, type Approval, type Controle, type RejectReason } from "../lib/types";
 
 function Amount({ a }: { a: Approval }) {
   if (a.amount_cents === null) return null;
@@ -21,6 +21,42 @@ function Amount({ a }: { a: Approval }) {
   );
 }
 
+/** B520: ARNET controleert een mailconcept zelf (vaste regels, geen AI) voordat jij beslist. Blokkeert nooit iets. */
+function VasteControle({ n }: { n: Controle }) {
+  const letOp = n.punten.filter((p) => !p.ok);
+  const goed = n.punten.filter((p) => p.ok);
+  return (
+    <section className="card-note" aria-label="Vaste controle door ARNET">
+      <strong>Vaste controle door ARNET</strong>{" "}
+      {n.let_op === 0 ? (
+        <span className="badge ok">Alles in orde</span>
+      ) : (
+        <span className="badge warn">{n.let_op === 1 ? "1 punt om op te letten" : `${n.let_op} punten om op te letten`}</span>
+      )}
+      {letOp.length > 0 && (
+        <ul>
+          {letOp.map((p) => (
+            <li key={p.tekst} className="warn-text">
+              {p.tekst}
+            </li>
+          ))}
+        </ul>
+      )}
+      {goed.length > 0 && (
+        <details>
+          <summary>{goed.length === 1 ? "1 punt in orde" : `${goed.length} punten in orde`}</summary>
+          <ul>
+            {goed.map((p) => (
+              <li key={p.tekst}>{p.tekst}</li>
+            ))}
+          </ul>
+        </details>
+      )}
+      <span className="muted"> Er is niets aangepast; jij beslist.</span>
+    </section>
+  );
+}
+
 export function Approvals() {
   const { backend, stop, onChange, navigate } = useApp();
   const load = useCallback(() => backend.listApprovals(null, 100), [backend]);
@@ -30,6 +66,8 @@ export function Approvals() {
   // ARIA leert van afwijzen: bij welke goedkeuring de keuze van een reden open staat.
   const [rejecting, setRejecting] = useState<number | null>(null);
   const [proposal, setProposal] = useState(false);
+  const [onlyMoney, setOnlyMoney] = useState(false);
+  const [onlyBlockedHistory, setOnlyBlockedHistory] = useState(false);
   const { t } = useT();
 
   const decide = async (a: Approval, approve: boolean, reason: RejectReason | null = null, note: string | null = null) => {
@@ -60,9 +98,16 @@ export function Approvals() {
 
   const waiting = data?.filter((a) => a.status === "wacht") ?? [];
   const history = data?.filter((a) => a.status !== "wacht") ?? [];
+  const waitingMoney = waiting.filter((a) => a.amount_cents !== null);
+  const waitingMoneyCents = waitingMoney.reduce((sum, a) => sum + (a.amount_cents ?? 0), 0);
+  const filteringMoney = onlyMoney && waitingMoney.length > 0;
+  const visibleWaiting = filteringMoney ? waitingMoney : waiting;
+  const blockedHistory = history.filter((a) => a.status === "geblokkeerd");
+  const filteringBlocked = onlyBlockedHistory && blockedHistory.length > 0;
+  const visibleHistory = filteringBlocked ? blockedHistory : history;
   // B409: concepten die routines (automatiseringen) zelf klaarzetten, gebundeld onder een eigen kop.
-  const routineConcepts = waiting.filter((a) => a.title.startsWith(CONCEPT_TITEL));
-  const others = waiting.filter((a) => !a.title.startsWith(CONCEPT_TITEL));
+  const routineConcepts = visibleWaiting.filter((a) => a.title.startsWith(CONCEPT_TITEL));
+  const others = visibleWaiting.filter((a) => !a.title.startsWith(CONCEPT_TITEL));
 
   const card = (a: Approval) => (
     <div key={a.id} className="card approval">
@@ -78,6 +123,7 @@ export function Approvals() {
         <p className="muted pre-line">{a.detail}</p>
         <Amount a={a} />
         <ConceptReviewNote approval={a} onChanged={() => void reload()} />
+        {a.controle && <VasteControle n={a.controle} />}
       </div>
       {rejecting === a.id ? (
         <RejectReasonPicker busy={busy === a.id} onReject={(reason, note) => void decide(a, false, reason, note)} onCancel={() => setRejecting(null)} />
@@ -116,6 +162,23 @@ export function Approvals() {
       <ConceptReviewSetting />
 
       <h2 className="section-title">Wacht op jou ({waiting.length})</h2>
+      {waitingMoney.length > 0 && (
+        <div className="card warning stack" role="status" aria-label="Wachtende goedkeuringen met geldbedrag">
+          <div className="row between wrap">
+            <div>
+              <strong>
+                {waitingMoney.length === 1
+                  ? `1 wachtende goedkeuring met geldbedrag (${formatCents(waitingMoneyCents)})`
+                  : `${waitingMoney.length} wachtende goedkeuringen met geldbedrag (totaal ${formatCents(waitingMoneyCents)})`}
+              </strong>
+              <p className="muted">Controleer uitgaven en betalingen eerst; zonder jouw klik gebeurt er niets met geld.</p>
+            </div>
+            <button type="button" className="btn ghost" onClick={() => setOnlyMoney((v) => !v)}>
+              {filteringMoney ? "Alle wachtende tonen" : `Alleen met geldbedrag tonen (${waitingMoney.length})`}
+            </button>
+          </div>
+        </div>
+      )}
       {data && waiting.length === 0 && <div className="card empty">Er wachten geen acties op je goedkeuring.</div>}
       {others.map(card)}
 
@@ -133,6 +196,23 @@ export function Approvals() {
       {history.length > 0 && (
         <>
           <h2 className="section-title">Eerder afgehandeld</h2>
+          {blockedHistory.length > 0 && (
+            <div className="card warning stack" role="status" aria-label="Geblokkeerde goedkeuringen">
+              <div className="row between wrap">
+                <div>
+                  <strong>
+                    {blockedHistory.length === 1
+                      ? "1 actie werd geblokkeerd door een limiet"
+                      : `${blockedHistory.length} acties werden geblokkeerd door een limiet`}
+                  </strong>
+                  <p className="muted">Harde limieten worden nooit overschreden, ook niet na goedkeuring.</p>
+                </div>
+                <button type="button" className="btn ghost" onClick={() => setOnlyBlockedHistory((v) => !v)}>
+                  {filteringBlocked ? "Alle geschiedenis tonen" : `Alleen geblokkeerde tonen (${blockedHistory.length})`}
+                </button>
+              </div>
+            </div>
+          )}
           <table className="log-table">
             <thead>
               <tr>
@@ -143,7 +223,7 @@ export function Approvals() {
               </tr>
             </thead>
             <tbody>
-              {history.map((a) => (
+              {visibleHistory.map((a) => (
                 <tr key={a.id}>
                   <td className="nowrap">{formatDateTime(a.decided_at ?? a.created_at)}</td>
                   <td>{a.agent_name}</td>

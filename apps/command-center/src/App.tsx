@@ -10,6 +10,7 @@ import { Topbar } from "./components/Topbar";
 import { StartupHub } from "./components/studio/StartupHub";
 import { CommandPalette } from "./components/CommandPalette";
 import { ApprovalPopup } from "./components/ApprovalPopup";
+import { LoginPopup } from "./components/LoginPopup";
 import { RightRail } from "./components/RightRail";
 import { LiveStrip } from "./components/LiveStrip";
 import { Dashboard } from "./pages/Dashboard";
@@ -622,6 +623,7 @@ export function App({ backend = defaultBackend }: { backend?: Backend }) {
         requestedId={popupApprovalId}
         onClearRequest={() => setPopupApprovalId(null)}
       />
+      <LoginPopup suppressed={showWizard || hubOpen} />
      </I18nProvider>
     </AppContext.Provider>
   );

@@ -5,6 +5,7 @@ import { ariaSignal, onAria } from "../lib/ariaSignal";
 import { AI_PROVIDERS } from "../lib/rules";
 import type { SpeechStatus } from "../lib/types";
 import { clearVoiceMetrics, onVoiceMetrics, segments, summarize, total, voiceTurns, type VoiceTurn } from "../lib/voiceMetrics";
+import { hasOwnEngine, localEngineName } from "../lib/localVoices";
 
 // Stemprestaties op het dashboard (B177): echte metingen van gesproken vragen aan ARIA. Alleen zichtbaar
 // als er minstens één gesproken vraag gemeten is; nooit wat er gezegd is, alleen tijden en motoren.
@@ -65,7 +66,7 @@ export function VoicePerformance() {
           {settings?.ai_model ? ` · ${settings.ai_model}` : ""}
         </dd>
         <dt>Stem</dt>
-        <dd>{status ? (status.tts_ready ? `${voice?.id.startsWith("supertonic-") ? "Supertonic 3" : status.tts_engine === "macos" ? "Mac-stem" : "Piper"} · ${voice?.label ?? ""}` : "niet ingesteld") : "–"}</dd>
+        <dd>{status ? (status.tts_ready ? `${voice && hasOwnEngine(voice.id) ? localEngineName(voice.id, status.tts_engine) : status.tts_engine === "macos" ? "Mac-stem" : "Piper"} · ${voice?.label ?? ""}` : "niet ingesteld") : "–"}</dd>
         {weergave.voice_barge_in && (
           <>
             <dt>Onderbreken</dt>

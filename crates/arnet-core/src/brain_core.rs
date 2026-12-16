@@ -34,6 +34,8 @@
 //! Feiten (stap na fase 5): wat ARIA bij een vraag aan cijfers en stand meekrijgt, haalt [`feiten`] op.
 //! ARIA bepaalt alleen welke onderwerpen een vraag raakt (`feiten::Onderwerpen`).
 
+pub mod bewijs;
+pub mod recepten;
 pub mod bronnen;
 pub mod feiten;
 
@@ -381,7 +383,7 @@ const fn h(soort: &'static str, beschrijving: &'static str) -> Handeling {
 }
 
 /// Het register van ARIA's handelingen. Wat hier niet staat, kan ARIA niet aanvragen.
-const ARIA_HANDELINGEN: [Handeling; 26] = [
+const ARIA_HANDELINGEN: [Handeling; 31] = [
     h("website_openen", "Een website openen in je browser (alleen http(s), geen adressen in je eigen netwerk)"),
     h("zoeken_op_internet", "Een zoekpagina openen in je browser"),
     h("web_zoeken", "Op internet zoeken en de resultaten laten zien"),
@@ -401,6 +403,8 @@ const ARIA_HANDELINGEN: [Handeling; 26] = [
     h("openstaande_opdracht_hervatten", "Een opdracht die bij jou lag weer door het team laten oppakken"),
     // Terugkijken en zoeken in eerdere gesprekken en uitkomsten (alleen lezen, binnen ARNET).
     h("eerdere_gesprekken_zoeken", "Terugkijken en zoeken in eerdere gesprekken en uitkomsten (alleen lezen)"),
+    // B514: het verloop van een andere sessie lezen (alleen lezen; nooit schrijven of iets uitvoeren in die sessie).
+    h("sessie_lezen", "Het verloop van een andere sessie lezen (alleen lezen; schrijft niets in die sessie)"),
     Handeling {
         soort: "arnet_code_testen",
         beschrijving: "De vaste tests van de eigen broncode draaien",
@@ -442,6 +446,34 @@ const ARIA_HANDELINGEN: [Handeling; 26] = [
         verandert: false,
         bevestiging: true,
     },
+    // B513: websites bouwen en klonen voor ondernemers die sites voor klanten maken. Altijd in een NIEUWE map (er wordt
+    // nooit iets overschreven) en pas na jouw klik op Bevestigen (bouwen gebruikt AI-tegoed).
+    Handeling {
+        soort: "website_bouwen",
+        beschrijving: "Een complete website (HTML, CSS, JavaScript) bouwen in een nieuwe map (er gebeurt niets zonder jouw klik op Bevestigen)",
+        risico: "midden",
+        verandert: false,
+        bevestiging: true,
+    },
+    Handeling {
+        soort: "website_klonen",
+        beschrijving: "Een openbare website kopiëren naar een nieuwe map, met stijlen en afbeeldingen (er gebeurt niets zonder jouw klik op Bevestigen)",
+        risico: "midden",
+        verandert: false,
+        bevestiging: true,
+    },
+    // B517: een agent instellen (recht, profiel of AI-model). Alleen een voorstel: de chat toont nu → straks en wacht op
+    // Bevestigen; betalen verandert ARIA nooit (`aria_instellingen`).
+    Handeling {
+        soort: "agent_instellen",
+        beschrijving: "Een recht, het rechtenprofiel of het AI-model van een agent aanpassen (er gebeurt niets zonder jouw klik op Bevestigen; betalen nooit)",
+        risico: "midden",
+        verandert: false,
+        bevestiging: true,
+    },
+    // B517 stap 3: een agent zet een ontbrekend Shopify-recht aan in het Dev Dashboard (computerbediening met één goedkeuring;
+    // inloggen en het akkoord van Shopify doet de gebruiker zelf).
+    h("shopify_recht_regelen", "Een agent een ontbrekend Shopify-recht laten aanzetten in het Shopify Dev Dashboard"),
 ];
 
 /// Alle handelingen die ARIA kan aanvragen (voor het gereedschapsregister).
@@ -454,7 +486,7 @@ pub fn aria_handelingen() -> &'static [Handeling] {
 /// in `assistent.rs`). Website, programma, scherm of bestand openen staat hier bewust niet in: dat gebeurt op je scherm.
 /// B407: ook pagina's en documenten lezen telt mee (onderzoek: meerdere bronnen in één stap lezen).
 /// B410: en opzoeken (zoeken + de beste pagina's lezen op de achtergrond).
-const ALLEEN_LEZEN: [&str; 15] = [
+const ALLEEN_LEZEN: [&str; 16] = [
     "web_zoeken",
     "internet_opzoeken",
     "bestand_zoeken",
@@ -465,6 +497,7 @@ const ALLEEN_LEZEN: [&str; 15] = [
     "arnet_code_lezen",
     "goedkeuringen_tonen",
     "eerdere_gesprekken_zoeken",
+    "sessie_lezen",
     "webpagina_lezen",
     "bestand_lezen",
     "map_bekijken",
@@ -541,7 +574,7 @@ const fn s(soort: &'static str, deur: &'static [&'static str], bevestigen: bool,
     AriaStap { soort, deur, bevestigen, bij_noodstop }
 }
 
-pub const ARIA_STAPPEN: [AriaStap; 74] = [
+pub const ARIA_STAPPEN: [AriaStap; 78] = [
     s("app", &["navigeren"], false, false),
     s("approvalDecide", &["arnet"], false, true),
     s("approvalList", &["arnet"], false, true),
@@ -560,6 +593,8 @@ pub const ARIA_STAPPEN: [AriaStap; 74] = [
     s("briefingShow", &["arnet"], false, false),
     s("browserNav", &["navigeren"], false, false),
     s("businessPause", &["arnet"], true, false),
+    s("agentSetting", &["arnet"], true, false),
+    s("shopifyRights", &["opdrachten"], false, false),
     s("campaigns", &["arnet"], false, false),
     s("capabilities", &["arnet"], false, false),
     s("close", &["beheren"], true, false),
@@ -590,6 +625,7 @@ pub const ARIA_STAPPEN: [AriaStap; 74] = [
     s("readDoc", &["navigeren"], false, false),
     s("readNamedDoc", &["navigeren"], false, false),
     s("readPage", &["navigeren"], false, false),
+    s("readSession", &["lezen"], false, false),
     s("readUrl", &["navigeren"], false, false),
     s("rename", &["beheren"], true, false),
     s("runningApps", &["navigeren"], false, false),
@@ -605,6 +641,8 @@ pub const ARIA_STAPPEN: [AriaStap; 74] = [
     s("summarizeDoc", &["navigeren"], false, false),
     s("takeOverWork", &["arnet"], false, false),
     s("terminalRun", &["beheren"], true, false),
+    // B513: website bouwen of klonen (klonen leest ook internet: daar controleert de app ook "navigeren").
+    s("website", &["beheren"], true, false),
     s("theme", &["arnet"], false, false),
     s("today", &["lezen"], false, false),
     s("userTasksList", &["arnet"], false, true),
@@ -1129,10 +1167,13 @@ mod tests {
             "bestand_lezen" => json!({"soort": soort, "naam": "offerte.docx"}),
             "webpagina_lezen" => json!({"soort": soort, "url": "https://example.org/blog"}),
             "eerdere_gesprekken_zoeken" => json!({"soort": soort, "vraag": "retourbeleid"}),
+            "agent_instellen" => json!({"soort": soort, "agent": "Shopify", "gereedschap": "apps", "actie": "schrijven", "aan": true}),
+            "shopify_recht_regelen" => json!({"soort": soort, "rechten": ["write_products"]}),
+            "sessie_lezen" => json!({"soort": soort, "sessie": 3}),
             _ => json!({"soort": soort}),
         };
         // Codewijziging en terminalopdracht zijn voorstellen met een eigen veld (`read_code_edit`, `read_terminal`).
-        for x in aria_handelingen().iter().filter(|x| !matches!(x.soort, "arnet_code_wijzigen" | "terminal_opdracht" | "map_wijzigen")) {
+        for x in aria_handelingen().iter().filter(|x| !matches!(x.soort, "arnet_code_wijzigen" | "terminal_opdracht" | "map_wijzigen" | "website_bouwen" | "website_klonen")) {
             assert!(vraag(voorbeeld(x.soort)).is_some(), "{} staat in het register maar ARIA voert hem niet uit", x.soort);
         }
         // B400: alles wat "alleen lezen" heet, staat in het register en verandert niets; openen telt niet als lezen.

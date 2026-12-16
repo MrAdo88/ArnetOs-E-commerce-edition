@@ -56,6 +56,10 @@ pub struct Approval {
     /// Hoort bij een voorbeeldtaak uit de demo-modus: er gebeurt niets echt en het telt niet mee
     /// voor de echte uitgaven en limieten.
     pub demo: bool,
+    /// Goedkeuren geldt voor de hele opdracht (werk op de computer), tenzij de gebruiker "alleen deze stap" kiest.
+    pub hele_opdracht: bool,
+    /// B520: ARNET heeft dit concept zelf gecontroleerd (vaste regels, geen AI); alleen bij wachtende mailconcepten.
+    pub controle: Option<crate::conceptcontrole::Controle>,
 }
 
 pub struct Request<'a> {
@@ -68,7 +72,7 @@ pub struct Request<'a> {
     pub platform: Option<&'a str>,
 }
 
-const SELECT: &str = "SELECT ap.*, a.name AS agent_name, p.label AS platform_label, COALESCE(t.demo, 0) AS is_demo FROM approvals ap \
+const SELECT: &str = "SELECT ap.*, a.name AS agent_name, p.label AS platform_label, COALESCE(t.demo, 0) AS is_demo, CASE WHEN ap.status = 'wacht' THEN (SELECT w.pending FROM work_items w WHERE w.approval_id = ap.id) END AS work_pending FROM approvals ap \
                       JOIN agents a ON a.id = ap.agent_id LEFT JOIN platform_limits p ON p.platform = ap.platform \
                       LEFT JOIN tasks t ON t.id = ap.task_id";
 
@@ -95,11 +99,22 @@ fn from_row(r: &Row) -> rusqlite::Result<Approval> {
         memory_proposal: None,
         nakijk: crate::nakijken::uit_rij(r)?,
         demo: r.get("is_demo")?,
+        hele_opdracht: r.get::<_, Option<String>>("work_pending")?.is_some_and(|p| crate::werk::wachtende_stap_hele_opdracht(&p)),
+        controle: None,
     })
+}
+
+/// B520: wachtende mailconcepten krijgen de uitkomst van ARNET's vaste controle mee.
+fn met_controle(conn: &Connection, mut a: Approval) -> Approval {
+    if a.status == WACHT {
+        a.controle = crate::conceptcontrole::voor_goedkeuring(conn, a.id);
+    }
+    a
 }
 
 pub fn get(conn: &Connection, id: i64) -> Result<Approval, String> {
     conn.query_row(&format!("{SELECT} WHERE ap.id = ?1"), [id], from_row)
+        .map(|a| met_controle(conn, a))
         .map_err(|_| format!("Goedkeuring {id} bestaat niet"))
 }
 
@@ -109,7 +124,8 @@ pub fn list(conn: &Connection, status: Option<&str>, limit: usize) -> Result<Vec
         .prepare(&format!("{SELECT} WHERE (?1 IS NULL OR ap.status = ?1) ORDER BY ap.id DESC LIMIT ?2"))
         .map_err(err)?;
     let rows = stmt.query_map(params![status, limit as i64], from_row).map_err(err)?;
-    rows.collect::<Result<_, _>>().map_err(err)
+    let lijst: Vec<Approval> = rows.collect::<Result<_, _>>().map_err(err)?;
+    Ok(lijst.into_iter().map(|a| met_controle(conn, a)).collect())
 }
 
 pub fn pending_count(conn: &Connection) -> Result<i64, String> {

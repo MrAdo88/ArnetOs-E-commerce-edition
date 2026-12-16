@@ -867,6 +867,10 @@ pub struct EmergencyStop {
     pub active: bool,
     pub since: Option<String>,
     pub reason: Option<String>,
+    /// Wanneer de noodstop het laatst aan ging; blijft staan na het opheffen. Een goedkeuring voor een hele opdracht
+    /// van vóór dit moment telt niet meer (`werk::opdracht_goedgekeurd`).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub laatst: Option<String>,
 }
 
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
@@ -1085,9 +1089,12 @@ pub fn set_emergency_stop(paths: &Paths, active: bool, reason: &str) -> Result<E
             active: true,
             since: Some(now()),
             reason: Some(if reason.is_empty() { "Geen reden opgegeven".into() } else { reason.into() }),
+            laatst: Some(now()),
         }
     } else {
-        EmergencyStop::default()
+        // Onleesbaar bestand: dan telt nu als laatste noodstop (bij twijfel opnieuw vragen).
+        let laatst = load_emergency_stop(paths).map(|s| s.laatst.or(s.since)).unwrap_or_else(|_| Some(now()));
+        EmergencyStop { laatst, ..EmergencyStop::default() }
     };
     write_json(&paths.emergency_file(), &state)?;
     if active {

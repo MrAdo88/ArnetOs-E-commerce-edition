@@ -137,8 +137,8 @@ def main(argv: list) -> int:
         return 2
     bron, map_ = Path(argv[1]), Path(argv[2])
     meting = [t.get("opdracht", "") for t in json.loads(METING.read_text(encoding="utf-8"))["taken"]]
-    # B370/B428: ook de aparte testsets en extra vakgebiedssets mogen niet in een trainingsbestand belanden.
-    for extra in ("e-commerce-apart.json", "administratie.json", "marketing.json"):
+    # B370/B428/B510: ook de aparte testsets, extra vakgebiedssets en Dark Horse-set mogen niet in een trainingsbestand belanden.
+    for extra in ("e-commerce-apart.json", "administratie.json", "marketing.json", "dark-horse.json"):
         meting += [t.get("opdracht", "") for t in json.loads(METING.with_name(extra).read_text(encoding="utf-8"))["taken"]]
     meting += [q.get("tekst", "") for q in json.loads(METING.with_name("aria-apart.json").read_text(encoding="utf-8"))["vragen"]]
     uit = maak(lees(bron), json.loads(VRAGENLIJST.read_text(encoding="utf-8")), meting)

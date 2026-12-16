@@ -67,6 +67,87 @@ pub fn store(conn: &Connection, platform: &str, scopes: Result<&[String], &str>)
     Ok(())
 }
 
+/// B517: welke Shopify-rechten een winkelactie nodig heeft (soort uit `app_actions.kind`).
+pub fn shopify_nodig(kind: &str) -> &'static [&'static str] {
+    match kind {
+        crate::shopify_schrijven::KIND | "prijs" | "status" => &["write_products"],
+        "voorraad" => &["write_inventory"],
+        _ => &[],
+    }
+}
+
+/// B517: rechten die volgens de laatst gelukte controle zeker ontbreken. Leeg = aanwezig, of (nog) onbekend.
+pub fn bekend_ontbrekend(conn: &Connection, nodig: &[&str]) -> Result<Vec<String>, String> {
+    let Some((Some(scopes), _, _)) = stored(conn, "shopify")? else {
+        return Ok(Vec::new());
+    };
+    Ok(nodig.iter().filter(|n| !scopes.iter().any(|s| s == *n)).map(|n| n.to_string()).collect())
+}
+
+/// B517: wanneer de Shopify-rechten het laatst gecontroleerd zijn (gelukt of niet).
+pub fn laatst_gecontroleerd(conn: &Connection) -> Result<Option<String>, String> {
+    Ok(stored(conn, "shopify")?.map(|(_, _, at)| at))
+}
+
+/// B517 stap 3: Shopify-rechten die ARIA mag laten aanzetten (alleen wat ARNET zelf gebruikt).
+pub const SHOPIFY_REGELBAAR: [&str; 5] = ["read_products", "read_orders", "read_inventory", "write_products", "write_inventory"];
+
+/// B517 stap 3: een opdracht om ontbrekende Shopify-rechten aan te zetten in het Dev Dashboard.
+#[derive(Clone, Debug, PartialEq, Serialize)]
+pub struct RechtOpdracht {
+    pub agent_id: String,
+    pub agent: String,
+    pub rechten: Vec<String>,
+    pub titel: String,
+    pub beschrijving: String,
+}
+
+/// B517 stap 3: maakt de opdracht (nog geen werk). Kiest de Shopify-agent als die programma's mag bedienen, anders
+/// een andere agent die dat mag. Rechten buiten [`SHOPIFY_REGELBAAR`] worden geweigerd; leeg = wat volgens de laatste
+/// controle ontbreekt van write_products en write_inventory.
+pub fn shopify_recht_opdracht(conn: &Connection, settings: &Settings, gevraagd: &[String]) -> Result<RechtOpdracht, String> {
+    if !crate::shopify::is_configured(settings) {
+        return Err("Koppel eerst je Shopify-winkel bij Instellingen → Webshop".into());
+    }
+    let mut rechten: Vec<String> = Vec::new();
+    for r in gevraagd.iter().map(|r| r.trim().to_ascii_lowercase()).filter(|r| !r.is_empty()) {
+        if !SHOPIFY_REGELBAAR.contains(&r.as_str()) {
+            return Err(format!("Het recht {r} zet ARIA niet aan; ARNET gebruikt alleen {}", SHOPIFY_REGELBAAR.join(", ")));
+        }
+        if !rechten.contains(&r) {
+            rechten.push(r);
+        }
+    }
+    if rechten.is_empty() {
+        rechten = bekend_ontbrekend(conn, &["write_products", "write_inventory"])?;
+    }
+    if rechten.is_empty() {
+        return Err("Volgens de laatste controle ontbreekt er geen Shopify-recht. Zeg 'controleer mijn koppelingen' om het opnieuw te lezen".into());
+    }
+    if !crate::volledige_toegang::bedienen_mag(settings) {
+        return Err("Programma's bedienen staat uit. Zet het aan bij Instellingen → Computertoegang; daarna kan ARIA het recht in Shopify voor je aanzetten".into());
+    }
+    let kan = |id: &str| crate::agentconfig::get(conn, id).map(|c| crate::werk::mag_bedienen(&c.config)).unwrap_or(false);
+    let team = crate::agents::list(conn)?;
+    let agent = team
+        .iter()
+        .find(|a| a.id == crate::shopify_schrijven::AGENT_ID && kan(&a.id))
+        .or_else(|| team.iter().find(|a| kan(&a.id)))
+        .ok_or("Geen agent in je team mag programma's bedienen. Zeg bijvoorbeeld: 'geef de Shopify-agent het recht bestanden uitvoeren' en vraag het daarna opnieuw")?;
+    let winkel = settings.shopify_shop.trim().trim_end_matches(".myshopify.com");
+    let lijst = rechten.join(", ");
+    let beschrijving = format!(
+        "Zet in het Shopify Dev Dashboard de rechten {lijst} aan voor de app van ARNET op winkel {winkel}.myshopify.com. Werkwijze:\n\
+1. Open https://dev.shopify.com/dashboard met computer.website. Vraagt Shopify om in te loggen, blokkeer dan met 'Inloggen nodig bij Shopify': de gebruiker logt zelf in. Typ nooit een wachtwoord of code.\n\
+2. Kies bij Apps de app die ARNET gebruikt (meestal 'ARNET OS'). Twijfel je welke app het is, blokkeer dan en vraag het.\n\
+3. Ga naar Versions → Create version. Laat alle rechten die er al staan staan en zet er alleen {lijst} bij. Verander verder niets (geen adressen, geen naam).\n\
+4. Klik op Release.\n\
+5. Vraagt Shopify daarna om de app op de winkel bij te werken of de nieuwe rechten goed te keuren, klik dan NIET zelf op goedkeuren: blokkeer met 'Shopify vraagt jouw akkoord voor de nieuwe rechten' zodat de gebruiker dat zelf doet.\n\
+Kijk na elke stap met computer.kijken of het gelukt is. Maak geen nieuwe app, maak geen sleutels aan, betaal niets en accepteer geen voorwaarden. Klaar is pas als de nieuwe versie met {lijst} is vrijgegeven; ARNET controleert daarna zelf de rechten en zet de wachtende voorstellen door."
+    );
+    Ok(RechtOpdracht { agent_id: agent.id.clone(), agent: agent.name.clone(), titel: format!("Shopify-recht {lijst} aanzetten"), beschrijving, rechten })
+}
+
 /// Controleert nu de rechten waar dat kan (Shopify). Geeft het overzicht terug.
 pub fn check(conn: &Connection, settings: &Settings) -> Result<Vec<ShopRights>, String> {
     if crate::shopify::is_configured(settings) {
@@ -93,7 +174,7 @@ fn stored(conn: &Connection, platform: &str) -> Result<Option<Stored>, String> {
 fn denied(conn: &Connection, app: &str, kind: &str) -> Result<Option<String>, String> {
     let e: Option<String> = conn
         .query_row(
-            "SELECT error FROM app_actions WHERE app = ?1 AND kind = ?2 AND status = 'mislukt' AND error IS NOT NULL ORDER BY id DESC LIMIT 1",
+            "SELECT error FROM app_actions WHERE app = ?1 AND kind = ?2 AND status IN ('mislukt', 'wacht_op_recht') AND error IS NOT NULL ORDER BY id DESC LIMIT 1",
             params![app, kind],
             |r| r.get(0),
         )
@@ -129,7 +210,7 @@ fn write_right(conn: &Connection, app: &str, action: &str, kind: &str, unknown: 
 fn shopify(conn: &Connection, settings: &Settings) -> Result<ShopRights, String> {
     let connected = crate::shopify::is_configured(settings);
     let s = stored(conn, "shopify")?;
-    let how = "Shopify Dev Dashboard → je app → Configuratie → Admin API-rechten; daarna de app opnieuw installeren";
+    let how = "het Shopify Dev Dashboard (dev.shopify.com) → je app → Versions → Create version (recht aanzetten) → Release; daarna de app op je winkel bijwerken";
     let (rights, checked_at, note) = match (&s, connected) {
         (_, false) => (vec![], None, "Niet gekoppeld".to_string()),
         (Some((Some(scopes), err_now, at)), true) => {
@@ -244,6 +325,35 @@ mod tests {
 
     fn shop() -> Settings {
         Settings { shopify_shop: "mijnwinkel".into(), ..Settings::default() }
+    }
+
+    #[test]
+    fn b517_opdracht_om_een_shopify_recht_aan_te_zetten() {
+        let (_d, p, conn) = setup();
+        let mut s = Settings { computer_control: true, ..shop() };
+        store(&conn, "shopify", Ok(&["read_products".to_string(), "write_inventory".to_string()])).unwrap();
+        // De Shopify-agent mag nog niet bedienen: een andere agent die dat wel mag (standaard de creative-agent).
+        assert_ne!(shopify_recht_opdracht(&conn, &s, &[]).unwrap().agent_id, "shopify");
+        // Mag niemand bedienen, dan zeggen hoe het wel kan (stap 2 via de chat).
+        for a in crate::agents::list(&conn).unwrap() {
+            crate::aria_instellingen::toepassen(&conn, &p, &a.id, &crate::aria_instellingen::Wijziging::Recht { gereedschap: "bestanden".into(), handeling: "uitvoeren".into(), aan: false }).unwrap();
+        }
+        assert!(shopify_recht_opdracht(&conn, &s, &[]).unwrap_err().contains("bestanden uitvoeren"));
+        crate::aria_instellingen::toepassen(&conn, &p, "shopify", &crate::aria_instellingen::Wijziging::Recht { gereedschap: "bestanden".into(), handeling: "lezen".into(), aan: true }).unwrap();
+        crate::aria_instellingen::toepassen(&conn, &p, "shopify", &crate::aria_instellingen::Wijziging::Recht { gereedschap: "bestanden".into(), handeling: "uitvoeren".into(), aan: true }).unwrap();
+        let o = shopify_recht_opdracht(&conn, &s, &[]).unwrap();
+        assert_eq!((o.agent_id.as_str(), o.rechten.clone()), ("shopify", vec!["write_products".to_string()]), "alleen wat volgens de controle ontbreekt");
+        assert!(o.beschrijving.contains("dev.shopify.com") && o.beschrijving.contains("Release") && o.beschrijving.contains("mijnwinkel.myshopify.com"));
+        assert!(o.beschrijving.contains("NIET zelf op goedkeuren") && o.beschrijving.contains("Typ nooit een wachtwoord"));
+        // Alleen rechten die ARNET gebruikt.
+        assert!(shopify_recht_opdracht(&conn, &s, &["write_orders".into()]).unwrap_err().contains("zet ARIA niet aan"));
+        assert_eq!(shopify_recht_opdracht(&conn, &s, &["WRITE_PRODUCTS".into(), "write_products".into()]).unwrap().rechten, vec!["write_products"]);
+        // Niets ontbreekt.
+        store(&conn, "shopify", Ok(&["write_products".to_string(), "write_inventory".to_string()])).unwrap();
+        assert!(shopify_recht_opdracht(&conn, &s, &[]).unwrap_err().contains("ontbreekt er geen"));
+        // Bedienen uit.
+        s.computer_control = false;
+        assert!(shopify_recht_opdracht(&conn, &s, &["write_products".into()]).unwrap_err().contains("Computertoegang") || crate::volledige_toegang::bedienen_mag(&s));
     }
 
     #[test]

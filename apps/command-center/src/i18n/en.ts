@@ -482,7 +482,9 @@ export const en: Record<Key, string> = {
   "aria.app.rekenmachine": "calculator",
   "aria.app.teksteditor": "text editor",
   "aria.openFile": "Open",
-  "aria.full.on": "Full access is on until ARNET closes. ARIA may now start and control any program and open any file. Installers and scripts still need a click on Open anyway; system folders and password files stay closed. Sending, paying and deleting still need approval. To turn it off, say \"turn off full access\" or press the emergency stop.",
+  "approval.wholeTask": "Approve the whole task",
+  "approval.onlyStep": "Only this step",
+  "aria.full.on": "Full access is on until ARNET closes. ARIA may now start and control any program and open any file. Installers, scripts and shortcuts still need a click on Open anyway; system folders and password files stay closed. Sending, paying and deleting still need approval. To turn it off, say \"turn off full access\" or press the emergency stop.",
   "aria.full.off": "Full access is off. ARIA again only starts the programs you allowed one by one.",
   "aria.full.bar": "Full access is on (until ARNET closes)",
   "aria.full.barOff": "Turn off",
@@ -613,4 +615,12 @@ export const en: Record<Key, string> = {
   "review.setting.save": "Save",
   "review.setting.on": "ARIA checks new drafts (at most {limit} per day).",
   "review.setting.off": "ARIA does not check drafts.",
+  // B514: status naast elke sessienaam.
+  "sessie.status.bezig": "ARIA is working",
+  "sessie.status.goedkeuring": "Waiting for your approval or click",
+  "sessie.status.goedkeuringWat": "Waiting for your click: {wat}",
+  "sessie.status.ongelezen": "Done: new reply you haven't read yet",
+  "sessie.wacht.plan": "Run plan",
+  "sessie.wacht.toegang": "Grant access",
+  "sessie.wacht.goedkeuring": "Approval in the chat",
 };

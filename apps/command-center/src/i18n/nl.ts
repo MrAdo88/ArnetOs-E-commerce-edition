@@ -487,7 +487,9 @@ export const nl = {
   "aria.app.rekenmachine": "rekenmachine",
   "aria.app.teksteditor": "teksteditor",
   "aria.openFile": "Openen",
-  "aria.full.on": "Volledige toegang staat aan tot ARNET afsluit. ARIA mag nu elk programma starten en bedienen en elk bestand openen. Installers en scripts vragen nog een klik op Toch openen; systeemmappen en wachtwoordbestanden blijven dicht. Versturen, betalen en verwijderen gaan nog steeds via goedkeuring. Uitzetten: zeg \"zet volledige toegang uit\" of druk op de noodstop.",
+  "approval.wholeTask": "Hele opdracht goedkeuren",
+  "approval.onlyStep": "Alleen deze stap",
+  "aria.full.on": "Volledige toegang staat aan tot ARNET afsluit. ARIA mag nu elk programma starten en bedienen en elk bestand openen. Installers, scripts en snelkoppelingen vragen nog een klik op Toch openen; systeemmappen en wachtwoordbestanden blijven dicht. Versturen, betalen en verwijderen gaan nog steeds via goedkeuring. Uitzetten: zeg \"zet volledige toegang uit\" of druk op de noodstop.",
   "aria.full.off": "Volledige toegang staat uit. ARIA start weer alleen de programma's die je los hebt toegestaan.",
   "aria.full.bar": "Volledige toegang staat aan (tot ARNET afsluit)",
   "aria.full.barOff": "Uitzetten",
@@ -619,6 +621,14 @@ export const nl = {
   "review.setting.save": "Bewaren",
   "review.setting.on": "ARIA kijkt nieuwe concepten na (hoogstens {limit} per dag).",
   "review.setting.off": "ARIA kijkt geen concepten na.",
+  // B514: status naast elke sessienaam.
+  "sessie.status.bezig": "ARIA is bezig",
+  "sessie.status.goedkeuring": "Wacht op jouw goedkeuring of klik",
+  "sessie.status.goedkeuringWat": "Wacht op jouw klik: {wat}",
+  "sessie.status.ongelezen": "Klaar: nieuw antwoord dat je nog niet las",
+  "sessie.wacht.plan": "Plan uitvoeren",
+  "sessie.wacht.toegang": "Toegang geven",
+  "sessie.wacht.goedkeuring": "Goedkeuring in de chat",
 };
 
 export type Key = keyof typeof nl;

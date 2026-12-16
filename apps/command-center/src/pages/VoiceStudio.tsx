@@ -10,6 +10,7 @@ import type { Agent, SpeechStatus, Weergave } from "../lib/types";
 import { fromBase64, listMicrophones, MicError, micChoice, micHelp, playWav, QUIET_PEAK, setMicChoice, SILENT, startRecording, type Levels, type Microphone, type Playback } from "../lib/voice";
 import { VoiceVisualizer } from "../components/VoiceVisualizer";
 import { VoiceSetup } from "../components/VoicePanel";
+import { hasOwnEngine, localEngineName } from "../lib/localVoices";
 
 const MB = (b: number) => `${Math.round(b / 1_000_000)} MB`;
 const MAX_VOICEOVER = 5000;
@@ -305,9 +306,9 @@ export function VoiceStudio() {
                   );
                 })}
                 {status.voices.map((v) => {
-                  const isSupertonic = v.id.startsWith("supertonic-");
-                  const canManage = isSupertonic || status.tts_engine === "piper";
-                  const canDownload = isSupertonic || status.tts_engine_installed;
+                  const ownEngine = hasOwnEngine(v.id);
+                  const canManage = ownEngine || status.tts_engine === "piper";
+                  const canDownload = ownEngine || status.tts_engine_installed;
                   return (
                     <tr key={v.id}>
                       <td>
@@ -315,7 +316,7 @@ export function VoiceStudio() {
                         <br />
                         <small className="muted">Licentie: {v.license}</small>
                       </td>
-                      <td>{isSupertonic ? "Lokaal (Supertonic 3)" : `Lokaal (${status.tts_engine === "macos" ? "macOS" : "Piper"})`}</td>
+                      <td>{`Lokaal (${localEngineName(v.id, status.tts_engine)})`}</td>
                       <td>gratis</td>
                       <td>{v.size ? MB(v.size) : "ingebouwd"}</td>
                       <td>{v.installed ? "geïnstalleerd" : "niet gedownload"}</td>

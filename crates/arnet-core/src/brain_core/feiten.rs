@@ -178,6 +178,13 @@ pub fn verzamel(conn: &Connection, paths: &Paths, settings: &Settings, o: &Onder
     if o.bediening {
         out.push(bediening_feit(conn, settings, &crate::desktop_apps::installed()));
     }
+    // B511: duidelijke ondernemersrekensom met eigen cijfers deterministisch voorrekenen (0% rekenfout, € 0).
+    if let Some(som) = crate::rekenen::bereken_uit_vraag(text) {
+        out.push(format!(
+            "- Exacte berekening door ARNET (neem deze uitkomsten letterlijk over, reken ze niet zelf opnieuw):\n  {}",
+            som.replace('\n', "\n  "),
+        ));
+    }
     if out.is_empty() {
         "(geen cijfers nodig voor dit bericht; noem dan ook geen cijfers)".into()
     } else {
@@ -294,7 +301,9 @@ pub(crate) fn bediening_feit(conn: &Connection, settings: &Settings, apps: &[cra
     }
     format!(
         "- Programma's op deze computer bedienen (muis, toetsenbord, een beeld van een venster bekijken): {}. Toegestane programma's: {}. Een ander programma staat de gebruiker zelf toe bij Instellingen → ARIA-acties (kies het programma en klik op Toestaan), of door in de chat 'open <programma>' te zeggen en op Toestaan te klikken, of door te typen 'ik keur <programma> goed'. \
-Wil de gebruiker niet elk programma apart toestaan, dan zegt hij in de chat 'geef ARIA volledige toegang': tot ARNET afsluit mag ARIA dan elk programma starten en bedienen en elk bestand openen (installers en scripts vragen nog een klik, systeemmappen en wachtwoordbestanden blijven dicht). Alleen de gebruiker kan dat aanzetten, nooit ARIA zelf. \
+Wil de gebruiker niet elk programma apart toestaan, dan zegt hij in de chat 'geef ARIA volledige toegang': tot ARNET afsluit mag ARIA dan elk programma starten en bedienen en elk bestand openen (installers, scripts en snelkoppelingen vragen nog een klik, systeemmappen en wachtwoordbestanden blijven dicht). Alleen de gebruiker kan dat aanzetten, nooit ARIA zelf. \
+Goedkeuren: de gebruiker klikt één keer op 'Hele opdracht goedkeuren', daarna doet de specialist alle stappen zelf (openen, bekijken, klikken, typen, plakken, versturen in dat programma); 'Alleen deze stap' kan ook. Apart blijven: betalen, versturen en publiceren via ARNET, en een nieuwe map vrijgeven. \
+Ontbrekende programma's: op Windows zoekt, downloadt, installeert en koppelt zo'n specialist ze zelf via winget (de programmabron van Microsoft), na één goedkeuring van de lijst; die geldt meteen voor het werk erna. Niet via losse websites, en geen programma's om een computer op afstand over te nemen. Windows kan zelf nog om beheerdersrechten vragen. \
 Specialisten die dit mogen: {}.{}",
         if mist.is_empty() { "klaar voor gebruik" } else { "bestaat, maar kan nu nog niet" },
         if crate::volledige_toegang::aan() {
@@ -340,7 +349,9 @@ Goedkeuringen' (vaste ontvanger, Gmail of Outlook), dan staat het resultaat als 
     );
     format!(
         "  • Concepten klaarzetten als routine (nooit versturen of betalen zonder goedkeuring): {}. Zeg dus niet dat routines alleen \
-prijs en voorraad kunnen; die winkelroutines zijn iets anders (wijzigen zonder kaart, binnen grenzen).",
+prijs en voorraad kunnen; die winkelroutines zijn iets anders (wijzigen zonder kaart, binnen grenzen). Elk mailconcept dat op \
+goedkeuring wacht, kijkt ARNET eerst zelf na met vaste regels (aanhef, afsluiting, genoemde bijlage, factuurbedrag, -ontvanger en \
+of de factuur al betaald is, dubbele mail); wat opvalt staat op de kaart onder 'Vaste controle door ARNET'. Dat blokkeert niets.",
         delen.join("; ")
     )
 }

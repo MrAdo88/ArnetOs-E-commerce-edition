@@ -61,6 +61,8 @@ import type {
   DesignPreview,
   SoftwareRegistry,
   PastConversationHit,
+  SessieGeheugen,
+  SessieStatus,
   CommanderPlan,
   CommanderProposal,
   CommanderStarted,
@@ -296,6 +298,7 @@ import type {
   AriaDocRead,
   AriaPageState,
   AriaFoundFile,
+  WebsiteResultaat,
   AriaHardwareReport,
   ArnetSourceStatus,
   ArnetCodeEditReport,
@@ -338,6 +341,9 @@ import type {
   BusinessProposed,
   BusinessRule,
   ShopVariant,
+  AgentWijziging,
+  AgentWijzigingUitkomst,
+  ShopifyRechtOpdracht,
 } from "./types";
 
 export * from "./rules";
@@ -576,6 +582,8 @@ export interface Backend {
   ariaHardware(): Promise<AriaHardwareReport>;
   /** B245: nieuw bestand aanmaken in een bekende map (nooit stilzwijgend overschrijven). */
   ariaCreateFile(folder: string, name: string, content: string, overwrite: boolean, confirmed: boolean): Promise<AriaActionReport>;
+  /** B513: een website bouwen of klonen in een nieuwe map (na de klik op Bevestigen); de map hoort daarna bij het gesprek. */
+  ariaWebsite(conversation: number | null, soort: "bouwen" | "klonen", naam: string, opdracht: string, url: string | null, paginas: number | null): Promise<WebsiteResultaat>;
   /** B245: vrij openbaar webadres controleren voor ARIA. */
   ariaOpenUrl(input: string): Promise<[string, string]>;
   /** B245: ArnetOS eigen broncode inspecteren, zoeken, lezen, direct aanpassen (met back-up) en terugzetten. */
@@ -662,6 +670,8 @@ export interface Backend {
   aiProefStarten(): Promise<WorkItem>;
   /** Een vaardigheid uitzetten (B166); staat in het logboek. */
   skillDeactivate(naam: string): Promise<string>;
+  /** B536: een geleerde onderzoeksaanpak van ARIA aanzetten (klik = goedkeuring). */
+  skillActivate(naam: string): Promise<string>;
   /** Live Shell (B159): de laatste regels van wat ARNET doet, oudste eerst. */
   liveShell(limit: number): Promise<ShellLine[]>;
   /** Softwareregister (B161): alles wat ARNET kent, met de echte stand. Alleen lezen. */
@@ -696,6 +706,8 @@ export interface Backend {
   workCreate(work: NewWork): Promise<WorkItem>;
   workCancel(id: number): Promise<WorkItem>;
   workRetry(id: number): Promise<WorkItem>;
+  /** B508: het inlogvenster van een opdracht die op inloggen wacht naar voren halen. */
+  workInlogvensterTonen(id: number): Promise<string>;
   /** Command Workspace (B92). */
   dashboardKpis(days: number): Promise<DashboardKpis>;
   todosList(): Promise<Todo[]>;
@@ -831,6 +843,10 @@ export interface Backend {
   agentPresets(agentId: string): Promise<AgentPresets>;
   /** Rechtenvoorkeuze voor één agent, of (agentId null) voor het hele team. Het geldrecht blijft zoals het was. */
   agentApplyPreset(agentId: string | null, preset: "aanbevolen" | "beperkt" | "ontwikkelaar"): Promise<AgentBulkResult>;
+  /** B517: agent instellen vanuit de chat. Zonder `confirmed` alleen laten zien wat er verandert. */
+  ariaAgentWijzigen(agent: string, change: AgentWijziging, confirmed: boolean): Promise<AgentWijzigingUitkomst>;
+  /** B517 stap 3: opdracht om ontbrekende Shopify-rechten aan te zetten (maakt nog geen werk). */
+  ariaShopifyRechtOpdracht(rechten: string[]): Promise<ShopifyRechtOpdracht>;
   /** Eén model voor alle agents: iedereen volgt de AI uit Instellingen. Eigen keuzes blijven, tenzij replaceOverrides. */
   agentsUseDefaultModel(replaceOverrides: boolean): Promise<AgentBulkResult>;
   /** Agents met een AI die niet gekoppeld is, met het voorstel waar ze naartoe kunnen. Verandert niets. */
@@ -854,7 +870,8 @@ export interface Backend {
   localReasoning(taskId: number, consent: AnalysisPreview): Promise<LocalAdvice>;
   listApprovals(status: ApprovalStatus | null, limit: number): Promise<Approval[]>;
   /** Bij afwijzen optioneel een reden (ARIA leert van afwijzen); `note` alleen bij "anders" (max. 120 tekens). */
-  decideApproval(id: number, approve: boolean, reason?: RejectReason | null, note?: string | null): Promise<Approval>;
+  /** `onlyStep`: bij werk op de computer alleen deze ene stap goedkeuren; anders geldt "ja" voor de hele opdracht. */
+  decideApproval(id: number, approve: boolean, reason?: RejectReason | null, note?: string | null, onlyStep?: boolean): Promise<Approval>;
   /** ARIA kijkt concepten na: de verbeterde versie in het concept zetten (keurt niet goed, verstuurt niets). */
   conceptUseImproved(id: number): Promise<Approval>;
   /** ARIA kijkt concepten na: terug naar het oorspronkelijke concept. */
@@ -1011,6 +1028,16 @@ export interface Backend {
   assistantSetWerkmap(id: number, map: string): Promise<AssistantConversation>;
   /** B420: waar nieuwe werkmappen komen. */
   werkmapBasis(): Promise<string>;
+  /** B514: de status van alle sessies (stipjes in de linkerkolom). */
+  sessieStatussen(): Promise<SessieStatus[]>;
+  /** B514: het scherm meldt wat het voor een sessie doet: nog stappen uitvoeren (`bezig`), wachten op een klik (`wacht`, leeg = niet). */
+  sessieMelden(id: number, bezig: boolean, wacht: string): Promise<SessieStatus>;
+  /** B514: de sessie staat open: het nieuwe antwoord is gelezen. */
+  sessieGelezen(id: number): Promise<SessieStatus>;
+  /** B514: het gedeelde sessiegeheugen van de andere sessies (zonder `behalve`). */
+  sessieGeheugenOverzicht(behalve: number | null): Promise<SessieGeheugen[]>;
+  /** B514: het verloop van een andere sessie lezen (alleen lezen; tekst voor ARIA, nooit een opdracht). */
+  sessieLezen(id: number, eigen: number | null): Promise<string>;
   /** B420: een map kiezen met het systeemvenster (`null` = geannuleerd). */
   werkmapKiezen(): Promise<string | null>;
   /** B420: de werkmap van een sessie openen in Verkenner/Finder. */
@@ -1419,6 +1446,7 @@ export const tauriBackend: Backend = {
     invoke("aria_search_conversations", { query, excludeConversationId: excludeConversationId ?? null, limit: limit ?? null }),
   ariaHardware: () => invoke("aria_hardware"),
   ariaCreateFile: (folder, name, content, overwrite, confirmed) => invoke("aria_create_file", { folder, name, content, overwrite, confirmed }),
+  ariaWebsite: (conversation, soort, naam, opdracht, url, paginas) => invoke("aria_website", { conversation, soort, naam, opdracht, url, paginas }),
   ariaOpenUrl: (input) => invoke("aria_open_url", { input }),
   ariaArnetSourceStatus: () => invoke("aria_arnet_source_status"),
   ariaArnetSourcePick: () => invoke("aria_arnet_source_pick"),
@@ -1478,6 +1506,7 @@ export const tauriBackend: Backend = {
   codeerhulpInstalleren: (id) => invoke("codeerhulp_installeren", { id }),
   aiProefStarten: () => invoke("ai_proef_starten"),
   skillDeactivate: (naam) => invoke("skill_deactivate", { naam }),
+  skillActivate: (naam) => invoke("skill_activate", { naam }),
   liveShell: (limit) => invoke("live_shell", { limit }),
   softwareRegistry: () => invoke("software_registry"),
   connectorsList: () => invoke("connectors_list"),
@@ -1530,6 +1559,7 @@ export const tauriBackend: Backend = {
   connectorPreferencesList: (connector) => invoke("connector_preferences_list", { connector: connector ?? null }),
   connectorPreferenceSave: (connector, title, content) => invoke("connector_preference_save", { connector, title, content }),
   workRetry: (id) => invoke("work_retry", { id }),
+  workInlogvensterTonen: (id) => invoke("work_inlogvenster_tonen", { id }),
   workRunNow: () => invoke("work_run_now"),
   memoryList: (agentId) => invoke("memory_list", { agentId }),
   memoryAdd: (memory) => invoke("memory_add", { memory }),
@@ -1622,6 +1652,8 @@ export const tauriBackend: Backend = {
   agentsOverview: () => invoke("agents_overview"),
   agentPresets: (agentId) => invoke("agent_presets", { agentId }),
   agentApplyPreset: (agentId, preset) => invoke("agent_apply_preset", { agentId, preset }),
+  ariaAgentWijzigen: (agent, change, confirmed) => invoke("aria_agent_wijzigen", { agent, change, confirmed }),
+  ariaShopifyRechtOpdracht: (rechten) => invoke("aria_shopify_recht_opdracht", { rechten }),
   agentsUseDefaultModel: (replaceOverrides) => invoke("agents_use_default_model", { replaceOverrides }),
   agentsInvalidModels: () => invoke("agents_invalid_models"),
   agentsRepairModels: () => invoke("agents_repair_models"),
@@ -1633,7 +1665,7 @@ export const tauriBackend: Backend = {
   businessReasoningPreview: (taskId) => invoke("business_reasoning_preview", { taskId }),
   localReasoning: (taskId, consent) => invoke("local_reasoning_analyze", { taskId, consent }),
   listApprovals: (status, limit) => invoke("list_approvals", { status, limit }),
-  decideApproval: (id, approve, reason, note) => invoke("decide_approval", { id, approve, reason: reason ?? null, note: note ?? null }),
+  decideApproval: (id, approve, reason, note, onlyStep) => invoke("decide_approval", { id, approve, reason: reason ?? null, note: note ?? null, onlyStep: onlyStep ?? false }),
   conceptUseImproved: (id) => invoke("concept_use_improved", { id }),
   conceptRestoreOriginal: (id) => invoke("concept_restore_original", { id }),
   runtimeStatus: () => invoke("runtime_status"),
@@ -1747,6 +1779,11 @@ export const tauriBackend: Backend = {
   assistantNewLocal: (map, nieuw) => invoke("assistant_new_local", { map, nieuw }),
   assistantSetWerkmap: (id, map) => invoke("assistant_set_werkmap", { id, map }),
   werkmapBasis: () => invoke("werkmap_basis"),
+  sessieStatussen: () => invoke("sessie_statussen"),
+  sessieMelden: (id, bezig, wacht) => invoke("sessie_melden", { id, bezig, wacht }),
+  sessieGelezen: (id) => invoke("sessie_gelezen", { id }),
+  sessieGeheugenOverzicht: (behalve) => invoke("sessie_geheugen_overzicht", { behalve }),
+  sessieLezen: (id, eigen) => invoke("sessie_lezen", { id, eigen }),
   werkmapKiezen: () => invoke("werkmap_kiezen"),
   werkmapOpenen: (conversation) => invoke("werkmap_openen", { conversation }),
   werkmapBekijken: (conversation, sub) => invoke("werkmap_bekijken", { conversation, sub }),
