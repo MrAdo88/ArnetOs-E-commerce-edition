@@ -45,6 +45,13 @@ Legenda: ✅ klaar · 🔄 bezig · ⏳ nog niet gestart · ⛔ geblokkeerd
   - Alle 3 doelen uit B459 gehaald: verlopen regels `0/8 → 7/8` (`6/8` volledige exacte bron-URL's zichtbaar in de 220-tekenstabel, incl. `m06` `.../fotos`; `m05`/`am05` kappen af op `https://…`), `0` CJK-tekens over alle 190 taken, en `49/50` schrijfopdrachten zonder AI-inleiding.
 - **ARIA-meting (`docs/metingen/aria-meting-mule-v0.4-20261214.md`, pure CPU, FastPath uit):** **28 gewone vragen** `28/28` antwoord (1 koude-start time-out), `5/5` geld, `4/4` team, `15/15` zelf, `27/28` ingreep, **`25/28` taal (+2 t.o.v. `v0.3` B442)** en `ar-advice` geeft nu direct 3 Arabische ideeën. **40 ongeziene `aria-apart`-vragen** (op nieuwere/langere B502-prompt): `34/40` beantwoord (6 CPU-time-outs van 300 s), `40/40` JSON/claim, `38/40` ingreep/taal, `30/31` bedragen, `27/28` zelf, `6/9` team, `3/6` geld.
 
+## ARIA werkt op websites zoals een mens, met één vraag (B515/B516) (15-12)
+
+✅ Gebouwd en lokaal getest. ⏳ Nog niet live op een echte website geprobeerd.
+- Zeg bijvoorbeeld "ga naar bol.com en zet de rode tas in de aanbieding". Een specialist bedenkt zelf hoe en werkt de site door.
+- Eén goedkeuring geldt voor de hele taak, ook versturen, publiceren, verwijderen en producten of prijzen aanpassen.
+- Betalen, bestellen en voorwaarden of een abonnement accepteren vraagt ARNET altijd apart, met wat en het bedrag. Betalen in je bank of iDEAL doe je zelf.
+
 ## Sleutels aanmaken via de browser (B509) (15-12)
 
 ✅ Gebouwd en lokaal getest. ⏳ Nog niet met een echte winkel geprobeerd.
