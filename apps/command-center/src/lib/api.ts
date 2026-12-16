@@ -298,6 +298,7 @@ import type {
   AriaDocRead,
   AriaPageState,
   AriaFoundFile,
+  WebsiteResultaat,
   AriaHardwareReport,
   ArnetSourceStatus,
   ArnetCodeEditReport,
@@ -581,6 +582,8 @@ export interface Backend {
   ariaHardware(): Promise<AriaHardwareReport>;
   /** B245: nieuw bestand aanmaken in een bekende map (nooit stilzwijgend overschrijven). */
   ariaCreateFile(folder: string, name: string, content: string, overwrite: boolean, confirmed: boolean): Promise<AriaActionReport>;
+  /** B513: een website bouwen of klonen in een nieuwe map (na de klik op Bevestigen); de map hoort daarna bij het gesprek. */
+  ariaWebsite(conversation: number | null, soort: "bouwen" | "klonen", naam: string, opdracht: string, url: string | null, paginas: number | null): Promise<WebsiteResultaat>;
   /** B245: vrij openbaar webadres controleren voor ARIA. */
   ariaOpenUrl(input: string): Promise<[string, string]>;
   /** B245: ArnetOS eigen broncode inspecteren, zoeken, lezen, direct aanpassen (met back-up) en terugzetten. */
@@ -1437,6 +1440,7 @@ export const tauriBackend: Backend = {
     invoke("aria_search_conversations", { query, excludeConversationId: excludeConversationId ?? null, limit: limit ?? null }),
   ariaHardware: () => invoke("aria_hardware"),
   ariaCreateFile: (folder, name, content, overwrite, confirmed) => invoke("aria_create_file", { folder, name, content, overwrite, confirmed }),
+  ariaWebsite: (conversation, soort, naam, opdracht, url, paginas) => invoke("aria_website", { conversation, soort, naam, opdracht, url, paginas }),
   ariaOpenUrl: (input) => invoke("aria_open_url", { input }),
   ariaArnetSourceStatus: () => invoke("aria_arnet_source_status"),
   ariaArnetSourcePick: () => invoke("aria_arnet_source_pick"),

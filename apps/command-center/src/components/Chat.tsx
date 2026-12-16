@@ -5,7 +5,7 @@ import { errorText, type Backend } from "../lib/api";
 import type { AriaTargets, AssistantAttachment, AssistantConversation, AssistantMessage, AssistantTeamTask, AssistantView, SessieOverzicht } from "../lib/types";
 import { classifyReply, refersBack } from "../lib/ariaIntent";
 import { SessieKaart, contextUitSessie, sessieUitContext } from "./SessieKaart";
-import { aboutSourceCode, onlySourceActions, allowAndLaunch, ariaAnnounce, ariaRecordText, ariaSummary, confirmAction, contextFrom, mergeContext, openFoundFile, openWithProgram, parseAccessCommand, parseAriaCommand, shortcutProgram, unrunnableMessage, resumeIndex, runAriaSteps, undoCodeEdit, undoMove, type AriaContext, type AriaResult, type AriaStep } from "../lib/ariaActies";
+import { aboutSourceCode, onlySourceActions, allowAndLaunch, ariaAnnounce, ariaRecordText, ariaSummary, confirmAction, contextFrom, mergeContext, openFoundFile, openWithProgram, parseAccessCommand, parseAriaCommand, shortcutProgram, unrunnableMessage, resumeIndex, runAriaSteps, undoCodeEdit, undoMove, websiteLabel, type AriaContext, type AriaResult, type AriaStep } from "../lib/ariaActies";
 import type { AriaItem } from "../lib/types";
 import { parseN8nDraftRequest } from "../lib/n8nDraft";
 import { PAGES } from "../lib/navigatie";
@@ -31,6 +31,8 @@ export { RichText };
 /** B382: tekst waarmee de kern één vervolgbeurt geeft (`assistent::VERVOLG`), en hoeveel per vraag. */
 export const ARIA_VERVOLG = "/vervolg";
 export const MAX_AUTO = 3;
+/** B535: na onderzoek op internet mag ARIA doorzetten tot het bewezen is (de kern bewaakt dezelfde grens). */
+export const MAX_AUTO_ONDERZOEK = 5;
 
 /** Werkstroomstatus in gewone taal (zelfde staten als werk.rs). */
 const STATE_TEXT: Record<string, string> = {
@@ -444,8 +446,8 @@ export function Chat({
       if (res.undo) setUndoItems((u) => ({ ...u, [key]: res.undo! }));
       if (res.codeBackupId) setUndoCodeIds((u) => ({ ...u, [key]: res.codeBackupId! }));
       onChange();
-      if (last.fromAi && agent === "aria" && (r.confirm.kind === "arnetEdit" || r.confirm.kind === "arnetTest" || r.confirm.kind === "terminal")) {
-        const lbl = r.confirm.kind === "arnetEdit" ? `Toepassen: ${r.confirm.path}` : r.confirm.kind === "terminal" ? `Uitvoeren in terminal: ${r.confirm.command}` : `Tests laten draaien (${r.confirm.target})`;
+      if (last.fromAi && agent === "aria" && (r.confirm.kind === "arnetEdit" || r.confirm.kind === "arnetTest" || r.confirm.kind === "terminal" || r.confirm.kind === "website")) {
+        const lbl = r.confirm.kind === "arnetEdit" ? `Toepassen: ${r.confirm.path}` : r.confirm.kind === "terminal" ? `Uitvoeren in terminal: ${r.confirm.command}` : r.confirm.kind === "website" ? websiteLabel(r.confirm) : `Tests laten draaien (${r.confirm.target})`;
         queueRecord(lbl, res.message, last.id);
         autoSteps.current = 0;
         void followUpRef.current();
@@ -840,6 +842,18 @@ export function Chat({
         return [];
       });
     }
+    // B513: een website bouwen of klonen: eerst tonen wat ARIA maakt, met "Bevestigen" / "Niet doen".
+    const site = v.website;
+    if (site && agent === "aria") {
+      const steps: AriaStep[] = [{ type: "website", soort: site.soort, naam: site.naam, opdracht: site.opdracht, url: site.url ?? null, paginas: site.paginas ?? null, conversation: v.conversation.id }];
+      const id = Date.now() + Math.random();
+      const label = site.soort === "klonen" ? `Website klonen: ${site.url ?? ""}` : `Website bouwen: ${site.naam}`;
+      setActs((a) => [...a.slice(-5), { after: lastMsgIdRef.current, id, text: label, fromAi: true, results: null, steps, running: true }]);
+      await executeSteps(id, steps, []).catch((e) => {
+        setActs((a) => a.map((x) => (x.id === id ? { ...x, running: false, results: [{ step: steps[0], outcome: "mislukt" as const, message: errorText(e) }] } : x)));
+        return [];
+      });
+    }
     // B382: een voorgestelde codewijziging: eerst de diff met "Toepassen" / "Niet doen"; er wordt nog niets geschreven.
     const c = v.code_wijziging;
     if (c && agent === "aria") {
@@ -858,15 +872,16 @@ export function Chat({
   // geen bericht van de gebruiker bij (de kern beantwoordt de laatste echte vraag met de uitkomst).
   const autoSteps = useRef(0);
   const questionSeq = useRef(0);
-  const followUp = async () => {
-    if (agent !== "aria" || autoSteps.current >= MAX_AUTO || stop?.active) return;
+  const followUp = async (onderzoek = false) => {
+    const max = onderzoek ? MAX_AUTO_ONDERZOEK : MAX_AUTO;
+    if (agent !== "aria" || autoSteps.current >= max || stop?.active) return;
     const question = questionSeq.current;
     await recordChain.current;
     // Het antwoord dat deze handeling aanvroeg kan nog afronden: even wachten (hooguit 10 seconden), niet overslaan.
     for (let i = 0; sendingRef.current && i < 100; i++) await new Promise((r) => setTimeout(r, 100));
     const convId = activeConvIdRef.current;
     // Intussen een nieuwe vraag gesteld: die gaat voor, geen vervolgstap op de oude.
-    if (convId === null || sendingRef.current || stop?.active || autoSteps.current >= MAX_AUTO || question !== questionSeq.current) return;
+    if (convId === null || sendingRef.current || stop?.active || autoSteps.current >= max || question !== questionSeq.current) return;
     autoSteps.current += 1;
     sendingRef.current = true;
     setPending("");
@@ -981,7 +996,8 @@ export function Chat({
       // B410: ook na het opzoeken (zoeken + lezen in één stap) antwoordt ARIA zelf met de gelezen bronnen.
       // Ook na het terugkijken in eerdere gesprekken denkt ARIA zelf verder met de gevonden fragmenten.
       if (a.fromAi && done === 0 && !cancelled.current[a.id] && (a.steps ?? []).some((st) => st.type === "arnetSourceSearch" || st.type === "arnetSourceRead" || st.type === "werkmapList" || st.type === "werkmapRead" || st.type === "werkmapSearch" || st.type === "readNamedDoc" || st.type === "readUrl" || st.type === "webSearch" || st.type === "webResearch" || st.type === "searchPastConversations" || st.type === "readSession")) {
-        void followUpRef.current();
+        const onderzoek = (a.steps ?? []).every((st) => st.type === "readUrl" || st.type === "webSearch" || st.type === "webResearch");
+        void followUpRef.current(onderzoek);
       }
     }
     // eslint-disable-next-line react-hooks/exhaustive-deps
@@ -1286,12 +1302,12 @@ export function Chat({
                         setConfirmed((c) => ({ ...c, [key]: true }));
                         const res = await confirmAction(backend, r.confirm!);
                         const kind = r.confirm!.kind;
-                        if (a.fromAi && agent === "aria" && (kind === "arnetEdit" || kind === "arnetTest" || kind === "terminal")) {
+                        if (a.fromAi && agent === "aria" && (kind === "arnetEdit" || kind === "arnetTest" || kind === "terminal" || kind === "website")) {
                           // B385: jouw klik (Toepassen, tests Bevestigen) komt als jouw opdracht in het gesprek; daarna gaat
                           // ARIA verder met de uitkomst (weer hooguit MAX_AUTO stappen), bijv. tests voorstellen of de fout oplossen.
                           setFileNote((n) => ({ ...n, [key]: res.message }));
                           const c = r.confirm!;
-                          const label = c.kind === "arnetEdit" ? `Toepassen: ${c.path}` : c.kind === "terminal" ? `Uitvoeren in terminal: ${c.command}` : `Tests laten draaien (${c.kind === "arnetTest" ? c.target : ""})`;
+                          const label = c.kind === "arnetEdit" ? `Toepassen: ${c.path}` : c.kind === "terminal" ? `Uitvoeren in terminal: ${c.command}` : c.kind === "website" ? websiteLabel(c) : `Tests laten draaien (${c.kind === "arnetTest" ? c.target : ""})`;
                           queueRecord(label, res.message, a.id);
                           autoSteps.current = 0;
                           void followUpRef.current();
@@ -1305,13 +1321,13 @@ export function Chat({
                       {r.confirm.kind === "arnetEdit" ? t("aria.apply") : r.confirm.kind === "terminal" ? t("aria.runCommand") : t("aria.confirm")}
                     </button>
                   )}
-                  {(r.confirm?.kind === "arnetEdit" || r.confirm?.kind === "terminal") && !confirmed[`${a.id}-${i}`] && (
+                  {(r.confirm?.kind === "arnetEdit" || r.confirm?.kind === "terminal" || r.confirm?.kind === "website") && !confirmed[`${a.id}-${i}`] && (
                     <button
                       className="btn small ghost"
                       onClick={() => {
                         const key = `${a.id}-${i}`;
                         setConfirmed((c) => ({ ...c, [key]: true }));
-                        noteResult(key, r.confirm?.kind === "terminal" ? t("aria.notRun") : t("aria.notApplied"), a.id);
+                        noteResult(key, r.confirm?.kind === "terminal" || r.confirm?.kind === "website" ? t("aria.notRun") : t("aria.notApplied"), a.id);
                       }}
                     >
                       {t("aria.dontApply")}

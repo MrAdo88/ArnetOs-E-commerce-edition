@@ -3071,6 +3071,7 @@ pub fn run() {
             aria::aria_read_document,
             aria::aria_hardware,
             aria::aria_create_file,
+            aria::aria_website,
             aria::aria_open_url,
             aria::aria_arnet_source_status,
             broncodemap::aria_arnet_source_pick,
@@ -3697,6 +3698,7 @@ pub fn run() {
                 arnet_core::spraak_kroko::KROKO.stop();
                 arnet_core::spraak_onderbreken::VAD_LIVE.stop();
                 arnet_core::spraak::piper_worker::stop();
+                arnet_core::spraak_voxtream::worker::stop();
             }
         });
 }

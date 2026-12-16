@@ -2076,6 +2076,8 @@ export function createMockBackend(
     { id: "supertonic-m1", label: "Supertonic 3 · M1 (NL/EN/AR, man)", lang: "multi", size: 128_774_318, license: "OpenRAIL-M" },
     { id: "supertonic-m2", label: "Supertonic 3 · M2 (NL/EN/AR, man)", lang: "multi", size: 128_774_318, license: "OpenRAIL-M" },
     { id: "supertonic-m3", label: "Supertonic 3 · M3 (NL/EN/AR, man)", lang: "multi", size: 128_774_318, license: "OpenRAIL-M" },
+    { id: "voxtream3-nl-vrouw", label: "VoXtream3 · Nederlands, vrouw (80 talen, niet-commercieel)", lang: "multi", size: 3_000_000_000, license: "CC BY-NC 4.0 (alleen niet-commercieel)" },
+    { id: "voxtream3-nl-man", label: "VoXtream3 · Nederlands, man (80 talen, niet-commercieel)", lang: "multi", size: 3_000_000_000, license: "CC BY-NC 4.0 (alleen niet-commercieel)" },
   ];
   const CHECKLIST = [
     "Licht en camera getest",
@@ -4672,6 +4674,38 @@ export function createMockBackend(
         usable_vram_mb: 8192,
         tier: "midden",
         summary: "Systeem: Windows (x86_64)\nProcessor: Demo CPU (8 rekenkernen)\nWerkgeheugen (RAM): 16.0 GB\nVideokaart (GPU): Demo GPU (8.0 GB)\nVrije schijfruimte: 117.2 GB\nAI-klasse: geschikt voor middelgrote lokale AI-modellen",
+      };
+    },
+    // B513: in de demo een kleine website in het geheugen (geen AI, geen internet); de map hoort daarna bij het gesprek.
+    async ariaWebsite(conversation, soort, naam, opdracht, url, paginas) {
+      await api.ariaCheck("beheren");
+      if (soort === "klonen") {
+        await api.ariaCheck("navigeren");
+        if (!url || !/^https?:\/\/[^/\s]+\.[^/\s]+/i.test(url)) throw "Geef het volledige adres van de website (met https://)";
+      } else if (opdracht.trim().length < 5) {
+        throw "Beschrijf de website in 5 tot 6.000 tekens";
+      }
+      const host = url ? url.replace(/^https?:\/\/(?:www\.)?/i, "").split(/[/?#]/)[0] : "";
+      const schoon = (naam.trim() || host).replace(/[^\p{L}\p{N} _-]/gu, "-").replace(/\s+/g, " ").trim().slice(0, 60) || "website";
+      const map = `/home/demo/Documenten/ARNET Werk/Websites/${schoon}`;
+      const titel = soort === "klonen" ? `Kopie van ${host}` : schoon;
+      const bestanden = new Map<string, string>([
+        ["index.html", `<!DOCTYPE html>\n<html lang="nl">\n<head><meta charset="utf-8"><title>${titel}</title><link rel="stylesheet" href="styles.css"></head>\n<body>\n<header><h1>${titel}</h1></header>\n<main><p>${soort === "klonen" ? `Demo-kopie van ${url}` : opdracht.slice(0, 200)}</p></main>\n</body>\n</html>\n`],
+        ["styles.css", "body { font-family: system-ui, sans-serif; margin: 0; }\nheader { background: #1e3a5f; color: #fff; padding: 2rem; }\nmain { padding: 2rem; }\n"],
+      ]);
+      if (soort === "klonen") bestanden.set("bron.txt", `Gekloond (demo) van ${url} (${paginas ?? 8} pagina's).\n`);
+      werkmapBestanden.set(map, bestanden);
+      const conv = conversation === null ? undefined : conversations.find((c) => c.id === conversation);
+      if (conv) conv.werkmap = map;
+      return {
+        map,
+        start: `${map}/index.html`,
+        bestanden: [...bestanden.keys()],
+        melding:
+          soort === "klonen"
+            ? `Website ${host} gekloond (demo): 1 pagina met stijl in ${map}. Let op: teksten, foto's en logo's zijn van de eigenaar; gebruik ze alleen met toestemming.`
+            : `Website "${schoon}" gebouwd (demo): 1 pagina met eigen ontwerp in ${map}. Vraag me gerust om aanpassingen.`,
+        waarschuwingen: [],
       };
     },
     async ariaCreateFile(folder, name, content, overwrite, confirmed) {
@@ -8570,8 +8604,8 @@ Map: ${folder ?? "~"}
         ...DEMO_VOICES.map((v) => ({ ...v, installed: installedVoices.has(v.id) })),
         ...customVoices.map((v) => ({ ...v, installed: true })),
       ];
-      const hasSupertonic = [...installedVoices].some((id) => id.startsWith("supertonic-"));
-      const hasPiperVoice = voices.some((v) => v.installed && !v.id.startsWith("supertonic-"));
+      const hasSupertonic = [...installedVoices].some((id) => (id.startsWith("supertonic-") || id.startsWith("voxtream3-")));
+      const hasPiperVoice = voices.some((v) => v.installed && !v.id.startsWith("supertonic-") && !v.id.startsWith("voxtream3-"));
       return {
         stt_program: true,
         stt_models,
@@ -8628,6 +8662,9 @@ Map: ${folder ?? "~"}
       if (id.startsWith("supertonic-")) {
         DEMO_VOICES.filter((x) => x.id.startsWith("supertonic-")).forEach((x) => installedVoices.add(x.id));
         append("Stemmodel Supertonic 3 geïnstalleerd", "controlesom klopt (OpenRAIL-M)");
+      } else if (id.startsWith("voxtream3-")) {
+        DEMO_VOICES.filter((x) => x.id.startsWith("voxtream3-")).forEach((x) => installedVoices.add(x.id));
+        append("Stemmodel VoXtream3 geïnstalleerd", "versie 0.3.0, proefzin gelukt; licentie CC BY-NC 4.0 (alleen niet-commercieel)");
       } else {
         installedVoices.add(id);
         append("Stem geïnstalleerd", `${v.label} (controlesom klopt)`);
@@ -8655,6 +8692,11 @@ Map: ${folder ?? "~"}
       if (id.startsWith("supertonic-")) {
         DEMO_VOICES.filter((x) => x.id.startsWith("supertonic-")).forEach((x) => installedVoices.delete(x.id));
         append("Stemmodel Supertonic 3 verwijderd", "alle Supertonic 3-stemmen");
+        return;
+      }
+      if (id.startsWith("voxtream3-")) {
+        DEMO_VOICES.filter((x) => x.id.startsWith("voxtream3-")).forEach((x) => installedVoices.delete(x.id));
+        append("Stemmodel VoXtream3 verwijderd", "Python-omgeving, model en stemvoorbeelden");
         return;
       }
       installedVoices.delete(id);
@@ -8847,8 +8889,8 @@ Map: ${folder ?? "~"}
       return { text, model: useParakeet ? "parakeet" : settings.voice_stt_model || [...installedModels][0] || "base", engine: useParakeet ? "sherpa-parakeet" : "demo", ms: 0, fallback, vad: vadInstalled ? "silero" : "", corrected_from: "", online };
     },
     async voiceSpeak(text, voice, speed) {
-      const hasSupertonic = [...installedVoices].some((id) => id.startsWith("supertonic-"));
-      const hasPiperVoice = [...installedVoices].some((id) => !id.startsWith("supertonic-")) || customVoices.length > 0;
+      const hasSupertonic = [...installedVoices].some((id) => (id.startsWith("supertonic-") || id.startsWith("voxtream3-")));
+      const hasPiperVoice = [...installedVoices].some((id) => !id.startsWith("supertonic-") && !id.startsWith("voxtream3-")) || customVoices.length > 0;
       if (!((piperInstalled && hasPiperVoice) || hasSupertonic)) throw "Voorlezen is nog niet ingesteld: download eerst de stemmotor en een stem";
       if (!text.trim()) throw "Er is geen tekst om voor te lezen";
       void voice;
@@ -10518,7 +10560,9 @@ Map: ${folder ?? "~"}
         const reset = msgs.map((m) => m.role === "gebruiker").lastIndexOf(true);
         // Na een klik telt de klik als het eerste antwoord (zelfde als de kern): ook dan precies 3 stappen.
         const gedaan = msgs.slice(reset + 1).filter((m) => m.role === "assistent" && !opdrachtIds.has(m.id)).length + (reset > pos ? 1 : 0);
-        if (gedaan > 3) throw "ARIA deed al 3 automatische stappen voor deze vraag; stel een nieuwe vraag als je verder wilt.";
+        // B535: na onderzoek op internet hooguit 5 (zelfde als `bewijs::MAX_RONDES` in de kern).
+        const max = na.some((m) => opdrachtIds.has(m.id) && m.content.includes("Opgezocht op internet:")) ? 5 : 3;
+        if (gedaan > max) throw `ARIA deed al ${max} automatische stappen voor deze vraag; stel een nieuwe vraag als je verder wilt.`;
         const last = na[na.length - 1];
         if (!last || last.role !== "assistent" || !opdrachtIds.has(last.id)) throw "Er is geen nieuwe uitkomst om op verder te gaan";
         add("assistent", "Dit is de demo: hier draait geen echte AI, dus ik kan de uitkomst hierboven niet echt bekijken.");
