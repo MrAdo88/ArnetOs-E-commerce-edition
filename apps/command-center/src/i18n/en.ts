@@ -465,6 +465,8 @@ export const en: Record<Key, string> = {
   "aria.dontApply": "Don't apply",
   "aria.notApplied": "Not applied: nothing was changed.",
   "aria.runCommand": "Run",
+  "aria.runWholeTask": "Approve the whole task",
+  "aria.runOnlyThis": "Only this command",
   "aria.notRun": "Not run: nothing was executed.",
   "aria.undo": "Undo",
   "aria.task": "Task {id}",

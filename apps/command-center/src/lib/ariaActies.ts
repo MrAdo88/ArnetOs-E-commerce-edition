@@ -101,7 +101,7 @@ export type AriaStep =
   /** B513: een website bouwen of klonen; eerst tonen wat er gemaakt wordt, pas na Bevestigen gebeurt het. */
   | { type: "website"; soort: "bouwen" | "klonen"; naam: string; opdracht: string; url: string | null; paginas: number | null; conversation: number | null }
   /** B404: een terminalopdracht die ARIA voorstelde; draait pas na de klik van de gebruiker op "Uitvoeren". */
-  | { type: "terminalRun"; command: string; folder: string | null; reason: string }
+  | { type: "terminalRun"; command: string; folder: string | null; reason: string; conversation?: number; waitReason?: string | null }
   /** B277: interactief browsen (link volgen vanaf gelezen pagina, terug/vooruit/herladen, bladwijzers). */
   | { type: "followLink"; index: number; url: string; text: string }
   | { type: "browserNav"; action: "terug" | "vooruit" | "herladen" | "omlaag" | "omhoog" }
@@ -149,7 +149,7 @@ export type AriaConfirm =
   | { kind: "arnetEdit"; path: string; oldText: string | null; newText: string; reason: string; werkmap?: number }
   | { kind: "arnetRestore"; backupId: string }
   | { kind: "arnetTest"; target: "core" | "ui" | "tauri" }
-  | { kind: "terminal"; command: string; folder: string | null }
+  | { kind: "terminal"; command: string; folder: string | null; conversation?: number }
   | { kind: "shopChange"; shop: ShopId; changeKind: "prijs" | "voorraad" | "status"; product: string; value: string }
   | { kind: "businessPause"; paused: boolean }
   | { kind: "agentSetting"; agent: string; change: AgentWijziging }
@@ -1750,8 +1750,15 @@ export async function runAriaSteps(steps: AriaStep[], d: AriaDeps): Promise<Aria
         r = {
           step,
           outcome: "onbekend",
-          message: `ARIA wil deze opdracht in de terminal uitvoeren${step.folder ? ` (map: ${step.folder})` : ""}:\n> ${step.command}\nWaarom: ${step.reason}\nControleer de opdracht en klik op Uitvoeren; er gebeurt niets zonder jouw klik.`,
-          confirm: { kind: "terminal", command: step.command, folder: step.folder },
+          // B546: met een gesprek kan de gebruiker de hele taak goedkeuren; vraagt deze opdracht toch een klik, dan staat erbij waarom.
+          message:
+            `ARIA wil deze opdracht in de terminal uitvoeren${step.folder ? ` (map: ${step.folder})` : ""}:\n> ${step.command}\nWaarom: ${step.reason}\n` +
+            (step.waitReason
+              ? `Deze opdracht vraagt je klik, ook al keurde je de taak goed: ${step.waitReason}. Er is nog niets gedraaid.`
+              : step.conversation !== undefined
+                ? "Er is nog niets gedraaid. Kies Hele taak goedkeuren: dan voert ARIA deze en haar volgende opdrachten voor deze taak zelf uit (een uur, hooguit 30; wissen, systeem wijzigen en downloaden-en-uitvoeren vragen nog apart). Of kies Alleen deze opdracht."
+                : "Controleer de opdracht en klik op Uitvoeren; er gebeurt niets zonder jouw klik."),
+          confirm: { kind: "terminal", command: step.command, folder: step.folder, conversation: step.conversation },
         };
       } else if (step.type === "arnetSourceTest") {
         await d.backend.ariaCheck("beheren");

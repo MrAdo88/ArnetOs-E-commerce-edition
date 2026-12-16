@@ -37,6 +37,15 @@ Legenda: ✅ klaar · 🔄 bezig · ⏳ nog niet gestart · ⛔ geblokkeerd
 - **Releases in de zoeklijst:** bewust niet per resultaat opgehaald (zonder GitHub-account 60 verzoeken per uur; 10 resultaten zou 10 extra verzoeken kosten); de kaart haalt ze op.
 - **Getest:** kerntests `github_software::tests` (bestandsherkenning, juiste bestand per systeem en processor, gezonde en riskante kaart, geen release, voorlopige versies/concepten, noodstop, limiet bereikt, geen internet), `werk::tests::aria_beoordeelt_software_op_github…` (ARIA, zonder goedkeuring, niets gedownload) en Vitest "GitHub-software, fase 1". **Echt bewijs:** kaart van de echte ARNET-repository via api.github.com (alleen lezen): koos `ARNET.Desktop_0.24.53_amd64.AppImage` met GitHub's eigen SHA-256. Andere openbare repo's kon de testomgeving niet bereiken (netwerk laat alleen de eigen repo's toe). **Niet getest:** op Windows en macOS (alleen Linux), en het scherm in de echte app.
 
+## ARIA en de terminal: één goedkeuring per taak, eerlijk over wat er gebeurde (B546) (16-12)
+
+✅ Na een gesprek van de founder over REA (Reverse Engineer Anything) installeren.
+- **Wat er misging:** ARIA beloofde dat een specialist de setup zou doen, maar er is geen taak gestart; specialisten kunnen ook geen terminal gebruiken. Elke opdracht vroeg een klik, en `npx rea-agents setup` bleef 120 s op een vraag wachten. In werkelijkheid stond REA 7.1.0 alleen in de npm-cache, aan geen enkele agent gekoppeld.
+- **Nu:** "Hele taak goedkeuren" op de terminalkaart; daarna draait ARIA de volgende opdrachten zelf (een uur, hooguit 30). Wissen, systeem, beheerdersrechten, downloaden-en-uitvoeren en publiceren vragen nog steeds een klik, met de reden. Noodstop of "Niet doen" trekt het in.
+- **Geen vragen meer in het venster:** `CI=1`, npm "ja" en git zonder wachtwoordvraag; ARIA gebruikt opties zonder vragen.
+- **Eerlijk:** ARIA weet per gesprek of haar opdracht meteen draait of wacht; loze beloftes over specialisten in de tegenwoordige tijd worden weggehaald.
+- **Getest:** kern 142/142 (`assistent`, `aria_terminal`, `store`), nieuwe chattest `ChatTerminal.test.tsx`, `ariaActies` B404/B546. Niet live getest met de echte AI.
+
 ## ARIA kijkt een concept na zodra het klaarstaat; je kunt intussen al beslissen (B541, ARIA-interview ronde 3 optie B) (16-12)
 
 ✅ Gebouwd en lokaal getest op de werktak `claude/aria-concept-nakijken`; de founder gaf akkoord voor optie B en voor samenvoegen. De punten uit de review zijn verwerkt; daarna is de nieuwste `main` erbij gehaald (database nu SCHEMA_V90, beslissing B541).
