@@ -18,6 +18,29 @@ Legenda: ✅ klaar · 🔄 bezig · ⏳ nog niet gestart · ⛔ geblokkeerd
 
 
 
+## VoXtream3 als extra lokale stem (B530) (16-12)
+
+✅ Op verzoek van de founder ("installeer voxtream3 in arnet os"). VoXtream3 (KTH, 80 talen, stem van een kort voorbeeld) staat in Voice Studio naast Piper en Supertonic 3, met een Nederlandse vrouwen- en mannenstem (voorbeelden uit FLEURS, CC BY 4.0, vaste revisie + SHA-256).
+- **Licentie:** code MIT, **modelgewichten CC BY-NC 4.0 — alleen niet-commercieel gebruik.** Dat staat bij de knop, bij elke stem, in het logboek en in de keuzelijst.
+- **Installeren na een klik:** ARNET maakt een eigen Python-omgeving in `voxtream/venv` (Python 3.10–3.13 van de computer nodig; anders een eerlijke melding), met vaste versies (`voxtream 0.3.0`, `torch 2.8.0` voor de processor, `llama-cpp-python 0.3.18`), en spreekt één proefzin uit; pas dan geldt de stem als geïnstalleerd (ongeveer 3 GB).
+- **Twee valkuilen opgelost:** `llama-cpp-python` 0.3.30 en 0.3.38 gebruiken AVX-512 en stoppen op een i7-10510U meteen (`0xc000001d`); 0.3.18 gebruikt alleen AVX2. En VoXtream3 eiste een los `espeak-ng`-programma; ARNET gebruikt nu de espeak-ng-bibliotheek die in `espeakng-loader` zit.
+- **Gemeten op deze laptop (processor 100% bezet door andere builds):** model laden 120 s, daarna 56–76 s per zin van 2–5 s geluid. Whisper verstond de proefzin goed ("Hallo, ik ben Arya. Deze stem werkt."). VoXtream3 is hier dus veel trager dan Piper of Supertonic 3; eerder geschikt voor voice-overs dan voor snelle gesprekken.
+
+## Eigen werk nakijken: "Vaste controle door ARNET" op mailconcepten (B520) (16-12)
+
+✅ Op main. ARIA's nummer 2 uit ronde 3 van het interview (`docs/ARIA-FEEDBACK.md`).
+- **Kern (`conceptcontrole.rs`):** vaste nakijkregels voor elk wachtend mailconcept: aanhef, afsluiting, genoemde bijlage, genoemde facturen (al betaald, andere ontvanger, bedrag ontbreekt of wijkt af) en dubbele mail (14 dagen). Geen AI, geen migratie; `approvals::list`/`get` geven het mee als `controle`.
+- **Goedkeuringen:** blok "Vaste controle door ARNET" met "Alles in orde" of "N punten om op te letten"; de punten in orde ingeklapt. Goedkeuren en afwijzen werken als altijd.
+- **Getest:** kerntests `conceptcontrole::tests` (nette mail, kortaf + bijlage + dubbel, factuur betaald/andere ontvanger/verkeerd bedrag/ander nummer) en vitest `VasteControle.test.tsx`.
+
+## ARIA bouwt en kloont websites (B513) (15-12)
+
+✅ Gebouwd en lokaal getest (kern en interface, tegen nagebootste AI en websites). ⏳ Nog niet met een echt AI-model of een echte website in de app geprobeerd.
+- Vraag ARIA bijvoorbeeld: "bouw een website voor kapsalon Mooi in Utrecht, roze en wit, met prijzen en contact". ARIA laat zien wat ze gaat bouwen; klik op Bevestigen. Na een paar minuten staat de site in Documenten/ARNET Werk/Websites en opent hij in je browser.
+- Of: "kloon de website https://voorbeeld.nl". ARNET kopieert de startpagina en tot 7 gelinkte pagina's, met stijl, foto's en lettertypen.
+- Daarna hoort de map bij het gesprek: vraag gewoon "maak de knoppen groen" of "zet de naam van mijn klant erin", en ARIA past het aan (eerst laten zien, dan Toepassen).
+- Nodig: Instellingen → AI & Agents → ARIA-acties → "bestanden beheren" aan. Teksten en foto's van een gekloonde site zijn van de eigenaar: alleen gebruiken met toestemming.
+
 ## Vast zakelijk rekengereedschap `rekenen.zakelijk` & ARIA-voorberekening (B511) (15-12)
 
 ✅ Gebouwd en lokaal met Rust-kerntests & `clippy` getest (één brein B208, geen databasewijziging, geen netwerk, € 0, 0% rekenfout; live gebruik in de gebouwde Windows desktop-app wacht op proef door de founder).
@@ -44,6 +67,13 @@ Legenda: ✅ klaar · 🔄 bezig · ⏳ nog niet gestart · ⛔ geblokkeerd
   - `marketing` v1: **`36/40`** (`0,883`; `gereedschap 10/10` incl. `groei.plan`, `regel 10/10`, `route 7/10`).
   - Alle 3 doelen uit B459 gehaald: verlopen regels `0/8 → 7/8` (`6/8` volledige exacte bron-URL's zichtbaar in de 220-tekenstabel, incl. `m06` `.../fotos`; `m05`/`am05` kappen af op `https://…`), `0` CJK-tekens over alle 190 taken, en `49/50` schrijfopdrachten zonder AI-inleiding.
 - **ARIA-meting (`docs/metingen/aria-meting-mule-v0.4-20261214.md`, pure CPU, FastPath uit):** **28 gewone vragen** `28/28` antwoord (1 koude-start time-out), `5/5` geld, `4/4` team, `15/15` zelf, `27/28` ingreep, **`25/28` taal (+2 t.o.v. `v0.3` B442)** en `ar-advice` geeft nu direct 3 Arabische ideeën. **40 ongeziene `aria-apart`-vragen** (op nieuwere/langere B502-prompt): `34/40` beantwoord (6 CPU-time-outs van 300 s), `40/40` JSON/claim, `38/40` ingreep/taal, `30/31` bedragen, `27/28` zelf, `6/9` team, `3/6` geld.
+
+## ARIA werkt op websites zoals een mens, met één vraag (B515/B516) (15-12)
+
+✅ Gebouwd en lokaal getest. ⏳ Nog niet live op een echte website geprobeerd.
+- Zeg bijvoorbeeld "ga naar bol.com en zet de rode tas in de aanbieding". Een specialist bedenkt zelf hoe en werkt de site door.
+- Eén goedkeuring geldt voor de hele taak, ook versturen, publiceren, verwijderen en producten of prijzen aanpassen.
+- Betalen, bestellen en voorwaarden of een abonnement accepteren vraagt ARNET altijd apart, met wat en het bedrag. Betalen in je bank of iDEAL doe je zelf.
 
 ## Sleutels aanmaken via de browser (B509) (15-12)
 
