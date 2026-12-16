@@ -82,7 +82,8 @@ async function collect(backend: Backend): Promise<DlTask[]> {
     backend.creativeJobs(40).catch(() => []),
     backend.ollamaPullProgress().catch(() => []),
     backend.arnetLlmCatalogProgress().catch(() => null),
-    backend.githubInstallaties().catch(() => []),
+    // Ook een oudere of nagebootste backend zonder GitHub-installaties: dan gewoon geen.
+    Promise.resolve().then(() => backend.githubInstallaties()).catch(() => []),
   ]);
   for (const j of jobs) {
     if (j.kind !== "motor" && j.kind !== "model") continue;
