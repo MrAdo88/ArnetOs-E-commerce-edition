@@ -18,6 +18,13 @@ Legenda: ✅ klaar · 🔄 bezig · ⏳ nog niet gestart · ⛔ geblokkeerd
 
 
 
+## Eigen werk nakijken: "Vaste controle door ARNET" op mailconcepten (B520) (16-12)
+
+✅ Op main. ARIA's nummer 2 uit ronde 3 van het interview (`docs/ARIA-FEEDBACK.md`).
+- **Kern (`conceptcontrole.rs`):** vaste nakijkregels voor elk wachtend mailconcept: aanhef, afsluiting, genoemde bijlage, genoemde facturen (al betaald, andere ontvanger, bedrag ontbreekt of wijkt af) en dubbele mail (14 dagen). Geen AI, geen migratie; `approvals::list`/`get` geven het mee als `controle`.
+- **Goedkeuringen:** blok "Vaste controle door ARNET" met "Alles in orde" of "N punten om op te letten"; de punten in orde ingeklapt. Goedkeuren en afwijzen werken als altijd.
+- **Getest:** kerntests `conceptcontrole::tests` (nette mail, kortaf + bijlage + dubbel, factuur betaald/andere ontvanger/verkeerd bedrag/ander nummer) en vitest `VasteControle.test.tsx`.
+
 ## Vast zakelijk rekengereedschap `rekenen.zakelijk` & ARIA-voorberekening (B511) (15-12)
 
 ✅ Gebouwd en lokaal met Rust-kerntests & `clippy` getest (één brein B208, geen databasewijziging, geen netwerk, € 0, 0% rekenfout; live gebruik in de gebouwde Windows desktop-app wacht op proef door de founder).
