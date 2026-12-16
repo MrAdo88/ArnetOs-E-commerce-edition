@@ -127,3 +127,12 @@ het niet of is ARIA niet zeker, dan staat er "niet nagekeken" met de reden. Een 
 getallen, bedragen, links, data, beloftes of een weggevallen "niet" laat ARNET weg; andere nieuwe feiten in gewone woorden
 herkent die controle niet, dus lees altijd zelf mee. Nog niet: concepten van vóór het aanzetten alsnog nakijken, en
 factuurherinneringen (die tekst maakt ARNET pas bij versturen). Dit komt naast de vaste controle van B520 (geen AI, altijd aan voor mails); de AI-ronde is optioneel.
+
+**Status fase C (B551, 16 december 2026): gebouwd op de werktak `claude/aria-wensen-c`, nog niet samengevoegd.** (1) De
+redenkeuze bij afwijzen staat nu overal: ook in de rechterkolom ("Wacht op jou"), in de sessiekolom en bij de afwijsknoppen in de
+chat, met dezelfde melding als ARIA iets voorstelt te onthouden. (2) Seintje vóór geheugenvoorstellen vervallen: één regel in de
+dagelijkse briefing als er voorstellen binnen 5 dagen vervallen ("zeg 'loop de geheugenvoorstellen door'"); ARIA weet het ook.
+(3) Einddatum bij een herinnering: in Geheugen (*Geldig tot*) of in de chat ("onthoud tot 31 december dat …"); daarna gebruiken
+ARIA en de agents haar niet meer en staat ze in Geheugen als verlopen, met verlengen of wissen. Bij twijfel over de datum geen
+einddatum, en ARIA zegt dat. Nog niet: zien welke specialisten een herinnering gebruikten, leren van opnieuw vragen of inkorten,
+automatisering voorstellen bij een patroon en een stille week opmerken.

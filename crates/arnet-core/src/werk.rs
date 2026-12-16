@@ -3265,6 +3265,7 @@ fn propose_lesson(conn: &Connection, paths: &Paths, item: &WorkItem, content: &s
             content: content.chars().take(4_000).collect(),
             source: format!("werkstroom #{}", item.id),
             checked_at: None,
+            geldig_tot: None,
         },
         &item.agent_id,
     );
@@ -7009,7 +7010,7 @@ mod tests {
         conn.execute("INSERT INTO shopify_order_lines (order_id, product_id, title, quantity, total_cents) VALUES ('o1', 'gid://shopify/Product/1', 'Bamboe Hoes', 2, 4990)", []).unwrap();
         conn.execute("INSERT INTO shopify_products (id, title, status, inventory, tracks_inventory, price_cents) VALUES ('gid://shopify/Product/1', 'Bamboe Hoes', 'ACTIVE', 3, 1, 2495)", []).unwrap();
         conn.execute("INSERT INTO shopify_variants (id, product_id, title, sku, price_cents, inventory, inventory_item_id) VALUES ('gid://shopify/ProductVariant/11', 'gid://shopify/Product/1', 'Default Title', 'HOES-1', 2495, 3, 'gid://shopify/InventoryItem/111')", []).unwrap();
-        crate::geheugen::add(&conn, &p, &crate::geheugen::NewMemory { agent_id: None, kind: "voorkeur".into(), project: "Winkel".into(), title: "Nooit uitverkocht".into(), content: "Bestsellers nooit onder de 10 stuks".into(), source: String::new(), checked_at: None }).unwrap();
+        crate::geheugen::add(&conn, &p, &crate::geheugen::NewMemory { agent_id: None, kind: "voorkeur".into(), project: "Winkel".into(), title: "Nooit uitverkocht".into(), content: "Bestsellers nooit onder de 10 stuks".into(), source: String::new(), checked_at: None, geldig_tot: None }).unwrap();
         for a in ["ceo", "growth", "finance", "shopify"] {
             give(&conn, &p, a, |c| c.autonomy = c.autonomy.max(2));
         }
@@ -7156,6 +7157,7 @@ mod tests {
                 content: "Kleine prijsstappen van max 10%, altijd met margebehoud".into(),
                 source: "ondernemer".into(),
                 checked_at: None,
+                geldig_tot: None,
             },
         )
         .unwrap();
@@ -7309,6 +7311,7 @@ mod tests {
                     content: "Bamboe telefoonhoes is ons kernproduct; marge minstens 40%.".into(),
                     source: "ondernemer".into(),
                     checked_at: None,
+                    geldig_tot: None,
                 },
             )
             .unwrap();

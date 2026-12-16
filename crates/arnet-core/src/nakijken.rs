@@ -1277,6 +1277,7 @@ mod tests {
         let m = crate::geheugen::add(&conn, &p, &crate::geheugen::NewMemory {
             agent_id: Some("assistent".into()), kind: "voorkeur".into(), project: String::new(), title: "Aanspreekvorm in mails".into(),
             content: "Klanten altijd tutoyeren in mails".into(), source: String::new(), checked_at: None,
+            geldig_tot: None,
         }).unwrap();
         assert!(m.approved);
         let a = mail(&conn, &p, "Geachte klant, uw pakket is onderweg.");

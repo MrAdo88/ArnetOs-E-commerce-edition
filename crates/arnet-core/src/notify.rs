@@ -1144,6 +1144,7 @@ mod tests {
             content: format!("Tekst voor {title}"),
             source: format!("https://voorbeeld.nl/{}", title.to_lowercase().replace(' ', "-")),
             checked_at: Some(day),
+            geldig_tot: None,
         };
         // Niet-goedgekeurd voorstel + verse regel mogen geen melding opleveren.
         crate::geheugen::propose(&conn, &p, &mk("Voorstel oud", old_day.clone()), "startset").unwrap();

@@ -1962,8 +1962,13 @@ ALTER TABLE app_actions_new RENAME TO app_actions;
 /// concept zolang de verbeterde versie in gebruik is, zodat terugzetten kan).
 pub const SCHEMA_V90: &str = "";
 
+/// V91 (ARIA's wensen ronde 3, fase C): een herinnering kan een einddatum krijgen (`agent_memories.geldig_tot`, lokale dag
+/// JJJJ-MM-DD, leeg = geen einddatum). Na die dag gebruiken ARIA en de agents de herinnering niet meer; in Geheugen staat ze als
+/// "verlopen" en kan de gebruiker haar verlengen of wissen. De kolom komt erbij met `add_column_once`.
+pub const SCHEMA_V91: &str = "";
+
 /// Nieuwste databaseversie.
-pub const LATEST: i64 = 90;
+pub const LATEST: i64 = 91;
 
 const SCHEMA_V46: &str = "
 CREATE TABLE IF NOT EXISTS todos (
@@ -2413,6 +2418,11 @@ fn migrate_locked(conn: &Connection) -> Result<(), String> {
         add_column_once(conn, "approvals", "concept_origineel", "TEXT")?;
         conn.execute_batch(&format!("{SCHEMA_V90} PRAGMA user_version = 90;")).map_err(err)?;
     }
+    if version < 91 {
+        // Einddatum bij een herinnering ("geldig tot"); bestaande herinneringen hebben er geen.
+        add_column_once(conn, "agent_memories", "geldig_tot", "TEXT")?;
+        conn.execute_batch(&format!("{SCHEMA_V91} PRAGMA user_version = 91;")).map_err(err)?;
+    }
     Ok(())
 }
 
@@ -2629,6 +2639,10 @@ mod tests {
             "SELECT nakijk_status, nakijk_ai, concept_origineel FROM approvals WHERE title = 'Oude goedkeuring'", [], |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?)),
         ).unwrap();
         assert_eq!((nakijk, st, ai, orig), (5, None, 0, None), "V90: nakijkkolommen bij goedkeuringen");
+        // V91 (einddatum bij een herinnering): de kolom bestaat en bestaande kennis heeft geen einddatum.
+        let geldig_kolom: i64 = conn.query_row("SELECT COUNT(*) FROM pragma_table_info('agent_memories') WHERE name = 'geldig_tot'", [], |r| r.get(0)).unwrap();
+        let met_einddatum: i64 = conn.query_row("SELECT COUNT(*) FROM agent_memories WHERE geldig_tot IS NOT NULL", [], |r| r.get(0)).unwrap();
+        assert_eq!((geldig_kolom, met_einddatum), (1, 0), "V91: einddatum bij herinneringen");
         // V86 (fase A): bestaande testgevallen blijven antwoordgevallen.
         let mode_col: bool = conn.query_row("SELECT EXISTS(SELECT 1 FROM pragma_table_info('eval_cases') WHERE name = 'mode')", [], |r| r.get(0)).unwrap();
         assert!(mode_col, "eval_cases.mode ontbreekt na de upgrade");

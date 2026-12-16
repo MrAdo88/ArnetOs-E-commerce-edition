@@ -1056,7 +1056,7 @@ mod tests {
         let v = vraag(&c, &p, &s, None, "hoi");
         vraag(&c, &p, &s, Some(v.conversation.id), "Wat is SEO?");
         assert_eq!(stand(&p).antwoorden, 0, "niet de eerste vraag: het gesprek telde mee");
-        let m = crate::geheugen::NewMemory { agent_id: None, kind: "feit".into(), project: String::new(), title: "SEO".into(), content: "Onze SEO doet bureau Voorbeeld".into(), source: "test".into(), checked_at: None };
+        let m = crate::geheugen::NewMemory { agent_id: None, kind: "feit".into(), project: String::new(), title: "SEO".into(), content: "Onze SEO doet bureau Voorbeeld".into(), source: "test".into(), checked_at: None, geldig_tot: None };
         crate::geheugen::add(&c, &p, &m).unwrap();
         vraag(&c, &p, &s, None, "Wat is SEO?");
         assert_eq!(seen.lock().unwrap().len(), 3);
@@ -1133,7 +1133,7 @@ mod tests {
         let (s, seen) = ai(&[SEO, SEO2]);
         vraag(&c, &p, &s, None, "Wat is SEO?");
         // Nieuwe eigen kennis (over iets anders): de bronversie is anders.
-        let m = crate::geheugen::NewMemory { agent_id: None, kind: "feit".into(), project: String::new(), title: "Retour".into(), content: "Retour kan binnen dertig dagen".into(), source: "test".into(), checked_at: None };
+        let m = crate::geheugen::NewMemory { agent_id: None, kind: "feit".into(), project: String::new(), title: "Retour".into(), content: "Retour kan binnen dertig dagen".into(), source: "test".into(), checked_at: None, geldig_tot: None };
         crate::geheugen::add(&c, &p, &m).unwrap();
         assert_eq!(laatste(&vraag(&c, &p, &s, None, "Wat is SEO?")).content, SEO2);
         assert_eq!(laatste(&vraag(&c, &p, &s, None, "Wat is SEO?")).content, SEO2, "het verse antwoord staat er nu in");

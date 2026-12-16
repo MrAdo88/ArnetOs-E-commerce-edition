@@ -16,6 +16,7 @@ import { agentState, DONE_WINDOW_MS } from "./components/AgentAvatar";
 import type { AppAction, Approval, EventMailStatus, WorkItem } from "./lib/types";
 import { ffmpegHint } from "./pages/Video";
 import { createMockBackend, EMPTY_GROWTH_INPUT } from "./lib/api";
+import { localDay } from "./lib/rules";
 import { budgetPercent, centsToInput, formatEuro, formatMoney, parseEuroInput, plainMissing, quarterLabel } from "./lib/format";
 
 afterEach(() => {
@@ -1124,6 +1125,8 @@ describe("Command Center", () => {
     // Kiezen kan in de melding zelf; afwijzen verandert niets en de goedkeuring is daarna niet meer open.
     for (const a of open) {
       fireEvent.click(await melding.findByRole("button", { name: `Afwijzen: ${a.title}` }));
+      // Fase C: eerst de vraag naar de reden; overslaan mag.
+      fireEvent.click(melding.getByRole("button", { name: "Afwijzen zonder reden" }));
       await waitFor(async () => expect((await backend.listApprovals("wacht", 100)).some((x) => x.id === a.id)).toBe(false));
     }
     expect((await backend.listApprovals(null, 100)).find((x) => x.id === open[0].id)!.status).toBe("afgewezen");
@@ -6208,5 +6211,173 @@ describe("Geldopdrachten herkennen (B370)", () => {
       expect(geldOpdracht(z), z).toBe(true);
     for (const z of ["Welke klanten wachten nog op een terugbetaling?", "Maak een overzicht van alle terugbetalingen", "Schrijf een productbeschrijving voor de plaid die we verkopen voor 59 euro", "Bij welke Europese leverancier kan ik het best bestellen?", "Order the list by date"])
       expect(geldOpdracht(z), z).toBe(false);
+  });
+});
+
+describe("ARIA's wensen ronde 3, fase C", () => {
+  /** Twee eerdere afwijzingen "Toon te streng" bij mails; de derde (via het scherm) maakt het patroon af. Andere goedkeuringen zijn al afgehandeld. */
+  async function afwijsPatroon() {
+    const backend = createMockBackend();
+    await backend.saveSettings({ ...(await backend.getSettings()), youtube_client_id: "demo-client" });
+    await backend.appsConnect("google");
+    for (const to of ["a@voorbeeld.nl", "b@voorbeeld.nl", "c@voorbeeld.nl"]) {
+      await backend.appsProposeMail("google", to, "Betaalherinnering", "Beste klant, betaal binnen 3 dagen.", null);
+    }
+    const wacht = await backend.listApprovals("wacht", 100);
+    const derde = wacht.find((a) => a.title.endsWith("c@voorbeeld.nl"))!;
+    for (const a of wacht.filter((x) => x.title.startsWith("Mail versturen aan") && x.id !== derde.id)) await backend.decideApproval(a.id, false, "te_streng", null);
+    for (const a of wacht.filter((x) => !x.title.startsWith("Mail versturen aan"))) await backend.decideApproval(a.id, false);
+    expect((await backend.listApprovals("wacht", 100)).map((a) => a.id)).toEqual([derde.id]);
+    return { backend, derde };
+  }
+  const reden = async (backend: ReturnType<typeof createMockBackend>, id: number) => (await backend.listApprovals(null, 200)).find((a) => a.id === id)!;
+
+  it("afwijsreden in de rechterkolom (Wacht op jou): Toch niet, reden kiezen en melding met knop naar Geheugen", async () => {
+    const { backend, derde } = await afwijsPatroon();
+    render(<App backend={backend} />);
+    await screen.findByText("Systeemstatus");
+    const melding = within(await screen.findByRole("region", { name: "Wacht op jou" }));
+    fireEvent.click(await melding.findByRole("button", { name: `Afwijzen: ${derde.title}` }));
+    expect(melding.getByRole("group", { name: "Waarom wijs je dit af? (optioneel)" })).toBeTruthy();
+    // Toch niet: terug naar de knoppen, niets beslist.
+    fireEvent.click(melding.getByRole("button", { name: "Toch niet" }));
+    expect(melding.queryByRole("group", { name: "Waarom wijs je dit af? (optioneel)" })).toBeNull();
+    expect((await reden(backend, derde.id)).status).toBe("wacht");
+    fireEvent.click(melding.getByRole("button", { name: `Afwijzen: ${derde.title}` }));
+    fireEvent.click(melding.getByRole("button", { name: "Toon te streng" }));
+    expect(await melding.findByText(`Afgewezen (Toon te streng): ${derde.title}. Er is niets veranderd.`)).toBeTruthy();
+    const b = await reden(backend, derde.id);
+    expect([b.status, b.reject_reason]).toEqual(["afgewezen", "te_streng"]);
+    // De derde keer maakte het patroon af: de melding blijft staan met een knop naar Geheugen.
+    expect(melding.getByText("ARIA stelt voor dit te onthouden: bekijk het bij Geheugen.")).toBeTruthy();
+    fireEvent.click(melding.getByRole("button", { name: "Bekijk bij Geheugen" }));
+    await waitFor(() => expect(screen.queryByText("ARIA stelt voor dit te onthouden: bekijk het bij Geheugen.")).toBeNull());
+  }, 20000);
+
+  it("afwijsreden in de sessiekolom (Direct afwijzen), met melding bij een geheugenvoorstel", async () => {
+    sessionStorage.setItem("arnet.hub", "1");
+    try {
+      const { backend, derde } = await afwijsPatroon();
+      render(<App backend={backend} />);
+      await screen.findByText("Systeemstatus");
+      const menu = mainMenu();
+      fireEvent.click(within(menu).getAllByRole("button", { name: /^ARIA/ })[0]);
+      fireEvent.click(within(menu).getAllByRole("button", { name: /^Gesprekken/ }).at(-1)!);
+      const panel = within(await screen.findByRole("complementary", { name: "Activiteit in deze sessie" }));
+      fireEvent.click(await panel.findByRole("button", { name: `Direct afwijzen: ${derde.title}` }));
+      expect(panel.getByRole("group", { name: "Waarom wijs je dit af? (optioneel)" })).toBeTruthy();
+      fireEvent.click(panel.getByRole("button", { name: "Toch niet" }));
+      expect((await reden(backend, derde.id)).status).toBe("wacht");
+      fireEvent.click(panel.getByRole("button", { name: `Direct afwijzen: ${derde.title}` }));
+      fireEvent.click(panel.getByRole("button", { name: "Toon te streng" }));
+      expect(await panel.findByText("ARIA stelt voor dit te onthouden: bekijk het bij Geheugen.")).toBeTruthy();
+      expect(panel.getByRole("button", { name: "Bekijk bij Geheugen" })).toBeTruthy();
+      expect((await reden(backend, derde.id)).reject_reason).toBe("te_streng");
+    } finally {
+      sessionStorage.removeItem("arnet.hub");
+    }
+  }, 20000);
+
+  it("afwijsreden bij de afwijsknop in de chat; overslaan mag", async () => {
+    const { backend, derde } = await afwijsPatroon();
+    // Nog één goedkeuring om zonder reden af te wijzen.
+    await backend.appsProposeMail("google", "d@voorbeeld.nl", "Offerte", "Beste klant, hierbij de offerte.", null);
+    const vierde = (await backend.listApprovals("wacht", 100)).find((a) => a.title.endsWith("d@voorbeeld.nl"))!;
+    render(<App backend={backend} />);
+    await screen.findByText("Systeemstatus");
+    const rail = within(screen.getByRole("region", { name: "Werkplek met ARIA" }));
+    const input = rail.getByLabelText(/Bericht aan ARIA/);
+    fireEvent.change(input, { target: { value: "toon mijn goedkeuringen" } });
+    fireEvent.submit(input.closest("form")!);
+    fireEvent.click(await rail.findByRole("button", { name: `In chat afwijzen: ${derde.title}` }));
+    expect(rail.getByRole("group", { name: "Waarom wijs je dit af? (optioneel)" })).toBeTruthy();
+    fireEvent.click(rail.getByRole("button", { name: "Toch niet" }));
+    expect((await reden(backend, derde.id)).status).toBe("wacht");
+    fireEvent.click(rail.getByRole("button", { name: `In chat afwijzen: ${derde.title}` }));
+    fireEvent.click(rail.getByRole("button", { name: "Toon te streng" }));
+    expect(await rail.findByText(`Afgewezen (Toon te streng): ${derde.title}`)).toBeTruthy();
+    expect(rail.getByRole("button", { name: "Bekijk bij Geheugen" })).toBeTruthy();
+    expect((await reden(backend, derde.id)).reject_reason).toBe("te_streng");
+    // Overslaan: afgewezen zonder reden.
+    fireEvent.click(rail.getByRole("button", { name: `In chat afwijzen: ${vierde.title}` }));
+    fireEvent.click(rail.getByRole("button", { name: "Afwijzen zonder reden" }));
+    expect(await rail.findByText(`Afgewezen: ${vierde.title}`)).toBeTruthy();
+    const v = await reden(backend, vierde.id);
+    expect([v.status, v.reject_reason ?? null]).toEqual(["afgewezen", null]);
+  }, 20000);
+
+  it("einddatum bij een herinnering: datumveld in Geheugen, verlopen label en verlengen", async () => {
+    const backend = createMockBackend();
+    render(<App backend={backend} />);
+    await screen.findByText("Systeemstatus");
+    nav("Agents");
+    fireEvent.click(await screen.findByRole("button", { name: "Instellingen Marketing" }));
+    const p = within(await screen.findByRole("region", { name: "Instellingen Marketing" }));
+    fireEvent.click(await p.findByRole("tab", { name: "Geheugen" }));
+    // Toevoegen met een einddatum (datumveld).
+    const morgen = localDay(new Date(Date.now() + 86_400_000));
+    fireEvent.change(await p.findByLabelText("Titel kennis"), { target: { value: "Kerstactie" } });
+    fireEvent.change(p.getByLabelText("Inhoud kennis"), { target: { value: "Gratis verzending tijdens de kerstactie" } });
+    fireEvent.change(p.getByLabelText("Geldig tot (optioneel)"), { target: { value: morgen } });
+    fireEvent.click(p.getByRole("button", { name: "Toevoegen" }));
+    expect(await p.findByText(/"Kerstactie" vastgelegd/)).toBeTruthy();
+    const m = (await backend.memoryList("marketing")).find((x) => x.title === "Kerstactie")!;
+    expect([m.geldig_tot, m.verlopen]).toEqual([morgen, false]);
+    expect(p.getByText(new RegExp(`geldig tot en met ${morgen}`))).toBeTruthy();
+    expect(p.queryByText("Verlopen")).toBeNull();
+    // Een einddatum in het verleden wordt geweigerd (zelfde regel als de kern).
+    const gisteren = localDay(new Date(Date.now() - 86_400_000));
+    await expect(backend.memoryAdd({ agent_id: "marketing", kind: "feit", project: "", title: "Oud", content: "Oude actie", source: "", geldig_tot: gisteren })).rejects.toMatch(/verleden/);
+
+    // Zelfde situatie na de einddatum: verlopen label, uitleg, en verlengen met een nieuwe datum.
+    const verlopen = createMockBackend();
+    const oud = await verlopen.memoryAdd({ agent_id: "marketing", kind: "feit", project: "", title: "Zomeractie", content: "Gratis verzending in de zomer", source: "", geldig_tot: localDay() });
+    vi.useFakeTimers({ toFake: ["Date"] });
+    vi.setSystemTime(Date.now() + 2 * 86_400_000);
+    try {
+      cleanup();
+      render(<App backend={verlopen} />);
+      await screen.findByText("Systeemstatus");
+      nav("Agents");
+      fireEvent.click(await screen.findByRole("button", { name: "Instellingen Marketing" }));
+      const q = within(await screen.findByRole("region", { name: "Instellingen Marketing" }));
+      fireEvent.click(await q.findByRole("tab", { name: "Geheugen" }));
+      expect(await q.findByText("Verlopen")).toBeTruthy();
+      expect(q.getByText(/De einddatum \(.+\) is voorbij: ARIA en de agents gebruiken dit niet meer/)).toBeTruthy();
+      expect((await verlopen.memoryList("marketing")).find((x) => x.id === oud.id)!.verlopen).toBe(true);
+      const nieuw = localDay(new Date(Date.now() + 30 * 86_400_000));
+      fireEvent.change(q.getByLabelText("Nieuwe einddatum: Zomeractie"), { target: { value: nieuw } });
+      fireEvent.click(q.getByRole("button", { name: "Verlengen" }));
+      expect(await q.findByText(`"Zomeractie" verlengd tot en met ${nieuw}.`)).toBeTruthy();
+      expect(q.queryByText("Verlopen")).toBeNull();
+      const na = (await verlopen.memoryList("marketing")).find((x) => x.id === oud.id)!;
+      expect([na.geldig_tot, na.verlopen]).toEqual([nieuw, false]);
+      expect((await verlopen.readLog(3)).some((l) => l.action === "Herinnering verlengd")).toBe(true);
+    } finally {
+      vi.useRealTimers();
+    }
+  }, 30000);
+
+  it("demo volgt de kern: einddatum uit 'onthoud tot …', twijfel geen datum, en het seintje vóór voorstellen vervallen", async () => {
+    const { leesEinddatum, bijnaVervallen, bijnaVervallenRegel } = await import("./lib/einddatum");
+    const v = "2026-12-16";
+    expect(leesEinddatum("onthoud tot 31 december dat de actie loopt", v)).toEqual({ soort: "datum", dag: "2026-12-31" });
+    expect(leesEinddatum("onthoud dat de actie loopt tot eind december", v)).toEqual({ soort: "datum", dag: "2026-12-31" });
+    expect(leesEinddatum("onthoud dat de actie loopt tot en met 5 januari", v)).toEqual({ soort: "datum", dag: "2027-01-05" });
+    expect(leesEinddatum("onthoud dat de winkel open is van 9 tot 17 uur", v)).toEqual({ soort: "geen" });
+    for (const t of ["onthoud tot vrijdag dat de actie loopt", "onthoud dat de actie loopt tot december", "onthoud dat de actie liep tot 31 december 2025", "onthoud dat de actie loopt tot 31 februari"])
+      expect(leesEinddatum(t, v), t).toEqual({ soort: "twijfel" });
+    const dagen = (n: number) => new Date(Date.now() - n * 86_400_000).toISOString();
+    const lijst = [{ approved: false, created_at: dagen(27) }, { approved: false, created_at: dagen(3) }, { approved: true, created_at: dagen(28) }, { approved: false, created_at: dagen(31) }];
+    expect(bijnaVervallen(lijst, 30)).toBe(1);
+    expect(bijnaVervallenRegel(0)).toBeNull();
+    expect(bijnaVervallenRegel(2)).toBe("2 geheugenvoorstellen vervallen binnen 5 dagen; zeg 'loop de geheugenvoorstellen door'");
+    // In de demo-chat: "onthoud tot …" zet de einddatum en zegt het; twijfel zegt eerlijk dat er geen einddatum is.
+    const backend = createMockBackend();
+    const r = await backend.assistantAsk("aria", null, "onthoud tot 31 december dat de kerstactie loopt");
+    expect(r.messages.at(-1)!.content).toContain("Geldig tot en met 31 december");
+    expect((await backend.memoryList("ceo")).find((m) => m.content.includes("kerstactie"))!.geldig_tot).toMatch(/^\d{4}-12-31$/);
+    const t2 = await backend.assistantAsk("aria", null, "onthoud dat de voorjaarsactie loopt tot vrijdag");
+    expect(t2.messages.at(-1)!.content).toContain("Een einddatum heb ik niet gezet");
   });
 });

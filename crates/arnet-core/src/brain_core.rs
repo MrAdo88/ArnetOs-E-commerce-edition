@@ -826,7 +826,7 @@ mod tests {
     fn voorbeeld() -> NewMemory {
         NewMemory {
             agent_id: None, kind: "voorkeur".into(), project: String::new(), title: "Retour".into(),
-            content: "Mijn retourtermijn is 30 dagen".into(), source: "test".into(), checked_at: None,
+            content: "Mijn retourtermijn is 30 dagen".into(), source: "test".into(), checked_at: None, geldig_tot: None,
         }
     }
 

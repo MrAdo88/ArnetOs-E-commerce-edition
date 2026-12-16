@@ -54,6 +54,7 @@ import STARTSET from "../../../../crates/arnet-core/data/regels-startset.json";
 import { sttLang } from "./sttMotor";
 import { REJECT_NOTE_MAX, REJECT_PATTERN_REASONS, REJECT_REASONS, type RejectReason } from "./types";
 import { magToestaan } from "./nooitToestaan";
+import { bijnaVervallen, bijnaVervallenRegel, isVerlopen, leesEinddatum } from "./einddatum";
 import type { EigenModel, SessieStatus } from "./types";
 import type {
   AssistantTurn,
@@ -941,6 +942,14 @@ const REVOKE: Record<string, { app?: string; keys: string[] }> = {
 export function onthoudVerzoek(text: string): string | null {
   const voor = ["onthoud goed dat ", "onthoud even dat ", "onthoud dat ", "onthoud: ", "kun je onthouden dat ", "wil je onthouden dat ", "please remember that ", "remember that ", "remember: ", "onthoud:"];
   const t = text.trim();
+  // Fase C: "onthoud tot 31 december dat …" (de einddatum leest `leesEinddatum` uit de hele zin).
+  for (const [v, dat] of [["onthoud tot ", " dat "], ["onthoud t/m ", " dat "], ["remember until ", " that "]] as const) {
+    if (!t.toLowerCase().startsWith(v)) continue;
+    const pos = t.toLowerCase().indexOf(dat, v.length);
+    if (pos < 0) return null;
+    const rest = t.slice(pos + dat.length).trim().replace(/[.!?]+$/, "").trim();
+    return rest.length >= 3 ? rest : null;
+  }
   const p = voor.find((v) => t.toLowerCase().startsWith(v));
   if (!p) return null;
   const rest = t.slice(p.length).trim().replace(/[.!?]+$/, "").trim();
@@ -2349,6 +2358,9 @@ export function createMockBackend(
       const more = staleRules.length > 3 ? ` (+${staleRules.length - 3} meer)` : "";
       lines.push(`• Verlopen regels (langer dan ${RULE_STALE_DAYS} dagen niet nagekeken, agents gebruiken ze niet): ${staleRules.length} (${titles}${more})`);
     }
+    // Fase C: seintje vóór geheugenvoorstellen vervallen (zelfde regel als `geheugen::bijna_vervallen_regel`).
+    const bijna = bijnaVervallenRegel(bijnaVervallen(memories, VOORSTEL_DAGEN));
+    if (bijna) lines.push(`• ${bijna}`);
     const todayDay = localDay();
     const overdueInvoices = invoices
       .filter((i) => i.status === "verstuurd" && Boolean(i.due_date) && (i.due_date ?? "") < todayDay)
@@ -3280,7 +3292,7 @@ export function createMockBackend(
   const knowledgeLines = async (agentId: string, query: string): Promise<string[]> => {
     const q = learnWords(query);
     const mem = memories
-      .filter((m) => m.approved && (m.agent_id === null || m.agent_id === agentId))
+      .filter((m) => m.approved && !isVerlopen(m.geldig_tot) && (m.agent_id === null || m.agent_id === agentId))
       .filter((m) => learnWords(`${m.title} ${m.content}`).some((w) => q.includes(w)))
       .slice(0, 5)
       .map((m) => `[${m.kind}] ${m.title}: ${m.content} (bron: ${m.source})`);
@@ -3478,6 +3490,14 @@ export function createMockBackend(
       if (fout) throw fout;
     }
   };
+  /** Fase C: zelfde regel als `geheugen::check_einddatum` (JJJJ-MM-DD, niet vóór vandaag behalve de datum die er al stond). */
+  const checkEinddatum = (nieuw: string | null | undefined, oud: string | null | undefined = null) => {
+    if (!nieuw) return;
+    if (!/^\d{4}-\d{2}-\d{2}$/.test(nieuw)) throw "Geldig tot: geef de datum als JJJJ-MM-DD";
+    if (nieuw < localDay() && nieuw !== oud) throw "Geldig tot: die datum ligt in het verleden. Kies vandaag of later, of laat het veld leeg";
+  };
+  /** Zoals de kern het teruggeeft: met `verlopen` (na de einddatum, lokale dag). */
+  const memView = (m: Memory): Memory => ({ ...m, verlopen: isVerlopen(m.geldig_tot) });
   const memoryOwner = (m: Memory) => (m.agent_id ? (agents.find((a) => a.id === m.agent_id)?.name ?? m.agent_id) : "gedeeld");
   // B394: zelfde regels als geheugen.rs (vervallen, geen dubbele voorstellen) en assistent.rs (doorlopen in de chat).
   const vervallenVoorstellen = () => {
@@ -5292,23 +5312,26 @@ Map: ${folder ?? "~"}
     },
     async memoryList(agentId) {
       const own = memories.filter((m) => m.agent_id === null || m.agent_id === agentId);
-      return own.sort((a, b) => Number(a.approved) - Number(b.approved) || b.id - a.id).map((m) => ({ ...m }));
+      return own.sort((a, b) => Number(a.approved) - Number(b.approved) || b.id - a.id).map(memView);
     },
     async memoryAdd(n) {
       checkMemory(n);
+      checkEinddatum(n.geldig_tot);
       const t = now();
-      const m: Memory = { id: Math.max(0, ...memories.map((x) => x.id)) + 1, agent_id: n.agent_id, kind: n.kind, project: n.project.trim(), title: n.title.trim(), content: n.content.trim(), source: n.source.trim() || "gebruiker", approved: true, created_by: "gebruiker", created_at: t, updated_at: t, checked_at: n.checked_at || null };
+      const m: Memory = { id: Math.max(0, ...memories.map((x) => x.id)) + 1, agent_id: n.agent_id, kind: n.kind, project: n.project.trim(), title: n.title.trim(), content: n.content.trim(), source: n.source.trim() || "gebruiker", approved: true, created_by: "gebruiker", created_at: t, updated_at: t, checked_at: n.checked_at || null, geldig_tot: n.geldig_tot || null };
       memories.push(m);
       append("Kennis toegevoegd", `${memoryOwner(m)}: ${m.title}`);
-      return { ...m };
+      return memView(m);
     },
     async memoryUpdate(id, n) {
       checkMemory(n);
       const m = memories.find((x) => x.id === id);
       if (!m) throw `Herinnering ${id} bestaat niet`;
-      Object.assign(m, { kind: n.kind, project: n.project.trim(), title: n.title.trim(), content: n.content.trim(), source: n.source.trim() || m.source, updated_at: now(), checked_at: n.checked_at || null });
-      append("Kennis gewijzigd", `${memoryOwner(m)}: ${m.title}`);
-      return { ...m };
+      checkEinddatum(n.geldig_tot, m.geldig_tot);
+      const wasVerlopen = isVerlopen(m.geldig_tot);
+      Object.assign(m, { kind: n.kind, project: n.project.trim(), title: n.title.trim(), content: n.content.trim(), source: n.source.trim() || m.source, updated_at: now(), checked_at: n.checked_at || null, geldig_tot: n.geldig_tot || null });
+      append(wasVerlopen && !isVerlopen(m.geldig_tot) ? "Herinnering verlengd" : "Kennis gewijzigd", `${memoryOwner(m)}: ${m.title}${m.geldig_tot ? ` (geldig tot ${m.geldig_tot})` : ""}`);
+      return memView(m);
     },
     // Zelfde als geheugen::propose_startset: gedeelde voorstellen, niet goedgekeurd; wat er al staat (zelfde
     // titel en bron) wordt overgeslagen.
@@ -5344,7 +5367,7 @@ Map: ${folder ?? "~"}
       if (!m) throw `Herinnering ${id} bestaat niet`;
       m.approved = true;
       append("Kennis goedgekeurd", `${memoryOwner(m)}: ${m.title}`);
-      return { ...m };
+      return memView(m);
     },
     async memoryDelete(id) {
       const i = memories.findIndex((x) => x.id === id);
@@ -7839,7 +7862,7 @@ Map: ${folder ?? "~"}
         return null;
       };
       const goals = memories
-        .filter((m) => m.approved && m.agent_id === null && projectOf(m.project) !== null)
+        .filter((m) => m.approved && !isVerlopen(m.geldig_tot) && m.agent_id === null && projectOf(m.project) !== null)
         .sort((a, b) => a.id - b.id)
         .map((m) => ({ platform: projectOf(m.project)!, goal: { id: m.id, title: m.title, content: m.content } }));
       const week = Date.now() - 7 * 86_400_000;
@@ -11640,10 +11663,24 @@ Map: ${folder ?? "~"}
         const en = /^(please remember|remember)/i.test(t);
         let reply: string;
         try {
-          await api.memoryAdd({ agent_id: null, kind: "voorkeur", project: "", title: onthoud.length > 60 ? `${onthoud.slice(0, 60)}…` : onthoud, content: t, source: `Gesprek met ${speaker ? speaker.name : "ARIA"} (#${conv.id})`, checked_at: null });
+          // Fase C: "onthoud tot 31 december dat …" / "… tot eind december" = einddatum; twijfel = geen (zelfde als de kern).
+          const einde = leesEinddatum(t);
+          await api.memoryAdd({ agent_id: null, kind: "voorkeur", project: "", title: onthoud.length > 60 ? `${onthoud.slice(0, 60)}…` : onthoud, content: t, source: `Gesprek met ${speaker ? speaker.name : "ARIA"} (#${conv.id})`, checked_at: null, geldig_tot: einde.soort === "datum" ? einde.dag : null });
           reply = en
             ? `Saved in my memory: “${t}”. I'll use this in all my conversations from now on, and so will the team. You can view, change or delete it under Agents → Settings → Memory.`
             : `Genoteerd in mijn geheugen: “${t}”. Dit gebruik ik voortaan in al mijn gesprekken, en het team ook. Je ziet, wijzigt of wist het bij Agents → Instellingen → Geheugen.`;
+          if (einde.soort === "datum") {
+            const [j, mnd, d] = einde.dag.split("-").map(Number);
+            const NL = ["januari", "februari", "maart", "april", "mei", "juni", "juli", "augustus", "september", "oktober", "november", "december"];
+            const EN = ["January", "February", "March", "April", "May", "June", "July", "August", "September", "October", "November", "December"];
+            reply += en
+              ? ` Valid until ${EN[mnd - 1]} ${d} ${j}; after that I won't use it anymore. You can extend or delete it under Memory.`
+              : ` Geldig tot en met ${d} ${NL[mnd - 1]} ${j}; daarna gebruik ik het niet meer. Verlengen of wissen kan bij Geheugen.`;
+          } else if (einde.soort === "twijfel") {
+            reply += en
+              ? `\n\nI didn't set an end date: I wasn't sure which day you meant. Set it yourself under Memory (Valid until), or say it with a date, for example "until December 31".`
+              : `\n\nEen einddatum heb ik niet gezet: ik wist niet zeker welke dag je bedoelt. Zet die zelf bij Geheugen (Geldig tot), of zeg het met een datum, bijvoorbeeld "tot 31 december".`;
+          }
         } catch (e) {
           reply = en ? `I didn't remember that: ${String(e)}` : `Dat heb ik niet onthouden: ${String(e)}`;
         }
