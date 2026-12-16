@@ -469,6 +469,8 @@ export const nl = {
   "aria.dontApply": "Niet doen",
   "aria.notApplied": "Niet toegepast: er is niets veranderd.",
   "aria.runCommand": "Uitvoeren",
+  "aria.runWholeTask": "Hele taak goedkeuren",
+  "aria.runOnlyThis": "Alleen deze opdracht",
   "aria.notRun": "Niet uitgevoerd: er is niets gedraaid.",
   "aria.undo": "Ongedaan maken",
   "aria.task": "Taak {id}",
