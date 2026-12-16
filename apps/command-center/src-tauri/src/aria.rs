@@ -685,12 +685,12 @@ pub async fn aria_website(
         let r = match soort.as_str() {
             "bouwen" => {
                 let conn = arnet_core::db::open(&p)?;
-                websitebouwer::bouw(&conn, &settings, &naam, &opdracht)
+                websitebouwer::bouw(&conn, &p, &settings, &naam, &opdracht)
             }
             "klonen" => {
                 aria_acties::check(&p, &settings, "navigeren")?;
                 let (adres, _) = aria_acties::open_url(url.as_deref().unwrap_or(""))?;
-                websitebouwer::kloon(&adres, &naam, paginas.unwrap_or(websitebouwer::STANDAARD_KLOON_PAGINAS))
+                websitebouwer::kloon(&p, &adres, &naam, paginas.unwrap_or(websitebouwer::STANDAARD_KLOON_PAGINAS))
             }
             _ => Err("Onbekende soort websiteopdracht".into()),
         };

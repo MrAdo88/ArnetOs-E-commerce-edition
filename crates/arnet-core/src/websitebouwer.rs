@@ -14,6 +14,7 @@
 
 use std::collections::{BTreeMap, HashMap, HashSet};
 use std::path::{Path, PathBuf};
+use std::sync::LazyLock;
 
 use regex::Regex;
 use serde::Serialize;
@@ -454,6 +455,22 @@ fn toegestane_ext(naam: &str) -> bool {
     ["css", "js", "mjs", "png", "jpg", "jpeg", "gif", "webp", "avif", "svg", "ico", "woff", "woff2", "ttf", "otf", "eot", "mp4", "webm", "json", "txt", "bmp"].contains(&ext)
 }
 
+static URL_RE: LazyLock<Regex> = LazyLock::new(|| Regex::new(r#"(?i)url\(\s*(['"]?)([^'")]+)['"]?\s*\)"#).expect("regex"));
+static IMPORT_RE: LazyLock<Regex> = LazyLock::new(|| Regex::new(r#"(?i)@import\s+(['"])([^'"]+)['"]"#).expect("regex"));
+static TAG_RE: LazyLock<Regex> = LazyLock::new(|| Regex::new(r"(?is)<(a|img|script|link|source|video|audio|iframe|input|base)\b[^>]*>").expect("regex"));
+static ATTR_RE: LazyLock<Regex> =
+    LazyLock::new(|| Regex::new(r#"(?is)\b(src|href|srcset|poster|data-src|data-srcset|integrity)\s*=\s*("([^"]*)"|'([^']*)'|([^\s>"']+))"#).expect("regex"));
+static CROSSORIGIN_RE: LazyLock<Regex> = LazyLock::new(|| Regex::new(r#"(?i)\s+crossorigin(\s*=\s*("[^"]*"|'[^']*'|[^\s>]+))?"#).expect("regex"));
+static REL_RE: LazyLock<Regex> = LazyLock::new(|| Regex::new(r#"(?is)\brel\s*=\s*["']?([^"'>]+)"#).expect("regex"));
+static STYLE_RE: LazyLock<Regex> = LazyLock::new(|| Regex::new(r"(?is)(<style\b[^>]*>)(.*?)(</style>)").expect("regex"));
+static STYLE_ATTR_RE: LazyLock<Regex> = LazyLock::new(|| Regex::new(r#"(?is)\bstyle\s*=\s*"([^"]*)""#).expect("regex"));
+static WEG_RE: LazyLock<Regex> = LazyLock::new(|| Regex::new(r"(?is)<!--arnet-script-weg-->\s*</script\s*>").expect("regex"));
+
+/// Sleutel van een pagina: zonder `?…`, zonder afsluitende `/` en zonder `www.`, zodat beide schrijfwijzen dezelfde zijn.
+fn pagina_sleutel(u: &str) -> String {
+    u.split(['?', '#']).next().unwrap_or(u).trim_end_matches('/').replacen("://www.", "://", 1).to_ascii_lowercase()
+}
+
 type PaginaFn<'a> = &'a dyn Fn(&str) -> Result<(String, String), String>;
 type BytesFn<'a> = &'a dyn Fn(&str) -> Result<(String, Vec<u8>), String>;
 
@@ -501,8 +518,10 @@ impl Kloner<'_> {
             }
         };
         let naam = asset_naam(url, &soort, &self.bezet);
-        let is_css = naam.ends_with(".css") || soort.to_ascii_lowercase().contains("text/css");
-        if !toegestane_ext(&naam) && !is_css || soort.to_ascii_lowercase().contains("text/html") {
+        // Review: altijd een toegestane extensie (ook als de server "text/css" zegt), en JavaScript alleen van de site zelf.
+        let is_css = naam.ends_with(".css");
+        let is_js = naam.ends_with(".js") || naam.ends_with(".mjs");
+        if !toegestane_ext(&naam) || (is_js && !self.zelfde_site(url)) || soort.to_ascii_lowercase().contains("text/html") {
             self.mislukt += 1;
             self.assets.insert(url.to_string(), None);
             return None;
@@ -524,9 +543,8 @@ impl Kloner<'_> {
     /// `url(...)` en `@import` in CSS omzetten naar lokale bestanden. `voorvoegsel` is "assets/" vanuit een pagina en
     /// "" vanuit een CSS-bestand (dat zelf al in assets/ staat).
     fn css(&mut self, css: &str, basis: &str, diepte: usize, voorvoegsel: &str) -> String {
-        let url_re = Regex::new(r#"(?i)url\(\s*(['"]?)([^'")]+)['"]?\s*\)"#).expect("regex");
-        let import_re = Regex::new(r#"(?i)@import\s+(['"])([^'"]+)['"]"#).expect("regex");
-        let stap1 = import_re
+        let url_re = &*URL_RE;
+        let stap1 = IMPORT_RE
             .replace_all(css, |c: &regex::Captures| {
                 let href = &c[2];
                 match absoluut(basis, href).and_then(|u| self.asset(&u, diepte)) {
@@ -555,11 +573,7 @@ impl Kloner<'_> {
     /// Eén pagina omzetten: assets lokaal, links naar gekloonde pagina's lokaal, andere links volledig, scripts van
     /// andere partijen eruit.
     fn pagina(&mut self, html: &str, basis: &str, paginas: &BTreeMap<String, String>) -> String {
-        let tag_re = Regex::new(r"(?is)<(a|img|script|link|source|video|audio|iframe|input|base)\b[^>]*>").expect("regex");
-        let attr_re = Regex::new(r#"(?is)\b(src|href|srcset|poster|data-src|data-srcset|integrity|crossorigin)\s*=\s*("([^"]*)"|'([^']*)'|([^\s>"']+))"#).expect("regex");
-        let rel_re = Regex::new(r#"(?is)\brel\s*=\s*["']?([^"'>]+)"#).expect("regex");
-        let style_re = Regex::new(r"(?is)(<style\b[^>]*>)(.*?)(</style>)").expect("regex");
-        let style_attr_re = Regex::new(r#"(?is)\bstyle\s*=\s*"([^"]*)""#).expect("regex");
+        let (tag_re, attr_re, rel_re, style_re, style_attr_re) = (&*TAG_RE, &*ATTR_RE, &*REL_RE, &*STYLE_RE, &*STYLE_ATTR_RE);
 
         let mut uit = String::with_capacity(html.len());
         let mut laatste = 0;
@@ -588,21 +602,20 @@ impl Kloner<'_> {
             let nieuw = attr_re.replace_all(&tag, |c: &regex::Captures| {
                 let attr = c[1].to_ascii_lowercase();
                 let waarde = c.get(3).or(c.get(4)).or(c.get(5)).map(|m| m.as_str()).unwrap_or("");
-                if attr == "integrity" || attr == "crossorigin" {
+                if attr == "integrity" {
                     return String::new();
                 }
                 let nieuwe_waarde = match (naam.as_str(), attr.as_str()) {
                     ("a", "href") => match absoluut(basis, waarde) {
                         Some(u) => {
-                            let sleutel = u.split('?').next().unwrap_or(&u).trim_end_matches('/').to_string();
-                            match paginas.get(&sleutel) {
+                            match paginas.get(&pagina_sleutel(&u)) {
                                 Some(lokaal) => lokaal.clone(),
                                 None => u,
                             }
                         }
                         None => waarde.to_string(),
                     },
-                    ("link", "href") if rel.contains("stylesheet") || rel.contains("icon") || rel.contains("preload") => {
+                    ("link", "href") if rel.contains("stylesheet") || rel.contains("icon") => {
                         match absoluut(basis, waarde) {
                             Some(u) => self.asset(&u, 0).unwrap_or(u),
                             None => waarde.to_string(),
@@ -610,9 +623,13 @@ impl Kloner<'_> {
                     }
                     ("link", "href") | ("iframe", "src") => absoluut(basis, waarde).unwrap_or_else(|| waarde.to_string()),
                     (_, "srcset") | (_, "data-srcset") => waarde
-                        .split(',')
+                        // Kandidaten scheiden met komma + spatie: een komma ín een adres (beeld-CDN's) blijft heel.
+                        .split(", ")
                         .map(|deel| {
-                            let deel = deel.trim();
+                            let deel = deel.trim().trim_end_matches(',');
+                            if deel.to_ascii_lowercase().starts_with("data:") {
+                                return deel.to_string();
+                            }
                             let (u, rest) = deel.split_once(char::is_whitespace).unwrap_or((deel, ""));
                             let lokaal = absoluut(basis, u).map(|abs| self.asset(&abs, 0).unwrap_or(abs)).unwrap_or_else(|| u.to_string());
                             if rest.is_empty() { lokaal } else { format!("{lokaal} {}", rest.trim()) }
@@ -627,12 +644,13 @@ impl Kloner<'_> {
                 };
                 format!("{}=\"{}\"", &c[1], nieuwe_waarde.replace('"', "&quot;"))
             });
-            uit.push_str(&nieuw);
+            // Ook een kale `crossorigin` (zonder waarde): die blokkeert stijlen en lettertypen in een lokale kopie.
+            uit.push_str(&CROSSORIGIN_RE.replace_all(&nieuw, ""));
         }
         uit.push_str(&html[laatste..]);
         // Een weggehaald script heeft nog een sluittag.
-        let weg_re = Regex::new(r"(?is)<!--arnet-script-weg-->.*?</script\s*>").expect("regex");
-        let uit = weg_re.replace_all(&uit, "").to_string();
+        // Alleen de direct volgende sluittag (een extern script is leeg); een tag binnen JavaScript-tekst blijft een commentaar.
+        let uit = WEG_RE.replace_all(&uit, "").to_string();
         // Stijlen in de pagina zelf.
         let uit = style_re
             .replace_all(&uit, |c: &regex::Captures| {
@@ -661,9 +679,8 @@ fn interne_links(html: &str, basis: &str, oorsprong_site: &str) -> Vec<String> {
         if oorsprong(&u).map(|o| zonder_www(&o)) != Some(zonder_www(oorsprong_site)) || !lijkt_pagina(&u) {
             continue;
         }
-        let sleutel = u.split('?').next().unwrap_or(&u).trim_end_matches('/').to_string();
-        if gezien.insert(sleutel.clone()) {
-            uit.push(sleutel);
+        if gezien.insert(pagina_sleutel(&u)) {
+            uit.push(u.split('#').next().unwrap_or(&u).to_string());
         }
     }
     uit
@@ -673,9 +690,15 @@ fn interne_links(html: &str, basis: &str, oorsprong_site: &str) -> Vec<String> {
 /// (inhoudstype, bytes)). Zo is dit te testen zonder internet.
 pub fn kloon_met(basis: &Path, url: &str, naam: &str, max_paginas: usize, pagina: PaginaFn, bytes: BytesFn) -> Result<WebsiteResultaat, String> {
     let url = url.trim();
-    if !(url.starts_with("https://") || url.starts_with("http://")) {
+    let lower = url.to_ascii_lowercase();
+    if !(lower.starts_with("https://") || lower.starts_with("http://")) {
         return Err("Geef het volledige adres van de website (met https://)".into());
     }
+    // "HTTPS://Site.nl/Pad" → "https://site.nl/Pad" (het pad zelf kan hoofdlettergevoelig zijn).
+    let (scheme, rest) = url.split_once("://").unwrap_or(("https", url));
+    let host_eind = rest.find(['/', '?', '#']).unwrap_or(rest.len());
+    let url = format!("{}://{}{}", scheme.to_ascii_lowercase(), rest[..host_eind].to_ascii_lowercase(), &rest[host_eind..]);
+    let url = url.as_str();
     let max_paginas = max_paginas.clamp(1, MAX_KLOON_PAGINAS);
     let (echt, html) = pagina(url)?;
     let o = oorsprong(&echt).ok_or("Ongeldig webadres")?;
@@ -683,7 +706,7 @@ pub fn kloon_met(basis: &Path, url: &str, naam: &str, max_paginas: usize, pagina
     let naam = crate::werkmap::mapnaam(&naam)?;
 
     // Welke pagina's: de startpagina en de eerste gelinkte pagina's van dezelfde site.
-    let start_sleutel = echt.split('?').next().unwrap_or(&echt).trim_end_matches('/').to_string();
+    let start_sleutel = pagina_sleutel(&echt);
     let mut paginas: BTreeMap<String, String> = BTreeMap::new();
     paginas.insert(start_sleutel.clone(), "index.html".into());
     let mut namen: HashSet<String> = HashSet::from(["index.html".to_string()]);
@@ -694,7 +717,8 @@ pub fn kloon_met(basis: &Path, url: &str, naam: &str, max_paginas: usize, pagina
         if paginas.len() >= max_paginas {
             break;
         }
-        if paginas.contains_key(&link) || link == o.trim_end_matches('/') && paginas.contains_key(&start_sleutel) && start_sleutel.trim_end_matches('/') == o.trim_end_matches('/') {
+        let sleutel = pagina_sleutel(&link);
+        if paginas.contains_key(&sleutel) || sleutel == pagina_sleutel(&o) {
             continue;
         }
         match pagina(&link) {
@@ -710,14 +734,14 @@ pub fn kloon_met(basis: &Path, url: &str, naam: &str, max_paginas: usize, pagina
                     n += 1;
                 }
                 namen.insert(bestand.clone());
-                paginas.insert(link.clone(), bestand);
-                volgorde.push((link, echt_adres, inhoud));
+                paginas.insert(sleutel.clone(), bestand);
+                volgorde.push((sleutel, echt_adres, inhoud));
             }
             Err(_) => mislukte_paginas += 1,
         }
     }
     // De startpagina is ook bereikbaar als "https://site" zonder pad.
-    paginas.entry(o.trim_end_matches('/').to_string()).or_insert_with(|| "index.html".into());
+    paginas.entry(pagina_sleutel(&o)).or_insert_with(|| "index.html".into());
 
     let mut k = Kloner {
         oorsprong: o.clone(),
@@ -777,16 +801,36 @@ opbouw. Vervang voor een nieuwe klant alle teksten, foto's, logo's en merknamen 
 }
 
 /// Kloont een openbare website (alleen openbare adressen, elke doorverwijzing opnieuw gecontroleerd).
-pub fn kloon(url: &str, naam: &str, max_paginas: usize) -> Result<WebsiteResultaat, String> {
-    let pagina = |u: &str| crate::werk::web_page(u, false, MAX_PAGINA_BYTES);
-    let bytes = |u: &str| crate::werk::public_bytes(u, MAX_ASSET_BYTES);
-    kloon_met(&basis(), url, naam, max_paginas, &pagina, &bytes)
+/// Ging de noodstop aan terwijl het werk liep, dan stopt het bij de volgende stap (er wordt dan niets geschreven).
+fn noodstop(paths: &crate::store::Paths) -> Result<(), String> {
+    if crate::store::emergency_active(paths) {
+        return Err(crate::brain_core::ARIA_NOODSTOP.to_string());
+    }
+    Ok(())
+}
+
+pub fn kloon(paths: &crate::store::Paths, url: &str, naam: &str, max_paginas: usize) -> Result<WebsiteResultaat, String> {
+    let pagina = |u: &str| {
+        noodstop(paths)?;
+        crate::werk::web_page(u, false, MAX_PAGINA_BYTES)
+    };
+    let bytes = |u: &str| {
+        noodstop(paths)?;
+        crate::werk::public_bytes(u, MAX_ASSET_BYTES)
+    };
+    let r = kloon_met(&basis(), url, naam, max_paginas, &pagina, &bytes)?;
+    // Afgebroken door de noodstop: de half opgehaalde bestanden zijn niet geschreven.
+    noodstop(paths)?;
+    Ok(r)
 }
 
 /// Bouwt een website met ARIA's eigen model (zelfde rechten en budget als haar antwoorden).
-pub fn bouw(conn: &rusqlite::Connection, settings: &crate::store::Settings, naam: &str, opdracht: &str) -> Result<WebsiteResultaat, String> {
+pub fn bouw(conn: &rusqlite::Connection, paths: &crate::store::Paths, settings: &crate::store::Settings, naam: &str, opdracht: &str) -> Result<WebsiteResultaat, String> {
     let endpoints = crate::ai::Endpoints::default();
-    let gen = |systeem: &str, vraag: &str| crate::agentconfig::generate(conn, settings, &endpoints, crate::assistent::ARIA, systeem, vraag);
+    let gen = |systeem: &str, vraag: &str| {
+        noodstop(paths)?;
+        crate::agentconfig::generate(conn, settings, &endpoints, crate::assistent::ARIA, systeem, vraag)
+    };
     bouw_met(&basis(), naam, opdracht, &gen)
 }
 
@@ -909,7 +953,7 @@ mod tests {
         let pagina = |u: &str| -> Result<(String, String), String> {
             match u {
                 "https://shop.nl/" => Ok((u.into(), home.into())),
-                "https://shop.nl/over-ons" => Ok(("https://shop.nl/over-ons/".into(), "<html><body><a href=\"/\">Home</a><img src=\"/img/logo.png\"></body></html>".into())),
+                "https://shop.nl/over-ons/" => Ok(("https://shop.nl/over-ons/".into(), "<html><body><a href=\"/\">Home</a><img src=\"/img/logo.png\"></body></html>".into())),
                 "https://shop.nl/contact" => Err("Pagina niet bereikbaar".into()),
                 _ => Err(format!("onverwacht: {u}")),
             }
@@ -960,6 +1004,40 @@ mod tests {
         assert!(index.contains("assets/"), "geen lokale bestanden in de kopie");
         assert!(r.bestanden.iter().any(|b| b.ends_with(".css")), "geen stijl gekloond");
         println!("kopie in {}", r.map);
+    }
+
+    #[test]
+    fn b513_review_klonen_lastige_paginas() {
+        let basis = tijdelijk("kloonreview");
+        let home = r#"<html><head><link rel="stylesheet" href="/run.bat"><link rel="stylesheet" href="/a.css" crossorigin>
+<script src="https://cdn.ander.nl/x.js"></script><script src="https://ander.nl/y.js"></script>
+<script>document.write('<script src="https://cdn.x/y.js"><\/script>'); var ok = 1;</script></head>
+<body><img srcset="https://shop.nl/w_400,c_fill/a.jpg 400w, data:image/gif;base64,R0lG 1x">
+<a href="https://www.shop.nl/over">Over</a></body></html>"#;
+        let pagina = |u: &str| -> Result<(String, String), String> {
+            match u {
+                "https://shop.nl/" => Ok((u.into(), home.into())),
+                "https://www.shop.nl/over" => Ok((u.into(), "<html>over</html>".into())),
+                _ => Err(format!("onverwacht: {u}")),
+            }
+        };
+        let bytes = |u: &str| -> Result<(String, Vec<u8>), String> {
+            match u {
+                "https://shop.nl/run.bat" => Ok(("text/css".into(), b"del *".to_vec())),
+                "https://shop.nl/a.css" => Ok(("text/css".into(), b"b{}".to_vec())),
+                "https://shop.nl/w_400,c_fill/a.jpg" => Ok(("image/jpeg".into(), vec![1])),
+                _ => Err(format!("Niet bereikbaar: {u}")),
+            }
+        };
+        let r = kloon_met(&basis, "HTTPS://shop.nl/", "r", 4, &pagina, &bytes).unwrap();
+        assert!(!r.bestanden.iter().any(|b| b.ends_with(".bat")), "{:?}", r.bestanden);
+        let index = std::fs::read_to_string(PathBuf::from(&r.map).join("index.html")).unwrap();
+        assert!(!index.contains("crossorigin") && index.contains("assets/a.css"), "{index}");
+        assert!(index.contains("assets/a.jpg 400w") && index.contains("data:image/gif;base64,R0lG 1x"), "{index}");
+        assert!(index.contains("var ok = 1;</script>"), "het inline script blijft heel: {index}");
+        assert!(!index.contains("cdn.ander.nl") && !index.contains("ander.nl/y.js"), "{index}");
+        assert!(index.contains("href=\"over.html\""), "www-variant wordt lokaal: {index}");
+        let _ = std::fs::remove_dir_all(&basis);
     }
 
     #[test]

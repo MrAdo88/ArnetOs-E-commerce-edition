@@ -557,7 +557,7 @@ const fn s(soort: &'static str, deur: &'static [&'static str], bevestigen: bool,
     AriaStap { soort, deur, bevestigen, bij_noodstop }
 }
 
-pub const ARIA_STAPPEN: [AriaStap; 74] = [
+pub const ARIA_STAPPEN: [AriaStap; 75] = [
     s("app", &["navigeren"], false, false),
     s("approvalDecide", &["arnet"], false, true),
     s("approvalList", &["arnet"], false, true),
@@ -621,6 +621,8 @@ pub const ARIA_STAPPEN: [AriaStap; 74] = [
     s("summarizeDoc", &["navigeren"], false, false),
     s("takeOverWork", &["arnet"], false, false),
     s("terminalRun", &["beheren"], true, false),
+    // B513: website bouwen of klonen (klonen leest ook internet: daar controleert de app ook "navigeren").
+    s("website", &["beheren"], true, false),
     s("theme", &["arnet"], false, false),
     s("today", &["lezen"], false, false),
     s("userTasksList", &["arnet"], false, true),
