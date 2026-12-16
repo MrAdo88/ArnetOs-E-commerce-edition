@@ -35,6 +35,7 @@
 //! ARIA bepaalt alleen welke onderwerpen een vraag raakt (`feiten::Onderwerpen`).
 
 pub mod bewijs;
+pub mod oplossen;
 pub mod recepten;
 pub mod bronnen;
 pub mod feiten;
