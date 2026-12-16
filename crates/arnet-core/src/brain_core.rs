@@ -544,7 +544,7 @@ const fn s(soort: &'static str, deur: &'static [&'static str], bevestigen: bool,
     AriaStap { soort, deur, bevestigen, bij_noodstop }
 }
 
-pub const ARIA_STAPPEN: [AriaStap; 74] = [
+pub const ARIA_STAPPEN: [AriaStap; 75] = [
     s("app", &["navigeren"], false, false),
     s("approvalDecide", &["arnet"], false, true),
     s("approvalList", &["arnet"], false, true),
@@ -593,6 +593,7 @@ pub const ARIA_STAPPEN: [AriaStap; 74] = [
     s("readDoc", &["navigeren"], false, false),
     s("readNamedDoc", &["navigeren"], false, false),
     s("readPage", &["navigeren"], false, false),
+    s("readSession", &["lezen"], false, false),
     s("readUrl", &["navigeren"], false, false),
     s("rename", &["beheren"], true, false),
     s("runningApps", &["navigeren"], false, false),
