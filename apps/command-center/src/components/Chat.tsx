@@ -839,8 +839,12 @@ export function Chat({
           const out = await backend.ariaTerminalSelfRun(conv, term.opdracht, term.map ?? null).catch((e) => errorText(e));
           const ok = /^Terminal: klaar/.test(out);
           const message = `ARIA voerde dit zelf uit, onder jouw goedkeuring voor deze taak (stoppen: de noodstop).\n${out}`;
-          setActs((a) => a.map((x) => (x.id === id ? { ...x, running: false, results: [{ step, outcome: ok ? ("gelukt" as const) : ("mislukt" as const), message }] } : x)));
-          queueRecord(`Zelf uitgevoerd in de terminal (taak goedgekeurd): ${term.opdracht}`, out, id);
+          const result: AriaResult = { step, outcome: ok ? "gelukt" : "mislukt", message };
+          // B548: één keer bewaren, als uitkomst van ARIA (geen klik van de gebruiker), en vóór het vervolg, zodat ARIA
+          // haar eigen uitkomst ziet. De kaart telt als bewaard, anders bewaarde het effect hieronder hem nog een keer.
+          recordedActs.current.set(id, 1);
+          setActs((a) => a.map((x) => (x.id === id ? { ...x, running: false, results: [result] } : x)));
+          queueRecord(null, ariaRecordText([result]), id);
           autoSteps.current = 0;
           void followUpRef.current();
         })();

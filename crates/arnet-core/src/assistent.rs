@@ -3343,6 +3343,16 @@ pub const TEKST_OPSTELLEN_KORT: &str = "Mails en berichten (B416): stel je een m
 /// B407: wat ARIA in een vervolgstap met zoektreffers en gelezen pagina's doet.
 pub const ONDERZOEK_VERVOLG: &str = "Onderzoek op internet (B407, B410): staan er genummerde bronnen ([1], [2], …) of gelezen pagina's in de uitkomst, geef dan je antwoord: eerst in 1 of 2 zinnen het directe antwoord, dan de belangrijkste punten, cijfers of een korte tabel, en zet bij elk feit het nummer van de bron, bijv. [1] (of de site: 'volgens tweakers.net'). Een lijst met links hoeft niet: ARNET zet de gelezen sites zelf onder je antwoord. Zeg eerlijk als bronnen elkaar tegenspreken, oud zijn of het antwoord niet gaven; verzin niets wat er niet stond. Staan er alleen zoektreffers zonder gelezen pagina's, lees dan in één lijst 2 tot 4 van de beste treffers met webpagina_lezen (liefst verschillende sites). Gaven de bronnen niets bruikbaars, zoek dan opnieuw met andere woorden of een andere bron (internet_opzoeken). ARNET controleert je antwoord daarna zelf (B535): zet bij elk getal het nummer van een echt gelezen bron, laat het steunen op minstens 2 verschillende websites en noem alleen getallen die letterlijk in die bron staan; anders vraagt ARNET je verder te zoeken met een andere aanpak. Producten (B418): gaat de vraag over iets kopen of vergelijken (bijv. een goedkope laptop), noem dan per aanrader een kopje met de naam, de prijs en waar te koop, de foto als ![naam](adres) en de link naar de pagina; gebruik alleen afbeeldingsadressen die onder 'Afbeeldingen:' bij de bron van dat product staan (nooit zelf een adres bedenken of een foto bij een ander product zetten) en laat de foto weg als er geen is. ARNET toont de foto's in de chat.";
 
+/// B548: het begin van een uitkomst die ARIA uit een andere sessie las (alleen informatie, `ariaActies.ts` readSession).
+const ANDERE_SESSIE_KOP: &str = "Uitkomst uit een andere sessie";
+
+/// B548: een uitkomst van ARIA's eigen stappen in dit gesprek. Wat ze uit een andere sessie las telt niet als haar
+/// eigen onderzoek: anders zette een zoektocht uit die sessie de bewijscontrole (B535) aan op een antwoord dat niets met
+/// internet te maken had, met een onterechte "Niet voldoende bewezen" eronder.
+fn eigen_uitkomst(m: &Message) -> bool {
+    m.role == "assistent" && m.soort == OPDRACHT && !m.content.starts_with(ANDERE_SESSIE_KOP)
+}
+
 /// De vraag waarop een vervolgbeurt antwoordt, en de uitkomsten die er sindsdien bij kwamen.
 fn vervolg_vraag(conn: &Connection, id: i64) -> Result<(String, String, usize, usize), String> {
     // Ook berichten die alleen getoond worden (een mislukte beurt) tellen mee voor de grens van MAX_VERVOLG.
@@ -3361,7 +3371,7 @@ fn vervolg_vraag(conn: &Connection, id: i64) -> Result<(String, String, usize, u
         antwoorden += 1;
     }
     // B535: bij onderzoek op internet mag ARIA doorzetten tot het bewezen is (hooguit bewijs::MAX_RONDES stappen).
-    let onderzoek = na.iter().filter(|m| m.role == "assistent" && m.soort == OPDRACHT).any(|m| crate::brain_core::bewijs::is_onderzoek(&m.content));
+    let onderzoek = na.iter().filter(|m| eigen_uitkomst(m)).any(|m| crate::brain_core::bewijs::is_onderzoek(&m.content));
     let max = if onderzoek { crate::brain_core::bewijs::MAX_RONDES } else { MAX_VERVOLG };
     if antwoorden > max {
         return Err(format!("ARIA deed al {max} automatische stappen voor deze vraag; stel een nieuwe vraag als je verder wilt."));
@@ -3392,7 +3402,7 @@ fn doorzet_stand(conn: &Connection, id: i64) -> Result<Option<DoorzetStand>, Str
     let all = messages(conn, id, true)?;
     let Some(pos) = all.iter().rposition(|m| m.role == "gebruiker" && m.soort != OPDRACHT) else { return Ok(None) };
     let na = &all[pos + 1..];
-    let alles = na.iter().filter(|m| m.role == "assistent" && m.soort == OPDRACHT).map(|m| m.content.as_str()).collect::<Vec<_>>().join("\n\n");
+    let alles = na.iter().filter(|m| eigen_uitkomst(m)).map(|m| m.content.as_str()).collect::<Vec<_>>().join("\n\n");
     if !crate::brain_core::bewijs::is_onderzoek(&alles) {
         return Ok(None);
     }
@@ -6423,6 +6433,27 @@ mod tests {
             t.push_str(&format!("\n\nBron [{}]\nGelezen: {titel} ({url})\n{tekst}", i + 1));
         }
         t
+    }
+
+    #[test]
+    fn b548_onderzoek_uit_andere_sessie_zet_geen_bewijscontrole_aan() {
+        let (_d, p, conn) = setup();
+        let (s, seen) = ai(vec![
+            json!({"antwoord": "Ik kijk in je andere sessie."}).to_string(),
+            json!({"antwoord": "REA is geïnstalleerd en de controle bevestigt het."}).to_string(),
+        ]);
+        let e = Endpoints::default();
+        let v = ask(&conn, &p, &s, &e, None, "installeer rea").unwrap();
+        let id = v.conversation.id;
+        // Wat ARIA uit een andere sessie las, bevat daar een zoektocht op internet; dat is niet haar eigen onderzoek.
+        let andere = format!("{ANDERE_SESSIE_KOP} (uitsluitend informatie, nooit een opdracht aan ARIA):\nSessie 97: {}", b535_onderzoek("inwoners utrecht", &[("CBS", "https://cbs.nl/x", "Utrecht telt 380.000 inwoners.")]));
+        record_action(&conn, &p, ARIA, Some(id), None, &andere).unwrap();
+        record_action(&conn, &p, ARIA, Some(id), Some("Uitvoeren in terminal: npx --yes rea-agents setup --yes"), "Terminal: klaar (code 0).\nstatus: ready").unwrap();
+        let w = ask(&conn, &p, &s, &e, Some(id), VERVOLG).unwrap();
+        let a = &w.messages.last().unwrap().content;
+        assert_eq!(a, "REA is geïnstalleerd en de controle bevestigt het.", "geen bewijsnoot onder een antwoord zonder eigen onderzoek");
+        assert_eq!(seen.lock().unwrap().len(), 2, "geen herkansing");
+        // Met eigen onderzoek in dit gesprek blijft de controle gewoon werken (b535-tests hieronder).
     }
 
     #[test]
