@@ -682,6 +682,26 @@ fn agent_apply_preset(agent_id: Option<String>, preset: String) -> Result<arnet_
     }
 }
 
+/// B514: een agent instellen vanuit de chat met ARIA. Zonder `confirmed` alleen laten zien wat er verandert; met
+/// `confirmed` (de knop Bevestigen) via dezelfde route als het scherm Agents (nieuwe versie, terug te zetten).
+#[tauri::command]
+fn aria_agent_wijzigen(agent: String, change: arnet_core::aria_instellingen::Wijziging, confirmed: bool) -> Result<arnet_core::aria_instellingen::Uitkomst, String> {
+    let c = conn()?;
+    if confirmed {
+        arnet_core::aria_instellingen::toepassen(&c, &paths()?, &agent, &change)
+    } else {
+        arnet_core::aria_instellingen::plan(&c, &agent, &change)
+    }
+}
+
+/// B514 stap 3: de opdracht om ontbrekende Shopify-rechten aan te zetten (maakt nog geen werk; dat doet de app via
+/// `work_create`, zoals bij elke opdracht van ARIA aan een agent).
+#[tauri::command]
+fn aria_shopify_recht_opdracht(rechten: Vec<String>) -> Result<arnet_core::winkelrechten::RechtOpdracht, String> {
+    let p = paths()?;
+    arnet_core::winkelrechten::shopify_recht_opdracht(&conn()?, &store::load_settings(&p)?, &rechten)
+}
+
 #[tauri::command]
 fn agents_use_default_model(replace_overrides: bool) -> Result<arnet_core::agentbeheer::BulkResult, String> {
     arnet_core::agentbeheer::use_default_model_for_all(&conn()?, &paths()?, &store::load_settings(&paths()?)?, replace_overrides, agentconfig::USER)
@@ -3500,6 +3520,8 @@ pub fn run() {
             agents_overview,
             agent_presets,
             agent_apply_preset,
+            aria_agent_wijzigen,
+            aria_shopify_recht_opdracht,
             agents_use_default_model,
             agents_invalid_models,
             ai_register_overview,

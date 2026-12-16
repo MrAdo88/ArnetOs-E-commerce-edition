@@ -383,7 +383,7 @@ pub const TOOLS: [Tool; 100] = [
         id: "winkel.rechten",
         category: "winkel",
         op: "lezen",
-        description: "Welke rechten ARNET per gekoppelde winkel heeft (lezen, prijs, voorraad, publiceren): ja, nee of onbekend, en wat er ontbreekt. Gebruik dit vóór je een wijziging voorstelt",
+        description: "Welke rechten ARNET per gekoppelde winkel heeft (lezen, prijs, voorraad, publiceren): ja, nee of onbekend, en wat er ontbreekt. Gebruik dit vóór je een wijziging voorstelt. Ontbreekt een recht, stop dan NIET: zet het voorstel toch klaar. ARNET voert het pas uit als de gebruiker het goedkeurt én het recht er is (tot dan staat het op \"wacht op recht\"); noem in je uitkomst welk recht ontbreekt",
         input: r#"{}"#,
     },
     // B222: aanvulvoorstel bij lage voorraad (rekent alleen; ARNET bestelt nooit).
@@ -3378,7 +3378,9 @@ fn run_tool_inner(conn: &Connection, paths: &Paths, settings: &Settings, endpoin
             let list = |k: &str| input[k].as_array().map(|a| a.iter().filter_map(|v| v.as_str().map(str::to_string)).collect::<Vec<_>>()).unwrap_or_default();
             let price = input["prijs"].as_str().map(str::to_string).or_else(|| input["prijs"].as_f64().map(|f| format!("{f:.2}"))).unwrap_or_default();
             let a = crate::shopify_schrijven::propose_product(conn, paths, settings, &item.agent_id, text(input, "titel"), text(input, "beschrijving"), &price, &list("fotos"), &list("labels"))?;
-            Ok(format!("Voorstel \"{}\" wacht op goedkeuring (goedkeuring #{}); er is nog niets naar Shopify gegaan", a.title, a.approval_id))
+            let missing = crate::winkelrechten::bekend_ontbrekend(conn, crate::winkelrechten::shopify_nodig(crate::shopify_schrijven::KIND))?;
+            let note = if missing.is_empty() { String::new() } else { format!(". Let op: de Shopify-koppeling mist nog het recht {}; na goedkeuring wacht dit tot dat recht er is en gaat het daarna vanzelf door", missing.join(", ")) };
+            Ok(format!("Voorstel \"{}\" wacht op goedkeuring (goedkeuring #{}); er is nog niets naar Shopify gegaan{note}", a.title, a.approval_id))
         }
         "winkel.aanvullen" => crate::aanvullen::text(conn),
         "winkel.rechten" => crate::winkelrechten::text(conn, settings),

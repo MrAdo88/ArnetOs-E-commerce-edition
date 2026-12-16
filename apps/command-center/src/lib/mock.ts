@@ -75,6 +75,9 @@ import type {
   TeamSuggestion,
   NewInvoice,
   AgentBulkResult,
+  AgentWijziging,
+  AgentWijzigingUitkomst,
+  ShopifyRechtOpdracht,
   AiRegisterEntry,
   ModelReassignment,
   AgentConfig,
@@ -6080,6 +6083,76 @@ Map: ${folder ?? "~"}
         out.changed.push(a.name);
       }
       return out;
+    },
+    // B514: zelfde regels als crates/arnet-core/src/aria_instellingen.rs (betalen nooit vanuit de chat).
+    async ariaAgentWijzigen(agentQuery: string, change: AgentWijziging, confirmed: boolean): Promise<AgentWijzigingUitkomst> {
+      const kern = (t: string) => t.toLowerCase().replace(/[-_]/g, " ").split(/\s+/).filter((w) => w && !["de", "het", "mijn", "onze", "agent", "agents", "the", "my"].includes(w)).join(" ");
+      const q = kern(agentQuery);
+      if (!q) throw "Noem de agent die je wilt aanpassen";
+      const team = agents.filter((a) => a.status === "actief" || a.status === "gepauzeerd");
+      const exact = team.filter((a) => kern(a.id) === q || kern(a.name) === q);
+      const hits = exact.length ? exact : team.filter((a) => kern(a.name).includes(q) || kern(a.id).includes(q));
+      if (hits.length === 0) throw `Ik vond geen agent "${agentQuery}". In je team: ${team.map((a) => a.name).join(", ")}`;
+      if (hits.length > 1) throw `Meerdere agents passen bij "${agentQuery}": ${hits.map((a) => a.name).join(", ")}. Noem de volledige naam`;
+      const a = hits[0];
+      const st = agentStore(a.id);
+      const cfg = st.current.config;
+      const text = (tools: Record<string, string[]>) => Object.entries(sortTools(tools)).filter(([, o]) => o.length).map(([t, o]) => `${t}: ${o.join(", ")}`).join(" · ") || "geen";
+      const modelText = (p: string, m: string) => (p === "standaard" || !p ? "het model uit Instellingen" : `${p} ${m}`.trim());
+      let wat = "";
+      let nu = "";
+      let straks = "";
+      let save: (() => Promise<unknown>) | null = null;
+      if (change.soort === "recht") {
+        if (change.gereedschap === "geld" || change.handeling === "betalen") throw `Het recht om te betalen zet ik niet vanuit de chat. Dat doe je zelf bij Agents → ${a.name} → Rechten, met een harde limiet; zo blijft geld uitgeven altijd jouw eigen keuze`;
+        const tools = structuredClone(cfg.tools) as Record<string, string[]>;
+        const ops = tools[change.gereedschap] ?? [];
+        tools[change.gereedschap] = change.aan ? (ops.includes(change.handeling) ? ops : [...ops, change.handeling]) : ops.filter((o) => o !== change.handeling);
+        if (!tools[change.gereedschap].length) delete tools[change.gereedschap];
+        wat = change.aan ? `Geeft het recht "${change.gereedschap}: ${change.handeling}" aan ${a.name}` : `Haalt het recht "${change.gereedschap}: ${change.handeling}" weg bij ${a.name}`;
+        nu = text(cfg.tools);
+        straks = text(tools);
+        save = () => api.agentSettingsSave(a.id, { ...structuredClone(cfg), tools }, `recht ${change.gereedschap}: ${change.handeling} ${change.aan ? "aan" : "uit"}`);
+      } else if (change.soort === "profiel") {
+        const pre = mockPresets(a, cfg.tools);
+        const p = change.profiel.toLowerCase();
+        const tools = p === "beperkt" ? pre.limited : p === "ontwikkelaar" ? pre.developer : pre.recommended;
+        wat = `Zet de rechten van ${a.name} op ${p === "beperkt" ? "Beperkt" : p === "ontwikkelaar" ? "Ontwikkelaar" : "Aanbevolen"}`;
+        nu = text(cfg.tools);
+        straks = text(tools);
+        save = () => api.agentApplyPreset(a.id, p === "beperkt" ? "beperkt" : p === "ontwikkelaar" ? "ontwikkelaar" : "aanbevolen");
+      } else {
+        const provider = ["instellingen", "standaard", "default"].includes(change.aanbieder.toLowerCase()) ? "standaard" : change.aanbieder.toLowerCase();
+        if (provider !== "standaard" && !change.model.trim()) throw "Noem ook het model (bijvoorbeeld claude-opus-5-5)";
+        const model = provider === "standaard" ? "" : change.model.trim();
+        wat = `Zet het AI-model van ${a.name} op ${modelText(provider, model)}`;
+        nu = modelText(cfg.model.primary.provider, cfg.model.primary.model);
+        straks = modelText(provider, model);
+        save = () => api.agentSettingsSave(a.id, { ...structuredClone(cfg), model: { ...cfg.model, primary: { provider, model } } }, provider === "standaard" ? "model uit Instellingen" : `eigen model: ${provider} ${model}`);
+      }
+      const out = { agent_id: a.id, agent: a.name, wat, nu, straks, verandert: nu !== straks };
+      if (confirmed && out.verandert) {
+        if (stop.active) throw "De noodstop staat aan: ARIA voert nu niets uit buiten ARNET";
+        await save();
+      }
+      return out;
+    },
+    // B514 stap 3: zelfde regels als winkelrechten::shopify_recht_opdracht (de demo heeft geen echte winkel).
+    async ariaShopifyRechtOpdracht(rechten: string[]): Promise<ShopifyRechtOpdracht> {
+      const ok = ["read_products", "read_orders", "read_inventory", "write_products", "write_inventory"];
+      const lijst = [...new Set(rechten.map((r) => r.trim().toLowerCase()).filter(Boolean))];
+      const bad = lijst.find((r) => !ok.includes(r));
+      if (bad) throw `Het recht ${bad} zet ARIA niet aan; ARNET gebruikt alleen ${ok.join(", ")}`;
+      const gekozen = lijst.length ? lijst : ["write_products"];
+      const kan = (id: string) => {
+        const b = agentStore(id).current.config.tools.bestanden ?? [];
+        return b.includes("lezen") && b.includes("uitvoeren");
+      };
+      const team = agents.filter((a) => a.status === "actief" || a.status === "gepauzeerd");
+      const a = team.find((x) => x.id === "shopify" && kan(x.id)) ?? team.find((x) => kan(x.id));
+      if (!a) throw "Geen agent in je team mag programma's bedienen. Zeg bijvoorbeeld: 'geef de Shopify-agent het recht bestanden uitvoeren' en vraag het daarna opnieuw";
+      const l = gekozen.join(", ");
+      return { agent_id: a.id, agent: a.name, rechten: gekozen, titel: `Shopify-recht ${l} aanzetten`, beschrijving: `Zet in het Shopify Dev Dashboard de rechten ${l} aan voor de app van ARNET (demo).` };
     },
     // Modelregister (B208/B213): zelfde regels als crates/arnet-core/src/modelregister.rs en agentbeheer.rs.
     // De demo heeft geen echte verbinding: een gekoppelde AI is hier dus nooit "gecontroleerd en werkt".

@@ -1227,6 +1227,73 @@ describe("ARIA-acties (B102)", () => {
     expect(parseAriaCommand("open link 1", PAGES_ALL, t, bmCtx)?.[0]).toMatchObject({ type: "followLink", index: 0 });
   });
 
+  it("B514: agent instellen vanuit de chat: eerst nu → straks, pas na Bevestigen bewaard, betalen nooit", async () => {
+    const backend = createMockBackend();
+    const t = await backend.ariaTargets();
+    const p = (text: string) => parseAriaCommand(text, PAGES_ALL, t);
+    const d = deps(backend);
+
+    expect(p("stel agent Shopify in recht apps schrijven aan")).toEqual([
+      { type: "agentSetting", agent: "Shopify", change: { soort: "recht", gereedschap: "apps", handeling: "schrijven", aan: true } },
+    ]);
+    expect(p("stel agent shopify in profiel beperkt")).toEqual([{ type: "agentSetting", agent: "shopify", change: { soort: "profiel", profiel: "beperkt" } }]);
+    expect(p("stel agent shopify in model anthropic claude-opus-5-5")).toEqual([
+      { type: "agentSetting", agent: "shopify", change: { soort: "model", aanbieder: "anthropic", model: "claude-opus-5-5" } },
+    ]);
+
+    const voor = (await backend.agentsOverview()).find((a) => a.id === "shopify")!;
+    expect(voor.tools.web ?? []).not.toContain("lezen");
+    const [ask] = await runAriaSteps(p("stel agent shopify in recht web lezen aan")!, d);
+    expect(ask.outcome).toBe("onbekend");
+    expect(ask.message).toMatch(/Nu: .*\nStraks: .*web: lezen/);
+    expect(ask.confirm).toEqual({ kind: "agentSetting", agent: "shopify", change: { soort: "recht", gereedschap: "web", handeling: "lezen", aan: true } });
+    expect((await backend.agentsOverview()).find((a) => a.id === "shopify")!.tools.web ?? []).not.toContain("lezen");
+    const done = await confirmAction(backend, ask.confirm!);
+    expect(done.ok).toBe(true);
+    expect((await backend.agentsOverview()).find((a) => a.id === "shopify")!.tools.web).toContain("lezen");
+
+    // Staat al zo: niets te bevestigen.
+    const [again] = await runAriaSteps(p("stel agent shopify in recht web lezen aan")!, d);
+    expect(again.outcome).toBe("gelukt");
+    expect(again.confirm).toBeUndefined();
+
+    // Betalen nooit vanuit de chat; onbekende agent eerlijk.
+    const [geld] = await runAriaSteps(p("stel agent shopify in recht geld betalen aan")!, d);
+    expect(geld.outcome).toBe("geblokkeerd");
+    expect(geld.message).toMatch(/betalen/);
+    const [onbekend] = await runAriaSteps(p("stel agent nepagent in profiel beperkt")!, d);
+    expect(onbekend.outcome).toBe("geblokkeerd");
+    expect(onbekend.message).toMatch(/In je team/);
+  });
+
+  it("B514 stap 3: een agent zet een ontbrekend Shopify-recht aan (eerst moet een agent mogen bedienen)", async () => {
+    const backend = createMockBackend();
+    const t = await backend.ariaTargets();
+    const p = (text: string) => parseAriaCommand(text, PAGES_ALL, t);
+    const d = deps(backend);
+    expect(p("regel shopify rechten write_products")).toEqual([{ type: "shopifyRights", rights: ["write_products"] }]);
+    expect(p("regel shopify rechten")).toEqual([{ type: "shopifyRights", rights: [] }]);
+
+    // De Shopify-agent mag nog niet bedienen: een andere agent die dat wel mag, pakt het op.
+    const [ander] = await runAriaSteps(p("regel shopify rechten write_products")!, d);
+    expect(ander.outcome).toBe("gelukt");
+    expect((await backend.workList()).find((x) => x.id === ander.work)!.agent_id).not.toBe("shopify");
+
+    for (const h of ["lezen", "uitvoeren"]) {
+      const [ask] = await runAriaSteps(p(`stel agent shopify in recht bestanden ${h} aan`)!, d);
+      if (ask.confirm) await confirmAction(backend, ask.confirm);
+    }
+    const [ok] = await runAriaSteps(p("regel shopify rechten write_products")!, d);
+    expect(ok.outcome).toBe("gelukt");
+    expect(ok.work).toBeGreaterThan(0);
+    const w = (await backend.workList()).find((x) => x.id === ok.work)!;
+    expect(w.agent_id).toBe("shopify");
+    expect(w.title).toMatch(/write_products/);
+
+    const [fout] = await runAriaSteps(p("regel shopify rechten write_orders")!, d);
+    expect(fout.outcome).toBe("geblokkeerd");
+  });
+
   it("B251: automatische routines en geplande automatiseringen pauzeren/hervatten altijd met bevestiging", async () => {
     const backend = createMockBackend();
     const t = await backend.ariaTargets();

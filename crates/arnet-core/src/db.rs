@@ -1931,8 +1931,32 @@ CREATE TABLE IF NOT EXISTS afwijs_patronen (
 );
 ";
 
+/// V88 (B514): een goedgekeurde winkelactie kan wachten tot de winkel het nodige recht geeft (`wacht_op_recht`).
+/// SQLite kan een CHECK niet aanpassen: de tabel wordt opnieuw gemaakt met dezelfde kolommen en gegevens.
+pub const SCHEMA_V88: &str = "
+CREATE TABLE app_actions_new (
+    id          INTEGER PRIMARY KEY,
+    app         TEXT NOT NULL,
+    kind        TEXT NOT NULL,
+    title       TEXT NOT NULL,
+    payload     TEXT NOT NULL,
+    status      TEXT NOT NULL CHECK (status IN ('wacht_op_goedkeuring', 'bezig', 'gedaan', 'mislukt', 'onzeker', 'afgewezen', 'wacht_op_recht')),
+    due_at      TEXT,
+    result      TEXT,
+    error       TEXT,
+    approval_id INTEGER NOT NULL UNIQUE REFERENCES approvals(id),
+    task_id     INTEGER NOT NULL REFERENCES tasks(id),
+    created_at  TEXT NOT NULL,
+    updated_at  TEXT NOT NULL
+);
+INSERT INTO app_actions_new (id, app, kind, title, payload, status, due_at, result, error, approval_id, task_id, created_at, updated_at)
+SELECT id, app, kind, title, payload, status, due_at, result, error, approval_id, task_id, created_at, updated_at FROM app_actions;
+DROP TABLE app_actions;
+ALTER TABLE app_actions_new RENAME TO app_actions;
+";
+
 /// Nieuwste databaseversie.
-pub const LATEST: i64 = 87;
+pub const LATEST: i64 = 88;
 
 const SCHEMA_V46: &str = "
 CREATE TABLE IF NOT EXISTS todos (
@@ -2365,6 +2389,9 @@ fn migrate_locked(conn: &Connection) -> Result<(), String> {
         add_column_once(conn, "approvals", "reject_reason", "TEXT")?;
         add_column_once(conn, "approvals", "reject_note", "TEXT")?;
         conn.execute_batch(&format!("{SCHEMA_V87} PRAGMA user_version = 87;")).map_err(err)?;
+    }
+    if version < 88 {
+        conn.execute_batch(&format!("{SCHEMA_V88} PRAGMA user_version = 88;")).map_err(err)?;
     }
     Ok(())
 }

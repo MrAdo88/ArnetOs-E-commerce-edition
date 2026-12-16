@@ -338,6 +338,9 @@ import type {
   BusinessProposed,
   BusinessRule,
   ShopVariant,
+  AgentWijziging,
+  AgentWijzigingUitkomst,
+  ShopifyRechtOpdracht,
 } from "./types";
 
 export * from "./rules";
@@ -833,6 +836,10 @@ export interface Backend {
   agentPresets(agentId: string): Promise<AgentPresets>;
   /** Rechtenvoorkeuze voor één agent, of (agentId null) voor het hele team. Het geldrecht blijft zoals het was. */
   agentApplyPreset(agentId: string | null, preset: "aanbevolen" | "beperkt" | "ontwikkelaar"): Promise<AgentBulkResult>;
+  /** B514: agent instellen vanuit de chat. Zonder `confirmed` alleen laten zien wat er verandert. */
+  ariaAgentWijzigen(agent: string, change: AgentWijziging, confirmed: boolean): Promise<AgentWijzigingUitkomst>;
+  /** B514 stap 3: opdracht om ontbrekende Shopify-rechten aan te zetten (maakt nog geen werk). */
+  ariaShopifyRechtOpdracht(rechten: string[]): Promise<ShopifyRechtOpdracht>;
   /** Eén model voor alle agents: iedereen volgt de AI uit Instellingen. Eigen keuzes blijven, tenzij replaceOverrides. */
   agentsUseDefaultModel(replaceOverrides: boolean): Promise<AgentBulkResult>;
   /** Agents met een AI die niet gekoppeld is, met het voorstel waar ze naartoe kunnen. Verandert niets. */
@@ -1622,6 +1629,8 @@ export const tauriBackend: Backend = {
   agentsOverview: () => invoke("agents_overview"),
   agentPresets: (agentId) => invoke("agent_presets", { agentId }),
   agentApplyPreset: (agentId, preset) => invoke("agent_apply_preset", { agentId, preset }),
+  ariaAgentWijzigen: (agent, change, confirmed) => invoke("aria_agent_wijzigen", { agent, change, confirmed }),
+  ariaShopifyRechtOpdracht: (rechten) => invoke("aria_shopify_recht_opdracht", { rechten }),
   agentsUseDefaultModel: (replaceOverrides) => invoke("agents_use_default_model", { replaceOverrides }),
   agentsInvalidModels: () => invoke("agents_invalid_models"),
   agentsRepairModels: () => invoke("agents_repair_models"),

@@ -287,6 +287,9 @@ impl From<String> for Step {
     }
 }
 
+/// B514: zo vaak (minuten) leest ARNET de winkelrechten opnieuw zolang er een actie op een recht wacht.
+const RECHTEN_OPNIEUW_MINUTEN: i64 = 2;
+
 fn run(conn: &Connection, paths: &Paths, opts: &Options, report: &mut Report) -> Result<(), Step> {
     guard(paths)?;
     let settings = load_settings(paths)?;
@@ -333,6 +336,16 @@ fn run(conn: &Connection, paths: &Paths, opts: &Options, report: &mut Report) ->
     growth_content::step(conn)?;
     ad_actions::step(conn)?;
     crate::apps::step(conn, paths)?;
+    // B514: acties die op een winkelrecht wachten. Hooguit elke paar minuten de rechten opnieuw lezen (alleen lezen);
+    // is het recht er nu, dan gaan ze vanzelf door.
+    if !crate::apps::waiting_for_rights(conn)?.is_empty() {
+        guard(paths)?;
+        let last = crate::winkelrechten::laatst_gecontroleerd(conn)?.unwrap_or_default();
+        if last < crate::store::minutes_ago(RECHTEN_OPNIEUW_MINUTEN) {
+            let _ = crate::winkelrechten::check(conn, &settings);
+        }
+        report.executed += crate::apps::resume_waiting(conn, paths, &|app| crate::apps_gebruik::performer(&settings, &opts.endpoints, app))?;
+    }
     // TikTok verwerkt video's na het uploaden; elke paar minuten navragen of ze geplaatst zijn.
     if growth_channels::poll_due(conn)? {
         guard(paths)?;

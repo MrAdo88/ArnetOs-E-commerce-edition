@@ -381,7 +381,7 @@ const fn h(soort: &'static str, beschrijving: &'static str) -> Handeling {
 }
 
 /// Het register van ARIA's handelingen. Wat hier niet staat, kan ARIA niet aanvragen.
-const ARIA_HANDELINGEN: [Handeling; 26] = [
+const ARIA_HANDELINGEN: [Handeling; 28] = [
     h("website_openen", "Een website openen in je browser (alleen http(s), geen adressen in je eigen netwerk)"),
     h("zoeken_op_internet", "Een zoekpagina openen in je browser"),
     h("web_zoeken", "Op internet zoeken en de resultaten laten zien"),
@@ -442,6 +442,18 @@ const ARIA_HANDELINGEN: [Handeling; 26] = [
         verandert: false,
         bevestiging: true,
     },
+    // B514: een agent instellen (recht, profiel of AI-model). Alleen een voorstel: de chat toont nu → straks en wacht op
+    // Bevestigen; betalen verandert ARIA nooit (`aria_instellingen`).
+    Handeling {
+        soort: "agent_instellen",
+        beschrijving: "Een recht, het rechtenprofiel of het AI-model van een agent aanpassen (er gebeurt niets zonder jouw klik op Bevestigen; betalen nooit)",
+        risico: "midden",
+        verandert: false,
+        bevestiging: true,
+    },
+    // B514 stap 3: een agent zet een ontbrekend Shopify-recht aan in het Dev Dashboard (computerbediening met één goedkeuring;
+    // inloggen en het akkoord van Shopify doet de gebruiker zelf).
+    h("shopify_recht_regelen", "Een agent een ontbrekend Shopify-recht laten aanzetten in het Shopify Dev Dashboard"),
 ];
 
 /// Alle handelingen die ARIA kan aanvragen (voor het gereedschapsregister).
@@ -541,7 +553,7 @@ const fn s(soort: &'static str, deur: &'static [&'static str], bevestigen: bool,
     AriaStap { soort, deur, bevestigen, bij_noodstop }
 }
 
-pub const ARIA_STAPPEN: [AriaStap; 74] = [
+pub const ARIA_STAPPEN: [AriaStap; 76] = [
     s("app", &["navigeren"], false, false),
     s("approvalDecide", &["arnet"], false, true),
     s("approvalList", &["arnet"], false, true),
@@ -560,6 +572,8 @@ pub const ARIA_STAPPEN: [AriaStap; 74] = [
     s("briefingShow", &["arnet"], false, false),
     s("browserNav", &["navigeren"], false, false),
     s("businessPause", &["arnet"], true, false),
+    s("agentSetting", &["arnet"], true, false),
+    s("shopifyRights", &["opdrachten"], false, false),
     s("campaigns", &["arnet"], false, false),
     s("capabilities", &["arnet"], false, false),
     s("close", &["beheren"], true, false),
@@ -1129,6 +1143,8 @@ mod tests {
             "bestand_lezen" => json!({"soort": soort, "naam": "offerte.docx"}),
             "webpagina_lezen" => json!({"soort": soort, "url": "https://example.org/blog"}),
             "eerdere_gesprekken_zoeken" => json!({"soort": soort, "vraag": "retourbeleid"}),
+            "agent_instellen" => json!({"soort": soort, "agent": "Shopify", "gereedschap": "apps", "actie": "schrijven", "aan": true}),
+            "shopify_recht_regelen" => json!({"soort": soort, "rechten": ["write_products"]}),
             _ => json!({"soort": soort}),
         };
         // Codewijziging en terminalopdracht zijn voorstellen met een eigen veld (`read_code_edit`, `read_terminal`).
