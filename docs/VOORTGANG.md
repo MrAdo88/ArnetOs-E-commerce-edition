@@ -26,6 +26,13 @@ Legenda: ✅ klaar · 🔄 bezig · ⏳ nog niet gestart · ⛔ geblokkeerd
 - **Twee valkuilen opgelost:** `llama-cpp-python` 0.3.30 en 0.3.38 gebruiken AVX-512 en stoppen op een i7-10510U meteen (`0xc000001d`); 0.3.18 gebruikt alleen AVX2. En VoXtream3 eiste een los `espeak-ng`-programma; ARNET gebruikt nu de espeak-ng-bibliotheek die in `espeakng-loader` zit.
 - **Gemeten op deze laptop (processor 100% bezet door andere builds):** model laden 120 s, daarna 56–76 s per zin van 2–5 s geluid. Whisper verstond de proefzin goed ("Hallo, ik ben Arya. Deze stem werkt."). VoXtream3 is hier dus veel trager dan Piper of Supertonic 3; eerder geschikt voor voice-overs dan voor snelle gesprekken.
 
+## Vast zakelijk rekengereedschap `rekenen.zakelijk` & ARIA-voorberekening (B511) (15-12)
+
+✅ Gebouwd en lokaal met Rust-kerntests & `clippy` getest (één brein B208, geen databasewijziging, geen netwerk, € 0, 0% rekenfout; live gebruik in de gebouwde Windows desktop-app wacht op proef door de founder).
+- **Nieuwe rekenmodule (`crates/arnet-core/src/rekenen.rs`):** vaste, deterministische berekeningen voor **marge** (incl./excl. btw, directe kosten, betaalkosten), **break-even ROAS & CPA**, **btw terugrekenen/optellen**, **bundelmarge**, **herbestelpunt & voorraadmarge**, **cashflow-buffer (maanden)** en **orderkorting**. Gokt nooit een btw-tarief en deelt nooit door nul.
+- **Gereedschap `rekenen.zakelijk` (`werk.rs`, `evaluatie.rs`, `capabilities.rs`):** beschikbaar voor elke specialistische agent (ook zonder extra rechten, in proefritten en bij lokaal herstel; noodstop blijft altijd gelden).
+- **Directe voorberekening voor ARIA (`brain_core/feiten.rs`, `geheugen.rs`):** als je ARIA een ondubbelzinnige ondernemersrekensom met eigen cijfers vraagt (zoals marge incl. 21% btw, break-even ROAS excl. btw, bundelmarge, herbestelpunt, buffermaanden of korting met €-bedrag), rekent ARNET die eerst zelf exact uit en geeft de uitkomsten mee in `Feiten uit ARNET:`. Echte belasting-/regelvragen blijven strikt achter de Fase 5-nacontrole.
+
 ## Dark Horse-nulmeting: 7B vs 14B & live rollen-routetest (B510, ARNET-modellen fase 7) (15-12)
 
 ✅ Gemeten op de eigen laptop (72 lokale modelaanroepen op 100% processor + live `arnet_rollen_real_model`, € 0, `ai_local_only = true`; nog geen Dark Horse-model getraind of uitgebracht).
