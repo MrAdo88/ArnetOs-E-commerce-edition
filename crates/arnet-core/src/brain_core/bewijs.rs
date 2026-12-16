@@ -1,4 +1,4 @@
-//! B511: doorzetten tot het bewezen is (ARIA "niet opgeven", fase 1).
+//! B517: doorzetten tot het bewezen is (ARIA "niet opgeven", fase 1).
 //!
 //! Na een antwoord op onderzoek op internet controleert ARNET zelf, niet het taalmodel, of het antwoord
 //! **voldoende bewezen** is. Meetbaar, zonder netwerk of model:
@@ -337,7 +337,7 @@ pub fn beoordeel(antwoord: &str, bronnen: &[Bewijsbron], vraag: &str) -> Oordeel
 pub fn herkansing(oordeel: &Oordeel, geprobeerd: &[String], ronde: usize) -> String {
     let lijst = if geprobeerd.is_empty() { "(nog geen)".to_string() } else { geprobeerd.iter().map(|q| format!("\"{q}\"")).collect::<Vec<_>>().join(", ") };
     format!(
-        "--- ARNET-controle (B511): je antwoord hierboven is NOG NIET voldoende bewezen; het gaat nog niet naar de gebruiker. \
+        "--- ARNET-controle (B517): je antwoord hierboven is NOG NIET voldoende bewezen; het gaat nog niet naar de gebruiker. \
 Ontbreekt: {}. Al geprobeerde zoekvragen (niet herhalen, ook niet in een andere volgorde): {lijst}. Dit wordt ronde {} van hooguit {MAX_RONDES}. \
 Bedenk een ANDERE aanpak dan hiervoor: andere zoekwoorden, de taal waarin de beste bronnen schrijven (vaak Engels), een officiële bron, \
 Wikipedia of de site van de maker, of lees een specifieke pagina dieper met webpagina_lezen. Geef nu een \"handeling\" (internet_opzoeken \
@@ -380,7 +380,7 @@ Bron [3]\nForum (https://forum.example.org/x)\n(alleen het zoekfragment; de pagi
     }
 
     #[test]
-    fn b511_bronnen_lezen_uit_de_uitkomst() {
+    fn b517_bronnen_lezen_uit_de_uitkomst() {
         let b = bronnen_uit(&uitkomst());
         assert_eq!(b.len(), 3);
         assert_eq!((b[0].nr, b[0].gelezen, b[0].site().as_str()), (Some(1), true, "tweakers.net"));
@@ -395,7 +395,7 @@ Bron [3]\nForum (https://forum.example.org/x)\n(alleen het zoekfragment; de pagi
     }
 
     #[test]
-    fn b511_bewezen_antwoord_met_twee_sites_en_kloppende_getallen() {
+    fn b517_bewezen_antwoord_met_twee_sites_en_kloppende_getallen() {
         let a = "De iPhone 17 kost in Nederland € 969 [1][2].\n- 512 GB: € 1.219 [2]";
         let o = beoordeel(a, &bronnen_uit(&uitkomst()), "wat kost de iphone 17?");
         assert!(o.voldoende, "{:?}", o.ontbreekt);
@@ -407,7 +407,7 @@ Bron [3]\nForum (https://forum.example.org/x)\n(alleen het zoekfragment; de pagi
     }
 
     #[test]
-    fn b511_onbewezen_gevallen_zeggen_wat_ontbreekt() {
+    fn b517_onbewezen_gevallen_zeggen_wat_ontbreekt() {
         let b = bronnen_uit(&uitkomst());
         // Getal dat niet in de bron staat.
         let o = beoordeel("Hij kost € 1.049 [1][2].", &b, "prijs");
@@ -432,7 +432,7 @@ Bron [3]\nForum (https://forum.example.org/x)\n(alleen het zoekfragment; de pagi
     }
 
     #[test]
-    fn b511_nieuwe_zoekvraag_mag_niet_hetzelfde_zijn() {
+    fn b517_nieuwe_zoekvraag_mag_niet_hetzelfde_zijn() {
         let g = vec!["prijs iphone 17 nederland".to_string()];
         assert!(!nieuwe_zoekvraag("Prijs iPhone 17, Nederland", &g));
         assert!(!nieuwe_zoekvraag("nederland prijs iphone 17", &g));
@@ -441,7 +441,7 @@ Bron [3]\nForum (https://forum.example.org/x)\n(alleen het zoekfragment; de pagi
     }
 
     #[test]
-    fn b511_teksten_voor_herkansing_en_tussenstand() {
+    fn b517_teksten_voor_herkansing_en_tussenstand() {
         let o = Oordeel { voldoende: false, ontbreekt: vec!["het antwoord steunt op 1 website".into()], ..Default::default() };
         let h = herkansing(&o, &["prijs iphone".into()], 1);
         assert!(h.contains("ronde 2 van hooguit 5") && h.contains("\"prijs iphone\"") && h.contains("ANDERE aanpak"));
