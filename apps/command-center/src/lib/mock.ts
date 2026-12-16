@@ -6857,6 +6857,9 @@ Map: ${folder ?? "~"}
     async skillDeactivate(naam) {
       throw `"${naam}" is niet actief`;
     },
+    async skillActivate(naam) {
+      throw `Vaardigheid "${naam}" bestaat niet`;
+    },
     // Universal Software Connector (B165): zelfde regels als connector.rs. Demo: er draait geen echte
     // MCP-server, dus "tools ophalen" faalt eerlijk.
     async connectorsList() {

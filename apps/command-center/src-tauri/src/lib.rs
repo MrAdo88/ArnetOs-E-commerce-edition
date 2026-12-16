@@ -1314,6 +1314,16 @@ fn skill_deactivate(naam: String) -> Result<String, String> {
     arnet_core::vaardigheden::deactivate(&conn()?, &paths()?, "gebruiker", &naam)
 }
 
+/// B536: een geslaagd getest onderzoeksrecept van ARIA aanzetten door de gebruiker (één klik = de goedkeuring); met
+/// logboek. Alleen recepten (`onderzoek-…`): andere vaardigheden gaan zoals altijd via Goedkeuringen.
+#[tauri::command(async)]
+fn skill_activate(naam: String) -> Result<String, String> {
+    if !naam.trim().starts_with(arnet_core::brain_core::recepten::VOORVOEGSEL) {
+        return Err("Hier kun je alleen een onderzoeksaanpak van ARIA aanzetten".into());
+    }
+    arnet_core::vaardigheden::activate(&conn()?, &paths()?, "gebruiker", &naam, None)
+}
+
 /// Wat het team vandaag deed (B126), voor ARIA ("wat hebben mijn agents vandaag gedaan?").
 #[tauri::command(async)]
 fn work_today() -> Result<werk::Today, String> {
@@ -3515,6 +3525,7 @@ pub fn run() {
             codeerhulp_installeren,
             ai_proef_starten,
             skill_deactivate,
+            skill_activate,
             live_shell,
             software_registry,
             serverpakket_status,
