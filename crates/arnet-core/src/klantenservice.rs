@@ -528,7 +528,9 @@ pub fn request_reply(conn: &Connection, paths: &Paths, settings: &Settings, smtp
     let a = approvals::request(conn, paths, req)?;
     conn.execute("UPDATE support_messages SET status = ?2, approval_id = ?3, task_id = ?4 WHERE id = ?1", params![id, WACHT, a.id, task.id])
         .map_err(err)?;
-    Ok(a)
+    // ARIA kijkt concepten na (als de gebruiker dat aanzette): alleen aanmelden, de runtime kijkt het daarna na.
+    crate::nakijken::aanmelden_stil(conn, paths, a.id);
+    approvals::get(conn, a.id)
 }
 
 /// Voert een goedgekeurd antwoord uit. False als de goedkeuring niet bij een klantmail hoort.

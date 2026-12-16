@@ -878,6 +878,10 @@ export interface Backend {
   /** Bij afwijzen optioneel een reden (ARIA leert van afwijzen); `note` alleen bij "anders" (max. 120 tekens). */
   /** `onlyStep`: bij werk op de computer alleen deze ene stap goedkeuren; anders geldt "ja" voor de hele opdracht. */
   decideApproval(id: number, approve: boolean, reason?: RejectReason | null, note?: string | null, onlyStep?: boolean): Promise<Approval>;
+  /** ARIA kijkt concepten na: de verbeterde versie in het concept zetten (keurt niet goed, verstuurt niets). */
+  conceptUseImproved(id: number): Promise<Approval>;
+  /** ARIA kijkt concepten na: terug naar het oorspronkelijke concept. */
+  conceptRestoreOriginal(id: number): Promise<Approval>;
   runtimeStatus(): Promise<RuntimeInfo>;
   latestBriefing(): Promise<Briefing | null>;
   briefingRefreshNow(): Promise<Briefing>;
@@ -1671,6 +1675,8 @@ export const tauriBackend: Backend = {
   localReasoning: (taskId, consent) => invoke("local_reasoning_analyze", { taskId, consent }),
   listApprovals: (status, limit) => invoke("list_approvals", { status, limit }),
   decideApproval: (id, approve, reason, note, onlyStep) => invoke("decide_approval", { id, approve, reason: reason ?? null, note: note ?? null, onlyStep: onlyStep ?? false }),
+  conceptUseImproved: (id) => invoke("concept_use_improved", { id }),
+  conceptRestoreOriginal: (id) => invoke("concept_restore_original", { id }),
   runtimeStatus: () => invoke("runtime_status"),
   latestBriefing: () => invoke("latest_briefing"),
   briefingRefreshNow: () => invoke("briefing_refresh_now"),

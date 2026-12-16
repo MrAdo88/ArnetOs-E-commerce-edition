@@ -1,6 +1,7 @@
 import { useCallback, useState } from "react";
 import { Check, X } from "lucide-react";
 import { useApp } from "../App";
+import { ConceptReviewNote, ConceptReviewSetting } from "../components/ConceptReview";
 import { MemoryProposalNotice, RejectReasonPicker } from "../components/RejectReasonPicker";
 import { useT } from "../i18n";
 import { errorText } from "../lib/api";
@@ -121,6 +122,7 @@ export function Approvals() {
         {a.demo && <p className="card-note">Voorbeeld uit de demo-modus: er gebeurt niets echt en het telt niet mee voor je echte uitgaven.</p>}
         <p className="muted pre-line">{a.detail}</p>
         <Amount a={a} />
+        <ConceptReviewNote approval={a} onChanged={() => void reload()} />
         {a.controle && <VasteControle n={a.controle} />}
       </div>
       {rejecting === a.id ? (
@@ -157,6 +159,7 @@ export function Approvals() {
         </p>
       )}
       {proposal && <MemoryProposalNotice onOpen={() => navigate("settings", "geheugen")} />}
+      <ConceptReviewSetting />
 
       <h2 className="section-title">Wacht op jou ({waiting.length})</h2>
       {waitingMoney.length > 0 && (

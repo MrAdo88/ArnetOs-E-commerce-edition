@@ -279,10 +279,8 @@ pub fn beoordeel(antwoord: &str, bronnen: &[Bewijsbron], vraag: &str) -> Oordeel
                 if !onbekend.contains(n) {
                     onbekend.push(*n);
                 }
-            } else if !met_nr.iter().any(|b| b.gelezen) {
-                if !fragment.contains(n) {
-                    fragment.push(*n);
-                }
+            } else if !met_nr.iter().any(|b| b.gelezen) && !fragment.contains(n) {
+                fragment.push(*n);
             }
             deze.extend(met_nr.into_iter().filter(|b| b.gelezen));
         }

@@ -1496,6 +1496,18 @@ fn decide_approval(id: i64, approve: bool, reason: Option<String>, note: Option<
     Ok(a)
 }
 
+/// ARIA kijkt concepten na: de verbeterde versie in het concept zetten. Keurt niet goed en verstuurt niets.
+#[tauri::command]
+fn concept_use_improved(id: i64) -> Result<Approval, String> {
+    arnet_core::nakijken::gebruik_verbeterd(&conn()?, &paths()?, id, "gebruiker")
+}
+
+/// ARIA kijkt concepten na: terug naar het oorspronkelijke concept.
+#[tauri::command]
+fn concept_restore_original(id: i64) -> Result<Approval, String> {
+    arnet_core::nakijken::zet_origineel_terug(&conn()?, &paths()?, id, "gebruiker")
+}
+
 #[derive(Serialize)]
 struct RuntimeInfo {
     alive: bool,
@@ -3612,6 +3624,8 @@ pub fn run() {
             local_reasoning_analyze,
             list_approvals,
             decide_approval,
+            concept_use_improved,
+            concept_restore_original,
             runtime_status,
             latest_briefing,
             clear_demo,

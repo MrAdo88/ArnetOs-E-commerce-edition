@@ -5902,6 +5902,8 @@ mod tests {
         assert!(f.contains("Concepten klaarzetten als routine"), "{f}");
         // ARIA leert van afwijzen: ze weet dat ze leert van afwijsredenen, en dat niets vanzelf wordt opgeslagen.
         assert!(f.contains("Leren van wat de gebruiker doet") && f.contains("Alleen de vaste redenen") && f.contains("pas gebruikt nadat de gebruiker het goedkeurt") && f.contains("demo-modus tellen niet mee"), "{f}");
+        // ARIA kijkt concepten na: ze weet dat het kan, dat het standaard uit staat en dat goedkeuren bij de gebruiker blijft.
+        assert!(f.contains("ARIA kijkt concepten na") && f.contains("standaard uit") && f.contains("goedkeuren en versturen blijft de gebruiker"), "{f}");
     }
 
     #[test]
