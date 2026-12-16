@@ -456,20 +456,88 @@ pub fn open_file(app: &InstalledApp, allowed: &[String], file: &Path, timeout: D
 }
 
 pub fn launch_file_with(app: &InstalledApp, allowed: &[String], timeout: Duration, dirs: &[PathBuf], file: Option<&Path>) -> Result<LaunchResult, String> {
+    launch_met(app, allowed, timeout, dirs, file, None)
+}
+
+/// B550: een webadres rechtstreeks in deze browser openen (Windows: het programma achter de snelkoppeling,
+/// `exe`, krijgt het adres mee). Zo opent het adres in de browser die op de lijst staat, en niet in de
+/// standaardbrowser van Windows (die er misschien niet op staat). Geen shell: het adres is één argument.
+pub fn launch_url_with(app: &InstalledApp, allowed: &[String], timeout: Duration, dirs: &[PathBuf], exe: &Path, url: &str) -> Result<LaunchResult, String> {
+    if !browser_exe(exe) {
+        return Err(format!("{} wijst niet naar een browserprogramma", app.name));
+    }
+    launch_met(app, allowed, timeout, dirs, None, Some((exe.to_string_lossy().to_string(), vec![url.to_string()])))
+}
+
+/// B550: kan dit programma een browser zijn die een adres als argument krijgt? Alleen een bestaand .exe, en
+/// nooit een programma dat opdrachten of scripts uitvoert.
+pub fn browser_exe(exe: &Path) -> bool {
+    let naam = exe.file_name().and_then(|n| n.to_str()).unwrap_or("").to_lowercase();
+    const NOOIT: [&str; 10] = ["explorer.exe", "cmd.exe", "powershell.exe", "pwsh.exe", "wscript.exe", "cscript.exe", "rundll32.exe", "mshta.exe", "conhost.exe", "wt.exe"];
+    exe.is_absolute() && naam.ends_with(".exe") && !NOOIT.contains(&naam.as_str()) && exe.is_file()
+}
+
+/// B550: het programma achter een Windows-snelkoppeling (`win:` id), als dat een bestaand .exe is.
+pub fn snelkoppeling_doel(app: &InstalledApp) -> Option<PathBuf> {
+    let lnk = app.id.strip_prefix("win:")?;
+    if !cfg!(windows) || !lnk.to_lowercase().ends_with(".lnk") {
+        return None;
+    }
+    // Het pad gaat via een omgevingsvariabele mee: geen aanhalingstekens of tekens die PowerShell zou lezen.
+    let mut child = Command::new("powershell")
+        .args(["-NoProfile", "-NonInteractive", "-Command", "(New-Object -ComObject WScript.Shell).CreateShortcut($env:ARNET_SNELKOPPELING).TargetPath"])
+        .env("ARNET_SNELKOPPELING", lnk)
+        .stdin(Stdio::null())
+        .stdout(Stdio::piped())
+        .stderr(Stdio::null())
+        .spawn()
+        .ok()?;
+    let mut out = child.stdout.take()?;
+    let (tx, rx) = std::sync::mpsc::channel();
+    std::thread::spawn(move || {
+        use std::io::Read;
+        let mut s = String::new();
+        let _ = out.read_to_string(&mut s);
+        let _ = tx.send(s);
+    });
+    let tekst = match rx.recv_timeout(Duration::from_secs(8)) {
+        Ok(t) => {
+            let _ = child.wait();
+            t
+        }
+        Err(_) => {
+            let _ = child.kill();
+            let _ = child.wait();
+            return None;
+        }
+    };
+    let doel = PathBuf::from(tekst.trim());
+    browser_exe(&doel).then_some(doel)
+}
+
+fn launch_met(app: &InstalledApp, allowed: &[String], timeout: Duration, dirs: &[PathBuf], file: Option<&Path>, eigen: Option<(String, Vec<String>)>) -> Result<LaunchResult, String> {
     if !crate::volledige_toegang::app_mag(allowed, &app.id) || (crate::volledige_toegang::aan() && !allowed.iter().any(|a| a == &app.id) && nooit_bedienen(&app.name).is_some()) {
         return Ok(LaunchResult { status: "toestemming".into(), name: app.name.clone(), message: format!("{} staat nog niet op de lijst van programma's die ARIA mag starten. Klik op Toestaan als je dat wilt.", app.name) });
     }
-    let hints = process_hint(app, dirs);
+    let mut hints = process_hint(app, dirs);
+    if let Some(n) = eigen.as_ref().and_then(|(p, _)| Path::new(p).file_name().and_then(|n| n.to_str()).map(str::to_lowercase)) {
+        hints.push(n);
+    }
     let before = running_processes();
     let was_running = matches(&hints, &before);
-    let (prog, args) = launch_command(app, dirs, file)?;
+    let rechtstreeks = eigen.is_some();
+    let (prog, args) = match eigen {
+        Some(c) => c,
+        None => launch_command(app, dirs, file)?,
+    };
     let mut child = Command::new(&prog).args(&args).stdin(Stdio::null()).stdout(Stdio::null()).stderr(Stdio::null()).spawn().map_err(|e| format!("{} starten lukte niet: {e}", app.name))?;
     // Opruimen als het programma later stopt (anders blijft het als "zombie" in de proceslijst staan).
     std::thread::spawn(move || {
         let _ = child.wait();
     });
     let what = file.and_then(|f| f.file_name()).map(|n| format!(" met {}", n.to_string_lossy())).unwrap_or_default();
-    let win_note = if file.is_some() && app.id.starts_with("win:") { " (op Windows met het standaardprogramma voor dit soort bestand)" } else { "" };
+    let what = if rechtstreeks { " met het adres".to_string() } else { what };
+    let win_note = if file.is_some() && app.id.starts_with("win:") && !rechtstreeks { " (op Windows met het standaardprogramma voor dit soort bestand)" } else { "" };
     if was_running {
         return Ok(LaunchResult { status: "draaide_al".into(), name: app.name.clone(), message: format!("{} draaide al; ik heb hem{what} opnieuw aangeroepen{win_note}.", app.name) });
     }
@@ -972,5 +1040,40 @@ mod tests {
         assert!(valid_allowed(&["linux:blender".into(), "win:C:\\x.lnk".into()]));
         assert!(!valid_allowed(&["/usr/bin/rm".into()]));
         assert!(!valid_allowed(&["linux:a\nb".into()]));
+    }
+
+    #[test]
+    fn b550_website_gaat_naar_het_programma_achter_de_snelkoppeling() {
+        let d = tempfile::tempdir().unwrap();
+        let exe = d.path().join("msedge.exe");
+        std::fs::write(&exe, b"").unwrap();
+        assert!(browser_exe(&exe));
+        assert!(!browser_exe(Path::new("msedge.exe")), "alleen een volledig pad");
+        assert!(!browser_exe(&d.path().join("bestaat-niet.exe")));
+        let cmd = d.path().join("cmd.exe");
+        std::fs::write(&cmd, b"").unwrap();
+        assert!(!browser_exe(&cmd), "nooit een programma dat opdrachten uitvoert");
+        let lnk_tekst = d.path().join("Edge.txt");
+        std::fs::write(&lnk_tekst, b"").unwrap();
+        assert!(!browser_exe(&lnk_tekst));
+        // Geen snelkoppeling: niets rechtstreeks.
+        let app = |id: String| InstalledApp { id, name: "Microsoft Edge".into(), aliases: vec![], project: vec![] };
+        assert!(snelkoppeling_doel(&app("linux:microsoft-edge".into())).is_none());
+        assert!(launch_url_with(&app("win:x.lnk".into()), &[], Duration::from_millis(10), &[], &cmd, "https://nu.nl").is_err());
+        if cfg!(windows) {
+            // Een echte snelkoppeling naar het nep-programma: ARNET vindt het programma erachter.
+            let lnk = d.path().join("Microsoft Edge.lnk");
+            let ok = Command::new("powershell")
+                .args(["-NoProfile", "-NonInteractive", "-Command", "$s=(New-Object -ComObject WScript.Shell).CreateShortcut($env:L); $s.TargetPath=$env:T; $s.Save()"])
+                .env("L", &lnk)
+                .env("T", &exe)
+                .status()
+                .map(|s| s.success())
+                .unwrap_or(false);
+            if ok && lnk.exists() {
+                let doel = snelkoppeling_doel(&app(format!("win:{}", lnk.display()))).expect("programma achter de snelkoppeling");
+                assert_eq!(doel.file_name().unwrap().to_ascii_lowercase(), "msedge.exe");
+            }
+        }
     }
 }
