@@ -33,6 +33,14 @@ Legenda: ✅ klaar · 🔄 bezig · ⏳ nog niet gestart · ⛔ geblokkeerd
 - **Goedkeuringen:** blok "Vaste controle door ARNET" met "Alles in orde" of "N punten om op te letten"; de punten in orde ingeklapt. Goedkeuren en afwijzen werken als altijd.
 - **Getest:** kerntests `conceptcontrole::tests` (nette mail, kortaf + bijlage + dubbel, factuur betaald/andere ontvanger/verkeerd bedrag/ander nummer) en vitest `VasteControle.test.tsx`.
 
+## ARIA bouwt en kloont websites (B513) (15-12)
+
+✅ Gebouwd en lokaal getest (kern en interface, tegen nagebootste AI en websites). ⏳ Nog niet met een echt AI-model of een echte website in de app geprobeerd.
+- Vraag ARIA bijvoorbeeld: "bouw een website voor kapsalon Mooi in Utrecht, roze en wit, met prijzen en contact". ARIA laat zien wat ze gaat bouwen; klik op Bevestigen. Na een paar minuten staat de site in Documenten/ARNET Werk/Websites en opent hij in je browser.
+- Of: "kloon de website https://voorbeeld.nl". ARNET kopieert de startpagina en tot 7 gelinkte pagina's, met stijl, foto's en lettertypen.
+- Daarna hoort de map bij het gesprek: vraag gewoon "maak de knoppen groen" of "zet de naam van mijn klant erin", en ARIA past het aan (eerst laten zien, dan Toepassen).
+- Nodig: Instellingen → AI & Agents → ARIA-acties → "bestanden beheren" aan. Teksten en foto's van een gekloonde site zijn van de eigenaar: alleen gebruiken met toestemming.
+
 ## Vast zakelijk rekengereedschap `rekenen.zakelijk` & ARIA-voorberekening (B511) (15-12)
 
 ✅ Gebouwd en lokaal met Rust-kerntests & `clippy` getest (één brein B208, geen databasewijziging, geen netwerk, € 0, 0% rekenfout; live gebruik in de gebouwde Windows desktop-app wacht op proef door de founder).

@@ -5,7 +5,7 @@ import { errorText, type Backend } from "../lib/api";
 import type { AriaTargets, AssistantAttachment, AssistantConversation, AssistantMessage, AssistantTeamTask, AssistantView, SessieOverzicht } from "../lib/types";
 import { classifyReply, refersBack } from "../lib/ariaIntent";
 import { SessieKaart, contextUitSessie, sessieUitContext } from "./SessieKaart";
-import { aboutSourceCode, onlySourceActions, allowAndLaunch, ariaAnnounce, ariaRecordText, ariaSummary, confirmAction, contextFrom, mergeContext, openFoundFile, openWithProgram, parseAccessCommand, parseAriaCommand, shortcutProgram, unrunnableMessage, resumeIndex, runAriaSteps, undoCodeEdit, undoMove, type AriaContext, type AriaResult, type AriaStep } from "../lib/ariaActies";
+import { aboutSourceCode, onlySourceActions, allowAndLaunch, ariaAnnounce, ariaRecordText, ariaSummary, confirmAction, contextFrom, mergeContext, openFoundFile, openWithProgram, parseAccessCommand, parseAriaCommand, shortcutProgram, unrunnableMessage, resumeIndex, runAriaSteps, undoCodeEdit, undoMove, websiteLabel, type AriaContext, type AriaResult, type AriaStep } from "../lib/ariaActies";
 import type { AriaItem } from "../lib/types";
 import { parseN8nDraftRequest } from "../lib/n8nDraft";
 import { PAGES } from "../lib/navigatie";
@@ -444,8 +444,8 @@ export function Chat({
       if (res.undo) setUndoItems((u) => ({ ...u, [key]: res.undo! }));
       if (res.codeBackupId) setUndoCodeIds((u) => ({ ...u, [key]: res.codeBackupId! }));
       onChange();
-      if (last.fromAi && agent === "aria" && (r.confirm.kind === "arnetEdit" || r.confirm.kind === "arnetTest" || r.confirm.kind === "terminal")) {
-        const lbl = r.confirm.kind === "arnetEdit" ? `Toepassen: ${r.confirm.path}` : r.confirm.kind === "terminal" ? `Uitvoeren in terminal: ${r.confirm.command}` : `Tests laten draaien (${r.confirm.target})`;
+      if (last.fromAi && agent === "aria" && (r.confirm.kind === "arnetEdit" || r.confirm.kind === "arnetTest" || r.confirm.kind === "terminal" || r.confirm.kind === "website")) {
+        const lbl = r.confirm.kind === "arnetEdit" ? `Toepassen: ${r.confirm.path}` : r.confirm.kind === "terminal" ? `Uitvoeren in terminal: ${r.confirm.command}` : r.confirm.kind === "website" ? websiteLabel(r.confirm) : `Tests laten draaien (${r.confirm.target})`;
         queueRecord(lbl, res.message, last.id);
         autoSteps.current = 0;
         void followUpRef.current();
@@ -835,6 +835,18 @@ export function Chat({
       const steps: AriaStep[] = [{ type: "arnetSourceEdit", path: wm.bestand, oldText: wm.oud, newText: wm.nieuw, reason: wm.reden, werkmap: v.conversation.id }];
       const id = Date.now() + Math.random();
       setActs((a) => [...a.slice(-5), { after: lastMsgIdRef.current, id, text: `Wijziging in je werkmap: ${wm.bestand}`, fromAi: true, results: null, steps, running: true }]);
+      await executeSteps(id, steps, []).catch((e) => {
+        setActs((a) => a.map((x) => (x.id === id ? { ...x, running: false, results: [{ step: steps[0], outcome: "mislukt" as const, message: errorText(e) }] } : x)));
+        return [];
+      });
+    }
+    // B513: een website bouwen of klonen: eerst tonen wat ARIA maakt, met "Bevestigen" / "Niet doen".
+    const site = v.website;
+    if (site && agent === "aria") {
+      const steps: AriaStep[] = [{ type: "website", soort: site.soort, naam: site.naam, opdracht: site.opdracht, url: site.url ?? null, paginas: site.paginas ?? null, conversation: v.conversation.id }];
+      const id = Date.now() + Math.random();
+      const label = site.soort === "klonen" ? `Website klonen: ${site.url ?? ""}` : `Website bouwen: ${site.naam}`;
+      setActs((a) => [...a.slice(-5), { after: lastMsgIdRef.current, id, text: label, fromAi: true, results: null, steps, running: true }]);
       await executeSteps(id, steps, []).catch((e) => {
         setActs((a) => a.map((x) => (x.id === id ? { ...x, running: false, results: [{ step: steps[0], outcome: "mislukt" as const, message: errorText(e) }] } : x)));
         return [];
@@ -1286,12 +1298,12 @@ export function Chat({
                         setConfirmed((c) => ({ ...c, [key]: true }));
                         const res = await confirmAction(backend, r.confirm!);
                         const kind = r.confirm!.kind;
-                        if (a.fromAi && agent === "aria" && (kind === "arnetEdit" || kind === "arnetTest" || kind === "terminal")) {
+                        if (a.fromAi && agent === "aria" && (kind === "arnetEdit" || kind === "arnetTest" || kind === "terminal" || kind === "website")) {
                           // B385: jouw klik (Toepassen, tests Bevestigen) komt als jouw opdracht in het gesprek; daarna gaat
                           // ARIA verder met de uitkomst (weer hooguit MAX_AUTO stappen), bijv. tests voorstellen of de fout oplossen.
                           setFileNote((n) => ({ ...n, [key]: res.message }));
                           const c = r.confirm!;
-                          const label = c.kind === "arnetEdit" ? `Toepassen: ${c.path}` : c.kind === "terminal" ? `Uitvoeren in terminal: ${c.command}` : `Tests laten draaien (${c.kind === "arnetTest" ? c.target : ""})`;
+                          const label = c.kind === "arnetEdit" ? `Toepassen: ${c.path}` : c.kind === "terminal" ? `Uitvoeren in terminal: ${c.command}` : c.kind === "website" ? websiteLabel(c) : `Tests laten draaien (${c.kind === "arnetTest" ? c.target : ""})`;
                           queueRecord(label, res.message, a.id);
                           autoSteps.current = 0;
                           void followUpRef.current();
@@ -1305,13 +1317,13 @@ export function Chat({
                       {r.confirm.kind === "arnetEdit" ? t("aria.apply") : r.confirm.kind === "terminal" ? t("aria.runCommand") : t("aria.confirm")}
                     </button>
                   )}
-                  {(r.confirm?.kind === "arnetEdit" || r.confirm?.kind === "terminal") && !confirmed[`${a.id}-${i}`] && (
+                  {(r.confirm?.kind === "arnetEdit" || r.confirm?.kind === "terminal" || r.confirm?.kind === "website") && !confirmed[`${a.id}-${i}`] && (
                     <button
                       className="btn small ghost"
                       onClick={() => {
                         const key = `${a.id}-${i}`;
                         setConfirmed((c) => ({ ...c, [key]: true }));
-                        noteResult(key, r.confirm?.kind === "terminal" ? t("aria.notRun") : t("aria.notApplied"), a.id);
+                        noteResult(key, r.confirm?.kind === "terminal" || r.confirm?.kind === "website" ? t("aria.notRun") : t("aria.notApplied"), a.id);
                       }}
                     >
                       {t("aria.dontApply")}

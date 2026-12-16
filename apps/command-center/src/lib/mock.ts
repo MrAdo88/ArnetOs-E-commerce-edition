@@ -4673,6 +4673,38 @@ export function createMockBackend(
         summary: "Systeem: Windows (x86_64)\nProcessor: Demo CPU (8 rekenkernen)\nWerkgeheugen (RAM): 16.0 GB\nVideokaart (GPU): Demo GPU (8.0 GB)\nVrije schijfruimte: 117.2 GB\nAI-klasse: geschikt voor middelgrote lokale AI-modellen",
       };
     },
+    // B513: in de demo een kleine website in het geheugen (geen AI, geen internet); de map hoort daarna bij het gesprek.
+    async ariaWebsite(conversation, soort, naam, opdracht, url, paginas) {
+      await api.ariaCheck("beheren");
+      if (soort === "klonen") {
+        await api.ariaCheck("navigeren");
+        if (!url || !/^https?:\/\/[^/\s]+\.[^/\s]+/i.test(url)) throw "Geef het volledige adres van de website (met https://)";
+      } else if (opdracht.trim().length < 5) {
+        throw "Beschrijf de website in 5 tot 6.000 tekens";
+      }
+      const host = url ? url.replace(/^https?:\/\/(?:www\.)?/i, "").split(/[/?#]/)[0] : "";
+      const schoon = (naam.trim() || host).replace(/[^\p{L}\p{N} _-]/gu, "-").replace(/\s+/g, " ").trim().slice(0, 60) || "website";
+      const map = `/home/demo/Documenten/ARNET Werk/Websites/${schoon}`;
+      const titel = soort === "klonen" ? `Kopie van ${host}` : schoon;
+      const bestanden = new Map<string, string>([
+        ["index.html", `<!DOCTYPE html>\n<html lang="nl">\n<head><meta charset="utf-8"><title>${titel}</title><link rel="stylesheet" href="styles.css"></head>\n<body>\n<header><h1>${titel}</h1></header>\n<main><p>${soort === "klonen" ? `Demo-kopie van ${url}` : opdracht.slice(0, 200)}</p></main>\n</body>\n</html>\n`],
+        ["styles.css", "body { font-family: system-ui, sans-serif; margin: 0; }\nheader { background: #1e3a5f; color: #fff; padding: 2rem; }\nmain { padding: 2rem; }\n"],
+      ]);
+      if (soort === "klonen") bestanden.set("bron.txt", `Gekloond (demo) van ${url} (${paginas ?? 8} pagina's).\n`);
+      werkmapBestanden.set(map, bestanden);
+      const conv = conversation === null ? undefined : conversations.find((c) => c.id === conversation);
+      if (conv) conv.werkmap = map;
+      return {
+        map,
+        start: `${map}/index.html`,
+        bestanden: [...bestanden.keys()],
+        melding:
+          soort === "klonen"
+            ? `Website ${host} gekloond (demo): 1 pagina met stijl in ${map}. Let op: teksten, foto's en logo's zijn van de eigenaar; gebruik ze alleen met toestemming.`
+            : `Website "${schoon}" gebouwd (demo): 1 pagina met eigen ontwerp in ${map}. Vraag me gerust om aanpassingen.`,
+        waarschuwingen: [],
+      };
+    },
     async ariaCreateFile(folder, name, content, overwrite, confirmed) {
       const r = ariaReport("aanmaken", "aria_beheer::create_file");
       if (!ariaBeheren(r)) return r;

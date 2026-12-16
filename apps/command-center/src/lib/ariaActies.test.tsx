@@ -1655,6 +1655,42 @@ describe("B404: ARIA leest zelf documenten en webpagina's en stelt terminalopdra
     expect(stopped.message).toContain("noodstop");
   });
 
+  it("B513: een website bouwen of klonen gebeurt pas na Bevestigen, alleen met 'beheren', en de map hoort daarna bij het gesprek", async () => {
+    const backend = createMockBackend();
+    const conv = await backend.assistantAsk("aria", null, "Bouw een website voor mijn klant, een bakkerij");
+    const d = { ...deps(backend), conversationId: conv.conversation.id };
+    const step: AriaStep = { type: "website", soort: "bouwen", naam: "Bakkerij Bol", opdracht: "Een warme site voor een bakkerij, met assortiment en contact", url: null, paginas: null, conversation: conv.conversation.id };
+    // Recht "beheren" staat standaard uit: dan geen voorstel en geen website.
+    const [blocked] = await runAriaSteps([step], d);
+    expect(blocked.confirm).toBeUndefined();
+    expect(blocked.outcome).toBe("geblokkeerd");
+    await backend.patchSettings({ aria_beheren: true, revision: (await backend.getSettings()).revision ?? "" });
+    const [ask] = await runAriaSteps([step], d);
+    expect(ask.outcome).toBe("onbekend");
+    expect(ask.message).toContain('Ik bouw de website "Bakkerij Bol"');
+    expect(ask.confirm).toMatchObject({ kind: "website", soort: "bouwen", naam: "Bakkerij Bol" });
+    // Nog niets gemaakt: het gesprek heeft nog geen werkmap.
+    await expect(backend.werkmapBekijken(conv.conversation.id, "")).rejects.toMatch(/geen werkmap/);
+    const done = await confirmAction(backend, ask.confirm!);
+    expect(done.ok).toBe(true);
+    expect(done.message).toContain("Website \"Bakkerij Bol\" gebouwd");
+    expect(done.message).toContain("Startpagina:");
+    // Daarna kan ARIA de site in de werkmap lezen en aanpassen.
+    expect(await backend.werkmapBekijken(conv.conversation.id, "")).toContain("index.html");
+
+    // Klonen: een openbaar adres, met de waarschuwing over rechten.
+    const kloon: AriaStep = { type: "website", soort: "klonen", naam: "", opdracht: "", url: "https://voorbeeld.nl/", paginas: 5, conversation: conv.conversation.id };
+    const [ask2] = await runAriaSteps([kloon], d);
+    expect(ask2.message).toContain("Ik kopieer https://voorbeeld.nl/");
+    expect(ask2.message).toContain("toestemming");
+    const done2 = await confirmAction(backend, ask2.confirm!);
+    expect(done2.message).toContain("gekloond");
+    // Noodstop: er gebeurt niets meer.
+    await backend.setEmergencyStop(true, "test");
+    const stopped = await confirmAction(backend, ask.confirm!);
+    expect(stopped.ok).toBe(false);
+  });
+
   it("zoekt in eerdere gesprekken (handeling, vervolgstap, directe chat en geheimen-filter)", async () => {
     const { onlySourceActions } = await import("./ariaActies");
     const { vraagtEerdereGesprekken } = await import("./mock");
