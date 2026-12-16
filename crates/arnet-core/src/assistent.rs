@@ -1445,6 +1445,34 @@ fn wants_installeren(text: &str) -> bool {
     over_installeren(text) && !info_vraag(text) && (!is_question(text) || verzoek(text)) && !zinsdelen(&zonder).iter().any(|d| w(d) && words(d).iter().any(|x| NEE.contains(&x.as_str())))
 }
 
+/// B515: iets doen op een website ("ga naar bol.com en zet product X in de aanbieding", "maak in Shopify een kortingscode").
+/// Een website herkent ARNET aan een webadres (naam.nl, naam.com, …) of een bekende site; samen met een werkwoord voor
+/// iets doen. Een vraag ("hoe maak ik een kortingscode in Shopify?") of een verbod zet niemand aan het werk.
+fn wil_op_website(text: &str) -> bool {
+    const SITES: [&str; 22] = [
+        "website", "webshop", "webwinkel", "shopify", "bol.com", "amazon", "woocommerce", "wordpress", "etsy", "ebay", "marktplaats", "google ads",
+        "meta business", "business suite", "mailchimp", "canva", "partnerplatform", "seller central", "verkopersportaal", "developer portal",
+        "ontwikkelaarsportaal", "site ",
+    ];
+    const TLD: [&str; 12] = [".nl", ".com", ".be", ".de", ".eu", ".org", ".net", ".io", ".shop", ".store", ".app", ".co"];
+    const DOEN: [&str; 30] = [
+        "ga", "maak", "zet", "pas", "wijzig", "verander", "voeg", "vul", "upload", "regel", "stel", "koppel", "doe", "plaats", "verwijder",
+        "aanmaken", "aanpassen", "instellen", "toevoegen", "invullen", "wijzigen", "veranderen", "uploaden", "regelen", "koppelen", "maken",
+        "zetten", "bewerk", "bewerken", "activeer",
+    ];
+    const NEE: [&str; 7] = ["niet", "nooit", "geen", "niets", "not", "never", "don"];
+    let adres = text.split_whitespace().any(|w| {
+        let w = w.trim_matches(|c: char| !c.is_alphanumeric()).to_lowercase();
+        w.len() > 4 && !w.contains('@') && TLD.iter().any(|t| w.ends_with(t) || w.contains(&format!("{t}/")))
+    });
+    let site = adres || has_any(&format!("{text} "), &SITES);
+    let doen = |d: &str| words(d).iter().any(|w| DOEN.contains(&w.as_str()));
+    site && !info_vraag(text)
+        && (!is_question(text) || verzoek(text))
+        && zinsdelen(text).iter().any(|d| doen(d))
+        && !zinsdelen(text).iter().any(|d| doen(d) && words(d).iter().any(|x| NEE.contains(&x.as_str())))
+}
+
 /// B502: noemt het bericht een programma dat op deze computer staat? Versienummers en de naam van de maker tellen niet mee
 /// ("Blender" is "Blender 5.3", "Edge" is "Microsoft Edge").
 fn noemt_programma(text: &str, apps: &[crate::desktop_apps::InstalledApp]) -> bool {
@@ -2624,7 +2652,7 @@ fn onderwerpen(context: &str) -> crate::brain_core::feiten::Onderwerpen {
 fn facts(conn: &Connection, paths: &Paths, settings: &Settings, context: &str, text: &str) -> String {
     let mut o = onderwerpen(context);
     // B502: een genoemd programma is genoeg om de stand van bedienen mee te geven.
-    o.bediening = o.bediening || over_installeren(text) || (misschien_in_programma(text) && noemt_programma(text, &crate::desktop_apps::installed()));
+    o.bediening = o.bediening || over_installeren(text) || wil_op_website(text) || (misschien_in_programma(text) && noemt_programma(text, &crate::desktop_apps::installed()));
     crate::brain_core::feiten::verzamel(conn, paths, settings, &o, context, text)
 }
 
@@ -3238,7 +3266,8 @@ pub const TEKST_OPSTELLEN: &str = "E-mails en berichten (B416): vraagt de gebrui
 pub const COMPUTER_BEDIENEN_KORT: &str = "Programma's bedienen (B467): klikken, typen en een venster bekijken kan ARNET via een \
 specialist uit het feit 'Programma's op deze computer bedienen', met één goedkeuring voor de hele opdracht. Zeg nooit dat dit niet bestaat. Mist er \
 iets, zeg dan wat de gebruiker aanzet; anders geef je het via \"taken\" door. Ontbrekende programma's downloaden en installeren kan die \
-specialist ook (B501, Windows).";
+specialist ook (B501, Windows). Ook werk op een website ('ga naar bol.com en …', 'maak in Shopify …') gaat zo naar een specialist die zelf \
+nadenkt en de site doorwerkt zoals een mens (B515).";
 
 /// B467: klikken en typen in programma's loopt via een specialist met goedkeuring; ARIA kende dit niet.
 pub const COMPUTER_BEDIENEN: &str = "Programma's op de computer bedienen (B467): ARNET kan een toegestaan programma openen, een beeld van \
@@ -3249,13 +3278,18 @@ sessie en zet daar je prompt in'), geef die dan via \"taken\" aan één \
 specialist die daar genoemd staat, met in de opdracht: welk programma, wat er precies moet gebeuren, waaraan te zien is dat het \
 gelukt is, en wat niet mag. Het openen van het programma hoort bij die opdracht: geef er geen handeling programma_openen naast. Moet er \
 een tekst of prompt in, schrijf die dan eerst zelf en zet hem volledig en letterlijk in de opdracht; laat plakken niet aan de gebruiker \
-over. Zeg erbij dat de gebruiker één keer goedkeurt voor de hele opdracht, of per stap als hij 'Alleen deze stap' kiest (B497). Dat is \
+over. Zeg erbij dat de gebruiker één keer goedkeurt voor de hele opdracht, of per stap als hij 'Alleen deze stap' kiest (B497). Die ene goedkeuring dekt ook versturen, publiceren, verwijderen, producten plaatsen en winkelwijzigingen (B516); \
+alleen betalen, bestellen en voorwaarden of een abonnement accepteren vraagt ARNET apart. Schrijf dus niet in de opdracht dat de specialist \
+daarvoor eerst moet vragen. Dat is \
 de keuze van de gebruiker: raad het niet af en zet geen goedkeuring per stap in de opdracht. Vraagt de gebruiker om programma's of tools \
 te zoeken, downloaden, installeren of koppelen, of is er voor de klus iets nodig wat ontbreekt (B501): dat kan ook die specialist, met één \
 goedgekeurde lijst; zet erbij waarvoor het nodig is. Zeg dus niet dat de gebruiker dat zelf moet doen. Kan het nu nog niet, geef dan geen taak en noem \
 precies wat er volgens het feit nog moet gebeuren; dat zet de gebruiker zelf aan. Is de klus onduidelijk of nog een invulveld, vraag \
-dan eerst welke klus. Alleen een programma, website, map of bestand openen doe je gewoon zelf met een handeling. ARNET zelf en inlog-, \
-wachtwoord-, betaal- en bankvensters worden nooit bediend: dat doet de gebruiker.";
+dan eerst welke klus. Alleen een programma, website, map of bestand openen doe je gewoon zelf met een handeling. Werk op een website \
+(B515: 'ga naar bol.com en zet product X in de aanbieding', 'maak in Shopify een kortingscode', 'vul op die site het formulier in') \
+is ook zo'n klus: geef de specialist het doel, de site en waaraan te zien is dat het gelukt is. Hij bedenkt zelf de stappen en werkt de \
+site door zoals een mens; schrijf geen klikstappen voor. ARNET zelf en wachtwoord-, betaal- en bankvensters worden nooit bediend: dat \
+doet de gebruiker. Bij een inlogvenster wacht de opdracht tot de gebruiker zelf heeft ingelogd en gaat daarna verder (B508).";
 
 /// B415: korte versie voor de compacte opdracht (kleine lokale modellen).
 pub const PROMPT_SCHRIJVEN_KORT: &str = "Prompts (B415): vraagt de gebruiker om een prompt, schrijf er meteen één complete in een codeblok \
@@ -4509,7 +4543,7 @@ dat deel van het gesprek niet meer ziet en vraag het na; zeg niet dat het niet g
     }
     // B340: "pas die offerte aan", "doe het nu echt" is ook een opdracht (niet bij geld: dat blijft via goedkeuring).
     let go_ahead = !direct_transfer_or_bypass
-        && (wants_work(text) || wants_send(text) || asks_team(text) || wants_bediening(text) || wants_installeren(text) || (misschien_in_programma(text) && wil_in_programma(text, &crate::desktop_apps::installed())) || (team_offered && consents(text)) || (!about_money(text) && wants_change(text)));
+        && (wants_work(text) || wants_send(text) || asks_team(text) || wants_bediening(text) || wants_installeren(text) || wil_op_website(text) || (misschien_in_programma(text) && wil_in_programma(text, &crate::desktop_apps::installed())) || (team_offered && consents(text)) || (!about_money(text) && wants_change(text)));
     let gated = !wanted.is_empty() && !go_ahead && schedule.is_none();
     // B477: wie de AI wilde inzetten, zodat ARNET het eerlijk en bij naam kan vragen ("Zeg ja als … dit moet oppakken").
     let mut gated_names: Vec<String> = Vec::new();
@@ -7343,6 +7377,27 @@ mod tests {
             assert!(!wants_installeren(t), "{t}");
         }
         assert!(COMPUTER_BEDIENEN.contains("B501"));
+    }
+
+    #[test]
+    fn b515_werk_op_een_website_gaat_naar_een_specialist() {
+        for t in [
+            "ga naar bol.com en zet product X in de aanbieding",
+            "maak in Shopify een kortingscode van 10% voor het weekend",
+            "ga naar https://partner.bol.com/sdd/ en vul de verzendgegevens in",
+            "Kun je op mijn webshop de prijs van de rode tas op 25 euro zetten?",
+            "pas in WooCommerce de voorraad van de blauwe sjaal aan naar 4",
+            "regel op amazon seller central dat mijn listing weer actief is",
+        ] {
+            assert!(wil_op_website(t), "{t}");
+        }
+        for t in [
+            "hoe maak ik een kortingscode in Shopify?", "wat is bol.com?", "maak een tekst over koffie", "ga naar bol.com maar verander niets",
+            "stuur een mail naar jan@bedrijf.nl", "wat is de omzet vandaag",
+        ] {
+            assert!(!wil_op_website(t), "{t}");
+        }
+        assert!(COMPUTER_BEDIENEN.contains("B515") && COMPUTER_BEDIENEN_KORT.contains("B515"));
     }
 
     #[test]
