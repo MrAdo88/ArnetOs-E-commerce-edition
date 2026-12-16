@@ -34,6 +34,15 @@ Legenda: ✅ klaar · 🔄 bezig · ⏳ nog niet gestart · ⛔ geblokkeerd
 3. Wijs in de rechterkolom ("Wacht op jou") of in de chat een goedkeuring af: je krijgt de redenen te zien; *Toch niet* brengt je terug.
 4. Een verlopen herinnering en de briefing-regel zie je pas na de einddatum of na 25 dagen; in de demo is dat met de tests nagebootst.
 
+## ARIA en de terminal: één goedkeuring per taak, eerlijk over wat er gebeurde (B546) (16-12)
+
+✅ Na een gesprek van de founder over REA (Reverse Engineer Anything) installeren.
+- **Wat er misging:** ARIA beloofde dat een specialist de setup zou doen, maar er is geen taak gestart; specialisten kunnen ook geen terminal gebruiken. Elke opdracht vroeg een klik, en `npx rea-agents setup` bleef 120 s op een vraag wachten. In werkelijkheid stond REA 7.1.0 alleen in de npm-cache, aan geen enkele agent gekoppeld.
+- **Nu:** "Hele taak goedkeuren" op de terminalkaart; daarna draait ARIA de volgende opdrachten zelf (een uur, hooguit 30). Wissen, systeem, beheerdersrechten, downloaden-en-uitvoeren en publiceren vragen nog steeds een klik, met de reden. Noodstop of "Niet doen" trekt het in.
+- **Geen vragen meer in het venster:** `CI=1`, npm "ja" en git zonder wachtwoordvraag; ARIA gebruikt opties zonder vragen.
+- **Eerlijk:** ARIA weet per gesprek of haar opdracht meteen draait of wacht; loze beloftes over specialisten in de tegenwoordige tijd worden weggehaald.
+- **Getest:** kern 142/142 (`assistent`, `aria_terminal`, `store`), nieuwe chattest `ChatTerminal.test.tsx`, `ariaActies` B404/B546. Niet live getest met de echte AI.
+
 ## ARIA kijkt een concept na zodra het klaarstaat; je kunt intussen al beslissen (B541, ARIA-interview ronde 3 optie B) (16-12)
 
 ✅ Gebouwd en lokaal getest op de werktak `claude/aria-concept-nakijken`; de founder gaf akkoord voor optie B en voor samenvoegen. De punten uit de review zijn verwerkt; daarna is de nieuwste `main` erbij gehaald (database nu SCHEMA_V90, beslissing B541).

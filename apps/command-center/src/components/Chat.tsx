@@ -448,6 +448,10 @@ export function Chat({
     }
     if (r.confirm && r.confirm.kind !== "close" && r.confirm.kind !== "submit") {
       setConfirmed((c) => ({ ...c, [key]: true }));
+      // B546: een getypt "ja" op ARIA's terminalvoorstel keurt de hele taak goed, net als de standaardknop.
+      if (r.confirm.kind === "terminal" && r.confirm.conversation !== undefined && r.step.type === "terminalRun" && !r.step.waitReason) {
+        await backend.ariaTerminalTask(r.confirm.conversation, true).catch(() => undefined);
+      }
       const res = await confirmAction(backend, r.confirm);
       setFileNote((n) => ({ ...n, [key]: res.message }));
       if (res.undo) setUndoItems((u) => ({ ...u, [key]: res.undo! }));
@@ -830,13 +834,33 @@ export function Chat({
     // B404: een voorgestelde terminalopdracht: eerst de exacte opdracht met "Uitvoeren" / "Niet doen"; er draait nog niets.
     const term = v.terminal_opdracht;
     if (term && agent === "aria") {
-      const steps: AriaStep[] = [{ type: "terminalRun", command: term.opdracht, folder: term.map ?? null, reason: term.reden }];
-      const id = Date.now() + Math.random();
-      setActs((a) => [...a.slice(-5), { after: lastMsgIdRef.current, id, text: `Terminal: ${term.opdracht.slice(0, 80)}`, fromAi: true, results: null, steps, running: true }]);
-      await executeSteps(id, steps, []).catch((e) => {
-        setActs((a) => a.map((x) => (x.id === id ? { ...x, running: false, results: [{ step: steps[0], outcome: "mislukt" as const, message: errorText(e) }] } : x)));
-        return [];
-      });
+      // B546: keurde de gebruiker de hele taak goed, dan draait ARIA de opdracht zelf (de kern beslist en controleert
+      // opnieuw). Los van dit antwoord, zodat een opdracht van twee minuten de chat niet vasthoudt.
+      const conv = v.conversation.id;
+      const nee = await backend.ariaTerminalSelfAllowed(conv, term.opdracht).catch((e) => errorText(e));
+      if (nee === null) {
+        const step: AriaStep = { type: "terminalRun", command: term.opdracht, folder: term.map ?? null, reason: term.reden, conversation: conv };
+        const id = Date.now() + Math.random();
+        setActs((a) => [...a.slice(-5), { after: lastMsgIdRef.current, id, text: `Terminal (zelf): ${term.opdracht.slice(0, 80)}`, fromAi: true, results: null, steps: [step], running: true }]);
+        void (async () => {
+          const out = await backend.ariaTerminalSelfRun(conv, term.opdracht, term.map ?? null).catch((e) => errorText(e));
+          const ok = /^Terminal: klaar/.test(out);
+          const message = `ARIA voerde dit zelf uit, onder jouw goedkeuring voor deze taak (stoppen: de noodstop).\n${out}`;
+          setActs((a) => a.map((x) => (x.id === id ? { ...x, running: false, results: [{ step, outcome: ok ? ("gelukt" as const) : ("mislukt" as const), message }] } : x)));
+          queueRecord(`Zelf uitgevoerd in de terminal (taak goedgekeurd): ${term.opdracht}`, out, id);
+          autoSteps.current = 0;
+          void followUpRef.current();
+        })();
+      } else {
+        const waitReason = /geen goedkeuring/.test(nee) ? null : nee;
+        const steps: AriaStep[] = [{ type: "terminalRun", command: term.opdracht, folder: term.map ?? null, reason: term.reden, conversation: conv, waitReason }];
+        const id = Date.now() + Math.random();
+        setActs((a) => [...a.slice(-5), { after: lastMsgIdRef.current, id, text: `Terminal: ${term.opdracht.slice(0, 80)}`, fromAi: true, results: null, steps, running: true }]);
+        await executeSteps(id, steps, []).catch((e) => {
+          setActs((a) => a.map((x) => (x.id === id ? { ...x, running: false, results: [{ step: steps[0], outcome: "mislukt" as const, message: errorText(e) }] } : x)));
+          return [];
+        });
+      }
     }
     // B420: in een lokale sessie: een voorgestelde wijziging in de werkmap; net als een codewijziging eerst de diff.
     const wm = v.werkmap_wijziging;
@@ -1013,6 +1037,28 @@ export function Chat({
   const noteResult = (key: string, message: string, actId: number) => {
     setFileNote((n) => ({ ...n, [key]: message }));
     queueRecord(null, message, actId);
+  };
+
+  /** De knop op een kaart (Uitvoeren, Toepassen, Bevestigen); B546: ook na "Hele taak goedkeuren". */
+  const confirmCard = async (a: (typeof acts)[number], i: number, r: AriaResult) => {
+    const key = `${a.id}-${i}`;
+    setConfirmed((c) => ({ ...c, [key]: true }));
+    const res = await confirmAction(backend, r.confirm!);
+    const kind = r.confirm!.kind;
+    if (a.fromAi && agent === "aria" && (kind === "arnetEdit" || kind === "arnetTest" || kind === "terminal" || kind === "website")) {
+      // B385: jouw klik (Toepassen, tests Bevestigen) komt als jouw opdracht in het gesprek; daarna gaat
+      // ARIA verder met de uitkomst (weer hooguit MAX_AUTO stappen), bijv. tests voorstellen of de fout oplossen.
+      setFileNote((n) => ({ ...n, [key]: res.message }));
+      const c = r.confirm!;
+      const label = c.kind === "arnetEdit" ? `Toepassen: ${c.path}` : c.kind === "terminal" ? `Uitvoeren in terminal: ${c.command}` : c.kind === "website" ? websiteLabel(c) : `Tests laten draaien (${c.kind === "arnetTest" ? c.target : ""})`;
+      queueRecord(label, res.message, a.id);
+      autoSteps.current = 0;
+      void followUpRef.current();
+    } else {
+      noteResult(key, res.message, a.id);
+    }
+    if (res.undo) setUndoItems((u) => ({ ...u, [key]: res.undo! }));
+    if (res.codeBackupId) setUndoCodeIds((u) => ({ ...u, [key]: res.codeBackupId! }));
   };
 
   // Een gesproken vraag of een opdracht uit de Live Shell: één keer versturen via dezelfde wachtrij.
@@ -1301,31 +1347,31 @@ export function Chat({
                       {t("aria.planRun")}
                     </button>
                   )}
-                  {r.confirm && !confirmed[`${a.id}-${i}`] && (
+                  {/* B546: bij een terminalopdracht van ARIA eerst de hele taak goedkeuren (standaard), of alleen deze. */}
+                  {r.confirm?.kind === "terminal" && r.confirm.conversation !== undefined && r.step.type === "terminalRun" && !r.step.waitReason && !confirmed[`${a.id}-${i}`] && (
                     <button
                       className="btn small"
                       onClick={async () => {
-                        const key = `${a.id}-${i}`;
-                        setConfirmed((c) => ({ ...c, [key]: true }));
-                        const res = await confirmAction(backend, r.confirm!);
-                        const kind = r.confirm!.kind;
-                        if (a.fromAi && agent === "aria" && (kind === "arnetEdit" || kind === "arnetTest" || kind === "terminal" || kind === "website")) {
-                          // B385: jouw klik (Toepassen, tests Bevestigen) komt als jouw opdracht in het gesprek; daarna gaat
-                          // ARIA verder met de uitkomst (weer hooguit MAX_AUTO stappen), bijv. tests voorstellen of de fout oplossen.
-                          setFileNote((n) => ({ ...n, [key]: res.message }));
-                          const c = r.confirm!;
-                          const label = c.kind === "arnetEdit" ? `Toepassen: ${c.path}` : c.kind === "terminal" ? `Uitvoeren in terminal: ${c.command}` : c.kind === "website" ? websiteLabel(c) : `Tests laten draaien (${c.kind === "arnetTest" ? c.target : ""})`;
-                          queueRecord(label, res.message, a.id);
-                          autoSteps.current = 0;
-                          void followUpRef.current();
-                        } else {
-                          noteResult(key, res.message, a.id);
+                        const conv = r.confirm?.kind === "terminal" ? r.confirm.conversation : undefined;
+                        if (conv === undefined) return;
+                        try {
+                          await backend.ariaTerminalTask(conv, true);
+                        } catch (e) {
+                          noteResult(`${a.id}-${i}`, errorText(e), a.id);
+                          return;
                         }
-                        if (res.undo) setUndoItems((u) => ({ ...u, [key]: res.undo! }));
-                        if (res.codeBackupId) setUndoCodeIds((u) => ({ ...u, [key]: res.codeBackupId! }));
+                        await confirmCard(a, i, r);
                       }}
                     >
-                      {r.confirm.kind === "arnetEdit" ? t("aria.apply") : r.confirm.kind === "terminal" ? t("aria.runCommand") : t("aria.confirm")}
+                      {t("aria.runWholeTask")}
+                    </button>
+                  )}
+                  {r.confirm && !confirmed[`${a.id}-${i}`] && (
+                    <button
+                      className={r.confirm.kind === "terminal" && r.confirm.conversation !== undefined && r.step.type === "terminalRun" && !r.step.waitReason ? "btn small ghost" : "btn small"}
+                      onClick={() => void confirmCard(a, i, r)}
+                    >
+                      {r.confirm.kind === "arnetEdit" ? t("aria.apply") : r.confirm.kind === "terminal" ? (r.confirm.conversation !== undefined && r.step.type === "terminalRun" && !r.step.waitReason ? t("aria.runOnlyThis") : t("aria.runCommand")) : t("aria.confirm")}
                     </button>
                   )}
                   {(r.confirm?.kind === "arnetEdit" || r.confirm?.kind === "terminal" || r.confirm?.kind === "website") && !confirmed[`${a.id}-${i}`] && (
@@ -1334,6 +1380,8 @@ export function Chat({
                       onClick={() => {
                         const key = `${a.id}-${i}`;
                         setConfirmed((c) => ({ ...c, [key]: true }));
+                        // B546: "Niet doen" op een terminalopdracht trekt ook de goedkeuring voor de hele taak in.
+                        if (r.confirm?.kind === "terminal" && r.confirm.conversation !== undefined) void backend.ariaTerminalTask(r.confirm.conversation, false).catch(() => undefined);
                         noteResult(key, r.confirm?.kind === "terminal" || r.confirm?.kind === "website" ? t("aria.notRun") : t("aria.notApplied"), a.id);
                       }}
                     >

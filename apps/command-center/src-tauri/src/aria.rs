@@ -860,6 +860,41 @@ pub async fn aria_terminal_run(opdracht: String, map: Option<String>) -> Result<
     .await
 }
 
+/// B546: de gebruiker keurt de hele taak goed (`aan`) of trekt de goedkeuring in, voor één gesprek. Geldt alleen tot
+/// ARNET sluit; de noodstop trekt hem ook in.
+#[tauri::command]
+pub fn aria_terminal_taak(gesprek: i64, aan: bool) -> Result<(), String> {
+    let p = paths()?;
+    if aan {
+        if store::emergency_active(&p) {
+            return Err("Noodstop actief: ARIA mag nu niets zelf uitvoeren".into());
+        }
+        arnet_core::aria_terminal::taak_goedkeuren(gesprek);
+        let _ = arnet_core::aria_acties::record(&p, "app", &format!("terminal: goedkeuring voor de hele taak (gesprek #{gesprek})"), "gelukt", "door de gebruiker");
+    } else {
+        arnet_core::aria_terminal::taak_intrekken(Some(gesprek));
+    }
+    Ok(())
+}
+
+/// B546: mag ARIA deze opdracht nu zelf draaien? `None` = ja; anders de reden waarom hij op de knop wacht.
+#[tauri::command]
+pub fn aria_terminal_zelf_mag(gesprek: i64, opdracht: String) -> Result<Option<String>, String> {
+    let p = paths()?;
+    Ok(arnet_core::aria_terminal::zelf_mag(&p, gesprek, &opdracht).err())
+}
+
+/// B546: ARIA draait een opdracht zelf onder de taakgoedkeuring (de kern controleert alles opnieuw).
+#[tauri::command]
+pub async fn aria_terminal_zelf(gesprek: i64, opdracht: String, map: Option<String>) -> Result<String, String> {
+    crate::blocking_task(move || {
+        let p = paths()?;
+        let settings = store::load_settings(&p)?;
+        arnet_core::aria_terminal::zelf_uitvoeren(&p, &settings, gesprek, &opdracht, map.as_deref()).map(|u| u.tekst())
+    })
+    .await
+}
+
 #[tauri::command]
 pub async fn aria_arnet_source_test(target: String) -> Result<String, String> {
     crate::blocking_task(move || {

@@ -604,6 +604,12 @@ export interface Backend {
   ariaArnetSourceTest(target: "core" | "ui" | "tauri"): Promise<string>;
   /** B404: een terminalopdracht uitvoeren, alleen na de klik van de gebruiker op "Uitvoeren". */
   ariaTerminalRun(command: string, folder: string | null): Promise<string>;
+  /** B546: de hele taak goedkeuren (`on`) of intrekken, voor één gesprek: daarna draait ARIA terminalopdrachten zelf. */
+  ariaTerminalTask(conversation: number, on: boolean): Promise<void>;
+  /** B546: mag ARIA deze opdracht nu zelf draaien? null = ja, anders de reden waarom hij op de knop wacht. */
+  ariaTerminalSelfAllowed(conversation: number, command: string): Promise<string | null>;
+  /** B546: ARIA draait de opdracht zelf onder de taakgoedkeuring (de kern controleert opnieuw). */
+  ariaTerminalSelfRun(conversation: number, command: string, folder: string | null): Promise<string>;
   ariaLog(kind: "scherm" | "map" | "website" | "weergave" | "lezen" | "zoeken" | "bestand" | "app", target: string, outcome: "gelukt" | "geblokkeerd" | "mislukt" | "onbekend" | "inloggen", detail: string): Promise<void>;
   /** B100: welke aanmeldmethoden het ARNET-account (Supabase) echt aanbiedt. */
   accountOptions(): Promise<AuthOptions>;
@@ -1466,6 +1472,9 @@ export const tauriBackend: Backend = {
   ariaArnetSourceBackups: () => invoke("aria_arnet_source_backups"),
   ariaArnetSourceTest: (target) => invoke("aria_arnet_source_test", { target }),
   ariaTerminalRun: (opdracht, map) => invoke("aria_terminal_run", { opdracht, map }),
+  ariaTerminalTask: (gesprek, aan) => invoke("aria_terminal_taak", { gesprek, aan }),
+  ariaTerminalSelfAllowed: (gesprek, opdracht) => invoke("aria_terminal_zelf_mag", { gesprek, opdracht }),
+  ariaTerminalSelfRun: (gesprek, opdracht, map) => invoke("aria_terminal_zelf", { gesprek, opdracht, map }),
   ariaLog: (kind, target, outcome, detail) => invoke("aria_log", { kind, target, outcome, detail }),
   accountSignUp: (email, password) => invoke("account_sign_up", { email, password }),
   accountResend: (email) => invoke("account_resend", { email }),
