@@ -531,7 +531,7 @@ pub const TOOLS: [Tool; 103] = [
         id: "github.installeren",
         category: "web",
         op: "lezen",
-        description: "Software van een GitHub-release laten installeren (B551): maakt alleen een aanvraag met de beoordelingskaart. De gebruiker keurt altijd zelf goed (ook bij een goedgekeurde opdracht); pas daarna downloadt ARNET, met controlesom. Voert nooit scripts uit en bouwt niets",
+        description: "Software van een GitHub-release laten installeren (B552): maakt alleen een aanvraag met de beoordelingskaart. De gebruiker keurt altijd zelf goed (ook bij een goedgekeurde opdracht); pas daarna downloadt ARNET, met controlesom. Hooguit 500 MB (groter vraagt de gebruiker zelf aan op het scherm GitHub) en hooguit 3 open aanvragen. Voert nooit scripts uit en bouwt niets",
         input: r#"{"repo": "eigenaar/naam", "waarom": "waarvoor de gebruiker het nodig heeft"}"#,
     },
     Tool {
@@ -5316,7 +5316,7 @@ mod tests {
         assert!(steps(&conn, item2.id).unwrap().iter().any(|s| s.output.contains("Geen recht: web lezen")));
     }
 
-    /// B551: ARIA mag installeren alleen áánvragen. Ook als de gebruiker de hele opdracht al goedkeurde, wacht de
+    /// B552: ARIA mag installeren alleen áánvragen. Ook als de gebruiker de hele opdracht al goedkeurde, wacht de
     /// installatie op een eigen goedkeuring, en er wordt niets gedownload.
     #[test]
     fn aria_vraagt_github_installatie_aan_en_die_wacht_altijd_op_de_gebruiker() {

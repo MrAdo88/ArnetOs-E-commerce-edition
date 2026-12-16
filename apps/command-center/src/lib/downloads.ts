@@ -139,7 +139,8 @@ async function collect(backend: Backend): Promise<DlTask[]> {
       cancel: state === "bezig" ? () => backend.arnetLlmCatalogCancel() : undefined,
     });
   }
-  // GitHub-software (B551): alleen na goedkeuring gedownload; "klaar" pas met gecontroleerd bestand.
+  // GitHub-software (B552): alleen na goedkeuring gedownload. "klaar" betekent hier: de download is af; of hij
+  // gecontroleerd en geïnstalleerd is, staat eerlijk in de tekst eronder.
   for (const i of gh) {
     if (i.status === "afgewezen") continue;
     const state: DlState =

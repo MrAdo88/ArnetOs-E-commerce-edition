@@ -1152,7 +1152,7 @@ async fn github_kaart(repo: String) -> Result<arnet_core::github_software::Kaart
     blocking(move || arnet_core::github_software::kaart_hier(&paths()?, arnet_core::github::API_URL, &repo)).await
 }
 
-/// GitHub-software (B551, fase 2): installeren áánvragen. Maakt alleen een goedkeuring met de kaart; downloaden gebeurt
+/// GitHub-software (B552, fase 2): installeren áánvragen. Maakt alleen een goedkeuring met de kaart; downloaden gebeurt
 /// pas na goedkeuring, door de agent-runtime.
 #[tauri::command]
 async fn github_installeren_aanvragen(repo: String, waarom: String, groot_bevestigd: bool) -> Result<arnet_core::github_install::Installatie, String> {

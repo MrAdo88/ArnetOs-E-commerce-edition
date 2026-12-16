@@ -2543,7 +2543,7 @@ export function createMockBackend(
   let account: Account | null = null;
   const mockOrganizations = (): AccountOrganization[] => [{ id: "demo-org", name: "Voorbeeld Winkel", role: "owner" }];
   let stop: EmergencyStop = { active: false, since: null, reason: null };
-  // GitHub-installaties (B551). Demo: er wordt nooit echt iets gedownload of geïnstalleerd.
+  // GitHub-installaties (B552). Demo: er wordt nooit echt iets gedownload of geïnstalleerd.
   const ghInstallaties: GithubInstallatie[] = [];
   /** B483: volledige toegang voor ARIA, alleen in het geheugen (tot de app sluit); de noodstop zet hem uit. */
   let demoFullAccess = false;
@@ -7283,11 +7283,17 @@ Map: ${folder ?? "~"}
       if (!d) throw "GitHub: niet gevonden (bestaat niet of is privé)";
       return ghBeoordeel(d.repo, d.maker, d.type, d.spdx, d.releases, "linux", "x64", new Date());
     },
-    // B551, zelfde regels als github_install::aanvragen: alleen een goedkeuring, altijd wachten op de gebruiker.
+    // B552, zelfde regels als github_install::aanvragen: alleen een goedkeuring, altijd wachten op de gebruiker.
     async githubInstallerenAanvragen(repo, waarom, grootBevestigd) {
       const k = await api.githubKaart(repo);
       const keuze = k.keuze;
       if (!keuze) throw `Er is geen installatiebestand voor ${k.systeem}; ARNET kan dit niet installeren`;
+      // Zelfde naamcontrole als github_install::veilige_naam.
+      const stam = keuze.naam.split(".")[0].trimEnd().toUpperCase();
+      const naamOk = keuze.naam.length > 0 && keuze.naam.length <= 200 && keuze.naam === keuze.naam.trim() && !keuze.naam.startsWith(".") && !keuze.naam.endsWith(".") && !keuze.naam.includes("..")
+        && !/[\u0000-\u001f\u007f-\u009f\u00ad\u061c\u200b-\u200f\u202a-\u202e\u2060-\u2069\ufeff/\\:*?"<>|%]/.test(keuze.naam)
+        && !(["CON", "PRN", "AUX", "NUL"].includes(stam) || /^(COM|LPT)\d$/.test(stam));
+      if (!naamOk) throw `Onveilige bestandsnaam in de release: ${JSON.stringify(keuze.naam.slice(0, 80))}; ARNET downloadt dit niet`;
       // Zelfde adrescontrole als github_install::check_download_url.
       const pad = keuze.url.startsWith("https://github.com/") ? keuze.url.slice("https://github.com".length) : null;
       if (!pad) throw "Het downloadadres is geen https://github.com-adres; ARNET downloadt dit niet";
@@ -7316,7 +7322,7 @@ Map: ${folder ?? "~"}
       ].join("\n");
       const ts = now();
       const agent = agents.find((a) => a.id === "assistent")!;
-      const task: Task = { id: tasks.length ? Math.max(...tasks.map((x) => x.id)) + 1 : 1, agent_id: agent.id, agent_name: agent.name, title: titel, detail: d, status: "nieuw", demo: false, result: null, created_at: ts, updated_at: ts };
+      const task: Task = { id: tasks.length ? Math.max(...tasks.map((x) => x.id)) + 1 : 1, agent_id: agent.id, agent_name: agent.name, title: titel, detail: d, status: "wacht_op_goedkeuring", demo: false, result: null, created_at: ts, updated_at: ts };
       tasks.push(task);
       const approvalId = approvals.length ? Math.max(...approvals.map((x) => x.id)) + 1 : 1;
       approvals.push({ id: approvalId, task_id: task.id, agent_id: agent.id, agent_name: agent.name, kind: "actie", title: titel, detail: d, amount_cents: null, platform: null, platform_label: null, status: "wacht", reason: null, created_at: ts, decided_at: null, decided_by: null, executed_at: null, demo: false });
@@ -7340,6 +7346,8 @@ Map: ${folder ?? "~"}
         await api.decideApproval(a.id, false, null, null);
       } else if (["wacht_op_goedkeuring", "wachtrij", "downloaden"].includes(i.status)) {
         Object.assign(i, { status: "geannuleerd", fout: "Geannuleerd door de gebruiker", updated_at: now() });
+        const t = tasks.find((x) => x.id === i.task_id);
+        if (t) t.status = "mislukt";
         append("GitHub-download geannuleerd", `${i.repo} ${i.tag} — ${i.bestand}`);
       } else throw `Deze installatie is al ${i.status}; annuleren kan niet meer`;
       return { ...i };

@@ -691,7 +691,7 @@ export interface Backend {
   githubZoeken(query: string, taal: string): Promise<GithubRepo[]>;
   /** GitHub-software (B550, fase 1): beoordelingskaart voor deze computer. Installeert niets. */
   githubKaart(repo: string): Promise<GithubKaart>;
-  /** GitHub-software (B551, fase 2): installeren aanvragen. Maakt alleen een goedkeuring; downloaden pas daarna. */
+  /** GitHub-software (B552, fase 2): installeren aanvragen. Maakt alleen een goedkeuring; downloaden pas daarna. */
   githubInstallerenAanvragen(repo: string, waarom: string, grootBevestigd: boolean): Promise<GithubInstallatie>;
   githubInstallaties(): Promise<GithubInstallatie[]>;
   githubInstallatieAnnuleren(id: number): Promise<GithubInstallatie>;

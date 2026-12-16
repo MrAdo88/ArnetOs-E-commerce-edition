@@ -1,4 +1,4 @@
-//! GitHub-software, fase 2 (B551): een programma uit een GitHub-release downloaden en installeren, **alleen na
+//! GitHub-software, fase 2 (B552): een programma uit een GitHub-release downloaden en installeren, **alleen na
 //! goedkeuring van de gebruiker**.
 //!
 //! Zo werkt het:
@@ -33,7 +33,7 @@ use std::path::{Path, PathBuf};
 use std::sync::Mutex;
 use std::time::{Duration, Instant};
 
-/// Grootste download (B551).
+/// Grootste download (B552).
 pub const MAX_GROOTTE: i64 = 2 * 1024 * 1024 * 1024;
 /// Zoveel moet er na de download nog vrij zijn op de schijf.
 const MARGE: u64 = 200 * 1024 * 1024;
@@ -133,6 +133,17 @@ fn zet(conn: &Connection, id: i64, status: &str, fout: Option<&str>) -> Result<(
 
 // ---------------------------------------------------------------- controles
 
+/// Onzichtbare tekens die een naam anders laten lijken dan hij is (bijv. U+202E draait de leesrichting om: "x\u{202E}gpj.exe").
+fn verborgen(c: char) -> bool {
+    matches!(c, '\u{00AD}' | '\u{061C}' | '\u{200B}'..='\u{200F}' | '\u{202A}'..='\u{202E}' | '\u{2060}'..='\u{2069}' | '\u{FEFF}')
+}
+
+/// Namen die Windows niet als gewoon bestand toestaat (CON.msi, NUL.exe, COM1.zip …).
+fn windows_gereserveerd(naam: &str) -> bool {
+    let stam = naam.split('.').next().unwrap_or("").trim_end().to_ascii_uppercase();
+    matches!(stam.as_str(), "CON" | "PRN" | "AUX" | "NUL") || (stam.len() == 4 && (stam.starts_with("COM") || stam.starts_with("LPT")) && stam.as_bytes()[3].is_ascii_digit())
+}
+
 /// Een bestandsnaam uit een release: alleen gebruiken zoals hij is, of weigeren. Nooit stilletjes "repareren".
 pub fn veilige_naam(naam: &str) -> Result<&str, String> {
     let ok = !naam.is_empty()
@@ -140,7 +151,9 @@ pub fn veilige_naam(naam: &str) -> Result<&str, String> {
         && naam == naam.trim()
         && !naam.starts_with('.')
         && !naam.contains("..")
-        && !naam.chars().any(|c| c.is_control() || "/\\:*?\"<>|".contains(c))
+        && !naam.ends_with('.')
+        && !naam.chars().any(|c| c.is_control() || verborgen(c) || "/\\:*?\"<>|%".contains(c))
+        && !windows_gereserveerd(naam)
         && Path::new(naam).components().count() == 1;
     if ok {
         Ok(naam)
@@ -204,8 +217,15 @@ pub fn check_download_url(url: &str, repo: &str) -> Result<(), String> {
 /// Een controlesombestand bij het gekozen bestand ("<bestand>.sha256") of een verzamellijst (SHA256SUMS).
 fn controlesom_asset<'a>(k: &'a Kaart, keuze: &Asset) -> Option<&'a Asset> {
     let rel = k.release.as_ref()?;
-    let bij = |x: &Asset| x.soort == "controlesom" && x.naam.to_lowercase().starts_with(&keuze.naam.to_lowercase()) && x.naam.len() > keuze.naam.len();
-    let verzamel = |x: &Asset| x.soort == "controlesom" && ["sha256sums", "checksums"].iter().any(|s| x.naam.to_lowercase().contains(s));
+    // Alleen SHA-256: een .sha512, .md5 of .sha1 kan ARNET niet vergelijken.
+    let bij = |x: &Asset| {
+        let n = x.naam.to_lowercase();
+        x.soort == "controlesom" && n.starts_with(&keuze.naam.to_lowercase()) && (n.ends_with(".sha256") || n.ends_with(".sha256sum") || n.ends_with(".sha256.txt"))
+    };
+    let verzamel = |x: &Asset| {
+        let n = x.naam.to_lowercase();
+        x.soort == "controlesom" && (n.contains("sha256sums") || (n.contains("checksums") && !["sha512", "sha1", "md5"].iter().any(|s| n.contains(s))))
+    };
     rel.assets.iter().find(|a| bij(a)).or_else(|| rel.assets.iter().find(|a| verzamel(a)))
 }
 
@@ -351,6 +371,17 @@ fn opruimen(paths: &Paths, id: i64) {
     let _ = std::fs::remove_dir_all(map(paths, id));
 }
 
+/// Statussen die een fout of annulering nog mag overschrijven. Wat al klaar, mislukt of afgewezen is, blijft staan.
+const LOPEND: &str = "('wacht_op_goedkeuring', 'wachtrij', 'downloaden', 'geannuleerd')";
+
+/// Zet de status alleen als hij nu nog `van` is. Geeft of het gelukt is (anders veranderde iemand hem intussen).
+fn zet_als(conn: &Connection, id: i64, van: &str, naar: &str, fout: Option<&str>) -> Result<bool, String> {
+    let n = conn
+        .execute("UPDATE github_installaties SET status = ?1, fout = ?2, updated_at = ?3 WHERE id = ?4 AND status = ?5", params![naar, fout, now(), id, van])
+        .map_err(err)?;
+    Ok(n == 1)
+}
+
 /// Agent-runtime: afgewezen aanvragen bijwerken, onderbroken downloads opruimen, en wachtende downloads starten
 /// (`start` krijgt het nummer; de runtime start een achtergronddraad met `uitvoeren`).
 pub fn stap(conn: &Connection, paths: &Paths, start: &dyn Fn(i64)) -> Result<(), String> {
@@ -361,19 +392,29 @@ pub fn stap(conn: &Connection, paths: &Paths, start: &dyn Fn(i64)) -> Result<(),
     )
     .map_err(err)?;
     let grens = crate::store::minutes_ago(ONDERBROKEN_MINUTEN);
-    for i in lijst(conn, 500)?.into_iter().filter(|i| i.status == "downloaden" && !bezig_hier(i.id) && i.updated_at < grens) {
-        opruimen(paths, i.id);
-        zet(conn, i.id, "mislukt", Some("Onderbroken (ARNET werd gesloten of de verbinding viel weg); het halve bestand is opgeruimd. Vraag het opnieuw aan."))?;
-        tasks::set_status(conn, i.task_id, tasks::MISLUKT, Some("Download onderbroken"))?;
-        append_log(paths, "ARNET", "GitHub-download onderbroken", &format!("{} {} — {}", i.repo, i.tag, i.bestand))?;
+    for i in lijst(conn, 500)? {
+        if i.updated_at >= grens || bezig_hier(i.id) {
+            continue;
+        }
+        if i.status == "downloaden" {
+            // Geen voortgang meer (ARNET gesloten, of een ander ARNET-proces viel weg). Een draad die toch nog loopt,
+            // ziet de nieuwe status en stopt bij het volgende blok.
+            if zet_als(conn, i.id, "downloaden", "mislukt", Some("Onderbroken (ARNET werd gesloten of de verbinding viel weg); het halve bestand is opgeruimd. Vraag het opnieuw aan."))? {
+                opruimen(paths, i.id);
+                tasks::set_status(conn, i.task_id, tasks::MISLUKT, Some("Download onderbroken"))?;
+                append_log(paths, "ARNET", "GitHub-download onderbroken", &format!("{} {} — {}", i.repo, i.tag, i.bestand))?;
+            }
+        } else if matches!(i.status.as_str(), "geannuleerd" | "mislukt" | "afgewezen") && map(paths, i.id).exists() {
+            // Achtergebleven halve bestanden (bijv. geannuleerd terwijl een ander proces downloadde).
+            opruimen(paths, i.id);
+        }
     }
     if emergency_active(paths) {
         return Ok(());
     }
     for i in lijst(conn, 500)?.into_iter().filter(|i| i.status == "wachtrij") {
         // Eén proces claimt: alleen als hij nog in de wachtrij stond.
-        let n = conn.execute("UPDATE github_installaties SET status = 'downloaden', updated_at = ?1 WHERE id = ?2 AND status = 'wachtrij'", params![now(), i.id]).map_err(err)?;
-        if n == 1 {
+        if zet_als(conn, i.id, "wachtrij", "downloaden", None)? {
             markeer(i.id, true);
             start(i.id);
         }
@@ -393,32 +434,33 @@ pub fn start_achtergrond(paths: &Paths, id: i64) {
 }
 
 /// Annuleren door de gebruiker: een wachtende aanvraag wordt afgewezen, een lopende download stopt bij het volgende
-/// blok (het halve bestand wordt opgeruimd).
+/// blok; de draad die downloadt ruimt zijn halve bestand zelf op (zo wordt nooit een bestand weggehaald waar nog in
+/// geschreven wordt).
 pub fn annuleren(conn: &Connection, paths: &Paths, id: i64) -> Result<Installatie, String> {
     let i = get(conn, id)?;
-    match i.status.as_str() {
-        "wacht_op_goedkeuring" if approvals::get(conn, i.approval_id)?.status == approvals::WACHT => {
-            approvals::decide(conn, paths, i.approval_id, false, "gebruiker")?;
-            zet(conn, id, "afgewezen", None)?;
-        }
-        // Net goedgekeurd, maar de runtime heeft hem nog niet opgepakt: niet meer starten.
-        "wacht_op_goedkeuring" | "wachtrij" | "downloaden" => {
-            zet(conn, id, "geannuleerd", Some("Geannuleerd door de gebruiker"))?;
-            if !bezig_hier(id) {
-                opruimen(paths, id);
-            }
-            tasks::set_status(conn, i.task_id, tasks::MISLUKT, Some(GEANNULEERD))?;
-            append_log(paths, "gebruiker", "GitHub-download geannuleerd", &format!("{} {} — {}", i.repo, i.tag, i.bestand))?;
-        }
-        s => return Err(format!("Deze installatie is al {s}; annuleren kan niet meer")),
+    if i.status == "wacht_op_goedkeuring" && approvals::get(conn, i.approval_id)?.status == approvals::WACHT {
+        approvals::decide(conn, paths, i.approval_id, false, "gebruiker")?;
+        zet_als(conn, id, "wacht_op_goedkeuring", "afgewezen", None)?;
+        return get(conn, id);
     }
+    // Net goedgekeurd maar nog niet opgepakt, in de wachtrij, of bezig: alleen als de status nog dezelfde is.
+    let gelukt = matches!(i.status.as_str(), "wacht_op_goedkeuring" | "wachtrij" | "downloaden") && zet_als(conn, id, &i.status, "geannuleerd", Some("Geannuleerd door de gebruiker"))?;
+    if !gelukt {
+        let nu = get(conn, id)?;
+        return Err(format!("Deze installatie is al {}; annuleren kan niet meer", nu.status));
+    }
+    if i.status != "downloaden" {
+        opruimen(paths, id);
+    }
+    tasks::set_status(conn, i.task_id, tasks::MISLUKT, Some(GEANNULEERD))?;
+    append_log(paths, "gebruiker", "GitHub-download geannuleerd", &format!("{} {} — {}", i.repo, i.tag, i.bestand))?;
     get(conn, id)
 }
 
 // ---------------------------------------------------------------- downloaden
 
 /// Haalt `url` op naar `uit`, volgt zelf omleidingen (alleen naar GitHub), weigert meer dan `max` bytes en stopt
-/// zodra `stop()` waar is. Geeft (bytes, SHA-256).
+/// zodra `stop()` waar is (die wordt hooguit vier keer per seconde gevraagd). Geeft (bytes, SHA-256).
 pub fn haal(url: &str, max: u64, stop: &dyn Fn() -> bool, voortgang: &mut dyn FnMut(u64), uit: &mut dyn Write) -> Result<(u64, String), String> {
     let http = crate::http::agent_with(|b| b.redirects(0).timeout_connect(Duration::from_secs(20)).timeout_read(Duration::from_secs(60)));
     let mut adres = url.to_string();
@@ -450,9 +492,13 @@ pub fn haal(url: &str, max: u64, stop: &dyn Fn() -> bool, voortgang: &mut dyn Fn
         let mut buf = vec![0u8; 64 * 1024];
         let mut totaal: u64 = 0;
         let mut laatst = Instant::now();
+        let mut gevraagd = Instant::now();
         loop {
-            if stop() {
-                return Err(GEANNULEERD.into());
+            if gevraagd.elapsed() >= Duration::from_millis(250) {
+                if stop() {
+                    return Err(GEANNULEERD.into());
+                }
+                gevraagd = Instant::now();
             }
             let n = lezer.read(&mut buf).map_err(|e| format!("Downloaden onderbroken: {e}"))?;
             if n == 0 {
@@ -468,6 +514,9 @@ pub fn haal(url: &str, max: u64, stop: &dyn Fn() -> bool, voortgang: &mut dyn Fn
                 voortgang(totaal);
                 laatst = Instant::now();
             }
+        }
+        if stop() {
+            return Err(GEANNULEERD.into());
         }
         voortgang(totaal);
         return Ok((totaal, hex(&h.finalize())));
@@ -486,22 +535,67 @@ pub fn sha256_bestand(p: &Path) -> Result<String, String> {
     Ok(hex(&h.finalize()))
 }
 
-/// Zoekt de SHA-256 van `bestand` in een controlesombestand ("<hash>  <naam>" per regel, of alleen een hash).
+/// Zoekt de SHA-256 van `bestand` in een controlesombestand: "<hash>  <naam>" (ook met `*` of `./`, en namen met
+/// spaties), "SHA256 (<naam>) = <hash>", of een bestand met alleen één hash zonder naam (bij "<bestand>.sha256").
+/// Een regel met een andere naam telt nooit.
 pub fn zoek_som(tekst: &str, bestand: &str) -> Option<String> {
     let is_hash = |s: &str| s.len() == 64 && s.chars().all(|c| c.is_ascii_hexdigit());
     let regels: Vec<&str> = tekst.lines().map(str::trim).filter(|l| !l.is_empty()).collect();
     for l in &regels {
-        let mut delen = l.split_whitespace();
-        if let (Some(h), Some(n)) = (delen.next(), delen.next()) {
-            if is_hash(h) && n.trim_start_matches('*').trim_start_matches("./") == bestand {
+        if let Some((h, rest)) = l.split_once(char::is_whitespace) {
+            let naam = rest.trim().trim_start_matches('*').trim_start_matches("./");
+            if is_hash(h) && naam == bestand {
                 return Some(h.to_lowercase());
+            }
+        }
+        if let Some(rest) = l.strip_prefix("SHA256 (") {
+            if let Some((naam, h)) = rest.split_once(") = ") {
+                if naam == bestand && is_hash(h.trim()) {
+                    return Some(h.trim().to_lowercase());
+                }
             }
         }
     }
     match regels.as_slice() {
-        [een] => een.split_whitespace().next().filter(|h| is_hash(h)).map(str::to_lowercase),
+        [een] if is_hash(een) => Some(een.to_lowercase()),
         _ => None,
     }
+}
+
+/// Markeert een gedownload bestand als "van internet", zoals een browser doet: op Windows met Mark-of-the-Web
+/// (`Zone.Identifier`, internetzone), op macOS met `com.apple.quarantine`. Alleen dan tonen SmartScreen en Gatekeeper
+/// hun gewone waarschuwing. Op Linux bestaat zo'n markering niet.
+pub fn markeer_van_internet(pad: &Path, url: &str, repo: &str) -> Result<(), String> {
+    #[cfg(windows)]
+    {
+        let mut ads = pad.as_os_str().to_owned();
+        ads.push(":Zone.Identifier");
+        std::fs::write(&ads, zone_identifier(url, repo)).map_err(|e| format!("Markering 'van internet' niet te zetten: {e}"))?;
+    }
+    #[cfg(target_os = "macos")]
+    {
+        let _ = (url, repo);
+        let t = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map(|d| d.as_secs()).unwrap_or(0);
+        let ok = std::process::Command::new("/usr/bin/xattr")
+            .arg("-w")
+            .arg("com.apple.quarantine")
+            .arg(format!("0081;{t:x};ARNET;"))
+            .arg(pad)
+            .status()
+            .map(|s| s.success())
+            .unwrap_or(false);
+        if !ok {
+            return Err("Markering 'van internet' (quarantaine) niet te zetten".into());
+        }
+    }
+    #[cfg(not(any(windows, target_os = "macos")))]
+    let _ = (pad, url, repo);
+    Ok(())
+}
+
+/// De inhoud van de Windows-markering (internetzone = 3).
+pub fn zone_identifier(url: &str, repo: &str) -> String {
+    format!("[ZoneTransfer]\r\nZoneId=3\r\nReferrerUrl=https://github.com/{repo}\r\nHostUrl={url}\r\n")
 }
 
 /// Waar ARNET een AppImage klaarzet en het menu-item maakt (Linux).
@@ -521,24 +615,40 @@ fn desktop_escape(s: &str) -> String {
     s.chars().filter(|c| !c.is_control()).collect::<String>()
 }
 
-fn exec_escape(p: &str) -> String {
-    format!("\"{}\"", p.replace('\\', "\\\\").replace('"', "\\\"").replace('`', "\\`").replace('$', "\\$"))
+/// Het pad als één argument in `Exec=` van een menu-item (freedesktop): tussen aanhalingstekens met `"`, `` ` ``, `$`
+/// en `\` ontsnapt, daarna `\` nog eens verdubbeld (het is ook een tekstwaarde) en `%` als `%%`.
+pub fn exec_escape(p: &str) -> String {
+    let binnen: String = desktop_escape(p)
+        .chars()
+        .flat_map(|c| match c {
+            '"' | '`' | '$' | '\\' => vec!['\\', c],
+            _ => vec![c],
+        })
+        .collect();
+    format!("\"{binnen}\"").replace('\\', "\\\\").replace('%', "%%")
+}
+
+fn menu_bestand(i: &Installatie, d: &Doelen) -> PathBuf {
+    let slug: String = i.repo.chars().map(|c| if c.is_ascii_alphanumeric() { c.to_ascii_lowercase() } else { '-' }).collect();
+    d.menu.join(format!("arnet-github-{slug}.desktop"))
 }
 
 /// AppImage klaarzetten: kopiëren, uitvoerbaar maken en een menu-item zodat hij in Apps staat. Start niets.
-fn zet_appimage_klaar(i: &Installatie, bestand: &Path, d: &Doelen) -> Result<(PathBuf, String), String> {
+/// Overschrijft nooit een bestaand programma; mislukt er iets, dan wordt wat al geschreven was weer weggehaald.
+fn zet_appimage_klaar(i: &Installatie, bestand: &Path, d: &Doelen) -> Result<(PathBuf, PathBuf, String), String> {
     std::fs::create_dir_all(&d.programmas).map_err(|e| format!("Map voor programma's niet te maken: {e}"))?;
     std::fs::create_dir_all(&d.menu).map_err(|e| format!("Menumap niet te maken: {e}"))?;
     let doel = d.programmas.join(veilige_naam(&i.bestand)?);
-    std::fs::copy(bestand, &doel).map_err(|e| format!("Klaarzetten mislukt: {e}"))?;
-    #[cfg(unix)]
-    {
-        use std::os::unix::fs::PermissionsExt;
-        std::fs::set_permissions(&doel, std::fs::Permissions::from_mode(0o755)).map_err(|e| format!("Uitvoerbaar maken mislukt: {e}"))?;
+    let item = menu_bestand(i, d);
+    if doel.exists() || item.exists() {
+        return Err(format!("Er staat al een {} of een menu-item voor {}; ARNET overschrijft niets. Verwijder het oude eerst.", doel.display(), i.repo));
+    }
+    let vrij = fs2::available_space(&d.programmas).map_err(|e| format!("Vrije schijfruimte niet te lezen: {e}"))?;
+    if vrij < i.grootte as u64 + MARGE {
+        return Err(format!("Te weinig vrije schijfruimte in {}", d.programmas.display()));
     }
     let naam = i.repo.split('/').nth(1).unwrap_or(&i.repo).to_string();
-    let slug: String = i.repo.chars().map(|c| if c.is_ascii_alphanumeric() { c.to_ascii_lowercase() } else { '-' }).collect();
-    let item = format!(
+    let menu = format!(
         "[Desktop Entry]\nType=Application\nName={}\nComment=Via ARNET van GitHub: {} {}\nExec={}\nTerminal=false\nCategories=Utility;\nX-ARNET-GitHub={}\n",
         desktop_escape(&naam),
         desktop_escape(&i.repo),
@@ -546,24 +656,57 @@ fn zet_appimage_klaar(i: &Installatie, bestand: &Path, d: &Doelen) -> Result<(Pa
         exec_escape(&doel.to_string_lossy()),
         desktop_escape(&i.repo)
     );
-    std::fs::write(d.menu.join(format!("arnet-github-{slug}.desktop")), item).map_err(|e| format!("Menu-item maken mislukt: {e}"))?;
-    Ok((doel, naam))
+    let gelukt = (|| -> Result<(), String> {
+        std::fs::copy(bestand, &doel).map_err(|e| format!("Klaarzetten mislukt: {e}"))?;
+        #[cfg(unix)]
+        {
+            use std::os::unix::fs::PermissionsExt;
+            std::fs::set_permissions(&doel, std::fs::Permissions::from_mode(0o755)).map_err(|e| format!("Uitvoerbaar maken mislukt: {e}"))?;
+        }
+        if sha256_bestand(&doel)? != i.sha256.clone().unwrap_or_default() {
+            return Err("De kopie in je programmamap is niet gelijk aan de download".into());
+        }
+        std::fs::write(&item, menu).map_err(|e| format!("Menu-item maken mislukt: {e}"))?;
+        // Echt nagaan dat hij in Apps staat (dezelfde scanner als het scherm Apps).
+        let apps = crate::desktop_apps::scan_linux(std::slice::from_ref(&d.menu));
+        if !apps.iter().any(|(a, _)| a.name == naam) {
+            return Err("Het programma verschijnt niet in Apps; ARNET heeft het weer weggehaald".into());
+        }
+        Ok(())
+    })();
+    if let Err(e) = gelukt {
+        let _ = std::fs::remove_file(&doel);
+        let _ = std::fs::remove_file(&item);
+        return Err(e);
+    }
+    Ok((doel, item, naam))
 }
 
 /// Downloaden, controleren en (waar ARNET dat zelf mag) klaarzetten. Draait in de achtergrond na goedkeuring.
+/// Elke statuswijziging gebeurt alleen als de status nog "downloaden" is: annuleren, de noodstop of een andere
+/// ARNET-ronde die hem als onderbroken markeerde, worden nooit overschreven.
 pub fn uitvoeren(conn: &Connection, paths: &Paths, id: i64, doelen: &Doelen) -> Result<Installatie, String> {
     let i = get(conn, id)?;
+    if !matches!(i.status.as_str(), "wacht_op_goedkeuring" | "wachtrij" | "downloaden") {
+        // Al klaar, mislukt, afgewezen of geannuleerd: niets doen en niets opruimen.
+        return Ok(i);
+    }
+    let mut geplaatst: Option<(PathBuf, PathBuf)> = None;
     let uitkomst = (|| -> Result<(), String> {
-        if i.status != "downloaden" && i.status != "wachtrij" {
-            return Err(format!("Status is {}; niet (opnieuw) downloaden", i.status));
-        }
         let goed: Option<String> = conn.query_row("SELECT status FROM approvals WHERE id = ?1", [i.approval_id], |r| r.get(0)).optional().map_err(err)?;
         if !matches!(goed.as_deref(), Some(approvals::GOEDGEKEURD)) {
             return Err("Niet goedgekeurd: ARNET downloadt niets".into());
         }
         veilige_naam(&i.bestand)?;
         check_download_url(&i.url, &i.repo)?;
-        let stop = || emergency_active(paths) || get(conn, id).map(|x| x.status == "geannuleerd").unwrap_or(true);
+        let n = conn
+            .execute("UPDATE github_installaties SET status = 'downloaden', gedaan = 0, updated_at = ?1 WHERE id = ?2 AND status IN ('wachtrij', 'downloaden')", params![now(), id])
+            .map_err(err)?;
+        if n != 1 {
+            return Err(GEANNULEERD.into());
+        }
+        // Stoppen bij de noodstop of zodra de status niet meer "downloaden" is. Een tijdelijke databasefout telt niet als stop.
+        let stop = || emergency_active(paths) || get(conn, id).map(|x| x.status != "downloaden").unwrap_or(false);
         if stop() {
             return Err(GEANNULEERD.into());
         }
@@ -573,12 +716,11 @@ pub fn uitvoeren(conn: &Connection, paths: &Paths, id: i64, doelen: &Doelen) -> 
         if vrij < i.grootte as u64 + MARGE {
             return Err(format!("Te weinig vrije schijfruimte: nodig {} plus marge, vrij {}", github_software::grootte_tekst(i.grootte), github_software::grootte_tekst(vrij as i64)));
         }
-        conn.execute("UPDATE github_installaties SET status = 'downloaden', gedaan = 0, updated_at = ?1 WHERE id = ?2", params![now(), id]).map_err(err)?;
         append_log(paths, &i.wie, "GitHub-download gestart", &format!("{} {} — {}", i.repo, i.tag, i.bestand))?;
         let half = dir.join(format!("{}.part", i.bestand));
         let mut f = std::fs::File::create(&half).map_err(|e| format!("Bestand niet te maken: {e}"))?;
         let mut voortgang = |n: u64| {
-            let _ = conn.execute("UPDATE github_installaties SET gedaan = ?1, updated_at = ?2 WHERE id = ?3", params![n as i64, now(), id]);
+            let _ = conn.execute("UPDATE github_installaties SET gedaan = ?1, updated_at = ?2 WHERE id = ?3 AND status = 'downloaden'", params![n as i64, now(), id]);
         };
         let (n, som) = haal(&i.url, i.grootte as u64, &stop, &mut voortgang, &mut f)?;
         f.flush().and_then(|_| f.sync_all()).map_err(|e| format!("Opslaan mislukt: {e}"))?;
@@ -593,7 +735,7 @@ pub fn uitvoeren(conn: &Connection, paths: &Paths, id: i64, doelen: &Doelen) -> 
                 check_download_url(&u, &i.repo)?;
                 let mut tekst = Vec::new();
                 haal(&u, MAX_CONTROLESOM, &stop, &mut |_| {}, &mut tekst)?;
-                let h = zoek_som(&String::from_utf8_lossy(&tekst), &i.bestand).ok_or("Het controlesombestand noemt dit bestand niet; ARNET installeert het niet")?;
+                let h = zoek_som(&String::from_utf8_lossy(&tekst), &i.bestand).ok_or("Het controlesombestand van de release geeft geen SHA-256 voor dit bestand; ARNET installeert het niet")?;
                 conn.execute("UPDATE github_installaties SET sha256_verwacht = ?1 WHERE id = ?2", params![h, id]).map_err(err)?;
                 Some(h)
             }
@@ -606,33 +748,65 @@ pub fn uitvoeren(conn: &Connection, paths: &Paths, id: i64, doelen: &Doelen) -> 
         };
         let klaar = dir.join(&i.bestand);
         std::fs::rename(&half, &klaar).map_err(|e| format!("Opslaan mislukt: {e}"))?;
-        conn.execute("UPDATE github_installaties SET sha256 = ?1, controle = ?2, pad = ?3, gedaan = ?4, updated_at = ?5 WHERE id = ?6", params![som, controle, klaar.to_string_lossy(), n as i64, now(), id]).map_err(err)?;
-        append_log(paths, &i.wie, "GitHub-download klaar", &format!("{} {} — {} — SHA-256 {som} ({})", i.repo, i.tag, i.bestand, if controle == "gecontroleerd" { "gecontroleerd" } else { "niet te controleren: geen controlesom bij de release" }))?;
-        if stop() {
+        // Zoals een browser: "van internet", zodat SmartScreen/Gatekeeper ook waarschuwen als je hem zelf opent.
+        let _ = markeer_van_internet(&klaar, &i.url, &i.repo);
+        let n_rij = conn
+            .execute("UPDATE github_installaties SET sha256 = ?1, controle = ?2, pad = ?3, gedaan = ?4, updated_at = ?5 WHERE id = ?6 AND status = 'downloaden'", params![som, controle, klaar.to_string_lossy(), n as i64, now(), id])
+            .map_err(err)?;
+        if n_rij != 1 || stop() {
             return Err(GEANNULEERD.into());
         }
+        let som_tekst = format!("SHA-256 {som} ({})", if controle == "gecontroleerd" { "gecontroleerd" } else { "niet te controleren: geen controlesom bij de release" });
+        append_log(paths, &i.wie, "GitHub-download klaar", &format!("{} {} — {} — {som_tekst}", i.repo, i.tag, i.bestand))?;
+        let waarom = if i.waarom.trim().is_empty() { "niet opgegeven" } else { i.waarom.trim() };
         if i.soort == "appimage" && cfg!(target_os = "linux") {
-            let (doel, naam) = zet_appimage_klaar(&i, &klaar, doelen)?;
-            conn.execute("UPDATE github_installaties SET status = 'geinstalleerd', pad = ?1, app = ?2, fout = NULL, updated_at = ?3 WHERE id = ?4", params![doel.to_string_lossy(), naam, now(), id]).map_err(err)?;
+            let mut met_som = i.clone();
+            met_som.sha256 = Some(som.clone());
+            let (doel, item, naam) = zet_appimage_klaar(&met_som, &klaar, doelen)?;
+            geplaatst = Some((doel.clone(), item));
+            let n_rij = conn
+                .execute(
+                    "UPDATE github_installaties SET status = 'geinstalleerd', pad = ?1, app = ?2, fout = NULL, updated_at = ?3 WHERE id = ?4 AND status = 'downloaden'",
+                    params![doel.to_string_lossy(), naam, now(), id],
+                )
+                .map_err(err)?;
+            if n_rij != 1 {
+                return Err(GEANNULEERD.into());
+            }
+            geplaatst = None;
             opruimen(paths, id);
             tasks::set_status(conn, i.task_id, tasks::KLAAR, Some(&format!("{naam} staat in Apps")))?;
-            append_log(paths, &i.wie, "Van GitHub geïnstalleerd", &format!("{} {} — {} in {} (staat in Apps; niet gestart)", i.repo, i.tag, naam, doel.display()))?;
+            append_log(paths, &i.wie, "Van GitHub geïnstalleerd", &format!("{} {} — {} in {} (staat in Apps; niet gestart) — {som_tekst} — waarom: {waarom}", i.repo, i.tag, naam, doel.display()))?;
         } else {
-            zet(conn, id, "gedownload", None)?;
+            if !zet_als(conn, id, "downloaden", "gedownload", None)? {
+                return Err(GEANNULEERD.into());
+            }
             let wat = if INSTALLATIEPROGRAMMA.contains(&i.soort.as_str()) { "klaar om het installatieprogramma te openen" } else { "archief bewaard; niet uitgepakt en niets uitgevoerd" };
             tasks::set_status(conn, i.task_id, tasks::KLAAR, Some(wat))?;
         }
         Ok(())
     })();
     if let Err(e) = uitkomst {
+        // Wat al in de programmamap en het menu stond, weer weghalen; dan het halve of afgekeurde bestand.
+        if let Some((doel, item)) = geplaatst {
+            let _ = std::fs::remove_file(doel);
+            let _ = std::fs::remove_file(item);
+        }
         opruimen(paths, id);
-        let geannuleerd = e == GEANNULEERD || get(conn, id).map(|x| x.status == "geannuleerd").unwrap_or(false);
-        let (status, fout) = if geannuleerd {
+        let nu = get(conn, id)?;
+        let geannuleerd = e == GEANNULEERD || nu.status == "geannuleerd";
+        let (status, fout) = if nu.status == "mislukt" {
+            ("mislukt", nu.fout.clone().unwrap_or_else(|| e.clone()))
+        } else if geannuleerd {
             ("geannuleerd", if emergency_active(paths) { "Gestopt door de noodstop; het halve bestand is opgeruimd".to_string() } else { "Geannuleerd; het halve bestand is opgeruimd".to_string() })
         } else {
             ("mislukt", e.clone())
         };
-        conn.execute("UPDATE github_installaties SET status = ?1, fout = ?2, pad = NULL, updated_at = ?3 WHERE id = ?4", params![status, fout, now(), id]).map_err(err)?;
+        conn.execute(
+            &format!("UPDATE github_installaties SET status = ?1, fout = ?2, pad = NULL, updated_at = ?3 WHERE id = ?4 AND status IN {LOPEND}"),
+            params![status, fout, now(), id],
+        )
+        .map_err(err)?;
         tasks::set_status(conn, i.task_id, tasks::MISLUKT, Some(&fout))?;
         append_log(paths, &i.wie, if geannuleerd { "GitHub-download gestopt" } else { "GitHub-installatie mislukt" }, &format!("{} {} — {}: {fout}", i.repo, i.tag, i.bestand))?;
     }
@@ -642,7 +816,8 @@ pub fn uitvoeren(conn: &Connection, paths: &Paths, id: i64, doelen: &Doelen) -> 
 // ---------------------------------------------------------------- installatieprogramma openen en controleren
 
 /// Vlak voor de gebruiker het installatieprogramma opent: noodstop, status en opnieuw de SHA-256 over het bestand op de
-/// schijf (het kan intussen veranderd zijn). Legt vast welke programma's er al waren. Geeft het pad om te openen.
+/// schijf (het kan intussen veranderd zijn). Zet de markering "van internet" (anders geen SmartScreen/Gatekeeper; lukt
+/// dat niet, dan opent ARNET niets). Legt bij de eerste keer vast welke programma's er al waren. Geeft het pad.
 pub fn voor_openen(conn: &Connection, paths: &Paths, id: i64, apps_nu: &[crate::desktop_apps::InstalledApp]) -> Result<PathBuf, String> {
     if emergency_active(paths) {
         return Err("De noodstop staat aan: ARNET opent nu niets".into());
@@ -661,13 +836,24 @@ pub fn voor_openen(conn: &Connection, paths: &Paths, id: i64, apps_nu: &[crate::
         opruimen(paths, id);
         return Err("Het bestand is na het downloaden veranderd; ARNET opent het niet".into());
     }
+    markeer_van_internet(&pad, &i.url, &i.repo).map_err(|e| format!("{e}. Zonder die markering waarschuwt je systeem niet; ARNET opent het bestand daarom niet"))?;
+    // Bij opnieuw openen blijft de eerste lijst staan: anders telt het net geïnstalleerde programma als "er al".
     let voor = serde_json::to_string(&apps_nu.iter().map(|a| a.id.clone()).collect::<Vec<_>>()).unwrap_or_default();
-    conn.execute("UPDATE github_installaties SET status = 'geopend', apps_voor = ?1, updated_at = ?2 WHERE id = ?3", params![voor, now(), id]).map_err(err)?;
+    conn.execute(
+        "UPDATE github_installaties SET status = 'geopend', apps_voor = COALESCE(apps_voor, ?1), updated_at = ?2 WHERE id = ?3",
+        params![voor, now(), id],
+    )
+    .map_err(err)?;
     append_log(paths, "gebruiker", "Installatieprogramma van GitHub geopend", &format!("{} {} — {} (SHA-256 {som} opnieuw gecontroleerd)", i.repo, i.tag, i.bestand))?;
     Ok(pad)
 }
 
-/// Na het installeren: staat er een nieuw programma in Apps? Pas dan "geïnstalleerd".
+fn letters(s: &str) -> String {
+    s.chars().filter(|c| c.is_alphanumeric()).flat_map(char::to_lowercase).collect()
+}
+
+/// Na het installeren: staat er een nieuw programma in Apps? Pas dan "geïnstalleerd". Een programma dat al bij een
+/// andere installatie hoort, telt niet; bij meer nieuwe programma's moet de naam bij de repository passen.
 pub fn controleren(conn: &Connection, paths: &Paths, id: i64, apps_nu: &[crate::desktop_apps::InstalledApp]) -> Result<Installatie, String> {
     let i = get(conn, id)?;
     if i.status != "geopend" {
@@ -678,18 +864,47 @@ pub fn controleren(conn: &Connection, paths: &Paths, id: i64, apps_nu: &[crate::
         .map_err(err)?
         .and_then(|s| serde_json::from_str(&s).ok())
         .unwrap_or_default();
-    let nieuw: Vec<&crate::desktop_apps::InstalledApp> = apps_nu.iter().filter(|a| !voor.contains(&a.id)).collect();
-    match nieuw.first() {
+    let al_van_ander: Vec<String> = {
+        let mut st = conn.prepare("SELECT app FROM github_installaties WHERE id <> ?1 AND status = 'geinstalleerd' AND app IS NOT NULL").map_err(err)?;
+        let v = st.query_map([id], |r| r.get::<_, String>(0)).map_err(err)?.filter_map(Result::ok).collect();
+        v
+    };
+    let nieuw: Vec<&crate::desktop_apps::InstalledApp> = apps_nu.iter().filter(|a| !voor.contains(&a.id) && !al_van_ander.contains(&a.name)).collect();
+    let repo_naam = letters(i.repo.split('/').nth(1).unwrap_or(&i.repo));
+    let past = |a: &crate::desktop_apps::InstalledApp| {
+        let n = letters(&a.name);
+        !n.is_empty() && !repo_naam.is_empty() && (n.contains(&repo_naam) || repo_naam.contains(&n))
+    };
+    let passend: Vec<&&crate::desktop_apps::InstalledApp> = nieuw.iter().filter(|a| past(a)).collect();
+    let gekozen = match (passend.as_slice(), nieuw.as_slice()) {
+        ([een], _) => Some(**een),
+        ([], [enige]) => Some(*enige),
+        _ => None,
+    };
+    match gekozen {
         Some(a) => {
-            conn.execute("UPDATE github_installaties SET status = 'geinstalleerd', app = ?1, fout = NULL, updated_at = ?2 WHERE id = ?3", params![a.name, now(), id]).map_err(err)?;
-            append_log(paths, "ARNET", "Van GitHub geïnstalleerd (gecontroleerd in Apps)", &format!("{} {} — {}", i.repo, i.tag, a.name))?;
+            conn.execute("UPDATE github_installaties SET status = 'geinstalleerd', app = ?1, fout = NULL, pad = NULL, updated_at = ?2 WHERE id = ?3 AND status = 'geopend'", params![a.name, now(), id]).map_err(err)?;
+            // Het installatieprogramma is niet meer nodig.
+            opruimen(paths, id);
+            let waarom = if i.waarom.trim().is_empty() { "niet opgegeven" } else { i.waarom.trim() };
+            append_log(
+                paths,
+                "ARNET",
+                "Van GitHub geïnstalleerd (gecontroleerd in Apps)",
+                &format!("{} {} — {} als {} — SHA-256 {} — aangevraagd door {} — waarom: {waarom}", i.repo, i.tag, i.bestand, a.name, i.sha256.as_deref().unwrap_or("onbekend"), i.wie),
+            )?;
         }
         None => {
-            conn.execute(
-                "UPDATE github_installaties SET fout = ?1, updated_at = ?2 WHERE id = ?3",
-                params!["Nog geen nieuw programma in Apps gevonden. Rond het installatieprogramma af en controleer opnieuw (sommige programma's verschijnen pas na opnieuw aanmelden).", now(), id],
-            )
-            .map_err(err)?;
+            let fout = if nieuw.len() > 1 {
+                format!(
+                    "Er staan meer nieuwe programma's in Apps ({}); ARNET weet niet zeker welke bij {} hoort en noemt het daarom nog niet geïnstalleerd.",
+                    nieuw.iter().map(|a| a.name.as_str()).take(5).collect::<Vec<_>>().join(", "),
+                    i.repo
+                )
+            } else {
+                "Nog geen nieuw programma in Apps gevonden. Rond het installatieprogramma af en controleer opnieuw (sommige programma's verschijnen pas na opnieuw aanmelden).".to_string()
+            };
+            conn.execute("UPDATE github_installaties SET fout = ?1, updated_at = ?2 WHERE id = ?3", params![fout, now(), id]).map_err(err)?;
         }
     }
     get(conn, id)
@@ -761,6 +976,93 @@ mod tests {
         assert_eq!(zoek_som(&format!("{}  app.deb\n{} *andere.msi\n", "a".repeat(64), "b".repeat(64)), "andere.msi"), Some("b".repeat(64)));
         assert_eq!(zoek_som(&"C".repeat(64), "x.deb"), Some("c".repeat(64)));
         assert_eq!(zoek_som(&format!("{}  app.deb\n{}  b.deb", "a".repeat(64), "b".repeat(64)), "x.deb"), None);
+        // Review: één regel met een andere naam is géén controlesom voor dit bestand (geen vals alarm).
+        assert_eq!(zoek_som(&format!("{}  app.msi\n", "a".repeat(64)), "app.deb"), None);
+        // Namen met spaties en de BSD-vorm.
+        assert_eq!(zoek_som(&format!("{} *Mijn App 1.0.dmg\n", "d".repeat(64)), "Mijn App 1.0.dmg"), Some("d".repeat(64)));
+        assert_eq!(zoek_som(&format!("SHA256 (app.deb) = {}\n", "e".repeat(64)), "app.deb"), Some("e".repeat(64)));
+        // Misleidende of op Windows ongeldige namen.
+        for bad in ["x\u{202E}gpj.exe", "app\u{200B}.msi", "CON.msi", "nul.exe", "COM1.zip", "app.exe.", "100%.exe"] {
+            assert!(veilige_naam(bad).is_err(), "{bad:?}");
+        }
+        assert!(veilige_naam("CONSOLE.msi").is_ok() && veilige_naam("COM.exe").is_ok());
+        // Windows-markering "van internet" en een veilig Exec-veld in het menu-item.
+        let z = zone_identifier("https://github.com/acme/tool/releases/download/v1/x.msi", "acme/tool");
+        assert!(z.starts_with("[ZoneTransfer]\r\nZoneId=3\r\n") && z.contains("HostUrl=https://github.com/acme/tool/releases/download/v1/x.msi"));
+        assert_eq!(exec_escape("/home/a b/100%/x\"y$`z\\.AppImage"), r#""/home/a b/100%%/x\\"y\\$\\`z\\\\.AppImage""#);
+    }
+
+    /// Review: alleen een SHA-256-bestand telt; een .sha512 ernaast maakt de download niet "mislukt", maar eerlijk
+    /// "niet te controleren".
+    #[test]
+    fn alleen_sha256_controlesombestanden_tellen() {
+        let (d, p, conn) = setup();
+        let echt = "deb-inhoud";
+        let (api, _, dl) = servers(&[("tool_1.0_amd64.deb", echt.len() as i64, None), ("tool_1.0_amd64.deb.sha512", 140, None)], vec![("200 OK", vec![], echt.into())]);
+        let i = vraag(&conn, &p, &api).unwrap();
+        goedkeuren(&conn, &p, &i);
+        let g = uitvoeren(&conn, &p, i.id, &doelen(&d)).unwrap();
+        assert_eq!((g.status.as_str(), g.controle.as_str()), ("gedownload", "niet_te_controleren"), "{:?}", g.fout);
+        assert_eq!(dl.lock().unwrap().len(), 1, "het .sha512-bestand is niet opgehaald");
+        // Een .sha256 naast het bestand wel.
+        let som = format!("{}\n", sha(echt.as_bytes()));
+        let (api, _, _) = servers(&[("tool_1.0_amd64.deb", echt.len() as i64, None), ("tool_1.0_amd64.deb.sha256", som.len() as i64, None)], vec![("200 OK", vec![], echt.into()), ("200 OK", vec![], som)]);
+        let i = vraag(&conn, &p, &api).unwrap();
+        goedkeuren(&conn, &p, &i);
+        let g = uitvoeren(&conn, &p, i.id, &doelen(&d)).unwrap();
+        assert_eq!((g.status.as_str(), g.controle.as_str()), ("gedownload", "gecontroleerd"), "{:?}", g.fout);
+        // Nog eens uitvoeren (bijv. twee ARNET-processen) verandert en verwijdert niets.
+        let nog = uitvoeren(&conn, &p, i.id, &doelen(&d)).unwrap();
+        assert_eq!(nog.status, "gedownload");
+        assert!(std::path::Path::new(nog.pad.as_deref().unwrap()).exists());
+        // Annuleren kan dan niet meer en verandert ook niets.
+        assert!(annuleren(&conn, &p, i.id).unwrap_err().contains("al gedownload"));
+    }
+
+    /// Review: een bestaande AppImage of menu-item wordt nooit overschreven; er blijft niets half staan.
+    #[test]
+    fn appimage_overschrijft_niets() {
+        let (d, p, conn) = setup();
+        let inhoud = "nieuw";
+        std::fs::create_dir_all(d.path().join("Applications")).unwrap();
+        std::fs::write(d.path().join("Applications/tool-1.0-x86_64.AppImage"), "oud").unwrap();
+        let (api, _, _) = servers(&[("tool-1.0-x86_64.AppImage", inhoud.len() as i64, Some(sha(inhoud.as_bytes())))], vec![("200 OK", vec![], inhoud.into())]);
+        let i = vraag(&conn, &p, &api).unwrap();
+        goedkeuren(&conn, &p, &i);
+        let g = uitvoeren(&conn, &p, i.id, &doelen(&d)).unwrap();
+        assert_eq!(g.status, "mislukt");
+        assert!(g.fout.unwrap().contains("overschrijft niets"));
+        assert_eq!(std::fs::read_to_string(d.path().join("Applications/tool-1.0-x86_64.AppImage")).unwrap(), "oud");
+        assert!(!d.path().join("menu").read_dir().map(|mut r| r.next().is_some()).unwrap_or(false), "geen menu-item");
+        assert!(!map(&p, i.id).exists());
+    }
+
+    /// Review: "geïnstalleerd" alleen voor het programma dat bij deze repository hoort; opnieuw openen verandert de
+    /// lijst van vóór de installatie niet.
+    #[test]
+    fn controleren_kiest_niet_zomaar_een_nieuw_programma() {
+        let (d, p, conn) = setup();
+        let echt = "installatieprogramma";
+        let app = |id: &str, name: &str| crate::desktop_apps::InstalledApp { id: id.into(), name: name.into(), aliases: vec![], project: vec![] };
+        let (api, _, _) = servers(&[("tool_1.0_amd64.deb", echt.len() as i64, Some(sha(echt.as_bytes())))], vec![("200 OK", vec![], echt.into())]);
+        let i = vraag(&conn, &p, &api).unwrap();
+        goedkeuren(&conn, &p, &i);
+        let g = uitvoeren(&conn, &p, i.id, &doelen(&d)).unwrap();
+        let voor = vec![app("linux:oud.desktop", "Oud")];
+        voor_openen(&conn, &p, g.id, &voor).unwrap();
+        // Twee nieuwe programma's, geen van beide heet zoals de repository: niet raden.
+        let twee = vec![app("linux:oud.desktop", "Oud"), app("linux:a.desktop", "Rekenmachine"), app("linux:b.desktop", "Spel")];
+        let k = controleren(&conn, &p, g.id, &twee).unwrap();
+        assert_eq!(k.status, "geopend");
+        assert!(k.fout.unwrap().contains("weet niet zeker"));
+        // Opnieuw openen: de lijst van vóór blijft die van de eerste keer.
+        voor_openen(&conn, &p, g.id, &twee).unwrap();
+        let met_tool = vec![app("linux:oud.desktop", "Oud"), app("linux:a.desktop", "Rekenmachine"), app("linux:b.desktop", "Spel"), app("linux:t.desktop", "Tool")];
+        let k = controleren(&conn, &p, g.id, &met_tool).unwrap();
+        assert_eq!((k.status.as_str(), k.app.as_deref()), ("geinstalleerd", Some("Tool")));
+        assert!(!map(&p, g.id).exists(), "installatieprogramma opgeruimd na de installatie");
+        let log = std::fs::read_to_string(p.log_file()).unwrap();
+        assert!(log.contains(&format!("SHA-256 {}", sha(echt.as_bytes()))) && log.contains("waarom: foto's bewerken"));
     }
 
     /// Downloadserver (bestanden) + API-server (repository en releases die naar de downloadserver wijzen).

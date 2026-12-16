@@ -5693,7 +5693,7 @@ describe("GitHub-software, fase 1 (B550)", () => {
   });
 });
 
-describe("GitHub-software, fase 2: installeren met goedkeuring (B551)", () => {
+describe("GitHub-software, fase 2: installeren met goedkeuring (B552)", () => {
   it("aanvragen maakt alleen een goedkeuring; afwijzen of de demo installeert niets; geen bestand = geen knop", async () => {
     const backend = createMockBackend();
     render(<App backend={backend} />);

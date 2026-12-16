@@ -4800,7 +4800,7 @@ export interface GithubKaart {
   opgehaald: string;
 }
 
-/** GitHub-software (B551, fase 2): een installatie-aanvraag en hoe ver die is. */
+/** GitHub-software (B552, fase 2): een installatie-aanvraag en hoe ver die is. */
 export type GithubInstallatieStatus = "wacht_op_goedkeuring" | "afgewezen" | "wachtrij" | "downloaden" | "gedownload" | "geopend" | "geinstalleerd" | "mislukt" | "geannuleerd";
 
 export interface GithubInstallatie {

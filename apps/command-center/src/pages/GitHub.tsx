@@ -8,7 +8,7 @@ import type { GithubInstallatie, GithubKaart, GithubRepo } from "../lib/types";
 /**
  * GitHub-software (B550, fase 1): software op GitHub zoeken en beoordelen. De kaart komt uit de kern
  * (github_software.rs), met eerlijke waarschuwingen; onbekend blijft "onbekend".
- * Fase 2 (B551): installeren áánvragen. Downloaden gebeurt pas na goedkeuring (github_install.rs), met
+ * Fase 2 (B552): installeren áánvragen. Downloaden gebeurt pas na goedkeuring (github_install.rs), met
  * controlesom; een installatieprogramma opent alleen op een klik, met de gewone waarschuwingen van het systeem.
  */
 

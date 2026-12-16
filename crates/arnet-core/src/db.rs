@@ -1962,7 +1962,7 @@ ALTER TABLE app_actions_new RENAME TO app_actions;
 /// concept zolang de verbeterde versie in gebruik is, zodat terugzetten kan).
 pub const SCHEMA_V90: &str = "";
 
-/// V91 (B551, GitHub-software fase 2): wat ARNET van GitHub downloadde en installeerde, met repository, versie,
+/// V91 (B552, GitHub-software fase 2): wat ARNET van GitHub downloadde en installeerde, met repository, versie,
 /// bestand, adres, grootte, verwachte en gemeten SHA-256, pad, status, wie het vroeg en waarom, en de goedkeuring.
 pub const SCHEMA_V91: &str = "
 CREATE TABLE IF NOT EXISTS github_installaties (
@@ -2446,7 +2446,7 @@ fn migrate_locked(conn: &Connection) -> Result<(), String> {
         conn.execute_batch(&format!("{SCHEMA_V90} PRAGMA user_version = 90;")).map_err(err)?;
     }
     if version < 91 {
-        // B551: GitHub-installaties (fase 2).
+        // B552: GitHub-installaties (fase 2).
         conn.execute_batch(&format!("{SCHEMA_V91} PRAGMA user_version = 91;")).map_err(err)?;
     }
     Ok(())
@@ -2665,7 +2665,7 @@ mod tests {
             "SELECT nakijk_status, nakijk_ai, concept_origineel FROM approvals WHERE title = 'Oude goedkeuring'", [], |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?)),
         ).unwrap();
         assert_eq!((nakijk, st, ai, orig), (5, None, 0, None), "V90: nakijkkolommen bij goedkeuringen");
-        // V91 (B551): GitHub-installaties bestaan en zijn leeg; de oude taak is er nog.
+        // V91 (B552): GitHub-installaties bestaan en zijn leeg; de oude taak is er nog.
         let gh: i64 = conn.query_row("SELECT COUNT(*) FROM github_installaties", [], |r| r.get(0)).unwrap();
         assert_eq!(gh, 0, "V91: tabel voor GitHub-installaties");
         // V86 (fase A): bestaande testgevallen blijven antwoordgevallen.

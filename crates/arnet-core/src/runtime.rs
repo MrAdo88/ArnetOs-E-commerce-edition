@@ -299,7 +299,7 @@ fn run(conn: &Connection, paths: &Paths, opts: &Options, report: &mut Report) ->
         guard(paths)?;
         let task = tasks::get(conn, a.task_id)?;
         if !task.demo {
-            // B551: goedgekeurde GitHub-installatie → wachtrij; de download zelf loopt hieronder op de achtergrond.
+            // B552: goedgekeurde GitHub-installatie → wachtrij; de download zelf loopt hieronder op de achtergrond.
             if crate::github_install::execute(conn, paths, &a)? {
                 report.executed += 1;
                 continue;
@@ -341,7 +341,7 @@ fn run(conn: &Connection, paths: &Paths, opts: &Options, report: &mut Report) ->
     growth_content::step(conn)?;
     ad_actions::step(conn)?;
     crate::apps::step(conn, paths)?;
-    // B551: afgewezen GitHub-aanvragen bijwerken, onderbroken downloads opruimen, goedgekeurde downloads starten.
+    // B552: afgewezen GitHub-aanvragen bijwerken, onderbroken downloads opruimen, goedgekeurde downloads starten.
     crate::github_install::stap(conn, paths, &|id| crate::github_install::start_achtergrond(paths, id))?;
     // B517: acties die op een winkelrecht wachten. Hooguit elke paar minuten de rechten opnieuw lezen (alleen lezen);
     // is het recht er nu, dan gaan ze vanzelf door.
