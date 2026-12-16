@@ -18,6 +18,22 @@ Legenda: ✅ klaar · 🔄 bezig · ⏳ nog niet gestart · ⛔ geblokkeerd
 
 
 
+## Afwijsreden overal, seintje vóór geheugenvoorstellen vervallen, einddatum bij een herinnering (B553, ARIA-interview ronde 3 fase C) (16-12)
+
+✅ Gebouwd en lokaal getest op de werktak `claude/aria-wensen-c` (nog niet samengevoegd), met de punten uit de review verwerkt. Database nu SCHEMA_V91.
+- **Afwijsreden overal:** de vraag "Waarom wijs je dit af? (optioneel)" staat nu ook bij *Afwijzen* in de rechterkolom ("Wacht op jou"), in de sessiekolom van het ARIA-gesprek (*Direct afwijzen*) en bij de afwijsknoppen in de chat. Overslaan mag, *Toch niet* gaat terug, en levert de afwijzing een geheugenvoorstel op, dan staat er "ARIA stelt voor dit te onthouden" met de knop *Bekijk bij Geheugen*. Vragen om toegang tot je computer houden de gewone knoppen.
+- **Seintje vóór voorstellen vervallen:** in de dagelijkse briefing één regel als er geheugenvoorstellen binnen 5 dagen vervallen ("2 geheugenvoorstellen vervallen binnen 5 dagen; zeg 'loop de geheugenvoorstellen door'"). Geen regel als er geen zijn. ARIA weet het ook.
+- **Einddatum bij een herinnering:** in Geheugen het veld *Geldig tot (optioneel)*; of in de chat "onthoud tot 31 december dat de actie loopt" of "onthoud dat de actie loopt tot eind december". Na die dag gebruiken ARIA en de agents de herinnering niet meer; in Geheugen staat ze als **Verlopen**, met *Verlengen* (nieuwe datum), *Zonder einddatum* of *Wissen*. Twijfelt ARNET over de datum ("tot vrijdag", "tot december"), dan bewaart het de herinnering zonder einddatum en zegt dat. "Tot 2-3 dagen", "tot 1/2 van de voorraad" en "korting tot 10-20%" zijn geen datum. De herkenning kent alleen Nederlands en Engels. Een bewaard ARIA-antwoord (FastPath) dat op een verlopen herinnering steunde, wordt niet meer hergebruikt. Sla je een verlopen koppelingsvoorkeur opnieuw op, dan geldt hij weer (einddatum eraf).
+- **Toegang tot je computer:** vragen om een map, venster of programma houden overal de directe afwijsknop, zonder redenkeuze.
+- **Kern:** `geheugen.rs` (einddatum, `lees_einddatum`, `bijna_vervallen`), SCHEMA_V91 (`db.rs`), briefing (`ceo.rs`), chat "onthoud tot …" (`assistent.rs`), winkeldoelen (`bedrijfscontext.rs`), brein-feit. Interface: `RightRail.tsx`, `SessionActivityPanel.tsx`, `Chat.tsx`, Geheugen (`AgentKnowledge.tsx`); demo `mock.ts` + `lib/einddatum.ts`; nl/en/ar.
+- **Getest:** kern (FastPath-antwoord vóór en na de einddatum, winkeldoel met verlopen einddatum, aantallen/percentages geen datum, datum zonder voorloopnullen geweigerd, verlopen koppelingsvoorkeur geldt weer, briefing niet dubbel, brein-feit telt verlopen niet mee, upgrade V90→V91 met een bestaande herinnering; einddatum bewaard, verlopen niet in de context ook niet via Brain, verlengen werkt, datum in het verleden geweigerd, "onthoud tot …" herkend en twijfelgevallen niet, chat zonder AI-aanroep, briefing-regel bij voorstellen van 25–30 dagen en niet bij 0 of na goedkeuren, ook als de AI de briefing schrijft, upgradetest V91); Vitest (toegang tot de computer zonder redenkeuze in sessiekolom en chat; redenkeuze in de rechterkolom, de sessiekolom en de chat, met "Toch niet", overslaan en de melding naar Geheugen; datumveld, label Verlopen en Verlengen in Geheugen; demo volgt de kern). Alleen op Linux; geen echte AI en niet in de gebouwde desktop-app.
+
+**Zelf testen:**
+1. Agents → Instellingen (bijv. Marketing) → Geheugen → vul titel en inhoud in, kies bij *Geldig tot* morgen → Toevoegen: onder de herinnering staat "geldig tot en met …".
+2. Zeg tegen ARIA "onthoud tot 31 december dat de kerstactie loopt": ARIA antwoordt met "Geldig tot en met 31 december …". Zeg "onthoud dat de voorjaarsactie loopt tot vrijdag": ARIA zegt dat ze geen einddatum heeft gezet.
+3. Wijs in de rechterkolom ("Wacht op jou") of in de chat een goedkeuring af: je krijgt de redenen te zien; *Toch niet* brengt je terug.
+4. Een verlopen herinnering en de briefing-regel zie je pas na de einddatum of na 25 dagen; in de demo is dat met de tests nagebootst.
+
 ## ARIA en de terminal: één goedkeuring per taak, eerlijk over wat er gebeurde (B546) (16-12)
 
 ✅ Na een gesprek van de founder over REA (Reverse Engineer Anything) installeren.

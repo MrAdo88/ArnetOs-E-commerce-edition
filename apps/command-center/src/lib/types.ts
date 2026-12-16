@@ -2884,6 +2884,10 @@ export interface Memory {
   /** Alleen bij een regel die verandert (belasting, wetgeving, platformbeleid, advertentieregels): de dag
    * (JJJJ-MM-DD) waarop de officiële bron voor het laatst is nagekeken. Leeg = gewone kennis. */
   checked_at?: string | null;
+  /** Einddatum (fase C): de laatste lokale dag (JJJJ-MM-DD) waarop deze herinnering geldt. Leeg = geen einddatum. */
+  geldig_tot?: string | null;
+  /** Na de einddatum: niet meer gebruikt door ARIA en de agents; in Geheugen "verlopen" (kern: `geheugen::is_verlopen`). */
+  verlopen?: boolean;
 }
 
 export interface NewMemory {
@@ -2895,6 +2899,8 @@ export interface NewMemory {
   source: string;
   /** Gevuld = dit is een regel die verandert; dan is de bron een https-adres. */
   checked_at?: string | null;
+  /** Optionele einddatum ("geldig tot", JJJJ-MM-DD); niet vóór vandaag, behalve de datum die er al stond. */
+  geldig_tot?: string | null;
 }
 
 /** Evaluaties (B62): vaste testvragen per agent om instellingen eerlijk te vergelijken. */

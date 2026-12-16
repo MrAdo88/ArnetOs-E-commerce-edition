@@ -6,7 +6,9 @@ import type { AriaTargets, AssistantAttachment, AssistantConversation, Assistant
 import { classifyReply, refersBack } from "../lib/ariaIntent";
 import { SessieKaart, contextUitSessie, sessieUitContext } from "./SessieKaart";
 import { aboutSourceCode, onlySourceActions, allowAndLaunch, ariaAnnounce, ariaRecordText, ariaSummary, confirmAction, contextFrom, mergeContext, openFoundFile, openWithProgram, parseAccessCommand, parseAriaCommand, shortcutProgram, unrunnableMessage, resumeIndex, runAriaSteps, undoCodeEdit, undoMove, websiteLabel, type AriaContext, type AriaResult, type AriaStep } from "../lib/ariaActies";
-import type { AriaItem } from "../lib/types";
+import type { AriaItem, RejectReason } from "../lib/types";
+import { MemoryProposalNotice, RejectReasonPicker } from "./RejectReasonPicker";
+import { isComputerRequest } from "../lib/computerVraag";
 import { parseN8nDraftRequest } from "../lib/n8nDraft";
 import { PAGES } from "../lib/navigatie";
 import { useT } from "../i18n";
@@ -224,6 +226,11 @@ export function Chat({
   const name = agent === "aria" ? weergave.assistant_name : agentName ?? agent;
   // ARIA-acties (B102): wat ARIA echt deed (lokaal in dit venster; het logboek bewaart het).
   const [fileNote, setFileNote] = useState<Record<string, string>>({});
+  // ARIA leert van afwijzen (B444, fase C): de redenkeuze bij een goedkeuringsknop in de chat, en welke afwijzing een
+  // geheugenvoorstel opleverde (melding met knop naar Geheugen).
+  const [chatRejecting, setChatRejecting] = useState<string | null>(null);
+  const [chatRejectBusy, setChatRejectBusy] = useState(false);
+  const [chatProposal, setChatProposal] = useState<Record<string, boolean>>({});
   // B483: installers en scripts die ook met volledige toegang eerst een klik vragen (knop Toch openen).
   const [confirmOpen, setConfirmOpen] = useState<Record<string, boolean>>({});
   // B483: volledige toegang (tot ARNET afsluit), alleen voor ARIA.
@@ -1451,7 +1458,43 @@ export function Chat({
                             {/* B492: niet goedkeuren zonder te zien wat er gebeurt (bijvoorbeeld de hele tekst die geplakt wordt). */}
                             {!fileNote[aKey] && ap.detail && <p className="muted small-text ask-detail">{ap.detail}</p>}
                             {fileNote[aKey] ? (
-                              <span className="aria-file-note" role="status">{fileNote[aKey]}</span>
+                              <>
+                                <span className="aria-file-note" role="status">{fileNote[aKey]}</span>
+                                {chatProposal[aKey] && (
+                                  <MemoryProposalNotice
+                                    onOpen={() => navigate("settings", "geheugen")}
+                                    onClose={() => setChatProposal(({ [aKey]: _, ...rest }) => rest)}
+                                  />
+                                )}
+                              </>
+                            ) : chatRejecting === aKey ? (
+                              <RejectReasonPicker
+                                busy={chatRejectBusy}
+                                onCancel={() => setChatRejecting(null)}
+                                onReject={async (reason: RejectReason | null, note: string | null) => {
+                                  setChatRejectBusy(true);
+                                  try {
+                                    const res = await backend.decideApproval(ap.id, false, reason, note);
+                                    setChatRejecting(null);
+                                    onChange();
+                                    if (res.memory_proposal) setChatProposal((p) => ({ ...p, [aKey]: true }));
+                                    noteResult(
+                                      aKey,
+                                      res.status === "geblokkeerd"
+                                        ? `Geblokkeerd: ${res.reason ?? "limiet"}`
+                                        : reason
+                                          ? t("reject.doneReason", { reason: t(`reject.reason.${reason}`), title: ap.title })
+                                          : t("reject.done", { title: ap.title }),
+                                      a.id,
+                                    );
+                                  } catch (e) {
+                                    setChatRejecting(null);
+                                    noteResult(aKey, errorText(e), a.id);
+                                  } finally {
+                                    setChatRejectBusy(false);
+                                  }
+                                }}
+                              />
                             ) : (
                               <>
                                 <button
@@ -1475,6 +1518,8 @@ export function Chat({
                                   className="btn ghost small"
                                   aria-label={`In chat afwijzen: ${ap.title}`}
                                   onClick={async () => {
+                                    // Toegang tot de computer: geen redenkeuze (toon of lengte passen daar niet), direct afwijzen.
+                                    if (!isComputerRequest(ap)) return setChatRejecting(aKey);
                                     try {
                                       await backend.decideApproval(ap.id, false);
                                       onChange();

@@ -116,10 +116,13 @@ fn project_platform(project: &str) -> Option<&'static str> {
     }
 }
 
-/// Goedgekeurde, gedeelde doelen en afspraken per winkel ("" = alle winkels).
+/// Goedgekeurde, gedeelde doelen en afspraken per winkel ("" = alle winkels). Na de einddatum (lokale dag) niet meer.
 fn goals(conn: &Connection) -> Result<Vec<(&'static str, Goal)>, String> {
-    let mut stmt = conn.prepare("SELECT id, project, title, content FROM agent_memories WHERE approved = 1 AND agent_id IS NULL ORDER BY id").map_err(err)?;
-    let rows: Vec<(i64, String, String, String)> = stmt.query_map([], |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?, r.get(3)?))).map_err(err)?.collect::<Result<_, _>>().map_err(err)?;
+    let mut stmt = conn
+        .prepare("SELECT id, project, title, content FROM agent_memories WHERE approved = 1 AND agent_id IS NULL AND (geldig_tot IS NULL OR geldig_tot >= ?1) ORDER BY id")
+        .map_err(err)?;
+    let rows: Vec<(i64, String, String, String)> =
+        stmt.query_map([crate::db::today()], |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?, r.get(3)?))).map_err(err)?.collect::<Result<_, _>>().map_err(err)?;
     Ok(rows.into_iter().filter_map(|(id, project, title, content)| project_platform(&project).map(|p| (p, Goal { id, title, content }))).collect())
 }
 
@@ -399,7 +402,7 @@ mod tests {
     }
 
     fn goal(conn: &Connection, p: &crate::store::Paths, project: &str, title: &str) {
-        geheugen::add(conn, p, &NewMemory { agent_id: None, kind: "voorkeur".into(), project: project.into(), title: title.into(), content: title.into(), source: String::new(), checked_at: None }).unwrap();
+        geheugen::add(conn, p, &NewMemory { agent_id: None, kind: "voorkeur".into(), project: project.into(), title: title.into(), content: title.into(), source: String::new(), checked_at: None, geldig_tot: None }).unwrap();
     }
 
     #[test]
@@ -438,7 +441,7 @@ mod tests {
         goal(&conn, &p, "Winkel", "Marge minstens 30%");
         goal(&conn, &p, "WooCommerce", "Geen korting op snijplanken");
         goal(&conn, &p, "Marketing", "Elke week een post");
-        geheugen::propose(&conn, &p, &NewMemory { agent_id: None, kind: "voorkeur".into(), project: "Winkel".into(), title: "Verzonnen doel".into(), content: "Verzonnen doel".into(), source: String::new(), checked_at: None }, "shopify").unwrap();
+        geheugen::propose(&conn, &p, &NewMemory { agent_id: None, kind: "voorkeur".into(), project: "Winkel".into(), title: "Verzonnen doel".into(), content: "Verzonnen doel".into(), source: String::new(), checked_at: None, geldig_tot: None }, "shopify").unwrap();
         // Een winkelactie die op goedkeuring wacht.
         let a = crate::apps::propose(&conn, &p, "shopify", "woo", "prijs", "Prijs Snijplank", "", &json!({}), None).unwrap();
         conn.execute("INSERT INTO business_ops (op_key, action_id, agent_id, action, routine, created_at) VALUES ('k1', ?1, 'shopify', 'woo.prijs', 0, ?2)", params![a.id, t]).unwrap();
@@ -457,6 +460,20 @@ mod tests {
         assert!(t.contains("Shopify:") && t.contains("2 bestelling(en), 4 stuk(s), samen €35,00"), "{t}");
         assert!(t.contains("omzetbedrag onbekend") && t.contains("bijna op (1): Snijplank") && t.contains("1 winkelactie(s) wachten"), "{t}");
         assert!(!t.contains("Verzonnen doel") && !t.contains("Elke week een post") && !t.contains("Amazon"), "{t}");
+    }
+
+    /// B553 (review): een winkeldoel met een einddatum die voorbij is, telt niet meer mee.
+    #[test]
+    fn verlopen_winkeldoel_telt_niet() {
+        let (_d, p, conn) = setup();
+        goal(&conn, &p, "Winkel", "Marge minstens 30%");
+        let morgen = (chrono::Local::now().date_naive() + chrono::Duration::days(1)).format("%Y-%m-%d").to_string();
+        let actie = geheugen::add(&conn, &p, &NewMemory { agent_id: None, kind: "voorkeur".into(), project: "Winkel".into(), title: "Kerstactie gratis verzending".into(), content: "Kerstactie gratis verzending".into(), source: String::new(), checked_at: None, geldig_tot: Some(morgen) }).unwrap();
+        let titels = |conn: &Connection| context(conn, &Settings::default()).unwrap().goals.iter().map(|g| g.title.clone()).collect::<Vec<_>>();
+        assert_eq!(titels(&conn), vec!["Marge minstens 30%", "Kerstactie gratis verzending"], "vóór de einddatum telt het doel");
+        let gisteren = (chrono::Local::now().date_naive() - chrono::Duration::days(1)).format("%Y-%m-%d").to_string();
+        conn.execute("UPDATE agent_memories SET geldig_tot = ?1 WHERE id = ?2", params![gisteren, actie.id]).unwrap();
+        assert_eq!(titels(&conn), vec!["Marge minstens 30%"], "na de einddatum niet meer");
     }
 
     #[test]

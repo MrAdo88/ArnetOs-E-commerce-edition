@@ -1249,6 +1249,26 @@ impl Lang {
             Lang::Ar => format!("تم الحفظ: “{wat}”. سأستخدم هذا في جميع محادثاتي من الآن، وكذلك الفريق. يمكنك عرضه أو تعديله أو حذفه في الوكلاء ← الإعدادات ← الذاكرة."),
         }
     }
+    /// Fase C (ronde 3): de einddatum die ARNET in "onthoud tot …" las.
+    fn remembered_until(self, d: chrono::NaiveDate) -> String {
+        use chrono::Datelike;
+        const NL: [&str; 12] = ["januari", "februari", "maart", "april", "mei", "juni", "juli", "augustus", "september", "oktober", "november", "december"];
+        const EN: [&str; 12] = ["January", "February", "March", "April", "May", "June", "July", "August", "September", "October", "November", "December"];
+        let m = d.month0() as usize;
+        match self {
+            Lang::Nl => format!("Geldig tot en met {} {} {}; daarna gebruik ik het niet meer. Verlengen of wissen kan bij Geheugen.", d.day(), NL[m], d.year()),
+            Lang::En => format!("Valid through {} {} {}; after that I won't use it anymore. You can extend or delete it under Memory.", EN[m], d.day(), d.year()),
+            Lang::Ar => format!("صالح حتى {}؛ بعد ذلك لن أستخدمه. يمكنك التمديد أو الحذف في الذاكرة.", d.format("%Y-%m-%d")),
+        }
+    }
+    /// Fase C: er stond iets als "tot vrijdag" in, maar ARNET weet niet zeker welke dag: geen einddatum, eerlijk gezegd.
+    fn until_unsure(self) -> &'static str {
+        match self {
+            Lang::Nl => "Een einddatum heb ik niet gezet: ik wist niet zeker welke dag je bedoelt. Zet die zelf bij Geheugen (Geldig tot), of zeg het met een datum, bijvoorbeeld \"tot 31 december\".",
+            Lang::En => "I didn't set an end date: I wasn't sure which day you meant. Set it yourself under Memory (Valid through), or say it with a date, for example \"until December 31\".",
+            Lang::Ar => "لم أضع تاريخ انتهاء: لم أكن متأكدًا من اليوم المقصود. اضبطه بنفسك في حقل التاريخ في الذاكرة (صالح حتى).",
+        }
+    }
     fn memory_proposed(self, items: &[String]) -> String {
         let lijst = items.iter().map(|i| format!("“{i}”")).collect::<Vec<_>>().join(" en ");
         match self {
@@ -1704,6 +1724,15 @@ pub fn onthoud_verzoek(text: &str) -> Option<String> {
     let t = text.trim();
     // ASCII-kleine letters: zelfde bytes als het origineel, dus knippen op `p.len()` klopt altijd.
     let lower = t.to_ascii_lowercase();
+    // Fase C (ronde 3): "onthoud tot 31 december dat de actie loopt": de einddatum staat vóór "dat"; die leest
+    // `geheugen::lees_einddatum` uit de hele zin, hier gaat het om wat er onthouden moet worden.
+    for (voor, dat) in [("onthoud tot ", " dat "), ("onthoud t/m ", " dat "), ("remember until ", " that ")] {
+        if let Some(na) = lower.strip_prefix(voor) {
+            let pos = voor.len() + na.find(dat)? + dat.len();
+            let rest = t.get(pos..)?.trim().trim_end_matches(['.', '!', '?']).trim();
+            return (rest.chars().count() >= 3).then(|| rest.to_string());
+        }
+    }
     let p = VOOR.iter().find(|p| lower.starts_with(*p))?;
     let rest = t.get(p.len()..)?.trim().trim_end_matches(['.', '!', '?']).trim();
     (rest.chars().count() >= 3).then(|| rest.to_string())
@@ -1907,6 +1936,7 @@ fn aangepast(m: &crate::geheugen::Memory, tekst: &str) -> crate::geheugen::NewMe
         content: tekst.to_string(),
         source: m.source.clone(),
         checked_at: m.checked_at.clone(),
+        geldig_tot: m.geldig_tot.clone(),
     }
 }
 
@@ -4301,6 +4331,7 @@ fn respond_inner(
     if !vervolg_beurt && staged.is_empty() {
         if let Some(wat) = onthoud_verzoek(text) {
             add_message(conn, id, "gebruiker", text)?;
+            let einde = crate::geheugen::lees_einddatum(text, chrono::Local::now().date_naive());
             let n = crate::geheugen::NewMemory {
                 agent_id: None,
                 kind: "voorkeur".into(),
@@ -4310,9 +4341,18 @@ fn respond_inner(
                 content: text.to_string(),
                 source: format!("Gesprek met {name} (#{id})"),
                 checked_at: None,
+                // Fase C: "onthoud tot 31 december dat …" of "… tot eind december": einddatum (lokale dag); twijfel = geen.
+                geldig_tot: match &einde {
+                    crate::geheugen::Einddatum::Datum(d) => Some(d.format("%Y-%m-%d").to_string()),
+                    _ => None,
+                },
             };
             let mut reply = match crate::brain_core::herinnering(conn, paths, crate::brain_core::Verzoek::Onthoud { herinnering: &n }) {
-                Ok(_) => lang.remembered(text),
+                Ok(_) => match einde {
+                    crate::geheugen::Einddatum::Datum(d) => format!("{} {}", lang.remembered(text), lang.remembered_until(d)),
+                    crate::geheugen::Einddatum::Twijfel => format!("{}\n\n{}", lang.remembered(text), lang.until_unsure()),
+                    crate::geheugen::Einddatum::Geen => lang.remembered(text),
+                },
                 Err(e) => lang.not_remembered(&e),
             };
             // Zat er ook een opdracht in ("… en plan elke vrijdag een post")? Eerlijk zeggen dat die niet is uitgevoerd.
@@ -5046,6 +5086,7 @@ dat deel van het gesprek niet meer ziet en vraag het na; zeg niet dat het niet g
             content: p.clone(),
             source: format!("Voorgesteld door {name} uit gesprek #{id}"),
             checked_at: None,
+            geldig_tot: None,
         };
         if crate::brain_core::herinnering(conn, paths, crate::brain_core::Verzoek::StelHerinneringVoor { herinnering: &n, door: &name }).is_ok() {
             voorgesteld.push(p);
@@ -5765,7 +5806,7 @@ mod tests {
             crate::geheugen::propose(
                 &conn,
                 &p,
-                &crate::geheugen::NewMemory { agent_id: None, kind: "voorkeur".into(), project: String::new(), title: "t".into(), content: "t".into(), source: "test".into(), checked_at: None },
+                &crate::geheugen::NewMemory { agent_id: None, kind: "voorkeur".into(), project: String::new(), title: "t".into(), content: "t".into(), source: "test".into(), checked_at: None, geldig_tot: None },
                 "ARIA",
             )
             .unwrap();
@@ -5818,7 +5859,7 @@ mod tests {
             crate::geheugen::propose(
                 &conn,
                 &p,
-                &crate::geheugen::NewMemory { agent_id: None, kind: "voorkeur".into(), project: String::new(), title: t.into(), content: t.into(), source: "test".into(), checked_at: None },
+                &crate::geheugen::NewMemory { agent_id: None, kind: "voorkeur".into(), project: String::new(), title: t.into(), content: t.into(), source: "test".into(), checked_at: None, geldig_tot: None },
                 "ARIA",
             )
             .unwrap()
@@ -5955,6 +5996,36 @@ mod tests {
         assert!(!vraagt_acties("Is de Black Friday-actie gelukt?") && vraagt_acties("hoe staan mijn acties?"));
     }
 
+    /// Fase C (ronde 3): "onthoud tot 31 december dat …" en "onthoud dat … tot eind december" krijgen een einddatum;
+    /// bij twijfel ("tot vrijdag") bewaart ARNET de herinnering zonder einddatum en zegt dat eerlijk. Geen AI-aanroep.
+    #[test]
+    fn onthoud_tot_een_datum_zet_een_einddatum_en_twijfel_niet() {
+        use chrono::Datelike;
+        let (_d, p, conn) = setup();
+        let (s, seen) = ai(vec![]);
+        let vandaag = chrono::Local::now().date_naive();
+        // 31 december van dit jaar is nooit voorbij (hooguit vandaag).
+        let eind = format!("{}-12-31", vandaag.year());
+        let v = ask(&conn, &p, &s, &Endpoints::default(), None, "Onthoud tot 31 december dat de kerstactie gratis verzending geeft.").unwrap();
+        let antwoord = &v.messages[1].content;
+        assert!(antwoord.starts_with("Genoteerd in mijn geheugen") && antwoord.contains(&format!("Geldig tot en met 31 december {}", vandaag.year())), "{antwoord}");
+        let m = crate::geheugen::list(&conn, None).unwrap();
+        assert_eq!((m.len(), m[0].geldig_tot.as_deref(), m[0].title.as_str()), (1, Some(eind.as_str()), "de kerstactie gratis verzending geeft"));
+        ask(&conn, &p, &s, &Endpoints::default(), None, "onthoud dat de zomeractie loopt tot eind december").unwrap();
+        assert_eq!(crate::geheugen::list(&conn, None).unwrap()[0].geldig_tot.as_deref(), Some(eind.as_str()));
+        // Twijfel: wel onthouden, geen einddatum, en dat staat erbij.
+        let v = ask(&conn, &p, &s, &Endpoints::default(), None, "onthoud dat de voorjaarsactie loopt tot vrijdag").unwrap();
+        assert!(v.messages[1].content.contains("Een einddatum heb ik niet gezet"), "{}", v.messages[1].content);
+        assert_eq!(crate::geheugen::list(&conn, None).unwrap()[0].geldig_tot, None);
+        // Zonder "tot …": gewoon onthouden, geen woord over een einddatum.
+        let v = ask(&conn, &p, &s, &Endpoints::default(), None, "onthoud dat ik in euro's reken").unwrap();
+        assert!(!v.messages[1].content.contains("einddatum") && !v.messages[1].content.contains("Geldig tot"), "{}", v.messages[1].content);
+        assert!(seen.lock().unwrap().is_empty(), "geen AI nodig");
+        assert_eq!(onthoud_verzoek("onthoud tot 31 december dat de actie loopt").as_deref(), Some("de actie loopt"));
+        assert_eq!(onthoud_verzoek("remember until December 31 that the sale runs").as_deref(), Some("the sale runs"));
+        assert_eq!(onthoud_verzoek("onthoud tot morgen"), None, "zonder 'dat' geen herinnering");
+    }
+
     /// B345: "onthoud dat …" bewaart meteen gedeelde kennis (zonder AI-aanroep), die in een nieuw gesprek meegaat;
     /// en ARIA kent de onderdelen van ARNET Brain met de stand van nu.
     #[test]
@@ -6008,6 +6079,19 @@ mod tests {
         // Het hoort bij het brein-feit dat ARIA krijgt als het over haarzelf of ARNET gaat.
         let f = brein_feit(&conn, &Settings::default(), &ecom, "ceo", None);
         assert!(f.contains("Concepten klaarzetten als routine"), "{f}");
+        // B553 (review): een verlopen herinnering telt niet als goedgekeurd en in gebruik.
+        {
+            let (_d2, p2, c2) = setup();
+            let n = crate::geheugen::NewMemory { agent_id: None, kind: "feit".into(), project: String::new(), title: "Actie".into(), content: "De actie loopt".into(), source: "test".into(), checked_at: None, geldig_tot: None };
+            crate::geheugen::add(&c2, &p2, &n).unwrap();
+            let oud = crate::geheugen::add(&c2, &p2, &crate::geheugen::NewMemory { title: "Oude actie".into(), content: "De oude actie loopt".into(), ..n }).unwrap();
+            let voor = brein_feit(&c2, &Settings::default(), &ecom, "ceo", None);
+            assert!(voor.contains("2 goedgekeurde herinnering(en).") || voor.contains("2 goedgekeurde herinnering(en),"), "{voor}");
+            let gisteren = (chrono::Local::now().date_naive() - chrono::Duration::days(1)).format("%Y-%m-%d").to_string();
+            c2.execute("UPDATE agent_memories SET geldig_tot = ?1 WHERE id = ?2", rusqlite::params![gisteren, oud.id]).unwrap();
+            let na = brein_feit(&c2, &Settings::default(), &ecom, "ceo", None);
+            assert!(na.contains("1 goedgekeurde herinnering(en) in gebruik (plus 1 verlopen"), "{na}");
+        }
         // ARIA leert van afwijzen: ze weet dat ze leert van afwijsredenen, en dat niets vanzelf wordt opgeslagen.
         assert!(f.contains("Leren van wat de gebruiker doet") && f.contains("Alleen de vaste redenen") && f.contains("pas gebruikt nadat de gebruiker het goedkeurt") && f.contains("demo-modus tellen niet mee"), "{f}");
         // ARIA kijkt concepten na: ze weet dat het kan, dat het standaard uit staat en dat goedkeuren bij de gebruiker blijft.
