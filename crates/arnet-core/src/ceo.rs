@@ -329,16 +329,61 @@ fn facts(conn: &Connection, paths: &Paths, settings: &Settings) -> Result<Vec<St
     if let Ok(Some(regel)) = crate::geheugen::bijna_vervallen_regel(conn) {
         lines.push(regel);
     }
+    // Fase D (ronde 3): een stille week opmerken, of eerst de koppeling als die stuk of verouderd is. Eén keer per week.
+    if let Some(regel) = stille_week_regel(conn, settings, chrono::Local::now().date_naive())? {
+        lines.push(regel);
+    }
     Ok(lines)
 }
 
-/// Het seintje over bijna vervallen geheugenvoorstellen staat altijd in de briefing: laat de AI het weg, dan komt de
-/// vaste regel er onderaan bij (de AI mag kort samenvatten, maar dit seintje mag niet wegvallen).
-fn met_seintje(text: String, lines: &[String]) -> String {
-    match lines.iter().find(|l| l.contains("loop de geheugenvoorstellen door")) {
-        Some(regel) if !text.contains("loop de geheugenvoorstellen door") => format!("{}\n{regel}.", text.trim_end()),
-        _ => text,
+/// Fase D: zoveel dagen na een melding over een stille week (of de koppeling) mag dezelfde melding pas terugkomen.
+pub const STILLE_WEEK_OPNIEUW_DAGEN: i64 = 7;
+
+/// Fase D (ronde 3): de regel over een stille week of de winkelkoppeling (`shopify::week_stand`), hooguit één keer per
+/// week: op de dag van de melding blijft ze staan (ook bij "briefing vernieuwen"), daarna pas na
+/// `STILLE_WEEK_OPNIEUW_DAGEN` dagen weer. Alleen lezen uit de momentopname; de markering is lokaal (`briefing_meldingen`).
+fn stille_week_regel(conn: &Connection, settings: &Settings, vandaag: chrono::NaiveDate) -> Result<Option<String>, String> {
+    let stand = crate::shopify::week_stand(conn, crate::shopify::is_configured(settings), vandaag, chrono::Utc::now())?;
+    let Some((sleutel, regel)) = crate::shopify::week_regel(&stand) else { return Ok(None) };
+    let dag = vandaag.format("%Y-%m-%d").to_string();
+    let gemeld: Option<String> = conn
+        .query_row("SELECT dag FROM briefing_meldingen WHERE sleutel = ?1", [sleutel], |r| r.get(0))
+        .optional()
+        .map_err(err)?;
+    let opnieuw = (vandaag - chrono::Duration::days(STILLE_WEEK_OPNIEUW_DAGEN)).format("%Y-%m-%d").to_string();
+    match gemeld {
+        Some(d) if d == dag => Ok(Some(regel)),
+        Some(d) if d > opnieuw => Ok(None),
+        _ => {
+            conn.execute(
+                "INSERT INTO briefing_meldingen (sleutel, dag) VALUES (?1, ?2) ON CONFLICT(sleutel) DO UPDATE SET dag = excluded.dag",
+                params![sleutel, dag],
+            )
+            .map_err(err)?;
+            Ok(Some(regel))
+        }
     }
+}
+
+/// Seintjes die altijd in de briefing staan: laat de AI er een weg, dan komt de vaste regel er onderaan bij (de AI mag
+/// kort samenvatten, maar dit mag niet wegvallen). Fase C: bijna vervallen geheugenvoorstellen; fase D: stille week en
+/// koppeling controleren (anders is "één keer per week" gemeld zonder dat de gebruiker het zag).
+fn met_seintje(text: String, lines: &[String]) -> String {
+    const SEINTJES: [&str; 3] = ["loop de geheugenvoorstellen door", "Stille week bij ", "Koppeling controleren: "];
+    let mut text = text;
+    for kenmerk in SEINTJES {
+        if let Some(regel) = lines.iter().find(|l| l.contains(kenmerk)) {
+            let zelf = match kenmerk {
+                "Stille week bij " => text.to_lowercase().contains("stille week"),
+                "Koppeling controleren: " => text.contains("controleer mijn koppelingen"),
+                _ => text.contains(kenmerk),
+            };
+            if !zelf {
+                text = format!("{}\n{regel}.", text.trim_end());
+            }
+        }
+    }
+    text
 }
 
 /// Begroeting passend bij het uur van de dag (lokale tijd).
@@ -547,6 +592,88 @@ mod tests {
             crate::geheugen::approve(&conn, &p, id).unwrap();
         }
         assert!(!facts(&conn, &p, &settings).unwrap().iter().any(|l| l.contains("geheugenvoorstel")));
+    }
+
+    /// Fase D (ronde 3): een stille week opmerken. Eerst de koppeling (stuk, verouderd, niet ingesteld), dan pas "stille week";
+    /// geen gegevens of te weinig bestellingen is geen stille week; hooguit één keer per week; de AI laat de regel niet weg.
+    #[test]
+    fn stille_week_eerst_de_koppeling_en_een_keer_per_week() {
+        let (_d, p, conn) = setup();
+        let vandaag = chrono::Local::now().date_naive();
+        let ingesteld = Settings { shopify_shop: "testwinkel".into(), ollama_url: "http://127.0.0.1:9".into(), ..Settings::default() };
+        let regel = |conn: &Connection, s: &Settings, dag: chrono::NaiveDate| stille_week_regel(conn, s, dag).unwrap();
+        let bestelling = |nr: i64, dagen_terug: i64, geannuleerd: bool| {
+            let dag = (vandaag - chrono::Duration::days(dagen_terug)).format("%Y-%m-%d").to_string();
+            conn.execute(
+                "INSERT INTO shopify_orders (id, name, created_at, day, financial_status, cancelled, total_cents) VALUES (?1, ?2, ?3, ?4, 'PAID', ?5, 2500)",
+                params![format!("o{nr}"), format!("#{nr}"), format!("{dag}T12:00:00Z"), dag, geannuleerd],
+            )
+            .unwrap();
+        };
+        let sync = |uur_geleden: i64, fout: Option<&str>| {
+            let t = (chrono::Utc::now() - chrono::Duration::hours(uur_geleden)).to_rfc3339_opts(chrono::SecondsFormat::Secs, true);
+            conn.execute(
+                "INSERT INTO shopify_sync (id, shop_name, currency, last_sync, last_error) VALUES (1, 'Testwinkel', 'EUR', ?1, ?2) \
+                 ON CONFLICT(id) DO UPDATE SET last_sync = ?1, last_error = ?2",
+                params![t, fout],
+            )
+            .unwrap();
+        };
+        // Nooit gesynchroniseerd: geen gegevens, geen melding.
+        assert_eq!(regel(&conn, &ingesteld, vandaag), None);
+        // Gesynchroniseerd maar nooit bestellingen: ook geen stille week.
+        sync(1, None);
+        assert_eq!(regel(&conn, &ingesteld, vandaag), None);
+        // Normaal weinig (4 in 4 weken, onder de drempel van 2 per week): een week zonder is gewoon.
+        for (nr, terug) in [(1, 9), (2, 15), (3, 22), (4, 30)] {
+            bestelling(nr, terug, false);
+        }
+        assert_eq!(regel(&conn, &ingesteld, vandaag), None);
+        // Normaal 3 per week (12 in 4 weken, ook ruim vóór de 4 weken), plus één geannuleerde deze week: wel een stille week.
+        for nr in 5..13 {
+            bestelling(nr, 8 + (nr - 5) * 3, false);
+        }
+        for nr in 13..20 {
+            bestelling(nr, 40 + nr, false);
+        }
+        bestelling(99, 2, true);
+        let stil = regel(&conn, &ingesteld, vandaag).expect("stille week");
+        assert!(stil.starts_with("Stille week bij Testwinkel: de afgelopen 7 dagen geen bestellingen, terwijl er de 4 weken daarvoor gemiddeld 3 per week waren (koppeling werkt"), "{stil}");
+        // Eén keer per week: dezelfde dag blijft hij staan (briefing vernieuwen), de dagen erna niet, na 7 dagen weer.
+        assert_eq!(regel(&conn, &ingesteld, vandaag).as_deref(), Some(stil.as_str()));
+        for later in [1, 3, 6] {
+            assert_eq!(regel(&conn, &ingesteld, vandaag + chrono::Duration::days(later)), None, "dag +{later}");
+        }
+        assert!(regel(&conn, &ingesteld, vandaag + chrono::Duration::days(7)).is_some_and(|r| r.starts_with("Stille week")), "na een week weer");
+        // Terug naar vandaag (andere sleutel per soort melding): een fout bij de laatste poging → koppeling controleren,
+        // geen "geen verkopen".
+        conn.execute("DELETE FROM briefing_meldingen", []).unwrap();
+        sync(1, Some("Shopify weigert de toegangssleutel"));
+        let k = regel(&conn, &ingesteld, vandaag).expect("koppeling");
+        assert!(k.starts_with("Koppeling controleren: Testwinkel toont de afgelopen 7 dagen geen nieuwe bestellingen, maar de winkelkoppeling gaf een fout"), "{k}");
+        assert!(k.contains("zeg 'controleer mijn koppelingen'") && !k.contains("Stille week"), "{k}");
+        assert_eq!(regel(&conn, &ingesteld, vandaag + chrono::Duration::days(2)), None, "ook dit één keer per week");
+        // Verouderd (2 dagen niet gelukt) en niet meer ingesteld: ook eerst de koppeling.
+        conn.execute("DELETE FROM briefing_meldingen", []).unwrap();
+        sync(48, None);
+        assert!(regel(&conn, &ingesteld, vandaag).is_some_and(|r| r.contains("is voor het laatst bijgewerkt op")));
+        conn.execute("DELETE FROM briefing_meldingen", []).unwrap();
+        sync(1, None);
+        let niet = Settings { ollama_url: "http://127.0.0.1:9".into(), ..Settings::default() };
+        assert!(regel(&conn, &niet, vandaag).is_some_and(|r| r.contains("staat niet meer ingesteld")));
+        // Een bestelling deze week: geen melding meer.
+        conn.execute("DELETE FROM briefing_meldingen", []).unwrap();
+        bestelling(100, 0, false);
+        assert_eq!(regel(&conn, &ingesteld, vandaag), None);
+        conn.execute("DELETE FROM shopify_orders WHERE id = 'o100'", []).unwrap();
+        // In de briefing: ook als de AI de regel weglaat, staat hij eronder.
+        let (url, _h) = crate::ai::tests::serve(vec![("200 OK", serde_json::json!({"response": "Alles loopt."}).to_string())]);
+        let ai = Settings { shopify_shop: "testwinkel".into(), ollama_url: url, ai_model: "llama3.2:3b".into(), ..Settings::default() };
+        let b = daily_briefing(&conn, &p, &ai, &Endpoints::default()).unwrap().unwrap();
+        assert!(b.text.starts_with("Alles loopt.\nStille week bij Testwinkel"), "{}", b.text);
+        // Niets naar buiten: alleen de momentopname gelezen, geen synchronisatie of bericht gestart.
+        let tijden: i64 = conn.query_row("SELECT COUNT(*) FROM shopify_sync WHERE last_attempt IS NOT NULL", [], |r| r.get(0)).unwrap();
+        assert_eq!(tijden, 0);
     }
 
     #[test]

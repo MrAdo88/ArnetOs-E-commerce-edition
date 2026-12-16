@@ -56,6 +56,7 @@ import { REJECT_NOTE_MAX, REJECT_PATTERN_REASONS, REJECT_REASONS, type RejectRea
 import { magToestaan } from "./nooitToestaan";
 import { bijnaVervallen, bijnaVervallenRegel, isDag, isVerlopen, leesEinddatum } from "./einddatum";
 import { bijsturingVoorstel, correctieKop } from "./bijsturen";
+import { eensPerWeek, weekRegel, weekStand } from "./stilleWeek";
 import { vraagtEigenKlik } from "./terminalKlik";
 import type { EigenModel, SessieStatus } from "./types";
 import type {
@@ -2308,6 +2309,8 @@ export function createMockBackend(
     });
     return true;
   };
+  // Fase D: meldingen die hooguit één keer per week in de briefing komen (zelfde als `briefing_meldingen` in de kern).
+  const briefingMeldingen = new Map<string, string>();
   const buildMockBriefing = (): Briefing => {
     const waitingApprovals = approvals.filter((a) => a.status === "wacht").length;
     const blockedToday = approvals.filter((a) => a.status === "geblokkeerd").length;
@@ -2363,6 +2366,11 @@ export function createMockBackend(
     // Fase C: seintje vóór geheugenvoorstellen vervallen (zelfde regel als `geheugen::bijna_vervallen_regel`).
     const bijna = bijnaVervallenRegel(bijnaVervallen(memories, VOORSTEL_DAGEN));
     if (bijna) lines.push(`• ${bijna}`);
+    // Fase D: stille week, of eerst de koppeling (zelfde als `ceo::stille_week_regel`); één keer per week.
+    const sum = shopSynced ? syncedSummary() : emptySummary();
+    const demoOrders = shopSynced ? [{ created_at: now(), financial_status: "PAID", cancelled: false }] : [];
+    const week = eensPerWeek(weekRegel(weekStand(demoOrders, sum, !!settings.shopify_shop.trim(), localDay())), briefingMeldingen, localDay());
+    if (week) lines.push(`• ${week}`);
     const todayDay = localDay();
     const overdueInvoices = invoices
       .filter((i) => i.status === "verstuurd" && Boolean(i.due_date) && (i.due_date ?? "") < todayDay)

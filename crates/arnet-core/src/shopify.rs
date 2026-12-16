@@ -657,6 +657,93 @@ pub fn mark_attempt(conn: &Connection) -> Result<(), String> {
     Ok(())
 }
 
+/// Fase D (ronde 3): zoveel bestellingen per week moeten er de 4 weken ervoor gemiddeld zijn, voordat een week zonder
+/// bestellingen "stil" heet. Daaronder is een week zonder bestelling gewoon mogelijk.
+pub const STILLE_WEEK_MIN_PER_WEEK: i64 = 2;
+/// Fase D: zo lang mag de laatste geslaagde synchronisatie geleden zijn voordat de koppeling als verouderd geldt.
+pub const KOPPELING_VEROUDERD_UUR: i64 = 24;
+
+/// Fase D (ronde 3): hoe de afgelopen week eruitzag, gelezen uit de momentopname (alleen lezen, niets naar buiten).
+#[derive(Clone, Debug, PartialEq)]
+pub enum WeekStand {
+    /// Nooit gesynchroniseerd of te weinig bestellingen om iets "normaal" te noemen: geen gegevens, geen stille week.
+    GeenGegevens,
+    /// Er kwamen bestellingen binnen (of er zijn er normaal ook weinig).
+    Gewoon,
+    /// Geen bestellingen, maar de koppeling is stuk of verouderd: dan zegt de momentopname niets over de verkoop.
+    KoppelingControleren { winkel: String, reden: String },
+    /// Geen bestellingen terwijl de koppeling werkt en er normaal wel zijn.
+    Stil { winkel: String, per_week: f64, laatst: String },
+}
+
+/// Fase D (ronde 3): een stille week opmerken. "Afgelopen week" = de 7 lokale dagen vóór vandaag plus vandaag; "normaal" =
+/// de 4 weken daarvóór (lokale dagen, `shopify_orders.day`). Eerst de koppeling: is die stuk (fout bij de laatste poging,
+/// niet meer ingesteld) of langer dan `KOPPELING_VEROUDERD_UUR` uur niet gelukt, dan `KoppelingControleren`.
+pub fn week_stand(conn: &Connection, ingesteld: bool, vandaag: chrono::NaiveDate, nu: chrono::DateTime<chrono::Utc>) -> Result<WeekStand, String> {
+    let (naam, last_sync, last_error): (Option<String>, Option<String>, Option<String>) = conn
+        .query_row("SELECT shop_name, last_sync, last_error FROM shopify_sync WHERE id = 1", [], |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?)))
+        .optional()
+        .map_err(err)?
+        .unwrap_or((None, None, None));
+    let Some(last_sync) = last_sync else { return Ok(WeekStand::GeenGegevens) };
+    let dag = |terug: i64| (vandaag - chrono::Duration::days(terug)).format("%Y-%m-%d").to_string();
+    let tel = |van: &str, tot: &str| -> Result<i64, String> {
+        conn.query_row(
+            &format!("SELECT COUNT(*) FROM shopify_orders WHERE day >= ?1 AND day <= ?2 AND {COUNTED_ORDER_SQL}"),
+            params![van, tot],
+            |r| r.get(0),
+        )
+        .map_err(err)
+    };
+    let recent = tel(&dag(7), &dag(0))?;
+    let ervoor = tel(&dag(35), &dag(8))?;
+    if ervoor < STILLE_WEEK_MIN_PER_WEEK * 4 {
+        return Ok(WeekStand::GeenGegevens);
+    }
+    if recent > 0 {
+        return Ok(WeekStand::Gewoon);
+    }
+    let winkel = naam.filter(|n| !n.trim().is_empty()).unwrap_or_else(|| "je Shopify-winkel".into());
+    let gelukt = chrono::DateTime::parse_from_rfc3339(&last_sync).ok().map(|t| t.with_timezone(&chrono::Utc));
+    let lokaal = |t: chrono::DateTime<chrono::Utc>| t.with_timezone(&chrono::Local).format("%d-%m-%Y %H:%M").to_string();
+    let reden = if !ingesteld {
+        Some("staat niet meer ingesteld (de cijfers zijn van de laatste keer)".to_string())
+    } else if let Some(e) = last_error.filter(|e| !e.trim().is_empty()) {
+        let kort: String = e.chars().take(80).collect();
+        Some(format!("gaf een fout bij de laatste poging (\"{kort}\")"))
+    } else {
+        match gelukt {
+            None => Some("heeft geen leesbaar tijdstip van de laatste synchronisatie".to_string()),
+            Some(t) if (nu - t).num_hours() >= KOPPELING_VEROUDERD_UUR => Some(format!("is voor het laatst bijgewerkt op {}", lokaal(t))),
+            Some(_) => None,
+        }
+    };
+    Ok(match (reden, gelukt) {
+        (Some(reden), _) => WeekStand::KoppelingControleren { winkel, reden },
+        (None, Some(t)) => WeekStand::Stil { winkel, per_week: ervoor as f64 / 4.0, laatst: lokaal(t) },
+        (None, None) => WeekStand::GeenGegevens,
+    })
+}
+
+/// De regel voor de briefing bij een stille week of een koppeling die gecontroleerd moet worden, met een sleutel voor
+/// "één keer per week". `None` bij geen gegevens of een gewone week.
+pub fn week_regel(stand: &WeekStand) -> Option<(&'static str, String)> {
+    match stand {
+        WeekStand::GeenGegevens | WeekStand::Gewoon => None,
+        WeekStand::KoppelingControleren { winkel, reden } => Some((
+            "stille_week_koppeling",
+            format!("Koppeling controleren: {winkel} toont de afgelopen 7 dagen geen nieuwe bestellingen, maar de winkelkoppeling {reden}. Dat zegt dus niets over je verkoop; zeg 'controleer mijn koppelingen'"),
+        )),
+        WeekStand::Stil { winkel, per_week, laatst } => Some((
+            "stille_week",
+            format!(
+                "Stille week bij {winkel}: de afgelopen 7 dagen geen bestellingen, terwijl er de 4 weken daarvoor gemiddeld {} per week waren (koppeling werkt, laatst bijgewerkt {laatst})",
+                format!("{per_week:.1}").trim_end_matches(".0").replace('.', ",")
+            ),
+        )),
+    }
+}
+
 #[cfg(test)]
 pub mod tests {
     use super::*;

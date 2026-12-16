@@ -6474,6 +6474,37 @@ describe("ARIA's wensen ronde 3, fase C", () => {
     expect(voorstellen.length).toBe(2);
   });
 
+  it("fase D: stille week opmerken zoals de kern (eerst de koppeling, geen gegevens is geen stille week, één keer per week)", async () => {
+    const { weekStand, weekRegel, eensPerWeek } = await import("./lib/stilleWeek");
+    const vandaag = localDay();
+    const terug = (n: number) => new Date(Date.now() - n * 86_400_000).toISOString();
+    const order = (n: number, cancelled = false) => ({ created_at: terug(n), financial_status: "PAID", cancelled });
+    const vers = { shop_name: "Testwinkel", last_sync: terug(1 / 24), last_error: null };
+    const normaal = [9, 11, 14, 15, 17, 20, 22, 23, 26, 29, 30, 33].map((n) => order(n));
+    // Geen koppeling / nooit bestellingen / normaal weinig: geen stille week.
+    expect(weekStand([], { shop_name: null, last_sync: null, last_error: null }, false, vandaag).soort).toBe("geen_gegevens");
+    expect(weekStand([], vers, true, vandaag).soort).toBe("geen_gegevens");
+    expect(weekStand([order(9), order(15), order(22), order(30)], vers, true, vandaag).soort).toBe("geen_gegevens");
+    // Een bestelling deze week: gewoon. Een geannuleerde telt niet.
+    expect(weekStand([...normaal, order(1)], vers, true, vandaag).soort).toBe("gewoon");
+    const stil = weekRegel(weekStand([...normaal, order(2, true)], vers, true, vandaag))!;
+    expect(stil.regel).toMatch(/^Stille week bij Testwinkel: de afgelopen 7 dagen geen bestellingen, terwijl er de 4 weken daarvoor gemiddeld 3 per week waren/);
+    // Koppeling stuk, verouderd of niet ingesteld: eerst de koppeling, niet "geen verkopen".
+    expect(weekRegel(weekStand(normaal, { ...vers, last_error: "Shopify weigert de sleutel" }, true, vandaag))!.regel).toMatch(/^Koppeling controleren: .*gaf een fout.*controleer mijn koppelingen/);
+    expect(weekRegel(weekStand(normaal, { ...vers, last_sync: terug(2) }, true, vandaag))!.regel).toContain("is voor het laatst bijgewerkt op");
+    expect(weekRegel(weekStand(normaal, vers, false, vandaag))!.regel).toContain("staat niet meer ingesteld");
+    // Eén keer per week, dezelfde dag blijft staan.
+    const gemeld = new Map<string, string>();
+    const dag = (n: number) => localDay(new Date(Date.now() + n * 86_400_000));
+    expect(eensPerWeek(stil, gemeld, vandaag)).toBe(stil.regel);
+    expect(eensPerWeek(stil, gemeld, vandaag)).toBe(stil.regel);
+    expect(eensPerWeek(stil, gemeld, dag(3))).toBeNull();
+    expect(eensPerWeek(stil, gemeld, dag(7))).toBe(stil.regel);
+    // De demo-briefing (één bestelling vandaag) meldt geen stille week.
+    const backend = createMockBackend();
+    expect((await backend.briefingRefreshNow()).text).not.toMatch(/Stille week|Koppeling controleren/);
+  });
+
   it("demo volgt de kern: einddatum uit 'onthoud tot …', twijfel geen datum, en het seintje vóór voorstellen vervallen", async () => {
     const { leesEinddatum, bijnaVervallen, bijnaVervallenRegel } = await import("./lib/einddatum");
     const v = "2026-12-16";
