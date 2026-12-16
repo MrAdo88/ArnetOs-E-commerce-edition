@@ -54,6 +54,7 @@ import STARTSET from "../../../../crates/arnet-core/data/regels-startset.json";
 import { sttLang } from "./sttMotor";
 import { REJECT_NOTE_MAX, REJECT_PATTERN_REASONS, REJECT_REASONS, type RejectReason } from "./types";
 import { magToestaan } from "./nooitToestaan";
+import { vraagtEigenKlik } from "./terminalKlik";
 import type { EigenModel, SessieStatus } from "./types";
 import type {
   AssistantTurn,
@@ -2513,6 +2514,8 @@ export function createMockBackend(
   let stop: EmergencyStop = { active: false, since: null, reason: null };
   /** B483: volledige toegang voor ARIA, alleen in het geheugen (tot de app sluit); de noodstop zet hem uit. */
   let demoFullAccess = false;
+  // B541: per gesprek de goedkeuring om terminalopdrachten zelf te draaien (een uur, hooguit 30).
+  const demoTerminalTaken = new Map<number, { since: number; used: number }>();
   // Assistent (B80): gesprekken in het geheugen van de demo.
   const conversations: { id: number; agent_id: string; title: string; created_at: string; updated_at: string; pinned: boolean; archived: boolean; model_provider: string; model_name: string; werkmap?: string }[] = [];
   // B420: lokale sessies in de demo: per werkmap een paar bestanden in het geheugen (zoals `werkmap.rs`, zonder schijf).
@@ -3849,6 +3852,7 @@ export function createMockBackend(
     },
     async setEmergencyStop(active, reason) {
       if (active) demoFullAccess = false;
+      if (active) demoTerminalTaken.clear();
       stop = active
         ? { active, since: now(), reason: reason.trim() || "Geen reden opgegeven" }
         : { active: false, since: null, reason: null };
@@ -4845,6 +4849,33 @@ export function createMockBackend(
 Map: ${folder ?? "~"}
 > ${c}
 (demo: niets echt uitgevoerd)`;
+    },
+    async ariaTerminalTask(conversation, on) {
+      // Zelfde regels als de kern (B541): niet bij de noodstop; alleen in het geheugen.
+      if (on) {
+        if (stop.active) throw "Noodstop actief: ARIA mag nu niets zelf uitvoeren";
+        demoTerminalTaken.set(conversation, { since: Date.now(), used: 0 });
+        append("ARIA-actie: app (gelukt)", `terminal: goedkeuring voor de hele taak (gesprek #${conversation})`, "Jij");
+      } else demoTerminalTaken.delete(conversation);
+    },
+    async ariaTerminalSelfAllowed(conversation, command) {
+      if (stop.active) {
+        demoTerminalTaken.clear();
+        return "de noodstop staat aan";
+      }
+      const t = demoTerminalTaken.get(conversation);
+      if (!t || Date.now() - t.since >= 60 * 60 * 1000 || t.used >= 30) {
+        demoTerminalTaken.delete(conversation);
+        return "er is (nog) geen goedkeuring voor deze taak";
+      }
+      return vraagtEigenKlik(command);
+    },
+    async ariaTerminalSelfRun(conversation, command, folder) {
+      const nee = await api.ariaTerminalSelfAllowed(conversation, command);
+      if (nee) throw `Niet zelf uitgevoerd: ${nee}. Klik zelf op Uitvoeren als je dit wilt`;
+      const t = demoTerminalTaken.get(conversation);
+      if (t) t.used += 1;
+      return api.ariaTerminalRun(command, folder);
     },
     async ariaNews(topic) {
       if (!settings.aria_lezen) throw "Dit staat uit bij Instellingen → AI & Agents → ARIA-acties (lezen)";

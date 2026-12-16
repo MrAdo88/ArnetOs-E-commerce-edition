@@ -18,6 +18,15 @@ Legenda: ✅ klaar · 🔄 bezig · ⏳ nog niet gestart · ⛔ geblokkeerd
 
 
 
+## ARIA en de terminal: één goedkeuring per taak, eerlijk over wat er gebeurde (B541) (16-12)
+
+✅ Na een gesprek van de founder over REA (Reverse Engineer Anything) installeren.
+- **Wat er misging:** ARIA beloofde dat een specialist de setup zou doen, maar er is geen taak gestart; specialisten kunnen ook geen terminal gebruiken. Elke opdracht vroeg een klik, en `npx rea-agents setup` bleef 120 s op een vraag wachten. In werkelijkheid stond REA 7.1.0 alleen in de npm-cache, aan geen enkele agent gekoppeld.
+- **Nu:** "Hele taak goedkeuren" op de terminalkaart; daarna draait ARIA de volgende opdrachten zelf (een uur, hooguit 30). Wissen, systeem, beheerdersrechten, downloaden-en-uitvoeren en publiceren vragen nog steeds een klik, met de reden. Noodstop of "Niet doen" trekt het in.
+- **Geen vragen meer in het venster:** `CI=1`, npm "ja" en git zonder wachtwoordvraag; ARIA gebruikt opties zonder vragen.
+- **Eerlijk:** ARIA weet per gesprek of haar opdracht meteen draait of wacht; loze beloftes over specialisten in de tegenwoordige tijd worden weggehaald.
+- **Getest:** kern 142/142 (`assistent`, `aria_terminal`, `store`), nieuwe chattest `ChatTerminal.test.tsx`, `ariaActies` B404/B541. Niet live getest met de echte AI.
+
 ## VoXtream3 als extra lokale stem (B530) (16-12)
 
 ✅ Op verzoek van de founder ("installeer voxtream3 in arnet os"). VoXtream3 (KTH, 80 talen, stem van een kort voorbeeld) staat in Voice Studio naast Piper en Supertonic 3, met een Nederlandse vrouwen- en mannenstem (voorbeelden uit FLEURS, CC BY 4.0, vaste revisie + SHA-256).

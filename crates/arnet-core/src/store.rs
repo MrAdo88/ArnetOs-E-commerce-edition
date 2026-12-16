@@ -1086,6 +1086,8 @@ pub fn set_emergency_stop(paths: &Paths, active: bool, reason: &str) -> Result<E
     write_json(&paths.emergency_file(), &state)?;
     if active {
         crate::volledige_toegang::noodstop();
+        // B541: ook de goedkeuring om terminalopdrachten zelf te draaien vervalt.
+        crate::aria_terminal::taak_intrekken(None);
     }
     let (action, detail) = if active {
         ("Noodstop geactiveerd", state.reason.clone().unwrap_or_default())

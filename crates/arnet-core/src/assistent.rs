@@ -2417,7 +2417,14 @@ pub fn promises_team(sentence: &str) -> bool {
     let aan_het_werk = (l.contains("aan het werk") || l.contains("in gang") || l.contains("to work on"))
         && [" zet ", " zetten ", " breng ", " put ", " set "].iter().any(|z| l.contains(z))
         && ![" niemand", " niet ", " geen ", " nog niet", " nobody", " not ", "n't"].iter().any(|n| l.contains(n));
-    (aan_het_werk || TEAM.iter().any(|t| l.contains(t)) && FUTURE.iter().any(|f| l.contains(f))) && !NOT_A_PROMISE.iter().any(|n| l.contains(n))
+    // B541 (gesprek 16-12): "Ik laat een specialist de setup zelf uitvoeren", "De Creative Director opent PowerShell
+    // en start de setup", "De uitkomst verschijnt later in dit gesprek": tegenwoordige tijd, zonder "zal" of "ga".
+    let laat = [" ik laat ", " laat ik "].iter().any(|z| l.contains(z)) && TEAM.iter().any(|t| l.contains(t));
+    const ROL: [&str; 9] = ["specialist", "creative director", "executive assistant", "growth commander", "director", "assistant", "commander", "de agent", "het team"];
+    const NU: [&str; 12] = [" opent ", " start ", " installeert ", " voert ", " beantwoordt ", " regelt ", " pakt ", " draait ", " zoekt ", " opens ", " starts ", " installs "];
+    let rol_doet = ROL.iter().any(|r| l.contains(r)) && NU.iter().any(|v| l.contains(v)) && ![" niet ", " geen ", " niemand", " not ", "n't", " kan ", " kunnen ", " can "].iter().any(|n| l.contains(n));
+    let later = ["later in dit gesprek", "later in het gesprek", "later in this conversation", "verschijnt later"].iter().any(|t| l.contains(t));
+    (aan_het_werk || laat || rol_doet || later || TEAM.iter().any(|t| l.contains(t)) && FUTURE.iter().any(|f| l.contains(f))) && !NOT_A_PROMISE.iter().any(|n| l.contains(n))
 }
 
 /// Zegt ARIA dat zij zelf nu iets gaat doen of aan het doen is ("ik haal je bestellingen op", "ik start
@@ -2872,8 +2879,8 @@ programma_openen(naam), scherm_openen(scherm), bestand_zoeken(zoekterm), bestand
 map_openen(map: bureaublad|documenten|downloads|afbeeldingen|videos|muziek|arnet), hardware_tonen, \
 arnet_code_status, arnet_code_zoeken(tekst), arnet_code_lezen(bestand,van,tot), arnet_code_wijzigen(bestand,oud,nieuw,reden), \
 arnet_code_testen(onderdeel), goedkeuringen_tonen, openstaande_opdracht_hervatten(opdracht), winkel_ophalen(winkel), \
-bestand_lezen(naam), webpagina_lezen(url), terminal_opdracht(opdracht,map,reden) (alleen een voorstel: de gebruiker klikt \
-zelf op Uitvoeren), agent_instellen(agent + gereedschap,actie,aan | profiel | aanbieder,model) (een recht, rechtenprofiel of AI-model van \
+bestand_lezen(naam), webpagina_lezen(url), terminal_opdracht(opdracht,map,reden) (een voorstel: de gebruiker klikt \
+op Uitvoeren, of draait meteen als hij de hele taak goedkeurde; terminalwerk doe jij, nooit een specialist), agent_instellen(agent + gereedschap,actie,aan | profiel | aanbieder,model) (een recht, rechtenprofiel of AI-model van \
 een agent; de gebruiker bevestigt eerst; betalen nooit), shopify_recht_regelen(rechten) (een agent zet een ontbrekend \
 Shopify-recht aan in het Dev Dashboard), in een lokale sessie ook map_bekijken(map), map_zoeken(tekst), map_lezen(bestand,van,tot), \
 map_wijzigen(bestand,oud,nieuw,reden), website_bouwen(naam,opdracht), website_klonen(url,naam,paginas) (alleen een voorstel: \
@@ -2982,9 +2989,14 @@ lezen. Voor een gewone informatievraag is internet_opzoeken sneller), \
 {{\"soort\": \"bestand_lezen\", \"naam\": \"<bestandsnaam uit een zoekuitkomst>\"}} (leest de inhoud van een document; je krijgt de tekst terug), \
 {{\"soort\": \"webpagina_lezen\", \"url\": \"<https://...>\"}} (leest de tekst van een openbare pagina; je krijgt de tekst terug), \
 {{\"soort\": \"terminal_opdracht\", \"opdracht\": \"<PowerShell op Windows, anders sh>\", \"map\": \"<optionele map>\", \"reden\": \"<waarom>\"}} \
-(een VOORSTEL: ARNET toont de exacte opdracht en de gebruiker klikt zelf op Uitvoeren; daarna krijg je de uitvoer terug en mag \
-je verder, bijv. een fout oplossen met een nieuwe opdracht. Eén opdracht per keer, kort en duidelijk; zeg nooit dat hij al \
-gedraaid heeft), \
+(een VOORSTEL: ARNET toont de exacte opdracht en de gebruiker klikt op Uitvoeren of keurt de hele taak goed; daarna krijg je \
+de uitvoer terug en mag je verder, bijv. een fout oplossen met een nieuwe opdracht. Staat bij de feiten dat de taak is \
+goedgekeurd, dan draait je opdracht meteen zonder klik (behalve wissen, systeem wijzigen en downloaden-en-uitvoeren). Eén \
+opdracht per keer, kort en duidelijk. Het terminalvenster kan geen vragen beantwoorden: gebruik altijd de opties zonder \
+vragen (--yes, -y, --accept-..., een gekozen --client of doel); lees bij twijfel eerst --help. Zeg NOOIT dat een opdracht \
+draait, gedraaid heeft, iets heeft gedownload of geïnstalleerd zolang de uitkomst (\"Terminal: klaar\") niet in het gesprek \
+staat; zeg dan \"klik op Uitvoeren\" of \"ik voer hem nu uit\" (alleen met taakgoedkeuring). Terminal- en installatiewerk \
+buiten winget doe JIJ met terminal_opdracht: specialisten kunnen geen terminal gebruiken, dus beloof dat nooit), \
 In een LOKALE SESSIE (staat dan bij de feiten) werk je in de werkmap: {{\"soort\": \"map_bekijken\", \"map\": \"<optionele submap>\"}}, \
 {{\"soort\": \"map_zoeken\", \"tekst\": \"<zoekwoorden>\"}}, {{\"soort\": \"map_lezen\", \"bestand\": \"<pad in de map>\", \"van\": <regel>, \"tot\": <regel>}}, \
 {{\"soort\": \"map_wijzigen\", \"bestand\": \"<pad in de map>\", \"oud\": \"<exacte bestaande tekst, of leeg voor een nieuw bestand>\", \"nieuw\": \"<nieuwe tekst>\", \"reden\": \"<waarom>\"}} \
@@ -3214,6 +3226,19 @@ pub fn read_code_edit(raw: &str) -> Option<CodeWijziging> {
     }
     let reden = plain(&h["reden"], 200).unwrap_or_else(|| "Voorgesteld door ARIA in de chat".into());
     Some(CodeWijziging { bestand, oud, nieuw, reden })
+}
+
+/// B541: het feit over de terminal in dit gesprek: draait een terminal_opdracht meteen, of wacht hij op een klik?
+pub fn terminal_feit(gesprek: i64) -> String {
+    if crate::aria_terminal::taak_actief(gesprek) {
+        "Terminal: de gebruiker keurde deze taak goed. Je terminal_opdracht draait meteen, zonder klik (behalve wissen, \
+systeem wijzigen, downloaden-en-uitvoeren en publiceren: die wachten op de knop). Zeg dan \"ik voer het nu uit\" en wacht op de uitkomst."
+            .into()
+    } else {
+        "Terminal: geen taakgoedkeuring. Een terminal_opdracht wacht op de klik van de gebruiker (Uitvoeren of Hele taak \
+goedkeuren). Er is dan nog NIETS gedraaid, gedownload of geïnstalleerd."
+            .into()
+    }
 }
 
 /// B404: een voorgestelde terminalopdracht uit het antwoord van de AI (handeling `terminal_opdracht`), gecontroleerd.
@@ -4402,6 +4427,10 @@ fn respond_inner(
     let werkmap = if speaker == ARIA { crate::werkmap::van(conn, id) } else { None };
     if let Some(map) = &werkmap {
         feiten = format!("{feiten}\n{}", crate::werkmap::feit(map));
+    }
+    // B541: ARIA weet of haar terminalopdrachten meteen draaien of op een klik wachten, zodat ze dat eerlijk zegt.
+    if speaker == ARIA {
+        feiten = format!("{feiten}\n{}", terminal_feit(id));
     }
     // B514: ARIA weet welke andere sessies er zijn en waar ze mee bezig zijn (gedeeld sessiegeheugen, alleen lezen).
     if speaker == ARIA {
@@ -7296,6 +7325,13 @@ mod tests {
         assert!(!promises_team("(Ik heb nog niemand van het team aan het werk gezet. Zeg het als je wilt dat het team dit oppakt.)"));
         assert!(!promises_team("Zal ik de Executive Assistant aan het werk zetten?"));
         assert!(!promises_team("Ik zet niemand aan het werk."));
+        // B541 (gesprek 16-12, REA installeren): niets gestart, toch beloofd in de tegenwoordige tijd.
+        assert!(promises_team("Ik laat een specialist de setup zelf uitvoeren."));
+        assert!(promises_team("De Creative Director opent PowerShell op je computer, start de REA-setup en beantwoordt de vragen die daarbij komen."));
+        assert!(promises_team("De uitkomst verschijnt later in dit gesprek."));
+        assert!(!promises_team("Specialisten kunnen geen terminal gebruiken, dus dit doe ik zelf."));
+        assert!(!promises_team("Als je ja zegt, opent de specialist het programma."));
+        assert!(!promises_team("Ik laat je de opdracht eerst zien."));
         assert!(stops_early("Here's a product description:") && stops_early("De factuur wordt zo ingevuld: ") && !stops_early("Prijs: €5. Klaar."));
     }
 

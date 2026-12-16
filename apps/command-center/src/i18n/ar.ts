@@ -465,6 +465,8 @@ export const ar: Record<Key, string> = {
   "aria.dontApply": "لا تطبّق",
   "aria.notApplied": "لم يُطبَّق: لم يتغير شيء.",
   "aria.runCommand": "تنفيذ",
+  "aria.runWholeTask": "الموافقة على المهمة كاملة",
+  "aria.runOnlyThis": "هذا الأمر فقط",
   "aria.notRun": "لم يُنفَّذ: لم يتم تشغيل أي شيء.",
   "aria.undo": "تراجع",
   "aria.task": "مهمة {id}",
