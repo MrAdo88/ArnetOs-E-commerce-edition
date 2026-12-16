@@ -1,4 +1,4 @@
-// GitHub-software (B537): dezelfde regels als crates/arnet-core/src/github_software.rs, voor de demo-backend
+// GitHub-software (B550): dezelfde regels als crates/arnet-core/src/github_software.rs, voor de demo-backend
 // en de weergave. Wie een regel in de kern verandert, past die hier ook aan (CLAUDE.md).
 import type { GithubAsset, GithubKaart, GithubRelease, GithubRepo } from "./types";
 
@@ -40,8 +40,9 @@ export function herken(naam: string): [string, string, string] {
   const arch = l.includes("aarch64") || l.includes("arm64") ? "arm64"
     : l.includes("x86_64") || l.includes("x86-64") || l.includes("amd64") || has(["x64", "win64"]) ? "x64"
     : has(["universal", "universal2"]) ? "universal"
-    : has(["i386", "i686", "x86", "ia32", "win32", "386"]) ? "x86"
-    : l.includes("armv7") || l.includes("armhf") || has(["arm", "armv6", "armel"]) ? "arm32"
+    : has(["i386", "i586", "i686", "x86", "ia32", "386"]) ? "x86"
+    : l.includes("armv7") || l.includes("armhf") || l.includes("armv6") || l.includes("armv5") || has(["arm", "armel"]) ? "arm32"
+    : ["riscv", "ppc", "powerpc", "s390", "loong", "mips", "sparc", "wasm"].some((x) => l.includes(x)) ? "anders"
     : "";
   return [os, arch, soort];
 }
@@ -66,7 +67,7 @@ export function kies(assets: GithubAsset[], os: string, arch: string): [GithubAs
   const k = assets
     .filter((a) => a.os === os && rang(os, a.soort) >= 0)
     .flatMap((a): [GithubAsset, boolean, number][] => (past(a) ? [[a, true, rang(os, a.soort)]] : a.arch === "" ? [[a, false, rang(os, a.soort)]] : []))
-    .sort((x, y) => Number(!x[1]) - Number(!y[1]) || x[2] - y[2] || Number(x[0].arch !== arch) - Number(y[0].arch !== arch));
+    .sort((x, y) => Number(!x[1]) - Number(!y[1]) || Number(x[0].arch === "x86" && arch !== "x86") - Number(y[0].arch === "x86" && arch !== "x86") || x[2] - y[2] || Number(x[0].arch !== arch) - Number(y[0].arch !== arch));
   return k.length ? [k[0][0], k[0][1]] : null;
 }
 
@@ -75,7 +76,8 @@ export function systemen(assets: GithubAsset[]): string[] {
 }
 
 export function grootteTekst(bytes: number): string {
-  const b = Math.max(0, bytes);
+  if (!(bytes > 0)) return "grootte onbekend";
+  const b = bytes;
   if (b >= 1024 ** 3) return `${(b / 1024 ** 3).toFixed(1).replace(".", ",")} GB`;
   if (b >= 1024 ** 2) return `${(b / 1024 ** 2).toFixed(1).replace(".", ",")} MB`;
   return `${Math.ceil(b / 1024)} KB`;
@@ -94,7 +96,10 @@ function licence(spdx: string): [string, string] {
   return ["onbekend", "lees de licentie zelf na"];
 }
 
-const dagen = (ts: string, now: Date) => (ts ? Math.floor((now.getTime() - new Date(ts).getTime()) / 86_400_000) : null);
+const dagen = (ts: string, now: Date) => {
+  const t = ts ? new Date(ts).getTime() : NaN;
+  return Number.isNaN(t) ? null : Math.floor((now.getTime() - t) / 86_400_000);
+};
 
 /** (hoofdrelease, nieuwere testversie), zoals github_software::kies_release. Lijst: nieuwste eerst, zonder concepten. */
 export function kiesRelease(alle: GithubRelease[], os: string, arch: string): [GithubRelease | null, GithubRelease | null] {
@@ -108,7 +113,10 @@ export function kiesRelease(alle: GithubRelease[], os: string, arch: string): [G
 }
 
 /** De kaart, zoals github_software::beoordeel (+ testversie). `spdxRaw` "NOASSERTION" = licentie niet herkend. */
-export function beoordeel(repo: GithubRepo, maker: string, makerType: string, spdxRaw: string, alle: GithubRelease[], os: string, arch: string, now: Date): GithubKaart {
+export const MAX_RELEASES = 100;
+
+/** `alle`: de releases zoals GitHub ze gaf (nieuwste eerst, zonder concepten); `vol`: de lijst had er MAX_RELEASES. */
+export function beoordeel(repo: GithubRepo, maker: string, makerType: string, spdxRaw: string, alle: GithubRelease[], os: string, arch: string, now: Date, vol = false): GithubKaart {
   const [release, testversie] = kiesRelease(alle, os, arch);
   const maker_soort = makerType === "Organization" ? "organisatie" : makerType === "User" ? "persoon" : "onbekend";
   const [licentie_soort, licentie_uitleg] = spdxRaw === "NOASSERTION" ? ["onbekend", "er staat een licentie bij die GitHub niet herkent; lees hem zelf na"] : licence(spdxRaw);
@@ -132,19 +140,34 @@ export function beoordeel(repo: GithubRepo, maker: string, makerType: string, sp
   if (repo.stars < WEINIG_STERREN) add("weinig_gebruikers", `Weinig gebruikers: ${repo.stars} sterren op GitHub.`);
   if (maker_soort !== "organisatie" && repo.stars < BEKENDE_MAKER) add("onbekende_maker", `Onbekende maker: ${maker || "de maker"} is ${maker_soort === "persoon" ? "een persoon, geen organisatie" : "onbekend"}, en GitHub controleert niet wie erachter zit.`);
   const assets = release?.assets ?? [];
+  const bij = (x: GithubAsset, k: GithubAsset) => x.naam.toLowerCase().startsWith(k.naam.toLowerCase()) && x.naam.length > k.naam.length;
+  const verzamel = (x: GithubAsset) => x.soort === "controlesom" && /sha256sums|checksums|sha512sums/.test(x.naam.toLowerCase());
   const controlesom = keuze
-    ? keuze[0].sha256 ? "Beschikbaar: GitHub bewaart een SHA-256 van dit bestand; ARNET controleert die bij het downloaden."
-      : assets.some((a) => a.soort === "controlesom") ? "Beschikbaar als los bestand bij de release; ARNET controleert die bij het downloaden."
+    ? keuze[0].sha256 ? "Beschikbaar: GitHub bewaart een SHA-256 van dit bestand."
+      : assets.some((a) => a.soort === "controlesom" && (bij(a, keuze[0]) || verzamel(a))) ? "Beschikbaar als los controlesombestand bij de release."
       : "Niet te controleren: de release geeft geen controlesom (SHA-256)."
     : "Niet van toepassing: geen installatiebestand voor dit systeem.";
   if (keuze && controlesom.startsWith("Niet te controleren")) add("geen_controlesom", "Geen controlesom: ARNET kan niet nagaan of de download onderweg is veranderd.");
-  const getekend = assets.some((a) => a.soort === "handtekening");
+  const getekend = !!keuze && assets.some((a) => a.soort === "handtekening" && bij(a, keuze[0]));
+  const bewaker = os === "windows" ? "Windows SmartScreen" : os === "macos" ? "macOS Gatekeeper" : null;
   const ondertekening = getekend
-    ? "Er staat een losse handtekening bij de release; ARNET controleert die (nog) niet."
-    : "Onbekend: of het bestand digitaal ondertekend is, zie je pas bij het installeren (Windows SmartScreen of macOS Gatekeeper waarschuwt dan zelf).";
-  if (keuze && !getekend) add("niet_ondertekend", "Geen handtekening bij de release gevonden: Windows of macOS kan bij installeren waarschuwen. Die waarschuwing omzeilt ARNET nooit.");
+    ? "Er staat een losse handtekening bij dit bestand; ARNET controleert die (nog) niet."
+    : bewaker ? `Onbekend: of het installatiebestand zelf ondertekend is, zie je pas bij het installeren (${bewaker} waarschuwt dan zelf).`
+    : "Onbekend: er staat geen losse handtekening bij dit bestand.";
+  if (keuze && !getekend)
+    add("geen_handtekening", bewaker
+      ? `Geen losse handtekening bij dit bestand. Of het installatiebestand zelf ondertekend is, ziet ARNET niet vooraf; ${bewaker} kan bij installeren waarschuwen. Die waarschuwing omzeilt ARNET nooit.`
+      : "Geen handtekening bij dit bestand: wie het maakte, is niet te controleren.");
   if (keuze && keuze[0].grootte > GROOT) add("groot", `Grote download: ${grootteTekst(keuze[0].grootte)}.`);
   const tk = testversie ? kies(testversie.assets, os, arch) : null;
+  if (release) {
+    const nieuwer = alle.slice(0, alle.indexOf(release)).find((x) => !x.voorlopig);
+    if (nieuwer) add("nieuwere_versie", `Er is een nieuwere versie (${nieuwer.tag || "onbekend"}), maar zonder installatiebestand voor ${systeem}.`);
+  }
+  if (vol) {
+    const v = w.find((x) => x.code === "voorlopig");
+    if (v) v.tekst = `Geen stabiele versie gevonden in de laatste ${MAX_RELEASES} releases; de gekozen versie is voorlopig (pre-release). Oudere versies heeft ARNET niet bekeken.`;
+  }
   return {
     repo, maker, maker_soort, licentie_soort, licentie_uitleg, release, testversie, testversie_keuze: tk ? tk[0] : null, systeem,
     keuze: keuze ? keuze[0] : null, systemen: sys, controlesom, ondertekening, waarschuwingen: w,

@@ -5294,7 +5294,7 @@ mod tests {
         step(&conn, &p, &s, &ep).unwrap();
         assert_eq!(get(&conn, item.id).unwrap().state, COMPLETED, "beoordelen is lezen: geen goedkeuring");
         let out = steps(&conn, item.id).unwrap().into_iter().find(|s| s.tool.as_deref() == Some("github.kaart")).unwrap().output;
-        assert!(out.contains("Laatste release: v3.0.0") && out.contains("Systemen met een installatiebestand: Windows, macOS, Linux") && out.contains("Niet gecontroleerd"), "{out}");
+        assert!(out.contains("Gekozen release: v3.0.0") && out.contains("Systemen met een installatiebestand: Windows, macOS, Linux") && out.contains("Niet gecontroleerd"), "{out}");
         assert!(out.contains("Geen controlesom"), "eerlijk: deze release geeft geen controlesom");
         assert_eq!(seen.lock().unwrap().len(), 2, "alleen repository en releases gelezen, niets gedownload");
     }

@@ -6,7 +6,7 @@ import { grootteTekst } from "../lib/githubSoftware";
 import type { GithubKaart, GithubRepo } from "../lib/types";
 
 /**
- * GitHub-software (B537, fase 1): software op GitHub zoeken en beoordelen. Alleen lezen: dit scherm
+ * GitHub-software (B550, fase 1): software op GitHub zoeken en beoordelen. Alleen lezen: dit scherm
  * downloadt en installeert niets. De kaart komt uit de kern (github_software.rs), met eerlijke
  * waarschuwingen; onbekend blijft "onbekend".
  */
@@ -49,7 +49,7 @@ function Kaart({ k }: { k: GithubKaart }) {
           <b>Populariteit:</b> ★ {r.stars} · laatste wijziging {datum(r.pushed_at)}
         </li>
         <li>
-          <b>Laatste release:</b>{" "}
+          <b>Gekozen release:</b>{" "}
           {k.release ? `${k.release.tag || "onbekend"}${k.release.voorlopig ? " (voorlopig)" : ""} van ${datum(k.release.gepubliceerd)}` : "geen"}
         </li>
         <li>
@@ -60,7 +60,7 @@ function Kaart({ k }: { k: GithubKaart }) {
         </li>
         {k.testversie && (
           <li>
-            <b>Nieuwere voorlopige versie:</b> {k.testversie.tag} van {datum(k.testversie.gepubliceerd)}
+            <b>Nieuwere voorlopige versie:</b> {k.testversie.tag || "onbekend"} van {datum(k.testversie.gepubliceerd)}
             {k.testversie_keuze ? ` — ${k.testversie_keuze.naam} (${grootteTekst(k.testversie_keuze.grootte)})` : ""}
           </li>
         )}

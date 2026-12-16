@@ -1,4 +1,4 @@
-//! GitHub-software, fase 1 (B537): software op GitHub **vinden en beoordelen**, alleen lezen.
+//! GitHub-software, fase 1 (B550): software op GitHub **vinden en beoordelen**, alleen lezen.
 //!
 //! Bouwt voort op `github.rs` (zoeken, foutmeldingen, sleutel optioneel). Nieuw hier:
 //! - de laatste release van een repository met de bestanden erin;
@@ -139,10 +139,13 @@ pub fn herken(naam: &str) -> (String, String, String) {
         "x64"
     } else if has(&["universal", "universal2"]) {
         "universal"
-    } else if has(&["i386", "i686", "x86", "ia32", "win32", "386"]) {
+    } else if has(&["i386", "i586", "i686", "x86", "ia32", "386"]) {
         "x86"
-    } else if l.contains("armv7") || l.contains("armhf") || has(&["arm", "armv6", "armel"]) {
+    } else if l.contains("armv7") || l.contains("armhf") || l.contains("armv6") || l.contains("armv5") || has(&["arm", "armel"]) {
         "arm32"
+    } else if ["riscv", "ppc", "powerpc", "s390", "loong", "mips", "sparc", "wasm"].iter().any(|x| l.contains(x)) {
+        // Een andere, bekende processor: nooit kiezen (en niet "onbekend" noemen).
+        "anders"
     } else {
         ""
     };
@@ -199,7 +202,8 @@ pub fn kies<'a>(assets: &'a [Asset], os: &str, arch: &str) -> Option<(&'a Asset,
         .filter_map(|(a, r)| if past(a) { Some((a, true, r)) } else if a.arch.is_empty() { Some((a, false, r)) } else { None })
         .collect();
     // Zeker passend gaat voor onzeker; dan het normale installatieprogramma; dan exact dezelfde processor.
-    kandidaten.sort_by_key(|(a, zeker, r)| (!zeker, *r, a.arch != arch));
+    // 32-bit op een 64-bit Windows werkt, maar alleen als er geen 64-bit-bestand is.
+    kandidaten.sort_by_key(|(a, zeker, r)| (!zeker, a.arch == "x86" && arch != "x86", *r, a.arch != arch));
     kandidaten.first().map(|(a, zeker, _)| (*a, *zeker))
 }
 
@@ -213,7 +217,10 @@ pub fn systemen(assets: &[Asset]) -> Vec<String> {
 }
 
 pub fn grootte_tekst(bytes: i64) -> String {
-    let b = bytes.max(0) as f64;
+    if bytes <= 0 {
+        return "grootte onbekend".into();
+    }
+    let b = bytes as f64;
     if b >= 1024.0 * 1024.0 * 1024.0 {
         format!("{:.1} GB", b / 1024.0 / 1024.0 / 1024.0).replace('.', ",")
     } else if b >= 1024.0 * 1024.0 {
@@ -252,11 +259,17 @@ pub fn parse_release(v: &Value) -> Release {
     }
 }
 
-/// De laatste releases (één verzoek, nieuwste eerst, zonder concepten).
-pub fn releases(api: &str, name: &str) -> Result<Vec<Release>, String> {
+/// Hoeveel releases ARNET in één verzoek bekijkt (het maximum van GitHub).
+pub const MAX_RELEASES: usize = 100;
+
+/// De laatste releases (één verzoek, nieuwste eerst, zonder concepten), en of de lijst vol was (dan kunnen
+/// er oudere zijn die ARNET niet zag).
+pub fn releases(api: &str, name: &str) -> Result<(Vec<Release>, bool), String> {
     let (o, r) = check_repo(name)?;
-    let v = get_json(api, &format!("/repos/{}/{}/releases", enc(&o), enc(&r)), &[("per_page", "30")])?;
-    Ok(v.as_array().into_iter().flatten().filter(|x| !x["draft"].as_bool().unwrap_or(false)).map(parse_release).collect())
+    let n = MAX_RELEASES.to_string();
+    let v = get_json(api, &format!("/repos/{}/{}/releases", enc(&o), enc(&r)), &[("per_page", &n)])?;
+    let raw = v.as_array().cloned().unwrap_or_default();
+    Ok((raw.iter().filter(|x| !x["draft"].as_bool().unwrap_or(false)).map(parse_release).collect(), raw.len() >= MAX_RELEASES))
 }
 
 /// (hoofdrelease, nieuwere testversie) voor dit systeem. Hoofdrelease: de nieuwste stabiele mét een bestand
@@ -297,8 +310,19 @@ pub fn kaart(paths: &Paths, api: &str, name: &str, os: &str, arch: &str, now: ch
     let repo = parse_repo(&raw);
     // Tussen de twee verzoeken kan de noodstop aangaan.
     noodstop(paths)?;
-    let (release, testversie) = kies_release(&releases(api, &format!("{o}/{r}"))?, os, arch);
+    let (alle, vol) = releases(api, &format!("{o}/{r}"))?;
+    let (release, testversie) = kies_release(&alle, os, arch);
+    // Een nieuwere stabiele versie zonder bestand voor dit systeem: eerlijk noemen.
+    let nieuwer = release.as_ref().and_then(|h| alle.iter().take_while(|x| x.tag != h.tag).find(|x| !x.voorlopig).map(|x| x.tag.clone()));
     let mut k = beoordeel(&raw, repo, release, os, arch, now);
+    if let Some(tag) = nieuwer {
+        k.waarschuwingen.push(Waarschuwing { code: "nieuwere_versie".into(), tekst: format!("Er is een nieuwere versie ({}), maar zonder installatiebestand voor {}.", if tag.is_empty() { "onbekend" } else { &tag }, k.systeem) });
+    }
+    if vol {
+        if let Some(w) = k.waarschuwingen.iter_mut().find(|w| w.code == "voorlopig") {
+            w.tekst = format!("Geen stabiele versie gevonden in de laatste {MAX_RELEASES} releases; de gekozen versie is voorlopig (pre-release). Oudere versies heeft ARNET niet bekeken.");
+        }
+    }
     k.testversie_keuze = testversie.as_ref().and_then(|t| kies(&t.assets, os, arch).map(|(a, _)| a.clone()));
     k.testversie = testversie;
     Ok(k)
@@ -363,22 +387,40 @@ pub fn beoordeel(raw: &Value, repo: Repo, release: Option<Release>, os: &str, ar
         add("onbekende_maker", format!("Onbekende maker: {} is {}, en GitHub controleert niet wie erachter zit.", if maker.is_empty() { "de maker".to_string() } else { maker.clone() }, if maker_soort == "persoon" { "een persoon, geen organisatie" } else { "onbekend" }));
     }
     let assets: &[Asset] = release.as_ref().map(|r| r.assets.as_slice()).unwrap_or(&[]);
+    // Alleen wat bij het gekozen bestand hoort: "<bestand>.sha256"/"<bestand>.sig", of een verzamellijst (SHA256SUMS).
+    let bij = |x: &Asset, k: &Asset| x.naam.to_lowercase().starts_with(&k.naam.to_lowercase()) && x.naam.len() > k.naam.len();
+    let verzamel = |x: &Asset| {
+        let l = x.naam.to_lowercase();
+        (l.contains("sha256sums") || l.contains("checksums") || l.contains("sha512sums")) && x.soort == "controlesom"
+    };
     let controlesom = match &keuze {
-        Some((a, _)) if a.sha256.is_some() => "Beschikbaar: GitHub bewaart een SHA-256 van dit bestand; ARNET controleert die bij het downloaden.".to_string(),
-        Some(_) if assets.iter().any(|a| a.soort == "controlesom") => "Beschikbaar als los bestand bij de release; ARNET controleert die bij het downloaden.".to_string(),
+        Some((a, _)) if a.sha256.is_some() => "Beschikbaar: GitHub bewaart een SHA-256 van dit bestand.".to_string(),
+        Some((k, _)) if assets.iter().any(|a| a.soort == "controlesom" && (bij(a, k) || verzamel(a))) => "Beschikbaar als los controlesombestand bij de release.".to_string(),
         Some(_) => "Niet te controleren: de release geeft geen controlesom (SHA-256).".to_string(),
         None => "Niet van toepassing: geen installatiebestand voor dit systeem.".to_string(),
     };
     if keuze.is_some() && controlesom.starts_with("Niet te controleren") {
         add("geen_controlesom", "Geen controlesom: ARNET kan niet nagaan of de download onderweg is veranderd.".into());
     }
-    let ondertekening = if assets.iter().any(|a| a.soort == "handtekening") {
-        "Er staat een losse handtekening bij de release; ARNET controleert die (nog) niet.".to_string()
-    } else {
-        "Onbekend: of het bestand digitaal ondertekend is, zie je pas bij het installeren (Windows SmartScreen of macOS Gatekeeper waarschuwt dan zelf).".to_string()
+    let getekend = keuze.as_ref().is_some_and(|(k, _)| assets.iter().any(|a| a.soort == "handtekening" && bij(a, k)));
+    let bewaker = match os {
+        "windows" => Some("Windows SmartScreen"),
+        "macos" => Some("macOS Gatekeeper"),
+        _ => None,
     };
-    if keuze.is_some() && !assets.iter().any(|a| a.soort == "handtekening") {
-        add("niet_ondertekend", "Geen handtekening bij de release gevonden: Windows of macOS kan bij installeren waarschuwen. Die waarschuwing omzeilt ARNET nooit.".into());
+    let ondertekening = match (getekend, bewaker) {
+        (true, _) => "Er staat een losse handtekening bij dit bestand; ARNET controleert die (nog) niet.".to_string(),
+        (false, Some(b)) => format!("Onbekend: of het installatiebestand zelf ondertekend is, zie je pas bij het installeren ({b} waarschuwt dan zelf)."),
+        (false, None) => "Onbekend: er staat geen losse handtekening bij dit bestand.".to_string(),
+    };
+    if keuze.is_some() && !getekend {
+        add(
+            "geen_handtekening",
+            match bewaker {
+                Some(b) => format!("Geen losse handtekening bij dit bestand. Of het installatiebestand zelf ondertekend is, ziet ARNET niet vooraf; {b} kan bij installeren waarschuwen. Die waarschuwing omzeilt ARNET nooit."),
+                None => "Geen handtekening bij dit bestand: wie het maakte, is niet te controleren.".into(),
+            },
+        );
     }
     if let Some((a, _)) = &keuze {
         if a.grootte > GROOT {
@@ -416,8 +458,8 @@ pub fn kaart_text(k: &Kaart) -> String {
         format!("Sterren: {} | laatste wijziging: {}{}", r.stars, onb(r.pushed_at.get(..10).unwrap_or("")), if r.archived { " | GEARCHIVEERD" } else { "" }),
     ];
     match &k.release {
-        Some(rel) => out.push(format!("Laatste release: {}{} van {} ({} bestanden)", onb(&rel.tag), if rel.voorlopig { " (voorlopig)" } else { "" }, onb(rel.gepubliceerd.get(..10).unwrap_or("")), rel.assets.len())),
-        None => out.push("Laatste release: geen".into()),
+        Some(rel) => out.push(format!("Gekozen release: {}{} van {} ({} bestanden)", onb(&rel.tag), if rel.voorlopig { " (voorlopig)" } else { "" }, onb(rel.gepubliceerd.get(..10).unwrap_or("")), rel.assets.len())),
+        None => out.push("Gekozen release: geen".into()),
     }
     out.push(format!("Systemen met een installatiebestand: {}", if k.systemen.is_empty() { "geen".to_string() } else { k.systemen.join(", ") }));
     match &k.keuze {
@@ -561,7 +603,7 @@ mod tests {
         assert_eq!((k.maker.as_str(), k.maker_soort.as_str(), k.licentie_soort.as_str()), ("acme", "organisatie", "ruim"));
         let s = seen.lock().unwrap();
         assert_eq!(s[0].1, "/repos/acme/tool");
-        assert_eq!(s[1].1, "/repos/acme/tool/releases?per_page=30");
+        assert_eq!(s[1].1, "/repos/acme/tool/releases?per_page=100");
         assert!(!s[1].2.to_lowercase().contains("authorization"), "zonder login geen sleutel");
         let t = kaart_text(&k);
         assert!(t.starts_with(UNTRUSTED) && t.contains("Voor Linux (x64): tool_2.1.0_amd64.deb (4,8 MB)") && t.contains("Waarschuwingen: geen gevonden") && t.contains("Niet gecontroleerd"), "{t}");
@@ -574,7 +616,7 @@ mod tests {
         let (url, _) = server(vec![("200 OK", vec![], repo_raw(7, None, "User", "2024-06-01T00:00:00Z", true).to_string()), ("200 OK", vec![], serde_json::json!([rel]).to_string())]);
         let k = kaart(&p, &url, "acme/tool", "windows", "x64", now()).unwrap();
         let codes: Vec<&str> = k.waarschuwingen.iter().map(|w| w.code.as_str()).collect();
-        for c in ["gearchiveerd", "geen_licentie", "verouderd", "weinig_gebruikers", "onbekende_maker", "geen_controlesom", "niet_ondertekend", "groot"] {
+        for c in ["gearchiveerd", "geen_licentie", "verouderd", "weinig_gebruikers", "onbekende_maker", "geen_controlesom", "geen_handtekening", "groot"] {
             assert!(codes.contains(&c), "{c} ontbreekt in {codes:?}");
         }
         assert!(k.controlesom.starts_with("Niet te controleren"));
@@ -593,7 +635,7 @@ mod tests {
         assert!(k.release.is_none() && k.keuze.is_none());
         let codes: Vec<&str> = k.waarschuwingen.iter().map(|w| w.code.as_str()).collect();
         assert_eq!(codes, vec!["geen_release", "licentie_onbekend"]);
-        assert!(kaart_text(&k).contains("Laatste release: geen"));
+        assert!(kaart_text(&k).contains("Gekozen release: geen"));
     }
 
     #[test]
@@ -619,6 +661,52 @@ mod tests {
         let k = kaart(&p, &url, "acme/tool", "windows", "x64", now()).unwrap();
         assert!(k.release.as_ref().unwrap().voorlopig && k.testversie.is_none());
         assert!(k.waarschuwingen.iter().any(|w| w.code == "voorlopig"));
+    }
+
+    #[test]
+    fn nooit_een_andere_processor_en_controlesom_alleen_van_het_gekozen_bestand() {
+        // Een arm64-computer met alleen bestanden voor andere processors: niets kiezen.
+        let vreemd: Vec<Asset> = ["tool_Linux_x86_64.tar.gz", "tool_Linux_ppc64le.tar.gz", "tool_Linux_s390x.tar.gz", "tool_linux_riscv64.tar.gz", "tool_linux_armv6l.tar.gz", "tool_linux_loong64.tar.gz"].iter().map(|n| asset(n)).collect();
+        assert!(kies(&vreemd, "linux", "arm64").is_none(), "{:?}", kies(&vreemd, "linux", "arm64"));
+        assert_eq!(herken("tool_linux_armv6l.tar.gz").1, "arm32");
+        assert_eq!(herken("tool_linux_ppc64le.tar.gz").1, "anders");
+        assert_eq!(herken("tool-win32.zip").0, "windows", "win32 = Windows, niet per se 32-bit");
+        // Windows x64: een 64-bit exe gaat voor een 32-bit msi.
+        let win = vec![asset("App-x86.msi"), asset("App-x64-setup.exe")];
+        assert_eq!(kies(&win, "windows", "x64").unwrap().0.naam, "App-x64-setup.exe");
+        assert_eq!(kies(&[asset("App-x86.msi")], "windows", "x64").unwrap().0.naam, "App-x86.msi");
+        assert_eq!(grootte_tekst(0), "grootte onbekend");
+        // Controlesom en handtekening van een ander bestand tellen niet mee.
+        let rel = release_json(&[("app_1.0_amd64.deb", 1000, None), ("app-1.0-universal.dmg", 1000, None), ("app-1.0-universal.dmg.sha256", 64, None), ("app-1.0-universal.dmg.sig", 64, None)]);
+        let raw = repo_raw(5000, Some("MIT"), "Organization", "2026-12-01T00:00:00Z", false);
+        let k = beoordeel(&raw, parse_repo(&raw), Some(parse_release(&rel)), "linux", "x64", now());
+        assert!(k.controlesom.starts_with("Niet te controleren"), "{}", k.controlesom);
+        let codes: Vec<&str> = k.waarschuwingen.iter().map(|w| w.code.as_str()).collect();
+        assert_eq!(codes, vec!["geen_controlesom", "geen_handtekening"]);
+        assert!(!k.ondertekening.contains("Windows"), "op Linux geen Windows-tekst: {}", k.ondertekening);
+        let k = beoordeel(&raw, parse_repo(&raw), Some(parse_release(&rel)), "macos", "arm64", now());
+        assert!(k.controlesom.starts_with("Beschikbaar als los") && k.waarschuwingen.is_empty(), "{:?}", k.waarschuwingen);
+        // Verzamellijst SHA256SUMS telt voor elk bestand.
+        let rel = release_json(&[("app_1.0_amd64.deb", 1000, None), ("SHA256SUMS", 64, None)]);
+        let k = beoordeel(&raw, parse_repo(&raw), Some(parse_release(&rel)), "linux", "x64", now());
+        assert!(k.controlesom.starts_with("Beschikbaar als los"));
+    }
+
+    #[test]
+    fn nieuwere_versie_zonder_bestand_en_volle_lijst_worden_eerlijk_gemeld() {
+        let (_d, p) = paths();
+        let lijst = serde_json::json!([release_tag("v2.0", false, &[("app-2.0-x64.msi", 1000, None)]), release_tag("v1.0", false, &[("app_1.0_amd64.deb", 1000, None)])]);
+        let (url, _) = server(vec![("200 OK", vec![], repo_raw(5000, Some("MIT"), "Organization", "2026-12-01T00:00:00Z", false).to_string()), ("200 OK", vec![], lijst.to_string())]);
+        let k = kaart(&p, &url, "acme/tool", "linux", "x64", now()).unwrap();
+        assert_eq!(k.release.as_ref().unwrap().tag, "v1.0");
+        let w = k.waarschuwingen.iter().find(|w| w.code == "nieuwere_versie").unwrap();
+        assert!(w.tekst.contains("v2.0") && w.tekst.contains("Linux (x64)"), "{}", w.tekst);
+        // 100 voorlopige versies: niet beweren dat er "alleen" voorlopige zijn.
+        let vol: Vec<Value> = (0..100).map(|i| release_tag(&format!("nightly-{i}"), true, &[("app_amd64.deb", 1000, None)])).collect();
+        let (url, _) = server(vec![("200 OK", vec![], repo_raw(5000, Some("MIT"), "Organization", "2026-12-01T00:00:00Z", false).to_string()), ("200 OK", vec![], serde_json::json!(vol).to_string())]);
+        let k = kaart(&p, &url, "acme/tool", "linux", "x64", now()).unwrap();
+        let w = k.waarschuwingen.iter().find(|w| w.code == "voorlopig").unwrap();
+        assert!(w.tekst.contains("laatste 100 releases") && !w.tekst.starts_with("Alleen"), "{}", w.tekst);
     }
 
     #[test]

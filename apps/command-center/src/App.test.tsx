@@ -5597,6 +5597,7 @@ describe("GitHub-software, fase 1 (B550)", () => {
     const geen = await backend.githubKaart("oud-project/rekenhulp");
     expect(geen.release).toBeNull();
     expect(geen.waarschuwingen.map((x) => x.code)).toEqual(["gearchiveerd", "geen_release", "verouderd"]);
+    await expect(backend.githubKaart("../etc")).rejects.toMatch(/Ongeldige repositorynaam/);
     // Noodstop: niets ophalen.
     await backend.setEmergencyStop(true, "test");
     await expect(backend.githubZoeken("demo", "")).rejects.toMatch(/noodstop/);

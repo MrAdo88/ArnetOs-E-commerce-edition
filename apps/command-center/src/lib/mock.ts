@@ -1804,22 +1804,24 @@ export function vraagtMarkeringen(text: string): boolean {
 }
 
 // GitHub-software (B550): demo-repositories (verzonnen namen, duidelijk als demo). Zelfde regels als de kern.
+/** Demo-datum: zoveel dagen geleden (zodat "lang niet bijgewerkt" niet vanzelf verandert met de tijd). */
+const ghDagen = (n: number) => new Date(Date.now() - n * 86_400_000).toISOString().slice(0, 19) + "Z";
 const GH_DEMO: { repo: GithubRepo; maker: string; type: string; spdx: string; releases: GithubRelease[] }[] = [
   {
-    repo: { full_name: "demo-studio/fotobewerker", description: "Demo: foto's bijsnijden en verbeteren", stars: 8200, forks: 410, open_issues: 35, language: "Rust", license: "MIT", pushed_at: "2026-12-01T10:00:00Z", archived: false, default_branch: "main", url: "https://github.com/demo-studio/fotobewerker" },
+    repo: { full_name: "demo-studio/fotobewerker", description: "Demo: foto's bijsnijden en verbeteren", stars: 8200, forks: 410, open_issues: 35, language: "Rust", license: "MIT", pushed_at: ghDagen(15), archived: false, default_branch: "main", url: "https://github.com/demo-studio/fotobewerker" },
     maker: "demo-studio", type: "Organization", spdx: "MIT",
-    releases: [{ tag: "v3.2.0", naam: "Versie 3.2", gepubliceerd: "2026-11-28T09:00:00Z", url: "https://github.com/demo-studio/fotobewerker/releases/tag/v3.2.0", voorlopig: false, assets: [
+    releases: [{ tag: "v3.2.0", naam: "Versie 3.2", gepubliceerd: ghDagen(18), url: "https://github.com/demo-studio/fotobewerker/releases/tag/v3.2.0", voorlopig: false, assets: [
       ghAsset("fotobewerker-3.2.0-x64.msi", 48_000_000, "ab".repeat(32)), ghAsset("fotobewerker-3.2.0-universal.dmg", 61_000_000, "cd".repeat(32)),
-      ghAsset("fotobewerker_3.2.0_amd64.deb", 39_000_000, "ef".repeat(32)), ghAsset("fotobewerker-3.2.0.x86_64.AppImage", 52_000_000, "01".repeat(32)), ghAsset("fotobewerker_3.2.0_amd64.deb.sig", 600),
+      ghAsset("fotobewerker_3.2.0_amd64.deb", 39_000_000, "ef".repeat(32)), ghAsset("fotobewerker-3.2.0.x86_64.AppImage", 52_000_000, "01".repeat(32)), ghAsset("fotobewerker-3.2.0.x86_64.AppImage.sig", 600),
     ] }],
   },
   {
-    repo: { full_name: "kleine-maker/notitie-app", description: "Demo: eenvoudige notities, alleen voor Windows", stars: 23, forks: 2, open_issues: 4, language: "C#", license: "", pushed_at: "2024-03-02T08:00:00Z", archived: false, default_branch: "main", url: "https://github.com/kleine-maker/notitie-app" },
+    repo: { full_name: "kleine-maker/notitie-app", description: "Demo: eenvoudige notities, alleen voor Windows", stars: 23, forks: 2, open_issues: 4, language: "C#", license: "", pushed_at: ghDagen(1019), archived: false, default_branch: "main", url: "https://github.com/kleine-maker/notitie-app" },
     maker: "kleine-maker", type: "User", spdx: "",
-    releases: [{ tag: "v0.4", naam: "0.4", gepubliceerd: "2024-03-01T08:00:00Z", url: "https://github.com/kleine-maker/notitie-app/releases/tag/v0.4", voorlopig: false, assets: [ghAsset("NotitieApp-Setup.exe", 12_000_000)] }],
+    releases: [{ tag: "v0.4", naam: "0.4", gepubliceerd: ghDagen(1020), url: "https://github.com/kleine-maker/notitie-app/releases/tag/v0.4", voorlopig: false, assets: [ghAsset("NotitieApp-Setup.exe", 12_000_000)] }],
   },
   {
-    repo: { full_name: "oud-project/rekenhulp", description: "Demo: rekenhulp, niet meer onderhouden", stars: 640, forks: 50, open_issues: 0, language: "Python", license: "GPL-3.0", pushed_at: "2021-05-01T00:00:00Z", archived: true, default_branch: "master", url: "https://github.com/oud-project/rekenhulp" },
+    repo: { full_name: "oud-project/rekenhulp", description: "Demo: rekenhulp, niet meer onderhouden", stars: 640, forks: 50, open_issues: 0, language: "Python", license: "GPL-3.0", pushed_at: ghDagen(2050), archived: true, default_branch: "master", url: "https://github.com/oud-project/rekenhulp" },
     maker: "oud-project", type: "Organization", spdx: "GPL-3.0", releases: [],
   },
 ];
@@ -7053,7 +7055,12 @@ Map: ${folder ?? "~"}
     },
     async githubKaart(repo) {
       if (stop.active) throw "De noodstop staat aan: ARNET zoekt of haalt nu niets op GitHub";
-      const d = GH_DEMO.find((x) => x.repo.full_name.toLowerCase() === repo.trim().toLowerCase());
+      // Zelfde naamcontrole als github::check_repo.
+      const naam = repo.trim().replace(/^https:\/\/github\.com\//, "").replace(/\/$/, "").replace(/\.git$/, "");
+      const [o, r, ...rest] = naam.split("/");
+      if (rest.length || !o || !r || o.length > 39 || r.length > 100 || !/^[A-Za-z0-9-]+$/.test(o) || o.startsWith("-") || !/^[A-Za-z0-9._-]+$/.test(r) || r === "." || r === "..")
+        throw "Ongeldige repositorynaam (alleen letters, cijfers, - . _ in de vorm eigenaar/naam)";
+      const d = GH_DEMO.find((x) => x.repo.full_name.toLowerCase() === `${o}/${r}`.toLowerCase());
       if (!d) throw "GitHub: niet gevonden (bestaat niet of is privé)";
       return ghBeoordeel(d.repo, d.maker, d.type, d.spdx, d.releases, "linux", "x64", new Date());
     },
